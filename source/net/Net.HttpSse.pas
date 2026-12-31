@@ -1,14 +1,16 @@
 ﻿/// <summary>
-///   HTTP 응답 본문을 줄·Server-Sent Events 로 나눠 읽는다.
+///   Reads an HTTP response body split into lines and Server-Sent Events.
 /// </summary>
 /// <remarks>
 ///   <list type="bullet">
-///     <item><c>TLineSplitter</c> — 바이트 조각을 줄로 가른다(LF·CRLF·CR, 조각 경계에 걸친 줄과 CRLF 포함).</item>
-///     <item><c>TSseParser</c> — WHATWG HTML 「Server-sent events」의 이벤트 스트림 해석.</item>
-///     <item><c>THttpLinesSink</c>·<c>THttpSseSink</c> — <c>TClientRequest</c> 에 <c>Connect</c> 로 이으면 받는 대로
-///       줄·이벤트를 넘긴다. 2xx 가 아닌 본문은 넘기지 않고 모아 둔다.</item>
+///     <item><c>TLineSplitter</c>: splits byte pieces into lines (LF, CRLF, CR, including lines and CRLF that straddle
+///       piece boundaries).</item>
+///     <item><c>TSseParser</c>: event stream interpretation of WHATWG HTML "Server-sent events".</item>
+///     <item><c>THttpLinesSink</c>, <c>THttpSseSink</c>: connected to a <c>TClientRequest</c> with <c>Connect</c>, pass
+///       lines and events as they arrive. Non-2xx bodies are not passed but collected.</item>
 ///   </list>
-///   <para>LLM 공급자의 스트리밍 응답(SSE 의 <c>data:</c> 줄, Ollama 의 NDJSON 줄)과 MCP Streamable HTTP 가 쓴다.</para>
+///   <para>Used by streaming responses of LLM providers (SSE <c>data:</c> lines, Ollama's NDJSON lines) and MCP
+///   Streamable HTTP.</para>
 /// </remarks>
 unit Net.HttpSse;
 
@@ -24,47 +26,49 @@ uses
 {$ENDREGION}
 
 const
-  /// <summary>한 줄의 기본 상한(바이트). 줄바꿈 없이 끝없이 오는 스트림이 메모리를 바닥내지 못하게 한다.</summary>
+  /// <summary>Default limit of one line (bytes). Keeps a stream that never sends a line break from exhausting
+/// memory.</summary>
   LINE_MAX_DEFAULT = 1 * 1024 * 1024;
   /// <summary>
-  ///   SSE 이벤트 하나에 모을 <c>data</c> 의 기본 상한(글자, UTF-16). 빈 줄 없이 <c>data:</c> 줄만 끝없이 오는
-  ///   스트림이 메모리를 바닥내지 못하게 한다.
+  ///   Default limit (characters, UTF-16) of the <c>data</c> gathered for one SSE event. Keeps a stream of endless
+  ///   <c>data:</c> lines without a blank line from exhausting memory.
   /// </summary>
   SSE_EVENT_MAX_DEFAULT = 8 * 1024 * 1024;
 
 type
-  /// <summary>줄 하나를 받는 콜백. 줄바꿈 문자는 빠져 있다.</summary>
+  /// <summary>Callback receiving one line. Line break characters are removed.</summary>
   THttpLineProc = reference to procedure(const ALine: string);
 
-  /// <summary>Server-Sent Events 이벤트 하나.</summary>
+  /// <summary>One Server-Sent Events event.</summary>
   TSseEvent = record
-    /// <summary>이벤트 종류. <c>event:</c> 필드가 없으면 <c>message</c>.</summary>
+    /// <summary>Event type. <c>message</c> if there is no <c>event:</c> field.</summary>
     EventType: string;
     /// <summary>
-    ///   <c>data:</c> 줄들을 LF 로 이은 값(끝의 LF 하나는 뗀다).
+    ///   The <c>data:</c> lines joined with LF (one trailing LF removed).
     /// </summary>
     Data: string;
-    /// <summary>이 이벤트를 보낼 때의 마지막 이벤트 ID(<c>id:</c>). 재연결할 때 <c>Last-Event-ID</c> 로 보낸다.</summary>
+    /// <summary>The last event ID (<c>id:</c>) when this event was sent. Sent as <c>Last-Event-ID</c> on reconnect.</summary>
     LastEventId: string;
   end;
 
-  /// <summary>이벤트 하나를 받는 콜백.</summary>
+  /// <summary>Callback receiving one event.</summary>
   TSseEventProc = reference to procedure(const AEvent: TSseEvent);
 
-  /// <summary>줄 상한을 넘은 스트림.</summary>
+  /// <summary>A stream that exceeded the line limit.</summary>
   ELineTooLong = class(Exception);
 
-  /// <summary>SSE 이벤트 하나의 <c>data</c> 가 상한을 넘은 스트림.</summary>
+  /// <summary>A stream in which the <c>data</c> of one SSE event exceeded the limit.</summary>
   ESseEventTooLarge = class(ELineTooLong);
 
   /// <summary>
-  ///   바이트 조각을 UTF-8 줄로 가른다.
+  ///   Splits byte pieces into UTF-8 lines.
   /// </summary>
   /// <remarks>
-  ///   <para>줄 끝은 LF·CRLF·CR 셋 다 받는다(WHATWG 이벤트 스트림 규칙). 조각 끝의 CR 다음 조각이 LF 로
-  ///   시작하면 한 줄 끝으로 센다 — 빈 줄이 하나 더 생기지 않는다.</para>
-  ///   <para>줄을 바이트로 모았다가 끝에서 한 번에 디코드하므로 여러 바이트 글자가 조각 경계에 걸려도 깨지지 않는다.</para>
-  ///   <para>주의: 스레드 안전하지 않다 — 한 응답의 조각은 한 스레드가 차례로 넣는다.</para>
+  ///   <para>Accepts all three line ends LF, CRLF and CR (WHATWG event stream rules). A CR at the end of a piece
+  ///   followed by a piece starting with LF counts as one line end: no extra blank line appears.</para>
+  ///   <para>Lines are collected as bytes and decoded at once at the end, so multi-byte characters straddling a piece
+  ///   boundary are not broken.</para>
+  ///   <para>Warning: not thread safe: the pieces of one response are put in by one thread in order.</para>
   /// </remarks>
   TLineSplitter = class
   strict private
@@ -76,27 +80,29 @@ type
     procedure Append(const AData: PByte; ACount: Integer);
     procedure EmitLine;
   public
-    /// <summary>줄 콜백과 줄 상한으로 만든다.</summary>
-    /// <param name="AOnLine">줄마다 불린다.</param>
-    /// <param name="AMaxLine">한 줄의 상한(바이트). 0 이하면 상한이 없다.</param>
+    /// <summary>Creates with a line callback and a line limit.</summary>
+    /// <param name="AOnLine">Called for each line.</param>
+    /// <param name="AMaxLine">Limit of one line (bytes). No limit if 0 or less.</param>
     constructor Create(const AOnLine: THttpLineProc; AMaxLine: Integer = LINE_MAX_DEFAULT);
-    /// <summary>조각 하나를 넣는다. 끝난 줄마다 콜백이 불린다.</summary>
-    /// <exception cref="ELineTooLong">한 줄이 상한을 넘었다. 쌓인 것은 버린다.</exception>
+    /// <summary>Puts in one piece. The callback is called for each finished line.</summary>
+    /// <exception cref="ELineTooLong">A line exceeded the limit. What was accumulated is discarded.</exception>
     procedure Feed(const AData; ACount: Integer);
-    /// <summary>스트림 끝 — 줄바꿈 없이 남은 조각이 있으면 마지막 줄로 넘긴다.</summary>
+    /// <summary>End of stream: if a piece remains without a line break, passes it as the last line.</summary>
     procedure Flush;
-    /// <summary>쌓인 것을 버리고 처음 상태로 돌린다.</summary>
+    /// <summary>Discards what was accumulated and returns to the initial state.</summary>
     procedure Reset;
   end;
 
   /// <summary>
-  ///   이벤트 스트림 해석기(WHATWG HTML 「Server-sent events」 9.2.6).
+  ///   Event stream interpreter (WHATWG HTML "Server-sent events" 9.2.6).
   /// </summary>
   /// <remarks>
-  ///   <para>빈 줄에서 이벤트를 내보낸다. <c>:</c> 로 시작하는 줄은 주석이다. 필드 이름 뒤 <c>:</c> 다음의 공백
-  ///   하나는 뗀다. <c>data</c> 는 LF 로 잇고, <c>data</c> 가 없는 이벤트는 내보내지 않는다.
-  ///   <c>id</c> 는 NUL 을 품으면 무시하고, <c>retry</c> 는 숫자만일 때 받는다. 모르는 필드는 버린다.</para>
-  ///   <para>주의: 스트림이 빈 줄 없이 끝나면 마지막 이벤트는 <b>내보내지 않는다</b>(표준 그대로).</para>
+  ///   <para>Emits an event at a blank line. Lines starting with <c>:</c> are comments. One space after the <c>:</c>
+  ///   following a field name is removed. <c>data</c> is joined with LF, and events without <c>data</c> are not emitted.
+  ///   <c>id</c> is ignored if it contains NUL, and <c>retry</c> is accepted only if all digits. Unknown fields are
+  ///   discarded.</para>
+  ///   <para>Warning: if the stream ends without a blank line, the last event is not emitted (as the standard
+  ///   says).</para>
   /// </remarks>
   TSseParser = class
   strict private
@@ -112,56 +118,59 @@ type
     FSplitter: TLineSplitter;
     procedure DispatchEvent;
   public
-    /// <summary>이벤트 콜백으로 만든다.</summary>
+    /// <summary>Creates with an event callback.</summary>
     constructor Create(const AOnEvent: TSseEventProc; AMaxLine: Integer = LINE_MAX_DEFAULT);
     destructor Destroy; override;
-    /// <summary>바이트 조각을 넣는다.</summary>
+    /// <summary>Puts in a byte piece.</summary>
     procedure Feed(const AData; ACount: Integer);
-    /// <summary>줄 하나를 넣는다(줄바꿈 문자는 뺀 것).</summary>
-    /// <exception cref="ESseEventTooLarge">이벤트 하나의 data 가 <see cref="MaxEventSize"/> 를 넘었다. 모은 것은 버린다.</exception>
+    /// <summary>Puts in one line (without the line break characters).</summary>
+    /// <exception cref="ESseEventTooLarge">The data of one event exceeded <see cref="MaxEventSize"/>. What was gathered is discarded.</exception>
     procedure FeedLine(const ALine: string);
-    /// <summary>스트림 끝. 빈 줄로 닫히지 않은 이벤트는 버린다.</summary>
+    /// <summary>End of stream. An event not closed by a blank line is discarded.</summary>
     procedure Finish;
-    /// <summary>처음 상태로 돌린다(마지막 이벤트 ID 와 재연결 시간은 남긴다).</summary>
+    /// <summary>Returns to the initial state (keeps the last event ID and the reconnect time).</summary>
     procedure Reset;
-    /// <summary>지금까지 받은 마지막 이벤트 ID.</summary>
+    /// <summary>The last event ID received so far.</summary>
     property LastEventId: string read FLastEventId;
-    /// <summary>이벤트 하나에 모을 data 의 상한(글자, 기본 <see cref="SSE_EVENT_MAX_DEFAULT"/>). 0 이하면 상한이 없다.</summary>
+    /// <summary>Limit of the data gathered for one event (characters, default <see cref="SSE_EVENT_MAX_DEFAULT"/>). No limit if 0 or less.</summary>
     property MaxEventSize: Integer read FMaxEventSize write FMaxEventSize;
-    /// <summary><c>retry:</c> 로 받은 재연결 대기(ms). 받은 적 없으면 -1.</summary>
+    /// <summary>Reconnect wait (ms) received via <c>retry:</c>. -1 if never received.</summary>
     property RetryMs: Integer read FRetryMs;
   end;
 
   /// <summary>
-  ///   최종 응답의 머리와 본문 조각을 받는 것. 리다이렉트를 따라간 중간 응답은 오지 않는다.
+  ///   Receives the head and body pieces of the final response. Intermediate responses of followed redirects do not
+  ///   come.
   /// </summary>
   /// <remarks>
-  ///   요청이 끝날 때까지 살아 있어야 한다. 본문이 없는 응답은 <c>ResponseStarted</c> 없이 끝나므로,
-  ///   끝에서 <see cref="ReplyEnded"/> 를 부르면 그때 한 번 불린다.
+  ///   Must stay alive until the request ends. A response without a body ends without <c>ResponseStarted</c>, so calling
+  ///   <see cref="ReplyEnded"/> at the end calls it once then.
   /// </remarks>
   THttpBodySink = class abstract
   strict private
     FStarted: Boolean;
   public
-    /// <summary>요청의 응답이 여기로 오게 한다(<c>OnHead</c>·<c>OnData</c> 를 차지한다). 본문 크기의 상한은 없다.</summary>
+    /// <summary>Makes the request's response come here (takes over <c>OnHead</c> and <c>OnData</c>). There is no limit on body size.</summary>
     procedure Connect(var ARequest: TClientRequest);
-    /// <summary>응답이 끝났다. 본문이 없어 머리를 받지 못했으면 여기서 받는다.</summary>
+    /// <summary>The response has ended. If no head was received because there was no body, it is received here.</summary>
     procedure ReplyEnded(const AReply: TClientReply);
-    /// <summary>응답의 머리. 본문보다 먼저 한 번.</summary>
+    /// <summary>Head of the response. Once, before the body.</summary>
     procedure ResponseStarted(AStatusCode: Integer; const AHeaders: THttpHeaders); virtual; abstract;
-    /// <summary>본문 조각(압축을 푼 것). 바이트는 이 호출 동안만 있다.</summary>
+    /// <summary>A body piece (decompressed). The bytes exist only during this call.</summary>
     procedure Receive(AData: PByte; ACount: Integer); virtual; abstract;
   end;
 
   /// <summary>
-  ///   응답 본문을 받는 대로 줄 단위로 넘긴다.
+  ///   Passes the response body line by line as it arrives.
   /// </summary>
   /// <remarks>
-  ///   <para>2xx 응답만 줄로 넘긴다(<see cref="RequireContentType"/> 를 주면 그 미디어 형식일 때만).
-  ///   넘기지 않은 응답의 본문은 <see cref="Body"/> 에 모은다(상한 <see cref="MaxBufferedBody"/>) — 오류 응답의 JSON 을 읽을 수 있다.</para>
-  ///   <para>주의: <b>콜백은 네트워크 스레드에서 불린다.</b> 화면을 만지려면 <c>TThread.Queue</c> 로 넘긴다.
-  ///   콜백의 예외는 삼키고 그 뒤의 조각은 버린다.</para>
-  ///   <para>주의: 응답이 끝나면 <see cref="Finish"/> 를 불러야 줄바꿈 없이 끝난 마지막 줄이 넘어간다.</para>
+  ///   <para>Only 2xx responses are passed as lines (with <see cref="RequireContentType"/>, only if of that media type).
+  ///   The body of a response not passed is collected in <see cref="Body"/> (limit <see cref="MaxBufferedBody"/>), so
+  ///   the JSON of an error response can be read.</para>
+  ///   <para>Warning: callbacks are called on the network thread. To touch the screen, hand over with
+  ///   <c>TThread.Queue</c>. Exceptions from a callback are swallowed and the pieces after that are discarded.</para>
+  ///   <para>Warning: call <see cref="Finish"/> when the response ends so that a last line ending without a line break
+  ///   is passed on.</para>
   /// </remarks>
   THttpLineSink = class(THttpBodySink)
   strict private
@@ -175,38 +184,38 @@ type
     FStreaming: Boolean;
     function GetBody: TBytes;
   protected
-    /// <summary>스트리밍으로 받은 조각 하나. 파생이 줄·이벤트로 나눈다.</summary>
+    /// <summary>One piece received by streaming. Descendants split it into lines or events.</summary>
     procedure FeedBytes(const AData; ACount: Integer); virtual; abstract;
-    /// <summary>응답 끝에 파생 상태를 정리한다.</summary>
+    /// <summary>Finishes descendant state at the end of the response.</summary>
     procedure FinishStream; virtual; abstract;
-    /// <summary>파생 상태를 처음으로 돌린다.</summary>
+    /// <summary>Resets descendant state.</summary>
     procedure ResetStream; virtual; abstract;
   public
     constructor Create;
     destructor Destroy; override;
     procedure ResponseStarted(AStatusCode: Integer; const AHeaders: THttpHeaders); override;
     procedure Receive(AData: PByte; ACount: Integer); override;
-    /// <summary>더 받지 않는다. 이후 조각은 버린다(연결을 끊는 것은 부른 쪽의 몫).</summary>
+    /// <summary>Receives no more. Later pieces are discarded (breaking the connection is up to the caller).</summary>
     procedure Cancel;
-    /// <summary>응답이 끝났다 — 남은 줄을 넘긴다.</summary>
+    /// <summary>The response has ended: passes on the remaining line.</summary>
     procedure Finish;
-    /// <summary>줄로 넘기지 않은 본문(2xx 가 아니거나 형식이 다른 응답).</summary>
+    /// <summary>Body not passed as lines (a response that is not 2xx or of another type).</summary>
     property Body: TBytes read GetBody;
-    /// <summary>응답의 Content-Type.</summary>
+    /// <summary>The response's Content-Type.</summary>
     property ContentType: string read FContentType;
-    /// <summary>모아 둘 본문의 상한(바이트, 기본 1MB). 넘는 부분은 버린다.</summary>
+    /// <summary>Limit of the body collected (bytes, default 1MB). The excess is discarded.</summary>
     property MaxBufferedBody: Integer read FMaxBufferedBody write FMaxBufferedBody;
-    /// <summary>받은 본문 바이트 수(압축을 푼 뒤).</summary>
+    /// <summary>Number of body bytes received (after decompression).</summary>
     property Received: Int64 read FReceived;
-    /// <summary>비어 있지 않으면 Content-Type 이 이 미디어 형식일 때만 줄로 넘긴다(예: <c>text/event-stream</c>).</summary>
+    /// <summary>If not empty, passes as lines only when Content-Type is this media type (e.g. <c>text/event-stream</c>).</summary>
     property RequireContentType: string read FRequireContentType write FRequireContentType;
-    /// <summary>응답 상태 코드. 본문이 시작되기 전이면 0.</summary>
+    /// <summary>Response status code. 0 before the body starts.</summary>
     property StatusCode: Integer read FStatusCode;
-    /// <summary>이 응답을 줄로 넘기고 있으면 True.</summary>
+    /// <summary>True if this response is being passed as lines.</summary>
     property Streaming: Boolean read FStreaming;
   end;
 
-  /// <summary>2xx 응답 본문을 줄마다 콜백으로 넘긴다(NDJSON·원시 SSE 줄).</summary>
+  /// <summary>Passes a 2xx response body to a callback line by line (NDJSON, raw SSE lines).</summary>
   THttpLinesSink = class(THttpLineSink)
   strict private
     FSplitter: TLineSplitter;
@@ -215,12 +224,12 @@ type
     procedure FinishStream; override;
     procedure ResetStream; override;
   public
-    /// <summary>줄 콜백으로 만든다.</summary>
+    /// <summary>Creates with a line callback.</summary>
     constructor Create(const AOnLine: THttpLineProc; AMaxLine: Integer = LINE_MAX_DEFAULT);
     destructor Destroy; override;
   end;
 
-  /// <summary>2xx 응답 본문을 Server-Sent Events 로 해석해 이벤트마다 넘긴다.</summary>
+  /// <summary>Interprets a 2xx response body as Server-Sent Events and passes each event.</summary>
   THttpSseSink = class(THttpLineSink)
   strict private
     FParser: TSseParser;
@@ -232,16 +241,16 @@ type
     procedure FinishStream; override;
     procedure ResetStream; override;
   public
-    /// <summary>이벤트 콜백으로 만든다.</summary>
+    /// <summary>Creates with an event callback.</summary>
     constructor Create(const AOnEvent: TSseEventProc; AMaxLine: Integer = LINE_MAX_DEFAULT);
     destructor Destroy; override;
-    /// <summary>지금까지 받은 마지막 이벤트 ID.</summary>
+    /// <summary>The last event ID received so far.</summary>
     property LastEventId: string read GetLastEventId;
-    /// <summary>이벤트 하나에 모을 data 의 상한(글자). 넘으면 더 받지 않는다(<see cref="THttpLineSink.Cancel"/>).</summary>
+    /// <summary>Limit of the data gathered for one event (characters). Beyond it nothing more is received (<see cref="THttpLineSink.Cancel"/>).</summary>
     property MaxEventSize: Integer read GetMaxEventSize write SetMaxEventSize;
   end;
 
-/// <summary>Content-Type 값의 미디어 형식(매개변수를 뗀 소문자, 예: <c>text/event-stream</c>).</summary>
+/// <summary>Media type of a Content-Type value (lower case without parameters, e.g. <c>text/event-stream</c>).</summary>
 function MediaTypeOf(const AContentType: string): string;
 
 implementation

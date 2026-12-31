@@ -14,52 +14,53 @@ uses
 type
   TCookieSameSite = (csUnset, csStrict, csLax, csNone);
 
-  /// <summary>서버가 내보내는 쿠키. Value 는 평문이고 BuildSetCookie 가 인코딩한다.</summary>
+  /// <summary>A cookie the server sends out. Value is plain text and BuildSetCookie encodes it.</summary>
   TReplyCookie = record
     Name: string;
     Value: string;
     Path: string;
     Domain: string;
-    /// <summary>초. 0 은 세션 쿠키(쓰지 않는다), 음수는 지움.</summary>
+    /// <summary>Seconds. 0 is a session cookie (not written), negative deletes.</summary>
     MaxAge: Integer;
     HttpOnly: Boolean;
     Secure: Boolean;
     SameSite: TCookieSameSite;
-    /// <summary>속성 없는 쿠키.</summary>
+    /// <summary>A cookie without attributes.</summary>
     class function Make(const AName, AValue: string): TReplyCookie; static;
   end;
 
-  /// <summary>클라이언트가 받은 쿠키. Value 는 받은 그대로다.</summary>
+  /// <summary>A cookie the client received. Value is as received.</summary>
   TReceivedCookie = record
     Name: string;
     Value: string;
     Path: string;
     Domain: string;
-    /// <summary>Domain 속성이 없었다: 이 호스트에만 보낸다.</summary>
+    /// <summary>There was no Domain attribute: sent only to this host.</summary>
     HostOnly: Boolean;
-    /// <summary>남은 초. 0 은 세션 쿠키, 음수는 지금 지움.</summary>
+    /// <summary>Remaining seconds. 0 is a session cookie, negative deletes now.</summary>
     MaxAge: Integer;
     HttpOnly: Boolean;
     Secure: Boolean;
     SameSite: TCookieSameSite;
   end;
 
-/// <summary>요청의 Cookie 값을 읽는다. 값은 퍼센트 디코딩한다.</summary>
+/// <summary>Reads the Cookie value of a request. Values are percent-decoded.</summary>
 function ParseCookieHeader(const AText: string): TNameValues;
-/// <summary>요청의 Cookie 값을 만든다. 값은 준 그대로 쓴다(CR, LF, NUL, 세미콜론은 뺀다).</summary>
+/// <summary>Builds the Cookie value of a request. Values are used as given (CR, LF, NUL and semicolon are removed).</summary>
 function BuildCookieHeader(const ACookies: TNameValues): string;
 
-/// <summary>Set-Cookie 값 하나를 읽는다. 쿠키가 아니면 거짓이고 결과는 모두 비어 있다.</summary>
+/// <summary>Reads one Set-Cookie value. False if it is not a cookie, and the result is entirely empty.</summary>
 function TryParseSetCookie(const AText, ADefaultDomain: string; const ANowUtc: TDateTime; out ACookie: TReceivedCookie;
   const ADefaultPath: string = '/'): Boolean;
-/// <summary>Set-Cookie 값을 만든다. 줄과 속성을 나누는 글자(CR, LF, NUL, 세미콜론)는 이름과 속성에서 뺀다.</summary>
+/// <summary>Builds a Set-Cookie value. Characters that separate lines and attributes (CR, LF, NUL, semicolon) are
+/// removed from the name and attributes.</summary>
 function BuildSetCookie(const ACookie: TReplyCookie): string;
 
-/// <summary>요청 경로에 이 쿠키를 싣는가(RFC 6265 5.1.4).</summary>
+/// <summary>Whether this cookie is sent for the request path (RFC 6265 5.1.4).</summary>
 function CookiePathMatches(const ARequestPath, ACookiePath: string): Boolean;
-/// <summary>호스트가 쿠키의 도메인이거나 그 아래인가(RFC 6265 5.1.3).</summary>
+/// <summary>Whether the host is the cookie's domain or below it (RFC 6265 5.1.3).</summary>
 function CookieDomainMatches(const AHost, ACookieDomain: string): Boolean;
-/// <summary>Path 속성이 없을 때의 경로(RFC 6265 5.1.4).</summary>
+/// <summary>The path when there is no Path attribute (RFC 6265 5.1.4).</summary>
 function DefaultCookiePath(const ARequestPath: string): string;
 
 implementation

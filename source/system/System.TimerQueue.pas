@@ -1,14 +1,14 @@
 ﻿/// <summary>
-///   Win32 TimerQueue 기반 경량 타이머. 싱글턴, 선언만으로 사용.
+///   Lightweight timer based on the Win32 TimerQueue. A singleton, usable just by declaring it.
 /// </summary>
 /// <remarks>
-///   콜백은 Win32 스레드풀 스레드에서 실행됩니다.
-///   VCL 접근이 필요하면 콜백 내에서 TThread.Queue를 사용하세요.
+///   The callback runs on a Win32 thread pool thread.
+///   If VCL access is needed, use TThread.Queue inside the callback.
 ///
-///   주의: <b>이 유닛은 로드되는 순간 <c>System.IsMultiThread</c> 를 켠다.</b> 그 스레드풀
-///   스레드는 <c>BeginThread</c> 를 거치지 않아 RTL 이 그 플래그를 세워 주지 않는데,
-///   콜백 본문은 델파이 힙을 만진다. 플래그가 꺼져 있으면 FastMM 이 잠금을 건너뛰어
-///   메인 스레드와 같은 블록을 동시에 내어 준다 — 힙이 깨진다. 쓰는 쪽이 할 일은 없다.
+///   Warning: this unit turns on <c>System.IsMultiThread</c> the moment it is loaded. Those thread pool threads do
+///   not go through <c>BeginThread</c>, so the RTL does not set the flag for them, while the callback body touches the
+///   Delphi heap. With the flag off, FastMM skips locking and hands out the same block to the main thread at the same
+///   time: the heap gets corrupted. The user of the unit has nothing to do.
 ///
 ///   var LTimer := TTimerQueue.New(1000,
 ///     procedure begin TThread.Queue(nil, procedure begin DoUIWork; end); end);
@@ -35,17 +35,18 @@ type
   TTimerMethod = procedure of object;
 
   PTimer = ^TQueuedTimer;
-  /// <summary>개별 타이머의 Win32 핸들, 고유 식별자, 반복 간격 및 콜백을 보관하는 레코드.</summary>
+  /// <summary>Record that holds the Win32 handle, unique identifier, repeat interval and callback of one
+/// timer.</summary>
   TQueuedTimer = record
     Handle: THandle;
-    Id: Int64;            { 고유 식별자 — 주소 재사용(ABA) 시 잘못된 타이머 제거 방지 }
+    Id: Int64;            { unique identifier: prevents removing the wrong timer when an address is reused (ABA) }
     Interval: Cardinal;
     Proc: TTimerProc;
     Method: TTimerMethod;
   end;
 
   /// <summary>
-  ///   Win32 TimerQueue 래퍼. class 메서드로 즉시 사용.
+  ///   Win32 TimerQueue wrapper. Used directly through class methods.
   /// </summary>
   TTimerQueue = class
   strict private
@@ -66,45 +67,46 @@ type
 
     class function DoNew(ATimer: PTimer; ADueTime: Cardinal): PTimer;
   public
-    { 내부용(일회성 auto-remove) — 주소+Id 일치 시에만 제거(ABA 방어). }
-    /// <summary>등록된 타이머의 주소와 식별자가 모두 일치할 때만 제거 (일회성 타이머 자동 정리용).</summary>
-    /// <remarks>타이머 핸들이 아직 설정되지 않았으면 메인 스레드에서 제거를 재시도.</remarks>
+    { internal (one-shot auto-remove): removes only when address and Id both match (ABA defense). }
+    /// <summary>Removes the timer only when both the registered timer's address and identifier match (for automatic
+/// cleanup of one-shot timers).</summary>
+    /// <remarks>If the timer handle is not set yet, the removal is retried on the main thread.</remarks>
     class procedure RemoveIfId(ATimer: PTimer; AId: Int64);
     /// <summary>
-    ///   반복 타이머 생성 (anonymous method).
+    ///   Creates a repeating timer (anonymous method).
     /// </summary>
     /// <param name="AInterval">
-    ///   반복 간격 (ms)
+    ///   Repeat interval (ms)
     /// </param>
     /// <param name="ADueTime">
-    ///   첫 실행까지 대기 (ms, 0이면 즉시)
+    ///   Wait before the first run (ms, 0 means immediately)
     /// </param>
     class function New(AInterval: Cardinal; AProc: TTimerProc; ADueTime: Cardinal = 0): PTimer; overload;
 
     /// <summary>
-    ///   반복 타이머 생성 (of object method).
+    ///   Creates a repeating timer (of object method).
     /// </summary>
     class function New(AInterval: Cardinal; AMethod: TTimerMethod; ADueTime: Cardinal = 0): PTimer; overload;
 
     /// <summary>
-    ///   일회성 타이머 (ADelay ms 후 1회 실행).
+    ///   One-shot timer (runs once after ADelay ms).
     /// </summary>
     class function Once(ADelay: Cardinal; AProc: TTimerProc): PTimer;
 
-    /// <summary>등록되어 있는 타이머 수(끝난 일회성 타이머는 회수되어 빠진다).</summary>
+    /// <summary>Number of registered timers (finished one-shot timers are reclaimed and drop out).</summary>
     class function Count: Integer;
 
     /// <summary>
-    ///   타이머 제거. 실행 중인 콜백 완료까지 대기.
+    ///   Removes a timer. Waits until a running callback finishes.
     /// </summary>
     class procedure Remove(var ATimer: PTimer);
 
     /// <summary>
-    ///   타이머 간격 변경.
+    ///   Changes the timer interval.
     /// </summary>
     class procedure SetInterval(ATimer: PTimer; AInterval: Cardinal);
 
-    /// <summary>모든 타이머가 공유하는 Win32 타이머 큐의 핸들.</summary>
+    /// <summary>Handle of the Win32 timer queue shared by all timers.</summary>
     class property Handle: THandle read FHandle;
   end;
 

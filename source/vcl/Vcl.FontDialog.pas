@@ -1,15 +1,15 @@
 ﻿/// <summary>
-///   글꼴 선택 대화상자 — 시스템 <c>ChooseFont</c> 대신 자체 구현.
+///   Font selection dialog - own implementation instead of the system <c>ChooseFont</c>.
 /// </summary>
 /// <remarks>
-///   <para>배치·동작을 Windows 표준 글꼴 대화상자에 맞춘다: 글꼴/스타일/크기 각각
-///   <b>입력칸 + 목록</b> 짝, 효과(취소선·밑줄·색), 미리보기.</para>
+///   <para>Layout and behavior follow the Windows standard font dialog: an input box + list pair for each of font,
+///   style and size, effects (strikeout, underline, color) and a preview.</para>
 ///
-///   <para>주의: 입력칸에 치면 목록이 따라 움직이고, 목록을 고르면 입력칸이 채워진다 —
-///   이 왕복이 표준 대화상자의 핵심 감각이라 콤보박스로 대체하지 않았다.</para>
+///   <para>Warning: typing in the input box moves the list along, and picking from the list fills the input box -
+///   this round trip is the core feel of the standard dialog, so it was not replaced with a combo box.</para>
 ///
-///   <para>시스템 창을 쓰지 않는 이유는 <see cref="Vcl.ColorDialog"/> 와 같다 — DWM 은
-///   캡션바만 바꾸고 본문은 comdlg32 가 그려 테마를 맞출 수 없다.</para>
+///   <para>The reason for not using the system window is the same as for <see cref="Vcl.ColorDialog"/> - DWM only
+///   changes the caption bar while comdlg32 draws the body, so the theme cannot be matched.</para>
 /// </remarks>
 unit Vcl.FontDialog;
 
@@ -22,7 +22,7 @@ uses
   Vcl.WinControls,
   Vcl.Graphics,
   Vcl.Controls,
-  Vcl.Direct2D,   // TD2DCanvas — 미리보기를 직접 그린다
+  Vcl.Direct2D,   // TD2DCanvas - draws the preview itself
   Vcl.Forms,
   Vcl.Panel,
   Vcl.Labels,
@@ -35,7 +35,7 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>글꼴 선택 대화상자.</summary>
+  /// <summary>Font selection dialog.</summary>
   TFontDialog = class(TReadyDialog)
   private
     FEditName: TEdit;
@@ -51,23 +51,23 @@ type
     FFooter: TDialogFooter;
 
     FFont: TFont;
-    /// <summary>목록을 코드로 고를 때 입력칸 갱신이 되돌아오는 것을 막는다.</summary>
+    /// <summary>Keeps the input box update from echoing back when the list is selected from code.</summary>
     FUpdating: Boolean;
 
     procedure BuildContent;
     procedure LoadFontNames;
-    /// <summary>고른 글꼴이 가진 스타일·크기 목록을 다시 채운다.</summary>
+    /// <summary>Refills the list of styles and sizes the chosen font has.</summary>
     procedure ReloadStyleAndSize;
-    /// <summary>현재 상태를 <see cref="FFont"/> 와 미리보기에 반영한다.</summary>
+    /// <summary>Applies the current state to <see cref="FFont"/> and the preview.</summary>
     procedure ApplyToFont;
-    /// <summary>입력칸 글자로 목록에서 가장 가까운 항목을 고른다.</summary>
+    /// <summary>Picks the closest item in the list by the text of the input box.</summary>
     procedure SelectByText(AList: TListBox; const AText: string);
 
     procedure DoNameEdit(ASender: TObject);
     procedure DoStyleEdit(ASender: TObject);
     procedure DoSizeEdit(ASender: TObject);
     procedure DoEffectClick(ASender: TObject);
-    /// <summary>고른 글꼴 그대로 보기 글을 그린다 — 색·밑줄·취소선까지.</summary>
+    /// <summary>Draws the sample text in the chosen font as it is - including color, underline and strikeout.</summary>
     procedure DoPreviewPaint(ASender: TObject; AD2D: TD2DCanvas);
     procedure DoColorChange(ASender: TObject);
     procedure DoFooterClick(AButton: TDialogButton);
@@ -77,9 +77,9 @@ type
   public
     destructor Destroy; override;
 
-    /// <summary>글꼴을 고릅니다.</summary>
-    /// <param name="AFont">들어올 때는 처음 글꼴, 확인을 누르면 고른 값이 채워집니다.</param>
-    /// <returns>골랐으면 True.</returns>
+    /// <summary>Chooses a font.</summary>
+    /// <param name="AFont">On entry the initial font; on OK it is filled with the chosen value.</param>
+    /// <returns>True if one was chosen.</returns>
     class function Execute(AFont: TFont): Boolean; static;
   end;
 

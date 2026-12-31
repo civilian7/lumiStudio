@@ -12,38 +12,38 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>나눈 URL. Host 는 IPv6 리터럴이면 대괄호째, Target 은 늘 '/' 로 시작하는 경로와 쿼리다.</summary>
+  /// <summary>A split URL. Host keeps the brackets for an IPv6 literal; Target is a path and query always starting with '/'.</summary>
   TUrlParts = record
     Scheme: string;
     Host: string;
     Port: Word;
     Target: string;
-    /// <summary>스킴이 https 나 wss 인가.</summary>
+    /// <summary>Whether the scheme is https or wss.</summary>
     function IsSecure: Boolean;
-    /// <summary>Host 헤더에 쓸 글: 포트가 스킴의 기본값이면 뺀다.</summary>
+    /// <summary>Text for the Host header: the port is left out if it is the scheme's default.</summary>
     function HostHeader: string;
   end;
 
-/// <summary>비예약 문자(RFC 3986 2.3)만 남기고 UTF-8 바이트마다 %XX 로 쓴다.</summary>
+/// <summary>Keeps only unreserved characters (RFC 3986 2.3) and writes each UTF-8 byte of the rest as %XX.</summary>
 function EncodeUrlText(const AText: string): string;
-/// <summary>%XX 를 푼다. 잘못된 % 는 글자 그대로 두고, UTF-8 이 아닌 부분은 U+FFFD 가 된다.</summary>
+/// <summary>Decodes %XX. A wrong % stays literal, and parts that are not UTF-8 become U+FFFD.</summary>
 function DecodeUrlText(const AText: string; APlusIsSpace: Boolean): string;
-/// <summary>이미 만들어진 경로·쿼리에서 보낼 수 없는 글자(공백, 제어, ASCII 밖)만 %XX 로 쓴다.</summary>
+/// <summary>In an already built path and query, writes only unsendable characters (space, control, non-ASCII) as %XX.</summary>
 function EncodeUrlTarget(const ATarget: string): string;
 
-/// <summary>스킴의 기본 포트. 모르는 스킴은 0.</summary>
+/// <summary>Default port of a scheme. 0 for an unknown scheme.</summary>
 function DefaultPortOf(const AScheme: string): Word;
-/// <summary>URL 을 나눈다. 스킴이 없으면 http. 프래그먼트는 버리고, userinfo 가 있으면 실패다.</summary>
+/// <summary>Splits a URL. http if there is no scheme. The fragment is discarded; userinfo makes it fail.</summary>
 function TrySplitUrl(const AUrl: string; out AParts: TUrlParts): Boolean;
 
-/// <summary>점 조각과 빈 조각을 없앤다. 루트를 벗어나거나 역슬래시·NUL 이 있으면 실패. '/' 로 시작하지 않으면 그대로.</summary>
+/// <summary>Removes dot segments and empty segments. Fails if it leaves the root or contains a backslash or NUL. Unchanged if it does not start with '/'.</summary>
 function TryNormalizePath(const APath: string; var ANormal: string): Boolean;
-/// <summary>상대 경로를 디스크 경로에 붙여도 되는가. 두 OS 에서 같은 답을 낸다.</summary>
+/// <summary>Whether a relative path may be appended to a disk path. Gives the same answer on both OSes.</summary>
 function IsSafeRelativeFilePath(const APath: string): Boolean;
 
-/// <summary>쿼리 문자열(폼 본문)을 읽는다. 순서와 중복을 지킨다.</summary>
+/// <summary>Reads a query string (form body). Keeps order and duplicates.</summary>
 function ParseQuery(const AText: string): TNameValues;
-/// <summary>이름과 값을 인코딩해 쿼리 문자열을 만든다. 공백은 %20 이다.</summary>
+/// <summary>Encodes names and values into a query string. A space is %20.</summary>
 function BuildQuery(const APairs: TNameValues): string;
 
 implementation

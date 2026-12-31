@@ -1,5 +1,6 @@
 ﻿/// <summary>
-///   PIN 하나를 묻는 다이얼로그. 마지막 자리를 치면 저절로 확인하고, 틀리면 칸을 비우고 창을 흔듭니다.
+///   Dialog that asks for one PIN. Typing the last digit confirms by itself, and if wrong it empties the boxes and
+///   shakes the window.
 /// </summary>
 unit Vcl.PinDialog;
 
@@ -24,14 +25,15 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>PIN 을 확인합니다. 맞으면 빈 글, 틀리면 보여 줄 오류 글을 돌려줍니다.</summary>
+  /// <summary>Checks the PIN. Returns an empty string if right, or the error text to show if wrong.</summary>
   TPinCheckFunc = reference to function(const APin: string): string;
 
-  /// <summary>입력을 막을 남은 초. 0 이하면 막지 않습니다.</summary>
+  /// <summary>Remaining seconds to block input. 0 or less does not block.</summary>
   TPinBlockFunc = reference to function: Integer;
 
   /// <summary>
-  ///   <see cref="TPinDialog.Execute"/> 에 한 번에 넘기는 설정. 채우지 않은 것은 <c>TPinDialog</c> 의 기본값입니다.
+  ///   Settings passed at once to <see cref="TPinDialog.Execute"/>. Unfilled ones are the defaults of
+  ///   <c>TPinDialog</c>.
   /// </summary>
   TPinRequest = record
     Caption: string;
@@ -49,12 +51,12 @@ type
   end;
 
   /// <summary>
-  ///   PIN 입력 다이얼로그. <c>ShowModal</c> 은 통과하면 <c>mrOk</c>, 왼쪽 선택 단추면 <c>mrNo</c>, 취소와 Esc 면
-  ///   <c>mrCancel</c> 을 돌려줍니다.
+  ///   PIN entry dialog. <c>ShowModal</c> returns <c>mrOk</c> if passed, <c>mrNo</c> for the left optional button, and
+  ///   <c>mrCancel</c> for cancel or Esc.
   /// </summary>
   /// <remarks>
-  ///   확인 단추는 없습니다. 자리가 덜 찬 채 Enter 를 눌러도 아무 일도 하지 않습니다.
-  ///   PIN 은 이 창이 해제될 때까지만 메모리에 있고 어디에도 저장하지 않습니다.
+  ///   There is no OK button. Pressing Enter with digits missing does nothing.
+  ///   The PIN is in memory only until this window is freed and is not saved anywhere.
   /// </remarks>
   /// <example>
   ///   <code>
@@ -79,12 +81,12 @@ type
     FBlockTimer: TTimer;
     FBlockText: string;
     FBlockedUntil: UInt64;
-    { 직전에 잡은 본문 높이. }
+    { Body height taken just before. }
     FArrangedHeight: Integer;
     FOnBlockSeconds: TPinBlockFunc;
     FOnCheck: TPinCheckFunc;
     FPin: string;
-    { 보이기 전에 정한 오류 글 — 창이 뜬 뒤 흔든다. }
+    { Error text set before showing: shakes after the window appears. }
     FShakeAtStart: Boolean;
 
     procedure Arrange;
@@ -124,57 +126,61 @@ type
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
-    /// <summary>PIN 하나를 묻습니다.</summary>
-    /// <param name="APin">통과한 PIN. 결과가 <c>mrOk</c> 가 아니면 빈 글입니다.</param>
-    /// <param name="ACheck">확인하는 함수. nil 이면 자리가 다 차는 대로 통과합니다.</param>
-    /// <returns><c>mrOk</c> 또는 <c>mrCancel</c>.</returns>
+    /// <summary>Asks for one PIN.</summary>
+    /// <param name="APin">PIN that passed. An empty string if the result is not <c>mrOk</c>.</param>
+    /// <param name="ACheck">Function that checks. If nil, passes as soon as all digits are filled.</param>
+    /// <returns><c>mrOk</c> or <c>mrCancel</c>.</returns>
     class function Execute(const ACaption, APinLabel: string; out APin: string; const ACheck: TPinCheckFunc = nil;
       const ANote: string = ''): TModalResult; overload; static;
-    /// <summary>설정을 레코드로 받아 PIN 하나를 묻습니다.</summary>
-    /// <param name="APin">통과한 PIN. 결과가 <c>mrOk</c> 가 아니면 빈 글입니다.</param>
-    /// <returns><c>mrOk</c>, <c>mrNo</c>(선택 단추), <c>mrCancel</c>.</returns>
+    /// <summary>Takes settings as a record and asks for one PIN.</summary>
+    /// <param name="APin">PIN that passed. An empty string if the result is not <c>mrOk</c>.</param>
+    /// <returns><c>mrOk</c>, <c>mrNo</c> (optional button), <c>mrCancel</c>.</returns>
     class function Execute(const ARequest: TPinRequest; out APin: string): TModalResult; overload; static;
 
-    /// <summary>칸을 비우고 오류 글을 보이며 창을 흔듭니다.</summary>
+    /// <summary>Empties the boxes, shows the error text and shakes the window.</summary>
     procedure ShowError(const AText: string);
     /// <summary>
-    ///   <paramref name="ASeconds"/> 초 동안 입력을 막고 남은 초를 보입니다. 취소와 선택 단추는 쓸 수 있습니다. 0 이면 풉니다.
+    ///   Blocks input for <paramref name="ASeconds"/> seconds and shows the remaining seconds. Cancel and the optional
+    ///   button stay usable. 0 releases.
     /// </summary>
     procedure Block(ASeconds: Integer);
 
-    /// <summary>입력을 막고 있는가(<see cref="Block"/>).</summary>
+    /// <summary>Whether input is blocked (<see cref="Block"/>).</summary>
     property Blocked: Boolean read GetBlocked;
-    /// <summary>맨 위의 글(예: 파일 이름). 비면 자리를 차지하지 않습니다.</summary>
+    /// <summary>Text at the very top (e.g. file name). If empty, takes no room.</summary>
     property Heading: string read GetHeading write SetHeading;
-    /// <summary>칸 위의 이름표. 비면 자리를 차지하지 않습니다.</summary>
+    /// <summary>Label above the boxes. If empty, takes no room.</summary>
     property PinLabel: string read GetPinLabel write SetPinLabel;
-    /// <summary>맨 아래의 참고 글. 비면 자리를 차지하지 않습니다.</summary>
+    /// <summary>Note text at the very bottom. If empty, takes no room.</summary>
     property Note: string read GetNote write SetNote;
     /// <summary>
-    ///   오류 글. 보이기 전에 정하면 열자마자 그 글을 보이고 흔듭니다. 다시 치기 시작하면 지워집니다.
+    ///   Error text. If set before showing, it is shown and the window shakes as soon as it opens. Cleared when typing
+    ///   starts again.
     /// </summary>
     property ErrorText: string read GetErrorText write SetErrorText;
-    /// <summary>막는 동안 보이는 글. <c>%d</c> 는 남은 초입니다.</summary>
+    /// <summary>Text shown while blocking. <c>%d</c> is the remaining seconds.</summary>
     property BlockText: string read FBlockText write FBlockText;
-    /// <summary>왼쪽 아래 선택 단추의 글(누르면 <c>mrNo</c>). 비면(기본) 단추가 없습니다.</summary>
+    /// <summary>Text of the optional button at the bottom left (pressing gives <c>mrNo</c>). Empty (default) means no
+/// button.</summary>
     property OptionCaption: string read GetOptionCaption write SetOptionCaption;
-    /// <summary>자릿수(기본 6).</summary>
+    /// <summary>Number of digits (default 6).</summary>
     property Digits: Integer read GetDigits write SetDigits;
-    /// <summary>받을 문자(기본 숫자만).</summary>
+    /// <summary>Characters accepted (digits only by default).</summary>
     property CharKind: TPinCharKind read GetCharKind write SetCharKind;
-    /// <summary>대문자와 소문자를 구별하는가. 기본 False — 대문자로 바꿔 받습니다.</summary>
+    /// <summary>Whether upper and lower case are distinguished. Default False: converted to upper case.</summary>
     property CaseSensitive: Boolean read GetCaseSensitive write SetCaseSensitive;
-    /// <summary>서로 헷갈리는 0 O 1 I L 을 받지 않는가. 숫자만 받을 때는 무시합니다.</summary>
+    /// <summary>Whether the confusable 0 O 1 I L are not accepted. Ignored when only digits are accepted.</summary>
     property ExcludeLookalikes: Boolean read GetExcludeLookalikes write SetExcludeLookalikes;
-    /// <summary>가림 글자(기본 ●). #0 이면 글자를 그대로 보입니다.</summary>
+    /// <summary>Masking character (default ●). With #0 the characters show as is.</summary>
     property PasswordChar: Char read GetPasswordChar write SetPasswordChar;
-    /// <summary>자리가 다 차면 불립니다. 없으면 바로 통과합니다.</summary>
+    /// <summary>Called when all digits are filled. Without it, passes at once.</summary>
     property OnCheck: TPinCheckFunc read FOnCheck write FOnCheck;
     /// <summary>
-    ///   창이 뜰 때와 틀릴 때마다 물어보는 남은 초 — 0 보다 크면 그만큼 막습니다(<see cref="Block"/>).
+    ///   Remaining seconds asked when the window appears and on every wrong entry: if greater than 0, blocks that long
+    ///   (<see cref="Block"/>).
     /// </summary>
     property OnBlockSeconds: TPinBlockFunc read FOnBlockSeconds write FOnBlockSeconds;
-    /// <summary>통과한 PIN. 통과하지 않았으면 빈 글입니다.</summary>
+    /// <summary>PIN that passed. An empty string if not passed.</summary>
     property Pin: string read FPin;
   end;
 

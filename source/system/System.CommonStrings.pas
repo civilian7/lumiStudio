@@ -1,10 +1,10 @@
 ﻿/// <summary>
-///   여러 컨트롤·대화상자가 함께 쓰는 공통 어휘 — 같은 말을 곳마다 적지 않는다.
+///   Common vocabulary shared by several controls and dialogs: the same words are not written in each place.
 /// </summary>
 /// <remarks>
-///   주의: <c>SRes(@SCommonOK)</c> 로 읽는다 — 이름으로 바로 쓰면 번역되지 않는다.
-///   주의: 접근키(&amp;)는 넣지 않는다 — 자리마다 다르다. 필요한 곳이 붙인다.
-///   주의: <c>System.StringsExt</c>(문자열 알고리즘)와 다른 유닛이다.
+///   Warning: read with <c>SRes(@SCommonOK)</c>: used directly by name, it is not translated.
+///   Warning: no access keys (&amp;) are included: they differ by place. The place that needs one adds it.
+///   Warning: a different unit from <c>System.StringsExt</c> (string algorithms).
 /// </remarks>
 unit System.CommonStrings;
 

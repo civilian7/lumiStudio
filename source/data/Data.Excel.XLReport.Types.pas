@@ -9,7 +9,7 @@ uses
 
 type
   /// <summary>
-  ///   리포트 생성 오류 종류
+  ///   Kinds of report generation errors
   /// </summary>
   TXLReportError = (
     xreSuccess            =  0,
@@ -22,7 +22,7 @@ type
   );
 
   /// <summary>
-  ///   리포트 생성 실패 시 발생하는 예외
+  ///   Exception raised when report generation fails
   /// </summary>
   EXLReportException = class(Exception)
   private
@@ -30,7 +30,7 @@ type
   public
     constructor Create(AErrorCode: TXLReportError; const AMessage: string);
     /// <summary>
-    ///   오류 종류
+    ///   Error kind
     /// </summary>
     property ErrorCode: TXLReportError read FErrorCode;
   end;

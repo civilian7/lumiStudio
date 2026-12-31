@@ -1,6 +1,6 @@
 ﻿/// <summary>
-///   내보내기 포맷 레지스트리 + 단일 진입점. 각 포맷 유닛이 initialization 에서
-///   RegisterFormat 로 자신을 등록하며(자가등록), 소비자는 포맷 이름으로 내보낸다.
+///   Export format registry + single entry point. Each format unit registers itself with RegisterFormat in
+///   initialization (self-registration), and consumers export by format name.
 /// </summary>
 unit Data.Export.Manager;
 
@@ -19,7 +19,7 @@ resourcestring
   SExportUnsupportedFormat = '지원하지 않는 내보내기 포맷: %s';
 
 type
-  /// <summary>데이터 내보내기 진입점(클래스 메서드).</summary>
+  /// <summary>Data export entry point (class methods).</summary>
   TDataExport = class
   strict private
     class var FFormats: TDictionary<string, IExportFormat>;
@@ -27,15 +27,15 @@ type
     class constructor Create;
     class destructor Destroy;
   public
-    /// <summary>포맷 라이터 등록(이름 소문자 정규화, 덮어쓰기 허용).</summary>
+    /// <summary>Registers a format writer (name normalized to lowercase, overwriting allowed).</summary>
     class procedure RegisterFormat(const AFormat: IExportFormat);
-    /// <summary>등록된 포맷 이름 목록(UI 드롭다운 등).</summary>
+    /// <summary>List of registered format names (UI drop-downs etc.).</summary>
     class function  Formats: TArray<string>;
-    /// <summary>포맷 조회(없으면 nil).</summary>
+    /// <summary>Looks up a format (nil if absent).</summary>
     class function  FindFormat(const AName: string): IExportFormat;
-    /// <summary>지정 포맷으로 파일 내보내기. 미지원이면 EExportError.</summary>
+    /// <summary>Exports to a file in the given format. EExportError if unsupported.</summary>
     class procedure ExportFile(const ASource: IExportSource; const AFormat, AFileName: string; const AOptions: TExportOptions);
-    /// <summary>지정 포맷으로 스트림 내보내기. 미지원이면 EExportError.</summary>
+    /// <summary>Exports to a stream in the given format. EExportError if unsupported.</summary>
     class procedure ExportStream(const ASource: IExportSource; const AFormat: string; AStream: TStream; const AOptions: TExportOptions);
   end;
 

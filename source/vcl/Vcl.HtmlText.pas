@@ -1,9 +1,9 @@
 ﻿/// <summary>
-///   간단한 HTML 태그가 포함된 텍스트를 파싱하고 렌더링합니다.
+///   Parses and renders text containing simple HTML tags.
 /// </summary>
 /// <remarks>
-/// 지원 태그: &lt;b&gt;, &lt;i&gt;, &lt;code&gt;, &lt;br&gt;, &lt;span style="color:#RRGGBB"&gt;
-/// 사용처: TLabel(UseHtml), THintWindow
+/// Supported tags: &lt;b&gt;, &lt;i&gt;, &lt;code&gt;, &lt;br&gt;, &lt;span style="color:#RRGGBB"&gt;
+/// Used by: TLabel (UseHtml), THintWindow
 /// </remarks>
 unit Vcl.HtmlText;
 
@@ -12,7 +12,7 @@ interface
 {$REGION 'uses'}
 uses
   System.SysUtils,
-  System.Character,   { Char.ConvertFromUtf32 — 숫자 엔티티 }
+  System.Character,   { Char.ConvertFromUtf32: numeric entities }
   System.Types,
   System.UITypes,
   System.Classes,
@@ -25,85 +25,85 @@ uses
 
 type
   /// <summary>
-  ///   HTML 텍스트의 파싱된 스팬 단위
+  ///   A parsed span unit of HTML text
   /// </summary>
   THtmlSpan = record
     Text: string;
     Bold: Boolean;
     Italic: Boolean;
     Mono: Boolean;
-    Kbd: Boolean;        { <kbd> 키 캡 렌더링 — Text 는 "Ctrl+S" 형태, '+' 로 split 후 박스화 }
-    RightAlign: Boolean; { <right>...</right> 영역 — 현재 줄의 우측 끝에 정렬 }
-    HRule: Boolean;      { <hr> 가로 구분선 — Text 무시, 줄 전체 가로선 그리고 줄바꿈 }
-    { <hr dotted> — 같은 자리를 <b>점선</b>으로 긋는다. 실선은 「여기서 내용이 갈린다」로
-      읽히고 점선은 「같은 덩어리 안의 칸막이」로 읽힌다 — 툴팁의 제목과 설명 사이처럼
-      끊지 않고 나누기만 할 자리에 쓴다. }
+    Kbd: Boolean;        { <kbd> keycap rendering: Text is like "Ctrl+S", split at '+' and boxed }
+    RightAlign: Boolean; { <right>...</right> area: aligned to the right end of the current line }
+    HRule: Boolean;      { <hr> horizontal divider: Text is ignored, draws a full-width line and breaks the line }
+    { <hr dotted>: draws a dotted line in the same place. A solid line reads as "the content splits here"
+      and a dotted line as "a partition within the same block": used where you separate without cutting, such as
+      between a tooltip's title and description. }
     HRuleDotted: Boolean;
     Color: TColor;
     NewLine: Boolean;
   end;
 
 /// <summary>
-///   텍스트가 HTML 모드인지 판별합니다.
+///   Tells whether the text is in HTML mode.
 /// </summary>
 /// <param name="AText">
-///   '&lt;html&gt;' 접두어로 시작하면 HTML
+///   HTML if it starts with the '&lt;html&gt;' prefix
 /// </param>
 function HtmlTextIsHtml(const AText: string): Boolean;
 
 /// <summary>
-///   텍스트에 렌더러가 인식하는 인라인 마크업이 실제로 들어있는지 보수적으로
-///   판별합니다. '&lt;html&gt;' 접두어(<see cref="HtmlTextIsHtml"/>) 또는 알려진
-///   태그(&lt;b&gt;·&lt;i&gt;·&lt;code&gt;·&lt;kbd&gt;·&lt;right&gt;·&lt;hr&gt;·&lt;br&gt;·&lt;span&gt;)가
-///   완전한 형태로 존재할 때만 True 를 반환합니다.
+///   Conservatively tells whether the text actually contains inline markup the renderer recognizes. Returns True
+///   only when the '&lt;html&gt;' prefix (<see cref="HtmlTextIsHtml"/>) or a known tag
+///   (&lt;b&gt;, &lt;i&gt;, &lt;code&gt;, &lt;kbd&gt;, &lt;right&gt;, &lt;hr&gt;, &lt;br&gt;, &lt;span&gt;) is present
+///   in complete form.
 /// </summary>
 /// <remarks>
-///   전역 HTML 힌트(<c>THintWindow.UseHtml</c>)에서 평문 힌트를 HTML 경로로
-///   잘못 보내 무회귀(워드랩·리터럴 '&lt;'/'&amp;')를 깨뜨리지 않도록,
-///   태그로 볼 수 없는 '&lt;'(예: <c>x &lt; y</c>, <c>TList&lt;T&gt;</c>)는 마크업으로
-///   취급하지 않습니다. 알려진 태그명 뒤에 구분자('&gt;'·공백·'/')가 와야만 인정합니다.
+///   So that the global HTML hint (<c>THintWindow.UseHtml</c>) does not wrongly send plain hints to the HTML path
+///   and break no-regression (word wrap, literal '&lt;'/'&amp;'), a '&lt;' that cannot be a tag
+///   (e.g. <c>x &lt; y</c>, <c>TList&lt;T&gt;</c>) is not treated as markup. It is accepted only when a delimiter
+///   ('&gt;', space, '/') follows a known tag name.
 /// </remarks>
-/// <param name="AText">검사할 텍스트</param>
-/// <returns>인식 가능한 마크업이 있으면 True</returns>
+/// <param name="AText">Text to check</param>
+/// <returns>True if there is recognizable markup</returns>
 function HtmlTextHasMarkup(const AText: string): Boolean;
 
 /// <summary>
-///   HTML 태그가 포함된 텍스트를 스팬 배열로 파싱합니다.
+///   Parses text containing HTML tags into a span array.
 /// </summary>
 /// <param name="AText">
-///   HTML 텍스트 ('&lt;html&gt;' 접두어 포함 가능)
+///   HTML text (may include the '&lt;html&gt;' prefix)
 /// </param>
 /// <param name="ADefaultColor">
-///   기본 텍스트 색상
+///   Default text color
 /// </param>
 function HtmlTextParse(const AText: string; ADefaultColor: TColor): TArray<THtmlSpan>;
 
 /// <summary>
-///   파싱된 스팬 배열의 전체 크기를 D2D(DirectWrite)로 계산합니다.
-///   렌더(<c>DrawHtmlSpans</c>)와 동일한 엔진으로 측정하므로 라인 높이·글리프 폭이
-///   실제 출력과 일치합니다. GDI 기반 <see cref="HtmlTextCalcSize"/> 는 DirectWrite
-///   대비 라인 높이가 작고 한글 폭을 좁게 재어, D2D 렌더와 짝지으면 박스가 작게 잡혀
-///   하단 여백 잠식·우측 잘림을 유발합니다. D2D 렌더 컨트롤은 이 함수를 사용하세요.
+///   Computes the total size of a parsed span array with D2D (DirectWrite). It measures with the same engine as
+///   rendering (<c>DrawHtmlSpans</c>), so line height and glyph widths match the actual output. The GDI-based
+///   <see cref="HtmlTextCalcSize"/> has a smaller line height than DirectWrite and measures Hangul narrower, so
+///   pairing it with D2D rendering makes the box too small, eating the bottom margin and clipping the right.
+///   D2D-rendered controls should use this function.
 /// </summary>
-/// <param name="ASpans">파싱된 스팬 배열</param>
-/// <param name="AFont">기본 글꼴 이름</param>
-/// <param name="AFontSize">글꼴 크기(pt)</param>
-/// <param name="AMonoFont">모노스페이스 글꼴 이름</param>
-/// <returns>워드랩 없는 스팬 레이아웃의 전체 크기(픽셀)</returns>
+/// <param name="ASpans">Parsed span array</param>
+/// <param name="AFont">Default font name</param>
+/// <param name="AFontSize">Font size (pt)</param>
+/// <param name="AMonoFont">Monospace font name</param>
+/// <returns>Total size (pixels) of the span layout without word wrap</returns>
 function HtmlTextCalcSizeD2D(const ASpans: TArray<THtmlSpan>; const AFont: string; AFontSize: Integer; const AMonoFont: string; APPI: Integer = 0): TSize;
 
-{ ---- kbd 키 캡 ----
-  주의: 여기에 kbd 전용 껍데기를 두지 않는다. 캡을 재고 그리려면 캔버스에 직접 물어라
-    (TD2DCanvas.MeasureKbdCap·DrawKbdCap, 세로 가운데는 AD2D.KbdCapHeight).
-    배경색 계산은 Vcl.Color 의 TColor.SubtleContrast 다. }
+{ ---- kbd keycaps ----
+  Warning: no kbd-only wrapper is kept here. To measure and draw caps, ask the canvas directly
+    (TD2DCanvas.MeasureKbdCap, DrawKbdCap; for vertical centering AD2D.KbdCapHeight).
+    The background color computation is TColor.SubtleContrast of Vcl.Color. }
 
 { ============================================================================
-  블록 문서 엔진 — 단순 마크다운 문서 수준의 HTML 렌더링
-  (제목/문단/목록/코드블록/인용/hr + 굵게·기울임·인라인코드·링크·색, 워드랩, 엔티티)
-  WebView/RTF 없이 D2D 로 스크롤 문서를 그리기 위한 확장. 컨트롤: THtmlViewer.
+  Block document engine: HTML rendering at the level of a simple Markdown document
+  (headings/paragraphs/lists/code blocks/quotes/hr + bold, italic, inline code, links, color, word wrap, entities)
+  An extension to draw scrolling documents with D2D without WebView/RTF. Control: THtmlViewer.
   ============================================================================ }
 type
-  /// <summary>파싱한 HTML 블록을 문단, 제목, 코드 블록, 인용, 목록 항목, 가로줄, 표, 이미지로 구분하는 열거형.</summary>
+  /// <summary>Enumeration that distinguishes parsed HTML blocks: paragraph, heading, code block, quote, list item, horizontal rule, table, image.</summary>
   THtmlBlockKind = (
     hbkPara,
     hbkHeading,
@@ -116,7 +116,7 @@ type
   );
 
   /// <summary>
-  ///   블록 내 인라인 텍스트 런 (서식 단위)
+  ///   Inline text run within a block (formatting unit)
   /// </summary>
   THtmlRun = record
     Text: string;
@@ -124,52 +124,51 @@ type
     Italic: Boolean;
     Mono: Boolean;
     Color: TColor;
-    Href: string;        { <a href> — 비어있지 않으면 링크 }
-    /// <summary><c>&lt;br&gt;</c> — 여기서 <b>줄을 바꾼다</b>(글자는 없다).</summary>
+    Href: string;        { <a href>: a link if not empty }
+    /// <summary><c>&lt;br&gt;</c>: breaks the line here (no text).</summary>
     /// <remarks>
-    ///   주의: <b><c>&lt;br&gt;</c> 을 공백 하나로 바꾸면 안 된다.</b> 그러면 줄로 나눠 적은 글이
-    ///   통째로 한 문단이 되어 워드랩만 걸린다 — 쓰는 쪽에서는 "줄바꿈이 안 먹는다" 로
-    ///   보이고, 무엇을 잘못 적었는지 알 길이 없다. HTML 에서 <c>&lt;br&gt;</c> 은
-    ///   줄바꿈이고, 그렇게 동작해야 한다.
+    ///   Warning: do not turn <c>&lt;br&gt;</c> into a single space. Text written on separate lines would then
+    ///   become one paragraph with only word wrap — the writer sees "line breaks don't work" and has no way to tell
+    ///   what was written wrong. In HTML, <c>&lt;br&gt;</c> is a line break and must work that way.
     /// </remarks>
     LineBreak: Boolean;
   end;
 
   /// <summary>
-  ///   표 셀
+  ///   Table cell
   /// </summary>
   THtmlCell = record
     IsHeader: Boolean;
-    /// <summary><c>align</c> 속성이나 <c>text-align</c> 스타일. 한 줄에 들어가는 셀에만 적용한다.</summary>
+    /// <summary>The <c>align</c> attribute or <c>text-align</c> style. Applied only to cells that fit on one line.</summary>
     Alignment: TAlignment;
     Runs: TArray<THtmlRun>;
   end;
 
   /// <summary>
-  ///   표 행
+  ///   Table row
   /// </summary>
   THtmlRow = record
     Cells: TArray<THtmlCell>;
   end;
 
   /// <summary>
-  ///   문서 블록
+  ///   Document block
   /// </summary>
   THtmlBlock = record
     Kind: THtmlBlockKind;
     HeadLevel: Integer;        { hbkHeading: 1..6 }
     Ordered: Boolean;          { hbkList: ol }
-    ListIndex: Integer;        { hbkList: 1-based 번호 }
-    Indent: Integer;           { 중첩 들여쓰기 레벨 (0..) }
+    ListIndex: Integer;        { hbkList: 1-based number }
+    Indent: Integer;           { nesting indent level (0..) }
     Runs: TArray<THtmlRun>;
-    CodeLines: TArray<string>; { hbkCode: 줄 단위 원문 }
+    CodeLines: TArray<string>; { hbkCode: source text line by line }
     Rows: TArray<THtmlRow>;  { hbkTable }
-    ImgSrc: string;            { hbkImage: 이미지 경로/URL }
-    ImgAlt: string;            { hbkImage: 대체 텍스트 }
+    ImgSrc: string;            { hbkImage: image path/URL }
+    ImgAlt: string;            { hbkImage: alternative text }
   end;
 
   /// <summary>
-  ///   문서 렌더 색상 토큰 (테마에서 주입)
+  ///   Document render color tokens (injected from the theme)
   /// </summary>
   THtmlDocColors = record
     Text: TColor;
@@ -182,140 +181,139 @@ type
   end;
 
   /// <summary>
-  ///   렌더된 링크 한 조각이 차지한 <b>화면</b> 사각형과 그 주소.
+  ///   The screen rectangle one rendered link fragment occupies, and its address.
   /// </summary>
   /// <remarks>
-  ///   주의: <b>화면 좌표</b>다(스크롤이 이미 반영돼 있다) — 마우스 좌표와 바로 견줄 수
-  ///   있게 하려는 것이다. 그래서 <b>스크롤할 때마다 다시 채워야</b> 하고, 렌더 없이
-  ///   재사용하면 어긋난 자리를 가리킨다.
-  ///   <para>한 링크가 여러 줄에 걸쳐 접히면 <b>조각마다 한 항목</b>이 생긴다 —
-  ///   같은 <c>Href</c> 가 여러 번 나오는 것이 정상이다.</para>
+  ///   Warning: these are screen coordinates (scroll already applied) — so they can be compared directly with
+  ///   mouse coordinates. So they must be refilled on every scroll; reusing them without rendering points to
+  ///   the wrong place.
+  ///   <para>If one link wraps over several lines, there is one entry per fragment —
+  ///   the same <c>Href</c> appearing several times is normal.</para>
   /// </remarks>
   THtmlLinkHit = record
-    /// <summary>글자가 그려진 화면 사각형.</summary>
+    /// <summary>Screen rectangle where the text was drawn.</summary>
     Rect: TRect;
-    /// <summary><c>&lt;a href&gt;</c> 주소.</summary>
+    /// <summary><c>&lt;a href&gt;</c> address.</summary>
     Href: string;
   end;
 
-  /// <summary>그려진 <b>낱말 한 조각</b> — 글자를 긁어 고를 때 쓴다.</summary>
+  /// <summary>One drawn word fragment: used to drag-select text.</summary>
   /// <remarks>
-  ///   주의: <b>링크 조각과 같은 자리에서 나온다.</b> 렌더러는 낱말마다 화면 사각형을 이미
-  ///   알고 있었는데 <c>href</c> 가 있는 것만 내주고 있었다 — 그래서 링크는 누를 수
-  ///   있는데 <b>글자는 고를 수 없었다</b>.
-  ///   주의: <c>THtmlLinkHit</c> 와 같이 <b>화면 좌표</b>이고 <b>보이는 조각만</b> 담긴다.
-  ///   주의: <c>Order</c> 는 스크롤 밖이 빠지므로 <b>연속하지 않는다</b> — 크기 비교로만 쓴다.
+  ///   Warning: comes from the same place as link fragments. The renderer already knew the screen rectangle of
+  ///   each word but only handed out those with an <c>href</c> — so links could be clicked but text could not be
+  ///   selected.
+  ///   Warning: like <c>THtmlLinkHit</c> these are screen coordinates and hold only visible fragments.
+  ///   Warning: <c>Order</c> is not contiguous because scrolled-off ones are missing — use it only for size
+  ///   comparison.
   /// </remarks>
   THtmlWordHit = record
-    /// <summary>글자가 그려진 화면 사각형.</summary>
+    /// <summary>Screen rectangle where the text was drawn.</summary>
     Rect: TRect;
-    /// <summary>그 조각의 글자.</summary>
+    /// <summary>Text of the fragment.</summary>
     Text: string;
-    /// <summary>문서 순서(0부터).</summary>
+    /// <summary>Document order (from 0).</summary>
     Order: Integer;
-    /// <summary>앞 조각과 <b>붙은 글자</b>다 — 사이에 공백도 줄바꿈도 없다(굵은 글자 뒤의 쉼표, 폭에서 끊긴 긴 낱말과 코드 줄).</summary>
-    /// <remarks>주의: 이 조각이 다음 줄에 그려졌어도 글로는 이어진다 — 복사할 때 띄우지 않는다.</remarks>
+    /// <summary>Text joined to the previous fragment: no space or line break between (a comma after bold text, a long word or code line broken at the width).</summary>
+    /// <remarks>Warning: even if this fragment was drawn on the next line, as text it continues — do not add a space when copying.</remarks>
     Joined: Boolean;
     /// <summary>
-    ///   <b>글자 경계의 화면 X</b> — <c>Stops[i]</c> 는 앞에서 <c>i+1</c> 글자까지의 오른쪽 끝.
-    ///   길이는 <c>Length(Text)</c> 와 같다.
+    ///   Screen X of character boundaries: <c>Stops[i]</c> is the right end of the first <c>i+1</c> characters.
+    ///   The length equals <c>Length(Text)</c>.
     /// </summary>
     /// <remarks>
-    ///   주의: <b>여기서 재야만 맞는다.</b> 낱말마다 글꼴·크기·굵기가 다른데(제목·굵게·코드),
-    ///   그리고 나서 밖에서 재려면 <b>그때 무슨 글꼴이었는지</b>를 따로 들고 다녀야 한다.
-    ///   그리는 순간에는 이미 그 글꼴이 걸려 있다.
-    ///   주의: <b>보이는 낱말만</b> 재므로 비용은 한 화면분이다. <c>TextWidth</c> 는 글꼴·문자열로
-    ///   캐시되어 두 번째 그리기부터는 재지 않는다.
+    ///   Warning: it is only right when measured here. Words differ in font, size and weight (headings, bold,
+    ///   code), and measuring outside afterwards would require carrying around what font it was then.
+    ///   At the moment of drawing, that font is already set.
+    ///   Warning: only visible words are measured, so the cost is one screenful. <c>TextWidth</c> is cached by
+    ///   font and string, so it does not measure from the second paint on.
     /// </remarks>
     Stops: TArray<Integer>;
   end;
 
 /// <summary>
-///   HTML 엔티티 디코딩 (&amp;lt; &amp;gt; &amp;amp; &amp;quot; &amp;#39; &amp;nbsp;)
+///   HTML entity decoding (&amp;lt; &amp;gt; &amp;amp; &amp;quot; &amp;#39; &amp;nbsp;)
 /// </summary>
 function HtmlDecodeEntities(const AText: string): string;
 
 /// <summary>
-///   마크업을 걷어내고 <b>사람이 읽을 글자만</b> 남긴다.
+///   Strips the markup and leaves only the text a person reads.
 /// </summary>
-/// <param name="AText">평문이거나 HTML 힌트 문자열.</param>
-/// <returns>태그가 제거된 한 줄 평문.</returns>
+/// <param name="AText">Plain text or an HTML hint string.</param>
+/// <returns>One line of plain text with tags removed.</returns>
 /// <remarks>
-///   주의: <b>접근성 이름(UIA Name)에 쓴다.</b> 힌트는 <c>THintWindow</c> 가 HTML 로
-///   렌더할 수 있어 <c>&lt;b&gt;</c>·<c>&lt;kbd&gt;</c>·<c>&lt;br&gt;</c> 같은 태그가
-///   들어 있을 수 있는데, 그대로 UIA 로 넘기면 화면 리더가 <b>태그까지 읽는다</b>.
-///   <para>마크업이 없으면 원본을 그대로 돌려주어 평문 경로는 비용이 들지 않는다.</para>
-///   <para>주의: <b>엔티티는 디코딩하지 않는다</b> — 힌트를 그리는
-///   <see cref="HtmlTextParse"/> 가 디코딩하지 않기 때문이다(디코딩은 블록 파서
-///   <see cref="HtmlParseDoc"/> 만 한다). 이름은 <b>화면에 보이는 글자와 같아야</b>
-///   하므로 여기서만 디코딩하면 둘이 어긋난다.
-///   ※두 파서의 엔티티 처리가 다른 것은 이 함수와 무관한 기존 불일치다.</para>
+///   Warning: used for the accessibility name (UIA Name). Hints can be rendered as HTML by
+///   <c>THintWindow</c>, so they may contain tags like <c>&lt;b&gt;</c>, <c>&lt;kbd&gt;</c>, <c>&lt;br&gt;</c>, and
+///   passing them to UIA as is makes a screen reader read the tags too.
+///   <para>Without markup the original is returned as is, so the plain path costs nothing.</para>
+///   <para>Warning: entities are not decoded — because <see cref="HtmlTextParse"/>, which draws hints, does
+///   not decode them (decoding is done only by the block parser <see cref="HtmlParseDoc"/>). The name must equal
+///   the text visible on screen, so decoding only here would make them differ.
+///   Note: the different entity handling of the two parsers is an existing inconsistency unrelated to this function.</para>
 /// </remarks>
 function HtmlTextToPlain(const AText: string): string;
 
 /// <summary>
-///   단순 마크다운을 본 엔진이 이해하는 HTML 부분집합으로 변환합니다.
-///   지원: # 제목, - * + / 1. 목록, ``` 코드펜스, &gt; 인용, --- hr,
-///   **굵게** *기울임* `코드` [텍스트](URL), 빈 줄=문단 구분.
+///   Converts simple Markdown into the HTML subset this engine understands.
+///   Supported: # headings, - * + / 1. lists, ``` code fences, &gt; quotes, --- hr,
+///   **bold** *italic* `code` [text](URL), blank line = paragraph break.
 /// </summary>
 function MarkdownToHtml(const AMarkdown: string): string;
 
 /// <summary>
-///   HTML(부분집합)을 문서 블록 배열로 파싱합니다.
+///   Parses HTML (subset) into an array of document blocks.
 /// </summary>
 function HtmlParseDoc(const AHtml: string; const AColors: THtmlDocColors): TArray<THtmlBlock>;
 
 type
   /// <summary>
-  ///   HTML 스팬·문서 렌더러. 인스턴스를 만들지 않는다.
+  ///   HTML span and document renderer. No instances are created.
   /// </summary>
   /// <remarks>
-  ///   주의: <c>TD2DCanvas</c> 의 class helper 로 만들지 않는다. 델파이는 한 타입에 대해
-  ///   <b>스코프에 헬퍼를 하나만</b> 인정하므로, 다른 헬퍼(<c>Vcl.Bar</c> 의 메뉴 렌더)를 쓰는
-  ///   유닛에서 이쪽을 같이 부르면 나중에 uses 된 쪽이 이기고 진 쪽 메서드가 아예 안 보인다
-  ///   (<c>E2003 Undeclared identifier</c>). 정적 클래스라 그 제약이 없다.
+  ///   Warning: it is not made a class helper of <c>TD2DCanvas</c>. Delphi allows only one helper in scope per
+  ///   type, so calling this from a unit that uses another helper (the menu render of <c>Vcl.Bar</c>) makes the later
+  ///   uses win and the loser's methods invisible (<c>E2003 Undeclared identifier</c>). A static class has no such
+  ///   restriction.
   /// </remarks>
   THtmlRenderer = class
   public
-    /// <summary>스팬 목록을 주어진 폭에 맞춰 접는다 — 넘치는 자리에 줄바꿈 표식을 끼운다.</summary>
-    /// <param name="AWidth">한 줄에 쓸 수 있는 폭(px). 0 이하면 접지 않고 그대로 돌려준다.</param>
-    /// <returns>접힌 스팬 목록(원본은 건드리지 않는다).</returns>
+    /// <summary>Wraps a span list to the given width: inserts line break markers where it overflows.</summary>
+    /// <param name="AWidth">Width available for one line (px). If 0 or less, returned as is without wrapping.</param>
+    /// <returns>Wrapped span list (the original is not touched).</returns>
     /// <remarks>
-    ///   주의: <b>이것이 없으면 <c>&lt;b&gt;</c> 하나가 든 안내문이 통째로 잘린다</b> —
-    ///   마크업이 하나라도 있으면 <c>DrawSpans</c> 로 넘어가므로 평문 경로의 <c>WordWrap</c> 이
-    ///   닿지 않아 <b>한 줄로</b> 그려진다(「<c>&lt;b&gt;</c> 를 넣었더니 뒷문장이 사라진다」는
-    ///   아무도 짐작 못 할 인과다).
-    ///   <para>주의: <c>&lt;kbd&gt;</c>·<c>&lt;hr&gt;</c>·우측 정렬 스팬은 쪼개지 않는다 — 통째로
-    ///   한 덩어리여야 뜻이 통한다.</para>
-    ///   <para>주의: 한 낱말이 폭보다 길면 <b>글자 단위로</b> 끊는다(공백 없는 긴 URL·한글).
-    ///   끊지 않으면 그 줄이 통째로 잘려 사라진다.</para>
+    ///   Warning: without this, a notice with one <c>&lt;b&gt;</c> is cut entirely — any markup at all sends it
+    ///   to <c>DrawSpans</c>, so the <c>WordWrap</c> of the plain path never reaches it and it is drawn on one
+    ///   line ("I added <c>&lt;b&gt;</c> and the rest of the sentence disappeared" is a cause nobody can guess).
+    ///   <para>Warning: <c>&lt;kbd&gt;</c>, <c>&lt;hr&gt;</c> and right-aligned spans are not split — they make sense
+    ///   only as one whole.</para>
+    ///   <para>Warning: a word longer than the width is broken by characters (long URLs without spaces,
+    ///   Hangul). Without breaking, that whole line is cut off and disappears.</para>
     /// </remarks>
     class function WrapSpans(AD2D: TD2DCanvas; const ASpans: TArray<THtmlSpan>;
       AWidth: Integer; const AFont: string; AFontSize: Integer;
       const AMonoFont: string): TArray<THtmlSpan>; static;
-    /// <summary>파싱된 스팬 목록을 이어 그린다(<see cref="WrapSpans"/> 로 폭에 맞춰 접은 뒤).</summary>
+    /// <summary>Draws a parsed span list in sequence (after wrapping it to the width with <see cref="WrapSpans"/>).</summary>
     class procedure DrawSpans(AD2D: TD2DCanvas; const ASpans: TArray<THtmlSpan>;
       const ARect: TRect; const AFont: string; AFontSize: Integer;
       const AMonoFont: string); static;
-    /// <summary>스팬 목록이 차지할 크기를 잰다(렌더하지 않는다).</summary>
+    /// <summary>Measures the size a span list takes (without rendering).</summary>
     class function  CalcSpansSize(AD2D: TD2DCanvas; const ASpans: TArray<THtmlSpan>;
       const AFont: string; AFontSize: Integer; const AMonoFont: string): TSize; static;
-    /// <summary>블록 목록(문서)을 렌더하고 전체 높이를 반환한다. AMeasureOnly 면 측정만 한다.</summary>
-    /// <param name="AMarginX">좌우 안쪽 여백(px). <c>-1</c> 이면 기본값 14.</param>
-    /// <param name="AMarginY">위아래 안쪽 여백(px). <c>-1</c> 이면 기본값 14.</param>
+    /// <summary>Renders a block list (document) and returns the total height. With AMeasureOnly, only measures.</summary>
+    /// <param name="AMarginX">Left and right inner margin (px). <c>-1</c> means the default 14.</param>
+    /// <param name="AMarginY">Top and bottom inner margin (px). <c>-1</c> means the default 14.</param>
     /// <param name="ALinks">
-    ///   넘기면 그리는 동안 링크 조각의 화면 사각형을 <b>덧붙인다</b>(비우지 않는다 —
-    ///   비우는 것은 부르는 쪽 몫이다). <c>nil</c> 이면 수집하지 않는다.
+    ///   If passed, screen rectangles of link fragments are appended while drawing (not emptied —
+    ///   emptying is the caller's job). If <c>nil</c>, not collected.
     /// </param>
     /// <remarks>
-    ///   주의: 여백을 상수로 박아 두면 <b>좁은 칸에 끼워 쓰는 쪽</b>이 손을 쓸 수 없다 —
-    ///   높이 130px 짜리 카드에서는 위아래 14px 씩이 본문 두 줄을 잡아먹는다.
-    ///   기본값은 그대로라 기존 사용처의 모습은 바뀌지 않는다.
-    ///   <para>주의: <c>ALinks</c> 는 <b>측정 패스에서는 채워지지 않는다</b>
-    ///   (<c>AMeasureOnly</c>). 측정과 렌더를 잇달아 부르는 쪽이 두 번 담아 <b>같은
-    ///   링크가 두 배로 쌓이는</b> 것을 막으려는 것이다.</para>
-    ///   <para><c>AHitsOnly</c> 는 <c>AMeasureOnly = False</c> 와 함께 쓴다 — 낱말과 링크의 자리만 담고 <b>아무것도
-    ///   그리지 않으므로</b> 그리기(BeginDraw) 밖에서 불러도 된다.</para>
+    ///   Warning: fixing margins as constants leaves those who embed it in a narrow cell helpless —
+    ///   on a 130px-high card, 14px top and bottom eat two lines of body text.
+    ///   The default is unchanged, so existing uses look the same.
+    ///   <para>Warning: <c>ALinks</c> is not filled in the measuring pass
+    ///   (<c>AMeasureOnly</c>). This prevents a caller that calls measure and render in a row from adding twice and
+    ///   stacking the same link double.</para>
+    ///   <para><c>AHitsOnly</c> is used with <c>AMeasureOnly = False</c> — it holds only the places of words and links
+    ///   and draws nothing, so it may be called outside drawing (BeginDraw).</para>
     /// </remarks>
     class function  RenderDoc(AD2D: TD2DCanvas; const ABlocks: TArray<THtmlBlock>;
       const AContentRect: TRect; AScrollY: Integer; const AFont: string;

@@ -1,14 +1,14 @@
 ﻿/// <summary>
-///   <b>디자이너에 놓는</b> 애니메이션 컴포넌트.
+///   Animation component placed in the designer.
 /// </summary>
 /// <remarks>
-///   <para>코드로 부를 때는 <c>Vcl.Animate</c> 가 더 간단하다. 이 유닛은 폼 디자이너에서
-///   대상과 프로퍼티를 지정해 두고 <c>Start</c> 만 부르고 싶을 때 쓴다.</para>
+///   <para>When calling from code, <c>Vcl.Animate</c> is simpler. Use this unit when you want to set the target and
+///   property in the form designer and just call <c>Start</c>.</para>
 ///
-///   <para>주의: <b>FMX 처럼 컨트롤의 자식으로 붙이지 않는다.</b> VCL 의 컴포넌트 소유 관계는
-///   폼 단위라, 컨트롤 아래에 컴포넌트를 매다는 것이 자연스럽지 않다. 대신 폼에 놓고
-///   <see cref="TCustomAnimation.Target"/> 으로 대상을 가리킨다 — <c>TActionList</c>·
-///   <c>TImageList</c> 와 같은 VCL 관용구다.</para>
+///   <para>Warning: it is not attached as a child of a control like in FMX. VCL component ownership is per
+///   form, so hanging components under controls is not natural. Instead it is put on the form and points at the
+///   target with <see cref="TCustomAnimation.Target"/>: the same VCL idiom as <c>TActionList</c> and
+///   <c>TImageList</c>.</para>
 ///
 ///   <code>
 ///   FloatAnimation1.Target := Panel1;
@@ -32,7 +32,7 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>애니메이션 컴포넌트 공통 베이스.</summary>
+  /// <summary>Common base of animation components.</summary>
   TCustomAnimation = class(TComponent)
   private
     FAutoReverse: Boolean;
@@ -42,7 +42,7 @@ type
     FLoop: Boolean;
     FEnabled: Boolean;
     FHandle: TAnimHandle;
-    { Start 를 부를 때마다 하나씩 는다 — 시작 도중 OnFinish 가 다시 시작했는지 가린다. }
+    { Increments on each call of Start: tells whether OnFinish restarted during the start. }
     FStartSerial: Integer;
     FPropertyName: string;
     FTarget: TComponent;
@@ -52,10 +52,10 @@ type
 
     procedure SetTarget(AValue: TComponent);
   protected
-    /// <summary>실제 애니메이션을 건다. 파생이 값 종류에 맞게 구현한다.</summary>
-    /// <returns>엔진 손잡이. 즉시 완료됐으면 0.</returns>
+    /// <summary>Sets up the actual animation. Descendants implement it for their value kind.</summary>
+    /// <returns>Engine handle. 0 if completed immediately.</returns>
     function  DoStart: TAnimHandle; virtual; abstract;
-    /// <summary>대상이 사라지면 참조를 끊는다.</summary>
+    /// <summary>Drops the reference when the target goes away.</summary>
     procedure Notification(AComponent: TComponent; Operation: TOperation); override;
 
     property Handle: TAnimHandle read FHandle;
@@ -63,49 +63,49 @@ type
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
-    /// <summary>애니메이션을 시작합니다.</summary>
+    /// <summary>Starts the animation.</summary>
     /// <remarks>
-    ///   <see cref="Enabled"/> 가 False 이거나 대상·프로퍼티가 비어 있으면 아무 일도 하지 않습니다.
-    ///   이미 돌고 있으면 <b>지금 값에서</b> 새로 시작합니다.
+    ///   Does nothing if <see cref="Enabled"/> is False or the target or property is empty. If already running, it
+    ///   starts anew from the current value.
     /// </remarks>
     procedure Start;
 
-    /// <summary>진행 중이면 멈춥니다(현재 모습 유지).</summary>
+    /// <summary>Stops if running (keeps the current look).</summary>
     procedure Stop;
 
-    /// <summary>진행 중인지.</summary>
+    /// <summary>Whether it is running.</summary>
     function IsRunning: Boolean;
   protected
-    /// <summary>이 컴포넌트의 설정을 엔진 옵션으로 옮긴다.</summary>
+    /// <summary>Moves this component's settings into engine options.</summary>
     function  BuildOptions: TAnimOptions;
   published
-    /// <summary>끝나면 거꾸로 한 번 더 돌아옵니다. Loop 과 함께 쓰면 왕복을 되풀이합니다.</summary>
+    /// <summary>When finished, goes back once in reverse. Used with Loop, it repeats the round trip.</summary>
     property AutoReverse: Boolean read FAutoReverse write FAutoReverse default False;
-    /// <summary>시작 전 대기(밀리초).</summary>
+    /// <summary>Wait before starting (milliseconds).</summary>
     property Delay: Integer read FDelay write FDelay default 0;
     /// <summary>
-    ///   끝나면 처음부터 다시 — <b>스스로 멈추지 않습니다</b>(Stop 으로 끊어야 하고 OnFinish 도
-    ///   발생하지 않습니다).
+    ///   Starts over when finished: does not stop by itself (must be cut with Stop, and OnFinish is not raised
+    ///   either).
     /// </summary>
     property Loop: Boolean read FLoop write FLoop default False;
-    /// <summary>진행 시간(밀리초).</summary>
+    /// <summary>Duration (milliseconds).</summary>
     property Duration: Integer read FDuration write FDuration default 250;
-    /// <summary>이징 곡선.</summary>
+    /// <summary>Easing curve.</summary>
     property Ease: TEaseKind read FEase write FEase default ekOutCubic;
-    /// <summary>False 면 <see cref="Start"/> 가 아무 일도 하지 않습니다.</summary>
+    /// <summary>If False, <see cref="Start"/> does nothing.</summary>
     property Enabled: Boolean read FEnabled write FEnabled default True;
-    /// <summary>움직일 프로퍼티 이름. 대상의 <c>published</c> 프로퍼티여야 합니다.</summary>
+    /// <summary>Property name to move. Must be a <c>published</c> property of the target.</summary>
     property PropertyName: string read FPropertyName write FPropertyName;
-    /// <summary>대상 컴포넌트. 파괴되면 참조가 끊기고 애니메이션도 멈춥니다.</summary>
+    /// <summary>Target component. When destroyed the reference is cut and the animation stops too.</summary>
     property Target: TComponent read FTarget write SetTarget;
 
-    /// <summary>끝났을 때 발생합니다.</summary>
+    /// <summary>Raised when finished.</summary>
     property OnFinish: TNotifyEvent read FOnFinish write FOnFinish;
-    /// <summary>시작할 때 발생합니다.</summary>
+    /// <summary>Raised when starting.</summary>
     property OnStart: TNotifyEvent read FOnStart write FOnStart;
   end;
 
-  /// <summary>정수 프로퍼티 애니메이션(Left·Top·Width·Height 등).</summary>
+  /// <summary>Integer property animation (Left, Top, Width, Height and so on).</summary>
   [ComponentPlatforms(pfidWindows)]
   TIntAnimation = class(TCustomAnimation)
   private
@@ -113,11 +113,11 @@ type
   protected
     function DoStart: TAnimHandle; override;
   published
-    /// <summary>목표값. 시작값은 <b>시작 시점의 현재값</b>입니다.</summary>
+    /// <summary>Target value. The start value is the current value at start time.</summary>
     property StopValue: Integer read FStopValue write FStopValue default 0;
   end;
 
-  /// <summary>바이트 프로퍼티 애니메이션(<c>Opacity</c> 등).</summary>
+  /// <summary>Byte property animation (<c>Opacity</c> and so on).</summary>
   [ComponentPlatforms(pfidWindows)]
   TByteAnimation = class(TCustomAnimation)
   private
@@ -125,11 +125,11 @@ type
   protected
     function DoStart: TAnimHandle; override;
   published
-    /// <summary>목표값(0..255). 시작값은 시작 시점의 현재값입니다.</summary>
+    /// <summary>Target value (0..255). The start value is the current value at start time.</summary>
     property StopValue: Byte read FStopValue write FStopValue default 0;
   end;
 
-  /// <summary>색 프로퍼티 애니메이션.</summary>
+  /// <summary>Color property animation.</summary>
   [ComponentPlatforms(pfidWindows)]
   TColorAnimation = class(TCustomAnimation)
   private
@@ -137,19 +137,19 @@ type
   protected
     function DoStart: TAnimHandle; override;
   public
-    /// <summary>목표 색을 선언한 기본값(clNone)으로 두고 만든다.</summary>
-    /// <param name="AOwner">소유자.</param>
+    /// <summary>Creates it with the target color left at the declared default (clNone).</summary>
+    /// <param name="AOwner">Owner.</param>
     /// <remarks>
-    ///   주의: 기본값이 clNone 으로 선언돼 있어 그 값은 .dfm 에 쓰이지 않는다 — 생성자가 맞춰 두지 않으면 clNone 으로
-    ///   정한 것이 읽을 때 0(검정)으로 돌아온다.
+    ///   Warning: the default is declared as clNone, so that value is not written to the form file: unless the constructor sets
+    ///   it, a value set to clNone comes back as 0 (black) when read.
     /// </remarks>
     constructor Create(AOwner: TComponent); override;
   published
-    /// <summary>목표 색. 시작색은 시작 시점의 현재값입니다.</summary>
+    /// <summary>Target color. The start color is the current value at start time.</summary>
     property StopValue: TColor read FStopValue write FStopValue default clNone;
   end;
 
-  /// <summary>실수 프로퍼티 애니메이션.</summary>
+  /// <summary>Floating point property animation.</summary>
   [ComponentPlatforms(pfidWindows)]
   TFloatAnimation = class(TCustomAnimation)
   private
@@ -157,7 +157,7 @@ type
   protected
     function DoStart: TAnimHandle; override;
   published
-    /// <summary>목표값. 시작값은 시작 시점의 현재값입니다.</summary>
+    /// <summary>Target value. The start value is the current value at start time.</summary>
     property StopValue: Single read FStopValue write FStopValue;
   end;
 

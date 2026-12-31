@@ -1,9 +1,9 @@
-/// <summary>TChart's design-time editor (SC's SCChart.Design.Editors): Edit Chart... (its verb, a double click too)
+/// <summary>TChart's design-time editor (the platform's SCChart.Design.Editors): Edit Chart... (its verb, a double click too)
 ///   opens the figure's JSON beside a live chart; OK writes it to FigureJson.</summary>
 /// <remarks>
 ///   The JSON text, not the GUI form (TChartEditorForm): FigureJson is the single source, and the form edits the
 ///   Figure object, which TChartJson.ToJson does not write back whole (the layout's title and the like).
-///   SC's FigureJson property editor is not here: the inspector edits a TStrings as text itself.
+///   the platform's FigureJson property editor is not here: the inspector edits a TStrings as text itself.
 /// </remarks>
 unit Vcl.Chart.Design;
 

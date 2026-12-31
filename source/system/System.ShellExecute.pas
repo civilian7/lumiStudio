@@ -1,9 +1,9 @@
 ﻿/// <summary>
-///   문서·URL·실행 파일을 셸에 넘겨 연결된 프로그램으로 엽니다(<c>ShellOpen</c>).
+///   Hands documents, URLs and executables to the shell to open with the associated program (<c>ShellOpen</c>).
 /// </summary>
 /// <remarks>
-///   Windows 셸의 것(동사·<c>SW_*</c>·소유 창)이라 rtl 이 아니라 rtlwinx 에 있습니다 — rtl 은 어느 OS 에서나 같은 소스다
-///   (docs\design\rtl-layering.md).
+///   Being Windows shell things (verbs, <c>SW_*</c>, owner windows), it is in rtlwinx rather than rtl: rtl is the same
+///   source on every OS (docs\design\rtl-layering.md).
 /// </remarks>
 unit System.ShellExecute;
 
@@ -22,7 +22,7 @@ resourcestring
   SUtilsShellExecuteCodeFormat = '%s(코드 %d)';
 
 type
-  /// <summary>셸 「열기」 요청의 결과 구분.</summary>
+  /// <summary>Result classification of a shell "open" request.</summary>
   TShellExecuteStatus = (
     sesOK,
     sesEmptyTarget,
@@ -30,64 +30,66 @@ type
     sesFailed
   );
 
-  /// <summary><c>TShellExecuteStatus</c> 를 사람이 읽을 문구로 바꿉니다.</summary>
+  /// <summary>Turns <c>TShellExecuteStatus</c> into human-readable text.</summary>
   TShellExecuteStatusHelper = record helper for TShellExecuteStatus
-    /// <summary>상태를 설명하는 한 줄 문구를 반환합니다.</summary>
-    /// <returns>UI·로그에 그대로 실을 수 있는 문장.</returns>
+    /// <summary>Returns a one-line text describing the status.</summary>
+    /// <returns>A sentence that can be put in the UI or log as is.</returns>
     function ToString: string;
   end;
 
   /// <summary>
-  ///   <c>ShellOpen</c> 의 상세 결과. 성공 여부뿐 아니라 <b>왜 실패했는지</b>와
-  ///   셸이 돌려준 원시 코드를 함께 담습니다.
+  ///   Detailed result of <c>ShellOpen</c>. Holds not only success but why it failed and the raw code the shell
+  ///   returned.
   /// </summary>
   TShellExecuteResult = record
-    /// <summary>결과 구분.</summary>
+    /// <summary>Result classification.</summary>
     Status: TShellExecuteStatus;
     /// <summary>
-    ///   <c>ShellExecute</c> 가 돌려준 원시 값. 셸을 부르기도 전에 걸러진 경우(빈 대상·가상 폴더)는 0.
+    ///   Raw value returned by <c>ShellExecute</c>. 0 if filtered out before calling the shell (empty target, virtual
+    ///   folder).
     /// </summary>
     Code: NativeUInt;
-    /// <summary>성공 여부(<c>Status = sesOK</c>).</summary>
+    /// <summary>Success (<c>Status = sesOK</c>).</summary>
     function IsOK: Boolean;
-    /// <summary>실패 사유 문구. 셸이 실패한 경우 원시 코드를 덧붙입니다.</summary>
+    /// <summary>Failure reason text. Appends the raw code when the shell failed.</summary>
     function ToString: string;
   end;
 
 /// <summary>
-///   문서·URL·실행 파일을 셸에 넘겨 연결된 프로그램으로 엽니다.
-///   저장소 전체의 「열기」는 이 함수 하나를 거칩니다 — 동작을 바꿀 일이 생기면 여기만 고칩니다.
+///   Passes a document, URL or executable to the shell, which opens it with the associated program.
+///   Every "open" in the repository goes through this one function: if the behavior ever has to change, change it here.
 /// </summary>
-/// <param name="ATarget">열 대상(파일 경로·URL·<c>mailto:</c> 등). 빈 문자열이면 아무 일도 하지 않고 False.</param>
-/// <param name="AParams">대상이 실행 파일일 때 넘길 인자. 빈 문자열이면 넘기지 않습니다.</param>
-/// <param name="ADirectory">작업 디렉터리. 빈 문자열이면 셸이 정합니다.</param>
-/// <param name="AVerb">동사. 기본은 <c>'open'</c>. 빈 문자열이면 <b>대상의 기본 동사</b>를 씁니다.</param>
-/// <param name="AShowCmd">창 표시 방식(<c>SW_*</c>).</param>
-/// <param name="AOwner">오류 상자의 소유 창. 0 이면 대화상자의 주인 창(System.DialogOwner).</param>
-/// <returns>열기에 성공했으면 True.</returns>
+/// <param name="ATarget">What to open (file path, URL, <c>mailto:</c> and so on). If empty, does nothing and returns False.</param>
+/// <param name="AParams">Arguments to pass when the target is an executable. Not passed if empty.</param>
+/// <param name="ADirectory">Working directory. If empty, the shell decides.</param>
+/// <param name="AVerb">Verb. The default is <c>'open'</c>. An empty string uses the target's default verb.</param>
+/// <param name="AShowCmd">How the window is shown (<c>SW_*</c>).</param>
+/// <param name="AOwner">Owner window of the error box. 0 means the dialog owner window (System.DialogOwner).</param>
+/// <returns>True if opening succeeded.</returns>
 /// <remarks>
-///   <para>주의: <b>가상 폴더(<c>::{GUID}</c>)는 경로가 아니므로 조용히 실패시킵니다.</b>
-///   「내 PC」같은 셸 항목을 그대로 넘기면 셸이 엉뚱한 이름의 파일을 찾다 오류 상자를 띄운다.</para>
+///   <para>Warning: a virtual folder (<c>::{GUID}</c>) is not a path, so it is made to fail silently.
+///   Passing a shell item such as "This PC" as it is makes the shell look for a file with a wrong name and show
+///   an error box.</para>
 ///
-///   <para>주의: <b><c>ShellExecute</c> 는 32 이하를 오류 코드로 돌려준다</b>(레거시 규약 —
-///   성공하면 32 를 넘는 인스턴스 핸들이다). 그 판정이 호출부마다 흩어져 있었고
-///   더러는 아예 없었다. 이제 여기 한 곳에만 있다.</para>
+///   <para>Warning: <c>ShellExecute</c> returns 32 or less as an error code (a legacy convention:
+///   on success it is an instance handle greater than 32). That test used to be scattered over the callers,
+///   and some had none at all. Now it is only here.</para>
 /// </remarks>
 function ShellOpen(const ATarget: string; const AParams: string = '';
   const ADirectory: string = ''; const AVerb: string = 'open';
   AShowCmd: Integer = SW_SHOWNORMAL; AOwner: HWND = 0): Boolean; overload;
 
 /// <summary>
-///   <c>ShellOpen</c> 와 같되 <b>실패 사유</b>를 함께 돌려줍니다.
+///   Same as <c>ShellOpen</c> but also returns the reason for failure.
 /// </summary>
-/// <param name="ATarget">열 대상(파일 경로·URL 등).</param>
-/// <param name="AResult">결과 구분과 셸 원시 코드.</param>
-/// <param name="AParams">대상이 실행 파일일 때 넘길 인자.</param>
-/// <param name="ADirectory">작업 디렉터리.</param>
-/// <param name="AVerb">동사. 빈 문자열이면 기본 동사.</param>
-/// <param name="AShowCmd">창 표시 방식(<c>SW_*</c>).</param>
-/// <param name="AOwner">오류 상자의 소유 창.</param>
-/// <returns>열기에 성공했으면 True.</returns>
+/// <param name="ATarget">What to open (file path, URL and so on).</param>
+/// <param name="AResult">Result category and the raw shell code.</param>
+/// <param name="AParams">Arguments to pass when the target is an executable.</param>
+/// <param name="ADirectory">Working directory.</param>
+/// <param name="AVerb">Verb. An empty string means the default verb.</param>
+/// <param name="AShowCmd">How the window is shown (<c>SW_*</c>).</param>
+/// <param name="AOwner">Owner window of the error box.</param>
+/// <returns>True if opening succeeded.</returns>
 function ShellOpen(const ATarget: string; out AResult: TShellExecuteResult;
   const AParams: string = ''; const ADirectory: string = ''; const AVerb: string = 'open';
   AShowCmd: Integer = SW_SHOWNORMAL; AOwner: HWND = 0): Boolean; overload;

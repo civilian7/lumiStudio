@@ -1,6 +1,6 @@
 ﻿unit Vcl.TextEditor.SQL.SQLite;
 
-/// <summary>SQLite 방언 등록(uses 포함 시 자동).</summary>
+/// <summary>Registers the SQLite dialect (automatic when in uses).</summary>
 
 interface
 

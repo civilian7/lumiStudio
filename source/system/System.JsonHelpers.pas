@@ -1,13 +1,14 @@
 ﻿/// <summary>
-///   System.Json 사용 보조 헬퍼. 반복되는 패턴을 한 줄로 줄인다.
-///     - 파싱 + try/finally Free → TryParseObj / TryParseArr (문자열·바이트), HoldObj / HoldArr
-///     - JSON 파일 입출력 → LoadObjectFromFile / SaveObjectToFile (atomic)
-///     - 깊은 경로 → PathS / PathI / PathI64 / PathF / PathB / PathDate / PathObj / PathArr / PathExists
-///       (점 표기에 배열 인덱스도 쓴다: 'items[0].sku')
-///     - null-safe 단일 키 → SafeStr / SafeInt / SafeInt64 / SafeFloat / SafeBool / SafeDate / SafeEnum / SafeObj / SafeArr
-///     - 배열을 통째로 → Strings / Ints / Objects
-///     - 짓기 → NewObject / NewArray / SetEnum / SetDate / Merge / ToBytes
-///     - 같은 것을 메서드로 → TJsonObjectHelper · TJsonArrayHelper (<c>LObj.Str('name')</c>)
+///   Helpers for using System.Json. Reduce repeated patterns to one line.
+///     - Parse + try/finally Free → TryParseObj / TryParseArr (string, bytes), HoldObj / HoldArr
+///     - JSON file I/O → LoadObjectFromFile / SaveObjectToFile (atomic)
+///     - Deep paths → PathS / PathI / PathI64 / PathF / PathB / PathDate / PathObj / PathArr / PathExists
+///       (array indexes can be used in dot notation: 'items[0].sku')
+///     - Null-safe single key → SafeStr / SafeInt / SafeInt64 / SafeFloat / SafeBool / SafeDate / SafeEnum / SafeObj /
+///       SafeArr
+///     - Whole arrays → Strings / Ints / Objects
+///     - Building → NewObject / NewArray / SetEnum / SetDate / Merge / ToBytes
+///     - The same as methods → TJsonObjectHelper, TJsonArrayHelper (<c>LObj.Str('name')</c>)
 /// </summary>
 unit System.JsonHelpers;
 
@@ -23,323 +24,323 @@ uses
 
 type
   /// <summary>
-  ///   RAII 패턴 — 스코프 종료 시 자동 Free.
-  ///   사용 예:
+  ///   RAII pattern: automatically freed when the scope ends.
+  ///   Example:
   ///     var H := JsonObj(TJsonObject.Parse(LText) as TJsonObject);
   ///     if H.Obj &lt;&gt; nil then ...
-  ///     { 스코프 종료 시 자동 해제 — finally Free 불필요 }
+  ///     { freed automatically at scope end: no finally Free needed }
   /// </summary>
   IJsonObjectHolder = interface
     ['{0F5E4A11-9C7C-4D11-8A1E-1B8C7B5E9F23}']
-    /// <summary>홀더가 소유한 JSON 객체를 반환. nil 허용.</summary>
+    /// <summary>Returns the JSON object owned by the holder. nil allowed.</summary>
     function GetObj: TJsonObject;
-    /// <summary>홀더가 소유한 JSON 객체에 접근. Free 책임은 홀더에 있음.</summary>
+    /// <summary>Access to the JSON object owned by the holder. The holder is responsible for Free.</summary>
     property Obj: TJsonObject read GetObj;
   end;
 
-  /// <summary>JSON 배열을 소유하고 마지막 인터페이스 참조가 해제되면 배열을 Free.</summary>
+  /// <summary>Owns a JSON array and frees it when the last interface reference is released.</summary>
   IJsonArrayHolder = interface
     ['{0F5E4A12-9C7C-4D11-8A1E-1B8C7B5E9F23}']
-    /// <summary>홀더가 소유한 JSON 배열을 반환. nil 허용.</summary>
+    /// <summary>Returns the JSON array owned by the holder. nil allowed.</summary>
     function GetArr: TJsonArray;
-    /// <summary>홀더가 소유한 JSON 배열에 접근. Free 책임은 홀더에 있음.</summary>
+    /// <summary>Access to the JSON array owned by the holder. The holder is responsible for Free.</summary>
     property Arr: TJsonArray read GetArr;
   end;
 
   /// <summary>
-  ///   System.Json 사용 보조 클래스 헬퍼들.
+  ///   Helper class helpers for using System.Json.
   /// </summary>
   TJsonHelper = class
   private
-    /// <summary>열거형 값을 JSON 에 쓸 이름으로 바꾼다.</summary>
+    /// <summary>Converts an enum value to the name to write in JSON.</summary>
     class function EnumName(ATypeInfo: PTypeInfo; AOrdinal: Integer; AStripPrefix: Boolean): string; static;
-    /// <summary>키의 값을 열거형 순번으로 읽는다. 읽지 못하면 ADefault.</summary>
+    /// <summary>Reads the value of a key as an enum ordinal. ADefault if it cannot be read.</summary>
     class function EnumOrdinal(ATypeInfo: PTypeInfo; AObj: TJsonObject; const AKey: string;
       ADefault: Integer): Integer; static;
   public
-    { -------- 안전 파싱 -------- }
+    { -------- Safe parsing -------- }
 
     /// <summary>
-    ///   예외 없이 JSON 객체 파싱. 실패 시 nil 반환 — 호출자가 nil 체크 필수.
-    ///   Free 책임은 호출자에게 있음. RAII 가 필요하면 HoldObj 사용.
+    ///   Parses a JSON object without raising. Returns nil on failure: the caller must check for nil.
+    ///   The caller is responsible for Free. Use HoldObj if RAII is needed.
     /// </summary>
     class function TryParseObj(const AJson: string): TJsonObject; overload; static;
 
     /// <summary>
-    ///   예외 없이 JSON 배열 파싱.
+    ///   Parses a JSON array without raising.
     /// </summary>
     class function TryParseArr(const AJson: string): TJsonArray; overload; static;
 
-    /// <summary>UTF-8 바이트에서 예외 없이 JSON 객체 파싱. 실패 시 nil. 문자열로 바꾸는 단계를 거치지 않는다.</summary>
-    /// <param name="ABytes">UTF-8 로 된 JSON(소켓·파일에서 받은 그대로).</param>
-    /// <returns>파싱된 객체(호출자 소유) 또는 nil.</returns>
+    /// <summary>Parses a JSON object from UTF-8 bytes without raising. nil on failure. No conversion to string.</summary>
+    /// <param name="ABytes">JSON in UTF-8 (as received from a socket or file).</param>
+    /// <returns>Parsed object (owned by the caller) or nil.</returns>
     class function TryParseObj(const ABytes: TBytes): TJsonObject; overload; static;
 
-    /// <summary>UTF-8 바이트에서 예외 없이 JSON 배열 파싱. 실패 시 nil.</summary>
-    /// <param name="ABytes">UTF-8 로 된 JSON.</param>
-    /// <returns>파싱된 배열(호출자 소유) 또는 nil.</returns>
+    /// <summary>Parses a JSON array from UTF-8 bytes without raising. nil on failure.</summary>
+    /// <param name="ABytes">JSON in UTF-8.</param>
+    /// <returns>Parsed array (owned by the caller) or nil.</returns>
     class function TryParseArr(const ABytes: TBytes): TJsonArray; overload; static;
 
-    /// <summary>JSON 을 UTF-8 바이트로 직렬화한다 — 소켓·파일에 그대로 쓸 수 있다.</summary>
-    /// <param name="AJson">객체 또는 배열. nil 이면 빈 배열을 돌려준다.</param>
-    /// <param name="ACompact">True 면 한 줄, False 면 들여쓰기.</param>
-    /// <returns>UTF-8 바이트(BOM 없음).</returns>
+    /// <summary>Serializes JSON to UTF-8 bytes, usable as is for a socket or file.</summary>
+    /// <param name="AJson">Object or array. Returns an empty array if nil.</param>
+    /// <param name="ACompact">One line if True, indented if False.</param>
+    /// <returns>UTF-8 bytes (no BOM).</returns>
     class function ToBytes(AJson: TJsonBaseObject; ACompact: Boolean = True): TBytes; static;
 
     /// <summary>
-    ///   파일에서 JSON 객체 로드. 파일이 없거나 파싱 실패 시 nil.
+    ///   Loads a JSON object from a file. nil if the file is missing or parsing fails.
     /// </summary>
     class function LoadObjectFromFile(const APath: string): TJsonObject; static;
 
     /// <summary>
-    ///   파일에서 JSON 배열 로드. 파일이 없거나 파싱 실패 시 nil.
+    ///   Loads a JSON array from a file. nil if the file is missing or parsing fails.
     /// </summary>
     class function LoadArrayFromFile(const APath: string): TJsonArray; static;
 
     /// <summary>
-    ///   JSON 객체를 atomic 으로 저장 (temp 후 한 번에 바꿔 끼우기).
-    ///   System.AtomicFile 기반 — 쓰기 도중 크래시 시 기존 파일 보존.
+    ///   Saves a JSON object atomically (write to temp, then swap in at once).
+    ///   Based on System.AtomicFile: a crash while writing keeps the existing file.
     /// </summary>
     class procedure SaveObjectToFile(AObj: TJsonObject; const APath: string; AIndent: Boolean = True); static;
 
     /// <summary>
-    ///   JSON 배열을 atomic 으로 저장.
+    ///   Saves a JSON array atomically.
     /// </summary>
     class procedure SaveArrayToFile(AArr: TJsonArray; const APath: string; AIndent: Boolean = True); static;
 
-    { -------- 깊은 경로 (dot notation) -------- }
+    { -------- Deep paths (dot notation) -------- }
 
     /// <summary>
-    ///   점 표기 경로로 안전 추출. 중간 객체 누락 시 빈 문자열.
-    ///   예: PathS(root, 'user.address.city')
+    ///   Safe extraction by dot-notation path. Empty string if an intermediate object is missing.
+    ///   E.g. PathS(root, 'user.address.city')
     /// </summary>
     class function PathS(AObj: TJsonObject; const APath: string; const ADefault: string = ''): string; static;
 
     /// <summary>
-    ///   점 표기 경로로 안전 추출 (정수).
+    ///   Safe extraction by dot-notation path (integer).
     /// </summary>
     class function PathI(AObj: TJsonObject; const APath: string; ADefault: Integer = 0): Integer; static;
 
     /// <summary>
-    ///   점 표기 경로로 안전 추출 (Boolean).
+    ///   Safe extraction by dot-notation path (Boolean).
     /// </summary>
     class function PathB(AObj: TJsonObject; const APath: string; ADefault: Boolean = False): Boolean; static;
 
-    /// <summary>점 표기 경로로 안전 추출 (64비트 정수).</summary>
+    /// <summary>Safe extraction by dot-notation path (64-bit integer).</summary>
     class function PathI64(AObj: TJsonObject; const APath: string; ADefault: Int64 = 0): Int64; static;
 
-    /// <summary>점 표기 경로로 안전 추출 (실수).</summary>
+    /// <summary>Safe extraction by dot-notation path (float).</summary>
     class function PathF(AObj: TJsonObject; const APath: string; ADefault: Double = 0): Double; static;
 
-    /// <summary>점 표기 경로로 안전 추출 (날짜·시각). 읽는 규칙은 <see cref="SafeDate"/> 와 같다.</summary>
+    /// <summary>Safe extraction by dot-notation path (date and time). Reading rules are the same as <see cref="SafeDate"/>.</summary>
     class function PathDate(AObj: TJsonObject; const APath: string; ADefault: TDateTime = 0): TDateTime; static;
 
     /// <summary>
-    ///   점 표기 경로 끝의 키가 존재하는지.
+    ///   Whether the key at the end of a dot-notation path exists.
     /// </summary>
     class function PathExists(AObj: TJsonObject; const APath: string): Boolean; static;
 
     /// <summary>
-    ///   점 표기 경로 끝의 객체 추출. 누락 시 nil. Free 금지 (parent 소유).
+    ///   Gets the object at the end of a dot-notation path. nil if missing. Do not Free (owned by the parent).
     /// </summary>
     class function PathObj(AObj: TJsonObject; const APath: string): TJsonObject; static;
 
     /// <summary>
-    ///   점 표기 경로 끝의 배열 추출. 누락 시 nil.
+    ///   Gets the array at the end of a dot-notation path. nil if missing.
     /// </summary>
     class function PathArr(AObj: TJsonObject; const APath: string): TJsonArray; static;
 
-    { -------- null-safe 단일 키 (nil 객체 허용) -------- }
+    { -------- Null-safe single key (nil object allowed) -------- }
 
-    { -------- 배열 사이 복사 -------- }
+    { -------- Copying between arrays -------- }
 
     /// <summary>
-    ///   배열 요소 하나를 다른 배열로 <b>타입을 보존해</b> 옮깁니다.
+    ///   Moves one array element to another array preserving its type.
     /// </summary>
     /// <remarks>
-    ///   주의: RTL 의 <c>Items[I].Clone</c> 자리에 쓴다 — System.Json 은 홑값을 객체로 들고 있지
-    ///   않아 <b>Clone 할 대상이 없다</b>. 갈래를 보고 알맞은 <c>Add</c> 오버로드를 부른다.
-    ///   객체·배열만 복제(Clone)하고 나머지는 값으로 옮긴다.
+    ///   Warning: use it where RTL <c>Items[I].Clone</c> would be: System.Json does not hold scalar values as objects,
+    ///   so there is nothing to Clone. It looks at the kind and calls the matching <c>Add</c> overload.
+    ///   Only objects and arrays are cloned; the rest are moved as values.
     /// </remarks>
     class procedure CopyItem(const ASrc: TJsonArray; const AIndex: Integer;
       const ADst: TJsonArray); static;
 
-    { -------- null-safe 단일 키 (nil 객체 허용) -------- }
+    { -------- Null-safe single key (nil object allowed) -------- }
 
-    /// <summary>지정 키의 값을 문자열로 읽음. 객체가 nil이거나 키가 없거나 변환을 지원하지 않으면 ADefault 반환.</summary>
+    /// <summary>Reads a key's value as a string. ADefault if the object is nil, key missing or conversion unsupported.</summary>
     class function SafeStr(AObj: TJsonObject; const AKey: string; const ADefault: string = ''): string; static;
-    /// <summary>지정 키의 값을 32비트 정수로 읽음. 객체가 nil이거나 키가 없거나 변환을 지원하지 않으면 ADefault 반환.</summary>
+    /// <summary>Reads a key's value as a 32-bit integer. ADefault if nil object, missing key or unsupported conversion.</summary>
     class function SafeInt(AObj: TJsonObject; const AKey: string; ADefault: Integer = 0): Integer; static;
-    /// <summary>지정 키의 값을 64비트 정수로 읽음. 객체가 nil이거나 키가 없거나 변환을 지원하지 않으면 ADefault 반환.</summary>
+    /// <summary>Reads a key's value as a 64-bit integer. ADefault if nil object, missing key or unsupported conversion.</summary>
     class function SafeInt64(AObj: TJsonObject; const AKey: string; ADefault: Int64 = 0): Int64; static;
-    /// <summary>지정 키의 값을 Boolean으로 읽음. 객체가 nil이거나 키가 없거나 변환을 지원하지 않으면 ADefault 반환.</summary>
-    /// <remarks>주의: 문자열은 <c>true</c>와 대소문자까지 일치할 때만 True. 그 밖의 문자열은 False.</remarks>
+    /// <summary>Reads a key's value as a Boolean. ADefault if nil object, missing key or unsupported conversion.</summary>
+    /// <remarks>Warning: a string is True only when it matches <c>true</c> including case. Other strings are False.</remarks>
     class function SafeBool(AObj: TJsonObject; const AKey: string; ADefault: Boolean = False): Boolean; static;
-    /// <summary>지정 키의 값을 배정밀도 실수로 읽음. 객체가 nil이거나 키가 없거나 변환을 지원하지 않으면 ADefault 반환.</summary>
+    /// <summary>Reads a key's value as a double. ADefault if nil object, missing key or unsupported conversion.</summary>
     class function SafeFloat(AObj: TJsonObject; const AKey: string; ADefault: Double = 0): Double; static;
 
-    /// <summary>지정 키의 ISO-8601 문자열을 로컬 시각으로 읽음. 없거나 날짜로 읽을 수 없으면 ADefault.</summary>
-    /// <remarks>시간대가 붙은 값(<c>Z</c>·<c>+09:00</c>)은 로컬 시각으로 바꾼다. 시간대가 없는 값과 날짜만 있는 값(<c>yyyy-mm-dd</c>)은 적힌 그대로 로컬 시각으로 읽는다.</remarks>
+    /// <summary>Reads a key's ISO-8601 string as local time. ADefault if missing or not readable as a date.</summary>
+    /// <remarks>Values with a time zone (<c>Z</c>, <c>+09:00</c>) are converted to local time. Values without a time zone and date-only values (<c>yyyy-mm-dd</c>) are read as local time as written.</remarks>
     class function SafeDate(AObj: TJsonObject; const AKey: string; ADefault: TDateTime = 0): TDateTime; static;
-    /// <summary>지정 키의 객체를 돌려줌. 객체가 nil이거나 키가 없거나 값이 객체가 아니면(null 포함) nil. Free 금지(부모 소유).</summary>
+    /// <summary>Object of a key. nil if the object is nil, key missing or value not an object (null too). Do not Free.</summary>
     class function SafeObj(AObj: TJsonObject; const AKey: string): TJsonObject; static;
-    /// <summary>지정 키의 배열을 돌려줌. 객체가 nil이거나 키가 없거나 값이 배열이 아니면 nil. Free 금지(부모 소유).</summary>
+    /// <summary>Array of a key. nil if the object is nil, key missing or value not an array. Do not Free (parent owns).</summary>
     class function SafeArr(AObj: TJsonObject; const AKey: string): TJsonArray; static;
-    /// <summary>키가 있고 값이 null 이 아닌지. 객체가 nil 이면 False.</summary>
+    /// <summary>Whether the key exists with a non-null value. False if the object is nil.</summary>
     class function HasValue(AObj: TJsonObject; const AKey: string): Boolean; static;
 
-    /// <summary>지정 키의 값을 열거형으로 읽음. 이름(대소문자 무시) 또는 순번을 받는다.</summary>
+    /// <summary>Reads a key's value as an enum. Accepts a name (case-insensitive) or an ordinal.</summary>
     /// <remarks>
-    ///   이름은 접두어를 뗀 꼴도 받는다 — <c>llWarning</c> 은 <c>"llWarning"</c>·<c>"warning"</c>·<c>3</c> 어느 것으로도 읽힌다.
-    ///   모르는 이름, 범위 밖 순번, 다른 형이면 ADefault.
+    ///   Names are accepted without prefix too: <c>llWarning</c> reads from <c>"llWarning"</c>, <c>"warning"</c> or
+    ///   <c>3</c>. ADefault for an unknown name, an out-of-range ordinal or another type.
     /// </remarks>
     class function SafeEnum<T>(AObj: TJsonObject; const AKey: string; ADefault: T): T; static;
 
-    { -------- 배열을 통째로 -------- }
+    { -------- Whole arrays -------- }
 
-    /// <summary>배열의 요소를 문자열 배열로. 문자열로 읽을 수 없는 요소(객체·배열·null)는 건너뛴다. nil 이면 빈 배열.</summary>
+    /// <summary>Elements as a string array. Unreadable elements (object, array, null) are skipped. Empty if nil.</summary>
     class function Strings(AArr: TJsonArray): TArray<string>; overload; static;
-    /// <summary>지정 키의 배열을 문자열 배열로. 키가 없거나 배열이 아니면 빈 배열.</summary>
+    /// <summary>The array of a key as a string array. Empty if the key is missing or not an array.</summary>
     class function Strings(AObj: TJsonObject; const AKey: string): TArray<string>; overload; static;
-    /// <summary>배열의 요소를 정수 배열로. 정수로 읽을 수 없는 요소는 건너뛴다. nil 이면 빈 배열.</summary>
+    /// <summary>Elements as an integer array. Elements not readable as integers are skipped. Empty array if nil.</summary>
     class function Ints(AArr: TJsonArray): TArray<Integer>; overload; static;
-    /// <summary>지정 키의 배열을 정수 배열로. 키가 없거나 배열이 아니면 빈 배열.</summary>
+    /// <summary>The array of a key as an integer array. Empty if the key is missing or not an array.</summary>
     class function Ints(AObj: TJsonObject; const AKey: string): TArray<Integer>; overload; static;
-    /// <summary>배열 안의 객체들. 객체가 아닌 요소(null 포함)는 건너뛴다. nil 이면 빈 배열. Free 금지(배열 소유).</summary>
-    /// <remarks><c>for var LItem in TJsonHelper.Objects(LArr) do</c> 로 인덱스·형 검사 없이 돈다.</remarks>
+    /// <summary>Objects in the array; non-objects (null too) are skipped. Empty if nil. Do not Free (array owns).</summary>
+    /// <remarks>Use <c>for var LItem in TJsonHelper.Objects(LArr) do</c> to loop without index or type checks.</remarks>
     class function Objects(AArr: TJsonArray): TArray<TJsonObject>; overload; static;
-    /// <summary>지정 키의 배열 안의 객체들. 키가 없거나 배열이 아니면 빈 배열.</summary>
+    /// <summary>Objects in the array of a key. Empty if the key is missing or not an array.</summary>
     class function Objects(AObj: TJsonObject; const AKey: string): TArray<TJsonObject>; overload; static;
 
-    { -------- 짓기 -------- }
+    { -------- Building -------- }
 
-    /// <summary>키·값을 번갈아 적어 객체를 만든다 — <c>NewObject(['name', '홍길동', 'age', 30, 'tags', NewArray(['a', 'b'])])</c>.</summary>
-    /// <param name="APairs">키(문자열)와 값의 쌍. 값은 문자열·정수·실수·Boolean·nil(null)·TJsonObject·TJsonArray.</param>
-    /// <returns>새 객체(호출자 소유).</returns>
+    /// <summary>Object from alternating keys and values: <c>NewObject(['name', '홍길동', 'age', 30, 'tags', NewArray(['a', 'b'])])</c>.</summary>
+    /// <param name="APairs">Pairs of key (string) and value. Values: string, integer, float, Boolean, nil (null), TJsonObject, TJsonArray.</param>
+    /// <returns>New object (owned by the caller).</returns>
     /// <remarks>
-    ///   주의: 값으로 넘긴 TJsonObject·TJsonArray 는 <b>새 객체가 소유한다</b> — 따로 Free 하지 않는다.
-    ///   키가 문자열이 아니거나 값이 빠진 마지막 키는 건너뛴다.
+    ///   Warning: a TJsonObject or TJsonArray passed as a value is owned by the new object: do not Free it
+    ///   separately. A non-string key or a last key with a missing value is skipped.
     /// </remarks>
     class function NewObject(const APairs: array of const): TJsonObject; static;
-    /// <summary>값을 늘어놓아 배열을 만든다 — <c>NewArray(['a', 1, True])</c>.</summary>
-    /// <param name="AValues">문자열·정수·실수·Boolean·nil(null)·TJsonObject·TJsonArray.</param>
-    /// <returns>새 배열(호출자 소유).</returns>
-    /// <remarks>주의: 값으로 넘긴 TJsonObject·TJsonArray 는 <b>새 배열이 소유한다</b>.</remarks>
+    /// <summary>Array from listed values: <c>NewArray(['a', 1, True])</c>.</summary>
+    /// <param name="AValues">String, integer, float, Boolean, nil (null), TJsonObject, TJsonArray.</param>
+    /// <returns>New array (owned by the caller).</returns>
+    /// <remarks>Warning: a TJsonObject or TJsonArray passed as a value is owned by the new array.</remarks>
     class function NewArray(const AValues: array of const): TJsonArray; static;
-    /// <summary>열거형 값을 이름으로 쓴다. 읽을 때는 <see cref="SafeEnum"/>.</summary>
-    /// <param name="AStripPrefix">True 면 소문자 접두어를 떼고 첫 글자를 소문자로 쓴다(<c>llWarning</c> → <c>"warning"</c>).</param>
+    /// <summary>Writes an enum value by name. Read it with <see cref="SafeEnum"/>.</summary>
+    /// <param name="AStripPrefix">If True, strips the lowercase prefix and lowercases the first letter (<c>llWarning</c> → <c>"warning"</c>).</param>
     class procedure SetEnum<T>(AObj: TJsonObject; const AKey: string; AValue: T; AStripPrefix: Boolean = True); static;
-    /// <summary>로컬 시각을 시간대가 붙은 ISO-8601 문자열로 쓴다. 읽을 때는 <see cref="SafeDate"/>.</summary>
+    /// <summary>Writes a local time as an ISO-8601 string with time zone. Read it with <see cref="SafeDate"/>.</summary>
     class procedure SetDate(AObj: TJsonObject; const AKey: string; AValue: TDateTime); static;
-    /// <summary>ASrc 의 키를 ADst 에 얹는다 — 기본 설정 위에 사용자 설정을 덮을 때 쓴다.</summary>
-    /// <param name="ADst">받는 쪽. 같은 키는 ASrc 의 값으로 바뀐다.</param>
-    /// <param name="ASrc">얹을 쪽. 바뀌지 않는다(값은 복사된다).</param>
-    /// <param name="ADeep">True 면 양쪽이 모두 객체인 키는 통째로 바꾸지 않고 안으로 들어가 합친다.</param>
-    /// <remarks>배열은 합치지 않고 통째로 바꾼다. ASrc 의 null 도 값으로 보고 덮어쓴다.</remarks>
+    /// <summary>Puts the keys of ASrc on top of ADst: used to override default settings with user settings.</summary>
+    /// <param name="ADst">Receiver. The same key is replaced by the value of ASrc.</param>
+    /// <param name="ASrc">Side to put on. Not changed (values are copied).</param>
+    /// <param name="ADeep">If True, a key that is an object on both sides is merged inside instead of replaced.</param>
+    /// <remarks>Arrays are not merged but replaced. A null in ASrc counts as a value and overwrites.</remarks>
     class procedure Merge(ADst, ASrc: TJsonObject; ADeep: Boolean = True); static;
   end;
 
-  /// <summary><c>TJsonHelper</c> 의 읽기 함수를 객체의 메서드로 쓴다 — <c>LObj.Str('name')</c>.</summary>
+  /// <summary>Uses the reading functions of <c>TJsonHelper</c> as methods of the object: <c>LObj.Str('name')</c>.</summary>
   /// <remarks>
-  ///   <para>전부 예외 없이 기본값을 돌려준다. <b>객체가 nil 이어도 부를 수 있다</b> —
-  ///   <c>LObj.Obj('user').Str('name')</c> 은 <c>user</c> 가 없어도 빈 문자열이다.</para>
-  ///   <para>주의: 이 유닛을 uses 한 유닛에서만 보인다.</para>
+  ///   <para>All return the default without raising. Callable even when the object is nil:
+  ///   <c>LObj.Obj('user').Str('name')</c> is an empty string even without <c>user</c>.</para>
+  ///   <para>Warning: visible only in units that use this unit.</para>
   /// </remarks>
   TJsonObjectHelper = class helper for TJsonObject
   public
-    /// <summary>지정 키의 배열. 없거나 배열이 아니면 nil.</summary>
+    /// <summary>Array of a key. nil if missing or not an array.</summary>
     function Arr(const AKey: string): TJsonArray;
-    /// <summary>지정 키의 Boolean. 없거나 읽을 수 없으면 ADefault.</summary>
+    /// <summary>Boolean of a key. ADefault if missing or unreadable.</summary>
     function Bool(const AKey: string; ADefault: Boolean = False): Boolean;
-    /// <summary>지정 키의 ISO-8601 날짜·시각(로컬). 없거나 읽을 수 없으면 ADefault.</summary>
+    /// <summary>ISO-8601 date and time (local) of a key. ADefault if missing or unreadable.</summary>
     function Date(const AKey: string; ADefault: TDateTime = 0): TDateTime;
-    /// <summary>지정 키의 실수. 없거나 읽을 수 없으면 ADefault.</summary>
+    /// <summary>Float of a key. ADefault if missing or unreadable.</summary>
     function Float(const AKey: string; ADefault: Double = 0): Double;
-    /// <summary>키가 있고 값이 null 이 아닌지.</summary>
+    /// <summary>Whether the key exists with a non-null value.</summary>
     function Has(const AKey: string): Boolean;
-    /// <summary>지정 키의 정수. 없거나 읽을 수 없으면 ADefault.</summary>
+    /// <summary>Integer of a key. ADefault if missing or unreadable.</summary>
     function Int(const AKey: string; ADefault: Integer = 0): Integer;
-    /// <summary>지정 키의 배열을 정수 배열로.</summary>
+    /// <summary>The array of a key as an integer array.</summary>
     function Ints(const AKey: string): TArray<Integer>;
-    /// <summary>지정 키의 64비트 정수. 없거나 읽을 수 없으면 ADefault.</summary>
+    /// <summary>64-bit integer of a key. ADefault if missing or unreadable.</summary>
     function Long(const AKey: string; ADefault: Int64 = 0): Int64;
-    /// <summary>지정 키의 객체. 없거나 객체가 아니면 nil.</summary>
+    /// <summary>Object of a key. nil if missing or not an object.</summary>
     function Obj(const AKey: string): TJsonObject;
-    /// <summary>지정 키의 배열 안의 객체들.</summary>
+    /// <summary>Objects in the array of a key.</summary>
     function Objects(const AKey: string): TArray<TJsonObject>;
-    /// <summary>점 표기 경로의 배열. 없으면 nil.</summary>
+    /// <summary>Array at a dot-notation path. nil if missing.</summary>
     function PathArr(const APath: string): TJsonArray;
-    /// <summary>점 표기 경로의 Boolean.</summary>
+    /// <summary>Boolean at a dot-notation path.</summary>
     function PathBool(const APath: string; ADefault: Boolean = False): Boolean;
-    /// <summary>점 표기 경로의 실수.</summary>
+    /// <summary>Float at a dot-notation path.</summary>
     function PathFloat(const APath: string; ADefault: Double = 0): Double;
-    /// <summary>점 표기 경로 끝에 값이 있는지.</summary>
+    /// <summary>Whether there is a value at the end of a dot-notation path.</summary>
     function PathHas(const APath: string): Boolean;
-    /// <summary>점 표기 경로의 정수.</summary>
+    /// <summary>Integer at a dot-notation path.</summary>
     function PathInt(const APath: string; ADefault: Integer = 0): Integer;
-    /// <summary>점 표기 경로의 객체. 없으면 nil.</summary>
+    /// <summary>Object at a dot-notation path. nil if missing.</summary>
     function PathObj(const APath: string): TJsonObject;
-    /// <summary>점 표기 경로의 문자열.</summary>
+    /// <summary>String at a dot-notation path.</summary>
     function PathStr(const APath: string; const ADefault: string = ''): string;
-    /// <summary>지정 키의 문자열. 없거나 읽을 수 없으면 ADefault.</summary>
+    /// <summary>String of a key. ADefault if missing or unreadable.</summary>
     function Str(const AKey: string; const ADefault: string = ''): string;
-    /// <summary>지정 키의 배열을 문자열 배열로.</summary>
+    /// <summary>The array of a key as a string array.</summary>
     function Strings(const AKey: string): TArray<string>;
   end;
 
-  /// <summary><c>TJsonHelper</c> 의 배열 함수를 배열의 메서드로 쓴다. 배열이 nil 이어도 부를 수 있다.</summary>
+  /// <summary>Uses the array functions of <c>TJsonHelper</c> as methods of the array. Callable even when nil.</summary>
   TJsonArrayHelper = class helper for TJsonArray
   public
-    /// <summary>요소를 정수 배열로. 정수로 읽을 수 없는 요소는 건너뛴다.</summary>
+    /// <summary>Elements as an integer array. Elements not readable as integers are skipped.</summary>
     function Ints: TArray<Integer>;
-    /// <summary>배열 안의 객체들. 객체가 아닌 요소는 건너뛴다.</summary>
+    /// <summary>Objects in the array. Elements that are not objects are skipped.</summary>
     function Objects: TArray<TJsonObject>;
-    /// <summary>요소를 문자열 배열로. 문자열로 읽을 수 없는 요소는 건너뛴다.</summary>
+    /// <summary>Elements as a string array. Elements not readable as strings are skipped.</summary>
     function Strings: TArray<string>;
   end;
 
   /// <summary>
-  ///   스코프 자동 Free wrapper. 예외 안전.
+  ///   Wrapper that frees at scope end. Exception safe.
   /// </summary>
   function HoldObj(AObj: TJsonObject): IJsonObjectHolder;
-  /// <summary>배열의 소유권을 넘겨받아 마지막 인터페이스 참조가 해제되면 배열을 Free하는 홀더 반환.</summary>
+  /// <summary>Takes ownership of an array and returns a holder that frees it when the last reference is released.</summary>
   function HoldArr(AArr: TJsonArray): IJsonArrayHolder;
 
 /// <summary>
-///   한 값을 JSON 리터럴 문자열로 변환(이스케이프/인코딩 안전).
-///     스칼라/문자열/TJsonObject/TJsonArray 지원. JS 함수 인자 빌드용.
+///   Converts one value to a JSON literal string (escape and encoding safe).
+///     Supports scalars, strings, TJsonObject and TJsonArray. For building JS function arguments.
 /// </summary>
 function JsonArgLiteral(const V: TVarRec): string;
 /// <summary>
-///   array of const 를 콤마로 연결한 JSON 인자 목록으로 변환(주입 안전).
-///     예: [42, '홍길동', True, LObj] → '42,"홍길동",true,{...}'.
+///   Converts an array of const to a comma-joined JSON argument list (injection safe).
+///     E.g. [42, '홍길동', True, LObj] → '42,"홍길동",true,{...}'.
 /// </summary>
 function BuildJsArgs(const AArgs: array of const): string;
 
 /// <summary>
-///   JSON 오브젝트를 간결하게 생성/파싱합니다.
-///     AData 가 비어 있으면 새 빈 TJsonObject 를 반환하고(빌드용),
-///     내용이 있으면 파싱하여 TJsonObject 로 반환합니다.
-///     파싱 결과가 오브젝트가 아니면(배열/원시값) EJsonCastException 을 발생시킵니다.
-///     호출자가 결과를 소유하므로 Free 책임이 있습니다.
-///   실패 시 nil 을 원하면 TJsonHelper.TryParseObj 를 사용하세요.
+///   Creates or parses a JSON object concisely.
+///     If AData is empty, returns a new empty TJsonObject (for building);
+///     otherwise parses it and returns a TJsonObject.
+///     Raises EJsonCastException if the parse result is not an object (array or primitive).
+///     The caller owns the result and is responsible for Free.
+///   If you want nil on failure, use TJsonHelper.TryParseObj.
 /// </summary>
-/// <param name="AData">파싱할 JSON 문자열. 생략 또는 공백이면 빈 오브젝트 생성</param>
-/// <returns>새 또는 파싱된 TJsonObject (호출자 소유)</returns>
-/// <exception cref="EJsonCastException">파싱 결과가 오브젝트가 아닌 경우 발생</exception>
+/// <param name="AData">JSON string to parse. Omitted or blank creates an empty object</param>
+/// <returns>A new or parsed TJsonObject (owned by the caller)</returns>
+/// <exception cref="EJsonCastException">Raised if the parse result is not an object</exception>
 function JO(const AData: string = ''): TJsonObject;
 
 /// <summary>
-///   JSON 배열을 간결하게 생성/파싱합니다.
-///     AData 가 비어 있으면 새 빈 TJsonArray 를 반환하고(빌드용),
-///     내용이 있으면 파싱하여 TJsonArray 로 반환합니다.
-///     파싱 결과가 배열이 아니면(오브젝트/원시값) EJsonCastException 을 발생시킵니다.
-///     호출자가 결과를 소유하므로 Free 책임이 있습니다.
-///   실패 시 nil 을 원하면 TJsonHelper.TryParseArr 를 사용하세요.
+///   Creates or parses a JSON array concisely.
+///     If AData is empty, returns a new empty TJsonArray (for building);
+///     otherwise parses it and returns a TJsonArray.
+///     Raises EJsonCastException if the parse result is not an array (object or primitive).
+///     The caller owns the result and is responsible for Free.
+///   If you want nil on failure, use TJsonHelper.TryParseArr.
 /// </summary>
-/// <param name="AData">파싱할 JSON 문자열. 생략 또는 공백이면 빈 배열 생성</param>
-/// <returns>새 또는 파싱된 TJsonArray (호출자 소유)</returns>
-/// <exception cref="EJsonCastException">파싱 결과가 배열이 아닌 경우 발생</exception>
+/// <param name="AData">JSON string to parse. Omitted or blank creates an empty array</param>
+/// <returns>A new or parsed TJsonArray (owned by the caller)</returns>
+/// <exception cref="EJsonCastException">Raised if the parse result is not an array</exception>
 function JA(const AData: string = ''): TJsonArray;
 
 implementation

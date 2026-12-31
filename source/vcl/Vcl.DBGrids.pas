@@ -1,11 +1,11 @@
 ﻿/// <summary>
-///   <c>TDataSource</c> 바인딩 <b>밴드</b> 그리드. 컬럼을 밴드로 묶으면서 데이터셋을 붙인다.
+///   <c>TDataSource</c>-bound band grid. Groups columns into bands while attached to a dataset.
 /// </summary>
 /// <remarks>
-///   주의: <c>TDBGrid</c> 와 이 클래스는 상속 계보가 갈라져 있다 — 각각 <c>TGrid</c>·
-///   <c>TBandGrid</c> 를 상속한다. 단일 상속으로는 DB 배선을 나눠 가질 수 없으므로
-///   배선을 <c>TGridDataBinder</c> 로 떼어 두 그리드가 <b>가지고</b> 쓴다.
-///   두 클래스의 재정의가 서로 베낀 것처럼 보이는 이유이며, 실제 규칙은 바인더 한 곳에만 있다.
+///   Warning: <c>TDBGrid</c> and this class are on separate inheritance lines — they inherit <c>TGrid</c> and
+///   <c>TBandGrid</c>. Single inheritance cannot share the DB wiring, so the wiring is split out into
+///   <c>TGridDataBinder</c>, which both grids hold and use.
+///   That is why the two classes' overrides look copied from each other; the actual rules are only in the binder.
 /// </remarks>
 unit Vcl.DBGrids;
 
@@ -38,11 +38,11 @@ uses
 
 
 type
-  /// <summary>TDataSource 바인딩 밴드 그리드.</summary>
+  /// <summary>TDataSource-bound band grid.</summary>
   /// <remarks>
-  ///   주의: <b>헤더 정렬(<c>goSorting</c>)의 함정은 <see cref="TDBGrid"/> 와 같다</b> —
-  ///   재정의가 없어 켜면 <b>페치된 버퍼만</b> 문자열로 정렬된다. 정렬은
-  ///   <see cref="TCustomGrid.OnSortRows"/> 로 데이터셋에 넘긴다. 예제는 그쪽 문서에.
+  ///   Warning: the trap of header sorting (<c>goSorting</c>) is the same as in <see cref="TDBGrid"/> — there is no
+  ///   override, so turning it on sorts only the fetched buffer as strings. Hand sorting to the dataset with
+  ///   <see cref="TCustomGrid.OnSortRows"/>. The example is in that documentation.
   /// </remarks>
   [ComponentPlatforms(pfidWindows)]
   TDBBandGrid = class(TBandGrid)
@@ -55,7 +55,7 @@ type
     procedure SetDbOptions(AValue: TDBGridOptions);
   protected
     procedure TakeGridKey(var Key: Word; Shift: TShiftState); override;
-    { dgEditing 을 끈 그리드에서 편집기가 열리면 친 것이 어디에도 들어가지 않는다 }
+    { If the editor opens in a grid with dgEditing off, what is typed goes nowhere }
     function CanEdit: Boolean; override;
     procedure MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     procedure MouseUp(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
@@ -78,21 +78,22 @@ type
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
-    /// <summary>데이터 배선. 커서 접근 등 세부가 필요할 때 쓴다.</summary>
+    /// <summary>Data wiring. Use it when you need details such as cursor access.</summary>
     property Binder: TGridDataBinder read FBinder;
   published
-    /// <summary>바인딩할 TDataSource. 설정 시 데이터셋 레코드가 격자에 표시됩니다.</summary>
+    /// <summary>TDataSource to bind. When set, the dataset's records appear in the grid.</summary>
     property DataSource: TDataSource read GetDataSource write SetDataSource;
-    /// <summary>data-aware 동작 옵션.</summary>
+    /// <summary>Data-aware behavior options.</summary>
     property DbOptions: TDBGridOptions read GetDbOptions write SetDbOptions
       default [dgEditing, dgConfirmDelete];
-    /// <summary>데이터 배선이 가상 모드로 둔다(<see cref="TGridDataBinder"/>).</summary>
+    /// <summary>The data wiring keeps it in virtual mode (<see cref="TGridDataBinder"/>).</summary>
     property DataMode default gdmVirtual;
-    /// <summary>붙여넣기, 잘라내기, 머리글의 전체 체크가 둘 이상의 행을 고쳐 저장하기 전에 묻는다. 처리기가 있으면 확인 창 대신 이것에 묻는다.</summary>
+    /// <summary>Asks before paste, cut or the header's check-all modifies and saves two or more rows. If there is a handler, it is asked instead of the confirmation box.</summary>
     /// <remarks>
-    ///   <c>ASave</c> 를 True 로 두면 모든 행을 트랜잭션 하나로 저장하고, 실패하면 모두 되돌린 뒤 <c>EGridRowsNotSaved</c> 를 낸다.
-    ///   False(처음 값)면 아무것도 바꾸지 않는다. 처리기가 없으면 사용자의 붙여넣기는 확인 창으로 묻고,
-    ///   코드가 부른 <c>PasteFromClipboard</c> 는 저장하지 않고 예외를 낸다.
+    ///   If <c>ASave</c> is left True, all rows are saved in one transaction; on failure everything is rolled back
+    ///   and <c>EGridRowsNotSaved</c> is raised.
+    ///   False (the initial value) changes nothing. Without a handler, a user's paste asks with a confirmation box,
+    ///   and <c>PasteFromClipboard</c> called from code raises an exception without saving.
     /// </remarks>
     property OnConfirmSaveRows: TGridConfirmSaveRowsEvent read FOnConfirmSaveRows write FOnConfirmSaveRows;
   end;
@@ -102,11 +103,11 @@ type
 
 
 type
-  /// <summary>data-aware 그리드 동작 옵션. 정의는 <c>Vcl.GridDataBinder</c> 에 있다.</summary>
+  /// <summary>Data-aware grid behavior options. Defined in <c>Vcl.GridDataBinder</c>.</summary>
   TDBGridOption = Vcl.GridDataBinder.TDBGridOption;
   TDBGridOptions = Vcl.GridDataBinder.TDBGridOptions;
 
-  { 델파이의 Vcl.Grids 에 있는 타입 — 처리기의 매개변수라 TDBGrid 와 함께 보이게 한다 }
+  { Type found in Delphi's Vcl.Grids — a handler parameter, so it is made visible together with TDBGrid }
   TGridDrawState = Vcl.Grid.TGridDrawState;
 const
   gdSelected = Vcl.Grid.gdSelected;
@@ -120,7 +121,7 @@ type
   TCustomDBGrid = class;
   TColumn = class;
 
-  /// <summary><see cref="TColumn"/> 의 머리글(델파이의 <c>TColumnTitle</c>).</summary>
+  /// <summary>Header of a <see cref="TColumn"/> (Delphi's <c>TColumnTitle</c>).</summary>
   TColumnTitle = class(TPersistent)
   strict private
     FColumn: TColumn;
@@ -132,11 +133,13 @@ type
   end;
 
   /// <summary>
-  ///   <see cref="TDBGrid"/> 의 컬럼. 델파이의 이름(<c>Field</c>·<c>FieldName</c>·<c>Title.Caption</c>)으로도 쓸 수 있다.
+  ///   Column of <see cref="TDBGrid"/>. Can also be used with Delphi's names (<c>Field</c>, <c>FieldName</c>,
+  ///   <c>Title.Caption</c>).
   /// </summary>
   /// <remarks>
-  ///   주의: <c>Grid.Columns[0]</c> 의 타입은 <see cref="TGridColumn"/> 이고 그 <c>Title</c> 은 글이다.
-  ///   여기의 <c>Title.Caption</c> 은 이벤트가 준 <c>Column</c> 이나 <c>TColumn(Grid.Columns[0])</c> 에서 쓴다.
+  ///   Warning: the type of <c>Grid.Columns[0]</c> is <see cref="TGridColumn"/> and its <c>Title</c> is a string.
+  ///   This <c>Title.Caption</c> is used from the <c>Column</c> given by an event or from
+  ///   <c>TColumn(Grid.Columns[0])</c>.
   /// </remarks>
   TColumn = class(TGridColumn)
   strict private
@@ -145,9 +148,9 @@ type
     function  GetTitle: TColumnTitle;
   public
     destructor Destroy; override;
-    /// <summary>이 컬럼이 보이는 필드. 데이터셋이 없거나 그런 필드가 없으면 nil.</summary>
+    /// <summary>Field this column shows. nil if there is no dataset or no such field.</summary>
     property Field: TField read GetField;
-    /// <summary>머리글. 글은 <c>Title.Caption</c>.</summary>
+    /// <summary>Header. The text is <c>Title.Caption</c>.</summary>
     property Title: TColumnTitle read GetTitle;
   end;
 
@@ -155,19 +158,18 @@ type
   TDrawColumnCellEvent = procedure(Sender: TObject; const Rect: TRect; DataCol: Integer; Column: TColumn;
     State: TGridDrawState) of object;
 
-  /// <summary>TDataSource 바인딩 data-aware 그리드.</summary>
+  /// <summary>TDataSource-bound data-aware grid.</summary>
   /// <remarks>
-  ///   주의: <b>헤더 정렬(<c>goSorting</c>)을 켜기 전에 읽을 것.</b> 이 클래스는
-  ///   <c>SortByColumn</c> 을 재정의하지 <b>않는다</b>. 그래서 그냥 켜면 기반 그리드가
-  ///   <b>지금 페치된 버퍼만</b> <c>GetCell</c> 문자열 비교로 정렬한다 — 큰 데이터셋에서는
-  ///   <b>전체가 아닌 일부만</b> 정렬된 결과가 나오고, 숫자·날짜 열도 텍스트로 비교된다
-  ///   (1, 10, 2, 20, 3 …).
-  ///   <para>정렬은 <b>데이터를 들고 있는 쪽</b>이 해야 한다. 기반의
-  ///   <see cref="TCustomGrid.OnSortRows"/> 로 통째로 넘기면 그리드는 다시 그리기만 한다 —
-  ///   <c>OnSortCompare</c>(쌍 단위)와 달리 그리드가 <c>GetCell</c> 을 한 번도 부르지 않는다.</para>
-  ///   <para>주의: 어떤 방법으로 넘길지는 <b>앱이 정한다</b>. 클라이언트 데이터셋이면
-  ///   <c>IndexFieldNames</c> 한 줄이면 되고, 서버 질의면 <c>ORDER BY</c> 를 바꿔 다시
-  ///   가져와야 한다. 컴포넌트가 어느 한쪽을 고르면 다른 쪽이 막히므로 고르지 않는다.</para>
+  ///   Warning: read before turning on header sorting (<c>goSorting</c>). This class does not override
+  ///   <c>SortByColumn</c>. So if you just turn it on, the base grid sorts only the currently fetched buffer by
+  ///   comparing <c>GetCell</c> strings — with a large dataset only part, not all, is sorted, and number and date
+  ///   columns are compared as text too (1, 10, 2, 20, 3 …).
+  ///   <para>Sorting must be done by whoever holds the data. Hand it over entirely with the base
+  ///   <see cref="TCustomGrid.OnSortRows"/> and the grid only repaints — unlike <c>OnSortCompare</c> (pairwise),
+  ///   the grid never calls <c>GetCell</c>.</para>
+  ///   <para>Warning: how to hand it over is the app's choice. With a client dataset one line of
+  ///   <c>IndexFieldNames</c> is enough; with a server query you change <c>ORDER BY</c> and fetch again. If the
+  ///   component chose one, the other would be blocked, so it does not choose.</para>
   /// </remarks>
   /// <example>
   ///   <code>
@@ -186,7 +188,7 @@ type
   ///
   ///     ClientDataSet1.IndexFieldNames := LField;
   ///
-  ///     { 데이터셋이 순서를 바꿨으므로 그리드는 원래 순서 그대로 그리면 된다. }
+  ///     { The dataset changed the order, so the grid just draws in the original order. }
   ///     AHandled := True;
   ///   end;
   ///   </code>
@@ -195,13 +197,13 @@ type
   strict private
     FBinder: TGridDataBinder;
     FDefaultDrawing: Boolean;
-    { 이번 그리기에서 OnDrawColumnCell 이 그릴 칸 }
+    { Cell that OnDrawColumnCell will draw in this paint }
     FHandledCells: TList<TGridHandledCell>;
-    { 처리기가 지금 그리는 칸. Row 가 -1 이면 그리는 중이 아니다 }
+    { Cell the handler is drawing now. Row -1 means not drawing }
     FHandledCell: TGridHandledCell;
-    { 그리는 동안의 Canvas 원래 클립(0 = 없음) }
+    { Original Canvas clip while drawing (0 = none) }
     FCanvasClip: HRGN;
-    { 왼쪽 단추로 누른 칸이나 머리글의 컬럼. 놓을 때 클릭인지 정한다 }
+    { Column of the cell or header pressed with the left button. Whether it is a click is decided on release }
     FPressedColumn: TColumn;
     FPressedTitle: Boolean;
     FPressedRow: Integer;
@@ -212,7 +214,7 @@ type
     FOnTitleClick: TDBGridClickEvent;
     procedure ClipToHandledCell;
     procedure DrawHandledCell;
-    { 누른 자리에서 놓았는지 }
+    { Whether it was released where it was pressed }
     function  ReleasedOnPressed(AX, AY: Integer): Boolean;
     procedure SetDefaultDrawing(AValue: Boolean);
     function  GetDataSource: TDataSource;
@@ -221,7 +223,7 @@ type
     procedure SetDbOptions(AValue: TDBGridOptions);
   protected
     procedure TakeGridKey(var Key: Word; Shift: TShiftState); override;
-    { dgEditing 을 끈 그리드에서 편집기가 열리면 친 것이 어디에도 들어가지 않는다 }
+    { If the editor opens in a grid with dgEditing off, what is typed goes nowhere }
     function CanEdit: Boolean; override;
     function  ColumnClass: TGridColumnClass; override;
     procedure CellPressed(ACol, ADataRow: Integer; AOnColumn: Boolean); override;
@@ -230,12 +232,11 @@ type
     procedure QueueHandledCell(const ACell: TGridHandledCell); override;
     procedure PaintHandledCells; override;
     /// <summary>
-    ///   클릭·키 입력으로 선택이 바뀐 뒤 데이터셋 커서를 그 행으로 맞춘다.
+    ///   After a click or key input changes the selection, moves the dataset cursor to that row.
     /// </summary>
     /// <remarks>
-    ///   주의: 기반 그리드는 마우스·키보드 경로에서 <c>FRow</c> 를 <b>직접</b> 대입하므로
-    ///   <c>SetRow</c> 오버라이드만으로는 사용자 입력을 잡지 못한다.
-    ///   그래서 입력 처리 뒤에 한 번 더 맞춘다.
+    ///   Warning: the base grid assigns <c>FRow</c> directly in the mouse and keyboard paths, so overriding
+    ///   <c>SetRow</c> alone does not catch user input. So it is matched once more after input handling.
     /// </remarks>
     procedure MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     procedure MouseUp(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
@@ -258,83 +259,89 @@ type
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
-    /// <summary>컬럼의 룩업 목록을 데이터셋에서 공급하도록 물립니다.</summary>
-    /// <param name="ACol">대상 컬럼 인덱스.</param>
-    /// <param name="ADataSource">목록이 들어 있는 데이터셋. nil 이면 룩업을 풉니다.</param>
-    /// <param name="AKeyField">저장할 값의 필드명.</param>
-    /// <param name="ADisplayField">보여줄 값의 필드명. 비우면 키 필드를 씁니다.</param>
+    /// <summary>Supplies a column's lookup list from a dataset.</summary>
+    /// <param name="ACol">Target column index.</param>
+    /// <param name="ADataSource">Dataset holding the list. nil releases the lookup.</param>
+    /// <param name="AKeyField">Field name of the value to store.</param>
+    /// <param name="ADisplayField">Field name of the value to show. If empty, the key field is used.</param>
     /// <remarks>
-    ///   주의: 프로퍼티가 아니라 메서드인 이유는 룩업 소스가 <b>컬럼마다 다르기</b> 때문이다
-    ///   (부서 컬럼은 부서 테이블, 등급 컬럼은 등급 테이블). 그리드에 프로퍼티 하나를 두면
-    ///   컬럼 중 하나만 룩업을 쓸 수 있어 쓸모가 없다.
-    ///   주의: 명령형 호출이다 — 대상 컬럼에 <c>LookupList</c> 가 이미 채워져 있어도 지우고
-    ///   다시 물린다(그러지 않으면 우선순위상 그 목록이 이겨 커서를 영영 읽지 않는다).
-    ///   주의: 목록은 처음 필요할 때 한 번만 읽는다 — 데이터셋이라면 <b>Open 한 뒤에</b> 이
-    ///   메서드를 부르거나, 나중에 열었다면 <see cref="TCustomGrid.RefreshLookup"/> 을 불러야 한다.
+    ///   Warning: it is a method, not a property, because the lookup source differs per column (the department
+    ///   column uses the department table, the grade column the grade table). One property on the grid would allow
+    ///   only one column to use a lookup, which is useless.
+    ///   Warning: this is an imperative call — even if <c>LookupList</c> of the target column is already filled, it
+    ///   is cleared and attached again (otherwise, by priority, that list would win and the cursor would never be
+    ///   read).
+    ///   Warning: the list is read only once, when first needed — for a dataset, call this method after Open, or if
+    ///   opened later, call <see cref="TCustomGrid.RefreshLookup"/>.
     /// </remarks>
     procedure BindLookup(ACol: Integer; ADataSource: TDataSource;
       const AKeyField: string; const ADisplayField: string = '');
 
     /// <summary>
-    ///   <see cref="OnDrawColumnCell"/> 안에서 칸의 내용을 그리드가 그리게 한다. 바탕은 지금의
-    ///   <c>Canvas.Brush</c>, 글은 <c>Canvas.Font</c> 로 그리므로, 색만 바꾸려면 그 둘을 바꾸고 부른다.
+    ///   Inside <see cref="OnDrawColumnCell"/>, lets the grid draw the cell content. The background is drawn with
+    ///   the current <c>Canvas.Brush</c> and the text with <c>Canvas.Font</c>, so to change only colors, change those
+    ///   two and call it.
     /// </summary>
-    /// <param name="Rect">처리기가 받은 칸.</param>
-    /// <param name="DataCol">처리기가 받은 컬럼 번호.</param>
-    /// <param name="Column">처리기가 받은 컬럼.</param>
-    /// <param name="State">처리기가 받은 상태.</param>
+    /// <param name="Rect">Cell the handler received.</param>
+    /// <param name="DataCol">Column number the handler received.</param>
+    /// <param name="Column">Column the handler received.</param>
+    /// <param name="State">State the handler received.</param>
     procedure DefaultDrawColumnCell(const Rect: TRect; DataCol: Integer; Column: TColumn; State: TGridDrawState);
 
-    /// <summary>데이터 배선. 커서 접근 등 세부가 필요할 때 쓴다.</summary>
+    /// <summary>Data wiring. Use it when you need details such as cursor access.</summary>
     property Binder: TGridDataBinder read FBinder;
   published
-    /// <summary>바인딩할 TDataSource. 설정 시 데이터셋 레코드가 격자에 표시됩니다.</summary>
+    /// <summary>TDataSource to bind. When set, the dataset's records appear in the grid.</summary>
     property DataSource: TDataSource read GetDataSource write SetDataSource;
-    /// <summary>data-aware 동작 옵션. (상속된 TGrid.Options 렌더링 옵션과 이름 충돌을
-    ///   피하기 위해 DbOptions 로 명명.)</summary>
+    /// <summary>Data-aware behavior options. (Named DbOptions to avoid clashing with the inherited TGrid.Options
+    ///   rendering options.)</summary>
     property DbOptions: TDBGridOptions read GetDbOptions write SetDbOptions
       default [dgEditing, dgConfirmDelete];
-    /// <summary>행을 데이터셋에서 읽으므로 기본이 가상 모드다.</summary>
+    /// <summary>Rows are read from the dataset, so virtual mode is the default.</summary>
     property DataMode default gdmVirtual;
     /// <summary>
-    ///   <see cref="OnDrawColumnCell"/> 앞에 그리드가 칸을 그리는지. <c>False</c> 면 바탕만 칠한다 — 선택
-    ///   표시도 처리기의 몫이고, 처리기가 없으면 칸이 비어 보인다.
+    ///   Whether the grid draws the cell before <see cref="OnDrawColumnCell"/>. <c>False</c> paints only the
+    ///   background — the selection indication is also up to the handler, and without a handler cells look empty.
     /// </summary>
     property DefaultDrawing: Boolean read FDefaultDrawing write SetDefaultDrawing default True;
     /// <summary>
-    ///   칸을 클릭했을 때 — 누른 칸에서 단추를 놓았을 때 발생합니다. 데이터셋은 이미 그 행에 있습니다.
+    ///   Fired when a cell is clicked — when the button is released over the cell it was pressed on. The dataset is
+    ///   already on that row.
     /// </summary>
-    /// <remarks>인디케이터·머리글·필터 행·빈자리, 키보드 이동, 끌어서 범위를 고른 것에는 오지 않습니다.</remarks>
+    /// <remarks>Not fired for the indicator, header, filter row, empty space, keyboard movement or drag range selection.</remarks>
     property OnCellClick: TDBGridClickEvent read FOnCellClick write FOnCellClick;
     /// <summary>
-    ///   칸을 그릴 때 발생합니다. <c>Canvas</c> 에 그린 것이 그 칸에 나옵니다. 처리기 안에서 필드의 값과
-    ///   <c>RecNo</c> 는 그 행의 것입니다.
+    ///   Fired when a cell is drawn. What is drawn on <c>Canvas</c> appears in the cell. Inside the handler, field
+    ///   values and <c>RecNo</c> are those of that row.
     /// </summary>
     /// <remarks>
-    ///   <c>DefaultDrawing</c> 이 True 면 그리드가 이미 그린 위에 그립니다. 색만 바꾸려면 <c>Canvas.Brush.Color</c>·
-    ///   <c>Canvas.Font.Color</c> 를 바꾸고 <see cref="DefaultDrawColumnCell"/> 을 부르십시오.
-    ///   주의: 처리기 안에서 데이터셋을 옮기거나 닫으면 안 됩니다. 칸 밖에 그린 것은 잘립니다.
+    ///   If <c>DefaultDrawing</c> is True, you draw over what the grid already drew. To change only colors, change
+    ///   <c>Canvas.Brush.Color</c> and <c>Canvas.Font.Color</c> and call <see cref="DefaultDrawColumnCell"/>.
+    ///   Warning: do not move or close the dataset inside the handler. Anything drawn outside the cell is clipped.
     /// </remarks>
     property OnDrawColumnCell: TDrawColumnCellEvent read FOnDrawColumnCell write FOnDrawColumnCell;
     /// <summary>
-    ///   컬럼 머리글을 클릭했을 때 — 누른 머리글에서 단추를 놓았을 때 발생합니다. 정렬 단추를 눌러도 옵니다.
+    ///   Fired when a column header is clicked — when the button is released over the header it was pressed on. Also
+    ///   fired when the sort button is pressed.
     /// </summary>
-    /// <remarks>컬럼을 끌어 옮기거나 폭을 바꾼 것, 필터 단추, 인디케이터 머리글에는 오지 않습니다.</remarks>
+    /// <remarks>Not fired for dragging a column to move it or resizing it, the filter button or the indicator header.</remarks>
     property OnTitleClick: TDBGridClickEvent read FOnTitleClick write FOnTitleClick;
-    /// <summary>붙여넣기, 잘라내기, 머리글의 전체 체크가 둘 이상의 행을 고쳐 저장하기 전에 묻는다. 처리기가 있으면 확인 창 대신 이것에 묻는다.</summary>
+    /// <summary>Asks before paste, cut or the header's check-all modifies and saves two or more rows. If there is a handler, it is asked instead of the confirmation box.</summary>
     /// <remarks>
-    ///   <c>ASave</c> 를 True 로 두면 모든 행을 트랜잭션 하나로 저장하고, 실패하면 모두 되돌린 뒤 <c>EGridRowsNotSaved</c> 를 낸다.
-    ///   False(처음 값)면 아무것도 바꾸지 않는다. 처리기가 없으면 사용자의 붙여넣기는 확인 창으로 묻고,
-    ///   코드가 부른 <c>PasteFromClipboard</c> 는 저장하지 않고 예외를 낸다.
+    ///   If <c>ASave</c> is left True, all rows are saved in one transaction; on failure everything is rolled back
+    ///   and <c>EGridRowsNotSaved</c> is raised.
+    ///   False (the initial value) changes nothing. Without a handler, a user's paste asks with a confirmation box,
+    ///   and <c>PasteFromClipboard</c> called from code raises an exception without saving.
     /// </remarks>
     property OnConfirmSaveRows: TGridConfirmSaveRowsEvent read FOnConfirmSaveRows write FOnConfirmSaveRows;
   end;
 
+  /// <summary>A table of a dataset: set <c>DataSource</c>; <c>Columns</c> pick and title the fields.</summary>
   [ComponentPlatforms(pfidWindows)]
   TDBGrid = class(TCustomDBGrid)
   published
-    /// <summary>바탕색. 정하지 않으면 테마의 것이고 폼 파일에 적히지 않는다. <c>clDefault</c> 는 되돌린다.</summary>
-    /// <remarks><c>Style</c>·CSS 와의 차례는 <see cref="TCustomControl.ChosenBackground"/> 에 있다.</remarks>
+    /// <summary>Background color. If not set, it is the theme's and is not written to the form file. <c>clDefault</c> resets it.</summary>
+    /// <remarks>The order relative to <c>Style</c> and CSS is in <see cref="TCustomControl.ChosenBackground"/>.</remarks>
     property Color;
   end;
 
@@ -345,21 +352,21 @@ type
 type
   TDBTreeList = class;
 
-  /// <summary>계층 판별 방식.</summary>
+  /// <summary>How the hierarchy is determined.</summary>
   TTreeListHierarchyMode = (
-    hmSelfRef,   // KeyField/ParentField 자기참조
-    hmLevel      // LevelField 깊이 기반(데이터셋 순서 신뢰)
+    hmSelfRef,   // KeyField/ParentField self-reference
+    hmLevel      // LevelField depth based (trusts dataset order)
   );
 
-  /// <summary>data-aware 트리 리스트 동작 옵션.</summary>
+  /// <summary>Data-aware tree list behavior options.</summary>
   TDBTreeListOption = (
     dtEditing,
     dtConfirmDelete
   );
-  /// <summary><see cref="TDBTreeListOption"/> 의 집합.</summary>
+  /// <summary>Set of <see cref="TDBTreeListOption"/>.</summary>
   TDBTreeListOptions = set of TDBTreeListOption;
 
-  /// <summary>데이터셋 이벤트를 TDBTreeList 로 위임하는 내부 TDataLink.</summary>
+  /// <summary>Internal TDataLink that delegates dataset events to TDBTreeList.</summary>
   TDBTreeListDataLink = class(TDataLink)
   strict private
     FTreeList: TDBTreeList;
@@ -374,71 +381,71 @@ type
     constructor Create(ATreeList: TDBTreeList);
   end;
 
-  /// <summary>한 레코드에서 읽은 컬럼별 표시 글자와 필드의 값.</summary>
+  /// <summary>Display text per column and field values read from one record.</summary>
   TTreeListRecord = record
     Texts: TArray<string>;
     Values: TArray<TGridCellValue>;
   end;
 
-  /// <summary>TDataSource 바인딩 data-aware 트리 리스트.</summary>
+  /// <summary>TDataSource-bound data-aware tree list.</summary>
   [ComponentPlatforms(pfidWindows)]
   TDBTreeList = class(TTreeList)
   strict private
     FAutoColumns: Boolean;
-    { 마지막 구축 때의 레코드 수(-1 = 구축 안 됨) — 달라지면 추가·삭제·필터로 구조가 바뀐 것이다. }
+    { Record count at the last build (-1 = not built) — if it differs, the structure changed by add, delete or filter. }
     FBuiltCount: Integer;
     FDataLink: TDBTreeListDataLink;
-    /// <summary>편집(삽입이 아니라) 중인 레코드가 있다 — 끝났을 때 치던 셀의 것인지 본다.</summary>
+    /// <summary>There is a record being edited (not inserted) — when it ends, checks whether it belongs to the cell being typed.</summary>
     FEditsRecord: Boolean;
     FHierarchyMode: TTreeListHierarchyMode;
     FKeyField: string;
     FLevelField: string;
-    FNodeKeys: TDictionary<TTreeListNode, string>;   // 노드 → KeyField 값(재구축 시 상태 복원의 열쇠)
+    FNodeKeys: TDictionary<TTreeListNode, string>;   // Node → KeyField value (key for restoring state on rebuild)
     FOptions: TDBTreeListOptions;
     FParentField: string;
-    /// <summary>데이터셋이 그 레코드를 Post 하는 중에 치던 셀을 넣는다 — 필드에만 쓴다.</summary>
+    /// <summary>Puts in the cell being typed while the dataset posts that record — writes to the field only.</summary>
     FPosting: Boolean;
     FRootValue: Variant;
-    /// <summary>트리 스스로 레코드를 옮기거나 고치는 중 — 그 통지는 치던 셀을 건드리지 않는다.</summary>
+    /// <summary>The tree itself is moving or modifying a record — that notification does not touch the cell being typed.</summary>
     FWriting: Boolean;
-    /// <summary>노드 하나를 만들어 Tag(RecNo)와 키(FNodeKeys)를 적는다.</summary>
+    /// <summary>Creates one node and records Tag (RecNo) and key (FNodeKeys).</summary>
     function  AddNodeWithValues(AParent: TTreeListNode; const ARecord: TTreeListRecord; ARecNo: Integer;
       AHasKey: Boolean; const ANodeKey: string): TTreeListNode;
-    /// <summary>모든 노드를 전위 순서로 모은다 — 재귀가 아니라 깊은 사슬에서도 스택이 넘치지 않는다.</summary>
+    /// <summary>Collects all nodes in pre-order — not recursive, so a deep chain does not overflow the stack.</summary>
     function  AllNodes: TArray<TTreeListNode>;
     procedure AssignFieldFromText(AField: TField; AColumnType: TColumnType; const AText: string);
     procedure AutoCreateColumns;
     procedure BuildTree;
-    /// <summary>데이터셋의 현재 레코드가 그 노드의 것인가. 커서를 옮기지 않는다.</summary>
+    /// <summary>Whether the dataset's current record belongs to that node. Does not move the cursor.</summary>
     function  IsNodeRecord(ANode: TTreeListNode): Boolean;
-    /// <summary>데이터셋 커서를 그 노드의 레코드로 옮긴다. 찾지 못하면 False.</summary>
+    /// <summary>Moves the dataset cursor to that node's record. False if not found.</summary>
     function  SeekNodeRecord(ANode: TTreeListNode): Boolean;
     procedure BuildTreeLevel;
     procedure BuildTreeSelfRef;
-    /// <summary>펼쳐진(자식이 있는) 노드의 <see cref="KeyField"/> 값을 모은다.</summary>
+    /// <summary>Collects the <see cref="KeyField"/> values of expanded nodes (those with children).</summary>
     function  CaptureExpandedKeys: TArray<string>;
-    /// <summary>현재 트리에서 체크(또는 선택)된 노드의 <see cref="KeyField"/> 값을 모은다.</summary>
-    /// <param name="AChecked">True=체크된 노드, False=선택된 노드.</param>
-    /// <returns>키 값 배열. 키 필드가 없거나 해당 노드가 없으면 빈 배열.</returns>
+    /// <summary>Collects the <see cref="KeyField"/> values of checked (or selected) nodes in the current tree.</summary>
+    /// <param name="AChecked">True = checked nodes, False = selected nodes.</param>
+    /// <returns>Array of key values. Empty if there is no key field or no such node.</returns>
     function  CaptureKeys(AChecked: Boolean): TArray<string>;
 
     function  GetDataSource: TDataSource;
-    /// <summary>현재 레코드의 컬럼별 표시 글자와 값을 미리 찾아 둔 필드에서 읽는다.</summary>
+    /// <summary>Reads the current record's display text and values per column from the fields found in advance.</summary>
     function  ReadRowValues(const AFields: TArray<TField>): TTreeListRecord;
-    /// <summary>컬럼의 필드. 없으면 nil.</summary>
+    /// <summary>Field of the column. nil if none.</summary>
     function  FieldOfColumn(ACol: Integer): TField;
-    /// <summary>현재 레코드의 노드 셀을 라이브 필드 값으로 고쳐 쓴다. 커서는 옮기지 않는다.</summary>
+    /// <summary>Rewrites the node cells of the current record with live field values. Does not move the cursor.</summary>
     procedure RefreshCurrentNode;
-    /// <summary>컬럼마다 DataField 에 해당하는 필드를 한 번 찾는다(없으면 nil).</summary>
+    /// <summary>Finds the field for DataField once per column (nil if none).</summary>
     function  ResolveColumnFields: TArray<TField>;
-    /// <summary>재구축이 끝난 트리에 <see cref="CaptureKeys"/> 로 떠 둔 체크·선택을 되돌린다.</summary>
+    /// <summary>Restores the checks and selection captured with <see cref="CaptureKeys"/> on the rebuilt tree.</summary>
     procedure RestoreKeys(const ACheckedKeys, ASelectedKeys, AExpandedKeys: TArray<string>);
     procedure SetDataSource(AValue: TDataSource);
     function  IsRootValueStored: Boolean;
     procedure SetKeyField(const AValue: string);
     procedure SetLevelField(const AValue: string);
     procedure SetParentField(const AValue: string);
-    /// <summary>노드의 레코드 한 필드를 고쳐 저장한다.</summary>
+    /// <summary>Modifies one field of a node's record and saves it.</summary>
     procedure WriteRecord(ANode: TTreeListNode; const AFieldName: string; AColumnType: TColumnType; const AText: string);
   protected
     procedure BeforeGiveUp; override;
@@ -461,31 +468,31 @@ type
     destructor Destroy; override;
 
     /// <summary>
-    ///   체크된 노드의 <see cref="KeyField"/> 값 목록.
+    ///   List of <see cref="KeyField"/> values of checked nodes.
     /// </summary>
-    /// <returns>키 값 배열. 체크된 것이 없거나 키 필드가 비어 있으면 빈 배열.</returns>
+    /// <returns>Array of key values. Empty if nothing is checked or the key field is empty.</returns>
     /// <remarks>
-    ///   주의: <c>hmLevel</c> 모드에는 키 필드가 없어 <b>늘 빈 배열</b>이다. 그 모드에서는
-    ///   데이터셋이 갱신될 때 체크 상태도 보존되지 않는다(노드를 다시 만들면서 어느 레코드가
-    ///   어느 노드였는지 알 방법이 없다) — 체크를 쓸 거면 <c>hmSelfRef</c> 로 둔다.
+    ///   Warning: <c>hmLevel</c> mode has no key field, so it is always an empty array. In that mode check state is
+    ///   also not preserved when the dataset refreshes (when recreating nodes there is no way to know which record
+    ///   was which node) — if you use checks, use <c>hmSelfRef</c>.
     /// </remarks>
     function  CheckedKeys: TArray<string>;
-    { 노드는 레코드다 }
+    { Nodes are records }
     function  OwnsStructure: Boolean; override;
   published
-    /// <summary>바인딩할 TDataSource.</summary>
+    /// <summary>TDataSource to bind.</summary>
     property DataSource: TDataSource read GetDataSource write SetDataSource;
-    /// <summary>고유 키 필드명(hmSelfRef).</summary>
+    /// <summary>Unique key field name (hmSelfRef).</summary>
     property KeyField: string read FKeyField write SetKeyField;
-    /// <summary>부모 키 필드명(hmSelfRef).</summary>
+    /// <summary>Parent key field name (hmSelfRef).</summary>
     property ParentField: string read FParentField write SetParentField;
-    /// <summary>최상위 노드로 취급할 부모값(기본 Null).</summary>
+    /// <summary>Parent value treated as a top-level node (default Null).</summary>
     property RootValue: Variant read FRootValue write FRootValue stored IsRootValueStored;
-    /// <summary>깊이 필드명(hmLevel).</summary>
+    /// <summary>Depth field name (hmLevel).</summary>
     property LevelField: string read FLevelField write SetLevelField;
-    /// <summary>계층 판별 방식.</summary>
+    /// <summary>How the hierarchy is determined.</summary>
     property HierarchyMode: TTreeListHierarchyMode read FHierarchyMode write FHierarchyMode default hmSelfRef;
-    /// <summary>data-aware 동작 옵션(상속 Options 렌더 옵션과 이름 충돌 회피).</summary>
+    /// <summary>Data-aware behavior options (avoids clashing with the inherited Options render options).</summary>
     property DbOptions: TDBTreeListOptions read FOptions write FOptions default [dtEditing, dtConfirmDelete];
   end;
 
@@ -496,7 +503,7 @@ type
 type
   TDBVerticalGrid = class;
 
-  /// <summary>데이터셋 이벤트를 <see cref="TDBVerticalGrid"/> 로 위임하는 내부 링크.</summary>
+  /// <summary>Internal link that delegates dataset events to <see cref="TDBVerticalGrid"/>.</summary>
   TDBVertGridDataLink = class(TDataLink)
   strict private
     FGrid: TDBVerticalGrid;
@@ -509,45 +516,45 @@ type
     procedure RecordChanged(AField: TField); override;
     procedure UpdateData; override;
   public
-    /// <summary>링크를 만든다.</summary>
-    /// <param name="AGrid">통지를 받을 그리드.</param>
+    /// <summary>Creates the link.</summary>
+    /// <param name="AGrid">Grid that receives the notifications.</param>
     constructor Create(AGrid: TDBVerticalGrid);
   end;
 
-  /// <summary>데이터셋에 바인딩되는 세로 그리드.</summary>
+  /// <summary>Vertical grid bound to a dataset.</summary>
   [ComponentPlatforms(pfidWindows)]
   TDBVerticalGrid = class(TVerticalGrid)
   strict private
     FAutoRows: Boolean;
-    { 디자이너에서 자동으로 만든 직후의 행들. 달라졌으면 사용자가 고친 것이다 }
+    { Rows as they were right after being auto-created in the designer. If they differ, the user edited them }
     FAutoRowsAsMade: TBytes;
     FCursor: IDataCursor;
-    /// 커서가 만들어질 때의 데이터셋(바뀌면 커서를 다시 만든다)
+    /// Dataset at the time the cursor was created (the cursor is recreated if it changes)
     FCursorDataSet: TDataSet;
     FDataLink: TDBVertGridDataLink;
     /// <summary>
-    ///   셀을 읽으려고 커서를 옮기는 중인지.
+    ///   Whether the cursor is being moved to read cells.
     /// </summary>
     /// <remarks>
-    ///   주의: <b>재도색 루프를 끊는 가드다.</b> <c>EndScan</c> 의 <c>EnableControls</c> 가
-    ///   데이터셋 변경 통지를 쏘고, 그것을 그대로 <c>Invalidate</c> 하면 페인트가 다음
-    ///   페인트를 예약해 화면이 멈추지 않고 다시 그려진다. 스캔 중에 들어오는 통지는
-    ///   <b>이 컨트롤 자신이 만든 것</b>이라 무시해도 된다.
+    ///   Warning: this is the guard that breaks the repaint loop. <c>EnableControls</c> in <c>EndScan</c> fires a
+    ///   dataset change notification, and passing it straight to <c>Invalidate</c> would make painting schedule the
+    ///   next paint so the screen repaints without stopping. Notifications arriving during a scan were made by this
+    ///   control itself, so they can be ignored.
     /// </remarks>
     FReadingCells: Boolean;
     procedure AutoCreateRows;
-    /// <summary>현재 데이터셋에 대한 커서. 없으면 nil.</summary>
+    /// <summary>Cursor on the current dataset. nil if none.</summary>
     function  Cursor: IDataCursor;
-    /// <summary>행의 <c>DataField</c> 에 대응하는 커서 필드 인덱스. 없으면 -1.</summary>
+    /// <summary>Cursor field index for the row's <c>DataField</c>. -1 if none.</summary>
     function  FieldIndexOfRow(ARow: Integer): Integer;
-    { 행 모두를 적은 것(견주려고) }
+    { All rows written out (for comparison) }
     function  RowsWritten: TBytes;
-    { 디자이너에서 고친 자동 행은 사용자의 것이 된다 }
+    { An auto row edited in the designer becomes the user's }
     procedure KeepChangedRows;
-    { 행의 필드가 보이는 글을 앱이 정하는지(OnGetText) }
+    { Whether the app decides the text the row's field shows (OnGetText) }
     function  HasOwnText(ARow: Integer): Boolean;
     function  GetDataSource: TDataSource;
-    /// <summary>다중 모드의 값 열 개수를 데이터셋 레코드 수에 맞춘다.</summary>
+    /// <summary>Fits the number of value columns in multi mode to the dataset record count.</summary>
     procedure RefreshRecordCount;
     procedure ReleaseCursor;
     procedure SetDataSource(AValue: TDataSource);
@@ -558,7 +565,7 @@ type
     procedure DataLinkRecordChanged(AField: TField); virtual;
     procedure DataLinkUpdateData; virtual;
     procedure DataLinkScrolled; virtual;
-    { 편집이 끝났다. Post 는 그 앞에서 칸을 확정하므로 열린 칸이 있으면 취소한 것이다 }
+    { Editing ended. Post commits the cell before that, so an open cell means it was canceled }
     procedure DataLinkCancelled;
     procedure BeforeGiveUp; override;
 
@@ -570,18 +577,19 @@ type
     procedure SetCellText(ARow, ARecord: Integer; const AText: string); override;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
     /// <summary>
-    ///   한 번의 그리기를 <b>하나의 스캔 구간</b>으로 묶는다.
+    ///   Groups one paint into a single scan section.
     /// </summary>
     /// <remarks>
-    ///   주의: 스캔은 페인트 진입/이탈에 건다 — 셀마다 걸면 열고 닫기만 반복해 의미가 없다.
-    ///   보이는 셀을 훑는 동안 커서가 옮겨 다니지만 이탈 시점에 원래 위치로 돌아온다.
+    ///   Warning: the scan is hooked at paint entry/exit — hooking per cell would only repeat opening and closing,
+    ///   which is meaningless. While visible cells are walked the cursor moves around, but it returns to the
+    ///   original position on exit.
     /// </remarks>
     procedure Paint; override;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
   published
-    /// <summary>바인딩할 <c>TDataSource</c>. 설정하면 필드가 행으로 자동 생성됩니다.</summary>
+    /// <summary><c>TDataSource</c> to bind. When set, fields are created as rows automatically.</summary>
     property DataSource: TDataSource read GetDataSource write SetDataSource;
   end;
 

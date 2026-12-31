@@ -1,10 +1,10 @@
 ﻿/// <summary>
-///   PDB 기반 심볼 해석기 (dbghelp.dll 얇은 래퍼).
-///   기존 `.dbg` 포맷·`map2dbg`·자체 파서를 폐기하고 `dbghelp.SymFromAddrW` +
-///   `SymGetLineFromAddrW64`로 표준 API를 사용한다. `SymInitializeW(invade=True)`로
-///   EXE + 모든 로드된 DLL의 PDB를 자동 등록 (Build ID GUID 매칭).
-///   PoC 결과: `docs/design/format/pdb-poc-report.md` — 자기 심볼 100% 해석.
-///   파이프라인 스펙: `docs/design/format/pdb-pipeline.md`.
+///   PDB-based symbol resolver (thin wrapper over dbghelp.dll).
+///   Drops the old `.dbg` format, `map2dbg` and the custom parser, and uses the standard API,
+///   `dbghelp.SymFromAddrW` + `SymGetLineFromAddrW64`. `SymInitializeW(invade=True)` registers the PDBs of
+///   the EXE and all loaded DLLs automatically (Build ID GUID matching).
+///   PoC result: `docs/design/format/pdb-poc-report.md`.
+///   Pipeline specification: `docs/design/format/pdb-pipeline.md`.
 /// </summary>
 unit System.SymbolResolver;
 
@@ -17,7 +17,8 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>주소 해석으로 얻은 함수명과 오프셋, 소스 파일과 줄 번호, 모듈명 및 조회 상태를 담는다.</summary>
+  /// <summary>Holds the function name and offset, source file and line number, module name and lookup status obtained
+/// by resolving an address.</summary>
   TSymbolLocation = record
     FunctionName: string;
     FileName: string;
@@ -27,27 +28,28 @@ type
     FnOk: Boolean;
     LineOk: Boolean;
     /// <summary>
-    ///   이름이 <b>export 테이블에서 추정</b>된 것인지(<c>SYMFLAG_EXPORT</c>). True 면
-    ///   실제 심볼이 아니라 "가장 가까운 export" 이므로 <b>다른 함수의 이름일 수 있다.</b>
+    ///   Whether the name was guessed from the export table (<c>SYMFLAG_EXPORT</c>). If True it is not the real
+    ///   symbol but the "nearest export", so it may be the name of a different function.
     /// </summary>
     /// <remarks>
-    ///   주의: PDB 없는 시스템 DLL(ntdll·kernel32 등)이 대표적이다 — dbghelp 는 export 만 보고
-    ///   가장 가까운 것을 돌려주므로 <c>RtlUserThreadStart</c> 를
-    ///   <c>RtlInitializeExceptionChain +$6A</c> 처럼 <b>엉뚱한 이름</b>으로 답한다.
-    ///   그럴듯하게 틀린 이름은 없는 것보다 나쁘므로 소비자는 이 값이 True 면
-    ///   <c>모듈!0x주소</c> 로 떨어뜨리는 편이 정직하다.
+    ///   Warning: system DLLs without a PDB (ntdll, kernel32 and so on) are the typical case: dbghelp looks only at
+    ///   exports and returns the nearest one, so it answers <c>RtlUserThreadStart</c> with a wrong name such as
+    ///   <c>RtlInitializeExceptionChain +$6A</c>.
+    ///   A plausible but wrong name is worse than none, so when this value is True it is more honest for the consumer
+    ///   to fall back to <c>module!0xaddress</c>.
     /// </remarks>
     FnFromExport: Boolean;
   end;
 
-  /// <summary>DbgHelp로 현재 프로세스의 런타임 주소를 해석하고 위치 문자열로 서식화한다.</summary>
+  /// <summary>Resolves runtime addresses of the current process with DbgHelp and formats them as location
+/// strings.</summary>
   TSymbolResolver = class
   strict private
     class var FAvailable: Boolean;
     class var FEnabled: Boolean;
     class var FInitialized: Boolean;
     class var FLock: TRTLCriticalSection;
-    class var FSearchPath: string;   { dbghelp가 내부 보관하므로 프로세스 수명 동안 유지 }
+    class var FSearchPath: string;   { dbghelp keeps it internally, so keep it for the lifetime of the process }
 
     class constructor Create;
     class destructor Destroy;
@@ -55,67 +57,66 @@ type
     class function  EnsureLoaded: Boolean; static;
   public
     /// <summary>
-    ///   dbghelp.dll 을 쓸지. 기본 True. <c>TCrashReport.UseDbgHelp</c> 가 이 값을
-    ///   관리한다(그쪽 setter 에서 동기화) — 여기를 직접 바꾸는 것은 테스트 등 예외적
-    ///   상황에서만 쓴다.
+    ///   Whether to use dbghelp.dll. True by default. <c>TCrashReport.UseDbgHelp</c> manages this value (its setter
+    ///   keeps it in sync); change it here directly only in exceptional cases such as tests.
     /// </summary>
     /// <remarks>
-    ///   주의: <see cref="Initialize"/> <b>이전</b>에 설정해야 효과가 있다 — <c>Resolve</c>/
-    ///   <c>EnsureLoaded</c> 를 통한 자가 초기화(첫 주소 해석 시점)도 포함해서다.
-    ///   False 로 두면 <c>Initialize</c> 가 dbghelp.dll 을 아예 로드하지 않고
-    ///   <c>FAvailable=False</c> 로만 완료 처리한다.
+    ///   Warning: it must be set before <see cref="Initialize"/> to have an effect, including the self-initialization
+    ///   through <c>Resolve</c>/<c>EnsureLoaded</c> (at the first address resolution).
+    ///   If False, <c>Initialize</c> does not load dbghelp.dll at all and just completes with
+    ///   <c>FAvailable=False</c>.
     /// </remarks>
     class property Enabled: Boolean read FEnabled write FEnabled;
 
     /// <summary>
-    ///   SymCleanup. finalization 및 테스트용.
+    ///   SymCleanup. For finalization and tests.
     /// </summary>
     class procedure Finalize;
 
     /// <summary>
-    ///   간단한 포맷: "Unit.Function +$offset (file.pas:line)".
+    ///   Simple format: "Unit.Function +$offset (file.pas:line)".
     /// </summary>
-    /// <param name="AAddr">서식화할 런타임 주소. 심볼을 못 찾으면 이 값이 그대로 출력된다</param>
-    /// <returns>사람이 읽을 수 있는 위치 문자열</returns>
+    /// <param name="AAddr">Runtime address to format. If no symbol is found, this value is output as it is</param>
+    /// <returns>Human-readable location string</returns>
     class function  FormatAddress(AAddr: UInt64): string; overload;
 
     /// <summary>
-    ///   이미 해석해 둔 <see cref="TSymbolLocation"/> 로 서식만 만듭니다. 호출자가
-    ///   <see cref="Resolve"/> 결과를 채택할지 판단한 뒤 그 값을 그대로 넘길 때 씁니다.
+    ///   Only formats, using an already resolved <see cref="TSymbolLocation"/>. Use it when the caller has decided
+    ///   whether to adopt the <see cref="Resolve"/> result and passes that value on as it is.
     /// </summary>
-    /// <param name="AAddr">해석에 쓴 원본 주소. 심볼이 없을 때의 출력에 쓰인다</param>
-    /// <param name="AInfo">같은 주소로 얻은 해석 결과</param>
-    /// <returns>사람이 읽을 수 있는 위치 문자열</returns>
+    /// <param name="AAddr">Original address used for resolving. Used in the output when there is no symbol</param>
+    /// <param name="AInfo">Resolution result obtained with the same address</param>
+    /// <returns>Human-readable location string</returns>
     /// <remarks>
-    ///   주의: 크래시 리포트 경로에서 <b>같은 주소를 두 번 해석하지 않기 위한</b> 오버로드다.
-    ///   <c>Resolve</c> 한 번이 <c>SymFromAddrW</c>·<c>SymGetLineFromAddrW64</c>·
-    ///   <c>SymGetModuleInfoW64</c> 세 번을 <b>전역 락 안에서</b> 돈다. 인자 없는
-    ///   <see cref="FormatAddress"/> 는 내부에서 다시 <c>Resolve</c> 하므로, 채택 여부를
-    ///   가리려고 이미 <c>Resolve</c> 한 호출자가 그것을 쓰면 프레임마다 왕복이 두 배가 된다.
-    ///   <c>AInfo</c> 는 반드시 <c>AAddr</c> 로 얻은 것이어야 한다 — 다른 주소의 결과를
-    ///   넘기면 조용히 엉뚱한 위치가 찍힌다.
+    ///   Warning: this overload exists so that the crash report path does not resolve the same address twice.
+    ///   One <c>Resolve</c> makes three calls, <c>SymFromAddrW</c>, <c>SymGetLineFromAddrW64</c> and
+    ///   <c>SymGetModuleInfoW64</c>, inside a global lock. The <see cref="FormatAddress"/> without it calls
+    ///   <c>Resolve</c> again internally, so a caller that already called <c>Resolve</c> to decide whether to adopt
+    ///   it would double the round trips for every frame by using that one.
+    ///   <c>AInfo</c> must have been obtained with <c>AAddr</c>: passing the result of another address silently prints
+    ///   a wrong location.
     /// </remarks>
     class function  FormatAddress(AAddr: UInt64; const AInfo: TSymbolLocation): string; overload;
 
     /// <summary>
-    ///   dbghelp 로드 + SymInitializeW(invade=True). <see cref="Enabled"/> 가 False 면
-    ///   dbghelp.dll 을 로드하지 않고 <c>FAvailable=False</c> 로 즉시 완료 처리한다.
-    ///   실패 허용 — 이 경우 모든 Resolve가 빈 TSymbolLocation 반환.
+    ///   Loads dbghelp + SymInitializeW(invade=True). If <see cref="Enabled"/> is False, completes immediately with
+    ///   <c>FAvailable=False</c> without loading dbghelp.dll.
+    ///   Failure is tolerated: in that case every Resolve returns an empty TSymbolLocation.
     /// </summary>
     class procedure Initialize;
 
     /// <summary>
-    ///   심볼 해석 사용 가능 여부.
+    ///   Whether symbol resolution is available.
     /// </summary>
     class function  IsAvailable: Boolean; static; inline;
 
     /// <summary>
-    ///   추가 PDB 경로를 명시적으로 로드 (DLL이 LoadLibrary 후 로드된 경우).
+    ///   Explicitly loads an additional PDB path (when a DLL was loaded later with LoadLibrary).
     /// </summary>
     class function  LoadModule(const AImagePath: string): UInt64;
 
     /// <summary>
-    ///   주소 → 심볼 정보. dbghelp 미로드 시 FnOk=False.
+    ///   Address → symbol information. FnOk=False if dbghelp is not loaded.
     /// </summary>
     class function  Resolve(AAddr: UInt64): TSymbolLocation;
   end;

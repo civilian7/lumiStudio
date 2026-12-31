@@ -1,16 +1,16 @@
 ﻿unit System.WinCred;
 
-{ Windows 계정으로 <b>지금 사용자가 본인인지</b> 확인한다.
+{ Verifies with the Windows account that the current user is really that person.
 
-  주의: <b>앱이 비밀번호를 갖지 않기 위한 유닛이다.</b> 자격 증명 창은 <b>OS 가</b> 띄우고
-    (<c>CredUIPromptForWindowsCredentials</c>), 우리는 받은 것을 <c>LogonUser</c> 로
-    검증만 한다. 저장하지 않는다.
-  주의: <b>이 창은 PIN·지문도 받는다</b> — 그 컴퓨터에 설정돼 있으면 OS 가 알아서 보여 준다.
-    <c>System.UserConsent</c>(Hello)가 안 되는 자리를 메우는 길이다.
+  Warning: this unit exists so that the app does not hold passwords. The credential window is shown by the OS
+    (<c>CredUIPromptForWindowsCredentials</c>), and we only verify what we receive with <c>LogonUser</c>. Nothing is
+    stored.
+  Warning: this window also accepts PIN and fingerprint: if set up on that computer, the OS shows them by itself.
+    It is the way to fill in where <c>System.UserConsent</c> (Hello) does not work.
 
-  주의: <b>받은 비밀번호는 곧바로 지운다</b>(<c>SecureZeroMemory</c>). 안 지우면 프로세스
-    메모리에 남아, 덤프를 뜨면 그대로 읽힌다. 컴파일러가 <b>지우는 코드를 최적화로
-    없애지 못하게</b> 하는 것이 이 API 의 존재 이유다. }
+  Warning: the received password is erased immediately (<c>SecureZeroMemory</c>). If not erased it stays in process
+    memory and is readable as it is from a dump. The reason this API exists is to keep the compiler from optimizing
+    away the erasing code. }
 
 interface
 
@@ -20,26 +20,26 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>Windows 계정 확인 정적 래퍼.</summary>
+  /// <summary>Static wrapper for Windows account verification.</summary>
   TWinCred = class
   public
-    /// <summary>이 컴퓨터에서 계정 확인 창을 쓸 수 있는지.</summary>
+    /// <summary>Whether the account verification window can be used on this computer.</summary>
     /// <remarks>
-    ///   주의: <c>credui.dll</c> 이 있으면 참이다 — 데스크톱 윈도에는 늘 있다.
-    ///   Server Core 처럼 없는 판에서 <b>프로세스가 죽지 않게</b> 늦게 부른다.
+    ///   Warning: true if <c>credui.dll</c> exists, which it always does on desktop Windows.
+    ///   It is loaded late so that the process does not die on editions without it, such as Server Core.
     /// </remarks>
     class function IsAvailable: Boolean;
 
-    /// <summary>계정 확인 창을 띄워 <b>지금 로그인한 사용자</b>가 맞는지 확인한다.</summary>
-    /// <param name="ACaption">창 제목.</param>
-    /// <param name="AMessage">안내문.</param>
-    /// <param name="AWindow">창을 붙일 부모. <c>0</c> 이면 활성 창.</param>
-    /// <returns>본인이 맞으면 <c>True</c>. 취소·불일치·오류는 <c>False</c>.</returns>
+    /// <summary>Shows the account verification window and checks that it is the user logged in now.</summary>
+    /// <param name="ACaption">Window title.</param>
+    /// <param name="AMessage">Message text.</param>
+    /// <param name="AWindow">Parent to attach the window to. <c>0</c> means the active window.</param>
+    /// <returns><c>True</c> if it is the person. <c>False</c> on cancel, mismatch or error.</returns>
     /// <remarks>
-    ///   주의: <b>다른 계정으로는 못 푼다</b> — 관리자 비밀번호를 넣어도 거짓이다.
-    ///   잠근 사람이 돌아온 것을 확인하는 것이 목적이므로 그게 맞다.
-    ///   주의: <b>도메인 계정도 된다</b> — <c>LOGON32_LOGON_NETWORK</c> 는 도메인
-    ///     컨트롤러에 물어본다(그 사이 잠깐 멎을 수 있다).
+    ///   Warning: it cannot be unlocked with another account: entering the administrator password gives False too.
+    ///   The purpose is to confirm that the person who locked it has come back, so that is right.
+    ///   Warning: domain accounts work too: <c>LOGON32_LOGON_NETWORK</c> asks the domain controller (it may pause
+    ///     briefly meanwhile).
     /// </remarks>
     class function VerifyCurrentUser(const ACaption, AMessage: string;
       AWindow: HWND = 0): Boolean;

@@ -19,34 +19,34 @@ type
   TXLReportData = class;
 
   /// <summary>
-  ///   스칼라 필드 콜백 — 템플릿의 {{name}} 필드 값을 제공
+  ///   Scalar field callback — provides the value of a {{name}} field of the template
   /// </summary>
   /// <param name="AName">
-  ///   필드명
+  ///   Field name
   /// </param>
   /// <param name="AValue">
-  ///   반환할 값
+  ///   Value to return
   /// </param>
   TXLGetValueProc = reference to procedure(const AName: string; var AValue: Variant);
 
   /// <summary>
-  ///   밴드 행 콜백 — 행 단위로 데이터 제공
+  ///   Band row callback — provides data row by row
   /// </summary>
   /// <param name="ABandName">
-  ///   밴드명 (JSON 배열 키)
+  ///   Band name (JSON array key)
   /// </param>
   /// <param name="ARowIndex">
-  ///   현재 행 인덱스 (0-based)
+  ///   Current row index (0-based)
   /// </param>
   /// <param name="ARow">
-  ///   행 데이터 빌더 — 여기에 필드 값을 추가
+  ///   Row data builder — add field values here
   /// </param>
   /// <param name="AEof">
-  ///   True로 설정하면 반복 종료
+  ///   Set to True to end the repetition
   /// </param>
   TXLGetRowProc = reference to procedure(const ABandName: string; ARowIndex: Integer; ARow: TXLReportData; var AEof: Boolean);
   /// <summary>
-  ///   리포트 데이터 빌더 — 스칼라 값과 TDataSet을 조합하여 JSON 구성
+  ///   Report data builder — composes JSON by combining scalar values and TDataSet
   /// </summary>
   /// <remarks>
   ///   var LData := TXLReportData.Create;
@@ -73,136 +73,138 @@ type
     destructor Destroy; override;
 
     /// <summary>
-    ///   스칼라 문자열 값 추가
+    ///   Adds a scalar string value
     /// </summary>
     /// <param name="AKey">
-    ///   JSON 키
+    ///   JSON key
     /// </param>
     /// <param name="AValue">
-    ///   문자열 값
+    ///   String value
     /// </param>
     function Add(const AKey, AValue: string): TXLReportData; overload;
 
     /// <summary>
-    ///   스칼라 정수 값 추가
+    ///   Adds a scalar integer value
     /// </summary>
     /// <param name="AKey">
-    ///   JSON 키
+    ///   JSON key
     /// </param>
     /// <param name="AValue">
-    ///   정수 값
+    ///   Integer value
     /// </param>
     function Add(const AKey: string; AValue: Integer): TXLReportData; overload;
 
     /// <summary>
-    ///   스칼라 실수 값 추가
+    ///   Adds a scalar real value
     /// </summary>
     /// <param name="AKey">
-    ///   JSON 키
+    ///   JSON key
     /// </param>
     /// <param name="AValue">
-    ///   실수 값
+    ///   Real value
     /// </param>
     function Add(const AKey: string; AValue: Double): TXLReportData; overload;
 
     /// <summary>
-    ///   스칼라 Boolean 값 추가
+    ///   Adds a scalar Boolean value
     /// </summary>
     /// <param name="AKey">
-    ///   JSON 키
+    ///   JSON key
     /// </param>
     /// <param name="AValue">
-    ///   Boolean 값
+    ///   Boolean value
     /// </param>
     function Add(const AKey: string; AValue: Boolean): TXLReportData; overload;
 
     /// <summary>
-    ///   날짜·시각 값 추가 — 날짜 셀로 들어간다(셀 서식이 날짜가 아니면 날짜 서식을 붙인다)
+    ///   Adds a date/time value — it goes into a date cell (a date format is applied if the cell format is not a
+    ///   date)
     /// </summary>
     /// <param name="AKey">
-    ///   JSON 키
+    ///   JSON key
     /// </param>
     /// <param name="AValue">
-    ///   날짜·시각
+    ///   Date/time
     /// </param>
     /// <remarks>
-    ///   JSON 으로 꺼내면(ToJSON) ISO 글자(yyyy-mm-ddThh:nn:ss)로 보인다.
+    ///   Taken out as JSON (ToJSON), it shows as ISO text (yyyy-mm-ddThh:nn:ss).
     /// </remarks>
     function AddDate(const AKey: string; AValue: TDateTime): TXLReportData;
 
     /// <summary>
-    ///   그림 추가 — 서식의 <c>{{img:이름}}</c> 셀에 들어간다
+    ///   Adds a picture — goes into the <c>{{img:name}}</c> cell of the form
     /// </summary>
     /// <param name="AKey">
-    ///   자리표시자 이름
+    ///   Placeholder name
     /// </param>
     /// <param name="AImage">
-    ///   그림 파일 내용(PNG·JPEG·GIF·BMP)
+    ///   Picture file content (PNG, JPEG, GIF, BMP)
     /// </param>
     /// <remarks>
-    ///   그림은 셀(병합이면 병합 영역) 안에 비율을 지켜 가운데 맞춘다. 파일 경로나 data: URI 글자를
-    ///   <c>Add</c> 로 넣어도 되고, 데이터셋의 BLOB 필드도 그대로 그림이 된다.
-    ///   JSON 으로 꺼내면(ToJSON) data: URI 글자로 보인다.
+    ///   The picture is centered inside the cell (the merged area if merged) with the aspect ratio kept. A file path
+    ///   or data: URI text may also be put in with <c>Add</c>, and a BLOB field of a dataset becomes a picture as is.
+    ///   Taken out as JSON (ToJSON), it shows as data: URI text.
     /// </remarks>
     function AddImage(const AKey: string; const AImage: TBytes): TXLReportData;
 
     /// <summary>
-    ///   JSON 객체 직접 추가 (소유권 이전됨)
+    ///   Adds a JSON object directly (ownership is transferred)
     /// </summary>
     /// <param name="AKey">
-    ///   JSON 키
+    ///   JSON key
     /// </param>
     /// <param name="AValue">
-    ///   JSON 값 (소유권 이전)
+    ///   JSON value (ownership transferred)
     /// </param>
     function Add(const AKey: string; AValue: TJsonObject): TXLReportData; overload;
-    /// <summary>JSON 배열 직접 추가 (소유권 이전됨)</summary>
+    /// <summary>Adds a JSON array directly (ownership is transferred)</summary>
     function Add(const AKey: string; AValue: TJsonArray): TXLReportData; overload;
 
     /// <summary>
-    ///   TDataSet을 밴드 데이터로 추가 — 생성할 때 처음부터 끝까지 바로 읽는다(JSON 으로 옮기지 않는다)
+    ///   Adds a TDataSet as band data — read directly from start to end at generation (not converted to JSON)
     /// </summary>
     /// <param name="AKey">
-    ///   템플릿의 밴드 이름
+    ///   Band name of the template
     /// </param>
     /// <param name="ADataSet">
-    ///   데이터셋. 생성이 끝나면 원래 위치로 돌아간다
+    ///   Dataset. It returns to the original position when generation is finished
     /// </param>
     /// <remarks>
-    ///   주의: 데이터셋을 이 자리에서 복사하지 않는다 — Generate 를 부를 때까지 열어 두어야 한다.
-    ///   지금 내용을 떠 두려면 <c>TXLReport.DataSetToJsonArray</c> 로 배열을 만들어 Add 한다.
-    ///   마스터-상세로 묶은 상세 데이터셋을 이름으로 추가하고 마스터 밴드 안에 그 이름의 밴드를 두면,
-    ///   마스터 행마다 그 행의 상세가 나온다.
+    ///   Warning: the dataset is not copied here — it must stay open until Generate is called.
+    ///   To capture the current content now, make an array with <c>TXLReport.DataSetToJsonArray</c> and Add it.
+    ///   If a detail dataset linked master-detail is added by name and a band of that name is placed inside the
+    ///   master band, each master row shows that row's details.
     /// </remarks>
     function AddDataSet(const AKey: string; ADataSet: TDataSet): TXLReportData;
 
     /// <summary>
-    ///   TDataSet의 현재 레코드를 중첩 객체로 추가
+    ///   Adds the current record of a TDataSet as a nested object
     /// </summary>
     /// <param name="AKey">
-    ///   JSON 키
+    ///   JSON key
     /// </param>
     /// <param name="ADataSet">
-    ///   데이터셋 (현재 레코드만)
+    ///   Dataset (current record only)
     /// </param>
     function AddRecord(const AKey: string; ADataSet: TDataSet): TXLReportData;
 
     /// <summary>
-    ///   내부 JSON 객체 반환 (소유권 유지)
+    ///   Returns the internal JSON object (ownership is kept)
     /// </summary>
     /// <remarks>
-    ///   주의: AddDataSet 으로 넣은 데이터셋은 이때 배열로 떠서 JSON 에 넣는다 — 그 뒤로는 데이터셋을 다시 읽지 않는다.
+    ///   Warning: datasets added with AddDataSet are captured as arrays and put into the JSON at this point — after
+    ///   that the datasets are not read again.
     /// </remarks>
     function ToJSON: TJsonObject;
 
     /// <summary>
-    ///   JSON 문자열로 직렬화
+    ///   Serializes to a JSON string
     /// </summary>
     function ToJsonString: string;
   end;
 
   /// <summary>
-  ///   Excel 템플릿 + JSON 데이터 → 완성된 .xlsx 생성 엔진
+  ///   Engine that generates a finished .xlsx from an Excel template + JSON data
   /// </summary>
   TXLReport = class
   private
@@ -213,122 +215,122 @@ type
     constructor Create;
 
     /// <summary>
-    ///   JSON 문자열로 리포트 생성
+    ///   Generates a report from a JSON string
     /// </summary>
     /// <param name="AJsonData">
-    ///   JSON 문자열
+    ///   JSON string
     /// </param>
     procedure Generate(const AJsonData: string); overload;
 
     /// <summary>
-    ///   TJSONObject로 리포트 생성
+    ///   Generates a report from a TJSONObject
     /// </summary>
     /// <param name="AJsonObject">
-    ///   JSON 객체 (소유권 이전 없음)
+    ///   JSON object (no ownership transfer)
     /// </param>
     procedure Generate(AJsonObject: TJsonObject); overload;
 
     /// <summary>
-    ///   TXLReportData로 리포트 생성
+    ///   Generates a report from a TXLReportData
     /// </summary>
     /// <param name="AData">
-    ///   데이터 빌더 (소유권 이전 없음)
+    ///   Data builder (no ownership transfer)
     /// </param>
     procedure Generate(AData: TXLReportData); overload;
 
     /// <summary>
-    ///   JSON 파일로 리포트 생성
+    ///   Generates a report from a JSON file
     /// </summary>
     /// <param name="AJsonFilePath">
-    ///   JSON 파일 경로
+    ///   JSON file path
     /// </param>
     procedure GenerateFromFile(const AJsonFilePath: string); overload;
 
     /// <summary>
-    ///   템플릿 + JSON 문자열 → 출력 파일 (인스턴스 불필요)
+    ///   Template + JSON string -> output file (no instance needed)
     /// </summary>
     class procedure Generate(const ATemplatePath, AJsonData, AOutputPath: string); overload; static;
 
     /// <summary>
-    ///   템플릿 + TJSONObject → 출력 파일 (인스턴스 불필요)
+    ///   Template + TJSONObject -> output file (no instance needed)
     /// </summary>
     class procedure Generate(const ATemplatePath: string; AJsonObject: TJsonObject; const AOutputPath: string); overload; static;
 
     /// <summary>
-    ///   템플릿 + TXLReportData → 출력 파일 (인스턴스 불필요)
+    ///   Template + TXLReportData -> output file (no instance needed)
     /// </summary>
     class procedure Generate(const ATemplatePath: string; AData: TXLReportData; const AOutputPath: string); overload; static;
 
     /// <summary>
-    ///   템플릿 + JSON 파일 → 출력 파일 (인스턴스 불필요)
+    ///   Template + JSON file -> output file (no instance needed)
     /// </summary>
     class procedure GenerateFromFile(const ATemplatePath, AJsonFilePath, AOutputPath: string); overload; static;
 
     /// <summary>
-    ///   콜백 기반 리포트 생성 — 템플릿을 스캔하고 필드/밴드별로 콜백 호출
+    ///   Callback-based report generation — scans the template and calls the callbacks per field and band
     /// </summary>
     /// <param name="ATemplatePath">
-    ///   템플릿 .xlsx 경로
+    ///   Template .xlsx path
     /// </param>
     /// <param name="AOutputPath">
-    ///   출력 .xlsx 경로
+    ///   Output .xlsx path
     /// </param>
     /// <param name="AOnGetValue">
-    ///   스칼라 필드 콜백
+    ///   Scalar field callback
     /// </param>
     /// <param name="AOnGetRow">
-    ///   밴드 행 콜백
+    ///   Band row callback
     /// </param>
     class procedure Generate(const ATemplatePath, AOutputPath: string;
       AOnGetValue: TXLGetValueProc; AOnGetRow: TXLGetRowProc); overload; static;
 
     /// <summary>
-    ///   템플릿 스캔 — 필드명/밴드명 반환
+    ///   Scans a template — returns field names and band names
     /// </summary>
     /// <param name="ATemplatePath">
-    ///   템플릿 .xlsx 경로
+    ///   Template .xlsx path
     /// </param>
     /// <param name="AFields">
-    ///   출력: 루트 필드명 목록
+    ///   Output: list of root field names
     /// </param>
     /// <param name="ABands">
-    ///   출력: 밴드명 → 필드명 목록 맵
+    ///   Output: map of band name -> field name list
     /// </param>
     class procedure ScanTemplate(const ATemplatePath: string; out AFields: TArray<string>; out ABands: TJsonObject);
 
     /// <summary>
-    ///   엔진 버전
+    ///   Engine version
     /// </summary>
     class function Version: string;
 
     /// <summary>
-    ///   TDataSet → JSON 배열 변환 유틸리티
+    ///   TDataSet -> JSON array conversion utility
     /// </summary>
     /// <param name="ADataSet">
-    ///   변환할 데이터셋
+    ///   Dataset to convert
     /// </param>
     /// <returns>
-    ///   JSON 배열 문자열
+    ///   JSON array string
     /// </returns>
     class procedure DataSetToJsonArray(ADataSet: TDataSet; const AArr: TJsonArray);
 
     /// <summary>
-    ///   TDataSet의 현재 레코드 → JSON 객체 변환 유틸리티
+    ///   Utility converting the current record of a TDataSet -> JSON object
     /// </summary>
     /// <param name="ADataSet">
-    ///   변환할 데이터셋 (현재 레코드)
+    ///   Dataset to convert (current record)
     /// </param>
     /// <returns>
-    ///   JSON 객체
+    ///   JSON object
     /// </returns>
     class procedure RecordToJsonObject(ADataSet: TDataSet; const AObj: TJsonObject);
 
     /// <summary>
-    ///   템플릿 .xlsx 파일 경로
+    ///   Template .xlsx file path
     /// </summary>
     property TemplatePath: string read FTemplatePath write FTemplatePath;
     /// <summary>
-    ///   출력 .xlsx 파일 경로
+    ///   Output .xlsx file path
     /// </summary>
     property OutputPath: string read FOutputPath write FOutputPath;
   end;

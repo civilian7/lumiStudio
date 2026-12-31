@@ -1,12 +1,14 @@
 ﻿/// <summary>
-///   암호용 해시를 알고리즘 값 하나로 고르는 겉면 — 다이제스트(TDigest), HMAC(THmac, RFC 2104),
-///   PBKDF2-HMAC(RFC 8018), HKDF(RFC 5869).
+///   Facade that selects a cryptographic hash by one algorithm value: digest (TDigest), HMAC (THmac, RFC 2104),
+///   PBKDF2-HMAC (RFC 8018), HKDF (RFC 5869).
 /// </summary>
 /// <remarks>
-///   비암호용 해시(CRC·Adler·xxHash·FNV·Murmur·SipHash·lookup3)는 이 유닛에 없다 — <c>System.Hash.NonCrypto.*</c> 에 있다.
-///   주의: MD5·SHA-1 은 충돌 저항이 깨졌다. 새 설계의 서명·무결성에는 SHA-256 이상을 쓴다. 옛 프로토콜
-///   호환(HTTP Digest·NTLM·TOTP·WebSocket 핸드셰이크 등)과 HMAC 안에서는 아직 쓸 수 있다.
-///   이 유닛은 예외를 던지지 않는다(System 밖 RTL 을 쓰지 않으므로) — 인자가 잘못되면 빈 배열을 낸다.
+///   Non-cryptographic hashes (CRC, Adler, xxHash, FNV, Murmur, SipHash, lookup3) are not in this unit but in
+///   <c>System.Hash.NonCrypto.*</c>.
+///   Warning: MD5 and SHA-1 have broken collision resistance. Use SHA-256 or higher for signatures and integrity in
+///   new designs. They can still be used for old protocol compatibility (HTTP Digest, NTLM, TOTP, WebSocket handshake
+///   etc.) and inside HMAC.
+///   This unit raises no exceptions (it uses no RTL outside System): invalid arguments give an empty array.
 /// </remarks>
 unit System.Hash.Crypto;
 
@@ -28,7 +30,7 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>다이제스트 알고리즘.</summary>
+  /// <summary>Digest algorithm.</summary>
   TDigestAlgo = (
     daMD5, daSHA1,
     daSHA224, daSHA256, daSHA384, daSHA512, daSHA512_224, daSHA512_256,
@@ -36,10 +38,11 @@ type
     daBLAKE2b_256, daBLAKE2b_512, daBLAKE2s_256, daBLAKE3);
 
   /// <summary>
-  ///   알고리즘을 실행 시간에 고르는 스트리밍 다이제스트. Init → Update(여러 번) → Final.
+  ///   Streaming digest whose algorithm is chosen at run time. Init → Update (many) → Final.
   /// </summary>
-  /// <remarks>관리형 필드가 없는 값 타입이라 대입으로 상태를 복제할 수 있다(같은 접두를 여러 번 이어 쓸 때).
-  ///   큰 레코드(약 2KB)이므로 자주 복제할 때는 <see cref="CopyTo"/> 가 쓰는 부분만 옮겨 빠르다.</remarks>
+  /// <remarks>A value type without managed fields, so assignment duplicates the state (to reuse the same prefix several
+  ///   times). It is a large record (about 2KB), so for frequent copies <see cref="CopyTo"/> is faster since it moves
+  ///   only the used part.</remarks>
   TDigest = record
   strict private
     FAlgo: TDigestAlgo;
@@ -63,75 +66,75 @@ type
     end;
     function ActiveSize: NativeInt;
   public
-    /// <summary>AAlgo 로 새 계산을 시작한다.</summary>
+    /// <summary>Starts a new computation with AAlgo.</summary>
     procedure Init(AAlgo: TDigestAlgo);
-    /// <summary>ALen 바이트를 더한다.</summary>
+    /// <summary>Adds ALen bytes.</summary>
     procedure Update(const AData; ALen: NativeInt);
-    /// <summary>바이트 배열 전체를 더한다.</summary>
+    /// <summary>Adds a whole byte array.</summary>
     procedure UpdateBytes(const AData: TArray<Byte>);
-    /// <summary>다이제스트를 ADigest 에 DigestSize 바이트 쓴다. 그 뒤에는 Init 해야 다시 쓸 수 있다.</summary>
+    /// <summary>Writes DigestSize bytes of the digest to ADigest. Init is needed before reuse.</summary>
     procedure FinalTo(var ADigest);
-    /// <summary>다이제스트를 새 배열로 낸다.</summary>
+    /// <summary>Returns the digest as a new array.</summary>
     function Final: TArray<Byte>;
-    /// <summary>지금 상태를 ADest 로 복제한다 — 쓰는 부분만 옮긴다.</summary>
+    /// <summary>Duplicates the current state into ADest, moving only the used part.</summary>
     procedure CopyTo(var ADest: TDigest);
-    /// <summary>Init 에 준 알고리즘.</summary>
+    /// <summary>Algorithm given to Init.</summary>
     function Algo: TDigestAlgo;
-    /// <summary>알고리즘의 다이제스트 길이(바이트).</summary>
+    /// <summary>Digest length of the algorithm (bytes).</summary>
     class function DigestSize(AAlgo: TDigestAlgo): Integer; static;
-    /// <summary>알고리즘의 블록 길이(바이트) — HMAC 이 키를 채우는 길이다. SHA-3 은 rate.</summary>
+    /// <summary>Block length of the algorithm (bytes): the length HMAC pads the key to. For SHA-3 it is the rate.</summary>
     class function BlockSize(AAlgo: TDigestAlgo): Integer; static;
-    /// <summary>메모리 블록의 다이제스트.</summary>
+    /// <summary>Digest of a memory block.</summary>
     class function Hash(AAlgo: TDigestAlgo; const AData; ALen: NativeInt): TArray<Byte>; static;
-    /// <summary>바이트 배열의 다이제스트.</summary>
+    /// <summary>Digest of a byte array.</summary>
     class function HashBytes(AAlgo: TDigestAlgo; const AData: TArray<Byte>): TArray<Byte>; static;
   end;
 
   /// <summary>
-  ///   HMAC(RFC 2104) — 모든 <see cref="TDigestAlgo"/> 에 쓴다. Init(키) → Update → Final.
+  ///   HMAC (RFC 2104), used with every <see cref="TDigestAlgo"/>. Init (key) → Update → Final.
   /// </summary>
-  /// <remarks>키를 넣은 직후의 안·밖 상태를 들고 있으므로, 같은 키로 여러 메시지를 MAC 하려면 Init 한 값을
-  ///   대입으로 복제해 쓰면 키 처리를 되풀이하지 않는다.</remarks>
+  /// <remarks>Holds the inner and outer states right after the key, so to MAC several messages with the same key,
+  ///   duplicate the value after Init by assignment and the key processing is not repeated.</remarks>
   THmac = record
   strict private
     FInner: TDigest;
     FOuter: TDigest;
   public
-    /// <summary>AAlgo 와 키로 시작한다. 키가 블록보다 길면 먼저 해시한다(RFC 2104).</summary>
+    /// <summary>Starts with AAlgo and a key. A key longer than the block is hashed first (RFC 2104).</summary>
     procedure Init(AAlgo: TDigestAlgo; const AKey; AKeyLen: NativeInt);
-    /// <summary>바이트 배열 키로 시작한다.</summary>
+    /// <summary>Starts with a byte array key.</summary>
     procedure InitBytes(AAlgo: TDigestAlgo; const AKey: TArray<Byte>);
-    /// <summary>메시지 ALen 바이트를 더한다.</summary>
+    /// <summary>Adds ALen message bytes.</summary>
     procedure Update(const AData; ALen: NativeInt);
-    /// <summary>메시지 바이트 배열을 더한다.</summary>
+    /// <summary>Adds a message byte array.</summary>
     procedure UpdateBytes(const AData: TArray<Byte>);
-    /// <summary>MAC 을 AMac 에 DigestSize 바이트 쓴다.</summary>
+    /// <summary>Writes DigestSize bytes of the MAC to AMac.</summary>
     procedure FinalTo(var AMac);
-    /// <summary>MAC 을 새 배열로 낸다.</summary>
+    /// <summary>Returns the MAC as a new array.</summary>
     function Final: TArray<Byte>;
-    /// <summary>지금 상태를 ADest 로 복제한다 — 대입보다 빠르다(쓰는 부분만 옮긴다).</summary>
+    /// <summary>Duplicates the current state into ADest: faster than assignment (moves only the used part).</summary>
     procedure CopyTo(var ADest: THmac);
-    /// <summary>한 번에 계산한다.</summary>
+    /// <summary>Computes in one shot.</summary>
     class function Mac(AAlgo: TDigestAlgo; const AKey: TArray<Byte>; const AData; ALen: NativeInt): TArray<Byte>; static;
-    /// <summary>한 번에 계산한다(바이트 배열).</summary>
+    /// <summary>Computes in one shot (byte array).</summary>
     class function MacBytes(AAlgo: TDigestAlgo; const AKey, AData: TArray<Byte>): TArray<Byte>; static;
   end;
 
 /// <summary>
-///   PBKDF2-HMAC(RFC 8018 §5.2) — AOutLen 바이트를 AOut 에 쓴다.
+///   PBKDF2-HMAC (RFC 8018 §5.2): writes AOutLen bytes to AOut.
 /// </summary>
-/// <returns>AIterations 가 0 이거나 AOutLen 이 음수면 False(아무것도 쓰지 않는다).</returns>
+/// <returns>False if AIterations is 0 or AOutLen is negative (nothing is written).</returns>
 function Pbkdf2Hmac(AAlgo: TDigestAlgo; const APassword; APasswordLen: NativeInt; const ASalt; ASaltLen: NativeInt;
   AIterations: Cardinal; var AOut; AOutLen: NativeInt): Boolean; overload;
-/// <summary>PBKDF2-HMAC(바이트 배열). 인자가 잘못되면 빈 배열.</summary>
+/// <summary>PBKDF2-HMAC (byte array). Empty array if the arguments are invalid.</summary>
 function Pbkdf2Hmac(AAlgo: TDigestAlgo; const APassword, ASalt: TArray<Byte>; AIterations: Cardinal;
   AOutLen: Integer): TArray<Byte>; overload;
 
-/// <summary>HKDF-Extract(RFC 5869 §2.2). 솔트가 비면 다이제스트 길이만큼의 0 을 쓴다.</summary>
+/// <summary>HKDF-Extract (RFC 5869 §2.2). If the salt is empty, zeros of the digest length are used.</summary>
 function HkdfExtract(AAlgo: TDigestAlgo; const ASalt, AIkm: TArray<Byte>): TArray<Byte>;
-/// <summary>HKDF-Expand(RFC 5869 §2.3). ALen 이 255 × 다이제스트 길이를 넘거나 음수면 빈 배열.</summary>
+/// <summary>HKDF-Expand (RFC 5869 §2.3). Empty array if ALen exceeds 255 × the digest length or is negative.</summary>
 function HkdfExpand(AAlgo: TDigestAlgo; const APrk, AInfo: TArray<Byte>; ALen: Integer): TArray<Byte>;
-/// <summary>HKDF(Extract 후 Expand).</summary>
+/// <summary>HKDF (Extract then Expand).</summary>
 function Hkdf(AAlgo: TDigestAlgo; const AIkm, ASalt, AInfo: TArray<Byte>; ALen: Integer): TArray<Byte>;
 
 implementation

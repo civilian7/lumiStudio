@@ -1,7 +1,7 @@
 unit Vcl.Shell.ShellCtrls;
 
 { merged (tools\vclport\merge_units.py): Vcl.Shell.ShellCtrls, SCShellCore, SCShellListView, SCShellTreeView, SCShellTreeComboBox }
-{ Delphi's Vcl.Shell.ShellCtrls names SC uses, for MoonCompiler (FPC):
+{ Delphi's Vcl.Shell.ShellCtrls names the platform uses, for MoonCompiler (FPC):
   TShellFolder, one item of the shell namespace as Delphi models it - its
   item ID relative to the parent and absolute, and the IShellFolder it was
   created with (the parent's: display name and attributes are asked of it).
@@ -65,9 +65,9 @@ type
 
 type
   /// <summary>
-  ///   셸 항목의 특수 분류(탐색기식 트리에서 표시 필터링에 사용).
-  ///   바탕화면 루트의 자식만 sikThisPC/sikNetwork 등으로 분류되고,
-  ///   일반 파일시스템 폴더·파일은 sikNormal 이다.
+  ///   Special classification of shell items (used for display filtering in an Explorer-like tree).
+  ///   Only children of the desktop root are classified as sikThisPC/sikNetwork etc.;
+  ///   ordinary file system folders and files are sikNormal.
   /// </summary>
   TShellItemKind = (
     sikNormal,
@@ -81,9 +81,9 @@ type
   );
 
   /// <summary>
-  ///   셸 항목 하나를 나타내는 경량 노드.
-  ///   DisplayName·PathName·IsFolder·SysIconIndex·Size·Modified·TypeName 과
-  ///   AbsoluteID(절대 PIDL — 이 노드가 소유)를 보유한다.
+  ///   Lightweight node for one shell item.
+  ///   Holds DisplayName, PathName, IsFolder, SysIconIndex, Size, Modified, TypeName and
+  ///   AbsoluteID (absolute PIDL, owned by this node).
   /// </summary>
   TShellNode = class
   private
@@ -101,141 +101,144 @@ type
     function GetSysIconIndex: Integer;
   public
     destructor Destroy; override;
-    /// <summary>절대 PIDL. 이 노드가 소유하며 소멸 시 CoTaskMemFree 로 해제된다.</summary>
+    /// <summary>Absolute PIDL. Owned by this node and freed with CoTaskMemFree on destruction.</summary>
     property AbsoluteID: PItemIDList read FAbsoluteID;
-    /// <summary>셸에서 표시되는 이름.</summary>
+    /// <summary>Name shown by the shell.</summary>
     property DisplayName: string read FDisplayName;
-    /// <summary>폴더 여부.</summary>
+    /// <summary>Whether it is a folder.</summary>
     property IsFolder: Boolean read FIsFolder;
-    /// <summary>특수 분류(내 PC/네트워크/Linux/휴지통 등). 일반 항목은 sikNormal.</summary>
+    /// <summary>Special classification (This PC, Network, Linux, Recycle Bin etc.). sikNormal for ordinary
+/// items.</summary>
     property SpecialKind: TShellItemKind read FSpecialKind;
-    /// <summary>파일 수정 시각. 폴더이거나 정보 조회 실패 시 0.</summary>
+    /// <summary>File modification time. 0 for folders or if the information lookup failed.</summary>
     property Modified: TDateTime read FModified;
-    /// <summary>원시 파싱 이름. 파일시스템 항목은 전체 경로("C:\..."), 가상 폴더는 "::{GUID}". ParseDisplayName 으로 재해석 가능.</summary>
+    /// <summary>Raw parsing name. Full path ("C:\...") for file system items, "::{GUID}" for virtual folders. Can be
+/// reparsed with ParseDisplayName.</summary>
     property PathName: string read FPathName;
-    /// <summary>파일 크기(바이트). 폴더 또는 조회 실패 시 -1.</summary>
+    /// <summary>File size (bytes). -1 for folders or if the lookup failed.</summary>
     property Size: Int64 read FSize;
-    /// <summary>시스템 이미지 리스트의 아이콘 인덱스.</summary>
+    /// <summary>Icon index in the system image list.</summary>
     /// <remarks>
-    ///   주의: <b>처음 읽을 때</b> 셸에 물어 캐시한다. 아이콘은 화면에 보이는 행에만 필요한데
-    ///   열거 시점에 전부 조회하면 폴더 하나 여는 데 그 비용을 다 치른다
-    ///   (System32 5184개 기준 1.2초). 목록은 대개 수십 행만 보인다.
+    ///   Warning: asked of the shell and cached when first read. Icons are needed only for rows visible on
+    ///   screen, and looking them all up at enumeration would pay that whole cost just to open one folder. A list
+    ///   usually shows only a few dozen rows.
     /// </remarks>
     property SysIconIndex: Integer read GetSysIconIndex;
-    /// <summary>셸에서 반환하는 파일 형식 이름(예: "텍스트 문서").</summary>
+    /// <summary>File type name returned by the shell (e.g. "텍스트 문서").</summary>
     property TypeName: string read FTypeName;
   end;
 
-/// <summary>APath 경로('' 이면 Desktop 루트)의 자식 셸 항목을 열거한다.</summary>
-/// <param name="APath">열거할 폴더 경로. 빈 문자열이면 바탕화면 루트를 사용한다.</param>
-/// <param name="AIncludeFiles">True 이면 파일도 포함, False 이면 폴더만 포함.</param>
+/// <summary>Enumerates the child shell items of the APath path (the Desktop root if '').</summary>
+/// <param name="APath">Folder path to enumerate. If empty, the desktop root is used.</param>
+/// <param name="AIncludeFiles">True includes files too, False folders only.</param>
 /// <returns>
-///   폴더 우선 · 이름순으로 정렬된 TShellNode 소유 리스트.
-///   호출자가 Free 해야 한다.
+///   List owning TShellNode, sorted folders first then by name.
+///   The caller must Free it.
 /// </returns>
 function EnumShellChildren(const APath: string; AIncludeFiles: Boolean): TObjectList<TShellNode>;
 
 type
-  /// <summary><see cref="EnumShellChildrenAsync"/> 의 결과를 받는 콜백. 메인 스레드에서 불린다.</summary>
+  /// <summary>Callback receiving the result of <see cref="EnumShellChildrenAsync"/>. Called on the main
+/// thread.</summary>
   /// <remarks>
-  ///   주의: <b>리스트를 <c>Free</c> 하지 않는다</b> — 콜백이 끝나면 호출한 쪽이 해제한다.
-  ///   노드를 컨트롤로 넘길 거면 동기 판과 똑같이 <c>OwnsObjects := False</c> 로 내리고 옮긴다.
+  ///   Warning: do not <c>Free</c> the list: the calling side frees it after the callback returns.
+  ///   If you hand nodes over to a control, lower <c>OwnsObjects := False</c> just as with the synchronous version
+  ///   and move them.
   /// </remarks>
   TShellEnumDoneProc = reference to procedure(AItems: TObjectList<TShellNode>);
 
 /// <summary>
-///   <see cref="EnumShellChildren"/> 을 <b>워커 스레드</b>에서 돌리고, 결과를 메인 스레드의
-///   <paramref name="AOnDone"/> 으로 넘깁니다. 폴더를 여는 동안 UI 가 멈추지 않습니다.
+///   Runs <see cref="EnumShellChildren"/> on a worker thread and passes the result to
+///   <paramref name="AOnDone"/> on the main thread. The UI does not freeze while a folder is opening.
 /// </summary>
-/// <param name="APath">열거할 폴더 경로. 빈 문자열이면 바탕화면 루트.</param>
-/// <param name="AIncludeFiles">True 이면 파일도 포함, False 이면 폴더만.</param>
+/// <param name="APath">Folder path to enumerate. If empty, the desktop root.</param>
+/// <param name="AIncludeFiles">True includes files too, False folders only.</param>
 /// <param name="AAlive">
-///   요청한 컨트롤의 생존 표식. 컨트롤이 소멸자에서 <c>Alive := False</c> 로 내리면 결과는
-///   버려진다(<c>nil</c> 을 주면 검사하지 않는다).
+///   Liveness flag of the requesting control. If the control lowers <c>Alive := False</c> in its destructor, the
+///   result is discarded (with <c>nil</c> it is not checked).
 /// </param>
-/// <param name="AOnDone">결과를 받을 콜백. 메인 스레드에서 정확히 한 번 불린다.</param>
+/// <param name="AOnDone">Callback to receive the result. Called exactly once on the main thread.</param>
 /// <remarks>
-///   주의: <b>왜 「전체 열거」를 통째로 워커에 넣는가</b>: 비싼 것이 우리 코드가 아니라
-///   <b>셸 COM 의 항목당 호출</b>이기 때문이다(386개 파일 폴더 216ms 중
-///   <c>GetDisplayNameOf</c> 81ms · 형식 이름 79ms · 속성 24ms — 우리 코드는 합쳐서 5ms 미만).
-///   더 빠르게 만들 길이 없으니 <b>UI 스레드에서 치우는 것</b>이 유일한 처방이다.
-///   <para>주의: <b>PIDL 과 <c>IShellFolder</c> 는 스레드를 넘지 않는다</b> — 워커가 아파트를 열고,
-///   바인딩·열거·정렬까지 그 안에서 끝낸 뒤 <see cref="TShellNode"/> 만 넘긴다(문자열과
-///   PIDL 복사본뿐이라 넘겨도 안전하다).</para>
-///   <para>주의: 결과 리스트는 콜백이 돌아온 뒤 <b>이 함수가</b> 해제한다. 버려질 때(표식이 내려간
-///   경우)도 해제하므로 누수가 없다.</para>
+///   Warning: why the whole enumeration goes into the worker: what is expensive is not our code but the
+///   per-item shell COM calls (<c>GetDisplayNameOf</c>, type names, attributes); our code is a small
+///   fraction. There is no way to make it faster, so moving it off the UI thread is the only cure.
+///   <para>Warning: PIDLs and <c>IShellFolder</c> do not cross threads: the worker opens an apartment,
+///   finishes binding, enumeration and sorting inside it, then passes only <see cref="TShellNode"/> (just strings
+///   and PIDL copies, so safe to pass).</para>
+///   <para>Warning: this function frees the result list after the callback returns. It is freed when
+///   discarded too (flag lowered), so there is no leak.</para>
 /// </remarks>
 procedure EnumShellChildrenAsync(const APath: string; AIncludeFiles: Boolean;
   const AAlive: IAliveToken; const AOnDone: TShellEnumDoneProc);
 
 /// <summary>
-///   셸 네임스페이스에서 <b>바로 위 부모</b>의 파싱 이름을 돌려줍니다.
-///   올라갈 곳이 없으면(바탕화면 루트이거나 그 직속) 빈 문자열입니다.
+///   Returns the parsing name of the immediate parent in the shell namespace.
+///   Empty string if there is nowhere to go up (the desktop root or directly below it).
 /// </summary>
-/// <param name="APath">지금 폴더의 파싱 이름. 전체 경로 또는 <c>"::{GUID}"</c>.</param>
-/// <returns>부모의 파싱 이름. 부모가 바탕화면이거나 해석에 실패하면 빈 문자열.</returns>
+/// <param name="APath">Parsing name of the current folder. A full path or <c>"::{GUID}"</c>.</param>
+/// <returns>Parsing name of the parent. Empty if the parent is the desktop or parsing fails.</returns>
 /// <remarks>
-///   주의: <b>경로 문자열을 자르면 안 된다</b> — <c>"C:\"</c> 의 부모는 상위 경로가 아니라
-///   <b>「내 PC」</b>이고 그 부모가 바탕화면이다. <c>TPath.GetDirectoryName</c> 은
-///   <c>"C:\"</c> 에서 빈 문자열을 주므로, 그 값으로 올라가면 <b>「내 PC」를 건너뛰고
-///   두 단계</b> 올라간다(<c>C:\Users</c> → <c>C:\</c> → <b>바탕화면</b>).
-///   <para>그래서 절대 PIDL 의 <b>마지막 SHITEMID 하나</b>만 떼어 부모를 구한다 — 가상 폴더·
-///   드라이브·라이브러리에서 탐색기와 같은 한 단계가 된다.</para>
+///   Warning: do not cut the path string: the parent of <c>"C:\"</c> is not an upper path but
+///   This PC, whose parent is the desktop. <c>TPath.GetDirectoryName</c> gives an empty string for
+///   <c>"C:\"</c>, so going up with that value skips This PC and goes up two levels
+///   (<c>C:\Users</c> → <c>C:\</c> → desktop).
+///   <para>So only the last SHITEMID of the absolute PIDL is removed to get the parent: in virtual folders,
+///   drives and libraries this is one level, the same as Explorer.</para>
 /// </remarks>
 function ShellParentOf(const APath: string): string;
 
 /// <summary>
-///   셸 항목을 기본 동작으로 엽니다(탐색기에서 더블클릭한 것과 같습니다) —
-///   문서는 연결 프로그램으로, 실행 파일은 실행됩니다.
+///   Opens a shell item with the default action (same as double-clicking in Explorer): documents open with the
+///   associated program, executables run.
 /// </summary>
 /// <remarks>
-///   주의: <b>실제로 프로그램을 실행</b>합니다. 호출부는 사용자의 명시적 동작(더블클릭·메뉴
-///   선택)에서만 부르고, 컨트롤에서는 opt-in 프로퍼티 뒤에 두십시오.
+///   Warning: this actually runs programs. Callers call it only from an explicit user action
+///   (double-click, menu selection), and in a control put it behind an opt-in property.
 /// </remarks>
-/// <param name="APath">파일 또는 폴더의 전체 경로. 가상 폴더("::{GUID}")는 열 수 없습니다.</param>
-/// <returns>셸이 실행을 받아들였으면 True.</returns>
+/// <param name="APath">Full path of a file or folder. Virtual folders ("::{GUID}") cannot be opened.</param>
+/// <returns>True if the shell accepted the execution.</returns>
 function ShellExecuteItem(const APath: string): Boolean;
 
 /// <summary>
-///   셸 항목의 <b>윈도우 기본 컨텍스트 메뉴</b>를 화면 좌표에 띄우고, 사용자가 고른
-///   명령을 실행합니다(열기·보내기·속성·삭제 등 탐색기와 동일한 목록).
+///   Shows the Windows default context menu of a shell item at screen coordinates and runs the command the
+///   user picks (the same list as Explorer: open, send to, properties, delete etc.).
 /// </summary>
 /// <remarks>
-///   주의: 메뉴에는 <b>삭제·이름 바꾸기처럼 되돌리기 어려운 명령</b>이 들어 있습니다.
-///   컨트롤에서는 opt-in 프로퍼티 뒤에 두고 기본값은 꺼 두십시오.
+///   Warning: the menu contains hard to undo commands such as delete and rename.
+///   In a control put it behind an opt-in property and keep the default off.
 /// </remarks>
-/// <param name="AOwner">메뉴를 소유할 창 핸들. 0 이면 아무 것도 하지 않습니다.</param>
-/// <param name="APath">대상 경로.</param>
-/// <param name="AX">화면 X 좌표.</param>
-/// <param name="AY">화면 Y 좌표.</param>
-/// <returns>메뉴가 떴으면 True(명령을 골랐는지와 무관).</returns>
+/// <param name="AOwner">Window handle owning the menu. Nothing is done if 0.</param>
+/// <param name="APath">Target path.</param>
+/// <param name="AX">Screen X coordinate.</param>
+/// <param name="AY">Screen Y coordinate.</param>
+/// <returns>True if the menu appeared (regardless of whether a command was picked).</returns>
 function ShowShellContextMenu(AOwner: HWND; const APath: string; AX, AY: Integer): Boolean;
 
 /// <summary>
-///   시스템 이미지 리스트 핸들을 반환합니다.
-///   SHGetFileInfo 의 SHGFI_SYSICONINDEX 플래그를 이용해 Windows 가 관리하는
-///   전역 이미지 리스트를 가져옵니다. 반환된 핸들은 시스템 소유이며 해제하지 않습니다.
+///   Returns the system image list handle.
+///   Gets the global image list managed by Windows with the SHGFI_SYSICONINDEX flag of SHGetFileInfo. The returned
+///   handle is owned by the system and is not freed.
 /// </summary>
-/// <param name="ALarge">True 이면 32×32 대형, False 이면 16×16 소형 아이콘 리스트.</param>
-/// <returns>시스템 이미지 리스트 핸들. 실패 시 0.</returns>
+/// <param name="ALarge">True for the 32×32 large icon list, False for the 16×16 small one.</param>
+/// <returns>System image list handle. 0 on failure.</returns>
 function SystemImageList(ALarge: Boolean): HIMAGELIST;
 
 /// <summary>
-///   이름만으로 정한 시스템 아이콘 인덱스(TShellIconCache.IconBitmap 의 인자)를 반환합니다. 파일이 없어도 됩니다.
-///   확장자마다 한 번만 셸에 묻습니다. 메인 스레드에서 부르십시오.
+///   Returns the system icon index (argument of TShellIconCache.IconBitmap) decided by name alone. The file need not
+///   exist. The shell is asked only once per extension. Call it on the main thread.
 /// </summary>
 function FileIconIndex(const AFileName: string; AFolder: Boolean): Integer;
 
 /// <summary>
-///   디스크에 있는 파일이나 폴더의 시스템 아이콘 인덱스를 반환합니다. 프로그램과 바로 가기는 제 아이콘입니다.
-///   없는 파일은 FileIconIndex 와 같습니다.
+///   Returns the system icon index of a file or folder on disk. Programs and shortcuts get their own icon.
+///   A nonexistent file is the same as FileIconIndex.
 /// </summary>
 function DiskIconIndex(const AFileName: string): Integer;
 
 type
   /// <summary>
-  ///   셸 아이콘 D2D 비트맵 캐시. 트리·리스트 컨트롤이 컨트롤별로 보유한다.
-  ///   디바이스 로스 시 Invalidate 로 캐시를 비운 뒤 다음 렌더에서 자동 재생성된다.
+  ///   Cache of shell icon D2D bitmaps. Tree and list controls hold one per control.
+  ///   On device loss, empty the cache with Invalidate and it is regenerated automatically at the next render.
   /// </summary>
   TShellIconCache = class
 private
@@ -244,17 +247,18 @@ public
   constructor Create;
   destructor Destroy; override;
   /// <summary>
-  ///   시스템 아이콘 인덱스와 크기에 해당하는 D2D 비트맵을 반환합니다.
-  ///   캐시 히트 시 즉시 반환. 미스 시 ImageList_GetIcon → WIC 변환 후 캐시.
-  ///   변환 실패(nil) 도 캐시하여 동일 키의 반복 시도를 방지합니다.
+  ///   Returns the D2D bitmap for a system icon index and size.
+  ///   Returns at once on a cache hit. On a miss, converts via ImageList_GetIcon → WIC and caches.
+  ///   A failed conversion (nil) is cached too, to avoid repeated attempts on the same key.
   /// </summary>
-  /// <param name="ASysIconIndex">시스템 이미지 리스트의 아이콘 인덱스.</param>
-  /// <param name="ASizePx">요청 크기(픽셀). 크기에 맞는 시스템 이미지 리스트(소형 16/대형 32/특대 48/점보 256)를 선택해 고DPI에서도 선명합니다.</param>
-  /// <param name="AD2D">비트맵 생성에 사용할 D2D 캔버스.</param>
-  /// <returns>D2D 비트맵. 변환 실패 또는 캐시에 nil 저장된 경우 nil.</returns>
+  /// <param name="ASysIconIndex">Icon index in the system image list.</param>
+  /// <param name="ASizePx">Requested size (pixels). Chooses the system image list matching the size (small 16,
+  /// large 32, extra large 48, jumbo 256) so it is sharp at high DPI.</param>
+  /// <param name="AD2D">D2D canvas used to create the bitmap.</param>
+  /// <returns>D2D bitmap. nil if conversion failed or nil is stored in the cache.</returns>
   function IconBitmap(ASysIconIndex, ASizePx: Integer; AD2D: TD2DCanvas): ID2D1Bitmap;
   /// <summary>
-  ///   캐시를 전부 비웁니다. D2D 디바이스 로스(렌더타깃 재생성) 후 호출하십시오.
+  ///   Empties the whole cache. Call after D2D device loss (render target recreation).
   /// </summary>
   procedure Invalidate;
 end;
@@ -268,10 +272,10 @@ resourcestring
 
 type
   /// <summary>
-  ///   셸 폴더 내용을 표시하는 D2D 리스트 컨트롤.
-  ///   TListView 를 확장해 시스템 아이콘 표시, 폴더 더블클릭 진입,
-  ///   이름/크기/종류/수정일 4컬럼 상세 뷰를 제공한다.
-  ///   RootFolder 가 변경되면 EnumShellChildren 으로 자식 항목을 열거한다.
+  ///   D2D list control showing shell folder contents.
+  ///   Extends TListView with system icons, entering folders by double-click, and a detail view of four columns
+  ///   name/size/type/modified date.
+  ///   When RootFolder changes, child items are enumerated with EnumShellChildren.
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
   TShellListView = class(TListView)
@@ -286,18 +290,18 @@ type
     FShowFiles: Boolean;
     FShowFolders: Boolean;
     FShowParentItem: Boolean;
-    { <c>..</c> 줄을 실제로 냈는가 — 뿌리에 부모가 없으면 켜 두어도 내지 않는다. }
+    { Whether the <c>..</c> row was actually output: not output if the root has no parent, even when turned on. }
     FHasParentRow: Boolean;
-    { <c>..</c> 줄에 쓸 폴더 아이콘 인덱스. 처음 쓸 때 한 번만 셸에 묻는다(-1 이면 아직). }
+    { Folder icon index for the <c>..</c> row. Asked of the shell once on first use (-1 means not yet). }
     FParentIconIndex: Integer;
     FAsyncLoad: Boolean;
-    { 이 컨트롤이 아직 살아 있는가 — 워커의 결과가 돌아올 때 읽는다. }
+    { Whether this control is still alive: read when the worker's result comes back. }
     FAlive: IAliveToken;
-    { 요청 일련번호. 늦게 도착한 옛 결과를 버리는 데 쓴다. }
+    { Request serial number. Used to discard old results arriving late. }
     FLoadGen: Integer;
     FLoading: Boolean;
-    { 마지막으로 열거한 폴더의 항목 전부(걸러 낸 것 포함)와 그 폴더·조건. 필터만 바뀌면 디스크를 다시 읽지 않고
-      이것을 다시 거른다. 아이템의 Data 는 여기 든 노드를 가리키기만 한다. }
+    { All items of the last enumerated folder (including filtered ones) with that folder and condition. If only the
+      filter changes, these are refiltered without rereading the disk. The items' Data only point to nodes here. }
     FAllNodes: TObjectList<TShellNode>;
     FNodesFolder: string;
     FNodesShowFiles: Boolean;
@@ -306,13 +310,14 @@ type
     FOnFolderChanged: TNotifyEvent;
     FOnLoaded: TNotifyEvent;
 
-    /// <summary>열거 결과를 아이템으로 옮긴다(동기·비동기 공통 경로).</summary>
+    /// <summary>Moves the enumeration result into items (common path for sync and async).</summary>
     procedure FillItems(AKids: TObjectList<TShellNode>);
-    /// <summary>들고 있는 열거 결과를 지금의 필터로 걸러 아이템으로 낸다.</summary>
+    /// <summary>Filters the held enumeration result with the current filter and outputs items.</summary>
     procedure BuildItemsFromNodes;
-    /// <summary>필터가 바뀌었다 — 열거 결과가 지금 폴더의 것이면 다시 거르기만 하고, 아니면 다시 읽는다.</summary>
+    /// <summary>The filter changed: if the enumeration result belongs to the current folder only refilter, otherwise
+/// read again.</summary>
     procedure RefilterItems;
-    /// <summary>이름이 FileMask 의 패턴 중 하나에 맞는지.</summary>
+    /// <summary>Whether the name matches one of the FileMask patterns.</summary>
     function  MatchesMask(const AName: string): Boolean;
     procedure ReloadItems;
     procedure SetFileMask(const AValue: string);
@@ -321,154 +326,157 @@ type
     procedure SetShowFiles(AValue: Boolean);
     procedure SetShowFolders(AValue: Boolean);
     procedure SetShowParentItem(AValue: Boolean);
-    { 지금 뿌리에 올라갈 부모가 있는가(파일 시스템 폴더이고 드라이브 루트가 아니다). }
+    { Whether the current root has a parent to go up to (a file system folder that is not a drive root). }
     function  HasParentFolder: Boolean;
-    /// <summary>생성자가 만든 네 칸(이름·크기·형식·수정한 날) 그대로면 <c>.dfm</c> 에 쓰지 않는다.</summary>
-    /// <remarks>주의: 칸 제목은 언어 키에서 오므로 쓰면 화면 문구가 실리고 언어를 바꿔도 따라가지 않는다.</remarks>
+    /// <summary>If the four columns made by the constructor (name, size, type, modified) are unchanged, they are not
+/// written to the form file.</summary>
+    /// <remarks>Warning: column titles come from language keys, so writing them would store screen text that does
+    /// not follow a language change.</remarks>
     function  IsColumnsStored: Boolean;
   protected
     /// <summary>
-    ///   아이템 인덱스에 해당하는 시스템 아이콘 D2D 비트맵을 반환합니다.
-    ///   ViewStyle 이 lvsLargeIcon 이면 32px, 그 외는 16px(96DPI 기준)로 요청합니다.
-    ///   D2D 인스턴스 변화(디바이스 로스) 감지 시 캐시를 자동 무효화합니다.
+    ///   Returns the system icon D2D bitmap for an item index.
+    ///   Requests 32px if ViewStyle is lvsLargeIcon, else 16px (96DPI based).
+    ///   The cache is invalidated automatically when a change of D2D instance (device loss) is detected.
     /// </summary>
-    /// <param name="AIndex">아이템 인덱스(0-based).</param>
-    /// <returns>D2D 아이콘 비트맵. 조회 실패 또는 D2D 미준비 시 nil.</returns>
+    /// <param name="AIndex">Item index (0-based).</param>
+    /// <returns>D2D icon bitmap. nil if the lookup fails or D2D is not ready.</returns>
     function  ItemIconBitmap(AIndex: Integer): ID2D1Bitmap; override;
     /// <summary>
-    ///   아이템 더블클릭 처리. 선택 항목이 폴더이면 RootFolder 를 변경해 진입하고,
-    ///   파일이면 inherited 를 호출해 OnItemDblClick 이벤트를 정상 발생시킵니다.
+    ///   Handles item double-click. If the selected item is a folder, changes RootFolder to enter it;
+    ///   if a file, calls inherited so the OnItemDblClick event fires normally.
     /// </summary>
     procedure DblClick; override;
     /// <summary>
-    ///   오른쪽 클릭 처리. <c>AllowShellMenu</c> 가 켜져 있고 선택 항목이 실제 경로이면
-    ///   윈도우 기본 컨텍스트 메뉴를 띄웁니다.
+    ///   Handles right-click. If <c>AllowShellMenu</c> is on and the selected item is a real path, shows the Windows
+    ///   default context menu.
     /// </summary>
     procedure MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
-    /// <summary>목록 적재가 끝났을 때 <see cref="OnLoaded"/> 를 발생시킵니다.</summary>
+    /// <summary>Fires <see cref="OnLoaded"/> when loading the list is finished.</summary>
     procedure DoLoaded; virtual;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
     /// <summary>
-    ///   선택 항목의 전체 경로. 선택이 없거나 셸 노드가 아니면 빈 문자열입니다.
+    ///   Full path of the selected item. Empty string if nothing is selected or it is not a shell node.
     /// </summary>
     function  SelectedPath: string;
 
     /// <summary>
-    ///   선택된 모든 항목의 전체 경로. <c>MultiSelect</c> 가 꺼져 있으면 최대 1개입니다.
+    ///   Full paths of all selected items. At most one if <c>MultiSelect</c> is off.
     /// </summary>
-    /// <returns>경로 배열. 폴더도 포함되므로 호출측에서 걸러 씁니다.</returns>
+    /// <returns>Path array. Folders are included too, so the caller filters.</returns>
     function  SelectedPaths: TArray<string>;
 
     /// <summary>
-    ///   부모 폴더로 이동합니다. 이미 최상위이면 아무 것도 하지 않습니다.
+    ///   Goes to the parent folder. Does nothing if already at the top.
     /// </summary>
     procedure GoUp;
 
     /// <summary>
-    ///   현재 폴더를 다시 읽습니다(파일이 외부에서 바뀐 뒤 갱신).
+    ///   Rereads the current folder (refresh after files changed externally).
     /// </summary>
     procedure RefreshFolder;
     /// <summary>
-    ///   지금 폴더를 워커 스레드에서 읽고 있는 중인지(<see cref="AsyncLoad"/> 가 켜졌을 때만
-    ///   <c>True</c> 가 될 수 있습니다).
+    ///   Whether the current folder is being read on a worker thread (can be <c>True</c> only when
+    ///   <see cref="AsyncLoad"/> is on).
     /// </summary>
     /// <remarks>
-    ///   주의: 적재 중에는 목록이 <b>비어 있다</b> — 옛 폴더의 내용을 남겨 두면 이미 딴 폴더로
-    ///   옮겨 간 사용자가 그것을 지금 폴더로 읽는다. 「몇 개인가」를 묻기 전에 이 값을 본다.
+    ///   Warning: while loading, the list is empty: leaving the old folder's contents would make a user who
+    ///   already moved elsewhere read them as the current folder. Check this value before asking "how many".
     /// </remarks>
     property Loading: Boolean read FLoading;
     /// <summary>
-    ///   현재 폴더(<see cref="RootFolder"/>)가 바뀐 뒤 발생합니다.
+    ///   Occurs after the current folder (<see cref="RootFolder"/>) has changed.
     /// </summary>
-    /// <remarks>더블클릭으로 폴더에 들어가거나 <see cref="GoUp"/> 로 올라갈 때도 발생한다.</remarks>
+    /// <remarks>Also occurs when entering a folder by double-click or going up with <see cref="GoUp"/>.</remarks>
     property OnFolderChanged: TNotifyEvent read FOnFolderChanged write FOnFolderChanged;
-    /// <summary>목록 적재가 <b>끝났을 때</b> 발생합니다(동기·비동기 모두).</summary>
+    /// <summary>Occurs when loading the list is finished (both sync and async).</summary>
     /// <remarks>
-    ///   주의: <see cref="AsyncLoad"/> 가 켜져 있으면 <see cref="RootFolder"/> 대입이 돌아온
-    ///   <b>시점에는 목록이 비어 있다</b>. 항목을 세거나 고르는 일은 이 이벤트에서 한다.
+    ///   Warning: if <see cref="AsyncLoad"/> is on, the list is empty when the <see cref="RootFolder"/>
+    ///   assignment returns. Count or select items in this event.
     /// </remarks>
     property OnLoaded: TNotifyEvent read FOnLoaded write FOnLoaded;
   published
     property Columns stored IsColumnsStored;
     /// <summary>
-    ///   표시할 파일 패턴. 세미콜론으로 여러 개(<c>*.txt;*.md</c>). 빈 값이면 모두 표시합니다.
+    ///   File patterns to show. Several with semicolons (<c>*.txt;*.md</c>). If empty, all are shown.
     /// </summary>
     /// <remarks>
-    ///   폴더는 이 값과 무관하게 항상 보인다 — 걸러 버리면 탐색을 할 수 없기 때문이다.
+    ///   Folders are always visible regardless of this value: filtering them out would make navigation impossible.
     /// </remarks>
     property FileMask: string read FFileMask write SetFileMask;
 
     /// <summary>
-    ///   이름에 이 글자가 들어간 항목만 표시합니다(대소문자 무시). 빈 값이면 모두.
+    ///   Shows only items whose name contains this text (case-insensitive). If empty, all.
     /// </summary>
     /// <remarks>
-    ///   <see cref="FileMask"/> 와 <b>함께(AND)</b> 걸린다 — 형식 필터를 유지한 채 검색하기
-    ///   위해서다. 폴더에도 적용된다(탐색기의 검색과 같은 감각).
+    ///   Applied together (AND) with <see cref="FileMask"/>, so you can search while keeping the type filter.
+    ///   It applies to folders too (the same feel as Explorer search).
     /// </remarks>
     property NameFilter: string read FNameFilter write SetNameFilter;
 
     /// <summary>
-    ///   파일을 더블클릭하면 <b>연결 프로그램으로 실행</b>할지 여부(기본 False).
-    ///   주의: 켜면 실제로 프로그램이 실행되므로 의도적으로 켜는 화면에서만 사용하십시오.
-    ///   폴더 더블클릭 진입은 이 값과 무관하게 항상 동작합니다.
+    ///   Whether double-clicking a file runs it with the associated program (default False).
+    ///   Warning: turning it on actually runs programs, so use it only on screens that intend it.
+    ///   Entering folders by double-click works regardless of this value.
     /// </summary>
     property AllowExecute: Boolean read FAllowExecute write FAllowExecute default False;
 
     /// <summary>
-    ///   오른쪽 클릭 시 <b>윈도우 기본 컨텍스트 메뉴</b>를 띄울지 여부(기본 False).
-    ///   주의: 메뉴에 삭제·이름 바꾸기가 들어 있습니다. 기본값이 꺼짐인 이유입니다.
+    ///   Whether right-click shows the Windows default context menu (default False).
+    ///   Warning: the menu includes delete and rename. That is why the default is off.
     /// </summary>
     property AllowShellMenu: Boolean read FAllowShellMenu write FAllowShellMenu default False;
 
     /// <summary>
-    ///   폴더를 <b>워커 스레드에서</b> 읽을지 여부(기본 <c>True</c>).
+    ///   Whether folders are read on a worker thread (default <c>True</c>).
     /// </summary>
     /// <remarks>
-    ///   주의: <b>비싼 것은 우리 코드가 아니라 셸 COM 이다</b>(386개 파일 폴더
-    ///   216ms 중 <c>GetDisplayNameOf</c> 81ms · 형식 이름 79ms · 속성 24ms, 우리 코드는
-    ///   합쳐서 5ms 미만). 더 빠르게 만들 길이 없어 <b>UI 스레드에서 치우는 것</b>이 처방이다.
-    ///   네트워크 드라이브에서는 이 값이 초 단위라 켜 두지 않으면 창이 그대로 멈춘다.
-    ///   <para>주의: <b>켜면 <see cref="RootFolder"/> 대입이 돌아온 시점에 목록이 비어 있다.</b>
-    ///   바로 뒤에서 항목을 세거나 고르는 코드는 <see cref="OnLoaded"/> 로 옮긴다 —
-    ///   그러지 않으면 「폴더를 열었는데 아무것도 없다」로 보인다.</para>
-    ///   <para>적재 중에 다른 폴더를 요청하면 <b>늦게 도착한 옛 결과는 버린다</b>(일련번호로
-    ///   판별). 폴더를 빠르게 연달아 누를 때 이전 폴더의 내용이 나중에 덮어쓰지 않는다.</para>
+    ///   Warning: what is expensive is not our code but shell COM (<c>GetDisplayNameOf</c>, type names,
+    ///   attributes); our code is a small fraction. It cannot be made faster, so moving it off the UI thread
+    ///   is the cure.
+    ///   On network drives it takes seconds, so without this the window simply freezes.
+    ///   <para>Warning: when on, the list is empty when the <see cref="RootFolder"/> assignment returns.
+    ///   Move code that counts or selects items right after to <see cref="OnLoaded"/>; otherwise it looks like "I
+    ///   opened the folder and there is nothing".</para>
+    ///   <para>If another folder is requested while loading, the late old result is discarded (told by serial
+    ///   number). When folders are clicked quickly in succession, the previous folder's contents do not overwrite
+    ///   later.</para>
     /// </remarks>
     property AsyncLoad: Boolean read FAsyncLoad write FAsyncLoad default True;
 
     /// <summary>
-    ///   표시할 셸 폴더 경로. 빈 문자열이면 바탕화면 루트.
-    ///   값이 변경되면 아이템 목록을 자동으로 갱신합니다.
-    ///   동일 경로를 재설정하면 갱신하지 않습니다(순환 갱신 방지).
+    ///   Shell folder path to show. The desktop root if empty.
+    ///   Changing it refreshes the item list automatically.
+    ///   Setting the same path again does not refresh (prevents circular refresh).
     /// </summary>
     property RootFolder: string read FRootFolder write SetRootFolder;
     /// <summary>
-    ///   True(기본값)이면 파일도 포함해 표시하고, False 이면 폴더만 표시합니다.
-    ///   변경 시 목록을 자동으로 갱신합니다.
+    ///   If True (default), files are shown too; if False, only folders.
+    ///   Changing it refreshes the list automatically.
     /// </summary>
     property ShowFiles: Boolean read FShowFiles write SetShowFiles default True;
     /// <summary>
-    ///   True(기본값)이면 하위 폴더도 함께 표시합니다. 변경 시 목록을 자동으로 갱신합니다.
+    ///   If True (default), subfolders are shown too. Changing it refreshes the list automatically.
     /// </summary>
     /// <remarks>
-    ///   주의: <b>끄면 이 컨트롤만으로는 폴더를 옮겨 다닐 수 없다</b> — 더블클릭으로 들어갈 폴더가
-    ///   목록에 없기 때문이다. 옆에 폴더 트리를 두고 <b>목록에는 파일만</b> 맡기는 배치를 위한
-    ///   것이다(그런 짝이 없는 화면에서 끄면 <see cref="GoUp"/> 말고는 길이 없다).
+    ///   Warning: when off, you cannot move between folders with this control alone: the folder to
+    ///   double-click into is not in the list. It is for a layout with a folder tree beside it and files only
+    ///   in the list (on a screen without such a pair, there is no way but <see cref="GoUp"/>).
     /// </remarks>
     property ShowFolders: Boolean read FShowFolders write SetShowFolders default True;
     /// <summary>
-    ///   목록 <b>맨 앞</b>에 상위 폴더로 올라가는 <c>..</c> 줄을 낼지. 기본 False.
+    ///   Whether to put a <c>..</c> row going to the parent folder at the front of the list. Default False.
     /// </summary>
     /// <remarks>
-    ///   주의: <b><see cref="ShowFolders"/> 를 끈 화면을 위한 것이다</b> — 폴더가 목록에 없으면
-    ///   더블클릭으로 올라갈 곳도 없어져, <see cref="GoUp"/> 을 부를 길이 화면에서 사라진다.
-    ///   <para>주의: <b>올라갈 곳이 없으면 켜 두어도 내지 않는다</b> — 드라이브 루트나 가상 폴더에서
-    ///   <c>..</c> 만 덩그러니 서면 눌러도 아무 일이 없다.</para>
-    ///   <para>주의: 이 줄은 셸 노드가 아니다(<c>Data</c> 가 <c>nil</c>). <see cref="SelectedPath"/>·
-    ///   <see cref="SelectedPaths"/> 는 그래서 이 줄을 저절로 건너뛴다.</para>
+    ///   Warning: it is for screens with <see cref="ShowFolders"/> off: without folders in the list there is
+    ///   nowhere to go up by double-click, and the way to call <see cref="GoUp"/> disappears from the screen.
+    ///   <para>Warning: even when on, it is not output if there is nowhere to go up: a lone <c>..</c> on a
+    ///   drive root or virtual folder would do nothing when pressed.</para>
+    ///   <para>Warning: this row is not a shell node (<c>Data</c> is <c>nil</c>). <see cref="SelectedPath"/> and
+    ///   <see cref="SelectedPaths"/> therefore skip it automatically.</para>
     /// </remarks>
     property ShowParentItem: Boolean read FShowParentItem write SetShowParentItem default False;
   end;
@@ -481,8 +489,8 @@ type
   TShellTreeView = class;
 
   /// <summary>
-  ///   바탕화면 루트 특수 노드(Linux/휴대기기/네트워크) 표시 여부 그룹 프로퍼티.
-  ///   값은 소유 트리의 필드/세터에 위임한다.
+  ///   Group property for showing the special nodes of the desktop root (Linux/mobile devices/network).
+  ///   Values are delegated to the fields and setters of the owning tree.
   /// </summary>
   TShellVisibility = class(TProperty)
   private
@@ -497,19 +505,20 @@ type
   public
     constructor Create(ATree: TShellTreeView); reintroduce;
   published
-    /// <summary>바탕화면 루트에서 Linux(WSL) 노드를 표시할지 여부. 기본 False.</summary>
+    /// <summary>Whether the desktop root shows the Linux (WSL) node. Default False.</summary>
     property ShowLinux: Boolean read GetShowLinux write SetShowLinux default False;
-    /// <summary>바탕화면 루트에서 휴대기기(모바일·포터블 등 가상 항목)를 표시할지 여부. 기본 False.</summary>
+    /// <summary>Whether the desktop root shows mobile devices (virtual items such as mobile and portable). Default
+/// False.</summary>
     property ShowMobileDevices: Boolean read GetShowMobileDevices write SetShowMobileDevices default False;
-    /// <summary>바탕화면 루트에서 네트워크 노드를 표시할지 여부. 기본 False(네트워크 탐색 지연 방지).</summary>
+    /// <summary>Whether the desktop root shows the network node. Default False (avoids network browsing
+/// delay).</summary>
     property ShowNetwork: Boolean read GetShowNetwork write SetShowNetwork default False;
   end;
 
   /// <summary>
-  ///   셸 폴더 D2D 트리. TCustomTreeView 를 확장해 시스템 아이콘 표시와
-  ///   폴더 지연 확장을 제공한다. 선택 변경 시 OnChange 이벤트를 발생시키며,
-  ///   ShellList(TShellListView)가 연결돼 있으면 해당 리스트의 RootFolder 를
-  ///   선택된 경로로 자동 갱신한다.
+  ///   Shell folder D2D tree. Extends TCustomTreeView with system icons and lazy folder expansion. Fires OnChange
+  ///   when the selection changes, and if a ShellList (TShellListView) is connected, updates that list's RootFolder
+  ///   to the selected path automatically.
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
   TShellTreeView = class(TCustomTreeView)
@@ -524,13 +533,13 @@ type
     FShowNetwork: Boolean;
     FVisibility: TShellVisibility;
     FAsyncLoad: Boolean;
-    { 이 컨트롤이 아직 살아 있는가 — 워커의 결과가 돌아올 때 읽는다. }
+    { Whether this control is still alive: read when the worker's result comes back. }
     FAlive: IAliveToken;
-    FEnumerated: TDictionary<string, Boolean>;   // 이미 자식을 읽은 폴더(DoNodeExpand 참조)
-    { 요청 일련번호. 늦게 도착한 옛 결과를 버리는 데 쓴다. }
+    FEnumerated: TDictionary<string, Boolean>;   // folders whose children have already been read (see DoNodeExpand)
+    { Request serial number. Used to discard old results arriving late. }
     FLoadGen: Integer;
     FLoading: Boolean;
-    { 적재 중에 들어온 SelectPath 요청 — 뿌리가 채워진 뒤에 다시 시도한다. }
+    { SelectPath request that came in during loading - retried after the root is filled. }
     FPendingSelect: string;
 
     FOnChange: TNotifyEvent;
@@ -551,95 +560,97 @@ type
     procedure DoNodeExpand(ANode: TTreeNode); override;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
     /// <summary>
-    ///   오른쪽 클릭 처리. <c>AllowShellMenu</c> 가 켜져 있고 선택 노드가 실제 경로이면
-    ///   윈도우 기본 컨텍스트 메뉴를 띄웁니다.
+    ///   Handles right-click. If <c>AllowShellMenu</c> is on and the selected node is a real path, shows the Windows
+    ///   default context menu.
     /// </summary>
     procedure MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
-    /// <summary>루트 적재가 끝났을 때 <see cref="OnLoaded"/> 를 발생시킵니다.</summary>
+    /// <summary>Raises <see cref="OnLoaded"/> when loading the root finishes.</summary>
     procedure DoLoaded; virtual;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
     /// <summary>
-    ///   체크된 노드의 파일 시스템 경로 목록.
+    ///   File system paths of the checked nodes.
     /// </summary>
-    /// <returns>경로 배열. 체크된 것이 없으면 빈 배열.</returns>
+    /// <returns>Path array. Empty if none is checked.</returns>
     /// <remarks>
-    ///   주의: <b>펼쳐 본 적 없는 폴더의 내용은 들어가지 않는다.</b> 셸 트리는 펼칠 때 비로소
-    ///   자식을 읽으므로, 체크한 폴더를 한 번도 펼치지 않았다면 그 폴더 <b>자신</b>의 경로만
-    ///   나온다. 폴더 안을 전개해 파일 단위로 받고 싶으면 호출측이 그 경로를 직접 순회한다.
+    ///   Warning: the contents of folders never expanded are not included. A shell tree reads children only
+    ///   when expanded, so for a checked folder never expanded only the folder's own path comes out. To expand
+    ///   inside and get files, the caller walks that path itself.
     /// </remarks>
     function  CheckedPaths: TArray<string>;
-    /// <summary>현재 선택된 셸 노드의 파일 시스템 경로(읽기 전용). 선택 없으면 빈 문자열.</summary>
+    /// <summary>File system path of the currently selected shell node (read-only). Empty if nothing is
+/// selected.</summary>
     property SelectedPath: string read GetSelectedPath;
     /// <summary>
-    ///   선택된 노드의 파일 시스템 경로 목록. <see cref="TCustomTreeView.MultiSelect"/> 가
-    ///   False 면 원소가 최대 하나다(= <see cref="SelectedPath"/>).
+    ///   File system paths of the selected nodes. At most one element when <see cref="TCustomTreeView.MultiSelect"/>
+    ///   is False (= <see cref="SelectedPath"/>).
     /// </summary>
     function  SelectedPaths: TArray<string>;
-    /// <summary>그 폴더가 보이도록 조상을 차례로 펼치고 <b>그 노드를 고른다</b>.</summary>
-    /// <param name="APath">고를 폴더의 파일 시스템 경로.</param>
-    /// <returns>찾아서 골랐으면 True. 트리에 없는 경로(네트워크·숨김 등)면 False.</returns>
+    /// <summary>Expands ancestors in turn so the folder is visible and selects that node.</summary>
+    /// <param name="APath">File system path of the folder to select.</param>
+    /// <returns>True if found and selected. False for a path not in the tree (network, hidden etc.).</returns>
     /// <remarks>
-    ///   주의: <b><see cref="SelectedPath"/> 는 읽기 전용이다</b> — 「이 폴더를 골라 둔 채로 열어라」를
-    ///   할 방법이 없었다. 폴더 고르개(<c>TShellTreeComboBox</c>)는 열릴 때마다 <b>지금 폴더가
-    ///   선택된 상태</b>여야 하므로 그 자리를 이 메서드가 채운다.
-    ///   <para>주의: <b>펼치면서 읽는다</b> — 셸 트리는 펼칠 때 비로소 자식을 만드니, 위에서부터 한
-    ///   겹씩 채우며 내려가야 다음 조각을 찾을 수 있다.</para>
-    ///   <para>주의: 경로가 없는 특별 노드(「내 PC」 따위)는 <b>건너뛸 곳</b>으로 보고 한 겹 펼쳐 그
-    ///   안에서 다시 찾는다 — 드라이브가 그 아래 있기 때문이다.</para>
+    ///   Warning: <see cref="SelectedPath"/> is read-only: there was no way to do "open with this folder
+    ///   selected". A folder picker (<c>TShellTreeComboBox</c>) must have the current folder selected every
+    ///   time it opens, so this method fills that role.
+    ///   <para>Warning: it reads while expanding: a shell tree makes children only when expanded, so it must
+    ///   fill one layer at a time from the top to find the next piece.</para>
+    ///   <para>Warning: special nodes without a path (such as This PC) are seen as places to pass through:
+    ///   expand one layer and search inside, because the drives are below them.</para>
     /// </remarks>
     function  SelectPath(const APath: string): Boolean;
-    /// <summary>루트를 워커 스레드에서 읽고 있는 중인지.</summary>
+    /// <summary>Whether the root is being read on a worker thread.</summary>
     property Loading: Boolean read FLoading;
-    /// <summary>루트 적재가 <b>끝났을 때</b> 발생합니다(동기·비동기 모두).</summary>
+    /// <summary>Occurs when loading the root is finished (both sync and async).</summary>
     /// <remarks>
-    ///   주의: <see cref="AsyncLoad"/> 가 켜져 있으면 <see cref="RootFolder"/> 대입이 돌아온
-    ///   시점에 트리가 <b>비어 있다</b>. 노드를 세거나 고르는 일은 이 이벤트에서 한다
-    ///   (<see cref="SelectPath"/> 는 예외다 — 적재 중이면 <b>끝난 뒤에 저절로</b> 다시 시도한다).
+    ///   Warning: if <see cref="AsyncLoad"/> is on, the tree is empty when the <see cref="RootFolder"/>
+    ///   assignment returns. Count or select nodes in this event (<see cref="SelectPath"/> is an exception: while
+    ///   loading it retries automatically when done).
     /// </remarks>
     property OnLoaded: TNotifyEvent read FOnLoaded write FOnLoaded;
   published
     /// <summary>
-    ///   오른쪽 클릭 시 <b>윈도우 기본 컨텍스트 메뉴</b>를 띄울지 여부(기본 False).
-    ///   주의: 메뉴에 삭제·이름 바꾸기가 들어 있습니다. 기본값이 꺼짐인 이유입니다.
+    ///   Whether right-click shows the Windows default context menu (default False).
+    ///   Warning: the menu includes delete and rename. That is why the default is off.
     /// </summary>
     property AllowShellMenu: Boolean read FAllowShellMenu write FAllowShellMenu default False;
-    /// <summary>루트를 <b>워커 스레드에서</b> 읽을지 여부(기본 <c>True</c>).</summary>
+    /// <summary>Whether the root is read on a worker thread (default <c>True</c>).</summary>
     /// <remarks>
-    ///   주의: 비싼 것은 우리 코드가 아니라 <b>셸 COM 의 항목당 호출</b>이다(
-    ///   114개 폴더 트리 64ms 중 <c>IEnumIDList.Next</c> 가 61ms, 우리 코드는 3ms).
-    ///   더 빠르게 만들 길이 없어 UI 스레드에서 치우는 것이 처방이다.
-    ///   <para>주의: <b>펼치기(<c>DoNodeExpand</c>)는 동기로 남긴다</b> — <see cref="SelectPath"/> 가
-    ///   한 겹씩 펼치며 내려가므로, 그 자리를 비동기로 바꾸면 다음 겹을 찾을 수 없다.
-    ///   펼치기는 사용자 동작이고 한 폴더 분량이라 멈춤이 짧다.</para>
+    ///   Warning: what is expensive is not our code but the per-item shell COM calls
+    ///   (<c>IEnumIDList.Next</c>). It cannot be made faster, so moving it off the UI thread is the cure.
+    ///   <para>Warning: expanding (<c>DoNodeExpand</c>) stays synchronous: <see cref="SelectPath"/> goes down
+    ///   expanding one layer at a time, so making that asynchronous would leave the next layer unfindable.
+    ///   Expanding is a user action and one folder's worth, so the pause is short.</para>
     /// </remarks>
     property AsyncLoad: Boolean read FAsyncLoad write FAsyncLoad default True;
-    /// <summary>노드 ImageIndex 로 아이콘을 그릴 SVG 이미지 리스트.</summary>
+    /// <summary>SVG image list whose icons are drawn by node ImageIndex.</summary>
     property Images;
-    /// <summary>키보드로 노드를 옮기므로 기본으로 탭 정지점이다.</summary>
+    /// <summary>A tab stop by default, since nodes are moved with the keyboard.</summary>
     property TabStop default True;
-    { 주의: 조상(TCustomTreeView)이 protected 로 선언한 것을 여기서 published 로 끌어올린다 —
-      protected 는 RTTI 가 없어 디자이너에서 만질 수 없고 .dfm 에 적으면 폼 로드가 실패한다. }
+    { Warning: what the ancestor (TCustomTreeView) declared protected is raised to published here:
+      protected has no RTTI, so it cannot be touched in the designer, and writing it to .dfm makes form loading fail. }
     property MultiSelect;
-    /// <summary>트리에 표시할 루트 폴더 경로. 빈 문자열이면 바탕화면 루트(내 PC·네트워크 등).</summary>
+    /// <summary>Root folder path shown in the tree. The desktop root (This PC, network etc.) if empty.</summary>
     property RootFolder: string read FRootFolder write SetRootFolder;
     property ShowCheckBoxes;
-    /// <summary>줄 아무 데나 눌러도 펼칠지(기본 True). 끄면 <b>꺾쇠에서만</b> 펼친다.</summary>
-    /// <remarks>주의: <b>누르는 것이 곧 고르는 것인 자리에서 끈다</b> — 폴더 고르개처럼 선택이 곧
-    ///   결정인 트리에서는 켜 둔 채로 꺾쇠를 눌러도 <b>선택으로 처리되어</b> 안을 들여다보기
-    ///   전에 골라져 버린다.</remarks>
+    /// <summary>Whether pressing anywhere on the row expands (default True). Off, it expands only at the
+/// chevron.</summary>
+    /// <remarks>Warning: turn it off where pressing is choosing: in a tree where selection is the decision,
+    ///   like a folder picker, with it on even pressing the chevron is treated as selection and the folder is
+    ///   picked before you can look inside.</remarks>
     property ToggleOnNodeClick;
-    /// <summary>바탕화면 루트 특수 노드 표시 여부 그룹(ShowLinux/ShowMobileDevices/ShowNetwork).</summary>
+    /// <summary>Group for showing the special nodes of the desktop root
+/// (ShowLinux/ShowMobileDevices/ShowNetwork).</summary>
     property Visibility: TShellVisibility read FVisibility;
     /// <summary>
-    ///   연결된 셸 리스트 컨트롤(TShellListView). 폴더 노드를 클릭하면
-    ///   해당 컨트롤의 RootFolder 를 선택된 경로로 갱신한다.
-    ///   ShellList 해제 시 FreeNotification 으로 자동 nil 처리된다.
+    ///   Connected shell list control (TShellListView). Clicking a folder node updates that control's RootFolder to
+    ///   the selected path.
+    ///   Set to nil automatically by FreeNotification when the ShellList is released.
     /// </summary>
     property ShellList: TShellListView read FShellList write SetShellList;
-    /// <summary>선택된 노드가 변경될 때 발생합니다.</summary>
+    /// <summary>Raised when the selected node changes.</summary>
     property OnChange: TNotifyEvent read FOnChange write FOnChange;
     property OnCheckClick;
     property OnSelectionChange;
@@ -650,19 +661,19 @@ type
 
 
 type
-  /// <summary>폴더 하나를 고르는 칸. 드롭다운에 셸 폴더 <b>트리</b>가 열린다.</summary>
+  /// <summary>A cell for picking one folder. The drop-down opens a shell folder tree.</summary>
   /// <remarks>
-  ///   주의: 칸은 <b>읽기 전용</b>이다 — 경로는 고르는 것이지 치는 것이 아니다. 손으로 친 경로를
-  ///   받으려면 존재·권한·형식을 다 검사해야 하는데, 그 일은 이 칸이 할 일이 아니다.
-  ///   <para>주의: <see cref="Path"/> 를 코드로 넣으면 <see cref="OnChange"/> 는 <b>나지 않는다</b> —
-  ///   이벤트는 <b>사용자가 고른 것</b>만 알린다(그러지 않으면 값을 되돌려 넣는 쪽이 자기
-  ///   이벤트에 되감긴다).</para>
+  ///   Warning: the cell is read-only: a path is picked, not typed. Accepting hand-typed paths would need
+  ///   existence, permission and format checks, which is not this cell's job.
+  ///   <para>Warning: setting <see cref="Path"/> in code does not fire <see cref="OnChange"/>: the event tells
+  ///   only what the user picked (otherwise the side writing the value back would be re-entered by its own
+  ///   event).</para>
   /// </remarks>
   [ComponentPlatforms(pfidWindows)]
   TShellTreeComboBox = class(TDropdownEdit)
   private
     FPath: string;
-    { 트리의 뿌리를 이미 한 번 요청했는가 — 처음 열 때만 채운다. }
+    { Whether the tree root has been requested once already: it is filled only when first opened. }
     FRootRequested: Boolean;
     FTree: TShellTreeView;
 
@@ -671,27 +682,27 @@ type
     procedure TreeChanged(ASender: TObject);
     procedure TreeNodeDblClick(ANode: TTreeNode);
   protected
-    /// <summary>언제나 False — 글자는 <c>Path</c> 다.</summary>
+    /// <summary>Always False: the text is <c>Path</c>.</summary>
     /// <returns>False.</returns>
     function  IsTextStored: Boolean; override;
   public
     constructor Create(AOwner: TComponent); override;
-    /// <summary>드롭다운을 연다 — <b>열기 직전에</b> 지금 폴더를 트리에서 골라 둔다.</summary>
-    /// <remarks>주의: <c>OnDropdown</c> 이벤트를 쓰지 않는다 — 그것은 <b>소비자의 자리</b>이고,
-    ///   여기서 가로채면 이 칸을 쓰는 쪽이 그 이벤트를 아예 못 쓴다.</remarks>
+    /// <summary>Opens the drop-down: selects the current folder in the tree right before opening.</summary>
+    /// <remarks>Warning: the <c>OnDropdown</c> event is not used: it is the consumer's place, and
+    ///   intercepting it here would leave the user of this cell unable to use it at all.</remarks>
     procedure ShowDropdown; override;
-    /// <summary>True — 폴더는 나무에서 화살표로 찾아 Enter 로 고른다.</summary>
+    /// <summary>True: folders are found in the tree with the arrow keys and picked with Enter.</summary>
     function  KeysGoToDropdown: Boolean; override;
-    /// <summary>드롭다운에 얹힌 트리. 보이기 옵션을 만질 때 쓴다.</summary>
+    /// <summary>The tree on the drop-down. Used for touching display options.</summary>
     property Tree: TShellTreeView read FTree;
   published
-    /// <summary>고른 폴더의 경로. 코드로 넣어도 <see cref="OnChange"/> 는 나지 않는다.</summary>
+    /// <summary>Path of the picked folder. Setting it in code does not fire <see cref="OnChange"/>.</summary>
     property Path: string read FPath write SetPath;
-    /// <summary>읽기 전용. 기본 True — 경로는 트리에서 고른다.</summary>
+    /// <summary>Read-only. Default True: the path is picked from the tree.</summary>
     property ReadOnly default True;
-    /// <summary>드롭다운 높이. 기본 320.</summary>
+    /// <summary>Drop-down height. Default 320.</summary>
     property DropdownHeight default 320;
-    /// <summary><b>사용자가</b> 폴더를 고쳤을 때.</summary>
+    /// <summary>When the user changed the folder.</summary>
     property OnChange: TNotifyEvent read FOnChange write FOnChange;
   end;
 

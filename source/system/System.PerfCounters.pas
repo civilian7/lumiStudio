@@ -1,5 +1,6 @@
 ﻿/// <summary>
-///   성능 카운터. Windows 와 서버 프로그램이 내놓는 카운터를 영어 이름으로 읽고, 되풀이해 재는 컴포넌트입니다.
+///   Performance counters. A component that reads the counters offered by Windows and server programs by English name
+///   and measures repeatedly.
 /// </summary>
 /// <remarks>
 ///   <code>
@@ -15,12 +16,13 @@
 ///   end;
 ///   </code>
 ///
-///   <para><b>이름은 영어다.</b> 한국어 Windows 에서도 같은 이름을 쓴다. 있는 이름은 PowerShell 의
-///   <c>Get-Counter -ListSet *</c> 나 <c>typeperf -q</c> 로 보는데, 한국어 Windows 에서는 한국어 이름을 보여 준다. 영어 이름은
-///   Microsoft 의 문서나 영어 Windows 에서 찾는다.</para>
-///   <para><b>경로</b>는 <c>\개체(인스턴스)\카운터</c> 이다. 인스턴스가 없는 개체는 괄호를 뺀다. <c>(*)</c> 는 있는 것 모두이고,
-///   잴 때마다 다시 찾는다.</para>
-///   <para>초마다의 양과 백분율은 두 번 재야 나온다. 컴포넌트의 첫 이벤트는 켜고 한 간격 뒤에 온다.</para>
+///   <para>Names are English. The same names are used on Korean Windows. Existing names can be seen with
+///   PowerShell <c>Get-Counter -ListSet *</c> or <c>typeperf -q</c>, but on Korean Windows they show Korean names. Find
+///   English names in Microsoft documentation or on English Windows.</para>
+///   <para>A path is <c>\Object(Instance)\Counter</c>. An object without instances omits the parentheses.
+///   <c>(*)</c> means all that exist, looked up again at each measurement.</para>
+///   <para>Per-second quantities and percentages need two measurements. The component's first event comes one interval
+///   after turning on.</para>
 /// </remarks>
 unit System.PerfCounters;
 
@@ -34,25 +36,25 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>카운터를 읽지 못했을 때의 예외. <c>ErrorCode</c> 는 Windows 나 PDH 의 오류 코드.</summary>
+  /// <summary>Exception when a counter cannot be read. <c>ErrorCode</c> is the Windows or PDH error code.</summary>
   EPerfCounters = class(EOSError);
 
-  /// <summary>잰 값 하나.</summary>
+  /// <summary>One measured value.</summary>
   TPerfSample = record
-    /// <summary>적은 그대로의 경로. <c>(*)</c> 로 적었으면 같은 것이 여럿 온다.</summary>
+    /// <summary>Path as written. If written with <c>(*)</c>, several of the same arrive.</summary>
     Counter: string;
-    /// <summary>인스턴스의 이름(<c>C:</c>, <c>_Total</c>). 같은 이름이 여럿이면 <c>#1</c> 이 붙는다. 없는 개체면 비어 있다.</summary>
+    /// <summary>Instance name (<c>C:</c>, <c>_Total</c>). Duplicate names get <c>#1</c>. Empty for objects without them.</summary>
     Instance: string;
     Value: Double;
-    /// <summary>값을 얻었는지. False 면 <c>Value</c> 의 0 은 "모름"이고 까닭은 <c>ErrorCode</c> 에 있다.</summary>
+    /// <summary>Whether a value was obtained. If False, the 0 of <c>Value</c> means "unknown"; the reason is in <c>ErrorCode</c>.</summary>
     Known: Boolean;
     ErrorCode: Cardinal;
 
-    /// <summary>값을 얻지 못한 까닭. 얻었으면 비어 있다.</summary>
+    /// <summary>Why no value was obtained. Empty if obtained.</summary>
     function ErrorText: string;
   end;
 
-  /// <summary>카운터들을 함께 재는 것. 스레드 하나에서 쓴다. 컴포넌트 없이 직접 써도 된다.</summary>
+  /// <summary>Measures counters together. Used on one thread. May be used directly without the component.</summary>
   TPerfQuery = class
   strict private
     type
@@ -62,7 +64,7 @@ type
         Wildcard: Boolean;
       end;
     var
-      { 잴 때마다 다시 쓴다 }
+      { Reused at every measurement }
       FBuffer: TArray<UInt64>;
       FCollectError: Cardinal;
       FEntries: TArray<TEntry>;
@@ -73,17 +75,17 @@ type
     constructor Create;
     destructor Destroy; override;
 
-    /// <summary>카운터를 더한다. 없는 개체나 카운터면 예외. 지금 없는 인스턴스는 예외가 아니다(나중에 생길 수 있다).</summary>
+    /// <summary>Adds a counter. Exception for a nonexistent object or counter. A currently absent instance is not an exception (it may appear later).</summary>
     procedure Add(const APath: string);
-    /// <summary>모두 한 번 잰다. 초마다의 양과 백분율은 두 번 재야 값이 있다.</summary>
+    /// <summary>Measures all once. Per-second quantities and percentages have values only after two measurements.</summary>
     procedure Collect;
-    /// <summary>마지막에 잰 값들. 더한 차례.</summary>
+    /// <summary>Values last measured, in the order added.</summary>
     function  Samples: TArray<TPerfSample>;
   end;
 
   TPerfSamplesEvent = procedure(Sender: TObject; const ASamples: TArray<TPerfSample>) of object;
 
-  /// <summary>성능 카운터를 되풀이해 재는 컴포넌트.</summary>
+  /// <summary>Component that measures performance counters repeatedly.</summary>
   TPerfCounters = class(TSystemMonitor)
   strict private
     FCounters: TStrings;
@@ -100,15 +102,15 @@ type
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
-    /// <summary>한 번 재서 돌려준다. <c>AIntervalMs</c> 만큼 사이를 두고 두 번 재므로 그만큼 기다린다.</summary>
+    /// <summary>Measures once and returns. Measures twice <c>AIntervalMs</c> apart, so it waits that long.</summary>
     class function Measure(const APaths: array of string; AIntervalMs: Cardinal = 1000): TArray<TPerfSample>; static;
   published
-    /// <summary>잴 카운터들. 한 줄에 하나.</summary>
+    /// <summary>Counters to measure. One per line.</summary>
     property Counters: TStrings read FCounters write SetCounters;
-    /// <summary>재는 간격(ms). 100 보다 작게 두면 100 이다.</summary>
+    /// <summary>Measurement interval (ms). Below 100 is taken as 100.</summary>
     property IntervalMs: Cardinal read FIntervalMs write SetIntervalMs default 1000;
 
-    /// <summary>잴 때마다. 앞의 이벤트가 아직 끝나지 않았으면 그 차례는 건너뛴다.</summary>
+    /// <summary>At each measurement. If the previous event has not finished, that turn is skipped.</summary>
     property OnSample: TPerfSamplesEvent read FOnSample write FOnSample;
   end;
 

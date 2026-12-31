@@ -1,6 +1,6 @@
 ﻿/// <summary>
-///   사람친화 포맷터 — 바이트 크기(1.5 KB), 기간(1d 1h 1m 1s), 천단위 구분(1,234,567),
-///     상대시간(3분 전/어제, 한국어). RTL 엔 없음.
+///   Human-friendly formatter: byte sizes (1.5 KB), durations (1d 1h 1m 1s), thousands separators (1,234,567),
+///     relative time ('3분 전'/'어제', in Korean). Not in the RTL.
 /// </summary>
 unit System.Format;
 
@@ -16,47 +16,51 @@ resourcestring
 
 type
   /// <summary>
-  ///   .NET 스타일 합성 포맷 오류(인덱스 범위 초과 등).
+  ///   .NET-style composite format error (such as an index out of range).
   /// </summary>
   EFormatSpecError = class(Exception);
 
   /// <summary>
-  ///   사람친화 포맷 유틸리티(클래스 메서드 전용). 바이트 크기·기간·천단위·상대시간 및
-  ///     .NET String.Format 스타일 합성 포맷을 제공한다. RTL 에 없는 표시용 포맷의 단일 진입점.
+  ///   Human-friendly formatting utilities (class methods only). Provides byte sizes, durations, thousands grouping,
+  ///     relative time and .NET String.Format-style composite formatting. The single entry point for display formats
+  ///     the RTL lacks.
   /// </summary>
   TFormat = class
   public
     /// <summary>
-    ///   .NET <c>String.Format</c> 스타일 합성 포맷. 자리표시자 <c>{index[,align][:spec]}</c> 를
-    ///     인자 값으로 치환한 문자열을 만든다.
+    ///   .NET <c>String.Format</c>-style composite formatting. Makes a string with placeholders
+    ///     <c>{index[,align][:spec]}</c> replaced by argument values.
     /// </summary>
     /// <param name="AFormat">
-    ///   합성 포맷 문자열.
+    ///   Composite format string.
     ///     <list type="bullet">
-    ///       <item><term>인덱스</term> <c>{0} {1}</c> … 0-기반, 재사용 가능. 잘못된 인덱스 표기는 리터럴로 출력.</item>
-    ///       <item><term>리터럴 중괄호</term> <c>{{</c> → <c>{</c>, <c>}}</c> → <c>}</c>.</item>
-    ///       <item><term>정렬</term> <c>{0,10}</c> 우측정렬(폭 10), <c>{0,-10}</c> 좌측정렬. 폭보다 길면 그대로.</item>
-    ///       <item><term>숫자 서식(spec)</term> <c>N[n]</c>(천단위) <c>F[n]</c>(고정) <c>C[n]</c>(통화)
-    ///         <c>P[n]</c>(백분율) <c>E[n]</c>(지수) <c>D[n]</c>(정수·0 채움) <c>X[n]</c>/<c>x[n]</c>(16진 대/소문자)
-    ///         <c>G</c>(일반), 또는 커스텀 패턴(<c>#,##0.00</c>). n 생략 시 기본 자릿수.</item>
-    ///       <item><term>날짜 서식(spec)</term> 인자가 Double/TDateTime 이고 spec 이 날짜 패턴이면 적용:
-    ///         <c>yyyy MM dd HH mm ss tt fff</c> (예 <c>{0:yyyy-MM-dd HH:mm:ss}</c>).</item>
+    ///       <item><term>Index</term> <c>{0} {1}</c> … zero-based, reusable. Invalid index notation is output literally.</item>
+    ///       <item><term>Literal braces</term> <c>{{</c> → <c>{</c>, <c>}}</c> → <c>}</c>.</item>
+    ///       <item><term>Alignment</term> <c>{0,10}</c> right-aligned (width 10), <c>{0,-10}</c> left-aligned.
+    ///         Longer than the width stays as is.</item>
+    ///       <item><term>Number format (spec)</term> <c>N[n]</c> (thousands) <c>F[n]</c> (fixed) <c>C[n]</c> (currency)
+    ///         <c>P[n]</c> (percent) <c>E[n]</c> (exponent) <c>D[n]</c> (integer, zero-padded) <c>X[n]</c>/<c>x[n]</c>
+    ///         (hex upper/lowercase) <c>G</c> (general), or a custom pattern (<c>#,##0.00</c>). Default digits if n is
+    ///         omitted.</item>
+    ///       <item><term>Date format (spec)</term> Applied if the argument is Double/TDateTime and the spec is a date
+    ///         pattern: <c>yyyy MM dd HH mm ss tt fff</c> (e.g. <c>{0:yyyy-MM-dd HH:mm:ss}</c>).</item>
     ///     </list>
     /// </param>
     /// <param name="AArgs">
-    ///   치환할 인자 배열(<c>array of const</c>). 인덱스 순서대로 대응.
-    ///     Integer/Int64/Double/Currency/string/Boolean/TDateTime 등 지원.
+    ///   Array of arguments to substitute (<c>array of const</c>), matched in index order.
+    ///     Supports Integer/Int64/Double/Currency/string/Boolean/TDateTime and so on.
     /// </param>
     /// <returns>
-    ///   치환이 완료된 문자열.
+    ///   The string with substitutions done.
     /// </returns>
-    /// <exception cref="EFormatSpecError">인덱스가 인자 범위(0..High(AArgs))를 벗어난 경우.</exception>
+    /// <exception cref="EFormatSpecError">An index is outside the argument range (0..High(AArgs)).</exception>
     /// <remarks>
-    ///   숫자·통화·날짜는 <b>시스템 로케일</b>을 따른다(.NET CurrentCulture 동작에 대응).
-    ///     날짜 토큰은 .NET 표기를 Delphi <c>FormatDateTime</c> 으로 변환한다(대소문자 의미 반영):
-    ///     <c>MM</c>→월, <c>mm</c>→분, <c>HH</c>→24시, <c>fff</c>→밀리초, <c>tt</c>→오전/오후.
-    ///     <para>⚠️ <c>array of const</c> 에서는 Double 과 TDateTime 이 동일 타입(vtExtended)이라 구분되지 않는다.
-    ///     따라서 spec 이 날짜 패턴일 때만 날짜로 해석한다(표준 숫자 지정자는 항상 숫자).</para>
+    ///   Numbers, currency and dates follow the system locale (like .NET CurrentCulture).
+    ///     Date tokens are converted from .NET notation to Delphi <c>FormatDateTime</c> (case meaning is reflected):
+    ///     <c>MM</c> → month, <c>mm</c> → minute, <c>HH</c> → 24-hour, <c>fff</c> → milliseconds, <c>tt</c> → AM/PM.
+    ///     <para>⚠️ In <c>array of const</c>, Double and TDateTime are the same type (vtExtended) and cannot be told
+    ///     apart. So a value is read as a date only when the spec is a date pattern (standard numeric specifiers are
+    ///     always numbers).</para>
     /// </remarks>
     /// <example>
     /// <code>
@@ -69,56 +73,57 @@ type
     class function Str(const AFormat: string; const AArgs: array of const): string; static;
 
     /// <summary>
-    ///   바이트 크기를 사람친화 단위 문자열로 변환한다(예 1536 → '1.5 KB').
+    ///   Converts a byte size to a human-friendly unit string (e.g. 1536 → '1.5 KB').
     /// </summary>
     /// <param name="AValue">
-    ///   바이트 수(음수 가능).
+    ///   Number of bytes (may be negative).
     /// </param>
     /// <param name="ABinary">
-    ///   True 면 1024 기수(KB=1024), False 면 1000 기수(KB=1000).
+    ///   If True, base 1024 (KB=1024); if False, base 1000 (KB=1000).
     /// </param>
     /// <returns>
-    ///   단위가 붙은 문자열(B/KB/MB/GB/TB/PB). 값이 정수로 떨어지면 소수부 생략.
+    ///   String with a unit (B/KB/MB/GB/TB/PB). The fraction is omitted if the value is whole.
     /// </returns>
     /// <remarks>
-    ///   소수 한 자리(<c>%.1f</c>)는 로케일 무관(<c>TFormatSettings.Invariant</c>, '.' 사용).
+    ///   The one decimal place (<c>%.1f</c>) is locale independent (<c>TFormatSettings.Invariant</c>, uses '.').
     /// </remarks>
     class function Bytes(AValue: Int64; ABinary: Boolean = True): string; static;
 
     /// <summary>
-    ///   밀리초 기간을 사람친화 문자열로 변환한다(예 90061000 → '1d 1h 1m 1s').
+    ///   Converts a duration in milliseconds to a human-friendly string (e.g. 90061000 → '1d 1h 1m 1s').
     /// </summary>
     /// <param name="AMs">
-    ///   기간(밀리초).
+    ///   Duration (milliseconds).
     /// </param>
     /// <returns>
-    ///   1000ms 미만은 'Nms', 그 이상은 일/시/분/초 조합(값이 0 인 상위 단위는 생략). 0 → '0ms'.
+    ///   'Nms' below 1000ms, otherwise a combination of days/hours/minutes/seconds (leading units of 0 are omitted).
+    ///   0 → '0ms'.
     /// </returns>
     class function Duration(AMs: Int64): string; static;
 
     /// <summary>
-    ///   정수에 천단위 구분 기호를 넣는다(예 1234567 → '1,234,567').
+    ///   Inserts thousands separators into an integer (e.g. 1234567 → '1,234,567').
     /// </summary>
     /// <param name="AValue">
-    ///   대상 정수(음수 가능).
+    ///   Integer (may be negative).
     /// </param>
     /// <returns>
-    ///   3자리마다 ',' 가 삽입된 문자열.
+    ///   String with ',' inserted every 3 digits.
     /// </returns>
     class function ThousandsSep(AValue: Int64): string; static;
 
     /// <summary>
-    ///   기준 시각 대비 상대 시간을 한국어로 표현한다(예 '3분 전', '어제', '2시간 후').
+    ///   Expresses a time relative to a reference time, in Korean (e.g. '3분 전', '어제', '2시간 후').
     /// </summary>
     /// <param name="AWhen">
-    ///   표현 대상 시각.
+    ///   Time to express.
     /// </param>
     /// <param name="ANow">
-    ///   기준 시각. 0 이면 <c>Now</c> 사용.
+    ///   Reference time. If 0, <c>Now</c> is used.
     /// </param>
     /// <returns>
-    ///   과거는 '~ 전', 미래는 '~ 후'. 특수 표현: 지금/잠시 후/어제/내일.
-    ///     단위는 초/분/시간/일/주/개월/년 중 가장 적절한 것 하나.
+    ///   The past is '~ 전' and the future '~ 후'. Special expressions: '지금', '잠시 후', '어제', '내일'.
+    ///     The unit is the single most suitable of seconds/minutes/hours/days/weeks/months/years.
     /// </returns>
     class function RelativeTime(AWhen: TDateTime; ANow: TDateTime = 0): string; static;
   end;

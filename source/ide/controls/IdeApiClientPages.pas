@@ -1,10 +1,13 @@
 ﻿/// <summary>
-///   lumi-api 화면의 탭들 — 요청, 폴더, 컬렉션, 환경, 실행 결과 — 과 이들이 나눠 쓰는 인증 판, 응답 판.
+///   Tabs of the lumi-api screen — request, folder, collection, environment, run results — and the authentication
+///   panel and response panel they share.
 /// </summary>
 /// <remarks>
-///   <para>탭은 모델(<c>TApiItem</c> 등)을 <c>Reload</c> 로 읽고 <c>Commit</c> 으로 쓴다. 보내기는 모델의 사본으로 작업
-///   스레드에서 한다 — 보내는 동안 편집하거나 탭을 닫아도 된다.</para>
-///   <para>주의: 대화상자를 띄우지 않는다. 확인과 파일 고르기는 <see cref="TApiWorkspace"/> 를 거쳐 얹는 쪽이 한다.</para>
+///   <para>A tab reads the model (<c>TApiItem</c> etc.) with <c>Reload</c> and writes it with <c>Commit</c>.
+///   Sending is done on a worker thread with a copy of the model — you may edit or close the tab while it is being
+///   sent.</para>
+///   <para>Warning: it does not open dialogs. Confirmation and file picking are done by the host through
+///   <see cref="TApiWorkspace"/>.</para>
 /// </remarks>
 unit IdeApiClientPages;
 
@@ -40,7 +43,7 @@ uses
   IdeApiClientGrids;
 
 type
-  /// <summary>작업 스레드가 끝났을 때 부른 쪽이 아직 있는가.</summary>
+  /// <summary>Whether the caller still exists when the worker thread finished.</summary>
   IApiGuard = interface
     ['{5B0C7C0E-6C0B-4E0B-9C62-0E9B3C1C7A11}']
     function IsAlive: Boolean;
@@ -56,10 +59,11 @@ type
   end;
 
   TApiWork = reference to procedure;
-  /// <summary>메인 스레드에서 불린다. <c>AIsAlive</c> 가 거짓이면 결과를 버리기만 한다.</summary>
+  /// <summary>Called on the main thread. If <c>AIsAlive</c> is False, only discard the result.</summary>
   TApiDone = reference to procedure(AIsAlive: Boolean);
 
-  /// <summary>탭들이 나눠 쓰는 것: 컬렉션, 환경, 보내는 엔진, 그리고 얹는 쪽에 부탁하는 일.</summary>
+  /// <summary>What the tabs share: collection, environment, sending engine, and what they ask the host to
+/// do.</summary>
   TApiWorkspace = class(TPanel)
   strict private
     FThreads: TObjectList<TThread>;
@@ -98,7 +102,7 @@ type
     property History: TApiHistory read FHistory;
   end;
 
-  /// <summary>인증 편집. 종류마다 보이는 칸이 다르다.</summary>
+  /// <summary>Authentication editing. The visible fields differ by kind.</summary>
   TApiAuthPanel = class(TPanel)
   strict private
     type
@@ -126,12 +130,13 @@ type
   public
     constructor CreateFor(AOwner: TComponent; ACanInherit: Boolean);
     property Auth: TApiAuth read GetAuth write SetAuth;
-    /// <summary>상속할 때 실제로 쓰이는 것(<c>폴더: Bearer</c>).</summary>
+    /// <summary>What is actually used when inheriting ('폴더: Bearer').</summary>
     property InheritedText: string read FInheritedText write SetInheritedText;
     property OnChanged: TNotifyEvent read FOnChanged write FOnChanged;
   end;
 
-  /// <summary>응답 보기. 응답은 빌려 볼 뿐이다 — 가진 쪽이 없애기 전에 <c>Clear</c> 를 부른다.</summary>
+  /// <summary>Response view. The response is only borrowed — call <c>Clear</c> before the owner destroys
+/// it.</summary>
   TApiResponsePanel = class(TPanel)
   strict private
     FWorkspace: TApiWorkspace;
@@ -169,7 +174,7 @@ type
     property Body: TCodeEditor read FBody;
   end;
 
-  /// <summary>탭 하나.</summary>
+  /// <summary>One tab.</summary>
   TApiPage = class(TPanel)
   strict private
     FWorkspace: TApiWorkspace;
@@ -200,18 +205,18 @@ type
     function Title: string; virtual; abstract;
     function Icon: string; virtual;
     procedure FocusFirst; virtual;
-    /// <summary>보낸다(보내는 중이면 취소).</summary>
+    /// <summary>Sends (cancels if sending).</summary>
     procedure Send; virtual;
     function IsSending: Boolean; virtual;
-    /// <summary>응답이 왔거나 환경이 바뀌었다 — 변수의 값을 다시 본다.</summary>
+    /// <summary>A response arrived or the environment changed — look at the variable values again.</summary>
     procedure ValuesChanged; virtual;
     property Workspace: TApiWorkspace read FWorkspace;
-    /// <summary>탭이 편집하는 항목. 컬렉션과 환경은 <c>nil</c>.</summary>
+    /// <summary>Item the tab edits. <c>nil</c> for collection and environment.</summary>
     property Item: TApiItem read FItem write SetItem;
   end;
   TApiPageClass = class of TApiPage;
 
-  /// <summary>요청 하나.</summary>
+  /// <summary>One request.</summary>
   TApiRequestPage = class(TApiPage)
   strict private
     FMethod: TComboBox;
@@ -268,7 +273,7 @@ type
     procedure Send; override;
     function IsSending: Boolean; override;
     procedure ValuesChanged; override;
-    /// <summary>요청을 다른 형식의 글로. <c>ADone</c> 은 메인 스레드에서 받는다.</summary>
+    /// <summary>The request as text in another format. <c>ADone</c> is received on the main thread.</summary>
     procedure ExportCurl(const ADone: TProc<string>);
     function PascalCode: string;
     property Outcome: TApiOutcome read FOutcome;
@@ -278,7 +283,7 @@ type
     property Query: TApiPairsEditor read FQuery;
   end;
 
-  /// <summary>폴더: 안의 요청이 상속하는 인증.</summary>
+  /// <summary>Folder: authentication inherited by the requests inside.</summary>
   TApiFolderPage = class(TApiPage)
   strict private
     FAuth: TApiAuthPanel;
@@ -292,7 +297,7 @@ type
     procedure Send; override;
   end;
 
-  /// <summary>컬렉션: 변수, 인증, 보내기 옵션.</summary>
+  /// <summary>Collection: variables, authentication, send options.</summary>
   TApiCollectionPage = class(TApiPage)
   strict private
     FTabs: TPageControl;
@@ -321,7 +326,7 @@ type
     property Tabs: TPageControl read FTabs;
   end;
 
-  /// <summary>환경들과 그 변수.</summary>
+  /// <summary>Environments and their variables.</summary>
   TApiEnvironmentPage = class(TApiPage)
   strict private
     FChoice: TComboBox;
@@ -345,7 +350,7 @@ type
     property Variables: TApiPairsEditor read FVariables;
   end;
 
-  /// <summary>폴더나 컬렉션을 차례로 보낸 결과.</summary>
+  /// <summary>Results of sending a folder or collection in turn.</summary>
   TApiRunPage = class(TApiPage)
   strict private
     FBar: TToolBar;
@@ -376,7 +381,8 @@ type
     property Outcomes: TObjectList<TApiOutcome> read FOutcomes;
   end;
 
-/// <summary>IDE 의 다른 탭과 같은 꼴의 탭. IDE 가 나중에 맞추기는 하지만, 그때까지는 새 탭만 다르게 보인다.</summary>
+/// <summary>A tab of the same style as the IDE's other tabs. The IDE does match it later, but until then only a
+/// new tab looks different.</summary>
 function ApiNewTabs(AOwner: TComponent; AParent: TWinControl): TPageControl;
 function ApiSizeText(ABytes: Int64): string;
 function ApiAuthName(AKind: TApiAuthKind): string;

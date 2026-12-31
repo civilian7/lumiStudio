@@ -2,18 +2,18 @@
 {                                                                              }
 {       Delphi network library                                                          }
 {                                                                              }
-{       관측성 — W3C Trace Context (traceparent 파싱/생성/전파)                 }
+{       Observability: W3C Trace Context (traceparent parsing/generation/propagation)                 }
 {                                                                              }
 {******************************************************************************}
 unit Net.Trace;
 
 {
-  W3C Trace Context(https://www.w3.org/TR/trace-context/)의 traceparent 헤더 처리.
+  Handling of the traceparent header of W3C Trace Context (https://www.w3.org/TR/trace-context/).
     traceparent = <version=00>-<trace-id:32hex>-<parent-id:16hex>-<flags:2hex>
 
-  전파 모델: 서버는 수신 traceparent 의 trace-id 를 유지한 채 새 span-id 를 만들어
-  하위 span 을 생성(FromIncoming). 수신 헤더가 없거나 유효하지 않으면 새 루트(NewRoot).
-  span export(OTLP)는 범위 밖 — 컨텍스트 전파/상관에 집중.
+  Propagation model: the server keeps the trace-id of the incoming traceparent and makes a new span-id to create a
+  child span (FromIncoming). If there is no incoming header or it is invalid, a new root (NewRoot).
+  Span export (OTLP) is out of scope: the focus is context propagation/correlation.
 }
 
 interface
@@ -24,25 +24,25 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>W3C trace context(한 span). 다운스트림 호출 시 Traceparent 를 헤더로 전파.</summary>
+  /// <summary>W3C trace context (one span). Propagate Traceparent as a header on downstream calls.</summary>
   TTraceContext = record
-    TraceId: string;    // 32 hex(소문자)
-    ParentId: string;   // 16 hex — 상위(수신) span. 루트면 ''
-    SpanId: string;     // 16 hex — 이 span
+    TraceId: string;    // 32 hex (lower case)
+    ParentId: string;   // 16 hex: the parent (incoming) span. '' if root
+    SpanId: string;     // 16 hex: this span
     Sampled: Boolean;
-    /// <summary>traceparent 문자열 생성("00-trace-span-flags").</summary>
+    /// <summary>Builds the traceparent string ("00-trace-span-flags").</summary>
     function Traceparent: string;
-    /// <summary>유효한 컨텍스트인지(trace/span 길이·hex).</summary>
+    /// <summary>Whether it is a valid context (trace/span length and hex).</summary>
     function IsValid: Boolean;
-    /// <summary>새 루트 컨텍스트(신규 trace-id + span-id).</summary>
+    /// <summary>A new root context (new trace-id + span-id).</summary>
     class function NewRoot(const ASampled: Boolean = True): TTraceContext; static;
-    /// <summary>traceparent 헤더 파싱(실패 시 IsValid=False).</summary>
+    /// <summary>Parses a traceparent header (IsValid=False on failure).</summary>
     class function Parse(const AHeader: string): TTraceContext; static;
-    /// <summary>수신 헤더로부터 하위 span 생성. 유효하면 trace-id 유지+새 span, 아니면 새 루트.</summary>
+    /// <summary>Creates a child span from an incoming header. If valid keeps the trace-id with a new span, otherwise a new root.</summary>
     class function FromIncoming(const AHeader: string): TTraceContext; static;
   end;
 
-/// <summary>ALen 바이트 난수의 소문자 hex(예: 16→32자리). trace/span id 생성용.</summary>
+/// <summary>Lower-case hex of ALen random bytes (e.g. 16→32 digits). For generating trace/span ids.</summary>
 function NewHexId(const AByteLen: Integer): string;
 
 implementation

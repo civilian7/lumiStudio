@@ -6,6 +6,7 @@ uses
   System.Classes;
 
 type
+  /// <summary>Editor setting: where the caret is drawn, shifted from its normal place.</summary>
   TTextEditorCaretOffsets = class(TPersistent)
   strict private
     FLeft: Integer;

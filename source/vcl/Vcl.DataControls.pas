@@ -1,7 +1,7 @@
 ﻿unit Vcl.DataControls;
 
-// TDBEdit — TEdit 에 TDataSource/TDataField 바인딩 추가(VCL TDBEdit 이식).
-// TDBCheckBox — TCheckBox 에 TDataSource/TDataField 바인딩 추가(VCL TDBCheckBox 이식).
+// TDBEdit — adds TDataSource/TDataField binding to TEdit (port of VCL TDBEdit).
+// TDBCheckBox — adds TDataSource/TDataField binding to TCheckBox (port of VCL TDBCheckBox).
 
 interface
 
@@ -36,15 +36,12 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>
-  ///   한 줄 편집기 를 <c>DataSource</c>/<c>DataField</c> 에 묶은 판. 현재 레코드의 값을
-  ///   읽고 쓰며, 편집하면 데이터셋이 <c>Edit</c> 상태로 들어갑니다.
-  /// </summary>
+  /// <summary>A one-line box of a field: set <c>DataSource</c> and <c>DataField</c>; typing puts the dataset in Edit state.</summary>
   [ComponentPlatforms(pfidWindows)]
   TDBEdit = class(TEdit)
   strict private
     FLink: TDBFieldLink;
-    FReverting: Boolean;   // 편집 불가라 화면을 필드 값으로 되돌리는 중(되돌리기가 다시 변경 통지를 낸다)
+    FReverting: Boolean;   // Restoring the screen to the field value because editing is not possible (the restore raises a change notification again)
     procedure ActiveChange(ASender: TObject);
     procedure DataChange(ASender: TObject);
     function  GetDataField: string;
@@ -62,40 +59,42 @@ type
     procedure DoExit; override;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
-    /// <summary>치던 것을 값으로 확정한다(OnExit 없이). <see cref="TControl.FinishEdit"/> 참조.</summary>
+    /// <summary>Commits what was being typed as a value (without OnExit). See
+/// <see cref="TControl.FinishEdit"/>.</summary>
     function FinishEdit: Boolean; override;
-    /// <summary>TFieldDataLink 를 생성하고 DataChange/UpdateData/ActiveChange 이벤트를 연결합니다.</summary>
+    /// <summary>Creates the TFieldDataLink and connects the DataChange/UpdateData/ActiveChange events.</summary>
     constructor Create(AOwner: TComponent); override;
 
-    /// <summary>현재 바인딩된 필드(런타임 전용). DataSource/DataField 가 미설정이거나
-    ///   필드를 찾지 못하면 nil 입니다.</summary>
+    /// <summary>Currently bound field (runtime only). nil if DataSource/DataField are not set or the field is not
+    ///   found.</summary>
     property Field: TField read GetField;
 
     /// <summary>
-    ///   <c>TDataSet</c> 이 아닌 소스(JSON·XML 등)를 직접 붙입니다.
+    ///   Attaches a source other than <c>TDataSet</c> (JSON, XML and so on) directly.
     /// </summary>
-    /// <param name="ABinding">붙일 바인딩. <c>nil</c> 이면 <c>DataSource</c> 경로로 돌아갑니다.</param>
+    /// <param name="ABinding">Binding to attach. <c>nil</c> returns to the <c>DataSource</c> path.</param>
     /// <remarks>
-    ///   지정하면 <c>DataSource</c>/<c>DataField</c> 는 무시됩니다 — 둘을 섞어 쓰지 마십시오.
-    ///   소스가 값 변화를 알리면 화면이 <b>자동으로</b> 갱신됩니다(데이터셋 경로와 같은 동작).
+    ///   When set, <c>DataSource</c>/<c>DataField</c> are ignored — do not mix the two.
+    ///   When the source reports a value change, the screen updates automatically (same behavior as the dataset
+    ///   path).
     /// </remarks>
     procedure BindTo(const ABinding: IFieldBinding);
 
-    /// <summary>외부 소스의 현재 값을 화면에 다시 읽어들입니다.</summary>
+    /// <summary>Reads the external source's current value into the screen again.</summary>
     procedure RefreshBinding;
   published
-    /// <summary>바인딩할 필드명. DataSource 의 데이터셋에서 이 이름의 필드를 찾아 연동합니다.</summary>
+    /// <summary>Field name to bind. Finds the field of this name in the DataSource's dataset and links to it.</summary>
     property DataField: string read GetDataField write SetDataField;
-    /// <summary>바인딩할 TDataSource. 필드 값 조회/편집 반영이 이 데이터소스를 통해 이루어집니다.</summary>
+    /// <summary>TDataSource to bind. Field values are read and edits applied through this data source.</summary>
     property DataSource: TDataSource read GetDataSource write SetDataSource;
-    /// <summary>사용자가 설정한 읽기전용 의도(FDataLink.ReadOnly 에 위임). 실제 편집 가능 여부는
-    ///   여기에 데이터셋/필드의 CanModify 상태까지 결합해 상속 ReadOnly 에 반영된다.</summary>
+    /// <summary>Read-only intent set by the user (delegated to FDataLink.ReadOnly). Actual editability combines this with
+    ///   the CanModify state of the dataset/field into the inherited ReadOnly.</summary>
     property ReadOnly: Boolean read GetReadOnly write SetDbReadOnly default False;
   end;
 
   /// <summary>
-  ///   체크박스 를 <c>DataSource</c>/<c>DataField</c> 에 묶은 판. 현재 레코드의 값을
-  ///   읽고 쓰며, 편집하면 데이터셋이 <c>Edit</c> 상태로 들어갑니다.
+  ///   Check box bound to <c>DataSource</c>/<c>DataField</c>. Reads and writes the current record's value; editing
+  ///   puts the dataset into <c>Edit</c> state.
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
   TDBCheckBox = class(TCustomCheckBox)
@@ -115,48 +114,49 @@ type
     function  IsValueUncheckedStored: Boolean;
   protected
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
-    /// <summary>레코드를 편집 상태로 넣고 바꾼다 — 마우스·스페이스·UIA 가 모두 여기를 지난다.</summary>
+    /// <summary>Puts the record into edit state and changes it — mouse, space and UIA all pass through here.</summary>
     procedure Toggle; override;
-    /// <summary>필드 값을 체크 상태로 옮긴다 — 레코드를 옮기거나 필드가 바뀔 때마다 불린다.</summary>
+    /// <summary>Moves the field value into the check state — called whenever the record moves or the field changes.</summary>
     procedure ShowFieldValue; virtual;
   public
-    /// <summary>TFieldDataLink 를 생성하고 DataChange/UpdateData 이벤트를 연결하며,
-    ///   ValueChecked/ValueUnchecked 기본값을 'True'/'False' 로 초기화합니다.</summary>
+    /// <summary>Creates the TFieldDataLink, connects the DataChange/UpdateData events and initializes the
+    ///   ValueChecked/ValueUnchecked defaults to 'True'/'False'.</summary>
     constructor Create(AOwner: TComponent); override;
 
-    /// <summary>현재 바인딩된 필드(런타임 전용). DataSource/DataField 가 미설정이거나
-    ///   필드를 찾지 못하면 nil 입니다.</summary>
+    /// <summary>Currently bound field (runtime only). nil if DataSource/DataField are not set or the field is not
+    ///   found.</summary>
     property Field: TField read GetField;
 
     /// <summary>
-    ///   <c>TDataSet</c> 이 아닌 소스(JSON·XML 등)를 직접 붙입니다.
+    ///   Attaches a source other than <c>TDataSet</c> (JSON, XML and so on) directly.
     /// </summary>
-    /// <param name="ABinding">붙일 바인딩. <c>nil</c> 이면 <c>DataSource</c> 경로로 돌아갑니다.</param>
+    /// <param name="ABinding">Binding to attach. <c>nil</c> returns to the <c>DataSource</c> path.</param>
     /// <remarks>
-    ///   지정하면 <c>DataSource</c>/<c>DataField</c> 는 무시됩니다 — 둘을 섞어 쓰지 마십시오.
-    ///   소스가 값 변화를 알리면 화면이 <b>자동으로</b> 갱신됩니다(데이터셋 경로와 같은 동작).
+    ///   When set, <c>DataSource</c>/<c>DataField</c> are ignored — do not mix the two.
+    ///   When the source reports a value change, the screen updates automatically (same behavior as the dataset
+    ///   path).
     /// </remarks>
     procedure BindTo(const ABinding: IFieldBinding);
   published
-    /// <summary>바인딩할 필드명. DataSource 의 데이터셋에서 이 이름의 필드를 찾아 연동합니다.</summary>
+    /// <summary>Field name to bind. Finds the field of this name in the DataSource's dataset and links to it.</summary>
     property DataField: string read GetDataField write SetDataField;
-    /// <summary>바인딩할 TDataSource. 체크 상태 조회/편집 반영이 이 데이터소스를 통해 이루어집니다.</summary>
+    /// <summary>TDataSource to bind. The check state is read and edits applied through this data source.</summary>
     property DataSource: TDataSource read GetDataSource write SetDataSource;
-    /// <summary>필드가 ftBoolean 이 아닐 때 '체크됨'으로 간주할 문자열(대소문자 무시, 기본 'True').</summary>
+    /// <summary>String treated as 'checked' when the field is not ftBoolean (case-insensitive, default 'True').</summary>
     property ValueChecked: string read FValueChecked write FValueChecked stored IsValueCheckedStored;
-    /// <summary>필드가 ftBoolean 이 아닐 때 '체크안됨'으로 간주할 문자열(대소문자 무시, 기본 'False').</summary>
+    /// <summary>String treated as 'unchecked' when the field is not ftBoolean (case-insensitive, default 'False').</summary>
     property ValueUnchecked: string read FValueUnchecked write FValueUnchecked stored IsValueUncheckedStored;
   end;
 
   /// <summary>
-  ///   버튼이 붙은 편집기 를 <c>DataSource</c>/<c>DataField</c> 에 묶은 판. 현재 레코드의 값을
-  ///   읽고 쓰며, 편집하면 데이터셋이 <c>Edit</c> 상태로 들어갑니다.
+  ///   Button editor bound to <c>DataSource</c>/<c>DataField</c>. Reads and writes the current record's value;
+  ///   editing puts the dataset into <c>Edit</c> state.
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
   TDBButtonEdit = class(TButtonEdit)
   strict private
     FLink: TDBFieldLink;
-    FReverting: Boolean;   // 편집 불가라 화면을 필드 값으로 되돌리는 중(되돌리기가 다시 변경 통지를 낸다)
+    FReverting: Boolean;   // Restoring the screen to the field value because editing is not possible (the restore raises a change notification again)
     procedure ActiveChange(ASender: TObject);
     procedure DataChange(ASender: TObject);
     function  GetDataField: string;
@@ -174,44 +174,46 @@ type
     procedure DoExit; override;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
-    /// <summary>치던 것을 값으로 확정한다(OnExit 없이). <see cref="TControl.FinishEdit"/> 참조.</summary>
+    /// <summary>Commits what was being typed as a value (without OnExit). See
+/// <see cref="TControl.FinishEdit"/>.</summary>
     function FinishEdit: Boolean; override;
-    /// <summary>TFieldDataLink 를 생성하고 DataChange/UpdateData/ActiveChange 이벤트를 연결합니다.</summary>
+    /// <summary>Creates the TFieldDataLink and connects the DataChange/UpdateData/ActiveChange events.</summary>
     constructor Create(AOwner: TComponent); override;
 
-    /// <summary>현재 바인딩된 필드(런타임 전용). DataSource/DataField 가 미설정이거나
-    ///   필드를 찾지 못하면 nil 입니다.</summary>
+    /// <summary>Currently bound field (runtime only). nil if DataSource/DataField are not set or the field is not
+    ///   found.</summary>
     property Field: TField read GetField;
 
     /// <summary>
-    ///   <c>TDataSet</c> 이 아닌 소스(JSON·XML 등)를 직접 붙입니다.
+    ///   Attaches a source other than <c>TDataSet</c> (JSON, XML and so on) directly.
     /// </summary>
-    /// <param name="ABinding">붙일 바인딩. <c>nil</c> 이면 <c>DataSource</c> 경로로 돌아갑니다.</param>
+    /// <param name="ABinding">Binding to attach. <c>nil</c> returns to the <c>DataSource</c> path.</param>
     /// <remarks>
-    ///   지정하면 <c>DataSource</c>/<c>DataField</c> 는 무시됩니다 — 둘을 섞어 쓰지 마십시오.
-    ///   소스가 값 변화를 알리면 화면이 <b>자동으로</b> 갱신됩니다(데이터셋 경로와 같은 동작).
+    ///   When set, <c>DataSource</c>/<c>DataField</c> are ignored — do not mix the two.
+    ///   When the source reports a value change, the screen updates automatically (same behavior as the dataset
+    ///   path).
     /// </remarks>
     procedure BindTo(const ABinding: IFieldBinding);
   published
-    /// <summary>바인딩할 필드명. DataSource 의 데이터셋에서 이 이름의 필드를 찾아 연동합니다.</summary>
+    /// <summary>Field name to bind. Finds the field of this name in the DataSource's dataset and links to it.</summary>
     property DataField: string read GetDataField write SetDataField;
-    /// <summary>바인딩할 TDataSource. 필드 값 조회/편집 반영이 이 데이터소스를 통해 이루어집니다.</summary>
+    /// <summary>TDataSource to bind. Field values are read and edits applied through this data source.</summary>
     property DataSource: TDataSource read GetDataSource write SetDataSource;
-    /// <summary>사용자가 설정한 읽기전용 의도(FDataLink.ReadOnly 에 위임). 실제 편집 가능 여부는
-    ///   여기에 데이터셋/필드의 CanModify 상태까지 결합해 상속 ReadOnly 에 반영된다.</summary>
+    /// <summary>Read-only intent set by the user (delegated to FDataLink.ReadOnly). Actual editability combines this with
+    ///   the CanModify state of the dataset/field into the inherited ReadOnly.</summary>
     property ReadOnly: Boolean read GetReadOnly write SetDbReadOnly default False;
   end;
 
   /// <summary>
-  ///   스핀 편집기 를 <c>DataSource</c>/<c>DataField</c> 에 묶은 판. 현재 레코드의 값을
-  ///   읽고 쓰며, 편집하면 데이터셋이 <c>Edit</c> 상태로 들어갑니다.
+  ///   Spin editor bound to <c>DataSource</c>/<c>DataField</c>. Reads and writes the current record's value; editing
+  ///   puts the dataset into <c>Edit</c> state.
   /// </summary>
-  /// <remarks><c>Min</c>·<c>Max</c> 는 정한 쪽만 값을 막습니다. 정하지 않거나 둘을 같은 수로 정하면 범위가 없습니다.</remarks>
+  /// <remarks><c>Min</c>·<c>Max</c> block values only on the side that is set. If not set, or both set to the same number, there is no range.</remarks>
   [ComponentPlatforms(pfidWindows)]
   TDBSpinEdit = class(TSpinEdit)
   strict private
     FLink: TDBFieldLink;
-    FReverting: Boolean;   // 편집 불가라 화면을 필드 값으로 되돌리는 중(되돌리기가 다시 변경 통지를 낸다)
+    FReverting: Boolean;   // Restoring the screen to the field value because editing is not possible (the restore raises a change notification again)
     FUserOnChange: TNotifyEvent;
     procedure ActiveChange(ASender: TObject);
     procedure BeginChange;
@@ -230,59 +232,61 @@ type
   protected
     procedure DoChange; override;
     procedure DoExit; override;
-    { 정하지 않은 쪽의 0 으로 레코드의 값을 자르지 않는다 }
+    { The record's value is not cut by the 0 of a side that was not set }
     function  HasDefaultLimits: Boolean; override;
     procedure FinishInput; override;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
-    /// <summary>치던 것을 값으로 확정한다(OnExit 없이). <see cref="TControl.FinishEdit"/> 참조.</summary>
+    /// <summary>Commits what was being typed as a value (without OnExit). See
+/// <see cref="TControl.FinishEdit"/>.</summary>
     function FinishEdit: Boolean; override;
-    /// <summary>TFieldDataLink 를 생성하고 DataChange/UpdateData/ActiveChange 이벤트를 연결하며,
-    ///   실제 값이 바뀌는 시점(SetValue 호출 시)에 DB 반영이 이루어지도록 상속받은 OnChange 알림
-    ///   지점을 내부 핸들러로 가로챕니다. 사용자가 지정한 OnChange 는 별도로 보관되어 계속 호출됩니다.</summary>
+    /// <summary>Creates the TFieldDataLink, connects the DataChange/UpdateData/ActiveChange events and intercepts the
+    ///   inherited OnChange notification point with an internal handler so that the DB update happens when the value
+    ///   actually changes (on the SetValue call). The OnChange set by the user is kept separately and still
+    ///   called.</summary>
     constructor Create(AOwner: TComponent); override;
 
-    /// <summary>현재 바인딩된 필드(런타임 전용). DataSource/DataField 가 미설정이거나
-    ///   필드를 찾지 못하면 nil 입니다.</summary>
+    /// <summary>Currently bound field (runtime only). nil if DataSource/DataField are not set or the field is not
+    ///   found.</summary>
     property Field: TField read GetField;
 
     /// <summary>
-    ///   <c>TDataSet</c> 이 아닌 소스(JSON·XML 등)를 직접 붙입니다.
+    ///   Attaches a source other than <c>TDataSet</c> (JSON, XML and so on) directly.
     /// </summary>
-    /// <param name="ABinding">붙일 바인딩. <c>nil</c> 이면 <c>DataSource</c> 경로로 돌아갑니다.</param>
+    /// <param name="ABinding">Binding to attach. <c>nil</c> returns to the <c>DataSource</c> path.</param>
     /// <remarks>
-    ///   지정하면 <c>DataSource</c>/<c>DataField</c> 는 무시됩니다 — 둘을 섞어 쓰지 마십시오.
-    ///   소스가 값 변화를 알리면 화면이 <b>자동으로</b> 갱신됩니다(데이터셋 경로와 같은 동작).
+    ///   When set, <c>DataSource</c>/<c>DataField</c> are ignored — do not mix the two.
+    ///   When the source reports a value change, the screen updates automatically (same behavior as the dataset
+    ///   path).
     /// </remarks>
     procedure BindTo(const ABinding: IFieldBinding);
   published
-    /// <summary>바인딩할 필드명. DataSource 의 데이터셋에서 이 이름의 필드를 찾아 연동합니다.</summary>
+    /// <summary>Field name to bind. Finds the field of this name in the DataSource's dataset and links to it.</summary>
     property DataField: string read GetDataField write SetDataField;
-    /// <summary>바인딩할 TDataSource. 필드 값 조회/편집 반영이 이 데이터소스를 통해 이루어집니다.</summary>
+    /// <summary>TDataSource to bind. Field values are read and edits applied through this data source.</summary>
     property DataSource: TDataSource read GetDataSource write SetDataSource;
-    /// <summary>값이 실제로 바뀔 때(SetValue 호출 시) 발생합니다. DB 반영이 먼저 이루어진 뒤 호출됩니다.
-    ///   주의: 이 인터셉션은 정적 타입 기준으로 동작합니다 — 이 인스턴스를 TSpinEdit/TCustomEdit
-    ///   타입의 변수·파라미터로 참조해 OnChange 를 대입하면 조상의 FOnChange 필드에 직접 쓰여
-    ///   DB 반영과 사용자 핸들러 호출이 모두 조용히 끊깁니다. 항상 TDBSpinEdit 타입으로
-    ///   참조하십시오.</summary>
+    /// <summary>Fired when the value actually changes (on the SetValue call). Called after the DB update is done first.
+    ///   Warning: this interception works by static type — if you reference this instance through a variable or
+    ///   parameter of type TSpinEdit/TCustomEdit and assign OnChange, it writes directly into the ancestor's
+    ///   FOnChange field, silently cutting both the DB update and the user handler call. Always reference it as
+    ///   type TDBSpinEdit.</summary>
     property OnChange: TNotifyEvent read FUserOnChange write FUserOnChange;
-    /// <summary>사용자가 설정한 읽기전용 의도(FDataLink.ReadOnly 에 위임). 실제 편집 가능 여부는
-    ///   여기에 데이터셋/필드의 CanModify 상태까지 결합해 상속 ReadOnly 에 반영된다.</summary>
+    /// <summary>Read-only intent set by the user (delegated to FDataLink.ReadOnly). Actual editability combines this with
+    ///   the CanModify state of the dataset/field into the inherited ReadOnly.</summary>
     property ReadOnly: Boolean read GetReadOnly write SetDbReadOnly default False;
   end;
 
   /// <summary>
-  ///   필드 값을 읽기 전용으로 표시하는 라벨. VCL <c>TDBText</c> 에 대응합니다.
+  ///   Label that shows a field value read-only. Corresponds to VCL <c>TDBText</c>.
   /// </summary>
   /// <remarks>
-  ///   주의: <b>이름이 <c>TDBLabel</c> 이 아닌 이유</b> — 이 유닛의 DB 컨트롤은 조상 이름이 아니라
-  ///   <b>VCL DB 컨트롤과의 1:1 대응</b>으로 이름을 정한다(<c>TDBEdit</c>→<c>TDBEdit</c>,
-  ///   <c>TDBMemo</c>→<c>TDBMemo</c> …). VCL 이 <c>TLabel</c> 의 DB 판을 <c>TDBLabel</c> 이
-  ///   아니라 <c>TDBText</c> 로 지었기 때문에 여기서도 <c>Text</c> 다.
-  ///   <para>조상 이름을 따르는 규칙으로 보면 라벨 계열(<c>TLabel</c>·<c>TLinkLabel</c>)에서
-  ///   혼자 <c>*Label</c> 이 아니라 튀어 보이는데, 그 축으로 바꾸면 <see cref="TDBRadioGroup"/>
-  ///   까지 함께 어긋난다 — 20종 중 19종이 이미 VCL 대응을 따르고 있어 <b>바꾸는 쪽이 오히려
-  ///   일관성을 깬다</b>.</para>
+  ///   Warning: why the name is not <c>TDBLabel</c> — DB controls in this unit are named not by ancestor name but by
+  ///   one-to-one correspondence with VCL DB controls (<c>TDBEdit</c>→<c>TDBEdit</c>,
+  ///   <c>TDBMemo</c>→<c>TDBMemo</c> …). VCL named the DB version of <c>TLabel</c> <c>TDBText</c>, not
+  ///   <c>TDBLabel</c>, so it is <c>Text</c> here too.
+  ///   <para>By an ancestor-name rule it stands out as the only non-<c>*Label</c> in the label family
+  ///   (<c>TLabel</c>, <c>TLinkLabel</c>), but switching to that axis would also break <see cref="TDBRadioGroup"/>
+  ///   — 19 of the 20 already follow the VCL correspondence, so changing would break consistency instead.</para>
   /// </remarks>
   [ComponentPlatforms(pfidWindows)]
   TDBText = class(TCustomLabel)
@@ -297,38 +301,38 @@ type
   protected
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
-    /// <summary>TFieldDataLink 를 생성하고 DataChange 이벤트를 연결합니다.</summary>
+    /// <summary>Creates the TFieldDataLink and connects the DataChange event.</summary>
     constructor Create(AOwner: TComponent); override;
 
-    /// <summary>현재 바인딩된 필드(런타임 전용). DataSource/DataField 가 미설정이거나
-    ///   필드를 찾지 못하면 nil 입니다.</summary>
+    /// <summary>Currently bound field (runtime only). nil if DataSource/DataField are not set or the field is not
+    ///   found.</summary>
     property Field: TField read GetField;
 
     /// <summary>
-    ///   <c>TDataSet</c> 이 아닌 소스(JSON·XML 등)를 직접 붙입니다.
+    ///   Attaches a source other than <c>TDataSet</c> (JSON, XML and so on) directly.
     /// </summary>
-    /// <param name="ABinding">붙일 바인딩. <c>nil</c> 이면 <c>DataSource</c> 경로로 돌아갑니다.</param>
-    /// <remarks>표시 전용이므로 값을 쓰지 않습니다. 소스가 통지하면 자동으로 갱신됩니다.</remarks>
+    /// <param name="ABinding">Binding to attach. <c>nil</c> returns to the <c>DataSource</c> path.</param>
+    /// <remarks>Display only, so no value is written. It updates automatically when the source notifies.</remarks>
     procedure BindTo(const ABinding: IFieldBinding);
   published
-    /// <summary>바인딩할 필드명. DataSource 의 데이터셋에서 이 이름의 필드를 찾아 Caption 에 표시합니다.</summary>
+    /// <summary>Field name to bind. Finds the field of this name in the DataSource's dataset and shows it in Caption.</summary>
     property DataField: string read GetDataField write SetDataField;
-    /// <summary>바인딩할 TDataSource. 읽기전용 표시이므로 편집 반영은 없습니다.</summary>
+    /// <summary>TDataSource to bind. It is a read-only display, so no edits are applied.</summary>
     property DataSource: TDataSource read GetDataSource write SetDataSource;
   end;
 
   /// <summary>
-  ///   날짜·시각 선택기 를 <c>DataSource</c>/<c>DataField</c> 에 묶은 판. 현재 레코드의 값을
-  ///   읽고 쓰며, 편집하면 데이터셋이 <c>Edit</c> 상태로 들어갑니다.
+  ///   Date/time picker bound to <c>DataSource</c>/<c>DataField</c>. Reads and writes the current record's value;
+  ///   editing puts the dataset into <c>Edit</c> state.
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
   TDBDateTimePicker = class(TDateTimePicker)
   public
-    /// <summary>친 것을 값으로 확정하고 필드에 넣는다(<c>Post</c> 하지 않는다).</summary>
+    /// <summary>Commits what was typed as the value and puts it into the field (does not <c>Post</c>).</summary>
     function  FinishEdit: Boolean; override;
   strict private
     FLink: TDBFieldLink;
-    FReverting: Boolean;   // 편집 불가라 화면을 필드 값으로 되돌리는 중(되돌리기가 다시 변경 통지를 낸다)
+    FReverting: Boolean;   // Restoring the screen to the field value because editing is not possible (the restore raises a change notification again)
     procedure ActiveChange(ASender: TObject);
     procedure DataChange(ASender: TObject);
     function  GetDataField: string;
@@ -346,50 +350,51 @@ type
     procedure DoExit; override;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
-    /// <summary>TFieldDataLink 를 생성하고 DataChange/UpdateData/ActiveChange 이벤트를 연결합니다.</summary>
+    /// <summary>Creates the TFieldDataLink and connects the DataChange/UpdateData/ActiveChange events.</summary>
     constructor Create(AOwner: TComponent); override;
 
-    /// <summary>현재 바인딩된 필드(런타임 전용). DataSource/DataField 가 미설정이거나
-    ///   필드를 찾지 못하면 nil 입니다.</summary>
+    /// <summary>Currently bound field (runtime only). nil if DataSource/DataField are not set or the field is not
+    ///   found.</summary>
     property Field: TField read GetField;
 
     /// <summary>
-    ///   <c>TDataSet</c> 이 아닌 소스(JSON·XML 등)를 직접 붙입니다.
+    ///   Attaches a source other than <c>TDataSet</c> (JSON, XML and so on) directly.
     /// </summary>
-    /// <param name="ABinding">붙일 바인딩. <c>nil</c> 이면 <c>DataSource</c> 경로로 돌아갑니다.</param>
+    /// <param name="ABinding">Binding to attach. <c>nil</c> returns to the <c>DataSource</c> path.</param>
     /// <remarks>
-    ///   지정하면 <c>DataSource</c>/<c>DataField</c> 는 무시됩니다 — 둘을 섞어 쓰지 마십시오.
-    ///   소스가 값 변화를 알리면 화면이 <b>자동으로</b> 갱신됩니다(데이터셋 경로와 같은 동작).
+    ///   When set, <c>DataSource</c>/<c>DataField</c> are ignored — do not mix the two.
+    ///   When the source reports a value change, the screen updates automatically (same behavior as the dataset
+    ///   path).
     /// </remarks>
     procedure BindTo(const ABinding: IFieldBinding);
   published
-    /// <summary>바인딩할 필드명. DataSource 의 데이터셋에서 이 이름의 필드를 찾아 연동합니다.</summary>
+    /// <summary>Field name to bind. Finds the field of this name in the DataSource's dataset and links to it.</summary>
     property DataField: string read GetDataField write SetDataField;
-    /// <summary>바인딩할 TDataSource. 필드 값 조회/편집 반영이 이 데이터소스를 통해 이루어집니다.</summary>
+    /// <summary>TDataSource to bind. Field values are read and edits applied through this data source.</summary>
     property DataSource: TDataSource read GetDataSource write SetDataSource;
-    /// <summary>사용자가 설정한 읽기전용 의도(FDataLink.ReadOnly 에 위임). 실제 편집 가능 여부는
-    ///   여기에 데이터셋/필드의 CanModify 상태까지 결합해 상속 ReadOnly 에 반영된다.</summary>
+    /// <summary>Read-only intent set by the user (delegated to FDataLink.ReadOnly). Actual editability combines this with
+    ///   the CanModify state of the dataset/field into the inherited ReadOnly.</summary>
     property ReadOnly: Boolean read GetReadOnly write SetDbReadOnly default False;
-    /// <summary>Delete 로 값을 비울 수 있는지. 기본 True — 필드의 NULL 을 「값 없음」으로 보인다.</summary>
+    /// <summary>Whether Delete can clear the value. Default True — shows the field's NULL as "no value".</summary>
     property AllowEmpty default True;
   protected
-    /// <summary>필드에 묶여 있으면 쓰지 않는다 — 값은 필드에서 온다.</summary>
-    /// <returns>쓸 것이면 True.</returns>
+    /// <summary>Not written when bound to a field — the value comes from the field.</summary>
+    /// <returns>True if it should be written.</returns>
     function  IsDateTimeStored: Boolean; override;
-    /// <summary>필드에 묶여 있으면 쓰지 않는다 — 꺼짐은 필드가 NULL 이라는 뜻이다.</summary>
-    /// <returns>쓸 것이면 True.</returns>
+    /// <summary>Not written when bound to a field — off means the field is NULL.</summary>
+    /// <returns>True if it should be written.</returns>
     function  IsCheckedStored: Boolean; override;
   end;
 
   /// <summary>
-  ///   여러 줄 편집기 를 <c>DataSource</c>/<c>DataField</c> 에 묶은 판. 현재 레코드의 값을
-  ///   읽고 쓰며, 편집하면 데이터셋이 <c>Edit</c> 상태로 들어갑니다.
+  ///   Multi-line editor bound to <c>DataSource</c>/<c>DataField</c>. Reads and writes the current record's value;
+  ///   editing puts the dataset into <c>Edit</c> state.
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
   TDBMemo = class(TCustomMemo)
   strict private
     FLink: TDBFieldLink;
-    FReverting: Boolean;   // 편집 불가라 화면을 필드 값으로 되돌리는 중(되돌리기가 다시 변경 통지를 낸다)
+    FReverting: Boolean;   // Restoring the screen to the field value because editing is not possible (the restore raises a change notification again)
     FUpdatingFromField: Boolean;
     procedure ActiveChange(ASender: TObject);
     procedure DataChange(ASender: TObject);
@@ -407,43 +412,45 @@ type
     procedure DoExit; override;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
-    /// <summary>치던 것을 값으로 확정한다(OnExit 없이). <see cref="TControl.FinishEdit"/> 참조.</summary>
+    /// <summary>Commits what was being typed as a value (without OnExit). See
+/// <see cref="TControl.FinishEdit"/>.</summary>
     function FinishEdit: Boolean; override;
-    /// <summary>TFieldDataLink 를 생성하고 DataChange/UpdateData/ActiveChange 이벤트를 연결합니다.</summary>
+    /// <summary>Creates the TFieldDataLink and connects the DataChange/UpdateData/ActiveChange events.</summary>
     constructor Create(AOwner: TComponent); override;
 
-    /// <summary>현재 바인딩된 필드(런타임 전용). DataSource/DataField 가 미설정이거나
-    ///   필드를 찾지 못하면 nil 입니다.</summary>
+    /// <summary>Currently bound field (runtime only). nil if DataSource/DataField are not set or the field is not
+    ///   found.</summary>
     property Field: TField read GetField;
 
     /// <summary>
-    ///   <c>TDataSet</c> 이 아닌 소스(JSON·XML 등)를 직접 붙입니다.
+    ///   Attaches a source other than <c>TDataSet</c> (JSON, XML and so on) directly.
     /// </summary>
-    /// <param name="ABinding">붙일 바인딩. <c>nil</c> 이면 <c>DataSource</c> 경로로 돌아갑니다.</param>
+    /// <param name="ABinding">Binding to attach. <c>nil</c> returns to the <c>DataSource</c> path.</param>
     /// <remarks>
-    ///   지정하면 <c>DataSource</c>/<c>DataField</c> 는 무시됩니다 — 둘을 섞어 쓰지 마십시오.
-    ///   소스가 값 변화를 알리면 화면이 <b>자동으로</b> 갱신됩니다(데이터셋 경로와 같은 동작).
+    ///   When set, <c>DataSource</c>/<c>DataField</c> are ignored — do not mix the two.
+    ///   When the source reports a value change, the screen updates automatically (same behavior as the dataset
+    ///   path).
     /// </remarks>
     procedure BindTo(const ABinding: IFieldBinding);
   published
-    /// <summary>바인딩할 필드명. DataSource 의 데이터셋에서 이 이름의 필드를 찾아 연동합니다.</summary>
+    /// <summary>Field name to bind. Finds the field of this name in the DataSource's dataset and links to it.</summary>
     property DataField: string read GetDataField write SetDataField;
-    /// <summary>바인딩할 TDataSource. 필드 값 조회/편집 반영이 이 데이터소스를 통해 이루어집니다.</summary>
+    /// <summary>TDataSource to bind. Field values are read and edits applied through this data source.</summary>
     property DataSource: TDataSource read GetDataSource write SetDataSource;
-    /// <summary>사용자가 설정한 읽기전용 의도(FDataLink.ReadOnly 에 위임). 실제 편집 가능 여부는
-    ///   여기에 데이터셋/필드의 CanModify 상태까지 결합해 상속 ReadOnly 에 반영된다.</summary>
+    /// <summary>Read-only intent set by the user (delegated to FDataLink.ReadOnly). Actual editability combines this with
+    ///   the CanModify state of the dataset/field into the inherited ReadOnly.</summary>
     property ReadOnly: Boolean read GetReadOnly write SetDbReadOnly default False;
   end;
 
   /// <summary>
-  ///   콤보 상자 를 <c>DataSource</c>/<c>DataField</c> 에 묶은 판. 현재 레코드의 값을
-  ///   읽고 쓰며, 편집하면 데이터셋이 <c>Edit</c> 상태로 들어갑니다.
+  ///   Combo box bound to <c>DataSource</c>/<c>DataField</c>. Reads and writes the current record's value; editing
+  ///   puts the dataset into <c>Edit</c> state.
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
   TDBComboBox = class(TCustomComboBox)
   strict private
     FLink: TDBFieldLink;
-    FReverting: Boolean;   // 편집 불가라 화면을 필드 값으로 되돌리는 중(되돌리기가 다시 변경 통지를 낸다)
+    FReverting: Boolean;   // Restoring the screen to the field value because editing is not possible (the restore raises a change notification again)
     FUpdatingFromField: Boolean;
     FUserOnChange: TComboChangeEvent;
     procedure DataChange(ASender: TObject);
@@ -460,30 +467,31 @@ type
     procedure MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
-    /// <summary>TFieldDataLink 를 생성하고 DataChange/UpdateData 이벤트를 연결하며,
-    ///   상속받은 OnChange 알림 지점을 내부 핸들러로 가로챕니다. 사용자가 지정한 OnChange 는
-    ///   별도로 보관되어 계속 호출됩니다.</summary>
+    /// <summary>Creates the TFieldDataLink, connects the DataChange/UpdateData events and intercepts the inherited
+    ///   OnChange notification point with an internal handler. The OnChange set by the user is kept separately and
+    ///   still called.</summary>
     constructor Create(AOwner: TComponent); override;
 
-    /// <summary>현재 바인딩된 필드(런타임 전용). DataSource/DataField 가 미설정이거나
-    ///   필드를 찾지 못하면 nil 입니다.</summary>
+    /// <summary>Currently bound field (runtime only). nil if DataSource/DataField are not set or the field is not
+    ///   found.</summary>
     property Field: TField read GetField;
 
     /// <summary>
-    ///   <c>TDataSet</c> 이 아닌 소스(JSON·XML 등)를 직접 붙입니다.
+    ///   Attaches a source other than <c>TDataSet</c> (JSON, XML and so on) directly.
     /// </summary>
-    /// <param name="ABinding">붙일 바인딩. <c>nil</c> 이면 <c>DataSource</c> 경로로 돌아갑니다.</param>
+    /// <param name="ABinding">Binding to attach. <c>nil</c> returns to the <c>DataSource</c> path.</param>
     /// <remarks>
-    ///   지정하면 <c>DataSource</c>/<c>DataField</c> 는 무시됩니다 — 둘을 섞어 쓰지 마십시오.
-    ///   소스가 값 변화를 알리면 화면이 <b>자동으로</b> 갱신됩니다(데이터셋 경로와 같은 동작).
+    ///   When set, <c>DataSource</c>/<c>DataField</c> are ignored — do not mix the two.
+    ///   When the source reports a value change, the screen updates automatically (same behavior as the dataset
+    ///   path).
     /// </remarks>
     procedure BindTo(const ABinding: IFieldBinding);
   published
-    /// <summary>바인딩할 필드명. DataSource 의 데이터셋에서 이 이름의 필드를 찾아 연동합니다.</summary>
+    /// <summary>Field name to bind. Finds the field of this name in the DataSource's dataset and links to it.</summary>
     property DataField: string read GetDataField write SetDataField;
-    /// <summary>바인딩할 TDataSource. Value(저장값) 조회/편집 반영이 이 데이터소스를 통해 이루어집니다.</summary>
+    /// <summary>TDataSource to bind. Value (stored value) is read and edits applied through this data source.</summary>
     property DataSource: TDataSource read GetDataSource write SetDataSource;
-    /// <summary>선택이 실제로 바뀔 때 발생합니다. DB 반영이 먼저 이루어진 뒤 호출됩니다.</summary>
+    /// <summary>Fired when the selection actually changes. Called after the DB update is done first.</summary>
     property OnChange: TComboChangeEvent read FUserOnChange write FUserOnChange;
     property OnPaintItem;
     property OnDrawItem;
@@ -491,17 +499,17 @@ type
   end;
 
   /// <summary>
-  ///   필드 값을 라디오 항목으로 고르는 그룹. VCL <c>TDBRadioGroup</c> 에 대응합니다.
+  ///   Group that picks a field value with radio items. Corresponds to VCL <c>TDBRadioGroup</c>.
   /// </summary>
   /// <remarks>
-  ///   주의: 조상은 <c>TRadioButtonGroup</c> 인데 이름은 <c>TDBRadioGroup</c> 이다 —
-  ///   <see cref="TDBText"/> 와 같은 이유로 <b>VCL 대응 이름</b>을 따른다.
+  ///   Warning: the ancestor is <c>TRadioButtonGroup</c> but the name is <c>TDBRadioGroup</c> — it follows the VCL
+  ///   counterpart name for the same reason as <see cref="TDBText"/>.
   /// </remarks>
   [ComponentPlatforms(pfidWindows)]
   TDBRadioGroup = class(TRadioButtonGroup)
   strict private
     FLink: TDBFieldLink;
-    FReverting: Boolean;   // 편집 불가라 화면을 필드 값으로 되돌리는 중(되돌리기가 다시 변경 통지를 낸다)
+    FReverting: Boolean;   // Restoring the screen to the field value because editing is not possible (the restore raises a change notification again)
     FUserOnChange: TNotifyEvent;
     procedure DataChange(ASender: TObject);
     function  GetDataField: string;
@@ -515,42 +523,43 @@ type
     procedure ItemsChanged(Sender: TObject; AItem: TCollectionItem); override;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
-    /// <summary>TFieldDataLink 를 생성하고 DataChange/UpdateData 이벤트를 연결하며,
-    ///   상속받은 OnChange 알림 지점을 내부 핸들러로 가로챕니다. 사용자가 지정한 OnChange 는
-    ///   별도로 보관되어 계속 호출됩니다.</summary>
+    /// <summary>Creates the TFieldDataLink, connects the DataChange/UpdateData events and intercepts the inherited
+    ///   OnChange notification point with an internal handler. The OnChange set by the user is kept separately and
+    ///   still called.</summary>
     constructor Create(AOwner: TComponent); override;
 
-    /// <summary>현재 바인딩된 필드(런타임 전용). DataSource/DataField 가 미설정이거나
-    ///   필드를 찾지 못하면 nil 입니다.</summary>
+    /// <summary>Currently bound field (runtime only). nil if DataSource/DataField are not set or the field is not
+    ///   found.</summary>
     property Field: TField read GetField;
 
     /// <summary>
-    ///   <c>TDataSet</c> 이 아닌 소스(JSON·XML 등)를 직접 붙입니다.
+    ///   Attaches a source other than <c>TDataSet</c> (JSON, XML and so on) directly.
     /// </summary>
-    /// <param name="ABinding">붙일 바인딩. <c>nil</c> 이면 <c>DataSource</c> 경로로 돌아갑니다.</param>
+    /// <param name="ABinding">Binding to attach. <c>nil</c> returns to the <c>DataSource</c> path.</param>
     /// <remarks>
-    ///   지정하면 <c>DataSource</c>/<c>DataField</c> 는 무시됩니다 — 둘을 섞어 쓰지 마십시오.
-    ///   소스가 값 변화를 알리면 화면이 <b>자동으로</b> 갱신됩니다(데이터셋 경로와 같은 동작).
+    ///   When set, <c>DataSource</c>/<c>DataField</c> are ignored — do not mix the two.
+    ///   When the source reports a value change, the screen updates automatically (same behavior as the dataset
+    ///   path).
     /// </remarks>
     procedure BindTo(const ABinding: IFieldBinding);
   published
-    /// <summary>바인딩할 필드명. DataSource 의 데이터셋에서 이 이름의 필드를 찾아 연동합니다.</summary>
+    /// <summary>Field name to bind. Finds the field of this name in the DataSource's dataset and links to it.</summary>
     property DataField: string read GetDataField write SetDataField;
-    /// <summary>바인딩할 TDataSource. Value(저장값) 조회/편집 반영이 이 데이터소스를 통해 이루어집니다.</summary>
+    /// <summary>TDataSource to bind. Value (stored value) is read and edits applied through this data source.</summary>
     property DataSource: TDataSource read GetDataSource write SetDataSource;
-    /// <summary>선택이 바뀔 때 발생합니다. DB 반영이 먼저 이루어진 뒤 호출됩니다.</summary>
+    /// <summary>Fired when the selection changes. Called after the DB update is done first.</summary>
     property OnChange: TNotifyEvent read FUserOnChange write FUserOnChange;
   end;
 
   /// <summary>
-  ///   목록 상자 를 <c>DataSource</c>/<c>DataField</c> 에 묶은 판. 현재 레코드의 값을
-  ///   읽고 쓰며, 편집하면 데이터셋이 <c>Edit</c> 상태로 들어갑니다.
+  ///   List box bound to <c>DataSource</c>/<c>DataField</c>. Reads and writes the current record's value; editing
+  ///   puts the dataset into <c>Edit</c> state.
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
   TDBListBox = class(TCustomListBox)
   strict private
     FLink: TDBFieldLink;
-    FReverting: Boolean;   // 편집 불가라 화면을 필드 값으로 되돌리는 중(되돌리기가 다시 변경 통지를 낸다)
+    FReverting: Boolean;   // Restoring the screen to the field value because editing is not possible (the restore raises a change notification again)
     procedure DataChange(ASender: TObject);
     function  GetDataField: string;
     function  GetDataSource: TDataSource;
@@ -559,41 +568,42 @@ type
     procedure SetDataSource(AValue: TDataSource);
     procedure UpdateData(ASender: TObject);
   protected
-    { 주의: 가로채기를 <b>이벤트 대입</b>으로 하지 않는다 — 그러면 사용자가 쓸 OnSelect 슬롯을
-      컴포넌트가 차지해 버린다. 가상 디스패처를 재정의해 DB 반영을 먼저 하고 넘긴다. }
+    { Warning: interception is not done by assigning an event — the component would then occupy the OnSelect slot the
+      user will use. The virtual dispatcher is overridden to apply to the DB first and then pass it on. }
     procedure DoSelect(AIndex: Integer); override;
     procedure ItemsReloaded; override;
     procedure KeyDown(var AKey: Word; AShift: TShiftState); override;
     procedure MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
-    /// <summary>TFieldDataLink 를 생성하고 DataChange/UpdateData 이벤트를 연결합니다.</summary>
+    /// <summary>Creates the TFieldDataLink and connects the DataChange/UpdateData events.</summary>
     constructor Create(AOwner: TComponent); override;
 
-    /// <summary>현재 바인딩된 필드(런타임 전용). DataSource/DataField 가 미설정이거나
-    ///   필드를 찾지 못하면 nil 입니다.</summary>
+    /// <summary>Currently bound field (runtime only). nil if DataSource/DataField are not set or the field is not
+    ///   found.</summary>
     property Field: TField read GetField;
 
     /// <summary>
-    ///   <c>TDataSet</c> 이 아닌 소스(JSON·XML 등)를 직접 붙입니다.
+    ///   Attaches a source other than <c>TDataSet</c> (JSON, XML and so on) directly.
     /// </summary>
-    /// <param name="ABinding">붙일 바인딩. <c>nil</c> 이면 <c>DataSource</c> 경로로 돌아갑니다.</param>
+    /// <param name="ABinding">Binding to attach. <c>nil</c> returns to the <c>DataSource</c> path.</param>
     /// <remarks>
-    ///   지정하면 <c>DataSource</c>/<c>DataField</c> 는 무시됩니다 — 둘을 섞어 쓰지 마십시오.
-    ///   소스가 값 변화를 알리면 화면이 <b>자동으로</b> 갱신됩니다(데이터셋 경로와 같은 동작).
+    ///   When set, <c>DataSource</c>/<c>DataField</c> are ignored — do not mix the two.
+    ///   When the source reports a value change, the screen updates automatically (same behavior as the dataset
+    ///   path).
     /// </remarks>
     procedure BindTo(const ABinding: IFieldBinding);
   published
-    /// <summary>바인딩할 필드명. DataSource 의 데이터셋에서 이 이름의 필드를 찾아 연동합니다.</summary>
+    /// <summary>Field name to bind. Finds the field of this name in the DataSource's dataset and links to it.</summary>
     property DataField: string read GetDataField write SetDataField;
-    /// <summary>바인딩할 TDataSource. Value(저장값) 조회/편집 반영이 이 데이터소스를 통해 이루어집니다.</summary>
+    /// <summary>TDataSource to bind. Value (stored value) is read and edits applied through this data source.</summary>
     property DataSource: TDataSource read GetDataSource write SetDataSource;
   end;
 
-  /// <summary>TImageBox 에 TDataSource/TDataField 바인딩을 추가한 이미지 컨트롤(VCL TDBImage 이식).
-  ///   BLOB(그래픽) 필드의 바이트를 읽어 표시하고, 불러오기(LoadFromFile/Execute/더블클릭)로 새 이미지를
-  ///   지정하면 데이터셋을 편집 모드로 전환해 필드에 기록합니다. 데이터셋이 편집 불가(CanModify=False)이면
-  ///   대화형 불러오기가 자동으로 막힙니다.</summary>
+  /// <summary>Image control adding TDataSource/TDataField binding to TImageBox (port of VCL TDBImage).
+  ///   Reads and shows the bytes of a BLOB (graphic) field; when a new image is given by loading
+  ///   (LoadFromFile/Execute/double-click), it puts the dataset into edit mode and writes it to the field. If the
+  ///   dataset cannot be edited (CanModify=False), interactive loading is blocked automatically.</summary>
   [ComponentPlatforms(pfidWindows)]
   TDBImage = class(TImageBox)
   strict private
@@ -611,32 +621,33 @@ type
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
     procedure SetImageData(const ABytes: TBytes); override;
   public
-    /// <summary>TFieldDataLink 를 생성하고 DataChange/UpdateData/ActiveChange 이벤트를 연결합니다.</summary>
+    /// <summary>Creates the TFieldDataLink and connects the DataChange/UpdateData/ActiveChange events.</summary>
     constructor Create(AOwner: TComponent); override;
 
-    /// <summary>현재 바인딩된 필드(런타임 전용). DataSource/DataField 가 미설정이거나
-    ///   필드를 찾지 못하면 nil 입니다.</summary>
+    /// <summary>Currently bound field (runtime only). nil if DataSource/DataField are not set or the field is not
+    ///   found.</summary>
     property Field: TField read GetField;
 
     /// <summary>
-    ///   <c>TDataSet</c> 이 아닌 소스(JSON·XML 등)를 직접 붙입니다.
+    ///   Attaches a source other than <c>TDataSet</c> (JSON, XML and so on) directly.
     /// </summary>
-    /// <param name="ABinding">붙일 바인딩. <c>nil</c> 이면 <c>DataSource</c> 경로로 돌아갑니다.</param>
+    /// <param name="ABinding">Binding to attach. <c>nil</c> returns to the <c>DataSource</c> path.</param>
     /// <remarks>
-    ///   지정하면 <c>DataSource</c>/<c>DataField</c> 는 무시됩니다 — 둘을 섞어 쓰지 마십시오.
-    ///   소스가 값 변화를 알리면 화면이 <b>자동으로</b> 갱신됩니다(데이터셋 경로와 같은 동작).
+    ///   When set, <c>DataSource</c>/<c>DataField</c> are ignored — do not mix the two.
+    ///   When the source reports a value change, the screen updates automatically (same behavior as the dataset
+    ///   path).
     /// </remarks>
     procedure BindTo(const ABinding: IFieldBinding);
   published
-    /// <summary>바인딩할 필드명. DataSource 의 데이터셋에서 이 이름의 BLOB(그래픽) 필드를 찾아
-    ///   바이트를 읽어 이미지로 표시하고, 불러온 이미지를 이 필드에 기록합니다.</summary>
+    /// <summary>Field name to bind. Finds the BLOB (graphic) field of this name in the DataSource's dataset, reads its
+    ///   bytes to show as an image, and writes loaded images to this field.</summary>
     property DataField: string read GetDataField write SetDataField;
-    /// <summary>바인딩할 TDataSource. 이미지 조회/편집 반영이 이 데이터소스를 통해 이루어집니다.</summary>
+    /// <summary>TDataSource to bind. The image is read and edits applied through this data source.</summary>
     property DataSource: TDataSource read GetDataSource write SetDataSource;
   end;
 
-  /// <summary>TSwitch 에 TDataSource/TDataField 바인딩을 추가한 data-aware 스위치.
-  ///   Boolean 필드와 Checked 를 양방향 연동합니다.</summary>
+  /// <summary>Data-aware switch adding TDataSource/TDataField binding to TSwitch.
+  ///   Links a Boolean field and Checked both ways.</summary>
   [ComponentPlatforms(pfidWindows)]
   TDBSwitch = class(TSwitch)
   strict private
@@ -654,33 +665,34 @@ type
   protected
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
-    /// <summary>TFieldDataLink 를 생성하고 DataChange/UpdateData 이벤트를 연결하며,
-    ///   상속받은 OnChange 를 내부 핸들러로 가로챕니다.</summary>
+    /// <summary>Creates the TFieldDataLink, connects the DataChange/UpdateData events and intercepts the inherited
+    ///   OnChange with an internal handler.</summary>
     constructor Create(AOwner: TComponent); override;
 
-    /// <summary>현재 바인딩된 필드(런타임 전용).</summary>
+    /// <summary>Currently bound field (runtime only).</summary>
     property Field: TField read GetField;
 
     /// <summary>
-    ///   <c>TDataSet</c> 이 아닌 소스(JSON·XML 등)를 직접 붙입니다.
+    ///   Attaches a source other than <c>TDataSet</c> (JSON, XML and so on) directly.
     /// </summary>
-    /// <param name="ABinding">붙일 바인딩. <c>nil</c> 이면 <c>DataSource</c> 경로로 돌아갑니다.</param>
+    /// <param name="ABinding">Binding to attach. <c>nil</c> returns to the <c>DataSource</c> path.</param>
     /// <remarks>
-    ///   지정하면 <c>DataSource</c>/<c>DataField</c> 는 무시됩니다 — 둘을 섞어 쓰지 마십시오.
-    ///   소스가 값 변화를 알리면 화면이 <b>자동으로</b> 갱신됩니다(데이터셋 경로와 같은 동작).
+    ///   When set, <c>DataSource</c>/<c>DataField</c> are ignored — do not mix the two.
+    ///   When the source reports a value change, the screen updates automatically (same behavior as the dataset
+    ///   path).
     /// </remarks>
     procedure BindTo(const ABinding: IFieldBinding);
   published
-    /// <summary>바인딩할 Boolean 필드명.</summary>
+    /// <summary>Boolean field name to bind.</summary>
     property DataField: string read GetDataField write SetDataField;
-    /// <summary>바인딩할 TDataSource.</summary>
+    /// <summary>TDataSource to bind.</summary>
     property DataSource: TDataSource read GetDataSource write SetDataSource;
-    /// <summary>값이 바뀔 때 발생합니다. DB 반영이 먼저 이루어진 뒤 호출됩니다.</summary>
+    /// <summary>Fired when the value changes. Called after the DB update is done first.</summary>
     property OnChange: TNotifyEvent read FUserOnChange write FUserOnChange;
   end;
 
-  /// <summary>TMonthCalendar 에 TDataSource/TDataField 바인딩을 추가한 data-aware 달력.
-  ///   날짜 필드와 Date 를 양방향 연동합니다.</summary>
+  /// <summary>Data-aware calendar adding TDataSource/TDataField binding to TMonthCalendar.
+  ///   Links a date field and Date both ways.</summary>
   [ComponentPlatforms(pfidWindows)]
   TDBMonthCalendar = class(TMonthCalendar)
   strict private
@@ -699,33 +711,34 @@ type
     procedure KeyDown(var Key: Word; Shift: TShiftState); override;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
-    /// <summary>TFieldDataLink 를 생성하고 DataChange/UpdateData 이벤트를 연결하며,
-    ///   상속받은 OnDateChange 를 내부 핸들러로 가로챕니다.</summary>
+    /// <summary>Creates the TFieldDataLink, connects the DataChange/UpdateData events and intercepts the inherited
+    ///   OnDateChange with an internal handler.</summary>
     constructor Create(AOwner: TComponent); override;
 
-    /// <summary>현재 바인딩된 필드(런타임 전용).</summary>
+    /// <summary>Currently bound field (runtime only).</summary>
     property Field: TField read GetField;
 
     /// <summary>
-    ///   <c>TDataSet</c> 이 아닌 소스(JSON·XML 등)를 직접 붙입니다.
+    ///   Attaches a source other than <c>TDataSet</c> (JSON, XML and so on) directly.
     /// </summary>
-    /// <param name="ABinding">붙일 바인딩. <c>nil</c> 이면 <c>DataSource</c> 경로로 돌아갑니다.</param>
+    /// <param name="ABinding">Binding to attach. <c>nil</c> returns to the <c>DataSource</c> path.</param>
     /// <remarks>
-    ///   지정하면 <c>DataSource</c>/<c>DataField</c> 는 무시됩니다 — 둘을 섞어 쓰지 마십시오.
-    ///   소스가 값 변화를 알리면 화면이 <b>자동으로</b> 갱신됩니다(데이터셋 경로와 같은 동작).
+    ///   When set, <c>DataSource</c>/<c>DataField</c> are ignored — do not mix the two.
+    ///   When the source reports a value change, the screen updates automatically (same behavior as the dataset
+    ///   path).
     /// </remarks>
     procedure BindTo(const ABinding: IFieldBinding);
   published
-    /// <summary>바인딩할 날짜 필드명.</summary>
+    /// <summary>Date field name to bind.</summary>
     property DataField: string read GetDataField write SetDataField;
-    /// <summary>바인딩할 TDataSource.</summary>
+    /// <summary>TDataSource to bind.</summary>
     property DataSource: TDataSource read GetDataSource write SetDataSource;
-    /// <summary>날짜가 바뀔 때 발생합니다. DB 반영이 먼저 이루어진 뒤 호출됩니다.</summary>
+    /// <summary>Fired when the date changes. Called after the DB update is done first.</summary>
     property OnDateChange: TNotifyEvent read FUserOnDateChange write FUserOnDateChange;
   end;
 
-  /// <summary>TRating 에 TDataSource/TDataField 바인딩을 추가한 data-aware 별점.
-  ///   정수 필드와 Value 를 양방향 연동합니다.</summary>
+  /// <summary>Data-aware rating adding TDataSource/TDataField binding to TRating.
+  ///   Links an integer field and Value both ways.</summary>
   [ComponentPlatforms(pfidWindows)]
   TDBRating = class(TRating)
   strict private
@@ -747,40 +760,41 @@ type
   protected
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
-    /// <summary>TFieldDataLink 를 생성하고 DataChange/UpdateData/ActiveChange 를 연결하며,
-    ///   상속받은 OnChange 를 내부 핸들러로 가로챕니다.</summary>
+    /// <summary>Creates the TFieldDataLink, connects DataChange/UpdateData/ActiveChange and intercepts the inherited
+    ///   OnChange with an internal handler.</summary>
     constructor Create(AOwner: TComponent); override;
 
-    /// <summary>현재 바인딩된 필드(런타임 전용).</summary>
+    /// <summary>Currently bound field (runtime only).</summary>
     property Field: TField read GetField;
 
     /// <summary>
-    ///   <c>TDataSet</c> 이 아닌 소스(JSON·XML 등)를 직접 붙입니다.
+    ///   Attaches a source other than <c>TDataSet</c> (JSON, XML and so on) directly.
     /// </summary>
-    /// <param name="ABinding">붙일 바인딩. <c>nil</c> 이면 <c>DataSource</c> 경로로 돌아갑니다.</param>
+    /// <param name="ABinding">Binding to attach. <c>nil</c> returns to the <c>DataSource</c> path.</param>
     /// <remarks>
-    ///   지정하면 <c>DataSource</c>/<c>DataField</c> 는 무시됩니다 — 둘을 섞어 쓰지 마십시오.
-    ///   소스가 값 변화를 알리면 화면이 <b>자동으로</b> 갱신됩니다(데이터셋 경로와 같은 동작).
+    ///   When set, <c>DataSource</c>/<c>DataField</c> are ignored — do not mix the two.
+    ///   When the source reports a value change, the screen updates automatically (same behavior as the dataset
+    ///   path).
     /// </remarks>
     procedure BindTo(const ABinding: IFieldBinding);
   published
-    /// <summary>바인딩할 정수 필드명.</summary>
+    /// <summary>Integer field name to bind.</summary>
     property DataField: string read GetDataField write SetDataField;
-    /// <summary>바인딩할 TDataSource.</summary>
+    /// <summary>TDataSource to bind.</summary>
     property DataSource: TDataSource read GetDataSource write SetDataSource;
-    /// <summary>값이 바뀔 때 발생합니다. DB 반영이 먼저 이루어진 뒤 호출됩니다.</summary>
+    /// <summary>Fired when the value changes. Called after the DB update is done first.</summary>
     property OnChange: TNotifyEvent read FUserOnChange write FUserOnChange;
-    /// <summary>사용자 읽기전용 의도(CanModify 와 결합해 상속 ReadOnly 에 반영).</summary>
+    /// <summary>User's read-only intent (combined with CanModify into the inherited ReadOnly).</summary>
     property ReadOnly: Boolean read GetReadOnly write SetDbReadOnly default False;
   end;
 
-  /// <summary>TMaskEdit 에 TDataSource/TDataField 바인딩을 추가한 data-aware 마스크 에디터.
-  ///   Text 와 필드(AsString)를 양방향 연동합니다(VCL TDBEdit 이식과 동일 패턴 — TDBEdit 답습).</summary>
+  /// <summary>Data-aware mask editor adding TDataSource/TDataField binding to TMaskEdit.
+  ///   Links Text and the field (AsString) both ways (same pattern as the VCL TDBEdit port — follows TDBEdit).</summary>
   [ComponentPlatforms(pfidWindows)]
   TDBMaskEdit = class(TMaskEdit)
   strict private
     FLink: TDBFieldLink;
-    FReverting: Boolean;   // 편집 불가라 화면을 필드 값으로 되돌리는 중(되돌리기가 다시 변경 통지를 낸다)
+    FReverting: Boolean;   // Restoring the screen to the field value because editing is not possible (the restore raises a change notification again)
     procedure ActiveChange(ASender: TObject);
     procedure DataChange(ASender: TObject);
     function  GetDataField: string;
@@ -797,41 +811,43 @@ type
     procedure DoExit; override;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
-    /// <summary>치던 것을 값으로 확정한다(OnExit 없이). <see cref="TControl.FinishEdit"/> 참조.</summary>
+    /// <summary>Commits what was being typed as a value (without OnExit). See
+/// <see cref="TControl.FinishEdit"/>.</summary>
     function FinishEdit: Boolean; override;
-    /// <summary>TFieldDataLink 를 생성하고 DataChange/UpdateData/ActiveChange 이벤트를 연결합니다.</summary>
+    /// <summary>Creates the TFieldDataLink and connects the DataChange/UpdateData/ActiveChange events.</summary>
     constructor Create(AOwner: TComponent); override;
 
-    /// <summary>현재 바인딩된 필드(런타임 전용). DataSource/DataField 가 미설정이거나
-    ///   필드를 찾지 못하면 nil 입니다.</summary>
+    /// <summary>Currently bound field (runtime only). nil if DataSource/DataField are not set or the field is not
+    ///   found.</summary>
     property Field: TField read GetField;
 
     /// <summary>
-    ///   <c>TDataSet</c> 이 아닌 소스(JSON·XML 등)를 직접 붙입니다.
+    ///   Attaches a source other than <c>TDataSet</c> (JSON, XML and so on) directly.
     /// </summary>
-    /// <param name="ABinding">붙일 바인딩. <c>nil</c> 이면 <c>DataSource</c> 경로로 돌아갑니다.</param>
+    /// <param name="ABinding">Binding to attach. <c>nil</c> returns to the <c>DataSource</c> path.</param>
     /// <remarks>
-    ///   지정하면 <c>DataSource</c>/<c>DataField</c> 는 무시됩니다 — 둘을 섞어 쓰지 마십시오.
-    ///   소스가 값 변화를 알리면 화면이 <b>자동으로</b> 갱신됩니다(데이터셋 경로와 같은 동작).
+    ///   When set, <c>DataSource</c>/<c>DataField</c> are ignored — do not mix the two.
+    ///   When the source reports a value change, the screen updates automatically (same behavior as the dataset
+    ///   path).
     /// </remarks>
     procedure BindTo(const ABinding: IFieldBinding);
   published
-    /// <summary>바인딩할 필드명. DataSource 의 데이터셋에서 이 이름의 필드를 찾아 연동합니다.</summary>
+    /// <summary>Field name to bind. Finds the field of this name in the DataSource's dataset and links to it.</summary>
     property DataField: string read GetDataField write SetDataField;
-    /// <summary>바인딩할 TDataSource. 필드 값 조회/편집 반영이 이 데이터소스를 통해 이루어집니다.</summary>
+    /// <summary>TDataSource to bind. Field values are read and edits applied through this data source.</summary>
     property DataSource: TDataSource read GetDataSource write SetDataSource;
-    /// <summary>사용자가 설정한 읽기전용 의도(FDataLink.ReadOnly 에 위임). 실제 편집 가능 여부는
-    ///   여기에 데이터셋/필드의 CanModify 상태까지 결합해 상속 ReadOnly 에 반영된다.</summary>
+    /// <summary>Read-only intent set by the user (delegated to FDataLink.ReadOnly). Actual editability combines this with
+    ///   the CanModify state of the dataset/field into the inherited ReadOnly.</summary>
     property ReadOnly: Boolean read GetReadOnly write SetDbReadOnly default False;
   end;
 
-  /// <summary>TComboBox 에 TDataSource/TDataField 바인딩을 추가한 data-aware 콤보 에디터.
-  ///   Text 와 필드(AsString)를 양방향 연동합니다(VCL TDBEdit 이식과 동일 패턴 — TDBEdit 답습).</summary>
+  /// <summary>Data-aware combo editor adding TDataSource/TDataField binding to TComboBox.
+  ///   Links Text and the field (AsString) both ways (same pattern as the VCL TDBEdit port — follows TDBEdit).</summary>
   [ComponentPlatforms(pfidWindows)]
   TDBComboEdit = class(TComboBox)
   strict private
     FLink: TDBFieldLink;
-    FReverting: Boolean;   // 편집 불가라 화면을 필드 값으로 되돌리는 중(되돌리기가 다시 변경 통지를 낸다)
+    FReverting: Boolean;   // Restoring the screen to the field value because editing is not possible (the restore raises a change notification again)
     procedure ActiveChange(ASender: TObject);
     procedure DataChange(ASender: TObject);
     function  GetDataField: string;
@@ -849,39 +865,41 @@ type
     function  KeepsTextOnReload(AItemIndex: Integer): Boolean; override;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
-    /// <summary>치던 것을 값으로 확정한다(OnExit 없이). <see cref="TControl.FinishEdit"/> 참조.</summary>
+    /// <summary>Commits what was being typed as a value (without OnExit). See
+/// <see cref="TControl.FinishEdit"/>.</summary>
     function FinishEdit: Boolean; override;
-    /// <summary>TFieldDataLink 를 생성하고 DataChange/UpdateData/ActiveChange 이벤트를 연결합니다.</summary>
+    /// <summary>Creates the TFieldDataLink and connects the DataChange/UpdateData/ActiveChange events.</summary>
     constructor Create(AOwner: TComponent); override;
 
-    /// <summary>현재 바인딩된 필드(런타임 전용). DataSource/DataField 가 미설정이거나
-    ///   필드를 찾지 못하면 nil 입니다.</summary>
+    /// <summary>Currently bound field (runtime only). nil if DataSource/DataField are not set or the field is not
+    ///   found.</summary>
     property Field: TField read GetField;
 
     /// <summary>
-    ///   <c>TDataSet</c> 이 아닌 소스(JSON·XML 등)를 직접 붙입니다.
+    ///   Attaches a source other than <c>TDataSet</c> (JSON, XML and so on) directly.
     /// </summary>
-    /// <param name="ABinding">붙일 바인딩. <c>nil</c> 이면 <c>DataSource</c> 경로로 돌아갑니다.</param>
+    /// <param name="ABinding">Binding to attach. <c>nil</c> returns to the <c>DataSource</c> path.</param>
     /// <remarks>
-    ///   지정하면 <c>DataSource</c>/<c>DataField</c> 는 무시됩니다 — 둘을 섞어 쓰지 마십시오.
-    ///   소스가 값 변화를 알리면 화면이 <b>자동으로</b> 갱신됩니다(데이터셋 경로와 같은 동작).
+    ///   When set, <c>DataSource</c>/<c>DataField</c> are ignored — do not mix the two.
+    ///   When the source reports a value change, the screen updates automatically (same behavior as the dataset
+    ///   path).
     /// </remarks>
     procedure BindTo(const ABinding: IFieldBinding);
   published
-    /// <summary>바인딩할 필드명. DataSource 의 데이터셋에서 이 이름의 필드를 찾아 연동합니다.</summary>
+    /// <summary>Field name to bind. Finds the field of this name in the DataSource's dataset and links to it.</summary>
     property DataField: string read GetDataField write SetDataField;
-    /// <summary>바인딩할 TDataSource. 필드 값 조회/편집 반영이 이 데이터소스를 통해 이루어집니다.</summary>
+    /// <summary>TDataSource to bind. Field values are read and edits applied through this data source.</summary>
     property DataSource: TDataSource read GetDataSource write SetDataSource;
-    /// <summary>사용자가 설정한 읽기전용 의도(FDataLink.ReadOnly 에 위임). 실제 편집 가능 여부는
-    ///   여기에 데이터셋/필드의 CanModify 상태까지 결합해 상속 ReadOnly 에 반영된다.</summary>
+    /// <summary>Read-only intent set by the user (delegated to FDataLink.ReadOnly). Actual editability combines this with
+    ///   the CanModify state of the dataset/field into the inherited ReadOnly.</summary>
     property ReadOnly: Boolean read GetReadOnly write SetDbReadOnly default False;
-    /// <summary>입력 방식. 기본 <c>cbsDropDown</c> — 목록에 없는 값도 칠 수 있다.</summary>
+    /// <summary>Input style. Default <c>cbsDropDown</c> — values not in the list can be typed too.</summary>
     property Style default cbsDropDown;
   end;
 
-  /// <summary>TSlider 에 TDataSource/TDataField 바인딩을 추가한 data-aware 슬라이더.
-  ///   Position(Integer)과 숫자 필드를 양방향 연동합니다. 필드 값은 슬라이더의 Min/Max 로
-  ///   자동 클램프됩니다(SetPosition 이 EnsureRange 로 처리).</summary>
+  /// <summary>Data-aware slider adding TDataSource/TDataField binding to TSlider.
+  ///   Links Position (Integer) and a numeric field both ways. The field value is clamped to the slider's Min/Max
+  ///   automatically (SetPosition handles it with EnsureRange).</summary>
   [ComponentPlatforms(pfidWindows)]
   TDBSlider = class(TSlider)
   strict private
@@ -899,34 +917,34 @@ type
   protected
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
-    /// <summary>TFieldDataLink 를 생성하고 DataChange/UpdateData 이벤트를 연결하며,
-    ///   상속받은 OnChange 를 내부 핸들러로 가로챕니다. 사용자가 지정한 OnChange 는
-    ///   별도로 보관되어 계속 호출됩니다.</summary>
+    /// <summary>Creates the TFieldDataLink, connects the DataChange/UpdateData events and intercepts the inherited
+    ///   OnChange with an internal handler. The OnChange set by the user is kept separately and still called.</summary>
     constructor Create(AOwner: TComponent); override;
 
-    /// <summary>현재 바인딩된 필드(런타임 전용).</summary>
+    /// <summary>Currently bound field (runtime only).</summary>
     property Field: TField read GetField;
 
     /// <summary>
-    ///   <c>TDataSet</c> 이 아닌 소스(JSON·XML 등)를 직접 붙입니다.
+    ///   Attaches a source other than <c>TDataSet</c> (JSON, XML and so on) directly.
     /// </summary>
-    /// <param name="ABinding">붙일 바인딩. <c>nil</c> 이면 <c>DataSource</c> 경로로 돌아갑니다.</param>
+    /// <param name="ABinding">Binding to attach. <c>nil</c> returns to the <c>DataSource</c> path.</param>
     /// <remarks>
-    ///   지정하면 <c>DataSource</c>/<c>DataField</c> 는 무시됩니다 — 둘을 섞어 쓰지 마십시오.
-    ///   소스가 값 변화를 알리면 화면이 <b>자동으로</b> 갱신됩니다(데이터셋 경로와 같은 동작).
+    ///   When set, <c>DataSource</c>/<c>DataField</c> are ignored — do not mix the two.
+    ///   When the source reports a value change, the screen updates automatically (same behavior as the dataset
+    ///   path).
     /// </remarks>
     procedure BindTo(const ABinding: IFieldBinding);
   published
-    /// <summary>바인딩할 숫자 필드명.</summary>
+    /// <summary>Numeric field name to bind.</summary>
     property DataField: string read GetDataField write SetDataField;
-    /// <summary>바인딩할 TDataSource.</summary>
+    /// <summary>TDataSource to bind.</summary>
     property DataSource: TDataSource read GetDataSource write SetDataSource;
-    /// <summary>Position 이 바뀔 때 발생합니다. DB 반영이 먼저 이루어진 뒤 호출됩니다.</summary>
+    /// <summary>Fired when Position changes. Called after the DB update is done first.</summary>
     property OnChange: TNotifyEvent read FUserOnChange write FUserOnChange;
   end;
 
-  /// <summary>TColorButton 에 TDataSource/TDataField 바인딩을 추가한 data-aware 색상 버튼.
-  ///   Color(TColor)와 정수 필드(AsInteger)를 양방향 연동합니다(TColor=정수).</summary>
+  /// <summary>Data-aware color button adding TDataSource/TDataField binding to TColorButton.
+  ///   Links Color (TColor) and an integer field (AsInteger) both ways (TColor = integer).</summary>
   [ComponentPlatforms(pfidWindows)]
   TDBColorButton = class(TColorButton)
   strict private
@@ -944,29 +962,29 @@ type
   protected
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
-    /// <summary>TFieldDataLink 를 생성하고 DataChange/UpdateData 이벤트를 연결하며,
-    ///   상속받은 OnChange 를 내부 핸들러로 가로챕니다. 사용자가 지정한 OnChange 는
-    ///   별도로 보관되어 계속 호출됩니다.</summary>
+    /// <summary>Creates the TFieldDataLink, connects the DataChange/UpdateData events and intercepts the inherited
+    ///   OnChange with an internal handler. The OnChange set by the user is kept separately and still called.</summary>
     constructor Create(AOwner: TComponent); override;
 
-    /// <summary>현재 바인딩된 필드(런타임 전용).</summary>
+    /// <summary>Currently bound field (runtime only).</summary>
     property Field: TField read GetField;
 
     /// <summary>
-    ///   <c>TDataSet</c> 이 아닌 소스(JSON·XML 등)를 직접 붙입니다.
+    ///   Attaches a source other than <c>TDataSet</c> (JSON, XML and so on) directly.
     /// </summary>
-    /// <param name="ABinding">붙일 바인딩. <c>nil</c> 이면 <c>DataSource</c> 경로로 돌아갑니다.</param>
+    /// <param name="ABinding">Binding to attach. <c>nil</c> returns to the <c>DataSource</c> path.</param>
     /// <remarks>
-    ///   지정하면 <c>DataSource</c>/<c>DataField</c> 는 무시됩니다 — 둘을 섞어 쓰지 마십시오.
-    ///   소스가 값 변화를 알리면 화면이 <b>자동으로</b> 갱신됩니다(데이터셋 경로와 같은 동작).
+    ///   When set, <c>DataSource</c>/<c>DataField</c> are ignored — do not mix the two.
+    ///   When the source reports a value change, the screen updates automatically (same behavior as the dataset
+    ///   path).
     /// </remarks>
     procedure BindTo(const ABinding: IFieldBinding);
   published
-    /// <summary>바인딩할 정수(색상) 필드명.</summary>
+    /// <summary>Integer (color) field name to bind.</summary>
     property DataField: string read GetDataField write SetDataField;
-    /// <summary>바인딩할 TDataSource.</summary>
+    /// <summary>TDataSource to bind.</summary>
     property DataSource: TDataSource read GetDataSource write SetDataSource;
-    /// <summary>색이 바뀔 때 발생합니다. DB 반영이 먼저 이루어진 뒤 호출됩니다.</summary>
+    /// <summary>Fired when the color changes. Called after the DB update is done first.</summary>
     property OnChange: TNotifyEvent read FUserOnChange write FUserOnChange;
   end;
 

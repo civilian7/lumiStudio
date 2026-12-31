@@ -1,5 +1,5 @@
 ﻿{ ============================================================================
-  Vcl.Terminal — lumishell.dll(ConPTY + alacritty) 을 호스팅하는 터미널 VCL 컨트롤.
+  Vcl.Terminal — terminal VCL control that hosts lumishell.dll (ConPTY + alacritty).
   ============================================================================ }
 unit Vcl.Terminal;
 
@@ -40,12 +40,12 @@ const
   WM_RATA_CLIP   = WM_APP + $7A5;
 
 type
-  /// <summary>터미널 오류(DLL 로드 실패, 세션 생성/시작 실패 등).</summary>
+  /// <summary>Terminal error (DLL load failure, session create/start failure and so on).</summary>
   ETerminalError = class(Exception);
 
   /// <summary>
-  ///   커서 모양. <c>csShell</c>(기본)은 셸이 DECSCUSR 로 지정한 모양을 그대로 따르고,
-  ///   나머지는 셸 지정을 무시하고 해당 모양으로 고정한다.
+  ///   Cursor shape. <c>csShell</c> (default) follows the shape the shell sets with DECSCUSR as is; the others
+  ///   ignore the shell's setting and fix that shape.
   /// </summary>
   TRataCursorStyle = (
     csShell,
@@ -55,8 +55,8 @@ type
   );
 
   /// <summary>
-  ///   커서 깜빡임 정책. <c>cbShell</c> 은 셸이 요청한 대로(DECSCUSR 의 blinking 비트),
-  ///   <c>cbOn</c>/<c>cbOff</c> 는 셸 지정을 무시하고 강제한다.
+  ///   Cursor blink policy. <c>cbShell</c> follows what the shell requests (the blinking bit of DECSCUSR);
+  ///   <c>cbOn</c>/<c>cbOff</c> ignore the shell's setting and force it.
   /// </summary>
   TRataCursorBlink = (
     cbShell,
@@ -68,20 +68,20 @@ type
   TRataTitleEvent = procedure(Sender: TObject; const ATitle: string) of object;
 
   /// <summary>
-  ///   네이티브(lumishell.dll) 터미널 에뮬레이터 컨트롤.
+  ///   Native (lumishell.dll) terminal emulator control.
   /// </summary>
   /// <remarks>
-  ///   UI Automation 은 항상 노출된다(역할 <c>urDocument</c> + 이름). 다만 Value 패턴은 제공하지
-  ///   못한다 — rata(lumishell.dll)에 화면 텍스트를 읽는 API 가 없다. 따라서 접근성 트리에는
-  ///   나타나지만 자동화로 터미널 <b>출력을 검증할 수는 없다</b>.
+  ///   UI Automation is always exposed (role <c>urDocument</c> + name). However, it cannot provide the Value
+  ///   pattern — rata (lumishell.dll) has no API to read the screen text. So it appears in the accessibility tree,
+  ///   but automation cannot verify the terminal output.
   /// </remarks>
   [ComponentPlatforms(pfidWindows)]
   TTerminal = class(TCustomWinControl, IAccessibleControl, IFindTarget, IEditTarget)
   strict private
-    // UIA 루트 프로바이더 — TTerminal 은 TCustomControl 이 아닌 TWinControl 직접 상속이라
-    // TCustomControl.WMGetObject 자동 인프라가 없다. Vcl.Controls.TCustomControl 과 동일한
-    // WM_GETOBJECT 처리 + 수명관리 패턴을 이 유닛에 직접 복제한다.
-    // UIA 루트 프로바이더 호스팅(생성·수명·해제) — TUIAHost 가 전담한다.
+    // UIA root provider — TTerminal inherits directly from TWinControl, not TCustomControl, so it lacks the
+    // automatic TCustomControl.WMGetObject infrastructure. The same WM_GETOBJECT handling + lifetime management
+    // pattern as Vcl.Controls.TCustomControl is duplicated directly in this unit.
+    // UIA root provider hosting (creation, lifetime, release) — handled entirely by TUIAHost.
     FUIAHost: TUIAHost;
     procedure WMGetObject(var AMessage: TMessage); message WM_GETOBJECT;
     function  IsTerminalFontStored: Boolean;
@@ -89,8 +89,8 @@ type
     FSession: TRataSession;
     FPainter: TRataPainter;
 
-    // hover 휠 스크롤용 부모 폼 WindowProc 체인 훅(아래 HookParentForm 주석 참조).
-    FHookedForm: TCustomWinForm;   // 이 터미널이 등록된 폼(훅은 폼당 하나 — TFormWheelHook)
+    // Parent form WindowProc chain hook for hover wheel scrolling (see the HookParentForm comment below).
+    FHookedForm: TCustomWinForm;   // Form this terminal is registered with (one hook per form — TFormWheelHook)
     FShellPath: string;
     FShellArgs: string;
     FWorkingDir: string;
@@ -107,21 +107,22 @@ type
     FExitCode: Integer;
     FLastCursorX: Integer;
     FLastCursorY: Integer;
-    // 주의: 콜백(Rust 워커 스레드)이 쓰는 HWND 스냅샷.
-    //   TWinControl.Handle 은 게터다 — HandleNeeded 를 호출해 핸들이 없으면 '만든다'.
-    //   HandleAllocated 검사와 게터 사이에 UI 스레드가 RecreateWnd(부모 변경·도킹·DPI 전환 등)
-    //   를 하면, 게터가 워커 스레드에서 CreateWindowHandle 을 실행한다 → 윈도우가 워커 소유가
-    //   되어 메시지가 영영 처리되지 않고, VCL 자료구조를 락 없이 변형한다.
-    //   콜백은 이 필드만 읽는다(게터 호출 금지).
+    // Warning: snapshot of the HWND used by the callback (Rust worker thread).
+    //   TWinControl.Handle is a getter — it calls HandleNeeded and 'creates' the handle if there is none.
+    //   If the UI thread does RecreateWnd (parent change, docking, DPI change and so on) between the
+    //   HandleAllocated check and the getter, the getter runs CreateWindowHandle on the worker thread → the window
+    //   is owned by the worker, its messages are never processed, and VCL data structures are modified without a
+    //   lock.
+    //   The callback reads only this field (calling the getter is forbidden).
     FHwndForCallbacks: HWND;
     { the shell has ended and WMRataExit has not run yet: 1. Set on the session's thread }
     FEndPending: Integer;
     FEndCode: Integer;
-    // WM_CHAR 로 도착한 high 서로게이트(짝을 기다리는 중). #0 = 대기 없음.
+    // High surrogate that arrived by WM_CHAR (waiting for its pair). #0 = nothing pending.
     FPendingHighSurrogate: Char;
-    // 마지막 렌더에서 커서가 실제로 그려졌는지. blink-off 지우기(InvertRect)는 백버퍼에
-    // 커서가 있을 때만 유효하다 — 없는데 invert 하면 없던 커서를 만들어낸다
-    // (스크롤로 커서가 화면 밖에 있을 때 정확히 그 일이 벌어졌다).
+    // Whether the cursor was actually drawn in the last render. Blink-off erasing (InvertRect) is valid only when
+    // the cursor is in the back buffer — inverting when it is not creates a cursor that did not exist
+    // (exactly that happens when the cursor is off screen because of scrolling).
     FLastCursorVisible: Boolean;
     FComposing: Boolean;
     FPendingTitle: string;
@@ -135,44 +136,44 @@ type
     FOnExit: TRataExitEvent;
     FOnTitleChange: TRataTitleEvent;
     FOnBell: TNotifyEvent;
-    { Scrollbar — 우측 세로 스크롤바. display_offset/scrollback 동기. }
+    { Scrollbar — vertical scroll bar on the right. Synced with display_offset/scrollback. }
     FScrollDraggingThumb: Boolean;
     FScrollThumbDragOffset: Integer;
-    FScrollOffset: UInt32;       // 마지막 알려진 display_offset (0=하단)
-    // 지금 스크롤백에 실제로 쌓인 줄 수(= 위로 올라갈 수 있는 최대치). 설정 한도
-    // (ScrollbackLines)가 아니다 — 한도를 쓰면 스크롤바 thumb 이 늘 극단적으로 작고
-    // 위치도 실제 내용과 어긋난다(100줄만 있어도 10000줄 기준으로 그리게 된다).
+    FScrollOffset: UInt32;       // Last known display_offset (0=bottom)
+    // Number of lines actually accumulated in the scrollback now (= how far up you can go). Not the configured
+    // limit (ScrollbackLines) — using the limit would make the scroll bar thumb always extremely small and its
+    // position would not match the real content (even with only 100 lines it would be drawn against 10000).
     FScrollMax: UInt32;
-    { Selection — 마우스 드래그로 텍스트 선택 (트래킹 비활성 시). }
+    { Selection — text selection by mouse drag (when tracking is inactive). }
     FSelectingDrag: Boolean;
-    { 멀티클릭 추적 (Win32 가 native triple-click 알리지 않으므로 timing 추적). }
+    { Multi-click tracking (Win32 does not report native triple-clicks, so timing is tracked). }
     FLastClickTime: Cardinal;
     FLastClickX: Integer;
     FLastClickY: Integer;
     FConsecutiveClicks: Integer;
-    { Edge auto-scroll — 선택 드래그 viewport 밖으로 나갔을 때 자동 스크롤. }
+    { Edge auto-scroll — scrolls automatically when a selection drag goes outside the viewport. }
     FAutoScrollTimer: TTimer;
     FAutoScrollDir: Integer;        // -1=up, 0=none, +1=down
     FAutoScrollLastX: Integer;
     FAutoScrollLastY: Integer;
-    { Cursor blink — VT 깜박이 cursor (style 1/3/5) 처리용 타이머. }
+    { Cursor blink — timer for handling the VT blinking cursor (style 1/3/5). }
     FBlinkTimer: TTimer;
     FBlinkVisible: Boolean;
     FLastCursorStyle: Byte;
-    { Hyperlink hover — 마지막 렌더의 cell 배열 보관, hover 위치 추적. }
+    { Hyperlink hover — keeps the cell array of the last render and tracks the hover position. }
     FLastCells: TArray<TRataCell>;
     FLastCols: Integer;
     FLastRows: Integer;
     FHoverHyperlinkId: UInt32;
-    { 검색 — 마지막 패턴 + 현재 매치 위치 (F3 next/prev 용) }
+    { Search — last pattern + current match position (for F3 next/prev) }
     FLastSearchPattern: string;
     FSearchMatchCol: Integer;
     FSearchMatchRow: Integer;
     FSearchMatchLen: Integer;
-    { 인라인 검색바 — 상단 패널 + 입력 + 버튼들. ShowSearchBar 시 visible. }
+    { Inline search bar — top panel + input + buttons. Visible on ShowSearchBar. }
     FSearchBar: TWinControl;
     FSearchEdit: TWinControl;
-    FSearchBarPendingFree: TWinControl;   // HideSearchBar 가 지연 해제하려고 보관 중인 검색바(큐 배수 전까지 유지)
+    FSearchBarPendingFree: TWinControl;   // Search bar kept by HideSearchBar for deferred release (retained until the queue drains)
     procedure HideSearchBar;
     procedure DoFreeSearchBar;
     procedure DoSearchEditChange(ASender: TObject);
@@ -191,26 +192,26 @@ type
     procedure SetCursorStyle(AValue: TRataCursorStyle);
     procedure SetScrollbackLines(AValue: Integer);
     /// <summary>
-    ///   실제로 그릴 커서 스타일 코드(DECSCUSR). CursorStyle 이 csShell 이면 셸이 보낸 값을
-    ///   그대로, 아니면 프로퍼티가 지정한 모양으로 강제한다.
+    ///   Cursor style code (DECSCUSR) actually to draw. If CursorStyle is csShell, the value the shell sent as is;
+    ///   otherwise forced to the shape the property specifies.
     /// </summary>
     function  EffectiveCursorStyle: Byte;
     /// <summary>
-    ///   OSC 8 하이퍼링크를 외부로 열어도 되는지 판정한다(스킴 화이트리스트).
+    ///   Decides whether an OSC 8 hyperlink may be opened externally (scheme whitelist).
     /// </summary>
     /// <remarks>
-    ///   주의: URI 는 <b>셸이 출력한 임의 문자열</b>이다 — 원격 로그, cat 한 파일, ssh 로 붙은
-    ///   상대 호스트가 그대로 만들어 낼 수 있다. 검증 없이 ShellExecute 로 넘기면
-    ///   <c>file://</c>, UNC(<c>\\attacker\share\x.exe</c>), 로컬 실행파일 경로,
-    ///   <c>ms-msdt:</c> 류 프로토콜 핸들러가 Ctrl+클릭 한 번에 실행된다.
-    ///   Windows Terminal·VS Code 도 스킴을 제한한다.
+    ///   Warning: the URI is an arbitrary string printed by the shell — a remote log, a file shown with cat, or a
+    ///   host connected over ssh can produce it. Passing it to ShellExecute without validation would run
+    ///   <c>file://</c>, UNC (<c>\\attacker\share\x.exe</c>), local executable paths and protocol handlers such as
+    ///   <c>ms-msdt:</c> with a single Ctrl+click.
+    ///   Windows Terminal and VS Code also restrict schemes.
     /// </remarks>
-    /// <param name="AUri">셸이 보고한 하이퍼링크 URI.</param>
-    /// <returns>http/https/mailto 만 True.</returns>
+    /// <param name="AUri">Hyperlink URI reported by the shell.</param>
+    /// <returns>True only for http/https/mailto.</returns>
     function  IsSafeHyperlink(const AUri: string): Boolean;
-    /// <summary>지금 커서를 그려야 하는지(가시 + 깜빡임 사이클).</summary>
+    /// <summary>Whether the cursor should be drawn now (visible + blink cycle).</summary>
     function  ShouldDrawCursor: Boolean;
-    /// <summary>커서를 지정 DC 에 그린다(반전 또는 CursorColor).</summary>
+    /// <summary>Draws the cursor on the given DC (inversion or CursorColor).</summary>
     procedure DrawCursor(ADC: HDC);
     procedure SetEnvironment(AValue: TStrings);
     procedure UpdateCellSize;
@@ -221,14 +222,14 @@ type
     procedure ConsumePendingEvent(out AEvent: TRataRenderEvent;
       out ACells: TBytes; out AHasEvent: Boolean);
     procedure StoreRenderEvent(const AEvent: PRataRenderEvent);
-    /// <summary>마우스 휠을 <b>스스로</b> 받습니다.</summary>
+    /// <summary>Receives the mouse wheel by itself.</summary>
     /// <remarks>
-    ///   주의: <b>VCL 의 <c>TWinControl</c> 에는 <c>WM_MOUSEWHEEL</c> 핸들러가 없다</b> — 휠은
-    ///   폼이 받아 <c>ActiveControl</c> 에게만 넘기므로, <b>포커스가 없으면 커서를 올려도</b>
-    ///   한 줄도 안 굴러간다(<c>TCustomControl</c> 과 같은 함정).
-    ///   주의: <b>여기는 <c>TCustomControl</c> 을 상속하지 않는다</b> — 자체 GDI 로
-    ///     그리는 구조라 조상을 바꾸면 페인트 경로가 겹쳐 <b>기동 즉시 AV</b> 가 난다
-    ///     그래서 이 두 줄만 따로 둔다.
+    ///   Warning: the VCL <c>TWinControl</c> has no <c>WM_MOUSEWHEEL</c> handler — the form receives the wheel and
+    ///   passes it only to <c>ActiveControl</c>, so without focus not a single line scrolls even with the cursor
+    ///   over it (the same trap as <c>TCustomControl</c>).
+    ///   Warning: this class does not inherit from <c>TCustomControl</c> — it draws with its own GDI, so changing
+    ///     the ancestor makes the paint paths overlap and causes an AV right at startup. That is why only these two
+    ///     lines are kept separately.
     /// </remarks>
     procedure WMMouseWheel(var AMessage: TWMMouseWheel); message WM_MOUSEWHEEL;
     procedure WMSize(var AMessage: TWMSize); message WM_SIZE;
@@ -248,48 +249,48 @@ type
     procedure WMRataTitle(var AMessage: TMessage); message WM_RATA_TITLE;
     procedure WMRataBell(var AMessage: TMessage); message WM_RATA_BELL;
     procedure WMRataClipboard(var AMessage: TMessage); message WM_RATA_CLIP;
-    { Scrollbar 헬퍼 }
+    { Scrollbar helpers }
     function ScrollBarRect: TRect;
     function ScrollThumbRect: TRect;
     procedure UpdateScrollInfo;
     /// <summary>
-    ///   스크롤 위치를 바꾼 뒤 반드시 호출한다 — 스크롤 상태를 다시 읽고, <b>세션에 새 렌더를
-    ///   요청</b>하고, 다시 그린다.
+    ///   Must be called after changing the scroll position — reads the scroll state again, asks the session for a
+    ///   new render, and repaints.
     /// </summary>
     /// <remarks>
-    ///   주의: rata_session_request_render 를 부르지 않으면 백버퍼가 옛 화면 그대로다. Invalidate 는
-    ///   그 옛 백버퍼를 다시 blit 할 뿐이므로, 스크롤 위치만 바뀌고 화면은 미동도 하지 않는다
-    ///   ("스크롤이 안 된다"의 실체). 세션이 새 렌더 이벤트를 콜백으로 보내면 그때 백버퍼가
-    ///   갱신된다.
+    ///   Warning: without calling rata_session_request_render the back buffer keeps the old screen. Invalidate only
+    ///   blits that old back buffer again, so only the scroll position changes and the screen does not move at all
+    ///   (what "scrolling does not work" really is). The back buffer is updated when the session sends a new render
+    ///   event through the callback.
     /// </remarks>
     procedure AfterScroll;
     procedure ScrollByLines(ALines: Integer);
-    { Mouse tracking — VT 시퀀스 생성. 활성 모드(mode_flags) 면 True 반환 + 송신. }
+    { Mouse tracking — generates VT sequences. If a mode is active (mode_flags), returns True and sends. }
     function IsMouseTrackingActive: Boolean;
     function MouseToCell(AX, AY: Integer; out ACol, ARow: Integer): Boolean;
     procedure SendMouseSequence(ACb, ACol, ARow: Integer; APress: Boolean);
     function MouseModifiersBits(AShift: TShiftState): Integer;
 
-    { --- hover 휠 스크롤 ---
-      Windows 는 WM_MOUSEWHEEL 을 '포커스를 가진 컨트롤'로 보낸다. 그래서 옆의 에디트나 버튼에
-      포커스가 있는 동안에는 터미널 위에 마우스를 올려도 휠 메시지가 오지 않는다 — 사용자에게는
-      "스크롤이 안 되는" 것으로 보인다(한 번 클릭하면 그때부터 동작).
+    { --- hover wheel scrolling ---
+      Windows sends WM_MOUSEWHEEL to 'the control that has focus'. So while a nearby edit or button has focus, no
+      wheel message arrives even with the mouse over the terminal — to the user it looks like "scrolling does not
+      work" (after one click it works).
 
-      컨트롤은 자기에게 배달되지 않은 메시지를 볼 수 없으므로 가로채기 자체는 불가피하다. 다만
-      그 코드가 앱(폼)에 노출되면 TTerminal 을 쓰는 사람마다 라우팅을 직접 짜야 하므로,
-      부모 폼의 WindowProc 을 가로채 컨트롤 안에 숨긴다. 앱 코드는 0줄이다.
+      A control cannot see messages not delivered to it, so interception is unavoidable. But if that code were
+      exposed to the app (form), everyone using TTerminal would have to write the routing themselves, so the parent
+      form's WindowProc is intercepted and hidden inside the control. App code is zero lines.
 
-      주의: 훅은 '폼당 하나'다(TFormWheelHook). 터미널마다 체인 훅을 걸면 소멸 순서가 LIFO 가
-      아닐 때 반드시 깨진다 — 먼저 죽는 터미널이 체인에 자기 메서드를 남기면 해제된 Self 로
-      호출되고(UAF), 남기지 않으려 원본을 복원하면 뒤에 걸린 훅이 끊긴다. 폼당 훅 하나가
-      터미널 목록을 들고 돌리면 그 딜레마가 사라진다. }
+      Warning: the hook is 'one per form' (TFormWheelHook). Chaining a hook per terminal always breaks when the
+      destruction order is not LIFO — a terminal that dies first and leaves its method in the chain gets called
+      with a freed Self (UAF), and restoring the original to avoid that cuts off the hooks added later. One hook
+      per form that keeps a list of terminals removes the dilemma. }
     procedure HookParentForm;
     procedure UnhookParentForm;
   protected
     procedure FontApplied; override;
     /// <summary>
-    ///   마우스가 이 컨트롤 위에 있으면 휠을 자신에게 돌린다. 처리했으면 True.
-    ///   폼 훅(TFormWheelHook)이 등록된 터미널들을 돌며 호출한다.
+    ///   Redirects the wheel to itself if the mouse is over this control. True if handled.
+    ///   The form hook (TFormWheelHook) calls it while walking the registered terminals.
     /// </summary>
     function  RouteHoverWheel(var AMessage: TMessage): Boolean;
     procedure Notification(AComponent: TComponent; Operation: TOperation); override;
@@ -305,24 +306,25 @@ type
     function DoMouseWheel(AShift: TShiftState; AWheelDelta: Integer;
       AMousePos: TPoint): Boolean; override;
     procedure ChangeScale(M, D: Integer; isDpiChange: Boolean); override;
-    /// <summary>포커스를 잃을 때 진행 중인 입력기 조합을 확정한다.</summary>
+    /// <summary>Commits the input method composition in progress when focus is lost.</summary>
     procedure DoExit; override;
-    { 창 없는 플랫폼: 자기 창의 WM_PAINT 대신 기반이 비트맵 캔버스로 부른다(PaintsWithGdi) }
+    { Windowless platform: instead of the window's own WM_PAINT, the base calls it with a bitmap canvas
+  (PaintsWithGdi) }
     procedure Paint; override;
     function PaintsWithGdi: Boolean; override;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
-    /// <summary>포커스를 줄 수 있을 때만 준다 — 받을 수 없는 상태면 조용히 넘어갑니다.</summary>
+    /// <summary>Gives the focus only when it can be given: if it cannot be received, silently moves on.</summary>
     /// <remarks>
-    ///   주의: VCL <c>TWinControl.SetFocus</c> 는 숨김·비활성·부모 없음에서
-    ///   <c>EInvalidOperation</c> 을 던진다. 포커스는 편의 동작이라 실패가 예외일 이유가 없다.
+    ///   Warning: VCL <c>TWinControl.SetFocus</c> raises <c>EInvalidOperation</c> when hidden, disabled or without
+    ///   a parent. Focus is a convenience, so there is no reason for a failure to be an exception.
     /// </remarks>
     procedure SetFocus; override;
 
-    // IAccessibleControl — 터미널 화면(urDocument). 화면 텍스트를 읽는 rata API 가 없어
-    // Value 패턴은 노출하지 못한다(역할 + 이름만 노출).
+    // IAccessibleControl — terminal screen (urDocument). There is no rata API to read the screen text, so the Value
+    // pattern cannot be exposed (only role + name).
     function  UIARole: TUIARole;
     function  UIAName: string;
     function  UIAValue: string;
@@ -346,226 +348,228 @@ type
     procedure UIAExpandSelf(const AExpand: Boolean);
 
     /// <summary>
-    ///   <see cref="ShellPath"/> 로 셸 프로세스를 띄우고 터미널 세션을 시작합니다.
+    ///   Launches the shell process from <see cref="ShellPath"/> and starts the terminal session.
     /// </summary>
     /// <remarks>
-    ///   주의: 이미 살아 있으면 아무 일도 하지 않습니다 — 다시 띄우려면
-    ///   <see cref="Restart"/> 를 쓰십시오.
+    ///   Warning: does nothing if already alive — to launch again, use <see cref="Restart"/>.
     /// </remarks>
     procedure Start;
-    /// <summary>셸 프로세스를 끝내고 세션을 닫습니다.</summary>
+    /// <summary>Ends the shell process and closes the session.</summary>
     /// <param name="ATimeoutMs">
-    ///   정상 종료를 기다릴 시간(밀리초, 기본 2000). 넘으면 강제 종료합니다.
+    ///   Time to wait for a normal exit (milliseconds, default 2000). After that it is terminated forcibly.
     /// </param>
     procedure Stop(ATimeoutMs: Cardinal = 2000);
-    /// <summary><see cref="Stop"/> 후 <see cref="Start"/> — 화면과 스크롤백이 비워집니다.</summary>
+    /// <summary><see cref="Stop"/> followed by <see cref="Start"/> — the screen and scrollback are cleared.</summary>
     procedure Restart;
-    /// <summary>셸의 표준 입력에 텍스트를 <b>그대로</b> 보냅니다.</summary>
-    /// <param name="AText">보낼 문자열. 줄 끝 개행은 직접 붙여야 합니다.</param>
-    /// <remarks>주의: <see cref="ReadOnly"/> 여도 <b>보내집니다</b> — 그 프로퍼티는 사용자 입력만 막습니다.</remarks>
+    /// <summary>Sends text to the shell's standard input as is.</summary>
+    /// <param name="AText">String to send. You must add the line ending yourself.</param>
+    /// <remarks>Warning: it is sent even when <see cref="ReadOnly"/> — that property blocks only user
+    ///   input.</remarks>
     procedure SendText(const AText: string);
-    /// <summary>키 입력 하나를 터미널 규약(이스케이프 시퀀스)으로 바꿔 보냅니다.</summary>
-    /// <param name="AVk">가상 키 코드(<c>VK_UP</c> 등).</param>
-    /// <param name="AMods">Shift·Ctrl·Alt 조합 플래그.</param>
+    /// <summary>Converts one key input into the terminal convention (escape sequence) and sends it.</summary>
+    /// <param name="AVk">Virtual key code (<c>VK_UP</c> and so on).</param>
+    /// <param name="AMods">Flags for the Shift, Ctrl and Alt combination.</param>
     procedure SendKey(AVk: Word; AMods: Word);
-    /// <summary>현재 화면의 가로 칸 수(열). 세션이 없으면 0.</summary>
+    /// <summary>Number of horizontal cells (columns) of the current screen. 0 if there is no session.</summary>
     function GetCols: Integer;
-    /// <summary>현재 화면의 세로 줄 수(행). 세션이 없으면 0.</summary>
+    /// <summary>Number of vertical lines (rows) of the current screen. 0 if there is no session.</summary>
     function GetRows: Integer;
     /// <summary>
-    ///   셸 프로세스가 살아 있는지.
+    ///   Whether the shell process is alive.
     /// </summary>
     /// <remarks>
-    ///   주의: <c>STILL_ACTIVE</c> 반환값으로 판정하지 마십시오 — 프로세스가 그 값을 종료 코드로
-    ///   돌려주면 영영 살아 있는 것으로 보입니다. 이 메서드는 그와 다른 기준을 씁니다.
+    ///   Warning: do not decide by the <c>STILL_ACTIVE</c> return value — if a process returns that value as its
+    ///   exit code, it looks alive forever. This method uses a different criterion.
     /// </remarks>
     function IsAlive: Boolean;
 
     /// <summary>
-    ///   현재 스크롤 위치(히스토리로 거슬러 올라간 줄 수). 0 = 라이브 edge(최하단).
-    ///   <see cref="ScrollHistoryLines"/> 와 함께 스크롤 상태를 표시하거나 진단할 때 쓴다.
+    ///   Current scroll position (number of lines gone back into history). 0 = live edge (bottom).
+    ///   Used together with <see cref="ScrollHistoryLines"/> to show or diagnose the scroll state.
     /// </summary>
     function ScrollPosition: Cardinal;
     /// <summary>
-    ///   현재 스크롤백에 쌓여 있는 줄 수(= 위로 올라갈 수 있는 최대치). 0 이면 스크롤할 내용이 없다.
+    ///   Number of lines now accumulated in the scrollback (= how far up you can go). 0 means nothing to scroll.
     /// </summary>
     function ScrollHistoryLines: Cardinal;
 
     /// <summary>
-    ///   스크롤 — 양수=히스토리 위로, 음수=라이브 방향.
+    ///   Scrolls — positive = up into history, negative = toward live.
     /// </summary>
     procedure Scroll(ALines: Integer);
     /// <summary>
-    ///   스크롤백 최상단(가장 오래된)으로 이동.
+    ///   Moves to the top (oldest) of the scrollback.
     /// </summary>
     procedure ScrollToTop;
     /// <summary>
-    ///   라이브 edge(현재 입력 위치)로 이동.
+    ///   Moves to the live edge (current input position).
     /// </summary>
     procedure ScrollToBottom;
     /// <summary>
-    ///   스크롤백 비우기 (히스토리만, 현재 viewport 유지).
+    ///   Clears the scrollback (history only, the current viewport is kept).
     /// </summary>
     procedure ClearHistory;
     /// <summary>
-    ///   소프트 리셋 (RIS / ESC c). 화면 + 속성 초기화.
+    ///   Soft reset (RIS / ESC c). Resets the screen and attributes.
     /// </summary>
     procedure SoftReset;
     /// <summary>
-    ///   현재 자식 프로세스 PID. 0 = 미실행.
+    ///   Current child process PID. 0 = not running.
     /// </summary>
     function ChildPid: UInt32;
     /// <summary>
-    ///   마지막 캐시된 종료 코드. 콜백 외에서 폴링 가능.
+    ///   Last cached exit code. Can be polled outside the callback.
     /// </summary>
     function CurrentExitCode: Integer;
     /// <summary>
-    ///   현재 TermMode 비트 (RATA_MODE_*).
+    ///   Current TermMode bits (RATA_MODE_*).
     /// </summary>
     function ModeFlags: UInt32;
     /// <summary>
-    ///   Alt-screen 활성 여부 — vim/less 전체화면 감지.
+    ///   Whether the alt screen is active — detects vim/less full screen.
     /// </summary>
     function AltActive: Boolean;
     /// <summary>
-    ///   OSC 7 으로 셸이 보고한 마지막 작업 디렉터리. 미보고 시 빈 문자열.
+    ///   Last working directory the shell reported with OSC 7. An empty string if not reported.
     /// </summary>
     function CurrentCwd: string;
     /// <summary>
-    ///   OSC 8 hyperlink id → URI 조회. id=0 또는 미등록 시 빈 문자열.
+    ///   Looks up OSC 8 hyperlink id → URI. An empty string if id=0 or not registered.
     /// </summary>
     function HyperlinkUri(AId: UInt32): string;
     /// <summary>
-    ///   VI navigation mode 토글 (alacritty hjkl 이동).
+    ///   Toggles VI navigation mode (alacritty hjkl movement).
     /// </summary>
     procedure ToggleViMode;
     /// <summary>
-    ///   VI mode 활성 여부.
+    ///   Whether VI mode is active.
     /// </summary>
     function ViModeActive: Boolean;
     /// <summary>
-    ///   VI motion 직접 실행 (RATA_VIM_*).
+    ///   Executes a VI motion directly (RATA_VIM_*).
     /// </summary>
     procedure ViMotion(AKind: Byte);
     /// <summary>
-    ///   Regex 검색 — 다음 일치를 찾아 (Col, Row, Len) 반환.
-    ///   매치 없으면 모두 0. AForward=True 면 아래/오른쪽 방향.
+    ///   Regex search — finds the next match and returns (Col, Row, Len).
+    ///   All are 0 if there is no match. AForward=True searches down/right.
     /// </summary>
     function SearchNext(const APattern: string; AForward: Boolean;
       out ACol, ARow, ALen: Word): Boolean;
     /// <summary>
-    ///   지정된 viewport 좌표 셀의 hyperlink id (0 = 없음).
+    ///   Hyperlink id of the cell at the given viewport coordinates (0 = none).
     /// </summary>
     function HyperlinkAt(ACol, ARow: Integer): UInt32;
     /// <summary>
-    ///   인라인 검색 입력 다이얼로그 (Ctrl+Shift+F). 매치 시 위치로 스크롤.
+    ///   Inline search input dialog (Ctrl+Shift+F). Scrolls to the position on a match.
     /// </summary>
     procedure ShowSearchDialog;
-    /// <summary>찾기 명령을 할 수 있는가(IFindTarget).</summary>
+    /// <summary>Whether the find command can be done (IFindTarget).</summary>
     function  CanFind(ACommand: TFindCommand): Boolean;
-    /// <summary>찾기 명령을 수행한다(IFindTarget).</summary>
+    /// <summary>Performs the find command (IFindTarget).</summary>
     procedure ExecuteFind(ACommand: TFindCommand);
-    // IEditTarget — 복사만 한다(읽기 전용 표시). 나머지는 False 라 그 액션이 흐려진다.
-    /// <summary>False — 잘라낼 수 없다.</summary>
+    // IEditTarget: copy only (read-only display). The rest are False, so those actions are grayed out.
+    /// <summary>False: cannot cut.</summary>
     function  CanCut: Boolean;
-    /// <summary>복사할 것이 있으면 True.</summary>
+    /// <summary>True if there is something to copy.</summary>
     function  CanCopy: Boolean;
-    /// <summary>False — 붙여넣을 수 없다.</summary>
+    /// <summary>False: cannot paste.</summary>
     function  CanPaste: Boolean;
-    /// <summary>False — 지울 수 없다.</summary>
+    /// <summary>False: cannot delete.</summary>
     function  CanDelete: Boolean;
-    /// <summary>False — 전체 선택이 없다.</summary>
+    /// <summary>False: there is no select all.</summary>
     function  CanSelectAll: Boolean;
-    /// <summary>아무것도 하지 않는다.</summary>
+    /// <summary>Does nothing.</summary>
     procedure EditCut;
-    /// <summary>복사한다.</summary>
+    /// <summary>Copies.</summary>
     procedure EditCopy;
-    /// <summary>아무것도 하지 않는다.</summary>
+    /// <summary>Does nothing.</summary>
     procedure EditPaste;
-    /// <summary>아무것도 하지 않는다.</summary>
+    /// <summary>Does nothing.</summary>
     procedure EditDelete;
-    /// <summary>아무것도 하지 않는다.</summary>
+    /// <summary>Does nothing.</summary>
     procedure EditSelectAll;
     /// <summary>
-    ///   마지막 패턴 으로 다음/이전 매치 (F3 / Shift+F3).
+    ///   Next/previous match of the last pattern (F3 / Shift+F3).
     /// </summary>
     procedure SearchAgain(AForward: Boolean);
     /// <summary>
-    ///   현재 선택된 텍스트. 선택 없으면 빈 문자열.
+    ///   Currently selected text. An empty string if nothing is selected.
     /// </summary>
     function SelectionText: string;
     /// <summary>
-    ///   선택 영역 시작 (드래그 시작 시 호출). AKind: 0=Simple/1=Block/2=Semantic/3=Lines.
+    ///   Starts a selection (called when a drag starts). AKind: 0=Simple/1=Block/2=Semantic/3=Lines.
     /// </summary>
     procedure SelectionStart(ACol, ARow: Word; AKind: Byte = 0);
     /// <summary>
-    ///   선택 영역 확장 (드래그 중 호출).
+    ///   Extends the selection (called during a drag).
     /// </summary>
     procedure SelectionExtend(ACol, ARow: Word);
     /// <summary>
-    ///   선택 영역 해제.
+    ///   Clears the selection.
     /// </summary>
     procedure SelectionClear;
     /// <summary>
-    ///   현재 선택을 시스템 클립보드에 복사. 선택 없으면 무시.
+    ///   Copies the current selection to the system clipboard. Ignored if nothing is selected.
     /// </summary>
     procedure CopySelection;
     /// <summary>
-    ///   셸이 설정한 창 제목(OSC 시퀀스). 바뀌면 <see cref="OnTitleChange"/> 가 발생합니다.
+    ///   Window title set by the shell (OSC sequence). <see cref="OnTitleChange"/> fires when it changes.
     /// </summary>
     property Title: string read FTitle;
-    /// <summary>셸 프로세스의 종료 코드. 아직 끝나지 않았으면 값이 의미 없습니다.</summary>
+    /// <summary>Exit code of the shell process. The value means nothing if it has not ended yet.</summary>
     property ExitCode: Integer read FExitCode;
   published
     /// <summary>
-    ///   띄울 셸 실행 파일 경로. 비우면 시스템 기본 셸을 씁니다.
+    ///   Path of the shell executable to launch. If empty, the system default shell is used.
     /// </summary>
     property ShellPath: string read FShellPath write FShellPath;
-    /// <summary>셸에 넘길 명령행 인자.</summary>
+    /// <summary>Command line arguments passed to the shell.</summary>
     property ShellArgs: string read FShellArgs write FShellArgs;
-    /// <summary>셸의 시작 디렉터리. 비우면 현재 프로세스의 작업 디렉터리를 씁니다.</summary>
+    /// <summary>Start directory of the shell. If empty, the working directory of the current process is used.</summary>
     property WorkingDir: string read FWorkingDir write FWorkingDir;
     /// <summary>
-    ///   셸에 넘길 환경 변수(<c>NAME=VALUE</c> 한 줄에 하나). 부모 환경에 <b>덧붙습니다</b>.
+    ///   Environment variables passed to the shell (<c>NAME=VALUE</c>, one per line). They are added to the parent
+    ///   environment.
     /// </summary>
     property Environment: TStrings read FEnvironment write SetEnvironment;
-    /// <summary>True 면 폼이 뜰 때 자동으로 <see cref="Start"/> 합니다(기본 False).</summary>
+    /// <summary>If True, <see cref="Start"/> is called automatically when the form appears (default False).</summary>
     property AutoStart: Boolean read FAutoStart write FAutoStart default False;
     /// <summary>
-    ///   세션이 열려 있는지. True 로 대입하면 <see cref="Start"/>, False 면 <see cref="Stop"/> 입니다.
+    ///   Whether the session is open. Assigning True calls <see cref="Start"/>, False calls <see cref="Stop"/>.
     /// </summary>
     property Active: Boolean read FActive write SetActive default False;
     /// <summary>
-    ///   보관할 스크롤백 줄 수. 세션을 시작할 때 엔진에 전달되므로, 실행 중에 바꾸면
-    ///   다음 <c>Start</c> 부터 적용된다(현재 세션의 버퍼 크기는 바뀌지 않는다).
-    ///   0 이하는 0 으로, 과도한 값은 1,000,000 으로 clamp 한다.
+    ///   Number of scrollback lines to keep. It is passed to the engine when a session starts, so changing it while
+    ///   running takes effect from the next <c>Start</c> (the buffer size of the current session does not change).
+    ///   Values of 0 or less are clamped to 0, excessive values to 1,000,000.
     /// </summary>
     property ScrollbackLines: Integer read FScrollbackLines write SetScrollbackLines default 10000;
     /// <summary>
-    ///   커서 모양. 기본 <c>csShell</c> — 셸이 DECSCUSR 로 지정한 모양(블록/밑줄/바)을 따른다.
-    ///   <c>csBlock</c>/<c>csUnderline</c>/<c>csBar</c> 를 지정하면 셸 요청을 무시하고 고정한다.
+    ///   Cursor shape. Default <c>csShell</c> — follows the shape the shell sets with DECSCUSR
+    ///   (block/underline/bar). Setting <c>csBlock</c>/<c>csUnderline</c>/<c>csBar</c> ignores the shell's request
+    ///   and fixes it.
     /// </summary>
     property CursorStyle: TRataCursorStyle read FCursorStyle write SetCursorStyle default csShell;
     /// <summary>
-    ///   커서 깜빡임. 기본 <c>cbOn</c> — 셸이 blinking 을 요청하지 않아도 깜빡인다(PowerShell 은
-    ///   요청하지 않는데, Windows Terminal·conhost 는 기본으로 깜빡이므로 그 기대에 맞춘다).
-    ///   <c>cbShell</c> 은 셸이 요청한 대로만, <c>cbOff</c> 는 항상 정적.
+    ///   Cursor blinking. Default <c>cbOn</c> — blinks even if the shell does not request it (PowerShell does not,
+    ///   but Windows Terminal and conhost blink by default, so it matches that expectation).
+    ///   <c>cbShell</c> blinks only as the shell requests, <c>cbOff</c> is always static.
     /// </summary>
     property CursorBlink: TRataCursorBlink read FCursorBlink write SetCursorBlink default cbOn;
-    /// <summary>커서 깜빡임 주기(ms). 기본 530 — Windows 캐럿 기본값.</summary>
+    /// <summary>Cursor blink period (ms). Default 530 — the Windows caret default.</summary>
     property CursorBlinkInterval: Integer read FCursorBlinkInterval write SetCursorBlinkInterval default 530;
     /// <summary>
-    ///   커서 색. 기본 <c>clNone</c> 이면 <b>반전</b>(터미널 관행 — 어떤 배경에서도 보이고
-    ///   블록 커서 아래 글자가 배경색으로 드러난다). 색을 지정하면 그 색으로 칠하며, 블록
-    ///   커서에서는 아래 글자가 가려진다.
+    ///   Cursor color. With the default <c>clNone</c> it is inverted (terminal custom — visible on any background,
+    ///   and the character under a block cursor shows in the background color). If a color is set, it is painted in
+    ///   that color, and a block cursor hides the character under it.
     /// </summary>
     property CursorColor: TColor read FCursorColor write SetCursorColor default clNone;
     /// <summary>
-    ///   True 면 사용자 키 입력을 셸로 보내지 않습니다(보기 전용). 기본 False.
+    ///   If True, user key input is not sent to the shell (read-only). Default False.
     /// </summary>
     /// <remarks>
-    ///   주의: 선택·복사·스크롤은 그대로 됩니다. 코드에서 <see cref="SendText"/> 로 보내는 것도
-    ///   막지 않습니다 — <b>사용자 타이핑만</b> 막습니다.
+    ///   Warning: selection, copy and scrolling still work. Sending from code with <see cref="SendText"/> is not
+    ///   blocked either — only user typing is blocked.
     /// </remarks>
     property ReadOnly: Boolean read FReadOnly write FReadOnly default False;
 
@@ -574,20 +578,22 @@ type
     property TabOrder;
     property TabStop default True;
     property Visible;
-    /// <summary>글꼴. 생성자가 세운 고정폭 글꼴(Consolas 10, 회색) 그대로면 <c>.dfm</c> 에 쓰지 않는다.</summary>
+    /// <summary>Font. If it is still the fixed-width font set by the constructor (Consolas 10, gray), it is not
+/// written to the form file.</summary>
     property Font stored IsTerminalFontStored;
     property PopupMenu;
 
-    /// <summary>셸 프로세스가 떠서 세션이 열렸을 때 발생합니다.</summary>
+    /// <summary>Occurs when the shell process has started and the session is open.</summary>
     property OnStarted: TNotifyEvent read FOnStarted write FOnStarted;
     /// <summary>
-    ///   셸 프로세스가 끝났을 때 발생합니다. 종료 코드가 인자로 넘어옵니다.
+    ///   Occurs when the shell process ends. The exit code is passed as an argument.
     /// </summary>
-    /// <remarks>주의: 워커 스레드가 아니라 <b>메인 스레드</b>에서 옵니다 — UI 를 바로 만져도 됩니다.</remarks>
+    /// <remarks>Warning: it arrives on the main thread, not the worker thread — you may touch the UI
+    ///   directly.</remarks>
     property OnExit: TRataExitEvent read FOnExit write FOnExit;
-    /// <summary>셸이 창 제목을 바꿨을 때 발생합니다. 새 제목이 인자로 넘어옵니다.</summary>
+    /// <summary>Occurs when the shell changes the window title. The new title is passed as an argument.</summary>
     property OnTitleChange: TRataTitleEvent read FOnTitleChange write FOnTitleChange;
-    /// <summary>셸이 벨 문자(<c>BEL</c>)를 보냈을 때 발생합니다.</summary>
+    /// <summary>Occurs when the shell sends the bell character (<c>BEL</c>).</summary>
     property OnBell: TNotifyEvent read FOnBell write FOnBell;
   end;
 

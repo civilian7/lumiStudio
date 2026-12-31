@@ -1,10 +1,10 @@
 ﻿/// <summary>
-///   <see cref="TGrid"/> 를 대상으로 하는 표준 액션 모음.
+///   Collection of standard actions targeting <see cref="TGrid"/>.
 /// </summary>
 /// <remarks>
-///   주의: <c>Vcl.StdActns</c> 에서 떼어낸 것이다 — 거기 있으면 기본 액션을 쓰려는 것만으로
-///   <c>Vcl.Grid</c>(12,000 줄)가 딸려 온다. 액션은 컨트롤을 <b>거들</b> 뿐이므로 컨트롤과
-///   같은 패키지에 두는 것이 맞다.
+///   Warning: separated from <c>Vcl.StdActns</c> - if there, merely using basic actions would drag in
+///   <c>Vcl.Grid</c> (12,000 lines). An action only assists a control, so it belongs in the same package as the
+///   control.
 /// </remarks>
 unit Vcl.GridActions;
 
@@ -21,43 +21,43 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>그리드를 대상으로 하는 액션의 베이스.</summary>
+  /// <summary>Base of actions targeting a grid.</summary>
   TCustomGridAction = class(TControlAction)
   protected
     function TargetClass: TControlClass; override;
-    /// <summary>대상 그리드. 없으면 nil.</summary>
+    /// <summary>Target grid. nil if none.</summary>
     function GridTarget(ATarget: TObject): TGrid;
   end;
 
-  /// <summary>그리드의 모든 행을 선택한다.</summary>
+  /// <summary>Selects all rows of the grid.</summary>
   TGridSelectAllAction = class(TCustomGridAction)
   public
     constructor Create(AOwner: TComponent); override;
-    /// <summary>행 선택 모드에서는 모든 표시 행을, 셀 선택 모드에서는 전체 셀 범위를 선택한다.</summary>
+    /// <summary>In row selection mode selects all display rows, in cell selection mode the whole cell range.</summary>
     procedure ExecuteTarget(Target: TObject); override;
   end;
 
-  /// <summary>그리드의 모든 컬럼 필터를 해제한다. 필터가 없으면 자동으로 비활성된다.</summary>
+  /// <summary>Clears all column filters of the grid. Disabled automatically if there is no filter.</summary>
   TGridClearFiltersAction = class(TCustomGridAction)
   public
     constructor Create(AOwner: TComponent); override;
-    /// <summary>컬럼 체크리스트, 필터 행, 필터 빌더의 조건을 모두 해제한다.</summary>
+    /// <summary>Clears all conditions of column checklists, filter row and filter builder.</summary>
     procedure ExecuteTarget(Target: TObject); override;
-    /// <summary>대상 그리드에 활성 필터가 있을 때만 액션을 활성화한다.</summary>
+    /// <summary>Enables the action only when the target grid has an active filter.</summary>
     procedure UpdateTarget(Target: TObject); override;
   end;
 
-  /// <summary>그리드를 인쇄한다.</summary>
+  /// <summary>Prints the grid.</summary>
   TGridPrintAction = class(TCustomGridAction)
   public
     constructor Create(AOwner: TComponent); override;
-    /// <summary>행이 있으면 그리드의 컴포넌트 이름을 제목으로 사용해 인쇄한다.</summary>
+    /// <summary>If there are rows, prints using the grid's component name as the title.</summary>
     procedure ExecuteTarget(Target: TObject); override;
   end;
 
-  /// <summary>그리드 액션의 명령 — 없음 + <c>TGridCommandKind</c> 와 같은 순서.</summary>
-  /// <remarks>주의: <c>TGridCommandKind</c> 에 항목을 더하면 여기에도 <b>같은 자리</b>에 더한다. 서수로 잇기 때문이며,
-  /// 개수가 어긋나면 컴파일이 멈춘다.</remarks>
+  /// <summary>Command of a grid action - none + the same order as <c>TGridCommandKind</c>.</summary>
+  /// <remarks>Warning: when adding an item to <c>TGridCommandKind</c>, add it here in the same position too. They are
+  /// linked by ordinal, and compilation stops if the counts differ.</remarks>
   TGridActionCommand = (
     gaNone,
     gaFind,
@@ -88,114 +88,119 @@ type
     gaMoveRowDown,
     gaMoveRowFirst,
     gaMoveRowLast,
-    /// <summary>오름차순 정렬.</summary>
+    /// <summary>Sort ascending.</summary>
     gaSortAscending,
-    /// <summary>내림차순 정렬.</summary>
+    /// <summary>Sort descending.</summary>
     gaSortDescending,
-    /// <summary>정렬 해제.</summary>
+    /// <summary>Remove sort.</summary>
     gaClearSort,
-    /// <summary>이 열로 그룹화.</summary>
+    /// <summary>Group by this column.</summary>
     gaGroupColumn,
-    /// <summary>이 열 그룹 해제.</summary>
+    /// <summary>Ungroup this column.</summary>
     gaUngroupColumn,
-    /// <summary>이 열 필터 지우기.</summary>
+    /// <summary>Clear this column's filter.</summary>
     gaClearColumnFilter,
-    /// <summary>필터 편집.</summary>
+    /// <summary>Edit filter.</summary>
     gaFilterBuilder,
-    /// <summary>열 숨기기.</summary>
+    /// <summary>Hide column.</summary>
     gaHideColumn,
-    /// <summary>숨긴 열 모두 보이기.</summary>
+    /// <summary>Show all hidden columns.</summary>
     gaShowAllColumns,
-    /// <summary>이 열 너비 맞춤.</summary>
+    /// <summary>Fit this column's width.</summary>
     gaAutoFitColumn,
-    /// <summary>이 열까지 고정.</summary>
+    /// <summary>Fix up to this column.</summary>
     gaFreezeColumns,
-    /// <summary>열을 왼쪽으로 이동.</summary>
+    /// <summary>Move column left.</summary>
     gaMoveColumnLeft,
-    /// <summary>열을 오른쪽으로 이동.</summary>
+    /// <summary>Move column right.</summary>
     gaMoveColumnRight,
-    /// <summary>다음 찾기.</summary>
+    /// <summary>Find next.</summary>
     gaFindNext,
-    /// <summary>이전 찾기.</summary>
+    /// <summary>Find previous.</summary>
     gaFindPrevious,
-    /// <summary>잘라내기.</summary>
+    /// <summary>Cut.</summary>
     gaCut,
-    /// <summary>행 삽입.</summary>
+    /// <summary>Insert row.</summary>
     gaInsertRow,
-    /// <summary>위 행의 값 복사.</summary>
+    /// <summary>Copy the value of the row above.</summary>
     gaCopyFromAbove,
-    /// <summary>변경 모두 취소.</summary>
+    /// <summary>Cancel all changes.</summary>
     gaDiscardChanges,
-    /// <summary>인쇄.</summary>
+    /// <summary>Print.</summary>
     gaPrintNow,
-    /// <summary>새 행 입력 줄.</summary>
+    /// <summary>New row input line.</summary>
     gaNewItemRow,
-    /// <summary>셀 병합.</summary>
+    /// <summary>Merge cells.</summary>
     gaMergeCells,
-    /// <summary>셀 병합 해제.</summary>
+    /// <summary>Unmerge cells.</summary>
     gaUnmergeCells,
-    /// <summary>셀 서식 지우기.</summary>
+    /// <summary>Clear cell format.</summary>
     gaClearCellStyle,
-    /// <summary>요약: 합계.</summary>
+    /// <summary>Summary: sum.</summary>
     gaFooterSum,
-    /// <summary>요약: 평균.</summary>
+    /// <summary>Summary: average.</summary>
     gaFooterAverage,
-    /// <summary>요약: 개수.</summary>
+    /// <summary>Summary: count.</summary>
     gaFooterCount,
-    /// <summary>요약: 최솟값.</summary>
+    /// <summary>Summary: minimum.</summary>
     gaFooterMin,
-    /// <summary>요약: 최댓값.</summary>
+    /// <summary>Summary: maximum.</summary>
     gaFooterMax,
-    /// <summary>요약 없음.</summary>
+    /// <summary>No summary.</summary>
     gaFooterNone
   );
 
   /// <summary>
-  ///   그리드 명령(찾기·필터·행 추가/삭제/이동·내보내기·인쇄·레이아웃 …)을 <see cref="Command"/> 하나로 고르는 액션.
+  ///   Action that picks a grid command (find, filter, add/delete/move row, export, print, layout ...) with one
+  ///   <see cref="Command"/>.
   /// </summary>
   /// <remarks>
-  ///   툴바(<c>TGridToolBar</c>)와 <b>같은 명령</b>을 돈다 — 사용 가능 여부·체크 상태·실행이 한 곳(<c>TGridCommandSet</c>)에서 나온다.
-  ///   <see cref="TControlAction.Control"/> 을 비워 두면 포커스를 가진 그리드에 적용된다.
-  ///   <para>주의: 그리드마다 명령 묶음을 <b>하나만</b> 만들어 그 그리드를 가리키는 액션들이 함께 쓴다. 그리드가 해제되면 묶음도 풀린다.</para>
+  ///   Runs the same commands as the toolbar (<c>TGridToolBar</c>) - availability, check state and execution come from
+  ///   one place (<c>TGridCommandSet</c>).
+  ///   If <see cref="TControlAction.Control"/> is left empty it applies to the grid with focus.
+  ///   <para>Warning: only one command set is made per grid and actions pointing at that grid share it. When the grid
+  ///   is freed the set is released too.</para>
   /// </remarks>
   TGridAction = class(TCustomGridAction)
   private
     FCommand: TGridActionCommand;
     procedure SetCommand(AValue: TGridActionCommand);
     function  ResolveCommand(ATarget: TObject): TCommand;
-    { 명령 묶음(툴바와 함께 쓰는 것)에 없는 명령 — gaMoveRowLast 다음 것들 }
+    { Commands not in the command set (the one shared with the toolbar) - those after gaMoveRowLast }
     function  CanRun(AGrid: TCustomGrid): Boolean;
     function  IsOn(AGrid: TCustomGrid): Boolean;
     procedure Run(AGrid: TCustomGrid);
   protected
     function TargetClass: TControlClass; override;
   public
-    /// <summary>붙여넣기·행 삭제·엑셀 가져오기는 고정했거나 포커스가 있는 그리드에만 한다.</summary>
+    /// <summary>Paste, row delete and Excel import are done only on a fixed or focused grid.</summary>
     function  NeedsChosenTarget: Boolean; override;
-    /// <summary>명령이 정해졌고 대상 그리드가 있으면 True.</summary>
+    /// <summary>True if a command is set and there is a target grid.</summary>
     function  HandlesTarget(Target: TObject): Boolean; override;
-    /// <summary>명령의 사용 가능·표시·체크 상태를 액션에 옮긴다.</summary>
+    /// <summary>Carries the command's enabled, visible and checked states to the action.</summary>
     procedure UpdateTarget(Target: TObject); override;
-    /// <summary>대상 그리드에 명령을 수행한다.</summary>
+    /// <summary>Performs the command on the target grid.</summary>
     procedure ExecuteTarget(Target: TObject); override;
-    /// <summary>명령 종류의 기본 캡션.</summary>
+    /// <summary>Default caption of the command kind.</summary>
     class function CommandCaption(ACommand: TGridActionCommand): string; static;
-    /// <summary>명령 종류의 기본 아이콘(툴바와 같은 것).</summary>
+    /// <summary>Default icon of the command kind (same as the toolbar's).</summary>
     class function CommandIcon(ACommand: TGridActionCommand): string; static;
-    /// <summary>액션을 만들어 버튼·메뉴 항목에 잇는다 — 코드로 붙이는 한 줄.</summary>
-    /// <param name="AClient">액션을 받을 쪽(<c>Action</c> 속성이 있는 것).</param>
-    /// <param name="AGrid">대상 그리드. <c>nil</c> 이면 포커스를 가진 그리드.</param>
-    /// <param name="ACommand">수행할 명령.</param>
-    /// <returns>만든 액션. 받는 쪽의 주인(폼)이 소유한다.</returns>
+    /// <summary>Creates an action and connects it to a button or menu item - one line to attach in code.</summary>
+    /// <param name="AClient">Receiver of the action (something with an <c>Action</c> property).</param>
+    /// <param name="AGrid">Target grid. <c>nil</c> means the grid with focus.</param>
+    /// <param name="ACommand">Command to perform.</param>
+    /// <returns>The created action. Owned by the receiver's owner (the form).</returns>
     class function Bind(AClient: TObject; AGrid: TCustomGrid;
       ACommand: TGridActionCommand): TGridAction; static;
   published
-    /// <summary>수행할 그리드 명령. 고르면 캡션·힌트가 비어 있거나 기본값일 때 그 명령의 것으로 채워진다.</summary>
+    /// <summary>Grid command to perform. Choosing it fills the caption and hint with that command's when they are empty
+/// or default.</summary>
     property Command: TGridActionCommand read FCommand write SetCommand default gaNone;
   end;
 
-/// <summary>그리드의 명령을 목록에 더한다. 이름은 열거형 값에서 <c>ga</c> 를 뗀 것(<c>SortAscending</c>)이고, 이미 있는 이름은 건너뛴다.</summary>
-/// <param name="AList">그리드의 명령 목록.</param>
+/// <summary>Adds the grid's commands to the list. The name is the enumeration value without <c>ga</c>
+/// (<c>SortAscending</c>), and names already present are skipped.</summary>
+/// <param name="AList">The grid's command list.</param>
 procedure ListGridCommands(AList: TControlCommands);
 
 implementation

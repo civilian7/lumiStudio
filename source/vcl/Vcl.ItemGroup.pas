@@ -1,10 +1,11 @@
 ﻿/// <summary>
-///   항목 그룹의 <b>공통 베이스</b>. 캡션 띠·항목 배치·히트테스트·호버·키보드 탐색·UIA
-///   노출을 담당하고, "항목 하나를 어떻게 그리고 어떻게 켜는가"만 파생에게 맡깁니다.
-///   TRadioGroup(단일 선택)과 TCheckGroup(다중 선택)이 이 베이스를 공유합니다.
-///   주의: 두 컨트롤이 다른 것은 글리프·상태·활성화 규칙 셋뿐이고 나머지는 전부 같다 —
-///   따로 두면 한쪽만 고쳐지는 날이 온다(캡션 띠 높이 계산이 특히 그렇다: Paint·IndexAt·
-///   UIAElements 셋이 <b>같은 값</b>을 봐야 클릭 위치와 읽어 주는 위치가 어긋나지 않는다).
+///   Common base of item groups. Handles the caption band, item layout, hit testing, hover, keyboard navigation
+///   and UIA exposure, and leaves only "how one item is drawn and how it is turned on" to descendants.
+///   TRadioGroup (single select) and TCheckGroup (multi select) share this base.
+///   Warning: the two controls differ only in glyph, state and activation rules, everything else is the same —
+///   kept separately, the day comes when only one gets fixed (the caption band height calculation especially:
+///   Paint, IndexAt and UIAElements must see the same value so that the click position and the announced
+///   position do not diverge).
 /// </summary>
 unit Vcl.ItemGroup;
 
@@ -31,22 +32,22 @@ uses
 
 type
   /// <summary>
-  ///   테마 지원 라디오 버튼 그룹. VCL TRadioGroup 대응.
-  ///   TRadioButton 자식 없이 D2D로 직접 렌더링합니다.
-  ///   테두리(ShowBorder/BorderColor/CornerRadius)는 base 에서 관리합니다.
+  ///   Theme-aware radio button group. Counterpart of VCL TRadioGroup.
+  ///   Renders directly with D2D without TRadioButton children.
+  ///   Border (ShowBorder/BorderColor/CornerRadius) is managed by the base.
   /// </summary>
   TCustomItemGroup = class(TCustomContainer, IAccessibleControl, IErrorState, IValidatable)
   private
     FCaptionAlignment: TAlignment;
     FItems: TItems;
     FColumns: Integer;
-    { 검증 — Required 면 아무것도 고르지 않은 상태가 실패다. }
+    { Validation: if Required, having nothing selected is a failure. }
     FErrorText: string;
     FSavedHint: TSavedHint;
     FRequired: Boolean;
     FOnValidate: TValidateInputEvent;
   private
-    { IErrorState · IValidatable 구현 — 인터페이스로만 불리므로 private 이면 된다. }
+    { IErrorState · IValidatable implementation: called only through the interfaces, so private is enough. }
     procedure SetErrorText(const AValue: string);
     function  GetErrorText: string;
     function  ValidateInput(out AError: string): Boolean;
@@ -81,16 +82,16 @@ type
     procedure SetItemEnabled(AIndex: Integer; AValue: Boolean);
     procedure SetItems(AValue: TItems);
     procedure SetTitleStyle(AValue: TGroupTitleStyle);
-    /// <summary>현재 상태를 공통 렌더러 파라미터로 옮긴다.</summary>
+    /// <summary>Moves the current state into the shared renderer parameters.</summary>
     function  TitleParams: TGroupTitleParams;
     procedure CMMouseLeave(var AMessage: TMessage); message CM_MOUSELEAVE;
   protected
-    { ActivateItem 직전의 포커스 항목 — 파생이 「바뀌었는가」를 가린다(라디오의 같은 항목 재클릭). }
+    { the focused item just before ActivateItem: a descendant tells "did it change" (re-clicking the same radio item). }
     FPrevIndex: Integer;
-    { IAccessibleControl — 라디오 그룹은 <b>자식 컨트롤 없이</b> 항목을 직접 그리므로, 각 항목을
-      UIA 요소(urRadioButton + SelectionItem)로 노출해야 스크린 리더가 선택지를 읽을 수 있다.
-      주의: 이것이 없으면 TCustomContainer 의 기본 urGroup 으로만 보이고
-        <b>항목이 하나도 노출되지 않는다</b>. }
+    { IAccessibleControl: a radio group draws items directly without child controls, so each item must be exposed
+      as a UIA element (urRadioButton + SelectionItem) for a screen reader to read the choices.
+      Warning: without this it is seen only as TCustomContainer's default urGroup and
+        not a single item is exposed. }
     function  UIARole: TUIARole; override;
     function  UIAName: string; override;
     function  UIAValue: string; override;
@@ -107,79 +108,80 @@ type
     procedure MouseMove(AShift: TShiftState; AX, AY: Integer); override;
     function  WantKeyDlgCode: Word; override;
 
-    { ── 파생이 채우는 세 가지 — 이것 말고는 라디오와 체크가 같다 ── }
+    { ── the three things descendants fill: apart from these radio and check are the same ── }
 
-    /// <summary>항목 글리프의 반지름(device px). 글리프 자리와 라벨 시작 위치를 정한다.</summary>
+    /// <summary>Radius of the item glyph (device px). Decides the glyph place and where the label starts.</summary>
     function  ItemGlyphRadius: Integer; virtual;
-    /// <summary>항목 하나의 글리프를 그린다(라디오 원 / 체크 상자).</summary>
-    /// <param name="AGlyphRect">글리프가 놓일 정사각 영역.</param>
-    /// <param name="AIndex">항목 인덱스.</param>
+    /// <summary>Draws one item's glyph (radio circle / check box).</summary>
+    /// <param name="AGlyphRect">Square area where the glyph goes.</param>
+    /// <param name="AIndex">Item index.</param>
     procedure DrawItemGlyph(const AGlyphRect: TRect; AIndex: Integer); virtual; abstract;
-    /// <summary>항목이 <b>켜진</b> 상태인가(라디오=선택됨 / 체크=체크됨).</summary>
+    /// <summary>Whether one item is on (radio = selected / check = checked).</summary>
     function  IsItemOn(AIndex: Integer): Boolean; virtual; abstract;
-    /// <summary>항목을 눌렀을 때 할 일(라디오=선택 / 체크=토글). 통지도 여기서 한다.</summary>
+    /// <summary>What to do when an item is pressed (radio = select / check = toggle). Notification is done here too.</summary>
     procedure ActivateItem(AIndex: Integer); virtual; abstract;
-    /// <summary>키보드로 <b>포커스 항목</b>이 옮겨졌을 때. 라디오는 이때 곧 선택이다.</summary>
-    /// <remarks>기본 구현은 아무것도 하지 않는다(체크 그룹은 이동만 하고 토글은 Space 로).</remarks>
+    /// <summary>When the focused item was moved by keyboard. In a radio group this is selection.</summary>
+    /// <remarks>The default implementation does nothing (a check group only moves, toggling with Space).</remarks>
     procedure FocusItemChanged; virtual;
-    /// <summary>UIA 에서 항목 하나가 갖는 역할(라디오 버튼 / 체크박스).</summary>
+    /// <summary>Role one item has in UIA (radio button / check box).</summary>
     function  ItemUIARole: TUIARole; virtual; abstract;
-    /// <summary>UIA 에서 항목 하나가 광고할 패턴.</summary>
+    /// <summary>Patterns one item advertises in UIA.</summary>
     function  ItemUIAPatterns: TUIAPatterns; virtual; abstract;
 
-    /// <summary><c>OnClick</c> 을 발생시킨다(파생의 활성화 처리에서 부른다).</summary>
+    /// <summary>Raises <c>OnClick</c> (called from the descendant's activation handling).</summary>
     procedure DoItemClick; virtual;
-    /// <summary>항목 목록이 바뀐 뒤 호출된다.</summary>
+    /// <summary>Called after the item list changes.</summary>
     /// <remarks>
-    ///   주의: 항목과 <b>나란히 가는 상태</b>를 가진 파생(체크 그룹의 켜짐 배열)이 길이를 맞출
-    ///   자리다. 이 훅이 없으면 항목을 지운 뒤 옛 상태가 그대로 남아, 다음에 추가한 항목이
-    ///   <b>이미 켜진 채로</b> 나타난다.
+    ///   Warning: where a descendant with state running alongside the items (the check group's on-array) matches
+    ///   the length. Without this hook, old state remains after deleting an item, and the next item added appears
+    ///   already on.
     /// </remarks>
     procedure ItemsCountChanged; virtual;
 
-    /// <summary>포커스(현재) 항목 인덱스. 라디오에서는 곧 선택 항목이다.</summary>
+    /// <summary>Focused (current) item index. In radio groups it is the selected item.</summary>
     property FocusIndex: Integer read GetItemIndex write SetItemIndex;
-    /// <summary>마우스가 올라와 있는 항목 인덱스(-1=없음). 글리프의 호버 표현에 쓴다.</summary>
+    /// <summary>Index of the item under the mouse (-1 = none). Used for the glyph's hover look.</summary>
     property HoverIndex: Integer read FHoverIndex;
-    /// <summary>항목 목록(파생이 내부에서 쓰는 통로).</summary>
+    /// <summary>Item list (the channel descendants use internally).</summary>
     property ItemList: TItems read FItems;
-    /// <summary>컬렉션에 담을 항목 클래스. 파생이 자기 항목형을 쓰려면 재정의한다.</summary>
-    /// <remarks>주의: 생성자에서 불린다 — 파생 필드에 기대지 말 것(아직 초기화 전이다).</remarks>
+    /// <summary>Item class to put in the collection. Override for a descendant to use its own item type.</summary>
+    /// <remarks>Warning: called from the constructor: do not rely on descendant fields (not yet initialized).</remarks>
     function  GetItemClass: TCollectionItemClass; virtual;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
-    /// <summary>항목이 모두 들어가는 높이 — 제목 띠, 줄들, 그리고 <b>위와 같은 아래 여백</b>.</summary>
-    /// <remarks>주의: 항목은 제목 띠 바로 아래부터 고정 줄 높이로 그린다 — 높이를 바깥에서 따로
-    ///   어림하면(예: 항목 수 × 26) 아래만 남아 위아래 여백이 달라진다. 배치하는 쪽은 이 값을 쓴다.</remarks>
+    /// <summary>Height at which all items fit: title band, lines, and a bottom margin equal to the top one.</summary>
+    /// <remarks>Warning: items are drawn right below the title band at a fixed line height — estimating the height
+    ///   separately outside (e.g. item count × 26) leaves only the bottom and the top and bottom margins differ. The
+    ///   side doing the layout uses this value.</remarks>
     function PreferredHeight: Integer;
 
 
-    /// <summary><c>AddControl&lt;T&gt;</c> 가 넘긴 글자를 <b>자체 캡션</b>에 넣습니다.</summary>
-    /// <param name="AValue">표시할 글자(그룹 제목).</param>
-    /// <returns>항상 True.</returns>
+    /// <summary>Puts the text passed by <c>AddControl&lt;T&gt;</c> into its own caption.</summary>
+    /// <param name="AValue">Text to show (group title).</param>
+    /// <returns>Always True.</returns>
     /// <remarks>
-    ///   주의: 조상 <c>TCustomControl</c> 은 글자를 받지 않는다고 답한다 — 재정의하지 않으면
-    ///   <c>AddControl</c> 이 「글자를 받지 않는다」며 <c>EControlError</c> 를 낸다
-    ///   (<c>TGroupBox</c> 가 같은 까닭으로 같은 재정의를 가지고 있다).
-    ///   파생 <c>TRadioGroup</c>·<c>TCheckGroup</c> 이 이것을 상속한다.
+    ///   Warning: the ancestor <c>TCustomControl</c> answers that it does not take text — without overriding,
+    ///   <c>AddControl</c> raises <c>EControlError</c> saying it "does not take text"
+    ///   (<c>TGroupBox</c> has the same override for the same reason).
+    ///   The descendants <c>TRadioGroup</c> and <c>TCheckGroup</c> inherit this.
     /// </remarks>
     function  SetDisplayText(const AValue: string): Boolean; override;
     /// <summary>
-    ///   항목 하나의 활성 여부(기본 <c>True</c>). 끄면 흐리게 그려지고 마우스·키보드로
-    ///   고를 수 없습니다.
+    ///   Whether one item is enabled (default <c>True</c>). When off, it is drawn faded and cannot be picked by mouse
+    ///   or keyboard.
     /// </summary>
-    /// <param name="AIndex">항목 인덱스.</param>
+    /// <param name="AIndex">Item index.</param>
     /// <remarks>
-    ///   주의: VCL <c>TRadioGroup.Buttons[i].Enabled</c> 를 대신합니다 — SC 그룹은 자식
-    ///   컨트롤 없이 직접 그리므로 <c>Buttons</c> 배열이 없습니다.
-    ///   주의: <c>Items</c> 를 바꾸면 <b>모두 활성으로 돌아갑니다</b>(인덱스가 어긋난 상태를
-    ///   남기지 않기 위해서). 목록을 다시 채운 뒤 필요한 것을 다시 끄십시오.
+    ///   Warning: replaces VCL <c>TRadioGroup.Buttons[i].Enabled</c> — platform groups draw directly without child controls,
+    ///   so there is no <c>Buttons</c> array.
+    ///   Warning: changing <c>Items</c> returns all to enabled (so no state with shifted indexes remains).
+    ///   After refilling the list, turn off the needed ones again.
     /// </remarks>
     property ItemEnabled[AIndex: Integer]: Boolean read GetItemEnabled write SetItemEnabled;
   published
-    { 상속 프로퍼티 재노출 — public 이 아니라 published 여야 오브젝트 인스펙터에 보이고
-      .dfm 에 저장된다. }
+    { Re-exposes inherited properties: they must be published, not public, to show in the Object Inspector and be saved
+      in the .dfm. }
     property Align;
     property AlignWithMargins;
     property Anchors;
@@ -196,60 +198,62 @@ type
     property OnMouseDown;
     property OnMouseMove;
     property OnMouseUp;
-    /// <summary>그룹 캡션 텍스트. 상단에 표시됩니다.</summary>
+    /// <summary>Group caption text. Shown at the top.</summary>
     property Caption;
     /// <summary>
-    ///   캡션 가로 위치(왼쪽/가운데/오른쪽). 기본 taLeftJustify.
+    ///   Horizontal caption position (left/center/right). The default is taLeftJustify.
     /// </summary>
     property CaptionAlignment: TAlignment read FCaptionAlignment write SetCaptionAlignment default taLeftJustify;
     /// <summary>
-    ///   제목 표시 방식. 기본 <c>gtsEmbedded</c>(캡션이 상단 테두리를 끊는 전통 그룹 상자)라
-    ///   <b>기존 외형과 동일</b>하다. 렌더는 <see cref="TGroupTitleRenderer"/> 가 담당하므로
-    ///   <c>TGroupBox</c> 와 모양이 어긋나지 않는다(A3 공통 규격).
+    ///   Title display style. Default <c>gtsEmbedded</c> (traditional group box where the caption breaks the top
+    ///   border), so it looks as before. <see cref="TGroupTitleRenderer"/> does the rendering, so it does not
+    ///   diverge in look from <c>TGroupBox</c> (shared A3 spec).
     /// </summary>
     property TitleStyle: TGroupTitleStyle read FTitleStyle write SetTitleStyle default gtsEmbedded;
     /// <summary>
-    ///   항목 영역의 <b>좌측</b> 여백(96DPI 논리 px, 기본 8). 라디오 글리프가 테두리에
-    ///   너무 붙어 보일 때 키운다.
+    ///   Left margin of the item area (96 DPI logical px, default 8). Increase it if the radio glyph looks too
+    ///   close to the border.
     /// </summary>
     property ContentMarginLeft: Integer read FContentMarginLeft write SetContentMarginLeft default 8;
     /// <summary>
-    ///   제목 띠와 첫 항목 사이 <b>추가</b> 여백(96DPI 논리 px, 기본 0).
-    ///   제목이 없으면 컨트롤 상단과 첫 항목 사이 여백이 된다.
+    ///   Extra margin between the title band and the first item (96 DPI logical px, default 0).
+    ///   Without a title, it is the margin between the control top and the first item.
     /// </summary>
     property ContentMarginTop: Integer read FContentMarginTop write SetContentMarginTop default 0;
     /// <summary>
-    ///   제목 띠 배경색. <c>clNone</c>(기본)이면 테마를 따른다.
-    ///   <c>TitleStyle = gtsHeaderBar</c> 일 때 눈에 띈다.
+    ///   Title band background color. With <c>clNone</c> (default), follows the theme.
+    ///   Noticeable when <c>TitleStyle = gtsHeaderBar</c>.
     /// </summary>
     property HeaderColor: TColor read FHeaderColor write SetHeaderColor default clNone;
     /// <summary>
-    ///   제목 글꼴. 기본은 컨트롤 <c>Font</c> 를 굵게 쓴 것과 같다 — 이 프로퍼티를
-    ///   건드리면 그때부터 여기 지정한 글꼴을 쓴다.
+    ///   Title font. The default equals the control <c>Font</c> in bold — once this property is touched, the font set
+    ///   here is used.
     /// </summary>
     property HeaderFont: TFont read FHeaderFont write SetHeaderFont stored IsHeaderFontStored;
     /// <summary>
-    ///   제목 띠 높이(96DPI 논리 px). <b>0(기본)이면 글꼴에서 자동 계산</b>.
+    ///   Title band height (96 DPI logical px). 0 (default) computes it from the font.
     /// </summary>
     property HeaderHeight: Integer read FHeaderHeight write SetHeaderHeight default 0;
-    /// <summary>항목 목록. 변경 시 다시 그립니다.</summary>
+    /// <summary>Item list. Repaints on change.</summary>
     /// <remarks>
-    ///   주의: 항목마다 캡션·아이콘·활성 여부를 따로 줍니다 — 상태가 항목에 붙어 있으므로
-    ///   항목을 더해도 비활성이 풀리지 않습니다.
+    ///   Warning: caption, icon and enabled state are given per item — state is attached to the item, so adding items
+    ///   does not undo disabling.
     /// </remarks>
     property Items: TItems read FItems write SetItems stored IsItemsStored;
-    /// <summary>선택된 항목 인덱스 (기본 -1 = 없음).</summary>
+    /// <summary>Selected item index (default -1 = none).</summary>
     property ItemIndex: Integer read GetItemIndex write SetItemIndex default -1;
-    /// <summary>검증 실패 사유(<c>IErrorState</c>). 비어 있지 않으면 테두리가 오류색이 되고 힌트로 사유가 뜹니다.</summary>
+    /// <summary>Reason validation failed (<c>IErrorState</c>). If not empty, the border turns the error color and the
+/// reason appears as a hint.</summary>
     property ErrorText: string read FErrorText write SetErrorText;
-    /// <summary>True 면 하나를 골라야 합니다 — <c>ItemIndex = -1</c> 이면 저장 시점 검증에 걸립니다.</summary>
-    /// <remarks>문구의 항목 이름은 <c>Caption</c>, 없으면 이 컨트롤을 가리키는 <c>TLabel</c> 캡션입니다.</remarks>
+    /// <summary>If True, one must be picked: <c>ItemIndex = -1</c> fails validation at save time.</summary>
+    /// <remarks>The item name in the message is <c>Caption</c>, or else the caption of the <c>TLabel</c> pointing to this control.</remarks>
     property Required: Boolean read FRequired write FRequired default False;
-    /// <summary>앱 규칙(<c>IValidatable</c>). <c>Required</c> 를 통과한 뒤 불리며 <c>AError</c> 를 채우면 실패입니다.</summary>
+    /// <summary>App rule (<c>IValidatable</c>). Called after <c>Required</c> passed; filling <c>AError</c> means
+/// failure.</summary>
     property OnValidate: TValidateInputEvent read FOnValidate write FOnValidate;
-    /// <summary>항목 배치 열 수 (기본 1, 최소 1).</summary>
+    /// <summary>Number of columns for item layout (default 1, minimum 1).</summary>
     property Columns: Integer read FColumns write SetColumns default 1;
-    /// <summary>항목 선택 시 발생하는 이벤트.</summary>
+    /// <summary>Event raised when an item is selected.</summary>
     property OnClick: TNotifyEvent read FOnClick write FOnClick;
   end;
 

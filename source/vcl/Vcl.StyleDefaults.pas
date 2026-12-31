@@ -1,36 +1,36 @@
 ﻿/// <summary>
-///   내장 기본 스타일시트 — Vcl.Style 캐스케이드의 최하단 레이어(TStyleManager.FBaseSheet)가
-///   생성 시 1회 로드하는 CSS-like 텍스트. Theme() 직접 호출 결과를 그대로 재현하는
-///   것만 담는다(화면이 달라지지 않는 것이 기준).
+///   Built-in default style sheet: CSS-like text loaded once at creation by the lowest layer of the Vcl.Style
+///   cascade (TStyleManager.FBaseSheet). It holds only what reproduces the result of direct Theme() calls
+///   (the standard being that the screen does not change).
 /// </summary>
 unit Vcl.StyleDefaults;
 
 interface
 
 /// <summary>
-///   내장 기본 스타일시트의 CSS-like 텍스트를 반환합니다. TStyleManager.Create 가
-///   FBaseSheet.Parse 에 그대로 넘겨 1회 로드합니다.
+///   Returns the CSS-like text of the built-in default style sheet. TStyleManager.Create passes it as is to
+///   FBaseSheet.Parse and loads it once.
 /// </summary>
-/// <returns>파싱 가능한 CSS-like 텍스트.</returns>
+/// <returns>Parsable CSS-like text.</returns>
 function DefaultStyleSheetCss: string;
 
 /// <summary>
-///   내장 프리셋 'win11'(기본 모습)의 CSS-like 텍스트. TStyleManager.Instance 가
-///   최초 생성 직후 RegisterPreset('win11', ...) 으로 등록할 때 그대로 넘긴다.
-///   아래 라디우스 값은 <c>ControlRadius</c> 의 오늘 기본값(radius.md=4)과 정확히 같다 —
-///   적용해도 화면이 바뀌지 않는다(무회귀 — §5). 대상 타입은 <c>ResolvedStyle(...).Radius</c> 를
-///   <c>ControlRadius</c> 경유로 오직 한 번만 읽는다고 코드에서 직접 확인한 것들이다
-///   (TButton 은 제외 — FRadius/크기 프리셋을 쓰고 스타일 캐스케이드의 Radius 를 읽지 않는다).
+///   CSS-like text of the built-in preset 'win11' (default look). TStyleManager.Instance passes it as is when it
+///   registers it with RegisterPreset('win11', ...) right after first creation.
+///   The radius values below are exactly the current defaults of <c>ControlRadius</c> (radius.md=4): applying it
+///   does not change the screen (no regression, §5). The target types are those confirmed directly in code to read
+///   <c>ResolvedStyle(...).Radius</c> exactly once, via <c>ControlRadius</c>
+///   (TButton is excluded: it uses FRadius and size presets and does not read the cascade's Radius).
 /// </summary>
-/// <returns>파싱 가능한 CSS-like 텍스트.</returns>
+/// <returns>Parsable CSS-like text.</returns>
 function Win11PresetCss: string;
 
 /// <summary>
-///   내장 프리셋 'flat'(라운드 없음·테두리 없음)의 CSS-like 텍스트. 분리 효과는 테두리가
-///   아니라 배경 대비로 낸다는 것이 이 프리셋의 성격이라, 여기서는 배경(bg) 규칙을
-///   새로 추가하지 않는다 — 기존 bg 규칙(내장 기본 시트·앱 시트)이 그대로 담당한다.
+///   CSS-like text of the built-in preset 'flat' (no rounding, no borders). The character of this preset is that
+///   separation is made by background contrast, not borders, so no background (bg) rules are newly added here: the
+///   existing bg rules (built-in default sheet, app sheet) still handle it.
 /// </summary>
-/// <returns>파싱 가능한 CSS-like 텍스트.</returns>
+/// <returns>Parsable CSS-like text.</returns>
 function FlatPresetCss: string;
 
 implementation

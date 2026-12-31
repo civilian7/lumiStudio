@@ -1,7 +1,7 @@
 ﻿/// <summary>
-///   복원력·속도제어 정책 — TRetry(재시도+백오프), TCircuitBreaker(회로차단기),
-///     TRateLimiter(토큰버킷 속도제한), TDebouncer(트레일링 디바운스), TThrottler(리딩 스로틀).
-///     동기 실행 — 백그라운드는 호출자가 System.Async/System.ThreadPoolExt 로 감쌀 것.
+///   Resilience and rate control policies: TRetry (retry + backoff), TCircuitBreaker, TRateLimiter (token bucket),
+///     TDebouncer (trailing debounce), TThrottler (leading throttle).
+///     They run synchronously: for background, the caller wraps them with System.Async/System.ThreadPoolExt.
 /// </summary>
 unit System.Resilience;
 
@@ -22,51 +22,51 @@ resourcestring
   SCircuitBreakerOpen = 'TCircuitBreaker: Open 상태';
 
 type
-  /// <summary>재시도 및 회로차단 정책에서 직접 발생시키는 예외의 기반 클래스.</summary>
+  /// <summary>Base class of exceptions raised directly by retry and circuit breaker policies.</summary>
   EResilienceError = class(Exception);
-  /// <summary>Open 상태에서 리셋 대기 시간이 지나기 전에 실행을 요청하면 발생하는 예외.</summary>
+  /// <summary>Raised when execution is requested in the Open state before the reset wait has passed.</summary>
   ECircuitOpenError = class(EResilienceError);
 
   /// <summary>
-  ///   백오프 전략.
+  ///   Backoff strategy.
   /// </summary>
   TBackoff = (boFixed, boExponential);
 
   /// <summary>
-  ///   재시도 정책.
+  ///   Retry policy.
   /// </summary>
   TRetryPolicy = record
-    MaxAttempts: Integer;     // 총 시도(첫 시도 포함)
+    MaxAttempts: Integer;     // Total attempts (including the first)
     BaseDelayMs: Cardinal;
     MaxDelayMs: Cardinal;
     Backoff: TBackoff;
-    Jitter: Boolean;          // 지연을 50~100% 로 랜덤화(equal jitter)
+    Jitter: Boolean;          // Randomize the delay to 50~100% (equal jitter)
     /// <summary>
-    ///   기본값: 3회/100ms/30000ms/exponential/jitter on.
+    ///   Defaults: 3 times/100ms/30000ms/exponential/jitter on.
     /// </summary>
     class function Default: TRetryPolicy; static;
   end;
 
   /// <summary>
-  ///   재시도 직전 콜백(로깅용).
+  ///   Callback right before a retry (for logging).
   /// </summary>
   TRetryEvent = reference to procedure(AAttempt: Integer; AException: Exception; ADelayMs: Cardinal);
 
   /// <summary>
-  ///   동기 재시도 정책 실행기.
+  ///   Synchronous retry policy executor.
   /// </summary>
   TRetry = class
   private
     class function ComputeDelay(const APolicy: TRetryPolicy; AAttempt: Integer): Cardinal; static;
   public
     /// <summary>
-    ///   동기 재시도. 마지막 시도까지 실패하면 마지막 예외 재발생.
+    ///   Synchronous retry. If even the last attempt fails, the last exception is re-raised.
     /// </summary>
     class procedure Execute(const AAction: TProc; const APolicy: TRetryPolicy;
       const AShouldRetry: TFunc<Exception, Boolean> = nil;
       const AOnRetry: TRetryEvent = nil); overload; static;
     /// <summary>
-    ///   결과 있는 동기 재시도.
+    ///   Synchronous retry with a result.
     /// </summary>
     class function Execute<T>(const AAction: TFunc<T>; const APolicy: TRetryPolicy;
       const AShouldRetry: TFunc<Exception, Boolean> = nil;
@@ -74,14 +74,14 @@ type
   end;
 
   /// <summary>
-  ///   회로 상태.
+  ///   Circuit state.
   /// </summary>
   TCircuitState = (csClosed, csOpen, csHalfOpen);
 
   /// <summary>
-  ///   회로차단기. 연속 실패 임계 도달 시 Open, ResetTimeout 후 HalfOpen 시도
-  ///     (동시 요청 시 복수 프로브 가능 — Action 은 락 밖 실행). Open 상태 Execute 는
-  ///     ECircuitOpenError. 스레드안전.
+  ///   Circuit breaker. Opens on reaching the consecutive failure threshold, tries HalfOpen after ResetTimeout
+  ///     (several probes possible with concurrent requests: Action runs outside the lock). Execute in the Open state
+  ///     raises ECircuitOpenError. Thread safe.
   /// </summary>
   TCircuitBreaker = class
   strict private
@@ -91,31 +91,32 @@ type
     FOpenedTick: UInt64;
     FResetTimeoutMs: Cardinal;
     FState: TCircuitState;
-    { 열릴 때마다 하나씩 는다 — 늦게 끝난 옛 호출의 성공이 그 사이 열린 차단기를 닫지 못하게 가린다. }
+    { Increases by one each time it opens: marks old calls so that a late success does not close a breaker that opened in
+  the meantime. }
     FOpenEpoch: Integer;
   public
     constructor Create(AFailureThreshold: Integer; AResetTimeoutMs: Cardinal);
     destructor Destroy; override;
 
     /// <summary>
-    ///   동기 실행. Open 이면 ECircuitOpenError. 실패 누적 임계 도달 시 Open.
+    ///   Synchronous execution. ECircuitOpenError if Open. Opens when the failure threshold is reached.
     /// </summary>
     procedure Execute(const AAction: TProc); overload;
-    /// <summary>Open 상태에서 리셋 대기 시간이 지나기 전에는 ECircuitOpenError 발생. 실행이 허용되면 AAction 을 동기 실행하고 결과 반환.</summary>
+    /// <summary>ECircuitOpenError in the Open state before the reset wait passed. If allowed, runs AAction synchronously and returns the result.</summary>
     function  Execute<T>(const AAction: TFunc<T>): T; overload;
     /// <summary>
-    ///   수동 Closed 복귀(실패카운트 0).
+    ///   Manual return to Closed (failure count 0).
     /// </summary>
     procedure Reset;
     /// <summary>
-    ///   현재 상태(스냅샷).
+    ///   Current state (snapshot).
     /// </summary>
     function  State: TCircuitState;
   end;
 
   /// <summary>
-  ///   토큰 버킷 속도제한기. 스레드안전.
-  ///     Rent 가 아니라 토큰 단위 — TryAcquire(즉시)/Acquire(블록)/TryAcquire(타임아웃).
+  ///   Token bucket rate limiter. Thread safe.
+  ///     Works in tokens, not rentals: TryAcquire (immediate) / Acquire (block) / TryAcquire (timeout).
   /// </summary>
   TRateLimiter = class
   strict private
@@ -125,32 +126,32 @@ type
     FRefillPerSec: Double;
     FTokens: Double;
 
-    procedure Refill;   // 락 보유 중 호출
+    procedure Refill;   // Called while holding the lock
   public
     constructor Create(ACapacity: Integer; ARefillPerSec: Double);
     destructor Destroy; override;
 
     /// <summary>
-    ///   토큰이 생길 때까지 블록 후 획득.
+    ///   Blocks until a token appears, then acquires.
     /// </summary>
     procedure Acquire(ATokens: Integer = 1);
     /// <summary>
-    ///   토큰 즉시 획득 시도(비차단). 부족하면 false.
+    ///   Tries to acquire a token immediately (non-blocking). false if not enough.
     /// </summary>
     function  TryAcquire(ATokens: Integer = 1): Boolean; overload;
     /// <summary>
-    ///   타임아웃 내 획득 시도. 부족하면 충전 대기 후 재시도, 만료 시 false.
+    ///   Tries to acquire within a timeout. If not enough, waits for refill and retries; false on expiry.
     /// </summary>
     function  TryAcquire(ATokens: Integer; ATimeoutMs: Cardinal): Boolean; overload;
   end;
 
   /// <summary>
-  ///   트레일링 디바운서. 연속 Trigger 를 합쳐 마지막 Trigger 후 DelayMs 조용하면
-  ///     Action 1회 실행(타이머 스레드). 해제 전 안정 상태 보장은 호출자 책임.
+  ///   Trailing debouncer. Merges consecutive Triggers and runs Action once after DelayMs of quiet since the last
+  ///     Trigger (timer thread). Ensuring a stable state before release is the caller's responsibility.
   /// </summary>
   /// <remarks>
-  ///   Trigger 는 단일 스레드에서 호출할 것 — 동시 Trigger 시 타이머 과예약으로
-  ///     Action 이 이중 실행될 수 있다. Remove 는 락 밖 호출(콜백 동기 대기 데드락 회피).
+  ///   Call Trigger from a single thread: concurrent Triggers can over-schedule the timer and run Action twice. Remove
+  ///     is called outside the lock (avoiding a deadlock from waiting synchronously on the callback).
   /// </remarks>
   TDebouncer = class
   strict private
@@ -158,7 +159,7 @@ type
     FDelayMs: Cardinal;
     FLock: TRTLCriticalSection;
     FTimer: PTimer;
-    { 콜백이 지금 실행 중인 스레드(없으면 0) — 해제가 도는 콜백을 기다린다. }
+    { Thread now running the callback (0 if none): release waits for the running callback. }
     FFiringThread: TThreadID;
 
     procedure Fire;
@@ -167,21 +168,21 @@ type
     destructor Destroy; override;
 
     /// <summary>
-    ///   대기 중 실행 취소.
+    ///   Cancels a pending run.
     /// </summary>
     procedure Cancel;
     /// <summary>
-    ///   대기 중이면 즉시 Action 실행(타이머 취소).
+    ///   If pending, runs Action at once (cancels the timer).
     /// </summary>
     procedure Flush;
     /// <summary>
-    ///   타이머 리셋. DelayMs 동안 추가 Trigger 없으면 Action 실행.
+    ///   Resets the timer. Runs Action if no further Trigger within DelayMs.
     /// </summary>
     procedure Trigger;
   end;
 
   /// <summary>
-  ///   리딩 에지 스로틀러. 첫 Trigger 즉시 Action(호출 스레드), 이후 IntervalMs 동안 무시.
+  ///   Leading edge throttler. The first Trigger runs Action at once (calling thread), then ignores for IntervalMs.
   /// </summary>
   TThrottler = class
   strict private
@@ -195,7 +196,7 @@ type
     destructor Destroy; override;
 
     /// <summary>
-    ///   발화 가능하면 Action 실행, 아니면 무시.
+    ///   Runs Action if it may fire, otherwise ignores.
     /// </summary>
     procedure Trigger;
   end;

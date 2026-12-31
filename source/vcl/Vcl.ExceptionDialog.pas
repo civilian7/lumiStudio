@@ -1,12 +1,12 @@
 ﻿/// <summary>
-///   예외 다이얼로그. 예외 클래스·메시지 아래에 <b>콜스택과 시스템 정보를 한 곳에</b> 이어
-///   보이고, 클립보드 복사와 (수집 URL 이 지정돼 있으면) 전송을 제공한다.
+///   Exception dialog. Below the exception class and message it shows the call stack and system information in one
+///   place, and offers copying to the clipboard and (if a collection URL is set) sending.
 /// </summary>
 /// <remarks>
-///   주의: <b>전송·시스템 정보는 훅으로 받는다</b>(<c>System.CrashReport</c> 의 <c>GCrashCanUploadProc</c>·
-///   <c>GCrashUploadPreviewProc</c>·<c>GCrashUploadNowProc</c>). 이 유닛은
-///   <c>FBControls.Widgets</c> 소속이고 업로드는 <c>FBCrash</c> 에 있어서, 직접 물면 컨트롤
-///   패키지가 크래시 패키지를 의존하게 된다 — 크래시 보고를 쓰지 않는 앱까지 끌고 간다.
+///   Warning: sending and system information are received through hooks (<c>GCrashCanUploadProc</c>,
+///   <c>GCrashUploadPreviewProc</c> and <c>GCrashUploadNowProc</c> in <c>System.CrashReport</c>). This unit belongs
+///   to <c>FBControls.Widgets</c> and uploading is in <c>FBCrash</c>, so referencing it directly would make the
+///   control package depend on the crash package - dragging it into apps that do not use crash reports.
 /// </remarks>
 unit Vcl.ExceptionDialog;
 
@@ -31,37 +31,37 @@ uses
 
 type
   /// <summary>
-  ///   예외 내용을 보여 주는 화면 부품. HTML 을 그릴 수 있는 뷰어가 있으면 그것을 쓰고,
-  ///   없으면 다이얼로그가 평문 메모로 대신한다.
+  ///   Screen part that shows the exception content. If there is a viewer that can draw HTML it is used, otherwise
+  ///   the dialog substitutes a plain text memo.
   /// </summary>
   IExceptionView = interface
     ['{6A1D9C42-3E7B-4B18-9F52-2C5A7E0B41D3}']
-    /// <summary>배치·부모 지정에 쓸 실제 컨트롤.</summary>
+    /// <summary>The actual control used for placement and parenting.</summary>
     function  Control: TWinControl;
-    /// <summary>내용을 HTML 로 채운다.</summary>
+    /// <summary>Fills the content with HTML.</summary>
     procedure SetHtml(const AHtml: string);
-    /// <summary>스타일시트를 얹는다. <see cref="SetHtml"/> <b>보다 먼저</b> 부른다.</summary>
+    /// <summary>Adds a style sheet. Call it before <see cref="SetHtml"/>.</summary>
     /// <remarks>
-    ///   주의: 뷰어가 이미 테마 색 규칙을 넣어 두고, 이것이 그 <b>뒤에</b> 이어붙는다 — 필요하면
-    ///   테마 규칙을 재정의할 수 있다.
+    ///   Warning: the viewer has already put in the theme color rules, and this is appended after them - so it can
+    ///   redefine theme rules if needed.
     /// </remarks>
     procedure SetCss(const ACss: string);
     /// <summary>
-    ///   현재 폭에서 내용이 차지하는 높이(px). 모르면 <c>0</c>.
+    ///   Height (px) the content takes at the current width. <c>0</c> if unknown.
     /// </summary>
     /// <remarks>
-    ///   주의: 창 크기를 <b>내용에 맞추려고</b> 쓴다. 고정 높이로 두면 짧은 오류에서는 아래가
-    ///   허옇게 남고 긴 오류에서는 스크롤이 생긴다 — 어느 쪽도 읽기 좋지 않다.
-    ///   주의: <c>SetHtml</c> <b>뒤에</b> 물어야 값이 있다(그 전에는 배치가 없다).
+    ///   Warning: used to fit the window size to the content. With a fixed height a short error leaves the bottom
+    ///   blank and a long error scrolls - neither reads well.
+    ///   Warning: ask after <c>SetHtml</c> to get a value (before that there is no layout).
     /// </remarks>
     function  ContentHeight: Integer;
   end;
 
-  /// <summary>예외 화면 부품을 만드는 팩토리. <c>AOwner</c> 가 수명을 갖는다.</summary>
+  /// <summary>Factory that creates the exception screen part. <c>AOwner</c> owns its lifetime.</summary>
   TExceptionViewFactory = function(AOwner: TComponent): IExceptionView;
 
   /// <summary>
-  ///   예외 정보 표시 다이얼로그
+  ///   Dialog that shows exception information
   /// </summary>
   TExceptionDialog = class(TDialog)
   strict private
@@ -79,103 +79,104 @@ type
     FView: IExceptionView;
 
     /// <summary>
-    ///   시스템 정보(「[구역]」 줄과 「라벨<TAB>값」 줄)를 평문으로 펴면서 <b>구역마다 값이 한
-    ///   열에서 시작하게</b> 라벨 뒤를 채움 글자로 채운다.
+    ///   Lays out system information ("[section]" lines and "label<TAB>value" lines) as plain text, padding after the
+    ///   labels with filler characters so that values start at one column in each section.
     /// </summary>
-    /// <param name="AText">공급자가 준 시스템 정보 원문.</param>
-    /// <param name="AStartOf">주어진 문자열 <b>뒤에</b> 오는 글자가 시작하는 위치.</param>
-    /// <param name="AFiller">채움 글자(공백 또는 탭).</param>
-    /// <param name="AMinFill">라벨과 값 사이에 최소로 둘 채움 글자 수.</param>
+    /// <param name="AText">System information source given by the provider.</param>
+    /// <param name="AStartOf">The position where a character following the given string starts.</param>
+    /// <param name="AFiller">Filler character (space or tab).</param>
+    /// <param name="AMinFill">Minimum number of filler characters between label and value.</param>
     /// <remarks>
-    ///   주의: 글자 <b>수</b>로 채우면 안 된다 — 한글은 두 칸이고, Consolas 처럼 한글 글리프가 없는
-    ///   글꼴에서는 대체 글꼴이 그리므로 두 칸도 아니다(9pt 실측: 라틴 6.6px · 한글 12px).
-    ///   그래서 위치를 <b>재서</b> 채운다.
+    ///   Warning: do not pad by character count - Korean takes two cells, and in fonts without Korean glyphs such as
+    ///   Consolas a fallback font draws them, so it is not even two cells.
+    ///   So positions are measured to pad.
     /// </remarks>
     function  AlignInfo(const AText: string; const AStartOf: TFunc<string, Double>;
       AFiller: Char; AMinFill: Integer): string;
-    /// <summary>「복사」가 주는 본문 — 보고 본문에 정렬한 시스템 정보를 덧붙인다.</summary>
+    /// <summary>The body that "Copy" gives - the report body with the aligned system information appended.</summary>
     function  BuildCopyText: string;
-    /// <summary>화면에 보일 문서 한 벌(평문) — 콜스택과 시스템 정보를 이어 붙인다.</summary>
+    /// <summary>One document to show on screen (plain text) - joins the call stack and system information.</summary>
     function  BuildDocument: string;
-    /// <summary>같은 내용을 HTML 로. 오류 제목·설명까지 이 문서에 담는다.</summary>
+    /// <summary>The same content as HTML. The error title and description are included in this document too.</summary>
     function  BuildHtml: string;
-    /// <summary>문서에 얹을 스타일시트. 색은 테마에서 끌어온다.</summary>
+    /// <summary>Style sheet to put on the document. Colors are taken from the theme.</summary>
     function  BuildCss: string;
-    /// <summary>콜스택 한 줄을 번호·심볼·위치로 갈라 마크업한다.</summary>
+    /// <summary>Marks up one call stack line split into number, symbol and location.</summary>
     function  FrameHtml(const ALine: string): string;
     function  HtmlEscape(const AText: string): string;
-    /// <summary>복사·전송에 쓰는 본문 — 화면에 보이는 것과 같아야 한다.</summary>
+    /// <summary>Body used for copying and sending - must be the same as what is visible on screen.</summary>
     function  BuildReportText: string;
     procedure BuildFooter(AContentBottom: Integer);
     /// <summary>
-    ///   콜스택에서 <b>앱 자신의 프레임만</b> 남긴다. 프레임워크·RTL 프레임은 접는다.
+    ///   Keeps only the app's own frames in the call stack. Framework and RTL frames are folded.
     /// </summary>
     /// <remarks>
-    ///   주의: 원인은 거의 언제나 <b>앱 코드</b>에 있다. 단추를 누른 경로(<c>Vcl.Buttons</c>·
-    ///   <c>Vcl.WinControls</c>)와 raise 기계(<c>System.@InternalRaiseAtExcept</c>)는 어느
-    ///   예외에나 똑같이 붙어 정작 봐야 할 줄을 밀어낸다 — 9줄 중 4줄이 그것이었다.
-    ///   주의: <b>가장 안쪽 프레임은 남긴다</b>. 오류가 컴포넌트 안에서 났다면 그 줄이 답이다.
-    ///   주의: 접는 것이지 버리는 것이 아니다 — 「복사」가 <b>접지 않은 원본</b>을 준다.
+    ///   Warning: the cause is almost always in app code. The path of pressing a button (<c>Vcl.Buttons</c>,
+    ///   <c>Vcl.WinControls</c>) and the raise machinery (<c>System.@InternalRaiseAtExcept</c>) are attached
+    ///   identically to every exception and push out the lines you actually need to see.
+    ///   Warning: the innermost frame is kept. If the error happened inside a component, that line is the answer.
+    ///   Warning: it is folding, not discarding - "Copy" gives the unfolded original.
     /// </remarks>
     function  FilterAppFrames(const AStack: string): string;
     procedure SendClick(ASender: TObject);
   protected
     procedure CreateControls; override;
   public
-    /// <summary>예외 클래스와 메시지, 화면 표시용과 복사용 콜스택을 받아 다이얼로그를 만듭니다.</summary>
+    /// <summary>Creates the dialog from the exception class and message and the call stacks for display and for
+/// copying.</summary>
     constructor CreateFor(const AExClass, AExMessage, AStackTrace,
       AFullStackTrace: string); reintroduce;
 
     /// <summary>
-    ///   예외 다이얼로그를 표시합니다.
+    ///   Shows the exception dialog.
     /// </summary>
     /// <param name="AExClass">
-    ///   예외 클래스명
+    ///   Exception class name
     /// </param>
     /// <param name="AExMessage">
-    ///   예외 메시지
+    ///   Exception message
     /// </param>
     /// <param name="AStackTrace">
-    ///   콜스택 — 화면 표시용 (필터링됨)
+    ///   Call stack - for display (filtered)
     /// </param>
     /// <param name="AFullStackTrace">
-    ///   콜스택 — 복사용 (전체, 선택)
+    ///   Call stack - for copying (full, optional)
     /// </param>
     /// <returns>
-    ///   mrOk=계속, mrAbort=종료
+    ///   mrOk=continue, mrAbort=terminate
     /// </returns>
     class function ShowException(const AExClass, AExMessage, AStackTrace: string; const AFullStackTrace: string = ''): TModalResult; static;
 
     /// <summary>
-    ///   예외 라우터가 넘긴 콜스택이 비었을 때 VEH 가 잡아 둔 스택으로 채울지 정합니다.
-    ///   켜면 화면에는 앱 프레임만 거른 VEH 스택을, 「복사」에는 전체 VEH 스택을 주고
-    ///   전체 스택을 로그(<c>EXC</c> 태그)에도 남깁니다. 기본값 <c>False</c>.
+    ///   Decides whether to fill in with the stack captured by the VEH when the call stack passed by the exception
+    ///   router is empty. When on, the screen gets the VEH stack filtered to app frames, "Copy" gets the full VEH
+    ///   stack, and the full stack is also left in the log (<c>EXC</c> tag). Default <c>False</c>.
     /// </summary>
     /// <remarks>
-    ///   주의: <c>E.StackTrace</c> 는 심볼 없는 프레임·OS 예외(AV 등)에서 <b>비어</b> 온다. 그러면 창에
-    ///   스택이 한 줄도 없어 보고를 받아도 원인을 짚을 수 없다.
-    ///   주의: <b>기본으로 켜지 않는 까닭</b>: VEH 스택은 「마지막으로 잡힌 예외」의 것이다. VEH 를
-    ///   설치하지 않은 앱이나 VEH 가 이 예외를 보지 못한 경로에서는 <b>엉뚱한 예외의 스택</b>이
-    ///   보일 수 있다 — <c>TCrashReport</c> 의 VEH 를 설치한 앱만 켠다.
-    ///   주의: <c>Vcl.ExceptionDialog</c> 의 initialization 이 등록하는 기본 콜백에만 적용된다.
-    ///   앱이 <c>ExceptionDialogProc</c> 를 자기 함수로 덮으면 이 값은 쓰이지 않는다.
+    ///   Warning: <c>E.StackTrace</c> comes empty for frames without symbols and for OS exceptions (AV and so on).
+    ///   Then the window has not a single stack line and the cause cannot be pinpointed even when reported.
+    ///   Warning: why it is not on by default: the VEH stack is that of the "last caught exception". In an app that
+    ///   has not installed the VEH, or on a path where the VEH did not see this exception, the stack of an unrelated
+    ///   exception may show - turn it on only in apps that installed the VEH of <c>TCrashReport</c>.
+    ///   Warning: applies only to the default callback registered by the initialization of
+    ///   <c>Vcl.ExceptionDialog</c>. If the app overwrites <c>ExceptionDialogProc</c> with its own function, this
+    ///   value is not used.
     /// </remarks>
     class property UseVEHStackFallback: Boolean read FUseVEHStackFallback write FUseVEHStackFallback;
   end;
 
 var
   /// <summary>
-  ///   HTML 뷰어 팩토리. 등록돼 있으면 예외 다이얼로그가 내용을 <b>HTML 로</b> 그린다.
-  ///   미등록이면 평문 메모로 대신한다.
+  ///   HTML viewer factory. If registered, the exception dialog draws the content as HTML.
+  ///   If not registered it substitutes a plain text memo.
   /// </summary>
   /// <remarks>
-  ///   주의: <b>왜 훅인가</b>: HTML 뷰어(<c>THtmlDocumentViewer</c>)는 <c>FBHtml</c> 에 있는데
-  ///   그 패키지가 이미 <c>FBControls.Widgets</c>(이 유닛이 사는 곳)를 <c>requires</c> 한다 —
-  ///   여기서 반대로 물면 <b>순환</b>이다. 그래서 계약만 이쪽에 두고
-  ///   <c>Vcl.ExceptionDialog.Html</c>(FBHtml)이 등록한다.
-  ///   주의: <b>없어도 동작해야 한다.</b> 이건 <b>오류를 보여 주는 창</b>이라, 그리기 위해
-  ///   네이티브 DLL(<c>lumihtml.dll</c>)이 반드시 있어야 한다면 정작 필요한 순간에 실패할
-  ///   수 있다. 그래서 HTML 은 <b>더 나은 표시</b>일 뿐 필수가 아니다.
+  ///   Warning: why a hook: the HTML viewer (<c>THtmlDocumentViewer</c>) is in <c>FBHtml</c>, and that package
+  ///   already <c>requires</c> <c>FBControls.Widgets</c> (where this unit lives) - referencing it the other way here
+  ///   would be a cycle. So only the contract is here and <c>Vcl.ExceptionDialog.Html</c> (FBHtml) registers.
+  ///   Warning: it must work without it. This is a window that shows errors, so if drawing it required a native DLL
+  ///   (<c>lumihtml.dll</c>), it could fail exactly when needed. So HTML is only a better display, not a
+  ///   requirement.
   /// </remarks>
   ExceptionViewFactory: TExceptionViewFactory = nil;
 

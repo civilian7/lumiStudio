@@ -1,10 +1,10 @@
 ﻿unit Vcl.GridEditors;
 
-// TGrid 의 셀 인플레이스 편집기 모음.
-// Vcl.Grid.pas 비대화 완화를 위해 분리 — 편집기는 IGridInplaceEditor 로만 그리드와 결합하므로
-// 순수 추출이 가능하다(그리드는 구상 타입을 implementation 에서만 생성).
-// 순환 참조: 본 유닛 interface 가 Vcl.Grid(TGridColumn/IGridInplaceEditor)를 use 하고,
-// Vcl.Grid 는 implementation 에서 본 유닛을 use 한다(합법적 Delphi 순환).
+// A collection of in-place editors for TGrid cells.
+// Split out to keep Vcl.Grid.pas from bloating. Editors couple to the grid only through IGridInplaceEditor,
+// so a pure extraction is possible (the grid creates the concrete types only in implementation).
+// Circular reference: this unit's interface uses Vcl.Grid (TGridColumn/IGridInplaceEditor), and
+// Vcl.Grid uses this unit in implementation (a legal Delphi cycle).
 
 interface
 
@@ -25,23 +25,23 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>셀의 한 줄 텍스트를 입력 마스크로 편집하는 인플레이스 편집기.</summary>
+  /// <summary>In-place editor that edits a cell's single line of text with an input mask.</summary>
   TGridTextEdit = class(TMaskEdit, IGridInplaceEditor)
   public
-    /// <summary>셀에 초기 텍스트를 표시하고 전체 선택한 뒤 포커스를 준다. 지정 마스크가 없는 날짜 열은 텍스트 길이로 마스크를 고른다.</summary>
+    /// <summary>Shows the initial text in the cell, selects all of it and focuses. A date column with no mask set picks the mask by text length.</summary>
     procedure Activate(const ACellRect: TRect; const AContext: TInplaceEditContext;
       const AText: string);
-    /// <summary>표시와 포커스는 활성화 단계에서 끝나며 별도 후처리 없이 반환한다.</summary>
+    /// <summary>Showing and focusing are done at activation, so this returns with no further work.</summary>
     procedure PostActivate;
-    /// <summary>현재 텍스트를 반환하고 <c>AAccepted</c>를 항상 <c>True</c>로 설정한다.</summary>
+    /// <summary>Returns the current text and always sets <c>AAccepted</c> to <c>True</c>.</summary>
     function  GetValue(out AAccepted: Boolean): string;
-    /// <summary>셀 위의 텍스트 입력란을 숨긴다.</summary>
+    /// <summary>Hides the text input over the cell.</summary>
     procedure Deactivate;
-    /// <summary>자체 팝업이 없어 항상 <c>False</c>를 반환한다.</summary>
+    /// <summary>Always returns <c>False</c> because it has no popup of its own.</summary>
     function  IsModalActive: Boolean;
   end;
 
-  /// <summary>숫자 셀이 받는 수 — 범위와 소수 자릿수. 친 값과 붙여넣은 값이 함께 쓴다.</summary>
+  /// <summary>The numbers a numeric cell accepts: range and decimal places. Used for both typed and pasted values.</summary>
   TSpinCellRule = record
     HasHighest: Boolean;
     HasLowest: Boolean;
@@ -50,63 +50,64 @@ type
     Places: Integer;
     procedure Take(const AContext: TInplaceEditContext);
     function  NumberText(const AValue: TDecimal): string;
-    /// <summary>범위를 벗어났으면 그 까닭, 아니면 빈 글.</summary>
+    /// <summary>The reason if out of range, otherwise an empty string.</summary>
     function  RangeError(const AValue: TDecimal): string;
-    /// <summary>글이 이 셀에 들어갈 수 없는 까닭. 빈 글은 언제나 들어간다.</summary>
+    /// <summary>The reason the text cannot go into this cell. An empty string can always go in.</summary>
     function  TextError(const AText: string): string;
   end;
 
-  /// <summary>셀에서 증감 버튼으로 숫자를 조절하는 인플레이스 편집기.</summary>
+  /// <summary>In-place editor that adjusts a number in a cell with up/down buttons.</summary>
   /// <remarks>
-  ///   앱이 정한 범위(열이나 필드)를 넘는 수는 자르지 않고 <c>TNumberEdit</c> 처럼 친 글을 둔 채 까닭을 보인다.
-  ///   증감은 범위 끝에서 멈춘다. 정한 범위가 없으면 어떤 정수든 끝자리까지 그대로다.
+  ///   A number beyond the range the app set (column or field) is not clipped; like <c>TNumberEdit</c>, the typed text
+  ///   is left in place and the reason is shown. Stepping stops at the range ends. With no range set, any integer stays
+  ///   intact to its last digit.
   /// </remarks>
   TGridSpinInplaceEdit = class(TSpinEdit, IGridInplaceEditor, IGridCellRule)
   private
-    { 연 셀의 글과, 열렸을 때 입력란에 보인 글 }
+    { the text of the opened cell, and the text shown in the input when it opened }
     FCellText: string;
     FShownText: string;
-    { 연 셀이 받는 수 }
+    { the numbers the opened cell accepts }
     FRule: TSpinCellRule;
-    { 이 칸이 보이는 꼴로 적은 글 }
+    { text written in the form this box shows }
     function  NumberText(const AValue: TDecimal): string;
     procedure ShowNumber(const AValue: TDecimal);
   protected
     procedure FinishInput; override;
-    { 범위는 TypedError 가 본다 — 치는 동안 값을 가두지 않는다 }
+    { TypedError checks the range: the value is not clamped while typing }
     function  LowerLimit: Double; override;
     function  UpperLimit: Double; override;
     procedure StepBy(ADelta: Double); override;
     function  TypedError: string; override;
   public
     function  UIARange: TUIARange; override;
-    /// <summary>열의 범위와 증감 간격을 적용해 숫자 입력란을 표시하고 포커스를 준다. 초기값을 숫자로 읽지 못하면 정한 최솟값을,
-    ///   그것도 없으면 0 을 쓴다.</summary>
+    /// <summary>Applies the column's range and step, shows the number input and focuses it. If the initial value cannot be read as a number, uses the set minimum,
+    ///   or 0 if there is none.</summary>
     procedure Activate(const ACellRect: TRect; const AContext: TInplaceEditContext;
       const AText: string);
-    /// <summary>숫자 설정과 포커스는 활성화 단계에서 끝나며 별도 후처리 없이 반환한다.</summary>
+    /// <summary>Number setup and focusing are done at activation, so this returns with no further work.</summary>
     procedure PostActivate;
-    /// <summary>현재 숫자 값을 문자열로 변환해 반환한다. 비웠으면 셀의 글 그대로다. 친 글이 열에 담기지 않거나 범위를 넘는 수면 <c>AAccepted</c>가 <c>False</c>다.</summary>
+    /// <summary>Returns the current numeric value as a string. If cleared, the cell's text is returned as is. <c>AAccepted</c> is <c>False</c> if the typed text does not fit the column or is a number out of range.</summary>
     function  GetValue(out AAccepted: Boolean): string;
-    /// <summary>친 글과 같은 범위와 소수 자릿수로 가린다. 숫자는 그리드가 셀을 읽는 규칙으로 읽는다("1,234" 도 1234).</summary>
+    /// <summary>Judges with the same range and decimal places as typed text. Numbers are read by the rule the grid uses to read cells ("1,234" is 1234 too).</summary>
     function  CellError(const AContext: TInplaceEditContext; const AText: string): string;
-    /// <summary>셀 위의 숫자 입력란을 숨긴다.</summary>
+    /// <summary>Hides the number input over the cell.</summary>
     procedure Deactivate;
-    /// <summary>자체 팝업이 없어 항상 <c>False</c>를 반환한다.</summary>
+    /// <summary>Always returns <c>False</c> because it has no popup of its own.</summary>
     function  IsModalActive: Boolean;
   end;
 
-  /// <summary>셀에서 목록을 선택하거나 설정에 따라 텍스트를 직접 입력하는 인플레이스 편집기.</summary>
+  /// <summary>In-place editor that picks from a list in a cell or, depending on settings, accepts directly typed text.</summary>
   TGridComboInplaceEdit = class(TComboBox, IGridInplaceEditor)
   private
     FSelectionOnly: Boolean;
-    { 이번 편집의 열이 「고르면 확정」인가(TGridColumn.CommitOnPick) }
+    { whether this edit's column is "commit on pick" (TGridColumn.CommitOnPick) }
     FCommitOnPick: Boolean;
-    { 미뤄 둔 확정이 이미 줄을 섰는가 — Enter 한 번에 둘이 서지 않게 }
+    { whether a deferred commit is already queued, so that one Enter does not queue two }
     FCommitQueued: Boolean;
-    { 미뤄 둔 확정이 Enter 의 것인가 — 그러면 편집 중 Enter 처럼 옮긴다 }
+    { whether the deferred commit belongs to Enter; if so, move as Enter does during editing }
     FCommitByEnter: Boolean;
-    { 열린 목록의 Enter 를 처리하는 중 — 그 안의 「골랐다」는 Enter 쪽이 맡는다 }
+    { handling Enter of the open list: the "picked" inside it is left to the Enter side }
     FEnterPicking: Boolean;
     procedure SetSelectionOnly(AValue: Boolean);
     procedure QueueCommit(AByEnter: Boolean);
@@ -115,74 +116,74 @@ type
     procedure DoListPicked; override;
     procedure KeyDown(var Key: Word; Shift: TShiftState); override;
   public
-    /// <summary>룩업 명칭을 우선해 목록을 채우고, 룩업 항목이 없으면 선택 목록을 쓴다. 초기 텍스트를 표시하고 포커스를 준다.</summary>
+    /// <summary>Fills the list, preferring lookup names, and uses the pick list if there are no lookup items. Shows the initial text and focuses.</summary>
     procedure Activate(const ACellRect: TRect; const AContext: TInplaceEditContext;
       const AText: string);
-    /// <summary>콤보가 포커스를 받은 뒤 드롭다운 목록을 연다.</summary>
+    /// <summary>Opens the drop-down list after the combo receives focus.</summary>
     procedure PostActivate;
-    /// <summary>현재 텍스트를 반환한다. 선택 전용 모드에서 비어 있지 않은 값이 목록에 없으면 커밋을 거부한다.</summary>
+    /// <summary>Returns the current text. In select-only mode, rejects the commit if a non-empty value is not in the list.</summary>
     function  GetValue(out AAccepted: Boolean): string;
-    /// <summary>드롭다운 목록을 닫고 콤보를 숨긴다.</summary>
+    /// <summary>Closes the drop-down list and hides the combo.</summary>
     procedure Deactivate;
-    /// <summary>드롭다운 목록이 열려 있으면 <c>True</c>를 반환한다.</summary>
+    /// <summary>Returns <c>True</c> if the drop-down list is open.</summary>
     function  IsModalActive: Boolean;
     function LeaveByKey: Boolean; override;
 
-    /// <summary>목록에 있는 값만 받을지 여부.</summary>
+    /// <summary>Whether to accept only values in the list.</summary>
     /// <remarks>
-    ///   주의: 켜면 콤보를 <c>cbsDropDownList</c> 로 바꿔 <b>타이핑 자체를 막는다</b>.
-    ///   자유 입력을 받아 두고 커밋할 때 되돌리면 — 다 치고 확정한 뒤에야
-    ///   글자가 사라져, 왜 안 들어가는지 알 수 없다. <c>GetValue</c> 의 거부는
-    ///   붙여넣기·프로그램 대입까지 막는 마지막 그물로 남겨 둔다.
+    ///   Warning: when on, the combo is changed to <c>cbsDropDownList</c>, which blocks typing itself.
+    ///   If free input were accepted and reverted at commit, the text would vanish only after being typed and
+    ///   confirmed, and there would be no telling why it did not go in. The rejection in <c>GetValue</c> remains
+    ///   as the last net that also stops pasting and programmatic assignment.
     /// </remarks>
     property SelectionOnly: Boolean read FSelectionOnly write SetSelectionOnly;
   end;
 
-  /// <summary>셀의 날짜를 달력에서 고를 수 있는 인플레이스 편집기.</summary>
+  /// <summary>In-place editor that lets a cell's date be picked from a calendar.</summary>
   TGridDateInplaceEdit = class(TDateTimePicker, IGridInplaceEditor)
   private
     /// <summary>
-    ///   편집 시작 시점의 표시 서식.
+    ///   The display format at the start of editing.
     /// </summary>
     /// <remarks>
-    ///   주의: <b>값으로 복사해 둔다.</b> <c>GetValue</c> 는 편집이 끝나는 시점에 불리는데,
-    ///   컨텍스트의 참조형 멤버는 그때까지 유효를 보장하지 않는다. 이 편집기가 다섯 중
-    ///   유일하게 <c>Activate</c> 이후에도 컨텍스트 값을 쓴다.
+    ///   Warning: it is kept as a copy of the value. <c>GetValue</c> is called when editing ends, and the
+    ///   reference-type members of the context are not guaranteed to stay valid until then. Of the five, this
+    ///   editor is the only one that uses a context value after <c>Activate</c>.
     /// </remarks>
     FDisplayFormat: string;
-    { 열 때의 값이 ISO 꼴이었는지와 그 시각 부분 — Activate 참조. }
+    { Whether the value at open was in ISO form, and its time part. See Activate. }
     FIsoStored: Boolean;
     FTimeSuffix: string;
-    { 로캘 서식으로 읽은 값이었다 — 같은 서식으로 돌려준다. 시각이 있었으면 그 시각도. }
+    { The value was read with the locale format: return it in the same format. If it had a time, that time too. }
     FLocaleStored: Boolean;
     FLocaleTime: TDateTime;
   public
-    /// <summary>표시 서식을 보관하고 초기 날짜를 읽어 입력란을 표시한 뒤 포커스를 준다. 날짜를 읽지 못하면 오늘 날짜를 쓴다.</summary>
+    /// <summary>Keeps the display format, reads the initial date, shows the input and focuses it. Uses today's date if the date cannot be read.</summary>
     procedure Activate(const ACellRect: TRect; const AContext: TInplaceEditContext;
       const AText: string);
-    /// <summary>활성화 직후 달력을 자동으로 열지 않는다.</summary>
+    /// <summary>Does not open the calendar automatically right after activation.</summary>
     procedure PostActivate;
-    /// <summary>보관한 표시 서식으로 날짜를 반환한다. 서식이 비어 있으면 기본 날짜 형식을 쓰며, <c>AAccepted</c>는 항상 <c>True</c>로 설정한다.</summary>
+    /// <summary>Returns the date in the kept display format. Uses the default date format if it is empty, and always sets <c>AAccepted</c> to <c>True</c>.</summary>
     function  GetValue(out AAccepted: Boolean): string;
-    /// <summary>셀 위의 날짜 입력란을 숨긴다.</summary>
+    /// <summary>Hides the date input over the cell.</summary>
     procedure Deactivate;
-    /// <summary>달력 팝업이 열려 있으면 <c>True</c>를 반환한다.</summary>
+    /// <summary>Returns <c>True</c> if the calendar popup is open.</summary>
     function  IsModalActive: Boolean;
   end;
 
-  /// <summary>셀 아래에 펼쳐 여러 줄 텍스트를 편집하는 인플레이스 편집기.</summary>
+  /// <summary>In-place editor that unfolds below a cell to edit multi-line text.</summary>
   TGridMemoInplaceEdit = class(TMemo, IGridInplaceEditor)
   public
-    /// <summary>초기 텍스트를 넣고 셀 아래 남은 높이에 맞춰 메모를 2~5행 높이로 펼친 뒤 포커스를 준다.</summary>
+    /// <summary>Puts in the initial text, unfolds a memo 2 to 5 rows high to fit the height left below the cell, and focuses it.</summary>
     procedure Activate(const ACellRect: TRect; const AContext: TInplaceEditContext;
       const AText: string);
-    /// <summary>메모 표시와 포커스는 활성화 단계에서 끝나며 별도 후처리 없이 반환한다.</summary>
+    /// <summary>Showing and focusing the memo are done at activation, so this returns with no further work.</summary>
     procedure PostActivate;
-    /// <summary>줄바꿈을 포함한 현재 텍스트를 반환하고 <c>AAccepted</c>를 항상 <c>True</c>로 설정한다.</summary>
+    /// <summary>Returns the current text including line breaks and always sets <c>AAccepted</c> to <c>True</c>.</summary>
     function  GetValue(out AAccepted: Boolean): string;
-    /// <summary>셀 아래 펼쳐진 메모를 숨긴다.</summary>
+    /// <summary>Hides the memo unfolded below the cell.</summary>
     procedure Deactivate;
-    /// <summary>자체 팝업이 없어 항상 <c>False</c>를 반환한다.</summary>
+    /// <summary>Always returns <c>False</c> because it has no popup of its own.</summary>
     function  IsModalActive: Boolean;
   end;
 

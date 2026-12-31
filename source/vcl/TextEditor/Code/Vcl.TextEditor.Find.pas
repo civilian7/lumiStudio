@@ -1,21 +1,20 @@
-﻿{ 찾기·바꾸기의 <b>상태와 동작</b> — 화면이 없다.
+﻿{ The state and behavior of find and replace, without any screen.
 
-  주의: <b>화면이 셋인데 하는 일은 하나다.</b> 저장소를 훑어 보니 찾기 UI 가 다섯 벌 있고
-  (LumiMD 사이드바 프레임 27KB · LumiSource 인라인 막대 17KB · LumiSource 대화상자 ·
-  SCStock 대화상자 · SCReport 대화상자) 모양은 셋으로 갈리는데, <b>안에서 하는 일은
-  전부 같다</b> — 찾을 말과 옵션을 들고 있다가 편집기에게 「다음」·「모두 바꾸기」를 시킨다.
-  그 공통분모가 이 클래스다. 모양을 하나로 뭉치면 누군가는 못 쓰지만, 이 층은 셋 다 쓴다.
+  Warning: there are three kinds of screens but they do one job. The look of a find UI differs (sidebar
+  frame, inline bar, dialog), but what happens inside is all the same: hold the search text and options
+  and tell the editor to do "Next" and "Replace All". This class is that common denominator. Merging the looks
+  into one would leave someone unable to use it, but all three use this layer.
 
-  주의: <b>규칙을 여기 새로 만들지 않는다.</b> 찾는 일은 편집기가 이미 다 한다
-  (<c>FindNext</c>·<c>SearchAll</c>·<c>ReplaceText</c>, 엔진 넷, 옵션 열 몇 개). 이 클래스는
-  <b>그 값을 모아 두었다가 옮겨 주는</b> 것뿐이다 — 검색 알고리즘을 다시 쓰는 것이 아니다.
+  Warning: no new rules are made here. The editor already does all the searching
+  (<c>FindNext</c>, <c>SearchAll</c>, <c>ReplaceText</c>, four engines, a dozen or so options). This class only
+  collects those values and passes them on; it does not rewrite the search algorithm.
 
-  주의: <b>전부 <c>virtual</c> 이다.</b> 「이 앱에서는 파일 전체를 뒤진다」·「결과를 목록에 쌓는다」
-  처럼 동작을 바꾸려면 여기를 덮고, <b>모양</b>만 바꾸려면 대화상자를 상속한다
-  (<c>TextEditor.SCFindDialog</c>). 둘을 가른 까닭은 대개 <b>한쪽만</b> 바꾸고 싶어서다.
+  Warning: everything is <c>virtual</c>. To change behavior, such as "in this app, search the whole file"
+  or "collect the results in a list", override here; to change only the look, inherit from the dialog
+  (<c>TextEditor.SCFindDialog</c>). The two are separated because usually only one of them needs changing.
 
-  주의: <b>편집기를 소유하지 않는다.</b> 참조만 들고 있으므로 편집기보다 오래 살면 안 된다 —
-  보통은 그 편집기를 가진 폼이 함께 만들고 함께 버린다. }
+  Warning: it does not own the editor. It only holds a reference, so it must not outlive the editor.
+  Usually the form that has the editor creates both together and destroys both together. }
 unit Vcl.TextEditor.Find;
 
 interface
@@ -28,37 +27,37 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>찾을 말을 어떻게 읽을 것인가.</summary>
-  /// <remarks>주의: 편집기의 <see cref="TTextEditorSearchEngine"/> 과 <b>일대일</b>이다 — 이름을 새로
-  ///   짓는 대신 그대로 옮긴다. 두 벌이 되면 어느 쪽이 진짜인지 묻게 된다.</remarks>
+  /// <summary>How the search text is to be read.</summary>
+  /// <remarks>Warning: it is one-to-one with the editor's <see cref="TTextEditorSearchEngine"/>; it is
+  ///   carried over as is instead of being renamed. With two sets one would have to ask which is the real one.</remarks>
   TFindEngine = (
-    /// <summary>글자 그대로.</summary>
+    /// <summary>Literal text.</summary>
     sfeNormal,
-    /// <summary><c>\n</c>·<c>\t</c> 같은 이스케이프를 푼다.</summary>
+    /// <summary>Expands escapes such as <c>\n</c> and <c>\t</c>.</summary>
     sfeExtended,
-    /// <summary>정규식.</summary>
+    /// <summary>Regular expression.</summary>
     sfeRegex,
-    /// <summary><c>*</c>·<c>?</c> 와일드카드.</summary>
+    /// <summary><c>*</c> and <c>?</c> wildcards.</summary>
     sfeWildcard
   );
 
-  /// <summary>어디를 뒤지는가.</summary>
+  /// <summary>Where to search.</summary>
   TFindScope = (
-    /// <summary>문서 전체.</summary>
+    /// <summary>The whole document.</summary>
     sfsDocument,
-    /// <summary>고른 자리 안에서만.</summary>
+    /// <summary>Only inside the selection.</summary>
     sfsSelection
   );
 
-  /// <summary>한 번 찾고 난 결과를 알린다.</summary>
-  /// <param name="ASender">알린 컨트롤러.</param>
-  /// <param name="AText">사람에게 보일 한 줄(「3/12」·「찾지 못했습니다」).</param>
-  /// <param name="AFound">찾았으면 True.</param>
-  /// <remarks>주의: <b>메시지 상자를 띄우지 않는다</b> — 어디에 어떻게 보일지는 화면의 일이다.
-  ///   막대는 칸 옆에 적고, 대화상자는 아래에 적고, 사이드바는 제목에 센다.</remarks>
+  /// <summary>Reports the result of one search.</summary>
+  /// <param name="ASender">The controller that reports.</param>
+  /// <param name="AText">One line to show to a person ("3/12", "not found").</param>
+  /// <param name="AFound">True if found.</param>
+  /// <remarks>Warning: it does not show a message box. Where and how to show it is the screen's job.
+  ///   A bar writes it next to the box, a dialog writes it below, a sidebar counts it in its title.</remarks>
   TFindStatusEvent = procedure(ASender: TObject; const AText: string; AFound: Boolean) of object;
 
-  /// <summary>찾기·바꾸기의 상태와 동작. 화면은 이것을 쓴다.</summary>
+  /// <summary>State and behavior of find and replace. Screens use this.</summary>
   TEditorFindController = class(TObject)
   private
     FBackwards: Boolean;
@@ -76,83 +75,84 @@ type
     function GetMatchCount: Integer;
     function GetMatchIndex: Integer;
   protected
-    /// <summary>모아 둔 값을 편집기의 <c>Search</c>·<c>Replace</c> 로 옮긴다.</summary>
+    /// <summary>Moves the collected values into the editor's <c>Search</c> and <c>Replace</c>.</summary>
     /// <remarks>
-    ///   주의: <b>모든 동작이 이것부터 부른다.</b> 옵션을 켜 두고 바로 <c>FindNext</c> 를 부르는
-    ///   것이 화면 쪽의 자연스러운 손버릇인데, 옮기는 자리가 여러 곳이면 <b>한 곳을 빠뜨려</b>
-    ///   「체크박스를 눌렀는데 안 먹는다」가 된다. 한 곳에 모아 두고 늘 지난다.
-    ///   주의: 덮어쓸 때는 <c>inherited</c> 를 먼저 부른다 — 뒤에 제 값을 얹으라는 뜻이다.
+    ///   Warning: every operation calls this first. It is natural for a screen to turn an option on and call
+    ///   <c>FindNext</c> right away; if the values were moved in several places, one missed place would give
+    ///   "I ticked the checkbox but it has no effect". It is kept in one place that is always passed through.
+    ///   Warning: when overriding, call <c>inherited</c> first, so that your own values go on top afterwards.
     /// </remarks>
     procedure Apply; virtual;
-    /// <summary>상태 한 줄을 알린다.</summary>
+    /// <summary>Reports one line of status.</summary>
     procedure DoStatus(const AText: string; AFound: Boolean); virtual;
-    /// <summary>지금 상태로 만든 편집기 검색 옵션.</summary>
+    /// <summary>The editor search options built from the current state.</summary>
     function SearchOptions: TTextEditorSearchOptions; virtual;
-    /// <summary>지금 상태로 만든 편집기 바꾸기 옵션.</summary>
-    /// <param name="AAll">모두 바꾸기면 True.</param>
+    /// <summary>The editor replace options built from the current state.</summary>
+    /// <param name="AAll">True for Replace All.</param>
     function ReplaceOptions(AAll: Boolean): TTextEditorReplaceOptions; virtual;
   public
-    /// <summary>편집기 하나에 붙여 만든다.</summary>
-    /// <param name="AEditor">찾을 편집기. <c>nil</c> 이면 모든 동작이 <c>False</c>/0 을 낸다.</param>
-    /// <remarks>주의: 편집기를 <b>소유하지 않는다</b>(유닛 머리말).</remarks>
+    /// <summary>Creates it attached to one editor.</summary>
+    /// <param name="AEditor">The editor to search. If <c>nil</c>, every operation returns <c>False</c>/0.</param>
+    /// <remarks>Warning: it does not own the editor (see the unit header).</remarks>
     constructor Create(AEditor: TCustomTextEditor);
 
-    /// <summary>다음 자리로.</summary>
-    /// <returns>찾았으면 True.</returns>
+    /// <summary>Goes to the next match.</summary>
+    /// <returns>True if found.</returns>
     function FindNext: Boolean; virtual;
-    /// <summary>이전 자리로.</summary>
-    /// <returns>찾았으면 True.</returns>
+    /// <summary>Goes to the previous match.</summary>
+    /// <returns>True if found.</returns>
     function FindPrevious: Boolean; virtual;
-    /// <summary>지금 고른 자리가 찾는 말이면 바꾸고 다음으로 간다.</summary>
-    /// <returns>바꿨으면 True.</returns>
-    /// <remarks>주의: <b>고른 것이 없으면 먼저 찾는다</b> — 「바꾸기」를 처음 누르는 손이 그렇게 움직인다.</remarks>
+    /// <summary>If the current selection is the search text, replaces it and goes to the next.</summary>
+    /// <returns>True if it replaced.</returns>
+    /// <remarks>Warning: if nothing is selected it searches first, which is how a hand pressing "Replace"
+    ///   for the first time works.</remarks>
     function ReplaceCurrent: Boolean; virtual;
-    /// <summary>문서(또는 고른 자리) 전체를 바꾼다.</summary>
-    /// <returns>바꾼 개수.</returns>
+    /// <summary>Replaces in the whole document (or the selection).</summary>
+    /// <returns>The number replaced.</returns>
     function ReplaceAll: Integer; virtual;
-    /// <summary>지금 조건으로 몇 군데가 걸리는지만 센다(고치지 않는다).</summary>
-    /// <returns>걸린 개수.</returns>
-    /// <remarks>주의: 칸에 글자를 칠 때마다 「n개」를 보여 주는 화면이 쓴다.</remarks>
+    /// <summary>Only counts how many places match the current conditions (changes nothing).</summary>
+    /// <returns>The number of matches.</returns>
+    /// <remarks>Warning: used by screens that show the count each time a character is typed in the box.</remarks>
     function CountAll: Integer; virtual;
-    /// <summary>찾은 자리 강조를 지운다.</summary>
-    /// <remarks>주의: <b>창을 닫을 때 반드시 부른다.</b> 강조는 편집기 안에 남으므로, 지우지 않으면
-    ///   사용자가 그것을 지울 길이 없다.</remarks>
+    /// <summary>Removes the highlighting of found places.</summary>
+    /// <remarks>Warning: be sure to call it when closing the window. The highlighting stays inside the editor,
+    ///   so if it is not removed the user has no way to remove it.</remarks>
     procedure ClearHighlight; virtual;
 
-    /// <summary>붙어 있는 편집기.</summary>
+    /// <summary>The attached editor.</summary>
     property Editor: TCustomTextEditor read FEditor;
 
-    /// <summary>지금 조건으로 걸린 자리의 수.</summary>
-    /// <remarks>주의: <b>화면이 「3/12」를 적으려면 이 둘이 있어야 한다.</b> 없으면 쓰는 쪽이
-    ///   <c>Editor.Search.Items.Count</c> 로 <b>편집기 속을 직접 뒤진다</b> — 컨트롤러를 둔
-    ///   뜻이 거기서 새어 나간다(실측: LumiSource 가 그러고 있었다).
-    ///   주의: <see cref="CountAll"/> 이나 찾기 동작을 한 번 지난 뒤라야 값이 선다.</remarks>
+    /// <summary>The number of places matching the current conditions.</summary>
+    /// <remarks>Warning: a screen needs these two to write "3/12". Without them the consumer has to
+    ///   dig into the editor itself through <c>Editor.Search.Items.Count</c>, and the point of having a
+    ///   controller leaks out there.
+    ///   Warning: the value is valid only after <see cref="CountAll"/> or a find operation has run once.</remarks>
     property MatchCount: Integer read GetMatchCount;
-    /// <summary>지금 커서가 걸린 자리의 번호(0부터). 아직 고르지 않았으면 <c>-1</c>.</summary>
+    /// <summary>The number (from 0) of the match the cursor is on. <c>-1</c> if none is selected yet.</summary>
     property MatchIndex: Integer read GetMatchIndex;
 
-    /// <summary>찾을 말.</summary>
+    /// <summary>The text to find.</summary>
     property FindText: string read FFindText write FFindText;
-    /// <summary>바꿀 말.</summary>
+    /// <summary>The replacement text.</summary>
     property ReplaceText: string read FReplaceText write FReplaceText;
-    /// <summary>대소문자를 가리는가.</summary>
+    /// <summary>Whether case matters.</summary>
     property CaseSensitive: Boolean read FCaseSensitive write FCaseSensitive;
-    /// <summary>낱말 단위로만 맞추는가.</summary>
+    /// <summary>Whether only whole words match.</summary>
     property WholeWords: Boolean read FWholeWords write FWholeWords;
-    /// <summary>찾을 말을 어떻게 읽는가.</summary>
+    /// <summary>How the search text is read.</summary>
     property Engine: TFindEngine read FEngine write FEngine;
-    /// <summary>어디를 뒤지는가.</summary>
+    /// <summary>Where to search.</summary>
     property Scope: TFindScope read FScope write FScope;
-    /// <summary>끝에 닿으면 처음으로 돌아가는가. 기본 True.</summary>
+    /// <summary>Whether it wraps to the start on reaching the end. Default True.</summary>
     property WrapAround: Boolean read FWrapAround write FWrapAround;
-    /// <summary>위쪽으로 찾는가.</summary>
-    /// <remarks>주의: <see cref="FindPrevious"/> 는 이 값과 <b>무관하게</b> 위로 간다 — 이쪽은
-    ///   「다음」 단추가 어느 쪽인지를 정한다.</remarks>
+    /// <summary>Whether it searches upward.</summary>
+    /// <remarks>Warning: <see cref="FindPrevious"/> goes up regardless of this value; this one decides which
+    ///   way the "Next" button goes.</remarks>
     property Backwards: Boolean read FBackwards write FBackwards;
-    /// <summary>찾은 자리를 전부 칠하는가. 기본 True.</summary>
+    /// <summary>Whether all found places are painted. Default True.</summary>
     property HighlightResults: Boolean read FHighlightResults write FHighlightResults;
 
-    /// <summary>한 번 찾고 난 결과.</summary>
+    /// <summary>The result of one search.</summary>
     property OnStatus: TFindStatusEvent read FOnStatus write FOnStatus;
   end;
 

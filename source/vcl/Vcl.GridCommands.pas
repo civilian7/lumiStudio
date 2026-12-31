@@ -1,13 +1,13 @@
 ﻿/// <summary>
-///   TGrid 를 대상으로 하는 명령 모음. 툴바·메뉴·리본이 <b>같은 명령</b>을 공유한다.
+///   Collection of commands targeting TGrid. Toolbar, menu and ribbon share the same commands.
 /// </summary>
 /// <remarks>
-///   주의: 툴바(<c>Vcl.GridToolBar</c>)와 나눠 둔 이유는 표현과 행동을 가르기 위해서다 — 툴바 없이
-///   메뉴만 쓰는 앱도 이 유닛만 참조하면 된다. <c>TGridCommandSet.Create(AGrid,
-///   Form.CommandScope)</c> 처럼 <see cref="TForm"/> 이 구현하는 <c>ICommandScope</c> 를
-///   그대로 넘기면 툴바 없이도 메뉴에 명령을 올릴 수 있다.
-///   주의: 단, 단축키는 공유하지 않는다 — 명령은 <c>ARegisterHotkey=False</c> 로 등록되므로
-///   전역 단축키가 걸리지 않는다(그리드가 Ctrl+C·Ctrl+Z 를 KeyDown 에서 직접 처리한다).
+///   Warning: split from the toolbar (<c>Vcl.GridToolBar</c>) to separate presentation from behavior - an app using
+///   only menus without a toolbar only needs to reference this unit. Passing an <c>ICommandScope</c> that
+///   <see cref="TForm"/> implements as is, as in <c>TGridCommandSet.Create(AGrid, Form.CommandScope)</c>, puts
+///   commands on menus without a toolbar.
+///   Warning: however, shortcuts are not shared - commands are registered with <c>ARegisterHotkey=False</c>, so
+///   no global shortcut is set (the grid handles Ctrl+C and Ctrl+Z itself in KeyDown).
 /// </remarks>
 unit Vcl.GridCommands;
 
@@ -58,7 +58,7 @@ resourcestring
   SGridLayoutFilter = '그리드 배치 (*.json)|*.json';
 
 type
-  /// <summary>그리드 명령 종류. 툴바의 <c>VisibleButtons</c> 도 이 열거형을 쓴다.</summary>
+  /// <summary>Grid command kinds. The toolbar's <c>VisibleButtons</c> also uses this enumeration.</summary>
   TGridCommandKind = (
     gcFind,
     gcFilterRow,
@@ -83,29 +83,30 @@ type
     gcExportHtml,
     gcExportXlsx,
     gcPrint,
-    { 주의: 새 항목은 <끝에> 붙인다. 가운데 끼우면 뒤 항목의 서수가 밀려, VisibleButtons 를
-      .dfm 에 저장해 둔 앱의 집합이 조용히 다른 버튼을 가리킨다. }
+    { Warning: append new items at the <end>. Inserting in the middle shifts the ordinals of later items, so the set of
+      an app that saved VisibleButtons in .dfm silently points to different buttons. }
     gcImportXlsx,
     gcMoveRowUp,
     gcMoveRowDown,
     gcMoveRowFirst,
     gcMoveRowLast
   );
-  /// <summary>툴바에 표시할 그리드 명령을 지정하는 집합. 행 편집처럼 관련 명령을 묶는 데도 쓴다.</summary>
+  /// <summary>Set specifying the grid commands to show on the toolbar. Also used to group related commands such as row
+/// editing.</summary>
   TGridCommandKinds = set of TGridCommandKind;
 
-  /// <summary>행 추가 명령이 행을 만든 뒤 발생하는 이벤트.</summary>
-  /// <param name="ASender">명령 세트(또는 그것을 든 툴바).</param>
-  /// <param name="ADataRow">새 행의 <b>데이터</b> 인덱스.</param>
+  /// <summary>Event raised after the add row command creates a row.</summary>
+  /// <param name="ASender">The command set (or the toolbar holding it).</param>
+  /// <param name="ADataRow">Data index of the new row.</param>
   TGridRowAddedEvent = procedure(ASender: TObject; ADataRow: Integer) of object;
 
 const
   /// <summary>
-  ///   행 편집 툴바 묶음 — 행 추가·삭제와 위·아래·맨 위·맨 아래 이동.
-  ///   <c>TGridToolBar.VisibleButtons</c> 에 그대로 넣거나 다른 종류와 더해 쓴다.
+  ///   Row editing toolbar group - add and delete row and move up, down, top and bottom.
+  ///   Put it in <c>TGridToolBar.VisibleButtons</c> as is or add other kinds.
   /// </summary>
   /// <remarks>
-  ///   주의: 이동 명령은 그리드의 <c>AllowRowMove</c> 가 켜져 있어야 활성이 된다(기본 꺼짐).
+  ///   Warning: move commands are enabled only when the grid's <c>AllowRowMove</c> is on (off by default).
   /// </remarks>
   GRID_ROW_EDIT_COMMANDS: TGridCommandKinds = [
     gcAddRow,
@@ -117,14 +118,14 @@ const
   ];
 
 type
-  /// <summary>그리드 하나를 대상으로 명령을 만들어 명령 매니저에 등록한다.</summary>
+  /// <summary>Creates commands for one grid and registers them in the command manager.</summary>
   TGridCommandSet = class
   private
     FCommands: array[TGridCommandKind] of TCommand;
-    { 매니저에 같은 이름이 이미 있어(다른 그리드의 세트) 이 세트가 따로 만들어 가진 명령. }
+    { Command this set made and keeps separately because the same name already exists in the manager (another grid's set). }
     FDetached: set of TGridCommandKind;
     FGrid: TCustomGrid;
-    { 그리드 해제 통지를 받는 대리 — 세트는 컴포넌트가 아니다. }
+    { Proxy that receives the grid freeing notification - the set is not a component. }
     FGridWatch: TComponent;
     FManager: TCommandManager;
 
@@ -142,55 +143,58 @@ type
     function  LastMovableRow: Integer;
     function  Register(AKind: TGridCommandKind; AOnExecute: TProc): TCommand;
   public
-    /// <summary>대상 그리드와 명령을 담을 매니저를 받아 명령을 등록한다.</summary>
-    /// <param name="AGrid">대상 그리드. nil 이면 모든 명령이 비활성으로 남는다. 먼저 해제되면 세트는 그리드 없이 남는다.</param>
-    /// <param name="AManager">명령을 담을 매니저. 보통 툴바가 자기 것을 넘긴다.</param>
+    /// <summary>Takes the target grid and the manager to hold commands, and registers the commands.</summary>
+    /// <param name="AGrid">Target grid. If nil all commands stay disabled. If it is freed first, the set remains
+    /// without a grid.</param>
+    /// <param name="AManager">Manager to hold the commands. Usually the toolbar passes its own.</param>
     /// <remarks>
-    ///   주의: 명령 이름은 그리드마다 같다(<c>grid.edit.copy</c> …). 한 매니저에 세트를 둘 올리면 두 번째 세트의 명령은
-    ///   매니저에 들어가지 않고 세트가 따로 가진다 — <see cref="Command"/> 로 얻어 쓰면 제 그리드에 돌지만, 이름으로
-    ///   찾는 메뉴는 첫 세트의 명령에 묶인다. 그리드마다 다른 매니저를 주는 것이 맞다.
+    ///   Warning: command names are the same for each grid (<c>grid.edit.copy</c> ...). With two sets on one manager,
+    ///   the second set's commands do not go into the manager but are kept by the set - obtained through
+    ///   <see cref="Command"/> they run on their own grid, but a menu finding them by name binds to the first set's
+    ///   commands. It is right to give each grid a different manager.
     /// </remarks>
     constructor Create(AGrid: TCustomGrid; AManager: TCommandManager);
     /// <summary>
-    ///   등록한 명령을 매니저에서 걷어낸다. 남겨 두면 다음 세트가 같은 이름으로 다시
-    ///   등록할 때 매니저가 중복으로 보고 옛 명령(해제될 이 인스턴스를 캡처한 클로저)을
-    ///   그대로 돌려준다.
+    ///   Removes registered commands from the manager. If left, when the next set registers again under the same name,
+    ///   the manager sees a duplicate and returns the old command (a closure capturing this instance that is to be
+    ///   freed).
     /// </summary>
     destructor Destroy; override;
 
-    /// <summary>종류로 명령을 얻는다. 아직 만들어지지 않았으면 nil.</summary>
+    /// <summary>Gets a command by kind. nil if not created yet.</summary>
     function  Command(AKind: TGridCommandKind): TCommand;
-    /// <summary>명령의 표시 캡션(번역 대상).</summary>
+    /// <summary>Display caption of a command (to be translated).</summary>
     class function CommandCaption(AKind: TGridCommandKind): string;
-    /// <summary>명령 이름(<c>grid.view.find</c> 등).</summary>
+    /// <summary>Command name (<c>grid.view.find</c> and so on).</summary>
     class function CommandName(AKind: TGridCommandKind): string;
-    /// <summary>명령의 SVG 아이콘 이름(툴바와 같은 것).</summary>
+    /// <summary>SVG icon name of a command (same as the toolbar's).</summary>
     class function CommandIcon(AKind: TGridCommandKind): string;
-    /// <summary>내보내기 묶음(드롭다운) 캡션. 개별 형식 캡션과 구분된다.</summary>
+    /// <summary>Caption of the export group (drop-down). Distinct from the captions of individual formats.</summary>
     class function ExportGroupCaption: string;
     /// <summary>
-    ///   등록된 모든 명령의 캡션·힌트를 현재 언어로 다시 읽습니다. 캡션은 등록 시점에
-    ///   한 번 정해지므로, 언어를 바꾼 뒤에는 이 메서드를 불러야 반영됩니다.
+    ///   Re-reads the captions and hints of all registered commands in the current language. Captions are decided once
+    ///   at registration, so after changing the language call this method to apply.
     /// </summary>
     /// <remarks>
-    ///   주의: 버튼에 이미 얹힌 캡션까지 바뀌지는 않습니다 — 툴바처럼 캡션을 복사해 간 표현
-    ///   계층은 이 호출 뒤에 스스로 다시 만들어야 합니다(<c>TGridToolBar</c> 는
-    ///   언어 옵저버에서 이 메서드를 부른 뒤 버튼을 다시 만듭니다).
+    ///   Warning: captions already put on buttons do not change - a presentation layer that copied captions, like a
+    ///   toolbar, must rebuild itself after this call (<c>TGridToolBar</c> calls this method in the language observer
+    ///   and then rebuilds the buttons).
     /// </remarks>
     procedure RefreshCaptions;
 
-    /// <summary>대상 그리드.</summary>
+    /// <summary>Target grid.</summary>
     property Grid: TCustomGrid read FGrid;
 
     /// <summary>
-    ///   행 추가 명령이 행을 만든 직후 발생한다. 기본값을 채우거나 커서를 새 행으로 옮길 때 쓴다.
+    ///   Raised right after the add row command creates a row. Used to fill default values or move the cursor to the
+    ///   new row.
     /// </summary>
     /// <remarks>
-    ///   주의: 넘어오는 것은 <b>데이터</b> 행이다. 정렬·필터가 없으면 화면 행과 같지만, 걸려 있으면
-    ///   <c>Row :=</c> 에 그대로 넣지 마라 — 명령이 커서를 스스로 옮기지 않는 것도 그 때문이다.
+    ///   Warning: what is passed is a data row. Without sort or filter it is the same as the screen row, but with them
+    ///   do not put it straight into <c>Row :=</c> - that is also why the command does not move the cursor itself.
     /// </remarks>
     property OnAfterAddRow: TGridRowAddedEvent read FOnAfterAddRow write FOnAfterAddRow;
-    /// <summary>데이터를 다시 읽어야 할 때 발생. 핸들러가 없으면 새로고침 명령이 숨는다.</summary>
+    /// <summary>Raised when data must be read again. Without a handler the refresh command is hidden.</summary>
     property OnRefresh: TNotifyEvent read FOnRefresh write FOnRefresh;
   end;
 

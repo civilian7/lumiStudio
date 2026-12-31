@@ -1,7 +1,7 @@
 ﻿/// <summary>
-///   TScheduler — 일정을 얹어 보는 대형 캘린더(월 뷰 · 주 뷰 · 일 뷰).
-///   <see cref="Vcl.MonthCalendar.TMonthCalendar"/> 는 날짜를 <b>고르는</b> 컨트롤이고,
-///   이쪽은 기간 안의 일정을 <b>펼쳐 보는</b> 컨트롤입니다.
+///   TScheduler: a large calendar showing events (month, week and day views).
+///   <see cref="Vcl.MonthCalendar.TMonthCalendar"/> is a control for picking a date, while this one is for
+///   spreading out the events within a period.
 /// </summary>
 unit Vcl.Scheduler;
 
@@ -28,37 +28,37 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>스케줄러가 한 번에 보여 주는 기간.</summary>
+  /// <summary>The period the scheduler shows at once.</summary>
   /// <remarks>
-  ///   주의: <c>svDay</c> 는 기존 <c>.dfm</c> 의 <c>View = svWeek</c> 값이 밀리지 않도록
-  ///   반드시 맨 뒤에 추가한다(열거형 순서 = 스트리밍 저장값).
+  ///   Warning: <c>svDay</c> must be added at the very end so the existing form file value <c>View = svWeek</c>
+  ///   does not shift (enum order = streamed value).
   /// </remarks>
   TSchedulerView = (
-    /// <summary>한 달 — 날짜 칸마다 그날의 일정을 줄줄이 놓는다.</summary>
+    /// <summary>A month: each date cell lists that day's events.</summary>
     svMonth,
-    /// <summary>한 주 — 세로 시간축에 일정을 시간대로 놓고, 겹치면 나란히 나눈다.</summary>
+    /// <summary>A week: events placed by time on a vertical time axis, split side by side when overlapping.</summary>
     svWeek,
     /// <summary>
-    ///   하루 — 주 뷰와 같은 세로 시간축이되 열이 하나뿐이다(<c>DayColumns</c> = 1).
+    ///   A day: the same vertical time axis as the week view but with a single column (<c>DayColumns</c> = 1).
     /// </summary>
     svDay
   );
 
-  /// <summary>일정이 되풀이되는 주기.</summary>
+  /// <summary>The period at which an event repeats.</summary>
   TRecurrenceFreq = (
-    /// <summary>되풀이하지 않는다(기본).</summary>
+    /// <summary>Does not repeat (default).</summary>
     rfNone,
-    /// <summary>며칠마다.</summary>
+    /// <summary>Every N days.</summary>
     rfDaily,
-    /// <summary>몇 주마다. <see cref="TRecurrence.ByWeekDays"/> 로 요일을 고를 수 있다.</summary>
+    /// <summary>Every N weeks. Weekdays can be chosen with <see cref="TRecurrence.ByWeekDays"/>.</summary>
     rfWeekly,
-    /// <summary>몇 달마다 — <b>같은 날짜</b>에.</summary>
+    /// <summary>Every N months, on the same date.</summary>
     rfMonthly,
-    /// <summary>몇 해마다 — <b>같은 월·일</b>에.</summary>
+    /// <summary>Every N years, on the same month and day.</summary>
     rfYearly
   );
 
-  /// <summary>요일 하나.</summary>
+  /// <summary>One weekday.</summary>
   TWeekDay = (
     wdSunday,
     wdMonday,
@@ -69,20 +69,20 @@ type
     wdSaturday
   );
 
-  /// <summary><see cref="TWeekDay"/> 의 집합.</summary>
+  /// <summary>A set of <see cref="TWeekDay"/>.</summary>
   TWeekDays = set of TWeekDay;
 
   /// <summary>
-  ///   일정의 되풀이 규칙. <see cref="TSchedulerEvent.Recurrence"/> 로 붙인다.
+  ///   Repetition rule of an event. Attached with <see cref="TSchedulerEvent.Recurrence"/>.
   /// </summary>
   /// <remarks>
-  ///   주의: 되풀이는 <b>원본 일정 하나</b>로 표현된다 — 화면에 여러 번 나오더라도 목록
-  ///   (<see cref="TScheduler.Events"/>)에는 하나뿐이다. 화면에 그려지는 각각을
-  ///   <b>발생(occurrence)</b> 이라 하고, 그것은 그릴 때마다 만들어지는 임시 객체다.
-  ///   <para>주의: <b>발생 하나만 따로 고치거나 지우는 것(예외 처리)은 아직 지원하지 않는다.</b>
-  ///   그래서 발생은 끌어서 옮길 수도 없다 — 옮기면 원본이 통째로 움직여야 하는데, 사용자가
-  ///   기대하는 것은 대개 "이번 것만"이기 때문이다. 필요하면 원본을 고치거나 되풀이를 끄고
-  ///   개별 일정으로 나눈다.</para>
+  ///   Warning: a repetition is expressed as one original event: even if it appears several times on screen,
+  ///   the list (<see cref="TScheduler.Events"/>) has only one. Each one drawn is called an occurrence, a
+  ///   temporary object created on every draw.
+  ///   <para>Warning: editing or deleting a single occurrence (exceptions) is not supported yet.
+  ///   So an occurrence cannot be dragged either: moving it would have to move the whole original, but users usually
+  ///   expect "only this one". If needed, edit the original, or turn repetition off and split into separate
+  ///   events.</para>
   /// </remarks>
   TRecurrence = class(TPersistent)
   strict private
@@ -104,48 +104,48 @@ type
 
     procedure Assign(ASource: TPersistent); override;
 
-    /// <summary>규칙이 바뀌면 발생한다(원본 일정이 화면 갱신에 쓴다).</summary>
+    /// <summary>Occurs when the rule changes (used by the original event to refresh the screen).</summary>
     property OnChange: TNotifyEvent read FOnChange write FOnChange;
   published
     /// <summary>
-    ///   <c>rfWeekly</c> 에서 되풀이할 요일. 비워 두면 <b>원본 일정의 요일</b>을 쓴다.
+    ///   Weekdays to repeat on for <c>rfWeekly</c>. If left empty, the original event's weekday is used.
     /// </summary>
-    /// <remarks>다른 주기에서는 무시된다.</remarks>
+    /// <remarks>Ignored for other periods.</remarks>
     property ByWeekDays: TWeekDays read FByWeekDays write SetByWeekDays default [];
     /// <summary>
-    ///   몇 번 되풀이할지(원본 포함). <c>0</c>(기본)이면 횟수 제한이 없다.
+    ///   How many times to repeat (including the original). <c>0</c> (default) means no count limit.
     /// </summary>
-    /// <remarks>주의: <see cref="UntilDate"/> 와 함께 지정하면 <b>먼저 걸리는 쪽</b>이 이긴다.</remarks>
+    /// <remarks>Warning: when set together with <see cref="UntilDate"/>, whichever hits first wins.</remarks>
     property Count: Integer read FCount write SetCount default 0;
-    /// <summary>되풀이 주기. <c>rfNone</c>(기본)이면 되풀이하지 않는다.</summary>
+    /// <summary>Repetition period. <c>rfNone</c> (default) does not repeat.</summary>
     property Freq: TRecurrenceFreq read FFreq write SetFreq default rfNone;
-    /// <summary>몇 주기마다 되풀이할지(2 면 격일·격주·격월). 기본 1.</summary>
-    /// <remarks>1 보다 작은 값은 1 로 올린다 — 0 이면 무한 반복이 되어 버린다.</remarks>
+    /// <summary>Repeat every how many periods (2 = every other day, week, month). Default 1.</summary>
+    /// <remarks>Values below 1 are raised to 1; 0 would make an infinite repetition.</remarks>
     property Interval: Integer read FInterval write SetInterval default 1;
-    /// <summary>이 날짜까지만 되풀이한다(그날 포함). <c>0</c>(기본)이면 끝이 없다.</summary>
+    /// <summary>Repeats only up to this date (inclusive). <c>0</c> (default) means no end.</summary>
     property UntilDate: TDate read FUntil write SetUntil;
   end;
 
-  /// <summary>일정을 끌 때 무엇을 바꾸는 중인지.</summary>
+  /// <summary>What is being changed while dragging an event.</summary>
   TSchedulerDragMode = (
-    /// <summary>끌고 있지 않다.</summary>
+    /// <summary>Not dragging.</summary>
     sdmNone,
-    /// <summary>일정 전체를 옮기는 중(길이는 그대로).</summary>
+    /// <summary>Moving the whole event (length unchanged).</summary>
     sdmMove,
-    /// <summary>시작 시각을 당기거나 미는 중(끝은 고정).</summary>
+    /// <summary>Pulling or pushing the start time (end fixed).</summary>
     sdmResizeStart,
-    /// <summary>끝 시각을 당기거나 미는 중(시작은 고정).</summary>
+    /// <summary>Pulling or pushing the end time (start fixed).</summary>
     sdmResizeEnd
   );
 
-  /// <summary>주/일 뷰의 시간축이 하루 중 어디까지를 담을지.</summary>
+  /// <summary>How much of the day the week/day view time axis covers.</summary>
   TSchedulerHourRange = (
     /// <summary>
-    ///   업무 시간만 — <c>StartHour</c> ~ <c>EndHour</c>(기본 09:00~18:00). 기본값.
+    ///   Working hours only: <c>StartHour</c> to <c>EndHour</c> (default 09:00 to 18:00). The default.
     /// </summary>
     shrBusiness,
     /// <summary>
-    ///   하루 24시간 전체(00:00~24:00). <c>StartHour</c>/<c>EndHour</c> 는 무시된다.
+    ///   The whole 24 hours (00:00 to 24:00). <c>StartHour</c>/<c>EndHour</c> are ignored.
     /// </summary>
     shrFullDay
   );
@@ -153,7 +153,7 @@ type
   TScheduler = class;
 
   /// <summary>
-  ///   일정 하나. <c>TCollectionItem</c> 이라 <c>.dfm</c> 에 그대로 스트리밍됩니다.
+  ///   One event. A <c>TCollectionItem</c>, so it streams into the form file as is.
   /// </summary>
   TSchedulerEvent = class(TCollectionItem)
   private
@@ -161,7 +161,7 @@ type
     FCaption: string;
     FColor: TColor;
     FFinish: TDateTime;
-    FMaster: TSchedulerEvent;   // 이 객체가 <b>발생</b>이면 원본. 원본 자신이면 nil
+    FMaster: TSchedulerEvent;   // The original if this object is an occurrence; nil for the original itself
     FRecurrence: TRecurrence;
     FResourceIndex: Integer;
     FStart: TDateTime;
@@ -180,88 +180,90 @@ type
     constructor Create(ACollection: TCollection); override;
     destructor Destroy; override;
 
-    /// <summary>이 일정이 <paramref name="ADate"/> 하루에 걸쳐 있는지 여부.</summary>
-    /// <remarks>주의: 되풀이는 보지 않는다 — 원본 구간만 따진다. 되풀이까지 포함한 판정은
-    ///   <see cref="OccursOn"/> 이다.</remarks>
+    /// <summary>Whether this event covers the day <paramref name="ADate"/>.</summary>
+    /// <remarks>Warning: repetition is not considered, only the original span. The check including repetition is
+    ///   <see cref="OccursOn"/>.</remarks>
     function  CoversDate(ADate: TDate): Boolean;
     /// <summary>
-    ///   되풀이를 포함해 이 일정이 <paramref name="ADate"/> 에 나타나는지.
+    ///   Whether this event, including repetition, appears on <paramref name="ADate"/>.
     /// </summary>
-    /// <param name="ADate">확인할 날짜.</param>
-    /// <param name="AOffsetDays">나타난다면 원본 시작일로부터 <b>며칠 뒤</b>인지(원본 자신이면 0).</param>
-    /// <returns>그날 나타나면 True.</returns>
+    /// <param name="ADate">Date to check.</param>
+    /// <param name="AOffsetDays">If it appears, how many days after the original start date (0 for the
+    /// original itself).</param>
+    /// <returns>True if it appears that day.</returns>
     /// <remarks>
-    ///   되풀이가 <c>rfNone</c> 이면 <see cref="CoversDate"/> 와 같다.
-    ///   주의: <b>여러 날에 걸친 되풀이 일정</b>은 각 발생의 첫날만 따진다 —
-    ///   되풀이와 다일(多日)을 겹쳐 쓰는 것은 지원 범위 밖이다.
+    ///   Same as <see cref="CoversDate"/> when the repetition is <c>rfNone</c>.
+    ///   Warning: for repeating events spanning several days, only the first day of each occurrence is
+    ///   considered; combining repetition and multi-day is outside the supported range.
     /// </remarks>
     function  OccursOn(ADate: TDate; out AOffsetDays: Integer): Boolean;
     /// <summary>
-    ///   이 객체가 되풀이의 <b>발생</b>이면 그 원본, 아니면 자기 자신.
+    ///   The original if this object is a repetition occurrence, otherwise itself.
     /// </summary>
     /// <remarks>
-    ///   주의: 발생은 <b>그릴 때마다 만들어지는 임시 객체</b>다. 이벤트 인자로 받은 것을
-    ///   <b>보관하지 마십시오</b> — 다음 다시 그리기에서 해제됩니다. 보관해야 하면
-    ///   이 프로퍼티로 원본을 잡으십시오.
+    ///   Warning: occurrences are temporary objects created on every draw. Do not keep what you
+    ///   received as an event argument; it is freed at the next repaint. If you need to keep it, take the original
+    ///   through this property.
     /// </remarks>
     property MasterEvent: TSchedulerEvent read GetMasterEvent;
     /// <summary>
-    ///   화면에 표시되는 <b>마지막 날</b>. 끝 시각이 자정 정각이면 그 전날입니다.
+    ///   The last day shown on screen. If the end time is exactly midnight, the day before.
     /// </summary>
     function  LastDay: TDate;
-    /// <summary>이틀 이상에 걸친 일정인지 여부.</summary>
+    /// <summary>Whether the event spans two or more days.</summary>
     function  IsMultiDay: Boolean;
   published
     /// <summary>
-    ///   하루 종일 일정인지 여부. 켜면 주/일 뷰에서 시간축이 아니라 <b>위쪽 띠</b>에 놓입니다.
+    ///   Whether it is an all-day event. When on, in week/day views it is placed in the top band, not on the
+    ///   time axis.
     /// </summary>
     property AllDay: Boolean read FAllDay write SetAllDay default False;
 
-    /// <summary>일정 제목.</summary>
+    /// <summary>Event title.</summary>
     property Caption: string read FCaption write SetCaption;
 
     /// <summary>
-    ///   막대 색. <c>clNone</c>(기본)이면 테마의 강조색을 씁니다.
+    ///   Bar color. With <c>clNone</c> (default), the theme accent color.
     /// </summary>
     property Color: TColor read FColor write SetColor default clNone;
 
     /// <summary>
-    ///   끝 시각. <c>Start</c> 보다 앞이면 <c>Start</c> 로 맞춰집니다
-    ///   (뒤집힌 구간은 어디에도 그릴 수 없기 때문입니다).
+    ///   End time. If before <c>Start</c>, it is set to <c>Start</c> (a reversed span cannot be drawn anywhere).
     /// </summary>
     /// <remarks>
-    ///   주의: <c>.dfm</c> 을 읽는 동안에는 맞추지 않는다 — <c>Finish</c> 가 <c>Start</c> 보다 먼저 읽혀, 맞추면
-    ///   생성자가 넣은 지금 시각에 끌려가 끝이 오늘로 바뀐다. 뒤집힌 구간은 뒤에 읽히는 <c>Start</c> 가 바로잡는다.
+    ///   Warning: not adjusted while reading <c>.dfm</c>: <c>Finish</c> is read before <c>Start</c>, so adjusting
+    ///   would drag it to the current time the constructor set and the end would become today. A reversed span is
+    ///   corrected by <c>Start</c>, read afterwards.
     /// </remarks>
     property Finish: TDateTime read FFinish write SetFinish;
 
-    /// <summary>시작 시각.</summary>
+    /// <summary>Start time.</summary>
     property Start: TDateTime read FStart write SetStart;
 
     /// <summary>
-    ///   이 일정의 주인 — <see cref="TScheduler.Resources"/> 의 인덱스. 기본 -1.
+    ///   Owner of this event: index into <see cref="TScheduler.Resources"/>. Default -1.
     /// </summary>
     /// <remarks>
-    ///   <c>GroupBy = sgbResource</c> 일 때만 뜻이 있습니다. <b>-1 은 공용 일정</b>이라
-    ///   모든 사람의 열에 함께 나옵니다(전사 행사·휴일 등). 특정인의 일정이면 그 사람의
-    ///   인덱스를 넣으십시오. 범위를 벗어난 값은 -1 과 같이 다룹니다.
+    ///   Meaningful only when <c>GroupBy = sgbResource</c>. -1 is a shared event appearing in everyone's
+    ///   column (company events, holidays etc.). For a particular person's event, give that person's index. Out of
+    ///   range values are treated like -1.
     /// </remarks>
     property ResourceIndex: Integer read FResourceIndex write SetResourceIndex default -1;
 
     /// <summary>
-    ///   되풀이 규칙. 기본은 <c>Freq = rfNone</c>(되풀이 없음).
+    ///   Repetition rule. Default <c>Freq = rfNone</c> (no repetition).
     /// </summary>
-    /// <remarks>주의: 되풀이하는 일정은 화면에 여러 번 나오지만 <see cref="TScheduler.Events"/>
-    ///   에는 <b>하나</b>뿐이다. 자세한 사정은 <see cref="TRecurrence"/> 참고.</remarks>
+    /// <remarks>Warning: a repeating event appears several times on screen but there is only one in
+    ///   <see cref="TScheduler.Events"/>. For details see <see cref="TRecurrence"/>.</remarks>
     property Recurrence: TRecurrence read FRecurrence write SetRecurrence;
 
-    /// <summary>호스트가 쓰는 임의 값(레코드 ID 등).</summary>
+    /// <summary>Arbitrary value used by the host (record ID etc.).</summary>
     property Tag: NativeInt read FTag write FTag default 0;
 
   end;
 
   /// <summary>
-  ///   일정의 주인 하나(사람·회의실·장비). <c>GroupBy = sgbResource</c> 일 때 열 하나가 됩니다.
+  ///   One owner of events (person, meeting room, equipment). Becomes one column when <c>GroupBy = sgbResource</c>.
   /// </summary>
   TSchedulerResource = class(TCollectionItem)
   private
@@ -274,20 +276,20 @@ type
   public
     constructor Create(ACollection: TCollection); override;
   published
-    /// <summary>열 머리글에 쓰는 이름.</summary>
+    /// <summary>Name used in the column header.</summary>
     property Caption: string read FCaption write SetCaption;
 
     /// <summary>
-    ///   이 사람의 일정 기본색. <c>clNone</c>(기본)이면 테마 강조색을 씁니다.
-    ///   일정이 자기 <c>Color</c> 를 지정했으면 그쪽이 이깁니다.
+    ///   Default event color of this person. With <c>clNone</c> (default), the theme accent color.
+    ///   An event's own <c>Color</c> wins if set.
     /// </summary>
     property Color: TColor read FColor write SetColor default clNone;
 
-    /// <summary>호스트가 쓰는 임의 값(사원 ID 등).</summary>
+    /// <summary>Arbitrary value used by the host (employee ID etc.).</summary>
     property Tag: NativeInt read FTag write FTag default 0;
   end;
 
-  /// <summary>일정 주인 컬렉션.</summary>
+  /// <summary>Collection of event owners.</summary>
   TSchedulerResources = class(TControlOwnedCollection)
   private
     FOnChanged: TNotifyEvent;
@@ -296,29 +298,29 @@ type
   protected
     procedure Update(AItem: TCollectionItem); override;
   public
-    /// <summary>주인을 추가합니다.</summary>
-    /// <param name="ACaption">열 머리글에 쓸 이름.</param>
-    /// <param name="AColor">기본색(생략하면 테마 강조색).</param>
+    /// <summary>Adds an owner.</summary>
+    /// <param name="ACaption">Name for the column header.</param>
+    /// <param name="AColor">Default color (theme accent if omitted).</param>
     function  Add(const ACaption: string; AColor: TColor = clNone): TSchedulerResource;
 
-    /// <summary>인덱스로 자원(사람·장비 등)에 접근합니다.</summary>
+    /// <summary>Accesses a resource (person, equipment etc.) by index.</summary>
     property Items[AIndex: Integer]: TSchedulerResource read GetItem; default;
-    /// <summary>목록이 바뀔 때 발생합니다. 스케줄러가 화면을 다시 그리는 통로입니다.</summary>
+    /// <summary>Occurs when the list changes. The path by which the scheduler repaints.</summary>
     property OnChanged: TNotifyEvent read FOnChanged write FOnChanged;
   end;
 
-  /// <summary>주/일 뷰의 열을 무엇으로 나눌지.</summary>
+  /// <summary>By what the week/day view columns are divided.</summary>
   TSchedulerGroupBy = (
-    /// <summary>날짜로 — 주 뷰는 7일, 일 뷰는 하루 한 열. 기본값.</summary>
+    /// <summary>By date: 7 days in week view, one column per day in day view. Default.</summary>
     sgbNone,
     /// <summary>
-    ///   사람으로 — <see cref="TScheduler.Resources"/> 마다 한 열씩, 모두 <b>같은 날</b>을
-    ///   보여 준다. 여러 사람의 하루를 나란히 견줄 때 쓴다(일 뷰 전용).
+    ///   By person: one column per <see cref="TScheduler.Resources"/> entry, all showing the same day. Used
+    ///   to compare several people's day side by side (day view only).
     /// </summary>
     sgbResource
   );
 
-  /// <summary>일정 컬렉션.</summary>
+  /// <summary>Event collection.</summary>
   TSchedulerEvents = class(TControlOwnedCollection)
   private
     FOnChanged: TNotifyEvent;
@@ -328,31 +330,31 @@ type
     procedure Notify(AItem: TCollectionItem; AAction: TCollectionNotification); override;
     procedure Update(AItem: TCollectionItem); override;
   public
-    /// <summary>일정을 추가합니다.</summary>
-    /// <param name="ACaption">제목.</param>
-    /// <param name="AStart">시작 시각.</param>
-    /// <param name="AFinish">끝 시각.</param>
+    /// <summary>Adds an event.</summary>
+    /// <param name="ACaption">Title.</param>
+    /// <param name="AStart">Start time.</param>
+    /// <param name="AFinish">End time.</param>
     function  Add(const ACaption: string; AStart, AFinish: TDateTime): TSchedulerEvent; overload;
 
-    /// <summary>인덱스로 일정에 접근합니다.</summary>
+    /// <summary>Accesses an event by index.</summary>
     property Items[AIndex: Integer]: TSchedulerEvent read GetItem; default;
-    /// <summary>목록이 바뀔 때 발생합니다. 스케줄러가 화면을 다시 그리는 통로입니다.</summary>
+    /// <summary>Occurs when the list changes. The path by which the scheduler repaints.</summary>
     property OnChanged: TNotifyEvent read FOnChanged write FOnChanged;
   end;
 
-  /// <summary>일정이 클릭됐을 때 발생합니다. 일정이 아닌 곳이면 <c>AEvent</c> 가 nil 입니다.</summary>
+  /// <summary>Occurs when an event is clicked. <c>AEvent</c> is nil if not on an event.</summary>
   TSchedulerEventClick = procedure(ASender: TObject; AEvent: TSchedulerEvent) of object;
 
-  /// <summary>날짜 칸이 클릭됐을 때 발생합니다.</summary>
+  /// <summary>Occurs when a date cell is clicked.</summary>
   TSchedulerDayClick = procedure(ASender: TObject; ADate: TDate) of object;
 
   /// <summary>
-  ///   일정을 얹어 보는 대형 캘린더.
+  ///   Large calendar showing events.
   /// </summary>
   /// <remarks>
-  ///   주의: 이 컨트롤은 <b>보여 주기 전용</b>입니다. 끌어서 시간을 바꾸거나 크기를 조절하는
-  ///   편집 동작은 없습니다 — 그건 되돌리기·충돌 규칙까지 딸린 별개의 문제라, 호스트가
-  ///   <c>OnEventClick</c> 으로 자기 편집 화면을 여는 편이 낫습니다.
+  ///   Warning: this control is display only. There is no editing by dragging to change times or resize; that
+  ///   is a separate problem with undo and conflict rules, and it is better for the host to open its own edit screen
+  ///   from <c>OnEventClick</c>.
   /// </remarks>
   [ComponentPlatforms(pfidWindows)]
   TScheduler = class(TCustomControl, IAccessibleControl, INavigateTarget)
@@ -370,29 +372,29 @@ type
     FResources: TSchedulerResources;
     FView: TSchedulerView;
     FViewDate: TDate;
-    { 기준 날짜를 누가 대입했는가 — 아니면 생성자가 넣은 「오늘」이라 .dfm 에 쓰지 않는다. }
+    { Who assigned the reference date: otherwise it is the 'today' the constructor put in and is not written to the form file. }
     FViewDateAssigned: Boolean;
 
-    { 화면에 그린 일정의 사각형 — 렌더에서 채우고 히트테스트가 읽는다.
-      주의: 한 곳에서만 계산해야 그림과 클릭 위치가 어긋나지 않는다. }
+    { Rectangles of the events drawn on screen: filled by the render and read by hit testing.
+      Warning: computed in one place only, so drawing and click position do not diverge. }
     FHitRects: TList<TRect>;
     FHitEvents: TList<TSchedulerEvent>;
 
-    { 되풀이 일정을 그 날짜로 옮겨 담은 <b>임시 발생</b> 객체들.
-      주의: 렌더러를 고치지 않으려고 이 방법을 쓴다 — 발생은 시작·끝만 옮겨진 보통 일정이라
-      기존 그리기·배치·겹침 계산이 그대로 맞는다. 다시 그릴 때마다 비우고 새로 만든다. }
+    { Temporary occurrence objects, repeating events moved to that date.
+      Warning: this method is used so as not to change the renderer: occurrences are ordinary events with only start
+      and end moved, so the existing drawing, layout and overlap calculations fit as they are. Emptied and rebuilt on every repaint. }
     FOccurrences: TObjectList<TSchedulerEvent>;
 
-    { 드래그 이동·크기 조절 상태. FDragEvent 는 비소유 참조다. }
+    { State of dragging to move and resize. FDragEvent is a non-owned reference. }
     FAllowEventDrag: Boolean;
     FDragEvent: TSchedulerEvent;
     FDragMode: TSchedulerDragMode;
     FDragLastX: Integer;
     FDragLastY: Integer;
-    { 끌기 <b>전</b>의 값 — Esc 로 되돌리고, 실제로 바뀌었는지 판정하는 데 쓴다. }
+    { Values from before the drag: used to restore with Esc and to judge whether they actually changed. }
     FDragOrigStart: TDateTime;
     FDragOrigFinish: TDateTime;
-    { UIA 값 변경 통지의 직전 값 — 같은 값을 되풀이해 보내지 않기 위한 기준선. }
+    { Previous value for the UIA value change notification: the baseline for not sending the same value again. }
     FUIAValueLast: string;
 
     FOnDayClick: TSchedulerDayClick;
@@ -403,34 +405,36 @@ type
     function  DayColumns: Integer;
     function  DayHeaderHeight: Integer;
     function  EventAt(AX, AY: Integer): TSchedulerEvent;
-    /// <summary>주/일 뷰에서 한 시간이 차지하는 세로 픽셀. 월 뷰이거나 계산 불가면 0.</summary>
-    /// <remarks>주의: <see cref="PaintTimeGrid"/> 의 <c>LHourH</c> 와 <b>같은 식</b>이어야 한다 —
-    ///   다르면 끌어 옮긴 거리와 그려지는 자리가 어긋난다.</remarks>
+    /// <summary>Vertical pixels taken by one hour in week/day views. 0 in month view or if it cannot be
+/// computed.</summary>
+    /// <remarks>Warning: must be the same formula as <c>LHourH</c> in <see cref="PaintTimeGrid"/>; otherwise
+    ///   the drag distance and the drawn position diverge.</remarks>
     function  HourPixelHeight: Integer;
-    /// <summary>하루(열) 하나가 차지하는 가로 픽셀. 계산 불가면 0.</summary>
+    /// <summary>Horizontal pixels taken by one day (column). 0 if it cannot be computed.</summary>
     function  DayColumnWidth: Integer;
-    /// <summary>일정 사각형 안에서 지금 위치가 <b>가장자리</b>(크기 조절)인지 <b>가운데</b>(이동)인지.</summary>
-    /// <param name="ARect">일정 사각형.</param>
-    /// <param name="AY">현재 Y(주/일 뷰는 세로가 시간축이다).</param>
-    /// <returns>끌기 종류.</returns>
+    /// <summary>Whether the current position within an event rectangle is an edge (resize) or the middle
+/// (move).</summary>
+    /// <param name="ARect">Event rectangle.</param>
+    /// <param name="AY">Current Y (in week/day views the vertical is the time axis).</param>
+    /// <returns>Kind of drag.</returns>
     function  DragModeAt(const ARect: TRect; AY: Integer): TSchedulerDragMode;
-    /// <summary>끌기를 끝내고 바뀐 것이 있으면 <see cref="OnEventChanged"/> 를 낸다.</summary>
+    /// <summary>Ends the drag and raises <see cref="OnEventChanged"/> if anything changed.</summary>
     procedure FinishEventDrag;
     function  EventColorOf(AEvent: TSchedulerEvent): TColor;
-    /// <summary>힌트 문구 — 첫 줄에 시간, 둘째 줄에 내용.</summary>
+    /// <summary>Hint text: the time on the first line, the content on the second.</summary>
     function  EventHintText(AEvent: TSchedulerEvent): string;
     /// <summary>
-    ///   일정 상자 안에 글자 대신 아이콘 하나만 그린다. 칸이 좁아 글자를 넣으면 한 글자씩
-    ///   세로로 흘러 읽을 수 없을 때 쓴다 — 내용은 힌트가 대신한다.
+    ///   Draws only one icon in the event box instead of text. Used when the cell is so narrow that text would flow
+    ///   one character per line and be unreadable; the hint stands in for the content.
     /// </summary>
-    /// <returns>아이콘으로 대신했으면 True(호출부는 글자를 그리지 않는다).</returns>
+    /// <returns>True if the icon was used instead (the caller does not draw text).</returns>
     function  DrawNarrowEvent(const ARect: TRect; AColor: TColor): Boolean;
     function  EventsOn(ADate: TDate; AAllDayOnly, ATimedOnly: Boolean): TArray<TSchedulerEvent>;
     function  GridRect: TRect;
     function  HeaderHeight: Integer;
     procedure PaintMonth;
-    { 주 뷰와 일 뷰가 함께 쓴다 — 시간축·전일 띠·겹침 배치는 열 수(DayColumns)만 다를 뿐
-      완전히 같은 그림이라 이름을 "Week" 대신 뷰 무관한 "TimeGrid" 로 둔다. }
+    { Shared by week and day views: the time axis, all-day band and overlap layout are the same picture differing only in
+      the number of columns (DayColumns), so the name is the view-neutral "TimeGrid" instead of "Week". }
     procedure PaintTimeGrid;
     procedure PushHit(const ARect: TRect; AEvent: TSchedulerEvent);
     procedure SetEndHour(AValue: Integer);
@@ -438,19 +442,21 @@ type
     procedure SetGroupBy(AValue: TSchedulerGroupBy);
     procedure SetResources(AValue: TSchedulerResources);
     procedure ResourcesChanged(ASender: TObject);
-    /// <summary>지금 사람별로 열을 나누고 있는지(일 뷰 + sgbResource + 사람이 있음).</summary>
+    /// <summary>Whether columns are split by person now (day view + sgbResource + there are people).</summary>
     function  IsResourceView: Boolean;
-    /// <summary>시간 격자의 열 수 — 사람별이면 사람 수, 아니면 날짜 수.</summary>
+    /// <summary>Number of columns of the time grid: number of people if split by person, otherwise number of
+/// dates.</summary>
     function  TimeColumnCount: Integer;
-    /// <summary>C 번째 열이 보여 주는 날짜 — 사람별이면 모든 열이 같은 날이다.</summary>
+    /// <summary>Date shown by column C: all columns show the same day when split by person.</summary>
     function  TimeColumnDate(AColumn: Integer): TDate;
-    /// <summary>C 번째 열의 머리글 문구.</summary>
+    /// <summary>Header text of column C.</summary>
     function  TimeColumnCaption(AColumn: Integer): string;
-    /// <summary>C 번째 열에 놓을 일정 — 사람별이면 그 사람 것과 공용(-1)만 걸러 낸다.</summary>
+    /// <summary>Events to place in column C: when split by person, only that person's and the shared (-1)
+/// ones.</summary>
     function  TimeColumnEvents(AColumn: Integer; AAllDayOnly, ATimedOnly: Boolean): TArray<TSchedulerEvent>;
-    /// <summary>시간축이 실제로 시작하는 시 — 24시간제면 0, 아니면 <c>StartHour</c>.</summary>
+    /// <summary>Hour at which the time axis actually starts: 0 for 24-hour, otherwise <c>StartHour</c>.</summary>
     function  EffectiveStartHour: Integer;
-    /// <summary>시간축이 실제로 끝나는 시 — 24시간제면 24, 아니면 <c>EndHour</c>.</summary>
+    /// <summary>Hour at which the time axis actually ends: 24 for 24-hour, otherwise <c>EndHour</c>.</summary>
     function  EffectiveEndHour: Integer;
     procedure SetEvents(AValue: TSchedulerEvents);
     procedure SetWeekOptions(AValue: TCalendarWeekOptions);
@@ -466,31 +472,32 @@ type
     procedure SetSelectedEvent(AValue: TSchedulerEvent);
   protected
     procedure DoViewDateChanged; virtual;
-    /// <summary><c>Events</c> 를 <c>.dfm</c> 에 쓸지 — 비었으면 쓰지 않는다.</summary>
-    /// <returns>쓸 것이면 True.</returns>
+    /// <summary>Whether to write <c>Events</c> to the form file: not written if empty.</summary>
+    /// <returns>True if it should be written.</returns>
     function  IsEventsStored: Boolean; virtual;
-    /// <summary><c>Resources</c> 를 <c>.dfm</c> 에 쓸지 — 비었으면 쓰지 않는다.</summary>
-    /// <returns>쓸 것이면 True.</returns>
+    /// <summary>Whether to write <c>Resources</c> to the form file: not written if empty.</summary>
+    /// <returns>True if it should be written.</returns>
     function  IsResourcesStored: Boolean;
     procedure EventsChanged(ASender: TObject);
     procedure EventRemoving(AEvent: TSchedulerEvent);
     /// <summary>
-    ///   키보드 조작. 마우스 없이도 기간을 옮길 수 있어야 한다(접근성).
+    ///   Keyboard operation. It must be possible to move periods without a mouse (accessibility).
     /// </summary>
     /// <remarks>
-    ///   PageUp/PageDown = 이전/다음 기간 · Home = 오늘 · ← → = 하루 · ↑ ↓ = 한 주.
-    ///   주의: UI 자동화가 "키보드로 아무것도 못 한다"를 잡아내 추가했다.
+    ///   PageUp/PageDown = previous/next period, Home = today, ← → = one day, ↑ ↓ = one week.
+    ///   Warning: added because UI automation caught "nothing can be done by keyboard".
     /// </remarks>
     procedure KeyDown(var AKey: Word; AShift: TShiftState); override;
     procedure MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
-    /// <summary>화살표·PageUp/Down 을 컨트롤이 직접 받는다(다이얼로그가 포커스 이동으로 먹지 않게).</summary>
+    /// <summary>The control takes arrows and PageUp/Down itself (so a dialog does not eat them as focus
+/// moves).</summary>
     function  WantKeyDlgCode: Word; override;
     procedure MouseMove(AShift: TShiftState; AX, AY: Integer); override;
     procedure MouseUp(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     function  KeepsFontOffsets: Boolean; override;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
 
-    // IAccessibleControl — 일정 하나하나를 요소로 노출한다.
+    // IAccessibleControl: each event is exposed as an element.
     function  UIARole: TUIARole;
     function  UIAName: string;
     function  UIAValue: string;
@@ -516,126 +523,127 @@ type
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
-    /// <summary>오늘이 보이도록 이동합니다.</summary>
+    /// <summary>Moves so that today is visible.</summary>
     procedure GoToday;
-    /// <summary>이동 명령을 할 수 있는가(INavigateTarget).</summary>
+    /// <summary>Whether a navigation command can be done (INavigateTarget).</summary>
     function  CanNavigate(ACommand: TNavigateCommand): Boolean;
-    /// <summary>이동 명령을 수행한다(INavigateTarget).</summary>
+    /// <summary>Performs a navigation command (INavigateTarget).</summary>
     procedure ExecuteNavigate(ACommand: TNavigateCommand);
 
-    /// <summary>다음 기간(월 뷰=다음 달, 주 뷰=다음 주, 일 뷰=다음 날)으로 이동합니다.</summary>
+    /// <summary>Moves to the next period (next month in month view, next week in week view, next day in day
+/// view).</summary>
     procedure NextPeriod;
 
-    /// <summary>이전 기간으로 이동합니다.</summary>
+    /// <summary>Moves to the previous period.</summary>
     procedure PrevPeriod;
 
     /// <summary>
-    ///   지금 보고 있는 기간을 사람이 읽는 문구로 돌려줍니다(머리글에 쓰는 것과 같은 값).
+    ///   Returns the period being viewed as human-readable text (the same value used in the header).
     /// </summary>
     function  PeriodCaption: string;
 
-    /// <summary>마지막으로 클릭된 일정. 없으면 nil.</summary>
+    /// <summary>The last clicked event. nil if none.</summary>
     property SelectedEvent: TSchedulerEvent read FSelectedEvent write SetSelectedEvent;
   published
-    /// <summary>표시할 일정 목록.</summary>
+    /// <summary>List of events to show.</summary>
     property Events: TSchedulerEvents read FEvents write SetEvents stored IsEventsStored;
 
     /// <summary>
-    ///   일정의 주인 목록(사람·회의실·장비). <c>GroupBy = sgbResource</c> 일 때 하나가
-    ///   한 열이 됩니다.
+    ///   List of event owners (people, meeting rooms, equipment). When <c>GroupBy = sgbResource</c>, one becomes
+    ///   one column.
     /// </summary>
     property Resources: TSchedulerResources read FResources write SetResources stored IsResourcesStored;
 
     /// <summary>
-    ///   일 뷰의 열을 무엇으로 나눌지 — 날짜(기본)냐 사람이냐.
+    ///   By what the day view columns are divided: date (default) or person.
     /// </summary>
     /// <remarks>
-    ///   <c>sgbResource</c> 로 두면 <see cref="Resources"/> 마다 한 열씩 <b>같은 날</b>을
-    ///   나란히 보여 줍니다. 여러 사람의 하루를 견줄 때 쓰는 화면입니다.
-    ///   <para>주의: <b>일 뷰에서만</b> 동작합니다 — 주 뷰(7일)까지 사람으로 또 나누면 열이
-    ///   사람 수 × 7 이 되어 어느 것도 읽히지 않습니다. 주/월 뷰에서는 이 값과 무관하게
-    ///   날짜로 나눕니다.</para>
-    ///   <para><c>Resources</c> 가 비어 있으면 나눌 것이 없으므로 날짜 기준 그대로입니다.</para>
+    ///   With <c>sgbResource</c>, one column per <see cref="Resources"/> entry shows the same day side by
+    ///   side: the screen for comparing several people's day.
+    ///   <para>Warning: works only in day view; dividing the week view (7 days) by person too would give
+    ///   people x 7 columns, none readable. Week/month views divide by date regardless of this value.</para>
+    ///   <para>With empty <c>Resources</c> there is nothing to divide, so it stays by date.</para>
     /// </remarks>
     property GroupBy: TSchedulerGroupBy read FGroupBy write SetGroupBy default sgbNone;
 
     /// <summary>
-    ///   주 시작 요일과 주말·공휴일 색 묶음.
+    ///   Bundle of the week start day and weekend/holiday colors.
     /// </summary>
     /// <remarks>
-    ///   주의: <c>TMonthCalendar</c> 와 <b>같은 클래스</b>를 쓴다. 달력 컨트롤마다 시작 요일·주말
-    ///   색 프로퍼티를 따로 두면 한 화면에 나란히 놨을 때 설정이 갈린다.
+    ///   Warning: uses the same class as <c>TMonthCalendar</c>. If each calendar control had its own start
+    ///   day and weekend color properties, settings would differ when placed side by side on one screen.
     /// </remarks>
     property WeekOptions: TCalendarWeekOptions read FWeekOptions write SetWeekOptions;
 
     /// <summary>
-    ///   주/일 뷰 시간축이 담을 범위 — 업무 시간(기본)이냐 하루 24시간이냐.
+    ///   Range the week/day view time axis covers: working hours (default) or the whole 24 hours.
     /// </summary>
     /// <remarks>
-    ///   <c>shrFullDay</c> 로 두면 <c>StartHour</c>/<c>EndHour</c> 를 <b>무시하고</b>
-    ///   00:00~24:00 을 그립니다. 값 자체는 지워지지 않으므로 다시 <c>shrBusiness</c> 로
-    ///   되돌리면 쓰던 업무 시간이 그대로 돌아옵니다.
+    ///   With <c>shrFullDay</c>, <c>StartHour</c>/<c>EndHour</c> are ignored and 00:00 to 24:00 is drawn.
+    ///   The values are not erased, so returning to <c>shrBusiness</c> brings back the working hours in use.
     /// </remarks>
     property HourRange: TSchedulerHourRange read FHourRange write SetHourRange default shrBusiness;
 
     /// <summary>
-    ///   업무 시간의 끝 시(0~24). <c>StartHour</c> 보다 커야 합니다. 기본 18시.
-    ///   <c>HourRange</c> 가 <c>shrFullDay</c> 면 쓰이지 않습니다.
+    ///   End hour of working time (0 to 24). Must be greater than <c>StartHour</c>. Default 18.
+    ///   Not used when <c>HourRange</c> is <c>shrFullDay</c>.
     /// </summary>
     property EndHour: Integer read FEndHour write SetEndHour default 18;
 
     /// <summary>
-    ///   업무 시간의 시작 시(0~23). 기본 9시.
-    ///   <c>HourRange</c> 가 <c>shrFullDay</c> 면 쓰이지 않습니다.
+    ///   Start hour of working time (0 to 23). Default 9.
+    ///   Not used when <c>HourRange</c> is <c>shrFullDay</c>.
     /// </summary>
     property StartHour: Integer read FStartHour write SetStartHour default 9;
 
-    /// <summary>기간 문구를 보여 주는 머리글 줄을 표시할지 여부(기본 True).</summary>
+    /// <summary>Whether to show the header row with the period text (default True).</summary>
     property ShowHeader: Boolean read FShowHeader write SetShowHeader default True;
 
     /// <summary>
-    ///   월 뷰의 날짜 칸에 <b>음력</b>을 곁들여 표시할지 여부(기본 False).
-    ///   초하루에는 달을, 그 밖에는 일만 씁니다.
+    ///   Whether to also show the lunar calendar in month view date cells (default False).
+    ///   The month is written on the first day, otherwise only the day.
     /// </summary>
-    /// <remarks>주의: 변환 범위(음력 1881~2050년) 밖은 음력 없이 양력만 표시됩니다.</remarks>
+    /// <remarks>Warning: outside the conversion range (lunar years 1881 to 2050) only the solar date is shown,
+    ///   without the lunar one.</remarks>
     property ShowLunar: Boolean read FShowLunar write SetShowLunar default False;
 
     /// <summary>
-    ///   일정을 <b>끌어서 옮기고</b> 가장자리를 끌어 <b>길이를 바꿀 수</b> 있게 합니다(기본 True).
+    ///   Lets events be dragged to move and their edges dragged to change length (default True).
     /// </summary>
     /// <remarks>
-    ///   주/일 뷰에서는 세로로 끌면 시각이, 가로로 끌면 날짜가 바뀝니다. 월 뷰에서는 날짜만
-    ///   바뀝니다. 시각은 <b>15분 단위</b>로 맞춰집니다.
-    ///   <para>가장자리(위·아래 6px)를 잡으면 크기 조절, 가운데를 잡으면 이동입니다.
-    ///   월 뷰는 시간축이 없어 이동만 됩니다.</para>
-    ///   <para>끄는 도중 <b>Esc</b> 를 누르면 끌기 전 값으로 되돌아갑니다.</para>
+    ///   In week/day views, dragging vertically changes the time, horizontally the date. In month view only the date
+    ///   changes. Times snap to 15-minute units.
+    ///   <para>Grabbing an edge (6px top or bottom) resizes; grabbing the middle moves.
+    ///   The month view has no time axis, so only moving works.</para>
+    ///   <para>Pressing Esc during a drag restores the values from before the drag.</para>
     /// </remarks>
     property AllowEventDrag: Boolean read FAllowEventDrag write FAllowEventDrag default True;
-    /// <summary>보여 줄 기간의 종류(월/주/일).</summary>
+    /// <summary>Kind of period to show (month/week/day).</summary>
     property View: TSchedulerView read FView write SetView default svMonth;
 
     /// <summary>
-    ///   기준 날짜. 월 뷰는 이 날짜가 든 달을, 주 뷰는 이 날짜가 든 주를, 일 뷰는 이 날짜
-    ///   하루를 보여 줍니다.
+    ///   Reference date. Month view shows the month containing it, week view the week containing it, day view that
+    ///   day.
     /// </summary>
     /// <remarks>
-    ///   기본은 만들어진 날의 오늘 — 대입하지 않았으면 <c>.dfm</c> 에 쓰지 않는다. 쓰면 디자인한 날이 박혀
-    ///   실행할 때마다 그 달로 뜬다.
+    ///   The default is today of the creation day: if not assigned it is not written to the form file. Writing it
+    ///   would nail down the design day and show that month on every run.
     /// </remarks>
     property ViewDate: TDate read FViewDate write SetViewDate stored IsViewDateStored;
 
-    /// <summary>날짜 칸을 눌렀을 때 발생합니다(일정이 아닌 빈 곳).</summary>
+    /// <summary>Occurs when a date cell is pressed (an empty spot, not an event).</summary>
     property OnDayClick: TSchedulerDayClick read FOnDayClick write FOnDayClick;
 
-    /// <summary>일정을 눌렀을 때 발생합니다.</summary>
+    /// <summary>Occurs when an event is pressed.</summary>
     property OnEventClick: TSchedulerEventClick read FOnEventClick write FOnEventClick;
     /// <summary>
-    ///   사용자가 일정을 끌어 <b>옮기거나 길이를 바꾼 뒤</b> 발생합니다(값이 실제로 달라졌을 때만).
+    ///   Occurs after the user drags to move an event or change its length (only when the value actually
+    ///   differs).
     /// </summary>
-    /// <remarks>코드로 <c>Start</c>/<c>Finish</c> 를 바꾼 경우에는 발생하지 않습니다.</remarks>
+    /// <remarks>Does not occur when <c>Start</c>/<c>Finish</c> are changed from code.</remarks>
     property OnEventChanged: TSchedulerEventClick read FOnEventChanged write FOnEventChanged;
 
-    /// <summary>보고 있는 기간이 바뀌면 발생합니다.</summary>
+    /// <summary>Occurs when the period being viewed changes.</summary>
     property OnViewDateChanged: TNotifyEvent read FOnViewDateChanged write FOnViewDateChanged;
 
     property Align;

@@ -1,10 +1,9 @@
 ﻿/// <summary>
-///   바코드 인코딩 엔진 — 네이티브 결과를 델파이 값 타입으로 옮긴다. VCL 무의존.
+///   Barcode encoding engine: moves native results into Delphi value types. No VCL dependency.
 /// </summary>
 /// <remarks>
-///   주의: 네이티브 포인터를 들고 있지 않는다. 인코딩 직후 <b>값 복사</b>하고 즉시 해제한다 —
-///   그래야 결과를 캐시하거나 스레드 사이로 옮겨도 안전하다(HTML·QuickJS DLL 에서
-///   콜백 수명 문제를 겪은 전례를 따르지 않는다).
+///   Warning: holds no native pointers. Right after encoding it copies the values and frees at once:
+///   then caching the result or moving it between threads is safe (avoids callback lifetime problems).
 /// </remarks>
 unit System.Barcode.Engine;
 
@@ -16,40 +15,40 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>바코드 인코더. 상태가 없어 전부 class 메서드다.</summary>
+  /// <summary>Barcode encoder. Stateless, so all class methods.</summary>
   TBarcodeEngine = class
   public
-    /// <summary>데이터를 인코딩해 모듈 단위 기하를 돌려줍니다.</summary>
-    /// <param name="ASymbology">심볼로지.</param>
-    /// <param name="AData">인코딩할 데이터. UTF-8 로 변환해 넘긴다.</param>
-    /// <param name="AOptions">옵션. <c>TBarcodeOptions.Create</c> 로 기본값을 얻는다.</param>
-    /// <returns>기하. 실패해도 <b>예외를 던지지 않는다</b> — <c>ErrorCode</c>/<c>ErrorText</c> 를 본다.</returns>
+    /// <summary>Encodes data and returns geometry in module units.</summary>
+    /// <param name="ASymbology">Symbology.</param>
+    /// <param name="AData">Data to encode. Converted to UTF-8 and passed.</param>
+    /// <param name="AOptions">Options. Get defaults with <c>TBarcodeOptions.Create</c>.</param>
+    /// <returns>Geometry. Does not raise even on failure: look at <c>ErrorCode</c>/<c>ErrorText</c>.</returns>
     /// <remarks>
-    ///   메인 스레드가 아니어도 된다 — 네이티브 호출은 상태를 공유하지 않고 결과는 값이다.
+    ///   May be called off the main thread: the native call shares no state and the result is a value.
     /// </remarks>
     class function Encode(ASymbology: TBarcodeSymbology; const AData: string;
       const AOptions: TBarcodeOptions): TBarcodeGeometry; static;
 
-    /// <summary>기본 옵션으로 인코딩합니다.</summary>
-    /// <param name="ASymbology">심볼로지.</param>
-    /// <param name="AData">인코딩할 데이터.</param>
-    /// <returns>기하.</returns>
+    /// <summary>Encodes with default options.</summary>
+    /// <param name="ASymbology">Symbology.</param>
+    /// <param name="AData">Data to encode.</param>
+    /// <returns>Geometry.</returns>
     class function EncodeDefault(ASymbology: TBarcodeSymbology;
       const AData: string): TBarcodeGeometry; static;
 
-    /// <summary>네이티브 DLL 을 쓸 수 있는지.</summary>
+    /// <summary>Whether the native DLL can be used.</summary>
     class function IsAvailable: Boolean; static;
 
-    /// <summary>DLL 을 못 쓸 때의 사유(쓸 수 있으면 빈 문자열).</summary>
+    /// <summary>Why the DLL cannot be used (empty string if it can).</summary>
     class function UnavailableReason: string; static;
 
-    /// <summary>감싼 zint 버전(예: '2.16.0'). DLL 이 없으면 빈 문자열.</summary>
+    /// <summary>Version of the wrapped zint (e.g. '2.16.0'). Empty string without the DLL.</summary>
     class function ZintVersion: string; static;
 
-    /// <summary>심볼로지가 이 빌드에서 지원되는지.</summary>
+    /// <summary>Whether a symbology is supported by this build.</summary>
     class function IsSupported(ASymbology: TBarcodeSymbology): Boolean; static;
 
-    /// <summary>심볼로지 능력 — zint 에게 물어서 돌려준다.</summary>
+    /// <summary>Symbology capabilities: asked of zint and returned.</summary>
     class function Caps(ASymbology: TBarcodeSymbology): TBarcodeCaps; static;
   end;
 

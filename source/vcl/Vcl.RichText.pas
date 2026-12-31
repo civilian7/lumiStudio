@@ -1,14 +1,15 @@
 ﻿/// <summary>
-///   리치 텍스트(HTML) 렌더러 <b>계약</b>. 구현은 `html` 패키지가 등록한다.
+///   Rich text (HTML) renderer contract. The implementation is registered by the `html` package.
 /// </summary>
 /// <remarks>
-///   주의: 왜 인터페이스인가 — `FBHtml` 이 `FBControls` 를 <b>requires</b> 하므로 그 반대 방향
-///   의존은 순환이 된다. 그래서 `FBControls` 쪽 컨트롤(인포바·토스트 등)이 HTML 을 그리려면
-///   구현을 직접 부를 수 없다.
+///   Warning: why an interface: `FBHtml` requires `FBControls`, so a dependency the other way would be
+///   circular. So controls on the `FBControls` side (info bar, toast etc.) cannot call the implementation directly
+///   to draw HTML.
 ///
-///   여기에 얇은 계약만 두고 `FBHtml` 이 자기 <c>initialization</c> 에서 구현을 등록한다.
-///   <b>등록되지 않았으면(=html 패키지를 안 쓰는 앱)</b> <see cref="RichTextRenderer"/> 가 nil 을
-///   돌려주므로 호출측은 평문으로 폴백한다 — 의존을 강요하지 않으면서 있을 때는 쓴다.
+///   Only a thin contract is kept here and `FBHtml` registers the implementation in its own
+///   <c>initialization</c>. If nothing is registered (an app that does not use the html package)
+///   <see cref="RichTextRenderer"/> returns nil, so the caller falls back to plain text: the dependency is not
+///   forced, but used when present.
 /// </remarks>
 unit Vcl.RichText;
 
@@ -22,131 +23,138 @@ uses
 {$ENDREGION}
 
 const
-  /// <summary>「접지 말고 자연 크기로」를 뜻하는 폭. 실무에서 이보다 넓은 조각은 없다.</summary>
+  /// <summary>Width meaning "do not wrap, natural size". No fragment in practice is wider than this.</summary>
   RICHTEXT_UNBOUNDED = 1000000;
 
 type
   /// <summary>
-  ///   조각을 <b>재고 그릴 때 함께 주는</b> 바탕 — 태그가 지정하지 않은 부분이 이 값을 쓴다.
+  ///   The base passed both when measuring and drawing a fragment; parts the tags do not specify use these
+  ///   values.
   /// </summary>
   /// <remarks>
-  ///   주의: <b>재는 쪽과 그리는 쪽에 <u>같은 것</u>을 넘기라고 부탁하지 않으려고 묶었다.</b>
-  ///   글꼴이 갈리면 잰 높이와 그린 높이가 어긋나 상자가 넘치거나 빈다 — 리포트 엔진이
-  ///   같은 결함으로 문단 높이가 <b>1.52배</b> 어긋난 적이 있다
-  ///   (<c>SCReport.HtmlLite</c> 주석). 인자를 따로 두고 「같은 값을 넘기시오」라고
-  ///   적어 두는 방식은 이 저장소에서 이미 두 번 새어 나갔다(키 캡 세로 정렬).
+  ///   Warning: bundled so as not to ask the measuring and drawing sides to pass <u>the same thing</u>.
+  ///   If fonts differ, measured and drawn heights diverge and the box overflows or has blank space: the report
+  ///   engine once had paragraph heights off by 1.52 times from the same defect (see the comment in
+  ///   <c>SCReport.HtmlLite</c>). Keeping the arguments separate and writing "pass the same value" has already
+  ///   leaked twice in this repository (vertical alignment of key caps).
   /// </remarks>
   TRichTextStyle = record
-    /// <summary>태그가 색을 지정하지 않았을 때 쓸 기본 글자색.</summary>
+    /// <summary>Default text color used when tags do not specify one.</summary>
     DefaultColor: TColor;
-    /// <summary>기본 글꼴 이름.</summary>
+    /// <summary>Default font name.</summary>
     FontName: string;
-    /// <summary>기본 글꼴 크기(pt).</summary>
+    /// <summary>Default font size (pt).</summary>
     FontSize: Integer;
-    /// <summary><c>&lt;code&gt;</c>·<c>&lt;kbd&gt;</c> 에 쓸 고정폭 글꼴. 비우면 엔진 기본값.</summary>
+    /// <summary>Monospace font for <c>&lt;code&gt;</c> and <c>&lt;kbd&gt;</c>. If empty, the engine's
+/// default.</summary>
     /// <remarks>
-    ///   주의: <b>비워 두면 엔진마다 다르게 나온다</b> — 경량 span 엔진은 <b>직전에 설정된</b> 글꼴을
-    ///   그대로 쓰고(즉 고정폭이 아니다), litehtml 은 제 UA 스타일시트의 monospace 를 쓴다.
-    ///   같아 보이려면 부르는 쪽이 값을 준다(<c>SLang('system.font.mono')</c>).
+    ///   Warning: left empty, engines differ: the lightweight span engine uses the previously set
+    ///   font as is (that is, not monospace), and litehtml uses monospace from its UA style sheet.
+    ///   To look alike, the caller supplies a value (<c>SLang('system.font.mono')</c>).
     /// </remarks>
     MonoFontName: string;
   end;
 
   /// <summary>
-  ///   간단한 HTML 조각을 D2D 캔버스에 그리는 렌더러.
+  ///   Renderer that draws simple HTML fragments on a D2D canvas.
   /// </summary>
   /// <remarks>
-  ///   문서 전체가 아니라 <b>한 줄~몇 줄짜리 조각</b>(굵게·색·링크 정도)을 대상으로 한다.
-  ///   스크롤·선택이 필요한 본문은 <c>THtmlDocumentViewer</c> 를 직접 쓴다.
+  ///   Aimed not at whole documents but at fragments of one to a few lines (bold, color, links).
+  ///   For bodies needing scroll and selection, use <c>THtmlDocumentViewer</c> directly.
   /// </remarks>
   IRichTextRenderer = interface
     ['{2C7F1A64-8E3D-4B90-9F51-6A0D7C3E1B22}']
-    /// <summary>주어진 폭 안에서 조각이 실제로 차지할 크기를 잰다.</summary>
-    /// <param name="AD2D">측정에 쓸 캔버스.</param>
-    /// <param name="AHtml">HTML 조각.</param>
-    /// <param name="AMaxWidth">넘지 않을 폭(px).</param>
-    /// <param name="AStyle">바탕 글꼴·글자색. <b><see cref="Draw"/> 에 넘길 것과 같아야 한다.</b></param>
+    /// <summary>Measures the size the fragment actually takes within a given width.</summary>
+    /// <param name="AD2D">Canvas used for measuring.</param>
+    /// <param name="AHtml">HTML fragment.</param>
+    /// <param name="AMaxWidth">Width not to exceed (px).</param>
+    /// <param name="AStyle">Base font and text color. Must be the same as that passed to
+    /// <see cref="Draw"/>.</param>
     /// <returns>
-    ///   실제 크기(px). <c>cx</c> 는 <b>내용의 폭</b>이지 <c>AMaxWidth</c> 가 아니다 —
-    ///   한 낱말짜리 조각을 재면 그 낱말의 폭이 나온다.
+    ///   Actual size (px). <c>cx</c> is the content width, not <c>AMaxWidth</c>: measuring a one-word
+    ///   fragment gives the width of that word.
     /// </returns>
     function  Measure(AD2D: TD2DCanvas; const AHtml: string; AMaxWidth: Integer;
       const AStyle: TRichTextStyle): TSize;
-    /// <summary>조각을 사각형 안에 그린다.</summary>
-    /// <param name="AD2D">캔버스.</param>
-    /// <param name="AHtml">HTML 조각.</param>
-    /// <param name="ARect">그릴 영역.</param>
-    /// <param name="AStyle">바탕 글꼴·글자색. <b><see cref="Measure"/> 에 넘긴 것과 같아야 한다.</b></param>
+    /// <summary>Draws the fragment in a rectangle.</summary>
+    /// <param name="AD2D">Canvas.</param>
+    /// <param name="AHtml">HTML fragment.</param>
+    /// <param name="ARect">Area to draw.</param>
+    /// <param name="AStyle">Base font and text color. Must be the same as that passed to
+    /// <see cref="Measure"/>.</param>
     procedure Draw(AD2D: TD2DCanvas; const AHtml: string; const ARect: TRect;
       const AStyle: TRichTextStyle);
   end;
 
-/// <summary>바탕 스타일을 한 줄로 만든다.</summary>
-/// <param name="ADefaultColor">기본 글자색.</param>
-/// <param name="AFontName">기본 글꼴 이름.</param>
-/// <param name="AFontSize">기본 글꼴 크기(pt).</param>
-/// <param name="AMonoFontName">고정폭 글꼴. 생략하면 엔진 기본값.</param>
-/// <returns>채워진 <see cref="TRichTextStyle"/>.</returns>
+/// <summary>Builds the base style in one line.</summary>
+/// <param name="ADefaultColor">Default text color.</param>
+/// <param name="AFontName">Default font name.</param>
+/// <param name="AFontSize">Default font size (pt).</param>
+/// <param name="AMonoFontName">Monospace font. If omitted, the engine's default.</param>
+/// <returns>A filled <see cref="TRichTextStyle"/>.</returns>
 function RichTextStyle(ADefaultColor: TColor; const AFontName: string;
   AFontSize: Integer; const AMonoFontName: string = ''): TRichTextStyle;
 
 /// <summary>
-///   <b>캔버스 없이</b> 조각 크기를 잽니다 — 배치·AutoSize 처럼 그리기 밖에서 부르는 자리용.
+///   Measures a fragment size without a canvas, for places called outside painting such as layout and
+///   AutoSize.
 /// </summary>
-/// <param name="AHtml">HTML 조각.</param>
-/// <param name="AMaxWidth">넘지 않을 폭(px). <b>0 이면 접지 않고</b> 자연 크기를 잽니다.</param>
-/// <param name="AStyle">바탕 글꼴·글자색. <b>그릴 때와 같은 것</b>을 넘겨야 합니다.</param>
-/// <param name="APPI">호출자의 배율. 0 이면 주 모니터 배율.</param>
-/// <returns>실제 크기(px). 렌더러가 없으면 (0, 0).</returns>
+/// <param name="AHtml">HTML fragment.</param>
+/// <param name="AMaxWidth">Width not to exceed (px). If 0, no wrapping; the natural size is measured.</param>
+/// <param name="AStyle">Base font and text color. Pass the same as when drawing.</param>
+/// <param name="APPI">Caller's scale. If 0, the primary monitor scale.</param>
+/// <returns>Actual size (px). (0, 0) if there is no renderer.</returns>
 /// <remarks>
-///   주의: <b>재는 엔진과 그리는 엔진이 갈리지 않게 하려고 둔다.</b> AutoSize 만 옛 함수로 재고
-///   그리기는 계약으로 옮기면, 앱이 <c>FBHtml</c> 을 링크하는 순간 <b>상자와 내용이 어긋난다</b> —
-///   리포트 엔진이 같은 모양으로 문단 높이가 1.52배 어긋난 적이 있다.
-///   <para>주의: 측정 전용 캔버스는 렌더 타깃이 없어도 된다 — DirectWrite 레이아웃 메트릭만 쓴다.</para>
+///   Warning: exists so that the measuring and drawing engines do not split. If only AutoSize measured with
+///   an old function while drawing moved to the contract, the moment the app links <c>FBHtml</c> box and content
+///   would disagree; the report engine once had paragraph heights off by 1.52 times in the same way.
+///   <para>Warning: the measurement-only canvas needs no render target; only DirectWrite layout metrics are
+///   used.</para>
 /// </remarks>
 function RichTextSize(const AHtml: string; AMaxWidth: Integer;
   const AStyle: TRichTextStyle; APPI: Integer = 0): TSize;
 
 /// <summary>
-///   리치 텍스트 렌더러를 등록합니다. `html` 패키지가 자기 초기화에서 호출합니다.
+///   Registers the rich text renderer. The `html` package calls it from its initialization.
 /// </summary>
 /// <remarks>
-///   주의: <b>기본 구현보다 우선합니다</b> — 초기화 순서에 기대지 않으려고 자리를 둘로 나눴다.
-///   여기에 등록된 것이 있으면 <see cref="RichTextRenderer"/> 가 그것을 돌려준다.
+///   Warning: takes precedence over the default implementation; there are two slots so as not to depend on
+///   initialization order. If something is registered here, <see cref="RichTextRenderer"/> returns it.
 /// </remarks>
-/// <param name="ARenderer">구현체. nil 을 넘기면 등록을 해제합니다.</param>
+/// <param name="ARenderer">Implementation. Passing nil unregisters.</param>
 procedure RegisterRichTextRenderer(const ARenderer: IRichTextRenderer);
 
 /// <summary>
-///   <b>기본</b> 렌더러를 등록합니다. 이 유닛이 자기 초기화에서 경량 span 엔진을 넣습니다.
+///   Registers the default renderer. This unit puts the lightweight span engine in from its initialization.
 /// </summary>
 /// <remarks>
-///   주의: 엔진(FBHtml)이 없을 때 쓸 것이라, 밖에서 부를 일은 거의 없다. 더 나은 폴백을
-///   가진 쪽이 갈아 끼우고 싶을 때를 위해 열어 둔다.
+///   Warning: it is for when there is no engine (FBHtml), so it is rarely called from outside. Open for someone
+///   with a better fallback who wants to swap it in.
 /// </remarks>
-/// <param name="ARenderer">구현체. nil 을 넘기면 기본 자리를 비웁니다.</param>
+/// <param name="ARenderer">Implementation. Passing nil empties the default slot.</param>
 procedure RegisterDefaultRichTextRenderer(const ARenderer: IRichTextRenderer);
 
 /// <summary>
-///   쓸 렌더러. 엔진이 등록돼 있으면 그것, 아니면 <b>내장 경량 span 엔진</b>입니다.
+///   The renderer to use: the registered engine, otherwise the built-in lightweight span engine.
 /// </summary>
 /// <remarks>
-///   주의: <b>사실상 nil 이 아니다.</b> 기본 구현(<c>Vcl.HtmlText</c> 의 span 엔진)이 깔려
-///   있어, FBHtml 을 안 쓰는 앱에서도 굵게·색이 사라지지 않는다.
-///   <para>주의: 그래도 <b>nil 검사는 남긴다</b> — 정적 링크 앱이 이 유닛을 통째로 걷어내는
-///   경우가 이론상 남아 있다.</para>
+///   Warning: practically never nil. The default implementation (the span engine of <c>Vcl.HtmlText</c>) is
+///   in place, so bold and color do not disappear even in apps not using FBHtml.
+///   <para>Warning: still keep the nil check; theoretically a statically linked app can strip this unit
+///   entirely.</para>
 /// </remarks>
-/// <returns>렌더러. 기본 구현까지 없으면 nil.</returns>
+/// <returns>The renderer. nil if not even the default exists.</returns>
 function RichTextRenderer: IRichTextRenderer;
 
 /// <summary>
-///   문자열에 HTML 태그로 보이는 것이 있는지 대략 판단합니다.
+///   Roughly judges whether a string contains something that looks like an HTML tag.
 /// </summary>
 /// <remarks>
-///   렌더러가 등록돼 있어도 평문에까지 파서를 태울 이유는 없다 — 흔한 경우를 싸게 거른다.
+///   Even with a renderer registered there is no reason to run a parser on plain text; this cheaply filters the
+///   common case.
 /// </remarks>
-/// <param name="AText">검사할 문자열.</param>
-/// <returns>태그가 있어 보이면 True.</returns>
+/// <param name="AText">String to check.</param>
+/// <returns>True if it seems to contain tags.</returns>
 function LooksLikeHtml(const AText: string): Boolean;
 
 implementation

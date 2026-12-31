@@ -17,82 +17,83 @@ uses
 {$ENDREGION}
 
 const
-  /// <summary>압축 출력 청크 크기</summary>
+  /// <summary>Compressed output chunk size</summary>
   COMPRESS_BUF_SIZE = 32768;
 
 type
-  /// <summary>인코더가 읽을 다음 조각을 준다. 바이트는 다음 호출까지만 있으면 된다. 더 없으면 거짓이거나 0 바이트.</summary>
+  /// <summary>Gives the next piece for the encoder to read. The bytes need to exist only until the next call. False or 0 bytes if no more.</summary>
   TContentChunkFunc = reference to function(const AData: PPointer; const ACount: PNativeInt): Boolean;
 
-  /// <summary><see cref="IHttpContentDecoder.Finish"/> 의 결과.</summary>
+  /// <summary>Result of <see cref="IHttpContentDecoder.Finish"/>.</summary>
   TContentDecodeResult = (
-    cdrOk,          // 풀었다(빈 본문 포함)
-    cdrCorrupt,     // 깨졌거나 잘린 입력 — 풀 수 없다
-    cdrTooLarge     // 입력은 멀쩡할 수 있으나 해제 출력이 상한(SetMaxOutput)을 넘었다
+    cdrOk,          // Decompressed (including an empty body)
+    cdrCorrupt,     // Broken or truncated input: cannot decompress
+    cdrTooLarge     // The input may be fine but the decompressed output exceeded the limit (SetMaxOutput)
   );
 
   /// <summary>
-  ///   콘텐츠 인코더 인스턴스 (전송 1건당 1개)
+  ///   Content encoder instance (one per transfer)
   /// </summary>
   /// <remarks>
-  ///   Read 는 압축된 청크를 차례로 반환하는 소스이며,
-  ///   인터페이스 참조가 해제될 때 내부 압축 상태가 정리됨
+  ///   Read is a source that returns compressed chunks in order, and the internal compression state is cleaned up
+  ///   when the interface reference is released
   /// </remarks>
   IHttpContentEncoder = interface
     ['{B0A7E1C2-3D4E-4F50-9A1B-2C3D4E5F6071}']
-    /// <summary>압축된 다음 데이터 블록을 반환, 더 없으면 False</summary>
+    /// <summary>Returns the next compressed data block, False if there are no more</summary>
     function Read(const AData: PPointer; const ACount: PNativeInt): Boolean;
   end;
 
   /// <summary>
-  ///   콘텐츠 디코더 인스턴스 (응답 1건당 1개)
+  ///   Content decoder instance (one per response)
   /// </summary>
   IHttpContentDecoder = interface
     ['{7A3E5C19-2B84-4D6F-9E01-C45B8A7D3F26}']
     /// <summary>
-    ///   압축 데이터 한 조각을 받는다. 해제된 출력은 이 호출이나 <see cref="Finish"/> 에서
-    ///   콜백으로 전달된다(구현에 따라 다르다). 정리는 인터페이스 참조가 해제될 때 수행됨
+    ///   Takes one piece of compressed data. The decompressed output is passed to the callback in this call or in
+    ///   <see cref="Finish"/> (depending on the implementation). Cleanup happens when the interface reference is released
     /// </summary>
     procedure Decode(const AData: Pointer; const ACount: NativeInt; const AOnData: TProc<Pointer, NativeInt>);
-    /// <summary>본문이 끝났음을 알리고 남은 출력을 모두 콜백으로 전달한다.</summary>
-    /// <param name="AOnData">해제된 출력을 받을 콜백.</param>
+    /// <summary>Tells that the body has ended and passes all remaining output to the callback.</summary>
+    /// <param name="AOnData">Callback that receives the decompressed output.</param>
     /// <returns>
-    ///   <c>cdrOk</c>=풀었다. <c>cdrCorrupt</c>=본문이 깨졌거나 잘려서 풀지 못했다.
-    ///   <c>cdrTooLarge</c>=해제 출력이 <see cref="SetMaxOutput"/> 상한을 넘었다(압축 폭탄).
+    ///   <c>cdrOk</c>=decompressed. <c>cdrCorrupt</c>=the body is broken or truncated and could not be decompressed.
+    ///   <c>cdrTooLarge</c>=the decompressed output exceeded the <see cref="SetMaxOutput"/> limit (compression bomb).
     /// </returns>
     /// <remarks>
-    ///   주의: 본문 끝에서 반드시 불러야 한다. 부르지 않으면 조각으로 나뉘어 온 본문이
-    ///   <b>아무 오류 없이 빈 본문</b>이 된다(3.8MB gzip 응답이 200 + 0바이트).
-    ///   주의: 상한 초과와 손상을 가르는 까닭: 서버는 앞의 것을 413, 뒤의 것을 400 으로 답해야
-    ///   한다. 둘을 한데 묶으면 상한에 걸린 정상 요청이 「깨진 본문」으로 거절된다.
+    ///   Warning: must be called at the end of the body. Otherwise a body that arrived in pieces becomes
+    ///   an empty body with no error at all.
+    ///   Warning: why exceeding the limit and corruption are told apart: the server must answer the former with 413 and
+    ///   the latter with 400. Lumping them together would reject a normal request that hit the limit as a
+    ///   "broken body".
     /// </remarks>
     function  Finish(const AOnData: TProc<Pointer, NativeInt>): TContentDecodeResult;
-    /// <summary>해제 출력 상한(바이트). 0=무제한(코덱 기본 1GB 안전상한). 압축 폭탄 방어.</summary>
-    /// <param name="AMaxOutput">최대 해제 출력 바이트. 0=코덱 기본 상한</param>
+    /// <summary>Limit of the decompressed output (bytes). 0=unlimited (the codec's default safety limit of 1GB). Defense against compression bombs.</summary>
+    /// <param name="AMaxOutput">Maximum decompressed output bytes. 0=codec default limit</param>
     procedure SetMaxOutput(const AMaxOutput: Int64);
   end;
 
   /// <summary>
-  ///   HTTP 콘텐츠 코덱 (content-coding 1종 = br / zstd / gzip / deflate ...)
+  ///   HTTP content codec (one content-coding = br / zstd / gzip / deflate ...)
   /// </summary>
   /// <remarks>
-  ///   새 코덱을 THttpContentCodecs.RegisterCodec 로 등록하면
-  ///   코어 변경 없이 압축 방식을 추가할 수 있음
+  ///   Registering a new codec with THttpContentCodecs.RegisterCodec adds a compression method without changing
+  ///   the core
   /// </remarks>
   IHttpContentCodec = interface
     ['{D2C9031E-5F60-4172-BC3D-4E5F60718293}']
-    /// <summary>압축 해제 디코더를 생성, 실패 시 nil</summary>
+    /// <summary>Creates a decompression decoder, nil on failure</summary>
     function CreateDecoder: IHttpContentDecoder;
 
-    /// <summary>평문 청크 소스를 받아 압축 인코더를 생성, 실패 시 nil</summary>
+    /// <summary>Takes a plain chunk source and creates a compression encoder, nil on failure</summary>
     function CreateEncoder(const ASource: TContentChunkFunc): IHttpContentEncoder;
 
-    /// <summary>content-coding 토큰 ('br', 'zstd', 'gzip', 'deflate' 등)</summary>
+    /// <summary>content-coding token ('br', 'zstd', 'gzip', 'deflate' etc.)</summary>
     function Encoding: string;
   end;
 
   /// <summary>
-  ///   콘텐츠 코덱 레지스트리 (전역)
+  ///   Content codec registry (global)
   /// </summary>
   THttpContentCodecs = class
   strict private
@@ -102,28 +103,29 @@ type
     class constructor Create;
     class destructor Destroy;
   public
-    /// <summary>Content-Encoding 토큰으로 코덱을 조회(디코딩용), 없으면 nil</summary>
+    /// <summary>Looks up a codec by Content-Encoding token (for decoding), nil if none</summary>
     class function Find(const AEncoding: string): IHttpContentCodec; static;
 
     /// <summary>
-    ///   클라이언트가 보낼 Accept-Encoding 값. 등록된 코덱 토큰을 등록 순서(선호 순)로 잇는다.
+    ///   The Accept-Encoding value for the client to send. Joins the registered codec tokens in registration order
+    ///   (order of preference).
     /// </summary>
-    /// <returns>예: <c>'br, zstd, gzip, deflate'</c>. 등록된 코덱이 없으면 <c>'identity'</c>.</returns>
+    /// <returns>E.g. <c>'br, zstd, gzip, deflate'</c>. <c>'identity'</c> if no codec is registered.</returns>
     /// <remarks>
-    ///   주의: <b>풀 수 있는 것만 알린다.</b> 코덱이 없는데 <c>gzip</c> 을 알리면 서버가 압축해
-    ///   보내고, 받는 쪽은 그것을 풀지 못한 채 압축된 바이트를 본문으로 넘긴다.
-    ///   <para>주의: 코덱이 없을 때 헤더를 비우지 않고 <c>identity</c> 를 준다 — 헤더가 <b>없으면</b>
-    ///   RFC 9110 상 「아무 인코딩이나 받는다」는 뜻이 되어 같은 사고가 난다.</para>
+    ///   Warning: announce only what can be decoded. Announcing <c>gzip</c> without a codec makes the server send
+    ///   compressed data, and the receiver passes the compressed bytes on as the body, unable to decompress them.
+    ///   <para>Warning: with no codec it gives <c>identity</c> instead of leaving the header empty, because no
+    ///   header means "any encoding is accepted" under RFC 9110, leading to the same accident.</para>
     /// </remarks>
     class function AcceptEncoding: string; static;
 
     /// <summary>
-    ///   Accept-Encoding 헤더를 q-value 기준으로 해석하여 최선의 등록 코덱을 선택,
-    ///   수용 가능한 것이 없으면 nil
+    ///   Interprets the Accept-Encoding header by q-value and selects the best registered codec,
+    ///   nil if none is acceptable
     /// </summary>
     class function Negotiate(const AAcceptEncoding: string): IHttpContentCodec; static;
 
-    /// <summary>코덱 등록 (동일 Encoding 이 이미 있으면 교체)</summary>
+    /// <summary>Registers a codec (replaces an existing one with the same Encoding)</summary>
     class procedure RegisterCodec(const ACodec: IHttpContentCodec); static;
   end;
 

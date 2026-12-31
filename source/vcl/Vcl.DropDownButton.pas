@@ -1,6 +1,6 @@
 ﻿/// <summary>
-///   드롭다운 버튼 패밀리 베이스. TDropDownContent(팝업 콘텐츠) +
-///   TCustomDropDownButton(팝업 호스팅 버튼). 구체 버튼은 이를 상속.
+///   Base of the drop-down button family. TDropDownContent (popup content) + TCustomDropDownButton (popup hosting
+///   button). Concrete buttons inherit these.
 /// </summary>
 unit Vcl.DropDownButton;
 
@@ -15,7 +15,7 @@ uses
   System.UITypes,
   Winapi.Windows,
   Winapi.Messages,
-  Vcl.ActnList,   { TCustomAction — ActionChange 재정의 }
+  Vcl.ActnList,   { TCustomAction: overriding ActionChange }
   Vcl.WinControls,
   Vcl.Controls,
   Vcl.Buttons,
@@ -25,19 +25,19 @@ uses
   Vcl.Direct2D,
   Vcl.TreeView,
   Vcl.UIAProvider,
-  Vcl.ControlEvents,   { TNotifyProc — 메뉴 줄의 클릭 }
+  Vcl.ControlEvents,   { TNotifyProc — menu line click }
   Vcl.Color;
 {$ENDREGION}
 
 const
-  // UIA ExpandCollapse/Invoke 패턴의 비동기 오픈/클로즈 트리거 메시지.
-  // UIAExpandSelf/UIAInvoke 가 블로킹 드롭다운(DropDown 의 자체 모달 루프 ShowAt)을 직접 호출하면
-  // RunMain(TThread.Synchronize) 안에서 UIA 스레드가 팝업이 닫힐 때까지 hang 되므로, PostMessage 로
-  // 메인 스레드에 위임하고 즉시 반환한다. WParam <> 0 = Expand(열기), 0 = Collapse(닫기).
+  // Messages triggering async open/close of the UIA ExpandCollapse/Invoke patterns.
+  // If UIAExpandSelf/UIAInvoke called the blocking drop-down (DropDown's own modal loop ShowAt) directly, the UIA
+  // thread would hang inside RunMain (TThread.Synchronize) until the popup closes, so it is delegated to the main
+  // thread with PostMessage and returns immediately. WParam <> 0 = Expand (open), 0 = Collapse (close).
   CM_SCUIA_EXPAND = WM_APP + 218;
 
 type
-  /// <summary>드롭다운 팝업에 들어갈 콘텐츠 베이스. Esc·CloseDropDown·미리보기/확정 신호 제공.</summary>
+  /// <summary>Base of the content going into a drop-down popup. Provides Esc, CloseDropDown and preview/commit signals.</summary>
   TDropDownContent = class(TCustomControl, IAccessibleControl)
   private
     FOnCommit: TNotifyEvent;
@@ -45,15 +45,15 @@ type
     FOnRequestClose: TNotifyEvent;
   protected
     procedure KeyDown(var AKey: Word; AShift: TShiftState); override;
-    /// <summary>OnPreview 발생(닫지 않음 — 라이브 반영).</summary>
+    /// <summary>Raises OnPreview (does not close — live reflection).</summary>
     procedure DoPreview;
-    /// <summary>OnCommit 발생 후 드롭다운 닫기.</summary>
+    /// <summary>Raises OnCommit and then closes the drop-down.</summary>
     procedure DoCommit;
 
-    // IAccessibleControl — 팝업 콘텐츠 공통(base-lift). TCustomControl 이 자체 HWND 라 이 콘텐츠는
-    // 팝업으로 표시되는 동안 UIA 트리에 자동 노출된다. 파생 콘텐츠(리스트/다컬럼/트리/체크)가
-    // 역할·항목·항목동작을 override 로 세분화한다. 콘텐츠는 이미 열린 팝업 내부이므로 루트
-    // 자체의 Expand/Invoke/Value/Range 는 미해당(no-op)이다.
+    // IAccessibleControl — common to popup content (base-lift). TCustomControl has its own HWND, so this content is
+    // exposed automatically in the UIA tree while shown as a popup. Derived content (list/multi-column/tree/check)
+    // refines role, items and item actions by override. The content is already inside an open popup, so the root's own
+    // Expand/Invoke/Value/Range do not apply (no-op).
     function  UIARole: TUIARole; virtual;
     function  UIAName: string; virtual;
     function  UIAValue: string; virtual;
@@ -76,28 +76,29 @@ type
     function  UIAExpanded: Boolean; virtual;
     procedure UIAExpandSelf(const AExpand: Boolean); virtual;
   public
-    /// <summary>항목 아이콘(ImageIndex) 렌더용 이미지 리스트. 호스트 버튼이 설정하며 팝업 수명 동안만 참조.</summary>
+    /// <summary>Image list for rendering item icons (ImageIndex). Set by the host button and referenced only for the popup's lifetime.</summary>
     Images: TImageList;
-    /// <summary>팝업 권장 크기(서브클래스 구현).</summary>
+    /// <summary>Recommended popup size (implemented by subclasses).</summary>
     function PreferredSize: TSize; virtual; abstract;
-    /// <summary>호스트 팝업(TPopupControl)을 닫습니다.</summary>
+    /// <summary>Closes the host popup (TPopupControl).</summary>
     procedure CloseDropDown;
 
-    /// <summary>사용자가 값을 <b>확정</b>했을 때 호스트 버튼에 알립니다. 발생 후 팝업이 닫힙니다.</summary>
+    /// <summary>Notifies the host button when the user commits a value. The popup closes after it is raised.</summary>
     property OnCommit: TNotifyEvent read FOnCommit write FOnCommit;
     /// <summary>
-    ///   확정 전 <b>미리보기</b> 알림. 팝업을 닫지 않으므로 값이 바뀔 때마다 여러 번 발생합니다.
+    ///   Preview notification before commit. It does not close the popup, so it is raised many times as the value
+    ///   changes.
     /// </summary>
     property OnPreview: TNotifyEvent read FOnPreview write FOnPreview;
-    /// <summary>콘텐츠가 팝업을 닫아 달라고 요청할 때 발생합니다(ESC 등).</summary>
+    /// <summary>Raised when the content asks to close the popup (ESC and so on).</summary>
     property OnRequestClose: TNotifyEvent read FOnRequestClose write FOnRequestClose;
   end;
 
-  /// <summary>드롭다운 버튼 베이스. 버튼 외형+화살표 렌더 + 팝업 호스팅·수명관리.</summary>
+  /// <summary>Drop-down button base. Button appearance + arrow rendering + popup hosting and lifetime management.</summary>
   TCustomDropDownButton = class(TButtonControl, IAccessibleControl)
   private
     FActivePopup: TObject;
-    FAliveFlag: PBoolean;    // DropDown 모달 루프 중 본체 파괴 감지용 스택 생존 플래그(nil=루프 밖)
+    FAliveFlag: PBoolean;    // Stack-alive flag to detect the body being destroyed during the DropDown modal loop (nil = outside the loop)
     FDroppedDown: Boolean;
     FIconName: string;
     FImageIndex: Integer;
@@ -117,12 +118,12 @@ type
     procedure CMSCUIAExpand(var AMessage: TMessage); message CM_SCUIA_EXPAND;
     procedure CMTextChanged(var AMsg: TMessage); message CM_TEXTCHANGED;
   protected
-    /// <summary>연결된 액션의 <c>ImageIndex</c> 를 이 단추로 옮깁니다.</summary>
-    /// <param name="Sender">값을 공급하는 액션.</param>
-    /// <param name="CheckDefaults">True 면 이미 값이 설정된 프로퍼티는 건드리지 않습니다.</param>
+    /// <summary>Moves the <c>ImageIndex</c> of the linked action to this button.</summary>
+    /// <param name="Sender">Action supplying the value.</param>
+    /// <param name="CheckDefaults">If True, properties already set are left untouched.</param>
     /// <remarks>
-    ///   캡션·활성·힌트·표시는 <c>TControl.ActionChange</c> 가 이미 처리한다 —
-    ///   액션 링크가 모르는 <c>ImageIndex</c> 만 여기서 옮긴다.
+    ///   Caption, enabled, hint and visible are already handled by <c>TControl.ActionChange</c> — only
+    ///   <c>ImageIndex</c>, which the action link does not know, is moved here.
     /// </remarks>
     procedure ActionChange(Sender: TObject; CheckDefaults: Boolean); override;
     function  CreateDropContent: TDropDownContent; virtual; abstract;
@@ -131,10 +132,10 @@ type
     procedure DoContentPreview(AContent: TDropDownContent); virtual;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
-    // IAccessibleControl — UIA 드롭다운 버튼(Invoke + ExpandCollapse). base-lift 로 파생 4종
-    // (TDropDownButton/TListButton/TDropDownTreeViewButton/TDropDownCheckBoxButton)이 상속.
-    // 역할/이름/값은 파생이 세분화할 수 있도록 virtual. 드롭다운은 블로킹 모달이므로 열기/닫기는
-    // PostMessage(CM_SCUIA_EXPAND) 로 비동기 위임한다.
+    // IAccessibleControl — UIA drop-down button (Invoke + ExpandCollapse). Inherited via base-lift by the 4 derived types
+    // (TDropDownButton/TListButton/TDropDownTreeViewButton/TDropDownCheckBoxButton).
+    // Role/name/value are virtual so derived types can refine them. The drop-down is a blocking modal, so open/close is
+    // delegated asynchronously with PostMessage(CM_SCUIA_EXPAND).
     function  UIARole: TUIARole; virtual;
     function  UIAName: string; virtual;
     function  UIAValue: string; virtual;
@@ -160,41 +161,42 @@ type
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
-    /// <summary>F4 와 Alt+↓ 도 드롭다운을 연다 — 콤보처럼.</summary>
+    /// <summary>F4 and Alt+↓ open the drop-down too — like a combo.</summary>
     procedure KeyDown(var AKey: Word; AShift: TShiftState); override;
     procedure CMWantSpecialKey(var AMsg: TWMKey); message CM_WANTSPECIALKEY;
-    /// <summary>키로 엽니다. 기본은 <see cref="DropDown"/>.</summary>
+    /// <summary>Opens by key. The default is <see cref="DropDown"/>.</summary>
     procedure DropDownByKey; virtual;
-    /// <summary>드롭다운을 엽니다(팝업 호스팅·모달 루프).</summary>
+    /// <summary>Opens the drop-down (popup hosting, modal loop).</summary>
     procedure DropDown; virtual;
-    /// <summary>열린 드롭다운을 닫습니다.</summary>
+    /// <summary>Closes the open drop-down.</summary>
     procedure CloseUp;
 
-    /// <summary>드롭다운이 열려 있는지. 여닫는 것은 <see cref="DropDown"/>/<see cref="CloseUp"/> 입니다.</summary>
+    /// <summary>Whether the drop-down is open. Opening and closing are by <see cref="DropDown"/>/<see cref="CloseUp"/>.</summary>
     property DroppedDown: Boolean read FDroppedDown;
   published
     /// <summary>
-    ///   연결할 액션. 캡션·힌트·활성·표시를 액션에서 끌어오고, 클릭하면 액션을 실행합니다.
+    ///   Action to link. Caption, hint, enabled and visibility are taken from the action, and clicking runs the
+    ///   action.
     /// </summary>
     property Action;
-    /// <summary>버튼에 표시할 텍스트.</summary>
+    /// <summary>Text shown on the button.</summary>
     property Caption;
-    /// <summary>버튼 아이콘의 SVG 레지스트리 이름. <see cref="ImageIndex"/> 가 유효하면 그쪽이 우선합니다.</summary>
+    /// <summary>SVG registry name of the button icon. If <see cref="ImageIndex"/> is valid it takes precedence.</summary>
     property IconName: string read FIconName write SetIconName;
-    /// <summary>버튼 아이콘용 SVG 이미지 리스트.</summary>
+    /// <summary>SVG image list for button icons.</summary>
     property Images: TImageList read GetImages write SetImages;
-    /// <summary>Images 의 아이콘 인덱스. -1(기본)이면 IconName 을 쓴다.</summary>
+    /// <summary>Icon index in Images. -1 (default) uses IconName.</summary>
     property ImageIndex: Integer read FImageIndex write SetImageIndex default -1;
-    /// <summary>오른쪽 끝에 드롭다운 화살표를 그릴지(기본 True).</summary>
+    /// <summary>Whether to draw the drop-down arrow at the right end (default True).</summary>
     property ShowArrow: Boolean read FShowArrow write SetShowArrow default True;
-    /// <summary>버튼 외형 변형(기본/강조/외곽선 등). 기본 <c>bvDefault</c>.</summary>
+    /// <summary>Button appearance variant (default/emphasis/outline and so on). Default <c>bvDefault</c>.</summary>
     property Variant: TButtonVariant read FVariant write SetVariant default bvDefault;
     property Size;
   end;
 
   TDropDownItems = class;
 
-  /// <summary>드롭다운 리스트 항목.</summary>
+  /// <summary>Drop-down list item.</summary>
   TDropDownItem = class(TCollectionItem)
   private
     FCaption: string;
@@ -216,65 +218,65 @@ type
   public
     constructor Create(ACollection: TCollection); override;
     destructor Destroy; override;
-    /// <summary>하위 항목이 있는지 — 있으면 이 항목은 고르는 줄이 아니라 하위 메뉴를 여는 줄이다.</summary>
+    /// <summary>Whether it has sub-items — if so this item is not a line to pick but a line opening a submenu.</summary>
     function HasChildren: Boolean;
   published
-    /// <summary>항목에 표시할 텍스트.</summary>
+    /// <summary>Text shown on the item.</summary>
     property Caption: string read FCaption write SetCaption;
     /// <summary>
-    ///   하위 항목. 하나라도 있으면 이 줄에 마우스를 올렸을 때 하위 메뉴가 열린다.
+    ///   Sub-items. If there is even one, hovering this line opens a submenu.
     /// </summary>
     /// <remarks>
-    ///   주의: <b>하위 메뉴·구분선이 하나라도 있으면 드롭다운이 메뉴로 열린다</b>(예: AI 공급자·모델 선택기).
-    ///   그때는 줄마다의 아이콘·체크·비활성이 메뉴의 것으로 그려지고, 고른 줄은 <see cref="TDropDownButton.SelectedItem"/> 이다.
+    ///   Warning: if there is even one submenu or separator, the drop-down opens as a menu (e.g. AI provider/model
+    ///   picker). Then each line's icon, check and disabled state are drawn as the menu's, and the picked line is
+    ///   <see cref="TDropDownButton.SelectedItem"/>.
     /// </remarks>
     property Items: TDropDownItems read FItems write SetItems;
-    /// <summary>True 면 고를 수 없는 가로 구분선 한 줄. 캡션 등은 무시된다.</summary>
+    /// <summary>If True, one non-selectable horizontal separator line. Caption and so on are ignored.</summary>
     property Separator: Boolean read FSeparator write FSeparator default False;
     /// <summary>
-    ///   체크 상태. <see cref="TDropDownCheckBoxButton"/> 에서만 화면에 나타납니다.
+    ///   Check state. Shown only in <see cref="TDropDownCheckBoxButton"/>.
     /// </summary>
     property Checked: Boolean read FChecked write SetChecked default False;
-    /// <summary>항목 글자색. <c>clNone</c>(기본)이면 테마 색을 씁니다.</summary>
+    /// <summary>Item text color. <c>clNone</c> (default) uses the theme color.</summary>
     property Color: TColor read FColor write SetColor default clNone;
-    /// <summary>False 면 회색으로 그려지고 고를 수 없습니다.</summary>
+    /// <summary>When False it is drawn gray and cannot be chosen.</summary>
     property Enabled: Boolean read FEnabled write SetEnabled default True;
-    /// <summary>항목 아이콘의 SVG 레지스트리 이름. <see cref="ImageIndex"/> 가 유효하면 그쪽이 우선합니다.</summary>
+    /// <summary>SVG registry name of the item icon. If <see cref="ImageIndex"/> is valid it takes precedence.</summary>
     property IconName: string read FIconName write SetIconName;
-    /// <summary>드롭다운 버튼 Images 의 아이콘 인덱스. -1(기본)이면 IconName 을 쓴다.</summary>
+    /// <summary>Icon index in the drop-down button's Images. -1 (default) uses IconName.</summary>
     property ImageIndex: Integer read FImageIndex write SetImageIndex default -1;
-    /// <summary>호출측이 자유롭게 쓰는 사용자 데이터. 컴포넌트는 해석하지 않습니다.</summary>
+    /// <summary>User data the caller uses freely. The component does not interpret it.</summary>
     property Tag: NativeInt read FTag write FTag default 0;
   end;
 
-  /// <summary>드롭다운 리스트 항목 컬렉션.</summary>
+  /// <summary>Drop-down list item collection.</summary>
   TDropDownItems = class(TControlOwnedCollection)
   private
     function GetItem(AIndex: Integer): TDropDownItem;
   protected
-    { 주의: 항목이 부르는 <c>Changed</c> 를 다시 그리기로 잇는다 — 이 재정의가 없어서
-      항목의 캡션·색·아이콘을 코드로 바꿔도 <b>화면은 그대로</b>였다
-      (<c>TCollection.Update</c> 기본 구현이 비어 있다). }
+    { Warning: connects the <c>Changed</c> that items call to repainting — without this override, changing an item's
+      caption, color or icon by code left the screen as it was (the default <c>TCollection.Update</c> is empty). }
     procedure Update(AItem: TCollectionItem); override;
   public
-    /// <summary>캡션·아이콘을 지정해 항목을 추가합니다.</summary>
-    /// <param name="ACaption">표시 텍스트.</param>
-    /// <param name="AIconName">SVG 아이콘 이름(선택).</param>
-    /// <returns>추가된 항목.</returns>
+    /// <summary>Adds an item with caption and icon.</summary>
+    /// <param name="ACaption">Display text.</param>
+    /// <param name="AIconName">SVG icon name (optional).</param>
+    /// <returns>The added item.</returns>
     function Add(const ACaption: string; const AIconName: string = ''): TDropDownItem;
 
-    /// <summary>인덱스로 항목에 접근합니다.</summary>
+    /// <summary>Accesses an item by index.</summary>
     property Items[AIndex: Integer]: TDropDownItem read GetItem; default;
   end;
 
-  /// <summary>아이템 리스트를 표시하는 드롭다운 콘텐츠.</summary>
+  /// <summary>Drop-down content showing an item list.</summary>
   TDropDownList = class(TDropDownContent)
   private
     FCommittedIndex: Integer;
     FHoverIndex: Integer;
-    FScrollHover: Boolean;   // 스크롤바 띠 위 호버 — 공용 규격의 확장(2단계) 조건
+    FScrollHover: Boolean;   // Hover over the scrollbar strip — condition for the common-spec expansion (step 2)
     FScrollTop: Integer;
-    { 고해상도 휠에서 아직 한 칸을 못 채운 델타. <c>WheelNotches</c> 가 쓴다. }
+    { Delta not yet making one notch on high-resolution wheels. Used by <c>WheelNotches</c>. }
     FWheelRem: Integer;
     FSourceItems: TDropDownItems;
     FVisibleRows: Integer;
@@ -289,25 +291,25 @@ type
     procedure MouseUp(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
 
-    // IAccessibleControl — 리스트 항목(urListItem)을 노출. Select/Invoke = 항목 선택·확정.
+    // IAccessibleControl — exposes list items (urListItem). Select/Invoke = item selection and commit.
     function  UIAElements: TUIAElements; override;
     procedure UIAElementInvoke(const AId: Integer); override;
     procedure UIAElementSelect(const AId: Integer); override;
   public
     constructor Create(AOwner: TComponent); override;
 
-    /// <summary>항목 수·행 높이·<see cref="VisibleRows"/> 로 계산한 팝업 권장 크기.</summary>
+    /// <summary>Recommended popup size computed from item count, row height and <see cref="VisibleRows"/>.</summary>
     function PreferredSize: TSize; override;
 
-    /// <summary>마지막으로 확정된 항목 인덱스. 확정 전이면 -1.</summary>
+    /// <summary>Index of the last committed item. -1 before commit.</summary>
     property CommittedIndex: Integer read FCommittedIndex;
-    /// <summary>표시할 항목 목록. 호스트 버튼이 자기 <c>Items</c> 를 넘겨 줍니다(비소유 참조).</summary>
+    /// <summary>Item list to show. The host button passes its own <c>Items</c> (non-owning reference).</summary>
     property SourceItems: TDropDownItems read FSourceItems write FSourceItems;
-    /// <summary>스크롤 없이 한 번에 보일 행 수. 이보다 많으면 스크롤바가 생깁니다.</summary>
+    /// <summary>Number of rows visible at once without scrolling. With more, a scrollbar appears.</summary>
     property VisibleRows: Integer read FVisibleRows write FVisibleRows;
   end;
 
-  /// <summary>범용 드롭다운 버튼. Items 리스트에서 하나를 선택.</summary>
+  /// <summary>General-purpose drop-down button. Picks one from the Items list.</summary>
   [ComponentPlatforms(pfidWindows)]
   TDropDownButton = class(TCustomDropDownButton)
   private
@@ -319,12 +321,13 @@ type
     FVisibleRows: Integer;
 
     FOnSelect: TNotifyEvent;
-    /// <summary>항목을 확정한다 — 선택을 적고 캡션을 바꾸고 OnSelect 를 낸다. 목록·메뉴 두 길이 함께 쓴다.</summary>
+    /// <summary>Commits an item — records the selection, changes the caption and raises OnSelect. Used by both the list and menu paths.</summary>
     procedure CommitItem(AItem: TDropDownItem);
-    /// <summary>하위 메뉴·구분선이 있는지 — 있으면 목록 대신 메뉴로 연다.</summary>
+    /// <summary>Whether there is a submenu or separator — if so, opens as a menu instead of a list.</summary>
     function  NeedsMenu: Boolean;
-    /// <summary>메뉴 줄의 클릭 — 고른 항목을 붙잡는다. 주의: 반복문 안에서 익명 함수를 바로 만들면 반복 변수를 변수째
-    ///   붙잡아 모든 줄이 마지막 항목을 고른다 — 인자로 받아 따로 붙잡는다.</summary>
+    /// <summary>Menu line click — captures the picked item. Warning: creating an anonymous function directly inside a loop
+    ///   captures the loop variable as a variable, so every line picks the last item — receive it as an argument to
+    ///   capture it separately.</summary>
     function  MenuPick(AItem: TDropDownItem): TNotifyProc;
     procedure ShowAsMenu;
     function  IsItemsStored: Boolean;
@@ -336,32 +339,32 @@ type
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
-    /// <summary>항목을 연다 — 하위 메뉴·구분선이 있으면 메뉴로, 아니면 목록으로.</summary>
+    /// <summary>Opens the items — as a menu if there is a submenu or separator, otherwise as a list.</summary>
     procedure DropDown; override;
-    /// <summary>키로 열면 화살표와 Enter 로 고를 수 있게 언제나 메뉴로 편다.</summary>
+    /// <summary>Opening by key always unfolds as a menu so that arrows and Enter can pick.</summary>
     procedure DropDownByKey; override;
 
-    /// <summary>선택된 최상위 항목 인덱스. 선택 없음은 -1. 하위 메뉴의 줄을 고르면 그 줄을 품은 최상위 항목의 인덱스다.</summary>
+    /// <summary>Selected top-level item index. -1 if none. Picking a submenu line gives the index of the top-level item holding it.</summary>
     property SelectedIndex: Integer read FSelectedIndex write FSelectedIndex;
-    /// <summary>마지막으로 고른 항목(하위 메뉴의 줄일 수 있다). 고른 적이 없으면 nil.</summary>
+    /// <summary>Last picked item (may be a submenu line). nil if never picked.</summary>
     property SelectedItem: TDropDownItem read FSelectedItem;
   published
-    /// <summary>드롭다운 항목 목록.</summary>
+    /// <summary>Drop-down item list.</summary>
     /// <remarks>
-    ///   setter 필수 — setter 없는 published 프로퍼티는 DFM 스트리밍 시
-    ///   EReadError(SReadOnlyProperty)로 실패한다(TCollection 은 TPersistent).
+    ///   A setter is required — a published property without a setter fails during DFM streaming with
+    ///   EReadError(SReadOnlyProperty) (TCollection is a TPersistent).
     /// </remarks>
     property Items: TDropDownItems read FItems write SetItems stored IsItemsStored;
-    /// <summary>드롭다운에 스크롤 없이 보일 행 수(기본 8).</summary>
+    /// <summary>Number of rows shown in the drop-down without scrolling (default 8).</summary>
     property VisibleRows: Integer read FVisibleRows write FVisibleRows default 8;
-    /// <summary>항목을 고르면 버튼 글자를 그 항목의 캡션으로 바꿀지(기본 True). 버튼 글자를 직접 정하는 쪽은 끈다.</summary>
+    /// <summary>Whether to change the button text to the item's caption on pick (default True). Turn off if you set the button text yourself.</summary>
     property AutoCaption: Boolean read FAutoCaption write FAutoCaption default True;
 
-    /// <summary>항목을 골라 확정했을 때 발생합니다. <see cref="SelectedIndex"/> 가 이미 갱신된 뒤입니다.</summary>
+    /// <summary>Raised when an item is picked and committed. <see cref="SelectedIndex"/> is already updated.</summary>
     property OnSelect: TNotifyEvent read FOnSelect write FOnSelect;
   end;
 
-  /// <summary>멀티컬럼 리스트 컬럼.</summary>
+  /// <summary>Multi-column list column.</summary>
   TListColumn = class(TCollectionItem)
   private
     FCaption: string;
@@ -371,69 +374,69 @@ type
   public
     constructor Create(ACollection: TCollection); override;
   published
-    /// <summary>컬럼 머리글 텍스트.</summary>
+    /// <summary>Column header text.</summary>
     property Caption: string read FCaption write SetCaption;
-    /// <summary>컬럼 너비(96DPI 기준 논리 px, 기본 100).</summary>
+    /// <summary>Column width (logical px at 96 DPI, default 100).</summary>
     property Width: Integer read FWidth write SetWidth default 100;
   end;
 
-  /// <summary><see cref="TListColumn"/> 의 컬렉션.</summary>
+  /// <summary>Collection of <see cref="TListColumn"/>.</summary>
   TListColumns = class(TControlOwnedCollection)
   private
     function GetItem(AIndex: Integer): TListColumn;
   public
-    /// <summary>머리글·너비를 지정해 컬럼을 추가합니다.</summary>
-    /// <param name="ACaption">머리글 텍스트.</param>
-    /// <param name="AWidth">컬럼 너비(96DPI 논리 px, 기본 100).</param>
-    /// <returns>추가된 컬럼.</returns>
+    /// <summary>Adds a column with header and width.</summary>
+    /// <param name="ACaption">Header text.</param>
+    /// <param name="AWidth">Column width (96 DPI logical px, default 100).</param>
+    /// <returns>The added column.</returns>
     function Add(const ACaption: string; AWidth: Integer = 100): TListColumn;
 
-    /// <summary>인덱스로 컬럼에 접근합니다.</summary>
+    /// <summary>Accesses a column by index.</summary>
     property Items[AIndex: Integer]: TListColumn read GetItem; default;
   end;
 
-  /// <summary>멀티컬럼 리스트 행(셀 배열).</summary>
+  /// <summary>Multi-column list row (cell array).</summary>
   TListRow = class(TCollectionItem)
   private
     FCells: TArray<string>;
     FTag: NativeInt;
   public
     /// <summary>
-    ///   컬럼 순서대로 담긴 셀 텍스트. 컬럼 수보다 짧으면 남는 칸은 빈칸으로 그립니다.
+    ///   Cell texts in column order. If shorter than the column count, the remaining cells are drawn blank.
     /// </summary>
-    /// <remarks>주의: 동적 배열이라 <c>.dfm</c> 에 실리지 않습니다 — 코드로 채우십시오.</remarks>
+    /// <remarks>Warning: it is a dynamic array, so it is not stored in the form file — fill it by code.</remarks>
     property Cells: TArray<string> read FCells write FCells;
-    /// <summary>호출측이 자유롭게 쓰는 사용자 데이터. 컴포넌트는 해석하지 않습니다.</summary>
+    /// <summary>User data the caller uses freely. The component does not interpret it.</summary>
     property Tag: NativeInt read FTag write FTag;
   end;
 
-  /// <summary><see cref="TListRow"/> 의 컬렉션.</summary>
+  /// <summary>Collection of <see cref="TListRow"/>.</summary>
   TListRows = class(TControlOwnedCollection)
   private
     function GetItem(AIndex: Integer): TListRow;
   public
-    /// <summary>셀 텍스트를 나열해 행을 추가합니다.</summary>
-    /// <param name="ACells">컬럼 순서대로의 셀 텍스트.</param>
-    /// <returns>추가된 행.</returns>
+    /// <summary>Adds a row listing cell texts.</summary>
+    /// <param name="ACells">Cell texts in column order.</param>
+    /// <returns>The added row.</returns>
     function Add(const ACells: array of string): TListRow;
 
-    /// <summary>인덱스로 행에 접근합니다.</summary>
+    /// <summary>Accesses a row by index.</summary>
     property Items[AIndex: Integer]: TListRow read GetItem; default;
   end;
 
-  /// <summary>멀티컬럼 리스트 드롭다운 콘텐츠(헤더+행).</summary>
+  /// <summary>Multi-column list drop-down content (header + rows).</summary>
   TMultiColumnList = class(TDropDownContent)
   private
     FCommittedRow: Integer;
     FHoverRow: Integer;
     FScrollTop: Integer;
-    { 고해상도 휠에서 아직 한 칸을 못 채운 델타. <c>WheelNotches</c> 가 쓴다. }
+    { Delta not yet making one notch on high-resolution wheels. Used by <c>WheelNotches</c>. }
     FWheelRem: Integer;
     FShowHeader: Boolean;
     FSourceColumns: TListColumns;
     FSourceRows: TListRows;
     FVisibleRows: Integer;
-    FScrollHover: Boolean;   // 스크롤바 띠 위 호버 — 공용 규격의 확장(2단계) 조건
+    FScrollHover: Boolean;   // Hover over the scrollbar strip — condition for the common-spec expansion (step 2)
 
     function  HeaderHeightPx: Integer;
     function  MaxScroll: Integer;
@@ -446,8 +449,8 @@ type
     procedure MouseUp(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
 
-    // IAccessibleControl — 다컬럼 리스트를 urDataGrid 로, 각 행을 urDataItem(셀 연결 이름)으로 노출.
-    // 커밋이 행 단위(FCommittedRow)이므로 셀 단위 대신 행 요약 요소로 노출한다.
+    // IAccessibleControl — exposes the multi-column list as urDataGrid and each row as urDataItem (name joining cells).
+    // Commit is per row (FCommittedRow), so it is exposed as row summary elements instead of per cell.
     function  UIARole: TUIARole; override;
     function  UIAElements: TUIAElements; override;
     procedure UIAElementInvoke(const AId: Integer); override;
@@ -455,22 +458,22 @@ type
   public
     constructor Create(AOwner: TComponent); override;
 
-    /// <summary>컬럼 너비 합·행 수·헤더 표시 여부로 계산한 팝업 권장 크기.</summary>
+    /// <summary>Recommended popup size computed from the sum of column widths, row count and header visibility.</summary>
     function PreferredSize: TSize; override;
 
-    /// <summary>마지막으로 확정된 행 인덱스. 확정 전이면 -1.</summary>
+    /// <summary>Index of the last committed row. -1 before commit.</summary>
     property CommittedRow: Integer read FCommittedRow;
-    /// <summary>컬럼 머리글 줄을 표시할지.</summary>
+    /// <summary>Whether to show the column header line.</summary>
     property ShowHeader: Boolean read FShowHeader write FShowHeader;
-    /// <summary>표시할 컬럼 정의. 호스트 버튼이 넘겨 줍니다(비소유 참조).</summary>
+    /// <summary>Column definitions to show. Passed by the host button (non-owning reference).</summary>
     property SourceColumns: TListColumns read FSourceColumns write FSourceColumns;
-    /// <summary>표시할 행. 호스트 버튼이 넘겨 줍니다(비소유 참조).</summary>
+    /// <summary>Rows to show. Passed by the host button (non-owning reference).</summary>
     property SourceRows: TListRows read FSourceRows write FSourceRows;
-    /// <summary>스크롤 없이 한 번에 보일 행 수.</summary>
+    /// <summary>Number of rows visible at once without scrolling.</summary>
     property VisibleRows: Integer read FVisibleRows write FVisibleRows;
   end;
 
-  /// <summary>멀티컬럼 리스트 드롭다운 버튼. 행 선택.</summary>
+  /// <summary>Multi-column list drop-down button. Row selection.</summary>
   [ComponentPlatforms(pfidWindows)]
   TListButton = class(TCustomDropDownButton)
   private
@@ -493,23 +496,23 @@ type
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
-    /// <summary>선택된 행 인덱스. 선택 없음은 -1.</summary>
+    /// <summary>Selected row index. -1 if none.</summary>
     property SelectedRow: Integer read FSelectedRow write FSelectedRow;
   published
-    /// <summary>컬럼 정의. 폼 디자이너에서 편집할 수 있습니다.</summary>
+    /// <summary>Column definitions. Editable in the form designer.</summary>
     property Columns: TListColumns read FColumns write SetColumns stored IsColumnsStored;
-    /// <summary>표시할 행. 폼 디자이너에서 편집할 수 있습니다.</summary>
+    /// <summary>Rows to show. Editable in the form designer.</summary>
     property Rows: TListRows read FRows write SetRows stored IsRowsStored;
-    /// <summary>컬럼 머리글 줄을 표시할지(기본 False).</summary>
+    /// <summary>Whether to show the column header line (default False).</summary>
     property ShowHeader: Boolean read FShowHeader write SetShowHeader default False;
-    /// <summary>드롭다운에 스크롤 없이 보일 행 수(기본 8).</summary>
+    /// <summary>Number of rows shown in the drop-down without scrolling (default 8).</summary>
     property VisibleRows: Integer read FVisibleRows write FVisibleRows default 8;
 
-    /// <summary>행을 골라 확정했을 때 발생합니다. <see cref="SelectedRow"/> 가 이미 갱신된 뒤입니다.</summary>
+    /// <summary>Raised when a row is picked and committed. <see cref="SelectedRow"/> is already updated.</summary>
     property OnSelect: TNotifyEvent read FOnSelect write FOnSelect;
   end;
 
-  /// <summary>트리뷰를 호스팅하는 드롭다운 콘텐츠. 더블클릭으로 노드 선택·커밋.</summary>
+  /// <summary>Drop-down content hosting a tree view. Double-click selects and commits a node.</summary>
   TTreeDropContent = class(TDropDownContent)
   private
     FCommittedNode: TTreeNode;
@@ -518,31 +521,32 @@ type
   protected
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
 
-    // IAccessibleControl — 호스팅된 TTreeView 의 IAccessibleControl 로 위임한다(계층/확장/선택 재구현
-    // 없이 트리 자체 구현을 재사용). Id 공간은 FTree.UIAElements 와 동일하게 유지된다.
+    // IAccessibleControl — delegates to the IAccessibleControl of the hosted TTreeView (reuses the tree's own
+    // implementation without reimplementing hierarchy/expansion/selection). The Id space stays the same as
+    // FTree.UIAElements.
     function  UIARole: TUIARole; override;
     function  UIAElements: TUIAElements; override;
     procedure UIAElementInvoke(const AId: Integer); override;
     procedure UIAElementSelect(const AId: Integer); override;
     procedure UIAElementExpand(const AId: Integer; AExpand: Boolean); override;
   public
-    /// <summary>이미 만들어진 트리뷰를 팝업 안에 <b>얹어</b> 콘텐츠를 만듭니다.</summary>
-    /// <param name="ATree">호스팅할 트리뷰. 소유권은 넘어오지 않습니다 — 호출측이 계속 가집니다.</param>
+    /// <summary>Creates content by placing an already built tree view inside the popup.</summary>
+    /// <param name="ATree">Tree view to host. Ownership is not transferred — the caller keeps it.</param>
     /// <remarks>
-    ///   주의: 팝업 창은 열 때마다 새로 만들고 닫을 때 파괴되므로, 소멸자에서 트리의 <c>Parent</c> 를
-    ///   놓아 준다. 안 그러면 VCL 이 자식으로 보고 함께 해제해 버린다.
+    ///   Warning: the popup window is newly created on each open and destroyed on close, so the destructor releases the
+    ///   tree's <c>Parent</c>. Otherwise VCL sees it as a child and frees it too.
     /// </remarks>
     constructor CreateHosting(ATree: TTreeView);
     destructor Destroy; override;
 
-    /// <summary>호스팅한 트리의 내용에 맞춘 팝업 권장 크기.</summary>
+    /// <summary>Recommended popup size fitted to the hosted tree's content.</summary>
     function PreferredSize: TSize; override;
 
-    /// <summary>더블클릭으로 확정된 노드. 확정 전이면 nil.</summary>
+    /// <summary>Node committed by double-click. nil before commit.</summary>
     property CommittedNode: TTreeNode read FCommittedNode;
   end;
 
-  /// <summary>트리뷰 드롭다운 버튼. 트리 노드에서 선택.</summary>
+  /// <summary>Tree view drop-down button. Selects from tree nodes.</summary>
   [ComponentPlatforms(pfidWindows)]
   TDropDownTreeViewButton = class(TCustomDropDownButton)
   private
@@ -558,31 +562,31 @@ type
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
-    /// <summary>현재 선택된 노드(없으면 nil). 읽기 전용 객체 참조라 스트리밍하지 않습니다.</summary>
+    /// <summary>Currently selected node (nil if none). A read-only object reference, so not streamed.</summary>
     property SelectedNode: TTreeNode read FSelectedNode;
   published
     /// <summary>
-    ///   드롭다운 트리의 루트 노드. 폼 디자이너에서 편집할 수 있습니다.
+    ///   Root nodes of the drop-down tree. Editable in the form designer.
     /// </summary>
     /// <remarks>
-    ///   주의: 내부 트리뷰가 실제 소유자다 — 여기서는 그 컬렉션을 그대로 내보인다.
-    ///   컬렉션 프로퍼티는 <b>읽기 지정자만으로도 스트리밍</b>된다(값을 대입하는 것이 아니라
-    ///   기존 컬렉션에 항목을 채우기 때문).
+    ///   Warning: the internal tree view is the real owner — this just exposes that collection as is.
+    ///   A collection property is streamed even with only a read specifier (items are filled into the existing
+    ///   collection, not a value assigned).
     /// </remarks>
     property RootNodes: TTreeNodes read GetRootNodes;
-    /// <summary>노드를 골라 확정했을 때 발생합니다. <see cref="SelectedNode"/> 가 이미 갱신된 뒤입니다.</summary>
+    /// <summary>Raised when a node is picked and committed. <see cref="SelectedNode"/> is already updated.</summary>
     property OnSelect: TNotifyEvent read FOnSelect write FOnSelect;
   end;
 
-  /// <summary>체크박스 항목 리스트 콘텐츠. 클릭으로 토글(닫지 않음).
-  /// 하단에 고정 푸터(전체선택/전체해제) 제공 — 행이 많아 스크롤돼도 푸터는 고정.</summary>
+  /// <summary>Checkbox item list content. Click toggles (does not close).
+  /// Has a fixed footer at the bottom (select all/clear all) — the footer stays even when many rows scroll.</summary>
   TCheckDropList = class(TDropDownContent)
   private
     FFooterHover: Integer;
     FHoverIndex: Integer;
-    FScrollHover: Boolean;   // 스크롤바 띠 위 호버 — 공용 규격의 확장(2단계) 조건
+    FScrollHover: Boolean;   // Hover over the scrollbar strip — condition for the common-spec expansion (step 2)
     FScrollTop: Integer;
-    { 고해상도 휠에서 아직 한 칸을 못 채운 델타. <c>WheelNotches</c> 가 쓴다. }
+    { Delta not yet making one notch on high-resolution wheels. Used by <c>WheelNotches</c>. }
     FWheelRem: Integer;
     FSourceItems: TDropDownItems;
     FVisibleRows: Integer;
@@ -601,24 +605,24 @@ type
     procedure MouseUp(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
 
-    // IAccessibleControl — 체크 항목(urListItem + Checked)을 노출. Toggle/Invoke = 체크 토글.
-    // 체크리스트는 지속 선택 상태가 없어(체크로 표현) Select 는 no-op 이다.
+    // IAccessibleControl — exposes check items (urListItem + Checked). Toggle/Invoke = check toggle.
+    // A checklist has no persistent selection state (expressed by checks), so Select is a no-op.
     function  UIAElements: TUIAElements; override;
     procedure UIAElementInvoke(const AId: Integer); override;
     procedure UIAElementToggle(const AId: Integer); override;
   public
     constructor Create(AOwner: TComponent); override;
 
-    /// <summary>항목 수·<see cref="VisibleRows"/>·고정 푸터 높이를 더한 팝업 권장 크기.</summary>
+    /// <summary>Recommended popup size adding item count, <see cref="VisibleRows"/> and fixed footer height.</summary>
     function PreferredSize: TSize; override;
 
-    /// <summary>표시할 항목 목록. 호스트 버튼이 넘겨 줍니다(비소유 참조).</summary>
+    /// <summary>Item list to show. Passed by the host button (non-owning reference).</summary>
     property SourceItems: TDropDownItems read FSourceItems write FSourceItems;
-    /// <summary>스크롤 없이 한 번에 보일 행 수. 푸터는 스크롤과 무관하게 늘 보입니다.</summary>
+    /// <summary>Number of rows visible at once without scrolling. The footer is always visible regardless of scrolling.</summary>
     property VisibleRows: Integer read FVisibleRows write FVisibleRows;
   end;
 
-  /// <summary>체크박스 드롭다운 버튼(다중선택). 체크 항목 조회.</summary>
+  /// <summary>Checkbox drop-down button (multiple selection). Queries checked items.</summary>
   [ComponentPlatforms(pfidWindows)]
   TDropDownCheckBoxButton = class(TCustomDropDownButton)
   private
@@ -635,19 +639,19 @@ type
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
-    /// <summary>체크된 항목 수.</summary>
+    /// <summary>Number of checked items.</summary>
     function CheckedCount: Integer;
-    /// <summary>체크된 항목 캡션 배열.</summary>
+    /// <summary>Array of checked item captions.</summary>
     function CheckedCaptions: TArray<string>;
   published
-    /// <summary>체크 목록의 항목. 폼 디자이너에서 편집할 수 있습니다.</summary>
+    /// <summary>Items of the check list. Editable in the form designer.</summary>
     property Items: TDropDownItems read FItems write SetItems stored IsItemsStored;
-    /// <summary>드롭다운에 스크롤 없이 보일 행 수(기본 8).</summary>
+    /// <summary>Number of rows shown in the drop-down without scrolling (default 8).</summary>
     property VisibleRows: Integer read FVisibleRows write FVisibleRows default 8;
 
     /// <summary>
-    ///   체크 상태가 바뀔 때마다 발생합니다. <b>드롭다운이 열린 채</b>로 여러 번 옵니다
-    ///   (체크 목록은 하나를 고르고 닫는 것이 아니라 여러 개를 켜고 끄는 UI 이기 때문).
+    ///   Raised whenever a check state changes. Comes several times while the drop-down is open
+    ///   (a check list is a UI for turning several on and off, not for picking one and closing).
     /// </summary>
     property OnCheckChange: TNotifyEvent read FOnCheckChange write FOnCheckChange;
   end;

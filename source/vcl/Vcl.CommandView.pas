@@ -1,8 +1,7 @@
 ﻿/// <summary>
-///   명령 뷰 — 검색 에디트에 붙어 입력에 따라 명령을 퍼지 검색해 스크롤 목록으로 보여주고,
-///   선택한 명령을 실행한다. VS Code 등의 <b>커맨드 팔레트</b> UX 를 구현한 것이며,
-///   이름은 라이브러리의 뷰 계열(<c>TNavView</c> · <c>TTextViewer</c> 등)에 맞춰
-///   <c>TCommandView</c> 로 둔다.
+///   Command view: attached to a search edit, it fuzzy-searches commands as you type, shows them in a scrolling list
+///   and runs the selected one. It implements the command palette UX of VS Code and others, and is named
+///   <c>TCommandView</c> to match the library's view family (<c>TNavView</c>, <c>TTextViewer</c> and so on).
 /// </summary>
 unit Vcl.CommandView;
 
@@ -30,47 +29,54 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>명령 팔레트에 한 줄로 표시되는 항목.</summary>
+  /// <summary>An item shown as one line in the command palette.</summary>
   TCommandViewItem = record
     Command: TCommand;
-    /// <summary>오른쪽에 보일 분류 — 명령의 <c>Category</c>, 비어 있으면 이름에서 딴 것(<c>CategoryFromName</c>).</summary>
+    /// <summary>Category shown on the right: the command's <c>Category</c>, or one taken from the name if empty
+/// (<c>CategoryFromName</c>).</summary>
     Category: string;
-    /// <summary>캡션 뒤에 흐리게 보일 설명 — 명령의 <c>Description</c>(<c>ShowDetail</c> 일 때만).</summary>
+    /// <summary>Description shown dimmed after the caption: the command's <c>Description</c> (only when
+/// <c>ShowDetail</c>).</summary>
     Detail: string;
     Score: Integer;
-    /// <summary>캡션에서 맞은 글자의 위치(1부터). 초성으로 맞은 음절은 그 음절 전체다.</summary>
+    /// <summary>Positions (from 1) of the matched characters in the caption. A syllable matched by initial consonant
+/// is the whole syllable.</summary>
     MatchPositions: TArray<Integer>;
-    /// <summary>검색 전 목록에서의 순서(최근에 쓴 것이 앞) — 점수가 같을 때 이 순서를 지킨다.</summary>
+    /// <summary>Order in the list before searching (recently used first): this order is kept when scores are equal.
+/// </summary>
     Order: Integer;
   end;
 
-  /// <summary>한 줄을 이루는 조각들의 자리(클라이언트 좌표). 그리기와 시험이 같은 계산을 쓴다.</summary>
+  /// <summary>Places of the pieces forming one line (client coordinates). Drawing and tests use the same
+/// calculation.</summary>
   TCommandViewParts = record
-    /// <summary>캡션 글자가 차지하는 자리.</summary>
+    /// <summary>Place the caption text occupies.</summary>
     Caption: TRect;
-    /// <summary>설명이 그려지는 자리. 설명이 없거나 놓을 자리가 없으면 빈 사각형.</summary>
+    /// <summary>Place where the description is drawn. An empty rectangle if there is no description or no room.
+/// </summary>
     Detail: TRect;
-    /// <summary>설명이 자리보다 길어 말줄임(…)으로 잘리는가.</summary>
+    /// <summary>Whether the description is longer than its place and cut with an ellipsis (…).</summary>
     DetailTrimmed: Boolean;
-    /// <summary>분류 글자의 자리. 분류가 없으면 빈 사각형.</summary>
+    /// <summary>Place of the category text. An empty rectangle if there is no category.</summary>
     Category: TRect;
-    /// <summary>단축키 캡의 자리. 단축키가 없으면 빈 사각형.</summary>
+    /// <summary>Place of the shortcut cap. An empty rectangle if there is no shortcut.</summary>
     Shortcut: TRect;
   end;
 
   /// <summary>
-  ///   명령 검색 결과 뷰. 검색 에디트 아래에 드롭다운 팝업으로 결과를 표시한다.
+  ///   Command search result view. Shows results in a drop-down popup below the search edit.
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
   TCommandView = class(TScrollControl, IAccessibleControl)
   private
     FAllCommands: TList<TCommand>;
     FCategoryFromName: Boolean;
-    { 명령의 원본 — 목록을 고를 때마다 여기서 다시 뜬다(RefreshCommands 참조). }
+    { Source of the commands: the list is taken from here again every time it is picked (see RefreshCommands). }
     FManager: TCommandManager;
-    { 목록을 띄운 창(검색 상자가 든 폼) — 그 창의 덧그림 층에 그린다. 숨어 있으면 nil. ShowBelow 참조. }
+    { Window the list was shown in (the form containing the search box): it is drawn on that window's overlay layer. nil
+  if hidden. See ShowBelow. }
     FOverlayHost: TComponent;
-    // 명령 → FAllCommands 상 고정 인덱스(Attach 시 1회 구축, 재필터링에 불변). UIA 요소 Id 로 사용.
+    // Command → fixed index in FAllCommands (built once at Attach, unchanged by refiltering). Used as the UIA element Id.
     FCommandIndex: TDictionary<TCommand, Integer>;
     FHoverIndex: Integer;
     FItems: TList<TCommandViewItem>;
@@ -80,11 +86,12 @@ type
 
     procedure DoActivated;
     function  IsShowing: Boolean;
-    /// <summary>검색 상자가 든 창의 덧그림 층에 목록을 띄운다. 창을 찾지 못하면 False.</summary>
+    /// <summary>Shows the list on the overlay layer of the window containing the search box. False if the window is
+/// not found.</summary>
     function  ShowInWindow(ASearchBox: TSearchBox; AWidth, AHeight: Integer): Boolean;
     procedure DoTextChanged(const AText: string);
     procedure DoSearchKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
-    { 검색 상자 이벤트 — Attach 가 상자에 건다. }
+    { Search box events: Attach hooks them on the box. }
     procedure SearchTextChanged(ASender: TObject; const AText: string);
     procedure SearchActivate(ASender: TObject);
     procedure SearchDeactivate(ASender: TObject);
@@ -92,34 +99,34 @@ type
     function  GetItem(AIndex: Integer): TCommandViewItem;
     function  GetItemCount: Integer;
     function  MakeItem(ACommand: TCommand; AOrder: Integer): TCommandViewItem;
-    /// <summary>한 줄의 조각 자리를 잰다 — 캔버스의 글꼴은 본문 글꼴이어야 한다.</summary>
+    /// <summary>Measures the piece places of one line: the canvas font must be the body font.</summary>
     function  MeasureParts(const AItem: TCommandViewItem; const ARow: TRect): TCommandViewParts;
     procedure SetCategoryFromName(AValue: Boolean);
     procedure SetShowDetail(AValue: Boolean);
     /// <summary>
-    ///   캡션을 그리되 <c>MatchPositions</c> 에 든 글자만 강조색으로 칠한다.
+    ///   Draws the caption, painting only the characters in <c>MatchPositions</c> in the accent color.
     /// </summary>
-    /// <param name="AItem">그릴 항목.</param>
-    /// <param name="AX">시작 X.</param>
-    /// <param name="AY">시작 Y.</param>
-    /// <param name="ANormalColor">일반 글자색.</param>
-    /// <param name="AMatchColor">매칭 글자색.</param>
+    /// <param name="AItem">Item to draw.</param>
+    /// <param name="AX">Start X.</param>
+    /// <param name="AY">Start Y.</param>
+    /// <param name="ANormalColor">Normal text color.</param>
+    /// <param name="AMatchColor">Matched text color.</param>
     procedure DrawCaptionWithMatches(const AItem: TCommandViewItem;
       AX, AY: Integer; ANormalColor, AMatchColor: TColor);
     function  FindItemIndexById(const AId: Integer): Integer;
     procedure ExecuteSelected;
 
-    /// <summary>지금 배율에서의 한 줄 높이.</summary>
+    /// <summary>Height of one line at the current scale.</summary>
     /// <remarks>
-    ///   주의: <b>그리기·스크롤·히트테스트가 모두 이것을 쓴다.</b> 한 곳만 스케일하면
-    ///   눈에 보이는 줄과 클릭이 먹는 줄이 어긋난다 — 고배율에서만 나는 결함이라
-    ///   96DPI 로 개발하면 드러나지 않는다.
+    ///   Warning: drawing, scrolling and hit testing all use this. Scaling only one place puts the visible line and
+    ///   the line that takes clicks out of step: a defect only at high scale, so it does not show when developing at
+    ///   96 DPI.
     /// </remarks>
-    /// <returns>줄 높이(픽셀).</returns>
+    /// <returns>Line height (pixels).</returns>
     function  ItemHeight: Integer;
     procedure UpdateContentSize;
   protected
-    // IAccessibleControl — UIA 리스트(Selection FragmentRoot + 명령 항목 프래그먼트) 노출.
+    // IAccessibleControl: exposes a UIA list (Selection FragmentRoot + command item fragments).
     function  UIARole: TUIARole;
     function  UIAName: string;
     function  UIAValue: string;
@@ -154,56 +161,63 @@ type
     destructor Destroy; override;
 
     /// <summary>
-    ///   검색 박스를 연결하고 명령 목록을 로드합니다.
+    ///   Attaches the search box and loads the command list.
     /// </summary>
     procedure Attach(ASearchBox: TSearchBox; ACommands: TCommandManager);
 
     /// <summary>
-    ///   팝업을 표시합니다.
+    ///   Shows the popup.
     /// </summary>
     procedure ShowBelow(ASearchBox: TSearchBox);
 
     /// <summary>
-    ///   팝업을 숨깁니다.
+    ///   Hides the popup.
     /// </summary>
     procedure Hide;
     procedure RefreshCommands;
 
     /// <summary>
-    ///   검색어에 맞는 명령으로 <see cref="Items"/> 를 다시 채운다(팝업은 건드리지 않는다). 검색 상자에 글자를 치면 불린다.
+    ///   Refills <see cref="Items"/> with commands matching the search text (does not touch the popup). Called when
+    ///   characters are typed in the search box.
     /// </summary>
-    /// <param name="AText">검색어. 비어 있으면 모든 명령.</param>
+    /// <param name="AText">Search text. All commands if empty.</param>
     /// <remarks>
-    ///   캡션만 견준다(<c>System.Hangul.HangulFuzzyMatch</c>) — 영문은 흩어 찾기, 한글은 초성('ㅍㅇ')·섞어 쓰기('파ㅇ')·
-    ///   조합 중인 글자로도 맞는다. 점수가 높은 것이 앞, 같으면 캡션의 앞쪽에서 맞은 것, 그다음은 최근에 쓴 순서다.
+    ///   Only captions are compared (<c>System.Hangul.HangulFuzzyMatch</c>): English is matched scattered, and Korean
+    ///   by initial consonants ('ㅍㅇ'), mixed input ('파ㅇ') and characters being composed. Higher scores come first;
+    ///   when equal, those matched nearer the front of the caption, then the order of recent use.
     /// </remarks>
     procedure FilterCommands(const AText: string);
-    /// <summary>지금 목록의 한 줄에서 캡션·설명·분류·단축키가 놓이는 자리(스크롤 반영, 클라이언트 좌표).</summary>
-    /// <param name="AIndex"><see cref="Items"/> 의 인덱스.</param>
+    /// <summary>Places of caption, description, category and shortcut in one line of the current list (scroll applied,
+/// client coordinates).</summary>
+    /// <param name="AIndex">Index in <see cref="Items"/>.</param>
     function  ItemParts(AIndex: Integer): TCommandViewParts;
-    /// <summary>지금 목록(검색 결과)의 줄 수.</summary>
+    /// <summary>Number of lines in the current list (search results).</summary>
     property ItemCount: Integer read GetItemCount;
-    /// <summary>지금 목록의 줄 — 점수순.</summary>
+    /// <summary>A line of the current list, in score order.</summary>
     property Items[AIndex: Integer]: TCommandViewItem read GetItem;
   published
     /// <summary>
-    ///   명령의 <c>Category</c> 가 비어 있을 때 이름의 앞머리(<c>cmd.ai.explain</c> → <c>ai</c>)를 분류로 보일지 — 기본 True.
+    ///   Whether, when the command's <c>Category</c> is empty, the front part of the name (<c>cmd.ai.explain</c> →
+    ///   <c>ai</c>) is shown as the category. True by default.
     /// </summary>
-    /// <remarks>이름이 내부용이라 보여 줄 것이 못 되면 끈다(앱 셸의 팔레트는 끄고 분류를 직접 채운다).</remarks>
+    /// <remarks>Turn it off if the names are internal and not worth showing (the app shell's palette turns it off and
+    ///   fills the category itself).</remarks>
     property CategoryFromName: Boolean read FCategoryFromName write SetCategoryFromName default True;
-    /// <summary>명령의 <c>Description</c> 을 캡션 뒤에 흐리게 보일지 — 기본 False.</summary>
+    /// <summary>Whether to show the command's <c>Description</c> dimmed after the caption. False by default.</summary>
     /// <remarks>
-    ///   자리가 모자라면 말줄임(…)으로 자른다. 검색 대상은 아니다 — 캡션만 견준다.
-    ///   주의: <c>Description</c> 은 본래 툴팁의 긴 설명이라 기본은 끈다. 짧은 보조 글(경로·코드)을 넣는 목록에서 켠다.
+    ///   If there is not enough room it is cut with an ellipsis (…). It is not searched: only captions are compared.
+    ///   Warning: <c>Description</c> is originally the long explanation of the tooltip, so it is off by default. Turn
+    ///   it on in lists that put short auxiliary text (path, code) there.
     /// </remarks>
     property ShowDetail: Boolean read FShowDetail write SetShowDetail default False;
-    /// <summary>검색 상자가 띄울 때까지 숨어 있는 팝업이다 — 기본 False.</summary>
+    /// <summary>It is a popup hidden until the search box shows it. False by default.</summary>
     property Visible default False;
   end;
 
-/// <summary>명령 이름의 앞머리를 분류로 딴다 — <c>cmd.ai.explain</c> → <c>ai</c>, <c>window.close</c> → <c>window</c>.</summary>
-/// <param name="ACommandName">명령 이름. 앞의 <c>cmd.</c> 은 뗀다.</param>
-/// <returns>마지막 점 앞까지. 점이 없으면 빈 문자열.</returns>
+/// <summary>Takes the front part of a command name as the category: <c>cmd.ai.explain</c> → <c>ai</c>,
+/// <c>window.close</c> → <c>window</c>.</summary>
+/// <param name="ACommandName">Command name. The leading <c>cmd.</c> is removed.</param>
+/// <returns>Up to before the last dot. An empty string if there is no dot.</returns>
 function CommandCategoryFromName(const ACommandName: string): string;
 
 implementation

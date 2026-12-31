@@ -1,6 +1,7 @@
-﻿/// <summary>라인 다운샘플링 — 픽셀열 기준 min/max decimation. 대용량 라인(FastLine)에서
-/// 화면 폭보다 점이 많을 때 각 구간의 최소·최대 Y 점만 남겨 시각적 외곽선을 보존하며 정점 수를 줄인다.
-/// 순수(단위 테스트 가능). 입력 순서(=그리기 순서)를 유지한다.</summary>
+﻿/// <summary>Line downsampling: min/max decimation by pixel column. When a large line (FastLine) has more points than
+/// the screen width, keeps only the minimum and maximum Y points of each interval, reducing the vertex count while
+/// preserving the visual outline.
+/// Pure (unit testable). Keeps the input order (= drawing order).</summary>
 unit Charting.Decimate;
 
 interface
@@ -10,12 +11,15 @@ uses
   System.Types;
 {$ENDREGION}
 
-/// <summary>화면 점 배열을 ATargetColumns(보통 plot 폭 px) 기준으로 min/max 데시메이션.
-/// 점 수가 충분히 적으면(2×열 이하) 원본 복사본을 반환. 첫·끝 점은 항상 보존.</summary>
+/// <summary>Min/max decimation of a screen point array by ATargetColumns (usually the plot width in px).
+/// If there are few enough points (2×columns or less), returns a copy of the original. The first and last points are
+/// always kept.</summary>
 function DecimateMinMax(const APts: TArray<TPointF>; ATargetColumns: Integer): TArray<TPointF>;
 
-/// <summary>가로 px 하나에 든 점들을 첫 점·가장 낮은 점·가장 높은 점·끝 점만 남긴다. 그림은 같고 점만 준다.</summary>
-/// <returns>줄인 점. 선이 가로로 되돌아가거나 자리를 알 수 없는 점(NaN)이 있으면 nil — 그대로 그려야 한다.</returns>
+/// <summary>Of the points in one horizontal px keeps only the first, the lowest, the highest and the last. The picture
+/// is the same, with fewer points.</summary>
+/// <returns>The reduced points. nil if the line turns back horizontally or there is a point whose position is unknown
+/// (NaN): it must be drawn as it is.</returns>
 function ThinByColumn(const APoints: TArray<TPointF>): TArray<TPointF>;
 
 implementation

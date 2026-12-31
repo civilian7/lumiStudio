@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   화면 녹화용 클릭 시각 효과. 투명 오버레이 창에 리플 애니메이션을 표시합니다.
+///   Click visual effect for screen recording. Shows a ripple animation in a transparent overlay window.
 /// </summary>
 unit Vcl.ClickEffect;
 
@@ -22,7 +22,7 @@ uses
 
 type
   /// <summary>
-  ///   클릭 리플 효과를 화면에 표시하는 투명 오버레이
+  ///   Transparent overlay that shows the click ripple effect on screen
   /// </summary>
   TClickOverlay = class
   private
@@ -43,30 +43,32 @@ type
     constructor Create;
     destructor Destroy; override;
 
-    /// <summary>리플 애니메이션을 한 프레임 진행하고, 끝나면 오버레이를 숨깁니다.</summary>
+    /// <summary>Advances the ripple animation by one frame and hides the overlay when done.</summary>
     procedure UpdateOverlay;
-    /// <summary>지정한 화면 좌표를 중심으로 해당 모니터의 배율에 맞춰 리플 애니메이션을 처음부터 재생합니다.</summary>
-    /// <remarks>주의: 타이머는 Instance로 얻는 공유 오버레이만 갱신하므로, 직접 생성한 객체의 애니메이션은 자동으로 진행되지 않습니다.</remarks>
+    /// <summary>Plays the ripple animation from the start, centered on the given screen coordinates, at the scale of
+/// that monitor.</summary>
+    /// <remarks>Warning: the timer updates only the shared overlay obtained through Instance, so the animation of an
+    /// object you create yourself does not advance automatically.</remarks>
     procedure ShowRipple(AScreenX, AScreenY: Integer);
 
-    /// <summary>리플을 그릴 때 사용할 고리 색을 지정합니다.</summary>
+    /// <summary>Sets the ring color used to draw the ripple.</summary>
     property RippleColor: TColor read FRippleColor write FRippleColor;
-    /// <summary>리플 고리의 최대 반경을 96 DPI 기준 픽셀로 지정합니다.</summary>
+    /// <summary>Sets the maximum radius of the ripple ring in pixels at 96 DPI.</summary>
     property RippleMaxRadius: Integer read FRippleMaxRadius write FRippleMaxRadius;
 
-    /// <summary>공유 오버레이가 없으면 생성하고, 그 인스턴스를 반환합니다.</summary>
+    /// <summary>Creates the shared overlay if there is none and returns the instance.</summary>
     class function Instance: TClickOverlay;
-    /// <summary>공유 오버레이를 해제하고 실행 중인 애니메이션 타이머를 중지합니다.</summary>
+    /// <summary>Frees the shared overlay and stops the running animation timer.</summary>
     class procedure ReleaseInstance;
   end;
 
 /// <summary>
-///   화면 좌표로 마우스를 부드럽게 이동합니다.
+///   Moves the mouse smoothly to screen coordinates.
 /// </summary>
 procedure SmoothMoveMouse(AFromX, AFromY, AToX, AToY: Integer; ADurationMs: Integer = 300);
 
 /// <summary>
-///   화면 좌표에서 마우스 클릭을 시뮬레이션합니다 (리플 효과 포함).
+///   Simulates a mouse click at screen coordinates (with the ripple effect).
 /// </summary>
 procedure SimulateClick(AScreenX, AScreenY: Integer; AWithRipple: Boolean = True);
 

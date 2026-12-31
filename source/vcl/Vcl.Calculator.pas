@@ -1,14 +1,14 @@
 ﻿/// <summary>
-///   계산기 판(<see cref="TCalculator"/>)과 그것을 드롭다운으로 단 숫자 입력 칸
+///   Calculator panel (<see cref="TCalculator"/>) and the number input field that drops it down
 ///   (<see cref="TCalcEdit"/>).
 /// </summary>
 /// <remarks>
-///   주의: <b>판을 따로 둔 이유</b>: 폼에 그냥 얹어 쓸 자리가 있다(POS·정산 화면). 드롭다운
-///   전용으로 묻어 두면 그때 같은 것을 다시 만들게 된다.
+///   Warning: why the panel is separate: there are places to put it directly on a form (POS and settlement
+///   screens). Burying it as drop-down only would mean building the same thing again then.
 ///
-///   셈은 <see cref="Vcl.CalcEngine"/> 에 있다 — 계산기의 버그는 「7 을 눌렀는데 다른 수가
-///   나온다」가 아니라 <b>연산자를 잇달아 눌렀을 때·= 를 두 번 눌렀을 때·0 으로 나눈 뒤</b>
-///   같은 순서에서 나는데, 그것은 화면으로 확인할 수 없다.
+///   The arithmetic is in <see cref="Vcl.CalcEngine"/>: calculator bugs are not "I pressed 7 and another number
+///   came out" but arise from order, such as pressing operators in succession, pressing = twice, or what happens
+///   after division by zero, and that cannot be checked on screen.
 /// </remarks>
 unit Vcl.Calculator;
 
@@ -25,7 +25,7 @@ uses
   Vcl.WinForms,
   Vcl.ButtonEdit,
   Vcl.Buttons,
-  Vcl.Direct2D,       // 주의: Vcl.CalcEngine 앞 — TClipKind 의 ck* 멤버가 TCalcKey 의 ck* 를 가린다
+  Vcl.Direct2D,       // Warning: before Vcl.CalcEngine: the ck* members of TClipKind hide the ck* of TCalcKey
   Vcl.CalcEngine,
   Vcl.Labels,
   Vcl.Panel;
@@ -33,11 +33,12 @@ uses
 
 type
   /// <summary>
-  ///   계산기 판. 폼에 그냥 얹어도 되고, <see cref="TCalcEdit"/> 의 드롭다운으로도 쓰인다.
+  ///   Calculator panel. It can be put directly on a form and is also used as the drop-down of
+  ///   <see cref="TCalcEdit"/>.
   /// </summary>
   /// <remarks>
-  ///   주의: <c>IDropdownContent</c> 를 구현하므로 드롭다운에 얹으면 <b>열 때 현재 값을 받고
-  ///   스스로 닫는다</b>. 얹지 않고 쓰면 그 계약은 잠자코 있는다.
+  ///   Warning: it implements <c>IDropdownContent</c>, so when put in a drop-down it receives the current value on
+  ///   opening and closes itself. Used without one, the contract stays quiet.
   /// </remarks>
   [ComponentPlatforms(pfidWindows)]
   TCalculator = class(TPanel, IDropdownContent)
@@ -59,22 +60,22 @@ type
     procedure SetValue(const AValue: Double);
     procedure SetValueKind(const AValue: TCalcValueKind);
 
-    /// <summary>버튼 하나를 만든다. <c>Tag</c> 가 곧 <see cref="TCalcKey"/> 다.</summary>
+    /// <summary>Creates one button. <c>Tag</c> is the <see cref="TCalcKey"/>.</summary>
     function  AddKey(const ACaption: string; AKey: TCalcKey): TButton;
     procedure BuildKeys;
     procedure KeyClick(ASender: TObject);
-    /// <summary>화면 글자와 유효 상태를 지금 엔진에 맞춘다.</summary>
+    /// <summary>Brings the display text and enabled states in line with the current engine.</summary>
     procedure SyncDisplay;
   protected
     procedure CreateWnd; override;
-    /// <summary>패널을 그린 뒤 포커스 링을 얹는다.</summary>
+    /// <summary>Draws the panel and then lays the focus ring on top.</summary>
     /// <remarks>
-    ///   주의: 이 컨트롤은 <c>TabStop</c> 이 켜져 있어 탭이 여기 한 번 선다 — 자식 컨트롤이
-    ///   전부 <c>TabStop = False</c> 라 포커스가 <b>이 컨테이너 자신</b>에 머물므로, 링이
-    ///   없으면 화면이 전혀 바뀌지 않는다.
+    ///   Warning: this control has <c>TabStop</c> on, so Tab stops here once. All child controls have
+    ///   <c>TabStop = False</c>, so focus stays on this container itself; without a ring the screen would not change
+    ///   at all.
     /// </remarks>
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
-    /// <summary><see cref="OnValueChanged"/> 를 발생시킵니다.</summary>
+    /// <summary>Raises <see cref="OnValueChanged"/>.</summary>
     procedure DoValueChanged; virtual;
     procedure KeyDown(var Key: Word; Shift: TShiftState); override;
     procedure KeyPress(var Key: Char); override;
@@ -89,66 +90,69 @@ type
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
-    /// <summary>키 하나를 넣습니다(버튼을 누른 것과 같습니다).</summary>
-    /// <param name="AKey">누를 키.</param>
+    /// <summary>Feeds one key (the same as pressing the button).</summary>
+    /// <param name="AKey">Key to press.</param>
     procedure PressKey(AKey: TCalcKey);
 
-    /// <summary>키를 본래 크기로 놓는 폭. 새로 만든 판의 폭이다.</summary>
+    /// <summary>Width that places the keys at their natural size. It is the width of a newly created panel.</summary>
     function  PreferredWidth: Integer;
 
-    /// <summary>글자 하나를 단추를 누른 것처럼 넣습니다. <c>=</c> 과 Enter 는 드롭다운을 확정합니다.</summary>
-    /// <returns>계산기가 아는 글자면 True.</returns>
-    /// <remarks>포커스가 입력 칸에 남아 있는 드롭다운이 친 글자를 넘길 때 씁니다.</remarks>
+    /// <summary>Feeds one character as if the button were pressed. <c>=</c> and Enter confirm the drop-down.</summary>
+    /// <returns>True if the calculator knows the character.</returns>
+    /// <remarks>Used when a drop-down whose focus stays in the input field passes on typed characters.</remarks>
     function  TypeKey(AChar: Char): Boolean;
 
-    /// <summary>전부 지웁니다.</summary>
+    /// <summary>Clears everything.</summary>
     procedure Clear;
 
-    /// <summary>화면에 보이는 문자열.</summary>
+    /// <summary>String shown on screen.</summary>
     property DisplayText: string read GetDisplayText;
 
-    /// <summary><see cref="Number"/> 가 셈한 결과인지. 치기만 한 수에 <c>=</c> 를 누르면 False 입니다.</summary>
+    /// <summary>Whether <see cref="Number"/> is a computed result. Pressing <c>=</c> on a number that was only typed
+/// gives False.</summary>
     function  Calculated: Boolean;
 
-    /// <summary>지금 값, 정확히.</summary>
+    /// <summary>The current value, exact.</summary>
     property Number: TDecimal read GetNumber write SetNumber;
 
-    /// <summary><c>1200 + 10 % =</c> 을 1320 으로 셈할지. <c>TCalcEngine.PercentOfBase</c> 와 같습니다.</summary>
+    /// <summary>Whether to compute <c>1200 + 10 % =</c> as 1320. The same as
+/// <c>TCalcEngine.PercentOfBase</c>.</summary>
     property PercentOfBase: Boolean read GetPercentOfBase write SetPercentOfBase;
   published
-    /// <summary>지금 값.</summary>
+    /// <summary>The current value.</summary>
     property Value: Double read GetValue write SetValue;
 
     /// <summary>
-    ///   값을 어떤 수로 다룰지. <c>cvkCurrency</c> 면 연산마다 소수 넷째 자리로 맞춰
-    ///   <b>오차가 쌓이지 않습니다</b>.
+    ///   Which kind of number to treat the value as. With <c>cvkCurrency</c> it is rounded to the fourth decimal
+    ///   place at each operation, so errors do not accumulate.
     /// </summary>
     property ValueKind: TCalcValueKind read GetValueKind write SetValueKind default cvkFloat;
 
-    /// <summary>값이 바뀌었을 때 발생합니다.</summary>
+    /// <summary>Occurs when the value changed.</summary>
     property OnValueChanged: TNotifyEvent read FOnValueChanged write FOnValueChanged;
   end;
 
   /// <summary>
-  ///   계산기가 달린 숫자 입력 칸. 드롭다운 단추를 누르면 계산기가 열린다.
+  ///   Number input field with a calculator. Pressing the drop-down button opens the calculator.
   /// </summary>
   /// <example>
   ///   <code>
-  ///   edtAmount.ValueKind := cvkCurrency;   // 금액 칸 — 오차가 쌓이지 않는다
+  ///   edtAmount.ValueKind := cvkCurrency;   // amount field: errors do not accumulate
   ///   edtAmount.Value := 12500;
   ///   </code>
   /// </example>
   /// <remarks>
-  ///   주의: <b>드롭다운을 열지 않고 그냥 칠 수도 있다</b> — 계산기는 거들 뿐이고, 숫자 칸으로서
-  ///   먼저 성립해야 한다. 계산기로만 넣게 하면 키보드로 빠르게 치는 사람이 느려진다.
-  ///   <para>주의: 새 화면에는 <c>TNumberEdit</c>(<c>Vcl.NumberEdit</c>)를 쓴다. 같은 계산기가 달려 있고, 값이 정확하며,
-  ///   빈 칸과 0 을 가르고, 치는 동안 천 단위 구분 기호가 붙는다.</para>
+  ///   Warning: you can also just type without opening the drop-down: the calculator only helps, and it must work as
+  ///   a number field first. Allowing input only through the calculator would slow down people who type quickly.
+  ///   <para>Warning: for new screens use <c>TNumberEdit</c> (<c>Vcl.NumberEdit</c>). It has the same calculator,
+  ///   its value is exact, it distinguishes an empty field from 0, and thousands separators appear while
+  ///   typing.</para>
   /// </remarks>
   [ComponentPlatforms(pfidWindows)]
   TCalcEdit = class(TDropdownEdit)
   private
     FCalculator: TCalculator;
-    { 생성자가 계산기 크기에서 정한 드롭다운 크기 — 이 값이면 .dfm 에 쓰지 않는다. }
+    { Drop-down size the constructor set from the calculator size: not written to the form file when it is this value. }
     FDefaultDropdownHeight: Integer;
     FDefaultDropdownWidth: Integer;
     FDecimalPlaces: Integer;
@@ -165,59 +169,65 @@ type
     function  IsDropdownHeightStored: Boolean;
     function  IsDropdownWidthStored: Boolean;
 
-    /// <summary>지금 글자를 수로 읽고 범위·자릿수로 다듬어 다시 적는다.</summary>
+    /// <summary>Reads the current text as a number, adjusts it to range and decimal places and writes it
+/// again.</summary>
     procedure NormalizeText;
   protected
-    { 친 글이 이 칸에 담기는 수인지. 아니면 글을 그대로 두고 까닭을 ErrorText 에 적는다 }
+    { Whether the typed text is a number this field can hold. If not, leaves the text as it is and writes the reason
+  in ErrorText }
     function  CheckTyped(ATell: Boolean): Boolean;
     procedure DoChange; override;
     procedure TextAssigned; override;
-    /// <summary>True — 연 계산기로 셈하려고 연 것이다. 숫자를 그냥 치려면 열지 않는다.</summary>
+    /// <summary>True: it is opened to compute with the opened calculator. To just type numbers, do not open it.
+/// </summary>
     function  KeysGoToDropdown: Boolean; override;
     procedure DoExit; override;
     procedure KeyPress(var Key: Char); override;
   public
-    /// <summary><see cref="Vcl.Base.Controls.TControl.KeyHints"/> 참조.</summary>
+    /// <summary>See <see cref="Vcl.Base.Controls.TControl.KeyHints"/>.</summary>
     procedure KeyHints(const AAdd: Vcl.Base.Controls.TKeyHintProc); override;
-    /// <summary>계산기의 값을 받습니다. 셈한 값은 <see cref="DecimalPlaces"/> 로 반올림합니다.</summary>
+    /// <summary>Receives the calculator's value. A computed value is rounded to <see cref="DecimalPlaces"/>.</summary>
     procedure AcceptDropdownValue(const AValue: string); override;
-    /// <summary>치던 것을 값으로 확정한다(OnExit 없이). <see cref="TControl.FinishEdit"/> 참조.</summary>
+    /// <summary>Commits what was being typed as a value (without OnExit). See
+/// <see cref="TControl.FinishEdit"/>.</summary>
     function FinishEdit: Boolean; override;
-    /// <summary><see cref="Vcl.Base.Controls.TControl.InputUnread"/> 참조.</summary>
+    /// <summary>See <see cref="Vcl.Base.Controls.TControl.InputUnread"/>.</summary>
     function InputUnread(out AReason: string): Boolean; override;
     function LeaveByKey: Boolean; override;
     function ValidateInput(out AError: string): Boolean; override;
     constructor Create(AOwner: TComponent); override;
 
-    /// <summary>드롭다운에 얹힌 계산기 판.</summary>
+    /// <summary>Calculator panel placed in the drop-down.</summary>
     property Calculator: TCalculator read FCalculator;
   published
-    /// <summary>소수점 이하 자릿수. <c>cvkCurrency</c> 에서는 4를 넘지 못합니다.</summary>
+    /// <summary>Number of decimal places. With <c>cvkCurrency</c> it cannot exceed 4.</summary>
     property DecimalPlaces: Integer read FDecimalPlaces write SetDecimalPlaces default 2;
 
-    /// <summary>허용 최댓값. <see cref="Min"/> 과 같으면 범위를 보지 않습니다.</summary>
+    /// <summary>Allowed maximum. If equal to <see cref="Min"/>, the range is not checked.</summary>
     property Max: Double read FMax write SetMax;
 
-    /// <summary>허용 최솟값.</summary>
+    /// <summary>Allowed minimum.</summary>
     property Min: Double read FMin write SetMin;
 
-    /// <summary>현재 값. <see cref="Min"/>~<see cref="Max"/> 로 보정해 담습니다.</summary>
+    /// <summary>Current value. Held after being clamped to <see cref="Min"/> to <see cref="Max"/>.</summary>
     property Value: Double read GetValue write SetValue;
 
     /// <summary>
-    ///   값을 어떤 수로 다룰지 — 계산기와 이 칸이 <b>같은 규칙</b>을 씁니다.
+    ///   Which kind of number to treat the value as; the calculator and this field use the same rule.
     /// </summary>
     /// <remarks>
-    ///   주의: <b>금액 칸이면 <c>cvkCurrency</c> 로 둔다.</b> 저장소 규칙이 「돈을 <c>Double</c> 로
-    ///   계산하지 말 것」인데 계산기는 나눗셈을 하므로, 그 규칙을 지키는 길이 이 프로퍼티다 —
-    ///   연산마다 소수 넷째 자리(<c>Currency</c> 의 정의값)로 맞춰 <b>먼지가 쌓이지 않는다</b>.
-    ///   <para>주의: 대신 나눗셈이 그 자리에서 잘린다(1÷3 = 0.3333). 일반 수치 계산에는
-    ///   <c>cvkFloat</c> 를 쓴다.</para>
+    ///   Warning: for an amount field set <c>cvkCurrency</c>. The repository rule is "do not compute money in
+    ///   <c>Double</c>", and the calculator divides, so this property is the way to keep the rule: each operation is
+    ///   rounded to the fourth decimal place (as defined for <c>Currency</c>), so no dust accumulates.
+    ///   <para>Warning: in return, division is cut off there (1÷3 = 0.3333). Use <c>cvkFloat</c> for general numeric
+    ///   calculation.</para>
     /// </remarks>
     property ValueKind: TCalcValueKind read FValueKind write SetValueKind default cvkFloat;
-    /// <summary>드롭다운 높이. 기본은 계산기가 바라는 높이 — 그대로면 <c>.dfm</c> 에 쓰지 않는다.</summary>
+    /// <summary>Drop-down height. By default the height the calculator wants; left so, it is not written to the
+/// form file.</summary>
     property DropdownHeight stored IsDropdownHeightStored nodefault;
-    /// <summary>드롭다운 폭. 기본은 계산기 폭 — 그대로면 <c>.dfm</c> 에 쓰지 않는다.</summary>
+    /// <summary>Drop-down width. By default the calculator width; left so, it is not written to the
+/// form file.</summary>
     property DropdownWidth stored IsDropdownWidthStored nodefault;
   end deprecated 'TNumberEdit 를 쓰십시오';
 

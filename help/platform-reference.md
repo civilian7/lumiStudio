@@ -32,13 +32,18 @@ bin\lumi format <project|folder|file> [--check] [--json]   the sources' white sp
 bin\lumi lint  <project|folder|file> --comments
                                    also: interface declarations without a comment, or with one that only
                                    repeats the name (what lumi api shows an agent)
+bin\lumi clean [project] [--all] [--dry-run] [--json]
+                                   removes what a build and an editor left: out\ (out\archive stays; with "outputDir"
+                                   only the program there), *.~* backups, *.bak and *.tmp named after a source beside
+                                   them, *.ppu and *.o of a unit beside its source. --all: __history and __recovery
+                                   too. --dry-run: only lists. Needs a project file in the folder
 bin\lumi agents [folder] [--force] AGENTS.md (how an agent works on the project) for a project that has none
 bin\lumi mcp                      an MCP server: build, lint, form and picture tools (lumi_*), and the
                                    running IDE's tools when it is open
 bin\lumi run   <project> [-- args]  build and start the application;
                                    what is behind -- goes to the application as it is
                                    --shot[=folder] [--shot-delay=ms]: the program runs off the screen, each form
-                                   shown is saved as <name>.png (default out\...\shots) and it ends
+                                   and dialog shown is saved as <name>.png (default out\...\shots) and it ends
 bin\lumi client <service project | openapi.json> [--out=file] [--json]
                                    the unit that calls a service (Service projects below)
 bin\lumi header <library project> [--lang=pascal,c,csharp] [--out=dir] [--json]
@@ -1625,9 +1630,10 @@ Query.SQL.Text := {sql} '''
   ''';
 ```
 
-The names are `sql`, `json`, `xml`, `html`, `css` and `js`. Without a comment, a string whose first line starts with
-`SELECT`, `INSERT INTO`, `UPDATE`, `DELETE FROM` or `WITH`, all in capitals or all in small letters, is taken for SQL;
-`{text}` keeps such a string plain. To the compiler it is a comment like any other, so the source builds in Delphi too.
+The names are `sql`, `json`, `xml`, `html`, `css` and `js`. Without a comment, the first line of the text tells the
+language, after the comments it starts with (`/* */`, `--`, `//`, `<!-- -->`): `SELECT`, `UPDATE`, `CREATE TABLE` (all in capitals or all in small letters), `{"name": ...`, `<?xml`, `<div>`,
+`function (...) {`, `.card {`. Name the language when that line does not show it, such as the part of a statement
+`WHERE ...`. `{text}` keeps a string plain. To the compiler it is a comment like any other, so the source builds in Delphi too.
 
 ## An id in a SQL statement
 

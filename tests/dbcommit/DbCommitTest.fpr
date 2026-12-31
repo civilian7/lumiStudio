@@ -2971,6 +2971,7 @@ begin
   end;
 end;
 
+{$IFDEF MSWINDOWS}
 { the name of a table with its schema, and a date, which a workbook keeps as a number }
 procedure CheckExcelSqlite;
 begin
@@ -3000,6 +3001,7 @@ begin
     Database.Free;
   end;
 end;
+{$ENDIF}
 
 procedure CheckSqlite;
 
@@ -3085,7 +3087,9 @@ end;
 begin
   try
     CheckSqlite;
+{$IFDEF MSWINDOWS}
     CheckExcelSqlite;
+{$ENDIF}
     CheckSessionTouches;
     CheckOnlyReading;
 {$IFDEF MSWINDOWS}

@@ -1,6 +1,7 @@
 ﻿/// <summary>
-///   Excel ↔ DB 연결 매니페스트. userdata/db/excel-links.db 에 SQLite 로 저장.
-///   한 번 등록된 연결은 영구 — 변경 감지/누적/검증 규칙/매핑 모두 보존.
+///   Excel ↔ DB link manifest. Saved with SQLite in userdata/db/excel-links.db.
+///   A link, once registered, is permanent — change detection, accumulation, validation rules and mappings are
+///   all kept.
 /// </summary>
 unit Data.Excel.LinkRegistry;
 
@@ -17,22 +18,22 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>연결의 동기화 방향.</summary>
+  /// <summary>Sync direction of a link.</summary>
   TExcelLinkMode = (
-    elmExcelToNew,         { Excel 시트 → 새 테이블 생성 }
-    elmExcelToExisting,    { Excel 시트 → 기존 테이블 적재 }
-    elmDbToExcel,          { DB 쿼리/테이블 → Excel 출력 }
-    elmTwoWay              { Excel ↔ DB 양방향 (3-way diff + 충돌 해결) }
+    elmExcelToNew,         { Excel sheet -> create a new table }
+    elmExcelToExisting,    { Excel sheet -> load into an existing table }
+    elmDbToExcel,          { DB query/table -> Excel output }
+    elmTwoWay              { Excel ↔ DB both ways (3-way diff + conflict resolution) }
   );
 
-  /// <summary>DB 에 쓸 때의 정책(누적·전체 교체·PK 기준 갱신).</summary>
+  /// <summary>Policy when writing to the DB (accumulate, replace all, update by PK).</summary>
   TExcelLinkPolicy = (
-    elpAppend,             { 무조건 INSERT (누적용) }
+    elpAppend,             { always INSERT (for accumulation) }
     elpReplace,            { TRUNCATE + INSERT }
-    elpUpsert              { PK 기반 INSERT or UPDATE }
+    elpUpsert              { PK-based INSERT or UPDATE }
   );
 
-  /// <summary>시트의 엑셀 열과 DB 컬럼 한 쌍의 매핑.</summary>
+  /// <summary>Mapping of one pair: an Excel column of the sheet and a DB column.</summary>
   TExcelLinkColumn = record
     Id: Integer;
     SheetId: Integer;
@@ -41,12 +42,12 @@ type
     DbType: string;
     IsPK: Boolean;
     IsNullable: Boolean;
-    TransformRule: string;     { JSON: 변환 규칙 체인 }
-    ValidationRule: string;    { JSON: 검증 규칙 }
+    TransformRule: string;     { JSON: chain of transform rules }
+    ValidationRule: string;    { JSON: validation rules }
     Ordinal: Integer;
   end;
 
-  /// <summary>연결에 속한 시트 하나와 그 매핑.</summary>
+  /// <summary>One sheet of a link and its mapping.</summary>
   TExcelLinkSheet = record
     Id: Integer;
     LinkId: Integer;
@@ -54,14 +55,14 @@ type
     TableName: string;
     HeaderRow: Integer;
     DataStartRow: Integer;
-    QuerySql: string;          { mode=db_to_excel 시 }
-    TemplatePath: string;      { mode=db_to_excel + 양식 사용 시 }
-    OutputFolder: string;      { mode=db_to_excel — 출력 폴더 }
-    OutputPattern: string;     { mode=db_to_excel — 파일명 패턴 (토큰 가능) }
+    QuerySql: string;          { when mode=db_to_excel }
+    TemplatePath: string;      { when mode=db_to_excel + a form is used }
+    OutputFolder: string;      { mode=db_to_excel — output folder }
+    OutputPattern: string;     { mode=db_to_excel — file name pattern (tokens allowed) }
     Columns: TArray<TExcelLinkColumn>;
   end;
 
-  /// <summary>Excel ↔ DB 연결 하나. Id 가 0 이면 아직 저장되지 않은 새 연결이다.</summary>
+  /// <summary>One Excel ↔ DB link. An Id of 0 means a new link that has not been saved yet.</summary>
   TExcelLink = record
     Id: Integer;
     DisplayName: string;
@@ -73,14 +74,14 @@ type
     Policy: TExcelLinkPolicy;
     PkColumns: TArray<string>;
     WatchEnabled: Boolean;
-    AutoSync: Boolean;          { 변경 감지 시 자동 동기화 (사용자 확인 없이) }
-    ValidationRules: string;   { 전체 검증 규칙 JSON }
-    CumulativeMode: Boolean;   { 자동 누적 모드 }
-    SourceTag: string;         { 누적 시 _source_tag 컬럼 값 }
+    AutoSync: Boolean;          { sync automatically when a change is detected (without asking the user) }
+    ValidationRules: string;   { JSON of all validation rules }
+    CumulativeMode: Boolean;   { automatic accumulation mode }
+    SourceTag: string;         { value of the _source_tag column when accumulating }
     Sheets: TArray<TExcelLinkSheet>;
   end;
 
-  /// <summary>연결 한 번의 동기화 결과 기록.</summary>
+  /// <summary>Record of the result of one sync of a link.</summary>
   TExcelLinkHistory = record
     Id: Integer;
     LinkId: Integer;
@@ -94,7 +95,8 @@ type
     Message: string;
   end;
 
-  /// <summary>excel-links.db 의 연결 목록을 읽고 쓰는 레지스트리. 프로세스 전역 인스턴스는 Instance 로 쓴다.</summary>
+  /// <summary>Registry that reads and writes the link list of excel-links.db. The process-wide instance is used
+/// through Instance.</summary>
   TExcelLinkRegistry = class
   strict private
     class var FInstance: TExcelLinkRegistry;
@@ -118,43 +120,43 @@ type
     constructor Create;
     destructor Destroy; override;
 
-    /// <summary>모든 연결을 최근 갱신순으로 돌려준다.</summary>
+    /// <summary>Returns all links, most recently updated first.</summary>
     function ListAll: TArray<TExcelLink>;
-    /// <summary>DB 주소(db_uri)가 같은 연결을 최근 갱신순으로 돌려준다.</summary>
+    /// <summary>Returns the links with the same DB address (db_uri), most recently updated first.</summary>
     function ListByDb(const ADbUri: string): TArray<TExcelLink>;
-    /// <summary>id 의 연결을 돌려준다. 없으면 Id 가 0 인 기본값이다.</summary>
+    /// <summary>Returns the link with the id. If there is none, a default value with Id 0.</summary>
     function GetById(AId: Integer): TExcelLink;
-    /// <summary>엑셀 경로가 같은 연결을 모두 찾는다.</summary>
+    /// <summary>Finds all links with the same Excel path.</summary>
     function FindByExcelPath(const APath: string): TArray<TExcelLink>;
 
     /// <summary>
-    ///   저장 (Id=0 이면 INSERT, > 0 이면 UPDATE). 반환=Id.
+    ///   Saves (INSERT if Id=0, UPDATE if > 0). Returns the Id.
     /// </summary>
     function  Save(const ALink: TExcelLink): Integer;
-    /// <summary>연결을 지운다. 시트·컬럼·이력은 CASCADE 로 함께 지워진다.</summary>
+    /// <summary>Deletes a link. Sheets, columns and history are deleted with it by CASCADE.</summary>
     procedure Delete(AId: Integer);
 
     /// <summary>
-    ///   변경 감지용 mtime/size 업데이트.
+    ///   Updates mtime/size for change detection.
     /// </summary>
     procedure UpdateMtime(AId: Integer; AMtime, ASize: Int64);
 
     /// <summary>
-    ///   동기화 결과 기록.
+    ///   Records a sync result.
     /// </summary>
     procedure RecordHistory(ALinkId: Integer; const ADirection: string; AInserted: Integer; AUpdated: Integer; ADeleted: Integer; ARejected: Integer; const AStatus, AMessage: string);
 
     /// <summary>
-    ///   최근 히스토리 N건.
+    ///   The latest N history entries.
     /// </summary>
     function GetRecentHistory(ALinkId: Integer; ALimit: Integer = 20): TArray<TExcelLinkHistory>;
 
     /// <summary>
-    ///   기존 Data.Excel.ImportManifest 매핑 1회 마이그레이션. 성공한 항목 수.
+    ///   One-time migration of the existing Data.Excel.ImportManifest mappings. The number of successful items.
     /// </summary>
     function MigrateFromLegacy: Integer;
 
-    /// <summary>프로세스 전역 레지스트리 인스턴스. 클래스 초기화 때 만들어지고 종료 때 해제된다.</summary>
+    /// <summary>Process-wide registry instance. Created at class initialization and freed at finalization.</summary>
     class property Instance: TExcelLinkRegistry read FInstance;
   end;
 

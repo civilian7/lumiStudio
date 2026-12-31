@@ -1,10 +1,12 @@
 ﻿/// <summary>
-///   SHA-2(FIPS 180-4) — SHA-224·SHA-256·SHA-384·SHA-512·SHA-512/224·SHA-512/256 스트리밍 계산기와 한 번에 계산하는 함수.
+///   SHA-2 (FIPS 180-4): streaming calculators and one-shot functions for SHA-224, SHA-256, SHA-384, SHA-512,
+///   SHA-512/224 and SHA-512/256.
 /// </summary>
 /// <remarks>
-///   암호용 해시다. SHA-256 계열은 SHA-NI → AVX2 → 언롤한 Pascal 순으로, SHA-512 계열은 AVX2 → 언롤한 Pascal
-///   순으로 CPU 가 가진 가장 빠른 경로를 고른다. HashLib4Pascal(MIT, source/system/LICENSE-HashLib4Pascal.txt)의 HlpSHA2_256Base·HlpSHA2_512Base·
-///   HlpSHA2_256X86Backend·HlpSHA2_512X86Backend 와 그 커널을 다듬은 것이다.
+///   Cryptographic hashes. Picks the fastest path the CPU has: the SHA-256 family in the order SHA-NI → AVX2 →
+///   unrolled Pascal, the SHA-512 family AVX2 → unrolled Pascal. Adapted from HlpSHA2_256Base, HlpSHA2_512Base,
+///   HlpSHA2_256X86Backend, HlpSHA2_512X86Backend and their kernels of HashLib4Pascal (MIT,
+///   source/system/LICENSE-HashLib4Pascal.txt).
 /// </remarks>
 unit System.Hash.Crypto.SHA2;
 
@@ -20,172 +22,174 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>SHA-224 다이제스트(28바이트).</summary>
+  /// <summary>SHA-224 digest (28 bytes).</summary>
   TSHA224Digest = TDigest28;
-  /// <summary>SHA-256 다이제스트(32바이트).</summary>
+  /// <summary>SHA-256 digest (32 bytes).</summary>
   TSHA256Digest = TDigest32;
-  /// <summary>SHA-384 다이제스트(48바이트).</summary>
+  /// <summary>SHA-384 digest (48 bytes).</summary>
   TSHA384Digest = TDigest48;
-  /// <summary>SHA-512 다이제스트(64바이트).</summary>
+  /// <summary>SHA-512 digest (64 bytes).</summary>
   TSHA512Digest = TDigest64;
-  /// <summary>SHA-512/224 다이제스트(28바이트).</summary>
+  /// <summary>SHA-512/224 digest (28 bytes).</summary>
   TSHA512_224Digest = TDigest28;
-  /// <summary>SHA-512/256 다이제스트(32바이트).</summary>
+  /// <summary>SHA-512/256 digest (32 bytes).</summary>
   TSHA512_256Digest = TDigest32;
 
-  /// <summary>SHA-224·SHA-256 공용 내부 상태. 직접 쓰지 않는다.</summary>
+  /// <summary>Internal state shared by SHA-224 and SHA-256. Not for direct use.</summary>
   TSHA256Core = record
   public
     State: array[0..7] of UInt32;
     Buffer: array[0..63] of Byte;
     BufLen: Integer;
     TotalLen: UInt64;
-    /// <summary>초기값을 넣는다.</summary>
+    /// <summary>Loads the initial values.</summary>
     procedure Init(const AIV: array of UInt32);
-    /// <summary>바이트를 더한다.</summary>
+    /// <summary>Adds bytes.</summary>
     procedure Update(const AData; ALen: NativeInt);
-    /// <summary>패딩을 붙여 앞 ALen 바이트를 내고 상태를 지운다.</summary>
+    /// <summary>Appends padding, produces the first ALen bytes and clears the state.</summary>
     procedure Finish(var ADigest; ALen: Integer);
   end;
 
-  /// <summary>SHA-384·SHA-512·SHA-512/t 공용 내부 상태. 직접 쓰지 않는다.</summary>
+  /// <summary>Internal state shared by SHA-384, SHA-512 and SHA-512/t. Not for direct use.</summary>
   TSHA512Core = record
   public
     State: array[0..7] of UInt64;
     Buffer: array[0..127] of Byte;
     BufLen: Integer;
     TotalLen: UInt64;
-    /// <summary>초기값을 넣는다.</summary>
+    /// <summary>Loads the initial values.</summary>
     procedure Init(const AIV: array of UInt64);
-    /// <summary>바이트를 더한다.</summary>
+    /// <summary>Adds bytes.</summary>
     procedure Update(const AData; ALen: NativeInt);
-    /// <summary>패딩을 붙여 앞 ALen 바이트를 내고 상태를 지운다.</summary>
+    /// <summary>Appends padding, produces the first ALen bytes and clears the state.</summary>
     procedure Finish(var ADigest; ALen: Integer);
   end;
 
   /// <summary>
-  ///   스트리밍 SHA-224 계산기(값 타입). Init → Update(여러 번) → Final. 대입으로 중간 상태를 복제할 수 있다.
+  ///   Streaming SHA-224 calculator (value type). Init → Update (many) → Final. Assignment duplicates intermediate state.
   /// </summary>
   TSHA224 = record
   strict private
     FCore: TSHA256Core;
   public
-    /// <summary>초기 상태로 되돌린다. 쓰기 전에 반드시 부른다.</summary>
+    /// <summary>Resets to the initial state. Must be called before use.</summary>
     procedure Init;
-    /// <summary>ALen 바이트를 더한다. 여러 번 부를 수 있다.</summary>
+    /// <summary>Adds ALen bytes. Can be called several times.</summary>
     procedure Update(const AData; ALen: NativeInt); inline;
-    /// <summary>바이트 배열 전체를 더한다.</summary>
+    /// <summary>Adds a whole byte array.</summary>
     procedure UpdateBytes(const AData: TArray<Byte>);
-    /// <summary>패딩을 붙여 다이제스트를 내고 상태를 지운다. 그 뒤에는 Init 해야 다시 쓸 수 있다.</summary>
+    /// <summary>Appends padding, produces the digest and clears the state. Init is needed before reuse.</summary>
     function Final: TSHA224Digest;
-    /// <summary>메모리 블록의 SHA-224.</summary>
+    /// <summary>SHA-224 of a memory block.</summary>
     class function Hash(const AData; ALen: NativeInt): TSHA224Digest; static;
-    /// <summary>바이트 배열의 SHA-224.</summary>
+    /// <summary>SHA-224 of a byte array.</summary>
     class function HashBytes(const AData: TArray<Byte>): TSHA224Digest; static;
   end;
 
   /// <summary>
-  ///   스트리밍 SHA-256 계산기(값 타입). Init → Update(여러 번) → Final. 대입으로 중간 상태를 복제할 수 있다.
+  ///   Streaming SHA-256 calculator (value type). Init → Update (many) → Final. Assignment duplicates intermediate state.
   /// </summary>
   TSHA256 = record
   strict private
     FCore: TSHA256Core;
   public
-    /// <summary>초기 상태로 되돌린다. 쓰기 전에 반드시 부른다.</summary>
+    /// <summary>Resets to the initial state. Must be called before use.</summary>
     procedure Init;
-    /// <summary>ALen 바이트를 더한다. 여러 번 부를 수 있다.</summary>
+    /// <summary>Adds ALen bytes. Can be called several times.</summary>
     procedure Update(const AData; ALen: NativeInt); inline;
-    /// <summary>바이트 배열 전체를 더한다.</summary>
+    /// <summary>Adds a whole byte array.</summary>
     procedure UpdateBytes(const AData: TArray<Byte>);
-    /// <summary>패딩을 붙여 다이제스트를 내고 상태를 지운다. 그 뒤에는 Init 해야 다시 쓸 수 있다.</summary>
+    /// <summary>Appends padding, produces the digest and clears the state. Init is needed before reuse.</summary>
     function Final: TSHA256Digest;
-    /// <summary>메모리 블록의 SHA-256.</summary>
+    /// <summary>SHA-256 of a memory block.</summary>
     class function Hash(const AData; ALen: NativeInt): TSHA256Digest; static;
-    /// <summary>바이트 배열의 SHA-256.</summary>
+    /// <summary>SHA-256 of a byte array.</summary>
     class function HashBytes(const AData: TArray<Byte>): TSHA256Digest; static;
   end;
 
   /// <summary>
-  ///   스트리밍 SHA-384 계산기(값 타입). Init → Update(여러 번) → Final. 대입으로 중간 상태를 복제할 수 있다.
+  ///   Streaming SHA-384 calculator (value type). Init → Update (many) → Final. Assignment duplicates intermediate state.
   /// </summary>
   TSHA384 = record
   strict private
     FCore: TSHA512Core;
   public
-    /// <summary>초기 상태로 되돌린다. 쓰기 전에 반드시 부른다.</summary>
+    /// <summary>Resets to the initial state. Must be called before use.</summary>
     procedure Init;
-    /// <summary>ALen 바이트를 더한다. 여러 번 부를 수 있다.</summary>
+    /// <summary>Adds ALen bytes. Can be called several times.</summary>
     procedure Update(const AData; ALen: NativeInt); inline;
-    /// <summary>바이트 배열 전체를 더한다.</summary>
+    /// <summary>Adds a whole byte array.</summary>
     procedure UpdateBytes(const AData: TArray<Byte>);
-    /// <summary>패딩을 붙여 다이제스트를 내고 상태를 지운다. 그 뒤에는 Init 해야 다시 쓸 수 있다.</summary>
+    /// <summary>Appends padding, produces the digest and clears the state. Init is needed before reuse.</summary>
     function Final: TSHA384Digest;
-    /// <summary>메모리 블록의 SHA-384.</summary>
+    /// <summary>SHA-384 of a memory block.</summary>
     class function Hash(const AData; ALen: NativeInt): TSHA384Digest; static;
-    /// <summary>바이트 배열의 SHA-384.</summary>
+    /// <summary>SHA-384 of a byte array.</summary>
     class function HashBytes(const AData: TArray<Byte>): TSHA384Digest; static;
   end;
 
   /// <summary>
-  ///   스트리밍 SHA-512 계산기(값 타입). Init → Update(여러 번) → Final. 대입으로 중간 상태를 복제할 수 있다.
+  ///   Streaming SHA-512 calculator (value type). Init → Update (many) → Final. Assignment duplicates intermediate state.
   /// </summary>
   TSHA512 = record
   strict private
     FCore: TSHA512Core;
   public
-    /// <summary>초기 상태로 되돌린다. 쓰기 전에 반드시 부른다.</summary>
+    /// <summary>Resets to the initial state. Must be called before use.</summary>
     procedure Init;
-    /// <summary>ALen 바이트를 더한다. 여러 번 부를 수 있다.</summary>
+    /// <summary>Adds ALen bytes. Can be called several times.</summary>
     procedure Update(const AData; ALen: NativeInt); inline;
-    /// <summary>바이트 배열 전체를 더한다.</summary>
+    /// <summary>Adds a whole byte array.</summary>
     procedure UpdateBytes(const AData: TArray<Byte>);
-    /// <summary>패딩을 붙여 다이제스트를 내고 상태를 지운다. 그 뒤에는 Init 해야 다시 쓸 수 있다.</summary>
+    /// <summary>Appends padding, produces the digest and clears the state. Init is needed before reuse.</summary>
     function Final: TSHA512Digest;
-    /// <summary>메모리 블록의 SHA-512.</summary>
+    /// <summary>SHA-512 of a memory block.</summary>
     class function Hash(const AData; ALen: NativeInt): TSHA512Digest; static;
-    /// <summary>바이트 배열의 SHA-512.</summary>
+    /// <summary>SHA-512 of a byte array.</summary>
     class function HashBytes(const AData: TArray<Byte>): TSHA512Digest; static;
   end;
 
   /// <summary>
-  ///   스트리밍 SHA-512/224 계산기(값 타입). Init → Update(여러 번) → Final. 대입으로 중간 상태를 복제할 수 있다.
+  ///   Streaming SHA-512/224 calculator (value type). Init → Update (many) → Final. Assignment duplicates intermediate
+  ///   state.
   /// </summary>
   TSHA512_224 = record
   strict private
     FCore: TSHA512Core;
   public
-    /// <summary>초기 상태로 되돌린다. 쓰기 전에 반드시 부른다.</summary>
+    /// <summary>Resets to the initial state. Must be called before use.</summary>
     procedure Init;
-    /// <summary>ALen 바이트를 더한다. 여러 번 부를 수 있다.</summary>
+    /// <summary>Adds ALen bytes. Can be called several times.</summary>
     procedure Update(const AData; ALen: NativeInt); inline;
-    /// <summary>바이트 배열 전체를 더한다.</summary>
+    /// <summary>Adds a whole byte array.</summary>
     procedure UpdateBytes(const AData: TArray<Byte>);
-    /// <summary>패딩을 붙여 다이제스트를 내고 상태를 지운다. 그 뒤에는 Init 해야 다시 쓸 수 있다.</summary>
+    /// <summary>Appends padding, produces the digest and clears the state. Init is needed before reuse.</summary>
     function Final: TSHA512_224Digest;
-    /// <summary>메모리 블록의 SHA-512/224.</summary>
+    /// <summary>SHA-512/224 of a memory block.</summary>
     class function Hash(const AData; ALen: NativeInt): TSHA512_224Digest; static;
-    /// <summary>바이트 배열의 SHA-512/224.</summary>
+    /// <summary>SHA-512/224 of a byte array.</summary>
     class function HashBytes(const AData: TArray<Byte>): TSHA512_224Digest; static;
   end;
 
   /// <summary>
-  ///   스트리밍 SHA-512/256 계산기(값 타입). Init → Update(여러 번) → Final. 대입으로 중간 상태를 복제할 수 있다.
+  ///   Streaming SHA-512/256 calculator (value type). Init → Update (many) → Final. Assignment duplicates intermediate
+  ///   state.
   /// </summary>
   TSHA512_256 = record
   strict private
     FCore: TSHA512Core;
   public
-    /// <summary>초기 상태로 되돌린다. 쓰기 전에 반드시 부른다.</summary>
+    /// <summary>Resets to the initial state. Must be called before use.</summary>
     procedure Init;
-    /// <summary>ALen 바이트를 더한다. 여러 번 부를 수 있다.</summary>
+    /// <summary>Adds ALen bytes. Can be called several times.</summary>
     procedure Update(const AData; ALen: NativeInt); inline;
-    /// <summary>바이트 배열 전체를 더한다.</summary>
+    /// <summary>Adds a whole byte array.</summary>
     procedure UpdateBytes(const AData: TArray<Byte>);
-    /// <summary>패딩을 붙여 다이제스트를 내고 상태를 지운다. 그 뒤에는 Init 해야 다시 쓸 수 있다.</summary>
+    /// <summary>Appends padding, produces the digest and clears the state. Init is needed before reuse.</summary>
     function Final: TSHA512_256Digest;
-    /// <summary>메모리 블록의 SHA-512/256.</summary>
+    /// <summary>SHA-512/256 of a memory block.</summary>
     class function Hash(const AData; ALen: NativeInt): TSHA512_256Digest; static;
-    /// <summary>바이트 배열의 SHA-512/256.</summary>
+    /// <summary>SHA-512/256 of a byte array.</summary>
     class function HashBytes(const AData: TArray<Byte>): TSHA512_256Digest; static;
   end;
 

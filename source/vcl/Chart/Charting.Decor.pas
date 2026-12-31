@@ -1,5 +1,6 @@
-﻿/// <summary>비플롯 데코 렌더러 — visualMap piecewise 범례·제목/부제·toolbox 아이콘·graphic 요소.
-/// TChartPipeline.RenderPlot 에서 순수 이동(로직 무변경). 배치 기준(rect·밴드 top·마진)은 파이프라인이 주입.</summary>
+﻿/// <summary>Non-plot decoration renderer: visualMap piecewise legend, title/subtitle, toolbox icons, graphic
+/// elements. Moved unchanged from TChartPipeline.RenderPlot (no logic change). The pipeline injects the placement
+/// references (rect, band top, margins).</summary>
 unit Charting.Decor;
 
 interface
@@ -12,25 +13,28 @@ uses
   Vcl.Canvas;
 {$ENDREGION}
 
-/// <summary>visualMap piecewise 범례 — 우상단에 색 견본 + 라벨(높은 구간이 위).</summary>
+/// <summary>visualMap piecewise legend: color swatch + label at the top right (higher ranges on top).</summary>
 procedure DrawVisualMapPieces(const ACanvas: TCanvasBase; ALayout: TChartLayout;
   const ABase: TRectF; ATitleBandTop: Single);
 
-/// <summary>제목/부제 밴드의 높이(px) — 실제 글꼴 높이로 재며, 제목이 없으면 0. TitleTop 은 들어 있지 않다.</summary>
+/// <summary>Height of the title/subtitle band (px): measured with the real font heights, 0 if there is no title.
+/// TitleTop is not included.</summary>
 function TitleBandHeight(const ACanvas: TCanvasBase; ALayout: TChartLayout): Single;
 
-/// <summary>제목/부제 — 최상단 밴드에 정렬(가운데 기본).</summary>
+/// <summary>Title/subtitle: aligned in the top band (centered by default).</summary>
 procedure DrawTitle(const ACanvas: TCanvasBase; ALayout: TChartLayout;
   const ABase: TRectF; AMarginLeft, ATitleBandTop: Single); overload;
-/// <summary>제목과 부제를 그리고, 그 글이 놓인 자리를 돌려준다(없으면 빈 사각형) — 눌러서 고를 때 쓴다.</summary>
+/// <summary>Draws the title and subtitle and returns where the text was placed (an empty rectangle if none): used
+/// for picking by clicking.</summary>
 procedure DrawTitle(const ACanvas: TCanvasBase; ALayout: TChartLayout;
   const ABase: TRectF; AMarginLeft, ATitleBandTop: Single; out ATitleRect, ASubtitleRect: TRectF); overload;
 
-/// <summary>toolbox 툴 아이콘 — plot 우상단에 정적 스트로크 글리프(ECharts toolbox). 우→좌 배치.</summary>
+/// <summary>toolbox tool icons: static stroke glyphs at the top right of the plot (ECharts toolbox). Placed right to
+/// left.</summary>
 procedure DrawToolbox(const ACanvas: TCanvasBase; ALayout: TChartLayout;
   const ABase: TRectF; AMarginRight, ATitleBandTop: Single);
 
-/// <summary>graphic 요소 — 임의 위치 텍스트 블록/회전 리본(모든 것 위에).</summary>
+/// <summary>graphic elements: text blocks or rotated ribbons at arbitrary positions (above everything).</summary>
 procedure DrawGraphics(const ACanvas: TCanvasBase; ALayout: TChartLayout; const ABase: TRectF);
 
 implementation

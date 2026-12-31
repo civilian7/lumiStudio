@@ -11,7 +11,7 @@ uses
   System.SysUtils;
 {$ENDREGION}
 
-/// <summary>ACharset(IANA 이름)의 바이트를 읽는다. 모르는 이름이면 거짓. 읽을 수 없는 바이트는 U+FFFD 가 된다.</summary>
+/// <summary>Reads bytes in ACharset (IANA name). False for an unknown name. Unreadable bytes become U+FFFD.</summary>
 function TryDecodeCharset(const ACharset: string; const ABytes: TBytes; out AText: string): Boolean;
 
 implementation

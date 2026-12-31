@@ -3,19 +3,19 @@
 {$I Vcl.TextEditor.Defines.inc}
 
 (*
-  TextEditor.SCDiff — diff 알고리즘 + 행 모델 (순수, UI 무관)
-  =========================================================
-  Myers O(ND) 라인 diff → side-by-side 정렬용 행 목록(TDiffRow). 인접한 삭제+삽입은
-  drkModified 로 묶어 좌/우를 한 행에 배치(나머지는 added/deleted, 그 외 equal).
-  문자 단위(인라인)는 공통 prefix/suffix 트림으로 변경 범위 1개씩 산출.
+  TextEditor.SCDiff: diff algorithm + row model (pure, UI independent)
+  ====================================================================
+  Myers O(ND) line diff → row list (TDiffRow) for side-by-side alignment. Adjacent deletions+insertions are grouped
+  as drkModified and placed left/right on one row (the rest are added/deleted, others equal).
+  The character level (inline) yields one change range each by trimming the common prefix/suffix.
 
-  Monaco DiffEditor 를 기준 모델로 함(알고리즘은 git 계열 Myers).
-  순수 함수라 단위테스트 가능.
+  Modeled on Monaco DiffEditor (the algorithm is Myers, of the git family).
+  Pure functions, so unit testable.
 
-  주의: 큰 문서 대비: MyersDiff 는 공통 앞뒤를 먼저 잘라 가운데만 비교하고, 그래도 편집
-  거리가 MYERS_MAX_D 를 넘으면 통째 교체로 물러난다(유효하지만 최소는 아닌 스크립트).
-  PairModifiedLines 도 D×I 가 PAIR_MAX_PRODUCT 를 넘으면 유사도 탐색 대신 위치로 짝짓는다.
-  Task 6(타이핑마다 재비교)이 이 층 위에 서므로 두 상한 모두 실측 근거가 있다.
+  Warning: handling large documents: MyersDiff cuts the common head and tail first and compares only the middle, and
+  if the edit distance still exceeds MYERS_MAX_D it falls back to replacing the whole thing (a valid but not minimal
+  script). PairModifiedLines also pairs by position instead of similarity search when D×I exceeds PAIR_MAX_PRODUCT.
+  Task 6 (re-comparing on every keystroke) sits on this layer, so both limits have measured grounds.
 *)
 
 {$REGION 'uses'}
@@ -36,14 +36,14 @@ type
   );
 
   TDiffRow = record
-    LeftLine: Integer;   // 원본(old) 0-base 줄, -1 = filler
-    RightLine: Integer;  // 신규(new) 0-base 줄, -1 = filler
+    LeftLine: Integer;   // original (old) 0-based line, -1 = filler
+    RightLine: Integer;  // new 0-based line, -1 = filler
     Kind: TDiffRowKind;
   end;
   TDiffRows = TArray<TDiffRow>;
 
   TDiffCharRange = record
-    StartCol: Integer;  // 0-base 시작
+    StartCol: Integer;  // 0-based start
     Len: Integer;
   end;
   TDiffCharRanges = TArray<TDiffCharRange>;
@@ -52,22 +52,22 @@ type
 
   TDiffEdit = record
     Kind: TDiffEditKind;
-    AIndex: Integer; // old 줄 인덱스(삭제/동등), 그 외 -1
-    BIndex: Integer; // new 줄 인덱스(삽입/동등), 그 외 -1
+    AIndex: Integer; // old line index (deleted/equal), otherwise -1
+    BIndex: Integer; // new line index (inserted/equal), otherwise -1
   end;
   TDiffEdits = TArray<TDiffEdit>;
 
   TDiffHunk = record
-    FirstRow: Integer;     // 행 목록 인덱스(포함)
-    LastRow: Integer;      // (포함)
-    LeftStart: Integer;    // old 0기반 첫 줄. 순수 추가면 「그 뒤에 올 old 줄」
+    FirstRow: Integer;     // row list index (inclusive)
+    LastRow: Integer;      // (inclusive)
+    LeftStart: Integer;    // old 0-based first line. For a pure addition, "the old line that comes after it"
     LeftCount: Integer;
-    RightStart: Integer;   // new 0기반 첫 줄. 순수 삭제면 「그 뒤에 올 new 줄」
+    RightStart: Integer;   // new 0-based first line. For a pure deletion, "the new line that comes after it"
     RightCount: Integer;
   end;
   TDiffHunks = TArray<TDiffHunk>;
 
-  TDiffFold = record     // 좌우 같은 길이의 같은 구간 중 접을 부분(0기반, 포함)
+  TDiffFold = record     // the part to fold within an equal section of the same length on both sides (0-based, inclusive)
     LeftFrom: Integer;
     LeftTo: Integer;
     RightFrom: Integer;
@@ -75,105 +75,122 @@ type
   end;
   TDiffFolds = TArray<TDiffFold>;
 
-  /// <summary>다른 자리로 옮겨진 줄 덩어리 한 짝 — 왼쪽에서 지워진 줄과 오른쪽에 더해진 줄이 비교용 줄로 똑같다.</summary>
+  /// <summary>One pair of a line block moved elsewhere: the lines deleted on the left and added on the right are
+///   identical as comparison lines.</summary>
   TDiffMove = record
-    /// <summary>왼쪽(old) 0 기반 첫 줄.</summary>
+    /// <summary>Left (old) 0-based first line.</summary>
     LeftStart: Integer;
-    /// <summary>오른쪽(new) 0 기반 첫 줄.</summary>
+    /// <summary>Right (new) 0-based first line.</summary>
     RightStart: Integer;
-    /// <summary>줄 수 — 좌우가 같다(정확히 같은 줄만 짝짓는다).</summary>
+    /// <summary>Number of lines: the same on both sides (only exactly identical lines are paired).</summary>
     Count: Integer;
-    /// <summary>왼쪽 덩어리가 든 헌크(BuildHunks 결과 인덱스).</summary>
+    /// <summary>Hunk containing the left block (index into the BuildHunks result).</summary>
     LeftHunk: Integer;
-    /// <summary>오른쪽 덩어리가 든 헌크 — 늘 <c>LeftHunk</c> 와 다르다.</summary>
+    /// <summary>Hunk containing the right block: always different from <c>LeftHunk</c>.</summary>
     RightHunk: Integer;
   end;
   TDiffMoves = TArray<TDiffMove>;
 
-/// <summary>텍스트를 줄 배열로 분할(#13#10/#13 → #10 정규화).</summary>
+/// <summary>Splits text into a line array (#13#10/#13 → #10 normalized).</summary>
 function SplitLines(const AText: string): TArray<string>;
-/// <summary>Myers O(ND) 로 두 줄 배열의 편집 스크립트(순방향 순서) 산출. 공통 앞뒤는 잘라서
-/// 가운데만 비교하고, 그래도 편집 거리가 MYERS_MAX_D 를 넘으면 가운데 전체를 삭제+삽입으로
-/// 돌려준다(유효한 스크립트, 최소는 아님).</summary>
+/// <summary>Computes the edit script of two line arrays with Myers O(ND) (in forward order). The common head and tail
+/// are cut off and only the middle compared, and if the edit distance still exceeds MYERS_MAX_D the whole middle is
+/// returned as delete+insert (a valid script, not minimal).</summary>
 function MyersDiff(const AOld, ANew: TArray<string>): TDiffEdits;
-/// <summary>편집 스크립트를 side-by-side 정렬 행으로 변환(삭제+삽입 → modified 페어링).</summary>
+/// <summary>Converts an edit script into side-by-side aligned rows (delete+insert → modified pairing).</summary>
 function BuildRows(const AEdits: TDiffEdits): TDiffRows;
-/// <summary>두 줄 배열의 정렬 행을 한 번에 산출(MyersDiff + BuildRowsPaired).</summary>
+/// <summary>Computes the aligned rows of two line arrays in one go (MyersDiff + BuildRowsPaired).</summary>
 function DiffLines(const AOld, ANew: TArray<string>): TDiffRows;
-/// <summary>두 문자열의 변경 범위(공통 prefix/suffix 트림). 차이 없으면 False.</summary>
+/// <summary>Change range of two strings (trimming the common prefix/suffix). False if there is no difference.</summary>
 function DiffCharsRanges(const AOld, ANew: string; out AOldRange, ANewRange: TDiffCharRange): Boolean;
-/// <summary>공백 정규화 — 좌우 트림 + 내부 공백/탭 런을 단일 공백으로(공백무시 diff 비교용).</summary>
+/// <summary>Whitespace normalization: trims left and right and turns inner space/tab runs into a single space (for
+///   whitespace-ignoring diff comparison).</summary>
 function NormalizeWhitespace(const ALine: string): string;
-/// <summary>삭제·추가 목록을 닮은 것끼리 순서를 지키며 짝짓는다(유사도 ≥ PAIR_SIMILARITY).
-/// D×I 가 PAIR_MAX_PRODUCT 를 넘으면 유사도 탐색 대신 앞에서부터 위치로 짝짓는다.</summary>
-/// <param name="AOld">삭제된 줄(원본의 부분집합, 원문 순서)</param>
-/// <param name="ANew">추가된 줄(신규의 부분집합, 원문 순서)</param>
-/// <returns>짝지어진 (old 인덱스, new 인덱스) 목록. 원소 순서는 원문 순서를 보존하며 교차 짝은 만들지 않는다.</returns>
+/// <summary>Pairs similar ones of the deletion and addition lists while keeping order (similarity ≥ PAIR_SIMILARITY).
+/// If D×I exceeds PAIR_MAX_PRODUCT, pairs by position from the start instead of similarity search.</summary>
+/// <param name="AOld">Deleted lines (a subset of the original, in source order)</param>
+/// <param name="ANew">Added lines (a subset of the new, in source order)</param>
+/// <returns>List of paired (old index, new index). Element order keeps source order, and no crossing pairs are
+///   made.</returns>
 function PairModifiedLines(const AOld, ANew: TArray<string>): TArray<TPoint>;
-/// <summary>편집 스크립트를 side-by-side 정렬 행으로 변환. 수정 짝은 PairModifiedLines 로 정한다(위치 기반 짝짓기 폐기).</summary>
+/// <summary>Converts an edit script into side-by-side aligned rows. Modification pairs are decided by
+///   PairModifiedLines (position-based pairing was dropped).</summary>
 function BuildRowsPaired(const AEdits: TDiffEdits; const AOld, ANew: TArray<string>): TDiffRows;
-/// <summary>낱말 단위로 바뀐 구간을 찾는다. 절반 넘게 바뀌었거나 두 줄이 같으면 False(구간 비움) — 그런 줄은 줄 배경만 칠한다.</summary>
-/// <param name="AOldRanges">old 쪽 바뀐 낱말 구간(0기반 열, 붙어 있는 낱말은 하나로 합침)</param>
-/// <param name="ANewRanges">new 쪽 바뀐 낱말 구간</param>
-/// <returns>강조할 구간이 있으면 True, 절반 넘게 바뀌었거나 같으면 False</returns>
+/// <summary>Finds the changed ranges by word. False (ranges empty) if more than half changed or the two lines are
+///   equal: for such lines only the line background is painted.</summary>
+/// <param name="AOldRanges">Changed word ranges on the old side (0-based columns, adjacent words merged)</param>
+/// <param name="ANewRanges">Changed word ranges on the new side</param>
+/// <returns>True if there are ranges to highlight; False if more than half changed or equal</returns>
 function DiffWordRanges(const AOld, ANew: string; out AOldRanges, ANewRanges: TDiffCharRanges): Boolean;
-/// <summary>정렬 행 목록을 연속된 변경 구간(헌크) 단위로 묶는다. 헌크 사이의 동일 줄은 포함하지 않는다.</summary>
-/// <param name="ARows">BuildRowsPaired 등으로 만든 정렬 행 목록</param>
-/// <returns>변경 구간 목록(행 인덱스·좌우 시작줄·개수)</returns>
+/// <summary>Groups an aligned row list into consecutive change sections (hunks). Identical lines between hunks are not
+///   included.</summary>
+/// <param name="ARows">Aligned row list made by BuildRowsPaired and the like</param>
+/// <returns>List of change sections (row indices, left/right start lines, counts)</returns>
 function BuildHunks(const ARows: TDiffRows): TDiffHunks;
-/// <summary>변경 없는(equal) 구간 중 앞뒤로 AContext 줄만 남기고 접을 수 있는 범위를 찾는다.</summary>
-/// <param name="ARows">BuildRowsPaired 등으로 만든 정렬 행 목록</param>
-/// <param name="AContext">접은 구간 앞뒤로 남길 줄 수</param>
-/// <returns>접을 수 있는 좌우 줄 범위 목록(0기반, 포함). 문맥을 뺀 나머지가 2줄 미만이면 접지 않는다</returns>
+/// <summary>Finds the ranges that can be folded, leaving only AContext lines before and after in unchanged (equal)
+///   sections.</summary>
+/// <param name="ARows">Aligned row list made by BuildRowsPaired and the like</param>
+/// <param name="AContext">Number of lines to leave before and after the folded section</param>
+/// <returns>List of foldable left/right line ranges (0-based, inclusive). Not folded if what remains after context is
+///   fewer than 2 lines</returns>
 function UnchangedFolds(const ARows: TDiffRows; const AContext: Integer): TDiffFolds;
-/// <summary>한 헌크에서 지워진 줄 덩어리가 <b>다른</b> 헌크에 그대로 더해진 곳(옮겨진 코드)을 찾는다.</summary>
-/// <param name="ARows">BuildRowsPaired 로 만든 정렬 행 목록.</param>
-/// <param name="AHunks">변경으로 세는 헌크 — 여기 든 행의 줄만 후보다(빈 줄 무시로 뺀 헌크는 넘기지 않으면 빠진다).</param>
-/// <param name="AOld">왼쪽 비교용 줄(무시 옵션 정규화가 끝난 열쇠) — 행을 만들 때 쓴 것과 같아야 한다.</param>
-/// <param name="ANew">오른쪽 비교용 줄.</param>
-/// <returns>옮겨진 짝 목록(왼쪽 줄 순). 덩어리는 MOVE_MIN_LINES 줄 이상이고, 처음·끝 줄이 빈 줄이 아니며(빈 줄뿐인
-///   덩어리는 그래서 빠진다), 좌우 각각 한 헌크 안에서 연속이다. 한 줄은 한 짝에만 든다 — 같은 덩어리가 두 곳에 더해졌으면
-///   먼저 나온 자리 하나만 짝짓는다. 같은 헌크 안의 삭제·추가(제자리 수정)는 옮김이 아니다.</returns>
+/// <summary>Finds where a block of lines deleted in one hunk was added as is in another hunk (moved
+///   code).</summary>
+/// <param name="ARows">Aligned row list made by BuildRowsPaired.</param>
+/// <param name="AHunks">Hunks counted as changes: only the lines of rows in these are candidates (a hunk left out by
+///   ignoring blank lines is excluded if not passed).</param>
+/// <param name="AOld">Left comparison lines (keys after normalization by the ignore options): must be the same as used
+///   to build the rows.</param>
+/// <param name="ANew">Right comparison lines.</param>
+/// <returns>List of moved pairs (in left line order). A block is MOVE_MIN_LINES lines or more, its first and last
+///   lines are not blank (so blocks of only blank lines are excluded), and it is contiguous within one hunk on each
+///   side. A line belongs to only one pair: if the same block was added in two places, only the first one is paired.
+///   Deletion and addition within the same hunk (edit in place) is not a move.</returns>
 /// <remarks>
-///   비교용 줄이 정확히 같은 것만 본다(근사 일치 없음). 후보는 해시(사전)로 찾고, 한 줄에서 볼 후보는
-///   MOVE_MAX_CANDIDATES 개, 한 덩어리는 MOVE_MAX_LINES 줄까지다(더 길면 이어지는 짝으로 나뉜다). 한쪽의 변경 줄이
-///   MOVE_MAX_CHANGED_LINES 를 넘으면(사실상 통째 재작성) 찾지 않는다.
+///   Looks only at comparison lines that are exactly equal (no approximate match). Candidates are found by hash
+///   (dictionary); at most MOVE_MAX_CANDIDATES candidates are looked at per line, and a block is at most
+///   MOVE_MAX_LINES lines (a longer one is split into consecutive pairs). If the changed lines on one side exceed
+///   MOVE_MAX_CHANGED_LINES (effectively a complete rewrite), nothing is searched.
 /// </remarks>
 function DetectMovedBlocks(const ARows: TDiffRows; const AHunks: TDiffHunks;
   const AOld, ANew: TArray<string>): TDiffMoves;
 
-/// <summary>git diff 와 같은 통합 diff 텍스트 — <c>--- AOldName</c>, <c>+++ ANewName</c>, 헌크마다
-///   <c>@@ -a,b +c,d @@</c> 와 앞뒤 AContext 줄. 같으면 빈 문자열.</summary>
-/// <remarks>AHunkCount: 헌크 수(가까운 변경은 git 처럼 한 헌크로 합친다).</remarks>
+/// <summary>Unified diff text like git diff: <c>--- AOldName</c>, <c>+++ ANewName</c>, then per hunk
+///   <c>@@ -a,b +c,d @@</c> and AContext lines before and after. An empty string if equal.</summary>
+/// <remarks>AHunkCount: number of hunks (nearby changes are merged into one hunk like git).</remarks>
 function UnifiedDiff(const AOld, ANew: TArray<string>; const AOldName, ANewName: string; AContext: Integer;
   out AHunkCount: Integer): string;
 
 const
-  PAIR_SIMILARITY = 0.4;     // 이 이상 닮아야 한 줄의 수정으로 본다
+  PAIR_SIMILARITY = 0.4;     // at least this similar to count as a modification of one line
 
-  WORD_CHANGE_LIMIT = 0.5;   // 이 비율을 넘게 바뀌면 낱말 강조를 생략
+  WORD_CHANGE_LIMIT = 0.5;   // if more than this ratio changed, word highlighting is skipped
 
-  // 유사도 탐색은 D×I 번 LineSimilarity 를 부른다 — 헌크가 크면(예: 파일 전체 재작성)
-  // 값싼 위치 짝짓기로 떨어진다. 200×200 을 예로 든 상한(뷰어가 어차피 DiffWordRanges 로
-  // 한 줄 단위 낱말 강조를 다시 걸러 준다).
+  // The similarity search calls LineSimilarity D×I times: when a hunk is large (e.g. the whole file rewritten) it drops
+  // to cheap positional pairing. The limit, with 200×200 as the example (the viewer filters again per line with
+  // DiffWordRanges for word highlighting anyway).
   PAIR_MAX_PRODUCT = 40000;
 
-  // 두 줄 길이 합이 이보다 크면 DiffCharsRanges(공통 prefix/suffix 트림) 자체가 비싸다 —
-  // 유사도 탐색에서는 그 쌍을 닮지 않은 것(0)으로 본다.
+  // if the combined length of two lines is larger than this, DiffCharsRanges itself (common prefix/suffix trim) is
+  // expensive: the similarity search treats that pair as not similar (0).
   PAIR_MAX_LINE_LEN = 2000;
 
-  // Myers O(ND) 는 실제 편집 거리 D 에 비례해 메모리(트레이스)·시간이 는다. 완전히 다른
-  // 5000줄 재작성이면 D≈10000 이라 트레이스가 수백MB 로 는다 — 이 상한을 넘으면 최소
-  // 스크립트를 포기하고 통째 교체(유효하지만 최소는 아님)로 돌아간다.
+  // Myers O(ND) grows memory (trace) and time in proportion to the actual edit distance D. A completely different
+  // 5000-line rewrite gives D≈10000 and the trace grows to hundreds of MB: beyond this limit it gives up the minimal
+  // script and goes back to replacing the whole thing (valid but not minimal).
   MYERS_MAX_D = 2000;
 
-  // 옮겨진 코드 — VS Code 의 기준(3줄)을 따른다. 두 줄짜리는 `end;`·`}` 처럼 흔한 줄끼리 우연히 맞기 쉽다.
+  // moved code: follows VS Code's criterion (3 lines). Two-line ones easily match by chance among common lines like
+//   `end;` or `}`.
   MOVE_MIN_LINES = 3;
-  // 같은 줄이 여러 번 나오면(빈 줄 사이의 `end;` 등) 후보가 줄 수만큼 는다 — 줄마다 앞에서부터 이만큼만 본다.
+  // if the same line appears many times (`end;` between blank lines and so on) candidates grow with the line count:
+//   only this many from the start are looked at per line.
   MOVE_MAX_CANDIDATES = 16;
-  // 한 덩어리를 늘려 보는 상한 — 후보마다의 비교 비용을 묶는다. 더 긴 덩어리는 이어지는 짝 여럿이 된다.
+  // upper limit for trying to extend one block: bounds the comparison cost per candidate. A longer block becomes several
+//   consecutive pairs.
   MOVE_MAX_LINES = 1000;
-  // 한쪽 변경 줄이 이보다 많으면 통째 재작성이다 — 옮김을 가려 봐야 읽을 거리가 되지 않고 사전만 커진다.
+  // more changed lines on one side than this is a complete rewrite: sorting out moves gives nothing to read and only
+//   grows the dictionary.
   MOVE_MAX_CHANGED_LINES = 50000;
 
 implementation

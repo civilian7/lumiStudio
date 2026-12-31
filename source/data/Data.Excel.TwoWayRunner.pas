@@ -1,12 +1,13 @@
 ﻿/// <summary>
-///   Excel ↔ DB 양방향 머지 (elmTwoWay) 오케스트레이션.
-///   1) base 스냅샷 로드 (없으면 nil → 첫 머지로 간주)
-///   2) 현재 Excel 파일 읽기 → ExcelRows
-///   3) 현재 DB 테이블 SELECT → DbRows
-///   4) TExcelMerge.ComputeEntries 로 3-way 분류
-///   5) 호출자가 entries 받아 충돌 다이얼로그 표시 + 사용자가 고름
-///   6) Apply: TExcelMerge.ApplyToDB (DB 적용) + 새 base 저장
-///   Excel 측 write-back 은 Phase 2 (mrkDbAdded/Changed/Deleted 처리). 현재는 DB 변경만 적용.
+///   Orchestration of the Excel ↔ DB two-way merge (elmTwoWay).
+///   1) Load the base snapshot (nil if none -> treated as the first merge)
+///   2) Read the current Excel file -> ExcelRows
+///   3) SELECT the current DB table -> DbRows
+///   4) 3-way classification with TExcelMerge.ComputeEntries
+///   5) The caller takes the entries, shows the conflict dialog + the user chooses
+///   6) Apply: TExcelMerge.ApplyToDB (apply to DB) + save a new base
+///   Write-back to the Excel side is Phase 2 (mrkDbAdded/Changed/Deleted handling). For now only DB changes
+///   are applied.
 /// </summary>
 unit Data.Excel.TwoWayRunner;
 
@@ -24,7 +25,8 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>양방향 동기화 3-way 분석 결과. 시트·테이블 식별자, 추가·갱신·삭제·충돌 건수와 오류를 담는다.</summary>
+  /// <summary>Result of the two-way sync 3-way analysis. Holds the sheet and table identifiers, the counts of
+/// additions, updates, deletions and conflicts, and the error.</summary>
   TExcelTwoWayAnalysis = record
     SheetName: string;
     TableName: string;
@@ -37,29 +39,30 @@ type
     Inserts, Updates, Deletes, Conflicts: Integer;
     Error: string;
     /// <summary>
-    ///   분석 후 외부에서 dict 들 free — 호출자 책임.
+    ///   After analysis, the dicts are freed outside — the caller's responsibility.
     /// </summary>
     procedure FreeData;
   end;
 
-  /// <summary>엑셀 시트와 DB 테이블을 3-way 로 비교하는 실행기.</summary>
+  /// <summary>Runner that compares an Excel sheet and a DB table 3-way.</summary>
   TExcelTwoWayRunner = class
   public
     /// <summary>
-    ///   한 시트의 3-way diff 분석. base/excel/db 행 집합을 동시 보관 — 호출자가
-    ///   반환된 BaseRows/ExcelRows/DbRows 를 FreeData 로 해제해야 함.
+    ///   3-way diff analysis of one sheet. Keeps the base/excel/db row sets together — the caller must free the
+    ///   returned BaseRows/ExcelRows/DbRows with FreeData.
     /// </summary>
     class function Analyze(AProvider: IDatabaseProvider;
       const ALink: TExcelLink;
       const ASheet: TExcelLinkSheet): TExcelTwoWayAnalysis; static;
 
     /// <summary>
-    ///   해결된 entries 를 DB 에 적용 + 현재 Excel 행을 새 base 스냅샷으로 저장.
-    ///   DB 적용은 트랜잭션으로 보호 — 실패 시 예외를 전파하며 base 스냅샷은 저장하지 않는다.
+    ///   Applies the resolved entries to the DB + saves the current Excel rows as the new base snapshot.
+    ///   DB application is protected by a transaction — on failure the exception is propagated and the base
+    ///   snapshot is not saved.
     /// </summary>
     /// <param name="AExcelWriteBackFailed">
-    ///   Excel write-back 부분 실패 여부 — 호출자가
-    ///   사용자에게 경고할 수 있도록 노출. DB 적용 자체는 성공한 상태.
+    ///   Whether the Excel write-back partially failed — exposed so that the caller can warn the user.
+    ///   The DB application itself has succeeded.
     /// </param>
     class function Apply(AProvider: IDatabaseProvider;
       const ALink: TExcelLink;
@@ -69,9 +72,10 @@ type
       out AExcelWriteBackFailed: Boolean): Boolean; static;
 
     /// <summary>
-    ///   DB → Excel 방향 적용. mrkDbAdded(append) / mrkDbChanged(update cells) /
-    ///   'db'-resolved BothChanged(update cells). mrkDbDeleted 는 row shift 복잡성으로 skip.
-    ///   XLSX 만 지원 (CSV 등은 호출 무시). 호출자가 Excel 저장 후 새 base 스냅샷 갱신 권장.
+    ///   Applies the DB → Excel direction. mrkDbAdded (append) / mrkDbChanged (update cells) /
+    ///   'db'-resolved BothChanged (update cells). mrkDbDeleted is skipped because of the complexity of row
+    ///   shifting. XLSX only (calls for CSV etc. are ignored). The caller is advised to update the new base
+    ///   snapshot after saving Excel.
     /// </summary>
     class function ApplyToExcel(const ALink: TExcelLink;
       const ASheet: TExcelLinkSheet;

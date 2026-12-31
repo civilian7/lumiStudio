@@ -1,7 +1,7 @@
 ﻿/// <summary>
-///   공항·기차역 솔라리 보드식 split-flap 디스플레이 컨트롤. 문자가 실제 플랩처럼
-///   촤르륵 굴러가며 넘어가는 표시장치를 D2D 로 렌더링한다. 범용 텍스트/숫자 표시와
-///   내부 시계 모드(<see cref="AutoClock"/>)를 지원하며, 색은 테마 토큰으로 폴백한다.
+///   Split-flap display control in the style of the Solari boards in airports and train stations. Renders with D2D a
+///   display whose characters roll over like real flaps. Supports general text and number display and an internal
+///   clock mode (<see cref="AutoClock"/>), and colors fall back to theme tokens.
 /// </summary>
 unit Vcl.FlapDisplay;
 
@@ -11,7 +11,7 @@ interface
 uses
   System.UITypes,
   System.Classes,
-  Winapi.Messages,  { TMessage · CM_TEXTCHANGED — 표시 글자 갱신 훅 }
+  Winapi.Messages,  { TMessage, CM_TEXTCHANGED - hook for updating the displayed text }
   Vcl.WinControls,
   Vcl.ExtCtrls,
   Vcl.Controls,
@@ -22,7 +22,7 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>한 타일을 그릴 때 필요한 스케일된(물리px) 치수와 해석된 색을 담는 값 레코드.</summary>
+  /// <summary>Value record holding the scaled (physical px) sizes and resolved colors needed to draw one tile.</summary>
   TFlapMetrics = record
     TileW: Integer;
     TileH: Integer;
@@ -42,8 +42,8 @@ type
   TFlapDisplay = class;
 
   /// <summary>
-  ///   타일 색 그룹 프로퍼티. 값은 소유 디스플레이의 F필드/사설 세터에 위임한다.
-  ///   모두 clNone 이면 각 색은 고정 다크 보드 톤(또는 테마)으로 폴백된다.
+  ///   Tile color group property. Values are delegated to the owning display's F fields and private setters.
+  ///   If all are clNone, each color falls back to the fixed dark board tone (or the theme).
   /// </summary>
   TFlapColors = class(TProperty)
   private
@@ -59,28 +59,28 @@ type
     procedure SetPanelTop(const AValue: TColor);
     procedure SetSeam(const AValue: TColor);
   public
-    /// <summary>소유 디스플레이를 받아 생성한다. 색 값은 디스플레이 필드에 위임한다.</summary>
+    /// <summary>Created from the owning display. Color values are delegated to the display's fields.</summary>
     constructor Create(ADisplay: TFlapDisplay); reintroduce;
   published
-    /// <summary>하단 그림자(엣지) 오버레이 색. clNone 이면 검정으로 반투명 렌더링된다.</summary>
+    /// <summary>Color of the bottom shadow (edge) overlay. clNone renders translucent black.</summary>
     property Edge: TColor read GetEdge write SetEdge default clNone;
 
-    /// <summary>글리프(숫자/문자) 색. clNone 이면 테마 text 토큰을 사용한다.</summary>
+    /// <summary>Glyph (digit and character) color. clNone uses the theme text token.</summary>
     property Glyph: TColor read GetGlyph write SetGlyph default clNone;
 
-    /// <summary>타일 아래쪽 절반 패널 색. clNone 이면 테마 bg.secondary 토큰을 사용한다.</summary>
+    /// <summary>Color of the lower half panel of a tile. clNone uses the theme bg.secondary token.</summary>
     property PanelBottom: TColor read GetPanelBottom write SetPanelBottom default clNone;
 
-    /// <summary>타일 위쪽 절반 패널 색. clNone 이면 테마 bg.tertiary 토큰을 사용한다.</summary>
+    /// <summary>Color of the upper half panel of a tile. clNone uses the theme bg.tertiary token.</summary>
     property PanelTop: TColor read GetPanelTop write SetPanelTop default clNone;
 
-    /// <summary>가운데 분리선(seam) 색. clNone 이면 테마 border.strong 토큰을 사용한다.</summary>
+    /// <summary>Color of the middle split line (seam). clNone uses the theme border.strong token.</summary>
     property Seam: TColor read GetSeam write SetSeam default clNone;
   end;
 
   /// <summary>
-  ///   타일 치수 그룹 프로퍼티(96DPI 기준 논리 px). 값은 소유 디스플레이의 F필드/사설
-  ///   세터에 위임한다.
+  ///   Tile size group property (logical px at 96 DPI). Values are delegated to the owning display's F fields and
+  ///   private setters.
   /// </summary>
   TFlapTiles = class(TProperty)
   private
@@ -92,23 +92,25 @@ type
     procedure SetHeight(const AValue: Integer);
     procedure SetWidth(const AValue: Integer);
   public
-    /// <summary>소유 디스플레이를 받아 생성한다. 치수 값은 디스플레이 필드에 위임한다.</summary>
+    /// <summary>Created from the owning display. Size values are delegated to the display's fields.</summary>
     constructor Create(ADisplay: TFlapDisplay); reintroduce;
   published
-    /// <summary>타일 사이 간격(96DPI 기준 논리 px).</summary>
+    /// <summary>Gap between tiles (logical px at 96 DPI).</summary>
     property Gap: Integer read GetGap write SetGap default 3;
 
-    /// <summary>타일 세로 종횡비 기준 높이(96DPI 기준 논리 px). 실제 렌더는 크기-구동으로 맞춰진다.</summary>
+    /// <summary>Reference height for the tile aspect ratio (logical px at 96 DPI). Actual rendering is fitted to the
+/// size.</summary>
     property Height: Integer read GetHeight write SetHeight default 40;
 
-    /// <summary>타일 가로 종횡비 기준 너비(96DPI 기준 논리 px). 실제 렌더는 크기-구동으로 맞춰진다.</summary>
+    /// <summary>Reference width for the tile aspect ratio (logical px at 96 DPI). Actual rendering is fitted to the
+/// size.</summary>
     property Width: Integer read GetWidth write SetWidth default 26;
   end;
 
   /// <summary>
-  ///   split-flap(솔라리 보드) 디스플레이. <see cref="Text"/> 를 바꾸면 타일별 목표 문자로
-  ///   플립 애니메이션이 진행된다. <see cref="Rolling"/> 이 True 면 <see cref="FlapSet"/>
-  ///   시퀀스를 따라 중간 문자를 연속으로 굴려 넘긴다.
+  ///   Split-flap (Solari board) display. Changing <see cref="Text"/> runs a flip animation toward the target
+  ///   character of each tile. If <see cref="Rolling"/> is True it rolls through the intermediate characters along the
+  ///   <see cref="FlapSet"/> sequence.
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
   TFlapDisplay = class(TCustomControl, IAccessibleControl)
@@ -135,7 +137,7 @@ type
     FTiles: TFlapTiles;
     FTimeFormat: string;
     FTimer: TTimer;
-    { UIA 값 변경 통지의 직전 값 — 같은 값을 되풀이해 보내지 않기 위한 기준선. }
+    { Previous value for the UIA value change notification: the baseline for not sending the same value again. }
     FUIAValueLast: string;
 
     FOnFlipDone: TNotifyEvent;
@@ -200,34 +202,37 @@ type
     function  UIAExpanded: Boolean;
     procedure UIAExpandSelf(const AExpand: Boolean);
   published
-    /// <summary>True 면 내부 타이머로 현재 시각을 <see cref="TimeFormat"/> 서식으로 표시한다.</summary>
+    /// <summary>If True, an internal timer shows the current time in the <see cref="TimeFormat"/> format.</summary>
     property AutoClock: Boolean read FAutoClock write SetAutoClock default False;
 
-    /// <summary>타일(자리) 수. 0 이면 <see cref="Text"/> 길이에 맞춰 자동. 시계 모드에선 무시된다.</summary>
+    /// <summary>Number of tiles (positions). 0 fits the <see cref="Text"/> length automatically. Ignored in clock
+/// mode.</summary>
     property Digits: Integer read FDigits write SetDigits default 0;
 
-    /// <summary>타일 색 그룹(Edge/Glyph/PanelBottom/PanelTop/Seam). 각 색은 clNone 이면 폴백된다.</summary>
+    /// <summary>Tile color group (Edge/Glyph/PanelBottom/PanelTop/Seam). Each color falls back if clNone.</summary>
     property Colors: TFlapColors read FColors;
 
-    /// <summary>롤링 시 굴러갈 문자 순서. 현재→목표 문자를 이 시퀀스를 따라 캐스케이드한다.</summary>
+    /// <summary>Order of characters to roll through. The cascade goes from the current to the target character along
+/// this sequence.</summary>
     property FlapSet: string read FFlapSet write SetFlapSet stored IsFlapSetStored;
 
-    /// <summary>플랩 한 장이 넘어가는 데 걸리는 시간(밀리초).</summary>
+    /// <summary>Time for one flap to turn over (milliseconds).</summary>
     property FlipDurationMs: Integer read FFlipDurationMs write SetFlipDurationMs default 110;
 
-    /// <summary>True 면 목표까지 중간 문자를 연속 플립(캐스케이드), False 면 1회 직접 플립.</summary>
+    /// <summary>If True, flips through the intermediate characters to the target (cascade); if False, one direct
+/// flip.</summary>
     property Rolling: Boolean read FRolling write SetRolling default True;
 
-    /// <summary>표시 문자열. 변경 시 타일별 목표를 설정하고 플립 애니메이션을 시작한다.</summary>
+    /// <summary>Displayed string. On change, sets the target of each tile and starts the flip animation.</summary>
     property Text;
 
-    /// <summary>타일 치수 그룹(Gap/Height/Width, 96DPI 기준 논리 px).</summary>
+    /// <summary>Tile size group (Gap/Height/Width, logical px at 96 DPI).</summary>
     property Tiles: TFlapTiles read FTiles;
 
-    /// <summary>시계 모드 시각 서식(<see cref="AutoClock"/>). 기본 'hh:nn:ss'.</summary>
+    /// <summary>Time format of clock mode (<see cref="AutoClock"/>). Default 'hh:nn:ss'.</summary>
     property TimeFormat: string read FTimeFormat write SetTimeFormat stored IsTimeFormatStored;
 
-    /// <summary>모든 타일이 목표에 정착(플립 완료)했을 때 발생한다.</summary>
+    /// <summary>Raised when all tiles have settled on their targets (flip finished).</summary>
     property OnFlipDone: TNotifyEvent read FOnFlipDone write FOnFlipDone;
 
     property Align;

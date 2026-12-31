@@ -1,10 +1,12 @@
 ﻿/// <summary>
-///   다른 도구의 파일을 lumi-api 로 — Postman 컬렉션(v2.0·v2.1)과 환경, OpenAPI 3(JSON·YAML), lumi-api 자신.
+///   Other tools' files to lumi-api — Postman collections (v2.0, v2.1) and environments, OpenAPI 3 (JSON, YAML),
+///   lumi-api itself.
 /// </summary>
 /// <remarks>
-///   <para>옮기지 못한 것(스크립트, 모르는 인증)은 버리지 않고 <c>Warnings</c> 에 적는다.</para>
-///   <para>비밀로 표시됐거나 이름이 비밀처럼 보이는 변수는 비밀 변수가 된다 — 가져온 파일의 토큰이 공유 파일에 적히지
-///   않게.</para>
+///   <para>What could not be moved (scripts, unknown authentication) is not discarded but written to
+///   <c>Warnings</c>.</para>
+///   <para>Variables marked secret or whose names look secret become secret variables — so that tokens of the
+///   imported file are not written into the shared file.</para>
 /// </remarks>
 unit Net.ApiClient.Import;
 
@@ -15,21 +17,21 @@ uses
   Net.ApiClient.Model;
 
 type
-  /// <summary>가져온 것.</summary>
+  /// <summary>What was imported.</summary>
   TApiImported = record
-    /// <summary>컬렉션. 환경 파일이었으면 nil. 부르는 쪽이 해제한다.</summary>
+    /// <summary>Collection. nil if it was an environment file. The caller frees it.</summary>
     Collection: TApiCollection;
-    /// <summary>환경 파일이었을 때의 이름과 변수.</summary>
+    /// <summary>Name and variables when it was an environment file.</summary>
     EnvironmentName: string;
     Environment: TApiKeyValues;
     Warnings: TArray<string>;
   end;
 
-  /// <summary>아는 형식이 아님.</summary>
+  /// <summary>Not a known format.</summary>
   EApiImport = class(Exception);
 
-/// <summary>글의 형식을 알아보고 읽는다.</summary>
-/// <param name="AName">파일에 이름이 없을 때 쓸 이름.</param>
+/// <summary>Recognizes the format of the text and reads it.</summary>
+/// <param name="AName">Name to use when the file has no name.</param>
 function ApiImport(const AText: string; const AName: string = ''): TApiImported;
 
 function ApiImportFile(const AFileName: string): TApiImported;

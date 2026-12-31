@@ -1,13 +1,13 @@
 ﻿/// <summary>
-///   XLSX 파일 읽기 — <c>Data.Excel.Xlsx.Api</c> 를 감싼 시트 단위 리더.
+///   XLSX file reading — a per-sheet reader that wraps <c>Data.Excel.Xlsx.Api</c>.
 /// </summary>
 /// <remarks>
-///   내보내기(<c>Data.Export.Xlsx</c>)와 짝이다. 핸들 API 를 소비자가 직접 부르면
-///   1-based 좌표·버퍼 크기 협상·핸들 수명을 저마다 다시 짜게 되므로 여기 한 벌만 둔다.
+///   The counterpart of export (<c>Data.Export.Xlsx</c>). If consumers called the handle API directly, each
+///   would rewrite 1-based coordinates, buffer size negotiation and handle lifetime, so there is one copy here.
 ///
-///   <para>주의: <b>FBExport 가 아니라 FBXlsx 에 있는 이유</b>: 그리드
-///   (FBControls)와 DB 적재(FBDatabase)가 <b>둘 다</b> 이것을 쓰는데, FBDatabase 는 얇은
-///   패키지다. FBExport 에 두면 그 얇은 패키지에 내보내기 전체를 물려야 한다.</para>
+///   <para>Warning: why it is in FBXlsx and not FBExport: both the grid
+///   (FBControls) and DB loading (FBDatabase) use it, and FBDatabase is a thin
+///   package. Putting it in FBExport would make that thin package require the whole export code.</para>
 /// </remarks>
 unit Data.Excel.Import.Xlsx;
 
@@ -27,58 +27,60 @@ resourcestring
   SXlsxTooManyCells = 'xlsx 시트가 너무 큽니다 — %d행 × %d열은 한 번에 읽을 수 있는 한도를 넘습니다';
 
 type
-  /// <summary>xlsx 읽기 중의 오류.</summary>
+  /// <summary>An error while reading xlsx.</summary>
   EXlsxImportError = class(Exception);
 
-  /// <summary>병합된 칸 하나. 좌표는 <b>0-based</b>(엑셀의 1-based 가 아니다).</summary>
+  /// <summary>One merged cell. Coordinates are 0-based (not Excel's 1-based).</summary>
   TXlsxMergeInfo = record
     Row: Integer;
     Col: Integer;
-    /// <summary>합쳐진 행 수. 1 이상.</summary>
+    /// <summary>Number of merged rows. 1 or more.</summary>
     RowSpan: Integer;
-    /// <summary>합쳐진 열 수. 1 이상.</summary>
+    /// <summary>Number of merged columns. 1 or more.</summary>
     ColSpan: Integer;
   end;
 
-  /// <summary>시트 하나를 통째로 읽어 온 결과.</summary>
+  /// <summary>The result of reading one whole sheet.</summary>
   /// <remarks>
-  ///   주의: 값은 <b>전부 문자열</b>이다. 셀 종류(숫자·날짜)는 엑셀 쪽 서식이지 값 자체가 아니고,
-  ///   받는 쪽(그리드·DB)이 저마다 다르게 해석하므로 여기서 타입을 정하지 않는다.
-  ///   날짜만은 예외로 <c>TDateTime</c> 을 지역 서식 문자열로 푼다 — 직렬 숫자를 그대로 내면
-  ///   사람이 읽을 수 없기 때문이다.
+  ///   Warning: values are all strings. The cell kind (number, date) is Excel formatting, not the value
+  ///   itself, and receivers (grid, DB) each interpret it differently, so no type is decided here.
+  ///   Dates are the only exception: <c>TDateTime</c> is turned into a locale-formatted string — the serial
+  ///   number as is would be unreadable to people.
   /// </remarks>
   TXlsxSheetData = record
     Name: string;
     RowCount: Integer;
     ColCount: Integer;
-    /// <summary><c>[행][열]</c>, 0-based.</summary>
+    /// <summary><c>[row][column]</c>, 0-based.</summary>
     Cells: TArray<TArray<string>>;
     Merges: TArray<TXlsxMergeInfo>;
 
-    /// <summary>범위를 벗어나면 예외 대신 빈 문자열을 준다.</summary>
+    /// <summary>Out of range gives an empty string instead of an exception.</summary>
     function Cell(ARow, ACol: Integer): string;
   end;
 
-  /// <summary>xlsx 읽기 진입점(클래스 메서드).</summary>
+  /// <summary>Entry point for reading xlsx (class methods).</summary>
   TXlsxImport = class
   strict private
     class function CellText(ASheet: Pointer; ARow, ACol: Integer): string; static;
     class function HandleText(AProc: TFunc<PWideChar, Integer, Integer>): string; static;
     class function OpenBook(const AFileName: string): Pointer; static;
   public
-    /// <summary>워크북의 시트 이름을 순서대로 돌려줍니다.</summary>
-    /// <exception cref="EXlsxImportError">파일이 없거나 열 수 없을 때.</exception>
+    /// <summary>Returns the sheet names of the workbook in order.</summary>
+    /// <exception cref="EXlsxImportError">When the file does not exist or cannot be opened.</exception>
     class function SheetNames(const AFileName: string): TArray<string>;
-    /// <summary>인덱스로 시트 하나를 읽습니다(0 = 첫 시트).</summary>
-    /// <exception cref="EXlsxImportError">파일·시트를 열 수 없거나 시트가 한도를 넘을 때.</exception>
+    /// <summary>Reads one sheet by index (0 = first sheet).</summary>
+    /// <exception cref="EXlsxImportError">When the file or sheet cannot be opened, or the sheet exceeds the
+    /// limit.</exception>
     class function ReadSheet(const AFileName: string; ASheetIndex: Integer = 0): TXlsxSheetData; overload;
-    /// <summary>이름으로 시트 하나를 읽습니다.</summary>
-    /// <exception cref="EXlsxImportError">파일·시트를 열 수 없거나 시트가 한도를 넘을 때.</exception>
+    /// <summary>Reads one sheet by name.</summary>
+    /// <exception cref="EXlsxImportError">When the file or sheet cannot be opened, or the sheet exceeds the
+    /// limit.</exception>
     class function ReadSheet(const AFileName, ASheetName: string): TXlsxSheetData; overload;
   end;
 
 const
-  /// <summary>한 번에 읽을 셀 수의 한도 — 넘으면 조용히 메모리를 삼키는 대신 실패한다.</summary>
+  /// <summary>Limit of cells read at once — beyond it, reading fails instead of silently eating memory.</summary>
   XLSX_MAX_CELLS = 4 * 1000 * 1000;
 
 implementation

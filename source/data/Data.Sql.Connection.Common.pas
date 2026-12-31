@@ -1,8 +1,8 @@
 ﻿/// <summary>
-///   IDatabaseConnection 구현체 공통 헬퍼.
-///   4개 DB Connection(MySQL/PostgreSQL/Oracle/ODBC) 에서 동일한 패턴으로
-///   반복되던 로직을 추출. 각 Connection 은 이 헬퍼를 호출하여 중복 제거.
-///   (SQLite 는 ExecuteMulti 전용 유틸을 사용하므로 제외.)
+///   Common helpers of IDatabaseConnection implementations.
+///   Extracts the logic that was repeated in the same pattern in 4 DB Connections (MySQL/PostgreSQL/Oracle/
+///   ODBC). Each Connection calls these helpers to remove duplication.
+///   (SQLite is excluded because it uses the ExecuteMulti-only utility.)
 /// </summary>
 unit Data.Sql.Connection.Common;
 
@@ -24,142 +24,159 @@ resourcestring
   SBlobPartWrong = 'BLOB 에서 %d 바이트를 읽어야 하는데 %d 바이트가 왔습니다: %s';
 
 type
-  /// <summary>DB 연결 구현체에서 공통으로 쓰는 다중 SQL 실행, 파라미터 치환·바인딩, SAVEPOINT 이름 검증, DDL 판별, 결과 셀 디코딩을 제공한다.</summary>
+  /// <summary>Provides what DB connection implementations share: multi-SQL execution, parameter substitution and
+/// binding, SAVEPOINT name validation, DDL detection and result cell decoding.</summary>
   TConnectionCommon = class
   public
     /// <summary>
-    ///   세미콜론 분리 다중 SQL을 순차 실행하여 결과 배열 반환.
-    ///   실패 시 중단. AConnection 의 QueryResult 를 내부에서 호출.
+    ///   Executes semicolon-separated multiple SQL statements in order and returns the array of results.
+    ///   Stops on failure. Calls AConnection's QueryResult internally.
     /// </summary>
     class function QueryMultiResult(const AConn: IDatabaseConnection; const ASQL: string): TArray<TQueryResult>; static;
 
     /// <summary>
-    ///   :name → ? 치환. 단순 string.Replace 와 달리 식별자 경계를 인식하므로
-    ///   'http://example.com:name' 같은 SQL 리터럴 안의 :name 은 건드리지 않는다.
-    ///   문자열 리터럴 (' 또는 ") 안은 스킵, 라인 주석/블록 주석도 스킵.
+    ///   Substitutes :name → ?. Unlike a plain string.Replace, it recognizes identifier boundaries, so the :name
+    ///   inside an SQL literal such as 'http://example.com:name' is not touched.
+    ///   The insides of string literals (' or ") are skipped, as are line comments and block comments.
     /// </summary>
     class function ReplaceNamedParams(const ASQL: string; const AParams: TArray<TParamValue>): string; overload; static;
     /// <summary>
-    ///   위와 동일하나 placeholder 가 ParamIndex(1-base) 에 따라 동적.
-    ///   PG `$1`, Oracle `:1` 등.
+    ///   Same as above but the placeholder is dynamic according to ParamIndex (1-based).
+    ///   PG `$1`, Oracle `:1`, etc.
     /// </summary>
     class function ReplaceNamedParams(const ASQL: string; const AParams: TArray<TParamValue>; const APlaceholder: TFunc<Integer, string>;
       ABracketNames: Boolean = False): string; overload; static;
     /// <summary>
-    ///   `?` positional placeholder 전용. `?` 는 인덱스가 없으므로 바인딩 순서가
-    ///   SQL 출현 순서와 정확히 일치해야 한다. AOrdered 에 SQL 에 나타난 순서대로
-    ///   (중복/미사용 반영) 파라미터를 채워 반환하므로, 호출 측은 AOrdered 를 1:1 바인딩한다.
-    ///   ABracketNames 면 [ ] 를 SQL Server 의 이름으로 보고 건너뛴다(PostgreSQL 에서는 배열 첨자다).
+    ///   For the `?` positional placeholder only. `?` has no index, so the binding order must match the order of
+    ///   appearance in the SQL exactly. AOrdered is returned filled with parameters in the order they appear in
+    ///   the SQL (duplicates/unused reflected), so the caller binds AOrdered 1:1.
+    ///   With ABracketNames, [ ] is treated as a SQL Server name and skipped (in PostgreSQL it is an array
+    ///   subscript).
     /// </summary>
     class function ReplaceNamedParams(const ASQL: string; const AParams: TArray<TParamValue>; out AOrdered: TArray<TParamValue>;
       ABracketNames: Boolean = False): string; overload; static;
     /// <summary>
-    ///   SAVEPOINT 이름 안전 인용 — [A-Za-z0-9_] 만 허용. 다른 문자는 거부 (예외).
-    ///   SAVEPOINT 표준 식별자는 dialect 별 예약어 회피를 위해 그대로 노출.
+    ///   Safe quoting of a SAVEPOINT name — only [A-Za-z0-9_] is allowed. Other characters are refused
+    ///   (exception). The standard SAVEPOINT identifier is exposed as is to avoid per-dialect reserved words.
     /// </summary>
     class function QuoteSavepointName(const AName: string): string; static;
-    /// <summary>값 하나를 묻는 문(QueryInt, QueryStr)이 실패했음을 알립니다.</summary>
-    /// <remarks>전에는 0 이나 빈 문자열을 돌려줘, 표가 없거나 문법이 틀려도 <c>count(*)</c> 가 0 으로 보였습니다.</remarks>
-    /// <exception cref="EDatabaseError">항상.</exception>
+    /// <summary>Reports that a statement asking for one value (QueryInt, QueryStr) failed.</summary>
+    /// <remarks>Previously it returned 0 or an empty string, so <c>count(*)</c> looked like 0 even if the table was
+    /// missing or the syntax was wrong.</remarks>
+    /// <exception cref="EDatabaseError">Always.</exception>
     class procedure QueryFailed(const AMessage, ASQL: string); static;
     /// <summary>
-    ///   BLOB 을 다시 읽을 행의 식별 값(<c>TSqlBlobData.RowKey</c>)이 이 서버의 꼴이 아닐 때 예외를 냅니다. 아무 행도 찾지 않는
-    ///   조건으로 바꿔 보내면 BLOB 이 비어 있는 것과 구별되지 않습니다.
+    ///   Raises when the identifying value of the row for rereading a BLOB (<c>TSqlBlobData.RowKey</c>) is not in
+    ///   this server's form. Changing it to a condition that finds no row would be indistinguishable from an
+    ///   empty BLOB.
     /// </summary>
     class procedure UnknownRowKey(const ARowKey: string); static;
-    /// <summary>BLOB 을 다시 읽는 조회가 그 행 하나를 찾았는지 봅니다. 없어진 행은 BLOB 이 비어 있는 것과 다릅니다.</summary>
-    /// <exception cref="EDatabaseError">조회가 실패했거나, 맞는 행이 하나가 아닐 때.</exception>
+    /// <summary>Checks that the query rereading a BLOB found that one row. A row that is gone differs from an empty
+/// BLOB.</summary>
+    /// <exception cref="EDatabaseError">When the query failed or the number of matching rows is not
+    /// one.</exception>
     class procedure CheckBlobRow(AResult: TQueryResult; const ARowKey, ASQL: string); static;
     /// <summary>
-    ///   읽은 조각의 길이가 BLOB 의 크기와 맞는지 봅니다. 끝이 아닌데 비었거나 모자란 조각을 그대로 주면 받은 쪽은 그것을
-    ///   끝으로 압니다.
+    ///   Checks that the length of the chunk read agrees with the size of the BLOB. Passing on a chunk that is
+    ///   empty or short when it is not the end makes the receiver take it as the end.
     /// </summary>
-    /// <param name="AReceived">받은 바이트 수.</param>
-    /// <param name="ATotal">같은 문장에서 본 BLOB 의 크기.</param>
-    /// <param name="ASize">청한 바이트 수. 음수면 끝까지.</param>
-    /// <exception cref="EDatabaseError">길이가 다를 때.</exception>
+    /// <param name="AReceived">Number of bytes received.</param>
+    /// <param name="ATotal">Size of the BLOB seen in the same statement.</param>
+    /// <param name="ASize">Number of bytes requested. Negative means to the end.</param>
+    /// <exception cref="EDatabaseError">When the length differs.</exception>
     class procedure CheckBlobPart(AReceived, ATotal, AOffset, ASize: Int64; const ARowKey: string); static;
-    /// <summary>BLOB 의 조각과 전체 크기를 두 열로 물은 조회에서 조각을 꺼냅니다. NULL 이면 nil.</summary>
-    /// <param name="AIsBlob">그 열이 바이트의 열인지. 아니면 NULL 이어도 예외입니다.</param>
+    /// <summary>Takes the chunk out of a query that asked for the BLOB chunk and the total size as two columns. nil if
+/// NULL.</summary>
+    /// <param name="AIsBlob">Whether the column is a column of bytes. If not, it raises even if NULL.</param>
     /// <exception cref="EDatabaseError">
-    ///   조회가 실패했거나, 행이 하나가 아니거나, BLOB 열이 아니거나, 조각의 길이가 크기와 맞지 않을 때.
+    ///   When the query failed, there is not exactly one row, it is not a BLOB column, or the chunk length does not
+    ///   agree with the size.
     /// </exception>
     class function PartOfBlob(AResult: TQueryResult; const AColumn, ARowKey, ASQL: string; AOffset, ASize: Int64;
       AIsBlob: Boolean): TBytes; static;
-    /// <summary>ReadBlobChunk 를 글이나 수의 열에 불렀음을 알립니다. 글은 바이트가 아니라 글자로 세어 나누므로 조각이 맞지 않습니다.</summary>
-    /// <exception cref="EDatabaseError">항상.</exception>
+    /// <summary>Reports that ReadBlobChunk was called on a text or numeric column. Text is divided counting
+/// characters, not bytes, so the chunks do not fit.</summary>
+    /// <exception cref="EDatabaseError">Always.</exception>
     class procedure NotBlobColumn(const AColumn: string); static;
-    /// <summary>실패해도 되는 물음의 답을 읽습니다. 실패는 로그에 적고 AValue 는 빈 문자열입니다.</summary>
-    /// <param name="AValue">첫 행의 첫 열. 행이 없거나 NULL 이어도 빈 문자열이고, 이때 결과는 True 입니다.</param>
-    /// <returns>문장이 성공했는지.</returns>
+    /// <summary>Reads the answer of a question that is allowed to fail. The failure is logged and AValue is an empty
+/// string.</summary>
+    /// <param name="AValue">First column of the first row. Also an empty string if there is no row or it is NULL,
+    /// and then the result is True.</param>
+    /// <returns>Whether the statement succeeded.</returns>
     /// <remarks>
-    ///   서버 정보 화면처럼 한 칸이 비어도 되는 곳에만 씁니다. 나머지는 <c>QueryStr</c> 이 예외로 알립니다.
-    ///   주의: 트랜잭션 안에서 쓰지 마세요. PostgreSQL 은 실패한 문장 하나가 트랜잭션을 깹니다.
+    ///   Use only where one cell may be empty, such as a server information screen. For the rest,
+    ///   <c>QueryStr</c> reports with an exception.
+    ///   Warning: do not use inside a transaction. In PostgreSQL one failed statement breaks the transaction.
     /// </remarks>
     class function TryQueryStr(const AConn: IDatabaseConnection; const ASQL: string; out AValue: string): Boolean; static;
     /// <summary>
-    ///   실패해도 그 문장만 빠지고 트랜잭션의 나머지는 남게 실행한다. 실패를 삼키고 계속하는 코드에서 쓴다.
-    ///   PostgreSQL 은 문장 하나의 실패가 트랜잭션 전체를 깨므로 저장점을 같은 왕복에 실어 보낸다.
-    ///   나머지 서버는 실패한 문장만 스스로 빠진다(트랜잭션을 통째로 되돌린 경우는 Commit 이 예외로 알린다).
+    ///   Executes so that even if it fails only that statement drops out and the rest of the transaction remains.
+    ///   Used by code that swallows the failure and continues.
+    ///   In PostgreSQL the failure of one statement breaks the whole transaction, so a savepoint is sent in the
+    ///   same round trip.
+    ///   On other servers only the failed statement drops out by itself (when the whole transaction was rolled
+    ///   back, Commit reports it with an exception).
     /// </summary>
-    /// <param name="AInTransaction">트랜잭션이 열려 있는지. False 면 그대로 실행한다.</param>
-    /// <exception cref="Exception">문장이 실패하면 그 문장의 오류.</exception>
+    /// <param name="AInTransaction">Whether a transaction is open. If False, executes as is.</param>
+    /// <exception cref="Exception">The statement's error if the statement fails.</exception>
     class procedure ExecuteApart(const AConn: IDatabaseConnection; const ADialect: ISQLDialect; const ASQL: string;
       AInTransaction: Boolean); static;
     /// <summary>
-    ///   SQL 본문이 DDL(스키마 변경) 인지 판정. 주석/문자열 리터럴 스킵 후
-    ///   첫 토큰이 CREATE/DROP/ALTER/RENAME/TRUNCATE 면 True.
+    ///   Determines whether the SQL body is DDL (schema change). After skipping comments and string literals, True
+    ///   if the first token is CREATE/DROP/ALTER/RENAME/TRUNCATE.
     /// </summary>
     class function IsDDLStatement(const ASQL: string): Boolean; static;
-    /// <summary>결과 열의 <c>HasDecimals</c> 와 <c>Decimals</c> 를 드라이버 DLL 에 물어 채웁니다.</summary>
-    /// <param name="AEntry">DLL 의 함수 이름. 이 함수가 없는 예전 DLL 이면 자리를 모르는 열로 둡니다.</param>
+    /// <summary>Asks the driver DLL and fills <c>HasDecimals</c> and <c>Decimals</c> of the result columns.</summary>
+    /// <param name="AEntry">Function name in the DLL. With an old DLL lacking this function, columns are left as
+    /// having unknown places.</param>
     class procedure ReadDecimals(const ADll, AEntry: string; AStatement: Pointer; AIndex: Integer; var AColumn: TResultColumn); static;
-    /// <summary>결과 열의 <c>RoundedDigits</c> 와 <c>Precision</c> 을 채웁니다. <c>ReadDecimals</c> 는 이것도 부릅니다.</summary>
-    /// <param name="AEntry">DLL 의 함수 이름. 이 함수가 없는 DLL 이면 0 입니다.</param>
+    /// <summary>Fills <c>RoundedDigits</c> and <c>Precision</c> of the result columns. <c>ReadDecimals</c> calls this
+/// too.</summary>
+    /// <param name="AEntry">Function name in the DLL. 0 with a DLL lacking this function.</param>
     class procedure ReadRoundedDigits(const ADll, AEntry: string; AStatement: Pointer; AIndex: Integer; var AColumn: TResultColumn); static;
 
     /// <summary>
-    ///   서버 엔진(PG/MySQL/ODBC/Oracle)의 행 페치에서 단일 셀을 디코딩합니다.
-    ///   호출자는 이미 (isNull, isBlob, blobPtr, blobSize, text) 를 엔진 API 로
-    ///   읽어 둔 상태로 넘긴다 — 엔진별 SCxx_BLOB 상수 차이는 AIsBlob 불리언으로 흡수.
-    ///   동작: NULL → NULL_MARKER, BLOB → '(BLOB n)' 셀 + TSqlBlobData 등록
-    ///   (BLOB_EAGER_LIMIT 이하만 Data 복사), 그 외 → 텍스트.
-    ///   비페이징 경로는 ASourceTable/ASourceColumn/ARowKey 를 채워 lazy 조회를
-    ///   가능하게 하고, 페이징 커서 경로는 rowid 메타가 없어 셋 다 비운다 — 기본값이
-    ///   빈 문자열이라 페이징 호출자는 인자를 생략하면 된다.
+    ///   Decodes a single cell in the row fetch of server engines (PG/MySQL/ODBC/Oracle).
+    ///   The caller passes (isNull, isBlob, blobPtr, blobSize, text) already read with the engine API — the
+    ///   differences of the per-engine SCxx_BLOB constants are absorbed by the AIsBlob boolean.
+    ///   Behavior: NULL → NULL_MARKER, BLOB → '(BLOB n)' cell + TSqlBlobData registered (Data copied only up to
+    ///   BLOB_EAGER_LIMIT), otherwise → text.
+    ///   The non-paging path fills ASourceTable/ASourceColumn/ARowKey to enable lazy reading, and the paging
+    ///   cursor path has no rowid metadata and leaves all three empty — the default is an empty string, so
+    ///   paging callers just omit the arguments.
     /// </summary>
     /// <param name="AResult">
-    ///   셀이 속한 결과 — BlobList 추가와 Rows.Count(=행 인덱스) 참조
+    ///   The result the cell belongs to — for adding to BlobList and reading Rows.Count (=row index)
     /// </param>
     /// <param name="ACell">
-    ///   디코딩 결과를 받을 셀 문자열 (var)
+    ///   Cell string that receives the decoded result (var)
     /// </param>
     /// <param name="AColIndex">
-    ///   현재 컬럼 인덱스
+    ///   Current column index
     /// </param>
     /// <param name="AIsNull">
-    ///   셀이 NULL 인지
+    ///   Whether the cell is NULL
     /// </param>
     /// <param name="AIsBlob">
-    ///   셀이 BLOB 타입인지 (엔진 SCxx_BLOB 비교 결과)
+    ///   Whether the cell is of BLOB type (result of comparing with the engine's SCxx_BLOB)
     /// </param>
     /// <param name="ABlobPtr">
-    ///   BLOB 데이터 포인터 (AIsBlob 시)
+    ///   BLOB data pointer (when AIsBlob)
     /// </param>
     /// <param name="ABlobSize">
-    ///   BLOB 바이트 수 (AIsBlob 시)
+    ///   BLOB byte count (when AIsBlob)
     /// </param>
     /// <param name="ATextPtr">
-    ///   텍스트 포인터 (NULL/BLOB 가 아닐 때)
+    ///   Text pointer (when neither NULL nor BLOB)
     /// </param>
     /// <param name="ASourceTable">
-    ///   lazy 조회용 원본 테이블 (페이징은 생략)
+    ///   Source table for lazy reading (omitted for paging)
     /// </param>
     /// <param name="ASourceColumn">
-    ///   lazy 조회용 원본 컬럼 (페이징은 생략)
+    ///   Source column for lazy reading (omitted for paging)
     /// </param>
     /// <param name="ARowKey">
-    ///   lazy 조회용 행 키 (페이징은 생략)
+    ///   Row key for lazy reading (omitted for paging)
     /// </param>
     class procedure DecodeCell(AResult: TQueryResult; var ACell: string;
       AColIndex: Integer; AIsNull, AIsBlob: Boolean;
@@ -168,30 +185,30 @@ type
       const ARowKey: string = ''); static;
 
     /// <summary>
-    ///   파라미터 배열을 엔진 bind API 로 일괄 바인딩합니다.
-    ///   PG/MySQL/ODBC/Oracle 의 `case Kind of` 디스패치가 동일하므로 추출 —
-    ///   각 엔진은 SCxx_Bind* 를 감싼 5개 콜백을 넘긴다.
-    ///   Kind 매핑: pkNull→ABindNull, pkInteger/pkBoolean→ABindInt64(IntValue),
-    ///   pkFloat→ABindFloat, pkBlob→(BlobData 있으면 ABindBlob, 없으면 ABindNull),
-    ///   pkDateTime/pkText→ABindText(Value). 1-base placeholder 인덱스.
+    ///   Binds a parameter array all at once with the engine bind API.
+    ///   Extracted because the `case Kind of` dispatch of PG/MySQL/ODBC/Oracle is identical — each engine passes
+    ///   5 callbacks wrapping SCxx_Bind*.
+    ///   Kind mapping: pkNull→ABindNull, pkInteger/pkBoolean→ABindInt64(IntValue),
+    ///   pkFloat→ABindFloat, pkBlob→(ABindBlob if there is BlobData, otherwise ABindNull),
+    ///   pkDateTime/pkText→ABindText(Value). 1-based placeholder index.
     /// </summary>
     /// <param name="AParams">
-    ///   바인딩할 파라미터 (배열 순서 = placeholder 순서)
+    ///   Parameters to bind (array order = placeholder order)
     /// </param>
     /// <param name="ABindNull">
-    ///   NULL 바인딩 콜백 — 인자는 1-base 인덱스
+    ///   NULL binding callback — the argument is the 1-based index
     /// </param>
     /// <param name="ABindInt64">
-    ///   Int64 바인딩 콜백
+    ///   Int64 binding callback
     /// </param>
     /// <param name="ABindFloat">
-    ///   Double 바인딩 콜백
+    ///   Double binding callback
     /// </param>
     /// <param name="ABindBlob">
-    ///   BLOB 바인딩 콜백 — 인덱스 + 데이터
+    ///   BLOB binding callback — index + data
     /// </param>
     /// <param name="ABindText">
-    ///   텍스트 바인딩 콜백
+    ///   Text binding callback
     /// </param>
     class procedure BindParams(const AParams: TArray<TParamValue>;
       const ABindNull: TProc<Integer>;
@@ -202,19 +219,25 @@ type
       const ABindText: TProc<Integer, string>); static;
   end;
 
-/// <summary>SAVEPOINT 이름이 비어 있거나 영문자, 숫자, 밑줄 이외의 문자가 있으면 예외를 발생시키고, 유효하면 입력을 그대로 반환한다.</summary>
+/// <summary>Raises if the SAVEPOINT name is empty or has characters other than letters, digits and underscore;
+/// if valid, returns the input as is.</summary>
 function QuoteSavepointName(const AName: string): string;
 
-/// <summary>이 프로그램을 DB 서버의 화면과 로그에서 알아볼 이름, <c>프로그램/버전@PC</c>. 버전 정보가 없으면 <c>프로그램@PC</c>.</summary>
+/// <summary>Name by which this program can be recognized in the DB server's screens and logs,
+/// <c>program/version@PC</c>. <c>program@PC</c> if there is no version information.</summary>
 function DefaultClientName: string;
-/// <summary>접속 주소에 <c>application_name</c> 을 덧붙인다. 이미 있어도 뒤의 것이 이긴다. 길면 128자에서 자른다.</summary>
+/// <summary>Appends <c>application_name</c> to the connection address. Even if already there, the later one wins.
+/// Cut at 128 characters if long.</summary>
 function UriWithClientName(const AURI, AName: string): string;
-/// <summary>주소에 <c>application_name</c> 이 없으면 <see cref="DefaultClientName"/> 을 덧붙인다. 있으면 그대로 돌려준다.</summary>
+/// <summary>If the address has no <c>application_name</c>, appends <see cref="DefaultClientName"/>. If it has one,
+/// returns it as is.</summary>
 function UriWithDefaultClientName(const AURI: string; APostgreSQL: Boolean = False): string;
 /// <summary>
-///   PostgreSQL 의 <c>application_name</c> 으로 쓸 글. ASCII 가 아닌 글자는 UTF-8 바이트를 <c>\xed</c> 처럼 적고 63바이트에서 자른다.
+///   Text to use as PostgreSQL's <c>application_name</c>. Non-ASCII characters are written as their UTF-8 bytes
+///   like <c>\xed</c>, and it is cut at 63 bytes.
 /// </summary>
-/// <remarks>16 전의 서버는 그런 글자를 모두 <c>?</c> 로 바꿔 이름을 가릴 수 없다. 16부터 서버가 적는 모양과 같다.</remarks>
+/// <remarks>Servers before 16 turn all such characters into <c>?</c> so names cannot be told apart. It is the same
+/// form the server writes from 16 on.</remarks>
 function PgClientName(const AName: string): string;
 
 implementation

@@ -1,39 +1,39 @@
 ﻿{******************************************************************************}
 {                                                                              }
-{       System.Ipc.Pipe — 이름 있는 파이프 IPC (운반 계층)                          }
+{       System.Ipc.Pipe — named pipe IPC (transport layer)                          }
 {                                                                              }
 {******************************************************************************}
 unit System.Ipc.Pipe;
 
 (*
-  Windows 이름 있는 파이프로 같은 컴퓨터 안의 두 프로세스를 잇는다.
+  Connects two processes in the same computer with a Windows named pipe.
 
-  주의: 이 유닛은 <b>운반</b>만 한다 — 실려 가는 것이 JSON 인지 오디오인지 모른다.
-    파이프를 PIPE_TYPE_MESSAGE 로 만들므로 <b>메시지 경계는 OS 가 지켜 준다</b>.
-    그래서 글과 바이너리를 같은 연결로 섞어 보낼 수 있다(경계를 줄바꿈 따위로
-    다시 만들 필요가 없다).
+  Warning: this unit does transport only: it does not know whether what is carried is JSON or audio.
+    The pipe is made PIPE_TYPE_MESSAGE, so the OS keeps message boundaries.
+    So text and binary can be mixed on the same connection (no need to recreate boundaries with line breaks and the
+    like).
 
-  사용:
+  Usage:
     var LServer := TIpcPipeServer.Create('myapp.control');
     LServer.OnMessage :=
       procedure(const AConnId: UInt64; const AData: TBytes)
       begin
         LServer.Send(AConnId, '{"ok":true}');
       end;
-    LServer.Start;     // 실패하면 예외 — 이유가 드러난다
+    LServer.Start;     // raises on failure, showing the reason
     ...
     LServer.Stop;
 
-  리눅스에서는 파일 시스템의 소켓(AF_UNIX)이다. 같은 계약이고, 다른 점은 이렇다.
-    - 이름의 자리: root 의 서버는 /run/lumi/, 다른 사용자의 서버는 $XDG_RUNTIME_DIR/lumi/(없으면
-      /tmp/lumi-<uid>/). 클라이언트는 제 사용자의 자리를 먼저, 그다음 /run/lumi 를 본다. 그러므로 root 아닌
-      사용자로 도는 서비스에 다른 사용자가 붙으려면 양쪽에 환경변수 LUMI_RUNTIME_DIR 로 같은 폴더를 주거나
-      '/' 로 시작하는 전체 경로를 이름으로 쓴다. 남이 쓸 수 있는 폴더는 어느 쪽도 쓰지 않는다.
-    - 이름은 대소문자를 가리고, 전체 경로는 107 바이트까지다.
-    - SecuritySddl 은 소켓 파일의 모드가 된다: AU·WD 가 있으면 0666, SY·BA·OW 뿐이거나 비었으면 0600(서버의
-      사용자와 root). 계정을 하나씩 적은 것, 거부 항목은 ENotImplemented 다. S: 의 무결성 레이블은 뜻이 없다.
-    - 보내다가 시간이 다 되거나 멈추면, 메시지 일부가 이미 나갔을 때 그 연결을 끊는다.
-    - 원격(\\host\pipe\…)은 없다.
+  On Linux it is a socket in the file system (AF_UNIX). The contract is the same. What differs:
+    - Where the names are: a server of root in /run/lumi/, one of another user in $XDG_RUNTIME_DIR/lumi/ (else
+      /tmp/lumi-<uid>/). A client looks in the place of its own user first, then in /run/lumi. So for another user to reach a
+      service that does not run as root, give both the same folder in the variable LUMI_RUNTIME_DIR, or use a full path that
+      starts with '/' as the name. Neither side uses a folder that others can write.
+    - Names are case-sensitive, and a full path has at most 107 bytes.
+    - SecuritySddl becomes the mode of the socket file: 0666 with AU or WD, 0600 (the server's user and root) with only SY,
+      BA, OW or if empty. Single accounts and deny entries raise ENotImplemented. The integrity label of S: has no meaning.
+    - A send that times out or is stopped closes the connection if part of the message is already out.
+    - There are no remote names (\\host\pipe\...).
 *)
 
 interface
@@ -52,53 +52,51 @@ uses
 {$ENDREGION}
 
 const
-  /// <summary>이름 있는 파이프의 로컬 접두어.</summary>
+  /// <summary>Local prefix of named pipes.</summary>
 {$IFDEF MSWINDOWS}
   IPC_PIPE_PREFIX = '\\.\pipe\';
 {$ELSE}
-  /// <remarks>리눅스: root 로 도는 서비스의 이름이 있는 폴더. 다른 사용자의 이름은 제 폴더에 있다(<c>FullName</c>).</remarks>
+  /// <remarks>On Linux: the folder of the names of services run by root. Those of other users are in their own (<c>FullName</c>).</remarks>
   IPC_PIPE_PREFIX = '/run/lumi/';
 {$ENDIF}
 
-  /// <summary>파이프 인스턴스의 입·출력 버퍼 크기이자 한 번에 읽는 덩어리 크기(바이트).</summary>
+  /// <summary>Input and output buffer size of a pipe instance and the chunk size read at once (bytes).</summary>
   IPC_BUFFER_SIZE = 65536;
 
-  /// <summary>한 메시지로 받아들이는 최대 크기(바이트). 넘으면 그 메시지를 버린다.</summary>
+  /// <summary>Largest size accepted as one message (bytes). A larger message is dropped.</summary>
   IPC_DEFAULT_MAX_MESSAGE = 32 * 1024 * 1024;
 
-  /// <summary>Send 가 완료를 기다리는 기본 상한(ms). 0 이면 무한 대기.</summary>
+  /// <summary>Default limit (ms) Send waits for completion. 0 waits forever.</summary>
   IPC_DEFAULT_SEND_TIMEOUT_MS = 30000;
 
-  /// <summary>Connect 가 서버를 기다리며 도는 간격(ms).</summary>
+  /// <summary>Interval (ms) at which Connect loops while waiting for the server.</summary>
   IPC_CONNECT_SLICE_MS = 50;
 
   /// <summary>
-  ///   기본 보안 서술자(SDDL). SYSTEM·Administrators 전체 권한 +
-  ///   Authenticated Users 읽기·쓰기(단, 인스턴스 추가는 금지).
+  ///   Default security descriptor (SDDL). Full access for SYSTEM and Administrators +
+  ///   read and write for Authenticated Users (but no adding instances).
   /// </summary>
   /// <remarks>
-  ///   주의: LocalSystem 으로 도는 서비스가 만든 파이프에 <b>일반 사용자 GUI 가 붙으려면</b>
-  ///   이것이 필요하다. 프로세스 기본 DACL 로 만들면 만든 계정만 열 수 있어
-  ///   「관리자로 띄우면 되고 아니면 안 되는」 물건이 된다.
-  ///   주의: <c>GRGW</c> 를 쓰지 않고 <c>0x0012019b</c> 를 <b>손으로 적은 까닭</b>:
-  ///   <c>FILE_APPEND_DATA</c>(0x0004)와 <c>FILE_CREATE_PIPE_INSTANCE</c> 는
-  ///   <b>같은 비트</b>이고 그것이 <c>FILE_GENERIC_WRITE</c> 에 들어 있다. 그래서
-  ///   <c>GW</c> 를 주면 <b>인증된 사용자 누구나 이 파이프에 인스턴스를 하나 더</b>
-  ///   만들어 클라이언트를 가로챌 수 있다 — <c>FILE_FLAG_FIRST_PIPE_INSTANCE</c> 는
-  ///   「먼저 차지하기」만 막고 「나중에 끼어들기」는 못 막는다.
-  ///   0x0012019b = <c>FILE_GENERIC_READ</c>(0x00120089) or
-  ///   <c>FILE_GENERIC_WRITE</c>(0x00120116) 에서 0x0004 만 뺀 값이다.
-  ///   주의: <c>(A;;GA;;;OW)</c>(OWNER RIGHTS)가 <b>반드시 함께 있어야 한다</b>. 두 번째부터의
-  ///   인스턴스는 <c>CreateNamedPipe</c> 가 <b>이미 있는 파이프의 DACL</b>로 접근 검사를
-  ///   하는데, 서버가 SYSTEM·관리자가 아닌 <b>보통 계정</b>으로 돌면 자기도 AU 에 걸려
-  ///   <b>자기 파이프에 인스턴스를 못 만든다</b>. 실측: 이 ACE 없이 두 번째 연결을 받으려는
-  ///   순간 accept 루프가 <c>CreateNamedPipe</c> 오류 5 로 죽어 이후 접속이 전부 231
-  ///   (ERROR_PIPE_BUSY)이 됐다. <c>CO</c>(CREATOR OWNER)는 상속 때만 치환되므로 소용없다
-  ///   (역시 오류 5).
-  ///   남는 구멍은 <b>같은 계정</b>의 다른 프로세스뿐이다 — 그 계정은 이미 서버 프로세스를
-  ///   직접 만질 수 있으므로 새로 생기는 위험이 아니다.
-  ///   실측 요약(비관리자 계정): AU 만으로는 인스턴스 추가 거부(5) · OW 가 있으면 서버
-  ///   자신은 추가 가능 · 클라이언트 열기·왕복은 세 경우 모두 정상.
+  ///   Warning: this is needed for a normal user GUI to connect to a pipe made by a service running as
+  ///   LocalSystem. Made with the process default DACL, only the creating account can open it, giving something that
+  ///   "works if run as administrator and not otherwise".
+  ///   Warning: why <c>0x0012019b</c> is written by hand instead of <c>GRGW</c>:
+  ///   <c>FILE_APPEND_DATA</c> (0x0004) and <c>FILE_CREATE_PIPE_INSTANCE</c> are the same bit, and it is in
+  ///   <c>FILE_GENERIC_WRITE</c>. So granting <c>GW</c> lets any authenticated user make one more instance of this
+  ///   pipe and intercept clients; <c>FILE_FLAG_FIRST_PIPE_INSTANCE</c> only stops "claiming first", not
+  ///   "cutting in later".
+  ///   0x0012019b = <c>FILE_GENERIC_READ</c> (0x00120089) or
+  ///   <c>FILE_GENERIC_WRITE</c> (0x00120116) minus only 0x0004.
+  ///   Warning: <c>(A;;GA;;;OW)</c> (OWNER RIGHTS) must be there too. From the second instance on,
+  ///   <c>CreateNamedPipe</c> checks access against the DACL of the existing pipe, and if the server runs as an
+  ///   ordinary account, not SYSTEM or administrator, it falls under AU itself and cannot make instances of
+  ///   its own pipe. Without this ACE, at the second connection the accept loop dies with <c>CreateNamedPipe</c>
+  ///   error 5 and every later connection gets 231 (ERROR_PIPE_BUSY). <c>CO</c> (CREATOR OWNER) is substituted only on
+  ///   inheritance, so it does not help (also error 5).
+  ///   The remaining hole is only other processes of the same account, which can already manipulate the server
+  ///   process directly, so it is no new risk.
+  ///   Summary (non-administrator account): with AU alone adding instances is denied (5); with OW the server itself
+  ///   can add; client open and round trip work in all three cases.
   /// </remarks>
   IPC_SDDL_AUTH_USERS = 'D:(A;;GA;;;SY)(A;;GA;;;BA)(A;;GA;;;OW)(A;;0x0012019b;;;AU)';
 
@@ -107,33 +105,33 @@ type
   DWORD = Cardinal;
 
 {$ENDIF}
-  /// <summary>파이프 서버 이름이 비었거나, 이미 시작했거나, 보안 서술자나 첫 파이프 인스턴스를 만들지 못했을 때 발생하는 예외.</summary>
+  /// <summary>Raised if the server name is empty, already started, or descriptor or first instance creation fails.</summary>
   EIpcPipe = class(Exception);
 
-  /// <summary>메시지가 도착했을 때 불린다. 주의: 워커 스레드에서 온다.</summary>
+  /// <summary>Called when a message arrives. Warning: comes on a worker thread.</summary>
   TIpcMessageProc = reference to procedure(const AConnId: UInt64; const AData: TBytes);
 
-  /// <summary>연결·끊김 통지. 주의: 워커 스레드에서 온다.</summary>
+  /// <summary>Connect and disconnect notification. Warning: comes on a worker thread.</summary>
   TIpcConnectionProc = reference to procedure(const AConnId: UInt64);
 
-  /// <summary>운반 계층이 삼킬 수 없는 오류를 알린다. 주의: 워커 스레드에서 온다.</summary>
+  /// <summary>Reports errors the transport layer cannot swallow. Warning: comes on a worker thread.</summary>
   TIpcErrorProc = reference to procedure(const AContext: string; const AErrorCode: Cardinal;
     const AText: string);
 
-  /// <summary>클라이언트 쪽 메시지 도착. 주의: 워커 스레드에서 온다.</summary>
+  /// <summary>Message arrival on the client side. Warning: comes on a worker thread.</summary>
   TIpcClientMessageProc = reference to procedure(const AData: TBytes);
 
-  /// <summary>클라이언트 쪽 끊김 통지. 주의: 워커 스레드에서 온다.</summary>
+  /// <summary>Disconnect notification on the client side. Warning: comes on a worker thread.</summary>
   TIpcClientEventProc = reference to procedure;
 
   /// <summary>
-  ///   서버가 들고 있는 연결 하나. 파이프 핸들과 그 핸들에 대한 입출력 잠금을 갖는다.
+  ///   One connection held by the server. Holds the pipe handle and the I/O lock for that handle.
   /// </summary>
   /// <remarks>
-  ///   주의: 내부용이다 — 이 유닛 밖에서 만들거나 해제하지 않는다. 공개 선언인 까닭은
-  ///   서버의 사전(<c>TDictionary</c>) 원소 타입이라서일 뿐이다.
-  ///   핸들을 닫는 것은 <b>읽기 스레드 하나뿐</b>이고(또는 읽기 스레드가 모두 끝난 뒤의
-  ///   <c>Stop</c>), 다른 경로는 <see cref="RequestClose"/> 로 취소만 건다.
+  ///   Warning: internal: not created or freed outside this unit. It is declared public only because it is the element
+  ///   type of the server's dictionary (<c>TDictionary</c>).
+  ///   Only the read thread closes the handle (or <c>Stop</c> after all read threads ended); other paths only
+  ///   cancel with <see cref="RequestClose"/>.
   /// </remarks>
   TIpcPipeConnection = class
   strict private
@@ -145,32 +143,32 @@ type
     constructor Create(const AId: UInt64; const AHandle: THandle);
     destructor  Destroy; override;
 
-    /// <summary>핸들을 회수해 닫는다. 이미 닫혔으면 아무 일도 하지 않는다.</summary>
+    /// <summary>Takes back the handle and closes it. Does nothing if already closed.</summary>
     procedure CloseIo;
-    /// <summary>끊을 것을 요청한다 — 걸려 있는 읽기를 취소해 읽기 스레드를 깨운다.</summary>
+    /// <summary>Requests a disconnect: cancels the pending read and wakes the read thread.</summary>
     procedure RequestClose;
 
-    /// <summary>끊기로 표시됐으면 True.</summary>
+    /// <summary>True if marked for disconnect.</summary>
     property Closed: Boolean read FClosed;
-    /// <summary>파이프 핸들. 닫힌 뒤에는 <c>INVALID_HANDLE_VALUE</c>.</summary>
+    /// <summary>Pipe handle. <c>INVALID_HANDLE_VALUE</c> after it is closed.</summary>
     property Handle: THandle read FHandle;
-    /// <summary>연결 식별자.</summary>
+    /// <summary>Connection identifier.</summary>
     property Id: UInt64 read FId;
-    /// <summary>보내기와 닫기가 겹치지 않게 하는 잠금.</summary>
+    /// <summary>Lock that keeps sending and closing from overlapping.</summary>
     property IoLock: TCriticalSection read FIoLock;
   end;
 
   /// <summary>
-  ///   이름 있는 파이프 서버. <c>Start</c> 가 첫 인스턴스를 만들고 accept 스레드를 띄운다.
-  ///   연결마다 읽기 스레드가 하나 붙고, 메시지는 <see cref="OnMessage"/> 로 올라온다.
+  ///   Named pipe server. <c>Start</c> makes the first instance and starts the accept thread.
+  ///   Each connection gets one read thread, and messages come up through <see cref="OnMessage"/>.
   /// </summary>
   /// <remarks>
-  ///   주의: 파이프는 <c>PIPE_REJECT_REMOTE_CLIENTS</c> 로 만든다 — <b>같은 컴퓨터 안에서만</b>
-  ///   붙을 수 있다. 제어 채널을 네트워크로 여는 것은 이 계층의 일이 아니다.
-  ///   주의: 콜백은 전부 <b>워커 스레드</b>에서 불린다 — VCL 을 직접 만지지 말고
-  ///   <c>TThread.Queue</c> 로 넘긴다. 콜백 안에서 난 예외는 서버를 죽이지 않고
-  ///   <see cref="OnError"/> 로만 알린다(파이프는 Authenticated Users 누구나 보낸다 —
-  ///   한 요청이 깨졌다고 서버가 죽으면 안 된다).
+  ///   Warning: the pipe is made with <c>PIPE_REJECT_REMOTE_CLIENTS</c>: it can be connected only within the same
+  ///   computer. Opening a control channel to the network is not this layer's job.
+  ///   Warning: all callbacks are called on worker threads: do not touch VCL directly, pass to
+  ///   <c>TThread.Queue</c>. An exception raised in a callback does not kill the server and is only reported through
+  ///   <see cref="OnError"/> (any of the Authenticated Users can send to the pipe; one broken request must not kill the
+  ///   server).
   /// </remarks>
   TIpcPipeServer = class
   private
@@ -210,8 +208,8 @@ type
     function  OpenListener(out AError: DWORD): THandle;
 {$ENDIF}
     function  GetActive: Boolean;
-    // 주의: 이름을 GetLastError 로 지으면 Winapi.Windows.GetLastError 를 가려 이 클래스 안의
-    //   모든 호출이 이 메서드로 붙는다. 그래서 Text 를 붙여 구분한다.
+    // Warning: naming it GetLastError would hide Winapi.Windows.GetLastError, and every call inside this class would
+    //   bind to this method. So it is told apart by adding Text.
     function  GetLastErrorText: string;
     function  IsWorkerThread: Boolean;
     procedure ReaderEntered;
@@ -221,124 +219,125 @@ type
     procedure ReportError(const AContext: string; const AErrorCode: DWORD; const AText: string = '');
     procedure SetLastErrorText(const AText: string);
     procedure SetupSecurity;
-    // 주의: 워커 스레드가 부른다(TIpcAcceptThread·TIpcReaderThread). 그래서 strict 가 아니다.
+    // Warning: called by worker threads (TIpcAcceptThread, TIpcReaderThread). So it is not strict.
     procedure AcceptThreadDied(const AError: Exception);
     procedure DoAcceptLoop;
     procedure DoReadLoop(const AConnection: TIpcPipeConnection);
   public
-    /// <summary>파이프 이름을 정한다. 앞에 <c>\\.\pipe\</c> 를 붙이지 않은 이름을 준다.</summary>
-    /// <param name="APipeName">파이프 이름. 빈 문자열이면 예외.</param>
-    /// <exception cref="EIpcPipe">이름이 비었을 때</exception>
+    /// <summary>Sets the pipe name. Give the name without the <c>\\.\pipe\</c> prefix.</summary>
+    /// <param name="APipeName">Pipe name. An exception if it is an empty string.</param>
+    /// <exception cref="EIpcPipe">The name is empty</exception>
     constructor Create(const APipeName: string);
     destructor  Destroy; override;
 
-    /// <summary>붙어 있는 모든 연결에 같은 바이트열을 보낸다.</summary>
-    /// <param name="AData">보낼 바이트열</param>
+    /// <summary>Sends the same bytes to all connected connections.</summary>
+    /// <param name="AData">Bytes to send</param>
     procedure Broadcast(const AData: TBytes); overload;
-    /// <summary>붙어 있는 모든 연결에 같은 글을 UTF-8 로 보낸다.</summary>
-    /// <param name="AText">보낼 글</param>
+    /// <summary>Sends the same text as UTF-8 to all connected connections.</summary>
+    /// <param name="AText">Text to send</param>
     procedure Broadcast(const AText: string); overload;
-    /// <summary>지금 붙어 있는 연결 수.</summary>
-    /// <returns>연결 수</returns>
+    /// <summary>Number of connections now connected.</summary>
+    /// <returns>Number of connections</returns>
     function  ConnectionCount: Integer;
     /// <summary>
-    ///   한 연결을 끊는다. 걸려 있는 읽기를 취소해 그 연결의 읽기 스레드가 정리하게 한다.
+    ///   Disconnects one connection. Cancels the pending read so that the connection's read thread cleans up.
     /// </summary>
-    /// <param name="AConnId">끊을 연결의 식별자</param>
+    /// <param name="AConnId">Identifier of the connection to disconnect</param>
     procedure DisconnectClient(const AConnId: UInt64);
-    /// <summary>한 연결에 바이트열 하나를 메시지로 보낸다.</summary>
-    /// <param name="AConnId">받을 연결의 식별자</param>
-    /// <param name="AData">보낼 바이트열. 비었으면 아무 일도 하지 않는다</param>
-    /// <returns>전부 보냈으면 True</returns>
+    /// <summary>Sends one byte sequence to one connection as a message.</summary>
+    /// <param name="AConnId">Identifier of the receiving connection</param>
+    /// <param name="AData">Bytes to send. Nothing happens if empty</param>
+    /// <returns>True if all was sent</returns>
     function  Send(const AConnId: UInt64; const AData: TBytes): Boolean; overload;
-    /// <summary>한 연결에 글 하나를 UTF-8 메시지로 보낸다.</summary>
-    /// <param name="AConnId">받을 연결의 식별자</param>
-    /// <param name="AText">보낼 글</param>
-    /// <returns>전부 보냈으면 True</returns>
+    /// <summary>Sends one text to one connection as a UTF-8 message.</summary>
+    /// <param name="AConnId">Identifier of the receiving connection</param>
+    /// <param name="AText">Text to send</param>
+    /// <returns>True if all was sent</returns>
     function  Send(const AConnId: UInt64; const AText: string): Boolean; overload;
     /// <summary>
-    ///   보안 서술자를 만들고 <b>첫 파이프 인스턴스를 이 스레드에서 만든 뒤</b>
-    ///   accept 스레드를 띄운다.
+    ///   Makes the security descriptor, creates the first pipe instance on this thread, then starts the accept
+    ///   thread.
     /// </summary>
     /// <exception cref="EIpcPipe">
-    ///   이미 돌고 있을 때 · SDDL 파싱이 실패했을 때 ·
-    ///   첫 인스턴스 생성이 실패했을 때(그 이름을 이미 누가 쓰고 있으면 여기서 걸린다)
+    ///   Already running; SDDL parsing failed; creating the first instance failed (if someone already uses the name it
+    ///   is caught here)
     /// </exception>
     /// <remarks>
-    ///   주의: 첫 인스턴스를 <b>여기서</b> 만드는 까닭: 실패를 호출자에게 돌려주기 위해서다.
-    ///   accept 스레드 안에서 만들면 실패가 스레드와 함께 조용히 사라진다.
-    ///   주의: <c>FILE_FLAG_FIRST_PIPE_INSTANCE</c> 를 준다 — 파이프 이름은 배타성을 주지
-    ///   않으므로(<c>PIPE_UNLIMITED_INSTANCES</c>) 먼저 뜬 프로세스가 그 이름을 차지해
-    ///   클라이언트를 가로챌 수 있다. 이 플래그가 그것을 <b>실패로 드러낸다</b>.
+    ///   Warning: why the first instance is made here: to return the failure to the caller. Made inside the
+    ///   accept thread, the failure would silently vanish with the thread.
+    ///   Warning: <c>FILE_FLAG_FIRST_PIPE_INSTANCE</c> is given. A pipe name gives no exclusivity
+    ///   (<c>PIPE_UNLIMITED_INSTANCES</c>), so a process started first could take the name and intercept clients. This
+    ///   flag makes that show as a failure.
     /// </remarks>
     procedure Start;
     /// <summary>
-    ///   accept 스레드를 세우고, 읽기 스레드가 모두 끝날 때까지 기다린 뒤 자원을 놓는다.
+    ///   Stops the accept thread, waits until all read threads end and releases resources.
     /// </summary>
     /// <remarks>
-    ///   주의: 읽기 스레드를 <b>무한히</b> 기다린다. 콜백에서 돌아오지 않으면 <c>Stop</c> 도
-    ///   돌아오지 않는다 — 콜백을 짧게 유지하는 것이 계약이다.
-    ///   주의: <b>콜백 안에서 불러도 교착하지 않는다.</b>
-    ///   <see cref="OnMessage"/>(읽기 스레드)·<see cref="OnConnection"/>/
-    ///   <see cref="OnDisconnect"/>/<see cref="OnError"/>(accept·읽기 스레드)에서 부르면
-    ///   <b>정지 신호만 주고 곧바로 돌아온다</b> — 자기 자신을 기다리지 않는다.
-    ///   제어 채널이 <c>{"method":"shutdown"}</c> 을 받아 스스로를 세우는 것이 이 유닛의
-    ///   주 용도라 이 경로가 정상 경로다. 남은 정리(스레드 회수·핸들·보안 서술자)는
-    ///   <b>바깥 스레드의 다음 <c>Stop</c> 이나 <c>Destroy</c></b> 가 맡는다.
-    ///   즉 콜백에서 <c>Stop</c> 을 부른 뒤에도 <b>객체를 반드시 해제</b>해야 한다.
+    ///   Warning: waits forever for read threads. If a callback does not return, <c>Stop</c> does not return
+    ///   either: keeping callbacks short is the contract.
+    ///   Warning: calling it inside a callback does not deadlock.
+    ///   Called from <see cref="OnMessage"/> (read thread) or <see cref="OnConnection"/>/
+    ///   <see cref="OnDisconnect"/>/<see cref="OnError"/> (accept and read threads), it only signals the stop and
+    ///   returns at once, without waiting for itself.
+    ///   A control channel receiving <c>{"method":"shutdown"}</c> and stopping itself is the main use of this unit, so
+    ///   this path is the normal path. The remaining cleanup (collecting threads, handles, security descriptor) is done
+    ///   by the next <c>Stop</c> or <c>Destroy</c> from an outside thread.
+    ///   That is, even after calling <c>Stop</c> in a callback, the object must be freed.
     /// </remarks>
     procedure Stop;
 
 {$IFNDEF MSWINDOWS}
-    /// <summary>강제로 끝난 서버들이 이름의 폴더에 남긴 소켓과 잠금 파일 중 이름이 <c>ANameStart</c> 로 시작하는 것을 지운다.
-    /// 돌고 있는 서버의 것은 그대로 둔다. 프로세스마다 이름이 다른 서버들을 띄우는 쪽이 부른다.</summary>
+    /// <summary>Deletes the sockets and lock files that killed servers left in the folder of the names, of those that
+    /// start with <c>ANameStart</c>. Those of running servers stay. For programs whose servers have a name per
+    /// process.</summary>
     class procedure RemoveLeftovers(const ANameStart: string);
 
 {$ENDIF}
-    /// <summary>돌고 있으면 True.</summary>
+    /// <summary>True while running.</summary>
     property Active: Boolean read GetActive;
-    /// <summary><c>\\.\pipe\</c> 를 붙인 전체 이름.</summary>
+    /// <summary>Full name with <c>\\.\pipe\</c> added.</summary>
     property FullName: string read FFullName;
-    /// <summary>마지막으로 실패한 까닭. 성공하면 빈 문자열이 된다.</summary>
+    /// <summary>Reason of the last failure. Becomes an empty string on success.</summary>
     /// <remarks>
-    ///   주의: 워커 스레드가 쓰고 아무 스레드나 읽으므로 읽기·쓰기를 모두 잠금 아래에서 한다.
-    ///   잠그지 않으면 <c>string</c> 대입(옛 값 해제 + 새 참조)이 겹쳐 <b>해제된 문자열을
-    ///   읽는다</b>.
+    ///   Warning: worker threads write it and any thread reads it, so both reads and writes are under the lock.
+    ///   Without the lock, a <c>string</c> assignment (freeing the old value + new reference) overlaps and a freed
+    ///   string is read.
     /// </remarks>
     property LastError: string read GetLastErrorText;
-    /// <summary>한 메시지로 받아들이는 최대 크기(바이트). 넘는 메시지는 버리고 연결은 유지한다.</summary>
+    /// <summary>Largest size accepted as one message (bytes). A larger message is dropped and the connection kept.</summary>
     /// <remarks>
-    ///   주의: <c>Start</c> <b>이전에만</b> 뜻이 있다. 도는 중에 바꾸면 이미 읽고 있는 메시지에는
-    ///   반영되지 않고 언제부터 적용될지도 정해지지 않는다 — 읽기 스레드마다 시점이 다르다.
+    ///   Warning: it has meaning only before <c>Start</c>. Changing it while running does not affect a message
+    ///   already being read, and when it takes effect is undefined: each read thread differs in timing.
     /// </remarks>
     property MaxMessageSize: Integer read FMaxMessageSize write FMaxMessageSize;
-    /// <summary>생성자에 준 파이프 이름.</summary>
+    /// <summary>Pipe name given to the constructor.</summary>
     property PipeName: string read FPipeName;
     /// <summary>
-    ///   파이프에 걸 보안 서술자를 SDDL 로 지정한다. 기본값 <c>IPC_SDDL_AUTH_USERS</c>,
-    ///   빈 문자열이면 프로세스 기본 DACL 로 만든다. <c>Start</c> 이전에만 뜻이 있다.
+    ///   Sets the security descriptor of the pipe in SDDL. Default <c>IPC_SDDL_AUTH_USERS</c>;
+    ///   an empty string makes it with the process default DACL. Has meaning only before <c>Start</c>.
     /// </summary>
     property SecuritySddl: string read FSecuritySddl write FSecuritySddl;
     /// <summary>
-    ///   Send 가 완료를 기다리는 상한(ms). 0 이면 무한 대기.
-    ///   주의: 기본값이 무한이 아닌 까닭: 상대가 읽지 않아 파이프 버퍼가 차면 호출 스레드가
-    ///   영구히 잡힌다.
+    ///   Limit (ms) Send waits for completion. 0 waits forever.
+    ///   Warning: why the default is not infinite: if the peer does not read and the pipe buffer fills, the calling
+    ///   thread is held forever.
     /// </summary>
     property SendTimeoutMs: Cardinal read FSendTimeoutMs write FSendTimeoutMs;
 
-    /// <summary>새 연결이 붙었을 때.</summary>
+    /// <summary>When a new connection attaches.</summary>
     property OnConnection: TIpcConnectionProc read FOnConnection write FOnConnection;
-    /// <summary>연결이 끊겼을 때.</summary>
+    /// <summary>When a connection is lost.</summary>
     property OnDisconnect: TIpcConnectionProc read FOnDisconnect write FOnDisconnect;
-    /// <summary>운반 계층이 삼킬 수 없는 오류를 만났을 때.</summary>
+    /// <summary>When the transport layer meets an error it cannot swallow.</summary>
     property OnError: TIpcErrorProc read FOnError write FOnError;
-    /// <summary>메시지가 도착했을 때.</summary>
+    /// <summary>When a message arrives.</summary>
     property OnMessage: TIpcMessageProc read FOnMessage write FOnMessage;
   end;
 
   /// <summary>
-  ///   이름 있는 파이프 클라이언트. <c>Connect</c> 가 성공하면 읽기 스레드가 붙어
-  ///   <see cref="OnMessage"/> 로 메시지를 올린다.
+  ///   Named pipe client. When <c>Connect</c> succeeds a read thread attaches and delivers messages through
+  ///   <see cref="OnMessage"/>.
   /// </summary>
   TIpcPipeClient = class
   private
@@ -360,86 +359,88 @@ type
     FOnError: TIpcErrorProc;
     FOnMessage: TIpcClientMessageProc;
     function  GetConnected: Boolean;
-    // 주의: 이름을 GetLastError 로 지으면 Winapi.Windows.GetLastError 를 가린다.
+    // Warning: naming it GetLastError would hide Winapi.Windows.GetLastError.
     function  GetLastErrorText: string;
     procedure ReportError(const AContext: string; const AErrorCode: DWORD; const AText: string = '');
     procedure SetLastErrorText(const AText: string);
-    // 주의: 워커 스레드(TIpcClientReadThread)가 부른다. 그래서 strict 가 아니다.
+    // Warning: called by the worker thread (TIpcClientReadThread). So it is not strict.
     procedure DoReadLoop;
   public
     /// <summary>
-    ///   붙을 파이프 이름을 정한다. <c>\\</c> 로 시작하면 전체 경로로 보고 그대로 쓴다
-    ///   (원격 <c>\\host\pipe\name</c> 를 그렇게 준다).
+    ///   Sets the pipe name to connect to. If it starts with <c>\\</c> it is taken as a full path and used as is
+    ///   (that is how a remote <c>\\host\pipe\name</c> is given).
     /// </summary>
-    /// <param name="APipeName">파이프 이름 또는 전체 경로</param>
+    /// <param name="APipeName">Pipe name or full path</param>
     constructor Create(const APipeName: string);
     destructor  Destroy; override;
 
-    /// <summary>서버에 붙는다. 인스턴스가 아직 없으면 예산 안에서 다시 시도한다.</summary>
-    /// <param name="ATimeoutMs">기다릴 상한(ms). 0 이면 한 번만 시도한다</param>
-    /// <returns>붙었으면 True. 실패하면 <see cref="LastError"/> 에 까닭이 남는다</returns>
+    /// <summary>Connects to the server. If there is no instance yet, retries within the budget.</summary>
+    /// <param name="ATimeoutMs">Limit to wait (ms). 0 tries only once</param>
+    /// <returns>True if connected. On failure the reason is left in <see cref="LastError"/></returns>
     function  Connect(const ATimeoutMs: Cardinal = 5000): Boolean;
-    /// <summary>연결을 끊고 읽기 스레드를 정리한다.</summary>
+    /// <summary>Disconnects and cleans up the read thread.</summary>
     /// <remarks>
-    ///   주의: <see cref="OnDisconnect"/> 안에서 불러도 교착하지 않는다 — 자기 자신을
-    ///   기다리지 않고 정리를 <c>Destroy</c> 나 다음 <c>Connect</c> 에 넘긴다.
+    ///   Warning: calling it inside <see cref="OnDisconnect"/> does not deadlock: it does not wait for itself and
+    ///   leaves the cleanup to <c>Destroy</c> or the next <c>Connect</c>.
     /// </remarks>
     procedure Disconnect;
-    /// <summary>붙은 파이프의 서버가 이 프로세스와 같은 사용자의 것인가.</summary>
+    /// <summary>Whether the server of the connected pipe belongs to the same user as this process.</summary>
     /// <remarks>
-    ///   파이프 이름은 먼저 만든 쪽이 차지한다 — 다 아는 이름으로 내보내는 것(로그 릴레이)은 받는 쪽이 제
-    ///   사용자의 프로그램인지 보고 보낸다.
+    ///   A pipe name is taken by whoever creates it first: what is sent to a well-known name (log relay) checks that
+    ///   the receiver is a program of its own user before sending.
     /// </remarks>
     function ServerIsSameUser: Boolean;
-    /// <summary>바이트열 하나를 메시지로 보낸다.</summary>
-    /// <param name="AData">보낼 바이트열. 비었으면 아무 일도 하지 않는다</param>
-    /// <returns>전부 보냈으면 True</returns>
+    /// <summary>Sends one byte sequence as a message.</summary>
+    /// <param name="AData">Bytes to send. Nothing happens if empty</param>
+    /// <returns>True if all was sent</returns>
     function  Send(const AData: TBytes): Boolean; overload;
-    /// <summary>글 하나를 UTF-8 메시지로 보낸다.</summary>
-    /// <param name="AText">보낼 글</param>
-    /// <returns>전부 보냈으면 True</returns>
+    /// <summary>Sends one text as a UTF-8 message.</summary>
+    /// <param name="AText">Text to send</param>
+    /// <returns>True if all was sent</returns>
     function  Send(const AText: string): Boolean; overload;
 
-    /// <summary>붙어 있으면 True.</summary>
+    /// <summary>True while connected.</summary>
     property Connected: Boolean read GetConnected;
-    /// <summary><c>\\.\pipe\</c> 를 붙인 전체 이름.</summary>
+    /// <summary>Full name with <c>\\.\pipe\</c> added.</summary>
     property FullName: string read FFullName;
-    /// <summary>마지막으로 실패한 까닭. 성공하면 빈 문자열이 된다.</summary>
-    /// <remarks>주의: 읽기 스레드가 쓰므로 읽기·쓰기를 모두 잠금 아래에서 한다.</remarks>
+    /// <summary>Reason of the last failure. Becomes an empty string on success.</summary>
+    /// <remarks>Warning: the read thread writes it, so both reads and writes are under the lock.</remarks>
     property LastError: string read GetLastErrorText;
 {$IFNDEF MSWINDOWS}
-    /// <summary>마지막 <c>Connect</c> 가 붙지 못한 까닭(errno). <c>ENOENT</c>·<c>ECONNREFUSED</c>: 서버가 없다,
-    /// <c>EACCES</c>: 들어갈 권한이 없다, <c>EPERM</c>: 이름의 폴더를 믿을 수 없다(우리도 root 도 아닌 사용자의 것). 붙었으면 0.</summary>
+    /// <summary>Why the last <c>Connect</c> failed (errno), 0 if it connected. <c>ENOENT</c>, <c>ECONNREFUSED</c>: no
+    /// server; <c>EACCES</c>: no permission; <c>EPERM</c>: the folder of the names belongs to another user than us or
+    /// root.</summary>
     property ConnectError: Integer read FConnectError;
 {$ENDIF}
-    /// <summary>한 메시지로 받아들이는 최대 크기(바이트).</summary>
-    /// <remarks>주의: <c>Connect</c> 이전에만 뜻이 있다 — 도는 중에 바꾸면 적용 시점이 정해지지 않는다.</remarks>
+    /// <summary>Largest size accepted as one message (bytes).</summary>
+    /// <remarks>Warning: it has meaning only before <c>Connect</c>: changed while running, when it applies is
+    /// undefined.</remarks>
     property MaxMessageSize: Integer read FMaxMessageSize write FMaxMessageSize;
-    /// <summary>생성자에 준 파이프 이름.</summary>
+    /// <summary>Pipe name given to the constructor.</summary>
     property PipeName: string read FPipeName;
-    /// <summary>Send 가 완료를 기다리는 상한(ms). 0 이면 무한 대기.</summary>
+    /// <summary>Limit (ms) Send waits for completion. 0 waits forever.</summary>
     property SendTimeoutMs: Cardinal read FSendTimeoutMs write FSendTimeoutMs;
 
-    /// <summary>연결이 끊겼을 때.</summary>
+    /// <summary>When a connection is lost.</summary>
     property OnDisconnect: TIpcClientEventProc read FOnDisconnect write FOnDisconnect;
-    /// <summary>운반 계층이 삼킬 수 없는 오류를 만났을 때.</summary>
+    /// <summary>When the transport layer meets an error it cannot swallow.</summary>
     property OnError: TIpcErrorProc read FOnError write FOnError;
-    /// <summary>메시지가 도착했을 때.</summary>
+    /// <summary>When a message arrives.</summary>
     property OnMessage: TIpcClientMessageProc read FOnMessage write FOnMessage;
   end;
 
-/// <summary>글을 UTF-8 바이트열로 바꾼다(BOM 없음).</summary>
-/// <param name="AText">바꿀 글</param>
-/// <returns>UTF-8 바이트열</returns>
+/// <summary>Converts text to UTF-8 bytes (no BOM).</summary>
+/// <param name="AText">Text to convert</param>
+/// <returns>UTF-8 bytes</returns>
 function IpcTextToBytes(const AText: string): TBytes;
 
-/// <summary>UTF-8 바이트열을 글로 바꾼다.</summary>
-/// <param name="AData">바꿀 바이트열</param>
-/// <returns>글</returns>
+/// <summary>Converts UTF-8 bytes to text.</summary>
+/// <param name="AData">Bytes to convert</param>
+/// <returns>Text</returns>
 /// <remarks>
-///   주의: 깨진 바이트가 섞여 있어도 예외를 내지 않는다 — 바깥에서 온 것이라 <b>깨진 것이
-///   정상 경로</b>다. <c>TEncoding.UTF8</c> 은 <c>MB_ERR_INVALID_CHARS</c> 로 만들어져
-///   잘못된 시퀀스 하나에 버퍼 전체를 버리므로 쓰지 않는다.
+///   Warning: raises no exception even with broken bytes mixed in: it comes from outside, so broken is a normal
+///   path. <c>TEncoding.UTF8</c> is made with <c>MB_ERR_INVALID_CHARS</c> and discards the whole buffer on one bad
+///   sequence, so it is not used.
 /// </remarks>
 function IpcBytesToText(const AData: TBytes): string;
 

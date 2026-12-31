@@ -1,6 +1,6 @@
 ﻿/// <summary>
-///   Excel 적재 시 데이터 품질 검증. 8종 규칙: email/phone_kr/biznum_kr/date_range/
-///   not_null/regex/range/enum. 위반 행은 _quarantine 테이블로 격리.
+///   Data quality validation for Excel loading. 8 rules: email/phone_kr/biznum_kr/date_range/
+///   not_null/regex/range/enum. Violating rows are isolated in the _quarantine table.
 /// </summary>
 unit Data.Excel.Validator;
 
@@ -16,44 +16,50 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>규칙 하나의 검증 결과. <c>Valid</c> 가 False 면 <c>Reason</c> 에 위반 사유가 담긴다.</summary>
+  /// <summary>Validation result of one rule. If <c>Valid</c> is False, <c>Reason</c> holds the reason for the
+/// violation.</summary>
   TValidationResult = record
     Valid: Boolean;
-    Reason: string;       { 위반 사유 (한글) }
+    Reason: string;       { reason for the violation (in Korean) }
   end;
 
-  /// <summary>Excel 셀 값을 규칙 JSON 기준으로 검증하는 정적 검증기.</summary>
+  /// <summary>Static validator that checks Excel cell values against rule JSON.</summary>
   TExcelValidator = class
   private
     class function ValidateOne(const AValue, ARule: string; const ARuleObj: TJsonObject): TValidationResult; static;
   public
     /// <summary>
-    ///   한 셀 값을 규칙 JSON 으로 검증.
-    ///   규칙 JSON: {"kind":"email"} 또는 {"kind":"regex","pattern":"^\\d+$"} 등.
-    ///   빈 문자열 = 통과 (NOT NULL 규칙 따로).
+    ///   Validates one cell value with rule JSON.
+    ///   Rule JSON: {"kind":"email"} or {"kind":"regex","pattern":"^\\d+$"}, etc.
+    ///   An empty string = passes (the NOT NULL rule is separate).
     /// </summary>
     class function Validate(const AValue, ARuleJson: string): TValidationResult; static;
 
     /// <summary>
-    ///   여러 규칙 체인 (JSON 배열) — 모두 통과해야 valid.
+    ///   Chain of several rules (JSON array) — valid only if all pass.
     /// </summary>
     class function ValidateChain(const AValue, ARulesJson: string): TValidationResult; static;
 
-    { ---- 개별 검증기 ---- }
-    /// <summary>이메일 형식인지 정규식으로 본다.</summary>
+    { ---- individual validators ---- }
+    /// <summary>Checks with a regular expression whether it is in email form.</summary>
     class function IsEmail(const AValue: string): Boolean; static;
-    /// <summary>숫자만 추려 9~11자리이고 0으로 시작하면 한국 전화번호로 본다.</summary>
+    /// <summary>Treats it as a Korean phone number if, keeping only digits, there are 9 to 11 and it starts with
+/// 0.</summary>
     class function IsKoreanPhone(const AValue: string): Boolean; static;
-    /// <summary>숫자만 추려 10자리로 만든 뒤 사업자등록번호 체크섬이 맞는지 본다.</summary>
+    /// <summary>Keeps only digits and, with 10 of them, checks that the business registration number checksum
+/// matches.</summary>
     class function IsKoreanBizNum(const AValue: string): Boolean; static;
-    /// <summary>값을 실수로 읽어 [AMin, AMax] 안에 있는지 본다. 숫자가 아니면 거짓이다.</summary>
+    /// <summary>Reads the value as a real number and checks it is within [AMin, AMax]. False if it is not a
+/// number.</summary>
     class function IsInRange(const AValue: string; AMin, AMax: Double): Boolean; static;
-    /// <summary>AAllowed 의 항목 중 하나와 대소문자를 무시하고 같은지 본다.</summary>
+    /// <summary>Checks whether it equals one of the items of AAllowed, ignoring case.</summary>
     class function IsInEnum(const AValue: string; const AAllowed: TArray<string>): Boolean; static;
-    /// <summary>APattern 정규식에 맞는지 본다.</summary>
-    /// <remarks>주의: 패턴이 잘못되면 예외 없이 거짓이 되어, 그 규칙을 쓰는 모든 값이 위반으로 잡힌다.</remarks>
+    /// <summary>Checks whether it matches the APattern regular expression.</summary>
+    /// <remarks>Warning: a wrong pattern gives False without an exception, so every value using that rule is
+    /// caught as a violation.</remarks>
     class function MatchesRegex(const AValue, APattern: string): Boolean; static;
-    /// <summary>값이 날짜로 읽히고 경계 날짜 안에 있는지 본다. 빈 경계는 무시한다.</summary>
+    /// <summary>Checks that the value reads as a date and is within the boundary dates. An empty boundary is
+/// ignored.</summary>
     class function IsDateInRange(const AValue, AMinDate, AMaxDate: string): Boolean; static;
   end;
 

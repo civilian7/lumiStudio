@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   MSSQL IDatabaseProvider 구현 (ODBC 기반)
+///   MSSQL IDatabaseProvider implementation (ODBC-based)
 /// </summary>
 unit Data.Sql.SQLServer.Provider;
 
@@ -18,11 +18,11 @@ uses
 
 type
   /// <summary>
-  ///   MSSQL provider 구현 (ODBC 기반)
+  ///   MSSQL provider implementation (ODBC-based)
   /// </summary>
   TMssqlProvider = class(TBaseProvider)
   protected
-    { TBaseProvider 훅 }
+    { TBaseProvider hooks }
     function  DatabaseConnected: Boolean; override;
     procedure CloseDatabase; override;
     function  GetColumnNames(const ATable: string): TArray<string>; override;
@@ -34,58 +34,69 @@ type
     procedure InvalidateSchemaCache; override;
 
     /// <summary>
-    ///   구체 ODBC database 객체 (서브클래스 내부용).
+    ///   Concrete ODBC database object (for internal use by subclasses).
     /// </summary>
     function OdbcDatabase: TOdbcDatabase; inline;
   public
     constructor Create(ADatabase: TOdbcDatabase; AOwnsDatabase: Boolean = True);
 
-    { IDatabaseProvider — 엔진 고유 구현 }
+    { IDatabaseProvider — engine-specific implementation }
     function  GetDisplayName: string; override;
-    /// <summary>ODBC 데이터베이스에 저장된 표시용 연결 URI를 반환한다.</summary>
+    /// <summary>Returns the display connection URI stored in the ODBC database.</summary>
     function  GetFilePath: string; override;
-    /// <summary>SQL Server 연결 아이콘의 키인 'mssql'을 반환한다.</summary>
+    /// <summary>Returns 'mssql', the key of the SQL Server connection icon.</summary>
     function  GetIconName: string; override;
-    /// <summary>데이터베이스명, 서버 주소와 포트, 인증 정보 및 연결 상태를 HTML 힌트로 반환한다.</summary>
-    /// <remarks>URI를 해석할 수 없으면 URI 문자열을 HTML 힌트로 표시한다.</remarks>
+    /// <summary>Returns the database name, server address and port, authentication information and connection state as
+/// an HTML hint.</summary>
+    /// <remarks>If the URI cannot be parsed, shows the URI string as the HTML hint.</remarks>
     function  GetHintText: string; override;
-    /// <summary>ODBC 메타데이터에서 테이블과 뷰의 이름 및 종류를 조회한다.</summary>
+    /// <summary>Queries table and view names and kinds from ODBC metadata.</summary>
     function  GetTables: TArray<TNavTableInfo>; override;
-    /// <summary>지정한 테이블의 열 이름, 자료형, 기본 키 순서 및 기본값 정보를 조회한다.</summary>
+    /// <summary>Queries the column names, data types, primary key order and default value information of the given
+/// table.</summary>
     function  GetColumns(const ATable: string): TArray<TNavColumnInfo>; override;
-    /// <summary>지정한 테이블의 인덱스 이름, 고유 여부 및 구성 열을 조회한다.</summary>
+    /// <summary>Queries the index names, uniqueness and member columns of the given table.</summary>
     function  GetIndexes(const ATable: string): TArray<TNavIndexInfo>; override;
-    /// <summary>지정한 테이블에 정의된 트리거 이름을 조회한다.</summary>
+    /// <summary>Queries the trigger names defined on the given table.</summary>
     function  GetTriggers(const ATable: string): TArray<TNavTriggerInfo>; override;
-    /// <summary>서버 버전과 현재 데이터베이스의 이름, 정렬 규칙 및 호환성 수준을 조회한다.</summary>
+    /// <summary>Queries the server version and the name, collation and compatibility level of the current
+/// database.</summary>
     function  GetProperties: TArray<TNavPropertyInfo>; override;
-    /// <summary>시퀀스 이름, 현재 값 및 증가량을 이름순으로 조회한다.</summary>
+    /// <summary>Queries sequence names, current values and increments in name order.</summary>
     function  GetSequences: TArray<TNavSequenceInfo>; override;
-    /// <summary>SQL 스칼라 함수와 인라인 및 다중 문 테이블 반환 함수를 이름순으로 조회한다.</summary>
-    /// <remarks>주의: ReturnType에는 SQL 반환 자료형 대신 sys.objects의 type_desc가 들어간다.</remarks>
+    /// <summary>Queries SQL scalar functions and inline and multi-statement table-valued functions in name
+/// order.</summary>
+    /// <remarks>Warning: ReturnType holds the type_desc of sys.objects instead of the SQL return data
+    /// type.</remarks>
     function  GetFunctions: TArray<TNavRoutineInfo>; override;
-    /// <summary>현재 데이터베이스의 저장 프로시저 이름을 이름순으로 조회한다.</summary>
+    /// <summary>Queries the stored procedure names of the current database in name order.</summary>
     function  GetProcedures: TArray<TNavRoutineInfo>; override;
-    /// <summary>모듈 정의를 조회하고, 정의가 없으면 열 메타데이터로 CREATE TABLE 문을 구성한다.</summary>
+    /// <summary>Queries the module definition, and if there is none, composes a CREATE TABLE statement from column
+/// metadata.</summary>
     function  GetDDL(const ATable: string): string; override;
-    /// <summary>기본 키를 기준으로 행을 갱신하거나 삽입하는 MERGE 문을 생성한다.</summary>
-    /// <remarks>기본 키가 없으면 안내 주석과 함께 INSERT 문을 반환한다.</remarks>
+    /// <summary>Generates a MERGE statement that updates or inserts rows based on the primary key.</summary>
+    /// <remarks>Without a primary key, returns an INSERT statement with a guidance comment.</remarks>
     function  GenerateUpsert(const ATable: string): string; override;
-    /// <summary>지정한 테이블의 열별 자료형, 기본값, 키 정보 및 테이블 수준 CHECK 제약을 조회한다.</summary>
+    /// <summary>Queries per-column data types, default values, key information and table-level CHECK constraints of
+/// the given table.</summary>
     function  GetTableDetail(const ATable: string): TNavTableDetail; override;
-    /// <summary>지정한 테이블의 외래 키에서 참조하는 테이블과 열, 갱신 및 삭제 규칙을 조회한다.</summary>
+    /// <summary>Queries the tables and columns referenced by the given table's foreign keys, and the update and delete
+/// rules.</summary>
     function  GetForeignKeys(const ATable: string): TArray<TNavForeignKeyInfo>; override;
-    /// <summary>테이블 또는 열의 MS_Description 확장 속성 값을 조회한다.</summary>
-    /// <returns>설명 문자열. 미연결 상태, 미지원 유형 또는 조회 실패 시 빈 문자열을 반환한다.</returns>
+    /// <summary>Queries the MS_Description extended property value of a table or column.</summary>
+    /// <returns>Description string. An empty string if not connected, unsupported type or query
+    /// failure.</returns>
     function  GetComment(const AType, AName, ASubName: string): string; override;
-    /// <summary>테이블 또는 열의 MS_Description 확장 속성을 추가하거나 갱신한다.</summary>
-    /// <remarks>주의: 기존 설명이 빈 문자열이면 추가를 시도하며, 속성 쓰기 예외는 로그에만 기록한다.</remarks>
+    /// <summary>Adds or updates the MS_Description extended property of a table or column.</summary>
+    /// <remarks>Warning: if the existing description is an empty string, it tries to add, and property write
+    /// exceptions are only recorded in the log.</remarks>
     procedure SetComment(const AType, AName, ASubName, AComment: string); override;
-    /// <summary>확장 속성으로 설명을 사용할 수 있는지 현재 연결 상태로 판단한다.</summary>
+    /// <summary>Judges from the current connection state whether descriptions can be used through extended
+/// properties.</summary>
     function  HasCommentTable: Boolean; override;
 
     /// <summary>
-    ///   내부 ODBC database 객체
+    ///   Internal ODBC database object
     /// </summary>
     property Database: TOdbcDatabase read OdbcDatabase;
   end;
@@ -95,8 +106,10 @@ type
   /// </summary>
   TMssqlProviderFactory = class(TInterfacedObject, IDatabaseProviderFactory)
   public
-    /// <summary>mssql:// URI로 ODBC 연결을 열고 그 연결을 소유하는 공급자를 생성한다.</summary>
-    /// <param name="APassword">비어 있지 않으면 URI의 암호를 대체한다. Windows 통합 인증에서는 사용하지 않는다.</param>
+    /// <summary>Opens an ODBC connection with an mssql:// URI and creates a provider that owns the
+/// connection.</summary>
+    /// <param name="APassword">If not empty, replaces the password of the URI. Not used with Windows integrated
+    /// authentication.</param>
     function CreateProvider(const AFilePath: string; const APassword: string = ''): IDatabaseProvider;
   end;
 

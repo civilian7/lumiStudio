@@ -6,6 +6,7 @@ uses
   System.Classes, Vcl.TextEditor.Types;
 
 type
+  /// <summary>Editor setting: line numbers: whether they show, from which number and how many digits.</summary>
   TTextEditorLeftMarginLineNumbers = class(TPersistent)
   strict private
     FAutosizeDigitCount: Integer;

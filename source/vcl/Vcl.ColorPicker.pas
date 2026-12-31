@@ -1,11 +1,11 @@
 ﻿/// <summary>
-///   색 선택 대화상자의 부품 — HS 평면(<see cref="THueSatField"/>)과
-///   명도 바(<see cref="TLuminanceBar"/>), 그리고 색 격자(<see cref="TSwatchGrid"/>).
+///   Parts of the color selection dialog: the HS plane (<see cref="THueSatField"/>), the luminance bar
+///   (<see cref="TLuminanceBar"/>) and the color grid (<see cref="TSwatchGrid"/>).
 /// </summary>
 /// <remarks>
-///   Windows 표준 색 대화상자와 <b>같은 모델</b>을 쓴다 — HSL 을 0~239(색상) / 0~240(채도·명도)
-///   범위로 다룬다. 숫자 칸에 찍히는 값이 OS 대화상자와 한 자리도 다르지 않아야 눈에 익은
-///   사용자가 헷갈리지 않는다.
+///   The same model as the Windows standard color dialog is used: HSL in the ranges 0 to 239 (hue) / 0 to 240
+///   (saturation, luminance). The values in the number fields must not differ by one digit from the OS dialog, so
+///   that users accustomed to it are not confused.
 /// </remarks>
 unit Vcl.ColorPicker;
 
@@ -28,31 +28,31 @@ uses
 {$ENDREGION}
 
 const
-  /// <summary>색상(Hue) 최대값 — Windows 색 대화상자와 동일.</summary>
+  /// <summary>Maximum hue value: the same as the Windows color dialog.</summary>
   HLS_HUE_MAX = 239;
-  /// <summary>채도·명도 최대값 — Windows 색 대화상자와 동일.</summary>
+  /// <summary>Maximum saturation and luminance value: the same as the Windows color dialog.</summary>
   HLS_MAX = 240;
 
 type
-  /// <summary>Windows 모델의 HLS 값(색상 0~239, 채도·명도 0~240).</summary>
+  /// <summary>HLS value of the Windows model (hue 0 to 239, saturation and luminance 0 to 240).</summary>
   THLS = record
     Hue: Integer;
     Sat: Integer;
     Lum: Integer;
   end;
 
-/// <summary>RGB 색을 Windows 범위의 HLS 로 바꾼다.</summary>
-/// <param name="AColor">변환할 색.</param>
-/// <returns>색상 0~239, 채도·명도 0~240.</returns>
+/// <summary>Converts an RGB color to HLS in the Windows ranges.</summary>
+/// <param name="AColor">Color to convert.</param>
+/// <returns>Hue 0 to 239, saturation and luminance 0 to 240.</returns>
 function ColorToHLS(AColor: TColor): THLS;
 
-/// <summary>Windows 범위의 HLS 를 RGB 색으로 바꾼다.</summary>
-/// <param name="AHLS">색상 0~239, 채도·명도 0~240.</param>
-/// <returns>변환된 색.</returns>
+/// <summary>Converts HLS in the Windows ranges to an RGB color.</summary>
+/// <param name="AHLS">Hue 0 to 239, saturation and luminance 0 to 240.</param>
+/// <returns>Converted color.</returns>
 function HLSToColor(const AHLS: THLS): TColor;
 
 type
-  /// <summary>색상×채도 평면. 가로가 색상, 세로가 채도(위가 진함)다.</summary>
+  /// <summary>Hue×saturation plane. Horizontal is hue, vertical is saturation (top is stronger).</summary>
   THueSatField = class(TCustomControl, IAccessibleControl)
   private
     FHue: Integer;
@@ -63,9 +63,9 @@ type
 
     procedure SetHue(AValue: Integer);
     procedure SetSat(AValue: Integer);
-    /// <summary>마우스 좌표를 색상·채도로 옮긴다(경계 밖은 잘라 맞춘다).</summary>
+    /// <summary>Moves mouse coordinates to hue and saturation (outside the bounds is clamped).</summary>
     procedure PickAt(AX, AY: Integer);
-    /// <summary>현재 값의 십자선 위치(클라이언트 좌표).</summary>
+    /// <summary>Crosshair position of the current value (client coordinates).</summary>
     function  MarkerPos: TPoint;
   protected
     procedure CreateParams(var Params: TCreateParams); override;
@@ -100,20 +100,20 @@ type
   public
     constructor Create(AOwner: TComponent); override;
 
-    /// <summary>색상·채도를 한 번에 설정한다(변경 알림은 한 번만).</summary>
-    /// <param name="AHue">색상 0~239.</param>
-    /// <param name="ASat">채도 0~240.</param>
+    /// <summary>Sets hue and saturation at once (only one change notification).</summary>
+    /// <param name="AHue">Hue 0 to 239.</param>
+    /// <param name="ASat">Saturation 0 to 240.</param>
     procedure SetHueSat(AHue, ASat: Integer);
 
-    /// <summary>색상 0~239.</summary>
+    /// <summary>Hue 0 to 239.</summary>
     property Hue: Integer read FHue write SetHue;
-    /// <summary>채도 0~240.</summary>
+    /// <summary>Saturation 0 to 240.</summary>
     property Sat: Integer read FSat write SetSat;
-    /// <summary>색상·채도가 바뀔 때.</summary>
+    /// <summary>When hue or saturation changes.</summary>
     property OnChange: TNotifyEvent read FOnChange write FOnChange;
   end;
 
-  /// <summary>명도 바. 위가 밝고 아래가 어둡다 — Windows 와 같은 방향.</summary>
+  /// <summary>Luminance bar. Light at the top and dark at the bottom, the same direction as Windows.</summary>
   TLuminanceBar = class(TCustomControl, IAccessibleControl)
   private
     FHue: Integer;
@@ -127,7 +127,7 @@ type
     procedure SetLum(AValue: Integer);
     procedure SetSat(AValue: Integer);
     procedure PickAt(AY: Integer);
-    /// <summary>그라데이션이 그려지는 영역 — 오른쪽 화살표 자리를 뺀 나머지.</summary>
+    /// <summary>Area where the gradient is drawn: the rest after removing the arrow space on the right.</summary>
     function  BarRect: TRect;
   protected
     procedure CreateParams(var Params: TCreateParams); override;
@@ -162,22 +162,22 @@ type
   public
     constructor Create(AOwner: TComponent); override;
 
-    /// <summary>색상 0~239 — 그라데이션이 이 색상으로 다시 그려진다.</summary>
+    /// <summary>Hue 0 to 239: the gradient is redrawn in this hue.</summary>
     property Hue: Integer read FHue write SetHue;
-    /// <summary>채도 0~240.</summary>
+    /// <summary>Saturation 0 to 240.</summary>
     property Sat: Integer read FSat write SetSat;
-    /// <summary>명도 0~240.</summary>
+    /// <summary>Luminance 0 to 240.</summary>
     property Lum: Integer read FLum write SetLum;
-    /// <summary>명도가 바뀔 때.</summary>
+    /// <summary>When the luminance changes.</summary>
     property OnChange: TNotifyEvent read FOnChange write FOnChange;
   end;
 
   /// <summary>
-  ///   색 격자. 기본 색(8×6)과 사용자 지정 색(8×2) 양쪽에 쓴다.
+  ///   Color grid. Used for both the basic colors (8×6) and the custom colors (8×2).
   /// </summary>
   /// <remarks>
-  ///   주의: <see cref="TColorPalette"/> 와 달리 <b>격자만</b> 그린다 — 슬라이더·미리보기 줄이
-  ///   붙어 있지 않아 대화상자 배치에 그대로 넣을 수 있다.
+  ///   Warning: unlike <see cref="TColorPalette"/> it draws only the grid: it has no slider or preview row, so it
+  ///   can be put as it is into a dialog layout.
   /// </remarks>
   TSwatchGrid = class(TCustomControl, IAccessibleControl)
   private
@@ -228,26 +228,27 @@ type
   public
     constructor Create(AOwner: TComponent); override;
 
-    /// <summary>격자 크기를 정하고 칸 수에 맞춰 색 배열을 늘린다.</summary>
-    /// <param name="ACols">열 수.</param>
-    /// <param name="ARows">행 수.</param>
+    /// <summary>Sets the grid size and grows the color array to match the number of cells.</summary>
+    /// <param name="ACols">Number of columns.</param>
+    /// <param name="ARows">Number of rows.</param>
     procedure SetGrid(ACols, ARows: Integer);
-    /// <summary>이 격자를 그리는 데 필요한 크기(px, 현재 DPI).</summary>
+    /// <summary>Size (px, current DPI) needed to draw this grid.</summary>
     function  PreferredSize: TSize;
-    /// <summary>선택 칸의 색. 선택이 없으면 clNone.</summary>
+    /// <summary>Color of the selected cell. clNone if there is no selection.</summary>
     function  SelectedColor: TColor;
-    /// <summary>지정 색과 같은 칸이 있으면 그 칸을 고른다. 없으면 선택을 지운다.</summary>
-    /// <param name="AColor">찾을 색.</param>
-    /// <returns>찾았으면 True.</returns>
+    /// <summary>Selects the cell equal to the given color if there is one. Otherwise clears the selection.</summary>
+    /// <param name="AColor">Color to find.</param>
+    /// <returns>True if found.</returns>
     function  SelectColor(AColor: TColor): Boolean;
 
-    /// <summary>칸 색 배열. 길이가 열×행과 달라도 되며, 모자란 칸은 비워 그린다.</summary>
+    /// <summary>Array of cell colors. Its length may differ from columns × rows; missing cells are drawn empty.
+/// </summary>
     property Colors: TArray<TColor> read FColors write SetColors;
-    /// <summary>선택 칸 인덱스(-1=없음).</summary>
+    /// <summary>Index of the selected cell (-1=none).</summary>
     property ItemIndex: Integer read FIndex write SetIndex;
-    /// <summary>선택이 바뀔 때.</summary>
+    /// <summary>When the selection changes.</summary>
     property OnChange: TNotifyEvent read FOnChange write FOnChange;
-    /// <summary>칸을 두 번 눌렀을 때 — 대화상자는 이걸 확인으로 받는다.</summary>
+    /// <summary>When a cell is pressed twice: the dialog takes this as OK.</summary>
     property OnDblClick: TNotifyEvent read FOnDblClick write FOnDblClick;
   end;
 

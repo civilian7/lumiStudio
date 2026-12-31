@@ -1,5 +1,6 @@
-﻿/// <summary>렌더링 파이프라인 — Prepare(autorange) → Scale → Render 오케스트레이션 (Phase 1 최소).
-/// 트레이스 렌더러는 IChartTraceRenderer 로 레지스트리에 등록 — 코어 무수정 확장.</summary>
+﻿/// <summary>Rendering pipeline: orchestrates Prepare(autorange) → Scale → Render (Phase 1 minimum).
+/// Trace renderers are registered in the registry as IChartTraceRenderer: extended without modifying the
+/// core.</summary>
 unit Charting.Pipeline;
 
 interface
@@ -18,18 +19,19 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>custom 트레이스 축 도메인 계산 훅 — renderItem 데이터(preamble 생성 포함)를
-  /// 평가해 x/y 도메인을 돌려준다. 플랫폼은 설정하지 않는다(custom 시리즈의 자바스크립트를 실행하지 않음).
-  /// autorange 가 custom 트레이스의 실제 값 범위를 축에 반영하는 데 쓴다. False=계산 불가(polar 등).</summary>
+  /// <summary>Hook for computing the axis domain of a custom trace: evaluates the renderItem data (including preamble
+  /// generation) and returns the x/y domain. The platform does not set it (it does not run the JavaScript of custom
+  /// series). Autorange uses it to reflect the real value range of custom traces in the axes. False = cannot be
+  /// computed (polar and so on).</summary>
   TChartCustomDomainProc = function(const ATrace: TChartTrace;
     out AMinX, AMaxX, AMinY, AMaxY: Double): Boolean;
 
 var
-  /// <summary>custom 도메인 계산 훅. nil 이면(엔진 미탑재) custom 축은 플레이스홀더.</summary>
+  /// <summary>Custom domain computation hook. If nil (no engine loaded), the custom axis is a placeholder.</summary>
   GCustomDomainProc: TChartCustomDomainProc = nil;
 
 type
-  /// <summary>트레이스 위에 적을 글 1개. Y 는 글자 위쪽.</summary>
+  /// <summary>One text to write above the traces. Y is the top of the text.</summary>
   TChartTopText = record
     Text: string;
     X: Single;
@@ -39,9 +41,9 @@ type
     FontSize: Single;
   end;
 
-  /// <summary>파이프라인 산출물 — 트레이스 렌더러가 받는 컨텍스트.
-  /// 스케일 객체는 파이프라인(RenderPlot)이 생성·해제하며 컨텍스트는 참조만 보유한다
-  /// — 렌더러가 스케일을 해제하거나 렌더 후에 보관하면 안 된다.</summary>
+  /// <summary>Pipeline output: the context a trace renderer receives.
+  /// The scale objects are created and freed by the pipeline (RenderPlot), and the context only holds references:
+  /// a renderer must not free a scale or keep it after rendering.</summary>
   TChartRenderContext = class
   private
     FTopTexts: TArray<TChartTopText>;
@@ -64,93 +66,101 @@ type
     FYTicks: TArray<TChartTick>;
     FYTicksRight: TArray<TChartTick>;
   public
-    /// <summary>애니메이션 위상 0..1 순환(effectScatter 등). 정적 렌더면 0.</summary>
+    /// <summary>Animation phase cycling 0..1 (effectScatter and so on). 0 in static rendering.</summary>
     property AnimPhase: Single read FAnimPhase write FAnimPhase;
-    /// <summary>라인/영역 그리기 진행률 0..1(왼→오 reveal). 1=완전히 그림(기본).</summary>
+    /// <summary>Line/area drawing progress 0..1 (left-to-right reveal). 1 = fully drawn (default).</summary>
     property RevealFrac: Single read FRevealFrac write FRevealFrac;
-    /// <summary>그룹 막대: 한 범주에 나란히 설 자리의 수(1=그룹 없음). 쌓은 막대는 묶음마다 한 자리.</summary>
+    /// <summary>Grouped bars: number of places that stand side by side in one category (1 = no grouping). Stacked bars
+/// take one place per stack.</summary>
     property BarGroupCount: Integer read FBarGroupCount write FBarGroupCount;
-    /// <summary>그룹 막대: 현재 트레이스의 슬롯 인덱스(0..BarGroupCount-1).</summary>
+    /// <summary>Grouped bars: slot index of the current trace (0..BarGroupCount-1).</summary>
     property BarGroupIndex: Integer read FBarGroupIndex write FBarGroupIndex;
-    /// <summary>라벨 텍스트 색(레이아웃 LabelColor). pie 슬라이스 라벨 등 트레이스 내 텍스트용.</summary>
+    /// <summary>Label text color (layout LabelColor). For text inside a trace such as pie slice labels.</summary>
     property LabelColor: TChartColor read FLabelColor write FLabelColor;
-    /// <summary>트레이스 내 라벨 폰트 패밀리(레이아웃 LabelFontName 주입). 렌더러는 하드코딩 대신 이걸 쓴다.</summary>
+    /// <summary>Label font family inside a trace (injected layout LabelFontName). Renderers use it instead of
+/// hard-coding.</summary>
     property FontName: string read FFontName write FFontName;
-    /// <summary>플롯 영역 사각형(픽셀).</summary>
+    /// <summary>Plot area rectangle (pixels).</summary>
     property PlotRect: TRectF read FPlotRect write FPlotRect;
-    /// <summary>이 plot 이 축·제목과 함께 차지하는 사각형(픽셀).</summary>
+    /// <summary>Rectangle (pixels) this plot occupies together with its axes and title.</summary>
     property BaseRect: TRectF read FBaseRect write FBaseRect;
-    /// <summary>현재 트레이스용 수평 스케일(렌더 루프에서 트레이스 축에 맞춰 교체됨).</summary>
+    /// <summary>Horizontal scale for the current trace (swapped in the render loop to match the trace's axis).</summary>
     property XScale: TChartScale read FXScale write FXScale;
-    /// <summary>수평축 틱 목록.</summary>
+    /// <summary>Horizontal axis tick list.</summary>
     property XTicks: TArray<TChartTick> read FXTicks write FXTicks;
-    /// <summary>현재 트레이스용 수직 스케일.</summary>
+    /// <summary>Vertical scale for the current trace.</summary>
     property YScale: TChartScale read FYScale write FYScale;
-    /// <summary>수직축 틱 목록.</summary>
+    /// <summary>Vertical axis tick list.</summary>
     property YTicks: TArray<TChartTick> read FYTicks write FYTicks;
-    /// <summary>상단 보조축 스케일/틱 (미사용 시 nil).</summary>
+    /// <summary>Top secondary axis scale/ticks (nil if unused).</summary>
     property XScaleTop: TChartScale read FXScaleTop write FXScaleTop;
-    /// <summary>상단 보조축 틱 목록.</summary>
+    /// <summary>Top secondary axis tick list.</summary>
     property XTicksTop: TArray<TChartTick> read FXTicksTop write FXTicksTop;
-    /// <summary>우측 보조축 스케일/틱 (미사용 시 nil).</summary>
+    /// <summary>Right secondary axis scale/ticks (nil if unused).</summary>
     property YScaleRight: TChartScale read FYScaleRight write FYScaleRight;
-    /// <summary>우측 보조축 틱 목록.</summary>
+    /// <summary>Right secondary axis tick list.</summary>
     property YTicksRight: TArray<TChartTick> read FYTicksRight write FYTicksRight;
-    /// <summary>X 축이 범주 축이면 그 이름들, 아니면 nil.</summary>
+    /// <summary>The category names if the X axis is a category axis, otherwise nil.</summary>
     property XCategories: TArray<string> read FXCategories write FXCategories;
-    /// <summary>Y 축이 범주 축이면 그 이름들, 아니면 nil.</summary>
+    /// <summary>The category names if the Y axis is a category axis, otherwise nil.</summary>
     property YCategories: TArray<string> read FYCategories write FYCategories;
 
-    /// <summary>트레이스를 모두 그린 뒤 맨 위에 적을 글을 맡긴다 — 뒤에 그리는 트레이스가 덮지 않고,
-    /// plot 에서 잘리지도 않는다.</summary>
+    /// <summary>Takes text to be written on top after all traces are drawn: later traces do not cover it, and it is not
+    /// cut off by the plot.</summary>
     procedure AddTopText(const AText: TChartTopText);
-    /// <summary>맡은 글들.</summary>
+    /// <summary>The texts taken.</summary>
     property TopTexts: TArray<TChartTopText> read FTopTexts;
   end;
 
-  /// <summary>트레이스 렌더러 계약 — 타입별 1개, 레지스트리에 등록.</summary>
+  /// <summary>Trace renderer contract: one per type, registered in the registry.</summary>
   IChartTraceRenderer = interface
     ['{F3A9C7E1-52D4-4B68-8E0A-9C1F6D283B45}']
-    /// <summary>스케일 확정 후 캔버스에 렌더.</summary>
+    /// <summary>Renders to the canvas after the scales are fixed.</summary>
     procedure Render(const ATrace: TChartTrace; const ACtx: TChartRenderContext;
       const ACanvas: TCanvasBase);
   end;
 
-  /// <summary>트레이스 타입의 축/범례/애니 동작 특성 — 렌더러 등록 시 함께 선언한다.
-  /// 파이프라인·범례·차트는 타입 문자열 하드코딩 대신 이 trait 를 질의한다
-  /// (신규 렌더러가 코어 수정 없이 축 동작을 선언하는 계약).</summary>
+  /// <summary>Axis, legend and animation behavior of a trace type: declared together when the renderer is registered.
+  /// The pipeline, legend and chart query these traits instead of hard-coding type strings
+  /// (the contract by which a new renderer declares axis behavior without modifying the core).</summary>
   TChartTraceTrait = (
-    /// <summary>비-cartesian(파이/게이지/계층/네트워크/지도) — x/y 값이 autorange 에 기여하지 않음.</summary>
+    /// <summary>Non-cartesian (pie/gauge/hierarchy/network/map): x/y values do not contribute to autorange.</summary>
     cptNonCartesian,
-    /// <summary>막대형 — 값축 0 기준선 포함, 위치축 반폭 패딩, 세로·비누적이면 그룹 슬롯 배정.</summary>
+    /// <summary>Bar type: the value axis includes the 0 baseline, the position axis gets half-width padding, and if
+/// vertical and not stacked a group slot is assigned.</summary>
     cptBarLike,
-    /// <summary>Z 격자(행×열)가 좌표 도메인(heatmap/contour) — X/Y 가 있으면 그 좌표로, 없으면 인덱스로 축 범위를 넓힌다.
-    /// 격자점 범위([C0, C(N-1)])이고, cptGridCells 를 함께 선언하면 칸 바깥 경계까지다.</summary>
+    /// <summary>The Z grid (rows×columns) is the coordinate domain (heatmap/contour): with X/Y, the axis range is widened
+    /// by those coordinates, otherwise by indexes. The range is that of the grid points ([C0, C(N-1)]), and if
+    /// cptGridCells is declared too, up to the outer edges of the cells.</summary>
     cptGridDomain,
-    /// <summary>cptGridDomain 의 격자가 칠하는 칸이다(heatmap) — X/Y 는 칸 중심(칸 수와 같은 개수) 또는 경계(하나 더).
-    /// 축 범위가 바깥 칸의 반 칸까지 들어간다.</summary>
+    /// <summary>The grid of cptGridDomain is the cells it paints (heatmap): X/Y are cell centers (as many as there are
+    /// cells) or boundaries (one more). The axis range includes half a cell of the outer cells.</summary>
     cptGridCells,
-    /// <summary>High/Low 배열이 값(Y)축 도메인에 기여(candlestick/ohlc/equivolume).</summary>
+    /// <summary>The High/Low arrays contribute to the value (Y) axis domain (candlestick/ohlc/equivolume).</summary>
     cptHighLowDomain,
-    /// <summary>위치축 X[i]±0.6 밴드 + 값축 Z 그룹값이 도메인에 기여(box/violin/beeswarm).</summary>
+    /// <summary>The position axis X[i]±0.6 band + the value axis Z group values contribute to the domain
+/// (box/violin/beeswarm).</summary>
     cptBandDomain,
-    /// <summary>Y 가 증분(waterfall) — 값축 도메인은 증분이 아니라 막대가 놓이는 누계의 시작과 끝이다.</summary>
+    /// <summary>Y is an increment (waterfall): the value axis domain is not the increments but the start and end of the
+/// running totals where the bars sit.</summary>
     cptCumulativeDomain,
-    /// <summary>Base 가 띠 아래쪽의 절대 위치(area) — 없으면 Y 를 Base 위에 쌓는 길이로 본다(누적 막대).</summary>
+    /// <summary>Base is the absolute position of the bottom of the band (area): without it, Y is taken as the length
+/// stacked on Base (stacked bars).</summary>
     cptAbsoluteBase,
-    /// <summary>X/Y 가 비어 있으면 엔진 훅(GCustomDomainProc)으로 도메인 계산(custom).</summary>
+    /// <summary>If X/Y are empty, the domain is computed by the engine hook (GCustomDomainProc) (custom).</summary>
     cptCustomDomain,
-    /// <summary>범례 스와치 색 = Fill.Color(막대/영역형). 없으면 Mode 에 따라 Marker/Line 색.</summary>
+    /// <summary>Legend swatch color = Fill.Color (bar/area types). Without it, the Marker/Line color depending on
+/// Mode.</summary>
     cptFilledSwatch,
-    /// <summary>범례를 트레이스가 아닌 항목(Headers)별로 확장(pie/funnel 슬라이스).</summary>
+    /// <summary>Expands the legend per item (Headers) rather than per trace (pie/funnel slices).</summary>
     cptItemLegend,
-    /// <summary>순환 애니메이션 타이머 필요(effectscatter).</summary>
+    /// <summary>Needs a cyclic animation timer (effectscatter).</summary>
     cptCycleAnimation
   );
-  /// <summary>trait 집합.</summary>
+  /// <summary>Set of traits.</summary>
   TChartTraceTraits = set of TChartTraceTrait;
 
-  /// <summary>TraceType 문자열 → 렌더러/trait 매핑. 트레이스 유닛이 initialization 에서 자가 등록.</summary>
+  /// <summary>TraceType string → renderer/trait mapping. Trace units self-register in initialization.</summary>
   TChartTraceRegistry = class
   strict private
     class var GRenderers: TDictionary<string, IChartTraceRenderer>;
@@ -158,43 +168,46 @@ type
     class constructor Create;
     class destructor Destroy;
   public
-    /// <summary>타입의 렌더러. 미등록 타입은 nil.</summary>
+    /// <summary>Renderer of the type. nil for an unregistered type.</summary>
     class function  Find(const ATraceType: string): IChartTraceRenderer;
-    /// <summary>타입이 해당 trait 를 선언했는지. 미등록 타입은 False(기본 cartesian 취급).</summary>
+    /// <summary>Whether the type declared the trait. False for an unregistered type (treated as default
+/// cartesian).</summary>
     class function  HasTrait(const ATraceType: string; ATrait: TChartTraceTrait): Boolean;
-    /// <summary>타입에 렌더러와 trait 을 등록한다. 같은 타입을 재등록하면 렌더러가 교체된다.
-    /// 주의: ATraits 를 생략(또는 []) 하면 이미 등록된 trait 가 그대로 남는다. 비우려면 명시적으로 새 집합을 넘긴다.</summary>
+    /// <summary>Registers a renderer and traits for a type. Registering the same type again replaces the renderer.
+    /// Warning: if ATraits is omitted (or []), the already registered traits remain. To clear them, pass a new set
+    /// explicitly.</summary>
     class procedure RegisterRenderer(const ATraceType: string; const ARenderer: IChartTraceRenderer;
       ATraits: TChartTraceTraits = []);
-    /// <summary>AModule(패키지)에 든 렌더러를 모두 뺀다. 등록표는 이 패키지에 있어, 렌더러를 등록한 다른 패키지가
-    /// 내려간 뒤에도 남는다.</summary>
+    /// <summary>Removes all renderers in AModule (a package). The registry is in this package, so other packages that
+    /// registered renderers leave them behind after they are unloaded.</summary>
     class procedure UnregisterModule(AModule: HMODULE);
-    /// <summary>타입의 trait 집합. 미등록 타입은 [].</summary>
+    /// <summary>Trait set of the type. [] for an unregistered type.</summary>
     class function  TraitsOf(const ATraceType: string): TChartTraceTraits;
-    /// <summary>미등록 타입을 ChartWarn 으로 알린다 — 타입당 1회(렌더 프레임마다 반복 방지).
-    /// 시리즈 유닛 uses 누락 시 트레이스가 조용히 사라지는 것을 가시화.</summary>
+    /// <summary>Reports an unregistered type with ChartWarn: once per type (so that it does not repeat every render
+    /// frame). Makes visible that a trace silently disappears when a series unit is missing from uses.</summary>
     class procedure WarnUnregistered(const ATraceType: string);
   end;
 
-  /// <summary>축 도메인 1개 — TChartPlotInfo 의 주/보조축 선택 결과(픽셀↔도메인 변환 파라미터).</summary>
+  /// <summary>One axis domain: the result of choosing between TChartPlotInfo's primary and secondary axis (parameters
+/// of the pixel↔domain transform).</summary>
   TChartAxisDomain = record
     Min: Double;
     Max: Double;
     AxisType: TChartAxisType;
   end;
 
-  /// <summary>렌더 후 plot 영역·확정 range — 인터랙션의 픽셀↔도메인 변환에 사용.
-  /// 축 종류(로그 보간)와 보조축(상단 X/우측 Y) 도메인을 포함해 이중축·로그축에서도
-  /// 호버/줌 앵커가 렌더와 같은 매핑을 쓴다.</summary>
-  /// <summary>그려진 범례 항목 하나의 자리 — 눌러서 시리즈를 고를 때 쓴다.</summary>
+  /// <summary>Place of one drawn legend item: used to pick a series by clicking.</summary>
   TChartLegendSpot = record
     Rect: TRectF;
-    /// <summary>그 항목이 가리키는 트레이스의 Data 인덱스.</summary>
+    /// <summary>Data index of the trace the item refers to.</summary>
     TraceIndex: Integer;
-    /// <summary>파이·깔때기처럼 조각이 항목이면 그 조각의 번호, 트레이스가 항목이면 -1.</summary>
+    /// <summary>Number of the slice if a slice is the item, as in pie or funnel; -1 if a trace is the item.</summary>
     ItemIndex: Integer;
   end;
 
+  /// <summary>Plot area and fixed ranges after rendering: used for the pixel↔domain transform of interaction.
+  /// Includes the axis types (log interpolation) and the secondary axis (top X/right Y) domains, so that hover and
+  /// zoom anchors use the same mapping as rendering on dual and log axes too.</summary>
   TChartPlotInfo = record
     PlotRect: TRectF;
     XMin: Double;
@@ -202,13 +215,13 @@ type
     YMin: Double;
     YMax: Double;
     Valid: Boolean;
-    // 축 종류 — cpatLog 면 픽셀↔도메인 변환에 log10 보간 필요(선형 보간은 위치가 틀어짐)
+    // axis type: cpatLog needs log10 interpolation in the pixel↔domain transform (linear interpolation gets positions wrong)
     XAxisType: TChartAxisType;
     YAxisType: TChartAxisType;
-    // Inverse(위가 최솟값) Y 축 — DomainY 가 Min/Max 를 바꿔 돌려주므로 픽셀↔도메인 변환이 렌더와 같은 방향이 된다
+    // Inverse Y axis (minimum at the top): DomainY returns Min/Max swapped, so the pixel↔domain transform has the same direction as rendering
     YInverse: Boolean;
     YRightInverse: Boolean;
-    // 보조축 도메인 — 보조축 배정 트레이스(HAxis=chaTop/VAxis=cvaRight)의 히트테스트용
+    // secondary axis domain: for hit testing traces assigned to a secondary axis (HAxis=chaTop/VAxis=cvaRight)
     HasXTop: Boolean;
     XTopMin: Double;
     XTopMax: Double;
@@ -217,53 +230,57 @@ type
     YRightMin: Double;
     YRightMax: Double;
     YRightAxisType: TChartAxisType;
-    // dataZoom 슬라이더 지오메트리 — TChart 가 드래그 히트테스트에 사용.
+    // dataZoom slider geometry: used by TChart for drag hit testing.
     HasSlider: Boolean;
     SliderRect: TRectF;
-    SliderWinL: Single;   // 선택 창 좌측 픽셀 X
-    SliderWinR: Single;   // 선택 창 우측 픽셀 X
-    // 막대가 선 자리(트레이스의 Data 인덱스별) — 막대 몸통의 히트테스트용. 막대가 아닌 트레이스의 값은 뜻이 없다.
+    SliderWinL: Single;   // pixel X of the left side of the selection window
+    SliderWinR: Single;   // pixel X of the right side of the selection window
+    // where bars stand (per Data index of the trace): for hit testing bar bodies. Values of non-bar traces are meaningless.
     BarSlots: TArray<Integer>;
     BarSlotCounts: TArray<Integer>;
-    // 그려진 범례 항목들. 범례가 없으면 비어 있다.
+    // drawn legend items. Empty if there is no legend.
     Legend: TArray<TChartLegendSpot>;
-    // 제목과 부제의 글이 놓인 자리. 없으면 빈 사각형.
+    // where the title and subtitle text is placed. An empty rectangle if none.
     TitleRect: TRectF;
     SubtitleRect: TRectF;
 
-    /// <summary>X 축 도메인 선택 — ATopAxis=True 이고 보조축이 있으면 상단축, 아니면 기본축.
-    /// 주/보조 폴백 규칙을 한 곳에 고정(호출부 복붙 방지).</summary>
+    /// <summary>Chooses the X axis domain: the top axis if ATopAxis=True and there is a secondary axis, otherwise the
+    /// primary axis. Fixes the primary/secondary fallback rule in one place (avoids copy-paste at call sites).</summary>
     function DomainX(ATopAxis: Boolean): TChartAxisDomain;
-    /// <summary>Y 축 도메인 선택 — ARightAxis=True 이고 보조축이 있으면 우측축, 아니면 기본축.</summary>
-    /// <remarks>주의: Inverse 축이면 <c>Min</c> 이 도메인 최댓값, <c>Max</c> 가 최솟값이다 — 결과는 「plot 아래 끝의 값
-    ///   → 위 끝의 값」이라 아래→위 선형 보간을 그대로 쓰면 렌더와 같은 자리가 된다. 범위로 쓸 때는 정렬해서 쓴다.</remarks>
+    /// <summary>Chooses the Y axis domain: the right axis if ARightAxis=True and there is a secondary axis, otherwise the
+/// primary axis.</summary>
+    /// <remarks>Warning: on an Inverse axis <c>Min</c> is the domain maximum and <c>Max</c> the minimum: the result is
+    ///   "value at the bottom of the plot → value at the top", so using bottom→top linear interpolation as it is gives
+    ///   the same position as rendering. Sort it when using it as a range.</remarks>
     function DomainY(ARightAxis: Boolean): TChartAxisDomain;
   end;
 
-  /// <summary>figure → 캔버스 렌더 진입점.</summary>
+  /// <summary>Entry point for rendering a figure to a canvas.</summary>
   TChartPipeline = class
   public
     /// <summary>
-    ///   figure 를 (AWidth×AHeight) 표면에 렌더. 호출자가 BeginDraw/EndDraw 를 감싼다.
-    ///   AutoRange 축은 데이터 범위로 계산해 axis spec 에 되써넣는다.
-    ///   반환값은 plot 영역과 확정된 X/Y range (인터랙션용).
+    ///   Renders a figure onto a (AWidth×AHeight) surface. The caller wraps it in BeginDraw/EndDraw.
+    ///   AutoRange axes are computed from the data range and written back into the axis spec.
+    ///   The return value is the plot area and the fixed X/Y ranges (for interaction).
     /// </summary>
-    /// <param name="AEmphasisIndex">호버 강조 대상 트레이스의 Data 인덱스(-1=없음).
-    ///   지정 시 해당 트레이스는 선을 굵게, 나머지는 알파를 낮춰 흐리게 그린다(ECharts focus:'series').</param>
+    /// <param name="AEmphasisIndex">Data index of the trace to emphasize on hover (-1=none).
+    ///   When given, that trace is drawn with a thick line and the others are dimmed with lower alpha (ECharts
+    ///   focus:'series').</param>
     class function Render(AFigure: TChartFigure; const ACanvas: TCanvasBase;
       AWidth, AHeight: Single; AAnimPhase: Single = 0;
       AEmphasisIndex: Integer = -1; AReveal: Single = 1.0): TChartPlotInfo;
-    /// <summary>plot 하나를 ABase 안에 그린다. 배경을 지우지 않고 제목과 범례도 그리지 않는다.</summary>
+    /// <summary>Draws one plot inside ABase. Does not clear the background and draws no title or legend.</summary>
     class function RenderAt(AFigure: TChartFigure; const ACanvas: TCanvasBase; const ABase: TRectF): TChartPlotInfo;
-    /// <summary>RenderAt 이 plot 을 놓을 자리와 축의 범위. 아무것도 그리지 않는다.</summary>
+    /// <summary>Where RenderAt would place the plot and the axis ranges. Draws nothing.</summary>
     class function MeasureAt(AFigure: TChartFigure; const ACanvas: TCanvasBase; const ABase: TRectF): TChartPlotInfo;
   strict private
-    /// <summary>단일 plot 을 ABase 사각형(픽셀) 안에 렌더. 멀티그리드에서 서브플롯마다 호출된다.
-    /// AClearBg=배경 지우기(첫 호출만), ADrawDecor=제목/범례 그리기(멀티그리드는 전역에서 별도).</summary>
+    /// <summary>Renders a single plot inside the ABase rectangle (pixels). Called for each subplot in a multi-grid.
+    /// AClearBg = clear the background (first call only), ADrawDecor = draw title/legend (a multi-grid draws them
+    /// separately, globally).</summary>
     class function RenderPlot(AFigure: TChartFigure; const ACanvas: TCanvasBase;
       const ABase: TRectF; AClearBg, ADrawDecor: Boolean;
       AAnimPhase: Single; AEmphasisIndex: Integer; AReveal: Single; AMeasureOnly: Boolean = False): TChartPlotInfo;
-    /// <summary>멀티그리드 — SubPlots 각각을 세로 밴드에 렌더 + 전역 제목/범례.</summary>
+    /// <summary>Multi-grid: renders each of the SubPlots into a vertical band + global title/legend.</summary>
     class function RenderMultiGrid(AFigure: TChartFigure; const ACanvas: TCanvasBase;
       AWidth, AHeight: Single; AAnimPhase: Single): TChartPlotInfo;
   end;

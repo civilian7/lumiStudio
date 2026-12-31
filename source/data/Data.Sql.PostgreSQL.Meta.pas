@@ -1,7 +1,7 @@
 ﻿/// <summary>
-///   PostgreSQL 메타데이터 SQL 모음 (lumipgsql_meta.cpp 에서 이관).
-///   메타 SQL 을 native 경계 밖에 두어 PG/Supabase 버전 차이 대응을 dcc64 만으로
-///   가능하게 한다. 모든 SQL 은 `$1` 위치 파라미터를 LumiPgsql_BindText 로 바인딩.
+///   Collection of PostgreSQL metadata SQL (moved from lumipgsql_meta.cpp).
+///   The metadata SQL is kept outside the native boundary so that PG/Supabase version differences can be handled
+///   with dcc64 alone. All SQL binds the `$1` positional parameter with LumiPgsql_BindText.
 /// </summary>
 unit Data.Sql.PostgreSQL.Meta;
 
@@ -18,7 +18,7 @@ uses
 
 type
   /// <summary>
-  ///   메타 쿼리 결과 한 셀 — NULL 과 빈 문자열을 구분한다.
+  ///   One cell of a metadata query result — distinguishes NULL from an empty string.
   /// </summary>
   TMetaCell = record
     Value: string;
@@ -26,50 +26,60 @@ type
   end;
 
   /// <summary>
-  ///   한 행은 셀 배열
+  ///   A row is an array of cells
   /// </summary>
   TMetaRow = TArray<TMetaCell>;
 
 /// <summary>
-///   워커 핸들에 SQL 을 prepare/bind/step 으로 실행하고 행 배열을 반환합니다.
-///   실패하면, 행을 읽다가 실패해도, <c>EDatabaseError</c> 를 냅니다.
+///   Executes SQL on the worker handle with prepare/bind/step and returns an array of rows.
+///   If it fails, even while reading rows, raises <c>EDatabaseError</c>.
 /// </summary>
 /// <param name="AHandle">
-///   PG 핸들 (보통 worker)
+///   PG handle (usually worker)
 /// </param>
 /// <param name="ASQL">
-///   $1.. 위치 파라미터를 가진 SELECT
+///   SELECT with $1.. positional parameters
 /// </param>
 /// <param name="AParams">
-///   $1 부터 순서대로 바인딩할 텍스트 파라미터들
+///   Text parameters to bind in order from $1
 /// </param>
 function ExecMetaSQL(AHandle: HPgDB; const ASQL: string;
   const AParams: array of string): TArray<TMetaRow>;
 
-{ ---- Nav 레코드 빌더 7종 — 이전 LumiPgsql_GetXxx 의 1:1 대체 ---- }
+{ ---- 7 nav record builders — 1:1 replacements of the former LumiPgsql_GetXxx ---- }
 
-/// <summary>현재 스키마의 일반·파티션·외부 테이블과 뷰·구체화 뷰의 이름과 종류를 이름순으로 반환한다.</summary>
+/// <summary>Returns the names and kinds of the ordinary, partitioned and foreign tables and the views and
+/// materialized views of the current schema, in name order.</summary>
 function FetchTables(AHandle: HPgDB): TArray<TNavTableInfo>;
-/// <summary>현재 스키마에서 지정한 테이블의 열을 정의 순서대로 반환하며, 기본 키 여부, 기본값, 자동 증가 여부, 생성 열 여부를 포함한다.</summary>
+/// <summary>Returns the columns of the given table in the current schema in definition order, including primary
+/// key status, default value, auto-increment status and generated column status.</summary>
 function FetchColumns(AHandle: HPgDB; const ATable: string): TArray<TNavColumnInfo>;
-/// <summary>현재 스키마에서 지정한 테이블의 인덱스를 이름순으로 반환한다. 기본 키 인덱스는 제외하며, 고유 여부와 열 이름을 포함한다.</summary>
+/// <summary>Returns the indexes of the given table in the current schema in name order. Excludes the primary key
+/// index, and includes uniqueness and column names.</summary>
 function FetchIndexes(AHandle: HPgDB; const ATable: string): TArray<TNavIndexInfo>;
-/// <summary>현재 스키마에서 지정한 테이블의 외래 키 열, 참조 테이블과 열, 갱신·삭제 규칙을 반환한다.</summary>
-/// <remarks>주의: 복합 외래 키에서는 각 원본 열에 모든 참조 열이 짝지어져 실제 열 대응과 달라질 수 있다.</remarks>
+/// <summary>Returns the foreign key columns, referenced table and columns, and update and delete rules of the
+/// given table in the current schema.</summary>
+/// <remarks>Warning: in a composite foreign key, every referenced column is paired with each source column, which
+/// may differ from the actual column correspondence.</remarks>
 function FetchForeignKeys(AHandle: HPgDB; const ATable: string): TArray<TNavForeignKeyInfo>;
-/// <summary>현재 스키마에서 지정한 테이블의 트리거 이름을 이름순으로 반환한다.</summary>
-/// <param name="ATable">테이블 이름이다. 빈 문자열이면 현재 스키마 전체에서 중복 이름을 제거한 목록을 반환한다.</param>
+/// <summary>Returns the trigger names of the given table in the current schema in name order.</summary>
+/// <param name="ATable">Table name. If an empty string, returns a list with duplicate names removed from the whole
+/// current schema.</param>
 function FetchTriggers(AHandle: HPgDB; const ATable: string): TArray<TNavTriggerInfo>;
-/// <summary>현재 스키마의 테이블·뷰·구체화 뷰를 만드는 SQL. 테이블은 열과 기본 키까지입니다.</summary>
+/// <summary>SQL that creates a table, view or materialized view of the current schema. A table goes up to columns
+/// and primary key.</summary>
 /// <returns>
-///   없는 이름이면 빈 문자열. 이 문장 하나로 같은 것을 만들 수 없는 테이블(상속하는 것, 파티션, 외부 테이블, 복합 타입의
-///   테이블)도 빈 문자열입니다.
+///   An empty string for a name that does not exist. A table that cannot be recreated with this one statement
+///   (one that inherits, a partition, a foreign table, a table of a composite type) also gives an empty string.
 /// </returns>
-/// <remarks>주의: 기본값과 열이 쓰는 타입·함수·시퀀스는 만들 곳에 있어야 합니다. serial 의 시퀀스는 함께 만들어집니다.</remarks>
+/// <remarks>Warning: the types, functions and sequences that default values and columns use must exist where it is
+/// created. The sequence of a serial is created along with it.</remarks>
 function FetchTableSQL(AHandle: HPgDB; const ATable: string): string;
-/// <summary>현재 스키마에서 지정한 테이블의 열 속성, 기본 키, 단일 열 고유 인덱스 여부, 외래 키 및 CHECK 식을 반환한다.</summary>
-/// <returns>열을 조회하지 못하면 Name이 비어 있는 기본 레코드를 반환한다.</returns>
-/// <remarks>주의: 한 열에 외래 키 조회 결과가 여러 개이면 마지막 행의 참조 정보만 남는다.</remarks>
+/// <summary>Returns the column attributes, primary key, single-column unique index status, foreign keys and CHECK
+/// expressions of the given table in the current schema.</summary>
+/// <returns>If the columns cannot be queried, returns a default record with an empty Name.</returns>
+/// <remarks>Warning: if there are several foreign key query results for one column, only the reference information
+/// of the last row remains.</remarks>
 function FetchTableInfo(AHandle: HPgDB; const ATable: string): TNavTableDetail;
 
 implementation

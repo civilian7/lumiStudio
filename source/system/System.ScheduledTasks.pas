@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   Windows 작업 스케줄러에 앱의 작업을 등록하고, 고치고, 실행하고, 지웁니다. 다른 작업은 볼 수만 있습니다.
+///   Registers, edits, runs and deletes the app's tasks in the Windows Task Scheduler. Other tasks can only be viewed.
 /// </summary>
 /// <remarks>
 ///   <code>
@@ -7,16 +7,17 @@
 ///   Task.AddTrigger(TTaskTrigger.Daily(EncodeTime(2, 0, 0, 0)));
 ///   TScheduledTasks.Save(Task);
 ///   </code>
-///   <para><b>자기 폴더.</b> 만들고, 바꾸고, 실행하고, 지우는 것은 <see cref="TScheduledTasks.Folder"/>(기본
-///   <c>\회사\앱</c>, <c>TAppInfo</c> 에서) 아래의 작업만 된다. 이름은 이 폴더 안의 이름이고, <c>\</c> 로 시작하면 전체
-///   경로다.</para>
-///   <para><b>Windows 와 다른 기본값.</b> Windows 는 따로 정하지 않으면 배터리에서 시작하지 않고, 72시간 뒤에 멈추고, 낮은
-///   우선순위로 돌리고, PC 가 꺼져 있어 놓친 것을 건너뛴다. 여기서는 배터리에서도 돌고, 시간 제한이 없고, 보통 우선순위이고,
-///   놓친 것은 켜진 뒤에 한 번 실행한다. <see cref="TScheduledTask"/> 의 필드로 바꾼다.</para>
-///   <para><b>관리자 권한.</b> 다음이 든 작업은 관리자만 등록한다: 컴퓨터를 시작할 때, 모든 사용자가 로그온할 때, 가장 높은
-///   권한, 로그온하지 않아도 실행(<c>tlWithoutPassword</c>), 서비스 계정, 다른 사용자. 없으면 <see cref="EScheduledTask"/> 의
-///   글에 무엇 때문인지 있다(<c>ErrorCode</c> 5).</para>
-///   <para><b>스레드.</b> 어느 스레드에서 불러도 되고 COM 을 미리 준비하지 않아도 된다.</para>
+///   <para>Own folder. Only tasks under <see cref="TScheduledTasks.Folder"/> (default <c>\Company\App</c>, from
+///   <c>TAppInfo</c>) can be created, changed, run and deleted. A name is a name within this folder, and one starting
+///   with <c>\</c> is a full path.</para>
+///   <para>Defaults that differ from Windows. Unless told otherwise, Windows does not start on battery, stops
+///   after 72 hours, runs at low priority and skips what was missed because the PC was off. Here tasks run on battery
+///   too, have no time limit, run at normal priority, and what was missed runs once after power-on. Change with the
+///   fields of <see cref="TScheduledTask"/>.</para>
+///   <para>Administrator rights. Only an administrator can register tasks with any of: at computer startup, at
+///   logon of any user, highest privileges, run without logon (<c>tlWithoutPassword</c>), service account, another
+///   user. Without rights the text of <see cref="EScheduledTask"/> says why (<c>ErrorCode</c> 5).</para>
+///   <para>Threads. Callable from any thread, without preparing COM beforehand.</para>
 /// </remarks>
 unit System.ScheduledTasks;
 
@@ -30,16 +31,16 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>작업을 다루지 못했을 때의 예외. <c>ErrorCode</c> 는 Windows 오류 코드 또는 HRESULT.</summary>
+  /// <summary>Exception when a task cannot be handled. <c>ErrorCode</c> is a Windows error code or HRESULT.</summary>
   EScheduledTask = class(EOSError);
 
-  /// <summary>실행 조건의 종류. <c>tkOther</c> 는 이 유닛이 만들지 않는 조건이다(유휴, 세션 잠금 …).</summary>
+  /// <summary>Kind of trigger. <c>tkOther</c> is a trigger this unit does not make (idle, session lock …).</summary>
   TTaskTriggerKind = (tkOnce, tkDaily, tkWeekly, tkMonthly, tkMonthlyWeekday, tkLogon, tkStartup, tkEvent, tkOther);
 
   TTaskWeekday = (twSunday, twMonday, twTuesday, twWednesday, twThursday, twFriday, twSaturday);
   TTaskWeekdays = set of TTaskWeekday;
 
-  /// <summary>달의 몇째 요일.</summary>
+  /// <summary>Which weekday of the month.</summary>
   TTaskWeek = (tnFirst, tnSecond, tnThird, tnFourth, tnLast);
   TTaskWeeks = set of TTaskWeek;
 
@@ -50,215 +51,217 @@ const
   EVERY_MONTH = [1..12];
 
 type
-  /// <summary>실행 조건 하나. <c>class function</c> 으로 만들고, 필요하면 필드를 고친다.</summary>
-  /// <remarks>시각은 이 PC 의 시간이다. 시각만 주면(날짜가 0) 다음에 오는 그 시각부터 시작한다.</remarks>
+  /// <summary>One trigger. Make with a <c>class function</c> and edit fields if needed.</summary>
+  /// <remarks>Times are this PC's time. Given only a time (date 0), it starts from the next occurrence of that time.</remarks>
   TTaskTrigger = record
     Kind: TTaskTriggerKind;
     Enabled: Boolean;
-    /// <summary>이때부터. 시각으로 실행하는 조건에서는 실행하는 시각이기도 하다. 다른 조건에서는 0 이면 바로.</summary>
+    /// <summary>From this time on. In time-based triggers it is also the run time. In others 0 means immediately.</summary>
     StartAt: TDateTime;
-    /// <summary>이때까지. 0 이면 끝이 없다.</summary>
+    /// <summary>Until this time. 0 means no end.</summary>
     EndAt: TDateTime;
-    /// <summary>며칠마다(<c>tkDaily</c>), 몇 주마다(<c>tkWeekly</c>).</summary>
+    /// <summary>Every how many days (<c>tkDaily</c>) or weeks (<c>tkWeekly</c>).</summary>
     Every: Integer;
     Weekdays: TTaskWeekdays;
     Weeks: TTaskWeeks;
-    /// <summary>달의 날들. 그 날이 없는 달은 건너뛴다. 마지막 날은 <c>LastDay</c>.</summary>
+    /// <summary>Days of the month. Months without that day are skipped. The last day is <c>LastDay</c>.</summary>
     Days: TTaskDays;
     LastDay: Boolean;
     Months: TTaskMonths;
-    /// <summary>로그온하는 사용자. 비면 작업을 실행하는 사용자.</summary>
+    /// <summary>User logging on. If empty, the user who runs the task.</summary>
     User: string;
-    /// <summary>누가 로그온해도. 관리자만 등록한다.</summary>
+    /// <summary>Whoever logs on. Only an administrator can register it.</summary>
     AnyUser: Boolean;
-    /// <summary>이벤트 기록의 조건(Windows 의 쿼리 XML).</summary>
+    /// <summary>Condition on the event log (Windows query XML).</summary>
     EventQuery: string;
-    /// <summary>로그온, 시작, 이벤트 뒤에 기다릴 시간.</summary>
+    /// <summary>Time to wait after logon, startup or an event.</summary>
     Delay: TTimeSpan;
-    /// <summary>시각으로 실행하는 조건에서 이 안의 아무 때나 늦춘다. 여러 PC 가 한꺼번에 서버로 몰리지 않게 한다.</summary>
+    /// <summary>In time-based triggers, delays to any moment within this. Keeps many PCs from hitting the server at once.</summary>
     RandomDelay: TTimeSpan;
-    /// <summary>실행한 뒤에 되풀이하는 간격(1분부터 31일까지). 0 이면 되풀이하지 않는다.</summary>
+    /// <summary>Repeat interval after running (1 minute to 31 days). 0 means no repeat.</summary>
     RepeatEvery: TTimeSpan;
-    /// <summary>되풀이하는 동안. 0 이면 끝없이.</summary>
+    /// <summary>How long it repeats. 0 means forever.</summary>
     RepeatFor: TTimeSpan;
-    /// <summary>되풀이가 끝날 때 도는 것도 멈춘다.</summary>
+    /// <summary>When repetition ends, stops the running one too.</summary>
     StopAfterRepeat: Boolean;
 
-    /// <summary>한 번.</summary>
-    /// <exception cref="EArgumentException">지난 시각인 경우. 실행되지 않는다.</exception>
+    /// <summary>Once.</summary>
+    /// <exception cref="EArgumentException">A past time; it would never run.</exception>
     class function Once(AAt: TDateTime): TTaskTrigger; static;
-    /// <summary>매일, 또는 며칠마다.</summary>
+    /// <summary>Daily, or every some days.</summary>
     class function Daily(AAt: TDateTime; AEveryDays: Integer = 1): TTaskTrigger; static;
-    /// <summary>매주 이 요일들, 또는 몇 주마다.</summary>
+    /// <summary>Weekly on these weekdays, or every some weeks.</summary>
     class function Weekly(AAt: TDateTime; AWeekdays: TTaskWeekdays; AEveryWeeks: Integer = 1): TTaskTrigger; static;
-    /// <summary>매월 이 날들. <c>ALastDay</c> 면 마지막 날에도.</summary>
+    /// <summary>Monthly on these days. On the last day too if <c>ALastDay</c>.</summary>
     class function Monthly(AAt: TDateTime; ADays: TTaskDays; ALastDay: Boolean = False): TTaskTrigger; static;
-    /// <summary>매월 마지막 날.</summary>
+    /// <summary>The last day of each month.</summary>
     class function MonthEnd(AAt: TDateTime): TTaskTrigger; static;
-    /// <summary>매월 몇째 요일: <c>MonthlyWeekday(T, [tnSecond], [twTuesday])</c> 는 둘째 화요일.</summary>
+    /// <summary>The nth weekday of the month: <c>MonthlyWeekday(T, [tnSecond], [twTuesday])</c> is the second Tuesday.</summary>
     class function MonthlyWeekday(AAt: TDateTime; AWeeks: TTaskWeeks; AWeekdays: TTaskWeekdays): TTaskTrigger; static;
-    /// <summary>지금부터 이 간격으로 끝없이. 첫 실행은 간격이 한 번 지난 뒤다.</summary>
+    /// <summary>Forever at this interval from now. The first run is after one interval.</summary>
     class function Interval(const AEvery: TTimeSpan): TTaskTrigger; static;
-    /// <summary>작업을 실행하는 사용자가 로그온할 때.</summary>
+    /// <summary>When the user who runs the task logs on.</summary>
     class function Logon: TTaskTrigger; static;
-    /// <summary>누가 로그온해도. 관리자만 등록한다.</summary>
+    /// <summary>Whoever logs on. Only an administrator can register it.</summary>
     class function AnyLogon: TTaskTrigger; static;
-    /// <summary>컴퓨터를 시작할 때. 관리자만 등록한다.</summary>
+    /// <summary>At computer startup. Only an administrator can register it.</summary>
     class function Startup: TTaskTrigger; static;
-    /// <summary>이 조건에 맞는 이벤트가 기록될 때. 조건의 원본, 수준, 이벤트 번호를 쓴다. <c>Security</c> 기록은 관리자만.</summary>
+    /// <summary>When an event matching this condition is logged. Uses source, level, event number. <c>Security</c> log for administrators only.</summary>
     class function OnEvent(const AQuery: TEventQuery): TTaskTrigger; static;
   end;
 
-  /// <summary>누구로, 언제 돌 수 있는지. <c>tlOther</c> 는 이 유닛이 만들지 않는 방식이다(그룹 …).</summary>
+  /// <summary>As whom and when it can run. <c>tlOther</c> is a way this unit does not make (group …).</summary>
   TTaskLogon = (
-    /// <summary>사용자가 로그온해 있을 때만. 창을 띄울 수 있다. 암호도 관리자도 필요 없다.</summary>
+    /// <summary>Only while the user is logged on. Can show windows. Needs no password or administrator.</summary>
     tlInteractive,
-    /// <summary>로그온하지 않아도, 암호를 저장하지 않고(S4U). 네트워크 공유와 암호화된 파일(EFS)을 쓰지 못한다. 창은 보이지 않는다.</summary>
+    /// <summary>Even without logon, without storing a password (S4U). Cannot use network shares or encrypted files (EFS). No windows are visible.</summary>
     tlWithoutPassword,
-    /// <summary>로그온하지 않아도, Windows 가 암호를 보관한다. 네트워크를 쓸 수 있다. 암호가 바뀌면 다시 저장해야 한다.</summary>
+    /// <summary>Even without logon, Windows keeps the password. Can use the network. Must be saved again if the password changes.</summary>
     tlPassword,
-    /// <summary><c>SYSTEM</c>, <c>LOCAL SERVICE</c>, <c>NETWORK SERVICE</c>. 창은 보이지 않는다.</summary>
+    /// <summary><c>SYSTEM</c>, <c>LOCAL SERVICE</c>, <c>NETWORK SERVICE</c>. No windows are visible.</summary>
     tlService,
     tlOther
   );
 
-  /// <summary>아직 도는데 다음 실행이 돌아왔을 때.</summary>
+  /// <summary>When the next run comes while still running.</summary>
   TTaskOverlap = (
-    /// <summary>새것을 건너뛴다.</summary>
+    /// <summary>Skips the new one.</summary>
     toSkipNew,
     toRunBoth,
-    /// <summary>끝나기를 기다려 이어 실행한다.</summary>
+    /// <summary>Waits for it to end, then runs.</summary>
     toQueueNew,
     toStopOld
   );
 
-  /// <summary>작업 하나의 정의. <see cref="Create"/> 로 만들어야 기본값이 채워진다.</summary>
+  /// <summary>Definition of one task. Make with <see cref="Create"/> so that defaults are filled.</summary>
   TScheduledTask = record
-    /// <summary>폴더 안의 이름.</summary>
+    /// <summary>Name within the folder.</summary>
     Name: string;
     Description: string;
-    /// <summary>실행 파일. 빈칸이 있어도 따옴표를 붙이지 않는다. 인자는 <c>Arguments</c> 에 따로 적는다.</summary>
+    /// <summary>Executable. Do not add quotes even with spaces. Put arguments separately in <c>Arguments</c>.</summary>
     FileName: string;
-    /// <summary>인자들을 이은 한 줄. 빈칸이 든 인자는 <c>System.Process.QuoteArg</c> 로 감싼다.</summary>
+    /// <summary>Arguments joined in one line. Wrap arguments with spaces using <c>System.Process.QuoteArg</c>.</summary>
     Arguments: string;
-    /// <summary>시작 폴더. 비면 <c>System32</c> 다.</summary>
+    /// <summary>Start folder. <c>System32</c> if empty.</summary>
     WorkFolder: string;
-    /// <summary>실행 조건들. 하나라도 맞으면 실행한다. 비면 <see cref="TScheduledTasks.Run"/> 으로만 실행한다.</summary>
+    /// <summary>Triggers. Runs if any matches. If empty, runs only through <see cref="TScheduledTasks.Run"/>.</summary>
     Triggers: TArray<TTaskTrigger>;
 
     Logon: TTaskLogon;
-    /// <summary>실행할 계정(<c>도메인\사용자</c>). 비면 지금 사용자.</summary>
+    /// <summary>Account to run as (<c>domain\user</c>). The current user if empty.</summary>
     User: string;
-    /// <summary>가장 높은 권한으로. 관리자만 등록한다. 다른 사용자가 고칠 수 있는 폴더의 실행 파일에는 쓰지 말 것.</summary>
+    /// <summary>With highest privileges. Administrators only. Do not use for executables in folders other users can modify.</summary>
     Highest: Boolean;
 
     Enabled: Boolean;
     Hidden: Boolean;
-    /// <summary>배터리로 도는 PC 에서도 시작한다. 기본 True(Windows 는 False).</summary>
+    /// <summary>Starts on a PC running on battery too. Default True (Windows: False).</summary>
     StartOnBattery: Boolean;
-    /// <summary>도는 중에 배터리로 바뀌어도 계속한다. 기본 True(Windows 는 False).</summary>
+    /// <summary>Continues even if it switches to battery while running. Default True (Windows: False).</summary>
     KeepOnBattery: Boolean;
-    /// <summary>PC 가 꺼져 있어 놓친 것을 켜진 뒤에 한 번 실행한다. 기본 True(Windows 는 False). Windows 가 몇 분 뒤에 시작한다.</summary>
+    /// <summary>Runs once after power-on what was missed while the PC was off. Default True (Windows: False). Windows starts it a few minutes later.</summary>
     RunMissed: Boolean;
-    /// <summary>이 시간이 지나면 멈춘다. 기본 0, 제한 없음(Windows 는 72시간).</summary>
+    /// <summary>Stops after this time. Default 0, no limit (Windows: 72 hours).</summary>
     TimeLimit: TTimeSpan;
     Overlap: TTaskOverlap;
-    /// <summary>0(가장 높음)부터 10까지. 기본 5, 보통(Windows 는 7, 보통 아래에 디스크도 느리다).</summary>
+    /// <summary>0 (highest) to 10. Default 5, normal (Windows: 7, below normal with slow disk too).</summary>
     Priority: Integer;
 
     class function Create(const AName, AFileName: string; const AArguments: string = ''): TScheduledTask; static;
     procedure AddTrigger(const ATrigger: TTaskTrigger);
   end;
 
-  /// <summary>지금 상태. <c>tsUnknown</c> 은 얻지 못했다는 뜻이다.</summary>
+  /// <summary>Current state. <c>tsUnknown</c> means it could not be obtained.</summary>
   TTaskState = (tsUnknown, tsDisabled, tsQueued, tsReady, tsRunning);
 
-  /// <summary>실행 결과의 뜻.</summary>
+  /// <summary>Meaning of a run result.</summary>
   TTaskOutcome = (
-    /// <summary>아직 실행한 적이 없다. 실패가 아니다.</summary>
+    /// <summary>Never run yet. Not a failure.</summary>
     roNotRun,
     roRunning,
     roQueued,
-    /// <summary>프로그램이 0 으로 끝났다.</summary>
+    /// <summary>The program ended with 0.</summary>
     roSucceeded,
-    /// <summary>프로그램이 0 이 아닌 코드로 끝났다. 뜻은 프로그램이 정한다.</summary>
+    /// <summary>The program ended with a non-zero code. The program decides what it means.</summary>
     roExitCode,
-    /// <summary>중지했거나 시간 제한을 넘겨 멈췄다.</summary>
+    /// <summary>Stopped, or stopped for exceeding the time limit.</summary>
     roStopped,
-    /// <summary>프로그램을 시작하지 못했다: 파일이 없거나, 권한이 없거나, 로그온하지 못했다.</summary>
+    /// <summary>The program could not be started: file missing, no rights, or logon failed.</summary>
     roNotStarted
   );
 
-  /// <summary>마지막 실행의 결과.</summary>
-  /// <remarks>Windows 는 결과를 숫자 하나로만 남긴다. 프로그램이 <c>$8007xxxx</c> 같은 코드로 끝나면 시작하지 못한 것과 구별되지 않는다.</remarks>
+  /// <summary>Result of the last run.</summary>
+  /// <remarks>Windows keeps the result as a single number. A program ending with a code like <c>$8007xxxx</c> cannot be
+  /// told apart from failing to start.</remarks>
   TTaskResult = record
     Outcome: TTaskOutcome;
-    /// <summary>Windows 가 남긴 값 그대로. <c>roExitCode</c> 면 프로그램의 종료 코드.</summary>
+    /// <summary>The value Windows kept, as is. The program's exit code if <c>roExitCode</c>.</summary>
     Code: Cardinal;
     class function Decode(ACode: Cardinal): TTaskResult; static;
-    /// <summary>보여 줄 글.</summary>
+    /// <summary>Text to show.</summary>
     function Text: string;
   end;
 
-  /// <summary>등록된 작업 하나.</summary>
+  /// <summary>One registered task.</summary>
   TScheduledTaskInfo = record
-    /// <summary>폴더와 이름을 이은 전체 경로.</summary>
+    /// <summary>Full path joining folder and name.</summary>
     Path: string;
     State: TTaskState;
-    /// <summary>다음 실행 시각. 정해진 때가 없으면 0(로그온 조건, 사용 안 함 …).</summary>
+    /// <summary>Next run time. 0 if none is set (logon trigger, disabled …).</summary>
     NextRun: TDateTime;
-    /// <summary>마지막 실행 시각. 실행한 적이 없으면 0.</summary>
+    /// <summary>Last run time. 0 if never run.</summary>
     LastRun: TDateTime;
     LastResult: TTaskResult;
-    /// <summary>놓친 실행의 수.</summary>
+    /// <summary>Number of missed runs.</summary>
     MissedRuns: Integer;
-    /// <summary>정의. <c>DefinitionError</c> 가 0 이 아니면 이름 말고는 비어 있고, 그것은 "없음"이 아니라 "모름"이다.</summary>
+    /// <summary>Definition. If <c>DefinitionError</c> is non-zero, all but the name is empty, meaning "unknown", not "none".</summary>
     Task: TScheduledTask;
     DefinitionError: Cardinal;
     /// <summary>
-    ///   작업에 있지만 <c>Task</c> 에 담지 못한 것들, 작업 스케줄러의 이름으로(<c>RunOnlyIfIdle</c> …). 비어 있지 않은 것을
-    ///   다시 저장하면 이것들이 사라진다.
+    ///   Things the task has that <c>Task</c> could not hold, by Task Scheduler names (<c>RunOnlyIfIdle</c> …). Saving
+    ///   again a task where this is not empty loses them.
     /// </summary>
     NotShown: TArray<string>;
   end;
 
-  /// <summary>작업의 등록과 조회, 실행.</summary>
+  /// <summary>Registering, querying and running tasks.</summary>
   TScheduledTasks = class
   strict private
     class var FFolder: string;
     class function GetFolder: string; static;
     class procedure SetFolder(const AValue: string); static;
   public
-    /// <summary>이 폴더의 작업들. 숨긴 작업도 든다.</summary>
-    /// <param name="AFolder">비면 자기 폴더. <c>\</c> 는 맨 위 폴더.</param>
-    /// <param name="ASubfolders">아래 폴더의 것도.</param>
-    /// <returns>자기 폴더가 아직 없으면 빈 배열. 다른 폴더가 없으면 예외.</returns>
-    /// <remarks>Windows 는 볼 권한이 없는 작업을 말없이 뺀다. 모두 보려면 관리자로 실행한다.</remarks>
+    /// <summary>Tasks of this folder, including hidden ones.</summary>
+    /// <param name="AFolder">Own folder if empty. <c>\</c> is the root folder.</param>
+    /// <param name="ASubfolders">Those of subfolders too.</param>
+    /// <returns>Empty array if the own folder does not exist yet. Exception if another folder does not exist.</returns>
+    /// <remarks>Windows silently leaves out tasks you have no right to see. Run as administrator to see all.</remarks>
     class function List(const AFolder: string = ''; ASubfolders: Boolean = False): TArray<TScheduledTaskInfo>; static;
-    /// <summary>작업 하나를 찾는다. 없으면 False, 볼 수 없으면 예외.</summary>
+    /// <summary>Finds one task. False if none, exception if it cannot be viewed.</summary>
     class function Find(const ATask: string; out AInfo: TScheduledTaskInfo): Boolean; static;
     class function Exists(const ATask: string): Boolean; static;
 
-    /// <summary>작업을 등록한다. 같은 이름이 있으면 바꾼다. 폴더가 없으면 만든다.</summary>
-    /// <param name="APassword"><c>tlPassword</c> 일 때만. Windows 에 바로 넘기고 남기지 않는다.</param>
+    /// <summary>Registers a task, replacing one of the same name. Creates the folder if missing.</summary>
+    /// <param name="APassword">Only for <c>tlPassword</c>. Passed straight to Windows and not kept.</param>
     class procedure Save(const ATask: TScheduledTask; const APassword: string = ''); static;
-    /// <summary>작업을 지운다. 폴더가 비면 폴더도 지운다. 도는 프로그램은 멈추지 않는다.</summary>
-    /// <returns>지웠으면 True, 그런 작업이 없었으면 False.</returns>
+    /// <summary>Deletes a task, and the folder if it becomes empty. A running program is not stopped.</summary>
+    /// <returns>True if deleted, False if there was no such task.</returns>
     class function Delete(const ATask: string): Boolean; static;
-    /// <summary>켜고 끈다. 끈 작업은 조건이 맞아도, <see cref="Run"/> 으로도 실행되지 않는다.</summary>
+    /// <summary>Turns on and off. A disabled task runs neither when triggers match nor by <see cref="Run"/>.</summary>
     class procedure Enable(const ATask: string; AEnabled: Boolean = True); static;
-    /// <summary>지금 실행한다.</summary>
-    /// <param name="ATimeoutMs">끝나기를 기다릴 시간. 0 이면 시작하라고만 하고 돌아온다. 화면 스레드에서는 기다리지 말 것.</param>
-    /// <returns>기다렸고 끝났으면 결과. 아직 도는 중이면 <c>roRunning</c> 이고 작업은 계속 돈다.</returns>
+    /// <summary>Runs now.</summary>
+    /// <param name="ATimeoutMs">Time to wait for it to end. If 0, only asks to start and returns. Do not wait on the
+    /// UI thread.</param>
+    /// <returns>The result if waited and ended. <c>roRunning</c> if still running, and the task keeps running.</returns>
     class function Run(const ATask: string; ATimeoutMs: Cardinal = 0): TTaskResult; static;
-    /// <summary>도는 것을 멈춘다. 돌고 있지 않으면 그대로 돌아온다.</summary>
+    /// <summary>Stops the running one. Returns as is if not running.</summary>
     class procedure Stop(const ATask: string); static;
 
     /// <summary>
-    ///   바꿀 수 있는 폴더. 정하지 않으면 <c>TAppInfo</c> 의 <c>\Company\Title</c>. 한 제품의 여러 프로그램이 작업을 함께 다루면
-    ///   모두 같은 값으로 정한다. 빈 문자열을 넣으면 기본으로 돌아간다.
+    ///   Folder that may be changed. If not set, <c>\Company\Title</c> of <c>TAppInfo</c>. When several programs of one
+    ///   product handle tasks together, set all to the same value. An empty string restores the default.
     /// </summary>
-    /// <exception cref="EArgumentException">맨 위 폴더, <c>\Microsoft</c> 아래, 올바르지 않은 이름인 경우</exception>
+    /// <exception cref="EArgumentException">The root folder, under <c>\Microsoft</c>, or an invalid name</exception>
     class property Folder: string read GetFolder write SetFolder;
   end;
 

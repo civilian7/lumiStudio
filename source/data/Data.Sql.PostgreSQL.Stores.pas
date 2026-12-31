@@ -1,7 +1,10 @@
-/// <summary>PostgreSQL 의 쓰는 문장에서 파라미터의 값이 어느 열에 저장되는지 읽습니다. 하위 질의, <c>with</c>, 파생 테이블,
-///   <c>set (a, b) = ...</c> 를 거쳐 가는 것도 따라갑니다.</summary>
-/// <remarks>서버는 소수가 있는 값을 정수 열에 대입하면서 오류 없이 반올림합니다. 드라이버는 여기서 읽은 열의 타입을 서버에 물어
-///   그런 문장을 보내지 않습니다. 확실히 읽지 못한 모양은 <see cref="vwStored"/> 이면서 열 이름이 빈 것으로 알립니다.</remarks>
+/// <summary>Reads, in a PostgreSQL writing statement, into which column the value of a parameter is stored. Also
+/// follows values going through subqueries, <c>with</c>, derived tables and
+///   <c>set (a, b) = ...</c>.</summary>
+/// <remarks>The server rounds a value with decimals without error when assigning it to an integer column. The
+/// driver asks the server for the type of the column read here and does not send
+/// such statements. A shape that could not be read for certain is reported as <see cref="vwStored"/> with an empty
+/// column name.</remarks>
 unit Data.Sql.PostgreSQL.Stores;
 
 interface
@@ -13,35 +16,37 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>값이 가는 곳.</summary>
+  /// <summary>Where a value goes.</summary>
   TValueWay = (
-    /// <summary>저장되지 않는다: 조건, 정렬, 결과로 돌려주는 열.</summary>
+    /// <summary>Not stored: conditions, ordering, columns returned as results.</summary>
     vwNowhere,
-    /// <summary>한 열에 저장된다.</summary>
+    /// <summary>Stored in one column.</summary>
     vwStored,
-    /// <summary>파생 테이블이나 <c>with</c> 의 열이 된다. 거기서 어느 열로 가는지는 이름만으로 알 수 없다.</summary>
+    /// <summary>Becomes a column of a derived table or <c>with</c>. Which column it goes to from there cannot be known
+/// from the name alone.</summary>
     vwSource);
 
-  /// <summary>열 하나에 넣는 식.</summary>
+  /// <summary>An expression put into one column.</summary>
   TStoredValue = record
-    /// <summary>문장에 적힌 그대로의 표 이름.</summary>
+    /// <summary>Table name exactly as written in the statement.</summary>
     Table: string;
-    /// <summary>문장에 적힌 그대로의 열 이름. 빈 글자면 <see cref="Ordinal"/> 로만 압니다.</summary>
+    /// <summary>Column name exactly as written in the statement. If empty, it is known only by
+/// <see cref="Ordinal"/>.</summary>
     Column: string;
-    /// <summary>열을 적지 않은 <c>insert</c> 에서 몇째 값인지(0부터). 모르면 -1.</summary>
+    /// <summary>Which value it is in an <c>insert</c> without listed columns (from 0). -1 if unknown.</summary>
     Ordinal: Integer;
-    /// <summary><c>insert</c> 의 값인지, 아니면 <c>set</c> 의 값.</summary>
+    /// <summary>Whether it is a value of <c>insert</c>, or else of <c>set</c>.</summary>
     Inserted: Boolean;
-    /// <summary><c>overriding system value</c> 가 있는 <c>insert</c> 인지.</summary>
+    /// <summary>Whether it is an <c>insert</c> with <c>overriding system value</c>.</summary>
     Overriding: Boolean;
-    /// <summary>이름이나 파라미터가 없는 식: <c>9</c>, <c>null</c>, <c>'x'</c>.</summary>
+    /// <summary>An expression with no names or parameters: <c>9</c>, <c>null</c>, <c>'x'</c>.</summary>
     Constant: Boolean;
-    /// <summary>식의 첫 글자와 끝 다음 글자.</summary>
+    /// <summary>The first character of the expression and the character after its end.</summary>
     Start, Finish: Integer;
     function Known: Boolean;
   end;
 
-  /// <summary>한 문장에서 읽은 것.</summary>
+  /// <summary>What was read from one statement.</summary>
   TStatementStores = class
   strict private
     type
@@ -155,17 +160,20 @@ type
   public
     constructor Create(const ASql: string);
     destructor Destroy; override;
-    /// <summary>그 자리의 파라미터가 가는 곳.</summary>
-    /// <param name="APosition">문장에서 <c>$1</c> 의 첫 글자.</param>
-    /// <param name="AValue">vwStored: 저장되는 열과 식. vwSource: 파생 테이블의 열이 되는 식(Start, Finish 만).</param>
-    /// <param name="ANested">하위 질의를 거쳐 가는지.</param>
+    /// <summary>Where the parameter at that position goes.</summary>
+    /// <param name="APosition">First character of <c>$1</c> in the statement.</param>
+    /// <param name="AValue">vwStored: the column stored into and the expression. vwSource: the expression that
+    /// becomes a column of the derived table (Start, Finish only).</param>
+    /// <param name="ANested">Whether it goes through a subquery.</param>
     function WayOf(APosition: Integer; out AValue: TStoredValue; out ANested: Boolean): TValueWay;
-    /// <summary>파생 테이블의 열이 되는 식을 다른 식으로 바꿔 쓸 글. 열의 이름은 그대로 둡니다.</summary>
-    /// <param name="AStart"><see cref="WayOf"/> 이 알린 식의 첫 글자.</param>
+    /// <summary>Text that replaces an expression becoming a derived table column with another expression. The column's
+/// name is left as is.</summary>
+    /// <param name="AStart">First character of the expression reported by <see cref="WayOf"/>.</param>
     function Renamed(AStart: Integer; const AExpression: string): string;
-    /// <summary>문장이 저장하는 모든 값.</summary>
+    /// <summary>All values the statement stores.</summary>
     property Stored: TArray<TStoredValue> read GetStored;
-    /// <summary><c>union</c> 등이 있는지. 한쪽의 파라미터가 다른 쪽의 타입을 받습니다.</summary>
+    /// <summary>Whether there is a <c>union</c> etc. A parameter on one side receives the type of the other
+/// side.</summary>
     property Combines: Boolean read FCombines;
   end;
 

@@ -1,14 +1,18 @@
 ﻿/// <summary>
-///   이름 붙은 입력 검증 규칙 — 정규식을 매번 쓰지 않고 <c>Rule := 'bizno'</c> 처럼 이름으로 고른다.
+///   Named input validation rules: instead of writing a regular expression every time, pick one by name, as in
+///   <c>Rule := 'bizno'</c>.
 /// </summary>
 /// <remarks>
-///   규칙 글은 <c>이름</c> 또는 <c>이름:인자</c> 꼴이다. 범위를 받는 규칙은 인자를 <c>최소..최대</c> 로 쓰고
-///   한쪽을 비울 수 있다(<c>integer:1..100</c>, <c>number:0..</c>).
-///   <para>기본 규칙: <c>email</c>·<c>url</c>·<c>digits</c>·<c>integer</c>·<c>number</c>. 업무 번호(사업자·주민·전화·
-///   우편번호)는 <c>SCBusiness.Validate</c> 를 uses 하면 그 위에 더해진다.</para>
-///   <para>앱 규칙은 <see cref="TValidationRules.Register"/> 로 더한다 — 같은 이름이면 바꿔 끼운다.</para>
-///   주의: 빈 값은 판정하지 않는다(통과). 비어 있으면 안 되는 칸은 <c>Required</c> 를 함께 켠다.
-///   주의: 모르는 규칙 이름은 <b>실패</b>로 돌려준다 — 조용히 통과시키면 오타 난 규칙이 죽은 줄 모른다.
+///   The rule text has the form <c>name</c> or <c>name:argument</c>. A rule that takes a range writes the argument as
+///   <c>min..max</c> and may leave one side empty (<c>integer:1..100</c>, <c>number:0..</c>).
+///   <para>Basic rules: <c>email</c>, <c>url</c>, <c>digits</c>, <c>integer</c>, <c>number</c>. Business numbers
+///   (business registration, resident registration, phone, postal code) are added on top if you use
+///   <c>SCBusiness.Validate</c>.</para>
+///   <para>Add app rules with <see cref="TValidationRules.Register"/>: a rule with the same name is replaced.</para>
+///   Warning: empty values are not judged (they pass). For a field that must not be empty, also turn on
+///   <c>Required</c>.
+///   Warning: an unknown rule name is returned as failure: letting it pass silently would hide that a mistyped rule
+///   is dead.
 /// </remarks>
 unit System.ValidationRules;
 
@@ -20,22 +24,23 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>값 하나를 판정한다. 실패면 False 와 함께 <paramref name="AError"/> 에 사유(항목 이름 없이)를 채운다.</summary>
-  /// <param name="AText">판정할 값(비어 있지 않다).</param>
-  /// <param name="AArg">규칙 글의 <c>:</c> 뒤. 없으면 빈 문자열.</param>
+  /// <summary>Judges one value. On failure returns False and fills <paramref name="AError"/> with the reason (without
+/// the field name).</summary>
+  /// <param name="AText">Value to judge (not empty).</param>
+  /// <param name="AArg">What follows <c>:</c> in the rule text. An empty string if none.</param>
   TValueCheck = reference to function(const AText, AArg: string; out AError: string): Boolean;
 
-  /// <summary>이름 붙은 검증 규칙의 등록부.</summary>
+  /// <summary>Registry of named validation rules.</summary>
   TValidationRules = class
   public
-    /// <summary>규칙을 등록한다. 이름은 대소문자를 가리지 않는다.</summary>
+    /// <summary>Registers a rule. The name is case-insensitive.</summary>
     class procedure Register(const AName: string; const ACheck: TValueCheck); static;
     /// <summary>
-    ///   <paramref name="ARule"/>(<c>이름</c> 또는 <c>이름:인자</c>)로 <paramref name="AText"/> 를 판정한다.
-    ///   빈 값은 통과다.
+    ///   Judges <paramref name="AText"/> with <paramref name="ARule"/> (<c>name</c> or <c>name:argument</c>).
+    ///   An empty value passes.
     /// </summary>
     class function Check(const ARule, AText: string; out AError: string): Boolean; static;
-    /// <summary>등록된 규칙 이름 — 속성 창 드롭다운에 쓴다.</summary>
+    /// <summary>Registered rule names, used for the property window drop-down.</summary>
     class function Names: TArray<string>; static;
   end;
 

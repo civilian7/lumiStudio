@@ -1,20 +1,20 @@
 ﻿/// <summary>
-///   Delphi 표준 TDataSource/TDataSet 패턴 지원을 위한 디자인타임 DB 컴포넌트.
-///     TDBPool       — DSN/구성 디자인타임 설정 + Manager.GetOrCreatePool 위임
-///     TDBConnection — TDBPool 의 lease 자동 획득(또는 직접 URI)
-///     TQuery      — TMemoryDataSet 자손. SQL + Connection 으로 Active:=True 실행.
-///                       Mapper(TMapper) 서브프로퍼티로 MyBatis 매퍼 3모드(고전 SQL /
-///                       인라인 Xml / 전역 StatementId) 통합 실행 지원
-///   사용자 코드 0 줄 워크플로:
-///     1) 폼에 TDBPool 드롭 → URI/Dialect/Password 설정
-///     2) TDBConnection 드롭 → Pool 지정
-///     3) TQuery 드롭 → Connection 지정, SQL.Lines 입력
+///   Design-time DB components that support the standard Delphi TDataSource/TDataSet pattern.
+///     TDBPool       — design-time DSN/configuration settings + delegation to Manager.GetOrCreatePool
+///     TDBConnection — acquires a lease of a TDBPool automatically (or a direct URI)
+///     TQuery      — TMemoryDataSet descendant. Runs with SQL + Connection by Active:=True.
+///                       The Mapper (TMapper) subproperty supports the 3 modes of the MyBatis mapper (classic SQL /
+///                       inline Xml / global StatementId) in one
+///   Workflow with 0 lines of user code:
+///     1) Drop a TDBPool on the form -> set URI/Dialect/Password
+///     2) Drop a TDBConnection -> set Pool
+///     3) Drop a TQuery -> set Connection, enter SQL.Lines
 ///     4) TDataSource → DataSet := SCDbQuery
 ///     5) TDBGrid → DataSource := DataSource
 ///     6) SCDbQuery.Active := True
-///   Master/Detail: detail SCDbQuery 의 MasterSource 프로퍼티에 master TDataSource 지정 →
-///     master 의 현재 row 필드 값을 detail SQL 의 <c>:fieldName</c> placeholder 에 자동 바인딩.
-///     master cursor 이동 시 detail 자동 재실행.
+///   Master/Detail: set the master TDataSource in the detail SCDbQuery's MasterSource property ->
+///     the field values of the master's current row are bound automatically to the <c>:fieldName</c>
+///     placeholders of the detail SQL. The detail is re-run automatically when the master cursor moves.
 /// </summary>
 unit Data.Sql.Components;
 
@@ -110,8 +110,8 @@ resourcestring
 
 type
   /// <summary>
-  ///   풀 디자인타임 컴포넌트. URI/Dialect/Password + 풀 구성 프로퍼티 노출.
-  ///     실제 풀은 첫 Acquire 호출 시 <c>Manager.GetOrCreatePool</c> 으로 위임.
+  ///   Pool design-time component. Exposes URI/Dialect/Password + pool configuration properties.
+  ///     The actual pool is delegated to <c>Manager.GetOrCreatePool</c> at the first Acquire call.
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
   TDBPool = class(TComponent)
@@ -128,8 +128,8 @@ type
     FCommandTimeoutMs: Integer;
     FInitSQL: TStrings;
     FPool: TConnectionPool;
-    // 풀 생성 시점에 실제 사용한 키(URI/Dialect)를 캡처 — Destroy 가 published 프로퍼티
-    //   변경에 영향받지 않고 정확한 키로 DestroyPool 을 호출하게 한다(풀 누수 방지).
+    // Captures the key (URI/Dialect) actually used when the pool was created — so that Destroy calls DestroyPool
+    //   with the right key regardless of changes to published properties (prevents pool leaks).
     FCreatedURI: string;
     FCreatedDialect: string;
 
@@ -141,75 +141,84 @@ type
     destructor Destroy; override;
 
     /// <summary>
-    ///   풀에서 lease 1개 빌리기. 풀이 없으면 자동 생성.
+    ///   Borrows one lease from the pool. Creates the pool automatically if there is none.
     /// </summary>
     function Acquire: IDbLease;
     /// <summary>
-    ///   풀 통계.
+    ///   Pool statistics.
     /// </summary>
     function Stats: TConnectionPoolStats;
   published
     /// <summary>
-    ///   접속 문자열. 풀은 <c>(URI, Dialect)</c> 짝으로 공유되므로 이 값이 곧 풀의 열쇠입니다.
+    ///   Connection string. Pools are shared by the <c>(URI, Dialect)</c> pair, so this value is the pool's key.
     /// </summary>
-    /// <remarks>주의: 비밀번호를 여기에 넣지 말고 <see cref="Password"/> 를 쓰십시오.</remarks>
+    /// <remarks>Warning: do not put the password here; use <see cref="Password"/>.</remarks>
     property URI: string read FURI write FURI;
-    /// <summary>DBMS 종류(<c>'sqlite'</c>·<c>'postgres'</c> 등). <see cref="URI"/> 와 함께 풀의 열쇠입니다.</summary>
+    /// <summary>DBMS kind (<c>'sqlite'</c>, <c>'postgres'</c> etc.). With <see cref="URI"/> it is the pool's
+/// key.</summary>
     property Dialect: string read FDialect write FDialect stored IsDialectStored;
     /// <summary>
-    ///   접속 비밀번호.
+    ///   Connection password.
     /// </summary>
     /// <remarks>
-    ///   주의: published 지만 <c>.dfm</c> 은 평문 파일입니다 — 디자이너에 넣으면 소스 관리에
-    ///   그대로 남으므로 <b>코드나 설정 파일에서</b> 채우십시오.
+    ///   Warning: it is published, but a form file is a plain text file — entered in the designer it stays in
+    ///   source control as is, so fill it from code or a settings file.
     /// </remarks>
     property Password: string read FPassword write FPassword;
-    /// <summary>놀고 있어도 유지할 최소 연결 수(기본 0).</summary>
+    /// <summary>Minimum number of connections kept even when idle (default 0).</summary>
     property MinIdle: Integer read FMinIdle write FMinIdle default 0;
-    /// <summary>동시에 열 수 있는 최대 연결 수(기본 10). 넘으면 반납될 때까지 기다립니다.</summary>
+    /// <summary>Maximum number of connections open at once (default 10). Beyond it, waits until one is
+/// returned.</summary>
     property MaxTotal: Integer read FMaxTotal write FMaxTotal default 10;
     /// <summary>
-    ///   놀고 있는 연결을 닫기까지의 시간(밀리초, 기본 300000 = 5분).
+    ///   Time until an idle connection is closed (milliseconds, default 300000 = 5 minutes).
     /// </summary>
     property IdleTimeoutMs: Integer read FIdleTimeoutMs write FIdleTimeoutMs default 300000;
     /// <summary>
-    ///   <see cref="Acquire"/> 가 연결을 기다릴 최대 시간(밀리초, 기본 30000). 넘으면 예외가 납니다.
+    ///   Maximum time <see cref="Acquire"/> waits for a connection (milliseconds, default 30000). An exception is
+    ///   raised beyond it.
     /// </summary>
     property AcquireTimeoutMs: Integer read FAcquireTimeoutMs write FAcquireTimeoutMs default 30000;
-    /// <summary>풀을 없앨 때 쓰던 연결이 반납되기를 기다릴 시간(밀리초, 기본 5000).</summary>
+    /// <summary>Time to wait for connections in use to be returned when the pool is destroyed (milliseconds, default
+/// 5000).</summary>
     property DestroyWaitMs: Integer read FDestroyWaitMs write FDestroyWaitMs default 5000;
     /// <summary>
-    ///   빌려줄 때마다 연결이 살아 있는지 확인할지(기본 False).
+    ///   Whether to check that the connection is alive every time it is lent (default False).
     /// </summary>
     /// <remarks>
-    ///   방화벽·DB 재시작으로 끊긴 연결을 걸러 내지만 매번 왕복이 한 번 더 듭니다 —
-    ///   끊김이 잦은 환경에서만 켜십시오.
+    ///   Filters out connections cut by a firewall or DB restart, but costs one more round trip each time — turn it
+    ///   on only where disconnections are frequent.
     /// </remarks>
     property ValidateOnAcquire: Boolean read FValidateOnAcquire write FValidateOnAcquire default False;
     /// <summary>
-    ///   명령 하나의 답을 기다리는 최대 시간(밀리초, 기본 0 = 제한 없음).
+    ///   Maximum time to wait for the answer of one command (milliseconds, default 0 = no limit).
     /// </summary>
     /// <remarks>
-    ///   연결은 열려 있는데 서버가 답하지 않을 때(장비 전원 차단, 방화벽) 그 시간 뒤 명령이 예외로 끝나고
-    ///   그 연결은 버려집니다. 오래 걸리는 정상 쿼리도 끊기므로 가장 긴 쿼리보다 크게 잡으십시오.
-    ///   Open·QueryResult 처럼 행을 읽을 때는 전체 시간이 아니라 <b>다음 행이 올 때까지</b>의 시간입니다 — 행이 계속
-    ///   오면 모두 읽는 데는 더 걸릴 수 있습니다. 전체 시간으로 끝내려면 다른 스레드에서 <c>Interrupt</c> 를 부르십시오.
-    ///   ExecSQL·Execute 도 그렇습니다: 행을 돌려주는 문장이면 SQL Server 에서만 문장 전체에 걸립니다.
+    ///   When the connection is open but the server does not answer (device powered off, firewall), the command
+    ///   ends with an exception after that time and that connection is discarded. Legitimate long queries are cut
+    ///   too, so set it larger than your longest query.
+    ///   When rows are read, as with Open or QueryResult, it is not the total time but the time until the next
+    ///   row arrives — if rows keep coming, reading them all may take longer. To end by total time, call
+    ///   <c>Interrupt</c> from another thread.
+    ///   ExecSQL and Execute too: for a statement that returns rows, only SQL Server applies it to the whole
+    ///   statement.
     /// </remarks>
     property CommandTimeoutMs: Integer read FCommandTimeoutMs write FCommandTimeoutMs default 0;
     /// <summary>
-    ///   연결을 새로 열 때마다 실행할 SQL(한 줄에 하나). 세션 문자셋·타임존 설정 등에 씁니다.
+    ///   SQL to execute every time a connection is newly opened (one per line). Used for session character set,
+    ///   time zone settings etc.
     /// </summary>
-    /// <remarks>SQL Server 는 쓰던 연결을 다시 빌려 줄 때도 실행합니다(앞사람이 바꾼 세션 설정을 지운 뒤).</remarks>
+    /// <remarks>SQL Server also executes it when a used connection is lent again (after clearing the session
+    /// settings the previous user changed).</remarks>
     property InitSQL: TStrings read FInitSQL write SetInitSQL;
   end;
 
   /// <summary>
-  ///   연결 내장 풀링 옵션(UniDAC/FireDAC 스타일). TDatabase/TDBConnection 의
-  ///   Pooling 프로퍼티로 노출 — 별도 TDBPool 컴포넌트 없이 풀 config 를 지정한다.
-  ///   풀은 (URI, Dialect) 로 Manager 에 공유되므로 같은 URI 를 여는 첫 연결의 옵션이
-  ///   풀 생성 config 가 되고 이후 연결은 그 풀을 공유한다(UniDAC 과 동일 semantics).
-  ///   Enabled=False 이면 MaxPoolSize=1 로 강제해 사실상 단일 연결로 동작한다.
+  ///   Pooling options built into the connection (UniDAC/FireDAC style). Exposed as the Pooling property of
+  ///   TDatabase/TDBConnection — specifies pool config without a separate TDBPool component.
+  ///   Pools are shared in Manager by (URI, Dialect), so the options of the first connection that opens a URI
+  ///   become the pool creation config, and later connections share that pool (same semantics as UniDAC).
+  ///   If Enabled=False, MaxPoolSize=1 is forced, so it effectively works as a single connection.
   /// </summary>
   TPoolingOptions = class(TPersistent)
   strict private
@@ -231,27 +240,28 @@ type
   public
     constructor Create;
     procedure Assign(ASource: TPersistent); override;
-    /// <summary>현재 옵션을 TConnectionPoolConfig 로 변환(Default 에서 시작해 override).</summary>
+    /// <summary>Converts the current options to a TConnectionPoolConfig (starts from Default and overrides).</summary>
     function ToConfig: TConnectionPoolConfig;
 
-    /// <summary>옵션이 바뀔 때 발생합니다. 소유 연결이 풀 설정을 다시 읽는 자리입니다.</summary>
+    /// <summary>Occurs when an option changes. The place where the owning connection rereads the pool
+/// settings.</summary>
     property OnChange: TNotifyEvent read FOnChange write FOnChange;
   published
-    /// <summary>풀링 사용 여부(기본 True). False 면 단일 연결(MaxPoolSize=1)로 동작.</summary>
+    /// <summary>Whether pooling is used (default True). If False, works as a single connection (MaxPoolSize=1).</summary>
     property Enabled: Boolean read FEnabled write SetEnabled default True;
-    /// <summary>최대 풀 크기(MaxTotal, 기본 10).</summary>
+    /// <summary>Maximum pool size (MaxTotal, default 10).</summary>
     property MaxPoolSize: Integer read FMaxPoolSize write SetMaxPoolSize default 10;
-    /// <summary>최소 유지 idle 연결 수(MinIdle, 기본 0).</summary>
+    /// <summary>Minimum number of idle connections kept (MinIdle, default 0).</summary>
     property MinPoolSize: Integer read FMinPoolSize write SetMinPoolSize default 0;
-    /// <summary>idle 연결 만료 시간(ms, 기본 300000=5분).</summary>
+    /// <summary>Idle connection expiry time (ms, default 300000=5 minutes).</summary>
     property IdleTimeoutMs: Integer read FIdleTimeoutMs write SetIdleTimeoutMs default 300000;
-    /// <summary>Acquire 대기 한도(ms, 기본 30000=30초).</summary>
+    /// <summary>Acquire wait limit (ms, default 30000=30 seconds).</summary>
     property AcquireTimeoutMs: Integer read FAcquireTimeoutMs write SetAcquireTimeoutMs default 30000;
-    /// <summary>Acquire 시 연결 유효성 검사 여부(기본 False).</summary>
+    /// <summary>Whether to check connection validity on Acquire (default False).</summary>
     property ValidateOnAcquire: Boolean read FValidateOnAcquire write SetValidateOnAcquire default False;
   end;
 
-  /// <summary>TDatabase 가 여는 DBMS. 드라이버마다 플랫폼의 DLL 하나가 붙는다.</summary>
+  /// <summary>DBMS that TDatabase opens. Each driver loads one DLL of the platform.</summary>
   TDatabaseDriver = (
     dbSQLite,
     dbPostgreSQL,
@@ -267,22 +277,23 @@ function DriverDatabaseId(ADriver: TDatabaseDriver): string;
 type
 
   /// <summary>
-  ///   풀 lease 를 보유하는 connection 컴포넌트.
-  ///     Pool 프로퍼티 지정 시 그 풀(TDBPool 컴포넌트)에서 lease 획득.
-  ///     Pool 미지정 시 URI/Dialect/Password + 내장 Pooling 옵션으로 (URI별 공유) 풀 lease 획득.
+  ///   Connection component that holds a pool lease.
+  ///     If the Pool property is set, acquires a lease from that pool (TDBPool component).
+  ///     If Pool is not set, acquires a lease of a pool (shared per URI) from URI/Dialect/Password + the built-in
+  ///     Pooling options.
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
   TDatabase = class(TComponent)
   strict private
     FActive: Boolean;
     FClientName: string;
-    // 트랜잭션 중에 바꾼 ClientName: 끝난 뒤 연결에 단다.
+    // ClientName changed during a transaction: applied to the connection after it ends.
     FClientNamePending: Boolean;
     FCommandTimeoutMs: Integer;
-    // CommandTimeoutMs 에 값을 넣은 적이 있는가. 넣었으면 0 도 받은 연결에 건다(풀이 건 제한을 푼다),
-    //   넣지 않았으면 풀이 건 값을 그대로 둔다.
+    // Whether a value has ever been put into CommandTimeoutMs. If so, even 0 is applied to the acquired connection
+    //   (lifting the limit the pool set); if not, the value the pool set is left as is.
     FCommandTimeoutAssigned: Boolean;
-    // Pooling.Enabled=False 일 때 사용하는 이 컴포넌트 전용 풀(매니저 공유 풀 우회).
+    // Pool dedicated to this component, used when Pooling.Enabled=False (bypasses the manager's shared pool).
     FDedicatedPool: TConnectionPool;
     FDatabaseName: string;
     FDriver: TDatabaseDriver;
@@ -295,19 +306,21 @@ type
     FPool: TDBPool;
     FPooling: TPoolingOptions;
     FRaiseOnDecimalLoss: Boolean;
-    FIsDecimalLossSet: Boolean;    { 프로그램이나 폼 파일이 정했다 — True 면 읽을 때도 본다 }
+    FIsDecimalLossSet: Boolean;    { set by the program or the form file — if True, also checked when reading }
     FEnableBCD: Boolean;
-    // DFM 스트리밍 중 지연된 Active 값 — 모든 프로퍼티 로드 후 Loaded 에서 실제 활성화.
+    // Active value deferred during DFM streaming — actually activated in Loaded after all properties are loaded.
     FStreamedActive: Boolean;
     FURI: string;
 
-    // 활성 트랜잭션 동안 핀 고정된 연결. FTxConn 이 nil 이 아니면 트랜잭션 활성 상태이며,
-    //   Connection/Lease 는 이 필드를 우선 반환해 트랜잭션 내 모든 실행이 같은 물리 연결을 탄다.
+    // Connection pinned during an active transaction. If FTxConn is not nil, a transaction is active, and
+    //   Connection/Lease return this field first so that every execution in the transaction uses the same physical
+    //   connection.
     FTxConn: IDatabaseConnection;
     FTxLease: IDbLease;
-    // Commit 이 예외를 냈고 되돌리기까지 마쳤다 — 이어서 부르는 Rollback 은 할 일이 없다.
+    // Commit raised an exception and the rollback was completed too — a following Rollback has nothing to do.
     FTxCommitFailed: Boolean;
-    // 여러 행을 함께 저장하는 쿼리가 트랜잭션을 붙잡고 있다. 이벤트 처리기가 Commit 하면 앞의 행만 남는다.
+    // A query saving several rows together is holding the transaction. If an event handler Commits, only the
+    // earlier rows remain.
     FTxHeld: Boolean;
     procedure SetRaiseOnDecimalLoss(AValue: Boolean);
     procedure RollbackOnServer;
@@ -328,7 +341,7 @@ type
     procedure SetPooling(AValue: TPoolingOptions);
     procedure CheckTransactionFree;
   private
-    { TCustomQuery 의 IRowBatch 가 쓴다. 붙잡은 동안 Commit 과 Rollback 은 예외, 연결을 닫으면 풀린다. }
+    { used by the IRowBatch of TCustomQuery. While held, Commit and Rollback raise; closing the connection releases it. }
     property  TransactionHeld: Boolean read FTxHeld write FTxHeld;
   protected
     procedure DoClose; virtual;
@@ -336,223 +349,259 @@ type
     procedure Loaded; override;
     procedure Notification(AComponent: TComponent; Operation: TOperation); override;
   public
-    /// <summary>필드에 다 들어가지 않는 숫자를 읽을 때도 예외를 내는지 — <c>RaiseOnDecimalLoss</c> 를 직접 켰을 때만.</summary>
+    /// <summary>Whether reading a number that does not fit entirely in the field also raises an exception — only when
+/// <c>RaiseOnDecimalLoss</c> was turned on explicitly.</summary>
     function RaisesOnReadLoss: Boolean;
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
     /// <summary>
-    ///   질의에 쓸 연결을 돌려줍니다. 아직 열려 있지 않으면 먼저 엽니다.
+    ///   Returns the connection to use for queries. Opens it first if it is not open yet.
     /// </summary>
-    /// <returns>연결 인터페이스. 수명은 참조 카운트가 관리합니다.</returns>
+    /// <returns>Connection interface. Its lifetime is managed by reference counting.</returns>
     /// <remarks>
-    ///   주의: 트랜잭션 중에는 <b>같은 물리 연결</b>이 계속 돌아옵니다(풀에서 매번 다른 연결이
-    ///   섞여 트랜잭션이 흩어지는 것을 막습니다).
+    ///   Warning: during a transaction the same physical connection keeps coming back (prevents the
+    ///   transaction from being scattered by different connections from the pool).
     /// </remarks>
     function  Connection: IDatabaseConnection;
     /// <summary>
-    ///   풀에서 빌린 연결(lease)을 돌려줍니다. 참조가 사라지면 <b>자동으로 반납</b>됩니다.
+    ///   Returns a connection (lease) borrowed from the pool. When the references vanish it is returned
+    ///   automatically.
     /// </summary>
-    /// <returns>대여 인터페이스.</returns>
+    /// <returns>Lease interface.</returns>
     function  Lease: IDbLease;
 
-    /// <summary>연결을 엽니다. <c>Connected := True</c> 와 같습니다(이미 열려 있으면 아무 일도 없습니다).</summary>
+    /// <summary>Opens the connection. Same as <c>Connected := True</c> (does nothing if already open).</summary>
     procedure Open;
-    /// <summary>연결을 닫습니다. <c>Connected := False</c> 와 같습니다.</summary>
+    /// <summary>Closes the connection. Same as <c>Connected := False</c>.</summary>
     procedure Close;
 
     /// <summary>
-    ///   새 트랜잭션을 시작합니다. 연결이 아직 열려있지 않으면 먼저 엽니다(Active:=True).
-    ///     시작 후 <c>Commit</c>/<c>Rollback</c> 으로 종료하기 전까지 <c>Connection</c>/<c>Lease</c>
-    ///     는 이 트랜잭션에 핀 고정된 동일 물리 연결을 반환합니다(풀 모드에서 매 호출마다
-    ///     다른 연결이 섞여 트랜잭션이 흩어지는 것을 방지).
+    ///   Starts a new transaction. Opens the connection first if it is not open (Active:=True).
+    ///     After the start and until it ends with <c>Commit</c>/<c>Rollback</c>, <c>Connection</c>/<c>Lease</c>
+    ///     return the same physical connection pinned to this transaction (in pool mode, prevents the transaction
+    ///     from being scattered by a different connection on each call).
     /// </summary>
     /// <exception cref="EDatabaseError">
-    ///   이미 트랜잭션이 활성인 경우 발생. 중첩 트랜잭션은 지원하지 않으며, 필요하면
-    ///     <c>IDatabaseConnection.BeginSavepoint</c> 로 세이브포인트를 사용하십시오.
+    ///   Raised if a transaction is already active. Nested transactions are not supported; if needed, use
+    ///     savepoints with <c>IDatabaseConnection.BeginSavepoint</c>.
     /// </exception>
     procedure StartTransaction;
 
-    /// <summary>활성 트랜잭션을 커밋하고 핀 고정을 해제합니다.</summary>
+    /// <summary>Commits the active transaction and releases the pin.</summary>
     /// <remarks>
-    ///   트랜잭션 안에서 실패한 문장을 넘기고 커밋할 때, 그 실패로 서버가 트랜잭션을 되돌렸으면(PostgreSQL 은 모든
-    ///     오류, SQL Server 는 변환 오류·교착 등, MySQL 은 교착) 예외가 납니다. 저장된 것은 없고, 예외 뒤에는
-    ///     트랜잭션 밖이라 새로 시작할 수 있습니다. 이어서 <c>Rollback</c> 을 불러도 됩니다.
+    ///   When committing after passing over a failed statement in the transaction, an exception is raised if the
+    ///     server rolled the transaction back because of that failure (PostgreSQL on every error, SQL Server on
+    ///     conversion errors, deadlocks etc., MySQL on deadlock). Nothing is saved, and after the exception you are
+    ///     outside a transaction, so a new one can be started. Calling <c>Rollback</c> next is also fine.
     /// </remarks>
-    /// <exception cref="EDatabaseError">활성 트랜잭션이 없거나 커밋하지 못한 경우 발생</exception>
+    /// <exception cref="EDatabaseError">Raised if there is no active transaction or it could not commit</exception>
     procedure Commit;
 
-    /// <summary>활성 트랜잭션을 롤백하고 핀 고정을 해제합니다.</summary>
-    /// <remarks>서버가 이미 되돌렸거나 연결이 끊겨 되돌릴 것이 없으면 예외 없이 끝납니다. <c>Commit</c> 이 예외를
-    ///   낸 바로 뒤에 불러도 같습니다.</remarks>
-    /// <exception cref="EDatabaseError">활성 트랜잭션이 없는 경우 발생</exception>
+    /// <summary>Rolls back the active transaction and releases the pin.</summary>
+    /// <remarks>If the server already rolled back or the connection is lost so that there is nothing to roll back,
+    ///   it ends without an exception. The same when called right after <c>Commit</c> raised.</remarks>
+    /// <exception cref="EDatabaseError">Raised if there is no active transaction</exception>
     procedure Rollback;
 
-    /// <summary>현재 <c>StartTransaction</c> 으로 시작한 트랜잭션이 활성 상태인지 반환합니다.</summary>
-    /// <returns>트랜잭션이 활성이면 True.</returns>
+    /// <summary>Returns whether a transaction started with <c>StartTransaction</c> is currently active.</summary>
+    /// <returns>True if a transaction is active.</returns>
     function  InTransaction: Boolean;
 
-    /// <summary>드라이버의 방언 이름(<c>TDialects</c>). URI 가 있으면 URI 의 스킴을 따른다.</summary>
+    /// <summary>The driver's dialect name (<c>TDialects</c>). If there is a URI, follows the URI's scheme.</summary>
     function  Dialect: string;
     /// <summary>
-    ///   여는 데 쓰는 접속 URI. <c>URI</c> 가 있으면 그것, 없으면 <c>Driver</c>·<c>Server</c>·<c>Port</c>·
-    ///   <c>DatabaseName</c>·<c>UserName</c>·<c>Params</c> 로 만든다. 비밀번호는 담지 않는다(ODBC 만 예외).
+    ///   Connection URI used to open. <c>URI</c> if set; otherwise built from <c>Driver</c>, <c>Server</c>,
+    ///   <c>Port</c>, <c>DatabaseName</c>, <c>UserName</c> and <c>Params</c>. The password is not included (ODBC is
+    ///   the only exception).
     /// </summary>
     function  ConnectionURI: string;
 
-    /// <summary><c>Connected</c> 와 같다(SC 의 이름).</summary>
+    /// <summary>Same as <c>Connected</c> (the platform's name).</summary>
     property Active: Boolean read FActive write SetActive;
   published
     /// <summary>
-    ///   True 로 만들면 연결을 엽니다. 실패하면 예외가 나고 값은 False 로 남습니다.
+    ///   Setting it to True opens the connection. On failure an exception is raised and the value stays False.
     /// </summary>
     property Connected: Boolean read FActive write SetActive stored False default False;
     /// <summary>
-    ///   DB 서버의 화면과 로그에서 이 연결을 쓰는 사람을 알아볼 이름(사번 등). 비우면 <c>프로그램/버전@PC</c> 가 보입니다.
+    ///   Name by which the person using this connection can be recognized in the DB server's screens and logs
+    ///   (employee number etc.). If empty, <c>program/version@PC</c> shows.
     /// </summary>
     /// <remarks>
-    ///   보이는 곳: PostgreSQL <c>pg_stat_activity.application_name</c>(63바이트까지), Oracle
-    ///   <c>V$SESSION.CLIENT_IDENTIFIER</c>(64바이트까지, 프로그램 이름은 <c>MODULE</c> 에 따로 남습니다), SQL Server
-    ///   <c>sys.dm_exec_sessions.program_name</c>, MySQL <c>performance_schema.session_connect_attrs</c> 의
-    ///   <c>program_name</c>. SQLite 는 해당이 없습니다.
-    ///   <para>PostgreSQL 과 Oracle 은 열려 있는 동안 바꾸면 바로 적용되고(트랜잭션 중이면 끝난 뒤), 연결을 돌려주면
-    ///   지워집니다. SQL Server 와 MySQL 은 다음에 열 때 적용되고, <c>Pool</c> 의 연결에는 적용되지 않습니다.</para>
-    ///   <para>주의: SQL Server 와 MySQL 은 이름마다 연결 풀이 따로 생깁니다. 여러 사용자가 연결을 돌려 쓰는 서버
-    ///   프로그램에서는 사용자마다 바꾸지 말고 비워 두십시오. 클라이언트가 스스로 적는 값이라 권한 확인에 쓸 수 없습니다.
-    ///   PostgreSQL 에서 한글은 <c>\xed\x99\x8d</c> 처럼 보이므로 사번 같은 영문과 숫자가 낫습니다.</para>
+    ///   Where it shows: PostgreSQL <c>pg_stat_activity.application_name</c> (up to 63 bytes), Oracle
+    ///   <c>V$SESSION.CLIENT_IDENTIFIER</c> (up to 64 bytes; the program name stays separately in <c>MODULE</c>),
+    ///   SQL Server <c>sys.dm_exec_sessions.program_name</c>, <c>program_name</c> of MySQL's
+    ///   <c>performance_schema.session_connect_attrs</c>. Not applicable to SQLite.
+    ///   <para>In PostgreSQL and Oracle, a change while open applies immediately (after the transaction ends if in
+    ///   one), and it is cleared when the connection is returned. In SQL Server and MySQL it applies at the next
+    ///   open, and it does not apply to the connections of <c>Pool</c>.</para>
+    ///   <para>Warning: SQL Server and MySQL create a separate connection pool per name. In a server program where
+    ///   several users share connections, do not change it per user; leave it empty. The value is written by the
+    ///   client itself, so it cannot be used for permission checks.
+    ///   In PostgreSQL, Korean shows as <c>\xed\x99\x8d</c>, so letters and digits such as an employee number are
+    ///   better.</para>
     /// </remarks>
     property ClientName: string read FClientName write SetClientName;
     /// <summary>
-    ///   명령 하나의 답을 기다리는 최대 시간(밀리초, 기본 0 = 제한 없음).
+    ///   Maximum time to wait for the answer of one command (milliseconds, default 0 = no limit).
     /// </summary>
     /// <remarks>
-    ///   연결은 열려 있는데 서버가 답하지 않을 때(장비 전원 차단, 방화벽) 그 시간 뒤 명령이 예외로 끝나고
-    ///   그 연결은 버려집니다(다음에 열 때 새 연결). 오래 걸리는 정상 쿼리도 끊기므로 가장 긴 쿼리보다 크게
-    ///   잡으십시오. SQLite 는 해당이 없습니다. 열려 있는 동안 바꾸면 바로 적용됩니다.
-    ///   열려 있는 동안 읽으면 지금 쓰는 연결에 실제로 걸린 값입니다 — 값을 넣지 않았으면 풀
-    ///   (<c>TDBPool.CommandTimeoutMs</c>, <c>TConnectionPoolConfig.CommandTimeoutMs</c>)이 건 값이 나옵니다.
-    ///   0 을 넣으면 풀이 건 제한도 이 컴포넌트가 쓰는 동안은 풀립니다(오래 걸리는 작업용). 연결을 돌려주면 풀이
-    ///   제 값으로 되돌리므로 다른 대여자에게는 번지지 않습니다.
-    ///   Open·QueryResult 처럼 행을 읽을 때는 전체 시간이 아니라 <b>다음 행이 올 때까지</b>의 시간입니다 — 행이 계속
-    ///   오면 모두 읽는 데는 더 걸릴 수 있습니다. 전체 시간으로 끝내려면 다른 스레드에서 <c>Interrupt</c> 를 부르십시오.
-    ///   ExecSQL·Execute 도 그렇습니다: 행을 돌려주는 문장이면 SQL Server 에서만 문장 전체에 걸립니다.
+    ///   When the connection is open but the server does not answer (device powered off, firewall), the command
+    ///   ends with an exception after that time and that connection is discarded (a new one at the next open).
+    ///   Legitimate long queries are cut too, so set it larger than your longest query. Not applicable to SQLite.
+    ///   A change while open applies immediately.
+    ///   Read while open, it is the value actually applied to the connection in use — if no value was put in, the
+    ///   value set by the pool (<c>TDBPool.CommandTimeoutMs</c>, <c>TConnectionPoolConfig.CommandTimeoutMs</c>)
+    ///   comes out.
+    ///   Putting in 0 also lifts the limit set by the pool while this component uses it (for long jobs). When the
+    ///   connection is returned the pool restores its own value, so it does not spread to other borrowers.
+    ///   When rows are read, as with Open or QueryResult, it is not the total time but the time until the next
+    ///   row arrives — if rows keep coming, reading them all may take longer. To end by total time, call
+    ///   <c>Interrupt</c> from another thread.
+    ///   ExecSQL and Execute too: for a statement that returns rows, only SQL Server applies it to the whole
+    ///   statement.
     /// </remarks>
     property CommandTimeoutMs: Integer read GetCommandTimeoutMs write SetCommandTimeoutMs default 0;
     /// <summary>
-    ///   데이터베이스. SQLite 는 파일 경로, Oracle 은 서비스 이름, 나머지는 데이터베이스 이름.
+    ///   Database. A file path for SQLite, a service name for Oracle, a database name for the rest.
     /// </summary>
     property DatabaseName: string read FDatabaseName write FDatabaseName;
-    /// <summary>여는 DBMS.</summary>
+    /// <summary>The DBMS to open.</summary>
     property Driver: TDatabaseDriver read FDriver write FDriver default dbSQLite;
     /// <summary>
-    ///   드라이버에 넘길 그 밖의 설정, 한 줄에 <c>이름=값</c>. 예: PostgreSQL·MySQL <c>sslmode=require</c>,
-    ///   SQL Server·ODBC <c>driver=ODBC Driver 18 for SQL Server</c>·<c>trusted_connection=yes</c>.
+    ///   Other settings passed to the driver, one <c>name=value</c> per line. E.g. PostgreSQL, MySQL
+    ///   <c>sslmode=require</c>; SQL Server, ODBC <c>driver=ODBC Driver 18 for SQL Server</c>,
+    ///   <c>trusted_connection=yes</c>.
     /// </summary>
     property Params: TStrings read FParams write SetParams;
     /// <summary>
-    ///   접속 비밀번호. SQLite 는 파일을 암호화하는 열쇠입니다.
+    ///   Connection password. For SQLite it is the key that encrypts the file.
     /// </summary>
     /// <remarks>
-    ///   SQLite: 없거나 빈 파일은 처음부터 암호화되어 만들어집니다. 암호화되지 않은 파일이면 <c>Connected</c> 에서 예외가
-    ///   나고 파일은 바뀌지 않습니다. 틀린 비밀번호는 첫 문장이 "file is not a database" 로 실패합니다.
-    ///   <c>journal_mode</c> 는 비밀번호가 없으면 열 때 <c>wal</c> 이 됩니다. 비밀번호가 있으면 새 파일은 <c>delete</c>
-    ///   이고 있는 파일은 바꾸지 않습니다(필요하면 <c>PRAGMA journal_mode = WAL</c>). 큰 정렬과 임시 테이블은 암호화되지 않은
-    ///   임시 파일 대신 메모리에 둡니다. 650MB 파일에서 <c>VACUUM</c> 이 약 0.8GB, 전체 행의 정렬이 약 2.6GB 를 씁니다.
-    ///   모자라면 <c>PRAGMA temp_store = FILE</c> 로 되돌릴 수 있지만 그 파일은 평문입니다. 비밀번호를 바꾸는 <c>PRAGMA rekey</c> 는 그 연결에만
-    ///   적용됩니다: 풀을 끄고 혼자 연 연결에서 실행한 뒤 이 값을 바꾸십시오.
+    ///   SQLite: a missing or empty file is created encrypted from the start. For an unencrypted file, an exception
+    ///   is raised at <c>Connected</c> and the file is not changed. With a wrong password the first statement fails
+    ///   with "file is not a database".
+    ///   <c>journal_mode</c> becomes <c>wal</c> at open if there is no password. With a password, a new file is
+    ///   <c>delete</c> and an existing file is not changed (<c>PRAGMA journal_mode = WAL</c> if needed). Large sorts
+    ///   and temporary tables are kept in memory instead of unencrypted temporary files. On a 650MB file,
+    ///   <c>VACUUM</c> uses about 0.8GB and sorting all rows about 2.6GB.
+    ///   If that is too little, <c>PRAGMA temp_store = FILE</c> reverts it, but that file is plain text.
+    ///   <c>PRAGMA rekey</c>, which changes the password, applies only to that connection: turn pooling off, run it
+    ///   on a connection opened alone, then change this value.
     ///
-    ///   주의: <c>.dfm</c> 은 평문 파일입니다 — 디자이너에 넣으면 소스 관리에 그대로 남으므로
-    ///   <b>코드나 설정 파일에서</b> 채우십시오.
+    ///   Warning: a form file is a plain text file — entered in the designer it stays in source control as is, so
+    ///   fill it from code or a settings file.
     /// </remarks>
     property Password: string read FPassword write FPassword;
-    /// <summary>명시적 공유 풀 컴포넌트. 지정 시 내장 Pooling 옵션 대신 이 풀을 사용.</summary>
+    /// <summary>Explicit shared pool component. When set, this pool is used instead of the built-in Pooling
+/// options.</summary>
     property Pool: TDBPool read FPool write SetPool;
-    /// <summary>내장 풀링 옵션(Pool 미지정 시 사용). Enabled/MaxPoolSize/… 로 URI별 공유 풀 구성.</summary>
+    /// <summary>Built-in pooling options (used when Pool is not set). Configures a per-URI shared pool with
+/// Enabled/MaxPoolSize/….</summary>
     property Pooling: TPoolingOptions read FPooling write SetPooling;
-    /// <summary>서버의 포트. 0 이면 드라이버의 기본 포트.</summary>
+    /// <summary>The server's port. 0 means the driver's default port.</summary>
     property Port: Integer read FPort write FPort default 0;
     /// <summary>
-    ///   DECIMAL·NUMERIC 열을 십진수 필드(<c>TFMTBCDField</c>)로 만들지. 끄면 <c>TFloatField</c> 이고 유효 숫자 15자리 뒤가 달라집니다.
+    ///   Whether DECIMAL and NUMERIC columns become decimal fields (<c>TFMTBCDField</c>). If off, they are
+    ///   <c>TFloatField</c> and digits after 15 significant digits differ.
     /// </summary>
     /// <remarks>
-    ///   켜면 15자리를 넘을 수 있는 열과, 자릿수를 알 수 없는 열이나 식(<c>sum(amount)</c>)이 <c>TFMTBCDField</c> 가 됩니다.
-    ///   <c>numeric(12,2)</c> 처럼 15자리 안에 드는 열은 Double 로도 정확하므로 그대로 <c>TFloatField</c> 입니다. 값은
-    ///   <c>AsDecimal</c> 로 읽습니다.
-    ///   <para>코드나 디자이너에서 만들어 둔 필드는 이 설정과 상관없이 그 필드의 타입을 따릅니다. 다음에 열 때부터 적용됩니다.
-    ///   이름은 델파이 ADO 데이터셋의 <c>EnableBCD</c> 와 같습니다. 기본값과 필드 클래스는 다릅니다: 그쪽은 켜져 있고
-    ///   소수 넷째 자리까지인 <c>TBCDField</c> 를 만듭니다.</para>
+    ///   If on, columns that can exceed 15 digits, and columns or expressions (<c>sum(amount)</c>) whose digit
+    ///   count is unknown, become <c>TFMTBCDField</c>. A column that stays within 15 digits, such as
+    ///   <c>numeric(12,2)</c>, is exact as Double too, so it remains <c>TFloatField</c>. Read the value with
+    ///   <c>AsDecimal</c>.
+    ///   <para>Fields created in code or the designer follow that field's type regardless of this setting. It
+    ///   applies from the next open.
+    ///   The name is the same as <c>EnableBCD</c> of Delphi's ADO datasets. The default and field class differ:
+    ///   theirs is on and makes <c>TBCDField</c>, which goes to four decimal places.</para>
     /// </remarks>
     property EnableBCD: Boolean read FEnableBCD write FEnableBCD default False;
     /// <summary>
-    ///   열의 소수 자리를 넘는 값을 저장하려 할 때 예외(<c>EDecimalLoss</c>)를 낼지. 기본 True. 끄면 서버가 알리지 않고 반올림합니다.
+    ///   Whether to raise an exception (<c>EDecimalLoss</c>) when trying to save a value that exceeds the column's
+    ///   decimal places. Default True. If off, the server rounds without telling.
     /// </summary>
     /// <remarks>
-    ///   서버는 12.345 를 <c>numeric(12,2)</c> 열에 오류 없이 12.35 로 저장합니다. 그 값을 다시 읽어 셈하면 합계가 1원씩
-    ///   어긋납니다. 켜면 이 연결을 쓰는 데이터셋의 필드에 값을 넣는 순간, 그리고 <c>ApplyUpdates</c> 가 저장하기 전에
-    ///   필드 이름과 값, 자릿수를 알리는 예외가 납니다. 반올림은 프로그램이 정한 방식으로 먼저 합니다: <c>Value.Round(2)</c>.
-    ///   <para>12.500 처럼 끝이 0 인 자리는 세지 않습니다. <c>Double</c> 은 유효 숫자 15자리로 봅니다: 0.1 + 0.2 는 0.3 입니다.
-    ///   소수 자리를 모르는 열(실수, 자릿수 없는 NUMERIC, 식의 결과)과 계산 필드는 보지 않습니다.</para>
-    ///   <para><c>True</c> 로 직접 정하면(디자이너에서 새로 놓은 것도 그렇다) 읽을 때도 봅니다. 정하지 않은 기본값은 저장할 때만
-    ///   봅니다 — 열리던 조회가 열리지 않게 되지 않도록. 읽을 때: DECIMAL·NUMERIC 값의 숫자가 필드에 다 들어가지 않으면 필드 이름과 값을 알리는 예외가 납니다.
-    ///   자릿수를 모르는 열과 식은 나눗셈의 끝없는 소수가 많아, 소수 넷째 자리까지가 달라질 때만 알립니다.
-    ///   <see cref="EnableBCD"/> 를 켜면 숫자를 잃지 않습니다.</para>
-    ///   <para><c>ExecSQL</c> 의 파라미터는 어느 열에 들어가는지 알 수 없어, <c>TParam.Precision</c> 이나
-    ///   <c>NumericScale</c> 을 정한 것만 <c>NumericScale</c> 과 견줍니다. SQLite 에서는 Double 로 담지 못하는 십진수도 알립니다.
-    ///   주의: <c>update t set tax = amount * 0.033</c> 처럼 서버가 셈한 값은 잡지 못한다. SQL 에 <c>round(..., 0)</c> 을 적는다.</para>
+    ///   The server saves 12.345 into a <c>numeric(12,2)</c> column as 12.35 without error. Reading that value back
+    ///   and calculating makes totals off by 1 won each. If on, an exception reporting the field name, value and
+    ///   number of digits is raised the moment a value is put into a field of a dataset using this connection, and
+    ///   before <c>ApplyUpdates</c> saves. Round first in the way the program decides: <c>Value.Round(2)</c>.
+    ///   <para>Trailing zeros, as in 12.500, are not counted. <c>Double</c> is taken with 15 significant digits:
+    ///   0.1 + 0.2 is 0.3.
+    ///   Columns with unknown decimal places (real, NUMERIC without digits, result of an expression) and calculated
+    ///   fields are not checked.</para>
+    ///   <para>If set to <c>True</c> explicitly (including one newly placed in the designer), it is checked on
+    ///   reading too. The unset default checks only on save — so that queries that used to open do not stop
+    ///   opening. On reading: an exception reporting the field name and value is raised if the digits of a DECIMAL
+    ///   or NUMERIC value do not fit entirely in the field.
+    ///   Columns and expressions with unknown digits often have endless decimals from division, so they are
+    ///   reported only when the value differs within four decimal places.
+    ///   With <see cref="EnableBCD"/> on, no numbers are lost.</para>
+    ///   <para>It is unknown which column a parameter of <c>ExecSQL</c> goes into, so only those with
+    ///   <c>TParam.Precision</c> or <c>NumericScale</c> set are compared with <c>NumericScale</c>. In SQLite,
+    ///   decimals that Double cannot hold are reported too.
+    ///   Warning: a value computed by the server, as in <c>update t set tax = amount * 0.033</c>, is not caught.
+    ///   Write <c>round(..., 0)</c> in the SQL.</para>
     /// </remarks>
     property RaiseOnDecimalLoss: Boolean read FRaiseOnDecimalLoss write SetRaiseOnDecimalLoss stored FIsDecimalLossSet nodefault;
-    /// <summary>서버 호스트 이름이나 주소. SQLite 는 쓰지 않는다.</summary>
+    /// <summary>Server host name or address. Not used by SQLite.</summary>
     property Server: string read FServer write FServer;
     /// <summary>
-    ///   접속 URI(<c>postgresql://user@host:5432/db</c> 등). 채우면 개별 속성 대신 이것으로 연다.
+    ///   Connection URI (<c>postgresql://user@host:5432/db</c> etc.). If filled, opens with this instead of the
+    ///   individual properties.
     /// </summary>
     property URI: string read FURI write FURI;
-    /// <summary>접속 사용자.</summary>
+    /// <summary>Connection user.</summary>
     property UserName: string read FUserName write FUserName;
   end;
 
   /// <summary>
-  ///   ApplyUpdates/ApplyDelta 중 델타 한 건의 적용이 실패했을 때 그 건을 어떻게 처리할지
-  ///     지정하는 reconcile 액션. <c>OnReconcileError</c> 핸들러가 <c>var</c> 파라미터로 돌려준다.
+  ///   Reconcile action specifying how to handle one delta whose application failed during
+  ///     ApplyUpdates/ApplyDelta. The <c>OnReconcileError</c> handler returns it in a <c>var</c> parameter.
   /// </summary>
   TReconcileAction = (
-    /// <summary>이 델타를 건너뛴다(오류 카운트 +1). 나머지 델타는 계속 적용한다.</summary>
+    /// <summary>Skips this delta (error count +1). The remaining deltas continue to be applied.</summary>
     raSkip,
-    /// <summary>전체 적용을 중단한다 — 자체 소유 트랜잭션이면 롤백하고 원본 예외를 다시 던진다.</summary>
+    /// <summary>Aborts the whole application — rolls back if the transaction is its own, and reraises the original
+/// exception.</summary>
     raAbort,
-    /// <summary>같은 델타를 한 번 더 재실행한다. 재시도도 실패하면 <c>raSkip</c> 으로 강등된다(무한 루프 방지).</summary>
+    /// <summary>Runs the same delta once more. If the retry also fails it is demoted to <c>raSkip</c> (prevents an
+/// infinite loop).</summary>
     raRetry,
-    /// <summary>이 델타를 취소하고 대응 로컬 편집을 원본 값으로 되돌린다(<c>RevertCurrentRecord</c> 상당). 오류로 집계된다.</summary>
+    /// <summary>Cancels this delta and reverts the corresponding local edit to the original values (equivalent to
+/// <c>RevertCurrentRecord</c>). Counted as an error.</summary>
     raCancel,
     /// <summary>
-    ///   이 행을 <c>RefreshRecord</c> 로 DB 기준으로 재조회한 뒤 <c>raSkip</c> 과 동일하게
-    ///   오류로 집계한다. 재조회 자체가 실패해도(예: 이미 삭제됨) 무해하게 넘어간다.
+    ///   Re-queries this row from the DB with <c>RefreshRecord</c> and then counts it as an error, the same as
+    ///   <c>raSkip</c>. Even if the re-query itself fails (e.g. already deleted), it passes harmlessly.
     /// </summary>
     raRefresh
   );
 
-  /// <summary>저장하려는 행을 다른 사람이 먼저 고쳤거나 지웠다. 메시지가 키와 필드, 두 값을 말한다.</summary>
+  /// <summary>Someone else changed or deleted the row to be saved first. The message states the key, the fields and
+/// both values.</summary>
   EUpdateConflict = class(EDatabaseError);
 
   /// <summary>
-  ///   ApplyUpdates/ApplyDelta 중 델타 적용이 실패했을 때 호출되어, 사용자가 처리 방향
-  ///     (<see cref="TReconcileAction"/>)을 결정하게 하는 이벤트.
+  ///   Event called when applying a delta fails during ApplyUpdates/ApplyDelta, letting the user decide how to
+  ///     handle it (<see cref="TReconcileAction"/>).
   /// </summary>
-  /// <param name="ASender">이벤트를 발생시킨 TQuery.</param>
-  /// <param name="ADelta">적용에 실패한 델타 레코드.</param>
-  /// <param name="AError">실패 원인 메시지(예외 메시지).</param>
-  /// <param name="AAction">처리 액션(in: 기본값 <c>raSkip</c>, out: 핸들러가 고른 값).</param>
+  /// <param name="ASender">The TQuery that raised the event.</param>
+  /// <param name="ADelta">The delta record that failed to apply.</param>
+  /// <param name="AError">Cause of the failure (exception message).</param>
+  /// <param name="AAction">Action (in: default <c>raSkip</c>, out: the value the handler chose).</param>
   TReconcileErrorEvent = procedure(ASender: TObject; const ADelta: TDeltaRecord; const AError: string; var AAction: TReconcileAction) of object;
 
   /// <summary>
-  ///   델타 한 건에 대해 사용자가 SQL/파라미터를 직접 만들 수 있는 훅.
-  ///     AHandled := True 면 표준 SQL 자동생성을 건너뛰고 ASQL/AParams 를 그대로 실행.
+  ///   Hook with which the user can build the SQL/parameters for one delta directly.
+  ///     With AHandled := True, the standard automatic SQL generation is skipped and ASQL/AParams are executed as
+  ///     is.
   /// </summary>
   TUpdateRecordEvent = procedure(Sender: TObject; const ADelta: TDeltaRecord; var ASQL: string; var AParams: TArray<TParamValue>; var AHandled: Boolean) of object;
 
   /// <summary>
-  ///   매크로 항목 하나. SQL 텍스트의 <c>&amp;name</c> 토큰을 <c>Value</c> 로 텍스트 치환하는 데 쓰인다
-  ///     (테이블/컬럼명 등 SQL 식별자용 — TQuery.Macros 참조).
+  ///   One macro item. Used to substitute the <c>&amp;name</c> token of the SQL text with <c>Value</c> as text
+  ///     (for SQL identifiers such as table and column names — see TQuery.Macros).
   /// </summary>
   TMacro = class(TCollectionItem)
   strict private
@@ -564,97 +613,97 @@ type
   public
     procedure Assign(ASource: TPersistent); override;
   published
-    /// <summary>매크로 이름('&amp;' 접두어 제외).</summary>
+    /// <summary>Macro name (without the '&amp;' prefix).</summary>
     property Name: string read FName write FName;
     /// <summary>
-    ///   치환될 텍스트. 비어있으면 실행 시 <c>EDatabaseError</c> 발생.
+    ///   Text to substitute. If empty, <c>EDatabaseError</c> is raised at execution.
     ///   <para>
-    ///     주의: SQL 인젝션 경고: 파라미터(:name)와 달리 이스케이프·바인딩 없이 SQL 문자열에
-    ///     그대로 삽입된다. 사용자 입력을 직접 연결하지 말 것 — 화이트리스트로 검증된
-    ///     식별자(테이블/컬럼명 등)에만 사용한다.
+    ///     Warning: SQL injection warning: unlike parameters (:name), it is inserted into the SQL string as is,
+    ///     without escaping or binding. Do not concatenate user input directly — use it only for identifiers
+    ///     (table and column names etc.) verified against a whitelist.
     ///   </para>
     /// </summary>
     property Value: string read FValue write SetValue;
   end;
 
   /// <summary>
-  ///   TMacro 컬렉션. TQuery.Macros 프로퍼티 타입.
+  ///   TMacro collection. The type of the TQuery.Macros property.
   /// </summary>
   TMacros = class(TOwnedCollection)
   strict private
     function  GetItem(AIndex: Integer): TMacro;
     procedure SetItem(AIndex: Integer; AValue: TMacro);
   protected
-    // 항목 추가/삭제 또는 Value 변경(TMacro.SetValue 의 Changed 경유) 시 호출된다.
-    //   Owner(TQuery)의 Prepare 캐시를 무효화한다.
+    // Called when an item is added or removed or a Value changes (through Changed of TMacro.SetValue).
+    //   Invalidates the Prepare cache of the Owner (TQuery).
     procedure Update(AItem: TCollectionItem); override;
   public
     constructor Create(AOwner: TPersistent);
 
-    /// <summary>빈 매크로를 추가합니다.</summary>
-    /// <returns>추가된 매크로.</returns>
+    /// <summary>Adds an empty macro.</summary>
+    /// <returns>The added macro.</returns>
     function Add: TMacro;
-    /// <summary>이름으로 매크로를 찾아 반환(대소문자 무시). 없으면 nil.</summary>
+    /// <summary>Finds a macro by name and returns it (case ignored). nil if there is none.</summary>
     function FindMacro(const AName: string): TMacro;
-    /// <summary>이름으로 매크로를 찾아 반환(대소문자 무시). 없으면 예외.</summary>
-    /// <exception cref="EDatabaseError">해당 이름의 매크로가 없는 경우 발생</exception>
+    /// <summary>Finds a macro by name and returns it (case ignored). Raises if there is none.</summary>
+    /// <exception cref="EDatabaseError">Raised if there is no macro of that name</exception>
     function MacroByName(const AName: string): TMacro;
 
-    /// <summary>인덱스로 매크로에 접근합니다.</summary>
+    /// <summary>Accesses a macro by index.</summary>
     property Items[AIndex: Integer]: TMacro read GetItem write SetItem; default;
   end;
 
   TCustomQuery = class;
 
   /// <summary>
-  ///   master-detail <c>DetailDelay</c> 디바운스용 내부 취소 토큰(비공개 사용 전용).
-  ///     <c>TThread.ForceQueue</c> 로 지연 큐잉된 클로저가 이 인터페이스를 강참조로
-  ///     캡처해 <c>TQuery</c> 소멸 이후에도 생존한다 — 클로저는 먼저 <c>Cancelled</c>
-  ///     를 확인해 이미 소멸된 소유자(<c>Owner</c>)에 대한 접근을 사전에 차단한다.
+  ///   Internal cancellation token for the master-detail <c>DetailDelay</c> debounce (private use only).
+  ///     The closure queued with delay by <c>TThread.ForceQueue</c> captures this interface with a strong
+  ///     reference and survives even after the <c>TQuery</c> is destroyed — the closure checks <c>Cancelled</c>
+  ///     first, blocking in advance any access to an already destroyed owner (<c>Owner</c>).
   ///   <para>
-  ///     주의: Cancelled 체크와 Owner 접근 사이에는 레이스가 없다 — 토큰 발급·Cancelled 갱신·
-  ///     클로저 실행이 모두 메인 스레드(ForceQueue 대상)에서만 일어난다.
+  ///     Warning: there is no race between the Cancelled check and the Owner access — issuing the token, updating
+  ///     Cancelled and running the closure all happen only on the main thread (the ForceQueue target).
   ///   </para>
   /// </summary>
   IDetailDebounceToken = interface
     ['{E1F5D9B2-6C3A-4D8E-9F1B-2A7C4E5D6F80}']
-    /// <summary><see cref="Cancelled"/> 의 게터.</summary>
+    /// <summary>Getter of <see cref="Cancelled"/>.</summary>
     function GetCancelled: Boolean;
-    /// <summary><see cref="Owner"/> 의 게터.</summary>
+    /// <summary>Getter of <see cref="Owner"/>.</summary>
     function GetOwner: TCustomQuery;
-    /// <summary><see cref="Cancelled"/> 의 세터.</summary>
+    /// <summary>Setter of <see cref="Cancelled"/>.</summary>
     procedure SetCancelled(AValue: Boolean);
 
-    /// <summary>토큰을 발급한 질의. 취소된 뒤에는 접근하지 마십시오.</summary>
+    /// <summary>The query that issued the token. Do not access it after cancellation.</summary>
     property Owner: TCustomQuery read GetOwner;
     /// <summary>
-    ///   True 면 지연 큐잉된 갱신을 실행하지 않습니다. 소유자가 사라지기 전에 세웁니다.
+    ///   If True, the delayed queued refresh is not run. Set before the owner goes away.
     /// </summary>
     property Cancelled: Boolean read GetCancelled write SetCancelled;
   end;
 
   /// <summary>
-  ///   <c>TQuery.Mapper</c> 서브프로퍼티 — MyBatis 매퍼 구동 실행을 opt-in 으로 켠다.
+  ///   <c>TQuery.Mapper</c> subproperty — opts in to execution driven by the MyBatis mapper.
   ///   <para>
-  ///     <c>Active=False</c>(기본)면 매퍼를 무시하고 <c>TQuery</c> 의 고전 <c>SQL</c> +
-  ///     <c>Params</c> 로 실행한다. <c>Active=True</c> 면 매퍼 모드로 전환되어 <c>StatementId</c>
-  ///     가 항상 우선 대상 지정자로 쓰인다.
+  ///     With <c>Active=False</c> (default) the mapper is ignored and execution uses <c>TQuery</c>'s classic
+  ///     <c>SQL</c> + <c>Params</c>. With <c>Active=True</c> it switches to mapper mode, and <c>StatementId</c>
+  ///     is always used first as the target designator.
   ///     <list type="bullet">
-  ///       <item><c>Xml</c> 만 지정(단일 statement) — <c>StatementId</c> 는 비워둔다.</item>
-  ///       <item><c>Xml</c>(<c>&lt;mapper&gt;</c> 래퍼, 다중 statement) + <c>StatementId</c> —
-  ///         래퍼 안에서 'namespace.id' 로 대상 statement 를 선택한다.</item>
-  ///       <item><c>StatementId</c> 만 지정 — <c>Xml</c> 은 비워두고 전역
-  ///         <see cref="TMyBatisRegistry"/> 에 등록된 statement 를 조회한다.</item>
+  ///       <item>Only <c>Xml</c> set (single statement) — leave <c>StatementId</c> empty.</item>
+  ///       <item><c>Xml</c> (<c>&lt;mapper&gt;</c> wrapper, several statements) + <c>StatementId</c> —
+  ///         selects the target statement within the wrapper by 'namespace.id'.</item>
+  ///       <item>Only <c>StatementId</c> set — leave <c>Xml</c> empty; the statement registered in the global
+  ///         <see cref="TMyBatisRegistry"/> is looked up.</item>
   ///     </list>
-  ///     <c>Xml</c> 과 <c>StatementId</c> 가 둘 다 비어 있으면(SQL 원천이 전혀 없는 경우) 실행
-  ///     시 예외가 발생한다.
+  ///     If both <c>Xml</c> and <c>StatementId</c> are empty (no SQL source at all), an exception is raised at
+  ///     execution.
   ///   </para>
   /// </summary>
   /// <remarks>
-  ///   매퍼 모드 데이터셋의 편집(Post/Delete)은 매퍼 statement 가 아니라 고전 경로
-  ///     (<c>TableName</c>/<c>KeyFields</c> 기반 자동 SQL)로 저장된다. 다중 테이블·조인 결과
-  ///     매퍼는 편집 저장이 부정확할 수 있으니 read-only 로 쓰거나 <c>OnUpdateRecord</c> 로
-  ///     저장 SQL 을 직접 제공하라.
+  ///   Editing (Post/Delete) of a mapper mode dataset is saved not through the mapper statement but through the
+  ///     classic path (automatic SQL based on <c>TableName</c>/<c>KeyFields</c>). For mappers with multi-table or
+  ///     join results, saving edits may be inaccurate, so use them read-only or provide the save SQL yourself with
+  ///     <c>OnUpdateRecord</c>.
   /// </remarks>
   TMapper = class(TPersistent)
   strict private
@@ -670,57 +719,59 @@ type
     procedure SetXml(AValue: TStrings);
     procedure XmlChanged(ASender: TObject);
   protected
-    /// <summary>이 매퍼를 가진 쿼리: 디자인타임 편집기가 컴포넌트를 찾는 길.</summary>
+    /// <summary>The query that has this mapper: the way the design-time editor finds the component.</summary>
     function GetOwner: TPersistent; override;
   public
     constructor Create(AOwner: TPersistent = nil);
     destructor Destroy; override;
     procedure Assign(ASource: TPersistent); override;
     /// <summary>
-    ///   현재 인라인 <c>Xml</c> 을 로컬 파싱해 등록된 statement id 목록을 돌려준다.
-    ///   디자인타임 프로퍼티 에디터(Task 9)의 드롭다운 후보 제공용 — 파싱에 실패하거나
-    ///   <c>Xml</c> 이 비어 있으면 빈 배열을 돌려준다(예외를 던지지 않는다).
+    ///   Parses the current inline <c>Xml</c> locally and returns the list of registered statement ids.
+    ///   For the drop-down candidates of the design-time property editor (Task 9) — returns an empty array if
+    ///   parsing fails or <c>Xml</c> is empty (does not raise).
     /// </summary>
-    /// <returns>인라인 매퍼에 등록된 statement id 배열(단일 statement 는 빈 문자열 1개).</returns>
+    /// <returns>Array of statement ids registered in the inline mapper (one empty string for a single
+    /// statement).</returns>
     function StatementIds: TArray<string>;
     /// <summary>
-    ///   매퍼 XML 을 빌드 때 검사한다: 파싱, 같은 id 두 번, 각 statement 를 빈 값으로 지어 보아 드러나는 오류
-    ///   (없는 include, 틀린 test 식 따위). 문제가 없으면 빈 문자열.
+    ///   Checks the mapper XML at build time: parsing, the same id twice, errors revealed by building each
+    ///   statement with empty values (missing include, wrong test expression and the like). An empty string if
+    ///   there is no problem.
     /// </summary>
     class function CheckXml(const AXml: string): string; static;
     /// <summary>
-    ///   매퍼 프로퍼티(Active/Xml/StatementId) 중 하나라도 바뀌면 발화한다. 소유
-    ///   <see cref="TQuery"/> 가 Unprepare + 로컬 매퍼 무효화를 위해 구독한다.
+    ///   Fires when any of the mapper properties (Active/Xml/StatementId) changes. The owning
+    ///   <see cref="TQuery"/> subscribes to Unprepare + invalidate the local mapper.
     /// </summary>
     property OnChange: TNotifyEvent read FOnChange write FOnChange;
-    /// <summary>이 매퍼를 가진 쿼리(없으면 nil): 디자인타임 편집기가 컴포넌트를 찾는다.</summary>
+    /// <summary>The query that has this mapper (nil if none): the design-time editor finds the component.</summary>
     property Owner: TPersistent read FOwner;
   published
     /// <summary>
-    ///   True 면 매퍼 모드(Xml/StatementId)로 실행, False(기본)면 고전 SQL 로 실행.
+    ///   If True, runs in mapper mode (Xml/StatementId); if False (default), runs classic SQL.
     /// </summary>
     property Active: Boolean read FActive write SetActive default False;
     /// <summary>
-    ///   대상 statement id. 매퍼 모드에서 항상 우선 대상 지정자로 쓰인다: 인라인 <c>Xml</c> 이
-    ///     <c>&lt;mapper&gt;</c> 래퍼(다중 statement)면 'namespace.id' 로 그 중 하나를 선택하고,
-    ///     <c>Xml</c> 없이 이 값만 지정하면 전역 레지스트리에 등록된 statement id 를 조회한다.
-    ///     인라인 단일 statement 면 비워둔다.
+    ///   Target statement id. Always used first as the target designator in mapper mode: if the inline <c>Xml</c>
+    ///     is a <c>&lt;mapper&gt;</c> wrapper (several statements), one of them is selected by 'namespace.id';
+    ///     if only this value is set without <c>Xml</c>, the statement id registered in the global registry is
+    ///     looked up. Leave empty for an inline single statement.
     /// </summary>
     property StatementId: string read FStatementId write SetStatementId;
     /// <summary>
-    ///   인라인 매퍼 XML. 지정 시 전역 레지스트리 대신 이 컴포넌트 로컬로 파싱해 사용한다.
-    ///     단일 statement 면 <c>StatementId</c> 를 비워두고, <c>&lt;mapper&gt;</c> 래퍼(다중
-    ///     statement)면 <c>StatementId</c> 로 대상 statement 를 선택한다(함께 지정 가능).
+    ///   Inline mapper XML. When set, it is parsed locally to this component and used instead of the global
+    ///     registry. For a single statement leave <c>StatementId</c> empty; for a <c>&lt;mapper&gt;</c> wrapper
+    ///     (several statements), select the target statement with <c>StatementId</c> (both may be set).
     /// </summary>
     property Xml: TStrings read FXml write SetXml;
   end;
 
   /// <summary>
-  ///   TMemoryDataSet 자손. SQL + Connection 으로 Active:=True 시 실행.
-  ///     Master/Detail 지원: MasterSource 프로퍼티에 master TDataSource 지정 시
-  ///     <c>:fieldName</c> placeholder 가 master 의 현재 row 필드로 자동 바인딩.
-  ///     편집 가능(CanModify=True): TClientDataSet 식 Delta 추적 + ApplyUpdates 로 DB 반영.
-  ///     Mapper(TMapper) 서브프로퍼티로 MyBatis 매퍼 3모드 실행을 opt-in 지원.
+  ///   TMemoryDataSet descendant. Runs with SQL + Connection when Active:=True.
+  ///     Master/Detail support: when a master TDataSource is set in the MasterSource property, the
+  ///     <c>:fieldName</c> placeholders are bound automatically to the fields of the master's current row.
+  ///     Editable (CanModify=True): TClientDataSet-style Delta tracking + applied to the DB with ApplyUpdates.
+  ///     The Mapper (TMapper) subproperty supports opt-in execution in the 3 MyBatis mapper modes.
   /// </summary>
   TCustomQuery = class(TCustomMemoryDataSet)
   strict private
@@ -728,20 +779,20 @@ type
     TDeltaOutcome = (doFailed, doSaved, doCancelled);
     TDeltaDone = record
       Outcome: TDeltaOutcome;
-      KeyIndex: Integer;         // 서버가 채번한 키의 자리(-1 = 없음)
+      KeyIndex: Integer;         // position of the server-numbered key (-1 = none)
       KeyValue: Variant;
-      Given: TArray<TPair<Integer, Variant>>;   // INSERT 에서 뺀 열에 서버가 넣은 값
+      Given: TArray<TPair<Integer, Variant>>;   // values the server put into the columns left out of INSERT
     end;
-    // INSERT 하나를 보내고 안 것
+    // what was learned by sending one INSERT
     TInsertedRow = record
-      KeyFound: Boolean;                        // KeyValue 를 받았다(NULL 이어도)
+      KeyFound: Boolean;                        // KeyValue was received (even if NULL)
       KeyValue: Variant;
-      LeftOut: TArray<Integer>;                 // 서버가 채우게 INSERT 에서 뺀 열
-      Returned: TArray<Integer>;                // 그 가운데 INSERT 가 돌려준 열
-      Values: TArray<TPair<Integer, Variant>>;  // 돌려준 값(NULL 과 키는 빠진다)
+      LeftOut: TArray<Integer>;                 // columns left out of INSERT for the server to fill
+      Returned: TArray<Integer>;                // those among them that INSERT returned
+      Values: TArray<TPair<Integer, Variant>>;  // the returned values (NULL and the key are left out)
     end;
   strict private
-    FDeltaSource: TCustomMemoryDataSet;   // ApplyDelta 가 저장하는 동안의 소스
+    FDeltaSource: TCustomMemoryDataSet;   // the source while ApplyDelta is saving
     type
       TColumnDecimals = record
         FieldName: string;
@@ -750,82 +801,91 @@ type
       end;
   strict private
     FDescription: string;
-    // ApplyUpdates/후속 태스크(ApplyDelta/RefreshRecord)가 내부에서 엔진을 조작하는 동안
-    //   DoImmediateFlush 의 write-through 재진입을 막는 가드.
+    // Guard that blocks write-through reentry of DoImmediateFlush while ApplyUpdates/follow-up tasks
+    //   (ApplyDelta/RefreshRecord) manipulate the engine internally.
     FApplying: Boolean;
-    // 캐시 모드(True)면 델타 누적 후 ApplyUpdates 로 일괄 반영, 즉시 모드(False, 기본)면
-    //   Post/Delete 마다 write-through. LogChanges 를 동반 토글한다.
+    // In cached mode (True), deltas accumulate and are applied together with ApplyUpdates; in immediate mode
+    //   (False, default), write-through on every Post/Delete. Toggles LogChanges along with it.
     FCachedUpdates: Boolean;
-    FBatchDatabase: TDatabase;   // 여러 행을 함께 저장하는 동안 트랜잭션을 붙잡은 연결
+    FBatchDatabase: TDatabase;   // connection holding the transaction while several rows are saved together
     FBatchOwnsTransaction: Boolean;
-    FRereading: Boolean;   // RereadRows 가 도는 동안 — 보내지 않은 변경이 있어도 다시 읽는다
+    FRereading: Boolean;   // while RereadRows is running — rereads even with unsent changes
     FConnection: TDatabase;
-    // 마지막 조회가 준 열 가운데 소수 자리를 아는 것. 필드가 만들어진 뒤 ColumnDecimals 로 옮긴다.
+    // Among the columns the last query gave, those whose decimal places are known. Moved to ColumnDecimals after the
+    // fields are created.
     FDecimalColumns: TArray<TColumnDecimals>;
-    // 저장할 테이블과 열의 데이터베이스에서의 이름. FNamesKey 는 이것을 알아본 연결과 TableName.
+    // The database names of the table and columns to save. FNamesKey is the connection and TableName these were
+    // found for.
     FNamesKey: string;
     FStoredTable: string;
     FStoredColumns: TArray<string>;
     FColumnsRead: Boolean;
     FStoredParts: TArray<string>;
-    // KeyFields 가 비어 있을 때 쓰는 그 테이블의 기본 키
+    // primary key of that table, used when KeyFields is empty
     FStoredKey: TArray<string>;
     FKeyRead: Boolean;
-    // 서버가 번호를 매기는 열. FNumberedKnown: 물어서 알아냈다
+    // columns the server numbers. FNumberedKnown: asked and found out
     FNumberedColumns: TArray<string>;
     FNumberedRead: Boolean;
     FNumberedKnown: Boolean;
-    // INSERT 에서 뺐더니 NULL 이 된 열: 기본값이 없으므로 다시 묻지 않는다
+    // columns that became NULL when left out of INSERT: they have no default, so they are not asked again
     FPlainColumns: TArray<string>;
-    // 저장한 뒤 읽어 본 열: 다시 읽어도 실패하지 않는다. 그래서 다음 행부터는 INSERT 가 바로 돌려주게 한다
+    // Columns read after saving: reading them again does not fail. So from the next row on INSERT returns them
+    // directly
     FGivenColumns: TArray<string>;
-    // INSERT 가 돌려준 값이 저장된 값과 같았던 열. 저장한 뒤에 트리거가 고치는 테이블에서는 다르다(FReturnsOther)
+    // Columns where the value INSERT returned matched the stored value. It differs in a table where a trigger changes
+    // it after saving (FReturnsOther)
     FReturnedColumns: TArray<string>;
     FReturnsOther: Boolean;
     FFetchDefaults: Boolean;
     FMasterSource: TDataSource;
-    FMasterKey: string;          // 지금 행들을 읽을 때 마스터에서 가져온 값. 비면 마스터에 매이지 않았다
-    FMasterKeyChanged: Boolean;  // 보내지 않은 변경 때문에 마스터를 따라가지 못했다 — 보내거나 버리면 읽는다
-    // DetailDelay 디바운스 세대 카운터 — 마스터 변경마다 증가. 지연 큐잉된 클로저는
-    //   실행 시점의 FDetailGen 과 자기 캡처 세대를 비교해 최신 요청만 재조회한다.
+    FMasterKey: string;          // Values taken from the master when the current rows were read. Empty means not tied to the master
+    FMasterKeyChanged: Boolean;  // Could not follow the master because of unsent changes — read once they are sent or discarded
+    // DetailDelay debounce generation counter — incremented on each master change. The delayed queued closure
+    //   compares FDetailGen at execution time with its captured generation and re-queries only for the latest
+    //   request.
     FDetailDelay: Integer;
     FDetailGen: Integer;
-    // DetailDelay 디바운스 취소 토큰. FDetailDelay > 0 인 첫 재조회 요청에서 지연 생성되며,
-    //   소멸자에서 Cancelled:=True 로 무효화한다(강참조는 클로저가 별도로 보유해 생존).
+    // DetailDelay debounce cancellation token. Created lazily at the first re-query request with FDetailDelay > 0,
+    //   and invalidated with Cancelled:=True in the destructor (the closure holds its own strong reference, so it
+    //   survives).
     FDetailToken: IDetailDebounceToken;
-    // FetchAll=False 일 때 서버 커서가 소진되었는지(더 이상 FetchMore 로 가져올 행이 없는지).
-    //   FetchAll=True 이거나 아직 Open 되지 않았으면 True(로드분 전체 = 서버 전체 취급).
+    // When FetchAll=False, whether the server cursor is exhausted (no more rows to get with FetchMore).
+    //   True if FetchAll=True or not opened yet (what is loaded = the whole of the server).
     FAllFetched: Boolean;
-    // True(기본)면 Open 시 결과 전량을 한 번에 적재. False 면 QueryResultPaged 로 FetchRows
-    //   만큼 첫 배치만 적재하고, 이후 FetchMore 로 이어받는다.
+    // If True (default), Open loads the whole result at once. If False, QueryResultPaged loads only the first batch of
+    //   FetchRows rows, and the rest is taken with FetchMore.
     FFetchAll: Boolean;
-    // FetchAll=False 일 때 QueryResultPaged/FetchMore(ACount=0 기본값 사용 시)의 배치 행 수.
-    //   0(기본)이면 provider 에 그대로 전달되어 "제한 없음"(남은 전체)으로 동작한다.
+    // Batch row count of QueryResultPaged/FetchMore (when the ACount=0 default is used) when FetchAll=False.
+    //   0 (default) is passed to the provider as is and means "no limit" (all the rest).
     FFetchRows: Integer;
-    // 부분 페치(FetchAll=False, AllFetched=False) 커서가 같은 연결의 다른 SQL 실행으로 무효화되었는지.
-    //   MySQL/PostgreSQL/ODBC/Oracle 은 QueryResult 진입 시 페이징 커서를 닫으므로, 자기 유발
-    //   실행(즉시모드 Post/Delete·ExecSQL·RefreshRecord·ApplyUpdates) 직전에 True 로 세워
-    //   이후 FetchMore 가 무통보 절단 대신 예외로 알리게 한다. Open/Close/Refresh 에서 False 로 리셋.
+    // Whether the partial fetch (FetchAll=False, AllFetched=False) cursor was invalidated by another SQL execution on
+    //   the same connection. MySQL/PostgreSQL/ODBC/Oracle close the paging cursor on entering QueryResult, so it
+    //   is set to True right before a self-caused execution (immediate mode Post/Delete, ExecSQL, RefreshRecord,
+    //   ApplyUpdates) so that a later FetchMore reports with an exception instead of truncating silently. Reset
+    //   to False in Open/Close/Refresh.
     FPartialCursorInvalidated: Boolean;
-    // MyBatis 매퍼 3모드 통합. FMapper 는 디자인타임 서브프로퍼티(TPersistent), FMapperLocal 은
-    //   인라인 Xml 을 lazy 파싱한 로컬 엔진(Xml/SQL 변경 시 FreeAndNil 로 무효화). FLastStmtKind 는
-    //   매퍼 모드 실행 직전 조회한 statement 종류(Task 7 정합검사용 — 이 태스크는 세팅만).
+    // Integration of the 3 MyBatis mapper modes. FMapper is the design-time subproperty (TPersistent), FMapperLocal
+    //   the local engine that lazily parsed the inline Xml (invalidated with FreeAndNil on Xml/SQL change).
+    //   FLastStmtKind is the statement kind looked up right before mapper mode execution (for the Task 7
+    //   consistency check — this task only sets it).
     FMapper: TMapper;
     FMapperLocal: TMyBatis;
     FLastStmtKind: TMyBatisStmtKind;
     FMacros: TMacros;
-    // master TDataSource 변경 구독용 자체 DataLink. master 의 OnDataChange 를 탈취하지 않아
-    //   사용자 핸들러를 보존한다.
+    // Own DataLink for subscribing to changes of the master TDataSource. It does not hijack the master's
+    //   OnDataChange, so the user's handler is preserved.
     FMasterLink: TDataLink;
     FKeyFields: string;
     FParamCheck: Boolean;
-    // foreach IN 절용 리스트 파라미터 저장소(SetParamList). 매퍼 모드 전용이며 Close 후에도
-    //   유지된다(재조회 재사용 — Params 와 동일 관례). 항목 타입은 SetParamList 오버로드가
-    //   TParamValue 로 변환해 저장하므로 BuildMyBatisParams 는 그대로 SetListValues 에 전달한다.
+    // Store of list parameters for foreach IN clauses (SetParamList). Mapper mode only, and kept after Close (reused
+    //   on re-query — same convention as Params). The SetParamList overloads convert items to TParamValue for
+    //   storage, so BuildMyBatisParams passes them straight to SetListValues.
     FParamLists: TDictionary<string, TArray<TParamValue>>;
     FParams: TParams;
     FPrepared: Boolean;
-    // Prepare 가 캐시한(매크로 치환 완료) SQL 과 그 SQL 에서 추출한 ':name' 파라미터 이름 목록.
+    // The SQL cached by Prepare (macros already substituted) and the list of ':name' parameter names extracted from
+    // that SQL.
     FPreparedNames: TArray<string>;
     FPreparedSql: string;
     FRowsAffected: Integer;
@@ -849,138 +909,155 @@ type
     function CustomModifySQL(ASQL: TStrings; const ADelta: TDeltaRecord; var AParams: TArray<TParamValue>): string;
     procedure SetMacros(AValue: TMacros);
     procedure SetMapper(AValue: TMapper);
-    // FMapper 프로퍼티 변경 구독. Unprepare + 로컬 매퍼 무효화 + 파라미터 재생성.
+    // Subscription to FMapper property changes. Unprepare + invalidate the local mapper + regenerate parameters.
     procedure MapperChanged(ASender: TObject);
-    // 인라인 Xml 을 lazy 로 파싱한 로컬 매퍼(FMapperLocal)를 보장한다. Xml 이 비어 있으면 예외.
+    // Ensures the local mapper (FMapperLocal) that lazily parses the inline Xml. Raises if Xml is empty.
     procedure EnsureLocalMapper;
-    // 매퍼 모드의 대상 엔진/statement id 를 결정한다(인라인 Xml 단일/래퍼/전역 레지스트리 3분기).
-    //   BuildExecutionSQL 과 PeekMapperKind 가 공유하는 단일 판단 로직 — Xml/StatementId 가
-    //   둘 다 비어 있으면 예외(SQL 원천이 전혀 없는 경우).
+    // Determines the target engine/statement id of mapper mode (3 branches: inline Xml single/wrapper/global
+    //   registry). Single decision logic shared by BuildExecutionSQL and PeekMapperKind — raises if both Xml and
+    //   StatementId are empty (no SQL source at all).
     procedure ResolveMapper(out AMb: TMyBatis; out AStmtId: string);
-    // 매퍼 모드에서 실행 전 대상 statement 의 종류를 사전 조회한다(Open/ExecSQL 진입 시 정합
-    //   검사용, Task 7). ResolveMapper 를 거치므로 EnsureLocalMapper 를 유발할 수 있으나
-    //   FMapperLocal lazy 캐시 덕에 이미 로드됐으면 재파싱하지 않는다.
+    // In mapper mode, looks up the kind of the target statement before execution (for the consistency check on
+    //   entering Open/ExecSQL, Task 7). It goes through ResolveMapper so it may trigger EnsureLocalMapper, but
+    //   thanks to the FMapperLocal lazy cache it does not reparse if already loaded.
     function  PeekMapperKind: TMyBatisStmtKind;
-    // 고전 SQL + Params 실행용 SQL 빌드(구 BuildExecutionSQL 본체). 매퍼 비활성 경로.
+    // Builds the SQL for classic SQL + Params execution (the former body of BuildExecutionSQL). The path with the
+    // mapper disabled.
     function  BuildClassicSQL(out AParams: TArray<TParamValue>): string;
-    // 현재 FParams(+master/detail 필드)를 MyBatis 파라미터로 브리지한다(호출자 Free).
+    // Bridges the current FParams (+master/detail fields) to MyBatis parameters (the caller frees).
     function  BuildMyBatisParams: TMyBatisParams;
     procedure SetParamCheck(AValue: Boolean);
     procedure SetParams(AValue: TParams);
     procedure SQLChanged(Sender: TObject);
-    // ParamCheck=True 일 때 SQL 텍스트를 재파싱해 Params 를 재생성(동일 이름 파라미터는 기존 값 보존).
-    //   주의: 매크로 치환 전 SQL 원문 기준(BuildExecutionSQL 은 치환 후 기준 — 그 아래 doc 참조).
+    // When ParamCheck=True, reparses the SQL text and regenerates Params (parameters with the same name keep their
+    //   values).
+    //   Warning: based on the SQL source before macro substitution (BuildExecutionSQL is based on the SQL after
+    //   substitution — see the doc below).
     procedure RebuildParams;
-    // SQL 텍스트를 재파싱해 Macros 컬렉션을 재생성(동일 이름 매크로는 기존 Value 보존).
-    //   RebuildParams 와 동일 병합 패턴 — 역시 SQL 원문 기준.
+    // Reparses the SQL text and regenerates the Macros collection (macros with the same name keep their Value).
+    //   Same merge pattern as RebuildParams — also based on the SQL source.
     procedure RebuildMacros;
-    // SQL 의 '&name' 매크로를 Macros.Value 로 텍스트 치환(리터럴/주석 안은 치환 금지, ExtractSqlNames 와
-    //   같은 스캐너 공유). SQL 인젝션 경고는 공개 Macros/TMacro.Value 프로퍼티 문서 참조.
+    // Substitutes the '&name' macros of the SQL with Macros.Value as text (no substitution inside literals or
+    //   comments; shares the same scanner as ExtractSqlNames). For the SQL injection warning see the
+    //   documentation of the public Macros/TMacro.Value properties.
     function  ApplyMacros(const ASQL: string): string;
-    // SQL 실행 → TQueryResult(호출자 Free). Connection.Connection 이 nil 이면 예외.
+    // SQL execution -> TQueryResult (the caller frees). Raises if Connection.Connection is nil.
     { AWantsRows = False: ExecSQL, which only asks for the number of changed rows }
     function  ExecuteSQLToResult(AWantsRows: Boolean = True): TQueryResult;
     procedure ApplyColumnDecimals;
-    // RaiseOnDecimalLoss: 저장할 필드 값(델타)과 ExecSQL 의 파라미터를 보낸 뒤에는 서버가 말없이 반올림한다.
+    // RaiseOnDecimalLoss: after field values to save (delta) and ExecSQL parameters are sent, the server rounds them
+    // silently.
     procedure CheckSavedNumber(const AFieldName: string; const AValue: Variant);
     procedure CheckSentNumbers(const AParams: TArray<TParamValue>);
-    // FetchAll=False 시 QueryResultPaged 로 첫 배치만 조회 → TQueryResult(호출자 Free).
-    //   Params/Macros 로 바인딩 파라미터가 있으면 예외(provider QueryResultPaged 는 파라미터
-    //   바인딩을 받지 않음 — SCDatabaseProvider.pas:460).
+    // When FetchAll=False, queries only the first batch with QueryResultPaged -> TQueryResult (the caller frees).
+    //   Raises if there are binding parameters from Params/Macros (the provider's QueryResultPaged does not take
+    //   parameter binding — SCDatabaseProvider.pas:460).
     function  ExecutePagedSQLToResult: TQueryResult;
-    // 이 연결의 암묵적 페이징 커서를 정리한다("연결당 커서 1개" 규약). Connection 이 없거나
-    //   이미 닫혀 있어도 안전(멱등 호출).
+    // Cleans up the implicit paging cursor of this connection ("1 cursor per connection" rule). Safe even if there is
+    //   no Connection or it is already closed (idempotent call).
     procedure CloseServerCursor;
-    // 부분 페치 커서가 살아있는 상태에서 같은 연결로 다른 SQL 을 실행하기 직전에 호출한다.
-    //   4/5 엔진(MySQL/PostgreSQL/ODBC/Oracle)이 QueryResult 진입 시 커서를 파괴하므로 여기서
-    //   커서를 명시적으로 정리(멱등)하고 FPartialCursorInvalidated 를 세워 다음 FetchMore 가
-    //   무통보 절단 대신 예외로 알리게 한다. 부분 페치가 아니면 아무 동작도 하지 않는다.
+    // Called right before executing other SQL on the same connection while a partial fetch cursor is alive. 4 of 5
+    //   engines (MySQL/PostgreSQL/ODBC/Oracle) destroy the cursor on entering QueryResult, so here the cursor is
+    //   cleaned up explicitly (idempotent) and FPartialCursorInvalidated is set so that the next FetchMore reports
+    //   with an exception instead of truncating silently. Does nothing if not a partial fetch.
     procedure InvalidatePartialCursor;
-    // QueryResult 의 행을 현재 FSchema 기준으로 파싱해 적재(스키마 설정은 하지 않음).
+    // Parses the rows of the QueryResult by the current FSchema and loads them (does not set the schema).
     procedure AppendRowsFromQueryResult(AQR: TQueryResult);
-    // INSERT(susInserted)이고 회수 대상 생성키가 있으며 방언이 RETURNING 을 지원(Oracle)하면
-    //   ExecuteBound + OUT 파라미터로 INSERT 와 동시에 생성키를 회수한다(별도 SELECT 없음).
-    //   그 경우 AGenKeyFound=True/AGenKeyValue=회수값. 그 외(비-Oracle/대상 없음)에는 기존
-    //   AConn.QueryResult 경로 그대로 실행하고 AGenKeyFound=False — 호출자가 기존
-    //   TryFetchLastInsertId 폴백을 그대로 수행한다(무회귀).
+    // If it is an INSERT (susInserted), there is a generated key to collect and the dialect supports RETURNING
+    //   (Oracle), the generated key is collected together with the INSERT through ExecuteBound + an OUT parameter
+    //   (no separate SELECT). In that case AGenKeyFound=True/AGenKeyValue=the collected value. Otherwise
+    //   (non-Oracle/no target) the existing AConn.QueryResult path runs as is and AGenKeyFound=False — the caller
+    //   performs the existing TryFetchLastInsertId fallback as before (no regression).
     procedure ExecuteOneDelta(AConn: IDatabaseConnection; ADialect: ISQLDialect; const ADelta: TDeltaRecord;
       const AKeyFields: TArray<string>; out AInserted: TInsertedRow);
-    // INSERT 에서 뺀 열에 서버가 넣은 값을 키로 찾아 읽는다. 읽지 못해도 저장은 된 것이다.
-    //   AKeyIndex/AKeyValue 는 방금 받은 키(-1 = 없음).
+    // Finds by key and reads the values the server put into the columns left out of INSERT. Even if it cannot read
+    // them, the save has happened.
+    //   AKeyIndex/AKeyValue is the key just received (-1 = none).
     function  ReadGiven(AConn: IDatabaseConnection; ADialect: ISQLDialect; const ADelta: TDeltaRecord; const AKeyFields: TArray<string>;
       const AInserted: TInsertedRow; AKeyIndex: Integer; const AKeyValue: Variant; AInTransaction: Boolean): TArray<TPair<Integer, Variant>>;
-    // INSERT 에서 뺀 열 가운데 저장한 뒤 값을 알아야 하는 것
+    // among the columns left out of INSERT, those whose values must be known after saving
     function  WantedColumns(const ADelta: TDeltaRecord; const AKeyFields: TArray<string>; const ALeftOut: TArray<Integer>): TArray<Integer>;
-    // INSERT 가 AWanted 를 모두 돌려주게 할 수 있는지
+    // whether INSERT can be made to return all of AWanted
     function  CanReturn(AConn: IDatabaseConnection; ADialect: ISQLDialect; const ADelta: TDeltaRecord; const AWanted: TArray<Integer>): Boolean;
-    // 결과의 셀 → 델타의 그 열의 값
+    // result cell -> the value of that column of the delta
     function  GivenDef(AIndex: Integer): TMemoryFieldDef;
     function  GivenValue(AQR: TQueryResult; ACol, AIndex: Integer): Variant;
     function  ReadGivenRow(AConn: IDatabaseConnection; ADialect: ISQLDialect; const ADelta: TDeltaRecord; const ARow: TArray<Variant>;
       const AKeyFields: TArray<string>; const AShown: TArray<Integer>; var AFound: TArray<TPair<Integer, Variant>>): Boolean;
-    // 현재 스키마 컬럼 이름 배열(델타 FieldNames 용). 행 Variant 배열과 인덱스 정렬이 일치한다.
+    // Array of the current schema column names (for delta FieldNames). Its indexes align with the row Variant arrays.
     function  SchemaFieldNames: TArray<string>;
-    // 행 Variant 배열 깊은 복사. nil 행(insert 원본/delete 새값)은 빈 배열을 돌려준다.
+    // Deep copy of the row Variant arrays. A nil row (original of insert/new value of delete) gives an empty array.
     function  CopyRowValues(const ARow: TMemoryRow): TArray<Variant>;
-    // KeyFields(쉼표/세미콜론 구분)를 Trim 한 이름 배열로 파싱한다. ExecuteOneDelta WHERE 절용.
+    // Parses KeyFields (comma/semicolon separated) into an array of trimmed names. For the WHERE clause of
+    // ExecuteOneDelta.
     function  ParseKeyFields: TArray<string>;
     function  HasOwnKeyFields: Boolean;
-    // 저장할 행을 찾을 열: KeyFields, 비어 있으면 TableName 의 기본 키. 기본 키는 처음 저장할 때 한 번만 묻는다.
-    //   없으면 빈 배열이다 — 고유 색인으로 짐작하지 않는다.
+    // Columns that find the row to save: KeyFields, or if empty the primary key of TableName. The primary key is
+    //   asked only once, at the first save.
+    //   An empty array if there is none — it is not guessed from a unique index.
     function  SaveKeys(AConn: IDatabaseConnection; ADialect: ISQLDialect): TArray<string>;
     procedure RaiseNoKey(ATableText, AKeyText: PResStringRec);
-    // 추가할 행에 빈 열이 있으면 서버가 번호를 매기는 열을 한 번 묻는다. 저장하는 문장보다 먼저 부른다.
+    // If the row to add has empty columns, asks once for the columns the server numbers. Called before the saving
+    // statement.
     procedure ReadNumberedColumns(AConn: IDatabaseConnection; ADialect: ISQLDialect; const ADelta: TDeltaRecord; const AKeyFields: TArray<string>);
     function  IsNumbered(const AName: string): Boolean;
-    // TableName 과 필드 이름을 데이터베이스에 있는 이름으로 바꿔 인용한다. Oracle 과 PostgreSQL 은 따옴표로 묶은 이름의
-    //   대소문자를 가리므로 적은 그대로를 묶으면 SQL 에서는 되던 'goods' 가 Oracle 에서 없는 테이블이 된다.
+    // Changes TableName and field names to the names in the database and quotes them. Oracle and PostgreSQL are case
+    //   sensitive for quoted names, so quoting them as written would make 'goods', which worked in SQL, a
+    //   nonexistent table in Oracle.
     procedure CheckNamesKey(ADialect: ISQLDialect);
     procedure ReadStoredColumns(AConn: IDatabaseConnection; ADialect: ISQLDialect);
     function  SavedColumnName(AConn: IDatabaseConnection; ADialect: ISQLDialect; const AName: string): string;
     function  SavedColumn(AConn: IDatabaseConnection; ADialect: ISQLDialect; const AName: string): string;
-    // 프로그램의 트랜잭션 안에서 저장할 때의 savepoint
+    // savepoint used when saving inside the program's transaction
     function  OpenDeltaPoint(const AConn: IDatabaseConnection): Boolean;
     procedure ReleaseDeltaPoint(const AConn: IDatabaseConnection);
     procedure UndoToDeltaPoint(const AConn: IDatabaseConnection);
-    // ApplyUpdates/ApplyDelta 공용 본체. 델타 배열을 (자체 소유 시) 트랜잭션으로 감싸 DB 에
-    //   반영하고 reconcile 액션(raSkip/Abort/Retry/Cancel/Refresh)을 처리한다. 반환값 = 오류
-    //   건수. raAbort/치명 예외 시 다시 던진다. Merge/Refresh 후처리는 호출자가 담당한다.
-    //   AAllowLocalRevert=True 면 raCancel 시 자기 로컬 편집을 원복(ApplyUpdates 경로).
-    //   ADone 은 델타마다 어떻게 됐는지 — 롤백했으면 모두 doFailed. ADelta 는 ASource 의 것이다.
+    // Common body of ApplyUpdates/ApplyDelta. Wraps the delta array in a transaction (when its own) and applies it to
+    //   the DB, handling the reconcile actions (raSkip/Abort/Retry/Cancel/Refresh). Return value = number of
+    //   errors. Reraises on raAbort/fatal exception. Merge/Refresh post-processing is the caller's job.
+    //   With AAllowLocalRevert=True, raCancel reverts its own local edit (the ApplyUpdates path).
+    //   ADone is what happened to each delta — all doFailed if rolled back. ADelta is from ASource.
     function  ApplyDeltaRecords(ASource: TCustomMemoryDataSet; const ADelta: TDeltaRecords; AMaxErrors: Integer;
       out ADone: TArray<TDeltaDone>): Integer;
-    // 델타의 필드 타입 — 이 쿼리의 필드, 없으면 델타를 준 데이터셋의 것(쿼리는 닫혀 있어도 된다)
+    // Field type of the delta — this query's field, otherwise that of the dataset that gave the delta (the query may
+    // be closed)
     function  DeltaFieldType(const AName: string): TFieldType;
-    // 값 하나를 그 타입의 파라미터로
+    // one value into a parameter of that type
     function  DeltaParam(const AName: string; const AValue: Variant; AType: TFieldType): TParamValue;
-    // 키로 행을 찾는 WHERE 절. 키 필드가 델타에 없으면 예외.
+    // WHERE clause that finds the row by key. Raises if the key field is not in the delta.
     function  DeltaKeyWhere(AConn: IDatabaseConnection; ADialect: ISQLDialect; const ADelta: TDeltaRecord; const AValues: TArray<Variant>;
       const AKeyFields: TArray<string>; out AParams: TArray<TParamValue>): string;
-    // 오류 글에 쓸 키 — 'id=7'
+    // key to use in error text — 'id=7'
     function  DeltaKeyText(const ADelta: TDeltaRecord; const AKeyFields: TArray<string>): string;
-    // 저장할 행의 지금 값이 읽을 때와 같은지 본다(UpdateMode). 다르거나 없으면 EUpdateConflict.
+    // Checks that the current values of the row to save are the same as when read (UpdateMode). EUpdateConflict if
+    // different or absent.
     procedure CheckRowUnchanged(AConn: IDatabaseConnection; ADialect: ISQLDialect; const ADelta: TDeltaRecord;
       const AKeyFields: TArray<string>);
-    // UPDATE 가 0행이라고 했을 때 — 행이 정말 없으면 EUpdateConflict.
+    // When UPDATE says 0 rows — EUpdateConflict if the row really does not exist.
     procedure CheckRowExists(AConn: IDatabaseConnection; ADialect: ISQLDialect; const ADelta: TDeltaRecord;
       const AKeyFields: TArray<string>);
-    // ADelta 의 키 값으로 자기 로컬 행 위치를 찾아 커서를 옮긴다(raCancel/raRefresh 공용).
-    //   키 값을 델타에서 특정할 수 없거나 Active 가 아니면 False.
+    // Finds its own local row position by ADelta's key value and moves the cursor (shared by raCancel/raRefresh).
+    //   False if the key value cannot be determined from the delta or it is not Active.
     function  LocateDeltaRow(const ADelta: TDeltaRecord; const AKeyFields: TArray<string>): Boolean;
-    // raCancel: 실패 델타에 대응하는 자기 로컬 편집을 키 값으로 찾아 RevertCurrentRecord 로 원복.
+    // raCancel: finds by key value its own local edit corresponding to the failed delta and reverts it with
+    // RevertCurrentRecord.
     procedure RevertDeltaLocal(const ADelta: TDeltaRecord; const AKeyFields: TArray<string>);
-    // raRefresh: 실패 델타에 대응하는 자기 로컬 행을 키 값으로 찾아 RefreshRecord 로 DB 기준
-    //   재조회한다. 재조회 자체가 실패하면(예: 이미 삭제됨) 로깅만 하고 무해하게 넘어간다.
+    // raRefresh: finds by key value its own local row corresponding to the failed delta and re-queries it from the DB
+    //   with RefreshRecord. If the re-query itself fails (e.g. already deleted), it only logs and passes
+    //   harmlessly.
     procedure RefreshDeltaLocal(const ADelta: TDeltaRecord; const AKeyFields: TArray<string>);
-    // INSERT 에서 빼고 서버가 채우게 할 빈 열들: 하나뿐인 키, 서버가 번호를 매기는 열, ftAutoInc 필드.
-    //   맨 앞이 새 값을 받아 올 열이다.
+    // Empty columns to leave out of INSERT for the server to fill: a sole key, columns the server numbers, ftAutoInc
+    //   fields.
+    //   The first is the column that receives the new value.
     function  GeneratedIndexes(ADialect: ISQLDialect; const ADelta: TDeltaRecord; const AKeyFields: TArray<string>): TArray<Integer>;
-    // GeneratedIndexes 의 맨 앞. 없으면 -1.
+    // the first of GeneratedIndexes. -1 if none.
     function  FindGeneratedKeyIndex(ADialect: ISQLDialect; const ADelta: TDeltaRecord; const AKeyFields: TArray<string>): Integer;
-    // LastInsertIdSQL 이 돌려줄 번호가 이 열의 값인지. 글자 키의 기본값(uuid)은 그 번호가 아니다.
+    // Whether the number LastInsertIdSQL returns is the value of this column. The default of a text key (uuid) is not
+    // that number.
     function  TakesLastInsertId(const AName: string): Boolean;
-    // dialect.LastInsertIdSQL 을 조회해 Int64 로 반환한다. 방언 미지원('')/조회 실패/NULL 이면 False.
-    //   PostgreSQL 은 조회 실패가 트랜잭션을 깨므로, AInTransaction 이면 savepoint 로 감싼다.
+    // Queries dialect.LastInsertIdSQL and returns it as Int64. False if the dialect does not support it ('')/the
+    //   query fails/NULL.
+    //   In PostgreSQL a failed query breaks the transaction, so if AInTransaction it is wrapped in a savepoint.
     function  TryFetchLastInsertId(AConn: IDatabaseConnection; ADialect: ISQLDialect; AInTransaction: Boolean;
       out AId: Int64): Boolean;
     function  IsMacrosStored: Boolean;
@@ -988,47 +1065,52 @@ type
     function  GetParamCount: Integer;
   private
     /// <summary>
-    ///   master TDataSource 커서 변경 시 <c>TQueryMasterLink</c> 가 호출하는 detail 재조회
-    ///     진입점(같은 유닛의 <c>TQueryMasterLink</c> 전용 — 외부 공개 API 아님). <c>DetailDelay</c>=0
-    ///     (기본)이면 즉시 <c>Refresh</c> 한다.
+    ///   Entry point of the detail re-query that <c>TQueryMasterLink</c> calls when the master TDataSource cursor
+    ///     changes (only for <c>TQueryMasterLink</c> of the same unit — not an external public API). With
+    ///     <c>DetailDelay</c>=0 (default) it calls <c>Refresh</c> immediately.
     ///   <para>
-    ///     <c>DetailDelay</c> &gt; 0 이면 <c>TThread.ForceQueue</c> 로 <c>DetailDelay</c> ms 만큼
-    ///     지연시켜 재조회한다 — 그 사이 master 가 여러 번 이동해도 세대 카운터
-    ///     (<c>FDetailGen</c>) 비교로 마지막 이동 기준 1회만 재조회하고 중간 상태는 건너뛴다.
-    ///     지연 중 이 컴포넌트가 소멸되면 취소 토큰으로 무효화되어 안전하게 no-op 된다.
+    ///     With <c>DetailDelay</c> &gt; 0 it delays the re-query by <c>DetailDelay</c> ms with
+    ///     <c>TThread.ForceQueue</c> — even if the master moves several times meanwhile, the generation counter
+    ///     (<c>FDetailGen</c>) comparison re-queries only once for the last move and skips the intermediate
+    ///     states.
+    ///     If this component is destroyed during the delay, it is invalidated with the cancellation token and
+    ///     becomes a safe no-op.
     ///   </para>
     /// </summary>
     procedure RequeryDetail;
-    { 마스터의 지금 레코드에서 가져올 값들을 글자로 — 마스터를 다시 읽어야 하는지 견준다 }
+    { the values to take from the master's current record, as text — compared to see whether the master must be reread }
     function  CurrentMasterKey: string;
     procedure FollowMaster;
     procedure CatchUpWithMaster;
-    { 마스터가 레코드를 떠나기 전에 온다. 보내지 않은 변경이 있으면 예외 }
+    { comes before the master leaves the record. Raises if there are unsent changes }
     procedure MasterLeaving;
-    { Refresh 와 같되 보내지 않은 변경이 있어도 읽는다 — ApplyUpdates 의 뒷정리 전용 }
+    { Same as Refresh but reads even with unsent changes — only for the cleanup after ApplyUpdates }
     procedure RereadRows;
   protected
-    /// <summary>실패한 문장이 트랜잭션 전체를 깨는 엔진인지(PostgreSQL): 건너뛸 수 있는 반영은 행마다 savepoint 로 감싼다.</summary>
+    /// <summary>Whether the engine is one where a failed statement breaks the whole transaction (PostgreSQL):
+/// skippable application is wrapped in a savepoint per row.</summary>
     function  GuardsDeltaRows: Boolean; virtual;
 
     /// <summary>
-    ///   SQL 에 그대로 넣는 <c>TableName</c>. 적은 그대로의 이름이 있으면 그것, 없으면 점으로 나눈 부분마다 SQL 에 쓴 것처럼
-    ///   읽고 부분마다 인용합니다(<c>TActualNames.Stored</c>). 한 번 알아본 것을 기억합니다.
+    ///   <c>TableName</c> as put into SQL. The name exactly as written if it exists; otherwise each dot-separated
+    ///   part is read as if written in SQL, and each part is quoted (<c>TActualNames.Stored</c>). What was found
+    ///   once is remembered.
     /// </summary>
     function  SavedTable(AConn: IDatabaseConnection; ADialect: ISQLDialect): string;
-    /// <summary><c>SavedTable</c> 이 기억한 이름을 버립니다.</summary>
+    /// <summary>Discards the name <c>SavedTable</c> remembered.</summary>
     procedure ForgetStoredNames;
-    /// <summary>다시 열면 기본 키도 다시 묻게 합니다. 여는 데는 묻지 않습니다.</summary>
+    /// <summary>Makes reopening ask the primary key again too. Opening itself does not ask.</summary>
     procedure DoBeforeOpen; override;
 
     /// <summary>
-    ///   즉시 모드 write-through 훅. 엔진이 행을 변형하기 직전에 호출되며, 대응 델타를
-    ///   구성해 즉시 <c>ExecuteOneDelta</c>(INSERT/UPDATE/DELETE)로 발사한다. 실패 시
-    ///   예외를 전파해 엔진 변형을 중단시킨다(편집 상태 유지). 캐시 모드(<c>FCachedUpdates</c>)·
-    ///   연결 없음·재진입(<c>FApplying</c>) 시에는 아무 것도 하지 않고 반환한다.
+    ///   Immediate mode write-through hook. Called right before the engine changes a row; it builds the
+    ///   corresponding delta and fires it immediately with <c>ExecuteOneDelta</c> (INSERT/UPDATE/DELETE). On
+    ///   failure the exception is propagated to stop the engine change (the edit state is kept). In cached mode
+    ///   (<c>FCachedUpdates</c>), with no connection, or on reentry (<c>FApplying</c>) it returns without doing
+    ///   anything.
     /// </summary>
     function  HasUnsentChanges: Boolean; override;
-    { IRowBatch — 즉시 모드면 트랜잭션으로 묶는다. 프로그램이 시작한 트랜잭션 안이면 savepoint 로 묶고 확정은 프로그램에 맡긴다. }
+    { IRowBatch — in immediate mode, groups in a transaction. Inside a transaction the program started, groups with a savepoint and leaves the commit to the program. }
     function  RowBatchError: string; override;
     function  RowBatchStores: Boolean; override;
     procedure BeginRowBatch; override;
@@ -1038,114 +1120,128 @@ type
     procedure DoImmediateFlush(AKind: TRowChangeKind; ARawRowIdx: Integer;
       const AOldRow: TMemoryRow; var ANewRow: TMemoryRow); override;
     /// <summary>
-    ///   실행 직전 SQL 을 조립하고 바인딩할 파라미터 배열을 만든다. Macros 가 지정된 경우
-    ///     먼저 <c>&amp;name</c> 토큰을 텍스트 치환한 뒤(<c>ApplyMacros</c>), 그 치환 결과를
-    ///     기준으로 <c>:name</c> 파라미터 이름을 추출한다 — 매크로가 새로운 <c>:name</c> 을
-    ///     만들어내는 경우도 자연스럽게 처리된다. Prepared 상태면 Prepare 가 캐시한 SQL/이름
-    ///     목록을 그대로 재사용한다(재파싱 생략).
+    ///   Assembles the SQL right before execution and builds the array of parameters to bind. If Macros are set,
+    ///     the <c>&amp;name</c> tokens are first substituted as text (<c>ApplyMacros</c>), and the <c>:name</c>
+    ///     parameter names are then extracted from the result — a case where a macro produces a new <c>:name</c>
+    ///     is handled naturally too. In the Prepared state, the SQL and name list cached by Prepare are reused
+    ///     (no reparsing).
     ///   <para>
-    ///     주의: 이는 <c>RebuildParams</c>(디자인타임 Params 컬렉션 재생성)와 기준이 다르다.
-    ///     RebuildParams 는 매크로 치환 전 SQL 원문을 기준으로 파싱한다 — 그래야 매크로가
-    ///     아직 값 미설정(빈 Value)이라도 디자인타임에 Params 컬렉션이 채워진다.
+    ///     Warning: this has a different basis from <c>RebuildParams</c> (regenerating the design-time Params
+    ///     collection). RebuildParams parses the SQL source before macro substitution — so that the Params
+    ///     collection is filled at design time even if a macro has no value yet (empty Value).
     ///   </para>
     /// </summary>
-    /// <param name="AParams">실행에 바인딩할 파라미터 값 배열(out).</param>
-    /// <returns>매크로 치환이 완료된 실행용 SQL 텍스트.</returns>
-    /// <exception cref="EDatabaseError">SQL 에 등장하는 매크로의 Value 가 비어있거나 파라미터 값이 미설정인 경우 발생</exception>
+    /// <param name="AParams">Array of parameter values to bind for execution (out).</param>
+    /// <returns>SQL text for execution with macro substitution done.</returns>
+    /// <exception cref="EDatabaseError">Raised when the Value of a macro appearing in the SQL is empty or a
+    /// parameter value is not set</exception>
     function  BuildExecutionSQL(out AParams: TArray<TParamValue>): string; virtual;
     procedure InternalClose; override;
     procedure InternalOpen; override;
     procedure InternalRefresh; override;
     procedure LoadFromQueryResult(AQR: TQueryResult);
     function  ChecksDecimalLoss: Boolean; override;
-    { Open 한 문장이 결과 집합을 돌려주지 않았으면 ENoResultSet }
+    { ENoResultSet if the statement given to Open returned no result set }
     procedure RequireResultSet(AQR: TQueryResult);
     procedure Notification(AComponent: TComponent; Operation: TOperation); override;
   public
-    /// <summary>이 데이터셋이 무엇인지 적는 말. 데이터에는 영향이 없고, 데이터 모듈 디자이너의 찾기가 이름과 함께 봅니다.</summary>
+    /// <summary>Words describing what this dataset is. Does not affect data; the data module designer's search looks
+/// at it along with the name.</summary>
     property Description: string read FDescription write FDescription;
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
     /// <summary>
-    ///   BuildDelta 의 변경 사항을 DB 에 반영한다. 성공 시 <c>MergeChangeLog</c> 를, 부분 실패 시
-    ///     <c>Refresh</c>(DB 기준 재조회)를 자동 호출한다. 즉시(write-through) 모드에서는 no-op(0 반환).
+    ///   Applies the changes of BuildDelta to the DB. On success calls <c>MergeChangeLog</c> automatically, on
+    ///     partial failure <c>Refresh</c> (re-query from the DB). A no-op (returns 0) in immediate (write-through)
+    ///     mode.
     ///   <para>
-    ///     AMaxErrors=-1(기본): 첫 오류에서 즉시 중단(자체 트랜잭션이면 rollback)하고 예외를 던진다.
-    ///     0 이상: 그 수까지 오류를 허용하며 각 오류마다 <c>OnReconcileError</c> 로 처리 방향을 묻는다.
+    ///     AMaxErrors=-1 (default): stops immediately at the first error (rollback if its own transaction) and
+    ///     raises an exception.
+    ///     0 or more: allows up to that many errors and asks with <c>OnReconcileError</c> how to handle each.
     ///   </para>
     ///   <para>
-    ///     사용자 트랜잭션(<c>StartTransaction</c>) 안에서 부르면 그 트랜잭션에 참여한다. 실패하면 이 호출이 저장한 행만
-    ///     savepoint 로 되돌리고 예외를 내며, 트랜잭션은 그대로 열려 있다. <c>Commit</c> 과 <c>Rollback</c> 은 사용자가
-    ///     부른다. 주의: savepoint 가 없는 데이터베이스(ODBC)에서는 앞의 행이 남으므로 <c>Rollback</c> 해야 한다.
+    ///     Called inside a user transaction (<c>StartTransaction</c>), it joins that transaction. On failure only
+    ///     the rows this call saved are rolled back to a savepoint and an exception is raised, and the
+    ///     transaction stays open. The user calls <c>Commit</c> and <c>Rollback</c>. Warning: in a database
+    ///     without savepoints (ODBC) the earlier rows remain, so you must <c>Rollback</c>.
     ///   </para>
     ///   <para>
-    ///     주의: 사용자 트랜잭션(<c>TDBConnection.StartTransaction</c>) 참여 중 성공하면 메모리 변경
-    ///     로그는 즉시 병합(<c>MergeChangeLog</c>)된다 — 이후 사용자가 <c>Rollback</c> 하면 DB 는
-    ///     되돌아가지만 메모리는 병합된 상태로 남고 델타도 소실되어 재적용할 수 없다. 사용자
-    ///     트랜잭션 안에서 <c>ApplyUpdates</c> 를 호출했다면 반드시 <c>Commit</c> 하거나, <c>Rollback</c>
-    ///     후 <c>Refresh</c> 로 재조회하라.
+    ///     Warning: when it succeeds while joined to a user transaction (<c>TDBConnection.StartTransaction</c>),
+    ///     the in-memory change log is merged immediately (<c>MergeChangeLog</c>) — if the user then
+    ///     <c>Rollback</c>s, the DB goes back but memory stays merged and the delta is lost, so it cannot be
+    ///     reapplied. If you called <c>ApplyUpdates</c> inside a user transaction, be sure to <c>Commit</c>, or
+    ///     <c>Rollback</c> and then re-query with <c>Refresh</c>.
     ///   </para>
     /// </summary>
     /// <param name="AMaxErrors">
-    ///   허용 오류 상한. -1=첫 오류 즉시 중단, 0 이상=그 수까지 OnReconcileError 로 처리.
-    ///   주의: <c>TMemTable.ApplyUpdates(-1)</c> 과 델파이의 -1 은 뜻이 다르다(한도 없이 되는 행만 저장).
+    ///   Allowed error limit. -1=stop at the first error, 0 or more=handle up to that many with OnReconcileError.
+    ///   Warning: -1 means something different in <c>TMemTable.ApplyUpdates(-1)</c> and Delphi (save only the rows
+    ///   that work, without limit).
     /// </param>
-    /// <returns>발생한 오류 건수(0 이면 모두 성공).</returns>
-    /// <exception cref="EDatabaseError">Connection/TableName/KeyFields 미지정이거나 raAbort/치명 오류가 발생한 경우 발생</exception>
+    /// <returns>Number of errors that occurred (0 means all succeeded).</returns>
+    /// <exception cref="EDatabaseError">Raised when Connection/TableName/KeyFields is not set, or raAbort/a fatal
+    /// error occurred</exception>
     function ApplyUpdates(AMaxErrors: Integer = -1): Integer;
     /// <summary>
-    ///   외부 데이터셋(<paramref name="ASource"/>)에 누적된 변경 델타(<c>BuildDelta</c>)를 이
-    ///     쿼리의 테이블(<c>TableName</c>)에 일괄 반영한다 — 브리프케이스(오프라인 편집분) 소비
-    ///     시나리오. <c>ApplyUpdates</c> 와 동일한 트랜잭션 래핑·중첩 규칙·reconcile 규칙을 따르되,
-    ///     델타의 출처가 자기 자신이 아니라 소스라는 점만 다르다. 저장된 행만 소스의 변경 기록에서 빠지고, 서버가
-    ///     채번한 키는 소스의 행에 들어간다. 저장하지 못한 행은 소스에 변경으로 남아 다시 보낼 수 있다.
+    ///   Applies the change delta (<c>BuildDelta</c>) accumulated in an external dataset
+    ///     (<paramref name="ASource"/>) to this query's table (<c>TableName</c>) — the briefcase scenario
+    ///     (consuming offline edits). It follows the same transaction wrapping, nesting and reconcile rules as
+    ///     <c>ApplyUpdates</c>, differing only in that the delta comes from the source rather than itself. Only
+    ///     saved rows are removed from the source's change log, and server-numbered keys go into the source's
+    ///     rows. Rows that could not be saved stay as changes in the source and can be sent again.
     ///   <para>
-    ///     소스 델타의 <c>FieldNames</c> 는 이 쿼리 테이블의 컬럼명과 일치해야 하며, 키 컬럼은 이
-    ///     쿼리의 <c>KeyFields</c> 로 식별한다. 값의 필드 타입은 이 쿼리가 열려 있으면 그 필드 정의로,
-    ///     아니면 소스의 필드 정의로 바인딩한다. <c>raCancel</c> 은 소스의 그 행을 원래 값으로 되돌린다.
-    ///     <c>raRefresh</c> 는 <c>raSkip</c> 과 같다.
+    ///     The <c>FieldNames</c> of the source delta must match the column names of this query's table, and key
+    ///     columns are identified by this query's <c>KeyFields</c>. The field types of values are bound by this
+    ///     query's field definitions if it is open, otherwise by the source's. <c>raCancel</c> returns that row
+    ///     of the source to its original values.
+    ///     <c>raRefresh</c> is the same as <c>raSkip</c>.
     ///   </para>
     ///   <para>
-    ///     다른 사람이 먼저 고친 행은 소스의 <c>UpdateMode</c> 대로 알아채고 <see cref="EUpdateConflict"/> 로 알린다.
+    ///     Rows someone else changed first are detected according to the source's <c>UpdateMode</c> and reported
+    ///     with <see cref="EUpdateConflict"/>.
     ///   </para>
     ///   <para>
-    ///     사용자 트랜잭션 안에서 부르면 <c>ApplyUpdates</c> 와 같다 — 실패하면 savepoint 로 되돌린다.
+    ///     Called inside a user transaction it is the same as <c>ApplyUpdates</c> — on failure it rolls back to a
+    ///     savepoint.
     ///   </para>
     /// </summary>
-    /// <param name="ASource">변경 델타를 제공하는 소스 데이터셋. nil 이면 예외.</param>
-    /// <param name="AMaxErrors">허용 오류 상한. -1(기본)=첫 오류 즉시 중단, 0 이상=그 수까지 OnReconcileError 로 처리.</param>
-    /// <returns>발생한 오류 건수(0 이면 전건 성공).</returns>
-    /// <exception cref="EDatabaseError">ASource 가 nil 이거나 Connection/TableName/KeyFields 미지정인 경우 발생</exception>
+    /// <param name="ASource">Source dataset that provides the change delta. Raises if nil.</param>
+    /// <param name="AMaxErrors">Allowed error limit. -1 (default)=stop at the first error, 0 or more=handle up to
+    /// that many with OnReconcileError.</param>
+    /// <returns>Number of errors that occurred (0 means everything succeeded).</returns>
+    /// <exception cref="EDatabaseError">Raised when ASource is nil or Connection/TableName/KeyFields is not
+    /// set</exception>
     function ApplyDelta(ASource: TCustomMemoryDataSet; AMaxErrors: Integer = -1): Integer; override;
     /// <summary>
-    ///   현재 커서 위치의 행 하나만 <c>KeyFields</c> 조건으로 DB 에서 다시 SELECT 하여 즉시
-    ///   최신화한다(<c>SELECT * FROM TableName WHERE …</c>). <c>InternalRefresh</c>(전체 재조회)와
-    ///   달리 이 한 행만 대상이며, 결과는 컬럼 이름으로 현재 스키마에 매칭해 반영한다. 변경
-    ///   추적(델타)에는 기록되지 않는다 — 순수 리프레시.
+    ///   Re-SELECTs from the DB only the one row at the current cursor position by the <c>KeyFields</c> condition
+    ///   and updates it immediately (<c>SELECT * FROM TableName WHERE …</c>). Unlike <c>InternalRefresh</c> (full
+    ///   re-query) only this one row is targeted, and the result is matched to the current schema by column name.
+    ///   It is not recorded in change tracking (delta) — a pure refresh.
     /// </summary>
     /// <exception cref="EDatabaseError">
-    ///   Connection/TableName/KeyFields 가 미지정이거나, 커서가 유효한 행을 가리키고 있지
-    ///   않거나, 조회에 실패하거나, DB 에 해당 행이 더 이상 존재하지 않는 경우(삭제됨) 발생.
+    ///   Raised when Connection/TableName/KeyFields is not set, the cursor does not point to a valid row, the
+    ///   query fails, or the row no longer exists in the DB (deleted).
     /// </exception>
     procedure RefreshRecord;
     procedure CancelUpdates; override;
-    /// <summary>CachedUpdates 이면 True.</summary>
+    /// <summary>True if CachedUpdates.</summary>
     function CanSaveUpdates: Boolean; override;
-    /// <summary>ApplyUpdates 와 같다.</summary>
+    /// <summary>Same as ApplyUpdates.</summary>
     procedure SaveUpdates; override;
     /// <summary>
-    ///   비-SELECT SQL(INSERT/UPDATE/DELETE 등)을 즉시 실행하는 고전 실행 표면.
-    ///     결과셋을 여는 SELECT 는 <c>Open</c>/<c>Active</c> 를 사용할 것 — <c>ExecSQL</c> 은 결과셋을
-    ///     반환하지 않고 영향 받은 행 수만 <c>RowsAffected</c> 에 남긴다. 데이터셋이 열려 있으면
-    ///     실행 전 먼저 <c>Close</c> 한다(결과셋 상태에서 실행 방지, 고전 TQuery 관례).
+    ///   The classic execution surface that immediately executes non-SELECT SQL (INSERT/UPDATE/DELETE etc.).
+    ///     Use <c>Open</c>/<c>Active</c> for a SELECT that opens a result set — <c>ExecSQL</c> returns no result
+    ///     set and only leaves the affected row count in <c>RowsAffected</c>. If the dataset is open, it is
+    ///     <c>Close</c>d before execution (prevents executing in the result set state, classic TQuery convention).
     /// </summary>
     /// <remarks>
-    ///   주의: SQL Server 는 파라미터가 있는 문장을 프로시저처럼 실행한다. 그 안에서 만든 <c>#</c> 임시 표
-    ///   (<c>select ... into #t where x = :a</c>)와 <c>SET</c>, <c>USE</c> 는 문장이 끝나면 오류 없이 사라진다. 임시 표는
-    ///   파라미터 없는 문장으로 먼저 만들고 <c>insert into #t select ... where x = :a</c> 로 채울 것.
+    ///   Warning: SQL Server executes a statement with parameters like a procedure. <c>#</c> temporary tables
+    ///   created inside it (<c>select ... into #t where x = :a</c>) and <c>SET</c>, <c>USE</c> disappear without
+    ///   error when the statement ends. Create the temporary table first with a statement without parameters and
+    ///   fill it with <c>insert into #t select ... where x = :a</c>.
     /// </remarks>
-    /// <exception cref="EDatabaseError">Connection 이 지정되지 않았거나 SQL 실행이 실패한 경우 발생</exception>
+    /// <exception cref="EDatabaseError">Raised when Connection is not set or SQL execution fails</exception>
     procedure ExecSQL;
 
     /// <summary>
@@ -1155,149 +1251,159 @@ type
     /// </summary>
     procedure ForEach(const AVisit: TProc);
     /// <summary>
-    ///   <c>FetchAll=False</c> 로 열린 부분 로드 결과셋의 다음 배치를 서버 커서에서 추가로
-    ///     가져와 현재 행 뒤에 append 한다. <c>AllFetched</c> 가 이미 True 면 아무 것도 하지
-    ///     않고 0 을 반환한다.
+    ///   Gets the next batch from the server cursor of a partially loaded result set opened with
+    ///     <c>FetchAll=False</c> and appends it after the current rows. If <c>AllFetched</c> is already True,
+    ///     does nothing and returns 0.
     ///   <para>
-    ///     적재는 델타(변경 이력)로 취급하지 않는다 — <c>CachedUpdates=True</c>(캐시 모드)라도
-    ///     이 메서드가 추가한 행은 <c>ChangeCount</c>/<c>BuildDelta</c> 대상이 아니다.
+    ///     Loading is not treated as a delta (change history) — even with <c>CachedUpdates=True</c> (cached
+    ///     mode), rows added by this method are not part of <c>ChangeCount</c>/<c>BuildDelta</c>.
     ///   </para>
     ///   <para>
-    ///     주의: 부분 로드 중 같은 <c>Connection</c> 으로 이 쿼리 자신이 다른 SQL(즉시모드
-    ///     Post/Delete·<c>ExecSQL</c>·<c>RefreshRecord</c>·<c>ApplyUpdates</c>)을 실행했다면 서버
-    ///     커서가 파괴되어 있으므로, 다음 <c>FetchMore</c> 는 무통보 절단 대신
-    ///     <see cref="EDatabaseError"/> 를 던진다 — 재조회(<c>Close</c>/<c>Open</c>)하거나
-    ///     <c>FetchAll=True</c> 를 사용하라. 상세는 <c>FetchAll</c> 프로퍼티 문서 참조.
+    ///     Warning: if during a partial load this query itself executed other SQL on the same <c>Connection</c>
+    ///     (immediate mode Post/Delete, <c>ExecSQL</c>, <c>RefreshRecord</c>, <c>ApplyUpdates</c>), the server
+    ///     cursor has been destroyed, so the next <c>FetchMore</c> raises <see cref="EDatabaseError"/> instead of
+    ///     truncating silently — re-query (<c>Close</c>/<c>Open</c>) or use <c>FetchAll=True</c>. See the
+    ///     documentation of the <c>FetchAll</c> property for details.
     ///   </para>
     /// </summary>
-    /// <param name="ACount">가져올 최대 행 수. 0(기본)이면 provider 에 그대로 전달되어
-    ///   "제한 없음"(남은 전체)으로 동작한다.</param>
-    /// <returns>새로 적재된 행 수. 0 이면 서버 커서가 소진된 것이며 이후 <c>AllFetched</c> 는 True.</returns>
-    /// <exception cref="EDatabaseError">Connection 이 지정되지 않았거나 조회가 실패한 경우, 또는
-    ///   부분 페치 커서가 같은 연결의 다른 SQL 실행으로 무효화된 경우 발생</exception>
+    /// <param name="ACount">Maximum number of rows to get. 0 (default) is passed to the provider as is and means
+    ///   "no limit" (all the rest).</param>
+    /// <returns>Number of newly loaded rows. 0 means the server cursor is exhausted, and <c>AllFetched</c> is True
+    /// afterwards.</returns>
+    /// <exception cref="EDatabaseError">Raised when Connection is not set or the query fails, or when the partial
+    ///   fetch cursor was invalidated by another SQL execution on the same connection</exception>
     function FetchMore(ACount: Integer = 0): Integer;
     /// <summary>
-    ///   <c>FetchAll=False</c> 로 연 결과셋의 서버 커서가 소진되어 더 이상 <c>FetchMore</c> 로
-    ///     가져올 행이 없는지 여부. <c>FetchAll=True</c>(기본)이거나 아직 Open 되지 않은
-    ///     상태에서는 항상 True(로드된 분량이 곧 전체).
+    ///   Whether the server cursor of a result set opened with <c>FetchAll=False</c> is exhausted so there are no
+    ///     more rows to get with <c>FetchMore</c>. Always True with <c>FetchAll=True</c> (default) or when not
+    ///     yet opened (what is loaded is the whole).
     ///   <para>
-    ///     주의: <c>Eof</c> 는 현재까지 <b>로드된</b> 행 기준 커서 위치일 뿐이며 서버 커서 소진
-    ///     여부와는 별개다 — 부분 로드 중에는 <c>Eof=True</c> 이면서 <c>AllFetched=False</c> 인
-    ///     상태(마지막 로드 행에 도달했지만 서버에는 더 있음)가 정상적으로 발생한다.
+    ///     Warning: <c>Eof</c> is only the cursor position relative to the rows loaded so far and is
+    ///     separate from whether the server cursor is exhausted — during a partial load, the state
+    ///     <c>Eof=True</c> with <c>AllFetched=False</c> (reached the last loaded row but there is more on the
+    ///     server) occurs normally.
     ///   </para>
     /// </summary>
-    /// <returns>서버 커서가 소진되어 더 가져올 행이 없으면 True.</returns>
+    /// <returns>True if the server cursor is exhausted and there are no more rows to get.</returns>
     function AllFetched: Boolean;
     /// <summary>
-    ///   이름으로 파라미터를 찾아 반환. 없으면 nil.
+    ///   Finds a parameter by name and returns it. nil if there is none.
     /// </summary>
-    /// <param name="AName">파라미터 이름(':' 접두어 제외).</param>
-    /// <returns>해당 이름의 TParam, 없으면 nil.</returns>
+    /// <param name="AName">Parameter name (without the ':' prefix).</param>
+    /// <returns>The TParam of that name, or nil.</returns>
     function FindParam(const AName: string): TParam;
     /// <summary>
-    ///   이름으로 매크로를 찾아 반환(대소문자 무시). 없으면 예외.
+    ///   Finds a macro by name and returns it (case ignored). Raises if there is none.
     /// </summary>
-    /// <param name="AName">매크로 이름('&amp;' 접두어 제외).</param>
-    /// <returns>해당 이름의 TMacro.</returns>
-    /// <exception cref="EDatabaseError">해당 이름의 매크로가 없는 경우 발생</exception>
+    /// <param name="AName">Macro name (without the '&amp;' prefix).</param>
+    /// <returns>The TMacro of that name.</returns>
+    /// <exception cref="EDatabaseError">Raised if there is no macro of that name</exception>
     function MacroByName(const AName: string): TMacro;
     /// <summary>
-    ///   이름으로 파라미터를 찾아 반환. 없으면 예외.
+    ///   Finds a parameter by name and returns it. Raises if there is none.
     /// </summary>
-    /// <param name="AName">파라미터 이름(':' 접두어 제외).</param>
-    /// <returns>해당 이름의 TParam.</returns>
-    /// <exception cref="EDatabaseError">해당 이름의 파라미터가 없는 경우 발생</exception>
+    /// <param name="AName">Parameter name (without the ':' prefix).</param>
+    /// <returns>The TParam of that name.</returns>
+    /// <exception cref="EDatabaseError">Raised if there is no parameter of that name</exception>
     function ParamByName(const AName: string): TParam;
     /// <summary>
-    ///   매퍼 모드(<c>Mapper.Active=True</c>) 전용 리스트 파라미터. <c>&lt;foreach collection="AName"&gt;</c>
-    ///     절이 순회할 값 목록을 문자열 배열로 등록한다. <c>Close</c> 후에도 유지되어 재조회 시
-    ///     재사용된다(<c>Params</c> 와 동일 관례) — 명시적으로 비우려면 <c>ClearParamLists</c> 를 호출하라.
+    ///   List parameter for mapper mode (<c>Mapper.Active=True</c>) only. Registers as a string array the list of
+    ///     values that the <c>&lt;foreach collection="AName"&gt;</c> clause iterates. It is kept after
+    ///     <c>Close</c> and reused on re-query (same convention as <c>Params</c>) — call
+    ///     <c>ClearParamLists</c> to clear explicitly.
     /// </summary>
-    /// <param name="AName">foreach 의 <c>collection</c> 속성과 매칭되는 컬렉션 키.</param>
-    /// <param name="AValues">순서대로 바인딩될 문자열 값 배열.</param>
-    /// <exception cref="EDatabaseError"><c>Mapper.Active=False</c>(고전 모드)에서 호출한 경우 발생</exception>
+    /// <param name="AName">Collection key matching the <c>collection</c> attribute of foreach.</param>
+    /// <param name="AValues">Array of string values bound in order.</param>
+    /// <exception cref="EDatabaseError">Raised when called with <c>Mapper.Active=False</c> (classic
+    /// mode)</exception>
     procedure SetParamList(const AName: string; const AValues: TArray<string>); overload;
     /// <summary>
-    ///   <see cref="SetParamList"/> 의 정수 오버로드. 값 배열을 Int64 로 받는다.
+    ///   Integer overload of <see cref="SetParamList"/>. Takes the value array as Int64.
     /// </summary>
-    /// <param name="AName">foreach 의 <c>collection</c> 속성과 매칭되는 컬렉션 키.</param>
-    /// <param name="AValues">순서대로 바인딩될 정수 값 배열.</param>
-    /// <exception cref="EDatabaseError"><c>Mapper.Active=False</c>(고전 모드)에서 호출한 경우 발생</exception>
+    /// <param name="AName">Collection key matching the <c>collection</c> attribute of foreach.</param>
+    /// <param name="AValues">Array of integer values bound in order.</param>
+    /// <exception cref="EDatabaseError">Raised when called with <c>Mapper.Active=False</c> (classic
+    /// mode)</exception>
     procedure SetParamList(const AName: string; const AValues: TArray<Int64>); overload;
     /// <summary>
-    ///   <c>SetParamList</c> 로 등록된 리스트 파라미터를 전부 제거한다.
+    ///   Removes all list parameters registered with <c>SetParamList</c>.
     /// </summary>
     procedure ClearParamLists;
     /// <summary>
-    ///   현재 SQL(매크로 치환 완료)과 파라미터 이름 목록을 캐시해 이후 실행(Open/ExecSQL)마다
-    ///     매크로 치환·파라미터 파싱을 반복하지 않게 한다. 이미 Prepared 상태면 아무 동작도
-    ///     하지 않는다(재호출 안전).
+    ///   Caches the current SQL (macros substituted) and the parameter name list so that macro substitution and
+    ///     parameter parsing are not repeated on each later execution (Open/ExecSQL). Does nothing if already
+    ///     Prepared (safe to call again).
     ///   <para>
-    ///     SQL 텍스트가 바뀌거나 Macros 컬렉션(항목 추가/삭제 또는 Value 변경)이 바뀌면
-    ///     자동으로 <c>Unprepare</c> 되어 캐시가 무효화된다.
+    ///     If the SQL text changes or the Macros collection changes (item added or removed, or Value changed), it
+    ///     is <c>Unprepare</c>d automatically and the cache is invalidated.
     ///   </para>
     /// </summary>
-    /// <exception cref="EDatabaseError">SQL 에 등장하는 매크로의 Value 가 비어있는 경우 발생</exception>
+    /// <exception cref="EDatabaseError">Raised when the Value of a macro appearing in the SQL is empty</exception>
     procedure Prepare;
     /// <summary>
-    ///   Prepare 로 캐시된 SQL/파라미터 이름 목록을 폐기하고 Prepared 를 False 로 되돌린다.
-    ///     이후 실행은 SQL/Macros 를 다시 파싱한다. SQL 변경/Macros 변경 시 내부적으로 자동 호출된다.
+    ///   Discards the SQL and parameter name list cached by Prepare and returns Prepared to False.
+    ///     Later executions parse SQL/Macros again. Called automatically internally on SQL or Macros change.
     /// </summary>
     procedure Unprepare;
 
     /// <summary>
-    ///   Prepare 로 SQL/파라미터 이름 목록이 캐시된 상태인지 여부. SQL 또는 Macros 가
-    ///     바뀌면 자동으로 False 로 되돌아간다.
+    ///   Whether the SQL and parameter name list are cached by Prepare. Returns to False automatically when SQL or
+    ///     Macros change.
     /// </summary>
     property Prepared: Boolean read FPrepared;
     /// <summary>
-    ///   가장 최근 <c>ExecSQL</c> 실행이 영향을 준 행 수(INSERT/UPDATE/DELETE). <c>Open</c> 으로 연
-    ///     SELECT 결과셋에는 의미 없음(갱신되지 않음).
+    ///   Number of rows affected by the most recent <c>ExecSQL</c> (INSERT/UPDATE/DELETE). Meaningless for a
+    ///     SELECT result set opened with <c>Open</c> (not updated).
     /// </summary>
     /// <remarks>
-    ///   INSERT·UPDATE·DELETE·MERGE 하나를 실행했으면 그 문장이 바꾼 행 수다. 트리거가 바꾼 행은 들지 않는다. 문장이
-    ///   여럿이거나 프로시저를 부르면 서버가 알려 준 수여서 트리거나 <c>SET NOCOUNT ON</c> 에 따라 달라진다.
-    ///   행을 읽기만 하는 문장(SELECT, SHOW, FETCH 등)은 어느 DB 에서나 -1 이다. <c>RETURNING</c> 이 붙은 문장은 바꾼 행 수,
-    ///   <c>SELECT ... INTO</c> 와 <c>CREATE TABLE ... AS</c> 는 서버가 알려 준 수(새 표에 넣은 행)다.
-    ///   주의: MySQL 은 같은 값으로 고친 행을 세지 않는다.
+    ///   If one INSERT, UPDATE, DELETE or MERGE was executed, it is the number of rows that statement changed.
+    ///   Rows changed by triggers are not included. With several statements or a procedure call it is the number
+    ///   the server reports, so it varies with triggers or <c>SET NOCOUNT ON</c>.
+    ///   A statement that only reads rows (SELECT, SHOW, FETCH etc.) gives -1 in every DB. A statement with
+    ///   <c>RETURNING</c> gives the number of changed rows; <c>SELECT ... INTO</c> and <c>CREATE TABLE ... AS</c>
+    ///   give the number the server reports (rows put into the new table).
+    ///   Warning: MySQL does not count rows updated to the same values.
     /// </remarks>
     property RowsAffected: Integer read FRowsAffected;
   public
-    /// <summary>필드 표시 이름(한글) — <c>필드이름=한글 이름</c>. 열 때 DisplayLabel 로 옮긴다.</summary>
+    /// <summary>Field display names (in Korean) — <c>field name=Korean name</c>. Moved to DisplayLabel on
+/// open.</summary>
     property FieldLabels;
     property Active default False;
     /// <summary>
-    ///   편집 반영 모드. <c>False</c>(기본, 즉시/write-through 모드)면 Post/Delete 가 엔진에
-    ///   반영되기 **직전**에 대응 SQL(INSERT/UPDATE/DELETE)을 즉시 발사한다 — DB 가 성공해야만
-    ///   메모리에 반영되고, 실패하면 예외가 전파되어 편집 상태가 유지된다. 이 모드에서는
-    ///   변경 추적(<c>LogChanges</c>)을 꺼두므로 <c>ChangeCount</c> 는 상시 0 이고 델타가 남지
-    ///   않으며 <c>ApplyUpdates</c> 는 no-op(0 반환)이다.
+    ///   Edit application mode. If <c>False</c> (default, immediate/write-through mode), the corresponding SQL
+    ///   (INSERT/UPDATE/DELETE) is fired immediately **right before** Post/Delete is applied to the engine — it
+    ///   is applied to memory only if the DB succeeds, and on failure the exception propagates and the edit state
+    ///   is kept. Change tracking (<c>LogChanges</c>) is off in this mode, so <c>ChangeCount</c> is always 0, no
+    ///   delta remains and <c>ApplyUpdates</c> is a no-op (returns 0).
     ///   <para>
-    ///     스펙 §5.3 은 즉시 모드의 성공 Post/Delete 를 "단건 Merge" 로 기술하나, 본 구현은
-    ///     추적 자체를 끄므로(<c>LogChanges=False</c>) 병합할 저널/델타가 존재하지 않는다 —
-    ///     관찰 가능한 계약(ChangeCount 상시 0·잔류 델타 없음)은 동등하며 더 단순하다.
+    ///     Spec §5.3 describes a successful Post/Delete in immediate mode as a "single-row Merge", but this
+    ///     implementation turns tracking off entirely (<c>LogChanges=False</c>), so there is no journal/delta to
+    ///     merge — the observable contract (ChangeCount always 0, no leftover delta) is equivalent and simpler.
     ///   </para>
     ///   <para>
-    ///     주의: 사용자 트랜잭션 안의 즉시 모드 Post/Delete 는 그 트랜잭션에서 실행된다 —
-    ///     <c>Rollback</c> 시 DB 는 되돌아가지만 메모리 행은 남으므로 <c>Refresh</c> 로 재동기하라.
+    ///     Warning: immediate mode Post/Delete inside a user transaction runs in that transaction —
+    ///     on <c>Rollback</c> the DB goes back but the memory rows remain, so resynchronize with <c>Refresh</c>.
     ///   </para>
     ///   <para>
-    ///     주의: PK 필드만 변경한 Post 는 UPDATE 대상 SET 절이 없어 SQL 이 실행되지 않는다
-    ///     (메모리만 변경 — PK 편집은 지원하지 않는다).
+    ///     Warning: a Post that changes only PK fields has no SET clause for UPDATE, so no SQL is executed
+    ///     (only memory changes — editing the PK is not supported).
     ///   </para>
     ///   <para>
-    ///     <c>True</c>(캐시 모드)면 편집을 델타로 누적했다가 <c>ApplyUpdates</c> 로 트랜잭션
-    ///     안에서 일괄 반영한다(TClientDataSet 식). 이때 <c>LogChanges</c> 는 켜진다.
+    ///     If <c>True</c> (cached mode), edits accumulate as deltas and are applied together inside a transaction
+    ///     with <c>ApplyUpdates</c> (TClientDataSet style). <c>LogChanges</c> is on then.
     ///   </para>
-    ///   미적용 델타(<c>UpdatesPending</c>)가 있는 채로 모드를 전환하면 <see cref="EDatabaseError"/>
-    ///   가 발생한다 — 먼저 <c>ApplyUpdates</c>/<c>CancelUpdates</c> 로 정리해야 한다.
-    ///   <c>Refresh</c> 도 같다: 행은 그대로 두고 예외를 낸다.
+    ///   Switching the mode while there are unapplied deltas (<c>UpdatesPending</c>) raises
+    ///   <see cref="EDatabaseError"/> — first settle them with <c>ApplyUpdates</c>/<c>CancelUpdates</c>.
+    ///   <c>Refresh</c> is the same: it leaves the rows as they are and raises.
     /// </summary>
     /// <remarks>
-    ///   마스터에 이어진 디테일이면, 보내지 않은 변경이 있는 동안 마스터는 다른 레코드로 옮기지 못한다(예외). 막지
-    ///   못하는 길(마스터의 Refresh, 연결 필드의 값을 바꿔 저장, DisableControls 안에서의 이동)로 마스터가 달라지면
-    ///   행을 버리지 않고 두었다가 ApplyUpdates·CancelUpdates 뒤에 다시 읽는다.
-    ///   주의: <c>Close</c> 와 SQL 을 바꿔 다시 여는 것은 보내지 않은 변경을 묻지 않고 버린다. 닫기 전에 살핀다:
+    ///   For a detail linked to a master, the master cannot move to another record while there are unsent changes
+    ///   (exception). If the master changes by a route that cannot be blocked (the master's Refresh, saving with a
+    ///   changed link field value, moving inside DisableControls), the rows are not discarded but kept, and
+    ///   reread after ApplyUpdates or CancelUpdates.
+    ///   Warning: <c>Close</c> and reopening with changed SQL discard unsent changes without asking. Check before
+    ///   closing:
     ///   <code>
     ///   procedure TOrderForm.FormCloseQuery(Sender: TObject; var CanClose: Boolean);
     ///   begin
@@ -1310,163 +1416,173 @@ type
     ///   </code>
     /// </remarks>
     property CachedUpdates: Boolean read FCachedUpdates write SetCachedUpdates default False;
-    /// <summary>값을 넣지 않은 필드에 데이터베이스가 넣은 기본값을 저장한 뒤 행에 읽어 오는지. 기본은 True 이다.</summary>
+    /// <summary>Whether, after saving, the default values the database put into fields given no value are read into
+/// the row. Default True.</summary>
     /// <remarks>
-    ///   PostgreSQL, SQLite, MariaDB 10.5 이상, Oracle 에서는 <c>INSERT</c> 가 함께 돌려주어 문장이 늘지 않는다(셋째 행부터).
-    ///   SQL Server 와 MySQL 에서는 새 행마다 <c>SELECT</c> 하나가 더 나간다. 많은 행을 넣고 다시 보지 않는 가져오기에서는
-    ///   False 로 둔다. 그때 행의 그 필드는 비어 보인다. 키 필드와 새 번호는 False 여도 읽는다.
+    ///   In PostgreSQL, SQLite, MariaDB 10.5 or later and Oracle, <c>INSERT</c> returns them together, so no
+    ///   statement is added (from the third row on). In SQL Server and MySQL one more <c>SELECT</c> goes out per
+    ///   new row. For an import that inserts many rows and does not look at them again, set it to False. Then that
+    ///   field of the row looks empty. Key fields and new numbers are read even when False.
     /// </remarks>
     property FetchDefaults: Boolean read FFetchDefaults write FFetchDefaults default True;
-    /// <summary>이 질의가 쓸 데이터베이스. 지정하지 않으면 열 수 없습니다.</summary>
+    /// <summary>The database this query uses. It cannot be opened if not set.</summary>
     property Database: TDatabase read FConnection write SetConnection;
     /// <summary>
-    ///   Master TDataSource — 지정 시 master 변경에 따라 detail 자동 refresh.
+    ///   Master TDataSource — when set, the detail refreshes automatically on master changes.
     /// </summary>
     property MasterSource: TDataSource read FMasterSource write SetMasterSource;
     /// <summary>
-    ///   master 커서 이동에 따른 detail 재조회 디바운스 지연(ms). 0(기본)이면 마스터가
-    ///     이동할 때마다 즉시 재조회한다. 0 보다 크면 짧은 시간에 여러 번 이동해도 마지막
-    ///     이동 후 지정한 ms 만큼 대기했다가 최종 상태 기준으로 1회만 재조회한다(중간
-    ///     상태는 건너뜀).
+    ///   Debounce delay (ms) of the detail re-query on master cursor movement. 0 (default) re-queries immediately
+    ///     each time the master moves. Greater than 0, even with several moves in a short time, it waits the given
+    ///     ms after the last move and re-queries only once from the final state (intermediate states are
+    ///     skipped).
     /// </summary>
     property DetailDelay: Integer read FDetailDelay write FDetailDelay default 0;
     /// <summary>
-    ///   True(기본)면 Open 시 결과 전량을 한 번에 적재(현행 동작, 무변경). False 면 provider의
-    ///     paged 커서를 사용해 Open 시 <c>FetchRows</c> 만큼 첫 배치만 적재하고, 이후
-    ///     <c>FetchMore</c>/<c>AllFetched</c> 로 나머지를 이어받는다.
+    ///   If True (default), Open loads the whole result at once (current behavior, unchanged). If False, the
+    ///     provider's paged cursor is used: Open loads only the first batch of <c>FetchRows</c> rows, and the rest
+    ///     is taken with <c>FetchMore</c>/<c>AllFetched</c>.
     ///   <para>
-    ///     주의: 부분 로드 중(<c>AllFetched=False</c>)에는 <c>IndexFieldNames</c>/<c>Filter</c> 가
-    ///     <b>현재까지 로드된 행에만</b> 적용된다 — 아직 서버에서 가져오지 않은 행은 정렬·필터
-    ///     결과에 나타나지 않는다. 전체 데이터 기준 정렬/필터가 필요하면 먼저 <c>AllFetched</c>
-    ///     가 True 가 될 때까지 <c>FetchMore</c> 를 반복하거나 <c>FetchAll=True</c> 를 사용하라.
+    ///     Warning: during a partial load (<c>AllFetched=False</c>), <c>IndexFieldNames</c>/<c>Filter</c> apply
+    ///     only to the rows loaded so far — rows not yet fetched from the server do not appear in sort or
+    ///     filter results. If you need sorting or filtering over all the data, repeat <c>FetchMore</c> until
+    ///     <c>AllFetched</c> is True or use <c>FetchAll=True</c>.
     ///   </para>
     ///   <para>
-    ///     주의: 부분 로드 중(<c>AllFetched=False</c>)에는 같은 <c>Connection</c>(물리 연결)으로
-    ///     실행되는 <b>모든</b> SQL 이 서버 페이징 커서를 닫는다 — provider 가 연결당 커서를 1개만
-    ///     유지하기 때문이다. 이 쿼리 자신의 즉시모드 Post/Delete(write-through)·<c>ExecSQL</c>·
-    ///     <c>RefreshRecord</c>·<c>ApplyUpdates</c>, 그리고 같은 연결을 쓰는 다른 부분 로드 쿼리를
-    ///     여는 것까지 모두 포함된다.
+    ///     Warning: during a partial load (<c>AllFetched=False</c>), every SQL executed on the same
+    ///     <c>Connection</c> (physical connection) closes the server paging cursor — because the provider keeps
+    ///     only one cursor per connection. This includes this query's own immediate mode Post/Delete
+    ///     (write-through), <c>ExecSQL</c>, <c>RefreshRecord</c>, <c>ApplyUpdates</c>, and even opening another
+    ///     partially loading query on the same connection.
     ///   </para>
     ///   <para>
-    ///     주의: 자기 유발 케이스(이 쿼리 자신의 위 실행)는 다음 <c>FetchMore</c> 호출이
-    ///     <see cref="EDatabaseError"/> 로 알린다 — 무통보 데이터 절단(조용히 0 반환·
-    ///     <c>AllFetched=True</c> 오승격) 대신 명시적 예외로 전환된다. 그러나 <b>다른 컴포넌트</b>
-    ///     (같은 연결을 공유하는 타 <c>TQuery</c> 등)의 실행은 이 쿼리가 감지할 수 없어
-    ///     <c>FetchMore</c> 가 조용히 0/<c>AllFetched=True</c> 가 될 수 있다 — 부분 페치가 끝날
-    ///     때까지(또는 <c>FetchAll=True</c> 를 쓸 것) 같은 연결을 다른 실행과 공유하지 말 것.
+    ///     Warning: the self-caused cases (the executions above by this query itself) are reported by the next
+    ///     <c>FetchMore</c> call with <see cref="EDatabaseError"/> — an explicit exception instead of silent data
+    ///     truncation (quietly returning 0 and wrongly promoting to <c>AllFetched=True</c>). However, executions
+    ///     by other components (other <c>TQuery</c> sharing the same connection etc.) cannot be detected by
+    ///     this query, so <c>FetchMore</c> may quietly give 0/<c>AllFetched=True</c> — do not share the same
+    ///     connection with other executions until the partial fetch is finished (or use <c>FetchAll=True</c>).
     ///   </para>
     ///   <para>
-    ///     캐시 모드(<c>CachedUpdates=True</c>)는 Post/Delete 가 DB 를 즉시 타지 않고 델타로만
-    ///     누적하므로 부분 페치 중에도 커서를 닫지 않는다 — 부분 페치와 자연스럽게 결합된다
-    ///     (변경 반영은 <c>AllFetched=True</c> 이후 <c>ApplyUpdates</c> 로 일괄 수행).
+    ///     In cached mode (<c>CachedUpdates=True</c>), Post/Delete do not hit the DB immediately and only
+    ///     accumulate deltas, so the cursor is not closed even during a partial fetch — it combines naturally with
+    ///     partial fetching (apply the changes together with <c>ApplyUpdates</c> after <c>AllFetched=True</c>).
     ///   </para>
     ///   <para>
-    ///     주의: <c>Params</c>/<c>Macros</c> 로 바인딩 파라미터가 있는 SQL 은 <c>FetchAll=False</c>
-    ///     를 지원하지 않는다(provider 의 paged 조회는 파라미터 바인딩을 받지 않음) — Open 시
-    ///     <see cref="EDatabaseError"/> 가 발생한다.
+    ///     Warning: SQL with binding parameters from <c>Params</c>/<c>Macros</c> does not support
+    ///     <c>FetchAll=False</c> (the provider's paged query does not take parameter binding) —
+    ///     <see cref="EDatabaseError"/> is raised on Open.
     ///   </para>
     /// </summary>
     property FetchAll: Boolean read FFetchAll write FFetchAll default True;
     /// <summary>
-    ///   <c>FetchAll=False</c> 일 때 Open 첫 배치 및 <c>ACount=0</c> 으로 호출한
-    ///     <c>FetchMore</c> 의 배치 행 수. 0(기본)이면 provider 에 그대로 전달되어
-    ///     "제한 없음"(남은 전체를 한 번에)으로 동작한다 — 진짜 배치 단위 로드가 필요하면
-    ///     양수를 지정해야 한다. <c>FetchAll=True</c> 이면 무시된다.
+    ///   Batch row count of the first batch of Open and of <c>FetchMore</c> called with <c>ACount=0</c> when
+    ///     <c>FetchAll=False</c>. 0 (default) is passed to the provider as is and means "no limit" (all the rest
+    ///     at once) — to really load in batches, specify a positive number. Ignored if <c>FetchAll=True</c>.
     /// </summary>
     property FetchRows: Integer read FFetchRows write FFetchRows default 0;
     /// <summary>
-    ///   저장할 행을 찾는 열 이름들(쉼표나 세미콜론으로 구분). 비워 두면 <c>TableName</c> 의 기본 키를 처음 저장할 때
-    ///     데이터베이스에 물어 쓰고, 이 속성은 빈 채로 둔다.
+    ///   Names of the columns that find the row to save (separated by commas or semicolons). If left empty, the
+    ///     primary key of <c>TableName</c> is asked of the database at the first save and used, and this property
+    ///     stays empty.
     ///   <para>
-    ///     기본 키가 없는 테이블이면 수정과 삭제, <c>ApplyUpdates</c> 는 저장하기 전에 예외가 된다. 고유 색인으로 대신하지
-    ///     않으므로, 행 하나를 가리키는 열을 여기에 적는다. 뷰와 동의어(synonym)도 적어야 한다.
+    ///     For a table without a primary key, update, delete and <c>ApplyUpdates</c> raise before saving. A unique
+    ///     index is not used instead, so write here the columns that identify one row. Views and synonyms must
+    ///     also have them written.
     ///   </para>
     /// </summary>
     property KeyFields: string read FKeyFields write FKeyFields;
     /// <summary>
-    ///   SQL 텍스트 치환용 매크로 컬렉션. SQL 안의 <c>&amp;name</c> 토큰이 Value 로 그대로
-    ///     텍스트 치환된다(테이블/컬럼명 등 식별자 전용). SQL 텍스트 변경 시 자동으로
-    ///     <c>&amp;name</c> 토큰을 재파싱해 재생성된다(동일 이름 매크로는 기존 Value 보존).
+    ///   Macro collection for substituting SQL text. The <c>&amp;name</c> tokens in the SQL are substituted with
+    ///     Value as text (only for identifiers such as table and column names). When the SQL text changes, the
+    ///     <c>&amp;name</c> tokens are reparsed automatically and the collection is regenerated (macros with the
+    ///     same name keep their Value).
     ///   <para>
-    ///     주의: SQL 인젝션 경고: 매크로 Value 는 파라미터(:name)처럼 이스케이프·바인딩되지 않고
-    ///     SQL 문자열에 그대로 삽입된다. 사용자 입력(폼 텍스트 등)을 매크로 Value 에 직접
-    ///     연결하지 말 것 — 반드시 화이트리스트로 검증된 식별자(테이블/컬럼명)에만 사용한다.
+    ///     Warning: SQL injection warning: a macro Value is not escaped or bound like a parameter (:name); it is
+    ///     inserted into the SQL string as is. Do not connect user input (form text etc.) directly to a macro
+    ///     Value — use it only for identifiers (table and column names) verified against a whitelist.
     ///   </para>
     /// </summary>
     property Macros: TMacros read FMacros write SetMacros stored IsMacrosStored;
     /// <summary>
-    ///   MyBatis 매퍼 서브프로퍼티. <c>Mapper.Active=True</c> 면 인라인 <c>Mapper.Xml</c> 및/또는
-    ///     전역 <c>Mapper.StatementId</c> 로 SQL 을 빌드해 실행한다(<c>Mapper.StatementId</c> 의
-    ///     조합 규칙은 <see cref="TMapper"/> 참조). 기본(<c>Active=False</c>)은 고전
-    ///     <c>SQL</c> + <c>Params</c> 실행이다.
+    ///   MyBatis mapper subproperty. With <c>Mapper.Active=True</c>, SQL is built from the inline
+    ///     <c>Mapper.Xml</c> and/or the global <c>Mapper.StatementId</c> and executed (see <see cref="TMapper"/>
+    ///     for how <c>Mapper.StatementId</c> combines). The default (<c>Active=False</c>) is classic
+    ///     <c>SQL</c> + <c>Params</c> execution.
     /// </summary>
     property Mapper: TMapper read FMapper write SetMapper;
     /// <summary>
-    ///   True(기본값)면 SQL 텍스트가 바뀔 때마다 ':name' 플레이스홀더를 파싱해 Params 를
-    ///     자동 재생성한다(동일 이름 파라미터는 기존 값 보존, 사라진 이름은 제거). False 면 수동 관리.
+    ///   If True (default), ':name' placeholders are parsed and Params regenerated automatically each time the SQL
+    ///     text changes (parameters with the same name keep their values, vanished names are removed). If False,
+    ///     managed manually.
     /// </summary>
     property ParamCheck: Boolean read FParamCheck write SetParamCheck default True;
     /// <summary>
-    ///   SQL 실행 파라미터. ParamCheck=True(기본값)면 SQL 텍스트 변경 시 자동 재생성된다.
+    ///   SQL execution parameters. With ParamCheck=True (default) they are regenerated automatically when the SQL
+    ///   text changes.
     /// </summary>
     property Params: TParams read FParams write SetParams stored IsParamsStored;
-    /// <summary>파라미터의 수 — <c>Params.Count</c>(델파이 <c>TQuery</c>·<c>TFDQuery</c> 의 이름).</summary>
+    /// <summary>Number of parameters — <c>Params.Count</c> (the name in Delphi's <c>TQuery</c> and
+/// <c>TFDQuery</c>).</summary>
     property ParamCount: Integer read GetParamCount;
     /// <summary>
-    ///   실행할 SQL 문. 여러 줄로 나눠 적어도 됩니다.
+    ///   SQL statement to execute. It may be written over several lines.
     /// </summary>
     /// <remarks>
-    ///   <c>ParamCheck</c> 가 True(기본)면 이 값을 바꿀 때마다 <c>Params</c> 가 다시 만들어집니다 —
-    ///   미리 넣어 둔 파라미터 값이 사라지므로 <b>SQL 을 먼저 넣고 값을 채우십시오</b>.
+    ///   If <c>ParamCheck</c> is True (default), <c>Params</c> is rebuilt each time this value changes —
+    ///   parameter values put in beforehand are lost, so put the SQL in first and then fill the values.
     /// </remarks>
     property SQL: TStrings read FSQL write SetSQL;
     /// <summary>
-    ///   추가된 행을 DB 에 넣는 문장(없으면 TableName 으로 만든다). 값은 <c>:필드이름</c> 으로 받는다.
-    ///   예: <c>INSERT INTO orders (id, total) VALUES (:id, :total)</c>
+    ///   Statement that puts an added row into the DB (if none, built from TableName). Values are received as
+    ///   <c>:FieldName</c>.
+    ///   E.g. <c>INSERT INTO orders (id, total) VALUES (:id, :total)</c>
     /// </summary>
     property SQLInsert: TStrings read FSQLInsert write SetSQLInsert;
     /// <summary>
-    ///   고친 행을 DB 에 반영하는 문장(없으면 TableName·KeyFields 로 만든다). 새 값은 <c>:필드이름</c>,
-    ///   고치기 전 값은 <c>:OLD_필드이름</c> 으로 받는다.
-    ///   예: <c>UPDATE orders SET total = :total WHERE id = :OLD_id</c>
+    ///   Statement that applies an edited row to the DB (if none, built from TableName and KeyFields). New values
+    ///   are received as <c>:FieldName</c>, values before the edit as <c>:OLD_FieldName</c>.
+    ///   E.g. <c>UPDATE orders SET total = :total WHERE id = :OLD_id</c>
     /// </summary>
     property SQLUpdate: TStrings read FSQLUpdate write SetSQLUpdate;
     /// <summary>
-    ///   지운 행을 DB 에서 지우는 문장(없으면 TableName·KeyFields 로 만든다). 지운 행의 값은 <c>:OLD_필드이름</c>.
-    ///   예: <c>DELETE FROM orders WHERE id = :OLD_id</c>
+    ///   Statement that deletes a deleted row from the DB (if none, built from TableName and KeyFields). Values of
+    ///   the deleted row are <c>:OLD_FieldName</c>.
+    ///   E.g. <c>DELETE FROM orders WHERE id = :OLD_id</c>
     /// </summary>
     property SQLDelete: TStrings read FSQLDelete write SetSQLDelete;
     /// <summary>
-    ///   ApplyUpdates 가 사용할 테이블 이름. 미지정 시 ApplyUpdates 호출 시 예외. SQL 에 쓰는 대로 적습니다:
+    ///   Table name ApplyUpdates uses. If not set, calling ApplyUpdates raises. Write it as you write it in SQL:
     ///   <c>goods</c>, <c>dbo.goods</c>, <c>sales..goods</c>, <c>[order details]</c>, <c>"Goods"</c>.
     /// </summary>
     property TableName: string read FTableName write FTableName;
 
     /// <summary>
-    ///   델타 적용 실패 시 호출 — 사용자가 처리 방향 결정.
+    ///   Called when applying a delta fails — the user decides how to handle it.
     /// </summary>
     property OnReconcileError: TReconcileErrorEvent read FOnReconcileError write FOnReconcileError;
     /// <summary>
-    ///   델타마다 호출 — 사용자가 SQL/파라미터를 직접 제공할 수 있음.
+    ///   Called for each delta — the user can provide the SQL/parameters directly.
     /// </summary>
     property OnUpdateRecord: TUpdateRecordEvent read FOnUpdateRecord write FOnUpdateRecord;
   end;
 
   /// <summary>
-  ///   결과 집합을 돌려주지 않는 문장(insert, update 등)을 <c>Open</c> 했다. 문장은 이미 실행되었다.
+  ///   A statement that returns no result set (insert, update etc.) was <c>Open</c>ed. The statement has already
+  ///   been executed.
   /// </summary>
   ENoResultSet = class(EDatabaseError);
 
   /// <summary>
-  ///   SQL 질의 데이터셋. <c>Database</c> 와 <c>SQL</c> 을 넣고 <c>Open</c>(조회) 또는 <c>ExecSQL</c>(실행).
-  ///     어느 DBMS 든 같다 — 드라이버는 <c>TDatabase</c> 가 고른다.
+  ///   SQL query dataset. Set <c>Database</c> and <c>SQL</c>, then <c>Open</c> (query) or <c>ExecSQL</c>
+  ///     (execute). The same for any DBMS — <c>TDatabase</c> picks the driver.
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
   TQuery = class(TCustomQuery)
   published
     property Active;
     property CachedUpdates;
-    /// <summary>레코드가 지켜야 할 조건. Post 할 때, 서버에 보내기 전에 본다.</summary>
+    /// <summary>Condition a record must satisfy. Checked on Post, before sending to the server.</summary>
     property Constraints;
     property Database;
     property MasterSource;
@@ -1518,9 +1634,9 @@ type
   end;
 
   /// <summary>
-  ///   테이블 하나를 통째로 여는 데이터셋. <c>Database</c> 와 <c>TableName</c> 만 넣으면 된다 —
-  ///     SQL 은 열 때 그 DBMS 의 인용 규칙으로 만든다. 편집은 테이블의 기본 키로 행을 찾아 반영한다. 기본 키가 없거나
-  ///     다른 열로 찾으려면 <c>KeyFields</c> 에 적는다.
+  ///   Dataset that opens one whole table. Just set <c>Database</c> and <c>TableName</c> — the SQL is built on
+  ///     open with the DBMS's quoting rules. Edits are applied by finding the row by the table's primary key. If
+  ///     there is no primary key or you want to find by other columns, write them in <c>KeyFields</c>.
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
   TTable = class(TCustomQuery)
@@ -1529,7 +1645,7 @@ type
   published
     property Active;
     property CachedUpdates;
-    /// <summary>레코드가 지켜야 할 조건. Post 할 때, 서버에 보내기 전에 본다.</summary>
+    /// <summary>Condition a record must satisfy. Checked on Post, before sending to the server.</summary>
     property Constraints;
     property Database;
     property MasterSource;

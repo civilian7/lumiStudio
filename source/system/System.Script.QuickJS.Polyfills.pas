@@ -1,43 +1,41 @@
 ﻿unit System.Script.QuickJS.Polyfills;
 
 /// <summary>
-///   범용 스크립트 엔진 표준 글로벌을 JS 폴리필로 보강한다.
+///   Reinforces the standard globals of the general script engine with JS polyfills.
 /// </summary>
 /// <remarks>
-///   QuickJS 코어(ES2023)와 lumiquickjs.dll 런타임(QJS_InstallRuntime) 위에서
-///   부족한 웹/Node 표준 API 를 순수 JS 로 채운다. C 재빌드가 필요 없다.
-///   포함: self/global 별칭, TextEncoder/TextDecoder, queueMicrotask,
-///   setImmediate/clearImmediate, performance(timeOrigin·mark/measure),
-///   structuredClone, navigator, process(nextTick·hrtime·exit), EventEmitter,
-///   util(inspect/format), assert, Buffer, path 보정, DOMException 기반
-///   Event/EventTarget/CustomEvent/AbortController/AbortSignal,
-///   WHATWG URL/URLSearchParams, Headers 와 표준 Response 를 갖춘 fetch 래퍼,
-///   util.inspect 로 서식화하는 console 계층.
+///   On top of the QuickJS core (ES2023) and the lumiquickjs.dll runtime (QJS_InstallRuntime), fills missing web/Node
+///   standard APIs in pure JS. No C rebuild is needed.
+///   Includes: self/global aliases, TextEncoder/TextDecoder, queueMicrotask, setImmediate/clearImmediate, performance
+///   (timeOrigin, mark/measure), structuredClone, navigator, process (nextTick, hrtime, exit), EventEmitter, util
+///   (inspect/format), assert, Buffer, path fixes, DOMException-based
+///   Event/EventTarget/CustomEvent/AbortController/AbortSignal, WHATWG URL/URLSearchParams, a fetch wrapper with
+///   Headers and standard Response, and a console layer formatting with util.inspect.
 ///
-///   주의: <b>설치는 언제나 기능 검사 뒤에 한다.</b> 네이티브(C)가 이미 제 몫을 하는
-///   전역은 건드리지 않는다 — 네이티브 crypto·TextEncoder·URL 이 나중에 들어와도
-///   이 유닛을 고칠 필요가 없다. 예외는 <b>네이티브가 있으나 틀린</b> 셋뿐이고,
-///   그것들도 「동작을 재어 보고」 교체한다(뒤에 제자리로 돌아오면 그대로 둔다):
+///   Warning: installation is always done after a feature check. Globals the native side (C) already handles are
+///   not touched: if native crypto, TextEncoder or URL arrives later, this unit need not change. The only exceptions
+///   are the three where the native one exists but is wrong, and those are replaced only after "measuring their
+///   behavior" (left alone if they come right later):
 ///   <code>
-///     structuredClone   Map·순환을 잃고 함수 거부도 못 한다(JSON 왕복)
-///     performance.timeOrigin  부팅 기준 틱 — 표준은 에포크 ms 다
-///     path.join/normalize/resolve/basename/dirname/extname  정규화를 하지 않는다
+///     structuredClone   loses Map and cycles and cannot reject functions (JSON round trip)
+///     performance.timeOrigin  tick since boot: the standard is epoch ms
+///     path.join/normalize/resolve/basename/dirname/extname  do not normalize
 ///       (path.join('a','b','../c') -> 'a\b\../c')
 ///   </code>
 ///
-///   주의: <b>JS 를 고칠 때 아래 삼중따옴표 문자열 안에 파스칼 문법을 쓰지 말 것.</b>
+///   Warning: when editing the JS, do not use Pascal syntax inside the triple-quoted strings below.
 ///
-///   주의: <b>이 파일 어디에도 삼중따옴표를 <u>세 글자로</u> 더 적지 말 것</b> — 주석에도,
-///   코드에도(그래서 호스트 정보 조립에 AnsiQuotedStr 대신 QuotedStr 을 쓴다).
-///   check-code-style.ps1 은 삼중따옴표가 <b>나오는 줄마다 안/밖을 뒤집는</b> 방식으로
-///   문자열 블록을 건너뛴다. 한 줄이라도 더 있으면 짝이 어긋나 <b>JS 가 파스칼로
-///   검사되고</b>(JS 의 else 한 줄 쓰기마다 빌드가 멈춘다), 반대로
-///   어긋난 뒤쪽은 <b>검사에서 통째로 빠진다</b> — 후자가 더 나쁘다. 그 틈으로 파스칼 문법
-///   (<c>else begin … end;</c>)이 섞여 들면 폴리필 뭉치가 통째로 죽는데 설치 실패는 조용하다 —
-///   그래서 뭉치마다 예외를 System.Log 에 남긴다. 고친 뒤에는 뭉치를 꺼내 <c>node --check</c> 로 확인하는 것이 가장 싸다.
+///   Warning: do not write another triple quote <u>as three characters</u> anywhere in this file: neither in
+///   comments nor in code (hence QuotedStr rather than AnsiQuotedStr is used for assembling host info).
+///   check-code-style.ps1 skips string blocks by flipping inside/outside on each line where a triple quote
+///   appears. With even one more line the pairing is off and the JS gets checked as Pascal (the build stops
+///   at every one-line else in JS), and conversely the part after the offset drops out of checking entirely: the
+///   latter is worse. If Pascal syntax (<c>else begin … end;</c>) slips in through that gap, a whole polyfill bundle
+///   dies while the install failure is silent: hence each bundle leaves its exception in System.Log. After editing,
+///   the cheapest check is to take out the bundle and run <c>node --check</c>.
 ///
-///   QJS_InstallRuntime 으로 설치된 원시 fetch/process.env/console 위에 덧씌우므로
-///   반드시 그 다음에 InstallPolyfills 를 호출해야 한다.
+///   Layered over the raw fetch/process.env/console installed by QJS_InstallRuntime, so InstallPolyfills must be called
+///   after it.
 /// </remarks>
 
 interface
@@ -48,47 +46,44 @@ uses
 {$ENDREGION}
 
 /// <summary>
-///   지정한 컨텍스트에 표준 글로벌 폴리필을 설치한다.
-///   QJS_InstallRuntime 직후에 호출해야 한다(TQuickJSContext.InstallStandardRuntime 이 그렇게 한다).
+///   Installs the standard global polyfills into the given context.
+///   Call right after QJS_InstallRuntime (TQuickJSContext.InstallStandardRuntime does so).
 /// </summary>
 /// <remarks>
-///   뭉치(core/events/url/fetch/console) 단위로 평가하며, 한 뭉치가 실패해도 나머지는
-///   계속 설치한다. 실패는 System.Log 에 'Script' 태그로 남는다.
+///   Evaluates bundle by bundle (core/events/url/fetch/console); if one bundle fails the rest are still installed.
+///   Failures go to System.Log with the 'Script' tag.
 /// </remarks>
 /// <param name="ACtx">
-///   대상 QuickJS 컨텍스트
+///   Target QuickJS context
 /// </param>
 procedure InstallPolyfills(ACtx: PJSContext);
 
 /// <summary>
-///   현재 컨텍스트의 <c>console</c> 위에 util.inspect 기반 서식 계층을 덧씌운다.
+///   Lays a util.inspect based formatting layer over the current context's <c>console</c>.
 /// </summary>
 /// <remarks>
-///   출력 경로는 바꾸지 않는다 — 덧씌우기 직전의 console.log/warn/error 를 그대로
-///   싱크로 붙잡아 두고, 인자 여럿을 문자열 하나로 서식화해 넘긴다. 그래서
-///   네이티브 콘솔 콜백(QJS_SetConsoleCallback)도, 델파이 콘솔(InstallConsole 의
-///   GOnConsoleLog)도 계속 동작한다.
-///   주의: <c>console</c> 객체를 <b>갈아 끼운 뒤</b>에는 다시 불러야 한다 — 새 객체에는
-///   서식 계층이 없다. <c>System.Script.QuickJS.Console.InstallConsole</c> 이 그렇게 한다.
-///   <c>util</c> 이 아직 없으면 아무 일도 하지 않는다.
+///   Does not change the output path: it holds the console.log/warn/error from just before as sinks, formats several
+///   arguments into one string and passes it on. So the native console callback (QJS_SetConsoleCallback) and the Delphi
+///   console (GOnConsoleLog of InstallConsole) both keep working.
+///   Warning: call again after replacing the <c>console</c> object: the new object has no formatting layer.
+///   <c>System.Script.QuickJS.Console.InstallConsole</c> does so. Does nothing if <c>util</c> does not exist yet.
 /// </remarks>
-/// <param name="ACtx">대상 QuickJS 컨텍스트</param>
+/// <param name="ACtx">Target QuickJS context</param>
 procedure InstallConsoleFormatting(ACtx: PJSContext);
 
 /// <summary>
-///   JS 뭉치 하나를 이 컨텍스트에서 평가한다. 실패하면 예외 메시지를 System.Log 에
-///   'Script' 태그로 남기고 False 를 돌려준다(예외를 던지지 않는다).
+///   Evaluates one JS bundle in this context. On failure logs the exception message to System.Log with the 'Script' tag
+///   and returns False (does not raise).
 /// </summary>
 /// <remarks>
-///   주의: <b>조용히 실패하지 않는 것이 이 함수의 존재 이유다.</b> 폴리필이 한 덩어리였을
-///   때는 JS 문법 오류 하나가 <b>모든 폴리필을 지웠는데</b> 아무 데도 기록이 남지
-///   않았다(2026-09, URL 폴리필 안에 파스칼 문법이 섞여 들어간 사고). 다른 유닛이
-///   같은 규칙으로 JS 를 얹을 수 있게 공개한다.
+///   Warning: not failing silently is why this function exists. When the polyfills were one lump, a single JS
+///   syntax error erased all polyfills with no record anywhere. Public so that other units can add JS under the
+///   same rule.
 /// </remarks>
-/// <param name="ACtx">대상 QuickJS 컨텍스트</param>
-/// <param name="AName">실패 기록과 스택 트레이스에 쓸 뭉치 이름</param>
-/// <param name="AScript">평가할 JS 원문</param>
-/// <returns>평가에 성공하면 True</returns>
+/// <param name="ACtx">Target QuickJS context</param>
+/// <param name="AName">Bundle name used in failure logs and stack traces</param>
+/// <param name="AScript">JS source to evaluate</param>
+/// <returns>True if evaluation succeeded</returns>
 function EvalPolyfillChunk(ACtx: PJSContext; const AName, AScript: string): Boolean;
 
 implementation

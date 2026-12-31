@@ -1,6 +1,6 @@
 unit Vcl.Dialogs;
 
-{ Delphi's Vcl.Dialogs names SC uses, for MoonCompiler (FPC), on the
+{ Delphi's Vcl.Dialogs names the platform uses, for MoonCompiler (FPC), on the
   platform's dialogs (Vcl.Base.Dialogs):
   - MessageDlg / ShowMessage (the result is the button's mrXxx = IDXXX);
   - TOpenDialog / TSaveDialog with the old of* options;
@@ -89,12 +89,13 @@ type
     function DoExecute(Func: Pointer): Bool; overload;
   public
     constructor Create(AOwner: TComponent); override;
-    { Delphi's (SC overrides it): Winapi.Windows' HWND is the platform's }
+    { Delphi's (the platform overrides it): Winapi.Windows' HWND is the platform's }
     function Execute(ParentWnd: HWND): Boolean; overload; override;
   published
     property Options: TOpenOptions read FOpenOptions write SetOpenOptions default [ofHideReadOnly, ofEnableSizing];
   end;
 
+  /// <summary>The file save dialog.</summary>
   TSaveDialog = class(TOpenDialog)
   public
     constructor Create(AOwner: TComponent); override;
@@ -110,6 +111,7 @@ type
     property FileMask: string read FFileMask write FFileMask;
   end;
 
+  /// <summary>The file types offered in a file dialog: a display name and a mask such as <c>*.txt</c>.</summary>
   TFileTypeItems = class(TCollection)
   private
     function GetItem(AIndex: Integer): TFileTypeItem;
@@ -141,11 +143,13 @@ type
     property FileTypeIndex: Integer read GetFileTypeIndex write SetFileTypeIndex default 1;
   end;
 
+  /// <summary>An open dialog with detailed file types and options. It picks folders too.</summary>
   TFileOpenDialog = class(TCustomFileDialog)
   public
     constructor Create(AOwner: TComponent); override;
   end;
 
+  /// <summary>A save dialog with detailed file types and options.</summary>
   TFileSaveDialog = class(TCustomFileDialog)
   public
     constructor Create(AOwner: TComponent); override;

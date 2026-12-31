@@ -1,11 +1,13 @@
 ﻿/// <summary>
-///   간트 차트 — 왼쪽에 작업 목록, 오른쪽에 <b>기간 막대</b>를 시간축에 놓는다.
+///   Gantt chart - task list on the left and duration bars placed on a time axis on the right.
 /// </summary>
 /// <remarks>
-///   프로젝트·생산 일정에서 "무엇이 언제부터 언제까지"를 한 화면에 보이는 자리다.
-///   <para>주의: <see cref="TScheduler"/> 와 무엇이 다른가 — 스케줄러는 <b>달력</b>(하루가 한 칸)이고
-///   간트는 <b>작업이 행</b>이다. 같은 데이터라도 보는 축이 다르므로 컨트롤을 나눈다.</para>
-///   <para>주의: 막대는 <b>선후 관계(의존)</b>를 화살표로 잇는다. 의존이 없으면 그냥 막대만 나온다.</para>
+///   The place in project or production schedules that shows "what, from when to when" on one screen.
+///   <para>Warning: how it differs from <see cref="TScheduler"/> - the scheduler is a calendar (one day is one cell)
+///   while in Gantt tasks are rows. Even with the same data the viewing axis differs, so the controls are
+///   separate.</para>
+///   <para>Warning: bars connect precedence relations (dependencies) with arrows. Without dependencies only bars are
+///   shown.</para>
 /// </remarks>
 unit Vcl.Gantt;
 
@@ -19,19 +21,19 @@ uses
   System.Types,
   System.UITypes,
   Vcl.WinControls,
-  Vcl.Canvas,        { TCanvasBase — IPrintable.PrintPage 의 캔버스 }
+  Vcl.Canvas,        { TCanvasBase: canvas of IPrintable.PrintPage }
   Vcl.Direct2D,
-  Vcl.Printers,         { IPrintable — 인쇄 계약 }
+  Vcl.Printers,         { IPrintable: printing contract }
   Vcl.Controls,
   Vcl.ScrollControl,
   Vcl.UIAProvider,
-  Vcl.Color;   { IAccessibleControl — 접근성 계약 }
+  Vcl.Color;   { IAccessibleControl: accessibility contract }
 {$ENDREGION}
 
 type
   TGantt = class;
 
-  /// <summary>간트의 작업 하나.</summary>
+  /// <summary>One task of the Gantt.</summary>
   TGanttTask = class(TCollectionItem)
   private
     FCaption: string;
@@ -52,58 +54,58 @@ type
   public
     constructor Create(ACollection: TCollection); override;
   published
-    /// <summary>작업 이름 — 왼쪽 목록에 나온다.</summary>
+    /// <summary>Task name - shown in the left list.</summary>
     property Caption: string read FCaption write SetCaption;
-    /// <summary>막대 색. <c>clNone</c>(기본)이면 테마 강조색을 쓴다.</summary>
+    /// <summary>Bar color. <c>clNone</c> (default) uses the theme accent color.</summary>
     property Color: TColor read FColor write SetColor default clNone;
     /// <summary>
-    ///   선행 작업의 인덱스(-1 = 없음). 그 작업의 끝에서 이 작업의 시작으로 화살표를 잇는다.
+    ///   Index of the preceding task (-1 = none). An arrow connects the end of that task to the start of this one.
     /// </summary>
-    /// <remarks>주의: 자기 자신이나 뒤쪽 작업을 가리켜도 <b>막지 않는다</b> — 화살표만 이상해질 뿐
-    ///   순회가 도는 구조가 아니다(한 단계만 그린다).</remarks>
+    /// <remarks>Warning: pointing at itself or a later task is not blocked - the arrow just looks odd; it is not a
+    ///   structure where traversal loops (only one level is drawn).</remarks>
     property DependsOn: Integer read FDependsOn write FDependsOn default -1;
-    /// <summary>끝 시각. 시작보다 앞이면 시작으로 맞춘다.</summary>
+    /// <summary>End time. If before the start it is set to the start.</summary>
     property Finish: TDateTime read FFinish write SetFinish;
-    /// <summary>진행률 0~1. 막대 안에 채워진 부분으로 보인다.</summary>
+    /// <summary>Progress 0 to 1. Shown as the filled part inside the bar.</summary>
     property Progress: Double read FProgress write SetProgress;
-    /// <summary>시작 시각.</summary>
+    /// <summary>Start time.</summary>
     property Start: TDateTime read FStart write SetStart;
-    /// <summary>호출측이 쓰는 임의 값.</summary>
+    /// <summary>Arbitrary value used by the caller.</summary>
     property Tag: NativeInt read FTag write FTag default 0;
   end;
 
-  /// <summary>작업 목록.</summary>
+  /// <summary>Task list.</summary>
   TGanttTasks = class(TControlOwnedCollection)
   private
     function  GetItem(AIndex: Integer): TGanttTask;
     procedure SetItem(AIndex: Integer; AValue: TGanttTask);
   protected
-    { 주의: <c>TCollection</c> 에는 밖에서 걸 수 있는 변경 이벤트가 없다 — <c>Update</c> 재정의가
-      유일한 경로다. 이것이 없으면 <c>TasksChanged</c> 가 <b>한 번도 불리지 않아</b>,
-      런타임에 작업을 더해도 스크롤 범위가 갱신되지 않는다. }
+    { Warning: <c>TCollection</c> has no change event that can be hooked from outside - overriding <c>Update</c> is the
+      only path. Without it <c>TasksChanged</c> is never called, and adding tasks at run time does not update the
+      scroll range. }
     procedure Update(AItem: TCollectionItem); override;
   public
     constructor Create(AOwner: TPersistent);
 
-    /// <summary>작업을 더한다.</summary>
-    /// <param name="ACaption">이름.</param>
-    /// <param name="AStart">시작.</param>
-    /// <param name="AFinish">끝.</param>
-    /// <returns>더해진 작업.</returns>
+    /// <summary>Adds a task.</summary>
+    /// <param name="ACaption">Name.</param>
+    /// <param name="AStart">Start.</param>
+    /// <param name="AFinish">End.</param>
+    /// <returns>The added task.</returns>
     function  Add(const ACaption: string; AStart, AFinish: TDateTime): TGanttTask; overload;
 
-    /// <summary>인덱스로 작업에 접근합니다.</summary>
+    /// <summary>Accesses a task by index.</summary>
     property Items[AIndex: Integer]: TGanttTask read GetItem write SetItem; default;
   end;
 
-  /// <summary>작업 관련 이벤트.</summary>
+  /// <summary>Task related event.</summary>
   TGanttTaskEvent = procedure(ASender: TObject; ATask: TGanttTask) of object;
 
-  /// <summary>간트 차트 컨트롤.</summary>
+  /// <summary>Gantt chart control.</summary>
   /// <remarks>
-  ///   주의: <b>접근성</b>: 작업 한 줄이 목록 항목 하나다(<c>urList</c> + <c>urListItem</c>).
-  ///   읽히는 값은 <b>기간과 진척</b>이다 — 막대의 길이·채움이 눈으로 주는 정보를
-  ///   말로 옮긴 것이라, 이것이 없으면 낭독기에는 이름만 남고 <b>간트가 아니게 된다</b>.
+  ///   Warning: accessibility: one task row is one list item (<c>urList</c> + <c>urListItem</c>).
+  ///   The value read is the period and progress - it puts into words what the bar length and fill show to the eye,
+  ///   so without it a screen reader has only the name and it is no longer a Gantt.
   /// </remarks>
   [ComponentPlatforms(pfidWindows)]
   TGantt = class(TScrollControl, IPrintable, IAccessibleControl)
@@ -113,15 +115,16 @@ type
     FSelectedIndex: Integer;
     FShowDependencies: Boolean;
     FTaskListWidth: Integer;
-    FPrintRowsPerPage: Integer;   // PreparePrint 가 잰 값 — PrintPage 가 그대로 쓴다
+    FPrintRowsPerPage: Integer;   // Values measured by PreparePrint: PrintPage uses them as they are
     FPrintDaysPerPage: Integer;
     FTasks: TGanttTasks;
-    { 한 프레임 동안 붙들어 둔 날짜 범위(DoPaintD2D 참조). }
+    { Date range held for one frame (see DoPaintD2D). }
     FRangeHeld: Boolean;
     FHeldStart: TDateTime;
     FHeldFinish: TDateTime;
 
-    { 막대 끌기 — 끄는 작업의 번호(-1 = 아님), 누른 X, 끌기 전의 시작·끝, 끄는 동안 붙들어 둔 날짜 범위. }
+    { Bar dragging - index of the dragged task (-1 = none), pressed X, start and end before dragging, date range held
+      while dragging. }
     FAllowTaskDrag: Boolean;
     FDragIndex: Integer;
     FDragStartX: Integer;
@@ -142,62 +145,62 @@ type
   protected
     procedure ChangeScale(M, D: Integer; isDpiChange: Boolean); override;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
-    /// <summary>모든 작업을 통틀어 가장 이른 시작(작업이 없으면 오늘).</summary>
+    /// <summary>The earliest start among all tasks (today if there are no tasks).</summary>
     function  RangeStart: TDateTime;
-    /// <summary>가장 늦은 끝(작업이 없으면 오늘).</summary>
+    /// <summary>The latest end (today if there are no tasks).</summary>
     function  RangeFinish: TDateTime;
-    /// <summary>작업 막대가 놓일 사각형(클라이언트 좌표).</summary>
+    /// <summary>Rectangle where the task bar is placed (client coordinates).</summary>
     function  BarRect(AIndex: Integer): TRect;
     procedure PaintGantt;
-    /// <summary>목록/차트를 가르는 X(클라이언트 좌표).</summary>
+    /// <summary>X dividing list and chart (client coordinates).</summary>
     function  SplitX: Integer;
-    /// <summary>콘텐츠 크기를 다시 잰다(작업 수·기간이 바뀌면).</summary>
+    /// <summary>Measures the content size again (when the number of tasks or the period changes).</summary>
     procedure UpdateContentSize;
 
-    /// <summary>지정 작업 행이 보이도록 세로 스크롤을 맞춘다.</summary>
-    /// <param name="AIndex">보이게 할 작업 인덱스.</param>
+    /// <summary>Adjusts vertical scroll so the given task row is visible.</summary>
+    /// <param name="AIndex">Index of the task to make visible.</param>
     procedure EnsureTaskVisible(AIndex: Integer);
-    /// <summary>위아래로 작업 사이를 옮기고 Enter/Space 로 고른다.</summary>
+    /// <summary>Moves up and down between tasks and chooses with Enter/Space.</summary>
     /// <remarks>
-    ///   주의: <b><c>TabStop</c> 을 켰으면 키를 처리해야 한다</b> — 그러지 않으면
-    ///   Tab 으로 들어와 포커스만 잡히고 아무것도 할 수 없다.
-    ///   <para>고르는 것과 <see cref="OnTaskClick"/> 을 쏘는 것은 <b>가른다</b> —
-    ///   화살표는 옮기기만 하고 실행은 Enter/Space 다(<c>TTimeLine</c> 과 같은 규칙).</para>
+    ///   Warning: if <c>TabStop</c> is on, keys must be handled - otherwise Tab brings focus in and nothing can be
+    ///   done.
+    ///   <para>Choosing and firing <see cref="OnTaskClick"/> are kept apart - arrows only move and execution is
+    ///   Enter/Space (the same rule as <c>TTimeLine</c>).</para>
     /// </remarks>
-    /// <param name="AKey">눌린 가상 키 코드. 처리했으면 0 으로 지운다.</param>
-    /// <param name="AShift">보조 키 상태.</param>
+    /// <param name="AKey">Pressed virtual key code. Cleared to 0 if handled.</param>
+    /// <param name="AShift">Modifier key state.</param>
     procedure KeyDown(var AKey: Word; AShift: TShiftState); override;
     procedure WMGetDlgCode(var AMessage: TWMGetDlgCode); message WM_GETDLGCODE;
     procedure MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     procedure MouseMove(AShift: TShiftState; AX, AY: Integer); override;
     procedure MouseUp(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     procedure CancelPointerTracking; override;
-    /// <summary>막대 끌기로 작업의 기간이 바뀐 직후에 불린다 — <c>OnTaskChanged</c> 를 낸다.</summary>
-    /// <param name="ATask">옮겨진 작업(시작·끝은 이미 새 값이다).</param>
+    /// <summary>Called right after a task's period changed by dragging a bar - raises <c>OnTaskChanged</c>.</summary>
+    /// <param name="ATask">The moved task (start and end already hold the new values).</param>
     procedure DoTaskChanged(ATask: TGanttTask); virtual;
     procedure Resize; override;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
-    { IPrintable — 작업은 세로로, 기간은 가로로 나눠 찍는다. }
+    { IPrintable - prints with tasks split vertically and periods horizontally. }
     /// <summary>
-    ///   주어진 지면에 맞춰 인쇄 배치를 계산하고 총 페이지 수를 돌려줍니다(<c>IPrintable</c>).
+    ///   Computes the print layout for the given page and returns the total number of pages (<c>IPrintable</c>).
     /// </summary>
-    /// <param name="APage">지면 정보.</param>
-    /// <returns>총 페이지 수(작업 페이지 수 × 기간 페이지 수). 작업이 없으면 0.</returns>
+    /// <param name="APage">Page information.</param>
+    /// <returns>Total number of pages (task pages x period pages). 0 if there are no tasks.</returns>
     /// <remarks>
-    ///   주의: 기간이 길면 <b>가로로도 나뉩니다</b>. 이때 작업 이름 칸은 <b>페이지마다 반복</b>합니다 —
-    ///   두 번째 장부터 어느 막대가 무슨 작업인지 알 수 없으면 표가 아닙니다.
-    ///   페이지 순서는 "같은 작업 묶음의 기간을 먼저" 입니다(왼쪽에서 오른쪽으로 이어 붙이면 한 줄이 됩니다).
+    ///   Warning: a long period is split horizontally too. Then the task name column repeats on every page - if from
+    ///   the second sheet you cannot tell which bar is which task, it is not a table.
+    ///   The page order is "periods of the same task group first" (joining left to right makes one row).
     /// </remarks>
     function  PreparePrint(const APage: TPrintPageInfo): Integer;
-    /// <summary>계산된 배치로 한 페이지를 캔버스에 그립니다(<c>IPrintable</c>).</summary>
-    /// <param name="ACanvas">그릴 캔버스.</param>
-    /// <param name="APage">그릴 페이지 정보.</param>
+    /// <summary>Draws one page onto the canvas with the calculated layout (<c>IPrintable</c>).</summary>
+    /// <param name="ACanvas">Canvas to draw on.</param>
+    /// <param name="APage">Page information to draw.</param>
     procedure PrintPage(ACanvas: TCanvasBase; const APage: TPrintPageInfo);
 
-    { IAccessibleControl — 작업 목록(Selection FragmentRoot + 작업 프래그먼트). }
+    { IAccessibleControl - task list (Selection FragmentRoot + task fragments). }
     function  UIARole: TUIARole;
     function  UIAName: string;
     function  UIAValue: string;
@@ -220,28 +223,30 @@ type
     function  UIAExpanded: Boolean;
     procedure UIAExpandSelf(const AExpand: Boolean);
 
-    /// <summary>지금 고른 작업(없으면 nil).</summary>
-    /// <remarks>막대나 작업 이름을 누르면 바뀝니다. 코드로 고르려면
-    ///   <see cref="Tasks"/> 를 직접 다루십시오 — 선택은 표시 상태일 뿐입니다.</remarks>
+    /// <summary>The task chosen now (nil if none).</summary>
+    /// <remarks>Changes when a bar or task name is pressed. To choose from code, handle
+    ///   <see cref="Tasks"/> directly - selection is only display state.</remarks>
     property SelectedTask: TGanttTask read GetSelectedTask;
   published
-    /// <summary>하루가 차지하는 가로 픽셀(96DPI 논리값). 기본 24.</summary>
+    /// <summary>Horizontal pixels one day takes (96 DPI logical value). Default 24.</summary>
     property DayWidth: Integer read FDayWidth write SetDayWidth default 24;
-    /// <summary>한 작업 행의 높이(96DPI 논리값). 기본 24.</summary>
+    /// <summary>Height of one task row (96 DPI logical value). Default 24.</summary>
     property RowHeight: Integer read FRowHeight write SetRowHeight default 24;
-    /// <summary>선행 작업으로 화살표를 그릴지. 기본 True.</summary>
+    /// <summary>Whether to draw arrows from preceding tasks. Default True.</summary>
     property ShowDependencies: Boolean read FShowDependencies write SetShowDependencies default True;
-    /// <summary>왼쪽 작업 목록의 폭(96DPI 논리값). 기본 160.</summary>
+    /// <summary>Width of the left task list (96 DPI logical value). Default 160.</summary>
     property TaskListWidth: Integer read FTaskListWidth write SetTaskListWidth default 160;
-    /// <summary>작업 목록.</summary>
+    /// <summary>Task list.</summary>
     property Tasks: TGanttTasks read FTasks;
 
-    /// <summary>막대를 좌우로 끌어 작업의 기간을 하루 단위로 옮길 수 있는지(기본 False).</summary>
-    /// <remarks>기간의 길이는 그대로 두고 시작과 끝을 함께 옮긴다. 끄는 도중 캡처를 잃으면 원래대로 돌아간다.</remarks>
+    /// <summary>Whether a task's period can be moved in day units by dragging its bar left or right (default
+/// False).</summary>
+    /// <remarks>Keeps the length of the period and moves start and end together. If capture is lost while dragging, it
+    /// reverts.</remarks>
     property AllowTaskDrag: Boolean read FAllowTaskDrag write FAllowTaskDrag default False;
-    /// <summary>작업(이름 또는 막대)을 눌렀을 때 발생합니다.</summary>
+    /// <summary>Raised when a task (name or bar) is pressed.</summary>
     property OnTaskClick: TGanttTaskEvent read FOnTaskClick write FOnTaskClick;
-    /// <summary>사용자가 막대를 끌어 기간을 옮긴 뒤 발생합니다(코드로 바꾼 것은 내지 않는다).</summary>
+    /// <summary>Raised after the user moved a period by dragging a bar (not raised for changes made in code).</summary>
     property OnTaskChanged: TGanttTaskEvent read FOnTaskChanged write FOnTaskChanged;
 
     property Align;

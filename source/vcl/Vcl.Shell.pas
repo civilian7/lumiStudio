@@ -39,7 +39,7 @@ const
 
   RATA_DEFAULT_FLAG = $80000000;
 
-  { TermMode 비트 — RataRenderEvent.ModeFlags / get_mode_flags 반환값. }
+  { TermMode bits: RataRenderEvent.ModeFlags / get_mode_flags return values. }
   RATA_MODE_ALT_SCREEN          = 1 shl 0;
   RATA_MODE_APP_CURSOR          = 1 shl 1;
   RATA_MODE_APP_KEYPAD          = 1 shl 2;
@@ -50,7 +50,7 @@ const
   RATA_MODE_SGR_MOUSE           = 1 shl 7;
   RATA_MODE_UTF8_MOUSE          = 1 shl 8;
 
-  { VI motion 종류 — rata_session_vi_motion 인자. }
+  { VI motion kinds: arguments of rata_session_vi_motion. }
   RATA_VIM_UP                = 0;
   RATA_VIM_DOWN              = 1;
   RATA_VIM_LEFT              = 2;
@@ -79,7 +79,7 @@ type
   TRataResult = Integer;
   TRataSession = Pointer;
 
-  /// <summary>셸 세션 생성 옵션. 문자열은 UTF-8 바이트 포인터와 길이로 넘긴다.</summary>
+  /// <summary>Shell session creation options. Strings are passed as a UTF-8 byte pointer and length.</summary>
   TRataSpawnOptions = record
     ShellPathUtf8: PByte;
     ShellPathLen: NativeUInt;
@@ -96,13 +96,13 @@ type
   end;
   PRataSpawnOptions = ^TRataSpawnOptions;
 
-  /// <summary>셀 단위 사각형(x, y, 폭, 높이).</summary>
+  /// <summary>Rectangle in cells (x, y, width, height).</summary>
   TRataRect = record
     X, Y, W, H: UInt16;
   end;
   PRataRect = ^TRataRect;
 
-  /// <summary>화면 셀 하나(문자·전경·배경·속성·하이퍼링크 ID).</summary>
+  /// <summary>One screen cell (character, foreground, background, attributes, hyperlink ID).</summary>
   TRataCell = record
     Ch: UInt32;
     Fg: UInt32;
@@ -110,11 +110,11 @@ type
     Attrs: UInt16;
     Width: Byte;
     Pad: Byte;
-    HyperlinkId: UInt32;  { 0 = no link, 그 외 = get_hyperlink 로 URI 조회 }
+    HyperlinkId: UInt32;  { 0 = no link, otherwise look up the URI with get_hyperlink }
   end;
   PRataCell = ^TRataCell;
 
-  /// <summary>렌더 이벤트. 커서, 변경 영역, 셀 배열 포인터를 담는다.</summary>
+  /// <summary>Render event. Holds cursor, changed area and a pointer to the cell array.</summary>
   TRataRenderEvent = record
     Cols: UInt16;
     Rows: UInt16;
@@ -196,35 +196,35 @@ var
     out ACol, ARow, ALen: UInt16): TRataResult; cdecl;
 
 /// <summary>
-///   lumishell.dll 을 로드하고 export 를 바인딩한다.
+///   Loads lumishell.dll and binds its exports.
 /// </summary>
-/// <returns>성공하면 True. 로드·바인딩·init 중 하나라도 실패하면 False(포인터는 모두 nil 로 복구).</returns>
-/// <param name="ADllPath">DLL 경로. 빈 문자열이면 표준 검색 순서로 'lumishell.dll' 을 찾는다.</param>
+/// <returns>True on success. False if loading, binding or init fails (all pointers restored to nil).</returns>
+/// <param name="ADllPath">DLL path. If empty, 'lumishell.dll' is found by the standard search order.</param>
 /// <param name="AInitFlags">
-///   rata_init 플래그(RATA_INIT_LOG_FILE / RATA_INIT_LOG_DEBUG). <b>기본 0 — 로깅 없음.</b>
-///   주의: 종전에는 LOG_FILE|LOG_DEBUG 를 무조건 켰다. Rust 쪽은 DLL/EXE 옆에 rata_shell.log 를
-///   append 모드로 열고 회전도 크기 제한도 없어, 이 컴포넌트를 링크한 모든 앱이 설치 폴더에
-///   디버그 로그를 무한히 쌓았다. 개발 중에만 명시적으로 켠다.
+///   rata_init flags (RATA_INIT_LOG_FILE / RATA_INIT_LOG_DEBUG). Default 0: no logging.
+///   Warning: previously LOG_FILE|LOG_DEBUG were always on. The Rust side opens rata_shell.log next to the DLL/EXE
+///   in append mode with no rotation or size limit, so every app linking this component piled up debug logs in its
+///   install folder without bound. Turn it on explicitly only during development.
 /// </param>
 function RataLoadLibrary(const ADllPath: string = ''; AInitFlags: UInt32 = 0): Boolean;
 
 /// <summary>
-///   로드된 DLL을 언로드합니다.
+///   Unloads the loaded DLL.
 /// </summary>
 procedure RataUnloadLibrary;
 
 /// <summary>
-///   DLL이 로드되어 있는지 확인합니다.
+///   Checks whether the DLL is loaded.
 /// </summary>
 function RataIsLoaded: Boolean;
 
 /// <summary>
-///   마지막 에러 메시지를 UTF-8 → string으로 반환합니다.
+///   Returns the last error message converted UTF-8 → string.
 /// </summary>
 function RataLastError: string;
 
 /// <summary>
-///   RataResult를 사람이 읽을 수 있는 문자열로 변환합니다.
+///   Converts a RataResult into a human-readable string.
 /// </summary>
 function RataResultText(ACode: TRataResult): string;
 

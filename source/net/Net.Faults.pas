@@ -11,25 +11,27 @@ uses
 {$ENDREGION}
 
 var
-  /// <summary>받을 준비가 앞으로 이만큼 실패한다.</summary>
+  /// <summary>This many of the upcoming accept preparations fail.</summary>
   FailAccepts: Integer;
-  /// <summary>0 이 아니면 받을 준비가 이 수에 한 번꼴로 실패한다.</summary>
+  /// <summary>If not 0, about one in this many accept preparations fails.</summary>
   FailAcceptOneIn: Integer;
-  /// <summary>이름 풀기가 이만큼 늦는다(밀리초).</summary>
+  /// <summary>Name resolution is delayed by this much (milliseconds).</summary>
   ResolveDelayMs: Integer;
-  /// <summary>비어 있지 않으면 모든 이름이 이 주소들이 된다(포트 포함).</summary>
+  /// <summary>If not empty, every name resolves to these addresses (ports included).</summary>
   FixedAddresses: TArray<TNetAddress>;
-  /// <summary>0 이 아니면 이 바이트로 시작하는 보내기가 실패한다. 연결은 멀쩡해서 상대가 보낸 것은 읽힌다.</summary>
+  /// <summary>If not 0, a send starting with this byte fails. The connection stays fine, so what the peer sent can be
+/// read.</summary>
   FailSendOf: Byte;
-  /// <summary>0 이 아니면 이 포트로 가는 연결은 이 PC 에 남은 포트가 없을 때처럼 실패한다.</summary>
+  /// <summary>If not 0, a connection to this port fails as when this PC has no ports left.</summary>
   FailConnectTo: Word;
-  /// <summary>실제로 일어난 실패의 수.</summary>
+  /// <summary>Number of failures that actually happened.</summary>
   AcceptFaults: Integer;
-  /// <summary>소켓에 쓴 횟수.</summary>
+  /// <summary>Number of writes to sockets.</summary>
   SocketWrites: Integer;
-  /// <summary>연결이 자리를 돌려준 뒤 그 스레드가 이만큼 쉰다(밀리초). 그 뒤에 남은 일이 있으면 드러난다.</summary>
+  /// <summary>After a connection returns its slot, that thread sleeps this long (milliseconds). If work remains after
+/// that, it shows up.</summary>
   AfterRecycleMs: Integer;
-  /// <summary>지금 있는 일감의 수.</summary>
+  /// <summary>Number of work items that exist now.</summary>
   LaneItems: Integer;
 
 function AcceptFails: Boolean;

@@ -1,5 +1,6 @@
-﻿/// <summary>숫자 파라미터를 서버에 보낼 모양으로 바꾸는 순수 함수들 — 십진 글자의 정밀도·소수 자릿수, Double 의 가장 짧은
-///   글자, Oracle NUMBER 의 바이트. 드라이버(<c>Data.Sql.*.Connection</c>)가 씁니다.</summary>
+﻿/// <summary>Pure functions that change numeric parameters into the shape to send to the server — precision and
+///   decimal places of decimal text, the shortest text of a Double, the bytes of an Oracle NUMBER. Used by the
+///   drivers (<c>Data.Sql.*.Connection</c>).</summary>
 unit Data.Sql.Numbers;
 
 interface
@@ -10,31 +11,37 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>지수 없이 적은 십진수와 그 자릿수.</summary>
-  /// <remarks>리터럴을 적었을 때와 같게 셉니다: <c>1234.5678</c> 은 정밀도 8·소수 4, <c>0.0001</c> 은 4·4, <c>0</c> 은 1·0.</remarks>
+  /// <summary>A decimal number written without an exponent, and its digit counts.</summary>
+  /// <remarks>Counted the same as when written as a literal: <c>1234.5678</c> has precision 8 and scale 4,
+  /// <c>0.0001</c> 4 and 4, <c>0</c> 1 and 0.</remarks>
   TDecimalNumber = record
-    /// <summary>부호와 숫자, 소수점은 언제나 <c>.</c> — 지수도 자리 구분 기호도 없습니다.</summary>
+    /// <summary>Sign and digits, the decimal point always <c>.</c> — no exponent and no digit group
+/// separators.</summary>
     Text: string;
     Precision: Integer;
     Scale: Integer;
   end;
 
-/// <summary>숫자 글자(소수점 <c>.</c>, 지수 허용)를 지수 없는 십진수로 풉니다. 숫자가 아니거나 1000 자리를 넘게 늘어나면 False.</summary>
+/// <summary>Turns numeric text (decimal point <c>.</c>, exponent allowed) into a decimal number without an
+/// exponent. False if not a number or it would grow beyond 1000 digits.</summary>
 function TryParseDecimal(const AText: string; out ANumber: TDecimalNumber): Boolean;
 
-/// <summary>다시 읽으면 같은 값이 되는 가장 짧은 글자(유효 숫자 15~17 자리). 0.7 은 <c>0.7</c> 입니다
-///   (<c>0.69999999999999996</c> 이 아니라).</summary>
-/// <remarks>유한한 수만 — NaN·무한대는 <see cref="IsFiniteNumber"/> 로 먼저 거릅니다.</remarks>
+/// <summary>The shortest text that reads back as the same value (15 to 17 significant digits). 0.7 is
+/// <c>0.7</c>
+///   (not <c>0.69999999999999996</c>).</summary>
+/// <remarks>Finite numbers only — filter NaN and infinity first with <see cref="IsFiniteNumber"/>.</remarks>
 function ShortestDoubleText(const AValue: Double): string;
 
 function IsFiniteNumber(const AValue: Double): Boolean;
 
-/// <summary>Double 을 십진수로 보내도 같은 값인지: 15 자리 안에서 왕복되고 정밀도가 <paramref name="AMaxPrecision"/> 안이면 True.</summary>
+/// <summary>Whether sending a Double as a decimal keeps the same value: True if it round-trips within 15 digits
+/// and the precision is within <paramref name="AMaxPrecision"/>.</summary>
 function TryDoubleAsDecimal(const AValue: Double; AMaxPrecision: Integer; out ANumber: TDecimalNumber): Boolean;
 
-/// <summary>숫자 글자를 Oracle NUMBER 의 바이트(SQLT_NUM: 지수 한 바이트와 100 진 숫자들)로 바꿉니다. 세션의 숫자 형식
-///   (NLS_NUMERIC_CHARACTERS)을 거치지 않습니다.</summary>
-/// <remarks>NUMBER 의 범위(1E-130 이상 1E126 미만)를 벗어나면 False. 유효 숫자는 100 진 20 자리까지이고 그 뒤는 반올림합니다.</remarks>
+/// <summary>Converts numeric text into the bytes of an Oracle NUMBER (SQLT_NUM: one exponent byte and base-100
+///   digits). Does not go through the session's numeric format (NLS_NUMERIC_CHARACTERS).</summary>
+/// <remarks>False if outside the range of NUMBER (1E-130 or more, below 1E126). Significant digits go up to 20
+/// base-100 digits, and what follows is rounded.</remarks>
 function TryEncodeOracleNumber(const AText: string; out ABytes: TBytes): Boolean;
 
 implementation

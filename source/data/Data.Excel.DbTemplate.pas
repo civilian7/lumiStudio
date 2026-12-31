@@ -1,6 +1,6 @@
 ﻿/// <summary>
-///   DB 설계 마법사 — 템플릿 카탈로그 자료구조 + JSON 파서.
-///   data/db-templates.json 로드. ApplyAnswers 로 사용자 옵션 → TImportPlan.
+///   DB design wizard — template catalog data structures + JSON parser.
+///   Loads data/db-templates.json. ApplyAnswers turns user options into a TImportPlan.
 /// </summary>
 unit Data.Excel.DbTemplate;
 
@@ -16,7 +16,7 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>DB 설계 마법사 질문 하나 — 사용자가 고르거나 입력하는 값.</summary>
+  /// <summary>One question of the DB design wizard — a value the user selects or enters.</summary>
   TDBTplQuestion = record
     Id: string;
     Caption: string;
@@ -25,7 +25,7 @@ type
     DefaultValue: string;
   end;
 
-  /// <summary>테이블 컬럼 하나의 정의.</summary>
+  /// <summary>Definition of one table column.</summary>
   TDBTplColumn = record
     Name: string;
     DbType: string;
@@ -39,25 +39,25 @@ type
     FkColumn: string;
   end;
 
-  /// <summary>조건이 참일 때 컬럼이나 테이블을 더하는 규칙.</summary>
+  /// <summary>A rule that adds a column or table when the condition is true.</summary>
   TDBTplConditional = record
-    IfExpression: string;       // 예: "groups=true"
+    IfExpression: string;       // e.g. "groups=true"
     AddColumnEnabled: Boolean;
     AddColumn: TDBTplColumn;
-    AddTable: string;            // 새 테이블 추가하라는 이름
-    AddFK: string;               // 부모에 FK 컬럼 추가
+    AddTable: string;            // name of the new table to add
+    AddFK: string;               // adds an FK column to the parent
   end;
 
-  /// <summary>템플릿에 속한 테이블 하나 — 컬럼과 조건부 규칙을 담는다.</summary>
+  /// <summary>One table of a template — holds columns and conditional rules.</summary>
   TDBTplTable = record
     Name: string;
     Comment: string;
-    IfQuestion: string;          // 비어있지 않으면 조건부 테이블
+    IfQuestion: string;          // if not empty, a conditional table
     Columns: TArray<TDBTplColumn>;
     Conditional: TArray<TDBTplConditional>;
   end;
 
-  /// <summary>DB 설계 마법사 템플릿 하나 — 질문과 테이블 정의.</summary>
+  /// <summary>One DB design wizard template — questions and table definitions.</summary>
   TDBTemplate = record
     Id: string;
     Name: string;
@@ -67,20 +67,20 @@ type
     Keywords: TArray<string>;
     Questions: TArray<TDBTplQuestion>;
     Tables: TArray<TDBTplTable>;
-    IsUserDefined: Boolean;     // True: userdata/db-templates/ 에서 로드
-    SourceFile: string;         // 사용자 템플릿의 파일 경로
+    IsUserDefined: Boolean;     // True: loaded from userdata/db-templates/
+    SourceFile: string;         // file path of a user template
   end;
 
-  /// <summary>템플릿 분류 하나 — ID·이름·아이콘.</summary>
+  /// <summary>One template category — ID, name, icon.</summary>
   TDBCategory = record
     Id: string;
     Name: string;
     Icon: string;
   end;
 
-  /// <summary>템플릿 카탈로그. data/db-templates.json 을 읽어 보관한다.</summary>
+  /// <summary>Template catalog. Reads data/db-templates.json and keeps it.</summary>
   /// <remarks>
-  ///   프로세스에 하나뿐인 인스턴스는 <c>Instance</c> 로 쓴다.
+  ///   The one instance per process is used through <c>Instance</c>.
   /// </remarks>
   TDBCatalog = class
   strict private
@@ -96,49 +96,49 @@ type
     function ParseTable(AObj: TJsonObject): TDBTplTable;
     function ParseTemplate(AObj: TJsonObject): TDBTemplate;
   public
-    /// <summary>프로세스 전체에서 쓰는 카탈로그 하나. 클래스 생성자에서 만든다.</summary>
+    /// <summary>The one catalog used by the whole process. Created in the class constructor.</summary>
     class property Instance: TDBCatalog read FInstance;
-    /// <summary>아직 읽지 않았으면 템플릿을 읽는다.</summary>
+    /// <summary>Reads the templates if they have not been read yet.</summary>
     procedure EnsureLoaded;
-    /// <summary>전체 템플릿 목록. 처음 부르면 읽는다.</summary>
+    /// <summary>List of all templates. Reads them on the first call.</summary>
     function Templates: TArray<TDBTemplate>;
-    /// <summary>전체 분류 목록. 처음 부르면 읽는다.</summary>
+    /// <summary>List of all categories. Reads them on the first call.</summary>
     function Categories: TArray<TDBCategory>;
-    /// <summary>Id 가 같은 템플릿을 돌려준다. 대소문자는 무시하며, 없으면 빈 레코드다.</summary>
+    /// <summary>Returns the template with the same Id. Case is ignored; if there is none, an empty record.</summary>
     function FindById(const AId: string): TDBTemplate;
     /// <summary>
-    ///   키워드/이름 fuzzy 매칭. 점수순 상위 결과.
+    ///   Keyword/name fuzzy matching. Top results in score order.
     /// </summary>
     function &Match(const AQuery: string; AMaxResults: Integer = 5): TArray<TDBTemplate>;
     /// <summary>
-    ///   강제 재로드 (사용자 템플릿 변경 후).
+    ///   Forced reload (after user templates change).
     /// </summary>
     procedure Reload;
     /// <summary>
-    ///   사용자 템플릿 폴더 경로.
+    ///   Path of the user template folder.
     /// </summary>
     function UserDir: string;
     /// <summary>
-    ///   새 사용자 템플릿 저장 (또는 기존 ID 덮어쓰기). True 시 성공.
+    ///   Saves a new user template (or overwrites an existing ID). True on success.
     /// </summary>
     function SaveUserTemplate(const ATemplate: TDBTemplate): Boolean;
     /// <summary>
-    ///   사용자 템플릿 삭제 (파일 삭제). 시스템 템플릿은 거부.
+    ///   Deletes a user template (deletes the file). System templates are refused.
     /// </summary>
     function DeleteUserTemplate(const AId: string): Boolean;
     /// <summary>
-    ///   JSON 파일에서 템플릿 import — 사용자 템플릿으로 저장.
+    ///   Imports a template from a JSON file — saved as a user template.
     /// </summary>
     function ImportFromFile(const AFilePath: string;
       out AImportedId: string): Boolean;
     /// <summary>
-    ///   지정 템플릿을 JSON 파일로 export.
+    ///   Exports the given template to a JSON file.
     /// </summary>
     function ExportToFile(const AId, ADestPath: string): Boolean;
   end;
 
   /// <summary>
-  ///   템플릿 + 사용자 답변 → DDL 후보 (Excel Import 의 TImportPlan).
+  ///   Template + user answers -> DDL candidates (the TImportPlan of Excel Import).
   /// </summary>
   TDBTemplateApplier = class
   public

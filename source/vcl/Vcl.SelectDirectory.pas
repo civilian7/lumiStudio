@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   폴더 선택 다이얼로그. 다국어 제목 + 초기 경로 지원.
+///   Folder selection dialog. Supports multilingual title and initial path.
 /// </summary>
 unit Vcl.SelectDirectory;
 
@@ -11,19 +11,19 @@ uses
 {$ENDREGION}
 
 /// <summary>
-///   폴더 선택 다이얼로그를 표시합니다.
+///   Shows the folder selection dialog.
 /// </summary>
 /// <param name="ATitle">
-///   다이얼로그 제목 (SLang 처리된 문자열)
+///   Dialog title (SLang processed string)
 /// </param>
 /// <param name="AInitialDir">
-///   초기 디렉토리 (빈 문자열이면 현재 디렉토리)
+///   Initial directory (current directory if empty)
 /// </param>
 /// <param name="ASelectedDir">
-///   선택된 디렉토리 경로 (out)
+///   Selected directory path (out)
 /// </param>
 /// <returns>
-///   사용자가 선택하면 True
+///   True if the user selects one
 /// </returns>
 function SelectDir(const ATitle: string; const AInitialDir: string; out ASelectedDir: string): Boolean;
 

@@ -1,15 +1,15 @@
 ﻿{******************************************************************************}
 {                                                                              }
-{       JWT ES256 — ECDSA P-256 서명/검증 (alg=ES256)                           }
+{       JWT ES256: ECDSA P-256 signing/verification (alg=ES256)                           }
 {                                                                              }
 {******************************************************************************}
 unit Net.JwtES256;
 
 (*
-  ES256(JWT) 발급/검증. RFC 7518 §3.4 — ECDSA P-256 + SHA-256.
-  서명 raw = R(32) || S(32) = 64 byte (DER 아닌 raw concatenation).
+  ES256 (JWT) issuing/verification. RFC 7518 §3.4: ECDSA P-256 + SHA-256.
+  Raw signature = R(32) || S(32) = 64 bytes (raw concatenation, not DER).
 
-  사용:
+  Usage:
     var Key := TOpenSSLCrypto.GenerateP256Key;
     try
       var Tok := EncodeES256(JO('{"sub":"u1"}'), Key, 3600);
@@ -18,7 +18,7 @@ unit Net.JwtES256;
       TOpenSSLCrypto.FreeKey(Key);
     end;
 
-  외부 IdP 가 ES256 으로 서명한 토큰 검증도 지원 — JWKS 의 x/y(base64url, 32B each) → EVP_PKEY.
+  Also supports verifying tokens an external IdP signed with ES256: x/y of the JWKS (base64url, 32B each) → EVP_PKEY.
 *)
 
 interface
@@ -37,44 +37,44 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>ES256/ES384/ES512 JWT 모듈의 예외 타입.</summary>
+  /// <summary>Exception type of the ES256/ES384/ES512 JWT module.</summary>
   EJwtES256 = class(Exception);
 
-/// <summary>ES256 JWT 발급(alg=ES256).</summary>
-/// <param name="AClaims">클레임 객체(호출자 소유)</param>
-/// <param name="APKey">EC P-256 개인키</param>
-/// <param name="AExpiresInSec">>0 이면 exp 자동 부여</param>
+/// <summary>Issues an ES256 JWT (alg=ES256).</summary>
+/// <param name="AClaims">Claims object (owned by the caller)</param>
+/// <param name="APKey">EC P-256 private key</param>
+/// <param name="AExpiresInSec">If >0, exp is added automatically</param>
 function EncodeES256(const AClaims: TJsonObject; const APKey: PEVP_PKEY;
   const AExpiresInSec: Integer = 0): string;
 
-/// <summary>ES256 서명 raw(64B = R||S).</summary>
+/// <summary>Raw ES256 signature (64B = R||S).</summary>
 function SignES256Jwt(const ASigningInput: string; const APKey: PEVP_PKEY): TBytes;
 
-/// <summary>ES256 JWT 검증(서명 + exp(필수)·nbf). exp 없는 토큰은 거부한다.</summary>
-/// <param name="AToken">JWT 토큰 문자열</param>
-/// <param name="APKey">검증용 EC P-256 키(공개키 포함)</param>
-/// <param name="AClaims">성공 시 클레임(호출자 Free). 실패 시 nil.</param>
+/// <summary>Verifies an ES256 JWT (signature + exp (required) and nbf). Tokens without exp are rejected.</summary>
+/// <param name="AToken">JWT token string</param>
+/// <param name="APKey">EC P-256 key for verification (includes the public key)</param>
+/// <param name="AClaims">Claims on success (the caller frees them). nil on failure.</param>
 function TryDecodeES256(const AToken: string; const APKey: PEVP_PKEY;
   out AClaims: TJsonObject): Boolean;
 
-/// <summary>iss/aud 추가 검증. aud 는 문자열이나 문자열 배열(RFC 7519)이다.</summary>
+/// <summary>Additionally verifies iss/aud. aud is a string or an array of strings (RFC 7519).</summary>
 function TryDecodeES256Ex(const AToken: string; const APKey: PEVP_PKEY;
   const AExpectedIssuer, AExpectedAudience: string;
   out AClaims: TJsonObject): Boolean;
 
 // ES384 (P-384 + SHA-384)
-/// <summary>ES384(P-384 + SHA-384) JWT 를 발급한다. AExpiresInSec 가 0보다 크면 exp 를 자동으로 붙인다.</summary>
+/// <summary>Issues an ES384 (P-384 + SHA-384) JWT. Adds exp automatically if AExpiresInSec is greater than 0.</summary>
 function EncodeES384(const AClaims: TJsonObject; const APKey: PEVP_PKEY;
   const AExpiresInSec: Integer = 0): string;
-/// <summary>ES384 JWT 의 서명과 exp 를 검증한다. 성공하면 클레임을 AClaims 로 돌려준다(호출자 소유).</summary>
+/// <summary>Verifies the signature and exp of an ES384 JWT. On success returns the claims in AClaims (owned by the caller).</summary>
 function TryDecodeES384(const AToken: string; const APKey: PEVP_PKEY;
   out AClaims: TJsonObject): Boolean;
 
 // ES512 (P-521 + SHA-512)
-/// <summary>ES512(P-521 + SHA-512) JWT 를 발급한다. AExpiresInSec 가 0보다 크면 exp 를 자동으로 붙인다.</summary>
+/// <summary>Issues an ES512 (P-521 + SHA-512) JWT. Adds exp automatically if AExpiresInSec is greater than 0.</summary>
 function EncodeES512(const AClaims: TJsonObject; const APKey: PEVP_PKEY;
   const AExpiresInSec: Integer = 0): string;
-/// <summary>ES512 JWT 의 서명과 exp 를 검증한다. 성공하면 클레임을 AClaims 로 돌려준다(호출자 소유).</summary>
+/// <summary>Verifies the signature and exp of an ES512 JWT. On success returns the claims in AClaims (owned by the caller).</summary>
 function TryDecodeES512(const AToken: string; const APKey: PEVP_PKEY;
   out AClaims: TJsonObject): Boolean;
 

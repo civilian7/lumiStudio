@@ -2,19 +2,19 @@
 {                                                                              }
 {       Delphi network library                                                          }
 {                                                                              }
-{       관측성 — Prometheus 메트릭 레지스트리(counter/gauge/histogram)          }
+{       Observability: Prometheus metric registry (counter/gauge/histogram)          }
 {                                                                              }
 {******************************************************************************}
 unit Net.Metrics;
 
 {
-  의존성 없는 경량 메트릭 레지스트리 + Prometheus 텍스트 노출(exposition format 0.0.4).
-  - counter: 단조 증가, gauge: 증감/설정, histogram: 관측 분포(버킷).
-  - 라벨 지원: Family 생성 시 라벨 이름, 갱신 시 라벨 값(개수 일치).
-  - 핫패스(Inc/Observe)는 시계열 객체 단위로 갱신(counter/gauge=Atomic, histogram=시계열 락).
-    시계열 조회/생성만 Family 락. 스크레이프(Expose)는 드물게 호출.
+  Lightweight metric registry with no dependencies + Prometheus text exposition (exposition format 0.0.4).
+  - counter: monotonically increasing; gauge: up/down/set; histogram: distribution of observations (buckets).
+  - Label support: label names when creating a Family, label values when updating (same count).
+  - The hot path (Inc/Observe) updates per time series object (counter/gauge=Atomic, histogram=series lock).
+    Only lookup/creation of a series takes the Family lock. Scrape (Expose) is called rarely.
 
-  사용:
+  Usage:
     var M := TMetrics.Default;
     M.Counter('http_requests_total', '...', ['method','status']).Inc(['GET','200']);
     M.Gauge('connections', '...', []).SetValue([], N);
@@ -35,52 +35,52 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>메트릭 종류.</summary>
+  /// <summary>Kind of metric.</summary>
   TMetricKind = (mkCounter, mkGauge, mkHistogram);
 
-  /// <summary>counter/gauge 시계열(라벨 조합 1개). 값은 Atomic Int64.</summary>
+  /// <summary>A counter/gauge time series (one label combination). The value is an Atomic Int64.</summary>
   TMetricSeries = class
   strict private
     FValue: Int64;
     FLabelValues: TArray<string>;
   public
     constructor Create(const ALabelValues: TArray<string>);
-    /// <summary>값을 ADelta 만큼 원자적으로 증가시킨다.</summary>
+    /// <summary>Atomically increases the value by ADelta.</summary>
     procedure Inc(const ADelta: Int64 = 1);
-    /// <summary>값을 ADelta 만큼 원자적으로 감소시킨다.</summary>
+    /// <summary>Atomically decreases the value by ADelta.</summary>
     procedure Dec(const ADelta: Int64 = 1);
-    /// <summary>값을 AValue 로 원자적으로 바꾼다.</summary>
+    /// <summary>Atomically sets the value to AValue.</summary>
     procedure SetValue(const AValue: Int64);
-    /// <summary>현재 값을 원자적으로 읽는다.</summary>
+    /// <summary>Atomically reads the current value.</summary>
     function Value: Int64;
-    /// <summary>라벨 값 목록(패밀리의 라벨 이름과 같은 순서).</summary>
+    /// <summary>List of label values (same order as the family's label names).</summary>
     property LabelValues: TArray<string> read FLabelValues;
   end;
 
-  /// <summary>histogram 시계열(라벨 조합 1개). 버킷/합/개수.</summary>
+  /// <summary>A histogram time series (one label combination). Buckets/sum/count.</summary>
   THistogramSeries = class
   strict private
     FLock: TCriticalSection;
-    FBounds: TArray<Double>;   // le 경계(오름차순, +Inf 제외)
-    FCounts: TArray<Int64>;    // 경계별 관측수(비누적)
-    FInf: Int64;               // +Inf 버킷
+    FBounds: TArray<Double>;   // le bounds (ascending, excluding +Inf)
+    FCounts: TArray<Int64>;    // Observations per bound (not cumulative)
+    FInf: Int64;               // +Inf bucket
     FSum: Double;
     FCount: Int64;
     FLabelValues: TArray<string>;
   public
     constructor Create(const ABounds: TArray<Double>; const ALabelValues: TArray<string>);
     destructor Destroy; override;
-    /// <summary>관측값 하나를 버킷·합·개수에 반영한다.</summary>
+    /// <summary>Records one observation in the buckets, sum and count.</summary>
     procedure Observe(const AValue: Double);
-    /// <summary>노출용 스냅샷(누적 버킷 카운트).</summary>
+    /// <summary>Snapshot for exposition (cumulative bucket counts).</summary>
     procedure Snapshot(out ACumulative: TArray<Int64>; out ASum: Double; out ACount: Int64);
-    /// <summary>le 경계 목록(오름차순, +Inf 제외).</summary>
+    /// <summary>List of le bounds (ascending, excluding +Inf).</summary>
     property Bounds: TArray<Double> read FBounds;
-    /// <summary>라벨 값 목록(패밀리의 라벨 이름과 같은 순서).</summary>
+    /// <summary>List of label values (same order as the family's label names).</summary>
     property LabelValues: TArray<string> read FLabelValues;
   end;
 
-  /// <summary>메트릭 패밀리(이름+타입+라벨이름 + 라벨조합별 시계열).</summary>
+  /// <summary>Metric family (name+type+label names + time series per label combination).</summary>
   TMetricFamily = class
   strict private
     FName, FHelp: string;
@@ -88,7 +88,7 @@ type
     FLabelNames: TArray<string>;
     FHistBounds: TArray<Double>;
     FLock: TCriticalSection;
-    FSeries: TObjectDictionary<string, TObject>;   // 라벨키 → TMetricSeries/THistogramSeries(소유)
+    FSeries: TObjectDictionary<string, TObject>;   // label key → TMetricSeries/THistogramSeries (owned)
     function SeriesKey(const ALabels: array of string): string;
     function GetCounter(const ALabels: array of string): TMetricSeries;
     function GetHistogram(const ALabels: array of string): THistogramSeries;
@@ -98,26 +98,26 @@ type
     destructor Destroy; override;
 
     // counter/gauge
-    /// <summary>라벨 조합의 counter/gauge 시계열을 ADelta 만큼 증가시킨다(없으면 만든다).</summary>
-    /// <remarks>주의: 시계열이 상한(10000개)에 이르면 새 라벨 조합은 만들지 않고 기존 시계열 하나에 합산된다.</remarks>
+    /// <summary>Increases the counter/gauge series of a label combination by ADelta (creates it if missing).</summary>
+    /// <remarks>Warning: once the number of series reaches the limit (10000), new label combinations are not created and are summed into one existing series.</remarks>
     procedure Inc(const ALabels: array of string; const ADelta: Int64 = 1);
-    /// <summary>라벨 조합의 counter/gauge 시계열을 ADelta 만큼 감소시킨다(없으면 만든다).</summary>
+    /// <summary>Decreases the counter/gauge series of a label combination by ADelta (creates it if missing).</summary>
     procedure Dec(const ALabels: array of string; const ADelta: Int64 = 1);
-    /// <summary>라벨 조합의 counter/gauge 값을 AValue 로 바꾼다(없으면 만든다).</summary>
+    /// <summary>Sets the counter/gauge value of a label combination to AValue (creates it if missing).</summary>
     procedure SetValue(const ALabels: array of string; const AValue: Int64);
     // histogram
-    /// <summary>라벨 조합의 histogram 시계열에 관측값을 기록한다(없으면 만든다).</summary>
+    /// <summary>Records an observation in the histogram series of a label combination (creates it if missing).</summary>
     procedure Observe(const ALabels: array of string; const AValue: Double);
 
-    /// <summary>이 패밀리를 Prometheus 텍스트 포맷으로 ASB 에 덧붙인다.</summary>
+    /// <summary>Appends this family to ASB in Prometheus text format.</summary>
     procedure Expose(const ASB: TStringBuilder);
-    /// <summary>메트릭 이름.</summary>
+    /// <summary>Metric name.</summary>
     property Name: string read FName;
-    /// <summary>메트릭 종류(counter·gauge·histogram).</summary>
+    /// <summary>Kind of metric (counter, gauge, histogram).</summary>
     property Kind: TMetricKind read FKind;
   end;
 
-  /// <summary>메트릭 레지스트리(스레드 안전). 기본 인스턴스는 Default.</summary>
+  /// <summary>Metric registry (thread safe). The default instance is Default.</summary>
   TMetrics = class
   strict private
     class var FInstance: TMetrics;
@@ -131,20 +131,20 @@ type
   public
     constructor Create;
     destructor Destroy; override;
-    /// <summary>기본 레지스트리 인스턴스(클래스 생성자에서 만들어진다).</summary>
+    /// <summary>The default registry instance (created in the class constructor).</summary>
     class function Default: TMetrics; static;
-    /// <summary>Prometheus 기본 지연 시간 버킷(초 단위).</summary>
+    /// <summary>Prometheus default latency buckets (in seconds).</summary>
     class function DefaultDurationBuckets: TArray<Double>; static;
 
-    /// <summary>counter 패밀리를 가져오거나 새로 만든다.</summary>
+    /// <summary>Gets a counter family or creates one.</summary>
     function Counter(const AName, AHelp: string; const ALabelNames: TArray<string> = nil): TMetricFamily;
-    /// <summary>gauge 패밀리를 가져오거나 새로 만든다.</summary>
+    /// <summary>Gets a gauge family or creates one.</summary>
     function Gauge(const AName, AHelp: string; const ALabelNames: TArray<string> = nil): TMetricFamily;
-    /// <summary>histogram 패밀리를 가져오거나 새로 만든다. ABounds 는 le 경계(오름차순).</summary>
+    /// <summary>Gets a histogram family or creates one. ABounds is the le bounds (ascending).</summary>
     function Histogram(const AName, AHelp: string; const ALabelNames: TArray<string>;
       const ABounds: TArray<Double>): TMetricFamily;
 
-    /// <summary>전체 메트릭을 Prometheus 텍스트 노출 포맷으로 직렬화.</summary>
+    /// <summary>Serializes all metrics in the Prometheus text exposition format.</summary>
     function Expose: string;
   end;
 

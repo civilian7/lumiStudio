@@ -16,7 +16,7 @@ uses export
   Vcl.Base.Controls,
   Vcl.Base.Forms,
   Vcl.Base.StdCtrls,
-  { the standard controls (SC's, the controls package): Label, Edit, Memo, Button, CheckBox, RadioButton,
+  { the standard controls (the platform's, the controls package): Label, Edit, Memo, Button, CheckBox, RadioButton,
     GroupBox, Panel, ListBox, ComboBox, Grid }
   Vcl.Labels,
   Vcl.Edit,

@@ -1,9 +1,11 @@
 ﻿/// <summary>
-///   lumi-api 화면의 표 편집기 — 이름과 값, 검사 조건, 값 추출. 마지막 줄은 늘 비어 있어 거기에 쳐서 더한다.
+///   Table editor of the lumi-api screen — names and values, assertions, value extraction. The last row is always
+///   empty and you add by typing there.
 /// </summary>
 /// <remarks>
-///   <para>Ctrl+Del 은 줄을 지우고 Alt+↑/↓ 는 옮긴다. 이름과 값의 표는 텍스트로도 편집한다(<c>이름: 값</c>,
-///   줄 앞 <c>#</c> 는 꺼 둠).</para>
+///   <para>Ctrl+Del deletes a row and Alt+↑/↓ moves it. The name-value table can also be edited as text
+///   (<c>name: value</c>,
+///   <c>#</c> at the start of a line means turned off).</para>
 /// </remarks>
 unit IdeApiClientGrids;
 
@@ -21,7 +23,7 @@ uses
   Net.ApiClient.Model;
 
 type
-  /// <summary>편집하는 표. 빈 줄 하나를 늘 끝에 둔다.</summary>
+  /// <summary>The table being edited. One empty row is always kept at the end.</summary>
   TApiRowGrid = class(TGrid)
   strict private
     FOnChanged: TNotifyEvent;
@@ -39,20 +41,20 @@ type
     constructor Create(AOwner: TComponent); override;
     function AddColumn(const ATitle: string; AWidth: Integer; AKind: TEditorKind = ekText;
       AFills: Boolean = False): TGridColumn;
-    /// <summary>표를 채우는 동안 부른다 — 바뀐 것으로 알리지 않는다.</summary>
+    /// <summary>Called while filling the table — not reported as a change.</summary>
     procedure BeginFill(ARows: Integer);
     procedure EndFill;
     procedure Changed;
     property OnChanged: TNotifyEvent read FOnChanged write FOnChanged;
   end;
 
-  /// <summary>이름과 값의 표가 무엇의 것인가.</summary>
+  /// <summary>What the name-value table belongs to.</summary>
   TApiPairsKind = (apkQuery, apkHeaders, apkForm, apkMultipart, apkVariables);
 
-  /// <summary>파일 하나를 고른다(얹는 쪽의 대화상자). 거짓이면 그만둔 것이다.</summary>
+  /// <summary>Picks one file (the dialog is the host's). False means it was cancelled.</summary>
   TApiPickFile = reference to function(out AFileName: string): Boolean;
 
-  /// <summary>이름과 값의 표. <c>AsText</c> 면 같은 것을 글로 편집한다.</summary>
+  /// <summary>Name-value table. With <c>AsText</c>, the same thing is edited as text.</summary>
   TApiPairsEditor = class(TPanel)
   strict private
     type
@@ -90,10 +92,11 @@ type
     procedure SetPairs(const AValue: TApiKeyValues);
   public
     constructor CreateKind(AOwner: TComponent; AKind: TApiPairsKind);
-    /// <summary>줄을 켜고 끄는 칸이 없다 — 환경 파일에는 끈 상태를 적을 자리가 없다.</summary>
+    /// <summary>There is no column to turn a row on and off — an environment file has no place to write the off
+/// state.</summary>
     procedure HideSwitches;
     procedure FocusFirst;
-    /// <summary>줄 수(끝의 빈 줄은 빼고).</summary>
+    /// <summary>Number of rows (excluding the empty row at the end).</summary>
     function Count: Integer;
     property Pairs: TApiKeyValues read GetPairs write SetPairs;
     property AsText: Boolean read FAsText write SetAsText;
@@ -102,7 +105,7 @@ type
     property OnChanged: TNotifyEvent read FOnChanged write FOnChanged;
   end;
 
-  /// <summary>검사 조건의 표.</summary>
+  /// <summary>Table of assertions.</summary>
   TApiChecksGrid = class(TApiRowGrid)
   strict private
     function GetChecks: TApiChecks;
@@ -115,7 +118,7 @@ type
     property Checks: TApiChecks read GetChecks write SetChecks;
   end;
 
-  /// <summary>값 추출의 표.</summary>
+  /// <summary>Table of value extractions.</summary>
   TApiCapturesGrid = class(TApiRowGrid)
   strict private
     function GetCaptures: TApiCaptures;
@@ -128,7 +131,7 @@ type
     property Captures: TApiCaptures read GetCaptures write SetCaptures;
   end;
 
-  /// <summary>보기만 하는 표(쿠키, 변수, 결과).</summary>
+  /// <summary>View-only table (cookies, variables, results).</summary>
   TApiListGrid = class(TGrid)
   strict private
     FMarkColumn: Integer;
@@ -138,7 +141,7 @@ type
     function AddColumn(const ATitle: string; AWidth: Integer; AFills: Boolean = False): TGridColumn;
     procedure SetRows(const ARows: TArray<TArray<string>>);
     procedure AppendRow(const ACells: TArray<string>);
-    /// <summary>통과·실패를 색으로 보이는 열. -1 이면 없음.</summary>
+    /// <summary>Column showing pass and fail with color. -1 if none.</summary>
     property MarkColumn: Integer read FMarkColumn write FMarkColumn;
   end;
 
@@ -146,7 +149,7 @@ function ApiSubjectText(ASubject: TApiCheckSubject): string;
 function ApiTestText(ATest: TApiCheckTest): string;
 function ApiSourceText(ASource: TApiCaptureSource): string;
 
-/// <summary>코드 편집기 하나를 이 화면의 꼴로.</summary>
+/// <summary>One code editor in the style of this screen.</summary>
 function ApiNewEditor(AOwner: TComponent; AParent: TWinControl; const ALanguage: string; AReadOnly: Boolean;
   const AOnChange: TNotifyEvent): TCodeEditor;
 

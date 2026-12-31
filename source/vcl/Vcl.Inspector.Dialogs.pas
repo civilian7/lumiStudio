@@ -1,10 +1,10 @@
 ﻿/// <summary>
-///   오브젝트 인스펙터 부속 다이얼로그 — TStrings 편집기, TGraphic 편집기, TCollection 편집기.
-///   에디터(Vcl.Inspector.Editors)가 이 유닛을 사용한다(방향: Editors → Dialogs). 이 유닛의
-///   interface 는 인스펙터 컨트롤(Vcl.Inspector.pas)이나 에디터를 참조하지 않는다(순환 방지).
-///   컬렉션 다이얼로그는 중첩 인스펙터(TObjectInspector)를 쓰지만 그 참조는 implementation
-///   에만 둔다(interface 에 두면 Editors → Dialogs → Vcl.Inspector → Editors 순환).
-///   모든 폼은 .dfm 없이 코드로 컨트롤을 생성한다(TDialog + CreateNew).
+///   Auxiliary dialogs of the Object Inspector: TStrings editor, TGraphic editor, TCollection editor.
+///   The editors (Vcl.Inspector.Editors) use this unit (direction: Editors → Dialogs). The interface of this unit
+///   does not refer to the inspector control (Vcl.Inspector.pas) or the editors (to avoid cycles).
+///   The collection dialog uses a nested inspector (TObjectInspector), but keeps that reference only in
+///   implementation (in interface it would make the cycle Editors → Dialogs → Vcl.Inspector → Editors).
+///   All forms create controls in code without a form file (TDialog + CreateNew).
 /// </summary>
 unit Vcl.Inspector.Dialogs;
 
@@ -12,7 +12,7 @@ interface
 
 {$REGION 'uses'}
 uses
-  { 맨 앞: 여기의 TPicture·TImage 가 뒤 유닛의 것을 가리지 않는다 }
+  { first: so that TPicture and TImage here do not hide those of later units }
   Vcl.Base.Graphics,
   Vcl.Base.StdCtrls,
   System.SysUtils,
@@ -32,7 +32,7 @@ uses
 {$ENDREGION}
 
 resourcestring
-  { 화면 글자는 언어 자원이다 — 박아 두면 영어로 도는 IDE 에서도 한국어로 나온다(lang 의 Vcl.Inspector.Dialogs.*). }
+  { On-screen text is a language resource: hard-coded, it shows Korean even in an IDE running in English (Vcl.Inspector.Dialogs.* of lang). }
   SInspectorStringsTitle = '문자열 편집';
   SInspectorGraphicTitle = '그래픽 편집';
   SInspectorGraphicLoad = '불러오기';
@@ -48,19 +48,19 @@ resourcestring
   SInspectorTreeAddChild = '하위 추가';
 
 const
-  // 중첩 인스펙터에서 값이 바뀐 뒤(DisplayName 변동 가능) 목록을 다시 그리라는 자가 메시지.
-  // 훅(OnItemSetValue)은 값이 기록되기 "직전" 에 발화하므로 그 자리에서 갱신하면 옛 이름을 읽는다.
+  // Self message telling to redraw the list after a value changes in the nested inspector (DisplayName may change).
+  // The hook (OnItemSetValue) fires "just before" the value is written, so refreshing there would read the old name.
   CM_INSPECTOR_COLLECTION_REFRESH = WM_USER + 731;
 
 type
   /// <summary>
-  ///   확인(mrOk) 직후 대상 객체에 반영하기 직전 호출되는 승인 콜백. False 를 반환하면 반영하지
-  ///   않는다. 에디터가 인스펙터의 veto 훅(OnItemSetValue)을 여기에 연결한다.
+  ///   Approval callback called right after confirm (mrOk), just before applying to the target object. Returning False
+  ///   does not apply. An editor connects the inspector's veto hook (OnItemSetValue) here.
   /// </summary>
   TInspectorApplyCheck = reference to function: Boolean;
 
   /// <summary>
-  ///   TStrings 프로퍼티를 여러 줄 메모로 편집하는 다이얼로그.
+  ///   Dialog that edits a TStrings property in a multi-line memo.
   /// </summary>
   TInspectorStringsDialog = class(TReadyDialog)
   private
@@ -76,32 +76,32 @@ type
     procedure CreateControls; override;
     procedure InitializeNewForm; override;
   public
-    /// <summary>문자열 편집 다이얼로그를 만든다. AStrings 는 참조만 보관한다.</summary>
+    /// <summary>Creates the string edit dialog. Keeps only a reference to AStrings.</summary>
     constructor CreateFor(AStrings: TStrings); reintroduce;
 
     /// <summary>
-    ///   문자열 편집 다이얼로그를 띄웁니다. 현재 내용을 메모에 복사해 편집하고, 확인을 누르면
-    ///   AStrings 에 되돌려 씁니다(Assign). 취소하거나 AStrings 가 nil 이면 아무것도 바꾸지 않습니다.
-    ///   되쓰기 중 예외가 나면(읽기 전용 리스트 등) 로깅 후 False 를 반환합니다 — 예외를 밖으로
-    ///   던지지 않습니다.
+    ///   Shows the string edit dialog. Copies the current content into the memo to edit, and on OK writes it back to
+    ///   AStrings (Assign). Changes nothing if cancelled or AStrings is nil.
+    ///   If an exception occurs while writing back (read-only list etc.), logs it and returns False — exceptions are
+    ///   not thrown out.
     /// </summary>
-    /// <param name="AStrings">편집 대상 문자열 목록(입력·출력)</param>
+    /// <param name="AStrings">String list to edit (in/out)</param>
     /// <param name="ACanApply">
-    ///   되쓰기 직전 승인 콜백(nil 허용). False 를 반환하면 되쓰기를 하지 않고 False 를 반환합니다.
+    ///   Approval callback just before writing back (nil allowed). If it returns False, nothing is written and False is returned.
     /// </param>
-    /// <returns>확인을 눌러 내용이 실제로 반영되면 True</returns>
+    /// <returns>True if OK was pressed and the content was actually applied</returns>
     class function Execute(AStrings: TStrings; const ACanApply: TInspectorApplyCheck = nil): Boolean;
     /// <summary>the text area (for tests)</summary>
     property Memo: TMemo read FMemo;
   end;
 
   /// <summary>
-  ///   TGraphic(TBitmap/TIcon/TPngImage…) 프로퍼티를 미리보기·불러오기·저장·지우기로 편집하는
-  ///   다이얼로그. 편집은 내부 작업 사본(TPicture)에서 이루어지며, 확인을 눌러야 대상에 반영된다.
+  ///   Dialog that edits a TGraphic (TBitmap/TIcon/TPngImage…) property with preview, load, save and clear.
+  ///   Editing happens in an internal working copy (TPicture), and the target is changed only on OK.
   /// </summary>
   /// <remarks>
-  ///   기반 라이브러리의 그림(<c>Vcl.Base.Graphics.TPicture</c> — TImage.Picture, 폼의 MDIBackground)도 같은 창에서
-  ///   편집한다. 그것은 파일 바이트와 파일 이름을 갖는 값이라 작업 사본도 그 클래스다.
+  ///   The base library's picture (<c>Vcl.Base.Graphics.TPicture</c>: TImage.Picture, a form's MDIBackground) is edited
+  ///   in the same window too. It is a value with file bytes and file name, so the working copy is that class too.
   /// </remarks>
   TInspectorGraphicDialog = class(TReadyDialog)
   private
@@ -116,7 +116,7 @@ type
     FPicture: TPicture;
 
     FGraphic: TGraphic;
-    { 기반 라이브러리의 그림을 편집할 때만: 작업 사본과 그 미리보기 }
+    { only when editing the base library's picture: the working copy and its preview }
     FFilePicture: Vcl.Base.Graphics.TPicture;
     FFileView: Vcl.Base.StdCtrls.TImage;
 
@@ -131,35 +131,35 @@ type
     procedure CreateControls; override;
     procedure InitializeNewForm; override;
   public
-    /// <summary>그래픽 편집 다이얼로그를 만든다. AGraphic 은 참조만 보관한다.</summary>
+    /// <summary>Creates the graphic edit dialog. Keeps only a reference to AGraphic.</summary>
     constructor CreateFor(AGraphic: TGraphic); reintroduce; overload;
-    /// <summary>기반 라이브러리의 그림을 편집하는 다이얼로그. APicture 는 작업 사본으로 복사한다.</summary>
+    /// <summary>Dialog that edits the base library's picture. APicture is copied into a working copy.</summary>
     constructor CreateFor(APicture: Vcl.Base.Graphics.TPicture); reintroduce; overload;
     destructor Destroy; override;
 
     /// <summary>
-    ///   그래픽 편집 다이얼로그를 띄웁니다. 현재 이미지를 작업 사본에 복사해 편집하고, 확인을
-    ///   누르면 AGraphic 에 되돌려 씁니다(Assign). 취소하거나 AGraphic 이 nil 이면 아무것도
-    ///   바꾸지 않습니다. 되쓰기 중 예외가 나면(포맷 변환 불가 등) 로깅 후 False 를 반환합니다 —
-    ///   예외를 밖으로 던지지 않습니다.
+    ///   Shows the graphic edit dialog. Copies the current image into the working copy to edit, and on OK writes it back
+    ///   to AGraphic (Assign). Changes nothing if cancelled or AGraphic is nil. If an exception occurs while writing
+    ///   back (unconvertible format etc.), logs it and returns False —
+    ///   exceptions are not thrown out.
     /// </summary>
-    /// <param name="AGraphic">편집 대상 그래픽(입력·출력)</param>
+    /// <param name="AGraphic">Graphic to edit (in/out)</param>
     /// <param name="ACanApply">
-    ///   되쓰기 직전 승인 콜백(nil 허용). False 를 반환하면 되쓰기를 하지 않고 False 를 반환합니다.
+    ///   Approval callback just before writing back (nil allowed). If it returns False, nothing is written and False is returned.
     /// </param>
-    /// <returns>확인을 눌러 이미지가 실제로 반영되면 True</returns>
+    /// <returns>True if OK was pressed and the image was actually applied</returns>
     class function Execute(AGraphic: TGraphic; const ACanApply: TInspectorApplyCheck = nil): Boolean; overload;
-    /// <summary>기반 라이브러리의 그림을 편집한다. 고른 파일의 이름이 함께 남아 폼 파일에 <c>file("...")</c> 로 적힌다.</summary>
+    /// <summary>Edits the base library's picture. The name of the picked file is kept too and written to the form file as <c>file("...")</c>.</summary>
     class function Execute(APicture: Vcl.Base.Graphics.TPicture; const ACanApply: TInspectorApplyCheck = nil): Boolean; overload;
   end;
 
   /// <summary>
-  ///   TCollection 프로퍼티 편집 다이얼로그(Delphi IDE 의 컬렉션 편집기 상당). 좌측 목록에서
-  ///   항목을 고르고 추가/삭제/순서변경하며, 우측의 중첩 오브젝트 인스펙터로 선택된
-  ///   TCollectionItem 의 프로퍼티를 편집한다.
-  ///   주의: 설계: 이 다이얼로그는 컬렉션을 <b>직접(live) 편집</b> 한다 — 항목 클래스가 제각각이라
-  ///   작업 사본을 안전하게 뜰 수 없기 때문이다(Delphi IDE 도 동일). 따라서 "취소" 가 없고
-  ///   "닫기" 만 있으며, 승인(veto) 콜백은 다이얼로그를 열기 <b>전에</b> 한 번만 태운다.
+  ///   TCollection property edit dialog (the counterpart of the Delphi IDE's collection editor). Pick items in the
+  ///   left list to add, delete and reorder, and edit the selected TCollectionItem's properties in the nested Object
+  ///   Inspector on the right.
+  ///   Warning: design: this dialog edits the collection directly (live) — item classes vary, so a safe working
+  ///   copy cannot be made (the Delphi IDE is the same). So there is no "Cancel", only "Close", and the approval
+  ///   (veto) callback runs only once before the dialog opens.
   /// </summary>
   TInspectorCollectionDialog = class(TReadyDialog)
   private
@@ -179,8 +179,8 @@ type
     function  InspectorSetValue(ASender: TObject; AItem: TInspectorItem; var AValue: TValue): Boolean;
     function  SelectedIndex: Integer;
   protected
-    // 파생(트리 노드 편집기)이 목록 대신 다른 보기를 놓고 같은 툴바·인스펙터를 쓴다.
-    FInspector: TComponent;   // 실제 타입은 TObjectInspector — 순환 참조를 피해 TComponent 로 보관
+    // A descendant (tree node editor) puts another view instead of the list and uses the same toolbar and inspector.
+    FInspector: TComponent;   // the actual type is TObjectInspector: kept as TComponent to avoid a circular reference
     FList: TListView;
     FPanelLeft: TPanel;
     FToolAdd: TToolItem;
@@ -194,75 +194,76 @@ type
     procedure CreateControls; override;
     procedure InitializeNewForm; override;
 
-    /// <summary>바뀌었다고 표시하고 OnChange 를 부른다.</summary>
+    /// <summary>Marks as changed and calls OnChange.</summary>
     procedure Changed;
     procedure DoAdd; virtual;
     procedure DoDelete; virtual;
     procedure DoMove(ADelta: Integer); virtual;
-    /// <summary>보기를 항목에 맞춰 다시 채운다.</summary>
+    /// <summary>Refills the view to match the items.</summary>
     procedure RebuildList(ASelectIndex: Integer); virtual;
     procedure UpdateButtons; virtual;
-    /// <summary>툴바를 채운다 — 추가, (<see cref="AddMoreTools"/>), 삭제 | 위로, 아래로.</summary>
+    /// <summary>Fills the toolbar: add, (<see cref="AddMoreTools"/>), delete | up, down.</summary>
     procedure CreateTools; virtual;
-    /// <summary>추가 단추 뒤에 놓을 파생의 단추.</summary>
+    /// <summary>A descendant's buttons placed after the add button.</summary>
     procedure AddMoreTools; virtual;
-    /// <summary>목록의 열. 마지막 열이 남는 폭을 가진다.</summary>
+    /// <summary>Columns of the list. The last column takes the remaining width.</summary>
     procedure CreateColumns; virtual;
-    /// <summary>AIndex 번째 항목의 행을 채운다 — 기본은 번호와 <see cref="ItemText"/>.</summary>
+    /// <summary>Fills the row of the AIndex-th item: by default the number and <see cref="ItemText"/>.</summary>
     procedure FillRow(AIndex: Integer; ARow: TListItem); virtual;
 
-    // 항목 원천 — 기본은 컬렉션. 파생(IDE 의 액션 목록 편집기 등)이 다른 목록을 같은 화면으로 편집하려고 재정의한다.
-    /// <summary>항목 수.</summary>
+    // Item source: the collection by default. Descendants (the IDE's action list editor etc.) override it to edit other lists on the same screen.
+    /// <summary>Number of items.</summary>
     function ItemCount: Integer; virtual;
-    /// <summary>AIndex 번째 항목 — 중첩 인스펙터가 보여 준다.</summary>
+    /// <summary>The AIndex-th item: shown by the nested inspector.</summary>
     function ItemAt(AIndex: Integer): TPersistent; virtual;
-    /// <summary>목록에 보일 글자.</summary>
+    /// <summary>Text shown in the list.</summary>
     function ItemText(AIndex: Integer): string; virtual;
-    /// <summary>새 항목을 끝에 만든다. 돌려주는 값은 그 위치(실패하면 예외).</summary>
+    /// <summary>Creates a new item at the end. The return value is its position (an exception on failure).</summary>
     function AddItem: Integer; virtual;
-    /// <summary>AIndex 번째 항목을 없앤다(중첩 인스펙터는 이미 떼어 놓았다).</summary>
+    /// <summary>Removes the AIndex-th item (the nested inspector has already detached it).</summary>
     procedure DeleteItem(AIndex: Integer); virtual;
-    /// <summary>AIndex 번째 항목을 ANewIndex 로 옮긴다.</summary>
+    /// <summary>Moves the AIndex-th item to ANewIndex.</summary>
     procedure MoveItem(AIndex, ANewIndex: Integer); virtual;
-    /// <summary>항목 추가·삭제·이동이나 값 변경이 있었는가.</summary>
+    /// <summary>Whether there was an item add, delete or move, or a value change.</summary>
     property Modified: Boolean read FModified;
   public
     /// <summary>
-    ///   항목 추가·삭제·이동이나 값 변경이 있을 때마다 — 모달이 아니게(Show) 띄운 호스트(IDE 의 메뉴 디자이너)가
-    ///   바뀔 때마다 설계를 고쳐졌다고 알린다(닫을 때 한 번이 아니라).
+    ///   Each time there is an item add, delete or move, or a value change: a host shown non-modally (Show) (the IDE's
+    ///   menu designer) reports the design as modified on each change (not once at close).
     /// </summary>
     property OnChange: TNotifyEvent read FOnChange write FOnChange;
     property InspectedItem: TObject read FInspectedItem;
     property OnInspectItem: TProc<TObject> read FOnInspectItem write FOnInspectItem;
     procedure RefreshEditedItem;
     /// <summary>
-    ///   새로 여는 컬렉션 다이얼로그마다 중첩 인스펙터(실제 타입 TObjectInspector)를 받아 꾸미는 훅 — 호스트(IDE)가
-    ///   이벤트 칸의 두 번 누르기·편집기를 건다. 항목의 하위 컬렉션을 열 때 생기는 다이얼로그에도 걸린다.
-    ///   주의: 전역이다 — 건 쪽이 다이얼로그를 닫은 뒤 nil 로 되돌린다.
+    ///   Hook that receives and decorates the nested inspector (actual type TObjectInspector) of each newly opened
+    ///   collection dialog — the host (IDE) hooks double-click and editors of event cells. It also applies to dialogs
+    ///   created when opening an item's sub collection.
+    ///   Warning: it is global — whoever set it restores nil after closing the dialog.
     /// </summary>
     class var OnConfigure: TProc<TComponent>;
-    /// <summary>컬렉션 편집 다이얼로그를 만든다. ACollection 은 참조만 보관한다.</summary>
+    /// <summary>Creates the collection edit dialog. Keeps only a reference to ACollection.</summary>
     constructor CreateFor(ACollection: TCollection; AUseEmbeddedInspector: Boolean = True); reintroduce;
-    /// <summary>ACollection 에 맞는 편집 다이얼로그 — 트리 노드는 트리 편집기, 그 밖은 목록 편집기.</summary>
+    /// <summary>The edit dialog fitting ACollection: the tree editor for tree nodes, otherwise the list editor.</summary>
     class function NewFor(ACollection: TCollection; AUseEmbeddedInspector: Boolean = True): TInspectorCollectionDialog;
 
     /// <summary>
-    ///   컬렉션 편집 다이얼로그를 띄웁니다. 편집은 대상 컬렉션에 즉시(live) 반영되므로 취소가
-    ///   없습니다 — 승인 콜백(ACanApply)은 다이얼로그를 열기 전에 한 번 호출하며, 거부되면
-    ///   다이얼로그를 아예 열지 않고 False 를 반환합니다.
-    ///   항목 추가/삭제/순서변경 또는 중첩 인스펙터의 값 변경이 한 번이라도 있었으면 True 를
-    ///   반환합니다(호출자는 이때 인스펙터 트리를 갱신하면 됩니다).
+    ///   Shows the collection edit dialog. Edits apply to the target collection immediately (live), so there is no
+    ///   cancel — the approval callback (ACanApply) is called once before opening the dialog, and if refused the dialog
+    ///   is not opened at all and False is returned.
+    ///   Returns True if there was at least one item add, delete or reorder, or a value change in the nested inspector
+    ///   (the caller then refreshes the inspector tree).
     /// </summary>
-    /// <param name="ACollection">편집 대상 컬렉션(입력·출력). nil 이면 아무 일도 하지 않습니다.</param>
-    /// <param name="ACanApply">열기 전 승인 콜백(nil 허용). False 를 반환하면 열지 않습니다.</param>
-    /// <returns>편집으로 컬렉션이 실제로 바뀌었으면 True</returns>
+    /// <param name="ACollection">Collection to edit (in/out). Does nothing if nil.</param>
+    /// <param name="ACanApply">Approval callback before opening (nil allowed). If it returns False, it is not opened.</param>
+    /// <returns>True if editing actually changed the collection</returns>
     class function Execute(ACollection: TCollection; const ACanApply: TInspectorApplyCheck = nil): Boolean;
   end;
 
   /// <summary>
-  ///   트리 노드(TTreeNodes) 편집기 — Delphi 의 TreeView Items Editor 상당. 왼쪽에 트리를 그대로 보여 주고
-  ///   추가·하위 추가·삭제·위아래 이동, 끌어서 순서와 부모 바꾸기, F2 로 글자 고치기를 하며, 오른쪽 인스펙터가
-  ///   고른 노드를 편집한다. 컬렉션 편집기처럼 대상에 바로 반영한다.
+  ///   Tree node (TTreeNodes) editor: the counterpart of Delphi's TreeView Items Editor. Shows the tree as is on the
+  ///   left, with add, add child, delete, move up and down, drag to change order and parent, and F2 to edit text; the
+  ///   inspector on the right edits the selected node. Like the collection editor, it applies to the target directly.
   /// </summary>
   TInspectorTreeNodesDialog = class(TInspectorCollectionDialog)
   private
@@ -286,13 +287,13 @@ type
     procedure RebuildList(ASelectIndex: Integer); override;
     procedure UpdateButtons; override;
   public
-    /// <summary>고른 노드 아래에 노드를 만든다(고른 것이 없으면 최상위).</summary>
+    /// <summary>Creates a node under the selected node (top level if none selected).</summary>
     procedure AddChild;
-    /// <summary>ANode(대상 트리의 노드)를 고른다.</summary>
+    /// <summary>Selects ANode (a node of the target tree).</summary>
     procedure Choose(ANode: TTreeNode);
-    /// <summary>화면의 트리 — 그 노드의 Data 가 대상 노드다.</summary>
+    /// <summary>The tree on screen: a node's Data is the target node.</summary>
     property Tree: TTreeView read FTree;
-    /// <summary>지금 고른 대상 노드(없으면 nil).</summary>
+    /// <summary>The target node selected now (nil if none).</summary>
     property Current: TTreeNode read FCurrent;
   end;
 

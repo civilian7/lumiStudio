@@ -3,7 +3,7 @@ unit Winapi.DataRT;
 { the platform's mode, written here: the RTL's units (in their own modes) are built with these units }
 {$mode unleashed}
 
-{ The part of Delphi's Winapi.DataRT that SC uses,:
+{ The part of Delphi's Winapi.DataRT that the platform uses:
   Windows.Data.Xml.Dom's document, declared up to the methods SC calls. }
 
 interface

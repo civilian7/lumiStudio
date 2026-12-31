@@ -1,4 +1,5 @@
-﻿/// <summary>인터랙션 순수 계산 — 줌/팬에 따른 축 range 변환. UI 비의존(단위 테스트 가능).</summary>
+﻿/// <summary>Pure interaction computation: transforms axis ranges for zoom and pan. Independent of UI (unit
+/// testable).</summary>
 unit Charting.Interaction;
 
 interface
@@ -9,30 +10,32 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>축 도메인 범위 [Min, Max].</summary>
+  /// <summary>Axis domain range [Min, Max].</summary>
   TChartRange = record
     Min: Double;
     Max: Double;
   end;
 
-  /// <summary>도메인→픽셀 변환 사전계산 — 핫루프(호버/강조/드래그 탐색)가 트레이스당 1회
-  /// 구성해 포인트 루프의 축 선택 분기·Log10 재계산을 제거한다. 로그축의 비양수 값은
-  /// NaN 반환 — 렌더(TChartLogScale.Map)와 동일 의미로, 그려지지 않은 점은 히트 대상이 아니다.</summary>
+  /// <summary>Precomputed domain→pixel transform: the hot loops (hover, highlight, drag search) build it once per
+  /// trace to remove the axis selection branch and Log10 recomputation from the point loop. Non-positive values on a
+  /// log axis return NaN: the same meaning as rendering (TChartLogScale.Map), so points not drawn are not hit
+  /// targets.</summary>
   TChartAxisXform = record
     IsLog: Boolean;
-    /// <summary>선형이면 도메인의 Min, 로그면 Log10(Min).</summary>
+    /// <summary>The domain Min if linear, Log10(Min) if log.</summary>
     Base: Double;
-    /// <summary>1/스팬(로그는 로그 스팬). 퇴화 도메인이면 0.</summary>
+    /// <summary>1/span (log span for log). 0 for a degenerate domain.</summary>
     InvSpan: Double;
     PxBase: Single;
-    /// <summary>Y 축은 음수다(아래에서 위로).</summary>
+    /// <summary>Negative for the Y axis (bottom to top).</summary>
     PxSpan: Single;
     function Apply(AValue: Double): Single;
   end;
 
-  /// <summary>한 트레이스의 점들에서 커서에 가까운 것을 찾는다. 점을 묶음으로 나눠 묶음마다 차지하는 범위를
-  /// 기억하고 커서에서 먼 묶음은 건너뛴다 — 모든 점을 훑은 것과 결과가 같다.</summary>
-  /// <remarks>범위는 만들 때의 값이다. 그림을 다시 그릴 때마다 새로 만들 것.</remarks>
+  /// <summary>Finds what is close to the cursor among the points of one trace. The points are split into groups, the
+  /// range each group occupies is remembered, and groups far from the cursor are skipped: the result is the same as
+  /// scanning all points.</summary>
+  /// <remarks>The range is the value at creation. Create a new one every time the picture is redrawn.</remarks>
   TChartHitIndex = class
   private type
     TBlock = record
@@ -51,49 +54,52 @@ type
     FX: TArray<Double>;
     FY: TArray<Double>;
     FCount: Integer;
-    { 이어진 점들. 다음 묶음의 첫 점까지의 선도 범위에 든다 }
+    { connected points. The line up to the first point of the next group is also within the range }
     FBlocks: TArray<TBlock>;
-    { 흩어진 점들이면 격자의 칸들. First..Last 는 FOrder 의 자리다 }
+    { for scattered points, the cells of a grid. First..Last are positions in FOrder }
     FCells: TArray<TBlock>;
     FOrder: TArray<Integer>;
     procedure BuildCells;
     class function Reaches(const AXform: TChartAxisXform; AMin, AMax: Double; AAt, AFar: Single): Boolean; static;
   public
     constructor Create(const AX, AY: TArray<Double>);
-    /// <summary>이 배열들로 만든 것인가.</summary>
+    /// <summary>Whether it was built from these arrays.</summary>
     function IsOf(const AX, AY: TArray<Double>): Boolean;
-    /// <summary>커서에 가장 가까운 점. 제곱 거리가 ABest 이하일 때만 찾은 것이고, 그때 ABest 를 줄인다.</summary>
-    /// <returns>점의 번호(같은 거리면 뒤의 것), 없으면 -1.</returns>
+    /// <summary>The point closest to the cursor. It is found only when the squared distance is ABest or less, and ABest
+/// is then reduced.</summary>
+    /// <returns>Number of the point (the later one on equal distance), -1 if none.</returns>
     function FindPoint(const AXform, AYform: TChartAxisXform; APx, APy: Single; var ABest: Single): Integer;
-    /// <summary>커서에 가장 가까운, 이웃한 두 점을 잇는 선. 규칙은 FindPoint 와 같다.</summary>
-    /// <returns>선의 첫 점의 번호, 없으면 -1.</returns>
+    /// <summary>The line joining two neighboring points that is closest to the cursor. The rules are the same as
+/// FindPoint.</summary>
+    /// <returns>Number of the line's first point, -1 if none.</returns>
     function FindSegment(const AXform, AYform: TChartAxisXform; APx, APy: Single; var ABest: Single): Integer;
-    /// <summary>가로로 가장 가까운 점. 거리가 ABest 보다 작을 때만 찾은 것이다.</summary>
-    /// <returns>점의 번호(같은 거리면 앞의 것), 없으면 -1.</returns>
+    /// <summary>The point closest horizontally. It is found only when the distance is less than ABest.</summary>
+    /// <returns>Number of the point (the earlier one on equal distance), -1 if none.</returns>
     function FindColumn(const AXform: TChartAxisXform; APx: Single; var ABest: Single): Integer;
   end;
 
-/// <summary>[AMin, AMax] 범위 레코드 생성.</summary>
+/// <summary>Creates a [AMin, AMax] range record.</summary>
 function MakeChartRange(AMin, AMax: Double): TChartRange;
-/// <summary>피벗(도메인 값) 고정 줌. AFactor&lt;1 확대(범위 축소), &gt;1 축소.</summary>
+/// <summary>Zoom with a fixed pivot (domain value). AFactor&lt;1 zooms in (narrows the range), &gt;1 zooms
+/// out.</summary>
 function ZoomRange(const ARange: TChartRange; APivot, AFactor: Double): TChartRange;
-/// <summary>도메인 단위 평행이동(팬).</summary>
+/// <summary>Translation in domain units (pan).</summary>
 function PanRange(const ARange: TChartRange; ADelta: Double): TChartRange;
 /// <summary>
-///   (AMx, AMy)에 픽셀상 가장 가까운 점 인덱스. AMaxDist 픽셀 이내가 없으면 -1.
-///   APxs/APys 는 점들의 픽셀 좌표 (NaN 은 건너뜀).
+///   Index of the point closest in pixels to (AMx, AMy). -1 if none is within AMaxDist pixels.
+///   APxs/APys are the pixel coordinates of the points (NaN skipped).
 /// </summary>
 function NearestPoint(const APxs, APys: TArray<Single>; AMx, AMy, AMaxDist: Single): Integer;
 
-// ───── 3D 궤도 카메라 (순수) ─────
-/// <summary>방위각에 델타(rad)를 더한다.</summary>
+// ───── 3D orbit camera (pure) ─────
+/// <summary>Adds a delta (rad) to the azimuth.</summary>
 function OrbitAzimuth(ACurrent, ADelta: Single): Single;
-/// <summary>고도각에 델타(rad)를 더하되 ±89°로 클램프(짐벌락 회피).</summary>
+/// <summary>Adds a delta (rad) to the elevation, clamped to ±89° (avoids gimbal lock).</summary>
 function OrbitElevation(ACurrent, ADelta: Single): Single;
-/// <summary>카메라 거리에 배율을 곱하되 [0.2, 50] 으로 클램프(휠 줌).</summary>
+/// <summary>Multiplies the camera distance by a factor, clamped to [0.2, 50] (wheel zoom).</summary>
 function DollyDistance(ACurrent, AFactor: Single): Single;
-/// <summary>화면 드래그(ADx,ADy 픽셀)로 카메라 target 을 화면 right/up 평면에서 평행이동.
-/// AScale 은 픽셀→월드 환산(보통 거리/뷰높이). 새 target 을 반환.</summary>
+/// <summary>Translates the camera target in the screen right/up plane by a screen drag (ADx,ADy pixels).
+/// AScale is the pixel→world conversion (usually distance/view height). Returns the new target.</summary>
 function PanTarget(const ATarget: TChartVec3; AAzimuth, AElevation, ADx, ADy, AScale: Single): TChartVec3;
 
 implementation

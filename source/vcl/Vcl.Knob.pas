@@ -1,11 +1,11 @@
 ﻿/// <summary>
-///   D2D 회전 노브 — 슬라이더와 같은 값 어휘를 원형 다이얼로 표현하는 입력 컨트롤.
+///   D2D rotary knob: an input control expressing the same value vocabulary as a slider as a circular dial.
 /// </summary>
 /// <remarks>
-///   값·이벤트는 <c>TSlider</c>(<c>Vcl.RangeControls</c>)와 같다 — <c>Min</c>/<c>Max</c>/
-///   <c>Position</c>(Integer) · <c>OnChange</c> · 화살표는 범위의 1/20.
-///   <para>계기판 <c>TGauge</c>(<c>Vcl.Gauge</c>)와 각도 어휘(<c>StartAngle</c>·
-///   <c>SweepAngle</c>)는 겹치지만 그쪽은 <b>읽기 전용 표시기</b>다 — 파생하지 않는다.</para>
+///   Values and events are the same as <c>TSlider</c> (<c>Vcl.RangeControls</c>): <c>Min</c>/<c>Max</c>/
+///   <c>Position</c> (Integer), <c>OnChange</c>, and arrows step 1/20 of the range.
+///   <para>The angle vocabulary (<c>StartAngle</c>, <c>SweepAngle</c>) overlaps with the dashboard <c>TGauge</c>
+///   (<c>Vcl.Gauge</c>), but that one is a read-only indicator — no derivation from it.</para>
 /// </remarks>
 unit Vcl.Knob;
 
@@ -27,69 +27,69 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>노브 몸통 모양.</summary>
+  /// <summary>Knob body shape.</summary>
   TKnobStyle = (
-    /// <summary>단색 원판 + 얇은 테두리(기본). 다른 SC 컨트롤과 같은 톤.</summary>
+    /// <summary>Flat disc + thin border (default). Same tone as other platform controls.</summary>
     kstFlat,
-    /// <summary>위→아래 그라디언트와 명암 테두리로 입체감을 낸 손잡이.</summary>
+    /// <summary>Handle with a sense of depth from a top→bottom gradient and a shaded border.</summary>
     kstMetallic,
-    /// <summary>몸통 없이 굵은 링만. 가운데를 값·아이콘에 내준다.</summary>
+    /// <summary>Only a thick ring without a body. The center is given to the value or icon.</summary>
     kstRing,
-    /// <summary>테두리 선 하나. 채우지 않는다.</summary>
+    /// <summary>A single border line. Not filled.</summary>
     kstMinimal
   );
 
-  /// <summary>지시자(값을 가리키는 표식) 모양.</summary>
+  /// <summary>Indicator (mark pointing to the value) shape.</summary>
   TKnobIndicator = (
-    /// <summary>둥근 막대(기본).</summary>
+    /// <summary>Rounded bar (default).</summary>
     kinCapsule,
-    /// <summary>가는 직선.</summary>
+    /// <summary>Thin straight line.</summary>
     kinLine,
-    /// <summary>가장자리 점.</summary>
+    /// <summary>Dot near the edge.</summary>
     kinDot,
-    /// <summary>바깥을 가리키는 삼각 마커.</summary>
+    /// <summary>Triangle marker pointing outward.</summary>
     kinTriangle,
-    /// <summary>표식 없음 — 값 호(<c>ShowArc</c>)만으로 나타낼 때.</summary>
+    /// <summary>No mark: for showing with the value arc (<c>ShowArc</c>) only.</summary>
     kinNone
   );
 
-  /// <summary>값 호가 어디에서부터 차오르는지.</summary>
+  /// <summary>Where the value arc fills from.</summary>
   TKnobArcOrigin = (
-    /// <summary><c>Min</c> 에서 현재값까지(기본).</summary>
+    /// <summary>From <c>Min</c> to the current value (default).</summary>
     kaoMin,
     /// <summary>
-    ///   범위 <b>한가운데</b>에서 현재값까지 — 좌우로 뻗는다.
+    ///   From the middle of the range to the current value: stretches left or right.
     /// </summary>
-    /// <remarks>팬·밸런스·트림처럼 0 을 중심으로 ±를 다루는 값에 쓴다.</remarks>
+    /// <remarks>Used for values treating ± around 0, such as pan, balance and trim.</remarks>
     kaoCenter
   );
 
-  /// <summary>노브 둘레 글자(제목·현재값)의 자리.</summary>
+  /// <summary>Place of the text around the knob (title, current value).</summary>
   /// <remarks>
-  ///   주의: <c>TSliderCaptionPos</c>/<c>TSliderValuePos</c> 를 쓰지 않는다 — 그쪽 값은
-  ///   <c>scpLeft</c>·<c>svpThumb</c>·<c>svpDrag</c> 처럼 <b>직선 트랙과 썸</b>을 전제한
-  ///   낱말이라 원형 노브에 대응이 없다. 억지로 물리면 이름과 동작이 어긋난다.
+  ///   Warning: <c>TSliderCaptionPos</c>/<c>TSliderValuePos</c> are not used — their values are words such as
+  ///   <c>scpLeft</c>, <c>svpThumb</c>, <c>svpDrag</c> that assume a straight track and thumb, with no
+  ///   counterpart on a round knob. Forcing them would make name and behavior disagree.
   /// </remarks>
   TKnobTextPos = (
-    /// <summary>표시하지 않는다.</summary>
+    /// <summary>Not shown.</summary>
     ktpNone,
-    /// <summary>노브 위쪽 줄.</summary>
+    /// <summary>Line above the knob.</summary>
     ktpTop,
-    /// <summary>노브 아래쪽 줄.</summary>
+    /// <summary>Line below the knob.</summary>
     ktpBottom,
-    /// <summary>노브 한가운데.</summary>
+    /// <summary>Center of the knob.</summary>
     ktpCenter
   );
 
   /// <summary>
-  ///   D2D 회전 노브. 슬라이더와 같은 값을 다이얼로 다룹니다.
+  ///   D2D rotary knob. Handles the same values as a slider with a dial.
   /// </summary>
   /// <remarks>
-  ///   주의: <b>회전 끌기에는 사각지대가 있다.</b> <c>SweepAngle</c> 이 360 미만이면 바닥에
-  ///   값이 없는 구간이 남는다 — 끌다가 그 위를 지나면 <c>Min</c> 과 <c>Max</c> 사이를
-  ///   순간이동한다. 그래서 <b>끌기 중 한 번에 범위의 절반을 넘는 이동은 버린다</b>.
-  ///   마우스가 빈 구간을 가로질러도 값은 끝에 붙어 있는다.
-  ///   <para><c>Shift</c> 를 누른 채 끌면 각도 변화의 1/5 만 반영해 미세 조정이 된다.</para>
+  ///   Warning: rotary dragging has a dead zone. If <c>SweepAngle</c> is under 360 there is a section without
+  ///   value at the bottom — passing over it while dragging would jump between <c>Min</c> and <c>Max</c>. So a move
+  ///   of more than half the range at once during a drag is discarded. Even if the mouse crosses the empty section
+  ///   the value stays stuck at the end.
+  ///   <para>Dragging with <c>Shift</c> held reflects only 1/5 of the angle change for fine adjustment.</para>
   /// </remarks>
   [ComponentPlatforms(pfidWindows)]
   TKnob = class(TCustomControl, IAccessibleControl)
@@ -102,13 +102,13 @@ type
     FDefaultPosition: Integer;
     FDragging: Boolean;
 
-    /// <summary>마우스가 위에 있는지. 호버 표시에만 쓴다.</summary>
+    /// <summary>Whether the mouse is over it. Used only for hover display.</summary>
     FHovering: Boolean;
 
-    { 주의: 끌기 중의 <b>반올림하지 않은</b> 값. Position 만 들고 있으면 Shift 미세 조정에서
-      1 미만의 이동이 매번 반올림에 먹혀 영영 움직이지 않는다. }
+    { Warning: the unrounded value during a drag. Holding only Position, moves under 1 in Shift fine adjustment would
+      be eaten by rounding every time and never move. }
     FDragValue: Single;
-    { 직전 마우스 위치가 가리킨 값 — 끌기의 변화량은 값이 아니라 커서가 움직인 만큼이다. }
+    { The value the previous mouse position pointed to: the drag change is how far the cursor moved, not the value. }
     FDragCursor: Single;
     FIndicator: TKnobIndicator;
     FIndicatorColor: TColor;
@@ -141,9 +141,9 @@ type
 
     procedure CMMouseEnter(var AMsg: TMessage); message CM_MOUSEENTER;
     procedure CMMouseLeave(var AMsg: TMessage); message CM_MOUSELEAVE;
-    /// <summary><paramref name="APos"/> 가 가리키는 각도(도). 0도=3시, 시계 방향 양수.</summary>
+    /// <summary>Angle (degrees) pointed to by <paramref name="APos"/>. 0 degrees = 3 o'clock, clockwise positive.</summary>
     function  AngleFor(APos: Integer): Single;
-    /// <summary>노브 몸통이 놓일 정사각 영역과 눈금·호를 뺀 몸통 반지름을 계산한다.</summary>
+    /// <summary>Computes the square area the knob body goes in and the body radius excluding ticks and arc.</summary>
     procedure CalcGeometry(const ARect: TRect; out ACenter: TPoint; out ABodyR, AArcR, ATickR: Integer);
     procedure DrawArcValue(const ACenter: TPoint; AR: Integer; AColor: TColor);
     procedure CMTextChanged(var AMsg: TMessage); message CM_TEXTCHANGED;
@@ -151,14 +151,14 @@ type
     procedure DrawEndCaptions(const ACenter: TPoint; AR: Integer; AColor: TColor);
     procedure DrawIndicator(const ACenter: TPoint; AR: Integer; AColor: TColor);
     procedure DrawTicks(const ACenter: TPoint; AR: Integer; ATick, ALabelColor: TColor);
-    /// <summary>커서 위치를 0..1 진행률로 바꾼다. 사각지대는 가까운 끝으로 잘라 준다.</summary>
+    /// <summary>Converts the cursor position into 0..1 progress. The dead zone is cut to the nearer end.</summary>
     function  FractionFromPoint(AX, AY: Integer; const ACenter: TPoint): Single;
-    /// <summary>키보드·휠의 한 걸음 — 슬라이더와 같이 범위의 1/20.</summary>
+    /// <summary>One step of keyboard or wheel: 1/20 of the range, as with a slider.</summary>
     function  KeyStep: Integer;
-    /// <summary>눈금이 나뉘는 총 칸 수(주 눈금 × (보조+1)).</summary>
+    /// <summary>Total number of divisions of the ticks (major ticks × (minor+1)).</summary>
     function  TickSteps: Integer;
     procedure ResolveColors(out AKnob, ABorder, AIndicator, AArc, ATick, ATickLabel, AText: TColor);
-    /// <summary><c>SnapToTicks</c> 가 켜져 있으면 가장 가까운 눈금 값으로 옮긴다.</summary>
+    /// <summary>If <c>SnapToTicks</c> is on, moves to the nearest tick value.</summary>
     function  SnapValue(AValue: Single): Single;
     function  ValueText: string;
     procedure SetArcColor(AValue: TColor);
@@ -195,11 +195,11 @@ type
     procedure DblClick; override;
     function  DoMouseWheel(AShift: TShiftState; AWheelDelta: Integer; AMousePos: TPoint): Boolean; override;
     procedure KeyDown(var Key: Word; Shift: TShiftState); override;
-    /// <summary>.dfm 로드가 끝난 뒤 Min/Max/Position 을 한 번에 맞춘다.</summary>
+    /// <summary>Adjusts Min/Max/Position at once after the form file loading finishes.</summary>
     /// <remarks>
-    ///   주의: <b>로드 중에는 서로 자르지 않는다.</b> 세터가 곧바로 클램프하면 스트리밍
-    ///   순서에 값이 좌우된다 — 생성자 기본이 0..100 인데 <c>Max=300</c> 이 <c>Min=200</c>
-    ///   보다 먼저 오느냐 나중에 오느냐로 한쪽이 조용히 눌린다.
+    ///   Warning: they do not clamp each other during loading. If setters clamped right away, values would
+    ///   depend on streaming order — the constructor default is 0..100, so whether <c>Max=300</c> comes before or
+    ///   after <c>Min=200</c> would silently squash one side.
     /// </remarks>
     procedure Loaded; override;
     procedure MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
@@ -209,20 +209,20 @@ type
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
     procedure ThemeChanged; override;
     function  WantKeyDlgCode: Word; override;
-    /// <summary><see cref="OnChange"/> 를 발화한다.</summary>
+    /// <summary>Fires <see cref="OnChange"/>.</summary>
     procedure DoChange; virtual;
   public
     constructor Create(AOwner: TComponent); override;
 
-    /// <summary><c>AddControl&lt;T&gt;</c> 가 넘긴 글자를 <b>자체 캡션</b>에 넣습니다.</summary>
-    /// <param name="AValue">표시할 글자(노브 제목).</param>
-    /// <returns>항상 True.</returns>
+    /// <summary>Puts the text passed by <c>AddControl&lt;T&gt;</c> into its own caption.</summary>
+    /// <param name="AValue">Text to show (knob title).</param>
+    /// <returns>Always True.</returns>
     /// <remarks>
-    ///   주의: 조상 <c>TCustomControl</c> 은 글자를 받지 않는다고 답한다 — 재정의하지 않으면
-    ///   <c>AddControl</c> 이 「글자를 받지 않는다」며 <c>EControlError</c> 를 낸다.
+    ///   Warning: the ancestor <c>TCustomControl</c> answers that it does not take text — without overriding,
+    ///   <c>AddControl</c> raises <c>EControlError</c> saying it "does not take text".
     /// </remarks>
     function  SetDisplayText(const AValue: string): Boolean; override;
-    // IAccessibleControl — 슬라이더와 같이 RangeValue + Value 두 패턴을 <b>읽기/쓰기</b>로 연다.
+    // IAccessibleControl: like a slider, exposes the two patterns RangeValue + Value for read/write.
     function  UIARole: TUIARole;
     function  UIAName: string;
     function  UIAValue: string;
@@ -245,135 +245,135 @@ type
     function  UIAExpanded: Boolean;
     procedure UIAExpandSelf(const AExpand: Boolean);
   published
-    { ---- 값 ---- }
+    { ---- Value ---- }
 
-    { 주의: 선언 순서 = .dfm 스트리밍 순서다. 범위를 넓히는 쪽(Max)을 앞에 둔다. }
-    /// <summary>회전 끝(오른쪽 끝)으로 볼 값.</summary>
+    { Warning: declaration order = form file streaming order. The side widening the range (Max) goes first. }
+    /// <summary>Value to regard as the end of rotation (right end).</summary>
     property Max: Integer read FMax write SetMax default 100;
-    /// <summary>회전 시작(왼쪽 끝)으로 볼 값.</summary>
+    /// <summary>Value to regard as the start of rotation (left end).</summary>
     property Min: Integer read FMin write SetMin default 0;
-    /// <summary>현재 값. <see cref="Min"/>~<see cref="Max"/> 범위로 보정해 담습니다.</summary>
+    /// <summary>Current value. Stored corrected into the <see cref="Min"/>..<see cref="Max"/> range.</summary>
     property Position: Integer read FPosition write SetPosition default 0;
     /// <summary>
-    ///   눈금에 달라붙게 할지. 켜면 끄는 동안 값이 <b>가장 가까운 눈금</b>으로 옮겨집니다.
+    ///   Whether to snap to ticks. When on, the value moves to the nearest tick while dragging.
     /// </summary>
     /// <remarks>
-    ///   주의: 기준은 주 눈금이 아니라 <b>보조 눈금까지 포함한 전체 칸</b>이다
-    ///   (<see cref="TickCount"/> × (<see cref="SubTickCount"/> + 1)). 눈에 보이는 눈금과
-    ///   붙는 자리가 달라지지 않게 하기 위한 것이다.
+    ///   Warning: the basis is not the major ticks but all divisions including minor ticks
+    ///   (<see cref="TickCount"/> × (<see cref="SubTickCount"/> + 1)), so that the visible ticks and the snap places
+    ///   do not differ.
     /// </remarks>
     property SnapToTicks: Boolean read FSnapToTicks write SetSnapToTicks default False;
-    /// <summary>더블클릭으로 <see cref="DefaultPosition"/> 에 되돌릴지. 기본 False.</summary>
+    /// <summary>Whether double-click returns to <see cref="DefaultPosition"/>. Default False.</summary>
     property ResetOnDblClick: Boolean read FResetOnDblClick write FResetOnDblClick default False;
-    /// <summary>더블클릭으로 되돌아갈 값. <see cref="ResetOnDblClick"/> 이 켜져 있을 때만 쓰입니다.</summary>
+    /// <summary>Value returned to by double-click. Used only when <see cref="ResetOnDblClick"/> is on.</summary>
     property DefaultPosition: Integer read FDefaultPosition write FDefaultPosition default 0;
 
-    { ---- 각도 ---- }
+    { ---- Angle ---- }
 
     /// <summary>
-    ///   <see cref="Min"/> 이 놓이는 각도(도). 0도가 3시, 시계 방향이 양수입니다.
-    ///   기본 135(7시 반).
+    ///   Angle (degrees) where <see cref="Min"/> sits. 0 degrees is 3 o'clock, clockwise is positive.
+    ///   Default 135 (half past seven).
     /// </summary>
     property StartAngle: Integer read FStartAngle write SetStartAngle default 135;
     /// <summary>
-    ///   <see cref="Min"/> 에서 <see cref="Max"/> 까지 도는 각도(도). 기본 270.
+    ///   Angle (degrees) swept from <see cref="Min"/> to <see cref="Max"/>. Default 270.
     /// </summary>
     /// <remarks>
-    ///   주의: <b>360 으로 두면 사각지대가 사라진다</b> — 값이 없는 구간이 없어져 회전 끌기가
-    ///   어느 방향으로도 끊기지 않는다. 대신 시작과 끝이 같은 자리라 눈으로 구별되지 않으니
-    ///   눈금이나 값 호를 함께 켠다.
+    ///   Warning: at 360 the dead zone disappears — there is no section without value, so rotary dragging is not
+    ///   cut in either direction. But start and end are the same place and cannot be told apart by eye, so turn on
+    ///   ticks or the value arc too.
     /// </remarks>
     property SweepAngle: Integer read FSweepAngle write SetSweepAngle default 270;
 
-    { ---- 몸통·지시자 ---- }
+    { ---- Body, indicator ---- }
 
-    /// <summary>노브 몸통 모양.</summary>
+    /// <summary>Knob body shape.</summary>
     property KnobStyle: TKnobStyle read FKnobStyle write SetKnobStyle default kstFlat;
     /// <summary>
-    ///   몸통 색. <c>clNone</c>(기본)이면 스타일/테마를 따릅니다.
+    ///   Body color. With <c>clNone</c> (default), follows the style/theme.
     /// </summary>
     /// <remarks>
-    ///   <c>kstMetallic</c> 에서는 이 색이 <b>가운데 톤</b>이 되어 위는 밝게 아래는 어둡게
-    ///   번진다. <c>kstRing</c> 에서는 링 자체의 색이다.
+    ///   In <c>kstMetallic</c> this color becomes the middle tone, fading brighter above and darker below. In
+    ///   <c>kstRing</c> it is the color of the ring itself.
     /// </remarks>
     property KnobColor: TColor read FKnobColor write SetKnobColor default clNone;
-    /// <summary>테두리 색. <c>clNone</c>(기본)이면 스타일/테마를 따릅니다.</summary>
+    /// <summary>Border color. With <c>clNone</c> (default), follows the style/theme.</summary>
     property BorderColor: TColor read FBorderColor write SetBorderColor default clNone;
-    /// <summary>지시자 모양.</summary>
+    /// <summary>Indicator shape.</summary>
     property Indicator: TKnobIndicator read FIndicator write SetIndicator default kinCapsule;
-    /// <summary>지시자 색. <c>clNone</c>(기본)이면 테마의 강조색을 씁니다.</summary>
+    /// <summary>Indicator color. With <c>clNone</c> (default), the theme's accent color is used.</summary>
     property IndicatorColor: TColor read FIndicatorColor write SetIndicatorColor default clNone;
-    /// <summary>지시자가 몸통 반지름의 몇 %까지 뻗는지(10~100). 기본 74.</summary>
+    /// <summary>What percent of the body radius the indicator reaches (10-100). Default 74.</summary>
     property IndicatorLength: Integer read FIndicatorLength write SetIndicatorLength default 74;
-    /// <summary>지시자 두께(96DPI 기준 px). 기본 6.</summary>
+    /// <summary>Indicator thickness (px at 96 DPI). Default 6.</summary>
     property IndicatorWidth: Integer read FIndicatorWidth write SetIndicatorWidth default 6;
 
-    { ---- 값 호 ---- }
+    { ---- Value arc ---- }
 
-    /// <summary>몸통 바깥에 현재값만큼 차오르는 호를 그릴지. 기본 False.</summary>
+    /// <summary>Whether to draw an arc outside the body filled up to the current value. Default False.</summary>
     property ShowArc: Boolean read FShowArc write SetShowArc default False;
-    /// <summary>값 호 색. <c>clNone</c>(기본)이면 테마의 강조색을 씁니다.</summary>
+    /// <summary>Value arc color. With <c>clNone</c> (default), the theme's accent color is used.</summary>
     property ArcColor: TColor read FArcColor write SetArcColor default clNone;
-    /// <summary>값 호 두께(96DPI 기준 px). 기본 4.</summary>
+    /// <summary>Value arc thickness (px at 96 DPI). Default 4.</summary>
     property ArcThickness: Integer read FArcThickness write SetArcThickness default 4;
-    /// <summary>값 호가 어디에서부터 차오르는지.</summary>
+    /// <summary>Where the value arc fills from.</summary>
     property ArcOrigin: TKnobArcOrigin read FArcOrigin write SetArcOrigin default kaoMin;
 
-    { ---- 눈금 ---- }
+    { ---- Ticks ---- }
 
-    /// <summary>둘레에 눈금을 그릴지. 기본 True.</summary>
+    /// <summary>Whether to draw ticks around it. Default True.</summary>
     property ShowTicks: Boolean read FShowTicks write SetShowTicks default True;
-    /// <summary>주 눈금이 나누는 칸 수. 눈금 자체는 <c>TickCount + 1</c> 개입니다. 기본 10.</summary>
+    /// <summary>Number of divisions the major ticks make. There are <c>TickCount + 1</c> ticks. Default 10.</summary>
     property TickCount: Integer read FTickCount write SetTickCount default 10;
-    /// <summary>주 눈금 사이에 넣을 보조 눈금 수. 기본 0.</summary>
+    /// <summary>Number of minor ticks between major ticks. Default 0.</summary>
     property SubTickCount: Integer read FSubTickCount write SetSubTickCount default 0;
-    /// <summary>주 눈금 길이(96DPI 기준 px). 보조 눈금은 이 절반입니다. 기본 6.</summary>
+    /// <summary>Major tick length (px at 96 DPI). Minor ticks are half this. Default 6.</summary>
     property TickLength: Integer read FTickLength write SetTickLength default 6;
-    /// <summary>눈금 색. <c>clNone</c>(기본)이면 테마를 따릅니다.</summary>
+    /// <summary>Tick color. With <c>clNone</c> (default), follows the theme.</summary>
     property TickColor: TColor read FTickColor write SetTickColor default clNone;
-    /// <summary>주 눈금 옆에 값을 적을지. 기본 False.</summary>
+    /// <summary>Whether to write values next to major ticks. Default False.</summary>
     property ShowTickLabels: Boolean read FShowTickLabels write SetShowTickLabels default False;
-    /// <summary>눈금 값 서식. 비우면 정수 그대로 적습니다.</summary>
+    /// <summary>Tick value format. If empty, writes the integer as is.</summary>
     property TickLabelFormat: string read FTickLabelFormat write SetTickLabelFormat;
 
-    { ---- 글자 ---- }
+    { ---- Text ---- }
 
-    /// <summary>제목. 비어 있으면 자리를 쓰지 않습니다.</summary>
+    /// <summary>Title. Takes no space if empty.</summary>
     property Caption;
-    /// <summary>제목 자리.</summary>
+    /// <summary>Title place.</summary>
     property CaptionPos: TKnobTextPos read FCaptionPos write SetCaptionPos default ktpTop;
-    /// <summary>현재 값을 글자로 보일지. 기본 False.</summary>
+    /// <summary>Whether to show the current value as text. Default False.</summary>
     property ShowValue: Boolean read FShowValue write SetShowValue default False;
-    /// <summary>현재 값 자리. 기본은 노브 한가운데입니다.</summary>
+    /// <summary>Current value place. The default is the center of the knob.</summary>
     property ValuePos: TKnobTextPos read FValuePos write SetValuePos default ktpCenter;
-    /// <summary>현재 값 서식. 비우면 정수 그대로 적습니다.</summary>
+    /// <summary>Current value format. If empty, writes the integer as is.</summary>
     property ValueFormat: string read FValueFormat write SetValueFormat;
     /// <summary>
-    ///   회전 시작 쪽에 적을 글자. 기본은 빈 문자열(숨김)입니다.
+    ///   Text written at the rotation start side. The default is an empty string (hidden).
     /// </summary>
     /// <remarks>
-    ///   주의: 고전적인 노브처럼 보이려면 <c>'MIN'</c>/<c>'MAX'</c> 를 넣는다. 기본을 빈 값으로
-    ///   둔 이유는 <see cref="MaxCaption"/> 참조.
+    ///   Warning: to look like a classic knob, put in <c>'MIN'</c>/<c>'MAX'</c>. For why the default is empty see
+    ///   <see cref="MaxCaption"/>.
     /// </remarks>
     property MinCaption: string read FMinCaption write SetMinCaption;
     /// <summary>
-    ///   회전 끝 쪽에 적을 글자. 기본은 빈 문자열(숨김)입니다.
+    ///   Text written at the rotation end side. The default is an empty string (hidden).
     /// </summary>
     /// <remarks>
-    ///   주의: <b>기본값을 비워 둔 것은 취향이 아니라 스트리밍 제약이다.</b> 문자열 프로퍼티는
-    ///   값이 비어 있으면 <c>.dfm</c> 에 저장되지 않는다 — 생성자가 <c>'MAX'</c> 를 넣어
-    ///   두면 디자이너에서 지워도 그 사실이 기록되지 않아, 폼을 다시 열면 글자가 되살아난다.
+    ///   Warning: leaving the default empty is not taste but a streaming constraint. A string property is not
+    ///   saved in the form file when empty — if the constructor put <c>'MAX'</c>, clearing it in the designer would
+    ///   not be recorded, and the text would come back when the form is reopened.
     /// </remarks>
     property MaxCaption: string read FMaxCaption write SetMaxCaption;
 
-    { ---- 이벤트 ---- }
+    { ---- Events ---- }
 
-    /// <summary>값이 실제로 바뀌었을 때 발생합니다.</summary>
+    /// <summary>Raised when the value actually changed.</summary>
     property OnChange: TNotifyEvent read FOnChange write FOnChange;
 
-    /// <summary>주의: <b>기본이 True 다</b> — 이 컨트롤은 <b>바탕 위에 얹히는 것</b>이지
-    ///   바탕이 아니다. 조상의 기본값(False)을 그대로 두면 부모가 <c>Theme('bg')</c> 가 아닌
-    ///   토큰으로 칠할 때마다 <b>이 컨트롤 자리에만 색이 다른 네모</b>가 남는다.</summary>
+    /// <summary>Warning: the default is True: this control sits on top of the background and is not the background.
+    ///   Leaving the ancestor's default (False) leaves a differently colored square just where this control is
+    ///   whenever the parent paints with a token other than <c>Theme('bg')</c>.</summary>
     property Transparent default True;  end;
 
 implementation

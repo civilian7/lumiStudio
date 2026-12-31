@@ -1,19 +1,18 @@
 ﻿/// <summary>
-///   <b>디자이너에서 명령을 정의</b>하는 논비주얼 컴포넌트. <c>TActionList</c> 와 같은 자리에
-///   놓고 쓰면 됩니다.
+///   Non-visual component that defines commands in the designer. Place it where you would place a <c>TActionList</c>.
 /// </summary>
 /// <remarks>
-///   <para>지금까지 명령은 코드로만 만들 수 있었습니다(<c>NewCommand('file.save')...</c>).
-///   <c>TCommandAction</c> 은 <b>이미 있는</b> 명령에 연결만 하므로, 디자이너만 쓰는 사람은
-///   결국 코드를 열어야 했습니다. 이 컴포넌트가 그 구멍을 메웁니다 — 폼에 놓고 컬렉션에
-///   항목을 추가하면 그것이 곧 명령이고, 툴바·메뉴는 <c>CommandName</c> 만 적으면 됩니다.</para>
+///   <para>Until now commands could only be made in code (<c>NewCommand('file.save')...</c>).
+///   <c>TCommandAction</c> only links to an existing command, so someone using only the designer still had to open the
+///   code. This component fills that hole: put it on a form and add items to the collection, and those are the
+///   commands; toolbars and menus just write <c>CommandName</c>.</para>
 ///
-///   <para>주의: <b>등록 대상 스코프</b>는 <see cref="TCommandList.Scope"/> 로 정합니다. 기본은
-///   <c>cskForm</c> — Owner 사슬에서 가장 가까운 <c>ICommandScope</c>(보통 <c>TForm</c>)를
-///   찾아 거기에 넣습니다. 폼이 없으면 전역으로 폴백합니다.</para>
+///   <para>Warning: the target scope of registration is decided by <see cref="TCommandList.Scope"/>. The default is
+///   <c>cskForm</c>: it finds the nearest <c>ICommandScope</c> in the Owner chain (usually <c>TForm</c>) and puts
+///   them there. If there is no form it falls back to global.</para>
 ///
-///   <para>주의: <b>수명</b>: 이 컴포넌트가 사라지면 등록했던 명령도 <b>지웁니다</b>. 그러지 않으면
-///   매니저가 이미 해제된 항목의 이벤트를 붙든 채 남습니다.</para>
+///   <para>Warning: lifetime: when this component goes away, the commands it registered are removed too. Otherwise the
+///   manager would keep holding events of items already freed.</para>
 /// </remarks>
 unit Vcl.CommandList;
 
@@ -31,7 +30,7 @@ type
   TCommandList = class;
 
   /// <summary>
-  ///   명령 하나를 디자이너에서 기술하는 컬렉션 항목.
+  ///   Collection item that describes one command in the designer.
   /// </summary>
   TCommandItem = class(TCollectionItem)
   private
@@ -73,156 +72,155 @@ type
 
     procedure Assign(ASource: TPersistent); override;
 
-    /// <summary>이 항목이 등록한 명령(아직 등록 전이면 nil).</summary>
+    /// <summary>The command this item registered (nil before registration).</summary>
     function  Command: TCommand;
 
-    /// <summary>이 항목을 명령으로 만들고 속성을 밀어 넣습니다.</summary>
+    /// <summary>Makes this item into a command and pushes the properties into it.</summary>
     procedure Apply;
   published
-    /// <summary>명령 이름. 도트 네임스페이스를 권장합니다(<c>file.save</c>).</summary>
+    /// <summary>Command name. A dotted namespace is recommended (<c>file.save</c>).</summary>
     property CommandName: string read FCommandName write SetCommandName;
-    /// <summary>표시 캡션.</summary>
+    /// <summary>Display caption.</summary>
     property Caption: string read FCaption write SetCaption;
     /// <summary>
-    ///   분류. 단축키 설정 화면과 명령 팔레트가 이것으로 묶습니다.
+    ///   Category. The shortcut settings screen and command palette group by this.
     /// </summary>
     /// <remarks>
-    ///   주의: 비워 두면 <c>TKeymapEditor</c> 에서 <b>분류 없음으로 한 덩어리</b>가 됩니다 —
-    ///   명령이 열 개를 넘으면 그 화면이 쓸모없어집니다.
+    ///   Warning: left empty, they form one "uncategorized" lump in <c>TKeymapEditor</c>: once there are more than
+    ///   ten commands, that screen is useless.
     /// </remarks>
     property Category: string read FCategory write SetCategory;
-    /// <summary>툴팁 본문.</summary>
+    /// <summary>Tooltip body.</summary>
     property Hint: string read FHint write SetHint;
-    /// <summary>툴팁 구분선 아래 상세 설명.</summary>
+    /// <summary>Detailed description below the tooltip separator.</summary>
     property Description: string read FDescription write SetDescription;
-    /// <summary>SVG 아이콘 이름.</summary>
+    /// <summary>SVG icon name.</summary>
     property IconName: string read FIconName write SetIconName;
-    /// <summary>단축키 문자열(예: <c>Ctrl+S</c>). 비우면 등록하지 않습니다.</summary>
+    /// <summary>Shortcut string (for example <c>Ctrl+S</c>). If empty, none is registered.</summary>
     property Shortcut: string read FShortcut write SetShortcut;
     /// <summary>
-    ///   보조 단축키 — 쉼표로 구분합니다(예: <c>Ctrl+Ins, Shift+Del</c>).
+    ///   Secondary shortcuts, separated by commas (for example <c>Ctrl+Ins, Shift+Del</c>).
     /// </summary>
     property SecondaryShortcuts: string read FSecondaryShortcuts write SetSecondaryShortcuts;
-    /// <summary>활성 여부.</summary>
+    /// <summary>Whether enabled.</summary>
     property Enabled: Boolean read FEnabled write SetEnabled default True;
     /// <summary>
-    ///   왜 못 쓰는지 한 줄. 비활성일 때만 툴팁과 낭독기에 나갑니다.
+    ///   One line saying why it cannot be used. Shown in the tooltip and to screen readers only when disabled.
     /// </summary>
     /// <remarks>
-    ///   주의: <b>단추가 회색인데 이유를 모르는 것</b>이 흔한 실패다. 「먼저 행을 선택하세요」
-    ///   한 줄이 그 자리에서 답한다.
+    ///   Warning: a grey button with an unknown reason is a common failure. One line such as "Select a row first"
+    ///   answers right there.
     /// </remarks>
     property DisabledHint: string read FDisabledHint write SetDisabledHint;
-    /// <summary>표시 여부. False 면 연결된 툴바·메뉴 항목이 사라집니다.</summary>
+    /// <summary>Whether it is visible. If False, the linked toolbar and menu items disappear.</summary>
     property Visible: Boolean read FVisible write SetVisible default True;
-    /// <summary>체크 상태(토글 명령).</summary>
+    /// <summary>Checked state (toggle command).</summary>
     property Checked: Boolean read FChecked write SetChecked default False;
     /// <summary>
-    ///   라디오 묶음 번호. 0 이 아니면 같은 번호끼리 <b>하나만</b> 체크됩니다.
+    ///   Radio group number. If not 0, only one of those with the same number is checked.
     /// </summary>
     property GroupIndex: Integer read FGroupIndex write SetGroupIndex default 0;
-    /// <summary>사용자 값.</summary>
+    /// <summary>User value.</summary>
     property Tag: NativeInt read FTag write FTag default 0;
 
-    /// <summary>실행 본문. 디자이너에서 더블클릭하면 핸들러가 만들어집니다.</summary>
+    /// <summary>Execution body. Double-clicking in the designer creates the handler.</summary>
     property OnExecute: TNotifyEvent read FOnExecute write FOnExecute;
     /// <summary>
-    ///   상태를 갱신할 때 불립니다 — 여기서 <c>Enabled</c>·<c>Checked</c> 를 바꿉니다.
+    ///   Called when updating the state: change <c>Enabled</c>/<c>Checked</c> here.
     /// </summary>
     /// <remarks>
-    ///   주의: <b>디자이너에서 상황에 따라 켜고 끄는 유일한 길</b>이다. 코드의
-    ///   <c>EnabledPredicate</c> 에 해당하는 자리로, <c>TCommandManager</c> 가 유휴
-    ///   시점에 불러 준다 — 이것이 없으면 「선택이 있을 때만 활성」 같은 가장 흔한
-    ///   요구가 곧바로 코드로 내려간다.
-    ///   <para>여기서 오래 걸리는 일을 하지 말 것 — 유휴마다 돈다.</para>
+    ///   Warning: this is the only way in the designer to turn things on and off by situation. It is the counterpart
+    ///   of the code's <c>EnabledPredicate</c> and <c>TCommandManager</c> calls it at idle time; without it the most
+    ///   common requirements such as "enabled only when there is a selection" go straight down to code.
+    ///   <para>Do not do slow work here: it runs at every idle.</para>
     /// </remarks>
     property OnUpdate: TNotifyEvent read FOnUpdate write FOnUpdate;
   end;
 
-  /// <summary>명령 항목 컬렉션.</summary>
+  /// <summary>Collection of command items.</summary>
   TCommandItems = class(TControlOwnedCollection)
   private
     function  GetItem(AIndex: Integer): TCommandItem;
     procedure SetItem(AIndex: Integer; const AValue: TCommandItem);
   protected
-    /// <summary>항목이 사라지기 전에 그 항목이 심어 둔 명령을 걷는다.</summary>
+    /// <summary>Removes the command an item planted before the item goes away.</summary>
     /// <remarks>
-    ///   주의: <b>항목은 <c>Apply</c> 에서 자기 자신을 캡처한 클로저를 명령 매니저에 심는다.</b>
-    ///   목록 전체가 파괴될 때는 <c>TCommandList.Destroy</c> 가 그것을 걷었지만,
-    ///   <b>항목 하나만 지우면</b> 아무도 걷지 않아 <b>해제된 항목을 캡처한 클로저가
-    ///   명령에 남았다</b> — 그 명령을 실행하는 순간 해제된 메모리를 읽는다.
-    ///   <para>소멸자의 주석이 위험을 정확히 적고 있었는데 <b>항목 단위 삭제</b>만
-    ///   빠져 있었다.</para>
+    ///   Warning: in <c>Apply</c> an item plants into the command manager closures that capture itself.
+    ///   When the whole list is destroyed <c>TCommandList.Destroy</c> removed them, but deleting a single item had
+    ///   nobody removing them, so closures capturing the freed item stayed in the command: the moment that command
+    ///   ran, freed memory was read.
+    ///   <para>The destructor comment described the danger exactly, but only per-item deletion was missing.</para>
     /// </remarks>
-    /// <param name="AItem">사라지는 항목.</param>
-    /// <param name="AAction">동작. 삭제 계열만 본다.</param>
+    /// <param name="AItem">Item going away.</param>
+    /// <param name="AAction">Action. Only the removal kinds are looked at.</param>
     procedure Notify(AItem: TCollectionItem; AAction: TCollectionNotification); override;
   public
-    /// <summary>빈 항목을 추가합니다.</summary>
+    /// <summary>Adds an empty item.</summary>
     function  Add: TCommandItem; overload;
     /// <summary>
-    ///   명령을 한 줄로 정의해 추가합니다 — 코드로 명령 세트를 조립할 때 쓴다.
+    ///   Defines a command in one line and adds it: used when assembling a command set in code.
     /// </summary>
-    /// <param name="ACommandName">명령 이름. 도트 네임스페이스를 권장(<c>file.save</c>).</param>
-    /// <param name="ACaption">표시 캡션.</param>
-    /// <param name="AOnExecute">실행 본문. nil 이면 나중에 붙인다.</param>
-    /// <param name="AShortcut">단축키 문자열(예: <c>Ctrl+S</c>). 비우면 등록하지 않는다.</param>
-    /// <param name="AIconName">SVG 아이콘 이름.</param>
-    /// <returns>추가된 항목. 나머지 속성은 반환값에 이어서 설정하면 된다.</returns>
+    /// <param name="ACommandName">Command name. A dotted namespace is recommended (<c>file.save</c>).</param>
+    /// <param name="ACaption">Display caption.</param>
+    /// <param name="AOnExecute">Execution body. If nil, attach it later.</param>
+    /// <param name="AShortcut">Shortcut string (for example <c>Ctrl+S</c>). If empty, none is registered.</param>
+    /// <param name="AIconName">SVG icon name.</param>
+    /// <returns>The added item. Set the remaining properties on the return value.</returns>
     /// <remarks>
-    ///   주의: <see cref="TCommandItem.Apply"/> 는 부르지 않는다 — 로드/일괄 설정이 끝난 뒤
-    ///   <see cref="TCommandList.ApplyAll"/> 이 한 번에 등록하는 흐름을 깨지 않기 위해서다.
-    ///   런타임에 즉시 살리려면 반환된 항목의 <c>Apply</c> 를 직접 부른다.
+    ///   Warning: <see cref="TCommandItem.Apply"/> is not called, so as not to break the flow where
+    ///   <see cref="TCommandList.ApplyAll"/> registers everything at once after loading or bulk setup is done.
+    ///   To bring it to life immediately at runtime, call <c>Apply</c> of the returned item yourself.
     /// </remarks>
     function  Add(const ACommandName, ACaption: string; AOnExecute: TNotifyEvent = nil;
       const AShortcut: string = ''; const AIconName: string = ''): TCommandItem; overload;
-    /// <summary>이름으로 항목을 찾습니다. 없으면 nil.</summary>
+    /// <summary>Finds an item by name. nil if none.</summary>
     function  Find(const AName: string): TCommandItem;
 
-    /// <summary>인덱스로 명령에 접근합니다.</summary>
+    /// <summary>Accesses a command by index.</summary>
     property Items[AIndex: Integer]: TCommandItem read GetItem write SetItem; default;
   end;
 
-  /// <summary>명령을 등록할 스코프.</summary>
+  /// <summary>Scope to register commands in.</summary>
   TCommandScopeKind = (
-    /// <summary>Owner 사슬에서 찾은 폼 스코프(없으면 전역).</summary>
+    /// <summary>Form scope found in the Owner chain (global if none).</summary>
     cskForm,
-    /// <summary>전역 스코프.</summary>
+    /// <summary>Global scope.</summary>
     cskGlobal
   );
 
   /// <summary>
-  ///   디자이너에 놓는 명령 목록. <c>TActionList</c> 자리를 대신합니다.
+  ///   List of commands placed in the designer. Takes the place of <c>TActionList</c>.
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
   TCommandList = class(TComponent)
   private
     FItems: TCommandItems;
     FScope: TCommandScopeKind;
-    FRegistered: TStringList;   { 우리가 <b>만든</b> 명령 — 해제할 때 매니저에서 지운다 }
-    { 주의: 우리가 <b>핸들러를 심은</b> 명령. FRegistered 의 상위집합이다.
-      명령이 이미 있으면(남이 만들었으면) 그것을 지울 수는 없지만, 거기에 심은
-      OnExecute/OnUpdate 는 <b>항목을 캡처</b>하므로 반드시 걷어야 한다 — 안 걷으면
-      항목이 해제된 뒤 유휴마다 그 클로저가 불려 해제된 메모리를 읽는다. }
+    FRegistered: TStringList;   { Commands we created: removed from the manager when freeing }
+    { Warning: commands into which we planted handlers. A superset of FRegistered.
+      If a command already exists (someone else made it), we cannot delete it, but the OnExecute/OnUpdate planted in it
+      capture the item, so they must be removed: otherwise after the item is freed the closure is called at every
+      idle and reads freed memory. }
     FHooked: TStringList;
-    { 주의: <b>등록에 실제로 쓴 매니저</b>. 해제할 때 사슬을 다시 타면 안 되기 때문이다.
-      <c>TComponent.DestroyComponents</c> 는 자식을 해제하기 <b>전에</b> <c>Remove</c> 로
-      <c>FOwner</c> 를 nil 로 만든다 — 그래서 우리 소멸자가 도는 시점엔 <c>Owner</c> 가
-      이미 없고, <see cref="TargetManager"/> 의 사슬 탐색이 한 번도 돌지 못해 <b>전역</b>
-      매니저로 폴백한다. 등록은 폼 스코프에, 해제는 전역에서 시도하니 찾지 못한다.
-      주의: 쓰기 전에 <see cref="Vcl.CommandManager.TCommandManager.IsAlive"/> 로 살아 있는지 묻는다 —
-      매니저는 <c>TComponent</c> 가 아니라 해제 통지를 받을 수 없다. }
+    { Warning: the manager actually used for registration. The chain must not be walked again when freeing.
+      <c>TComponent.DestroyComponents</c> makes <c>FOwner</c> nil with <c>Remove</c> before freeing a child, so by the
+      time our destructor runs <c>Owner</c> is already gone, and the chain search of <see cref="TargetManager"/> does
+      not run even once and falls back to the global manager. Registration was in the form scope and removal is tried
+      in the global one, so it is not found.
+      Warning: before using it, ask with <see cref="Vcl.CommandManager.TCommandManager.IsAlive"/> whether it is alive:
+      the manager is not a <c>TComponent</c> and cannot receive a free notification. }
     FUsedManager: TCommandManager;
     procedure SetItems(const AValue: TCommandItems);
     procedure SetScope(AValue: TCommandScopeKind);
     function  IsItemsStored: Boolean;
   protected
-    /// <summary>항목이 심어 둔 명령을 매니저에서 걷는다(항목이 사라질 때).</summary>
-    /// <param name="AItem">사라지는 항목.</param>
-    /// <summary>명령에 심어 둔 핸들러를 걷는다(명령 자체는 남긴다).</summary>
-    /// <summary>해제할 때 쓸 매니저 — 등록에 쓴 것을 우선한다(사슬을 다시 타지 않는다).</summary>
+    /// <summary>Manager to use when freeing: the one used for registration comes first (the chain is not walked
+    /// again).</summary>
     function  EffectiveManager: TCommandManager;
+    /// <summary>Removes the handlers planted in a command (the command itself stays).</summary>
     procedure UnhookCommand(const AName: string);
+    /// <summary>Removes from the manager the command an item planted (when the item goes away).</summary>
+    /// <param name="AItem">Item going away.</param>
     procedure UnregisterItem(AItem: TCommandItem); virtual;
     procedure Loaded; override;
   public
@@ -230,23 +228,23 @@ type
     destructor Destroy; override;
 
     /// <summary>
-    ///   등록 대상 매니저를 돌려줍니다.
+    ///   Returns the manager to register in.
     /// </summary>
     /// <remarks>
-    ///   <c>cskForm</c> 이면 Owner 사슬에서 가장 가까운 <c>ICommandScope</c> 를 찾고,
-    ///   없으면 전역으로 폴백합니다.
+    ///   With <c>cskForm</c> it looks for the nearest <c>ICommandScope</c> in the Owner chain and falls back to global
+    ///   if there is none.
     /// </remarks>
     function  TargetManager: TCommandManager;
 
-    /// <summary>모든 항목을 명령으로 등록·갱신합니다.</summary>
+    /// <summary>Registers or updates all items as commands.</summary>
     procedure ApplyAll;
 
-    /// <summary>이름으로 명령을 실행합니다(없으면 아무 일도 하지 않습니다).</summary>
+    /// <summary>Runs a command by name (does nothing if there is none).</summary>
     procedure Execute(const AName: string);
   published
-    /// <summary>명령 목록.</summary>
+    /// <summary>List of commands.</summary>
     property Items: TCommandItems read FItems write SetItems stored IsItemsStored;
-    /// <summary>등록할 스코프. 기본 <c>cskForm</c>.</summary>
+    /// <summary>Scope to register in. The default is <c>cskForm</c>.</summary>
     property Scope: TCommandScopeKind read FScope write SetScope default cskForm;
   end;
 

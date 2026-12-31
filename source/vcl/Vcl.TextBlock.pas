@@ -1,10 +1,12 @@
 ﻿unit Vcl.TextBlock;
 
-{ TTextBlock — TD2DTextLayout(DirectWrite) 위에 얹는 범용 리치 텍스트 블록.
-  경량 마크업 태그(<b> <i> <u> <strike> <sub> <sup> <font color size>)를 평문+서식 런으로
-  파싱하고, 폰트·자간·행간·워드랩·정렬·RTL·회전과 높이 기준 줄 분할 질의(몇 줄이 들어가는지,
-  앞부분/넘친 부분 문자열, 각 줄 top, 남는 높이)를 제공한다.
-  좌표·크기는 96DPI 논리 px, 폰트 크기는 pt, 문자 인덱스는 0-based(TD2DTextLayout 과 동일). }
+{ TTextBlock — general rich text block built on TD2DTextLayout (DirectWrite).
+  Parses lightweight markup tags (<b> <i> <u> <strike> <sub> <sup> <font color size>) into plain text + format
+  runs, and provides font, letter spacing, line spacing, word wrap, alignment, RTL, rotation and height-based line
+  splitting queries (how many lines fit, the leading/overflowing substrings, the top of each line, the remaining
+  height).
+  Coordinates and sizes are 96 DPI logical px, font size is pt, character indexes are 0-based (same as
+  TD2DTextLayout). }
 
 interface
 
@@ -19,47 +21,48 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>태그 파싱 결과의 서식 런 — 평문 기준 [Start, Start+Length) 구간에 적용할 서식.</summary>
+  /// <summary>Format run from tag parsing — format applied to the range [Start, Start+Length) of the plain
+/// text.</summary>
   TTextBlockRun = record
-    /// <summary>평문 기준 시작 위치(0-based).</summary>
+    /// <summary>Start position in the plain text (0-based).</summary>
     Start: Integer;
-    /// <summary>구간 길이(UTF-16 코드유닛).</summary>
+    /// <summary>Length of the range (UTF-16 code units).</summary>
     Length: Integer;
-    /// <summary>굵게(&lt;b&gt;).</summary>
+    /// <summary>Bold (&lt;b&gt;).</summary>
     Bold: Boolean;
-    /// <summary>기울임(&lt;i&gt;).</summary>
+    /// <summary>Italic (&lt;i&gt;).</summary>
     Italic: Boolean;
-    /// <summary>밑줄(&lt;u&gt;).</summary>
+    /// <summary>Underline (&lt;u&gt;).</summary>
     Underline: Boolean;
-    /// <summary>취소선(&lt;strike&gt;).</summary>
+    /// <summary>Strikethrough (&lt;strike&gt;).</summary>
     Strikeout: Boolean;
-    /// <summary>아래 첨자(&lt;sub&gt;).</summary>
+    /// <summary>Subscript (&lt;sub&gt;).</summary>
     SubScript: Boolean;
-    /// <summary>위 첨자(&lt;sup&gt;).</summary>
+    /// <summary>Superscript (&lt;sup&gt;).</summary>
     SuperScript: Boolean;
-    /// <summary>&lt;font color&gt; 로 색이 지정됐는지.</summary>
+    /// <summary>Whether a color was set with &lt;font color&gt;.</summary>
     HasColor: Boolean;
-    /// <summary>HasColor=True 일 때의 색.</summary>
+    /// <summary>The color when HasColor=True.</summary>
     Color: TColor;
-    /// <summary>&lt;font size&gt; 로 지정된 크기(pt). 0 이면 기본 크기.</summary>
+    /// <summary>Size (pt) set with &lt;font size&gt;. 0 means the default size.</summary>
     SizePt: Single;
   end;
 
   /// <summary>
-  ///   DirectWrite 기반 범용 리치 텍스트 블록. 텍스트(+선택적 태그)와 서식 상태를 모아
-  ///   지연 빌드로 TD2DTextLayout 을 만들고, 측정·줄 분할·그리기를 제공합니다.
-  ///   리포트 메모·그리드 셀·힌트 등 "서식 있는 문단 텍스트" 가 필요한 자리 공용입니다.
+  ///   General rich text block based on DirectWrite. It collects the text (+ optional tags) and format state,
+  ///   builds a TD2DTextLayout lazily, and provides measuring, line splitting and drawing.
+  ///   Shared by places that need "formatted paragraph text", such as report memos, grid cells and hints.
   /// </summary>
   /// <remarks>
-  ///   <para>모든 Set 계열/프로퍼티 변경은 상태만 바꾸고, 실제 레이아웃은 측정·그리기
-  ///   시점에 한 번 빌드됩니다(지연 빌드). 좌표는 96DPI 논리 px — 확대는 호출측이
-  ///   캔버스 변환(PushTransform)으로 처리해야 측정이 스케일 무관하게 안정됩니다.</para>
-  ///   <para>주의: <b>문단 첫 줄 들여쓰기는 제공하지 않습니다.</b></para>
-  ///   <para>필요해지면 두 길 중 하나인데 <b>둘 다 이 클래스의 구조를 바꿉니다</b>:
-  ///   ①자리표시 문자를 넣고 인라인 객체로 폭을 주는 방법 — <b>문자 인덱스가 밀려</b>
-  ///   <see cref="RangeRects"/>·히트테스트·선택이 전부 어긋납니다.
-  ///   ②문단마다 레이아웃을 따로 만드는 방법 — 측정·그리기·히트테스트가 모두 여러 레이아웃을
-  ///   합쳐야 합니다. 어느 쪽이든 <b>요구가 실제로 생겼을 때</b> 값을 치르는 편이 낫습니다.</para>
+  ///   <para>All Set methods and property changes only change state; the actual layout is built once at the time of
+  ///   measuring or drawing (lazy build). Coordinates are 96 DPI logical px — zoom must be handled by the caller
+  ///   with the canvas transform (PushTransform) so that measuring is stable regardless of scale.</para>
+  ///   <para>Warning: first-line paragraph indentation is not provided.</para>
+  ///   <para>If it becomes necessary there are two ways, and both change the structure of this class:
+  ///   (1) inserting a placeholder character and giving it a width as an inline object — the character indexes
+  ///   shift, so <see cref="RangeRects"/>, hit testing and selection all go wrong.
+  ///   (2) making a separate layout per paragraph — measuring, drawing and hit testing all have to combine several
+  ///   layouts. Either way it is better to pay the price when the need actually arises.</para>
   /// </remarks>
   TTextBlock = class
   private
@@ -102,128 +105,130 @@ type
     constructor Create;
     destructor Destroy; override;
 
-    /// <summary>배치된 텍스트 전체 높이(px). 텍스트가 없으면 0.</summary>
+    /// <summary>Total height of the laid out text (px). 0 if there is no text.</summary>
     function  CalcHeight: Single;
-    /// <summary>배치된 텍스트의 잉크 폭(px, 가장 넓은 줄). 텍스트가 없으면 0.</summary>
+    /// <summary>Ink width of the laid out text (px, the widest line). 0 if there is no text.</summary>
     function  CalcWidth: Single;
-    /// <summary>기본 폰트 한 줄의 높이(px, LineSpacing 미포함).</summary>
+    /// <summary>Height of one line of the base font (px, without LineSpacing).</summary>
     function  DefaultLineHeight: Single;
     /// <summary>
-    ///   블록을 캔버스에 그립니다. 가로 정렬은 Alignment 프로퍼티(레이아웃 박스 기준),
-    ///   세로 정렬은 AVAlign 으로 y 오프셋을 직접 계산합니다(줄 분할 계산과 일관).
+    ///   Draws the block on the canvas. Horizontal alignment follows the Alignment property (relative to the layout
+    ///   box); vertical alignment is computed directly as a y offset from AVAlign (consistent with the line
+    ///   splitting calculation).
     /// </summary>
-    /// <param name="ACanvas">대상 D2D 캔버스. BeginDraw 이후에 호출해야 합니다.</param>
-    /// <param name="ARect">그릴 사각형(논리 px).</param>
-    /// <param name="AVAlign">세로 정렬.</param>
-    /// <param name="ARotation">회전 각도(0..359, 시계방향). 사각형 중심 기준으로 회전하며
-    ///   90/270 은 레이아웃 박스의 가로·세로를 스왑합니다.</param>
+    /// <param name="ACanvas">Target D2D canvas. Must be called after BeginDraw.</param>
+    /// <param name="ARect">Rectangle to draw in (logical px).</param>
+    /// <param name="AVAlign">Vertical alignment.</param>
+    /// <param name="ARotation">Rotation angle (0..359, clockwise). Rotates around the center of the rectangle;
+    ///   90/270 swap the width and height of the layout box.</param>
     procedure DrawTo(ACanvas: TCanvasBase; const ARect: TRectF;
       AVAlign: TParaAlign = tpaNear; ARotation: Integer = 0);
     /// <summary>
-    ///   <b>논리 좌표로 배치하고 그릴 때만 확대합니다.</b> 레이아웃은 <c>AOriginalRect</c>
-    ///   크기(논리 px)로 만들고, 캔버스 변환(평행이동+스케일)으로 <c>AScaledRect</c> 에
-    ///   올립니다.
+    ///   Lays out in logical coordinates and zooms only when drawing. The layout is made at the size of
+    ///   <c>AOriginalRect</c> (logical px) and placed onto <c>AScaledRect</c> with the canvas transform
+    ///   (translation + scale).
     /// </summary>
-    /// <param name="ACanvas">대상 캔버스. BeginDraw 이후에 호출해야 합니다.</param>
-    /// <param name="AOriginalRect">배치 기준 사각형(논리 px). 크기만 씁니다.</param>
-    /// <param name="AScaledRect">실제로 그려질 사각형(디바이스 px). 원점과 클립에 씁니다.</param>
-    /// <param name="AScaleX">가로 배율. 0 이하면 1 로 봅니다.</param>
-    /// <param name="AScaleY">세로 배율. 0 이하면 1 로 봅니다.</param>
-    /// <param name="AVAlign">세로 정렬.</param>
-    /// <param name="ARotation">회전 각도(0..359, <b>시계방향</b>).</param>
-    /// <param name="AClipped">True 면 <c>AScaledRect</c> 로 클립합니다.</param>
+    /// <param name="ACanvas">Target canvas. Must be called after BeginDraw.</param>
+    /// <param name="AOriginalRect">Rectangle used for layout (logical px). Only the size is used.</param>
+    /// <param name="AScaledRect">Rectangle actually drawn (device px). Used for the origin and clipping.</param>
+    /// <param name="AScaleX">Horizontal scale. 0 or less counts as 1.</param>
+    /// <param name="AScaleY">Vertical scale. 0 or less counts as 1.</param>
+    /// <param name="AVAlign">Vertical alignment.</param>
+    /// <param name="ARotation">Rotation angle (0..359, clockwise).</param>
+    /// <param name="AClipped">If True, clips to <c>AScaledRect</c>.</param>
     /// <remarks>
-    ///   주의: <b>측정과 그리기의 배율을 나누는 것이 요점이다.</b> 배율을 먹인 좌표로
-    ///   배치하면 확대할 때마다 줄바꿈 위치가 미세하게 달라져 <b>화면과 인쇄가
-    ///   어긋난다</b>. 논리 좌표로 한 번 배치해 두면 몇 배로 그리든 같은 곳에서
-    ///   끊긴다. 페이지 분할(<see cref="SplitOverflow"/>)이 성립하는 근거이기도 하다.
+    ///   Warning: the point is to separate the scale of measuring from that of drawing. Laying out in scaled
+    ///   coordinates moves the line break positions slightly at every zoom, so the screen and the printout differ.
+    ///   Laying out once in logical coordinates breaks at the same places at any magnification. It is also what
+    ///   makes page splitting (<see cref="SplitOverflow"/>) work.
     /// </remarks>
     procedure DrawScaled(ACanvas: TCanvasBase; const AOriginalRect, AScaledRect: TRect;
       AScaleX, AScaleY: Single; AVAlign: TParaAlign = tpaNear; ARotation: Integer = 0;
       AClipped: Boolean = False);
     /// <summary>
-    ///   <b>낱말 안에서 끊긴 줄이 하나라도 있는지.</b> 폭이 모자라 낱말을 통째로
-    ///   넣지 못하고 강제로 자른 상태를 말합니다.
+    ///   Whether any line is broken inside a word. This is the state where the width is too small to hold a word
+    ///   whole and it was cut forcibly.
     /// </summary>
     /// <remarks>
-    ///   주의: <b>글꼴 크기를 넓이에 맞춰 키우는 탐색의 정지 조건</b>이다. 높이만 보면
-    ///   짧은 한 낱말이 끝내 높이를 넘지 못해 루프가 돌아 나오지 못한다.
-    ///   판정은 줄 메트릭으로 한다 — 마지막이 아닌 줄이 <b>줄바꿈 문자 없이</b>
-    ///   끝났는데 그 경계 양쪽이 모두 공백이 아니면 낱말 안에서 끊긴 것이다
-    ///   (DirectWrite 는 낱말 경계에서 끊을 때 꼬리 공백을 지운다).
+    ///   Warning: it is the stop condition of a search that grows the font size to fit the area. Looking only at the
+    ///   height, a single short word never exceeds the height and the loop does not come out.
+    ///   It is decided with line metrics — if a line that is not the last ends without a newline character and
+    ///   neither side of the boundary is a space, it was cut inside a word (when DirectWrite breaks at a word
+    ///   boundary it drops the trailing space).
     /// </remarks>
     function  ForcedWordBreak: Boolean;
-    /// <summary>높이 AHeight(px) 안에 완전히 들어가는 줄 수.</summary>
+    /// <summary>Number of lines that fit completely within height AHeight (px).</summary>
     function  FitLineCount(AHeight: Single): Integer;
-    /// <summary>배치된 줄 수. 텍스트가 없으면 0.</summary>
+    /// <summary>Number of laid out lines. 0 if there is no text.</summary>
     function  LineCount: Integer;
-    /// <summary>한 줄 높이(px) = DefaultLineHeight + LineSpacing.</summary>
+    /// <summary>Height of one line (px) = DefaultLineHeight + LineSpacing.</summary>
     function  LineHeight: Single;
-    /// <summary>줄 단위 메트릭(TD2DTextLayout.LineMetrics 그대로).</summary>
+    /// <summary>Per-line metrics (TD2DTextLayout.LineMetrics as is).</summary>
     function  LineMetrics: TArray<TTextLineMetrics>;
-    /// <summary>각 줄의 top(px) 배열 + 마지막 원소는 "마지막 줄 다음" 의 top.</summary>
+    /// <summary>Array of the top (px) of each line + the last element is the top "after the last line".</summary>
     function  LineTops: TArray<Single>;
     /// <summary>
-    ///   태그 문자열을 평문+서식 런으로 파싱합니다. 지원 태그:
+    ///   Parses a tagged string into plain text + format runs. Supported tags:
     ///   &lt;b&gt; &lt;i&gt; &lt;u&gt; &lt;strike&gt; &lt;sub&gt; &lt;sup&gt;
-    ///   &lt;font color="#RRGGBB"|색이름 size=N&gt; 와 각 닫는 태그(대소문자 무시).
-    ///   인식되지 않는 &lt;… 는 일반 문자로 남습니다.
+    ///   &lt;font color="#RRGGBB"|color name size=N&gt; and their closing tags (case insensitive).
+    ///   An unrecognized &lt;… stays as ordinary characters.
     /// </summary>
-    /// <param name="ATagged">태그 포함 원문.</param>
-    /// <param name="APlain">태그를 제거한 평문.</param>
-    /// <returns>기본 서식과 다른 구간의 서식 런 목록.</returns>
+    /// <param name="ATagged">Source text with tags.</param>
+    /// <param name="APlain">Plain text with the tags removed.</param>
+    /// <returns>List of format runs for the ranges that differ from the base format.</returns>
     class function ParseTags(const ATagged: string; out APlain: string): TArray<TTextBlockRun>; static;
-    /// <summary>폰트를 반영합니다 — Name·Size(pt)·Style(fsBold→weight 700)·Color.</summary>
+    /// <summary>Applies the font — Name, Size (pt), Style (fsBold→weight 700), Color.</summary>
     procedure SetFont(AFont: TFont);
     /// <summary>
-    ///   높이 AHeight(px)에서 텍스트를 자릅니다. AHeadText = 들어가는 앞부분(줄바꿈 문자 포함),
-    ///   ATailText = 넘친 나머지. 전부 들어가면 ATailText 는 빈 문자열.
+    ///   Cuts the text at height AHeight (px). AHeadText = the leading part that fits (including newline
+    ///   characters), ATailText = the overflowing rest. If everything fits, ATailText is an empty string.
     /// </summary>
-    /// <param name="AHeight">기준 높이(px).</param>
-    /// <param name="AHeadText">들어가는 부분(평문).</param>
-    /// <param name="ATailText">넘친 부분(평문).</param>
-    /// <param name="ASplitInsideParagraph">잘린 지점이 문단 중간(워드랩 경계)이면 True,
-    ///   명시적 줄바꿈 경계면 False.</param>
-    /// <returns>들어간 줄 수.</returns>
+    /// <param name="AHeight">Reference height (px).</param>
+    /// <param name="AHeadText">The part that fits (plain text).</param>
+    /// <param name="ATailText">The part that overflows (plain text).</param>
+    /// <param name="ASplitInsideParagraph">True if the cut is in the middle of a paragraph (word wrap boundary),
+    ///   False at an explicit line break boundary.</param>
+    /// <returns>Number of lines that fit.</returns>
     function  SplitAtHeight(AHeight: Single; out AHeadText, ATailText: string;
       out ASplitInsideParagraph: Boolean): Integer;
     /// <summary>
-    ///   높이 <c>AHeight</c> 에 들어가는 앞부분만 <b>이 블록에 남기고</b>, 넘친 뒷부분을
-    ///   돌려줍니다. 다음 쪽·다음 단으로 흘려보낼 때 씁니다.
+    ///   Keeps in this block only the leading part that fits within height <c>AHeight</c> and returns the
+    ///   overflowing rest. Used to flow into the next page or column.
     /// </summary>
-    /// <param name="AHeight">기준 높이(px).</param>
-    /// <param name="AParaBreak">잘린 지점이 문단 중간(워드랩 경계)이면 True.</param>
-    /// <returns>넘친 텍스트. 전부 들어가면 빈 문자열이고 블록도 그대로다.</returns>
+    /// <param name="AHeight">Reference height (px).</param>
+    /// <param name="AParaBreak">True if the cut is in the middle of a paragraph (word wrap boundary).</param>
+    /// <returns>The overflowing text. If everything fits, an empty string and the block stays as it is.</returns>
     /// <remarks>
-    ///   주의: 워드랩 경계에서 잘리면 뒷부분 맨 앞의 <b>공백 하나를 뗀다</b> — 그것이
-    ///   다음 쪽 첫 글자를 한 칸 밀어내기 때문이다.
-    ///   주의: 태그 모드에서는 평문 기준으로 잘리므로 <b>서식 태그가 유실된다</b>.
+    ///   Warning: when cut at a word wrap boundary, one space at the start of the rest is removed — it would push the
+    ///   first character of the next page by one cell.
+    ///   Warning: in tag mode the cut is made on the plain text, so the format tags are lost.
     /// </remarks>
     function  SplitOverflow(AHeight: Single; out AParaBreak: Boolean): string;
-    /// <summary>태그를 제거한 평문을 돌려줍니다(파싱만, 상태 무관).</summary>
+    /// <summary>Returns the plain text with the tags removed (parsing only, independent of state).</summary>
     class function StripTags(const ATagged: string): string; static;
-    /// <summary>높이 AHeight 에서 줄을 채우고 남는 높이(px). 한 줄도 못 들어가면 0.</summary>
+    /// <summary>Height (px) left after filling lines within height AHeight. 0 if not even one line fits.</summary>
     function  UnusedSpace(AHeight: Single): Single;
-    /// <summary>랩 결과 — 배치된 줄들을 CRLF 로 이은 문자열(원문 줄바꿈 문자는 제외).</summary>
+    /// <summary>Wrap result — the laid out lines joined with CRLF (the newline characters of the source are
+/// excluded).</summary>
     function  WrappedText: string;
 
-    /// <summary>가로 정렬. tlaJustify 는 양끝 정렬.</summary>
+    /// <summary>Horizontal alignment. tlaJustify is justified.</summary>
     property Alignment: TLayoutAlign read FAlignment write SetAlignment;
-    /// <summary>자간(px). 각 문자 뒤에 더해집니다.</summary>
+    /// <summary>Letter spacing (px). Added after each character.</summary>
     property CharSpacing: Single read FCharSpacing write SetCharSpacing;
-    /// <summary>행간 가산값(px). 줄 높이 = 폰트 기본 줄높이 + 이 값.</summary>
+    /// <summary>Value added to the line spacing (px). Line height = font default line height + this value.</summary>
     property LineSpacing: Single read FLineSpacing write SetLineSpacing;
-    /// <summary>랩·정렬 기준 폭(px). 0 이하면 무제한(랩 없음).</summary>
+    /// <summary>Width for wrapping and alignment (px). 0 or less means unlimited (no wrapping).</summary>
     property MaxWidth: Single read FMaxWidth write SetMaxWidth;
-    /// <summary>태그를 제거한 평문(TagsEnabled=False 면 원문 그대로).</summary>
+    /// <summary>Plain text with tags removed (the source as is if TagsEnabled=False).</summary>
     property PlainText: string read GetPlainText;
-    /// <summary>RTL(오른쪽→왼쪽) 읽기 방향.</summary>
+    /// <summary>RTL (right to left) reading direction.</summary>
     property RTL: Boolean read FRTL write SetRTL;
-    /// <summary>태그 해석 여부. False 면 원문을 평문 그대로 배치합니다.</summary>
+    /// <summary>Whether to interpret tags. If False, the source is laid out as plain text.</summary>
     property TagsEnabled: Boolean read FTagsEnabled write SetTagsEnabled;
-    /// <summary>원문 텍스트(태그 포함 가능). 줄바꿈은 CRLF.</summary>
+    /// <summary>Source text (may contain tags). Line breaks are CRLF.</summary>
     property Text: string read FSourceText write SetText;
-    /// <summary>워드랩 여부(MaxWidth &gt; 0 일 때만 유효).</summary>
+    /// <summary>Whether to word wrap (effective only when MaxWidth &gt; 0).</summary>
     property WordWrap: Boolean read FWordWrap write SetWordWrap;
   end;
 

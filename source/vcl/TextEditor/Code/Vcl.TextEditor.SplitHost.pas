@@ -1,11 +1,13 @@
-﻿{ TextEditor.SCSplitHost — 편집기 하나를 같은 문서의 두 칸으로 나눠 보이는 그릇.
+﻿{ TextEditor.SCSplitHost: a container that shows one editor split into two panes of the same document.
 
-  주의: <b>왜 그릇인가</b>: 편집기가 스스로 형제를 만들면(부모를 바꾸지 않고 옆에 붙이면) 편집기를 폼에 바로 얹은 앱의
-  배치(<c>Align</c>·다른 형제의 차례)를 건드리게 된다. 그릇은 편집기 자리를 통째로 맡고 그 안에서만 나누므로
-  바깥 배치는 그릇 하나만 본다. 그릇을 쓰지 않는 앱은 아무것도 바뀌지 않는다.
+  Warning: why a container: if the editor created a sibling by itself (placing it beside without changing
+  the parent), it would disturb the layout (<c>Align</c>, order of other siblings) of an app that put the editor
+  directly on a form. The container takes over the editor's whole place and splits only inside it, so the outer
+  layout sees just the one container. Nothing changes for apps that do not use the container.
 
-  주의: <b>두 칸까지다</b> — 나뉜 동안에는 분할 상자를 거둔다. 넷으로 나누면 스플리터가 겹쳐 서고 편집기 넷이 같은 줄을
-  나눠 써야 하는데, 같은 문서를 넷으로 보는 일은 드물고 그만큼 보려면 편집 그룹(별도 탭)이 이미 있다. }
+  Warning: two panes at most: while split, the split box is removed. Splitting into four would overlap the
+  splitters and make four editors share the same lines, and viewing the same document in four is rare; for that
+  much there are already edit groups (separate tabs). }
 unit Vcl.TextEditor.SplitHost;
 
 {$I Vcl.TextEditor.Defines.inc}
@@ -25,38 +27,45 @@ uses
 {$ENDREGION}
 
 const
-  /// <summary>나누기·합치기를 메시지 루프로 미루는 그릇 자기 창 메시지(다른 창에는 보내지 않는다).</summary>
+  /// <summary>A window message of the container itself that defers split and merge to the message loop (not sent to
+///   other windows).</summary>
   WM_SC_SPLITHOST_UNSPLIT = WM_APP + $2D2;
 
 type
-  /// <summary>그릇 사용 규칙을 어겼다(편집기 없이 나눔, 다른 원본의 묶음을 줌 등).</summary>
+  /// <summary>A rule for using the container was broken (splitting without an editor, giving a group with a
+///   different source, and so on).</summary>
   ESplitEditorError = class(Exception);
 
-  /// <summary>나눈 칸의 편집기가 생겼거나 사라진다.</summary>
-  /// <param name="ASender">그릇(<see cref="TSplitEditorHost"/>).</param>
-  /// <param name="APrimary">원본 편집기. 주의: <c>OnDestroySplitEditor</c> 에서는 <b>풀리는 중</b>일 수 있다 —
-  ///   <c>csDestroying in APrimary.ComponentState</c> 이면 만지지 않는다.</param>
-  /// <param name="AEditor">나눈 칸의 편집기(둘째).</param>
+  /// <summary>The editor of the split pane was created or is going away.</summary>
+  /// <param name="ASender">The container (<see cref="TSplitEditorHost"/>).</param>
+  /// <param name="APrimary">The source editor. Warning: in <c>OnDestroySplitEditor</c> it may be being
+  ///   freed: if <c>csDestroying in APrimary.ComponentState</c>, do not touch it.</param>
+  /// <param name="AEditor">The editor of the split pane (the second one).</param>
   TSplitEditorEvent = procedure(ASender: TObject; APrimary, AEditor: TCustomTextEditor) of object;
 
   /// <summary>
-  ///   편집기 하나(<see cref="Editor"/>)를 담아, 스크롤바의 분할 상자를 끌면 같은 문서를 두 칸으로 나눠 보인다.
-  ///   둘째 칸은 원본과 <b>같은 클래스</b>로 만들고 겉모양을 <c>AssignEditorSettings</c> 로 옮긴 뒤
-  ///   <see cref="TSharedEditorGroup"/> 으로 원본의 버퍼에 묶는다. 스크롤·캐럿·선택·접기는 칸마다 따로다.
+  ///   Holds one editor (<see cref="Editor"/>) and, when the split box of the scroll bar is dragged, shows the same
+  ///   document split into two panes. The second pane is created with the same class as the source, its look
+  ///   is carried over with <c>AssignEditorSettings</c>, and it is bound to the source buffer through
+  ///   <see cref="TSharedEditorGroup"/>. Scrolling, caret, selection and folding are separate per pane.
   /// </summary>
   /// <remarks>
-  ///   <para>기본 <see cref="SplitMode"/> 는 <c>esmNone</c> — 상자가 없고 아무 일도 일어나지 않는다. 켜는 앱만 켠다.</para>
-  ///   <para>새 칸은 상자가 있던 쪽에 선다 — 위아래면 위, 좌우면 오른쪽. 원본은 그대로 남은 자리를 채운다.</para>
-  ///   <para>합치기: 분할선을 한쪽 끝까지 밀거나(남는 칸이 남는다) 분할선을 두 번 누른다(포커스가 있던 칸이 남는다).
-  ///   어느 경우든 원본 편집기는 살아 있고 남는 칸의 캐럿·선택·맨 위 줄을 받아 온다.</para>
-  ///   <para>주의: 원본 편집기의 부모는 그릇이다 — 그릇을 풀면 원본도 함께 풀린다(VCL 의 부모·자식 규칙).</para>
+  ///   <para>The default <see cref="SplitMode"/> is <c>esmNone</c>: there is no box and nothing happens. Only apps
+  ///   that turn it on get it.</para>
+  ///   <para>The new pane stands on the side where the box was: top for a top/bottom split, right for a left/right
+  ///   split. The source fills the remaining place as is.</para>
+  ///   <para>Merging: drag the split line all the way to one end (the pane left over stays) or double-click the
+  ///   split line (the pane that had the focus stays). In either case the source editor stays alive and takes over
+  ///   the caret, selection and top line of the pane that stays.</para>
+  ///   <para>Warning: the parent of the source editor is the container: freeing the container frees the source too
+  ///   (the VCL parent/child rule).</para>
   /// </remarks>
   /// <example>
   ///   <code>
   ///   FHost := TSplitEditorHost.Create(Self);
   ///   FHost.Parent := Self;
   ///   FHost.Align := alClient;
-  ///   FHost.Editor := FSource;            // 부모를 그릇으로 옮기고 alClient 로 세운다
+  ///   FHost.Editor := FSource;            // moves the parent to the container and sets alClient
   ///   FHost.SplitMode := esmTopBottom;
   ///   FHost.OnCreateSplitEditor := SplitEditorCreated;
   ///   </code>
@@ -92,56 +101,70 @@ type
   protected
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
-    /// <summary>빈 그릇을 만든다. 편집기는 <see cref="Editor"/> 로 준다.</summary>
-    /// <param name="AOwner">주인.</param>
+    /// <summary>Creates an empty container. The editor is given with <see cref="Editor"/>.</summary>
+    /// <param name="AOwner">Owner.</param>
     constructor Create(AOwner: TComponent); override;
-    /// <summary>나뉘어 있으면 둘째 칸을 먼저 거둔 뒤 푼다(원본 편집기는 자식이라 VCL 이 함께 푼다).</summary>
+    /// <summary>If split, removes the second pane first and then frees (the source editor is a child, so the VCL frees
+    ///   it along).</summary>
     destructor Destroy; override;
 
-    /// <summary>지금 일하는 칸 — 포커스가 있거나 마지막으로 있던 칸. 나뉘지 않았으면 원본.</summary>
-    /// <returns>원본 또는 둘째 칸의 편집기. 원본이 없으면 nil.</returns>
+    /// <summary>The pane now at work: the one that has or last had the focus. The source if not split.</summary>
+    /// <returns>The editor of the source or of the second pane. nil if there is no source.</returns>
     function  ActiveEditor: TCustomTextEditor;
-    /// <summary>같은 문서를 두 칸으로 나눈다. 이미 나뉘어 있으면 먼저 합친다(포커스 칸을 남기고).</summary>
-    /// <param name="ADirection">위아래로 나누기(새 칸이 위) 또는 좌우로 나누기(새 칸이 오른쪽).</param>
-    /// <param name="APosition">분할선 자리 — 그릇 클라이언트 좌표. 음수면 가운데. 새 칸의 크기는 위아래면
-    ///   <c>APosition</c>, 좌우면 <c>ClientWidth - APosition</c> 이다.</param>
-    /// <remarks>순서: 만들기 → <c>AssignEditorSettings</c> → <see cref="OnCreateSplitEditor"/> → 묶음에 보기로 더함
-    ///   (<c>ChainEditor</c>) → 원본의 맨 위 줄·캐럿을 받음 → <see cref="OnSplitChanged"/>. 주의: 앱이 둘째 칸에 건 사건 처리기는
-    ///   묶음에 더하기 <b>전</b>에 건다 — 묶음의 <c>OnViewsChanged</c> 로 걸어도 된다.</remarks>
-    /// <exception cref="ESplitEditorError">편집기가 없거나, 받은 묶음의 원본이 이 편집기가 아닐 때.</exception>
+    /// <summary>Splits the same document into two panes. If already split, merges first (keeping the focused
+    ///   pane).</summary>
+    /// <param name="ADirection">Split top/bottom (new pane on top) or left/right (new pane on the right).</param>
+    /// <param name="APosition">Split line position in container client coordinates. Negative means the middle. The
+    ///   size of the new pane is <c>APosition</c> for top/bottom and <c>ClientWidth - APosition</c> for
+    ///   left/right.</param>
+    /// <remarks>Order: create → <c>AssignEditorSettings</c> → <see cref="OnCreateSplitEditor"/> → add to the group
+    ///   as a view (<c>ChainEditor</c>) → receive the source's top line and caret → <see cref="OnSplitChanged"/>.
+    ///   Warning: event handlers the app hooks on the second pane are hooked before it is added to the group;
+    ///   hooking through the group's <c>OnViewsChanged</c> is fine too.</remarks>
+    /// <exception cref="ESplitEditorError">There is no editor, or the source of the given group is not this
+    ///   editor.</exception>
     procedure Split(const ADirection: TEditorSplitDirection; const APosition: Integer = -1);
-    /// <summary>설정을 다시 맞춘다 — 원본의 겉모양이 바뀐 뒤 둘째 칸에 <c>AssignEditorSettings</c> 를 다시 부른다.</summary>
-    /// <remarks>나뉘지 않았으면 아무것도 하지 않는다. 앱이 둘째 칸에 따로 입힌 것은 앱이 다시 입힌다.</remarks>
+    /// <summary>Re-applies the settings: calls <c>AssignEditorSettings</c> on the second pane again after the look of
+    ///   the source has changed.</summary>
+    /// <remarks>Does nothing if not split. What the app applied separately to the second pane, the app applies
+    ///   again.</remarks>
     procedure SyncSettings;
-    /// <summary>두 칸을 하나로 합친다. 원본 편집기가 남고 둘째 칸은 풀린다.</summary>
-    /// <param name="AKeep">보던 자리(캐럿·선택·맨 위 줄·가로 스크롤)를 남길 칸. nil 이면 <see cref="ActiveEditor"/>.</param>
-    /// <remarks>나뉘지 않았으면 아무것도 하지 않는다. 둘째 칸이 포커스를 가졌으면 원본으로 옮긴다.
-    ///   <see cref="OnDestroySplitEditor"/> 는 둘째 칸을 묶음에서 빼기 전에 온다.</remarks>
+    /// <summary>Merges the two panes into one. The source editor stays and the second pane is freed.</summary>
+    /// <param name="AKeep">The pane whose viewed position (caret, selection, top line, horizontal scroll) is kept.
+    ///   If nil, <see cref="ActiveEditor"/>.</param>
+    /// <remarks>Does nothing if not split. If the second pane had the focus, it moves to the source.
+    ///   <see cref="OnDestroySplitEditor"/> comes before the second pane is removed from the group.</remarks>
     procedure Unsplit(const AKeep: TCustomTextEditor = nil);
 
-    /// <summary>나뉜 방향. 나뉘지 않았으면 마지막 값.</summary>
+    /// <summary>The split direction. The last value if not split.</summary>
     property Direction: TEditorSplitDirection read FDirection;
-    /// <summary>원본 편집기. 주면 부모를 그릇으로 옮기고 <c>alClient</c> 로 세운다.</summary>
-    /// <remarks>나뉜 채로 바꾸면 먼저 합친다. 편집기의 <c>OnSplitBoxDrop</c>·<c>SplitBoxMode</c> 는 그릇이 쓴다.</remarks>
+    /// <summary>The source editor. Giving it moves its parent to the container and sets <c>alClient</c>.</summary>
+    /// <remarks>Changing it while split merges first. The container uses the editor's <c>OnSplitBoxDrop</c> and
+    ///   <c>SplitBoxMode</c>.</remarks>
     property Editor: TCustomTextEditor read FEditor write SetEditor;
-    /// <summary>원본이 이미 든 공유 묶음. 주면 둘째 칸을 이 묶음의 보기로 더한다(앱의 <c>OnChanged</c>·
-    ///   <c>OnViewsChanged</c> 가 둘째 칸에도 온다). nil 이면 나눌 때 그릇이 제 묶음을 만들고 원본의 <c>OnChange</c> 처리기를
-    ///   둘째 칸에도 이어 준다.</summary>
-    /// <remarks>주의: 묶음의 <c>Primary</c> 는 <see cref="Editor"/> 여야 한다. 묶음을 그릇보다 먼저 풀지 않는다.</remarks>
+    /// <summary>A shared group the source is already in. If given, the second pane is added as a view of this group
+    ///   (the app's <c>OnChanged</c> and <c>OnViewsChanged</c> come for the second pane too). If nil, the container
+    ///   creates its own group when splitting and passes the source's <c>OnChange</c> handler on to the second pane
+    ///   as well.</summary>
+    /// <remarks>Warning: the group's <c>Primary</c> must be <see cref="Editor"/>. Do not free the group before the
+    ///   container.</remarks>
     property Group: TSharedEditorGroup read FGroup write SetGroup;
-    /// <summary>나뉘어 있는가.</summary>
+    /// <summary>Whether it is split.</summary>
     property IsSplit: Boolean read GetIsSplit;
-    /// <summary>둘째 칸의 편집기. 나뉘지 않았으면 nil.</summary>
+    /// <summary>The editor of the second pane. nil if not split.</summary>
     property SplitEditor: TCustomTextEditor read FSplitEditor;
-    /// <summary>원본의 스크롤바에 보일 분할 상자. 기본 <c>esmNone</c>.</summary>
-    /// <remarks>나뉘어 있는 동안은 상자를 거둔다(두 칸까지). 바꿔도 이미 나뉜 칸은 그대로다.</remarks>
+    /// <summary>The split box to show on the source's scroll bar. Default <c>esmNone</c>.</summary>
+    /// <remarks>While split the box is removed (two panes at most). Changing it leaves already split panes as they
+    ///   are.</remarks>
     property SplitMode: TEditorSplitMode read FSplitMode write SetSplitMode;
 
-    /// <summary>둘째 칸을 만들고 겉모양을 옮긴 직후, 묶기 전 — 앱이 자기 설정·도우미를 거는 자리.</summary>
+    /// <summary>Right after the second pane is created and its look carried over, before binding: the place where the
+    ///   app attaches its own settings and helpers.</summary>
     property OnCreateSplitEditor: TSplitEditorEvent read FOnCreateSplitEditor write FOnCreateSplitEditor;
-    /// <summary>둘째 칸을 거두기 직전 — 건 것을 걷는 자리. 둘째 칸이 바깥에서 풀리는 중이면 오지 않는다.</summary>
+    /// <summary>Right before the second pane is removed: the place to detach what was attached. Does not come if the
+    ///   second pane is being freed from outside.</summary>
     property OnDestroySplitEditor: TSplitEditorEvent read FOnDestroySplitEditor write FOnDestroySplitEditor;
-    /// <summary>나뉘거나 합쳐진 뒤 한 번.</summary>
+    /// <summary>Once after splitting or merging.</summary>
     property OnSplitChanged: TNotifyEvent read FOnSplitChanged write FOnSplitChanged;
 
   public

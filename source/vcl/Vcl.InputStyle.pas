@@ -1,23 +1,22 @@
 ﻿/// <summary>
-///   입력 컨트롤의 <b>상태 표시 규칙 단일 출처(SSOT)</b>.
-///   보통 · 마우스호버 · 포커스 · 필수입력 · 비활성 다섯 상태의 색과 두께를 여기서 정한다
-///   (리뷰 10).
+///   Single source of truth (SSOT) for the state display rules of input controls.
+///   The colors and thicknesses of the five states normal, mouse hover, focus, required and disabled are decided here.
 /// </summary>
 /// <remarks>
-///   <para><b>왜 필요한가</b> — 입력 컨트롤마다 테두리색을 자기 코드에서 골라 쓰다 보니
-///   상태 조합이 컨트롤마다 달랐다. 특히 <c>TCustomEdit</c> 는
-///   <c>포커스 → 필수 → 보통</c> 세 갈래뿐이라
+///   <para>Why it is needed: when each input control picked the border color in its own code, state
+///   combinations differed per control. <c>TCustomEdit</c> in particular had only the three branches
+///   <c>focus → required → normal</c>, so
 ///   <list type="bullet">
-///     <item><b>호버 상태가 아예 없었고</b>(리뷰 10),</item>
-///     <item><b>비활성 상태도 없었으며</b>(리뷰 63),</item>
-///     <item>포커스가 필수 표시를 덮어써서 <b>필수 항목을 입력하는 순간 필수 강조가 사라졌다</b>
-///           (리뷰 62 "필수항목 입력시 포커스가질때도 강조색 유지").</item>
+///     <item>there was no hover state at all,</item>
+///     <item>nor a disabled state,</item>
+///     <item>and focus overwrote the required mark, so the required highlight vanished the moment you entered a
+///           required item.</item>
 ///   </list></para>
 ///
-///   <para><b>규칙</b> — 우선순위는 비활성 &gt; 포커스 &gt; 호버 &gt; 보통이며,
-///   <b>필수</b>는 상태가 아니라 <b>축이 다른 속성</b>이라 포커스와 함께 유지된다.
-///   포커스는 색이 아니라 <b>두께</b>로 표현하므로, 필수 항목에 포커스가 가도
-///   필수 색이 그대로 남는다.</para>
+///   <para>Rules: precedence is disabled &gt; focus &gt; hover &gt; normal, and required is not a state
+///   but an attribute on a different axis, so it is kept together with focus.
+///   Focus is expressed by thickness, not color, so even when a required item is focused the required color
+///   remains.</para>
 /// </remarks>
 unit Vcl.InputStyle;
 
@@ -31,7 +30,7 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>입력 컨트롤의 시각 상태. 필수 여부는 이 열거형이 아니라 별도 인자로 받는다.</summary>
+  /// <summary>Visual state of an input control. Whether it is required is passed as a separate argument, not this enumeration.</summary>
   TInputState = (
     isNormal,
     isHover,
@@ -39,51 +38,52 @@ type
     isDisabled
   );
 
-  /// <summary>상태 해석 결과 — 컨트롤은 이 값을 그대로 그리면 된다.</summary>
+  /// <summary>Result of resolving the state: the control just draws these values.</summary>
   TInputVisual = record
-    /// <summary>테두리 색.</summary>
+    /// <summary>Border color.</summary>
     BorderColor: TColor;
-    /// <summary>테두리 두께(96DPI 기준 논리값). 포커스에서 굵어진다.</summary>
+    /// <summary>Border thickness (logical value at 96 DPI). Thicker on focus.</summary>
     BorderWidth: Single;
-    /// <summary>배경색.</summary>
+    /// <summary>Background color.</summary>
     BgColor: TColor;
-    /// <summary>본문 글자색.</summary>
+    /// <summary>Body text color.</summary>
     TextColor: TColor;
   end;
 
 /// <summary>
-///   상태와 필수 여부로 입력 컨트롤의 색·두께를 해석한다.
+///   Resolves an input control's color and thickness from state and required flag.
 /// </summary>
-/// <param name="AState">현재 시각 상태.</param>
-/// <param name="ARequired">필수 입력 항목이면 True. 포커스와 <b>함께</b> 유지된다.</param>
-/// <returns>그대로 그리면 되는 색·두께 묶음.</returns>
+/// <param name="AState">Current visual state.</param>
+/// <param name="ARequired">True if a required input item. Kept together with focus.</param>
+/// <returns>A bundle of colors and thickness to draw as is.</returns>
 function ResolveInputVisual(AState: TInputState;
   ARequired: Boolean = False): TInputVisual;
 
 /// <summary>
-///   포커스·호버·활성 여부에서 <see cref="TInputState"/> 를 만든다.
-///   우선순위(비활성 &gt; 포커스 &gt; 호버 &gt; 보통)를 한 곳에서만 정하기 위한 헬퍼다.
+///   Makes a <see cref="TInputState"/> from focus, hover and enabled.
+///   A helper so the precedence (disabled &gt; focus &gt; hover &gt; normal) is decided in one place only.
 /// </summary>
-/// <param name="AEnabled">활성 여부.</param>
-/// <param name="AFocused">포커스 보유 여부.</param>
-/// <param name="AHover">마우스 호버 여부.</param>
-/// <returns>해석된 상태.</returns>
+/// <param name="AEnabled">Whether enabled.</param>
+/// <param name="AFocused">Whether focused.</param>
+/// <param name="AHover">Whether the mouse hovers.</param>
+/// <returns>The resolved state.</returns>
 function InputStateOf(AEnabled, AFocused, AHover: Boolean): TInputState;
 
 /// <summary>
-///   상태색 위에 <b>표시</b>(오류·필수)를 얹은 테두리색. 우선순위는 오류 &gt; 필수 &gt; 상태색이다.
+///   Border color with marks (error, required) laid over the state color. Precedence is error &gt; required &gt; state color.
 /// </summary>
 /// <remarks>
-///   <para>주의: <b>입력 컨트롤은 모두 이것을 거친다</b>(<c>TCustomEdit</c>·<c>TCustomMemo</c>·
-///   <c>TDateTimePicker</c>) — 컨트롤마다 따로 고르면 필수 칸을 나란히 놓았을 때 한쪽만 색이 빠진다.</para>
-///   <para>주의: 비활성이면 표시를 얹지 않는다 — 쓸 수 없는 칸에 「채우라」「틀렸다」고 말할 것이 없다.</para>
-///   <para>주의: 색만 바꾼다. 덧그리지 않으므로 테두리의 모양(둥근 모서리)은 그리는 쪽 그대로다.</para>
+///   <para>Warning: all input controls go through this (<c>TCustomEdit</c>, <c>TCustomMemo</c>,
+///   <c>TDateTimePicker</c>) — if each control picked separately, placing required cells side by side would drop the
+///   color on one side.</para>
+///   <para>Warning: no mark is laid when disabled — there is nothing to say "fill it" or "it is wrong" to a cell that cannot be used.</para>
+///   <para>Warning: only the color changes. Nothing is drawn over, so the border shape (rounded corners) stays as the drawing side has it.</para>
 /// </remarks>
-/// <param name="ABaseColor">상태(보통·호버·포커스·비활성)와 스타일 시트로 정해진 색.</param>
-/// <param name="AEnabled">활성 여부.</param>
-/// <param name="ARequired">필수 입력 항목이면 True. 값이 채워져 있어도 유지된다.</param>
-/// <param name="AHasError">검증 실패 사유(<c>ErrorText</c>)가 있으면 True.</param>
-/// <returns>그릴 테두리색.</returns>
+/// <param name="ABaseColor">Color decided by state (normal, hover, focus, disabled) and the style sheet.</param>
+/// <param name="AEnabled">Whether enabled.</param>
+/// <param name="ARequired">True if a required input item. Kept even when a value is filled.</param>
+/// <param name="AHasError">True if there is a validation failure reason (<c>ErrorText</c>).</param>
+/// <returns>The border color to draw.</returns>
 function InputMarkedBorderColor(ABaseColor: TColor; AEnabled, ARequired, AHasError: Boolean): TColor;
 
 implementation

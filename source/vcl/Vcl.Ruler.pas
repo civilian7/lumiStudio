@@ -1,8 +1,7 @@
 ﻿/// <summary>
-///   눈금자(Ruler) 컨트롤. 가로/세로 방향으로 눈금·숫자 레이블·현재 위치 마커·
-///   가이드라인을 D2D 로 렌더링합니다. 디자이너(SCReport)의 룰러를 공통 SC 컨트롤로
-///   승격한 것으로, 워크스페이스의 줌(<see cref="Scale"/>)·스크롤(<see cref="Offset"/>/
-///   <see cref="Origin"/>)에 연동해 좌표를 표시합니다.
+///   Ruler control. Renders ticks, number labels, a current position marker and guide lines in D2D, horizontally or
+///   vertically. The designer's (SCReport) ruler promoted to a shared platform control, it shows coordinates following
+///   the workspace's zoom (<see cref="Scale"/>) and scroll (<see cref="Offset"/>/<see cref="Origin"/>).
 /// </summary>
 unit Vcl.Ruler;
 
@@ -16,23 +15,23 @@ uses
   System.Types,
   Winapi.Messages,
   Vcl.WinControls,
-  Vcl.PropertyTypes,     { TProperty — Tick 그룹 프로퍼티 }
+  Vcl.PropertyTypes,     { TProperty: Tick group property }
   Vcl.Controls,
   Vcl.Themes,
   Vcl.UIAProvider,
   Vcl.Color;
 {$ENDREGION}
 
-{ 96DPI 기준 눈금 기본 길이 — published 프로퍼티의 default 절이 참조하므로 interface 에 둔다.
-  주의: const 블록은 type 절 <b>앞</b>에 놓는다. type 중간에 넣으면 forward 선언이 깨진다. }
+{ Default tick lengths at 96 DPI: referenced by the default clauses of published properties, so kept in the interface.
+  Warning: keep the const block before the type section. Putting it in the middle of types breaks forward declarations. }
 const
-  CTickMinor = 3;    // 보조 눈금 길이
-  CTickMid   = 6;    // 중간 눈금 길이
-  CTickMajor = 10;   // 주 눈금 길이(레이블 동반)
+  CTickMinor = 3;    // minor tick length
+  CTickMid   = 6;    // middle tick length
+  CTickMajor = 10;   // major tick length (with label)
 
 type
   /// <summary>
-  ///   눈금자 방향.
+  ///   Ruler orientation.
   /// </summary>
   TRulerOrientation = (
     roHorizontal,
@@ -40,53 +39,54 @@ type
   );
 
   /// <summary>
-  ///   눈금 단위.
+  ///   Tick unit.
   /// </summary>
   /// <remarks>
-  ///   주의: 새 단위는 반드시 <b>끝에</b> 추가한다 — <c>Units</c> 는 published 라 DFM 에
-  ///   서수로 저장되고, 중간에 끼우면 기존 폼이 다른 단위로 열린다.
+  ///   Warning: a new unit must be added at the end: <c>Units</c> is published and saved in the DFM as an
+  ///   ordinal, so inserting in the middle would open existing forms with a different unit.
   /// </remarks>
   TRulerUnits = (
     ruPixel,
     ruCm,
     ruInch,
-    /// <summary>밀리미터. 문서 편집기(용지·여백)에서 쓰는 단위다.</summary>
+    /// <summary>Millimeters. The unit used by document editors (paper, margins).</summary>
     ruMm
   );
 
   /// <summary>
-  ///   <see cref="TRulerUnits"/> 를 표시 문자열로 변환합니다.
+  ///   Converts <see cref="TRulerUnits"/> to display strings.
   /// </summary>
   TRulerUnitsHelper = record helper for TRulerUnits
-    /// <summary>단위 약어('px'/'cm'/'in'/'mm')를 반환합니다.</summary>
+    /// <summary>Returns the unit abbreviation ('px'/'cm'/'in'/'mm').</summary>
     function ToString: string;
-    /// <summary>이 단위 1 이 몇 논리 픽셀(96DPI, Scale 미적용)인지 반환합니다.</summary>
+    /// <summary>Returns how many logical pixels (96 DPI, without Scale) one of this unit is.</summary>
     function ToPixels: Double;
-    /// <summary>보조 눈금 1칸의 기본 단위값(px=1, cm/inch=0.1, mm=1).</summary>
+    /// <summary>Default unit value of one minor tick interval (px=1, cm/inch=0.1, mm=1).</summary>
     function DefaultMinorStep: Double;
-    /// <summary>기본 중간 눈금 주기(보조 눈금 개수). px=50, 그 외 5.</summary>
+    /// <summary>Default middle tick period (number of minor ticks). px=50, otherwise 5.</summary>
     function DefaultMidEvery: Integer;
-    /// <summary>기본 주 눈금 주기(보조 눈금 개수). px=100, 그 외 10.</summary>
+    /// <summary>Default major tick period (number of minor ticks). px=100, otherwise 10.</summary>
     function DefaultMajorEvery: Integer;
   end;
 
   /// <summary>
-  ///   마커 이동 이벤트. 포인터가 눈금자 위에서 움직일 때 발생하며, 위치는
-  ///   논리 픽셀(96DPI 기준, <see cref="Scale"/> 미적용) 좌표로 전달됩니다.
+  ///   Marker move event. Occurs when the pointer moves over the ruler; the position is passed in logical pixel
+  ///   coordinates (96 DPI, without <see cref="Scale"/>).
   /// </summary>
   TRulerMarkerEvent = procedure(Sender: TObject; APosition: Double) of object;
 
   /// <summary>
-  ///   가이드 추가/삭제 이벤트. 위치는 논리 픽셀 좌표입니다.
+  ///   Guide add/remove event. The position is in logical pixel coordinates.
   /// </summary>
   TRulerGuideEvent = procedure(Sender: TObject; APosition: Double) of object;
 
   /// <summary>
-  ///   눈금자의 눈금 속성(색·주/중간/보조 길이)을 묶는 그룹 프로퍼티.
+  ///   Group property bundling the ruler's tick attributes (color, major/middle/minor lengths).
   /// </summary>
   /// <remarks>
-  ///   길이는 전부 <b>96DPI 논리 px</b> 다 — 렌더가 그릴 때 현재 DPI 로 스케일한다.
-  ///   음수는 0 으로 클램프하며(눈금 숨김), 상한은 두지 않는다(두께보다 길면 렌더가 자른다).
+  ///   All lengths are 96 DPI logical px; the render scales them to the current DPI when drawing.
+  ///   Negative values are clamped to 0 (ticks hidden), with no upper limit (the render clips longer than the
+  ///   thickness).
   /// </remarks>
   TRulerTick = class(TProperty)
   strict private
@@ -110,67 +110,68 @@ type
     function  IsMidEveryStored: Boolean;
     function  IsMinorStepStored: Boolean;
   private
-    { 주인이 세운 기본 눈금 체계 — 이 값 그대로면 .dfm 에 쓰지 않는다(SetBaseline). }
+    { Default tick system set by the owner: while the values are unchanged they are not written to the form file (SetBaseline). }
     FBaseMajorEvery: Integer;
     FBaseMidEvery: Integer;
     FBaseMinorStep: Double;
   public
     constructor Create(AOwner: TPersistent = nil); reintroduce;
     /// <summary>
-    ///   주인 컨트롤의 기본 눈금 체계를 세운다 — 값을 대입하고, 그 값을 <c>.dfm</c> 저장 판정의 기준으로 삼는다.
+    ///   Sets the owner control's default tick system: assigns the values and uses them as the basis for deciding
+    ///   what to save in the form file.
     /// </summary>
-    /// <param name="AMinorStep">보조 눈금 간격(단위값). 0 이면 단위별 기본.</param>
-    /// <param name="AMidEvery">중간 눈금 주기.</param>
-    /// <param name="AMajorEvery">주 눈금 주기.</param>
+    /// <param name="AMinorStep">Minor tick interval (unit value). If 0, the unit's default.</param>
+    /// <param name="AMidEvery">Middle tick period.</param>
+    /// <param name="AMajorEvery">Major tick period.</param>
     procedure SetBaseline(const AMinorStep: Double; AMidEvery, AMajorEvery: Integer);
     procedure Assign(ASource: TPersistent); override;
-    { 주의: ChangeScale 을 두지 않는다 — 길이는 96DPI 논리값으로 보관하고 렌더가
-      MulDiv(값, PPI, 96) 로 그린다. 여기서 또 스케일하면 이중 적용된다. }
+    { Warning: ChangeScale is not defined: lengths are kept as 96 DPI logical values and the render draws with
+      MulDiv(value, PPI, 96). Scaling again here would apply it twice. }
   published
-    /// <summary>눈금 선 색. <c>clNone</c>(기본)이면 <c>Theme('text.secondary')</c>.</summary>
+    /// <summary>Tick line color. With <c>clNone</c> (default), <c>Theme('text.secondary')</c>.</summary>
     property Color: TColor read FColor write SetColor default clNone;
     /// <summary>
-    ///   주 눈금(숫자 레이블 동반) 길이(96DPI 논리 px, 기본 10).
+    ///   Major tick (with number label) length (96 DPI logical px, default 10).
     /// </summary>
     property MajorLen: Integer read FMajorLen write SetMajorLen default CTickMajor;
-    /// <summary>중간 눈금 길이(96DPI 논리 px, 기본 6).</summary>
+    /// <summary>Middle tick length (96 DPI logical px, default 6).</summary>
     property MidLen: Integer read FMidLen write SetMidLen default CTickMid;
-    /// <summary>보조(서브) 눈금 길이(96DPI 논리 px, 기본 3).</summary>
+    /// <summary>Minor (sub) tick length (96 DPI logical px, default 3).</summary>
     property MinorLen: Integer read FMinorLen write SetMinorLen default CTickMinor;
 
     /// <summary>
-    ///   보조 눈금 하나의 간격을 <b>현재 단위값</b>으로 지정합니다. 0(기본)이면 단위별
-    ///   기본값(px=1, cm/inch=0.1, mm=1)을 씁니다.
+    ///   Sets one minor tick interval in current unit values. 0 (default) uses the unit's default
+    ///   (px=1, cm/inch=0.1, mm=1).
     /// </summary>
     /// <remarks>
-    ///   눈금 촘촘함을 단위와 <b>따로</b> 정하기 위한 것이다. 예를 들어 문서 편집기의
-    ///   mm 눈금자는 1mm 마다 그으면 너무 빽빽해서 <c>MinorStep=10</c>(1cm 간격)으로 둔다.
+    ///   For choosing tick density separately from the unit. For example, a document editor's mm ruler is too
+    ///   crowded with a line every 1 mm, so it sets <c>MinorStep=10</c> (1 cm intervals).
     /// </remarks>
     property MinorStep: Double read FMinorStep write SetMinorStep stored IsMinorStepStored;
     /// <summary>
-    ///   중간 눈금 주기(보조 눈금 <b>개수</b>). 0(기본)이면 단위별 기본값(px=50, 그 외 5).
-    ///   1 이하로 두면 중간 눈금을 그리지 않습니다.
+    ///   Middle tick period (number of minor ticks). 0 (default) uses the unit's default (px=50, otherwise
+    ///   5). 1 or less draws no middle ticks.
     /// </summary>
     property MidEvery: Integer read FMidEvery write SetMidEvery stored IsMidEveryStored nodefault;
     /// <summary>
-    ///   주 눈금(숫자 레이블 동반) 주기(보조 눈금 <b>개수</b>). 0(기본)이면 단위별
-    ///   기본값(px=100, 그 외 10).
+    ///   Major tick (with number label) period (number of minor ticks). 0 (default) uses the unit's default
+    ///   (px=100, otherwise 10).
     /// </summary>
     /// <remarks>
-    ///   <c>MinorStep</c> 과 함께 쓰면 눈금 체계를 그대로 옮길 수 있다 — 예를 들어
-    ///   <c>Units=ruMm; MinorStep=10; MidEvery=0; MajorEvery=2</c> 는 1cm 마다 눈금을 긋고
-    ///   2칸(=2cm)마다 숫자를 붙이는 문서 편집기식 눈금이 된다.
+    ///   With <c>MinorStep</c> a tick system can be carried over as is: for example
+    ///   <c>Units=ruMm; MinorStep=10; MidEvery=0; MajorEvery=2</c> gives document-editor ticks with a line every
+    ///   1 cm and a number every 2 intervals (= 2 cm).
     /// </remarks>
     property MajorEvery: Integer read FMajorEvery write SetMajorEvery stored IsMajorEveryStored nodefault;
   end;
 
   /// <summary>
-  ///   테마 적용 눈금자. 눈금(주/보조)·숫자 레이블·현재 위치 마커·가이드라인을 그립니다.
-  ///   좌표계는 <b>논리 픽셀</b>(96DPI 기준)이며, 화면 배치는
-  ///   <c>화면좌표 = Offset - Origin + 논리좌표 * Scale</c> 규칙을 따릅니다.
+  ///   Themed ruler. Draws ticks (major/minor), number labels, a current position marker and guide lines.
+  ///   The coordinate system is logical pixels (96 DPI), and screen placement follows
+  ///   <c>screen = Offset - Origin + logical * Scale</c>.
   ///
-  ///   HWND 가 없는 그래픽 컨트롤이라 UIA 에는 부모 SC 컨트롤의 <b>프래그먼트</b>로 노출된다
-  ///   (<c>TUIAProvider.AppendGraphicChildren</c>) — 부모가 SC 컨트롤일 때만 나타난다.
+  ///   It is a graphic control without an HWND, so UIA exposes it as a fragment of the parent platform control
+  ///   (<c>TUIAProvider.AppendGraphicChildren</c>); it appears only when the parent is a platform control.
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
   TRuler = class(TGraphicControl, IAccessibleControl)
@@ -197,8 +198,8 @@ type
     procedure SetMarkerPosition(const AValue: Double);
     procedure SetTrackControl(AValue: TControl);
     /// <summary>
-    ///   <see cref="TrackControl"/> 의 메시지를 가로채는 훅. 원래 처리기로 <b>반드시</b>
-    ///   넘긴다 — 그래야 대상의 OnMouseMove 등 앱 이벤트가 그대로 살아 있다.
+    ///   Hook intercepting <see cref="TrackControl"/>'s messages. It must pass them on to the original
+    ///   handler, so that the target's app events such as OnMouseMove stay alive.
     /// </summary>
     procedure TrackControlProc(var AMessage: TMessage);
     procedure SetOffset(const AValue: Integer);
@@ -218,29 +219,30 @@ type
     function  IsZeroPositionStored: Boolean;
     procedure CMMouseLeave(var AMessage: TMessage); message CM_MOUSELEAVE;
   protected
-    /// <summary>현재 DPI. 부모의 CurrentPPI 를 쓰고, 없으면 자신의 CurrentPPI.</summary>
+    /// <summary>Current DPI. Uses the parent's CurrentPPI, or its own if there is none.</summary>
     function  GetRulerPPI: Integer;
-    /// <summary>화면 좌표(주축)에서 논리 픽셀 위치를 역산합니다.</summary>
+    /// <summary>Computes the logical pixel position back from a screen coordinate (main axis).</summary>
     function  ScreenToLogical(AScreen: Integer): Double;
-    /// <summary>논리 픽셀 위치를 화면 좌표(주축)로 변환합니다. <see cref="ScreenToLogical"/> 의 역.</summary>
-    /// <param name="ALogical">논리 픽셀 위치.</param>
-    /// <returns>주축 화면 좌표.</returns>
+    /// <summary>Converts a logical pixel position to a screen coordinate (main axis). The inverse of
+/// <see cref="ScreenToLogical"/>.</summary>
+    /// <param name="ALogical">Logical pixel position.</param>
+    /// <returns>Main axis screen coordinate.</returns>
     function  LogicalToScreen(const ALogical: Double): Integer;
-    /// <summary>유효 배율 — <see cref="Scale"/> 가 0 이하면 1.0.</summary>
+    /// <summary>Effective scale: 1.0 if <see cref="Scale"/> is 0 or less.</summary>
     function  EffectiveScale: Double;
 
     /// <summary>
-    ///   눈금을 그리기 <b>전에</b> 호출되는 확장 훅(배경 위, 눈금 아래).
+    ///   Extension hook called before drawing ticks (above the background, below the ticks).
     /// </summary>
     /// <remarks>
-    ///   용지·여백처럼 눈금에 <b>가려져야</b> 하는 것을 파생이 여기서 그린다.
-    ///   <c>D2D</c> 는 이미 <c>BeginD2DPaint</c> 된 상태다 — 직접 Begin/End 하지 않는다.
+    ///   A descendant draws here things that should be hidden under the ticks, such as paper and margins.
+    ///   <c>D2D</c> is already in <c>BeginD2DPaint</c>; do not Begin/End it yourself.
     /// </remarks>
     procedure DrawUnderlay; virtual;
     /// <summary>
-    ///   눈금·가이드·마커를 그린 <b>뒤에</b> 호출되는 확장 훅(맨 위).
+    ///   Extension hook called after drawing ticks, guides and marker (topmost).
     /// </summary>
-    /// <remarks>들여쓰기 마커처럼 눈금 위에 떠야 하는 것을 파생이 여기서 그린다.</remarks>
+    /// <remarks>A descendant draws here things that should float above the ticks, such as indent markers.</remarks>
     procedure DrawOverlay; virtual;
     procedure DblClick; override;
     procedure DoPaint; override;
@@ -248,14 +250,14 @@ type
     procedure MouseMove(AShift: TShiftState; AX, AY: Integer); override;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
 
-    // IAccessibleControl — UIA 에는 눈금자에 해당하는 표준 역할이 없어 urCustom 으로 노출하고,
-    // 읽을 값은 현재 마커 위치를 단위 문자열로 준다(PositionToText). 패턴은 없다 —
-    // 그래픽 자식은 Id 위임 경로가 없어 패턴을 광고하면 죽은 패턴이 된다.
-    /// <summary>UIA 역할 — 표준 역할이 없어 urCustom.</summary>
+    // IAccessibleControl: UIA has no standard role for a ruler, so it is exposed as urCustom, and the value to read is
+    // the current marker position as a unit string (PositionToText). There is no pattern: graphic children have no
+    // Id delegation path, so advertising a pattern would make a dead pattern.
+    /// <summary>UIA role: urCustom, as there is no standard role.</summary>
     function  UIARole: TUIARole;
-    /// <summary>UIA Name — Hint(없으면 컴포넌트 Name).</summary>
+    /// <summary>UIA Name: Hint (or the component Name if none).</summary>
     function  UIAName: string;
-    /// <summary>UIA Value — 현재 마커 위치의 단위 표시 문자열(예: '2.50 cm').</summary>
+    /// <summary>UIA Value: the unit display string of the current marker position (e.g. '2.50 cm').</summary>
     function  UIAValue: string;
     function  UIAPatterns: TUIAPatterns;
     function  UIAEnabled: Boolean;
@@ -279,108 +281,112 @@ type
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
-    /// <summary>지정 논리 픽셀 위치에 가이드를 추가합니다. <see cref="OnGuideAdded"/> 발생.</summary>
-    /// <param name="APosition">가이드 위치(논리 픽셀).</param>
+    /// <summary>Adds a guide at the logical pixel position. <see cref="OnGuideAdded"/> occurs.</summary>
+    /// <param name="APosition">Guide position (logical pixels).</param>
     procedure AddGuide(const APosition: Double);
-    /// <summary>모든 가이드를 제거합니다.</summary>
+    /// <summary>Removes all guides.</summary>
     procedure ClearGuides;
     /// <summary>
-    ///   외부 좌표로 마커를 갱신합니다. <see cref="TrackControl"/> 로 자동 추적이 안 되는
-    ///   배치(부모가 다른 경우 등)에서 앱이 직접 부릅니다.
+    ///   Updates the marker from external coordinates. The app calls it directly in layouts that
+    ///   <see cref="TrackControl"/> cannot track automatically (e.g. different parents).
     /// </summary>
-    /// <param name="APoint">눈금자 <b>클라이언트 좌표</b> 기준 위치.</param>
+    /// <param name="APoint">Position in the ruler's client coordinates.</param>
     procedure TrackPoint(const APoint: TPoint);
-    /// <summary>지정 위치 근처의 가이드를 제거합니다. 제거 시 <see cref="OnGuideRemoved"/> 발생.</summary>
-    /// <param name="APosition">기준 위치(논리 픽셀).</param>
-    /// <returns>가이드를 제거했으면 True.</returns>
+    /// <summary>Removes a guide near the position. <see cref="OnGuideRemoved"/> occurs when removed.</summary>
+    /// <param name="APosition">Reference position (logical pixels).</param>
+    /// <returns>True if a guide was removed.</returns>
     function  RemoveGuideNear(const APosition: Double): Boolean;
-    /// <summary>논리 픽셀 위치를 현재 단위 표시 문자열로 변환합니다(예: '2.50 cm').</summary>
-    /// <param name="APosition">변환할 위치(논리 픽셀).</param>
-    /// <returns>단위 접미어를 포함한 표시 문자열.</returns>
+    /// <summary>Converts a logical pixel position to the current unit display string (e.g. '2.50 cm').</summary>
+    /// <param name="APosition">Position to convert (logical pixels).</param>
+    /// <returns>Display string including the unit suffix.</returns>
     function  PositionToText(const APosition: Double): string;
 
     /// <summary>
-    ///   가이드라인 위치 목록(논리 픽셀 문자열). 워크스페이스가 직접 채우거나 읽어
-    ///   가이드선을 그리는 데 사용합니다. 목록을 바꾼 뒤에는 <see cref="Invalidate"/> 하십시오.
+    ///   List of guide line positions (logical pixel strings). The workspace fills or reads it directly to draw
+    ///   guide lines. Call <see cref="Invalidate"/> after changing the list.
     /// </summary>
     property Guides: TStringList read FGuides;
   published
-    /// <summary>눈금자 방향. 변경 시 교차축 크기(가로=Height, 세로=Width)를 기본 두께로 맞춥니다.</summary>
+    /// <summary>Ruler orientation. Changing it sets the cross-axis size (Height if horizontal, Width if vertical) to
+/// the default thickness.</summary>
     property Orientation: TRulerOrientation read FOrientation write SetOrientation default roHorizontal;
-    /// <summary>눈금의 색과 주/중간/보조 길이 그룹.</summary>
+    /// <summary>Group of tick color and major/middle/minor lengths.</summary>
     property Tick: TRulerTick read FTick write SetTick;
-    /// <summary>눈금 단위(픽셀/cm/inch/mm).</summary>
+    /// <summary>Tick unit (pixel/cm/inch/mm).</summary>
     property Units: TRulerUnits read FUnits write SetUnits default ruCm;
     /// <summary>
-    ///   눈금 <b>0 이 놓이는</b> 논리 픽셀 위치. 기본 0(콘텐츠 원점과 일치).
+    ///   Logical pixel position where tick 0 lies. Default 0 (coincides with the content origin).
     /// </summary>
     /// <remarks>
-    ///   문서 편집기 눈금자는 용지 왼쪽이 아니라 <b>좌측 여백 끝</b>이 0 이고 여백 구간은
-    ///   0 왼쪽(음수 인덱스)에 놓인다 — 그 배치를 만들 때 쓴다.
-    ///   <see cref="LabelsAbsolute"/> 와 함께 쓰면 왼쪽 구간도 양수로 표시된다.
+    ///   In a document editor ruler, 0 is not the paper's left edge but the end of the left margin, with the
+    ///   margin span left of 0 (negative indexes); use this to make that layout.
+    ///   With <see cref="LabelsAbsolute"/> the left span is shown as positive too.
     /// </remarks>
     property ZeroPosition: Double read FZeroPosition write SetZeroPosition stored IsZeroPositionStored;
     /// <summary>
-    ///   <see cref="ZeroPosition"/> 왼쪽(음수) 구간의 레이블을 <b>절대값</b>으로 표시할지.
-    ///   기본 False(음수 그대로).
+    ///   Whether to show labels of the (negative) span left of <see cref="ZeroPosition"/> as absolute
+    ///   values. Default False (negative as is).
     /// </summary>
     /// <remarks>
-    ///   문서 편집기 눈금자는 여백 구간을 "-25" 가 아니라 "25" 로 보여준다 — 여백 폭을
-    ///   읽는 자리라 부호가 의미 없기 때문이다.
+    ///   A document editor ruler shows the margin span as "25", not "-25", since it is where the margin width is
+    ///   read and the sign is meaningless.
     /// </remarks>
     property LabelsAbsolute: Boolean read FLabelsAbsolute write SetLabelsAbsolute default False;
-    /// <summary>줌 배율. 논리 픽셀 1단위가 차지하는 화면 픽셀 수(1.0 = 100%).</summary>
+    /// <summary>Zoom factor: screen pixels per logical pixel (1.0 = 100%).</summary>
     property Scale: Double read FScale write SetScale stored IsScaleStored;
-    /// <summary>콘텐츠 원점의 화면 픽셀 오프셋. 보통 두 눈금자가 만나는 코너 폭을 반영합니다.</summary>
+    /// <summary>Screen pixel offset of the content origin. Usually reflects the width of the corner where the two
+/// rulers meet.</summary>
     property Offset: Integer read FOffset write SetOffset default 0;
-    /// <summary>스크롤 원점(화면 픽셀). 워크스페이스 스크롤 위치에 연동합니다.</summary>
+    /// <summary>Scroll origin (screen pixels). Follows the workspace scroll position.</summary>
     property Origin: Integer read FOrigin write SetOrigin default 0;
-    /// <summary>현재 위치 마커의 논리 픽셀 좌표. <see cref="ShowMarker"/> 가 True 일 때 표시됩니다.</summary>
+    /// <summary>Logical pixel coordinate of the current position marker. Shown when <see cref="ShowMarker"/> is
+/// True.</summary>
     property MarkerPosition: Double read FMarkerPosition write SetMarkerPosition stored IsMarkerPositionStored;
-    /// <summary>현재 위치 마커 표시 여부.</summary>
+    /// <summary>Whether to show the current position marker.</summary>
     property ShowMarker: Boolean read FShowMarker write SetShowMarker default True;
-    /// <summary>가이드라인 표시 여부. True 면 더블클릭으로 가이드 추가, 우클릭으로 제거합니다.</summary>
+    /// <summary>Whether to show guide lines. If True, double-click adds a guide and right-click removes it.</summary>
     property ShowGuides: Boolean read FShowGuides write SetShowGuides default False;
-    /// <summary>눈금 숫자 글꼴. 생성자가 세우는 작은 글꼴(Segoe UI 7pt) 그대로면 <c>.dfm</c> 에 쓰지 않는다.</summary>
+    /// <summary>Tick number font. Not written to the form file while it is the small font the constructor sets
+/// (Segoe UI 7pt).</summary>
     property Font stored IsFontStored;
     /// <summary>
-    ///   마우스를 따라갈 <b>대상 컨트롤</b>(편집기·디자이너 캔버스 등).
-    ///   지정하면 그 컨트롤 위에서 마우스가 움직일 때 눈금자 마커가 함께 움직입니다.
+    ///   Target control to follow the mouse on (editor, designer canvas etc.). When set, the ruler marker
+    ///   moves along as the mouse moves over that control.
     /// </summary>
     /// <remarks>
-    ///   주의: <b>눈금자 자신</b> 위의 움직임만 보면 정작 보고 싶은 내용 영역의 커서 위치가
-    ///   마커에 나타나지 않는다.
+    ///   Warning: watching only movement over the ruler itself would not show on the marker the cursor
+    ///   position over the content area you actually care about.
     ///
-    ///   대상의 <c>WindowProc</c> 를 이어 받아 마우스 이동만 엿본다 — 원래 처리기로 그대로
-    ///   넘기므로 대상의 <c>OnMouseMove</c> 는 앱이 계속 쓸 수 있다.
+    ///   It chains the target's <c>WindowProc</c> and only peeks at mouse moves, passing them on to the original
+    ///   handler, so the app can keep using the target's <c>OnMouseMove</c>.
     ///
-    ///   좌표는 <b>같은 부모</b>를 전제로 맞춘다(눈금자와 대상이 형제인 흔한 배치).
-    ///   부모가 다르면 <see cref="TrackPoint"/> 로 직접 넘긴다.
+    ///   Coordinates assume the same parent (the common layout where ruler and target are siblings).
+    ///   For different parents, pass positions directly with <see cref="TrackPoint"/>.
     /// </remarks>
     property TrackControl: TControl read FTrackControl write SetTrackControl;
 
-    /// <summary>가이드가 추가될 때 발생합니다.</summary>
+    /// <summary>Occurs when a guide is added.</summary>
     property OnGuideAdded: TRulerGuideEvent read FOnGuideAdded write FOnGuideAdded;
-    /// <summary>가이드가 제거될 때 발생합니다.</summary>
+    /// <summary>Occurs when a guide is removed.</summary>
     property OnGuideRemoved: TRulerGuideEvent read FOnGuideRemoved write FOnGuideRemoved;
-    /// <summary>포인터가 눈금자 위에서 움직일 때 발생합니다(위치=논리 픽셀).</summary>
+    /// <summary>Occurs when the pointer moves over the ruler (position = logical pixels).</summary>
     property OnMarkerMove: TRulerMarkerEvent read FOnMarkerMove write FOnMarkerMove;
   end;
 
   /// <summary>
-  ///   수평·수직 눈금자가 만나는 <b>모서리를 메우는</b> 작은 사각 컨트롤.
+  ///   Small square control filling the corner where the horizontal and vertical rulers meet.
   /// </summary>
   /// <remarks>
-  ///   편집기·디자이너처럼 위와 왼쪽에 눈금자를 두면 좌상단이 비는데, 그 자리를 그냥 두면
-  ///   두 눈금자의 배경·테두리가 어긋나 보인다.
-  ///   눈금자와 <b>같은 배경·테두리 토큰</b>을 쓰므로 별도로 색을 맞출 필요가 없다.
+  ///   With rulers on top and left, as in editors and designers, the top left is empty, and leaving it makes the two
+  ///   rulers' backgrounds and borders look misaligned.
+  ///   It uses the same background and border tokens as the ruler, so colors need no separate matching.
   /// </remarks>
   [ComponentPlatforms(pfidWindows)]
   TRulerCorner = class(TGraphicControl, IAccessibleControl)
   private
-    { IAccessibleControl — 눈금자 꼭지점 — 장식이라 이름만 알린다.
-      HWND 가 없어 자기 창으로는 노출될 수 없다. 부모 컨트롤의 프로바이더가
-      AppendGraphicChildren 에서 이 인터페이스를 찾아 프래그먼트로 낸다. }
+    { IAccessibleControl: the ruler corner is decoration, so only its name is announced.
+      Without an HWND it cannot be exposed as its own window. The parent control's provider finds this
+      interface in AppendGraphicChildren and exposes it as a fragment. }
     function  UIARole: TUIARole;
     function  UIAName: string;
     function  UIAValue: string;
@@ -415,11 +421,11 @@ type
   public
     constructor Create(AOwner: TComponent); override;
   published
-    /// <summary>배경색. <c>clNone</c>(기본)이면 눈금자와 같은 테마 배경.</summary>
+    /// <summary>Background color. With <c>clNone</c> (default), the same theme background as the ruler.</summary>
     property Color: TColor read FColor write SetColor default clNone;
-    /// <summary>테두리 색. <c>clNone</c>(기본)이면 테마.</summary>
+    /// <summary>Border color. With <c>clNone</c> (default), the theme.</summary>
     property BorderColor: TColor read FBorderColor write SetBorderColor default clNone;
-    /// <summary>오른쪽·아래 테두리를 그릴지. 기본 True — 눈금자 테두리와 이어진다.</summary>
+    /// <summary>Whether to draw the right and bottom borders. Default True, connecting to the ruler borders.</summary>
     property ShowBorder: Boolean read FShowBorder write SetShowBorder default True;
 
     property Align;

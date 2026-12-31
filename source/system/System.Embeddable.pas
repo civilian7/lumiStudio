@@ -1,22 +1,24 @@
-﻿/// <summary>다른 컨트롤 안에 얹혀 「창」이 아니라 「그릇」으로 동작할 수 있는 것의 계약.</summary>
+﻿/// <summary>Contract of things that can sit inside another control and act as a container rather than a window.</summary>
 /// <remarks>
-///   <para>워크스페이스·사이드바처럼 폼을 받아 얹는 쪽은 컨트롤 패키지를 모른다(<c>FBAppShell.Api.Vcl</c> 은 VCL 기본
-///   클래스만 다룬다). 그래서 폼의 구체 클래스 대신 이 인터페이스로 「얹힌 모드로 바꿔라」를 말한다.</para>
-///   <para>얹힌 모드: OS 캡션·테두리·시스템 메뉴가 없고, 창 이동·크기 조절·활성화 같은 창 행동을 하지 않는 순수한 자식
-///   콘텐츠다.</para>
+///   <para>Code that takes a form and places it, such as a workspace or sidebar, does not know the control packages
+///   (<c>FBAppShell.Api.Vcl</c> deals only with VCL base classes). So it says "switch to embedded mode" through this
+///   interface instead of the form's concrete class.</para>
+///   <para>Embedded mode: pure child content with no OS caption, border or system menu, which does not do window
+///   behaviors such as moving, resizing or activating.</para>
 /// </remarks>
 unit System.Embeddable;
 
 interface
 
 type
-  /// <summary>얹힌 모드로 바꿀 수 있는 뷰(예: <c>TForm</c>).</summary>
+  /// <summary>A view that can switch to embedded mode (e.g. <c>TForm</c>).</summary>
   IEmbeddable = interface
     ['{5B0E7C3A-9D41-4F26-8A1E-3C7D2B6F9A54}']
     /// <summary>
-    ///   얹힌 모드를 켜거나 끈다. 켜면 캡션·테두리가 없는 순수 자식 콘텐츠가 된다.
+    ///   Turns embedded mode on or off. When on, it becomes pure child content without caption or border.
     /// </summary>
-    /// <remarks>주의: 부모에 얹기 <b>전에</b> 부른다 — 핸들이 이미 있으면 창을 다시 만들어 자식(WebView 등)이 흔들린다.</remarks>
+    /// <remarks>Warning: call it before placing on the parent; if the handle already exists, the window is
+    /// recreated and its children (WebView etc.) are disturbed.</remarks>
     procedure SetEmbedded(const AValue: Boolean);
   end;
 

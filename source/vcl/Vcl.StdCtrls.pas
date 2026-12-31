@@ -1,6 +1,6 @@
 unit Vcl.StdCtrls;
 
-{ What SC's units use from Vcl.StdCtrls, on the platform (FPC only; the port
+{ What the platform's units use from Vcl.StdCtrls, on the platform (FPC only; the port
   build aliases Vcl.StdCtrls to this unit). The platform's TLabel, TButton and
   TEdit, and the VCL's enumerations SC's own controls are declared with. }
 

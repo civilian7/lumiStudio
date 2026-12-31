@@ -5,7 +5,7 @@
 
 interface
 
-/// <summary>ACount 바이트의 암호용 난수. 0 이면 성공, 아니면 errno.</summary>
+/// <summary>ACount bytes of cryptographic random data. 0 on success, otherwise errno.</summary>
 function OsRandomBytes(ABuffer: Pointer; ACount: Integer): Integer;
 
 implementation

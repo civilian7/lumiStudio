@@ -24,7 +24,7 @@ uses
   Vcl.Clipbrd,
   Vcl.WinForms,
 
-  System.Async,          { IAliveToken — 워커 콜백의 UAF 가드 }
+  System.Async,          { IAliveToken: UAF guard for worker callbacks }
   Vcl.Direct2D,
   System.Lang,
   System.Log,
@@ -47,38 +47,38 @@ type
   TLogViewerEntryEvent = procedure(Sender: TObject; const AEntry: TLogEntry) of object;
 
   /// <summary>
-  ///   로그 메시지 안의 <b>링크</b>를 클릭했을 때 발생합니다.
+  ///   Raised when a link inside a log message is clicked.
   /// </summary>
-  /// <param name="ASender">로그 뷰어.</param>
-  /// <param name="AEntryIndex">클릭한 항목의 <b>필터된</b> 인덱스.</param>
-  /// <param name="ALinkText">클릭한 링크의 표시 텍스트(정규식이 매칭한 부분).</param>
-  /// <param name="ALinkData">그 규칙의 <c>LinkData</c>. 무엇으로 점프할지 앱이 정한다.</param>
+  /// <param name="ASender">Log viewer.</param>
+  /// <param name="AEntryIndex">Filtered index of the clicked entry.</param>
+  /// <param name="ALinkText">Display text of the clicked link (the part the regex matched).</param>
+  /// <param name="ALinkData">That rule's <c>LinkData</c>. The app decides what to jump to.</param>
   TLogLinkEvent = procedure(ASender: TObject; AEntryIndex: Integer;
     const ALinkText, ALinkData: string) of object;
 
-  /// <summary>찾기가 보는 곳: 메시지, 태그, 상세.</summary>
+  /// <summary>Where find looks: message, tag, detail.</summary>
   TLogSearchField = (lsfText, lsfTag, lsfDetail);
   TLogSearchFields = set of TLogSearchField;
 
-  /// <summary>로그 뷰어의 열.</summary>
+  /// <summary>Log viewer columns.</summary>
   TLogColumn = (lcDate, lcTimestamp, lcLevel, lcSource, lcTag, lcMessage);
 
-  /// <summary>뷰어 안의 한 점이 놓인 자리(<c>TLogViewer.HitTest</c>).</summary>
+  /// <summary>Where a point inside the viewer lies (<c>TLogViewer.HitTest</c>).</summary>
   TLogHitArea = (lhNone, lhHeader, lhRow, lhScrollBar);
-  /// <summary>열에 일이 있었을 때(너비를 끌어 바꿨다).</summary>
-  /// <summary>가상 모드: 줄 하나의 내용을 묻습니다. <c>AIndex</c> 는 0..VirtualCount-1, 오래된 것이 0 입니다.</summary>
+  /// <summary>Virtual mode: asks the content of one line. <c>AIndex</c> is 0..VirtualCount-1, the oldest is 0.</summary>
   TLogGetEntryEvent = procedure(ASender: TObject; AIndex: Integer; var AEntry: TLogEntry) of object;
-  /// <summary>가상 모드: 곧 물을 줄의 범위(둘 다 포함)를 그리기 전에 알립니다 — 한 번에 읽어 둘 기회입니다.</summary>
+  /// <summary>Virtual mode: announces, before drawing, the range of lines about to be asked (both inclusive) — a chance to read them at once.</summary>
   TLogPrepareRangeEvent = procedure(ASender: TObject; AFirst, ALast: Integer) of object;
-  /// <summary>머리글 필터 목록에 낼 값을 앱이 줍니다(가상 모드: 컨트롤은 항목을 들지 않아 모릅니다).</summary>
+  /// <summary>The app gives the values to put in the header filter list (virtual mode: the control holds no entries and does not know).</summary>
   TLogColumnValuesEvent = procedure(ASender: TObject; AColumn: TLogColumn; var AValues: TArray<string>) of object;
+  /// <summary>When something happened to a column (its width was changed by dragging).</summary>
   TLogColumnEvent = procedure(ASender: TObject; AColumn: TLogColumn) of object;
-  /// <summary>머리글을 눌렀을 때. <paramref name="ARect"/> 는 그 열 머리글의 자리(컨트롤 좌표).</summary>
+  /// <summary>When a header is pressed. <paramref name="ARect"/> is the place of that column header (control coordinates).</summary>
   TLogHeaderClickEvent = procedure(ASender: TObject; AColumn: TLogColumn; const ARect: TRect) of object;
 
   TLogViewer = class;
 
-  /// <summary>컬럼/그리드/표시 요소의 표시 여부 그룹 프로퍼티. 값은 소유 로그뷰어의 필드/세터에 위임한다.</summary>
+  /// <summary>Group property of which columns/grid/display elements are shown. Values are delegated to the owning log viewer's fields/setters.</summary>
   TLogVisibility = class(TProperty)
   private
     FLog: TLogViewer;
@@ -107,34 +107,35 @@ type
   public
     constructor Create(ALog: TLogViewer); reintroduce;
   published
-    /// <summary>헤더(컬럼 제목 행) 표시 여부.</summary>
+    /// <summary>Whether to show the header (column title row).</summary>
     property ShowHeader: Boolean read GetShowHeader write SetShowHeader default True;
-    /// <summary>가로 그리드 라인 표시 여부.</summary>
+    /// <summary>Whether to show horizontal grid lines.</summary>
     property ShowGridHLines: Boolean read GetShowGridHLines write SetShowGridHLines default False;
-    /// <summary>세로 그리드 라인 표시 여부.</summary>
+    /// <summary>Whether to show vertical grid lines.</summary>
     property ShowGridVLines: Boolean read GetShowGridVLines write SetShowGridVLines default False;
-    /// <summary>북마크 컬럼 표시 여부.</summary>
+    /// <summary>Whether to show the bookmark column.</summary>
     property ShowBookmarks: Boolean read GetShowBookmarks write SetShowBookmarks default True;
-    /// <summary>행 번호(인디케이터) 컬럼 표시 여부.</summary>
+    /// <summary>Whether to show the row number (indicator) column.</summary>
     property ShowIndicator: Boolean read GetShowIndicator write SetShowIndicator default False;
-    /// <summary>레벨 배지 컬럼 표시 여부.</summary>
+    /// <summary>Whether to show the level badge column.</summary>
     property ShowLevel: Boolean read GetShowLevel write SetShowLevel default False;
-    /// <summary>태그 컬럼 표시 여부.</summary>
+    /// <summary>Whether to show the tag column.</summary>
     property ShowTag: Boolean read GetShowTag write SetShowTag default False;
-    /// <summary>출처 열(<c>TLogEntry.Source</c>: 프로그램, 파일) 표시 여부. 레벨과 태그 사이에 놓입니다.</summary>
+    /// <summary>Whether to show the source column (<c>TLogEntry.Source</c>: program, file). Placed between level and tag.</summary>
     property ShowSource: Boolean read GetShowSource write SetShowSource default False;
-    /// <summary>날짜 열 표시 여부(시각 열 앞, 서식은 <c>DateFormat</c>).</summary>
+    /// <summary>Whether to show the date column (before the time column, format is <c>DateFormat</c>).</summary>
     property ShowDate: Boolean read GetShowDate write SetShowDate default False;
-    /// <summary>타임스탬프 컬럼 표시 여부.</summary>
+    /// <summary>Whether to show the timestamp column.</summary>
     property ShowTimestamp: Boolean read GetShowTimestamp write SetShowTimestamp default True;
     /// <summary>
-    ///   레벨·태그 열의 머리글에 거르기 단추를 둘지(기본 False). 누르면 그 열의 값들이 체크 목록으로 뜨고, 체크를
-    ///   바꾸는 대로 걸러집니다(레벨은 <c>Filter.Levels</c>, 태그는 <c>Filter.ExcludedTags</c>). 걸린 열은 단추 색이 달라집니다.
+    ///   Whether to put a filter button on the headers of the level and tag columns (default False). Pressing it shows
+    ///   that column's values as a check list, and filtering happens as checks change (levels in <c>Filter.Levels</c>,
+    ///   tags in <c>Filter.ExcludedTags</c>). A filtered column's button has a different color.
     /// </summary>
     property ShowHeaderFilters: Boolean read GetShowHeaderFilters write SetShowHeaderFilters default False;
   end;
 
-  /// <summary>로그 필터(레벨/태그/텍스트) 그룹 프로퍼티. 값은 소유 로그뷰어의 필드/세터에 위임한다.</summary>
+  /// <summary>Log filter (level/tag/text) group property. Values are delegated to the owning log viewer's fields/setters.</summary>
   TLogFilter = class(TProperty)
   private
     FLog: TLogViewer;
@@ -151,37 +152,37 @@ type
   public
     constructor Create(ALog: TLogViewer); reintroduce;
   published
-    /// <summary>표시할 로그 레벨 집합. 기본값: 모든 레벨.</summary>
+    /// <summary>Set of log levels to show. Default: all levels.</summary>
     property Levels: TLogLevels read GetLevels write SetLevels default [llTrace, llDebug, llInfo, llWarning, llError, llFatal];
-    /// <summary>태그 필터(부분 일치, 대소문자 무시). 빈 문자열이면 태그 필터 없음.</summary>
+    /// <summary>Tag filter (partial match, case-insensitive). An empty string means no tag filter.</summary>
     property Tag: string read GetTag write SetTag;
-    /// <summary>텍스트 필터(부분 일치, 대소문자 무시). 빈 문자열이면 텍스트 필터 없음.</summary>
+    /// <summary>Text filter (partial match, case-insensitive). An empty string means no text filter.</summary>
     property Text: string read GetText write SetText;
     /// <summary>
-    ///   보이지 않게 할 태그들(정확히 같은 태그, 빈 태그는 빈 줄). 여기 없는 태그는 새로 들어온 것도 보입니다 —
-    ///   부분 일치인 <see cref="Tag"/> 와 따로 걸립니다.
+    ///   Tags to hide (exactly equal tags; an empty tag is an empty line). Tags not listed are shown, including newly
+    ///   arrived ones — applied separately from <see cref="Tag"/>, which is a partial match.
     /// </summary>
     property ExcludedTags: TStrings read GetExcludedTags write SetExcludedTags;
-    /// <summary>보이지 않게 할 출처들(정확히 같은 값, 빈 출처는 빈 줄). 출처 열의 머리글 단추가 바꿉니다.</summary>
+    /// <summary>Sources to hide (exactly equal values; an empty source is an empty line). Changed by the source column header button.</summary>
     property ExcludedSources: TStrings read GetExcludedSources write SetExcludedSources;
   end;
 
   /// <summary>
-  ///   고성능 로그 뷰어 컨트롤.
-  ///   가상 렌더링 방식으로 수십만 줄도 지연 없이 표시합니다.
-  ///   Log 메서드는 어느 스레드에서든 안전하게 호출할 수 있습니다.
+  ///   High-performance log viewer control.
+  ///   Virtual rendering shows hundreds of thousands of lines without delay.
+  ///   The Log method can be safely called from any thread.
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
   TLogViewer = class(TCustomControl, IAccessibleControl, IEditTarget, IContentTarget, ICommandProvider)
   private type
-    { 줄을 바꿔 앉힌 메시지 하나(WordWrap). 글자의 자리는 모두 0 부터다. }
+    { One message laid out with line breaks (WordWrap). All character positions are from 0. }
     TWrapBlock = class
-      Text: string;                                { 메시지(끝의 빈 줄은 뺀다) }
+      Text: string;                                { message (trailing empty lines removed) }
       Segments: TArray<TLogSegment>;
-      Starts: TArray<Integer>;                     { 조각마다 첫 글자의 자리 }
-      LaidAt: TArray<Integer>;                     { 메시지의 글자 → 앉힌 글의 글자(nil = 같다) }
+      Starts: TArray<Integer>;                     { position of the first character of each piece }
+      LaidAt: TArray<Integer>;                     { message character → laid-out text character (nil = same) }
       LineCount: Integer;
-      Layouts: array[Boolean] of TD2DTextLayout;   { [True] = 조각의 색을 뺀 것(선택된 줄, 찾은 줄) }
+      Layouts: array[Boolean] of TD2DTextLayout;   { [True] = with piece colors removed (selected line, found line) }
       destructor Destroy; override;
       function LaidPos(APos: Integer): Integer;
       function TextPos(ALaid: Integer): Integer;
@@ -193,7 +194,7 @@ type
     FBookmarks: array[0..9] of Integer;
     FCharWidth: Integer;
     FEntries: TList<TLogEntry>;
-    { 가상 모드: 항목을 들지 않고 건수만 안다(그릴 줄은 OnGetEntry 로 묻는다) }
+    { virtual mode: holds no entries, only the count (lines to draw are asked with OnGetEntry) }
     FVirtualMode: Boolean;
     FVirtualCount: Integer;
     FTagColumnChars: Integer;
@@ -225,11 +226,11 @@ type
     FMaxSourceLen: Integer;
     FMouseSelecting: Boolean;
     FNewestFirst: Boolean;
-    /// <summary>워커가 넣고 아직 메인 스레드에 알리지 않은 항목(OnEntryAdded 용). FLock 으로 보호.</summary>
+    /// <summary>Entries the worker added and not yet reported to the main thread (for OnEntryAdded). Protected by FLock.</summary>
     FPendingEntries: TList<TLogEntry>;
-    /// <summary>메인 스레드에 예약한 FlushPending 이 아직 돌지 않았는지. FLock 으로 보호.</summary>
+    /// <summary>Whether a FlushPending scheduled on the main thread has not run yet. Protected by FLock.</summary>
     FPendingFlushPosted: Boolean;
-    /// <summary>다음 FlushPending 에서 다시 그려야 하는지. FLock 으로 보호.</summary>
+    /// <summary>Whether a repaint is needed at the next FlushPending. Protected by FLock.</summary>
     FPendingUIUpdate: Boolean;
     FDefaultPopupMenu: Boolean;
     FScrollDragging: Boolean;
@@ -266,29 +267,30 @@ type
     FShowDate: Boolean;
     FDateFormat: string;
     FDateWidth: Integer;
-    { 사용자가 정한 열 너비(96DPI px, 0 = 내용에 맞춤) }
+    { column widths set by the user (px at 96 DPI, 0 = fit to content) }
     FColumnWidths: array[TLogColumn] of Integer;
     FColumnDragging: Boolean;
     FDragColumn: TLogColumn;
     FDragStartX: Integer;
     FDragStartWidth: Integer;
     FOnColumnResized: TLogColumnEvent;
-    FScrollHover: Boolean;   // 스크롤바 띠 위 호버 — 공용 규격의 확장(2단계) 조건
-    FHotIndex: Integer;      // 마우스가 얹힌 로그 행(필터된 인덱스, -1=없음)
+    FScrollHover: Boolean;   // Hover over the scrollbar strip — condition for the common-spec expansion (step 2)
+    FHotIndex: Integer;      // log row under the mouse (filtered index, -1 = none)
     FTopIndex: Integer;
     FUpdateCount: Integer;
     FVisibleCount: Integer;
 
-    { WordWrap: 줄마다 높이가 다르다. 자리는 맨 위 줄(FTopIndex)과 그 줄에서 위로 가려진 높이(FTopOffset)로 적는다.
-      높이는 보이는 줄만 잰다 — 전체 높이는 아무도 모른다. }
+    { WordWrap: each line has a different height. The position is written as the top line (FTopIndex) and the height
+      hidden above in that line (FTopOffset). Heights are measured only for visible lines — nobody knows the total
+      height. }
     FWordWrap: Boolean;
     FTopOffset: Integer;
-    { 자리가 바뀌었지만 아직 다듬지 않았다(SettleTop). 워커는 표시만 하고 재는 것은 메인 스레드다. FLock 으로 보호 }
+    { The position changed but has not been tidied yet (SettleTop). The worker only marks, and the main thread measures. Protected by FLock }
     FTopDirty: Boolean;
     FEndPending: Boolean;
-    { 지금 자리가 끝인지(마지막 줄의 아래가 화면 아래) }
+    { whether the current position is the end (the bottom of the last line is at the bottom of the screen) }
     FAtEnd: Boolean;
-    { 끝에서 화면에 들어가는 줄 수(스크롤 막대의 길이). 0 = 모른다 }
+    { number of lines that fit on screen at the end (length of the scroll bar). 0 = unknown }
     FEndRows: Double;
     FViewHeight: Integer;
     FWrapWidth: Integer;
@@ -296,9 +298,9 @@ type
     FWrapBaseline: Single;
     FWrapShift: Single;
     FWrapFontKey: string;
-    { 줄(MapIndex 의 번호)의 높이. FLock 으로 보호 }
+    { heights of lines (numbers of MapIndex). Protected by FLock }
     FRowHeights: TDictionary<Integer, Integer>;
-    { 메시지 글 → 앉힌 것. 메인 스레드에서만(FSegCache 와 같다) }
+    { message text → laid-out result. Only on the main thread (like FSegCache) }
     FWrapBlocks: TObjectDictionary<string, TWrapBlock>;
 
     FFilter: TLogFilter;
@@ -308,9 +310,9 @@ type
     FOnLinkClick: TLogLinkEvent;
     FOnSelectionChanged: TNotifyEvent;
 
-    { 보이는 줄 수(걸러진 뒤, 가상 모드에서는 VirtualCount) }
+    { number of visible lines (after filtering; VirtualCount in virtual mode) }
     function RowCount: Integer;
-    { 걸러진 줄(오래된 것이 0)의 항목 번호. 가상 모드에서는 줄 번호가 곧 항목 번호다 }
+    { entry number of a filtered line (oldest is 0). In virtual mode the line number is the entry number }
     function RowEntryIndex(ADataIndex: Integer): Integer;
     function RowOfEntryIndex(AEntryIndex: Integer): Integer;
     function EntryAt(AEntryIndex: Integer): TLogEntry;
@@ -326,8 +328,8 @@ type
     procedure DoUIUpdate;
     function EntryMatchesFilter(const AEntry: TLogEntry): Boolean;
     /// <summary>
-    ///   워커 스레드가 쌓아 둔 알림을 메인 스레드에서 한꺼번에 처리한다 — 다시 그리기 한 번과
-    ///   쌓인 순서대로의 OnEntryAdded.
+    ///   Processes on the main thread all at once the notifications worker threads accumulated: one repaint and
+    ///   OnEntryAdded in accumulated order.
     /// </summary>
     procedure FlushPending;
     function FormatEntry(const AEntry: TLogEntry): string;
@@ -337,18 +339,17 @@ type
     procedure HandleLogEntry(const AEntry: TLogEntry);
     function IndexAtY(AY: Integer): Integer;
     /// <summary>
-    ///   주어진 지점의 <b>링크 조각</b>을 찾는다. 없으면 False.
+    ///   Finds the link piece at the given point. False if none.
     /// </summary>
-    /// <param name="AIndex">필터된 항목 인덱스.</param>
-    /// <param name="AX">클라이언트 X 좌표.</param>
-    /// <param name="AText">링크 표시 텍스트.</param>
-    /// <param name="AData">규칙의 <c>LinkData</c>.</param>
+    /// <param name="AIndex">Filtered entry index.</param>
+    /// <param name="AX">Client X coordinate.</param>
+    /// <param name="AText">Link display text.</param>
+    /// <param name="AData">The rule's <c>LinkData</c>.</param>
     /// <remarks>
-    ///   주의: 레이아웃을 캐시하지 않고 <b>페인트와 같은 방식으로 다시 잰다</b> — 캐시를 두면
-    ///   폰트·확대율이 바뀔 때 그림과 히트 영역이 어긋난다(클릭 판정은 드물게 일어나므로
-    ///   재측정 비용이 문제되지 않는다).
+    ///   Warning: does not cache layout; it re-measures the same way as paint — with a cache, picture and hit
+    ///   area would diverge when font or zoom changes (click tests are rare, so re-measuring cost is not a problem).
     /// </remarks>
-    /// <param name="AY">클라이언트 Y 좌표(<c>WordWrap</c> 에서 줄 안의 몇째 줄인지).</param>
+    /// <param name="AY">Client Y coordinate (which line within the entry, under <c>WordWrap</c>).</param>
     function LinkAt(AIndex, AX, AY: Integer; out AText, AData: string): Boolean;
     function JumpToEntryIndex(AEntryIndex: Integer): Boolean;
     function MapIndex(AVisualIdx: Integer): Integer;
@@ -364,7 +365,7 @@ type
     procedure SetSearchText(const AValue: string);
     procedure PaintBookmarkBadgeD2D(AD2D: TD2DCanvas; AX, AY, ANumber: Integer);
     procedure PaintD2D;
-    { 돌려주는 값은 그 줄의 높이 }
+    { the returned value is the height of that line }
     function PaintLineD2D(AD2D: TD2DCanvas; AFilteredIdx, AY: Integer): Integer;
     procedure PaintWrappedMessage(AD2D: TD2DCanvas; ABlock: TWrapBlock; AX, AY: Integer; AColor: TColor; AIsPlain: Boolean);
     procedure PaintScrollBarD2D(AD2D: TD2DCanvas);
@@ -407,7 +408,7 @@ type
     function  IsTimestampFormatStored: Boolean;
     procedure ReadNoHighlightRules(AReader: TReader);
     procedure WriteNoHighlightRules(AWriter: TWriter);
-    /// <summary>호버 행을 바꾸고 달라졌을 때만 다시 그린다.</summary>
+    /// <summary>Changes the hover row and repaints only if it changed.</summary>
     procedure SetHotIndex(AValue: Integer);
     procedure SetScrollTrackLevels(AValue: TLogLevels);
     procedure SetTopIndex(AValue: Integer);
@@ -436,12 +437,12 @@ type
     procedure WMGetDlgCode(var AMsg: TWMGetDlgCode); message WM_GETDLGCODE;
   protected
     /// <summary>
-    ///   규칙을 전부 지운 상태를 <c>.dfm</c> 에 표시(<c>NoHighlightRules</c>)한다.
+    ///   Marks in the form file (<c>NoHighlightRules</c>) the state of having removed all rules.
     /// </summary>
     /// <remarks>
-    ///   주의: 기본 규칙은 생성자가 만들고 그대로면 <c>.dfm</c> 에 쓰지 않는다. 그런데 빈 컬렉션은
-    ///   읽을 때 아무것도 지우지 않으므로(<c>TReader.ReadCollection</c>), 지운 상태를 따로 적지
-    ///   않으면 다시 열 때 기본 규칙이 되살아난다.
+    ///   Warning: the constructor creates the default rules and if left as is they are not written to the form file.
+    ///   But an empty collection deletes nothing when read (<c>TReader.ReadCollection</c>), so without recording the
+    ///   removed state separately, the default rules come back on reopening.
     /// </remarks>
     procedure DefineProperties(AFiler: TFiler); override;
     procedure DoContextPopup(AMousePos: TPoint; var AHandled: Boolean); override;
@@ -453,18 +454,18 @@ type
     procedure MouseMove(AShift: TShiftState; AX, AY: Integer); override;
     procedure MouseUp(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     procedure ApplyLanguage; override;
-    /// <summary>핸들이 선 뒤 — 어림잡아 두었던 치수를 실제 클라이언트 크기로 다시 잰다.</summary>
+    /// <summary>After the handle exists: re-measures with the real client size the dimensions that were estimated.</summary>
     procedure DoAfterCreateWnd; override;
-    /// <summary>글꼴이 바뀌어 <b>글자 크기가 달라졌을 때</b> 치수를 다시 잰다.</summary>
+    /// <summary>Re-measures dimensions when the font changes and character size differs.</summary>
     /// <remarks>
-    ///   주의: 행 높이·글자 폭·머리글 높이·보이는 줄 수를 <c>CalcMetrics</c> 가 <b>재서
-    ///   들고 있다</b>. 조상의 기본 구현은 다시 그리기만 하므로, 이 훅이 없으면 글꼴을
-    ///   키워도 행 높이는 옛 값이라 글자가 행을 넘친다.
-    ///   주의: <c>CalcMetrics</c> 는 <b>자기 오프스크린 캔버스</b>를 만들어 재므로 컨트롤의
-    ///   그리기 상태와 무관하다 — 생성 중에 불려도 안전하다.
-    ///   주의: 단 <b>핸들과 목록은 다른 이야기다</b>. 생성자가 글꼴을 정하는 순간 이 훅이
-    ///   불리는데, 그때는 <c>Parent</c> 도 <c>FFilteredIndices</c> 도 아직 없다 —
-    ///   <c>CalcMetrics</c> 가 그 둘을 건드리지 않도록 가드해 두었다(거기 주석 참조).
+    ///   Warning: <c>CalcMetrics</c> measures and holds row height, character width, header height and visible
+    ///   line count. The ancestor's default only repaints, so without this hook, enlarging the font leaves the old row
+    ///   height and text overflows rows.
+    ///   Warning: <c>CalcMetrics</c> creates its own offscreen canvas to measure, independent of the control's
+    ///   drawing state — safe even when called during creation.
+    ///   Warning: but handle and list are a different story. This hook is called the moment the constructor sets
+    ///   the font, when neither <c>Parent</c> nor <c>FFilteredIndices</c> exists yet —
+    ///   <c>CalcMetrics</c> is guarded not to touch the two (see the comment there).
     /// </remarks>
     procedure MetricsChanged; override;
     function  UsesStyleFont: Boolean; override;
@@ -476,7 +477,7 @@ type
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
-    // IAccessibleControl — 로그 뷰어(역할만, 패턴 없음. 항목별 값은 UIA Value 로 집계하지 않음).
+    // IAccessibleControl: log viewer (role only, no pattern. Per-entry values are not aggregated into UIA Value).
     function  UIARole: TUIARole;
     function  UIAName: string;
     function  UIAValue: string;
@@ -500,328 +501,345 @@ type
     procedure UIAExpandSelf(const AExpand: Boolean);
 
     /// <summary>
-    ///   대량으로 넣는 동안 다시 그리기와 필터 재계산을 미룹니다.
+    ///   Defers repainting and filter recalculation while adding in bulk.
     /// </summary>
     /// <remarks>
-    ///   주의: <see cref="EndUpdate"/> 와 반드시 짝지으십시오 — 중첩 호출은 세어서 마지막
-    ///   <c>EndUpdate</c> 에서 한 번만 갱신합니다.
+    ///   Warning: be sure to pair with <see cref="EndUpdate"/> — nested calls are counted and the last
+    ///   <c>EndUpdate</c> updates just once.
     /// </remarks>
     procedure BeginUpdate;
-    /// <summary>모든 로그 항목과 북마크·선택을 지웁니다.</summary>
+    /// <summary>Removes all log entries, bookmarks and selection.</summary>
     procedure Clear;
-    /// <summary>내용 명령을 할 수 있는가(IContentTarget).</summary>
+    /// <summary>Whether a content command can be done (IContentTarget).</summary>
     function  CanContent(ACommand: TContentCommand): Boolean;
-    /// <summary>내용 명령을 수행한다(IContentTarget).</summary>
+    /// <summary>Performs a content command (IContentTarget).</summary>
     procedure ExecuteContent(ACommand: TContentCommand);
-    /// <summary>번호 북마크를 모두 지웁니다. 로그 항목은 남습니다.</summary>
+    /// <summary>Removes all numbered bookmarks. Log entries remain.</summary>
     procedure ClearAllBookmarks;
-    /// <summary>필터를 통과한 <b>모든</b> 항목을 클립보드에 복사합니다.</summary>
+    /// <summary>Copies all entries passing the filter to the clipboard.</summary>
     procedure CopyAll;
-    /// <summary>툴바와 기본 메뉴에 내놓는 명령 목록을 채운다(<c>ICommandProvider</c>).</summary>
+    /// <summary>Fills the list of commands offered in the toolbar and default menu (<c>ICommandProvider</c>).</summary>
     procedure ListCommands(AList: TControlCommands);
     /// <summary><c>DefaultPopupMenu</c>.</summary>
     function  ShowsDefaultMenu: Boolean;
-    /// <summary>선택된 행만 클립보드에 복사합니다. 선택이 없으면 아무 일도 하지 않습니다.</summary>
+    /// <summary>Copies only the selected rows to the clipboard. Does nothing if nothing is selected.</summary>
     procedure CopySelected;
-    // IEditTarget — 복사만 한다(읽기 전용 표시). 나머지는 False 라 그 액션이 흐려진다.
-    /// <summary>False — 잘라낼 수 없다.</summary>
+    // IEditTarget: copy only (read-only display). The rest are False, so those actions are grayed out.
+    /// <summary>False: cannot cut.</summary>
     function  CanCut: Boolean;
-    /// <summary>복사할 것이 있으면 True.</summary>
+    /// <summary>True if there is something to copy.</summary>
     function  CanCopy: Boolean;
-    /// <summary>False — 붙여넣을 수 없다.</summary>
+    /// <summary>False: cannot paste.</summary>
     function  CanPaste: Boolean;
-    /// <summary>False — 지울 수 없다.</summary>
+    /// <summary>False: cannot delete.</summary>
     function  CanDelete: Boolean;
-    /// <summary>False — 전체 선택이 없다.</summary>
+    /// <summary>False: there is no select all.</summary>
     function  CanSelectAll: Boolean;
-    /// <summary>아무것도 하지 않는다.</summary>
+    /// <summary>Does nothing.</summary>
     procedure EditCut;
-    /// <summary>복사한다.</summary>
+    /// <summary>Copies.</summary>
     procedure EditCopy;
-    /// <summary>아무것도 하지 않는다.</summary>
+    /// <summary>Does nothing.</summary>
     procedure EditPaste;
-    /// <summary>아무것도 하지 않는다.</summary>
+    /// <summary>Does nothing.</summary>
     procedure EditDelete;
-    /// <summary>아무것도 하지 않는다.</summary>
+    /// <summary>Does nothing.</summary>
     procedure EditSelectAll;
-    /// <summary><see cref="BeginUpdate"/> 로 미뤄 둔 갱신을 수행합니다.</summary>
+    /// <summary>Performs the updates deferred by <see cref="BeginUpdate"/>.</summary>
     procedure EndUpdate;
-    /// <summary>현재 선택 아래쪽에서 텍스트를 찾아 그 행으로 이동합니다.</summary>
-    /// <param name="AText">찾을 문자열. 대소문자를 구분하지 않습니다.</param>
-    /// <returns>찾았으면 True. 못 찾으면 선택은 그대로입니다.</returns>
+    /// <summary>Finds text below the current selection and moves to that row.</summary>
+    /// <param name="AText">String to find. Case-insensitive.</param>
+    /// <returns>True if found. If not found, the selection stays.</returns>
     function  FindNext(const AText: string): Boolean;
     /// <summary>
-    ///   찾는 말. 보이는 모든 줄의 메시지에서 일치하는 글자를 (구문 강조 위에, 선택된 줄에서도) 덧칠합니다.
-    ///   대소문자를 가리지 않습니다. 비우면 해제. <see cref="FindNext"/>·<see cref="FindPrevious"/> 도 이 값을 정합니다.
+    ///   Search word. Overpaints matching characters in the messages of all visible lines (over syntax highlighting, on
+    ///   selected lines too). Case-insensitive. Empty clears it. <see cref="FindNext"/> and <see cref="FindPrevious"/>
+    ///   set this value too.
     /// </summary>
     property SearchText: string read FSearchText write SetSearchText;
-    /// <summary>찾기가 보는 곳(기본은 메시지만). 태그·상세에서 찾은 줄은 줄 띠로만 알립니다.</summary>
+    /// <summary>Where find looks (message only by default). Lines found in tag or detail are indicated only by the line band.</summary>
     property SearchFields: TLogSearchFields read FSearchFields write FSearchFields;
-    /// <summary>지금 찾은 줄(화면 순서, <see cref="GetEntry"/> 의 번호). 없으면 -1.</summary>
+    /// <summary>The line found now (screen order, number of <see cref="GetEntry"/>). -1 if none.</summary>
     property SearchIndex: Integer read FSearchIndex;
     /// <summary>
-    ///   사용자가 정한 열 너비(96DPI 의 px). 0 이면 내용에 맞춥니다(기본). 머리글의 열 경계를 끌면 바뀌고,
-    ///   경계를 두 번 누르면 0 으로 돌아갑니다. 메시지 열은 남는 자리라 너비가 없습니다.
+    ///   Column width set by the user (px at 96 DPI). 0 fits to content (default). Dragging a header column boundary
+    ///   changes it, and double-clicking the boundary returns to 0. The message column takes the remaining space, so it
+    ///   has no width.
     /// </summary>
     property ColumnWidth[AColumn: TLogColumn]: Integer read GetColumnWidth write SetColumnWidth;
-    /// <summary>그 열 머리글의 자리(컨트롤 좌표). 보이지 않는 열은 빈 사각형.</summary>
+    /// <summary>Place of that column header (control coordinates). Empty rectangle for an invisible column.</summary>
     function  HeaderColumnRect(AColumn: TLogColumn): TRect;
     /// <summary>
-    ///   그 열에 지금 들어 있는 서로 다른 값들(다른 필터와 무관하게 전체 항목에서). 레벨은 모든 레벨의 이름,
-    ///   태그는 가나다순(빈 태그는 빈 문자열).
+    ///   Distinct values currently in that column (from all entries, regardless of other filters). Level gives all level
+    ///   names; tags are in alphabetical order (an empty tag is an empty string).
     /// </summary>
     function  ColumnValues(AColumn: TLogColumn): TArray<string>;
-    /// <summary>그 열에 머리글 필터가 걸려 있는지(레벨: 빠진 레벨이 있음, 태그: 제외한 태그가 있음).</summary>
+    /// <summary>Whether a header filter applies to that column (level: some level missing; tag: some tag excluded).</summary>
     function  ColumnFiltered(AColumn: TLogColumn): Boolean;
-    /// <summary>그 열의 값 체크 목록을 머리글 아래에 띄웁니다(레벨·태그). 닫힐 때까지 돌아오지 않습니다.</summary>
+    /// <summary>Shows that column's value check list below the header (level, tag). Does not return until closed.</summary>
     procedure ShowHeaderFilter(AColumn: TLogColumn);
-    /// <summary>머리글 필터를 모두 풉니다(모든 레벨, 제외한 태그 없음).</summary>
+    /// <summary>Clears all header filters (all levels, no excluded tags).</summary>
     procedure ClearHeaderFilters;
     /// <summary>
-    ///   덧칠할 낱말 여럿(각각 대소문자 무시 부분 일치). <see cref="SearchText"/> 는 낱말 하나짜리의 짧은 길이고,
-    ///   이 값을 정하면 <c>SearchText</c> 는 첫 낱말이 됩니다. 비우면 해제.
+    ///   Several words to overpaint (each a case-insensitive partial match). <see cref="SearchText"/> is the short route
+    ///   for one word; setting this value makes <c>SearchText</c> the first word. Empty clears it.
     /// </summary>
     property SearchTerms: TArray<string> read FSearchTerms write SetSearchTerms;
     /// <summary>
-    ///   앱이 판정하는 찾기: 지금 찾은 줄(없으면 선택된 줄) 다음부터 화면 순서로 돌며 <paramref name="AMatches"/> 가
-    ///   True 인 첫 줄을 선택하고 보이게 합니다. 덧칠할 낱말은 <see cref="SearchTerms"/> 로 따로 정합니다.
+    ///   App-judged find: walks in screen order from after the line found now (or the selected line if none), selects
+    ///   and shows the first line for which <paramref name="AMatches"/> is True. Set the words to overpaint separately
+    ///   with <see cref="SearchTerms"/>.
     /// </summary>
     function  FindEntry(const AMatches: TFunc<TLogEntry, Boolean>; AForward: Boolean = True): Boolean;
     /// <summary>
-    ///   줄 하나를 선택하고 화면 가운데로 옮깁니다(<see cref="GetEntry"/> 와 같은 번호). <c>OnSelectionChanged</c> 가
-    ///   납니다. 범위를 벗어나면 선택을 풉니다.
+    ///   Selects one line and moves it to the center of the screen (same number as <see cref="GetEntry"/>).
+    ///   <c>OnSelectionChanged</c> is raised. Out of range clears the selection.
     /// </summary>
     procedure SelectEntry(AIndex: Integer);
-    /// <summary>현재 선택 위쪽에서 텍스트를 찾아 그 행으로 이동합니다.</summary>
-    /// <param name="AText">찾을 문자열. 대소문자를 구분하지 않습니다.</param>
-    /// <returns>찾았으면 True.</returns>
+    /// <summary>Finds text above the current selection and moves to that row.</summary>
+    /// <param name="AText">String to find. Case-insensitive.</param>
+    /// <returns>True if found.</returns>
     function  FindPrevious(const AText: string): Boolean;
-    /// <summary>화면에 보이는 순서(필터 적용 후)로 항목 하나를 돌려줍니다.</summary>
+    /// <summary>Returns one entry in the order shown on screen (after filtering).</summary>
     /// <param name="AFilteredIndex">
-    ///   필터를 통과한 목록 기준 인덱스(0 ~ <see cref="FilteredCount"/>-1).
-    ///   전체 목록 기준이 <b>아닙니다</b>.
+    ///   Index in the filtered list (0 to <see cref="FilteredCount"/>-1).
+    ///   Not the index in the whole list.
     /// </param>
-    /// <returns>해당 로그 항목. 범위를 벗어나면 빈 레코드.</returns>
+    /// <returns>That log entry. An empty record if out of range.</returns>
     function  GetEntry(AFilteredIndex: Integer): TLogEntry;
 
     /// <summary>
-    ///   번호 북마크로 이동합니다.
+    ///   Moves to a numbered bookmark.
     /// </summary>
     /// <param name="ANumber">
-    ///   북마크 번호 (0~9)
+    ///   Bookmark number (0-9)
     /// </param>
     function  GotoBookmark(ANumber: Integer): Boolean;
-    /// <summary>현재 위치보다 아래에 있는 가장 가까운 북마크로 이동합니다.</summary>
-    /// <returns>이동했으면 True. 아래에 북마크가 없으면 False.</returns>
+    /// <summary>Moves to the nearest bookmark below the current position.</summary>
+    /// <returns>True if moved. False if there is no bookmark below.</returns>
     function  GotoNextBookmark: Boolean;
-    /// <summary>현재 위치보다 위에 있는 가장 가까운 북마크로 이동합니다.</summary>
-    /// <returns>이동했으면 True.</returns>
+    /// <summary>Moves to the nearest bookmark above the current position.</summary>
+    /// <returns>True if moved.</returns>
     function  GotoPrevBookmark: Boolean;
-    /// <summary>해당 항목에 북마크가 걸려 있는지.</summary>
-    /// <param name="AEntryIndex">전체 목록 기준 인덱스(필터 전).</param>
-    /// <returns>북마크가 있으면 True.</returns>
+    /// <summary>Whether that entry has a bookmark.</summary>
+    /// <param name="AEntryIndex">Index in the whole list (before filtering).</param>
+    /// <returns>True if there is a bookmark.</returns>
     function  IsBookmarked(AEntryIndex: Integer): Boolean;
-    /// <summary>로그 한 줄을 추가합니다.</summary>
-    /// <param name="AText">본문.</param>
-    /// <param name="ALevel">레벨(기본 <c>llInfo</c>). 색과 필터에 쓰입니다.</param>
-    /// <param name="ATag">분류 태그(선택). 태그 필터의 기준이 됩니다.</param>
+    /// <summary>Adds one log line.</summary>
+    /// <param name="AText">Body.</param>
+    /// <param name="ALevel">Level (default <c>llInfo</c>). Used for color and filtering.</param>
+    /// <param name="ATag">Category tag (optional). Basis of the tag filter.</param>
     /// <remarks>
-    ///   주의: <b>어느 스레드에서 불러도 안전합니다.</b> 엔트리 추가는 락 아래에서 이루어지고,
-    ///   화면 갱신과 <c>OnEntryAdded</c> 만 메인 스레드로 미룹니다 — 그래서 워커에서
-    ///   부르면 <b>줄이 즉시 보이지 않을 수 있습니다</b>(VCL 은 스레드 안전하지 않습니다).
-    ///   <para>주의: 워커에서 <c>Synchronize</c> 로 감쌀 필요가 없다 — 감싸면 불필요한 데드락
-    ///   위험만 진다.</para>
+    ///   Warning: safe to call from any thread. Adding the entry is done under a lock, and only the screen update
+    ///   and <c>OnEntryAdded</c> are deferred to the main thread — so calling from a worker, the line may not be
+    ///   visible immediately (VCL is not thread safe).
+    ///   <para>Warning: no need to wrap in <c>Synchronize</c> from a worker — wrapping only takes on unnecessary
+    ///   deadlock risk.</para>
     /// </remarks>
     procedure Log(const AText: string; ALevel: TLogLevel = llInfo; const ATag: string = ''); overload;
-    /// <summary>로그 한 건을 그대로(시각 포함) 추가합니다 — 다른 프로세스에서 받은 로그처럼 남긴 시각을 지켜야 할 때.</summary>
-    /// <param name="AEntry">로그 항목.</param>
+    /// <summary>Adds one log entry as is (including time): when the recorded time must be kept, as for logs received from another process.</summary>
+    /// <param name="AEntry">Log entry.</param>
     procedure Log(const AEntry: TLogEntry); overload;
-    /// <summary>서식 문자열로 로그 한 줄을 추가합니다.</summary>
-    /// <param name="AFmt"><c>Format</c> 서식 문자열.</param>
-    /// <param name="AArgs">서식 인자.</param>
-    /// <param name="ALevel">레벨(기본 <c>llInfo</c>).</param>
-    /// <param name="ATag">분류 태그(선택).</param>
+    /// <summary>Adds one log line with a format string.</summary>
+    /// <param name="AFmt"><c>Format</c> format string.</param>
+    /// <param name="AArgs">Format arguments.</param>
+    /// <param name="ALevel">Level (default <c>llInfo</c>).</param>
+    /// <param name="ATag">Category tag (optional).</param>
     procedure Log(const AFmt: string; const AArgs: array of const; ALevel: TLogLevel = llInfo; const ATag: string = ''); overload;
-    /// <summary>어느 스레드에서 불러도 안전한 <see cref="Log"/>.</summary>
-    /// <param name="AText">본문.</param>
-    /// <param name="ALevel">레벨(기본 <c>llInfo</c>).</param>
-    /// <param name="ATag">분류 태그(선택).</param>
+    /// <summary><see cref="Log"/>, safe to call from any thread.</summary>
+    /// <param name="AText">Body.</param>
+    /// <param name="ALevel">Level (default <c>llInfo</c>).</param>
+    /// <param name="ATag">Category tag (optional).</param>
     /// <remarks>
-    ///   주의: <b><see cref="Log"/> 와 완전히 같습니다</b> — 그대로 넘겨 부릅니다.
-    ///   <para>이름이 <b>없는 구분을 만들어 냈다</b>: 이것이 따로 있으니 읽는 쪽은
-    ///   "저건 안전하고 <c>Log</c> 는 아니다" 로 읽고, 워커에서 <c>Log</c> 를 못 쓴다고
-    ///   오해한다. 실제로는 둘 다 안전하다(락과 스레드 판정은 그 아래 한 곳에서 한다).
-    ///   추가를 <c>TThread.Queue</c> 로 넘기지도 않는다 — 추가는 부른 스레드에서 락 아래 일어나고, 미루는 것은 화면 갱신뿐이다.</para>
-    ///   <para>새 코드는 <see cref="Log"/> 를 쓴다.</para>
+    ///   Warning: completely the same as <see cref="Log"/> — it just passes the call on.
+    ///   <para>The name created a distinction that does not exist: because this exists separately, readers take
+    ///   it as "that one is safe and <c>Log</c> is not" and misunderstand that <c>Log</c> cannot be used from a worker.
+    ///   In fact both are safe (locking and thread detection happen in one place below). It does not pass the add to
+    ///   <c>TThread.Queue</c> either — the add happens on the calling thread under a lock, and only the screen update is
+    ///   deferred.</para>
+    ///   <para>New code uses <see cref="Log"/>.</para>
     /// </remarks>
     procedure LogThreadSafe(const AText: string; ALevel: TLogLevel = llInfo; const ATag: string = '');
       deprecated 'Log 와 같습니다 — Log 를 쓰십시오';
-    /// <summary>텍스트 로그 파일을 읽어 현재 내용을 대체합니다.</summary>
-    /// <param name="AFileName">읽을 파일 경로.</param>
+    /// <summary>Reads a text log file and replaces the current content with it.</summary>
+    /// <param name="AFileName">Path of the file to read.</param>
     procedure LoadFromFile(const AFileName: string);
-    /// <summary>스트림에서 로그를 읽어 현재 내용을 대체합니다.</summary>
-    /// <param name="AStream">읽을 스트림(현재 위치부터 끝까지).</param>
+    /// <summary>Reads a log from a stream and replaces the current content with it.</summary>
+    /// <param name="AStream">Stream to read (from the current position to the end).</param>
     procedure LoadFromStream(AStream: TStream);
-    /// <summary>현재 항목을 텍스트 파일로 저장합니다.</summary>
-    /// <param name="AFileName">저장할 경로.</param>
-    /// <remarks>필터와 무관하게 <b>전체</b>를 저장합니다.</remarks>
+    /// <summary>Saves the current entries to a text file.</summary>
+    /// <param name="AFileName">Path to save to.</param>
+    /// <remarks>Saves <c>everything</c>, regardless of the filter.</remarks>
     procedure SaveToFile(const AFileName: string);
-    /// <summary>현재 항목을 스트림에 씁니다.</summary>
-    /// <param name="AStream">쓸 스트림.</param>
+    /// <summary>Writes the current entries to a stream.</summary>
+    /// <param name="AStream">Stream to write to.</param>
     procedure SaveToStream(AStream: TStream);
     /// <summary>
-    ///   전역 로거(<c>TLog.Instance</c>)를 구독해 들어오는 로그를 여기에 자동으로 표시합니다.
+    ///   Subscribes to the global logger (<c>TLog.Instance</c>) and shows incoming log messages here automatically.
     /// </summary>
     /// <remarks>
-    ///   주의: 폼을 닫기 전에 <see cref="UnsubscribeFromLog"/> 를 부르십시오 — 구독을 남긴 채
-    ///   컨트롤이 해제되면 다음 로그에서 이미 해제된 객체를 건드립니다.
+    ///   Warning: call <see cref="UnsubscribeFromLog"/> before the form closes. If the control is freed while the
+    ///   subscription remains, the next log message touches an already freed object.
     /// </remarks>
     procedure SubscribeToLog;
-    /// <summary>전역 로거 구독을 끊습니다. 구독 중이 아니면 아무 일도 하지 않습니다.</summary>
+    /// <summary>Ends the subscription to the global logger. Does nothing when not subscribed.</summary>
     procedure UnsubscribeFromLog;
 
     /// <summary>
-    ///   현재 선택된 행에 번호 북마크를 토글합니다.
+    ///   Toggles a numbered bookmark on the currently selected row.
     /// </summary>
     /// <param name="ANumber">
-    ///   북마크 번호 (0~9)
+    ///   Bookmark number (0~9)
     /// </param>
     procedure ToggleBookmark(ANumber: Integer);
 
     /// <summary>
-    ///   가상 모드에서 앞(오래된 쪽)의 <c>ACount</c> 줄이 빠졌음을 알립니다. <c>VirtualCount</c> 가 그만큼 줄고,
-    ///   선택·스크롤 위치·북마크가 같은 줄을 가리키도록 당겨집니다(빠진 줄을 가리키던 것은 풀립니다).
+    ///   In virtual mode, reports that <c>ACount</c> lines were dropped from the front (the older side).
+    ///   <c>VirtualCount</c> decreases by that amount, and the selection, scroll position and bookmarks are shifted to
+    ///   keep pointing at the same lines (those that pointed at dropped lines are cleared).
     /// </summary>
     procedure VirtualRemoved(ACount: Integer);
     /// <summary>
-    ///   가상 모드의 줄 수. 늘리면 끝(최신)에 붙은 것으로 보고 자동 스크롤이 따라갑니다. 필터가 바뀌어 전체가
-    ///   달라질 때는 <see cref="VirtualReset"/> 을 씁니다.
+    ///   Number of lines in virtual mode. Increasing it counts as appending at the end (newest), and auto scroll
+    ///   follows. When the whole content differs, such as after a filter change, use <see cref="VirtualReset"/>.
     /// </summary>
     property VirtualCount: Integer read FVirtualCount write SetVirtualCount;
-    /// <summary>가상 모드의 내용이 통째로 바뀌었음을 알립니다: 줄 수를 새로 정하고 선택·북마크·찾은 자리를 지웁니다.</summary>
+    /// <summary>Reports that the virtual mode content was replaced as a whole: sets the line count anew and clears the
+/// selection, bookmarks and found position.</summary>
     procedure VirtualReset(ACount: Integer);
-    /// <summary>필터와 무관한 <b>전체</b> 항목 수.</summary>
+    /// <summary>Total number of entries, regardless of the filter.</summary>
     property EntryCount: Integer read GetEntryCount;
-    /// <summary>현재 필터를 통과해 <b>화면에 보이는</b> 항목 수.</summary>
+    /// <summary>Number of entries that pass the current filter and are <c>visible on screen</c>.</summary>
     property FilteredCount: Integer read GetFilteredCount;
-    /// <summary>선택 구간의 시작 행(필터 적용 후 기준). 선택이 없으면 -1.</summary>
-    /// <summary>뷰어 좌표의 한 점이 머리글·줄·스크롤 막대 중 어디인지 알려 줍니다.</summary>
-    /// <param name="ARow">줄이면 그 줄(<c>SelectedStart</c> 와 같은 화면 줄 번호), 아니면 -1</param>
-    /// <param name="AColumn">머리글이나 줄이면 그 열(열 밖이면 <c>lcMessage</c>)</param>
-    /// <remarks>앱이 만든 문맥 메뉴가 "누른 줄"을 알 때 씁니다. 마지막 줄 아래 빈 자리는 <c>lhNone</c> 입니다.</remarks>
+    /// <summary>Tells whether a point in viewer coordinates is on the header, a line or a scroll bar.</summary>
+    /// <param name="ARow">For a line, that line (the same screen line number as <c>SelectedStart</c>), otherwise -1</param>
+    /// <param name="AColumn">For the header or a line, that column (<c>lcMessage</c> outside the columns)</param>
+    /// <remarks>Used by an app context menu to know the clicked line. The empty area below the last line is
+    /// <c>lhNone</c>.</remarks>
     function HitTest(AX, AY: Integer; out ARow: Integer; out AColumn: TLogColumn): TLogHitArea;
+    /// <summary>First row of the selection (after filtering). -1 when nothing is selected.</summary>
     property SelectedStart: Integer read FSelStart;
-    /// <summary>선택 구간의 끝 행(필터 적용 후 기준). 선택이 없으면 -1.</summary>
+    /// <summary>Last row of the selection (after filtering). -1 when nothing is selected.</summary>
     property SelectedEnd: Integer read FSelEnd;
-    /// <summary>화면 맨 위에 보이는 행(필터 적용 후 기준). 대입하면 그 행으로 스크롤합니다.</summary>
+    /// <summary>Row shown at the top of the screen (after filtering). Assigning it scrolls to that row.</summary>
     property TopIndex: Integer read GetTopIndex write SetTopIndex;
-    /// <summary>구문 강조 규칙 엔진. SyntaxHighlight=True 일 때 메시지 본문에 적용됩니다.</summary>
+    /// <summary>Syntax highlighting rule engine. Applied to the message text when SyntaxHighlight=True.</summary>
     property Highlighter: TLogHighlighter read FHighlighter;
   published
     /// <summary>
-    ///   구문 강조 규칙 목록. 디자인타임 오브젝트 인스펙터에서 직접 편집하고
-    ///   DFM에 저장됩니다. 생성자가 넣는 기본 규칙 그대로면 저장하지 않습니다.
+    ///   List of syntax highlighting rules. Edited directly in the design-time object inspector and
+    ///   saved in the DFM. Not saved while it is just the default rules added by the constructor.
     /// </summary>
     property HighlightRules: TLogHighlightRules read GetHighlightRules write SetHighlightRules
       stored IsHighlightRulesStored;
     property Align;
     property Anchors;
     /// <summary>
-    ///   새 항목이 들어올 때 맨 아래로 따라 내려갈지(기본 True).
+    ///   Whether to follow down to the bottom when a new entry arrives (default True).
     /// </summary>
-    /// <remarks>사용자가 위로 스크롤해 둔 동안에는 따라가지 않습니다.</remarks>
+    /// <remarks>Does not follow while the user has scrolled up.</remarks>
     property AutoScroll: Boolean read FAutoScroll write SetAutoScroll default True;
     property Enabled;
-    /// <summary>로그 필터(레벨/태그/텍스트) 그룹.</summary>
+    /// <summary>Log filter (level/tag/text) group.</summary>
     property Filter: TLogFilter read FFilter;
-    /// <summary>글꼴. 생성자가 고정폭 글꼴(10pt)을 세우고, 그대로면 <c>.dfm</c> 에 쓰지 않는다. 색은 테마가 정한다.</summary>
+    /// <summary>Font. The constructor sets a fixed-pitch font (10pt), and while unchanged it is not written to
+/// form file. The theme decides the color.</summary>
     property Font stored IsFontStored;
     /// <summary>
-    ///   보관할 최대 항목 수(기본 1000). 넘으면 <b>오래된 것부터</b> 버립니다.
+    ///   Maximum number of entries to keep (default 1000). Beyond it, the <c>oldest ones</c> are discarded first.
     /// </summary>
     property MaxEntries: Integer read FMaxEntries write SetMaxEntries default 1000;
-    /// <summary>True(기본)면 최신 항목을 맨 위에 표시합니다. False 면 시간 순.</summary>
+    /// <summary>If True (default), the newest entry is shown at the top. If False, time order.</summary>
     property NewestFirst: Boolean read FNewestFirst write SetNewestFirst default True;
 
-    /// <summary>오른쪽 클릭에 기본 메뉴(복사·지우기·저장)를 띄운다. <c>PopupMenu</c> 를 걸면 그 메뉴가 뜨고, 그 메뉴의 <c>DefaultItems</c> 를
-    ///   바꾸면 기본 항목도 함께 뜬다. (기본: True)</summary>
+    /// <summary>Shows the default menu (copy, clear, save) on right click. If <c>PopupMenu</c> is set, that menu appears,
+    ///   and if that menu's <c>DefaultItems</c> is changed the default items appear with it. (Default: True)</summary>
     property DefaultPopupMenu: Boolean read FDefaultPopupMenu write FDefaultPopupMenu default True;
     /// <summary>
-    ///   스크롤바 마커로 표시할 로그 레벨. 기본값: [llWarning, llError, llFatal]
+    ///   Log levels shown as scroll bar markers. Default: [llWarning, llError, llFatal]
     /// </summary>
     property ScrollTrackLevels: TLogLevels read FScrollTrackLevels write SetScrollTrackLevels default [llWarning, llError, llFatal];
-    /// <summary>컬럼/그리드/표시 요소의 표시 여부 그룹.</summary>
+    /// <summary>Visibility group for columns, grid and display elements.</summary>
     property Visibility: TLogVisibility read FVisibility;
     /// <summary>
-    ///   메시지 본문에 <see cref="HighlightRules"/> 의 구문 강조를 적용할지(기본 False).
+    ///   Whether to apply the syntax highlighting of <see cref="HighlightRules"/> to the message text (default False).
     /// </summary>
     property SyntaxHighlight: Boolean read FSyntaxHighlight write SetSyntaxHighlight default False;
     property TabOrder;
     property TabStop default True;
     /// <summary>
-    ///   메시지를 메시지 열의 너비에서 줄을 바꿔 모두 보일지(기본 False = 한 줄로 보이고 오른쪽이 잘림).
+    ///   Whether to wrap messages at the message column width and show all of each (default False = shown on one
+    ///   line and cut off on the right).
     /// </summary>
     /// <remarks>
-    ///   켜면 줄의 높이가 메시지에 맞춰 늘고, 메시지 안의 줄 바꿈도 줄로 보입니다. 다른 열은 첫 줄에 있습니다.
-    ///   화면보다 긴 항목은 휠과 방향키, Page Up/Down 으로 그 안을 훑습니다.
+    ///   When on, the line height grows to fit the message, and line breaks in the message show as lines. The other
+    ///   columns are on the first line. An entry taller than the screen is browsed with the wheel, the arrow keys and
+    ///   Page Up/Down.
     /// </remarks>
     property WordWrap: Boolean read FWordWrap write SetWordWrap default False;
     /// <summary>
-    ///   포커스를 잃으면 선택 행 표시를 <b>감춥니다</b>(기본 False = 항상 표시).
+    ///   <c>Hides</c> the selected row indication when focus is lost (default False = always shown).
     /// </summary>
     /// <remarks>
-    ///   로그를 보며 다른 컨트롤을 조작할 때 "지금 어디를 보고 있었는지"가 남아야 하는 경우가
-    ///   많아 기본은 <b>항상 표시</b>다. VCL <c>TListBox.HideSelection</c> 과 이름·의미를 맞췄다.
+    ///   While reading a log and operating another control, "where I was looking" often has to remain, so the
+    ///   default is <c>always shown</c>. Name and meaning match VCL <c>TListBox.HideSelection</c>.
     /// </remarks>
     property HideSelection: Boolean read FHideSelection write SetHideSelection default False;
     /// <summary>
-    ///   시각 컬럼의 표시 서식(<c>FormatDateTime</c> 규칙). 비우면 기본 서식을 씁니다.
+    ///   Display format of the time column (<c>FormatDateTime</c> rules). If empty, the default format is used.
     /// </summary>
     property TimestampFormat: string read FTimestampFormat write SetTimestampFormat stored IsTimestampFormatStored;
-    /// <summary>날짜 열의 표시 서식(<c>FormatDateTime</c> 규칙, 기본 yyyy-mm-dd). <c>Visibility.ShowDate</c> 로 켭니다.</summary>
+    /// <summary>Display format of the date column (<c>FormatDateTime</c> rules, default yyyy-mm-dd). Turned on with
+/// <c>Visibility.ShowDate</c>.</summary>
     property DateFormat: string read FDateFormat write SetDateFormat stored IsDateFormatStored;
     property Visible;
 
-    /// <summary>항목이 하나 추가될 때마다 발생합니다. 추가된 항목이 인자로 넘어옵니다.</summary>
+    /// <summary>Fires each time one entry is added. The added entry is passed as the argument.</summary>
     property OnEntryAdded: TLogViewerEntryEvent read FOnEntryAdded write FOnEntryAdded;
     /// <summary>
-    ///   메시지 안의 링크를 클릭하면 발생합니다(<c>HighlightRules</c> 의 <c>IsLink</c> 규칙).
+    ///   Fires when a link in a message is clicked (the <c>IsLink</c> rules of <c>HighlightRules</c>).
     /// </summary>
     property OnLinkClick: TLogLinkEvent read FOnLinkClick write FOnLinkClick;
     /// <summary>
-    ///   선택 행이 바뀔 때 발생합니다. <see cref="SelectedStart"/>/<see cref="SelectedEnd"/> 는
-    ///   이미 새 값입니다.
+    ///   Fires when the selected row changes. <see cref="SelectedStart"/>/<see cref="SelectedEnd"/> already
+    ///   hold the new values.
     /// </summary>
     property OnSelectionChanged: TNotifyEvent read FOnSelectionChanged write FOnSelectionChanged;
-    /// <summary>거르는 조건(레벨·태그·글·제외한 태그)이 바뀐 뒤. <see cref="FilteredCount"/> 는 이미 새 값입니다.</summary>
+    /// <summary>After the filter conditions (level, tag, text, excluded tags) change.
+/// <see cref="FilteredCount"/> already holds the new value.</summary>
     property OnFilterChanged: TNotifyEvent read FOnFilterChanged write FOnFilterChanged;
     /// <summary>
-    ///   가상 모드: 컨트롤이 항목을 들지 않습니다. 앱이 <see cref="VirtualCount"/> 로 줄 수를 알리고, 그릴 줄·복사할
-    ///   줄·찾는 줄만 <see cref="OnGetEntry"/> 로 내줍니다(수십만 건의 글을 메모리에 두지 않으려는 것).
+    ///   Virtual mode: the control holds no entries. The app reports the line count with <see cref="VirtualCount"/>
+    ///   and supplies only the lines to draw, copy or find through <see cref="OnGetEntry"/> (so that hundreds of
+    ///   thousands of messages are not kept in memory).
     /// </summary>
     /// <remarks>
-    ///   <para><c>Log</c>·<c>LoadFromFile</c>·<c>MaxEntries</c> 는 쓰이지 않습니다(부르면 무시).</para>
-    ///   <para>필터는 앱이 겁니다: <c>Filter</c> 의 값과 머리글 필터의 선택은 컨트롤이 적어 두고
-    ///   <c>OnFilterChanged</c> 만 내니, 거기서 걸러 <c>VirtualReset</c> 으로 줄 수를 다시 알립니다.</para>
-    ///   <para>번호는 앱이 정한 순서의 0..VirtualCount-1(오래된 것이 0)이고, <c>NewestFirst</c> 는 컨트롤이
-    ///   뒤집습니다. 스크롤 막대의 레벨 표시는 나오지 않습니다. 태그·출처 열의 너비는
-    ///   <c>TagColumnChars</c>·<c>SourceColumnChars</c> 나 <c>ColumnWidth</c> 로 정합니다.</para>
-    ///   <para>모두 메인 스레드에서만 부릅니다.</para>
+    ///   <para><c>Log</c>, <c>LoadFromFile</c> and <c>MaxEntries</c> are not used (calls are ignored).</para>
+    ///   <para>The app does the filtering: the control records the <c>Filter</c> values and the header filter
+    ///   choices and only raises <c>OnFilterChanged</c>; filter there and report the line count again with
+    ///   <c>VirtualReset</c>.</para>
+    ///   <para>Numbers are 0..VirtualCount-1 in the order set by the app (the oldest is 0), and the control applies
+    ///   <c>NewestFirst</c> by reversing. No level marks appear on the scroll bar. Set the widths of the tag and
+    ///   source columns with <c>TagColumnChars</c>, <c>SourceColumnChars</c> or <c>ColumnWidth</c>.</para>
+    ///   <para>Call all of these only from the main thread.</para>
     /// </remarks>
     property VirtualMode: Boolean read FVirtualMode write SetVirtualMode default False;
-    /// <summary>태그 열의 너비(글자 수). 0 이면 들어온 태그 가운데 가장 긴 것에 맞춥니다(가상 모드에서는 12).</summary>
+    /// <summary>Width of the tag column (in characters). If 0, fits the longest tag received (12 in virtual mode).</summary>
     property TagColumnChars: Integer read FTagColumnChars write SetTagColumnChars default 0;
-    /// <summary>출처 열의 너비(글자 수). 0 이면 들어온 값 가운데 가장 긴 것에 맞춥니다(가상 모드에서는 12).</summary>
+    /// <summary>Width of the source column (in characters). If 0, fits the longest value received (12 in virtual
+/// mode).</summary>
     property SourceColumnChars: Integer read FSourceColumnChars write SetSourceColumnChars default 0;
-    /// <summary>가상 모드: 줄 하나의 내용을 묻습니다.</summary>
+    /// <summary>Virtual mode: asks for the content of one line.</summary>
     property OnGetEntry: TLogGetEntryEvent read FOnGetEntry write FOnGetEntry;
-    /// <summary>가상 모드: 그리기 전에 보이는 줄의 범위를 알립니다.</summary>
+    /// <summary>Virtual mode: reports the range of visible lines before drawing.</summary>
     property OnPrepareRange: TLogPrepareRangeEvent read FOnPrepareRange write FOnPrepareRange;
-    /// <summary>머리글 필터 목록의 값을 앱이 줍니다. 없으면 든 항목에서 모읍니다(가상 모드에서는 빈 목록).</summary>
+    /// <summary>The app supplies the values of the header filter list. Without it they are gathered from the held entries
+/// (an empty list in virtual mode).</summary>
     property OnGetColumnValues: TLogColumnValuesEvent read FOnGetColumnValues write FOnGetColumnValues;
-    /// <summary>사용자가 머리글 경계를 끌어(또는 두 번 눌러) 열 너비를 바꾼 뒤. 새 값은 <c>ColumnWidth</c>.</summary>
+    /// <summary>After the user changes a column width by dragging (or double-clicking) a header border. The new value is
+/// in <c>ColumnWidth</c>.</summary>
     property OnColumnResized: TLogColumnEvent read FOnColumnResized write FOnColumnResized;
-    /// <summary>머리글을 눌렀을 때(필터 단추가 켜진 열은 목록이 뜨기 전에).</summary>
+    /// <summary>When a header is clicked (for a column with the filter button on, before the list appears).</summary>
     property OnHeaderClick: TLogHeaderClickEvent read FOnHeaderClick write FOnHeaderClick;
   end;
 

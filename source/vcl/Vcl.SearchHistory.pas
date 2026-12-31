@@ -1,17 +1,17 @@
 ﻿/// <summary>
-///   검색어 히스토리 저장소. <b>ID 로 공유</b>되는 프로세스 전역 싱글톤입니다.
+///   Search term history store: a process-wide singleton shared by ID.
 ///
-///   같은 <c>Id</c> 를 쓰는 검색 컨트롤은 서로 다른 폼·모듈에 있어도 <b>같은 히스토리를
-///   공유</b>합니다. 예를 들어 메인 창의 검색 상자와 팝업 대화상자의 검색 상자에 모두
-///   <c>'customer'</c> 를 주면, 한쪽에서 검색한 말이 다른 쪽 자동완성에 바로 나타납니다.
-///   반대로 서로 섞이면 안 되는 검색은 Id 를 다르게 주면 됩니다.
+///   Search controls using the same <c>Id</c> share the same history even on different forms or modules.
+///   For example, give the main window's search box and a popup dialog's search box both <c>'customer'</c>, and a
+///   term searched on one side shows at once in the other's autocomplete. Searches that must not mix get different
+///   Ids.
 /// </summary>
 /// <remarks>
-///   주의: 스레드 안전합니다. 저장소 자체는 UI 전용이지만, 백그라운드 작업이 검색을 기록하는
-///   경우가 흔해 내부 락으로 보호합니다.
+///   Warning: thread safe. The store itself is UI only, but background work often records searches, so it is
+///   protected by an internal lock.
 ///
-///   주의: 영속화는 <b>선택</b>입니다. <see cref="TSearchHistory.FileName"/> 을 지정하면
-///   변경 시마다 저장하고, 지정하지 않으면 프로세스 수명 동안만 유지됩니다.
+///   Warning: persistence is optional. If <see cref="TSearchHistory.FileName"/> is set it saves on every
+///   change; if not, it is kept only for the process lifetime.
 /// </remarks>
 unit Vcl.SearchHistory;
 
@@ -26,12 +26,12 @@ uses
 {$ENDREGION}
 
 const
-  /// <summary>Id 하나당 보관할 기본 최대 개수.</summary>
+  /// <summary>Default maximum number kept per Id.</summary>
   SEARCH_HISTORY_MAX = 20;
 
 type
   /// <summary>
-  ///   Id 별 검색어 히스토리를 보관하는 전역 저장소. <see cref="Instance"/> 로 접근합니다.
+  ///   Global store of search term histories per Id. Access through <see cref="Instance"/>.
   /// </summary>
   TSearchHistory = class
   strict private
@@ -40,7 +40,7 @@ type
     class destructor Destroy;
   private
     FLock: TCriticalSection;
-    { 파일 쓰기를 한 줄로 세운다 — FLock 밖에서 쓰므로 둘이 같은 파일을 동시에 열면 하나가 실패했다. }
+    { Serializes file writes: they happen outside FLock, so two opening the same file at once made one fail. }
     FSaveLock: TCriticalSection;
     FMap: TObjectDictionary<string, TStringList>;
     FMaxItems: Integer;
@@ -54,62 +54,62 @@ type
     constructor Create;
     destructor Destroy; override;
 
-    /// <summary>전역 인스턴스. 최초 접근 시 생성되고 프로세스 종료 시 해제됩니다.</summary>
+    /// <summary>Global instance. Created on first access and freed at process exit.</summary>
     class property Instance: TSearchHistory read FInstance;
 
     /// <summary>
-    ///   검색어를 기록합니다. 이미 있으면 <b>맨 앞으로 올립니다</b>(최근 사용 순).
-    ///   앞뒤 공백은 제거하며, 빈 문자열이나 빈 Id 는 무시합니다.
+    ///   Records a search term. If it already exists it is moved to the front (most recently used order).
+    ///   Leading and trailing spaces are removed; empty strings and empty Ids are ignored.
     /// </summary>
-    /// <param name="AId">히스토리 그룹 Id. 같은 Id 끼리 공유됩니다.</param>
-    /// <param name="AText">기록할 검색어.</param>
+    /// <param name="AId">History group Id, shared by the same Id.</param>
+    /// <param name="AText">Term to record.</param>
     procedure Add(const AId, AText: string);
 
-    /// <summary>지정 Id 의 히스토리를 최근 순으로 반환합니다. 없으면 빈 배열.</summary>
-    /// <param name="AId">히스토리 그룹 Id.</param>
-    /// <returns>최근 사용 순 검색어 배열(스냅샷 복사본).</returns>
+    /// <summary>Returns the history of the given Id, most recent first. Empty array if none.</summary>
+    /// <param name="AId">History group Id.</param>
+    /// <returns>Terms in most recently used order (snapshot copy).</returns>
     function  Items(const AId: string): TArray<string>;
 
     /// <summary>
-    ///   지정 Id 에서 접두어가 일치하는 항목만 최근 순으로 반환합니다(대소문자 무시).
+    ///   Returns only the entries of the given Id whose prefix matches, most recent first (case-insensitive).
     /// </summary>
-    /// <param name="AId">히스토리 그룹 Id.</param>
-    /// <param name="APrefix">접두어. 빈 문자열이면 전체를 반환합니다.</param>
-    /// <param name="AMax">최대 개수(0 이하면 제한 없음).</param>
-    /// <returns>일치 항목 배열.</returns>
+    /// <param name="AId">History group Id.</param>
+    /// <param name="APrefix">Prefix. Empty string returns all.</param>
+    /// <param name="AMax">Maximum count (no limit if 0 or less).</param>
+    /// <returns>Matching entries.</returns>
     function  &Match(const AId, APrefix: string; AMax: Integer = 0): TArray<string>;
 
-    /// <summary>지정 Id 의 항목 하나를 제거합니다.</summary>
-    /// <param name="AId">히스토리 그룹 Id.</param>
-    /// <param name="AText">제거할 검색어(대소문자 무시).</param>
-    /// <returns>제거했으면 True.</returns>
+    /// <summary>Removes one entry of the given Id.</summary>
+    /// <param name="AId">History group Id.</param>
+    /// <param name="AText">Term to remove (case-insensitive).</param>
+    /// <returns>True if removed.</returns>
     function  Remove(const AId, AText: string): Boolean;
 
-    /// <summary>지정 Id 의 히스토리를 모두 비웁니다.</summary>
-    /// <param name="AId">히스토리 그룹 Id.</param>
+    /// <summary>Empties the history of the given Id.</summary>
+    /// <param name="AId">History group Id.</param>
     procedure Clear(const AId: string);
 
-    /// <summary>모든 Id 의 히스토리를 비웁니다.</summary>
+    /// <summary>Empties the history of every Id.</summary>
     procedure ClearAll;
 
     /// <summary>
-    ///   파일에서 히스토리를 읽어 옵니다. 형식은 <c>Id&lt;TAB&gt;검색어</c> 한 줄에 하나입니다.
-    ///   파일이 없으면 아무 일도 하지 않습니다(첫 실행 대응).
+    ///   Reads history from a file. The format is one <c>Id&lt;TAB&gt;term</c> per line.
+    ///   Does nothing if the file does not exist (handles first run).
     /// </summary>
-    /// <param name="AFileName">읽을 파일 경로.</param>
+    /// <param name="AFileName">File path to read.</param>
     procedure LoadFromFile(const AFileName: string);
 
-    /// <summary>현재 히스토리를 파일에 저장합니다.</summary>
-    /// <param name="AFileName">저장할 파일 경로.</param>
+    /// <summary>Saves the current history to a file.</summary>
+    /// <param name="AFileName">File path to save to.</param>
     procedure SaveToFile(const AFileName: string);
 
     /// <summary>
-    ///   자동 저장 파일 경로. 지정하면 즉시 그 파일을 읽어 오고, 이후 변경마다 저장합니다.
-    ///   비우면(기본) 프로세스 수명 동안만 메모리에 유지됩니다.
+    ///   Automatic save file path. Setting it reads that file at once and saves on every later change.
+    ///   If empty (default), kept in memory only for the process lifetime.
     /// </summary>
     property FileName: string read FFileName write SetFileName;
 
-    /// <summary>Id 하나당 보관할 최대 개수(기본 20). 1 미만이면 1 로 보정합니다.</summary>
+    /// <summary>Maximum number kept per Id (default 20). Corrected to 1 if less than 1.</summary>
     property MaxItems: Integer read FMaxItems write SetMaxItems;
   end;
 

@@ -1,7 +1,7 @@
 ﻿/// <summary>
-///   고품질 PRNG (xoshiro256**). RTL Random(약한 LCG·비스레드안전) 대체.
-///     결정적 시드로 재현 가능. 비암호용(암호 RNG는 FBCrypt). 값 타입 — 인스턴스를 스레드별로 보유
-///     (단일 인스턴스 공유는 비스레드안전).
+///   High quality PRNG (xoshiro256**). Replaces the RTL Random (weak LCG, not thread safe).
+///     Reproducible with a deterministic seed. Not for cryptography (the crypto RNG is FBCrypt). A value type: keep an
+///     instance per thread (sharing one instance is not thread safe).
 /// </summary>
 unit System.Random;
 
@@ -16,11 +16,11 @@ resourcestring
   SRandomNextIntBoundMustBePositive = 'TRandom.NextInt: bound 는 1 이상이어야 함';
 
 type
-  /// <summary>정수 난수의 상한이 0 이하이거나 최댓값이 최솟값보다 작을 때 발생하는 예외.</summary>
+  /// <summary>Raised when the upper bound of an integer random number is 0 or less, or the maximum is below the minimum.</summary>
   ERandomError = class(Exception);
 
   /// <summary>
-  ///   xoshiro256** 의사난수 생성기(값 타입).
+  ///   xoshiro256** pseudorandom generator (value type).
   /// </summary>
   TRandom = record
   strict private
@@ -29,42 +29,42 @@ type
     function NextRaw: UInt64;
   public
     /// <summary>
-    ///   결정적 시드로 생성(동일 시드 = 동일 수열).
+    ///   Creates with a deterministic seed (same seed = same sequence).
     /// </summary>
     class function Create(ASeed: UInt64): TRandom; static;
     /// <summary>
-    ///   시스템 난수 생성기로 자동 시드(없으면 시각+스레드 ID).
+    ///   Seeds automatically from the system random generator (time plus thread ID if none).
     /// </summary>
     class function CreateAutoSeed: TRandom; static;
 
-    /// <summary>난수의 최상위 비트가 1이면 True, 0이면 False.</summary>
+    /// <summary>True if the top bit of the random number is 1, False if 0.</summary>
     function  NextBool: Boolean;
     /// <summary>
-    ///   ACount 바이트 난수.
+    ///   ACount random bytes.
     /// </summary>
     function  NextBytes(ACount: Integer): TBytes;
-    /// <summary>64비트 난수의 상위 32비트를 부호 없는 정수로 반환.</summary>
+    /// <summary>Returns the upper 32 bits of a 64-bit random number as an unsigned integer.</summary>
     function  NextCardinal: Cardinal;
     /// <summary>
-    ///   [0, 1) 배정밀도(53비트).
+    ///   Double in [0, 1) (53 bits).
     /// </summary>
     function  NextDouble: Double;
     /// <summary>
-    ///   [0, ABound) 정수. ABound &lt;= 0 이면 ERandomError.
+    ///   Integer in [0, ABound). ERandomError if ABound &lt;= 0.
     /// </summary>
     function  NextInt(ABound: Integer): Integer;
     /// <summary>
-    ///   [AMin, AMax] 정수. AMax &lt; AMin 이면 ERandomError.
+    ///   Integer in [AMin, AMax]. ERandomError if AMax &lt; AMin.
     /// </summary>
     function  NextIntRange(AMin, AMax: Integer): Integer;
-    /// <summary>생성기가 출력한 64비트 난수 전체를 부호 없는 정수로 반환.</summary>
+    /// <summary>Returns the whole 64-bit random number the generator produced as an unsigned integer.</summary>
     function  NextUInt64: UInt64;
     /// <summary>
-    ///   시드 재설정.
+    ///   Reseeds.
     /// </summary>
     procedure Seed(ASeed: UInt64);
     /// <summary>
-    ///   Fisher-Yates 셔플(제자리).
+    ///   Fisher-Yates shuffle (in place).
     /// </summary>
     procedure Shuffle<T>(var AArray: TArray<T>);
   end;

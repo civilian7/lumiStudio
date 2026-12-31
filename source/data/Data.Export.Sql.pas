@@ -1,6 +1,6 @@
 ﻿/// <summary>
-///   SQL INSERT 내보내기 라이터 — 행마다 INSERT INTO 문 생성.
-///   식별자 인용 문자·테이블명은 옵션(TSqlExportOptions), 값은 타입별 인용.
+///   SQL INSERT export writer — generates an INSERT INTO statement per row.
+///   The identifier quote character and table name are options (TSqlExportOptions); values are quoted by type.
 /// </summary>
 unit Data.Export.Sql;
 

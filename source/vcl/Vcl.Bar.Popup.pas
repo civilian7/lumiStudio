@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   Vcl.Bar 팝업 메뉴 윈도우
+///   Vcl.Bar popup menu window
 /// </summary>
 unit Vcl.Bar.Popup;
 
@@ -17,41 +17,41 @@ uses
   Winapi.Messages,
   Vcl.WinControls,
   Vcl.WinForms,
-  Vcl.AnimEngine,   // TPartTransition — 이 창은 TCustomControl 이 아니라 상태를 직접 든다
+  Vcl.AnimEngine,   // TPartTransition: this window is not a TCustomControl, so it holds the state itself
   Vcl.Themes,
-  Vcl.Color;        // IDensityScope — 메뉴에 얹힌 컨트롤에 밀도를 물려준다
+  Vcl.Color;        // IDensityScope: passes density on to controls placed on the menu
 {$ENDREGION}
 
 /// <summary>
-///   팝업 메뉴를 화면 좌표에 표시합니다.
+///   Shows a popup menu at screen coordinates.
 /// </summary>
 /// <param name="AMenu">
-///   표시할 메뉴 (TPopupMenu)
+///   Menu to show (TPopupMenu)
 /// </param>
 /// <param name="AX">
-///   화면 X 좌표
+///   Screen X coordinate
 /// </param>
 /// <param name="AY">
-///   화면 Y 좌표
+///   Screen Y coordinate
 /// </param>
 procedure ShowBarPopup(AMenu: TObject; AX, AY: Integer; AZoom: Single = 1);
 
 /// <summary>
-///   아이템 리스트를 팝업 메뉴로 표시합니다.
+///   Shows an item list as a popup menu.
 /// </summary>
 /// <param name="AItems">
-///   표시할 메뉴 아이템 리스트
+///   Menu item list to show
 /// </param>
 /// <param name="AX">
-///   화면 X 좌표
+///   Screen X coordinate
 /// </param>
 /// <param name="AY">
-///   화면 Y 좌표
+///   Screen Y coordinate
 /// </param>
 procedure ShowBarPopupItems(AItems: TObject; AX, AY: Integer; AZoom: Single = 1);
 
 /// <summary>
-///   열려 있는 모든 팝업을 닫습니다.
+///   Closes all open popups.
 /// </summary>
 procedure CloseAllBarPopups;
 
@@ -60,59 +60,63 @@ procedure CloseAllBarPopups;
 function ActivePopupHotItem: TObject;
 
 /// <summary>
-///   팝업이 열려 있는지 확인합니다.
+///   Checks whether a popup is open.
 /// </summary>
 function HasActivePopup: Boolean;
 
 var
-  /// <summary>메뉴를 연 창 안 오버레이로 띄울지(기본 False — 제 창). 오버레이 경로는 남겨 두었다.</summary>
+  /// <summary>Whether to show as an overlay inside the window that opened the menu (default False: its own window). The
+///   overlay path was kept.</summary>
   GMenusInsideWindow: Boolean = False;
 
   /// <summary>
-  ///   다음에 뜨는 팝업을 키보드로 열었다는 표시. 팝업은 뜰 때 이것을 보고 첫 항목을 강조한 뒤 지운다(윈도우 메뉴와
-  ///   같다 — 키보드로 열면 첫 항목, 마우스로 열면 강조 없음).
+  ///   Mark that the next popup to show was opened by keyboard. The popup looks at it when shown, highlights the first
+  ///   item and then clears it (same as Windows menus: opened by keyboard, the first item; by mouse, no highlight).
   /// </summary>
   /// <remarks>
-  ///   주의: 키보드로 여는 자리에서 세우고, 마우스로 여는 자리에서 지운다. 세운 뒤 팝업이 뜨지 않으면 남아 있다가
-  ///   다음 마우스 열기에서 지워진다.
+  ///   Warning: set it where opening by keyboard, clear it where opening by mouse. If no popup shows after setting it,
+  ///   it remains and is cleared at the next mouse open.
   /// </remarks>
   GMenuOpenedByKey: Boolean;
 
 /// <summary>
-///   지금 눌려 있는 메뉴 키를 「이미 처리함」으로, 떼어진 키를 「안 눌림」으로 맞춘다.
+///   Marks menu keys now held as "already handled" and released keys as "not pressed".
 /// </summary>
 /// <remarks>
-///   주의: 새 메뉴 루프를 시작할 때 부른다. 메뉴를 연 키(F10 뒤 ↓, 닫은 Esc)를 아직 누르고 있으면, 키를 폴링하는
-///   루프가 그것을 막 눌린 키로 보고 한 번 더 처리한다. 자동반복 시각도 함께 정한다.
+///   Warning: call when starting a new menu loop. If the key that opened the menu (↓ after F10, the Esc that closed
+///   it) is still held, a key-polling loop sees it as just pressed and handles it once more. It also sets the
+///   auto-repeat time.
 /// </remarks>
 procedure MenuSyncKeyEdges;
 
 /// <summary>
-///   열린 팝업이 모두 연 창 안의 오버레이로 떠 있는가(제 창 없이). 열린 것이 없으면 False.
+///   Whether all open popups are shown as overlays inside the window that opened them (without their own window).
+///   False if none is open.
 /// </summary>
 function ActivePopupsShownInside: Boolean;
 
-/// <summary>맨 위(처음 연) 팝업의 화면 사각형. 열린 것이 없으면 빈 사각형(시험·진단용).</summary>
+/// <summary>Screen rectangle of the topmost (first opened) popup. An empty rectangle if none is open (for tests and
+///   diagnosis).</summary>
 function ActivePopupScreenRect: TRect;
 
-/// <summary>열린 맨 위 팝업 수 — 펼친 하위 메뉴는 세지 않는다(시험·진단용).</summary>
+/// <summary>Number of open top-level popups: expanded submenus are not counted (for tests and diagnosis).</summary>
 function ActivePopupCount: Integer;
 
-/// <summary>그 창이 메뉴·드롭다운 메뉴의 팝업 창인가.</summary>
+/// <summary>Whether the window is the popup window of a menu or dropdown menu.</summary>
 function IsBarPopup(AForm: TObject): Boolean;
 
 var
   /// <summary>
-  ///   메뉴바 추적 콜백. True를 반환하면 팝업을 닫습니다.
+  ///   Menu bar tracking callback. Returning True closes the popup.
   /// </summary>
   GPopupTrackFunc: function: Boolean;
 
   /// <summary>
-  ///   메뉴 hover 앵커(스크린 좌표). 마우스가 물리적으로 이동했을 때만 hover-select
-  ///   를 적용하기 위한 직전 커서 위치. 팝업이 마우스 아래로 펼쳐지거나 키보드
-  ///   네비로 항목이 바뀌면 WM_MOUSEMOVE 가 합성되는데, 이때 현재 커서가 앵커와
-  ///   동일하면(=실제 이동 아님) hover 를 무시해 키보드 선택을 보존합니다.
-  ///   메뉴바(Vcl.Bar)와 팝업(Vcl.Bar.Popup)이 공유하므로 interface 전역으로 둡니다.
+  ///   Menu hover anchor (screen coordinates): the previous cursor position, to apply hover-select only when the mouse
+  ///   physically moved. When a popup spreads under the mouse or keyboard navigation changes the item, WM_MOUSEMOVE is
+  ///   synthesized, and if the current cursor then equals the anchor (= no real movement), hover is ignored to keep
+  ///   the keyboard selection. Shared by the menu bar (Vcl.Bar) and popup (Vcl.Bar.Popup), so it is an interface
+  ///   global.
   /// </summary>
   GMenuMouseAnchor: TPoint;
 

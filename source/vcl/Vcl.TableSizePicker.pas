@@ -1,13 +1,13 @@
 ﻿/// <summary>
-///   표 크기 고르개 — MS Word 식 격자. 칸 위를 지나가면 왼쪽 위부터 그 칸까지가 물들고,
-///   누르면 그 크기가 정해집니다. 툴바 단추의 드롭다운이나 메뉴에 얹어 씁니다.
+///   Table size picker — an MS Word style grid. Moving over the cells colors the range from the top left to that
+///   cell, and clicking decides that size. Put it on the drop-down of a toolbar button or on a menu.
 /// </summary>
 /// <remarks>
-///   주의: <b>「몇 행 몇 열?」을 <u>숫자로 묻지 않는다</u>.</b> 대화상자에 칸 두 개를 두면
-///   사용자는 표를 머리로 그려 숫자로 옮겨야 하고, 그 숫자가 맞는지는 넣어 봐야 안다.
-///   격자는 <b>결과를 그대로 보여 주므로</b> 옮겨 적을 일이 없다.
-///   <para>주의: <b>이 유닛은 특정 편집기를 모른다</b> — 고른 크기를 돌려줄 뿐이다. 마크다운
-///   편집기든 리포트 디자이너든 툴바에서 같은 것을 쓴다.</para>
+///   Warning: <u>do not ask</u> "how many rows and columns?" <u>as numbers</u>. With two edit boxes in a dialog the
+///   user has to picture the table and turn it into numbers, and only finds out whether they were right after
+///   inserting it. The grid shows the result as it is, so there is nothing to transcribe.
+///   <para>Warning: this unit knows no particular editor — it only returns the chosen size. A Markdown editor or
+///   a report designer uses the same thing from its toolbar.</para>
 /// </remarks>
 unit Vcl.TableSizePicker;
 
@@ -27,41 +27,43 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>격자에서 크기를 골랐을 때 불린다.</summary>
-  /// <param name="ASender">격자.</param>
-  /// <param name="ARows">고른 행 수(1 이상).</param>
-  /// <param name="ACols">고른 열 수(1 이상).</param>
+  /// <summary>Called when a size is picked in the grid.</summary>
+  /// <param name="ASender">The grid.</param>
+  /// <param name="ARows">Number of rows picked (1 or more).</param>
+  /// <param name="ACols">Number of columns picked (1 or more).</param>
   TTableSizePickEvent = procedure(ASender: TObject; ARows, ACols: Integer) of object;
 
-  /// <summary>격자가 커지거나 작아져 컨트롤 크기가 달라졌다.</summary>
-  /// <param name="ASender">격자.</param>
-  /// <param name="AWidth">새 폭(px).</param>
-  /// <param name="AHeight">새 높이(px).</param>
-  /// <remarks>주의: <b>팝업에 얹어 쓸 때 필요하다</b> — 끌어서 격자가 자라면 팝업 창도 함께
-  ///   커져야 한다. 컨트롤은 자기가 어디에 얹혔는지 모르므로 알리기만 한다.
-  ///   주의: 새 크기는 인자로 읽는다 — <c>Align</c> 이 걸려 있으면 컨트롤의 <c>Width</c> 는 이미 되돌려져 있다.</remarks>
+  /// <summary>The grid grew or shrank, so the control size changed.</summary>
+  /// <param name="ASender">The grid.</param>
+  /// <param name="AWidth">New width (px).</param>
+  /// <param name="AHeight">New height (px).</param>
+  /// <remarks>Warning: needed when used on a popup — when dragging makes the grid grow, the popup window has to
+  ///   grow with it. The control does not know what it sits on, so it only reports.
+  ///   Warning: read the new size from the arguments — if <c>Align</c> is set, the control's <c>Width</c> has
+  ///   already been reverted.</remarks>
   TTableSizeResizeEvent = procedure(ASender: TObject; AWidth, AHeight: Integer) of object;
 
   /// <summary>
-  ///   <see cref="TTableSizePickEvent"/>·<see cref="TTableSizeResizeEvent"/> 와 같은 인자의 익명 메서드 —
-  ///   <see cref="MapEvent"/> 로 감싸 <c>OnPick</c>·<c>OnResized</c> 어느 쪽에도 건다(두 이벤트는 인자가 같다).
+  ///   Anonymous method with the same arguments as <see cref="TTableSizePickEvent"/> and
+  ///   <see cref="TTableSizeResizeEvent"/> — wrap it with <see cref="MapEvent"/> and attach it to either
+  ///   <c>OnPick</c> or <c>OnResized</c> (the two events have the same arguments).
   /// </summary>
   TTableSizePickProc = reference to procedure(ASender: TObject; ARows, ACols: Integer);
 
-  /// <summary>표 크기를 격자로 고르는 컨트롤.</summary>
+  /// <summary>Control that picks a table size on a grid.</summary>
   /// <remarks>
-  ///   주의: <b>쓰는 법은 두 가지, 둘 다 된다</b>: ①칸을 <b>누르면</b> 그 크기로 정해진다.
-  ///   ②<b>누른 채 끌다가 놓으면</b> 놓은 자리의 크기로 정해진다(MS Word 와 같다).
-  ///   <para>주의: <b>끄는 동안 격자가 자란다</b> — 오른쪽·아래 끝에 닿으면 열·행이 늘어난다
-  ///   (<see cref="GrowCols"/>·<see cref="GrowRows"/> 까지). 되돌아오면 다시 줄어든다.</para>
-  ///   <para>주의: 크기(<c>Width</c>·<c>Height</c>)는 <b>스스로 정한다</b> — 밖에서 잡아 놓아도
-  ///   다음 변경에서 되돌아가므로, 크기를 바꾸려면 행·열 수나 <see cref="CellSize"/> 를 바꾼다.</para>
+  ///   Warning: there are two ways to use it, and both work: (1) clicking a cell decides that size.
+  ///   (2) dragging with the button held and releasing decides the size at the release point (as in MS Word).
+  ///   <para>Warning: the grid grows while dragging — reaching the right or bottom edge adds columns or rows (up to
+  ///   <see cref="GrowCols"/> and <see cref="GrowRows"/>). Moving back shrinks it again.</para>
+  ///   <para>Warning: it decides its own size (<c>Width</c>, <c>Height</c>) — a size set from outside is reverted
+  ///   at the next change, so to change the size, change the row or column counts or <see cref="CellSize"/>.</para>
   /// </remarks>
   [ComponentPlatforms(pfidWindows)]
   TTableSizePicker = class(TCustomControl, IAccessibleControl)
   private
     FCellSize: Integer;
-    /// <summary>왼쪽 단추를 누른 채 끌고 있다 — 놓을 때 고른 것으로 친다.</summary>
+    /// <summary>Dragging with the left button held — releasing counts as picking.</summary>
     FDragging: Boolean;
     FGrowCols: Integer;
     FGrowRows: Integer;
@@ -69,32 +71,33 @@ type
     FHoverRow: Integer;
     FMaxCols: Integer;
     FMaxRows: Integer;
-    /// <summary>지금 <b>화면에 그려지는</b> 열 수 — 끄는 동안 <see cref="MaxCols"/> 이상으로 자란다.</summary>
+    /// <summary>Number of columns drawn on screen now — grows past <see cref="MaxCols"/> while dragging.</summary>
     FShownCols: Integer;
-    /// <summary>지금 <b>화면에 그려지는</b> 행 수.</summary>
+    /// <summary>Number of rows drawn on screen now.</summary>
     FShownRows: Integer;
 
     FOnPick: TTableSizePickEvent;
     FOnResized: TTableSizeResizeEvent;
-    /// <summary>점 (<paramref name="AX"/>, <paramref name="AY"/>)이 가리키는 칸.</summary>
-    /// <param name="ARow">가리킨 행(1부터). 격자 밖이면 0.</param>
-    /// <param name="ACol">가리킨 열(1부터). 격자 밖이면 0.</param>
-    /// <remarks>주의: <b>움직임과 누름이 같은 셈을 쓴다</b> — 두 벌로 두면 「강조된 칸과 실제로
-    ///   골라지는 칸이 다르다」가 생긴다.</remarks>
+    /// <summary>The cell pointed at by the point (<paramref name="AX"/>, <paramref name="AY"/>).</summary>
+    /// <param name="ARow">Pointed row (from 1). 0 if outside the grid.</param>
+    /// <param name="ACol">Pointed column (from 1). 0 if outside the grid.</param>
+    /// <remarks>Warning: moving and clicking use the same calculation — with two copies you get "the highlighted
+    ///   cell differs from the one actually picked".</remarks>
     procedure CellAt(AX, AY: Integer; out ARow, ACol: Integer);
     function  CellRect(ARow, ACol: Integer): TRect;
     procedure CMMouseLeave(var AMsg: TMessage); message CM_MOUSELEAVE;
-    /// <summary>격자 왼쪽 위 모서리(안쪽 여백 뒤).</summary>
+    /// <summary>Top left corner of the grid (after the inner padding).</summary>
     function  GridOrigin: TPoint;
-    /// <summary>끄는 자리에 맞춰 보이는 격자를 늘리거나 줄인다.</summary>
-    /// <param name="ARow">지금 가리키는 행(격자 밖이어도 된다).</param>
-    /// <param name="ACol">지금 가리키는 열.</param>
-    /// <remarks>주의: <b>가리킨 칸보다 한 칸 더 보여 준다</b> — 끝에 닿았을 때 「더 갈 수 있다」가
-    ///   보여야 한다. <see cref="MaxRows"/>·<see cref="MaxCols"/> 아래로는 줄지 않는다.</remarks>
+    /// <summary>Grows or shrinks the visible grid to follow the drag position.</summary>
+    /// <param name="ARow">Row pointed at now (may be outside the grid).</param>
+    /// <param name="ACol">Column pointed at now.</param>
+    /// <remarks>Warning: it shows one cell more than the pointed one — when the edge is reached, "you can go
+    ///   further" must be visible. It does not shrink below <see cref="MaxRows"/> and <see cref="MaxCols"/>.</remarks>
     procedure GrowToCell(ARow, ACol: Integer);
-    /// <summary>안내 글이 놓이는 줄.</summary>
+    /// <summary>The line where the guide text goes.</summary>
     function  LabelRect: TRect;
-    /// <summary>점이 가리키는 칸을 <b>격자 밖까지</b> 센다(자라기 판정용). 여백 앞이면 0.</summary>
+    /// <summary>Counts the cell pointed at by the point even outside the grid (to decide on growing). 0 before the
+/// padding.</summary>
     procedure RawCellAt(AX, AY: Integer; out ARow, ACol: Integer);
     procedure RecalcSize;
     procedure SetCellSize(AValue: Integer);
@@ -102,12 +105,12 @@ type
     procedure SetGrowRows(AValue: Integer);
     procedure SetMaxCols(AValue: Integer);
     procedure SetMaxRows(AValue: Integer);
-    /// <summary>지금 고르고 있는 크기를 사람이 읽는 글로.</summary>
+    /// <summary>The size being picked, as human readable text.</summary>
     function  SizeText: string;
     procedure WMGetDlgCode(var AMsg: TWMGetDlgCode); message WM_GETDLGCODE;
   protected
     procedure ChangeScale(AM, AD: Integer; AIsDpiChange: Boolean); override;
-    /// <summary>고른 크기를 알린다 — 익명 메서드가 있으면 그쪽만 부른다.</summary>
+    /// <summary>Reports the picked size — if there is an anonymous method, only that is called.</summary>
     procedure DoPick(ARows, ACols: Integer); virtual;
     procedure KeyDown(var AKey: Word; AShift: TShiftState); override;
     procedure MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
@@ -115,7 +118,7 @@ type
     procedure MouseUp(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     procedure CancelPointerTracking; override;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
-    { IAccessibleControl — 칸 하나하나를 요소로 낸다. 낭독기에서 「3 × 4 표」를 골라 실행할 수 있다. }
+    { IAccessibleControl — exposes each cell as an element. In a screen reader you can pick and invoke "3 × 4 table". }
     function  UIAElements: TUIAElements;
     procedure UIAElementExpand(const AId: Integer; AExpand: Boolean);
     procedure UIAElementInvoke(const AId: Integer);
@@ -140,43 +143,44 @@ type
   public
     constructor Create(AOwner: TComponent); override;
 
-    /// <summary>마우스·키보드가 지금 가리키는 열(1 이상, 없으면 0).</summary>
+    /// <summary>Column the mouse or keyboard points at now (1 or more, 0 if none).</summary>
     property HoverCol: Integer read FHoverCol;
-    /// <summary>마우스·키보드가 지금 가리키는 행(1 이상, 없으면 0).</summary>
+    /// <summary>Row the mouse or keyboard points at now (1 or more, 0 if none).</summary>
     property HoverRow: Integer read FHoverRow;
   published
-    /// <summary>칸 하나의 한 변(96DPI 기준 논리값, 기본 18).</summary>
+    /// <summary>Side length of one cell (logical value at 96 DPI, default 18).</summary>
     property CellSize: Integer read FCellSize write SetCellSize default 18;
-    /// <summary>끌어서 늘릴 수 있는 <b>최대</b> 열 수(기본 20).</summary>
-    /// <remarks>주의: 상한이 필요한 이유는 팝업이 화면을 덮지 않게 하기 위해서다 —
-    ///   마크다운 표에 스무 열을 손으로 채울 일은 없다.</remarks>
+    /// <summary>Maximum number of columns reachable by dragging (default 20).</summary>
+    /// <remarks>Warning: the limit is needed so that the popup does not cover the screen — nobody fills twenty
+    ///   columns of a Markdown table by hand.</remarks>
     property GrowCols: Integer read FGrowCols write SetGrowCols default 20;
-    /// <summary>끌어서 늘릴 수 있는 <b>최대</b> 행 수(기본 20).</summary>
+    /// <summary>Maximum number of rows reachable by dragging (default 20).</summary>
     property GrowRows: Integer read FGrowRows write SetGrowRows default 20;
-    /// <summary>가만히 있을 때 보이는 열 수(기본 10 — Word 와 같다).</summary>
+    /// <summary>Number of columns shown at rest (default 10 — same as Word).</summary>
     property MaxCols: Integer read FMaxCols write SetMaxCols default 10;
-    /// <summary>가만히 있을 때 보이는 행 수(기본 8 — Word 와 같다).</summary>
+    /// <summary>Number of rows shown at rest (default 8 — same as Word).</summary>
     property MaxRows: Integer read FMaxRows write SetMaxRows default 8;
 
-    /// <summary>크기를 골랐을 때.</summary>
+    /// <summary>When a size is picked.</summary>
     property OnPick: TTableSizePickEvent read FOnPick write FOnPick;
-    /// <summary>격자가 자라거나 줄어 컨트롤 크기가 달라졌을 때 — 팝업이 따라오게 한다.</summary>
+    /// <summary>When the grid grows or shrinks and the control size changes — so that the popup follows.</summary>
     property OnResized: TTableSizeResizeEvent read FOnResized write FOnResized;
   end;
 
-/// <summary>격자를 팝업으로 띄워 표 크기를 고르게 한다.</summary>
-/// <param name="AAnchor">팝업을 붙일 자리(<b>화면 좌표</b>). 이 사각형의 <b>왼쪽 아래</b>에 뜬다.</param>
-/// <param name="ARows">고른 행 수. 취소하면 건드리지 않는다.</param>
-/// <param name="ACols">고른 열 수. 취소하면 건드리지 않는다.</param>
-/// <param name="AMaxRows">격자의 행 수(기본 8).</param>
-/// <param name="AMaxCols">격자의 열 수(기본 10).</param>
-/// <returns>골랐으면 True. 바깥을 누르거나 <c>Esc</c> 로 닫으면 False.</returns>
+/// <summary>Shows the grid as a popup to pick a table size.</summary>
+/// <param name="AAnchor">Where to attach the popup (screen coordinates). It appears at the bottom left of this
+///   rectangle.</param>
+/// <param name="ARows">Number of rows picked. Not touched on cancel.</param>
+/// <param name="ACols">Number of columns picked. Not touched on cancel.</param>
+/// <param name="AMaxRows">Number of rows of the grid (default 8).</param>
+/// <param name="AMaxCols">Number of columns of the grid (default 10).</param>
+/// <returns>True if picked. False if closed by clicking outside or with <c>Esc</c>.</returns>
 /// <remarks>
-///   주의: <b>팝업이 닫힐 때까지 돌아오지 않는다</b>(<c>TPopupControl.ShowAt</c> 이 자체 모달
-///   루프를 돈다). 그래서 부르는 쪽은 「띄우고 기다렸다가 값을 쓴다」로 곧게 적을 수 있다.
-///   <para>주의: <b>UIA 패턴 메서드 안에서 직접 부르지 말 것</b> — 모달 루프가 UIA 클라이언트
-///   스레드를 붙잡는다. 그 자리에서는 <c>PostMessage</c> 로 메인 스레드에 미룬다
-///   (<c>TColorButton</c> 의 <c>CM_SCUIA_INVOKE</c> 와 같은 이유).</para>
+///   Warning: it does not return until the popup closes (<c>TPopupControl.ShowAt</c> runs its own modal loop). So
+///   the caller can simply write "show, wait, then use the values".
+///   <para>Warning: do not call it directly inside a UIA pattern method — the modal loop holds the UIA client
+///   thread. There, defer it to the main thread with <c>PostMessage</c> (the same reason as
+///   <c>CM_SCUIA_INVOKE</c> in <c>TColorButton</c>).</para>
 /// </remarks>
 function PickTableSize(const AAnchor: TRect; out ARows, ACols: Integer;
   AMaxRows: Integer = 8; AMaxCols: Integer = 10): Boolean;
@@ -186,10 +190,12 @@ resourcestring
   STableSizePickerSizeFormat = '%d × %d 표';
   STableSizePickerUIAName = '표 크기 선택';
 
-/// <summary>람다를 <see cref="TTableSizePickEvent"/>(<c>OnPick</c>, 인자가 같은 <c>OnResized</c> 에도) 로 바꾼다.</summary>
-/// <param name="AOwner">람다를 쥔 어댑터의 주인 — 보통 격자 자신. 주인이 해제될 때 람다도 풀린다.</param>
-/// <param name="AProc">부를 람다.</param>
-/// <returns>이벤트 프로퍼티에 대입할 메서드 포인터.</returns>
+/// <summary>Turns a lambda into a <see cref="TTableSizePickEvent"/> (for <c>OnPick</c>, and <c>OnResized</c>,
+/// which has the same arguments).</summary>
+/// <param name="AOwner">Owner of the adapter that holds the lambda — usually the grid itself. The lambda is
+///   released when the owner is freed.</param>
+/// <param name="AProc">Lambda to call.</param>
+/// <returns>Method pointer to assign to the event property.</returns>
 function MapEvent(AOwner: TComponent; const AProc: TTableSizePickProc): TTableSizePickEvent; overload;
 
 implementation

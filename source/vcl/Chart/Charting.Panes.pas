@@ -1,7 +1,7 @@
 ﻿/// <summary>
-///   위아래로 나눈 영역 — 주식 차트의 가격과 거래량처럼 가로축을 함께 쓰는 plot 들.
-///   영역마다 figure 하나와 제 값축(왼쪽·오른쪽)을 가진다. 높이는 비중으로 나누고, plot 의 좌우는 가장 넓은
-///   축에 맞춘다.
+///   Areas stacked vertically: plots that share a horizontal axis, like price and volume of a stock chart.
+///   Each area has one figure and its own value axes (left, right). Heights are divided by weight, and the left and
+///   right of the plots are aligned to the widest axis.
 /// </summary>
 unit Charting.Panes;
 
@@ -16,26 +16,30 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>영역들의 배치와 렌더 — 상태 없음, 클래스 메서드.</summary>
+  /// <summary>Layout and rendering of the areas: stateless, class methods.</summary>
   TChartPanes = class
   public
-    /// <summary>영역들을 AArea 안에 위에서 아래로 그린다. 배경은 지우지 않는다.</summary>
-    /// <param name="AWeights">plot 높이의 비중. 축과 틱의 자리는 들지 않는다. 모자라거나 0 이하이면 1.</param>
+    /// <summary>Draws the areas inside AArea from top to bottom. Does not clear the background.</summary>
+    /// <param name="AWeights">Weights of the plot heights. The room for axes and ticks is not counted. 1 if missing or 0
+    /// or less.</param>
     /// <param name="AGap">
-    ///   위아래 plot 사이의 거리(px). 음수(기본)이면 영역마다 제 여백을 그대로 둔다 — 값축 끝의 이름이 서로 닿지 않는다.
-    ///   0 이면 plot 이 맞붙어 테두리 하나를 함께 쓴다.
+    ///   Distance (px) between upper and lower plots. If negative (default), each area keeps its own margins: the names
+    ///   at the ends of the value axes do not touch each other.
+    ///   If 0, the plots touch and share one border line.
     /// </param>
-    /// <returns>영역마다의 plot 과 범위.</returns>
-    /// <remarks>가로축의 틱·이름·제목은 맨 아래 영역에만 그린다. 축이 상단(<c>Position=cpapTop</c>)이면 맨 위에만.
-    ///   가로축의 범위는 호출자가 같게 정해 둔다.
-    ///   <para>주의: AGap 을 주면 영역의 여백이 서로 겹친다. 값축의 맨 끝 이름이 이웃 영역의 것과 겹칠 수 있으니
-    ///   값의 범위에 여유를 둔다.</para></remarks>
+    /// <returns>The plot and ranges of each area.</returns>
+    /// <remarks>Ticks, names and title of the horizontal axis are drawn only in the bottom area. If the axis is at the
+    ///   top (<c>Position=cpapTop</c>), only at the very top. The caller sets the horizontal axis ranges the same.
+    ///   <para>Warning: when AGap is given, the margins of the areas overlap. The name at the very end of a value axis
+    ///   may overlap that of the neighboring area, so leave some slack in the value range.</para></remarks>
     class function Render(const AFigures: TArray<TChartFigure>; const AWeights: TArray<Single>;
       const ACanvas: TCanvasBase; const AArea: TRectF; AGap: Single = -1): TArray<TChartPlotInfo>;
-    /// <summary>두 plot 의 경계에 있는 자리면 위쪽 영역의 번호, 아니면 -1.</summary>
+    /// <summary>The number of the upper area if the position is on the boundary of two plots, otherwise -1.</summary>
     class function SplitterAt(const APlots: TArray<TRectF>; AX, AY: Single; ATolerance: Single = 3): Integer;
-    /// <summary>AUpper 와 그 아래 영역의 경계를 AY 로 옮긴 비중. 다른 영역의 높이는 그대로다.</summary>
-    /// <param name="AMinHeight">두 plot 이 지킬 최소 높이(px). 둘 다 들어가지 않으면 바꾸지 않는다.</param>
+    /// <summary>Weights with the boundary between AUpper and the area below it moved to AY. The heights of the other
+/// areas are unchanged.</summary>
+    /// <param name="AMinHeight">Minimum height (px) both plots must keep. Nothing is changed if both do not
+    /// fit.</param>
     class function DragSplitter(const APlots: TArray<TRectF>; const AWeights: TArray<Single>; AUpper: Integer;
       AY: Single; AMinHeight: Single = 30): TArray<Single>;
   end;

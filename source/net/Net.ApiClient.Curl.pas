@@ -1,11 +1,15 @@
 ﻿/// <summary>
-///   curl 명령과 lumi-api 요청 사이를 오간다 — 준비된 요청을 curl 로 복사하고, curl 명령을 붙여 넣어 요청으로 가져온다.
+///   Goes between curl commands and lumi-api requests — copies a prepared request as curl, and pastes a curl
+///   command to import it as a request.
 /// </summary>
 /// <remarks>
-///   <para>내보내기는 bash 따옴표(<c>'...'</c>)를 쓴다 — 문서·이슈에 가장 흔한 꼴이고 Git Bash·WSL 에서 그대로 돈다.</para>
-///   <para>가져오기는 bash(<c>\</c>)·cmd(<c>^</c>)·PowerShell(<c>`</c>) 줄 잇기와 작은·큰따옴표를 모두 받는다.
-///   <c>-F</c> 는 multipart, <c>-d @파일</c> 은 파일 본문이 된다. 모르는 옵션은 건너뛴다(<c>-s</c>·<c>-k</c>·<c>-L</c>·
-///   <c>--compressed</c> 등).</para>
+///   <para>Export uses bash quoting (<c>'...'</c>) — it is the most common form in documents and issues and runs
+///   as is in Git Bash and WSL.</para>
+///   <para>Import accepts bash (<c>\</c>), cmd (<c>^</c>) and PowerShell (<c>`</c>) line continuation and both
+///   single and double quotes.
+///   <c>-F</c> becomes multipart, <c>-d @file</c> becomes a file body. Unknown options are skipped (<c>-s</c>,
+///   <c>-k</c>, <c>-L</c>,
+///   <c>--compressed</c> etc.).</para>
 /// </remarks>
 unit Net.ApiClient.Curl;
 
@@ -16,15 +20,16 @@ uses
   Net.ApiClient.Model,
   Net.ApiClient.Runner;
 
-/// <summary>준비된 요청을 curl 명령(bash 따옴표, 줄마다 <c>\</c> 로 잇기)으로.</summary>
-/// <param name="AIncludeTrace">False 면 자동으로 붙인 <c>traceparent</c> 를 뺀다.</param>
+/// <summary>A prepared request as a curl command (bash quoting, continued per line with <c>\</c>).</summary>
+/// <param name="AIncludeTrace">If False, leaves out the automatically added <c>traceparent</c>.</param>
 function ApiToCurl(const APrepared: TApiPrepared; AIncludeTrace: Boolean = False): string;
 
-/// <summary>curl 명령을 요청으로. URL 이 없으면 <c>EApiCurl</c>. 돌려받은 항목은 부르는 쪽이 해제한다.</summary>
+/// <summary>A curl command as a request. <c>EApiCurl</c> if there is no URL. The caller frees the returned
+/// item.</summary>
 function ApiFromCurl(const ACommand: string): TApiItem;
 
 type
-  /// <summary>curl 명령을 읽지 못함.</summary>
+  /// <summary>Could not read the curl command.</summary>
   EApiCurl = class(Exception);
 
 implementation

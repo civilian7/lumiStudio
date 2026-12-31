@@ -1,23 +1,21 @@
 ﻿/// <summary>
-///   윈도우 시스템 정보 조회 — <b>WMI 를 쓰지 않는다.</b>
-///   OS·장비·CPU·메모리·디스플레이·저장장치·네트워크·프린터·장치·전원·설치목록을
-///   Win32 API · SMBIOS · 레지스트리에서 직접 읽는다.
+///   Windows system information queries, without using WMI.
+///   Reads the OS, machine, CPU, memory, display, storage, network, printers, devices, power and installed list
+///   directly from the Win32 API, SMBIOS and the registry.
 /// </summary>
 /// <remarks>
-///   주의: <b>WMI 를 쓰지 않는 이유는 취향이 아니라 실측이다</b>:
-///   제조사·모델·시리얼·BIOS 를 <c>Win32_ComputerSystem</c>+<c>Win32_BIOS</c> 와
-///   <c>GetSystemFirmwareTable('RSMB')</c> 로 각각 읽어 비교하면 —
-///   <para><b>값은 5/5 완전히 같고, 속도는 307배 차이 난다</b>
-///   (WMI 15.57ms vs SMBIOS 0.05ms, 두 번째 호출 기준). 당연하다 — 그 WMI 제공자가
-///   하는 일이 <b>바로 이 SMBIOS 테이블을 파싱하는 것</b>이라, WMI 는 같은 값을
-///   비싸게 돌려주는 중간층이다.</para>
-///   <para>덤으로 WMI 는 <c>Winmgmt</c> 서비스와 COM/DCOM 에 의존해 저장소가 손상되거나
-///   서비스가 꺼져 있으면 통째로 실패한다. 이 유닛은 <b>COM 을 초기화하지 않는다</b>
-///   (GPU 조회만 DXGI 를 쓰는데 그것도 아파트를 요구하지 않는다).</para>
+///   Warning: WMI is avoided not out of taste but because of measurement:
+///   reading manufacturer, model, serial and BIOS with <c>Win32_ComputerSystem</c>+<c>Win32_BIOS</c> and with
+///   <c>GetSystemFirmwareTable('RSMB')</c> and comparing them,
+///   <para>the values are exactly the same and SMBIOS is far faster. Naturally: what that WMI provider does is
+///   parse this very SMBIOS table, so WMI is a middle layer that returns the same values at a high cost.</para>
+///   <para>In addition, WMI depends on the <c>Winmgmt</c> service and COM/DCOM, so it fails entirely if the
+///   repository is corrupted or the service is off. This unit does not initialize COM (only the GPU query uses
+///   DXGI, and that does not require an apartment either).</para>
 ///
-///   주의: <b>모든 조회는 예외를 내지 않는다.</b> 못 읽은 항목은 빈 값·0 으로 남는다 —
-///   시스템 정보는 「없을 수도 있는 것」이 정상이고, 크래시 리포트처럼 <b>이미 나쁜
-///   상황에서</b> 불리는 일이 많아 여기서 또 던지면 안 된다.
+///   Warning: no query raises an exception. Items that could not be read remain empty or 0: for system information
+///   "may be absent" is normal, and it is often called when things are already bad, as in a crash report, so it
+///   must not throw again there.
 /// </remarks>
 unit System.SysInfo;
 
@@ -31,14 +29,14 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>펌웨어 종류.</summary>
+  /// <summary>Firmware type.</summary>
   TFirmwareType = (
     sfwUnknown,
     sfwBios,
     sfwUefi
   );
 
-  /// <summary>프로세서 아키텍처.</summary>
+  /// <summary>Processor architecture.</summary>
   TCpuArch = (
     scaUnknown,
     scaX86,
@@ -47,7 +45,7 @@ type
     scaArm64
   );
 
-  /// <summary>논리 드라이브 종류.</summary>
+  /// <summary>Logical drive type.</summary>
   TDriveKind = (
     sdkUnknown,
     sdkNoRoot,
@@ -58,25 +56,29 @@ type
     sdkRamDisk
   );
 
-  /// <summary>펌웨어 종류를 화면에 표시할 이름으로 바꾸는 헬퍼.</summary>
+  /// <summary>Helper that turns a firmware type into a name to show on screen.</summary>
   TFirmwareTypeHelper = record helper for TFirmwareType
-    /// <summary>펌웨어 종류에 따라 <c>Legacy BIOS</c>, <c>UEFI</c>, <c>알 수 없음</c> 중 하나를 반환한다.</summary>
+    /// <summary>Returns <c>Legacy BIOS</c>, <c>UEFI</c> or <c>'알 수 없음'</c> (unknown) according to the firmware
+/// type.</summary>
     function ToString: string;
   end;
 
-  /// <summary>프로세서 아키텍처를 화면에 표시할 이름으로 바꾸는 헬퍼.</summary>
+  /// <summary>Helper that turns a processor architecture into a name to show on screen.</summary>
   TCpuArchHelper = record helper for TCpuArch
-    /// <summary><c>x86</c>, <c>x64</c>, <c>ARM</c>, <c>ARM64</c> 중 해당 이름을 반환하고, 그 외에는 <c>알 수 없음</c>을 반환한다.</summary>
+    /// <summary>Returns the matching name among <c>x86</c>, <c>x64</c>, <c>ARM</c>, <c>ARM64</c>, and otherwise
+/// <c>'알 수 없음'</c> (unknown).</summary>
     function ToString: string;
   end;
 
-  /// <summary>논리 드라이브 종류를 화면에 표시할 이름으로 바꾸는 헬퍼.</summary>
+  /// <summary>Helper that turns a logical drive type into a name to show on screen.</summary>
   TDriveKindHelper = record helper for TDriveKind
-    /// <summary>논리 드라이브 종류를 <c>이동식</c>, <c>네트워크</c> 같은 이름으로 반환한다. 루트가 없으면 <c>루트 없음</c>, 분류할 수 없으면 <c>알 수 없음</c>을 반환한다.</summary>
+    /// <summary>Returns the logical drive type as a name such as <c>'이동식'</c> (removable) or <c>'네트워크'</c>
+/// (network). Returns <c>'루트 없음'</c> (no root) if there is no root, and <c>'알 수 없음'</c> (unknown) if it
+/// cannot be classified.</summary>
     function ToString: string;
   end;
 
-  /// <summary>운영체제 정보.</summary>
+  /// <summary>Operating system information.</summary>
   TOsInfo = record
     MajorVersion: Cardinal;
     MinorVersion: Cardinal;
@@ -93,19 +95,18 @@ type
     Firmware: TFirmwareType;
     SecureBoot: Boolean;
     UptimeMs: UInt64;
-    /// <summary>빌드 번호로 Windows 11 인지 봅니다.</summary>
+    /// <summary>Tells from the build number whether it is Windows 11.</summary>
     /// <remarks>
-    ///   주의: <b><c>ProductName</c> 을 믿으면 안 된다</b>: 빌드 26200
-    ///   (Windows 11 25H2) 장비에서도 그 값이 <c>"Windows 10 Pro for Workstations"</c> 다.
-    ///   MS 가 호환성 때문에 Win11 에서도 레지스트리 값을 그대로 둔다.
-    ///   <b>버전 판정은 빌드 번호로 한다</b> — 22000 이상이면 Windows 11 이다.
+    ///   Warning: do not trust <c>ProductName</c>: even on a build 26200 (Windows 11 25H2) machine its value is
+    ///   <c>"Windows 10 Pro for Workstations"</c>. Microsoft leaves the registry value as it is on Win11 too for
+    ///   compatibility. Judge the version by the build number: 22000 or higher is Windows 11.
     /// </remarks>
     function IsWindows11: Boolean;
-    /// <summary>사람이 읽을 버전 문자열(예: <c>10.0.26200.9278</c>).</summary>
+    /// <summary>Human-readable version string (e.g. <c>10.0.26200.9278</c>).</summary>
     function VersionText: string;
   end;
 
-  /// <summary>장비 신원 — 전부 SMBIOS 원본에서 온다.</summary>
+  /// <summary>Machine identity, all from the SMBIOS source.</summary>
   TMachineInfo = record
     Manufacturer: string;
     Model: string;
@@ -124,7 +125,7 @@ type
     SmbiosVersion: string;
   end;
 
-  /// <summary>CPU 정보.</summary>
+  /// <summary>CPU information.</summary>
   TCpuInfo = record
     Name: string;
     Vendor: string;
@@ -141,7 +142,7 @@ type
     PageSize: Cardinal;
   end;
 
-  /// <summary>메모리 슬롯 하나.</summary>
+  /// <summary>One memory slot.</summary>
   TMemoryModule = record
     Locator: string;
     BankLocator: string;
@@ -154,7 +155,7 @@ type
     MemoryType: string;
   end;
 
-  /// <summary>메모리 정보.</summary>
+  /// <summary>Memory information.</summary>
   TMemoryInfo = record
     TotalPhysical: UInt64;
     AvailPhysical: UInt64;
@@ -164,15 +165,15 @@ type
     AvailPageFile: UInt64;
     LoadPercent: Cardinal;
     /// <summary>
-    ///   주의: <b><see cref="TotalPhysical"/> 과 다를 수 있다</b> — 이쪽이 <b>꽂혀 있는</b>
-    ///   용량이고, 저쪽은 <b>OS 가 쓸 수 있는</b> 용량이다. 내장 GPU 등이 떼어 간 몫만큼
-    ///   차이가 난다(32.0 GB 설치 / 27.7 GB 가용).
+    ///   Warning: it can differ from <see cref="TotalPhysical"/>: this is the installed capacity, while that is the
+    ///   capacity the OS can use. They differ by what an integrated GPU and the like take away
+    ///   (32.0 GB installed / 27.7 GB usable).
     /// </summary>
     InstalledPhysical: UInt64;
     Modules: TArray<TMemoryModule>;
   end;
 
-  /// <summary>디스플레이 어댑터 + 현재 모드.</summary>
+  /// <summary>Display adapter + current mode.</summary>
   TDisplayInfo = record
     DeviceName: string;
     AdapterName: string;
@@ -183,14 +184,14 @@ type
     BitsPerPixel: Cardinal;
   end;
 
-  /// <summary>GPU — DXGI 에서 온다.</summary>
+  /// <summary>GPU, from DXGI.</summary>
   TGpuInfo = record
     Description: string;
     VendorId: Cardinal;
     DeviceId: Cardinal;
     /// <summary>
-    ///   주의: WMI 의 <c>Win32_VideoController.AdapterRAM</c> 은 <b>uint32 라 4GB 를 넘으면
-    ///   잘린다</b>. DXGI 는 <c>SIZE_T</c> 라 그 문제가 없다.
+    ///   Warning: WMI's <c>Win32_VideoController.AdapterRAM</c> is a uint32, so it is truncated above 4GB. DXGI uses
+    ///   <c>SIZE_T</c> and does not have that problem.
     /// </summary>
     DedicatedVideoMemory: UInt64;
     DedicatedSystemMemory: UInt64;
@@ -198,7 +199,7 @@ type
     IsSoftware: Boolean;
   end;
 
-  /// <summary>모니터 — EDID 에서 온다.</summary>
+  /// <summary>Monitor, from EDID.</summary>
   TMonitorDetails = record
     DeviceId: string;
     ManufacturerCode: string;
@@ -208,11 +209,11 @@ type
     ManufactureYear: Cardinal;
     WidthMm: Cardinal;
     HeightMm: Cardinal;
-    /// <summary>대각선 인치. EDID 의 물리 크기에서 계산합니다.</summary>
+    /// <summary>Diagonal in inches. Computed from the physical size in the EDID.</summary>
     function DiagonalInch: Double;
   end;
 
-  /// <summary>논리 드라이브.</summary>
+  /// <summary>Logical drive.</summary>
   TDriveInfo = record
     Root: string;
     Kind: TDriveKind;
@@ -224,7 +225,7 @@ type
     IsReady: Boolean;
   end;
 
-  /// <summary>물리 저장장치.</summary>
+  /// <summary>Physical storage device.</summary>
   TStorageDeviceInfo = record
     Index: Cardinal;
     VendorId: string;
@@ -236,7 +237,7 @@ type
     IsRemovable: Boolean;
   end;
 
-  /// <summary>네트워크 어댑터.</summary>
+  /// <summary>Network adapter.</summary>
   TNetAdapterInfo = record
     Name: string;
     FriendlyName: string;
@@ -254,7 +255,7 @@ type
     DnsSuffix: string;
   end;
 
-  /// <summary>프린터.</summary>
+  /// <summary>Printer.</summary>
   TPrinterInfo = record
     Name: string;
     DriverName: string;
@@ -268,7 +269,7 @@ type
     StatusText: string;
   end;
 
-  /// <summary>장치 관리자에 보이는 장치 하나.</summary>
+  /// <summary>One device as seen in Device Manager.</summary>
   TDeviceInfo = record
     ClassName: string;
     Description: string;
@@ -278,7 +279,7 @@ type
     HasProblem: Boolean;
   end;
 
-  /// <summary>설치된 프로그램.</summary>
+  /// <summary>Installed program.</summary>
   TInstalledProgram = record
     DisplayName: string;
     DisplayVersion: string;
@@ -291,7 +292,7 @@ type
     Is32BitOn64: Boolean;
   end;
 
-  /// <summary>전원·배터리.</summary>
+  /// <summary>Power and battery.</summary>
   TPowerInfo = record
     OnAcPower: Boolean;
     HasBattery: Boolean;
@@ -301,7 +302,7 @@ type
     IsSaverOn: Boolean;
   end;
 
-  /// <summary>사용자·세션·로케일.</summary>
+  /// <summary>User, session, locale.</summary>
   TSessionInfo = record
     ComputerName: string;
     DnsDomain: string;
@@ -315,9 +316,9 @@ type
     IsElevated: Boolean;
   end;
 
-  /// <summary>지금 이 순간의 부하.</summary>
+  /// <summary>The load at this very moment.</summary>
   TPerformanceInfo = record
-    /// <summary>이 호출과 직전 호출 사이의 CPU 사용률(%). 첫 호출은 0.</summary>
+    /// <summary>CPU usage (%) between this call and the previous one. 0 on the first call.</summary>
     CpuUsagePercent: Double;
     ProcessCount: Cardinal;
     ThreadCount: Cardinal;
@@ -328,44 +329,45 @@ type
     KernelNonPagedBytes: UInt64;
   end;
 
-  /// <summary>꽂혀 있는 USB 장치나 허브.</summary>
+  /// <summary>A connected USB device or hub.</summary>
   TUsbDevice = record
     Name: string;
     Manufacturer: string;
     VendorId: Word;
     ProductId: Word;
     IsHub: Boolean;
-    /// <summary>나무에서의 깊이. 루트 허브가 0.</summary>
+    /// <summary>Depth in the tree. The root hub is 0.</summary>
     Level: Integer;
-    /// <summary>장치 관리자의 문제 번호(코드 28 등). 문제가 없으면 0.</summary>
+    /// <summary>Device Manager problem number (code 28 and so on). 0 if there is no problem.</summary>
     ProblemCode: Integer;
-    /// <summary>장치 인스턴스 경로. 일련번호가 들어 있기도 하다.</summary>
+    /// <summary>Device instance path. It sometimes contains a serial number.</summary>
     InstanceId: string;
-    /// <summary>꽂힌 허브의 <c>InstanceId</c>. 루트 허브의 것은 목록에 없는 컨트롤러다.</summary>
+    /// <summary><c>InstanceId</c> of the hub it is plugged into. That of a root hub is a controller that is not in the
+/// list.</summary>
     ParentId: string;
   end;
 
-  /// <summary>소리 장치의 상태.</summary>
+  /// <summary>State of a sound device.</summary>
   TAudioEndpointState = (
     asReady,
-    /// <summary>Windows 의 소리 설정에서 꺼 두었다.</summary>
+    /// <summary>Turned off in the Windows sound settings.</summary>
     asDisabled,
-    /// <summary>잭에 꽂힌 것이 없다.</summary>
+    /// <summary>Nothing is plugged into the jack.</summary>
     asUnplugged
   );
 
-  /// <summary>스피커나 마이크.</summary>
+  /// <summary>A speaker or microphone.</summary>
   TAudioEndpoint = record
     Id: string;
     Name: string;
-    /// <summary>마이크 같은 입력인지. False 면 스피커 같은 출력.</summary>
+    /// <summary>Whether it is an input such as a microphone. If False, an output such as a speaker.</summary>
     IsInput: Boolean;
-    /// <summary>Windows 의 기본 장치인지. 입력과 출력에 하나씩 있다.</summary>
+    /// <summary>Whether it is the Windows default device. There is one each for input and output.</summary>
     IsDefault: Boolean;
     State: TAudioEndpointState;
   end;
 
-  /// <summary><see cref="TSysInfo.ToJson"/> 에 넣을 것.</summary>
+  /// <summary>What to put into <see cref="TSysInfo.ToJson"/>.</summary>
   TSysInfoPart = (
     sipOS,
     sipMachine,
@@ -384,12 +386,12 @@ type
   TSysInfoParts = set of TSysInfoPart;
 
   /// <summary>
-  ///   시스템 정보를 읽습니다. 모두 클래스 메서드이고 인스턴스를 만들지 않습니다.
+  ///   Reads system information. All are class methods and no instance is created.
   /// </summary>
   /// <remarks>
-  ///   주의: 어느 것도 예외를 내지 않는다 — 못 읽으면 빈 값이 남는다.
-  ///   주의: <see cref="Machine"/>·<see cref="Memory"/> 의 SMBIOS 부분은 <b>한 번만 읽고
-  ///   캐시</b>한다(장비가 도는 동안 바뀌지 않는다). 나머지는 매번 새로 읽는다.
+  ///   Warning: none of them raises an exception: what cannot be read stays empty.
+  ///   Warning: the SMBIOS part of <see cref="Machine"/> and <see cref="Memory"/> is read only once and cached
+  ///   (it does not change while the machine is running). The rest is read anew each time.
   /// </remarks>
   TSysInfo = class
   strict private
@@ -404,79 +406,83 @@ type
     class function  SmbiosString(const AStringsAt: Integer; const AIndex: Byte): string; static;
     class procedure WalkSmbios(const AProc: TProc<Byte, Integer, Byte>); static;
   public
-    /// <summary>운영체제 정보.</summary>
+    /// <summary>Operating system information.</summary>
     class function OS: TOsInfo; static;
 
-    /// <summary>장비 신원(SMBIOS).</summary>
+    /// <summary>Machine identity (SMBIOS).</summary>
     class function Machine: TMachineInfo; static;
 
-    /// <summary>CPU 정보.</summary>
+    /// <summary>CPU information.</summary>
     class function Cpu: TCpuInfo; static;
 
-    /// <summary>메모리 정보와 슬롯 목록.</summary>
+    /// <summary>Memory information and slot list.</summary>
     class function Memory: TMemoryInfo; static;
 
-    /// <summary>바탕화면에 붙어 있는 디스플레이들.</summary>
+    /// <summary>The displays attached to the desktop.</summary>
     class function Displays: TArray<TDisplayInfo>; static;
 
-    /// <summary>GPU 어댑터들(DXGI).</summary>
+    /// <summary>GPU adapters (DXGI).</summary>
     class function Gpus: TArray<TGpuInfo>; static;
 
-    /// <summary>연결된 모니터들(EDID).</summary>
+    /// <summary>Connected monitors (EDID).</summary>
     class function Monitors: TArray<TMonitorDetails>; static;
 
-    /// <summary>논리 드라이브들.</summary>
+    /// <summary>Logical drives.</summary>
     class function Drives: TArray<TDriveInfo>; static;
 
-    /// <summary>물리 저장장치들.</summary>
-    /// <remarks>주의: <c>\\.\PhysicalDriveN</c> 을 <b>접근 권한 0</b> 으로 연다 — 그래야
-    ///   관리자가 아니어도 조회가 된다.</remarks>
+    /// <summary>Physical storage devices.</summary>
+    /// <remarks>Warning: opens <c>\\.\PhysicalDriveN</c> with access rights 0, so that the query works without
+    ///   being an administrator.</remarks>
     class function StorageDevices: TArray<TStorageDeviceInfo>; static;
 
-    /// <summary>네트워크 어댑터들.</summary>
+    /// <summary>Network adapters.</summary>
     class function NetAdapters: TArray<TNetAdapterInfo>; static;
 
-    /// <summary>설치된 프린터들.</summary>
+    /// <summary>Installed printers.</summary>
     class function Printers: TArray<TPrinterInfo>; static;
 
-    /// <summary>장치 관리자에 보이는 장치들.</summary>
-    /// <param name="AClassFilter">클래스 이름으로 거릅니다. 빈 문자열이면 전부.</param>
+    /// <summary>Devices as seen in Device Manager.</summary>
+    /// <param name="AClassFilter">Filters by class name. An empty string means all.</param>
     class function Devices(const AClassFilter: string = ''): TArray<TDeviceInfo>; static;
 
-    /// <summary>꽂혀 있는 USB 허브와 장치. 허브 다음에 거기 꽂힌 것이 오는 차례이고 깊이는 <c>Level</c> 이다.</summary>
-    /// <remarks>꽂고 뽑는 것은 <c>System.DeviceMonitor</c> 가 알린다. 읽지 못하면 예외(<c>EOSError</c>)가 난다.</remarks>
+    /// <summary>Connected USB hubs and devices. Each hub is followed by what is plugged into it, and the depth is
+/// <c>Level</c>.</summary>
+    /// <remarks><c>System.DeviceMonitor</c> reports plugging and unplugging. Raises an exception (<c>EOSError</c>)
+    /// if it cannot read.</remarks>
     class function UsbDevices: TArray<TUsbDevice>; static;
 
-    /// <summary>스피커와 마이크. 꺼 둔 것과 잭이 빈 것도 나온다.</summary>
-    /// <remarks>녹음할 장치를 고르는 것은 <c>TAudio.Microphones</c>(<c>System.Audio</c>)이다. 읽지 못하면 예외(<c>EOSError</c>)가 난다.</remarks>
+    /// <summary>Speakers and microphones. Ones turned off and empty jacks appear too.</summary>
+    /// <remarks>Choosing the device to record from is <c>TAudio.Microphones</c> (<c>System.Audio</c>). Raises an
+    /// exception (<c>EOSError</c>) if it cannot read.</remarks>
     class function AudioDevices: TArray<TAudioEndpoint>; static;
 
-    /// <summary>설치된 프로그램들.</summary>
+    /// <summary>Installed programs.</summary>
     /// <remarks>
-    ///   주의: <b>WMI 의 <c>Win32_Product</c> 를 쓰지 않는다</b> — 조회만으로 설치된 MSI
-    ///   전부에 일관성 검사를 걸어 느리고, 패키지를 <b>복구해 버리기도</b> 한다.
-    ///   여기서는 레지스트리 <c>Uninstall</c> 키를 읽는다(HKLM 64/32비트 + HKCU).
+    ///   Warning: WMI's <c>Win32_Product</c> is not used: querying it alone runs a consistency check on every
+    ///   installed MSI, which is slow, and may even repair packages.
+    ///   Here the registry <c>Uninstall</c> keys are read (HKLM 64/32-bit + HKCU).
     /// </remarks>
     class function InstalledPrograms: TArray<TInstalledProgram>; static;
 
-    /// <summary>전원·배터리 상태.</summary>
+    /// <summary>Power and battery state.</summary>
     class function Power: TPowerInfo; static;
 
-    /// <summary>사용자·세션·로케일.</summary>
+    /// <summary>User, session, locale.</summary>
     class function Session: TSessionInfo; static;
 
-    /// <summary>지금 부하. CPU 사용률은 <b>직전 호출과의 차이</b>로 잽니다.</summary>
-    /// <remarks>주의: 첫 호출은 기준점만 잡고 <c>CpuUsagePercent</c> 가 0 이다.</remarks>
+    /// <summary>Current load. CPU usage is measured as the difference from the previous call.</summary>
+    /// <remarks>Warning: the first call only sets the baseline, and <c>CpuUsagePercent</c> is 0.</remarks>
     class function Performance: TPerformanceInfo; static;
 
-    /// <summary>한꺼번에 JSON 글로. 지원을 요청할 때 붙이는 자료로 쓴다.</summary>
-    /// <param name="AParts">넣을 것. 장치와 설치된 프로그램이 가장 크고 느리다.</param>
-    /// <param name="APersonal">사람이나 PC 를 알아볼 수 있는 것도 넣는다.</param>
+    /// <summary>Everything at once as JSON text. Used as material to attach to a support request.</summary>
+    /// <param name="AParts">What to include. Devices and installed programs are the largest and slowest.</param>
+    /// <param name="APersonal">Also include things that can identify the person or PC.</param>
     /// <remarks>
-    ///   <para>기본으로 빼는 것: 일련번호와 UUID, 사용자와 PC 와 도메인의 이름, 등록한 사람, IP 와 MAC 주소, 프린터와
-    ///   볼륨과 네트워크 연결에 붙인 이름, 장치에 붙인 이름과 블루투스 주소, 프로그램이 설치된 폴더. 뺀 항목의 이름은 <c>omitted</c> 에 적힌다.</para>
-    ///   <para>주의: 이름의 목록을 정해 빼는 것이라 남은 글(설치된 프로그램의 이름 등)에 무엇이 들었는지까지는 모른다. 보내기
-    ///   전에 사용자에게 보여 주는 것이 좋다.</para>
+    ///   <para>Left out by default: serial numbers and UUIDs, user, PC and domain names, the registered owner, IP and
+    ///   MAC addresses, names given to printers, volumes and network connections, names given to devices, Bluetooth
+    ///   addresses, and program installation folders. The names of the omitted items are listed in <c>omitted</c>.</para>
+    ///   <para>Warning: items are removed by a fixed list of names, so what the remaining text (names of installed
+    ///   programs and so on) contains is not known. It is better to show it to the user before sending.</para>
     /// </remarks>
     class function ToJson(AParts: TSysInfoParts = [Low(TSysInfoPart)..High(TSysInfoPart)]; APersonal: Boolean = False): string; static;
   end;

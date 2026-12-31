@@ -1,7 +1,7 @@
 ﻿/// <summary>
-///   사이드 네비게이션 컨트롤. TTreeView 를 대체할 목적의 "현재 위치" 기반 메뉴 네비게이션.
-///   선언적 항목 모델(<see cref="TNavItem"/>)을 D2D 로 렌더하며, 섹션 접기·배지·인라인 검색·
-///   Compact·인텔리전트 스크롤·자체 리사이즈를 옵션 프로퍼티로 제공한다.
+///   Side navigation control. "Current position" based menu navigation meant to replace TTreeView.
+///   Renders a declarative item model (<see cref="TNavItem"/>) with D2D, and offers section folding, badges, inline
+///   search, Compact, intelligent scroll and its own resizing as option properties.
 /// </summary>
 unit Vcl.NavView;
 
@@ -20,7 +20,7 @@ uses
   Vcl.PropertyTypes,
   Vcl.AnimTypes,
   Vcl.Animate,
-  Vcl.AnimEngine,   // TAnimHandle — 스크롤 전환 트랙을 붙잡아 둔다
+  Vcl.AnimEngine,   // TAnimHandle: holds the scroll transition track
   Vcl.Bar,
   Vcl.MenuManager,
   Vcl.Canvas,
@@ -33,7 +33,7 @@ uses
   Vcl.UIAProvider,
   Vcl.Controls,
   Vcl.Color,
-  Vcl.Themes;          { TDensity — Density 의 기본값(cdCompact) }
+  Vcl.Themes;          { TDensity: default value of Density (cdCompact) }
 {$ENDREGION}
 
 resourcestring
@@ -43,34 +43,34 @@ resourcestring
   SNavViewCollapseCaption = '축소';
 
 type
-  /// <summary><see cref="TNavView.LoadFromJSON"/> 이 입력 JSON 이 유효하지 않을 때(예: 최상위가
-  ///   객체가 아님) 던지는 도메인 예외.</summary>
+  /// <summary>Domain exception thrown by <see cref="TNavView.LoadFromJSON"/> when the input JSON is invalid (e.g. the
+  ///   top level is not an object).</summary>
   ENavViewError = class(Exception);
 
-  /// <summary>내비게이션 헤더 배경의 모서리 모양.</summary>
+  /// <summary>Corner shape of the navigation header background.</summary>
   TNavHeaderShape = (
-    nhsSquare,     // 각진 사각
-    nhsRoundTop    // 상단 좌우를 Border.CornerRadius 로 둥글게
+    nhsSquare,     // Square-cornered rectangle
+    nhsRoundTop    // Rounds the top left and right with Border.CornerRadius
   );
 
-  /// <summary>사이드 네비게이션 항목의 종류.</summary>
+  /// <summary>Kind of side navigation item.</summary>
   TNavItemKind = (
-    nikItem,           // 일반 항목(아이콘+라벨+배지, 서브 가능)
-    nikGroupHeader,    // 섹션 헤더(클릭 불가, 접기/펼치기)
-    nikSeparator       // 구분선
+    nikItem,           // Ordinary item (icon + label + badge, may have children)
+    nikGroupHeader,    // Section header (not clickable, collapses/expands)
+    nikSeparator       // Separator
   );
 
-  /// <summary><see cref="TNavItemKind"/> ↔ JSON 문자열("item"/"group"/"separator") 상호 변환 헬퍼.
-  ///   <see cref="TNavView.LoadFromJSON"/> 이 사용한다.</summary>
+  /// <summary>Helper converting between <see cref="TNavItemKind"/> and JSON strings ("item"/"group"/"separator").
+  ///   Used by <see cref="TNavView.LoadFromJSON"/>.</summary>
   TNavItemKindHelper = record helper for TNavItemKind
-    /// <summary>항목 종류를 JSON 문자열("item"/"group"/"separator")로 변환한다.</summary>
+    /// <summary>Converts an item kind to a JSON string ("item"/"group"/"separator").</summary>
     function ToString: string;
-    /// <summary>JSON 문자열을 항목 종류로 변환한다(대소문자 무시). "group"→nikGroupHeader,
-    ///   "separator"→nikSeparator, 그 외(빈 문자열·미매칭 포함)는 기본값 nikItem 을 반환한다.</summary>
+    /// <summary>Converts a JSON string to an item kind (case-insensitive). "group" to nikGroupHeader, "separator" to
+    ///   nikSeparator; anything else (including empty or unmatched) returns the default nikItem.</summary>
     class function FromString(const AStr: string): TNavItemKind; static;
   end;
 
-  /// <summary>사이드 네비게이션 전체 표시 모드(펼침/아이콘만/숨김-flyout).</summary>
+  /// <summary>Display mode of the whole side navigation (expanded / icons only / hidden-flyout).</summary>
   TNavDisplayMode = (
     nvmExpanded,
     nvmCompact,
@@ -78,51 +78,53 @@ type
   );
 
   /// <summary>
-  ///   <see cref="TNavItem"/> 을 코드에서 즉시 리터럴 배열로 구성하기 위한 선언적 값 레코드.
-  ///   <see cref="TNavView.SetItems"/>/<see cref="TNavView.SetFooterItems"/> 에 배열로 전달하면
-  ///   재귀적으로 <see cref="TNavItem"/> 트리(및 <see cref="SubItems"/> 를 통한 1단 서브)로
-  ///   변환된다. <b>주의</b>: 값 레코드를 제로 초기화(예: <c>var LDef: TNavItemDef;</c>)하면
-  ///   <see cref="Enabled"/>/<see cref="Visible"/> 이 모두 False 가 되는 함정이 있다 — 리터럴을
-  ///   직접 채우기보다 <see cref="NavGroup"/>/<see cref="NavItem"/>/<see cref="NavSeparator"/>
-  ///   팩토리 함수를 경유해 생성하는 것을 권장한다(둘 다 True 기본값을 보장한다).
+  ///   Declarative value record for building <see cref="TNavItem"/> directly as a literal array in code.
+  ///   Passed as an array to <see cref="TNavView.SetItems"/>/<see cref="TNavView.SetFooterItems"/>, it is recursively
+  ///   converted into a <see cref="TNavItem"/> tree (and one level of children through <see cref="SubItems"/>).
+  ///   <c>Warning</c>: there is a trap: zero-initializing the value record (e.g. <c>var LDef: TNavItemDef;</c>) makes
+  ///   both <see cref="Enabled"/> and <see cref="Visible"/> False. Rather than filling literals by hand, create it
+  ///   through the factory functions <see cref="NavGroup"/>/<see cref="NavItem"/>/<see cref="NavSeparator"/> (they
+  ///   guarantee True defaults for both).
   /// </summary>
   TNavItemDef = record
-    /// <summary>항목 종류(일반 항목/섹션 헤더/구분선).</summary>
+    /// <summary>Item kind (ordinary item / section header / separator).</summary>
     Kind: TNavItemKind;
-    /// <summary>선택·식별자. <see cref="TNavView.SelectedKey"/> 가 가리키는 값.</summary>
+    /// <summary>Selection and identifier. The value <see cref="TNavView.SelectedKey"/> points to.</summary>
     Key: string;
-    /// <summary>항목 라벨 텍스트.</summary>
+    /// <summary>Item label text.</summary>
     Caption: string;
-    /// <summary>항목 아이콘 이름.</summary>
+    /// <summary>Item icon name.</summary>
     IconName: string;
-    /// <summary>카운트/상태 텍스트(예: 알림 개수). 빈 문자열이면 배지를 표시하지 않는다.</summary>
+    /// <summary>Count/status text (e.g. notification count). An empty string shows no badge.</summary>
     Badge: string;
-    /// <summary>단축키 글(예: <c>Ctrl+F2</c>). 메뉴처럼 줄 오른쪽에 흐리게 보인다 — 키를 거는 것은 아니다.</summary>
+    /// <summary>Shortcut text (e.g. <c>Ctrl+F2</c>). Shown dimmed at the right of the line as in menus: it does not bind
+/// the key.</summary>
     Shortcut: string;
-    /// <summary>항목 활성화 여부. False 면 클릭·선택이 비활성화된다.</summary>
+    /// <summary>Whether the item is enabled. If False, clicking and selection are disabled.</summary>
     Enabled: Boolean;
-    /// <summary>항목 표시 여부.</summary>
+    /// <summary>Whether the item is visible.</summary>
     Visible: Boolean;
-    /// <summary>접힘 상태(기본 False=펼침). <see cref="Kind"/> 가 nikGroupHeader 이면 섹션 접힘을 뜻한다.</summary>
+    /// <summary>Collapsed state (default False = expanded). If <see cref="Kind"/> is nikGroupHeader it means the section
+/// is collapsed.</summary>
     Collapsed: Boolean;
-    /// <summary>서브 항목 정의 목록(inline/flyout 1단). <see cref="TNavView.SetItems"/> 가 재귀
-    ///   변환하여 <see cref="TNavItem.SubItems"/> 를 구성한다.</summary>
+    /// <summary>List of child item definitions (one level inline/flyout). <see cref="TNavView.SetItems"/> converts
+    ///   them recursively to build <see cref="TNavItem.SubItems"/>.</summary>
     SubItems: TArray<TNavItemDef>;
-    /// <summary>사용자 정수 데이터(VCL 관례). <see cref="TNavView.DefToItem"/> 이 그대로
-    ///   <see cref="TNavItem.Tag"/> 로 옮긴다.</summary>
+    /// <summary>User integer data (VCL convention). <see cref="TNavView.DefToItem"/> moves it as is to
+    ///   <see cref="TNavItem.Tag"/>.</summary>
     Tag: Integer;
-    /// <summary>사용자 JSON 데이터(비소유 참조). <see cref="TNavView.DefToItem"/> 이
-    ///   <see cref="TNavItem.UserData"/> 에 대입하면 그 setter 가 Clone 하므로, 여기 담긴
-    ///   원본 객체의 소유·해제 책임은 호출측에 그대로 남는다.</summary>
+    /// <summary>User JSON data (non-owning reference). When <see cref="TNavView.DefToItem"/> assigns it to
+    ///   <see cref="TNavItem.UserData"/>, that setter clones it, so ownership and freeing of the original object held
+    ///   here stay with the caller.</summary>
     UserData: TJsonObject;
   end;
 
   TNavItems = class;
 
   /// <summary>
-  ///   사이드 네비게이션 항목(또는 섹션 헤더/구분선) 하나. 소유는 컨트롤
-  ///   (<see cref="TNavView.Items"/> / <see cref="TNavView.FooterItems"/>)이며, 트리 노드와
-  ///   유사한 수명을 갖는다. <see cref="SubItems"/> 로 inline/flyout 1단 서브메뉴를 구성한다.
+  ///   One side navigation item (or section header/separator). Owned by the control
+  ///   (<see cref="TNavView.Items"/> / <see cref="TNavView.FooterItems"/>), with a lifetime like a tree node.
+  ///   <see cref="SubItems"/> forms a one-level inline/flyout submenu.
   /// </summary>
   TNavItem = class(TCollectionItem)
   private
@@ -155,71 +157,73 @@ type
   protected
     function  GetDisplayName: string; override;
   public
-    /// <summary>기본값(Enabled=True, Visible=True)으로 항목을 생성하고 서브 항목 목록을 초기화한다.</summary>
+    /// <summary>Creates the item with defaults (Enabled=True, Visible=True) and initializes the child list.</summary>
     constructor Create(ACollection: TCollection); override;
-    /// <summary>서브 항목 목록(및 그 항목들)과 <see cref="UserData"/> 복제본을 해제한 뒤 인스턴스를
-    ///   파괴한다.</summary>
+    /// <summary>Frees the child list (and its items) and the <see cref="UserData"/> clone, then destroys the
+    ///   instance.</summary>
     destructor Destroy; override;
 
-    /// <summary>이 항목 아래에 서브 항목을 추가한다(inline/flyout 1단).</summary>
-    /// <param name="AKey">서브 항목의 선택·식별자.</param>
-    /// <param name="ACaption">서브 항목 라벨.</param>
-    /// <param name="AIcon">서브 항목 아이콘 이름(선택, 기본 빈 문자열).</param>
-    /// <returns>추가된 서브 항목.</returns>
+    /// <summary>Adds a child item below this item (one level inline/flyout).</summary>
+    /// <param name="AKey">Selection and identifier of the child item.</param>
+    /// <param name="ACaption">Child item label.</param>
+    /// <param name="AIcon">Child item icon name (optional, default empty string).</param>
+    /// <returns>The added child item.</returns>
     function AddSub(const AKey, ACaption: string; const AIcon: string = ''): TNavItem;
 
-    /// <summary>사용자 JSON 데이터. <b>설정 시 Clone 되어 항목이 독립적으로 소유</b>하며, 항목이
-    ///   해제될 때 함께 해제된다. 읽어온 참조를 외부에서 <c>Free</c> 하지 말 것 — 소유권은 항상
-    ///   이 항목에 있다.</summary>
-    /// <remarks>주의: JSON 객체는 <c>.dfm</c> 에 실을 수 없어 published 로 두지 않는다.</remarks>
+    /// <summary>User JSON data. <c>Cloned when set, so the item owns it independently</c>, and freed with the item. Do not
+    ///   <c>Free</c> the reference read back: ownership is always with this item.</summary>
+    /// <remarks>Warning: a JSON object cannot be put in the form file, so it is not published.</remarks>
     property UserData: TJsonObject read FUserData write SetUserData;
   published
-    /// <summary>카운트/상태 텍스트(예: 알림 개수). 빈 문자열이면 배지를 표시하지 않는다.</summary>
+    /// <summary>Count/status text (e.g. notification count). An empty string shows no badge.</summary>
     property Badge: string read FBadge write SetBadge;
-    /// <summary>단축키 글(예: <c>Ctrl+F2</c>). 메뉴처럼 줄 오른쪽에 흐리게 보인다 — 키를 거는 것은 아니다(키는 명령이 쥔다).</summary>
+    /// <summary>Shortcut text (e.g. <c>Ctrl+F2</c>). Shown dimmed at the right of the line as in menus: it does not bind
+/// the key (the command holds the key).</summary>
     property Shortcut: string read FShortcut write SetShortcut;
-    /// <summary>항목 라벨 텍스트.</summary>
+    /// <summary>Item label text.</summary>
     property Caption: string read FCaption write SetCaption;
-    /// <summary>접힘 상태(기본 False=펼침). <see cref="Kind"/> 가 nikGroupHeader 이면 섹션 접힘,
-    ///   서브 항목을 가진 nikItem 이면 서브 목록 열림/닫힘을 나타낸다.</summary>
+    /// <summary>Collapsed state (default False = expanded). For <see cref="Kind"/> nikGroupHeader, the section is
+    ///   collapsed; for a nikItem with children, whether the child list is open or closed.</summary>
     property Collapsed: Boolean read FCollapsed write SetCollapsed default False;
-    /// <summary>항목 활성화 여부. False 면 클릭·선택이 비활성화된다.</summary>
+    /// <summary>Whether the item is enabled. If False, clicking and selection are disabled.</summary>
     property Enabled: Boolean read FEnabled write SetEnabled default True;
-    /// <summary>항목 아이콘 이름(SVG 레지스트리 키). <see cref="ImageIndex"/> 가 우선한다.</summary>
+    /// <summary>Item icon name (SVG registry key). <see cref="ImageIndex"/> takes precedence.</summary>
     property IconName: string read FIconName write SetIconName;
     /// <summary>
-    ///   <see cref="TNavView.Images"/> 의 아이콘 인덱스. -1(기본)이면 <see cref="IconName"/> 을 쓴다.
+    ///   Icon index in <see cref="TNavView.Images"/>. With -1 (default), <see cref="IconName"/> is used.
     /// </summary>
     property ImageIndex: Integer read FImageIndex write SetImageIndex default -1;
-    /// <summary>선택·식별자. <see cref="TNavView.SelectedKey"/> 가 가리키는 값.</summary>
+    /// <summary>Selection and identifier. The value <see cref="TNavView.SelectedKey"/> points to.</summary>
     property Key: string read FKey write SetKey;
-    /// <summary>항목 종류(일반 항목/섹션 헤더/구분선).</summary>
+    /// <summary>Item kind (ordinary item / section header / separator).</summary>
     property Kind: TNavItemKind read FKind write SetKind default nikItem;
     /// <summary>
-    ///   메뉴 정보 식별자. 비어 있지 않으면 이 항목이 눌릴 때 <c>TMenuManager.Instance.Click(MenuId, 이 항목)</c> 으로
-    ///   <b>메뉴 정보</b>가 처리기로 넘어간다. 메뉴 JSON 의 <c>id</c> 와 같은 값이다(<see cref="Key"/> 는 선택 식별자로 따로 쓴다).
+    ///   Menu information identifier. If not empty, when this item is clicked the <c>menu information</c> is passed to
+    ///   the handler through <c>TMenuManager.Instance.Click(MenuId, this item)</c>. It is the same value as <c>id</c> in
+    ///   the menu JSON (<see cref="Key"/> is used separately as the selection identifier).
     /// </summary>
     property MenuId: string read FMenuId write FMenuId;
-    /// <summary>서브 항목 목록(inline/flyout 1단). 컨트롤이 소유·해제한다.</summary>
+    /// <summary>List of child items (one level inline/flyout). The control owns and frees them.</summary>
     property SubItems: TNavItems read FSubItems write SetSubItems;
-    /// <summary>사용자 정수 데이터(VCL 관례). 컨트롤은 이 값을 해석하지 않으며 호출측이 자유롭게 사용한다.</summary>
+    /// <summary>User integer data (VCL convention). The control does not interpret it and the caller uses it
+/// freely.</summary>
     property Tag: Integer read FTag write FTag default 0;
-    /// <summary>항목 표시 여부.</summary>
+    /// <summary>Whether the item is visible.</summary>
     property Visible: Boolean read FVisible write SetVisible default True;
   end;
 
   /// <summary>
-  ///   <see cref="TNavItem"/> 의 컬렉션. 폼 디자이너에서 항목을 만들고 편집할 수 있습니다.
+  ///   Collection of <see cref="TNavItem"/>. Items can be created and edited in the form designer.
   /// </summary>
   TNavItems = class(TControlOwnedCollection)
   protected
-    { 주의: 항목이 부르는 <c>Changed</c> 를 <b>실제 다시 그리기로 잇는다</b>.
-      이 재정의가 없어서 항목 값을 코드로 바꿔도 <b>화면은 그대로</b>였다 —
-      <c>TCollection.Update</c> 기본 구현이 비어 있기 때문이다. }
+    { Warning: connects the <c>Changed</c> that items call to an actual repaint.
+      Without this override, changing an item value in code left the screen as it was, because the default
+      implementation of <c>TCollection.Update</c> is empty. }
     procedure Update(AItem: TCollectionItem); override;
   public
-    { 주의: TCollection 의 기본 열거자는 TCollectionItem 을 준다 — for-in 을 쓰려면
-      타입이 실린 열거자가 필요하다. }
+    { Warning: the default enumerator of TCollection gives TCollectionItem: to use for-in, an enumerator carrying the type
+      is needed. }
     type
       TEnumerator = record
       private
@@ -228,7 +232,7 @@ type
         function  GetCurrent: TNavItem;
       public
         function  MoveNext: Boolean;
-        /// <summary>현재 항목.</summary>
+        /// <summary>Current item.</summary>
         property Current: TNavItem read GetCurrent;
       end;
   private
@@ -236,45 +240,46 @@ type
     procedure SetItem(AIndex: Integer; AValue: TNavItem);
   public
     constructor Create(AOwner: TPersistent);
-    /// <summary>빈 항목을 추가합니다.</summary>
+    /// <summary>Adds an empty item.</summary>
     function  Add: TNavItem;
-    /// <summary>for-in 순회를 지원합니다.</summary>
+    /// <summary>Supports for-in iteration.</summary>
     function  GetEnumerator: TEnumerator;
-    /// <summary>인덱스로 항목에 접근합니다.</summary>
+    /// <summary>Accesses an item by index.</summary>
     property Items[AIndex: Integer]: TNavItem read GetItem write SetItem; default;
   end;
 
-  /// <summary>항목 관련 이벤트(선택·클릭·그룹/서브 토글)의 공통 시그니처.</summary>
-  /// <param name="ASender">이벤트를 발생시킨 컨트롤(TNavView).</param>
-  /// <param name="AItem">이벤트 대상 항목.</param>
+  /// <summary>Common signature of item events (selection, click, group/child toggle).</summary>
+  /// <param name="ASender">Control that raised the event (TNavView).</param>
+  /// <param name="AItem">Item the event is about.</param>
   TNavItemEvent = procedure(ASender: TObject; AItem: TNavItem) of object;
 
   /// <summary>
-  ///   평면화된 화면 표시 행 하나(항목 참조 + 계산된 위치/높이). <see cref="TNavView.Rebuild"/>
-  ///   가 생성해 <see cref="TNavView.Paint"/> 가 그대로 순회한다.
+  ///   One flattened display row (item reference + computed position/height). <see cref="TNavView.Rebuild"/>
+  ///   creates them and <see cref="TNavView.Paint"/> iterates them as is.
   /// </summary>
   TNavVisualRow = record
-    /// <summary>이 행이 표시하는 항목(그룹 헤더·구분선·일반 항목 모두 가능). 소유는 컨트롤(Items/FooterItems).</summary>
+    /// <summary>Item this row shows (group header, separator or ordinary item). Owned by the control
+/// (Items/FooterItems).</summary>
     Item: TNavItem;
-    /// <summary>콘텐츠 좌표계에서 행 상단 Y(스크롤 오프셋 미반영, 현재 PPI 기준 device px).</summary>
+    /// <summary>Row top Y in content coordinates (scroll offset not applied, device px at the current PPI).</summary>
     Y: Integer;
-    /// <summary>행 높이(현재 PPI 기준 device px). 항목/그룹 헤더/구분선마다 다르다.</summary>
+    /// <summary>Row height (device px at the current PPI). Differs for items, group headers and separators.</summary>
     H: Integer;
-    /// <summary>들여쓰기 깊이(0=최상위, 1=서브 항목). 애니(<see cref="TNavView.ComputeAnimBlock"/>)와
-    ///   UIA(ParentId)가 이 값에 의존하므로 렌더 들여쓰기 조정 목적으로 바꾸지 않는다 — 렌더 들여쓰기는
-    ///   <see cref="Indent"/> 를 사용한다.</summary>
+    /// <summary>Indentation depth (0=top, 1=child item). The animation (<see cref="TNavView.ComputeAnimBlock"/>) and
+    ///   UIA (ParentId) depend on this value, so do not change it to adjust render indentation: use
+    ///   <see cref="Indent"/> for render indentation.</summary>
     Depth: Integer;
-    /// <summary>렌더 전용 들여쓰기 레벨. 그룹 헤더=0, 섹션(그룹 헤더 다음~다음 그룹 헤더 전) 안의
-    ///   최상위 항목/구분선=1(그 서브 항목=2), 섹션 밖 최상위 항목=<see cref="Depth"/> 그대로(그
-    ///   서브 항목=1). <see cref="TNavView.PaintItemRow"/> 가 아이콘·텍스트·토글 X 좌표 계산에
-    ///   <see cref="Depth"/> 대신 이 값을 사용한다.</summary>
+    /// <summary>Render-only indentation level. Group header=0; top items/separators inside a section (from after a group
+    ///   header to before the next one)=1 (their children=2); top items outside sections=<see cref="Depth"/> as is
+    ///   (their children=1). <see cref="TNavView.PaintItemRow"/> uses this value instead of <see cref="Depth"/> to
+    ///   compute the X coordinates of icon, text and toggle.</summary>
     Indent: Integer;
   end;
 
   /// <summary>
-  ///   내비게이션 헤더(햄버거 버튼 + 인라인 검색창)의 스타일을 묶는 그룹 프로퍼티
-  ///   (TProperty 파생). TContentPanel 의 Title/Footer/Description 과 같은 패턴으로,
-  ///   Object Inspector 에서 Header.BgColor / Header.Height / ... 로 그룹핑된다.
+  ///   Group property bundling the style of the navigation header (hamburger button + inline search box)
+  ///   (derived from TProperty). Same pattern as Title/Footer/Description of TContentPanel, grouped in the Object
+  ///   Inspector as Header.BgColor / Header.Height / ...
   /// </summary>
   TNavHeader = class(TProperty)
   strict private
@@ -299,56 +304,56 @@ type
     constructor Create(AOwner: TPersistent = nil); reintroduce;
     procedure Assign(ASource: TPersistent); override;
   published
-    /// <summary>헤더 배경색. clNone 이면 Theme('nav.bg') 폴백.</summary>
+    /// <summary>Header background color. With clNone, falls back to Theme('nav.bg').</summary>
     property BgColor: TColor read FBgColor write SetBgColor default clNone;
-    /// <summary>헤더 하단 구분선 색. clNone 이면 Theme('border.subtle') 폴백.</summary>
+    /// <summary>Color of the separator at the header bottom. With clNone, falls back to Theme('border.subtle').</summary>
     property DividerColor: TColor read FDividerColor write SetDividerColor default clNone;
-    /// <summary>헤더 높이(96DPI 논리값). 0 이면 기본값(NAV_HEADER_HEIGHT) 사용. 기본 0.</summary>
+    /// <summary>Header height (logical value at 96DPI). 0 uses the default (NAV_HEADER_HEIGHT). Default 0.</summary>
     property Height: Integer read FHeight write SetHeight default 0;
-    /// <summary>햄버거 아이콘 색. clNone 이면 Theme('nav.item.fg') 폴백.</summary>
+    /// <summary>Hamburger icon color. With clNone, falls back to Theme('nav.item.fg').</summary>
     property IconColor: TColor read FIconColor write SetIconColor default clNone;
-    /// <summary>햄버거 버튼에 사용할 SVG 아이콘 이름. 빈 문자열이면 'menu'.</summary>
+    /// <summary>SVG icon name for the hamburger button. An empty string means 'menu'.</summary>
     property IconName: string read FIconName write SetIconName;
-    /// <summary>헤더 배경 모서리 모양. nhsRoundTop 이면 상단 좌우를 Border.CornerRadius 로
-    ///   둥글게 채운다(리뷰 215: 헤더는 기본으로 좌우 모서리가 둥근 스타일). 기본 nhsRoundTop.</summary>
+    /// <summary>Header background corner shape. With nhsRoundTop the top left and right are filled rounded with
+    ///   Border.CornerRadius. Default nhsRoundTop.</summary>
     property Shape: TNavHeaderShape read FShape write SetShape default nhsRoundTop;
-    /// <summary>헤더 하단 구분선 표시 여부. 기본 True.</summary>
+    /// <summary>Whether to show the separator at the header bottom. Default True.</summary>
     property ShowDivider: Boolean read FShowDivider write SetShowDivider default True;
-    /// <summary>좌측 햄버거(Compact 토글) 버튼 표시 여부. 기본 True.</summary>
+    /// <summary>Whether to show the left hamburger (Compact toggle) button. Default True.</summary>
     property ShowHamburger: Boolean read FShowHamburger write SetShowHamburger default True;
   end;
 
   /// <summary>
-  ///   사이드 네비게이션 컨트롤. TScrollControl 을 상속해 스크롤·테마·D2D 캔버스·UIA 뼈대를
-  ///   그대로 획득한다. TTreeView 의 "노드 선택"과 달리 "현재 위치"(SelectedKey) 를 유지하는
-  ///   네비게이션 시맨틱을 갖는다.
+  ///   Side navigation control. Inherits TScrollControl and gets the scroll, theme, D2D canvas and UIA skeleton as is.
+  ///   Unlike TTreeView's "node selection", it has navigation semantics that keep the "current position"
+  ///   (SelectedKey).
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
   TNavView = class(TScrollControl, IAccessibleControl, IViewTarget)
   private
-    FActiveFlyoutPopup: TObject;  // 현재 열린 서브 flyout 팝업(TPopupControl). nil=닫힘. TObject 로
-                                   // 보관하는 이유는 Vcl.PopupControl 이 implementation uses 에만 있기
-                                   // 때문(interface 최소화) — 사용 시점에 캐스팅한다.
-    FAnimateCollapse: Boolean;      // 그룹/서브 토글 시 reveal 애니메이션 사용 여부(기본 True)
-    FImagesLink: TImageListLink;  // Images 프로퍼티의 수명·통지 관리(다른 SC 컨트롤과 동일 패턴)
-    FAnimBlockH: Integer;           // 애니 대상 자식 블록의 전체 높이(콘텐츠 좌표, device px)
-    FAnimBlockTop: Integer;         // 애니 대상 자식 블록의 시작 Y(콘텐츠 좌표, device px)
-    FAnimExpandedContentH: Integer; // 애니 시작 시점의 "확장" 콘텐츠 전체 높이(콘텐츠 높이 트윈 기준값)
-    FAnimExpanding: Boolean;        // True=펼침(progress 0→1), False=접힘(progress 1→0)
-    FAnimIsGroupHeader: Boolean;    // 애니 대상이 그룹 헤더인지(True 면 OnDone 에서 DoGroupToggle 발생)
-    FAnimItem: TNavItem;          // 현재 애니메이션 중인 항목(비소유 참조). nil=애니 없음
-    FAnimProgress: Single;          // 자식 블록 reveal 진행률(0=완전 접힘, 1=완전 펼침)
+    FActiveFlyoutPopup: TObject;  // The child flyout popup (TPopupControl) open now. nil=closed. Kept as TObject
+                                   // because Vcl.PopupControl is only in the implementation uses
+                                   // (to keep the interface small); cast at the point of use.
+    FAnimateCollapse: Boolean;      // Whether to use the reveal animation when toggling a group/child (default True)
+    FImagesLink: TImageListLink;  // Lifetime and notification management of the Images property (same pattern as other SC controls)
+    FAnimBlockH: Integer;           // Whole height of the child block being animated (content coordinates, device px)
+    FAnimBlockTop: Integer;         // Start Y of the child block being animated (content coordinates, device px)
+    FAnimExpandedContentH: Integer; // "Expanded" whole content height at animation start (base of the content height tween)
+    FAnimExpanding: Boolean;        // True=expanding (progress 0→1), False=collapsing (progress 1→0)
+    FAnimIsGroupHeader: Boolean;    // Whether the animation target is a group header (if True, DoGroupToggle is raised in OnDone)
+    FAnimItem: TNavItem;          // Item being animated now (non-owning reference). nil=no animation
+    FAnimProgress: Single;          // Child block reveal progress (0=fully collapsed, 1=fully expanded)
     FCompactWidth: Integer;
     FIndent: Integer;
     FItemInset: Integer;
     FItemRadius: Integer;
-    FContextMenu: TPopupMenu;  // 우클릭 컨텍스트 메뉴(지연 생성, Owner=Self 로 자동 해제)
+    FContextMenu: TPopupMenu;  // Right-click context menu (created lazily, freed automatically with Owner=Self)
     FDisplayMode: TNavDisplayMode;
-    FFlyoutAliveFlag: PBoolean;   // ShowSubFlyout 모달 루프 중 본체 파괴 감지용 스택 생존 플래그(nil=루프 밖)
-    FFooterHeight: Integer;       // 하단 고정 Footer 스트립 전체 높이(device px, FVisualFooter 행 높이 합). Rebuild 가 계산
-    FFooterHoverIndex: Integer;   // FVisualFooter 상의 현재 호버 행 인덱스(-1=없음). 본문 FHoverIndex 와 별개
+    FFlyoutAliveFlag: PBoolean;   // Stack survival flag to detect destruction of self during the ShowSubFlyout modal loop (nil=outside the loop)
+    FFooterHeight: Integer;       // Whole height of the fixed bottom Footer strip (device px, sum of FVisualFooter row heights). Computed by Rebuild
+    FFooterHoverIndex: Integer;   // Current hover row index in FVisualFooter (-1=none). Separate from the body's FHoverIndex
     FFooterItems: TNavItems;
-    FHeader: TNavHeader;        // 헤더 스타일 그룹 프로퍼티(배경/구분선/아이콘/모서리/높이)
+    FHeader: TNavHeader;        // Header style group property (background/separator/icon/corner/height)
     FHeaderHeight: Integer;
     FHoverIndex: Integer;
     FItems: TNavItems;
@@ -363,7 +368,7 @@ type
     FScrollFrom: Integer;
     FScrollTo: Integer;
     FScrollHoldTimerId: NativeUInt;
-    FSearchBox: TSearchBox;      // 헤더 인라인 검색 자식 컨트롤(핸들 생성 후 DoAfterCreateWnd 가 생성)
+    FSearchBox: TSearchBox;      // Header inline search child control (created by DoAfterCreateWnd after the handle is created)
     FSearchMinChars: Integer;
     FSearchText: string;
     FSelectedKey: string;
@@ -373,8 +378,8 @@ type
     FShowScrollUpArrow: Boolean;
     FShowSearch: Boolean;
     FVisual: TList<TNavVisualRow>;
-    FKeyIndex: Integer;   // 키보드 포커스가 있는 FVisual 행(-1 = 없음)
-    FVisualFooter: TList<TNavVisualRow>;  // 하단 고정 Footer 스트립 표시 행(스크롤 콘텐츠와 분리). Y 는 스트립 로컬 좌표(스트립 상단=0)
+    FKeyIndex: Integer;   // FVisual row that has keyboard focus (-1 = none)
+    FVisualFooter: TList<TNavVisualRow>;  // Rows of the fixed bottom Footer strip (separate from scroll content). Y is strip-local (strip top=0)
 
     FOnDisplayModeChange: TNotifyEvent;
     FOnGroupToggle: TNavItemEvent;
@@ -382,92 +387,93 @@ type
     FOnItemSelected: TNavItemEvent;
     FOnWidthChanged: TNotifyEvent;
 
-    /// <summary>reveal 애니메이션을 실제로 재생할 수 있는 상태인지 — <see cref="AnimateCollapse"/>=True
-    ///   이고 핸들이 할당됐고 DFM 스트리밍(csLoading) 중이 아니어야 한다. False 면 즉시(현행) 전환한다.</summary>
+    /// <summary>Whether the reveal animation can actually play: <see cref="AnimateCollapse"/>=True, the handle
+    ///   allocated and not in DFM streaming (csLoading). If False, switches immediately.</summary>
     function  CanAnimateCollapse: Boolean;
     procedure CMCancelMode(var AMsg: TMessage); message CM_CANCELMODE;
     procedure CMMouseLeave(var AMsg: TMessage); message CM_MOUSELEAVE;
-    /// <summary>활성 검색 필터(<see cref="FSearchText"/>)를 해제한다 — 검색 UI 가 더 이상 표시되지
-    ///   않는 상태로 전환될 때(<see cref="SetDisplayMode"/> 의 Compact 진입, <see cref="SetShowSearch"/>
-    ///   가 False 로, <see cref="SetShowHeader"/> 가 False 로 바뀔 때) 공통으로 호출해 필터가 걸린 채
-    ///   해제 수단(검색창)만 사라지는 상태를 막는다. <see cref="FSearchText"/> 가 이미 빈 문자열이면
-    ///   불필요한 <see cref="Rebuild"/> 를 피하기 위해 아무 동작도 하지 않는다.</summary>
+    /// <summary>Releases the active search filter (<see cref="FSearchText"/>): called in common when the search UI stops
+    ///   being shown (entering Compact in <see cref="SetDisplayMode"/>, <see cref="SetShowSearch"/> to False,
+    ///   <see cref="SetShowHeader"/> to False) to prevent a state where the filter stays on while only the means to
+    ///   release it (the search box) disappears. If <see cref="FSearchText"/> is already empty, does nothing to avoid
+    ///   an unnecessary <see cref="Rebuild"/>.</summary>
     procedure ClearSearchFilter;
-    /// <summary>토글 대상 항목(<see cref="FVisual"/>[AIndex])의 블록 높이와 시작 Y 를 계산한다.
-    ///   Kind 로 분기한다 — nikGroupHeader 는 그 섹션에 속한 행들(다음 nikGroupHeader 또는 리스트
-    ///   끝 전까지 — Footer 는 더 이상 <see cref="FVisual"/> 에 섞이지 않으므로 별도 경계 처리가
-    ///   필요 없다), 그 외(서브 보유 nikItem)는 더 깊은 Depth 자식 행들의 연속 구간. 헤더와 그
-    ///   섹션 항목이 모두 Depth 0 이라 Depth 비교만으로는 그룹 헤더 블록을 구분할 수 없다.
-    ///   <see cref="FVisual"/> 이 이미 자식을 포함한(확장) 상태일 때 호출해야 한다.</summary>
-    /// <param name="AIndex"><see cref="FVisual"/> 상의 토글 대상 항목 행 인덱스.</param>
-    /// <param name="ABlockTop">블록 시작 Y(콘텐츠 좌표, device px).</param>
-    /// <param name="ABlockH">블록 전체 높이(device px). 대상 행이 없으면(모두 비표시 등) 0.</param>
+    /// <summary>Computes the block height and start Y of the toggle target item (<see cref="FVisual"/>[AIndex]).
+    ///   Branches by Kind: for nikGroupHeader, the rows belonging to that section (up to the next nikGroupHeader or
+    ///   the end of the list: Footer is no longer mixed into <see cref="FVisual"/>, so no separate boundary handling
+    ///   is needed); otherwise (nikItem with children), the run of child rows of greater Depth. The header and its
+    ///   section items are all at Depth 0, so Depth comparison alone cannot distinguish a group header block.
+    ///   Call it while <see cref="FVisual"/> is already in the (expanded) state including children.</summary>
+    /// <param name="AIndex">Row index of the toggle target item in <see cref="FVisual"/>.</param>
+    /// <param name="ABlockTop">Block start Y (content coordinates, device px).</param>
+    /// <param name="ABlockH">Whole block height (device px). 0 if there are no target rows (all hidden etc.).</param>
     procedure ComputeAnimBlock(AIndex: Integer; out ABlockTop, ABlockH: Integer);
-    /// <summary><see cref="TNavItemDef"/> 하나(및 <see cref="TNavItemDef.SubItems"/> 를 재귀
-    ///   변환한 서브 항목들)를 새 <see cref="TNavItem"/> 인스턴스로 만든다. 소유권은 호출자로
-    ///   넘어간다(반환된 인스턴스를 목록에 Add 하지 않으면 호출자가 직접 해제해야 한다).</summary>
-    /// <param name="ADef">변환할 항목 정의.</param>
-    /// <returns>변환된 항목(서브 항목까지 채워진 상태). Kind/Key/Caption/IconName/Badge/Enabled/
-    ///   Visible/Collapsed 를 모두 이관한다.</returns>
+    /// <summary>Makes one <see cref="TNavItemDef"/> (and child items converted recursively from
+    ///   <see cref="TNavItemDef.SubItems"/>) into a new <see cref="TNavItem"/> instance. Ownership passes to the
+    ///   caller (if the returned instance is not added to a list, the caller must free it).</summary>
+    /// <param name="ADef">Item definition to convert.</param>
+    /// <returns>Converted item (with children filled). Kind/Key/Caption/IconName/Badge/Enabled/
+    ///   Visible/Collapsed are all carried over.</returns>
     function  DefToItem(const ADef: TNavItemDef; ATarget: TNavItems): TNavItem;
     procedure SetFooterItemsColl(AValue: TNavItems);
     function  IsItemsStored: Boolean;
     function  IsFooterItemsStored: Boolean;
     procedure SetItemsColl(AValue: TNavItems);
-    /// <summary>헤더 인라인 검색 자식(<see cref="FSearchBox"/>)의 <c>OnSearchKeyDown</c> 콜백 —
-    ///   Enter 키에서 필터가 활성 중이면 첫 번째 매칭 리프 항목을 선택 처리한다(기존 pseudo-input
-    ///   KeyDown 의 VK_RETURN 동작과 동일한 사용자 경험을 유지하기 위한 배선).</summary>
-    /// <param name="ASender">이벤트를 발생시킨 <see cref="FSearchBox"/>.</param>
-    /// <param name="AKey">가상 키 코드(Enter 처리 후 0으로 지운다).</param>
-    /// <param name="AShift">함께 눌린 shift 상태(사용하지 않음).</param>
+    /// <summary><c>OnSearchKeyDown</c> callback of the header inline search child (<see cref="FSearchBox"/>): on Enter
+    ///   while a filter is active, selects the first matching leaf item (wiring to keep the same user experience as
+    ///   VK_RETURN in KeyDown).</summary>
+    /// <param name="ASender"><see cref="FSearchBox"/> that raised the event.</param>
+    /// <param name="AKey">Virtual key code (cleared to 0 after handling Enter).</param>
+    /// <param name="AShift">Shift state pressed together (not used).</param>
     procedure DoSearchBoxKeyDown(ASender: TObject; var AKey: Word; AShift: TShiftState);
-    /// <summary>헤더 인라인 검색 자식(<see cref="FSearchBox"/>)의 <c>OnTextChanged</c> 콜백 —
-    ///   <see cref="FSearchText"/> 캐시를 갱신하고 <see cref="Rebuild"/> 로 필터를 다시 적용한다.</summary>
-    /// <param name="AText">사용자가 입력해 디바운스된 검색 텍스트.</param>
+    /// <summary><c>OnTextChanged</c> callback of the header inline search child (<see cref="FSearchBox"/>): updates the
+    ///   <see cref="FSearchText"/> cache and applies the filter again with <see cref="Rebuild"/>.</summary>
+    /// <param name="AText">Debounced search text typed by the user.</param>
     procedure DoSearchTextChanged(const AText: string);
-    ///   없을 수 있어 첫 토글(<see cref="CanAnimateCollapse"/> 확인 이후) 시점에 지연 생성한다.</summary>
-    /// <summary>Key 로 <see cref="FItems"/> 트리(각 항목의 <see cref="TNavItem.SubItems"/> 까지
-    ///   재귀적으로)를 순회해 일치하는 항목을 찾는다. 컨텍스트 메뉴가 현재 선택 노드
-    ///   (<see cref="FSelectedKey"/>)를 항목으로 역매핑할 때 사용한다.</summary>
-    /// <param name="AList">순회할 항목 목록(최초 호출은 <see cref="FItems"/>, 재귀 호출은 그 SubItems).</param>
-    /// <param name="AKey">찾을 Key.</param>
-    /// <returns>일치하는 항목. <paramref name="AKey"/> 가 빈 문자열이거나 찾지 못하면 nil.</returns>
+    ///   may be absent, so it is created lazily at the first toggle (after checking
+    ///   <see cref="CanAnimateCollapse"/>).</summary>
+    /// <summary>Walks the <see cref="FItems"/> tree by Key (recursively including each item's
+    ///   <see cref="TNavItem.SubItems"/>) and finds the matching item. Used when the context menu maps the current
+    ///   selection node (<see cref="FSelectedKey"/>) back to an item.</summary>
+    /// <param name="AList">Item list to walk (the first call <see cref="FItems"/>, recursive calls its
+    /// SubItems).</param>
+    /// <param name="AKey">Key to find.</param>
+    /// <returns>Matching item. nil if <paramref name="AKey"/> is empty or not found.</returns>
     function  FindItemByKey(AList: TNavItems; const AKey: string): TNavItem;
-    /// <summary>UIA 요소 Id(<see cref="UIAElements"/> 가 부여한 값)를 항목으로 역매핑한다. Id 공간은
-    ///   0..<see cref="FVisual"/>.Count-1 이 본문, 그 다음이 <see cref="FVisualFooter"/> 순서다
-    ///   (Footer 가 <see cref="FVisual"/> 에서 분리된 뒤에도 UIA Id 연속성을 유지하기 위함).</summary>
-    /// <param name="AId">UIA 요소 Id.</param>
-    /// <returns>해당 Id 의 항목. 범위를 벗어나면 nil.</returns>
+    /// <summary>Maps a UIA element Id (the value assigned by <see cref="UIAElements"/>) back to an item. The Id space is
+    ///   0..<see cref="FVisual"/>.Count-1 for the body, followed by <see cref="FVisualFooter"/> order
+    ///   (to keep UIA Id continuity after Footer was separated from <see cref="FVisual"/>).</summary>
+    /// <param name="AId">UIA element Id.</param>
+    /// <returns>Item of that Id. nil if out of range.</returns>
     function  ItemForUIAId(const AId: Integer): TNavItem;
-    /// <summary><see cref="LoadFromJSON"/> 이 파싱한 JSON 배열(각 원소는 항목 객체)을 재귀적으로
-    ///   <see cref="TNavItem"/> 목록으로 변환해 <paramref name="ATarget"/> 에 추가한다. 각 원소의
-    ///   <c>items</c> 배열이 있으면 재귀 호출로 <see cref="TNavItem.SubItems"/> 까지 채운다.</summary>
-    /// <param name="AArr">변환할 JSON 배열(각 원소는 <c>TJsonObject</c>).</param>
-    /// <param name="ATarget">변환된 항목을 추가할 대상 목록(<see cref="FItems"/>/
-    ///   <see cref="FFooterItems"/> 또는 재귀 호출 시 부모 항목의 <see cref="TNavItem.SubItems"/>).</param>
+    /// <summary>Recursively converts the JSON array parsed by <see cref="LoadFromJSON"/> (each element an item object)
+    ///   into a <see cref="TNavItem"/> list and adds it to <paramref name="ATarget"/>. If an element has an
+    ///   <c>items</c> array, fills <see cref="TNavItem.SubItems"/> by recursive call.</summary>
+    /// <param name="AArr">JSON array to convert (each element a <c>TJsonObject</c>).</param>
+    /// <param name="ATarget">Target list to add converted items to (<see cref="FItems"/>/
+    ///   <see cref="FFooterItems"/>, or the parent item's <see cref="TNavItem.SubItems"/> on recursive calls).</param>
     procedure JsonToItems(AArr: TJsonArray; ATarget: TNavItems);
-    /// <summary>화살표 호버 연속 스크롤 타이머가 활성 중이면 정지하고 타이머 ID 를 0 으로 되돌린다.</summary>
+    /// <summary>If the continuous arrow-hover scroll timer is active, stops it and resets the timer ID to 0.</summary>
     procedure KillScrollHoldTimer;
-    /// <summary>헤더 인라인 검색 자식(<see cref="FSearchBox"/>)의 표시 여부·위치를 현재 헤더 상태
-    ///   (<see cref="ShowSearch"/>/<see cref="ShowHeader"/>/<see cref="DisplayMode"/>)에 맞춰 갱신한다.
-    ///   헤더 레이아웃에 영향을 주는 모든 경로(Resize/ChangeScale/SetShowSearch/DisplayMode 변경 등)
-    ///   끝에서 호출해야 한다. <see cref="FSearchBox"/> 가 아직 생성되지 않았으면(핸들 이전) 아무 동작도
-    ///   하지 않는다.</summary>
+    /// <summary>Updates the visibility and position of the header inline search child (<see cref="FSearchBox"/>) to the
+    ///   current header state (<see cref="ShowSearch"/>/<see cref="ShowHeader"/>/<see cref="DisplayMode"/>).
+    ///   Must be called at the end of every path affecting header layout (Resize/ChangeScale/SetShowSearch/DisplayMode
+    ///   change etc.). Does nothing if <see cref="FSearchBox"/> is not yet created (before the handle).</summary>
     procedure LayoutSearchBox;
-    /// <summary><see cref="LoadFromJSON"/> 오버로드들이 공유하는 공통 로직 — 이미 파싱된 최상위 JSON
-    ///   객체를 읽어 상단 목록(<see cref="FItems"/>)과 하단 목록(<see cref="FFooterItems"/>)을 통째로
-    ///   교체한다. <paramref name="ADoc"/> 의 수명은 관리하지 않는다(호출자 소유 — 이 메서드는 Free
-    ///   하지 않는다). 파싱은 임시 목록에서 이루어지며, 성공한 경우에만 기존 목록을 원자적으로
-    ///   교체하고 <see cref="Rebuild"/> 를 호출한다 — 파싱 도중 예외가 발생하면 기존 목록은 그대로
-    ///   유지된다(부분 갱신 없음).</summary>
-    /// <param name="ADoc">이미 파싱된 최상위 JSON 객체. nil 이면 아무 동작도 하지 않는다.</param>
+    /// <summary>Common logic shared by the <see cref="LoadFromJSON"/> overloads: reads an already parsed top-level JSON
+    ///   object and replaces the top list (<see cref="FItems"/>) and bottom list (<see cref="FFooterItems"/>)
+    ///   wholesale. Does not manage the lifetime of <paramref name="ADoc"/> (owned by the caller; this method does not
+    ///   Free it). Parsing happens into temporary lists; only on success are the existing lists replaced atomically and
+    ///   <see cref="Rebuild"/> called: if an exception occurs while parsing, the existing lists stay as they are (no
+    ///   partial update).</summary>
+    /// <param name="ADoc">Already parsed top-level JSON object. Does nothing if nil.</param>
     procedure LoadFromJsonObject(const ADoc: TJsonObject);
-    /// <summary><paramref name="AList"/>(및 각 항목의 <see cref="TNavItem.SubItems"/>)를 재귀적으로
-    ///   순회하며 그룹 헤더와 SubItems 를 가진 항목의 <see cref="TNavItem.Collapsed"/> 를
-    ///   <paramref name="ACollapsed"/> 로 일괄 설정한다. <see cref="ExpandAll"/>/<see cref="CollapseAll"/>
-    ///   이 공유하는 내부 헬퍼 — Rebuild 는 호출자가 한 번만 수행한다(재귀 도중 반복 호출 방지).</summary>
-    /// <param name="AList">순회할 항목 목록.</param>
-    /// <param name="ACollapsed">설정할 접힘 상태.</param>
+    /// <summary>Walks <paramref name="AList"/> (and each item's <see cref="TNavItem.SubItems"/>) recursively and sets
+    ///   <see cref="TNavItem.Collapsed"/> of group headers and items with SubItems to
+    ///   <paramref name="ACollapsed"/>. Internal helper shared by <see cref="ExpandAll"/>/<see cref="CollapseAll"/>:
+    ///   the caller does Rebuild only once (avoids repeated calls during recursion).</summary>
+    /// <param name="AList">Item list to walk.</param>
+    /// <param name="ACollapsed">Collapsed state to set.</param>
     procedure SetAllCollapsed(AList: TNavItems; ACollapsed: Boolean);
     procedure SetAnimateCollapse(const AValue: Boolean);
     procedure SetCompactWidth(const AValue: Integer);
@@ -482,346 +488,357 @@ type
     procedure SetSearchText(const AValue: string);
     procedure SetSelectedKey(const AValue: string);
     procedure SetShowAccentBar(const AValue: Boolean);
-    /// <summary>Header 그룹 프로퍼티 변경 콜백 — 색 변경은 재도색, 높이 변경은 레이아웃까지 갱신.</summary>
+    /// <summary>Header group property change callback: a color change repaints, a height change updates the layout
+/// too.</summary>
     procedure HeaderChanged(ASender: TObject);
     procedure SetHeader(const AValue: TNavHeader);
     procedure SetShowHeader(const AValue: Boolean);
     procedure SetShowSearch(const AValue: Boolean);
-    /// <summary>우클릭 컨텍스트 메뉴(<see cref="TPopupMenu"/> 재사용, <see cref="FContextMenu"/> 로
-    ///   보유·재구성)를 현재 선택 노드(<see cref="FSelectedKey"/>) 기준으로 구성해 화면 좌표
-    ///   (<paramref name="AX"/>, <paramref name="AY"/> 는 클라이언트 좌표 — 내부에서
-    ///   <c>ClientToScreen</c> 으로 변환)에 띄운다. 선택 노드가 접기 가능(그룹 헤더이거나 SubItems
-    ///   를 가진 항목)하면 그 상태에 맞는 "접기"/"펼치기" 항목(<see cref="ToggleItemCollapse"/> 로
-    ///   토글) + 구분선을 먼저 넣고, 항상 "모두 접기"/"모두 펼치기"(<see cref="CollapseAll"/>/
-    ///   <see cref="ExpandAll"/>) 를 추가한다.</summary>
-    /// <param name="AX">우클릭 클라이언트 X 좌표.</param>
-    /// <param name="AY">우클릭 클라이언트 Y 좌표.</param>
+    /// <summary>Builds the right-click context menu (reuses <see cref="TPopupMenu"/>, held as
+    ///   <see cref="FContextMenu"/> and rebuilt) around the current selection node (<see cref="FSelectedKey"/>) and
+    ///   shows it at screen coordinates (<paramref name="AX"/>, <paramref name="AY"/> are client coordinates,
+    ///   converted internally with <c>ClientToScreen</c>). If the selected node can collapse (a group header or an item
+    ///   with SubItems), first adds a "접기"/"펼치기" item matching its state (toggled with
+    ///   <see cref="ToggleItemCollapse"/>) + a separator, and always adds "모두 접기"/"모두 펼치기"
+    ///   (<see cref="CollapseAll"/>/<see cref="ExpandAll"/>).</summary>
+    /// <param name="AX">Right-click client X coordinate.</param>
+    /// <param name="AY">Right-click client Y coordinate.</param>
     procedure ShowContextMenu(AX, AY: Integer);
-    /// <summary><see cref="ToggleItemCollapse"/> 가 준비한 자식 블록(<see cref="FAnimBlockTop"/>/
-    ///   <see cref="FAnimBlockH"/>)을 대상으로 reveal 애니메이션을 시작한다. 자식 블록 높이가 0이면
-    ///   (모두 비표시 등) 애니메이션 없이 즉시 확정한다. 진행 중이던 애니가 있으면 먼저 안전하게
-    ///   정지(콜백 없음)한 뒤 새로 시작한다(점프는 감수).</summary>
-    /// <param name="AItem">애니메이션 대상 항목.</param>
-    /// <param name="AIndex"><see cref="FVisual"/> 상의 <paramref name="AItem"/> 행 인덱스.</param>
-    /// <param name="AExpanding">True=펼침(progress 0→1), False=접힘(progress 1→0).</param>
-    /// <param name="AIsGroupHeader">True 면 접힘 완료 시 <see cref="DoGroupToggle"/> 를 발생시킨다.</param>
+    /// <summary>Starts the reveal animation on the child block (<see cref="FAnimBlockTop"/>/
+    ///   <see cref="FAnimBlockH"/>) prepared by <see cref="ToggleItemCollapse"/>. If the child block height is 0
+    ///   (all hidden etc.), settles at once without animation. A running animation is safely stopped first (no
+    ///   callback) and then a new one starts (accepting the jump).</summary>
+    /// <param name="AItem">Animation target item.</param>
+    /// <param name="AIndex">Row index of <paramref name="AItem"/> in <see cref="FVisual"/>.</param>
+    /// <param name="AExpanding">True=expanding (progress 0→1), False=collapsing (progress 1→0).</param>
+    /// <param name="AIsGroupHeader">If True, raises <see cref="DoGroupToggle"/> when collapsing completes.</param>
     procedure StartCollapseAnim(AItem: TNavItem; AIndex: Integer; AExpanding, AIsGroupHeader: Boolean);
-    /// <summary>스크롤 화살표 클릭으로 시작하는 스무스 스크롤 애니메이션을 목표 위치로 시작한다.
-    ///   진행 중이던 호버 연속 스크롤 타이머는 정지시킨다.</summary>
-    /// <param name="ATargetTop">목표 <see cref="TScrollControl.ScrollTop"/>(범위를 벗어나면 클램프).</param>
+    /// <summary>Starts the smooth scroll animation started by a scroll arrow click toward the target position. Stops a
+    ///   running continuous hover scroll timer.</summary>
+    /// <param name="ATargetTop">Target <see cref="TScrollControl.ScrollTop"/> (clamped if out of range).</param>
     procedure StartScrollAnim(ATargetTop: Integer);
-    /// <summary>화살표 호버 연속 스크롤 타이머를 시작한다(이미 같은 방향으로 동작 중이면 무시).</summary>
-    /// <param name="ATimerId">방향을 나타내는 타이머 ID(<c>NAV_TIMER_HOLD_UP</c>/<c>NAV_TIMER_HOLD_DOWN</c>).</param>
+    /// <summary>Starts the continuous arrow-hover scroll timer (ignored if already running in the same
+/// direction).</summary>
+    /// <param name="ATimerId">Timer ID indicating the direction (<c>NAV_TIMER_HOLD_UP</c>/<c>NAV_TIMER_HOLD_DOWN</c>).</param>
     procedure StartScrollHold(ATimerId: NativeUInt);
-    /// <summary>그룹헤더/서브 보유 항목의 접힘 상태를 토글한다. <see cref="CanAnimateCollapse"/> 이면
-    ///   자식 블록 reveal 애니메이션(<see cref="StartCollapseAnim"/>)으로, 아니면 즉시 Rebuild 로
-    ///   전환한다. 펼침은 <see cref="TNavItem.Collapsed"/> 를 즉시 False 로 반영(+그룹헤더면
-    ///   <see cref="DoGroupToggle"/> 즉시 발생), 접힘은 애니 완료(OnDone) 시점에 True 로 확정한다.</summary>
-    /// <param name="AItem">토글할 항목(그룹 헤더 또는 서브 보유 nikItem).</param>
-    /// <param name="AIndex"><see cref="FVisual"/> 상의 <paramref name="AItem"/> 행 인덱스(호출 시점
-    ///   기준 — 토글 전 항목보다 앞선 행은 바뀌지 않으므로 펼침 Rebuild 이후에도 유효하다).</param>
-    /// <param name="AIsGroupHeader">True 면 접힘 확정 시 <see cref="DoGroupToggle"/> 를 발생시킨다
-    ///   (서브 보유 nikItem 의 서브 목록 토글은 이 디스패처를 호출하지 않는다).</param>
+    /// <summary>Toggles the collapsed state of a group header or item with children. With
+    ///   <see cref="CanAnimateCollapse"/>, switches with the child block reveal animation
+    ///   (<see cref="StartCollapseAnim"/>), otherwise with an immediate Rebuild. Expanding applies
+    ///   <see cref="TNavItem.Collapsed"/> False at once (and for a group header raises <see cref="DoGroupToggle"/> at
+    ///   once); collapsing sets True when the animation completes (OnDone).</summary>
+    /// <param name="AItem">Item to toggle (group header or nikItem with children).</param>
+    /// <param name="AIndex">Row index of <paramref name="AItem"/> in <see cref="FVisual"/> (as of the call: rows before
+    ///   the toggled item do not change, so it stays valid after the expand Rebuild).</param>
+    /// <param name="AIsGroupHeader">If True, raises <see cref="DoGroupToggle"/> when collapsing settles
+    ///   (toggling the child list of a nikItem with children does not call this dispatcher).</param>
     procedure ToggleItemCollapse(AItem: TNavItem; AIndex: Integer; AIsGroupHeader: Boolean);
-    /// <summary>애니 진행 중(<see cref="FAnimItem"/>&lt;&gt;nil) 콘텐츠 전체 높이를 현재
-    ///   <see cref="FAnimProgress"/> 로 트윈해 <see cref="TScrollControl.SetContentSize"/> 에
-    ///   반영한다 — 스크롤바/화살표가 자식 블록이 드러나는 만큼만 늘어나도록 맞춘다.</summary>
+    /// <summary>While animating (<see cref="FAnimItem"/>&lt;&gt;nil), tweens the whole content height with the current
+    ///   <see cref="FAnimProgress"/> and applies it with <see cref="TScrollControl.SetContentSize"/>, so that the
+    ///   scroll bar/arrows grow only as much as the child block is revealed.</summary>
     procedure UpdateAnimContentSize;
-    /// <summary>항목 아이콘을 그린다 — ImageIndex(Images) 가 있으면 그것을, 없으면 IconName 을 쓴다.</summary>
+    /// <summary>Draws the item icon: ImageIndex (Images) if present, otherwise IconName.</summary>
     procedure DrawItemIcon(AItem: TNavItem; AD2D: TD2DCanvas;
       AX, AY, ASize: Integer; AColor: TColor);
     function  GetImages: TImageList;
     procedure SetImages(AValue: TImageList);
     procedure WMCaptureChanged(var AMsg: TMessage); message WM_CAPTURECHANGED;
     procedure WMGetDlgCode(var AMsg: TWMGetDlgCode); message WM_GETDLGCODE;
-    /// <summary>키보드 포커스를 <c>ADelta</c> 방향의 <b>고를 수 있는</b> 행으로 옮긴다.</summary>
-    /// <param name="ADelta">+1 다음, -1 이전, 0 이면 지금 자리를 다시 잡는다.</param>
-    { ADelta 0: 자리만 잡고 고르지 않는다(포커스를 받을 때) }
+    /// <summary>Moves keyboard focus to a <c>selectable</c> row in the <c>ADelta</c> direction.</summary>
+    /// <param name="ADelta">+1 next, -1 previous, 0 re-takes the current place.</param>
+    { ADelta 0: only takes the place without selecting (when receiving focus) }
     procedure MoveKeyIndex(ADelta: Integer);
-    /// <summary>그 행이 키보드로 고를 수 있는 행인가(구분선·비활성 제외).</summary>
-    /// <param name="AIndex"><c>FVisual</c> 행 인덱스.</param>
-    /// <returns>고를 수 있으면 True.</returns>
+    /// <summary>Whether the row can be selected with the keyboard (excluding separators and disabled).</summary>
+    /// <param name="AIndex"><c>FVisual</c> row index.</param>
+    /// <returns>True if selectable.</returns>
     function  KeyRowSelectable(AIndex: Integer): Boolean;
-    /// <summary>누를 것이 없는 선인가: 구분선, 그리고 Compact 의 그룹 헤더(이름도 화살표도 없이 선만 그린다).</summary>
-    /// <param name="AItem">볼 항목.</param>
-    /// <returns>마우스·키보드·UIA 의 대상이 아니면 True.</returns>
+    /// <summary>Whether it is a line with nothing to press: separators, and group headers in Compact (drawn as just a line
+/// with no name or arrow).</summary>
+    /// <param name="AItem">Item to check.</param>
+    /// <returns>True if it is not a target of mouse, keyboard or UIA.</returns>
     function  IsRule(AItem: TNavItem): Boolean;
     procedure WMSetCursor(var AMsg: TWMSetCursor); message WM_SETCURSOR;
     procedure WMTimer(var AMsg: TWMTimer); message WM_TIMER;
   protected
-    /// <summary>디자인 중 그 점의 항목.</summary>
+    /// <summary>The item at that point while designing.</summary>
     function  DesignItemAt(AX, AY: Integer): TPersistent; override;
     /// <summary>
-    ///   키보드로 항목 사이를 옮기고 펼치고 고릅니다.
+    ///   Moves between, expands and selects items with the keyboard.
     /// </summary>
     /// <remarks>
-    ///   주의: <b>키보드로 닿을 수 있어야 한다</b> — 접근성 트리(UIA)에 항목이 나오는 이상
-    ///   조작할 방법도 있어야 한다. 내비게이션은 앱의 <b>주 이동 수단</b>이라 여기서
-    ///   막히면 키보드만 쓰는 사용자는 화면을 옮겨 다닐 수 없다.
-    ///   <para>규칙은 트리 관례를 따른다 — ↑/↓ 로 보이는 항목 사이를 옮기고,
-    ///   →/← 로 펼치고 접으며, Enter/Space 로 고른다.</para>
+    ///   Warning: <c>it must be reachable by keyboard</c>: as long as items appear in the accessibility tree (UIA),
+    ///   there must be a way to operate them. Navigation is the app's <c>main means of moving</c>, so if it is blocked
+    ///   here a keyboard-only user cannot move between screens.
+    ///   <para>The rules follow the tree convention: Up/Down move between visible items, Right/Left expand and
+    ///   collapse, Enter/Space select.</para>
     /// </remarks>
     procedure KeyDown(var Key: Word; Shift: TShiftState); override;
     procedure DoEnter; override;
     procedure DoExit; override;
 
-    /// <summary>단일 리스트(Items 또는 FooterItems)를 순회하며 <paramref name="ATarget"/> 에 표시
-    ///   행을 덧붙인다. 접힌 섹션(<see cref="TNavItem.Collapsed"/>=True 인 nikGroupHeader) 아래
-    ///   항목은 제외하고, 열린(비접힘) 항목의 서브 항목은 깊이 1로 이어 붙인다. Footer(<paramref
-    ///   name="AApplyFilter"/>=False 로 호출)는 검색 필터·reveal 애니와 무관하게 항상 전체가
-    ///   표시돼야 하므로, 이 경우 <see cref="FSearchText"/>/<see cref="IsFilterActive"/> 를 무시한다
-    ///   (Collapsed 에 의한 섹션 접힘만 그대로 반영— Footer 는 실무상 그룹 헤더를 두지 않지만
-    ///   두더라도 동작이 일관되도록).</summary>
-    /// <param name="AList">순회할 항목 목록(Items 또는 FooterItems).</param>
-    /// <param name="AY">누적 Y 오프셋(호출 전 값에서 이어서 쌓고, 추가한 행 높이만큼 증가시켜 돌려준다).</param>
-    /// <param name="ATarget">행을 추가할 대상 목록 — 본문은 <see cref="FVisual"/>, Footer 는
-    ///   <see cref="FVisualFooter"/>.</param>
-    /// <param name="AApplyFilter">True 면 <see cref="IsFilterActive"/> 인 경우 검색 필터를 적용한다.
-    ///   Footer 호출은 항상 False.</param>
+    /// <summary>Walks a single list (Items or FooterItems) and appends display rows to <paramref name="ATarget"/>.
+    ///   Items under a collapsed section (nikGroupHeader with <see cref="TNavItem.Collapsed"/>=True) are excluded,
+    ///   and children of open (not collapsed) items are appended at depth 1. Footer (called with <paramref
+    ///   name="AApplyFilter"/>=False) must always show fully regardless of the search filter and reveal animation, so
+    ///   in that case <see cref="FSearchText"/>/<see cref="IsFilterActive"/> are ignored (only section folding by
+    ///   Collapsed still applies; Footer has no group headers in practice but behaves consistently if it does).</summary>
+    /// <param name="AList">Item list to walk (Items or FooterItems).</param>
+    /// <param name="AY">Cumulative Y offset (continues from the value before the call and returns increased by the
+    ///   added row heights).</param>
+    /// <param name="ATarget">Target list to add rows to: <see cref="FVisual"/> for the body,
+    ///   <see cref="FVisualFooter"/> for Footer.</param>
+    /// <param name="AApplyFilter">If True, applies the search filter when <see cref="IsFilterActive"/>.
+    ///   Footer calls always pass False.</param>
     procedure AppendVisualList(AList: TNavItems; var AY: Integer; ATarget: TList<TNavVisualRow>; AApplyFilter: Boolean); virtual;
-    /// <summary>항목 하나를 표시 행으로 만들어 <paramref name="ATarget"/> 에 추가하고
-    ///   <paramref name="AY"/> 를 행 높이만큼 전진시킨다.</summary>
-    /// <param name="AItem">표시 행으로 만들 항목.</param>
-    /// <param name="ADepth">들여쓰기 깊이(0=최상위, 1=서브 항목). 애니/UIA 계약 — <see cref="TNavVisualRow.Depth"/> 참조.</param>
-    /// <param name="AIndent">렌더 전용 들여쓰기 레벨. <see cref="TNavVisualRow.Indent"/> 참조.</param>
-    /// <param name="AY">누적 Y 오프셋(참조로 전달, 행 높이만큼 증가).</param>
-    /// <param name="ATarget">행을 추가할 대상 목록 — 본문은 <see cref="FVisual"/>, Footer 는
-    ///   <see cref="FVisualFooter"/>.</param>
+    /// <summary>Makes one item into a display row, adds it to <paramref name="ATarget"/> and advances
+    ///   <paramref name="AY"/> by the row height.</summary>
+    /// <param name="AItem">Item to make into a display row.</param>
+    /// <param name="ADepth">Indentation depth (0=top, 1=child item). Animation/UIA contract: see
+    /// <see cref="TNavVisualRow.Depth"/>.</param>
+    /// <param name="AIndent">Render-only indentation level. See <see cref="TNavVisualRow.Indent"/>.</param>
+    /// <param name="AY">Cumulative Y offset (passed by reference, increased by the row height).</param>
+    /// <param name="ATarget">Target list to add rows to: <see cref="FVisual"/> for the body,
+    ///   <see cref="FVisualFooter"/> for Footer.</param>
     procedure AppendVisualRow(AItem: TNavItem; ADepth, AIndent: Integer; var AY: Integer; ATarget: TList<TNavVisualRow>); virtual;
-    /// <summary>DPI 배율 변경 시 자체 px 메트릭(헤더 높이·저장 폭)을 새 배율로 재계산한다.</summary>
-    /// <param name="M">새 배율 분자.</param>
-    /// <param name="D">새 배율 분모.</param>
-    /// <param name="isDpiChange">실제 DPI 변경(모니터 이동 등)에 의한 호출인지.</param>
+    /// <summary>On DPI scale change, recalculates its own px metrics (header height, saved width) at the new
+/// scale.</summary>
+    /// <param name="M">New scale numerator.</param>
+    /// <param name="D">New scale denominator.</param>
+    /// <param name="isDpiChange">Whether the call is from an actual DPI change (moving monitors etc.).</param>
     procedure ChangeScale(M, D: Integer; isDpiChange: Boolean); override;
-    /// <summary>핸들 생성 직후 호출된다(윈도우 핸들이 필요한 자식 컨트롤 생성 시점). 헤더 인라인
-    ///   검색 자식(<see cref="FSearchBox"/>)을 여기서 생성한다 — <c>Parent</c> 를 <c>Create</c> 직후
-    ///   가장 먼저 지정하고, 텍스트 변경·키 입력 콜백을 배선한 뒤 <see cref="LayoutSearchBox"/> 로
-    ///   초기 표시/위치를 맞춘다.</summary>
+    /// <summary>Called right after the handle is created (the time to create child controls that need a window handle).
+    ///   Creates the header inline search child (<see cref="FSearchBox"/>) here: sets <c>Parent</c> first right after
+    ///   <c>Create</c>, wires the text change and key input callbacks, then sets the initial visibility/position with
+    ///   <see cref="LayoutSearchBox"/>.</summary>
     procedure DoAfterCreateWnd; override;
-    /// <summary><see cref="DisplayMode"/> 가 변경됐을 때 호출된다. 기본 구현은
-    ///   <see cref="OnDisplayModeChange"/> 이벤트를 발생시킨다.</summary>
+    /// <summary>Called when <see cref="DisplayMode"/> changes. The default implementation raises the
+    ///   <see cref="OnDisplayModeChange"/> event.</summary>
     procedure DoDisplayModeChange; virtual;
-    /// <summary>그룹 헤더의 접힘 상태가 사용자 클릭으로 토글됐을 때 호출된다. 기본 구현은
-    ///   <see cref="OnGroupToggle"/> 이벤트를 발생시킨다. 서브 보유 nikItem 의 서브 목록 토글은
-    ///   이 디스패처를 호출하지 않는다.</summary>
-    /// <param name="AItem">토글된 그룹 헤더 항목.</param>
+    /// <summary>Called when the collapsed state of a group header is toggled by a user click. The default implementation
+    ///   raises the <see cref="OnGroupToggle"/> event. Toggling the child list of a nikItem with children does not call
+    ///   this dispatcher.</summary>
+    /// <param name="AItem">Toggled group header item.</param>
     procedure DoGroupToggle(AItem: TNavItem); virtual;
-    /// <summary>리프 항목(서브 없는 nikItem)이 클릭됐을 때 호출된다. 기본 구현은
-    ///   <see cref="OnItemClick"/> 이벤트를 발생시킨다.</summary>
-    /// <param name="AItem">클릭된 리프 항목.</param>
+    /// <summary>Called when a leaf item (nikItem without children) is clicked. The default implementation raises the
+    ///   <see cref="OnItemClick"/> event.</summary>
+    /// <param name="AItem">Clicked leaf item.</param>
     procedure DoItemClick(AItem: TNavItem); virtual;
-    /// <summary>리프 항목이 클릭으로 선택 처리될 때(이미 선택된 항목을 다시 클릭해도) 호출된다.
-    ///   기본 구현은 <see cref="OnItemSelected"/> 이벤트를 발생시킨다.</summary>
-    /// <param name="AItem">선택 처리된 리프 항목.</param>
+    /// <summary>Called when a leaf item is selected by a click (even when clicking an already selected item).
+    ///   The default implementation raises the <see cref="OnItemSelected"/> event.</summary>
+    /// <param name="AItem">Selected leaf item.</param>
     procedure DoItemSelected(AItem: TNavItem); virtual;
-    /// <summary>우측 리사이즈 그립 드래그가 끝나(<see cref="MouseUp"/>) 폭이 확정됐을 때 호출된다.
-    ///   기본 구현은 <see cref="OnWidthChanged"/> 이벤트를 발생시킨다.</summary>
+    /// <summary>Called when dragging the right resize grip ends (<see cref="MouseUp"/>) and the width is settled.
+    ///   The default implementation raises the <see cref="OnWidthChanged"/> event.</summary>
     procedure DoWidthChanged; virtual;
-    /// <summary>헤더 표시 여부를 반영한 실제 헤더 높이(device px). <see cref="ShowHeader"/>=False 면 0.</summary>
-    /// <returns>헤더 높이(device px). 헤더 숨김이면 0.</returns>
+    /// <summary>Actual header height (device px) reflecting whether the header shows. 0 if
+/// <see cref="ShowHeader"/>=False.</summary>
+    /// <returns>Header height (device px). 0 if the header is hidden.</returns>
     function  EffectiveHeaderHeight: Integer; virtual;
-    /// <summary>Compact 서브 flyout 팝업(<see cref="TNavFlyoutContent"/>)에서 서브 항목이 클릭됐을
-    ///   때 호출된다. <see cref="SelectLeafItem"/> 로 선택 처리한 뒤 호스트 팝업을 닫는다.</summary>
-    /// <param name="ASender">클릭을 보고한 flyout 콘텐츠(TNavFlyoutContent).</param>
-    /// <param name="AItem">클릭된 서브 항목.</param>
+    /// <summary>Called when a child item is clicked in the Compact child flyout popup
+    ///   (<see cref="TNavFlyoutContent"/>). Selects it with <see cref="SelectLeafItem"/> and closes the host
+    ///   popup.</summary>
+    /// <param name="ASender">Flyout content that reported the click (TNavFlyoutContent).</param>
+    /// <param name="AItem">Clicked child item.</param>
     procedure FlyoutItemPick(ASender: TObject; AItem: TNavItem);
-    /// <summary><see cref="FooterStripRect"/> 좌표계 Y 좌표에 해당하는 <see cref="FVisualFooter"/>
-    ///   행 인덱스. 헤더의 <see cref="RowIndexAtY"/> 와 대칭이지만 스크롤 오프셋을 더하지 않는다
-    ///   (Footer 는 항상 고정 표시라 스크롤과 무관).</summary>
-    /// <param name="AY">클라이언트 Y 좌표.</param>
-    /// <returns>해당 좌표의 <see cref="FVisualFooter"/> 인덱스. 스트립 밖이거나 행이 없으면 -1.</returns>
+    /// <summary><see cref="FVisualFooter"/> row index corresponding to a Y coordinate in the
+    ///   <see cref="FooterStripRect"/> coordinate system. Symmetrical to the header's <see cref="RowIndexAtY"/> but
+    ///   without adding the scroll offset (Footer is always fixed, unrelated to scroll).</summary>
+    /// <param name="AY">Client Y coordinate.</param>
+    /// <returns><see cref="FVisualFooter"/> index at that coordinate. -1 if outside the strip or no rows.</returns>
     function  FooterRowIndexAtY(AY: Integer): Integer; virtual;
-    /// <summary>하단 고정 Footer 스트립 영역(클라이언트 좌표). <see cref="ScrollViewportRect"/> 의
-    ///   아래쪽을 이 높이만큼 줄여 스크롤 콘텐츠와 겹치지 않게 한다(헤더가 위를 고정하는 것과
-    ///   대칭). Footer 항목이 없으면(<see cref="FFooterHeight"/>=0) 높이 0인 빈 영역.</summary>
-    /// <returns>Footer 스트립 영역(클라이언트 좌표).</returns>
+    /// <summary>Fixed bottom Footer strip area (client coordinates). The bottom of <see cref="ScrollViewportRect"/> is
+    ///   reduced by this height so it does not overlap scroll content (symmetrical to the header fixing the top). With
+    ///   no Footer items (<see cref="FFooterHeight"/>=0), an empty area of height 0.</summary>
+    /// <returns>Footer strip area (client coordinates).</returns>
     function  FooterStripRect: TRect; virtual;
-    /// <summary>헤더 좌측 햄버거 버튼의 히트테스트 영역(클라이언트 좌표, 정사각). 헤더 숨김이면 빈 사각형.</summary>
-    /// <returns>햄버거 버튼 영역(클라이언트 좌표).</returns>
+    /// <summary>Hit test area of the hamburger button at the left of the header (client coordinates, square). An empty
+/// rectangle if the header is hidden.</summary>
+    /// <returns>Hamburger button area (client coordinates).</returns>
     function  HeaderHamburgerRect: TRect; virtual;
-    /// <summary>헤더 인라인 검색 자식(<see cref="FSearchBox"/>)을 배치할 영역(클라이언트 좌표).
-    ///   <see cref="LayoutSearchBox"/> 가 <c>SetBounds</c> 좌표 계산에 재사용한다. 검색 비표시
-    ///   (<see cref="ShowSearch"/>=False)·헤더 숨김·Compact 모드에서는 빈 사각형을 반환한다.</summary>
-    /// <returns>검색창 영역(클라이언트 좌표). 비활성 조건이면 빈 사각형(모든 변 0).</returns>
+    /// <summary>Area to place the header inline search child (<see cref="FSearchBox"/>) (client coordinates).
+    ///   <see cref="LayoutSearchBox"/> reuses it to compute <c>SetBounds</c> coordinates. Returns an empty rectangle
+    ///   when search is not shown (<see cref="ShowSearch"/>=False), the header is hidden or in Compact mode.</summary>
+    /// <returns>Search box area (client coordinates). An empty rectangle (all sides 0) if inactive.</returns>
     function  HeaderSearchBoxRect: TRect; virtual;
-    /// <summary>인라인 검색 필터가 현재 표시 목록에 적용 중인지 — <c>Length(Trim(SearchText)) >=
-    ///   SearchMinChars</c> 인지 여부.</summary>
-    /// <returns>필터 적용 중이면 True.</returns>
+    /// <summary>Whether the inline search filter applies to the current display list: whether
+    ///   <c>Length(Trim(SearchText)) >= SearchMinChars</c>.</summary>
+    /// <returns>True if the filter is active.</returns>
     function  IsFilterActive: Boolean; virtual;
-    /// <summary>chevron/toggle 렌더가 사용할 "시각적" 펼침 상태 — <paramref name="AItem"/> 이 현재
-    ///   접기/펼치기 reveal 애니메이션 대상(<see cref="FAnimItem"/>)이면 콘텐츠 reveal 과 같은 방향
-    ///   (<see cref="FAnimExpanding"/>)을 즉시 반영하고, 아니면 <see cref="TNavItem.Collapsed"/>
-    ///   를 그대로 반영한다. <see cref="TNavItem.Collapsed"/> 자체는 접힘 애니 동안 애니 완료
-    ///   (OnDone)까지 False 로 유지되므로(<see cref="FVisual"/> reveal 계산용) 이 값을 그대로 쓰면
-    ///   접힘을 시작해도 chevron 이 애니 끝까지 펼침 방향을 가리키는 문제(콘텐츠와 인디케이터가
-    ///   병렬이 아니라 순차로 보임)가 생긴다 — 렌더 전용으로 이 함수를 거쳐야 한다.</summary>
-    /// <param name="AItem">펼침 상태를 조회할 항목(그룹 헤더 또는 서브 보유 nikItem).</param>
-    /// <returns>True 면 펼침(아래 방향) chevron, False 면 접힘(오른쪽 방향) chevron.</returns>
+    /// <summary>"Visual" expanded state used by chevron/toggle rendering: if <paramref name="AItem"/> is the current
+    ///   collapse/expand reveal animation target (<see cref="FAnimItem"/>), reflects at once the same direction as the
+    ///   content reveal (<see cref="FAnimExpanding"/>), otherwise <see cref="TNavItem.Collapsed"/> as is.
+    ///   <see cref="TNavItem.Collapsed"/> itself stays False until the collapse animation completes (OnDone) (for the
+    ///   <see cref="FVisual"/> reveal computation), so using it as is would leave the chevron pointing in the expanded
+    ///   direction until the animation ends even after collapsing starts (content and indicator look sequential, not
+    ///   parallel): rendering must go through this function.</summary>
+    /// <param name="AItem">Item whose expanded state to query (group header or nikItem with children).</param>
+    /// <returns>True means an expanded (down) chevron, False a collapsed (right) chevron.</returns>
     function  IsVisuallyExpanded(AItem: TNavItem): Boolean; virtual;
-    /// <summary>뷰포트 좌표계 Y 좌표(스크롤 오프셋 반영 전 — 클라이언트 좌표를 그대로 넘기면 내부에서
-    ///   <see cref="TScrollControl.ScrollTop"/> 을 더해 콘텐츠 좌표로 변환한다)에 해당하는 표시
-    ///   행의 항목을 반환한다. 히트테스트 준비용 헬퍼로, 그룹 헤더·구분선·일반 항목을 가리지 않고
-    ///   반환한다(호출자가 <see cref="TNavItem.Kind"/> 로 분기).</summary>
-    /// <param name="AY">클라이언트(뷰포트) Y 좌표.</param>
-    /// <returns>해당 좌표의 항목. 빈 영역(행이 없는 위치)이면 nil.</returns>
+    /// <summary>Returns the item of the display row at a Y coordinate in the viewport coordinate system (before the
+    ///   scroll offset: pass client coordinates as is and <see cref="TScrollControl.ScrollTop"/> is added internally to
+    ///   convert to content coordinates). A helper for hit test preparation; returns group headers, separators and
+    ///   ordinary items alike (the caller branches by <see cref="TNavItem.Kind"/>).</summary>
+    /// <param name="AY">Client (viewport) Y coordinate.</param>
+    /// <returns>Item at that coordinate. nil for empty space (no row).</returns>
     function  ItemAtY(AY: Integer): TNavItem; virtual;
-    /// <summary>본문 항목 영역 클릭 처리. 그룹 헤더는 <see cref="TNavItem.Collapsed"/> 토글 +
-    ///   <see cref="Rebuild"/> + <see cref="DoGroupToggle"/>, 서브 보유 nikItem 은 서브 열림/닫힘
-    ///   토글 + <see cref="Rebuild"/>, 리프 nikItem 은 <see cref="SelectedKey"/> 갱신 +
-    ///   <see cref="DoItemSelected"/> + <see cref="DoItemClick"/>. 구분선·비활성 항목은 무시한다.</summary>
-    /// <param name="AButton">눌린 마우스 버튼.</param>
-    /// <param name="AShift">함께 눌린 shift 상태.</param>
-    /// <param name="AX">클라이언트 X 좌표.</param>
-    /// <param name="AY">클라이언트 Y 좌표.</param>
+    /// <summary>Handles clicks in the body item area. A group header toggles <see cref="TNavItem.Collapsed"/> +
+    ///   <see cref="Rebuild"/> + <see cref="DoGroupToggle"/>; a nikItem with children toggles its child list open or
+    ///   closed + <see cref="Rebuild"/>; a leaf nikItem updates <see cref="SelectedKey"/> +
+    ///   <see cref="DoItemSelected"/> + <see cref="DoItemClick"/>. Separators and disabled items are ignored.</summary>
+    /// <param name="AButton">Pressed mouse button.</param>
+    /// <param name="AShift">Shift state pressed together.</param>
+    /// <param name="AX">Client X coordinate.</param>
+    /// <param name="AY">Client Y coordinate.</param>
     procedure MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
-    /// <summary>본문 항목 영역 호버 갱신. 좌표에 해당하는 표시 행 인덱스가 이전 호버와 다르면
-    ///   <see cref="FHoverIndex"/> 를 갱신하고 다시 그린다. 구분선 위에서는 호버를 걸지 않는다.</summary>
-    /// <param name="AShift">함께 눌린 shift 상태.</param>
-    /// <param name="AX">클라이언트 X 좌표.</param>
-    /// <param name="AY">클라이언트 Y 좌표.</param>
+    /// <summary>Updates hover in the body item area. If the display row index at the coordinates differs from the previous
+    ///   hover, updates <see cref="FHoverIndex"/> and repaints. No hover over separators.</summary>
+    /// <param name="AShift">Shift state pressed together.</param>
+    /// <param name="AX">Client X coordinate.</param>
+    /// <param name="AY">Client Y coordinate.</param>
     procedure MouseMove(AShift: TShiftState; AX, AY: Integer); override;
-    /// <summary>우측 리사이즈 그립 드래그 종료 처리. <see cref="MouseDown"/> 이 그립에서 드래그를
-    ///   시작한 경우(<see cref="FResizing"/>=True)면 캡처를 해제하고 <see cref="FSavedWidth"/> 를
-    ///   확정 폭으로 갱신한 뒤 <see cref="DoWidthChanged"/> 를 발생시킨다. 드래그 중이 아니면 베이스
-    ///   (<see cref="TScrollControl"/>) 동작을 그대로 따른다.</summary>
-    /// <param name="AButton">놓인 마우스 버튼.</param>
-    /// <param name="AShift">함께 눌린 shift 상태.</param>
-    /// <param name="AX">클라이언트 X 좌표.</param>
-    /// <param name="AY">클라이언트 Y 좌표.</param>
+    /// <summary>Ends dragging the right resize grip. If <see cref="MouseDown"/> started a drag on the grip
+    ///   (<see cref="FResizing"/>=True), releases capture, updates <see cref="FSavedWidth"/> to the settled width and
+    ///   raises <see cref="DoWidthChanged"/>. When not dragging, follows the base
+    ///   (<see cref="TScrollControl"/>) behavior.</summary>
+    /// <param name="AButton">Released mouse button.</param>
+    /// <param name="AShift">Shift state pressed together.</param>
+    /// <param name="AX">Client X coordinate.</param>
+    /// <param name="AY">Client Y coordinate.</param>
     procedure MouseUp(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     function  KeepsFontOffsets: Boolean; override;
     procedure Paint; override;
-    /// <summary>Compact(<see cref="DisplayMode"/>=nvmCompact) 모드의 일반 항목 행을 그린다.
-    ///   아이콘만 중앙에 표시하고 라벨·배지 텍스트·서브 화살표는 생략한다. 배지가 있으면
-    ///   아이콘 우상단에 작은 점(dot)으로 축약해 표시한다.</summary>
-    /// <param name="AD2D">현재 페인트 사이클의 D2D 캔버스.</param>
-    /// <param name="ARow">그릴 표시 행(항목 참조 + 위치/높이).</param>
-    /// <param name="AY">뷰포트 좌표계 행 상단 Y(스크롤 오프셋 반영 완료).</param>
-    /// <param name="ASelected">이 항목이 현재 선택(<see cref="SelectedKey"/>) 인지.</param>
-    /// <param name="AHoverAlpha">호버 세기(0~1). 전환 진행률을 넘기면 배경이 서서히 차오르고 빠진다.</param>
+    /// <summary>Draws an ordinary item row in Compact (<see cref="DisplayMode"/>=nvmCompact) mode.
+    ///   Shows only the icon centered and omits the label, badge text and child arrow. A badge, if any, is reduced to a
+    ///   small dot at the top right of the icon.</summary>
+    /// <param name="AD2D">D2D canvas of the current paint cycle.</param>
+    /// <param name="ARow">Display row to draw (item reference + position/height).</param>
+    /// <param name="AY">Row top Y in viewport coordinates (scroll offset applied).</param>
+    /// <param name="ASelected">Whether this item is currently selected (<see cref="SelectedKey"/>).</param>
+    /// <param name="AHoverAlpha">Hover strength (0~1). Passing transition progress fades the background in and
+    /// out.</param>
     procedure PaintCompactItemRow(AD2D: TD2DCanvas; const ARow: TNavVisualRow; AY: Integer;
       ASelected: Boolean; AHoverAlpha: Single); virtual;
-    /// <summary>하단 고정 Footer 스트립(<see cref="FooterStripRect"/>) 전체를 그린다 — 배경, 상단
-    ///   구분선, <see cref="FVisualFooter"/> 각 행(그룹 헤더/구분선/일반 항목을 Kind 로 분기해
-    ///   기존 Paint* 메서드에 위임). 스크롤·reveal 애니와 무관하게 항상 전체가 보인다.</summary>
-    /// <param name="AD2D">현재 페인트 사이클의 D2D 캔버스.</param>
+    /// <summary>Draws the whole fixed bottom Footer strip (<see cref="FooterStripRect"/>): background, top
+    ///   separator, and each row of <see cref="FVisualFooter"/> (branches group header/separator/ordinary item by Kind
+    ///   and delegates to the existing Paint* methods). Always fully visible regardless of scroll and reveal
+    ///   animation.</summary>
+    /// <param name="AD2D">D2D canvas of the current paint cycle.</param>
     procedure PaintFooterStrip(AD2D: TD2DCanvas); virtual;
-    /// <summary>섹션 헤더(nikGroupHeader) 행 하나를 그린다. 좌측 접기 chevron(Collapsed 상태에 따라
-    ///   ▸/▾)과 대문자 변환된 작은 라벨을 담당한다. Compact 모드에서는 라벨 대신 얇은 구분선으로
-    ///   축약한다.</summary>
-    /// <param name="AD2D">현재 페인트 사이클의 D2D 캔버스.</param>
-    /// <param name="ARow">그릴 표시 행(항목 참조 + 위치/높이).</param>
-    /// <param name="AY">뷰포트 좌표계 행 상단 Y(스크롤 오프셋 반영 완료).</param>
+    /// <summary>Draws one section header (nikGroupHeader) row. Handles the left collapse chevron (▸/▾ by the Collapsed
+    ///   state) and the small upper-cased label. In Compact mode it is reduced to a thin separator instead of the
+    ///   label.</summary>
+    /// <param name="AD2D">D2D canvas of the current paint cycle.</param>
+    /// <param name="ARow">Display row to draw (item reference + position/height).</param>
+    /// <param name="AY">Row top Y in viewport coordinates (scroll offset applied).</param>
     procedure PaintGroupHeaderRow(AD2D: TD2DCanvas; const ARow: TNavVisualRow; AY: Integer); virtual;
-    /// <summary>상단 고정 헤더([좌측 햄버거 버튼][나머지 검색창]) 를 그린다. 스크롤과 무관하게
-    ///   항상 컨트롤 최상단에 그려진다.</summary>
-    /// <param name="AD2D">현재 페인트 사이클의 D2D 캔버스.</param>
-    /// <param name="ARect">헤더 전체 영역(클라이언트 좌표, Top=0).</param>
+    /// <summary>Draws the fixed top header ([left hamburger button][the rest search box]). Always drawn at the very top of
+    ///   the control regardless of scroll.</summary>
+    /// <param name="AD2D">D2D canvas of the current paint cycle.</param>
+    /// <param name="ARect">Whole header area (client coordinates, Top=0).</param>
     procedure PaintHeader(AD2D: TD2DCanvas; const ARect: TRect); virtual;
-    /// <summary>일반 항목(nikItem) 행 하나를 그린다. 선택/호버 배경, 아이콘, 라벨, accent bar,
-    ///   우측 배지(Badge), 서브 항목 보유 시 우측 서브 화살표를 담당한다.</summary>
-    /// <param name="AD2D">현재 페인트 사이클의 D2D 캔버스.</param>
-    /// <param name="ARow">그릴 표시 행(항목 참조 + 위치/높이).</param>
-    /// <param name="AY">뷰포트 좌표계 행 상단 Y(스크롤 오프셋 반영 완료).</param>
-    /// <param name="ASelected">이 항목이 현재 선택(<see cref="SelectedKey"/>) 인지.</param>
-    /// <param name="AHoverAlpha">호버 세기(0~1). 전환 진행률을 넘기면 배경이 서서히 차오르고 빠진다.</param>
+    /// <summary>Draws one ordinary item (nikItem) row. Handles the selection/hover background, icon, label, accent bar,
+    ///   right badge (Badge), and the right child arrow when it has children.</summary>
+    /// <param name="AD2D">D2D canvas of the current paint cycle.</param>
+    /// <param name="ARow">Display row to draw (item reference + position/height).</param>
+    /// <param name="AY">Row top Y in viewport coordinates (scroll offset applied).</param>
+    /// <param name="ASelected">Whether this item is currently selected (<see cref="SelectedKey"/>).</param>
+    /// <param name="AHoverAlpha">Hover strength (0~1). Passing transition progress fades the background in and
+    /// out.</param>
     procedure PaintItemRow(AD2D: TD2DCanvas; const ARow: TNavVisualRow; AY: Integer; ASelected: Boolean; AHoverAlpha: Single); virtual;
-    /// <summary>상단/하단 인텔리전트 스크롤 화살표 하나를 그린다 — 그라디언트 페이드(뷰포트
-    ///   가장자리는 불투명, 콘텐츠 방향은 투명) 위에 chevron 아이콘을 겹쳐 그린다.</summary>
-    /// <param name="AD2D">현재 페인트 사이클의 D2D 캔버스.</param>
-    /// <param name="ARect">화살표 존 영역(클라이언트 좌표). <see cref="ScrollArrowUpRect"/>/
-    ///   <see cref="ScrollArrowDownRect"/> 참조.</param>
-    /// <param name="AUp">True 면 상단(위쪽 화살표), False 면 하단(아래쪽 화살표).</param>
+    /// <summary>Draws one of the top/bottom intelligent scroll arrows: a gradient fade (opaque at the viewport edge,
+    ///   transparent toward the content) with a chevron icon over it.</summary>
+    /// <param name="AD2D">D2D canvas of the current paint cycle.</param>
+    /// <param name="ARect">Arrow zone area (client coordinates). See <see cref="ScrollArrowUpRect"/>/
+    ///   <see cref="ScrollArrowDownRect"/>.</param>
+    /// <param name="AUp">True for the top (up arrow), False for the bottom (down arrow).</param>
     procedure PaintScrollArrow(AD2D: TD2DCanvas; const ARect: TRect; AUp: Boolean); virtual;
-    /// <summary>구분선(nikSeparator) 행 하나를 그린다. 좌우 인셋을 둔 얇은 가로선.</summary>
-    /// <param name="AD2D">현재 페인트 사이클의 D2D 캔버스.</param>
-    /// <param name="ARow">그릴 표시 행(항목 참조 + 위치/높이).</param>
-    /// <param name="AY">뷰포트 좌표계 행 상단 Y(스크롤 오프셋 반영 완료).</param>
+    /// <summary>Draws one separator (nikSeparator) row: a thin horizontal line with left and right insets.</summary>
+    /// <param name="AD2D">D2D canvas of the current paint cycle.</param>
+    /// <param name="ARow">Display row to draw (item reference + position/height).</param>
+    /// <param name="AY">Row top Y in viewport coordinates (scroll offset applied).</param>
     procedure PaintSeparatorRow(AD2D: TD2DCanvas; const ARow: TNavVisualRow; AY: Integer); virtual;
-    /// <summary>폭·높이 변경에 맞춰 콘텐츠 지오메트리와 스크롤 화살표 표시 상태를 다시
-    ///   계산한다(<see cref="Rebuild"/> 위임). 헤더 높이가 고정이라 폭 변화 자체는 행 배치에
-    ///   영향이 없지만, 뷰포트 높이 변화로 오버플로 상태가 바뀔 수 있어 재계산이 필요하다.</summary>
+    /// <summary>Recalculates content geometry and scroll arrow visibility for width and height changes (delegates to
+    ///   <see cref="Rebuild"/>). Header height is fixed so width change itself does not affect row layout, but viewport
+    ///   height change can change the overflow state, so recalculation is needed.</summary>
     procedure Resize; override;
-    /// <summary>우측 리사이즈 그립의 히트테스트 영역(클라이언트 좌표, 세로 전체). <see cref="Resizable"/>
-    ///   =False 이거나 <see cref="DisplayMode"/> 가 Expanded 가 아니면(Compact 등) 그립이 없으므로 빈
-    ///   사각형을 반환한다. 베이스(<see cref="TScrollControl"/>)의 세로 스크롤바 히트 영역(우측 약
-    ///   10px)과 물리적으로 겹치므로, <see cref="MouseDown"/>/<see cref="WMSetCursor"/> 는 반드시 이
-    ///   영역을 베이스 처리보다 먼저 검사해 우선권을 준다.</summary>
-    /// <returns>그립 영역(클라이언트 좌표). 비활성 조건이면 빈 사각형(모든 변 0).</returns>
+    /// <summary>Hit test area of the right resize grip (client coordinates, full height). If <see cref="Resizable"/>
+    ///   =False or <see cref="DisplayMode"/> is not Expanded (Compact etc.), there is no grip and an empty rectangle is
+    ///   returned. It physically overlaps the hit area of the base (<see cref="TScrollControl"/>) vertical scroll bar
+    ///   (about 10px on the right), so <see cref="MouseDown"/>/<see cref="WMSetCursor"/> must check this area before
+    ///   the base handling and give it priority.</summary>
+    /// <returns>Grip area (client coordinates). An empty rectangle (all sides 0) if inactive.</returns>
     function  ResizeGripRect: TRect; virtual;
-    /// <summary>항목 종류별 행 높이(96DPI 기준값을 현재 PPI 로 스케일)를 반환한다.</summary>
-    /// <param name="AKind">행 높이를 조회할 항목 종류.</param>
-    /// <returns>현재 PPI 기준 행 높이(device px).</returns>
+    /// <summary>Returns the row height per item kind (96DPI base value scaled to the current PPI).</summary>
+    /// <param name="AKind">Item kind whose row height to get.</param>
+    /// <returns>Row height at the current PPI (device px).</returns>
     function  RowHeightFor(AKind: TNavItemKind): Integer; virtual;
     /// <summary>
-    ///   항목 하나의 행 높이. nil 이면 일반 항목 높이를 돌려준다.
+    ///   Row height of one item. For nil, returns the ordinary item height.
     /// </summary>
     function  RowHeightForItem(AItem: TNavItem): Integer; virtual;
-    /// <summary><see cref="ItemAtY"/> 의 기반 헬퍼 — 좌표에 해당하는 <see cref="FVisual"/> 행
-    ///   인덱스를 반환한다. Task 4(상호작용)가 그룹 헤더 토글과 리프 선택을 구분해야 할 때 항목
-    ///   객체 대신 행 인덱스가 필요하므로 별도로 노출한다.</summary>
-    /// <param name="AY">클라이언트(뷰포트) Y 좌표.</param>
-    /// <returns>해당 좌표의 <see cref="FVisual"/> 인덱스. 없으면 -1.</returns>
+    /// <summary>Base helper of <see cref="ItemAtY"/>: returns the <see cref="FVisual"/> row index at the coordinate.
+    ///   Exposed separately because Task 4 (interaction) needs the row index instead of the item object to distinguish
+    ///   group header toggles from leaf selection.</summary>
+    /// <param name="AY">Client (viewport) Y coordinate.</param>
+    /// <returns><see cref="FVisual"/> index at that coordinate. -1 if none.</returns>
     function  RowIndexAtY(AY: Integer): Integer; virtual;
-    /// <summary>하단 인텔리전트 스크롤 화살표의 히트테스트·렌더 영역(클라이언트 좌표). Footer 스트립
-    ///   (<see cref="FooterStripRect"/>) 바로 위, 스크롤 뷰포트 하단 가장자리에 붙는다. 표시 여부
-    ///   (<see cref="FShowScrollDownArrow"/>)와 무관하게 항상 기하학적 영역을 반환한다.</summary>
-    /// <returns>하단 화살표 존 영역(클라이언트 좌표).</returns>
+    /// <summary>Hit test and render area of the bottom intelligent scroll arrow (client coordinates). Sits just above the
+    ///   Footer strip (<see cref="FooterStripRect"/>), at the bottom edge of the scroll viewport. Always returns the
+    ///   geometric area regardless of visibility (<see cref="FShowScrollDownArrow"/>).</summary>
+    /// <returns>Bottom arrow zone area (client coordinates).</returns>
     function  ScrollArrowDownRect: TRect; virtual;
-    /// <summary>상단 인텔리전트 스크롤 화살표의 히트테스트·렌더 영역(클라이언트 좌표). 헤더 바로
-    ///   아래(뷰포트 상단 가장자리)에 붙는다. 표시 여부(<see cref="FShowScrollUpArrow"/>)와 무관하게
-    ///   항상 기하학적 영역을 반환한다.</summary>
-    /// <returns>상단 화살표 존 영역(클라이언트 좌표).</returns>
+    /// <summary>Hit test and render area of the top intelligent scroll arrow (client coordinates). Sits just below the
+    ///   header (top edge of the viewport). Always returns the geometric area regardless of visibility
+    ///   (<see cref="FShowScrollUpArrow"/>).</summary>
+    /// <returns>Top arrow zone area (client coordinates).</returns>
     function  ScrollArrowUpRect: TRect; virtual;
-    /// <summary>스크롤 페이드 존이 가로로 덮을 우측 한계. 스크롤바 띠는 제외한다.</summary>
+    /// <summary>Right limit that the scroll fade zone covers horizontally. Excludes the scroll bar strip.</summary>
     function  ScrollArrowZoneRight: Integer;
-    /// <summary>베이스(<see cref="TScrollControl"/>)의 세로 스크롤바를 그릴 영역. 기본
-    ///   (<see cref="ScrollViewportRect"/>)에서, 우측 리사이즈 그립(<see cref="ResizeGripRect"/>)이
-    ///   활성 상태면 그 왼쪽까지로 우측을 좁혀 스크롤바 트랙이 그립과 겹치지 않게 한다.</summary>
-    /// <returns>스크롤바 트랙 영역(클라이언트 좌표).</returns>
+    /// <summary>Area to draw the vertical scroll bar of the base (<see cref="TScrollControl"/>). Starting from the default
+    ///   (<see cref="ScrollViewportRect"/>), if the right resize grip (<see cref="ResizeGripRect"/>) is active, the
+    ///   right side is narrowed to its left edge so the scroll bar track does not overlap the grip.</summary>
+    /// <returns>Scroll bar track area (client coordinates).</returns>
     function  ScrollBarBoundsRect: TRect; override;
-    /// <summary>스크롤 오프셋이 변경될 때(휠/드래그/화살표/프로그램) 호출된다. 화살표 표시 상태를
-    ///   최신 스크롤 위치로 갱신한다.</summary>
+    /// <summary>Called when the scroll offset changes (wheel/drag/arrow/program). Updates arrow visibility to the latest
+    ///   scroll position.</summary>
     procedure Scrolled; override;
-    /// <summary>스크롤 뷰포트 영역. 헤더가 표시 중이면 그 높이만큼 상단이 줄어들고(헤더는 스크롤과
-    ///   무관하게 항상 고정 표시), Footer 항목이 있으면 <see cref="FFooterHeight"/> 만큼 하단이
-    ///   줄어든다(Footer 도 스크롤과 무관하게 항상 고정 표시 — <see cref="FooterStripRect"/> 참조).</summary>
-    /// <returns>뷰포트 영역(클라이언트 좌표).</returns>
+    /// <summary>Scroll viewport area. While the header shows, the top is reduced by its height (the header is always fixed
+    ///   regardless of scroll), and with Footer items the bottom is reduced by <see cref="FFooterHeight"/> (Footer is
+    ///   also always fixed regardless of scroll; see <see cref="FooterStripRect"/>).</summary>
+    /// <returns>Viewport area (client coordinates).</returns>
     function  ScrollViewportRect: TRect; override;
-    /// <summary>필터(<paramref name="AFilterText"/>) 적용 중 섹션 헤더를 표시할지 판단하기 위한
-    ///   헬퍼. <paramref name="AList"/> 를 <paramref name="AStartIndex"/> 부터 다음 nikGroupHeader
-    ///   직전까지(=해당 섹션) 순회하며 라벨(자기 자신 또는 서브 항목)이 필터에 매칭하는 항목이
-    ///   하나라도 있는지 검사한다.</summary>
-    /// <param name="AList">순회할 항목 목록(Items 또는 FooterItems).</param>
-    /// <param name="AStartIndex">섹션 헤더 다음 인덱스(검사 시작 위치).</param>
-    /// <param name="AFilterText">대소문자 무시 매칭에 쓸 검색어(이미 Trim 된 값을 전달).</param>
-    /// <returns>섹션 안에 매칭 항목이 하나라도 있으면 True.</returns>
+    /// <summary>Helper to decide whether to show a section header while a filter (<paramref name="AFilterText"/>) is
+    ///   applied. Walks <paramref name="AList"/> from <paramref name="AStartIndex"/> up to just before the next
+    ///   nikGroupHeader (= that section) and checks whether any item whose label (itself or a child item) matches the
+    ///   filter exists.</summary>
+    /// <param name="AList">Item list to walk (Items or FooterItems).</param>
+    /// <param name="AStartIndex">Index after the section header (check start position).</param>
+    /// <param name="AFilterText">Search text for case-insensitive matching (pass an already trimmed value).</param>
+    /// <returns>True if there is any matching item in the section.</returns>
     function  SectionHasMatch(AList: TNavItems; AStartIndex: Integer; const AFilterText: string): Boolean; virtual;
-    /// <summary>리프 항목(서브 없는 nikItem)을 현재 위치로 선택 처리한다 — <see cref="SelectedKey"/>
-    ///   갱신 + <see cref="DoItemSelected"/> + <see cref="DoItemClick"/> 발생. 인라인 검색 입력이
-    ///   활성 중이거나 검색어가 남아 있으면 함께 종료한다(<see cref="SearchText"/> 초기화 +
-    ///   검색 입력 비활성) — 검색 결과에서 항목을 고르면 필터를 벗어나 전체 목록으로 복귀시키기
-    ///   위함이다. <see cref="MouseDown"/> 의 리프 클릭과 <see cref="DoSearchBoxKeyDown"/> 의 Enter 가
-    ///   공유한다.</summary>
-    /// <param name="AItem">선택 처리할 리프 항목.</param>
+    /// <summary>Selects a leaf item (nikItem without children) as the current position: updates
+    ///   <see cref="SelectedKey"/> + raises <see cref="DoItemSelected"/> + <see cref="DoItemClick"/>. If inline search
+    ///   input is active or a search text remains, ends it too (clears <see cref="SearchText"/> + deactivates search
+    ///   input): picking an item from search results leaves the filter and returns to the full list. Shared by the leaf
+    ///   click in <see cref="MouseDown"/> and Enter in <see cref="DoSearchBoxKeyDown"/>.</summary>
+    /// <param name="AItem">Leaf item to select.</param>
     procedure SelectLeafItem(AItem: TNavItem); virtual;
     /// <summary>
-    ///   Compact(<see cref="DisplayMode"/>=nvmCompact) 모드에서 서브 보유 항목의 아이콘이 클릭됐을
-    ///   때 그 우측(레일 우측 가장자리, 항목 행 Y 정렬)에 서브 목록 flyout 팝업을 띄운다.
-    ///   <see cref="TPopupControl"/>(borderless, 외부 클릭/Esc 시 자동 닫힘)에 서브 항목 렌더용
-    ///   콘텐츠(<see cref="TNavFlyoutContent"/>)를 호스팅하며, 자체 모달 루프(ShowAt)가 끝날 때까지
-    ///   블록한다. 화면 우측 공간이 부족하면 좌측으로 클램프한다. 모달 루프 도중 호스트 폼이 닫혀 이
-    ///   컨트롤 자체가 파괴될 수 있으므로 스택 생존 플래그(<see cref="FFlyoutAliveFlag"/>)로 감지해
-    ///   파괴된 경우 이후 필드 접근을 건너뛴다. 본문(<see cref="FVisual"/>)·Footer
-    ///   (<see cref="FVisualFooter"/>) 어느 쪽 항목이든 호출자가 이미 계산한 클라이언트 Y 좌표를
-    ///   넘기므로 이 메서드 자체는 출처를 구분하지 않는다.
+    ///   In Compact (<see cref="DisplayMode"/>=nvmCompact) mode, when the icon of an item with children is clicked,
+    ///   opens a child list flyout popup to its right (rail right edge, aligned to the item row Y).
+    ///   Hosts content for rendering child items (<see cref="TNavFlyoutContent"/>) in a
+    ///   <see cref="TPopupControl"/> (borderless, closes on outside click/Esc) and blocks until its own modal loop
+    ///   (ShowAt) ends. If there is not enough room on the right of the screen, clamps to the left. The host form can be
+    ///   closed during the modal loop and this control itself destroyed, so it detects that with a stack survival flag
+    ///   (<see cref="FFlyoutAliveFlag"/>) and skips later field access if destroyed. The caller passes an already
+    ///   computed client Y coordinate for items of either the body (<see cref="FVisual"/>) or Footer
+    ///   (<see cref="FVisualFooter"/>), so this method does not distinguish the source.
     /// </summary>
-    /// <param name="AItem">flyout 을 띄울 서브 보유 항목(nikItem, SubItems.Count&gt;0).</param>
-    /// <param name="AItemTopY">항목 행 상단의 클라이언트(뷰포트) Y 좌표(스크롤 오프셋 반영 완료).</param>
+    /// <param name="AItem">Item with children to open the flyout for (nikItem, SubItems.Count&gt;0).</param>
+    /// <param name="AItemTopY">Client (viewport) Y coordinate of the item row top (scroll offset applied).</param>
     procedure ShowSubFlyout(AItem: TNavItem; AItemTopY: Integer); virtual;
 
-    // IAccessibleControl — 현재는 최소 구현(urTree 반환 등). 항목·섹션·선택의 완전한 UIA 트리 노출은
-    // 후속 UIA 태스크에서 채운다.
+    // IAccessibleControl: currently a minimal implementation (returns urTree etc.). Full UIA tree exposure of items,
+    // sections and selection is filled in by a later UIA task.
     function  UIARole: TUIARole; virtual;
     function  UIAName: string; virtual;
     function  UIAValue: string; virtual;
@@ -844,254 +861,264 @@ type
     function  UIAExpanded: Boolean; virtual;
     procedure UIAExpandSelf(const AExpand: Boolean); virtual;
 
-    /// <summary>콘텐츠 오버플로 여부와 현재 <see cref="TScrollControl.ScrollTop"/> 을 기준으로
-    ///   상·하 인텔리전트 스크롤 화살표의 표시 상태(<see cref="FShowScrollUpArrow"/>/
-    ///   <see cref="FShowScrollDownArrow"/>)를 갱신한다. 콘텐츠가 뷰포트보다 클 때만 화살표
-    ///   후보가 되며, 맨 위/맨 아래에서는 해당 방향 화살표를 숨긴다. 표시 상태가 실제로 바뀐
-    ///   경우에만 다시 그린다. <see cref="Rebuild"/>(모드변경·필터·리사이즈가 경유) 와
-    ///   <see cref="Scrolled"/>(스크롤 후) 가 호출한다.</summary>
+    /// <summary>Updates the visibility of the top and bottom intelligent scroll arrows (<see cref="FShowScrollUpArrow"/>/
+    ///   <see cref="FShowScrollDownArrow"/>) based on whether content overflows and the current
+    ///   <see cref="TScrollControl.ScrollTop"/>. Arrows are candidates only when content is larger than the viewport,
+    ///   and the arrow of a direction is hidden at the very top/bottom. Repaints only when visibility actually changes.
+    ///   Called by <see cref="Rebuild"/> (which mode change, filter and resize go through) and
+    ///   <see cref="Scrolled"/> (after scrolling).</summary>
     procedure UpdateScrollArrows; virtual;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
-    /// <summary>False — 값을 넣는 칸이 아니라 Enter 로 칸을 옮길 때 지나친다.</summary>
+    /// <summary>False: not a value entry field, so skipped when moving between fields with Enter.</summary>
     function TakesEntry: Boolean; override;
-    /// <summary>상단/하단 항목 목록을 생성하고 프로퍼티 기본값(CompactWidth=50, DisplayMode=nvmExpanded 등)을 설정한다.</summary>
-    /// <param name="AOwner">소유 컴포넌트.</param>
+    /// <summary>Creates the top/bottom item lists and sets property defaults (CompactWidth=50, DisplayMode=nvmExpanded
+/// etc.).</summary>
+    /// <param name="AOwner">Owner component.</param>
     constructor Create(AOwner: TComponent); override;
-    /// <summary>상단/하단 항목 목록(및 그 항목들)을 해제한 뒤 인스턴스를 파괴한다.</summary>
+    /// <summary>Frees the top/bottom item lists (and their items), then destroys the instance.</summary>
     destructor Destroy; override;
 
-    /// <summary>섹션 헤더(클릭 불가, 접기/펼치기 가능)를 상단 목록(<see cref="Items"/>) 끝에 추가한다.
-    ///   표시 갱신은 별도로 <see cref="Rebuild"/> 를 호출해야 한다(여러 항목을 한 번에 추가할 때
-    ///   매번 다시 그리지 않도록).</summary>
-    /// <param name="ACaption">섹션 헤더 라벨.</param>
-    /// <returns>추가된 항목(Kind=nikGroupHeader).</returns>
+    /// <summary>Adds a section header (not clickable, can collapse/expand) to the end of the top list
+    ///   (<see cref="Items"/>). Refresh the display with a separate <see cref="Rebuild"/> call (so that adding several
+    ///   items at once does not repaint every time).</summary>
+    /// <param name="ACaption">Section header label.</param>
+    /// <returns>Added item (Kind=nikGroupHeader).</returns>
     function AddGroup(const ACaption: string): TNavItem;
-    /// <summary>일반 항목을 상단 목록(<see cref="Items"/>) 끝에 추가한다. 표시 갱신은 별도로
-    ///   <see cref="Rebuild"/> 를 호출해야 한다.</summary>
-    /// <param name="AKey">선택·식별자.</param>
-    /// <param name="ACaption">항목 라벨.</param>
-    /// <param name="AIcon">아이콘 이름(선택, 기본 빈 문자열).</param>
-    /// <param name="ABadge">카운트/상태 배지 텍스트(선택, 기본 빈 문자열). 빈 문자열이면 배지 없음.</param>
-    /// <returns>추가된 항목(Kind=nikItem).</returns>
+    /// <summary>Adds an ordinary item to the end of the top list (<see cref="Items"/>). Refresh the display with a
+    ///   separate <see cref="Rebuild"/> call.</summary>
+    /// <param name="AKey">Selection and identifier.</param>
+    /// <param name="ACaption">Item label.</param>
+    /// <param name="AIcon">Icon name (optional, default empty string).</param>
+    /// <param name="ABadge">Count/status badge text (optional, default empty string). No badge if empty.</param>
+    /// <returns>Added item (Kind=nikItem).</returns>
     function AddItem(const AKey, ACaption: string; const AIcon: string = ''; const ABadge: string = ''): TNavItem;
-    /// <summary>구분선을 상단 목록(<see cref="Items"/>) 끝에 추가한다. 표시 갱신은 별도로
-    ///   <see cref="Rebuild"/> 를 호출해야 한다.</summary>
-    /// <returns>추가된 항목(Kind=nikSeparator).</returns>
+    /// <summary>Adds a separator to the end of the top list (<see cref="Items"/>). Refresh the display with a separate
+    ///   <see cref="Rebuild"/> call.</summary>
+    /// <returns>Added item (Kind=nikSeparator).</returns>
     function AddSeparator: TNavItem;
     /// <summary>
-    ///   현재 <see cref="SearchText"/> 로 표시 목록을 다시 필터링한다. 검색어 Trim 길이가
-    ///   <see cref="SearchMinChars"/> 이상이면 라벨(대소문자 무시)에 검색어를 포함하는 리프
-    ///   항목만 표시하고, 매칭 리프를 가진 부모/섹션 헤더는 함께 표시하며 강제로 펼쳐 보인다.
-    ///   미만이면(또는 빈 문자열이면) 전체 항목을 <see cref="TNavItem.Collapsed"/> 상태 그대로
-    ///   표시한다. 내부적으로 <see cref="Rebuild"/> 를 호출하므로 다시 그려진다.
+    ///   Filters the display list again with the current <see cref="SearchText"/>. If the trimmed search text length is
+    ///   <see cref="SearchMinChars"/> or more, shows only leaf items whose label (case-insensitive) contains the search
+    ///   text, and shows parents/section headers that have matching leaves too, forced open.
+    ///   If shorter (or empty), shows all items with their <see cref="TNavItem.Collapsed"/> state as is.
+    ///   Calls <see cref="Rebuild"/> internally, so it repaints.
     /// </summary>
     procedure ApplyFilter;
     /// <summary>
-    ///   <see cref="Items"/> 트리(각 항목의 <see cref="TNavItem.SubItems"/> 까지 재귀적으로)의
-    ///   모든 그룹 헤더와 SubItems 를 가진 항목을 즉시(애니메이션 없이) 접는다 — 개별 토글
-    ///   (<see cref="ToggleItemCollapse"/>)의 reveal 애니메이션과 달리, 다수 노드에 동시 적용해도
-    ///   애니메이션이 얽히지 않도록 <see cref="Rebuild"/> 로 한 번에 반영한다.
+    ///   Immediately (without animation) collapses all group headers and items with SubItems in the
+    ///   <see cref="Items"/> tree (recursively including each item's <see cref="TNavItem.SubItems"/>): unlike the
+    ///   reveal animation of individual toggle (<see cref="ToggleItemCollapse"/>), applies at once with
+    ///   <see cref="Rebuild"/> so animations do not tangle when applied to many nodes.
     /// </summary>
     procedure CollapseAll;
     /// <summary>
-    ///   <see cref="Items"/> 트리(각 항목의 <see cref="TNavItem.SubItems"/> 까지 재귀적으로)의
-    ///   모든 그룹 헤더와 SubItems 를 가진 항목을 즉시(애니메이션 없이) 펼친다. <see cref="CollapseAll"/>
-    ///   참조.
+    ///   Immediately (without animation) expands all group headers and items with SubItems in the
+    ///   <see cref="Items"/> tree (recursively including each item's <see cref="TNavItem.SubItems"/>). See
+    ///   <see cref="CollapseAll"/>.
     /// </summary>
     procedure ExpandAll;
-    /// <summary>보기 명령을 할 수 있는가(IViewTarget).</summary>
+    /// <summary>Whether the view command can be done (IViewTarget).</summary>
     function  CanView(ACommand: TViewCommand): Boolean;
-    /// <summary>보기 명령을 수행한다(IViewTarget).</summary>
+    /// <summary>Performs the view command (IViewTarget).</summary>
     procedure ExecuteView(ACommand: TViewCommand);
     /// <summary>
-    ///   JSON 문자열(<c>{ "items": [...], "footer": [...] }</c>)을 파싱해 상단 목록(<see cref="Items"/>)
-    ///   과 하단 목록(<see cref="FooterItems"/>)을 통째로 교체한다. <see cref="SetItems"/>/
-    ///   <see cref="SetFooterItems"/> 와 마찬가지로 기존 목록은 모두 비워지고(OwnsObjects=True 이므로
-    ///   자동 해제), 마지막에 <see cref="Rebuild"/> 를 호출해 화면을 다시 그린다. 각 항목 객체의
-    ///   <c>kind</c>("item"/"group"/"separator")/<c>key</c>/<c>caption</c>/<c>icon</c>/<c>badge</c>/
-    ///   <c>enabled</c>/<c>visible</c>/<c>collapsed</c>/<c>tag</c>/<c>userData</c>/<c>items</c>(서브,
-    ///   재귀)를 읽는다. <c>enabled</c>/<c>visible</c> 은 키가 없으면 기본 True, <c>collapsed</c>/
-    ///   <c>tag</c> 는 없으면 각각 False/0, <c>userData</c> 는 없거나 null 이면 <see cref="TNavItem.UserData"/>
-    ///   를 설정하지 않는다(nil 유지). 파싱은 임시 목록에서 이루어지며, 성공한 경우에만 기존
-    ///   <see cref="Items"/>/<see cref="FooterItems"/> 를 원자적으로 교체하고 <see cref="Rebuild"/>
-    ///   를 호출한다 — 파싱 도중 예외가 발생하면 기존 목록은 그대로 유지된다(부분 갱신 없음).
+    ///   Parses a JSON string (<c>"items": [...], "footer": [...]</c> in an object) and replaces the top list
+    ///   (<see cref="Items"/>) and bottom list (<see cref="FooterItems"/>) wholesale. As with <see cref="SetItems"/>/
+    ///   <see cref="SetFooterItems"/>, the existing lists are emptied (freed automatically because OwnsObjects=True),
+    ///   and <see cref="Rebuild"/> is called at the end to repaint. Reads each item object's
+    ///   <c>kind</c> ("item"/"group"/"separator")/<c>key</c>/<c>caption</c>/<c>icon</c>/<c>badge</c>/
+    ///   <c>enabled</c>/<c>visible</c>/<c>collapsed</c>/<c>tag</c>/<c>userData</c>/<c>items</c> (children,
+    ///   recursive). <c>enabled</c>/<c>visible</c> default to True if the key is missing, <c>collapsed</c>/
+    ///   <c>tag</c> to False/0, and if <c>userData</c> is missing or null <see cref="TNavItem.UserData"/> is not set
+    ///   (stays nil). Parsing happens into temporary lists; only on success are the existing
+    ///   <see cref="Items"/>/<see cref="FooterItems"/> replaced atomically and <see cref="Rebuild"/> called: if an
+    ///   exception occurs while parsing, the existing lists stay as they are (no partial update).
     /// </summary>
-    /// <param name="AJson">파싱할 JSON 문자열.</param>
-    /// <exception cref="ENavViewError">최상위 JSON 이 객체가 아니면 발생.</exception>
-    /// <exception cref="Exception">JSON 파싱에 실패하면 System.Json 이 던지는 예외가 그대로 전파된다.</exception>
+    /// <param name="AJson">JSON string to parse.</param>
+    /// <exception cref="ENavViewError">Raised if the top-level JSON is not an object.</exception>
+    /// <exception cref="Exception">If JSON parsing fails, the exception thrown by System.Json propagates as
+    /// is.</exception>
     procedure LoadFromJSON(const AJson: string); overload;
-    /// <summary>스트림에서 JSON 을 읽어 <see cref="LoadFromJSON"/>(string) 과 동일하게 처리한다(UTF-8,
-    ///   BOM 유무 자동 판별). 원자적 교체·<see cref="Rebuild"/>·오류 처리 등 나머지 동작은 문자열
-    ///   오버로드와 같다.</summary>
-    /// <param name="AStream">JSON 을 읽을 스트림. 스트림의 수명은 호출자가 관리한다.</param>
-    /// <exception cref="ENavViewError">최상위 JSON 이 객체가 아니면 발생.</exception>
-    /// <exception cref="Exception">JSON 파싱에 실패하면 System.Json 이 던지는 예외가 그대로 전파된다.</exception>
+    /// <summary>Reads JSON from a stream and handles it the same as <see cref="LoadFromJSON"/>(string) (UTF-8, BOM
+    ///   presence detected automatically). Atomic replacement, <see cref="Rebuild"/>, error handling etc. are the same
+    ///   as the string overload.</summary>
+    /// <param name="AStream">Stream to read JSON from. The caller manages the stream's lifetime.</param>
+    /// <exception cref="ENavViewError">Raised if the top-level JSON is not an object.</exception>
+    /// <exception cref="Exception">If JSON parsing fails, the exception thrown by System.Json propagates as
+    /// is.</exception>
     procedure LoadFromJSON(const AStream: TStream); overload;
-    /// <summary>이미 파싱된 <see cref="TJsonObject"/> 를 그대로 사용해 <see cref="LoadFromJSON"/>(string)
-    ///   과 동일하게 처리한다. 전달한 객체의 수명은 호출자가 관리하며(이 메서드는 Free 하지 않는다),
-    ///   항목의 <c>userData</c> 등은 값이 복제되어 보관되므로 호출 후 객체를 해제해도 안전하다.</summary>
-    /// <param name="AJsonObject">이미 파싱된 최상위 JSON 객체. nil 이면 아무 동작도 하지 않는다.</param>
+    /// <summary>Uses an already parsed <see cref="TJsonObject"/> as is and handles it the same as
+    ///   <see cref="LoadFromJSON"/>(string). The caller manages the lifetime of the passed object (this method does not
+    ///   Free it), and item <c>userData</c> etc. are kept as clones, so freeing the object after the call is
+    ///   safe.</summary>
+    /// <param name="AJsonObject">Already parsed top-level JSON object. Does nothing if nil.</param>
     procedure LoadFromJSON(const AJsonObject: TJsonObject); overload;
-    /// <summary>파일에서 UTF-8 텍스트를 읽어 <see cref="LoadFromJSON"/> 을 호출한다.</summary>
-    /// <param name="AFileName">읽을 JSON 파일 경로.</param>
-    /// <exception cref="Exception">파일을 읽을 수 없거나 JSON 파싱에 실패하면 예외가 그대로 전파된다.</exception>
+    /// <summary>Reads UTF-8 text from a file and calls <see cref="LoadFromJSON"/>.</summary>
+    /// <param name="AFileName">Path of the JSON file to read.</param>
+    /// <exception cref="Exception">If the file cannot be read or JSON parsing fails, the exception propagates as
+    /// is.</exception>
     procedure LoadFromJSONFile(const AFileName: string);
     /// <summary>
-    ///   <see cref="Items"/>(+<see cref="FooterItems"/>) 를 순회해 화면 표시용 평면 목록으로
-    ///   펼친다. 접힌 섹션(Kind=nikGroupHeader 이고 Collapsed=True) 아래 항목은 제외하고, 접히지
-    ///   않은 항목의 서브 항목(<see cref="TNavItem.SubItems"/>)은 깊이 1로 이어 붙인다. 계산된
-    ///   전체 콘텐츠 높이를 베이스 스크롤 범위에 반영한다. 항목 추가/펼침/접힘/DisplayMode 변경
-    ///   뒤에는 반드시 이 메서드를 호출해야 화면이 갱신된다.
+    ///   Walks <see cref="Items"/> (+<see cref="FooterItems"/>) and flattens them into the flat display list.
+    ///   Items under a collapsed section (Kind=nikGroupHeader and Collapsed=True) are excluded, and children
+    ///   (<see cref="TNavItem.SubItems"/>) of items that are not collapsed are appended at depth 1. Applies the computed
+    ///   total content height to the base scroll range. After adding/expanding/collapsing items or changing
+    ///   DisplayMode, this method must be called to refresh the screen.
     /// </summary>
     procedure Rebuild;
     /// <summary>
-    ///   하단 고정 목록(<see cref="FooterItems"/>)을 <paramref name="ADefs"/> 로 통째로 교체한다.
-    ///   기존 <see cref="FooterItems"/> 는 모두 비운다(OwnsObjects=True 이므로 자동 해제되며 누수·
-    ///   이중 해제가 없다). 각 <see cref="TNavItemDef"/> 는 <see cref="TNavItemDef.SubItems"/>
-    ///   를 재귀적으로 변환해 서브 항목까지 구성한다. <see cref="SelectedKey"/> 는 그대로 유지되며
-    ///   (새 목록에 해당 Key 가 없어도 값 자체는 건드리지 않는다), 마지막에 <see cref="Rebuild"/>
-    ///   를 호출해 화면을 다시 그린다.
+    ///   Replaces the fixed bottom list (<see cref="FooterItems"/>) wholesale with <paramref name="ADefs"/>.
+    ///   Empties the existing <see cref="FooterItems"/> (freed automatically because OwnsObjects=True, no leaks or
+    ///   double frees). Each <see cref="TNavItemDef"/> has its <see cref="TNavItemDef.SubItems"/> converted
+    ///   recursively to build child items. <see cref="SelectedKey"/> is kept as is (the value is not touched even if
+    ///   the Key is not in the new list), and <see cref="Rebuild"/> is called at the end to repaint.
     /// </summary>
-    /// <param name="ADefs">하단 목록을 구성할 항목 정의 배열(선언 순서대로 추가된다).</param>
+    /// <param name="ADefs">Array of item definitions forming the bottom list (added in declaration order).</param>
     procedure SetFooterItems(const ADefs: array of TNavItemDef);
     /// <summary>
-    ///   상단 목록(<see cref="Items"/>)을 <paramref name="ADefs"/> 로 통째로 교체한다. 기존
-    ///   <see cref="Items"/> 는 모두 비운다(OwnsObjects=True 이므로 자동 해제되며 누수·이중 해제가
-    ///   없다). 각 <see cref="TNavItemDef"/> 는 <see cref="TNavItemDef.SubItems"/> 를 재귀적으로
-    ///   변환해 서브 항목까지 구성한다(<see cref="AddSub"/> 로 하나씩 구성하는 것과 동등한 결과).
-    ///   <see cref="SelectedKey"/> 는 그대로 유지되며(새 목록에 해당 Key 가 없어도 값 자체는 건드리지
-    ///   않는다), 마지막에 <see cref="Rebuild"/> 를 호출해 화면을 다시 그린다. 코드형 구성
-    ///   (<see cref="AddGroup"/>/<see cref="AddItem"/>/<see cref="AddSeparator"/>)과 함께 자유롭게
-    ///   섞어 쓸 수 있다 — 이 메서드는 호출 시점의 <see cref="Items"/> 를 완전히 교체할 뿐이다.
+    ///   Replaces the top list (<see cref="Items"/>) wholesale with <paramref name="ADefs"/>. Empties the existing
+    ///   <see cref="Items"/> (freed automatically because OwnsObjects=True, no leaks or double frees). Each
+    ///   <see cref="TNavItemDef"/> has its <see cref="TNavItemDef.SubItems"/> converted recursively to build child
+    ///   items (the same result as building one by one with <see cref="AddSub"/>).
+    ///   <see cref="SelectedKey"/> is kept as is (the value is not touched even if the Key is not in the new list), and
+    ///   <see cref="Rebuild"/> is called at the end to repaint. Can be freely mixed with code-style building
+    ///   (<see cref="AddGroup"/>/<see cref="AddItem"/>/<see cref="AddSeparator"/>): this method only fully replaces
+    ///   <see cref="Items"/> as of the call.
     /// </summary>
-    /// <param name="ADefs">상단 목록을 구성할 항목 정의 배열(선언 순서대로 추가된다).</param>
+    /// <param name="ADefs">Array of item definitions forming the top list (added in declaration order).</param>
     procedure SetItems(const ADefs: array of TNavItemDef);
-    /// <summary>전체 표시 모드를 Expanded↔Compact 로 전환한다(nvmMinimal 은 v1 범위 밖이라 대상이
-    ///   아니다). Compact 진입 시 현재 폭을 저장했다가 Expanded 복귀 시 그 폭으로 되돌린다.
-    ///   내부적으로 <see cref="DisplayMode"/> 를 변경하므로 <see cref="OnDisplayModeChange"/> 가
-    ///   발생한다.</summary>
+    /// <summary>Toggles the whole display mode between Expanded and Compact (nvmMinimal is out of v1 scope and not a
+    ///   target). On entering Compact the current width is saved and restored when returning to Expanded.
+    ///   Changes <see cref="DisplayMode"/> internally, so <see cref="OnDisplayModeChange"/> fires.</summary>
     procedure ToggleCompact;
 
-    /// <summary>인라인 검색 입력 텍스트. 설정 시 <see cref="ApplyFilter"/> 를 호출해 표시 목록을
-    ///   다시 필터링하고 다시 그린다. 기본 빈 문자열. 런타임 입력 상태라 스트리밍하지 않는다.</summary>
+    /// <summary>Inline search input text. Setting it calls <see cref="ApplyFilter"/> to filter the display list again and
+    ///   repaint. Default empty string. Runtime input state, so not streamed.</summary>
     property SearchText: string read FSearchText write SetSearchText;
-    /// <summary>네비게이션 현재 위치(선택된 항목의 Key). 기본 빈 문자열. 설정 시 값이 실제로
-    ///   바뀐 경우에만 다시 그린다. 런타임 선택 상태라 스트리밍하지 않는다.</summary>
+    /// <summary>Current navigation position (Key of the selected item). Default empty string. Repaints only when the value
+    ///   actually changes. Runtime selection state, so not streamed.</summary>
     property SelectedKey: string read FSelectedKey write SetSelectedKey;
 
     /// <summary>
-    ///   접힘 상태·선택 항목·표시 모드를 JSON 한 덩어리로 담아 돌려줍니다.
+    ///   Returns collapsed state, selected item and display mode in one JSON chunk.
     /// </summary>
-    /// <returns><see cref="LoadLayout"/> 에 그대로 되돌려 줄 수 있는 JSON. 설정 파일에 담아 두는 용도입니다.</returns>
+    /// <returns>JSON that can be given back to <see cref="LoadLayout"/> as is. For keeping in a settings file.</returns>
     /// <remarks>
-    ///   주의: 항목을 <b>캡션으로 식별하지 않습니다</b> — 번역되면 짝이 깨져 상태가 조용히 사라집니다.
-    ///   식별자는 <see cref="TNavItem.Key"/> 이며, <b>Key 가 빈 항목은 저장에서 빠집니다</b>.
-    ///   서브 항목도 자기 Key 로 함께 담깁니다(중첩 구조가 아니라 평평한 목록이라, 항목을
-    ///   다른 그룹으로 옮겨도 접힘 상태가 따라옵니다).
+    ///   Warning: items are <c>not identified by caption</c>: translation would break the match and state would
+    ///   silently disappear. The identifier is <see cref="TNavItem.Key"/>, and <c>items with an empty Key are left out
+    ///   of the save</c>. Child items are stored with their own Key too (a flat list, not a nested structure, so the
+    ///   collapsed state follows even if an item moves to another group).
     /// </remarks>
     function  SaveLayout: string;
     /// <summary>
-    ///   <see cref="SaveLayout"/> 이 만든 JSON 을 읽어 접힘 상태·선택 항목·표시 모드를 되돌립니다.
+    ///   Reads JSON made by <see cref="SaveLayout"/> and restores collapsed state, selected item and display mode.
     /// </summary>
-    /// <param name="AJson">저장해 둔 JSON. 빈 문자열이거나 형식이 맞지 않으면 아무 일도 하지 않습니다.</param>
-    /// <remarks>주의: 저장에는 <b>접힌 항목만</b> 담깁니다 — 되돌릴 때 목록에 없는 항목은
-    ///   <b>펼침</b>이 됩니다. 그래야 "전부 펼쳐 둔 상태"도 그대로 되돌아옵니다(접힘만 담고
-    ///   나머지를 그대로 두면 펼친 것이 접힌 채로 남습니다). 저장 뒤 새로 늘어난 항목도 펼침입니다.</remarks>
+    /// <param name="AJson">Saved JSON. Does nothing if empty or in the wrong format.</param>
+    /// <remarks>Warning: the save holds <c>only collapsed items</c>: on restore, items not in the list become
+    ///   <c>expanded</c>. That way an "all expanded" state also comes back as is (keeping only collapsed and leaving
+    ///   the rest alone would leave expanded ones collapsed). Items added after saving are also expanded.</remarks>
     procedure LoadLayout(const AJson: string);
   published
     /// <summary>
-    ///   항목 아이콘을 <see cref="TNavItem.ImageIndex"/> 로 가져올 SVG 이미지 리스트.
-    ///   지정하지 않으면 항목은 <see cref="TNavItem.IconName"/>(전역 SVG 레지스트리)을 쓴다.
+    ///   SVG image list to get item icons from through <see cref="TNavItem.ImageIndex"/>.
+    ///   If not set, items use <see cref="TNavItem.IconName"/> (global SVG registry).
     /// </summary>
     property Images: TImageList read GetImages write SetImages;
     /// <summary>
-    ///   상단 항목 목록 — 폼 디자이너에서 항목 편집기로 짜거나(DFM 에 남는다) 코드로 <see cref="AddGroup"/>/<see cref="AddItem"/>/
-    ///   <see cref="AddSeparator"/>. 컨트롤이 소유·해제한다.
+    ///   Top item list: build it with the item editor in the form designer (kept in the DFM) or in code with
+    ///   <see cref="AddGroup"/>/<see cref="AddItem"/>/<see cref="AddSeparator"/>. The control owns and frees it.
     /// </summary>
-    /// <remarks>published 라 디자인 중에도 항목을 짜고 고를 수 있다.</remarks>
+    /// <remarks>It is published, so items can be built and picked at design time.</remarks>
     property Items: TNavItems read FItems write SetItemsColl stored IsItemsStored;
-    /// <summary>하단 고정 항목 목록. Items 와 같은 선택 모델을 공유한다. 컨트롤이 소유·해제한다.</summary>
+    /// <summary>Fixed bottom item list. Shares the same selection model as Items. The control owns and frees it.</summary>
     property FooterItems: TNavItems read FFooterItems write SetFooterItemsColl stored IsFooterItemsStored;
-    /// <summary>헤더 검색 상자까지 촘촘하게 — 생성자가 정하는 기본 밀도다.</summary>
+    /// <summary>Dense up to the header search box: the default density set by the constructor.</summary>
     property Density default cdCompact;
-    /// <summary>키보드로 항목을 옮기므로 기본으로 탭 정지점이다.</summary>
+    /// <summary>A tab stop by default because items are moved by keyboard.</summary>
     property TabStop default True;
-    /// <summary>그룹헤더/서브 보유 항목의 펼침·접힘 전환에 자식 블록 높이 reveal 애니메이션을
-    ///   사용할지 여부. 기본 True. False 면 즉시(Rebuild 만으로) 전환한다.</summary>
+    /// <summary>Whether to use the child block height reveal animation for expanding/collapsing group headers and items
+    ///   with children. Default True. If False, switches immediately (Rebuild only).</summary>
     property AnimateCollapse: Boolean read FAnimateCollapse write SetAnimateCollapse default True;
-    /// <summary>Compact 모드의 고정 폭(96DPI 논리값). 기본 50.</summary>
+    /// <summary>Fixed width of Compact mode (logical value at 96DPI). Default 50.</summary>
     property CompactWidth: Integer read FCompactWidth write SetCompactWidth default 50;
-    /// <summary>한 단계 들여쓰기 폭(96DPI 논리값) — 섹션 아래 항목과 하위 항목에 쓴다. 기본 10.</summary>
+    /// <summary>One level of indentation width (logical value at 96DPI): used for items under sections and child items.
+/// Default 10.</summary>
     property Indent: Integer read FIndent write SetIndent default 10;
-    /// <summary>선택·호버 배경을 메뉴 가장자리에서 띄우는 여백(96DPI 논리값). 기본 0 — 배경이 양쪽 끝까지 닿는다.</summary>
+    /// <summary>Margin that lifts the selection and hover background off the menu edge (logical value at 96DPI). Default
+/// 0: the background reaches both ends.</summary>
     /// <remarks>
-    ///   <para>글자·아이콘도 그만큼 들어가고, 항목 사이와 목록의 위아래에도 틈이 생긴다. 누를 수 있는 자리는 행 전체 그대로다.</para>
-    ///   <para>메뉴 전체를 카드로 보이려면 바깥 여백은 <c>AlignWithMargins</c>·<c>Margins</c>, 테두리와 둥근 모서리는
-    ///     <c>Border</c>(<c>Visible</c>, <c>Shape = bscRounded</c>, <c>CornerRadius</c>)와 함께 쓴다.</para>
+    ///   <para>Text and icons move in by the same amount, and gaps appear between items and above and below the list.
+    ///   The clickable place is still the whole row.</para>
+    ///   <para>To show the whole menu as a card, use <c>AlignWithMargins</c> and <c>Margins</c> for the outer margin,
+    ///     together with <c>Border</c> (<c>Visible</c>, <c>Shape = bscRounded</c>, <c>CornerRadius</c>) for border and
+    ///     rounded corners.</para>
     /// </remarks>
     property ItemInset: Integer read FItemInset write SetItemInset default 0;
-    /// <summary>선택·호버 배경의 모서리 반지름(96DPI 논리값). 기본 0.</summary>
+    /// <summary>Corner radius of the selection and hover background (logical value at 96DPI). Default 0.</summary>
     property ItemRadius: Integer read FItemRadius write SetItemRadius default 0;
-    /// <summary>정렬할 때 <c>Margins</c> 만큼 바깥을 비운다 — 그 자리에는 부모의 바탕이 보인다.</summary>
+    /// <summary>Leaves <c>Margins</c> empty outside when aligning: the parent's background shows there.</summary>
     property AlignWithMargins;
-    /// <summary>바깥 여백(<c>AlignWithMargins</c> 일 때).</summary>
+    /// <summary>Outer margins (when <c>AlignWithMargins</c>).</summary>
     property Margins;
-    /// <summary>컨트롤 테두리(표시/색/두께/모양/모서리 반경). Visible 기본 False.
-    ///   TScrollControl 이 TBorderedControl 을 상속하면서 제공된다.</summary>
+    /// <summary>Control border (visibility/color/thickness/shape/corner radius). Visible defaults to False.
+    ///   Provided because TScrollControl inherits TBorderedControl.</summary>
     property Border;
-    /// <summary>헤더(햄버거+검색창) 영역의 스타일 그룹 — 배경/구분선/아이콘/모서리/높이.
-    ///   TContentPanel 의 Title/Footer 와 동일한 그룹 프로퍼티 패턴.</summary>
+    /// <summary>Style group of the header (hamburger + search box) area: background/separator/icon/corner/height.
+    ///   Same group property pattern as Title/Footer of TContentPanel.</summary>
     property Header: TNavHeader read FHeader write SetHeader;
-    /// <summary>전체 펼침/축소 표시 모드. 초기 지정 + 런타임 읽기/쓰기. 기본 nvmExpanded. 값을 쓰면
-    ///   Compact↔Expanded 전환 시 폭을 자동 조정하고(<see cref="ToggleCompact"/> 참조) 다시 그린다.</summary>
+    /// <summary>Whole expanded/compact display mode. Initial setting + runtime read/write. Default nvmExpanded. Writing
+    ///   a value auto adjusts the width when switching between Compact and Expanded (see <see cref="ToggleCompact"/>)
+    ///   and repaints.</summary>
     property DisplayMode: TNavDisplayMode read FDisplayMode write SetDisplayMode default nvmExpanded;
-    /// <summary>리사이즈 최대 폭(96DPI 논리값). 기본 380.</summary>
+    /// <summary>Maximum resize width (logical value at 96DPI). Default 380.</summary>
     property MaxWidth: Integer read FMaxWidth write SetMaxWidth default 380;
-    /// <summary>리사이즈 최소 폭(96DPI 논리값). 기본 170.</summary>
+    /// <summary>Minimum resize width (logical value at 96DPI). Default 170.</summary>
     property MinWidth: Integer read FMinWidth write SetMinWidth default 170;
-    /// <summary>우측 가장자리 자체 리사이즈 그립 사용 여부. 기본 True.</summary>
+    /// <summary>Whether to use the control's own resize grip at the right edge. Default True.</summary>
     property Resizable: Boolean read FResizable write SetResizable default True;
-    /// <summary>검색 필터가 시작되는 최소 글자 수. 기본 2.</summary>
+    /// <summary>Minimum number of characters at which the search filter starts. Default 2.</summary>
     property SearchMinChars: Integer read FSearchMinChars write FSearchMinChars default 2;
-    /// <summary>선택 항목 좌측 accent bar 표시 여부. 끄면 배경만으로 현재 위치를 표시한다. 기본 False.</summary>
+    /// <summary>Whether to show the accent bar at the left of the selected item. When off, the current position is shown by
+/// background only. Default False.</summary>
     property ShowAccentBar: Boolean read FShowAccentBar write SetShowAccentBar default False;
-    /// <summary>헤더([가장 왼쪽 햄버거 버튼][나머지 검색창]) 영역 표시 여부. 로고·앱 이름은 캡션바
-    ///   소관이라 헤더에 넣지 않는다. False 면 헤더 전체가 사라진다. 기본 True.</summary>
+    /// <summary>Whether to show the header ([leftmost hamburger button][the rest search box]) area. Logo and app name belong
+    ///   to the caption bar and are not put in the header. If False the whole header disappears. Default True.</summary>
     property ShowHeader: Boolean read FShowHeader write SetShowHeader default True;
-    /// <summary>헤더에 인라인 검색창 노출 여부(항목 필터). 기본 False.</summary>
+    /// <summary>Whether to show the inline search box in the header (item filter). Default False.</summary>
     property ShowSearch: Boolean read FShowSearch write SetShowSearch default False;
 
-    /// <summary><see cref="DisplayMode"/> 가 변경됐을 때(<see cref="ToggleCompact"/> 포함) 발생.</summary>
+    /// <summary>Fires when <see cref="DisplayMode"/> changes (including by <see cref="ToggleCompact"/>).</summary>
     property OnDisplayModeChange: TNotifyEvent read FOnDisplayModeChange write FOnDisplayModeChange;
-    /// <summary>그룹 헤더가 클릭으로 접힘/펼침이 토글됐을 때 발생. 서브 보유 항목의 서브 목록
-    ///   열림/닫힘 토글은 이 이벤트를 발생시키지 않는다.</summary>
+    /// <summary>Fires when a group header is collapsed/expanded by a click. Toggling the child list of an item with
+    ///   children does not raise this event.</summary>
     property OnGroupToggle: TNavItemEvent read FOnGroupToggle write FOnGroupToggle;
-    /// <summary>리프 항목이 클릭됐을 때 발생(선택 변경 여부와 무관하게 매 클릭마다).</summary>
+    /// <summary>Fires when a leaf item is clicked (every click, whether or not the selection changes).</summary>
     property OnItemClick: TNavItemEvent read FOnItemClick write FOnItemClick;
-    /// <summary>리프 항목이 클릭으로 선택 처리될 때 발생. 이미 선택된 항목을 다시 클릭해도
-    ///   (<see cref="SelectedKey"/> 값이 같아도) 발생한다.</summary>
+    /// <summary>Fires when a leaf item is selected by a click. Also fires when an already selected item is clicked again
+    ///   (<see cref="SelectedKey"/> unchanged).</summary>
     property OnItemSelected: TNavItemEvent read FOnItemSelected write FOnItemSelected;
-    /// <summary>우측 리사이즈 그립 드래그가 끝나(<see cref="MouseUp"/>) 폭이 확정됐을 때 발생.</summary>
+    /// <summary>Fires when dragging the right resize grip ends (<see cref="MouseUp"/>) and the width is settled.</summary>
     property OnWidthChanged: TNotifyEvent read FOnWidthChanged write FOnWidthChanged;
   end;
 
-  /// <summary>섹션 헤더 정의(Kind=nikGroupHeader)를 만든다. <see cref="TNavItemDef.Enabled"/>/
-  ///   <see cref="TNavItemDef.Visible"/> 을 True 로 보장한다(값 레코드 제로 초기화 함정 방지).</summary>
-  /// <param name="ACaption">섹션 헤더 라벨.</param>
-  /// <returns>구성된 항목 정의.</returns>
+  /// <summary>Makes a section header definition (Kind=nikGroupHeader). Guarantees <see cref="TNavItemDef.Enabled"/>/
+  ///   <see cref="TNavItemDef.Visible"/> True (avoids the zero-initialized value record trap).</summary>
+  /// <param name="ACaption">Section header label.</param>
+  /// <returns>The built item definition.</returns>
   function NavGroup(const ACaption: string): TNavItemDef;
-  /// <summary>일반 항목 정의(Kind=nikItem)를 만든다. <see cref="TNavItemDef.Enabled"/>/
-  ///   <see cref="TNavItemDef.Visible"/> 을 True 로 보장한다(값 레코드 제로 초기화 함정 방지).
-  ///   서브 항목은 반환값의 <see cref="TNavItemDef.SubItems"/> 에 직접 배열을 대입해 채운다.</summary>
-  /// <param name="AKey">선택·식별자.</param>
-  /// <param name="ACaption">항목 라벨.</param>
-  /// <param name="AIcon">아이콘 이름(선택, 기본 빈 문자열).</param>
-  /// <param name="ABadge">카운트/상태 배지 텍스트(선택, 기본 빈 문자열).</param>
-  /// <returns>구성된 항목 정의.</returns>
+  /// <summary>Makes an ordinary item definition (Kind=nikItem). Guarantees <see cref="TNavItemDef.Enabled"/>/
+  ///   <see cref="TNavItemDef.Visible"/> True (avoids the zero-initialized value record trap).
+  ///   Fill child items by assigning an array directly to <see cref="TNavItemDef.SubItems"/> of the return
+  ///   value.</summary>
+  /// <param name="AKey">Selection and identifier.</param>
+  /// <param name="ACaption">Item label.</param>
+  /// <param name="AIcon">Icon name (optional, default empty string).</param>
+  /// <param name="ABadge">Count/status badge text (optional, default empty string).</param>
+  /// <returns>The built item definition.</returns>
   function NavItem(const AKey, ACaption: string; const AIcon: string = ''; const ABadge: string = ''): TNavItemDef;
-  /// <summary>구분선 정의(Kind=nikSeparator)를 만든다.</summary>
-  /// <returns>구성된 항목 정의.</returns>
+  /// <summary>Makes a separator definition (Kind=nikSeparator).</summary>
+  /// <returns>The built item definition.</returns>
   function NavSeparator: TNavItemDef;
 
 implementation

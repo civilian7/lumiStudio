@@ -975,6 +975,7 @@ type
   TStringsOption = (soStrictDelimiter,soWriteBOM,soTrailingLineBreak,soUseLocale,soPreserveBOM);
   TStringsOptions = set of TStringsOption;
 
+  /// <summary>A list of text lines, each may carry an object: items of lists and combos, lines of a memo. <c>Text</c> is all of it.</summary>
   TStrings = class(TPersistent)
   private
     FDefaultEncoding: TEncoding;
@@ -1181,6 +1182,7 @@ type
   TStringsSortStyle = (sslNone,sslUser,sslAuto);
   TStringsSortStyles = Set of TStringsSortStyle;
 
+  /// <summary>A <c>TStrings</c> that holds its own lines; can sort them and look one up fast.</summary>
   TStringList = class(TStrings)
   private
     FList: PStringItemList;
@@ -1249,6 +1251,7 @@ type
 
   TStringListTextCompare = function(const s1, s2: string): PtrInt of object;
 
+  /// <summary>A <c>TStrings</c> that holds its own lines; can sort them and look one up fast.</summary>
   TStringList = class(TStrings)
   private
     FMap: TFPStrObjMap;
@@ -2546,6 +2549,7 @@ type
 
   { TComponent }
 
+  /// <summary>Base of everything a form file can hold: a name, an owner that frees it, and the components it owns.</summary>
   TComponent = class(TPersistent,IUnknown,IInterfaceComponentReference)
   private
     FOwner: TComponent;
@@ -2697,6 +2701,7 @@ type
 
 { TBasicAction }
 
+  /// <summary>Base of actions: what a button or menu item does, with its state, in one place. Use <c>TAction</c>.</summary>
   TBasicAction = class(TComponent)
   private
     FActionComponent: TComponent;

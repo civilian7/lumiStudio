@@ -37,7 +37,7 @@ type
   TTablePart = (tpAll, tpHeaders, tpData, tpTotals, tpThisRow);
   TTableParts = set of TTablePart;
 
-  { cells by the names of a table and its columns: 표1[금액], 표1[[#Headers],[금액]], 표1[@금액] }
+  { cells by the names of a table and its columns: '표1[금액]', '표1[[#Headers],[금액]]', '표1[@금액]' }
   TTableReference = record
     { '' the table the formula stands in }
     TableName: string;

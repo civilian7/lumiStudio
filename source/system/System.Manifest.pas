@@ -1,13 +1,14 @@
 ﻿// =============================================================================
-// System.Manifest - 서버 파일 매니페스트(JSON) 와 로컬 디렉토리를 비교해 변경 목록 산출.
+// System.Manifest - compares a server file manifest (JSON) with a local directory and produces the change list.
 //
-// 주 용도: 버전관리/배포 동기화 — 서버가 준 (상대경로, MD5, 크기, 압축크기) 목록과
-//   로컬 파일을 비교해 다운로드/갱신이 필요한 파일만 추려낸다.
+// Main use: version control and deployment sync: compares the list of (relative path, MD5, size, compressed size)
+//   given by the server with local files and picks out only the files needing download or update.
 //
-// 성능:
-//   - 크기가 다르면 해시 없이 즉시 '변경'으로 판정(불필요한 해시 회피).
-//   - 크기가 같은 후보만 System.HashExt 의 TMD5.HashFiles 로 '멀티코어 병렬' 해시 비교.
-//   - MD5 는 비보안 변경 감지 용도(서버 매니페스트와 동일 알고리즘 가정).
+// Performance:
+//   - A different size is judged 'changed' at once without hashing (avoids unneeded hashing).
+//   - Only candidates with equal size are compared by hash, 'multicore parallel' with TMD5.HashFiles of
+//     System.HashExt.
+//   - MD5 is for non-security change detection (assumes the same algorithm as the server manifest).
 // =============================================================================
 unit System.Manifest;
 
@@ -23,89 +24,90 @@ resourcestring
   SManifestJsonArrayFieldMismatch = '매니페스트 JSON 이 배열이 아니거나 ArrayField 가 맞지 않습니다';
 
 type
-  /// <summary>매니페스트 한 항목(서버가 알려준 파일 메타).</summary>
+  /// <summary>One manifest item (file metadata reported by the server).</summary>
   TFileEntry = record
-    /// <summary>파일명(베이스 네임).</summary>
+    /// <summary>File name (base name).</summary>
     FileName: string;
-    /// <summary>매니페스트 루트 기준 상대경로(비교 키).</summary>
+    /// <summary>Path relative to the manifest root (comparison key).</summary>
     RelPath: string;
-    /// <summary>기대 MD5(16진). 대소문자 무시 비교.</summary>
+    /// <summary>Expected MD5 (hex). Compared case-insensitively.</summary>
     Md5: string;
-    /// <summary>원본 파일 크기(바이트).</summary>
+    /// <summary>Original file size (bytes).</summary>
     Size: Int64;
-    /// <summary>압축 크기(바이트). 비교에는 쓰지 않고 메타로 보관.</summary>
+    /// <summary>Compressed size (bytes). Not used in comparison; kept as metadata.</summary>
     CompressedSize: Int64;
   end;
 
-  /// <summary>변경 분류.</summary>
+  /// <summary>Change classification.</summary>
   TChangeKind = (
-    ckNew,         // 매니페스트에 있으나 로컬에 없음 → 다운로드 필요
-    ckModified,    // 로컬에 있으나 크기/해시 불일치 → 갱신 필요
-    ckUnchanged,   // 동일
-    ckDeleted      // 로컬에만 있고 매니페스트엔 없음 → 삭제 후보(옵션)
+    ckNew,         // In the manifest but not local → download needed
+    ckModified,    // Local but size or hash differs → update needed
+    ckUnchanged,   // Same
+    ckDeleted      // Only local, not in the manifest → deletion candidate (option)
   );
 
-  /// <summary>파일 변경 분류를 영문 문자열로 변환하는 헬퍼.</summary>
+  /// <summary>Helper converting a file change classification to an English string.</summary>
   TChangeKindHelper = record helper for TChangeKind
-    /// <summary>변경 분류에 따라 New, Modified, Unchanged, Deleted 중 하나를 반환하며, 정의되지 않은 값은 '?'로 표시한다.</summary>
+    /// <summary>Returns New, Modified, Unchanged or Deleted by classification; undefined values show as '?'.</summary>
     function ToString: string;
   end;
 
-  /// <summary>비교 결과 한 항목.</summary>
+  /// <summary>One comparison result item.</summary>
   TFileChange = record
-    /// <summary>상대경로.</summary>
+    /// <summary>Relative path.</summary>
     RelPath: string;
-    /// <summary>분류.</summary>
+    /// <summary>Classification.</summary>
     Kind: TChangeKind;
-    /// <summary>매니페스트 항목(ckDeleted 면 비어 있음).</summary>
+    /// <summary>Manifest item (empty for ckDeleted).</summary>
     Remote: TFileEntry;
-    /// <summary>로컬 파일 크기(없으면 -1).</summary>
+    /// <summary>Local file size (-1 if absent).</summary>
     LocalSize: Int64;
-    /// <summary>로컬 MD5(해시를 계산한 경우만 채워짐, 16진).</summary>
+    /// <summary>Local MD5 (filled only if the hash was computed, hex).</summary>
     LocalMd5: string;
   end;
 
-  /// <summary>JSON 필드 키 매핑(서버 포맷에 맞게 조정). 기본값은 흔한 영문 키.</summary>
+  /// <summary>JSON field key mapping (adjust to the server format). Defaults are common English keys.</summary>
   TManifestKeys = record
-    /// <summary>루트가 객체일 때 파일 배열이 담긴 필드명. ''(기본) 이면 루트 자체가 배열.</summary>
+    /// <summary>Field holding the file array when the root is an object. If '' (default), the root itself is the array.</summary>
     ArrayField: string;
     FileNameKey: string;
     RelPathKey: string;
     Md5Key: string;
     SizeKey: string;
     CompressedSizeKey: string;
-    /// <summary>기본 키: name / path / md5 / size / csize, 루트=배열.</summary>
+    /// <summary>Default keys: name / path / md5 / size / csize, root = array.</summary>
     class function Default: TManifestKeys; static;
   end;
 
-  /// <summary>매니페스트 파싱 + 로컬 비교(병렬).</summary>
+  /// <summary>Manifest parsing + local comparison (parallel).</summary>
   TManifest = class
   public
-    /// <summary>기본 키로 JSON 매니페스트를 파싱한다.</summary>
+    /// <summary>Parses a JSON manifest with the default keys.</summary>
     class function Parse(const AJson: string): TArray<TFileEntry>; overload; static;
-    /// <summary>지정한 키 매핑으로 JSON 매니페스트를 파싱한다.</summary>
-    /// <exception cref="EArgumentException">JSON 구조가 배열/객체가 아니면 발생</exception>
+    /// <summary>Parses a JSON manifest with the given key mapping.</summary>
+    /// <exception cref="EArgumentException">Raised if the JSON structure is not an array or object</exception>
     class function Parse(const AJson: string; const AKeys: TManifestKeys): TArray<TFileEntry>; overload; static;
 
     /// <summary>
-    ///   매니페스트와 로컬 디렉토리를 비교해 전체 분류 결과를 반환한다.
-    ///   크기 불일치는 즉시 ckModified, 크기 일치 파일만 멀티코어로 MD5 비교한다.
+    ///   Compares a manifest with a local directory and returns the full classification result.
+    ///   A size mismatch is ckModified at once; only files of equal size are MD5-compared on multiple cores.
     /// </summary>
-    /// <param name="AManifest">서버 매니페스트 항목들</param>
-    /// <param name="ALocalRoot">상대경로의 기준이 되는 로컬 디렉토리</param>
-    /// <param name="ADetectDeleted">true 면 매니페스트에 없는 로컬 전용 파일도 ckDeleted 로 보고</param>
-    /// <param name="AWorkers">병렬 해시 워커 수(0=코어 수)</param>
-    /// <returns>모든 항목의 분류(ckUnchanged 포함). 변경만 원하면 ChangedOnly 사용</returns>
-    /// <remarks>주의: 상대경로가 <paramref name="ALocalRoot"/> 밖을 가리키는 항목(<c>..</c>·드라이브·UNC·뿌리 경로)은
-    ///   결과에서 뺀다. 매니페스트는 서버가 주는 값이라, 그대로 두면 받는 쪽이 루트 밖 파일을 읽고 덮어쓴다.</remarks>
+    /// <param name="AManifest">Server manifest items</param>
+    /// <param name="ALocalRoot">Local directory that relative paths are based on</param>
+    /// <param name="ADetectDeleted">If true, local-only files not in the manifest are also reported as ckDeleted</param>
+    /// <param name="AWorkers">Number of parallel hash workers (0 = core count)</param>
+    /// <returns>Classification of all items (including ckUnchanged). Use ChangedOnly for changes only</returns>
+    /// <remarks>Warning: items whose relative path points outside <paramref name="ALocalRoot"/> (<c>..</c>, drive, UNC,
+    ///   root paths) are left out of the result. The manifest is a value given by the server, and left as is, the
+    ///   receiver would read and overwrite files outside the root.</remarks>
     class function Compare(const AManifest: TArray<TFileEntry>; const ALocalRoot: string;
       ADetectDeleted: Boolean = False; AWorkers: Integer = 0): TArray<TFileChange>; static;
 
-    /// <summary>JSON 매니페스트와 로컬 디렉토리를 한 번에 비교(기본 키).</summary>
+    /// <summary>Compares a JSON manifest with a local directory in one call (default keys).</summary>
     class function CompareJson(const AJson, ALocalRoot: string;
       ADetectDeleted: Boolean = False; AWorkers: Integer = 0): TArray<TFileChange>; static;
 
-    /// <summary>변경된 항목(ckNew/ckModified/ckDeleted)만 추려서 반환한다.</summary>
+    /// <summary>Returns only changed items (ckNew/ckModified/ckDeleted).</summary>
     class function ChangedOnly(const AChanges: TArray<TFileChange>): TArray<TFileChange>; static;
   end;
 

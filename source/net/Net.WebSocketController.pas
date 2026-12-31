@@ -1,14 +1,14 @@
 ﻿unit Net.WebSocketController;
 
 {
-  어트리뷰트 기반 WebSocket 컨트롤러(HTTP 컨트롤러 Net.HttpController 와 대칭).
+  Attribute-based WebSocket controllers (symmetric to the HTTP controllers Net.HttpController).
 
-  - [WsEndpoint('/chat')] 로 클래스에 경로를 부여하고, 메서드에 [WsOnOpen]/[WsOnMessage]/
-    [WsOnClose] 를 달면 RTTI 스캔으로 해당 경로의 WS 핸들러로 매핑된다.
-  - unit initialization 에서 THttp... 처럼 TWsControllers.RegisterController(TMyController)
-    로 셀프 등록. 브리지 모듈을 통해 TWebSocketModules.InstallAll 에 함께 묶인다.
+  - Give a class a path with [WsEndpoint('/chat')] and put [WsOnOpen]/[WsOnMessage]/[WsOnClose] on methods; an RTTI
+    scan maps them to the WS handlers of that path.
+  - Register itself in unit initialization with TWsControllers.RegisterController(TMyController), like THttp....
+    Through a bridge module it is bundled into TWebSocketModules.InstallAll.
 
-  액션 시그니처(고정):
+  Action signatures (fixed):
     [WsOnOpen]    procedure(const ALink: TWebSocketLink);
     [WsOnMessage] procedure(const ALink: TWebSocketLink; const AMessage: TWebSocketMessage);
     [WsOnClose]   procedure(const ALink: TWebSocketLink; const AEnd: TWebSocketEnd);
@@ -31,33 +31,33 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>클래스 레벨 WebSocket 엔드포인트 경로.</summary>
+  /// <summary>Class-level WebSocket endpoint path.</summary>
   WsEndpointAttribute = class(TCustomAttribute)
   private
     FPath: string;
   public
     constructor Create(const APath: string);
-    /// <summary>WsEndpoint 특성으로 지정한 엔드포인트 경로.</summary>
+    /// <summary>Endpoint path set by the WsEndpoint attribute.</summary>
     property Path: string read FPath;
   end;
 
-  /// <summary>연결(OnOpen) 액션 표시.</summary>
+  /// <summary>Marks a connect (OnOpen) action.</summary>
   WsOnOpenAttribute = class(TCustomAttribute);
-  /// <summary>메시지(OnMessage) 액션 표시.</summary>
+  /// <summary>Marks a message (OnMessage) action.</summary>
   WsOnMessageAttribute = class(TCustomAttribute);
-  /// <summary>닫힘(OnClose) 액션 표시.</summary>
+  /// <summary>Marks a close (OnClose) action.</summary>
   WsOnCloseAttribute = class(TCustomAttribute);
 
-  /// <summary>WebSocket 컨트롤러 베이스(가상 생성자로 RTTI 인스턴스화 지원).</summary>
+  /// <summary>WebSocket controller base (a virtual constructor supports RTTI instantiation).</summary>
   TWsController = class
   public
     constructor Create; virtual;
   end;
-  /// <summary>TWsController 의 클래스 참조. RTTI 로 컨트롤러 인스턴스를 만들 때 쓴다.</summary>
+  /// <summary>Class reference of TWsController. Used to create controller instances by RTTI.</summary>
   TWsControllerClass = class of TWsController;
 
   /// <summary>
-  ///   WebSocket 컨트롤러 레지스트리. 컨트롤러를 셀프 등록하고 RTTI 로 엔드포인트에 매핑한다.
+  ///   WebSocket controller registry. Controllers register themselves and are mapped to endpoints by RTTI.
   /// </summary>
   TWsControllers = class
   strict private
@@ -72,13 +72,13 @@ type
     class function MakeMessageHandler(const AInstance: TObject; const AMethod: TRttiMethod): TWebSocketMessageEvent; static;
     class function MakeCloseHandler(const AInstance: TObject; const AMethod: TRttiMethod): TWebSocketEndEvent; static;
   public
-    /// <summary>컨트롤러 클래스를 등록한다(보통 unit initialization 에서 호출).</summary>
+    /// <summary>Registers a controller class (usually called in unit initialization).</summary>
     class procedure RegisterController(const AClass: TWsControllerClass); static;
-    /// <summary>등록된 모든 컨트롤러를 RTTI 로 스캔해 WS 서버 엔드포인트로 설치한다.</summary>
+    /// <summary>Scans all registered controllers by RTTI and installs them as WS server endpoints.</summary>
     class procedure InstallAll(const AServer: THttpServer); static;
-    /// <summary>등록된 컨트롤러 개수.</summary>
+    /// <summary>Number of registered controllers.</summary>
     class function Count: Integer; static;
-    /// <summary>등록을 모두 비운다(주로 테스트용).</summary>
+    /// <summary>Clears all registrations (mainly for tests).</summary>
     class procedure Clear; static;
   end;
 

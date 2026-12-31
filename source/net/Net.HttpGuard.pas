@@ -1,30 +1,31 @@
 ﻿{******************************************************************************}
 {                                                                              }
-{       HTTP/소켓 서버 운영 보호기 — per-IP 연결 제한, graceful shutdown        }
+{       HTTP/socket server operation guard: per-IP connection limit, graceful shutdown        }
 {                                                                              }
 {******************************************************************************}
 unit Net.HttpGuard;
 
 (*
-  운영 환경에서 흔히 필요한 보호 장치를 묶은 보조 클래스.
+  Helper classes bundling protections commonly needed in production.
 
   THttpGuard:
-    - per-IP 동시 연결 제한 (slowloris/DoS 1차 방어)
-    - 임계를 넘은 연결은 소켓을 받자마자 닫는다(THttpServer.OnAdmit) — TLS 핸드셰이크도 하지 않는다
-    - 연결의 시작과 끝(OnConnectionOpened/OnConnectionClosed)으로 센다
+    - Limits concurrent connections per IP (first defense against slowloris/DoS)
+    - Connections over the threshold are closed as soon as the socket is accepted (THttpServer.OnAdmit); no TLS
+      handshake either
+    - Counted by the start and end of connections (OnConnectionOpened/OnConnectionClosed)
 
-  사용:
+  Usage:
     var Guard := THttpGuard.Create;
     Guard.MaxConnectionsPerIp := 50;
-    Guard.AttachTo(MyServer);      // 시작하기 전에
+    Guard.AttachTo(MyServer);      // before starting
     ...
     MyServer.Start(...);
     ...
     MyServer.Free;
-    Guard.Free;                    // 서버보다 오래 산다
+    Guard.Free;                    // outlives the server
 
-  주의: AttachTo 는 기존 이벤트를 chain(보관 + 다음 호출).
-  여러 Guard 를 동시에 attach 해도 안전.
+  Warning: AttachTo chains existing events (keeps them and calls them next).
+  Attaching several Guards at once is safe too.
 *)
 
 interface
@@ -43,15 +44,15 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>per-IP 연결 카운터 + 임계 초과 시 자동 차단.</summary>
+  /// <summary>Per-IP connection counter + automatic blocking over the threshold.</summary>
   THttpGuard = class
   strict private
     type
-      /// <summary>한 주소의 연결들.</summary>
+      /// <summary>Connections of one address.</summary>
       TPeerLinks = record
-        /// <summary>맺어진 연결.</summary>
+        /// <summary>Established connections.</summary>
         Open: Integer;
-        /// <summary>받아들였으나 아직 맺어지지 않은(TLS 핸드셰이크 중인) 연결이 온 때들. 오래된 것이 앞.</summary>
+        /// <summary>Arrival times of connections accepted but not yet established (in TLS handshake). Oldest first.</summary>
         Waiting: TArray<Int64>;
       end;
     var
@@ -59,14 +60,14 @@ type
       FPeers: TDictionary<string, TPeerLinks>;
       FMaxPerIp: Integer;
       FAttached: Boolean;
-      /// <summary>받아들인 연결이 이보다 오래 맺어지지 않으면 없는 것으로 친다.</summary>
+      /// <summary>An accepted connection not established for longer than this is treated as nonexistent.</summary>
       FWaitLimitMs: Int64;
       FPrevAdmit: TLinkAdmitEvent;
       FPrevOpened: THttpPeerEvent;
       FPrevClosed: THttpPeerEndEvent;
       FPrevHandshakeFailed: TLinkEndEvent;
-      FBlocked: Int64;             // 누적 차단 수
-      FShuttingDown: Integer;      // 0/1 — Graceful shutdown 모드 플래그
+      FBlocked: Int64;             // Cumulative number blocked
+      FShuttingDown: Integer;      // 0/1: graceful shutdown mode flag
     function  Admit(const APeer: TNetAddress): Boolean;
     procedure DropWaiting(var ALinks: TPeerLinks);
     procedure Settle(const AIp: string; const ALinks: TPeerLinks);
@@ -74,39 +75,40 @@ type
     constructor Create;
     destructor  Destroy; override;
 
-    /// <summary>서버에 부착(기존 이벤트 핸들러는 chain). 서버를 시작하기 전에 부른다.</summary>
+    /// <summary>Attaches to a server (existing event handlers are chained). Call before starting the server.</summary>
     procedure AttachTo(const AServer: THttpServer);
-    /// <summary>부착 해제(기존 핸들러 복원). 멈춘 서버에서만 부른다.</summary>
+    /// <summary>Detaches (restores the existing handlers). Call only on a stopped server.</summary>
     procedure Detach(const AServer: THttpServer);
 
-    /// <summary>현재 IP의 동시 연결 수.</summary>
+    /// <summary>Current number of concurrent connections of an IP.</summary>
     function  CountForIp(const AIp: string): Integer;
-    /// <summary>총 IP 종류 수(현재 연결된 고유 IP).</summary>
+    /// <summary>Total number of distinct IPs (unique IPs connected now).</summary>
     function  IpCount: Integer;
-    /// <summary>누적 차단 수.</summary>
+    /// <summary>Cumulative number blocked.</summary>
     function  BlockedCount: Int64;
 
-    /// <summary>IP당 동시 연결 상한. 0 또는 음수면 무제한.</summary>
+    /// <summary>Limit of concurrent connections per IP. Unlimited if 0 or negative.</summary>
     property MaxConnectionsPerIp: Integer read FMaxPerIp write FMaxPerIp;
 
     /// <summary>
-    ///   Graceful shutdown 모드 진입. 이후 신규 연결은 받자마자 닫혀
-    ///   서버가 새 트래픽을 받지 않게 된다. 활성 연결은 자연 종료를 기다린다.
-    ///   GracefulShutdown 헬퍼와 함께 사용.
+    ///   Enters graceful shutdown mode. New connections from then on are closed as soon as they are accepted, so the
+    ///   server takes no new traffic. Active connections are left to end naturally. Use with the GracefulShutdown
+    ///   helper.
     /// </summary>
     procedure BeginShutdown;
-    /// <summary>Graceful shutdown 모드 해제(취소 시).</summary>
+    /// <summary>Leaves graceful shutdown mode (on cancel).</summary>
     procedure CancelShutdown;
-    /// <summary>Shutdown 모드 여부.</summary>
+    /// <summary>Whether in shutdown mode.</summary>
     function  ShuttingDown: Boolean;
   end;
 
 /// <summary>
-///   Graceful shutdown 헬퍼.
-///   1) Guard.BeginShutdown 로 신규 연결 차단
-///   2) 연결이 하나도 없을 때까지 기다린다(deadline 까지). 쉬는 연결은 닫고, 답할 것이 있는 연결은 답한 뒤 닫는다
-///   3) AThenStop=True 면 서버를 멈춘다(deadline 을 넘긴 연결은 끊는다)
-///   반환: True=정상 drain, False=timeout(잔여 연결 강제 stop)
+///   Graceful shutdown helper.
+///   1) Blocks new connections with Guard.BeginShutdown
+///   2) Waits until there are no connections (up to the deadline). Idle connections are closed, and connections with
+///   something to answer are closed after answering
+///   3) If AThenStop=True, stops the server (connections past the deadline are cut off)
+///   Returns: True=drained normally, False=timeout (remaining connections force-stopped)
 /// </summary>
 function GracefulShutdown(const AServer: THttpServer; const AGuard: THttpGuard;
   const ATimeoutMs: Integer = 30000; const AThenStop: Boolean = True): Boolean;

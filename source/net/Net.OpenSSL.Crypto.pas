@@ -1,21 +1,21 @@
 ﻿{******************************************************************************}
 {                                                                              }
-{       OpenSSL 추가 바인딩 — 키 생성/서명/PEM (ACME 등에 필요)                  }
+{       Additional OpenSSL bindings: key generation/signing/PEM (needed for ACME etc.)                  }
 {                                                                              }
 {******************************************************************************}
 unit Net.OpenSSL.Crypto;
 
 (*
-  ACME / JWS / CSR 에 필요한 libcrypto 의 함수를 스스로 선언해서 쓴다(TLS 는 Net.Tls 의 몫이다).
-  - libcrypto 는 TLS 와 같은 것을 쓴다: TOpenSslLibrary 가 찾아 올린 모듈에서 함수를 얻는다.
+  Declares and uses by itself the libcrypto functions needed for ACME / JWS / CSR (TLS is the job of Net.Tls).
+  - libcrypto is the same one as TLS uses: functions are obtained from the module TOpenSslLibrary found and loaded.
 
-  지원 동작:
-    - EC P-256 키쌍 생성 (EVP_PKEY_keygen / OpenSSL 3.x)
-    - EC 공개키 좌표 추출 (X, Y; 32 byte 각)
-    - EC 개인키 raw 추출 (32 byte)
-    - 개인키 PEM ↔ EVP_PKEY 라운드트립
-    - ES256 서명 (입력 raw, R||S 64 byte 반환)
-    - ES256 검증 (라운드트립 테스트용)
+  Supported operations:
+    - EC P-256 key pair generation (EVP_PKEY_keygen / OpenSSL 3.x)
+    - EC public key coordinate extraction (X, Y; 32 bytes each)
+    - EC private key raw extraction (32 bytes)
+    - Private key PEM ↔ EVP_PKEY round trip
+    - ES256 signing (raw input, returns R||S 64 bytes)
+    - ES256 verification (for round-trip tests)
 *)
 
 interface
@@ -34,173 +34,173 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>OpenSSL 추가 함수에서 발생하는 예외.</summary>
+  /// <summary>Exception raised by the additional OpenSSL functions.</summary>
   EOpenSSLCrypto = class(Exception);
 
-  /// <summary>EVP_PKEY 의 핸들(키 하나). TOpenSSLCrypto.FreeKey 로 놓는다.</summary>
+  /// <summary>Handle of an EVP_PKEY (one key). Release it with TOpenSSLCrypto.FreeKey.</summary>
   PEVP_PKEY = type Pointer;
 
-  /// <summary>OpenSSL 추가 함수의 정적 클래스 진입점.</summary>
+  /// <summary>Static class entry point of the additional OpenSSL functions.</summary>
   TOpenSSLCrypto = class
   strict private
     class var FLoaded: Boolean;
     class procedure EnsureLoaded; static;
   public
-    /// <summary>EC P-256(secp256r1) 키쌍 생성. 실패 시 nil.</summary>
+    /// <summary>Generates an EC P-256 (secp256r1) key pair. nil on failure.</summary>
     class function GenerateP256Key: PEVP_PKEY; static;
-    /// <summary>EC P-384(secp384r1) 키쌍 생성.</summary>
+    /// <summary>Generates an EC P-384 (secp384r1) key pair.</summary>
     class function GenerateP384Key: PEVP_PKEY; static;
-    /// <summary>EC P-521(secp521r1) 키쌍 생성.</summary>
+    /// <summary>Generates an EC P-521 (secp521r1) key pair.</summary>
     class function GenerateP521Key: PEVP_PKEY; static;
 
-    /// <summary>EC 공개키의 비압축 좌표(X, Y, 각 32 byte) 추출.</summary>
+    /// <summary>Extracts the uncompressed coordinates (X, Y, 32 bytes each) of an EC public key.</summary>
     class procedure GetECPublicXY(const APKey: PEVP_PKEY; out AX, AY: TBytes); static;
-    /// <summary>RSA 공개키의 modulus(n)·exponent(e) 를 빅엔디언 바이트로 돌려준다(JWK 를 만들 때).</summary>
+    /// <summary>Returns the modulus (n) and exponent (e) of an RSA public key as big-endian bytes (when making a JWK).</summary>
     class procedure GetRsaPublicNE(const APKey: PEVP_PKEY; out AN, AE: TBytes); static;
 
-    /// <summary>EC 개인키의 raw 스칼라(32 byte) 추출.</summary>
+    /// <summary>Extracts the raw scalar (32 bytes) of an EC private key.</summary>
     class function GetECPrivateRaw(const APKey: PEVP_PKEY): TBytes; static;
 
-    /// <summary>개인키 → PEM 문자열.</summary>
+    /// <summary>Private key → PEM string.</summary>
     class function PrivateKeyToPem(const APKey: PEVP_PKEY): string; static;
 
-    /// <summary>PEM 문자열 → 개인키. 실패 시 nil.</summary>
+    /// <summary>PEM string → private key. nil on failure.</summary>
     class function PemToPrivateKey(const APem: string): PEVP_PKEY; static;
 
-    /// <summary>ES256 서명. 입력은 raw 메시지(SHA-256 내부 적용). 반환: R||S 각 32 byte = 64 byte.</summary>
+    /// <summary>ES256 signature. The input is the raw message (SHA-256 applied internally). Returns R||S, 32 bytes each = 64 bytes.</summary>
     class function SignES256(const APKey: PEVP_PKEY; const AMsg: TBytes): TBytes; static;
 
-    /// <summary>ES256 검증.</summary>
+    /// <summary>ES256 verification.</summary>
     class function VerifyES256(const APKey: PEVP_PKEY; const AMsg, ASigRaw: TBytes): Boolean; static;
 
-    /// <summary>ES384 서명(SHA-384, P-384). 반환: R||S 각 48 byte = 96 byte.</summary>
+    /// <summary>ES384 signature (SHA-384, P-384). Returns R||S, 48 bytes each = 96 bytes.</summary>
     class function SignES384(const APKey: PEVP_PKEY; const AMsg: TBytes): TBytes; static;
-    /// <summary>ES384 검증.</summary>
+    /// <summary>ES384 verification.</summary>
     class function VerifyES384(const APKey: PEVP_PKEY; const AMsg, ASigRaw: TBytes): Boolean; static;
 
-    /// <summary>ES512 서명(SHA-512, P-521). 반환: R||S 각 66 byte = 132 byte.</summary>
+    /// <summary>ES512 signature (SHA-512, P-521). Returns R||S, 66 bytes each = 132 bytes.</summary>
     class function SignES512(const APKey: PEVP_PKEY; const AMsg: TBytes): TBytes; static;
-    /// <summary>ES512 검증.</summary>
+    /// <summary>ES512 verification.</summary>
     class function VerifyES512(const APKey: PEVP_PKEY; const AMsg, ASigRaw: TBytes): Boolean; static;
 
-    /// <summary>Ed25519 키쌍 생성.</summary>
+    /// <summary>Generates an Ed25519 key pair.</summary>
     class function GenerateEd25519Key: PEVP_PKEY; static;
-    /// <summary>RSA 키쌍 생성(기본 2048 비트).</summary>
+    /// <summary>Generates an RSA key pair (2048 bits by default).</summary>
     class function GenerateRsaKey(const ABits: Integer = 2048): PEVP_PKEY; static;
-    /// <summary>EdDSA(Ed25519) 서명. 반환 64 byte.</summary>
+    /// <summary>EdDSA (Ed25519) signature. Returns 64 bytes.</summary>
     class function SignEd25519(const APKey: PEVP_PKEY; const AMsg: TBytes): TBytes; static;
-    /// <summary>EdDSA(Ed25519) 검증.</summary>
+    /// <summary>EdDSA (Ed25519) verification.</summary>
     class function VerifyEd25519(const APKey: PEVP_PKEY; const AMsg, ASig: TBytes): Boolean; static;
 
-    /// <summary>RS256(RSASSA-PKCS1-v1_5 + SHA-256) 서명. APKey 는 RSA 개인키.</summary>
+    /// <summary>RS256 (RSASSA-PKCS1-v1_5 + SHA-256) signature. APKey is an RSA private key.</summary>
     class function SignRS256(const APKey: PEVP_PKEY; const AMsg: TBytes): TBytes; static;
-    /// <summary>RS256 검증.</summary>
+    /// <summary>RS256 verification.</summary>
     class function VerifyRS256(const APKey: PEVP_PKEY; const AMsg, ASig: TBytes): Boolean; static;
-    /// <summary>modulus(n)·exponent(e)(빅엔디언 바이트)로 RSA 공개키를 만든다. 만들 수 없으면 nil.</summary>
+    /// <summary>Makes an RSA public key from modulus (n) and exponent (e) (big-endian bytes). nil if it cannot.</summary>
     class function BuildRsaPublic(const AModulus, AExponent: TBytes): PEVP_PKEY; static;
 
-    /// <summary>PS256(RSASSA-PSS + SHA-256) 서명. APKey 는 RSA 개인키.</summary>
+    /// <summary>PS256 (RSASSA-PSS + SHA-256) signature. APKey is an RSA private key.</summary>
     class function SignPS256(const APKey: PEVP_PKEY; const AMsg: TBytes): TBytes; static;
-    /// <summary>PS256 검증.</summary>
+    /// <summary>PS256 verification.</summary>
     class function VerifyPS256(const APKey: PEVP_PKEY; const AMsg, ASig: TBytes): Boolean; static;
 
-    /// <summary>난수 바이트(예: CEK/IV 생성).</summary>
+    /// <summary>Random bytes (e.g. for CEK/IV generation).</summary>
     class function RandomBytes(const ALen: Integer): TBytes; static;
 
     /// <summary>
-    ///   AES-256-GCM 암호화. 반환: ciphertext + 16B 태그(out 별도). AKey=32B, AIv=12B 권장.
+    ///   AES-256-GCM encryption. Returns ciphertext + 16B tag (in a separate out). AKey=32B, AIv=12B recommended.
     /// </summary>
-    /// <param name="AAad">Additional Authenticated Data(JWE 의 경우 ASCII(b64url(header)))</param>
-    /// <param name="AOutTag">출력: 16 byte 인증 태그</param>
+    /// <param name="AAad">Additional Authenticated Data (for JWE, ASCII(b64url(header)))</param>
+    /// <param name="AOutTag">Output: 16-byte authentication tag</param>
     class function AesGcmEncrypt(const AKey, AIv, APlaintext, AAad: TBytes;
       out AOutTag: TBytes): TBytes; static;
-    /// <summary>AES-256-GCM 복호화. tag 검증 실패 시 빈 TBytes 반환.</summary>
+    /// <summary>AES-256-GCM decryption. Returns empty TBytes if tag verification fails.</summary>
     class function AesGcmDecrypt(const AKey, AIv, ACiphertext, AAad, ATag: TBytes): TBytes; static;
-    /// <summary>시험용 오류 주입: EVP_DecryptUpdate 함수 포인터를 AFn 으로 바꾸고 이전 값을 돌려준다.</summary>
-    /// <remarks>주의: 운영 코드에서 부르지 않는다. 바꾼 포인터는 반드시 돌려준 값으로 되돌린다 — 전역이라 모든 스레드가 함께 쓴다.</remarks>
+    /// <summary>Error injection for tests: replaces the EVP_DecryptUpdate function pointer with AFn and returns the previous value.</summary>
+    /// <remarks>Warning: do not call in production code. Always restore the replaced pointer with the returned value: it is global and shared by all threads.</remarks>
     class function ExchangeDecryptUpdate(const AFn: Pointer): Pointer; static;
 
-    /// <summary>RSA-OAEP key wrap. AHash='SHA1'(RSA-OAEP) 또는 'SHA256'(RSA-OAEP-256).</summary>
+    /// <summary>RSA-OAEP key wrap. AHash='SHA1' (RSA-OAEP) or 'SHA256' (RSA-OAEP-256).</summary>
     class function RsaOaepEncrypt(const APubKey: PEVP_PKEY; const AData: TBytes;
       const AHash: string = 'SHA1'): TBytes; static;
     /// <summary>RSA-OAEP unwrap.</summary>
     class function RsaOaepDecrypt(const APrivKey: PEVP_PKEY; const AData: TBytes;
       const AHash: string = 'SHA1'): TBytes; static;
 
-    /// <summary>AES-KW wrap (RFC 3394). AKek 16/24/32 byte. ACek 8 byte 배수.</summary>
+    /// <summary>AES-KW wrap (RFC 3394). AKek is 16/24/32 bytes. ACek is a multiple of 8 bytes.</summary>
     class function AesKeyWrap(const AKek, ACek: TBytes): TBytes; static;
-    /// <summary>AES-KW unwrap. 입력은 wrap 결과(8 byte 더 큼).</summary>
+    /// <summary>AES-KW unwrap. The input is the wrap result (8 bytes larger).</summary>
     class function AesKeyUnwrap(const AKek, AWrapped: TBytes): TBytes; static;
 
-    /// <summary>AES-256-CBC 암호화 (PKCS#7 padding). Key 32B, IV 16B.</summary>
+    /// <summary>AES-256-CBC encryption (PKCS#7 padding). Key 32B, IV 16B.</summary>
     class function AesCbcEncrypt(const AKey, AIv, APlaintext: TBytes): TBytes; static;
-    /// <summary>AES-256-CBC 복호화.</summary>
+    /// <summary>AES-256-CBC decryption.</summary>
     class function AesCbcDecrypt(const AKey, AIv, ACiphertext: TBytes): TBytes; static;
-    /// <summary>AES-CFB128 암호화 (stream cipher, padding 없음). Key 16/24/32B 로 AES-128/192/256 을 고른다. IV 16B.
-    ///   SNMP v3 privacy 등에서 사용. 키·IV 길이가 맞지 않으면 nil.</summary>
+    /// <summary>AES-CFB128 encryption (stream cipher, no padding). Key 16/24/32B selects AES-128/192/256. IV 16B.
+    ///   Used for SNMP v3 privacy etc. nil if the key or IV length is wrong.</summary>
     class function AesCfb128Encrypt(const AKey, AIv, APlaintext: TBytes): TBytes; static;
-    /// <summary>AES-CFB128 복호화. AesCfb128Encrypt 의 역연산이며 Key 16/24/32B, IV 16B.</summary>
+    /// <summary>AES-CFB128 decryption. The inverse of AesCfb128Encrypt, with Key 16/24/32B and IV 16B.</summary>
     class function AesCfb128Decrypt(const AKey, AIv, ACiphertext: TBytes): TBytes; static;
-    /// <summary>MD4 16B 다이제스트(NTLM 등). OpenSSL EVP_md4 사용.</summary>
+    /// <summary>MD4 16B digest (NTLM etc.). Uses OpenSSL EVP_md4.</summary>
     class function Md4Bytes(const AData: TBytes): TBytes; static;
-    /// <summary>HMAC-SHA-256 또는 -384/-512. AHashName=SHA256/SHA384/SHA512.</summary>
+    /// <summary>HMAC-SHA-256, -384 or -512. AHashName=SHA256/SHA384/SHA512.</summary>
     class function Hmac(const AKey, AData: TBytes; const AHashName: string): TBytes; static;
 
-    /// <summary>ECDH shared secret 도출(자기 개인키 + 상대 공개키).</summary>
+    /// <summary>Derives the ECDH shared secret (own private key + peer public key).</summary>
     class function EcDhDeriveSecret(const AMyPriv, APeerPub: PEVP_PKEY): TBytes; static;
 
-    /// <summary>EC 공개키(uncompressed 65/97/133B = 0x04 || X || Y) → EVP_PKEY 재구성.</summary>
+    /// <summary>EC public key (uncompressed 65/97/133B = 0x04 || X || Y) → reconstructed EVP_PKEY.</summary>
     /// <param name="ACurve">'P-256'/'P-384'/'P-521'</param>
     class function BuildEcPublicFromOctets(const ACurve: string;
       const APubOctets: TBytes): PEVP_PKEY; static;
 
-    /// <summary>키 해제.</summary>
+    /// <summary>Frees a key.</summary>
     class procedure FreeKey(var APKey: PEVP_PKEY); static;
 
     /// <summary>
-    ///   PKCS#10 CSR(X509_REQ) DER 빌더. ACME 의 finalize 본문에 사용.
+    ///   PKCS#10 CSR (X509_REQ) DER builder. Used for the ACME finalize body.
     /// </summary>
-    /// <param name="APKey">서명용 키(보통 도메인 키)</param>
-    /// <param name="ACommonName">Subject CN. 빈 문자열이면 SAN 만 사용</param>
-    /// <param name="ADnsNames">SAN(DNS) 목록</param>
+    /// <param name="APKey">Signing key (usually the domain key)</param>
+    /// <param name="ACommonName">Subject CN. If an empty string, only SAN is used</param>
+    /// <param name="ADnsNames">SAN (DNS) list</param>
     class function BuildCsrDer(const APKey: PEVP_PKEY; const ACommonName: string;
       const ADnsNames: TArray<string>): TBytes; static;
 
-    /// <summary>X509 인증서 PEM 체인 → DER 들 분해(첫 번째 = 리프).</summary>
+    /// <summary>Splits an X509 certificate PEM chain into DERs (first = leaf).</summary>
     class function SplitPemChain(const APem: string): TArray<TBytes>; static;
 
-    /// <summary>리프 인증서(DER)의 notAfter(UTC) 추출. 실패 시 0(TDateTime).</summary>
+    /// <summary>Extracts notAfter (UTC) of a leaf certificate (DER). 0 (TDateTime) on failure.</summary>
     class function GetCertNotAfterUtc(const ACertDer: TBytes): TDateTime; static;
-    /// <summary>리프 인증서 PEM chain 의 첫 인증서 notAfter(UTC).</summary>
+    /// <summary>notAfter (UTC) of the first certificate of a leaf certificate PEM chain.</summary>
     class function GetLeafNotAfterUtc(const APemChain: string): TDateTime; static;
-    /// <summary>ASN.1 TIME 문자열('YYMMDDhhmmssZ' UTCTime 또는 'YYYYMMDDhhmmssZ' GeneralizedTime) → UTC TDateTime.</summary>
+    /// <summary>ASN.1 TIME string ('YYMMDDhhmmssZ' UTCTime or 'YYYYMMDDhhmmssZ' GeneralizedTime) → UTC TDateTime.</summary>
     class function ParseAsn1TimeString(const ATimeStr: string): TDateTime; static;
 
     /// <summary>
-    ///   TLS-ALPN-01 (RFC 8737) self-signed 인증서 빌더.
-    ///   SAN(DNS:domain) + critical acme extension(OID 1.3.6.1.5.5.7.1.31)을 포함한 X.509 v3 DER.
+    ///   TLS-ALPN-01 (RFC 8737) self-signed certificate builder.
+    ///   X.509 v3 DER including SAN (DNS:domain) + critical acme extension (OID 1.3.6.1.5.5.7.1.31).
     /// </summary>
-    /// <param name="AKey">서명 키(P-256 권장)</param>
-    /// <param name="ADomain">대상 도메인(SAN/CN)</param>
-    /// <param name="AKeyAuthorization">ACME keyAuthorization (token.thumbprint). SHA-256 후 octet string 으로 embed.</param>
-    /// <param name="AValiditySec">유효기간(초). 기본 7일</param>
+    /// <param name="AKey">Signing key (P-256 recommended)</param>
+    /// <param name="ADomain">Target domain (SAN/CN)</param>
+    /// <param name="AKeyAuthorization">ACME keyAuthorization (token.thumbprint). Embedded as an octet string after SHA-256.</param>
+    /// <param name="AValiditySec">Validity period (seconds). Default 7 days</param>
     class function BuildAcmeTlsAlpn01Cert(const AKey: PEVP_PKEY;
       const ADomain, AKeyAuthorization: string;
       const AValiditySec: Integer = 7 * 24 * 3600): TBytes; static;
 
-    /// <summary>X.509 DER → PEM ('-----BEGIN CERTIFICATE-----' 블록).</summary>
+    /// <summary>X.509 DER → PEM ('-----BEGIN CERTIFICATE-----' block).</summary>
     class function CertDerToPem(const ADer: TBytes): string; static;
 
-    /// <summary>X.509 의 AKI(Authority Key Identifier) keyIdentifier(옥텟) 추출. 없으면 빈 TBytes.</summary>
+    /// <summary>Extracts the AKI (Authority Key Identifier) keyIdentifier (octets) of an X.509. Empty TBytes if none.</summary>
     class function GetCertAuthorityKeyId(const ACertDer: TBytes): TBytes; static;
-    /// <summary>X.509 의 serialNumber 옥텟(big-endian, 선행 0 padding 제거 안 함). 실패 시 빈 TBytes.</summary>
+    /// <summary>serialNumber octets of an X.509 (big-endian, leading 0 padding not removed). Empty TBytes on failure.</summary>
     class function GetCertSerialBytes(const ACertDer: TBytes): TBytes; static;
     /// <summary>
-    ///   ACME ARI(RFC 9773) cert identifier = base64url(AKI) + '.' + base64url(serial).
-    ///   둘 중 하나라도 추출 실패 시 빈 문자열.
+    ///   ACME ARI (RFC 9773) cert identifier = base64url(AKI) + '.' + base64url(serial).
+    ///   Empty string if either cannot be extracted.
     /// </summary>
     class function GetAriCertIdentifier(const ACertDer: TBytes): string; static;
-    /// <summary>PEM chain 의 리프 인증서로 ARI identifier 생성.</summary>
+    /// <summary>Creates the ARI identifier from the leaf certificate of a PEM chain.</summary>
     class function GetAriCertIdentifierFromPem(const APemChain: string): string; static;
   end;
 

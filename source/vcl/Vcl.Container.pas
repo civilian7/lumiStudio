@@ -1,7 +1,7 @@
 ﻿/// <summary>
-///   컨테이너 공통 base. TCustomContainer(테두리/radius/DPI),
-///   TContainerSection(섹션 배경), DrawSectionHeader(아이콘+제목+화살표)를 정의합니다.
-///   TPanel/TContentPanel/TAccordion 등이 이 base를 상속합니다.
+///   Common base of containers. Defines TCustomContainer (border/radius/DPI), TContainerSection (section
+///   background) and DrawSectionHeader (icon + title + arrow).
+///   TPanel/TContentPanel/TAccordion and others inherit from this base.
 /// </summary>
 unit Vcl.Container;
 
@@ -23,8 +23,9 @@ uses
   Vcl.Color;
 {$ENDREGION}
 
-{ 가장자리 열거 멤버 재노출 — Vcl.Container 만 uses 하는 소비처가 [beTop] 을 그대로 쓰도록.
-  주의: const 블록은 type 절 <b>앞</b>에 둔다 — type 절 중간에 넣으면 forward 선언이 깨진다. }
+{ Re-exposes the edge enumeration members: so that consumers using only Vcl.Container can use [beTop] as is.
+  Warning: the const block goes before the type section: putting it in the middle of the type section breaks forward
+  declarations. }
 const
   beTop    = Vcl.Controls.beTop;
   beBottom = Vcl.Controls.beBottom;
@@ -33,18 +34,18 @@ const
 
 type
   /// <summary>
-  ///   컨테이너 테두리 가장자리
+  ///   Container border edge
   /// </summary>
-  { 주의: 가장자리 타입은 Vcl.Controls(TBorderedControl)에 있다 — 컨테이너가 아닌
-    컨트롤(툴바 등)도 "상하좌우 중 원하는 곳만"이 필요하기 때문이다.
-    Vcl.Container 만 uses 하는 소비처도 [beTop] 같은 set 리터럴을 쓸 수 있도록
-    타입과 열거 멤버를 여기서 재노출한다. }
+  { Warning: the edge type is in Vcl.Controls (TBorderedControl), because controls that are not containers (toolbar
+    and so on) also need "only the chosen ones of top, bottom, left, right".
+    So that consumers using only Vcl.Container can also write set literals like [beTop], the type and enumeration
+    members are re-exposed here. }
   TBorderEdge = Vcl.WinControls.TBorderEdge;
   TBorderEdges = Vcl.WinControls.TBorderEdges;
 
   /// <summary>
-  ///   모든 SC 컨테이너 컨트롤의 공통 base 클래스.
-  ///   둥근 모서리·선택적 테두리·DPI 스케일을 표준화합니다.
+  ///   Common base class of all platform container controls.
+  ///   Standardizes rounded corners, optional border and DPI scaling.
   /// </summary>
   TCustomContainer = class(TBorderedControl, IAccessibleControl)
   private
@@ -53,37 +54,39 @@ type
     procedure ReadShowBorder(Reader: TReader);
   protected
     /// <summary>
-    ///   구 published ShowBorder/BorderColor/CornerRadius 를 base Border 로 이관하는
-    ///   판독 전용(read-only) 하위 호환 — 레거시 .dfm 로드 시 EReadError 방지.
+    ///   Read-only backward compatibility that moves the old published ShowBorder/BorderColor/CornerRadius into the
+    ///   base Border: prevents EReadError when loading legacy .dfm files.
     /// </summary>
     procedure DefineProperties(Filer: TFiler); override;
     /// <summary>
-    ///   컨테이너 배경 + 테두리를 D2D로 렌더링합니다.
-    ///   서브클래스에서 오버라이드하여 추가 장식을 얹을 수 있습니다.
-    ///   전체 테두리는 base Border(표시/모양/색/모서리 + 스타일시트·테마 캐스케이드)로,
-    ///   개별 가장자리는 BorderEdges 로 그리며, 모든 수치는 CurrentPPI 기준으로 스케일됩니다.
+    ///   Renders the container background + border with D2D.
+    ///   Subclasses can override it to add decorations.
+    ///   The whole border is drawn with the base Border (visibility/shape/color/corners + style sheet and theme
+    ///   cascade) and individual edges with BorderEdges, and all numbers are scaled by CurrentPPI.
     /// </summary>
-    /// <param name="AD2D">렌더링에 사용할 D2D 캔버스</param>
+    /// <param name="AD2D">D2D canvas used for rendering</param>
     procedure DrawContainerFrame(AD2D: TD2DCanvas); virtual;
-    /// <summary>스타일이 바탕을 말하지 않을 때 칠하는 색. 시스템 색은 테마의 같은 뜻의 색으로 바꿉니다.</summary>
+    /// <summary>Color painted when the style says nothing about the background. A system color is replaced by the theme
+/// color of the same meaning.</summary>
     function  PaintedBgColor: TColor; override;
-    /// <summary>True 면 앱이 <c>Color</c> 를 정했다 — 앱의 CSS 보다 먼저다. 기본은 False(<c>Color</c> 는 CSS 가 없을 때의 바탕).</summary>
+    /// <summary>True if the app set <c>Color</c>: it comes before the app's CSS. False by default (<c>Color</c> is the
+/// background when there is no CSS).</summary>
     function  ColorIsOwn: Boolean; virtual;
     /// <summary>
-    ///   컨테이너는 창 영역으로 모서리를 자르지 <b>않는다</b>.
+    ///   A container does not clip its corners with a window region.
     /// </summary>
     /// <remarks>
-    ///   주의: <see cref="DrawContainerFrame"/> 이 <c>Clear(ParentBgColor)</c> 로 부모색을 먼저
-    ///   깔고 그 위에 둥근 배경을 칠하므로, 잘라낼 것이 없다. 영역으로 또 자르면 D2D 가
-    ///   매끈하게 만든 모서리 픽셀이 <b>1비트 마스크에 깎여</b> 계단이 된다
-    ///   (직선 테두리는 1px 로 선명한데 모서리만 거칠어진다).
+    ///   Warning: <see cref="DrawContainerFrame"/> first lays the parent color with <c>Clear(ParentBgColor)</c> and
+    ///   paints the rounded background on top, so there is nothing to cut off. Cutting again with a region shaves the
+    ///   corner pixels that D2D made smooth with a 1-bit mask, giving steps (straight borders are crisp at 1px but
+    ///   only the corners get rough).
     /// </remarks>
     function  UseRoundRegion: Boolean; override;
     procedure ChangeScale(M, D: Integer; isDpiChange: Boolean); override;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
 
-    // IAccessibleControl — 컨테이너 공통 기본 구현(urGroup). 캡션 프로퍼티를 가진 서브클래스는
-    // UIAName 을(를) override 하여 실제 캡션 소스를 노출한다(예: TPanel.Caption).
+    // IAccessibleControl: common default implementation for containers (urGroup). Subclasses with a caption property
+    // override UIAName to expose the actual caption source (for example TPanel.Caption).
     function  UIARole: TUIARole; virtual;
     function  UIAName: string; virtual;
     function  UIAValue: string; virtual;
@@ -109,23 +112,21 @@ type
     constructor Create(AOwner: TComponent); override;
 
   published
-    { BorderEdges 는 TBorderedControl 이 published 로 제공한다 —
-      여기서 다시 선언하지 않는다. }
+    { BorderEdges is provided as published by TBorderedControl: it is not declared again here. }
 
     /// <summary>
-    ///   자식 컨트롤을 배치할 때 적용할 4방향 여백.
-    ///   주의: <b>VCL 이 이미 갖고 있는 것을 노출</b>한 것이다 —
-    ///   <c>TWinControl.AdjustClientRect</c> 가 Padding 을 빼주고, SC 컨테이너의
-    ///   override 들이 모두 <c>inherited</c> 를 호출한다.
-    ///   보더 인셋(<see cref="TBorderedControl.Border"/>)과 <b>누적</b>되며,
-    ///   DPI 변경 시 VCL 이 자동으로 스케일한다.
+    ///   Four-sided padding applied when placing child controls.
+    ///   Warning: it exposes what the VCL already has: <c>TWinControl.AdjustClientRect</c> subtracts Padding, and all
+    ///   the overrides of platform containers call <c>inherited</c>.
+    ///   It accumulates with the border inset (<see cref="TBorderedControl.Border"/>), and the VCL scales it
+    ///   automatically on DPI change.
     /// </summary>
     property Padding;
   end;
 
   /// <summary>
-  ///   컨테이너 안의 섹션(헤더/본문/푸터 등) 공통 base.
-  ///   배경색 해결 + csAcceptsControls를 표준화합니다.
+  ///   Common base of sections inside a container (header/body/footer and so on).
+  ///   Standardizes background color resolution + csAcceptsControls.
   /// </summary>
   TContainerSection = class(TCustomControl, IAccessibleControl)
   private
@@ -134,17 +135,17 @@ type
     procedure SetBgColor(AValue: TColor);
   protected
     /// <summary>
-    ///   BgColor가 clNone일 때 사용할 폴백 배경색. 기본 Theme('bg').
-    ///   서브클래스에서 오버라이드하여 부모 색 등으로 바꿀 수 있습니다.
+    ///   Fallback background color used when BgColor is clNone. Theme('bg') by default.
+    ///   Subclasses can override it to change to the parent color and so on.
     /// </summary>
     function  FallbackBg: TColor; virtual;
-    { 칠하는 색이 곧 자식이 묻는 색이다 — 스타일 시트 > BgColor > 앱이 정한 Color > FallbackBg }
+    { The color painted is the color children ask for: style sheet > BgColor > Color set by the app > FallbackBg }
     function  PaintedBgColor: TColor; override;
     function  ColorForChildren: System.UITypes.TColor; override;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
 
-    // IAccessibleControl — 섹션 공통 기본 구현(urGroup). 캡션을 가진 서브클래스(예: TAccordionSection)는
-    // UIAName/UIAPatterns/UIAExpanded/UIAExpandSelf 를 override 하여 실제 상태를 노출한다.
+    // IAccessibleControl: common default implementation for sections (urGroup). Subclasses with a caption (for example
+    // TAccordionSection) override UIAName/UIAPatterns/UIAExpanded/UIAExpandSelf to expose the actual state.
     function  UIARole: TUIARole; virtual;
     function  UIAName: string; virtual;
     function  UIAValue: string; virtual;
@@ -171,30 +172,31 @@ type
 
   published
     /// <summary>
-    ///   섹션 배경색. clNone이면 FallbackBg 값을 사용합니다.
+    ///   Section background color. If clNone, the FallbackBg value is used.
     /// </summary>
     property BgColor: TColor read FBgColor write SetBgColor default clNone;
   end;
 
 /// <summary>
-///   아이콘(좌측) + 제목 + collapse 화살표(우측)를 D2D로 렌더링합니다.
-///   Card/Accordion 헤더 공통 패턴. 모든 수치는 ACurrentPPI 기준으로 스케일됩니다.
+///   Renders icon (left) + title + collapse arrow (right) with D2D.
+///   The common Card/Accordion header pattern. All numbers are scaled by ACurrentPPI.
 /// </summary>
-/// <param name="AD2D">렌더링에 사용할 D2D 캔버스</param>
-/// <param name="ARect">헤더 사각형 (전체 헤더 행)</param>
-/// <param name="ACaption">헤더 제목 텍스트</param>
-/// <param name="AIconName">SVG 아이콘 이름. 빈 문자열이면 아이콘 생략</param>
-/// <param name="ACollapsed">True면 화살표를 오른쪽(접힌), False면 아래쪽(펼친)으로 그림</param>
-/// <param name="ACurrentPPI">현재 모니터 DPI (96=100%)</param>
+/// <param name="AD2D">D2D canvas used for rendering</param>
+/// <param name="ARect">Header rectangle (the whole header row)</param>
+/// <param name="ACaption">Header title text</param>
+/// <param name="AIconName">SVG icon name. The icon is omitted if an empty string</param>
+/// <param name="ACollapsed">If True the arrow is drawn pointing right (collapsed), if False down (expanded)</param>
+/// <param name="ACurrentPPI">Current monitor DPI (96=100%)</param>
 procedure DrawSectionHeader(AD2D: TD2DCanvas; const ARect: TRect; const ACaption, AIconName: string; ACollapsed: Boolean; ACurrentPPI: Integer);
 
-/// <summary>원 안 chevron 펼치기/접기 인디케이터를 그린다. 접힘=chevron-right(&gt;), 펼침=chevron-down(V).</summary>
-/// <param name="AD2D">렌더링에 사용할 D2D 캔버스.</param>
-/// <param name="ARect">인디케이터 정사각 영역(device px, 현재 PPI).</param>
-/// <param name="AExpanded">True=펼침(아래), False=접힘(오른쪽).</param>
-/// <param name="AHover">True 면 원 배경을 채운다.</param>
-/// <param name="ACurrentPPI">현재 모니터 DPI (96=100%).</param>
-/// <param name="AColor">chevron 색. clDefault 면 toggle.fg 테마 색을 사용한다.</param>
+/// <summary>Draws the expand/collapse indicator, a chevron in a circle. Collapsed=chevron-right(&gt;),
+/// expanded=chevron-down(V).</summary>
+/// <param name="AD2D">D2D canvas used for rendering.</param>
+/// <param name="ARect">Square area of the indicator (device px, current PPI).</param>
+/// <param name="AExpanded">True=expanded (down), False=collapsed (right).</param>
+/// <param name="AHover">If True, the circle background is filled.</param>
+/// <param name="ACurrentPPI">Current monitor DPI (96=100%).</param>
+/// <param name="AColor">Chevron color. If clDefault, the toggle.fg theme color is used.</param>
 procedure DrawExpandToggle(AD2D: TD2DCanvas; const ARect: TRect; AExpanded, AHover: Boolean; ACurrentPPI: Integer; AColor: TColor = clDefault);
 
 implementation

@@ -6,6 +6,7 @@ uses
   System.Classes, System.SysUtils, Vcl.TextEditor.CodeFolding.GuideLines, Vcl.TextEditor.CodeFolding.Hint, Vcl.TextEditor.TextFolding, Vcl.TextEditor.Types;
 
 type
+  /// <summary>Editor setting: folding blocks of code away: whether it is on and how the fold column looks.</summary>
   TTextEditorCodeFolding = class(TPersistent)
   strict private
     FCollapsedRowCharacterCount: Integer;

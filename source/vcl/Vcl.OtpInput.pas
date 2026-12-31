@@ -1,10 +1,10 @@
 ﻿unit Vcl.OtpInput;
 
-// TOtpInput — 모바일 스타일 인증코드(OTP/PIN) 입력 컨트롤.
-//   전화 2단계 인증 화면처럼 자릿수만큼 분리된 둥근 박스를 가로로 배치하고
-//   한 자리씩 입력받는다. 자릿수(Digits)는 4/6 등 2..12 로 지정 가능.
-//   D2D 직접 렌더링(테마·DPI 대응) + 키보드/붙여넣기 + 마스킹(PasswordChar) +
-//   완료 시 OnComplete(자동 제출용) 지원. SC 공통 TCustomControl 기반.
+// TOtpInput: mobile style verification code (OTP/PIN) input control.
+//   Places rounded boxes, one per digit, horizontally as on phone two-step verification screens,
+//   and takes one digit at a time. The number of digits (Digits) can be 2..12, such as 4/6.
+//   D2D direct rendering (theme and DPI aware) + keyboard/paste + masking (PasswordChar) +
+//   OnComplete on completion (for auto submit). Based on the platform common TCustomControl.
 
 interface
 
@@ -23,24 +23,24 @@ uses
   Vcl.Color;
 {$ENDREGION}
 
-{ 96DPI 기준 상자 기본 치수 — published 프로퍼티의 default 절이 참조하므로 interface 에 둔다.
-  주의: const 블록은 type 절 <b>앞</b>에 놓는다. type 중간에 넣으면 forward 선언이 깨진다. }
+{ Default box dimensions at 96DPI: kept in the interface because the default clauses of published properties refer to them.
+  Warning: the const block is placed <c>before</c> the type clause. Putting it in the middle of type breaks forward declarations. }
 const
-  BOX_W_LOGICAL = 44;   // 상자 폭
-  BOX_H_LOGICAL = 52;   // 상자 높이
-  GAP_LOGICAL   = 10;   // 상자 사이 간격
+  BOX_W_LOGICAL = 44;   // Box width
+  BOX_H_LOGICAL = 52;   // Box height
+  GAP_LOGICAL   = 10;   // Gap between boxes
 
 type
-  /// <summary>받을 문자. 영문자는 A~Z 만이고 전각 글자와 기호는 받지 않습니다.</summary>
+  /// <summary>Characters accepted. Letters are A~Z only; full-width characters and symbols are not accepted.</summary>
   TPinCharKind = (
-    pcDigits,         // 숫자만
-    pcAlphaNumeric,   // 숫자와 영문자
-    pcLetters         // 영문자만
+    pcDigits,         // Digits only
+    pcAlphaNumeric,   // Digits and letters
+    pcLetters         // Letters only
   );
 
   /// <summary>
-  ///   OTP 박스 행 레이아웃(현재 DPI 로 스케일된 device px 값). GetLayout 이
-  ///   1회 계산해 반환하며, 호출부는 인라인 단일 변수로 받아 필드에 접근한다.
+  ///   OTP box row layout (device px values scaled to the current DPI). Computed once and returned by GetLayout; the
+  ///   caller receives it in an inline single variable and accesses the fields.
   /// </summary>
   TOtpLayout = record
     StartX: Integer;
@@ -54,27 +54,27 @@ type
   end;
 
   /// <summary>
-  ///   모바일 스타일 인증코드(OTP/PIN) 입력 컨트롤. 자릿수만큼 분리된 박스를
-  ///   가로로 배치하고 숫자(<c>CharKind</c> 에 따라 영문자도)를 한 자리씩 입력받는다. 마지막 칸이 채워지면
-  ///   OnComplete 가 발생하여 자동 제출 등에 사용할 수 있다.
+  ///   Mobile style verification code (OTP/PIN) input control. Places boxes, one per digit, horizontally and takes
+  ///   digits (and letters, by <c>CharKind</c>) one at a time. When the last box is filled OnComplete fires, usable
+  ///   for auto submit etc.
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
   TOtpInput = class(TCustomControl, IAccessibleControl)
   private
     FActiveIndex: Integer;
-    { UIA 값 변경 통지의 직전 값 — 같은 값을 되풀이해 보내지 않기 위한 기준선. }
+    { Previous value for the UIA value change notification: the baseline for not sending the same value again. }
     FUIAValueLast: string;
-    FBoxGap: Integer;      // 상자 사이 간격(96DPI 논리 px)
-    FBoxHeight: Integer;   // 상자 높이(96DPI 논리 px)
-    FBoxWidth: Integer;    // 상자 폭(96DPI 논리 px)
+    FBoxGap: Integer;      // Gap between boxes (96DPI logical px)
+    FBoxHeight: Integer;   // Box height (96DPI logical px)
+    FBoxWidth: Integer;    // Box width (96DPI logical px)
     FCaretOn: Boolean;
     FCaseSensitive: Boolean;
     FCharKind: TPinCharKind;
     FDigits: Integer;
     FExcludeLookalikes: Boolean;
-    /// <summary>마우스가 얹힌 칸(-1 = 없음). 호버 표시에만 쓴다.</summary>
+    /// <summary>Box under the mouse (-1 = none). Used only for hover display.</summary>
     FHotIndex: Integer;
-    { 포커스가 있는 동안 떼어 둔 입력기 컨텍스트 — 한글 상태에서도 영문자가 그대로 들어온다. }
+    { Input method context detached while focused: letters come in as is even in Korean input mode. }
     FImeSavedContext: HIMC;
     FPasswordChar: Char;
     FReadOnly: Boolean;
@@ -115,9 +115,9 @@ type
   protected
     procedure CreateWnd; override;
     procedure DestroyWnd; override;
-    /// <summary>OnChange 이벤트 디스패처. 자릿값이 바뀔 때마다 호출된다.</summary>
+    /// <summary>OnChange event dispatcher. Called every time a digit changes.</summary>
     procedure DoChange; virtual;
-    /// <summary>OnComplete 이벤트 디스패처. 마지막 빈 칸이 채워져 전체가 입력되면 호출된다.</summary>
+    /// <summary>OnComplete event dispatcher. Called when the last empty box is filled and everything is entered.</summary>
     procedure DoComplete; virtual;
     procedure DoEnter; override;
     procedure DoExit; override;
@@ -127,100 +127,104 @@ type
     procedure MouseMove(AShift: TShiftState; AX, AY: Integer); override;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
     procedure Resize; override;
-    /// <summary>화살표/문자 키를 폼 네비게이션에 빼앗기지 않도록 DLGC_WANTARROWS or DLGC_WANTCHARS 를 반환.</summary>
+    /// <summary>Returns DLGC_WANTARROWS or DLGC_WANTCHARS so arrow/character keys are not taken by form
+/// navigation.</summary>
     function  WantKeyDlgCode: Word; override;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
-    /// <summary>모든 칸이 채워졌는지 여부(Length(Text) = Digits).</summary>
+    /// <summary>Whether all boxes are filled (Length(Text) = Digits).</summary>
     function IsComplete: Boolean;
 
-    // IAccessibleControl — UIA 편집 컨트롤(urEdit + Value 패턴). 코드 문자열을 값으로 읽고 쓴다.
-    /// <summary>UIA 역할. OTP 는 키보드 입력을 받는 편집 컨트롤이므로 urEdit.</summary>
+    // IAccessibleControl: UIA edit control (urEdit + Value pattern). Reads and writes the code string as the value.
+    /// <summary>UIA role. OTP is an edit control taking keyboard input, so urEdit.</summary>
     function  UIARole: TUIARole;
-    /// <summary>UIA 이름. Hint 우선, 없으면 컴포넌트 Name 폴백.</summary>
+    /// <summary>UIA name. Hint first, otherwise falls back to the component Name.</summary>
     function  UIAName: string;
-    /// <summary>UIA 값. 현재 입력된 인증코드 문자열(마스킹과 무관하게 실제 Text).</summary>
+    /// <summary>UIA value. The currently entered verification code string (the actual Text regardless of masking).</summary>
     function  UIAValue: string;
-    /// <summary>지원 패턴. Value 패턴만 광고한다.</summary>
+    /// <summary>Supported patterns. Advertises only the Value pattern.</summary>
     function  UIAPatterns: TUIAPatterns;
-    /// <summary>UIA 활성화 상태(Enabled).</summary>
+    /// <summary>UIA enabled state (Enabled).</summary>
     function  UIAEnabled: Boolean;
-    /// <summary>Invoke 패턴 미광고 — 무동작.</summary>
+    /// <summary>Invoke pattern not advertised: does nothing.</summary>
     procedure UIAInvoke;
-    /// <summary>Toggle 패턴 미광고 — 항상 utOff.</summary>
+    /// <summary>Toggle pattern not advertised: always utOff.</summary>
     function  UIAToggleState: TUIAToggle;
-    /// <summary>Toggle 패턴 미광고 — 무동작.</summary>
+    /// <summary>Toggle pattern not advertised: does nothing.</summary>
     procedure UIAToggle;
-    /// <summary>읽기 전용 여부. ReadOnly 이거나 비활성이면 True.</summary>
+    /// <summary>Whether read-only. True if ReadOnly or disabled.</summary>
     function  UIAReadOnly: Boolean;
-    /// <summary>UIA 값 설정. Text 프로퍼티에 위임하므로 받지 않는 문자는 제거되고 Digits 길이로 잘린다.</summary>
-    /// <param name="AValue">설정할 인증코드 문자열.</param>
+    /// <summary>Sets the UIA value. Delegates to the Text property, so unaccepted characters are removed and it is cut to
+/// the Digits length.</summary>
+    /// <param name="AValue">Verification code string to set.</param>
     procedure UIASetValue(const AValue: string);
-    /// <summary>내부 하위 요소 없음 — 빈 배열.</summary>
+    /// <summary>No internal sub-elements: empty array.</summary>
     function  UIAElements: TUIAElements;
-    /// <summary>내부 요소 없음 — 무동작.</summary>
+    /// <summary>No internal elements: does nothing.</summary>
     procedure UIAElementInvoke(const AId: Integer);
-    /// <summary>내부 요소 없음 — 무동작.</summary>
+    /// <summary>No internal elements: does nothing.</summary>
     procedure UIAElementSelect(const AId: Integer);
-    /// <summary>내부 요소 없음 — 무동작.</summary>
+    /// <summary>No internal elements: does nothing.</summary>
     procedure UIAElementExpand(const AId: Integer; AExpand: Boolean);
-    /// <summary>선택 항목형 컨트롤 아님 — False.</summary>
+    /// <summary>Not a selection-item control: False.</summary>
     function  UIASelected: Boolean;
-    /// <summary>선택 항목형 컨트롤 아님 — 무동작.</summary>
+    /// <summary>Not a selection-item control: does nothing.</summary>
     procedure UIASelectSelf;
-    /// <summary>토글 가능한 내부 요소 없음 — 무동작.</summary>
+    /// <summary>No toggleable internal element: does nothing.</summary>
     procedure UIAElementToggle(const AId: Integer);
-    /// <summary>RangeValue 패턴 미광고 — 기본값 반환.</summary>
+    /// <summary>RangeValue pattern not advertised: returns the default.</summary>
     function  UIARange: TUIARange;
-    /// <summary>RangeValue 패턴 미광고 — 무동작.</summary>
+    /// <summary>RangeValue pattern not advertised: does nothing.</summary>
     procedure UIARangeSetValue(const AValue: Double);
-    /// <summary>ExpandCollapse 패턴 미광고 — False.</summary>
+    /// <summary>ExpandCollapse pattern not advertised: False.</summary>
     function  UIAExpanded: Boolean;
-    /// <summary>ExpandCollapse 패턴 미광고 — 무동작.</summary>
+    /// <summary>ExpandCollapse pattern not advertised: does nothing.</summary>
     procedure UIAExpandSelf(const AExpand: Boolean);
   published
-    /// <summary>상자 사이 간격(96DPI 논리 px, 기본 10). 0 이상.</summary>
+    /// <summary>Gap between boxes (96DPI logical px, default 10). 0 or more.</summary>
     property BoxGap: Integer read FBoxGap write SetBoxGap default GAP_LOGICAL;
-    /// <summary>입력 상자 높이(96DPI 논리 px, 기본 52). 최소 8.</summary>
+    /// <summary>Input box height (96DPI logical px, default 52). Minimum 8.</summary>
     property BoxHeight: Integer read FBoxHeight write SetBoxHeight default BOX_H_LOGICAL;
     /// <summary>
-    ///   입력 상자 폭(96DPI 논리 px, 기본 44). 최소 8.
-    ///   주의: 값을 바꾸면 컨트롤 폭이 <c>Digits</c> 기준으로 다시 계산된다.
+    ///   Input box width (96DPI logical px, default 44). Minimum 8.
+    ///   Warning: changing the value recalculates the control width based on <c>Digits</c>.
     /// </summary>
     property BoxWidth: Integer read FBoxWidth write SetBoxWidth default BOX_W_LOGICAL;
     /// <summary>
-    ///   True 면 대문자와 소문자를 구별해 친 그대로 받습니다. 기본 False — 소문자를 대문자로 바꿔 받습니다.
+    ///   If True, upper and lower case are distinguished and taken as typed. Default False: lower case is converted to
+    ///   upper case.
     /// </summary>
     property CaseSensitive: Boolean read FCaseSensitive write SetCaseSensitive default False;
-    /// <summary>받을 문자(기본 숫자만).</summary>
-    { 주의: 받을 문자를 정하는 속성은 Text 보다 앞에 둔다 — 폼을 읽을 때 Text 가 먼저면 영문자가 걸러진다. }
+    /// <summary>Characters accepted (digits only by default).</summary>
+    { Warning: put the property deciding accepted characters before Text: if Text comes first when reading the form, letters are filtered out. }
     property CharKind: TPinCharKind read FCharKind write SetCharKind default pcDigits;
-    /// <summary>입력 칸 수(기본 6). 인증 코드 길이에 맞춥니다.</summary>
+    /// <summary>Number of input boxes (default 6). Match the verification code length.</summary>
     property Digits: Integer read FDigits write SetDigits default 6;
-    /// <summary>True 면 서로 헷갈리는 0 O 1 I L 을 받지 않습니다. 숫자만 받을 때는 무시합니다. 기본 False.</summary>
+    /// <summary>If True, the confusable 0 O 1 I L are not accepted. Ignored when only digits are accepted. Default
+/// False.</summary>
     property ExcludeLookalikes: Boolean read FExcludeLookalikes write SetExcludeLookalikes default False;
-    /// <summary>마스킹 문자. #0(기본)이면 입력한 글자를 그대로 표시하고,
-    /// 0 이 아니면 각 칸을 이 문자로 표시한다(PIN 모드).</summary>
+    /// <summary>Masking character. With #0 (default) the typed characters show as is,
+    /// otherwise each box shows this character (PIN mode).</summary>
     property PasswordChar: Char read FPasswordChar write SetPasswordChar default #0;
-    /// <summary>True 면 입력을 받지 않는다(읽기 전용). 기본 False.</summary>
+    /// <summary>If True, takes no input (read-only). Default False.</summary>
     property ReadOnly: Boolean read FReadOnly write SetReadOnly default False;
-    /// <summary>True 면 모든 박스를 오류(빨강) 테두리로 표시한다. 기본 False.</summary>
+    /// <summary>If True, all boxes show an error (red) border. Default False.</summary>
     property ShowError: Boolean read FShowError write SetShowError default False;
-    /// <summary>입력된 인증코드. 설정 시 받지 않는 문자는 제거되고
-    /// Digits 길이로 잘린다. 변경 시 OnChange, 전체가 채워지면 OnComplete 발생.</summary>
+    /// <summary>Entered verification code. When set, unaccepted characters are removed and it is cut to the
+    /// Digits length. On change OnChange fires, and OnComplete when fully filled.</summary>
     /// <remarks>
-    ///   주의: 이 프로퍼티는 <c>TControl.Text</c> 를 <b>가린다</b> — 까닭과 대가는
-    ///   <see cref="Vcl.Edit.TCustomEdit.Text"/> 와 같다(한 자리씩 <c>Delete</c>/
-    ///   제자리 대입으로 고치는 편집 경로라 창 글자로 돌리면 입력 중 상태가 덮인다).
-    ///   SC 컨트롤에서 <c>Text</c>/<c>Caption</c> 을 가리는 것은 이 둘뿐이다.
+    ///   Warning: this property <c>hides</c> <c>TControl.Text</c>: the reason and cost are the same as
+    ///   <see cref="Vcl.Edit.TCustomEdit.Text"/> (the edit path changes one digit at a time with <c>Delete</c>/
+    ///   in-place assignment, so going back to window text would overwrite the state during input).
+    ///   These two are the only ones hiding <c>Text</c>/<c>Caption</c> among platform controls.
     /// </remarks>
     property Text: string read FText write SetText stored IsTextStored;
 
-    /// <summary>어느 한 자리라도 바뀔 때마다 발생.</summary>
+    /// <summary>Fires every time any digit changes.</summary>
     property OnChange: TNotifyEvent read FOnChange write FOnChange;
-    /// <summary>마지막 빈 칸이 채워져 전체 Digits 자리가 입력된 순간 1회 발생. 자동 제출 훅.</summary>
+    /// <summary>Fires once at the moment the last empty box is filled and all Digits are entered. Auto submit hook.</summary>
     property OnComplete: TNotifyEvent read FOnComplete write FOnComplete;
   end;
 

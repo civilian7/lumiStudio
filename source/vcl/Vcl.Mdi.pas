@@ -1,17 +1,18 @@
 ﻿/// <summary>
-///   델파이의 MDI 를 창 없이 구현한 것 — 메인 폼(<c>fsMDIForm</c>)의 남은 자리를 차지하는
-///   <see cref="TMdiClient"/> 와, 자식 폼(<c>fsMDIChild</c>) 하나를 캡션·테두리·버튼으로 두르는
-///   <see cref="TMdiChildFrame"/>.
+///   Delphi's MDI implemented without windows: <see cref="TMdiClient"/>, which takes the remaining space of the main
+///   form (<c>fsMDIForm</c>), and <see cref="TMdiChildFrame"/>, which surrounds one child form (<c>fsMDIChild</c>)
+///   with a caption, border and buttons.
 /// </summary>
 /// <remarks>
-///   <para>Win32 의 MDICLIENT 를 쓰지 않는다: 자식 폼은 제 창 없이 메인 창 안에 그려지고, 겹침 순서는 컨트롤
-///   순서다. 폼이 쓰는 이름(<c>MDIChildren</c>·<c>Cascade</c>·<c>Tile</c> …)은 <c>Vcl.Forms.TCustomForm</c> 에 있고
-///   여기로 넘어온다.</para>
-///   <para>겉으로 보이는 동작은 Windows 의 MDI(델파이가 그대로 쓰는 것)와 같다: 배치 규칙(계단식·바둑판식·새 창의
-///   자리), 겹침 순서와 다음·이전 창, 최대화가 활성 창을 따라가는 것, 최소화한 창, 창 메뉴의 목록, 시스템 메뉴.
-///   기준은 실제 MDICLIENT 를 메시지로 몰아 잰 값이다(tests\vcl\mdi\MdiReference.pas).</para>
-///   <para>일부러 다른 것: 자식 폼의 Position·크기가 처음부터 적용된다, 숨길 수 있다, 최소화한 창이 영역 크기를
-///   따라 다시 놓인다(<see cref="TMdiOption"/>).</para>
+///   <para>Win32's MDICLIENT is not used: child forms are drawn inside the main window without their own window, and
+///   the stacking order is the control order. The names a form uses (<c>MDIChildren</c>, <c>Cascade</c>,
+///   <c>Tile</c> …) are in <c>Vcl.Forms.TCustomForm</c> and forward here.</para>
+///   <para>Visible behavior is the same as Windows MDI (which Delphi uses as is): placement rules (cascade, tile,
+///   position of a new window), stacking order and next/previous window, maximization following the active window,
+///   minimized windows, the window menu list, and the system menu. The reference values were measured by driving a
+///   real MDICLIENT with messages (tests\vcl\mdi\MdiReference.pas).</para>
+///   <para>Deliberate differences: the Position and size of a child form apply from the start, windows can be hidden,
+///   and minimized windows are rearranged following the area size (<see cref="TMdiOption"/>).</para>
 /// </remarks>
 unit Vcl.Mdi;
 
@@ -37,57 +38,59 @@ uses
 {$ENDREGION}
 
 const
-  /// <summary>자식 창 캡션의 높이(96 DPI).</summary>
+  /// <summary>Height of a child window caption (96 DPI).</summary>
   MDI_CAPTION_HEIGHT = 28;
-  /// <summary>보통 상태의 자식 창 테두리 두께 — 크기를 바꾸려고 잡는 자리다.</summary>
+  /// <summary>Border thickness of a child window in the normal state: the place grabbed to resize.</summary>
   MDI_BORDER = 4;
-  /// <summary>캡션 버튼 하나의 폭.</summary>
+  /// <summary>Width of one caption button.</summary>
   MDI_BUTTON_WIDTH = 34;
-  /// <summary>최소화한 자식 창의 폭(Windows 의 SM_CXMINIMIZED, 96 DPI). 높이는 캡션의 높이다.</summary>
+  /// <summary>Width of a minimized child window (Windows SM_CXMINIMIZED, 96 DPI). The height is the caption
+/// height.</summary>
   MDI_ICON_WIDTH = 160;
-  /// <summary>끌어서 줄일 수 있는 가장 작은 폭(Windows 의 SM_CXMINTRACK, 96 DPI).</summary>
+  /// <summary>Smallest width it can be dragged down to (Windows SM_CXMINTRACK, 96 DPI).</summary>
   MDI_MIN_WIDTH = 136;
 
 type
   TMdiClient = class;
 
-  /// <summary>Windows 의 MDI 와 달리 할 수 있는 것.</summary>
+  /// <summary>Things that can be done differently from Windows MDI.</summary>
   /// <remarks>
-  ///   <para><c>mdoKeepMaximized</c>: 최대화한 창이 있을 때 새로 여는 창도 최대화로 열린다. 꺼져 있으면 Windows 처럼
-  ///   최대화가 풀리고 새 창은 제 크기로 열린다.</para>
-  ///   <para><c>mdoIconsFollowResize</c>: 영역의 크기가 바뀌면 최소화한 창을 아래 가장자리에 다시 놓는다. Windows 는
-  ///   그대로 두어, 영역이 줄면 스크롤 막대도 없이 가려진다.</para>
+  ///   <para><c>mdoKeepMaximized</c>: when there is a maximized window, a newly opened window also opens maximized.
+  ///   If off, as in Windows, maximization is removed and the new window opens at its own size.</para>
+  ///   <para><c>mdoIconsFollowResize</c>: when the area size changes, minimized windows are rearranged along the
+  ///   bottom edge. Windows leaves them, so when the area shrinks they are covered without even a scroll bar.</para>
   /// </remarks>
   TMdiOption = (mdoKeepMaximized, mdoIconsFollowResize);
   TMdiOptions = set of TMdiOption;
 
-  /// <summary>자식 창의 시스템 메뉴 명령(Windows 의 SC_*), 메뉴에 놓이는 차례대로.</summary>
+  /// <summary>System menu commands of a child window (Windows SC_*), in the order placed in the menu.</summary>
   TMdiCommand = (mcRestore, mcMove, mcSize, mcMinimize, mcMaximize, mcClose, mcNext);
 
-  /// <summary>자식 창 테두리에서 잡은 변.</summary>
+  /// <summary>The side grabbed on a child window border.</summary>
   TMdiEdge = (meLeft, meTop, meRight, meBottom);
   TMdiEdges = set of TMdiEdge;
 
-  /// <summary>MDI 자식 폼 하나를 두르는 틀: 캡션, 테두리, 최소화·최대화·닫기 버튼.</summary>
+  /// <summary>Frame around one MDI child form: caption, border, and minimize, maximize and close buttons.</summary>
   TMdiChildFrame = class(TCustomControl)
   private
     FClient: TMdiClient;
     FForm: TCustomWinForm;
     FState: TWindowState;
-    { 처음 보일 때 될 상태: 폼 파일이나 코드가 미리 정한 WindowState }
+    { The state to take when first shown: the WindowState set in advance by the form file or code }
     FAsked: TWindowState;
-    { 최대화하기 전·최소화하기 전의 상태: 최대화가 다른 창으로 넘어갈 때, 아이콘을 되돌릴 때 돌아갈 곳 }
+    { State before maximizing and before minimizing: where to return when maximization moves to another window, or an
+  icon is restored }
     FBeforeZoom: TWindowState;
     FBeforeIcon: TWindowState;
-    { 시스템 메뉴의 이동·크기 조정: 화살표 글쇠로 옮기는 중 }
+    { Move and size of the system menu: moving with the arrow keys in progress }
     FKeyCommand: TMdiCommand;
     FKeyActive: Boolean;
     FKeyStart: TRect;
-    { 보통 상태일 때의 자리 — 최대화·최소화에서 돌아올 곳 }
+    { Position in the normal state: where to return from maximized or minimized }
     FRestoreBounds: TRect;
-    { 이 창 안에서 마지막으로 포커스를 가졌던 컨트롤 }
+    { The control that last had focus inside this window }
     FLastFocus: Vcl.Base.Controls.TControl;
-    { 자식 창 안에서는 숨기는, 폼의 메뉴 막대(메인 메뉴에 합쳐진다) }
+    { The form's menu bar, hidden inside a child window (merged into the main menu) }
     FHiddenBar: TMenuBar;
     FBtnMinimize: TCaptionBarButton;
     FBtnMaximize: TCaptionBarButton;
@@ -130,42 +133,48 @@ type
     constructor CreateFor(AClient: TMdiClient; AForm: TCustomWinForm);
     destructor Destroy; override;
 
-    /// <summary>폼의 <c>Close</c>: <c>OnCloseQuery</c> 를 묻고 <c>OnClose</c> 의 Action 대로 한다.</summary>
-    /// <remarks>델파이처럼 MDI 자식의 기본 Action 은 <c>caMinimize</c> 다(최소화 버튼이 없으면 <c>caNone</c>).</remarks>
+    /// <summary>The form's <c>Close</c>: asks <c>OnCloseQuery</c> and follows the Action of <c>OnClose</c>.</summary>
+    /// <remarks>As in Delphi, the default Action of an MDI child is <c>caMinimize</c> (<c>caNone</c> without a
+    /// minimize button).</remarks>
     procedure CloseChild;
-    /// <summary>시스템 메뉴의 명령을 한다. 지금 할 수 없는 명령이면 아무 일도 없다.</summary>
+    /// <summary>Performs a system menu command. Nothing happens for a command that cannot be done now.</summary>
     procedure Command(ACommand: TMdiCommand);
-    /// <summary>지금 할 수 있는 명령인가 — 시스템 메뉴에서 흐려지지 않는 항목.</summary>
+    /// <summary>Whether the command can be done now: items not grayed in the system menu.</summary>
     function  CommandEnabled(ACommand: TMdiCommand): Boolean;
-    /// <summary>사용자가 되돌린다(SC_RESTORE): 최대화하고 최소화한 창은 최대화로 돌아간다.</summary>
+    /// <summary>The user restores (SC_RESTORE): a window that was maximized and then minimized returns to
+/// maximized.</summary>
     procedure RestoreChild;
-    /// <summary>폼이 크기를 바꿔 달라고 했다 — 틀이 그만큼 커지거나 줄어든다.</summary>
+    /// <summary>The form asked to change size: the frame grows or shrinks by that much.</summary>
     procedure FormSizeAsked(AWidth, AHeight: Integer);
-    /// <summary>폼이 자리와 크기를 함께 바꿔 달라고 했다 — 자리는 틀의 자리다.</summary>
+    /// <summary>The form asked to change position and size together: the position is that of the frame.</summary>
     procedure FormBoundsAsked(ALeft, ATop, AWidth, AHeight: Integer);
-    /// <summary>폼의 캡션·BorderIcons·BorderStyle 이 바뀌었다.</summary>
+    /// <summary>The form's caption, BorderIcons or BorderStyle changed.</summary>
     procedure FormChanged;
-    /// <summary>이 창 안의 컨트롤로 포커스를 보낸다: 전에 가졌던 컨트롤, 없으면 탭 순서의 첫 컨트롤.</summary>
+    /// <summary>Sends focus to a control inside this window: the one that had it before, otherwise the first control in
+/// tab order.</summary>
     procedure FocusInside;
 
     property Client: TMdiClient read FClient;
     property Form: TCustomWinForm read FForm;
-    /// <summary>틀이 폼의 자리를 정하는 중이다 — 폼의 SetBounds 가 다시 틀로 돌아오지 않게 가른다.</summary>
+    /// <summary>The frame is setting the form position: distinguishes this so that the form's SetBounds does not come back
+/// to the frame.</summary>
     property PlacingForm: Boolean read FPlacingForm;
     property State: TWindowState read FState write SetState;
   end;
 
-  /// <summary>MDI 메인 폼의 작업 영역. 자식 창들을 담고 배치·활성·스크롤을 맡는다.</summary>
+  /// <summary>Client area of an MDI main form. Holds the child windows and handles placement, activation and
+/// scrolling.</summary>
   TMdiClient = class(TScrollControl)
   private
-    { 활성이 된 순서: [0] 이 활성 창. 델파이의 MDIChildren 순서다 }
+    { Order of activation: [0] is the active window. It is Delphi's MDIChildren order }
     FOrder: TList<TMdiChildFrame>;
-    { 겹침 순서: [0] 이 맨 위. 다음·이전 창과 닫은 뒤의 활성 창은 이 순서로 정한다(Windows) }
+    { Stacking order: [0] is the topmost. Next/previous window and the active window after closing follow this order
+  (Windows) }
     FStack: TList<TMdiChildFrame>;
     FOptions: TMdiOptions;
-    { 폼의 것이다 — 여기서 풀지 않는다 }
+    { Belongs to the form: not freed here }
     FBackground: TMdiBackground;
-    { 최대화한 창의 버튼과 시스템 메뉴가 올라가는 메뉴 막대와 그 항목들 }
+    { The menu bar on which the maximized window's buttons and system menu go up, and its items }
     FMenuBar: TMenuBar;
     FBarSystem: TMenuItem;
     FBarMinimize: TMenuItem;
@@ -174,20 +183,20 @@ type
     FSystemMenu: TPopupMenu;
     FOnMoreWindows: TNotifyEvent;
     FMoreItem: TMenuItem;
-    { 시스템 메뉴를 연 창 — 항목을 누를 때까지만 }
+    { The window that opened the system menu: only until an item is clicked }
     FSystemTarget: TMdiChildFrame;
-    { 만든 순서: 창 메뉴의 목록, 아이콘 배열 }
+    { Creation order: window menu list, icon arrangement }
     FCreated: TList<TMdiChildFrame>;
     FActive: TMdiChildFrame;
     FArranging: Integer;
     FInExtents: Boolean;
     FLastScrollLeft: Integer;
     FLastScrollTop: Integer;
-    { 새 창의 기본 자리를 정하는 번호 }
+    { Number that determines the default position of a new window }
     FPlaced: Integer;
     FWindowMenu: TMenuItem;
     FWindowMenuItems: TList<TMenuItem>;
-    { 활성 자식의 메뉴 막대와 거기서 메인 메뉴로 옮겨 온 항목, 그 때문에 숨긴 메인 항목 }
+    { The active child's menu bar, the items moved from it to the main menu, and the main items hidden because of it }
     FMergedFrom: TMenuBar;
     FMergedItems: TList<TMenuItem>;
     FMergedHidden: TList<TMenuItem>;
@@ -235,17 +244,19 @@ type
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
-    /// <summary>폼을 틀로 둘러 작업 영역에 넣는다(아직 활성으로 만들지 않는다). 이미 있으면 그 틀.</summary>
+    /// <summary>Surrounds the form with a frame and puts it in the client area (does not make it active yet). If already
+/// there, returns that frame.</summary>
     function  Adopt(AForm: TCustomWinForm): TMdiChildFrame;
-    /// <summary>자식 창을 보이고 활성으로 만든다 — 처음 보이는 창이면 폼이 청한 WindowState 대로.</summary>
+    /// <summary>Shows the child window and makes it active: for a window shown for the first time, per the WindowState the
+/// form requested.</summary>
     procedure ShowChild(AFrame: TMdiChildFrame);
-    /// <summary>자식 창을 숨긴다(틀은 남는다).</summary>
+    /// <summary>Hides the child window (the frame stays).</summary>
     procedure HideChild(AFrame: TMdiChildFrame);
-    /// <summary>이 폼의 틀. 없으면 nil.</summary>
+    /// <summary>The frame of this form. nil if none.</summary>
     function  FrameOf(AForm: TCustomWinForm): TMdiChildFrame;
 
-    /// <summary>자식 창을 맨 앞으로 올리고 활성으로 만든다.</summary>
-    /// <param name="AFocus">True 면 포커스도 그 창 안으로 보낸다.</param>
+    /// <summary>Brings the child window to the front and makes it active.</summary>
+    /// <param name="AFocus">If True, also sends focus into that window.</param>
     procedure Activate(AFrame: TMdiChildFrame; AFocus: Boolean = True);
     procedure ActivateNext(AFrom: TMdiChildFrame = nil);
     procedure ActivatePrevious;
@@ -253,39 +264,42 @@ type
     procedure Tile(AMode: TTileMode);
     procedure ArrangeIcons;
 
-    /// <summary>자식 창의 시스템 메뉴를 화면의 그 자리에 연다(Alt+-, 캡션을 오른쪽 버튼으로).</summary>
+    /// <summary>Opens the system menu of a child window at that place on screen (Alt+-, right-clicking the
+/// caption).</summary>
     procedure PopupSystemMenu(AFrame: TMdiChildFrame; const AScreenPoint: TPoint);
-    /// <summary>시스템 메뉴의 항목을 그 창의 지금 상태대로 채운다.</summary>
+    /// <summary>Fills the system menu items according to the current state of the window.</summary>
     procedure FillSystemMenu(AItems: TMenuItems; AFrame: TMdiChildFrame);
-    /// <summary>최대화한 창. 없으면 nil. Windows 처럼 최대화한 창은 활성 창 하나뿐이다.</summary>
+    /// <summary>The maximized window. nil if none. As in Windows, only the active window is maximized.</summary>
     function  ZoomedFrame: TMdiChildFrame;
-    /// <summary>최대화한 창의 캡션이 메인 창의 제목과 메뉴 막대로 올라가는가 — 메뉴 막대가 있을 때.</summary>
+    /// <summary>Whether the maximized window's caption goes up to the main window title and menu bar: when there is a menu
+/// bar.</summary>
     function  HostsChrome: Boolean;
-    /// <summary>창 메뉴에 나오는 창들, 만든 순서로(숨은 창은 빠진다).</summary>
+    /// <summary>The windows shown in the window menu, in creation order (hidden windows are left out).</summary>
     function  Listed: TArray<TMdiChildFrame>;
 
-    /// <summary>스크롤 범위를 자식 창들이 차지한 자리에 맞춘다.</summary>
+    /// <summary>Fits the scroll range to the space the child windows occupy.</summary>
     procedure UpdateExtents;
-    /// <summary>창 메뉴 아래의 창 목록을 지금 상태로 다시 짓는다.</summary>
+    /// <summary>Rebuilds the window list below the window menu with the current state.</summary>
     procedure RefreshWindowMenu;
 
     property ActiveFrame: TMdiChildFrame read FActive;
-    /// <summary>보이는 자식 창의 수.</summary>
+    /// <summary>Number of visible child windows.</summary>
     property ChildCount: Integer read GetChildCount;
-    /// <summary>보이는 자식 창. [0] 이 활성 창이고 그 뒤로 겹친 순서다.</summary>
+    /// <summary>Visible child window. [0] is the active window, followed by stacking order.</summary>
     property Children[AIndex: Integer]: TMdiChildFrame read GetChild;
-    /// <summary>보이는 자식 창을 겹친 순서로. [0] 이 맨 위다.</summary>
+    /// <summary>Visible child window in stacking order. [0] is the topmost.</summary>
     property Stacked[AIndex: Integer]: TMdiChildFrame read GetStacked;
-    /// <summary>최대화한 창의 버튼이 올라갈 메뉴 막대. 정하지 않으면 창 메뉴가 있는 막대, 없으면 폼의 첫 막대.</summary>
+    /// <summary>Menu bar on which the maximized window's buttons go. If not set, the bar with the window menu, otherwise
+/// the first bar of the form.</summary>
     property MenuBar: TMenuBar read FMenuBar write FMenuBar;
     property Options: TMdiOptions read FOptions write FOptions;
-    /// <summary>배경 그림. 메인 폼의 것을 가리킨다(이 컨트롤이 갖지 않는다). 쓰지 않으면 nil.</summary>
+    /// <summary>Background picture. Points to the main form's (this control does not own it). nil if not used.</summary>
     property Background: TMdiBackground read FBackground write SetBackground;
-    /// <summary>창 메뉴의 「기타 창」 항목을 눌렀다.</summary>
+    /// <summary>The "기타 창" item of the window menu was clicked.</summary>
     property OnMoreWindows: TNotifyEvent read FOnMoreWindows write FOnMoreWindows;
-    /// <summary>이 항목 아래에 열린 창의 목록을 붙인다.</summary>
+    /// <summary>Appends the list of open windows below this item.</summary>
     property WindowMenu: TMenuItem read FWindowMenu write SetWindowMenu;
-    /// <summary>활성 창이나 그 상태·캡션이 바뀌었다 — 메인 창의 제목이 따라간다.</summary>
+    /// <summary>The active window or its state or caption changed: the main window title follows.</summary>
     property OnActiveChanged: TNotifyEvent read FOnActiveChanged write FOnActiveChanged;
   end;
 

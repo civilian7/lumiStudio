@@ -1,4 +1,5 @@
-﻿/// <summary>컨트롤 하나를 다루는 툴바. <c>Control</c> 만 지정하면 그 컨트롤의 명령 버튼이 채워지고 바로 동작한다.</summary>
+﻿/// <summary>Toolbar that operates one control. Just set <c>Control</c> and that control's command buttons are
+/// filled in and work at once.</summary>
 unit Vcl.ControlToolBar;
 
 interface
@@ -14,11 +15,14 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>대상 컨트롤의 명령으로 버튼을 스스로 채우는 툴바. 액션이나 액션 리스트를 따로 만들 필요가 없다.</summary>
+  /// <summary>Toolbar that fills its buttons itself from the target control's commands. No separate actions or action
+/// list need to be made.</summary>
   /// <remarks>
-  ///   그리드·리스트뷰·로그 뷰·세로 그리드·피벗·스프레드시트처럼 명령 목록(<c>ICommandProvider</c>)을 내놓는 컨트롤은 그 목록이, 다른
-  ///   컨트롤은 구현한 계약(편집·보기·이동·찾기·내보내기·인쇄)의 명령이 나온다.
-  ///   <para><c>Items</c> 에 넣은 앱의 버튼은 채운 버튼 뒤에 놓인다. 채운 버튼은 폼 파일에 저장되지 않는다.</para>
+  ///   For controls that offer a command list (<c>ICommandProvider</c>), such as grid, list view, log view, vertical
+  ///   grid, pivot and spreadsheet, that list appears; for other controls, the commands of the contracts they
+  ///   implement (edit, view, navigation, find, export, print).
+  ///   <para>App buttons put in <c>Items</c> are placed after the filled buttons. Filled buttons are not saved in the
+  ///   form file.</para>
   /// </remarks>
   [ComponentPlatforms(pfidWindows)]
   TControlToolBar = class(TToolBar)
@@ -42,21 +46,25 @@ type
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
-    /// <summary>버튼을 다시 채운다. 컨트롤이 내놓는 목록이 달라졌을 때 부른다.</summary>
+    /// <summary>Fills the buttons again. Call when the list the control offers has changed.</summary>
     procedure Rebuild;
-    /// <summary>명령의 액션 — 캡션을 바꾸거나 다른 버튼에도 걸 때 쓴다. 없으면 nil.</summary>
-    /// <param name="AId">명령 이름.</param>
-    /// <remarks>주의: 다시 채우면 해제된다. 오래 들고 있지 않는다.</remarks>
+    /// <summary>The command's action: used to change the caption or wire it to another button too. nil if none.
+/// </summary>
+    /// <param name="AId">Command name.</param>
+    /// <remarks>Warning: refilling frees it. Do not hold it for long.</remarks>
     function CommandAction(const AId: string): TCustomAction;
-    /// <summary>지금 컨트롤이 내놓는 명령 이름 모두(기본으로 나오지 않는 것도, JSON 으로만 부르는 것은 빼고).</summary>
+    /// <summary>All command names the control offers now (including those not shown by default, excluding those called
+/// only through JSON).</summary>
     function CommandIds: TArray<string>;
   published
-    /// <summary>다룰 컨트롤.</summary>
+    /// <summary>Control to operate.</summary>
     property Control: TControl read FControl write SetControl;
     /// <summary>
-    ///   보일 명령 이름을 한 줄에 하나씩, 놓을 차례대로. <c>-</c> 는 구분선이다. 비워 두면(기본) 컨트롤이 정한 기본 버튼이 나온다.
+    ///   Command names to show, one per line, in the order to place them. <c>-</c> is a separator. Left empty
+    ///   (default), the default buttons the control decides appear.
     /// </summary>
-    /// <remarks>컨트롤에 없는 이름은 건너뛴다. 쓸 수 있는 이름은 <see cref="CommandIds"/> 가 알려 준다.</remarks>
+    /// <remarks>Names the control does not have are skipped. <see cref="CommandIds"/> tells the usable names.
+    /// </remarks>
     property Commands: TStrings read GetCommands write SetCommands stored IsCommandsStored;
   end;
 

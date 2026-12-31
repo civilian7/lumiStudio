@@ -1,7 +1,7 @@
 ﻿unit Vcl.FontTypes;
 
-// 폰트 서식 컨트롤 공용 열거형·이벤트 시그니처.
-// Vcl.Bar 와 신규 폰트 컨트롤(Vcl.FontComboBox/Vcl.FontStyleGroup)이 공유한다.
+// Common enumerations and event signatures of the font format controls.
+// Shared by Vcl.Bar and the new font controls (Vcl.FontComboBox/Vcl.FontStyleGroup).
 
 interface
 
@@ -11,7 +11,7 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>글꼴 스타일 속성(다중 토글 대상).</summary>
+  /// <summary>Font style attribute (multi toggle target).</summary>
   TFontFeature = (
     ffBold,
     ffItalic,
@@ -20,28 +20,28 @@ type
     ffSuperscript,
     ffSubscript
   );
-  /// <summary>굵게, 기울임 등 함께 적용할 수 있는 글꼴 스타일 속성의 집합.</summary>
+  /// <summary>Set of font style attributes that can be applied together, such as bold and italic.</summary>
   TFontFeatures = set of TFontFeature;
 
-  /// <summary>글꼴 스타일 속성의 현지화된 표시 이름을 반환하는 레코드 헬퍼.</summary>
+  /// <summary>Record helper that returns the localized display name of a font style attribute.</summary>
   TFontFeatureHelper = record helper for TFontFeature
-    /// <summary>속성의 한글 표시 이름을 반환합니다.</summary>
+    /// <summary>Returns the Korean display name of the attribute.</summary>
     function ToString: string;
   end;
 
-  /// <summary>색상 대상 구분(글자색/배경색).</summary>
+  /// <summary>Which color is targeted (text color or background color).</summary>
   TColorKind = (
     ckForeground,
     ckBackground
   );
 
-  /// <summary>글꼴명 변경 이벤트.</summary>
+  /// <summary>Font name change event.</summary>
   TFontNameEvent = procedure(Sender: TObject; const AName: string) of object;
-  /// <summary>글꼴 크기 변경 이벤트.</summary>
+  /// <summary>Font size change event.</summary>
   TFontSizeEvent = procedure(Sender: TObject; ASize: Double) of object;
-  /// <summary>글꼴 속성 토글 이벤트.</summary>
+  /// <summary>Font attribute toggle event.</summary>
   TFontFeatureEvent = procedure(Sender: TObject; AFeature: TFontFeature; AOn: Boolean) of object;
-  /// <summary>글자색/배경색 변경 이벤트.</summary>
+  /// <summary>Text color or background color change event.</summary>
   TFontColorEvent = procedure(Sender: TObject; AKind: TColorKind; AColor: TColor) of object;
 
 implementation

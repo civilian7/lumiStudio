@@ -6,6 +6,7 @@ uses
   System.Classes, Vcl.TextEditor.CompletionProposal.Snippets, Vcl.TextEditor.CompletionProposal.Trigger, Vcl.TextEditor.Types;
 
 type
+  /// <summary>Editor setting: the completion list: whether it is on, its shortcut, size and keyword case.</summary>
   TTextEditorCompletionProposal = class(TPersistent)
   strict private
     FActive: Boolean;
@@ -44,15 +45,15 @@ type
     property Snippets: TTextEditorCompletionProposalSnippets read FSnippets write SetSnippets;
     property Trigger: TTextEditorCompletionProposalTrigger read FTrigger write FTrigger;
     /// <summary>
-    ///   고른 항목으로 바꿔 칠 때 <b>낱말 앞의 이 글자도 함께 지운다</b>. 여러 개면 이어 적는다
-    ///   (예: <c>':'</c>). 비어 있으면(기본) 아무것도 달라지지 않는다.
+    ///   When the picked item replaces the text, these characters before the word are deleted too. Several
+    ///   are written in a row (e.g. <c>':'</c>). If empty (default) nothing changes.
     /// </summary>
     /// <remarks>
-    ///   주의: <b>없으면 방아쇠 글자가 화면에 남는다.</b> <c>:웃</c> 을 적고 이모지를 고르면
-    ///   바꿔 칠 범위가 <c>웃</c> 뿐이라(<c>:</c> 는 낱말 구분 글자다) <c>:😀</c> 가 된다.
-    ///   깃허브식 <c>:이름:</c> 손버릇을 받아 주려면 이 문이 필요하다.
-    ///   <para>주의: <b>거르는 글자에는 넣지 않는다</b> — 목록을 좁히는 데 쓰는 낱말은 여전히
-    ///   <c>웃</c> 이다. 방아쇠 글자까지 견주면 어느 항목과도 맞지 않아 목록이 비어 버린다.</para>
+    ///   Warning: without it the trigger character stays on screen. Typing <c>":웃"</c> and picking an emoji
+    ///   replaces only <c>"웃"</c> (<c>:</c> is a word delimiter), giving <c>:😀</c>. This door is needed to accept
+    ///   the GitHub style <c>:name:</c> habit.
+    ///   <para>Warning: it is not put into the filtering text: the word used to narrow the list is still
+    ///   <c>"웃"</c>. Comparing the trigger character too would match no item and empty the list.</para>
     /// </remarks>
     property TriggerChars: string read FTriggerChars write FTriggerChars;
     property VisibleLines: Integer read FVisibleLines write FVisibleLines default 8;

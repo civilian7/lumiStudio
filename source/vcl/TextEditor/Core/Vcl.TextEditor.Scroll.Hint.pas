@@ -7,6 +7,7 @@ uses
   Vcl.TextEditor.Types;
 
 type
+  /// <summary>Editor setting: the hint that names the top line while scrolling.</summary>
   TTextEditorScrollHint = class(TPersistent)
   strict private
     FFormat: TTextEditorScrollHintFormat;

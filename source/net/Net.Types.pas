@@ -10,12 +10,12 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>실패의 종류. nfInvalid 는 맡긴 일 자체가 틀렸다는 뜻이다(주소, 메서드, 헤더, 읽을 수 없는 본문): 다시 해도
-  /// 같다.</summary>
+  /// <summary>Kind of failure. nfInvalid means the request itself was wrong (address, method, header, unreadable body):
+  /// retrying gives the same.</summary>
   TNetFailure = (nfNone, nfDns, nfRefused, nfUnreachable, nfTimeout, nfTls, nfProxy, nfClosed, nfProtocol, nfTooLarge,
     nfBusy, nfCancelled, nfInvalid);
 
-  /// <summary>실패 하나: 종류, 읽을 글, OS 의 원래 번호. 종류가 nfNone 이면 실패가 아니다.</summary>
+  /// <summary>One failure: kind, readable text, original OS number. If the kind is nfNone it is not a failure.</summary>
   TNetError = record
     Kind: TNetFailure;
     Code: Integer;
@@ -27,22 +27,22 @@ type
 
   ENetError = class(Exception);
 
-  /// <summary>보내기의 답. srQueued: 맡았다. srFull: 밀린 양이 상한이다(OnWritable 이 온다). srClosed: 닫혔다.</summary>
+  /// <summary>Answer of a send. srQueued: taken. srFull: the backlog is at its limit (OnWritable comes). srClosed: closed.</summary>
   TSendResult = (srQueued, srFull, srClosed);
 
   TNetFamily = (nfaNone, nfaIpv4, nfaIpv6);
 
-  /// <summary>숫자 주소와 포트. 바이트는 네트워크 순서, 포트는 이 기계의 순서.</summary>
+  /// <summary>Numeric address and port. Bytes are in network order, the port in this machine's order.</summary>
   TNetAddress = record
     Family: TNetFamily;
     Port: Word;
     Scope: Cardinal;
     Bytes: array[0..15] of Byte;
-    /// <summary>숫자 표기의 주소만 읽는다. 이름은 풀지 않는다.</summary>
+    /// <summary>Reads only numeric notation addresses. Names are not resolved.</summary>
     class function TryParse(const AText: string; APort: Word; out AAddress: TNetAddress): Boolean; static;
     class function Any(AFamily: TNetFamily; APort: Word): TNetAddress; static;
     function IsLoopback: Boolean;
-    /// <summary>주소 글(포트와 대괄호 없이).</summary>
+    /// <summary>Address text (without port and brackets).</summary>
     function HostText: string;
   end;
 

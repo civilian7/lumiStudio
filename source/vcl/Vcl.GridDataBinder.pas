@@ -1,15 +1,13 @@
 ﻿/// <summary>
-///   그리드를 <c>TDataSource</c> 에 붙이는 배선. 그리드 클래스에서 떼어 낸 것이다.
+///   Wiring that attaches a grid to a <c>TDataSource</c>. Detached from the grid class.
 /// </summary>
 /// <remarks>
-///   주의: <c>TDBGrid</c>(평면)와 <c>TDBBandGrid</c>(밴드)는 상속 계보가 갈라져 있어
-///   — 각각 <c>TGrid</c>·<c>TBandGrid</c> 를 상속한다 — 단일 상속으로는 DB 배선을
-///   나눠 가질 수 없다. 그래서 배선을 <b>가지고 있는 것</b>으로 둔다. 그리드는 얇은
-///   껍데기가 되어 재정의 몇 개만 이쪽으로 넘긴다.
+///   Warning: <c>TDBGrid</c> (flat) and <c>TDBBandGrid</c> (band) have diverging inheritance lines - they inherit
+///   <c>TGrid</c> and <c>TBandGrid</c> respectively - so single inheritance cannot share the DB wiring. So the wiring
+///   is kept as something they have. The grid becomes a thin shell and only passes a few overrides here.
 ///
-///   이 클래스는 그리드의 <b>공개 API 만</b> 쓴다(<c>Columns</c>·<c>Row</c>·
-///   <c>RowCount</c>·<c>Options</c>·<c>Invalidate</c>). 편집기 제어처럼 보호 영역이
-///   필요한 일은 그리드 쪽 재정의에 남는다.
+///   This class uses only the public API of the grid (<c>Columns</c>, <c>Row</c>, <c>RowCount</c>, <c>Options</c>,
+///   <c>Invalidate</c>). Things needing the protected area, such as editor control, stay in the grid side overrides.
 /// </remarks>
 unit Vcl.GridDataBinder;
 
@@ -32,22 +30,23 @@ uses
 type
   TGridDataBinder = class;
 
-/// <summary>필드의 값이 수나 날짜면 그 종류, 아니면 <c>gvkText</c>.</summary>
-/// <param name="ACursor">필드를 읽는 커서. nil 이면 <c>gvkText</c>.</param>
-/// <param name="AField">커서의 필드 인덱스.</param>
+/// <summary>The kind if the field value is a number or date, otherwise <c>gvkText</c>.</summary>
+/// <param name="ACursor">Cursor that reads the field. <c>gvkText</c> if nil.</param>
+/// <param name="AField">Field index of the cursor.</param>
 function CursorValueKind(const ACursor: IDataCursor; AField: Integer): TGridValueKind;
-/// <summary>수나 날짜 필드의 값을 읽는다. 서식을 거치지 않는다.</summary>
-/// <param name="ACursor">필드를 읽는 커서.</param>
-/// <param name="AField">커서의 필드 인덱스.</param>
-/// <param name="ARecNo">0-based 레코드 번호. -1 이면 현재 레코드를 옮기지 않고 읽는다(편집 중인 값도).</param>
-/// <returns>비어 있으면 <c>gvkEmpty</c>, 수도 날짜도 아닌 필드면 <c>gvkText</c>.</returns>
+/// <summary>Reads the value of a number or date field. Does not go through formatting.</summary>
+/// <param name="ACursor">Cursor that reads the field.</param>
+/// <param name="AField">Field index of the cursor.</param>
+/// <param name="ARecNo">0-based record number. -1 reads the current record without moving (including values being
+/// edited).</param>
+/// <returns><c>gvkEmpty</c> if empty, <c>gvkText</c> for a field that is neither number nor date.</returns>
 function CursorCellValue(const ACursor: IDataCursor; AField: Integer; ARecNo: Integer = -1): TGridCellValue;
-/// <summary>필드의 표시 글에 입혀지는 서식(<c>DisplayFormat</c>). 없으면 빈 글.</summary>
+/// <summary>Format applied to the field's display text (<c>DisplayFormat</c>). Empty string if none.</summary>
 function FieldDisplayFormat(AField: TField): string;
 
 type
 
-  /// <summary>데이터셋 이벤트를 바인더로 위임하는 내부 TDataLink.</summary>
+  /// <summary>Internal TDataLink that delegates dataset events to the binder.</summary>
   TGridBinderDataLink = class(TDataLink)
   strict private
     FBinder: TGridDataBinder;
@@ -63,37 +62,40 @@ type
     constructor Create(ABinder: TGridDataBinder);
   end;
 
-  /// <summary>data-aware 그리드 동작 옵션.</summary>
+  /// <summary>Data-aware grid behavior options.</summary>
   TDBGridOption = (
-    dgEditing,        // 인셀 편집 허용
-    dgConfirmDelete,  // 삭제 확인 대화상자
-    dgCancelOnExit    // 빈 삽입행에서 이탈 시 자동 Cancel
+    dgEditing,        // allow in-cell editing
+    dgConfirmDelete,  // delete confirmation dialog
+    dgCancelOnExit    // auto Cancel on leaving an empty inserted row
   );
-  /// <summary>셀 편집 허용, 레코드 삭제 확인, 빈 삽입행 이탈 시 자동 취소를 정하는 옵션 집합.</summary>
+  /// <summary>Option set deciding whether cell editing is allowed, record deletion is confirmed and leaving an empty
+/// inserted row auto cancels.</summary>
   TDBGridOptions = set of TDBGridOption;
 
-  /// <summary>그리드와 데이터셋을 잇는 배선 일체.</summary>
+  /// <summary>All the wiring connecting a grid and a dataset.</summary>
   TGridDataBinder = class
   strict private
     FGrid: TCustomGrid;
     FDataLink: TGridBinderDataLink;
     FOptions: TDBGridOptions;
     FAutoColumns: Boolean;
-    /// 선택 행 → 데이터셋 이동 중인지(스크롤 알림이 되돌아와 무한 반복하는 것을 막는다)
+    /// Whether moving the dataset from the selected row is in progress (prevents scroll notifications from coming back and
+/// repeating forever)
     FSyncingRow: Boolean;
-    { 데이터셋이 편집·삽입 상태로 들어간 순간의 그리드 행. 그 행을 떠날 때 확정한다. -1 = 편집 중이 아님. }
+    { Grid row at the moment the dataset entered edit or insert state. Committed when leaving that row. -1 = not
+      editing. }
     FEditGridRow: Integer;
-    /// 셀 텍스트를 읽으려고 커서를 옮기는 중인지(그 사이의 동기화를 막는다)
+    /// Whether the cursor is being moved to read cell text (prevents syncing in between)
     FReadingCells: Boolean;
     FUpdatingField: Boolean;
-    { 읽어 둔 칸 글자(행·필드 → 글자)와, 그리는 동안의 스캔 상태. HandleGetCellText 참조. }
+    { Cell text read (row and field to text) and the scan state while drawing. See HandleGetCellText. }
     FCellCache: TDictionary<Int64, string>;
-    { 읽어 둔 칸의 값 — FCellCache 와 함께 비운다 }
+    { Values of cells read - cleared together with FCellCache }
     FValueCache: TDictionary<Int64, TGridCellValue>;
     FPaintDepth: Integer;
     FPaintScanOpen: Boolean;
     FPaintPrevReading: Boolean;
-    { 나눠 가져오는 데이터셋(FetchMoreRows 참조) — 클래스마다 한 번 찾아 둔 멤버와, 미뤄 둔 가져오기. }
+    { Dataset that fetches in parts (see FetchMoreRows) - members found once per class, and the deferred fetch. }
     FRtti: TRttiContext;
     FFetchClass: TClass;
     FFetchEofProp: TRttiProperty;
@@ -101,31 +103,32 @@ type
     FFetchQueued: Boolean;
     FAlive: IAliveToken;
     /// <summary>
-    ///   값 접근 경로. <b>그리드는 필드가 아니라 이것만 본다.</b>
+    ///   Value access path. The grid looks only at this, not at fields.
     /// </summary>
     /// <remarks>
-    ///   주의: 스캔 규칙(<c>DisableControls</c>·<c>RecNo</c> 복원·편집 중 이동 금지)이 전부 이
-    ///   어댑터 안에 있다. 그리드가 직접 <c>TField</c> 를 훑던 시절에는 같은 규칙이 여기
-    ///   흩어져 있었고, 셋 다 실제 버그를 겪고 나서야 하나씩 붙은 것들이다.
-    ///   레코드 <b>생성·삭제</b>는 여전히 데이터셋을 직접 다룬다 — 계약에 넣을 만큼
-    ///   일반적이지 않고, 그리드는 어차피 <c>TDataSource</c> 를 아는 컴포넌트다.
+    ///   Warning: all scan rules (<c>DisableControls</c>, restoring <c>RecNo</c>, no moving during editing) are inside
+    ///   this adapter. When the grid scanned <c>TField</c> directly, the same rules were scattered here, and all three
+    ///   were attached one by one only after real bugs.
+    ///   Record creation and deletion still handle the dataset directly - not general enough to put in the contract,
+    ///   and the grid knows <c>TDataSource</c> anyway.
     /// </remarks>
     FCursor: IDataCursor;
-    { StandOnRow: 처리기가 그리는 동안 필드가 읽는 데이터 행(-1 = 없음)과 거기 선 방법 }
+    { StandOnRow: data row the fields read while the handler draws (-1 = none) and how it was stood on }
     FStandRow: Integer;
     FStandHow: (shLive, shLooked, shMoved);
-    { 같은 커서의 값 읽기 — 칸마다 인터페이스를 묻지 않는다 }
+    { Value reader of the same cursor - do not query the interface per cell }
     FNumbers: IDecimalCursor;
-    { 열마다 지난번에 찾은 필드. 이름이 그대로인지 보고 쓴다 }
+    { Field found last time per column. Used after checking the name is unchanged }
     FFieldHints: TArray<Integer>;
-    /// 커서가 만들어질 때의 데이터셋(바뀌면 커서를 다시 만든다)
+    /// Dataset at the time the cursor was created (the cursor is recreated if it changes)
     FCursorDataSet: TDataSet;
     procedure AutoCreateColumns;
     procedure ForgetCells;
     procedure OpenPaintScan(const ACursor: IDataCursor);
-    { 데이터셋의 현재 레코드가 그 행이고 편집 중이다 — 치고 있는 값은 거기서만 읽힌다 }
+    { The dataset's current record is that row and is being edited - the value being typed can be read only there }
     function  IsEditedRow(const ACursor: IDataCursor; ARow: Integer): Boolean;
-    { 칸의 글을 이 바인더가 주는지. 앱이 OnGetCellText 를 바꿔 끼웠으면 False: 그때는 보이는 그 글이 값이다 }
+    { Whether this binder gives the cell text. False if the app swapped OnGetCellText: then the visible text is the
+      value }
     function  GivesCellText: Boolean;
     function  GetDataSource: TDataSource;
     procedure SetDataSource(AValue: TDataSource);
@@ -133,126 +136,143 @@ type
     constructor Create(AGrid: TCustomGrid);
     destructor Destroy; override;
 
-    /// <summary>현재 데이터셋에 대한 커서. 없으면 nil.</summary>
+    /// <summary>Cursor on the current dataset. nil if none.</summary>
     function  Cursor: IDataCursor;
-    /// <summary>컬럼의 <c>DataField</c> 에 대응하는 커서 필드 인덱스. 없으면 -1.</summary>
-    /// <param name="ACol">컬럼 인덱스.</param>
+    /// <summary>Cursor field index matching the column's <c>DataField</c>. -1 if none.</summary>
+    /// <param name="ACol">Column index.</param>
     function  FieldIndexOfColumn(ACol: Integer): Integer;
-    /// <summary>레코드 수에 맞춰 그리드 행 수를 맞춘다(편집 가능하면 append 행 하나 더).</summary>
-    /// <summary>데이터셋이 바뀌었다 — 그리드가 캐시한 집계를 버리게 하고 다시 그린다.</summary>
+    /// <summary>The dataset changed - makes the grid discard cached aggregates and repaints.</summary>
     procedure RefreshGrid;
+    /// <summary>Matches the grid row count to the record count (one extra append row if editable).</summary>
     procedure RefreshRowCount;
-    /// <summary>화면이 가져온 행의 끝에 닿았으면 다음 묶음을 가져오게 예약한다.</summary>
+    /// <summary>If the screen reached the end of the fetched rows, schedules fetching the next batch.</summary>
     procedure QueueFetchIfNearEnd;
-    /// <summary>원본에 행이 더 남았으면 다음 묶음을 가져온다. 가져왔으면 True.</summary>
+    /// <summary>If more rows remain in the source, fetches the next batch. True if fetched.</summary>
     function  FetchMoreRows: Boolean;
 
-    { --- 그리드 이벤트에 연결되는 핸들러 --- }
-    /// <summary>셀에 연결된 필드의 표시 문자열을 읽는다. 편집·삽입 중인 현재 행은 미확정 값을 읽는다.</summary>
-    /// <param name="AText">읽은 문자열. 필드가 없거나 행을 읽을 수 없으면 빈 문자열.</param>
-    /// <remarks>주의: 편집·삽입 중에는 다른 행으로 이동할 수 없어 그 행의 셀이 빈 문자열로 표시될 수 있다.</remarks>
+    { --- handlers connected to grid events --- }
+    /// <summary>Reads the display string of the field linked to a cell. For the current row being edited or inserted,
+/// reads the uncommitted value.</summary>
+    /// <param name="AText">The string read. Empty string if there is no field or the row cannot be read.</param>
+    /// <remarks>Warning: during edit or insert you cannot move to another row, so that row's cells may show as empty
+    ///   strings.</remarks>
     procedure HandleGetCellText(ASender: TObject; ACol, ARow: Integer; var AText: string);
-    /// <summary>열이 정하지 않은 범위를 필드의 것으로 채운다.</summary>
+    /// <summary>Fills the range the column does not set with the field's.</summary>
     procedure AddLimits(ACol: Integer; var AContext: TInplaceEditContext);
-    /// <summary>다른 레코드를 편집하고 있어 이 행에 쓸 수 없으면 그 까닭. 데이터셋은 한 번에 레코드 하나만 편집한다.</summary>
+    /// <summary>If another record is being edited and this row cannot be written, the reason. A dataset edits only one
+/// record at a time.</summary>
     function  RowWriteError(ARow: Integer): string;
-    /// <summary>레코드가 아직 없는 맨 아래 새 행인가.</summary>
+    /// <summary>Whether it is the new row at the very bottom that has no record yet.</summary>
     function  IsAppendRow(ARow: Integer): Boolean;
-    /// <summary>이 열이 실수 필드를 보이는지. 그러면 합계와 서식도 실수로 한다.</summary>
+    /// <summary>Whether this column shows a real field. Then totals and formats are done in real too.</summary>
     function  IsRealColumn(ACol: Integer): Boolean;
-    /// <summary>이 열이 보이는 필드의 값이 무엇인지. 앱이 글을 정하면(<c>OnGetCellText</c>, 필드의 <c>OnGetText</c>) <c>gvkText</c>.</summary>
+    /// <summary>What the value of the field this column shows is. <c>gvkText</c> if the app sets the text
+/// (<c>OnGetCellText</c>, the field's <c>OnGetText</c>).</summary>
     function  ColumnValueKind(ACol: Integer): TGridValueKind;
-    /// <summary>수나 날짜 필드의 값을 읽는다. 보이는 글은 서식에 맞춰 반올림되어 있어 셈에 쓸 수 없다.</summary>
-    /// <returns>이 열이 그런 필드를 보이면 True. False 면 그리드가 글을 읽는다.</returns>
+    /// <summary>Reads the value of a number or date field. The visible text is rounded to the format and cannot be used
+/// for calculation.</summary>
+    /// <returns>True if this column shows such a field. If False the grid reads the text.</returns>
     function  ReadValue(ACol, ARow: Integer; out AValue: TGridCellValue): Boolean;
-    /// <summary>칸의 글에 입혀진 필드의 서식. 앱이 <c>OnGetCellText</c> 를 바꿔 끼웠으면 빈 글.</summary>
+    /// <summary>Format of the field applied to the cell text. Empty string if the app swapped
+/// <c>OnGetCellText</c>.</summary>
     function  ShownFormat(ACol: Integer): string;
-    /// <summary>편집 가능한 셀의 입력을 필드에 반영하고, 하단 추가 행에 처음 값을 입력하면 새 레코드를 삽입한다.</summary>
-    /// <remarks>셀 값을 반영한 뒤에도 데이터셋의 <c>Post</c> 는 행을 벗어날 때까지 미룬다.</remarks>
+    /// <summary>Applies the input of an editable cell to the field, and inserts a new record when a value is first entered
+/// in the bottom append row.</summary>
+    /// <remarks>Even after applying the cell value, the dataset's <c>Post</c> is deferred until leaving the
+    /// row.</remarks>
     procedure HandleSetCellText(ASender: TObject; ACol, ARow: Integer; const AText: string);
 
-    { --- 그리드 재정의에서 불러 주는 지점 --- }
+    { --- points called from grid overrides --- }
     /// <summary>
-    ///   선택 행이 바뀌면 데이터셋의 현재 레코드도 그 행으로 옮긴다.
+    ///   When the selected row changes, moves the dataset's current record to that row too.
     /// </summary>
     /// <remarks>
-    ///   주의: 이것이 없으면 <b>같은 DataSource 에 붙은 편집 컨트롤이 그리드 선택을 따라오지 않는다</b>
-    ///   — data-aware 그리드의 존재 이유가 사라진다. 셀을 읽을 때도 RecNo 를 옮기므로
-    ///   (<c>HandleGetCellText</c>) 그리기가 끝난 커서 위치가 곧 "현재 레코드" 가 되어
-    ///   버렸다: 화면은 1행을 고른 채인데 편집기에는 마지막 레코드가 떠 있었다.
+    ///   Warning: without this, edit controls attached to the same DataSource do not follow the grid selection - the
+    ///   reason for a data-aware grid disappears. Reading cells also moves RecNo (<c>HandleGetCellText</c>), so the
+    ///   cursor position after drawing became the "current record": the screen had row 1 selected while the editor
+    ///   showed the last record.
     /// </remarks>
     procedure SyncDataSetToRow;
-    /// <summary>그리드의 선택 행을 데이터셋의 현재 레코드에 맞춘다(반대 방향은 <see cref="SyncDataSetToRow"/>).</summary>
+    /// <summary>Matches the grid's selected row to the dataset's current record (the opposite direction is
+/// <see cref="SyncDataSetToRow"/>).</summary>
     procedure SyncRowToDataSet;
     /// <summary>
-    ///   한 번의 그리기를 <b>하나의 스캔 구간</b>으로 여는다. 짝이 되는 <c>EndPaintScan</c> 필수.
+    ///   Opens one drawing as one scan section. The matching <c>EndPaintScan</c> is required.
     /// </summary>
     /// <remarks>
-    ///   주의: 스캔은 <b>페인트 진입/이탈</b>에 건다 — 셀마다 걸면 열고 닫기만 반복해 의미가 없다.
-    ///   보이는 행을 훑는 동안 커서가 옮겨 다니지만, 이탈 시점에 원래 위치로 되돌아온다.
+    ///   Warning: the scan is applied on paint entry and exit - per cell it would only repeat opening and closing and
+    ///   be meaningless. While scanning visible rows the cursor moves around, but returns to the original position at
+    ///   exit.
     /// </remarks>
-    /// <param name="AWasReading">이전 상태. <c>EndPaintScan</c> 에 그대로 넘긴다.</param>
-    /// <returns>스캔을 실제로 열었으면 True(커서가 없으면 False).</returns>
+    /// <param name="AWasReading">Previous state. Pass to <c>EndPaintScan</c> as is.</param>
+    /// <returns>True if a scan was actually opened (False if there is no cursor).</returns>
     function  BeginPaintScan(out AWasReading: Boolean): Boolean;
-    /// <summary>페인트 스캔을 닫는다.</summary>
-    /// <param name="AWasReading"><c>BeginPaintScan</c> 이 준 이전 상태.</param>
+    /// <summary>Closes the paint scan.</summary>
+    /// <param name="AWasReading">Previous state <c>BeginPaintScan</c> gave.</param>
     procedure EndPaintScan(AWasReading: Boolean);
-    /// <summary>이 데이터 행의 레코드를 필드로 읽을 수 있는지. 레코드가 없는 줄(맨 아래 추가 행)이면 False.</summary>
+    /// <summary>Whether the record of this data row can be read through fields. False for a line without a record (the
+/// bottom append row).</summary>
     function  CanStandOnRow(ARow: Integer): Boolean;
     /// <summary>
-    ///   <c>StepBack</c> 까지 필드의 값·<c>RecNo</c> 가 이 데이터 행의 것이 되게 한다. 현재 레코드는 옮기지
-    ///   않고, 편집도 이어지며, 스크롤 이벤트도 없다.
+    ///   Makes field values and <c>RecNo</c> be those of this data row until <c>StepBack</c>. The current record is
+    ///   not moved, editing continues and there are no scroll events.
     /// </summary>
     /// <remarks>
-    ///   우리 데이터셋은 <c>TCalcRowsDataSet.LookAt</c> 으로 읽는다. 그 밖의 데이터셋은 그리는 스캔으로 커서를
-    ///   옮겼다 되돌린다 — 편집 중에는 옮길 수 없으므로 편집하는 행에만 설 수 있다.
+    ///   Our datasets read with <c>TCalcRowsDataSet.LookAt</c>. Other datasets move the cursor with the drawing scan
+    ///   and put it back - it cannot be moved during editing, so it can stand only on the row being edited.
     /// </remarks>
-    /// <returns>섰으면 True.</returns>
+    /// <returns>True if it stood there.</returns>
     function  StandOnRow(ARow: Integer): Boolean;
     procedure StepBack;
-    /// <summary>data-aware 전용 키를 처리한다(Esc 취소·Insert 삽입·Ctrl+Delete 삭제).</summary>
-    /// <param name="AKey">키 코드. 처리했으면 0 으로 만든다.</param>
-    /// <param name="AShift">보조키.</param>
-    /// <returns>처리했으면 True — 그리드는 기본 처리를 건너뛴다.</returns>
+    /// <summary>Handles data-aware only keys (Esc cancel, Insert insert, Ctrl+Delete delete).</summary>
+    /// <param name="AKey">Key code. Set to 0 if handled.</param>
+    /// <param name="AShift">Modifier keys.</param>
+    /// <returns>True if handled - the grid skips default handling.</returns>
     function  HandleKeyDown(var AKey: Word; AShift: TShiftState): Boolean;
-    /// <summary>행 이동 직전 처리 — <c>dgCancelOnExit</c> 로 빈 삽입행을 취소한다.</summary>
+    /// <summary>Processing right before a row move - cancels an empty inserted row with <c>dgCancelOnExit</c>.</summary>
     procedure BeforeRowChange;
-    /// <summary>UIA 로 이 셀에 실제로 쓸 수 있는지(그리드 공통 판정 위에 얹는다).</summary>
-    /// <param name="ARow">대상 가시 행.</param>
-    /// <param name="ACol">대상 컬럼.</param>
-    /// <returns>데이터셋에 반영될 수 있으면 True.</returns>
+    /// <summary>Whether this cell can actually be written through UIA (added on top of the grid common judgment).</summary>
+    /// <param name="ARow">Target visible row.</param>
+    /// <param name="ACol">Target column.</param>
+    /// <returns>True if it can be applied to the dataset.</returns>
     function  IsCellEditable(ARow, ACol: Integer): Boolean;
-    /// <summary>연결된 <c>DataSource</c> 가 사라졌는지 확인하고 끊는다.</summary>
-    /// <param name="AComponent">사라지는 컴포넌트.</param>
-    /// <param name="AOperation">알림 종류.</param>
+    /// <summary>Checks whether the linked <c>DataSource</c> is gone and disconnects.</summary>
+    /// <param name="AComponent">The component going away.</param>
+    /// <param name="AOperation">Notification kind.</param>
     procedure Notification(AComponent: TComponent; AOperation: TOperation);
 
-    { --- DataLink 가 되부르는 지점 --- }
-    /// <summary>편집기 입력을 버리고, 데이터셋을 열면 컬럼을 자동 구성하고 닫으면 자동 컬럼과 커서를 정리한 뒤 행 수와 화면을 갱신한다.</summary>
+    { --- points the DataLink calls back --- }
+    /// <summary>Discards editor input; on opening the dataset builds columns automatically, on closing cleans up the
+/// automatic columns and cursor, then updates the row count and screen.</summary>
     procedure DataLinkActiveChanged;
-    /// <summary>셀을 읽거나 필드에 쓰는 중이 아니면 레코드 수에 맞춰 그리드 행 수를 갱신하고 다시 그리도록 요청한다.</summary>
+    /// <summary>Unless reading cells or writing fields, updates the grid row count to the record count and requests a
+/// repaint.</summary>
     procedure DataLinkChanged;
-    /// <summary>활성 데이터셋의 자동 컬럼을 다시 만들고 행 수와 화면을 갱신한다. 페인트 스캔 중에는 알림을 건너뛴다.</summary>
+    /// <summary>Rebuilds the automatic columns of the active dataset and updates the row count and screen. Skips the
+/// notification during a paint scan.</summary>
     procedure DataLinkLayoutChanged;
-    /// <summary>셀을 읽거나 필드에 쓰는 중이 아니면 그리드를 다시 그리도록 요청한다.</summary>
-    /// <param name="AField">변경 알림에 포함된 필드. 필드에 관계없이 그리드 전체를 다시 그린다.</param>
+    /// <summary>Requests a grid repaint unless reading cells or writing fields.</summary>
+    /// <param name="AField">Field included in the change notification. The whole grid is repainted regardless of the
+    /// field.</param>
     procedure DataLinkRecordChanged(AField: TField);
     procedure DataLinkUpdateData;
-    /// <summary>셀을 읽거나 필드에 쓰는 중이 아니면 편집기 입력을 버리고 그리드를 다시 그리도록 요청한다.</summary>
+    /// <summary>Unless reading cells or writing fields, discards editor input and requests a grid repaint.</summary>
     procedure DataLinkScrolled;
-    /// <summary>데이터셋이 편집·삽입 상태에 들어가거나 나왔다 — 그때의 그리드 행을 적어 둔다.</summary>
+    /// <summary>The dataset entered or left edit or insert state - records the grid row at that time.</summary>
     procedure DataLinkEditingChanged;
-    { 취소 단추가 눌렸다: 치던 칸의 레코드를 편집 상태로 둔다 — 단추의 DataSet.Cancel 이 이 칸도 취소하게 }
+    { The cancel button was pressed: puts the record of the cell being typed into edit state - so that the button's
+      DataSet.Cancel cancels this cell too }
     procedure EditBeforeGiveUp;
 
-    /// <summary>바인딩할 TDataSource.</summary>
+    /// <summary>TDataSource to bind.</summary>
     property DataSource: TDataSource read GetDataSource write SetDataSource;
-    /// <summary>data-aware 동작 옵션.</summary>
+    /// <summary>Data-aware behavior options.</summary>
     property Options: TDBGridOptions read FOptions write FOptions;
   end;
 
-/// <summary>자동 생성 열의 폭(픽셀). 필드의 DisplayWidth 글자만큼이되, 정하지 않은 문자열 폭(필드 크기 그대로,
-///   SQL 의 text 는 255)은 24글자로 줄인다 — 그대로 쓰면 열 하나가 화면을 넘긴다.</summary>
+/// <summary>Width (pixels) of an automatically generated column. As many characters as the field's DisplayWidth, but
+/// an unset string width (the field size as is, 255 for SQL text) is reduced to 24 characters - used as is, one
+///   column would exceed the screen.</summary>
 function AutoColumnWidth(AField: TField): Integer;
 
 implementation

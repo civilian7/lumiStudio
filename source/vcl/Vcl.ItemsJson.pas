@@ -1,15 +1,17 @@
-﻿/// <summary>이름과 값의 목록을 JSON 에서 읽는다 — 콤보 상자와 목록 상자의 <c>LoadFromJson</c> 이 함께 쓴다.</summary>
+﻿/// <summary>Reads a list of names and values from JSON: shared by <c>LoadFromJson</c> of combo boxes and list boxes.</summary>
 /// <remarks>
-///   <para>모양은 둘이다: <c>["가","나"]</c> 와 <c>[{"name":"가","value":"1","icon":"star"}]</c>. 키 이름은 정할 수 있고
-///   대소문자를 가린다. 다른 키는 보지 않는다.</para>
+///   <para>There are two shapes: <c>["가","나"]</c> and <c>[{"name":"가","value":"1","icon":"star"}]</c>. Key names can
+///   be chosen and are case-sensitive. Other keys are ignored.</para>
 ///   <list type="bullet">
-///     <item>이름: 문자열이나 숫자. 키가 없거나 <c>null</c> 이면 예외. 빈 문자열은 된다.</item>
-///     <item>값: 문자열, 숫자, 참/거짓. <c>null</c> 은 빈 문자열이다. 키가 없으면 이름이 값이 된다. 단, 값 키를
-///       기본(<c>value</c>)이 아닌 것으로 정했으면 예외다 — 키를 잘못 적어 이름이 값으로 저장되지 않게.</item>
-///     <item>아이콘: 문자열. 없거나 <c>null</c> 이면 아이콘이 없다.</item>
+///     <item>Name: string or number. An exception if the key is missing or <c>null</c>. An empty string is fine.</item>
+///     <item>Value: string, number, true/false. <c>null</c> is an empty string. If the key is missing the name becomes
+///       the value. But if the value key was set to other than the default (<c>value</c>), it is an exception — so a
+///       mistyped key does not store names as values.</item>
+///     <item>Icon: string. No icon if missing or <c>null</c>.</item>
 ///   </list>
-///   <para>글에서 읽은 숫자는 적힌 글자 그대로다(<c>1.50</c>, 스무 자리 정수). 이미 읽은 <c>TJsonArray</c> 에는 적힌
-///   글자가 남아 있지 않아 숫자의 값을 적고, 정확히 담지 못하는 큰 수는 예외다.</para>
+///   <para>Numbers read from text stay as written (<c>1.50</c>, a twenty-digit integer). An already read
+///   <c>TJsonArray</c> no longer has the written characters, so the number's value is written, and a large number that
+///   cannot be held exactly is an exception.</para>
 /// </remarks>
 unit Vcl.ItemsJson;
 
@@ -50,9 +52,9 @@ type
     function FindPlain(const ACaption: string): Integer;
   end;
 
-/// <summary>JSON 글을 읽는다. 문법이 틀리면 <c>EJsonParserException</c>, 모양이 다르면 <c>EJsonException</c>.</summary>
+/// <summary>Reads JSON text. <c>EJsonParserException</c> on bad syntax, <c>EJsonException</c> on a wrong shape.</summary>
 function ParseListItems(const AJson, ANameKey, AValueKey, AIconKey: string): TJsonListItems; overload;
-/// <summary>이미 읽은 배열에서 만든다. 배열은 부른 쪽의 것으로 남는다.</summary>
+/// <summary>Builds from an already read array. The array stays the caller's.</summary>
 function ParseListItems(AItems: TJsonArray; const ANameKey, AValueKey, AIconKey: string): TJsonListItems; overload;
 
 implementation

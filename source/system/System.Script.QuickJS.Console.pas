@@ -1,20 +1,18 @@
 ﻿unit System.Script.QuickJS.Console;
 
 /// <summary>
-///   Node.js 호환 console 객체를 JS 컨텍스트에 설치한다
+///   Installs a Node.js compatible console object into a JS context
 /// </summary>
 /// <remarks>
-///   log, info, warn, error, debug, assert, clear, dir, dirxml, trace,
-///   group, groupCollapsed, groupEnd, table,
-///   time, timeEnd, timeLog, count, countReset 지원.
-///   warn/error는 stderr로 출력한다.
+///   Supports log, info, warn, error, debug, assert, clear, dir, dirxml, trace, group, groupCollapsed, groupEnd, table,
+///   time, timeEnd, timeLog, count, countReset.
+///   warn and error output to stderr.
 ///
-///   주의: <b>여기 구현은 「출력 싱크」다 — 서식은 JS 계층이 맡는다.</b> 설치가 끝나면
-///   <c>System.Script.QuickJS.Polyfills.InstallConsoleFormatting</c> 을 불러 util.inspect 기반
-///   서식 계층을 이 console 위에 덧씌운다(%s/%d/%o, Map/Set/Error, 순환 참조,
-///   group 들여쓰기, 표). 그 계층은 <b>인자 여럿을 문자열 하나로</b> 만들어 아래
-///   함수들에 넘기므로 <c>GOnConsoleLog</c> 경로는 그대로 살아 있다.
-///   폴리필(util)이 없으면 서식 계층은 아무 일도 하지 않고, 이 구현만으로 동작한다.
+///   Warning: this implementation is an "output sink": formatting is done by the JS layer. After installing, call
+///   <c>System.Script.QuickJS.Polyfills.InstallConsoleFormatting</c> to lay a util.inspect based formatting layer over
+///   this console (%s/%d/%o, Map/Set/Error, circular references, group indentation, tables). That layer turns
+///   several arguments into one string and passes it to the functions below, so the <c>GOnConsoleLog</c> path
+///   stays alive. Without the polyfill (util) the formatting layer does nothing and this implementation works alone.
 /// </remarks>
 
 interface
@@ -26,25 +24,25 @@ uses
 
 type
   /// <summary>
-  ///   console 출력 콜백. ALevel: 'log'|'info'|'warn'|'error'|'debug'
+  ///   console output callback. ALevel: 'log'|'info'|'warn'|'error'|'debug'
   /// </summary>
   TConsoleLogProc = reference to procedure(const ALevel, AText: string);
 
 var
   /// <summary>
-  ///   nil이 아니면 console 출력을 이 콜백으로 리다이렉트합니다.
+  ///   If not nil, console output is redirected to this callback.
   /// </summary>
   GOnConsoleLog: TConsoleLogProc;
 
 /// <summary>
-///   컨텍스트에 console 객체를 설치한다
+///   Installs a console object into a context
 /// </summary>
 /// <param name="ACtx">
-///   대상 QuickJS 컨텍스트
+///   Target QuickJS context
 /// </param>
 procedure InstallConsole(ACtx: PJSContext);
 
-{$R-} // PJSValueArray[0..0] 범위 외 인덱스 접근 허용
+{$R-} // Allows index access outside the PJSValueArray[0..0] range
 
 implementation
 

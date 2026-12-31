@@ -4,11 +4,12 @@ unit Vcl.TextEditor.Highlighter;
 interface
 
 uses
-  System.Classes, System.SysUtils, Vcl.WinControls, Vcl.TextEditor.CodeFolding.Regions, Vcl.TextEditor.Consts, Vcl.TextEditor.Highlighter.Attributes,
+  System.Classes, System.Generics.Collections, System.RegularExpressions, System.SysUtils, Vcl.WinControls, Vcl.TextEditor.CodeFolding.Regions, Vcl.TextEditor.Consts, Vcl.TextEditor.Highlighter.Attributes,
   Vcl.TextEditor.Highlighter.Colors, Vcl.TextEditor.Highlighter.Comments, Vcl.TextEditor.Highlighter.Rules, Vcl.TextEditor.Highlighter.Token,
   Vcl.TextEditor.Lines, Vcl.TextEditor.SkipRegions, Vcl.TextEditor.Types;
 
 type
+  /// <summary>Editor setting: the syntax highlighter: which language definition colors the text.</summary>
   TTextEditorHighlighter = class(TPersistent)
   strict private
     FAllDelimiters: TTextEditorCharSet;
@@ -48,6 +49,7 @@ type
     FMaxLengthOfContinuousString: Integer;
     FName: string;
     FOptions: TTextEditorHighlighterOptions;
+    FPatterns: TDictionary<string, TRegEx>;
     FPreviousEndOfLine: Boolean;
     FRange: TTextEditorRange;
     FRightToLeftToken: Boolean;
@@ -62,6 +64,7 @@ type
     { the range of the language ATag names (nil: none), or of the one the text's first line starts with (the plain one
       when it starts with none) }
     function EmbeddedLanguageByTag(const AHost: TTextEditorRange; const ATag: string): TTextEditorRange;
+    function LooksLike(const APattern, AText: string): Boolean;
     function EmbeddedLanguageByText(const AHost: TTextEditorRange; const AText: string): TTextEditorRange;
     { the range of a language, its rules read and colored }
     function EmbeddedLanguage(const AHost: TTextEditorRange; const AIndex: Integer): TTextEditorRange;
@@ -71,10 +74,12 @@ type
     procedure EnterEmbeddedLine(const ALine: string);
     function GetAttributes: TStringList;
     function GetLoad: TFileName;
-    /// <summary>지금 줄에서 <paramref name="ARange"/> 를 닫을 표식이 <b>커서 뒤에</b> 남아 있는가.</summary>
-    /// <param name="ARange">막 열려던 범위.</param>
-    /// <returns>남아 있으면 True. 닫는 표식이 아예 없는 범위도 True(요구할 대상이 없다).</returns>
-    /// <remarks>주의: <see cref="TTextEditorRange.CloseRequired"/> 가 이것으로 「열까 말까」를 정한다.</remarks>
+    /// <summary>Whether a marker that closes <paramref name="ARange"/> remains after the cursor on the current
+///   line.</summary>
+    /// <param name="ARange">The range about to be opened.</param>
+    /// <returns>True if it remains. Also True for a range with no closing marker at all (nothing to
+    ///   require).</returns>
+    /// <remarks>Warning: <see cref="TTextEditorRange.CloseRequired"/> decides "open or not" with this.</remarks>
     function IsCloseTokenOnLine(const ARange: TTextEditorRange): Boolean;
     procedure AddAllAttributes(const ARange: TTextEditorRange);
     procedure AddKeywords(const AKeywords: TStringList);
@@ -105,18 +110,20 @@ type
     procedure LoadFromFile(const AFileName: string);
     procedure LoadFromJSON;
     procedure LoadFromStream(const AStream: TStream; const AName: string = '');
-    /// <summary>범위에 미뤄 둔 포함 강조 정의(<c>"DeferIncludes"</c>)를 지금 읽어 붙인다.</summary>
-    /// <param name="ARange">처음 열리는 범위. 미뤄 둔 것이 없으면 아무 일도 하지 않는다.</param>
+    /// <summary>Reads and attaches now the included highlight definition deferred on a range
+///   (<c>"DeferIncludes"</c>).</summary>
+    /// <param name="ARange">The range being opened for the first time. If nothing is deferred, nothing happens.</param>
     /// <remarks>
-    ///   <para>주의: <b>메인 스레드에서, 그 범위가 처음 열리는 순간 동기로</b> 읽는다(<see cref="Next"/> 가 부른다).
-    ///   범위 상태(<c>Lines.Ranges</c>)는 위에서부터 차례로 훑으며 이어 가므로, 열리는 순간 규칙이
-    ///   갖춰지면 그 아래 줄의 상태는 처음부터 다 읽었을 때와 <b>같다</b> — 다시 훑을 일이 없다.
-    ///   워커에서 읽으면 정의 객체를 그리기·훑기와 함께 만지게 되고, 다 읽은 뒤 아래를 다시 훑고
-    ///   다시 그려야 하며, 그 사이 코드 블록이 색 없이 한 번 보인다.</para>
-    ///   <para>읽은 규칙은 이 정의에 남는다 — 정의를 빌려 쓰는 편집기들
-    ///   (<c>TCodeEditor.ShareDefinitions</c>)은 한 번 읽은 것을 함께 쓴다.</para>
-    ///   <para>읽다가 실패하면(깨진 JSON 등) 로그만 남기고 그 범위는 포함 규칙 없이 남는다 —
-    ///   그리기 도중이라 예외를 올려 보내면 그리기가 통째로 깨진다.</para>
+    ///   <para>Warning: it is read on the main thread, synchronously, at the moment the range is first
+    ///   opened (<see cref="Next"/> calls it). Range states (<c>Lines.Ranges</c>) are carried on by scanning from
+    ///   the top, so if the rules are in place the moment it opens, the states of the lines below are the same
+    ///   as if everything had been read from the start, and there is nothing to rescan.
+    ///   Reading on a worker would mean touching the definition objects together with painting and scanning,
+    ///   rescanning and repainting below after reading, and showing the code block uncolored once in between.</para>
+    ///   <para>The rules read stay in this definition: editors that borrow the definition
+    ///   (<c>TCodeEditor.ShareDefinitions</c>) share what was read once.</para>
+    ///   <para>If reading fails (broken JSON and so on), it only logs and the range is left without the included
+    ///   rules: we are in the middle of painting, so letting an exception through would break the whole paint.</para>
     /// </remarks>
     procedure LoadDeferredIncludes(const ARange: TTextEditorRange);
     procedure Next;
@@ -176,6 +183,7 @@ type
     property Load: TFileName read GetLoad write SetLoad stored False;
   end;
 
+  /// <summary>Editor setting: the color theme: loading and saving it.</summary>
   TTextEditorTheme = class(TPersistent)
   strict private
     FHighlighter: TTextEditorHighlighter;
@@ -246,6 +254,7 @@ begin
   FAttributes.Free;
   FCompletionProposalSkipRegions.Free;
   FMatchingPairs.Free;
+  FPatterns.Free;
   FColors.Free;
 
   FreeTemporaryTokens;
@@ -383,6 +392,27 @@ begin
   end;
 end;
 
+{ the first line of a string is asked again each time it is drawn: a pattern is compiled once }
+function TTextEditorHighlighter.LooksLike(const APattern, AText: string): Boolean;
+begin
+  if APattern = '' then
+    Exit(False);
+
+  if not Assigned(FPatterns) then
+    FPatterns := TDictionary<string, TRegEx>.Create;
+
+  var LRegEx: TRegEx;
+
+  if not FPatterns.TryGetValue(APattern, LRegEx) then
+  begin
+    LRegEx := TRegEx.Create(APattern, []);
+    FPatterns.Add(APattern, LRegEx);
+  end;
+
+  { a line of any length: what tells the language is at its start }
+  Result := LRegEx.IsMatch(Copy(AText, 1, 400));
+end;
+
 function TTextEditorHighlighter.EmbeddedLanguageByText(const AHost: TTextEditorRange; const AText: string): TTextEditorRange;
 begin
   var LPlain := -1;
@@ -398,6 +428,9 @@ begin
         ((Length(AText) = Length(LWords)) or (AText[Length(LWords) + 1] <= ' ')) then
         Exit(EmbeddedLanguage(AHost, I));
     end;
+
+    if LooksLike(AHost.EmbeddedLanguages[I].Matches, AText) then
+      Exit(EmbeddedLanguage(AHost, I));
 
     if AHost.EmbeddedLanguages[I].FileName = '' then
       LPlain := I;
@@ -432,6 +465,34 @@ begin
   end;
 end;
 
+{ AText without the comments it starts with, of any language a string can hold; empty when nothing follows them }
+function AfterComments(const AText: string): string;
+begin
+  Result := AText;
+
+  repeat
+    var LClose := '';
+
+    if Result.StartsWith('/*') then
+      LClose := '*/'
+    else
+    if Result.StartsWith('<!--') then
+      LClose := '-->'
+    else
+    if Result.StartsWith('//') or Result.StartsWith('-- ') or (Result = '--') then
+      Exit('')
+    else
+      Exit;
+
+    var LEnd := Pos(LClose, Result, 3);
+
+    if LEnd = 0 then
+      Exit('');
+
+    Result := TrimLeft(Copy(Result, LEnd + Length(LClose), MaxInt));
+  until Result = '';
+end;
+
 procedure TTextEditorHighlighter.EnterEmbeddedLine(const ALine: string);
 begin
   var LHost := FRange;
@@ -444,10 +505,14 @@ begin
 
     var LInside := FRange.Embedding;
 
-    if not Assigned(LInside) then
+    if Assigned(LInside) then
+      LHost := LInside.EmbeddedHost
+    else
+    { a comment over several lines, before the text that tells the language }
+    if Assigned(FRange.Parent) and (Length(FRange.Parent.EmbeddedLanguages) > 0) then
+      LHost := FRange.Parent
+    else
       Exit;
-
-    LHost := LInside.EmbeddedHost;
   end;
 
   var LText := TrimLeft(ALine);
@@ -465,7 +530,13 @@ begin
   end
   else
   if LChoose then
-    FRange := EmbeddedLanguageByText(LHost, LText);
+  begin
+    { a comment tells no language: the line stays the string's, whose rules color it, and the next one is asked }
+    LText := AfterComments(LText);
+
+    if LText <> '' then
+      FRange := EmbeddedLanguageByText(LHost, LText);
+  end;
 end;
 
 procedure TTextEditorHighlighter.SetLine(const AValue: string);

@@ -1,25 +1,26 @@
-﻿{ 화면 위에 떠오르는 작은 툴바 — 고른 글 위의 서식 바(Typora·Notion), 그림 위의 도구
-  팔레트처럼 <b>본문을 가리지 않고 잠깐 떠 있는</b> 명령 묶음을 담는 창이다.
+﻿{ A small toolbar floating over the screen: the window holding a group of commands that floats briefly without
+  covering the body, such as the formatting bar over selected text (Typora, Notion) or a tool palette over a
+  picture.
 
-  주의: <b>포커스를 <u>절대</u> 가져가지 않는다.</b> 이 창이 활성화되는 순간 편집기의 선택이
-  풀리고(캐럿을 잃는다) 그러면 <b>띄운 까닭 자체가 사라진다</b>. 그래서 세 겹으로 막는다 —
-  <c>WS_EX_NOACTIVATE</c>(생성), <c>CM_SHOWINGCHANGED</c> 재정의(띄울 때 VCL 기본
-  <c>SW_SHOWNORMAL</c> 대신 <c>SW_SHOWNOACTIVATE</c>), <c>WM_MOUSEACTIVATE</c>(누를 때).
-  <c>TPopupControl</c> 을 쓰지 않은 까닭도 같다 — 그쪽 <c>ShowAt</c> 은 <b>모달 루프</b>다.
+  Warning: it <u>never</u> takes focus. The moment this window is activated the editor's selection is released
+  (the caret is lost) and then the reason for showing it disappears. So it is blocked three ways:
+  <c>WS_EX_NOACTIVATE</c> (creation), a <c>CM_SHOWINGCHANGED</c> override (when shown, <c>SW_SHOWNOACTIVATE</c>
+  instead of the VCL default <c>SW_SHOWNORMAL</c>) and <c>WM_MOUSEACTIVATE</c> (on press). The same reason
+  <c>TPopupControl</c> was not used: its <c>ShowAt</c> is a modal loop.
 
-  주의: <b>도구상자 창</b>(<c>WS_EX_TOOLWINDOW</c>) — 작업 표시줄에 뜨지 않고 Alt+Tab 에도
-  끼지 않는다. 떠 있는 보조물이지 창이 아니다.
+  Warning: a tool window (<c>WS_EX_TOOLWINDOW</c>): it does not appear in the taskbar and does not join
+  Alt+Tab. It is a floating aid, not a window.
 
-  주의: <b>무엇을 담을지는 밖에서 정한다.</b> 이 유닛은 명령을 모른다 — <c>Bar</c> 로
-  <c>TToolBar</c> 를 그대로 내주므로 <c>AddButton</c>·<c>AddDropdown</c>·
-  <c>AddSeparator</c> 등 툴바의 모든 API 를 쓸 수 있다.
+  Warning: what to put in is decided outside. This unit does not know commands: it hands out a
+  <c>TToolBar</c> as is through <c>Bar</c>, so all toolbar APIs such as <c>AddButton</c>, <c>AddDropdown</c> and
+  <c>AddSeparator</c> can be used.
 
-  쓰는 모양:
+  Usage:
   <code>
     FBar := TFloatingBar.CreateNew(Self);
     FBar.Bar.AddButton('format-bold', DoBold).Hint := '굵게';
     FBar.Bar.AddButton('format-italic', DoItalic).Hint := '기울임';
-    FBar.Opacity := 235;          // 밑의 글이 살짝 비친다
+    FBar.Opacity := 235;          // the text underneath shows through slightly
     FBar.FitToContent;
     FBar.ShowAt(LSelectionRectOnScreen);
   </code> }
@@ -38,19 +39,19 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>기준 사각형의 어느 쪽에 뜨는 것을 선호하는가.</summary>
+  /// <summary>On which side of the reference rectangle it prefers to appear.</summary>
   TFloatingBarSide = (
     fbsAbove,
     fbsBelow
   );
 
   /// <summary>
-  ///   기준 사각형(고른 글·선택 영역·도형) 곁에 떠오르는 툴바 창.
-  ///   포커스를 가져가지 않으므로 띄운 뒤에도 원래 컨트롤의 선택·캐럿이 그대로 남는다.
+  ///   Toolbar window floating beside a reference rectangle (selected text, selection area, shape). It does not take
+  ///   focus, so the selection and caret of the original control stay after it is shown.
   /// </summary>
   TFloatingBar = class(TCustomWinForm)
   private
-    { 띄울 모니터의 배율(ShowAt 이 정한다). 0 이면 아직 모른다 — CurrentPPI 를 쓴다. }
+    { Scale of the monitor to show on (set by ShowAt). 0 means not yet known: CurrentPPI is used. }
     FTargetPPI: Integer;
     FBar: TToolBar;
     FBarHeight: Integer;
@@ -65,42 +66,44 @@ type
     procedure CreateParams(var AParams: TCreateParams); override;
     procedure CreateWnd; override;
   public
-    /// <summary>빈 툴바를 단 창을 만든다. <see cref="Bar"/> 로 채운 뒤
-    ///   <see cref="FitToContent"/> 를 부른다.</summary>
+    /// <summary>Creates a window with an empty toolbar. Fill it through <see cref="Bar"/> and then call
+    ///   <see cref="FitToContent"/>.</summary>
     constructor CreateNew(AOwner: TComponent; ADummy: Integer = 0); override;
 
-    /// <summary>담은 항목에 맞춰 창 크기를 맞춘다. 항목을 다 넣은 뒤 한 번 부른다.</summary>
-    /// <remarks>폭은 툴바가 스스로 잰 <c>ContentWidth</c> 다 — 단추 수에 상수를 곱해
-    ///   어림하면 드롭다운·콤보·구분선이 섞이는 순간 어긋난다.</remarks>
+    /// <summary>Fits the window size to the items held. Call once after all items are put in.</summary>
+    /// <remarks>The width is the toolbar's own measured <c>ContentWidth</c>: estimating by multiplying a constant by
+    ///   the button count goes off the moment dropdowns, combos and separators are mixed.</remarks>
     procedure FitToContent;
 
-    /// <summary>기준 사각형 곁에 띄운다. 선호하는 쪽에 자리가 없으면 반대쪽으로 뒤집는다.</summary>
-    /// <param name="AAnchor">기준이 될 사각형 — <b>화면</b> 좌표.</param>
+    /// <summary>Shows it beside the reference rectangle. If there is no room on the preferred side, flips to the
+///   opposite.</summary>
+    /// <param name="AAnchor">Reference rectangle in screen coordinates.</param>
     /// <remarks>
-    ///   주의: 기본이 <b>위</b>인 까닭: 아래에 띄우면 이어지는 문장을 덮어 무엇을 골랐는지
-    ///   읽을 수 없다. 위에 자리가 모자랄 때만 아래로 간다.
-    ///   주의: 모니터 작업 영역 밖으로 나가지 않게 가로·세로 모두 밀어 넣는다.
+    ///   Warning: why the default is above: showing below covers the following sentence and what was selected
+    ///   cannot be read. It goes below only when there is not enough room above.
+    ///   Warning: pushed in horizontally and vertically so it does not leave the monitor work area.
     /// </remarks>
     procedure ShowAt(const AAnchor: TRect);
 
-    /// <summary>감춘다. 이미 감춰져 있으면 아무 일도 하지 않는다.</summary>
+    /// <summary>Hides it. Does nothing if already hidden.</summary>
     procedure HideBar;
 
-    /// <summary>담긴 툴바. 항목을 넣고 빼는 창구다.</summary>
+    /// <summary>The toolbar held: the window for adding and removing items.</summary>
     property Bar: TToolBar read FBar;
-    /// <summary>창 높이(96DPI 기준 논리값). 기본 30.</summary>
+    /// <summary>Window height (logical value at 96 DPI). Default 30.</summary>
     property BarHeight: Integer read FBarHeight write FBarHeight;
-    /// <summary>기준 사각형과 창 사이 틈(96DPI 기준 논리값). 기본 8.</summary>
-    /// <remarks>붙이면 고른 글의 윗변을 덮어 어디까지 골랐는지 안 보인다.</remarks>
+    /// <summary>Gap between the reference rectangle and the window (logical value at 96 DPI). Default 8.</summary>
+    /// <remarks>If attached, it covers the top edge of the selected text and you cannot see how far the selection
+    ///   goes.</remarks>
     property Gap: Integer read FGap write FGap;
-    /// <summary>불투명도(0~255). 기본 255(불투명).</summary>
+    /// <summary>Opacity (0~255). Default 255 (opaque).</summary>
     /// <remarks>
-    ///   255 보다 작게 두면 밑의 글이 비쳐 <b>무엇을 골랐는지</b> 가려지지 않는다.
-    ///   주의: 단추 그림까지 함께 옅어지므로 220 아래로는 잘 안 보인다.
-    ///   0 은 <b>완전히 투명</b>해 눌러도 보이지 않는다 — 감출 때는 <see cref="HideBar"/> 다.
+    ///   Set below 255, the text underneath shows through so what was selected is not hidden.
+    ///   Warning: button pictures fade with it, so below 220 they are hard to see. 0 is fully transparent and
+    ///   invisible even when pressed: to hide use <see cref="HideBar"/>.
     /// </remarks>
     property Opacity: Byte read FOpacity write SetOpacity;
-    /// <summary>기준 사각형의 어느 쪽을 선호하는가. 기본 <c>fbsAbove</c>(위).</summary>
+    /// <summary>Which side of the reference rectangle it prefers. Default <c>fbsAbove</c> (above).</summary>
     property PreferredSide: TFloatingBarSide read FPreferredSide write FPreferredSide;
   end;
 

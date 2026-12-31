@@ -1,4 +1,5 @@
-﻿/// <summary><c>TVerticalGrid</c> 의 액션 — 편집, 표 전체 복사, 범주 접기·펼치기, 레코드 이동.</summary>
+﻿/// <summary>Actions of <c>TVerticalGrid</c> — editing, copying the whole table, collapsing and expanding
+/// categories, moving records.</summary>
 unit Vcl.VerticalGridActions;
 
 interface
@@ -11,12 +12,13 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>세로 그리드 명령. 폼 파일에 이름이 저장되므로 끝에만 더한다.</summary>
+  /// <summary>Vertical grid commands. The name is stored in the form file, so add only at the end.</summary>
   TVerticalGridCommand = (vgNone, vgEdit, vgCopyAll, vgCollapseCategory, vgExpandAll, vgCollapseAll, vgShowCategories,
     vgFirstRecord, vgPriorRecord, vgNextRecord, vgLastRecord);
 
-  /// <summary>세로 그리드에 하는 액션. <c>TDBVerticalGrid</c> 에도 쓴다.</summary>
-  /// <remarks>레코드 이동은 레코드 열이 여럿일 때의 현재 열을 옮긴다. 데이터셋의 레코드를 옮기려면 <c>TDataSetAction</c> 을 쓴다.</remarks>
+  /// <summary>Action performed on a vertical grid. Also used for <c>TDBVerticalGrid</c>.</summary>
+  /// <remarks>Record movement moves the current column when there are several record columns. To move records of a
+  ///   dataset use <c>TDataSetAction</c>.</remarks>
   TVerticalGridAction = class(TControlAction)
   private
     FCommand: TVerticalGridCommand;
@@ -28,14 +30,14 @@ type
     function HandlesTarget(Target: TObject): Boolean; override;
     procedure UpdateTarget(Target: TObject); override;
     procedure ExecuteTarget(Target: TObject); override;
-    /// <summary>명령의 기본 캡션.</summary>
+    /// <summary>Default caption of the command.</summary>
     class function CommandCaption(ACommand: TVerticalGridCommand): string; static;
-    /// <summary>명령의 기본 아이콘.</summary>
+    /// <summary>Default icon of the command.</summary>
     class function CommandIcon(ACommand: TVerticalGridCommand): string; static;
-    /// <summary>액션을 만들어 버튼·메뉴 항목에 잇는다.</summary>
+    /// <summary>Creates the action and links it to a button or menu item.</summary>
     class function Bind(AClient: TObject; AGrid: TCustomVerticalGrid; ACommand: TVerticalGridCommand): TVerticalGridAction; static;
   published
-    /// <summary>세로 그리드 명령. 고르면 캡션·힌트·아이콘이 비어 있거나 기본값일 때 채워진다.</summary>
+    /// <summary>Vertical grid command. When picked, caption, hint and icon are filled in if empty or default.</summary>
     property Command: TVerticalGridCommand read FCommand write SetCommand default vgNone;
   end;
 

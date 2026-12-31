@@ -34,7 +34,7 @@ type
   TBackendSocket = NativeUInt;
   TBackendGate = NativeUInt;
 
-  /// <summary>묻고 있는 이름 하나. 묻는 스레드의 스택에 둔다.</summary>
+  /// <summary>One name being asked about. Kept on the stack of the asking thread.</summary>
   TBackendLookup = record
     Host: array[0..1023] of AnsiChar;
     Found: Pointer;
@@ -50,7 +50,7 @@ type
 
   TBackendEvent = record
     Kind: TBackendKind;
-    /// <summary>우편으로 보낸 일의 번호(bkPosted).</summary>
+    /// <summary>Number of the posted job (bkPosted).</summary>
     Code: Integer;
     Count: Cardinal;
     Error: Integer;
@@ -92,13 +92,14 @@ function BackendError(ACode: Integer; const AWhat: string): TNetError;
 
 function QueueOpen: TBackendQueue;
 procedure QueueClose(AQueue: TBackendQueue);
-/// <summary>사건 하나를 기다린다. 묶어서 꺼내지 않는다: 처리기가 막히면 함께 꺼낸 남의 사건도 막힌다.</summary>
+/// <summary>Waits for one event. Events are not dequeued in batches: if the handler blocks, others' events dequeued
+/// together would be blocked too.</summary>
 procedure QueueWait(AQueue: TBackendQueue; out AEvent: TBackendEvent);
 function QueuePost(AQueue: TBackendQueue; ACode: Integer; AOwner: Pointer): Boolean;
 
-/// <summary>이름을 푸는 세 걸음. NameBegin 이 이름을 받아 두고, NameAsk 가 부른 스레드를 막고 묻는다. NameAsk 는 우리 힙을 건드리지
-/// 않는다: 프로그램이 끝날 때 그 안에 있는 스레드는 기다릴 수 없다. NameTake 가 답을 가져오고 치운다. 순서는 OS 가 준 대로이고 포트는 모두
-/// APort.</summary>
+/// <summary>The three steps of resolving a name. NameBegin stores the name, NameAsk blocks the calling thread and asks.
+/// NameAsk does not touch our heap: a thread inside it cannot be waited for when the program ends. NameTake fetches
+/// the answer and cleans up. The order is as the OS gave it and every port is APort.</summary>
 procedure NameBegin(out ALookup: TBackendLookup; const AHost: string);
 procedure NameAsk(var ALookup: TBackendLookup);
 function NameTake(var ALookup: TBackendLookup; APort: Word; out AAddresses: TArray<TNetAddress>): Integer;
@@ -107,69 +108,72 @@ function NameTake(var ALookup: TBackendLookup; APort: Word; out AAddresses: TArr
   longer than that. }
 
 type
-  /// <summary>한 번 열면 모두 지나간다, 하나만 지나간다, 연 수만큼 지나간다.</summary>
+  /// <summary>Once opened all pass, only one passes, or as many pass as times it was opened.</summary>
   TBackendGateKind = (bgForAll, bgForOne, bgCounting);
 
-/// <summary>처음에는 닫혀 있다. 없애지 않는다.</summary>
+/// <summary>Closed at first. Never destroyed.</summary>
 function GateMake(AKind: TBackendGateKind): TBackendGate;
-/// <summary>bgCounting 은 GateOpenAndWait 로만 연다.</summary>
+/// <summary>bgCounting is opened only with GateOpenAndWait.</summary>
 procedure GateOpen(AGate: TBackendGate);
-/// <summary>ALimitMs 가 음수면 열릴 때까지. 거짓이면 시한이 지났다.</summary>
+/// <summary>If ALimitMs is negative, waits until opened. False means the time limit passed.</summary>
 function GateWait(AGate: TBackendGate; ALimitMs: Integer): Boolean;
-/// <summary>하나를 열고 다른 것을 열릴 때까지 기다린다.</summary>
+/// <summary>Opens one and waits until another is opened.</summary>
 procedure GateOpenAndWait(AOpened, AGate: TBackendGate);
-/// <summary>사건이 켜지거나 문이 열릴 때까지. 참이면 사건이다: 둘 다면 사건이 먼저다.</summary>
+/// <summary>Until the event is signalled or the gate opens. True means the event: if both, the event comes first.</summary>
 function EventOrGate(AEvent: TEvent; AGate: TBackendGate): Boolean;
-/// <summary>스레드가 끝나거나 문이 열릴 때까지. 참이면 끝났다.</summary>
+/// <summary>Until the thread ends or the gate opens. True means it ended.</summary>
 function ThreadOrGate(AThread: NativeUInt; AGate: TBackendGate): Boolean;
-/// <summary>스레드가 OS 에서도 끝났는가.</summary>
+/// <summary>Whether the thread has ended at the OS level too.</summary>
 function ThreadGone(AThread: NativeUInt): Boolean;
-/// <summary>프로세스를 끝낼 때 쓰이는 잠금(C 의 힙, ALoader 면 로더도)이 풀려 있어야 돌아온다.</summary>
+/// <summary>Returns only once the locks used when ending the process (the C heap, and the loader if ALoader) are
+/// released.</summary>
 procedure SystemTryout(ALoader: Boolean);
-/// <summary>어디에 있든 멈춘다. 돌아왔을 때 이미 멈춰 있다(신호를 막은 스레드는 예외다).</summary>
+/// <summary>Stops it wherever it is. It is already stopped on return (threads that block the signal are the exception).</summary>
 procedure ThreadFreeze(AThread: NativeUInt);
 procedure ThreadThaw(AThread: NativeUInt);
-/// <summary>마무리 없이 곧바로 프로세스를 끝낸다(exit_group). 멈춰 세우지 못한 스레드가 있을 때만.</summary>
+/// <summary>Ends the process at once without finalization (exit_group). Only when a thread could not be stopped.</summary>
 procedure ProcessEndNow(AExitCode: Integer);
 
 procedure SocketClose(ASocket: TBackendSocket);
-/// <summary>0 이면 연결된 TCP 소켓이고 AAddress 가 상대다. 아니면 OS 의 번호.</summary>
+/// <summary>0 means a connected TCP socket and AAddress is the peer. Otherwise the OS error number.</summary>
 function SocketPeer(ASocket: TBackendSocket; out AAddress: TNetAddress): Integer;
 
 procedure LinkInit(var ALink: TBackendLink; AOwner: Pointer);
-/// <summary>이미 연결된 소켓을 맡는다. 실패해도 소켓은 이 링크의 것이다. 답은 OS 의 번호(0 이면 성공).</summary>
+/// <summary>Takes over an already connected socket. The socket belongs to this link even on failure. Returns the OS
+/// error number (0 is success).</summary>
 function LinkAttach(var ALink: TBackendLink; ASocket: TBackendSocket; AQueue: TBackendQueue; ANoDelay: Boolean;
   AKeepAliveMs: Integer): Integer;
 function LinkConnect(var ALink: TBackendLink; const AAddress: TNetAddress; AQueue: TBackendQueue; ANoDelay: Boolean;
   AKeepAliveMs: Integer): TBackendAnswer;
-/// <summary>bkConnected 를 받은 뒤. 0 이면 연결됐다.</summary>
+/// <summary>After receiving bkConnected. 0 means connected.</summary>
 function LinkConnectDone(var ALink: TBackendLink): Integer;
 function LinkRead(var ALink: TBackendLink; ABuffer: Pointer; ASize: Integer; out ACount: Integer): TBackendAnswer;
 function LinkWaitRead(var ALink: TBackendLink): TBackendAnswer;
-/// <summary>bkReadable 을 받은 뒤.</summary>
+/// <summary>After receiving bkReadable.</summary>
 procedure LinkReadDone(var ALink: TBackendLink; const AEvent: TBackendEvent);
 function LinkWrite(var ALink: TBackendLink; AData: Pointer; ASize: Integer; out ACount: Integer): TBackendAnswer;
 function LinkWaitWrite(var ALink: TBackendLink; AData: Pointer; ASize: Integer): TBackendAnswer;
-/// <summary>bkWritten 을 받은 뒤. 나간 바이트 수, 실패면 -1.</summary>
+/// <summary>After receiving bkWritten. The number of bytes sent, or -1 on failure.</summary>
 function LinkWriteDone(var ALink: TBackendLink; const AEvent: TBackendEvent): Integer;
-/// <summary>이 사건이 자리의 앞선 소켓의 것인가. 프로토콜 줄에서 묻는다. bkPosted 에는 늘 거짓.</summary>
+/// <summary>Whether this event belongs to an earlier socket of the slot. Asked on the protocol queue. Always False for
+/// bkPosted.</summary>
 function LinkLate(var ALink: TBackendLink; const AEvent: TBackendEvent): Boolean;
 function LinkPeer(var ALink: TBackendLink): TNetAddress;
-/// <summary>보내는 쪽만 끝낸다(FIN).</summary>
+/// <summary>Ends only the sending side (FIN).</summary>
 procedure LinkFinish(var ALink: TBackendLink);
 procedure LinkClose(var ALink: TBackendLink);
 function LinkIdle(var ALink: TBackendLink): Boolean;
 function LinkReading(var ALink: TBackendLink): Boolean;
 function LinkWriting(var ALink: TBackendLink): Boolean;
 
-/// <summary>듣기 시작한다. 포트가 0 이면 받은 포트를 AAddress 에 적는다. 실패하면 남는 것이 없다.</summary>
+/// <summary>Starts listening. If the port is 0, the assigned port is written to AAddress. Nothing remains on failure.</summary>
 function ListenerOpen(var AListener: TBackendListener; var AAddress: TNetAddress; AOwner: Pointer;
   AQueue: TBackendQueue; ADepth: Integer): Integer;
-/// <summary>받을 준비를 채운다. 답은 채우지 못한 수.</summary>
+/// <summary>Fills up the pending accepts. Returns the number that could not be filled.</summary>
 function ListenerRefill(var AListener: TBackendListener): Integer;
-/// <summary>지금 누가 붙을 수 있는가. 받을 준비가 걸려 있지 않으면 거짓이고 부른 쪽은 곧 다시 시도한다.</summary>
+/// <summary>Whether someone can connect now. False if no accept is pending; the caller retries shortly.</summary>
 function ListenerArmed(var AListener: TBackendListener): Boolean;
-/// <summary>bkAccepted 하나의 결과. 참이면 받은 소켓이 있고 이제 부른 쪽의 것이다.</summary>
+/// <summary>The result of one bkAccepted. True means there is an accepted socket and it now belongs to the caller.</summary>
 function ListenerTake(var AListener: TBackendListener; const AEvent: TBackendEvent;
   out ASocket: TBackendSocket): Boolean;
 procedure ListenerClose(var AListener: TBackendListener);

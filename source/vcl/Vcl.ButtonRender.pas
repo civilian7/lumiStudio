@@ -1,6 +1,7 @@
 ﻿/// <summary>
-///   버튼 콘텐츠(아이콘+텍스트+설명) 레이아웃·렌더 공용 엔진. DPI 스케일은 호출부 책임.
-///   DrawSegmentContent / BarSegmentColors 는 툴바·상태바 세그먼트 렌더용 공통 프리미티브.
+///   Common engine for layout and rendering of button content (icon+text+description). DPI scaling is the caller's
+///   responsibility. DrawSegmentContent / BarSegmentColors are common primitives for rendering toolbar and status
+///   bar segments.
 /// </summary>
 unit Vcl.ButtonRender;
 
@@ -17,15 +18,17 @@ uses
   Vcl.Svg;
 {$ENDREGION}
 
-/// <summary>캡션이 AExcess 픽셀만큼 모자랄 때 여백 셋(왼쪽·그림 옆·오른쪽)에서 그만큼을 고르게 덜어 냅니다. 다 덜어도
-///   모자라면 셋 모두 0 이고, 그때에야 캡션이 말줄임됩니다. AExcess 가 0 이하이면 그대로입니다.</summary>
+/// <summary>When the caption is short by AExcess pixels, takes that much evenly from the three margins (left, beside
+///   the picture, right). If taking all of it is still not enough, all three are 0, and only then is the caption
+///   ellipsized. If AExcess is 0 or less, they stay as they are.</summary>
 procedure GiveUpPadding(AExcess: Integer; var ALeft, AGap, ARight: Integer);
 
-/// <summary>버튼 콘텐츠를 ARect 안에 Display/IconPosition 규칙으로 배치·렌더합니다.
-///   AIconSize/AGap/APad 는 호출부가 DPI 스케일해 전달한 픽셀값입니다.</summary>
-/// <param name="AEnabled">False 이면 색 아이콘(풀 SVG)을 옅게 그립니다(<c>TSvgIcon.DrawState</c>). 글자·단색 아이콘의
-///   비활성 색은 지금처럼 AFg 로 넘깁니다.</param>
-/// <remarks>AWordWrap 이 True 면 캡션이 글자 자리의 폭을 넘을 때 줄을 바꿉니다(델파이 <c>TButton.WordWrap</c>). 설명이 붙는 표시(bdIconTextDesc)에는 쓰이지 않습니다.</remarks>
+/// <summary>Lays out and renders button content inside ARect by the Display/IconPosition rules.
+///   AIconSize/AGap/APad are pixel values that the caller passes already DPI scaled.</summary>
+/// <param name="AEnabled">If False, the color icon (full SVG) is drawn faded (<c>TSvgIcon.DrawState</c>). The
+///   disabled color of text and monochrome icons is passed through AFg as before.</param>
+/// <remarks>When AWordWrap is True, the caption wraps when it exceeds the width of its place (Delphi
+/// <c>TButton.WordWrap</c>). Not used for the display with a description (bdIconTextDesc).</remarks>
 procedure DrawButtonContent(AD2D: TD2DCanvas; const ARect: TRect;
   ADisplay: TButtonDisplay; AIconPos: TIconPosition;
   const AIconName, ACaption, ADescription: string;
@@ -34,78 +37,80 @@ procedure DrawButtonContent(AD2D: TD2DCanvas; const ARect: TRect;
   AWordWrap: Boolean = False; AEnabled: Boolean = True);
 
 /// <summary>
-///   <see cref="DrawButtonContent"/> 가 잘리지 않고 그리는 데 필요한 <b>최소 폭</b>을 잽니다.
+///   Measures the minimum width <see cref="DrawButtonContent"/> needs to draw without clipping.
 /// </summary>
-/// <param name="AD2D">글자를 잴 캔버스. nil 이면 0 을 돌려줍니다.</param>
-/// <param name="ADisplay">아이콘/텍스트 표시 조합.</param>
-/// <param name="AIconName">아이콘 이름(빈 문자열이면 아이콘 없음).</param>
-/// <param name="ACaption">버튼 글자(액셀러레이터 <c>&amp;</c> 를 뗀 표시용 문자열).</param>
-/// <param name="AIconSize">아이콘 크기(px, 호출부가 DPI 스케일).</param>
-/// <param name="AGap">아이콘과 글자 사이 간격(px).</param>
-/// <param name="APad">안쪽 여백(px).</param>
-/// <param name="AFontName">글꼴 이름.</param>
-/// <param name="AFontSize">글꼴 크기(pt).</param>
-/// <returns>필요한 최소 폭(px).</returns>
+/// <param name="AD2D">Canvas used to measure text. Returns 0 if nil.</param>
+/// <param name="ADisplay">Combination of icon/text display.</param>
+/// <param name="AIconName">Icon name (empty string means no icon).</param>
+/// <param name="ACaption">Button text (display string with the accelerator <c>&amp;</c> removed).</param>
+/// <param name="AIconSize">Icon size (px, DPI scaled by the caller).</param>
+/// <param name="AGap">Gap between icon and text (px).</param>
+/// <param name="APad">Inner margin (px).</param>
+/// <param name="AFontName">Font name.</param>
+/// <param name="AFontSize">Font size (pt).</param>
+/// <returns>Minimum width needed (px).</returns>
 /// <remarks>
-///   주의: 그리는 쪽과 재는 쪽이 <b>같은 규칙</b>을 써야 한다. 호출부가 여백·아이콘 크기를 따로
-///   더해 폭을 잡으면 그 수치가 렌더러와 어긋나는 순간 글자가 말줄임으로 잘린다 —
-///   TaskDialog 의 "자세히" 버튼이 실제로 그렇게 잘려 있었다.
+///   Warning: the drawing side and the measuring side must use the same rules. If a caller adds up margins and icon
+///   size separately to set the width, the moment that figure diverges from the renderer the text is ellipsized;
+///   the "Details" button of TaskDialog was actually cut off that way.
 /// </remarks>
 function MeasureButtonContentWidth(AD2D: TD2DCanvas;
   ADisplay: TButtonDisplay; const AIconName, ACaption: string;
   AIconSize, AGap: Integer; const APad: TRect;
   const AFontName: string; AFontSize: Integer; ABold: Boolean = False): Integer;
 
-/// <summary>드롭다운 ▼ 표시를 통일된 형태(chevron-down SVG)로 ARect 우측에 그립니다.
-///   AIconSize/패딩은 96DPI 논리값을 ACurrentPPI 로 스케일합니다.</summary>
+/// <summary>Draws the drop-down ▼ mark in a uniform shape (chevron-down SVG) at the right of ARect.
+///   AIconSize and padding are 96 DPI logical values scaled by ACurrentPPI.</summary>
 procedure DrawDropChevron(AD2D: TD2DCanvas; const ARect: TRect; AColor: TColor; ACurrentPPI: Integer);
 
 /// <summary>
-///   드롭다운 꺾쇠를 <b>중심 좌표</b>에 그립니다. 버튼 칸을 이미 계산해 둔 컨트롤용입니다.
+///   Draws a drop-down chevron at center coordinates. For controls that have already calculated the button cell.
 /// </summary>
 /// <remarks>
-///   주의: ARect 판(<see cref="DrawDropChevron"/>)은 "사각형 우측에 붙여" 놓는 배치까지 정해 준다.
-///   콤보박스·에디트처럼 버튼 칸 중심이 이미 정해진 쪽은 이 함수를 쓴다 — <c>FillTriangle</c> 로
-///   삼각형을 직접 찍으면 꺾쇠와 <b>모양이 달라진다</b>.
+///   Warning: the ARect version (<see cref="DrawDropChevron"/>) also decides the placement "stuck to the right of
+///   the rectangle". Controls such as combo boxes and edits, where the center of the button cell is already fixed,
+///   use this function: drawing a triangle directly with <c>FillTriangle</c> gives a shape different from the
+///   chevron.
 /// </remarks>
-/// <param name="AD2D">캔버스.</param>
-/// <param name="ACX">중심 X.</param>
-/// <param name="ACY">중심 Y.</param>
-/// <param name="AColor">글리프 색.</param>
-/// <param name="ACurrentPPI">현재 DPI.</param>
+/// <param name="AD2D">Canvas.</param>
+/// <param name="ACX">Center X.</param>
+/// <param name="ACY">Center Y.</param>
+/// <param name="AColor">Glyph color.</param>
+/// <param name="ACurrentPPI">Current DPI.</param>
 procedure DrawDropChevronAt(AD2D: TD2DCanvas; ACX, ACY: Integer; AColor: TColor; ACurrentPPI: Integer);
 
 
-/// <summary>툴바·상태바 세그먼트 아이콘+텍스트 레이아웃 렌더 프리미티브.
-///   ARect 내부에 ADisplay 형태(아이콘/텍스트/아이콘+텍스트)로 배치·렌더합니다.
-///   AIconSize 는 96DPI 기준 논리값이며 ACurrentPPI 로 스케일됩니다.
-///   AAlign 은 텍스트(및 수평 그룹) 정렬에 사용됩니다.</summary>
-/// <param name="AD2D">렌더링에 사용할 D2D 캔버스</param>
-/// <param name="ARect">콘텐츠를 배치할 영역</param>
-/// <param name="ACaption">표시할 캡션. bdIcon 또는 빈 문자열이면 무시됩니다.</param>
-/// <param name="AIconName">SVG 아이콘 이름. bdText 또는 빈 문자열이면 무시됩니다.</param>
-/// <param name="ADisplay">표시 형태 (bdIcon/bdText/bdIconText). bdIconTextDesc는 미지원.</param>
-/// <param name="AIconSize">아이콘 크기(96DPI 기준 논리 px). 내부에서 ACurrentPPI로 스케일됩니다.</param>
-/// <param name="AFg">아이콘·텍스트 전경색</param>
-/// <param name="ACurrentPPI">현재 DPI. 아이콘·갭을 스케일하는 데 사용됩니다.</param>
-/// <param name="AAlign">텍스트 및 그룹 수평 정렬</param>
-/// <param name="AEnabled">False 이면 색 아이콘(풀 SVG)을 옅게 그립니다(<c>TSvgIcon.DrawState</c>)</param>
-/// <param name="AIcon">그릴 아이콘(이미지 리스트의 그림 등). 있으면 AIconName 대신 그립니다</param>
-/// <param name="AGap">아이콘과 글자 사이(96DPI 논리 px). 음수면 기본 간격</param>
-/// <param name="ATight">True 면 글자가 넘칠 때 말줄임보다 먼저 글자 둘레의 여백과 아이콘과의 사이를 0 까지 줄인다(단추)</param>
+/// <summary>Primitive that lays out and renders icon+text for toolbar and status bar segments.
+///   Lays out and renders inside ARect in the ADisplay form (icon/text/icon+text).
+///   AIconSize is a logical value at 96 DPI, scaled by ACurrentPPI.
+///   AAlign is used to align the text (and the horizontal group).</summary>
+/// <param name="AD2D">D2D canvas used for rendering</param>
+/// <param name="ARect">Area to lay out the content in</param>
+/// <param name="ACaption">Caption to show. Ignored for bdIcon or an empty string.</param>
+/// <param name="AIconName">SVG icon name. Ignored for bdText or an empty string.</param>
+/// <param name="ADisplay">Display form (bdIcon/bdText/bdIconText). bdIconTextDesc is not supported.</param>
+/// <param name="AIconSize">Icon size (logical px at 96 DPI). Scaled by ACurrentPPI internally.</param>
+/// <param name="AFg">Foreground color of icon and text</param>
+/// <param name="ACurrentPPI">Current DPI. Used to scale the icon and gap.</param>
+/// <param name="AAlign">Horizontal alignment of the text and group</param>
+/// <param name="AEnabled">If False, the color icon (full SVG) is drawn faded (<c>TSvgIcon.DrawState</c>)</param>
+/// <param name="AIcon">Icon to draw (an image list picture, etc.). If given, drawn instead of AIconName</param>
+/// <param name="AGap">Between icon and text (96 DPI logical px). Negative means the default gap</param>
+/// <param name="ATight">If True, when text overflows, the margins around the text and the space to the icon are
+///   reduced down to 0 before ellipsizing (buttons)</param>
 procedure DrawSegmentContent(AD2D: TD2DCanvas; const ARect: TRect;
   const ACaption, AIconName: string;
   ADisplay: TButtonDisplay; AIconSize: Integer;
   AFg: TColor; ACurrentPPI: Integer; AAlign: TAlignment; AEnabled: Boolean = True;
   AIcon: TSvgIcon = nil; AGap: Integer = -1; ATight: Boolean = False);
 
-/// <summary>바 아이템 상태 집합(TBarItemStates)을 테마 토큰 색으로 변환합니다.
-///   우선순위: Disabled > Pressed > Checked > Hot > 기본.
-///   ABg = clNone 은 배경을 렌더하지 않음을 의미합니다.</summary>
-/// <param name="AState">바 아이템 런타임 상태 집합</param>
-/// <param name="ABg">출력: 배경색 (clNone = 투명/미렌더)</param>
-/// <param name="AFg">출력: 전경(텍스트·아이콘)색</param>
-/// <param name="ABgOpacity">출력: 배경 알파 (0.0~1.0)</param>
+/// <summary>Converts a set of bar item states (TBarItemStates) to theme token colors.
+///   Priority: Disabled > Pressed > Checked > Hot > default.
+///   ABg = clNone means the background is not rendered.</summary>
+/// <param name="AState">Set of runtime states of the bar item</param>
+/// <param name="ABg">Output: background color (clNone = transparent/not rendered)</param>
+/// <param name="AFg">Output: foreground (text and icon) color</param>
+/// <param name="ABgOpacity">Output: background alpha (0.0 to 1.0)</param>
 procedure BarSegmentColors(const AState: TBarItemStates;
   out ABg: TColor; out AFg: TColor; out ABgOpacity: Single);
 

@@ -6,6 +6,7 @@ uses
   System.Classes, Vcl.TextEditor.Consts, Vcl.TextEditor.Types;
 
 type
+  /// <summary>Editor setting: text selection: its mode (normal or column) and behavior.</summary>
   TTextEditorSelection = class(TPersistent)
   strict private
     FActiveMode: TTextEditorSelectionMode;

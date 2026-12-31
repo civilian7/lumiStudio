@@ -1,4 +1,4 @@
-﻿/// <summary><c>TBandGrid</c> 의 액션 — 밴드 접기·펼치기.</summary>
+﻿/// <summary>Actions of <c>TBandGrid</c>: collapse and expand bands.</summary>
 unit Vcl.BandGridActions;
 
 interface
@@ -11,10 +11,11 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>밴드 명령. 폼 파일에 이름이 저장되므로 끝에만 더한다.</summary>
+  /// <summary>Band commands. The names are stored in form files, so only add at the end.</summary>
   TBandGridCommand = (bnNone, bnCollapse, bnExpand, bnCollapseAll, bnExpandAll);
 
-  /// <summary>밴드 그리드에서 현재 칸이 속한 밴드를, 또는 모든 밴드를 접고 펴는 액션. <c>TDBBandGrid</c> 에도 쓴다.</summary>
+  /// <summary>Action that collapses and expands, in a band grid, the band of the current cell, or all bands. Also used
+///   for <c>TDBBandGrid</c>.</summary>
   TBandGridAction = class(TControlAction)
   private
     FCommand: TBandGridCommand;
@@ -27,14 +28,14 @@ type
     function HandlesTarget(Target: TObject): Boolean; override;
     procedure UpdateTarget(Target: TObject); override;
     procedure ExecuteTarget(Target: TObject); override;
-    /// <summary>명령의 기본 캡션.</summary>
+    /// <summary>Default caption of the command.</summary>
     class function CommandCaption(ACommand: TBandGridCommand): string; static;
-    /// <summary>명령의 기본 아이콘.</summary>
+    /// <summary>Default icon of the command.</summary>
     class function CommandIcon(ACommand: TBandGridCommand): string; static;
-    /// <summary>액션을 만들어 버튼·메뉴 항목에 잇는다.</summary>
+    /// <summary>Creates the action and links it to a button or menu item.</summary>
     class function Bind(AClient: TObject; AGrid: TBandGrid; ACommand: TBandGridCommand): TBandGridAction; static;
   published
-    /// <summary>밴드 명령. 고르면 캡션·힌트·아이콘이 비어 있거나 기본값일 때 채워진다.</summary>
+    /// <summary>Band command. When chosen, the caption, hint and icon are filled if empty or default.</summary>
     property Command: TBandGridCommand read FCommand write SetCommand default bnNone;
   end;
 

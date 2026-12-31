@@ -1,19 +1,20 @@
 ﻿/// <summary>
-///   칸반(워크플로) 보드 — 열(단계)과 카드로 일감을 옮겨 가며 관리하는 컨트롤.
-///   가로 그룹(스윔레인)을 함께 쓸 수 있다.
+///   Kanban (workflow) board: a control that manages work by moving cards across columns (stages).
+///   Horizontal groups (swimlanes) can be used together.
 /// </summary>
 /// <remarks>
-///   <para>주의: <b>규칙은 컨트롤이 정하지 않는다.</b> "검토에서 완료로 바로 갈 수 없다" 같은 상태
-///   전이 규칙·권한·서버 동기화는 앱의 몫이다. 컨트롤은 보여 주고 옮기고 알리는 데까지 하며,
-///   이동을 막을 자리는 <see cref="TKanban.OnCardMoving"/> 의 <c>AAllow</c> 하나다.</para>
+///   <para>Warning: the control does not decide the rules. State transition rules such as "cannot go straight
+///   from review to done", permissions and server sync are the app's job. The control shows, moves and notifies, and
+///   the one place to block a move is <c>AAllow</c> of <see cref="TKanban.OnCardMoving"/>.</para>
 ///
-///   <para>주의: <b>카드는 열이 소유하고 레인은 카드의 <u>속성</u>이다.</b> 열×레인 2차원으로 소유를
-///   나누면 레인을 지울 때 카드가 갈 곳을 잃는다. 이 구조에서는 레인을 지워도 카드는 열에 남고,
-///   가리키던 레인이 없으면 <b>첫 레인</b>에 모인다.</para>
+///   <para>Warning: columns own the cards and a lane is a card's <u>property</u>. Splitting ownership in two
+///   dimensions, column × lane, would leave cards nowhere to go when a lane is deleted. In this structure the cards
+///   stay in their column when a lane is deleted, and if the lane they pointed to is gone they gather in the
+///   first lane.</para>
 ///
-///   <para>주의: <b>레인을 하나도 두지 않으면 평범한 보드</b>가 된다(레인 머리글도 그리지 않는다).
-///   스윔레인은 켜고 끄는 스위치가 아니라 <c>Lanes</c> 가 비었는지로 갈린다 — 스위치를 따로
-///   두면 "켰는데 레인이 없어 빈 화면" 같은 상태가 생긴다.</para>
+///   <para>Warning: with no lanes it is an ordinary board (no lane header is drawn either). Swimlanes are not an
+///   on/off switch; it depends on whether <c>Lanes</c> is empty — a separate switch would make states such as "on, but
+///   an empty screen because there is no lane".</para>
 /// </remarks>
 unit Vcl.Kanban;
 
@@ -24,20 +25,20 @@ uses
   System.Classes,
   System.Types,
   System.UITypes,
-  Winapi.Windows,  { MulDiv — 96DPI 논리값을 현재 DPI 로 }
+  Winapi.Windows,  { MulDiv: 96 DPI logical values to the current DPI }
   Winapi.Messages,
   Vcl.WinControls,
-  Vcl.AnimTypes,     { TEaseKind — 집기·안착·되돌아가기의 이징 }
-  Vcl.Canvas,        { TCanvasBase — IPrintable.PrintPage 의 캔버스 }
+  Vcl.AnimTypes,     { TEaseKind: easing for picking up, settling and returning }
+  Vcl.Canvas,        { TCanvasBase: canvas of IPrintable.PrintPage }
   Vcl.Direct2D,
-  Vcl.Edit,          { TEdit — 카드 제목 인라인 편집기 }
-  Vcl.PropertyTypes,      { TProperty — 카드 모양 묶음(하위 객체) }
-  Vcl.RichText,      { IRichTextRenderer — 카드 본문을 HTML 로 그린다(구현은 FBHtml 이 등록) }
-  Vcl.Printers,         { IPrintable — 인쇄 계약 }
+  Vcl.Edit,          { TEdit: inline editor for card titles }
+  Vcl.PropertyTypes,      { TProperty: card appearance bundle (sub object) }
+  Vcl.RichText,      { IRichTextRenderer: draws the card body as HTML (FBHtml registers the implementation) }
+  Vcl.Printers,         { IPrintable: printing contract }
   Vcl.ScrollControl,
   Vcl.Controls,
   Vcl.UIAProvider,
-  Vcl.Color;   { IAccessibleControl — 열·레인·카드 3계층을 UIA 트리로 }
+  Vcl.Color;   { IAccessibleControl: the three levels of column, lane, card as a UIA tree }
 {$ENDREGION}
 
 type
@@ -45,14 +46,14 @@ type
   TKanbanColumn = class;
 
   /// <summary>
-  ///   카드의 <b>모양</b>(테두리·모서리·그림자·여백)을 한 묶음으로 노출한다.
+  ///   Exposes the card appearance (border, corners, shadow, padding) as one bundle.
   /// </summary>
   /// <remarks>
-  ///   <para>주의: 색 하나만 바꾸려고 <see cref="TKanban.OnDrawCard"/> 로 카드를 통째로 다시
-  ///   그리게 두지 않으려고 둔다 — OwnerDraw 로 가면 선택 표시·드래그 시 흐리기·그림자까지
-  ///   앱이 다시 구현하게 되고, 앱마다 조금씩 다르게 틀린다.</para>
-  ///   <para>여기서 안 되는 모양(그라디언트 카드·아바타·진행 막대)만 OwnerDraw 로 간다.</para>
-  ///   <para>주의: <b>값은 96DPI 논리값</b>이다 — 그릴 때 현재 배율로 스케일한다.</para>
+  ///   <para>Warning: kept so that changing one color does not require redrawing whole cards with
+  ///   <see cref="TKanban.OnDrawCard"/> — going OwnerDraw makes the app reimplement selection marks, fading while
+  ///   dragging and shadows too, and each app gets it wrong a little differently.</para>
+  ///   <para>Only looks not possible here (gradient cards, avatars, progress bars) go OwnerDraw.</para>
+  ///   <para>Warning: values are 96 DPI logical values — scaled by the current scale when drawing.</para>
   /// </remarks>
   TKanbanCardStyle = class(TProperty)
   private
@@ -85,33 +86,33 @@ type
     constructor Create(AOwner: TPersistent = nil); reintroduce;
     procedure Assign(ASource: TPersistent); override;
   published
-    /// <summary>테두리 색. <c>clNone</c>(기본)이면 테마의 옅은 테두리색.</summary>
+    /// <summary>Border color. With <c>clNone</c> (default), the theme's light border color.</summary>
     property BorderColor: TColor read FBorderColor write SetBorderColor default clNone;
-    /// <summary>테두리 두께(px). 기본 1.</summary>
+    /// <summary>Border thickness (px). Default 1.</summary>
     property BorderWidth: Single read FBorderWidth write SetBorderWidth stored IsBorderWidthStored;
-    /// <summary>카드 안쪽 여백(96DPI 논리값). 기본 6.</summary>
+    /// <summary>Card inner padding (96 DPI logical). Default 6.</summary>
     property Padding: Integer read FPadding write SetPadding default 6;
-    /// <summary>모서리 반지름(96DPI 논리값). 기본 4. 0 이면 각진 카드.</summary>
+    /// <summary>Corner radius (96 DPI logical). Default 4. 0 gives a square card.</summary>
     property Radius: Integer read FRadius write SetRadius default 4;
-    /// <summary>고른 카드의 테두리 색. <c>clNone</c>(기본)이면 테마의 강조색.</summary>
+    /// <summary>Border color of the selected card. With <c>clNone</c> (default), the theme's accent color.</summary>
     property SelectedBorderColor: TColor read FSelectedBorderColor write SetSelectedBorderColor default clNone;
-    /// <summary>고른 카드의 테두리 두께(px). 기본 1.</summary>
-    /// <remarks>주의: 굵기로 선택을 나타내면 색맹 여부와 무관하게 읽힌다 — 색만으로 구분하지 않는 편이 낫다.</remarks>
+    /// <summary>Border thickness of the selected card (px). Default 1.</summary>
+    /// <remarks>Warning: showing selection by thickness reads regardless of color blindness — better not to distinguish by color only.</remarks>
     property SelectedBorderWidth: Single read FSelectedBorderWidth write SetSelectedBorderWidth stored IsSelectedBorderWidthStored;
-    /// <summary>떠 있는·날아가는 카드에 그림자를 깔지. 기본 True.</summary>
-    /// <remarks>제자리 카드에는 그리지 않는다 — 모든 카드에 그림자를 깔면 무엇이 들려 있는지 알 수 없다.</remarks>
+    /// <summary>Whether to put a shadow under floating and flying cards. Default True.</summary>
+    /// <remarks>Not drawn on cards in place — with shadows under all cards you cannot tell which one is lifted.</remarks>
     property Shadow: Boolean read FShadow write SetShadow default True;
-    /// <summary>그림자 진하기(0~1). 기본 0.16.</summary>
+    /// <summary>Shadow strength (0-1). Default 0.16.</summary>
     property ShadowAlpha: Single read FShadowAlpha write SetShadowAlpha stored IsShadowAlphaStored;
-    /// <summary>그림자 색. <c>clNone</c>(기본)이면 검정.</summary>
+    /// <summary>Shadow color. Black with <c>clNone</c> (default).</summary>
     property ShadowColor: TColor read FShadowColor write SetShadowColor default clNone;
-    /// <summary>그림자 가로 치우침(96DPI 논리값). 기본 2.</summary>
+    /// <summary>Horizontal shadow offset (96 DPI logical). Default 2.</summary>
     property ShadowOffsetX: Integer read FShadowOffsetX write SetShadowOffsetX default 2;
-    /// <summary>그림자 세로 치우침(96DPI 논리값). 기본 3.</summary>
+    /// <summary>Vertical shadow offset (96 DPI logical). Default 3.</summary>
     property ShadowOffsetY: Integer read FShadowOffsetY write SetShadowOffsetY default 3;
   end;
 
-  /// <summary>보드에 놓이는 카드 한 장.</summary>
+  /// <summary>One card placed on the board.</summary>
   TKanbanCard = class(TCollectionItem)
   private
     FCaption: string;
@@ -132,91 +133,90 @@ type
   public
     constructor Create(ACollection: TCollection); override;
 
-    /// <summary>이 카드를 담고 있는 열. 컬렉션 소유자를 거슬러 찾는다.</summary>
-    /// <returns>소속 열. 아직 어디에도 담기지 않았으면 nil.</returns>
+    /// <summary>The column holding this card. Found by walking up the collection owners.</summary>
+    /// <returns>The column it belongs to. nil if it is not in any yet.</returns>
     function  Column: TKanbanColumn;
 
     /// <summary>
-    ///   앱이 매달아 두는 객체 참조. 화면에는 나오지 않는다.
+    ///   An object reference the app hangs on it. Not shown on screen.
     /// </summary>
     /// <remarks>
-    ///   <para>도메인 객체(주문·작업·환자 등)를 그대로 걸어 두는 자리다. <c>Tag</c> 가 정수
-    ///   하나뿐이라 캐스팅으로 억지로 쓰던 것을 대신한다.</para>
-    ///   <para>주의: <b>컨트롤은 이 객체를 소유하지 않는다</b> — 해제는 앱 몫이다. 카드가 지워질 때
-    ///   함께 정리하려면 <see cref="TKanban.OnCardRemoved"/> 에서 하면 된다(그 시점에는
-    ///   카드가 아직 살아 있어 이 값을 읽을 수 있다).</para>
-    ///   <para>주의: 객체는 <c>.dfm</c> 에 담을 수 없으므로 <b>published 가 아니다</b> — 코드로만 지정한다.</para>
+    ///   <para>The place to hang a domain object (order, task, patient etc.) as is. It replaces forcing things through
+    ///   casts because <c>Tag</c> is just one integer.</para>
+    ///   <para>Warning: the control does not own this object — freeing it is the app's job. To clean up when a
+    ///   card is removed, do it in <see cref="TKanban.OnCardRemoved"/> (at that point the card is still alive and this
+    ///   value can be read).</para>
+    ///   <para>Warning: an object cannot be stored in a form file, so it is not published — set only in code.</para>
     /// </remarks>
     property Data: TObject read FData write FData;
 
   published
-    /// <summary>카드 제목(굵게 그려지는 첫 줄).</summary>
+    /// <summary>Card title (the first line, drawn bold).</summary>
     property Caption: string read FCaption write SetCaption;
-    /// <summary>카드 바탕색. <c>clNone</c>(기본)이면 테마 색을 쓴다.</summary>
+    /// <summary>Card background color. With <c>clNone</c> (default), the theme color is used.</summary>
     property Color: TColor read FColor write SetColor default clNone;
     /// <summary>
-    ///   이 카드에 그릴 HTML. 비어 있으면 <see cref="TKanban.CardTemplate"/> 을 쓰고,
-    ///   그것도 비어 있으면 <see cref="Caption"/>·<see cref="Text"/> 두 줄로 그린다.
+    ///   HTML to draw on this card. If empty, <see cref="TKanban.CardTemplate"/> is used, and if that is empty too, it
+    ///   is drawn as the two lines <see cref="Caption"/> and <see cref="Text"/>.
     /// </summary>
     /// <remarks>
-    ///   주의: <b>HTML 엔진은 앱이 링크할 때만 붙는다</b> — <c>FBHtml</c> 을 쓰지 않는 앱에서는
-    ///   태그를 걷어낸 글자만 나온다(빈 카드가 되지는 않는다). 컨트롤 패키지가 litehtml 에
-    ///   의존하지 않게 하려는 것이며, 이 방식은 <c>TInfoBar</c> 등에서 쓰던 것과 같다.
+    ///   Warning: the HTML engine is attached only when the app links it — in an app not using <c>FBHtml</c>,
+    ///   only the text with tags stripped appears (the card is not left empty). This is to keep the control package
+    ///   from depending on litehtml, and is the same way used in <c>TInfoBar</c> and others.
     /// </remarks>
     property Html: string read FHtml write SetHtml;
     /// <summary>
-    ///   카드 식별자. 저장·복원이나 외부 데이터와 짝을 맞출 때 쓴다.
+    ///   Card identifier. Used to match with saving, restoring or external data.
     /// </summary>
-    /// <remarks>주의: <b>제목으로 카드를 식별하지 말 것</b> — 제목은 사용자가 고치고 번역도 된다.</remarks>
+    /// <remarks>Warning: do not identify cards by title — users edit titles and they get translated.</remarks>
     property Key: string read FKey write FKey;
     /// <summary>
-    ///   이 카드가 속한 가로 그룹(스윔레인)의 <see cref="TKanbanLane.Key"/>.
+    ///   <see cref="TKanbanLane.Key"/> of the horizontal group (swimlane) this card belongs to.
     /// </summary>
-    /// <remarks>주의: <c>Lanes</c> 가 비어 있으면 이 값은 무시된다. 값이 어느 레인과도 맞지 않으면
-    ///   <b>첫 레인</b>에 놓인다 — 카드가 화면에서 사라지지 않게 하기 위함이다.</remarks>
+    /// <remarks>Warning: ignored if <c>Lanes</c> is empty. If it matches no lane, it is placed in the
+    ///   first lane — so the card does not disappear from the screen.</remarks>
     property Lane: string read FLane write SetLane;
-    /// <summary>사용자 값. 컨트롤은 해석하지 않는다.</summary>
+    /// <summary>User value. The control does not interpret it.</summary>
     property Tag: NativeInt read FTag write FTag default 0;
-    /// <summary>제목 아래에 작은 글씨로 붙는 본문(담당자·기한 등).</summary>
+    /// <summary>Body attached in small text below the title (assignee, due date etc.).</summary>
     property Text: string read FText write SetText;
   end;
 
-  /// <summary>한 열이 담고 있는 카드 목록.</summary>
+  /// <summary>List of cards one column holds.</summary>
   TKanbanCards = class(TControlOwnedCollection)
   private
     function  GetItem(AIndex: Integer): TKanbanCard;
     procedure SetItem(AIndex: Integer; AValue: TKanbanCard);
   protected
-    { 주의: <c>TCollection</c> 에는 밖에서 걸 수 있는 변경 이벤트가 없다 — <c>Update</c> 를
-      재정의해 보드에 알리는 것이 유일한 경로다. 이것을 빠뜨리면 <b>런타임에 카드를 더해도
-      화면이 그대로</b>다(컴파일은 통과한다).
-      주의: 이 통지는 <b>항목이 아직 다 만들어지기 전에도</b> 온다 — 항목 생성자의
-      <c>inherited</c> 안에서 삽입이 일어나기 때문이다. 그래서 <c>TKanbanColumn</c> 은
-      <c>Cards</c> 를 <c>inherited</c> <b>앞에서</b> 만든다. }
+    { Warning: <c>TCollection</c> has no change event that can be hooked from outside — overriding <c>Update</c> to notify
+      the board is the only path. Missing this, adding a card at run time leaves the screen unchanged (it compiles).
+      Warning: this notification also arrives before the item is fully created — insertion happens inside
+      <c>inherited</c> of the item constructor. So <c>TKanbanColumn</c> creates <c>Cards</c>
+      before <c>inherited</c>. }
     procedure Update(AItem: TCollectionItem); override;
-    { 주의: 카드가 <b>빠져나가는 순간</b>을 잡는다 — 여기라야 컬렉션을 직접 조작한 경로
-      (<c>Card.Free</c>·<c>Cards.Clear</c>)까지 알림이 온다. }
+    { Warning: catches the moment a card leaves: only here does the notification arrive even for paths manipulating
+      the collection directly (<c>Card.Free</c>, <c>Cards.Clear</c>). }
     procedure Notify(AItem: TCollectionItem; AAction: TCollectionNotification); override;
   public
-    /// <summary>이 컬렉션이 얹혀 있는 보드. 아직 붙지 않았으면 nil.</summary>
+    /// <summary>The board this collection is on. nil if not attached yet.</summary>
     function  Board: TKanban;
 
     constructor Create(AOwner: TPersistent);
 
-    /// <summary>카드를 끝에 추가한다.</summary>
-    /// <param name="ACaption">카드 제목.</param>
-    /// <param name="AText">본문(선택).</param>
-    /// <param name="ALane">놓을 레인 키(선택). 레인을 쓰지 않으면 비워 둔다.</param>
-    /// <returns>추가된 카드.</returns>
+    /// <summary>Adds a card at the end.</summary>
+    /// <param name="ACaption">Card title.</param>
+    /// <param name="AText">Body (optional).</param>
+    /// <param name="ALane">Lane key to place it in (optional). Leave empty if lanes are not used.</param>
+    /// <returns>The added card.</returns>
     function  Add(const ACaption: string; const AText: string = '';
       const ALane: string = ''): TKanbanCard; overload;
 
-    /// <summary>인덱스로 카드을(를) 얻는다(기본 프로퍼티).</summary>
-    /// <param name="AIndex">0 부터의 인덱스.</param>
+    /// <summary>Gets a card by index (default property).</summary>
+    /// <param name="AIndex">0-based index.</param>
     property Items[AIndex: Integer]: TKanbanCard read GetItem write SetItem; default;
   end;
 
-  /// <summary>보드의 세로 열 하나(= 작업 단계).</summary>
+  /// <summary>One vertical column of the board (= a work stage).</summary>
   TKanbanColumn = class(TCollectionItem)
   private
     FCaption: string;
@@ -238,53 +238,53 @@ type
     constructor Create(ACollection: TCollection); override;
     destructor Destroy; override;
 
-    /// <summary>WIP 한계를 넘었는지. 한계가 0(무제한)이면 언제나 False.</summary>
-    /// <returns>넘었으면 True — 머리글의 개수를 경고색으로 그린다.</returns>
+    /// <summary>Whether the WIP limit is exceeded. Always False if the limit is 0 (unlimited).</summary>
+    /// <returns>True if exceeded: the count in the header is drawn in the warning color.</returns>
     function  IsOverWip: Boolean;
 
     /// <summary>
-    ///   앱이 매달아 두는 객체 참조. 화면에는 나오지 않는다.
+    ///   An object reference the app hangs on it. Not shown on screen.
     /// </summary>
     /// <remarks>
-    ///   <para>도메인 객체(주문·작업·환자 등)를 그대로 걸어 두는 자리다. <c>Tag</c> 가 정수
-    ///   하나뿐이라 캐스팅으로 억지로 쓰던 것을 대신한다.</para>
-    ///   <para>주의: <b>컨트롤은 이 객체를 소유하지 않는다</b> — 해제는 앱 몫이다. 카드가 지워질 때
-    ///   함께 정리하려면 <see cref="TKanban.OnCardRemoved"/> 에서 하면 된다(그 시점에는
-    ///   카드가 아직 살아 있어 이 값을 읽을 수 있다).</para>
-    ///   <para>주의: 객체는 <c>.dfm</c> 에 담을 수 없으므로 <b>published 가 아니다</b> — 코드로만 지정한다.</para>
+    ///   <para>The place to hang a domain object (order, task, patient etc.) as is. It replaces forcing things through
+    ///   casts because <c>Tag</c> is just one integer.</para>
+    ///   <para>Warning: the control does not own this object — freeing it is the app's job. To clean up when a
+    ///   card is removed, do it in <see cref="TKanban.OnCardRemoved"/> (at that point the card is still alive and this
+    ///   value can be read).</para>
+    ///   <para>Warning: an object cannot be stored in a form file, so it is not published — set only in code.</para>
     /// </remarks>
     property Data: TObject read FData write FData;
 
   published
-    /// <summary>열 머리글 문구.</summary>
+    /// <summary>Column header text.</summary>
     property Caption: string read FCaption write SetCaption;
-    /// <summary>이 열의 카드 목록.</summary>
+    /// <summary>List of cards of this column.</summary>
     property Cards: TKanbanCards read FCards write SetCards;
-    /// <summary>접힘. 접으면 좁은 띠로 줄고 제목을 세로로 적는다.</summary>
+    /// <summary>Collapsed. Collapsing shrinks it to a narrow band with the title written vertically.</summary>
     property Collapsed: Boolean read FCollapsed write SetCollapsed default False;
     /// <summary>
-    ///   이 열의 기준색. <c>clNone</c>(기본)이면 테마 색을 쓴다.
+    ///   Base color of this column. With <c>clNone</c> (default), the theme color is used.
     /// </summary>
     /// <remarks>
-    ///   주의: 머리글은 이 색으로 칠하고, <b>본문은 같은 색을 옅게(알파)</b> 깐다 — 색 하나로
-    ///   열 전체가 구분된다. 배경을 통째로 다르게 그리려면
-    ///   <see cref="TKanban.OnDrawColumn"/> 을 쓴다.
+    ///   Warning: the header is painted in this color and the body gets the same color lightly (alpha) — one
+    ///   color sets the whole column apart. To draw the whole background differently use
+    ///   <see cref="TKanban.OnDrawColumn"/>.
     /// </remarks>
     property Color: TColor read FColor write SetColor default clNone;
-    /// <summary>열 식별자(카드 이동을 기록·복원할 때 쓴다).</summary>
+    /// <summary>Column identifier (used to record and restore card moves).</summary>
     property Key: string read FKey write FKey;
-    /// <summary>사용자 정수 값(VCL 관례). 컨트롤은 해석하지 않는다.</summary>
+    /// <summary>User integer value (VCL custom). The control does not interpret it.</summary>
     property Tag: NativeInt read FTag write FTag default 0;
     /// <summary>
-    ///   동시 진행 한계(WIP). 0(기본)이면 제한 없음.
+    ///   Work-in-progress (WIP) limit. 0 (default) means no limit.
     /// </summary>
-    /// <remarks>주의: 한계를 넘어도 <b>이동을 막지 않는다</b> — 표시만 한다. 막을지는 앱이
-    ///   <see cref="TKanban.OnCardMoving"/> 에서 정한다. 칸반에서 한계 초과는 "금지"가 아니라
-    ///   "지금 여기가 막혀 있다"는 신호이기 때문이다.</remarks>
+    /// <remarks>Warning: exceeding the limit does not block moves — it only marks it. Whether to block is
+    ///   decided by the app in <see cref="TKanban.OnCardMoving"/>. That is because in kanban, exceeding the limit is
+    ///   not "forbidden" but a signal that "this place is blocked now".</remarks>
     property WipLimit: Integer read FWipLimit write SetWipLimit default 0;
   end;
 
-  /// <summary>보드의 열 목록.</summary>
+  /// <summary>List of the board's columns.</summary>
   TKanbanColumns = class(TControlOwnedCollection)
   private
     function  GetItem(AIndex: Integer): TKanbanColumn;
@@ -292,30 +292,30 @@ type
   protected
     procedure Update(AItem: TCollectionItem); override;
   public
-    /// <summary>이 컬렉션이 얹혀 있는 보드. 아직 붙지 않았으면 nil.</summary>
+    /// <summary>The board this collection is on. nil if not attached yet.</summary>
     function  Board: TKanban;
 
     constructor Create(AOwner: TPersistent);
 
-    /// <summary>열을 끝에 추가한다.</summary>
-    /// <param name="ACaption">머리글 문구.</param>
-    /// <param name="AKey">열 식별자(선택).</param>
-    /// <param name="AWipLimit">동시 진행 한계(선택, 0=무제한).</param>
-    /// <returns>추가된 열.</returns>
+    /// <summary>Adds a column at the end.</summary>
+    /// <param name="ACaption">Header text.</param>
+    /// <param name="AKey">Column identifier (optional).</param>
+    /// <param name="AWipLimit">WIP limit (optional, 0 = unlimited).</param>
+    /// <returns>The added column.</returns>
     function  Add(const ACaption: string; const AKey: string = '';
       AWipLimit: Integer = 0): TKanbanColumn; overload;
 
-    /// <summary>키로 열을 찾는다.</summary>
-    /// <param name="AKey">찾을 <see cref="TKanbanColumn.Key"/>.</param>
-    /// <returns>찾은 열. 없으면 nil.</returns>
+    /// <summary>Finds a column by key.</summary>
+    /// <param name="AKey"><see cref="TKanbanColumn.Key"/> to find.</param>
+    /// <returns>The column found. nil if none.</returns>
     function  FindByKey(const AKey: string): TKanbanColumn;
 
-    /// <summary>인덱스로 열을(를) 얻는다(기본 프로퍼티).</summary>
-    /// <param name="AIndex">0 부터의 인덱스.</param>
+    /// <summary>Gets a column by index (default property).</summary>
+    /// <param name="AIndex">0-based index.</param>
     property Items[AIndex: Integer]: TKanbanColumn read GetItem write SetItem; default;
   end;
 
-  /// <summary>가로 그룹(스윔레인) 하나.</summary>
+  /// <summary>One horizontal group (swimlane).</summary>
   TKanbanLane = class(TCollectionItem)
   private
     FCaption: string;
@@ -331,33 +331,34 @@ type
     constructor Create(ACollection: TCollection); override;
 
     /// <summary>
-    ///   앱이 매달아 두는 객체 참조. 화면에는 나오지 않는다.
+    ///   An object reference the app hangs on it. Not shown on screen.
     /// </summary>
     /// <remarks>
-    ///   <para>도메인 객체(주문·작업·환자 등)를 그대로 걸어 두는 자리다. <c>Tag</c> 가 정수
-    ///   하나뿐이라 캐스팅으로 억지로 쓰던 것을 대신한다.</para>
-    ///   <para>주의: <b>컨트롤은 이 객체를 소유하지 않는다</b> — 해제는 앱 몫이다. 카드가 지워질 때
-    ///   함께 정리하려면 <see cref="TKanban.OnCardRemoved"/> 에서 하면 된다(그 시점에는
-    ///   카드가 아직 살아 있어 이 값을 읽을 수 있다).</para>
-    ///   <para>주의: 객체는 <c>.dfm</c> 에 담을 수 없으므로 <b>published 가 아니다</b> — 코드로만 지정한다.</para>
+    ///   <para>The place to hang a domain object (order, task, patient etc.) as is. It replaces forcing things through
+    ///   casts because <c>Tag</c> is just one integer.</para>
+    ///   <para>Warning: the control does not own this object — freeing it is the app's job. To clean up when a
+    ///   card is removed, do it in <see cref="TKanban.OnCardRemoved"/> (at that point the card is still alive and this
+    ///   value can be read).</para>
+    ///   <para>Warning: an object cannot be stored in a form file, so it is not published — set only in code.</para>
     /// </remarks>
     property Data: TObject read FData write FData;
   published
-    /// <summary>레인 머리글 문구(보드 왼쪽에 세로로 놓인다).</summary>
+    /// <summary>Lane header text (placed vertically at the left of the board).</summary>
     property Caption: string read FCaption write SetCaption;
     /// <summary>
-    ///   레인 <b>띠 색</b>. <c>clNone</c>(기본)이면 홀수 레인만 테마의 옅은 배경으로 칠한다.
+    ///   Lane band color. With <c>clNone</c> (default), only odd lanes are painted with the theme's light
+    ///   background.
     /// </summary>
-    /// <remarks>주의: 이 값은 <b>캡션 글자색이 아니다</b> — 띠를 칠하고, 캡션은 언제나 테마의
-    ///   보조 글자색으로 그린다.</remarks>
+    /// <remarks>Warning: this is not the caption text color — it paints the band, and the caption is always
+    ///   drawn in the theme's secondary text color.</remarks>
     property Color: TColor read FColor write SetColor default clNone;
-    /// <summary>레인 식별자 — 카드의 <see cref="TKanbanCard.Lane"/> 이 이 값을 가리킨다.</summary>
+    /// <summary>Lane identifier: a card's <see cref="TKanbanCard.Lane"/> points to this value.</summary>
     property Key: string read FKey write FKey;
-    /// <summary>사용자 정수 값(VCL 관례). 컨트롤은 해석하지 않는다.</summary>
+    /// <summary>User integer value (VCL custom). The control does not interpret it.</summary>
     property Tag: NativeInt read FTag write FTag default 0;
   end;
 
-  /// <summary>보드의 레인 목록. 비어 있으면 스윔레인을 쓰지 않는 평범한 보드가 된다.</summary>
+  /// <summary>List of the board's lanes. If empty, it is an ordinary board without swimlanes.</summary>
   TKanbanLanes = class(TControlOwnedCollection)
   private
     function  GetItem(AIndex: Integer): TKanbanLane;
@@ -365,171 +366,172 @@ type
   protected
     procedure Update(AItem: TCollectionItem); override;
   public
-    /// <summary>이 컬렉션이 얹혀 있는 보드. 아직 붙지 않았으면 nil.</summary>
+    /// <summary>The board this collection is on. nil if not attached yet.</summary>
     function  Board: TKanban;
 
     constructor Create(AOwner: TPersistent);
 
-    /// <summary>레인을 끝에 추가한다.</summary>
-    /// <param name="ACaption">머리글 문구.</param>
-    /// <param name="AKey">레인 식별자. 비우면 <paramref name="ACaption"/> 을 그대로 쓴다.</param>
-    /// <returns>추가된 레인.</returns>
+    /// <summary>Adds a lane at the end.</summary>
+    /// <param name="ACaption">Header text.</param>
+    /// <param name="AKey">Lane identifier. If empty, <paramref name="ACaption"/> is used as is.</param>
+    /// <returns>The added lane.</returns>
     function  Add(const ACaption: string; const AKey: string = ''): TKanbanLane; overload;
 
-    /// <summary>키로 레인 인덱스를 찾는다.</summary>
-    /// <param name="AKey">찾을 <see cref="TKanbanLane.Key"/>.</param>
-    /// <returns>인덱스. 없으면 -1.</returns>
+    /// <summary>Finds a lane index by key.</summary>
+    /// <param name="AKey"><see cref="TKanbanLane.Key"/> to find.</param>
+    /// <returns>Index. -1 if none.</returns>
     function  IndexOfKey(const AKey: string): Integer;
 
-    /// <summary>인덱스로 레인을(를) 얻는다(기본 프로퍼티).</summary>
-    /// <param name="AIndex">0 부터의 인덱스.</param>
+    /// <summary>Gets a lane by index (default property).</summary>
+    /// <param name="AIndex">0-based index.</param>
     property Items[AIndex: Integer]: TKanbanLane read GetItem write SetItem; default;
   end;
 
-  /// <summary>카드 하나를 알리는 이벤트.</summary>
+  /// <summary>Event that reports one card.</summary>
   TKanbanCardEvent = procedure(ASender: TObject; ACard: TKanbanCard) of object;
 
   /// <summary>
-  ///   카드 이동 한 건의 전모 — 어디서 어디로, 몇 번째에서 몇 번째로.
+  ///   The whole of one card move: from where to where, from which position to which.
   /// </summary>
   /// <remarks>
-  ///   주의: 인자를 하나씩 늘어놓지 않고 레코드로 묶는다 — <b>열만</b> 넘기면 같은 칸 안에서
-  ///   순서만 바뀔 때 <c>From = To</c> 라 앱이 "무언가 바뀌었다"까지만 안다.
-  ///   서버에 순서를 저장하거나 되돌리기를 만들려면 <b>이전 자리</b>가 있어야 한다.
-  ///   나중에 항목이 늘어도 이벤트 시그니처가 다시 깨지지 않는다.
+  ///   Warning: bundled as a record instead of listing arguments one by one — passing only columns, a reorder
+  ///   within the same cell has <c>From = To</c> and the app knows no more than "something changed".
+  ///   To save the order on a server or make undo, the previous position is needed.
+  ///   Adding items later does not break the event signature again.
   /// </remarks>
   TKanbanMoveInfo = record
-    /// <summary>옮기는 카드.</summary>
+    /// <summary>The card being moved.</summary>
     Card: TKanbanCard;
-    /// <summary>떠나는 열. 새로 만들어져 아직 어디에도 없었으면 nil.</summary>
+    /// <summary>The column left. nil if newly created and not anywhere yet.</summary>
     FromColumn: TKanbanColumn;
-    /// <summary>도착할 열.</summary>
+    /// <summary>The column to arrive at.</summary>
     ToColumn: TKanbanColumn;
-    /// <summary>떠나는 레인 키. 레인을 쓰지 않으면 빈 문자열.</summary>
+    /// <summary>Lane key left. Empty string if lanes are not used.</summary>
     FromLane: string;
-    /// <summary>도착할 레인 키.</summary>
+    /// <summary>Lane key to arrive at.</summary>
     ToLane: string;
-    /// <summary>떠나기 전 그 칸에서의 자리(0부터). 알 수 없으면 -1.</summary>
+    /// <summary>Position in that cell before leaving (from 0). -1 if unknown.</summary>
     FromIndex: Integer;
-    /// <summary>도착할 자리(0부터). -1 이면 맨 끝.</summary>
+    /// <summary>Position to arrive at (from 0). -1 means the very end.</summary>
     ToIndex: Integer;
 
-    /// <summary>같은 열·같은 레인 안에서 <b>순서만</b> 바뀌는 이동인지.</summary>
-    /// <returns>순서 변경이면 True.</returns>
-    /// <remarks>열이 바뀌는 것과 순서가 바뀌는 것은 앱에서 대개 다른 일이다(전자는 상태 전이,
-    ///   후자는 우선순위 조정) — 그것을 매번 손으로 비교하지 않게 여기서 답한다.</remarks>
+    /// <summary>Whether the move changes only the order within the same column and lane.</summary>
+    /// <returns>True if it is an order change.</returns>
+    /// <remarks>Changing columns and changing order are usually different things in an app (the former is a state
+    ///   transition, the latter a priority adjustment) — answered here so it is not compared by hand every time.</remarks>
     function IsReorder: Boolean;
   end;
 
-  /// <summary>카드를 옮기기 <b>직전</b>에 묻는 이벤트. 막으려면 <c>AAllow := False</c>.</summary>
+  /// <summary>Event asked just before moving a card. To block it, <c>AAllow := False</c>.</summary>
   TKanbanCardMovingEvent = procedure(ASender: TObject; const AInfo: TKanbanMoveInfo;
     var AAllow: Boolean) of object;
 
   /// <summary>
-  ///   카드를 지우거나 새로 만들기 <b>직전</b>에 묻는 이벤트. 막으려면 <c>AAllow := False</c>.
+  ///   Event asked just before deleting or creating a card. To block it, <c>AAllow := False</c>.
   /// </summary>
   TKanbanCardAllowEvent = procedure(ASender: TObject; ACard: TKanbanCard;
     var AAllow: Boolean) of object;
 
   /// <summary>
-  ///   내장 UI 의 몸짓을 앱이 <b>가로채는</b> 이벤트. <c>AHandled := True</c> 로 두면
-  ///   컨트롤은 그 뒤로 아무것도 하지 않는다.
+  ///   Event where the app intercepts a gesture of the built-in UI. With <c>AHandled := True</c> the control
+  ///   does nothing further.
   /// </summary>
   /// <remarks>
-  ///   주의: <b>끄기(스위치)와 가로채기는 다른 일이다.</b> <c>AllowCardEdit := False</c> 는
-  ///   "이 보드에서는 이름을 못 고친다"이고, <c>OnEditRequest</c> 는 "고치기는 하되
-  ///   <b>내 대화상자로</b> 고친다"이다. 스위치만 있으면 앱은 기능을 끄고 자기 UI 를 처음부터
-  ///   다시 붙여야 하는데, 그러면 키보드·포커스 같은 것까지 두 벌이 된다.
+  ///   Warning: turning off (a switch) and intercepting are different things. <c>AllowCardEdit := False</c> is
+  ///   "names cannot be edited on this board", while <c>OnEditRequest</c> is "editing happens, but
+  ///   with my dialog". With only a switch the app must turn the feature off and reattach its own UI from
+  ///   scratch, which doubles keyboard, focus and the like.
   /// </remarks>
   TKanbanRequestEvent = procedure(ASender: TObject; ACard: TKanbanCard;
     var AHandled: Boolean) of object;
 
   /// <summary>
-  ///   [+] 를 눌렀을 때 앱이 가로채는 이벤트. <c>AHandled := True</c> 면 내장 추가를 건너뛴다.
+  ///   Event the app intercepts when [+] is pressed. With <c>AHandled := True</c> the built-in add is skipped.
   /// </summary>
   TKanbanAddRequestEvent = procedure(ASender: TObject; AColumn: TKanbanColumn;
     const ALane: string; var AHandled: Boolean) of object;
 
-  /// <summary>카드 제목을 고쳐 쓴 뒤에 알리는 이벤트.</summary>
+  /// <summary>Event that reports after a card title was edited.</summary>
   TKanbanCardEditedEvent = procedure(ASender: TObject; ACard: TKanbanCard;
     const AOldCaption: string) of object;
 
-  /// <summary>카드를 옮긴 <b>뒤</b>에 알리는 이벤트. <c>ToIndex</c> 는 실제로 앉은 자리다.</summary>
+  /// <summary>Event that reports after a card was moved. <c>ToIndex</c> is where it actually landed.</summary>
   TKanbanCardMovedEvent = procedure(ASender: TObject; const AInfo: TKanbanMoveInfo) of object;
 
   /// <summary>
-  ///   열 <b>본문 배경</b>을 앱이 직접 그리고 싶을 때 쓰는 이벤트.
+  ///   Event used when the app wants to draw the column body background itself.
   /// </summary>
   /// <remarks>
-  ///   주의: <c>AHandled := True</c> 로 두면 기본 배경(틴트·구분선)을 <b>건너뛴다</b>.
-  ///   <c>ARect</c> 는 머리글 아래 열 본문 전체이며, 카드는 이 위에 그려진다.
+  ///   Warning: with <c>AHandled := True</c> the default background (tint, dividers) is skipped.
+  ///   <c>ARect</c> is the whole column body below the header, and cards are drawn over it.
   /// </remarks>
   TKanbanDrawColumnEvent = procedure(ASender: TObject; AD2D: TD2DCanvas;
     AColumn: TKanbanColumn; const ARect: TRect; var AHandled: Boolean) of object;
 
-  /// <summary>카드 오른쪽 위에 붙는 단추.</summary>
+  /// <summary>Button attached at the top right of a card.</summary>
   TKanbanCardButton = (
-    kcbEdit,           /// (…) 고치기
-    kcbDelete          /// (×) 지우기
+    kcbEdit,           /// (…) edit
+    kcbDelete          /// (×) delete
   );
-  /// <summary>카드에 그릴 단추의 조합. 빈 집합이면 아무 단추도 그리지 않는다.</summary>
+  /// <summary>Combination of buttons to draw on cards. An empty set draws no button.</summary>
   TKanbanCardButtons = set of TKanbanCardButton;
 
-  /// <summary>카드 단추를 언제 그릴지.</summary>
+  /// <summary>When to draw card buttons.</summary>
   TKanbanCardButtonStyle = (
-    kbsNone,           /// 그리지 않는다
-    kbsHover,          /// 마우스를 올린 카드에만 (기본)
-    kbsSelected,       /// 고른 카드에만
-    kbsAll             /// 모든 카드에 항상
+    kbsNone,           /// not drawn
+    kbsHover,          /// only on the hovered card (default)
+    kbsSelected,       /// only on the selected card
+    kbsAll             /// always on all cards
   );
 
-  /// <summary>카드가 지금 어떤 상태로 그려지는지.</summary>
+  /// <summary>What state a card is drawn in now.</summary>
   TKanbanCardState = (
     kcsSelected,
-    kcsHovered,        { 마우스가 올라와 있다 }
-    kcsDragged,        { 끌고 있는 카드의 <b>원래 자리</b>(흐리게 남는 쪽) }
-    kcsFloating,       { 커서에 붙어 떠 있는 실물 }
-    kcsFlying          { 놓은 뒤 목표 자리로 날아가는 중 }
+    kcsHovered,        { the mouse is over it }
+    kcsDragged,        { the original place of the card being dragged (the side left faded) }
+    kcsFloating,       { the real thing floating attached to the cursor }
+    kcsFlying          { flying to the target place after drop }
   );
-  /// <summary>카드 상태의 조합. 한 카드가 여러 상태를 동시에 가질 수 있다(예: 고른 채 끌기).</summary>
+  /// <summary>Combination of card states. One card can have several states at once (e.g. dragging while selected).</summary>
   TKanbanCardStates = set of TKanbanCardState;
 
   /// <summary>
-  ///   카드를 앱이 <b>직접 그리는</b> 이벤트(OwnerDraw). <c>AHandled := True</c> 면 기본 그리기를
-  ///   건너뛴다.
+  ///   Event where the app draws a card itself (OwnerDraw). With <c>AHandled := True</c> default drawing is
+  ///   skipped.
   /// </summary>
   /// <remarks>
-  ///   주의: 제자리 카드·뜬 카드·날아가는 카드가 <b>모두 이 훅을 지난다</b> — 상태는
-  ///   <c>AState</c> 로 구분한다. 세 경우를 따로 그리게 두면 한 곳만 고쳐지는 날이 온다.
-  ///   주의: 그림자·배경까지 전부 앱 몫이 된다. 모양만 조금 바꿀 거면
-  ///   <see cref="TKanbanCard.Html"/> 나 <see cref="TKanban.CardTemplate"/> 이 더 싸다.
+  ///   Warning: cards in place, floating and flying all go through this hook — the state is told apart by
+  ///   <c>AState</c>. Drawing the three cases separately leads to only one getting fixed some day.
+  ///   Warning: shadow and background all become the app's job. To change the look only a little,
+  ///   <see cref="TKanbanCard.Html"/> or <see cref="TKanban.CardTemplate"/> is cheaper.
   /// </remarks>
   TKanbanDrawCardEvent = procedure(ASender: TObject; AD2D: TD2DCanvas;
     ACard: TKanbanCard; const ARect: TRect; AState: TKanbanCardStates;
     var AHandled: Boolean) of object;
 
-  /// <summary>카드에 그릴 HTML 을 앱이 만들어 주는 이벤트.</summary>
+  /// <summary>Event where the app makes the HTML to draw on a card.</summary>
   TKanbanGetHtmlEvent = procedure(ASender: TObject; ACard: TKanbanCard;
     var AHtml: string) of object;
 
-  /// <summary><see cref="TKanbanGetHtmlEvent"/> 와 같은 인자의 익명 메서드 — <see cref="MapEvent"/> 로 건다.</summary>
+  /// <summary>Anonymous method with the same arguments as <see cref="TKanbanGetHtmlEvent"/>: hook it with <see cref="MapEvent"/>.</summary>
   TKanbanGetHtmlProc = reference to procedure(ASender: TObject; ACard: TKanbanCard;
     var AHtml: string);
 
   /// <summary>
-  ///   칸반(워크플로) 보드. 열은 단계, 카드는 일감이며, 카드를 끌어 다른 열·레인으로 옮긴다.
+  ///   Kanban (workflow) board. Columns are stages, cards are work items, and cards are dragged to other columns and
+  ///   lanes.
   /// </summary>
   /// <remarks>
-  ///   <para>가장 단순한 쓰임은 열 셋과 카드 몇 장이다.
+  ///   <para>The simplest use is three columns and a few cards.
   ///   <code>
   ///   Kanban.Columns.Add('할 일');
-  ///   Kanban.Columns.Add('진행 중', 'doing', 2);   // WIP 한계 2
+  ///   Kanban.Columns.Add('진행 중', 'doing', 2);   // WIP limit 2
   ///   Kanban.Columns.Add('완료');
   ///   Kanban.Columns[0].Cards.Add('로그인 화면', '이서연');
   ///   </code></para>
   ///
-  ///   <para>가로 그룹이 필요하면 <c>Lanes</c> 를 채우고 카드의 <c>Lane</c> 에 그 키를 적는다.
-  ///   주의: <b>레인을 비워 두면 레인 머리글도 그리지 않는다</b> — 평범한 보드로 동작한다.</para>
+  ///   <para>If horizontal groups are needed, fill <c>Lanes</c> and write its key in the card's <c>Lane</c>.
+  ///   Warning: leaving lanes empty draws no lane header either — it works as an ordinary board.</para>
   /// </remarks>
   [ComponentPlatforms(pfidWindows)]
   TKanban = class(TScrollControl, IPrintable, IAccessibleControl)
@@ -556,12 +558,12 @@ type
     FShowAddButton: Boolean;
     FShowCardCount: Boolean;
 
-    { 인라인 제목 편집 — 트리뷰의 노드 편집과 같은 장치(TEdit 하나를 재사용). }
+    { Inline title editing: the same device as node editing in a tree view (reuses one TEdit). }
     FCardEditor: TEdit;
     FEditCard: TKanbanCard;
 
-    { 드래그 상태 — 누른 카드와 놓일 자리. }
-    FSuppressCardRemoving: Integer;   // 0 보다 크면 카드가 빠져도 「지워졌다」로 치지 않는다(열 사이 이동 등)
+    { Drag state: the pressed card and the drop position. }
+    FSuppressCardRemoving: Integer;   // if greater than 0, a card leaving is not treated as "deleted" (moving between columns etc.)
     FDragCard: TKanbanCard;
     FDragging: Boolean;
     FDragStartX: Integer;
@@ -570,21 +572,21 @@ type
     FDropIndex: Integer;
     FDropLane: Integer;
 
-    { 끌고 있는 카드의 <b>실물</b>. 커서에 1:1 로 붙는다 — 여기에는 이징을 넣지 않는다. }
-    FDragGrabX: Integer;      // 카드 안에서 집은 지점(카드 좌표) — 커서에 붙는 기준
+    { The real thing of the card being dragged. Stuck 1:1 to the cursor: no easing here. }
+    FDragGrabX: Integer;      // point grabbed within the card (card coordinates): the reference for sticking to the cursor
     FDragGrabY: Integer;
-    FDragOrigin: TRect;       // 집었을 때의 자리 — 크기를 얻는 용도(위치는 매번 다시 잰다)
-    FDragRect: TRect;         // 지금 떠 있는 자리
-    FDragScale: Single;       // 집을 때 살짝 커지는 배율(1.0 ~ 1.04)
+    FDragOrigin: TRect;       // place when grabbed: used to get the size (the position is measured anew each time)
+    FDragRect: TRect;         // place where it floats now
+    FDragScale: Single;       // scale by which it grows slightly on pickup (1.0 to 1.04)
 
-    { 놓은 뒤 날아가는 카드 — 안착과 되돌아가기가 같은 장치를 쓴다. }
+    { Card flying after drop: settling and returning use the same device. }
     FFlyActive: Boolean;
     FFlyCard: TKanbanCard;
     FFlyFrom: TRect;
     FFlyRect: TRect;
     FFlyTo: TRect;
 
-    { 배치 결과 — Layout 이 채우고 Paint·히트테스트가 읽는다(픽셀). }
+    { Layout result: filled by Layout and read by Paint and hit testing (pixels). }
     FLaneTop: TArray<Integer>;
     FLaneHeight: TArray<Integer>;
 
@@ -614,7 +616,7 @@ type
     procedure SetCardStyle(AValue: TKanbanCardStyle);
     procedure SetCardTemplate(const AValue: string);
     procedure StyleChanged(ASender: TObject);
-    { 카드에 실제로 그릴 HTML — Html → CardTemplate(치환) → 빈 문자열 순으로 고른다. }
+    { The HTML actually drawn on a card: chosen in order Html → CardTemplate (substituted) → empty string. }
     function  CardHtmlOf(ACard: TKanbanCard): string;
     procedure SetColumnGap(AValue: Integer);
     procedure SetColumns(AValue: TKanbanColumns);
@@ -630,7 +632,7 @@ type
     function  IsLanesStored: Boolean;
   protected
     function  ArrowKeysMoveSelection: Boolean; override;
-    { 레인별 높이·y 를 다시 잰다. 레인이 없으면 레인 하나짜리로 취급한다. }
+    { Re-measures height and y per lane. With no lanes it is treated as one lane. }
     procedure Layout;
     function  LaneCount: Integer;
     function  LaneOfCard(ACard: TKanbanCard): Integer;
@@ -638,34 +640,34 @@ type
     function  ColumnLeft(AIndex: Integer): Integer;
     function  ColumnWidthOf(AIndex: Integer): Integer;
     function  CardRectOf(AColumnIndex, ALane, ASlot: Integer): TRect;
-    { 같은 칸을 <b>클라이언트 좌표</b>로. 스크롤·머리글 보정이 한 곳에만 있게 한다. }
+    { The same cell in client coordinates. So scroll and header correction are in one place only. }
     function  CardClientRect(AColumnIndex, ALane, ASlot: Integer): TRect;
-    { 주의: 내용 ↔ 클라이언트 변환의 <b>유일한 원천</b>. 그리는 쪽과 맞히는 쪽이 각자 식을
-      쓰면 부호 하나가 어긋나도 컴파일은 통과하고 <b>일부 카드만 잡히는</b> 상태가 된다
-      (머리글 높이의 부호가 반대면 정확히 카드 한 칸씩 밀려 잡힌다). }
+    { Warning: the only source of content ↔ client conversion. If the drawing side and hit side each wrote their own
+      formula, one wrong sign would compile and leave only some cards hittable
+      (with the header height sign reversed, hits shift by exactly one card). }
     function  ContentOffset: TPoint;
     function  ContentToClient(const ARect: TRect): TRect;
     function  ClientToContent(AX, AY: Integer): TPoint;
     function  SlotOfCard(ACard: TKanbanCard; out AColumnIndex, ALane, ASlot: Integer): Boolean;
-    { 카드 한 장을 그린다 — 제자리·뜬 카드·날아가는 카드가 <b>같은 렌더</b>를 쓴다. }
+    { Draws one card: in-place, floating and flying cards use the same render. }
     procedure DrawCard(ACard: TKanbanCard; const ARect: TRect; AState: TKanbanCardStates;
       AAlpha: Single; AShadow: Boolean);
-    { 놓은 카드를 목표 자리로 날려 보낸다(거부됐으면 제자리로). }
+    { Flies the dropped card to the target place (back to its place if refused). }
     procedure FlyTo(ACard: TKanbanCard; const AFrom, ATo: TRect);
     function  BoardLeft: Integer;
-    { 주의: <b>두 가지 물음을 <c>AForDrop</c> 으로 가른다</b> — "어느 카드 위인가"(선택)와
-      "어느 자리에 끼울까"(드롭)는 경계가 다르다. 드롭은 카드 <b>가운데</b>가 경계이고,
-      선택은 카드 <b>몸통</b> 안이어야 한다. 하나로 두면 드롭 경계에 맞추는 순간 선택이
-      깨져 <b>카드 아래쪽 절반을 누르면 안 잡힌다</b>. }
+    { Warning: two questions are told apart by <c>AForDrop</c>: "over which card" (selection) and
+      "where to insert" (drop) have different boundaries. The drop boundary is the card middle, while
+      selection must be inside the card body. Kept as one, matching the drop boundary breaks selection and
+      pressing the lower half of a card does not pick it. }
     procedure HitTestCell(AX, AY: Integer; out AColumn, ALane, ASlot: Integer;
       AForDrop: Boolean = False);
-    { 열 머리글의 [+] 단추 자리. 안 그리는 상태면 빈 사각형. }
+    { Place of the [+] button in the column header. Empty rectangle when not drawn. }
     function  AddButtonRect(AColumnIndex: Integer): TRect;
     function  AddButtonAt(AX, AY: Integer): Integer;
-    { 카드 오른쪽 위 단추 자리(클라이언트 좌표). 오른쪽부터 ×, … 순으로 놓인다. }
+    { Place of the top right card buttons (client coordinates). Placed from the right in the order ×, …. }
     function  CardButtonRect(const ACardRect: TRect; AButton: TKanbanCardButton): TRect;
     function  ShouldShowButtons(ACard: TKanbanCard): Boolean;
-    { 그 자리에 단추가 있으면 True 와 종류를 돌려준다. }
+    { Returns True and the kind if there is a button at that place. }
     function  CardButtonAt(AX, AY: Integer; ACard: TKanbanCard;
       out AButton: TKanbanCardButton): Boolean;
     procedure UpdateHover(AX, AY: Integer);
@@ -676,26 +678,26 @@ type
     function  DoCardMoving(const AInfo: TKanbanMoveInfo): Boolean; virtual;
     procedure DblClick; override;
     procedure KeyDown(var AKey: Word; AShift: TShiftState); override;
-    /// <summary>화살표 키를 받으려면 대화상자 키 처리에서 가져와야 합니다.</summary>
+    /// <summary>To receive arrow keys they must be taken from dialog key handling.</summary>
     procedure WMGetDlgCode(var AMsg: TWMGetDlgCode); message WM_GETDLGCODE;
     /// <summary>
-    ///   선택을 <c>ADeltaCol</c>·<c>ADeltaRow</c> 만큼 옮깁니다(열/카드 순서 기준).
+    ///   Moves the selection by <c>ADeltaCol</c> and <c>ADeltaRow</c> (in column/card order).
     /// </summary>
     /// <remarks>
-    ///   주의: <b>카드 사이를 키보드로 옮기는 길이다.</b> 이것이 없으면 F2·Delete 는 마우스로
-    ///   카드를 고른 뒤에만 쓸 수 있다.
-    ///   <para>접힌 열은 건너뛴다 — 화면에 카드가 없는 열에 선택을 놓으면 어디로 갔는지
-    ///   알 수 없다.</para>
+    ///   Warning: this is the path to move between cards by keyboard. Without it F2 and Delete can only be used
+    ///   after picking a card with the mouse.
+    ///   <para>Collapsed columns are skipped — placing the selection on a column with no card on screen leaves you
+    ///   unable to tell where it went.</para>
     /// </remarks>
-    /// <param name="ADeltaCol">-1 왼쪽 열, +1 오른쪽 열, 0 유지.</param>
-    /// <param name="ADeltaRow">-1 위 카드, +1 아래 카드, 0 유지.</param>
+    /// <param name="ADeltaCol">-1 left column, +1 right column, 0 stay.</param>
+    /// <param name="ADeltaRow">-1 card above, +1 card below, 0 stay.</param>
     procedure MoveCardSelection(ADeltaCol, ADeltaRow: Integer);
-    /// <summary>카드를 선택 상태로 만들고 다시 그립니다(이벤트도 발생시킵니다).</summary>
+    /// <summary>Selects a card and repaints (raising the event too).</summary>
     /// <remarks>
-    ///   주의: 마우스 클릭 경로와 키보드 경로가 <b>같은 일</b>을 하도록 한 곳에 모은다 —
-    ///   <c>FSelected</c> 를 직접 대입하지 않는다.
+    ///   Warning: gathered in one place so the mouse click and keyboard paths do the same thing —
+    ///   <c>FSelected</c> is not assigned directly.
     /// </remarks>
-    /// <param name="ACard">선택할 카드. <c>nil</c> 이면 선택을 지웁니다.</param>
+    /// <param name="ACard">Card to select. <c>nil</c> clears the selection.</param>
     procedure SetSelectedCard(ACard: TKanbanCard);
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
     procedure MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
@@ -704,36 +706,36 @@ type
     procedure CancelPointerTracking; override;
     procedure Resize; override;
 
-    /// <summary>UIA 요소 Id 를 열·레인·슬롯으로 되푼다.</summary>
+    /// <summary>Decodes a UIA element Id into column, lane and slot.</summary>
     /// <remarks>
-    ///   주의: <b>Id 를 만드는 규칙과 되푸는 규칙이 한 유닛 안에 마주 보고 있어야 한다.</b>
-    ///   칸반의 Id 는 <c>(열+1)*1000000 + (레인+1)*10000 + (슬롯+1)</c> 로 짜여 있다 —
-    ///   목록 인덱스를 그대로 Id 로 쓰는 다른 컨트롤과 달리 <b>세 계층이 한 번호 공간</b>에
-    ///   들어가야 하기 때문이다. 상한은 열 2147 · 레인 99 · 셀당 카드 9999 이며, 넘어서는
-    ///   보드는 실제로 쓰이지 않는다(넘으면 조회가 <c>False</c> 를 돌려 조용히 무시된다).
+    ///   Warning: the rule making Ids and the rule decoding them must face each other within one unit.
+    ///   A kanban Id is built as <c>(column+1)*1000000 + (lane+1)*10000 + (slot+1)</c> — unlike controls that use the
+    ///   list index as the Id, three levels must fit in one number space. The limits are 2147 columns, 99 lanes
+    ///   and 9999 cards per cell, and boards beyond them are not actually used (beyond them the lookup returns
+    ///   <c>False</c> and is silently ignored).
     /// </remarks>
-    /// <param name="AId">되풀 Id.</param>
-    /// <param name="AColumn">열 인덱스.</param>
-    /// <param name="ALane">레인 인덱스. 열 요소면 -1.</param>
-    /// <param name="ASlot">셀 안 슬롯. 열·레인 요소면 -1.</param>
-    /// <returns>범위 안의 유효한 Id 면 True.</returns>
+    /// <param name="AId">Id to decode.</param>
+    /// <param name="AColumn">Column index.</param>
+    /// <param name="ALane">Lane index. -1 for a column element.</param>
+    /// <param name="ASlot">Slot within the cell. -1 for a column or lane element.</param>
+    /// <returns>True if it is a valid Id within range.</returns>
     function  DecodeUIAId(AId: Integer; out AColumn, ALane, ASlot: Integer): Boolean; virtual;
 
-    /// <summary>스크린 리더가 읽을 카드 이름을 고릅니다(제목 → 본문 첫 줄 → 키).</summary>
+    /// <summary>Picks the card name a screen reader reads (title → first line of the body → key).</summary>
     /// <remarks>
-    ///   주의: 이름이 비면 스크린 리더는 <b>"목록 항목"</b> 이라고만 읽어 카드를 서로 구분할 수
-    ///   없다. 제목이 없는 카드(본문만 쓰는 보드)가 드물지 않으므로 폴백을 둔다.
+    ///   Warning: with an empty name a screen reader reads only "list item" and cards cannot be told apart.
+    ///   Cards without a title (boards using only bodies) are not rare, so there is a fallback.
     /// </remarks>
-    /// <param name="ACard">이름을 물을 카드.</param>
-    /// <returns>읽어 줄 이름. 셋 다 비었으면 빈 문자열.</returns>
+    /// <param name="ACard">Card to ask the name of.</param>
+    /// <returns>Name to read. Empty string if all three are empty.</returns>
     function  UIACardName(ACard: TKanbanCard): string; virtual;
 
-    /// <summary>UIA 요소 Id 가 가리키는 카드를 돌려줍니다.</summary>
-    /// <param name="AId">카드 요소의 Id. 열·레인 Id 면 <c>nil</c>.</param>
-    /// <returns>해당 카드. 없으면 <c>nil</c>.</returns>
+    /// <summary>Returns the card a UIA element Id points to.</summary>
+    /// <param name="AId">Id of a card element. <c>nil</c> for a column or lane Id.</param>
+    /// <returns>That card. <c>nil</c> if none.</returns>
     function  UIACardOf(AId: Integer): TKanbanCard; virtual;
 
-    // IAccessibleControl — 열(urGroup) → 레인(urGroup) → 카드(urListItem) 3계층.
+    // IAccessibleControl: three levels, column (urGroup) → lane (urGroup) → card (urListItem).
     function  UIARole: TUIARole; virtual;
     function  UIAName: string; virtual;
     function  UIAValue: string; virtual;
@@ -759,252 +761,252 @@ type
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
-    /// <summary>고치던 카드의 제목을 확정한다(명령이 돌기 전). <see cref="Vcl.Base.Controls.TControl.FinishEdit"/> 참조.</summary>
+    /// <summary>Commits the title of the card being edited (before a command runs). See <see cref="Vcl.Base.Controls.TControl.FinishEdit"/>.</summary>
     function  FinishEdit: Boolean; override;
 
-    /// <summary>카드가 컬렉션에서 빠지기 직전에 컬렉션이 부른다(내부용).</summary>
-    /// <param name="ACard">빠질 카드. 아직 살아 있다.</param>
+    /// <summary>Called by the collection just before a card leaves it (internal).</summary>
+    /// <param name="ACard">Card about to leave. Still alive.</param>
     procedure CardRemoving(ACard: TKanbanCard);
 
     /// <summary>
-    ///   배치를 다시 재고 화면을 갱신한다. 컬렉션이 바뀌면 <b>자동으로</b> 불린다.
+    ///   Re-measures the layout and updates the screen. Called automatically when a collection changes.
     /// </summary>
-    /// <remarks>카드의 값을 컬렉션 밖에서(예: 직접 필드를 만져) 바꿨을 때만 손으로 부른다.</remarks>
+    /// <remarks>Call it by hand only when a card value was changed outside the collection (e.g. touching a field directly).</remarks>
     procedure BoardChanged;
 
-    /// <summary>열과 카드를 모두 지운다.</summary>
+    /// <summary>Deletes all columns and cards.</summary>
     procedure Clear;
 
     /// <summary>
-    ///   열에 카드를 새로 만든다. <see cref="OnCardAdding"/> 이 막으면 만들지 않는다.
+    ///   Creates a new card in a column. Not created if <see cref="OnCardAdding"/> blocks it.
     /// </summary>
-    /// <param name="AColumn">담을 열.</param>
-    /// <param name="ACaption">제목.</param>
-    /// <param name="ALane">놓을 레인 키(선택).</param>
-    /// <returns>만들어진 카드. 막혔으면 nil.</returns>
-    /// <remarks>주의: <see cref="OnCardAdding"/> 은 <b>아직 컬렉션에 없는</b> 카드를 넘긴다 —
-    ///   제목만 보고 판단할 수 있게 하기 위함이며, 막으면 그 자리에서 버린다.</remarks>
+    /// <param name="AColumn">Column to hold it.</param>
+    /// <param name="ACaption">Title.</param>
+    /// <param name="ALane">Lane key to place it in (optional).</param>
+    /// <returns>The created card. nil if blocked.</returns>
+    /// <remarks>Warning: <see cref="OnCardAdding"/> passes a card not yet in the collection —
+    ///   so it can be judged by title alone, and if blocked it is discarded right there.</remarks>
     function  AddCard(AColumn: TKanbanColumn; const ACaption: string;
       const ALane: string = ''): TKanbanCard;
 
     /// <summary>
-    ///   카드를 지운다. <see cref="OnCardDeleting"/> 이 막으면 지우지 않는다.
+    ///   Deletes a card. Not deleted if <see cref="OnCardDeleting"/> blocks it.
     /// </summary>
-    /// <param name="ACard">지울 카드.</param>
-    /// <returns>실제로 지웠으면 True.</returns>
+    /// <param name="ACard">Card to delete.</param>
+    /// <returns>True if actually deleted.</returns>
     function  DeleteCard(ACard: TKanbanCard): Boolean;
 
     /// <summary>
-    ///   카드 제목을 그 자리에서 고쳐 쓰게 한다(인라인 편집기를 띄운다).
+    ///   Lets the card title be edited in place (shows the inline editor).
     /// </summary>
-    /// <param name="ACard">고칠 카드.</param>
-    /// <remarks>주의: <see cref="AllowCardEdit"/> 가 꺼져 있으면 아무 일도 하지 않는다.
-    ///   본문·색·기한처럼 제목 밖의 값은 <see cref="OnCardDblClick"/> 에서 앱이 대화상자를
-    ///   띄워 다루는 자리다 — 보드가 모든 필드를 알 수는 없다.</remarks>
+    /// <param name="ACard">Card to edit.</param>
+    /// <remarks>Warning: does nothing if <see cref="AllowCardEdit"/> is off.
+    ///   Values other than the title, such as body, color and due date, are where the app shows a dialog in
+    ///   <see cref="OnCardDblClick"/> — the board cannot know all fields.</remarks>
     procedure BeginCardEdit(ACard: TKanbanCard);
 
-    /// <summary>인라인 편집을 끝낸다.</summary>
-    /// <param name="AAccept">True 면 고친 제목을 적용한다.</param>
+    /// <summary>Ends inline editing.</summary>
+    /// <param name="AAccept">If True, applies the edited title.</param>
     procedure EndCardEdit(AAccept: Boolean);
 
     /// <summary>
-    ///   보드 전체에서 <see cref="TKanbanCard.Key"/> 로 카드를 찾는다.
+    ///   Finds a card across the whole board by <see cref="TKanbanCard.Key"/>.
     /// </summary>
-    /// <param name="AKey">찾을 키. 빈 문자열이면 nil 을 돌려준다.</param>
-    /// <returns>찾은 카드. 없으면 nil.</returns>
+    /// <param name="AKey">Key to find. An empty string returns nil.</param>
+    /// <returns>Card found. nil if none.</returns>
     /// <remarks>
-    ///   주의: <b>키의 고유성은 강제하지 않는다</b> — 데이터를 채워 넣는 중간에는 잠깐 겹칠 수
-    ///   있고, 그때마다 예외를 내면 로딩이 통째로 막힌다. 겹치면 <b>처음 찾은 것</b>을 돌려주므로
-    ///   고유하게 유지하는 것은 앱의 몫이다.
-    ///   주의: 제목(<c>Caption</c>)으로 찾지 말 것 — 사용자가 고치고 번역도 된다.
+    ///   Warning: key uniqueness is not enforced — keys may overlap briefly while data is being filled, and
+    ///   raising each time would block loading entirely. When they overlap, the first found is returned, so
+    ///   keeping them unique is the app's job.
+    ///   Warning: do not search by title (<c>Caption</c>) — users edit it and it gets translated.
     /// </remarks>
     function  FindCard(const AKey: string): TKanbanCard;
 
-    /// <summary>그 자리의 카드를 돌려준다.</summary>
-    /// <param name="AX">클라이언트 좌표 X.</param>
-    /// <param name="AY">클라이언트 좌표 Y.</param>
-    /// <returns>카드. 빈자리면 nil.</returns>
+    /// <summary>Returns the card at that place.</summary>
+    /// <param name="AX">Client X coordinate.</param>
+    /// <param name="AY">Client Y coordinate.</param>
+    /// <returns>Card. nil for an empty spot.</returns>
     function  CardAt(AX, AY: Integer): TKanbanCard;
 
     /// <summary>
-    ///   카드를 다른 열·레인·자리로 옮긴다. 사용자가 끌어 옮긴 것과 <b>같은 경로</b>를 지난다.
+    ///   Moves a card to another column, lane and position. Goes through the same path as a user drag.
     /// </summary>
-    /// <param name="ACard">옮길 카드.</param>
-    /// <param name="AToColumn">옮겨 갈 열.</param>
-    /// <param name="AToLane">옮겨 갈 레인 키. 레인을 쓰지 않으면 빈 문자열.</param>
-    /// <param name="AIndex">그 칸 안에서의 자리(0 부터). -1 이면 끝.</param>
-    /// <returns>실제로 옮겼으면 True. <see cref="OnCardMoving"/> 이 막았으면 False.</returns>
-    /// <remarks>주의: <b>코드로 옮겨도 <c>OnCardMoving</c>·<c>OnCardMoved</c> 가 발생한다</b> —
-    ///   규칙 검사가 사용자 조작에서만 돌면 코드 경로로 규칙을 우회하게 된다.</remarks>
+    /// <param name="ACard">Card to move.</param>
+    /// <param name="AToColumn">Column to move to.</param>
+    /// <param name="AToLane">Lane key to move to. Empty string if lanes are not used.</param>
+    /// <param name="AIndex">Position within that cell (from 0). -1 means the end.</param>
+    /// <returns>True if actually moved. False if <see cref="OnCardMoving"/> blocked it.</returns>
+    /// <remarks>Warning: moving by code also raises <c>OnCardMoving</c> and <c>OnCardMoved</c> —
+    ///   if rule checks ran only on user actions, the code path would bypass the rules.</remarks>
     function  MoveCard(ACard: TKanbanCard; AToColumn: TKanbanColumn;
       const AToLane: string = ''; AIndex: Integer = -1): Boolean;
 
-    { IPrintable — 열을 가로로 나눠 찍는다. }
+    { IPrintable: prints the columns split horizontally. }
     /// <summary>
-    ///   주어진 지면에 맞춰 인쇄 배치를 계산하고 총 페이지 수를 돌려줍니다(<c>IPrintable</c>).
+    ///   Computes the print layout for the given page and returns the total page count (<c>IPrintable</c>).
     /// </summary>
-    /// <param name="APage">지면 정보.</param>
-    /// <returns>총 페이지 수. 열이 없으면 0.</returns>
-    /// <remarks>주의: 보드는 <b>가로로만</b> 나눕니다. 세로로도 자르면 한 카드가 두 장에 걸쳐
-    ///   반씩 나오는데, 목록과 달리 카드는 반쪽이 읽히지 않습니다.</remarks>
+    /// <param name="APage">Page information.</param>
+    /// <returns>Total pages. 0 if there are no columns.</returns>
+    /// <remarks>Warning: the board is split horizontally only. Cutting vertically too would print one card half
+    ///   on each of two sheets, and unlike a list, half a card cannot be read.</remarks>
     function  PreparePrint(const APage: TPrintPageInfo): Integer;
-    /// <summary>계산된 배치로 한 페이지를 캔버스에 그립니다(<c>IPrintable</c>).</summary>
-    /// <param name="ACanvas">그릴 캔버스.</param>
-    /// <param name="APage">그릴 페이지 정보.</param>
+    /// <summary>Draws one page onto the canvas with the calculated layout (<c>IPrintable</c>).</summary>
+    /// <param name="ACanvas">Canvas to draw on.</param>
+    /// <param name="APage">Page information to draw.</param>
     procedure PrintPage(ACanvas: TCanvasBase; const APage: TPrintPageInfo);
 
-    /// <summary>지금 고른 카드(없으면 nil).</summary>
+    /// <summary>The card selected now (nil if none).</summary>
     property SelectedCard: TKanbanCard read FSelected;
   published
-    /// <summary>Delete 키로 고른 카드를 지울 수 있는지. 기본 True.</summary>
-    /// <remarks>지우기 전에 <see cref="OnCardDeleting"/> 으로 묻는다 — 되돌릴 수 없는 동작이라
-    ///   확인이 필요하면 앱이 그 자리에서 물어보면 된다.</remarks>
+    /// <summary>Whether the selected card can be deleted with the Delete key. Default True.</summary>
+    /// <remarks>Asked with <see cref="OnCardDeleting"/> before deleting — it cannot be undone, so if confirmation is
+    ///   needed the app can ask there.</remarks>
     property AllowCardDelete: Boolean read FAllowCardDelete write FAllowCardDelete default True;
-    /// <summary>F2·더블클릭으로 카드 제목을 그 자리에서 고칠 수 있는지. 기본 True.</summary>
+    /// <summary>Whether card titles can be edited in place with F2 or double-click. Default True.</summary>
     property AllowCardEdit: Boolean read FAllowCardEdit write FAllowCardEdit default True;
-    /// <summary>카드를 끌어 옮길 수 있는지. 기본 True.</summary>
+    /// <summary>Whether cards can be dragged. Default True.</summary>
     property AllowDrag: Boolean read FAllowDrag write SetAllowDrag default True;
     /// <summary>
-    ///   카드 오른쪽 위에 그릴 단추. 기본은 <b>고치기(…)와 지우기(×) 둘 다</b>.
+    ///   Buttons drawn at the top right of cards. The default is both edit (…) and delete (×).
     /// </summary>
-    /// <remarks>단추를 눌러도 <b>다른 경로와 같은 길</b>을 지난다 —
-    ///   ×는 <see cref="OnDeleteRequest"/> → <see cref="AllowCardDelete"/> →
-    ///   <see cref="OnCardDeleting"/>, …는 <see cref="OnEditRequest"/> →
-    ///   <see cref="AllowCardEdit"/>. 새 경로를 만들면 규칙이 두 벌이 된다.</remarks>
+    /// <remarks>Pressing a button goes through the same path as the other routes —
+    ///   × is <see cref="OnDeleteRequest"/> → <see cref="AllowCardDelete"/> →
+    ///   <see cref="OnCardDeleting"/>, … is <see cref="OnEditRequest"/> →
+    ///   <see cref="AllowCardEdit"/>. A new path would double the rules.</remarks>
     property CardButtons: TKanbanCardButtons read FCardButtons write SetCardButtons
       default [kcbEdit, kcbDelete];
     /// <summary>
-    ///   카드 단추를 언제 그릴지. 기본 <c>kbsHover</c>.
+    ///   When to draw card buttons. Default <c>kbsHover</c>.
     /// </summary>
     /// <remarks>
-    ///   주의: 기본을 <c>kbsAll</c> 로 두지 않은 이유 — 카드가 빽빽한 보드에서 <b>항상 보이는 ×는
-    ///   오폭을 부른다</b>. 지우기는 되돌릴 수 없으므로 그 카드로 손이 간 순간에만 나타나는 편이
-    ///   안전하다(페이지컨트롤 탭의 닫기 단추와 같은 규칙이다).
+    ///   Warning: why the default is not <c>kbsAll</c>: on a board packed with cards, an always-visible × invites
+    ///   mishits. Deletion cannot be undone, so it is safer to show it only when the hand reaches for that card
+    ///   (the same rule as the close button on page control tabs).
     /// </remarks>
     property CardButtonStyle: TKanbanCardButtonStyle read FCardButtonStyle
       write SetCardButtonStyle default kbsHover;
-    /// <summary>카드 사이 간격(96DPI 논리값). 기본 6.</summary>
+    /// <summary>Spacing between cards (96 DPI logical). Default 6.</summary>
     property CardGap: Integer read FCardGap write SetCardGap default 6;
     /// <summary>
-    ///   카드의 모양 — 테두리·모서리·그림자·여백.
+    ///   Card appearance: border, corners, shadow, padding.
     /// </summary>
-    /// <remarks>카드별로 <b>색</b>만 다르게 하려면 <see cref="TKanbanCard.Color"/> 를 쓴다.
-    ///   여기서 안 되는 모양은 <see cref="OnDrawCard"/> 로 직접 그린다.</remarks>
+    /// <remarks>To vary only the color per card use <see cref="TKanbanCard.Color"/>.
+    ///   Looks not possible here are drawn yourself with <see cref="OnDrawCard"/>.</remarks>
     property CardStyle: TKanbanCardStyle read FCardStyle write SetCardStyle;
-    /// <summary>카드 높이(96DPI 논리값). 기본 56.</summary>
-    /// <remarks>주의: 높이는 <b>고정</b>이다. HTML 이 길면 카드 안에서 잘린다 — 내용에 따라
-    ///   높이를 달리하면 자리 계산(슬롯)이 통째로 달라지므로 별도 작업으로 둔다.</remarks>
+    /// <summary>Card height (96 DPI logical). Default 56.</summary>
+    /// <remarks>Warning: the height is fixed. Long HTML is clipped inside the card — varying height by content
+    ///   would change the whole slot calculation, so it is left as separate work.</remarks>
     property CardHeight: Integer read FCardHeight write SetCardHeight default 56;
     /// <summary>
-    ///   모든 카드에 공통으로 쓰는 HTML 틀. 카드마다 <c>{caption}</c>·<c>{text}</c>·
-    ///   <c>{lane}</c>·<c>{key}</c> 가 그 카드의 값으로 바뀐다.
+    ///   HTML template common to all cards. For each card <c>{caption}</c>, <c>{text}</c>,
+    ///   <c>{lane}</c> and <c>{key}</c> are replaced with that card's values.
     /// </summary>
     /// <remarks>
     ///   <code>
     ///   Kanban.CardTemplate :=
     ///     '&lt;b&gt;{caption}&lt;/b&gt;&lt;br&gt;&lt;span style="color:#64748b"&gt;{text}&lt;/span&gt;';
     ///   </code>
-    ///   주의: 카드마다 <b>구조</b>가 다르면 틀 하나로는 안 된다 — 그때는
-    ///   <see cref="TKanbanCard.Html"/> 을 카드별로 주거나 <see cref="OnGetCardHtml"/> 을 쓴다.
-    ///   주의: 치환은 단순 문자열 바꾸기다. 값에 <c>&lt;</c> 가 들어 있으면 태그로 읽히므로
-    ///   위험한 값은 앱이 미리 이스케이프한다.
+    ///   Warning: if the structure differs per card, one template is not enough — then give
+    ///   <see cref="TKanbanCard.Html"/> per card or use <see cref="OnGetCardHtml"/>.
+    ///   Warning: substitution is plain string replacement. A <c>&lt;</c> in a value reads as a tag, so the app escapes
+    ///   risky values in advance.
     /// </remarks>
     property CardTemplate: string read FCardTemplate write SetCardTemplate;
-    /// <summary>열 사이 간격(96DPI 논리값). 기본 8.</summary>
+    /// <summary>Spacing between columns (96 DPI logical). Default 8.</summary>
     property ColumnGap: Integer read FColumnGap write SetColumnGap default 8;
-    /// <summary>열 목록.</summary>
+    /// <summary>Column list.</summary>
     property Columns: TKanbanColumns read FColumns write SetColumns stored IsColumnsStored;
-    /// <summary>열 하나의 폭(96DPI 논리값). 기본 200.</summary>
+    /// <summary>Width of one column (96 DPI logical). Default 200.</summary>
     property ColumnWidth: Integer read FColumnWidth write SetColumnWidth default 200;
-    /// <summary>열 머리글 높이(96DPI 논리값). 기본 30.</summary>
+    /// <summary>Column header height (96 DPI logical). Default 30.</summary>
     property HeaderHeight: Integer read FHeaderHeight write SetHeaderHeight default 30;
-    /// <summary>레인 머리글 폭(96DPI 논리값). 기본 84. 레인이 없으면 쓰이지 않는다.</summary>
+    /// <summary>Lane header width (96 DPI logical). Default 84. Not used without lanes.</summary>
     property LaneHeaderWidth: Integer read FLaneHeaderWidth write SetLaneHeaderWidth default 84;
-    /// <summary>가로 그룹(스윔레인) 목록. 비우면 평범한 보드가 된다.</summary>
+    /// <summary>List of horizontal groups (swimlanes). If empty, it is an ordinary board.</summary>
     property Lanes: TKanbanLanes read FLanes write SetLanes stored IsLanesStored;
-    /// <summary>열 머리글 오른쪽에 카드 추가(+) 단추를 그릴지. 기본 True.</summary>
-    /// <remarks>누르면 빈 제목의 카드를 만들고 <b>곧바로 인라인 편집</b>을 띄운다 —
-    ///   제목 없는 카드가 남지 않도록 Esc 로 취소하면 그 카드는 지워진다.</remarks>
+    /// <summary>Whether to draw the add card (+) button at the right of column headers. Default True.</summary>
+    /// <remarks>Pressing it creates a card with an empty title and opens inline editing right away —
+    ///   cancelling with Esc deletes the card so no untitled card remains.</remarks>
     property ShowAddButton: Boolean read FShowAddButton write SetShowAddButton default True;
-    /// <summary>열 머리글에 카드 수(와 WIP 한계)를 적을지. 기본 True.</summary>
+    /// <summary>Whether to write the card count (and WIP limit) in column headers. Default True.</summary>
     property ShowCardCount: Boolean read FShowCardCount write SetShowCardCount default True;
 
     /// <summary>
-    ///   [+] 를 눌렀을 때 — <c>AHandled := True</c> 면 <b>내장 추가·인라인 편집을 건너뛴다</b>.
+    ///   When [+] is pressed: with <c>AHandled := True</c> the built-in add and inline editing are skipped.
     /// </summary>
-    /// <remarks>앱이 자기 대화상자로 새 일감을 받고 싶을 때 쓴다. 만든 카드를 보드에 넣는 것은
-    ///   <see cref="AddCard"/> 또는 <c>Columns[i].Cards.Add</c> 로 하면 된다.</remarks>
+    /// <remarks>Use it when the app wants to take new work with its own dialog. Put the created card on the board with
+    ///   <see cref="AddCard"/> or <c>Columns[i].Cards.Add</c>.</remarks>
     property OnAddRequest: TKanbanAddRequestEvent read FOnAddRequest write FOnAddRequest;
     /// <summary>
-    ///   Delete 키를 눌렀을 때 — <c>AHandled := True</c> 면 <b>내장 삭제를 건너뛴다</b>.
+    ///   When the Delete key is pressed: with <c>AHandled := True</c> the built-in delete is skipped.
     /// </summary>
-    /// <remarks>확인 대화상자를 띄우고 앱이 <see cref="DeleteCard"/> 를 부르는 자리다.
-    ///   단순히 못 지우게 할 거면 <see cref="OnCardDeleting"/> 에서 막는 편이 낫다.</remarks>
+    /// <remarks>The place to show a confirmation dialog and have the app call <see cref="DeleteCard"/>.
+    ///   To simply forbid deletion, blocking in <see cref="OnCardDeleting"/> is better.</remarks>
     property OnDeleteRequest: TKanbanRequestEvent read FOnDeleteRequest write FOnDeleteRequest;
     /// <summary>
-    ///   F2·더블클릭으로 편집을 시작하려 할 때 — <c>AHandled := True</c> 면
-    ///   <b>내장 인라인 편집을 건너뛴다</b>.
+    ///   When editing is about to start with F2 or double-click: with <c>AHandled := True</c> the
+    ///   built-in inline editing is skipped.
     /// </summary>
-    /// <remarks>주의: 제목만 고치는 인라인 편집으로는 모자라고 본문·기한·담당자까지 받아야 할 때,
-    ///   여기서 앱의 상세 편집 대화상자를 연다.</remarks>
+    /// <remarks>Warning: when editing only the title inline is not enough and body, due date and assignee must be taken
+    ///   too, open the app's detailed edit dialog here.</remarks>
     property OnEditRequest: TKanbanRequestEvent read FOnEditRequest write FOnEditRequest;
     /// <summary>
-    ///   카드가 만들어진 뒤 — 값까지 다 채워진 상태로 온다.
+    ///   After a card is created: it arrives with all values already filled.
     /// </summary>
     /// <remarks>
-    ///   주의: <b>이 알림은 <see cref="AddCard"/>·[+] 경로에서만 온다.</b>
-    ///   <c>Columns[i].Cards.Add(...)</c> 로 앱이 직접 넣은 것은 알리지 않는다 — 컬렉션이
-    ///   카드를 끼우는 시점에는 <b>제목이 아직 비어 있어</b> 알려도 쓸모가 없고, 앱이 스스로
-    ///   넣은 것이라 이미 알고 있기 때문이다.
-    ///   반대쪽인 <see cref="OnCardRemoved"/> 는 <b>모든 경로</b>에서 온다(비대칭이 의도적이다 —
-    ///   지우기는 컨트롤의 Delete 키로도 일어난다).
+    ///   Warning: this notification comes only from the <see cref="AddCard"/> and [+] paths.
+    ///   What the app puts in directly with <c>Columns[i].Cards.Add(...)</c> is not reported — when the collection
+    ///   inserts the card the title is still empty, so reporting would be useless, and the app put it in itself
+    ///   and already knows.
+    ///   The opposite side, <see cref="OnCardRemoved"/>, comes from every path (the asymmetry is intentional —
+    ///   deletion also happens with the control's Delete key).
     /// </remarks>
     property OnCardAdded: TKanbanCardEvent read FOnCardAdded write FOnCardAdded;
     /// <summary>
-    ///   카드가 보드에서 <b>빠지기 직전</b> — 아직 살아 있어 <c>Key</c>·<c>Caption</c> 을 읽을 수 있다.
+    ///   Just before a card leaves the board: still alive, so <c>Key</c> and <c>Caption</c> can be read.
     /// </summary>
     /// <remarks>
-    ///   <para>주의: <b>어느 경로로 지워도 온다</b> — Delete 키·<see cref="DeleteCard"/>·
-    ///   <c>Card.Free</c>·<c>Cards.Clear</c>·<c>Columns.Delete</c> 전부. 컬렉션이 항목을
-    ///   빼내는 순간을 잡기 때문이다.</para>
-    ///   <para>주의: <b>여기서 카드를 보관하지 말 것</b> — 돌아가면 곧 해제된다. 필요한 값
-    ///   (<c>Key</c> 등)만 복사해 둔다.</para>
-    ///   <para>주의: 보드가 해제되는 중에는 오지 않는다 — 창을 닫으며 카드가 전부 빠지는 것을
-    ///   "사용자가 지웠다"로 읽으면 서버에 삭제가 쏟아진다.</para>
+    ///   <para>Warning: comes whichever path deletes it — Delete key, <see cref="DeleteCard"/>,
+    ///   <c>Card.Free</c>, <c>Cards.Clear</c>, <c>Columns.Delete</c>, all of them, because it catches the moment the
+    ///   collection takes the item out.</para>
+    ///   <para>Warning: do not keep the card here — it is freed soon after returning. Copy only the values you
+    ///   need (<c>Key</c> etc.).</para>
+    ///   <para>Warning: does not come while the board is being freed — reading all cards leaving as the window closes
+    ///   as "the user deleted them" would flood the server with deletes.</para>
     /// </remarks>
     property OnCardRemoved: TKanbanCardEvent read FOnCardRemoved write FOnCardRemoved;
-    /// <summary>카드를 만들기 직전 — <c>AAllow := False</c> 로 막을 수 있다.</summary>
+    /// <summary>Just before creating a card: can be blocked with <c>AAllow := False</c>.</summary>
     property OnCardAdding: TKanbanCardAllowEvent read FOnCardAdding write FOnCardAdding;
-    /// <summary>카드를 눌렀을 때.</summary>
+    /// <summary>When a card is clicked.</summary>
     property OnCardClick: TKanbanCardEvent read FOnCardClick write FOnCardClick;
-    /// <summary>카드를 지우기 직전 — <c>AAllow := False</c> 로 막을 수 있다.</summary>
+    /// <summary>Just before deleting a card: can be blocked with <c>AAllow := False</c>.</summary>
     property OnCardDeleting: TKanbanCardAllowEvent read FOnCardDeleting write FOnCardDeleting;
-    /// <summary>카드 제목을 고쳐 쓴 뒤.</summary>
+    /// <summary>After a card title was edited.</summary>
     property OnCardEdited: TKanbanCardEditedEvent read FOnCardEdited write FOnCardEdited;
-    /// <summary>카드를 두 번 눌렀을 때(상세 편집을 여는 자리).</summary>
+    /// <summary>When a card is double-clicked (the place to open detailed editing).</summary>
     property OnCardDblClick: TKanbanCardEvent read FOnCardDblClick write FOnCardDblClick;
-    /// <summary>카드를 옮긴 뒤.</summary>
+    /// <summary>After a card is moved.</summary>
     property OnCardMoved: TKanbanCardMovedEvent read FOnCardMoved write FOnCardMoved;
     /// <summary>
-    ///   카드를 옮기기 직전 — <c>AAllow := False</c> 로 막을 수 있다.
+    ///   Just before moving a card: can be blocked with <c>AAllow := False</c>.
     /// </summary>
-    /// <remarks>주의: 상태 전이 규칙·권한은 <b>여기 한 곳</b>에서 본다. 코드로 옮기는
-    ///   <see cref="MoveCard"/> 도 이 훅을 지나므로 규칙이 한 벌로 유지된다.</remarks>
+    /// <remarks>Warning: state transition rules and permissions are checked in this one place.
+    ///   <see cref="MoveCard"/>, which moves by code, also passes this hook, so there is one set of rules.</remarks>
     property OnCardMoving: TKanbanCardMovingEvent read FOnCardMoving write FOnCardMoving;
-    /// <summary>카드를 직접 그릴 때(OwnerDraw). <c>AHandled := True</c> 면 기본 그리기를 건너뛴다.</summary>
+    /// <summary>When drawing a card yourself (OwnerDraw). With <c>AHandled := True</c> default drawing is skipped.</summary>
     property OnDrawCard: TKanbanDrawCardEvent read FOnDrawCard write FOnDrawCard;
     /// <summary>
-    ///   카드에 그릴 HTML 을 그때그때 만들어 줄 때. 여기서 준 값이 <b>가장 우선</b>한다.
+    ///   When making the HTML to draw on a card on the fly. The value given here takes highest precedence.
     /// </summary>
-    /// <remarks>카드마다 구조가 다른 경우(담당자 아바타가 있는 카드/없는 카드)에 쓴다.
-    ///   그리는 중에 불리므로 <b>무거운 계산은 넣지 말 것</b>.</remarks>
+    /// <remarks>Used when the structure differs per card (cards with and without an assignee avatar).
+    ///   Called while painting, so do not put heavy computation in it.</remarks>
     property OnGetCardHtml: TKanbanGetHtmlEvent read FOnGetCardHtml write FOnGetCardHtml;
     /// <summary>
-    ///   열 본문 배경을 직접 그릴 때. <c>AHandled := True</c> 면 기본 배경을 건너뛴다.
+    ///   When drawing the column body background yourself. With <c>AHandled := True</c> the default background is skipped.
     /// </summary>
     /// <remarks>
-    ///   단계별 색만 필요하면 <see cref="TKanbanColumn.Color"/> 하나로 충분하다 —
-    ///   이 훅은 그라디언트·무늬·상태 표시처럼 <b>색 하나로 안 되는</b> 배경을 위한 것이다.
+    ///   If only a color per stage is needed, <see cref="TKanbanColumn.Color"/> alone is enough —
+    ///   this hook is for backgrounds one color cannot do, such as gradients, patterns or status indicators.
     /// </remarks>
     property OnDrawColumn: TKanbanDrawColumnEvent read FOnDrawColumn write FOnDrawColumn;
 
@@ -1019,10 +1021,10 @@ type
     property Width;
   end;
 
-/// <summary>람다를 <see cref="TKanbanGetHtmlEvent"/>(<c>OnGetCardHtml</c>) 로 바꾼다.</summary>
-/// <param name="AOwner">람다를 쥔 어댑터의 주인 — 보통 칸반 자신. 주인이 해제될 때 람다도 풀린다.</param>
-/// <param name="AProc">부를 람다.</param>
-/// <returns>이벤트 프로퍼티에 대입할 메서드 포인터.</returns>
+/// <summary>Turns a lambda into a <see cref="TKanbanGetHtmlEvent"/> (<c>OnGetCardHtml</c>).</summary>
+/// <param name="AOwner">Owner of the adapter holding the lambda, usually the kanban itself. The lambda is released when the owner is freed.</param>
+/// <param name="AProc">Lambda to call.</param>
+/// <returns>Method pointer to assign to the event property.</returns>
 function MapEvent(AOwner: TComponent; const AProc: TKanbanGetHtmlProc): TKanbanGetHtmlEvent; overload;
 
 implementation

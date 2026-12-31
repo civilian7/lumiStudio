@@ -164,6 +164,7 @@ type
     property OnChoose: TNotifyEvent read FOnChoose write FOnChoose;
   end;
 
+  /// <summary>A report viewer placed on a form: shows the pages of <c>Report</c>, searches, prints and exports them.</summary>
   TReportViewer = class(TCustomControl)
   strict private
     FOutline: TTreeView;

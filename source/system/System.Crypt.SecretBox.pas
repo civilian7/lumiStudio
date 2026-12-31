@@ -1,10 +1,13 @@
 ﻿/// <summary>
-///   secretbox(XSalsa20-Poly1305) — NaCl·libsodium 의 <c>crypto_secretbox_easy</c> 와 같은 형식(MAC 16바이트 + 암호문).
+///   secretbox (XSalsa20-Poly1305): the same format as <c>crypto_secretbox_easy</c> of NaCl and libsodium
+///   (16-byte MAC + ciphertext).
 /// </summary>
 /// <remarks>
-///   키 32바이트, nonce 24바이트. HSalsa20 으로 nonce 앞 16바이트에서 하위 키를 만들고, 그 키와 nonce 뒤 8바이트로
-///   Salsa20 키 흐름을 낸다. 흐름의 첫 32바이트가 Poly1305 일회용 키이고 그다음부터 평문과 섞는다.
-///   주의: 열 때 MAC 을 먼저 상수 시간으로 견주고, 맞을 때만 푼다 — 위조된 암호문을 풀어 내놓지 않는다.
+///   32-byte key, 24-byte nonce. HSalsa20 derives a subkey from the first 16 bytes of the nonce, and that key with the
+///   last 8 bytes of the nonce produces the Salsa20 keystream. The first 32 bytes of the stream are the one-time
+///   Poly1305 key; the plaintext is mixed with what follows.
+///   Warning: opening compares the MAC first in constant time and decrypts only when it matches, so forged ciphertext
+///   is never decrypted and returned.
 /// </remarks>
 unit System.Crypt.SecretBox;
 
@@ -19,9 +22,9 @@ uses
   System.SysUtils;
 {$ENDREGION}
 
-/// <summary>평문을 봉인한다. 결과 = MAC(16) + 암호문.</summary>
+/// <summary>Seals a plaintext. Result = MAC (16) + ciphertext.</summary>
 function SecretBoxSeal(const APlain, AKey32, ANonce24: TBytes): TBytes;
-/// <summary>봉인을 연다. MAC 이 맞지 않으면 False.</summary>
+/// <summary>Opens a sealed box. Returns False if the MAC does not match.</summary>
 function SecretBoxOpen(const ABox, AKey32, ANonce24: TBytes; out APlain: TBytes): Boolean;
 
 implementation

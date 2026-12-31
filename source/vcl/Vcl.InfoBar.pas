@@ -1,8 +1,9 @@
 ﻿/// <summary>
-///   인포바(인라인 알림 배너) 컨트롤. 심각도별 색상과 아이콘, 선택적 액션/닫기 버튼을 표시합니다.
+///   Info bar (inline notification banner) control. Shows colors and icons by severity, with optional action and close buttons.
 /// </summary>
 /// <remarks>
-/// Toast(일시성 알림)와 달리 화면에 상주하는 배너로, 폼 검증·연결 상태·경고 등을 알립니다.
+/// Unlike a Toast (transient notification), it is a banner that stays on screen to report form validation,
+/// connection state, warnings and so on.
 /// </remarks>
 unit Vcl.InfoBar;
 
@@ -25,7 +26,7 @@ uses
 
 type
   /// <summary>
-  ///   인포바 심각도
+  ///   Info bar severity
   /// </summary>
   TInfoBarSeverity = (
     isInfo,
@@ -34,22 +35,22 @@ type
     isError
   );
 
-  /// <summary>제목과 본문을 어떻게 놓을지.</summary>
+  /// <summary>How to lay out title and body.</summary>
   TInfoBarTitlePlacement = (
-    /// <summary>제목 오른쪽에 본문을 잇는다(한 줄). 기본값.</summary>
+    /// <summary>The body follows to the right of the title (one line). Default.</summary>
     ibtInline,
 
-    /// <summary>제목을 윗줄에 두고 본문을 <b>그 아래</b>에 접어서 그린다.</summary>
+    /// <summary>The title is on the top line and the body is drawn wrapped below it.</summary>
     ibtAbove
   );
 
   /// <summary>
-  ///   테마 적용 인라인 배너. 심각도 색상 막대 + 아이콘 + 제목/본문 + 액션/닫기.
+  ///   Themed inline banner. Severity color bar + icon + title/body + action/close.
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
   TInfoBar = class(TCustomControl, IAccessibleControl)
   public
-    /// <summary>False — 값을 넣는 칸이 아니라 Enter 로 칸을 옮길 때 지나친다.</summary>
+    /// <summary>False: not a value entry field, so skipped when moving between fields with Enter.</summary>
     function TakesEntry: Boolean; override;
   private
     FActionCaption: string;
@@ -68,7 +69,7 @@ type
     function  CloseRect: TRect;
     procedure CMMouseLeave(var AMsg: TMessage); message CM_MOUSELEAVE;
     procedure CMTextChanged(var AMsg: TMessage); message CM_TEXTCHANGED;
-    /// <summary>키보드 커서가 설 수 있는 부분들을 왼쪽→오른쪽 순서로 돌려줍니다.</summary>
+    /// <summary>Returns the parts the keyboard cursor can stop at, in left-to-right order.</summary>
     function  FocusParts: TArray<Integer>;
     function  SeverityColor: TColor;
     function  SeverityIcon: string;
@@ -78,30 +79,30 @@ type
     procedure SetTitle(const AValue: string);
     procedure SetTitlePlacement(AValue: TInfoBarTitlePlacement);
   protected
-    /// <summary>액션·닫기 부분 하나를 실행합니다.</summary>
-    /// <param name="APart">CPartAction 또는 CPartClose.</param>
-    /// <remarks>마우스·키보드가 <b>같은 경로</b>를 타도록 여기 한 곳에 둔다 — 키보드
-    /// 전용 분기를 따로 두면 나중에 한쪽만 고쳐진다.</remarks>
+    /// <summary>Executes one action or close part.</summary>
+    /// <param name="APart">CPartAction or CPartClose.</param>
+    /// <remarks>Kept in this one place so that mouse and keyboard take the same path — with a separate
+    /// keyboard-only branch, only one side gets fixed later.</remarks>
     procedure ActivatePart(APart: Integer); virtual;
-    /// <summary>닫기 버튼 활성화. OnClose 지정 시 위임하고, 미지정이면 자신을 숨긴다
-    /// (마우스 클릭·UIA Invoke 공통 경로).</summary>
+    /// <summary>Activates the close button. Delegates to OnClose if set, otherwise hides itself
+    /// (common path for mouse click and UIA Invoke).</summary>
     procedure DoClose; virtual;
     procedure DoEnter; override;
     procedure KeyDown(var AKey: Word; AShift: TShiftState); override;
     procedure MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     procedure MouseMove(AShift: TShiftState; AX, AY: Integer); override;
-    /// <summary>화살표 키를 직접 받는다. 주의: DLGC_WANTALLKEYS 는 쓰지 않는다 — Tab 까지
-    /// 삼켜 탭 이동이 막힌다.</summary>
+    /// <summary>Receives arrow keys directly. Warning: DLGC_WANTALLKEYS is not used: it would swallow Tab too
+    /// and block tab navigation.</summary>
     function  WantKeyDlgCode: Word; override;
-    /// <summary>본문(Text)을 그린다. 마크업이 있으면 HTML 로, 없으면 평문으로 렌더한다.</summary>
-    /// <param name="ARect">본문이 놓일 사각.</param>
-    /// <param name="AColor">평문/기본 글자색.</param>
+    /// <summary>Draws the body (Text). Renders as HTML if there is markup, otherwise as plain text.</summary>
+    /// <param name="ARect">Rectangle the body goes in.</param>
+    /// <param name="AColor">Plain/default text color.</param>
     procedure DrawBody(const ARect: TRect; AColor: TColor);
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
   public
     constructor Create(AOwner: TComponent); override;
 
-    // IAccessibleControl — UIA 그룹 컨테이너(제목/본문을 Name 으로 노출).
+    // IAccessibleControl: UIA group container (title and body exposed as Name).
     function  UIARole: TUIARole;
     function  UIAName: string;
     function  UIAValue: string;
@@ -125,44 +126,44 @@ type
     procedure UIAExpandSelf(const AExpand: Boolean);
   published
     /// <summary>
-    ///   오른쪽 액션 버튼 텍스트. 비우면 액션 버튼을 표시하지 않습니다.
+    ///   Text of the right action button. If empty, no action button is shown.
     /// </summary>
     property ActionCaption: string read FActionCaption write SetActionCaption;
     /// <summary>
-    ///   닫기(x) 버튼 표시 여부
+    ///   Whether to show the close (x) button
     /// </summary>
     property Closable: Boolean read FClosable write SetClosable default True;
     /// <summary>
-    ///   심각도 (색상/아이콘 결정)
+    ///   Severity (decides color and icon)
     /// </summary>
     property Severity: TInfoBarSeverity read FSeverity write SetSeverity default isInfo;
     /// <summary>
-    ///   본문 텍스트
+    ///   Body text
     /// </summary>
     property Text;
     /// <summary>
-    ///   제목(굵게). 비우면 본문만 표시합니다.
+    ///   Title (bold). If empty, only the body is shown.
     /// </summary>
     property Title: string read FTitle write SetTitle;
     /// <summary>
-    ///   제목과 본문의 배치. 기본은 <c>ibtInline</c>(제목 오른쪽에 본문을 잇는다).
+    ///   Layout of title and body. Default <c>ibtInline</c> (the body follows to the right of the title).
     /// </summary>
     /// <remarks>
-    ///   주의: <b>본문이 긴 안내에는 <c>ibtAbove</c></b> 를 쓴다. <c>ibtInline</c> 은 제목과
-    ///   본문이 <b>한 줄</b>을 나눠 쓰므로, 설명이 길면 <c>…</c> 로 잘려 <b>정작 읽어야 할
-    ///   내용이 사라진다</b>.
-    ///   <para>주의: <c>ibtAbove</c> 는 본문을 접어 그리므로 <b>높이를 넉넉히</b> 줘야 한다 —
-    ///   높이가 모자라면 아래쪽이 잘린다(컨트롤이 스스로 늘어나지 않는다).</para>
+    ///   Warning: use <c>ibtAbove</c> for notices with long bodies. <c>ibtInline</c> shares one line
+    ///   between title and body, so a long description is cut with <c>…</c> and the content you actually need to
+    ///   read disappears.
+    ///   <para>Warning: <c>ibtAbove</c> draws the body wrapped, so give ample height — with too little height
+    ///   the bottom is cut off (the control does not grow by itself).</para>
     /// </remarks>
     property TitlePlacement: TInfoBarTitlePlacement read FTitlePlacement
       write SetTitlePlacement default ibtInline;
 
     /// <summary>
-    ///   액션 버튼 클릭 시 발생
+    ///   Fires when the action button is clicked
     /// </summary>
     property OnAction: TNotifyEvent read FOnAction write FOnAction;
     /// <summary>
-    ///   닫기 버튼 클릭 시 발생. 기본적으로 컨트롤을 숨깁니다(Visible := False).
+    ///   Fires when the close button is clicked. By default hides the control (Visible := False).
     /// </summary>
     property OnClose: TNotifyEvent read FOnClose write FOnClose;
   end;

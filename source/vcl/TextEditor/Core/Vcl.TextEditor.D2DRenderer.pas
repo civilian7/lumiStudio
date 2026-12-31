@@ -3,20 +3,20 @@
 {$I Vcl.TextEditor.Defines.inc}
 
 (*
-  TextEditor.D2DRenderer — 에디터 전용 DirectWrite 텍스트 렌더러
-  ============================================================
-  렌더타깃을 스스로 만들지 않는다. SC 캔버스(TD2DCanvas)가 소유한 DC 렌더타깃을
-  페인트마다 SetTarget 으로 주입받아 그 위에 그린다.
+  TextEditor.D2DRenderer: DirectWrite text renderer dedicated to the editor
+  =========================================================================
+  Does not create a render target itself. The DC render target owned by the SC canvas (TD2DCanvas) is injected with
+  SetTarget on each paint and drawn on.
 
-  도형·클립(FillRect/DrawLine/FillRoundRect/PushClip)은 SC 캔버스로 이관했고, 이 유닛에는
-  SC 에 없는 <b>텍스트 전용</b> 기능만 남긴다:
-    - 문자별 x 좌표 지정 드로잉(DrawGlyph) 과 구간별 색 드로잉(DrawColoredText)
-    - 모든 레이아웃에 균일 baseline/line-height 강제(한·영 베이스라인 통일)
-    - 리거처 인식 문자 경계/히트테스트(LineCharOffsets/XToCharIndex)
-  레이아웃 캐시를 SC 와 공유하지 않는 이유도 이 균일 라인스페이싱 때문이다(SC 레이아웃은
-  정렬·워드랩·말줄임을 담고 있어 의미가 다르다).
+  Shapes and clipping (FillRect/DrawLine/FillRoundRect/PushClip) were moved to the SC canvas; this unit keeps only
+  the text-only features that SC does not have:
+    - drawing with per-character x coordinates (DrawGlyph) and per-run colors (DrawColoredText)
+    - forcing a uniform baseline and line height on all layouts (unifies the Korean and English baselines)
+    - ligature-aware character boundaries and hit testing (LineCharOffsets/XToCharIndex)
+  The layout cache is not shared with SC also because of this uniform line spacing (SC layouts carry alignment,
+  word wrap and ellipsis, so their meaning differs).
 
-  측정(TextWidth 등)은 렌더타깃 없이 레이아웃만으로 동작한다 — CanMeasure 참조.
+  Measuring (TextWidth and so on) works with a layout only, without a render target: see CanMeasure.
 *)
 
 {$REGION 'uses'}
@@ -33,33 +33,34 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>한 줄 내 색 구간(문자 단위) — 토큰 색상용.</summary>
+  /// <summary>A color run within one line (in characters), for token colors.</summary>
   TD2DColorRange = record
     StartChar: Integer;
     Length: Integer;
     Color: TColor;
     Style: TFontStyles;
-    /// <summary>[SC] 앞 구간이 준 스타일 가운데 이 구간에서 <b>뺄</b> 것(실시간 미리보기의 인용 기울임 걷기).
-    ///   <c>Style</c> 보다 먼저 적용한다.</summary>
+    /// <summary>Of the styles given by the preceding run, those to remove in this run (removing the quote
+    ///   italics of the live preview). Applied before <c>Style</c>.</summary>
     RemoveStyle: TFontStyles;
     class function Make(const AStart, ALength: Integer; const AColor: TColor;
       const AStyle: TFontStyles; const ARemoveStyle: TFontStyles = []): TD2DColorRange; static;
   end;
 
-  /// <summary>에디터용 Direct2D(HwndRenderTarget) 렌더러.</summary>
+  /// <summary>Direct2D (HwndRenderTarget) renderer for the editor.</summary>
   TTextEditorD2DRenderer = class
   strict private
     FDWrite: IDWriteFactory;
-    FRT: ID2D1RenderTarget;   // 외부(SC 캔버스 DCRT) 주입. 자체 생성 안 함.
+    FRT: ID2D1RenderTarget;   // injected from outside (SC canvas DCRT). Not created here.
     FFontName: string;
     FFontSizeDip: Single;
     FFontStyle: TFontStyles;
     FLineHeight: Single;
-    FBaseline: Single; // 주 폰트 베이스라인(top→baseline). 모든 글자 레이아웃에 UNIFORM 적용해 한/영 베이스라인 통일
-    { 글자 상자 top 에서 <b>디센더 밑</b>까지(px) — ComputeBaseline 이 같은 측정에서 함께 채운다. }
+    FBaseline: Single; // main font baseline (top→baseline). Applied UNIFORMLY to all glyph layouts to unify the Korean/English baselines
+    { From the glyph box top to the bottom of the descender (px): filled by ComputeBaseline from the same
+  measurement. }
     FInkBottom: Single;
     FFormat: IDWriteTextFormat;
-    { 이모지 표시(U+FE0F)가 붙은 글자를 그릴 대체 서식 — EnsureEmojiFormat 주석 참조. }
+    { Fallback format for drawing characters with the emoji mark (U+FE0F): see the EnsureEmojiFormat comment. }
     FEmojiFormat: IDWriteTextFormat;
     FBrushes: TDictionary<Cardinal, ID2D1SolidColorBrush>;
     FLayouts: TDictionary<string, IDWriteTextLayout>;
@@ -76,51 +77,56 @@ type
   public
     constructor Create;
     destructor Destroy; override;
-    /// <summary>외부 렌더타깃(SC 캔버스 DCRT) 주입. RT 변경 시 RT 종속 브러시 캐시 무효화.</summary>
+    /// <summary>Injects an external render target (platform canvas DCRT). When the RT changes, the RT-dependent brush cache
+/// is invalidated.</summary>
     procedure SetTarget(const ART: ID2D1RenderTarget);
-    /// <summary>폰트 설정(크기는 DIP=96dpi 픽셀). 동일하면 캐시 유지, 변경 시만 무효화.</summary>
+    /// <summary>Sets the font (size in DIP = 96dpi pixels). Keeps the cache if the same, invalidates only on
+/// change.</summary>
     procedure SetFont(const AName: string; const ASizeDip: Single; const AStyle: TFontStyles);
-    /// <summary>줄 높이(px) 지정 — 텍스트를 줄 박스에 세로 중앙 정렬(GDI 일치).</summary>
+    /// <summary>Sets the line height (px): centers the text vertically in the line box (matching GDI).</summary>
     procedure SetLineHeight(const AHeight: Single);
-    /// <summary>그리기 시작. 대상 없으면 False.</summary>
+    /// <summary>Begins drawing. False if there is no target.</summary>
     function BeginDraw: Boolean;
-    /// <summary>그리기 종료. 디바이스 손실 시 False(다음 프레임 재생성).</summary>
+    /// <summary>Ends drawing. False on device loss (recreated next frame).</summary>
     function EndDraw: Boolean;
     procedure Clear(const AColor: TColor);
     procedure DrawText(const AText: string; const AX, AY: Integer; const AColor: TColor);
-    /// <summary>단일 글자(또는 짧은 문자열)를 색/스타일과 함께 지정 위치에 그림(GDI 폭 모델 셀 배치용).</summary>
-    /// <param name="AText">그릴 문자</param>
-    /// <param name="AX">시작 x(픽셀)</param>
-    /// <param name="AY">시작 y(픽셀)</param>
-    /// <param name="AColor">전경색</param>
-    /// <param name="AStyle">폰트 스타일(볼드/이탤릭/밑줄)</param>
-    /// <param name="AScale">글자 배율(1 = 본문 크기). (AX, AY) 를 원점으로 키운다 — 베이스라인도 같은 배율로 내려간다.</param>
+    /// <summary>Draws a single character (or short string) with color and style at the given position (for GDI width
+    ///   model cell placement).</summary>
+    /// <param name="AText">The text to draw</param>
+    /// <param name="AX">Start x (pixels)</param>
+    /// <param name="AY">Start y (pixels)</param>
+    /// <param name="AColor">Foreground color</param>
+    /// <param name="AStyle">Font style (bold/italic/underline)</param>
+    /// <param name="AScale">Glyph scale (1 = body size). Scales with (AX, AY) as the origin: the baseline moves
+    ///   down by the same scale.</param>
     procedure DrawGlyph(const AText: string; const AX, AY: Integer; const AColor: TColor; const AStyle: TFontStyles;
       const AScale: Single = 1);
-    /// <summary>글자 상자 top 에서 베이스라인까지(px) — 본문 글꼴 기준.</summary>
+    /// <summary>From the glyph box top to the baseline (px), by the body font.</summary>
     function  Baseline: Single;
-    /// <summary>한 줄을 단일 레이아웃으로 그리되 구간별 색 적용(monospace 간격 보존 + 토큰 색).</summary>
+    /// <summary>Draws one line as a single layout with per-run colors (keeps monospace spacing plus token
+    ///   colors).</summary>
     procedure DrawColoredText(const AText: string; const AX, AY: Integer;
       const ARanges: array of TD2DColorRange; const ADefaultColor: TColor);
     function TextWidth(const AText: string): Integer;
-    /// <summary>줄의 각 문자 경계 x(px) 배열(리거처 셰이핑 반영, HitTestTextPosition 기반). Result[i]=첫 i글자 폭.</summary>
+    /// <summary>Array of the x (px) of each character boundary of the line (ligature shaping applied, based on
+    ///   HitTestTextPosition). Result[i] = width of the first i characters.</summary>
     function LineCharOffsets(const AText: string): TArray<Integer>;
-    /// <summary>x(px) → 문자 인덱스(0-base, 리거처 반영, HitTestPoint 기반).</summary>
+    /// <summary>x (px) → character index (0-based, ligatures applied, based on HitTestPoint).</summary>
     function XToCharIndex(const AText: string; const AX: Integer): Integer;
     property Available: Boolean read GetAvailable;
-    /// <summary>텍스트 <b>측정</b>(TextWidth/LineCharOffsets/XToCharIndex) 가능 여부.
-    ///   측정은 레이아웃만 필요하고 렌더타깃은 쓰지 않으므로, 페인트 사이클 밖(캐럿 좌표 계산·
-    ///   워드랩 등)에서도 True 가 될 수 있다. 렌더타깃 유무를 보는 <see cref="Available"/> 와 다르다.</summary>
+    /// <summary>Whether text measuring (TextWidth/LineCharOffsets/XToCharIndex) is possible.
+    ///   Measuring needs only a layout and no render target, so it can be True outside the paint cycle (caret
+    ///   coordinate calculation, word wrap and so on) too. Differs from <see cref="Available"/>, which looks for a
+    ///   render target.</summary>
     property CanMeasure: Boolean read GetCanMeasure;
-    /// <summary>글자 상자 top 에서 <b>디센더 밑</b>까지의 거리(px).</summary>
-    /// <returns>지금 폰트의 자연 줄 높이(ascent+descent+lineGap).</returns>
+    /// <summary>Distance from the glyph box top to the bottom of the descender (px).</summary>
+    /// <returns>The natural line height of the current font (ascent+descent+lineGap).</returns>
     /// <remarks>
-    ///   주의: <b>글자 아래에 무언가를 놓을 때 <u>줄 높이로 가늠하지 말 것</u>.</b> 줄 높이는
-    ///   <c>TTextEditorPaintHelper</c> 의 GDI <c>tmHeight</c> 이고 글자는 여기 DirectWrite 가
-    ///   그린다 — 자가 둘이라 값이 어긋난다(실측 2026-09-15 · D2Coding 10pt @96DPI:
-    ///   GDI 15px · DirectWrite 잉크 밑 13.92px · 베이스라인 10.84px). 줄 상자 밑변에서
-    ///   2px 를 뺀 자리에 물결 밑줄을 그었더니 <b>글자 위에 겹쳐</b> 그려졌다.
-    ///   그리는 쪽의 자로 물어야 한다.
+    ///   Warning: when placing something under the text, do not <u>estimate by the line height</u>. The line
+    ///   height is the GDI <c>tmHeight</c> of <c>TTextEditorPaintHelper</c> while the text is drawn here by
+    ///   DirectWrite: two rulers, so the values disagree. A wavy underline drawn 2px above the bottom of the line
+    ///   box was drawn over the text. Ask with the ruler of the side that draws.
     /// </remarks>
     property InkBottom: Single read GetInkBottom;
   end;

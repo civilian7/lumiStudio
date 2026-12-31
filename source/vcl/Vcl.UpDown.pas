@@ -1,10 +1,10 @@
 ﻿/// <summary>
-///   VCL <c>TUpDown</c> 대응 — 다른 컨트롤에 붙어 값을 올리고 내리는 화살표 단추.
+///   Counterpart of VCL <c>TUpDown</c> — arrow buttons attached to another control that raise and lower a value.
 /// </summary>
 /// <remarks>
-///   주의: <see cref="TSpinEdit"/> 와 다르다. 그쪽은 입력칸과 화살표가 <b>한 몸</b>인 컨트롤이고,
-///   이것은 <b>남의 컨트롤에 붙는</b> 별도 컨트롤이다(<see cref="TUpDown.Associate"/>).
-///   VCL 폼을 옮길 때 <c>TEdit</c>+<c>TUpDown</c> 짝을 그대로 유지해야 하는 자리를 위해 있다.
+///   Warning: different from <see cref="TSpinEdit"/>. That one is a control where the input box and arrows are one
+///   body; this is a separate control attached to someone else's control (<see cref="TUpDown.Associate"/>).
+///   It is there for places where a <c>TEdit</c>+<c>TUpDown</c> pair must be kept as is when moving VCL forms.
 /// </remarks>
 unit Vcl.UpDown;
 
@@ -26,37 +26,38 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>눌린 단추 — VCL <c>TUDBtnType</c> 대응.</summary>
+  /// <summary>Pressed button — counterpart of VCL <c>TUDBtnType</c>.</summary>
   TUpDownButton = (
     udbPrev,
     udbNext
   );
 
-  /// <summary>화살표 배치 방향.</summary>
+  /// <summary>Arrow arrangement direction.</summary>
   TUpDownOrientation = (
     udoVertical,
     udoHorizontal
   );
 
-  /// <summary>단추를 눌렀을 때 발생하는 이벤트.</summary>
-  /// <param name="ASender">이 컨트롤.</param>
-  /// <param name="AButton">눌린 단추(위/아래).</param>
+  /// <summary>Event that occurs when a button is pressed.</summary>
+  /// <param name="ASender">This control.</param>
+  /// <param name="AButton">Pressed button (up/down).</param>
   TUpDownClickEvent = procedure(ASender: TObject; AButton: TUpDownButton) of object;
 
   /// <summary>
-  ///   값을 올리고 내리는 화살표 단추 쌍. 붙인 컨트롤(<see cref="Associate"/>)의
-  ///   텍스트를 함께 갱신합니다.
+  ///   Pair of arrow buttons that raise and lower a value. Also updates the text of the attached control
+  ///   (<see cref="Associate"/>).
   /// </summary>
   /// <remarks>
-  ///   <para>주의: <b>붙인 컨트롤이 없어도 동작한다</b> — 그때는 <see cref="Position"/> 만 바뀌고
-  ///   <see cref="OnClick"/> 이 온다. 값을 어디에 쓸지는 호출자가 정한다.</para>
-  ///   <para>주의: 붙인 컨트롤이 먼저 파괴돼도 안전하다 — <c>FreeNotification</c> 으로 참조를 끊는다.</para>
+  ///   <para>Warning: it works without an attached control — then only <see cref="Position"/> changes and
+  ///   <see cref="OnClick"/> arrives. The caller decides where to use the value.</para>
+  ///   <para>Warning: safe even if the attached control is destroyed first — the reference is cut with
+  ///   <c>FreeNotification</c>.</para>
   /// </remarks>
   TCustomUpDown = class(TCustomControl, IAccessibleControl)
   private
     FAssociate: TWinControl;
     FHotButton: TUpDownButton;
-    FRepeater: TScrollRepeater;     // 누르고 있는 동안 되풀이
+    FRepeater: TScrollRepeater;     // repeats while held down
     FRepeatButton: TUpDownButton;
     FHot: Boolean;
     FIncrement: Integer;
@@ -81,42 +82,43 @@ type
     procedure SetOrientation(AValue: TUpDownOrientation);
     procedure SetPosition(AValue: Integer);
     function  GetPosition: Integer;
-    { 연결된 칸에 쳐진 정수(범위로 자르지 않은 것). 정수가 아니면 False 이고 AValue 는 그대로다 }
+    { The integer typed in the connected box (not clamped to the range). False if not an integer, and AValue stays }
     function  TypedNumber(var AValue: Integer): Boolean;
-    { 연결된 칸이 쓰지 않은 ↑·↓ 는 값을 올리고 내린다 }
+    { ↑ and ↓ not used by the connected box raise and lower the value }
     procedure AssociateKey(ASender: TObject; var AKey: Word; AShift: TShiftState);
     procedure SetThousands(AValue: Boolean);
-    /// <summary>붙인 컨트롤에 적는 글.</summary>
+    /// <summary>Text written to the attached control.</summary>
     function  PositionText: string;
-    /// <summary>Associate 유무로 탭 스톱을 정한다(<see cref="SetAssociate"/> 주석 참조).</summary>
+    /// <summary>Sets the tab stop according to whether there is an Associate (see the <see cref="SetAssociate"/>
+/// comment).</summary>
     procedure UpdateTabStop;
   protected
-    /// <summary><c>.dfm</c> 로드가 끝난 뒤 탭 스톱을 한 번에 정한다.</summary>
+    /// <summary>Sets the tab stop once after the form file loading ends.</summary>
     /// <remarks>
-    ///   주의: <b>세터에서 정하면 스트리밍 순서에 값이 좌우된다.</b> <c>TabStop</c> 은 조상
-    ///   (<c>TCustomControl</c>)에, <c>Associate</c> 는 여기에 선언돼 있어 <c>.dfm</c> 에는
-    ///   대개 <c>TabStop</c> 이 <b>먼저</b> 쓰인다 — 뒤이어 도는 <c>SetAssociate</c> 가
-    ///   디자이너에서 지정한 값을 조용히 덮는다. 로드 중에는 계산을 미루고 여기서 한 번만
-    ///   하면 프로퍼티가 어떤 순서로 들어오든 결과가 같다.
+    ///   Warning: setting it in the setter makes the value depend on the streaming order. <c>TabStop</c> is declared
+    ///   in the ancestor (<c>TCustomControl</c>) and <c>Associate</c> here, so in a form file <c>TabStop</c> is
+    ///   usually written first — the <c>SetAssociate</c> that runs afterwards silently overwrites the value set in
+    ///   the designer. Postponing the computation during loading and doing it once here gives the same result
+    ///   whatever order the properties come in.
     /// </remarks>
     procedure Loaded; override;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
-    /// <summary>↑↓(가로면 ←→)·PgUp/PgDn 으로 값을 올리고 내린다. Home/End 는 양 끝으로 간다.</summary>
+    /// <summary>↑↓ (←→ if horizontal) and PgUp/PgDn raise and lower the value. Home/End go to the two ends.</summary>
     /// <remarks>
-    ///   주의: 마우스와 <b>같은 경로</b>(<see cref="Step"/>)를 탄다 — 키보드 전용 분기를 따로 두면
-    ///   <c>OnClick</c> 이 한쪽에서만 오거나 <see cref="Wrap"/> 이 한쪽만 반영되는 날이 온다.
+    ///   Warning: takes the same path as the mouse (<see cref="Step"/>) — with a separate keyboard-only branch, the
+    ///   day comes when <c>OnClick</c> arrives from only one side or <see cref="Wrap"/> is applied to only one.
     /// </remarks>
     procedure KeyDown(var AKey: Word; AShift: TShiftState); override;
-    /// <summary>화살표 키를 폼에 뺏기지 않고 직접 받는다.</summary>
+    /// <summary>Receives arrow keys itself without losing them to the form.</summary>
     /// <remarks>
-    ///   주의: <c>DLGC_WANTALLKEYS</c> 는 쓰지 않는다 — Tab 까지 삼켜 탭 이동이 막힌다.
+    ///   Warning: <c>DLGC_WANTALLKEYS</c> is not used — it swallows even Tab and blocks tab movement.
     /// </remarks>
     function  WantKeyDlgCode: Word; override;
     procedure MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     procedure MouseMove(AShift: TShiftState; AX, AY: Integer); override;
     procedure MouseUp(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     procedure CMMouseLeave(var AMsg: TMessage); message CM_MOUSELEAVE;
-    /// <summary>붙인 컨트롤이 파괴되면 참조를 끊는다(허상 포인터 방지).</summary>
+    /// <summary>Cuts the reference when the attached control is destroyed (prevents a dangling pointer).</summary>
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
 
     { IAccessibleControl }
@@ -127,7 +129,7 @@ type
     function  UIAEnabled: Boolean;
     function  UIARange: TUIARange;
     procedure UIARangeSetValue(const AValue: Double);
-    { 아래는 이 컨트롤에 해당 없음 — 인터페이스 계약을 채우기 위한 무동작 구현. }
+    { The below does not apply to this control — no-op implementations to fill the interface contract. }
     procedure UIAInvoke;
     function  UIAToggleState: TUIAToggle;
     procedure UIAToggle;
@@ -146,35 +148,37 @@ type
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
-    /// <summary>값을 한 칸 올리거나 내립니다(범위·순환 규칙을 적용).</summary>
-    /// <param name="AButton">올릴지 내릴지.</param>
+    /// <summary>Raises or lowers the value by one step (applying the range and wrap rules).</summary>
+    /// <param name="AButton">Whether to raise or lower.</param>
     procedure Step(AButton: TUpDownButton);
   published
     /// <summary>
-    ///   값을 함께 반영할 컨트롤. 텍스트를 가진 컨트롤이면 <see cref="Position"/> 을 씁니다.
+    ///   Control the value is also applied to. For a control with text, <see cref="Position"/> is written.
     /// </summary>
     /// <remarks>
-    ///   주의: VCL 은 이 자리에 <c>TWinControl</c> 을 받고 내부적으로 텍스트를 읽고 쓴다.
-    ///   여기서도 같게 두어 <c>.dfm</c> 의 <c>Associate = edXxx</c> 가 그대로 읽힌다.
+    ///   Warning: VCL takes a <c>TWinControl</c> here and reads and writes the text internally.
+    ///   It is kept the same here so that <c>Associate = edXxx</c> in a form file reads as is.
     /// </remarks>
     property Associate: TWinControl read FAssociate write SetAssociate;
-    /// <summary>한 번에 더하고 뺄 양(기본 1).</summary>
+    /// <summary>Amount added or subtracted at once (default 1).</summary>
     property Increment: Integer read FIncrement write FIncrement default 1;
-    /// <summary>최댓값(기본 100).</summary>
+    /// <summary>Maximum (default 100).</summary>
     property Max: Integer read FMax write SetMax default 100;
-    /// <summary>최솟값(기본 0).</summary>
+    /// <summary>Minimum (default 0).</summary>
     property Min: Integer read FMin write SetMin default 0;
-    /// <summary>화살표 배치(세로/가로).</summary>
+    /// <summary>Arrow arrangement (vertical/horizontal).</summary>
     property Orientation: TUpDownOrientation read FOrientation write SetOrientation default udoVertical;
-    /// <summary>현재 값. 범위를 벗어나면 잘립니다.</summary>
+    /// <summary>Current value. Clamped if outside the range.</summary>
     property Position: Integer read GetPosition write SetPosition default 0;
-    /// <summary>붙인 컨트롤에 적는 값을 세 자리마다 끊을지(<c>1,234</c>). 기본 False.</summary>
+    /// <summary>Whether to group the value written to the attached control by three digits (<c>1,234</c>). Default
+/// False.</summary>
     /// <remarks>
-    ///   주의: 델파이의 기본은 True 다. 여기서는 정하지 않은 폼의 글이 달라지지 않게 False 다. 구분 기호는
-    ///   <c>FormatSettings.ThousandSeparator</c> 이고, 칸의 글을 읽을 때는 이 값과 관계없이 받아들인다.
+    ///   Warning: Delphi's default is True. Here it is False so that the text of forms that do not set it does not
+    ///   change. The separator is <c>FormatSettings.ThousandSeparator</c>, and when reading the box's text it is
+    ///   accepted regardless of this value.
     /// </remarks>
     property Thousands: Boolean read FThousands write SetThousands default False;
-    /// <summary>끝에서 반대쪽으로 넘어갈지(기본 False).</summary>
+    /// <summary>Whether to wrap from one end to the other (default False).</summary>
     property Wrap: Boolean read FWrap write FWrap default False;
 
     property Align;
@@ -183,9 +187,9 @@ type
     property TabOrder;
     property Visible;
 
-    /// <summary>값이 바뀌기 직전 발생합니다.</summary>
+    /// <summary>Occurs just before the value changes.</summary>
     property OnChanging: TNotifyEvent read FOnChanging write FOnChanging;
-    /// <summary>단추를 눌렀을 때 발생합니다.</summary>
+    /// <summary>Occurs when a button is pressed.</summary>
     property OnClick: TUpDownClickEvent read FOnClick write FOnClick;
   end;
 

@@ -1,7 +1,7 @@
 ﻿/// <summary>
-///   토스트 알림. 화면 우하단에 슬라이드업 스택으로 표시.
-///   Delphi 코드용: TToast.ShowInfo/Success/Warn/Error.
-///   스크립트: global.toast (SCScript.ToastHost).
+///   Toast notification. Shown as a slide-up stack at the bottom right of the screen.
+///   For Delphi code: TToast.ShowInfo/Success/Warn/Error.
+///   Script: global.toast (SCScript.ToastHost).
 /// </summary>
 unit Vcl.Toast;
 
@@ -19,12 +19,13 @@ uses
   Vcl.WinControls,
   Vcl.WinForms,
   Vcl.ExtCtrls,
-  Vcl.Direct2D,   // TD2DCanvas — DrawImage 파라미터 타입이라 interface 절에 필요하다
+  Vcl.Direct2D,   // TD2DCanvas — needed in the interface section because it is the DrawImage parameter type
   Vcl.Themes;
 {$ENDREGION}
 
 type
-  /// <summary>알림의 상태에 따라 테두리 색과 기본 글리프를 정하는 분류.</summary>
+  /// <summary>Classification that decides the border color and default glyph according to the notification
+/// state.</summary>
   TToastKind = (
     tkInfo,
     tkSuccess,
@@ -32,7 +33,7 @@ type
     tkError
   );
 
-  /// <summary>토스트 스택이 붙는 화면 모서리.</summary>
+  /// <summary>Screen corner the toast stack attaches to.</summary>
   TToastPosition = (
     tpBottomRight,
     tpBottomLeft,
@@ -42,7 +43,7 @@ type
     tpTopCenter
   );
 
-  /// <summary>토스트 윈도우의 표시 단계(등장 → 유지 → 사라짐).</summary>
+  /// <summary>Display phase of a toast window (appear → stay → disappear).</summary>
   TToastPhase = (
     tphIn,
     tphShown,
@@ -52,125 +53,132 @@ type
   TToast = class;
 
   /// <summary>
-  ///   토스트 한 건의 내용. 필드가 늘어날 때마다 <c>Show</c> 오버로드가 불어나는 것을 막으려고
-  ///   레코드로 묶었습니다. <c>Create</c> 로 만들고 필요한 필드만 덮어쓰십시오.
+  ///   Content of one toast. Bundled into a record to stop <c>Show</c> overloads from multiplying every time a
+  ///   field is added. Make it with <c>Create</c> and overwrite only the fields you need.
   /// </summary>
   TToastInfo = record
-    /// <summary>본문. 폭에 맞춰 줄바꿈되고 높이는 자동으로 늘어납니다.</summary>
+    /// <summary>Body. Wrapped to the width, and the height grows automatically.</summary>
     Text: string;
 
-    /// <summary>굵게 표시할 제목. 비우면 본문만 나옵니다.</summary>
+    /// <summary>Title shown in bold. If empty, only the body appears.</summary>
     Title: string;
 
     /// <summary>
-    ///   SVG 아이콘 레지스트리 이름. 비우면 종류별 기본 글리프를 씁니다.
-    ///   등록되지 않은 이름을 주면 기본 글리프로 되돌아갑니다(조용히 빈칸이 되지 않습니다).
+    ///   Name in the SVG icon registry. If empty, the default glyph of the kind is used.
+    ///   An unregistered name falls back to the default glyph (it does not silently become blank).
     /// </summary>
     IconName: string;
 
     /// <summary>
-    ///   왼쪽에 아이콘 대신 띄울 <b>그림</b>. 문자열 하나로 넘깁니다.
+    ///   Picture to show on the left instead of the icon. Passed as a single string.
     /// </summary>
     /// <remarks>
-    ///   <para>받는 형태 — <c>data:image/png;base64,iVBORw0...</c>(RFC 2397) 또는 로컬 파일 경로.
-    ///   지정하면 <see cref="IconName"/> 자리를 대신 차지하고, 정사각으로 잘라 맞춥니다.</para>
-    ///   <para>주의: <c>http://</c> 는 받지 않습니다 — 컴포넌트가 네트워크·타임아웃·캐시를 떠안게
-    ///   되기 때문입니다. 원격 이미지는 <b>앱이 받아서</b> <c>data:</c> 로 넘기십시오.</para>
-    ///   <para>디코드는 토스트를 만들 때 <b>한 번</b>만 합니다(30ms 마다 도는 남은시간 띠가
-    ///   매번 다시 풀지 않도록 픽셀 버퍼로 들고 있습니다).</para>
+    ///   <para>Accepted forms — <c>data:image/png;base64,iVBORw0...</c> (RFC 2397) or a local file path.
+    ///   If set, it takes the place of <see cref="IconName"/> and is cropped to a square.</para>
+    ///   <para>Warning: <c>http://</c> is not accepted — the component would have to take on network, timeouts and
+    ///   caching. For a remote image, the app downloads it and passes it as <c>data:</c>.</para>
+    ///   <para>It is decoded only once, when the toast is made (it is held as a pixel buffer so that the time-left
+    ///   bar that runs every 30ms does not decode it again each time).</para>
     /// </remarks>
     Image: string;
 
     /// <summary>
-    ///   본문 아래에 넓게 띄울 그림(Windows 11 알림의 큰 그림). 받는 형태는 <see cref="Image"/> 와 같습니다
-    ///   (<c>data:</c> 또는 로컬 파일). 본문 폭에 맞추고 비율을 지키며, 높이는 180px 를 넘지 않습니다.
+    ///   Picture shown wide below the body (the large picture of Windows 11 notifications). Accepts the same forms
+    ///   as <see cref="Image"/> (<c>data:</c> or a local file). It fits the body width keeping the ratio, and the
+    ///   height does not exceed 180px.
     /// </summary>
     InlineImage: string;
 
-    /// <summary>본문 아래에 링크로 보일 주소. 누르면 기본 브라우저로 엽니다. 비우면 없습니다.</summary>
+    /// <summary>Address shown as a link below the body. Clicking opens it in the default browser. None if
+/// empty.</summary>
     Url: string;
 
-    /// <summary><see cref="Url"/> 대신 보일 문구. 비우면 주소를 그대로 보입니다.</summary>
+    /// <summary>Text shown instead of <see cref="Url"/>. If empty, the address is shown as is.</summary>
     UrlText: string;
 
-    /// <summary>오른쪽 아래에 표시할 동작 링크 문구. 비우면 링크가 없습니다.</summary>
+    /// <summary>Text of the action link shown at the bottom right. No link if empty.</summary>
     ActionText: string;
 
-    /// <summary>링크를 눌렀을 때 실행합니다. 실행 후 토스트는 닫힙니다.</summary>
+    /// <summary>Runs when the link is clicked. The toast closes after it runs.</summary>
     OnAction: TProc;
 
     /// <summary>
-    ///   토스트 본문(링크·닫기 버튼 외 아무 곳)을 눌렀을 때 실행합니다. 실행 후 닫힙니다.
+    ///   Runs when the toast body (anywhere except the link and close button) is clicked. Closes after it runs.
     /// </summary>
-    /// <remarks>시스템 알림처럼 "눌러서 해당 화면으로 이동" 하는 흐름에 씁니다.</remarks>
+    /// <remarks>Used for the "click to go to that screen" flow, as in system notifications.</remarks>
     OnClick: TProc;
 
     Kind: TToastKind;
 
-    /// <summary>표시 시간(ms). 0 이하이면 사용자가 누를 때까지 남습니다.</summary>
+    /// <summary>Display time (ms). 0 or less stays until the user clicks.</summary>
     DurationMs: Integer;
 
-    /// <summary>기본값(tkInfo · 3000ms)으로 채운 정보를 만듭니다.</summary>
+    /// <summary>Makes info filled with defaults (tkInfo, 3000ms).</summary>
     class function Create(const AText: string): TToastInfo; static;
   end;
 
-  /// <summary>알림 한 건을 포커스를 빼앗지 않는 팝업으로 그리고, 등장과 퇴장 애니메이션을 처리한다.</summary>
+  /// <summary>Draws one notification as a popup that does not steal focus, and handles the appear and disappear
+/// animation.</summary>
   TToastWindow = class(TWinForm)
   private
     FInfo: TToastInfo;
-    { Info.Image 를 딱 한 번 디코드해 둔 결과. 디바이스에 묶이지 않는 순수 픽셀이라
-      매 프레임 CreateBitmapFromBuffer 로 올려 그리면 된다(SVG 아이콘과 같은 방식). }
+    { Result of decoding Info.Image exactly once. Pure pixels not bound to a device, so each frame it is just uploaded
+      with CreateBitmapFromBuffer and drawn (the same way as SVG icons). }
     FImageBuf: TArray<Cardinal>;
     FImageH: Integer;
     FImageW: Integer;
-    FInlineBuf: TArray<Cardinal>;   // Info.InlineImage 디코드 결과
+    FInlineBuf: TArray<Cardinal>;   // Decode result of Info.InlineImage
     FInlineH: Integer;
     FInlineW: Integer;
-    FUrlRect: TRect;         // 주소 링크 히트 영역
+    FUrlRect: TRect;         // Hit area of the address link
     FUrlHot: Boolean;
-    FActionRect: TRect;      // 링크 히트 영역(클라이언트 좌표). 링크가 없으면 빈 사각형
+    FActionRect: TRect;      // Link hit area (client coordinates). An empty rectangle if there is no link
     FActionHot: Boolean;
-    FBaseLeft: Integer;      // 스택이 정해 준 기준 위치(슬라이드 오프셋 적용 전)
+    FBaseLeft: Integer;      // Base position set by the stack (before applying the slide offset)
     FBaseTop: Integer;
     FCloseHot: Boolean;
-    FCloseRect: TRect;       // 닫기(✕) 히트 영역. 표시하지 않으면 빈 사각형
-    FElapsedMs: Integer;     // 표시 후 경과(일시정지 중에는 늘지 않는다)
+    FCloseRect: TRect;       // Close (✕) hit area. An empty rectangle if not shown
+    FElapsedMs: Integer;     // Elapsed since shown (does not grow while paused)
     FManager: TToast;
     FPaused: Boolean;
     FPhase: TToastPhase;
-    FPPI: Integer;           // 이 토스트가 놓인 모니터의 DPI
-    FSlideFrom: Integer;     // 등장 슬라이드 시작 오프셋(px, 부호 포함)
-    FSlideOffset: Integer;   // 현재 오프셋
+    FPPI: Integer;           // DPI of the monitor this toast is on
+    FSlideFrom: Integer;     // Start offset of the appear slide (px, signed)
+    FSlideOffset: Integer;   // Current offset
     FTimer: TTimer;
 
     procedure DoTick(Sender: TObject);
     /// <summary>
-    ///   디코드해 둔 그림을 <paramref name="ADest"/> 에 <b>가운데 잘라</b> 그린다(cover).
-    ///   비율을 유지하며 짧은 변을 채우고 넘치는 쪽을 잘라 낸다 — 늘어나 보이지 않게.
+    ///   Draws the decoded picture into <paramref name="ADest"/>, center cropped (cover).
+    ///   Fills the short side keeping the ratio and cuts off the overflowing side — so that it does not look
+    ///   stretched.
     /// </summary>
     procedure DrawImage(AD2D: TD2DCanvas; const ADest: TRect);
-    /// <summary>픽셀 버퍼를 칸에 가운데 잘라(cover) 그린다.</summary>
+    /// <summary>Draws a pixel buffer center cropped (cover) into the box.</summary>
     procedure DrawBuffer(AD2D: TD2DCanvas; const ABuf: TArray<Cardinal>; AW, AH: Integer; const ADest: TRect);
-    /// <summary>본문 아래 큰 그림의 높이 — 폭에 비율을 맞추고 상한을 둔다. 재기와 그리기가 같은 값을 쓴다.</summary>
+    /// <summary>Height of the large picture below the body — keeps the ratio to the width with an upper limit.
+/// Measuring and drawing use the same value.</summary>
     function  InlineImageHeight(AWidth: Integer): Integer;
-    /// <summary>주소 링크에 보일 문구.</summary>
+    /// <summary>Text to show on the address link.</summary>
     function  UrlCaption: string;
     /// <summary>
-    ///   왼쪽 자리의 한 변(96DPI 논리값). 그림이 있으면 그림 크기, 없으면 아이콘 크기다.
-    ///   주의: 본문 왼쪽 여백과 최소 높이가 같은 값을 봐야 하므로 계산을 여기 하나로 둔다.
+    ///   Side of the left area (96 DPI logical value). The picture size if there is a picture, otherwise the icon
+    ///   size.
+    ///   Warning: the left padding of the body and the minimum height must see the same value, so the calculation
+    ///   is kept here alone.
     /// </summary>
     function  IconSlot: Integer;
-    /// <summary>96DPI 논리값을 이 토스트가 놓인 모니터 배율로 환산한다.</summary>
+    /// <summary>Converts a 96 DPI logical value to the scale of the monitor this toast is on.</summary>
     /// <remarks>
-    ///   주의: 이 창은 <c>TWinForm</c> 파생이라 <c>TCustomForm.Sc</c> 를 상속받지 못한다.
-    ///   이름만 SC 관례에 맞추고 셈은 전역 <see cref="ScaleToPPI"/> 에 맡긴다.
-    ///   주의: <c>FPPI</c> 는 <b>이 토스트가 뜬 모니터</b>의 DPI 다 — 폼의 CurrentPPI 가 아니다.
+    ///   Warning: this window derives from <c>TWinForm</c>, so it does not inherit <c>TCustomForm.Sc</c>.
+    ///   Only the name follows the platform convention; the calculation is left to the global <see cref="ScaleToPPI"/>.
+    ///   Warning: <c>FPPI</c> is the DPI of the monitor this toast appeared on — not the form's CurrentPPI.
     /// </remarks>
     function  Sc(AValue: Integer): Integer;
     procedure ResolveColors(out ABg, ABorder, AText: TColor; out AGlyph: string);
     procedure StartFadeOut;
     procedure UpdateHeight;
-    /// <summary>둥근 모서리 — 레이어드 팝업이라 창 영역(Region)으로 잘라야 한다.</summary>
+    /// <summary>Rounded corners — a layered popup, so it has to be cut with a window region.</summary>
     procedure UpdateRegion;
     procedure CMMouseEnter(var AMsg: TMessage); message CM_MOUSEENTER;
     procedure CMMouseLeave(var AMsg: TMessage); message CM_MOUSELEAVE;
@@ -180,27 +188,29 @@ type
     procedure CreateParams(var AParams: TCreateParams); override;
     procedure Paint; override;
   public
-    /// <summary>알림 내용에 맞춰 투명한 팝업 창을 만들고 등장 애니메이션 타이머를 시작한다.</summary>
+    /// <summary>Creates a transparent popup window fitting the notification content and starts the appear animation
+/// timer.</summary>
     constructor CreateToast(AOwner: TComponent; const AInfo: TToastInfo);
     destructor Destroy; override;
 
-    /// <summary>스택이 정해 준 기준 위치를 기억하고 현재 슬라이드 오프셋을 얹어 배치한다.</summary>
-    /// <param name="ALeft">기준 좌측(화면 좌표).</param>
-    /// <param name="ATop">기준 상단(화면 좌표).</param>
+    /// <summary>Remembers the base position set by the stack and places it with the current slide offset
+/// added.</summary>
+    /// <param name="ALeft">Base left (screen coordinates).</param>
+    /// <param name="ATop">Base top (screen coordinates).</param>
     procedure SetBasePos(ALeft, ATop: Integer);
 
-    /// <summary>포커스를 줄 수 있을 때만 준다 — 받을 수 없는 상태면 조용히 넘어갑니다.</summary>
+    /// <summary>Gives focus only when it can: silently passes if it cannot receive it.</summary>
     /// <remarks>
-    ///   주의: VCL <c>SetFocus</c> 는 숨김·비활성 상태에서 <c>EInvalidOperation</c> 을 던진다.
-    ///   포커스는 편의 동작이라 실패가 예외일 이유가 없다.
+    ///   Warning: VCL <c>SetFocus</c> throws <c>EInvalidOperation</c> when hidden or disabled.
+    ///   Focus is a convenience, so failure has no reason to be an exception.
     /// </remarks>
     procedure SetFocus; override;
 
-    /// <summary>이 창의 테두리 색과 기본 글리프를 정하는 알림 종류.</summary>
+    /// <summary>Notification kind that decides the border color and default glyph of this window.</summary>
     property ToastKind: TToastKind read FInfo.Kind;
   end;
 
-  /// <summary>앱 전체의 토스트 표시 설정과 화면에 뜬 알림 스택을 관리한다.</summary>
+  /// <summary>Manages the app-wide toast display settings and the notification stack on screen.</summary>
   TToast = class(TInterfacedObject, IThemeObserver)
   strict private
     class var FInstance: TToast;
@@ -222,66 +232,69 @@ type
     procedure NotifyWindowDestroyed(AWindow: TToastWindow);
     procedure OnToastClose(Sender: TObject; var Action: TCloseAction);
     procedure RelayoutStack;
-    { IThemeObserver — 싱글톤이라 ref-count 억제 }
+    { IThemeObserver — a singleton, so ref-counting is suppressed }
     function _AddRef: Integer; stdcall;
     function _Release: Integer; stdcall;
     procedure ThemeChanged;
   public
-    /// <summary>알림 창 목록을 만들고 테마 변경 알림을 받도록 등록한다.</summary>
+    /// <summary>Creates the notification window list and registers to receive theme change notifications.</summary>
     constructor CreateInstance;
     destructor Destroy; override;
 
-    /// <summary>관리 중인 토스트 창을 모두 닫는다.</summary>
+    /// <summary>Closes all managed toast windows.</summary>
     class procedure ClearAll;
 
-    { ---- 전역 표시 설정 ----
-      토스트는 컴포넌트가 아니라 클래스 API 라 설정도 클래스 프로퍼티로 노출한다.
-      전부 96DPI 논리값이며 실제 표시 때 모니터 배율로 환산된다. }
+    { ---- Global display settings ----
+      A toast is a class API, not a component, so the settings are exposed as class properties too.
+      All are 96 DPI logical values, converted to the monitor scale when shown. }
 
-    /// <summary>스택이 붙는 화면 모서리. 기본 우하단.</summary>
+    /// <summary>Screen corner the stack attaches to. Default bottom right.</summary>
     class property Position: TToastPosition read FPosition write FPosition;
-    /// <summary>토스트 폭(96DPI 논리 px). 기본 340.</summary>
+    /// <summary>Toast width (96 DPI logical px). Default 340.</summary>
     class property ToastWidth: Integer read FToastWidth write FToastWidth;
-    /// <summary>화면 가장자리 여백(96DPI 논리 px). 기본 12.</summary>
+    /// <summary>Margin from the screen edge (96 DPI logical px). Default 12.</summary>
     class property ScreenMargin: Integer read FScreenMargin write FScreenMargin;
-    /// <summary>토스트 사이 간격(96DPI 논리 px). 기본 8.</summary>
+    /// <summary>Gap between toasts (96 DPI logical px). Default 8.</summary>
     class property Spacing: Integer read FSpacing write FSpacing;
     /// <summary>
-    ///   동시에 보이는 최대 개수. 넘치면 <b>가장 오래된 것부터</b> 닫는다. 0 이면 무제한.
+    ///   Maximum number visible at once. Beyond it, the oldest are closed first. 0 means unlimited.
     /// </summary>
     class property MaxVisible: Integer read FMaxVisible write FMaxVisible;
-    /// <summary>모서리 반지름(96DPI 논리 px). 0 이면 각진 사각. 기본 8.</summary>
+    /// <summary>Corner radius (96 DPI logical px). 0 gives a sharp rectangle. Default 8.</summary>
     class property CornerRadius: Integer read FCornerRadius write FCornerRadius;
-    /// <summary>우상단 닫기(✕) 버튼 표시. 기본 True.</summary>
+    /// <summary>Show the close (✕) button at the top right. Default True.</summary>
     class property ShowCloseButton: Boolean read FShowCloseButton write FShowCloseButton;
-    /// <summary>남은 시간을 하단 띠로 표시. 기본 False(Windows 11 알림 모양). 무기한 토스트에는 나오지 않는다.</summary>
+    /// <summary>Show the time left as a bar at the bottom. Default False (the look of Windows 11 notifications). Not
+/// shown for toasts without a time limit.</summary>
     class property ShowProgress: Boolean read FShowProgress write FShowProgress;
-    /// <summary>마우스를 올리면 남은 시간이 멈춘다. 기본 True.</summary>
+    /// <summary>Hovering the mouse pauses the time left. Default True.</summary>
     class property PauseOnHover: Boolean read FPauseOnHover write FPauseOnHover;
-    /// <summary>등장할 때 스택 바깥에서 밀려 들어오는 거리(96DPI 논리 px). 0 이면 페이드만.</summary>
+    /// <summary>Distance it slides in from outside the stack when appearing (96 DPI logical px). 0 means fade
+/// only.</summary>
     class property SlideDistance: Integer read FSlideDistance write FSlideDistance;
 
     /// <summary>
-    ///   제목·아이콘·동작 링크를 포함한 토스트를 띄웁니다.
+    ///   Shows a toast including a title, icon and action link.
     /// </summary>
     class procedure Show(const AInfo: TToastInfo); overload;
-    /// <summary>본문만 있는 토스트를 띄운다. 기본은 정보 알림이며, 표시 시간은 3000ms이다.</summary>
+    /// <summary>Shows a body-only toast. By default an information notification with a display time of
+/// 3000ms.</summary>
     class procedure Show(const AText: string; AKind: TToastKind = tkInfo; ADurationMs: Integer = 3000); overload;
 
     /// <summary>
-    ///   본문 오른쪽 아래에 누를 수 있는 링크를 단 토스트를 띄웁니다.
-    ///   ("실행 취소" · "폴더 열기" 처럼 알림에서 바로 이어지는 동작에 씁니다.)
+    ///   Shows a toast with a clickable link at the bottom right of the body.
+    ///   (For actions that follow straight from a notification, such as "undo" or "open folder".)
     /// </summary>
-    /// <param name="AOnAction">링크를 누르면 실행됩니다. 실행 후 토스트가 닫힙니다.</param>
+    /// <param name="AOnAction">Runs when the link is clicked. The toast closes after it runs.</param>
     class procedure ShowAction(const AText, AActionText: string; AOnAction: TProc;
       AKind: TToastKind = tkInfo; ADurationMs: Integer = 6000);
-    /// <summary>오류를 알리는 본문 토스트를 띄운다. 기본 표시 시간은 5000ms이다.</summary>
+    /// <summary>Shows a body toast that reports an error. The default display time is 5000ms.</summary>
     class procedure ShowError(const AText: string; ADurationMs: Integer = 5000);
-    /// <summary>일반 안내를 전하는 본문 토스트를 띄운다. 기본 표시 시간은 3000ms이다.</summary>
+    /// <summary>Shows a body toast with general information. The default display time is 3000ms.</summary>
     class procedure ShowInfo(const AText: string; ADurationMs: Integer = 3000);
-    /// <summary>작업 성공을 알리는 본문 토스트를 띄운다. 기본 표시 시간은 3000ms이다.</summary>
+    /// <summary>Shows a body toast that reports success. The default display time is 3000ms.</summary>
     class procedure ShowSuccess(const AText: string; ADurationMs: Integer = 3000);
-    /// <summary>경고를 전하는 본문 토스트를 띄운다. 기본 표시 시간은 4000ms이다.</summary>
+    /// <summary>Shows a body toast with a warning. The default display time is 4000ms.</summary>
     class procedure ShowWarn(const AText: string; ADurationMs: Integer = 4000);
   end;
 

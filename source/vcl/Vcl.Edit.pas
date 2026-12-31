@@ -1,11 +1,11 @@
 ﻿unit Vcl.Edit;
 
-// TCustomEdit — D2D 직접 렌더링 단일라인 에디트 추상 베이스. IAccessibleControl 을 구현해
-//   에디트 패밀리 전체(TEdit/MaskEdit/SpinEdit/ButtonEdit 계열 등)에 UIA Value/Edit
-//   시맨틱을 공통 제공한다(virtual 메서드 — 파생은 필요시 override 로 특수화).
-// TEdit — TCustomEdit 의 구체 파생(추가 동작 없음).
-// 캐럿/선택/클립보드/한글 IME 인라인 조합/가로 스크롤/MaxLength/ReadOnly/
-// PasswordChar/Placeholder 지원. SC 공통 TCustomControl + TD2DCanvas + Theme 기반.
+// TCustomEdit - abstract base of the single-line edit rendered directly with D2D. It implements IAccessibleControl to
+//   provide UIA Value/Edit semantics to the whole edit family (TEdit/MaskEdit/SpinEdit/ButtonEdit and so on)
+//   (virtual methods - descendants specialize them with override as needed).
+// TEdit - the concrete descendant of TCustomEdit (no extra behavior).
+// Supports caret/selection/clipboard/inline Korean IME composition/horizontal scrolling/MaxLength/ReadOnly/
+// PasswordChar/Placeholder. Based on the platform common TCustomControl + TD2DCanvas + Theme.
 
 interface
 
@@ -30,112 +30,112 @@ uses
   Vcl.InputStyle,
   Vcl.Style,
   System.Decimals,
-  System.Async,          { IAliveToken — 예약한 콜백의 UAF 가드 }
+  System.Async,          { IAliveToken - UAF guard for scheduled callbacks }
   Vcl.BalloonTip,
   Vcl.Themes,
-  Vcl.EditMessages,   { Win32 에디트의 메시지(EM_SETSEL …) }
-  Vcl.EditTarget,     { IEditTarget — 바깥에서 표준 편집을 시킬 수 있게 }
+  Vcl.EditMessages,   { Messages of the Win32 edit (EM_SETSEL ...) }
+  Vcl.EditTarget,     { IEditTarget - so that standard editing can be commanded from outside }
   Vcl.UIAProvider,
   Vcl.UITypes;
 {$ENDREGION}
 
 type
-  /// <summary>가상 키보드를 띄울 때 넘길 요구 사항.</summary>
+  /// <summary>Requirements to pass when showing the virtual keyboard.</summary>
   /// <remarks>
-  ///   주의: 키보드 컴포넌트의 타입(레이아웃·언어 열거형)을 쓰지 않고 원시 값만 담는다.
-  ///   그 타입들은 상위 패키지(FBControls.Widgets)에 있어서, 여기서 참조하면 하위
-  ///   패키지가 상위를 끌어와 <b>패키지 계층이 뒤집힌다</b>(실제로 그렇게 만들었다가
-  ///   "FBControls already contains unit 'System.Hangul'" 로 빌드가 깨졌다).
+  ///   Warning: holds only primitive values, not the keyboard component's types (layout and language enumerations).
+  ///   Those types are in an upper package (FBControls.Widgets), so referencing them here would make the lower
+  ///   package pull in the upper one and invert the package hierarchy (the build then fails with
+  ///   "FBControls already contains unit 'System.Hangul'").
   /// </remarks>
   TVirtualKeyboardOptions = record
-    /// <summary>입력 가능한 최대 문자 수. 0 이면 무제한.</summary>
+    /// <summary>Maximum number of characters that can be entered. 0 means unlimited.</summary>
     MaxLength: Integer;
-    /// <summary>암호 문자. #0 이면 일반 표시.</summary>
+    /// <summary>Password character. #0 shows the text normally.</summary>
     PasswordChar: Char;
-    /// <summary>숫자만 받는 칸인지. 참이면 키보드가 숫자패드로 열린다.</summary>
+    /// <summary>Whether the field takes only numbers. If true the keyboard opens as a number pad.</summary>
     NumbersOnly: Boolean;
-    /// <summary>키보드 창 폭(논리값). 0 이면 키보드 기본값.</summary>
+    /// <summary>Keyboard window width (logical). 0 means the keyboard's default.</summary>
     Width: Integer;
-    /// <summary>키보드 창 높이(논리값). 0 이면 키보드 기본값.</summary>
+    /// <summary>Keyboard window height (logical). 0 means the keyboard's default.</summary>
     Height: Integer;
   end;
 
-  /// <summary>가상 키보드를 모달로 띄워 문자열을 편집하는 함수.</summary>
-  /// <returns>확정하면 True 이고 <paramref name="AText"/> 가 갱신된다. 취소면 False.</returns>
+  /// <summary>Function that shows the virtual keyboard modally to edit a string.</summary>
+  /// <returns>True if confirmed, and <paramref name="AText"/> is updated. False if cancelled.</returns>
   TVirtualKeyboardShowProc = function(var AText: string;
     const AOptions: TVirtualKeyboardOptions): Boolean;
 
-/// <summary>가상 키보드 구현을 등록한다. 키보드 유닛이 자기 <c>initialization</c> 에서 부른다.</summary>
-/// <param name="AProc">모달 키보드를 띄우는 함수. nil 이면 등록을 해제한다.</param>
+/// <summary>Registers the virtual keyboard implementation. The keyboard unit calls it in its own
+/// <c>initialization</c>.</summary>
+/// <param name="AProc">Function that shows the modal keyboard. nil unregisters.</param>
 /// <remarks>
-///   주의: <b>의존 방향을 뒤집기 위한 장치다.</b> 에디트(하위 패키지)가 키보드(상위 패키지)를
-///   직접 부르면 상위 유닛이 하위 패키지로 딸려 들어와 패키지 구성이 깨진다.
-///   대신 상위가 자기를 등록하고, 하위는 등록된 것이 있을 때만 쓴다.
-///   등록이 없으면 <c>ShowKeyboard</c> 는 조용히 False 를 돌려준다.
+///   Warning: this exists to invert the dependency direction. If the edit (lower package) called the keyboard
+///   (upper package) directly, the upper units would be dragged into the lower package and break the package layout.
+///   Instead the upper one registers itself, and the lower one uses it only when something is registered.
+///   With nothing registered, <c>ShowKeyboard</c> silently returns False.
 /// </remarks>
 procedure RegisterVirtualKeyboard(AProc: TVirtualKeyboardShowProc);
 
 type
-  /// <summary>가상 키보드를 언제 띄울지.</summary>
+  /// <summary>When to show the virtual keyboard.</summary>
   TEditKeyboardMode = (
-    /// <summary>쓰지 않는다(기본). 기존 동작 그대로.</summary>
+    /// <summary>Not used (default). Existing behavior unchanged.</summary>
     ekmNone,
-    /// <summary>컨트롤 안 키보드 버튼을 눌렀을 때만 띄운다.</summary>
+    /// <summary>Shown only when the keyboard button inside the control is pressed.</summary>
     ekmButton,
-    /// <summary>포커스를 받으면 바로 띄운다(키오스크·터치 단말).</summary>
+    /// <summary>Shown as soon as focus is received (kiosks, touch terminals).</summary>
     ekmFocus
   );
 
-  /// <summary>에디트가 <b>스스로 가져가는</b> 특수 키.</summary>
+  /// <summary>Special keys the edit takes for itself.</summary>
   /// <remarks>
-  ///   주의: VCL 은 Enter·Esc 를 <b>폼의 기본/취소 단추</b>로 먼저 보낸다(<c>CM_DIALOGKEY</c>).
-  ///   그래서 그 키들은 에디트의 <c>OnKeyDown</c> 에 <b>도착하지 않는다</b> — 핸들러를 걸어
-  ///   두고도 아무 일이 일어나지 않아 원인을 찾기 어렵다(종목 코드칸의 Enter 가
-  ///   추천 목록을 고르지 못하고 주문 단추로 갔다). 여기에 키를 넣으면 그 가로채기를 막고
-  ///   <c>KeyDown</c> 까지 내려온다.
+  ///   Warning: the VCL sends Enter and Esc to the form's default/cancel button first (<c>CM_DIALOGKEY</c>).
+  ///   So those keys never arrive at the edit's <c>OnKeyDown</c> - a handler is set and nothing happens, and the
+  ///   cause is hard to find. Putting a key here blocks that interception and lets it come down to <c>KeyDown</c>.
   /// </remarks>
   TEditSpecialKey = (
-    /// <summary>Enter 를 에디트가 처리한다(폼의 기본 단추로 보내지 않는다).</summary>
+    /// <summary>The edit handles Enter (it is not sent to the form's default button).</summary>
     eskReturn,
-    /// <summary>Esc 를 에디트가 처리한다(폼의 취소 단추로 보내지 않는다).</summary>
+    /// <summary>The edit handles Esc (it is not sent to the form's cancel button).</summary>
     eskEscape,
-    /// <summary>Tab 을 에디트가 처리한다(폼의 다음 컨트롤로 보내지 않는다) — 칸 편집기처럼 Tab 이 「다음 칸」인 자리.</summary>
+    /// <summary>The edit handles Tab (it is not sent to the form's next control) - for places such as cell editors where
+/// Tab means "next cell".</summary>
     eskTab
   );
-  /// <summary>폼 대신 에디트가 직접 처리할 특수 키들(<see cref="TEditSpecialKey"/> 집합).</summary>
+  /// <summary>Special keys the edit handles itself instead of the form (set of <see cref="TEditSpecialKey"/>).</summary>
   TEditSpecialKeys = set of TEditSpecialKey;
 
-  /// <summary>입력 칸의 <b>앞뒤 공백</b>을 언제·어디까지 다듬을지.</summary>
+  /// <summary>When and how far to trim the leading and trailing spaces of the input field.</summary>
   /// <remarks>
-  ///   주의: <b>다듬는 때는 <u>포커스를 잃을 때</u></b>다(<c>DoExit</c>). 치는 도중에 손대면
-  ///   커서가 튀고, 공백 하나를 넣고 다음 글자를 치려던 사람의 입력을 가로챈다.
-  ///   <para>주의: <b>왜 필요한가</b>: 붙여넣기·손입력으로 들어온 앞뒤 공백은 <b>보이지 않는데</b>
-  ///   비교·검색·저장에서 다른 값이 된다. 「같은 걸 넣었는데 안 찾아진다」의 흔한 원인이고,
-  ///   화면만 봐서는 영영 알 수 없다.</para>
-  ///   <para>주의: 기본은 <c>etrNone</c> — 동작을 바꾸지 않는다. 공백이 <b>뜻을 갖는</b> 칸
-  ///   (서식 문자열·구분자 입력)이 있으므로 켜는 것은 쓰는 쪽이 정한다.</para>
+  ///   Warning: trimming happens when focus is lost (<c>DoExit</c>). Touching the text while typing makes the
+  ///   cursor jump and intercepts the input of someone who typed a space and is about to type the next character.
+  ///   <para>Warning: why it is needed: leading and trailing spaces that came in by pasting or typing are invisible
+  ///   but make a different value in comparison, search and saving. They are a common cause of "I entered the same
+  ///   thing but it is not found", and looking at the screen never reveals it.</para>
+  ///   <para>Warning: the default is <c>etrNone</c> - behavior is unchanged. Some fields give spaces meaning
+  ///   (format strings, separator input), so turning it on is the user's decision.</para>
   /// </remarks>
   TEditTrim = (
-    /// <summary>다듬지 않는다(기본). 친 그대로 둔다.</summary>
+    /// <summary>No trimming (default). Left as typed.</summary>
     etrNone,
-    /// <summary>앞쪽 공백만 뗀다.</summary>
+    /// <summary>Removes leading spaces only.</summary>
     etrLeft,
-    /// <summary>뒤쪽 공백만 뗀다.</summary>
+    /// <summary>Removes trailing spaces only.</summary>
     etrRight,
-    /// <summary>앞뒤 모두 뗀다.</summary>
+    /// <summary>Removes both.</summary>
     etrAll
   );
 
   /// <summary>
-  ///   D2D 로 그리는 한 줄 편집기의 공통 베이스. 팔레트에 올라가는 것은 <see cref="TEdit"/> 이고,
-  ///   파생(스핀·마스크·버튼 에디트·검색 상자)이 이 클래스를 나눠 씁니다.
+  ///   Common base of the single-line editor drawn with D2D. What goes on the palette is <see cref="TEdit"/>, and
+  ///   the descendants (spin, mask, button edit, search box) share this class.
   /// </summary>
   /// <remarks>
-  ///   <para>IME 조합을 직접 다룹니다 — 확정 전 글자까지 보려면 <c>Text</c> 가 아니라
-  ///   <c>TextWithComposition</c> 을 보십시오.</para>
-  ///   <para>배경·글자색은 <b>테마</b>에서 옵니다. <c>Color</c> 나 <c>Font.Color</c> 를 정하면 그 색으로
-  ///   그리고(델파이와 같다), 앱의 CSS 가 준 색이 있으면 그쪽이 이깁니다. <c>clWindow</c>·<c>clWindowText</c> 는
-  ///   델파이의 기본값이라 정하지 않은 것으로 봅니다.</para>
+  ///   <para>Handles IME composition directly - to see characters not yet committed, look at
+  ///   <c>TextWithComposition</c> instead of <c>Text</c>.</para>
+  ///   <para>Background and text colors come from the theme. If <c>Color</c> or <c>Font.Color</c> is set it is drawn
+  ///   in that color (same as Delphi), and if the app's CSS gives a color, that one wins. <c>clWindow</c> and
+  ///   <c>clWindowText</c> are Delphi's defaults, so they count as not set.</para>
   /// </remarks>
   TCustomEdit = class(TCustomControl, IAccessibleControl, IErrorState, IEditTarget, IEditMessageTarget, IUndoTarget, IValidatable)
   private
@@ -143,77 +143,78 @@ type
       TEditUndoRec = record
         FBefore: string;
         FCaretBefore: Integer;
-        FAnchorBefore: Integer;   { 고른 자리의 다른 끝 — 되돌리면 선택도 돌아온다. 없으면 -1 }
+        FAnchorBefore: Integer;   { The other end of the selected position - restored together with the selection on undo. -1 if none }
       end;
   protected
-    { 주의: 큐에 예약한 코드가 이 컨트롤이 파괴된 뒤 실행될 수 있다 — 표식을 함께 넘겨
-      (TAsync.PostAlive) 그때는 아무것도 만지지 않게 한다. }
+    { Warning: code scheduled on the queue may run after this control is destroyed - pass the token along
+      (TAsync.PostAlive) so that it then touches nothing. }
     FAlive: IAliveToken;
     FText: string;
-    FCaret: Integer;          // 캐럿 위치(0..Length(FText))
-    FSelAnchor: Integer;      // 선택 앵커(-1=없음)
-    FScrollX: Single;         // 가로 스크롤(px)
-    FCaretOn: Boolean;        // 깜빡임 표시 상태
+    FCaret: Integer;          // caret position (0..Length(FText))
+    FSelAnchor: Integer;      // selection anchor (-1=none)
+    FScrollX: Single;         // horizontal scroll (px)
+    FCaretOn: Boolean;        // blink display state
     FReadOnly: Boolean;
-    FByProgram: Boolean;       { SelText·EM_REPLACESEL 이 바꾸는 중 — 읽기 전용이어도 된다 }
-    FMaxLength: Integer;      // 0=무제한
+    FByProgram: Boolean;       { SelText or EM_REPLACESEL is changing the text - allowed even when read only }
+    FMaxLength: Integer;      // 0=unlimited
     FAutoTab: Boolean;
-    FPasswordChar: Char;      // #0=일반
+    FPasswordChar: Char;      // #0=normal
 
-    { 가상 키보드 }
+    { Virtual keyboard }
     FKeyboardMode: TEditKeyboardMode;
     FKeyboardWidth: Integer;
     FKeyboardHeight: Integer;
     FKeyboardHover: Boolean;
-    { 주의: 재진입 가드. ekmFocus 는 포커스를 받을 때 모달을 띄우는데, 모달이 닫히면 포커스가
-      돌아오면서 다시 열린다 — 끝없이 열린다. }
+    { Warning: reentrancy guard. ekmFocus shows a modal when focus is received, and when the modal closes, focus
+      returns and it opens again - it would open endlessly. }
     FKeyboardShowing: Boolean;
     FPlaceholder: string;
-    { 생성자 사슬이 끝난 뒤의 안내문(AfterConstruction) — 이 값이면 .dfm 에 쓰지 않는다. }
+    { Placeholder after the constructor chain ends (AfterConstruction) - with this value it is not written to the form file. }
     FDefaultPlaceholder: string;
     FRestoring: Boolean;
-    FRuleError: string;       // SetRuleError 가 ErrorText 에 적은 것
-    FErrorText: string;       // 비어 있지 않으면 오류 상태 — 테두리를 error 색으로 + 힌트로 사유 표시
-    { 오류가 힌트를 덮어쓰는 동안 보관하는 앱의 원래 힌트 — 오류를 지우면 되돌린다. }
+    FRuleError: string;       // what SetRuleError wrote into ErrorText
+    FErrorText: string;       // error state if not empty - border in the error color + reason shown as a hint
+    { The app's original hint, kept while the error overwrites the hint - restored when the error is cleared. }
     FSavedHint: string;
     FSavedParentShowHint: Boolean;
     FSavedShowHint: Boolean;
     FHintSaved: Boolean;
-    FRequired: Boolean;       // 필수 입력 — 테두리를 required.border 색으로
-    FMinLength: Integer;      // 0=제한 없음. 비어 있지 않을 때만 본다
-    FPattern: string;         // 정규식. 비어 있지 않을 때만 본다
-    FPatternError: string;    // Pattern 위반 사유. 비우면 기본 문구
-    FRule: string;            // 이름 붙은 규칙(System.ValidationRules). 비어 있지 않을 때만 본다
+    FRequired: Boolean;       // required input - border in the required.border color
+    FMinLength: Integer;      // 0=no limit. Checked only when not empty
+    FPattern: string;         // regular expression. Checked only when not empty
+    FPatternError: string;    // reason for a Pattern violation. Empty uses the default text
+    FRule: string;            // named rule (System.ValidationRules). Checked only when not empty
     FOnValidate: TValidateInputEvent;
-    FStandalone: Boolean;     // 독립 사용 시 외곽선 그림
-    FBorderLine: TBorderLineStyle;   // 외곽선 스타일(기본 blsSolid)
-    FLineBefore: TBorderLineStyle;   // BorderStyle := bsNone 이 치운 것
-    FOEMConvert: Boolean;     // 델파이 호환 — 값만 보관
-    FMouseSel: Boolean;       // 마우스 드래그 선택 중
-    FImeComp: string;         // 조합 중 문자열(GCS_COMPSTR)
-    FLangKey: string;         // 다국어 키(설정 시 Placeholder 를 SLang 으로 채움)
-    FLeftMargin: Integer;     // 텍스트 좌측 추가 여백(96DPI 논리값)
-    FModified: Boolean;       // 사용자 편집 발생 여부
-    { UIA 값 변경 통지의 직전 값 — 같은 값을 되풀이해 보내지 않기 위한 기준선.
-      주의: Text 가 아니라 UIAValue 를 담는다(비밀번호 파생이 가린 값을 그대로 따른다). }
+    FStandalone: Boolean;     // draws the outline when used standalone
+    FBorderLine: TBorderLineStyle;   // outline style (default blsSolid)
+    FLineBefore: TBorderLineStyle;   // what BorderStyle := bsNone removed
+    FOEMConvert: Boolean;     // Delphi compatibility - value only stored
+    FMouseSel: Boolean;       // selecting by mouse drag
+    FImeComp: string;         // string being composed (GCS_COMPSTR)
+    FLangKey: string;         // localization key (when set, Placeholder is filled with SLang)
+    FLeftMargin: Integer;     // extra margin left of the text (96 DPI logical value)
+    FModified: Boolean;       // whether a user edit happened
+    { Previous value of the UIA value change notification - the baseline to avoid sending the same value again.
+      Warning: holds UIAValue, not Text (follows the hidden value of password descendants as is). }
     FUIAValueLast: string;
-    FRightMargin: Integer;    // 텍스트 우측 추가 여백(96DPI 논리값)
+    FRightMargin: Integer;    // extra margin right of the text (96 DPI logical value)
     FShowClearButton: Boolean;
     FSearchIcon: Boolean;
-    FSpecialKeys: TEditSpecialKeys;   // 폼에 뺏기지 않고 직접 처리할 키(Enter·Esc)
-    FTrim: TEditTrim;        // 포커스를 잃을 때 앞뒤 공백을 어디까지 뗄지
-    FAutoPopupMenu: Boolean;   // PopupMenu 미지정 시 표준 편집 메뉴를 띄울지
-    FClearHover: Boolean;      // 마우스가 지우기(X) 버튼 위에 있는지 — 배경 hover 효과용
-    FMouseInside: Boolean;     // 마우스가 컨트롤 영역 안에 있는지 — 지우기 버튼 표시 조건용
-    FBalloon: TBalloonTip;   // 필수 미입력 경고 말풍선(D2D 레이어드, 비침습)
+    FSpecialKeys: TEditSpecialKeys;   // keys handled directly without losing them to the form (Enter, Esc)
+    FTrim: TEditTrim;        // how far to trim leading and trailing spaces when focus is lost
+    FAutoPopupMenu: Boolean;   // whether to show the standard edit menu when PopupMenu is not assigned
+    FClearHover: Boolean;      // whether the mouse is over the clear (X) button - for the background hover effect
+    FMouseInside: Boolean;     // whether the mouse is inside the control area - condition for showing the clear button
+    FBalloon: TBalloonTip;   // warning balloon for missing required input (D2D layered, non-intrusive)
     FCharCase: TEditCharCase;
     FNumbersOnly: Boolean;
-    { 숫자만 받는 칸에 소수점이나 맨 앞의 부호를 친 자리. 그 자리에서 이어 친 숫자는 받지 않는다 }
+    { Position where a decimal point or a leading sign was typed into a numbers-only field. Digits typed on from there
+      are not accepted }
     FRefused: Boolean;
     FRefusedText: string;
     FRefusedCaret: Integer;
     FUndoStack: TList<TEditUndoRec>;
-    { UndoEdit 가 되돌릴 글. 사람이 고치기 시작할 때 적는다 }
+    { The text UndoEdit restores. Recorded when the person starts editing }
     FBeforeText: string;
     FBeforeKept: Boolean;
     FBeforeModified: Boolean;
@@ -224,7 +225,7 @@ type
     FAlignment: TAlignment;
     FAutoSelect: Boolean;
     FImeMode: TImeMode;
-    /// imDisable 로 떼어낸 입력 컨텍스트(복원용). 0 이면 떼어낸 것이 없다.
+    /// Input context detached by imDisable (for restoring). 0 means nothing was detached.
     FImeSavedContext: HIMC;
     FHideSelection: Boolean;
 
@@ -233,73 +234,79 @@ type
     FOnSelect: TNotifyEvent;
 
     /// <summary>
-    ///   IME 조합 중 문자열이 바뀔 때(그리고 조합이 끝날 때) 호출됩니다.
-    ///   <see cref="OnCompositionChange"/> 를 발생시킵니다.
+    ///   Called when the IME composition string changes (and when composition ends).
+    ///   Raises <see cref="OnCompositionChange"/>.
     /// </summary>
     /// <remarks>
-    ///   주의: 파생 컨트롤은 <b>이벤트를 가로채지 말고 이 메서드를 override</b> 한다 —
-    ///   공개 이벤트를 생성자에서 대입해 버리면 앱이 그 이벤트를 못 쓴다.
-    ///   override 할 때 <c>inherited</c> 를 반드시 호출해 앱의 핸들러도 살린다.
+    ///   Warning: descendant controls should override this method rather than intercept the event - assigning the
+    ///   published event in the constructor keeps the app from using it.
+    ///   When overriding, be sure to call <c>inherited</c> so the app's handler still works.
     /// </remarks>
     procedure DoCompositionChange; virtual;
-    /// <summary>더 칠 자리가 없는가 — <see cref="AutoTab"/> 이 묻는다.</summary>
+    /// <summary>Whether there is no more room to type - asked by <see cref="AutoTab"/>.</summary>
     function IsFilled: Boolean; virtual;
-    /// <summary>입력기가 조합하고 있는 글자. 없으면 빈 글.</summary>
+    /// <summary>The characters the input method is composing. Empty string if none.</summary>
     property Composition: string read FImeComp;
 
     function  GetImeComposing: Boolean;
     function  GetTextWithComposition: string;
-    { 포커스가 없을 때 다른 꼴로 보이는 파생(괄호 음수 등)이 재정의한다 }
+    { Overridden by descendants that look different without focus (negative numbers in parentheses and so on) }
     function  ShownText: string; virtual;
-    { 복사·잘라내기가 클립보드에 두는 글. 기본은 고른 글 그대로 }
+    { The text copy and cut put on the clipboard. By default the selected text as is }
     function  ClipboardText: string; virtual;
-    { 글자색을 마지막에 조정한다(음수 색 등). 기본은 그대로 }
+    { Adjusts the text color last (negative number color and so on). By default unchanged }
     procedure AdjustTextColor(AState: TControlStyleState; var AColor: TColor); virtual;
-    { 클립보드에서 온 글을 넣는다. 숫자만 받는 칸은 다른 수가 될 글을 받지 않고 까닭을 알린다 }
+    { Inserts text that came from the clipboard. A numbers-only field does not accept text that would become a
+      different number, and tells why }
     procedure PasteText(const AText: string); virtual;
-    { 숫자만 받는 칸에 친 글자를 받지 않았는지 — 소수점과 부호, 그 뒤에 이어 친 숫자 }
+    { Whether a character typed into a numbers-only field was rejected - decimal point and sign, and digits typed
+      after them }
     function  RefuseTyped(AChar: Char): Boolean;
-    { 글 안의 자리가 놓이는 X(글의 시작에서). 글자를 칸에 맞춰 놓는 파생은 PosAtX, TextLeft, DrawShownText 와 함께 재정의한다 }
+    { X where a position in the text lands (from the start of the text). Descendants that lay out characters to fit
+      cells override it together with PosAtX, TextLeft and DrawShownText }
     function  MeasureUpTo(const AStr: string; ACount: Integer): Single; virtual;
     procedure DrawShownText(const AText: string; AX, AY: Single; const AColor: TColorArgb); virtual;
     /// <summary>
-    ///   캐럿을 왼쪽으로 <b>한 글자</b> 옮긴 위치. 이모지(서로게이트 페어)와 결합 문자를
-    ///   통째로 건너뛴다.
+    ///   Position of the caret moved one character to the left. Skips emoji (surrogate pairs) and combining
+    ///   characters as a whole.
     /// </summary>
-    /// <param name="APos">현재 캐럿 위치(0-based).</param>
-    /// <returns>새 캐럿 위치. 이미 맨 앞이면 0.</returns>
+    /// <param name="APos">Current caret position (0-based).</param>
+    /// <returns>New caret position. 0 if already at the start.</returns>
     /// <remarks>
-    ///   주의: <c>Dec(FCaret)</c> 로 UTF-16 <b>코드 유닛</b> 하나를 물러서면 이모지 한가운데에
-    ///   캐럿이 선다. 그 상태에서 백스페이스를 누르면 <b>반쪽만 지워져</b> 깨진 문자가 남는다.
+    ///   Warning: stepping back one UTF-16 code unit with <c>Dec(FCaret)</c> puts the caret in the middle of an
+    ///   emoji. Pressing Backspace then deletes only half and leaves a broken character.
     /// </remarks>
     function  PrevCaretPos(APos: Integer): Integer;
-    /// <summary>캐럿을 오른쪽으로 한 글자 옮긴 위치(<see cref="PrevCaretPos"/> 의 반대 방향).</summary>
+    /// <summary>Position of the caret moved one character to the right (the opposite direction of
+/// <see cref="PrevCaretPos"/>).</summary>
     function  NextCaretPos(APos: Integer): Integer;
-    function  DisplayText: string;       // 조합 문자열을 캐럿 위치에 끼운 표시용
-    function  DisplayCaret: Integer;     // 표시용 문자열에서의 캐럿 위치
+    function  DisplayText: string;       // for display, with the composition string inserted at the caret position
+    function  DisplayCaret: Integer;     // caret position in the display string
     function  EffectiveAlignment: TAlignment;
-    function  TextLeft: Single; virtual; // 텍스트 시작 X(스크롤 반영)
+    function  TextLeft: Single; virtual; // text start X (scroll applied)
     function  PosAtX(X: Single): Integer; virtual;
     function  SelLo: Integer;
     function  SelHi: Integer;
     function  HasSel: Boolean;
-    { 고른 글을 지우기만 한다 — 실행 취소 기록과 알림은 부른 쪽의 몫이다 }
+    { Only deletes the selected text - the undo record and notifications are the caller's job }
     procedure DeleteSelection; virtual;
     /// <summary>
-    ///   <see cref="Text"/> 의 값. 보이는 글(<c>FText</c>)과 다른 편집기(마스크의 빈 칸)만 재정의한다 — 그때 캐럿과 선택은
-    ///   보이는 글의 자리다.
+    ///   The value of <see cref="Text"/>. Overridden only by editors where it differs from the visible text
+    ///   (<c>FText</c>) (blank positions of a mask) - then the caret and selection are positions in the visible text.
     /// </summary>
     function  GetTextValue: string; virtual;
-    /// <summary>값을 넣을 때 보일 글 — <see cref="GetTextValue"/> 의 반대.</summary>
+    /// <summary>The text to show when a value is set - the opposite of <see cref="GetTextValue"/>.</summary>
     function  ShownTextOf(const AValue: string): string; virtual;
-    /// <summary>값을 넣은 뒤 이어서 칠 자리.</summary>
+    /// <summary>The position to continue typing from after a value is set.</summary>
     function  TypingEnd: Integer; virtual;
-    /// <summary>선택이 없으면 캐럿에서 앞(뒤) 낱말 시작까지를 지웁니다. 선택이 있으면 선택을 지웁니다(Ctrl+Backspace/Delete).</summary>
+    /// <summary>Without a selection, deletes from the caret to the previous (next) word start. With a selection,
+/// deletes the selection (Ctrl+Backspace/Delete).</summary>
     procedure DeleteWord(AForward: Boolean);
     procedure InsertStr(const AStr: string);
     procedure PushUndo(ALenInserted: Integer);
-    { 사용자 동작(지우기 단추, 떠날 때 공백 다듬기)으로 글 전체를 바꾼다 — 실행 취소에 남기고, 수정 표시를 켜고,
-      DoChange 를 거친다. 프로그램이 세우는 Text 대입(OnChange 만 내고 실행 취소를 비운다)과 가른다. }
+    { Replaces the whole text by a user action (clear button, trimming spaces on leave) - records it for undo, sets
+      the modified flag and goes through DoChange. Differs from assigning Text in code (which raises only OnChange
+      and empties undo). }
     procedure ReplaceTextByUser(const AValue: string);
     function  ProcessChar(var AChar: Char; APos: Integer): Boolean; virtual;
     procedure Deselect;
@@ -327,32 +334,35 @@ type
     procedure MoveCaret(ANew: Integer; AExtend: Boolean);
     procedure EnsureCaretVisible;
     procedure DoChange; virtual;
-    { 칸이 스스로 찾은 잘못(범위, 식, 자릿수)을 ErrorText 에 적는다. 앱이 적어 둔 오류는 덮지 않는다 }
+    { Writes a fault the field found itself (range, expression, digit count) into ErrorText. Does not overwrite an
+      error the app wrote }
     procedure SetRuleError(const AError: string);
     procedure ClearRuleError;
-    { 소리와 말풍선으로 까닭을 알린다. 손을 멈추게 하지 않는다 }
+    { Tells why with a sound and a balloon. Does not stop the user's hands }
     procedure TellReason(const AText: string);
     property Balloon: TBalloonTip read FBalloon;
     property  RuleError: string read FRuleError;
-    { Undo 나 Redo 가 글을 되돌리는 중 }
+    { Undo or Redo is restoring the text }
     property  Restoring: Boolean read FRestoring;
     { Delphi's: the text changed - fires OnChange. A ported edit overrides it. }
     procedure Change; virtual;
-    { 화면의 글을 바꾸기만 한다 — 알리는 일은 부른 쪽의 몫이다 }
+    { Only changes the text on screen - notifying is the caller's job }
     procedure AssignText(const AValue: string);
-    { 사람이 고치기 직전에 부른다: 이 칸에 온 뒤 처음이면 지금 글을 UndoEdit 가 되돌릴 글로 적어 둔다 }
+    { Called right before the person edits: if this is the first edit since arriving at this field, records the current
+      text as what UndoEdit restores }
     procedure RememberBefore; virtual;
-    { 목록에서 고르기처럼 사람이 바꾸는데 Text 에 대입하는 곳을 감싼다 — 되돌릴 글을 잊지 않게 }
+    { Wraps places where the person changes the value but Text is assigned, such as picking from a list - so that the
+      text to restore is not forgotten }
     procedure BeginUserChange;
     procedure EndUserChange;
     property BeforeKept: Boolean read FBeforeKept;
     property BeforeText: string read FBeforeText;
-    { 프로그램이 Text 를 바꿨다. 사람의 편집(DoChange)과 달리 Modified 를 켜지 않는다 }
+    { The program changed Text. Unlike a person's edit (DoChange), Modified is not set }
     procedure TextAssigned; virtual;
     procedure NotifyChange;
     procedure DoSelect; virtual;
-    /// <summary>세로 중앙 정렬에 쓸 글자 줄 높이. 내용과 무관하며 0 을 돌려주지 않는다.</summary>
-    /// <remarks>그리기와 IME 조합 위치가 <b>같은 값</b>을 쓰게 하는 것이 목적이다.</remarks>
+    /// <summary>Height of a text line used for vertical centering. Independent of the content and never returns 0.</summary>
+    /// <remarks>The purpose is that drawing and the IME composition position use the same value.</remarks>
     function  TextLineHeight: Integer;
     procedure UpdateImePosition;
     function  GetImeStr(AType: DWORD): string; virtual;
@@ -367,38 +377,41 @@ type
     procedure SetLangKey(const AValue: string);
     procedure SetErrorText(const AValue: string);
     procedure ChangeRestored;
-    { IErrorState — 세터는 이미 있으므로 게터만 더한다. }
+    { IErrorState - the setters already exist, so only the getters are added. }
     function  GetErrorText: string;
   public
     procedure DefaultHandler(var AMessage); override;
-    /// <summary>치던 것을 값으로 확정한다(OnExit 없이). <see cref="TControl.FinishEdit"/> 참조.</summary>
+    /// <summary>Commits what was being typed as a value (without OnExit). See
+/// <see cref="TControl.FinishEdit"/>.</summary>
     function FinishEdit: Boolean; override;
-    /// <summary>이 칸에 온 뒤 고친 것을 고치기 전으로 되돌린다. <see cref="TControl.UndoEdit"/> 참조.</summary>
+    /// <summary>Reverts what was edited since arriving at this field to how it was before. See
+/// <see cref="TControl.UndoEdit"/>.</summary>
     function UndoEdit: Boolean; override;
     function TellWayBack(const AHint: string): Boolean; override;
     procedure KeepEdit; override;
     function ArrowsLeave: Boolean; override;
-    /// <summary><see cref="SpecialKeys"/> 로 받은 Enter·Esc 를 아무도 쓰지 않았으면 폼에 돌려준다.</summary>
+    /// <summary>Gives Enter and Esc received through <see cref="SpecialKeys"/> back to the form if nobody used them.</summary>
     function GivesKeyBack(AKey: Word): Boolean; override;
     function  EditsWithKey(AKey: Word; AShift: TShiftState): Boolean; override;
     /// <summary>
-    ///   선언 규칙(<c>Required</c> → <c>MinLength</c> → <c>Pattern</c>)과 <c>OnValidate</c> 를 차례로
-    ///   평가합니다(<c>IValidatable</c>). 오류 표시는 하지 않습니다 — 판정만.
+    ///   Evaluates the declared rules (<c>Required</c>, <c>MinLength</c>, <c>Pattern</c>) and <c>OnValidate</c> in
+    ///   turn (<c>IValidatable</c>). Does not show an error - only judges.
     /// </summary>
-    /// <param name="AError">실패 사유. 항목 이름이 앞에 붙은 완성 문장.</param>
-    /// <returns>통과면 True.</returns>
+    /// <param name="AError">Reason for failure. A complete sentence with the item name in front.</param>
+    /// <returns>True if it passes.</returns>
     function  ValidateInput(out AError: string): Boolean; virtual;
   protected
     /// <summary>
-    ///   델파이 <c>OEMConvert</c> — 값만 보관한다. 입력한 글자를 OEM 코드 페이지를 거쳐 되돌리는 옛 설정이고,
-    ///   유니코드 입력 칸에는 대응이 없다.
+    ///   Delphi <c>OEMConvert</c> - the value is only stored. It is an old setting that round-trips typed characters
+    ///   through the OEM code page, and a Unicode input field has no counterpart.
     /// </summary>
     property OEMConvert: Boolean read FOEMConvert write FOEMConvert default False;
-    /// <summary>고른 글 — <see cref="SelText"/> 와 <see cref="GetSelTextBuf"/> 가 읽는다. 파생이 재정의해 바꿔 줄 수 있다(델파이와 같다).</summary>
-    /// <remarks>복사·잘라내기는 이것이 아니라 칸의 글을 그대로 쓴다.</remarks>
+    /// <summary>The selected text - read by <see cref="SelText"/> and <see cref="GetSelTextBuf"/>. Descendants may
+/// override it to change it (same as Delphi).</summary>
+    /// <remarks>Copy and cut use the field's text as is, not this.</remarks>
     function  GetSelText: string; virtual;
     procedure SetRequired(AValue: Boolean);
-    /// <summary>검증 문구 앞에 붙일 항목 이름을 정한다. 라벨 → Placeholder → Name 순.</summary>
+    /// <summary>Decides the item name put in front of validation messages. In order: label, Placeholder, Name.</summary>
     function  ValidationDisplayName: string;
     procedure SetStandalone(AValue: Boolean);
     procedure SetBorderLine(const AValue: TBorderLineStyle);
@@ -410,7 +423,7 @@ type
     procedure SetShowClearButton(AValue: Boolean);
     procedure SetSearchIcon(AValue: Boolean);
     procedure SetKeyboardMode(AValue: TEditKeyboardMode);
-    { 이 칸을 가리키는 말풍선. 포커스를 옮기지 않고 AMilliseconds 뒤에 스스로 사라진다 }
+    { A balloon pointing at this field. Does not move focus and disappears by itself after AMilliseconds }
     procedure ShowWarning(const AText: string; AMilliseconds: Integer);
     procedure HideRequiredWarning;
     procedure WMGetDlgCode(var AMsg: TWMGetDlgCode); message WM_GETDLGCODE;
@@ -421,16 +434,16 @@ type
     procedure MouseMove(AShift: TShiftState; AX, AY: Integer); override;
     procedure MouseUp(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     procedure DoubleClick(X, Y: Single); override;
-    { 두 번 누른 자리의 낱말을 고른다. 값 하나가 여러 낱말로 보이는 칸은 재정의한다 }
+    { Selects the word at the double-clicked position. Fields where one value looks like several words override it }
     procedure SelectWordAt(APos: Integer); virtual;
     procedure WMTimer(var AMsg: TWMTimer); message WM_TIMER;
     procedure WMSize(var AMsg: TWMSize); message WM_SIZE;
     procedure CMMouseEnter(var AMsg: TMessage); message CM_MOUSEENTER;
     procedure CMMouseLeave(var AMsg: TMessage); message CM_MOUSELEAVE;
-    /// <summary>사용자가 키보드 레이아웃을 바꾸면 모드를 다시 건다.</summary>
+    /// <summary>Applies the mode again when the user changes the keyboard layout.</summary>
     /// <remarks>
-    ///   주의: 이것이 없으면 한→영 전환 뒤 이 칸이 요구하던 상태를 잃는다(입력기가 바뀌면
-    ///   변환 상태도 새 입력기의 것으로 갈아탄다).
+    ///   Warning: without this, the state this field requires is lost after a Korean-to-English switch (when the
+    ///   input method changes, the conversion state also switches to that of the new one).
     /// </remarks>
     procedure WMInputLangChange(var AMsg: TMessage); message WM_INPUTLANGCHANGE;
     procedure WMImeStartComposition(var AMsg: TMessage); message WM_IME_STARTCOMPOSITION;
@@ -439,119 +452,122 @@ type
     procedure WMImeChar(var AMsg: TMessage); message WM_IME_CHAR;
     procedure WMContextMenu(var AMsg: TWMContextMenu); message WM_CONTEXTMENU;
 
-    /// <summary>지금 사용자가 내용을 고칠 수 있는지 — <b>편집 금지 판정의 단일 출처</b>.</summary>
+    /// <summary>Whether the user can edit the content now - the single source of the edit prohibition check.</summary>
     /// <remarks>
-    ///   주의: 타이핑·붙여넣기·삭제·캐럿 표시·지우기 버튼·편집 메뉴가 모두 이 하나를 본다.
-    ///   <c>ReadOnly</c> 말고도 "지금은 고칠 수 없다"는 상태를 갖는 파생이 여기만 override
-    ///   하면 전부 따라온다(예: 목록에서 고르기만 하는 콤보). 각자 <c>ReadOnly</c> 를
-    ///   따로 검사하게 두면 어느 한 경로가 빠져 <b>거기서만 편집이 되는</b> 구멍이 생긴다.
+    ///   Warning: typing, pasting, deleting, caret display, the clear button and the edit menu all look at this one.
+    ///   A descendant that has a "cannot edit now" state besides <c>ReadOnly</c> only needs to override this and
+    ///   everything follows (for example a combo that only picks from a list). If each checked <c>ReadOnly</c>
+    ///   separately, some path would be missed and leave a hole where editing works only there.
     /// </remarks>
     function  IsReadOnly: Boolean; virtual;
 
-    /// <summary>표준 편집 메뉴에서 지금 활성화할 명령들.</summary>
+    /// <summary>The commands to enable now in the standard edit menu.</summary>
     /// <remarks>
-    ///   파생이 명령을 빼거나 더할 때 override 한다(예: 값 기반 편집기에서 붙여넣기 금지).
+    ///   Descendants override it to remove or add commands (for example to forbid pasting in a value based editor).
     /// </remarks>
     function  EditMenuCommands: TEditMenuCommands; virtual;
-    /// <summary>표준 편집 메뉴에서 고른 명령을 실행한다.</summary>
+    /// <summary>Executes the command chosen in the standard edit menu.</summary>
     procedure ExecEditMenuCommand(ACommand: TEditMenuCommand); virtual;
 
-    function  GetEditContentRect: TRect; virtual;   // 텍스트/캐럿 콘텐츠 영역 확장점
-    /// <summary>지우기(X) 버튼의 사각형. 히트테스트·호버·렌더가 모두 이 하나를 쓴다.</summary>
+    function  GetEditContentRect: TRect; virtual;   // extension point for the text/caret content area
+    /// <summary>Rectangle of the clear (X) button. Hit testing, hover and rendering all use this one.</summary>
     function  ClearButtonRect: TRect;
     /// <summary>
-    ///   지우기(X) 버튼을 왼쪽에 배치할지 여부. 기본 False(우측).
-    ///   값이 우측 정렬인 파생(TSpinEdit 등)이 True 를 반환해 X 가 숫자를 가리지 않게 한다.
+    ///   Whether to place the clear (X) button on the left. Default False (right).
+    ///   Descendants whose value is right aligned (TSpinEdit and so on) return True so the X does not cover numbers.
     /// </summary>
     function  ClearButtonOnLeft: Boolean; virtual;
-    /// <summary>가상 키보드 버튼을 지금 보여야 하는지.</summary>
+    /// <summary>Whether the virtual keyboard button should be shown now.</summary>
     function  CanShowKeyboardButton: Boolean; virtual;
-    /// <summary>가상 키보드 버튼의 사각형(지우기 버튼 왼쪽).</summary>
+    /// <summary>Rectangle of the virtual keyboard button (left of the clear button).</summary>
     function  KeyboardButtonRect: TRect;
-    /// <summary>키보드 버튼이 콘텐츠 영역에서 가져가는 폭. 안 보이면 0.</summary>
+    /// <summary>Width the keyboard button takes from the content area. 0 if not visible.</summary>
     function  KeyboardButtonWidth: Integer;
-    /// <summary>지우기 버튼을 표시할 조건(켜짐·텍스트 있음·읽기전용/비활성 아님).</summary>
+    /// <summary>Condition for showing the clear button (enabled, has text, not read only or disabled).</summary>
     function  CanShowClearButton: Boolean; virtual;
-    /// <summary>우측에 예약되는 컨트롤 고유 버튼 폭(px). 기본 0. 자체 우측 버튼이 있는
-    /// 파생(ButtonEdit/SpinEdit 등)이 override 한다. 지우기 버튼은 이 영역 왼쪽에 배치된다.</summary>
+    /// <summary>Width of the control's own button reserved on the right (px). Default 0. Descendants with their own
+    /// right button (ButtonEdit/SpinEdit and so on) override it. The clear button is placed left of this area.</summary>
     function  RightReservedWidth: Integer; virtual;
     /// <summary>
-    ///   칸 전체를 칠하는 선택 배경(<see cref="SelectionFillsField"/>)의 <b>오른쪽 끝</b>.
+    ///   The right edge of the selection background that paints the whole field (<see cref="SelectionFillsField"/>).
     /// </summary>
     /// <remarks>
-    ///   주의: <c>RightReservedWidth</c> 를 그대로 쓰면 안 된다 — 거기에는 <b>글자와 단추
-    ///   사이의 여백</b>이 들어 있어, 그만큼 <b>안 칠해진 띠</b>가 남는다.
-    ///   주의: 기본은 예약 폭 그대로다. 단추가 있는 파생이 <b>단추 폭만</b> 빼도록 재정의한다.
+    ///   Warning: do not use <c>RightReservedWidth</c> as is - it includes the margin between the text and the
+    ///   button, so a band that wide is left unpainted.
+    ///   Warning: the default is the reserved width as is. Descendants with a button override it to subtract only
+    ///   the button width.
     /// </remarks>
     function  SelectionRightEdge: Integer; virtual;
-    /// <summary>Standalone 외곽 테두리가 그려질 때, 오버레이(버튼 배경·구분선 등)가 테두리
-    ///   선을 덮지 않도록 안쪽으로 들여야 할 픽셀 수(현재 DPI 기준 device px). 테두리 미표시
-    ///   (Standalone=False)면 0 을 반환합니다.</summary>
+    /// <summary>Number of pixels (device px at the current DPI) that overlays (button backgrounds, separators and so on)
+    ///   must be inset so they do not cover the border line when the standalone outer border is drawn. Returns 0
+    ///   when the border is not shown (Standalone=False).</summary>
     function  FrameInset: Integer;
     function ColorGoesOverStyle: Boolean; override;
     function IsDefaultColor(AValue: TColor): Boolean; override;
     function PaintsChosenText: Boolean; override;
-    { 정해 준 Color·Font.Color 를 테마 색 자리에 넣는다 }
+    { Puts the given Color and Font.Color into the theme color slots }
     procedure ApplyOwnColors(AState: TControlStyleState; var AStyle: TResolvedStyle);
-    /// <summary>지금 그려질 외곽 테두리의 두께(device px). 테두리 미표시면 0.</summary>
+    /// <summary>Thickness of the outer border to be drawn now (device px). 0 when the border is not shown.</summary>
     /// <remarks>
-    ///   주의: <c>Paint</c> 와 <see cref="FrameInset"/> 이 <b>같은 값</b>을 보게 하는 단일 출처다.
-    ///   포커스 테두리는 두껍기 때문에(1→2px), 인셋만 얇게 계산하면 버튼 배경이 테두리를
-    ///   덮어 버린다.
+    ///   Warning: this is the single source that makes <c>Paint</c> and <see cref="FrameInset"/> see the same value.
+    ///   The focus border is thicker (1 to 2 px), so computing only the inset thinner would let the button
+    ///   background cover the border.
     /// </remarks>
     function  FrameBorderWidth: Single;
-    /// <summary>Standalone 외곽 테두리의 둥근 모서리 반지름(device px). 테두리 미표시거나
-    ///   직사각형(radius 0)이면 0 을 반환합니다.</summary>
+    /// <summary>Corner radius of the standalone outer border (device px). Returns 0 when the border is not shown or
+    ///   is rectangular (radius 0).</summary>
     function  FrameRadius: Integer;
-    /// <summary>DoPaintD2D 의 끝(프레임이 닫히기 직전)에 호출됩니다. 서브클래스가 같은 D2D 세션 안에서
-    ///   버튼·스핀 등 오버레이를 그릴 때 override 하세요. 기본 구현은 아무 동작도 하지 않습니다.</summary>
+    /// <summary>Called at the end of DoPaintD2D (right before the frame closes). Override it when a subclass draws
+    ///   overlays such as buttons or spins within the same D2D session. The default does nothing.</summary>
     procedure PaintOverlay(AD2D: TD2DCanvas); virtual;
     /// <summary>
-    ///   선택 배경을 <b>글자 폭이 아니라 입력 칸 전체</b>에 칠할지. 기본 False.
+    ///   Whether to paint the selection background over the whole input field instead of the text width. Default
+    ///   False.
     /// </summary>
     /// <remarks>
-    ///   주의: 타이핑이 없는 컨트롤(목록 전용 콤보)을 위한 훅이다. 그런 컨트롤에서 선택은
-    ///   '글자 일부를 골랐다'가 아니라 '이 칸이 지금 대상이다'라는 뜻이라, 윈도우도
-    ///   칸 전체를 반전한다. 글자 폭만 칠하면 편집 가능한 칸처럼 보인다.
+    ///   Warning: a hook for controls without typing (list-only combos). In such a control a selection does not mean
+    ///   "part of the text is selected" but "this field is the current target", so Windows also inverts the whole
+    ///   field. Painting only the text width makes it look like an editable field.
     /// </remarks>
     function  SelectionFillsField: Boolean; virtual;
     /// <summary>
-    ///   칸에 기본 텍스트(플레이스홀더·선택·캐럿 포함)를 그릴지. 기본 True.
+    ///   Whether to draw the basic text (including placeholder, selection and caret) in the field. Default True.
     /// </summary>
     /// <remarks>
-    ///   주의: 칸 내용을 <b>그림으로</b> 보여 주는 컨트롤(색 견본·선모양 콤보 등)을 위한 훅이다.
-    ///   False 를 돌려주면 <see cref="DoPaintD2D"/> 가 텍스트 구간을 통째로 건너뛰고
-    ///   <see cref="PaintOverlay"/> 만 부른다 — 거기서 같은 D2D 세션으로 직접 그린다.
-    ///   글자를 그린 뒤 덮는 방식은 덮는 사각형이 조금만 어긋나도 밑글자가 비어져 나온다.
+    ///   Warning: a hook for controls that show the field content as a picture (color swatch or line style combos
+    ///   and so on). When it returns False, <see cref="DoPaintD2D"/> skips the text section entirely and only calls
+    ///   <see cref="PaintOverlay"/> - draw there directly in the same D2D session.
+    ///   Covering the text after drawing it lets the text underneath peek out if the covering rectangle is even
+    ///   slightly off.
     /// </remarks>
     function  PaintsText: Boolean; virtual;
-    /// <summary>선택 영역 배경을 그릴지. 기본 <c>True</c>.</summary>
+    /// <summary>Whether to draw the selection background. Default <c>True</c>.</summary>
     /// <remarks>
-    ///   주의: <b>타이핑이 없는 컨트롤에는 「고른 글자」라는 것이 없다.</b> 목록 전용 콤보는
-    ///   값을 바꿀 때마다 <c>SelectAll</c> 을 하는데(캐럿·타입어헤드 때문에), 그 선택이
-    ///   화면에 <b>파란 낱말</b>로 나타나 <b>사용자가 글자를 골라 놓은 것처럼</b> 보인다 —
-    ///   고칠 수 없는 칸에서 그것은 뜻이 없다.
-    ///   주의: <b>선택 자체를 없애지 않는다</b> — 캐럿 위치·타입어헤드가 그 값을 쓴다.
-    ///   보이는 것만 끈다.
+    ///   Warning: a control without typing has no such thing as "selected characters". A list-only combo does
+    ///   <c>SelectAll</c> on every value change (because of the caret and type-ahead), and that selection shows on
+    ///   screen as a blue word, looking as if the user had selected text - meaningless in a field that cannot be
+    ///   edited.
+    ///   Warning: this does not remove the selection itself - caret position and type-ahead use that value.
+    ///   It only turns off what is visible.
     /// </remarks>
     function  ShowsSelectionBg: Boolean; virtual;
     /// <summary>
-    ///   <see cref="Text"/> 를 <c>.dfm</c> 에 쓸지. 기본은 비어 있지 않을 때만.
+    ///   Whether to write <see cref="Text"/> to the form file. By default only when not empty.
     /// </summary>
-    /// <returns>쓸 것이면 True.</returns>
+    /// <returns>True if it is to be written.</returns>
     /// <remarks>
-    ///   글자가 다른 프로퍼티에서 나오는 파생(스핀의 <c>Value</c>, 고정 목록 콤보의 항목)은 False 로
-    ///   재정의한다 — 같은 값을 두 번 쓰면 읽는 순서에 따라 한쪽이 다른 쪽을 덮는다.
+    ///   Descendants whose text comes from another property (a spin's <c>Value</c>, the items of a fixed list combo)
+    ///   override it to False - writing the same value twice lets one overwrite the other depending on read order.
     /// </remarks>
     function  IsTextStored: Boolean; virtual;
     /// <summary>
-    ///   <see cref="Placeholder"/> 를 <c>.dfm</c> 에 쓸지 — 생성자가 세운 안내문이거나 <see cref="LangKey"/> 가
-    ///   채우는 것이면 쓰지 않는다.
+    ///   Whether to write <see cref="Placeholder"/> to the form file - not written if it is the text set by the
+    ///   constructor or filled by <see cref="LangKey"/>.
     /// </summary>
-    /// <returns>쓸 것이면 True.</returns>
+    /// <returns>True if it is to be written.</returns>
     /// <remarks>
-    ///   주의: 안내문은 화면 문구다. 생성자가 넣은 것을 저장하면 저장한 언어의 글자가 <c>.dfm</c> 에 박혀
-    ///   언어를 바꿔도 그대로 남는다.
+    ///   Warning: placeholders are screen text. Saving what the constructor put in would bake the text of the
+    ///   language at save time into the form file, and it would stay even after changing the language.
     /// </remarks>
     function  IsPlaceholderStored: Boolean;
     procedure ApplyDensity(ADensity: TDensity); override;
@@ -563,9 +579,9 @@ type
     procedure DoExit; override;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
     procedure PaintEditD2D(ACanvas: TD2DCanvas);
-    /// <summary>현재 <see cref="ImeMode"/> 를 창에 적용한다(포커스 진입·레이아웃 변경 시).</summary>
+    /// <summary>Applies the current <see cref="ImeMode"/> to the window (on focus entry and layout change).</summary>
     procedure CommitVisibleComposition;
-    { TrimMode 대로 앞뒤 공백을 다듬는다 }
+    { Trims leading and trailing spaces according to TrimMode }
     procedure TrimText;
     procedure ApplyImeMode;
     procedure SetImeMode(AValue: TImeMode);
@@ -575,156 +591,162 @@ type
     procedure KeyPress(var Key: Char); override;
   public
     constructor Create(AOwner: TComponent); override;
-    /// <summary>글자 기준선(위에서 px) — 플랫폼 디자이너가 글자 줄을 맞출 때 쓴다. Paint 처럼 세로 가운데 줄의 것.</summary>
+    /// <summary>Text baseline (px from the top) - used by the platform designer to align text lines. It is that of the
+/// vertically centered line, as in Paint.</summary>
     function TextBaseline: Single; override;
-    /// <summary>생성자 사슬이 끝난 뒤의 안내문을 기본값으로 적어 둔다 — <see cref="IsPlaceholderStored"/> 참조.</summary>
+    /// <summary>Records the placeholder after the constructor chain ends as the default - see
+/// <see cref="IsPlaceholderStored"/>.</summary>
     procedure AfterConstruction; override;
     destructor Destroy; override;
 
-    /// <summary>입력 칸의 제자리는 <c>Text</c> 다.</summary>
+    /// <summary>The input field's proper place is <c>Text</c>.</summary>
     function SetDisplayText(const AValue: string): Boolean; override;
 
-    /// <summary>IME 조합이 진행 중인지. 조합 중에는 <see cref="Text"/> 에 아직 반영되지 않은
-    ///   글자가 있습니다.</summary>
+    /// <summary>Whether an IME composition is in progress. While composing there are characters not yet reflected in
+    ///   <see cref="Text"/>.</summary>
     property ImeComposing: Boolean read GetImeComposing;
     /// <summary>
-    ///   진행 중인 IME 조합을 <b>취소하고 조합 문자열을 비운다.</b> 조합 도중 편집기를
-    ///   숨기거나 재사용하기 직전에 부른다.
+    ///   Cancels the IME composition in progress and empties the composition string. Call it right before hiding or
+    ///   reusing the editor mid composition.
     /// </summary>
     /// <remarks>
-    ///   주의: 부르지 않고 <c>Visible := False</c> 로 숨기면 <c>WM_IME_ENDCOMPOSITION</c> 이
-    ///   오지 않아 조합 문자열이 남고, <b>재사용되는 편집기에서 다음 세션에 잔상으로
-    ///   다시 그려진다</b>. 확정 텍스트가 필요하면 이 호출 <b>전에</b>
-    ///   <c>TextWithComposition</c> 을 읽어 둘 것.
+    ///   Warning: if you hide it with <c>Visible := False</c> without calling this, <c>WM_IME_ENDCOMPOSITION</c> does
+    ///   not arrive, the composition string remains, and a reused editor draws it again as an afterimage in the next
+    ///   session. If you need the committed text, read <c>TextWithComposition</c> before this call.
     /// </remarks>
     procedure CancelComposition;
     /// <summary>
-    ///   확정 텍스트에 <b>진행 중인 IME 조합 문자열까지 얹은</b> 값. 화면에 보이는 그대로입니다.
+    ///   The committed text with the IME composition string in progress added. Exactly what is visible on screen.
     /// </summary>
     property TextWithComposition: string read GetTextWithComposition;
 
-    /// <summary>가상 키보드를 지금 띄운다. <c>KeyboardMode</c> 와 무관하게 동작한다.</summary>
-    /// <returns>Enter 로 확정해 <c>Text</c> 가 갱신되면 True.</returns>
+    /// <summary>Shows the virtual keyboard now. Works regardless of <c>KeyboardMode</c>.</summary>
+    /// <returns>True if confirmed with Enter and <c>Text</c> was updated.</returns>
     /// <remarks>
-    ///   메뉴·툴바 버튼처럼 컨트롤 밖에서 열고 싶을 때 쓴다.
-    ///   <c>ReadOnly</c>·비활성이거나 이미 떠 있으면 아무 일도 하지 않고 False 를 돌려준다.
+    ///   Use it to open the keyboard from outside the control, such as from a menu or toolbar button.
+    ///   If <c>ReadOnly</c>, disabled or already shown, does nothing and returns False.
     /// </remarks>
     function ShowKeyboard: Boolean;
-    /// <summary>표준 편집 메뉴(잘라내기·복사·붙여넣기…)를 화면 좌표에 띄웁니다.</summary>
-    /// <param name="AScreenPos">메뉴가 놓일 <b>화면</b> 좌표.</param>
+    /// <summary>Shows the standard edit menu (cut, copy, paste...) at screen coordinates.</summary>
+    /// <param name="AScreenPos">Screen coordinates where the menu is placed.</param>
     /// <remarks>
-    ///   <c>AutoPopupMenu</c> 와 무관하게 동작합니다 — 툴바 버튼 등 컨트롤 밖에서
-    ///   같은 메뉴를 열고 싶을 때 씁니다.
+    ///   Works regardless of <c>AutoPopupMenu</c> - use it to open the same menu from outside the control, such as
+    ///   from a toolbar button.
     /// </remarks>
     procedure ShowEditMenu(const AScreenPos: TPoint);
     /// <summary>
-    ///   IME 조합 중 문자열이 바뀔 때 발생합니다. 조합이 끝날 때도 한 번 발생합니다.
+    ///   Raised when the IME composition string changes. Also raised once when composition ends.
     /// </summary>
     /// <remarks>
-    ///   주의: <c>OnChange</c> 의 의미는 일부러 바꾸지 않았다 — 조합 중에도 <c>OnChange</c> 를
-    ///   발생시키면 모든 소비자(필터·검증·DB 반영)가 미확정 글자에 반응하게 된다.
-    ///   조합에 반응해야 하는 쪽만 이 이벤트를 구독한다.
+    ///   Warning: the meaning of <c>OnChange</c> was deliberately not changed - raising <c>OnChange</c> during
+    ///   composition would make every consumer (filters, validation, DB updates) react to uncommitted characters.
+    ///   Only those that must react to composition subscribe to this event.
     /// </remarks>
     property OnCompositionChange: TNotifyEvent read FOnCompositionChange write FOnCompositionChange;
 
-    /// <summary>텍스트·캐럿이 실제로 그려지는 영역(컨트롤 로컬 좌표).</summary>
+    /// <summary>Area where the text and caret are actually drawn (control local coordinates).</summary>
     /// <remarks>
-    ///   주의: 이 에디트를 <b>품고 있는 컨트롤</b>이 같은 자리에 글자를 그려야 할 때 쓴다
-    ///   (예: TSearchBox 는 편집 중이 아닐 때 자기가 직접 그린다). 여백을 바깥에서
-    ///   다시 계산하면 밀도·DPI·버튼 유무가 바뀔 때 조용히 어긋난다.
+    ///   Warning: use it when a control containing this edit must draw text in the same place (for example TSearchBox
+    ///   draws it itself when not editing). Recomputing the margins outside drifts silently when density, DPI or the
+    ///   presence of buttons changes.
     /// </remarks>
     function ContentRect: TRect;
     { where the search icon is drawn (empty when SearchIcon is off) }
     function SearchIconRect: TRect;
-    /// <summary>GetEditContentRect 의 테스트용 공개 래퍼.</summary>
+    /// <summary>Public wrapper of GetEditContentRect for tests.</summary>
     function TestContentRect: TRect;
-    /// <summary>TextLeft 의 테스트용 공개 래퍼.</summary>
+    /// <summary>Public wrapper of TextLeft for tests.</summary>
     function TestTextLeft: Single;
 
     /// <summary>
-    ///   전체 텍스트를 지웁니다(SetText('') 와 동일). 값 기반 파생(TSpinEdit 등)은
-    ///   "빈 문자열"이 유효한 상태가 아니므로 override 하여 기본값으로 되돌립니다.
+    ///   Clears all the text (same as SetText('')). Value based descendants (TSpinEdit and so on) override it to
+    ///   return to the default value, because an "empty string" is not a valid state for them.
     /// </summary>
     procedure Clear; virtual;
-    /// <summary>전체 텍스트를 선택합니다.</summary>
+    /// <summary>Selects all the text.</summary>
     procedure SelectAll;
-    /// <summary>선택 영역을 클립보드에 복사합니다. 선택이 없으면 아무 일도 하지 않습니다.</summary>
+    /// <summary>Copies the selection to the clipboard. Does nothing without a selection.</summary>
     procedure CopyToClipboard; virtual;
     /// <summary>
-    ///   선택 영역을 잘라 클립보드에 넣습니다. <c>ReadOnly</c> 면 복사만 합니다.
+    ///   Cuts the selection to the clipboard. If <c>ReadOnly</c>, only copies.
     /// </summary>
     procedure CutToClipboard; virtual;
     /// <summary>
-    ///   클립보드 텍스트를 캐럿 위치에 넣습니다. <c>ReadOnly</c> 면 아무 일도 하지 않습니다.
+    ///   Inserts the clipboard text at the caret position. Does nothing if <c>ReadOnly</c>.
     /// </summary>
-    /// <remarks>줄바꿈은 <c>MaxLength</c> 와 함께 잘려 들어갑니다.</remarks>
+    /// <remarks>Line breaks and <c>MaxLength</c> cut what goes in.</remarks>
     procedure PasteFromClipboard;
-    // IEditTarget — 툴바·메뉴가 포커스된 컨트롤에 표준 편집을 시킬 때 쓴다.
-    /// <summary>선택된 글자가 있고 <c>ReadOnly</c> 가 아닐 때 참.</summary>
+    // IEditTarget - used when toolbars and menus command standard editing on the focused control.
+    /// <summary>True when there is selected text and not <c>ReadOnly</c>.</summary>
     function  CanCut: Boolean;
-    /// <summary>선택된 글자가 있으면 참.</summary>
+    /// <summary>True if there is selected text.</summary>
     function  CanCopy: Boolean;
-    /// <summary><c>ReadOnly</c> 가 아니고 클립보드에 유니코드 텍스트가 있을 때 참.</summary>
+    /// <summary>True when not <c>ReadOnly</c> and the clipboard has Unicode text.</summary>
     function  CanPaste: Boolean;
-    /// <summary>선택된 글자가 있고 <c>ReadOnly</c> 가 아닐 때 참.</summary>
+    /// <summary>True when there is selected text and not <c>ReadOnly</c>.</summary>
     function  CanDelete: Boolean;
-    /// <summary>글자가 하나라도 있으면 참.</summary>
+    /// <summary>True if there is at least one character.</summary>
     function  CanSelectAll: Boolean;
-    /// <summary><see cref="CutToClipboard"/> 를 부른다.</summary>
+    /// <summary>Calls <see cref="CutToClipboard"/>.</summary>
     procedure EditCut;
-    /// <summary><see cref="CopyToClipboard"/> 를 부른다.</summary>
+    /// <summary>Calls <see cref="CopyToClipboard"/>.</summary>
     procedure EditCopy;
-    /// <summary><see cref="PasteFromClipboard"/> 를 부른다.</summary>
+    /// <summary>Calls <see cref="PasteFromClipboard"/>.</summary>
     procedure EditPaste;
-    /// <summary>선택된 글자를 지운다(클립보드는 건드리지 않는다).</summary>
+    /// <summary>Deletes the selected characters (the clipboard is not touched).</summary>
     procedure EditDelete;
-    /// <summary><c>SelectAll</c> 을 부른다.</summary>
+    /// <summary>Calls <c>SelectAll</c>.</summary>
     procedure EditSelectAll;
 
-    /// <summary>고른 글을 지운다(VCL 과 같다). 고른 것이 없으면 아무것도 하지 않는다.</summary>
+    /// <summary>Deletes the selected text (same as the VCL). Does nothing if nothing is selected.</summary>
     procedure ClearSelection;
-    /// <summary>고른 글을 <c>ABuffer</c> 에 담는다(끝의 #0 까지 <c>ABufSize</c> 자). 담은 글자 수를 돌려준다.</summary>
+    /// <summary>Puts the selected text into <c>ABuffer</c> (<c>ABufSize</c> characters including the final #0). Returns
+/// the number of characters put.</summary>
     function  GetSelTextBuf(ABuffer: PChar; ABufSize: Integer): Integer;
     procedure SetSelTextBuf(ABuffer: PChar);
-    /// <summary><c>AStart</c> 에서 <c>AEnd</c> 까지 고른다. 캐럿은 <c>AEnd</c> 에 선다 — 앞쪽에 두려면 거꾸로 넣는다. 둘이 같으면 캐럿만 옮긴다(EM_SETSEL).</summary>
+    /// <summary>Selects from <c>AStart</c> to <c>AEnd</c>. The caret is at <c>AEnd</c> - to have it in front, pass them
+/// reversed. If the two are equal only the caret moves (EM_SETSEL).</summary>
     procedure SelectRange(AStart, AEnd: Integer);
-    /// <summary>고른 글을 <c>AText</c> 로 바꾼다. 고른 것이 없으면 캐럿 자리에 넣는다. 읽기 전용이어도 바꾸고, 되돌릴 수 있다(EM_REPLACESEL).</summary>
+    /// <summary>Replaces the selected text with <c>AText</c>. Without a selection inserts at the caret position. Changes
+/// even when read only, and can be undone (EM_REPLACESEL).</summary>
     procedure ReplaceSelection(const AText: string);
-    /// <summary>보이는 첫 글자의 자리(EM_GETFIRSTVISIBLELINE).</summary>
+    /// <summary>Position of the first visible character (EM_GETFIRSTVISIBLELINE).</summary>
     function  FirstVisible: Integer;
-    /// <summary>캐럿이 보이게 굴린다(EM_SCROLLCARET).</summary>
+    /// <summary>Scrolls so that the caret is visible (EM_SCROLLCARET).</summary>
     procedure ScrollCaretIntoView;
-    /// <summary>글자 자리의 왼쪽 위 점, 컨트롤 기준(EM_POSFROMCHAR).</summary>
+    /// <summary>Top left point of a character position, relative to the control (EM_POSFROMCHAR).</summary>
     function  OffsetToPoint(AOffset: Integer): TPoint;
-    /// <summary>그 점에 가장 가까운 글자 자리(EM_CHARFROMPOS).</summary>
+    /// <summary>Character position closest to the point (EM_CHARFROMPOS).</summary>
     function  PointToOffset(const APoint: TPoint): Integer;
-    /// <summary>글이 보이는 영역, 컨트롤 기준(EM_GETRECT).</summary>
+    /// <summary>Area where the text is visible, relative to the control (EM_GETRECT).</summary>
     function  TextArea: TRect;
-    /// <summary>문자열을 한 문자씩 ProcessChar 필터를 통과시킨 뒤 현재 캐럿 위치에 삽입합니다. ReadOnly 시 무시. 붙여넣기·IME 확정·테스트의 공용 입력 경로.</summary>
+    /// <summary>Passes the string through the ProcessChar filter one character at a time and inserts it at the current
+/// caret position. Ignored when ReadOnly. The common input path of pasting, IME commit and tests.</summary>
     procedure InsertText(const AStr: string); virtual;
-    /// <summary>편집 영역을 재계산합니다. D2D 자체 레이아웃이라 실제 동작은 캐럿 가시화 + 무효화이며, Win32 EM_SETRECT 호환용입니다.</summary>
+    /// <summary>Recomputes the editing area. Because it is D2D's own layout, what it actually does is make the caret
+/// visible and invalidate; it exists for Win32 EM_SETRECT compatibility.</summary>
     procedure UpdateEditRect;
-    /// <summary>마지막 편집 동작을 취소합니다. 취소할 단계가 없으면 무동작.</summary>
+    /// <summary>Undoes the last edit action. Does nothing if there is no step to undo.</summary>
     procedure Undo;
-    /// <summary>취소된 동작을 다시 실행합니다. 다시 실행할 단계가 없으면 무동작.</summary>
+    /// <summary>Redoes the undone action. Does nothing if there is no step to redo.</summary>
     procedure Redo;
-    /// <summary>Undo 가 가능하면 True.</summary>
+    /// <summary>True if Undo is possible.</summary>
     function  CanUndo: Boolean;
-    /// <summary>Redo 가 가능하면 True.</summary>
+    /// <summary>True if Redo is possible.</summary>
     function  CanRedo: Boolean;
-    /// <summary><see cref="Undo"/> 를 부른다(<c>IUndoTarget</c>).</summary>
+    /// <summary>Calls <see cref="Undo"/> (<c>IUndoTarget</c>).</summary>
     procedure EditUndo;
-    /// <summary><see cref="Redo"/> 를 부른다(<c>IUndoTarget</c>).</summary>
+    /// <summary>Calls <see cref="Redo"/> (<c>IUndoTarget</c>).</summary>
     procedure EditRedo;
-    /// <summary>Undo/Redo 스택을 모두 초기화합니다.</summary>
+    /// <summary>Resets both the undo and redo stacks.</summary>
     procedure ClearUndo;
 
-    /// <summary>필수 입력이 비어 있을 때 짧은 경고 말풍선을 표시합니다. 포커스 이탈이 아니라
-    ///   제출(확인) 시점에 폼/다이얼로그가 명시적으로 호출하는 검증 API입니다.</summary>
+    /// <summary>Shows a short warning balloon when a required input is empty. A validation API that the form or dialog
+    ///   calls explicitly at submit (confirm) time, not on focus leaving.</summary>
     procedure ShowRequiredWarning;
 
-    // IAccessibleControl — 에디트 패밀리(TEdit/MaskEdit/SpinEdit/ButtonEdit 계열 등)가 공통
-    // 상속한다. virtual 이므로 파생이 역할·값·패턴을 필요시 override 로 특수화할 수 있다.
+    // IAccessibleControl - inherited in common by the edit family (TEdit/MaskEdit/SpinEdit/ButtonEdit and so on).
+    // Being virtual, descendants can specialize role, value and patterns with override as needed.
     function  UIARole: TUIARole; virtual;
     function  UIAName: string; virtual;
     function  UIAValue: string; virtual;
@@ -747,211 +769,232 @@ type
     function  UIAExpanded: Boolean; virtual;
     procedure UIAExpandSelf(const AExpand: Boolean); virtual;
 
-    /// <summary>선택 시작 위치(0-based 문자 인덱스). 설정 시 선택을 해제하고 캐럿을 이동합니다.</summary>
+    /// <summary>Selection start position (0-based character index). Setting it clears the selection and moves the
+/// caret.</summary>
     property SelStart: Integer read GetSelStart write SetSelStart;
-    /// <summary>선택 길이(문자 수). 0 이하면 선택을 해제하고, 양수면 SelStart 기준으로 선택을 확장합니다.</summary>
+    /// <summary>Selection length (number of characters). 0 or less clears the selection; a positive value extends the
+/// selection from SelStart.</summary>
     property SelLength: Integer read GetSelLength write SetSelLength;
-    /// <summary>현재 선택된 텍스트(선택 없으면 빈 문자열).</summary>
-    /// <summary>고른 글. 값을 넣으면 고른 자리를 바꿔 쓴다(고른 것이 없으면 캐럿 자리에 넣는다).</summary>
+    /// <summary>The selected text. Setting a value replaces the selection (without one, inserts at the caret
+    /// position).</summary>
     property SelText: string read GetSelText write SetSelText;
-    /// <summary>현재 선택된 텍스트(SelText 별칭, Win32 TEdit 호환).</summary>
+    /// <summary>Currently selected text (alias of SelText, Win32 TEdit compatibility).</summary>
     property SelectedText: string read GetSelText;
-    /// <summary>사용자 편집 발생 여부. 편집 시 True, SetText 로 텍스트 교체 시 False 로 초기화됩니다.
-    ///   순수 런타임 상태라 public 으로 유지합니다.</summary>
+    /// <summary>Whether a user edit happened. True on edit, reset to False when SetText replaces the text.
+    ///   It is pure runtime state, so it stays public.</summary>
     property Modified: Boolean read FModified write FModified;
-    /// <summary>플레이스홀더 텍스트(Placeholder 별칭, Win32 TEdit 호환). Placeholder 와 같은 필드를
-    ///   공유하므로 이중 스트리밍을 피하려고 public 으로 유지합니다.</summary>
+    /// <summary>Placeholder text (alias of Placeholder, Win32 TEdit compatibility). Since it shares the same field as
+    ///   Placeholder, it stays public to avoid streaming it twice.</summary>
     /// <remarks>
-    ///   주의: <b><c>.dfm</c> 에는 이 이름을 쓸 수 없다 — <c>Placeholder</c> 를 쓴다.</b>
-    ///   published 가 아니라 스트리밍이 찾지 못하는데, 증상이 「Property does not exist」가
-    ///   아니라 <b>폼을 만드는 도중의 Access violation</b> 이라 어느 프로퍼티 때문인지
-    ///   드러나지 않는다(프로퍼티를 하나씩 빼 보기 전에는 원인을 좁히기 어렵다).
-    ///   코드에서 대입하는 것은 물론 된다.
+    ///   Warning: this name cannot be used in the form file - use <c>Placeholder</c>.
+    ///   It is not published, so streaming does not find it, and the symptom is not "Property does not exist" but an
+    ///   Access violation while creating the form, so which property caused it does not show (it is hard to narrow
+    ///   down without removing properties one by one).
+    ///   Assigning it in code works, of course.
     /// </remarks>
     property TextHint: string read FPlaceholder write SetPlaceholder;
   published
     property EnterAction;
     /// <summary>
-    ///   편집 중인 텍스트. 대입하면 <see cref="Modified"/> 가 False 로 되돌아갑니다.
+    ///   The text being edited. Assigning it returns <see cref="Modified"/> to False.
     /// </summary>
     /// <remarks>
-    ///   주의: IME 조합 중에는 <b>확정된 부분까지만</b> 담깁니다. 보이는 그대로가 필요하면
-    ///   <see cref="TextWithComposition"/> 을 보십시오.
-    ///   <para>주의: 이 프로퍼티는 <c>TControl.Text</c> 를 <b>가린다</b> — SC 컨트롤에서는
-    ///   드문 일이다(다른 컨트롤은 <c>CMTextChanged</c> 를 쓴다). 여기서 가리는 까닭은
-    ///   <b>편집기라서</b>다: 캐럿·선택·되돌리기가
-    ///   <c>FText</c> 를 <c>Delete</c>/<c>Insert</c> 로 <b>제자리에서</b> 고치는 자리가
-    ///   스물 몇 곳이고, 그것들을 창 글자(<c>WM_SETTEXT</c>)로 돌리면 글자 하나를 칠
-    ///   때마다 <c>CM_TEXTCHANGED</c> 가 되돌아와 편집 중인 캐럿·선택·되돌리기 기록을
-    ///   덮어쓸 위험이 생긴다. 얻는 것(액션 캡션·<c>AddControl</c> 경로)은 편집기에
-    ///   쓰이지 않는 것들이라 값이 비용을 넘지 못한다.</para>
-    ///   <para>대가는 알고 두는 것이다: <c>TControl(X).Text</c> 로는 이 글자를 읽거나
-    ///   쓸 수 없다. 반드시 <c>TCustomEdit.Text</c> 로 다룬다.</para>
+    ///   Warning: during IME composition it holds only the committed part. If you need exactly what is visible, see
+    ///   <see cref="TextWithComposition"/>.
+    ///   <para>Warning: this property hides <c>TControl.Text</c> - rare among platform controls (other controls use
+    ///   <c>CMTextChanged</c>). The reason for hiding here is that this is an editor: there are twenty-odd places
+    ///   where caret, selection and undo modify <c>FText</c> in place with <c>Delete</c>/<c>Insert</c>, and turning
+    ///   those into window text (<c>WM_SETTEXT</c>) would bring <c>CM_TEXTCHANGED</c> back on every typed
+    ///   character, with the risk of overwriting the caret, selection and undo record being edited. What would be
+    ///   gained (action captions, the <c>AddControl</c> path) is not used by an editor, so it is not worth the
+    ///   cost.</para>
+    ///   <para>Know the price: this text cannot be read or written through <c>TControl(X).Text</c>. Always handle it
+    ///   through <c>TCustomEdit.Text</c>.</para>
     /// </remarks>
     property Text: string read GetTextValue write SetText stored IsTextStored;
-    /// <summary>True 면 읽기 전용 — 캐럿과 선택·복사는 되지만 입력·붙여넣기가 막힙니다.</summary>
+    /// <summary>If True, read only - caret, selection and copy work, but typing and pasting are blocked.</summary>
     property ReadOnly: Boolean read FReadOnly write SetReadOnly default False;
-    /// <summary>입력 가능한 최대 글자 수. 0(기본)이면 제한 없음.</summary>
+    /// <summary>Maximum number of characters that can be entered. 0 (default) means no limit.</summary>
     property MaxLength: Integer read FMaxLength write FMaxLength default 0;
     /// <summary>
-    ///   <c>MaxLength</c> 까지(마스크 칸은 틀을 다) 치면 Enter 없이 다음 입력 칸으로 간다. 기본은 False.
+    ///   Goes to the next input field without Enter once <c>MaxLength</c> is typed (for a masked field, once the
+    ///   whole mask is filled). Default False.
     /// </summary>
-    /// <remarks>숫자와 영문을 친 때만이다. 한글은 마지막 글자가 조합 중인지 끝났는지 알 수 없어 넘어가지 않는다.</remarks>
+    /// <remarks>Only when digits and Latin letters are typed. For Korean it does not move on, because it cannot be
+    /// known whether the last character is still composing or finished.</remarks>
     property AutoTab: Boolean read FAutoTab write FAutoTab default False;
     /// <summary>
-    ///   비밀번호 가림 문자. <c>#0</c>(기본)이면 가리지 않습니다.
+    ///   Password masking character. <c>#0</c> (default) does not mask.
     /// </summary>
-    /// <remarks>가려도 <see cref="Text"/> 는 원문을 그대로 돌려줍니다.</remarks>
+    /// <remarks>Even when masked, <see cref="Text"/> returns the original as it is.</remarks>
     property PasswordChar: Char read FPasswordChar write SetPasswordChar default #0;
-    /// <summary>비어 있을 때 흐린 글씨로 보여 줄 안내문. 포커스가 있어도 글을 치기 전까지 보입니다.</summary>
+    /// <summary>Placeholder shown in faint text when empty. Visible even with focus until text is typed.</summary>
     property Placeholder: string read FPlaceholder write SetPlaceholder stored IsPlaceholderStored;
     /// <summary>
-    ///   검증 실패 사유. 비어 있지 않으면 이 칸이 <b>오류 상태</b>가 되어 테두리가 오류색으로
-    ///   바뀌고, 마우스를 올리면 이 문구가 힌트로 뜹니다.
+    ///   Reason for a validation failure. If not empty this field is in the error state: the border turns the error
+    ///   color and hovering the mouse shows this text as a hint.
     /// </summary>
     /// <remarks>
-    ///   주의: <b>상태가 화면에 남는다</b>는 것이 요점입니다. <c>TValidator</c> 의 말풍선은 한 번
-    ///   뜨고 사라져서, 사용자가 다른 칸을 보다가 돌아오면 <b>어느 칸이 문제였는지 알 수 없습니다</b>.
-    ///   <para>지우는 것은 호출측 몫입니다 — 값이 고쳐졌다고 자동으로 비우지 않습니다.
-    ///   대개 다시 검증할 때 통째로 비웠다가 실패한 칸에만 채웁니다.</para>
-    ///   <para>주의: <see cref="Required"/> 와 함께 켜지면 <b>오류가 이깁니다</b> — 둘 다 테두리 색으로
-    ///   말하는데, 지금 사용자가 알아야 할 것은 "필수"가 아니라 "무엇이 잘못됐는지"입니다.</para>
+    ///   Warning: the point is that the state stays on screen. The <c>TValidator</c> balloon shows once and
+    ///   disappears, so a user who looked at another field and came back cannot tell which field was the problem.
+    ///   <para>Clearing it is the caller's job - it is not emptied automatically because the value was fixed.
+    ///   Usually all are emptied when validating again and only the failed fields are filled.</para>
+    ///   <para>Warning: when on together with <see cref="Required"/>, the error wins - both speak through the border
+    ///   color, and what the user needs to know now is not "required" but "what is wrong".</para>
     /// </remarks>
     property ErrorText: string read FErrorText write SetErrorText;
-    /// <summary>True 면 필수 입력 항목 — 테두리를 테마 토큰 'required.border' 색으로 표시합니다(값이 있어도, 포커스 중에도 유지 — 포커스는 두께로 보입니다).</summary>
+    /// <summary>If True, a required input item - the border is shown in the theme token 'required.border' color (kept
+/// even with a value and while focused - focus shows through thickness).</summary>
     /// <remarks>
-    ///   <c>TCustomForm.ValidateInputs</c> 가 저장 시점에 이 값을 읽어 빈 칸을 잡아냅니다.
-    ///   문구의 항목 이름은 이 칸을 <c>FocusControl</c> 로 가리키는 <c>TLabel</c> 의 캡션에서
-    ///   가져오고, 없으면 <c>Placeholder</c>, 그것도 없으면 컴포넌트 이름을 씁니다.
+    ///   <c>TCustomForm.ValidateInputs</c> reads this value at save time to catch blank fields.
+    ///   The item name in the message comes from the caption of the <c>TLabel</c> that points to this field with
+    ///   <c>FocusControl</c>, otherwise from <c>Placeholder</c>, otherwise from the component name.
     /// </remarks>
     property Required: Boolean read FRequired write SetRequired default False;
-    /// <summary>비어 있지 않을 때 요구하는 최소 글자 수. 0(기본)이면 검사하지 않습니다.</summary>
-    /// <remarks>빈 값은 <see cref="Required"/> 의 몫입니다 — 선택 입력 칸에 이것만 두면 비워 둘 수 있습니다.</remarks>
+    /// <summary>Minimum number of characters required when not empty. 0 (default) means no check.</summary>
+    /// <remarks>An empty value is <see cref="Required"/>'s job - with only this on an optional field, it can be left
+    /// blank.</remarks>
     property MinLength: Integer read FMinLength write FMinLength default 0;
-    /// <summary>비어 있지 않을 때 값이 맞아야 하는 정규식(전체 일치가 아니라 <b>포함</b> 판정 — 앵커 <c>^…$</c> 를 직접 쓰십시오).</summary>
-    /// <remarks>주의: 식이 잘못됐으면 검증이 <b>실패</b>로 처리되고 사유에 식 오류를 담습니다 — 조용히 통과시키면 규칙이 죽은 줄 모릅니다.</remarks>
+    /// <summary>Regular expression the value must match when not empty (a containment test, not a full match - write the
+/// anchors <c>^…$</c> yourself).</summary>
+    /// <remarks>Warning: if the expression is wrong, validation is treated as failed and the reason carries the
+    /// expression error - passing silently would leave you unaware that the rule is dead.</remarks>
     property Pattern: string read FPattern write FPattern;
-    /// <summary><see cref="Pattern"/> 위반 시 보일 사유. 비우면 「형식이 맞지 않습니다」.</summary>
+    /// <summary>Reason shown when <see cref="Pattern"/> is violated. Empty shows "형식이 맞지 않습니다".</summary>
     property PatternError: string read FPatternError write FPatternError;
     /// <summary>
-    ///   이름 붙은 검증 규칙 — 기본 <c>email</c>·<c>url</c>·<c>digits</c>·<c>integer</c>·<c>number</c>, 업무 번호
-    ///   (<c>bizno</c>·<c>resident</c>·<c>phone</c>…)는 <c>SCBusiness.Validate</c> 를 uses 하면 더해집니다.
-    ///   범위는 <c>integer:1..100</c> 처럼 붙입니다.
+    ///   Named validation rule - built in <c>email</c>, <c>url</c>, <c>digits</c>, <c>integer</c>, <c>number</c>;
+    ///   business numbers (<c>bizno</c>, <c>resident</c>, <c>phone</c>...) are added when
+    ///   <c>SCBusiness.Validate</c> is in uses.
+    ///   A range is appended like <c>integer:1..100</c>.
     /// </summary>
-    /// <remarks>빈 값은 판정하지 않습니다(<see cref="Required"/> 의 몫). 모르는 이름은 실패로 처리합니다.</remarks>
+    /// <remarks>Empty values are not judged (<see cref="Required"/>'s job). An unknown name is treated as a
+    /// failure.</remarks>
     property Rule: string read FRule write FRule;
     /// <summary>
-    ///   앱 규칙. 선언 규칙(<c>Required</c>·<c>MinLength</c>·<c>Pattern</c>)을 통과한 뒤에 불립니다.
-    ///   <c>AError</c> 를 채우면 실패입니다.
+    ///   App rule. Called after the declared rules (<c>Required</c>, <c>MinLength</c>, <c>Pattern</c>) pass.
+    ///   Filling <c>AError</c> means failure.
     /// </summary>
     property OnValidate: TValidateInputEvent read FOnValidate write FOnValidate;
-    /// <summary>독립 사용 여부. True 면 자체 외곽선을 그립니다(컨테이너에 내장 시 False).</summary>
+    /// <summary>Whether it is used standalone. If True it draws its own outline (False when embedded in a
+/// container).</summary>
     property Standalone: Boolean read FStandalone write SetStandalone default True;
-    /// <summary>텍스트 좌측 추가 여백(96DPI 기준 논리값). 화면에서는 현재 배율만큼 커집니다.</summary>
+    /// <summary>Extra margin left of the text (logical value at 96 DPI). On screen it grows by the current
+/// scale.</summary>
     property LeftMargin: Integer read FLeftMargin write SetLeftMargin default 0;
-    /// <summary>텍스트 우측 추가 여백(96DPI 기준 논리값). 화면에서는 현재 배율만큼 커집니다.</summary>
+    /// <summary>Extra margin right of the text (logical value at 96 DPI). On screen it grows by the current
+/// scale.</summary>
     property RightMargin: Integer read FRightMargin write SetRightMargin default 0;
-    /// <summary>다국어 키. 설정 시 SLang(키) 결과로 Placeholder 를 채우고, 언어 전환 시 자동 갱신됩니다.</summary>
+    /// <summary>Localization key. When set, Placeholder is filled with the SLang(key) result and updated automatically
+/// when the language changes.</summary>
     property LangKey: string read FLangKey write SetLangKey;
-    /// <summary>입력 글자를 대문자·소문자로 강제할지. 기본은 그대로 둡니다.</summary>
+    /// <summary>Whether to force typed characters to upper or lower case. By default left as is.</summary>
     property CharCase: TEditCharCase read FCharCase write FCharCase default ecNormal;
-    /// <summary>True 면 숫자만 입력받습니다. 우편번호·전화번호처럼 셈하지 않는 번호에 씁니다. 금액과 수량은 <c>TNumberEdit</c> 가
-    ///   맞습니다.</summary>
-    /// <remarks>붙여 넣은 번호의 구분 글자(010-1234-5678, 123-45-67890)와 천 단위 쉼표는 뗍니다. 떼면 다른 수가 되는
-    ///   글(1234.50, -5)은 통째로 받지 않고 까닭을 말풍선으로 알립니다.</remarks>
+    /// <summary>If True only digits are accepted. Used for numbers you do not calculate with, such as postal codes and
+    ///   phone numbers. For amounts and quantities <c>TNumberEdit</c> is the right one.</summary>
+    /// <remarks>Separators of pasted numbers (010-1234-5678, 123-45-67890) and thousands commas are removed. Text that
+    ///   would become a different number if removed (1234.50, -5) is not accepted at all, and the reason is shown in
+    ///   a balloon.</remarks>
     property NumbersOnly: Boolean read FNumbersOnly write FNumbersOnly default False;
-    /// <summary>텍스트 정렬 방향. taLeftJustify(기본)/taRightJustify/taCenter. 전체 텍스트 폭이 콘텐츠 폭을 초과하면 좌정렬과 동일하게 동작(스크롤로 캐럿 추적).</summary>
+    /// <summary>Text alignment. taLeftJustify (default)/taRightJustify/taCenter. When the full text width exceeds the
+/// content width it behaves like left alignment (the caret is followed by scrolling).</summary>
     property Alignment: TAlignment read FAlignment write SetAlignment default taLeftJustify;
-    /// <summary>포커스가 들어올 때 전체 텍스트를 고릅니다(기본 True). 마우스로 눌러 들어오면 누른 자리에 캐럿이 섭니다.</summary>
+    /// <summary>Selects all the text when focus enters (default True). Entering by mouse press puts the caret where
+/// pressed.</summary>
     property AutoSelect: Boolean read FAutoSelect write FAutoSelect default True;
 
     /// <summary>
-    ///   포커스를 받을 때 맞출 입력기 상태. 기본 <c>imDontCare</c>(건드리지 않음).
+    ///   Input method state to set when focus is received. Default <c>imDontCare</c> (not touched).
     /// </summary>
     /// <remarks>
-    ///   아이디·이메일처럼 조합 문자가 들어올 일이 없는 칸은 <c>imDisable</c>,
-    ///   이름·주소처럼 모국어 입력이 자연스러운 칸은 <c>imOpen</c> 로 둡니다.
+    ///   Set <c>imDisable</c> for fields where composed characters never come in, such as IDs and emails, and
+    ///   <c>imOpen</c> for fields where native language input is natural, such as names and addresses.
     ///
-    ///   주의: <c>imOpen</c> 는 <b>CJK 입력기가 활성일 때만</b> 적용됩니다 — 영문 Windows 에서는
-    ///   아무 일도 하지 않습니다(<see cref="Vcl.Ime"/> 참조).
+    ///   Warning: <c>imOpen</c> applies only when a CJK input method is active - on English Windows it does nothing
+    ///   (see <see cref="Vcl.Ime"/>).
     /// </remarks>
     property ImeMode: TImeMode read FImeMode write SetImeMode default imDontCare;
-    /// <summary>True(기본)이면 포커스 없을 때 선택 영역을 숨깁니다.</summary>
+    /// <summary>If True (default), the selection is hidden without focus.</summary>
     property HideSelection: Boolean read FHideSelection write FHideSelection default True;
     /// <summary>
-    ///   외곽선 스타일(기본 blsSolid). Standalone=True 일 때만 그려집니다.
-    ///   blsSolid 에서는 기존 실선 외곽선과 픽셀 동일하게 렌더링되며,
-    ///   blsUnderline/blsFocusAccent 등으로 지정하면 공유 렌더러가 해당 스타일로 처리합니다.
+    ///   Outline style (default blsSolid). Drawn only when Standalone=True.
+    ///   With blsSolid it renders pixel identical to the existing solid outline, and with blsUnderline,
+    ///   blsFocusAccent and so on the shared renderer handles that style.
     /// </summary>
     property BorderLine: TBorderLineStyle read FBorderLine write SetBorderLine default blsSolid;
     /// <summary>
-    ///   델파이의 <c>BorderStyle</c> — 외곽선이 있는가(<c>bsSingle</c>, <c>bsNone</c>). <see cref="BorderLine"/> 의 다른
-    ///   얼굴이라 폼 파일에는 그쪽만 쓴다. <c>bsNone</c> 이면 <c>blsNone</c>, <c>bsSingle</c> 이면 있던 선으로 돌아간다.
+    ///   Delphi's <c>BorderStyle</c> - whether there is an outline (<c>bsSingle</c>, <c>bsNone</c>). It is another
+    ///   face of <see cref="BorderLine"/>, so only that one is written to the form file. <c>bsNone</c> becomes
+    ///   <c>blsNone</c>, and <c>bsSingle</c> returns to the line there was before.
     /// </summary>
     property BorderStyle: TBorderStyle read GetBorderStyle write SetBorderStyle stored False;
-    /// <summary>지우기(X) 버튼 표시 여부. True(기본)이고 텍스트가 있으며 ReadOnly/Disabled 가 아닐 때
-    /// 우측(파생 컨트롤의 자체 버튼 왼쪽)에 X 를 렌더링하고 클릭 시 텍스트를 지웁니다.</summary>
+    /// <summary>Whether to show the clear (X) button. When True (default), there is text and it is not ReadOnly or
+    /// Disabled, an X is rendered on the right (left of the descendant control's own button) and clicking it clears
+    /// the text.</summary>
     property ShowClearButton: Boolean read FShowClearButton write SetShowClearButton default True;
     /// <summary>a search field's magnifier at the left, the text after it (default False)</summary>
     property SearchIcon: Boolean read FSearchIcon write SetSearchIcon default False;
     /// <summary>
-    ///   폼에 넘기지 않고 <b>에디트가 직접 처리할</b> 특수 키. 기본은 빈 집합(VCL 기본 동작).
+    ///   Special keys the edit handles itself instead of passing to the form. The default is the empty set (VCL
+    ///   default behavior).
     /// </summary>
     /// <remarks>
-    ///   주의: <c>eskReturn</c> 을 넣으면 Enter 가 <b>폼의 기본 단추</b>(예: 주문·확인)로 가지 않고
-    ///   <c>OnKeyDown</c> 으로 온다. 목록·자동완성을 띄우는 입력칸처럼 Enter 를 <b>자기가</b>
-    ///   써야 하는 자리에 쓴다. 팝업이 떠 있는 동안만 Esc 를 가져가려면 열고 닫을 때
-    ///   <c>eskEscape</c> 를 넣고 뺀다 — 늘 넣어 두면 대화상자를 Esc 로 닫지 못한다.
-    ///   폼의 <c>KeyEntry</c> 가 켜져 있으면, <c>OnKeyDown</c> 이 키를 쓰지 않았을 때(<c>Key</c> 를 0 으로 두지
-    ///   않았고 포커스도 옮기지 않았을 때) 폼이 여느 칸의 Enter·Esc 로 처리한다. 꺼져 있으면 거기서 끝난다.
+    ///   Warning: with <c>eskReturn</c>, Enter comes to <c>OnKeyDown</c> instead of going to the form's default
+    ///   button (such as Order or OK). Use it where the field must use Enter itself, such as one that shows a list or
+    ///   autocomplete. To take Esc only while a popup is up, add and remove <c>eskEscape</c> when opening and closing
+    ///   - leaving it in all the time keeps Esc from closing the dialog.
+    ///   If the form's <c>KeyEntry</c> is on and <c>OnKeyDown</c> did not use the key (did not set <c>Key</c> to 0 and
+    ///   did not move focus), the form handles it as Enter or Esc of an ordinary field. If off, it ends there.
     /// </remarks>
     property SpecialKeys: TEditSpecialKeys read FSpecialKeys write FSpecialKeys default [];
-    /// <summary>포커스를 잃을 때 앞뒤 공백을 어디까지 뗄지. 기본 <c>etrNone</c>(떼지 않음).</summary>
+    /// <summary>How far to trim leading and trailing spaces when focus is lost. Default <c>etrNone</c> (no
+/// trimming).</summary>
     /// <remarks>
-    ///   주의: <b>치는 도중에는 손대지 않는다</b> — 커서가 튀고, 공백을 넣고 다음 글자를 치려던
-    ///   입력을 가로챈다. <c>DoExit</c> 에서 한 번만 다듬는다.
-    ///   <para>주의: 값이 실제로 바뀌었을 때만 <c>Text</c> 에 쓴다 — <c>OnChange</c> 가
-    ///   <b>포커스를 옮길 때마다</b> 헛되이 울리지 않게.</para>
-    ///   <para>주의: 공백이 <b>뜻을 갖는</b> 칸(구분자·서식 문자열 입력)이 있으므로 기본은 꺼짐이다.</para>
+    ///   Warning: it is not touched while typing - the cursor would jump, and it would intercept the input of someone
+    ///   who typed a space and is about to type the next character. It trims once, in <c>DoExit</c>.
+    ///   <para>Warning: writes to <c>Text</c> only when the value actually changed, so that <c>OnChange</c> does not
+    ///   fire for nothing every time focus moves.</para>
+    ///   <para>Warning: some fields give spaces meaning (separator or format string input), so the default is
+    ///   off.</para>
     /// </remarks>
     property TrimMode: TEditTrim read FTrim write FTrim default etrNone;
     /// <summary>
-    ///   오른쪽 클릭 시 표준 편집 메뉴(실행 취소·잘라내기·복사·붙여넣기·삭제·모두 선택)를
-    ///   띄울지 여부. 기본 True.
+    ///   Whether right click shows the standard edit menu (undo, cut, copy, paste, delete, select all).
+    ///   Default True.
     /// </summary>
     /// <remarks>
-    ///   주의: <c>PopupMenu</c> 를 지정하면 <b>그쪽이 이깁니다</b> — 앱이 정한 메뉴를 기본 메뉴가
-    ///   가로채면 안 되기 때문입니다. 메뉴 자체를 없애려면 이 값을 False 로 두십시오.
+    ///   Warning: if <c>PopupMenu</c> is set, that one wins - the default menu must not take over a menu the app
+    ///   chose. To remove the menu entirely, set this to False.
     /// </remarks>
     property AutoPopupMenu: Boolean read FAutoPopupMenu write FAutoPopupMenu default True;
     property PopupMenu;
 
-    /// <summary>가상 키보드를 언제 띄울지. 기본 <c>ekmNone</c>(쓰지 않음).</summary>
+    /// <summary>When to show the virtual keyboard. Default <c>ekmNone</c> (not used).</summary>
     /// <remarks>
-    ///   <para>물리 키보드가 없는 터치 단말·키오스크·POS 를 위한 것이다. 켜면
-    ///   <see cref="TVirtualKeyboard"/> 를 모달로 띄우고, Enter 로 확정한 값만
-    ///   <c>Text</c> 에 반영한다(ESC 로 닫으면 원래 값이 유지된다).</para>
+    ///   <para>For touch terminals, kiosks and POS without a physical keyboard. When on, it shows
+    ///   <see cref="TVirtualKeyboard"/> modally and applies to <c>Text</c> only a value confirmed with Enter
+    ///   (closing with ESC keeps the original value).</para>
     ///
-    ///   <para>주의: <c>ReadOnly</c> 이거나 비활성이면 열지 않는다 — 키보드로는 편집할 수 있는데
-    ///   직접 입력은 막히는 모순을 만들지 않기 위해서다.</para>
+    ///   <para>Warning: it does not open when <c>ReadOnly</c> or disabled - to avoid the contradiction of editing
+    ///   being possible with the keyboard while direct input is blocked.</para>
     /// </remarks>
     property KeyboardMode: TEditKeyboardMode read FKeyboardMode write SetKeyboardMode default ekmNone;
-    /// <summary>가상 키보드 창의 폭(논리값). 0 이면 키보드 기본값.</summary>
+    /// <summary>Width of the virtual keyboard window (logical). 0 means the keyboard's default.</summary>
     property KeyboardWidth: Integer read FKeyboardWidth write FKeyboardWidth default 0;
-    /// <summary>가상 키보드 창의 높이(논리값). 0 이면 키보드 기본값.</summary>
+    /// <summary>Height of the virtual keyboard window (logical). 0 means the keyboard's default.</summary>
     property KeyboardHeight: Integer read FKeyboardHeight write FKeyboardHeight default 0;
     /// <summary>
-    ///   배경색. 정하지 않으면 테마의 것이고 폼 파일에 적히지 않는다.
+    ///   Background color. If not set it is the theme's and is not written to the form file.
     /// </summary>
-    /// <remarks><c>Style</c>·CSS 와의 차례는 <see cref="TCustomControl.ChosenBackground"/> 에 있다.</remarks>
+    /// <remarks>The order relative to <c>Style</c> and CSS is in <see cref="TCustomControl.ChosenBackground"/>.</remarks>
     property Color;
-    /// <summary>텍스트 글꼴. <c>BeginD2DPaint</c> 의 <c>SetFont</c> 로 반영됩니다.</summary>
+    /// <summary>Text font. Applied by <c>SetFont</c> of <c>BeginD2DPaint</c>.</summary>
     property Font;
     /// <summary>
-    ///   텍스트가 바뀔 때 발생합니다. 사용자 입력과 코드 대입 <b>모두</b>에서 옵니다.
+    ///   Raised when the text changes. It comes from both user input and code assignment.
     /// </summary>
     property OnChange: TNotifyEvent read FOnChange write FOnChange;
-    /// <summary>선택 범위가 변경될 때 발생합니다.</summary>
+    /// <summary>Raised when the selection range changes.</summary>
     property OnSelect: TNotifyEvent read FOnSelect write FOnSelect;
     property OnKeyDown;
     property OnKeyPress;
@@ -959,23 +1002,22 @@ type
     property OnExit;
   end;
 
-  /// <summary>
-  ///   팔레트에 올라가는 한 줄 편집기. <see cref="TCustomEdit"/> 의 기능을 그대로 씁니다.
-  /// </summary>
+  /// <summary>One line of text: <c>Text</c>, <c>OnChange</c>, <c>Placeholder</c>, <c>PasswordChar</c>, <c>Required</c>. For numbers use <c>TNumberEdit</c>, not this with <c>StrToInt</c>.</summary>
   [ComponentPlatforms(pfidWindows)]
   TEdit = class(TCustomEdit)
   end;
 
-/// <summary>사람이 친 수를 로캘의 표기로 읽습니다. 천 단위 구분 기호는 세 자리마다 있어야 합니다.</summary>
-/// <param name="APlaces">받는 소수 자릿수. 끝의 0 은 세지 않습니다.</param>
-/// <param name="AError">받을 수 없는 까닭.</param>
-/// <returns>이 자릿수에 그대로 담기는 수이면 True. 반올림하지 않습니다.</returns>
+/// <summary>Reads a number typed by a person in the locale's notation. Thousands separators must be at every three
+/// digits.</summary>
+/// <param name="APlaces">Number of decimal places accepted. Trailing zeros are not counted.</param>
+/// <param name="AError">Why it cannot be accepted.</param>
+/// <returns>True if the number fits these decimal places as is. It does not round.</returns>
 function ReadTypedNumber(const AText: string; APlaces: Integer; out AValue: TDecimal; out AError: string): Boolean;
-/// <summary>소수가 자릿수보다 많을 때 보이는 까닭.</summary>
+/// <summary>Reason shown when there are more decimals than the decimal places.</summary>
 function TooManyDecimals(APlaces: Integer): string;
-/// <summary>수가 범위를 벗어났을 때 보이는 까닭. 정해지지 않은 쪽은 빈 글입니다.</summary>
+/// <summary>Reason shown when the number is out of range. A side that is not set is an empty string.</summary>
 function OutsideRange(const AMin, AMax: string): string;
-/// <summary>칸이 담는 자릿수보다 많은 숫자를 쳤을 때 보이는 까닭.</summary>
+/// <summary>Reason shown when more digits are typed than the field holds.</summary>
 function TooManyDigits(ADigits: Integer): string;
 
 implementation

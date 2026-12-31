@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   전역 블링킹 매니저. 등록된 IBlinkable 컨트롤에 타이머 기반 깜빡임을 브로드캐스팅합니다.
+///   Global blink manager. Broadcasts timer-based blinking to the registered IBlinkable controls.
 /// </summary>
 unit Vcl.Blink;
 
@@ -14,18 +14,18 @@ uses
 
 type
   /// <summary>
-  ///   블링킹 대상 컨트롤이 구현하는 인터페이스.
+  ///   Interface implemented by a control that blinks.
   /// </summary>
   IBlinkable = interface
     ['{A3E7F1D2-8B4C-4E5A-9D6F-1C2A3B4D5E6F}']
     /// <summary>
-    ///   블링킹 틱. AVisible=True이면 표시, False이면 숨김.
+    ///   Blink tick. Shows when AVisible=True and hides when False.
     /// </summary>
     procedure BlinkTick(AVisible: Boolean);
   end;
 
   /// <summary>
-  ///   전역 블링킹 매니저. 싱글톤.
+  ///   Global blink manager. Singleton.
   /// </summary>
   TBlinkManager = class
   strict private
@@ -48,28 +48,28 @@ type
     destructor Destroy; override;
 
     /// <summary>
-    ///   블링킹 대상을 등록합니다. 첫 등록 시 타이머가 시작됩니다.
+    ///   Registers a blink target. The timer starts at the first registration.
     /// </summary>
     procedure Register(const AItem: IBlinkable);
     /// <summary>
-    ///   블링킹 대상을 해제합니다. 등록된 항목이 없으면 타이머가 중지됩니다.
+    ///   Unregisters a blink target. The timer stops when nothing is registered.
     /// </summary>
     procedure Unregister(const AItem: IBlinkable);
     /// <summary>
-    ///   등록 여부를 확인합니다.
+    ///   Checks whether it is registered.
     /// </summary>
     function IsRegistered(const AItem: IBlinkable): Boolean;
 
     /// <summary>
-    ///   블링킹 간격 (밀리초). 기본 500ms. 250 보다 짧으면 250 으로 둔다.
+    ///   Blink interval (milliseconds). The default is 500ms. A value shorter than 250 is set to 250.
     /// </summary>
     /// <remarks>
-    ///   주의: 하한은 광과민성 때문이다 — 0 이하를 받으면 SetTimer 가 약 10ms 로 올려 초당 50번 번쩍였다.
-    ///   돌고 있는 타이머에도 바로 적용된다.
+    ///   Warning: the lower limit is because of photosensitivity: given 0 or less, SetTimer raises it to about 10ms
+    ///   and it flashed 50 times a second. It applies to a running timer at once.
     /// </remarks>
     property Interval: Integer read FInterval write SetInterval;
 
-    /// <summary>컨트롤의 깜빡임을 관리하는 전역 매니저를 반환합니다.</summary>
+    /// <summary>Returns the global manager that controls the blinking of controls.</summary>
     class property Instance: TBlinkManager read FInstance;
   end;
 

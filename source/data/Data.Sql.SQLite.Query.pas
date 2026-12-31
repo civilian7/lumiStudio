@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   SQLite 쿼리 실행. Prepared Statement 기반.
+///   SQLite query execution. Prepared Statement based.
 /// </summary>
 unit Data.Sql.SQLite.Query;
 
@@ -22,32 +22,33 @@ uses
 
 type
   /// <summary>
-  ///   SQLite 쿼리 실행기
+  ///   SQLite query executor
   /// </summary>
   TSQLiteQuery = class
   public
     /// <summary>
-    ///   SQL 문을 실행하고 결과를 반환합니다.
+    ///   Executes an SQL statement and returns the result.
     /// </summary>
     class function Execute(ADB: HSQLiteDB; const ASQL: string): TQueryResult; overload;
 
     /// <summary>
-    ///   파라미터 바인딩하여 SQL을 실행합니다.
+    ///   Binds parameters and executes SQL.
     /// </summary>
     class function Execute(ADB: HSQLiteDB; const ASQL: string; const AParams: TArray<TParamValue>): TQueryResult; overload;
 
     /// <summary>
-    ///   세미콜론으로 구분된 여러 SQL을 순차 실행하여 결과 배열을 반환합니다.
+    ///   Executes several semicolon-separated SQL statements sequentially and returns an array of results.
     /// </summary>
     class function ExecuteMulti(ADB: HSQLiteDB; const ASQL: string): TArray<TQueryResult>;
 
-    /// <summary>방금 끝난 문이 직접 바꾼 행 수. 아무 행도 바꾸지 않았으면 0.</summary>
-    /// <param name="ADB">문을 실행한 연결</param>
-    /// <param name="ATotalBefore">문을 준비하기 전에 읽은 <c>LumiSqlite_TotalChanges</c></param>
-    /// <returns>바꾼 행 수(트리거가 바꾼 행은 빼고 센다)</returns>
+    /// <summary>Number of rows directly changed by the statement just finished. 0 if it changed no rows.</summary>
+    /// <param name="ADB">Connection that executed the statement</param>
+    /// <param name="ATotalBefore"><c>LumiSqlite_TotalChanges</c> read before preparing the statement</param>
+    /// <returns>Number of changed rows (rows changed by triggers are not counted)</returns>
     /// <remarks>
-    ///   주의: <c>LumiSqlite_Changes</c> 만 보면 SELECT·DDL 이 앞 문(UPDATE 등)의 수를 이어받는다 — 그 값은
-    ///   행을 바꾸는 문이 끝날 때만 갱신된다. 누적값이 그대로면 이 문은 아무 행도 바꾸지 않은 것이다.
+    ///   Warning: looking only at <c>LumiSqlite_Changes</c>, a SELECT or DDL inherits the count of the previous
+    ///   statement (UPDATE etc.) — that value is updated only when a row-changing statement ends. If the cumulative
+    ///   value is unchanged, this statement changed no rows.
     /// </remarks>
     class function StatementChanges(ADB: HSQLiteDB; ATotalBefore: Int64): Integer; static;
   end;

@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   커스텀 스플리터. TCustomControl 기반으로 D2D 렌더링, 호버 효과, 드래그 리사이즈를 제공합니다.
+///   Custom splitter. TCustomControl based, with D2D rendering, hover effect and drag resizing.
 /// </summary>
 unit Vcl.Splitter;
 
@@ -28,26 +28,27 @@ uses
 
 type
   /// <summary>
-  ///   스플리터 방향
+  ///   Splitter direction
   /// </summary>
   TSplitterKind = (skVertical, skHorizontal);
 
   /// <summary>
-  ///   스플리터 그립(핸들) 모양.
+  ///   Shape of the splitter grip (handle).
   /// </summary>
   TSplitterGripStyle = (
-    sgsNone,   // 그립 없음(배경만)
-    sgsLine,   // 전체 길이 분할선(기본)
-    sgsDots,   // 중앙 점 3개
-    sgsBar,    // 중앙 짧은 바
-    sgsGrip,   // 중앙 점 2행×3열(잡는 곳이라는 인상이 강한 격자형 손잡이)
-    sgsHatch   // 몸통 전체를 사선(45°)으로 채움 — 「여기는 잡아 끄는 자리」를 넓게 알린다
+    sgsNone,   // no grip (background only)
+    sgsLine,   // full length dividing line (default)
+    sgsDots,   // three dots in the middle
+    sgsBar,    // short bar in the middle
+    sgsGrip,   // 2 rows × 3 columns of dots in the middle (grid-type handle that strongly looks like a grab point)
+    sgsHatch   // fills the whole body with 45° diagonal lines: announces widely that "this is where you grab and drag"
   );
 
   TSplitter = class;
 
   /// <summary>
-  ///   그립(핸들) 모양·색·크기 그룹 프로퍼티. 값은 소유 스플리터의 필드/세터에 위임한다.
+  ///   Grip (handle) shape, color and size group property. Values are delegated to the fields and setters of the
+  ///   owning splitter.
   /// </summary>
   TSplitterGrip = class(TProperty)
   private
@@ -61,22 +62,26 @@ type
   public
     constructor Create(ASplitter: TSplitter); reintroduce;
   published
-    /// <summary>그립(핸들) 모양. 없음/전체선/점3개/짧은바/격자점(2×3)/사선채움 중 선택. 기본 sgsLine.</summary>
+    /// <summary>Grip (handle) shape. Chosen among none/full line/3 dots/short bar/grid dots (2×3)/diagonal fill.
+/// Default sgsLine.</summary>
     /// <remarks>
-    ///   주의: <c>sgsHatch</c> 만 <b>몸통 전체</b>를 쓴다 — 나머지는 가운데에만 그린다.
-    ///   그래서 <c>HotZone</c>·<c>GripThickness</c> 는 사선 간격·굵기로 뜻이 바뀐다
-    ///   (<c>GripThickness</c> = 선 굵기, <c>Size</c> = 선 간격).
+    ///   Warning: only <c>sgsHatch</c> uses the whole body; the others draw only in the middle.
+    ///   So <c>HotZone</c> and <c>GripThickness</c> change meaning to diagonal spacing and thickness
+    ///   (<c>GripThickness</c> = line thickness, <c>Size</c> = line spacing).
     /// </remarks>
     property Style: TSplitterGripStyle read GetStyle write SetStyle default sgsLine;
-    /// <summary>그립 색상(평상시). clNone이면 테마 border 색을 사용합니다.</summary>
+    /// <summary>Grip color (normal). With clNone the theme border color is used.</summary>
     property Color: TColor read GetColor write SetColor default clNone;
-    /// <summary>sgsDots/sgsBar 그립의 길이(px, 교차축 기준). <c>sgsHatch</c> 에서는 사선 간격. 기본 24.</summary>
+    /// <summary>Length of the sgsDots/sgsBar grip (px, on the cross axis). Diagonal spacing for <c>sgsHatch</c>.
+/// Default 24.</summary>
     property Size: Integer read GetSize write SetSize default 24;
   end;
 
-  /// <summary>
-  ///   커스텀 스플리터. D2D 렌더링, 호버 효과, 드래그 리사이즈를 지원합니다.
-  /// </summary>
+  /// <summary>A bar dragged to resize a neighbour: give it the same <c>Align</c> as that control. <c>LinkedControl</c> names it when it is not the one just before.</summary>
+  /// <remarks>
+  ///   Custom splitter. Supports D2D rendering, hover effect and drag resizing.
+  ///
+  /// </remarks>
   [ComponentPlatforms(pfidWindows)]
   TSplitter = class(TCustomControl, IAccessibleControl)
   private
@@ -134,8 +139,9 @@ type
     procedure WMSetCursor(var AMsg: TWMSetCursor); message WM_SETCURSOR;
     procedure WMCaptureChanged(var AMsg: TMessage); message WM_CAPTURECHANGED;
     /// <summary>
-    ///   폼 디자이너에서 끌 수 있게 — <b>복합 컨트롤 안의 내장 막대</b>(분할 패널 등)일 때만 마우스를 받는다.
-    ///   폼에 직접 놓은 막대는 디자이너가 고르고 옮겨야 하므로 받지 않는다.
+    ///   So that it can be dragged in the form designer: takes the mouse only for a bar built into a composite
+    ///   control (split panel etc.).
+    ///   A bar placed directly on a form must be selected and moved by the designer, so it does not.
     /// </summary>
     procedure CMDesignHitTest(var AMsg: TCMDesignHitTest); message CM_DESIGNHITTEST;
     function  IsColorStored: Boolean;
@@ -151,7 +157,7 @@ type
     procedure MouseUp(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     procedure ThemeChanged; override;
 
-    // IAccessibleControl — 분할바(패널 리사이즈 그립)를 UIA Pane 으로 노출(최소 역할, 값/패턴 없음).
+    // IAccessibleControl: exposes the split bar (panel resize grip) as a UIA Pane (minimal role, no value or pattern).
     function  UIARole: TUIARole;
     function  UIAName: string;
     function  UIAValue: string;
@@ -177,89 +183,94 @@ type
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
-  // 주의: 아래는 published 여야 한다 — public 이면 클래식 RTTI 가 생성되지 않아 DFM 스트리밍이
-  // 불가능하다(폼 디자이너에서 설정한 Grip.Style/HotZone 등이 EReadError 로 실패).
+  // Warning: the following must be published: public generates no classic RTTI, so DFM streaming is impossible
+  // (Grip.Style/HotZone etc. set in the form designer fail with EReadError).
   published
     /// <summary>
-    ///   스플리터 종류 (수직/수평). Align에 따라 자동 설정됩니다.
+    ///   Splitter kind (vertical/horizontal). Set automatically according to Align.
     /// </summary>
     property Kind: TSplitterKind read FKind write FKind default skVertical;
     /// <summary>
-    ///   연결된 컨트롤. nil이면 이전 형제 컨트롤을 자동 감지합니다.
+    ///   Linked control. If nil, the previous sibling control is detected automatically.
     /// </summary>
     property LinkedControl: TControl read FLinkedControl write SetLinkedControl;
     /// <summary>
-    ///   최소 크기 (기본 80)
+    ///   Minimum size (default 80)
     /// </summary>
     property MinSize: Integer read FMinSize write FMinSize default 80;
     /// <summary>
-    ///   크기 조절이 <b>끝난 뒤</b> 한 번 발생합니다(VCL <c>TSplitter.OnMoved</c> 대응).
+    ///   Occurs once after resizing has finished (corresponds to VCL <c>TSplitter.OnMoved</c>).
     /// </summary>
     /// <remarks>
-    ///   주의: 드래그 <b>도중</b>에는 오지 않습니다 — 대상 컨트롤의 새 크기가 확정되고
-    ///   부모 재배치까지 끝난 시점에 한 번만 옵니다. 저장·재계산을 여기서 하십시오.
+    ///   Warning: it does not come during the drag: only once, when the target's new size is fixed and the
+    ///   parent relayout is done. Do saving and recomputing here.
     /// </remarks>
     property OnMoved: TNotifyEvent read FOnMoved write FOnMoved;
     /// <summary>
-    ///   최대 크기 (기본 0 = 제한 없음)
+    ///   Maximum size (default 0 = no limit)
     /// </summary>
     property MaxSize: Integer read FMaxSize write FMaxSize default 0;
     /// <summary>
-    ///   True면 드래그 중 라인만 표시, MouseUp에서 크기 적용 (WebView2 등 무거운 컨트롤용)
+    ///   If True, only a line is shown during drag and the size is applied on MouseUp (for heavy controls such as
+    ///   WebView2)
     /// </summary>
     property DeferResize: Boolean read FDeferResize write FDeferResize default True;
 
     /// <summary>
-    ///   그립(핸들) 모양·색·크기 그룹(Style/Color/Size).
+    ///   Grip (handle) shape, color and size group (Style/Color/Size).
     /// </summary>
     property Grip: TSplitterGrip read FGrip;
 
     /// <summary>
-    ///   호버/드래그 시 강조 색상. clNone이면 테마 splitter.hover(회색)를 사용합니다.
+    ///   Highlight color on hover/drag. With clNone the theme splitter.hover (gray) is used.
     /// </summary>
     property HotColor: TColor read FHotColor write SetHotColor default clNone;
     /// <summary>
-    ///   <b>드래그 중</b> 그립 색. <c>clNone</c>(기본)이면 <see cref="HotColor"/> 를 따릅니다.
+    ///   Grip color while dragging. With <c>clNone</c> (default) it follows <see cref="HotColor"/>.
     /// </summary>
     /// <remarks>
-    ///   호버와 드래그를 다른 색으로 두면 끌고 있는 중인지 그냥 위에 있는 중인지 구분된다.
+    ///   Using different colors for hover and drag distinguishes dragging from merely being over it.
     /// </remarks>
     property DragColor: TColor read FDragColor write SetDragColor default clNone;
     /// <summary>
-    ///   드래그 중 따라다니는 안내선 색. <c>clNone</c>(기본)이면 테마 splitter.hover(회색).
+    ///   Color of the guide line following during drag. With <c>clNone</c> (default), theme splitter.hover (gray).
     /// </summary>
     property DragLineColor: TColor read FDragLineColor write SetDragLineColor default clNone;
-    /// <summary>드래그 안내선 두께(96DPI 논리 px, 기본 2).</summary>
+    /// <summary>Thickness of the drag guide line (96DPI logical px, default 2).</summary>
     property DragLineWidth: Integer read FDragLineWidth write SetDragLineWidth default 2;
-    /// <summary>평상시 그립 두께(96DPI 논리 px, 기본 2). <c>HotZone &gt; 0</c> 일 때 쓰입니다.</summary>
+    /// <summary>Normal grip thickness (96DPI logical px, default 2). Used when <c>HotZone &gt; 0</c>.</summary>
     property GripThickness: Integer read FGripThickness write SetGripThickness default 2;
-    /// <summary>호버·드래그 시 그립 두께(96DPI 논리 px, 기본 3).</summary>
+    /// <summary>Grip thickness on hover/drag (96DPI logical px, default 3).</summary>
     property GripHotThickness: Integer read FGripHotThickness write SetGripHotThickness default 3;
 
     /// <summary>
-    ///   히트/드래그 반응 영역의 폭(96DPI 논리 px, 기본 0). 0 이면 기존 동작과 완전히 동일합니다
-    ///   (히트=시각=현재 컨트롤 폭). 0 보다 크면 align 방향의 컨트롤 두께(alLeft/alRight 는 Width,
-    ///   alTop/alBottom 은 Height)를 이 값(현재 DPI 로 스케일)으로 확보해 넓은 히트/드래그 영역을 만들되,
-    ///   시각 그립은 그 안에서 얇게 중앙에 렌더링합니다. 마우스가 이 영역에 들어오면 그립을 강조합니다.
-    ///   얇은 스플리터의 조준·드래그 사용성을 높이는 용도입니다.
+    ///   Width of the hit/drag area (96DPI logical px, default 0). 0 behaves exactly as before
+    ///   (hit = visual = current control width). Greater than 0 makes the control thickness in the align direction
+    ///   (Width for alLeft/alRight, Height for alTop/alBottom) this value (scaled to the current DPI) for a wide
+    ///   hit/drag area, while the visual grip is drawn thin in the middle. The grip is highlighted when the mouse
+    ///   enters this area.
+    ///   Its purpose is to make a thin splitter easier to aim at and drag.
     /// </summary>
     property HotZone: Integer read FHotZone write SetHotZone default 0;
     /// <summary>
-    ///   컨트롤 <b>밖으로</b> 더 잡히는 폭(양쪽 각각). <b>96DPI 기준 논리값</b>, 기본 0(끔).
+    ///   Extra width caught outside the control (on each side). Logical value at 96DPI, default 0
+    ///   (off).
     /// </summary>
     /// <remarks>
-    ///   주의: <c>HotZone</c> 과 반대 방향의 장치다 — 그쪽은 컨트롤을 두껍게 만들어 자리를 차지하고, 이쪽은
-    ///   폭을 1px 선으로 두고 잡는 범위만 이웃 위로 넓힌다(<see cref="TEdgeHit"/>). 두꺼운 띠는 줄마다
-    ///   색이 다른 이웃(회색 탭 줄·흰 본문)과 어긋나 경계가 둘로 갈라져 보였다. 넓힌 범위의 누름은 이웃이
-    ///   받지 않는다. 다른 프로세스의 창(WebView2) 위에서는 넓어지지 않는다.
-    ///   잡을 수 있는 동안(호버·끌기)은 경계 자리에 회색 선(<see cref="TEdgeLine"/>)을 겹쳐 띄운다.
+    ///   Warning: a device in the opposite direction from <c>HotZone</c>: that one thickens the control and takes
+    ///   space, this one keeps the width a 1px line and widens only the grab range over the neighbors
+    ///   (<see cref="TEdgeHit"/>). A thick band mismatched neighbors whose colors differ row by row (gray tab row,
+    ///   white body) and made the boundary look split in two. Presses in the widened range are not received by the
+    ///   neighbor. It does not widen over a window of another process (WebView2).
+    ///   While it can be grabbed (hover, drag), a gray line (<see cref="TEdgeLine"/>) is overlaid at the boundary.
     /// </remarks>
     property HitExtent: Integer read FHitExtent write FHitExtent default 0;
 
     property Align;
-    /// <summary>배경색. 테마(<c>bg</c>)가 정하는 색 그대로면 <c>.dfm</c> 에 쓰지 않는다.</summary>
+    /// <summary>Background color. If it is the color decided by the theme (<c>bg</c>), it is not written to
+/// form file.</summary>
     property Color stored IsColorStored;
-    /// <summary>끌어서 크기를 바꾸는 막대라 좌우 크기 조절 커서가 기본이다.</summary>
+    /// <summary>A bar for resizing by dragging, so the horizontal resize cursor is the default.</summary>
     property Cursor default crSizeWE;
     property Height;
     property Visible;

@@ -1,29 +1,29 @@
 ﻿/// <summary>
-///   경량 크래시 리포터 v3. 종합적 크래시 진단 시스템.
+///   Lightweight crash reporter v3. Comprehensive crash diagnosis system.
 /// </summary>
 /// <remarks>
-///   주요 기능:
-///     1) rtl-only 스택 워킹(System.StackWalk) — x64=RtlVirtualUnwind+leaf pop, x86=EBP 체인+검증 스캔
-///     2) MiniDumpWriteDump — .dmp 파일 병행 생성 (WinDbg/VS 분석용)
-///     3) .dbg 바이너리 — 함수명 + 유닛:라인번호 해석
-///     4) Breadcrumb 링 버퍼 — 크래시 직전 마지막 128개 동작 기록
-///     5) 앱 상태 스냅샷 — 키-값 쌍으로 앱 컨텍스트 기록
-///     6) Delphi 예외 메시지 추출 ($0EEDFADE)
-///     7) 해제된 객체 클래스 추정 (AV 시 VMT 분석)
-///     8) 예외 체인 워킹 (중첩 예외)
-///     9) 최근 예외 버퍼 (삼켜진 예외 이력)
-///    10) GDI/USER 핸들 수
-///    11) 스택 메모리 raw dump (RSP 주변)
-///    12) 전체 스레드 스택 덤프
+///   Main features:
+///     1) rtl-only stack walking (System.StackWalk): x64=RtlVirtualUnwind+leaf pop, x86=EBP chain+verified scan
+///     2) MiniDumpWriteDump: a .dmp file generated in parallel (for WinDbg/VS analysis)
+///     3) .dbg binary: function name + unit:line number resolution
+///     4) Breadcrumb ring buffer: records the last 128 actions before a crash
+///     5) App state snapshot: records app context as key-value pairs
+///     6) Delphi exception message extraction ($0EEDFADE)
+///     7) Freed object class estimation (VMT analysis on AV)
+///     8) Exception chain walking (nested exceptions)
+///     9) Recent exception buffer (history of swallowed exceptions)
+///    10) GDI/USER handle counts
+///    11) Raw dump of stack memory (around RSP)
+///    12) Stack dump of all threads
 ///    13) SetThreadStackGuarantee + AddVectoredExceptionHandler
-///    14) OS/시스템 정보, GetLastError, 힙 보호
-///   빌드 흐름: dcc64 -GD → .map → map2dbg.exe → .dbg
+///    14) OS/system information, GetLastError, heap protection
+///   Build flow: dcc64 -GD → .map → map2dbg.exe → .dbg
 ///
-///   리눅스에서는 처리되지 않은 Pascal 예외의 리포트(콜스택·breadcrumb·최근 예외)만 있다. 신호로 온 폴트도 RTL 이 예외로
-///   바꾸므로 여기 든다. 스택 오버플로·abort·SIGKILL 은 리포트 없이 끝난다(코어 덤프는 systemd-coredump). 없는 것:
-///   WalkStack(PContext), 미니덤프, 전체 스레드 스택, 모듈·메모리 목록, UseDbgHelp(True 로 두면 ENotImplemented).
-///   콜스택은 "파일!0x오프셋" 이고, 프로그램에 lnfodwrf 가 있으면(-gl) 줄 번호가 붙는다. StackTraceOf 는 그 예외를 처리하는
-///   동안만 값이 있다.
+///   On Linux there is only the report of an unhandled Pascal exception (call stack, breadcrumbs, recent exceptions). A
+///   fault that came as a signal is in it too: the RTL turns it into an exception. Stack overflow, abort and SIGKILL end
+///   without a report (systemd-coredump has the core). Missing: WalkStack(PContext), the minidump, the stacks of all
+///   threads, the module and memory lists, UseDbgHelp (True raises ENotImplemented). A frame is "file!0xoffset", with a
+///   line number if the program has lnfodwrf (-gl). StackTraceOf has a value only while that exception is handled.
 /// </remarks>
 unit System.CrashReport;
 
@@ -38,39 +38,39 @@ uses
 {$IFDEF MSWINDOWS}
   Winapi.Windows,
 {$ENDIF}
-  System.AppInfo;      // TAppInfo.Paths.Logs — 리포트를 적는 곳
+  System.AppInfo;      // TAppInfo.Paths.Logs: where reports are written
 {$ENDREGION}
 
 type
 {$IFDEF MSWINDOWS}
-  /// <summary>.dbg 기준 주소로 함수 시작 위치와 함수명을 저장하는 심볼 항목.</summary>
+  /// <summary>Symbol entry storing a function start position and function name as addresses relative to the .dbg base.</summary>
   TMapEntry = record
     Addr: UInt64;
     Name: string;
   end;
 
-  /// <summary>.dbg 기준 주소에 대응하는 소스 유닛명과 줄 번호를 저장하는 심볼 항목.</summary>
+  /// <summary>Symbol entry storing the source unit name and line number corresponding to an address relative to the .dbg base.</summary>
   TLineEntry = record
     Addr: UInt64;
     Line: Cardinal;
     UnitName: string;
   end;
 
-  /// <summary>모듈 1개의 심볼 테이블(함수/라인) + 재베이스 기준값.</summary>
+  /// <summary>Symbol tables (functions/lines) of one module + rebase reference value.</summary>
   TModuleSymbols = record
-    Loaded: Boolean;          // 로드 시도 완료(성공/실패 무관 — 재시도 방지)
-    PreferredBase: UInt64;    // .dbg(map2dbg) 고정 규약 기준값(MAP_NOMINAL_PREFERRED_BASE) — 실제 PE ImageBase 아님
-    ActualBase: UInt64;       // 런타임 로드 베이스 (= HMODULE)
+    Loaded: Boolean;          // Load attempt done (success or not: prevents retrying)
+    PreferredBase: UInt64;    // Fixed convention base value of .dbg (map2dbg) (MAP_NOMINAL_PREFERRED_BASE): not the actual PE ImageBase
+    ActualBase: UInt64;       // Run-time load base (= HMODULE)
     Funcs: TArray<TMapEntry>;
     Lines: TArray<TLineEntry>;
   end;
 
 {$ENDIF}
-  /// <summary>예외와 콜스택을 수집해 심볼로 해석하고 크래시 진단 정보를 기록하는 클래스.</summary>
+  /// <summary>Class that collects exceptions and call stacks, resolves them to symbols and records crash diagnostics.</summary>
   TCrashReport = class
   private
 {$IFDEF MSWINDOWS}
-    class var FCacheLock: TRTLCriticalSection;   // FModuleCache 접근 직렬화(다중스레드 ResolveAddress 대비)
+    class var FCacheLock: TRTLCriticalSection;   // Serializes access to FModuleCache (for multithreaded ResolveAddress)
 {$ENDIF}
     class var FInitialized: Boolean;
     class var FLogDir: string;
@@ -96,309 +96,306 @@ type
 {$ENDIF}
     class procedure SetUseDbgHelp(const AValue: Boolean); static;
   public
-    /// <summary>런타임 주소를 dbghelp 심볼, 모듈별 .dbg 순으로 해석해 함수명이나 유닛:라인을 반환한다.</summary>
-    /// <returns>해석한 위치 문자열. 심볼을 찾지 못하면 모듈명!오프셋, 모듈명도 얻지 못하면 16진수 원본 주소.</returns>
+    /// <summary>Resolves a run-time address by dbghelp symbols, then per-module .dbg, and returns a function name or unit:line.</summary>
+    /// <returns>The resolved location string. If no symbol is found, module name!offset; if no module name either, the original address in hex.</returns>
     class function ResolveAddress(AAddr: UInt64): string;
-    /// <summary>런타임 주소가 속한 모듈의 .dbg에서 가장 가까운 이전 또는 같은 주소의 유닛:라인을 찾는다.</summary>
-    /// <returns>유닛명:라인번호. 후보가 없거나 후보와의 주소 차이가 8192바이트 이상이면 빈 문자열.</returns>
+    /// <summary>Finds the unit:line of the nearest preceding or equal address in the .dbg of the module containing the run-time address.</summary>
+    /// <returns>Unit name:line number. Empty string if there is no candidate or the address difference from the candidate is 8192 bytes or more.</returns>
     class function ResolveLine(AAddr: UInt64): string;
-    /// <summary>제목과 기록 시각, 본문을 크래시 로그 파일에 쓰고 등록된 전송 훅을 호출한다.</summary>
-    /// <remarks>주의: 종료 모드에서는 기록을 건너뛰며, 파일 기록 중 발생한 예외는 디버그 출력에만 남길다.</remarks>
+    /// <summary>Writes the title, record time and body to the crash log file and calls the registered sending hook.</summary>
+    /// <remarks>Warning: in shutdown mode recording is skipped, and exceptions during file recording are left only in debug output.</remarks>
     class procedure WriteReport(const ATitle: string; const ALines: TArray<string>);
   public
     /// <summary>
-    ///   dbghelp.dll 을 쓸지. 기본 True. <b>False 로 두면 DLL 을 아예 로드하지 않습니다</b> —
-    ///   스택 워킹과 심볼 해석이 전부 rtl-only 경로로 갑니다.
+    ///   Whether to use dbghelp.dll. Default True. If False, the DLL is not loaded at all:
+    ///   stack walking and symbol resolution all take the rtl-only path.
     /// </summary>
     /// <remarks>
-    ///   주의: <see cref="InstallStage0"/> <b>이전</b>에 설정해야 합니다 — <c>LoadAPIs</c> 의
-    ///   dbghelp.dll 로드가 Stage0 에서 일어나고, <c>TSymbolResolver</c> 는 첫 주소 해석
-    ///   시점(리포트 작성 중)에 자가 초기화하므로 그때는 이미 늦습니다.
-    ///   주의: setter 가 <c>TSymbolResolver.Enabled</c> 를 함께 동기화합니다 — 크래시
-    ///   리포트의 <c>ResolveAddress</c> 가 PDB 우선 경로로 <c>TSymbolResolver.Resolve</c>
-    ///   를 부르는데, 그쪽이 <c>EnsureLoaded</c> 로 <b>독립적으로 자가 초기화</b>하기 때문에
-    ///   <c>LoadAPIs</c> 쪽만 막아서는 새지 않는다는 보장이 안 됩니다(실측으로 확인된 결함,
-    ///   fix round 참조). 이 프로퍼티 하나로 두 로드 경로가 함께 막힙니다.
-    ///   주의: 미니덤프(<c>MiniDumpWriteDump</c>)도 dbghelp 의 함수이므로 False 면 <b>.dmp 가
-    ///   생성되지 않습니다</b>. WER 폴백은 그대로 동작하므로 OS 쪽 덤프는 남습니다.
-    ///   현장 진단용으로도 씁니다 — 고객사의 오래되거나 손상된 dbghelp 를 원인에서 배제할 때.
+    ///   Warning: must be set before <see cref="InstallStage0"/>: loading dbghelp.dll in <c>LoadAPIs</c> happens
+    ///   in Stage0, and <c>TSymbolResolver</c> self-initializes at the first address resolution (while the report is being
+    ///   written), when it is too late.
+    ///   Warning: the setter also synchronizes <c>TSymbolResolver.Enabled</c>: the crash report's <c>ResolveAddress</c>
+    ///   calls <c>TSymbolResolver.Resolve</c> on the PDB-first path, and that side self-initializes independently
+    ///   with <c>EnsureLoaded</c>, so blocking only <c>LoadAPIs</c> does not guarantee no leak. This one property blocks
+    ///   both load paths.
+    ///   Warning: the minidump (<c>MiniDumpWriteDump</c>) is also a dbghelp function, so with False no .dmp is
+    ///   generated. The WER fallback works as usual, so the OS-side dump remains.
+    ///   Also used for field diagnosis: to rule out an old or corrupt dbghelp at a customer as the cause.
     /// </remarks>
     class property UseDbgHelp: Boolean read FUseDbgHelp write SetUseDbgHelp;
 
     /// <summary>
-    ///   콜스택에 <b>추적할 수 없는 시스템 프레임</b>도 보일지. 기본 <c>False</c>(감춤).
+    ///   Whether to also show untraceable system frames in the call stack. Default <c>False</c> (hidden).
     /// </summary>
     /// <remarks>
-    ///   주의: 감추는 것은 <c>ntdll</c>·<c>user32</c>·<c>UIAutomationCore</c> 처럼 <b>PDB 가 없어
-    ///   이름조차 추정인</b> 프레임이다(<c>~CreateWindowExW +$6E9</c> · <c>foo.dll!0x1234</c> ·
-    ///   <c>0x00007ff…</c>). 원인은 거의 언제나 <b>부르는 쪽</b>에 있고, 설령 OS 쪽이라도
-    ///   손쓸 수단이 없다 — 스택의 절반을 차지하면서 아무것도 알려 주지 않는다.
-    ///   <c>System.*</c>·<c>Vcl.*</c> 같은 델파이 프레임은 소스가 있으므로 이 스위치와 무관하다.
-    ///   주의: <b>가장 안쪽 프레임은 감추지 않는다</b> — 크래시가 시스템 DLL 안에서 났다면
-    ///   그 사실 자체가 답이라, 읽기 편하라고 넣은 필터가 정작 답을 지우면 안 된다.
-    ///   주의: 생략한 자리에는 <c>... 시스템 프레임 N개 생략</c> 을 남긴다. 그냥 지우면 서로
-    ///   떨어진 두 델파이 프레임이 <b>직접 호출한 것처럼</b> 보인다 — 실제로는 창 프로시저나
-    ///   커널 콜백을 사이에 둔 <b>다른 경로</b>인 경우가 많다.
+    ///   Warning: what is hidden are frames of <c>ntdll</c>, <c>user32</c>, <c>UIAutomationCore</c> etc. whose names are
+    ///   only guesses without a PDB (<c>~CreateWindowExW +$6E9</c>, <c>foo.dll!0x1234</c>, <c>0x00007ff…</c>). The
+    ///   cause is almost always on the calling side, and even if it were the OS side there is nothing to do about
+    ///   it: they take half of the stack and tell nothing.
+    ///   Delphi frames such as <c>System.*</c> and <c>Vcl.*</c> have source and are unaffected by this switch.
+    ///   Warning: the innermost frame is not hidden: if the crash happened inside a system DLL, that fact itself is
+    ///   the answer, and a filter added for readability must not remove the answer.
+    ///   Warning: where frames are omitted, <c>'... 시스템 프레임 N개 생략'</c> is left. Simply removing them would make two
+    ///   separate Delphi frames look as if they called each other directly, when often they are on a different
+    ///   path with a window procedure or kernel callback in between.
     /// </remarks>
     class property ShowSystemFrames: Boolean read FShowSystemFrames write FShowSystemFrames;
 
     /// <summary>
-    ///   Stage0: dpr 최상단에서 호출. Ring 1 MMF + 최소 SEH 필터 + VEH(원본 컨텍스트
-    ///   보존용). 심볼 로드·Application 훅은 하지 않음.
-    ///   실패 허용 (초기 단계, 폴백 degraded mode 동작).
+    ///   Stage0: call at the top of the dpr. Ring 1 MMF + minimal SEH filter + VEH (to preserve the original context).
+    ///   Does not load symbols or hook Application.
+    ///   May fail (early stage, works in fallback degraded mode).
     /// </summary>
     /// <remarks>
-    ///   주의: <c>JITEnable</c>(System.pas 전역) 권장값 — 이 크래시 리포터가 요구하는 값이
-    ///   <b>아니다</b>. <c>JITEnable</c> 은 원래 JIT 디버거 훅이고, <c>SetUnhandledExceptionFilter</c>
-    ///   호출 여부는 <c>JITEnable > JITCheckVal</c> 로 결정된다(System.pas:21339).
-    ///   <c>JITCheckVal</c> 은 Pascal 예외로 변환 가능하면(AV→<c>EAccessViolation</c> 포함) 1,
-    ///   변환 불가한 외래 예외만 0 이다. 즉 <c>JITEnable=1</c> 이면 "Pascal 예외가 아닐 때만"
-    ///   이 필터가 불리고, <c>JITEnable&gt;1</c> 이면 <b>로컬 try/except 로 잡혀 정상 처리되는
-    ///   예외까지 전부</b> <c>CrashHandler</c> 로 온다 — RTL 이 SEH 핸들러 탐색을 마치기
-    ///   <i>전</i>에 이 필터를 부르므로, 그 시점엔 "결국 잡힐 예외인지" 판단할 방법이 없다.
-    ///   Win64 콘솔 하네스가 메인 스레드 하드웨어 예외를 이 필터에서 받으려면 <c>JITEnable&gt;1</c>
-    ///   이 필요해 <c>crash/test</c> 쪽은 2 를 쓰지만, 그 대가로 처리되는 예외까지 전부
-    ///   필터로 흘러든다(<c>CrashHandler</c> 는 <c>DELPHI_EXCEPTION_CODE</c> 를 경량 경로 +
-    ///   레이트 리밋으로 완화하지만 근본 원인은 이 플래그다).
-    ///   주의: 실제 배포 앱은 기본값(0) 또는 1 을 권장한다. 예외 진단은 <c>E.StackTrace</c>
-    ///   (이미 유닛:라인이 정확하다)와 <c>Application.OnException</c>/<c>RecordException</c>
-    ///   경로로 받는다 — 이쪽은 JITEnable 과 무관하게 항상 동작한다.
+    ///   Warning: about the recommended <c>JITEnable</c> (global in System.pas): this crash reporter does not
+    ///   require a value. <c>JITEnable</c> is originally the JIT debugger hook, and whether
+    ///   <c>SetUnhandledExceptionFilter</c> is called is decided by <c>JITEnable > JITCheckVal</c> (System.pas:21339).
+    ///   <c>JITCheckVal</c> is 1 if it can be converted to a Pascal exception (including AV→<c>EAccessViolation</c>), and 0
+    ///   only for unconvertible foreign exceptions. So with <c>JITEnable=1</c> the filter is called "only when not a Pascal
+    ///   exception", and with <c>JITEnable&gt;1</c> even exceptions caught and handled normally by local try/except all
+    ///   come to <c>CrashHandler</c>: the RTL calls the filter before it finishes searching for SEH handlers, so at
+    ///   that point there is no way to judge "whether it will be caught in the end".
+    ///   A Win64 console harness needs <c>JITEnable&gt;1</c> to receive main thread hardware exceptions in this filter, so
+    ///   <c>crash/test</c> uses 2, at the price that even handled exceptions all flow into the filter (<c>CrashHandler</c>
+    ///   eases <c>DELPHI_EXCEPTION_CODE</c> with a lightweight path + rate limit, but the root cause is this flag).
+    ///   Warning: for actually deployed apps the default (0) or 1 is recommended. Get exception diagnostics through
+    ///   <c>E.StackTrace</c> (already exact unit:line) and the <c>Application.OnException</c>/<c>RecordException</c>
+    ///   path: these always work regardless of JITEnable.
     /// </remarks>
     class procedure InstallStage0;
 
     /// <summary>
-    ///   Stage1: Application.Initialize 이전 호출.
-    ///   .dbg/.pdb 심볼 로드. 이 시점 이후 스택 해석 가능.
-    ///   주의: VEH 는 Stage0 에서 건다 — 필터(SetUnhandledExceptionFilter)가 Stage0 부터
-    ///   걸리므로, VEH 가 늦으면 그 사이 크래시는 EffectiveContext 폴백을 못 받는다.
+    ///   Stage1: call before Application.Initialize.
+    ///   Loads .dbg/.pdb symbols. Stacks can be resolved from this point on.
+    ///   Warning: the VEH is installed at Stage0: the filter (SetUnhandledExceptionFilter) is in place from Stage0, so if
+    ///   the VEH were late, a crash in between would not get the EffectiveContext fallback.
     /// </summary>
     class procedure InstallStage1;
 
     /// <summary>
-    ///   Stage2: Application.Initialize 이후 호출.
-    ///   Delphi 전역 ExceptProc 훅(SCExceptionRouter). Application.OnException 훅은
-    ///   FBCrash.Vcl 의 SCExceptionRouterVcl 이 별도로 맡는다(VCL 앱에서 그 패키지를 쓸 때만).
+    ///   Stage2: call after Application.Initialize.
+    ///   Hooks Delphi's global ExceptProc (SCExceptionRouter). The Application.OnException hook is handled separately by
+    ///   SCExceptionRouterVcl of FBCrash.Vcl (only when a VCL app uses that package).
     /// </summary>
     class procedure InstallStage2;
 
     /// <summary>
-    ///   기존 API 호환 — Stage0·Stage1·Stage2 를 순차 호출.
-    ///   신규 코드는 dpr에서 단계별로 명시적 호출 권장.
+    ///   Compatibility with the old API: calls Stage0, Stage1 and Stage2 in order.
+    ///   New code is advised to call the stages explicitly in the dpr.
     /// </summary>
     class procedure Install;
 
 {$IFDEF MSWINDOWS}
     /// <summary>
-    ///   예외 Context 에서 콜스택을 걷어 사람이 읽을 문자열로 만듭니다. 수집은
-    ///   <c>System.StackWalk.CollectFrames</c>(x64=RtlVirtualUnwind+leaf pop, x86=EBP 체인+검증
-    ///   스캔 — 둘 다 rtl-only)가 하고, 여기서는 해석·서식만 합니다.
+    ///   Walks the call stack from the exception Context into human-readable strings. Collection is done by
+    ///   <c>System.StackWalk.CollectFrames</c> (x64=RtlVirtualUnwind+leaf pop, x86=EBP chain+verified scan, both rtl-only),
+    ///   and here only resolution and formatting.
     /// </summary>
-    /// <param name="AContext">예외 컨텍스트. nil 이거나 쓸 수 없으면 빈 배열.</param>
-    /// <param name="AMaxFrames">최대 프레임 수. 수집 상한(<c>MAX_STACK_FRAMES</c>=64)을
-    ///   넘는 값은 조용히 64 로 잘립니다.</param>
-    /// <returns>프레임 문자열 배열.</returns>
+    /// <param name="AContext">Exception context. Empty array if nil or unusable.</param>
+    /// <param name="AMaxFrames">Maximum number of frames. A value over the collection cap
+    ///   (<c>MAX_STACK_FRAMES</c>=64) is silently clipped to 64.</param>
+    /// <returns>Array of frame strings.</returns>
     /// <remarks>
-    ///   주의: 스캔으로 주운 프레임(<c>foScan</c>)은 .dbg 함수 테이블 검증에 실패하면 <b>버려지고</b>
-    ///   (반환 배열이 짧아지고 인덱스 라벨에 구멍이 생길 수 있다), 살아남으면 <c>? </c> 접두어가
-    ///   붙습니다 — 이 문자열을 파싱하는 소비자는 접두어를 감안해야 합니다. 호출자 프레임의
-    ///   유닛:라인은 반환주소-1 로 해석합니다(호출문이 문장 끝이면 다음 줄로 귀속되던 것 보정).
+    ///   Warning: frames picked up by scanning (<c>foScan</c>) are discarded if they fail the .dbg function table
+    ///   verification (the returned array gets shorter and there may be gaps in index labels), and survivors get a
+    ///   <c>? </c> prefix: consumers that parse this string must allow for the prefix. The unit:line of caller frames is
+    ///   resolved at return address-1 (correcting attribution to the next line when the call is at the end of a statement).
     /// </remarks>
     class function  WalkStack(AContext: PContext; AMaxFrames: Integer = 60): TArray<string>;
 {$ENDIF}
 
     /// <summary>
-    ///   현재 스택 트레이스를 문자열 배열로 반환합니다.
+    ///   Returns the current stack trace as a string array.
     /// </summary>
     class function  CaptureStackTrace(ASkip: Integer = 1; AMaxFrames: Integer = 40): TArray<string>;
 
     /// <summary>
-    ///   예외 정보 + 스택 트레이스를 파일에 기록합니다.
+    ///   Records exception information + stack trace to a file.
     /// </summary>
     class procedure LogException(const AContext: string; E: Exception);
 
     /// <summary>
-    ///   Breadcrumb 기록. 크래시 직전 동작 추적용.
+    ///   Records a breadcrumb. For tracing actions just before a crash.
     /// </summary>
     /// <param name="AMsg">
-    ///   동작 설명 (예: 'Grid.Destroy begin')
+    ///   Description of the action (e.g. 'Grid.Destroy begin')
     /// </param>
     class procedure Breadcrumb(const AMsg: string);
 
     /// <summary>
-    ///   앱 상태 키-값 등록. 크래시 시 덤프됨.
+    ///   Registers an app state key-value. Dumped on crash.
     /// </summary>
     /// <param name="AKey">
-    ///   상태 키 (예: 'ActiveDB')
+    ///   State key (e.g. 'ActiveDB')
     /// </param>
     /// <param name="AValue">
-    ///   상태 값 (예: 'test.db')
+    ///   State value (e.g. 'test.db')
     /// </param>
     class procedure SetState(const AKey, AValue: string);
 
     /// <summary>
-    ///   앱 상태 키 제거.
+    ///   Removes an app state key.
     /// </summary>
     class procedure RemoveState(const AKey: string);
 
     /// <summary>
-    ///   최근 예외를 버퍼에 기록 (Application.OnException에서 호출).
+    ///   Records a recent exception in the buffer (called from Application.OnException).
     /// </summary>
     class procedure RecordException(E: Exception; const AContext: string = '');
 
     /// <summary>
-    ///   어디서도 잡히지 않고 RTL 의 <c>ExceptProc</c> 까지 올라온 예외를 콜스택과 함께 크래시 로그로 남긴다.
+    ///   Leaves a crash log with the call stack for an exception that was caught nowhere and rose to the RTL's <c>ExceptProc</c>.
     /// </summary>
-    /// <param name="AExceptObj">예외 객체(<c>ExceptProc</c> 의 첫 인자).</param>
-    /// <param name="AExceptAddr">예외 주소(<c>ExceptProc</c> 의 둘째 인자).</param>
+    /// <param name="AExceptObj">Exception object (first argument of <c>ExceptProc</c>).</param>
+    /// <param name="AExceptAddr">Exception address (second argument of <c>ExceptProc</c>).</param>
     /// <remarks>
-    ///   주의: 미처리 크래시 필터가 이 일을 대신한다고 믿으면 안 된다. Win64 에서 RTL 은 AV 같은 하드웨어
-    ///   예외를 Pascal 예외로 바꾼 뒤 필터를 <b>부르지 않고</b> 곧장 <c>ExceptProc</c> 으로 간다
-    ///   (<c>JITEnable</c> 기본값). 예외 창이 없는 앱(콘솔·서비스), 메시지 루프 밖의 코드에서는
-    ///   이 함수가 콜스택을 남기는 유일한 자리다.
-    ///   필터가 같은 예외를 이미 적었으면(Win32) 다시 적지 않는다. <c>InstallStage0</c> 이 훅을 건다.
+    ///   Warning: do not believe the unhandled crash filter does this instead. On Win64 the RTL converts hardware
+    ///   exceptions such as AV into Pascal exceptions and then goes straight to <c>ExceptProc</c> without calling
+    ///   the filter (the <c>JITEnable</c> default). In apps without an exception window (console, service) and code outside
+    ///   the message loop, this function is the only place that leaves a call stack.
+    ///   If the filter has already written the same exception (Win32), it is not written again. <c>InstallStage0</c>
+    ///   installs the hook.
     /// </remarks>
     class procedure ReportUnhandledException(AExceptObj: TObject; AExceptAddr: Pointer);
 
     /// <summary>
-    ///   Exception 스택 트레이스 콜백 설치. 예외 발생 시 E.StackTrace 자동 채움.
+    ///   Installs the Exception stack trace callback. E.StackTrace is filled automatically when an exception occurs.
     /// </summary>
     class procedure InstallExceptionStackTrace;
 
     /// <summary>
-    ///   예외 스택 트레이스를 포함한 에러 다이얼로그 표시.
+    ///   Shows an error dialog including the exception stack trace.
     /// </summary>
     class procedure ShowExceptionDialog(E: Exception);
 
     /// <summary>
-    ///   셧다운 모드 진입. 이후 ShowExceptionDialog가 다이얼로그를 표시하지 않음.
+    ///   Enters shutdown mode. After this ShowExceptionDialog does not show a dialog.
     /// </summary>
     class procedure BeginShutdown;
 
     /// <summary>
-    ///   Breadcrumb 링 버퍼 내용을 문자열로 반환합니다.
+    ///   Returns the content of the breadcrumb ring buffer as a string.
     /// </summary>
     class function GetBreadcrumbsText: string;
 
     /// <summary>
-    ///   VEH에서 마지막으로 캡처한 스택을 문자열로 반환합니다.
-    ///   E.StackTrace가 빈 경우(EHeapException 등)에 사용.
+    ///   Returns the last stack captured by the VEH as a string.
+    ///   Used when E.StackTrace is empty (EHeapException etc.).
     /// </summary>
     /// <param name="AFilterUserOnly">
-    ///   True=사용자 코드만, False=전체
+    ///   True=user code only, False=all
     /// </param>
     class function GetLastVEHStackTrace(AFilterUserOnly: Boolean = True): string;
 
     /// <summary>
-    ///   예외의 콜스택 문자열을 돌려줍니다. 보통은 <c>E.StackTrace</c> 와 같고, 그것이 비는
-    ///   <c>EHeapException</c>(<c>EInvalidPointer</c>·<c>EOutOfMemory</c>) 은 VEH 가 <b>바로 그 예외
-    ///   객체</b>를 raise 할 때 잡아 둔 스택으로 채웁니다.
+    ///   Returns the call stack string of an exception. Usually the same as <c>E.StackTrace</c>, and for
+    ///   <c>EHeapException</c> (<c>EInvalidPointer</c>, <c>EOutOfMemory</c>), where that is empty, it is filled with the
+    ///   stack the VEH captured when that very exception object was raised.
     /// </summary>
-    /// <param name="E">예외 객체. nil 이면 빈 문자열.</param>
-    /// <returns>콜스택(<c>E.StackTrace</c> 와 같은 형식). 얻지 못하면 빈 문자열.</returns>
+    /// <param name="E">Exception object. Empty string if nil.</param>
+    /// <returns>Call stack (same format as <c>E.StackTrace</c>). Empty string if it cannot be obtained.</returns>
     /// <remarks>
-    ///   주의: RTL 의 <c>EHeapException.RaisingException</c> 은 힙이 망가졌을 수 있다며
-    ///   <c>GetExceptionStackInfoProc</c> 를 <b>부르지 않는다</b> — 그래서 그 예외의
-    ///   <c>E.StackTrace</c> 는 언제나 빈다. VEH 캡처는 힙을 쓰지 않으므로 그 자리를 메울 수 있다.
-    ///   주의: 예외 객체가 VEH 가 마지막으로 본 것과 <b>같을 때만</b> 쓴다 — 그 사이 다른 예외가
-    ///   지나갔으면 남의 스택을 붙이느니 비워 둔다.
+    ///   Warning: the RTL's <c>EHeapException.RaisingException</c> does not call <c>GetExceptionStackInfoProc</c>
+    ///   because the heap may be broken: so <c>E.StackTrace</c> of that exception is always empty. VEH capture uses no
+    ///   heap, so it can fill that gap.
+    ///   Warning: used only when the exception object is the same as the last one the VEH saw: if another exception
+    ///   passed in between, it is left empty rather than attaching someone else's stack.
     /// </remarks>
     class function StackTraceOf(E: Exception): string;
   end;
 
 type
   /// <summary>
-  ///   예외 다이얼로그 표시 콜백. controls(Vcl.ExceptionDialog)가 부팅 시 등록한다.
+  ///   Exception dialog display callback. controls (Vcl.ExceptionDialog) registers it at boot.
   /// </summary>
   /// <param name="AExClass">
-  ///   예외 클래스명
+  ///   Exception class name
   /// </param>
   /// <param name="AExMessage">
-  ///   예외 메시지
+  ///   Exception message
   /// </param>
   /// <param name="AStackTrace">
-  ///   콜스택 문자열
+  ///   Call stack string
   /// </param>
   /// <returns>
-  ///   TModalResult(Integer). mrAbort(=3)이면 프로세스를 종료한다.
+  ///   TModalResult (Integer). If mrAbort (=3), the process is terminated.
   /// </returns>
   TExceptionDialogProc = function(const AExClass, AExMessage, AStackTrace: string): Integer;
 
-  /// <summary>크래시 리포트가 파일로 쓰인 직후 호출되는 전송 훅. 앱이 전송·업로드를 결정한다.</summary>
-  /// <param name="AReportPath">방금 쓴 리포트 파일 경로.</param>
-  /// <param name="AReportText">파일과 같은 내용의 본문 텍스트(파일을 다시 읽지 않아도 되게).</param>
+  /// <summary>Sending hook called right after the crash report is written to a file. The app decides sending/uploading.</summary>
+  /// <param name="AReportPath">Path of the report file just written.</param>
+  /// <param name="AReportText">Body text, same content as the file (so the file need not be read again).</param>
   /// <remarks>
-  ///   <para>주의: <b>스택 오버플로(SO, <c>$C00000FD</c>)에서도 발화한다.</b> 이 경로는
-  ///   <c>logs\crash_stackoverflow.log</c> 가 실제로 쓰인 뒤에만 부르며, <b>스택이 거의
-  ///   소진된 상태</b>에서 돈다 — 그래서 <c>AReportText</c> 는 항상 빈 문자열이다(파일 내용을
-  ///   다시 조립하는 비용·위험을 감수하지 않는다). 내용이 필요하면 <c>AReportPath</c> 를
-  ///   나중에(이 훅 밖에서) 읽어라.</para>
+  ///   <para>Warning: it also fires on stack overflow (SO, <c>$C00000FD</c>). This path calls it only after
+  ///   <c>logs\crash_stackoverflow.log</c> has actually been written, and runs with the stack nearly exhausted:
+  ///   so <c>AReportText</c> is always an empty string (the cost and danger of reassembling the file content are not
+  ///   taken). If the content is needed, read <c>AReportPath</c> later (outside this hook).</para>
   ///
-  ///   <para>SO 경로의 훅 본문은 <b>극도로 작아야 한다</b> — 네트워크 I/O·큰 힙 할당·재귀
-  ///   호출 금지. 스택 여유가 없는 상태이므로 그런 작업은 실패하거나 프로세스를 완전히
-  ///   끝장낼 수 있다. 큐에 적재만 하고 실제 전송은 다음 프로세스 실행으로 미루는 패턴을
-  ///   권한다.</para>
+  ///   <para>The hook body on the SO path must be extremely small: no network I/O, large heap allocations or
+  ///   recursive calls. With no stack to spare, such work fails or can finish off the process entirely. The recommended
+  ///   pattern is to only queue it and defer actual sending to the next process run.</para>
   ///
-  ///   <para>레이트리밋으로 억제된 Delphi 예외 경량 리포트와 <c>FShuttingDown</c> 경로에서는
-  ///   리포트 파일 자체가 쓰이지 않으므로 이 훅도 발화하지 않는다.</para>
+  ///   <para>For lightweight Delphi exception reports suppressed by the rate limit and on the <c>FShuttingDown</c> path
+  ///   no report file is written, so this hook does not fire.</para>
   ///
-  ///   <para>주의: 이 훅은 <c>CrashHandler</c> 의 재진입 래치를 쥔 채로 불린다 — 훅 본문 안에서
-  ///   하드웨어 폴트(AV 등)가 나면 그 크래시는 래치에 막혀 <c>CrashHandler</c> 로 다시
-  ///   들어오지 못하고 <b>영원히 기록되지 않는다</b>. 네트워크 I/O 금지와 같은 이유로,
-  ///   훅 본문은 그만큼 짧고 실패하지 않는 코드여야 한다.</para>
+  ///   <para>Warning: this hook is called while holding the reentry latch of <c>CrashHandler</c>: if a hardware fault
+  ///   (AV etc.) happens inside the hook body, that crash is blocked by the latch, never enters <c>CrashHandler</c>
+  ///   again and is never recorded. For the same reason as the ban on network I/O, the hook body must be that
+  ///   short, non-failing code.</para>
   /// </remarks>
   TCrashReportProc = reference to procedure(const AReportPath, AReportText: string);
 
 var
   /// <summary>
-  ///   예외 다이얼로그 콜백. 미등록(nil)이면 ShowExceptionDialog 가 MessageBox 로 폴백한다.
-  ///   (core 가 비주얼 유닛 Vcl.ExceptionDialog 를 직접 의존하지 않도록 역전한 지점.)
+  ///   Exception dialog callback. If not registered (nil), ShowExceptionDialog falls back to MessageBox.
+  ///   (The inverted point so that core does not depend directly on the visual unit Vcl.ExceptionDialog.)
   /// </summary>
   ExceptionDialogProc: TExceptionDialogProc = nil;
 
   /// <summary>
-  ///   보낼 곳이 지정돼 있는지. 예외 다이얼로그가 <b>전송 단추를 보일지</b> 정하는 데 쓴다.
-  ///   미설정이면 보낼 곳이 없다는 뜻이라 단추가 나오지 않는다.
+  ///   Whether a destination is set. Used by the exception dialog to decide whether to show the send button.
+  ///   Unset means there is nowhere to send, so the button does not appear.
   /// </summary>
   /// <remarks>
-  ///   주의: <b>콜백으로 뒤집은 까닭</b>: 다이얼로그는 <c>FBControls.Widgets</c> 에 있고 업로드는
-  ///   <c>FBCrash</c> 에 있다. 다이얼로그가 업로드를 직접 물면 <b>컨트롤 패키지가 크래시
-  ///   패키지를 의존</b>하게 되어, 크래시 보고를 쓰지 않는 앱까지 그것을 끌고 간다.
-  ///   여기(core)에 훅만 두고 <c>SCCrashUpload</c> 가 배선한다.
+  ///   Warning: why it is inverted into a callback: the dialog is in <c>FBControls.Widgets</c> and uploading is in
+  ///   <c>FBCrash</c>. If the dialog took uploading directly, the control package would depend on the crash
+  ///   package, dragging it even into apps that do not use crash reporting. Only the hook is here (core) and
+  ///   <c>SCCrashUpload</c> wires it.
   /// </remarks>
   GCrashCanUploadProc: TFunc<Boolean> = nil;
   /// <summary>
-  ///   <b>보낼 내용</b>을 사람이 읽을 형태로. 예외 다이얼로그의 「보낼 내용」 탭에 그대로 보인다.
+  ///   What will be sent in human-readable form. Shown as is in the '보낼 내용' tab of the exception dialog.
   /// </summary>
   /// <remarks>
-  ///   주의: 보여 주는 것과 보내는 것이 <b>같아야</b> 한다. 다르면 사용자가 동의한 내용과 실제로
-  ///   나간 내용이 갈린다.
+  ///   Warning: what is shown and what is sent must be the same. Otherwise what the user consented to and what
+  ///   actually went out diverge.
   /// </remarks>
   GCrashUploadPreviewProc: TFunc<string> = nil;
-  /// <summary>지금 보낸다. 인자는 리포트 본문. 보냈으면 True.</summary>
+  /// <summary>Sends now. The argument is the report body. True if sent.</summary>
   GCrashUploadNowProc: TFunc<string, Boolean> = nil;
 
-  /// <summary>breadcrumb 을 외부 저장소(MMF 등)에 미러. 미설정 시 no-op.</summary>
+  /// <summary>Mirrors breadcrumbs to external storage (MMF etc.). No-op if unset.</summary>
   GCrashBreadcrumbProc: TProc<string> = nil;
-  /// <summary>앱 상태 키-값 설정 미러. 미설정 시 no-op.</summary>
+  /// <summary>Mirrors setting an app state key-value. No-op if unset.</summary>
   GCrashSetStateProc: TProc<string, string> = nil;
-  /// <summary>앱 상태 키 제거 미러. 미설정 시 no-op.</summary>
+  /// <summary>Mirrors removing an app state key. No-op if unset.</summary>
   GCrashRemoveStateProc: TProc<string> = nil;
-  /// <summary>크래시 세션 오픈(외부 저장소). 미설정 시 no-op.</summary>
+  /// <summary>Opens a crash session (external storage). No-op if unset.</summary>
   GCrashOpenSessionProc: TProc = nil;
 
   /// <summary>
-  ///   크래시 리포트가 파일로 쓰인 직후 호출됩니다(경로, 본문). 앱이 전송·업로드를
-  ///   결정합니다. 미설정이면 아무 일도 하지 않습니다.
+  ///   Called right after the crash report is written to a file (path, body). The app decides sending/uploading.
+  ///   Does nothing if unset.
   /// </summary>
   /// <remarks>
-  ///   주의: 크래시 직후 경로에서 불린다 — <b>여기서 네트워크 I/O 를 동기로 하지 말 것</b>.
-  ///   큐에 넣고 다음 실행에 보내는 것이 안전하다(<c>SCTelemetrySink</c> 의 큐가 그 용도다).
-  ///   주의: 훅이 던지는 예외는 삼킨다 — 전송 실패가 리포트 작성을 무너뜨리면 안 된다.
+  ///   Warning: called on the path right after a crash: do not do synchronous network I/O here.
+  ///   Queuing and sending at the next run is safe (the queue of <c>SCTelemetrySink</c> is for that).
+  ///   Warning: exceptions thrown by the hook are swallowed: a send failure must not break report writing.
   /// </remarks>
   GCrashReportProc: TCrashReportProc = nil;
 
 const
-  /// <summary>크래시 종류 — 세션 기록(SCLiveState 헤더의 CrashType)에 남기는 값.</summary>
+  /// <summary>Kind of crash: the value left in the session record (CrashType of the SCLiveState header).</summary>
   CRASH_NONE = 0;
   CRASH_ACCESS_VIOLATION = 1;
   CRASH_STACK_OVERFLOW = 2;
@@ -407,20 +404,21 @@ const
 
 var
   /// <summary>
-  ///   크래시 리포트를 쓰기 직전에 크래시 종류(<c>SC_CRASH_*</c>)로 불린다. SCLiveState 가 세션 헤더에 남긴다.
+  ///   Called with the crash kind (<c>SC_CRASH_*</c>) right before writing the crash report. SCLiveState leaves it in the
+  ///   session header.
   /// </summary>
   /// <remarks>
-  ///   주의: 처리한 예외의 기록(<c>LogException</c>)에서는 부르지 않는다 — 크래시가 아니다.
-  ///   주의: 스택이 바닥난 경로에서도 불린다 — 메모리에 값 하나를 쓰는 정도만 한다.
+  ///   Warning: not called for records of handled exceptions (<c>LogException</c>): they are not crashes.
+  ///   Warning: also called on the path where the stack is exhausted: do no more than writing one value in memory.
   /// </remarks>
   GCrashMarkProc: TProc<Cardinal> = nil;
 
-/// <summary>크래시 리포트에 실을 명령줄을 만든다 — 실행 파일과 스위치 이름만 남기고 값·위치 인자는 가린다.</summary>
-/// <param name="ACmdLine">원래 명령줄(<c>GetCommandLine</c>).</param>
-/// <returns>예: <c>"C:\App\app.exe" --instance=*** --verbose &lt;arg&gt;</c>.</returns>
+/// <summary>Builds the command line to put in the crash report: keeps only the executable and switch names and masks values and positional arguments.</summary>
+/// <param name="ACmdLine">Original command line (<c>GetCommandLine</c>).</param>
+/// <returns>E.g. <c>"C:\App\app.exe" --instance=*** --verbose &lt;arg&gt;</c>.</returns>
 /// <remarks>
-///   주의: 리포트는 업로드된다 — 명령줄에는 <c>--password=…</c>·토큰 박힌 URL·문서 경로가 그대로 온다.
-///   어느 스위치가 비밀인지 이름으로 가려낼 수 없으므로 값은 모두 가린다.
+///   Warning: the report is uploaded: the command line carries <c>--password=…</c>, URLs with tokens and document paths
+///   as is. Which switch is a secret cannot be told by name, so all values are masked.
 /// </remarks>
 function CrashRedactCommandLine(const ACmdLine: string): string;
 

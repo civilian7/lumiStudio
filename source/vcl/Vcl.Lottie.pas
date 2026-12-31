@@ -1,11 +1,11 @@
 ﻿unit Vcl.Lottie;
 
-// Lottie 애니메이션 재생 엔진 (ThorVG / lumithorvg.dll).
-// .json(Lottie) 직접 로드, .lottie(dotLottie zip)는 내부 animations/*.json 추출하여 로드.
-// 프레임 단위로 지정 크기에 렌더하여 ARGB8888(=LE 메모리 BGRA premul, D2D 소스) 버퍼를 얻는다.
+// Lottie animation playback engine (ThorVG / lumithorvg.dll).
+// Loads .json (Lottie) directly; for .lottie (dotLottie zip), extracts the inner animations/*.json and loads it.
+// Renders frame by frame at a given size to get an ARGB8888 (=BGRA premul in LE memory, D2D source) buffer.
 //
-// SVG 아이콘과 동일 엔진(Vcl.ThorVG). 엔진 lifecycle 은 Vcl.ThorVG 의 참조 카운트를 공유한다.
-// UI 메인 스레드 전용 — 인스턴스별 캔버스라 별도 락은 두지 않는다.
+// Same engine as the SVG icons (Vcl.ThorVG). The engine lifecycle shares the reference count of Vcl.ThorVG.
+// UI main thread only: each instance has its own canvas, so there is no separate lock.
 
 interface
 
@@ -23,12 +23,13 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>Lottie 애니메이션 1개. 프레임을 지정 크기로 렌더해 내부 버퍼(BGRA premul)에 보관.</summary>
+  /// <summary>One Lottie animation. Renders a frame at the given size and keeps it in an internal buffer
+/// (BGRA premul).</summary>
   TLottieAnimation = class
   strict private
     FCanvas: Pointer;             // Tvg_Canvas (swcanvas)
     FAnimation: Pointer;          // Tvg_Animation
-    FBuffer: TArray<Cardinal>;    // 렌더 프레임 ARGB8888 (FWidth*FHeight)
+    FBuffer: TArray<Cardinal>;    // Rendered frame ARGB8888 (FWidth*FHeight)
     FWidth: Integer;
     FHeight: Integer;
     FTotalFrames: Integer;
@@ -39,33 +40,33 @@ type
     function LoadLottieBytes(const AJson: TBytes): Boolean;
   public
     destructor Destroy; override;
-    /// <summary>Lottie JSON 바이트를 로드하고 렌더 크기를 지정한다(메모리 경로 — 디스크 접근 없음).
-    ///   재호출 시 기존 핸들·엔진 참조를 먼저 정리한다.</summary>
+    /// <summary>Loads Lottie JSON bytes and sets the render size (memory path, no disk access).
+    ///   When called again, releases the existing handles and engine reference first.</summary>
     function LoadBytes(const AJson: TBytes; AWidth, AHeight: Integer): Boolean;
-    /// <summary>Lottie(.json/.lottie) 파일을 로드하고 렌더 크기를 지정한다.</summary>
+    /// <summary>Loads a Lottie (.json/.lottie) file and sets the render size.</summary>
     function LoadFile(const APath: string; AWidth, AHeight: Integer): Boolean;
-    /// <summary>지정 프레임을 내부 버퍼에 렌더한다.</summary>
+    /// <summary>Renders the given frame into the internal buffer.</summary>
     function RenderFrame(AFrameIndex: Integer): Boolean;
-    /// <summary>렌더 버퍼(ARGB8888=BGRA premul, FWidth*FHeight*4). 렌더 전이면 nil.</summary>
+    /// <summary>Render buffer (ARGB8888=BGRA premul, FWidth*FHeight*4). nil before rendering.</summary>
     function BufferPtr: Pointer;
     property Loaded: Boolean read FLoaded;
-    /// <summary>애니메이션 원본 폭(px).</summary>
+    /// <summary>Original width of the animation (px).</summary>
     property Width: Integer read FWidth;
-    /// <summary>애니메이션 원본 높이(px).</summary>
+    /// <summary>Original height of the animation (px).</summary>
     property Height: Integer read FHeight;
-    /// <summary>전체 프레임 수.</summary>
+    /// <summary>Total number of frames.</summary>
     property TotalFrames: Integer read FTotalFrames;
-    /// <summary>초당 프레임 수(제작 시 지정된 값).</summary>
+    /// <summary>Frames per second (the value set when authored).</summary>
     property FPS: Double read FFps;
   end;
 
-  /// <summary>버튼 애니메이션 재생 모드.</summary>
+  /// <summary>Playback mode of the button animation.</summary>
   TLottiePlayMode = (
-    lpmOnce,              // 활성(포커스/호버) 시 1회 재생
-    lpmLoopWhileActive   // 활성 동안 계속 반복
+    lpmOnce,              // Play once when active (focus/hover)
+    lpmLoopWhileActive   // Keep repeating while active
   );
 
-  /// <summary>애니메이션을 활성화하는 트리거.</summary>
+  /// <summary>Trigger that activates the animation.</summary>
   TLottieTrigger = (
     ltNone,
     ltFocus,
@@ -74,8 +75,8 @@ type
   );
 
   /// <summary>
-  ///   Lottie 애니메이션 컨트롤 공통 베이스 — 엔진 로드 + 타이머 재생 + D2D 프레임 렌더.
-  ///   직접 쓰지 말고 TLottieViewer / TLottieButton 을 사용한다. UI 메인 스레드 전용.
+  ///   Common base of the Lottie animation controls: engine loading + timer playback + D2D frame rendering.
+  ///   Do not use it directly; use TLottieViewer / TLottieButton. UI main thread only.
   /// </summary>
   TLottieControl = class(TBorderedControl)
   strict private
@@ -84,10 +85,10 @@ type
     FLoopPlay: Boolean;
     FPlaying: Boolean;
     FSource: string;
-    FLoadedWidth: Integer;   // 지금 든 애니메이션을 읽은 크기
+    FLoadedWidth: Integer;   // Size at which the currently held animation was read
     FLoadedHeight: Integer;
-    FSourceBytes: TBytes;   // Source 에서 추출한 Lottie JSON 캐시 — Resize 재로드 시 디스크 재읽기/zip 재해제 방지
-    { 참이면 FSourceBytes 가 .dfm 에 실린 내용이다 — 파일을 읽지 않고, SourceData 로 다시 쓴다. }
+    FSourceBytes: TBytes;   // Cache of the Lottie JSON extracted from Source: avoids rereading the disk or unzipping again on a Resize reload
+    { When true, FSourceBytes is the content stored in the form file: no file is read, and it is written back as SourceData. }
     FEmbedded: Boolean;
     FSpeed: Double;
     FTimerOn: Boolean;
@@ -103,19 +104,20 @@ type
     procedure CMVisibleChanged(var AMsg: TMessage); message CM_VISIBLECHANGED;
     procedure WMTimer(var AMsg: TWMTimer); message WM_TIMER;
   strict protected
-    /// <summary>현재 프레임을 ADest 영역에 그린다(BeginDraw 컨텍스트 내부에서 호출).</summary>
+    /// <summary>Draws the current frame into the ADest area (called inside a BeginDraw context).</summary>
     procedure DrawFrame(const ADest: TRect);
-    /// <summary>비루프 재생이 끝까지 도달했을 때 호출.</summary>
+    /// <summary>Called when non-looping playback reaches the end.</summary>
     procedure DoAnimComplete; virtual;
-    /// <summary>현재 크기로 애니메이션을 다시 로드하고 프레임 0(정지화면)을 렌더.</summary>
+    /// <summary>Reloads the animation at the current size and renders frame 0 (still image).</summary>
     procedure ReloadAnim;
-    /// <summary>지정 loop 모드로 프레임 0부터 재생.</summary>
+    /// <summary>Plays from frame 0 in the given loop mode.</summary>
     procedure PlayInternal(ALoop: Boolean);
-    /// <summary>재생 정지. AResetFrame 이면 프레임 0(정지화면)으로.</summary>
+    /// <summary>Stops playback. If AResetFrame, goes to frame 0 (still image).</summary>
     procedure StopInternal(AResetFrame: Boolean);
-    /// <summary>재생 중 루프 여부를 즉시 변경(재시작 없이).</summary>
+    /// <summary>Changes looping immediately during playback (without restarting).</summary>
     procedure SetLoopMode(ALoop: Boolean);
-    /// <summary>로드 직후 초기 재생 판단(뷰어=AutoPlay, 버튼=활성상태). 서브클래스 재정의.</summary>
+    /// <summary>Decides initial playback right after loading (viewer = AutoPlay, button = active state). Overridden by
+/// subclasses.</summary>
     procedure StartIfNeeded; virtual;
     procedure CreateWnd; override;
     procedure DefineProperties(AFiler: TFiler); override;
@@ -126,27 +128,28 @@ type
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
-    /// <summary>Lottie(.json/.lottie) 파일 로드.</summary>
+    /// <summary>Loads a Lottie (.json/.lottie) file.</summary>
     procedure LoadFromFile(const APath: string);
-    /// <summary>총 프레임 수(로드 전 0).</summary>
+    /// <summary>Total number of frames (0 before loading).</summary>
     function  TotalFrames: Integer;
-    /// <summary>재생 중 여부.</summary>
+    /// <summary>Whether it is playing.</summary>
     property Playing: Boolean read FPlaying;
-    /// <summary>Lottie 파일 경로. 설정 시 로드한다.</summary>
+    /// <summary>Lottie file path. Setting it loads the file.</summary>
   published
-    { Anim/Frame/Playing 은 읽기 전용 런타임 상태라 스트리밍 대상이 아니다 — public 유지. }
-    /// <summary>재생할 Lottie JSON 의 파일 경로 또는 리소스 이름.</summary>
-    /// <remarks>주의: 설계 화면에서 절대 경로를 주면 그 파일의 <b>내용</b>을 .dfm 에 싣고(<c>SourceData</c>)
-    ///   이 값은 파일 이름만 남긴다 — 개발자 PC 의 경로는 배포한 곳에 없다. 실행 중에 주는 경로는 그대로 읽는다.</remarks>
+    { Anim/Frame/Playing are read-only runtime state and not subject to streaming: kept public. }
+    /// <summary>File path or resource name of the Lottie JSON to play.</summary>
+    /// <remarks>Warning: giving an absolute path on the design surface stores the file's <c>content</c> in the form file
+    ///   (<c>SourceData</c>) and leaves only the file name in this value, because the developer PC path does not exist
+    ///   where the app is deployed. A path given at run time is read as is.</remarks>
     property Source: string read FSource write SetSource;
-    /// <summary>재생 배속(기본 1.0).</summary>
+    /// <summary>Playback speed (default 1.0).</summary>
     property Speed: Double read FSpeed write SetSpeed stored IsSpeedStored;
 
   public
     function AutomationKind: TAutomationKind; override;
   end;
 
-  /// <summary>Lottie 애니메이션 뷰어. 로드 후 자동/수동 재생, 루프 지원.</summary>
+  /// <summary>Lottie animation viewer. Supports automatic or manual playback after loading, and looping.</summary>
   [ComponentPlatforms(pfidWindows)]
   TLottieViewer = class(TLottieControl, IAccessibleControl)
   strict private
@@ -160,22 +163,21 @@ type
     procedure StartIfNeeded; override;
   public
     constructor Create(AOwner: TComponent); override;
-    /// <summary>처음부터 재생.</summary>
+    /// <summary>Plays from the beginning.</summary>
     procedure Play;
-    /// <summary>정지(정지화면으로).</summary>
+    /// <summary>Stops (to the still image).</summary>
     procedure Stop;
 
-    /// <summary>Space 로 재생·정지를 뒤집고 Home 으로 처음으로.</summary>
+    /// <summary>Space toggles play and stop, and Home goes to the beginning.</summary>
     /// <remarks>
-    ///   주의: <b><c>TabStop</c> 을 켜 두고도 키를 하나도 처리하지 않았다</b> — 포커스는
-    ///   받는데 재생조차 시작할 수 없었다. 재생·정지는 미디어 컨트롤의 기본 조작이고,
-    ///   Space 가 그 표준이다.
+    ///   Warning: <c>TabStop</c> is on, so the control takes focus and must handle keys. Play and stop are the basic
+    ///   operation of a media control, and Space is the standard key for it.
     /// </remarks>
-    /// <param name="AKey">눌린 가상 키 코드. 처리했으면 0 으로 지운다.</param>
-    /// <param name="AShift">보조 키 상태.</param>
+    /// <param name="AKey">Virtual key code pressed. Cleared to 0 if handled.</param>
+    /// <param name="AShift">Modifier key state.</param>
     procedure KeyDown(var AKey: Word; AShift: TShiftState); override;
 
-    // IAccessibleControl — 애니메이션 뷰어(역할만, 패턴 없음).
+    // IAccessibleControl: animation viewer (role only, no patterns).
     function  UIARole: TUIARole;
     function  UIAName: string;
     function  UIAValue: string;
@@ -200,17 +202,17 @@ type
   published
     property Source;
     property Speed;
-    /// <summary>로드/표시 시 자동 재생.</summary>
+    /// <summary>Plays automatically on load or show.</summary>
     property AutoPlay: Boolean read FAutoPlay write FAutoPlay default True;
-    /// <summary>반복 재생.</summary>
+    /// <summary>Repeats playback.</summary>
     property Loop: Boolean read FLoop write SetLoop default True;
-    /// <summary>비루프 1회 재생이 끝나면 발생.</summary>
+    /// <summary>Fires when a non-looping single playback ends.</summary>
     property OnComplete: TNotifyEvent read FOnComplete write FOnComplete;
   end;
 
   /// <summary>
-  ///   Lottie 애니메이션 버튼(카드형). 포커스/호버 시 애니메이션(모드에 따라 1회 또는 반복).
-  ///   테두리·모서리 라운드·배경/호버색을 지원한다.
+  ///   Lottie animation button (card style). Animates on focus or hover (once or repeating, depending on the mode).
+  ///   Supports a border, rounded corners and background/hover colors.
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
   TLottieButton = class(TLottieControl, IAccessibleControl)
@@ -239,15 +241,15 @@ type
   public
     constructor Create(AOwner: TComponent); override;
 
-    /// <summary><c>AddControl&lt;T&gt;</c> 가 넘긴 글자를 <b>자체 캡션</b>에 넣습니다.</summary>
-    /// <param name="AValue">표시할 글자.</param>
-    /// <returns>항상 True.</returns>
+    /// <summary>Puts the text passed by <c>AddControl&lt;T&gt;</c> into its <c>own caption</c>.</summary>
+    /// <param name="AValue">Text to show.</param>
+    /// <returns>Always True.</returns>
     /// <remarks>
-    ///   주의: 조상 <c>TLottieControl</c> 은 글자를 받지 않는다고 답한다 — 재정의하지 않으면
-    ///   <c>AddControl</c> 이 「글자를 받지 않는다」며 <c>EControlError</c> 를 낸다.
+    ///   Warning: the ancestor <c>TLottieControl</c> answers that it takes no text. Without this override,
+    ///   <c>AddControl</c> raises <c>EControlError</c> saying that the control takes no text.
     /// </remarks>
     function  SetDisplayText(const AValue: string): Boolean; override;
-    // IAccessibleControl — Lottie 애니메이션 카드형 버튼(Invoke=Click).
+    // IAccessibleControl: card-style Lottie animation button (Invoke=Click).
     function  UIARole: TUIARole;
     function  UIAName: string;
     function  UIAValue: string;
@@ -272,17 +274,18 @@ type
   published
     property Source;
     property Speed;
-    /// <summary>버튼 캡션(선택). 하단 중앙에 표시.</summary>
+    /// <summary>Button caption (optional). Shown at the bottom center.</summary>
     property Caption;
-    /// <summary>애니메이션 활성 트리거(포커스/호버).</summary>
+    /// <summary>Trigger that activates the animation (focus/hover).</summary>
     property AnimTrigger: TLottieTrigger read FTrigger write FTrigger default ltFocusOrHover;
-    /// <summary>재생 모드(1회 / 활성동안 반복).</summary>
+    /// <summary>Playback mode (once / repeat while active).</summary>
     property AnimMode: TLottiePlayMode read FPlayMode write FPlayMode default lpmLoopWhileActive;
-    /// <summary>배경색.</summary>
+    /// <summary>Background color.</summary>
     property Color: TColor read FColor write SetColor default TColors.White;
-    /// <summary>호버 시 배경색(clNone 이면 배경색 유지).</summary>
+    /// <summary>Background color on hover (clNone keeps the background color).</summary>
     property HoverColor: TColor read FHoverColor write SetHoverColor default TColors.SysNone;
-    /// <summary>테두리(표시/모양/색/모서리) — base Border. 카드형이라 기본 Rounded+표시.</summary>
+    /// <summary>Border (visibility/shape/color/corners): the base Border. Card style, so Rounded and visible by
+/// default.</summary>
     property Border;
     property TabStop default True;
     property OnClick;

@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   SCButton 계열 공용 타입·메트릭·색 리졸버. VCL 컨트롤 비의존 leaf 유닛.
+///   Common types, metrics and color resolver of the SCButton family. A leaf unit with no VCL control dependency.
 /// </summary>
 unit Vcl.ButtonTypes;
 
@@ -15,8 +15,8 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>버튼 크기 프리셋. bsCustom(기본)은 사용자가 크기를 직접 지정한 상태 —
-  ///   enum 인덱스 0 이라 필드 제로초기화 시 자동으로 bsCustom 이 된다.</summary>
+  /// <summary>Button size preset. bsCustom (default) is the state where the user set the size directly: it is enum
+  ///   index 0, so zero-initialized fields automatically become bsCustom.</summary>
   TButtonSize = (
     bsCustom,
     bsSmall,
@@ -24,11 +24,11 @@ type
     bsLarge
   );
 
-  /// <summary>버튼 의미별 색 변형.</summary>
+  /// <summary>Color variant by meaning of a button.</summary>
   /// <remarks>
-  ///   주의: <c>bvSubtle</c> 과 <c>bvGhost</c> 는 <b>평소 모습이 같고 호버가 다르다</b> —
-  ///   subtle 은 옅은 채움만, ghost 는 채움 + <b>테두리</b>까지 낸다. 상태 표시줄·툴바처럼
-  ///   크롬을 걷어 낸 자리에서 「여기가 단추다」를 호버로만 알릴 때 ghost 를 쓴다.
+  ///   Warning: <c>bvSubtle</c> and <c>bvGhost</c> look the same normally and differ on hover: subtle gives only a
+  ///   faint fill, while ghost gives a fill plus a border. Use ghost where the chrome has been stripped away, such
+  ///   as status bars and toolbars, to show "this is a button" only on hover.
   /// </remarks>
   TButtonVariant = (
     bvDefault,
@@ -39,7 +39,7 @@ type
     bvGhost
   );
 
-  /// <summary>버튼 콘텐츠 표시 형태.</summary>
+  /// <summary>Display form of button content.</summary>
   TButtonDisplay = (
     bdText,
     bdIcon,
@@ -47,38 +47,41 @@ type
     bdIconTextDesc
   );
 
-  /// <summary>아이콘 배치 위치.</summary>
+  /// <summary>Icon placement.</summary>
   TIconPosition = (
     ipLeft,
     ipRight,
     ipTop
   );
 
-  /// <summary>사용자 지정 크기는 <c>Custom</c>, 크기 프리셋은 <c>Small</c>, <c>Medium</c>, <c>Large</c>로 변환합니다.</summary>
+  /// <summary>Converts a custom size to <c>Custom</c> and the size presets to <c>Small</c>, <c>Medium</c>,
+/// <c>Large</c>.</summary>
   TButtonSizeHelper = record helper for TButtonSize
-    /// <summary>크기 프리셋 이름을 문자열로 반환합니다.</summary>
+    /// <summary>Returns the size preset name as a string.</summary>
     function ToString: string;
   end;
 
-  /// <summary>버튼 변형을 <c>Primary</c>, <c>Danger</c>, <c>Ghost</c> 같은 영문 이름으로 변환합니다.</summary>
+  /// <summary>Converts a button variant to an English name such as <c>Primary</c>, <c>Danger</c> or
+/// <c>Ghost</c>.</summary>
   TButtonVariantHelper = record helper for TButtonVariant
-    /// <summary>의미별 변형 이름을 문자열로 반환합니다.</summary>
+    /// <summary>Returns the name of the semantic variant as a string.</summary>
     function ToString: string;
   end;
 
-  /// <summary>텍스트, 아이콘, 아이콘과 텍스트, 설명이 있는 조합을 각각 <c>Text</c>, <c>Icon</c>, <c>IconText</c>, <c>IconTextDesc</c>로 변환합니다.</summary>
+  /// <summary>Converts the combinations text, icon, icon and text, and with description to <c>Text</c>, <c>Icon</c>,
+/// <c>IconText</c> and <c>IconTextDesc</c>.</summary>
   TButtonDisplayHelper = record helper for TButtonDisplay
-    /// <summary>표시 형태 이름을 문자열로 반환합니다.</summary>
+    /// <summary>Returns the display form name as a string.</summary>
     function ToString: string;
   end;
 
-  /// <summary>아이콘의 왼쪽, 오른쪽, 위쪽 배치를 각각 <c>Left</c>, <c>Right</c>, <c>Top</c>으로 변환합니다.</summary>
+  /// <summary>Converts left, right and top icon placement to <c>Left</c>, <c>Right</c> and <c>Top</c>.</summary>
   TIconPositionHelper = record helper for TIconPosition
-    /// <summary>아이콘 위치를 문자열로 반환합니다.</summary>
+    /// <summary>Returns the icon position as a string.</summary>
     function ToString: string;
   end;
 
-  /// <summary>크기 프리셋이 결정하는 메트릭 묶음.</summary>
+  /// <summary>Bundle of metrics decided by the size preset.</summary>
   TButtonMetrics = record
     Height: Integer;
     PadH: Integer;
@@ -89,21 +92,21 @@ type
     Radius: Integer;
   end;
 
-  /// <summary>상태별로 해석된 버튼 색.</summary>
+  /// <summary>Button colors resolved per state.</summary>
   TButtonColors = record
     Bg: TColor;
     Fg: TColor;
     Border: TColor;
   end;
 
-/// <summary>크기 프리셋의 메트릭을 반환합니다. bsCustom 은 bsMedium 값을 폴백으로 반환합니다.</summary>
+/// <summary>Returns the metrics of a size preset. bsCustom returns the bsMedium values as a fallback.</summary>
 function ButtonMetrics(ASize: TButtonSize): TButtonMetrics;
-/// <summary>variant×상태×활성 으로 해석된 버튼 색을 반환합니다.
-///   미설정/투명은 STYLE_TRANSPARENT 로 반환합니다(소비측이 미렌더 처리).
-///   이 함수 자체는 컨트롤 인스턴스가 없어 캐스케이드에 직접 접근하지 않는다 — variant 별
-///   오버라이드는 호출측(`TButton`/`TCustomDropDownButton`)이
-///   `ResolvedPartStyle(LowerCase(AVariant.ToString), AState)` 로 별도 파트 축을 해석해
-///   이 결과 위에 얹는다(`TButton::primary`처럼 variant 이름 자체가 파트 셀렉터).</summary>
+/// <summary>Returns the button colors resolved by variant × state × enabled.
+///   Unset/transparent is returned as STYLE_TRANSPARENT (the consumer treats it as not rendered).
+///   The function itself has no control instance, so it does not access the cascade directly: per-variant overrides
+///   are resolved by the caller (`TButton`/`TCustomDropDownButton`) on a separate part axis with
+///   `ResolvedPartStyle(LowerCase(AVariant.ToString), AState)` and laid on top of this result (the variant name
+///   itself is the part selector, as in `TButton::primary`).</summary>
 function ButtonColors(AVariant: TButtonVariant; AState: TControlStyleState; AEnabled: Boolean): TButtonColors;
 
 implementation

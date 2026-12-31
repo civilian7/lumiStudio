@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   SQLite IDatabaseProvider 구현
+///   SQLite IDatabaseProvider implementation
 /// </summary>
 unit Data.Sql.SQLite.Provider;
 
@@ -19,13 +19,13 @@ uses
 
 type
   /// <summary>
-  ///   SQLite provider 구현
+  ///   SQLite provider implementation
   /// </summary>
   TSQLiteDatabaseProvider = class(TBaseProvider)
   protected
     FFilePath: string;
 
-    { TBaseProvider 훅 }
+    { TBaseProvider hooks }
     function  DatabaseConnected: Boolean; override;
     procedure CloseDatabase; override;
     function  GetColumnNames(const ATable: string): TArray<string>; override;
@@ -36,69 +36,75 @@ type
     procedure InvalidateSchemaCache; override;
 
     /// <summary>
-    ///   구체 SQLite database 객체 (서브클래스 내부용).
+    ///   Concrete SQLite database object (for internal use by subclasses).
     /// </summary>
     function  SQLiteDatabase: TSQLiteDatabase; inline;
   public
     constructor Create(ADatabase: TSQLiteDatabase; AOwnsDatabase: Boolean = True);
 
-    { IDatabaseProvider — 엔진 고유 구현 }
+    { IDatabaseProvider — engine-specific implementation }
     function  GetDisplayName: string; override;
-    /// <summary>공급자 생성 시 보관한 SQLite 데이터베이스 파일 경로를 반환한다.</summary>
+    /// <summary>Returns the SQLite database file path kept when the provider was created.</summary>
     function  GetFilePath: string; override;
-    /// <summary>아이콘 조회에 쓰는 SQLite 식별자 sqlite를 반환한다.</summary>
+    /// <summary>Returns the SQLite identifier sqlite used for icon lookup.</summary>
     function  GetIconName: string; override;
-    /// <summary>파일 이름과 디렉터리, 연결 상태를 표시하는 HTML 힌트를 반환한다.</summary>
+    /// <summary>Returns an HTML hint showing the file name, directory and connection state.</summary>
     function  GetHintText: string; override;
-    /// <summary>이름이 _sc_로 시작하는 항목을 제외하고 테이블과 뷰의 이름 및 유형을 반환한다.</summary>
+    /// <summary>Returns table and view names and types, excluding items whose names start with _sc_.</summary>
     function  GetTables: TArray<TNavTableInfo>; override;
-    /// <summary>테이블 컬럼의 형식, 기본값, 키 및 생성 컬럼 정보를 반환한다.</summary>
-    /// <remarks>주의: 자동 증가 표시는 INTEGER 기본 키 여부로 판단하며 AUTOINCREMENT 선언을 확인하지 않는다.</remarks>
+    /// <summary>Returns the type, default value, key and generated column information of table columns.</summary>
+    /// <remarks>Warning: the auto-increment flag is judged by whether it is an INTEGER primary key; the
+    /// AUTOINCREMENT declaration is not checked.</remarks>
     function  GetColumns(const ATable: string): TArray<TNavColumnInfo>; override;
-    /// <summary>테이블에 속한 인덱스의 이름, 구성 컬럼, 고유 여부를 반환한다.</summary>
+    /// <summary>Returns the names, member columns and uniqueness of the indexes belonging to a table.</summary>
     function  GetIndexes(const ATable: string): TArray<TNavIndexInfo>; override;
-    /// <summary>지정한 테이블에 연결된 트리거 이름을 반환한다.</summary>
+    /// <summary>Returns the trigger names attached to the given table.</summary>
     function  GetTriggers(const ATable: string): TArray<TNavTriggerInfo>; override;
-    /// <summary>저널 모드, 페이지 크기, 캐시 크기, 외래 키 검사 설정, 잠금 대기 시간을 반환한다.</summary>
+    /// <summary>Returns the journal mode, page size, cache size, foreign key check setting and lock wait time.</summary>
     function  GetProperties: TArray<TNavPropertyInfo>; override;
-    /// <summary>sqlite_sequence에 기록된 테이블별 AUTOINCREMENT 현재값을 이름순으로 반환한다.</summary>
+    /// <summary>Returns the current AUTOINCREMENT value per table recorded in sqlite_sequence, in name order.</summary>
     function  GetSequences: TArray<TNavSequenceInfo>; override;
-    /// <summary>함수 목록 조회에는 항상 빈 배열을 반환한다.</summary>
+    /// <summary>Always returns an empty array for a function list query.</summary>
     function  GetFunctions: TArray<TNavRoutineInfo>; override;
-    /// <summary>저장 프로시저 목록 조회에는 항상 빈 배열을 반환한다.</summary>
+    /// <summary>Always returns an empty array for a stored procedure list query.</summary>
     function  GetProcedures: TArray<TNavRoutineInfo>; override;
-    /// <summary>저장된 테이블 생성 SQL을 반환하며, 한 줄이면 줄바꿈을 추가해 포매팅한다.</summary>
+    /// <summary>Returns the stored table creation SQL, adding line breaks to format it if it is one line.</summary>
     function  GetDDL(const ATable: string): string; override;
-    /// <summary>테이블의 컬럼과 기본 키를 바탕으로 삽입 및 충돌 처리 SQL을 생성한다.</summary>
-    /// <remarks>기본 키가 없으면 INSERT만 생성하고, 기본 키만 있으면 충돌 시 DO NOTHING을 사용한다.</remarks>
+    /// <summary>Generates insert and conflict handling SQL based on the table's columns and primary key.</summary>
+    /// <remarks>Without a primary key, generates only INSERT; if there is only the primary key, uses DO NOTHING on
+    /// conflict.</remarks>
     function  GenerateUpsert(const ATable: string): string; override;
-    /// <summary>테이블의 WITHOUT ROWID, STRICT, CHECK 설정과 컬럼별 제약 및 참조 정보를 반환한다.</summary>
+    /// <summary>Returns the table's WITHOUT ROWID, STRICT and CHECK settings and per-column constraint and reference
+/// information.</summary>
     function  GetTableDetail(const ATable: string): TNavTableDetail; override;
-    /// <summary>외래 키의 원본 컬럼, 참조 테이블과 컬럼, 갱신 및 삭제 규칙을 반환한다.</summary>
+    /// <summary>Returns the foreign key source columns, referenced table and columns, and update and delete
+/// rules.</summary>
     function  GetForeignKeys(const ATable: string): TArray<TNavForeignKeyInfo>; override;
-    /// <summary>객체 유형, 이름, 하위 이름으로 _sc_metadata에 저장된 주석을 조회한다.</summary>
-    /// <returns>저장된 주석이다. 연결이나 메타데이터 테이블이 없으면 빈 문자열을 반환한다.</returns>
+    /// <summary>Queries the comment stored in _sc_metadata by object type, name and sub-name.</summary>
+    /// <returns>The stored comment. An empty string if there is no connection or metadata table.</returns>
     function  GetComment(const AType, AName, ASubName: string): string; override;
-    /// <summary>필요하면 _sc_metadata를 만들고 객체 유형, 이름, 하위 이름에 해당하는 주석을 저장한다.</summary>
-    /// <remarks>주의: 연결이 끊긴 상태에서는 오류 없이 저장을 건너뛴다.</remarks>
+    /// <summary>Creates _sc_metadata if needed and stores the comment for the object type, name and sub-name.</summary>
+    /// <remarks>Warning: when disconnected, saving is skipped without an error.</remarks>
     procedure SetComment(const AType, AName, ASubName, AComment: string); override;
-    /// <summary>현재 연결된 데이터베이스에 주석 저장용 _sc_metadata 테이블이 있는지 확인한다.</summary>
+    /// <summary>Checks whether the currently connected database has the _sc_metadata table for storing
+/// comments.</summary>
     function  HasCommentTable: Boolean; override;
 
-    { SQLite 전용 오버라이드 — 베이스 구현을 덮어쓴다.
-      GetRowCount 는 raw 핸들 + TSQLiteQuery.Execute 를 의도적으로 사용,
-      GetDistinctValues 는 thread-affinity 를 위해 MetaHandle 을 사용한다. }
-    /// <summary>지정한 테이블의 전체 행 수를 기본 SQLite 핸들에서 COUNT(*)로 조회한다.</summary>
-    /// <returns>전체 행 수이다. 조회 결과에서 행 수를 얻지 못하면 -1을 반환한다.</returns>
+    { SQLite-specific override — overrides the base implementation.
+      GetRowCount intentionally uses the raw handle + TSQLiteQuery.Execute,
+      GetDistinctValues uses MetaHandle for thread affinity. }
+    /// <summary>Queries the total row count of the given table with COUNT(*) on the primary SQLite handle.</summary>
+    /// <returns>Total row count. -1 if the row count cannot be obtained from the query result.</returns>
     function  GetRowCount(const ATable: string): Int64; override;
-    /// <summary>지정한 컬럼의 NULL을 제외한 중복 없는 값을 문자열로 반환한다.</summary>
-    /// <param name="ALimit">최대 반환값 수이다. 0 이하이면 개수를 제한하지 않는다.</param>
-    /// <param name="ASampleRows">중복을 제거하기 전에 읽을 최대 행 수이다. 0 이하이면 표본 제한을 적용하지 않는다.</param>
+    /// <summary>Returns the distinct non-NULL values of the given column as strings.</summary>
+    /// <param name="ALimit">Maximum number of returned values. 0 or less does not limit the number.</param>
+    /// <param name="ASampleRows">Maximum number of rows to read before removing duplicates. 0 or less applies no
+    /// sample limit.</param>
     function  GetDistinctValues(const ATable, AColumn: string; ALimit: Integer = 10;
       ASampleRows: Integer = 0): TArray<string>; override;
 
     /// <summary>
-    ///   내부 SQLite database 객체 (쿼리 실행 등 엔진 고유 기능용)
+    ///   Internal SQLite database object (for engine-specific features such as query execution)
     /// </summary>
     property Database: TSQLiteDatabase read SQLiteDatabase;
   end;
@@ -108,7 +114,8 @@ type
   /// </summary>
   TSQLiteProviderFactory = class(TInterfacedObject, IDatabaseProviderFactory)
   public
-    /// <summary>지정한 SQLite 파일을 열고, 암호가 주어지면 키를 설정한 뒤 데이터베이스를 소유하는 공급자를 반환한다.</summary>
+    /// <summary>Opens the given SQLite file, sets the key if a password is given, and returns a provider that owns the
+/// database.</summary>
     function CreateProvider(const AFilePath: string; const APassword: string = ''): IDatabaseProvider;
   end;
 

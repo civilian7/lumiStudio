@@ -1,7 +1,8 @@
-﻿/// <summary>단축키 캡처 입력 컨트롤 — 클릭/포커스 시 캡처 모드로 진입하여 다음 키 조합을
-///   가로채 "Ctrl+Shift+Alt+Key" 형식 문자열로 표시한다. ESC=취소, Backspace=지우기.
-///   기존 키맵(Vcl.CommandManager/Keymaps) 문자열 포맷과 호환. 설정 다이얼로그 키바인딩 탭 등에서 사용.
-///   범용 컨트롤 — 향후 COMPONENT(FBControls) 로 이관 예정.</summary>
+﻿/// <summary>Shortcut capture input control: on click or focus it enters capture mode, intercepts the next key
+///   combination and shows it as a "Ctrl+Shift+Alt+Key" string. ESC = cancel, Backspace = clear.
+///   Compatible with the existing keymap (Vcl.CommandManager/Keymaps) string format. Used in places such as the key
+///   binding tab of a settings dialog.
+///   General-purpose control: to be moved to COMPONENT (FBControls) later.</summary>
 unit Vcl.KeyCaptureEdit;
 
 {$REGION 'uses'}
@@ -21,13 +22,14 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>단축키의 <b>등록 상태</b> — 오른쪽 빈자리에 배지로 표시한다.</summary>
+  /// <summary>The registration state of the shortcut: shown as a badge in the empty space at the right.</summary>
   /// <remarks>
-  ///   주의: <b>컨트롤은 등록됐는지 <u>알 수 없다</u>.</b> <c>RegisterHotKey</c> 는 앱이
-  ///   부르고 남이 이미 잡은 조합이면 실패한다 — 그 결과를 앱이 여기에 넣어 준다.
-  ///   전역 핫키 컴포넌트(<c>TGlobalHotKeys</c>)를 쓰면 항목의 <c>ApplyFrom</c> 이 등록하고 그 결과를 넣는다.
-  ///   주의: 기본 <c>ksNone</c> 이면 <b>아무것도 그리지 않는다</b>. 이 값이 곧 기능 스위치다 —
-  ///   따로 켜고 끄는 값을 두면 「켰는데 안 보인다」가 나올 자리가 하나 더 생긴다.
+  ///   Warning: the control <u>cannot know</u> whether it was registered. The app calls <c>RegisterHotKey</c>,
+  ///   which fails if someone else already holds the combination — the app puts that result here.
+  ///   With the global hotkey component (<c>TGlobalHotKeys</c>), the item's <c>ApplyFrom</c> registers and puts the
+  ///   result.
+  ///   Warning: with the default <c>ksNone</c> nothing is drawn. This value is itself the feature switch —
+  ///   a separate on/off value would add one more place for "I turned it on but it does not show".
   /// </remarks>
   TKeyStatus = (
     ksNone,
@@ -35,7 +37,7 @@ type
     ksUnregistered
   );
 
-  /// <summary>받아 주지 않을 조합 하나.</summary>
+  /// <summary>One combination that is not accepted.</summary>
   TRejectedKey = class(TCollectionItem)
   private
     FShortcut: string;
@@ -43,17 +45,17 @@ type
   protected
     function  GetDisplayName: string; override;
   published
-    /// <summary>거부할 조합(<c>'Tab'</c>·<c>'Ctrl+Alt+Del'</c>). 대소문자는 무시합니다.</summary>
+    /// <summary>Combination to refuse (<c>'Tab'</c>, <c>'Ctrl+Alt+Del'</c>). Case is ignored.</summary>
     /// <remarks>
-    ///   주의: <b>컨트롤이 만드는 것과 <u>같은 표기</u></b>여야 한다 — 수식자는
-    ///   <c>Ctrl+Shift+Alt</c> 순, 키 이름은 <c>Pause</c>·<c>ScrollLock</c>·<c>PageDown</c> 처럼
-    ///   <see cref="TKeyCaptureEdit.Shortcut"/> 이 내놓는 그대로.
-    ///   주의: <b>틀린 표기는 조용히 아무것도 막지 않는다</b> — 넣은 뒤 실제로 눌러 확인할 것.
+    ///   Warning: must be the <u>same notation</u> the control produces — modifiers in the order
+    ///   <c>Ctrl+Shift+Alt</c>, key names like <c>Pause</c>, <c>ScrollLock</c>, <c>PageDown</c> as
+    ///   <see cref="TKeyCaptureEdit.Shortcut"/> gives them.
+    ///   Warning: a wrong notation silently blocks nothing — after adding, actually press it to check.
     /// </remarks>
     property Shortcut: string read FShortcut write SetShortcut;
   end;
 
-  /// <summary>받아 주지 않을 조합의 목록.</summary>
+  /// <summary>List of combinations that are not accepted.</summary>
   TRejectedKeys = class(TOwnedCollection)
   private
     function  GetItem(AIndex: Integer): TRejectedKey;
@@ -61,31 +63,31 @@ type
   public
     constructor Create(AOwner: TPersistent);
 
-    /// <summary>조합 하나를 더합니다.</summary>
+    /// <summary>Adds one combination.</summary>
     function  Add(const AShortcut: string): TRejectedKey; reintroduce;
-    /// <summary>그 조합이 목록에 있는지(대소문자 무시).</summary>
+    /// <summary>Whether the combination is in the list (case-insensitive).</summary>
     function  Contains(const AShortcut: string): Boolean;
 
-    /// <summary>그 자리의 조합. 대입하면 내용을 복사한다(<c>Assign</c>).</summary>
+    /// <summary>The combination at that place. Assigning copies the contents (<c>Assign</c>).</summary>
     property Items[AIndex: Integer]: TRejectedKey read GetItem write SetItem; default;
   end;
 
-  /// <summary>단축키 조합을 캡처해 문자열로 표시하는 입력 컨트롤.</summary>
+  /// <summary>Input control that captures a shortcut combination and shows it as a string.</summary>
   [ComponentPlatforms(pfidWindows)]
   TKeyCaptureEdit = class(TCustomControl, IAccessibleControl)
   private
-    FBorderLine: TBorderLineStyle;   // 외곽선 스타일(기본 blsSolid)
-    FLineBefore: TBorderLineStyle;   // BorderStyle := bsNone 이 치운 것
-    { 지우기 단추의 자리. 주의: <b>그릴 때 정해 놓고 누를 때 쓴다</b> — 폭이 밀도·DPI·배지
-      유무에 따라 달라져, 누르는 쪽에서 다시 계산하면 두 곳이 어긋난다. }
+    FBorderLine: TBorderLineStyle;   // outline style (default blsSolid)
+    FLineBefore: TBorderLineStyle;   // what BorderStyle := bsNone removed
+    { Place of the clear button. Warning: decided when drawing and used when pressing — the width varies with
+      density, DPI and badge presence, so recomputing on the press side would make the two diverge. }
     FClearRect: TRect;
     FClearHot: Boolean;
     FShowClear: Boolean;
-    { UIA 값 변경 통지의 직전 값 — 같은 값을 되풀이해 보내지 않기 위한 기준선. }
+    { Previous value for the UIA value change notification: the baseline for not sending the same value again. }
     FUIAValueLast: string;
     FCapturing: Boolean;
     FEmptyText: string;
-    { 받아 주지 않을 조합. 기본은 <c>Tab</c>·<c>Shift+Tab</c>. }
+    { Combinations not accepted. Default <c>Tab</c> and <c>Shift+Tab</c>. }
     FRejected: TRejectedKeys;
     FHot: Boolean;
     FPrevShortcut: string;
@@ -98,10 +100,10 @@ type
     FOnChange: TNotifyEvent;
     procedure CMMouseEnter(var AMsg: TMessage); message CM_MOUSEENTER;
     procedure CMMouseLeave(var AMsg: TMessage); message CM_MOUSELEAVE;
-    { 주의: <c>TWMGetDlgCode</c> 는 <c>TWMNoParams</c> 라 <b>어느 키인지 알 수 없다</b> —
-      원시 메시지로 받아 <c>lParam</c> 의 <c>PMsg</c> 를 본다. }
+    { Warning: <c>TWMGetDlgCode</c> is <c>TWMNoParams</c>, so which key it is cannot be known —
+      receive it as a raw message and look at <c>PMsg</c> of <c>lParam</c>. }
     procedure WMGetDlgCode(var AMsg: TMessage); message WM_GETDLGCODE;
-    { 잡는 중에는 수정자가 붙은 키를 폼의 단축키보다 먼저 받는다(CNKeyDown 참조). }
+    { While capturing, keys with modifiers are received before the form's shortcuts (see CNKeyDown). }
     procedure CNKeyDown(var AMsg: TWMKeyDown); message CN_KEYDOWN;
     procedure CNSysKeyDown(var AMsg: TWMKeyDown); message CN_SYSKEYDOWN;
     procedure WMSysChar(var AMsg: TWMSysChar); message WM_SYSCHAR;
@@ -113,11 +115,11 @@ type
     procedure SetBorderStyle(const AValue: TBorderStyle);
     procedure SetEmptyText(const AValue: string);
     procedure SetRejectedKeys(AValue: TRejectedKeys);
-    { 생성자 값이면 .dfm 에 쓰지 않는다 — 글은 화면 문구, 목록은 Tab·Shift+Tab 기본값이다. }
+    { A value from the constructor is not written to the form file: the text is screen text, the list is the Tab, Shift+Tab default. }
     function  IsEmptyTextStored: Boolean;
     function  IsRejectedKeysStored: Boolean;
     function  IsStatusTextStored(AIndex: Integer): Boolean;
-    { Tab 을 <b>단축키가 아니라 이동</b>으로 흘려보내야 하는가. }
+    { Should Tab be let through as navigation, not a shortcut? }
     function  TabIsFree: Boolean;
     procedure SetShortcut(const AValue: string);
     procedure SetShowClear(const AValue: Boolean);
@@ -138,7 +140,7 @@ type
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
-    // IAccessibleControl — 단축키 캡처 입력(Value=Shortcut 문자열).
+    // IAccessibleControl: shortcut capture input (Value = Shortcut string).
     function  UIARole: TUIARole;
     function  UIAName: string;
     function  UIAValue: string;
@@ -161,98 +163,98 @@ type
     function  UIAExpanded: Boolean;
     procedure UIAExpandSelf(const AExpand: Boolean);
 
-    /// <summary>현재 캡처 모드 여부 (키 입력 대기 중).</summary>
+    /// <summary>Whether it is in capture mode now (waiting for key input).</summary>
     property Capturing: Boolean read FCapturing;
-    /// <summary>캡처 모드일 때 표시할 안내 문구 (앱이 SLang 으로 설정).</summary>
+    /// <summary>Prompt text shown in capture mode (the app sets it with SLang).</summary>
     property PromptText: string read FPromptText write FPromptText;
-    /// <summary>현재 단축키 문자열 (예: 'Ctrl+Shift+K'). 빈 문자열이면 미지정.</summary>
+    /// <summary>The current shortcut string (e.g. 'Ctrl+Shift+K'). An empty string means unassigned.</summary>
     property Shortcut: string read FShortcut write SetShortcut;
   published
-    /// <summary>단축키가 사용자 입력으로 변경되었을 때 발생.</summary>
+    /// <summary>Raised when the shortcut is changed by user input.</summary>
     /// <remarks>
-    ///   주의: <b><c>published</c> 라야 디자이너에서 연결된다.</b> <c>public</c> 에 있으면
-    ///   <c>.dfm</c> 이 <c>OnChange = …</c> 를 실을 수 없어, 이 컨트롤을 쓰는 폼은
-    ///   <b>배치만 <c>.dfm</c> 으로 옮기고 이벤트는 코드에 남겨야</b> 한다.
+    ///   Warning: it connects in the designer only as <c>published</c>. In <c>public</c> the form file cannot
+    ///   carry <c>OnChange = …</c>, so a form using this control would have to move only the layout to the
+    ///   form file and leave the event in code.
     /// </remarks>
     property OnChange: TNotifyEvent read FOnChange write FOnChange;
     /// <summary>
-    ///   외곽선 스타일(기본 blsSolid). blsSolid 에서는 기존 외곽선(평시 alpha 0.8 / 캡처 중 alpha 1.0,
-    ///   width 1.0)과 픽셀 동일하게 렌더링되며, blsUnderline/blsFocusAccent 등으로 지정하면
-    ///   공유 렌더러가 해당 스타일로 처리합니다.
+    ///   Outline style (default blsSolid). With blsSolid it renders pixel-identical to the existing outline
+    ///   (alpha 0.8 normally, alpha 1.0 while capturing, width 1.0), and with blsUnderline/blsFocusAccent etc. the
+    ///   shared renderer handles that style.
     /// </summary>
     property BorderLine: TBorderLineStyle read FBorderLine write SetBorderLine default blsSolid;
     /// <summary>
-    ///   델파이의 <c>BorderStyle</c> — 외곽선이 있는가(<c>bsSingle</c>, <c>bsNone</c>). <see cref="BorderLine"/> 의 다른
-    ///   얼굴이라 폼 파일에는 그쪽만 쓴다. <c>bsNone</c> 이면 <c>blsNone</c>, <c>bsSingle</c> 이면 있던 선으로 돌아간다.
+    ///   Delphi's <c>BorderStyle</c> - whether there is an outline (<c>bsSingle</c>, <c>bsNone</c>). It is another
+    ///   face of <see cref="BorderLine"/>, so only that one is written to the form file. <c>bsNone</c> becomes
+    ///   <c>blsNone</c>, and <c>bsSingle</c> returns to the line there was before.
     /// </summary>
     property BorderStyle: TBorderStyle read GetBorderStyle write SetBorderStyle stored False;
 
     /// <summary>
-    ///   단축키의 등록 상태를 <b>오른쪽 빈자리</b>에 배지로 표시합니다.
-    ///   기본 <see cref="ksNone"/> 이면 아무것도 그리지 않습니다.
+    ///   Shows the registration state of the shortcut as a badge in the empty space at the right.
+    ///   With the default <see cref="ksNone"/> nothing is drawn.
     /// </summary>
     /// <remarks>
-    ///   주의: <b>앱이 넣어 준다</b> — 컨트롤은 <c>RegisterHotKey</c> 결과를 알 수 없다
-    ///   (<c>TGlobalHotKeyItem.ApplyFrom</c>·<c>ShowIn</c> 이 대신 넣어 준다).
-    ///   주의: 배지가 차지한 만큼 <b>단축키 글자 자리가 줄어든다</b>. 짧은 문자열이라
-    ///   보통 남지만, 아주 좁은 칸에서는 글자가 <c>…</c> 로 줄 수 있다.
+    ///   Warning: the app puts it in — the control cannot know the result of <c>RegisterHotKey</c>
+    ///   (<c>TGlobalHotKeyItem.ApplyFrom</c> and <c>ShowIn</c> put it in instead).
+    ///   Warning: the badge reduces the room for the shortcut text. It is a short string so room usually
+    ///   remains, but in very narrow cells the text may be cut to <c>…</c>.
     /// </remarks>
     property Status: TKeyStatus read FStatus write SetStatus default ksNone;
-    /// <summary>등록됨 배지의 글. 비우면 배지를 그리지 않습니다.</summary>
-    /// <remarks>주의: 번역은 앱이 넣는다 — <see cref="PromptText"/> 와 같은 규약이다.</remarks>
+    /// <summary>Text of the registered badge. If empty, the badge is not drawn.</summary>
+    /// <remarks>Warning: the app puts in the translation — the same convention as <see cref="PromptText"/>.</remarks>
     property RegisteredText: string index 0 read FRegisteredText write SetStatusText stored IsStatusTextStored;
-    /// <summary>등록 못 함 배지의 글. 비우면 배지를 그리지 않습니다.</summary>
+    /// <summary>Text of the could-not-register badge. If empty, the badge is not drawn.</summary>
     property UnregisteredText: string index 1 read FUnregisteredText write SetStatusText stored IsStatusTextStored;
 
     /// <summary>
-    ///   단축키가 있을 때 오른쪽 끝에 <b>지우기(×)</b> 를 얹습니다(기본 <c>True</c>).
+    ///   When there is a shortcut, puts clear (×) at the right end (default <c>True</c>).
     /// </summary>
     /// <remarks>
-    ///   주의: <b><c>Backspace</c> 만으로는 아무도 못 찾는다.</b> 지우는 기능이 있어도
-    ///   <b>화면에 흔적이 없으면</b> 「지우는 방법이 없다」로 읽힌다.
-    ///   주의: <b>비어 있으면 그리지 않는다</b> — 지울 것이 없는데 ×를 두면 무엇이 지워질지
-    ///   알 수 없다. 그래서 켜 두어도 기존 화면이 달라지는 곳은 <b>값이 있는 칸뿐</b>이다.
-    ///   주의: <b>입력 대기 중에도 남긴다</b> — 칸을 누르면 캡처가 시작되는데 그때 ×가
-    ///   사라지면 <b>누를 수가 없다</b>(누르러 가는 동작이 곧 그것을 없앤다).
+    ///   Warning: nobody finds it with <c>Backspace</c> alone. Even with a clear function, if there is no
+    ///   trace on screen it reads as "there is no way to clear".
+    ///   Warning: not drawn when empty — a × with nothing to clear does not tell what would be cleared. So with
+    ///   it on, existing screens change only in cells that have a value.
+    ///   Warning: kept while waiting for input too — clicking the cell starts capture, and if the × disappeared
+    ///   then, it could not be pressed (going to press it is what removes it).
     /// </remarks>
     property ShowClearButton: Boolean read FShowClear write SetShowClear default True;
 
-    /// <summary>단축키가 없을 때 대신 보일 글(기본 <c>'(none)'</c>).</summary>
+    /// <summary>Text shown instead when there is no shortcut (default <c>'(none)'</c>).</summary>
     /// <remarks>
-    ///   주의: <b>「없음」도 하나의 상태다.</b> em dash 하나만 그리면
-    ///   <b>글자가 안 나온 것</b>처럼 보여 「지워졌다」인지 「아직 안 그려졌다」인지
-    ///   알 수 없다.
-    ///   주의: <b>색은 <c>status.warning</c> 으로 고정</b>이다 — 진짜 단축키와 같은 색이면
-    ///   <c>(none)</c> 이라는 <b>단축키를 지정한 것처럼</b> 보인다.
-    ///   주의: 번역은 앱이 넣는다 — <see cref="PromptText"/> 와 같은 규약이다.
+    ///   Warning: "none" is a state too. Drawing just an em dash looks like the text did not come out, so
+    ///   you cannot tell whether it was cleared or not yet drawn.
+    ///   Warning: the color is fixed to <c>status.warning</c> — in the same color as a real shortcut it would
+    ///   look like a shortcut called <c>(none)</c> had been assigned.
+    ///   Warning: the app puts in the translation — the same convention as <see cref="PromptText"/>.
     /// </remarks>
     property EmptyText: string read FEmptyText write SetEmptyText stored IsEmptyTextStored;
 
     /// <summary>
-    ///   받아 주지 않을 조합의 목록. 한 줄에 하나씩(<c>'Tab'</c>·<c>'Ctrl+Alt+Del'</c>).
-    ///   기본은 <c>Tab</c>·<c>Shift+Tab</c> 둘입니다.
+    ///   List of combinations not accepted, one per line (<c>'Tab'</c>, <c>'Ctrl+Alt+Del'</c>).
+    ///   The default is the two, <c>Tab</c> and <c>Shift+Tab</c>.
     /// </summary>
     /// <remarks>
-    ///   주의: <b><c>Tab</c> 을 기본으로 막는 이유는 취향이 아니다.</b> 캡처 중에 그것을 잡으면
-    ///   <b>키보드로 이 칸을 빠져나갈 수 없다</b> — 마우스 없이 쓰는 사람은 갇힌다. 단축키
-    ///   하나를 얻으려고 창 전체의 이동을 막는 거래는 성립하지 않는다.
-    ///   주의: <c>Tab</c>·<c>Shift+Tab</c> 이 목록에 있으면 이 컨트롤은 그 키를 <b>아예 요청하지
-    ///   않는다</b>(<c>DLGC_WANTTAB</c> 를 걸지 않는다) — 그래야 대화상자가 포커스를 옮긴다.
-    ///   <b>둘 다 빼야</b> Tab 을 조합으로 받는다.
-    ///   주의: <c>Ctrl+Tab</c> 처럼 <b>수식자가 붙은</b> 것은 목록에 없으면 그대로 받는다.
-    ///   주의: 쓰는 쪽이 더할 만한 것: 시스템이 이미 가져가 <b>등록이 늘 실패하는</b> 조합
-    ///   (<c>Ctrl+Alt+Del</c>·<c>Win+L</c>). 그때는 <b>왜 안 되는지</b>를 화면에서
-    ///   미리 막아 주는 셈이라, 눌러 보고 실패하는 것보다 낫다.
+    ///   Warning: blocking <c>Tab</c> by default is not a matter of taste. If it were captured, you could not
+    ///   leave this cell by keyboard — someone without a mouse would be trapped. Blocking navigation of the whole
+    ///   window to gain one shortcut is not a sound trade.
+    ///   Warning: when <c>Tab</c> and <c>Shift+Tab</c> are in the list, this control does not request those keys at
+    ///   all (it does not set <c>DLGC_WANTTAB</c>) — only then does the dialog move focus. Both must be
+    ///   removed to receive Tab as a combination.
+    ///   Warning: ones with modifiers such as <c>Ctrl+Tab</c> are received as usual unless in the list.
+    ///   Warning: worth adding by the user side: combinations the system already takes, so registration always
+    ///   fails (<c>Ctrl+Alt+Del</c>, <c>Win+L</c>). This blocks on screen in advance why it cannot work,
+    ///   which is better than trying and failing.
     /// </remarks>
     property RejectedKeys: TRejectedKeys read FRejected write SetRejectedKeys stored IsRejectedKeysStored;
   end;
 
-/// <summary><c>TKeyCaptureEdit.Shortcut</c> 의 글(<c>'Ctrl+Shift+PageDown'</c>)을 <c>TShortCut</c> 으로 푼다.</summary>
-/// <remarks><c>ShortCutToText</c> 의 표기(<c>'PgDn'</c>)도 받는다. 수정자의 순서와 대소문자는 가리지 않는다.</remarks>
-/// <returns>모르는 키면 0.</returns>
+/// <summary>Converts the text of <c>TKeyCaptureEdit.Shortcut</c> (<c>'Ctrl+Shift+PageDown'</c>) into a <c>TShortCut</c>.</summary>
+/// <remarks>Also accepts the <c>ShortCutToText</c> notation (<c>'PgDn'</c>). Modifier order and case do not matter.</remarks>
+/// <returns>0 for an unknown key.</returns>
 function KeyTextToShortCut(const AText: string): TShortCut;
 
-/// <summary><c>TShortCut</c> 을 <c>TKeyCaptureEdit.Shortcut</c> 의 표기로 바꾼다. 키가 없으면 빈 문자열.</summary>
+/// <summary>Converts a <c>TShortCut</c> into the <c>TKeyCaptureEdit.Shortcut</c> notation. Empty string if there is no key.</summary>
 function ShortCutToKeyText(AShortCut: TShortCut): string;
 
 implementation

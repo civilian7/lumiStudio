@@ -14,7 +14,7 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>압축된 본문을 조각마다 푼다. Put 으로 넣고 Next 가 거짓일 때까지 꺼낸다.</summary>
+  /// <summary>Decompresses a compressed body piece by piece. Put input with Put and take output until Next returns False.</summary>
   TContentDecoder = class
   strict private const
     PortionBytes = 16 * 1024;
@@ -31,25 +31,25 @@ type
     FError: TNetError;
     procedure Fail(AKind: TNetFailure; const AText: string; ACode: Integer);
   public
-    /// <summary>풀 줄 아는 인코딩인가: gzip, x-gzip, deflate(zlib 포장).</summary>
+    /// <summary>Whether the encoding can be decoded: gzip, x-gzip, deflate (zlib wrapper).</summary>
     class function Supports(const ACoding: string): Boolean; static;
-    /// <summary>AMaxBytes 는 풀린 크기의 상한이다. 0 은 없음.</summary>
+    /// <summary>AMaxBytes is the upper limit of the decompressed size. 0 is none.</summary>
     constructor Create(const ACoding: string; AMaxBytes: Int64);
     destructor Destroy; override;
-    /// <summary>입력을 준다. Next 가 거짓을 줄 때까지 그 바이트가 살아 있어야 한다.</summary>
+    /// <summary>Gives input. Those bytes must stay alive until Next returns False.</summary>
     procedure Put(AData: PByte; ACount: Integer);
-    /// <summary>풀린 바이트를 꺼낸다. 다음 Next 까지만 유효하다. 더 없거나 실패했으면 거짓.</summary>
+    /// <summary>Takes out decompressed bytes. Valid only until the next Next. False if there are no more or it failed.</summary>
     function Next(out AData: PByte; out ACount: Integer): Boolean;
-    /// <summary>본문이 끝났을 때 부른다. 압축 데이터가 온전히 끝났으면(또는 본문이 비었으면) 참.</summary>
+    /// <summary>Call when the body has ended. True if the compressed data ended completely (or the body was empty).</summary>
     function Finish: Boolean;
     function Failed: Boolean;
     property Error: TNetError read FError;
   end;
 
-/// <summary>Accept-Encoding 에서 우리가 만들 수 있는 것을 고른다: gzip, 아니면 deflate. 받지 않는다고 했거나(q=0) 헤더가 없으면
-///   빈 글이다.</summary>
+/// <summary>Picks from Accept-Encoding what we can produce: gzip, else deflate. Empty text if refused (q=0) or the header
+///   is absent.</summary>
 function ChooseContentCoding(const AAcceptEncoding: string): string;
-/// <summary>본문 전체를 압축한다. 부호화는 gzip 이나 deflate(zlib 포장).</summary>
+/// <summary>Compresses a whole body. The encoding is gzip or deflate (zlib wrapper).</summary>
 function EncodeContent(const AData: TBytes; const ACoding: string): TBytes;
 
 implementation

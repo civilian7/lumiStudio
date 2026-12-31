@@ -1,5 +1,6 @@
 ﻿/// <summary>
-///   D2D 탭 컨트롤(TTabControl) — 탭 헤더 + 단일 클라이언트 영역(TTabControl 대체) 단일 클래스 유닛.
+///   D2D tab control (TTabControl): a single-class unit of tab header + single client area (replaces
+///   TTabControl).
 /// </summary>
 unit Vcl.TabControl;
 
@@ -21,25 +22,27 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>사용자가 탭의 닫기 글리프를 눌렀을 때.</summary>
-  /// <param name="ASender">탭 컨트롤.</param>
-  /// <param name="AIndex">닫으라고 지목된 탭(0부터).</param>
-  /// <remarks>주의: 컨트롤은 <b>탭을 스스로 지우지 않는다</b> — 무엇을 닫을지·닫아도 되는지는
-  ///   쓰는 쪽이 안다(첫 탭은 못 닫는다 같은 규칙). 핸들러가 <c>Tabs.Delete</c> 를 부른다.</remarks>
+  /// <summary>When the user presses a tab's close glyph.</summary>
+  /// <param name="ASender">Tab control.</param>
+  /// <param name="AIndex">Tab asked to be closed (0-based).</param>
+  /// <remarks>Warning: the control does not delete tabs itself: what to close and whether it may be closed is
+  ///   known by the user (rules like the first tab cannot be closed). The handler calls <c>Tabs.Delete</c>.</remarks>
   TTabCloseEvent = procedure(ASender: TObject; AIndex: Integer) of object;
-  /// <summary>델파이 <c>Vcl.ComCtrls.TTabGetImageEvent</c> — 옮긴 코드가 이름으로 쓴다(<c>OnGetImageIndex</c>, 값만 보관).</summary>
+  /// <summary>Delphi <c>Vcl.ComCtrls.TTabGetImageEvent</c>: ported code uses it by name (<c>OnGetImageIndex</c>,
+/// value only stored).</summary>
   TTabGetImageEvent = procedure(Sender: TObject; TabIndex: Integer; var ImageIndex: Integer) of object;
 
   TCustomTabControl = class;
 
-  /// <summary>탭 하나를 앱이 그린다(<see cref="TCustomTabControl.OwnerDraw"/>) — <c>Control.Canvas</c> 의 <c>Rect</c> 안에.</summary>
+  /// <summary>The app draws one tab (<see cref="TCustomTabControl.OwnerDraw"/>): inside <c>Rect</c> of
+/// <c>Control.Canvas</c>.</summary>
   TDrawTabEvent = procedure(Control: TCustomTabControl; TabIndex: Integer; const Rect: TRect; Active: Boolean) of object;
 
-  /// <summary>탭 하나. <c>TItem</c> 에서 캡션·아이콘·색·활성·태그를 물려받는다.</summary>
+  /// <summary>One tab. Inherits caption, icon, color, enabled state and tag from <c>TItem</c>.</summary>
   /// <remarks>
-  ///   주의: 탭 목록은 <c>TStrings</c> 가 아니라 항목 컬렉션이다 — 그래야 아이콘·비활성·닫기
-  ///   가능 여부를 <b>탭마다</b> 줄 수 있고, <c>TStrings.Objects[]</c> 를 태그 저장소로 쓰는
-  ///   우회(<c>Tabs.AddObject</c>)가 필요 없다.
+  ///   Warning: the tab list is an item collection, not <c>TStrings</c>, so that icon, disabled state and
+  ///   closability can be given per tab, and the workaround of using <c>TStrings.Objects[]</c> as tag storage
+  ///   (<c>Tabs.AddObject</c>) is unnecessary.
   /// </remarks>
   TTabItem = class(TItem)
   private
@@ -52,51 +55,51 @@ type
     constructor Create(ACollection: TCollection); override;
     procedure Assign(ASource: TPersistent); override;
   published
-    /// <summary>이 탭에 닫기 글리프를 보일지. <c>False</c> 면 컨트롤의
-    ///   <see cref="TTabControl.ShowCloseButton"/> 이 켜져 있어도 이 탭만 닫을 수 없다.</summary>
-    /// <remarks>주의: "첫 탭은 못 닫는다" 같은 규칙을 쓰는 쪽이 이벤트에서 막지 않고
-    ///   <b>데이터로</b> 표현할 수 있다.</remarks>
+    /// <summary>Whether this tab shows the close glyph. If <c>False</c>, this tab cannot be closed even when the
+    ///   control's <see cref="TTabControl.ShowCloseButton"/> is on.</summary>
+    /// <remarks>Warning: rules like "the first tab cannot be closed" can be expressed as data instead of
+    ///   being blocked in an event.</remarks>
     property CanClose: Boolean read FCanClose write SetCanClose default True;
-    /// <summary>이 탭 위에 머무를 때 보일 도움말. 비우면 표시하지 않는다.</summary>
+    /// <summary>Help shown while hovering over this tab. Not shown if empty.</summary>
     property Hint: string read FHint write FHint;
-    /// <summary>이 탭을 탭 바에 보일지.</summary>
+    /// <summary>Whether this tab is shown on the tab bar.</summary>
     /// <remarks>
-    ///   주의: 숨은 탭은 <b>자리를 차지하지 않는다</b> — 빈 칸이 남지 않는다.
-    ///   주의: 인덱스는 그대로다. <c>Tabs[2]</c> 는 두 번째 탭이 숨어도 여전히 같은 탭이고
-    ///   <see cref="TTabControl.TabIndex"/> 도 전체 기준이다. 보이는 것만 세거나
-    ///   훑으려면 <see cref="TTabControl.VisibleCount"/> ·
-    ///   <see cref="TTabControl.VisibleTabs"/> 를 쓴다.
+    ///   Warning: a hidden tab takes no space: no blank cell remains.
+    ///   Warning: indexes do not change. <c>Tabs[2]</c> is still the same tab even if the second tab is hidden, and
+    ///   <see cref="TTabControl.TabIndex"/> is based on the whole too. To count or walk only visible ones use
+    ///   <see cref="TTabControl.VisibleCount"/> and <see cref="TTabControl.VisibleTabs"/>.
     /// </remarks>
     property Visible: Boolean read FVisible write SetVisible default True;
   end;
 
-  /// <summary>탭 목록.</summary>
+  /// <summary>List of tabs.</summary>
   TTabItems = class(TItems)
   private
     function  GetItem(AIndex: Integer): TTabItem;
   public
-    /// <summary>탭을 더한다.</summary>
-    /// <param name="ACaption">탭에 보일 글자.</param>
-    /// <param name="AIconName">SVG 아이콘 이름(<c>SvgIcons</c> 등록명). 비우면 아이콘 없음.</param>
-    /// <returns>더해진 탭.</returns>
+    /// <summary>Adds a tab.</summary>
+    /// <param name="ACaption">Text to show on the tab.</param>
+    /// <param name="AIconName">SVG icon name (a <c>SvgIcons</c> registered name). No icon if empty.</param>
+    /// <returns>The added tab.</returns>
     function  Add(const ACaption: string; const AIconName: string = ''): TTabItem; reintroduce;
-    /// <summary>그 자리의 탭(읽기 전용).</summary>
+    /// <summary>The tab at that position (read-only).</summary>
     property  Items[AIndex: Integer]: TTabItem read GetItem; default;
   end;
 
   /// <summary>
-  ///   D2D 탭 컨트롤. 탭 헤더 + 단일 클라이언트 영역 (TTabControl 대체).
+  ///   D2D tab control. Tab header + single client area (replaces TTabControl).
   /// </summary>
   /// <remarks>
-  ///   <c>TPageControl</c> 의 조상이기도 하다(델파이와 같다) — <c>OnDrawTab</c> 처리기가 <c>Control as TPageControl</c> 로
-  ///   읽는다. 페이지 컨트롤의 탭은 제 시트들이라 여기의 <c>Tabs</c> 는 늘 비어 있고, 탭 줄도 제 것을 그린다.
+  ///   It is also the ancestor of <c>TPageControl</c> (as in Delphi): <c>OnDrawTab</c> handlers read it as
+  ///   <c>Control as TPageControl</c>. The tabs of a page control are its sheets, so <c>Tabs</c> here is always
+  ///   empty, and it draws its own tab row.
   /// </remarks>
   TCustomTabControl = class(TBorderedControl, IAccessibleControl, ITabMessageTarget)
   public
-    /// <summary>False — 값을 넣는 칸이 아니라 Enter 로 칸을 옮길 때 지나친다.</summary>
+    /// <summary>False: not a value entry field, so skipped when moving between fields with Enter.</summary>
     function TakesEntry: Boolean; override;
   private
-    { 보통 높이(96DPI) }
+    { normal height (96DPI) }
     const TAB_HEIGHT = 28;
   private
     FCloseHoverIndex: Integer;
@@ -109,7 +112,7 @@ type
     FTabStyle: TTabStyle;
     FTabs: TTabItems;
     FTabWidth: Integer;
-    { 델파이 호환 — 값만 보관한다(선언부 주석 참조) }
+    { Delphi compatibility: only stores the value (see the declaration comments) }
     FHotTrack: Boolean;
     FMultiLine: Boolean;
     FRaggedRight: Boolean;
@@ -130,44 +133,50 @@ type
     procedure PaintOwnerTabs;
     procedure CNDrawItem(var AMsg: TWMDrawItem); message CN_DRAWITEM;
 
-    /// <summary>이 탭에 닫기 글리프가 붙는지(컨트롤 설정 <b>과</b> 탭 자신의 허용).</summary>
+    /// <summary>Whether this tab gets a close glyph (control setting and the tab's own permission).</summary>
     function  TabHasClose(AIndex: Integer): Boolean;
-    /// <summary>이 탭을 고를 수 있는지(보이고 <b>또</b> 켜져 있어야 한다).</summary>
+    /// <summary>Whether this tab can be selected (must be visible and enabled).</summary>
     function  IsSelectable(AIndex: Integer): Boolean;
     function  GetVisibleCount: Integer;
     function  GetVisibleTab(AIndex: Integer): TTabItem;
-    /// <summary>보이고 고를 수 있는 탭을 <c>AFrom</c> 에서 <c>ADelta</c> 방향으로 찾는다.</summary>
-    /// <returns>찾은 전체 인덱스. 없으면 <c>AFrom</c> 그대로.</returns>
+    /// <summary>Finds a visible, selectable tab from <c>AFrom</c> in direction <c>ADelta</c>.</summary>
+    /// <returns>The found overall index. <c>AFrom</c> as is if none.</returns>
     function  NextSelectable(AFrom, ADelta: Integer): Integer;
-    /// <summary>닫기 글리프 한 변(device px).</summary>
+    /// <summary>Side of the close glyph (device px).</summary>
     function  CloseBoxSize: Integer;
-    /// <summary>탭 하나의 폭(device px). 글자·여백·닫기 자리를 모두 셈한다.</summary>
-    /// <remarks>주의: <b>폭의 단일 출처.</b> <c>TabRect</c>·<c>TabAtX</c>·<c>Paint</c> 가 모두
-    ///   이것을 쓴다 — 계산을 복사해 두면 하나만 고쳤을 때 <b>그린 자리와 누른 자리가
-    ///   어긋난다</b>.</remarks>
+    /// <summary>Width of one tab (device px), counting text, margins and the close area.</summary>
+    /// <remarks>Warning: the single source of width. <c>TabRect</c>, <c>TabAtX</c> and <c>Paint</c> all use
+    ///   it: copying the computation would, when only one is changed, misalign the drawn and pressed
+    ///   positions.</remarks>
     function  TabItemWidth(AIndex: Integer): Integer;
-    /// <summary>닫기 글리프를 <b>그리는</b> 사각형(탭 줄 좌표). 닫기가 꺼져 있으면 빈 사각형.</summary>
+    /// <summary>Rectangle where the close glyph is drawn (tab row coordinates). Empty if closing is
+/// off.</summary>
     function  CloseRect(AIndex: Integer): TRect;
-    /// <summary>닫기 글리프가 <b>눌리는</b> 사각형(탭 줄 좌표). 왼쪽 띠에서만 <see cref="CloseRect"/> 와 다르다.</summary>
-    /// <remarks>주의: 왼쪽 띠는 탭 하나하나를 제자리에서 뒤집어 그린다(TTabStyleRenderer.BarMatrix 참조) —
-    ///   탭 안 오른쪽 끝의 글리프가 탭 줄 좌표에서는 왼쪽 끝에 보인다. 판정도 그 자리를 봐야 맞는다.</remarks>
+    /// <summary>Rectangle where the close glyph is pressed (tab row coordinates). Differs from
+/// <see cref="CloseRect"/> only on a left band.</summary>
+    /// <remarks>Warning: a left band draws each tab flipped in place (see TTabStyleRenderer.BarMatrix): the glyph at
+    ///   the right end inside the tab appears at the left end in tab row coordinates. Hit testing must look there
+    ///   too.</remarks>
     function  CloseHitRect(AIndex: Integer): TRect;
-    /// <summary>좌표(탭 줄 좌표)가 어느 탭의 닫기 글리프 위인지. 아니면 -1.</summary>
+    /// <summary>Which tab's close glyph the coordinates (tab row) are over. -1 if none.</summary>
     function  CloseAt(AX, AY: Integer): Integer;
 
-    /// <summary>탭 줄 좌표 x 가 어느 탭 위인지. 아니면 -1.</summary>
+    /// <summary>Which tab the tab row coordinate x is over. -1 if none.</summary>
     function  TabAtX(AX: Integer): Integer;
-    /// <summary>탭 줄이 왼쪽·오른쪽 세로 띠인가.</summary>
+    /// <summary>Whether the tab line is a vertical strip on the left or right.</summary>
     function  IsVerticalBar: Boolean;
-    /// <summary>탭 줄 방향의 길이(px) — 위·아래면 <c>Width</c>, 세로 띠면 <c>Height</c>.</summary>
+    /// <summary>Length (px) along the tab row: <c>Width</c> if top or bottom, <c>Height</c> if a vertical
+/// band.</summary>
     function  BarLength: Integer;
-    /// <summary>탭 줄 좌표에서 탭 줄의 윗변 — 아래쪽이면 <c>Height − 높이</c>, 나머지는 0.</summary>
+    /// <summary>Top edge of the tab row in tab row coordinates: <c>Height − height</c> if bottom, else 0.</summary>
     function  BarTop: Integer;
-    /// <summary>탭 하나의 사각형(탭 줄 좌표). 숨은 탭이면 빈 사각형.</summary>
+    /// <summary>Rectangle of one tab (tab row coordinates). Empty rectangle for a hidden tab.</summary>
     function  BarTabRect(AIndex: Integer): TRect;
-    /// <summary>클라이언트 점이 탭 줄 띠 안인가. 안이면 <paramref name="ABar"/> 에 탭 줄 좌표를 준다.</summary>
+    /// <summary>Whether a client point is inside the tab row band. If so, gives tab row coordinates in <paramref
+/// name="ABar"/>.</summary>
     function  HitBar(AX, AY: Integer; out ABar: TPoint): Boolean;
-    /// <summary>탭 줄 전체를 탭 줄 좌표로 그린다. 세로 띠면 <see cref="DoPaintD2D"/> 가 변환을 씌워 부른다.</summary>
+    /// <summary>Draws the whole tab row in tab row coordinates. For a vertical band, <see cref="DoPaintD2D"/> calls it
+/// with a transform applied.</summary>
     procedure PaintTabBar(ACanvas: TD2DCanvas);
     procedure SetTabIndex(AValue: Integer);
     procedure SetTabPosition(AValue: TTabPosition);
@@ -177,46 +186,52 @@ type
     procedure CMMouseLeave(var AMsg: TMessage); message CM_MOUSELEAVE;
     function  IsTabsStored: Boolean;
   protected
-    /// <summary>디자인 중 그 점의 탭.</summary>
+    /// <summary>The tab at that point while designing.</summary>
     function  DesignItemAt(AX, AY: Integer): TPersistent; override;
-    /// <summary>디자인 중 탭을 누르면 그것으로 넘긴다.</summary>
+    /// <summary>Clicking a tab during design switches to it.</summary>
     procedure DesignItemClick(AItem: TPersistent); override;
     procedure ChangeScale(M, D: Integer; isDpiChange: Boolean); override;
-    /// <summary>좌우 화살표·Home·End 로 탭을 옮긴다.</summary>
+    /// <summary>Moves between tabs with the left/right arrows, Home and End.</summary>
     procedure KeyDown(var Key: Word; Shift: TShiftState); override;
-    /// <summary>방향키를 대화상자에 넘기지 않고 직접 받는다.</summary>
+    /// <summary>Takes arrow keys directly instead of passing them to the dialog.</summary>
     function  WantKeyDlgCode: Word; override;
-    { ---- 델파이 TTabControl 의 이름들 — 옮긴 코드가 <c>property X;</c> 로 다시 공개한다 ---- }
-    /// <summary>탭 하나의 고정 폭(96DPI 논리 px). 0(기본)이면 글자에 맞춘다 — 델파이 <c>TabWidth</c>.</summary>
+    { ---- Names of Delphi's TTabControl: ported code republishes them with <c>property X;</c> ---- }
+    /// <summary>Fixed width of one tab (96DPI logical px). 0 (default) fits the text: Delphi's
+/// <c>TabWidth</c>.</summary>
     property TabWidth: Integer read FTabWidth write SetTabWidth default 0;
-    /// <summary>값만 보관한다 — 탭은 늘 마우스 아래에서 강조된다.</summary>
+    /// <summary>Value only stored: tabs are always highlighted under the mouse.</summary>
     property HotTrack: Boolean read FHotTrack write FHotTrack default False;
-    /// <summary>값만 보관한다 — 탭 줄은 한 줄이다.</summary>
+    /// <summary>Value only stored: the tab row is a single line.</summary>
     property MultiLine: Boolean read FMultiLine write FMultiLine default False;
-    /// <summary>값만 보관한다 — 여러 줄 탭의 설정이다.</summary>
+    /// <summary>Value only stored: a setting for multi-line tabs.</summary>
     property RaggedRight: Boolean read FRaggedRight write FRaggedRight default False;
     property ScrollOpposite: Boolean read FScrollOpposite write FScrollOpposite default False;
-    /// <summary>값만 보관한다 — 탭의 그림은 항목의 <c>IconName</c> 이 정하고, 이 이벤트로 묻지 않는다.</summary>
+    /// <summary>Value only stored: the tab picture is decided by the item's <c>IconName</c>, not asked through this
+/// event.</summary>
     property OnGetImageIndex: TTabGetImageEvent read FOnGetImageIndex write FOnGetImageIndex;
 
-    /// <summary>탭을 앱이 그린다. <see cref="OnDrawTab"/> 이 탭마다 불린다.</summary>
-    /// <remarks>주의: 탭의 글·닫기 단추까지 모두 앱의 몫이다. 탭 줄이 세로여도 글자를 돌려 주지 않는다(델파이와 같다).</remarks>
+    /// <summary>The app draws tabs. <see cref="OnDrawTab"/> is called per tab.</summary>
+    /// <remarks>Warning: the tab text and close button are all the app's job. Even when the tab row is vertical, text
+    /// is not rotated for you (as in Delphi).</remarks>
     property OwnerDraw: Boolean read FOwnerDraw write SetOwnerDraw default False;
     property OnDrawTab: TDrawTabEvent read FOnDrawTab write FOnDrawTab;
-    /// <summary>사용자가 다른 탭을 고르려 한다 — 기본은 <see cref="OnChanging"/> 에 묻는다. False 면 옮기지 않는다.</summary>
+    /// <summary>The user wants to select another tab: by default it asks <see cref="OnChanging"/>. False does not
+/// move.</summary>
     function  CanChange: Boolean; virtual;
-    /// <summary>탭이 바뀌었다 — 기본은 <see cref="OnChange"/> 를 부른다.</summary>
+    /// <summary>The tab changed: by default it calls <see cref="OnChange"/>.</summary>
     procedure Change; virtual;
-    /// <summary>탭 하나를 그린다. 기본은 <see cref="OnDrawTab"/> 을 부르고, 없으면 바탕만 칠한다.</summary>
+    /// <summary>Draws one tab. By default calls <see cref="OnDrawTab"/>, and without it only paints the
+/// background.</summary>
     procedure DrawTab(TabIndex: Integer; const Rect: TRect; Active: Boolean); virtual;
-    /// <summary>앱이 그리는 탭 하나를 화면 프레임에 얹는다 — <c>CN_DRAWITEM</c> 을 거쳐 <see cref="DrawTab"/> 으로.</summary>
+    /// <summary>Puts an app-drawn tab on the screen frame: through <c>CN_DRAWITEM</c> to <see
+/// cref="DrawTab"/>.</summary>
     procedure DrawOwnerTab(AIndex: Integer; const ARect: TRect; AActive, AEnabled: Boolean);
 
-    /// <summary>포커스 표시를 다시 그리려고 가로챈다.</summary>
+    /// <summary>Intercepted to redraw the focus indicator.</summary>
     procedure DoEnter; override;
-    /// <summary>포커스 표시를 지우려고 가로챈다.</summary>
+    /// <summary>Intercepted to erase the focus indicator.</summary>
     procedure DoExit; override;
-    // IAccessibleControl — UIA 탭 목록(Selection FragmentRoot + 탭 항목 프래그먼트).
+    // IAccessibleControl: UIA tab list (Selection FragmentRoot + tab item fragments).
     function  UIARole: TUIARole;
     function  UIAName: string;
     function  UIAValue: string;
@@ -242,18 +257,19 @@ type
 
     procedure AdjustClientRect(var Rect: TRect); override;
     /// <summary>
-    ///   현재 DPI 로 환산한 탭 바 높이(device px).
+    ///   Tab bar height converted to the current DPI (device px).
     /// </summary>
     /// <remarks>
-    ///   주의: <see cref="TabHeight"/> 는 96DPI 기준 <b>논리값</b>이다. 그 값을 device px 로
-    ///   그대로 쓰면 100% 가 아닌 배율에서 탭 바가 얇아지고 자식 컨트롤을 위한 예약 영역도
-    ///   같이 어긋난다.
-    ///   높이를 쓰는 곳은 모두 이 함수를 거친다 — 한 곳만 보면 렌더·배치·클릭이 같이 맞는다.
+    ///   Warning: <see cref="TabHeight"/> is a logical value at 96DPI. Using it as device px makes the tab bar
+    ///   thin at scales other than 100% and also misaligns the area reserved for child controls.
+    ///   Every use of the height goes through this function: looking at one place keeps rendering, layout and clicks
+    ///   consistent.
     /// </remarks>
     function  EffectiveTabHeight: Integer; virtual;
     procedure MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     procedure MouseMove(AShift: TShiftState; AX, AY: Integer); override;
-    /// <summary>툴팁 — 마우스 아래 탭의 <see cref="TTabItem.Hint"/> 를 그 탭 사각형에 건다. 없으면 컨트롤 자신의 것.</summary>
+    /// <summary>Tooltip: hooks the <see cref="TTabItem.Hint"/> of the tab under the mouse to that tab's rectangle.
+/// The control's own if none.</summary>
     procedure CMHintShow(var AMsg: TCMHintShow); message CM_HINTSHOW;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
     procedure ThemeChanged; override;
@@ -264,60 +280,66 @@ type
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
-    /// <summary>지정 탭의 클라이언트 좌표 사각형(탭 헤더 영역 기준). 범위 밖이면 빈 사각형.</summary>
+    /// <summary>Client coordinate rectangle of the given tab (tab header area basis). Empty if out of range.</summary>
     function  TabRect(AIndex: Integer): TRect; virtual;
-    /// <summary>그 점의 탭. 없으면 -1(TCM_HITTEST).</summary>
+    /// <summary>The tab at that point. -1 if none (TCM_HITTEST).</summary>
     function  TabAtPos(AX, AY: Integer): Integer; virtual;
-    /// <summary>사용자가 누른 것처럼 탭을 고른다 — <c>OnChanging</c> 이 막을 수 있고 <c>OnChange</c> 가 불린다.</summary>
+    /// <summary>Selects a tab as if the user pressed it: <c>OnChanging</c> can block it and <c>OnChange</c> is
+/// called.</summary>
     procedure ChooseTab(AIndex: Integer);
-    /// <summary>활성 탭의 다음(이전) 탭의 인덱스. 끈 탭은 건너뛴다. 없으면 -1.</summary>
-    /// <param name="AWraps">끝에서 반대편 끝으로 이어 간다.</param>
+    /// <summary>Index of the next (previous) tab after the active one. Disabled tabs are skipped. -1 if none.</summary>
+    /// <param name="AWraps">Continues from one end to the other.</param>
     function  NextTabIndex(AGoForward: Boolean; AWraps: Boolean = False): Integer;
 
   protected
 
-    { 주의: Tabs 를 TabIndex 보다 <b>먼저</b> 선언한다. TabIndex 는 탭 개수로 클램프되므로,
-      탭이 채워지기 전에 흐르면 항상 잘린다.
-      알파벳 순(TabHeight → TabIndex → TabStyle → Tabs)으로 두면 <b>틀린다</b>. }
+    { Warning: declare Tabs before TabIndex. TabIndex is clamped to the tab count, so streamed before the tabs
+      are filled it is always cut.
+      Alphabetical order (TabHeight → TabIndex → TabStyle → Tabs) is wrong. }
     /// <summary>
-    ///   탭 제목 목록. 한 줄이 탭 하나입니다.
+    ///   Tab title list. One line is one tab.
     /// </summary>
     /// <remarks>
-    ///   주의: 이 컨트롤은 탭 <b>머리</b>만 그립니다 — 탭마다 다른 화면을 두려면
-    ///   <c>TPageControl</c> 을 쓰십시오.
+    ///   Warning: this control draws only the tab headers: to have a different screen per tab use
+    ///   <c>TPageControl</c>.
     /// </remarks>
     property Tabs: TTabItems read FTabs write SetTabs stored IsTabsStored;
-    /// <summary>탭 바 높이(96DPI 논리 px, 기본 28). 0 을 넣으면 기본 높이다(델파이와 같다). 실제 렌더는 현재 DPI 로 환산됩니다.</summary>
+    /// <summary>Tab bar height (96DPI logical px, default 28). 0 means the default height (same as Delphi). Actual
+/// rendering converts to the current DPI.</summary>
     property TabHeight: Integer read FTabHeight write SetTabHeight default TAB_HEIGHT;
-    /// <summary>선택된 탭 인덱스(0부터). 탭이 없으면 -1.</summary>
+    /// <summary>Selected tab index (0-based). -1 if there is no tab.</summary>
     property TabIndex: Integer read FTabIndex write SetTabIndex default -1;
-    /// <summary>탭 줄을 어느 변에 둘지(기본 위). <c>TPageControl.TabPosition</c> 과 같은 값이다.</summary>
+    /// <summary>Which edge the tab row is on (default top). The same values as
+/// <c>TPageControl.TabPosition</c>.</summary>
     /// <remarks>
-    ///   주의: 왼쪽·오른쪽은 위쪽 탭 줄을 <b>그대로 돌려</b> 그린다 — 왼쪽은 −90도(글자는 아래→위),
-    ///   오른쪽은 +90도(글자는 위→아래). 탭은 위에서 아래로 늘어서고, 키보드는 ↑↓ 도 받는다.
-    ///   자식 컨트롤 자리(<c>AdjustClientRect</c>)도 그 변만큼 비켜 준다.
+    ///   Warning: left and right draw the top tab row rotated as is: left by −90 degrees (text bottom to top),
+    ///   right by +90 (text top to bottom). Tabs run from top to bottom, and the keyboard accepts ↑↓ too.
+    ///   The child control area (<c>AdjustClientRect</c>) also yields that edge.
     /// </remarks>
     property TabPosition: TTabPosition read FTabPosition write SetTabPosition default tpTop;
     /// <summary>
-    ///   탭 모양. <c>Vcl.PageControl</c> 과 <b>같은 스타일 집합</b>을 쓴다
-    ///   (리뷰 236 "탭 모양은 Vcl.PageControl 과 동일"). 기본 <c>tsLine</c>.
+    ///   Tab shape. Uses the same style set as <c>Vcl.PageControl</c>
+    ///   (tab shape the same as Vcl.PageControl). Default <c>tsLine</c>.
     /// </summary>
     property TabStyle: TTabStyle read FTabStyle write SetTabStyle default tsLine;
 
-    /// <summary>포커스가 이 컨트롤에 있을 때 선택 탭에 점선 테두리를 그릴지. 기본 <c>False</c>.</summary>
+    /// <summary>Whether to draw a dotted border on the selected tab when this control has focus. Default
+/// <c>False</c>.</summary>
     /// <remarks>
-    ///   주의: <b>끄더라도 키보드로 탭을 옮길 수 있다</b> — 이 프로퍼티는 <b>그리기만</b> 정한다.
-    ///   좌우 화살표·Home·End 동작과 UIA 노출은 그대로다.
-    ///   <para>기본을 끔으로 둔 것은 활성 탭에 이미 악센트 표시가 있어 점선이 겹쳐 지저분해
-    ///   보이기 때문이다. 키보드만 쓰는 화면이나 접근성을 강조해야 하는 자리에서 켠다.</para>
+    ///   Warning: even when off, tabs can be moved with the keyboard: this property decides only the
+    ///   drawing. Left/right arrows, Home/End and UIA exposure are unchanged.
+    ///   <para>It is off by default because the active tab already has an accent mark and the dotted line over it
+    ///   looks messy. Turn it on for keyboard-only screens or places where accessibility must be emphasized.</para>
     /// </remarks>
     property ShowFocusRect: Boolean read FShowFocusRect
       write SetShowFocusRect default False;
 
-    /// <summary>탭이 바뀐 <b>뒤</b>에 발생합니다. <see cref="TabIndex"/> 는 이미 새 값입니다.</summary>
+    /// <summary>Occurs after the tab changes. <see cref="TabIndex"/> already holds the new value.</summary>
     property OnChange: TNotifyEvent read FOnChange write FOnChange;
-    /// <summary>사용자가 다른 탭으로 옮기기 <b>직전</b>(마우스·글쇠·접근성). <c>AAllowChange := False</c> 로 막는다.</summary>
-    /// <remarks>아직 옛 탭이 골라져 있다 — 입력을 검사하기 좋은 자리다. 코드로 옮길 때는 발생하지 않는다(델파이와 같다).</remarks>
+    /// <summary><c>Just before</c> the user moves to another tab (mouse, keyboard, accessibility). Block with
+/// <c>AAllowChange := False</c>.</summary>
+    /// <remarks>The old tab is still selected: a good place to validate input. Does not fire when moving by code (same as
+    /// Delphi).</remarks>
     property OnChanging: TTabChangingEvent read FOnChanging write FOnChanging;
 
   end;
@@ -325,41 +347,41 @@ type
   [ComponentPlatforms(pfidWindows)]
   TTabControl = class(TCustomTabControl)
   public
-    /// <summary>지금 보이는(<c>Visible</c>) 탭의 수.</summary>
-    /// <remarks>주의: <c>Tabs.Count</c> 는 숨은 것까지 센다. 화면에 몇 개가 있는지는 이쪽이다.</remarks>
+    /// <summary>Number of currently visible (<c>Visible</c>) tabs.</summary>
+    /// <remarks>Warning: <c>Tabs.Count</c> counts hidden ones too. This is how many are on screen.</remarks>
     property VisibleCount: Integer read GetVisibleCount;
-    /// <summary>보이는 탭만 훑는다. <c>AIndex</c> 는 <b>보이는 것들 중</b> 몇 번째인가다.</summary>
-    /// <param name="AIndex">0 부터 <see cref="VisibleCount"/>-1.</param>
-    /// <returns>해당 탭. 범위를 벗어나면 <c>nil</c>.</returns>
+    /// <summary>Walks only visible tabs. <c>AIndex</c> is the position among the visible ones.</summary>
+    /// <param name="AIndex">0 to <see cref="VisibleCount"/>-1.</param>
+    /// <returns>That tab. <c>nil</c> if out of range.</returns>
     /// <remarks>
-    ///   주의: <c>Tabs[i]</c> 와 <b>번호가 다르다</b>. 앞의 탭을 숨기면 같은 탭이
-    ///   <c>Tabs[2]</c> 이면서 <c>VisibleTabs[1]</c> 이 된다. <see cref="TabIndex"/> 는
-    ///   언제나 <c>Tabs</c> 기준이므로 둘을 섞어 쓰지 말 것.
+    ///   Warning: the numbering differs from <c>Tabs[i]</c>. Hiding an earlier tab makes the same tab
+    ///   <c>Tabs[2]</c> and <c>VisibleTabs[1]</c>. <see cref="TabIndex"/> is always based on <c>Tabs</c>, so do not
+    ///   mix the two.
     /// </remarks>
     property VisibleTabs[AIndex: Integer]: TTabItem read GetVisibleTab;
   published
-    { 순서가 뜻을 가진다: Tabs 가 TabIndex 보다 먼저다(TCustomTabControl 의 주석 참조). }
+    { Order matters: Tabs comes before TabIndex (see the comment of TCustomTabControl). }
     property Tabs;
     property TabHeight;
     property TabWidth;
     property TabIndex;
     property TabPosition;
     property TabStyle;
-    /// <summary>탭마다 오른쪽에 닫기(×) 글리프를 그립니다(기본 꺼짐).</summary>
+    /// <summary>Draws a close (×) glyph on the right of each tab (off by default).</summary>
     /// <remarks>
-    ///   주의: 켜면 탭 폭이 글리프만큼 넓어집니다 — 폭·그리기·클릭 판정이 모두
-    ///   같은 계산을 보므로 배율이 달라져도 어긋나지 않습니다.
+    ///   Warning: turning it on widens tabs by the glyph: width, drawing and hit testing all see the same
+    ///   computation, so they do not misalign at other scales.
     ///
-    ///   주의: <b>컨트롤은 탭을 지우지 않습니다.</b> 누르면 <see cref="OnCloseTab"/> 만 발생하고,
-    ///   무엇을 어떻게 닫을지는 쓰는 쪽이 정합니다. 이 컨트롤은 탭 <b>머리</b>만 알고
-    ///   그 탭이 무엇을 뜻하는지는 모르기 때문입니다.
+    ///   Warning: the control does not delete tabs. Pressing only raises <see cref="OnCloseTab"/>, and what to
+    ///   close and how is decided by the user, because this control knows only the tab header and not what the
+    ///   tab means.
     /// </remarks>
     property ShowCloseButton: Boolean read FShowCloseButton
       write SetShowCloseButton default False;
     property ShowFocusRect;
     property OnChange;
     property OnChanging;
-    /// <summary>닫기 글리프를 눌렀을 때 발생합니다(<see cref="ShowCloseButton"/> 이 켜져 있을 때만).</summary>
+    /// <summary>Occurs when the close glyph is pressed (only when <see cref="ShowCloseButton"/> is on).</summary>
     property OnCloseTab: TTabCloseEvent read FOnCloseTab write FOnCloseTab;
     property OwnerDraw;
     property OnDrawTab;

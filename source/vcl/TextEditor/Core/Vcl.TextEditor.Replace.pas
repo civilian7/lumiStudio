@@ -6,6 +6,7 @@ uses
   System.Classes, Vcl.TextEditor.Types;
 
 type
+  /// <summary>Editor setting: replacing: what to do at each match and over which text.</summary>
   TTextEditorReplace = class(TPersistent)
   strict private
     FAction: TTextEditorReplaceTextAction;

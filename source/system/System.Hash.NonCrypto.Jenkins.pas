@@ -1,15 +1,18 @@
 ﻿/// <summary>
-///   Bob Jenkins lookup3(hashlittle) 32비트 — <b>비암호용</b> 해시 테이블 해시.
-///   RTL System.Hash 의 THashBobJenkins 와 같은 값을 낸다 — RTL 에서 옮겨 온 코드가 저장해 둔 값을 그대로 쓰게.
+///   Bob Jenkins lookup3 (hashlittle) 32-bit: a non-cryptographic hash table hash.
+///   Gives the same values as THashBobJenkins of RTL System.Hash, so code moved from the RTL can use stored values as
+///   they are.
 /// </summary>
 /// <remarks>
-///   RTL 대응: <c>THashBobJenkins.GetHashValue(const AData; ALength; AInitialValue)</c> =
-///   <c>Integer(HashJenkins3(AData, ALength, UInt32(AInitialValue)))</c>, <c>GetHashValue(string)</c> = 문자열의
-///   <b>UTF-16 바이트</b>(<c>Length * SizeOf(Char)</c>)를 AInit 0 으로.
-///   주의: RTL 의 <c>Update</c> 를 이어 부르면 직전 해시를 <b>다음 조각의 초기값</b>으로 넘긴다 — 이어 붙인 입력의 해시와
-///   <b>다르다</b>. 그 값을 재현하려면 조각마다 <c>HashJenkins3(조각, 길이, 직전값)</c> 을 부른다.
-///   주의: RTL 의 GetHashBytes·HashAsBytes 는 값을 <b>빅엔디언</b> 4바이트로, GetHashString 은 대문자 16진 8자리로 낸다.
-///   Bob Jenkins 의 lookup3.c(공개 도메인) hashlittle 을 따라 쓴 것이다.
+///   RTL correspondence: <c>THashBobJenkins.GetHashValue(const AData; ALength; AInitialValue)</c> =
+///   <c>Integer(HashJenkins3(AData, ALength, UInt32(AInitialValue)))</c>, <c>GetHashValue(string)</c> = the
+///   UTF-16 bytes of the string (<c>Length * SizeOf(Char)</c>) with AInit 0.
+///   Warning: calling RTL <c>Update</c> repeatedly passes the previous hash as the initial value of the next
+///   piece, which is different from the hash of the concatenated input. To reproduce that value, call
+///   <c>HashJenkins3(piece, length, previous)</c> for each piece.
+///   Warning: RTL GetHashBytes and HashAsBytes give the value as 4 big-endian bytes, and GetHashString as 8
+///   uppercase hex digits.
+///   Written after hashlittle of Bob Jenkins' lookup3.c (public domain).
 /// </remarks>
 unit System.Hash.NonCrypto.Jenkins;
 
@@ -19,8 +22,8 @@ unit System.Hash.NonCrypto.Jenkins;
 
 interface
 
-/// <summary>AData 의 ALen 바이트를 초기값 AInit 으로 해시한 lookup3 hashlittle 값.</summary>
-/// <remarks>길이 0 이면 마무리 혼합 없이 <c>$DEADBEEF + AInit</c> 를 낸다(lookup3 원본 그대로).</remarks>
+/// <summary>lookup3 hashlittle value of ALen bytes of AData with initial value AInit.</summary>
+/// <remarks>With length 0 it gives <c>$DEADBEEF + AInit</c> without the final mixing (as the lookup3 original).</remarks>
 function HashJenkins3(const AData; ALen: NativeInt; AInit: UInt32 = 0): UInt32;
 
 implementation

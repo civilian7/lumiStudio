@@ -1,7 +1,7 @@
 ﻿/// <summary>
-///   오브젝트 인스펙터 컨트롤 본체. TScrollControl 을 상속해 D2D 로 직접 렌더하며,
-///   스크롤은 베이스(오버레이 스크롤바)에 위임한다. 표시·탐색(확장/축소·선택·스플리터)과
-///   인플레이스 편집(텍스트/드롭다운/체크박스)을 담당한다.
+///   The Object Inspector control itself. Inherits TScrollControl and renders directly with D2D, delegating scrolling
+///   to the base (overlay scroll bar). Handles display and navigation (expand/collapse, selection, splitter) and
+///   in-place editing (text/drop-down/check box).
 /// </summary>
 unit Vcl.Inspector;
 
@@ -31,45 +31,45 @@ uses
 {$ENDREGION}
 
 resourcestring
-  { 주의: <b>탭 머리글은 글자다 — 그림에 박아 두면 번역되지 않는다.</b> Paint 안에 리터럴로
-    박으면 한국어로 도는 앱에서도 이 둘만 영문이 된다. resourcestring 이면 gen-resstrings 가
-    lang 파일로 걷어 간다. }
-  /// <summary>ShowPages 가 켜졌을 때 왼쪽 탭의 머리글.</summary>
+  { Warning: tab headers are text: baked into a picture they are not translated. Hard-coded as literals in Paint,
+    only these two would be in English even in an app running in Korean. As resourcestring, gen-resstrings collects
+    them into the lang files. }
+  /// <summary>Header of the left tab when ShowPages is on.</summary>
   SInspectorTabProperties = '속성';
-  /// <summary>ShowPages 가 켜졌을 때 오른쪽 탭의 머리글.</summary>
+  /// <summary>Header of the right tab when ShowPages is on.</summary>
   SInspectorTabEvents = '이벤트';
-  /// <summary>헤더 이름 열의 기본 제목(<c>HeaderPropText</c> 가 비었을 때).</summary>
+  /// <summary>Default title of the header name column (when <c>HeaderPropText</c> is empty).</summary>
   SInspectorHeaderPropText = '이름';
-  /// <summary>헤더 값 열의 기본 제목(<c>HeaderValueText</c> 가 비었을 때).</summary>
+  /// <summary>Default title of the header value column (when <c>HeaderValueText</c> is empty).</summary>
   SInspectorHeaderValueText = '값';
 
 type
-  /// <summary>헤더 밴드에서 마우스 버튼이 눌렸을 때(정렬 토글 등 소비자 확장용).</summary>
+  /// <summary>When a mouse button is pressed on the header band (for consumer extensions such as toggling sort).</summary>
   TInspectorHeaderMouseEvent = procedure(ASender: TObject; AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer) of object;
 
   TCustomObjectInspector = class;
 
   /// <summary>
-  ///   하단 명령 줄에 무엇을 걸지 앱이 채워 주는 이벤트.
+  ///   Event where the app fills what to put on the bottom command line.
   /// </summary>
   /// <remarks>
-  ///   주의: <b>컨트롤은 명령을 스스로 알지 못한다.</b> 델파이 IDE 의 "Quick Edit…"는 컴포넌트
-  ///   편집기(verb)가 공급하는 것인데, 우리 인스펙터는 <b>런타임 컨트롤</b>이라 그런 등록소가
-  ///   없다. 그래서 지금 고른 대상을 보고 앱이 목록을 만든다.
-  ///   그리는 중에 불리므로 <b>무거운 계산을 넣지 말 것</b>.
+  ///   Warning: the control does not know commands itself. The Delphi IDE's "Quick Edit…" is supplied by the
+  ///   component editor (verb), but our inspector is a run-time control and has no such registry. So the app
+  ///   builds the list from the currently selected target.
+  ///   It is called while painting, so do not put heavy computation in it.
   /// </remarks>
   TInspectorGetCommandsEvent = procedure(ASender: TObject; ACommands: TStrings) of object;
 
-  /// <summary>하단 명령 줄의 항목을 눌렀을 때.</summary>
+  /// <summary>When an item on the bottom command line is pressed.</summary>
   TInspectorCommandEvent = procedure(ASender: TObject; AIndex: Integer;
     const ACaption: string) of object;
 
-  /// <summary>하단 상태 줄 문구를 앱이 갈아 끼울 때. 비워 두면 컨트롤이 만든 문구를 쓴다.</summary>
+  /// <summary>When the app replaces the bottom status line text. If left empty, the text the control makes is used.</summary>
   TInspectorGetStatusEvent = procedure(ASender: TObject; var AText: string) of object;
 
   /// <summary>
-  ///   인스펙터 전용 인플레이스 콤보. 선택이 확정되는 시점(DoConfirm)에만 호스트에 커밋을
-  ///   요청한다. OnChange 에 커밋을 물리면 타이핑 중에도 값이 반영되므로 사용하지 않는다.
+  ///   Inspector's own in-place combo. It asks the host to commit only when the selection is confirmed (DoConfirm).
+  ///   Binding commit to OnChange would apply values while typing, so it is not used.
   /// </summary>
   TInspectorComboEdit = class(TComboBox)
   private
@@ -79,19 +79,19 @@ type
     procedure DoConfirm; override;
     procedure InitDropItem(AItem: TListItem; AIndex: Integer); override;
   public
-    /// <summary>커밋을 요청할 호스트 인스펙터. 생성 직후 호스트가 지정합니다.</summary>
+    /// <summary>Host inspector to ask for commit. The host assigns it right after creation.</summary>
     property Inspector: TCustomObjectInspector read FInspector write FInspector;
     /// <summary>
-    ///   True 면 드롭다운 항목마다 Items.Objects[] 에 실린 TColor 로 색상칩을 표시합니다.
-    ///   색상 에디터(ieaColorChip)를 열 때 호스트가 켭니다.
+    ///   If True, shows a color chip with the TColor carried in Items.Objects[] for each drop-down item.
+    ///   The host turns it on when opening the color editor (ieaColorChip).
     /// </summary>
     property ShowColorChips: Boolean read FShowColorChips write FShowColorChips;
   end;
 
   /// <summary>
-  ///   오브젝트 인스펙터 베이스. 항목 트리를 소스(IInspectorSource)에서 받아 행으로 평탄화해
-  ///   그린다. 색상은 전부 테마 토큰(inspector.*)이며 published 색상 프로퍼티를 두지 않는다.
-  ///   메트릭(행 높이·거터·스플리터)은 device px 필드로 보관하고 ChangeScale 에서 재계산한다.
+  ///   Object Inspector base. Receives the item tree from the source (IInspectorSource), flattens it into rows and
+  ///   draws. Colors are all theme tokens (inspector.*), with no published color properties.
+  ///   Metrics (row height, gutter, splitter) are kept in device px fields and recomputed in ChangeScale.
   /// </summary>
   TCustomObjectInspector = class(TScrollControl, IAccessibleControl)
   private
@@ -104,8 +104,8 @@ type
     FEditors: TObjectDictionary<TInspectorItem, TInspectorEditor>;
     FExpandState: TDictionary<string, Boolean>;
     FBooleanCheckClicked: Boolean;
-    // 현재 적용 중인 필터 문자열(소문자·Trim). ApplyFilter 가 설정하며, 지연 확장으로 뒤늦게
-    // 만들어진 자식에도 같은 필터를 재적용하기 위해 보관한다('' 이면 필터 없음).
+    // The filter string applied now (lowercase, Trim). ApplyFilter sets it, and it is kept to apply the same filter to
+    // children made later by lazy expansion ('' means no filter).
     FFilterText: string;
     FFixedSplitter: Boolean;
     FGutterWidth: Integer;
@@ -113,29 +113,29 @@ type
     FHeaderValueText: string;
     FHot: TInspectorItem;
     FItemHeight: Integer;
-    // SetObjects 로 등록된 전체 대상(기준 포함, 참조만 보관 — 소유하지 않음). Notification
-    // 에서 해제된 비-기준 객체를 찾아 목록에서 제거하기 위한 용도(dangling 방지).
+    // All targets registered with SetObjects (including the reference one; only references kept, not owned). Used by
+    // Notification to find freed non-reference objects and remove them from the list (preventing dangling).
     FMultiObjects: TList<TObject>;
-    /// <summary>보고 있던 객체가 <b>이미 해제됐다</b>고 통보받은 상태.</summary>
+    /// <summary>State of having been told the viewed object is already freed.</summary>
     /// <remarks>
-    ///   주의: <b><c>Notification</c> 보호는 <c>TComponent</c> 에만 듣는다.</b> 인스펙터가 흔히
-    ///   보는 것은 <c>TPersistent</c>(문서 모델의 관계·결합·주석 …)이고 그것들은
-    ///   <c>FreeNotification</c> 이 없어 <b>해제를 알려 줄 방법이 아예 없다</b> — 그 보호는
-    ///   TPersistent 앞에서는 죽은 코드다(실측 AV: 자녀 연결을 지운 뒤 다음 Paint 가
-    ///   <c>TObject.InheritsFrom</c> 에서 죽었다).
-    ///   주의: 그래서 <b>버티는 쪽</b>으로 만든다. 소유자가 <see cref="ReleaseSubjects"/> 로
-    ///   "그거 죽었다" 고 알려 주면, 다시 묶일 때까지 값을 읽지 않는다.
+    ///   Warning: <c>Notification</c> protection only works for <c>TComponent</c>. The inspector often views
+    ///   <c>TPersistent</c> (relations, links, annotations of a document model …), which have no
+    ///   <c>FreeNotification</c>, so there is no way at all to be told of release — that protection is dead code
+    ///   against TPersistent (an AV happened: after deleting a child link, the next Paint died in
+    ///   <c>TObject.InheritsFrom</c>).
+    ///   Warning: so it is made to endure. When the owner says "that is dead" with
+    ///   <see cref="ReleaseSubjects"/>, values are not read until it is bound again.
     /// </remarks>
     FSubjectsStale: Boolean;
-    /// <summary>FreeNotification 을 걸어 둔 컴포넌트들 — 뗄 때 <b>이 목록만</b> 훑는다.</summary>
+    /// <summary>Components FreeNotification was hooked on: when detaching, only this list is walked.</summary>
     /// <remarks>
-    ///   주의: <b>대상 목록에서 <c>is TComponent</c> 로 골라내지 않는다.</b> 그 시점에는 객체가
-    ///   이미 해제됐을 수 있고, <c>is</c> 는 클래스 체인을 <b>역참조</b>하므로 그 자리에서
-    ///   죽는다(실측 AV: TObject.InheritsFrom). 살아 있을 때 담아 두고 그것만 훑는다 —
-    ///   해제된 <c>TComponent</c> 는 <c>Notification</c> 이 이 목록에서 빼 준다.
+    ///   Warning: do not pick from the target list with <c>is TComponent</c>. By then the object may already be
+    ///   freed, and <c>is</c> dereferences the class chain and dies there (an AV in TObject.InheritsFrom
+    ///   happened). Store them while alive and walk only those —
+    ///   a freed <c>TComponent</c> is removed from this list by <c>Notification</c>.
     /// </remarks>
     FNotified: TList<TComponent>;
-    FMultiple: Boolean;   // SetObjects 로 2개 이상 대상을 붙인 상태(Component 세터의 조기 반환 억제)
+    FMultiple: Boolean;   // two or more targets attached with SetObjects (suppresses the early return of the Component setter)
     FObjectVisibility: TMemberVisibility;
     FReadOnly: Boolean;
     FRoots: TInspectorItemList;
@@ -153,7 +153,7 @@ type
     FShowSearch: Boolean;
     FShowStatusBar: Boolean;
 
-    { 하단 명령 줄 — 그릴 때 채우고 히트테스트가 읽는다(문구 폭이 곧 클릭 영역이다). }
+    { Bottom command line: filled while painting and read by hit testing (the text width is the click area). }
     FCommands: TStringList;
     FCommandRects: TArray<TRect>;
     FHoverCommand: Integer;
@@ -169,7 +169,7 @@ type
     FTrackChange: Boolean;
     FUpdating: Integer;
     FVisible: TList<TInspectorItem>;
-    { 숨긴 분류(델파이 인스펙터의 보기 ▸): 분류 행과 그 아래가 보이지 않는다 }
+    { hidden categories (Delphi inspector's View ▸): the category row and what is below it are not visible }
     FHiddenCategories: TStringList;
     FVisibleDirty: Boolean;
 
@@ -244,21 +244,21 @@ type
     procedure WMTimer(var AMessage: TWMTimer); message WM_TIMER;
   protected
     /// <summary>
-    ///   값이 바뀐 뒤의 뒷처리. 클래스형 프로퍼티는 인스턴스가 교체되어 하위 노드가 옛 인스턴스를
-    ///   가리키므로 트리를 통째로 다시 만든다(이 경우 AItem 은 호출 후 해제되어 접근 금지).
-    ///   그 외에는 재렌더만 한다.
+    ///   Follow-up after a value changes. For a class-type property the instance is replaced and child nodes point to
+    ///   the old instance, so the whole tree is rebuilt (in this case AItem is freed after the call and must not be
+    ///   accessed). Otherwise only re-renders.
     /// </summary>
     procedure AfterValueChanged(AItem: TInspectorItem); virtual;
     /// <summary>
-    ///   항목의 인플레이스 편집을 시작한다. 읽기전용·카테고리·편집 불가(iekNone)면 아무 일도
-    ///   하지 않는다. 진입 시 기존 편집을 먼저 취소한다.
+    ///   Starts in-place editing of an item. Does nothing for read-only, category or non-editable (iekNone). On entry
+    ///   any existing edit is cancelled first.
     /// </summary>
     procedure BeginEdit(AItem: TInspectorItem); virtual;
-    /// <summary>인플레이스 편집을 취소한다(값을 쓰지 않는다).</summary>
+    /// <summary>Cancels in-place editing (does not write the value).</summary>
     procedure CancelEdit; virtual;
     /// <summary>
-    ///   편집 중인 값을 확정한다. 변환 실패 시 예외를 던지지 않고 원래 값을 유지하되,
-    ///   힌트 버블(비모달)로 사용자에게 실패를 알린다(포커스 전환 경로에서 예외가 나가면 안 된다).
+    ///   Commits the value being edited. On conversion failure it raises no exception and keeps the original value, but
+    ///   tells the user with a (non-modal) hint bubble (an exception must not escape on focus change paths).
     /// </summary>
     procedure CommitEdit; virtual;
     /// <summary>Returns the separate dialog button for a selected, hovered, or edited row.</summary>
@@ -266,60 +266,60 @@ type
     function  BooleanButtonRect(AIndex: Integer): TRect;
     function  ValueButtonRect(AIndex: Integer): TRect;
     /// <summary>
-    ///   값 설정 직전 veto 훅. 에디터에 주입되어 소스에 값을 쓰기 직전 OnItemSetValue 를 발화한다.
-    ///   False 를 반환하면 설정이 취소된다.
+    ///   Veto hook just before setting a value. Injected into editors, it fires OnItemSetValue just before writing the
+    ///   value to the source. Returning False cancels the set.
     /// </summary>
     function  DoItemSetValue(AItem: TInspectorItem; var AValue: TValue): Boolean; virtual;
-    /// <summary>항목의 에디터 인스턴스(캐시). 소스가 없거나 카테고리면 nil.</summary>
+    /// <summary>Editor instance of the item (cached). nil if there is no source or it is a category.</summary>
     function  EditorFor(AItem: TInspectorItem): TInspectorEditor;
-    /// <summary>인플레이스 편집 컨트롤을 붙일 사각형(값 텍스트 시작점과 같은 규칙).</summary>
+    /// <summary>Rectangle to attach the in-place edit control to (same rule as where value text starts).</summary>
     function  EditorRect(AIndex: Integer): TRect;
-    /// <summary>편집 컨트롤을 숨긴다(편집 상태 필드는 건드리지 않는다).</summary>
+    /// <summary>Hides the edit control (does not touch the editing state fields).</summary>
     procedure HideEditors;
     /// <summary>
-    ///   헤더/행/편집기/스크롤 뷰포트가 공유하는 콘텐츠 Y 원점(device px) =
-    ///   SearchHeight + TabBarHeight + EffectiveHeaderHeight. 오프셋 계산의 단일 지점 —
-    ///   좌표 함수는 반드시 이 값을 거쳐야 하며, 구성 요소 높이를 직접 원점으로 쓰지 않는다.
+    ///   Content Y origin shared by header/rows/editor/scroll viewport (device px) =
+    ///   SearchHeight + TabBarHeight + EffectiveHeaderHeight. The single point of offset computation —
+    ///   coordinate functions must go through this value and must not use component heights directly as origin.
     /// </summary>
     function  ContentTop: Integer;
-    /// <summary>현재 DPI 기준 헤더 높이(숨김이면 0).</summary>
+    /// <summary>Header height at the current DPI (0 if hidden).</summary>
     function  EffectiveHeaderHeight: Integer;
-    /// <summary>현재 DPI 기준 행 높이(device px).</summary>
+    /// <summary>Row height at the current DPI (device px).</summary>
     function  EffectiveItemHeight: Integer;
-    /// <summary>AIndex 행이 화면에 보이도록 스크롤한다.</summary>
+    /// <summary>Scrolls so that row AIndex is visible.</summary>
     procedure EnsureVisible(AIndex: Integer);
-    /// <summary>체크박스/색상칩을 그릴 값 셀 좌측 사각형. 해당 특성이 없으면 빈 사각형.</summary>
+    /// <summary>Rectangle at the left of the value cell for drawing the check box/color chip. Empty rectangle if there is no such trait.</summary>
     function  ExtraRect(AIndex: Integer): TRect;
-    /// <summary>±(확장/축소) 글리프 사각형. Expandable 이 아니면 의미 없다.</summary>
+    /// <summary>± (expand/collapse) glyph rectangle. Meaningless if not Expandable.</summary>
     function  GlyphRect(AIndex: Integer): TRect;
-    /// <summary>표시 이름(OnGetItemCaption 반영).</summary>
+    /// <summary>Display name (with OnGetItemCaption applied).</summary>
     function  ItemCaption(AItem: TInspectorItem): string;
-    /// <summary>클라이언트 Y 좌표의 항목. 없으면 nil.</summary>
+    /// <summary>Item at the client Y coordinate. nil if none.</summary>
     function  ItemAtPos(AY: Integer): TInspectorItem;
-    /// <summary>가시 목록에서 항목의 인덱스. 없으면 -1.</summary>
+    /// <summary>Index of the item in the visible list. -1 if none.</summary>
     function  ItemIndex(AItem: TInspectorItem): Integer;
-    /// <summary>항목이 읽기전용인지(컨트롤 ReadOnly · 소스 · OnGetItemReadOnly 종합).</summary>
+    /// <summary>Whether the item is read-only (combining control ReadOnly, source and OnGetItemReadOnly).</summary>
     function  IsItemReadOnly(AItem: TInspectorItem): Boolean;
     /// <summary>
-    ///   값이 기본값과 달라 PaintRow 가 볼드로 그리는 행인지(값 셀 잘림 힌트 측정 시
-    ///   PaintRow 와 동일한 폰트를 쓰기 위해 UpdateItemHint 도 이 판정을 공유한다).
+    ///   Whether PaintRow draws this row in bold because the value differs from the default (UpdateItemHint shares this
+    ///   decision to use the same font as PaintRow when measuring the value cell truncation hint).
     /// </summary>
     function  IsItemValueBold(AItem: TInspectorItem): Boolean;
-    /// <summary>이름 텍스트 셀.</summary>
+    /// <summary>Name text cell.</summary>
     function  NameRect(AIndex: Integer): TRect;
-    /// <summary>행 전체 사각형(클라이언트 좌표, 스크롤 반영).</summary>
+    /// <summary>Whole row rectangle (client coordinates, with scroll applied).</summary>
     function  RowRect(AIndex: Integer): TRect;
-    /// <summary>검색창 높이(device px). ShowSearch 가 False 면 0.</summary>
+    /// <summary>Search box height (device px). 0 if ShowSearch is False.</summary>
     function  SearchHeight: Integer;
-    /// <summary>하단 명령 줄 높이(꺼져 있으면 0).</summary>
+    /// <summary>Bottom command line height (0 if off).</summary>
     function  CommandBarHeight: Integer;
-    /// <summary>하단 상태 줄 높이(꺼져 있으면 0).</summary>
+    /// <summary>Bottom status line height (0 if off).</summary>
     function  StatusBarHeight: Integer;
     /// <summary>
-    ///   행이 그려질 영역의 <b>아래 끝</b>. <see cref="ContentTop"/> 과 짝이 되는 단일 지점.
+    ///   Bottom end of the area rows are drawn in. The single point paired with <see cref="ContentTop"/>.
     /// </summary>
-    /// <remarks>주의: 하단 줄을 켜면 뷰포트가 그만큼 줄어야 한다 — 이 값을 거치지 않고
-    ///   <c>ClientHeight</c> 를 그대로 쓰는 곳이 남으면 마지막 행이 상태 줄 밑으로 숨는다.</remarks>
+    /// <remarks>Warning: turning on a bottom line must shrink the viewport by that much — if somewhere still uses
+    ///   <c>ClientHeight</c> directly without going through this value, the last row hides under the status line.</remarks>
     function  ContentBottom: Integer;
     procedure BuildCommands;
     function  CommandAt(AX, AY: Integer): Integer;
@@ -329,13 +329,13 @@ type
     procedure PaintBottomBars(AD2D: TD2DCanvas);
     procedure SetShowCommandBar(AValue: Boolean);
     procedure SetShowStatusBar(AValue: Boolean);
-    /// <summary>탭바 높이(device px). ShowPages 가 False 면 0.</summary>
+    /// <summary>Tab bar height (device px). 0 if ShowPages is False.</summary>
     function  TabBarHeight: Integer;
-    /// <summary>편집 중이면 편집 컨트롤을 현재 행 위치로 옮긴다. 행이 뷰 밖이면 편집을 취소한다.</summary>
+    /// <summary>If editing, moves the edit control to the current row position. Cancels the edit if the row is out of view.</summary>
     procedure UpdateEditorBounds;
-    /// <summary>값 셀 사각형(스플리터 우측).</summary>
+    /// <summary>Value cell rectangle (right of the splitter).</summary>
     function  ValueRect(AIndex: Integer): TRect;
-    /// <summary>가시 행 목록을 다시 만든다(필터·확장 상태 반영 + 콘텐츠 높이 통지).</summary>
+    /// <summary>Rebuilds the visible row list (applies filter and expanded state + reports content height).</summary>
     procedure RebuildVisible;
 
     procedure PaintHeader(AD2D: TD2DCanvas; const ARect: TRect); virtual;
@@ -345,7 +345,7 @@ type
     procedure ChangeScale(M, D: Integer; isDpiChange: Boolean); override;
     procedure DblClick; override;
     function ImeMessage(AMsg: Cardinal; AWParam: WPARAM; ALParam: LPARAM; out AResult: LRESULT): Boolean; override;
-    /// <summary>방향키·Home·End 가 선택을 옮긴다 — 스크롤 컨트롤이 먼저 스크롤로 삼키지 않게 한다.</summary>
+    /// <summary>Arrow keys, Home and End move the selection: keeps the scroll control from swallowing them as scrolling first.</summary>
     function  ArrowKeysMoveSelection: Boolean; override;
     procedure KeyDown(var AKey: Word; AShift: TShiftState); override;
     procedure KeyPress(var AKey: Char); override;
@@ -359,7 +359,7 @@ type
     procedure Scrolled; override;
     function  ScrollViewportRect: TRect; override;
 
-    /// <summary>현재 인플레이스 편집 중인 항목(없으면 nil).</summary>
+    /// <summary>The item being edited in place now (nil if none).</summary>
     property EditingItem: TInspectorItem read FEditingItem;
     property Roots: TInspectorItemList read FRoots;
     property VisibleItems: TList<TInspectorItem> read FVisible;
@@ -391,245 +391,248 @@ type
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
     /// <summary>
-    ///   치던 값을 넣고 편집기는 열어 둔다(명령이 돌기 전). 넣을 수 없는 값이면 까닭을 보이고 False —
-    ///   친 글자는 그대로 남는다. <see cref="Vcl.Base.Controls.TControl.FinishEdit"/> 참조.
+    ///   Puts in the typed value and leaves the editor open (before a command runs). If the value cannot go in, shows
+    ///   why and returns False —
+    ///   the typed text stays. See <see cref="Vcl.Base.Controls.TControl.FinishEdit"/>.
     /// </summary>
     function  FinishEdit: Boolean; override;
-    /// <summary>값을 치던 중이고, 친 글이 지금 값과 다르다(아직 넣지 않았다).</summary>
+    /// <summary>A value is being typed and the typed text differs from the current value (not yet put in).</summary>
     function  EditChanged: Boolean;
 
     /// <summary>
-    ///   캡션에 AText 가 포함된 항목만 남기고 나머지를 숨깁니다(대소문자 무시). 매치된 항목의
-    ///   조상 체인은 자동으로 펼쳐집니다. 아직 지연 확장되지 않은 하위 트리는 검색을 위해
-    ///   미리 전개하되, 깊이 상한(MAX_FILTER_DEPTH)을 두어 거대한 객체 그래프에서 폭주하지
-    ///   않게 합니다. 진행 중인 인플레이스 편집은 취소됩니다.
+    ///   Leaves only items whose caption contains AText and hides the rest (case-insensitive). The ancestor chain of
+    ///   matched items is expanded automatically. Subtrees not yet lazily expanded are expanded for the search, with a
+    ///   depth limit (MAX_FILTER_DEPTH) so a huge object graph does not run away. Any in-place edit in progress is
+    ///   cancelled.
     /// </summary>
-    /// <param name="AText">검색어. 빈 문자열(공백만 있어도 빈 것으로 취급)이면 필터를 해제합니다.</param>
+    /// <param name="AText">Search term. An empty string (whitespace only counts as empty) clears the filter.</param>
     procedure ApplyFilter(const AText: string);
-    /// <summary>화면 갱신을 일시 중단합니다. EndUpdate 와 짝을 이룹니다(중첩 가능).</summary>
+    /// <summary>Suspends screen updates. Pairs with EndUpdate (can be nested).</summary>
     procedure BeginUpdate;
-    /// <summary>모든 항목을 접습니다.</summary>
+    /// <summary>Collapses all items.</summary>
     procedure CollapseAll;
-    /// <summary>항목을 접습니다. OnCollapseItem 이 False 를 반환하면 취소되고 False 를 돌려줍니다.</summary>
-    /// <param name="AItem">대상 항목. nil 이면 아무 일도 하지 않습니다.</param>
-    /// <returns>실제로 접혔으면 True.</returns>
+    /// <summary>Collapses an item. If OnCollapseItem returns False, it is cancelled and returns False.</summary>
+    /// <param name="AItem">Target item. Does nothing if nil.</param>
+    /// <returns>True if actually collapsed.</returns>
     function  CollapseItem(AItem: TInspectorItem): Boolean;
-    /// <summary>BeginUpdate 를 해제하고, 마지막 짝에서 가시 목록을 재계산·재렌더합니다.</summary>
+    /// <summary>Releases BeginUpdate and, at the last pair, recomputes the visible list and re-renders.</summary>
     procedure EndUpdate;
-    /// <summary>모든 항목을 재귀적으로 펼칩니다(하위 항목은 지연 생성됩니다).</summary>
+    /// <summary>Expands all items recursively (children are created lazily).</summary>
     procedure ExpandAll;
     /// <summary>
-    ///   항목을 펼칩니다. 자식이 아직 없으면 소스에 지연 생성(BuildChildren)을 요청합니다.
-    ///   OnExpandItem 이 False 를 반환하면 취소되고 False 를 돌려줍니다.
+    ///   Expands an item. If it has no children yet, asks the source to create them lazily (BuildChildren).
+    ///   If OnExpandItem returns False, it is cancelled and returns False.
     /// </summary>
-    /// <param name="AItem">대상 항목. nil·확장 불가·이미 확장이면 False.</param>
-    /// <returns>실제로 펼쳐졌으면 True.</returns>
+    /// <param name="AItem">Target item. False if nil, not expandable or already expanded.</param>
+    /// <returns>True if actually expanded.</returns>
     function  ExpandItem(AItem: TInspectorItem): Boolean;
-    /// <summary>항목을 선택합니다. OnSelectItem 이 False 를 반환하면 취소됩니다.</summary>
-    /// <param name="AItem">대상 항목(nil 이면 선택 해제).</param>
+    /// <summary>Selects an item. Cancelled if OnSelectItem returns False.</summary>
+    /// <param name="AItem">Target item (nil deselects).</param>
     procedure SelectItem(AItem: TInspectorItem);
-    /// <summary>보고 있던 객체가 해제됐음을 알린다 — 값을 더 읽지 않는다.</summary>
+    /// <summary>Tells that the viewed object has been freed: values are no longer read.</summary>
     /// <remarks>
-    ///   주의: <b>다시 짓지 않는다.</b> 여기서 <c>SetObjects</c> 를 부르면 항목·편집기가
-    ///   해제되는데, 이 함수는 <b>편집 커밋 경로 안에서</b>도 불릴 수 있어(편집 → 명령 →
-    ///   문서 변경 → 소유자 통보) 커밋 중인 편집기를 밑에서 빼는 셈이 된다. 참조만 놓고
-    ///   화면은 빈 값으로 그린다 — 소유자가 곧 <c>SetObjects</c> 로 다시 묶는다.
-    ///   주의: <b>해제된 인스턴스를 만지지 않는다</b> — 포인터를 버리기만 한다.
+    ///   Warning: does not rebuild. Calling <c>SetObjects</c> here would free items and editors, but this
+    ///   function can be called even inside the edit commit path (edit → command → document change → owner
+    ///   notification), which would pull the committing editor out from under itself. Only the references are dropped
+    ///   and the screen is drawn with empty values — the owner soon rebinds with <c>SetObjects</c>.
+    ///   Warning: does not touch the freed instance — only discards the pointer.
     /// </remarks>
     procedure ReleaseSubjects;
-    /// <summary>지금 이 객체를 보고 있는가.</summary>
-    /// <param name="AObject">확인할 객체.</param>
-    /// <returns>대상 목록에 있으면 True.</returns>
+    /// <summary>Whether this object is being viewed now.</summary>
+    /// <param name="AObject">Object to check.</param>
+    /// <returns>True if it is in the target list.</returns>
     /// <remarks>
-    ///   주의: <b>역참조하지 않는다 — 포인터만 비교한다.</b> 곧 해제될 객체(또는 이미 해제된
-    ///   객체)를 물어보는 자리라, <c>is</c>·프로퍼티 접근을 하면 그 자리에서 죽는다.
-    ///   <c>ClearTargets</c> 가 <c>LObj is TComponent</c> 로 그 실수를 하고 있었다.
+    ///   Warning: does not dereference: compares pointers only. This is where an object about to be freed (or
+    ///   already freed) is asked about, so using <c>is</c> or accessing a property dies right there.
+    ///   <c>ClearTargets</c> had been making that mistake with <c>LObj is TComponent</c>.
     /// </remarks>
     function  IsShowing(AObject: TObject): Boolean;
-    /// <summary>지금 보이는 대상의 분류 이름들(SortByCategory 일 때 생긴 분류 행, 위에서부터).</summary>
+    /// <summary>Category names of the targets shown now (category rows created under SortByCategory, from the top).</summary>
     function  CategoryNames: TArray<string>;
-    /// <summary>델파이처럼 목록에서 고르는 값(열거·Boolean)을 다음 값으로 — 두 번 누름. 바꿨으면 True.</summary>
+    /// <summary>Like Delphi, moves a list-selected value (enumeration, Boolean) to the next value: a double-click. True if changed.</summary>
     function  CycleValue(AItem: TInspectorItem): Boolean;
-    /// <summary>보이는 행 가운데 이름이 AName 인 것(없으면 nil).</summary>
+    /// <summary>The visible row named AName (nil if none).</summary>
     function  VisibleItem(const AName: string): TInspectorItem;
-    /// <summary>분류를 보이거나 숨긴다(델파이 인스펙터의 보기 ▸).</summary>
+    /// <summary>Shows or hides a category (Delphi inspector's View ▸).</summary>
     procedure SetCategoryVisible(const AName: string; AVisible: Boolean);
     function  CategoryVisible(const AName: string): Boolean;
     /// <summary>
-    ///   검사할 대상을 <b>여러 개</b> 한꺼번에 지정합니다. 여러 개를 넘기면 공통 프로퍼티만
-    ///   보이고, 값이 서로 다른 항목은 비워서 표시합니다.
+    ///   Sets several targets to inspect at once. Passing several shows only common properties, and items with
+    ///   differing values are shown empty.
     /// </summary>
-    /// <param name="AObjects">검사할 객체들. 빈 배열이면 인스펙터를 비웁니다.</param>
+    /// <param name="AObjects">Objects to inspect. An empty array empties the inspector.</param>
     /// <remarks>
-    ///   한계: 하위 노드(클래스형 프로퍼티의 자식, 예: Font.Size)는 기준 객체의 하위 인스턴스만
-    ///   전개하므로 그 편집은 기준 객체에만 적용됩니다. 모든 객체에 반영되는 것은 최상위 프로퍼티와
-    ///   그 집합 원소뿐입니다. 등록된 각 객체가 TComponent 이면 FreeNotification 으로 해제를
-    ///   감시해 dangling 참조를 방지합니다 — TComponent 가 아닌 순수 TObject 는 감시할 수 없으므로,
-    ///   그런 대상을 넘긴 경우 해당 객체의 수명은 호출자가 인스펙터보다 오래 유지되도록 보장해야
-    ///   합니다(그렇지 않으면 다음 Paint 에서 해제된 인스턴스를 역참조할 수 있습니다).
+    ///   Limitation: child nodes (children of class-type properties, e.g. Font.Size) expand only the reference
+    ///   object's sub-instance, so editing them applies only to the reference object. Only top-level properties and
+    ///   their set elements apply to all objects. If a registered object is a TComponent, its release is watched with
+    ///   FreeNotification to prevent dangling references — a plain non-TComponent TObject cannot be watched, so for
+    ///   such targets the caller must keep the object alive longer than the inspector (otherwise the next Paint may
+    ///   dereference a freed instance).
     /// </remarks>
     procedure SetObjects(const AObjects: array of TObject);
-    /// <summary>현재 소스로부터 항목 트리를 다시 만들고 확장 상태를 복원합니다.</summary>
+    /// <summary>Rebuilds the item tree from the current source and restores the expanded state.</summary>
     procedure UpdateProperties;
 
     /// <summary>
-    ///   편집 대상 객체. 대입하면 RTTI 소스(TRttiInspectorSource)를 만들어 부착합니다.
-    ///   nil 을 대입하면 소스를 떼고 목록을 비웁니다.
+    ///   Object to edit. Assigning creates and attaches an RTTI source (TRttiInspectorSource).
+    ///   Assigning nil detaches the source and empties the list.
     /// </summary>
     property Component: TObject read FComponent write SetComponent;
-    /// <summary>항목을 공급하는 소스. 직접 대입하면 Component 대신 이 소스를 사용합니다.</summary>
+    /// <summary>Source that supplies items. Assigning directly uses this source instead of Component.</summary>
     property Source: IInspectorSource read FSource write SetSource;
-    /// <summary>현재 선택된 항목(없으면 nil).</summary>
+    /// <summary>The currently selected item (nil if none).</summary>
     property SelectedItem: TInspectorItem read FSelected write SetSelectedItem;
     /// <summary>
-    ///   현재 표시 중인 탭(ShowPages 가 True 일 때만 의미가 있습니다). 변경 시 편집을 취소하고
-    ///   선택을 해제한 뒤 가시 목록을 다시 만듭니다.
+    ///   Tab shown now (meaningful only when ShowPages is True). On change, cancels editing, clears the selection and
+    ///   rebuilds the visible list.
     /// </summary>
     property ActivePage: TInspectorPage read FActivePage write SetActivePage;
 
-    /// <summary>True 면 모든 항목이 읽기전용으로 표시됩니다(T5 의 편집도 차단).</summary>
+    /// <summary>If True, all items are shown read-only (T5 editing is blocked too).</summary>
     property ReadOnly: Boolean read FReadOnly write FReadOnly default False;
-    /// <summary>거터 폭(device px). DPI 변경 시 자동 재계산됩니다.</summary>
+    /// <summary>Gutter width (device px). Recomputed automatically on DPI change.</summary>
     property GutterWidth: Integer read FGutterWidth write SetGutterWidth stored IsGutterWidthStored;
-    /// <summary>행 높이(device px). DPI 변경 시 자동 재계산됩니다.</summary>
+    /// <summary>Row height (device px). Recomputed automatically on DPI change.</summary>
     property ItemHeight: Integer read FItemHeight write SetItemHeight stored IsItemHeightStored;
-    /// <summary>이름/값 경계 위치(device px, 클라이언트 좌표).</summary>
+    /// <summary>Name/value boundary position (device px, client coordinates).</summary>
     property SplitterPos: Integer read FSplitterPos write SetSplitterPos stored IsSplitterPosStored;
-    /// <summary>True 면 스플리터를 마우스로 옮길 수 없습니다.</summary>
+    /// <summary>If True, the splitter cannot be moved with the mouse.</summary>
     property FixedSplitter: Boolean read FFixedSplitter write SetFixedSplitter default False;
-    /// <summary>상단 헤더 밴드 표시 여부.</summary>
+    /// <summary>Whether to show the top header band.</summary>
     property ShowHeader: Boolean read FShowHeader write SetShowHeader default True;
-    /// <summary>좌측 거터(들여쓰기 밴드) 표시 여부.</summary>
+    /// <summary>Whether to show the left gutter (indent band).</summary>
     property ShowGutter: Boolean read FShowGutter write SetShowGutter default True;
-    /// <summary>거터 오른쪽 가장자리의 세로 경계선 표시 여부. 기본 True.</summary>
+    /// <summary>Whether to show the vertical line at the right edge of the gutter. Default True.</summary>
     /// <remarks>
-    ///   주의: <b>중첩이 깊은 모델에서는 꺼야 한다.</b> 거터 폭이 <c>(깊이+1)×GutterWidth</c> 라
-    ///     이 선이 깊이마다 한 칸씩 밀려, 여러 단이 겹치면 <b>계단 모양 톱니</b>가 된다
-    ///     (예: 문서 → 하위 객체 → 값 3단).
-    ///   주의: <b>한 단짜리 모델에서는 그대로 두는 것이 낫다</b> — 이름 칸을 가르는 깔끔한
-    ///     세로 괘선 하나가 되어 값 칸과의 경계를 짚어 준다(LumiGenogram 이 그 모양이다).
-    ///   주의: <c>ShowGutter</c> 를 끄면 띠 자체가 사라져 <b>들여쓰기 단서까지</b> 없어진다.
-    ///     선만 지우고 싶을 때 쓰라고 가른 프로퍼티다.
+    ///   Warning: turn it off for deeply nested models. The gutter width is <c>(depth+1)×GutterWidth</c>, so
+    ///     the line shifts one step per depth, and with several levels it becomes a staircase of teeth
+    ///     (e.g. document → sub object → value, 3 levels).
+    ///   Warning: for a one-level model it is better left on — it becomes one neat vertical rule splitting the
+    ///     name cell and points out the boundary with the value cell (LumiGenogram has that shape).
+    ///   Warning: turning off <c>ShowGutter</c> removes the band itself and with it even the indentation cue.
+    ///     This property is split out for when you want to remove only the line.
     /// </remarks>
     property ShowGutterEdge: Boolean read FShowGutterEdge write SetShowGutterEdge default True;
-    /// <summary>행 구분선 표시 여부.</summary>
+    /// <summary>Whether to show row divider lines.</summary>
     property ShowGridLines: Boolean read FShowGridLines write SetShowGridLines default True;
     /// <summary>
-    ///   True 면 마우스가 올라간 행의 이름/값 텍스트가 셀 폭보다 길 때(잘려 그려질 때) 전체 텍스트를
-    ///   Hint 에 넣어 VCL 기본 힌트로 보여 줍니다. 커서가 있는 셀(스플리터 좌/우)에 따라 이름 또는
-    ///   값 텍스트가 선택됩니다. 잘리지 않았으면 Hint 를 비웁니다 — 따라서 이 옵션을 켜면 Hint 를
-    ///   소비자가 직접 지정한 값으로 유지할 수 없습니다(인스펙터가 덮어씁니다).
+    ///   If True, when the name/value text of the hovered row is wider than the cell (drawn truncated), puts the full
+    ///   text in Hint and shows it as the VCL default hint. The name or value text is chosen by the cell under the
+    ///   cursor (left/right of the splitter). If not truncated, Hint is emptied — so with this option on you cannot
+    ///   keep a Hint value you set yourself (the inspector overwrites it).
     /// </summary>
     property ShowItemHint: Boolean read FShowItemHint write SetShowItemHint default False;
     /// <summary>
-    ///   True 면 기본값과 다른 값을 굵게 그립니다(델파이 옵션의 "Bold non default values"). 기본 True.
+    ///   If True, values differing from the default are drawn bold (Delphi option "Bold non default values"). Default True.
     /// </summary>
     property BoldNonDefault: Boolean read FBoldNonDefault write SetBoldNonDefault default True;
     /// <summary>
-    ///   True 면 클라이언트 최상단에 Properties/Events 2분할 탭바를 표시하고, 가시 행을
-    ///   ActivePage 에 속한 항목(iikEvent ↔ Events, 그 외 ↔ Properties)으로 제한합니다.
+    ///   If True, shows a two-part Properties/Events tab bar at the top of the client area and limits visible rows to
+    ///   items belonging to ActivePage (iikEvent ↔ Events, others ↔ Properties).
     /// </summary>
     property ShowPages: Boolean read FShowPages write SetShowPages default False;
     /// <summary>
-    ///   하단에 <b>명령 줄</b>을 둘지. 기본 <c>False</c>.
+    ///   Whether to have a command line at the bottom. Default <c>False</c>.
     /// </summary>
     /// <remarks>
-    ///   델파이 IDE 오브젝트 인스펙터 아래쪽의 "Quick Edit… / Bind Visually…" 줄과 같은 자리다.
-    ///   주의: <b>opt-in 이다</b> — 켜면 그만큼 행 영역이 줄어들므로, 이미 쓰고 있는 화면의
-    ///   배치가 말없이 바뀌지 않게 기본을 꺼 둔다.
-    ///   주의: 내용은 <see cref="OnGetCommands"/> 로 <b>앱이 채운다</b>. 아무것도 채우지 않으면
-    ///   줄을 그리지 않는다(빈 띠만 남기지 않는다).
+    ///   The same place as the "Quick Edit… / Bind Visually…" line at the bottom of the Delphi IDE's Object Inspector.
+    ///   Warning: it is opt-in — turning it on shrinks the row area, so it is off by default so that the layout
+    ///   of screens already in use does not change silently.
+    ///   Warning: the content is filled by the app with <see cref="OnGetCommands"/>. If nothing is filled, the
+    ///   line is not drawn (no empty band is left).
     /// </remarks>
     property ShowCommandBar: Boolean read FShowCommandBar write SetShowCommandBar default False;
     /// <summary>
-    ///   True 면 클라이언트 최상단(탭바보다 위)에 필터 검색창을 표시합니다. 입력하면
-    ///   ApplyFilter 가 자동으로 호출됩니다.
+    ///   If True, shows a filter search box at the very top of the client area (above the tab bar). Typing calls
+    ///   ApplyFilter automatically.
     /// </summary>
     property ShowSearch: Boolean read FShowSearch write SetShowSearch default False;
     /// <summary>
-    ///   하단에 <b>상태 줄</b>을 둘지. 기본 <c>False</c>.
+    ///   Whether to have a status line at the bottom. Default <c>False</c>.
     /// </summary>
     /// <remarks>
-    ///   필터가 걸려 있으면 몇 개가 숨었는지, 아니면 "모두 표시"를 적는다(IDE 의 "All shown").
-    ///   주의: 검색으로 목록이 짧아졌을 때 <b>왜 짧아졌는지</b>를 알려 주는 자리다 — 이것이 없으면
-    ///   사용자는 프로퍼티가 사라졌다고 읽는다.
-    ///   문구를 갈아 끼우려면 <see cref="OnGetStatusText"/>.
+    ///   When a filter is active it says how many are hidden, otherwise "all shown" (the IDE's "All shown").
+    ///   Warning: the place that tells why the list got shorter when searching — without it the user reads it
+    ///   as properties having disappeared.
+    ///   To replace the text use <see cref="OnGetStatusText"/>.
     /// </remarks>
     property ShowStatusBar: Boolean read FShowStatusBar write SetShowStatusBar default False;
-    /// <summary>True 면 등록된 카테고리로 묶어 표시합니다(RTTI 소스에 전달).</summary>
+    /// <summary>If True, groups by registered categories (passed to the RTTI source).</summary>
     property SortByCategory: Boolean read FSortByCategory write SetSortByCategory default False;
-    /// <summary>헤더의 이름 열 제목. 비우면(기본) 언어의 기본 문구.</summary>
+    /// <summary>Title of the header name column. If empty (default), the language's default text.</summary>
     /// <remarks>
-    ///   주의: 기본 문구는 읽을 때 정한다 — 생성자가 채우면 디자이너가 그 화면 문구를 <c>.dfm</c> 에 싣는다.
+    ///   Warning: the default text is decided when read — if the constructor filled it, the designer would put that
+    ///   screen text into the form file.
     /// </remarks>
     property HeaderPropText: string read GetHeaderPropText write FHeaderPropText stored IsHeaderPropTextStored;
-    /// <summary>헤더의 값 열 제목. 비우면(기본) 언어의 기본 문구.</summary>
+    /// <summary>Title of the header value column. If empty (default), the language's default text.</summary>
     property HeaderValueText: string read GetHeaderValueText write FHeaderValueText stored IsHeaderValueTextStored;
-    /// <summary>순수 TObject 대상의 멤버 가시성 하한(RTTI 소스에 전달).</summary>
+    /// <summary>Lower bound of member visibility for plain TObject targets (passed to the RTTI source).</summary>
     property ObjectVisibility: TMemberVisibility read FObjectVisibility write SetObjectVisibility default mvPublic;
     /// <summary>
-    ///   True 면 마우스 버튼을 누른 행의 값이 외부 코드에 의해 바뀌었는지(표시 중인 텍스트와
-    ///   실제 값이 다른지) 확인해 다르면 그 행만 다시 그립니다. 타이머로 폴링하지 않으므로
-    ///   비용은 클릭당 값 읽기 한 번입니다.
+    ///   If True, on a mouse press checks whether the pressed row's value was changed by external code (shown text
+    ///   differs from actual value) and if so redraws only that row. It does not poll with a timer, so the cost is one
+    ///   value read per click.
     /// </summary>
     property TrackChange: Boolean read FTrackChange write FTrackChange default False;
 
     /// <summary>
-    ///   항목이 트리에 추가되기 직전(소스가 노드를 만든 직후). False 를 반환하면 그 항목이
-    ///   트리에서 제거됩니다(자식이 있으면 함께 제거됩니다). 최상위 구축과 지연 확장 양쪽에서
-    ///   호출되며, 제거된 항목은 이후 어떤 경로에서도 접근할 수 없습니다.
+    ///   Just before an item is added to the tree (right after the source creates the node). Returning False removes
+    ///   the item from the tree (with its children). Called both in top-level building and lazy expansion, and a removed
+    ///   item cannot be reached by any path afterwards.
     /// </summary>
     property OnBeforeAddItem: TInspectorItemEvent read FOnBeforeAddItem write FOnBeforeAddItem;
-    /// <summary>항목이 접히기 직전. False 를 반환하면 취소됩니다.</summary>
+    /// <summary>Just before an item collapses. Returning False cancels.</summary>
     property OnCollapseItem: TInspectorItemEvent read FOnCollapseItem write FOnCollapseItem;
     /// <summary>
-    ///   Events 탭(ActivePage = ipEvents)에서 iikEvent 행을 더블클릭했을 때 발생합니다.
-    ///   AEventName 은 이벤트 프로퍼티 이름입니다(폼 디자이너 연동용).
+    ///   Fires when an iikEvent row is double-clicked on the Events tab (ActivePage = ipEvents).
+    ///   AEventName is the event property name (for form designer integration).
     /// </summary>
     property OnEventDblClick: TInspectorEventDblClick read FOnEventDblClick write FOnEventDblClick;
-    /// <summary>항목이 펼쳐지기 직전. False 를 반환하면 취소됩니다.</summary>
+    /// <summary>Just before an item expands. Returning False cancels.</summary>
     property OnExpandItem: TInspectorItemEvent read FOnExpandItem write FOnExpandItem;
     /// <summary>
-    ///   항목의 에디터 클래스를 정한 직후 발생합니다. AClass 에는 레지스트리가 고른 기본 클래스가
-    ///   들어오며, 다른 클래스로 바꾸거나 nil 로 지워 해당 행을 편집 불가로 만들 수 있습니다.
-    ///   에디터는 항목당 한 번만 생성·캐시되므로 이 이벤트도 항목당 한 번만 발생합니다.
+    ///   Fires right after the editor class of an item is decided. AClass holds the default class chosen by the
+    ///   registry; change it to another class or clear it with nil to make that row non-editable.
+    ///   The editor is created and cached once per item, so this event also fires once per item.
     /// </summary>
     property OnGetEditorClass: TInspectorEditorClassEvent read FOnGetEditorClass write FOnGetEditorClass;
-    /// <summary>표시 이름을 치환합니다(빈 문자열이면 기본 Caption 사용).</summary>
+    /// <summary>Substitutes the display name (an empty string uses the default Caption).</summary>
     property OnGetItemCaption: TInspectorCaptionEvent read FOnGetItemCaption write FOnGetItemCaption;
-    /// <summary>True 를 반환하면 이름 칸의 모서리에 작은 표시를 그립니다. 그리는 중에 불리므로 가벼워야 합니다.</summary>
+    /// <summary>Return True to draw a small mark at the corner of the name cell. Called while painting, so it must be light.</summary>
     property OnGetItemMarked: TInspectorItemEvent read FOnGetItemMarked write FOnGetItemMarked;
-    /// <summary>True 를 반환하면 해당 항목을 읽기전용으로 취급합니다.</summary>
+    /// <summary>Return True to treat the item as read-only.</summary>
     property OnGetItemReadOnly: TInspectorItemEvent read FOnGetItemReadOnly write FOnGetItemReadOnly;
-    /// <summary>헤더 밴드에서 마우스 버튼이 눌렸을 때.</summary>
+    /// <summary>When a mouse button is pressed on the header band.</summary>
     property OnHeaderMouseDown: TInspectorHeaderMouseEvent read FOnHeaderMouseDown write FOnHeaderMouseDown;
     /// <summary>
-    ///   값이 소스에 기록되기 직전에 발생합니다. False 를 반환하면 설정이 취소되며,
-    ///   AValue 를 var 로 변조해 다른 값을 기록하게 할 수 있습니다.
-    ///   인플레이스 편집·체크박스 토글·다이얼로그 등 모든 값 설정 경로에서 한 번씩만 발화합니다.
+    ///   Fires just before a value is written to the source. Returning False cancels the set, and AValue (var) can be
+    ///   altered so another value is written.
+    ///   Fires exactly once on every value-setting path: in-place editing, check box toggle, dialog and so on.
     /// </summary>
     property OnItemSetValue: TInspectorSetValueEvent read FOnItemSetValue write FOnItemSetValue;
     /// <summary>
-    ///   값이 <b>쓰인 뒤</b>(직접 입력·순환·대화상자 모두) 발생합니다. 폼 디자이너 같은 호스트가 설계가 바뀌었음을 알
-    ///   자리입니다 — <c>OnItemSetValue</c> 는 쓰기 전의 거부 훅이라 여기에 쓸 수 없습니다.
+    ///   Fires after a value is written (direct input, cycling, dialog). The place where a host such as a form
+    ///   designer learns the design changed — <c>OnItemSetValue</c> is a refusal hook before writing and cannot be used
+    ///   for this.
     /// </summary>
     property OnValueChanged: TNotifyEvent read FOnValueChanged write FOnValueChanged;
-    /// <summary>하단 명령 줄의 항목을 눌렀을 때.</summary>
+    /// <summary>When an item on the bottom command line is pressed.</summary>
     property OnCommandClick: TInspectorCommandEvent read FOnCommandClick write FOnCommandClick;
     /// <summary>
-    ///   하단 명령 줄에 걸 항목을 채웁니다. 지금 고른 대상은 <c>Selected</c> 로 봅니다.
+    ///   Fills the items for the bottom command line. See the currently selected target with <c>Selected</c>.
     /// </summary>
-    /// <remarks>주의: 아무것도 채우지 않으면 줄을 그리지 않습니다 — 빈 띠만 남기지 않습니다.</remarks>
+    /// <remarks>Warning: if nothing is filled, the line is not drawn — no empty band is left.</remarks>
     property OnGetCommands: TInspectorGetCommandsEvent read FOnGetCommands write FOnGetCommands;
-    /// <summary>하단 상태 줄 문구를 갈아 끼웁니다. 비워 두면 컨트롤이 만든 문구를 씁니다.</summary>
+    /// <summary>Replaces the bottom status line text. If left empty, the text the control makes is used.</summary>
     property OnGetStatusText: TInspectorGetStatusEvent read FOnGetStatusText write FOnGetStatusText;
-    /// <summary>고른 속성이 바뀐 뒤 발생합니다. 바뀐 항목이 인자로 넘어옵니다.</summary>
+    /// <summary>Fires after the selected property changes. The changed item is passed as argument.</summary>
     property OnSelectItem: TInspectorItemEvent read FOnSelectItem write FOnSelectItem;
-    /// <summary>스플리터가 움직일 때. APos 를 보정할 수 있습니다.</summary>
+    /// <summary>When the splitter moves. APos can be adjusted.</summary>
     property OnSplitterPosChanged: TInspectorSplitterEvent read FOnSplitterPosChanged write FOnSplitterPosChanged;
   end;
 
-  /// <summary>디자이너에 노출되는 오브젝트 인스펙터.</summary>
+  /// <summary>The Object Inspector exposed to the designer.</summary>
   [ComponentPlatforms(pfidWindows)]
   TObjectInspector = class(TCustomObjectInspector)
   published

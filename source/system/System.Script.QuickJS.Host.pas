@@ -1,19 +1,19 @@
 ﻿unit System.Script.QuickJS.Host;
 
 /// <summary>
-///   호스트(Delphi 앱) 통합 API 를 JS 전역 <c>host</c> 객체로 설치한다.
+///   Installs the host (Delphi app) integration API as the JS global object <c>host</c>.
 /// </summary>
 /// <remarks>
-///   lumiquickjs.dll(C)은 변경하지 않는다. 순수 RTL/Winapi/System.Log 만 사용하여
-///   VCL 의존 없이 동작한다(FBScript 패키지는 rtl + FBCore 만 require).
-///   제공:
+///   Does not change lumiquickjs.dll (C). Works without VCL dependency using only pure RTL/Winapi/System.Log (the
+///   FBScript package requires only rtl + FBCore).
+///   Provides:
 ///   <code>
-///     host.log.info('msg'); host.log.error('err');  // System.Log TLog.Instance 로 기록
+///     host.log.info('msg'); host.log.error('err');  // recorded with System.Log TLog.Instance
 ///     host.clipboard.writeText('x'); host.clipboard.readText();
 ///     host.store.set('k','v'); host.store.get('k'); host.store.has('k'); host.store.delete('k');
 ///     host.alert('message'); const yes = host.confirm('ok?');
 ///   </code>
-///   host.store 는 프로세스 수명 동안 유지되는 메모리 KV(영속 아님).
+///   host.store is an in-memory KV kept for the process lifetime (not persistent).
 /// </remarks>
 
 interface
@@ -24,9 +24,9 @@ uses
 {$ENDREGION}
 
 /// <summary>
-///   지정 컨텍스트에 전역 <c>host</c> 객체를 설치한다.
+///   Installs the global <c>host</c> object into the given context.
 /// </summary>
-/// <param name="ACtx">대상 QuickJS 컨텍스트</param>
+/// <param name="ACtx">Target QuickJS context</param>
 procedure InstallHost(ACtx: PJSContext);
 
 implementation

@@ -1,8 +1,8 @@
 ﻿/// <summary>
-///   BLOB Phase 2 — 공통 Lazy 로드 헬퍼.
-///   각 dialect 의 Query/Connection 이 단일 테이블 SELECT 를 감지하고
-///   row 식별자 컬럼 (rowid / ctid / ROWID / %physloc%) 을 자동 부가하기 위한
-///   공통 보수적 정규식 + SQL 재작성.
+///   BLOB Phase 2 — common lazy load helper.
+///   A common conservative regular expression + SQL rewrite with which each dialect's Query/Connection detects a
+///   single-table SELECT and automatically appends the row identifier column (rowid / ctid / ROWID /
+///   %physloc%).
 /// </summary>
 unit Data.Sql.BlobLazy;
 
@@ -14,66 +14,77 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>따옴표 없이 쓴 이름을 서버가 어떤 글자로 기억하는지.</summary>
+  /// <summary>In what letters the server remembers a name written without quotes.</summary>
   TNameCase = (ncKept, ncLower, ncUpper);
 
 const
   /// <summary>
-  ///   BLOB 즉시 캐싱 임계값. 초과 시 Connection.ReadBlobChunk 로 Lazy 조회.
-  ///   모든 dialect 공통.
+  ///   Threshold for caching BLOBs immediately. Above it, they are read lazily with Connection.ReadBlobChunk.
+  ///   Common to all dialects.
   /// </summary>
   BLOB_EAGER_LIMIT = 5 * 1024 * 1024;
 
 /// <summary>
-///   이 스레드가 지금부터 읽는 결과는 크기와 상관없이 BLOB 바이트를 모두 담습니다(데이터셋이 쓴다 — 필드 값은 온전해야 한다).
-///   <see cref="EndFullBlobs"/> 와 짝을 맞추며, 겹쳐 부를 수 있습니다.
+///   Results this thread reads from now on hold all BLOB bytes regardless of size (used by datasets — field values
+///   must be complete).
+///   Pair it with <see cref="EndFullBlobs"/>; calls may be nested.
 /// </summary>
 procedure BeginFullBlobs;
-/// <summary><see cref="BeginFullBlobs"/> 를 끝냅니다.</summary>
+/// <summary>Ends <see cref="BeginFullBlobs"/>.</summary>
 procedure EndFullBlobs;
-/// <summary>이 크기의 BLOB 을 결과에 바로 담을지: 임계값 이하이거나 BeginFullBlobs 안이면 True.</summary>
+/// <summary>Whether to hold a BLOB of this size directly in the result: True if at or below the threshold, or
+/// inside BeginFullBlobs.</summary>
 function KeepsBlobBytes(ASize: Int64): Boolean; overload;
 /// <summary>
-///   한 번에 다 읽는 결과의 BLOB 을 담을지. 행을 다시 찾을 키가 없으면(JOIN, GROUP BY, 뷰 등) 나중에 읽을 길이 없으므로
-///   크기와 상관없이 담습니다.
+///   Whether to hold a BLOB in a result that is read all at once. If there is no key to find the row again (JOIN,
+///   GROUP BY, view etc.), there is no way to read it later, so it is held regardless of size.
 /// </summary>
 function KeepsBlobBytes(ASize: Int64; const ARowKey: string): Boolean; overload;
 
 /// <summary>
-///   행 식별 열을 덧붙여도 결과가 달라지지 않는 SELECT 인지 — 아래 꼴만 True 이고, 모르는 것이 하나라도 있으면 False 입니다.
+///   Whether it is a SELECT whose result does not change when a row identifier column is appended — True only for
+///   the forms below, False if there is anything unknown.
 /// </summary>
 /// <remarks>
-///   <c>SELECT [ALL] [TOP n] 열, … FROM 표 [[AS] 별칭] [WHERE …] [ORDER BY …] [LIMIT·OFFSET·FETCH …] [;]</c>
+///   <c>SELECT [ALL] [TOP n] column, … FROM table [[AS] alias] [WHERE …] [ORDER BY …] [LIMIT·OFFSET·FETCH …]
+///   [;]</c>
 ///   <list type="bullet">
-///     <item>선택 목록에는 괄호(함수·집계·하위 질의)와 @변수가 없어야 하고, 표는 스키마 없는 이름 하나여야 합니다.</item>
-///     <item>DISTINCT·UNIQUE·INTO·JOIN·GROUP BY·HAVING·UNION·FOR(JSON, XML, BROWSE, UPDATE)·OPTION·WITH·CTE 와
-///       뒤따르는 다른 문장은 모두 False 입니다.</item>
-///     <item>서버마다 다르게 읽는 글자(역슬래시, <c>#</c>, 빈칸 없는 <c>--</c>, <c>$$</c>)가 있어도 False 입니다.</item>
+///     <item>The select list must have no parentheses (functions, aggregates, subqueries) or @variables, and the
+///       table must be a single name without a schema.</item>
+///     <item>DISTINCT, UNIQUE, INTO, JOIN, GROUP BY, HAVING, UNION, FOR (JSON, XML, BROWSE, UPDATE), OPTION, WITH,
+///       CTE and any following statement are all False.</item>
+///     <item>Also False if there are characters servers read differently (backslash, <c>#</c>, <c>--</c> without a
+///       space, <c>$$</c>).</item>
 ///   </list>
 /// </remarks>
 function IsSingleTableSelect(const ASQL: string; out ATableName: string): Boolean;
 
 /// <summary>
-///   선택 목록의 끝(FROM 앞)에 컬럼 표현식을 별칭과 함께 덧붙인다 — 위치 참조(ORDER BY 2)를 밀지 않게.
-///   <see cref="IsSingleTableSelect"/> 가 False 인 문장은 그대로 돌려줍니다.
+///   Appends a column expression with an alias at the end of the select list (before FROM) — so that positional
+///   references (ORDER BY 2) are not shifted.
+///   A statement for which <see cref="IsSingleTableSelect"/> is False is returned as is.
 /// </summary>
 /// <param name="ASQL">
-///   원본 SQL
+///   Original SQL
 /// </param>
 /// <param name="AColumnExpr">
-///   삽입할 컬럼 표현식 (예: 'rowid', 'ctid', 'ROWID', '%%physloc%%')
+///   Column expression to insert (e.g. 'rowid', 'ctid', 'ROWID', '%%physloc%%')
 /// </param>
 /// <param name="AAlias">
-///   결과 컬럼 별칭 (보통 ROWID_HIDDEN_COL)
+///   Result column alias (usually ROWID_HIDDEN_COL)
 /// </param>
 function InjectColumnAfterSelect(const ASQL, AColumnExpr, AAlias: string): string;
 
-/// <summary>결과의 열마다 표의 어느 열인지. 별칭을 붙인 열은 표의 이름을, 식은 빈 문자열을 줍니다.</summary>
-/// <param name="ASQL">식별 열을 덧붙이기 전의 문장. <see cref="IsSingleTableSelect"/> 가 True 여야 합니다.</param>
-/// <param name="AColumns">결과의 열. 덧붙인 식별 열을 포함합니다.</param>
-/// <param name="AHidden">덧붙인 식별 열의 자리. 마지막 열이 아니면(없으면) 모두 빈 문자열입니다.</param>
-/// <param name="ACase">별칭을 붙인 열의 이름을 따옴표 없이 썼을 때 이 서버에서의 글자.</param>
-/// <remarks>주의: 빈 문자열인 열은 나중에 다시 읽을 수 없다. 행의 키를 주지 말고 바이트를 결과에 담는다.</remarks>
+/// <summary>Which table column each result column is. An aliased column gives the table's name, an expression an
+/// empty string.</summary>
+/// <param name="ASQL">The statement before the identifier column is appended.
+/// <see cref="IsSingleTableSelect"/> must be True.</param>
+/// <param name="AColumns">Result columns, including the appended identifier column.</param>
+/// <param name="AHidden">Position of the appended identifier column. If it is not the last column (absent), all
+/// are empty strings.</param>
+/// <param name="ACase">The letters on this server when an aliased column's name is written without quotes.</param>
+/// <remarks>Warning: a column with an empty string cannot be read again later. Do not give it a row key; hold the
+/// bytes in the result.</remarks>
 function SourceColumns(const ASQL: string; const AColumns: TArray<TResultColumn>; AHidden: Integer; ACase: TNameCase): TArray<string>;
 
 implementation

@@ -1,13 +1,13 @@
 ﻿/// <summary>
-///   테마 지원 콤보박스. 목록에서 고르거나(기본) 직접 입력할 수 있습니다.
+///   Themed combo box. Choose from a list (default) or type directly.
 /// </summary>
 /// <remarks>
-///   TDropdownEdit 기반 — 내장 TListBox 를 드롭다운으로 호스팅합니다. 표시명과
-///   저장값을 따로 두고(<c>AddItem(Name, Value)</c>) 아이콘을 붙일 수 있으며,
-///   <c>Style</c> 로 직접 입력 여부를 정합니다. Alt+Down / F4 로도 목록이 열립니다.
+///   Based on TDropdownEdit: it hosts a built-in TListBox as the drop-down. The display name and the stored value
+///   can be kept separately (<c>AddItem(Name, Value)</c>) and icons can be attached, and <c>Style</c> decides
+///   whether direct input is allowed. Alt+Down / F4 open the list too.
 ///
-///   주의: 목록 전용과 입력 가능은 클래스가 아니라 <c>Style</c> 프로퍼티로 가른다 —
-///   둘의 차이는 <b>입력을 받느냐</b>뿐이다.
+///   Warning: list-only and editable are told apart by the <c>Style</c> property, not by class: the only difference
+///   is whether input is accepted.
 /// </remarks>
 unit Vcl.ComboBox;
 
@@ -27,110 +27,115 @@ uses
   Vcl.ButtonEdit,
   Vcl.Direct2D,
   Vcl.ImgList,
-  Vcl.ItemMessages,   { Win32 콤보의 메시지(CB_GETCURSEL …) }
+  Vcl.ItemMessages,   { Messages of the Win32 combo (CB_GETCURSEL …) }
   Vcl.ItemSearch,
   Vcl.ItemsJson,
   Vcl.ListBox,
-  Vcl.Svg,          { TSvgIcon — 항목 아이콘 }
+  Vcl.Svg,          { TSvgIcon: item icons }
   Vcl.UIAProvider;
 {$ENDREGION}
 
 type
   /// <summary>
-  ///   목록을 채우는 이벤트(<see cref="TCustomComboBox.OnFillItems"/>) — <c>AItems</c> 를 그 자리에서 바꿀 수 있다.
+  ///   Event that fills the list (<see cref="TCustomComboBox.OnFillItems"/>): <c>AItems</c> can be changed there.
   /// </summary>
   TComboDropDownEvent = procedure(Sender: TObject; AItems: TStrings) of object;
 
-  /// <summary><see cref="TComboDropDownEvent"/> 와 같은 인자의 익명 메서드 — <see cref="MapEvent"/> 로 건다.</summary>
+  /// <summary>Anonymous method with the same arguments as <see cref="TComboDropDownEvent"/>: attach with
+/// <see cref="MapEvent"/>.</summary>
   TComboDropDownProc = reference to procedure(Sender: TObject; AItems: TStrings);
 
-  /// <summary>선택이 바뀌었을 때의 핸들러. <c>TNotifyEvent</c> 와 같은 인자를 받습니다.</summary>
+  /// <summary>Handler for when the selection changes. Receives the same argument as <c>TNotifyEvent</c>.</summary>
   TComboChangeEvent = TNotifyEvent;
 
-  /// <summary>항목 하나를 <b>직접 그릴</b> 때의 핸들러.</summary>
+  /// <summary>Handler for drawing one item directly.</summary>
   /// <remarks>
-  ///   드롭다운 목록과 닫힌 칸에 <b>같은</b> 핸들러가 쓰인다 — 색 견본이 목록에서만 보이고
-  ///   칸에서는 글자로 나오면 같은 컨트롤로 보이지 않는다. 닫힌 칸일 때는 <c>ASelected</c>·
-  ///   <c>AHover</c> 가 모두 False 로 온다.
+  ///   The same handler is used for the drop-down list and the closed field: if a color sample showed only in the
+  ///   list and as text in the field, they would not look like the same control. For the closed field
+  ///   <c>ASelected</c> and <c>AHover</c> both come as False.
   /// </remarks>
-  /// <param name="AD2D">그리기 캔버스. 이미 BeginDraw 된 세션이다.</param>
-  /// <param name="AIndex">항목 인덱스. 닫힌 칸에서는 현재 선택 인덱스다.</param>
-  /// <param name="ARect">그릴 영역(컨트롤 좌표).</param>
-  /// <param name="AHandled">True 로 두면 기본 렌더를 하지 않습니다.</param>
+  /// <param name="AD2D">Drawing canvas. A session where BeginDraw has already been called.</param>
+  /// <param name="AIndex">Item index. In the closed field it is the current selection index.</param>
+  /// <param name="ARect">Area to draw (control coordinates).</param>
+  /// <param name="AHandled">If set to True, the default rendering is not done.</param>
   TComboDrawItemEvent = procedure(ASender: TObject; AD2D: TD2DCanvas;
     AIndex: Integer; const ARect: TRect; ASelected, AHover: Boolean;
     var AHandled: Boolean) of object;
 
-  /// <summary>항목 하나를 한 덩어리로 본 것 — 표시명·저장값·아이콘.</summary>
+  /// <summary>One item seen as a unit: display name, stored value, icon.</summary>
   TComboItemInfo = record
-    /// <summary>화면에 보이는 이름.</summary>
+    /// <summary>Name shown on screen.</summary>
     Name: string;
-    /// <summary>이름 뒤에 숨은 저장값(코드 등). 지정하지 않았으면 이름과 같습니다.</summary>
+    /// <summary>Stored value hidden behind the name (a code and so on). The same as the name if not specified.
+/// </summary>
     Value: string;
-    /// <summary><see cref="TComboBox.Images"/> 의 아이콘 인덱스. -1 이면 아이콘 없음.</summary>
+    /// <summary>Icon index in <see cref="TComboBox.Images"/>. -1 means no icon.</summary>
     ImageIndex: Integer;
     /// <summary>
-    ///   전역 SVG 레지스트리의 아이콘 이름. <see cref="ImageIndex"/> 가 유효하면 그쪽이 우선합니다.
+    ///   Icon name in the global SVG registry. A valid <see cref="ImageIndex"/> takes priority.
     /// </summary>
     /// <remarks>
-    ///   주의: <c>Images</c> 를 따로 만들지 않고도 항목마다 아이콘을 붙일 수 있다 —
-    ///   VCL 시절 이런 목록은 <c>OnDrawItem</c> 으로 손수 그려야 했다.
+    ///   Warning: an icon can be attached to each item without making an <c>Images</c> list: in the VCL days such a
+    ///   list had to be drawn by hand with <c>OnDrawItem</c>.
     /// </remarks>
     IconName: string;
   end;
 
-  /// <summary>항목 하나(표시명·저장값·아이콘). <see cref="TComboItemInfo"/> 의 옛 이름.</summary>
+  /// <summary>One item (display name, stored value, icon). The former name of <see cref="TComboItemInfo"/>.
+/// </summary>
   TComboItem = TComboItemInfo;
 
-  { 전방 선언 — TComboStrings 가 이 타입을 파라미터로 받는다(선언 순서가 반대다). }
+  { Forward declaration: TComboStrings takes this type as a parameter (the declaration order is reversed). }
   TComboItemData = class;
 
   /// <summary>
-  ///   콤보의 항목 목록. <c>Objects[]</c> 에서 <b>자기 부가 정보만</b> 해제합니다.
+  ///   Item list of the combo. Frees only its own extra information from <c>Objects[]</c>.
   /// </summary>
   /// <remarks>
-  ///   주의: <c>OwnsObjects := True</c> 로 두면 앱이 <c>Items.AddObject(s, MyObj)</c> 로 넣은
-  ///   <b>남의 객체까지 해제</b>한다 — VCL <c>TComboBox</c> 에서 옮겨 온 코드가 거의 다
-  ///   그 관용구를 쓰므로, 목록을 비우는 순간 앱의 객체가 사라지고 한참 뒤 엉뚱한 자리에서
-  ///   접근 위반이 난다.
-  ///   <para>그래서 소유권을 끄고, 우리가 만든 것만 골라 해제한다. 앱이 넣은 객체는 앱이
-  ///   그대로 소유한다.</para>
+  ///   Warning: with <c>OwnsObjects := True</c>, objects that belong to others, put in with
+  ///   <c>Items.AddObject(s, MyObj)</c>, would be freed too. Nearly all code moved from the VCL <c>TComboBox</c> uses
+  ///   that idiom, so the moment the list is cleared the app's objects disappear, and an access violation occurs much
+  ///   later in an unrelated place.
+  ///   <para>So ownership is turned off and only what we made is picked out and freed. Objects put in by the app stay
+  ///   owned by the app.</para>
   ///
-  ///   주의: <b>골라내는 판별에 <c>is</c> 를 쓰면 안 된다</b>. <c>Objects[]</c> 에
-  ///   <b>객체가 아닌 값</b>을 싣는 것이 VCL 의 흔한 관용구다 — 오브젝트 인스펙터는 열거형
-  ///   서수를 <c>AddObject(name, TObject(I))</c> 로, 색상 편집기는 <c>TColor</c> 를 그대로
-  ///   싣는다. <c>is</c> 는 <c>nil</c> 만 걸러 내고 <b>1·2·3 같은 값을 그대로 역참조</b>해
-  ///   <c>Read of address 0000000000000003</c> 으로 죽는다(성별 콤보 = 값 4개, 마지막 서수 3).
-  ///   주의: 해제 경로만의 문제가 아니다 — 항목을 <b>읽는</b> <c>GetItem</c> 도 같은 판별을 쓴다.
-  ///   그래서 <c>OwnsObjects</c> 를 어떻게 두든 낫지 않는다. 판별은 <b>포인터 신원</b>으로 한다.
+  ///   Warning: do not use <c>is</c> to pick them out. Carrying non-object values in <c>Objects[]</c> is a common VCL
+  ///   idiom: the Object Inspector carries enumeration ordinals as <c>AddObject(name, TObject(I))</c>, and the color
+  ///   editor carries <c>TColor</c> as it is. <c>is</c> only filters out <c>nil</c> and dereferences values such as
+  ///   1, 2, 3 as they are, dying with <c>Read of address 0000000000000003</c> (a gender combo = 4 values, last
+  ///   ordinal 3).
+  ///   Warning: this is not only a problem of the freeing path: <c>GetItem</c>, which reads an item, uses the same
+  ///   test. So it is no better however <c>OwnsObjects</c> is set. The test is made by pointer identity.
   ///
-  ///   주의: 부가 정보를 <c>Objects[]</c> <b>밖으로 빼지 않는</b> 이유: <c>TStringList.QuickSort</c> 는
-  ///   비가상 <c>ExchangeItems</c> 를 부르므로 <c>Exchange</c> 를 재정의해도 병렬 배열이
-  ///   조용히 어긋난다. <c>Objects[]</c> 는 문자열과 함께 옮겨진다.
+  ///   Warning: why the extra information is not taken out of <c>Objects[]</c>: <c>TStringList.QuickSort</c> calls
+  ///   the non-virtual <c>ExchangeItems</c>, so even if <c>Exchange</c> is overridden a parallel array silently goes
+  ///   out of step. <c>Objects[]</c> moves together with the strings.
   ///
-  ///   <para><c>TObjectJson</c> 은 이 목록을 문자열 배열로 적되, 이름과 다른 값이나 아이콘이 있으면
-  ///   <c>[{"Caption":"가","Value":"1"}]</c> 로 적는다. 읽을 때는 두 모양을 모두 받는다.</para>
+  ///   <para><c>TObjectJson</c> writes this list as a string array, but as
+  ///   <c>[{"Caption":"가","Value":"1"}]</c> when there is a value different from the name or an icon. Both shapes
+  ///   are accepted when reading.</para>
   /// </remarks>
   TComboPickedDeleted = procedure(const AText: string) of object;
 
   TComboStrings = class(TStringList, IJsonLines)
   private
     /// <summary>
-    ///   이 목록이 만들어 소유한 부가 정보의 <b>주소값</b>. 판별의 유일한 근거다.
+    ///   Address values of the extra information this list created and owns. The only basis for the test.
     /// </summary>
     /// <remarks>
-    ///   주의: 키가 <c>TObject</c> 가 아니라 <c>NativeUInt</c> 인 것이 핵심이다.
-    ///   <c>TDictionary</c> 의 <b>객체 키</b> 기본 비교자는 키의 가상 <c>GetHashCode</c> 를
-    ///   호출한다(<c>System.Generics.Defaults.GetHashCode_Class</c>) — 즉 포인터를 역참조한다.
-    ///   객체 키면 <c>is</c> 를 안 써도 딕셔너리에서 똑같이 죽는다. 정수 키는 비트만
-    ///   해싱하므로 무엇이 들어와도 역참조하지 않는다.
+    ///   Warning: the key point is that the key is <c>NativeUInt</c>, not <c>TObject</c>.
+    ///   The default comparer of <c>TDictionary</c> for object keys calls the key's virtual <c>GetHashCode</c>
+    ///   (<c>System.Generics.Defaults.GetHashCode_Class</c>), which dereferences the pointer. With object keys the
+    ///   dictionary would die the same way even without <c>is</c>. An integer key hashes only the bits, so whatever
+    ///   comes in is not dereferenced.
     /// </remarks>
     FOwnData: TDictionary<NativeUInt, Boolean>;
-    { 고른 항목의 번호. 선택을 글자로만 기억하면 이름이 같은 항목(동명이인, 값은 다름) 가운데 늘 첫째가 답이 된다.
-      -1 이거나 그 항목의 글자가 지금 글자와 다르면(사용자가 직접 쳤다) 글자로 찾는다.
-      여기에 두는 까닭: 항목을 끼우고 지우고 옮기는 일이 모두 이 목록을 지난다. }
+    { Number of the chosen item. If the selection were remembered only as text, among items with the same name (same
+      name, different values) the first would always be the answer. If it is -1 or the text of that item differs from
+      the current text (the user typed it), it is looked up by text.
+      Why it is kept here: inserting, deleting and moving items all pass through this list. }
     FPicked: Integer;
-    { 고른 항목이 지워졌다. 인자는 그 항목의 글 }
+    { The chosen item was deleted. The argument is the text of that item }
     FOnPickedDeleted: TComboPickedDeleted;
     FPlaceSorted: Boolean;
     { IJsonLines, without reference counting: the combo box owns the list }
@@ -141,156 +146,162 @@ type
     function CreateJsonLines: TCollection;
     procedure AssignJsonLines(ALines: TCollection);
   protected
-    /// <summary>이 인덱스의 부가 정보만 해제한다(남의 객체는 건드리지 않는다).</summary>
+    /// <summary>Frees only the extra information of this index (others' objects are not touched).</summary>
     procedure FreeOwnData(AIndex: Integer);
     procedure InsertItem(AIndex: Integer; const AName: string; AObject: TObject); override;
   public
     constructor Create;
     destructor Destroy; override;
 
-    /// <summary>항목을 추가한다. 콤보의 <c>Sorted</c> 가 켜져 있으면 끝이 아니라 <b>제 순서 자리</b>에 넣는다.</summary>
-    /// <returns>실제로 들어간 인덱스.</returns>
+    /// <summary>Adds an item. If the combo's <c>Sorted</c> is on, it is put at its sorted place, not at the end.
+/// </summary>
+    /// <returns>The index where it actually went.</returns>
     function  AddObject(const AName: string; AObject: TObject): Integer; override;
-    /// <summary><see cref="AddObject"/> 와 같되 딸린 객체가 없다.</summary>
+    /// <summary>Like <see cref="AddObject"/> but with no attached object.</summary>
     function  Add(const AName: string): Integer; override;
-    /// <summary>이 목록이 소유할 부가 정보와 함께 항목을 추가한다.</summary>
-    /// <param name="AName">표시 문자열.</param>
-    /// <param name="AData">이 목록이 소유할 부가 정보. <c>nil</c> 이면 소유 등록을 하지 않는다.</param>
-    /// <returns>추가된 인덱스.</returns>
+    /// <summary>Adds an item with extra information this list will own.</summary>
+    /// <param name="AName">Display string.</param>
+    /// <param name="AData">Extra information this list will own. If <c>nil</c>, no ownership is registered.</param>
+    /// <returns>Index of the added item.</returns>
     function  AddOwnData(const AName: string; AData: TComboItemData): Integer;
-    /// <summary>모든 항목을 지웁니다. 앱이 <c>Objects[]</c> 에 넣은 객체는 <b>해제하지 않습니다</b>.</summary>
+    /// <summary>Deletes all items. Objects the app put in <c>Objects[]</c> are not freed.</summary>
     procedure Clear; override;
-    /// <summary>항목 하나를 지웁니다. 앱이 넣은 객체는 <b>해제하지 않습니다</b>.</summary>
+    /// <summary>Deletes one item. Objects the app put in are not freed.</summary>
     procedure Delete(AIndex: Integer); override;
     procedure Exchange(AFirst, ASecond: Integer); override;
-    /// <summary>항목을 옮긴다 — 딸린 부가 정보(값·아이콘)도 함께 간다.</summary>
+    /// <summary>Moves an item; its attached extra information (value, icon) goes with it.</summary>
     procedure Move(AFrom, ATo: Integer); override;
     procedure CustomSort(ACompare: TStringListSortCompare; ASortingAlgorithm: PSortingAlgorithm); override;
-    /// <summary>그 슬롯에 실린 것이 <b>이 목록이 만든</b> 부가 정보인가.</summary>
-    /// <param name="AObject"><c>Objects[]</c> 에서 읽은 값. <b>객체가 아닐 수 있다.</b></param>
-    /// <returns>이 목록이 소유한 부가 정보이면 True.</returns>
+    /// <summary>Whether what is in that slot is extra information created by this list.</summary>
+    /// <param name="AObject">Value read from <c>Objects[]</c>. It may not be an object.</param>
+    /// <returns>True if it is extra information owned by this list.</returns>
     /// <remarks>
-    ///   주의: <c>is</c> 를 쓰지 않는다 — 포인터 값으로만 조회하므로 서수·색상값이 들어와도 안전하다.
+    ///   Warning: <c>is</c> is not used: it looks up only by pointer value, so ordinals and color values coming in are
+    ///   safe.
     /// </remarks>
     function  IsOwnData(AObject: TObject): Boolean;
   end;
 
-  /// <summary>항목의 부가 정보(값·아이콘). <c>Items.Objects[]</c> 에 실린다.</summary>
+  /// <summary>Extra information of an item (value, icon). Carried in <c>Items.Objects[]</c>.</summary>
   /// <remarks>
-  ///   주의: 부가 정보를 <b>별도 배열</b>로 두지 않고 문자열에 붙여 둔 이유: TStringList 는
-  ///   정렬·삽입·삭제 때 Objects 를 문자열과 <b>함께</b> 옮긴다. 따로 두면 Sort 한 번에
-  ///   값과 이름이 어긋나고, 그 어긋남은 한참 뒤에야 드러난다.
-  ///   그래서 <c>Items.Objects[]</c> 는 이 컨트롤이 쓰는 자리다 — 앱이 다른 객체를 넣으면
-  ///   부가 정보가 사라진다.
+  ///   Warning: why the extra information is attached to the strings instead of a separate array: TStringList moves
+  ///   Objects together with the strings on sort, insert and delete. Kept apart, one Sort puts values and names out
+  ///   of step, and that shows only much later.
+  ///   So <c>Items.Objects[]</c> is a place this control uses: if the app puts another object there, the extra
+  ///   information disappears.
   /// </remarks>
   TComboItemData = class
   public
     Value: string;
     ImageIndex: Integer;
     IconName: string;
-    /// <summary>고를 수 있는가(기본 <c>True</c>). <see cref="TComboBox.ItemEnabled"/> 참조.</summary>
+    /// <summary>Whether it can be chosen (default <c>True</c>). See <see cref="TComboBox.ItemEnabled"/>.</summary>
     Enabled: Boolean;
-    /// <summary>CB_SETITEMDATA 의 값. 이 항목의 <c>Objects[]</c> 는 콤보가 쓰므로 여기에 따로 둔다.</summary>
+    /// <summary>Value of CB_SETITEMDATA. The combo uses this item's <c>Objects[]</c>, so it is kept here
+/// separately.</summary>
     AppData: NativeInt;
     constructor Create(const AValue: string; AImageIndex: Integer;
       const AIconName: string = '');
   end;
 
-  /// <summary>콤보의 입력 방식.</summary>
+  /// <summary>Input mode of the combo.</summary>
   /// <remarks>
-  ///   주의: <b>편집 가능이 상위집합</b>이라 이 컨트롤(편집 계열)에 "고르기만" 모드를 얹는다.
-  ///   반대 방향 — 편집이 없는 컨트롤에 입력을 더하는 것 — 은 캐럿·선택·IME 를 처음부터
-  ///   다시 만드는 일이다.
+  ///   Warning: editable is a superset, so the "choose only" mode is put on this control (edit family).
+  ///   The reverse, adding input to a control without editing, would mean making caret, selection and IME again from
+  ///   scratch.
   /// </remarks>
   TComboStyle = (
-    /// <summary>직접 입력 + 목록 선택(기본). VCL <c>csDropDown</c> 에 대응.</summary>
+    /// <summary>Direct input + list selection (default). Corresponds to VCL <c>csDropDown</c>.</summary>
     cbsDropDown,
-    /// <summary>목록에서 고르기만 한다. VCL <c>csDropDownList</c> 에 대응.</summary>
+    /// <summary>Only choose from the list. Corresponds to VCL <c>csDropDownList</c>.</summary>
     cbsDropDownList,
     /// <summary>
-    ///   목록에서 고르기만 하고 항목은 앱이 그린다(<see cref="TCustomComboBox.DrawItem"/>). VCL <c>csOwnerDrawFixed</c>.
+    ///   Only choose from the list, and the app draws the items (<see cref="TCustomComboBox.DrawItem"/>). VCL
+    ///   <c>csOwnerDrawFixed</c>.
     /// </summary>
     cbsOwnerDrawFixed,
     /// <summary>
-    ///   <c>cbsOwnerDrawFixed</c> 와 같되 줄마다 높이를 묻는다(<see cref="TCustomComboBox.MeasureItem"/>).
+    ///   Like <c>cbsOwnerDrawFixed</c> but asks the height of each row (<see cref="TCustomComboBox.MeasureItem"/>).
     ///   VCL <c>csOwnerDrawVariable</c>.
     /// </summary>
     cbsOwnerDrawVariable
   );
 
-  /// <summary>델파이 <c>Vcl.StdCtrls.TComboBoxStyle</c> — <see cref="TComboStyle"/> 과 <b>같은 타입</b>이다.</summary>
+  /// <summary>Delphi <c>Vcl.StdCtrls.TComboBoxStyle</c>: the same type as <see cref="TComboStyle"/>.</summary>
   /// <remarks>
-  ///   옮겨 온 코드의 <c>Combo.Style := csDropDownList</c> 가 그대로 되도록 아래 이름들을 함께 둔다.
-  ///   주의: <c>csSimple</c> 은 <b>일부러 없다</b> — 늘 펼친 목록은 이 콤보에 없다.
+  ///   The names below are provided so that <c>Combo.Style := csDropDownList</c> of ported code works as it is.
+  ///   Warning: <c>csSimple</c> is deliberately absent: this combo has no always-open list.
   /// </remarks>
   TComboBoxStyle = TComboStyle;
 
 const
-  /// <summary>델파이 이름 — <c>cbsDropDown</c>.</summary>
+  /// <summary>Delphi name of <c>cbsDropDown</c>.</summary>
   csDropDown = cbsDropDown;
-  /// <summary>델파이 이름 — <c>cbsDropDownList</c>.</summary>
+  /// <summary>Delphi name of <c>cbsDropDownList</c>.</summary>
   csDropDownList = cbsDropDownList;
-  /// <summary>델파이 이름 — <c>cbsOwnerDrawFixed</c>.</summary>
+  /// <summary>Delphi name of <c>cbsOwnerDrawFixed</c>.</summary>
   csOwnerDrawFixed = cbsOwnerDrawFixed;
-  /// <summary>델파이 이름 — <c>cbsOwnerDrawVariable</c>.</summary>
+  /// <summary>Delphi name of <c>cbsOwnerDrawVariable</c>.</summary>
   csOwnerDrawVariable = cbsOwnerDrawVariable;
 
 type
 
   /// <summary>
-  ///   에디트+드롭다운 콤보 컨트롤.
-  ///   TDropdownEdit 를 기반으로 하며, 내장 TListBox 를 DropdownControl 로 호스팅합니다.
+  ///   Edit + drop-down combo control.
+  ///   Based on TDropdownEdit, hosting a built-in TListBox as the DropdownControl.
   /// </summary>
   TCustomComboBox = class(TDropdownEdit, IItemMessageTarget, IComboMessageTarget)
   private
     FAutoFilter: Boolean;
     FFindByValue: Boolean;
-    { cbsDropDownList 타입어헤드 — 누른 글자를 모아 두는 버퍼와 마지막 입력 시각.
-      일정 시간이 지나면 버퍼를 버려 다음 타이핑이 새 검색이 되게 한다. }
+    { cbsDropDownList type-ahead: buffer that collects typed characters and the time of the last input.
+      After a certain time the buffer is discarded so that the next typing starts a new search. }
     FTypeAhead: string;
-    { 펼친 목록의 줄 번호 → 원본 항목 번호. 자동 필터로 걸러진 목록에서는 둘이 다르다. }
+    { Row number of the open list → original item number. The two differ in a list filtered by the automatic filter. }
     FDropSource: TArray<Integer>;
     FTypeAheadTick: Cardinal;
-    { 다중 컬럼 드롭다운 — 컬럼별 폭(96DPI 논리 px)을 문자열로 담는다. 비어 있으면 한 칸. }
+    { Multi-column drop-down: holds the width of each column (96 DPI logical px) as strings. One column if empty. }
     FDropDownColumns: TStringList;
     FColumnSeparator: Char;
     FDropDownCount: Integer;
-    FDropDownItemHeight: Integer;   // 96DPI 논리 px, 0 = 목록의 기본
-    FFillingList: Boolean;    // OnDropDown·OnFillItems 가 도는 중이거나, 그것을 부르지 않고 펼친 목록만 다시 채우는 중
-    FFilterOnShow: Boolean;   // True 인 동안(타이핑 오픈)만 ShowDropdown 이 Text 로 필터
+    FDropDownItemHeight: Integer;   // 96 DPI logical px, 0 = the list's default
+    FFillingList: Boolean;    // While OnDropDown/OnFillItems is running, or while only the open list is refilled without calling them
+    FFilterOnShow: Boolean;   // Only while True (typing open) does ShowDropdown filter by Text
     FImagesLink: TImageListLink;
     FItems: TComboStrings;
     FListBox: TListBox;
     FStyle: TComboStyle;
 
     FOwnerDraw: Boolean;
-    { 열린 목록에서 화살표로 줄을 옮겼는가 — 그 줄은 사람이 고른 것이다 }
+    { Whether the row was moved with arrows in the open list: that row was chosen by a person }
     FLineMoved: Boolean;
-    { 고치기 전에 고른 항목 }
+    { Item chosen before editing }
     FBeforeIndex: Integer;
 
     FOnDrawItem: TDrawItemEvent;
     FOnMeasureItem: TMeasureItemEvent;
     FOnFillItems: TComboDropDownEvent;
 
-    /// <summary>내장 목록에서 고른 항목을 에디트에 적고 팝업을 닫는다.</summary>
+    /// <summary>Writes the item chosen in the built-in list into the edit and closes the popup.</summary>
     procedure ListSelect(ASender: TObject; AIndex: Integer);
     /// <summary>
-    ///   Enter, Tab 처럼 키로 목록을 마친다. 직접 치는 콤보에는 화살표로 고른 줄이나 친 글자와 똑같은 줄만 넣고, 아니면
-    ///   친 글자를 그대로 둔다.
+    ///   Finishes the list with a key such as Enter or Tab. In a combo you can type in, only a row chosen with the
+    ///   arrows or a row equal to the typed text is put in; otherwise the typed text is left as it is.
     /// </summary>
     procedure TakeListByKey;
-    /// <summary>고르기 전용에서 친 글자로 항목을 찾아간다. <paramref name="ADone"/> 이 False 면 입력기가 조합 중인 글자다.</summary>
+    /// <summary>Finds an item by the typed characters in choose-only mode. If <paramref name="ADone"/> is False the
+/// character is still being composed by the IME.</summary>
     procedure TypeAhead(const ATyped: string; ADone: Boolean);
-    /// <summary>그 항목의 이름(초성으로도)이나, <see cref="FindByValue"/> 면 저장값이 이렇게 시작하는가.</summary>
+    /// <summary>Whether the item's name (also by initial consonants), or the stored value with
+/// <see cref="FindByValue"/>, starts this way.</summary>
     function  ItemStartsWith(AIndex: Integer; const APrefix: string): Boolean;
-    /// <summary>직접 친 글자가 저장값인 항목. 없거나 하나가 아니면 -1.</summary>
+    /// <summary>Item whose stored value is the text typed directly. -1 if none or not exactly one.</summary>
     function  IndexOfTyped: Integer;
-    /// <summary>친 코드를 그 항목으로 바꾼다.</summary>
+    /// <summary>Replaces the typed code with its item.</summary>
     procedure TakeTypedCode;
-    /// <summary>내장 목록에서 ESC — 팝업을 닫고 포커스를 돌려준다.</summary>
+    /// <summary>ESC in the built-in list: closes the popup and returns focus.</summary>
     procedure ListCancel(ASender: TObject);
-    /// <summary>내장 목록의 그리기 요청을 <see cref="DrawComboItem"/> 으로 넘긴다.</summary>
+    /// <summary>Passes the drawing request of the built-in list to <see cref="DrawComboItem"/>.</summary>
     procedure ListDrawItem(ASender: TObject; AD2D: TD2DCanvas; AIndex: Integer;
       const ARect: TRect; ASelected, AHover: Boolean; var AHandled: Boolean);
     procedure SetOwnerDraw(AValue: Boolean);
@@ -300,9 +311,10 @@ type
     procedure SetSorted(AValue: Boolean);
     procedure SetDropDownColumns(AValue: TStringList);
     procedure PickedDeleted(const AText: string);
-    /// <summary>항목을 <see cref="DrawItem"/> 이 그리는 방식인가.</summary>
+    /// <summary>Whether items are drawn by <see cref="DrawItem"/>.</summary>
     function  OwnerDrawStyle: Boolean;
-    /// <summary>칸이나 목록의 한 줄을 GDI 로 그려(<see cref="DrawItem"/>) D2D 면에 얹는다.</summary>
+    /// <summary>Draws the field or one row of the list with GDI (<see cref="DrawItem"/>) and puts it on the D2D
+/// surface.</summary>
     procedure PaintOwnerItem(AD2D: TD2DCanvas; AIndex: Integer; const ARect: TRect; AState: TOwnerDrawState);
     procedure SetDropDownItemHeight(AValue: Integer);
     function  GetCount: Integer;
@@ -332,7 +344,8 @@ type
     procedure DropList(AOpen: Boolean);
     function  GetLinesShown: Integer;
     procedure SetLinesShown(AValue: Integer);
-    /// <summary>열린 목록의 고른 줄을 지금 항목에 맞춘다 — 두면 Enter 가 앞의 줄로 되돌린다.</summary>
+    /// <summary>Matches the chosen row of the open list to the current item: left as it was, Enter would revert to the
+/// earlier row.</summary>
     procedure ShowPickedLine;
     function  GetItemEnabled(AIndex: Integer): Boolean;
     procedure SetItemEnabled(AIndex: Integer; AValue: Boolean);
@@ -342,122 +355,138 @@ type
     function  GetSelectedValue: string;
     function  GetImages: TImageList;
     procedure SetImages(AValue: TImageList);
-    /// <summary>현재 Text 와 같은 항목의 인덱스. 없으면 -1.</summary>
+    /// <summary>Index of the item equal to the current Text. -1 if none.</summary>
     function  CurrentItemIndex: Integer;
-    /// <summary>목록에서 ADelta 만큼 떨어진 항목으로 옮긴다(고르기 전용 모드의 위/아래 키).</summary>
+    /// <summary>Moves to the item ADelta away in the list (up/down keys in choose-only mode).</summary>
     procedure StepItem(ADelta: Integer);
     /// <summary>
-    ///   FItems 로 FListBox 를 채우고(필터 적용) 팝업 높이를 계산합니다.
-    ///   팝업이 이미 열려 있으면 그 자리에서 높이까지 반영합니다.
+    ///   Fills FListBox from FItems (with the filter applied) and calculates the popup height.
+    ///   If the popup is already open, the height is applied at once.
     /// </summary>
-    /// <param name="AOpening">목록을 여는 길이다 — <see cref="DropDown"/> 을 부른다. 아니면 이벤트만 낸다.</param>
-    /// <returns>표시할 항목이 하나라도 있으면 True.</returns>
+    /// <param name="AOpening">The path that opens the list: <see cref="DropDown"/> is called. Otherwise only the
+    ///   event is raised.</param>
+    /// <returns>True if there is at least one item to show.</returns>
     function  PopulateList(AOpening: Boolean = False): Boolean;
     procedure SetSelectedValue(const AValue: string);
     procedure ReplaceItems(const AItems: TJsonListItems);
   protected
-    /// <summary>고르기 전용인가 — <c>cbsDropDown</c> 이 아닌 모든 방식.</summary>
+    /// <summary>Whether it is choose-only: every mode other than <c>cbsDropDown</c>.</summary>
     function  PicksOnly: Boolean;
   protected
     FOnPaintItem: TComboDrawItemEvent;
-    { ---- 델파이 TComboBox 의 이름들 — 옮긴 코드가 <c>property X;</c> 로 다시 공개한다 ---- }
-    /// <summary>목록 한 줄의 높이 — <see cref="DropDownItemHeight"/> 의 델파이 이름(96DPI 논리 px, 0 = 기본).</summary>
+    { ---- Names of the Delphi TComboBox: ported code re-publishes them with <c>property X;</c> ---- }
+    /// <summary>Height of one list row: the Delphi name of <see cref="DropDownItemHeight"/> (96 DPI logical px,
+/// 0 = default).</summary>
     property ItemHeight: Integer read FDropDownItemHeight write SetDropDownItemHeight stored False;
     /// <summary>
-    ///   줄의 높이를 정한다 — <c>Style</c> 이 <c>csOwnerDrawVariable</c> 일 때 목록을 펼칠 때마다 항목마다 난다.
-    ///   <c>Height</c> 에는 <c>ItemHeight</c>(정하지 않았으면 목록의 기본)가 들어온다.
+    ///   Decides the row height: occurs for every item each time the list opens when <c>Style</c> is
+    ///   <c>csOwnerDrawVariable</c>. <c>Height</c> comes in as <c>ItemHeight</c> (the list default if not set).
     /// </summary>
     property OnMeasureItem: TMeasureItemEvent read FOnMeasureItem write FOnMeasureItem;
     /// <summary>
-    ///   항목을 <c>Canvas</c> 에 직접 그린다 — <c>Style</c> 이 <c>csOwnerDrawFixed</c>·<c>csOwnerDrawVariable</c> 일 때
-    ///   펼친 목록의 줄마다, 그리고 닫힌 칸에. <see cref="DrawItem"/> 이 부른다.
-    ///   <see cref="OnPaintItem"/> 이 그 항목을 그렸으면(<c>AHandled</c>) 나지 않는다.
-    ///   <para>주의: 0.4 까지 이 이름은 <see cref="OnPaintItem"/> 이었고, 이것은 <c>OnOwnerDrawItem</c> 이었다.</para>
+    ///   Draws an item directly on <c>Canvas</c>: for every row of the open list and for the closed field when
+    ///   <c>Style</c> is <c>csOwnerDrawFixed</c> or <c>csOwnerDrawVariable</c>. Called by <see cref="DrawItem"/>.
+    ///   It does not occur if <see cref="OnPaintItem"/> drew that item (<c>AHandled</c>).
+    ///   <para>Warning: up to 0.4 this name was <see cref="OnPaintItem"/>, and this one was
+    ///   <c>OnOwnerDrawItem</c>.</para>
     /// </summary>
     property OnDrawItem: TDrawItemEvent read FOnDrawItem write FOnDrawItem;
-    /// <summary>펼친 목록과 닫힌 칸의 항목을 Direct2D 로 직접 그린다. <c>Style</c> 과 상관없이 난다.</summary>
+    /// <summary>Draws the items of the open list and closed field directly with Direct2D. It occurs regardless of
+/// <c>Style</c>.</summary>
     property OnPaintItem: TComboDrawItemEvent read FOnPaintItem write FOnPaintItem;
     { the messages no one took: a derived class's message method (CB_ADDSTRING ...) comes before the combo's answer,
       its inherited leads here }
     procedure DefaultHandler(var AMessage); override;
     procedure SetStyle(AValue: TComboStyle); virtual;
-    /// <summary>목록이 열리기 직전, 여는 한 번에 한 번 — 기본은 <see cref="OnDropDown"/> 과 <see cref="OnFillItems"/> 를 낸다.</summary>
+    /// <summary>Just before the list opens, once per opening: by default raises <see cref="OnDropDown"/> and
+/// <see cref="OnFillItems"/>.</summary>
     /// <remarks>
-    ///   여기서 <c>Items</c> 를 채우면 그것이 펼쳐진다. 열린 채로 타이핑해 목록을 다시 거를 때는 <c>OnFillItems</c> 만 난다.
+    ///   Filling <c>Items</c> here is what gets opened. When the list is filtered again by typing while open, only
+    ///   <c>OnFillItems</c> occurs.
     /// </remarks>
     procedure DropDown; virtual;
-    { 베이스가 여는 때는 목록이 이미 채워진 뒤다 — DropDown 이 먼저 냈다 }
+    { When the base opens it, the list is already filled: DropDown raised it first }
     procedure DoDropDown; override;
-    { 콤보의 OnSelect 는 델파이처럼 항목을 골랐을 때다 — 칸 안 글자의 선택이 바뀐 것은 알리지 않는다 }
+    { OnSelect of a combo is when an item is chosen, as in Delphi: a change of the text selection in the field is not
+  reported }
     procedure DoSelect; override;
-    /// <summary>펼칠 높이를 정한다 — 앞의 <see cref="DropDownCount"/> 줄이 보이는 높이. 목록을 채운 뒤에 불린다.</summary>
+    /// <summary>Decides the height to open: the height at which the first <see cref="DropDownCount"/> rows show. Called
+/// after filling the list.</summary>
     procedure AdjustDropDown; virtual;
     /// <summary>
-    ///   <c>csOwnerDrawFixed</c>·<c>csOwnerDrawVariable</c> 의 항목 하나를 <c>Canvas</c>(GDI)에 그린다 — 델파이와 같다.
-    ///   기본은 <see cref="OnDrawItem"/> 을 내고, 핸들러가 없으면 바탕을 칠하고 글자를 쓴다.
+    ///   Draws one item of <c>csOwnerDrawFixed</c>/<c>csOwnerDrawVariable</c> on <c>Canvas</c> (GDI), as in Delphi.
+    ///   By default raises <see cref="OnDrawItem"/>, and with no handler paints the background and writes the text.
     /// </summary>
-    /// <param name="ARect">그릴 자리. 96DPI 논리 px 이고 화면 배율은 캔버스가 곱한다 — 글자도 배율대로 또렷하다.</param>
+    /// <param name="ARect">Where to draw. 96 DPI logical px, and the canvas multiplies by the display scale, so text
+    ///   is sharp at any scale.</param>
     /// <param name="AState">
-    ///   펼친 목록에서 지금 줄은 <c>odSelected</c>·<c>odFocused</c>. 닫힌 칸은 늘 <c>odComboBoxEdit</c> 이고, 포커스가 있고
-    ///   목록이 닫혀 있으면 거기에 <c>odSelected</c>·<c>odFocused</c> 가 더해진다. 쓸 수 없으면 <c>odDisabled</c>.
+    ///   In the open list, the current row is <c>odSelected</c>/<c>odFocused</c>. The closed field is always
+    ///   <c>odComboBoxEdit</c>, and when it has focus and the list is closed <c>odSelected</c>/<c>odFocused</c> are
+    ///   added. <c>odDisabled</c> if it cannot be used.
     /// </param>
     /// <remarks>
-    ///   부르기 전에 캔버스의 글꼴과 붓을 콤보의 것으로, <c>odSelected</c> 면 <c>clHighlight</c>·<c>clHighlightText</c> 로
-    ///   맞춰 둔다. <c>odFocused</c> 면 그린 뒤에 포커스 점선을 겹친다. 고른 항목이 없는 칸은 바탕만 칠하고 부르지 않는다.
+    ///   Before the call, the canvas font and brush are set to the combo's, and to
+    ///   <c>clHighlight</c>/<c>clHighlightText</c> when <c>odSelected</c>. When <c>odFocused</c> a focus dotted line
+    ///   is laid over after drawing. A field with no chosen item only paints the background and does not call it.
     /// </remarks>
     procedure DrawItem(AIndex: Integer; ARect: TRect; AState: TOwnerDrawState); virtual;
-    /// <summary><c>csOwnerDrawVariable</c> 에서 항목 하나의 높이를 묻는다. 기본은 <see cref="OnMeasureItem"/> 을 낸다.</summary>
+    /// <summary>Asks the height of one item in <c>csOwnerDrawVariable</c>. By default raises
+/// <see cref="OnMeasureItem"/>.</summary>
     procedure MeasureItem(AIndex: Integer; var AHeight: Integer); virtual;
     /// <summary>
-    ///   드롭다운 목록에 항목이 추가될 때마다 호출됩니다(ShowDropdown 채우기 중).
-    ///   서브클래스가 항목별 표시(예: FontName)를 설정하도록 override 합니다. 기본은 no-op.
+    ///   Called every time an item is added to the drop-down list (during ShowDropdown filling).
+    ///   Subclasses override it to set per-item display (for example FontName). No-op by default.
     /// </summary>
-    /// <param name="AItem">방금 추가된 리스트 항목</param>
-    /// <param name="AIndex">원본 FItems 상의 인덱스</param>
+    /// <param name="AItem">List item just added</param>
+    /// <param name="AIndex">Index in the original FItems</param>
     procedure InitDropItem(AItem: TListItem; AIndex: Integer); virtual;
     /// <summary>
-    ///   항목 하나를 직접 그립니다. 기본 구현은 <see cref="OnDrawItem"/> 을 발화합니다.
+    ///   Draws one item directly. The default implementation raises <see cref="OnDrawItem"/>.
     /// </summary>
     /// <remarks>
-    ///   주의: 파생 클래스(색·선모양 콤보 등)는 <b>이것을</b> override 한다 — 이벤트를 가로채면
-    ///   앱이 쓸 자리를 빼앗는다. 그리고 나서 <c>inherited</c> 를 부르면 앱이 더 얹을 수 있다.
+    ///   Warning: descendant classes (color, line style combos and so on) override this one: intercepting the event
+    ///   would take away the place the app uses. Then calling <c>inherited</c> lets the app add more.
     /// </remarks>
     procedure DrawComboItem(AD2D: TD2DCanvas; AIndex: Integer; const ARect: TRect;
       ASelected, AHover: Boolean; var AHandled: Boolean); virtual;
     /// <summary>
-    ///   칸 안쪽 영역. 고른 항목에 아이콘이 있으면 그만큼 왼쪽을 비웁니다.
+    ///   Inner area of the field. If the chosen item has an icon, that much is left empty on the left.
     /// </summary>
     /// <remarks>
-    ///   주의: 텍스트 배치와 아이콘 그리기가 <b>같은 값</b>을 보게 하려고 여기서 한 번만 잡는다.
-    ///   따로 계산하면 밀도·DPI 를 바꿀 때 한쪽만 따라가 글자가 아이콘에 물린다.
+    ///   Warning: it is obtained once here so that text layout and icon drawing see the same value.
+    ///   Calculated separately, only one would follow when density or DPI changes and the text would collide with the
+    ///   icon.
     /// </remarks>
     function  GetEditContentRect: TRect; override;
     function  PaintsText: Boolean; override;
-    /// <summary>고른 항목의 아이콘. 없으면 nil.</summary>
+    /// <summary>Icon of the chosen item. nil if none.</summary>
     function  SelectedIcon: TSvgIcon;
-    /// <summary><see cref="Items"/> 를 <c>.dfm</c> 에 쓸지. 기본 True(비어 있으면 VCL 이 알아서 건너뛴다).</summary>
-    /// <returns>쓸 것이면 True.</returns>
+    /// <summary>Whether to write <see cref="Items"/> to the form file. True by default (the VCL skips it when
+/// empty).</summary>
+    /// <returns>True if it is to be written.</returns>
     /// <remarks>
-    ///   주의: 생성자가 목록을 채우는 파생(글꼴·선 모양·무늬 콤보)은 재정의한다 — 그 목록은 컴퓨터마다,
-    ///   언어마다 다른 값이라 <c>.dfm</c> 에 박히면 다른 곳에서 엉뚱한 목록으로 뜬다.
+    ///   Warning: descendants whose constructor fills the list (font, line style and pattern combos) override it:
+    ///   the list differs per computer and language, so fixed in the form file it would show the wrong list
+    ///   elsewhere.
     /// </remarks>
     function  IsItemsStored: Boolean; virtual;
-    /// <summary><see cref="ItemIndex"/> 를 <c>.dfm</c> 에 쓸지. 기본 True.</summary>
-    /// <returns>쓸 것이면 True.</returns>
-    /// <remarks>고른 값이 다른 프로퍼티(<c>BrushStyle</c>·<c>Kind</c>·<c>LineWidth</c>)로 저장되는 파생은 False 로 재정의한다.</remarks>
+    /// <summary>Whether to write <see cref="ItemIndex"/> to the form file. True by default.</summary>
+    /// <returns>True if it is to be written.</returns>
+    /// <remarks>Descendants whose chosen value is saved in another property (<c>BrushStyle</c>, <c>Kind</c>,
+    ///   <c>LineWidth</c>) override it to False.</remarks>
     function  IsItemIndexStored: Boolean; virtual;
-    /// <summary>닫힌 칸의 내용을 <see cref="DrawComboItem"/> 으로 그린다.</summary>
+    /// <summary>Draws the content of the closed field with <see cref="DrawComboItem"/>.</summary>
     procedure PaintOverlay(AD2D: TD2DCanvas); override;
     /// <summary>
-    ///   IME 조합 중에도 필터를 갱신합니다. 조합 글자는 <c>Text</c> 에 아직 없으므로
-    ///   이걸 하지 않으면 한글이 한 음절 확정될 때까지 목록이 따라오지 않습니다.
+    ///   Updates the filter during IME composition too. The composing characters are not yet in <c>Text</c>, so
+    ///   without this the list would not follow until a Hangul syllable is committed.
     /// </summary>
     procedure DoCompositionChange; override;
     procedure DoExit; override;
-    /// <summary>고르기 전용(<c>cbsDropDownList</c>)이면 편집을 막는다.</summary>
+    /// <summary>Blocks editing in choose-only mode (<c>cbsDropDownList</c>).</summary>
     /// <remarks>
-    ///   주의: <c>ReadOnly</c> 를 대신 켜지 않는다 — 그러면 앱이 설정한 <c>ReadOnly</c> 와
-    ///   스타일이 같은 필드를 두고 다투고, 스타일을 되돌릴 때 앱의 의도가 지워진다.
+    ///   Warning: <c>ReadOnly</c> is not turned on instead: then the <c>ReadOnly</c> the app set and the style would
+    ///   fight over the same field, and the app's intent would be erased when the style is changed back.
     /// </remarks>
     function  IsReadOnly: Boolean; override;
     procedure KeyDown(var Key: Word; Shift: TShiftState); override;
@@ -467,313 +496,335 @@ type
     { the list shown (its popup open) }
     function ListOpen: Boolean;
     /// <summary>
-    ///   <c>cbsDropDownList</c> 에서 글자를 누르면 그 글자로 시작하는 항목으로 건너뛴다
-    ///   (윈도우 콤보의 타입어헤드). 편집 가능한 스타일에서는 타이핑이 곧 입력이므로
-    ///   가로채지 않는다 — 그쪽은 <see cref="AutoFilter"/> 가 목록을 걸러 준다.
+    ///   Typing a character in <c>cbsDropDownList</c> jumps to the item starting with it (the type-ahead of Windows
+    ///   combos). In editable styles typing is input, so it is not intercepted: there <see cref="AutoFilter"/>
+    ///   filters the list.
     /// </summary>
     procedure KeyPress(var Key: Char); override;
     /// <summary>
-    ///   목록 전용(<c>cbsDropDownList</c>)이면 칸 전체를 반전합니다.
+    ///   In list-only mode (<c>cbsDropDownList</c>), inverts the whole field.
     /// </summary>
     /// <remarks>
-    ///   주의: 그 스타일에는 타이핑이 없으므로 선택은 '글자 일부를 골랐다'가 아니라
-    ///   '이 칸이 지금 대상이다'라는 뜻이다 — 글자 폭만 반전하면 편집 가능한 칸처럼
-    ///   보인다. 윈도우 기본 콤보도 칸 전체를 반전한다.
+    ///   Warning: that style has no typing, so the selection means "this field is now the target", not "part of the
+    ///   text is selected": inverting only the text width looks like an editable field. The default Windows combo
+    ///   inverts the whole field too.
     /// </remarks>
     function  SelectionFillsField: Boolean; override;
     function  ShowsSelectionBg: Boolean; override;
     /// <summary>
-    ///   휠로 항목을 옮깁니다(위로 굴리면 이전, 아래로 굴리면 다음).
+    ///   Moves items with the wheel (rolling up goes to the previous one, down to the next).
     /// </summary>
     /// <remarks>
-    ///   주의: <b>포커스가 있을 때만</b> 값을 바꿉니다. 포커스 없이도 받으면, 스크롤 상자를
-    ///   굴리다 위를 지나가는 것만으로 값이 조용히 바뀐다 — 폼에 콤보가 여럿일수록
-    ///   위험합니다. 윈도우 기본 콤보도 같은 규칙입니다.
-    ///   <para>목록이 열려 있으면 목록이 스크롤되도록 넘깁니다.</para>
+    ///   Warning: the value is changed only when it has focus. If it accepted without focus, merely passing over it
+    ///   while scrolling a scroll box would change the value silently, the more so with several combos on a form.
+    ///   The default Windows combo follows the same rule.
+    ///   <para>If the list is open, it is passed on so the list scrolls.</para>
     /// </remarks>
     function  DoMouseWheel(AShift: TShiftState; AWheelDelta: Integer;
       AMousePos: TPoint): Boolean; override;
     procedure MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     /// <summary>
-    ///   드롭다운에서 항목을 선택해 값이 확정되었을 때 호출됩니다(타이핑 중에는 호출되지 않음).
-    ///   서브클래스가 override 하여 확정된 선택을 통지합니다. 기본은 no-op.
+    ///   Called when an item is chosen in the drop-down and the value is committed (not called while typing).
+    ///   Subclasses override it to report the committed selection. No-op by default.
     /// </summary>
     procedure DoConfirm; virtual;
     /// <summary>
-    ///   <b>열린 목록에서</b> 줄을 골랐을 때(마우스로 누르거나 Enter) 호출됩니다 — 목록은 이미 닫혔고 값은 들어갔습니다.
-    ///   기본은 no-op.
+    ///   Called when a row is chosen in the open list (mouse press or Enter): the list is already closed and the
+    ///   value is in. No-op by default.
     /// </summary>
     /// <remarks>
-    ///   주의: <see cref="DoConfirm"/> 은 목록이 닫힌 채 방향키·글자로 값을 넘길 때도 불린다 — 「목록에서 골랐다」만
-    ///   가려야 하는 파생(고르면 편집을 끝내는 칸 편집기)은 이것을 쓴다.
+    ///   Warning: <see cref="DoConfirm"/> is also called when the value is passed with arrows or characters while the
+    ///   list is closed: a descendant that must tell only "chosen from the list" (a cell editor that ends editing on
+    ///   choosing) uses this one.
     /// </remarks>
     procedure DoListPicked; virtual;
-    /// <summary>내용이 바뀌면 목록 필터를 갱신한다.</summary>
+    /// <summary>Updates the list filter when the content changes.</summary>
     /// <remarks>
-    ///   주의: 생성자에서 <c>OnChange := DoEditChanged</c> 로 걸면 <b>앱의 이벤트를 빼앗아</b>
-    ///   앱이 <c>OnChange</c> 를 아예 쓸 수 없다. 가상 디스패처를 override 하는 것이 규칙이다.
+    ///   Warning: wiring <c>OnChange := DoEditChanged</c> in the constructor would take away the app's event so that
+    ///   the app could not use <c>OnChange</c> at all. The rule is to override the virtual dispatcher.
     /// </remarks>
     procedure DoChange; override;
-    { 델파이의 콤보처럼 코드가 바꾼 Text·ItemIndex 는 OnChange 를 내지 않는다 }
+    { As with Delphi's combo, Text or ItemIndex changed by code does not raise OnChange }
     procedure TextAssigned; override;
     procedure RememberBefore; override;
-    /// <summary>목록에서 고른 값 확정을 앱에 알린다.</summary>
+    /// <summary>Reports the commit of a value chosen from the list to the app.</summary>
     /// <remarks>
-    ///   주의: 필터를 <b>거치지 않는다</b>. 우리 DoChange 는 타이핑에 맞춰 목록을 다시 여는데,
-    ///   방금 닫은 팝업을 그 자리에서 또 열면 모달 프레임이 겹친다(한글 조합에서 멈추던
-    ///   것과 같은 함정). 그래서 베이스의 통지만 부른다.
+    ///   Warning: it does not go through the filter. Our DoChange reopens the list to follow typing, and opening the
+    ///   popup just closed again right there would stack modal frames (the same trap that froze during Hangul
+    ///   composition). So only the base notification is called.
     /// </remarks>
     procedure NotifyPicked;
-    { 사람이 항목을 골랐다: OnChange 다음에 OnSelect }
+    { A person chose an item: OnSelect after OnChange }
     procedure NotifyItemPicked;
-    /// <summary>WM_SETTEXT — 목록에서만 고르는 콤보는 이름이 같은 항목을 고른다.</summary>
+    /// <summary>WM_SETTEXT: a combo that only chooses from the list picks the item with the same name.</summary>
     procedure SetMessageText(const AValue: string); override;
-    /// <summary><see cref="LoadFromJson"/> 이 목록을 바꿀 때 칸의 글을 그대로 둘지. <c>AItemIndex</c> 는 바꾸기 전에 고른 항목이다.</summary>
-    /// <remarks>기본은 <c>cbsDropDown</c> 에 직접 친 글만 그대로 둔다. 글이 곧 값인 파생(<c>TDBComboEdit</c>)이 재정의한다.</remarks>
+    /// <summary>Whether to keep the field text when <see cref="LoadFromJson"/> changes the list. <c>AItemIndex</c> is
+/// the item chosen before the change.</summary>
+    /// <remarks>By default only text typed directly into a <c>cbsDropDown</c> is kept. A descendant whose text is the
+    ///   value (<c>TDBComboEdit</c>) overrides it.</remarks>
     function  KeepsTextOnReload(AItemIndex: Integer): Boolean; virtual;
-    /// <summary><see cref="LoadFromJson"/> 이 목록과 선택을 바꾼 뒤에 불립니다. 기본은 no-op.</summary>
+    /// <summary>Called after <see cref="LoadFromJson"/> changed the list and selection. No-op by default.</summary>
     procedure ItemsReloaded; virtual;
     procedure Notification(AComponent: TComponent; Operation: TOperation); override;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
-    /// <summary>표시명과 저장값이 다른 항목을 추가합니다.</summary>
-    /// <param name="AName">화면에 보일 이름.</param>
-    /// <param name="AValue">이름 뒤에 숨을 값(코드 등).</param>
-    /// <returns>추가된 항목의 인덱스.</returns>
+    /// <summary>Adds an item whose display name differs from its stored value.</summary>
+    /// <param name="AName">Name shown on screen.</param>
+    /// <param name="AValue">Value hidden behind the name (a code and so on).</param>
+    /// <returns>Index of the added item.</returns>
     function AddItem(const AName, AValue: string): Integer; overload;
-    /// <summary>아이콘까지 지정해 항목을 추가합니다.</summary>
-    /// <param name="AImageIndex"><see cref="Images"/> 의 인덱스. -1 이면 아이콘 없음.</param>
+    /// <summary>Adds an item with an icon too.</summary>
+    /// <param name="AImageIndex">Index in <see cref="Images"/>. -1 means no icon.</param>
     function AddItem(const AName, AValue: string; AImageIndex: Integer): Integer; overload;
-    /// <summary>이름·값·<b>레지스트리 아이콘 이름</b>으로 항목을 더합니다.</summary>
-    /// <param name="AName">화면에 보이는 이름.</param>
-    /// <param name="AValue">숨은 저장값. 빈 문자열을 주면 <c>SelectedValue</c> 도 빈 문자열입니다.</param>
-    /// <param name="AIconName">전역 SVG 레지스트리의 아이콘 이름.</param>
-    /// <returns>추가된 항목의 인덱스.</returns>
+    /// <summary>Adds an item by name, value and registry icon name.</summary>
+    /// <param name="AName">Name shown on screen.</param>
+    /// <param name="AValue">Hidden stored value. Given an empty string, <c>SelectedValue</c> is an empty string too.
+    ///   </param>
+    /// <param name="AIconName">Icon name in the global SVG registry.</param>
+    /// <returns>Index of the added item.</returns>
     /// <remarks>
-    ///   주의: <see cref="Images"/> 목록을 따로 만들지 않아도 된다 — 아이콘 한 개 때문에
-    ///   이미지 리스트를 붙이던 일이 사라진다.
+    ///   Warning: no <see cref="Images"/> list needs to be made separately: attaching an image list for a single icon
+    ///   is no longer necessary.
     /// </remarks>
     function AddItem(const AName, AValue, AIconName: string): Integer; overload;
-    /// <summary>항목 전체를 JSON 배열로 바꿉니다 — <c>["가","나"]</c> 나 <c>[{"name":"가","value":"1","icon":"star"}]</c>.</summary>
-    /// <param name="AJson">JSON 글.</param>
-    /// <param name="ANameKey">화면에 보일 이름의 키.</param>
-    /// <param name="AValueKey">저장값의 키. <c>value</c> 가 아닌 것을 주면 모든 항목에 있어야 합니다.</param>
-    /// <param name="AIconKey">아이콘 이름의 키.</param>
+    /// <summary>Replaces all items from a JSON array: <c>["가","나"]</c> or
+/// <c>[{"name":"가","value":"1","icon":"star"}]</c>.</summary>
+    /// <param name="AJson">JSON text.</param>
+    /// <param name="ANameKey">Key of the name shown on screen.</param>
+    /// <param name="AValueKey">Key of the stored value. If something other than <c>value</c> is given, every item
+    ///   must have it.</param>
+    /// <param name="AIconKey">Key of the icon name.</param>
     /// <remarks>
-    ///   <para>모두 읽은 뒤에 바꾼다. 글이 틀렸거나 모양이 다르면 <c>EJsonException</c> 이 나고 목록과 선택은 그대로다.
-    ///   이름·값·<c>null</c> 을 읽는 규칙은 <see cref="Vcl.ItemsJson"/> 에 있다.</para>
-    ///   <para>고른 항목의 <b>값</b>이 새 목록에도 있으면 그 항목이 골라져 있고(이름은 새 이름), 없으면 선택이 풀린다.
-    ///   고른 것이 없었거나 <c>cbsDropDown</c> 에 직접 친 글이면 글은 그대로 둔다. <c>OnChange</c> 는 나지 않는다.</para>
+    ///   <para>It changes after reading everything. If the text is wrong or the shape differs, <c>EJsonException</c>
+    ///   is raised and the list and selection stay as they are.
+    ///   The rules for reading names, values and <c>null</c> are in <see cref="Vcl.ItemsJson"/>.</para>
+    ///   <para>If the value of the chosen item is in the new list too, that item stays chosen (the name is the new
+    ///   one); otherwise the selection is cleared. If nothing was chosen or the text was typed directly into a
+    ///   <c>cbsDropDown</c>, the text is left as it is. <c>OnChange</c> does not occur.</para>
     /// </remarks>
     procedure LoadFromJson(const AJson: string; const ANameKey: string = DefaultNameKey;
       const AValueKey: string = DefaultValueKey; const AIconKey: string = DefaultIconKey); overload;
-    /// <summary>이미 읽은 배열로 항목 전체를 바꿉니다. 배열은 부른 쪽이 해제합니다.</summary>
+    /// <summary>Replaces all items from an already read array. The caller frees the array.</summary>
     procedure LoadFromJson(AItems: TJsonArray; const ANameKey: string = DefaultNameKey;
       const AValueKey: string = DefaultValueKey; const AIconKey: string = DefaultIconKey); overload;
     /// <summary>
-    ///   저장값으로 항목을 찾아 선택합니다. 똑같은 것이 먼저이고, 없으면 끝의 빈칸, 그다음 대소문자만 다른 것입니다.
+    ///   Finds an item by stored value and selects it. An exact match comes first, then one ignoring trailing spaces,
+    ///   then one differing only in case.
     /// </summary>
-    /// <returns>찾아서 선택했으면 True. 없으면 False 이고 고른 것은 그대로입니다.</returns>
+    /// <returns>True if found and selected. Otherwise False and the choice stays.</returns>
     function SelectByValue(const AValue: string): Boolean;
-    /// <summary>필드가 NULL 일 때 고른 것으로 보일 항목 — 저장값을 <b>빈 글로 준</b> 항목("없음")이다. 없으면 -1.</summary>
-    /// <remarks>글만 넣은 항목(<c>Items.Add</c>)은 저장값을 준 것이 아니므로 글이 비어 있어도 해당하지 않는다.</remarks>
+    /// <summary>Item to show as chosen when the field is NULL: an item given an empty string as stored value ("없음",
+/// none). -1 if none.</summary>
+    /// <remarks>An item with only text (<c>Items.Add</c>) was not given a stored value, so it does not count even if
+    ///   its text is empty.</remarks>
     function IndexOfNullValue: Integer;
-    /// <summary><c>AText</c> 로 시작하는 항목. 대소문자를 가리지 않고 <c>AStart</c> 다음부터 한 바퀴 돈다. 없으면 -1(CB_FINDSTRING).</summary>
+    /// <summary>Item starting with <c>AText</c>. Case-insensitive, going round once from after <c>AStart</c>. -1 if
+/// none (CB_FINDSTRING).</summary>
     function  FindItem(const AText: string; AStart: Integer = -1): Integer;
-    /// <summary>글자가 <c>AText</c> 와 같은 항목. 대소문자를 가리지 않고 <c>AStart</c> 다음부터 한 바퀴 돈다. 없으면 -1(CB_FINDSTRINGEXACT).</summary>
+    /// <summary>Item whose text equals <c>AText</c>. Case-insensitive, going round once from after <c>AStart</c>. -1 if
+/// none (CB_FINDSTRINGEXACT).</summary>
     function  FindExact(const AText: string; AStart: Integer = -1): Integer;
-    /// <summary><c>AText</c> 로 시작하는 항목을 찾아 고른다. 없으면 고른 것을 그대로 두고 False(CB_SELECTSTRING).</summary>
+    /// <summary>Finds and chooses the item starting with <c>AText</c>. If none, the choice stays and it returns False
+/// (CB_SELECTSTRING).</summary>
     function  SelectString(const AText: string): Boolean;
-    /// <summary>고른 항목을 목록에서 지운다. 고른 것이 없으면 아무것도 하지 않는다(CB_DELETESTRING).</summary>
+    /// <summary>Deletes the chosen item from the list. Does nothing if nothing is chosen (CB_DELETESTRING).</summary>
     procedure DeleteSelected;
-    /// <summary>목록과 선택을 함께 비웁니다.</summary>
+    /// <summary>Clears both the list and the selection.</summary>
     /// <remarks>
-    ///   주의: <c>Clear</c> 와 <b>다르다</b>. <c>Clear</c> 는 에디트에서 물려받은 것이라 글자만
-    ///   지우며, 지우기(X) 버튼이 누르는 것도 그쪽이다. 목록을 비우는 뜻을 <c>Clear</c> 에
-    ///   실었다면 <b>X 버튼 한 번에 목록 전체가 날아간다</b> — 그래서 이름을 나눴다.
+    ///   Warning: it differs from <c>Clear</c>. <c>Clear</c> is inherited from the edit and only erases the text, and
+    ///   it is what the clear (X) button presses. If clearing the list had been put into <c>Clear</c>, one press of
+    ///   the X button would wipe the whole list; hence the separate name.
     /// </remarks>
     procedure ClearItems;
 
-    /// <summary>항목 수.</summary>
+    /// <summary>Number of items.</summary>
     property Count: Integer read GetCount;
-    /// <summary>항목 하나를 이름·값·아이콘 묶음으로 봅니다.</summary>
+    /// <summary>Views one item as a bundle of name, value and icon.</summary>
     /// <remarks>
-    ///   <c>Items[I]</c> 는 이름 문자열만 돌려줍니다. 값·아이콘까지 필요하면 이쪽을 씁니다.
+    ///   <c>Items[I]</c> returns only the name string. Use this if the value and icon are needed too.
     /// </remarks>
     property Item[AIndex: Integer]: TComboItemInfo read GetItem;
 
-    /// <summary>그 항목을 고를 수 있는가(기본 <c>True</c>).</summary>
+    /// <summary>Whether the item can be chosen (default <c>True</c>).</summary>
     /// <remarks>
-    ///   주의: <b>목록에서 빼는 것과 다르다.</b> 빼면 <b>그런 것이 있다는 사실조차</b>
-    ///   안 보인다 — 아직 살 수 없는 기능을 알리는 자리에서는 그것이 손해다.
-    ///   흐리게 남겨 두면 「있는데 지금은 못 쓴다」가 한눈에 읽힌다.
-    ///   주의: <b>고르지 못하게 막는 것은 <c>TListBox</c> 가 이미 한다</b> — 마우스·키보드
-    ///   양쪽에서 비활성 항목을 건너뛴다. 여기서는 그 값을 <b>전달만</b> 한다.
-    ///   주의: <b>지금 고른 항목을 비활성으로 바꿔도 선택은 그대로다</b> — 저장된 설정이
-    ///   조용히 바뀌면 안 되기 때문이다. 못 쓴다는 것은 부르는 쪽이 알린다.
+    ///   Warning: it differs from removing it from the list. Removing it hides even that such a thing exists, which is
+    ///   a loss where features not yet purchasable are being announced. Leaving it dimmed reads at a glance as "it
+    ///   exists but cannot be used now".
+    ///   Warning: blocking the choice is already done by <c>TListBox</c>: it skips disabled items with both mouse and
+    ///   keyboard. Here the value is only passed on.
+    ///   Warning: disabling the currently chosen item leaves the selection as it is, because a saved setting must not
+    ///   change silently. The caller informs that it cannot be used.
     /// </remarks>
     property ItemEnabled[AIndex: Integer]: Boolean read GetItemEnabled write SetItemEnabled;
-    /// <summary>선택된 항목의 표시명. 선택이 없으면 빈 문자열.</summary>
+    /// <summary>Display name of the selected item. An empty string if there is no selection.</summary>
     property SelectedName: string read GetSelectedName;
-    /// <summary>선택된 항목의 저장값. 선택이 없으면 빈 문자열. 대입하면 그 값을 가진 항목을 고릅니다.</summary>
+    /// <summary>Stored value of the selected item. An empty string if there is no selection. Assigning chooses the item
+/// with that value.</summary>
     /// <remarks>
-    ///   없는 값을 대입하면 선택이 풀리고 칸의 글도 비워진다(<c>ItemIndex := -1</c> 과 같다. <c>cbsDropDown</c> 에
-    ///   직접 친 글도 지워진다). 전 선택을 지키려면 <see cref="SelectByValue"/> 를 쓴다. 찾는 규칙도 그것과 같다.
-    ///   <c>OnChange</c> 는 나지 않는다.
+    ///   Assigning a value that does not exist clears the selection and the field text (the same as
+    ///   <c>ItemIndex := -1</c>; text typed directly into a <c>cbsDropDown</c> is erased too). To keep the previous
+    ///   selection use <see cref="SelectByValue"/>. The search rules are the same as that.
+    ///   <c>OnChange</c> does not occur.
     /// </remarks>
     property SelectedValue: string read GetSelectedValue write SetSelectedValue;
 
     /// <summary>
-    ///   IAccessibleControl — 역할을 콤보박스로 보고합니다(베이스는 urEdit). ExpandCollapse 는
-    ///   TDropdownEdit 에서 상속됩니다.
+    ///   IAccessibleControl: reports the role as combo box (the base is urEdit). ExpandCollapse is inherited from
+    ///   TDropdownEdit.
     /// </summary>
     /// <remarks>
-    ///   Selection 패턴은 <b>일부러 광고하지 않습니다</b>. 드롭다운이 열리면 목록은 팝업 창의
-    ///   TListBox(자체 HWND + 자체 SelectionProvider)가 담당하므로, 여기서 중복 구현하면
-    ///   같은 항목이 두 갈래로 노출되고 선택 상태가 갈립니다. 표준 UIA 상호작용
-    ///   (Expand → 목록 항목 Select)이 그대로 성립합니다.
+    ///   The Selection pattern is deliberately not advertised. When the drop-down opens, the list is handled by the
+    ///   popup window's TListBox (its own HWND + its own SelectionProvider), so implementing it again here would
+    ///   expose the same items twice and split the selection state. The standard UIA interaction
+    ///   (Expand → Select on the list item) holds as it is.
     /// </remarks>
     function  UIARole: TUIARole; override;
 
     /// <summary>
-    ///   <c>cbsDropDownList</c> 면 이름이 같은 항목을 고른다(대소문자 무시). 그런 항목이 없으면
-    ///   아무것도 바꾸지 않는다 — 목록에 없는 글이 칸에 들어가지 않는다.
+    ///   With <c>cbsDropDownList</c>, chooses the item with the same name (ignoring case). If there is none, nothing
+    ///   changes: text not in the list does not go into the field.
     /// </summary>
     procedure UIASetValue(const AValue: string); override;
 
-    /// <summary>고를 수 있는 값 — <see cref="Items"/> 를 그대로 낸다.</summary>
+    /// <summary>Values that can be chosen: gives <see cref="Items"/> as they are.</summary>
     /// <remarks>
-    ///   주의: 위 <c>UIARole</c> 주석대로 <b>항목을 UIA 로는 내지 않는다</b>. 그래서 도구
-    ///   스키마의 선택지는 이 길로만 얻을 수 있다 — 없으면 모델이 항목을 지어낸다.
+    ///   Warning: as the <c>UIARole</c> comment above says, items are not exposed through UIA. So the choices of a
+    ///   tool schema can be obtained only this way; without it a model invents items.
     /// </remarks>
     function  AgentOptions: TArray<string>; override;
 
-    /// <summary>드롭다운 목록을 펼칩니다.</summary>
+    /// <summary>Opens the drop-down list.</summary>
     procedure ShowDropdown; override;
-    /// <summary>가장 긴 항목이 잘리지 않는 목록 폭 — 글자·아이콘·좌우 여백·세로 스크롤바까지.</summary>
-    /// <remarks>주의: 여러 칸(<c>DropDownColumns</c>)을 쓰는 목록은 칸 폭을 앱이 정하므로 0 을 돌려준다.</remarks>
+    /// <summary>List width at which the longest item is not cut: text, icon, left and right margins and vertical
+/// scroll bar.</summary>
+    /// <remarks>Warning: a list using several columns (<c>DropDownColumns</c>) has column widths decided by the app,
+    ///   so it returns 0.</remarks>
     function DropdownContentWidth: Integer; override;
 
     /// <summary>
-    ///   드롭다운을 닫습니다.
-    ///   소멸 도중 클로저가 해제된 Self 를 참조하지 않도록 콜백을 먼저 nil 로 설정합니다.
+    ///   Closes the drop-down.
+    ///   Sets the callback to nil first so that a closure does not refer to a freed Self during destruction.
     /// </summary>
     procedure CloseDropdown; override;
     function LeaveByKey: Boolean; override;
-    /// <summary>고치기 전의 글과 항목으로 되돌린다. <see cref="TControl.UndoEdit"/> 참조.</summary>
+    /// <summary>Reverts to the text and item from before editing. See <see cref="TControl.UndoEdit"/>.</summary>
     function UndoEdit: Boolean; override;
-    /// <summary>목록이 열려 있으면 Enter 처럼 마친다(Alt+글자로 누른 단추). <see cref="TControl.FinishEdit"/> 참조.</summary>
+    /// <summary>If the list is open, finishes it like Enter (button pressed with Alt+letter). See
+/// <see cref="TControl.FinishEdit"/>.</summary>
     function FinishEdit: Boolean; override;
     procedure InsertText(const AStr: string); override;
 
     /// <summary>
-    ///   타이핑 시 목록 자동 필터링
+    ///   Automatic list filtering while typing
     /// </summary>
   published
-    { Items(TStringList)는 세터가 있어야 스트리밍된다 — 디자이너에서 목록을 넣을 수 있게 한다. }
-    /// <summary>항목 목록. <c>AddObject</c> 로 앱 객체를 함께 담아도 안전합니다. 대입하면 줄과 객체를 복사합니다.</summary>
+    { Items (TStringList) needs a setter to be streamed: so that the list can be entered in the designer. }
+    /// <summary>Item list. Holding app objects with <c>AddObject</c> is safe. Assigning copies rows and objects.
+/// </summary>
     /// <remarks>
-    ///   델파이처럼 <c>TStrings</c> 다 — <c>Combo.Items := Screen.Fonts</c> 가 된다. 실제 객체는 <see cref="TComboStrings"/>
-    ///   다. 정렬은 목록이 아니라 콤보의 <see cref="Sorted"/> 로 켠다.
+    ///   It is <c>TStrings</c> as in Delphi: <c>Combo.Items := Screen.Fonts</c> works. The actual object is
+    ///   <see cref="TComboStrings"/>. Sorting is turned on with the combo's <see cref="Sorted"/>, not on the list.
     /// </remarks>
     property Items: TStrings read GetItems write SetItems stored IsItemsStored;
-    /// <summary>항목을 글자 순서로 둘지(기본 <c>False</c>). 켜면 있던 항목을 정렬하고, 뒤에 추가하는 항목도 제자리에 넣는다.</summary>
+    /// <summary>Whether to keep the items in text order (default <c>False</c>). When turned on, existing items are
+/// sorted and items added later go to their place.</summary>
     /// <remarks>
-    ///   고른 항목은 자리가 바뀌어도 그대로 골라져 있다. 대소문자는 가리지 않는다.
-    ///   주의: <c>Items.Insert</c> 와 <c>Items[I] := …</c> 는 준 자리를 그대로 지킨다(델파이와 같다).
+    ///   A chosen item stays chosen even if its place changes. Case is ignored.
+    ///   Warning: <c>Items.Insert</c> and <c>Items[I] := …</c> keep the given place (the same as Delphi).
     /// </remarks>
     property Sorted: Boolean read GetSorted write SetSorted default False;
-    /// <summary>선택된 항목의 인덱스. 목록에 없는 값이 들어 있으면 -1.</summary>
+    /// <summary>Index of the selected item. -1 if a value not in the list is in.</summary>
     /// <remarks>
-    ///   대입하면 그 항목의 <b>이름</b>이 Text 가 됩니다. -1 이면 Text 를 비웁니다.
-    ///   주의: <b>반드시 <c>Items</c> 뒤에 선언한다.</b> <c>.dfm</c> 은 published 선언 순서대로
-    ///   쓰고 그 순서대로 읽으므로, 앞에 두면 <b>목록이 채워지기 전에</b> 인덱스가 들어가
-    ///   조용히 -1 로 되돌아간다.
-    ///   주의: <b>published 여야 한다</b> — <c>public</c> 이면 디자이너에서 고른 값이 저장되지
-    ///   않는 정도가 아니라, <c>.dfm</c> 에 손으로 적으면 <b>폼을 띄우는 순간</b>
-    ///   <c>EReadError: Property ItemIndex does not exist</c> 로 죽는다.
+    ///   Assigning makes the item's name the Text. -1 empties the Text.
+    ///   Warning: it must be declared after <c>Items</c>. A form file writes in published declaration order and
+    ///   reads in that order, so placed before, the index goes in before the list is filled and silently returns to
+    ///   -1.
+    ///   Warning: it must be <c>published</c>: if <c>public</c>, not only is the value chosen in the designer not
+    ///   saved, but writing it in the form file by hand dies the moment the form is shown with
+    ///   <c>EReadError: Property ItemIndex does not exist</c>.
     /// </remarks>
     property ItemIndex: Integer read GetItemIndex write SetItemIndex stored IsItemIndexStored default -1;
-    /// <summary>입력 방식. 기본 <c>cbsDropDown</c>(직접 입력 + 목록 선택).</summary>
+    /// <summary>Input mode. Unlike Delphi: the default is <c>cbsDropDownList</c> (choose from the list only).</summary>
     /// <remarks>
-    ///   <c>cbsDropDownList</c> 면 타이핑·붙여넣기·삭제가 막히고 캐럿이 사라지며,
-    ///   컨트롤 <b>어디를 눌러도</b> 목록이 열립니다. 위/아래 키로 항목을 옮깁니다.
-    ///   목록에 없는 값을 받을 이유가 없는 칸(상태·분류 등)에 씁니다.
+    ///   With <c>cbsDropDownList</c>, typing, pasting and deleting are blocked, the caret disappears, and clicking
+    ///   anywhere on the control opens the list. Up/down keys move between items.
+    ///   Use it for fields with no reason to accept values not in the list (status, category and so on).
     /// </remarks>
     property Style: TComboStyle read FStyle write SetStyle default cbsDropDownList;
-    /// <summary>항목 아이콘을 담은 이미지 목록.</summary>
-    /// <remarks><see cref="AddItem"/> 의 <c>AImageIndex</c> 가 이 목록을 가리킵니다.</remarks>
+    /// <summary>Image list holding the item icons.</summary>
+    /// <remarks><c>AImageIndex</c> of <see cref="AddItem"/> points into this list.</remarks>
     property Images: TImageList read GetImages write SetImages;
-    /// <summary>타이핑에 따라 목록을 걸러냅니다. <c>cbsDropDownList</c> 에서는 타이핑이
-    ///   없으므로 의미가 없습니다.</summary>
+    /// <summary>Filters the list as you type. Meaningless with <c>cbsDropDownList</c>, which has no typing.</summary>
     property AutoFilter: Boolean read FAutoFilter write FAutoFilter default True;
     /// <summary>
-    ///   델파이의 이름 — <see cref="AutoFilter"/> 와 같은 값이다: 친 글자로 항목을 찾아 준다. 델파이처럼 나머지 글자를 칸에 채우지는
-    ///   않고 맞는 항목만 목록에 남긴다. False 면 친 대로 둔다.
+    ///   Delphi name: the same value as <see cref="AutoFilter"/>: finds items by the typed characters. Unlike Delphi
+    ///   it does not fill the rest of the characters into the field but only leaves the matching items in the list.
+    ///   If False, what is typed stays as it is.
     /// </summary>
     property AutoComplete: Boolean read FAutoFilter write FAutoFilter stored False;
-    /// <summary>항목을 저장값(코드)으로도 찾는다. 기본은 False.</summary>
+    /// <summary>Finds items by stored value (code) too. False by default.</summary>
     /// <remarks>
-    ///   101 을 치면 저장값이 101 로 시작하는 항목이 목록에 남고, 101 을 다 치고 떠나면 그 항목이 골라진다.
-    ///   저장값이 사람이 모르는 내부 번호인 콤보에서는 켜지 않는다.
+    ///   Typing 101 leaves items whose stored value starts with 101 in the list, and leaving after typing all of 101
+    ///   chooses that item. Do not turn it on in a combo whose stored values are internal numbers people do not know.
     /// </remarks>
     property FindByValue: Boolean read FFindByValue write FFindByValue default False;
     /// <summary>
-    ///   드롭다운을 <b>여러 칸</b>으로 나눠 그린다 — 한 줄에 하나씩 <b>컬럼 폭</b>(96DPI 논리 px)을
-    ///   적는다. 비워 두면(기본) 한 칸으로 그린다.
+    ///   Draws the drop-down split into several columns: write one column width (96 DPI logical px) per line. Left
+    ///   empty (default), it is drawn as one column.
     /// </summary>
     /// <remarks>
-    ///   항목 이름을 <see cref="ColumnSeparator"/> 로 잘라 각 칸에 넣는다. 폭을 적지 않은
-    ///   <b>마지막 조각</b>은 남은 자리를 전부 쓴다.
-    ///   <para>주의: <see cref="OnDrawItem"/> 을 달아 두면 <b>그쪽이 이긴다</b> — 직접 그리기로
-    ///   가져간 것을 우리가 덮어쓰지 않는다.</para>
+    ///   The item name is cut by <see cref="ColumnSeparator"/> into the columns. The last piece without a written
+    ///   width takes all the remaining space.
+    ///   <para>Warning: if <see cref="OnDrawItem"/> is set, it wins: we do not overwrite what was taken for direct
+    ///   drawing.</para>
     ///   <example>
     ///   <code>
-    ///   Combo.DropDownColumns.Add('60');    // 코드 칸 60px
-    ///   Combo.DropDownColumns.Add('');      // 명칭 칸 — 남은 자리 전부
-    ///   Combo.Items.Add('U1'#9'김도현');
+    ///   Combo.DropDownColumns.Add('60');    // code column 60px
+    ///   Combo.DropDownColumns.Add('');      // name column: all the remaining space
+    ///   Combo.Items.Add('U1'#9'John Kim');
     ///   </code>
     ///   </example>
     /// </remarks>
     property DropDownColumns: TStringList read FDropDownColumns write SetDropDownColumns;
-    /// <summary>다중 컬럼에서 항목 이름을 자를 문자. 기본 탭(<c>#9</c>).</summary>
+    /// <summary>Character that cuts item names into multiple columns. Tab (<c>#9</c>) by default.</summary>
     property ColumnSeparator: Char read FColumnSeparator write FColumnSeparator default #9;
     /// <summary>
-    ///   드롭다운 최대 표시 항목 수
+    ///   Maximum number of items shown in the drop-down
     /// </summary>
     property DropDownCount: Integer read FDropDownCount write FDropDownCount default 8;
     /// <summary>
-    ///   드롭다운 목록 한 줄의 높이(96DPI 논리 px). 0(기본)이면 목록의 기본 높이입니다.
+    ///   Height of one drop-down list row (96 DPI logical px). 0 (default) is the list's default height.
     /// </summary>
     property DropDownItemHeight: Integer read FDropDownItemHeight write SetDropDownItemHeight default 0;
     /// <summary>
-    ///   항목을 글자가 아니라 <b>그림</b>으로 보여 줍니다(색 견본·선모양 등).
+    ///   Shows items as pictures, not text (color samples, line shapes and so on).
     /// </summary>
     /// <remarks>
-    ///   켜면 닫힌 칸의 기본 텍스트를 그리지 않고 <see cref="OnDrawItem"/>(또는 파생의
-    ///   <c>DrawComboItem</c>)이 그 자리를 채웁니다. 드롭다운 목록에는 이 값과 무관하게
-    ///   같은 핸들러가 걸립니다 — 목록만 그림이고 칸은 글자인 상태를 만들지 않기 위해서다.
+    ///   When on, the default text of the closed field is not drawn and <see cref="OnDrawItem"/> (or a descendant's
+    ///   <c>DrawComboItem</c>) fills that place. The drop-down list gets the same handler regardless of this value,
+    ///   so as not to create a state where the list is pictures and the field text.
     /// </remarks>
     property OwnerDraw: Boolean read FOwnerDraw write SetOwnerDraw default False;
     /// <summary>
-    ///   <c>AItems</c>(= <see cref="Items"/>)를 채울 자리. 목록이 열리기 직전 <see cref="OnDropDown"/> 다음에, 그리고 열린
-    ///   채로 타이핑해 목록을 다시 거를 때마다 난다.
+    ///   The place to fill <c>AItems</c> (= <see cref="Items"/>). Occurs just before the list opens, after
+    ///   <see cref="OnDropDown"/>, and every time the list is filtered again by typing while open.
     /// </summary>
     /// <remarks>
-    ///   여는 것만 알면 되면 델파이와 같은 <see cref="OnDropDown"/> 을 쓴다. 주의: 0.4 까지는 이 이벤트의 이름이
-    ///   <c>OnDropDown</c> 이었다.
+    ///   If only the opening matters, use <see cref="OnDropDown"/> as in Delphi. Warning: up to 0.4 this event was
+    ///   named <c>OnDropDown</c>.
     /// </remarks>
     property OnFillItems: TComboDropDownEvent read FOnFillItems write FOnFillItems;
     /// <summary>
-    ///   사용자가 항목을 골랐을 때 — 목록·화살표·휠·글자 키. <see cref="OnChange"/> 다음에 난다. 코드가 바꾼
-    ///   <see cref="ItemIndex"/> 와 직접 친 글에는 나지 않는다.
+    ///   When the user chose an item: list, arrows, wheel, character keys. Occurs after <see cref="OnChange"/>. It
+    ///   does not occur for <see cref="ItemIndex"/> changed by code or for text typed directly.
     /// </summary>
     property OnSelect;
     property OnClick;
   end;
 
+  /// <summary>A drop-down list: <c>Items</c>, <c>ItemIndex</c>, <c>Text</c>. Unlike Delphi: it only picks from the list unless <c>Style = cbsDropDown</c>.</summary>
   [ComponentPlatforms(pfidWindows)]
   TComboBox = class(TCustomComboBox)
   published
@@ -782,10 +833,11 @@ type
     property OnMeasureItem;
   end;
 
-/// <summary>람다를 <see cref="TComboDropDownEvent"/>(<c>OnFillItems</c>) 로 바꾼다.</summary>
-/// <param name="AOwner">람다를 쥔 어댑터의 주인 — 보통 콤보 자신. 주인이 해제될 때 람다도 풀린다.</param>
-/// <param name="AProc">부를 람다.</param>
-/// <returns>이벤트 프로퍼티에 대입할 메서드 포인터.</returns>
+/// <summary>Turns a lambda into a <see cref="TComboDropDownEvent"/> (<c>OnFillItems</c>).</summary>
+/// <param name="AOwner">Owner of the adapter holding the lambda, usually the combo itself. The lambda is released
+///   when the owner is freed.</param>
+/// <param name="AProc">Lambda to call.</param>
+/// <returns>Method pointer to assign to the event property.</returns>
 function MapEvent(AOwner: TComponent; const AProc: TComboDropDownProc): TComboDropDownEvent; overload;
 
 implementation

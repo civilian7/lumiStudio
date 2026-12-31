@@ -11,31 +11,31 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>시스템이 믿는 것의 사본. 값이므로 여러 스레드가 함께 읽어도 된다.</summary>
+  /// <summary>A copy of what the system trusts. It is a value, so several threads may read it together.</summary>
   TSystemTrust = record
-    /// <summary>믿는 루트와 중간 인증서(DER).</summary>
+    /// <summary>Trusted root and intermediate certificates (DER).</summary>
     Certificates: TArray<TBytes>;
-    /// <summary>믿는 인증서의 PEM 묶음(Linux).</summary>
+    /// <summary>PEM bundle of trusted certificates (Linux).</summary>
     Bundles: TArray<TBytes>;
-    /// <summary>사슬에 있으면 거절할 인증서(DER).</summary>
+    /// <summary>Certificates to reject if in the chain (DER).</summary>
     Disallowed: TArray<TBytes>;
-    /// <summary>지금의 신뢰 저장소. 읽은 지 한 시간이 지났으면 다시 읽는다.</summary>
+    /// <summary>The current trust store. Read again if an hour has passed since it was read.</summary>
     class function Current: TSystemTrust; overload; static;
-    /// <summary>시계를 부르는 쪽이 준다(줄지 않는 밀리초).</summary>
+    /// <summary>The caller provides the clock (non-decreasing milliseconds).</summary>
     class function Current(ANowMs: UInt64): TSystemTrust; overload; static;
-    /// <summary>저장소를 곧바로 읽는다. 간직하지 않는다.</summary>
+    /// <summary>Reads the store immediately. Does not keep it.</summary>
     class function Fetch: TSystemTrust; static;
-    /// <summary>간직한 것을 이 값으로 바꾼다. 시험용이다.</summary>
+    /// <summary>Replaces the kept one with this value. For tests.</summary>
     class procedure Keep(const ATrust: TSystemTrust; ANowMs: UInt64); static;
-    /// <summary>간직한 것을 버린다. 다음 Current 가 다시 읽는다.</summary>
+    /// <summary>Discards the kept one. The next Current reads again.</summary>
     class procedure Forget; static;
-    /// <summary>PEM 묶음 파일 하나와 폴더 하나에서 읽는다. 없는 것은 건너뛴다.</summary>
+    /// <summary>Reads from one PEM bundle file and one folder. Missing ones are skipped.</summary>
     class function FromFiles(const AFile, AFolder: string): TSystemTrust; static;
     function IsEmpty: Boolean;
   end;
 
 const
-  /// <summary>간직하는 시간(밀리초).</summary>
+  /// <summary>Time kept (milliseconds).</summary>
   TrustKeptMs = 60 * 60 * 1000;
 
 implementation

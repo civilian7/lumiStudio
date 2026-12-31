@@ -1,13 +1,13 @@
 ﻿/// <summary>
-///   기간(시작~끝) 선택 컨트롤 — 한 칸에 "YYYY-MM-DD ~ YYYY-MM-DD" 처럼 보이고,
-///   단추를 누르면 달력이 떠서 범위를 고른다.
+///   Period (start~end) selection control — shows like "YYYY-MM-DD ~ YYYY-MM-DD" in one box, and pressing the button
+///   opens a calendar to pick a range.
 /// </summary>
 /// <remarks>
-///   주의: <c>TDateTimePicker</c> 는 년·월·일 <b>세그먼트 편집기</b>라 값이 하나뿐이다 —
-///   기간을 얹으려면 세그먼트를 두 벌 두어야 해서 그쪽을 늘리지 않고 별도 컨트롤로 두었다.
-///   범위 선택 자체는 <c>TMonthCalendar.SelectMode = csmRange</c> 가 이미 하던 일이라
-///   이 컨트롤은 <b>그것을 담는 그릇</b>이다.
-///   <para>조회 화면에서 "from ~ to" 를 컨트롤 두 개로 갈라 놓던 자리를 대신한다.</para>
+///   Warning: <c>TDateTimePicker</c> is a year/month/day segment editor, so it has only one value — adding a period
+///   would need two sets of segments, so it was not extended and this is a separate control.
+///   Range selection itself is what <c>TMonthCalendar.SelectMode = csmRange</c> already did, so this control is the
+///   container that holds it.
+///   <para>It replaces the places on query screens where "from ~ to" was split into two controls.</para>
 /// </remarks>
 unit Vcl.DateRangePicker;
 
@@ -24,25 +24,25 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>기간이 바뀌었을 때 발생하는 이벤트.</summary>
-  /// <param name="ASender">이벤트를 낸 컨트롤.</param>
+  /// <summary>Event fired when the period changed.</summary>
+  /// <param name="ASender">Control that fired the event.</param>
   TDateRangeEvent = procedure(ASender: TObject) of object;
 
-  /// <summary>기간(시작~끝) 선택 컨트롤.</summary>
+  /// <summary>Period (start~end) selection control.</summary>
   [ComponentPlatforms(pfidWindows)]
   TDateRangePicker = class(TButtonEdit)
   private
-    FAlive: IAliveToken;   { 팝업 루프가 도는 사이 자신이 파괴됐는지 알아보는 표식 }
+    FAlive: IAliveToken;   { Marker to find out whether it was destroyed while the popup loop ran }
     FEndDate: TDate;
     FSeparator: string;
     FStartDate: TDate;
     FWeekOptions: TCalendarWeekOptions;
 
     FOnRangeChange: TDateRangeEvent;
-    FCalendarPopup: TObject;   { TPopupControl — 달력이 떠 있는 동안만 }
-    FCalendarMoved: Boolean;   { 키로 옮기기만 했다 — 그대로 닫으면 버린다 }
-    FCalendarChosen: Boolean;  { 마우스나 Enter 로 골랐다 }
-    FCalendarToday: Boolean;   { 지금 오는 고름은 T 키의 것이다 }
+    FCalendarPopup: TObject;   { TPopupControl — only while the calendar is up }
+    FCalendarMoved: Boolean;   { Only moved by keys — discarded if closed as is }
+    FCalendarChosen: Boolean;  { Picked by mouse or Enter }
+    FCalendarToday: Boolean;   { The pick coming now is from the T key }
     procedure CalendarKeyDown(ASender: TObject; var AKey: Word; AShift: TShiftState);
     procedure CalendarSelect(ASender: TObject);
     procedure DoButtonClick(ASender: TObject);
@@ -50,46 +50,46 @@ type
     procedure SetSeparator(const AValue: string);
     procedure SetStartDate(AValue: TDate);
     procedure SetWeekOptions(AValue: TCalendarWeekOptions);
-    /// <summary>현재 기간을 칸의 글자로 옮긴다.</summary>
+    /// <summary>Moves the current period into the box text.</summary>
     procedure UpdateText;
     function  RangeText: string;
     function  IsSeparatorStored: Boolean;
   protected
-    /// <summary>기간이 바뀐 뒤 <see cref="OnRangeChange"/> 를 낸다.</summary>
+    /// <summary>Fires <see cref="OnRangeChange"/> after the period changed.</summary>
     procedure DoRangeChange; virtual;
-    /// <summary>언제나 False — 글자는 <c>StartDate</c>·<c>EndDate</c> 를 지역 서식으로 적은 것이다.</summary>
+    /// <summary>Always False — the text is <c>StartDate</c> and <c>EndDate</c> written in the regional format.</summary>
     /// <returns>False.</returns>
     function  IsTextStored: Boolean; override;
   public
-    /// <summary><see cref="Vcl.Base.Controls.TControl.KeyHints"/> 참조.</summary>
+    /// <summary>See <see cref="Vcl.Base.Controls.TControl.KeyHints"/>.</summary>
     procedure KeyHints(const AAdd: Vcl.Base.Controls.TKeyHintProc); override;
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
     /// <summary>
-    ///   시작과 끝을 <b>한 번에</b> 지정한다 — 이벤트도 한 번만 발생한다.
+    ///   Sets start and end at once — the event also fires only once.
     /// </summary>
-    /// <param name="AStart">시작일.</param>
-    /// <param name="AEnd">종료일. 시작보다 앞이면 둘을 맞바꾼다.</param>
-    /// <remarks>주의: <c>StartDate</c>·<c>EndDate</c> 를 따로 대입하면 <b>중간에 뒤집힌 기간</b>이
-    ///   잠깐 생기고 이벤트도 두 번 난다. 둘 다 바꿀 때는 이것을 쓴다.</remarks>
+    /// <param name="AStart">Start date.</param>
+    /// <param name="AEnd">End date. If before the start, the two are swapped.</param>
+    /// <remarks>Warning: assigning <c>StartDate</c> and <c>EndDate</c> separately creates a reversed period for a
+    ///   moment and fires the event twice. Use this when changing both.</remarks>
     procedure SetRange(AStart, AEnd: TDate);
-    /// <summary>기간이 하루라도 잡혀 있으면 True(둘 다 0 이면 False).</summary>
+    /// <summary>True if at least one day of the period is set (False if both are 0).</summary>
     function  HasRange: Boolean;
-    /// <summary><see cref="Vcl.Base.Controls.TControl.InputUnread"/> 참조.</summary>
+    /// <summary>See <see cref="Vcl.Base.Controls.TControl.InputUnread"/>.</summary>
     function InputUnread(out AReason: string): Boolean; override;
   published
-    /// <summary>기간의 끝날. 시작보다 앞으로 대입하면 시작에 맞춰집니다.</summary>
+    /// <summary>Last day of the period. Assigning a value before the start clamps it to the start.</summary>
     property EndDate: TDate read FEndDate write SetEndDate;
-    /// <summary>기간의 첫날. 끝보다 뒤로 대입하면 끝에 맞춰집니다.</summary>
+    /// <summary>First day of the period. Assigning a value after the end clamps it to the end.</summary>
     property StartDate: TDate read FStartDate write SetStartDate;
-    /// <summary>시작과 끝 사이에 넣을 글자. 기본 <c>' ~ '</c>.</summary>
+    /// <summary>Text put between start and end. Default <c>' ~ '</c>.</summary>
     property Separator: string read FSeparator write SetSeparator stored IsSeparatorStored;
-    /// <summary>펼친 달력의 주 시작 요일과 주말·공휴일 표시(<c>TMonthCalendar.WeekOptions</c> 와 같음).</summary>
+    /// <summary>Week start day and weekend/holiday marking of the dropped calendar (same as <c>TMonthCalendar.WeekOptions</c>).</summary>
     property WeekOptions: TCalendarWeekOptions read FWeekOptions write SetWeekOptions;
-    /// <summary>읽기 전용. 기본 True — 값은 달력으로만 고른다.</summary>
+    /// <summary>Read-only. Default True — the value is picked only with the calendar.</summary>
     property ReadOnly default True;
-    /// <summary>기간이 바뀌었을 때 발생합니다(코드로 바꾼 경우에도 발생).</summary>
+    /// <summary>Fired when the period changed (also when changed from code).</summary>
     property OnRangeChange: TDateRangeEvent read FOnRangeChange write FOnRangeChange;
   end;
 

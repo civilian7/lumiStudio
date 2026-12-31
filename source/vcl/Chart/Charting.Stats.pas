@@ -1,4 +1,5 @@
-﻿/// <summary>통계 헬퍼 — 분위수·요약통계. box/violin/histogram 등이 공용.</summary>
+﻿/// <summary>Statistics helpers: quantiles and summary statistics. Shared by box, violin, histogram and so
+/// on.</summary>
 unit Charting.Stats;
 
 interface
@@ -9,7 +10,7 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>박스플롯 5수 요약.</summary>
+  /// <summary>Five-number summary of a box plot.</summary>
   TChartBoxStats = record
     Min: Double;
     Q1: Double;
@@ -18,22 +19,27 @@ type
     Max: Double;
   end;
 
-/// <summary>AData 의 정렬 사본을 반환.</summary>
+/// <summary>Returns a sorted copy of AData.</summary>
 function SortedCopy(const AData: TArray<Double>): TArray<Double>;
-/// <summary>정렬된 배열에서 분위수(0..1) — 선형 보간(R-7, Excel PERCENTILE.INC). AP 가 NaN 이면 NaN.</summary>
+/// <summary>Quantile (0..1) from a sorted array: linear interpolation (R-7, Excel PERCENTILE.INC). NaN if AP is
+/// NaN.</summary>
 function QuantileSorted(const ASorted: TArray<Double>; AP: Double): Double;
-/// <summary>박스 5수 요약 계산. NaN(결측)·±Inf 는 제외하고, 남는 값이 없으면 전부 0.</summary>
+/// <summary>Computes the five-number summary of a box. NaN (missing) and ±Inf are excluded, and all are 0 if no
+/// value remains.</summary>
 function BoxStats(const AData: TArray<Double>): TChartBoxStats;
-/// <summary>가우시안 KDE — AEval 각 지점의 밀도. 대역폭은 Silverman 경험식. NaN(결측)·±Inf 표본은 제외.</summary>
+/// <summary>Gaussian KDE: the density at each point of AEval. The bandwidth is Silverman's rule of thumb. NaN
+/// (missing) and ±Inf samples are excluded.</summary>
 function Kde(const AData, AEval: TArray<Double>): TArray<Double>;
-/// <summary>인접 위치값의 최소 간격(도메인). ACount<0 이면 전체. 유효 간격이 없으면 1.0
-/// (막대/캔들 폭 산출용 — Bar/Candlestick/OHLC/Waterfall/파이프라인 공용).</summary>
+/// <summary>Minimum spacing (domain) of adjacent position values. All of them if ACount<0. 1.0 if there is no valid
+/// spacing (for computing bar/candle width: shared by Bar/Candlestick/OHLC/Waterfall/pipeline).</summary>
 function MinAdjacentSpacing(const AArr: TArray<Double>; ACount: Integer = -1): Double;
-/// <summary>평균과 표준편차(모표준편차, N 분모). NaN 은 제외. 데이터 없으면 μ=0/σ=0.</summary>
+/// <summary>Mean and standard deviation (population standard deviation, N denominator). NaN excluded. μ=0/σ=0 if
+/// there is no data.</summary>
 procedure MeanStd(const AData: TArray<Double>; out AMean, AStd: Double);
-/// <summary>정규분포 확률밀도 N(μ,σ)의 AX 지점 값. σ≤0 이면 0.</summary>
+/// <summary>Value at AX of the normal probability density N(μ,σ). 0 if σ≤0.</summary>
 function NormalPdf(AX, AMean, AStd: Double): Double;
-/// <summary>최소제곱 선형회귀 y=ASlope·x+AIntercept. NaN 쌍 제외. 점<2 면 slope=0. R²=결정계수.</summary>
+/// <summary>Least squares linear regression y=ASlope·x+AIntercept. NaN pairs excluded. slope=0 if fewer than 2
+/// points. R² = coefficient of determination.</summary>
 procedure LinearRegression(const AX, AY: TArray<Double>; out ASlope, AIntercept, ARSquared: Double);
 
 implementation

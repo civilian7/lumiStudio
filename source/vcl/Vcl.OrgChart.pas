@@ -1,13 +1,15 @@
 ﻿/// <summary>
-///   조직도 — 상자와 잇는 선으로 <b>계층</b>을 그린다.
+///   Organization chart: draws a <c>hierarchy</c> with boxes and connecting lines.
 /// </summary>
 /// <remarks>
-///   조직·분류·구성 트리를 <b>위에서 아래로</b> 펼쳐 보이는 자리다. 같은 계층 데이터라도
-///   <see cref="TTreeView"/> 는 목록으로 접고 펴는 반면 이쪽은 <b>한눈에 관계를 보이는</b> 것이 목적이다.
-///   <para>주의: 배치는 고전적인 <b>tidy tree</b> 방식이다 — 잎을 왼쪽부터 차례로 놓고, 부모는
-///   자식들의 <b>가운데</b>에 둔다. 그래서 형제가 늘어도 선이 꼬이지 않는다.</para>
-///   <para>주의: 플로차트(임의 연결)가 아니라 <b>트리</b>다. 한 노드에 부모는 하나뿐이다 —
-///   임의 그래프는 선이 겹치지 않게 놓는 문제가 통째로 달라서 여기에 얹지 않는다.</para>
+///   For spreading an organization, classification or composition tree <c>top to bottom</c>. For the same
+///   hierarchical data, <see cref="TTreeView"/> folds and unfolds it as a list, while this one aims to <c>show the
+///   relations at a glance</c>.
+///   <para>Warning: layout is the classic <c>tidy tree</c>: leaves are placed from the left in turn, and a parent is
+///   put in the <c>middle</c> of its children. So lines do not tangle when siblings increase.</para>
+///   <para>Warning: it is a <c>tree</c>, not a flowchart (arbitrary connections). A node has only one parent:
+///   arbitrary graphs are a wholly different problem of placing without overlapping lines and are not put on
+///   this.</para>
 /// </remarks>
 unit Vcl.OrgChart;
 
@@ -22,20 +24,20 @@ uses
   System.UITypes,
   System.Generics.Collections,
   Vcl.WinControls,
-  Vcl.Canvas,        { TCanvasBase — IPrintable.PrintPage 의 캔버스 }
+  Vcl.Canvas,        { TCanvasBase: canvas of IPrintable.PrintPage }
   Vcl.Direct2D,
-  Vcl.Printers,         { IPrintable — 인쇄 계약 }
+  Vcl.Printers,         { IPrintable: printing contract }
   Vcl.Controls,
   Vcl.ScrollControl,
   Vcl.UIAProvider,
-  Vcl.Color;   { IAccessibleControl — 접근성 계약 }
+  Vcl.Color;   { IAccessibleControl: accessibility contract }
 {$ENDREGION}
 
 type
   TOrgChart = class;
   TOrgNodes = class;
 
-  /// <summary>조직도의 상자 하나.</summary>
+  /// <summary>One box of the organization chart.</summary>
   TOrgNode = class(TCollectionItem)
   private
     FCaption: string;
@@ -44,7 +46,7 @@ type
     FSubText: string;
     FTag: NativeInt;
 
-    { 배치 결과 — Layout 이 채우고 Paint 가 읽는다(픽셀). }
+    { Layout result: filled by Layout and read by Paint (pixels). }
     FBoxX: Integer;
     FBoxY: Integer;
     procedure SetColor(AValue: TColor);
@@ -58,53 +60,53 @@ type
     constructor Create(ACollection: TCollection); override;
     destructor Destroy; override;
 
-    /// <summary>자식 상자를 더한다.</summary>
-    /// <param name="ACaption">이름.</param>
-    /// <param name="ASubText">아래 줄에 작게 붙는 글(직책 등).</param>
-    /// <returns>더해진 상자.</returns>
+    /// <summary>Adds a child box.</summary>
+    /// <param name="ACaption">Name.</param>
+    /// <param name="ASubText">Small text on the line below (job title etc.).</param>
+    /// <returns>The added box.</returns>
     function  AddChild(const ACaption: string; const ASubText: string = ''): TOrgNode;
   published
-    /// <summary>상자에 크게 쓰는 이름.</summary>
+    /// <summary>Name written large in the box.</summary>
     property Caption: string read FCaption write SetCaption;
-    /// <summary>자식 상자들. 폼 디자이너에서 단계별로 편집할 수 있다.</summary>
+    /// <summary>Child boxes. Can be edited level by level in the form designer.</summary>
     property Children: TOrgNodes read FChildren write SetChildren;
-    /// <summary>상자 색. <c>clNone</c>(기본)이면 테마 색을 쓴다.</summary>
+    /// <summary>Box color. With <c>clNone</c> (default), the theme color is used.</summary>
     property Color: TColor read FColor write SetColor default clNone;
-    /// <summary>이름 아래에 작게 붙는 글(직책·인원 등).</summary>
+    /// <summary>Small text below the name (job title, headcount etc.).</summary>
     property SubText: string read FSubText write SetSubText;
-    /// <summary>호출측이 쓰는 임의 값.</summary>
+    /// <summary>Arbitrary value used by the caller.</summary>
     property Tag: NativeInt read FTag write FTag default 0;
   end;
 
-  /// <summary>상자 컬렉션.</summary>
+  /// <summary>Box collection.</summary>
   TOrgNodes = class(TControlOwnedCollection)
   private
     function  GetItem(AIndex: Integer): TOrgNode;
     procedure SetItem(AIndex: Integer; AValue: TOrgNode);
   protected
-    { 주의: 항목이 부르는 <c>Changed</c> 를 <b>다시 그리기로 잇는다</b> — 이 재정의가 없으면
-      항목 세터가 <c>Changed</c> 를 불러도 아무 일도 일어나지 않는다
-      (<c>TCollection.Update</c> 기본 구현이 비어 있다). }
+    { Warning: connects the <c>Changed</c> that items call <c>to repainting</c>: without this override, nothing
+      happens even when an item setter calls <c>Changed</c>
+      (the default implementation of <c>TCollection.Update</c> is empty). }
     procedure Update(AItem: TCollectionItem); override;
     procedure Notify(AItem: TCollectionItem; AAction: TCollectionNotification); override;
   public
     constructor Create(AOwner: TPersistent);
 
-    /// <summary>상자를 더한다.</summary>
+    /// <summary>Adds a box.</summary>
     function  Add(const ACaption: string; const ASubText: string = ''): TOrgNode; overload;
 
-    /// <summary>인덱스로 상자에 접근합니다.</summary>
+    /// <summary>Accesses a box by index.</summary>
     property Items[AIndex: Integer]: TOrgNode read GetItem write SetItem; default;
   end;
 
-  /// <summary>상자 관련 이벤트.</summary>
+  /// <summary>Box-related event.</summary>
   TOrgNodeEvent = procedure(ASender: TObject; ANode: TOrgNode) of object;
 
-  /// <summary>조직도 컨트롤.</summary>
+  /// <summary>Organization chart control.</summary>
   /// <remarks>
-  ///   주의: <b>접근성</b>: 상자 하나가 트리 항목 하나다(<c>urTree</c> + <c>urTreeItem</c>).
-  ///   <c>Level</c>·<c>ParentId</c> 를 함께 내야 낭독기가 <b>「누구 밑의 누구」</b>를 말할 수 있다 —
-  ///   평평한 목록으로 내면 조직도에서 <b>계층이라는 정보 자체가 사라진다</b>.
+  ///   Warning: <c>accessibility</c>: each box is one tree item (<c>urTree</c> + <c>urTreeItem</c>).
+  ///   <c>Level</c> and <c>ParentId</c> must be given too for a screen reader to say <c>"who is under whom"</c>: given
+  ///   as a flat list, <c>the information of hierarchy itself disappears</c> from the chart.
   /// </remarks>
   [ComponentPlatforms(pfidWindows)]
   TOrgChart = class(TScrollControl, IPrintable, IAccessibleControl)
@@ -115,7 +117,7 @@ type
     FRoots: TOrgNodes;
     FSelected: TOrgNode;
     FVGap: Integer;
-    FPrintScale: Single;      // PreparePrint 가 잰 축소 배율 — PrintPage 가 그대로 쓴다
+    FPrintScale: Single;      // Shrink scale measured by PreparePrint: PrintPage uses it as is
 
     FOnNodeClick: TOrgNodeEvent;
     procedure SetBoxHeight(AValue: Integer);
@@ -126,48 +128,48 @@ type
     procedure SetVGap(AValue: Integer);
   protected
     /// <summary>
-    ///   상자 좌표를 다시 계산한다 — 잎을 왼쪽부터 놓고 부모를 자식들 가운데에 둔다.
+    ///   Recalculates box coordinates: places leaves from the left and parents in the middle of their children.
     /// </summary>
-    /// <returns>배치가 차지한 전체 크기(픽셀).</returns>
-    /// <remarks>주의: 그리기 전에 <b>반드시</b> 부른다. 좌표를 노드에 적어 두므로 Paint·히트테스트가
-    ///   같은 값을 본다 — 두 곳에서 따로 계산하면 클릭 자리와 그림이 어긋난다.</remarks>
+    /// <returns>Whole size taken by the layout (pixels).</returns>
+    /// <remarks>Warning: <c>always</c> call it before drawing. It writes coordinates into the nodes, so Paint and hit
+    ///   testing see the same values: computing separately in two places makes the click spot and picture drift.</remarks>
     function  Layout: TSize;
-    /// <summary>그 자리에 있는 상자(없으면 nil).</summary>
+    /// <summary>Box at that place (nil if none).</summary>
     function  NodeAt(AX, AY: Integer): TOrgNode;
-    /// <summary>DFS 차례로 센 <c>AId</c> 번째 상자(없으면 nil) — UIA 요소 Id 의 해석.</summary>
+    /// <summary>The <c>AId</c>-th box counted in DFS order (nil if none): interpretation of the UIA element Id.</summary>
     /// <remarks>
-    ///   주의: Id 를 <b>DFS 차례</b>로 두는 까닭: 트리는 인덱스가 하나로 떨어지지 않는데,
-    ///   화면에 그려지는 차례와 같아야 낭독기가 「셋째 상자」를 사람이 보는 것과 같이
-    ///   가리킨다. 상자가 더해지면 번호가 밀리지만 그때는 트리가 통째로 다시 읽힌다.
+    ///   Warning: why Ids follow <c>DFS order</c>: a tree has no single index, and it must be the same order as drawn on
+    ///   screen for a screen reader to point at "the third box" the same way a person sees it. Adding a box shifts
+    ///   numbers, but then the tree is read again as a whole.
     /// </remarks>
     function  NodeById(AId: Integer): TOrgNode;
 
-    /// <summary>고른 노드의 부모를 찾는다(루트면 <c>nil</c>).</summary>
-    /// <param name="ANode">찾을 노드.</param>
-    /// <returns>부모 노드. 없으면 <c>nil</c>.</returns>
+    /// <summary>Finds the parent of the selected node (<c>nil</c> if root).</summary>
+    /// <param name="ANode">Node to look for.</param>
+    /// <returns>Parent node. <c>nil</c> if none.</returns>
     function  ParentOf(ANode: TOrgNode): TOrgNode;
-    /// <summary>상자가 지워지려 한다 — 선택이 그것이면 끊는다. 노드 컬렉션이 부른다.</summary>
-    /// <param name="ANode">지워질 상자.</param>
+    /// <summary>A box is about to be deleted: cuts the selection if it is that one. Called by the node collection.</summary>
+    /// <param name="ANode">Box to be deleted.</param>
     procedure NodeRemoving(ANode: TOrgNode);
-    /// <summary>그 노드가 속한 형제 목록과 그 안 인덱스.</summary>
-    /// <param name="ANode">찾을 노드.</param>
-    /// <param name="AIndex">형제 목록 안의 인덱스.</param>
-    /// <returns>형제 컬렉션. 못 찾으면 <c>nil</c>.</returns>
+    /// <summary>The sibling list the node belongs to and its index within.</summary>
+    /// <param name="ANode">Node to look for.</param>
+    /// <param name="AIndex">Index within the sibling list.</param>
+    /// <returns>Sibling collection. <c>nil</c> if not found.</returns>
     function  SiblingsOf(ANode: TOrgNode; out AIndex: Integer): TOrgNodes;
-    /// <summary>노드를 고르고 화면 안으로 들인다.</summary>
-    /// <param name="ANode">고를 노드. <c>nil</c> 이면 아무 일도 없다.</param>
+    /// <summary>Selects a node and brings it into view.</summary>
+    /// <param name="ANode">Node to select. Nothing happens if <c>nil</c>.</param>
     procedure SelectNode(ANode: TOrgNode);
-    /// <summary>고른 노드가 보이도록 스크롤을 맞춘다.</summary>
+    /// <summary>Adjusts scrolling so the selected node is visible.</summary>
     procedure EnsureNodeVisible;
-    /// <summary>트리 구조를 따라 노드 사이를 옮기고 Enter/Space 로 고른다.</summary>
+    /// <summary>Moves between nodes along the tree structure and selects with Enter/Space.</summary>
     /// <remarks>
-    ///   <para>주의: 이동은 <b>트리 의미</b>를 따른다 — ↑ 부모, ↓ 첫 자식, ←/→ 형제.
-    ///   조직도에서 위아래는 <b>계층</b>이고 좌우는 <b>동급</b>이라, 화면 좌표로 가장
-    ///   가까운 상자를 고르는 방식보다 뜻이 분명하다(대시보드 타일은 계층이 없어
-    ///   기하학적 방식을 썼다 — 같은 문제가 아니다).</para>
+    ///   <para>Warning: movement follows <c>tree meaning</c>: Up parent, Down first child, Left/Right sibling.
+    ///   In an organization chart up and down are <c>hierarchy</c> and left and right are <c>peers</c>, so the meaning
+    ///   is clearer than picking the box nearest in screen coordinates (dashboard tiles have no hierarchy and used the
+    ///   geometric way: not the same problem).</para>
     /// </remarks>
-    /// <param name="AKey">눌린 가상 키 코드. 처리했으면 0 으로 지운다.</param>
-    /// <param name="AShift">보조 키 상태.</param>
+    /// <param name="AKey">Pressed virtual key code. Cleared to 0 if handled.</param>
+    /// <param name="AShift">Modifier key state.</param>
     procedure KeyDown(var AKey: Word; AShift: TShiftState); override;
     procedure WMGetDlgCode(var AMessage: TWMGetDlgCode); message WM_GETDLGCODE;
     procedure MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
@@ -177,27 +179,27 @@ type
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
-    /// <summary>모든 상자를 지운다.</summary>
+    /// <summary>Removes all boxes.</summary>
     procedure Clear;
 
-    { IPrintable — 도표 전체를 한 장에 맞춰 축소해 그린다. }
+    { IPrintable: draws the whole diagram shrunk to fit one sheet. }
     /// <summary>
-    ///   주어진 지면에 맞춰 배치를 계산하고 총 페이지 수를 돌려줍니다(<c>IPrintable</c>).
+    ///   Computes the layout for the given page and returns the total page count (<c>IPrintable</c>).
     /// </summary>
-    /// <param name="APage">지면 정보.</param>
-    /// <returns>도표가 있으면 1, 없으면 0.</returns>
+    /// <param name="APage">Page information.</param>
+    /// <returns>1 if there is a diagram, 0 if not.</returns>
     /// <remarks>
-    ///   주의: 조직도는 <b>한 장에 맞춰 축소</b>합니다 — 타일로 쪼개면 선이 페이지 경계에서 끊겨
-    ///   누가 누구 밑인지 알 수 없게 됩니다. 사람이 많아 글자가 너무 작아지면 가지를 접어
-    ///   범위를 줄여 인쇄하십시오. 확대는 하지 않습니다(작은 도표를 늘리면 흉합니다).
+    ///   Warning: the organization chart is <c>shrunk to fit one sheet</c>: split into tiles, lines break at page
+    ///   borders and one cannot tell who is under whom. If there are many people and text becomes too small, collapse
+    ///   branches to narrow the range and print. It does not enlarge (stretching a small diagram looks ugly).
     /// </remarks>
     function  PreparePrint(const APage: TPrintPageInfo): Integer;
-    /// <summary>계산된 배치로 한 페이지를 캔버스에 그립니다(<c>IPrintable</c>).</summary>
-    /// <param name="ACanvas">그릴 캔버스.</param>
-    /// <param name="APage">그릴 페이지 정보.</param>
+    /// <summary>Draws one page onto the canvas with the calculated layout (<c>IPrintable</c>).</summary>
+    /// <param name="ACanvas">Canvas to draw on.</param>
+    /// <param name="APage">Page information to draw.</param>
     procedure PrintPage(ACanvas: TCanvasBase; const APage: TPrintPageInfo);
 
-    { IAccessibleControl — 조직 트리(Selection FragmentRoot + 상자 프래그먼트). }
+    { IAccessibleControl: organization tree (Selection FragmentRoot + box fragments). }
     function  UIARole: TUIARole;
     function  UIAName: string;
     function  UIAValue: string;
@@ -220,21 +222,21 @@ type
     function  UIAExpanded: Boolean;
     procedure UIAExpandSelf(const AExpand: Boolean);
 
-    /// <summary>현재 고른 상자(없으면 nil).</summary>
+    /// <summary>Currently selected box (nil if none).</summary>
     property SelectedNode: TOrgNode read FSelected;
   published
-    /// <summary>상자 높이(96DPI 논리값). 기본 44.</summary>
+    /// <summary>Box height (logical value at 96DPI). Default 44.</summary>
     property BoxHeight: Integer read FBoxHeight write SetBoxHeight default 44;
-    /// <summary>상자 폭(96DPI 논리값). 기본 120.</summary>
+    /// <summary>Box width (logical value at 96DPI). Default 120.</summary>
     property BoxWidth: Integer read FBoxWidth write SetBoxWidth default 120;
-    /// <summary>형제 사이 가로 간격(96DPI 논리값). 기본 16.</summary>
+    /// <summary>Horizontal gap between siblings (logical value at 96DPI). Default 16.</summary>
     property HGap: Integer read FHGap write SetHGap default 16;
-    /// <summary>계층 사이 세로 간격(96DPI 논리값). 기본 32.</summary>
+    /// <summary>Vertical gap between levels (logical value at 96DPI). Default 32.</summary>
     property VGap: Integer read FVGap write SetVGap default 32;
-    /// <summary>최상위 상자들. 여러 개면 나란히 놓인다.</summary>
+    /// <summary>Top-level boxes. Several are placed side by side.</summary>
     property Roots: TOrgNodes read FRoots write SetRoots stored IsRootsStored;
 
-    /// <summary>상자를 눌렀을 때 발생합니다.</summary>
+    /// <summary>Fires when a box is clicked.</summary>
     property OnNodeClick: TOrgNodeEvent read FOnNodeClick write FOnNodeClick;
 
     property Align;

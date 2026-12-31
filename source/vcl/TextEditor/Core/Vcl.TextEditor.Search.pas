@@ -9,6 +9,7 @@ const
   TEXTEDITOR_SEARCH_OPTIONS = [soHighlightResults, soSearchOnTyping, soBeepIfStringNotFound, soShowSearchMatchNotFound];
 
 type
+  /// <summary>Editor setting: searching the text: what to search for, how, and highlighting of the matches.</summary>
   TTextEditorSearch = class(TPersistent)
   strict private
     FEnabled: Boolean;

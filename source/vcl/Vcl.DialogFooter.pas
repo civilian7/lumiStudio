@@ -1,28 +1,28 @@
 ﻿/// <summary>
-///   다이얼로그 하단 버튼 패널. 공통 버튼 조합을 옵션으로 처리합니다.
+///   Dialog bottom button panel. Handles common button combinations as options.
 /// </summary>
 /// <remarks>
-///   사용 예:
+///   Usage example:
 ///     FFooter := TDialogFooter.Create(Self, [dbOK, dbCancel, dbTest]);
 ///     FFooter.OnClick := MapEvent(FFooter, procedure(ABtn: TDialogButton)
 ///       begin
 ///         if ABtn = dbTest then DoTest;
 ///       end);
 ///
-///   주의: <b>확인·취소·닫기·예·아니오는 <c>ModalResult</c> 를 푸터가 준다</b> — 손으로
-///   세우지 않는다. 대화상자마다 그 case 를 되풀이하다 빠뜨리면
-///   <b>확인을 눌러도 창이 닫히지 않는다</b>(컴파일러도 게이트도 잡지 못한다).
-///   <c>dbApply</c>·<c>dbTest</c>·<c>dbSave</c> 는 <b>창을 열어 둔 채</b> 일하는 단추라
-///   주지 않는다.
+///   Warning: for OK, Cancel, Close, Yes and No the footer gives the <c>ModalResult</c> — do not set it by hand.
+///   Repeating that case per dialog and missing one means pressing OK does not close the window (neither the compiler
+///   nor gates catch it).
+///   <c>dbApply</c>, <c>dbTest</c> and <c>dbSave</c> are buttons that work with the window left open, so none is
+///   given.
 ///
-///   주의: <b>검증 후 거부</b>가 필요하면 핸들러에서 되돌린다:
+///   Warning: if you need to validate then refuse, revert in the handler:
 ///     if not Valid then ModalResult := mrNone;
-///   (<c>TButton.DoClick</c> 이 <c>OnClick</c> <b>앞에</b> 세우므로 그것이 이긴다 —
-///    VCL <c>TCustomButton</c> 과 같은 순서다.)
+///   (<c>TButton.DoClick</c> sets it before <c>OnClick</c>, so the handler wins — the same order as VCL
+///    <c>TCustomButton</c>.)
 ///
-///   주의: 까닭을 알리고 그 칸에 포커스까지 주려면 폼의 <c>OnValidate</c> 에 규칙을 둔다 — 확인·예가
-///   닫기 전에 그것을 지나고, 어긋나면 창이 그대로 남는다(<c>TCustomForm.ValidateAccept</c>). 칸 하나의
-///   규칙(<c>Required</c>·<c>Rule</c>)만이면 <c>BtnOK.Validates := True</c> 로 충분하다.
+///   Warning: to report the reason and also focus that box, put the rule in the form's <c>OnValidate</c> — OK and
+///   Yes pass through it before closing, and if it fails the window stays (<c>TCustomForm.ValidateAccept</c>). For a
+///   single box's rule (<c>Required</c>, <c>Rule</c>), <c>BtnOK.Validates := True</c> is enough.
 /// </remarks>
 unit Vcl.DialogFooter;
 
@@ -33,7 +33,7 @@ uses
   System.Generics.Collections,
   System.SysUtils,
   System.Classes,
-  Winapi.Messages,   { CM_CONTROLLISTCHANGE — 자식이 붙고 떨어질 때 다시 배치 }
+  Winapi.Messages,   { CM_CONTROLLISTCHANGE — rearrange when children attach and detach }
   Vcl.Buttons,
   Vcl.Direct2D,
   Vcl.Labels,
@@ -44,34 +44,34 @@ uses
 
 type
   /// <summary>
-  ///   다이얼로그 버튼 종류
+  ///   Dialog button kind
   /// </summary>
   TDialogButton = (
-    dbOK,         // 확인 (Default, 우측)
-    dbCancel,     // 취소 (Cancel, 우측 끝)
-    dbApply,      // 적용 (Default, 우측)
-    dbClose,      // 닫기 (Cancel, 우측 끝)
-    dbTest,       // 테스트 (좌측)
-    dbSave,       // 저장 (좌측)
-    dbYes,        // 예 (Default, 우측)
-    dbNo          // 아니오 (우측)
+    dbOK,         // OK (Default, right)
+    dbCancel,     // Cancel (Cancel, far right)
+    dbApply,      // Apply (Default, right)
+    dbClose,      // Close (Cancel, far right)
+    dbTest,       // Test (left)
+    dbSave,       // Save (left)
+    dbYes,        // Yes (Default, right)
+    dbNo          // No (right)
   );
 
   /// <summary>
-  ///   다이얼로그 버튼 집합
+  ///   Set of dialog buttons
   /// </summary>
   TDialogButtons = set of TDialogButton;
 
   /// <summary>
-  ///   단추 클릭 이벤트. 눌린 단추 종류가 인자로 온다.
+  ///   Button click event. The kind of the pressed button comes as an argument.
   /// </summary>
   TDialogButtonClick = procedure(AButton: TDialogButton) of object;
 
-  /// <summary><see cref="TDialogButtonClick"/> 와 같은 인자의 익명 메서드 — <see cref="MapEvent"/> 로 건다.</summary>
+  /// <summary>Anonymous method with the same arguments as <see cref="TDialogButtonClick"/> — attach with <see cref="MapEvent"/>.</summary>
   TDialogButtonClickProc = reference to procedure(AButton: TDialogButton);
 
   /// <summary>
-  ///   다이얼로그 하단 버튼 패널
+  ///   Dialog bottom button panel
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
   TDialogFooter = class(TPanel)
@@ -90,217 +90,215 @@ type
     FSizeGrip: Boolean;
     FLayingOut: Boolean;
 
-    { 저절로 닫히는 대화상자의 남은 시간 — 왼쪽 단추들 다음. 보인 적이 없으면 nil. }
+    { Remaining time of a self-closing dialog — after the left buttons. nil if never shown. }
     FLblCountdown: TLabel;
-    { 마지막 배치에서 왼쪽 단추들과 오른쪽 단추들 사이에 남은 자리 }
+    { Room left between the left and right buttons at the last layout }
     FFreeLeft: Integer;
     FFreeRight: Integer;
 
-    /// <summary>남은 시간을 빈자리에 놓는다.</summary>
-    /// <returns>들어갈 자리가 없거나 호스트가 둔 것과 겹치면 False.</returns>
+    /// <summary>Puts the remaining time in the empty space.</summary>
+    /// <returns>False if there is no room or it overlaps what the host placed.</returns>
     function  PlaceCountdown: Boolean;
-    /// <summary>좌우 여백을 정한다 — 지정값 > 호스트 본문 > 밀도 기본값 순.</summary>
+    /// <summary>Sets the left and right margins — in order: given value > host body > density default.</summary>
     function  ResolveSideMargin(ADefault: Integer): Integer;
-    /// <summary>본문 컨트롤이 실제로 들여쓴 폭(이 푸터 좌표, 픽셀). 못 재면 -1.</summary>
+    /// <summary>Width the body controls are actually indented (this footer's coordinates, pixels). -1 if it cannot be measured.</summary>
     function  MeasuredContentInset: Integer;
     procedure SetSideMargin(AValue: Integer);
     procedure AssignTabOrder;
-    /// <summary>배치가 끝난 뒤 실제 <c>Left</c> 순서로 탭 순서를 다시 매긴다.</summary>
+    /// <summary>After layout, renumbers the tab order by actual <c>Left</c> order.</summary>
     procedure AssignTabOrderByPosition;
-    /// <summary>우하단 그립 안인가(96DPI 기준 16px 사각).</summary>
+    /// <summary>Whether inside the bottom-right grip (16px square at 96 DPI).</summary>
     function  IsInGripArea(AX, AY: Integer): Boolean;
     procedure SetSizeGrip(AValue: Boolean);
     procedure WMSetCursor(var AMsg: TWMSetCursor); message WM_SETCURSOR;
-    /// <summary>푸터가 스스로 만든 기본 버튼인지(그렇지 않으면 호스트가 더한 것).</summary>
+    /// <summary>Whether it is a default button the footer made itself (otherwise the host added it).</summary>
     function  IsStandardButton(AButton: TButton): Boolean;
     procedure CMControlListChange(var AMsg: TMessage); message CM_CONTROLLISTCHANGE;
     procedure BuildButtons;
     procedure HandleClick(Sender: TObject);
-    /// 지금 밀도에 맞춰 푸터 높이와 버튼 크기·자리를 다시 잡는다.
+    /// Re-lays out the footer height and button sizes and places for the current density.
     procedure RelayoutForDensity;
     procedure DoRelayoutForDensity;
   protected
     /// <summary>
-    ///   .dfm 을 다 읽은 뒤 한 번 더 배치한다.
+    ///   Lays out once more after the form file is fully read.
     /// </summary>
     /// <remarks>
-    ///   주의: 디자이너에서 끌어다 놓은 버튼은 <b>푸터가 만들어진 다음</b>에 스트리밍된다 —
-    ///   생성 시점의 배치만 하면 그 버튼들은 디자인 좌표 그대로 남는다.
+    ///   Warning: buttons dragged on in the designer are streamed after the footer is created — laying out only at
+    ///   creation would leave those buttons at their design coordinates.
     /// </remarks>
     procedure Loaded; override;
 
-    /// <summary>단추 크기가 바뀌면(캡션을 바꿔 넓어지는 등) 줄을 다시 잡는다.</summary>
+    /// <summary>Re-lays out the row when a button's size changes (e.g. widened by a caption change).</summary>
     /// <remarks>
-    ///   주의: 호스트는 대개 푸터를 만든 <b>다음에</b> 캡션을 바꾼다. 단추는 왼쪽을 붙든 채 넓어지므로,
-    ///   다시 잡지 않으면 오른쪽 단추가 여백을 넘어 창 끝에 붙고 폭도 들쭉날쭉해진다.
+    ///   Warning: hosts usually change captions after creating the footer. Buttons widen holding their left edge, so
+    ///   without re-laying out the right button goes past the margin to the window edge and widths become uneven.
     /// </remarks>
     procedure ChildBoundsChanged(AChild: Vcl.Base.Controls.TControl); override;
 
     /// <summary>
-    ///   폭이 바뀔 때마다 단추 줄을 <b>다시 잡는다</b>.
+    ///   Re-lays out the button row whenever the width changes.
     /// </summary>
     /// <remarks>
-    ///   주의: <b>앵커에 맡기면 간격이 먹힌다</b>(「확인」과 「취소」가 여백 없이 붙는다).
-    ///    <c>BuildButtons</c> 는 그때의 <c>ClientWidth</c> 로 자리를
-    ///    잡고 <c>akRight</c> 를 걸어 두는데, 자식이 하나씩 붙는 동안 푸터가 부모를 따라
-    ///    다시 정렬되면 <b>단추마다 앵커 기준 폭이 달라진다</b> — 그러면 넓어질 때
-    ///    미는 양이 달라 사이가 좁아진다(간격 10px 이 <b>0px</b> 이 된다).
-    ///   주의: 게다가 <c>RelayoutForDensity</c> 는 생성자에서 <c>Density</c> 를 줄 때
-    ///    <b>단추가 만들어지기 전에</b> 한 번 돈다(<c>Loaded</c> 는 <c>.dfm</c> 으로
-    ///    스트리밍될 때만 온다). 여기서 다시 잡지 않으면 <b>폭을 하나로 맞추는 코드가
-    ///    아예 실행되지 않는다</b>.
-    ///   주의: 높이는 값이 같으면 다시 대입해도 <c>Resize</c> 가 또 오지 않으므로 되돌지 않는다.
+    ///   Warning: leaving it to anchors eats the spacing ("확인" and "취소" stick together with no gap).
+    ///    <c>BuildButtons</c> places them by the <c>ClientWidth</c> at that time and sets <c>akRight</c>, and if the
+    ///    footer realigns with its parent while children are attached one by one, each button gets a different anchor
+    ///    base width — then on widening the push differs and the gap shrinks (a 10px gap becomes 0px).
+    ///   Warning: moreover <c>RelayoutForDensity</c> runs once, before the buttons are made, when <c>Density</c> is
+    ///    given in the constructor (<c>Loaded</c> comes only when streamed from a form file). If not re-laid out
+    ///    here, the code that makes widths uniform never runs.
+    ///   Warning: it does not recurse, because assigning the same height again does not raise <c>Resize</c> again.
     /// </remarks>
     procedure Resize; override;
 
     /// <summary>
-    ///   부모에 붙으면서 그 <b>아래 여백을 거둔다</b> — 푸터는 바닥에 닿는 띠다.
+    ///   On attaching to the parent, takes back the bottom margin under it — the footer is a strip touching the
+    ///   bottom.
     /// </summary>
     /// <remarks>
-    ///   주의: <c>TDialog.ContentPadding</c>(기본 8)이 사방에 걸리는데, 그것이 <b>바닥에
-    ///    붙는 푸터 밑에도</b> 남는다. 푸터 안의 위아래 여백은 10/10 으로 대칭인데
-    ///    거두지 않으면 화면에서는 <b>위 10 · 아래 18</b> 로 보인다 — 단추가 위로 쏠린 것처럼
-    ///    읽힌다.
-    ///   주의: 좌·우·위 여백은 건드리지 않는다 — 본문이 쓰는 값이다.
+    ///   Warning: <c>TDialog.ContentPadding</c> (default 8) applies on all sides and also remains under the footer at
+    ///    the bottom. The footer's internal top and bottom margins are symmetric at 10/10, but without taking it back
+    ///    the screen shows 10 above and 18 below — the buttons look shifted up.
+    ///   Warning: left, right and top margins are not touched — the body uses them.
     /// </remarks>
     procedure SetParent(AParent: TWinControl); override;
 
-    /// <summary>그립을 누르면 부모 폼의 우하단 크기 조절로 넘긴다(<c>WM_SYSCOMMAND SC_SIZE</c>).</summary>
+    /// <summary>Pressing the grip hands off to the parent form's bottom-right resizing (<c>WM_SYSCOMMAND SC_SIZE</c>).</summary>
     procedure MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
-    /// <summary>패널을 그린 뒤 <c>SizeGrip</c> 이면 우하단에 점 삼각형을 얹는다.</summary>
+    /// <summary>After painting the panel, draws the dot triangle at the bottom right if <c>SizeGrip</c>.</summary>
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
 
-    /// <summary>밀도가 정해지거나 바뀌면 푸터도 함께 좁아진다.</summary>
-    /// <param name="ADensity">해석된 밀도.</param>
+    /// <summary>When density is set or changed, the footer narrows with it.</summary>
+    /// <param name="ADensity">Resolved density.</param>
     /// <remarks>
-    ///   주의: <c>cdCompact</c> 일 때만 값을 바꾼다. 나머지 밀도에서 기존 치수를 그대로 두는
-    ///   것은 <b>이미 떠 있는 모든 대화상자의 모습을 건드리지 않기 위해서</b>다 —
-    ///   눈으로 확인할 수 없는 변경을 앱 전체에 뿌리지 않는다.
+    ///   Warning: values change only for <c>cdCompact</c>. Leaving existing dimensions as is for other densities is so
+    ///   as not to touch the look of all dialogs already up — an unverifiable change is not spread across the app.
     /// </remarks>
     procedure ApplyDensity(ADensity: TDensity); override;
   public
     /// <param name="AOwner">
-    ///   소유자 (TWinControl이면 Parent로도 설정)
+    ///   Owner (also set as Parent if it is a TWinControl)
     /// </param>
     constructor Create(AOwner: TComponent; AButtons: TDialogButtons); reintroduce;
 
     /// <summary>
-    ///   푸터 <b>왼쪽</b>에 임의의 버튼을 더합니다(지우기·되돌리기 같은 보조 동작).
+    ///   Adds an arbitrary button on the left of the footer (auxiliary actions such as clear or revert).
     /// </summary>
-    /// <param name="ACaption">버튼 글자.</param>
-    /// <param name="AOnClick">누를 때 부를 핸들러.</param>
-    /// <returns>만들어진 버튼. 아이콘 등을 이어서 손볼 수 있습니다.</returns>
+    /// <param name="ACaption">Button text.</param>
+    /// <param name="AOnClick">Handler to call when pressed.</param>
+    /// <returns>The created button. Icons and the like can be adjusted afterwards.</returns>
     /// <remarks>
-    ///   주의: 확인/취소가 있는 오른쪽이 아니라 왼쪽에 둡니다 — 창을 닫는 단추와 내용을
-    ///   고치는 단추가 같은 자리에 있으면 실수로 닫게 됩니다.
-    ///   <para>폭·높이·간격·세로 가운데는 푸터가 밀도에 맞춰 잡습니다. 호출부가 정한
-    ///   <c>SetBounds</c> 값은 덮어씁니다 — 그래야 밀도를 바꾸거나 번역이 길어져도
-    ///   나머지 버튼과 나란히 섭니다.</para>
-    ///   <para>주의: <b>폼 디자이너에서 푸터 위로 버튼을 끌어다 놓아도 같습니다</b> — 푸터는
-    ///   자기 자식 중 기본 8종이 아닌 버튼을 모두 왼쪽에 잇습니다. 이 메서드는 코드로
-    ///   같은 일을 하는 길일 뿐입니다.</para>
+    ///   Warning: it goes on the left, not the right where OK/Cancel are — if buttons that close the window and
+    ///   buttons that change content are in the same place, windows get closed by mistake.
+    ///   <para>The footer sets width, height, spacing and vertical centering to match density. <c>SetBounds</c>
+    ///   values set by the caller are overwritten — only so does it line up with the other buttons even when density
+    ///   changes or translations grow.</para>
+    ///   <para>Warning: dragging a button onto the footer in the form designer does the same — the footer chains all
+    ///   of its child buttons other than the 8 defaults on the left. This method is just the way to do the same from
+    ///   code.</para>
     /// </remarks>
     function AddLeftButton(const ACaption: string; AOnClick: TNotifyEvent): TButton; overload;
 
-    /// <summary>왼쪽 보조 버튼을 이름을 붙여 추가합니다.</summary>
-    /// <param name="AName">컴포넌트 이름 — UIA AutomationId 가 됩니다(예: <c>'btnDelete'</c>).
-    ///   소유자는 푸터이므로 같은 푸터의 기본 단추 이름(<c>btnOK</c>·<c>btnSave</c> …)과 겹치면 안 됩니다.</param>
-    /// <param name="ACaption">버튼 글자.</param>
-    /// <param name="AOnClick">눌렸을 때 부를 처리기.</param>
-    /// <returns>만든 버튼.</returns>
-    /// <exception cref="EComponentError">같은 푸터에 같은 이름의 컴포넌트가 이미 있을 때.</exception>
+    /// <summary>Adds a named auxiliary button on the left.</summary>
+    /// <param name="AName">Component name — becomes the UIA AutomationId (e.g. <c>'btnDelete'</c>).
+    ///   The owner is the footer, so it must not clash with the footer's default button names (<c>btnOK</c>,
+    ///   <c>btnSave</c> …).</param>
+    /// <param name="ACaption">Button text.</param>
+    /// <param name="AOnClick">Handler to call when pressed.</param>
+    /// <returns>The created button.</returns>
+    /// <exception cref="EComponentError">When the footer already has a component of the same name.</exception>
     function AddLeftButton(const AName, ACaption: string; AOnClick: TNotifyEvent): TButton; overload;
 
-    /// <summary>버튼 자리를 다시 잡습니다. <b>버튼을 숨기거나 다시 보인 뒤</b> 부르십시오.</summary>
+    /// <summary>Re-lays out the button places. Call after hiding or showing a button.</summary>
     /// <remarks>
-    ///   주의: <b>푸터는 자식의 <c>Visible</c> 변화를 알 수 없습니다.</b> VCL 은
-    ///   <c>CM_VISIBLECHANGED</c> 를 그 컨트롤 자신에게만 보내고, 정렬되지 않은 자식이라
-    ///   부모에게는 재배치 요청이 오지 않습니다. 그래서 숨긴 뒤에는 호스트가 이것을
-    ///   불러 줘야 남은 버튼이 빈자리를 메웁니다.
-    ///   <para>주의: 밀도·<c>.dfm</c> 로드·자식 추가에서는 푸터가 <b>알아서</b> 부릅니다 —
-    ///   이 메서드는 <c>Visible</c> 을 토글하는 경우만을 위한 것입니다.</para>
+    ///   Warning: the footer cannot know of changes to a child's <c>Visible</c>. VCL sends
+    ///   <c>CM_VISIBLECHANGED</c> only to the control itself, and for an unaligned child the parent gets no rearrange
+    ///   request. So after hiding, the host must call this so the remaining buttons fill the gap.
+    ///   <para>Warning: on density, <c>.dfm</c> load and child addition the footer calls it itself — this method is
+    ///   only for toggling <c>Visible</c>.</para>
     /// </remarks>
     procedure Relayout;
 
-    /// <summary>저절로 닫히는 대화상자의 남은 시간을 왼쪽 단추 다음의 빈자리에 보입니다(<c>TDialog.Timeout</c> 이 부른다).</summary>
-    /// <param name="AText">보일 글. 비우면 지웁니다.</param>
-    /// <returns>자리가 모자라 보이지 못했으면 False — 부른 쪽이 다른 곳에 보인다.</returns>
+    /// <summary>Shows the remaining time of a self-closing dialog in the space after the left buttons (called by <c>TDialog.Timeout</c>).</summary>
+    /// <param name="AText">Text to show. Empty erases it.</param>
+    /// <returns>False if there was not enough room to show it — the caller shows it elsewhere.</returns>
     function ShowCountdown(const AText: string): Boolean;
 
-    /// <summary>단추 줄의 좌우 여백(96DPI 기준). <c>-1</c> 이면 <b>본문에 맞춘다</b>.</summary>
+    /// <summary>Left and right margin of the button row (at 96 DPI). <c>-1</c> matches the body.</summary>
     /// <remarks>
-    ///   주의: 기본값 <c>-1</c> 은 호스트가 <c>TDialog</c> 면 그 <c>ContentPadding</c> 자리에,
-    ///   아니면 밀도 기본값(10/14/16)에 맞춘다 — 그래야 <b>단추가 본문보다 안쪽으로 들어가
-    ///   보이지</b> 않는다.
-    ///   주의: <c>0</c> 이상을 주면 그것이 이긴다.
+    ///   Warning: the default <c>-1</c> matches the host's <c>ContentPadding</c> if the host is a <c>TDialog</c>,
+    ///   otherwise the density default (10/14/16) — so that the buttons do not look inset further than the body.
+    ///   Warning: giving <c>0</c> or more wins.
     /// </remarks>
     property SideMargin: Integer read FSideMargin write SetSideMargin default -1;
 
     /// <summary>
-    ///   버튼 참조 (필요 시 직접 접근)
+    ///   Button references (direct access when needed)
     /// </summary>
     property BtnApply: TButton read FBtnApply;
-    /// <summary>취소 단추. <c>Buttons</c> 에 <c>dbCancel</c> 이 없으면 nil 입니다.</summary>
-    /// <remarks>주의: 단추는 <c>Buttons</c> 구성에 따라 만들어집니다 — 쓰기 전에 <c>Assigned</c> 로 확인하십시오.</remarks>
+    /// <summary>Cancel button. nil if <c>Buttons</c> has no <c>dbCancel</c>.</summary>
+    /// <remarks>Warning: buttons are created according to <c>Buttons</c> — check with <c>Assigned</c> before use.</remarks>
     property BtnCancel: TButton read FBtnCancel;
-    /// <summary>닫기 단추. <c>Buttons</c> 에 <c>dbClose</c> 가 없으면 nil 입니다.</summary>
-    /// <remarks>주의: 단추는 <c>Buttons</c> 구성에 따라 만들어집니다 — 쓰기 전에 <c>Assigned</c> 로 확인하십시오.</remarks>
+    /// <summary>Close button. nil if <c>Buttons</c> has no <c>dbClose</c>.</summary>
+    /// <remarks>Warning: buttons are created according to <c>Buttons</c> — check with <c>Assigned</c> before use.</remarks>
     property BtnClose: TButton read FBtnClose;
-    /// <summary>아니오 단추. <c>Buttons</c> 에 <c>dbNo</c> 가 없으면 nil 입니다.</summary>
-    /// <remarks>주의: 단추는 <c>Buttons</c> 구성에 따라 만들어집니다 — 쓰기 전에 <c>Assigned</c> 로 확인하십시오.</remarks>
+    /// <summary>No button. nil if <c>Buttons</c> has no <c>dbNo</c>.</summary>
+    /// <remarks>Warning: buttons are created according to <c>Buttons</c> — check with <c>Assigned</c> before use.</remarks>
     property BtnNo: TButton read FBtnNo;
-    /// <summary>확인 단추. <c>Buttons</c> 에 <c>dbOK</c> 가 없으면 nil 입니다.</summary>
-    /// <remarks>주의: 단추는 <c>Buttons</c> 구성에 따라 만들어집니다 — 쓰기 전에 <c>Assigned</c> 로 확인하십시오.</remarks>
+    /// <summary>OK button. nil if <c>Buttons</c> has no <c>dbOK</c>.</summary>
+    /// <remarks>Warning: buttons are created according to <c>Buttons</c> — check with <c>Assigned</c> before use.</remarks>
     property BtnOK: TButton read FBtnOK;
-    /// <summary>저장 단추. <c>Buttons</c> 에 <c>dbSave</c> 가 없으면 nil 입니다.</summary>
-    /// <remarks>주의: 단추는 <c>Buttons</c> 구성에 따라 만들어집니다 — 쓰기 전에 <c>Assigned</c> 로 확인하십시오.</remarks>
+    /// <summary>Save button. nil if <c>Buttons</c> has no <c>dbSave</c>.</summary>
+    /// <remarks>Warning: buttons are created according to <c>Buttons</c> — check with <c>Assigned</c> before use.</remarks>
     property BtnSave: TButton read FBtnSave;
-    /// <summary>테스트 단추. <c>Buttons</c> 에 <c>dbTest</c> 가 없으면 nil 입니다.</summary>
-    /// <remarks>주의: 단추는 <c>Buttons</c> 구성에 따라 만들어집니다 — 쓰기 전에 <c>Assigned</c> 로 확인하십시오.</remarks>
+    /// <summary>Test button. nil if <c>Buttons</c> has no <c>dbTest</c>.</summary>
+    /// <remarks>Warning: buttons are created according to <c>Buttons</c> — check with <c>Assigned</c> before use.</remarks>
     property BtnTest: TButton read FBtnTest;
-    /// <summary>예 단추. <c>Buttons</c> 에 <c>dbYes</c> 가 없으면 nil 입니다.</summary>
-    /// <remarks>주의: 단추는 <c>Buttons</c> 구성에 따라 만들어집니다 — 쓰기 전에 <c>Assigned</c> 로 확인하십시오.</remarks>
+    /// <summary>Yes button. nil if <c>Buttons</c> has no <c>dbYes</c>.</summary>
+    /// <remarks>Warning: buttons are created according to <c>Buttons</c> — check with <c>Assigned</c> before use.</remarks>
     property BtnYes: TButton read FBtnYes;
 
     /// <summary>
-    ///   버튼 클릭 이벤트. AButton으로 어떤 버튼인지 구분.
+    ///   Button click event. Tell which button by AButton.
     /// </summary>
   published
-    { Btn* 은 <b>읽기 전용 자식 컴포넌트 참조</b>라 스트리밍 대상이 아니다(위 public 유지).
-      디자이너에서 설정할 만한 것은 클릭 핸들러와 그립뿐이다. }
+    { Btn* are read-only child component references, not streamed (kept public above).
+      The only things worth setting in the designer are the click handler and the grip. }
     /// <summary>
-    ///   True 면 우하단에 크기 조절 그립(점 삼각형)을 그리고, 끌면 부모 폼의 크기가 바뀐다. 기본 False.
+    ///   True draws a resize grip (dot triangle) at the bottom right, and dragging it resizes the parent form. Default
+    ///   False.
     /// </summary>
     /// <remarks>
-    ///   주의: 옵트인이다 — 크기가 고정인 대화상자(<c>bsDialog</c>)에 그립이 보이면 거짓말이 된다. 폼이
-    ///   <c>bsSizeable</c> 이고 내용이 늘어나는 것만 켠다. 상태바(<c>TStatusBar.SizeGrip</c>)와 같은 모양·동작.
-    ///   그립 자리만큼 오른쪽 단추가 안쪽으로 들어온다.
+    ///   Warning: opt-in — a grip on a fixed-size dialog (<c>bsDialog</c>) would lie. Turn it on only when the form is
+    ///   <c>bsSizeable</c> and the content stretches. Same shape and behavior as the status bar
+    ///   (<c>TStatusBar.SizeGrip</c>). The right buttons move inward by the grip's room.
     /// </remarks>
     property SizeGrip: Boolean read FSizeGrip write SetSizeGrip default False;
     /// <summary>
-    ///   어느 단추를 눌렀는지 알려 줍니다. 눌린 단추 종류는 핸들러 인자로 넘어옵니다.
+    ///   Reports which button was pressed. The kind of pressed button is passed as a handler argument.
     /// </summary>
     property OnClick: TDialogButtonClick read FOnClick write FOnClick;
   end;
 
 resourcestring
-  { System.CommonStrings 에 없는 낱말(맞춤법이 달라 그쪽과 못 합칠 것 포함)만 여기 둔다.
-    주의: SDialogFooterBtnNo — System.CommonStrings.SCommonNo 는 '아니요' 로 맞춤법이 달라 그대로
-    합치면 한국어 화면이 바뀐다(불변 규칙 위반). }
+  { Only words not in System.CommonStrings (including ones that cannot be merged with it because the spelling differs)
+    are kept here.
+    Warning: SDialogFooterBtnNo — System.CommonStrings.SCommonNo is spelled '아니요', which differs, so merging as is
+    would change the Korean screens (violation of an invariant rule). }
   SDialogFooterBtnNo = '아니요(&N)';
   SDialogFooterBtnTest = '연결 테스트(&T)';
-  { 주의: <c>SRes(@SCommonApply) + '(&A)'</c> 처럼 실행 중에 이어 붙이면, 번역문(영어 "Apply")
-    뒤에 한국어식 괄호 단축키가 그대로 남아 "Apply(A)" 가 된다 — 단축키 표기 관례는
-    언어마다 다르므로(영어는 <c>&Apply</c> 접두, 한국어는 <c>적용(&A)</c> 접미) 언어별로
-    완성된 캡션을 lang 키(common.apply/common.save)로 따로 두고, 이 값은 그 키가 없을 때만
-    쓰는 폴백이다. }
+  { Warning: concatenating at run time like <c>SRes(@SCommonApply) + '(&A)'</c> leaves the Korean-style parenthesized
+    accelerator after the translation (English "Apply"), giving "Apply(A)" — accelerator conventions differ per
+    language (English uses the <c>&Apply</c> prefix form, Korean the '적용(&A)' suffix form), so a complete caption
+    per language is kept as lang keys (common.apply/common.save), and this value is a fallback used only when that key
+    is missing. }
   SDialogFooterBtnApply = '적용(&A)';
   SDialogFooterBtnSave = '저장(&S)';
 
-/// <summary>람다를 <see cref="TDialogButtonClick"/>(푸터의 <c>OnClick</c>) 로 바꾼다.</summary>
-/// <param name="AOwner">람다를 쥔 어댑터의 주인 — 보통 푸터 자신. 주인이 해제될 때 람다도 풀린다.</param>
-/// <param name="AProc">부를 람다.</param>
-/// <returns>이벤트 프로퍼티에 대입할 메서드 포인터.</returns>
+/// <summary>Converts a lambda into a <see cref="TDialogButtonClick"/> (the footer's <c>OnClick</c>).</summary>
+/// <param name="AOwner">Owner of the adapter holding the lambda — usually the footer itself. The lambda is released when the owner is freed.</param>
+/// <param name="AProc">Lambda to call.</param>
+/// <returns>Method pointer to assign to the event property.</returns>
 function MapEvent(AOwner: TComponent; const AProc: TDialogButtonClickProc): TDialogButtonClick; overload;
 
 implementation

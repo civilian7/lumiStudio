@@ -1,5 +1,6 @@
-﻿/// <summary>candlestick 트레이스 — 각 X 에 고저 심지(H~L) + 시종가 몸통(O~C).
-/// 상승(C>=O) 색·하락 색 구분. 폭은 인접 X 최소간격의 60%. 'candlestick' 자가 등록.</summary>
+﻿/// <summary>candlestick trace: at each X a high-low wick (H~L) + open-close body (O~C).
+/// Rising (C>=O) and falling colors differ. The width is 60% of the minimum adjacent X spacing. Self-registers
+/// 'candlestick'.</summary>
 unit Charting.Traces.Candlestick;
 
 interface
@@ -12,10 +13,10 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>'candlestick' 트레이스 렌더러. 고저 심지와 시가·종가 몸통을 그린다.</summary>
+  /// <summary>'candlestick' trace renderer. Draws the high-low wick and the open-close body.</summary>
   TChartCandlestickRenderer = class(TInterfacedObject, IChartTraceRenderer)
   public
-    /// <summary>인접 X 간격의 60% 폭 몸통과 H~L 심지를 그린다. 상승·하락 색을 구분한다.</summary>
+    /// <summary>Draws a body of 60% of the adjacent X spacing and an H~L wick. Rising and falling colors differ.</summary>
     procedure Render(const ATrace: TChartTrace; const ACtx: TChartRenderContext;
       const ACanvas: TCanvasBase);
   end;

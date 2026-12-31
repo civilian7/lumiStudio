@@ -191,6 +191,7 @@ type
 
   ETextEditorKeyCommandException = class(Exception);
 
+  /// <summary>Editor setting: which keys run which editor command.</summary>
   TTextEditorKeyCommands = class(TCollection)
   strict private
     FOwner: TPersistent;
@@ -202,13 +203,15 @@ type
     constructor Create(AOwner: TPersistent);
     function FindCommand(const ACommand: TTextEditorCommand): Integer;
     function FindKeyCode(const AKeyCode: Word; const AShift: TShiftState): Integer;
-    /// <summary>이 글쇠 조합을 <b>표가 알고 있는가</b> — 한 벌짜리든 두 벌짜리의 <b>첫 벌</b>이든.</summary>
+    /// <summary>Whether the table knows this key combination: a single-stroke one or the first stroke of
+///   a two-stroke one.</summary>
     /// <remarks>
-    ///   주의: <b>표를 앞지르는 코드가 「내가 먹어도 되는가」를 묻는 자리다.</b> 편집기 안에는
-    ///   글쇠 표보다 <b>먼저</b> 도는 갈래가 몇 있는데(호스트 이벤트·숫자패드 북마크), 그것들이
-    ///   묻지 않고 삼키면 <b>사용자가 배치를 바꿔도 그 글쇠만 옛 동작</b>으로 남는다.
-    ///   주의: <see cref="FindKeyCode"/> 로는 모자란다 — 그것은 <c>SecondaryKey = 0</c> 인 항목만
-    ///   보므로 <c>Ctrl+K, Ctrl+C</c> 의 <c>Ctrl+K</c> 를 「모르는 글쇠」라고 답한다.
+    ///   Warning: this is where code that runs ahead of the table asks "may I consume this". Inside the editor
+    ///   there are a few branches that run before the key table (host events, numeric keypad bookmarks); if
+    ///   they swallow keys without asking, those keys keep the old behavior even when the user changes the
+    ///   keymap.
+    ///   Warning: <see cref="FindKeyCode"/> is not enough: it looks only at entries with <c>SecondaryKey = 0</c>,
+    ///   so it answers "unknown key" for the <c>Ctrl+K</c> of <c>Ctrl+K, Ctrl+C</c>.
     /// </remarks>
     function IsBound(const AKeyCode: Word; const AShift: TShiftState): Boolean;
     function FindKeyCodes(const AKeyCode: Word; const AShift: TShiftState; const ASecondaryKeycode: Word; const ASecondaryShift: TShiftState): Integer;

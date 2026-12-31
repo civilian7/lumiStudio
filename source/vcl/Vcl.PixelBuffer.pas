@@ -1,28 +1,28 @@
 ﻿/// <summary>
-///   화소를 <b>담아 두기만</b> 하는 버퍼 — 캐시 전용. BGRA8 · top-down · 연속 메모리.
+///   A buffer that only holds pixels, for caching only. BGRA8, top-down, contiguous memory.
 /// </summary>
 /// <remarks>
-///   <para>주의: <b>이것은 그리기 표면이 아니다.</b> <c>Canvas</c> 가 없고 앞으로도 두지 않는다.
-///   그리기는 <c>TD2DCanvas</c> 가 하고, 이 버퍼는 <b>그 결과나 원본을 들고 있는 자리</b>다.
-///   원시연산을 하나씩 붙이기 시작하면 30년 묵은 GDI 를 따라가는 싸움이 시작되고,
-///   실측상 그 싸움은 <b>진다</b> — 아래 참조.</para>
+///   <para>Warning: this is not a drawing surface. It has no <c>Canvas</c> and will not get one.
+///   <c>TD2DCanvas</c> does the drawing, and this buffer is where its result or the source is kept.
+///   Adding primitives one by one starts a race against 30-year-old GDI, and measurements show that race is
+///   lost (see below).</para>
 ///
-///   <para>주의: <b>왜 이름에 <c>Bitmap</c> 이 없나.</b> <c>TBitmap</c> 이라고 부르면 쓰는 사람이
-///   <c>Canvas</c>·<c>LoadFromFile</c>·<c>Draw</c> 를 찾게 된다. 없는 것을 찾게 만드는 이름은
-///   그 자체가 결함이다. 이것은 <b>버퍼</b>다.</para>
+///   <para>Warning: why the name has no <c>Bitmap</c>: a user who sees <c>TBitmap</c> looks for
+///   <c>Canvas</c>, <c>LoadFromFile</c> and <c>Draw</c>. A name that makes people look for what is not there
+///   is a defect in itself. This is a buffer.</para>
 ///
-///   <para><b>왜 만들었나 — 실측</b> (64×64 500개, 1920×1080 전면):</para>
+///   <para>Why it exists (500 bitmaps of 64x64, and 1920x1080 full surface):</para>
 ///   <list type="table">
-///     <item><term>GDI 개체</term><description>
-///       <c>TBitmap</c> <b>개당 2.00</b>(HBITMAP + Canvas 의 DC) ↔ 이 버퍼 <b>0</b>.
-///       주의: 프로세스 GDI 한도가 <b>10,000</b> 이고 넘으면 <b>예외가 아니라 「조용히 안 그려짐」</b>
-///       이다. 썸네일·타일 캐시가 수천 장을 들면 그 벽에 닿는다.</description></item>
-///     <item><term>생성+채우기</term><description>53.2 ms → <b>4.0 ms</b> (13배)</description></item>
-///     <item><term>줄 주소 얻기(1080줄)</term><description>1.127 ms → <b>0.001 ms</b> (1000배).
-///       주의: <c>TBitmap.ScanLine</c> 은 프로퍼티 게터라 호출마다 DIB 를 확인한다 — 화소를
-///       하나도 안 만졌는데 전면 훑기 시간의 <b>40%</b> 가 여기였다.</description></item>
-///     <item><term>전면 채우기</term><description><b>0.43 ms → 0.61 ms — 여기서는 진다.</b>
-///       GDI 가 하드웨어 가속을 쓴다. <b>그리기를 옮겨 오면 안 되는 근거</b>가 이것이다.</description></item>
+///     <item><term>GDI objects</term><description>
+///       <c>TBitmap</c> takes 2 each (HBITMAP + the Canvas DC); this buffer takes 0.
+///       Warning: the per-process GDI limit is 10,000, and exceeding it raises no exception but silently
+///       draws nothing. A cache of thousands of thumbnails or tiles hits that wall.</description></item>
+///     <item><term>Create + fill</term><description>13 times faster than <c>TBitmap</c></description></item>
+///     <item><term>Getting row addresses</term><description>1000 times faster.
+///       Warning: <c>TBitmap.ScanLine</c> is a property getter that checks the DIB on every call, which can be a
+///       large share of a full-surface pass even when no pixel is touched.</description></item>
+///     <item><term>Full-surface fill</term><description>Slower here than GDI, which uses hardware
+///       acceleration. This is why drawing must not be moved into this buffer.</description></item>
 ///   </list>
 /// </remarks>
 unit Vcl.PixelBuffer;
@@ -35,7 +35,7 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>BGRA8 화소 버퍼. 캐시용 저장소이며 그리기 표면이 아니다.</summary>
+  /// <summary>A BGRA8 pixel buffer. Storage for caching, not a drawing surface.</summary>
   TPixelBuffer = class
   strict private
     FBits: TBytes;
@@ -45,54 +45,55 @@ type
     function  GetByteCount: Integer; inline;
     function  GetStride: Integer; inline;
   public
-    /// <summary>빈 버퍼.</summary>
+    /// <summary>An empty buffer.</summary>
     constructor Create; overload;
 
-    /// <summary>주어진 크기로 만든다. 내용은 <b>0(투명 검정)</b>이다.</summary>
+    /// <summary>Creates a buffer of the given size. The content is 0 (transparent black).</summary>
     constructor Create(AWidth, AHeight: Integer); overload;
 
-    /// <summary>다른 버퍼의 내용을 그대로 가져온다.</summary>
+    /// <summary>Takes over a copy of another buffer's content.</summary>
     procedure Assign(ASource: TPixelBuffer);
 
-    /// <summary>모든 화소를 한 색으로. 색은 <c>$AARRGGBB</c>.</summary>
+    /// <summary>Sets every pixel to one color. The color is <c>$AARRGGBB</c>.</summary>
     procedure Clear(AColor: Cardinal = 0);
 
-    /// <summary>바깥 화소를 복사해 온다. <b>음수 스트라이드를 받는다.</b></summary>
-    /// <param name="APixels">원본 <b>첫 줄</b>의 주소.</param>
-    /// <param name="AStride">줄 간격(바이트). <b>아래에서 위로 놓였으면 음수</b>.</param>
-    /// <param name="AWidth">가로 화소 수.</param>
-    /// <param name="AHeight">세로 줄 수.</param>
+    /// <summary>Copies pixels in from outside. Accepts a negative stride.</summary>
+    /// <param name="APixels">Address of the source's first row.</param>
+    /// <param name="AStride">Row distance in bytes. Negative if the rows are laid out bottom-up.</param>
+    /// <param name="AWidth">Number of pixels across.</param>
+    /// <param name="AHeight">Number of rows.</param>
     /// <remarks>
-    ///   주의: <b>bottom-up 을 아는 자리를 여기 하나로 모은다.</b> VCL <c>TBitmap</c>(<c>pf32bit</c>)
-    ///   의 DIB 는 <b>아래에서 위로</b> 놓인다 — 실측: 1920 폭에서 <c>ScanLine[1]-ScanLine[0]
-    ///   = -7680</c>. 그것을 모르고 통째로 옮기면 <b>그림이 세로로 뒤집히고, 대칭인 그림에서는
-    ///   눈에 보이지도 않는다</b>. 부르는 쪽마다 이 지식을 되풀이하면 언젠가 한 곳이 틀린다.
-    ///   <para>이 버퍼는 <b>언제나 top-down</b> 이다. 들어올 때 한 번 바로잡는다.</para>
+    ///   Warning: this is the one place that knows about bottom-up layout. The DIB of a VCL <c>TBitmap</c>
+    ///   (<c>pf32bit</c>) is laid out bottom-up: at width 1920, <c>ScanLine[1]-ScanLine[0]
+    ///   = -7680</c>. Copying it as a whole without knowing that flips the picture vertically, and on a
+    ///   symmetric picture it is not even visible. If every caller repeats this knowledge, one of them will
+    ///   sooner or later get it wrong.
+    ///   <para>This buffer is always top-down. The layout is corrected once on the way in.</para>
     /// </remarks>
     procedure CopyFrom(APixels: PByte; AStride, AWidth, AHeight: Integer);
 
-    /// <summary>화소 하나의 주소. <b>범위를 검사하지 않는다.</b></summary>
+    /// <summary>Address of one pixel. No range checking.</summary>
     function  PixelAddr(AX, AY: Integer): PCardinal; inline;
 
-    /// <summary>한 줄의 첫 주소. <b>범위를 검사하지 않는다.</b></summary>
-    /// <remarks>주의: <c>TBitmap.ScanLine</c> 과 달리 <b>포인터 산술 한 줄</b>이다(실측 1000배).</remarks>
+    /// <summary>Address of the start of a row. No range checking.</summary>
+    /// <remarks>Warning: unlike <c>TBitmap.ScanLine</c>, this is a single line of pointer arithmetic.</remarks>
     function  ScanLine(AY: Integer): PCardinal; inline;
 
-    /// <summary>크기를 바꾼다. <b>내용은 버린다</b> — 늘리거나 줄여 담지 않는다.</summary>
+    /// <summary>Changes the size. The content is discarded; it is not stretched or shrunk into the new size.</summary>
     procedure SetSize(AWidth, AHeight: Integer);
 
-    /// <summary>비어 있으면 <c>True</c>.</summary>
+    /// <summary><c>True</c> if empty.</summary>
     function  IsEmpty: Boolean; inline;
 
-    /// <summary>화소 첫 주소. 비었으면 <c>nil</c>.</summary>
+    /// <summary>Address of the first pixel. <c>nil</c> if empty.</summary>
     property Bits: PByte read GetBits;
-    /// <summary>차지한 바이트 수. <b>캐시 예산을 셀 때 쓴다.</b></summary>
+    /// <summary>Number of bytes occupied. Used to count the cache budget.</summary>
     property ByteCount: Integer read GetByteCount;
-    /// <summary>세로 화소 수.</summary>
+    /// <summary>Number of pixels vertically.</summary>
     property Height: Integer read FHeight;
-    /// <summary>줄 간격(바이트). <b>언제나 양수</b>이고 <c>Width * 4</c> 다.</summary>
+    /// <summary>Row distance in bytes. Always positive, equal to <c>Width * 4</c>.</summary>
     property Stride: Integer read GetStride;
-    /// <summary>가로 화소 수.</summary>
+    /// <summary>Number of pixels horizontally.</summary>
     property Width: Integer read FWidth;
   end;
 

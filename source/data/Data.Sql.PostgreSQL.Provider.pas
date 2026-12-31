@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   PostgreSQL IDatabaseProvider 구현
+///   PostgreSQL IDatabaseProvider implementation
 /// </summary>
 unit Data.Sql.PostgreSQL.Provider;
 
@@ -18,11 +18,11 @@ uses
 
 type
   /// <summary>
-  ///   PostgreSQL provider 구현
+  ///   PostgreSQL provider implementation
   /// </summary>
   TPgProvider = class(TBaseProvider)
   protected
-    { TBaseProvider 훅 }
+    { TBaseProvider hooks }
     function DatabaseConnected: Boolean; override;
     procedure CloseDatabase; override;
     function GetColumnNames(const ATable: string): TArray<string>; override;
@@ -34,74 +34,86 @@ type
     procedure InvalidateSchemaCache; override;
 
     /// <summary>
-    ///   구체 PostgreSQL database 객체 (서브클래스 내부용).
+    ///   Concrete PostgreSQL database object (for internal use by subclasses).
     /// </summary>
     function PgDatabase: TPgDatabase; inline;
   public
     constructor Create(ADatabase: TPgDatabase; AOwnsDatabase: Boolean = True);
 
-    { IDatabaseProvider — 엔진 고유 구현 }
+    { IDatabaseProvider — engine-specific implementation }
     function GetDisplayName: string; override;
-    /// <summary>저장된 PostgreSQL 연결 URI.</summary>
+    /// <summary>Stored PostgreSQL connection URI.</summary>
     function GetFilePath: string; override;
-    /// <summary>네비게이터의 PostgreSQL 아이콘 키(postgresql).</summary>
+    /// <summary>The navigator's PostgreSQL icon key (postgresql).</summary>
     function GetIconName: string; override;
-    /// <summary>데이터베이스명, 서버 주소, 사용자, 연결 상태를 담은 HTML 힌트. 연결 중인 비기본 스키마도 표시.</summary>
+    /// <summary>HTML hint with the database name, server address, user and connection state. Also shows a connected
+/// non-default schema.</summary>
     function GetHintText: string; override;
 
-    /// <summary>활성 스키마에 속한 일반·파티션·외부 테이블과 뷰·구체화 뷰의 이름 및 유형.</summary>
+    /// <summary>Names and types of the ordinary, partitioned and foreign tables and the views and materialized views
+/// in the active schema.</summary>
     function GetTables: TArray<TNavTableInfo>; override;
-    /// <summary>지정한 테이블의 컬럼 이름, 자료형, NULL 허용 여부, 기본값 및 기본 키 정보.</summary>
+    /// <summary>Column names, data types, nullability, default values and primary key information of the given
+/// table.</summary>
     function GetColumns(const ATable: string): TArray<TNavColumnInfo>; override;
-    /// <summary>지정한 테이블의 인덱스 이름, 유일성 및 구성 컬럼.</summary>
+    /// <summary>Index names, uniqueness and member columns of the given table.</summary>
     function GetIndexes(const ATable: string): TArray<TNavIndexInfo>; override;
-    /// <summary>활성 스키마에서 지정한 테이블의 트리거 이름. 테이블명이 비어 있으면 스키마 전체의 고유 트리거 이름.</summary>
+    /// <summary>Trigger names of the given table in the active schema. If the table name is empty, the distinct
+/// trigger names of the whole schema.</summary>
     function GetTriggers(const ATable: string): TArray<TNavTriggerInfo>; override;
-    /// <summary>연결 중인 서버의 버전과 최대 연결 수, 현재 데이터베이스의 인코딩과 정렬 규칙.</summary>
+    /// <summary>Version and maximum connections of the connected server, encoding and collation of the current
+/// database.</summary>
     function GetProperties: TArray<TNavPropertyInfo>; override;
-    /// <summary>pg_catalog와 information_schema를 제외한 조회 가능한 시퀀스의 이름과 증가량.</summary>
-    /// <remarks>주의: CurrentValue는 실제 시퀀스 값과 관계없이 항상 0.</remarks>
+    /// <summary>Names and increments of the queryable sequences, excluding pg_catalog and information_schema.</summary>
+    /// <remarks>Warning: CurrentValue is always 0 regardless of the actual sequence value.</remarks>
     function GetSequences: TArray<TNavSequenceInfo>; override;
-    /// <summary>pg_catalog와 information_schema를 제외한 조회 가능한 함수의 이름, 반환 자료형 및 구현 언어.</summary>
+    /// <summary>Names, return data types and implementation languages of the queryable functions, excluding
+/// pg_catalog and information_schema.</summary>
     function GetFunctions: TArray<TNavRoutineInfo>; override;
-    /// <summary>pg_catalog와 information_schema를 제외한 조회 가능한 프로시저의 이름.</summary>
+    /// <summary>Names of the queryable procedures, excluding pg_catalog and information_schema.</summary>
     function GetProcedures: TArray<TNavRoutineInfo>; override;
 
-    /// <summary>컬럼과 기본 키를 바탕으로 재구성한 CREATE TABLE 문 또는 뷰 정의를 담은 CREATE OR REPLACE VIEW 문.</summary>
+    /// <summary>A CREATE TABLE statement reconstructed from columns and primary key, or a CREATE OR REPLACE VIEW
+/// statement holding the view definition.</summary>
     function GetDDL(const ATable: string): string; override;
-    /// <summary>기본 키 충돌 시 비키 컬럼을 갱신하는 INSERT 문 생성. 키 컬럼만 있으면 DO NOTHING 적용.</summary>
-    /// <remarks>주의: 기본 키가 없으면 충돌 처리 절이 없는 일반 INSERT 생성.</remarks>
+    /// <summary>Generates an INSERT statement that updates non-key columns on a primary key conflict. If there are
+/// only key columns, applies DO NOTHING.</summary>
+    /// <remarks>Warning: without a primary key, generates a plain INSERT without a conflict clause.</remarks>
     function GenerateUpsert(const ATable: string): string; override;
-    /// <summary>지정한 테이블의 컬럼과 기본 키, 외래 키, 단일 컬럼 UNIQUE 및 CHECK 제약 정보.</summary>
+    /// <summary>Columns of the given table and primary key, foreign key, single-column UNIQUE and CHECK constraint
+/// information.</summary>
     function GetTableDetail(const ATable: string): TNavTableDetail; override;
-    /// <summary>지정한 테이블의 외래 키 컬럼, 참조 테이블과 컬럼, UPDATE 및 DELETE 동작.</summary>
+    /// <summary>Foreign key columns of the given table, referenced table and columns, UPDATE and DELETE
+/// actions.</summary>
     function GetForeignKeys(const ATable: string): TArray<TNavForeignKeyInfo>; override;
-    /// <summary>search_path로 찾은 테이블 또는 해당 테이블의 컬럼에 등록된 PostgreSQL 코멘트.</summary>
+    /// <summary>PostgreSQL comment registered on the table found through search_path or on a column of that
+/// table.</summary>
     function GetComment(const AType, AName, ASubName: string): string; override;
-    /// <summary>COMMENT ON으로 테이블 또는 컬럼의 코멘트 저장. 미접속 상태나 그 외 유형은 처리 생략.</summary>
+    /// <summary>Stores a table or column comment with COMMENT ON. Skipped if not connected or for other
+/// types.</summary>
     procedure SetComment(const AType, AName, ASubName, AComment: string); override;
-    /// <summary>PostgreSQL의 기본 코멘트 기능을 사용할 수 있는 연결 상태면 True.</summary>
+    /// <summary>True if the connection state allows PostgreSQL's built-in comment feature to be used.</summary>
     function HasCommentTable: Boolean; override;
 
-    { ---- 스키마 관리 (PG 고유 — IDatabaseProvider 에는 미노출) ---- }
+    { ---- schema management (PG specific — not exposed in IDatabaseProvider) ---- }
 
     /// <summary>
-    ///   비시스템 스키마 목록 (네비게이터 드롭다운/스위처 용).
+    ///   List of non-system schemas (for the navigator dropdown/switcher).
     /// </summary>
     function GetSchemas: TArray<string>;
 
     /// <summary>
-    ///   현재 활성 스키마 — current_schema().
+    ///   Currently active schema — current_schema().
     /// </summary>
     function GetCurrentSchema: string;
 
     /// <summary>
-    ///   활성 스키마 전환 — primary/worker 양쪽에 SET search_path 발행 + 캐시 무효화.
+    ///   Switches the active schema — issues SET search_path on both primary and worker + invalidates the cache.
     /// </summary>
     procedure SetCurrentSchema(const ASchema: string);
 
     /// <summary>
-    ///   내부 PostgreSQL database 객체
+    ///   Internal PostgreSQL database object
     /// </summary>
     property Database: TPgDatabase read PgDatabase;
   end;
@@ -111,8 +123,9 @@ type
   /// </summary>
   TPgProviderFactory = class(TInterfacedObject, IDatabaseProviderFactory)
   public
-    /// <summary>postgresql:// URI로 데이터베이스를 열고 그 연결을 소유하는 Provider 생성.</summary>
-    /// <remarks>주의: APassword가 비어 있지 않고 URI를 파싱할 수 있으면 URI의 기존 비밀번호를 덮어씀.</remarks>
+    /// <summary>Opens the database with a postgresql:// URI and creates a Provider that owns the connection.</summary>
+    /// <remarks>Warning: if APassword is not empty and the URI can be parsed, it overwrites the existing password
+    /// of the URI.</remarks>
     function CreateProvider(const AFilePath: string;
       const APassword: string = ''): IDatabaseProvider;
   end;

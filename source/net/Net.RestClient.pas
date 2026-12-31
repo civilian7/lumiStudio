@@ -1,15 +1,17 @@
 ﻿/// <summary>
-///   REST 클라이언트 — 기준 URL + 기본 헤더 + 인증 전략 + 재시도. <c>Net.HttpRequest</c> 위의 얇은 층.
+///   REST client: base URL + default headers + authentication strategy + retry. A thin layer on <c>Net.HttpRequest</c>.
 /// </summary>
 /// <remarks>
 ///   <list type="bullet">
-///     <item><c>NewRequest(경로)</c> — 기준 URL 을 붙이고 기본 헤더·인증을 넣은 빌더. 이어서 <c>Header</c>·<c>Json</c>… 후 <c>Send</c>.</item>
-///     <item>단축 verb(<c>Get</c>·<c>Post</c>·<c>PostJson</c>·<c>PostForm</c>…)는 재시도 정책(기본 429·503 지수 백오프, 3회)을 따른다.</item>
-///     <item>인증 전략: <c>RestBearer</c>·<c>RestBearerDynamic</c>·<c>RestApiKey</c>·<c>RestBasic</c> — 매 요청 직전에 불린다.</item>
+///     <item><c>NewRequest(path)</c>: a builder with the base URL attached and default headers and authentication. Then <c>Header</c>, <c>Json</c>… and <c>Send</c>.</item>
+///     <item>The shortcut verbs (<c>Get</c>, <c>Post</c>, <c>PostJson</c>, <c>PostForm</c>…) follow the retry policy (by default exponential backoff on 429 and 503, 3 times).</item>
+///     <item>Authentication strategies: <c>RestBearer</c>, <c>RestBearerDynamic</c>, <c>RestApiKey</c>, <c>RestBasic</c>, called just before each request.</item>
 ///   </list>
-///   <para>주의: 재시도 대기는 부른 스레드에서 <c>Sleep</c> 한다 — 메인 스레드에서 부르면 그동안 화면이 멈춘다.</para>
-///   <para>클라이언트를 주지 않으면 <c>THttpRequest.SharedClient</c> 를 쓰고, <c>SetTimeouts</c> 는 이 인스턴스의 요청에만 먹는다.
-///   클라이언트를 주었으면 그것을 그대로 쓴다 — 만든 쪽이 이 인스턴스와 그 요청보다 오래 두고 <c>Free</c> 한다.</para>
+///   <para>Warning: retry waits <c>Sleep</c> on the calling thread: if called on the main thread, the screen freezes
+///   meanwhile.</para>
+///   <para>If no client is given, <c>THttpRequest.SharedClient</c> is used and <c>SetTimeouts</c> applies only to this
+///   instance's requests. If a client is given, it is used as is: its creator keeps it longer than this instance and its
+///   requests, then <c>Free</c>s it.</para>
 /// </remarks>
 unit Net.RestClient;
 
@@ -25,67 +27,73 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>매 요청 직전에 불려 인증 헤더 등을 넣는다.</summary>
+  /// <summary>Called just before each request to add authentication headers and the like.</summary>
   TRestAuthProc = reference to procedure(const ARequest: IHttpRequestBuilder);
 
   /// <summary>
-  ///   재시도 정책 — 상태 코드·시도 횟수(0부터)·<c>Retry-After</c>(초, 없으면 0)를 받아 기다릴 ms 를 돌려준다. 0 이면 그만둔다.
+  ///   Retry policy: receives the status code, attempt count (from 0) and <c>Retry-After</c> (seconds, 0 if absent) and
+  ///   returns the ms to wait. 0 gives up.
   /// </summary>
   TRestRetryProc = reference to function(AStatus, AAttempt, ARetryAfterSec: Integer): Integer;
 
-  /// <summary>폼 필드 하나(<c>PostForm</c> 용).</summary>
+  /// <summary>One form field (for <c>PostForm</c>).</summary>
   TFormPair = record
     Name: string;
     Value: string;
-    /// <summary>이름과 값으로 만든다.</summary>
+    /// <summary>Creates from a name and value.</summary>
     class function Pair(const AName, AValue: string): TFormPair; static;
   end;
 
-  /// <summary>REST 클라이언트.</summary>
+  /// <summary>REST client.</summary>
   IRestClient = interface
     ['{5A1F7C2E-8B3D-4E6A-9C10-2D7E4B8F1A35}']
-    /// <summary>기준 URL. 요청 경로가 이 뒤에 붙는다(사이의 <c>/</c> 는 하나로 맞춘다).</summary>
+    /// <summary>Base URL. The request path is appended to it (the <c>/</c> between is normalized to one).</summary>
     procedure SetBaseUrl(const AUrl: string);
-    /// <summary>인증 전략. nil 이면 인증 없이 보낸다.</summary>
+    /// <summary>Authentication strategy. nil sends without authentication.</summary>
     procedure SetAuth(const AProc: TRestAuthProc);
-    /// <summary>모든 요청에 넣을 헤더(같은 이름이면 바꾼다, 값이 비면 뺀다).</summary>
+    /// <summary>A header to put in every request (replaces the same name, removed if the value is empty).</summary>
     procedure SetDefaultHeader(const AName, AValue: string);
     /// <summary>
-    ///   시간 제한(ms). 셋 중 가장 큰 값을 이 인스턴스가 만드는 요청의 <c>TimeoutMs</c> 로 정한다. 0 은 무시한다.
+    ///   Time limit (ms). The largest of the three becomes the <c>TimeoutMs</c> of requests this instance makes. 0 is
+    ///   ignored.
     /// </summary>
     /// <remarks>
-    ///   주의: 시간 제한은 하나다 — 「마지막 송수신 뒤 이만큼 조용하면 끝」(연결 대기 포함).
+    ///   Warning: there is only one time limit: "end after this much quiet since the last send or receive" (including
+    ///   the wait to connect).
     /// </remarks>
     procedure SetTimeouts(AConnectMs, ASendMs, ARecvMs: Integer);
     /// <summary>User-Agent.</summary>
     procedure SetUserAgent(const AValue: string);
-    /// <summary>재시도 정책. nil 이면 재시도하지 않는다.</summary>
+    /// <summary>Retry policy. nil does not retry.</summary>
     procedure SetRetryPolicy(const AProc: TRestRetryProc);
-    /// <summary><c>NewRequest</c> 의 기본 메서드(기본 <c>GET</c>). 모든 호출이 POST 인 RPC 형 API 에서 <c>POST</c>.</summary>
+    /// <summary>Default method of <c>NewRequest</c> (default <c>GET</c>). <c>POST</c> for RPC-style APIs where every call is a POST.</summary>
     procedure SetDefaultMethod(const AValue: string);
     /// <summary>
-    ///   멱등이 아닌 메서드(POST·PATCH)도 429 밖의 상태(503 등)에서 재시도할지. 기본 False — 429 만 재시도한다.
+    ///   Whether non-idempotent methods (POST, PATCH) are also retried on statuses other than 429 (503 etc.). Default
+    ///   False: only 429 is retried.
     /// </summary>
-    /// <remarks>주의: 켜려면 서버가 같은 요청을 두 번 받아도 한 번만 반영하는지(멱등 키 등) 먼저 확인한다.</remarks>
+    /// <remarks>Warning: before turning this on, check that the server applies the same request only once when received twice (idempotency key etc.).</remarks>
     procedure SetRetryUnsafeMethods(AValue: Boolean);
 
-    /// <summary>기준 URL·기본 헤더·인증을 넣은 빌더.</summary>
+    /// <summary>A builder with the base URL, default headers and authentication.</summary>
     function NewRequest(const APath: string): IHttpRequestBuilder;
     /// <summary>
-    ///   <c>ABuild</c> 가 만든 요청을 재시도 정책에 따라 보낸다. 시도마다 <c>ABuild</c> 를 다시 불러 새 요청을 만든다.
+    ///   Sends the request <c>ABuild</c> makes, following the retry policy. <c>ABuild</c> is called again for each
+    ///   attempt to make a new request.
     /// </summary>
     /// <remarks>
-    ///   주의: <c>ABuild</c> 는 <c>NewRequest</c> 로 시작한다 — 그래야 재시도에도 기본 헤더·User-Agent·인증(토큰 갱신 포함)이
-    ///   들어간다. 이미 만든 빌더 하나를 돌려주면 같은 빌더를 두 번 보낸다.
+    ///   Warning: <c>ABuild</c> starts with <c>NewRequest</c>, so that default headers, User-Agent and authentication
+    ///   (including token renewal) are included on retries too. Returning one already built builder sends the same
+    ///   builder twice.
     /// </remarks>
     function SendWithRetry(const ABuild: TFunc<IHttpRequestBuilder>): IHttpReply;
     /// <summary>GET.</summary>
     function Get(const APath: string): IHttpReply;
-    /// <summary>POST(문자열 본문 그대로).</summary>
+    /// <summary>POST (string body as is).</summary>
     function Post(const APath, ABody: string): IHttpReply;
-    /// <summary>PUT(문자열 본문 그대로).</summary>
+    /// <summary>PUT (string body as is).</summary>
     function Put(const APath, ABody: string): IHttpReply;
-    /// <summary>PATCH(문자열 본문 그대로).</summary>
+    /// <summary>PATCH (string body as is).</summary>
     function Patch(const APath, ABody: string): IHttpReply;
     /// <summary>DELETE.</summary>
     function Delete(const APath: string): IHttpReply;
@@ -93,15 +101,15 @@ type
     function PostJson(const APath, ABody: string): IHttpReply;
     /// <summary>PUT, <c>application/json</c>.</summary>
     function PutJson(const APath, ABody: string): IHttpReply;
-    /// <summary>POST, JSON 객체를 직렬화해서. 객체는 호출자가 가진다.</summary>
+    /// <summary>POST, serializing a JSON object. The caller keeps the object.</summary>
     function PostJsonObject(const APath: string; const AObj: TJsonObject): IHttpReply;
-    /// <summary>POST, <c>application/x-www-form-urlencoded</c>(이름·값을 퍼센트 인코딩한다).</summary>
+    /// <summary>POST, <c>application/x-www-form-urlencoded</c> (names and values percent-encoded).</summary>
     function PostForm(const APath: string; const AFields: TArray<TFormPair>): IHttpReply;
-    /// <summary>파일로 받는다(기준 URL·헤더·인증 적용, 재시도 없음). 결과는 <c>IHttpRequestBuilder.Download</c> 와 같다.</summary>
+    /// <summary>Downloads to a file (base URL, headers and authentication applied, no retry). The result is the same as <c>IHttpRequestBuilder.Download</c>.</summary>
     function Download(const APath, ADestPath: string; const AProgress: THttpProgress = nil): IHttpReply;
   end;
 
-  /// <summary>REST 클라이언트 구현. <c>TRestClient.New</c> 로 만든다.</summary>
+  /// <summary>REST client implementation. Create with <c>TRestClient.New</c>.</summary>
   TRestClient = class(TInterfacedObject, IRestClient)
   strict private
     FAuth: TRestAuthProc;
@@ -115,9 +123,9 @@ type
     FUserAgent: string;
   public
     constructor Create(const ABaseUrl: string; AClient: THttpClient = nil);
-    /// <summary>새 인스턴스. AClient 가 nil 이면 <c>THttpRequest.SharedClient</c>.</summary>
+    /// <summary>New instance. <c>THttpRequest.SharedClient</c> if AClient is nil.</summary>
     class function New(const ABaseUrl: string = ''; AClient: THttpClient = nil): IRestClient; static;
-    /// <summary>기준 URL 과 경로를 잇는다 — 사이의 <c>/</c> 를 하나로 맞춘다.</summary>
+    /// <summary>Joins the base URL and path, normalizing the <c>/</c> between to one.</summary>
     class function JoinUrl(const ABaseUrl, APath: string): string; static;
 
     procedure SetBaseUrl(const AUrl: string);
@@ -143,20 +151,21 @@ type
   end;
 
 const
-  /// <summary>기본 재시도 정책이 따르는 <c>Retry-After</c> 의 상한(초). 이보다 길면 기다리지 않고 응답을 돌려준다.</summary>
+  /// <summary>Upper limit (seconds) of <c>Retry-After</c> that the default retry policy follows. If longer, it does not wait and returns the response.</summary>
   REST_MAX_RETRY_AFTER_SEC = 60;
 
 /// <summary>
-///   기본 재시도 — 429·503 만, 최대 3회. <c>Retry-After</c> 가 있으면 그만큼(<c>REST_MAX_RETRY_AFTER_SEC</c> 를 넘으면
-///   재시도하지 않는다), 없으면 1·2·4초. 503 재시도는 멱등 메서드만(<c>SetRetryUnsafeMethods</c>).
+///   Default retry: only 429 and 503, at most 3 times. With <c>Retry-After</c>, that long (no retry if it exceeds
+///   <c>REST_MAX_RETRY_AFTER_SEC</c>), otherwise 1, 2, 4 seconds. 503 retry is only for idempotent methods
+///   (<c>SetRetryUnsafeMethods</c>).
 /// </summary>
 function DefaultRetryPolicy: TRestRetryProc;
 
-/// <summary>고정 토큰 — <c>Authorization: Bearer &lt;토큰&gt;</c>.</summary>
+/// <summary>Fixed token: <c>Authorization: Bearer &lt;token&gt;</c>.</summary>
 function RestBearer(const AToken: string): TRestAuthProc;
-/// <summary>매 요청마다 ATokenGetter 로 토큰을 읽는다(갱신은 부른 쪽의 몫). 빈 값이면 헤더를 넣지 않는다.</summary>
+/// <summary>Reads the token with ATokenGetter for each request (renewal is up to the caller). No header if empty.</summary>
 function RestBearerDynamic(const ATokenGetter: TFunc<string>): TRestAuthProc;
-/// <summary>API 키를 헤더로(예: <c>RestApiKey('X-API-Key', '...')</c>).</summary>
+/// <summary>API key as a header (e.g. <c>RestApiKey('X-API-Key', '...')</c>).</summary>
 function RestApiKey(const AHeaderName, AKey: string): TRestAuthProc;
 /// <summary>HTTP Basic.</summary>
 function RestBasic(const AUser, APassword: string): TRestAuthProc;

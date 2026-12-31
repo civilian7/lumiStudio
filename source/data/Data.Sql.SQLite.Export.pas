@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   SQLite 데이터베이스 덤프 유틸리티.
+///   SQLite database dump utility.
 /// </summary>
 unit Data.Sql.SQLite.Export;
 
@@ -24,21 +24,22 @@ resourcestring
 
 type
   /// <summary>
-  ///   SQLite DB 덤프 유틸리티
+  ///   SQLite DB dump utility
   /// </summary>
   TSQLiteDump = class
   public
     /// <summary>
-    ///   데이터베이스 전체를 SQL 덤프합니다 (CREATE TABLE + INSERT).
+    ///   SQL-dumps the whole database (CREATE TABLE + INSERT).
     /// </summary>
     /// <remarks>
-    ///   주의: 결과는 암호화되지 않은 글입니다. 암호화 DB 도 그렇습니다. 쓰는 동안에는 같은 폴더의 <c>AFileName + '.tmp'</c> 에
-    ///   있고, 실패하면 지웁니다. 암호화된 사본이 필요하면 <c>TSQLiteDatabase.BackupToFile</c> 을 쓰십시오.
+    ///   Warning: the result is unencrypted text, even for an encrypted DB. While writing, it is in
+    ///   <c>AFileName + '.tmp'</c> in the same folder, and it is deleted on failure. If you need an encrypted copy,
+    ///   use <c>TSQLiteDatabase.BackupToFile</c>.
     /// </remarks>
     class procedure DumpDatabase(ADB: HSQLiteDB; const AFileName: string; const ATables: TArray<string> = nil);
   end;
 
-  { 하위 호환용 alias }
+  { alias for backward compatibility }
   TSQLiteExport = TSQLiteDump;
 
 implementation

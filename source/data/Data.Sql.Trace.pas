@@ -1,5 +1,6 @@
 ﻿/// <summary>
-///   SQL 추적 — 연결이 실제로 보낸 문장을 걸린 시간·행 수·오류와 함께 <c>TLog</c> 에 남깁니다.
+///   SQL tracing — records in <c>TLog</c> the statements a connection actually sent, with the time taken, row
+///   count and errors.
 /// </summary>
 unit Data.Sql.Trace;
 
@@ -14,14 +15,17 @@ uses
 
 type
   /// <summary>
-  ///   SQL 추적의 켬·끔과 기록. 기본은 꺼져 있고, <c>TSqlTrace.Enabled := True</c> 나 환경 변수
-  ///   <c>LUMI_SQL_TRACE=1</c> 로 켭니다. 기록은 태그 <c>SQL</c> 로 갑니다(성공은 Debug, 실패는 Warning).
+  ///   Turns SQL tracing on and off and records. Off by default; turn it on with <c>TSqlTrace.Enabled := True</c>
+  ///   or the environment variable
+  ///   <c>LUMI_SQL_TRACE=1</c>. Records go with the tag <c>SQL</c> (success is Debug, failure is Warning).
   /// </summary>
   /// <remarks>
-  ///   주의: 매개변수는 종류와 길이만 남깁니다 — 값에는 개인 정보가 들 수 있습니다. 오류 글에 든 매개변수 값도 가립니다.
-  ///   문장에 직접 써 넣은 문자열 리터럴도 가리고 주석은 뺍니다. 암호를 다루는 문장(<c>PRAGMA key</c>,
-  ///   <c>ATTACH … KEY</c>, <c>ALTER USER … PASSWORD</c>, <c>IDENTIFIED BY</c>)은 그 낱말 뒤를 모두 가리고 오류 글도 남기지
-  ///   않습니다. 큰따옴표로 쓴 글(보통 이름)과 숫자는 남으므로, 값은 매개변수로 넘기십시오.
+  ///   Warning: for parameters only kind and length are kept — values may contain personal information. Parameter
+  ///   values in error text are hidden too. String literals written directly in a statement are also hidden and
+  ///   comments are removed. For statements that handle passwords (<c>PRAGMA key</c>,
+  ///   <c>ATTACH … KEY</c>, <c>ALTER USER … PASSWORD</c>, <c>IDENTIFIED BY</c>), everything after those words is
+  ///   hidden and the error text is not kept either. Text written in double quotes (usually names) and numbers
+  ///   remain, so pass values as parameters.
   /// </remarks>
   TSqlTrace = class sealed
   private
@@ -33,37 +37,40 @@ type
     class function HideSecrets(const AStatement: string; var AHasSecret: Boolean): string; static;
   public
     const
-      /// <summary>기록의 태그.</summary>
+      /// <summary>Tag of the records.</summary>
       Tag = 'SQL';
 
-    /// <summary>시간을 재기 시작합니다. 돌려준 값을 아래 메서드에 넘깁니다.</summary>
+    /// <summary>Starts timing. Pass the returned value to the methods below.</summary>
     class function Start: Int64; static;
-    /// <summary>끝난 문장을 남깁니다.</summary>
+    /// <summary>Records a finished statement.</summary>
     class procedure Done(const ASQL: string; AStarted: Int64); overload; static;
-    /// <summary>결과가 있는 문장을 남깁니다. 결과가 실패면 오류로 남깁니다.</summary>
+    /// <summary>Records a statement with a result. If the result failed, records it as an error.</summary>
     class procedure Done(const ASQL: string; const AParams: TArray<TParamValue>; AStarted: Int64;
       AResult: TQueryResult); overload; static;
-    /// <summary>행을 하나씩 읽는 결과의 문장을 남깁니다. 결과가 실패면 오류로 남깁니다.</summary>
+    /// <summary>Records a statement of a result read one row at a time. If the result failed, records it as an
+/// error.</summary>
     class procedure Done(const ASQL: string; AStarted: Int64; const AResult: IQueryResult); overload; static;
-    /// <summary>바뀐 행 수를 아는 문장을 남깁니다.</summary>
+    /// <summary>Records a statement whose changed row count is known.</summary>
     class procedure Done(const ASQL: string; const AParams: TArray<TParamValue>; AStarted: Int64;
       AChanges: Int64); overload; static;
-    /// <summary>예외로 끝난 문장을 남깁니다.</summary>
+    /// <summary>Records a statement that ended with an exception.</summary>
     class procedure Failed(const ASQL: string; const AParams: TArray<TParamValue>; AStarted: Int64;
       const AError: string); static;
 
-    /// <summary>매개변수의 이름·종류·길이. 값은 없습니다.</summary>
+    /// <summary>Parameter names, kinds and lengths. No values.</summary>
     class function DescribeParams(const AParams: TArray<TParamValue>): string; static;
     /// <summary>
-    ///   남겨도 되는 문장 — 문자열 리터럴을 <c>'***'</c> 로 바꾸고, 주석을 빼고, 암호를 다루는 문장의 뒷부분을 가립니다.
+    ///   The statement that may be kept — replaces string literals with <c>'***'</c>, removes comments, and hides
+    ///   the rest of statements that handle passwords.
     /// </summary>
-    /// <param name="ALiterals">문장에 있던 문자열 리터럴의 내용(오류 글에서도 가리려고).</param>
-    /// <param name="AHasSecret">암호를 다루는 문장이 있는가.</param>
+    /// <param name="ALiterals">Contents of the string literals in the statement (to hide them in error text
+    /// too).</param>
+    /// <param name="AHasSecret">Whether there is a statement that handles passwords.</param>
     class function SafeSql(const ASQL: string; out ALiterals: TArray<string>; out AHasSecret: Boolean): string; static;
-    /// <summary>글에 든 매개변수 값을 가립니다(데이터베이스가 오류 글에 값을 넣기도 합니다).</summary>
+    /// <summary>Hides parameter values contained in text (databases sometimes put values in error text).</summary>
     class function MaskValues(const AText: string; const AParams: TArray<TParamValue>): string; static;
 
-    /// <summary>추적하는가(기본 꺼짐).</summary>
+    /// <summary>Whether tracing (off by default).</summary>
     class property Enabled: Boolean read FEnabled write FEnabled;
   end;
 

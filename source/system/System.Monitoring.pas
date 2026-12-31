@@ -1,18 +1,20 @@
 ﻿/// <summary>
-///   시스템을 감시하는 컴포넌트의 공통 바탕 — 폴더, 서비스, 이벤트 기록 감시가 이 위에 선다.
+///   Common base of components that monitor the system: folder, service and event log monitoring stand on it.
 /// </summary>
 /// <remarks>
-///   <para>감시 하나는 컴포넌트(<see cref="TSystemMonitor"/>)와, 켜져 있는 동안만 사는 세션
-///   (<see cref="TMonitorSession"/>)으로 나뉜다. 세션은 스레드를 하나 갖고, 감시할 것을 열고 기다리고 닫는 일을 모두
-///   그 스레드에서 한다.</para>
-///   <para><b>이벤트가 오는 스레드.</b> 기본은 메인 스레드다(<c>etMain</c>). 메인 스레드가 <c>CheckSynchronize</c> 를
-///   부르지 않는 콘솔 프로그램과 서비스에서는 이벤트가 오지 않으므로 <c>etWorker</c> 로 둔다. 그때는 감시의 스레드에서
-///   하나씩 온다.</para>
-///   <para><b>끄기와 해제.</b> <c>Active := False</c> 와 해제는 도는 이벤트가 끝나기를 기다리고, 돌아온 뒤에는 이벤트가
-///   오지 않는다. 이벤트 안에서 끄거나 해제해도 된다 — 그때는 자기 자신을 기다리지 않는다.</para>
-///   <para><b>새 감시를 만들 때.</b> 세션의 <c>Open</c>, <c>Run</c>, <c>Close</c> 를 채우고, 알릴 것은 <c>Post</c> 로
-///   넘긴다. Windows 가 부르는 콜백에서는 <c>Post</c> 만 한다: 이벤트가 그 콜백 안에서 돌지 않으므로 이벤트에서 감시를 꺼도
-///   콜백 등록을 푸는 일이 자기를 기다려 멈추지 않는다.</para>
+///   <para>One monitor is split into a component (<see cref="TSystemMonitor"/>) and a session that lives only while it
+///   is on (<see cref="TMonitorSession"/>). The session has one thread and does opening, waiting on and closing what is
+///   monitored all on that thread.</para>
+///   <para>Thread events come on. The main thread by default (<c>etMain</c>). In console programs and services
+///   whose main thread does not call <c>CheckSynchronize</c> events do not arrive, so set <c>etWorker</c>. Then they
+///   come one at a time on the monitor's thread.</para>
+///   <para>Turning off and freeing. <c>Active := False</c> and freeing wait for the running event to finish, and
+///   after they return no events come. Turning off or freeing inside an event is allowed: it then does not wait for
+///   itself.</para>
+///   <para>Making a new monitor. Fill in the session's <c>Open</c>, <c>Run</c> and <c>Close</c>, and pass what
+///   to report with <c>Post</c>. In a callback Windows calls, only <c>Post</c>: since the event does not run inside
+///   that callback, turning off the monitor in an event does not stall with unregistering the callback waiting on
+///   itself.</para>
 /// </remarks>
 unit System.Monitoring;
 
@@ -30,22 +32,22 @@ uses
 type
   TSystemMonitor = class;
 
-  /// <summary>이벤트가 오는 스레드.</summary>
+  /// <summary>Thread events come on.</summary>
   TMonitorEventThread = (
-    /// <summary>메인 스레드. 메시지 루프나 <c>CheckSynchronize</c> 가 돌아야 온다.</summary>
+    /// <summary>Main thread. Arrives only when a message loop or <c>CheckSynchronize</c> runs.</summary>
     etMain,
-    /// <summary>감시의 스레드. 콘솔 프로그램과 서비스에서 쓴다. 화면을 만지지 말 것.</summary>
+    /// <summary>The monitor's thread. Used in console programs and services. Do not touch the screen.</summary>
     etWorker
   );
 
-  /// <summary>감시를 이어 가지 못하게 된 일을 알리는 이벤트.</summary>
-  /// <param name="AErrorCode">Windows 오류 코드. 없으면 0.</param>
+  /// <summary>Event reporting that monitoring could not continue.</summary>
+  /// <param name="AErrorCode">Windows error code. 0 if none.</param>
   TMonitorErrorEvent = procedure(Sender: TObject; AErrorCode: Cardinal; const AMessage: string) of object;
 
-  /// <summary><see cref="TMonitorSession.Wait"/> 이 돌아온 까닭.</summary>
+  /// <summary>Why <see cref="TMonitorSession.Wait"/> returned.</summary>
   TMonitorWait = (mwStopped, mwTimeout, mwSignaled);
 
-  /// <summary>컴포넌트가 쥐는 세션. <see cref="TMonitorSession"/> 이 구현한다.</summary>
+  /// <summary>Session held by the component. Implemented by <see cref="TMonitorSession"/>.</summary>
   IMonitorSession = interface
     ['{6E0D7C55-3B0B-4E58-9C0C-6B7A1B5F2A41}']
     procedure Detach;
@@ -55,20 +57,20 @@ type
     procedure Stop;
   end;
 
-  /// <summary>켜져 있는 동안의 감시 하나: 스레드, 멈춤 신호, 이벤트 전달.</summary>
+  /// <summary>One monitoring while on: thread, stop signal, event delivery.</summary>
   /// <remarks>
-  ///   <para>주의: 컴포넌트의 속성은 생성자에서 복사해 둔다. <c>Owner</c> 는 <c>Post</c> 에 넘긴 프로시저 안에서만
-  ///   쓴다 — 그 밖의 자리에서는 이미 해제됐을 수 있다.</para>
+  ///   <para>Warning: component properties are copied in the constructor. Use <c>Owner</c> only inside a procedure
+  ///   passed to <c>Post</c>: elsewhere it may already be freed.</para>
   /// </remarks>
   TMonitorSession = class(TInterfacedObject, IMonitorSession)
   strict private
     FEventThread: TMonitorEventThread;
-    { 이벤트가 도는 동안 쥔다. 끄는 쪽은 이것을 얻어 도는 이벤트가 끝나기를 기다린다. 같은 스레드에서는 다시
-      얻을 수 있어 이벤트 안에서 꺼도 멈추지 않는다. }
+    { Held while an event runs. The one turning off acquires it to wait for the running event to end. The same thread can
+      acquire it again, so turning off inside an event does not stall. }
     FGate: TCriticalSection;
     FOwner: TSystemMonitor;
     FPendingCount: Integer;
-    { etWorker 에서 세션의 스레드가 실행할 이벤트들 }
+    { Events the session thread is to run for etWorker }
     FQueue: TQueue<TProc>;
     FQueueLock: TCriticalSection;
     FStopEvent: THandle;
@@ -81,32 +83,32 @@ type
   private
     procedure ThreadMain;
   protected
-    /// <summary>감시할 것을 연다. 세션의 스레드에서 돌고, 예외는 <c>Active := True</c> 를 부른 쪽에서 난다.</summary>
+    /// <summary>Opens what is monitored. Runs on the session thread; exceptions arise where <c>Active := True</c> was called.</summary>
     procedure Open; virtual;
-    /// <summary>멈추라고 할 때까지 감시한다: <see cref="Wait"/> 이 <c>mwStopped</c> 를 돌려주면 나온다.</summary>
+    /// <summary>Monitors until told to stop: exits when <see cref="Wait"/> returns <c>mwStopped</c>.</summary>
     procedure Run; virtual;
-    /// <summary>연 것을 닫는다. 세션의 스레드에서 돌고, <c>Open</c> 이 중간에 실패했을 때도 부른다.</summary>
+    /// <summary>Closes what was opened. Runs on the session thread; also called when <c>Open</c> failed midway.</summary>
     procedure Close; virtual;
 
-    /// <summary>이벤트 하나를 정해진 스레드에서 실행하게 넘긴다. 어느 스레드에서 불러도 된다. 멈춘 뒤의 것은 버린다.</summary>
+    /// <summary>Passes one event to run on the set thread. Callable from any thread. Discarded after stop.</summary>
     procedure Post(const AEvent: TProc);
-    /// <summary>컴포넌트의 <c>OnError</c> 를 실행하게 넘긴다.</summary>
+    /// <summary>Passes on running the component's <c>OnError</c>.</summary>
     procedure PostError(AErrorCode: Cardinal; const AMessage: string);
-    /// <summary>핸들 가운데 하나가 신호를 받거나, 시간이 다 되거나, 멈추라고 할 때까지 기다린다. 세션의 스레드에서만 부른다.</summary>
-    /// <param name="AIndex">신호를 받은 핸들의 번호(<c>mwSignaled</c> 일 때).</param>
+    /// <summary>Waits until a handle is signaled, time runs out or stop is requested. Call only on the session thread.</summary>
+    /// <param name="AIndex">Number of the signaled handle (when <c>mwSignaled</c>).</param>
     function  Wait(const AHandles: array of THandle; ATimeoutMs: Cardinal; out AIndex: Integer): TMonitorWait;
 
-    /// <summary>이벤트를 받을 컴포넌트.</summary>
+    /// <summary>Component that receives events.</summary>
     property Owner: TSystemMonitor read FOwner;
-    /// <summary>넘겼지만 아직 실행하지 않은 이벤트 수. 받는 쪽이 밀렸는지 본다.</summary>
+    /// <summary>Number of events passed but not yet run. Shows whether the receiver is backed up.</summary>
     property PendingCount: Integer read FPendingCount;
-    /// <summary>멈추는 중이면 True.</summary>
+    /// <summary>True while stopping.</summary>
     property Stopping: Boolean read FStopping;
   public
     constructor Create(AOwner: TSystemMonitor);
     destructor Destroy; override;
 
-    { IMonitorSession — 컴포넌트가 부른다 }
+    { IMonitorSession: called by the component }
     procedure Detach;
     function  Finished: Boolean;
     function  OnOwnThread: Boolean;
@@ -114,15 +116,15 @@ type
     procedure Stop;
   end;
 
-  /// <summary>감시 컴포넌트의 바탕.</summary>
+  /// <summary>Base of monitoring components.</summary>
   /// <remarks>
-  ///   디자인 때는 감시하지 않는다. 폼 파일의 <c>Active = True</c> 는 폼을 다 읽은 뒤에 켜진다. 그때 켜지 못하면
-  ///   <c>OnError</c> 로 알리고, 그것이 없으면 예외가 난다.
+  ///   Does not monitor at design time. <c>Active = True</c> in a form file is turned on after the form is fully read.
+  ///   If it cannot be turned on then, <c>OnError</c> reports it, and without one an exception is raised.
   /// </remarks>
   TSystemMonitor = class(TComponent)
   strict private
     FActive: Boolean;
-    { 이벤트 안에서 꺼서 아직 끝나기를 기다리지 못한 세션 }
+    { Sessions turned off inside an event, not yet waited for to end }
     FEnding: TList<IMonitorSession>;
     FEventThread: TMonitorEventThread;
     FLock: TCriticalSection;
@@ -134,23 +136,23 @@ type
     procedure StartSession;
     procedure StopSessions(ADestroying: Boolean);
   protected
-    /// <summary>지금 속성대로 세션을 만든다. 아직 열지 않는다.</summary>
+    /// <summary>Makes a session according to the current properties. Does not open yet.</summary>
     function  CreateSession: IMonitorSession; virtual; abstract;
     procedure DoError(AErrorCode: Cardinal; const AMessage: string);
     procedure Loaded; override;
-    /// <summary>켜져 있으면 껐다가 다시 켠다. 감시 대상을 바꾸는 속성이 부른다.</summary>
+    /// <summary>If on, turns off and on again. Called by properties that change what is monitored.</summary>
     procedure Restart;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
     procedure BeforeDestruction; override;
   published
-    /// <summary>감시를 켜고 끈다. 켤 때 감시할 것을 열지 못하면 예외가 난다.</summary>
+    /// <summary>Turns monitoring on and off. Raises an exception if what is monitored cannot be opened when turning on.</summary>
     property Active: Boolean read FActive write SetActive default False;
-    /// <summary>이벤트가 오는 스레드.</summary>
+    /// <summary>Thread events come on.</summary>
     property EventThread: TMonitorEventThread read FEventThread write SetEventThread default etMain;
 
-    /// <summary>켜진 뒤에 감시를 이어 가지 못하게 됐을 때.</summary>
+    /// <summary>When monitoring could not continue after being turned on.</summary>
     property OnError: TMonitorErrorEvent read FOnError write FOnError;
   end;
 

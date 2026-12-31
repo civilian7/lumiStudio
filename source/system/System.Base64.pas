@@ -1,17 +1,17 @@
 ﻿// =============================================================================
-// System.Base64 - SSSE3(pshufb) SIMD 가속 Base64 인코더/디코더
+// System.Base64 - SSSE3 (pshufb) SIMD-accelerated Base64 encoder/decoder
 //
-// - 인코드: SIMD(12바이트 -> 16문자/iteration) + 스칼라 tail. 표준/URL-safe 모두.
-// - 디코드: SIMD 고속 경로(표준 알파벳, 공백 없는 4문자 블록) + 스칼라 권위 경로.
-//           스칼라가 MIME 공백 무시 / URL-safe / 패딩 / 입력 검증을 전담하므로
-//           SIMD 가 처리하지 못하는(또는 비표준) 바이트는 즉시 스칼라로 위임된다.
-// - x86(32) / x64(64) 인라인 어셈블러 각각 제공. SSSE3 미지원 CPU 는 순수 스칼라 폴백.
+// - Encode: SIMD (12 bytes -> 16 characters/iteration) + scalar tail. Both standard and URL-safe.
+// - Decode: SIMD fast path (standard alphabet, 4-character blocks without whitespace) + authoritative scalar path.
+//           The scalar path alone handles ignoring MIME whitespace / URL-safe / padding / input validation,
+//           so bytes the SIMD cannot handle (or non-standard ones) are delegated to scalar at once.
+// - Inline assembler provided for both x86 (32) and x64 (64). CPUs without SSSE3 fall back to pure scalar.
 //
-// 알고리즘 출처: Wojciech Muła, "Base64 encoding/decoding with SIMD"
-//                (pshufb 기반 lookup). 상수 테이블은 해당 기법을 그대로 옮긴 것.
+// Algorithm source: Wojciech Muła, "Base64 encoding/decoding with SIMD"
+//                (pshufb-based lookup). The constant tables are taken as is from that technique.
 //
-// ※ 주의: 본 유닛의 SIMD 코어는 손으로 작성한 어셈블러이므로, 배포 전 반드시
-//   동봉된 DUnitX 테스트(TestSCBase64)를 대상 빌드(Win64/Win32)에서 통과시킬 것.
+// Note: since the SIMD core of this unit is hand-written assembler, before release be sure to
+//   pass the bundled DUnitX tests (TestSCBase64) on the target build (Win64/Win32).
 // =============================================================================
 unit System.Base64;
 
@@ -26,12 +26,12 @@ resourcestring
   SInvalidBase64Char = '잘못된 Base64 문자: $%.2x';
 
 type
-  /// <summary>Base64 디코딩 중 잘못된 입력을 만났을 때 발생하는 예외.</summary>
+  /// <summary>Exception raised when invalid input is met during Base64 decoding.</summary>
   EBase64Error = class(Exception);
 
   /// <summary>
-  /// SSSE3 SIMD 로 가속된 Base64 인코더/디코더. 모든 메서드는 클래스 메서드이며
-  /// 상태를 갖지 않는다. SIMD 가용 여부는 런타임 CPUID 로 자동 판별한다.
+  /// Base64 encoder/decoder accelerated with SSSE3 SIMD. All methods are class methods and
+  /// hold no state. SIMD availability is detected automatically at run time with CPUID.
   /// </summary>
   TBase64 = class
   strict private
@@ -41,78 +41,78 @@ type
 
     class constructor Create;
   public
-    /// <summary>SIMD(AVX2>SSSE3)+스칼라 디스패치로 ASize 바이트를 ADst 에 인코딩. ADst 에는 인코딩 길이만큼
-    /// 정확히 쓴다(System.NetEncoding 이 줄마다 부른다).</summary>
+    /// <summary>Encodes ASize bytes into ADst with SIMD (AVX2>SSSE3)+scalar dispatch. Writes exactly the encoded length
+    /// into ADst (System.NetEncoding calls it per line).</summary>
     class procedure EncodeInto(ASrc: PByte; ASize: NativeInt; ADst: PByte; AUrlSafe, APadding: Boolean); static;
-    /// <summary>ADst 에 디코딩하고 출력 바이트 수 반환. 주의: SIMD 가 출력 끝 너머 최대 16바이트를 쓰므로
-    /// ADst 에 그만큼 여유를 둔다. AReserveTail=true 면 마지막 32문자를
-    /// 스칼라로 처리해 SIMD 오버런이 청크 경계를 침범하지 않게 한다(멀티스레드 안전).</summary>
+    /// <summary>Decodes into ADst and returns the output byte count. Warning: SIMD writes up to 16 bytes past the output
+    /// end, so leave that much room in ADst. With AReserveTail=true the last 32 characters are processed by scalar so
+    /// SIMD overrun does not cross a chunk boundary (safe for multithreading).</summary>
     class function DecodeInto(ASrc: PByte; ACount: NativeInt; ADst: PByte; AReserveTail: Boolean): NativeInt; static;
-    /// <summary>Base64 ASCII 바이트 배열을 디코딩한다. 공백/개행은 무시(MIME)한다.</summary>
-    /// <param name="AAscii">Base64 문자(ASCII) 바이트</param>
-    /// <returns>디코딩된 원본 바이트</returns>
-    /// <exception cref="EBase64Error">알파벳 외 문자(공백 제외)를 만나면 발생</exception>
+    /// <summary>Decodes a Base64 ASCII byte array. Whitespace/newlines are ignored (MIME).</summary>
+    /// <param name="AAscii">Base64 character (ASCII) bytes</param>
+    /// <returns>Decoded original bytes</returns>
+    /// <exception cref="EBase64Error">Raised when a character outside the alphabet (other than whitespace) is met</exception>
     class function Decode(const AAscii: TBytes): TBytes; overload; static;
 
-    /// <summary>Base64 문자열을 디코딩한다. 공백/개행은 무시(MIME)한다.</summary>
-    /// <param name="AText">Base64 문자열(표준 또는 URL-safe, 패딩 유무 무관)</param>
-    /// <returns>디코딩된 원본 바이트</returns>
-    /// <exception cref="EBase64Error">알파벳 외 문자(공백 제외)를 만나면 발생</exception>
+    /// <summary>Decodes a Base64 string. Whitespace/newlines are ignored (MIME).</summary>
+    /// <param name="AText">Base64 string (standard or URL-safe, with or without padding)</param>
+    /// <returns>Decoded original bytes</returns>
+    /// <exception cref="EBase64Error">Raised when a character outside the alphabet (other than whitespace) is met</exception>
     class function Decode(const AText: string): TBytes; overload; static;
 
-    /// <summary>멀티코어로 Base64 ASCII 바이트를 디코딩한다. **표준 패딩 Base64**(임베디드 공백
-    /// 없음, 길이가 4의 배수, 패딩은 끝에만)를 전제로 한다. 그 외 입력은 단일 Decode 를 사용할 것.</summary>
-    /// <param name="AAscii">Base64 ASCII 바이트</param>
-    /// <param name="AWorkers">워커 수(0 이면 CPU 코어 수)</param>
+    /// <summary>Decodes Base64 ASCII bytes on multiple cores. Assumes **standard padded Base64** (no embedded
+    /// whitespace, length a multiple of 4, padding only at the end). For other input use the single Decode.</summary>
+    /// <param name="AAscii">Base64 ASCII bytes</param>
+    /// <param name="AWorkers">Number of workers (0 means the CPU core count)</param>
     class function DecodeMT(const AAscii: TBytes; AWorkers: Integer = 0): TBytes; static;
 
-    /// <summary>바이트 배열을 Base64 문자열로 인코딩한다.</summary>
-    /// <param name="ABytes">인코딩할 원본 바이트</param>
-    /// <param name="AUrlSafe">true 이면 URL-safe 알파벳(-_) 사용</param>
-    /// <param name="APadding">true 이면 '=' 패딩 부가</param>
-    /// <returns>Base64 문자열</returns>
+    /// <summary>Encodes a byte array to a Base64 string.</summary>
+    /// <param name="ABytes">Original bytes to encode</param>
+    /// <param name="AUrlSafe">If true, uses the URL-safe alphabet (-_)</param>
+    /// <param name="APadding">If true, adds '=' padding</param>
+    /// <returns>Base64 string</returns>
     class function Encode(const ABytes: TBytes; AUrlSafe: Boolean = False; APadding: Boolean = True): string; static;
 
-    /// <summary>바이트 배열을 Base64 ASCII 바이트 배열로 인코딩한다.</summary>
-    /// <param name="ABytes">인코딩할 원본 바이트</param>
-    /// <param name="AUrlSafe">true 이면 URL-safe 알파벳(-_) 사용</param>
-    /// <param name="APadding">true 이면 '=' 패딩 부가</param>
-    /// <returns>Base64 문자(ASCII)로 채워진 바이트 배열</returns>
+    /// <summary>Encodes a byte array to a Base64 ASCII byte array.</summary>
+    /// <param name="ABytes">Original bytes to encode</param>
+    /// <param name="AUrlSafe">If true, uses the URL-safe alphabet (-_)</param>
+    /// <param name="APadding">If true, adds '=' padding</param>
+    /// <returns>Byte array filled with Base64 characters (ASCII)</returns>
     class function EncodeToBytes(const ABytes: TBytes; AUrlSafe: Boolean = False; APadding: Boolean = True): TBytes; overload; static;
 
-    /// <summary>메모리 블록을 Base64 ASCII 바이트 배열로 인코딩한다.</summary>
-    /// <param name="AData">원본 데이터 시작 주소</param>
-    /// <param name="ASize">바이트 길이. 0 이면 빈 결과</param>
-    /// <param name="AUrlSafe">true 이면 URL-safe 알파벳(-_) 사용</param>
-    /// <param name="APadding">true 이면 '=' 패딩 부가</param>
+    /// <summary>Encodes a memory block to a Base64 ASCII byte array.</summary>
+    /// <param name="AData">Start address of the original data</param>
+    /// <param name="ASize">Length in bytes. 0 gives an empty result</param>
+    /// <param name="AUrlSafe">If true, uses the URL-safe alphabet (-_)</param>
+    /// <param name="APadding">If true, adds '=' padding</param>
     class function EncodeToBytes(const AData; ASize: NativeInt; AUrlSafe: Boolean = False; APadding: Boolean = True): TBytes; overload; static;
 
-    /// <summary>메모리 블록을 MIME 형식(ACharsPerLine 마다 CRLF 줄바꿈)으로 인코딩한다.</summary>
-    /// <param name="AData">원본 데이터 시작 주소</param>
-    /// <param name="ASize">바이트 길이</param>
-    /// <param name="ACharsPerLine">줄당 Base64 문자 수(0 이면 줄바꿈 없음). 기본 76</param>
-    /// <param name="AUrlSafe">true 이면 URL-safe 알파벳</param>
-    /// <param name="APadding">true 이면 '=' 패딩</param>
-    /// <returns>줄바꿈이 삽입된 Base64 ASCII 바이트 배열(마지막 줄 뒤 줄바꿈 없음)</returns>
+    /// <summary>Encodes a memory block in MIME format (CRLF line break every ACharsPerLine).</summary>
+    /// <param name="AData">Start address of the original data</param>
+    /// <param name="ASize">Length in bytes</param>
+    /// <param name="ACharsPerLine">Base64 characters per line (0 means no line breaks). Default 76</param>
+    /// <param name="AUrlSafe">If true, the URL-safe alphabet</param>
+    /// <param name="APadding">If true, '=' padding</param>
+    /// <returns>Base64 ASCII byte array with line breaks inserted (no line break after the last line)</returns>
     class function EncodeMimeToBytes(const AData; ASize: NativeInt; ACharsPerLine: Integer = 76; AUrlSafe: Boolean = False; APadding: Boolean = True): TBytes; overload; static;
-    /// <summary>바이트 배열을 MIME 형식으로 인코딩한다.</summary>
+    /// <summary>Encodes a byte array in MIME format.</summary>
     class function EncodeMimeToBytes(const ABytes: TBytes; ACharsPerLine: Integer = 76; AUrlSafe: Boolean = False; APadding: Boolean = True): TBytes; overload; static;
 
-    /// <summary>멀티코어로 메모리 블록을 인코딩한다(줄바꿈 없음). 큰 입력에서 단일 코어보다 빠르다.</summary>
-    /// <param name="AData">원본 데이터 시작 주소</param>
-    /// <param name="ASize">바이트 길이</param>
-    /// <param name="AUrlSafe">true 이면 URL-safe 알파벳</param>
-    /// <param name="APadding">true 이면 '=' 패딩</param>
-    /// <param name="AWorkers">워커 수(0 이면 CPU 코어 수). 입력이 작으면 자동으로 단일 경로</param>
+    /// <summary>Encodes a memory block on multiple cores (no line breaks). Faster than a single core for large input.</summary>
+    /// <param name="AData">Start address of the original data</param>
+    /// <param name="ASize">Length in bytes</param>
+    /// <param name="AUrlSafe">If true, the URL-safe alphabet</param>
+    /// <param name="APadding">If true, '=' padding</param>
+    /// <param name="AWorkers">Number of workers (0 means the CPU core count). Small input takes the single path automatically</param>
     class function EncodeToBytesMT(const AData; ASize: NativeInt; AUrlSafe: Boolean = False; APadding: Boolean = True; AWorkers: Integer = 0): TBytes; overload; static;
-    /// <summary>멀티코어로 바이트 배열을 인코딩한다(줄바꿈 없음).</summary>
+    /// <summary>Encodes a byte array on multiple cores (no line breaks).</summary>
     class function EncodeToBytesMT(const ABytes: TBytes; AUrlSafe: Boolean = False; APadding: Boolean = True; AWorkers: Integer = 0): TBytes; overload; static;
 
-    /// <summary>현재 CPU/OS 에서 AVX2 SIMD 경로(256비트)가 사용 가능한지 여부.</summary>
+    /// <summary>Whether the AVX2 SIMD path (256-bit) is usable on the current CPU/OS.</summary>
     class property Avx2Available: Boolean read FAvx2Available;
-    /// <summary>SIMD 경로 사용 여부(기본 true). 벤치마크/디버깅 시 false 로 스칼라 강제.</summary>
+    /// <summary>Whether to use the SIMD path (default true). Set false to force scalar for benchmarking/debugging.</summary>
     class property EnableSimd: Boolean read FEnableSimd write FEnableSimd;
-    /// <summary>현재 CPU 에서 SSSE3 SIMD 경로가 사용 가능한지 여부.</summary>
+    /// <summary>Whether the SSSE3 SIMD path is usable on the current CPU.</summary>
     class property SimdAvailable: Boolean read FSimdAvailable;
   end;
 

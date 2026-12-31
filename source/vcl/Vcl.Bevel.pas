@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   음각/양각 구분선 컨트롤. VCL TBevel 대응 SC D2D 버전.
+///   Sunken/raised separator line control. Platform D2D version matching VCL TBevel.
 /// </summary>
 unit Vcl.Bevel;
 
@@ -22,7 +22,7 @@ uses
 
 type
   /// <summary>
-  ///   베벨 도형 종류.
+  ///   Kind of bevel shape.
   /// </summary>
   TBevelKind = (
     bkBox,
@@ -35,7 +35,7 @@ type
   );
 
   /// <summary>
-  ///   테마 지원 음각/양각 구분선 컨트롤. VCL TBevel 대응.
+  ///   Themed sunken/raised separator line control. Matches VCL TBevel.
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
   TBevel = class(TCustomControl, IAccessibleControl)
@@ -54,7 +54,7 @@ type
   public
     constructor Create(AOwner: TComponent); override;
 
-    // IAccessibleControl — UIA 장식용 Pane(구분선은 상호작용 요소가 아님).
+    // IAccessibleControl: a decorative UIA Pane (a separator is not an interactive element).
     function  UIARole: TUIARole;
     function  UIAName: string;
     function  UIAValue: string;
@@ -79,24 +79,24 @@ type
 
 
   published
-    { 상속 프로퍼티 재노출 — public 이 아니라 published 여야 오브젝트 인스펙터에 보이고
-      .dfm 에 저장된다. }
+    { Re-exposes inherited properties: they must be published, not public, to show in the Object Inspector and be saved
+      in the .dfm. }
     /// <summary>
-    ///   선 굵기(96DPI 논리 px, 기본 1).
+    ///   Line thickness (96 DPI logical px, default 1).
     /// </summary>
     /// <remarks>
-    ///   3D 모양(bkBox·bkTopLine 등)의 두 톤 간격도 이 값을 따라간다.
+    ///   The two-tone spacing of the 3D shapes (bkBox, bkTopLine and so on) follows this value too.
     /// </remarks>
     property LineWidth: Integer read FLineWidth write SetLineWidth default 1;
     /// <summary>
-    ///   선 모양. <c>blsSolid</c>(기본) 외에 파선·점선 등 <see cref="TBorderLineStyle"/> 11종을
-    ///   쓸 수 있습니다.
+    ///   Line shape. Besides <c>blsSolid</c> (default), the 11 kinds of <see cref="TBorderLineStyle"/>, such as
+    ///   dashed and dotted, can be used.
     /// </summary>
     /// <remarks>
-    ///   주의: <c>bkFrame</c>(사각 테두리)에만 적용된다 — 3D 음각/양각 모양은 두 톤의 선 쌍으로
-    ///   입체를 만드는 것이라 파선을 섞으면 입체가 깨진다. 그쪽은 실선으로 그린다.
-    ///   렌더는 공용 <c>RenderBorderStyle</c> 을 거치므로 다른 컨트롤의 테두리와 모양이
-    ///   어긋나지 않는다.
+    ///   Warning: it applies only to <c>bkFrame</c> (rectangular border). The 3D sunken/raised shapes make depth
+    ///   with a pair of two-tone lines, so mixing in dashes would break the depth; those are drawn solid.
+    ///   Rendering goes through the common <c>RenderBorderStyle</c>, so the shape does not differ from the borders
+    ///   of other controls.
     /// </remarks>
     property LineStyle: TBorderLineStyle read FLineStyle write SetLineStyle default blsSolid;
 
@@ -115,9 +115,9 @@ type
     property OnMouseDown;
     property OnMouseMove;
     property OnMouseUp;
-    /// <summary>베벨 형태 (기본 bkBox).</summary>
+    /// <summary>Bevel shape (default bkBox).</summary>
     property Shape: TBevelKind read FShape write SetShape default bkBox;
-    /// <summary>베벨 스타일 — bsLowered: 음각, bsRaised: 양각.</summary>
+    /// <summary>Bevel style: bsLowered is sunken, bsRaised is raised.</summary>
     property Style: TBevelStyle read FStyle write SetStyle default bsLowered;
   end;
 

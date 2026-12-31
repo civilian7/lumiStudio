@@ -1,22 +1,23 @@
 ﻿/// <summary>
-///   애니메이션 <b>엔진</b> — 하나의 틱이 모든 애니메이션을 굴립니다.
+///   Animation engine: one tick drives all animations.
 /// </summary>
 /// <remarks>
-///   <para>주의: <b>왜 전역 하나인가.</b> 애니메이션마다 <c>TTimer</c> 를 하나씩 두면
-///   창에 열 개가 돌 때 <c>WM_TIMER</c> 가 열 개 오고, 그 메시지는 큐가 빌 때만 오는
-///   저우선순위라 스크롤 중에 끊긴다. 틱을 하나로 모으면 메시지도 하나고, 프레임마다
-///   "이번에 바뀐 컨트롤"을 모아 <b>다시 그리기를 한 번으로 묶을</b> 수 있다.</para>
+///   <para>Warning: why one global. With a <c>TTimer</c> per animation, ten running in a window send ten
+///   <c>WM_TIMER</c> messages, and as that message is low priority and arrives only when the queue is empty, it
+///   stutters during scrolling. Gathering the tick into one gives one message too, and per frame the "controls changed
+///   this time" can be collected to bundle repainting into one.</para>
 ///
-///   <para>주의: <b>경과 시간은 QPC 로 잰다.</b> 타이머 주기(약 15.6ms)와 <c>GetTickCount</c> 의
-///   해상도(같은 15.6ms)가 겹치면 프레임 간격이 눈에 띄게 튄다. 틱은 타이머가 주되,
-///   <b>얼마나 지났는지는</b> 고해상도 카운터로 따로 잰다.</para>
+///   <para>Warning: elapsed time is measured with QPC. The timer period (about 15.6ms) overlapping with the
+///   resolution of <c>GetTickCount</c> (the same 15.6ms) makes frame intervals jump noticeably. The timer gives the
+///   tick, but how much has passed is measured separately with the high resolution counter.</para>
 ///
-///   <para>주의: <b>틱 소스는 갈아 끼울 수 있다</b>(<see cref="IAnimTickSource"/>). 지금은 타이머
-///   기반이지만, DWM 수직동기에 맞추는 구현으로 바꾸면 엔진을 쓰는 모든 컨트롤이 한꺼번에
-///   부드러워진다.</para>
+///   <para>Warning: the tick source can be swapped (<see cref="IAnimTickSource"/>). It is timer based now, but
+///   replacing it with an implementation synced to DWM vsync would make every control using the engine smoother at
+///   once.</para>
 ///
-///   <para>주의: <b>대상이 죽으면 알아서 멈춘다.</b> <c>FreeNotification</c> 으로 파괴를 통지받아
-///   그 대상의 트랙을 지운다 — 콜백이 이미 해제된 컨트롤을 건드리는 사고를 막는 핵심이다.</para>
+///   <para>Warning: it stops by itself when the target dies. It is notified of destruction through
+///   <c>FreeNotification</c> and removes that target's tracks: this is the key to preventing callbacks from touching
+///   an already freed control.</para>
 /// </remarks>
 unit Vcl.AnimEngine;
 
@@ -31,69 +32,72 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>애니메이션 손잡이. 0 은 "없음"(이미 끝났거나 만들어지지 않음)입니다.</summary>
+  /// <summary>Animation handle. 0 means "none" (already finished or not created).</summary>
   TAnimHandle = type Integer;
 
-  /// <summary>매 프레임 진행률(이징 적용 후)을 받습니다.</summary>
+  /// <summary>Receives the progress (after easing) every frame.</summary>
   TAnimStepProc = reference to procedure(AProgress: Single);
 
-  /// <summary>애니메이션이 끝났을 때 한 번 호출됩니다.</summary>
+  /// <summary>Called once when the animation ends.</summary>
   TAnimDoneProc = reference to procedure;
 
-  /// <summary>틱 발생 시 직전 틱으로부터 지난 시간(초)을 받습니다.</summary>
+  /// <summary>Receives the time (seconds) since the previous tick when a tick occurs.</summary>
   TAnimTickProc = reference to procedure(ADeltaSec: Double);
 
-  /// <summary>대상을 다시 그리게 하는 무효화 훅.</summary>
-  /// <param name="AComponent">다시 그려야 할 대상. 실제 무효화 방법은 훅 구현이 결정합니다.</param>
+  /// <summary>Invalidation hook that makes the target repaint.</summary>
+  /// <param name="AComponent">Target to repaint. The actual invalidation method is decided by the hook
+  ///   implementation.</param>
   /// <remarks>
-  ///   주의: 엔진(core, FBCore)은 <c>TComponent</c> 만 알 뿐 Vcl 을 모른다 — "다시 그리기"가
-  ///   실제로 무엇을 뜻하는지(<c>TControl.Invalidate</c> 등)는 컨트롤 계층이 이 훅으로
-  ///   주입한다(<see cref="GAnimInvalidateProc"/>). 훅이 없으면 무효화 요청은 조용히
-  ///   무시된다 — 그 상황은 최초 1회만 <c>TLog</c> 로 경고한다.
+  ///   Warning: the engine (core, FBCore) knows only <c>TComponent</c> and not Vcl: what "repaint" actually means
+  ///   (<c>TControl.Invalidate</c> and so on) is injected through this hook by the control layer
+  ///   (<see cref="GAnimInvalidateProc"/>). Without a hook, invalidation requests are silently ignored: that
+  ///   situation is warned with <c>TLog</c> only the first time.
   /// </remarks>
   TAnimInvalidateProc = reference to procedure(const AComponent: TComponent);
 
   /// <summary>
-  ///   애니메이션 시작 옵션. <see cref="Default"/> 로 만든 뒤 필요한 것만 바꿉니다.
+  ///   Animation start options. Make with <see cref="Default"/> and change only what is needed.
   /// </summary>
   /// <remarks>
-  ///   인자를 계속 늘리는 대신 레코드로 모았다 — 반복·왕복처럼 자주 쓰지 않는 설정까지
-  ///   기본 오버로드에 붙이면 호출부가 <c>Start(t, 200, ekLinear, s, nil, 0, True, False, False)</c>
-  ///   처럼 읽기 어려워진다.
+  ///   Gathered into a record instead of growing arguments: attaching rarely used settings such as looping and
+  ///   ping-pong to the basic overload would make call sites hard to read, like
+  ///   <c>Start(t, 200, ekLinear, s, nil, 0, True, False, False)</c>.
   /// </remarks>
   TAnimOptions = record
-    /// <summary>시작을 늦출 시간(밀리초).</summary>
+    /// <summary>Time to delay the start (milliseconds).</summary>
     DelayMs: Integer;
-    /// <summary>매 프레임 대상을 다시 그릴지. 알파만 바꾸는 등 다시 그릴 필요가 없으면 끕니다.</summary>
+    /// <summary>Whether to repaint the target every frame. Turn off if repainting is unnecessary, such as when only alpha
+///   changes.</summary>
     InvalidateTarget: Boolean;
     /// <summary>
-    ///   끝나면 처음부터 다시 — 스스로 멈추지 않습니다(취소해야 끝나고 완료 콜백도 없습니다).
+    ///   Starts over when finished: does not stop by itself (must be cancelled to end, and there is no completion
+    ///   callback).
     /// </summary>
     Loop: Boolean;
-    /// <summary>끝나면 거꾸로 한 번 더 돌아옵니다. Loop 과 함께 쓰면 왕복을 되풀이합니다.</summary>
+    /// <summary>When finished, goes back once in reverse. Used with Loop, it repeats the round trip.</summary>
     AutoReverse: Boolean;
 
-    /// <summary>기본값(지연 없음 · 무효화 함 · 반복/왕복 없음).</summary>
+    /// <summary>Default values (no delay, invalidation on, no loop or ping-pong).</summary>
     class function Default: TAnimOptions; static;
   end;
 
   /// <summary>
-  ///   프레임을 만들어 주는 것. 엔진은 이 인터페이스만 알고, 실제 구현(타이머·수직동기)은 모릅니다.
+  ///   What produces frames. The engine knows only this interface, not the actual implementation (timer or vsync).
   /// </summary>
   IAnimTickSource = interface
     ['{2C7A6F41-5E3B-4C8A-9D21-7E4F5A8B6C33}']
-    /// <summary>틱을 받을 콜백을 지정합니다. 시작 전에 불러야 합니다.</summary>
+    /// <summary>Sets the callback that receives ticks. Must be called before starting.</summary>
     procedure SetOnTick(const AProc: TAnimTickProc);
-    /// <summary>틱을 시작합니다. 이미 돌고 있으면 아무 일도 하지 않습니다.</summary>
+    /// <summary>Starts ticking. Does nothing if already running.</summary>
     procedure Start;
-    /// <summary>틱을 멈춥니다.</summary>
+    /// <summary>Stops ticking.</summary>
     procedure Stop;
-    /// <summary>돌고 있는지.</summary>
+    /// <summary>Whether it is running.</summary>
     function  IsRunning: Boolean;
   end;
 
-  /// <summary>애니메이션 하나의 상태.</summary>
-  /// <remarks>엔진 내부용이지만, 진행 중 상태를 들여다볼 수 있도록 공개한다.</remarks>
+  /// <summary>State of one animation.</summary>
+  /// <remarks>For engine internals, but public so that the in-progress state can be inspected.</remarks>
   TAnimTrack = class
   private
     FAutoReverse: Boolean;
@@ -111,19 +115,19 @@ type
     FOnDone: TAnimDoneProc;
     FOnStep: TAnimStepProc;
   public
-    /// <summary>이 트랙의 손잡이.</summary>
+    /// <summary>Handle of this track.</summary>
     property Handle: TAnimHandle read FHandle;
-    /// <summary>대상 컴포넌트(없을 수 있음). 파괴되면 트랙이 자동 취소됩니다.</summary>
+    /// <summary>Target component (may be absent). The track is cancelled automatically when it is destroyed.</summary>
     property Target: TComponent read FTarget;
-    /// <summary>취소 표시. 순회 중 안전하게 지우기 위해 즉시 제거하지 않습니다.</summary>
+    /// <summary>Cancel mark. Not removed immediately, so as to delete safely during iteration.</summary>
     property Cancelled: Boolean read FCancelled;
   end;
 
   /// <summary>
-  ///   애니메이션 엔진(싱글턴).
+  ///   Animation engine (singleton).
   /// </summary>
   /// <remarks>
-  ///   모든 메서드는 <b>메인 스레드에서만</b> 부르십시오 — 콜백이 컨트롤을 건드리기 때문입니다.
+  ///   Call all methods only on the main thread: callbacks touch controls.
   /// </remarks>
   TAnimEngine = class(TComponent)
   strict private
@@ -138,134 +142,137 @@ type
     FReducedMotionKnown: Boolean;
     FTick: IAnimTickSource;
     FTicking: Boolean;
-    { DoTick 이 이번 프레임에 다시 그릴 대상 — 도중에 해제된 대상을 Notification 이 여기서 뺀다. }
+    { Targets DoTick is to repaint this frame: Notification removes from here any target freed in the middle. }
     FTickDirty: TList<TComponent>;
     FTracks: TObjectList<TAnimTrack>;
 
-    /// <summary>진행이 끝난·취소된 트랙을 실제로 지운다(순회 밖에서만).</summary>
+    /// <summary>Actually deletes finished and cancelled tracks (only outside iteration).</summary>
     procedure Sweep;
-    /// <summary>트랙 하나를 진행시킨다. 끝났으면 True.</summary>
+    /// <summary>Advances one track. True if it ended.</summary>
     function  StepTrack(ATrack: TAnimTrack; ADeltaSec: Double): Boolean;
-    /// <summary>틱 처리. 모든 트랙을 진행시키고 다시 그리기를 한 번으로 묶는다.</summary>
+    /// <summary>Tick handling. Advances all tracks and bundles repainting into one.</summary>
     procedure DoTick(ADeltaSec: Double);
-    /// <summary>트랙이 있으면 틱을 켜고, 없으면 끈다(놀 때 타이머를 돌리지 않는다).</summary>
+    /// <summary>Turns the tick on if there are tracks, off otherwise (no timer running while idle).</summary>
     procedure UpdateTickState;
     function  GetReducedMotion: Boolean;
   protected
-    /// <summary>대상 파괴 통지 — 그 대상의 트랙을 모두 취소한다.</summary>
+    /// <summary>Target destruction notification: cancels all tracks of that target.</summary>
     procedure Notification(AComponent: TComponent; Operation: TOperation); override;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
-    /// <summary>엔진 인스턴스. 직접 만들지 마십시오.</summary>
+    /// <summary>Engine instance. Do not create one yourself.</summary>
     class function Instance: TAnimEngine;
 
-    /// <summary>애니메이션을 시작합니다.</summary>
+    /// <summary>Starts an animation.</summary>
     /// <param name="ATarget">
-    ///   대상 컴포넌트. 파괴되면 이 애니메이션은 자동으로 취소됩니다. nil 도 됩니다.
+    ///   Target component. This animation is cancelled automatically when it is destroyed. nil is allowed.
     /// </param>
-    /// <param name="ADurationMs">진행 시간(밀리초). 0 이하이면 즉시 완료 처리합니다.</param>
-    /// <param name="AEase">이징 곡선.</param>
-    /// <param name="AOnStep">매 프레임 진행률(0..1, 이징 적용 후)을 받습니다.</param>
-    /// <param name="AOnDone">끝났을 때 한 번 호출됩니다. 생략 가능.</param>
-    /// <param name="ADelayMs">시작 전 대기(밀리초).</param>
+    /// <param name="ADurationMs">Duration (milliseconds). 0 or less completes immediately.</param>
+    /// <param name="AEase">Easing curve.</param>
+    /// <param name="AOnStep">Receives the progress (0..1, after easing) every frame.</param>
+    /// <param name="AOnDone">Called once when finished. Optional.</param>
+    /// <param name="ADelayMs">Wait before starting (milliseconds).</param>
     /// <param name="AInvalidateTarget">
-    ///   True 면 프레임마다 대상을 다시 그립니다(여러 애니메이션이 같은 대상을 건드려도 한 번).
+    ///   True repaints the target every frame (once even if several animations touch the same target).
     /// </param>
-    /// <returns>손잡이. 즉시 완료됐거나 만들지 않았으면 0.</returns>
+    /// <returns>Handle. 0 if completed immediately or not created.</returns>
     /// <remarks>
-    ///   주의: <b>"동작 줄이기"를 존중한다</b> — Windows 에서 애니메이션 효과를 껐거나
-    ///   <see cref="Enabled"/> 가 False 면, 트랙을 만들지 않고 <c>AOnStep(1.0)</c> 과
-    ///   <c>AOnDone</c> 을 <b>그 자리에서</b> 부른다. 애니메이션만 사라지고 결과는 같아야 하기
-    ///   때문이다(그리다 만 화면이 남으면 안 된다).
+    ///   Warning: "reduce motion" is respected: if animation effects are off in Windows or
+    ///   <see cref="Enabled"/> is False, no track is made and <c>AOnStep(1.0)</c> and <c>AOnDone</c> are called
+    ///   right there. Because only the animation should disappear and the result should be the same (no
+    ///   half-drawn screen should remain).
     /// </remarks>
     class function Start(ATarget: TComponent; ADurationMs: Integer; AEase: TEaseKind;
       const AOnStep: TAnimStepProc; const AOnDone: TAnimDoneProc = nil;
       ADelayMs: Integer = 0; AInvalidateTarget: Boolean = True): TAnimHandle; overload;
 
     /// <summary>
-    ///   옵션 레코드로 시작합니다 — 반복·왕복처럼 인자가 더 필요할 때 씁니다.
+    ///   Starts with an options record: used when more arguments such as looping and ping-pong are needed.
     /// </summary>
-    /// <param name="AOptions">지연·무효화·반복·왕복. <c>TAnimOptions.Default</c> 로 시작하세요.</param>
-    /// <returns>손잡이. 즉시 완료됐거나 만들지 않았으면 0.</returns>
+    /// <param name="AOptions">Delay, invalidation, loop, ping-pong. Start from
+    ///   <c>TAnimOptions.Default</c>.</param>
+    /// <returns>Handle. 0 if completed immediately or not created.</returns>
     /// <remarks>
-    ///   주의: <b>반복(Loop)은 스스로 끝나지 않는다</b> — <see cref="Cancel"/> 이나
-    ///   <see cref="CancelFor"/> 로 멈춰야 하며, <c>AOnDone</c> 도 불리지 않는다.
-    ///   손잡이를 반드시 보관해 둘 것.
+    ///   Warning: a loop does not end by itself: it must be stopped with <see cref="Cancel"/> or
+    ///   <see cref="CancelFor"/>, and <c>AOnDone</c> is not called either. Be sure to keep the handle.
     ///
-    ///   "동작 줄이기" 규칙은 위 오버로드와 같다 — 반복이라도 트랙을 만들지 않고
-    ///   끝 상태를 한 번 적용한다.
+    ///   The "reduce motion" rule is the same as for the overload above: even for a loop no track is made and the end
+    ///   state is applied once.
     /// </remarks>
     class function Start(ATarget: TComponent; ADurationMs: Integer; AEase: TEaseKind;
       const AOnStep: TAnimStepProc; const AOnDone: TAnimDoneProc;
       const AOptions: TAnimOptions): TAnimHandle; overload;
 
-    /// <summary>손잡이로 애니메이션을 취소합니다(콜백 없음).</summary>
+    /// <summary>Cancels an animation by handle (no callbacks).</summary>
     class procedure Cancel(AHandle: TAnimHandle);
 
-    /// <summary>대상에 걸린 애니메이션을 모두 취소합니다(콜백 없음).</summary>
+    /// <summary>Cancels all animations on the target (no callbacks).</summary>
     class procedure CancelFor(ATarget: TComponent);
 
-    /// <summary>대상에 걸린 애니메이션을 <b>끝 상태로 즉시 보내고</b> 정리합니다.</summary>
-    /// <remarks>중간 모습으로 굳는 것을 막아야 할 때 씁니다(창을 닫기 직전 등).</remarks>
+    /// <summary>Sends the animations on the target to their end state at once and cleans them up.</summary>
+    /// <remarks>Used when freezing in an intermediate look must be avoided (right before closing a window and so
+    ///   on).</remarks>
     class procedure FinishFor(ATarget: TComponent);
 
-    /// <summary>대상에 진행 중인 애니메이션이 있는지.</summary>
+    /// <summary>Whether there is an animation in progress on the target.</summary>
     class function IsAnimating(ATarget: TComponent): Boolean;
 
-    /// <summary>손잡이의 애니메이션이 아직 진행 중인지(끝났거나 취소됐으면 False).</summary>
-    /// <param name="AHandle">Start 가 돌려준 손잡이. 0 이면 False.</param>
-    /// <returns>진행 중이면 True.</returns>
+    /// <summary>Whether the animation of the handle is still in progress (False if finished or cancelled).</summary>
+    /// <param name="AHandle">Handle returned by Start. False if 0.</param>
+    /// <returns>True if in progress.</returns>
     /// <remarks>
-    ///   주의: 「내 애니메이션이 도는가」는 이것으로 묻는다 — <see cref="IsAnimating"/> 은 대상 단위라, 같은 대상에 다른
-    ///   애니메이션이 돌면 이미 취소된 내 것까지 도는 것으로 보인다.
+    ///   Warning: ask "is my animation running" with this: <see cref="IsAnimating"/> is per target, so if another
+    ///   animation runs on the same target, even my already cancelled one appears to be running.
     /// </remarks>
     class function IsActive(AHandle: TAnimHandle): Boolean;
 
-    /// <summary>진행 중인 애니메이션 개수(디버그·테스트용).</summary>
+    /// <summary>Number of animations in progress (for debugging and tests).</summary>
     class function ActiveCount: Integer;
 
-    /// <summary>틱 소스를 갈아 끼웁니다(수직동기 구현 등).</summary>
-    /// <remarks>진행 중인 애니메이션이 있으면 새 소스로 이어서 돕니다.</remarks>
+    /// <summary>Swaps the tick source (a vsync implementation and so on).</summary>
+    /// <remarks>If there are animations in progress, they continue on the new source.</remarks>
     class procedure SetTickSource(const ASource: IAnimTickSource);
 
-    /// <summary>시스템의 "동작 줄이기" 설정을 다시 읽습니다.</summary>
+    /// <summary>Reads the system "reduce motion" setting again.</summary>
     /// <remarks>
-    ///   값은 캐시한다 — 매번 <c>SystemParametersInfo</c> 를 부를 이유가 없다.
-    ///   설정이 바뀌는 것은 드물고, 바뀌면 호스트가 <c>WM_SETTINGCHANGE</c> 에서 이걸 부르면 된다.
+    ///   The value is cached: no reason to call <c>SystemParametersInfo</c> every time. The setting rarely changes,
+    ///   and when it does the host calls this from <c>WM_SETTINGCHANGE</c>.
     /// </remarks>
     class procedure RefreshSystemSettings;
 
     /// <summary>
-    ///   애니메이션 전체 스위치. False 면 모든 요청이 즉시 완료됩니다.
+    ///   Switch for all animation. If False, every request completes immediately.
     /// </summary>
     class function  GetEnabled: Boolean; static;
-    /// <summary>False 면 새 애니메이션을 즉시 완료하고, 진행 중인 애니메이션은 계속 실행한다.</summary>
+    /// <summary>If False, new animations complete immediately, and animations in progress keep running.</summary>
     class procedure SetEnabled(AValue: Boolean); static;
 
     /// <summary>
-    ///   시스템이 "동작 줄이기"를 요구하는지(Windows 설정 · 접근성).
+    ///   Whether the system asks to "reduce motion" (Windows settings, accessibility).
     /// </summary>
     class function ReducedMotion: Boolean; static;
   end;
 
   /// <summary>
-  ///   항목·탭처럼 여러 개가 나열되는 <b>부분</b>의 hover 전환 진행률을 관리하는 작은 상태 묶음.
+  ///   Small state bundle that manages the hover transition progress of parts listed several at a time, such as
+  ///   items and tabs.
   /// </summary>
   /// <remarks>
-  ///   <para>주의: <b>마우스는 하나라서 동시에 hot 인 부분도 하나뿐이다</b> — 그래서 부분마다
-  ///   진행률을 따로 두지 않고, (지금 부분·직전 부분·진행률 하나)로 충분하다. 들어오는
-  ///   부분은 차오르고 나가는 부분은 같은 진행률만큼 빠진다.</para>
+  ///   <para>Warning: there is one mouse, so only one part is hot at a time: so progress is not kept per part,
+  ///   and (current part, previous part, one progress) is enough. The entering part fills and the leaving part drains
+  ///   by the same progress.</para>
   ///
-  ///   <para>같은 기능이 <c>TCustomControl</c> 에도 들어 있지만, 이 클래스는 상속 계층과
-  ///   무관하다 — 팝업 <b>창</b>(TCustomForm 파생)처럼 그 컨트롤을 상속하지 않는 곳에서 쓴다.</para>
+  ///   <para>The same feature is also in <c>TCustomControl</c>, but this class is independent of the inheritance
+  ///   hierarchy: it is used where that control is not inherited, such as popup windows (TCustomForm
+  ///   descendants).</para>
   ///
-  ///   <para>"hot 인 부분 없음"은 -1 로 나타낸다(Vcl.Controls 의 <c>NO_PART</c> 와 같은 값).</para>
+  ///   <para>"No hot part" is expressed as -1 (the same value as <c>NO_PART</c> of Vcl.Controls).</para>
   /// </remarks>
   TPartTransition = class
   public
-    /// <summary>"hot 인 부분이 없음"을 뜻하는 부분 ID.</summary>
+    /// <summary>Part ID meaning "no part is hot".</summary>
     const NoPart = -1;
   private
     FAnim: TAnimHandle;
@@ -274,39 +281,42 @@ type
     FPrevHotPart: Integer;
     FTarget: TComponent;
   public
-    /// <summary>전환 진행 중 다시 그릴 대상을 지정해 만듭니다.</summary>
-    /// <param name="ATarget">진행률이 바뀔 때마다 무효화할 컨트롤(TControl 파생이어야 그려집니다).</param>
+    /// <summary>Creates it, specifying the target to repaint while a transition runs.</summary>
+    /// <param name="ATarget">Control to invalidate whenever the progress changes (it must be a TControl descendant to
+    ///   be drawn).</param>
     constructor Create(ATarget: TComponent);
     destructor Destroy; override;
 
-    /// <summary>hot 인 부분이 바뀌었음을 알립니다. 같은 값이면 아무 일도 하지 않습니다.</summary>
-    /// <param name="APart">새로 hot 이 된 부분 ID. 없으면 -1.</param>
-    /// <param name="ADurationMs">전환 시간(밀리초). 0 이하면 전환 없이 즉시 반영합니다.</param>
-    /// <param name="AEase">이징.</param>
+    /// <summary>Announces that the hot part changed. Nothing happens if it is the same value.</summary>
+    /// <param name="APart">Newly hot part ID. -1 if none.</param>
+    /// <param name="ADurationMs">Transition time (milliseconds). 0 or less applies at once without
+    ///   transition.</param>
+    /// <param name="AEase">Easing.</param>
     procedure ChangeTo(APart: Integer; ADurationMs: Integer; AEase: TEaseKind = ekOutCubic);
 
-    /// <summary>해당 부분의 hover 세기(0~1). 오버레이 알파나 색 혼합에 그대로 씁니다.</summary>
+    /// <summary>Hover strength (0~1) of the part. Use directly as overlay alpha or color mix.</summary>
     function  AlphaOf(APart: Integer): Single;
 
-    /// <summary>진행 중인 전환을 끊고 <b>끝 상태로 정착</b>시킵니다(hot 인 부분은 그대로).</summary>
+    /// <summary>Cuts off the transition in progress and settles to the end state (the hot part is
+///   unchanged).</summary>
     /// <remarks>
-    ///   테마나 DPI 가 바뀌면 이전 상태의 색·치수가 더 이상 맞지 않는다 — 섞던 것을 멈추고
-    ///   새 값으로 바로 가는 편이 낫다.
+    ///   When the theme or DPI changes, the previous state's colors and sizes no longer fit: better to stop mixing and
+    ///   go straight to the new values.
     /// </remarks>
     procedure Settle;
 
-    /// <summary>지금 hot 인 부분 ID. 없으면 -1.</summary>
+    /// <summary>Currently hot part ID. -1 if none.</summary>
     property HotPart: Integer read FHotPart;
   end;
 
 var
   /// <summary>
-  ///   프레임 끝 무효화 훅. 기본은 nil — 컨트롤 계층(<c>controls/src/Vcl.Controls.pas</c> 의
-  ///   <c>initialization</c>)이 <c>TControl.Invalidate</c> 구현을 걸어 준다.
+  ///   End-of-frame invalidation hook. Default nil: the control layer (the <c>initialization</c> of
+  ///   <c>controls/src/Vcl.Controls.pas</c>) installs the <c>TControl.Invalidate</c> implementation.
   /// </summary>
   /// <remarks>
-  ///   core(FBCore)에서 Vcl 을 없애기 위한 콜백 역전이다 — 무효화의 "실제 동작"은 항상
-  ///   controls 쪽 책임이고, 엔진은 훅이 있으면 부르고 없으면 아무 것도 하지 않는다.
+  ///   Callback inversion to remove Vcl from core (FBCore): the "actual behavior" of invalidation is always the
+  ///   controls side's responsibility, and the engine calls the hook if present and does nothing otherwise.
   /// </remarks>
   GAnimInvalidateProc: TAnimInvalidateProc = nil;
 

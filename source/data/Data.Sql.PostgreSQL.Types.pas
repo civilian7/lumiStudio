@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   PostgreSQL 공통 타입 및 레코드.
+///   Common PostgreSQL types and records.
 /// </summary>
 unit Data.Sql.PostgreSQL.Types;
 
@@ -12,21 +12,21 @@ uses
 
 type
   /// <summary>
-  ///   PostgreSQL 연결 파라미터
+  ///   PostgreSQL connection parameters
   /// </summary>
   TPgConnectionParams = record
     Database: string;
     Host: string;
     Password: string;
     Port: Integer;
-    Schema: string;       { 기본 스키마. 연결 직후 SET search_path TO "<schema>", public 실행. }
+    Schema: string;       { Default schema. Executes SET search_path TO "<schema>", public right after connecting. }
     SSLMode: string;      { '' | disable | prefer | require | verify-ca | verify-full }
-    SSLRootCert: string;  { CA 인증서 파일 경로 (verify-* 모드용, 선택) }
+    SSLRootCert: string;  { CA certificate file path (for verify-* modes, optional) }
     User: string;
   end;
 
   /// <summary>
-  ///   PostgreSQL 에러 예외
+  ///   PostgreSQL error exception
   /// </summary>
   EPgError = class(Exception)
   private
@@ -34,68 +34,68 @@ type
   public
     constructor Create(AErrorCode: Integer; const AMessage: string);
 
-    /// <summary>예외를 생성할 때 전달된 정수 오류 코드를 반환합니다.</summary>
+    /// <summary>Returns the integer error code passed when the exception was created.</summary>
     property ErrorCode: Integer read FErrorCode;
   end;
 
 /// <summary>
-///   PostgreSQL 연결 URI를 생성합니다 (password 포함).
+///   Builds a PostgreSQL connection URI (including the password).
 /// </summary>
 /// <param name="AParams">
-///   연결 파라미터
+///   Connection parameters
 /// </param>
 /// <returns>
-///   postgresql://user:password@host:port/dbname?ssl=1 형식 URI
+///   URI of the form postgresql://user:password@host:port/dbname?ssl=1
 /// </returns>
 function BuildPgURI(const AParams: TPgConnectionParams): string; overload;
 
 /// <summary>
-///   PostgreSQL 연결 URI를 생성합니다 (password 미포함, 표시용).
+///   Builds a PostgreSQL connection URI (without the password, for display).
 /// </summary>
 /// <param name="AHost">
-///   호스트명
+///   Host name
 /// </param>
 /// <param name="APort">
-///   포트 번호
+///   Port number
 /// </param>
 /// <param name="AUser">
-///   사용자명
+///   User name
 /// </param>
 /// <param name="ADatabase">
-///   데이터베이스명
+///   Database name
 /// </param>
 /// <returns>
-///   postgresql://user@host:port/dbname 형식 URI
+///   URI of the form postgresql://user@host:port/dbname
 /// </returns>
 function BuildPgURI(const AHost: string; APort: Integer;
   const AUser, ADatabase: string): string; overload;
 
 /// <summary>
-///   PostgreSQL URI를 파싱합니다.
+///   Parses a PostgreSQL URI.
 /// </summary>
 /// <param name="AURI">
-///   postgresql://user[:password]@host:port/dbname?ssl=1 형식 URI
+///   URI of the form postgresql://user[:password]@host:port/dbname?ssl=1
 /// </param>
 /// <param name="AParams">
-///   파싱 결과 (출력)
+///   Parse result (output)
 /// </param>
 /// <returns>
-///   파싱 성공 여부
+///   Whether parsing succeeded
 /// </returns>
 function ParsePgURI(const AURI: string;
   out AParams: TPgConnectionParams): Boolean;
 
 /// <summary>
-///   URI에 password를 삽입합니다.
+///   Inserts a password into a URI.
 /// </summary>
 /// <param name="AURI">
-///   password 없는 URI
+///   URI without a password
 /// </param>
 /// <param name="APassword">
-///   삽입할 password
+///   Password to insert
 /// </param>
 /// <returns>
-///   password가 포함된 URI
+///   URI containing the password
 /// </returns>
 function InsertPasswordToPgURI(const AURI, APassword: string): string;
 

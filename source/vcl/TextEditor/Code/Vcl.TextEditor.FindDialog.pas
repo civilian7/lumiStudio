@@ -1,20 +1,19 @@
-﻿{ 찾기·바꾸기 <b>대화상자</b> — 베이스가 주는 기본 화면.
+﻿{ Find and replace dialog: the default screen that the base provides.
 
-  주의: <b>앱마다 이것을 다시 만들고 있었다.</b> 저장소에 다섯 벌이 있고(LumiMD·LumiSource 둘·
-  SCStock·SCReport) 컴포넌트 저장소 안에만도 두 벌이다. 찾을 칸 하나, 바꿀 칸 하나,
-  체크박스 몇 개, 단추 넉 대 — 매번 같은 것을 짓고 매번 같은 실수를 한다.
+  Warning: every app was building this again. One find box, one replace box, a few checkboxes, four
+  buttons: the same thing built each time, with the same mistakes each time.
 
-  주의: <b>동작은 여기 없다.</b> 무엇을 찾고 어떻게 바꾸는지는 <c>TEditorFindController</c>
-  가 안다. 이 유닛은 <b>그 값을 받아 적는 칸</b>과 <b>누르면 부를 단추</b>뿐이다. 그래서
-  같은 컨트롤러를 인라인 막대나 사이드바가 그대로 쓸 수 있다.
+  Warning: there is no behavior here. <c>TEditorFindController</c> knows what to find and how to replace.
+  This unit is only the boxes that take those values and the buttons to call on a click. So an
+  inline bar or a sidebar can use the same controller as is.
 
-  주의: <b>모덜리스로 띄운다</b>(<c>Show</c>). 찾기 창은 띄워 둔 채로 본문을 고치는 것이 정상이라
-  <c>ShowModal</c> 로 만들면 쓸 수 없다. 그래서 <b>부르는 쪽이 수명을 쥔다</b> — 창을 필드에
-  들고 있다가 폼과 함께 버린다(<c>Execute</c> 를 두지 않은 까닭이다).
+  Warning: it is shown modeless (<c>Show</c>). It is normal to edit the text with the find window left
+  open, so it would be unusable with <c>ShowModal</c>. Therefore the caller holds its lifetime: keep the
+  window in a field and destroy it with the form (which is why there is no <c>Execute</c>).
 
-  주의: <b>고치려면 두 갈래</b>: 칸을 더하거나 배치를 바꾸려면 이 클래스를 상속해
-  <c>CreateControls</c> 를 덮고, 찾는 방식을 바꾸려면 <c>TEditorFindController</c> 를 덮어
-  <see cref="TEditorFindDialog.Controller"/> 로 넘긴다. }
+  Warning: there are two ways to change it: to add boxes or change the layout, inherit from this class and
+  override <c>CreateControls</c>; to change how searching works, override <c>TEditorFindController</c> and pass it
+  as <see cref="TEditorFindDialog.Controller"/>. }
 unit Vcl.TextEditor.FindDialog;
 
 interface
@@ -35,22 +34,22 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>창이 무엇을 보여 줄 것인가.</summary>
+  /// <summary>What the window shows.</summary>
   TFindDialogMode = (
-    /// <summary>찾기만 — 바꿀 칸과 바꾸기 단추를 감춘다.</summary>
+    /// <summary>Find only: the replace box and replace buttons are hidden.</summary>
     sfmFind,
-    /// <summary>찾기와 바꾸기.</summary>
+    /// <summary>Find and replace.</summary>
     sfmReplace
   );
 
   TEditorFindDialog = class;
 
-  /// <summary>찾기 창의 <b>종류</b> — 앱이 제 창으로 갈아 끼울 때 쓴다.</summary>
-  /// <remarks>주의: <see cref="TCodeEditor.FindDialogClass"/> 에 넣으면 그 편집기가 이 종류로
-  ///   창을 만든다. 파생은 <c>CreateFor</c> 를 그대로 물려받으므로 생성자를 다시 쓸 필요가 없다.</remarks>
+  /// <summary>The class of the find window: used when an app swaps in its own window.</summary>
+  /// <remarks>Warning: put it in <see cref="TCodeEditor.FindDialogClass"/> and that editor creates its window of
+  ///   this class. A descendant inherits <c>CreateFor</c> as is, so the constructor need not be rewritten.</remarks>
   TEditorFindDialogClass = class of TEditorFindDialog;
 
-  /// <summary>찾기·바꾸기 대화상자.</summary>
+  /// <summary>Find and replace dialog.</summary>
   TEditorFindDialog = class(TReadyDialog)
   private
     FBtnCount: TButton;
@@ -79,33 +78,35 @@ type
   protected
     procedure CreateControls; override;
     procedure DoClose(var AAction: TCloseAction); override;
-    /// <summary>칸에 적힌 것을 컨트롤러로 옮긴다.</summary>
-    /// <remarks>주의: <b>단추마다 부른다.</b> 체크박스가 바뀔 때만 옮기면, 글자를 치고 곧바로
-    ///   <c>Enter</c> 를 누르는 흐름에서 <b>한 글자 전</b> 값으로 찾는다.</remarks>
+    /// <summary>Moves what is written in the boxes to the controller.</summary>
+    /// <remarks>Warning: called for every button. If it were moved only when a checkbox changes, typing and
+    ///   pressing <c>Enter</c> right away would search with the value from one character earlier.</remarks>
     procedure PullFromControls; virtual;
-    /// <summary>컨트롤러의 값을 칸에 적는다(창을 열 때).</summary>
+    /// <summary>Writes the controller's values into the boxes (when opening the window).</summary>
     procedure PushToControls; virtual;
   public
-    /// <summary>컨트롤러를 받아 만든다.</summary>
-    /// <param name="AController">쓸 컨트롤러. <c>nil</c> 이면 창이 아무 일도 하지 않는다.</param>
-    /// <param name="AMode">찾기만 보일지, 바꾸기까지 보일지.</param>
-    /// <param name="AOwnsController">True 면 창이 없어질 때 컨트롤러도 버린다.</param>
+    /// <summary>Creates it with a controller given to it.</summary>
+    /// <param name="AController">The controller to use. If <c>nil</c>, the window does nothing.</param>
+    /// <param name="AMode">Whether to show find only, or replace as well.</param>
+    /// <param name="AOwnsController">If True, the controller is destroyed when the window goes away.</param>
     /// <remarks>
-    ///   주의: <b>컨트롤러를 밖에서 받는 까닭</b>: 인라인 막대·사이드바가 <b>같은 것</b>을 써야
-    ///   찾던 말과 옵션이 화면을 옮겨도 이어진다. 창이 제 것을 만들면 창을 닫을 때마다 잃는다.
+    ///   Warning: why the controller comes from outside: an inline bar and a sidebar must use the same
+    ///   one for the search text and options to carry over between screens. If the window created its own,
+    ///   they would be lost every time the window is closed.
     /// </remarks>
     constructor CreateFor(AController: TEditorFindController;
       AMode: TFindDialogMode = sfmReplace; AOwnsController: Boolean = False); reintroduce;
     destructor Destroy; override;
 
-    /// <summary>창을 띄우고 찾을 칸에 포커스를 준다.</summary>
-    /// <param name="AInitialText">찾을 칸에 미리 적을 글자(보통 편집기에서 고른 것). 비우면 그대로 둔다.</param>
-    /// <remarks>주의: <b>모덜리스다</b> — 이 함수는 곧바로 돌아온다. 창은 부르는 쪽이 들고 있어야 한다.</remarks>
+    /// <summary>Shows the window and focuses the find box.</summary>
+    /// <param name="AInitialText">Text to put in the find box in advance (usually the editor's selection). If empty,
+    ///   the box is left as is.</param>
+    /// <remarks>Warning: it is modeless. This function returns at once. The caller must hold the window.</remarks>
     procedure ShowFor(const AInitialText: string = '');
 
-    /// <summary>쓰고 있는 컨트롤러.</summary>
+    /// <summary>The controller in use.</summary>
     property Controller: TEditorFindController read FController;
-    /// <summary>찾기만인가 바꾸기까지인가.</summary>
+    /// <summary>Whether it is find only or replace as well.</summary>
     property Mode: TFindDialogMode read FMode;
   end;
 

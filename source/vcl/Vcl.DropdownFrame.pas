@@ -1,19 +1,19 @@
 ﻿/// <summary>
-///   드롭다운 안에 놓을 <b>프레임의 베이스</b>. IDE 디자이너로 내용을 그려 놓고
-///   <c>TDropdownEdit.DropdownControl</c> 에 대입하면 됩니다.
+///   Base of frames to put inside a drop-down. Draw the content with the IDE designer and assign it to
+///   <c>TDropdownEdit.DropdownControl</c>.
 /// </summary>
 /// <remarks>
-///   드롭다운 내용은 아무 <c>TWinControl</c> 이나 될 수 있습니다 — 이 베이스는 그중
-///   <b>프레임으로 만들 때</b> 매번 다시 짜게 되는 것을 미리 갖춰 둔 것입니다.
+///   The drop-down content can be any <c>TWinControl</c> — this base prepares beforehand what you end up rewriting
+///   every time when making it as a frame.
 ///   <list type="bullet">
-///     <item>스스로 닫고 값을 돌려주기 (<see cref="Confirm"/> / <see cref="Cancel"/>)</item>
-///     <item>열릴 때 에디트의 현재 값 받기 (<see cref="PrepareDropdown"/>)</item>
-///     <item>필요한 높이를 스스로 알리기 (<see cref="DropdownPreferredHeight"/>)</item>
-///     <item>테마·언어 자동 연동 (<c>TFrame</c> 에서 상속)</item>
+///     <item>Closing itself and returning a value (<see cref="Confirm"/> / <see cref="Cancel"/>)</item>
+///     <item>Receiving the edit's current value on open (<see cref="PrepareDropdown"/>)</item>
+///     <item>Telling the needed height itself (<see cref="DropdownPreferredHeight"/>)</item>
+///     <item>Automatic theme and language linking (inherited from <c>TFrame</c>)</item>
 ///   </list>
 ///
-///   <para>쓰는 법 — 이 클래스를 상속한 프레임을 만들고, 사용자가 고르는 지점에서
-///   <c>Confirm(값)</c> 을 부릅니다. 호스트가 그 값을 <c>Text</c> 에 넣고 닫습니다.</para>
+///   <para>How to use — make a frame inheriting this class and call <c>Confirm(value)</c> at the point the user picks.
+///   The host puts that value in <c>Text</c> and closes.</para>
 ///
 ///   <code>
 ///   procedure TframeMyPicker.ItemClick(Sender: TObject);
@@ -21,15 +21,15 @@
 ///     Confirm(TButton(Sender).Caption);
 ///   end;
 ///
-///   // 호스트 쪽
+///   // Host side
 ///   FPicker := TframeMyPicker.Create(Self);
-///   Edit.DropdownHeight := 0;            // 0 = 프레임이 정한 높이를 쓴다
+///   Edit.DropdownHeight := 0;            // 0 = use the height the frame decides
 ///   Edit.DropdownControl := FPicker;
 ///   </code>
 ///
-///   주의: 프레임의 <b>수명은 앱이 갖습니다</b>. 드롭다운은 열 때 <c>Parent</c> 를 잡고 닫을 때
-///   놓을 뿐 해제하지 않습니다. 닫히면 창 핸들이 파괴되므로 스크롤 위치·포커스 같은
-///   핸들 상태는 초기화되고, 필드에 담아 둔 값은 남습니다.
+///   Warning: the app holds the frame's lifetime. The drop-down only takes <c>Parent</c> on open and releases it on
+///   close, never freeing it. On close the window handle is destroyed, so handle state such as scroll position and
+///   focus is reset, while values held in fields remain.
 /// </remarks>
 unit Vcl.DropdownFrame;
 
@@ -43,7 +43,7 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>드롭다운 내용으로 쓰는 프레임의 베이스.</summary>
+  /// <summary>Base of frames used as drop-down content.</summary>
   TDropdownFrame = class(TFrame, IDropdownContent)
   private
     FHost: IDropdownHost;
@@ -52,33 +52,33 @@ type
     { IDropdownContent }
     procedure SetDropdownHost(const AHost: IDropdownHost);
     /// <summary>
-    ///   열리기 직전 호출됩니다. 에디트의 현재 값이 <see cref="Value"/> 에 담깁니다.
+    ///   Called just before opening. The edit's current value is in <see cref="Value"/>.
     /// </summary>
     /// <remarks>
-    ///   파생에서 override 해 지금 값에 맞춰 화면을 맞추십시오(선택 항목 강조 등).
-    ///   <b><c>inherited</c> 를 먼저 호출</b>해야 <c>Value</c> 가 채워집니다.
+    ///   Override in descendants to fit the screen to the current value (highlight the selected item and so on).
+    ///   Call <c>inherited</c> first so that <c>Value</c> is filled.
     /// </remarks>
     procedure PrepareDropdown(const AValue: string); virtual;
     /// <summary>
-    ///   이 프레임이 바라는 높이(device px). 기본은 디자이너에서 잡은 <c>Height</c>.
+    ///   Height this frame wants (device px). The default is the <c>Height</c> set in the designer.
     /// </summary>
     /// <remarks>
-    ///   주의: 호스트는 <c>DropdownHeight</c> 가 0 일 때만 이 값을 씁니다 — 앱이 지정한
-    ///   높이를 내용이 말없이 덮으면 "높이를 정했는데 안 먹는" 상태가 됩니다.
+    ///   Warning: the host uses this value only when <c>DropdownHeight</c> is 0 — if content silently overrode the
+    ///   height the app specified, it would be "I set a height and it does not take".
     /// </remarks>
     function  DropdownPreferredHeight: Integer; virtual;
 
-    /// <summary>값을 확정하고 드롭다운을 닫습니다.</summary>
-    /// <param name="AValue">에디트에 넣을 값.</param>
-    /// <remarks>호스트가 없으면(드롭다운 밖에서 쓰이는 중) 아무 일도 하지 않습니다.</remarks>
+    /// <summary>Commits a value and closes the drop-down.</summary>
+    /// <param name="AValue">Value to put in the edit.</param>
+    /// <remarks>Does nothing if there is no host (being used outside a drop-down).</remarks>
     procedure Confirm(const AValue: string);
-    /// <summary>값을 바꾸지 않고 드롭다운을 닫습니다.</summary>
+    /// <summary>Closes the drop-down without changing the value.</summary>
     procedure Cancel;
 
-    /// <summary>지금 이 프레임을 띄운 호스트. 드롭다운 밖이면 <c>nil</c>.</summary>
+    /// <summary>Host that currently opened this frame. <c>nil</c> outside a drop-down.</summary>
     property Host: IDropdownHost read FHost;
   public
-    /// <summary>열릴 때 호스트가 건넨 값(에디트의 현재 텍스트).</summary>
+    /// <summary>Value the host passed on open (the edit's current text).</summary>
     property Value: string read FValue;
   end;
 

@@ -6,6 +6,7 @@ uses
   System.Classes, System.UITypes, Vcl.TextEditor.Types;
 
 type
+  /// <summary>Editor setting: the strip that shows where the matches are in the whole text.</summary>
   TTextEditorSearchMap = class(TPersistent)
   strict private
     FAlign: TTextEditorSearchMapAlign;

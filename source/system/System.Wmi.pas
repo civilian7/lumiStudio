@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   WMI 조회. WQL 하나를 이름과 값의 줄들로 돌려줍니다. 읽기만 합니다.
+///   WMI query. Returns one WQL as rows of names and values. Read only.
 /// </summary>
 /// <remarks>
 ///   <code>
@@ -7,12 +7,14 @@
 ///     Memo1.Lines.Add(Row.Text('Name') + ' ' + Row.Text('DriverVersion'));
 ///   </code>
 ///
-///   <para><b>먼저 <c>System.SysInfo</c> 를 볼 것.</b> 장비, CPU, 메모리, 디스크, 네트워크는 <c>TSysInfo</c> 가 WMI 없이 훨씬 빨리
-///   준다. 여기는 거기에 없는 드문 정보를 얻는 길이다.</para>
-///   <para><b>느리다.</b> 수십 ms 에서 몇 초까지 걸리고, 이 PC 의 WMI 가 고장 나 있으면 답이 없기도 하다. 그래서 시간 한도가 있고
-///   (기본 15초) 넘으면 예외가 난다. 화면이 있는 앱에서는 작업 스레드에서 부른다. <c>Win32_Product</c> 는 조회만으로 설치된
-///   프로그램을 검사하고 고치기까지 하므로 쓰지 않는다(<c>TSysInfo.InstalledPrograms</c>).</para>
-///   <para><b>스레드.</b> 어느 스레드에서 불러도 되고 COM 을 미리 준비하지 않아도 된다. 조회는 안에서 만든 스레드가 한다.</para>
+///   <para>Look at <c>System.SysInfo</c> first. <c>TSysInfo</c> gives machine, CPU, memory, disk and network much
+///   faster without WMI. This is the way to get the rare information that is not there.</para>
+///   <para>It is slow. It takes from tens of ms to several seconds, and if this PC's WMI is broken there may be no
+///   answer. So there is a time limit (15 seconds by default) and exceeding it raises an exception. In an app with a
+///   screen, call it from a worker thread. <c>Win32_Product</c> is not used because merely querying it checks and even
+///   repairs installed programs (<c>TSysInfo.InstalledPrograms</c>).</para>
+///   <para>Threads. May be called from any thread, and COM does not need to be prepared beforehand. The query is done
+///   by a thread created inside.</para>
 /// </remarks>
 unit System.Wmi;
 
@@ -29,48 +31,52 @@ const
   WMI_NAMESPACE = 'ROOT\CIMV2';
 
 type
-  /// <summary>조회하지 못했을 때의 예외. <c>ErrorCode</c> 는 HRESULT 이고, 시간 한도를 넘겼으면 <c>ERROR_TIMEOUT</c>.</summary>
+  /// <summary>Exception raised when the query fails. <c>ErrorCode</c> is the HRESULT, and <c>ERROR_TIMEOUT</c> if the
+/// time limit was exceeded.</summary>
   EWmi = class(EOSError);
 
-  /// <summary>속성 하나.</summary>
+  /// <summary>One property.</summary>
   /// <remarks>
-  ///   WMI 는 64비트 수와 날짜를 글로 준다. 여기서는 <c>Int64</c>, <c>UInt64</c>, <c>TDateTime</c>(이 PC 의 시각)으로 바꿔 둔다.
-  ///   값이 없으면 <c>Null</c>, 여럿이면 variant 배열이고, 안에 든 객체는 MOF 글이다.
+  ///   WMI gives 64-bit numbers and dates as text. Here they are converted to <c>Int64</c>, <c>UInt64</c> and
+  ///   <c>TDateTime</c> (time of this PC).
+  ///   A missing value is <c>Null</c>, multiple values are a variant array, and an embedded object is MOF text.
   /// </remarks>
   TWmiValue = record
     Name: string;
     Value: Variant;
   end;
 
-  /// <summary>줄 하나.</summary>
+  /// <summary>One row.</summary>
   TWmiRow = record
   strict private
     function GetItem(const AName: string): Variant;
   public
-    /// <summary>모든 속성. 클래스에 적힌 차례다.</summary>
+    /// <summary>All properties. In the order written in the class.</summary>
     Values: TArray<TWmiValue>;
 
-    /// <summary>이름으로 찾는다. 대소문자는 가리지 않는다.</summary>
+    /// <summary>Finds by name. Case-insensitive.</summary>
     function Find(const AName: string; out AValue: Variant): Boolean;
-    /// <summary>글로. 값이 없으면 빈 글, 배열은 쉼표로 잇는다.</summary>
+    /// <summary>As text. Empty if there is no value; an array is joined with commas.</summary>
     function Text(const AName: string): string;
-    /// <summary>값이 없는지(<c>Null</c>).</summary>
+    /// <summary>Whether there is no value (<c>Null</c>).</summary>
     function IsNull(const AName: string): Boolean;
 
-    /// <summary>값. 조회에 없는 이름이면 예외가 난다.</summary>
+    /// <summary>The value. A name that is not in the query raises an exception.</summary>
     property Items[const AName: string]: Variant read GetItem; default;
   end;
 
-  /// <summary>WMI 조회.</summary>
+  /// <summary>WMI query.</summary>
   TWmi = class
   public
-    /// <summary>조회한다. 맞는 것이 없으면 빈 배열이고, 조회하지 못했으면 예외다.</summary>
-    /// <param name="AWql"><c>SELECT ... FROM ... WHERE ...</c>. 쓸 속성만 적으면 빨라진다.</param>
-    /// <param name="ATimeoutMs">시간 한도(ms).</param>
+    /// <summary>Queries. An empty array if nothing matches, and an exception if the query fails.</summary>
+    /// <param name="AWql"><c>SELECT ... FROM ... WHERE ...</c>. Listing only the properties you use makes it
+    /// faster.</param>
+    /// <param name="ATimeoutMs">Time limit (ms).</param>
     class function Query(const AWql: string; const ANamespace: string = WMI_NAMESPACE; ATimeoutMs: Cardinal = WMI_TIMEOUT_MS):
       TArray<TWmiRow>; static;
 
-    /// <summary>글을 WQL 의 값으로: 작은따옴표를 두르고 안의 따옴표와 <c>\</c> 를 바꾼다.</summary>
+    /// <summary>Turns text into a WQL value: surrounds it with single quotes and replaces the inner quotes and
+/// <c>\</c>.</summary>
     class function Quote(const AText: string): string; static;
   end;
 

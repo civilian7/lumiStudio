@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   D2D 기반 Hex 뷰어 컨트롤. 바이너리 데이터를 주소/Hex/ASCII 3컬럼으로 표시합니다.
+///   D2D-based hex viewer control. Shows binary data in three columns: address, hex and ASCII.
 /// </summary>
 unit Vcl.HexViewer;
 
@@ -26,14 +26,14 @@ uses
 
 type
   /// <summary>
-  ///   D2D Hex 뷰어. TScrollControl 기반으로 스크롤/테마를 자동 지원합니다.
+  ///   D2D hex viewer. Based on TScrollControl, so scrolling and theming are supported automatically.
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
   THexViewer = class(TScrollControl, IAccessibleControl, IEditTarget)
   private
     const BYTES_PER_LINE = 16;
     const ADDR_CHARS     = 8;
-    const GROUP_GAP      = 1;   { 8바이트 그룹 간 추가 간격 (문자 수) }
+    const GROUP_GAP      = 1;   { extra spacing between 8-byte groups (in characters) }
   private
     FCharHeight: Integer;
     FCharWidth: Integer;
@@ -50,45 +50,45 @@ type
     function  ColAscii: Integer;
     function  ColHex: Integer;
     function  HexWidth: Integer;
-    /// <summary>커서를 옮기고 필요하면 선택을 늘린다 — 키보드 이동이 모두 여기로 모인다.</summary>
+    /// <summary>Moves the cursor and extends the selection if needed: all keyboard movement gathers here.</summary>
     /// <remarks>
-    ///   주의: 한 곳으로 모으는 이유: 화살표·Page·Home/End 가 각자 범위를 자르고 스크롤을
-    ///   맞추면 <b>한 군데만 빠뜨려도 그 키에서만 커서가 화면 밖으로 나간다</b>.
+    ///   Warning: why it is gathered in one place: if arrows, Page and Home/End each clamped the range and adjusted
+    ///   scrolling, missing just one place would let the cursor go off screen only with that key.
     /// </remarks>
-    /// <param name="AIndex">놓을 바이트 위치. 범위를 벗어나면 잘라 넣는다.</param>
-    /// <param name="AExtend">True 면 <c>FSelStart</c> 를 두고 선택을 늘린다(Shift).</param>
+    /// <param name="AIndex">Byte position to set. Clamped if out of range.</param>
+    /// <param name="AExtend">If True, keeps <c>FSelStart</c> and extends the selection (Shift).</param>
     procedure MoveCursor(AIndex: Integer; AExtend: Boolean);
-    /// <summary>커서가 있는 줄이 보이도록 세로 스크롤을 맞춘다.</summary>
+    /// <summary>Adjusts vertical scrolling so the line with the cursor is visible.</summary>
     procedure EnsureCursorVisible;
-    /// <summary>한 화면에 들어가는 줄 수(최소 1).</summary>
-    /// <returns>줄 수.</returns>
+    /// <summary>Number of lines that fit on one screen (at least 1).</summary>
+    /// <returns>Number of lines.</returns>
     function  VisibleLines: Integer;
     procedure SetData(const AValue: TBytes);
     procedure UpdateMetrics;
     procedure ReadDataBytes(AStream: TStream);
     procedure WriteDataBytes(AStream: TStream);
   protected
-    /// <summary><see cref="Data"/> 를 <c>.dfm</c> 에 이진 블록(<c>Data</c>)으로 싣는다.</summary>
+    /// <summary>Stores <see cref="Data"/> in the form file as a binary block (<c>Data</c>).</summary>
     /// <remarks>
-    ///   주의: <c>TBytes</c> 는 published 가 될 수 없어 <c>TImageBox.Data</c> 처럼
-    ///   <c>DefineBinaryProperty</c> 로 직접 읽고 쓴다. 비어 있으면 쓰지 않는다.
+    ///   Warning: <c>TBytes</c> cannot be published, so like <c>TImageBox.Data</c> it is read and written directly
+    ///   with <c>DefineBinaryProperty</c>. Not written if empty.
     /// </remarks>
     procedure DefineProperties(AFiler: TFiler); override;
-    /// <summary><see cref="Data"/> 를 <c>.dfm</c> 에 쓸지. 기본은 바이트가 있을 때.</summary>
-    /// <returns>쓸 것이면 True.</returns>
+    /// <summary>Whether to write <see cref="Data"/> to the form file. By default, when there are bytes.</summary>
+    /// <returns>True if it should be written.</returns>
     function  IsDataStored: Boolean; virtual;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
-    /// <summary>화살표·Page·Home/End 로 커서를 옮기고 Shift 로 선택을 늘린다.</summary>
+    /// <summary>Moves the cursor with arrows, Page and Home/End, and extends the selection with Shift.</summary>
     /// <remarks>
-    ///   주의: <b><c>TabStop</c> 을 켰으면 키를 처리해야 한다.</b>
-    ///   헥스 뷰어에서 화살표로 커서를 옮길 수 없으면 <b>마우스로 짚는 것 말고는 할 수
-    ///   있는 일이 없다</b> — 긴 파일에서 특정 오프셋으로 가는 것이 사실상 불가능하다.
-    ///   <para>규칙은 편집기 관례를 따른다 — ←/→ 한 바이트, ↑/↓ 한 줄(16바이트),
-    ///   PageUp/PageDown 한 화면, Home/End 줄의 처음·끝, Ctrl+Home/End 파일의 처음·끝,
-    ///   Ctrl+A 전체 선택, Ctrl+C 복사(<see cref="CopyAsHex"/>).</para>
+    ///   Warning: if <c>TabStop</c> is on, keys must be handled.
+    ///   If arrows could not move the cursor in a hex viewer, there would be nothing to do but point with the
+    ///   mouse — going to a given offset in a long file would be practically impossible.
+    ///   <para>The rules follow editor conventions: ←/→ one byte, ↑/↓ one line (16 bytes),
+    ///   PageUp/PageDown one screen, Home/End start and end of the line, Ctrl+Home/End start and end of the file,
+    ///   Ctrl+A select all, Ctrl+C copy (<see cref="CopyAsHex"/>).</para>
     /// </remarks>
-    /// <param name="AKey">눌린 가상 키 코드. 처리했으면 0 으로 지운다.</param>
-    /// <param name="AShift">보조 키 상태.</param>
+    /// <param name="AKey">Virtual key code pressed. Cleared to 0 if handled.</param>
+    /// <param name="AShift">Modifier key state.</param>
     procedure KeyDown(var AKey: Word; AShift: TShiftState); override;
     procedure WMGetDlgCode(var AMessage: TWMGetDlgCode); message WM_GETDLGCODE;
     procedure MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
@@ -99,7 +99,7 @@ type
   public
     constructor Create(AOwner: TComponent); override;
 
-    // IAccessibleControl — Hex 뷰어(역할만, 패턴 없음. 대용량 바이너리라 UIA Value 로 집계하지 않음).
+    // IAccessibleControl: hex viewer (role only, no patterns. Binary data is large, so it is not aggregated into the UIA Value).
     function  UIARole: TUIARole;
     function  UIAName: string;
     function  UIAValue: string;
@@ -122,47 +122,47 @@ type
     function  UIAExpanded: Boolean;
     procedure UIAExpandSelf(const AExpand: Boolean);
 
-    /// <summary>선택 영역을 16진 텍스트로 클립보드에 복사합니다.</summary>
+    /// <summary>Copies the selection to the clipboard as hex text.</summary>
     procedure CopyAsHex;
-    // IEditTarget — 읽기 전용이라 복사·전체 선택만 참을 돌려준다.
-    /// <summary>항상 False — 읽기 전용 뷰어다.</summary>
+    // IEditTarget: read-only, so only copy and select all return true.
+    /// <summary>Always False: it is a read-only viewer.</summary>
     function  CanCut: Boolean;
-    /// <summary>선택 영역이 있으면 True.</summary>
+    /// <summary>True if there is a selection.</summary>
     function  CanCopy: Boolean;
-    /// <summary>항상 False — 읽기 전용 뷰어다.</summary>
+    /// <summary>Always False: it is a read-only viewer.</summary>
     function  CanPaste: Boolean;
-    /// <summary>항상 False — 읽기 전용 뷰어다.</summary>
+    /// <summary>Always False: it is a read-only viewer.</summary>
     function  CanDelete: Boolean;
-    /// <summary>데이터가 1바이트 이상이면 True.</summary>
+    /// <summary>True if there is at least 1 byte of data.</summary>
     function  CanSelectAll: Boolean;
-    /// <summary>아무 일도 하지 않는다(읽기 전용).</summary>
+    /// <summary>Does nothing (read-only).</summary>
     procedure EditCut;
-    /// <summary><see cref="CopyAsHex"/> 를 부른다 — 선택 영역을 16진 텍스트로 복사.</summary>
+    /// <summary>Calls <see cref="CopyAsHex"/>: copies the selection as hex text.</summary>
     procedure EditCopy;
-    /// <summary>아무 일도 하지 않는다(읽기 전용).</summary>
+    /// <summary>Does nothing (read-only).</summary>
     procedure EditPaste;
-    /// <summary>아무 일도 하지 않는다(읽기 전용).</summary>
+    /// <summary>Does nothing (read-only).</summary>
     procedure EditDelete;
-    /// <summary><see cref="SelectAll"/> 을 부른다.</summary>
+    /// <summary>Calls <see cref="SelectAll"/>.</summary>
     procedure EditSelectAll;
 
-    /// <summary>전체 바이트를 선택합니다.</summary>
+    /// <summary>Selects all bytes.</summary>
     procedure SelectAll;
 
     /// <summary>
-    ///   표시할 바이너리 데이터. 디자인 중에 넣은 값은 폼과 함께 저장된다.
+    ///   Binary data to show. A value put in at design time is saved with the form.
     /// </summary>
     property Data: TBytes read FData write SetData;
     /// <summary>
-    ///   선택 시작 바이트 인덱스 (-1이면 없음)
+    ///   Selection start byte index (-1 if none)
     /// </summary>
     property SelStart: Integer read FSelStart;
     /// <summary>
-    ///   선택 끝 바이트 인덱스 (-1이면 없음)
+    ///   Selection end byte index (-1 if none)
     /// </summary>
     property SelEnd: Integer read FSelEnd;
   published
-    /// <summary>키로 커서를 옮기므로 기본으로 탭 정지점이다.</summary>
+    /// <summary>It is a tab stop by default because keys move the cursor.</summary>
     property TabStop default True;
   end;
 

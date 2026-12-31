@@ -1,9 +1,10 @@
 /// <summary>
-///   메뉴 정보 관리자(싱글턴). 메뉴 정의를 JSON 으로 받아 <b>메인 메뉴·툴바·사이드 메뉴</b>가 함께 쓰는 한 벌의
-///   정보로 들고 있고, 어느 쪽 항목이 눌리든 같은 경로로 <b>메뉴 정보(<see cref="TMenuInfo"/>)</b> 를 넘겨 준다.
+///   Menu information manager (singleton). Takes the menu definition as JSON and holds it as one set of information
+///   shared by the <c>main menu, toolbar and side menu</c>; whichever item is clicked, it passes the <c>menu
+///   information (<see cref="TMenuInfo"/>)</c> through the same path.
 /// </summary>
 /// <remarks>
-///   <para><b>쓰는 법</b> — 인스턴스를 만들지 않는다:</para>
+///   <para><c>How to use</c>: do not create an instance:</para>
 ///   <code>
 ///   TMenuManager.Instance.LoadFromFile('menus.json');
 ///   TMenuManager.Instance.OnClick :=
@@ -16,10 +17,10 @@
 ///       Close;
 ///     end);
 ///   </code>
-///   <para>컨트롤에 거는 것은 <c>Vcl.MenuBinder</c> 가 한다(<c>TMenuManager.Instance.BindMenuBar(Bar)</c> 등).
-///   이 유닛은 컨트롤을 모른다 — 컨트롤(<c>TBarItem</c>·<c>TMenuItem</c>·<c>TNavItem</c>)이 이 유닛을 쓰고,
-///   항목이 눌리면 자기 <c>MenuId</c> 로 <see cref="TMenuManager.Click"/> 을 부른다.</para>
-///   <para><b>JSON 모양</b>:</para>
+///   <para>Binding to controls is done by <c>Vcl.MenuBinder</c> (<c>TMenuManager.Instance.BindMenuBar(Bar)</c> etc.).
+///   This unit does not know controls: controls (<c>TBarItem</c>, <c>TMenuItem</c>, <c>TNavItem</c>) use this unit
+///   and call <see cref="TMenuManager.Click"/> with their <c>MenuId</c> when clicked.</para>
+///   <para><c>JSON shape</c>:</para>
 ///   <code>
 ///   {
 ///     "main": [
@@ -33,18 +34,21 @@
 ///           { "id": "sales", "caption": "영업", "icon": "chart", "badge": "3" } ] } ]
 ///   }
 ///   </code>
-///   <para>항목 키: <c>id</c> · <c>type</c>(<c>item</c> 기본 / <c>separator</c> / <c>group</c>) · <c>caption</c> ·
-///   <c>icon</c> · <c>shortcut</c> · <c>hint</c> · <c>command</c>(명령 이름) · <c>badge</c> · <c>enabled</c> ·
-///   <c>visible</c> · <c>checked</c> · <c>tag</c> · <c>items</c>(하위). <b>그 밖의 키는 모두 자유 키-값</b>으로 항목에 보관되어
-///   <see cref="TMenuInfo.Data"/> 로 읽는다 — 값은 문자열·숫자·참거짓·배열·객체 무엇이든 되고, 눌렀을 때 그대로 넘어간다
-///   (예: <c>"screen": "OpenDialog"</c>, <c>"roles": ["admin"]</c>).
-///   <c>{ "ref": "id" }</c> 는 이미 정의된 항목을 가리킨다(정의를 되풀이하지 않고 같은 정보를 다른 곳에 놓는다) —
-///   <c>side</c> 와 <c>toolbar</c> 에서만 쓸 수 있고, 가리키는 쪽은 <c>main</c>(<c>toolbar</c> 는 <c>side</c> 도) 에 있어야 한다.</para>
-///   <para><b>동작(action)</b>: 자유 키 <c>"action"</c> 이 있으면 눌렀을 때 그 이름으로 등록된 동작이 실행된다
-///   (<see cref="TMenuManager.RegisterAction"/>). 기본 제공 — <c>package</c>(패키지의 폼, <c>Vcl.MenuActions</c>),
-///   <c>form</c>(exe 에 내장된 폼, 같은 유닛), <c>url</c>(내장 브라우저, <c>Vcl.MenuWebAction</c>), <c>custom</c>(사용자 정의 —
-///   <c>"handler": "이름"</c> 으로 등록한 처리기). 동작에 필요한 값은 같은 항목의 자유 키로 적는다.</para>
-///   <para>주의: 메인 스레드 전용이다.</para>
+///   <para>Item keys: <c>id</c> · <c>type</c> (<c>item</c> default / <c>separator</c> / <c>group</c>) ·
+///   <c>caption</c> · <c>icon</c> · <c>shortcut</c> · <c>hint</c> · <c>command</c> (command name) · <c>badge</c> ·
+///   <c>enabled</c> · <c>visible</c> · <c>checked</c> · <c>tag</c> · <c>items</c> (children). <c>All other keys are
+///   free key-values</c> kept on the item and read through <see cref="TMenuInfo.Data"/>: values may be strings,
+///   numbers, booleans, arrays or objects, and are passed as is when clicked
+///   (e.g. <c>"screen": "OpenDialog"</c>, <c>"roles": ["admin"]</c>).
+///   <c>{ "ref": "id" }</c> refers to an already defined item (puts the same information elsewhere without repeating
+///   the definition): usable only in <c>side</c> and <c>toolbar</c>, and the target must be in <c>main</c>
+///   (for <c>toolbar</c>, <c>side</c> too).</para>
+///   <para><c>Action</c>: if there is a free key <c>"action"</c>, clicking runs the action registered under that name
+///   (<see cref="TMenuManager.RegisterAction"/>). Built in: <c>package</c> (a package form, <c>Vcl.MenuActions</c>),
+///   <c>form</c> (a form built into the exe, same unit), <c>url</c> (built-in browser, <c>Vcl.MenuWebAction</c>),
+///   <c>custom</c> (user defined: a handler registered with <c>"handler": "name"</c>). Values the action needs are
+///   written as free keys of the same item.</para>
+///   <para>Warning: main thread only.</para>
 /// </remarks>
 unit Vcl.MenuManager;
 
@@ -70,21 +74,22 @@ resourcestring
   SMenuUnknownTypeFormat = '메뉴 JSON: 알 수 없는 type "%s" (item, separator, group).';
 
 type
-  /// <summary>메뉴 정보를 읽거나 적용할 때의 오류.</summary>
+  /// <summary>Error while reading or applying menu information.</summary>
   EMenuError = class(Exception);
 
-  /// <summary>메뉴 항목의 종류.</summary>
+  /// <summary>Kind of menu item.</summary>
   TMenuKind = (
-    /// <summary>눌리는 항목(하위가 있으면 하위 메뉴를 연다).</summary>
+    /// <summary>A clickable item (opens a submenu if it has children).</summary>
     mkItem,
-    /// <summary>구분선.</summary>
+    /// <summary>Separator.</summary>
     mkSeparator,
-    /// <summary>묶음 머리글(사이드 메뉴의 섹션).</summary>
+    /// <summary>Group header (a section of the side menu).</summary>
     mkGroup);
 
   /// <summary>
-  ///   메뉴 한 항목의 정보. 정의(JSON)에서 읽은 값이고, 눌렸을 때 처리기에 그대로 넘어간다.
-  ///   <see cref="Enabled"/>·<see cref="Visible"/>·<see cref="Checked"/> 는 관리자의 <c>SetEnabled</c> 등으로 바꾼다.
+  ///   Information of one menu item. The values read from the definition (JSON), passed as is to the handler on click.
+  ///   <see cref="Enabled"/>, <see cref="Visible"/> and <see cref="Checked"/> are changed with the manager's
+  ///   <c>SetEnabled</c> etc.
   /// </summary>
   TMenuInfo = class
   private
@@ -107,75 +112,80 @@ type
   public
     constructor Create;
     destructor Destroy; override;
-    /// <summary>자유 키-값에 그 키가 있는지.</summary>
-    /// <param name="AKey">키.</param>
+    /// <summary>Whether the key is in the free key-values.</summary>
+    /// <param name="AKey">Key.</param>
     function  Has(const AKey: string): Boolean;
-    /// <summary>자유 키-값을 글로 읽는다. 없으면 기본값.</summary>
-    /// <param name="AKey">키.</param>
-    /// <param name="ADefault">없을 때 돌려줄 값.</param>
+    /// <summary>Reads a free key-value as text. The default value if absent.</summary>
+    /// <param name="AKey">Key.</param>
+    /// <param name="ADefault">Value to return if absent.</param>
     function  Str(const AKey: string; const ADefault: string = ''): string;
-    /// <summary>자유 키-값을 정수로 읽는다. 없으면 기본값.</summary>
-    /// <param name="AKey">키.</param>
-    /// <param name="ADefault">없을 때 돌려줄 값.</param>
+    /// <summary>Reads a free key-value as an integer. The default value if absent.</summary>
+    /// <param name="AKey">Key.</param>
+    /// <param name="ADefault">Value to return if absent.</param>
     function  Int(const AKey: string; ADefault: Integer = 0): Integer;
-    /// <summary>자유 키-값을 참거짓으로 읽는다. 없으면 기본값.</summary>
-    /// <param name="AKey">키.</param>
-    /// <param name="ADefault">없을 때 돌려줄 값.</param>
+    /// <summary>Reads a free key-value as a boolean. The default value if absent.</summary>
+    /// <param name="AKey">Key.</param>
+    /// <param name="ADefault">Value to return if absent.</param>
     function  Bool(const AKey: string; ADefault: Boolean = False): Boolean;
-    /// <summary>뱃지 글(알림 개수 등). 사이드 메뉴가 줄 오른쪽에 보인다.</summary>
+    /// <summary>Badge text (notification count etc.). The side menu shows it at the right of the line.</summary>
     property Badge: string read FBadge;
-    /// <summary>표시 글.</summary>
+    /// <summary>Display text.</summary>
     property Caption: string read FCaption;
-    /// <summary>체크 표시 여부.</summary>
+    /// <summary>Whether checked.</summary>
     property Checked: Boolean read FChecked;
-    /// <summary>연결할 명령 이름(<c>TCommandManager</c>). 비면 없다.</summary>
+    /// <summary>Name of the command to connect (<c>TCommandManager</c>). Empty means none.</summary>
     property CommandName: string read FCommandName;
     /// <summary>
-    ///   표준 키(<c>id</c>·<c>caption</c> …) 밖의 <b>자유 키-값</b>. 항상 있다(없으면 빈 객체). 항목이 소유하니 <b>해제하지 않는다</b> —
-    ///   다시 읽거나 <c>Clear</c> 하면 사라지므로 오래 쥘 값은 복사한다.
+    ///   <c>Free key-values</c> outside the standard keys (<c>id</c>, <c>caption</c> …). Always present (an empty object
+    ///   if none). The item owns it, so <c>do not free it</c>: it disappears on reread or <c>Clear</c>, so copy values
+    ///   to keep long.
     /// </summary>
     property Data: TJsonObject read FData;
-    /// <summary>눌릴 수 있는지.</summary>
+    /// <summary>Whether it can be clicked.</summary>
     property Enabled: Boolean read FEnabled;
-    /// <summary>힌트(툴팁).</summary>
+    /// <summary>Hint (tooltip).</summary>
     property Hint: string read FHint;
-    /// <summary>SVG 아이콘 이름.</summary>
+    /// <summary>SVG icon name.</summary>
     property Icon: string read FIcon;
-    /// <summary>식별자. 컨트롤 항목의 <c>MenuId</c> 와 같은 값. 구분선·이름 없는 묶음은 빈 문자열.</summary>
+    /// <summary>Identifier. The same value as the control item's <c>MenuId</c>. An empty string for separators and unnamed
+/// groups.</summary>
     property Id: string read FId;
-    /// <summary>하위 항목(정의의 <c>items</c>).</summary>
+    /// <summary>Child items (the definition's <c>items</c>).</summary>
     property Items: TList<TMenuInfo> read FItems;
-    /// <summary>항목의 종류.</summary>
+    /// <summary>Kind of item.</summary>
     property Kind: TMenuKind read FKind;
-    /// <summary>위 항목. 맨 위 항목은 <c>nil</c>.</summary>
+    /// <summary>Parent item. <c>nil</c> for top items.</summary>
     property Parent: TMenuInfo read FParent;
-    /// <summary>맨 위에서 이 항목까지의 id 를 <c>/</c> 로 이은 경로(id 없는 항목은 건너뛴다).</summary>
+    /// <summary>Path of ids from the top to this item joined with <c>/</c> (items without id are skipped).</summary>
     property Path: string read GetPath;
-    /// <summary>단축키 글(예: <c>Ctrl+O</c>).</summary>
+    /// <summary>Shortcut text (e.g. <c>Ctrl+O</c>).</summary>
     property Shortcut: string read FShortcut;
-    /// <summary>사용자 정수.</summary>
+    /// <summary>User integer.</summary>
     property Tag: Integer read FTag;
-    /// <summary>보이는지.</summary>
+    /// <summary>Whether visible.</summary>
     property Visible: Boolean read FVisible;
   end;
 
-  /// <summary>항목이 눌렸을 때 부르는 처리기.</summary>
-  /// <param name="AInfo">눌린 항목의 메뉴 정보.</param>
-  /// <param name="ASource">누른 컨트롤 항목(<c>TMenuItem</c>·<c>TToolItem</c>·<c>TNavItem</c> …). 없으면 <c>nil</c>.</param>
+  /// <summary>Handler called when an item is clicked.</summary>
+  /// <param name="AInfo">Menu information of the clicked item.</param>
+  /// <param name="ASource">Control item clicked (<c>TMenuItem</c>, <c>TToolItem</c>, <c>TNavItem</c> …). <c>nil</c> if
+  /// none.</param>
   TMenuClickHandler = reference to procedure(const AInfo: TMenuInfo; ASource: TObject);
 
   /// <summary>
-  ///   메뉴 정보를 화면에 그리는 쪽이 구현하는 계약 — 정보가 바뀌면 관리자가 알려 준다.
+  ///   Contract implemented by the side that draws menu information on screen: the manager notifies it when the
+  ///   information changes.
   /// </summary>
   IMenuView = interface
     ['{5F0B2C6E-3A41-4D9B-8E57-1C9D0A7B4E32}']
-    /// <summary>정의를 새로 읽었다 — 컨트롤을 다시 만든다.</summary>
+    /// <summary>The definition was reread: rebuild the controls.</summary>
     procedure MenuReloaded;
-    /// <summary>한 항목의 상태(사용·보임·체크)가 바뀌었다.</summary>
+    /// <summary>The state (enabled, visible, checked) of one item changed.</summary>
     procedure MenuChanged(const AInfo: TMenuInfo);
   end;
 
-  /// <summary>한 번에 읽어 들인 메뉴 정의 한 벌 — 읽기가 성공한 뒤에야 관리자가 통째로 바꿔 쥔다.</summary>
+  /// <summary>One set of menu definitions read at once: the manager swaps it in wholesale only after reading
+/// succeeds.</summary>
   TMenuSet = class
   private
     FById: TDictionary<string, TMenuInfo>;
@@ -189,7 +199,7 @@ type
   end;
 
   /// <summary>
-  ///   메뉴 정보 관리자 — <b>싱글턴</b>. <see cref="Instance"/> 로 쓰고 직접 만들지 않는다.
+  ///   Menu information manager: <c>singleton</c>. Use it through <see cref="Instance"/> and do not create it.
   /// </summary>
   TMenuManager = class
   strict private
@@ -224,92 +234,99 @@ type
     destructor Destroy; override;
 
     /// <summary>
-    ///   메뉴 정의를 JSON 글에서 읽는다. <b>성공했을 때만</b> 기존 정의를 바꾼다 — 읽다가 오류가 나면 이전 것이
-    ///   그대로 남는다. 바꾼 뒤 연결된 화면(<see cref="IMenuView"/>)이 다시 만들어진다.
+    ///   Reads the menu definition from JSON text. The existing definition is replaced <c>only on success</c>: if an
+    ///   error occurs while reading, the previous one stays. After replacing, connected views
+    ///   (<see cref="IMenuView"/>) are rebuilt.
     /// </summary>
-    /// <param name="AJson">JSON 글(<c>main</c>·<c>toolbar</c>·<c>side</c> 배열을 가진 객체).</param>
-    /// <exception cref="EMenuError">정의가 맞지 않을 때(중복 id·알 수 없는 ref 등).</exception>
+    /// <param name="AJson">JSON text (an object with <c>main</c>, <c>toolbar</c>, <c>side</c> arrays).</param>
+    /// <exception cref="EMenuError">When the definition is wrong (duplicate id, unknown ref, etc.).</exception>
     procedure LoadFromJson(const AJson: string);
-    /// <summary>JSON 파일(UTF-8)에서 읽는다. 규칙은 <see cref="LoadFromJson"/> 과 같다.</summary>
-    /// <param name="AFileName">파일 이름.</param>
+    /// <summary>Reads from a JSON file (UTF-8). The rules are the same as <see cref="LoadFromJson"/>.</summary>
+    /// <param name="AFileName">File name.</param>
     procedure LoadFromFile(const AFileName: string);
-    /// <summary>이미 읽은 JSON 객체에서 읽는다. 객체의 수명은 호출자 몫이고, 필요한 값은 복사해 둔다.</summary>
-    /// <param name="ADoc">JSON 객체. <c>nil</c> 이면 아무 일도 하지 않는다.</param>
+    /// <summary>Reads from an already parsed JSON object. The object's lifetime is the caller's, and needed values are
+/// copied.</summary>
+    /// <param name="ADoc">JSON object. If <c>nil</c>, nothing happens.</param>
     procedure LoadFromObject(const ADoc: TJsonObject);
-    /// <summary>정의를 모두 비우고 화면을 다시 만들게 한다. 처리기(<see cref="Handle"/>)는 그대로 둔다.</summary>
+    /// <summary>Empties the whole definition and has views rebuilt. Handlers (<see cref="Handle"/>) are kept.</summary>
     procedure Clear;
 
-    /// <summary>id 로 항목을 찾는다. 없으면 <c>nil</c>. 대소문자를 가리지 않는다.</summary>
-    /// <param name="AId">찾을 id.</param>
+    /// <summary>Finds an item by id. <c>nil</c> if none. Case-insensitive.</summary>
+    /// <param name="AId">id to find.</param>
     function  Find(const AId: string): TMenuInfo;
-    /// <summary>id 로 항목을 찾는다.</summary>
-    /// <param name="AId">찾을 id.</param>
-    /// <param name="AInfo">찾은 항목. 없으면 <c>nil</c>.</param>
-    /// <returns>있으면 <c>True</c>.</returns>
+    /// <summary>Finds an item by id.</summary>
+    /// <param name="AId">id to find.</param>
+    /// <param name="AInfo">The item found. <c>nil</c> if none.</param>
+    /// <returns><c>True</c> if present.</returns>
     function  TryFind(const AId: string; out AInfo: TMenuInfo): Boolean;
 
     /// <summary>
-    ///   항목이 눌렸다 — <b>컨트롤 항목이 부른다</b>. 그 id 의 처리기(<see cref="Handle"/>)를 먼저, 이어서
-    ///   <see cref="OnClick"/> 을 부른다. 앱 코드가 직접 불러 눌림을 흉내 낼 수도 있다.
+    ///   An item was clicked: <c>control items call this</c>. Calls that id's handler (<see cref="Handle"/>) first, then
+    ///   <see cref="OnClick"/>. App code may also call it directly to simulate a click.
     /// </summary>
-    /// <param name="AId">눌린 항목의 <c>MenuId</c>.</param>
-    /// <param name="ASource">누른 컨트롤 항목. 없으면 <c>nil</c>.</param>
-    /// <returns>정의에서 항목을 찾았으면 <c>True</c>. 못 찾으면 아무것도 부르지 않고 <c>False</c>.</returns>
+    /// <param name="AId"><c>MenuId</c> of the clicked item.</param>
+    /// <param name="ASource">Control item clicked. <c>nil</c> if none.</param>
+    /// <returns><c>True</c> if the item was found in the definition. Otherwise nothing is called and it returns
+    /// <c>False</c>.</returns>
     function  Click(const AId: string; ASource: TObject = nil): Boolean;
-    /// <summary>한 id 의 처리기를 건다(이미 있으면 바꾼다). <c>nil</c> 이면 지운다.</summary>
-    /// <param name="AId">항목 id.</param>
-    /// <param name="AHandler">처리기.</param>
+    /// <summary>Sets the handler of one id (replaces an existing one). <c>nil</c> removes it.</summary>
+    /// <param name="AId">Item id.</param>
+    /// <param name="AHandler">Handler.</param>
     procedure Handle(const AId: string; const AHandler: TMenuClickHandler);
     /// <summary>
-    ///   <b>동작</b>을 등록한다 — 항목의 <c>"action"</c> 키가 <paramref name="AKind"/> 이면 눌렀을 때 실행된다.
-    ///   같은 이름을 다시 등록하면 바꿔 쥔다. 이름은 대소문자를 가리지 않는다.
+    ///   Registers an <c>action</c>: runs on click if the item's <c>"action"</c> key is <paramref name="AKind"/>.
+    ///   Registering the same name again replaces it. Names are case-insensitive.
     /// </summary>
-    /// <param name="AKind">동작 이름(<c>package</c>·<c>form</c>·<c>url</c>·<c>custom</c> 말고도 앱이 정한 이름).</param>
-    /// <param name="AHandler">실행할 처리기. 항목의 모든 자유 키는 <c>AInfo.Data</c> 로 읽는다.</param>
+    /// <param name="AKind">Action name (besides <c>package</c>, <c>form</c>, <c>url</c>, <c>custom</c>, names the app
+    /// chooses).</param>
+    /// <param name="AHandler">Handler to run. All free keys of the item are read through <c>AInfo.Data</c>.</param>
     procedure RegisterAction(const AKind: string; const AHandler: TMenuClickHandler);
-    /// <summary>등록한 동작을 뺀다(없으면 아무 일 없다).</summary>
+    /// <summary>Removes a registered action (nothing happens if none).</summary>
     procedure UnregisterAction(const AKind: string);
-    /// <summary>그 이름의 동작이 등록돼 있는지.</summary>
+    /// <summary>Whether an action with that name is registered.</summary>
     function  HasAction(const AKind: string): Boolean;
 
-    /// <summary>항목의 사용 여부를 바꾸고 연결된 화면에 알린다.</summary>
-    /// <param name="AId">항목 id. 없으면 <c>EMenuError</c>.</param>
-    /// <param name="AValue">새 값.</param>
+    /// <summary>Changes whether the item is enabled and notifies connected views.</summary>
+    /// <param name="AId">Item id. Raises <c>EMenuError</c> if absent.</param>
+    /// <param name="AValue">New value.</param>
     procedure SetEnabled(const AId: string; AValue: Boolean);
-    /// <summary>항목의 보임 여부를 바꾸고 연결된 화면에 알린다.</summary>
-    /// <param name="AId">항목 id. 없으면 <c>EMenuError</c>.</param>
-    /// <param name="AValue">새 값.</param>
+    /// <summary>Changes whether the item is visible and notifies connected views.</summary>
+    /// <param name="AId">Item id. Raises <c>EMenuError</c> if absent.</param>
+    /// <param name="AValue">New value.</param>
     procedure SetVisible(const AId: string; AValue: Boolean);
-    /// <summary>항목의 체크를 바꾸고 연결된 화면에 알린다.</summary>
-    /// <param name="AId">항목 id. 없으면 <c>EMenuError</c>.</param>
-    /// <param name="AValue">새 값.</param>
+    /// <summary>Changes the item's check and notifies connected views.</summary>
+    /// <param name="AId">Item id. Raises <c>EMenuError</c> if absent.</param>
+    /// <param name="AValue">New value.</param>
     procedure SetChecked(const AId: string; AValue: Boolean);
 
-    /// <summary>화면이 변경 알림을 받도록 등록한다(이미 있으면 무시). 화면은 닫힐 때 <see cref="UnregisterView"/> 한다.</summary>
-    /// <param name="AView">알림을 받을 화면.</param>
+    /// <summary>Registers a view to receive change notifications (ignored if already registered). A view calls
+/// <see cref="UnregisterView"/> when closing.</summary>
+    /// <param name="AView">View to notify.</param>
     procedure RegisterView(const AView: IMenuView);
-    /// <summary>알림 등록을 푼다.</summary>
-    /// <param name="AView">푸는 화면.</param>
+    /// <summary>Removes the notification registration.</summary>
+    /// <param name="AView">View to remove.</param>
     procedure UnregisterView(const AView: IMenuView);
 
     /// <summary>
-    ///   <b>유일한 인스턴스.</b> 처음 쓸 때가 아니라 유닛이 올라올 때 만들어지고 프로그램이 끝날 때 해제된다.
+    ///   The <c>one and only instance.</c> Created when the unit loads, not on first use, and freed when the program
+    ///   ends.
     /// </summary>
     class property Instance: TMenuManager read FInstance;
-    /// <summary>메인 메뉴의 맨 위 항목(정의의 <c>main</c>).</summary>
+    /// <summary>Top items of the main menu (the definition's <c>main</c>).</summary>
     property MainItems: TList<TMenuInfo> read GetMainItems;
-    /// <summary>툴바 항목(정의의 <c>toolbar</c>). <c>ref</c> 항목은 가리키는 정보를 그대로 담는다.</summary>
+    /// <summary>Toolbar items (the definition's <c>toolbar</c>). A <c>ref</c> item holds the referenced information as
+/// is.</summary>
     property ToolbarItems: TList<TMenuInfo> read GetToolbarItems;
-    /// <summary>사이드 메뉴의 맨 위 항목(정의의 <c>side</c>).</summary>
+    /// <summary>Top items of the side menu (the definition's <c>side</c>).</summary>
     property SideItems: TList<TMenuInfo> read GetSideItems;
-    /// <summary>모든 항목이 눌릴 때 부르는 처리기(id 별 처리기 다음). 하나만 걸 수 있다.</summary>
+    /// <summary>Handler called when any item is clicked (after the per-id handler). Only one can be set.</summary>
     property OnClick: TMenuClickHandler read FOnClick write FOnClick;
     /// <summary>
-    ///   처리기를 부르는 중인가. 화면이 컨트롤을 다시 만들 때 보는 값 — <b>눌린 항목이 아직 호출 스택에 있으면</b>
-    ///   해제하지 말고 나중으로 미룬다.
+    ///   Whether a handler is being called. A value views check when rebuilding controls: <c>if the clicked item is
+    ///   still on the call stack</c>, defer freeing it until later.
     /// </summary>
     property Dispatching: Boolean read GetDispatching;
-    /// <summary>정의를 새로 읽을 때마다 1 씩 올라간다.</summary>
+    /// <summary>Increases by 1 each time the definition is reread.</summary>
     property Version: Integer read FVersion;
   end;
 

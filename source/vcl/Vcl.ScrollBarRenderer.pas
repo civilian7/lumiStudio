@@ -1,22 +1,23 @@
 ﻿/// <summary>
-///   스크롤바의 <b>모양·기하·히트테스트 단일 출처(SSOT)</b>.
-///   상태를 갖지 않는 렌더러로, 호출자(스크롤 컨트롤러 / 독립 TScrollBar / 그리드 등
-///   자체 스크롤을 그리던 컨트롤)가 <see cref="TScrollBarState"/> 를 채워 넘기면
-///   그리기와 좌표 계산을 모두 여기서 처리한다.
+///   The single source (SSOT) of scroll bar shape, geometry and hit testing.
+///   A stateless renderer: the caller (scroll controller / standalone TScrollBar / controls such as the grid that
+///   used to draw their own scrolling) fills a <see cref="TScrollBarState"/> and passes it, and both drawing and
+///   coordinate computation are handled here.
 /// </summary>
 /// <remarks>
-///   <b>Windows 11 표준 2단계 동작</b>을 단일 규격으로 구현한다 — 모든 컨트롤이 동일하게 따른다.
+///   Implements the Windows 11 standard two-stage behavior as a single specification that all controls
+///   follow.
 ///   <list type="number">
-///     <item>숨김 — 마우스가 컨트롤 밖에 있고 포커스도 없으면 아무것도 그리지 않는다.</item>
-///     <item>얇은 바 — 컨트롤 위에 마우스가 있거나 포커스를 가지면 <b>썸만</b> 얇게 표시.
-///           트랙·화살표는 그리지 않는다.</item>
-///     <item>굵은 바 — 마우스가 스크롤바 띠 위로 오면 트랙 + 굵은 썸 + <b>화살표</b>를 표시.</item>
+///     <item>Hidden: with the mouse outside the control and no focus, nothing is drawn.</item>
+///     <item>Thin bar: with the mouse over the control or with focus, only the thumb is shown, thin.
+///           Track and arrows are not drawn.</item>
+///     <item>Thick bar: when the mouse comes over the scroll bar band, track + thick thumb + arrows.</item>
 ///   </list>
 ///
-///   주의: <b>자리를 차지하는 띠(<c>Bounds</c>)는 얇은 폭(<c>Width</c>=8)으로 고정</b>이고,
-///   확장되면 <b>안쪽으로만</b> 확장 폭(<c>WidthExpanded</c>=17)까지 넓어져 내용 위에 겹친다
-///   (<see cref="TScrollBarRenderer.ActiveBounds"/>). 예약 폭이 변하지 않으므로 호버할 때마다
-///   콘텐츠가 리플로우되지 않는다.
+///   Warning: the band that takes space (<c>Bounds</c>) is fixed at the thin width (<c>Width</c>=8), and
+///   when expanded it widens only inward to the expanded width (<c>WidthExpanded</c>=17), overlapping the
+///   content (<see cref="TScrollBarRenderer.ActiveBounds"/>). The reserved width does not change, so content does
+///   not reflow on every hover.
 /// </remarks>
 unit Vcl.ScrollBarRenderer;
 
@@ -34,274 +35,282 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>스크롤바 방향.</summary>
+  /// <summary>Scroll bar orientation.</summary>
   TSBOrientation = (
     sboVertical,
     sboHorizontal
   );
 
-  /// <summary>스크롤바 구성 요소 — 히트테스트 결과.</summary>
+  /// <summary>Scroll bar parts: hit test result.</summary>
   TScrollBarPart = (
     sbpNone,
-    /// <summary>썸(드래그 손잡이).</summary>
+    /// <summary>Thumb (drag handle).</summary>
     sbpThumb,
-    /// <summary>썸보다 앞쪽 트랙(페이지 뒤로).</summary>
+    /// <summary>Track before the thumb (page back).</summary>
     sbpTrackBefore,
-    /// <summary>썸보다 뒤쪽 트랙(페이지 앞으로).</summary>
+    /// <summary>Track after the thumb (page forward).</summary>
     sbpTrackAfter,
-    /// <summary>시작쪽 화살표(위/왼쪽).</summary>
+    /// <summary>Start arrow (up/left).</summary>
     sbpArrowLess,
-    /// <summary>끝쪽 화살표(아래/오른쪽).</summary>
+    /// <summary>End arrow (down/right).</summary>
     sbpArrowMore
   );
 
   /// <summary>
-  ///   마커가 놓일 <b>레인</b>. 트랙 폭(가로바는 높이)을 나눠 서로 다른 의미의 마커가
-  ///   겹치지 않게 한다(예: 왼쪽=검색 일치, 오른쪽=오류).
+  ///   Lane in which a marker is placed. The track width (height for horizontal bars) is divided so markers
+  ///   with different meanings do not overlap (e.g. left = search matches, right = errors).
   /// </summary>
   TScrollMarkLane = (
-    smlFull,     // 트랙 전체 폭
-    smlNear,     // 시작쪽 1/3 (세로바=왼쪽, 가로바=위쪽)
-    smlCenter,   // 가운데 1/3
-    smlFar       // 끝쪽 1/3 (세로바=오른쪽, 가로바=아래쪽)
+    smlFull,     // the whole track width
+    smlNear,     // the start third (left for vertical bars, top for horizontal)
+    smlCenter,   // the middle third
+    smlFar       // the end third (right for vertical bars, bottom for horizontal)
   );
 
-  /// <summary>마커 모양.</summary>
+  /// <summary>Marker shape.</summary>
   TScrollMarkShape = (
-    smsBar,      // 채운 사각형(기본)
-    smsLine,     // 1px 선 — 위치만 표시
-    smsDot       // 작은 원
+    smsBar,      // filled rectangle (default)
+    smsLine,     // 1px line: marks position only
+    smsDot       // small circle
   );
 
   /// <summary>
-  ///   스크롤바 트랙에 겹쳐 그리는 <b>위치 마커</b>. 콘텐츠 전체가 트랙 전체에 대응하는
-  ///   개요(overview ruler) 좌표계다 — VS Code 의 검색 일치/오류 표시와 같은 개념.
+  ///   Position marker drawn over the scroll bar track: an overview ruler coordinate system in which the
+  ///   whole content maps to the whole track, the same concept as VS Code's search match and error marks.
   /// </summary>
   /// <remarks>
-  ///   <c>StartPos</c>/<c>EndPos</c> 는 <b>콘텐츠 좌표</b>(스크롤 축 기준 픽셀)다.
-  ///   현재 스크롤 위치와 무관하게 항상 콘텐츠 전체 대비 비율로 배치되므로,
-  ///   호출자는 스크롤할 때마다 값을 다시 계산할 필요가 없다.
+  ///   <c>StartPos</c>/<c>EndPos</c> are content coordinates (pixels on the scroll axis).
+  ///   They are always placed as a ratio of the whole content regardless of the current scroll position, so the
+  ///   caller need not recompute them on every scroll.
   /// </remarks>
   TScrollMark = record
-    /// <summary>시작 위치(콘텐츠 좌표).</summary>
+    /// <summary>Start position (content coordinates).</summary>
     StartPos: Integer;
-    /// <summary>끝 위치(콘텐츠 좌표). StartPos 와 같으면 최소 두께로 그린다.</summary>
+    /// <summary>End position (content coordinates). If equal to StartPos, drawn with minimum thickness.</summary>
     EndPos: Integer;
-    /// <summary>색.</summary>
+    /// <summary>Color.</summary>
     Color: TColor;
-    /// <summary>불투명도(0~1).</summary>
+    /// <summary>Opacity (0 to 1).</summary>
     Alpha: Single;
-    /// <summary>레인.</summary>
+    /// <summary>Lane.</summary>
     Lane: TScrollMarkLane;
-    /// <summary>모양.</summary>
+    /// <summary>Shape.</summary>
     Shape: TScrollMarkShape;
   end;
 
-  /// <summary>마커 배열.</summary>
+  /// <summary>Marker array.</summary>
   TScrollMarks = TArray<TScrollMark>;
 
-  /// <summary>스크롤바 렌더 메트릭·알파의 <b>단일 출처</b>. 크기 값은 96 DPI 기준 논리값이므로
-  ///   사용 시점에 <c>MulDiv(값, PPI, 96)</c> 으로 스케일한다.
-  ///   값을 바꾸면 이 렌더러를 쓰는 모든 컨트롤의 모양이 함께 변한다 — 한쪽에만 복사하지 말 것.</summary>
+  /// <summary>Single source of scroll bar render metrics and alpha. Sizes are logical values at 96 DPI, so
+  ///   scale with <c>MulDiv(value, PPI, 96)</c> at use.
+  ///   Changing a value changes the look of every control using this renderer; do not copy to one side
+  ///   only.</summary>
   TScrollBarMetrics = record
   public
     const
-      { 주의: 아래 수치는 눈대중이 아니라 실측값이다.
-          · GetSystemMetrics(SM_CXVSCROLL) = 17, SM_CYVSCROLL = 17 (96DPI)
-          · Windows 스크롤바 스크린샷 픽셀 덤프(measure-scrollbar.ps1):
+      { Warning: the figures below are measured, not eyeballed.
+          · GetSystemMetrics(SM_CXVSCROLL) = 17, SM_CYVSCROLL = 17 (96 DPI)
+          · Pixel dump of a Windows scroll bar screenshot (measure-scrollbar.ps1):
 
               y=22 ........##......    2
               y=23 .......####.....    4
               y=24 ......+####+....    4(+AA)
               y=25 .....+######+...    6(+AA)
               y=26 .....########...    8
-              y=27 .....########...    8     → 밑변 8, 높이 6
+              y=27 .....########...    8     -> base 8, height 6
 
-              트랙 띠 16px, 썸 6px(중앙 정렬, 비율 0.375)
+              track band 16px, thumb 6px (centered, ratio 0.375)
 
-          한때 높이를 4 로 잡았다가 삼각형이 납작해 "모양이 다르다"는 지적을 받았다. }
+          With the height set to 4 the triangle looks flat and unlike Windows. }
 
-      /// <summary>자리를 차지하는 띠 폭 — 레이아웃이 예약하는 폭은 늘 이 값이다.</summary>
+      /// <summary>Band width that takes space: layout always reserves this value.</summary>
       /// <remarks>
-      ///   주의: 17(Windows SM_CXVSCROLL)을 늘 예약하면 17 띠 가운데 4px 썸만 놓여
-      ///   <b>오른쪽 6~7px 이 비어 보인다</b>. 그래서 평소에는 썸 4 + 양옆 2 만 차지하고, 호버·끌기 때만 <c>WidthExpanded</c> 로
-      ///   넓혀 <b>넓어진 부분은 내용 위에 겹친다</b>(Windows 11·VS Code 방식).
+      ///   Warning: reserving 17 (Windows SM_CXVSCROLL) all the time would leave only a 4px thumb in a 17 band, so
+      ///   the right 6 to 7px look empty. So normally it takes only thumb 4 + 2 each side, and widens to
+      ///   <c>WidthExpanded</c> only on hover and drag, with the widened part overlapping the content (the
+      ///   Windows 11 and VS Code way).
       /// </remarks>
       Width = 8;
-      /// <summary>확장(호버·끌기) 단계의 띠 폭 — Windows SM_CXVSCROLL 실측 = 17.
-      ///   <c>Width</c> 를 넘는 부분은 자리를 차지하지 않고 내용 위에 겹쳐 그린다.</summary>
+      /// <summary>Band width in the expanded (hover, drag) stage: measured Windows SM_CXVSCROLL = 17.
+      ///   The part beyond <c>Width</c> takes no space and is drawn over the content.</summary>
       WidthExpanded = 17;
-      /// <summary>얇은 단계에서 실제로 그려지는 썸 두께(오버레이 힌트).</summary>
+      /// <summary>Thumb thickness actually drawn in the thin stage (overlay hint).</summary>
       ThumbThin = 4;
-      /// <summary>굵은(확장) 단계의 썸 두께 — Windows 실측 6px.
-      ///   비율로는 6/17 ≒ 0.35 로, 트랙을 꽉 채우지 않고 가운데에 가늘게 놓인다.
-      ///   (초기 10/14≒0.71, 이후 8/16=0.5 는 모두 실측보다 두꺼웠다.)</summary>
+      /// <summary>Thumb thickness in the thick (expanded) stage: measured Windows 6px.
+      ///   As a ratio 6/17 is about 0.35: it does not fill the track but sits thin in the middle.</summary>
       ThumbThick = 6;
-      /// <summary>썸 최소 길이.</summary>
+      /// <summary>Minimum thumb length.</summary>
       MinThumb = 20;
-      /// <summary>마커의 축 방향 최소 두께(96DPI 기준) — 한 줄짜리 마커가 사라지지 않게 한다.</summary>
+      /// <summary>Minimum marker thickness along the axis (at 96 DPI), so a one-line marker does not
+/// disappear.</summary>
       MarkMinExtent = 2;
-      /// <summary>썸 길이 방향 양끝 여백 — Windows 실측 1px(트랙 시작 32 → 썸 시작 33).</summary>
+      /// <summary>Margin at both ends along the thumb length: measured Windows 1px (track start 32 -> thumb start
+/// 33).</summary>
       ThumbInset = 1;
-      /// <summary>화살표 삼각형 밑변과 버튼의 <b>트랙 쪽 가장자리</b> 사이 거리.
-      ///   Windows 실측: 버튼 y15..31(17px) 안에서 삼각형이 y22..27 — 위 7 / 아래 4 로
-      ///   <b>중앙이 아니라 트랙 쪽으로 치우쳐</b> 있다. 이 값(4)이 삼각형–썸 간격을 결정한다
-      ///   (4 + ThumbInset 1 = 5행, Windows 실측 간격과 일치).</summary>
+      /// <summary>Distance between the arrow triangle's base and the button's track-side edge.
+      ///   Measured Windows: within a button y15..31 (17px) the triangle is y22..27, with 7 above and 4 below, so it
+      ///   is offset toward the track, not centered. This value (4) decides the triangle-thumb gap
+      ///   (4 + ThumbInset 1 = 5 rows, matching the measured Windows gap).</summary>
       ArrowGlyphMargin = 4;
-      /// <summary>얇은 단계 썸 모서리 반경(오버레이라 둥글게).</summary>
+      /// <summary>Thumb corner radius in the thin stage (rounded as an overlay).</summary>
       ThumbRadiusThin = 2;
-      /// <summary>굵은(확장) 단계 썸 모서리 반경 — 두께의 절반이면 양끝이 완전히 둥근
-      ///   알약(pill) 형태가 된다. Windows 스크롤바 썸이 이 모양이다.</summary>
+      /// <summary>Thumb corner radius in the thick (expanded) stage: half the thickness makes fully round ends, a pill
+      ///   shape. Windows scroll bar thumbs have this shape.</summary>
       ThumbRadiusThick = ThumbThick div 2;
-      /// <summary>구 이름 호환 별칭(TextEditor 가 참조). 얇은 단계 반경과 같다.
-      ///   TextEditor 는 아직 자체 스크롤바를 그리므로 이 값만 공유한다.</summary>
+      /// <summary>Alias for compatibility with the old name (referenced by TextEditor). Same as the thin stage radius.
+      ///   TextEditor still draws its own scroll bar, so it shares only this value.</summary>
       ThumbRadius = ThumbRadiusThin;
-      /// <summary>화살표 버튼 길이(띠 방향) — Windows SM_CYVSCROLL 실측 = 17(정사각).
-      ///   화살표를 감출 때도 이 영역은 예약된다.</summary>
+      /// <summary>Arrow button length (along the band): measured Windows SM_CYVSCROLL = 17 (square).
+      ///   This area is reserved even when arrows are hidden.</summary>
       ArrowSize = WidthExpanded;
-      /// <summary>화살표 삼각형 밑변 — Windows 실측 8px.</summary>
+      /// <summary>Arrow triangle base: measured Windows 8px.</summary>
       ArrowGlyphW = 8;
-      /// <summary>화살표 삼각형 높이 — Windows 실측 6px(y 22..27).
-      ///   밑변의 절반(4)으로 잡으면 납작해 보인다.</summary>
+      /// <summary>Arrow triangle height: measured Windows 6px (y 22..27).
+      ///   Taking half the base (4) looks flat.</summary>
       ArrowGlyphH = 6;
-      /// <summary>화살표 꼭짓점의 <b>평평한 부분</b> 폭(96DPI 논리 px).
-      ///   Windows 글리프는 꼭짓점이 한 점이 아니라 <b>2px 평평한 사다리꼴</b>이다
-      ///   (꼭대기 행이 `##`). 그래서 좌우 AA 가 `+####+` 처럼 대칭으로 깔린다.
+      /// <summary>Width of the flat part at the arrow tip (96 DPI logical px).
+      ///   The Windows glyph tip is not a single point but a 2px flat trapezoid (the top row is `##`), so the
+      ///   AA on both sides lies symmetrically as `+####+`.
       ///   <para>
-      ///   주의: 한 점짜리 삼각형으로 그리면 꼭짓점이 픽셀 경계에 걸려 한쪽에만 AA 가 생기고
-      ///   글리프가 기울어 보인다. 뭉툭 처리를 스트로크로 흉내내던 방식(ArrowGlyphSoften)은
-      ///   크기가 커지거나 홀수 폭이 되는 부작용이 있어 폐기했다 — 기하 자체를 사다리꼴로 만든다.
+      ///   Warning: drawing a single-point triangle puts the tip on a pixel boundary, giving AA on one side only, and
+      ///   the glyph looks tilted. Imitating bluntness with a stroke (ArrowGlyphSoften) had side effects (larger
+      ///   size or odd width) and was dropped: the geometry itself is made a trapezoid.
       ///   </para></summary>
       ArrowGlyphTip = 2;
       /// <summary>
-      ///   확장된 띠가 <b>내용 위에 겹칠 때</b> 까는 배경(<c>scrollbar.track</c>)의 불투명도.
+      ///   Opacity of the background (<c>scrollbar.track</c>) laid when the expanded band overlaps the
+      ///   content.
       /// </summary>
       /// <remarks>
-      ///   주의: 반투명으로 깔면 밑의 글자가 흐릿하게 비쳐 지저분해진다. 겹칠 때는 밑을 가리는 것이 목적이므로 불투명이다.
+      ///   Warning: laid translucent, the text below shows through faintly and looks messy. Since the point of
+      ///   overlapping is to hide what is below, it is opaque.
       /// </remarks>
       OverlayTrackAlpha = 1.0;
-      /// <summary>얇은 단계 썸 불투명도(콘텐츠 위에 얹히는 오버레이라 살짝 비친다).</summary>
+      /// <summary>Thumb opacity in the thin stage (an overlay on content, so slightly see-through).</summary>
       ThumbAlpha = 0.9;
-      /// <summary>굵은(확장) 단계 썸 불투명도 — <b>단색</b>.
-      ///   Windows 썸은 반투명이 아니라 단색 중간 회색(scrollbar 토큰 = #AEAEAE)이다.
-      ///   알파로 흐리게 하면 트랙과 구분이 흐려진다.</summary>
+      /// <summary>Thumb opacity in the thick (expanded) stage: solid.
+      ///   The Windows thumb is not translucent but a solid mid gray (scrollbar token = #AEAEAE).
+      ///   Fading with alpha blurs the distinction from the track.</summary>
       ThumbExpandedAlpha = 1.0;
-      /// <summary>썸 호버/드래그 시 불투명도(색 토큰이 scrollbar.hover 로 바뀐다).</summary>
+      /// <summary>Opacity on thumb hover/drag (the color token changes to scrollbar.hover).</summary>
       ThumbActiveAlpha = 1.0;
   end;
 
-  /// <summary>렌더러에 넘기는 스크롤바 한 개의 상태 스냅샷.</summary>
+  /// <summary>State snapshot of one scroll bar passed to the renderer.</summary>
   TScrollBarState = record
-    /// <summary>방향.</summary>
+    /// <summary>Orientation.</summary>
     Orientation: TSBOrientation;
-    /// <summary>자리를 차지하는 띠 영역(클라이언트 좌표, 컨트롤 오른쪽/아래 가장자리).
-    ///   보통 폭/높이가 <see cref="TScrollBarRenderer.BarThickness"/> 이다. 확장되면 렌더러가
-    ///   안쪽으로 넓혀 그린다(<see cref="TScrollBarRenderer.ActiveBounds"/>).</summary>
+    /// <summary>Band area that takes space (client coordinates, at the control's right/bottom edge).
+    ///   Its width/height is usually <see cref="TScrollBarRenderer.BarThickness"/>. When expanded the renderer
+    ///   widens it inward (<see cref="TScrollBarRenderer.ActiveBounds"/>).</summary>
     Bounds: TRect;
-    /// <summary>전체 콘텐츠 길이(스크롤 축 기준).</summary>
+    /// <summary>Total content length (scroll axis).</summary>
     ContentSize: Integer;
-    /// <summary>보이는 길이(스크롤 축 기준).</summary>
+    /// <summary>Visible length (scroll axis).</summary>
     ViewSize: Integer;
-    /// <summary>현재 스크롤 오프셋.</summary>
+    /// <summary>Current scroll offset.</summary>
     Offset: Integer;
-    /// <summary>현재 DPI.</summary>
+    /// <summary>Current DPI.</summary>
     PPI: Integer;
-    /// <summary>2단계(굵게 + 트랙 + 화살표) 여부. 보통 "띠 위 호버 또는 드래그 중".</summary>
+    /// <summary>Whether in stage 2 (thick + track + arrows). Usually "hovering over the band or dragging".</summary>
     Expanded: Boolean;
-    /// <summary>썸이 강조 상태(호버).</summary>
+    /// <summary>The thumb is highlighted (hover).</summary>
     ThumbHot: Boolean;
-    /// <summary>썸을 드래그 중.</summary>
+    /// <summary>The thumb is being dragged.</summary>
     Dragging: Boolean;
-    /// <summary>현재 강조할 화살표(sbpArrowLess/sbpArrowMore). 그 외 값이면 강조 없음.</summary>
+    /// <summary>Arrow to highlight now (sbpArrowLess/sbpArrowMore). Any other value means none.</summary>
     HotArrow: TScrollBarPart;
-    /// <summary>확장 단계에서 화살표를 그릴지. False 면 화살표 없이 트랙+썸만.</summary>
+    /// <summary>Whether to draw arrows in the expanded stage. If False, only track + thumb.</summary>
     ShowArrows: Boolean;
-    /// <summary>트랙에 겹쳐 그릴 위치 마커. 비어 있으면 아무것도 그리지 않는다.</summary>
+    /// <summary>Position markers drawn over the track. Nothing is drawn if empty.</summary>
     Marks: TScrollMarks;
   end;
 
-  /// <summary>커스텀 드로잉이 끼어드는 시점.</summary>
+  /// <summary>Points at which custom drawing steps in.</summary>
   TScrollMarkStage = (
-    /// <summary>트랙·마커를 그린 뒤, 썸을 그리기 <b>전</b>. 썸에 가려도 되는 배경용.</summary>
+    /// <summary>After drawing track and markers, before the thumb. For backgrounds that may be covered by the
+/// thumb.</summary>
     smgBeforeThumb,
-    /// <summary>썸·화살표까지 다 그린 <b>뒤</b>(최상단). 강조·배지용.</summary>
+    /// <summary>After thumb and arrows are drawn (topmost). For highlights and badges.</summary>
     smgAfterThumb
   );
 
   /// <summary>
-  ///   스크롤바 커스텀 드로잉 콜백. 좌표 계산에 필요한 값은 모두 <c>AState</c> 에 있고,
-  ///   콘텐츠 좌표 → 픽셀 변환은 <see cref="TScrollBarRenderer.ContentToTrackPos"/> 를 쓴다.
+  ///   Scroll bar custom drawing callback. All values needed for coordinates are in <c>AState</c>; convert content
+  ///   coordinates to pixels with <see cref="TScrollBarRenderer.ContentToTrackPos"/>.
   /// </summary>
-  /// <param name="ASender">이벤트를 노출한 컨트롤.</param>
-  /// <param name="AD2D">그릴 캔버스. 좌표는 <b>호스트 클라이언트 기준</b>이다.</param>
-  /// <param name="AState">현재 스크롤바 상태(기하·오프셋·DPI).</param>
-  /// <param name="AStage">호출 시점.</param>
+  /// <param name="ASender">The control that exposed the event.</param>
+  /// <param name="AD2D">Canvas to draw on. Coordinates are relative to the host client.</param>
+  /// <param name="AState">Current scroll bar state (geometry, offset, DPI).</param>
+  /// <param name="AStage">Point of the call.</param>
   TScrollMarkDrawEvent = procedure(ASender: TObject; AD2D: TD2DCanvas;
     const AState: TScrollBarState; AStage: TScrollMarkStage) of object;
 
-  /// <summary>스크롤바 렌더러(무상태). 모든 메서드가 class 메서드다.</summary>
+  /// <summary>Scroll bar renderer (stateless). All methods are class methods.</summary>
   TScrollBarRenderer = class
   public
-    /// <summary>자리를 차지하는 띠 폭(px) — 레이아웃이 예약할 폭. 확장 여부와 무관하다.</summary>
-    /// <param name="APPI">현재 DPI.</param>
-    /// <returns>DPI 로 스케일된 띠 폭.</returns>
+    /// <summary>Band width that takes space (px): the width layout should reserve, regardless of expansion.</summary>
+    /// <param name="APPI">Current DPI.</param>
+    /// <returns>Band width scaled by DPI.</returns>
     class function BarThickness(APPI: Integer): Integer; static;
-    /// <summary>확장 단계의 띠 폭(px). <c>BarThickness</c> 를 넘는 부분은 내용 위에 겹친다.
-    ///   독립 스크롤바 컨트롤처럼 겹칠 자리가 없는 호출자는 이 폭으로 <c>Bounds</c> 를 잡는다.</summary>
-    /// <param name="APPI">현재 DPI.</param>
-    /// <returns>DPI 로 스케일된 확장 띠 폭.</returns>
+    /// <summary>Band width in the expanded stage (px). The part beyond <c>BarThickness</c> overlaps the content.
+    ///   Callers with no room to overlap, such as a standalone scroll bar control, size <c>Bounds</c> to this
+    ///   width.</summary>
+    /// <param name="APPI">Current DPI.</param>
+    /// <returns>Expanded band width scaled by DPI.</returns>
     class function ExpandedThickness(APPI: Integer): Integer; static;
     /// <summary>
-    ///   지금 그리고 히트테스트하는 띠 영역. 확장 단계에서 <c>Bounds</c> 가 확장 폭보다 얇으면
-    ///   <b>안쪽</b>(세로바는 왼쪽, 가로바는 위쪽)으로 넓힌 사각형, 그 외에는 <c>Bounds</c> 그대로.
+    ///   Band area drawn and hit tested now. In the expanded stage, if <c>Bounds</c> is thinner than the expanded
+    ///   width, the rectangle widened inward (left for vertical bars, top for horizontal); otherwise
+    ///   <c>Bounds</c> as is.
     /// </summary>
     /// <remarks>
-    ///   호출자가 「마우스가 스크롤바 위인가」를 판정할 때는 <c>Bounds</c> 가 아니라 이 값을 쓴다 —
-    ///   그래야 넓어진 띠에서 마우스가 벗어나기 전까지 확장이 유지되고, 겹친 부분의 클릭이
-    ///   내용으로 새지 않는다.
+    ///   A caller deciding "is the mouse over the scroll bar" must use this, not <c>Bounds</c>: then expansion holds
+    ///   until the mouse leaves the widened band, and clicks on the overlapping part do not leak to the content.
     /// </remarks>
     class function ActiveBounds(const AState: TScrollBarState): TRect; static;
     /// <summary>
-    ///   화살표 버튼 하나가 <b>차지하는 길이</b>(띠 방향, px). ShowArrows 가 False 일 때만 0.
+    ///   Length taken by one arrow button (along the band, px). 0 only when ShowArrows is False.
     /// </summary>
     /// <remarks>
-    ///   주의: 확장 여부와 무관하게 항상 같은 값이다. Windows 와 동일하게 <b>화살표를 그리지 않을
-    ///   때에도 그 영역은 비워 두고</b> 트랙·썸은 그 안쪽에만 그린다.
-    ///   이렇게 해야 얇은 단계 ↔ 굵은 단계에서 <b>썸의 위치·길이가 변하지 않는다</b>
-    ///   (확장 시에만 영역을 빼면 호버할 때마다 썸이 튄다).
+    ///   Warning: the same value regardless of expansion. As on Windows, that area is left empty even when arrows
+    ///   are not drawn, and track and thumb are drawn only inside it.
+    ///   This keeps the thumb position and length unchanged between the thin and thick stages (subtracting the
+    ///   area only when expanded would make the thumb jump on every hover).
     /// </remarks>
     class function ArrowExtent(const AState: TScrollBarState): Integer; static;
-    /// <summary>화살표를 실제로 <b>그릴지</b> 여부(확장 단계 + ShowArrows).</summary>
+    /// <summary>Whether arrows are actually drawn (expanded stage + ShowArrows).</summary>
     class function ArrowsVisible(const AState: TScrollBarState): Boolean; static;
-    /// <summary>화살표 버튼 영역. 화살표가 없으면 빈 사각형.</summary>
-    /// <param name="ALess">True 면 시작쪽(위/왼쪽), False 면 끝쪽(아래/오른쪽).</param>
+    /// <summary>Arrow button area. Empty rectangle if there are no arrows.</summary>
+    /// <param name="ALess">True for the start side (up/left), False for the end side (down/right).</param>
     class function ArrowRect(const AState: TScrollBarState; ALess: Boolean): TRect; static;
-    /// <summary>썸이 움직이는 트랙 영역(화살표를 제외한 구간).</summary>
+    /// <summary>Track area the thumb moves in (the span without the arrows).</summary>
     class function TrackRect(const AState: TScrollBarState): TRect; static;
-    /// <summary>현재 오프셋에 해당하는 썸 영역.</summary>
+    /// <summary>Thumb area for the current offset.</summary>
     class function ThumbRect(const AState: TScrollBarState): TRect; static;
-    /// <summary>좌표가 어느 구성 요소에 있는지 판정한다.</summary>
+    /// <summary>Determines which part the coordinates are in.</summary>
     class function HitTest(const AState: TScrollBarState; AX, AY: Integer): TScrollBarPart; static;
-    /// <summary>스크롤 가능 최대 오프셋.</summary>
+    /// <summary>Maximum scrollable offset.</summary>
     class function MaxOffset(const AState: TScrollBarState): Integer; static;
-    /// <summary>썸을 APos(띠 방향 좌표)로 끌었을 때의 오프셋.</summary>
+    /// <summary>Offset when the thumb is dragged to APos (coordinate along the band).</summary>
     class function OffsetFromThumbPos(const AState: TScrollBarState; APos: Integer): Integer; static;
     /// <summary>
-    ///   콘텐츠 좌표를 트랙 위 픽셀 좌표로 옮긴다(개요 좌표계 — 콘텐츠 전체가 트랙 전체에 대응).
+    ///   Converts a content coordinate to a pixel coordinate on the track (overview coordinates: the whole content
+    ///   maps to the whole track).
     /// </summary>
-    /// <param name="AState">현재 상태.</param>
-    /// <param name="APos">콘텐츠 좌표(스크롤 축).</param>
-    /// <returns>세로바면 Y, 가로바면 X 픽셀 좌표. 콘텐츠가 없으면 트랙 시작점.</returns>
+    /// <param name="AState">Current state.</param>
+    /// <param name="APos">Content coordinate (scroll axis).</param>
+    /// <returns>Y pixel for vertical bars, X for horizontal. Track start if there is no content.</returns>
     class function ContentToTrackPos(const AState: TScrollBarState; APos: Integer): Integer; static;
-    /// <summary>마커 하나가 차지하는 사각형.</summary>
+    /// <summary>Rectangle one marker takes.</summary>
     class function MarkRect(const AState: TScrollBarState; const AMark: TScrollMark): TRect; static;
-    /// <summary>상태에 담긴 마커를 모두 그린다. <c>Paint</c> 가 내부에서 호출한다.</summary>
+    /// <summary>Draws all markers in the state. Called internally by <c>Paint</c>.</summary>
     class procedure PaintMarks(AD2D: TD2DCanvas; const AState: TScrollBarState); static;
-    /// <summary>상태에 맞춰 스크롤바를 그린다.</summary>
-    /// <param name="AD2D">캔버스.</param>
-    /// <param name="AState">상태.</param>
-    /// <param name="ASender">커스텀 드로잉 콜백에 넘길 Sender. 콜백이 없으면 무시된다.</param>
-    /// <param name="AOnDraw">커스텀 드로잉 콜백. nil 이면 훅을 부르지 않는다.</param>
+    /// <summary>Draws the scroll bar according to the state.</summary>
+    /// <param name="AD2D">Canvas.</param>
+    /// <param name="AState">State.</param>
+    /// <param name="ASender">Sender passed to the custom drawing callback. Ignored without a callback.</param>
+    /// <param name="AOnDraw">Custom drawing callback. If nil the hook is not called.</param>
     class procedure Paint(AD2D: TD2DCanvas; const AState: TScrollBarState;
       ASender: TObject = nil; AOnDraw: TScrollMarkDrawEvent = nil); static;
   end;

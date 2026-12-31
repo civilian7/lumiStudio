@@ -1,5 +1,6 @@
 ﻿/// <summary>
-///   접속 문자열에 든 비밀번호 가리기 — 예외 글·로그에 접속 주소를 넣기 전에 거칩니다.
+///   Hiding the password in a connection string — pass through it before putting a connection address into
+///   exception text or logs.
 /// </summary>
 unit Data.Sql.Redact;
 
@@ -11,39 +12,47 @@ uses
 {$ENDREGION}
 
 const
-  /// <summary>가린 자리에 들어가는 글.</summary>
+  /// <summary>Text that goes where something was hidden.</summary>
   RedactedText = '***';
 
 /// <summary>
-///   글에 섞인 접속 주소·연결 문자열의 비밀번호를 <c>***</c> 로 바꿉니다. 사용자 이름·호스트·데이터베이스 이름은 남습니다.
+///   Replaces passwords of connection addresses and connection strings mixed into text with <c>***</c>. User name,
+///   host and database name remain.
 /// </summary>
-/// <param name="AText">로그 한 줄, 예외 글처럼 접속 주소가 섞여 있을 수 있는 글.</param>
-/// <returns>비밀번호를 가린 글. 가릴 것이 없으면 그대로.</returns>
+/// <param name="AText">Text in which a connection address may be mixed, such as a log line or exception
+/// text.</param>
+/// <returns>Text with passwords hidden. Unchanged if there is nothing to hide.</returns>
 /// <remarks>
-///   가리는 것: URI 의 <c>scheme://user:비밀번호@host</c>(비밀번호에 <c>@</c>·<c>:</c>·<c>/</c> 가 그대로 들어 있어도 마지막
-///   <c>@</c> 까지), 이름이 비밀번호·열쇠를 뜻하는 <c>이름=값</c>(<c>password</c>·<c>pwd</c>·<c>sslpassword</c>·<c>sslkey</c>·
-///   <c>key</c>·<c>token</c>·<c>secret</c> 류, 대소문자 무시) — URI 의 쿼리 인자면 <c>&amp;</c> 까지, ODBC 식이면 <c>;</c> 까지이고
-///   <c>{…}</c> 와 따옴표로 감싼 값은 닫는 자리까지입니다. 값이 퍼센트 인코딩돼 있어도 같습니다.
-///   주의: 글 속 URI 는 공백에서 끝난다고 봅니다 — 비밀번호의 공백은 퍼센트 인코딩(<c>%20</c>)돼 있어야 합니다
-///   (<c>TDatabase</c> 가 만드는 URI 는 그렇습니다). 접속 문자열만 든 글은 <see cref="RedactConnectionString"/> 이 더 정확합니다.
+///   What is hidden: the password in a URI's <c>scheme://user:password@host</c> (up to the last <c>@</c> even if
+///   the password contains <c>@</c>, <c>:</c> or <c>/</c> as is), and <c>name=value</c> whose name means a
+///   password or key (<c>password</c>, <c>pwd</c>, <c>sslpassword</c>, <c>sslkey</c>,
+///   <c>key</c>, <c>token</c>, <c>secret</c> and the like, case-insensitive) — up to <c>&amp;</c> if it is a URI
+///   query argument, up to <c>;</c> if ODBC style, and values wrapped in
+///   <c>{…}</c> or quotes up to the closing position. The same applies if the value is percent-encoded.
+///   Warning: a URI within text is considered to end at a space — spaces in a password must be percent-encoded
+///   (<c>%20</c>) (the URI <c>TDatabase</c> makes is). For text holding only a connection string,
+///   <see cref="RedactConnectionString"/> is more accurate.
 /// </remarks>
 function RedactConnectionText(const AText: string): string;
 
 /// <summary>
-///   접속 주소 하나(URI 나 ODBC 연결 문자열)의 비밀번호를 <c>***</c> 로 바꿉니다.
+///   Replaces the password of one connection address (URI or ODBC connection string) with <c>***</c>.
 /// </summary>
-/// <param name="AConnection">글 전체가 접속 주소 하나인 문자열. 공백이 들어 있어도 끝까지 하나로 봅니다.</param>
+/// <param name="AConnection">String whose whole text is one connection address. Treated as one to the end even if
+/// it contains spaces.</param>
 function RedactConnectionString(const AConnection: string): string;
 
 /// <summary>
-///   접속에 실패해 받은 오류 글에서 그 접속의 비밀번호를 가립니다 — 드라이버가 접속 문자열이나 그 조각을 글에 넣는 경우를 위한 것입니다.
+///   Hides the connection's password in the error text received from a failed connection — for the case where a
+///   driver puts the connection string or a piece of it into the text.
 /// </summary>
-/// <param name="AMessage">드라이버·데이터베이스 라이브러리가 돌려준 오류 글.</param>
-/// <param name="AConnection">그 접속에 쓴 주소(URI 나 연결 문자열).</param>
-/// <param name="APassword">주소와 따로 넘긴 비밀번호(없으면 빈 문자열).</param>
+/// <param name="AMessage">Error text returned by the driver or database library.</param>
+/// <param name="AConnection">Address used for that connection (URI or connection string).</param>
+/// <param name="APassword">Password passed separately from the address (an empty string if none).</param>
 /// <returns>
-///   주소에 든 비밀 값(인코딩된 꼴과 푼 꼴)과 <paramref name="APassword"/> 가 글자 그대로 나오는 자리를 가리고,
-///   <see cref="RedactConnectionText"/> 까지 거친 글. 세 글자 미만인 값은 글자 그대로 찾지 않습니다.
+///   Text where the places that literally show the secret values in the address (encoded and decoded forms) and
+///   <paramref name="APassword"/> are hidden, and which has also passed through
+///   <see cref="RedactConnectionText"/>. Values of fewer than three characters are not searched for literally.
 /// </returns>
 function RedactConnectionError(const AMessage, AConnection: string; const APassword: string = ''): string;
 

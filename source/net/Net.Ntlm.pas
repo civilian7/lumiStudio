@@ -2,23 +2,23 @@
 {                                                                              }
 {       Delphi network library                                                   }
 {                                                                              }
-{       NTLM v2 인증 (MS-NLMP) — Type 1/2/3 메시지                              }
+{       NTLM v2 authentication (MS-NLMP): Type 1/2/3 messages                              }
 {                                                                              }
 {******************************************************************************}
 unit Net.Ntlm;
 
 {
   NTLM 3-way handshake:
-    Type 1 (NEGOTIATE)     : 클라 → 서버    제공 capability flag
-    Type 2 (CHALLENGE)     : 서버 → 클라    8B challenge nonce + target info
-    Type 3 (AUTHENTICATE)  : 클라 → 서버    NTLMv2 response + domain/user/workstation
+    Type 1 (NEGOTIATE)     : client → server    offered capability flags
+    Type 2 (CHALLENGE)     : server → client    8B challenge nonce + target info
+    Type 3 (AUTHENTICATE)  : client → server    NTLMv2 response + domain/user/workstation
 
   NTLMv2 response = HMAC-MD5(NTOWFv2, challenge + blob)
     NTOWFv2 = HMAC-MD5(MD4(UTF16LE(password)), uppercase(user) + domain)
     blob = 0x01 0x01 0x00 0x00 0x00 0x00 0x00 0x00 + timestamp(8B) + client_nonce(8B)
            + 0x00 0x00 0x00 0x00 + target_info + 0x00 0x00 0x00 0x00
 
-  본 유닛은 wire 빌더/파서 + NTLMv2 response 계산.
+  This unit is the wire builder/parser + NTLMv2 response computation.
 }
 
 interface
@@ -36,7 +36,7 @@ const
   NTLM_TYPE_CHALLENGE    = 2;
   NTLM_TYPE_AUTHENTICATE = 3;
 
-  // Capability flags (선별)
+  // Capability flags (selected)
   NTLMSSP_NEGOTIATE_UNICODE             = $00000001;
   NTLMSSP_NEGOTIATE_OEM                 = $00000002;
   NTLMSSP_REQUEST_TARGET                = $00000004;
@@ -52,38 +52,39 @@ const
   NTLMSSP_NEGOTIATE_56                  = $80000000;
 
 type
-  /// <summary>NTLM 처리 예외.</summary>
+  /// <summary>NTLM processing exception.</summary>
   ENtlm = class(Exception);
 
-  /// <summary>서버 Type 2 CHALLENGE 메시지에서 꺼낸 값.</summary>
+  /// <summary>Values extracted from the server's Type 2 CHALLENGE message.</summary>
   TNtlmChallenge = record
     TargetName: string;
     Flags: Cardinal;
     Challenge: TBytes;     // 8B nonce
-    TargetInfo: TBytes;    // AV pairs (NTLMv2 blob 에 포함)
+    TargetInfo: TBytes;    // AV pairs (included in the NTLMv2 blob)
   end;
 
-  /// <summary>NTLM(NTLMSSP) 메시지 빌드·파싱 도우미.</summary>
+  /// <summary>Helper for building and parsing NTLM (NTLMSSP) messages.</summary>
   TNtlm = class
-    /// <summary>Type 1 NEGOTIATE 메시지 빌드(클라 → 서버).</summary>
+    /// <summary>Builds the Type 1 NEGOTIATE message (client → server).</summary>
     class function BuildNegotiate(const ADomain, AWorkstation: string;
       const AFlags: Cardinal = NTLMSSP_NEGOTIATE_UNICODE or NTLMSSP_NEGOTIATE_NTLM
         or NTLMSSP_REQUEST_TARGET or NTLMSSP_NEGOTIATE_ALWAYS_SIGN
         or NTLMSSP_NEGOTIATE_EXTENDED_SECURITY): TBytes; static;
 
-    /// <summary>Type 2 CHALLENGE 메시지 파싱(서버 → 클라).</summary>
+    /// <summary>Parses the Type 2 CHALLENGE message (server → client).</summary>
     class function ParseChallenge(const ABuf: TBytes; out AChallenge: TNtlmChallenge): Boolean; static;
 
     /// <summary>NTOWFv2 = HMAC-MD5(MD4(UTF16LE(pwd)), UTF16LE(upper(user) + domain)).</summary>
     class function NtOwfV2(const AUser, ADomain, APassword: string): TBytes; static;
 
-    /// <summary>Type 3 AUTHENTICATE 메시지 빌드(NTLMv2 response).</summary>
+    /// <summary>Builds the Type 3 AUTHENTICATE message (NTLMv2 response).</summary>
     /// <remarks>
-    ///   <para>blob 의 시각은 서버가 TargetInfo 에 MsvAvTimestamp 를 주면 그 값, 없으면 지금 UTC FILETIME 이다.</para>
-    ///   <para>주의: 세션 키를 만들지 않으므로 서버 플래그 중 KEY_EXCH·SIGN·SEAL 은 되돌려 보내지 않는다 —
-    ///   그대로 돌려주면 서버는 없는 키로 서명·암호화를 기대한다.</para>
+    ///   <para>The time of the blob is MsvAvTimestamp if the server gives it in TargetInfo, otherwise the current UTC
+    ///   FILETIME.</para>
+    ///   <para>Warning: no session key is made, so KEY_EXCH, SIGN and SEAL among the server flags are not sent back:
+    ///   returning them would make the server expect signing and encryption with a key that does not exist.</para>
     /// </remarks>
-    /// <exception cref="ENtlm">클라이언트 nonce 나 서버 challenge 가 8 바이트가 아니다.</exception>
+    /// <exception cref="ENtlm">The client nonce or server challenge is not 8 bytes.</exception>
     class function BuildAuthenticate(const AUser, ADomain, AWorkstation, APassword: string;
       const AChallenge: TNtlmChallenge; const AClientNonce: TBytes): TBytes; static;
   end;

@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   웹 스타일 검색 입력 컨트롤. 비활성 시 placeholder, 클릭 시 편집 활성화.
+///   Web style search input control. Shows a placeholder when inactive; a click activates editing.
 /// </summary>
 unit Vcl.WinXCtrls;
 
@@ -44,32 +44,34 @@ uses
 
 
 type
-  /// <summary>검색어 하나를 전달하는 이벤트.</summary>
+  /// <summary>Event that passes one search term.</summary>
   TSearchTextEvent = procedure(ASender: TObject; const AText: string) of object;
 
-  /// <summary>입력한 접두어에 맞는 후보를 <paramref name="AItems"/> 에 채워 넣는 이벤트.</summary>
+  /// <summary>Event that fills <paramref name="AItems"/> with candidates matching the typed prefix.</summary>
   TSearchSuggestEvent = procedure(ASender: TObject; const APrefix: string;
     AItems: TStrings) of object;
 
-  /// <summary><see cref="TSearchTextEvent"/> 와 같은 인자의 익명 메서드 — <see cref="MapEvent"/> 로 건다.</summary>
+  /// <summary>Anonymous method with the same arguments as <see cref="TSearchTextEvent"/> — attached with
+/// <see cref="MapEvent"/>.</summary>
   TSearchTextProc = reference to procedure(ASender: TObject; const AText: string);
 
-  /// <summary><see cref="TSearchSuggestEvent"/> 와 같은 인자의 익명 메서드 — <see cref="MapEvent"/> 로 건다.</summary>
+  /// <summary>Anonymous method with the same arguments as <see cref="TSearchSuggestEvent"/> — attached with
+/// <see cref="MapEvent"/>.</summary>
   TSearchSuggestProc = reference to procedure(ASender: TObject; const APrefix: string;
     AItems: TStrings);
 
   /// <summary>
-  ///   검색 입력 상자. 자동완성·히스토리·확장 애니메이션을 갖춘 한 줄 편집기입니다.
+  ///   Search input box. A one-line editor with autocomplete, history and expand animation.
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
   TSearchBox = class(TCustomControl, IAccessibleControl)
   private
-    FBorderLine: TBorderLineStyle;   // 외곽선 스타일(기본 blsSolid)
-    FLineBefore: TBorderLineStyle;   // BorderStyle := bsNone 이 치운 것
-    { UIA 값 변경 통지의 직전 값 — 같은 값을 되풀이해 보내지 않기 위한 기준선. }
+    FBorderLine: TBorderLineStyle;   // outline style (default blsSolid)
+    FLineBefore: TBorderLineStyle;   // what BorderStyle := bsNone removed
+    { Previous value for the UIA value change notification: the baseline for not sending the same value again. }
     FUIAValueLast: string;
-    FFillOnFocusOnly: Boolean;     // True=포커스일 때만 배경 채움(기본 True)
-    FBackColor: TColor;            // clNone=테마색
+    FFillOnFocusOnly: Boolean;     // True=fill the background only when focused (default True)
+    FBackColor: TColor;            // clNone=theme color
     FIconAtRight: Boolean;
     FDebounceTimer: TTimer;
     FEdit: TEdit;
@@ -77,27 +79,27 @@ type
     FEscClears: Boolean;
     FExpandWidth: Integer;
     FFocusTimer: TTimer;
-    /// <summary>마우스가 이 컨트롤 안에 있는지 — <b>호버 테두리</b>에 쓴다.</summary>
+    /// <summary>Whether the mouse is inside this control — used for the hover border.</summary>
     /// <remarks>
-    ///   주의: <c>CM_MOUSEENTER</c>·<c>CM_MOUSELEAVE</c> 로만 갱신한다. 내부에 늘 떠 있는 자식이
-    ///   없으므로(편집칸은 편집 중에만 보이고, 그때는 <c>ssFocus</c> 가 이긴다) 부모가
-    ///   받는 enter/leave 가 그대로 맞는다.
+    ///   Warning: updated only by <c>CM_MOUSEENTER</c>/<c>CM_MOUSELEAVE</c>. There is no child always present inside
+    ///   (the edit box shows only while editing, and then <c>ssFocus</c> wins), so the enter/leave the parent gets is
+    ///   right as is.
     /// </remarks>
     FMouseInside: Boolean;
     FHoverClear: Boolean;
     FHoverDrop: Boolean;
     FSearchWhileComposing: Boolean;
-    FSuppressChange: Boolean;   // SetText 프로그램적 설정 중 OnTextChanged 억제
+    FSuppressChange: Boolean;   // suppresses OnTextChanged during a programmatic set by SetText
     FPlaceholder: string;
     FPlaceholderKey: string;
     FAutoComplete: Boolean;
     FHistoryId: string;
     FImmediateFirstChange: Boolean;
-    { 마지막으로 알린 검색어 — 비어 있으면 다음 글자가 첫 글자다. }
+    { Search term last reported — if empty, the next character is the first one. }
     FDelivered: string;
     FMaxSuggestions: Integer;
     FSuggestions: TStringList;
-    FSuggestView: TSuggestView;   // lazy — 자동완성을 실제로 쓸 때만 만든다
+    FSuggestView: TSuggestView;   // lazy — created only when autocomplete is actually used
     FOnActivate: TNotifyEvent;
     FOnDeactivate: TNotifyEvent;
     FOnGetSuggestions: TSearchSuggestEvent;
@@ -106,18 +108,21 @@ type
     FOnTextChanged: TSearchTextEvent;
 
     function  ClearBtnRect: TRect;
-    /// <summary>히스토리 펼침 단추(▾)의 자리 — 오른쪽 끝. 단추가 없으면 빈 사각형.</summary>
+    /// <summary>Spot of the history drop-down button (▾) — at the right end. An empty rectangle if there is no
+/// button.</summary>
     function  DropBtnRect: TRect;
-    /// <summary>히스토리를 쓰는 상자(HistoryId + AutoComplete)만 펼침 단추를 둔다.</summary>
+    /// <summary>Only boxes that use history (HistoryId + AutoComplete) have the drop-down button.</summary>
     function  HasDropButton: Boolean;
     function  CollectSuggestions(const APrefix: string): TArray<string>;
-    { 바뀐 글을 보낼 때를 정한다 — 첫 글자면 바로(ImmediateFirstChange), 아니면 ChangeDelay 뒤. }
+    { Decides when to send the changed text — at once for the first character (ImmediateFirstChange), otherwise after
+  ChangeDelay. }
     procedure ScheduleChange;
     function  GetChangeDelay: Integer;
     procedure SetChangeDelay(const AValue: Integer);
     procedure DoDebounceTimer(Sender: TObject);
     procedure DoEditChange(Sender: TObject);
-    /// <summary>IME 조합 중 글자가 바뀔 때 — 자동완성 후보·강조만 갱신한다.</summary>
+    /// <summary>When characters change during IME composition — updates only the autocomplete candidates and
+/// highlight.</summary>
     procedure DoEditCompositionChange(Sender: TObject);
     procedure DoEditExit(Sender: TObject);
     procedure DoEditKeyDown(Sender: TObject; var AKey: Word; AShift: TShiftState);
@@ -138,27 +143,33 @@ type
     procedure SetIconAtRight(const AValue: Boolean);
     procedure SetEditing(AValue: Boolean);
     procedure SetSuggestions(const AValue: TStringList);
-    /// <summary>빈 칸에서 — 히스토리 전체를 최근 순으로 펼친다(맨 아래 「검색 기록 지우기」).</summary>
+    /// <summary>From an empty box — opens the whole history, most recent first (with "clear search history" at the
+/// bottom).</summary>
     procedure ShowHistory;
     procedure UpdateSuggest;
-    { 키가 있으면 안내 글은 키에서 다시 읽으므로 .dfm 에 쓰지 않는다 — 화면 문구가 실리고 언어를 따라가지 않는다. }
+    { If there is a key, the guide text is read from the key again, so it is not written to the form file — the screen text
+  would be stored and not follow the language. }
     function  IsPlaceholderKeyStored: Boolean;
     function  IsPlaceholderStored: Boolean;
   protected
-    /// <summary>탭으로 들어오면 편집 모드를 열고 내부 편집칸에 포커스를 넘긴다.</summary>
+    /// <summary>On tabbing in, opens edit mode and passes focus to the inner edit box.</summary>
     procedure DoEnter; override;
-    { 이벤트 디스패처 — 메서드 포인터판 먼저, 익명판 나중에 부른다(Vcl.ControlEvents 규약). }
+    { Event dispatcher: calls the method pointer version first, then the anonymous one (Vcl.ControlEvents
+  convention). }
     procedure DoActivate; virtual;
     procedure DoDeactivate; virtual;
     procedure DoGetSuggestions(const APrefix: string; AItems: TStrings); virtual;
-    /// <summary>사용자가 글자를 고칠 때마다 바로 온다. <c>OnTextChanged</c> 는 <c>ChangeDelay</c> 만큼 모아서 온다.</summary>
+    /// <summary>Comes right away whenever the user changes a character. <c>OnTextChanged</c> comes gathered by
+/// <c>ChangeDelay</c>.</summary>
     procedure TextTyped; virtual;
     procedure DoSearch(const AText: string); virtual;
     procedure DoTextChanged(const AText: string); virtual;
-    { 찾을 글자가 있고 듣는 쪽(OnSearch·OnSearchKeyDown)이 있으면 Enter 는 이 칸의 일이다 — 폼의 기본 단추보다 먼저.
-      비었거나, 치는 대로 거르기만 하는 칸(OnTextChanged)의 Enter 는 기본 단추로 간다. }
+    { If there is text to search and a listener (OnSearch, OnSearchKeyDown), Enter is this box's job — before the
+      form's default button. Enter in an empty box, or in a box that only filters as you type (OnTextChanged), goes
+      to the default button. }
     function  TakesChildKey(AFrom: Vcl.Base.Controls.TControl; AKey: Word; AShift: TShiftState): Boolean; override;
-    { 안쪽 칸의 위·아래 화살표가 칸을 옮겨도 된다(제안 목록이 열려 있으면 그 목록이 먼저 쓴다) }
+    { The up and down arrows of the inner box may move between boxes (if the suggestion list is open, that list uses
+      them first) }
     function  ArrowsLeave: Boolean; override;
     procedure ApplyDensity(ADensity: TDensity); override;
     procedure Click; override;
@@ -174,7 +185,7 @@ type
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
-    // IAccessibleControl — 검색어 입력(Value=검색 텍스트).
+    // IAccessibleControl — search term input (Value=search text).
     function  UIARole: TUIARole;
     function  UIAName: string;
     function  UIAValue: string;
@@ -198,171 +209,180 @@ type
     procedure UIAExpandSelf(const AExpand: Boolean);
 
     /// <summary>
-    ///   편집 모드를 활성화합니다 (F11 등에서 호출).
+    ///   Activates edit mode (called from F11 and so on).
     /// </summary>
     procedure Activate;
-    /// <summary>이미 편집 중이면 안쪽 칸에 그대로 둔다 — 본체가 포커스를 가져오면 편집이 닫혀 친 글자가 들어가지 않는다.</summary>
+    /// <summary>If already editing, stays in the inner box — if the body took focus, editing would close and typed
+/// characters would not go in.</summary>
     procedure SetFocus; override;
-    /// <summary>언어가 바뀔 때 <c>PlaceholderKey</c> 로 안내문을 다시 읽습니다.</summary>
+    /// <summary>Reads the guide text again with <c>PlaceholderKey</c> when the language changes.</summary>
     procedure ApplyLanguage; override;
     /// <summary>
-    ///   검색 텍스트를 초기화하고 편집 모드를 종료합니다.
+    ///   Resets the search text and ends edit mode.
     /// </summary>
     procedure Clear;
     /// <summary>
-    ///   검색 텍스트를 설정합니다 (OnTextChanged 발생하지 않음).
+    ///   Sets the search text (OnTextChanged is not raised).
     /// </summary>
     procedure SetText(const AValue: string);
     /// <summary>
-    ///   현재 검색 텍스트
+    ///   Current search text
     /// </summary>
     function Text: string;
 
     /// <summary>
-    ///   현재 검색어를 <b>확정</b>합니다 — 히스토리에 기록하고 <see cref="OnSearch"/> 를 발생시킵니다.
-    ///   Enter 키가 이 동작을 합니다(제안 목록에서 항목을 고르는 중이 아닐 때).
+    ///   Commits the current search term — records it in history and raises <see cref="OnSearch"/>.
+    ///   The Enter key does this (when not picking an item in the suggestion list).
     /// </summary>
     /// <remarks>
-    ///   <see cref="HistoryId"/> 가 비어 있으면 기록은 건너뛰고 <see cref="OnSearch"/> 만 발생합니다.
-    ///   빈 검색어는 아무 일도 하지 않습니다.
+    ///   If <see cref="HistoryId"/> is empty, recording is skipped and only <see cref="OnSearch"/> is raised.
+    ///   An empty search term does nothing.
     /// </remarks>
     procedure CommitSearch;
 
     /// <summary>
-    ///   편집 중 여부
+    ///   Whether editing
     /// </summary>
     property Editing: Boolean read FEditing;
 
-    /// <summary>자리표시 문구. <see cref="Placeholder"/> 와 같은 값입니다.</summary>
-    /// <remarks>주의: 에디트 계열은 VCL 표준 이름 <c>TextHint</c> 로 같은 것을 내놓습니다 —
-    ///   형제끼리 이름이 갈리면 코드를 옮길 때 걸립니다. <c>.dfm</c> 호환을 위해 published 는
-    ///   <c>Placeholder</c> 하나만 두고 이 별칭은 코드 전용입니다.</remarks>
+    /// <summary>Placeholder text. The same value as <see cref="Placeholder"/>.</summary>
+    /// <remarks>Warning: the edit family offers the same thing under the VCL standard name <c>TextHint</c> — if
+    ///   siblings use different names, moving code trips on it. For <c>.dfm</c> compatibility only
+    ///   <c>Placeholder</c> is published and this alias is code only.</remarks>
     property TextHint: string read FPlaceholder write FPlaceholder;
 
   published
     /// <summary>
-    ///   자동완성 사용 여부(기본 False). 켜면 입력할 때마다 히스토리·<see cref="Suggestions"/>·
-    ///   <see cref="OnGetSuggestions"/> 에서 후보를 모아 아래에 드롭다운으로 보여 줍니다.
+    ///   Whether to use autocomplete (default False). When on, on every input it collects candidates from history,
+    ///   <see cref="Suggestions"/> and <see cref="OnGetSuggestions"/> and shows them in a drop-down below.
     /// </summary>
     /// <remarks>
-    ///   주의: 기본값이 False 라 기존 코드의 동작은 달라지지 않습니다.
-    ///   드롭다운은 <b>포커스를 빼앗지 않으므로</b> 목록이 떠 있어도 계속 타이핑할 수 있습니다.
+    ///   Warning: the default is False, so existing code behaves no differently.
+    ///   The drop-down does not steal focus, so you can keep typing while the list is up.
     /// </remarks>
     property AutoComplete: Boolean read FAutoComplete write FAutoComplete default False;
     /// <summary>
-    ///   히스토리 그룹 Id. <b>같은 Id 를 쓰는 검색 상자끼리 히스토리를 공유</b>합니다
-    ///   (<see cref="TSearchHistory"/>). 비우면(기본) 히스토리를 쓰지 않습니다.
+    ///   History group Id. Search boxes using the same Id share the history
+    ///   (<see cref="TSearchHistory"/>). If empty (default), history is not used.
     /// </summary>
     property HistoryId: string read FHistoryId write FHistoryId;
-    /// <summary>글이 바뀌고 <c>OnTextChanged</c> 를 낼 때까지 기다리는 밀리초(기본 200). 0 이면 바로 낸다.</summary>
+    /// <summary>Milliseconds to wait after the text changes before raising <c>OnTextChanged</c> (default 200). 0 raises
+/// at once.</summary>
     property ChangeDelay: Integer read GetChangeDelay write SetChangeDelay default 200;
     /// <summary>
-    ///   빈 칸에서 친 첫 글자는 기다리지 않고 바로 보낸다(기본 False). 그 뒤 글자는 <see cref="ChangeDelay"/> 를 따른다.
+    ///   Sends the first character typed in an empty box at once without waiting (default False). Later characters
+    ///   follow <see cref="ChangeDelay"/>.
     /// </summary>
     property ImmediateFirstChange: Boolean read FImmediateFirstChange write FImmediateFirstChange default False;
-    /// <summary>드롭다운에 표시할 최대 후보 수(기본 10).</summary>
+    /// <summary>Maximum number of candidates to show in the drop-down (default 10).</summary>
     property MaxSuggestions: Integer read FMaxSuggestions write FMaxSuggestions default 10;
     /// <summary>
-    ///   정적 후보 목록. 히스토리와 함께 접두어 일치로 걸러집니다(히스토리가 먼저 옵니다).
+    ///   Static candidate list. Filtered by prefix match together with the history (history comes first).
     /// </summary>
     property Suggestions: TStringList read FSuggestions write SetSuggestions;
     /// <summary>
-    ///   ESC 키 동작. True(기본)이면 ESC 가 검색 텍스트를 비웁니다.
-    ///   False 이면 ESC 를 OnSearchKeyDown 으로 전달해 호출부가 처리합니다
-    ///   (예: 인라인 찾기 바 닫기).
+    ///   ESC key behavior. If True (default), ESC empties the search text.
+    ///   If False, ESC is passed to OnSearchKeyDown for the caller to handle
+    ///   (for example closing an inline find bar).
     /// </summary>
     property EscClears: Boolean read FEscClears write FEscClears default True;
     /// <summary>
-    ///   편집 모드 시 확장 너비 (0이면 확장 없음)
+    ///   Expanded width in edit mode (0 means no expansion)
     /// </summary>
     property ExpandWidth: Integer read FExpandWidth write FExpandWidth default 0;
     /// <summary>
-    ///   placeholder 텍스트 (정적). 언어 전환에 자동 대응하려면 PlaceholderKey 사용.
+    ///   placeholder text (static). To follow language switching automatically, use PlaceholderKey.
     /// </summary>
     property Placeholder: string read FPlaceholder write FPlaceholder stored IsPlaceholderStored;
     /// <summary>
-    ///   placeholder 의 SLang 키. 설정 시 Placeholder 갱신 + 언어 전환 시 자동 재설정.
+    ///   SLang key of the placeholder. When set, updates Placeholder and sets it again automatically on language
+    ///   switching.
     /// </summary>
     property PlaceholderKey: string read FPlaceholderKey write FPlaceholderKey stored IsPlaceholderKeyStored;
 
     /// <summary>
-    ///   편집 모드 시작 콜백
+    ///   Callback when edit mode starts
     /// </summary>
     property OnActivate: TNotifyEvent read FOnActivate write FOnActivate;
     /// <summary>
-    ///   편집 모드 종료 콜백
+    ///   Callback when edit mode ends
     /// </summary>
     property OnDeactivate: TNotifyEvent read FOnDeactivate write FOnDeactivate;
     /// <summary>
-    ///   동적 후보 공급 콜백. 현재 입력값을 받아 후보를 <c>AList</c> 에 채웁니다.
-    ///   히스토리·<see cref="Suggestions"/> 로 모은 뒤 <b>마지막에</b> 호출되며, 중복은 제거됩니다.
+    ///   Callback supplying dynamic candidates. Receives the current input value and fills candidates into
+    ///   <c>AList</c>. Called last, after collecting from history and <see cref="Suggestions"/>, and duplicates are
+    ///   removed.
     /// </summary>
     /// <remarks>
-    ///   주의: UI 스레드에서 호출되므로 <b>빠르게</b> 반환해야 합니다. DB 조회처럼 느린 작업은
-    ///   미리 캐시해 두고 여기서는 메모리만 훑으십시오.
+    ///   Warning: it is called on the UI thread, so it must return quickly. Cache slow work such as DB queries in
+    ///   advance and only walk memory here.
     /// </remarks>
     property OnGetSuggestions: TSearchSuggestEvent read FOnGetSuggestions write FOnGetSuggestions;
     /// <summary>
-    ///   키 입력 콜백
+    ///   Key input callback
     /// </summary>
     property OnSearchKeyDown: TKeyEvent read FOnKeyDown write FOnKeyDown;
     /// <summary>
-    ///   검색 확정 콜백(Enter). <see cref="CommitSearch"/> 가 발생시킵니다.
+    ///   Search commit callback (Enter). Raised by <see cref="CommitSearch"/>.
     /// </summary>
     property OnSearch: TSearchTextEvent read FOnSearch write FOnSearch;
     /// <summary>
-    ///   IME <b>조합 중인 글자</b>로도 검색합니다. 기본 True.
+    ///   Searches with characters still being composed by the IME too. Default True.
     /// </summary>
     /// <remarks>
-    ///   주의: <b>끄면 한국어에서만 검색이 고장 난 것처럼 보인다.</b> 영어는 자판을 누를 때마다
-    ///   글자가 확정되지만, 한글은 한 음절이 확정될 때까지 <b>편집기 텍스트에 아직 없다</b> —
-    ///   「지도」를 치면 「지」가 확정되는 것은 <c>ㄷ</c> 를 누르는 순간이고, 「도」는 끝까지
-    ///   미확정으로 남는다. 그래서 다 치고도 아무것도 안 걸러진다.
-    ///   영어로만 시험하면 이 결함이 <b>한 번도 드러나지 않는다</b>.
-    ///   <para>목록을 좁히는 <b>즉시 필터</b>에는 켜 두는 것이 맞다(기본값). 서버 조회처럼
-    ///   한 번이 비싼 검색이라면 꺼서 확정된 글자로만 돌린다 — 그 경우에도 200ms 디바운스는
-    ///   그대로 걸린다.</para>
+    ///   Warning: turned off, search looks broken only in Korean. In English a character is committed with each key
+    ///   press, but Hangul is not yet in the editor text until a syllable is committed —
+    ///   typing '지도' (map), '지' is committed at the moment <c>ㄷ</c> is pressed and '도' stays uncommitted to the
+    ///   end. So nothing is filtered even after typing it all.
+    ///   Tested only in English, this defect never shows.
+    ///   <para>For an immediate filter that narrows a list it is right to leave it on (default). For a search where
+    ///   each one is expensive, such as a server query, turn it off and run only on committed characters — even
+    ///   then the 200ms debounce still applies.</para>
     /// </remarks>
     property SearchWhileComposing: Boolean read FSearchWhileComposing write FSearchWhileComposing default True;
-    /// <summary>검색어가 바뀔 때마다 발생합니다.</summary>
+    /// <summary>Occurs whenever the search term changes.</summary>
     property OnTextChanged: TSearchTextEvent read FOnTextChanged write FOnTextChanged;
     /// <summary>
-    ///   외곽선 스타일(기본 blsSolid). 비편집·검색어 없음 상태에서만 그려집니다.
-    ///   blsSolid 에서는 기존 실선 외곽선(alpha 0.25)과 픽셀 동일하게 렌더링됩니다.
+    ///   Outline style (default blsSolid). Drawn only when not editing and without a search term.
+    ///   With blsSolid it renders pixel-identical to the existing solid outline (alpha 0.25).
     /// </summary>
     property BorderLine: TBorderLineStyle read FBorderLine write SetBorderLine default blsSolid;
     /// <summary>
-    ///   델파이의 <c>BorderStyle</c> — 외곽선이 있는가(<c>bsSingle</c>, <c>bsNone</c>). <see cref="BorderLine"/> 의 다른
-    ///   얼굴이라 폼 파일에는 그쪽만 쓴다. <c>bsNone</c> 이면 <c>blsNone</c>, <c>bsSingle</c> 이면 있던 선으로 돌아간다.
+    ///   Delphi's <c>BorderStyle</c> - whether there is an outline (<c>bsSingle</c>, <c>bsNone</c>). It is another
+    ///   face of <see cref="BorderLine"/>, so only that one is written to the form file. <c>bsNone</c> becomes
+    ///   <c>blsNone</c>, and <c>bsSingle</c> returns to the line there was before.
     /// </summary>
     property BorderStyle: TBorderStyle read GetBorderStyle write SetBorderStyle stored False;
     /// <summary>
-    ///   True(기본)면 <b>포커스를 가졌을 때만</b> 박스 배경을 채우고, 그 외에는 호스트
-    ///   배경이 그대로 비쳐 보입니다(외곽선만 표시). 툴바·내비게이션 헤더처럼 배경색이
-    ///   있는 곳에 얹었을 때 검색창만 다른 색 사각으로 튀어 보이는 것을 막습니다.
-    ///   False 면 상태와 무관하게 항상 배경을 채웁니다(구 동작).
+    ///   If True (default), the box background is filled only while it has focus; otherwise the host background
+    ///   shows through as is (only the outline). Prevents the search box alone from standing out as a rectangle of
+    ///   another color when placed on something with a background color, such as a toolbar or navigation header.
+    ///   If False, the background is always filled regardless of state (old behavior).
     /// </summary>
     property FillOnFocusOnly: Boolean read FFillOnFocusOnly write SetFillOnFocusOnly default True;
     /// <summary>
-    ///   상자 색. <c>clNone</c>(기본)이면 테마(<c>bg.secondary</c>). 정하면 채움·입력칸·바깥 배경을 모두 이 색으로 칠한다 —
-    ///   배경색이 있는 헤더에 얹어 편집 중에도 다른 색 상자로 튀지 않게 할 때(<c>BorderLine = blsNone</c> 과 함께).
+    ///   Box color. <c>clNone</c> (default) is the theme (<c>bg.secondary</c>). If set, the fill, input box and
+    ///   outer background are all painted this color — for placing it on a header with a background color so that
+    ///   it does not stand out as a box of another color even while editing (with <c>BorderLine = blsNone</c>).
     /// </summary>
     property BackColor: TColor read FBackColor write SetBackColor default clNone;
     /// <summary>
-    ///   돋보기를 오른쪽 끝에 둔다(기본 False = 왼쪽). 검색어가 있으면 그 자리에 지우기(×)가 대신 선다 — 둘이 나란히 서지 않는다.
+    ///   Puts the magnifier at the right end (default False = left). When there is a search term, the clear (×)
+    ///   stands in that spot instead — the two do not stand side by side.
     /// </summary>
     property IconAtRight: Boolean read FIconAtRight write SetIconAtRight default False;
   end;
 
-/// <summary>람다를 <see cref="TSearchTextEvent"/>(<c>OnSearch</c>·<c>OnTextChanged</c>) 로 바꾼다.</summary>
-/// <param name="AOwner">람다를 쥔 어댑터의 주인 — 보통 검색 상자 자신. 주인이 해제될 때 람다도 풀린다.</param>
-/// <param name="AProc">부를 람다.</param>
-/// <returns>이벤트 프로퍼티에 대입할 메서드 포인터.</returns>
+/// <summary>Turns a lambda into a <see cref="TSearchTextEvent"/> (<c>OnSearch</c>, <c>OnTextChanged</c>).</summary>
+/// <param name="AOwner">Owner of the adapter holding the lambda — usually the search box itself. The lambda is
+///   released when the owner is freed.</param>
+/// <param name="AProc">Lambda to call.</param>
+/// <returns>Method pointer to assign to the event property.</returns>
 function MapEvent(AOwner: TComponent; const AProc: TSearchTextProc): TSearchTextEvent; overload;
-/// <summary>람다를 <see cref="TSearchSuggestEvent"/>(<c>OnGetSuggestions</c>) 로 바꾼다.</summary>
-/// <param name="AOwner">어댑터의 주인.</param>
-/// <param name="AProc">부를 람다.</param>
-/// <returns>이벤트 프로퍼티에 대입할 메서드 포인터.</returns>
+/// <summary>Turns a lambda into a <see cref="TSearchSuggestEvent"/> (<c>OnGetSuggestions</c>).</summary>
+/// <param name="AOwner">Owner of the adapter.</param>
+/// <param name="AProc">Lambda to call.</param>
+/// <returns>Method pointer to assign to the event property.</returns>
 function MapEvent(AOwner: TComponent; const AProc: TSearchSuggestProc): TSearchSuggestEvent; overload;
 
 resourcestring
@@ -374,7 +394,7 @@ resourcestring
 
 
 type
-  /// <summary>스피너 모양. 모두 동일한 회전 위상(FAngle)으로 애니메이션된다.</summary>
+  /// <summary>Spinner shape. All are animated with the same rotation phase (FAngle).</summary>
   TSpinnerKind = (
     sskArc,
     sskRing,
@@ -390,15 +410,15 @@ type
     sskRipple
   );
 
-  /// <summary>TSpinnerKind 를 소문자 문자열로 변환한다(데모/진단용).</summary>
+  /// <summary>Converts a TSpinnerKind to a lowercase string (for demos and diagnostics).</summary>
   TSpinnerKindHelper = record helper for TSpinnerKind
-    /// <summary>사람이 읽을 표시 문자열로 바꿉니다.</summary>
+    /// <summary>Converts to a display string for people to read.</summary>
     function ToString: string;
   end;
 
   /// <summary>
-  ///   D2D 스피너. 부모 폼 중앙에 투명 배경으로 표시되며, <see cref="Kind"/> 로 여러 모양을
-  ///   지원한다(회전 아크·트랙 링·페이드 점·스포크 막대·확산 펄스).
+  /// D2D spinner. Shown in the center of the parent form with a transparent background, and supports several shapes
+  /// with <see cref="Kind"/> (rotating arc, track ring, fading dots, spoke bars, spreading pulse).
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
   TSpinner = class(TCustomControl, IAccessibleControl)
@@ -431,7 +451,7 @@ type
     procedure SetKind(const AValue: TSpinnerKind);
     procedure SetOpacity(const AValue: Single);
     procedure SetSpinnerColor(const AValue: TColor);
-    /// <summary>Visible 상태에 맞춰 프레임 타이머를 켜고 끈다.</summary>
+    /// <summary>Turns the frame timer on and off according to the Visible state.</summary>
     procedure UpdateFrameTimer;
     procedure CMVisibleChanged(var AMsg: TMessage); message CM_VISIBLECHANGED;
     procedure WMNCHitTest(var AMsg: TWMNCHitTest); message WM_NCHITTEST;
@@ -441,7 +461,7 @@ type
     procedure DestroyWnd; override;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
 
-    // IAccessibleControl — 미확정(indeterminate) 진행 표시 스피너를 UIA ProgressBar 로 노출(값/패턴 없음).
+    // IAccessibleControl — exposes the indeterminate progress spinner as a UIA ProgressBar (no value or pattern).
     function  UIARole: TUIARole;
     function  UIAName: string;
     function  UIAValue: string;
@@ -464,41 +484,43 @@ type
     function  UIAExpanded: Boolean;
     procedure UIAExpandSelf(const AExpand: Boolean);
   public
-    /// <summary>마우스는 아래 컨트롤로(WM_NCHITTEST 의 HTTRANSPARENT 와 같은 뜻, 창 없는 바닥에서도).</summary>
+    /// <summary>The mouse goes to the control below (same meaning as HTTRANSPARENT of WM_NCHITTEST, also on a
+/// windowless ground).</summary>
     function HitTestVisible: Boolean; override;
     constructor Create(AOwner: TComponent); override;
 
     /// <summary>
-    ///   부모 폼 중앙에 스피너를 표시합니다.
+    ///   Shows the spinner in the center of the parent form.
     /// </summary>
     /// <param name="AParent">
-    ///   스피너를 표시할 부모 컨트롤
+    ///   Parent control to show the spinner in
     /// </param>
     /// <param name="ASize">
-    ///   스피너 크기 (기본 40)
+    ///   Spinner size (default 40)
     /// </param>
     class function Show(AParent: TWinControl; ASize: Integer = 40): TSpinner;
   published
-    /// <summary>애니메이션 한 주기(360도 회전)에 걸리는 시간(밀리초). 기본 1400.</summary>
+    /// <summary>Time (milliseconds) of one animation cycle (360 degree rotation). Default 1400.</summary>
     /// <remarks>
-    ///   값이 작을수록 빨라진다. 너무 빠르면 조급해 보이고 너무 느리면 멈춘 것처럼 보인다 —
-    ///   1000~1800 사이가 무난하다. 0 이하를 넣으면 1 로 취급한다(정지시키려면 Visible 을 끈다).
+    ///   A smaller value is faster. Too fast looks impatient and too slow looks stopped — 1000 to 1800 is fine.
+    ///   0 or less is treated as 1 (to stop it turn off Visible).
     /// </remarks>
     property CycleMs: Integer read FCycleMs write FCycleMs default DEFAULT_CYCLE_MS;
-    /// <summary>스피너 모양. 기본 sskArc(회전 아크). 변경 시 다시 그린다.</summary>
+    /// <summary>Spinner shape. Default sskArc (rotating arc). Repaints on change.</summary>
     property Kind: TSpinnerKind read FKind write SetKind default sskArc;
     /// <summary>
-    ///   스피너 색. <c>clNone</c>(기본)이면 <c>Theme('accent')</c> 를 쓴다.
+    ///   Spinner color. <c>clNone</c> (default) uses <c>Theme('accent')</c>.
     /// </summary>
     property Color: TColor read FColor write SetSpinnerColor default clNone;
     /// <summary>
-    ///   전체 불투명도(0.0=투명 ~ 1.0=불투명, 기본 1.0). 범위를 벗어나면 클램프한다.
-    ///   주의: 링/트랙처럼 이미 알파를 쓰는 부분에는 <b>곱해서</b> 적용되므로 상대 농도가 유지된다.
+    ///   Overall opacity (0.0=transparent to 1.0=opaque, default 1.0). Clamped if out of range.
+    ///   Warning: for parts that already use alpha, such as ring/track, it is applied by multiplying, so the
+    ///   relative density is kept.
     /// </summary>
     property Opacity: Single read FOpacity write SetOpacity stored IsOpacityStored;
-    /// <summary>회전 링의 선 굵기(px).</summary>
+    /// <summary>Line thickness of the rotating ring (px).</summary>
     property StrokeWidth: Single read FStrokeWidth write SetStrokeWidth stored IsStrokeWidthStored;
-    /// <summary>돌 일이 있을 때만 보이므로 숨김이 기본이다.</summary>
+    /// <summary>Hidden is the default because it is shown only when there is something to spin for.</summary>
     property Visible default False;
   end;
 
@@ -507,37 +529,37 @@ type
 
 
 type
-  /// <summary>트랙(썸이 미끄러지는 홈) 모양.</summary>
+  /// <summary>Shape of the track (the groove the thumb slides in).</summary>
   TSwitchTrackShape = (
-    /// <summary>양 끝이 둥근 캡슐(기본).</summary>
+    /// <summary>Capsule with rounded ends (default).</summary>
     stsPill,
-    /// <summary>모서리를 <see cref="TSwitch.CornerRadius"/> 만큼 깎은 사각.</summary>
+    /// <summary>Rectangle with corners cut by <see cref="TSwitch.CornerRadius"/>.</summary>
     stsRoundRect,
-    /// <summary>각진 사각.</summary>
+    /// <summary>Square-cornered.</summary>
     stsSquare,
     /// <summary>
-    ///   가는 막대 — 썸이 트랙보다 커서 <b>걸쳐</b> 있습니다.
+    ///   Thin bar — the thumb is larger than the track and straddles it.
     /// </summary>
     /// <remarks>
-    ///   주의: 이 모양에서는 썸이 트랙 밖으로 나오므로 여백(<c>ThumbMargin</c>)을 쓰지 않고
-    ///   양 끝까지 간다. 컨트롤 높이는 트랙이 아니라 <b>썸</b>에 맞춰 잡아야 잘리지 않는다.
+    ///   Warning: in this shape the thumb sticks out of the track, so no margin (<c>ThumbMargin</c>) is used and it
+    ///   goes to both ends. The control height must be sized to the thumb, not the track, to avoid clipping.
     /// </remarks>
     stsSlim
   );
 
-  /// <summary>썸(손잡이) 모양.</summary>
+  /// <summary>Thumb (knob) shape.</summary>
   TSwitchThumbShape = (
-    /// <summary>원(기본).</summary>
+    /// <summary>Circle (default).</summary>
     sthCircle,
-    /// <summary>모서리를 깎은 사각.</summary>
+    /// <summary>Rectangle with cut corners.</summary>
     sthRoundRect,
-    /// <summary>각진 사각.</summary>
+    /// <summary>Square-cornered.</summary>
     sthSquare,
-    /// <summary>가운데가 뚫린 도넛. 구멍으로 트랙 색이 비칩니다.</summary>
+    /// <summary>Donut with a hole in the middle. The track color shows through the hole.</summary>
     sthRing
   );
 
-  /// <summary>on/off 토글 스위치. <see cref="Checked"/> 로 상태를 읽고/쓴다.</summary>
+  /// <summary>on/off toggle switch. Read and write the state with <see cref="Checked"/>.</summary>
   [ComponentPlatforms(pfidWindows)]
   TSwitch = class(TCustomControl, IAccessibleControl)
   strict private
@@ -550,7 +572,7 @@ type
     FCornerRadius: Integer;
     FGlyphColor: TColor;
 
-    /// <summary>마우스가 위에 있는지. 호버 표시에만 쓴다.</summary>
+    /// <summary>Whether the mouse is over it. Used only for hover display.</summary>
     FHovering: Boolean;
     FThumbColor: TColor;
     FThumbGlyphOff: string;
@@ -558,8 +580,8 @@ type
     FThumbMargin: Integer;
     FThumbShape: TSwitchThumbShape;
     FThumbSize: Integer;
-    { 화면에 그릴 썸 위치(0=꺼짐, 1=켜짐). Checked 와 따로 두어 값이 튀지 않고 흘러간다 —
-      주의: Checked 자체는 즉시 바뀌므로 읽는 쪽(UIA·앱 코드)은 영향이 없다. }
+    { Thumb position to draw on screen (0=off, 1=on). Kept separate from Checked so that the value does not jump but
+      flows — Warning: Checked itself changes at once, so the reading side (UIA, app code) is unaffected. }
     FThumbPos: Single;
     FTrackColorOff: TColor;
     FTrackColorOn: TColor;
@@ -572,18 +594,18 @@ type
 
     procedure CMMouseEnter(var AMsg: TMessage); message CM_MOUSEENTER;
     procedure CMMouseLeave(var AMsg: TMessage); message CM_MOUSELEAVE;
-    /// <summary>썸·트랙·아이콘 색을 프로퍼티 → 스타일 → 테마 순으로 정한다.</summary>
+    /// <summary>Decides the thumb, track and icon colors in the order property → style → theme.</summary>
     procedure ResolveColors(AState: TControlStyleState; out ATrack, AThumb, AGlyph: TColor);
-    /// <summary>모양에 맞는 모서리 반지름(device px). 캡슐은 높이의 절반.</summary>
+    /// <summary>Corner radius (device px) to fit the shape. A capsule is half the height.</summary>
     function  ShapeRadius(AShape: TSwitchTrackShape; AHeight: Integer): Integer;
-    /// <summary>썸을 현재 <see cref="FThumbPos"/> 자리에 그린다.</summary>
+    /// <summary>Draws the thumb at the current <see cref="FThumbPos"/> spot.</summary>
     procedure DrawThumb(ACX, ACY, ASize: Integer; AThumb, ATrack: TColor);
-    /// <summary>이름이 있으면 그 SVG 아이콘을 (ACX, ACY) 중심에 그린다.</summary>
+    /// <summary>If there is a name, draws that SVG icon centered at (ACX, ACY).</summary>
     procedure DrawGlyph(const AName: string; ACX, ACY, ASize: Integer; AColor: TColor);
-    /// <summary>Checked 가 가리키는 자리로 썸을 보낸다(애니메이션 또는 즉시).</summary>
+    /// <summary>Sends the thumb to the spot Checked points to (animated or at once).</summary>
     procedure StartThumbAnim;
     procedure CMEnabledChanged(var AMsg: TMessage); message CM_ENABLEDCHANGED;
-    /// <summary>실제로 쓸 트랙 높이(device px). TrackHeight=0 이면 썸에서 유도.</summary>
+    /// <summary>Track height actually used (device px). Derived from the thumb if TrackHeight=0.</summary>
     function  EffectiveTrackHeight: Integer;
     procedure SetBorderColor(AValue: TColor);
     procedure SetBorderWidth(AValue: Integer);
@@ -604,13 +626,13 @@ type
     procedure SetTrackShape(AValue: TSwitchTrackShape);
   protected
     /// <summary>
-    ///   액션의 값을 이 컨트롤의 표시에 옮깁니다.
+    ///   Moves the action's values into the display of this control.
     /// </summary>
-    /// <param name="Sender">변경된 액션.</param>
-    /// <param name="CheckDefaults">기본값일 때만 덮어쓸지.</param>
+    /// <param name="Sender">Changed action.</param>
+    /// <param name="CheckDefaults">Whether to overwrite only when the value is the default.</param>
     /// <remarks>
-    ///   주의: <c>TControl.ActionChange</c> 는 <c>Self.Caption</c> 에 쓰는데 이 컨트롤은
-    ///   자체 필드로 그린다 — 재정의하지 않으면 캡션이 따라오지 않는다.
+    ///   Warning: <c>TControl.ActionChange</c> writes to <c>Self.Caption</c>, but this control draws from its own
+    ///   field — without overriding, the caption does not follow.
     /// </remarks>
     procedure ActionChange(Sender: TObject; CheckDefaults: Boolean); override;
     procedure Click; override;
@@ -644,102 +666,103 @@ type
     function  UIAExpanded: Boolean;
     procedure UIAExpandSelf(const AExpand: Boolean);
   published
-    /// <summary>연결할 표준 액션. 눌리면 실행되고 표시가 액션을 따라갑니다.</summary>
+    /// <summary>Standard action to link. It runs when pressed and the visibility follows the action.</summary>
     property Action;
-    /// <summary>스위치의 on/off 상태. 변경 시 <see cref="OnChange"/> 가 발생한다.</summary>
+    /// <summary>on/off state of the switch. <see cref="OnChange"/> is raised on change.</summary>
     property Checked: Boolean read FChecked write SetChecked default False;
 
     /// <summary>
-    ///   썸(노브) 지름(96DPI 논리 px, 기본 14). 트랙 높이·기본 폭이 여기서 유도된다.
+    ///   Thumb (knob) diameter (96 DPI logical px, default 14). The track height and default width derive from it.
     /// </summary>
     property ThumbSize: Integer read FThumbSize write SetThumbSize default 14;
     /// <summary>
-    ///   썸과 트랙 가장자리 사이 여백(96DPI 논리 px, 기본 2).
+    ///   Margin between the thumb and the track edge (96 DPI logical px, default 2).
     /// </summary>
     property ThumbMargin: Integer read FThumbMargin write SetThumbMargin default 2;
     /// <summary>
-    ///   트랙 높이(96DPI 논리 px). <b>0(기본)이면 <c>ThumbSize + ThumbMargin*2</c></b>.
+    ///   Track height (96 DPI logical px). If 0 (default), <c>ThumbSize + ThumbMargin*2</c>.
     /// </summary>
     /// <remarks>
-    ///   주의: <c>stsSlim</c> 에서 0 이면 썸 지름의 1/3 로 잡는다 — 그 모양의 요점이 <b>가는</b>
-    ///   막대라, 다른 모양과 같은 높이를 쓰면 슬림이 아니게 된다.
+    ///   Warning: with <c>stsSlim</c>, 0 makes it 1/3 of the thumb diameter — the point of that shape is a thin bar,
+    ///   so using the same height as other shapes would not be slim.
     /// </remarks>
     property TrackHeight: Integer read FTrackHeight write SetTrackHeight default 0;
 
-    { ---- 모양 ---- }
+    { ---- shape ---- }
 
-    /// <summary>트랙 모양.</summary>
+    /// <summary>Track shape.</summary>
     property TrackShape: TSwitchTrackShape read FTrackShape write SetTrackShape default stsPill;
-    /// <summary>썸 모양.</summary>
+    /// <summary>Thumb shape.</summary>
     property ThumbShape: TSwitchThumbShape read FThumbShape write SetThumbShape default sthCircle;
     /// <summary>
-    ///   <c>stsRoundRect</c>·<c>sthRoundRect</c> 의 모서리 반지름(96DPI 논리 px). 기본 4.
+    ///   Corner radius of <c>stsRoundRect</c> and <c>sthRoundRect</c> (96 DPI logical px). Default 4.
     /// </summary>
     property CornerRadius: Integer read FCornerRadius write SetCornerRadius default 4;
 
-    { ---- 아이콘 ---- }
+    { ---- Icons ---- }
 
     /// <summary>
-    ///   켜졌을 때 <b>썸 위</b>에 그릴 아이콘 이름(<c>SvgIcons</c> 레지스트리). 비면 없음.
+    ///   Name of the icon to draw on the thumb when on (<c>SvgIcons</c> registry). None if empty.
     /// </summary>
     /// <remarks>
-    ///   주의: <b>없는 이름은 조용히 빈 자리가 된다</b> — 오류도 경고도 나지 않는다.
-    ///   <c>SvgIcons.Names</c> 로 있는 이름을 확인하고 쓴다.
+    ///   Warning: a name that does not exist silently becomes a blank spot — no error or warning appears.
+    ///   Check the existing names with <c>SvgIcons.Names</c> before using.
     /// </remarks>
     property ThumbGlyphOn: string read FThumbGlyphOn write SetThumbGlyphOn;
-    /// <summary>꺼졌을 때 썸 위에 그릴 아이콘 이름. 비면 없음.</summary>
+    /// <summary>Name of the icon to draw on the thumb when off. None if empty.</summary>
     property ThumbGlyphOff: string read FThumbGlyphOff write SetThumbGlyphOff;
     /// <summary>
-    ///   켜졌을 때 <b>트랙의 썸 반대편</b>에 그릴 아이콘 이름. 비면 없음.
+    ///   Name of the icon to draw on the side of the track opposite the thumb when on. None if empty.
     /// </summary>
     /// <remarks>
-    ///   썸이 가리지 않는 쪽에 놓이므로 <b>지금 상태가 무엇인지</b>를 글자 없이 알린다.
+    ///   It is placed on the side the thumb does not cover, so it tells what the current state is without text.
     /// </remarks>
     property TrackGlyphOn: string read FTrackGlyphOn write SetTrackGlyphOn;
-    /// <summary>꺼졌을 때 트랙의 썸 반대편에 그릴 아이콘 이름. 비면 없음.</summary>
+    /// <summary>Name of the icon to draw on the side of the track opposite the thumb when off. None if empty.</summary>
     property TrackGlyphOff: string read FTrackGlyphOff write SetTrackGlyphOff;
 
-    { ---- 색 ---- }
+    { ---- colors ---- }
 
-    /// <summary>켜졌을 때 트랙 색. <c>clNone</c>(기본)이면 테마의 강조색.</summary>
+    /// <summary>Track color when on. <c>clNone</c> (default) is the theme's accent color.</summary>
     property TrackColorOn: TColor read FTrackColorOn write SetTrackColorOn default clNone;
-    /// <summary>꺼졌을 때 트랙 색. <c>clNone</c>(기본)이면 테마를 따릅니다.</summary>
+    /// <summary>Track color when off. <c>clNone</c> (default) follows the theme.</summary>
     property TrackColorOff: TColor read FTrackColorOff write SetTrackColorOff default clNone;
-    /// <summary>썸 색. <c>clNone</c>(기본)이면 테마를 따릅니다.</summary>
+    /// <summary>Thumb color. <c>clNone</c> (default) follows the theme.</summary>
     property ThumbColor: TColor read FThumbColor write SetThumbColor default clNone;
     /// <summary>
-    ///   아이콘 색. <c>clNone</c>(기본)이면 <b>놓인 바닥에 따라</b> 자동으로 정합니다.
+    ///   Icon color. <c>clNone</c> (default) is decided automatically by the ground it lies on.
     /// </summary>
     /// <remarks>
-    ///   주의: 썸 위 아이콘은 트랙 색으로, 트랙 안 아이콘은 썸 색으로 그린다 — 그래야 켬·끔
-    ///   어느 쪽에서도 바탕과 대비가 남는다. 한 색으로 고정하면 한쪽에서 사라진다.
+    ///   Warning: an icon on the thumb is drawn in the track color and an icon in the track in the thumb color —
+    ///   only then does contrast with the ground remain both on and off. Fixed to one color, it disappears on one
+    ///   side.
     /// </remarks>
     property GlyphColor: TColor read FGlyphColor write SetGlyphColor default clNone;
-    /// <summary>트랙 테두리 색. <c>clNone</c>(기본)이면 테두리를 그리지 않습니다.</summary>
+    /// <summary>Track border color. <c>clNone</c> (default) draws no border.</summary>
     property BorderColor: TColor read FBorderColor write SetBorderColor default clNone;
-    /// <summary>트랙 테두리 두께(96DPI 논리 px). 기본 1.</summary>
+    /// <summary>Track border thickness (96 DPI logical px). Default 1.</summary>
     property BorderWidth: Integer read FBorderWidth write SetBorderWidth default 1;
 
-    { ---- 애니메이션 ---- }
+    { ---- animation ---- }
 
-    /// <summary>썸이 <b>미끄러지게</b> 할지. 기본 True.</summary>
+    /// <summary>Whether the thumb slides. Default True.</summary>
     /// <remarks>
-    ///   주의: <see cref="Checked"/> 자체는 즉시 바뀐다 — 화면에 그리는 자리만 따라간다.
-    ///   그래서 읽는 쪽(UIA·앱 코드·<see cref="OnChange"/>)은 이 설정과 무관하다.
-    ///   디자이너에서는 늘 즉시 이동한다.
+    ///   Warning: <see cref="Checked"/> itself changes at once — only the spot drawn on screen follows.
+    ///   So the reading side (UIA, app code, <see cref="OnChange"/>) is unrelated to this setting.
+    ///   In the designer it always moves at once.
     /// </remarks>
     property Animated: Boolean read FAnimated write FAnimated default True;
-    /// <summary>썸이 반대편까지 가는 데 걸리는 시간(ms). 기본 140.</summary>
+    /// <summary>Time (ms) the thumb takes to reach the other side. Default 140.</summary>
     property AnimateMs: Integer read FAnimateMs write FAnimateMs default 140;
 
-    /// <summary>켜짐·꺼짐이 바뀔 때 발생합니다. 코드로 바꾼 경우에도 옵니다.</summary>
+    /// <summary>Occurs when on/off changes. It also comes when changed by code.</summary>
     property OnChange: TNotifyEvent read FOnChange write FOnChange;
 
-    /// <summary>주의: <b>기본이 True 다</b> —이 컨트롤은 <b>바탕 위에 얹히는 것</b>이지
-    ///   바탕이 아니다. 조상의 기본값(False)을 그대로 두면 부모가 <c>Theme('bg')</c> 가 아닌
-    ///   토큰으로 칠할 때마다 <b>이 컨트롤 자리에만 색이 다른 네모</b>가 남는다.</summary>
+    /// <summary>Warning: the default is True: this control is something laid on a background, not a
+    ///   background. Keeping the ancestor's default (False) would leave a differently colored square only where
+    ///   this control is whenever the parent paints with a token other than <c>Theme('bg')</c>.</summary>
     property Transparent default True;
-    /// <summary>누를 수 있는 컨트롤이라 손 모양이 기본이다.</summary>
+    /// <summary>It is a pressable control, so the hand cursor is the default.</summary>
     property Cursor default crHandPoint;
   end;
 

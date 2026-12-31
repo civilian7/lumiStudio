@@ -1,15 +1,16 @@
-﻿{ TextEditor.SCKeymapEditor — 편집기 단축키를 명령별로 고치는 표(재사용 컨트롤).
+﻿{ TextEditor.SCKeymapEditor: a table that changes the editor shortcuts command by command (a reusable control).
 
-  주의: <b>창이 아니라 컨트롤이다.</b> 설정 창의 한 탭 안에 그대로 들어가도록(Visual Studio·
-  JetBrains 방식) 대화상자에서 떼어 냈다. 대화상자(<c>TEditorKeymapDialog</c>)는 이것을 담기만
-  한다.
+  Warning: it is a control, not a window. It was split from the dialog so that it can go as is into a tab
+  of a settings window (the Visual Studio and JetBrains way). The dialog (<c>TEditorKeymapDialog</c>) only holds
+  it.
 
-  주의: <b>지금 먹는 글쇠를 <u>실제 표에서</u> 읽는다.</b> 「배치 + 사용자 재정의를 합치면 무엇이
-  이기는가」를 따로 계산하면 그 셈이 실제 적용과 어긋나는 날이 온다(그리고 화면에는 맞게 보여
-  아무도 못 찾는다). 그래서 <b>임시 글쇠 표</b>에 실제와 똑같이 얹어 보고 그 표를 읽는다.
+  Warning: the keys that currently work are read <u>from a real table</u>. Computing separately "what wins
+  when the keymap and the user overrides are combined" would some day disagree with what is actually applied (and
+  the screen would look right, so no one would find it). So they are applied to a temporary key table exactly
+  as in reality, and that table is read.
 
-  주의: <b>바꾼 것은 <u>안에만</u> 든다.</b> 전역 재정의에 얹는 시점(<c>CommitOverrides</c>)은 부른 쪽이
-  정한다 — 설정 창이면 「확인」, 대화상자면 그 창의 확인이다. }
+  Warning: changes are held <u>only inside</u>. The caller decides when to put them into the global overrides
+  (<c>CommitOverrides</c>): "OK" in a settings window, or the OK of the dialog. }
 unit Vcl.TextEditor.KeymapEditor;
 
 {$I Vcl.TextEditor.Defines.inc}
@@ -32,26 +33,27 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>편집기 단축키를 명령별로 고치는 표 — 묶음 머리 줄 아래 「명령 | 단축키」 두 열과,
-  ///   그 아래 한 줄의 단축키 입력 칸·「단축키 없음」·「이 배치의 기본값으로」 단추.</summary>
+  /// <summary>A table that changes the editor shortcuts command by command: two columns "Command | Shortcut" under
+  ///   group header rows, and below, one row with a shortcut input box and "No shortcut" and "Reset to this keymap's
+  ///   default" buttons.</summary>
   TEditorKeymapEditor = class(TPanel)
   private
     FBtnClear: TButton;
     FBtnReset: TButton;
     FCapture: TKeyCaptureEdit;
     FConflict: TLabel;
-    { 목록을 다시 채우는 중 — 그때 온 선택 통지로 입력 칸을 건드리지 않는다. }
+    { The list is being refilled: selection notifications arriving then do not touch the input box. }
     FFilling: Boolean;
     FKeymapName: string;
     FList: TListView;
     FLocal: TDictionary<Integer, string>;
-    { 목록 항목 → 명령 값. 묶음 머리 줄은 항목이 아니므로 항목 인덱스와 1:1 이다. }
+    { List item -> command value. Group header rows are not items, so it is 1:1 with the item index. }
     FRowIds: TList<Integer>;
     FScratch: TTextEditorKeyCommands;
 
     FOnChange: TNotifyEvent;
     procedure DoCaptureChange(ASender: TObject);
-    /// <summary>고른 명령의 단축키가 다른 명령과 겹치면 그 안내 글. 없으면 빈 글.</summary>
+    /// <summary>Notice text if the shortcut of the selected command clashes with another command. Empty if not.</summary>
     function  ConflictText: string;
     procedure DoClearClick(ASender: TObject);
     procedure DoListSelect(ASender: TObject);
@@ -68,35 +70,38 @@ type
   protected
     procedure ChangeScale(M, D: Integer; isDpiChange: Boolean); override;
     procedure CreateWnd; override;
-    /// <summary>사용자가 표에서 단축키를 바꾼 뒤 불린다. <see cref="OnChange"/> 를 부른다.</summary>
+    /// <summary>Called after the user changes a shortcut in the table. Calls <see cref="OnChange"/>.</summary>
     procedure DoChange; virtual;
     procedure Resize; override;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
-    /// <summary>안에 든 재정의를 글쇠 표에 덮어 얹는다 — 전역은 건드리지 않는다.</summary>
-    /// <param name="AKeyCommands">배치가 이미 얹힌 표(<c>EditorKeymapApply(…, False)</c> 뒤).
-    ///   <c>nil</c> 이면 아무 일도 하지 않는다.</param>
-    /// <remarks>주의: 확인 전에 「이 재정의로 얹으면 무엇과 겹치는가」를 잴 때 쓴다 —
-    ///   전역에 얹어 보고 재면 취소할 때 되돌릴 일이 생긴다.</remarks>
+    /// <summary>Applies the overrides held inside on top of a key table; the global ones are not touched.</summary>
+    /// <param name="AKeyCommands">A table that already has the keymap applied (after
+    ///   <c>EditorKeymapApply(…, False)</c>). If <c>nil</c>, nothing happens.</param>
+    /// <remarks>Warning: use it to measure, before confirming, "what would clash if these overrides were applied".
+    ///   Applying them globally to measure would leave something to revert on cancel.</remarks>
     procedure ApplyOverridesTo(AKeyCommands: TTextEditorKeyCommands);
-    /// <summary>안에 든 재정의로 <b>전역 재정의를 통째로 바꾼다</b>(<c>EditorKeymapSetOverride</c>).</summary>
-    /// <remarks>주의: 편집기에 얹는 것(<c>EditorKeymapApply</c>)과 저장(<c>EditorKeymapOverrideText</c>)은
-    ///   부른 쪽의 몫이다. 부르지 않으면 표에서 바꾼 것은 버려진다.</remarks>
+    /// <summary>Replaces the global overrides entirely with the ones held inside
+    ///   (<c>EditorKeymapSetOverride</c>).</summary>
+    /// <remarks>Warning: applying to editors (<c>EditorKeymapApply</c>) and saving (<c>EditorKeymapOverrideText</c>)
+    ///   are the caller's job. If this is not called, the changes made in the table are discarded.</remarks>
     procedure CommitOverrides;
-    /// <summary>전역에 실려 있는 재정의를 읽어 와 표를 다시 그린다 — 안에서 바꾼 것은 버린다.</summary>
-    /// <remarks><see cref="OnChange"/> 는 부르지 않는다(사용자가 바꾼 것이 아니다).</remarks>
+    /// <summary>Reads the globally loaded overrides and redraws the table; changes made inside are discarded.</summary>
+    /// <remarks><see cref="OnChange"/> is not called (the user did not change anything).</remarks>
     procedure LoadOverrides;
 
-    /// <summary>표가 기준으로 삼는 배치 이름. 바꾸면 그 배치로 곧바로 다시 그린다.</summary>
-    /// <remarks>빈 이름은 <c>EditorKeymapApply</c> 가 기본 배치로 읽는다.
-    ///   주의: 재정의는 배치와 무관하게 남는다 — 배치를 바꿔도 사용자가 바꾼 명령은 그대로다.</remarks>
+    /// <summary>The keymap name the table is based on. Changing it redraws at once with that keymap.</summary>
+    /// <remarks><c>EditorKeymapApply</c> reads an empty name as the default keymap.
+    ///   Warning: overrides remain regardless of the keymap; commands the user changed stay as they are after
+    ///   switching keymaps.</remarks>
     property KeymapName: string read FKeymapName write SetKeymapName;
-    /// <summary>안에 든 재정의(명령 값 → 단축키 글자, <c>KEYMAP_NONE</c> 은 「단축키 없음」).</summary>
+    /// <summary>Overrides held inside (command value -> shortcut text; <c>KEYMAP_NONE</c> means "no shortcut").</summary>
     property Overrides: TArray<TPair<Integer, string>> read GetOverrides;
 
-    /// <summary>사용자가 표에서 단축키를 바꿨을 때(입력·「단축키 없음」·「이 배치의 기본값으로」).</summary>
+    /// <summary>When the user changes a shortcut in the table (input, "No shortcut", "Reset to this keymap's
+    ///   default").</summary>
     property OnChange: TNotifyEvent read FOnChange write FOnChange;
   end;
 

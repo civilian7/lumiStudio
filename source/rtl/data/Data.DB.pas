@@ -221,6 +221,7 @@ type
 
 { TFieldDefs }
 
+  /// <summary>The definitions of a dataset's columns: name, data type and size, before the dataset is opened.</summary>
   TFieldDefs = class(TDefCollection)
   private
     FParentDef: TFieldDef;
@@ -289,6 +290,7 @@ type
 
 { TField }
 
+  /// <summary>One column of a dataset: its name, value of the current record, title and display format.</summary>
   TField = class(TComponent)
   private
     FAlignment : TAlignment;
@@ -1277,6 +1279,7 @@ type
 
 { TObjectField }
 
+  /// <summary>Base of fields whose value holds other fields, such as arrays and nested datasets.</summary>
   TObjectField = class(TField)
   private
     FFieldFields: TFields;
@@ -1425,6 +1428,7 @@ type
 
 { TIndexDefs }
 
+  /// <summary>The indexes of a dataset or table: name, fields and options.</summary>
   TIndexDefs = class(TDefCollection)
   Private
     Function  GetItem(Index: Integer): TIndexDef;
@@ -1462,6 +1466,7 @@ type
 
 { TCheckConstraints }
 
+  /// <summary>Conditions a record must meet before it is posted.</summary>
   TCheckConstraints = class(TCollection)
   Private
    FOwner: TPersistent;
@@ -1682,6 +1687,7 @@ type
   TSQLParseOption = (spoCreate,spoEscapeSlash,spoEscapeRepeat,spoUseMacro,spoUsePositions);
   TSQLParseOptions = Set of TSQLParseOption;
 
+  /// <summary>The named parameters of a query or command; set each value before running it.</summary>
   TParams = class(TCollection)
   private
     FOwner: TPersistent;
@@ -1822,6 +1828,7 @@ type
   end;
 {------------------------------------------------------------------------------}
 
+  /// <summary>Base of datasets: rows with a current record, fields, editing and navigation. Data controls reach it through a <c>TDataSource</c>.</summary>
   TDataSet = class(TComponent)
   Private
     FOpenAfterRead : boolean;
@@ -2391,6 +2398,7 @@ type
 
   TDataChangeEvent = procedure(Sender: TObject; Field: TField) of object;
 
+  /// <summary>Connects a dataset (<c>DataSet</c>) to data controls, which name it in their <c>DataSource</c>.</summary>
   TDataSource = class(TComponent)
   private
     FDataSet: TDataSet;

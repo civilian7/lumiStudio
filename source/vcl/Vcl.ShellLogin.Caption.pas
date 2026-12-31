@@ -1,15 +1,19 @@
 ﻿/// <summary>
-///   캡션바의 로그인 항목 — 로그아웃 상태면 「로그인」 단추, 로그인하면 아바타(원 하나).
+///   Login item in the caption bar: a "Log in" button when logged out, an avatar (a single circle) when logged in.
 /// </summary>
 /// <remarks>
-///   <para>주의: <b>로그인 방식은 모른다.</b> 단추를 누르면 등록된 로그인 창 클래스(<see cref="TLoginDialogClass"/>)를
-///   띄우고, 그 결과와 창 밖의 변화(<see cref="TLoginCaption.SignedIn"/>·<see cref="TLoginCaption.SignedOut"/>)를
-///   단추에 옮긴다. 계정 서버 로그인 같은 방식은 그 창과 짝 객체가 이 두 메서드를 부른다.</para>
-///   <para>주의: <b>아바타를 누르면 메뉴가 아니라 카드형 팝업이 뜬다</b>. 등록하지 않으면
-///   기본 카드(큰 아바타 · 이름 · 이메일 · 동작 단추 · 로그아웃)를, 앱이 <see cref="TLoginCaption.PopupFactory"/> 를
-///   등록하면 그 팝업을 띄운다. 한두 줄만 더하려면 <see cref="TLoginCaption.AddPopupAction"/>.</para>
-///   <para>주의: 팝업은 <b>열 때마다 새로 짓는다</b> — 이름이 바뀐 뒤에도 옛 글이 남지 않게.</para>
-///   <para>주의: 어느 SC 폼에나 놓인다(<c>TCustomForm</c>) — <c>TMainForm</c> 은 빌더의 <c>Caption.Login</c> 으로 이것을 만들 뿐이다.</para>
+///   <para>Warning: it does not know the login method. Pressing the button shows the registered login window
+///   class (<see cref="TLoginDialogClass"/>) and applies its result, and changes outside the window
+///   (<see cref="TLoginCaption.SignedIn"/>, <see cref="TLoginCaption.SignedOut"/>), to the button. For methods such
+///   as account server login, that window and its companion object call these two methods.</para>
+///   <para>Warning: pressing the avatar shows a card-style popup, not a menu. Without registration it shows
+///   the default card (large avatar, name, email, action buttons, log out); if the app registers
+///   <see cref="TLoginCaption.PopupFactory"/>, that popup. To add just a line or two,
+///   <see cref="TLoginCaption.AddPopupAction"/>.</para>
+///   <para>Warning: the popup is rebuilt every time it opens, so old text does not remain after a name
+///   change.</para>
+///   <para>Warning: it can be placed on any platform form (<c>TCustomForm</c>); <c>TMainForm</c> only creates it through
+///   the builder's <c>Caption.Login</c>.</para>
 /// </remarks>
 unit Vcl.ShellLogin.Caption;
 
@@ -28,13 +32,13 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>아바타를 눌렀을 때 띄울 팝업의 내용을 짓는 앱의 손.</summary>
-  /// <param name="AClose">팝업을 닫는 손 — 내용 안의 단추가 부른다.</param>
-  /// <returns>팝업에 담을 컨트롤. <b>부모 없이</b> 만들어 넘긴다 — 팝업이 소유하고 닫을 때 푼다.
-  ///   크기는 96DPI 기준으로 잡는다(팝업이 뜰 모니터의 배율로 맞춘다).</returns>
+  /// <summary>The app's hand that builds the content of the popup shown when the avatar is pressed.</summary>
+  /// <param name="AClose">Hand closing the popup; called by buttons in the content.</param>
+  /// <returns>Control to put in the popup. Create it without a parent and pass it: the popup owns it and
+  ///   frees it on close. Size it on the 96DPI basis (scaled to the monitor where the popup appears).</returns>
   TLoginPopupFactory = reference to function(const AClose: TProc): TWinControl;
 
-  /// <summary>캡션바 로그인 항목을 소유한다. Owner 는 폼이다.</summary>
+  /// <summary>Owns the caption bar login item. The Owner is the form.</summary>
   TLoginCaption = class(TComponent)
   private type
     TPopupAction = record
@@ -68,78 +72,88 @@ type
     procedure SetShowName(const AValue: Boolean);
     procedure SyncItem;
   public
-    /// <summary>캡션바에 항목을 건다.</summary>
-    /// <param name="AForm">항목을 걸 폼(Owner 가 된다).</param>
-    /// <param name="ADialogClass">「로그인」을 눌렀을 때 띄울 창. nil 이면 기본 창(<see cref="TPasswordLoginDialog"/>).</param>
-    /// <param name="AAuthenticate">기본 창의 확인 손. 다른 창을 등록했으면 비워도 된다.</param>
-    /// <exception cref="EArgumentNilException">기본 창인데 확인 손이 없을 때 — 아무 이름이나 통과시키는 단추를 만들지 않는다.</exception>
-    /// <remarks>주의: <c>cbaRight</c> 는 올린 차례의 반대로 쌓인다 — 폼에 이미 있는 항목(톱니·「?」)의 왼쪽에 선다.</remarks>
+    /// <summary>Puts the item on the caption bar.</summary>
+    /// <param name="AForm">Form to put it on (becomes the Owner).</param>
+    /// <param name="ADialogClass">Window shown on "Log in". The default window
+    /// (<see cref="TPasswordLoginDialog"/>) if nil.</param>
+    /// <param name="AAuthenticate">Verification hand of the default window. May be empty if another window is
+    /// registered.</param>
+    /// <exception cref="EArgumentNilException">Default window without a verification hand: no button that lets any
+    /// name through is made.</exception>
+    /// <remarks>Warning: <c>cbaRight</c> items stack in reverse of the order added: it stands to the left of items
+    /// already on the form (gear, '?').</remarks>
     constructor Create(AForm: TCustomForm; ADialogClass: TLoginDialogClass;
       const AAuthenticate: TLoginAuthenticateFunc); reintroduce;
-    /// <summary>항목을 걷는다.</summary>
+    /// <summary>Removes the item.</summary>
     destructor Destroy; override;
 
-    /// <summary>기본 카드에 동작 단추를 하나 더한다 — 로그아웃 위, 계정 관리 아래에 선다.</summary>
-    /// <param name="ACaption">단추 글자.</param>
-    /// <param name="AProc">누르면 할 일 — 팝업이 닫힌 <b>뒤</b>에 불린다.</param>
-    /// <remarks>주의: <see cref="PopupFactory"/> 를 등록하면 쓰이지 않는다.</remarks>
+    /// <summary>Adds one action button to the default card: above log out, below account management.</summary>
+    /// <param name="ACaption">Button text.</param>
+    /// <param name="AProc">What to do when pressed: called after the popup closes.</param>
+    /// <remarks>Warning: not used if <see cref="PopupFactory"/> is registered.</remarks>
     procedure AddPopupAction(const ACaption: string; const AProc: TProc);
-    /// <summary>기본 카드를 짓는다 — 등록한 팝업이 기본 카드를 감싸 쓰고 싶을 때도 부른다.</summary>
-    /// <param name="AClose">카드 안의 단추가 팝업을 닫을 손.</param>
-    /// <returns>부모 없이 만든 카드. 팝업이 소유한다.</returns>
+    /// <summary>Builds the default card: also call it when a registered popup wants to wrap the default card.</summary>
+    /// <param name="AClose">Hand with which buttons in the card close the popup.</param>
+    /// <returns>Card created without a parent. The popup owns it.</returns>
     function  CreateDefaultPopup(const AClose: TProc): TWinControl;
-    /// <summary>로그아웃을 요청한다 — 카드의 「로그아웃」이 부른다.</summary>
-    /// <remarks><see cref="OnLogout"/> 이 걸려 있으면 그것만 부른다(그쪽이 실제로 로그아웃한 뒤 <see cref="SignedOut"/> 을 부른다).
-    ///   없으면 곧바로 <see cref="SignedOut"/>.</remarks>
+    /// <summary>Requests logout: the card's "Log out" calls it.</summary>
+    /// <remarks>If <see cref="OnLogout"/> is assigned, only it is called (that side calls <see cref="SignedOut"/>
+    ///   after actually logging out). Otherwise <see cref="SignedOut"/> at once.</remarks>
     procedure Logout;
-    /// <summary>아바타 아래에 팝업을 띄운다 — 등록한 것이 있으면 그것, 없으면 기본 카드.</summary>
+    /// <summary>Shows a popup below the avatar: the registered one if any, else the default card.</summary>
     procedure ShowPopup;
-    /// <summary>등록된 로그인 창을 띄우고, 로그인이 되면 <see cref="SignedIn"/> 을 부른다.</summary>
+    /// <summary>Shows the registered login window and calls <see cref="SignedIn"/> if login succeeds.</summary>
     procedure SignIn;
-    /// <summary>로그인 상태가 되었음을 알린다 — 단추가 아바타로 바뀐다.</summary>
-    /// <param name="ADisplayName">표시 이름.</param>
-    /// <param name="AEmail">이메일. 비어도 된다.</param>
-    /// <remarks>주의: 여러 번 불러도 된다(이름만 다시 그린다). <see cref="OnSignedIn"/> 은 로그아웃 → 로그인으로 바뀔 때 한 번 발화한다.</remarks>
+    /// <summary>Announces the logged-in state: the button becomes an avatar.</summary>
+    /// <param name="ADisplayName">Display name.</param>
+    /// <param name="AEmail">Email. May be empty.</param>
+    /// <remarks>Warning: may be called several times (only the name is redrawn). <see cref="OnSignedIn"/> fires once
+    /// when changing from logged out to logged in.</remarks>
     procedure SignedIn(const ADisplayName, AEmail: string);
-    /// <summary>로그아웃 상태가 되었음을 알린다 — 아바타가 「로그인」 단추로 돌아간다.</summary>
-    /// <remarks>주의: <see cref="OnSignedOut"/> 은 로그인 → 로그아웃으로 바뀔 때만 발화한다.</remarks>
+    /// <summary>Announces the logged-out state: the avatar returns to the "Log in" button.</summary>
+    /// <remarks>Warning: <see cref="OnSignedOut"/> fires only when changing from logged in to logged out.</remarks>
     procedure SignedOut;
 
-    /// <summary>「로그인」을 눌렀을 때 띄울 창 클래스.</summary>
+    /// <summary>Login window class shown when "Log in" is pressed.</summary>
     property DialogClass: TLoginDialogClass read FDialogClass;
-    /// <summary>캡션바 항목을 누를 수 있는가. 기본 True.</summary>
-    /// <remarks>끄면 항목은 보이되 흐리게 그려지고 눌러도 창·팝업이 뜨지 않는다 — 기능이 있다는 것은 보여 주되
-    ///   쓰지 못하게 할 때 쓴다. 로그인 상태가 바뀌어도 이 값은 그대로다.</remarks>
+    /// <summary>Whether the caption bar item can be pressed. Default True.</summary>
+    /// <remarks>Off, the item is shown dimmed and pressing it opens no window or popup: use it to show that the
+    ///   feature exists but not allow it. This value stays as is when the login state changes.</remarks>
     property Enabled: Boolean read FEnabled write SetEnabled;
-    /// <summary>로그인 상태인가.</summary>
+    /// <summary>Whether logged in.</summary>
     property IsSignedIn: Boolean read FSignedIn;
-    /// <summary>캡션바 항목. 위치·모양을 더 바꿀 때만 쓴다.</summary>
+    /// <summary>Caption bar item. Use only to change position or appearance further.</summary>
     property Item: TCaptionButtonItem read FItem;
-    /// <summary>계정 관리 웹 주소. 비면 기본 카드에서 「계정 관리」 단추가 빠진다.</summary>
+    /// <summary>Web address for account management. If empty, the "Manage account" button is omitted from the default
+/// card.</summary>
     property ManageUrl: string read FManageUrl write FManageUrl;
-    /// <summary>주의: 등록하면 아바타를 눌렀을 때 기본 카드 대신 이것이 지은 팝업이 뜬다.</summary>
+    /// <summary>Warning: once registered, pressing the avatar shows the popup it builds instead of the default
+/// card.</summary>
     property PopupFactory: TLoginPopupFactory read FPopupFactory write FPopupFactory;
-    /// <summary>로그아웃 상태 「로그인」 단추의 툴팁 설명 줄. 비면 제목만.</summary>
+    /// <summary>Tooltip description line of the logged-out "Log in" button. Title only if empty.</summary>
     property SignInHint: string read FSignInHint write SetSignInHint;
-    /// <summary>로그인한 사용자. 로그아웃 상태면 빈 값.</summary>
+    /// <summary>The logged-in user. Empty when logged out.</summary>
     property User: TLoginUser read FUser;
-    /// <summary>캡션바 항목을 보이는가. 기본 True.</summary>
+    /// <summary>Whether the caption bar item is shown. Default True.</summary>
     property Visible: Boolean read FVisible write SetVisible;
 
-    /// <summary>카드의 「로그아웃」 — 걸면 실제 로그아웃을 그쪽이 하고 <see cref="SignedOut"/> 을 부른다.</summary>
+    /// <summary>The card's "Log out": if assigned, that side does the actual logout and calls
+/// <see cref="SignedOut"/>.</summary>
     property OnLogout: TNotifyEvent read FOnLogout write FOnLogout;
-    /// <summary>로그인 상태가 되었다.</summary>
+    /// <summary>Became logged in.</summary>
     property OnSignedIn: TNotifyEvent read FOnSignedIn write FOnSignedIn;
-    /// <summary>로그아웃 상태가 되었다.</summary>
+    /// <summary>Became logged out.</summary>
     property OnSignedOut: TNotifyEvent read FOnSignedOut write FOnSignedOut;
     /// <summary>
-    ///   「로그인」을 누르면 로그인 창 대신 부른다 — 앱(업무 셸)이 자기 로그인 창(<c>ILoginView</c>)을 띄울 때.
-    ///   로그인되면 앱이 <see cref="SignedIn"/> 을 부른다.
+    ///   Called instead of the login window when "Log in" is pressed: for when the app (business shell) shows its own
+    ///   login window (<c>ILoginView</c>).
+    ///   When login succeeds, the app calls <see cref="SignedIn"/>.
     /// </summary>
     property OnSignInRequest: TNotifyEvent read FOnSignInRequest write FOnSignInRequest;
     /// <summary>
-    ///   로그인한 뒤 아바타 옆에 이름과 ▾ 를 보일지. 기본 False(원 하나 — 이름은 툴팁과 카드). 업무 앱처럼
-    ///   누가 쓰고 있는지 늘 보여야 하는 화면에서 켠다.
+    ///   Whether to show the name and ▾ beside the avatar after login. Default False (a single circle; the name is in
+    ///   the tooltip and card). Turn it on for screens where who is using it must always be visible, like business
+    ///   apps.
     /// </summary>
     property ShowName: Boolean read FShowName write SetShowName;
   end;

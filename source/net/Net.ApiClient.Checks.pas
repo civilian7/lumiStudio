@@ -1,9 +1,11 @@
 ﻿/// <summary>
-///   lumi-api 응답 검사와 값 추출 — 스크립트 없이 표로 적은 조건을 응답에 대 본다.
+///   lumi-api response assertions and value extraction — applies conditions written in a table, without scripts,
+///   to the response.
 /// </summary>
 /// <remarks>
-///   <para>JSON 경로: <c>data.items[0].id</c>. 앞의 <c>$.</c> 는 있어도 없어도 되고, 점이 든 이름은
-///   <c>['a.b']</c> 로 적는다. 끝의 <c>.length()</c> 는 배열·객체·글의 길이다.</para>
+///   <para>JSON path: <c>data.items[0].id</c>. A leading <c>$.</c> may be present or not, and a name containing a
+///   dot is written as <c>['a.b']</c>. A trailing <c>.length()</c> is the length of an array, object or
+///   text.</para>
 /// </remarks>
 unit Net.ApiClient.Checks;
 
@@ -17,17 +19,17 @@ uses
   Net.ApiClient.Runner;
 
 type
-  /// <summary>검사 한 줄의 결과.</summary>
+  /// <summary>Result of one assertion line.</summary>
   TApiCheckResult = record
     Check: TApiCheck;
     Passed: Boolean;
-    /// <summary>응답에 있던 값(없으면 빈 글).</summary>
+    /// <summary>Value that was in the response (empty text if none).</summary>
     Actual: string;
   end;
 
   TApiCheckResults = TArray<TApiCheckResult>;
 
-  /// <summary>값 추출 한 줄의 결과.</summary>
+  /// <summary>Result of one value extraction line.</summary>
   TApiCaptureResult = record
     Capture: TApiCapture;
     Found: Boolean;
@@ -36,14 +38,15 @@ type
 
   TApiCaptureResults = TArray<TApiCaptureResult>;
 
-/// <summary>JSON 글에서 경로의 값을 글로 꺼낸다. 객체와 배열은 한 줄 JSON 이다. 없거나 JSON 이 아니면 거짓.</summary>
+/// <summary>Takes out the value at a path from JSON text as text. Objects and arrays are single-line JSON. False
+/// if absent or not JSON.</summary>
 function ApiJsonValue(const AText, APath: string; out AValue: string): Boolean;
 
-/// <summary>켜 둔 검사를 모두 한다. 기대값의 변수는 풀어서 비교한다.</summary>
+/// <summary>Runs all enabled assertions. Variables in expected values are resolved before comparing.</summary>
 function ApiCheckResponse(const AResponse: TApiResponse; const AChecks: TApiChecks;
   const AContext: TApiContext): TApiCheckResults;
 
-/// <summary>켜 둔 추출을 모두 하고 <c>AContext.Session</c> 에 담는다.</summary>
+/// <summary>Runs all enabled extractions and stores them into <c>AContext.Session</c>.</summary>
 function ApiCaptureValues(const AResponse: TApiResponse; const ACaptures: TApiCaptures;
   const AContext: TApiContext): TApiCaptureResults;
 

@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   Excel 적재 시 컬럼 값 변환 규칙. 10종 변환기.
+///   Column value transform rules for Excel loading. 10 transforms.
 ///   trim/null_if_empty/currency_strip/date_ko/phone_kr/biznum_format/cast_int/cast_float/cast_date/regex_replace.
 /// </summary>
 unit Data.Excel.Transform;
@@ -14,31 +14,35 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>Excel 적재 시 컬럼 값을 규칙별로 바꾸는 변환기 모음.</summary>
+  /// <summary>A set of transformers that change column values by rule during Excel loading.</summary>
   TExcelTransform = class
   public
     /// <summary>
-    ///   단일 규칙 적용. 빈 문자열 ARule 이면 원본 반환.
-    ///   규칙명: 'trim' | 'null_if_empty' | 'currency_strip' | 'date_ko' |
+    ///   Applies a single rule. An empty ARule returns the original.
+    ///   Rule names: 'trim' | 'null_if_empty' | 'currency_strip' | 'date_ko' |
     ///           'phone_kr' | 'biznum_format' | 'cast_int' | 'cast_float' | 'cast_date'
     /// </summary>
     class function Apply(const AValue, ARule: string): string; static;
 
-    { ---- 개별 변환기 ---- }
-    /// <summary>앞뒤 공백을 지운다.</summary>
+    { ---- individual transforms ---- }
+    /// <summary>Removes leading and trailing spaces.</summary>
     class function Trim_(const AValue: string): string; static;
-    /// <summary>금액의 통화 기호와 천 단위 쉼표를 뗀다. 「(1,234)」 는 -1234 다. 숫자가 없으면 빈 글, 떼면 다른 수가 되는
-    ///   글(1,5)이면 원본을 돌려준다.</summary>
+    /// <summary>Strips the currency symbol and thousands separators of an amount. "(1,234)" is -1234. With no digits
+    /// it returns empty text; if stripping would make a different number (1,5), it returns the original.</summary>
     class function CurrencyStrip(const AValue: string): string; static;
-    /// <summary>「Y년 M월 D일」 꼴의 한국어 날짜를 「YYYY-MM-DD」로 바꾼다. 연·월·일이 맞지 않으면 원본을 돌려준다.</summary>
+    /// <summary>Turns a Korean date in the form "Y년 M월 D일" into "YYYY-MM-DD". Returns the original if year, month
+/// and day are not valid.</summary>
     class function DateKo(const AValue: string): string; static;
-    /// <summary>숫자만 남긴다(하이픈·공백 제거).</summary>
+    /// <summary>Keeps only digits (removes hyphens and spaces).</summary>
     class function PhoneKr(const AValue: string): string; static;
-    /// <summary>숫자 10자리를 「123-45-67890」 모양으로 바꾼다. 10자리가 아니면 원본을 돌려준다.</summary>
+    /// <summary>Turns 10 digits into the "123-45-67890" form. Returns the original if there are not 10
+/// digits.</summary>
     class function BizNumFormat(const AValue: string): string; static;
-    /// <summary>금액을 정수 문자열로 바꾼다. 소수가 있거나(12.50) 수로 읽히지 않으면 원본을 돌려준다.</summary>
+    /// <summary>Turns an amount into an integer string. Returns the original if it has a fraction (12.50) or cannot
+/// be read as a number.</summary>
     class function CastInt(const AValue: string): string; static;
-    /// <summary>금액을 실수(불변 형식)로 바꾼다. 읽히지 않으면 원본을 돌려준다.</summary>
+    /// <summary>Turns an amount into a real number (invariant format). Returns the original if it cannot be
+/// read.</summary>
     class function CastFloat(const AValue: string): string; static;
   end;
 

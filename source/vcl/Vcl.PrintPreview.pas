@@ -1,20 +1,20 @@
 ﻿/// <summary>
-///   라이브러리 공용 인쇄 미리보기 창. <see cref="IPrintable"/> 을 구현한 것이면
-///   무엇이든 — 그리드든 메모든 차트든 — 같은 창으로 미리 보고 인쇄합니다.
+///   The library's shared print preview window. Anything that implements <see cref="IPrintable"/>, whether a grid,
+///   a memo or a chart, is previewed and printed in the same window.
 /// </summary>
 /// <remarks>
-///   주의: 미리보기와 인쇄가 <b>같은 렌더 경로</b>(<c>TPrintJob.RenderPageToDC</c>)를 쓴다 —
-///   미리보기 전용으로 다시 그리면 화면과 종이가 어긋나고, 그 어긋남은 종이를 뽑아 보기
-///   전까지 드러나지 않는다. 배치가 같은 이유는 페이지네이션과 그리기가 전부 96DPI
-///   <b>논리 단위</b>로 이뤄지고 해상도는 캔버스 확대에만 쓰이기 때문이다.
-///   <para>주의: 페이지는 <b>화면에 보이는 크기 그대로</b> 그린다. 프린터 해상도(600dpi)로
-///   구워 두고 화면 크기로 줄이면 6:1 축소가 되는데, D2D 비트맵 보간이 <c>LINEAR</c>
-///   (2×2 탭)라 가는 획이 샘플링에서 빠져 <b>글자가 거칠어진다</b>. 화면 크기로 그리면
-///   DirectWrite 가 그 크기에서 안티에일리어싱하므로 화면 렌더와 같은 선명도가 나오고,
-///   비트맵도 A4 600dpi 기준 139MB → 수 MB 로 줄어든다.</para>
-///   <para>대신 <b>배율이 바뀌면 다시 그려야 한다</b>. 연속 조작(휠 확대·창 크기 조절)에서
-///   매번 그리면 끊기므로 타이머로 모아서 한 번만 그린다 — 그 사이에는 직전 비트맵을
-///   늘려 보여 주므로 조작은 여전히 즉각적이다.</para>
+///   Warning: preview and printing use the same render path (<c>TPrintJob.RenderPageToDC</c>). Redrawing
+///   separately for the preview would let screen and paper diverge, and that does not show until the paper is
+///   printed. The layout is the same because pagination and drawing are all done in 96 DPI logical units, and
+///   resolution is used only for scaling the canvas.
+///   <para>Warning: pages are drawn at exactly the size shown on screen. Rendering at printer resolution
+///   (600 dpi) and shrinking to screen size is a 6:1 reduction, and D2D bitmap interpolation is <c>LINEAR</c>
+///   (2x2 taps), so thin strokes drop out of sampling and text becomes rough. Drawing at screen size lets
+///   DirectWrite anti-alias at that size, giving the same sharpness as screen rendering, and the bitmap shrinks
+///   from 139 MB (A4 at 600 dpi) to a few MB.</para>
+///   <para>In return, a change of zoom requires redrawing. Redrawing on every step of a continuous action (wheel
+///   zoom, window resize) stutters, so requests are collected by a timer and drawn once; meanwhile the previous
+///   bitmap is shown stretched, so the action is still immediate.</para>
 /// </remarks>
 unit Vcl.PrintPreview;
 
@@ -25,86 +25,86 @@ uses
   System.SysUtils,
   System.Classes,
   System.Types,
-  System.Generics.Collections,   { TObjectList — 축소판 캐시 }
-  Winapi.Windows,   { HWND — 배치 인자에 쓰인다. 주의: Vcl.Graphics 보다 <b>먼저</b> 둔다:
-                      나중에 적은 유닛이 이기므로, 뒤에 두면 Winapi 의 tagBITMAP 이
-                      Vcl 의 TBitmap 을 가려 FPageBmp 가 통째로 깨진다. }
-  Winapi.Messages,  { WM_KEYDOWN — 글쇠를 창에서 받는다 }
-  Winapi.D2D1,      { ID2D1Bitmap — 구운 페이지를 GPU 에 한 번만 올려 두고 다시 쓴다 }
+  System.Generics.Collections,   { TObjectList: thumbnail cache }
+  Winapi.Windows,   { HWND: used in the placement argument. Warning: keep it before Vcl.Graphics:
+                      the unit listed later wins, so placed after, Winapi's tagBITMAP
+                      hides Vcl's TBitmap and FPageBmp breaks entirely. }
+  Winapi.Messages,  { WM_KEYDOWN: keys are received at the window }
+  Winapi.D2D1,      { ID2D1Bitmap: the rendered page is uploaded to the GPU once and reused }
   Vcl.WinControls,
   Vcl.Graphics,
   Vcl.WinForms,
   Vcl.ExtCtrls,
-  Vcl.Controls,           { TBorderedControl — 종이·축소판을 얹는 판의 조상 }
+  Vcl.Controls,           { TBorderedControl: ancestor of the panel that holds the paper and thumbnails }
   Vcl.Bar,
   Vcl.Forms,
-  Vcl.Direct2D,       { TD2DCanvas — 종이 그림자를 직접 그린다 }
+  Vcl.Direct2D,       { TD2DCanvas: the paper shadow is drawn directly }
   Vcl.Printers,
   Vcl.Panel,
-  Vcl.RangeControls,  { TSlider — 상태바의 배율 막대 }
+  Vcl.RangeControls,  { TSlider: zoom bar in the status bar }
   Vcl.ScrollBox,
   Vcl.StatusBar,
-  Vcl.UIAProvider;    { IAccessibleControl — 접근성 계약 }
+  Vcl.UIAProvider;    { IAccessibleControl: accessibility contract }
 {$ENDREGION}
 
 type
-  /// <summary>미리보기 배율 모드.</summary>
+  /// <summary>Preview zoom mode.</summary>
   TPreviewZoom = (
-    /// <summary>페이지 전체가 창에 들어오도록 자동.</summary>
+    /// <summary>Automatic so that the whole page fits in the window.</summary>
     pzFitPage,
-    /// <summary>페이지 폭이 창 폭에 맞도록 자동.</summary>
+    /// <summary>Automatic so that the page width matches the window width.</summary>
     pzFitWidth,
-    /// <summary>사용자가 지정한 배율.</summary>
+    /// <summary>Zoom chosen by the user.</summary>
     pzCustom
   );
 
-  /// <summary>미리보기 창을 <b>어디에 어떤 크기로</b> 띄울지.</summary>
+  /// <summary>Where and at what size to show the preview window.</summary>
   /// <remarks>
-  ///   주의: 셸마다 원하는 자리가 다르다 — 어떤 앱은 주 창 가운데, 어떤 앱은 지난번 자리,
-  ///   MDI·도킹 셸은 자기 창을 부모로 삼아야 한다. 창을 띄우는 쪽만 아는 것이라
-  ///   컴포넌트가 정하지 않고 <b>받는다</b>.
-  ///   주의: <c>Maximized</c> 는 <c>UseBounds</c> 를 이긴다 — 최대화하면 좌표가 뜻이 없지만,
-  ///   창을 복원했을 때 돌아갈 자리로 <c>Bounds</c> 를 그대로 심어 둔다.
+  ///   Warning: each shell wants a different spot: some apps center it on the main window, some use the last
+  ///   position, and MDI or docking shells need their own window as parent. Only the side that shows the window
+  ///   knows, so the component does not decide but receives it.
+  ///   Warning: <c>Maximized</c> beats <c>UseBounds</c>. Coordinates mean nothing when maximized, but
+  ///   <c>Bounds</c> is still planted as the position to return to when the window is restored.
   /// </remarks>
   TPrintPreviewPlacement = record
     /// <summary>
-    ///   <b>소유자</b>(popup parent) 창 핸들. <c>0</c> 이면 응용프로그램 기본값을 쓴다.
+    ///   Handle of the owner (popup parent) window. <c>0</c> uses the application default.
     /// </summary>
     /// <remarks>
-    ///   주의: 자식으로 <b>심는</b> 것이 아니다 — 모달 대화상자의 부모는 소유자를 뜻한다.
-    ///   VCL 폼으로 되짚을 수 없는 핸들(다른 프로세스·비 VCL)이면 무시한다.
+    ///   Warning: it does not embed as a child; the parent of a modal dialog means its owner.
+    ///   A handle that cannot be traced back to a VCL form (another process, non-VCL) is ignored.
     /// </remarks>
     ParentHandle: HWND;
-    /// 띄울 자리·크기(화면 좌표). <c>UseBounds</c> 가 True 일 때만 쓴다.
+    /// Position and size to show at (screen coordinates). Used only when <c>UseBounds</c> is True.
     Bounds: TRect;
-    /// <c>Bounds</c> 를 쓸지. False 면 주 창 가운데에 기본 크기로 뜬다.
+    /// Whether to use <c>Bounds</c>. If False, shown centered on the main window at the default size.
     UseBounds: Boolean;
-    /// 최대화한 채로 띄울지.
+    /// Whether to show maximized.
     Maximized: Boolean;
-    /// <summary>최소화·최대화 단추를 <b>감출지</b>. 기본 False(둘 다 보인다).</summary>
+    /// <summary>Whether to hide the minimize and maximize buttons. Default False (both shown).</summary>
     /// <remarks>
-    ///   주의: 단추를 감추면 그 조작 자체가 막힌다 — 시스템 메뉴의 항목도 함께 사라지고
-    ///   더블클릭 최대화도 먹지 않는다. 창 크기를 고정해 두고 쓰는 셸에서 쓴다.
-    ///   주의: <c>Maximized</c> 와 함께 주면 "최대화한 채로 열고 되돌릴 수 없게" 가 된다 —
-    ///   의도한 조합인지 부르는 쪽이 판단한다.
+    ///   Warning: hiding a button blocks the action itself: the system menu item disappears too and double-click
+    ///   maximize does not work. Used by shells that keep the window size fixed.
+    ///   Warning: together with <c>Maximized</c> it means "open maximized and cannot be restored"; the caller
+    ///   judges whether that combination is intended.
     /// </remarks>
     NoMinMax: Boolean;
-    /// <summary>아무것도 지정하지 않은 기본 배치.</summary>
+    /// <summary>The default placement with nothing specified.</summary>
     class function Default: TPrintPreviewPlacement; static;
   end;
 
-  /// <summary>이미 구워 둔 비트맵 <b>한 장</b>을 화면에 얹기만 하는 판(미리보기 전용).</summary>
+  /// <summary>A panel that only puts one already rendered bitmap on screen (preview only).</summary>
   /// <remarks>
-  ///   주의: <b><c>TImageBox</c> 를 쓰지 않는 까닭</b>: 그것은 <b>파일 형식</b>을 다루는 컨트롤이라
-  ///   네이티브 코덱(<c>lumiimage.dll</c>)을 링크에 끌고 들어온다. 미리보기가 하려는 일은
-  ///   <b>이미 메모리에 있는 픽셀</b>을 그대로 얹는 것뿐인데, 그러자고 비트맵을 스트림으로
-  ///   <b>인코딩했다가 곧바로 디코딩</b>하고 있었다. 게다가 그 DLL 은 지연 임포트라 미리보기를
-  ///   <b>열기 전까지</b> 아무 일도 없다 — 「내 컴퓨터에서는 되는데」의 전형이다.
-  ///   <para>주의: <b>비트맵을 소유하지 않는다.</b> 굽는 쪽(폼)이 만들고 해제한다. 내용만 바꿔
-  ///   다시 그렸으면 <see cref="BitmapChanged"/> 로 알린다.</para>
-  ///   <para>주의: <b>GPU 비트맵을 캐시한다.</b> 원본을 매번 올리면 스크롤 한 번에 A4 한 장을
-  ///   통째로 업로드하게 된다. 원본이 바뀌었을 때와 디바이스를 잃었을 때만 다시 만든다 —
-  ///   후자를 빠뜨리면 GPU 리셋 뒤에 <b>그림만 사라진다</b>.</para>
+  ///   Warning: why <c>TImageBox</c> is not used: it is a control that deals with file formats, so it drags the
+  ///   native codec (<c>lumiimage.dll</c>) into the link. All the preview wants is to put pixels already in memory
+  ///   on screen, yet doing it that way encoded the bitmap into a stream and immediately decoded it. Also, the
+  ///   DLL is a delayed import, so nothing happens until the preview is opened, the classic "works on my
+  ///   computer".
+  ///   <para>Warning: it does not own the bitmap. The side that renders (the form) creates and frees it. If only
+  ///   the content was changed and redrawn, notify with <see cref="BitmapChanged"/>.</para>
+  ///   <para>Warning: it caches the GPU bitmap. Uploading the source every time means uploading a whole A4 page on
+  ///   each scroll. It is recreated only when the source changes and when the device is lost; omitting the latter
+  ///   makes just the picture disappear after a GPU reset.</para>
   /// </remarks>
   TPreviewSheet = class(TBorderedControl, IAccessibleControl)
   private
@@ -120,10 +120,10 @@ type
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
   public
     constructor Create(AOwner: TComponent); override;
-    /// <summary>원본의 <b>내용</b>이 바뀌었음을 알린다(같은 객체에 다시 그렸을 때).</summary>
+    /// <summary>Announces that the source's content changed (when the same object was drawn again).</summary>
     procedure BitmapChanged;
 
-    { IAccessibleControl — 그림 한 장. 읽을 것은 <see cref="Description"/> 뿐이다. }
+    { IAccessibleControl: a single picture. The only thing to read is <see cref="Description"/>. }
     function  UIARole: TUIARole;
     function  UIAName: string;
     function  UIAValue: string;
@@ -146,18 +146,19 @@ type
     function  UIAExpanded: Boolean;
     procedure UIAExpandSelf(const AExpand: Boolean);
 
-    /// <summary>얹을 그림. <b>소유하지 않는다</b> — 만든 쪽이 해제한다.</summary>
+    /// <summary>The picture to show. Not owned; whoever created it frees it.</summary>
     property Bitmap: TBitmap read FBitmap write SetBitmap;
-    /// <summary>낭독기에 읽힐 설명 — 얹는 쪽이 「3 / 12 페이지」처럼 적어 준다.</summary>
+    /// <summary>Description read by screen readers; the side placing the picture writes it, like "3 / 12
+/// pages".</summary>
     /// <remarks>
-    ///   주의: <b>이 판은 제가 무엇을 보이고 있는지 모른다</b> — 픽셀만 받아 얹을 뿐이다.
-    ///   비워 두면 낭독기에는 <b>이름 없는 그림</b>이 되어, 종이가 몇 쪽인지도 무엇의
-    ///   미리보기인지도 알 길이 없다. 쪽이 바뀔 때마다 다시 적어 준다.
+    ///   Warning: this panel does not know what it is showing; it only receives pixels.
+    ///   If left empty, a screen reader sees a nameless picture, with no way to tell what page it is or what is
+    ///   being previewed. Write it again whenever the page changes.
     /// </remarks>
     property Description: string read FDescription write FDescription;
   end;
 
-  /// <summary>공용 인쇄 미리보기 창.</summary>
+  /// <summary>The shared print preview window.</summary>
   TPrintPreviewForm = class(TForm)
   private
     FDoc: IPrintable;
@@ -174,57 +175,58 @@ type
     FZoomMode: TPreviewZoom;
 
     FToolBar: TToolBar;
-    /// <summary>이동 단추 사이의 쪽 번호(<c>1 / 12</c>).</summary>
+    /// <summary>Page number between the navigation buttons (<c>1 / 12</c>).</summary>
     FPageText: TToolText;
     FScroll: TScrollBox;
-    /// <summary>왼쪽 축소판 띠를 담는 스크롤 상자. 기본으로 감춰져 있다.</summary>
+    /// <summary>Scroll box holding the thumbnail strip on the left. Hidden by default.</summary>
     FThumbBox: TScrollBox;
     FHostPanel: TPanel;
-    /// <summary>축소판 띠 전체를 담은 <b>한 장의</b> 그림.</summary>
+    /// <summary>A single picture holding the whole thumbnail strip.</summary>
     /// <remarks>
-    ///   주의: <b>페이지마다 컨트롤을 두지 않는다.</b> 200장짜리 문서에서 컨트롤 200개는
-    ///   생성·정렬·그리기가 모두 200배가 된다. 띠를 한 장으로 합쳐 이미지 하나에 얹으면
-    ///   스크롤·클릭 판정이 <b>이미 있는 코드 그대로</b>다(본문 페이지와 같은 구조).
+    ///   Warning: there is no control per page. For a 200-page document, 200 controls make creation, layout and
+    ///   drawing all 200 times heavier. With the strip merged into one image, scrolling and click detection work
+    ///   with the existing code (the same structure as the main page).
     /// </remarks>
     FThumbView: TPreviewSheet;
     FThumbBmp: TBitmap;
-    /// <summary>페이지별 원본 축소 그림. 강조 표시는 여기에 굽지 않는다.</summary>
+    /// <summary>The original thumbnail per page. The highlight is not baked in here.</summary>
     /// <remarks>
-    ///   주의: 강조를 원본에 구워 두면 <b>쪽을 옮길 때마다 전부 다시 렌더</b>해야 한다.
-    ///   원본은 그대로 두고 합칠 때만 테두리를 얹으면, 쪽 이동은 blit 몇 번으로 끝난다.
+    ///   Warning: baking the highlight into the original would require rendering everything again on every page
+    ///   change. Leaving the original and adding the border only when composing makes a page move just a few
+    ///   blits.
     /// </remarks>
     FThumbCache: TObjectList<TBitmap>;
     FThumbsVisible: Boolean;
     FPageView: TPreviewSheet;
     FStatus: TStatusBar;
     FRasterTimer: TTimer;
-    /// <summary>두 장을 나란히 보는가.</summary>
+    /// <summary>Whether two pages are shown side by side.</summary>
     /// <remarks>
-    ///   주의: <b>장이 두 개가 되는 것이 아니라 한 비트맵에 둘을 굽는다.</b> 종이 면을 둘로
-    ///   늘리면 스크롤·배율·자리 계산이 전부 두 벌이 된다 — 지금 구조에서는 <c>FPageBmp</c>
-    ///   하나가 화면에 놓이는 유일한 그림이고, 그 안에 왼쪽·오른쪽 장을 나란히 그리면
-    ///   확대·스크롤·맞춤이 이미 있는 코드 그대로 동작한다.
-    ///   주의: 홀수 장에서 마지막 오른쪽은 <b>빈 자리</b>다 — 없는 장을 그리지 않는다.
+    ///   Warning: there are not two sheets; both are rendered into one bitmap. Doubling the paper surface would
+    ///   double all the scroll, zoom and position math. In the current structure <c>FPageBmp</c> is the only
+    ///   picture placed on screen, and drawing the left and right pages side by side inside it lets zoom, scroll
+    ///   and fit work with the existing code.
+    ///   Warning: with an odd page count the last right side is blank; a nonexistent page is not drawn.
     /// </remarks>
     FTwoPage: Boolean;
-    /// <summary>상태표시줄의 확대/축소 칸이 담은 막대. <b>빌려 쓴다</b> — 해제는 그쪽이 한다.</summary>
+    /// <summary>The bar held by the zoom cell of the status bar. Borrowed: that side frees it.</summary>
     FZoomSlider: TSlider;
-    /// 주의: 코드로 막대를 옮기는 중인지 — 그때 온 OnChange 를 되먹임으로 처리하면 배율이
-    /// 스스로 흔들린다(막대 → 배율 → 막대 → …).
+    /// Warning: whether the bar is being moved by code. Treating the OnChange that arrives then as feedback would
+    /// make the zoom wobble by itself (bar -> zoom -> bar -> ...).
     FZoomSyncing: Boolean;
-    /// 종이 끝에서 더 굴린 휠의 모아 둔 조각 — 한 칸이 차면 쪽을 넘긴다.
+    /// Collected fraction of wheel turns beyond the paper's end; when a full notch accumulates, the page turns.
     FTurnWheel: Integer;
     FPlacement: TPrintPreviewPlacement;
 
     procedure BuildPage;
-    /// <summary>현재 배율에 맞는 해상도로 페이지 비트맵을 다시 굽는다.</summary>
+    /// <summary>Renders the page bitmap again at the resolution matching the current zoom.</summary>
     procedure BuildRaster;
-    /// <summary>논리 좌표 1 단위가 화면에서 몇 픽셀인지(모니터 DPI 반영).</summary>
+    /// <summary>How many screen pixels one unit of logical coordinates is (reflects monitor DPI).</summary>
     function  DisplayScale: Double;
     procedure RasterTimerTick(ASender: TObject);
-    /// <summary>배율이 바뀌었을 때 다시 굽기를 예약한다(연속 조작을 모아 한 번만 굽는다).</summary>
+    /// <summary>Schedules re-rendering when the zoom changed (collects continuous actions and renders once).</summary>
     procedure ScheduleRaster;
-    /// <summary>현재 배율(자동 모드면 창 크기에서 계산)을 돌려준다.</summary>
+    /// <summary>Returns the current zoom (computed from the window size in automatic modes).</summary>
     function  EffectiveZoom: Double;
     procedure DoCloseView;
     procedure DoFirst;
@@ -234,75 +236,82 @@ type
     procedure DoNext;
     procedure SetPageNo(AValue: Integer);
     procedure DoPrev;
-    /// <summary>쪽을 바꾸고 그 쪽의 위(또는 아래) 끝을 보인다.</summary>
+    /// <summary>Changes the page and shows the top (or bottom) end of it.</summary>
     procedure ShowPage(APageNo: Integer; AAtEnd: Boolean = False);
-    /// <summary>다음(1)·이전(-1) 쪽으로 — 두 장 보기면 펼침면 단위. 넘길 쪽이 없으면 아무 일도 없다.</summary>
+    /// <summary>Goes to the next (1) or previous (-1) page, by spread in two-page view. Nothing happens if there is
+/// no page to turn to.</summary>
     procedure TurnPage(AStep: Integer; AAtEnd: Boolean);
     procedure DoPrint;
-    /// <summary>등록된 필터로 문서를 파일로 내보낸다.</summary>
+    /// <summary>Exports the document to a file with a registered filter.</summary>
     /// <remarks>
-    ///   주의: <c>TPrintExport.Execute</c> 를 지난다 — 필터를 직접 부르면 출력 권한 검사와
-    ///   도장이 통째로 빠진다(그 통로를 만든 이유가 이것이다).
+    ///   Warning: goes through <c>TPrintExport.Execute</c>; calling a filter directly would drop the output
+    ///   permission check and the stamp entirely (that is why that path was made).
     /// </remarks>
     procedure DoExport;
-    /// <summary>축소판 패널을 열고 닫는다.</summary>
+    /// <summary>Opens and closes the thumbnail panel.</summary>
     procedure DoToggleThumbs;
-    /// <summary>페이지마다 축소 그림을 구워 캐시에 채운다(비싸다 — 패널을 열 때만).</summary>
+    /// <summary>Renders a thumbnail for each page into the cache (expensive; only when the panel opens).</summary>
     procedure BuildThumbs;
-    /// <summary>캐시와 현재 쪽 강조로 띠 한 장을 합쳐 화면에 얹는다(싸다).</summary>
+    /// <summary>Composes one strip from the cache and the current page highlight and puts it on screen
+/// (cheap).</summary>
     procedure ComposeThumbs;
-    /// <summary>쪽 수가 바뀌었으면 다시 굽고, 아니면 강조만 옮긴다.</summary>
+    /// <summary>Renders again if the page count changed; otherwise only moves the highlight.</summary>
     procedure UpdateThumbs;
     procedure ClearThumbCache;
-    /// <summary>축소판 한 칸의 높이(그림 + 쪽 번호 + 사이 여백). 실제 화면 픽셀.</summary>
+    /// <summary>Height of one thumbnail cell (picture + page number + gap). Actual screen pixels.</summary>
     function  ThumbCellHeight: Integer;
-    { 축소판 띠에 놓는 쪽 수 — 굽는 상한과 띠 비트맵의 높이 상한 중 작은 쪽. }
+    { Number of pages placed in the thumbnail strip: the smaller of the rendering cap and the strip bitmap's height cap. }
     function  ThumbStripPages: Integer;
-    /// <summary>축소판을 눌렀을 때 그 쪽으로 옮긴다.</summary>
-    /// <param name="ASender">축소판 이미지.</param>
-    /// <param name="AButton">누른 단추.</param>
-    /// <param name="AShift">보조키.</param>
-    /// <param name="AX">이미지 안 X.</param>
-    /// <param name="AY">이미지 안 Y — 이 값으로 쪽을 가른다.</param>
+    /// <summary>Moves to the page whose thumbnail was clicked.</summary>
+    /// <param name="ASender">The thumbnail image.</param>
+    /// <param name="AButton">The button pressed.</param>
+    /// <param name="AShift">Modifier keys.</param>
+    /// <param name="AX">X within the image.</param>
+    /// <param name="AY">Y within the image; this value determines the page.</param>
     procedure ThumbMouseDown(ASender: TObject; AButton: TMouseButton;
       AShift: TShiftState; AX, AY: Integer);
-    /// <summary>한 장 보기 ↔ 두 장 보기를 뒤집는다.</summary>
+    /// <summary>Toggles between one-page and two-page view.</summary>
     procedure DoToggleTwoPage;
-    /// <summary>지금 화면에 놓일 종이 면의 크기(논리). 두 장 보기면 가로로 두 배 + 사이 여백.</summary>
-    /// <param name="AW">면 폭.</param>
-    /// <param name="AH">면 높이.</param>
+    /// <summary>Size (logical) of the paper surface placed on screen now. In two-page view, twice the width plus the
+/// gap.</summary>
+    /// <param name="AW">Surface width.</param>
+    /// <param name="AH">Surface height.</param>
     procedure SheetSize(out AW, AH: Double);
-    /// <summary>두 장 보기에서 왼쪽 장의 번호(홀수 쪽). 한 장 보기면 <c>FPageNo</c> 그대로.</summary>
+    /// <summary>Number of the left page in two-page view (the odd page). <c>FPageNo</c> as is in one-page
+/// view.</summary>
     function  LeftPageNo: Integer;
     procedure DoZoom100;
     procedure DoZoomIn;
     procedure DoZoomOut;
     procedure ScrollResize(ASender: TObject);
-    /// <summary>받은 배치를 창에 적용한다(<c>ShowModal</c> 앞에서 한 번).</summary>
+    /// <summary>Applies the received placement to the window (once, before <c>ShowModal</c>).</summary>
     procedure ApplyPlacement;
-    /// <summary>배율 막대를 끌었을 때 배율에 반영한다.</summary>
+    /// <summary>Applies the zoom when the zoom bar is dragged.</summary>
     procedure ZoomSliderChange(ASender: TObject);
-    /// <summary>종이 뒤에 그림자를 깔아 배경에서 떠 보이게 한다.</summary>
-    /// <param name="ASender">그리는 스크롤 상자.</param>
-    /// <param name="AD2D">그릴 캔버스.</param>
+    /// <summary>Lays a shadow behind the paper so that it looks raised from the background.</summary>
+    /// <param name="ASender">The scroll box being painted.</param>
+    /// <param name="AD2D">The canvas to draw on.</param>
     procedure PaintPageShadow(ASender: TObject; AD2D: TD2DCanvas);
     procedure SetZoomMode(AMode: TPreviewZoom; AZoom: Double);
-    /// <summary>스크롤을 델타만큼 움직인다. 범위를 벗어나면 잘린다.</summary>
-    /// <param name="ADelta">이동량(양수=아래/오른쪽).</param>
-    /// <param name="AVertical">True 면 세로, False 면 가로.</param>
+    /// <summary>Moves the scroll by a delta. Clamped to the range.</summary>
+    /// <param name="ADelta">Amount to move (positive = down/right).</param>
+    /// <param name="AVertical">True for vertical, False for horizontal.</param>
     procedure ScrollBy(ADelta: Integer; AVertical: Boolean);
     /// <summary>
-    ///   종이 안에서 아래(양수)·위(음수)로 움직인다. 이미 그 끝이면 다음 쪽의 위·이전 쪽의 아래로 넘어간다.
+    ///   Moves down (positive) or up (negative) within the paper. If already at that end, goes on to the top of the
+    ///   next page or the bottom of the previous page.
     /// </summary>
     procedure ScrollOrTurn(ADelta: Integer);
-    /// <summary>스크롤 상자 위의 휠 — 상자가 스스로 굴리기 전에 창의 규칙(쪽 넘김·배율)을 따른다.</summary>
+    /// <summary>Wheel over the scroll box: follows the window's rules (page turn, zoom) before the box scrolls by
+/// itself.</summary>
     procedure ScrollWheel(ASender: TObject; AShift: TShiftState; AWheelDelta: Integer; AMousePos: TPoint;
       var AHandled: Boolean);
     procedure TurnWheel(AShift: TShiftState; AWheelDelta: Integer);
-    /// <summary>글쇠 하나를 종이를 움직이는 데 썼으면 True.</summary>
+    /// <summary>True if the key was used to move the paper.</summary>
     function  PageKey(AKey: Word): Boolean;
-    /// <summary>종이의 크기와 자리를 배율에 맞춘다.</summary>
-    /// <param name="AAnchor">크기가 바뀔 때 제자리에 둘 곳 — 보이는 영역의 0(왼쪽 위) ~ 0.5(가운데) ~ 1.</param>
+    /// <summary>Fits the paper's size and position to the zoom.</summary>
+    /// <param name="AAnchor">The point to keep in place when the size changes: from 0 (top left) through
+    /// 0.5 (center) to 1 of the visible area.</param>
     procedure UpdatePageExtent(AAnchor: Double = 0);
     procedure UpdateStatus;
     procedure WMKeyDown(var AMessage: TWMKey); message WM_KEYDOWN;
@@ -310,137 +319,143 @@ type
     procedure CreateControls; override;
 
     /// <summary>
-    ///   휠 처리 — <b>스크롤</b>, <c>Shift</c>+휠은 좌우, <c>Ctrl</c>+휠은 확대/축소. 종이 끝에서 더 굴리면 쪽을 넘긴다.
+    ///   Wheel handling: scroll, <c>Shift</c>+wheel horizontally, <c>Ctrl</c>+wheel zooms. Turning further past
+    ///   the paper's end turns the page.
     /// </summary>
-    /// <param name="AShift">보조키 상태.</param>
-    /// <param name="AWheelDelta">휠 델타(한 칸 120).</param>
-    /// <param name="AMousePos">화면 좌표 마우스 위치(쓰지 않음).</param>
-    /// <returns>처리했으면 True.</returns>
+    /// <param name="AShift">Modifier key state.</param>
+    /// <param name="AWheelDelta">Wheel delta (120 per notch).</param>
+    /// <param name="AMousePos">Mouse position in screen coordinates (unused).</param>
+    /// <returns>True if handled.</returns>
     /// <remarks>
-    ///   주의: 폼에서 받는다 — 휠 메시지는 <b>포커스를 가진 컨트롤</b>로 가는데, 미리보기에서는
-    ///   보통 도구모음 단추가 포커스를 쥐고 있어 스크롤 상자에 닿지 않는다. 폼에서
-    ///   받으면 창 안 어디에 커서가 있든 종이가 움직인다.
+    ///   Warning: received at the form. Wheel messages go to the focused control, and in the preview a toolbar
+    ///   button usually holds the focus, so they never reach the scroll box. Receiving at the form moves the paper
+    ///   wherever the cursor is in the window.
     /// </remarks>
     function  DoMouseWheel(AShift: TShiftState; AWheelDelta: Integer;
       AMousePos: TPoint): Boolean; override;
   public
-    /// <summary>미리볼 문서와 인쇄 옵션, 창 배치 설정을 저장하고 첫 쪽과 페이지 전체 맞춤 모드로 초기화한다.</summary>
+    /// <summary>Stores the document to preview, the print options and the window placement, and resets to the first
+/// page in whole-page fit mode.</summary>
     constructor CreateFor(const ADoc: IPrintable; const AOptions: TPrintOptions;
       const APlacement: TPrintPreviewPlacement); reintroduce;
     destructor Destroy; override;
 
-    /// <summary>미리보기 창을 모달로 띄웁니다.</summary>
-    /// <param name="ADoc">미리볼 문서. nil 이면 아무 동작도 하지 않습니다.</param>
-    /// <param name="AOptions">여백·제목.</param>
+    /// <summary>Shows the preview window modally.</summary>
+    /// <param name="ADoc">The document to preview. Does nothing if nil.</param>
+    /// <param name="AOptions">Margins and title.</param>
     class procedure Execute(const ADoc: IPrintable; const AOptions: TPrintOptions); overload;
 
-    /// <summary>자리·크기·부모까지 지정해 미리보기 창을 모달로 띄웁니다.</summary>
-    /// <param name="ADoc">미리볼 문서. nil 이면 아무 동작도 하지 않습니다.</param>
-    /// <param name="AOptions">여백·제목.</param>
-    /// <param name="APlacement">띄울 자리·크기·최대화·부모 핸들.</param>
+    /// <summary>Shows the preview window modally with position, size and parent specified.</summary>
+    /// <param name="ADoc">The document to preview. Does nothing if nil.</param>
+    /// <param name="AOptions">Margins and title.</param>
+    /// <param name="APlacement">Position, size, maximized and parent handle.</param>
     class procedure Execute(const ADoc: IPrintable; const AOptions: TPrintOptions;
       const APlacement: TPrintPreviewPlacement); overload;
 
-    /// <summary>제목만 주고 나머지는 기본값으로 미리보기를 띄웁니다.</summary>
-    /// <param name="ADoc">미리볼 문서.</param>
-    /// <param name="ATitle">문서 제목.</param>
+    /// <summary>Shows the preview with only the title given and defaults for the rest.</summary>
+    /// <param name="ADoc">The document to preview.</param>
+    /// <param name="ATitle">Document title.</param>
     class procedure Execute(const ADoc: IPrintable; const ATitle: string = ''); overload;
 
-    /// <summary>도구 모음 — 호스트가 자기 항목을 덧붙일 수 있습니다.</summary>
-    /// <remarks>주의: <see cref="RegisterExtender"/> 안에서 쓴다. 그 밖에서 만지면 아직 없거나 이미 사라졌다.</remarks>
+    /// <summary>The toolbar; the host can append its own items.</summary>
+    /// <remarks>Warning: use it inside <see cref="RegisterExtender"/>. Outside of it, it does not exist yet or is
+    /// already gone.</remarks>
     property ToolBar: TToolBar read FToolBar;
 
-    /// <summary>상태 표시줄 — 호스트가 자기 칸을 덧붙일 수 있습니다.</summary>
+    /// <summary>The status bar; the host can append its own cells.</summary>
     property StatusBar: TStatusBar read FStatus;
 
-    /// <summary>호스트 패널을 붙일 수 있는 <b>왼쪽 자리</b>(기본은 비어 있고 폭 0).</summary>
+    /// <summary>The left spot where a host panel can be attached (empty with width 0 by default).</summary>
     /// <remarks>
-    ///   주의: 개요·축소판 같은 곁 패널을 여기에 얹는다. 폭을 주고 자식을 넣으면 보인다 —
-    ///   비워 두면 자리를 차지하지 않는다.
+    ///   Warning: put side panels such as an outline or thumbnails here. It shows when given a width and a child;
+    ///   left empty it takes no space.
     /// </remarks>
     property HostPanel: TPanel read FHostPanel;
 
-    /// <summary>미리볼 문서. 호스트가 자기 것을 되찾을 때 쓴다.</summary>
+    /// <summary>The document to preview. Used by a host to get its own back.</summary>
     property Doc: IPrintable read FDoc;
 
-    /// <summary>지금 보고 있는 쪽(1부터). 값을 넣으면 그 쪽으로 넘어갑니다.</summary>
+    /// <summary>The page being viewed (from 1). Assigning a value goes to that page.</summary>
     /// <remarks>
-    ///   주의: <b>확장 계약에 이것이 없으면 곁 패널이 쓸모없다.</b> 개요·축소판·검색 결과는
-    ///   전부 "누르면 그 쪽으로 간다" 가 본체인데, 훅이 페이지를 넘길 수단이 없으면
-    ///   목록만 보여 주고 아무 일도 못 한다(실측으로 이 구멍을 발견했다).
-    ///   주의: 범위 밖 값은 <b>잘라서</b> 받는다 — 호스트가 계산을 조금 틀렸다고 창이
-    ///   깨지는 것보다 낫다.
+    ///   Warning: without this in the extension contract, side panels are useless. Outlines, thumbnails and search
+    ///   results all come down to "click to go to that page", and if a hook has no way to turn pages it can only
+    ///   show a list and do nothing.
+    ///   Warning: out-of-range values are clamped; better than breaking the window because the host computed
+    ///   slightly wrong.
     /// </remarks>
     property PageNo: Integer read FPageNo write SetPageNo;
 
-    /// <summary>전체 쪽 수. <c>PreparePrint</c> 가 돌려준 값입니다.</summary>
+    /// <summary>Total page count, as returned by <c>PreparePrint</c>.</summary>
     property PageCount: Integer read FPageCount;
 
-    /// <summary>문서가 <b>바뀌었음</b>을 알려 다시 계산·다시 그리게 합니다.</summary>
+    /// <summary>Tells that the document changed, so it is recalculated and redrawn.</summary>
     /// <remarks>
-    ///   <para>주의: <b>확장 계약의 마지막 조각이다.</b> 곁 패널·툴바 버튼으로 문서를 바꾸는
-    ///   기능(워터마크·페이지 설정·데이터 새로 고침)은 바꾼 뒤 <b>다시 계산해 달라고 말할
-    ///   수단</b>이 있어야 한다. 없으면 호스트는 문서를 바꿔 놓고 화면은 옛것인 상태로
-    ///   둔다 — 사용자에게는 "눌러도 아무 일이 없다" 로 보인다.</para>
+    ///   <para>Warning: this is the last piece of the extension contract. A feature that changes the document from
+    ///   a side panel or toolbar button (watermark, page setup, data refresh) needs a way to ask for
+    ///   recalculation after the change. Without it the host changes the document while the screen stays old, and
+    ///   to the user "nothing happens when pressed".</para>
     ///
-    ///   <para>주의: <b>축소판 캐시를 먼저 버린다</b> — 안 버리면 곁의 축소판만 옛 페이지를
-    ///   보여 준다. 본문과 축소판이 어긋나는 것은 그냥 틀린 것보다 알아채기 어렵다.</para>
+    ///   <para>Warning: the thumbnail cache is discarded first; otherwise only the side thumbnails would show the
+    ///   old pages. A mismatch between the body and the thumbnails is harder to notice than being simply
+    ///   wrong.</para>
     ///
-    ///   <para>주의: 보고 있던 쪽은 <b>지키되</b> 쪽 수가 줄었으면 범위 안으로 당겨진다.</para>
+    ///   <para>Warning: the page being viewed is kept, but pulled into range if the page count shrank.</para>
     /// </remarks>
     procedure ReloadDoc;
 
-    /// <summary>쪽이 바뀌거나 다시 계산된 <b>뒤</b> 불립니다.</summary>
+    /// <summary>Called after the page changes or is recalculated.</summary>
     /// <remarks>
-    ///   주의: <b>곁 패널이 「지금 몇 쪽인가」를 아는 유일한 길이다.</b> 쪽을 바꾸는 길은
-    ///   넷(다음·이전·<see cref="PageNo"/>·<see cref="ReloadDoc"/>)인데 곁 패널은 그중
-    ///   자기가 부른 것만 안다 — 툴바로 넘긴 쪽은 모르므로 표시가 조용히 어긋난다.
-    ///   주의: <b>창이 처음 뜰 때도 여기서 알려 준다.</b> 확장 훅은 <c>BuildPage</c> 보다
-    ///   먼저 불려 그 시점에는 쪽 수도 페이지 계획도 없다 — 훅 안에서 읽은 값으로
-    ///   화면을 채우면 <b>언제나 비어</b> 있다.
-    ///   주의: <see cref="RegisterExtender"/> 안에서 건다.
+    ///   Warning: this is the only way a side panel learns the current page. There are four ways to change the
+    ///   page (next, previous, <see cref="PageNo"/>, <see cref="ReloadDoc"/>) and a side panel knows only the ones
+    ///   it called; it does not know about pages turned from the toolbar, so its display would silently drift.
+    ///   Warning: it also reports when the window first appears. The extension hook is called before
+    ///   <c>BuildPage</c>, when there is neither a page count nor a page plan, so filling the screen with values
+    ///   read inside the hook always leaves it empty.
+    ///   Warning: assign it inside <see cref="RegisterExtender"/>.
     /// </remarks>
     property OnPageChanged: TNotifyEvent read FOnPageChanged write FOnPageChanged;
   end;
 
 type
-  /// <summary>미리보기 창이 다 만들어진 뒤 불리는 확장 훅.</summary>
-  /// <param name="AForm">방금 만들어진 미리보기 창.</param>
+  /// <summary>Extension hook called after the preview window has been fully built.</summary>
+  /// <param name="AForm">The preview window just built.</param>
   TPrintPreviewExtender = reference to procedure(AForm: TPrintPreviewForm);
 
-/// <summary>미리보기 창에 <b>호스트 기능을 얹을</b> 훅을 등록합니다.</summary>
-/// <param name="AExtender">창이 만들어진 직후 불릴 것. <c>nil</c> 이면 등록을 해제합니다.</param>
+/// <summary>Registers a hook for adding host features to the preview window.</summary>
+/// <param name="AExtender">Called right after the window is created. <c>nil</c> unregisters.</param>
 /// <remarks>
-///   <para>주의: <b>왜 훅인가.</b> 리포트 미리보기는 개요·축소판·찾기·탭·현장 편집을 갖는
-///   <b>상위집합</b>이라 공용 창이 그것을 다 품을 수 없다. 반대로 리포트가 자기 창을
-///   계속 쓰면 제품 안에 미리보기가 둘로 남는다. 훅을 두면 <b>셸은 하나</b>이고
-///   기능은 얹는 쪽이 가져온다 — 이 저장소가 디자이너에서 이미 쓰는 방식이다
-///   (SCRToolbarFactory 계열).</para>
+///   <para>Warning: why a hook: the report preview is a superset with outline, thumbnails, find, tabs and in-place
+///   editing, so the shared window cannot contain all of that. Conversely, if the report keeps using its own
+///   window, the product is left with two previews. With a hook there is one shell and the features are brought by
+///   whoever adds them, the way this repository already does it in the designer
+///   (the SCRToolbarFactory family).</para>
 ///
-///   <para>주의: <b>전역이고 하나뿐이다.</b> 여러 호스트가 경쟁하는 상황을 만들지 않는다 —
-///   그런 것이 필요해지면 그때 목록으로 바꾼다. 등록하지 않으면 아무 일도 없다.</para>
+///   <para>Warning: it is global and there is only one. No competition between several hosts is set up; if that is
+///   ever needed, it becomes a list then. Nothing happens if none is registered.</para>
 /// </remarks>
 procedure RegisterPreviewExtender(const AExtender: TPrintPreviewExtender);
 
 /// <summary>
-///   물리 크기(mm)로 표준 용지 이름을 추정합니다. 알아볼 수 없으면 빈 문자열.
+///   Guesses the standard paper name from the physical size (mm). Empty string if not recognized.
 /// </summary>
-/// <param name="AWidthMM">용지 폭(mm).</param>
-/// <param name="AHeightMM">용지 높이(mm).</param>
-/// <returns>'A4'·'Letter' 등 규격 이름, 또는 빈 문자열.</returns>
+/// <param name="AWidthMM">Paper width (mm).</param>
+/// <param name="AHeightMM">Paper height (mm).</param>
+/// <returns>A standard name such as 'A4' or 'Letter', or an empty string.</returns>
 /// <remarks>
-///   드라이버의 <c>dmPaperSize</c> 를 캐내는 대신 크기로 맞추는 이유는, 프린터가 없을 때
-///   (가정 용지)도 같은 방식으로 답이 나오기 때문이다. ±3mm 여유는 드라이버마다 인쇄 가능
-///   영역을 조금씩 다르게 보고하는 것을 흡수한다.
+///   Matching by size instead of digging out the driver's <c>dmPaperSize</c> gives an answer the same way even
+///   without a printer (assumed paper). The ±3 mm tolerance absorbs drivers reporting slightly different
+///   printable areas.
 /// </remarks>
 function PaperName(AWidthMM, AHeightMM: Double): string;
 
-/// <summary>저장 대화상자로 파일 형식과 경로를 묻고 문서를 내보낸다 — 미리보기 창의 「파일로」와 인쇄 액션이 같이 쓴다.</summary>
-/// <remarks>PDF 내보내기가 등록돼 있으면 그것을 기본 형식으로 고른다. 내보낼 페이지가 없으면 경고를 띄운다.</remarks>
-/// <param name="ADoc">내보낼 문서. nil 이면 아무것도 하지 않는다.</param>
-/// <param name="AOptions">여백·제목 등 잡 설정.</param>
-/// <param name="AOwner">대화상자의 주인. nil 이어도 된다.</param>
-/// <returns>쓴 파일 수. 취소했거나 형식이 없으면 0.</returns>
+/// <summary>Asks for the file format and path with a save dialog and exports the document; shared by the preview
+/// window's "To file" and the print action.</summary>
+/// <remarks>If PDF export is registered, it is chosen as the default format. Shows a warning if there is no page
+/// to export.</remarks>
+/// <param name="ADoc">The document to export. Does nothing if nil.</param>
+/// <param name="AOptions">Job settings such as margins and title.</param>
+/// <param name="AOwner">Owner of the dialog. May be nil.</param>
+/// <returns>Number of files written. 0 if canceled or there is no format.</returns>
 function ExportPrintable(const ADoc: IPrintable; const AOptions: TPrintOptions;
   AOwner: TComponent = nil): Integer;
 

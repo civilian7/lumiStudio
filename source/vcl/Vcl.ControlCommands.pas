@@ -1,5 +1,6 @@
 ﻿/// <summary>
-///   컨트롤이 자기 명령 목록을 내놓는 계약. 전용 툴바(<c>TControlToolBar</c>)와 기본 컨텍스트 메뉴는 이 목록을 보일 뿐, 컨트롤의 종류를 모른다.
+///   Contract by which a control offers its own list of commands. A dedicated toolbar (<c>TControlToolBar</c>) and
+///   the default context menu only show this list and do not know the kind of control.
 /// </summary>
 unit Vcl.ControlCommands;
 
@@ -20,33 +21,36 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>명령이 스스로 나오는 자리. 비어 있으면 목록에만 있고, <c>TControlToolBar.Commands</c> 에 적어야 나온다.</summary>
+  /// <summary>Where a command appears by itself. If empty, it is only in the list and appears only if written in
+/// <c>TControlToolBar.Commands</c>.</summary>
   TCommandPlace = (cpToolBar, cpMenu);
   TCommandPlaces = set of TCommandPlace;
 
-  /// <summary>묻는 말 — 할 수 있는가, 켜져 있는가.</summary>
+  /// <summary>Question: can it be done, is it on.</summary>
   TCommandAsk = reference to function: Boolean;
 
-  /// <summary>JSON 으로 부를 때 받는 값의 종류.</summary>
+  /// <summary>Kind of value received when called with JSON.</summary>
   TCommandParamKind = (pkText, pkNumber, pkSwitch);
 
-  /// <summary>JSON 으로 부를 때 받는 값 하나의 설명.</summary>
+  /// <summary>Description of one value received when called with JSON.</summary>
   TCommandParam = record
     Name: string;
     Kind: TCommandParamKind;
     Description: string;
     IsRequired: Boolean;
-    { 고를 수 있는 값. 비어 있으면 아무 값이나 }
+    { Values that can be chosen. Any value if empty }
     Choices: TArray<string>;
   end;
 
-  /// <summary>JSON 으로 불렸을 때의 일. 값은 이름·종류를 검사한 뒤 넘어온다. 돌려줄 것은 <c>AResult</c> 에 넣는다.</summary>
+  /// <summary>What happens when called with JSON. Values are passed after their names and kinds are checked. Put what
+/// is to be returned in <c>AResult</c>.</summary>
   TControlCall = reference to procedure(AParams, AResult: TJsonObject);
 
-  /// <summary>명령에 줄 값을 채우거나 명령의 결과를 읽는 람다. 객체는 부르는 동안만 살아 있다.</summary>
+  /// <summary>Lambda that fills the values for a command or reads the command's result. The object lives only during
+/// the call.</summary>
   TCommandJson = reference to procedure(AJson: TJsonObject);
 
-  /// <summary>목록의 명령 하나.</summary>
+  /// <summary>One command of the list.</summary>
   TControlCommand = class
   private
     FAction: TCustomAction;
@@ -63,33 +67,34 @@ type
     FParams: TArray<TCommandParam>;
     FCall: TControlCall;
   public
-    /// <summary>JSON 으로 부를 때 받을 값을 더한다.</summary>
-    /// <returns>자기 자신 — 이어서 부른다.</returns>
+    /// <summary>Adds a value to be received when called with JSON.</summary>
+    /// <returns>Itself, for chaining.</returns>
     function Param(const AName: string; AKind: TCommandParamKind; const ADescription: string; AIsRequired: Boolean = True;
       const AChoices: TArray<string> = nil): TControlCommand;
-    /// <summary>캡션·아이콘·상태·실행을 가진 액션. 목록이 소유한다.</summary>
+    /// <summary>Action with caption, icon, state and execution. The list owns it.</summary>
     property Action: TCustomAction read FAction;
-    /// <summary>바뀌지 않는 이름. <c>TControlToolBar.Commands</c> 에 적는 이름이다.</summary>
+    /// <summary>Unchanging name. It is the name written in <c>TControlToolBar.Commands</c>.</summary>
     property Id: string read FId;
-    /// <summary>들어 있는 묶음(드롭다운·하위 메뉴)의 이름. 없으면 빈 문자열.</summary>
+    /// <summary>Name of the group (drop-down, submenu) it is in. An empty string if none.</summary>
     property Folder: string read FFolder;
     property FolderCaption: string read FFolderCaption;
     property FolderIcon: string read FFolderIcon;
-    /// <summary>메뉴와 힌트에 보일 단축키 글자. 보이기만 한다 — 글쇠는 컨트롤이 스스로 처리한다.</summary>
+    /// <summary>Shortcut text shown in the menu and hint. Display only: the control handles the keys itself.</summary>
     property Keys: string read FKeys write FKeys;
-    /// <summary>스스로 나오는 자리.</summary>
+    /// <summary>Where it appears by itself.</summary>
     property Places: TCommandPlaces read FPlaces write FPlaces;
-    /// <summary>앞에 구분선을 둔다.</summary>
+    /// <summary>Puts a separator before it.</summary>
     property StartsGroup: Boolean read FStartsGroup;
-    /// <summary>메뉴에서는 할 수 없을 때 흐리게 두지 않고 뺀다.</summary>
+    /// <summary>In menus, removed rather than left dimmed when it cannot be done.</summary>
     property HidesWhenOff: Boolean read FHidesWhenOff write FHidesWhenOff;
-    /// <summary>사람이 화면에서 해야 하는 명령(묻거나, 창을 열거나, 지운다). JSON 으로는 실행되지 않는다.</summary>
+    /// <summary>A command a person must do on screen (it asks, opens a window, or deletes). It is not run through JSON.
+/// </summary>
     property NeedsUser: Boolean read FNeedsUser write FNeedsUser;
-    /// <summary>JSON 으로만 부르는 명령 — 값을 받아야 해서 버튼이 될 수 없다.</summary>
+    /// <summary>Command called only through JSON: it needs values, so it cannot be a button.</summary>
     property IsCallOnly: Boolean read FIsCallOnly;
   end;
 
-  /// <summary>컨트롤 하나의 명령 목록. 더한 차례대로 나온다.</summary>
+  /// <summary>Command list of one control. Appears in the order added.</summary>
   TControlCommands = class
   private
     FControl: TControl;
@@ -102,56 +107,63 @@ type
     function GetItem(AIndex: Integer): TControlCommand;
     procedure AddProbe(const AId: string; AAction: TControlAction; const AKeys: string = '');
   public
-    /// <param name="AControl">명령을 받을 컨트롤.</param>
+    /// <param name="AControl">Control that receives the commands.</param>
     constructor Create(AControl: TControl);
     destructor Destroy; override;
-    /// <summary>액션을 더한다. 액션은 이 목록이 소유하고, 대상은 이 컨트롤로 고정된다.</summary>
-    /// <param name="AId">바뀌지 않는 이름. 이미 있으면 예외.</param>
-    /// <param name="AAction">명령을 정해 둔 액션.</param>
-    /// <param name="APlaces">스스로 나오는 자리.</param>
-    /// <param name="AKeys">보일 단축키 글자.</param>
-    /// <returns>더한 명령.</returns>
+    /// <summary>Adds an action. This list owns the action, and its target is fixed to this control.</summary>
+    /// <param name="AId">Unchanging name. An exception if it already exists.</param>
+    /// <param name="AAction">Action with the command set up.</param>
+    /// <param name="APlaces">Where it appears by itself.</param>
+    /// <param name="AKeys">Shortcut text to show.</param>
+    /// <returns>The added command.</returns>
     function Add(const AId: string; AAction: TControlAction; APlaces: TCommandPlaces = [cpToolBar, cpMenu];
       const AKeys: string = ''): TControlCommand; overload;
-    /// <summary>액션 클래스 없이 코드로 명령을 더한다.</summary>
-    /// <param name="ACan">할 수 있는가. nil 이면 언제나.</param>
-    /// <param name="AIsOn">켜져 있는가(체크 표시). nil 이면 켜고 끄는 명령이 아니다.</param>
+    /// <summary>Adds a command in code without an action class.</summary>
+    /// <param name="ACan">Whether it can be done. Always if nil.</param>
+    /// <param name="AIsOn">Whether it is on (check mark). If nil, it is not a command that toggles.</param>
     function Add(const AId, ACaption, AIconName: string; const ARun: TProc; const ACan: TCommandAsk = nil;
       const AIsOn: TCommandAsk = nil; APlaces: TCommandPlaces = [cpToolBar, cpMenu]; const AKeys: string = ''): TControlCommand; overload;
-    /// <summary>JSON 으로만 부르는 명령을 더한다. 툴바와 메뉴에는 나오지 않는다. 받을 값은 <c>Param</c> 으로 잇는다.</summary>
+    /// <summary>Adds a command called only through JSON. It does not appear in toolbars or menus. Chain the values to
+/// receive with <c>Param</c>.</summary>
     function AddCall(const AId, ACaption: string; const ACall: TControlCall; const ACan: TCommandAsk = nil): TControlCommand;
-    /// <summary>다음 명령 앞에 구분선을 둔다.</summary>
+    /// <summary>Puts a separator before the next command.</summary>
     procedure Line;
-    /// <summary>다음 명령부터 <see cref="CloseFolder"/> 까지를 드롭다운(메뉴에서는 하위 메뉴) 하나에 담는다.</summary>
+    /// <summary>Puts the commands from the next one up to <see cref="CloseFolder"/> into one drop-down (a submenu in
+/// menus).</summary>
     procedure OpenFolder(const AId, ACaption, AIconName: string);
     procedure CloseFolder;
-    /// <summary>「내보내기」 묶음을 더한다.</summary>
-    /// <param name="AFormats">담을 형식.</param>
+    /// <summary>Adds the "export" group.</summary>
+    /// <param name="AFormats">Formats to include.</param>
     procedure AddExport(const AFormats: array of TExportFormat);
     /// <summary>
-    ///   컨트롤이 구현한 계약(편집·되돌리기·찾기·보기·이동·내용·내보내기·인쇄)에서 명령을 만들어 더한다.
-    ///   한 번도 할 수 있었던 적이 없는 명령은 보이지 않는다.
+    ///   Makes and adds commands from the contracts the control implements (edit, undo, find, view, navigation,
+    ///   content, export, print).
+    ///   Commands that were never once possible are not shown.
     /// </summary>
     procedure AddStandard;
-    /// <summary>파일 이름과 형식을 받아 창을 열지 않고 내보내는 명령(<c>ExportFile</c>)을 더한다. 있는 파일은 <c>overwrite</c> 가 참일 때만 덮는다.</summary>
+    /// <summary>Adds a command (<c>ExportFile</c>) that takes a file name and format and exports without opening a
+/// window. An existing file is overwritten only when <c>overwrite</c> is true.</summary>
     procedure AddExportCall(const AFormats: array of TExportFormat);
-    /// <summary>명령 모두를 JSON 으로 설명한다 — 이름, 캡션, 지금 할 수 있는지, 받을 값(JSON Schema).</summary>
+    /// <summary>Describes all commands as JSON: name, caption, whether it can be done now, values it receives
+/// (JSON Schema).</summary>
     function Describe: string;
-    /// <summary>명령을 이름으로 실행한다. 예외를 내지 않고 결과를 JSON 으로 돌려준다.</summary>
-    /// <param name="AId">명령 이름.</param>
-    /// <param name="AParams">값을 담은 JSON 객체. 받을 값이 없으면 비운다.</param>
-    /// <returns><c>{"ok":true, …}</c> 또는 <c>{"ok":false,"error":"까닭"}</c>.</returns>
-    /// <remarks>주의: 주 스레드에서만 부른다. 다른 스레드에서 부르면 실행하지 않고 오류를 돌려준다.</remarks>
+    /// <summary>Runs a command by name. Raises no exception and returns the result as JSON.</summary>
+    /// <param name="AId">Command name.</param>
+    /// <param name="AParams">JSON object holding the values. Leave empty if there is nothing to receive.</param>
+    /// <returns><c>{"ok":true, …}</c> or <c>{"ok":false,"error":"reason"}</c>.</returns>
+    /// <remarks>Warning: call only on the main thread. Called from another thread, it does not run and returns an
+    ///   error.</remarks>
     function Execute(const AId: string; const AParams: string = ''): string; overload;
-    /// <summary>값을 람다로 채워 실행하고, 결과도 람다로 받는다.</summary>
-    /// <param name="AFill">값을 채운다. 받을 값이 없는 명령이면 nil.</param>
-    /// <param name="ADone">결과를 읽는다. 실패해도 불리며 <c>ok</c> 가 거짓이고 <c>error</c> 에 까닭이 있다. 실행이 끝난 뒤 같은 스레드에서 불린다.</param>
-    /// <returns>실행했으면 True.</returns>
+    /// <summary>Fills the values with a lambda, runs, and receives the result with a lambda too.</summary>
+    /// <param name="AFill">Fills the values. nil if the command receives none.</param>
+    /// <param name="ADone">Reads the result. Called even on failure, with <c>ok</c> false and the reason in
+    ///   <c>error</c>. Called on the same thread after execution ends.</param>
+    /// <returns>True if it was run.</returns>
     function Execute(const AId: string; const AFill: TCommandJson; const ADone: TCommandJson = nil): Boolean; overload;
-    /// <summary>JSON 글로 실행하고 결과를 람다로 받는다.</summary>
-    /// <returns>실행했으면 True.</returns>
+    /// <summary>Runs with JSON text and receives the result with a lambda.</summary>
+    /// <returns>True if it was run.</returns>
     function Execute(const AId, AParams: string; const ADone: TCommandJson): Boolean; overload;
-    /// <summary>이름으로 찾는다. 없으면 nil.</summary>
+    /// <summary>Finds by name. nil if none.</summary>
     function Find(const AId: string): TControlCommand;
     property Control: TControl read FControl;
     property Count: Integer read GetCount;
@@ -159,60 +171,66 @@ type
   end;
 
   /// <summary>
-  ///   자기 명령 목록을 내놓는 컨트롤의 계약. 구현하면 <c>TControlToolBar</c> 의 <c>Control</c> 로 지정하는 것만으로 버튼이 채워지고,
-  ///   <c>PopupMenu</c> 가 없을 때 기본 컨텍스트 메뉴가 뜬다.
+  ///   Contract of a control that offers its own command list. Implementing it, just assigning it to the
+  ///   <c>Control</c> of a <c>TControlToolBar</c> fills the buttons, and the default context menu appears when there
+  ///   is no <c>PopupMenu</c>.
   /// </summary>
   ICommandProvider = interface
     ['{C2D4B6A8-3E51-4F7C-9B20-6A8E1D5F7C93}']
-    /// <summary>목록을 채운다.</summary>
+    /// <summary>Fills the list.</summary>
     procedure ListCommands(AList: TControlCommands);
-    /// <summary>오른쪽 클릭에 이 목록의 메뉴를 띄우는가. 메뉴를 스스로 띄우는 컨트롤은 False.</summary>
+    /// <summary>Whether this list's menu is shown on right click. A control that shows its own menu is False.</summary>
     function ShowsDefaultMenu: Boolean;
   end;
 
-/// <summary>컨트롤의 명령 목록을 만든다. <see cref="ICommandProvider"/> 가 아니면 구현한 계약들에서 만든다.</summary>
-/// <param name="AControl">컨트롤. nil 이면 빈 목록.</param>
-/// <returns>목록. 부른 쪽이 해제한다.</returns>
+/// <summary>Makes the command list of a control. If it is not an <see cref="ICommandProvider"/>, it is made from
+/// the contracts it implements.</summary>
+/// <param name="AControl">Control. An empty list if nil.</param>
+/// <returns>List. The caller frees it.</returns>
 function CommandsOf(AControl: TControl): TControlCommands;
 
-/// <summary>컨트롤의 명령을 JSON 으로 설명한다. <see cref="TControlCommands.Describe"/> 참조.</summary>
+/// <summary>Describes the commands of a control as JSON. See <see cref="TControlCommands.Describe"/>.</summary>
 function DescribeControlCommands(AControl: TControl): string;
 
 /// <summary>
-///   컨트롤의 명령을 이름과 JSON 값으로 실행한다 — 스크립트·AI·원격 호출의 입구. 예: <c>ExecuteControlCommand(Grid1, 'Sort', '{"column":"금액"}')</c>.
+///   Runs a command of a control by name and JSON values: the entry for scripts, AI and remote calls. Example:
+///   <c>ExecuteControlCommand(Grid1, 'Sort', '{"column":"금액"}')</c>.
 /// </summary>
-/// <returns><see cref="TControlCommands.Execute"/> 참조.</returns>
+/// <returns>See <see cref="TControlCommands.Execute"/>.</returns>
 function ExecuteControlCommand(AControl: TControl; const AId: string; const AParams: string = ''): string; overload;
 
-/// <summary>값을 람다로 채워 실행하고, 결과도 람다로 받는다.</summary>
-/// <returns>실행했으면 True. 까닭은 <c>ADone</c> 의 <c>error</c>.</returns>
+/// <summary>Fills the values with a lambda, runs, and receives the result with a lambda too.</summary>
+/// <returns>True if it was run. The reason is in <c>error</c> of <c>ADone</c>.</returns>
 /// <example>
 ///   <code>
 ///   ExecuteControlCommand(Grid1, 'Sort',
-///     procedure(P: TJsonObject) begin P.S['column'] := '금액'; end);
+///     procedure(P: TJsonObject) begin P.S['column'] := 'Amount'; end);
 ///   </code>
 /// </example>
 function ExecuteControlCommand(AControl: TControl; const AId: string; const AFill: TCommandJson;
   const ADone: TCommandJson = nil): Boolean; overload;
 
-/// <summary>JSON 글로 실행하고 결과를 람다로 받는다.</summary>
-/// <returns>실행했으면 True.</returns>
+/// <summary>Runs with JSON text and receives the result with a lambda.</summary>
+/// <returns>True if it was run.</returns>
 function ExecuteControlCommand(AControl: TControl; const AId, AParams: string; const ADone: TCommandJson): Boolean; overload;
 
 /// <summary>
-///   컨트롤의 명령을 앱의 명령(<c>Vcl.Commands</c>)으로 연다. 앱이 <c>Vcl.CommandServer</c> 를 켜면 AI(MCP)와 다른 프로그램이
-///   <c>control.list</c>(연 컨트롤), <c>control.commands</c>(할 수 있는 명령과 받을 값), <c>control.run</c>(실행)으로 부른다.
+///   Opens a control's commands as app commands (<c>Vcl.Commands</c>). When the app turns on
+///   <c>Vcl.CommandServer</c>, AI (MCP) and other programs call them with <c>control.list</c> (opened controls),
+///   <c>control.commands</c> (commands that can be done and the values they receive) and <c>control.run</c> (run).
 /// </summary>
-/// <param name="AControl">열 컨트롤. 해제되면 저절로 닫힌다.</param>
-/// <param name="AName">부를 이름. 비우면 컨트롤의 <c>Name</c>.</param>
-/// <remarks>주의: 이렇게 연 컨트롤만 밖에서 보인다. 그리드의 내용도 읽을 수 있게 되므로 열어도 되는 것만 연다.</remarks>
-/// <exception cref="EArgumentException">이름이 없거나 다른 컨트롤이 이미 쓰는 이름일 때.</exception>
+/// <param name="AControl">Control to open. Closed by itself when freed.</param>
+/// <param name="AName">Name to call it by. If empty, the control's <c>Name</c>.</param>
+/// <remarks>Warning: only controls opened this way are visible from outside. A grid's contents become readable too,
+/// so open only what may be opened.</remarks>
+/// <exception cref="EArgumentException">When there is no name or another control already uses the name.</exception>
 procedure PublishControl(AControl: TControl; const AName: string = '');
 
-/// <summary><see cref="PublishControl"/> 로 연 컨트롤을 닫는다.</summary>
+/// <summary>Closes a control opened with <see cref="PublishControl"/>.</summary>
 procedure UnpublishControl(AControl: TControl);
 
-/// <summary>목록에서 메뉴에 나올 명령을 메뉴에 더한다. 목록은 그 항목보다 오래 살아야 한다.</summary>
+/// <summary>Adds the commands of the list that appear in menus to the menu. The list must outlive the items.
+/// </summary>
 procedure FillCommandMenu(AMenu: TPopupMenu; AList: TControlCommands);
 
 implementation

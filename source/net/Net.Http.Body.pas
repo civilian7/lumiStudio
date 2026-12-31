@@ -12,10 +12,10 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>다음 조각을 준다. 거짓이거나 빈 조각이면 끝이다.</summary>
+  /// <summary>Gives the next piece. False or an empty piece means the end.</summary>
   TPieceSource = reference to function(out APiece: TBytes): Boolean;
 
-  /// <summary>보낼 본문. 길이를 모르면 조각마다 chunk 로 싸서 준다.</summary>
+  /// <summary>The body to send. If the length is unknown, each piece is wrapped as a chunk.</summary>
   TRequestBody = class
   strict private
     const
@@ -36,21 +36,23 @@ type
     function NextOfSource: TBytes;
   public
     constructor Create(const ABytes: TBytes); overload;
-    /// <summary>스트림의 지금 자리부터. ASize 가 음수면 끝까지이고, 크기를 물을 수 없는 스트림이면 길이를 모르는
-    /// 본문이 된다. AOwned 면 함께 해제한다(만들다가 예외가 나도).</summary>
+    /// <summary>From the current position of the stream. If ASize is negative it goes to the end, and for a stream whose
+    /// size cannot be queried it becomes a body of unknown length. With AOwned it is freed together (even if an
+    /// exception is raised during creation).</summary>
     constructor Create(AStream: TStream; AOwned: Boolean; ASize: Int64 = -1); overload;
-    /// <summary>첫 조각을 여기서 받아 본다. 없으면 Size 가 0 이다.</summary>
+    /// <summary>Takes the first piece here. If there is none, Size is 0.</summary>
     constructor Create(const ASource: TPieceSource); overload;
     destructor Destroy; override;
-    /// <summary>다음 조각을 전선의 모양으로. 모두 준 뒤에는 거짓. 정한 길이보다 일찍 끝나면 예외.</summary>
+    /// <summary>The next piece in its wire form. False after everything has been given. Raises if it ends earlier than the
+/// stated length.</summary>
     function Next(out APiece: TBytes): Boolean;
-    /// <summary>처음부터 다시 줄 수 있게 한다. 못 하면 거짓.</summary>
+    /// <summary>Makes it possible to give it again from the start. False if it cannot.</summary>
     function Rewind: Boolean;
-    /// <summary>한 번 보낸 뒤 다시 보낼 수 있는가(아직 아무것도 주지 않았으면 늘 그렇다).</summary>
+    /// <summary>Whether it can be sent again after being sent once (always so if nothing has been given yet).</summary>
     function CanRewind: Boolean;
-    /// <summary>길이. 모르면 -1.</summary>
+    /// <summary>Length. -1 if unknown.</summary>
     property Size: Int64 read FSize;
-    /// <summary>준 본문 바이트(chunk 의 틀은 빼고).</summary>
+    /// <summary>Body bytes given (excluding the chunk framing).</summary>
     property Given: Int64 read FGiven;
   end;
 

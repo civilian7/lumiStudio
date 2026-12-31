@@ -1,29 +1,29 @@
 ﻿unit Vcl.Dock.Layout;
 
 {
-  SC 도킹 컴포넌트 — 순수 레이아웃 코어.
+  SC docking component — pure layout core.
 
-  도크 존 트리(중첩 분할)와 그 사각형 배분·히트테스트·구조 변경·직렬화를 담당한다.
-  **컨트롤·VCL 비의존**(System.* 만 사용) — 이 계층이 순수하게 유지되는 것이 설계의 핵심이다.
-  드래그드롭 좌표 판정처럼 틀리기 쉬운 계산을 UI 없이 단위테스트로 검증할 수 있게 한다
-  (문서 25 리스크 2 의 완화 수단).
+  Handles the dock zone tree (nested splits), its rectangle distribution, hit testing, structural changes and
+  serialization. No dependency on controls or VCL (uses only System.*) — keeping this layer pure is the heart of the
+  design. It lets error-prone computations such as drag-and-drop coordinate judgment be verified with unit tests
+  without UI (a mitigation for risk 2 of document 25).
 
-  [모델]
-  트리의 각 노드는 리프 또는 분할이다.
-    - 리프(Leaf): 패널 ID 목록 + 활성 인덱스. 목록이 2개 이상이면 그 존은 **탭 도킹**이다.
-    - 분할(Split): 방향(가로/세로) + 자식 목록. 각 자식은 분할 축 방향 크기(px/%/fr)를 갖는다.
-  루트는 리프일 수도 분할일 수도 있다. 빈 레이아웃의 루트는 패널 없는 리프다.
+  [Model]
+  Each node of the tree is a leaf or a split.
+    - Leaf: list of panel IDs + active index. If the list has 2 or more, the zone is tab-docked.
+    - Split: direction (horizontal/vertical) + child list. Each child has a size (px/%/fr) along the split axis.
+  The root may be a leaf or a split. The root of an empty layout is a leaf without panels.
 
-  [크기 배분]
-  분할 축을 따라 고정(px) → 비율(%) → 나머지 가중분배(fr) 순으로 나눈다(CSS grid 관례,
-  dashboard TDockLayout 의 배분 규칙을 축 일반화해 계승). 반올림 잔차는 **마지막 가시
-  자식이 흡수**해 1px 틈이 생기지 않게 한다.
+  [Size distribution]
+  Along the split axis, divided in order: fixed (px) → ratio (%) → weighted remainder (fr) (CSS grid convention,
+  inheriting the distribution rules of the dashboard TDockLayout with the axis generalized). The rounding residue is
+  absorbed by the last visible child so that no 1px gap appears.
 
-  [접기]
-  접힌 노드는 배분에서 크기 0 으로 취급되고, 펼칠 때 복원할 원래 크기를 보관한다.
-  접힘 상태의 스트립(자동 숨김 탭 띠) 표현은 상위 계층(Vcl.Dock.AutoHide) 몫이다.
+  [Collapse]
+  A collapsed node is treated as size 0 in distribution and keeps the original size to restore on expansion.
+  Showing the collapsed state as a strip (auto-hide tab band) belongs to the upper layer (Vcl.Dock.AutoHide).
 
-  설계: LumiReport/docs/design/25-sc-docking-component.md §2·§3
+  Design: LumiReport/docs/design/25-sc-docking-component.md §2·§3
 }
 
 interface
@@ -55,10 +55,10 @@ resourcestring
 type
   TDockNode = class;
 
-  /// <summary>노드 소멸 직전 통지 — 외부(매니저)가 노드 포인터로 만든 매핑을 정리하도록.</summary>
+  /// <summary>Notification just before a node is destroyed — so that outsiders (manager) clean up mappings made with node pointers.</summary>
   TDockNodeNotify = reference to procedure(ANode: TDockNode);
 
-  /// <summary>도크 트리의 노드. 리프는 패널 ID 와 활성 인덱스를, 분할 노드는 방향과 자식 노드를 담는다.</summary>
+  /// <summary>Node of the dock tree. A leaf holds panel IDs and the active index, a split node direction and child nodes.</summary>
   TDockNode = class
   private
     FActiveIndex: Integer;
@@ -67,7 +67,7 @@ type
     FOnDestroying: TDockNodeNotify;
     FOrientation: TDockOrientation;
     FPanels: TList<string>;
-    FParent: TDockNode;   // 약참조 — 소유는 부모의 FChildren 이 한다
+    FParent: TDockNode;   // Weak reference — owned by the parent's FChildren
     FRect: TRect;
     FSavedSize: TDockSize;
     FSize: TDockSize;
@@ -80,165 +80,165 @@ type
     constructor Create;
     destructor Destroy; override;
 
-    /// <summary>자식이 없으면 리프다(패널을 담는 존).</summary>
+    /// <summary>A leaf if it has no children (zone holding panels).</summary>
     function  IsLeaf: Boolean;
-    /// <summary>이 리프가 탭 존인지(패널 2개 이상).</summary>
+    /// <summary>Whether this leaf is a tab zone (2 or more panels).</summary>
     function  IsTabbed: Boolean;
 
-    /// <summary>패널을 이 리프에 추가하고 활성으로 만든다. 이미 있으면 활성만 바꾼다.</summary>
+    /// <summary>Adds a panel to this leaf and makes it active. If already there, only changes the active one.</summary>
     procedure AddPanel(const APanelId: string);
-    /// <summary>패널을 이 리프에서 제거한다. 없으면 아무 일도 하지 않는다.</summary>
+    /// <summary>Removes a panel from this leaf. Does nothing if absent.</summary>
     function  RemovePanel(const APanelId: string): Boolean;
-    /// <summary>패널의 인덱스(없으면 -1).</summary>
+    /// <summary>Index of the panel (-1 if absent).</summary>
     function  IndexOfPanel(const APanelId: string): Integer;
     /// <summary>
-    ///   같은 리프(탭 그룹) 안에서 패널의 <b>순서</b>를 바꾼다. 활성 패널은 그대로 유지된다.
+    ///   Changes the order of panels within the same leaf (tab group). The active panel stays.
     /// </summary>
-    /// <param name="APanelId">옮길 패널 ID.</param>
-    /// <param name="ANewIndex">새 위치(범위를 벗어나면 양끝으로 자른다).</param>
-    /// <returns>실제로 순서가 바뀌었으면 True.</returns>
+    /// <param name="APanelId">ID of the panel to move.</param>
+    /// <param name="ANewIndex">New position (clamped to the ends if out of range).</param>
+    /// <returns>True if the order actually changed.</returns>
     function  MovePanel(const APanelId: string; ANewIndex: Integer): Boolean;
-    /// <summary>현재 활성 패널 ID(없으면 빈 문자열).</summary>
+    /// <summary>Current active panel ID (empty string if none).</summary>
     function  ActivePanel: string;
 
-    /// <summary>자식을 끝에 추가하고 소유권을 가져간다.</summary>
+    /// <summary>Appends a child and takes ownership.</summary>
     procedure AddChild(ANode: TDockNode; const ASize: TDockSize);
-    /// <summary>자식을 지정 위치에 삽입하고 소유권을 가져간다.</summary>
+    /// <summary>Inserts a child at the given position and takes ownership.</summary>
     procedure InsertChild(AIndex: Integer; ANode: TDockNode; const ASize: TDockSize);
-    /// <summary>자식을 목록에서 떼어내고 소유권을 호출자에게 넘긴다(해제하지 않음).</summary>
+    /// <summary>Removes a child from the list and passes ownership to the caller (does not free).</summary>
     function  ExtractChild(ANode: TDockNode): TDockNode;
 
-    /// <summary>이 노드와 자손 중 해당 패널을 담은 리프를 찾는다(없으면 nil).</summary>
+    /// <summary>Finds the leaf holding the panel among this node and descendants (nil if none).</summary>
     function  FindLeafOf(const APanelId: string): TDockNode;
-    /// <summary>이 노드와 자손 리프를 순회 수집한다(접힌 노드 포함).</summary>
+    /// <summary>Collects this node's and descendants' leaves (including collapsed nodes).</summary>
     procedure CollectLeaves(AList: TList<TDockNode>);
 
-    /// <summary>패널 목록에서 활성 패널의 0부터 시작하는 인덱스(초기값 -1).</summary>
-    /// <remarks>주의: 대입 시 범위를 검사하지 않는다. 범위를 벗어나면 ActivePanel 은 빈 문자열을 반환한다.</remarks>
+    /// <summary>0-based index of the active panel in the panel list (initial value -1).</summary>
+    /// <remarks>Warning: the range is not checked on assignment. If out of range, ActivePanel returns an empty string.</remarks>
     property ActiveIndex: Integer read FActiveIndex write FActiveIndex;
-    /// <summary>이 노드가 직접 소유한 자식 노드 수(접힌 자식 포함).</summary>
+    /// <summary>Number of child nodes this node directly owns (including collapsed children).</summary>
     property ChildCount: Integer read GetChildCount;
-    /// <summary>이 노드가 소유한 자식 목록에서 0부터 시작하는 지정 위치의 노드.</summary>
+    /// <summary>Node at the given 0-based position of the child list this node owns.</summary>
     property Children[AIndex: Integer]: TDockNode read GetChild;
-    /// <summary>접힘 상태. 접으면 현재 크기를 보관하고 배분에서 0 으로 취급된다.</summary>
+    /// <summary>Collapsed state. Collapsing keeps the current size and treats it as 0 in distribution.</summary>
     property Collapsed: Boolean read FCollapsed write SetCollapsed;
-    /// <summary>분할 노드의 자식 배치 방향. 가로는 좌→우, 세로는 위→아래로 배치한다.</summary>
+    /// <summary>Child placement direction of a split node. Horizontal places left to right, vertical top to bottom.</summary>
     property Orientation: TDockOrientation read FOrientation write FOrientation;
-    /// <summary>이 노드에 직접 저장된 패널 ID 수.</summary>
+    /// <summary>Number of panel IDs stored directly in this node.</summary>
     property PanelCount: Integer read GetPanelCount;
-    /// <summary>이 노드의 패널 목록에서 0부터 시작하는 지정 위치의 패널 ID.</summary>
+    /// <summary>Panel ID at the given 0-based position of this node's panel list.</summary>
     property Panels[AIndex: Integer]: string read GetPanel;
-    /// <summary>이 노드가 소멸되기 직전 호출된다 — 외부가 노드 포인터로 만든 매핑(예: 노드→
-    ///   사이트)을 dangling 이 되기 전에 정리하도록. 노드 트리 재구성(RemovePanel/PruneNode)이
-    ///   노드를 해제할 때 발생한다.</summary>
+    /// <summary>Called just before this node is destroyed — so that outsiders clean up mappings made with node pointers
+    ///   (e.g. node→site) before they dangle. Happens when node tree restructuring (RemovePanel/PruneNode) frees a
+    ///   node.</summary>
     property OnDestroying: TDockNodeNotify read FOnDestroying write FOnDestroying;
-    /// <summary>이 노드를 소유한 부모 노드(부모가 없으면 nil).</summary>
+    /// <summary>Parent node owning this node (nil if none).</summary>
     property Parent: TDockNode read FParent;
-    /// <summary>Compute 가 채운 화면 사각형.</summary>
+    /// <summary>Screen rectangle filled by Compute.</summary>
     property Rect: TRect read FRect;
-    /// <summary>부모 분할 축 방향의 크기 지정.</summary>
+    /// <summary>Size specification along the parent's split axis.</summary>
     property Size: TDockSize read FSize write FSize;
   end;
 
   /// <summary>
-  ///   도크 레이아웃. 루트 노드를 소유하고 사각형 배분·히트테스트·구조 변경·JSON 직렬화를
-  ///   제공한다. 컨트롤을 전혀 모르므로 단위테스트에서 그대로 쓸 수 있다.
+  ///   Dock layout. Owns the root node and provides rectangle distribution, hit testing, structural changes and JSON
+  ///   serialization. It knows nothing of controls, so unit tests can use it as is.
   /// </summary>
   TDockLayout = class
   private
     FMinLeafSize: Integer;
     FRoot: TDockNode;
     procedure ComputeNode(ANode: TDockNode; const ARect: TRect);
-    /// <summary>분할 노드의 자식들에게 축 길이를 배분한다(px→%→fr, 잔차는 마지막 가시 자식).</summary>
+    /// <summary>Distributes the axis length to a split node's children (px→%→fr, residue to the last visible child).</summary>
     procedure DistributeChildren(ANode: TDockNode; const ARect: TRect);
     function  LeafAtNode(ANode: TDockNode; const APoint: TPoint): TDockNode;
-    /// <summary>노드를 대상 JSON 객체에 기록한다(배열이 자식 객체를 소유하는 System.Json 모델에 맞춰
-    ///   새 객체를 만들어 반환하지 않고 주어진 객체를 채운다).</summary>
+    /// <summary>Writes a node into the target JSON object (following the System.Json model where arrays own child objects,
+    ///   it fills the given object instead of creating and returning a new one).</summary>
     procedure WriteNode(ANode: TDockNode; ATarget: TJsonObject; APPI: Integer);
     function  ReadNode(ASource: TJsonObject; APPI: Integer): TDockNode;
     procedure ScaleNode(ANode: TDockNode; AMul, ADiv: Integer);
-    /// <summary>자식이 하나만 남은 분할을 그 자식으로 승격시켜 트리를 정리한다.</summary>
+    /// <summary>Tidies the tree by promoting a split with only one child left into that child.</summary>
     procedure PruneNode(ANode: TDockNode);
   public
     constructor Create;
     destructor Destroy; override;
 
-    /// <summary>레이아웃을 비우고 패널 없는 빈 리프 루트로 되돌린다.</summary>
+    /// <summary>Empties the layout and returns it to an empty leaf root without panels.</summary>
     procedure Clear;
 
-    /// <summary>클라이언트 사각형을 트리 전체에 배분해 각 노드의 Rect 를 채운다.</summary>
+    /// <summary>Distributes the client rectangle over the whole tree and fills each node's Rect.</summary>
     procedure Compute(const AClient: TRect);
 
-    /// <summary>좌표를 품은 리프를 찾는다(없으면 nil). Compute 후에 유효하다.</summary>
+    /// <summary>Finds the leaf containing the coordinates (nil if none). Valid after Compute.</summary>
     function  LeafAt(const APoint: TPoint): TDockNode;
-    /// <summary>드롭 대상 판정 — 좌표 아래 리프와 붙일 방향을 돌려준다.
-    ///   리프 가장자리 <see cref="EdgeFraction"/> 이내면 그 방향, 아니면 daCenter(탭 합류).</summary>
-    /// <returns>리프를 찾았으면 True.</returns>
+    /// <summary>Drop target judgment — returns the leaf under the coordinates and the direction to attach.
+    ///   Within <see cref="EdgeFraction"/> of the leaf edge it is that direction, otherwise daCenter (join as tab).</summary>
+    /// <returns>True if a leaf was found.</returns>
     function  DropTargetAt(const APoint: TPoint; out ALeaf: TDockNode;
       out AArea: TDockArea): Boolean;
 
-    /// <summary>패널을 담은 리프를 찾는다(없으면 nil).</summary>
+    /// <summary>Finds the leaf holding the panel (nil if none).</summary>
     function  FindLeafOf(const APanelId: string): TDockNode;
-    /// <summary>레이아웃에 담긴 모든 패널 ID 를 트리 순서대로 수집한다.</summary>
+    /// <summary>Collects all panel IDs in the layout in tree order.</summary>
     function  AllPanels: TArray<string>;
 
-    /// <summary>첫 패널을 빈 루트 리프에 넣는다(빈 레이아웃 초기화용).</summary>
+    /// <summary>Puts the first panel into the empty root leaf (for initializing an empty layout).</summary>
     procedure AddFirstPanel(const APanelId: string);
-    /// <summary>기준 리프에 패널을 도킹한다.
-    ///   AArea=daCenter 면 그 리프의 탭으로 합류하고, 그 외 방향이면 리프를 분할해 새 리프를 만든다.</summary>
-    /// <param name="ATarget">기준 리프. 이 레이아웃 소속이어야 한다.</param>
-    /// <param name="AArea">붙일 방향. daNone 은 daCenter 로 간주한다.</param>
-    /// <param name="APanelId">도킹할 패널 ID.</param>
-    /// <exception cref="EDockError">ATarget 이 nil 이거나 리프가 아닐 때.</exception>
+    /// <summary>Docks a panel on the reference leaf.
+    ///   With AArea=daCenter it joins that leaf as a tab; other directions split the leaf and make a new one.</summary>
+    /// <param name="ATarget">Reference leaf. Must belong to this layout.</param>
+    /// <param name="AArea">Direction to attach. daNone counts as daCenter.</param>
+    /// <param name="APanelId">ID of the panel to dock.</param>
+    /// <exception cref="EDockError">When ATarget is nil or not a leaf.</exception>
     procedure DockPanel(ATarget: TDockNode; AArea: TDockArea; const APanelId: string);
-    /// <summary>패널을 <b>도크 사이트 전체</b>의 한쪽 가장자리에 붙인다.</summary>
-    /// <param name="AArea">붙일 가장자리. daCenter/daNone 은 쓸 수 없다(나눌 방향이 없다).</param>
-    /// <param name="APanelId">도킹할 패널 ID.</param>
-    /// <exception cref="EDockError">AArea 가 가장자리가 아닐 때.</exception>
+    /// <summary>Attaches a panel to one edge of the whole dock site.</summary>
+    /// <param name="AArea">Edge to attach to. daCenter/daNone cannot be used (no direction to split).</param>
+    /// <param name="APanelId">ID of the panel to dock.</param>
+    /// <exception cref="EDockError">When AArea is not an edge.</exception>
     /// <remarks>
-    ///   주의: <c>DockPanel</c> 은 <b>리프</b>를 기준으로 나누므로 여러 패널이 쌓인 도크에서는
-    ///   커서가 얹힌 그 작은 존만 갈린다. 다이아몬드의 바깥 네 칸은 「사이트의 그 쪽」이라는
-    ///   뜻이므로 루트를 기준으로 삼아야 하는데, 루트는 분할일 수 있어 <c>DockPanel</c> 에
-    ///   그대로 넘기면 「도킹 기준은 리프여야 합니다」로 <b>기동 직후 죽는다</b>.
-    ///   주의: 루트의 분할 방향이 이미 같으면 <b>한 겹 더 감싸지 않고</b> 양끝에 끼운다 —
-    ///   감싸면 왼쪽에 두 번 붙일 때마다 중첩이 깊어져 크기 조절이 엉킨다.
+    ///   Warning: <c>DockPanel</c> splits relative to a leaf, so in a dock with several panels stacked only the small
+    ///   zone under the cursor is split. The four outer diamond cells mean "that side of the site", so the root must be
+    ///   the reference, but the root may be a split, and passing it to <c>DockPanel</c> as is dies right after startup
+    ///   with "the docking reference must be a leaf".
+    ///   Warning: if the root's split direction is already the same, it inserts at an end without wrapping one more
+    ///   layer — wrapping would deepen nesting each time you attach twice on the left and tangle resizing.
     /// </remarks>
     procedure DockPanelAtEdge(AArea: TDockArea; const APanelId: string);
-    /// <summary>패널을 레이아웃에서 제거하고 빈 존·홑자식 분할을 정리한다.</summary>
-    /// <returns>제거했으면 True.</returns>
+    /// <summary>Removes a panel from the layout and tidies empty zones and single-child splits.</summary>
+    /// <returns>True if removed.</returns>
     function  RemovePanel(const APanelId: string): Boolean;
 
-    /// <summary>레이아웃을 JSON 객체로 직렬화한다(호출자가 Free).</summary>
-    /// <param name="APPI">트리의 px 크기가 놓인 배율. px 는 96dpi 논리값으로 환산해 기록한다. 0 이하면 96.</param>
+    /// <summary>Serializes the layout into a JSON object (the caller frees it).</summary>
+    /// <param name="APPI">Scale the tree's px sizes are at. px are converted to 96 dpi logical values when written. 96 if 0 or less.</param>
     function  ToJson(APPI: Integer = 96): TJsonObject;
-    /// <summary>JSON 객체에서 레이아웃을 복원한다(기존 내용은 버린다).</summary>
-    /// <param name="APPI">복원할 배율. 기록된 96dpi 논리값 px 를 이 배율로 올린다. 0 이하면 96.</param>
-    /// <exception cref="EDockError">구조가 올바르지 않을 때.</exception>
+    /// <summary>Restores the layout from a JSON object (existing content is discarded).</summary>
+    /// <param name="APPI">Scale to restore at. The written 96 dpi logical px are raised to this scale. 96 if 0 or less.</param>
+    /// <exception cref="EDockError">When the structure is invalid.</exception>
     procedure FromJson(AJson: TJsonObject; APPI: Integer = 96);
-    /// <summary>JSON 문자열로 직렬화한다.</summary>
-    /// <param name="APPI">트리의 px 크기가 놓인 배율. 저장 값은 96dpi 논리값이다.</param>
+    /// <summary>Serializes into a JSON string.</summary>
+    /// <param name="APPI">Scale the tree's px sizes are at. Stored values are 96 dpi logical values.</param>
     function  SaveToString(APPI: Integer = 96): string;
-    /// <summary>JSON 문자열에서 복원한다.</summary>
-    /// <param name="APPI">복원할 배율. 저장된 논리값 px 를 이 배율로 올린다.</param>
-    /// <exception cref="EDockError">파싱 실패 또는 구조 오류.</exception>
+    /// <summary>Restores from a JSON string.</summary>
+    /// <param name="APPI">Scale to restore at. The stored logical px are raised to this scale.</param>
+    /// <exception cref="EDockError">Parse failure or structure error.</exception>
     procedure LoadFromString(const AText: string; APPI: Integer = 96);
 
-    /// <summary>모든 노드의 px 크기(접힌 노드의 복원용 크기 포함)에 AMul/ADiv 를 곱한다.
-    ///   %·fr 크기는 건드리지 않는다.</summary>
-    /// <param name="AMul">새 배율(분자).</param>
-    /// <param name="ADiv">이전 배율(분모).</param>
+    /// <summary>Multiplies the px sizes of all nodes (including the restore size of collapsed nodes) by AMul/ADiv.
+    ///   % and fr sizes are untouched.</summary>
+    /// <param name="AMul">New scale (numerator).</param>
+    /// <param name="ADiv">Previous scale (denominator).</param>
     procedure ScaleSizes(AMul, ADiv: Integer);
 
-    /// <summary>루트 노드(항상 존재).</summary>
+    /// <summary>Root node (always exists).</summary>
     property Root: TDockNode read FRoot;
-    /// <summary>존이 이보다 작아지지 않게 하는 최소 픽셀(기본 40).</summary>
+    /// <summary>Minimum pixels so that zones do not get smaller than this (default 40).</summary>
     property MinLeafSize: Integer read FMinLeafSize write FMinLeafSize;
   end;
 
 const
-  /// <summary>리프 가장자리에서 이 비율 이내면 분할 드롭으로 본다(0~0.5).</summary>
+  /// <summary>Within this ratio from a leaf edge it counts as a split drop (0~0.5).</summary>
   DOCK_EDGE_FRACTION = 0.25;
-  /// <summary>존 최소 크기 기본값(px).</summary>
+  /// <summary>Default minimum zone size (px).</summary>
   DOCK_MIN_LEAF_SIZE = 40;
 
 implementation

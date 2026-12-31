@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   MySQL SQL 방언 구현.
+///   MySQL SQL dialect implementation.
 /// </summary>
 unit Data.Sql.MySQL.Dialect;
 
@@ -13,42 +13,47 @@ uses
 
 type
   /// <summary>
-  ///   MySQL 방언. backtick 인용, LIMIT, AUTO_INCREMENT 등.
+  ///   MySQL dialect. backtick quoting, LIMIT, AUTO_INCREMENT etc.
   /// </summary>
   TMySQLDialect = class(TInterfacedObject, ISQLDialect)
   public
-    /// <summary>자동 증가 컬럼 선언에 붙이는 AUTO_INCREMENT 키워드를 반환한다.</summary>
+    /// <summary>Returns the AUTO_INCREMENT keyword appended to an auto-increment column declaration.</summary>
     function AutoIncrementSQL: string;
-    /// <summary>행 수 제한이 양수일 때만 SELECT 문 끝에 LIMIT 절을 붙인다.</summary>
+    /// <summary>Appends a LIMIT clause at the end of a SELECT statement only when the row limit is positive.</summary>
     function BuildSelectLimit(const ASQL: string; ALimit: Integer): string;
-    /// <summary>SELECT 문에 양수인 행 수 제한과 오프셋을 붙인다. 제한 없이 건너뛸 때는 MySQL의 최대 LIMIT 값을 사용한다.</summary>
+    /// <summary>Appends a positive row limit and offset to a SELECT statement. When skipping without a limit, uses
+/// MySQL's maximum LIMIT value.</summary>
     function BuildSelectPage(const ASQL: string; ALimit, AOffset: Integer): string;
-    /// <summary>현재 날짜와 시각을 구하는 NOW() 표현식을 반환한다.</summary>
+    /// <summary>Returns the NOW() expression that gets the current date and time.</summary>
     function CurrentTimestampSQL: string;
-    /// <summary>실행 계획을 조회할 SQL 문 앞에 붙이는 EXPLAIN 키워드를 반환한다.</summary>
+    /// <summary>Returns the EXPLAIN keyword prefixed to an SQL statement to query its execution plan.</summary>
     function ExplainPrefix: string;
-    /// <summary>DDL 디자이너에서 컬럼 정의에 사용할 MySQL 타입 후보 목록을 반환한다.</summary>
+    /// <summary>Returns the list of MySQL type candidates to use for column definitions in the DDL designer.</summary>
     function GetColumnTypes: TArray<string>;
-    /// <summary>SQL 방언 식별자로 mysql을 반환한다.</summary>
+    /// <summary>Returns mysql as the SQL dialect identifier.</summary>
     function GetDialectName: string;
-    /// <summary>시퀀스 생성 옵션을 제공하지 않아 nil을 반환한다.</summary>
+    /// <summary>Returns nil because no sequence creation options are provided.</summary>
     function GetSequenceOptions: TArray<TDDLOption>;
-    /// <summary>테이블 생성 시 존재 여부 검사, 스토리지 엔진, 문자 집합, 정렬 규칙을 지정할 옵션을 반환한다.</summary>
+    /// <summary>Returns options to specify, on table creation, the existence check, storage engine, character set and
+/// collation.</summary>
     function GetTableOptions: TArray<TDDLOption>;
-    /// <summary>트리거의 실행 시점, 대상 이벤트, 행 단위 실행을 지정할 옵션을 반환한다.</summary>
+    /// <summary>Returns options to specify a trigger's timing, target event and per-row execution.</summary>
     function GetTriggerOptions: TArray<TDDLOption>;
-    /// <summary>뷰 생성 시 기존 뷰를 대체할 OR REPLACE 옵션을 반환한다.</summary>
+    /// <summary>Returns the OR REPLACE option that replaces an existing view on view creation.</summary>
     function GetViewOptions: TArray<TDDLOption>;
-    /// <summary>현재 연결에서 생성된 AUTO_INCREMENT 값을 조회하는 SELECT LAST_INSERT_ID() 문을 반환한다.</summary>
+    /// <summary>Returns the SELECT LAST_INSERT_ID() statement that queries the AUTO_INCREMENT value generated on the
+/// current connection.</summary>
     function LastInsertIdSQL: string;
-    /// <summary>MySQL INSERT 문에 붙일 생성 키 회수 절이 없어 빈 문자열을 반환한다.</summary>
+    /// <summary>Returns an empty string because there is no generated key retrieval clause to append to a MySQL INSERT
+/// statement.</summary>
     function BuildInsertReturning(const ATable, AKeyCol: string): string;
-    /// <summary>매개변수 인덱스와 관계없이 위치 기반 바인딩에 쓰는 ?를 반환한다.</summary>
+    /// <summary>Returns ?, used for positional binding, regardless of the parameter index.</summary>
     function ParamPlaceholder(AIndex: Integer): string;
-    /// <summary>이름 안의 백틱을 두 번 쓰고 이름 전체를 백틱으로 감싼다.</summary>
+    /// <summary>Doubles backticks in the name and wraps the whole name in backticks.</summary>
     function QuoteIdentifier(const AName: string): string;
-    /// <summary>백슬래시와 작은따옴표를 백슬래시로 이스케이프한 뒤 값을 작은따옴표로 감싼다.</summary>
-    /// <remarks>주의: NO_BACKSLASH_ESCAPES 모드에서는 백슬래시가 이스케이프 문자로 해석되지 않아 값이 달라질 수 있다.</remarks>
+    /// <summary>Escapes backslashes and single quotes with a backslash and wraps the value in single quotes.</summary>
+    /// <remarks>Warning: in NO_BACKSLASH_ESCAPES mode the backslash is not interpreted as an escape character, so
+    /// the value may differ.</remarks>
     function QuoteLiteral(const AValue: string): string;
   end;
 

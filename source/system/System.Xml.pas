@@ -1,11 +1,11 @@
 ﻿/// <summary>
-///   XML 문서 객체 API.
+///   XML document object API.
 /// </summary>
 /// <remarks>
-///   엔진은 순수 델파이 <c>[[System.Xml.Dom]]</c> 이다(외부 DLL 없음).
-///   <c>TXMLDocument</c> — 문서 수명/파싱/직렬화 담당(소유자).
-///   <c>TXmlNode</c>     — 경량 레코드(소유권 없음). 탐색/속성/XPath.
-///   <c>Handle</c> 은 <c>[[System.Xml.Api]]</c> 의 핸들 함수에 그대로 넘길 수 있다.
+///   The engine is pure Delphi <c>[[System.Xml.Dom]]</c> (no external DLL).
+///   <c>TXMLDocument</c>: handles document lifetime, parsing and serialization (the owner).
+///   <c>TXmlNode</c>: a lightweight record (no ownership). Navigation, attributes, XPath.
+///   <c>Handle</c> can be passed as it is to the handle functions of <c>[[System.Xml.Api]]</c>.
 /// </remarks>
 unit System.Xml;
 
@@ -26,11 +26,12 @@ resourcestring
   SXmlSchemaUnavailable = 'XSD 스키마 검증을 지원하지 않습니다';
 
 type
-  /// <summary>XML 문서 생성, 로드, 파일 저장 및 노드 변경 실패를 알리는 예외.</summary>
+  /// <summary>Exception that reports failure to create, load or save an XML document to a file, or to change a
+/// node.</summary>
   EXmlError = class(Exception);
 
   /// <summary>
-  ///   노드 종류. <c>XML_NODE_*</c> 와 일대일.
+  ///   Node kind. One-to-one with <c>XML_NODE_*</c>.
   /// </summary>
   TXmlNodeKind = (
     xnkNull,
@@ -44,23 +45,24 @@ type
   );
 
   /// <summary>
-  ///   직렬화 포맷 옵션.
+  ///   Serialization format option.
   /// </summary>
   TXmlSaveOption = (
     xsoIndent,
     xsoRaw,
     xsoNoDecl
   );
-  /// <summary>들여쓰기, 줄바꿈 없는 출력, XML 선언 자동 생성 생략을 조합하는 직렬화 옵션 집합.</summary>
+  /// <summary>Set of serialization options combining indentation, output without line breaks, and omitting the
+/// automatic XML declaration.</summary>
   TXmlSaveOptions = set of TXmlSaveOption;
 
   /// <summary>
-  ///   인코딩.
+  ///   Encoding.
   /// </summary>
   TXmlEncoding = (xeAuto, xeUtf8, xeUtf16);
 
   /// <summary>
-  ///   경량 노드(opaque 핸들 래퍼). 소유권 없음 — 문서 free 시 무효화.
+  ///   Lightweight node (opaque handle wrapper). No ownership: invalidated when the document is freed.
   /// </summary>
   TXmlNode = record
   private
@@ -83,195 +85,216 @@ type
     procedure SetName(const AValue: string);
     procedure SetText(const AValue: string);
   public
-    /// <summary>기존 노드 핸들을 소유권 없이 감싼 레코드를 반환.</summary>
+    /// <summary>Returns a record wrapping an existing node handle without ownership.</summary>
     class function FromHandle(AHandle: HXmlNode): TXmlNode; static;
 
     /// <summary>
-    ///   유효한 노드인지(<c>IsValid</c> 의 짧은 별칭).
+    ///   Whether it is a valid node (a short alias of <c>IsValid</c>).
     /// </summary>
     function IsAssigned: Boolean; inline;
 
-    { 탐색 }
+    { navigation }
     /// <summary>
-    ///   이름으로 자식 엘리먼트 찾기.
+    ///   Finds a child element by name.
     /// </summary>
     function Child(const AName: string): TXmlNode;
 
-    { 속성 read }
-    /// <summary>지정한 이름의 속성에 비어 있지 않은 값이 있는지 확인.</summary>
-    /// <remarks>주의: 값이 빈 문자열인 속성이 있어도 False 를 반환한다.</remarks>
+    { attribute read }
+    /// <summary>Checks whether the attribute of the given name has a non-empty value.</summary>
+    /// <remarks>Warning: returns False even if an attribute exists whose value is an empty string.</remarks>
     function HasAttr(const AName: string): Boolean;
-    /// <summary>이름으로 속성 문자열을 읽고, 속성이 없으면 <c>ADefault</c> 를 반환.</summary>
-    /// <remarks>주의: 속성값이 빈 문자열이어도 <c>ADefault</c> 를 반환한다.</remarks>
+    /// <summary>Reads an attribute string by name, and returns <c>ADefault</c> if there is no attribute.</summary>
+    /// <remarks>Warning: returns <c>ADefault</c> even if the attribute value is an empty string.</remarks>
     function GetAttr(const AName: string; const ADefault: string = ''): string;
-    /// <summary>속성값을 Int64 로 읽고, 속성이 없거나 값이 비어 있으면 <c>ADefault</c> 를 반환.</summary>
-    /// <remarks>주의: 비어 있지 않은 값에서 정수를 읽을 수 없으면 0 을 반환한다.</remarks>
+    /// <summary>Reads an attribute value as Int64, and returns <c>ADefault</c> if there is no attribute or the value is
+/// empty.</summary>
+    /// <remarks>Warning: returns 0 if an integer cannot be read from a non-empty value.</remarks>
     function GetAttrInt(const AName: string; ADefault: Int64 = 0): Int64;
-    /// <summary>속성값을 Double 로 읽고, 속성이 없거나 값이 비어 있으면 <c>ADefault</c> 를 반환.</summary>
-    /// <remarks>주의: 비어 있지 않은 값에서 실수를 읽을 수 없으면 0 을 반환한다.</remarks>
+    /// <summary>Reads an attribute value as Double, and returns <c>ADefault</c> if there is no attribute or the value is
+/// empty.</summary>
+    /// <remarks>Warning: returns 0 if a number cannot be read from a non-empty value.</remarks>
     function GetAttrDouble(const AName: string; ADefault: Double = 0): Double;
-    /// <summary><c>AIndex</c> 번째 속성의 이름(0 기반, 문서 순서).</summary>
-    /// <param name="AIndex">0 ~ <see cref="AttrCount"/>-1.</param>
-    /// <returns>속성 이름. 범위를 벗어나면 빈 문자열.</returns>
-    /// <remarks>주의: 이름을 모르는 채 속성을 <b>훑어야 할 때</b> 쓴다(다른 XML DOM 을 이 위로
-    ///   옮길 때 필요). 위치로 바로 읽는다.</remarks>
+    /// <summary>Name of the <c>AIndex</c>-th attribute (0-based, document order).</summary>
+    /// <param name="AIndex">0 to <see cref="AttrCount"/>-1.</param>
+    /// <returns>Attribute name. An empty string if out of range.</returns>
+    /// <remarks>Warning: use it when you must go through attributes without knowing their names (needed when porting
+    ///   another XML DOM onto this). Reads directly by position.</remarks>
     function AttrNameAt(AIndex: Integer): string;
 
-    { 속성 write }
-    /// <summary>지정한 이름의 속성을 찾아 문자열 값을 설정합니다. 속성이 없으면 추가합니다.</summary>
+    { attribute write }
+    /// <summary>Finds the attribute of the given name and sets its string value. Adds the attribute if missing.</summary>
     procedure SetAttr(const AName, AValue: string);
-    /// <summary>지정한 이름의 속성에 Int64 값을 문자열로 저장합니다. 속성이 없으면 추가합니다.</summary>
+    /// <summary>Stores an Int64 value as a string in the attribute of the given name. Adds the attribute if
+/// missing.</summary>
     procedure SetAttrInt(const AName: string; AValue: Int64);
-    /// <summary>지정한 이름의 속성에 Double 값을 문자열로 저장합니다. 속성이 없으면 추가합니다.</summary>
+    /// <summary>Stores a Double value as a string in the attribute of the given name. Adds the attribute if
+/// missing.</summary>
     procedure SetAttrDouble(const AName: string; AValue: Double);
-    /// <summary>지정한 이름의 속성을 삭제합니다. 해당 속성이나 현재 노드가 없으면 그대로 둡니다.</summary>
+    /// <summary>Deletes the attribute of the given name. Leaves things as they are if there is no such attribute or no
+/// current node.</summary>
     procedure RemoveAttr(const AName: string);
 
-    { 트리 수정 }
-    /// <summary>자식 목록의 끝에 지정한 이름의 엘리먼트를 추가하고 반환합니다.</summary>
+    { tree modification }
+    /// <summary>Adds an element of the given name at the end of the child list and returns it.</summary>
     function AppendChild(const AName: string): TXmlNode;
-    /// <summary>자식 목록의 처음에 지정한 이름의 엘리먼트를 추가하고 반환합니다.</summary>
+    /// <summary>Adds an element of the given name at the start of the child list and returns it.</summary>
     function PrependChild(const AName: string): TXmlNode;
-    /// <summary>현재 노드의 자식 <c>ASibling</c> 바로 뒤에 새 엘리먼트를 삽입하고 반환합니다.</summary>
+    /// <summary>Inserts a new element right after <c>ASibling</c>, a child of the current node, and returns it.</summary>
     function InsertAfter(const AName: string; const ASibling: TXmlNode): TXmlNode;
-    /// <summary>현재 노드의 자식 <c>ASibling</c> 바로 앞에 새 엘리먼트를 삽입하고 반환합니다.</summary>
+    /// <summary>Inserts a new element right before <c>ASibling</c>, a child of the current node, and returns it.</summary>
     function InsertBefore(const AName: string; const ASibling: TXmlNode): TXmlNode;
-    /// <summary>지정한 직계 자식과 그 하위 트리를 삭제합니다. 두 핸들 중 하나가 nil 이면 그대로 둡니다.</summary>
+    /// <summary>Deletes the given direct child and its subtree. Leaves things as they are if either handle is
+/// nil.</summary>
     procedure RemoveChild(const AChild: TXmlNode);
 
-    { CDATA / 노드종류 생성 }
+    { CDATA / creation by node kind }
     /// <summary>
-    ///   CDATA 섹션 자식을 추가하고 본문을 설정합니다.
-    ///   본문에 종료자 <c>]]&gt;</c> 가 포함되면 호출측이 여러 CDATA 로 분할해야 합니다(라이브러리는 그대로 기록).
+    ///   Adds a CDATA section child and sets its content.
+    ///   If the content contains the terminator <c>]]&gt;</c>, the caller must split it into several CDATAs (the
+    ///   library writes it as it is).
     /// </summary>
-    /// <param name="AText">CDATA 본문</param>
-    /// <returns>생성된 CDATA 노드</returns>
-    /// <exception cref="EXmlError">현재 노드가 null 이거나 생성 실패 시</exception>
+    /// <param name="AText">CDATA content</param>
+    /// <returns>The created CDATA node</returns>
+    /// <exception cref="EXmlError">The current node is null or creation failed</exception>
     function AppendCData(const AText: string): TXmlNode;
 
     /// <summary>
-    ///   주석(comment) 자식을 추가하고 본문을 설정합니다.
+    ///   Adds a comment child and sets its content.
     /// </summary>
-    /// <param name="AText">주석 본문</param>
-    /// <returns>생성된 comment 노드</returns>
-    /// <exception cref="EXmlError">현재 노드가 null 이거나 생성 실패 시</exception>
+    /// <param name="AText">Comment content</param>
+    /// <returns>The created comment node</returns>
+    /// <exception cref="EXmlError">The current node is null or creation failed</exception>
     function AppendComment(const AText: string): TXmlNode;
 
     /// <summary>
-    ///   PCDATA(일반 텍스트) 자식을 추가하고 본문을 설정합니다.
+    ///   Adds a PCDATA (plain text) child and sets its content.
     /// </summary>
-    /// <param name="AText">텍스트 본문</param>
-    /// <returns>생성된 pcdata 노드</returns>
-    /// <exception cref="EXmlError">현재 노드가 null 이거나 생성 실패 시</exception>
+    /// <param name="AText">Text content</param>
+    /// <returns>The created pcdata node</returns>
+    /// <exception cref="EXmlError">The current node is null or creation failed</exception>
     function AppendPCData(const AText: string): TXmlNode;
 
     /// <summary>
-    ///   노드의 raw 값(cdata/pcdata/comment/pi 본문)을 설정합니다. element 의 <c>Text</c> 와 구분됩니다.
+    ///   Sets the raw value of a node (cdata/pcdata/comment/pi content). Distinct from an element's <c>Text</c>.
     /// </summary>
-    /// <param name="AValue">설정할 raw 값</param>
-    /// <exception cref="EXmlError">현재 노드가 null 이거나 설정 실패 시</exception>
+    /// <param name="AValue">Raw value to set</param>
+    /// <exception cref="EXmlError">The current node is null or setting failed</exception>
     procedure SetValue(const AValue: string);
 
     /// <summary>
-    ///   노드의 raw 값(cdata/pcdata/comment/pi 본문)을 반환합니다.
+    ///   Returns the raw value of a node (cdata/pcdata/comment/pi content).
     /// </summary>
     function GetValue: string;
 
-    { XPath (현재 노드를 컨텍스트로)
-      주의: 단순 경로만 받는 축소판이다 — 받는 문법은 System.Xml.Dom 의 XmlXPathSelect 를 본다.
-      받지 않는 식은 일치 없음과 같게(null 노드·빈 배열·빈 문자열·0·False) 돌아온다. }
-    /// <summary>현재 노드에서 XPath 로 찾은 첫 일치 항목을 노드로 반환합니다. 일치 항목이 없거나 평가에 실패하면 null 노드를 반환합니다.</summary>
-    /// <remarks>주의: 첫 일치 항목이 속성이면 null 노드를 반환합니다.</remarks>
+    { XPath (with the current node as the context)
+      Warning: a reduced version that accepts only simple paths: see XmlXPathSelect in System.Xml.Dom for the accepted
+      syntax. An unsupported expression returns the same as no match (null node, empty array, empty string, 0,
+      False). }
+    /// <summary>Returns the first match found by XPath from the current node as a node. Returns a null node if there is no
+/// match or evaluation fails.</summary>
+    /// <remarks>Warning: returns a null node if the first match is an attribute.</remarks>
     function XPathNode(const AExpr: string): TXmlNode;
-    /// <summary>현재 노드에서 XPath 로 찾은 결과를 노드 배열로 반환합니다. 일치 항목이 없거나 평가에 실패하면 빈 배열을 반환합니다.</summary>
-    /// <remarks>주의: XPath 결과에 포함된 속성은 배열에서 null 노드로 나타납니다.</remarks>
+    /// <summary>Returns the results found by XPath from the current node as a node array. Returns an empty array if there
+/// is no match or evaluation fails.</summary>
+    /// <remarks>Warning: attributes in the XPath result appear as null nodes in the array.</remarks>
     function XPathNodes(const AExpr: string): TArray<TXmlNode>;
-    /// <summary>현재 노드에서 XPath 식을 평가해 문자열로 반환합니다. 평가에 실패하면 빈 문자열을 반환합니다.</summary>
+    /// <summary>Evaluates an XPath expression from the current node and returns it as a string. Returns an empty string
+/// if evaluation fails.</summary>
     function XPathString(const AExpr: string): string;
-    /// <summary>현재 노드에서 XPath 식을 평가해 Double 값으로 반환합니다. 식의 평가에 실패하면 0 을 반환합니다.</summary>
+    /// <summary>Evaluates an XPath expression from the current node and returns it as a Double. Returns 0 if evaluating
+/// the expression fails.</summary>
     function XPathNumber(const AExpr: string): Double;
-    /// <summary>현재 노드에서 XPath 식을 평가해 Boolean 값으로 반환합니다. 평가에 실패하면 False 를 반환합니다.</summary>
+    /// <summary>Evaluates an XPath expression from the current node and returns it as a Boolean. Returns False if
+/// evaluation fails.</summary>
     function XPathBool(const AExpr: string): Boolean;
 
-    /// <summary>현재 노드에 직접 붙은 XML 속성 수.</summary>
+    /// <summary>Number of XML attributes attached directly to the current node.</summary>
     property AttrCount: Integer read GetAttrCount;
-    /// <summary>텍스트 등 모든 종류를 포함한 직계 자식 노드 수.</summary>
+    /// <summary>Number of direct child nodes of all kinds, including text.</summary>
     property ChildCount: Integer read GetChildCount;
-    /// <summary>자식 목록의 첫 노드. 자식이 없으면 null 노드.</summary>
+    /// <summary>First node of the child list. A null node if there are no children.</summary>
     property FirstChild: TXmlNode read GetFirstChild;
-    /// <summary>핸들 API(System.Xml.Api)에 넘길 노드 핸들. 소유권 없음.</summary>
+    /// <summary>Node handle to pass to the handle API (System.Xml.Api). No ownership.</summary>
     property Handle: HXmlNode read FHandle;
-    /// <summary>직계 자식 노드와 그 하위 트리를 문서 순서로 직렬화한 XML 문자열.</summary>
+    /// <summary>XML string of the direct child nodes and their subtrees serialized in document order.</summary>
     property InnerXml: string read GetInnerXml;
-    /// <summary>노드 핸들이 nil 이 아닌지 확인.</summary>
-    /// <remarks>주의: 삭제된 노드나 해제된 문서의 핸들도 True 를 반환할 수 있다.</remarks>
+    /// <summary>Checks that the node handle is not nil.</summary>
+    /// <remarks>Warning: the handle of a deleted node or a freed document may also return True.</remarks>
     property IsValid: Boolean read GetIsValid;
-    /// <summary>현재 노드의 XML 종류. 핸들이 nil 이면 <c>xnkNull</c>.</summary>
+    /// <summary>XML kind of the current node. <c>xnkNull</c> if the handle is nil.</summary>
     property Kind: TXmlNodeKind read GetKind;
-    /// <summary>자식 목록의 마지막 노드. 자식이 없으면 null 노드.</summary>
+    /// <summary>Last node of the child list. A null node if there are no children.</summary>
     property LastChild: TXmlNode read GetLastChild;
-    /// <summary>엘리먼트명 등 노드에 부여된 이름을 읽거나 변경. 이름이 없는 노드에서 읽으면 빈 문자열.</summary>
+    /// <summary>Reads or changes the name given to the node, such as the element name. Reading from a node without a
+/// name gives an empty string.</summary>
     property Name: string read GetName write SetName;
-    /// <summary>같은 부모 아래에서 바로 뒤에 있는 노드. 뒤에 노드가 없으면 null 노드.</summary>
+    /// <summary>The node right after this one under the same parent. A null node if there is none.</summary>
     property NextSibling: TXmlNode read GetNextSibling;
-    /// <summary>현재 노드를 직접 포함하는 부모 노드. 부모가 없으면 null 노드.</summary>
+    /// <summary>The parent node that directly contains the current node. A null node if there is no parent.</summary>
     property Parent: TXmlNode read GetParent;
-    /// <summary>같은 부모 아래에서 바로 앞에 있는 노드. 앞에 노드가 없으면 null 노드.</summary>
+    /// <summary>The node right before this one under the same parent. A null node if there is none.</summary>
     property PrevSibling: TXmlNode read GetPrevSibling;
-    /// <summary>PCDATA 또는 CDATA 노드 자체의 텍스트나 첫 직계 텍스트 자식의 값을 읽거나 변경.</summary>
-    /// <remarks>엘리먼트에 텍스트 자식이 없을 때 값을 쓰면 PCDATA 자식을 추가한다.</remarks>
+    /// <summary>Reads or changes the text of the PCDATA or CDATA node itself, or the value of the first direct text
+/// child.</summary>
+    /// <remarks>Writing a value to an element with no text child adds a PCDATA child.</remarks>
     property Text: string read GetText write SetText;
   end;
 
   /// <summary>
-  ///   XML 문서 인터페이스. 참조 카운트로 수명 관리.
+  ///   XML document interface. Lifetime managed by reference counting.
   /// </summary>
   IXMLDocument = interface
     ['{8A1F0F2C-3F6E-4E2C-9A1B-7B0F4C1A2D11}']
-    /// <summary>최상위 노드들을 담는 문서 노드를 반환.</summary>
+    /// <summary>Returns the document node that holds the top-level nodes.</summary>
     function  GetDocumentNode: TXmlNode;
-    /// <summary>핸들 API(System.Xml.Api)에 넘길 문서 핸들을 반환. 소유권은 문서에 있음.</summary>
+    /// <summary>Returns the document handle to pass to the handle API (System.Xml.Api). The document owns it.</summary>
     function  GetHandle: HXmlDoc;
-    /// <summary>마지막 읽기 오류 메시지를 반환. 기록된 메시지가 없으면 빈 문자열.</summary>
+    /// <summary>Returns the last read error message. An empty string if no message is recorded.</summary>
     function  GetLastError: string;
-    /// <summary>문서 노드 아래 첫 엘리먼트를 반환. 엘리먼트가 없으면 null 노드.</summary>
+    /// <summary>Returns the first element under the document node. A null node if there is no element.</summary>
     function  GetRoot: TXmlNode;
 
-    /// <summary>기존 문서를 해제하고 빈 문서를 생성. 기존 문서의 노드 핸들도 무효화.</summary>
+    /// <summary>Frees the existing document and creates an empty one. Node handles of the existing document become
+/// invalid too.</summary>
     procedure Clear;
-    /// <summary>바이트 배열에서 XML 로드. BOM 이 없으면 UTF-8 로 읽고, 배열이 비어 있으면 문서를 초기화.</summary>
+    /// <summary>Loads XML from a byte array. Without a BOM it is read as UTF-8, and if the array is empty the document
+/// is reset.</summary>
     procedure LoadFromBytes(const ABytes: TBytes);
-    /// <summary>지정한 파일에서 XML 로드. 파일 읽기나 파싱 실패 시 <c>EXmlError</c>.</summary>
+    /// <summary>Loads XML from the given file. <c>EXmlError</c> if reading or parsing the file fails.</summary>
     procedure LoadFromFile(const AFileName: string);
-    /// <summary>스트림의 현재 위치부터 끝까지 XML 로드. 남은 데이터가 없으면 문서를 초기화.</summary>
+    /// <summary>Loads XML from the current position of the stream to the end. If no data remains, the document is
+/// reset.</summary>
     procedure LoadFromStream(AStream: TStream);
-    /// <summary>문자열을 파싱해 문서에 로드. 파싱 실패 시 <c>EXmlError</c>.</summary>
+    /// <summary>Parses a string and loads it into the document. <c>EXmlError</c> if parsing fails.</summary>
     procedure LoadFromString(const AXml: string);
-    /// <summary>XML 을 BOM 이 포함된 바이트 배열로 직렬화. <c>xeAuto</c> 는 UTF-8 로 취급.</summary>
+    /// <summary>Serializes XML into a byte array including a BOM. <c>xeAuto</c> is treated as UTF-8.</summary>
     function  SaveToBytes(AEncoding: TXmlEncoding = xeUtf8; AOptions: TXmlSaveOptions = [xsoIndent]): TBytes;
-    /// <summary>지정한 인코딩과 서식으로 XML 파일 저장. 실패 시 <c>EXmlError</c>.</summary>
+    /// <summary>Saves an XML file in the given encoding and format. <c>EXmlError</c> on failure.</summary>
     procedure SaveToFile(const AFileName: string; AEncoding: TXmlEncoding = xeUtf8; AOptions: TXmlSaveOptions = [xsoIndent]);
-    /// <summary>스트림의 현재 위치에 BOM 을 포함한 XML 바이트를 기록. <c>xeAuto</c> 는 UTF-8 로 취급.</summary>
+    /// <summary>Writes XML bytes including a BOM at the current position of the stream. <c>xeAuto</c> is treated as
+/// UTF-8.</summary>
     procedure SaveToStream(AStream: TStream; AEncoding: TXmlEncoding = xeUtf8; AOptions: TXmlSaveOptions = [xsoIndent]);
-    /// <summary>지정한 서식으로 문서를 UTF-16 문자열로 직렬화.</summary>
+    /// <summary>Serializes the document into a UTF-16 string in the given format.</summary>
     function  SaveToString(AOptions: TXmlSaveOptions = [xsoIndent]): string;
-    /// <summary>XSD 검증 자리. 주의: 검증기를 싣지 않아 늘 False 이고 <c>LastError</c> 에 사유를 남긴다.</summary>
+    /// <summary>Place for XSD validation. Warning: no validator is included, so it is always False and leaves the reason
+/// in <c>LastError</c>.</summary>
     function  ValidateSchema(const AXsdPath: string): Boolean;
-    /// <summary>XSD 검증 자리. 주의: 검증기를 싣지 않아 늘 False 이고 <c>LastError</c> 에 사유를 남긴다.</summary>
+    /// <summary>Place for XSD validation. Warning: no validator is included, so it is always False and leaves the reason
+/// in <c>LastError</c>.</summary>
     function  ValidateSchemaText(const AXsdText: string): Boolean;
 
-    /// <summary>최상위 노드들을 담는 문서 노드.</summary>
+    /// <summary>The document node that holds the top-level nodes.</summary>
     property DocumentNode: TXmlNode read GetDocumentNode;
-    /// <summary>핸들 API(System.Xml.Api)에 넘길 문서 핸들. 소유권은 문서에 있음.</summary>
+    /// <summary>The document handle to pass to the handle API (System.Xml.Api). The document owns it.</summary>
     property Handle: HXmlDoc read GetHandle;
-    /// <summary>마지막 읽기 오류 메시지. 기록된 메시지가 없으면 빈 문자열.</summary>
+    /// <summary>Last read error message. An empty string if no message is recorded.</summary>
     property LastError: string read GetLastError;
-    /// <summary>문서 노드 아래 첫 엘리먼트. 엘리먼트가 없으면 null 노드.</summary>
+    /// <summary>The first element under the document node. A null node if there is no element.</summary>
     property Root: TXmlNode read GetRoot;
   end;
 
   /// <summary>
-  ///   XML 문서. DOM 트리 소유자. <c>IXMLDocument</c> 구현.
+  ///   XML document. Owner of the DOM tree. Implements <c>IXMLDocument</c>.
   /// </summary>
   TXMLDocument = class(TInterfacedObject, IXMLDocument)
   strict private
@@ -286,66 +309,69 @@ type
     destructor Destroy; override;
 
     /// <summary>
-    ///   새 문서 인스턴스를 인터페이스로 반환(DI 친화).
+    ///   Returns a new document instance as an interface (DI friendly).
     /// </summary>
     class function New: IXMLDocument; static;
 
     /// <summary>
-    ///   모든 내용을 비우고 새 문서로 초기화.
+    ///   Empties all content and resets to a new document.
     /// </summary>
     procedure Clear;
     /// <summary>
-    ///   바이트 배열에서 XML 로드. BOM 자동 감지, 없으면 UTF-8.
+    ///   Loads XML from a byte array. The BOM is detected automatically; UTF-8 without one.
     /// </summary>
     procedure LoadFromBytes(const ABytes: TBytes);
     /// <summary>
-    ///   파일에서 XML 로드. 실패 시 <c>EXmlError</c>.
+    ///   Loads XML from a file. <c>EXmlError</c> on failure.
     /// </summary>
     procedure LoadFromFile(const AFileName: string);
     /// <summary>
-    ///   스트림에서 XML 로드(현재 위치 ~ 끝). BOM 자동 감지(UTF-8/16 LE/BE), 없으면 UTF-8.
+    ///   Loads XML from a stream (current position to the end). The BOM is detected automatically
+    ///   (UTF-8/16 LE/BE); UTF-8 without one.
     /// </summary>
     procedure LoadFromStream(AStream: TStream);
     /// <summary>
-    ///   문자열에서 XML 파싱. 실패 시 <c>EXmlError</c>(메시지 = <c>LastError</c>).
+    ///   Parses XML from a string. <c>EXmlError</c> on failure (message = <c>LastError</c>).
     /// </summary>
     procedure LoadFromString(const AXml: string);
     /// <summary>
-    ///   바이트 배열로 직렬화(BOM 포함).
+    ///   Serializes into a byte array (with BOM).
     /// </summary>
     function SaveToBytes(AEncoding: TXmlEncoding = xeUtf8; AOptions: TXmlSaveOptions = [xsoIndent]): TBytes;
     /// <summary>
-    ///   파일로 저장. 실패 시 <c>EXmlError</c>.
+    ///   Saves to a file. <c>EXmlError</c> on failure.
     /// </summary>
     procedure SaveToFile(const AFileName: string; AEncoding: TXmlEncoding = xeUtf8; AOptions: TXmlSaveOptions = [xsoIndent]);
     /// <summary>
-    ///   스트림으로 직렬화. <c>AEncoding=xeUtf8/Utf16</c>(BOM 포함), <c>xeAuto</c>는 UTF-8 로 취급.
+    ///   Serializes to a stream. <c>AEncoding=xeUtf8/Utf16</c> (with BOM); <c>xeAuto</c> is treated as UTF-8.
     /// </summary>
     procedure SaveToStream(AStream: TStream; AEncoding: TXmlEncoding = xeUtf8; AOptions: TXmlSaveOptions = [xsoIndent]);
     /// <summary>
-    ///   문자열로 직렬화(인메모리 UTF-16).
+    ///   Serializes into a string (in-memory UTF-16).
     /// </summary>
     function SaveToString(AOptions: TXmlSaveOptions = [xsoIndent]): string;
 
-    /// <summary>XSD 검증 자리. 주의: 검증기를 싣지 않아 늘 False 이고 <c>LastError</c> 에 사유를 남긴다.</summary>
-    /// <param name="AXsdPath">XSD 스키마 파일 경로</param>
+    /// <summary>Place for XSD validation. Warning: no validator is included, so it is always False and leaves the reason
+/// in <c>LastError</c>.</summary>
+    /// <param name="AXsdPath">Path of the XSD schema file</param>
     function ValidateSchema(const AXsdPath: string): Boolean;
-    /// <summary>XSD 검증 자리. 주의: 검증기를 싣지 않아 늘 False 이고 <c>LastError</c> 에 사유를 남긴다.</summary>
-    /// <param name="AXsdText">XSD 스키마 텍스트</param>
+    /// <summary>Place for XSD validation. Warning: no validator is included, so it is always False and leaves the reason
+/// in <c>LastError</c>.</summary>
+    /// <param name="AXsdText">XSD schema text</param>
     function ValidateSchemaText(const AXsdText: string): Boolean;
 
     /// <summary>
-    ///   XML 엔진 버전 ('M.m.p').
+    ///   XML engine version ('M.m.p').
     /// </summary>
     class function Version: string; static;
 
-    /// <summary>최상위 노드들을 담는 문서 노드.</summary>
+    /// <summary>The document node that holds the top-level nodes.</summary>
     property DocumentNode: TXmlNode read GetDocumentNode;
-    /// <summary>핸들 API(System.Xml.Api)에 넘길 문서 핸들. 소유권은 문서에 있음.</summary>
+    /// <summary>The document handle to pass to the handle API (System.Xml.Api). The document owns it.</summary>
     property Handle: HXmlDoc read GetHandle;
-    /// <summary>마지막 읽기 오류 메시지. 기록된 메시지가 없으면 빈 문자열.</summary>
+    /// <summary>Last read error message. An empty string if no message is recorded.</summary>
     property LastError: string read GetLastError;
-    /// <summary>문서 노드 아래 첫 엘리먼트. 엘리먼트가 없으면 null 노드.</summary>
+    /// <summary>The first element under the document node. A null node if there is no element.</summary>
     property Root: TXmlNode read GetRoot;
   end;
 

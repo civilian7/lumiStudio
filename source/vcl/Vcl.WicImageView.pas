@@ -1,12 +1,13 @@
 ﻿/// <summary>
-///   WIC 로 디코딩해 D2D 로 그리는 가벼운 이미지 표시 컨트롤.
+///   Light image display control that decodes with WIC and draws with D2D.
 /// </summary>
 /// <remarks>
-///   주의: <c>TImageBox</c>(Vcl.ImageBox) 대신 쓴다 — 그쪽은 <c>lumiimage.dll</c>(8.8MB, 코덱 십여 개 정적 포함)로
-///   디코딩하는데, BLOB 미리보기·로고처럼 <b>한 장을 보여 주기만</b> 하는 자리에는 과하다. Windows 기본 WIC 가
-///   PNG·JPEG·GIF·BMP·TIFF·ICO 를, 이미지 확장이 깔려 있으면 WebP·HEIF 까지 디코딩한다.
-///   그리드 셀의 BLOB 미리보기도 같은 WIC 경로다. 그리드 BLOB 보기 창(Vcl.GridBlobViewer)도 이것을 쓴다 —
-///   그래서 그리드를 쓰는 앱이 lumiimage.dll 을 안고 가지 않는다.
+///   Warning: use it instead of <c>TImageBox</c> (Vcl.ImageBox) — that one decodes with <c>lumiimage.dll</c>
+///   (8.8MB, a dozen or so codecs linked statically), which is too much for places that only show one image, such
+///   as BLOB previews and logos. The Windows built-in WIC decodes PNG, JPEG, GIF, BMP, TIFF and ICO, and WebP and
+///   HEIF too if the image extensions are installed.
+///   The BLOB preview of grid cells uses the same WIC path. The grid BLOB viewer window (Vcl.GridBlobViewer) uses
+///   it too — so apps that use a grid do not carry lumiimage.dll.
 /// </remarks>
 unit Vcl.WicImageView;
 
@@ -22,14 +23,14 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>이미지 한 장을 영역 안에 비율을 지켜 가운데 맞춰 그리는 컨트롤.</summary>
+  /// <summary>Control that draws one image centered in its area keeping the ratio.</summary>
   TWicImageView = class(TCustomControl)
   private
     FAllowUpscale: Boolean;
     FBitmap: ID2D1Bitmap;
     FData: TBytes;
     FDeviceGeneration: Cardinal;
-    { FDeviceGeneration 의 타깃에서 비트맵을 만들지 못했다 — 같은 타깃에서는 다시 디코딩하지 않는다. }
+    { Could not make a bitmap on the target of FDeviceGeneration — not decoded again on the same target. }
     FBuildFailed: Boolean;
     FImageHeight: Integer;
     FImageWidth: Integer;
@@ -40,24 +41,24 @@ type
     constructor Create(AOwner: TComponent); override;
 
     /// <summary>
-    ///   이미지 파일 바이트를 읽어 표시합니다. 디코딩할 수 있는지는 이 자리에서 WIC 로 확인합니다.
+    ///   Reads and shows the bytes of an image file. Whether it can be decoded is checked here with WIC.
     /// </summary>
-    /// <param name="AData">PNG·JPEG 등 이미지 파일 바이트. 비어 있으면 표시를 지웁니다.</param>
-    /// <returns>WIC 가 읽을 수 있는 이미지면 True. False 면 아무것도 그리지 않습니다.</returns>
+    /// <param name="AData">Bytes of an image file such as PNG or JPEG. If empty, the display is cleared.</param>
+    /// <returns>True if it is an image WIC can read. If False nothing is drawn.</returns>
     function  LoadFromBytes(const AData: TBytes): Boolean;
-    /// <summary>스트림의 처음부터 끝까지를 이미지 파일로 읽어 표시합니다.</summary>
-    /// <param name="AStream">이미지 파일 스트림. 위치를 처음으로 되감아 읽습니다.</param>
-    /// <returns>WIC 가 읽을 수 있는 이미지면 True.</returns>
+    /// <summary>Reads from the start to the end of the stream as an image file and shows it.</summary>
+    /// <param name="AStream">Image file stream. Rewound to the start and read.</param>
+    /// <returns>True if it is an image WIC can read.</returns>
     function  LoadFromStream(AStream: TStream): Boolean;
 
     /// <summary>
-    ///   영역이 이미지보다 클 때 원본보다 키워 그릴지. 기본 False — BLOB 미리보기에서 작은 이미지가
-    ///   뭉개지지 않게 원래 크기로 둡니다.
+    ///   Whether to draw larger than the original when the area is larger than the image. Default False — so that a
+    ///   small image in a BLOB preview is not smeared, it stays at its original size.
     /// </summary>
     property AllowUpscale: Boolean read FAllowUpscale write SetAllowUpscale;
-    /// <summary>원본 이미지 높이(px). 읽지 못했으면 0.</summary>
+    /// <summary>Original image height (px). 0 if it could not be read.</summary>
     property ImageHeight: Integer read FImageHeight;
-    /// <summary>원본 이미지 폭(px). 읽지 못했으면 0.</summary>
+    /// <summary>Original image width (px). 0 if it could not be read.</summary>
     property ImageWidth: Integer read FImageWidth;
 
   public

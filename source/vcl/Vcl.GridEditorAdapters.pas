@@ -1,29 +1,30 @@
 ﻿/// <summary>
-///   기존 SC 편집 컨트롤을 <b>그리드 셀 편집기</b>로 쓰게 해 주는 어댑터 모음.
+///   Collection of adapters that let existing platform edit controls be used as grid cell editors.
 /// </summary>
 /// <remarks>
-///   주의: <b>이 유닛을 <c>uses</c> 에 넣기만 하면</b> 아래 이름들이 <see cref="TGridEditors"/> 에
-///   등록된다(등록은 <c>initialization</c> 에서 일어난다). 그 뒤 컬럼에
-///   <c>Columns[N].EditorName := 'color'</c> 처럼 이름만 적으면 된다.
+///   Warning: just putting this unit in <c>uses</c> registers the names below in <see cref="TGridEditors"/>
+///   (registration happens in <c>initialization</c>). After that, writing only the name in a column, as in
+///   <c>Columns[N].EditorName := 'color'</c>, is enough.
 ///
-///   <para><b>등록되는 이름</b></para>
+///   <para>Registered names</para>
 ///   <list>
-///     <item><c>color</c> — <c>TColorButton</c>. 셀 값은 <c>ColorToString</c> 형식
-///       (<c>clRed</c> 또는 <c>$00RRGGBB</c>)</item>
-///     <item><c>font</c> — <c>TFontComboBox</c>. 셀 값은 글꼴 이름</item>
-///     <item><c>fontsize</c> — <c>TFontSizeComboBox</c>. 셀 값은 크기(숫자)</item>
-///     <item><c>number</c> — <c>TNumberEdit</c>. 셀 값은 로캘과 무관한 숫자 글자(<c>1234.5</c>)</item>
+///     <item><c>color</c> - <c>TColorButton</c>. The cell value is in <c>ColorToString</c> format
+///       (<c>clRed</c> or <c>$00RRGGBB</c>)</item>
+///     <item><c>font</c> - <c>TFontComboBox</c>. The cell value is the font name</item>
+///     <item><c>fontsize</c> - <c>TFontSizeComboBox</c>. The cell value is the size (number)</item>
+///     <item><c>number</c> - <c>TNumberEdit</c>. The cell value is locale independent number text
+///       (<c>1234.5</c>)</item>
 ///   </list>
 ///
-///   <para>주의: <b>새 편집기를 직접 만들려면</b> <see cref="IGridInplaceEditor"/> 를 구현한
-///   컨트롤을 만들고 <c>TGridEditors.Register</c> 로 얹으면 된다. 이 유닛의 어댑터들이
-///   그 본보기다 — 하나가 40줄 안팎이다. 편집 종료(Enter·Esc·포커스 이탈)를 그리드에 알리려면
-///   <see cref="IGridEditorHostAware"/> 도 함께 구현한다(안 하면 다른 셀을 눌렀을 때만 닫힌다).</para>
+///   <para>Warning: to make a new editor yourself, make a control implementing <see cref="IGridInplaceEditor"/> and
+///   add it with <c>TGridEditors.Register</c>. The adapters of this unit are the models - each is around 40 lines.
+///   To tell the grid about ending the edit (Enter, Esc, focus leaving), also implement
+///   <see cref="IGridEditorHostAware"/> (without it, it closes only when another cell is pressed).</para>
 ///
-///   <para>주의: 여기에 <b>없는</b> 것: 파일·폴더 선택(모달 대화상자를 띄우는 동안 편집 상태를
-///   유지하는 처리가 따로 필요하다)과 별점·태그(각각 <c>FBControls.Widgets</c> 패키지에 있어
-///   이 유닛이 있는 <c>FBControls.Grid</c> 에서 참조할 수 없다). 필요하면 앱 쪽에서 같은
-///   방식으로 등록한다.</para>
+///   <para>Warning: not here: file and folder selection (keeping the edit state while showing a modal dialog needs
+///   separate handling) and star rating and tags (each is in the <c>FBControls.Widgets</c> package and cannot be
+///   referenced from <c>FBControls.Grid</c> where this unit is). If needed, register them on the app side the same
+///   way.</para>
 /// </remarks>
 unit Vcl.GridEditorAdapters;
 
@@ -44,15 +45,15 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>색상 셀 편집기 — 셀을 편집하면 색 팔레트가 뜬다.</summary>
-  /// <remarks>셀 값은 <c>ColorToString</c> 형식이다. 읽을 수 없는 값이면 검정으로 시작한다.</remarks>
+  /// <summary>Color cell editor - editing the cell shows a color palette.</summary>
+  /// <remarks>The cell value is in <c>ColorToString</c> format. An unreadable value starts as black.</remarks>
   TGridColorInplaceEdit = class(TColorButton, IGridInplaceEditor, IGridEditorHostAware)
   private
     FHost: IGridEditorHost;
-    /// <summary>팔레트 팝업이 떠 있는 동안 True. <see cref="DoClick"/> 이 세운다.</summary>
-    /// <remarks>주의: <c>ShowPalette</c> 는 자체 추적 루프를 돌며 <b>반환하지 않는다</b> —
-    ///   그동안 포커스가 팝업으로 넘어가므로, 이 플래그가 없으면 그리드가 편집을 닫아
-    ///   <b>색을 고를 새도 없이 사라진다.</b></remarks>
+    /// <summary>True while the palette popup is up. <see cref="DoClick"/> sets it.</summary>
+    /// <remarks>Warning: <c>ShowPalette</c> runs its own tracking loop and does not return meanwhile —
+    ///   focus moves to the popup during that time, so without this flag the grid closes the edit and
+    ///   the popup disappears before a color can be picked.</remarks>
     FInPalette: Boolean;
   protected
     procedure DoClick; override;
@@ -61,23 +62,23 @@ type
   public
     constructor Create(AOwner: TComponent); override;
 
-    /// <summary>편집 확정과 취소를 알릴 그리드 호스트를 저장한다.</summary>
+    /// <summary>Stores the grid host to notify of edit commit and cancel.</summary>
     procedure SetEditorHost(const AHost: IGridEditorHost);
 
-    /// <summary>셀 문자열을 색으로 읽어 셀 위치에 버튼을 표시하고 포커스를 준다. 읽을 수 없으면 검정으로 시작한다.</summary>
+    /// <summary>Reads the cell string as a color, shows a button at the cell and focuses it. Starts with black if it cannot be read.</summary>
     procedure Activate(const ACellRect: TRect; const AContext: TInplaceEditContext;
       const AText: string);
-    /// <summary>팔레트는 사용자가 버튼을 누를 때 열린다.</summary>
+    /// <summary>The palette opens when the user presses the button.</summary>
     procedure PostActivate;
-    /// <summary>현재 색을 <c>ColorToString</c> 형식으로 반환하며 <c>AAccepted</c> 는 항상 True로 설정한다.</summary>
+    /// <summary>Returns the current color in <c>ColorToString</c> form and always sets <c>AAccepted</c> to True.</summary>
     function  GetValue(out AAccepted: Boolean): string;
-    /// <summary>셀 위에 표시한 색상 버튼을 숨긴다.</summary>
+    /// <summary>Hides the color button shown over the cell.</summary>
     procedure Deactivate;
-    /// <summary>색 팔레트가 열린 동안 True를 반환해 그리드가 편집을 유지하게 한다.</summary>
+    /// <summary>Returns True while the color palette is open so the grid keeps the edit.</summary>
     function  IsModalActive: Boolean;
   end;
 
-  /// <summary>글꼴 이름 셀 편집기.</summary>
+  /// <summary>Font name cell editor.</summary>
   TGridFontInplaceEdit = class(TFontComboBox, IGridInplaceEditor, IGridEditorHostAware)
   private
     FHost: IGridEditorHost;
@@ -87,23 +88,23 @@ type
   public
     constructor Create(AOwner: TComponent); override;
 
-    /// <summary>편집 확정과 취소를 알릴 그리드 호스트를 저장한다.</summary>
+    /// <summary>Stores the grid host to notify of edit commit and cancel.</summary>
     procedure SetEditorHost(const AHost: IGridEditorHost);
 
-    /// <summary>셀 문자열을 글꼴 이름으로 설정하고 셀 위치에 콤보 상자를 표시해 포커스를 준다.</summary>
+    /// <summary>Sets the cell string as the font name, shows a combo box at the cell and focuses it.</summary>
     procedure Activate(const ACellRect: TRect; const AContext: TInplaceEditContext;
       const AText: string);
-    /// <summary>활성화 직후 글꼴 콤보 상자의 상태를 그대로 둔다.</summary>
+    /// <summary>Leaves the state of the font combo box as it is right after activation.</summary>
     procedure PostActivate;
-    /// <summary>콤보 상자에 입력된 글꼴 이름을 반환하며 <c>AAccepted</c> 는 항상 True로 설정한다.</summary>
+    /// <summary>Returns the font name entered in the combo box and always sets <c>AAccepted</c> to True.</summary>
     function  GetValue(out AAccepted: Boolean): string;
-    /// <summary>셀 위에 표시한 글꼴 콤보 상자를 숨긴다.</summary>
+    /// <summary>Hides the font combo box shown over the cell.</summary>
     procedure Deactivate;
-    /// <summary>글꼴 목록이 열린 동안 True를 반환해 그리드가 편집을 유지하게 한다.</summary>
+    /// <summary>Returns True while the font list is open so the grid keeps the edit.</summary>
     function  IsModalActive: Boolean;
   end;
 
-  /// <summary>글꼴 크기 셀 편집기.</summary>
+  /// <summary>Font size cell editor.</summary>
   TGridFontSizeInplaceEdit = class(TFontSizeComboBox, IGridInplaceEditor, IGridEditorHostAware)
   private
     FHost: IGridEditorHost;
@@ -113,28 +114,28 @@ type
   public
     constructor Create(AOwner: TComponent); override;
 
-    /// <summary>편집 확정과 취소를 알릴 그리드 호스트를 저장한다.</summary>
+    /// <summary>Stores the grid host to notify of edit commit and cancel.</summary>
     procedure SetEditorHost(const AHost: IGridEditorHost);
 
-    /// <summary>셀 문자열을 숫자로 읽어 글꼴 크기를 설정하고 셀 위치에 콤보 상자를 표시해 포커스를 준다. 읽을 수 없으면 10으로 시작한다.</summary>
+    /// <summary>Reads the cell string as a number to set the font size, shows a combo box at the cell and focuses it. Starts with 10 if it cannot be read.</summary>
     procedure Activate(const ACellRect: TRect; const AContext: TInplaceEditContext;
       const AText: string);
-    /// <summary>활성화 직후 글꼴 크기 콤보 상자의 상태를 그대로 둔다.</summary>
+    /// <summary>Leaves the state of the font size combo box as it is right after activation.</summary>
     procedure PostActivate;
-    /// <summary>글꼴 크기를 숫자 문자열로 반환하며 <c>AAccepted</c> 는 항상 True로 설정한다. 정수 크기에는 소수점을 붙이지 않는다.</summary>
+    /// <summary>Returns the font size as a number string and always sets <c>AAccepted</c> to True. Integer sizes get no decimal point.</summary>
     function  GetValue(out AAccepted: Boolean): string;
-    /// <summary>셀 위에 표시한 글꼴 크기 콤보 상자를 숨긴다.</summary>
+    /// <summary>Hides the font size combo box shown over the cell.</summary>
     procedure Deactivate;
-    /// <summary>글꼴 크기 목록이 열린 동안 True를 반환해 그리드가 편집을 유지하게 한다.</summary>
+    /// <summary>Returns True while the font size list is open so the grid keeps the edit.</summary>
     function  IsModalActive: Boolean;
   end;
 
-  /// <summary>숫자 셀 편집기 — 치는 동안 쉼표가 붙고, <c>=1200*3</c> 같은 식을 받고, F4 로 계산기를 연다.</summary>
+  /// <summary>Number cell editor: adds commas while you type, accepts expressions such as <c>=1200*3</c>, and opens a calculator with F4.</summary>
   /// <remarks>
-  ///   소수 자릿수와 쉼표는 컬럼의 <c>DisplayFormat</c> 을 따른다(<c>#,##0.00</c> 은 두 자리). 비어 있으면 자릿수를
-  ///   막지 않는다. 값은 <c>TDecimal</c> 로 다루므로 긴 수도 그대로다.
-  ///   <para>주의: 컬럼의 <c>MinValue</c>·<c>MaxValue</c> 는 보지 않는다 — 스핀 편집기의 것이다. 범위는 그리드의 <c>OnValidateEdit</c> 에서 본다.</para>
-  ///   <para>숫자로 읽을 수 없는 셀은 빈 칸으로 열리고, 손대지 않고 닫으면 셀은 그대로다.</para>
+  ///   Decimal places and commas follow the column's <c>DisplayFormat</c> (<c>#,##0.00</c> means two places). If it is
+  ///   empty, the number of places is not limited. The value is handled as <c>TDecimal</c>, so long numbers stay intact.
+  ///   <para>Warning: the column's <c>MinValue</c>/<c>MaxValue</c> are not looked at; they belong to the spin editor. Check the range in the grid's <c>OnValidateEdit</c>.</para>
+  ///   <para>A cell that cannot be read as a number opens as an empty box, and the cell stays as it is if you close without touching it.</para>
   /// </remarks>
   TGridNumberInplaceEdit = class(TNumberEdit, IGridInplaceEditor, IGridEditorHostAware)
   private
@@ -146,19 +147,19 @@ type
   public
     constructor Create(AOwner: TComponent); override;
 
-    /// <summary>편집 확정을 알릴 그리드 호스트를 저장한다.</summary>
+    /// <summary>Stores the grid host to notify of edit commit.</summary>
     procedure SetEditorHost(const AHost: IGridEditorHost);
 
-    /// <summary>셀의 숫자를 칸에 넣고 모두 선택한 채 셀 위치에 표시해 포커스를 준다.</summary>
+    /// <summary>Puts the cell's number into the box, selects all, shows it at the cell and focuses it.</summary>
     procedure Activate(const ACellRect: TRect; const AContext: TInplaceEditContext;
       const AText: string);
-    /// <summary>계산기는 F4 나 Alt+아래로 연다.</summary>
+    /// <summary>The calculator opens with F4 or Alt+Down.</summary>
     procedure PostActivate;
-    /// <summary>로캘과 무관한 숫자 글자를 반환한다. 빈 칸은 빈 글자다. 치던 식이 틀렸으면 <c>AAccepted</c> 가 False 다.</summary>
+    /// <summary>Returns locale-independent number text. An empty box gives an empty string. <c>AAccepted</c> is False if the typed expression was wrong.</summary>
     function  GetValue(out AAccepted: Boolean): string;
-    /// <summary>셀 위에 표시한 숫자 칸을 숨긴다.</summary>
+    /// <summary>Hides the number box shown over the cell.</summary>
     procedure Deactivate;
-    /// <summary>계산기가 열린 동안 True를 반환해 그리드가 편집을 유지하게 한다.</summary>
+    /// <summary>Returns True while the calculator is open so the grid keeps the edit.</summary>
     function  IsModalActive: Boolean;
   end;
 

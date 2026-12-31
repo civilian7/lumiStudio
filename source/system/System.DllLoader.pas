@@ -1,22 +1,22 @@
 ﻿unit System.DllLoader;
 
 {
-  네이티브 sc_*.dll 을 <b>비트수에 맞는 폴더</b>에서 절대경로로 확보한다.
+  Secures the native sc_*.dll by absolute path from the folder matching the bitness.
 
-  이 저장소의 전역 규약은 "32/64 동일 파일명 + 폴더로 구분" 이다 —
-  64비트는 <c>lib\dll\lumixxx.dll</c>, 32비트는 <c>lib\dll\win32\lumixxx.dll</c>.
-  그런데 시스템 PATH 에는 64비트 폴더만 올라와 있어서, 32비트 프로세스가
-  이름으로 DLL 을 찾으면 <b>64비트 파일을 찾아내고</b> 거기서 끝난다
-  (오류 193 = %1 is not a valid Win32 application). 파일을 찾았으므로
-  나머지 검색 경로는 더 보지 않는다.
+  The global convention of this repository is "same file name for 32/64, distinguished by folder":
+  64-bit is <c>lib\dll\lumixxx.dll</c>, 32-bit is <c>lib\dll\win32\lumixxx.dll</c>.
+  But only the 64-bit folder is on the system PATH, so when a 32-bit process looks up a DLL by name it
+  finds the 64-bit file and stops there
+  (error 193 = %1 is not a valid Win32 application). Since a file was found,
+  the rest of the search path is not looked at.
 
-  PATH 로는 이것을 고칠 수 없다 — PATH 는 비트수를 가리지 못하므로 32비트
-  폴더를 앞에 두면 이번에는 64비트 프로세스가 같은 이유로 죽는다.
-  그래서 <b>이름 조회가 실패한 뒤</b> 우리가 절대경로로 다시 잡아 준다.
+  PATH cannot fix this: PATH cannot distinguish bitness, so putting the 32-bit folder first would make
+  64-bit processes die for the same reason.
+  So after the lookup by name fails, we locate it again by absolute path.
 
-  리눅스에서는 dlopen 이다. 이름은 파일 이름 그대로('libsales.so.2')이고 프로그램 폴더 → 시스템의 검색 → FB_DLL
-  순서로 찾는다. PATH 는 보지 않는다. InstallFallback… 은 하는 일이 없다: 지연 임포트에 훅이 없고(FB_DLL 도 보지 않는다),
-  비트수가 다른 사본을 집는 일도 없다.
+  On Linux it is dlopen. The name is the file's own ('libsales.so.2'), looked for in the program's folder, then by the
+  system, then in FB_DLL. PATH is not used. InstallFallback does nothing: delayed imports have no hook there (and do not
+  look at FB_DLL), and there is no copy of another bitness to pick up.
 }
 
 interface
@@ -27,82 +27,87 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>비트수에 맞는 네이티브 DLL 을 절대경로로 확보하는 로더.</summary>
+  /// <summary>Loader that secures the native DLL matching the bitness by absolute path.</summary>
   /// <remarks>
-  ///   두 가지 방식으로 쓴다.
+  ///   Used in two ways.
   ///   <list type="bullet">
-  ///     <item>자동 — <see cref="InstallFallback"/> 이 건 훅이 <c>delayed</c> 임포트의
-  ///       이름 조회 실패를 받아 비트수에 맞는 파일로 대신 로드한다. 이 유닛의
-  ///       <c>initialization</c> 이 자동으로 설치하므로 보통 아무 것도 하지 않아도 된다.</item>
-  ///     <item>명시 — 기능 진입점에서 <see cref="Ensure"/> 를 불러 미리 확보하고
-  ///       실패 사유를 그 자리에서 사용자에게 알린다.</item>
+  ///     <item>Automatic: the hook installed by <see cref="InstallFallback"/> catches the failed name lookup of a
+  ///       <c>delayed</c> import and loads the file matching the bitness instead. The <c>initialization</c> of this
+  ///       unit installs it automatically, so usually nothing needs to be done.</item>
+  ///     <item>Explicit: call <see cref="Ensure"/> at a feature's entry point to secure it in advance and tell the
+  ///       user the failure reason right there.</item>
   ///   </list>
   ///
-  ///   주의: <b>로드타임 <c>external</c> 에는 이 로더가 닿지 않는다.</b> 로드타임 임포트는
-  ///   우리 코드가 한 줄도 돌기 전에 로더가 해석하므로, 실패하면 BPL 자체가 뜨지 않는다.
-  ///   네이티브 DLL 을 무는 <c>external</c> 은 <b>반드시 <c>delayed</c></b> 로 선언할 것.
+  ///   Warning: this loader does not reach load-time <c>external</c>. The loader resolves load-time imports
+  ///   before a single line of our code runs, so on failure the BPL itself does not load.
+  ///   An <c>external</c> that binds a native DLL must be declared <c>delayed</c>.
   /// </remarks>
   TDllLoader = class
   strict private
     class destructor Destroy;
   public
-    /// <summary>DLL 을 비트수에 맞는 경로에서 로드해 둔다. 이미 로드돼 있으면 아무 것도 하지 않는다.</summary>
+    /// <summary>Loads the DLL from the path matching the bitness. Does nothing if it is already loaded.</summary>
     /// <remarks>
-    ///   먼저 절대경로로 로드해 두면 그 뒤의 <b>이름</b> 조회가 같은 모듈을 돌려준다 —
-    ///   Windows 는 로드된 모듈을 base name 으로 매칭한다. 호출은 몇 번이든 안전하다.
+    ///   Loading it by absolute path first makes later lookups by name return the same module: Windows matches
+    ///   loaded modules by base name. It is safe to call any number of times.
     /// </remarks>
-    /// <param name="ADllName">DLL 파일명 (예: <c>lumiimage.dll</c>).</param>
-    /// <param name="AError">실패 사유(out). 성공이면 빈 문자열.</param>
-    /// <returns>확보했으면 True.</returns>
+    /// <param name="ADllName">DLL file name (e.g. <c>lumiimage.dll</c>).</param>
+    /// <param name="AError">Failure reason (out). Empty string on success.</param>
+    /// <returns>True if secured.</returns>
     class function  Ensure(const ADllName: string; out AError: string): Boolean; static;
-    /// <summary>Windows 의 DLL 이 이 Windows 에 있는지. 있으면 읽어 둔다.</summary>
+    /// <summary>Whether a Windows DLL exists on this Windows. If it does, it is loaded.</summary>
     /// <remarks>
-    ///   모든 Windows 에 있지는 않은 DLL(<c>wscapi.dll</c>, <c>wlanapi.dll</c>)의 함수는 <c>delayed</c> 로 선언되어 있어, 없으면
-    ///   부를 때 예외가 난다. 그 앞에서 이것으로 물어 "이 Windows 에는 없음"으로 답한다. 시스템 폴더에서만 찾는다.
+    ///   Functions of DLLs not present on every Windows (<c>wscapi.dll</c>, <c>wlanapi.dll</c>) are declared
+    ///   <c>delayed</c>, so calling them when absent raises an exception. Ask this first and answer "not on this
+    ///   Windows". Searches only the system folder.
     /// </remarks>
     class function  HasSystemLibrary(const ADllName: string): Boolean; static;
-    /// <summary>지연 로드 실패 폴백 훅을 설치한다. 이미 설치돼 있으면 아무 것도 하지 않는다.</summary>
+    /// <summary>Installs the delay-load failure fallback hook. Does nothing if already installed.</summary>
     /// <remarks>
-    ///   훅은 프로세스 전역이므로 <b>기존 훅을 보관했다가 그대로 위임</b>하고,
-    ///   <see cref="UninstallFallback"/> 에서 복원한다. 실패했을 때만 개입하므로
-    ///   이미 잘 뜨는 DLL 의 동작은 바뀌지 않는다.
+    ///   The hook is process global, so it keeps the existing hook and delegates to it, and restores it in
+    ///   <see cref="UninstallFallback"/>. It only steps in on failure, so the behavior of DLLs that already load well
+    ///   does not change.
     /// </remarks>
     class procedure InstallFallback; static;
-    /// <summary>DLL 을 읽고 핸들을 돌려준다 — 이름으로 먼저, 실패하면 비트수에 맞는 절대경로로.</summary>
+    /// <summary>Loads a DLL and returns the handle: by name first, then by the absolute path matching the bitness.</summary>
     /// <remarks>
-    ///   이름만 넘기는 <c>LoadLibrary</c> 자리에 쓴다. 이름 조회가 앱 폴더 배포를 그대로 존중하고, 그것이 실패하면
-    ///   <see cref="ResolvePath"/> 가 찾은 파일을 읽는다 — 32비트 프로세스는 PATH 의 64비트 사본을 만나 193 으로
-    ///   실패하므로 두 번째 시도가 <c>&lt;dir&gt;\win32\</c> 사본을 읽는다.
-    ///   참조수를 올린 핸들이므로 <c>LoadLibrary</c> 처럼 <c>FreeLibrary</c> 로 반납할 수 있다.
-    ///   주의: 실패하면 0 이고 <c>GetLastError</c> 는 마지막 시도의 오류다(절대경로를 못 찾았으면 이름 조회의 오류).
+    ///   Use it where <c>LoadLibrary</c> with only a name was used. The name lookup respects app-folder deployment as
+    ///   is, and if it fails the file found by <see cref="ResolvePath"/> is loaded. A 32-bit process meets the 64-bit
+    ///   copy on PATH and fails with 193, so the second attempt loads the <c>&lt;dir&gt;\win32\</c> copy.
+    ///   The handle has its reference count raised, so it can be returned with <c>FreeLibrary</c> like
+    ///   <c>LoadLibrary</c>.
+    ///   Warning: on failure it is 0 and <c>GetLastError</c> is the error of the last attempt (the name lookup's error
+    ///   if no absolute path was found).
     /// </remarks>
-    /// <param name="ADllName">DLL 파일명 (예: <c>lumimath.dll</c>).</param>
-    /// <returns>모듈 핸들. 못 읽으면 0.</returns>
+    /// <param name="ADllName">DLL file name (e.g. <c>lumimath.dll</c>).</param>
+    /// <returns>Module handle. 0 if it cannot be loaded.</returns>
     class function  Load(const ADllName: string): System.HMODULE; static;
-    /// <summary>지정한 DLL 의 비트수에 맞는 절대경로를 찾는다.</summary>
+    /// <summary>Finds the absolute path of the given DLL matching the bitness.</summary>
     /// <remarks>
-    ///   찾는 순서는 환경변수 <c>FB_DLL</c> → <c>PATH</c> 의 각 항목이며,
-    ///   각 후보 디렉터리에서 32비트 프로세스는 <c>&lt;dir&gt;\win32\</c> 를,
-    ///   64비트 프로세스는 <c>&lt;dir&gt;\</c> 를 본다.
+    ///   The search order is the environment variable <c>FB_DLL</c> → each entry of <c>PATH</c>, and in each candidate
+    ///   directory a 32-bit process looks at <c>&lt;dir&gt;\win32\</c> and a 64-bit process at <c>&lt;dir&gt;\</c>.
     /// </remarks>
-    /// <param name="ADllName">DLL 파일명.</param>
-    /// <returns>찾은 전체 경로. 없으면 빈 문자열.</returns>
+    /// <param name="ADllName">DLL file name.</param>
+    /// <returns>Full path found. Empty string if none.</returns>
     class function  ResolvePath(const ADllName: string): string; static;
-    /// <summary>폴백 훅을 제거하고 이전 훅을 복원한다.</summary>
-    /// <remarks>BPL 언로드 전에 반드시 호출해야 한다 — 훅 포인터가 언로드된 코드를
-    /// 가리킨 채 남으면 그 다음 지연 로드 실패에서 프로세스가 죽는다.</remarks>
+    /// <summary>Removes the fallback hook and restores the previous hook.</summary>
+    /// <remarks>Must be called before the BPL is unloaded: if the hook pointer is left pointing at unloaded code, the
+    /// process dies on the next delay-load failure.</remarks>
     class procedure UninstallFallback; static;
-    /// <summary>모듈 하나(EXE·BPL)의 지연 로드 실패 훅 자리에 폴백 훅을 건다.</summary>
+    /// <summary>Installs the fallback hook in the delay-load failure hook slot of one module (EXE or BPL).</summary>
     /// <remarks>
-    ///   주의: 훅 자리는 <b>모듈마다 따로</b> 있다 — SysInit 은 패키지에 들지 않고 모듈마다 링크되므로, FBCore 가 건 훅은
-    ///   FBCore 자신의 지연 임포트에만 듣는다. 런타임 패키지로 빌드한 앱·IDE 에서 다른 BPL 의 지연 임포트도 폴백을 받으려면
-    ///   그 유닛이 자기 자리를 넘겨 건다: <c>TDllLoader.InstallFallbackAt(pfnDliFailureHook)</c>(initialization).
-    ///   같은 자리를 여러 유닛이 걸면 횟수를 센다. 다른 훅이 이미 걸린 자리는 건드리지 않는다.
+    ///   Warning: each module has its own hook slot. SysInit is not part of packages but linked into each module,
+    ///   so a hook installed by FBCore only works for FBCore's own delayed imports. For another BPL's delayed imports
+    ///   to get the fallback in apps or IDEs built with runtime packages, that unit passes its own slot:
+    ///   <c>TDllLoader.InstallFallbackAt(pfnDliFailureHook)</c> (initialization).
+    ///   If several units install into the same slot, they are counted. A slot with another hook already installed is
+    ///   not touched.
     /// </remarks>
-    /// <param name="ASlot">호출한 모듈의 <c>pfnDliFailureHook</c>(SysInit) — 훅 변수의 주소다.</param>
+    /// <param name="ASlot">The calling module's <c>pfnDliFailureHook</c> (SysInit): the address of the hook variable.</param>
     class procedure InstallFallbackAt(ASlot: Pointer); static;
-    /// <summary><see cref="InstallFallbackAt"/> 의 짝 — finalization 에서 같은 자리로 부른다.</summary>
-    /// <remarks>주의: 모듈이 내려가기 전에 반드시 부른다 — 기록해 둔 자리가 내려간 모듈의 메모리가 된다.</remarks>
+    /// <summary>Counterpart of <see cref="InstallFallbackAt"/>: call it from finalization with the same slot.</summary>
+    /// <remarks>Warning: always call it before the module is unloaded; the recorded slot becomes memory of an unloaded
+    /// module.</remarks>
     class procedure UninstallFallbackAt(ASlot: Pointer); static;
   end;
 

@@ -14,7 +14,7 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>헤더 한 줄.</summary>
+  /// <summary>One header line.</summary>
   TWebSocketField = record
     Name: string;
     Value: string;
@@ -23,59 +23,59 @@ type
 
   TWebSocketFields = TArray<TWebSocketField>;
 
-  /// <summary>확장의 매개변수. 값이 없을 수 있다.</summary>
+  /// <summary>A parameter of an extension. It may have no value.</summary>
   TWebSocketExtensionParam = record
     Name: string;
     Value: string;
     HasValue: Boolean;
   end;
 
-  /// <summary>Sec-WebSocket-Extensions 의 항목 하나. 문법이 틀린 항목은 IsValid 가 거짓이다.</summary>
+  /// <summary>One item of Sec-WebSocket-Extensions. IsValid is False for an item with wrong syntax.</summary>
   TWebSocketExtension = record
     Name: string;
     Params: TArray<TWebSocketExtensionParam>;
     IsValid: Boolean;
   end;
 
-  /// <summary>permessage-deflate 의 매개변수(RFC 7692 7.1). 창이 0 이면 적히지 않은 것이다.</summary>
+  /// <summary>Parameters of permessage-deflate (RFC 7692 7.1). A window of 0 means not written.</summary>
   TWebSocketDeflateParams = record
     ServerNoContext: Boolean;
     ClientNoContext: Boolean;
     ServerWindowBits: Integer;
     ClientWindowBits: Integer;
-    /// <summary>client_max_window_bits 가 적혔는가. 제안에서는 값 없이도 적는다.</summary>
+    /// <summary>Whether client_max_window_bits was written. In an offer it is written even without a value.</summary>
     HasClientWindow: Boolean;
   end;
 
-  /// <summary>서버가 업그레이드 요청을 볼 때의 설정.</summary>
+  /// <summary>Settings for when a server looks at an upgrade request.</summary>
   TWebSocketServerRules = record
-    /// <summary>받을 Origin. 비어 있으면 모두 받는다.</summary>
+    /// <summary>Origins to accept. Accepts all if empty.</summary>
     Origins: TArray<string>;
-    /// <summary>지원하는 하위 프로토콜.</summary>
+    /// <summary>Supported subprotocols.</summary>
     Protocols: TArray<string>;
-    /// <summary>permessage-deflate 를 받아들이는가.</summary>
+    /// <summary>Whether permessage-deflate is accepted.</summary>
     Deflate: Boolean;
   end;
 
-  /// <summary>업그레이드 요청의 판정. woNotUpgrade: 보통의 HTTP 요청이다.</summary>
+  /// <summary>Verdict on an upgrade request. woNotUpgrade: an ordinary HTTP request.</summary>
   TWebSocketOutcome = (woNotUpgrade, woRefused, woAccepted);
 
-  /// <summary>업그레이드 요청을 본 결과.</summary>
+  /// <summary>Result of looking at an upgrade request.</summary>
   TWebSocketRequestVerdict = record
     Outcome: TWebSocketOutcome;
-    /// <summary>답할 상태 코드: 101, 400, 403, 426. 보통의 요청이면 0.</summary>
+    /// <summary>Status code to answer: 101, 400, 403, 426. 0 for an ordinary request.</summary>
     Status: Integer;
-    /// <summary>답에 실을 헤더.</summary>
+    /// <summary>Headers to put in the answer.</summary>
     Fields: TWebSocketFields;
-    /// <summary>고른 하위 프로토콜. 없으면 빈 글.</summary>
+    /// <summary>Chosen subprotocol. Empty text if none.</summary>
     Protocol: string;
-    /// <summary>이 연결의 압축.</summary>
+    /// <summary>Compression of this connection.</summary>
     Deflate: TWebSocketDeflate;
-    /// <summary>거절한 까닭.</summary>
+    /// <summary>Reason for rejecting.</summary>
     Text: string;
   end;
 
-  /// <summary>서버의 응답을 본 결과.</summary>
+  /// <summary>Result of looking at the server's response.</summary>
   TWebSocketResponseVerdict = record
     Error: TNetError;
     Protocol: string;
@@ -83,41 +83,45 @@ type
   end;
 
 const
-  /// <summary>우리가 압축할 때 쓰는 창의 상한. 연결마다 드는 메모리를 줄인다.</summary>
+  /// <summary>Upper limit of the window we use when compressing. Reduces memory used per connection.</summary>
   WsSendWindowBits = 13;
 
-/// <summary>요청에 실을 새 키: 난수 16바이트의 Base64.</summary>
+/// <summary>A new key to put in a request: Base64 of 16 random bytes.</summary>
 function WebSocketNewKey: string;
 
-/// <summary>Sec-WebSocket-Key 의 꼴인가: 16바이트의 Base64, 24자.</summary>
+/// <summary>Whether it has the form of Sec-WebSocket-Key: Base64 of 16 bytes, 24 characters.</summary>
 function WebSocketIsKey(const AText: string): Boolean;
 
-/// <summary>키에 대한 수락 값(RFC 6455 4.2.2).</summary>
+/// <summary>Accept value for a key (RFC 6455 4.2.2).</summary>
 function WebSocketAccept(const AKey: string): string;
 
-/// <summary>Sec-WebSocket-Extensions 의 값을 항목으로 나눈다.</summary>
+/// <summary>Splits the value of Sec-WebSocket-Extensions into items.</summary>
 function WebSocketParseExtensions(const AValue: string): TArray<TWebSocketExtension>;
 
-/// <summary>permessage-deflate 항목의 매개변수를 읽는다. AIsOffer 는 클라이언트의 제안인가. 모르는 것, 겹친 것, 범위 밖의 값이 있으면
-///   거짓이다.</summary>
+/// <summary>Reads the parameters of a permessage-deflate item. AIsOffer is whether it is the client's offer. False if there
+///   is anything unknown, duplicated or out of range.</summary>
 function WebSocketReadDeflate(const AExtension: TWebSocketExtension; AIsOffer: Boolean;
   out AParams: TWebSocketDeflateParams): Boolean;
 
-/// <summary>서버: 제안 가운데 받을 수 있는 첫 항목을 고른다. AAnswer 는 응답에 실을 값이다. 없으면 거짓.</summary>
+/// <summary>Server: chooses the first acceptable item among the offers. AAnswer is the value to put in the response. False
+/// if none.</summary>
 function WebSocketAnswerDeflate(const AOffers: string; out AAnswer: string; out ADeflate: TWebSocketDeflate): Boolean;
 
-/// <summary>서버: 클라이언트가 적은 차례로 보아 지원하는 첫 하위 프로토콜을 고른다. 철자는 서버의 것이다. 없으면 빈 글.</summary>
+/// <summary>Server: chooses the first supported subprotocol in the order the client wrote. The spelling is the server's.
+/// Empty text if none.</summary>
 function WebSocketChooseProtocol(const AOffered: string; const ASupported: TArray<string>): string;
 
-/// <summary>서버: 요청을 보고 답을 정한다. AVersion 은 'HTTP/1.1' 같은 판이다. 앱의 검사 훅은 woAccepted 뒤에 부르면 된다.</summary>
+/// <summary>Server: looks at the request and decides the answer. AVersion is a version such as 'HTTP/1.1'. Call the app's
+/// check hook after woAccepted.</summary>
 function WebSocketCheckRequest(const AMethod, AVersion: string; const AFields: TWebSocketFields;
   const ARules: TWebSocketServerRules): TWebSocketRequestVerdict;
 
-/// <summary>클라이언트: 요청에 실을 헤더.</summary>
+/// <summary>Client: headers to put in the request.</summary>
 function WebSocketRequestFields(const AKey: string; const AProtocols: TArray<string>;
   AOfferDeflate: Boolean): TWebSocketFields;
 
-/// <summary>클라이언트: 응답을 본다. AProtocols 와 AOfferDeflate 는 요청 때 준 그대로다. Error 가 실패의 까닭이다.</summary>
+/// <summary>Client: looks at the response. AProtocols and AOfferDeflate are as given for the request. Error is the reason
+/// of failure.</summary>
 function WebSocketCheckResponse(AStatus: Integer; const AFields: TWebSocketFields; const AKey: string;
   const AProtocols: TArray<string>; AOfferDeflate: Boolean): TWebSocketResponseVerdict;
 

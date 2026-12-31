@@ -1,22 +1,23 @@
 ﻿/// <summary>
-///   BPL 을 내리기 <b>전에</b>, 그 BPL 에 클래스가 있는 살아 있는 VCL 객체(잔류물)를 찾고 정리한다.
+///   <c>Before</c> unloading a BPL, finds and cleans up live VCL objects whose class is in that BPL (residue).
 /// </summary>
 /// <remarks>
-///   주의: 왜 — 런타임 패키지(dcc64 37.0)에서 업무 BPL 이 만든 폼을 닫지 않고
-///   <c>UnloadPackage</c> 하면, 그 폼은 Application 이 소유한 채 남아 있다가 <b>프로세스 종료 때</b>
-///   소멸되며 언로드된 VMT 를 탄다(종료 코드 <c>0xC0000005</c>). <c>TModulePackage</c> 는 자기가
-///   <c>CreateForm</c> 으로 만든 폼만 추적하므로, 업무 코드가 직접 만든 팝업·데이터모듈·프레임은 놓친다.
+///   Warning: why: in a run-time package (dcc64 37.0), if <c>UnloadPackage</c> is done without closing a form made by
+///   a business BPL, the form stays owned by Application and is destroyed <c>at process exit</c>, using an unloaded
+///   VMT (exit code <c>0xC0000005</c>). <c>TModulePackage</c> tracks only the forms it made with <c>CreateForm</c>, so
+///   it misses popups, data modules and frames made directly by business code.
 ///
-///   보는 곳: <c>Screen.Forms</c>, <c>Screen.DataModules</c>, <c>Application</c> 이 소유한 것, 그리고 그
-///   모두의 소유 트리(<c>Components</c>) — 메인 폼에 끼운 업무 프레임도 잡는다.
-///   판정: 객체의 클래스(VMT)가 그 모듈 안에 있는가(<c>FindHInstance</c>).
-///   정리: 소유자가 같은 모듈이 아닌 <b>가장 위</b> 객체부터 하나씩 해제하고 매번 다시 찾는다
-///   (먼저 해제한 것이 다른 잔류물을 함께 해제할 수 있으므로 미리 뜬 목록을 믿지 않는다).
+///   Where it looks: <c>Screen.Forms</c>, <c>Screen.DataModules</c>, what <c>Application</c> owns, and the ownership
+///   tree (<c>Components</c>) of all of them: business frames inserted in the main form are caught too.
+///   Judgment: whether the object's class (VMT) is inside that module (<c>FindHInstance</c>).
+///   Cleanup: frees one at a time from <c>the topmost</c> objects whose owner is not the same module, and searches
+///   again each time (what is freed first may free other residue with it, so a list taken in advance is not trusted).
 ///
-///   주의: <b>내리기 전</b>에 부른다. 내린 뒤에는 VMT 를 읽는 것만으로도 죽는다 — 내린 뒤의 포인터 검사는
-///   <c>SCPlugin.BplCheck</c> 가 맡는다.
-///   주의: 메인 스레드 전용(VCL). exe 자체(<c>MainInstance</c>)를 주면 아무것도 하지 않는다 — 내릴 수 없는 모듈이고,
-///   정적 링크 exe 에서는 VCL 클래스까지 그 모듈이라 전부 잔류물로 보이기 때문이다.
+///   Warning: call it <c>before unloading</c>. After unloading, merely reading a VMT dies: checking pointers after
+///   unload is handled by <c>SCPlugin.BplCheck</c>.
+///   Warning: main thread only (VCL). Given the exe itself (<c>MainInstance</c>) it does nothing: it is a module that
+///   cannot be unloaded, and in a statically linked exe even VCL classes are that module, so everything would look
+///   like residue.
 /// </remarks>
 unit Vcl.ModuleResidents;
 
@@ -30,22 +31,24 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>모듈 잔류물 검사·정리.</summary>
+  /// <summary>Module residue check and cleanup.</summary>
   TModuleResidents = class sealed
   public
-    /// <summary>객체의 클래스가 그 모듈 안에 있는가.</summary>
+    /// <summary>Whether the object's class is inside that module.</summary>
     class function  InModule(AObject: TObject; AModule: HMODULE): Boolean; static;
     /// <summary>
-    ///   그 모듈의 잔류물 가운데 <b>가장 위</b>(소유자가 그 모듈이 아닌 것)를 모두 돌려준다.
+    ///   Returns all of the <c>topmost</c> residue of that module (those whose owner is not in the module).
     /// </summary>
     class function  Find(AModule: HMODULE): TArray<TComponent>; static;
     /// <summary>
-    ///   잔류물을 모두 해제하고, 해제한 것의 설명(<c>클래스명 'Name'</c>)을 돌려준다. 없으면 빈 배열.
+    ///   Frees all residue and returns the descriptions of what was freed (<c>class name 'Name'</c>). An empty array if
+    ///   none.
     /// </summary>
-    /// <param name="AModule">곧 내릴 모듈.</param>
-    /// <param name="AMaxRounds">해제 반복 상한(소멸자가 계속 새 객체를 만드는 경우의 방어). 기본 1000.</param>
+    /// <param name="AModule">Module about to be unloaded.</param>
+    /// <param name="AMaxRounds">Upper limit of free iterations (defense against destructors that keep creating new
+    /// objects). Default 1000.</param>
     class function  FreeAll(AModule: HMODULE; AMaxRounds: Integer = 1000): TArray<string>; static;
-    /// <summary>잔류물 하나의 사람용 설명.</summary>
+    /// <summary>Human-readable description of one residue object.</summary>
     class function  Describe(AComponent: TComponent): string; static;
   end;
 

@@ -1,7 +1,7 @@
 unit DesignDocs;
 
-{ What a class's published properties are for, in the words of its source: the comment over the property where it is
-  declared, else over the same property of the nearest ancestor that has one (a class that only publishes an
+{ What a class and its published properties are for, in the words of its source: the comment over the property where it
+  is declared, else over the same property of the nearest ancestor that has one (a class that only publishes an
   inherited property says nothing about it). "lumi form schema TButton" gives it to those who write form files. }
 
 interface
@@ -36,6 +36,9 @@ type
     destructor Destroy; override;
     { one line of text, '' when no source says anything }
     function Description(AClass: TClass; const AProperty: string): string;
+    { the first paragraph of the class's comment, else of its TCustom one's (TCustomGrid for TGrid, where Delphi's way
+      puts it); '' when neither has one }
+    function ClassDescription(AClass: TClass): string;
   end;
 
 implementation
@@ -47,14 +50,14 @@ uses
   Insight.Docs;
 {$ENDREGION}
 
-{ what the property is for, without what is said to those who work on the control: the notes from "주의:" on, the
+{ what the property is for, without what is said to those who work on the control: the notes from "Warning:" on, the
   comment's markup, the ruler over a group of properties }
 function UserWords(const AComment: string): string;
 begin
   Result := AComment;
   if Result.StartsWith('--') or Result.StartsWith('==') then
     Exit('');
-  for var Mark in ['주의:', 'Note:'] do
+  for var Mark in ['Warning:', 'Note:', '주의:'] do
   begin
     var At := Pos(Mark, Result);
     if At > 0 then
@@ -120,6 +123,32 @@ begin
   var Node := Declared.Find(AProperty, okProperty);
   if Assigned(Node) then
     Result := UserWords(DeclarationComment(Source.Lines, Node.Line));
+end;
+
+function TPropertyDocs.ClassDescription(AClass: TClass): string;
+begin
+  Result := '';
+  var Current := AClass;
+  while Assigned(Current) and (Result = '') do
+  begin
+    var Source := SourceOf(string(Current.UnitName));
+    var Declared: TOutlineNode := nil;
+    if Source <> nil then
+      Declared := Source.Outline.FindType(string(Current.ClassName));
+    if Declared <> nil then
+    begin
+      var Comment := DeclarationComment(Source.Lines, Declared.Line).Replace(#13, '').Trim;
+      var Blank := Pos(#10#10, Comment);
+      if Blank > 0 then
+        Comment := Copy(Comment, 1, Blank - 1);
+      Result := UserWords(Comment);
+    end;
+    { TCustomGrid speaks for TGrid; TCustomControl, say, does not speak for the classes below it }
+    var Own := 'TCustom' + Copy(string(AClass.ClassName), 2);
+    repeat
+      Current := Current.ClassParent;
+    until (Current = nil) or SameText(string(Current.ClassName), Own);
+  end;
 end;
 
 function TPropertyDocs.Description(AClass: TClass; const AProperty: string): string;

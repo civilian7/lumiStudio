@@ -1,6 +1,7 @@
 ﻿/// <summary>
-///   TSystemToast — 윈도우 <b>알림 센터</b>에 뜨는 시스템 토스트.
-///   띄울 수 없는 환경이면 앱 안에서 그리는 <see cref="Vcl.Toast.TToast"/> 로 되돌아갑니다.
+///   TSystemToast — a system toast that appears in the Windows notification center.
+///   In an environment where it cannot be shown, it falls back to <see cref="Vcl.Toast.TToast"/> drawn inside the
+///   app.
 /// </summary>
 unit Vcl.Toast.Native;
 
@@ -14,36 +15,36 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>시스템 토스트를 띄우려 한 결과.</summary>
+  /// <summary>Result of trying to show a system toast.</summary>
   TSystemToastResult = (
-    /// <summary>알림 센터에 띄웠다.</summary>
+    /// <summary>Shown in the notification center.</summary>
     strShown,
-    /// <summary>이 윈도우가 WinRT 알림을 지원하지 않는다.</summary>
+    /// <summary>This Windows does not support WinRT notifications.</summary>
     strUnsupported,
     /// <summary>
-    ///   앱이 <b>AUMID 로 등록되지 않았다</b>. 시작 메뉴 바로가기나 패키지 매니페스트가 필요하다.
+    ///   The app is not registered with an AUMID. A Start menu shortcut or a package manifest is needed.
     /// </summary>
     strNotRegistered,
-    /// <summary>사용자·정책이 이 앱의 알림을 껐다.</summary>
+    /// <summary>The user or a policy turned off notifications of this app.</summary>
     strDisabled,
-    /// <summary>그 밖의 실패(XML 구성·COM 오류 등).</summary>
+    /// <summary>Other failure (XML construction, COM error and so on).</summary>
     strFailed
   );
 
   /// <summary>
-  ///   윈도우 알림 센터에 뜨는 시스템 토스트.
+  ///   System toast that appears in the Windows notification center.
   /// </summary>
   /// <remarks>
   ///   <para>
-  ///     주의: 시스템 토스트는 <b>컴포넌트만으로 완결되지 않습니다.</b> 윈도우는 알림을 보낸 앱을
-  ///     <b>AUMID</b>(Application User Model ID)로 식별하는데, 그 등록은 <b>설치 프로그램</b>의
-  ///     몫입니다(시작 메뉴 바로가기에 AUMID 를 심거나 패키지 매니페스트에 선언).
-  ///     등록되지 않은 앱이 알림을 보내면 <b>조용히 사라집니다</b>.
+  ///     Warning: a system toast is not complete with the component alone. Windows identifies the app that sends a
+  ///     notification by its AUMID (Application User Model ID), and registering it is the installer's job
+  ///     (embed the AUMID in the Start menu shortcut or declare it in the package manifest).
+  ///     A notification from an unregistered app silently disappears.
   ///   </para>
   ///   <para>
-  ///     그래서 이 클래스는 띄우기 전에 <see cref="CanShow"/> 로 상태를 확인하고, 띄울 수 없으면
-  ///     <b>앱 안에서 그리는 토스트로 되돌아갑니다</b>. 알림이 사라지는 것보다 어디에든 보이는
-  ///     편이 낫기 때문입니다.
+  ///     So before showing, this class checks the state with <see cref="CanShow"/>, and if it cannot show, it falls
+  ///     back to a toast drawn inside the app, because a notification seen somewhere is better than one that
+  ///     disappears.
   ///   </para>
   /// </remarks>
   TSystemToast = class
@@ -56,37 +57,38 @@ type
     class function ShowNative(const ATitle, AText: string): TSystemToastResult; static;
   public
     /// <summary>
-    ///   이 프로세스의 AUMID 를 지정하고 윈도우에도 알립니다(<c>SetCurrentProcessExplicitAppUserModelID</c>).
-    ///   토스트를 띄우기 전에 한 번 불러야 합니다.
+    ///   Sets the AUMID of this process and tells Windows too (<c>SetCurrentProcessExplicitAppUserModelID</c>).
+    ///   Must be called once before showing a toast.
     /// </summary>
-    /// <param name="AId">설치 프로그램이 바로가기에 심은 것과 <b>똑같은</b> 문자열이어야 합니다.</param>
+    /// <param name="AId">Must be exactly the same string the installer embedded in the shortcut.</param>
     class procedure Register(const AId: string); static;
 
     /// <summary>
-    ///   지금 시스템 토스트를 띄울 수 있는지 확인합니다. 실제로 띄우지는 않습니다.
+    ///   Checks whether a system toast can be shown now. Does not actually show one.
     /// </summary>
-    /// <returns>띄울 수 있으면 <c>strShown</c>, 아니면 못 띄우는 사유.</returns>
+    /// <returns><c>strShown</c> if it can be shown, otherwise the reason it cannot.</returns>
     class function CanShow: TSystemToastResult; static;
 
     /// <summary>
-    ///   시스템 토스트를 띄웁니다. 띄울 수 없고 <see cref="FallbackToAppToast"/> 가 켜져 있으면
-    ///   앱 안 토스트로 대신 보여 줍니다.
+    ///   Shows a system toast. If it cannot be shown and <see cref="FallbackToAppToast"/> is on, an in-app toast is
+    ///   shown instead.
     /// </summary>
-    /// <param name="ATitle">굵게 나오는 첫 줄. 비우면 본문만 나옵니다.</param>
-    /// <param name="AText">본문.</param>
-    /// <param name="AKind">되돌아갔을 때 앱 안 토스트에 쓸 종류.</param>
-    /// <returns>실제로 어떻게 처리됐는지. 되돌아간 경우에도 원래의 실패 사유를 돌려줍니다.</returns>
+    /// <param name="ATitle">First line, in bold. If empty, only the body appears.</param>
+    /// <param name="AText">Body.</param>
+    /// <param name="AKind">Kind used for the in-app toast when falling back.</param>
+    /// <returns>How it was actually handled. Even when it fell back, the original failure reason is
+    ///   returned.</returns>
     class function Show(const ATitle, AText: string;
       AKind: TToastKind = tkInfo): TSystemToastResult; static;
 
     /// <summary>
-    ///   이 프로세스의 AUMID. <see cref="Register"/> 로 설정합니다.
+    ///   AUMID of this process. Set with <see cref="Register"/>.
     /// </summary>
     class property AppUserModelId: string read FAppUserModelId;
 
     /// <summary>
-    ///   시스템 토스트를 띄울 수 없을 때 앱 안 토스트로 대신할지 여부(기본 True).
-    ///   주의: 끄면 <b>알림이 아무 데도 나오지 않습니다</b>.
+    ///   Whether to substitute an in-app toast when a system toast cannot be shown (default True).
+    ///   Warning: if off, the notification appears nowhere.
     /// </summary>
     class property FallbackToAppToast: Boolean read FFallbackToAppToast write FFallbackToAppToast;
   end;

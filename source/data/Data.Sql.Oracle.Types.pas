@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   Oracle 공통 타입 및 레코드.
+///   Common Oracle types and records.
 /// </summary>
 unit Data.Sql.Oracle.Types;
 
@@ -13,7 +13,7 @@ uses
 
 type
   /// <summary>
-  ///   Oracle 연결 파라미터
+  ///   Oracle connection parameters
   /// </summary>
   TOracleConnectionParams = record
     Host: string;
@@ -26,7 +26,7 @@ type
   end;
 
   /// <summary>
-  ///   Oracle 에러 예외
+  ///   Oracle error exception
   /// </summary>
   EOracleError = class(Exception)
   private
@@ -34,66 +34,66 @@ type
   public
     constructor Create(AErrorCode: Integer; const AMessage: string);
 
-    /// <summary>예외를 생성할 때 전달한 Oracle 오류 코드를 반환한다.</summary>
+    /// <summary>Returns the Oracle error code passed when the exception was created.</summary>
     property ErrorCode: Integer read FErrorCode;
   end;
 
 /// <summary>
-///   Oracle 연결 URI를 생성합니다 (password 포함).
+///   Builds an Oracle connection URI (including the password).
 /// </summary>
 /// <param name="AParams">
-///   연결 파라미터
+///   Connection parameters
 /// </param>
 /// <returns>
-///   oracle://user:password@host:port/service_name?sysdba=1 형식 URI
+///   URI of the form oracle://user:password@host:port/service_name?sysdba=1
 /// </returns>
 function BuildOracleURI(const AParams: TOracleConnectionParams): string; overload;
 
 /// <summary>
-///   Oracle 연결 URI를 생성합니다 (password 미포함, 표시용).
+///   Builds an Oracle connection URI (without the password, for display).
 /// </summary>
 /// <param name="AHost">
-///   호스트명
+///   Host name
 /// </param>
 /// <param name="APort">
-///   포트 번호
+///   Port number
 /// </param>
 /// <param name="AUser">
-///   사용자명
+///   User name
 /// </param>
 /// <param name="AServiceName">
-///   서비스명
+///   Service name
 /// </param>
 /// <returns>
-///   oracle://user@host:port/service_name 형식 URI
+///   URI of the form oracle://user@host:port/service_name
 /// </returns>
 function BuildOracleURI(const AHost: string; APort: Integer; const AUser, AServiceName: string): string; overload;
 
 /// <summary>
-///   Oracle URI를 파싱합니다.
+///   Parses an Oracle URI.
 /// </summary>
 /// <param name="AURI">
-///   oracle://user[:password]@host:port/service_name?sysdba=1 형식 URI
+///   URI of the form oracle://user[:password]@host:port/service_name?sysdba=1
 /// </param>
 /// <param name="AParams">
-///   파싱 결과 (출력)
+///   Parse result (output)
 /// </param>
 /// <returns>
-///   파싱 성공 여부
+///   Whether parsing succeeded
 /// </returns>
 function ParseOracleURI(const AURI: string; out AParams: TOracleConnectionParams): Boolean;
 
 /// <summary>
-///   URI에 password를 삽입합니다.
+///   Inserts a password into a URI.
 /// </summary>
 /// <param name="AURI">
-///   password 없는 URI
+///   URI without a password
 /// </param>
 /// <param name="APassword">
-///   삽입할 password
+///   Password to insert
 /// </param>
 /// <returns>
-///   password가 포함된 URI
+///   URI containing the password
 /// </returns>
 function InsertPasswordToOracleURI(const AURI, APassword: string): string;
 

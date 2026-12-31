@@ -1,23 +1,24 @@
 ﻿/// <summary>
-///   GeoJSON(FeatureCollection) 읽기 — <b>저장소에 하나뿐인</b> 리더.
+///   Reading GeoJSON (FeatureCollection): the only reader in the repository.
 /// </summary>
 /// <remarks>
-///   <para>지도·차트·행정경계가 모두 이것을 쓴다. 리더를 두 벌 두면 한쪽만 고쳐지고,
-///   같은 파일이 화면마다 다르게 그려진다 — 실제로 그런 상태가 됐다가 합쳤다.</para>
+///   <para>Maps, charts and administrative boundaries all use it. With two readers only one gets fixed and the same
+///   file draws differently on different screens.</para>
 ///
-///   <para>주의: <b>구멍을 버리지 않는다.</b> GeoJSON 의 <c>Polygon</c> 은 첫 링이 바깥이고
-///   나머지가 <b>구멍</b>이다. 구멍을 버리면 어떤 구역이 다른 구역을 둘러싼 자리가
-///   메워져, 안쪽 구역이 통째로 가려진다(행정경계에 실제로 있는 모양이다).
-///   <see cref="TGeoJsonRing.IsHole"/> 로 갈라 둔다 — 쓰는 쪽이 무시하려면 무시하면 된다.</para>
+///   <para>Warning: holes are not thrown away. In a GeoJSON <c>Polygon</c> the first ring is the outer one and
+///   the rest are holes. Throwing holes away fills the spot where one area surrounds another, and the inner
+///   area is completely covered (a shape that really occurs in administrative boundaries). They are marked by
+///   <see cref="TGeoJsonRing.IsHole"/>; a user who wants to ignore them can.</para>
 ///
-///   <para>주의: <b>속성을 버리지 않는다.</b> 이름만 읽으면 「고성군」이 강원·경남에 둘 있고
-///   행정구역 개편으로 이름이 바뀐다. 코드로 짝지어야 하는데 그 코드가 속성에 있다.</para>
+///   <para>Warning: properties are not thrown away. Reading only the name fails, since '고성군' exists twice, in
+///   Gangwon and Gyeongnam, and names change with administrative reorganization. Matching must be by code, and the
+///   code is in the properties.</para>
 ///
-///   <para>주의: <b>좌표는 Double 이다.</b> 경위도를 Single 로 담으면 소수 여섯째 자리에서
-///   흔들려 정점이 1m 안팎으로 떨린다 — 확대하면 경계선이 지글거린다.</para>
+///   <para>Warning: coordinates are Double. Holding longitude and latitude in Single wobbles at the sixth
+///   decimal place and vertices jitter by about 1m, so boundaries shimmer when zoomed in.</para>
 ///
-///   <para>주의: <b>GeoJSON 은 경도가 먼저다</b>(<c>[lon, lat]</c>). 뒤집으면 한국을 읽고도
-///   남태평양을 가리키는데, 숫자가 그럴듯해 한참 뒤에야 알아챈다.</para>
+///   <para>Warning: GeoJSON puts longitude first (<c>[lon, lat]</c>). Swapped, reading Korea points at the
+///   South Pacific, and since the numbers look plausible it is noticed much later.</para>
 /// </remarks>
 unit System.GeoJson;
 
@@ -31,68 +32,68 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>경위도 한 점.</summary>
+  /// <summary>One longitude/latitude point.</summary>
   TGeoJsonPoint = record
-    /// <summary>경도.</summary>
+    /// <summary>Longitude.</summary>
     Lon: Double;
-    /// <summary>위도.</summary>
+    /// <summary>Latitude.</summary>
     Lat: Double;
   end;
 
-  /// <summary>닫힌 고리 하나.</summary>
+  /// <summary>One closed ring.</summary>
   TGeoJsonRing = record
-    /// <summary>꼭짓점.</summary>
+    /// <summary>Vertices.</summary>
     Points: TArray<TGeoJsonPoint>;
 
     /// <summary>
-    ///   이 링이 <b>구멍</b>인지. <c>Polygon</c> 의 첫 링이 바깥이고 나머지가 구멍입니다.
+    ///   Whether this ring is a hole. The first ring of a <c>Polygon</c> is the outer one and the rest holes.
     /// </summary>
     IsHole: Boolean;
 
     /// <summary>
-    ///   같은 피처 안에서 몇 번째 폴리곤 조각인지(0부터).
+    ///   Which polygon piece within the same feature this is (from 0).
     /// </summary>
     /// <remarks>
-    ///   주의: <c>MultiPolygon</c> 은 조각마다 자기 바깥 링과 자기 구멍을 갖는다 — 조각 번호가
-    ///   없으면 A조각의 구멍이 B조각의 것으로 섞인다(섬이 많은 시군구에서 드러난다).
+    ///   Warning: in a <c>MultiPolygon</c> each piece has its own outer ring and its own holes. Without the piece number
+    ///   the holes of piece A get mixed into piece B (it shows in districts with many islands).
     /// </remarks>
     Part: Integer;
   end;
 
-  /// <summary>피처 하나 — 속성 + 링들.</summary>
+  /// <summary>One feature: properties + rings.</summary>
   TGeoJsonFeature = record
-    /// <summary>모든 링(바깥·구멍 섞여 있고 <c>IsHole</c> 로 갈립니다).</summary>
+    /// <summary>All rings (outer and holes mixed, told apart by <c>IsHole</c>).</summary>
     Rings: TArray<TGeoJsonRing>;
 
-    /// <summary>이 피처를 감싸는 경계.</summary>
+    /// <summary>Bounds enclosing this feature.</summary>
     MinLon: Double;
-    /// <summary>이 피처를 감싸는 경계.</summary>
+    /// <summary>Bounds enclosing this feature.</summary>
     MaxLon: Double;
-    /// <summary>이 피처를 감싸는 경계.</summary>
+    /// <summary>Bounds enclosing this feature.</summary>
     MinLat: Double;
-    /// <summary>이 피처를 감싸는 경계.</summary>
+    /// <summary>Bounds enclosing this feature.</summary>
     MaxLat: Double;
 
-    /// <summary><c>properties</c> 의 값들(대소문자 무시).</summary>
+    /// <summary>Values of <c>properties</c> (case-insensitive).</summary>
     Props: TDictionary<string, string>;
 
-    /// <summary>속성 하나를 꺼냅니다.</summary>
-    /// <param name="AName">속성 이름(대소문자 무시).</param>
-    /// <returns>없으면 빈 문자열.</returns>
+    /// <summary>Gets one property.</summary>
+    /// <param name="AName">Property name (case-insensitive).</param>
+    /// <returns>Empty string if absent.</returns>
     function Prop(const AName: string): string;
 
-    /// <summary>여러 후보 이름 중 <b>먼저 있는</b> 속성을 꺼냅니다.</summary>
-    /// <param name="ANames">후보 이름들.</param>
-    /// <returns>없으면 빈 문자열.</returns>
+    /// <summary>Gets the property that exists first among several candidate names.</summary>
+    /// <param name="ANames">Candidate names.</param>
+    /// <returns>Empty string if none.</returns>
     /// <remarks>
-    ///   주의: 같은 행정경계인데 코드 속성이 <c>adm_cd</c>·<c>ADM_CD</c>·<c>EMD_CD</c>·<c>code</c>
-    ///   로 자료마다 다르다. 쓰는 쪽이 후보를 늘어놓을 수 있어야 한다.
+    ///   Warning: for the same administrative boundaries the code property differs by data source: <c>adm_cd</c>,
+    ///   <c>ADM_CD</c>, <c>EMD_CD</c>, <c>code</c>. The user must be able to list candidates.
     /// </remarks>
     function PropAny(const ANames: array of string): string;
   end;
 
   /// <summary>
-  ///   GeoJSON <c>FeatureCollection</c> 을 읽은 결과.
+  ///   Result of reading a GeoJSON <c>FeatureCollection</c>.
   /// </summary>
   TGeoJson = class
   strict private
@@ -104,25 +105,25 @@ type
     procedure ReadPolygon(AArr: TObject; var AFeature: TGeoJsonFeature; APart: Integer);
     function  ReadRing(AArr: TObject): TArray<TGeoJsonPoint>;
   public
-    /// <summary>GeoJSON 문자열을 읽습니다.</summary>
-    /// <param name="AGeoJson">GeoJSON 본문. 비었거나 형식이 아니면 결과가 빕니다.</param>
+    /// <summary>Reads a GeoJSON string.</summary>
+    /// <param name="AGeoJson">GeoJSON body. The result is empty if it is empty or not in the format.</param>
     constructor Create(const AGeoJson: string);
     destructor Destroy; override;
 
-    /// <summary>피처 수.</summary>
-    /// <returns>개수.</returns>
+    /// <summary>Number of features.</summary>
+    /// <returns>The count.</returns>
     function  Count: Integer;
 
-    /// <summary>피처들.</summary>
+    /// <summary>The features.</summary>
     property Features: TArray<TGeoJsonFeature> read FFeatures;
 
-    /// <summary>전체를 감싸는 경계.</summary>
+    /// <summary>Bounds enclosing everything.</summary>
     property MinLon: Double read FMinLon;
-    /// <summary>전체를 감싸는 경계.</summary>
+    /// <summary>Bounds enclosing everything.</summary>
     property MaxLon: Double read FMaxLon;
-    /// <summary>전체를 감싸는 경계.</summary>
+    /// <summary>Bounds enclosing everything.</summary>
     property MinLat: Double read FMinLat;
-    /// <summary>전체를 감싸는 경계.</summary>
+    /// <summary>Bounds enclosing everything.</summary>
     property MaxLat: Double read FMaxLat;
   end;
 

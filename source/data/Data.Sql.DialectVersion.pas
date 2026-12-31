@@ -1,8 +1,8 @@
 ﻿/// <summary>
-///   RDBMS 최소 지원 버전 정책. dialect 별 최소 X.Y.Z 정의 + 검증 헬퍼.
-///   docs/design/dialect-version-policy.md 와 동기화.
-///   Database.Open 직후 호출하여 서버가 지원 범위 안인지 확인.
-///   미달 시 차단하지 않고 경고만 — 사용자가 인지하고 계속 사용 가능.
+///   RDBMS minimum supported version policy. Defines the minimum X.Y.Z per dialect + verification helpers.
+///   Kept in sync with docs/design/dialect-version-policy.md.
+///   Called right after Database.Open to check that the server is within the supported range.
+///   Below it, only warns without blocking — the user can be aware and keep using it.
 /// </summary>
 unit Data.Sql.DialectVersion;
 
@@ -15,28 +15,31 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>주·부·패치 번호를 정수로 저장하는 버전 레코드.</summary>
+  /// <summary>Version record storing major, minor and patch numbers as integers.</summary>
   TDialectVersion = record
     Major, Minor, Patch: Integer;
-    /// <summary>주·부·패치 번호를 점으로 구분한 문자열 반환.</summary>
+    /// <summary>Returns a string of the major, minor and patch numbers separated by dots.</summary>
     function ToString: string;
-    /// <summary>주·부·패치 번호가 모두 0인지 확인.</summary>
+    /// <summary>Checks whether the major, minor and patch numbers are all 0.</summary>
     function IsZero: Boolean;
-    /// <summary>세 정수를 차례로 주·부·패치 번호에 그대로 저장한 레코드 반환.</summary>
+    /// <summary>Returns a record storing the three integers as is as the major, minor and patch numbers.</summary>
     class function Make(M, N, P: Integer): TDialectVersion; static;
-    /// <summary>숫자와 점으로 이어진 첫 구간에서 주·부·패치 번호를 추출.</summary>
-    /// <remarks>주의: 빠졌거나 정수로 변환할 수 없는 항목은 0으로 처리.</remarks>
+    /// <summary>Extracts the major, minor and patch numbers from the first run of digits and dots.</summary>
+    /// <remarks>Warning: items that are missing or cannot be converted to an integer are treated as 0.</remarks>
     class function Parse(const AStr: string): TDialectVersion; static;
-    /// <summary>주·부·패치 순서로 비교하여 처음 다른 항목의 A 값에서 B 값을 뺀 결과 반환. 모두 같으면 0.</summary>
+    /// <summary>Compares in major, minor, patch order and returns A's value minus B's value of the first item that
+/// differs. 0 if all are equal.</summary>
     class function Compare(const A, B: TDialectVersion): Integer; static;
   end;
 
   /// <summary>
-  ///   버전 미달 알림 콜백 — UI 가 토스트로 표시. 매개변수: dialect, 현재 버전, 권장 메시지.
+  ///   Below-version notification callback — the UI shows it as a toast. Parameters: dialect, current version,
+  ///   recommendation message.
   /// </summary>
   TVersionWarningCallback = reference to procedure(const ADialect, ACurrent, AMessage: string);
 
-  /// <summary>dialect별 최소 지원 및 권장 버전을 제공하고 최소 버전 미달 시 경고를 알리는 정책 클래스.</summary>
+  /// <summary>Policy class that provides the minimum supported and recommended versions per dialect and warns when
+/// below the minimum.</summary>
   TDialectVersionPolicy = class
   strict private
     class var FLock: TCriticalSection;
@@ -46,27 +49,29 @@ type
     class destructor Destroy;
   public
     /// <summary>
-    ///   dialect 이름은 소문자 'sqlite'/'postgresql'/'mysql'/'mariadb'/'mssql'/'oracle'.
-    ///   알 수 없는 dialect 는 0.0.0 반환 (검증 통과).
+    ///   Dialect names are lowercase 'sqlite'/'postgresql'/'mysql'/'mariadb'/'mssql'/'oracle'.
+    ///   An unknown dialect returns 0.0.0 (passes verification).
     /// </summary>
     class function MinSupported(const ADialect: string): TDialectVersion; static;
-    /// <summary>dialect 이름의 대소문자를 무시하고 권장 버전 반환. 알 수 없는 dialect는 0.0.0 반환.</summary>
+    /// <summary>Returns the recommended version ignoring the case of the dialect name. An unknown dialect returns
+/// 0.0.0.</summary>
     class function RecommendedVersion(const ADialect: string): TDialectVersion; static;
     /// <summary>
-    ///   주어진 버전이 최소 지원 이상인지.
+    ///   Whether the given version is at least the minimum supported.
     /// </summary>
     class function IsSupported(const ADialect: string; AMajor, AMinor, APatch: Integer): Boolean; static;
     /// <summary>
-    ///   사용자 표시용 요약. 'PostgreSQL 12.0+ 권장 (현재 9.6.x)'.
+    ///   Summary for display to the user. 'PostgreSQL 12.0+ 권장 (현재 9.6.x)'.
     /// </summary>
     class function FormatWarning(const ADialect, ACurrent: string): string; static;
     /// <summary>
-    ///   UI 콜백 등록 — Workspace 가 시작 시 1회 등록, 토스트 표시. 30일 1회
-    ///   재표시는 settings.dialect.lastWarn.&lt;dialect&gt; 에 ISO8601 timestamp 기록.
+    ///   Registers the UI callback — Workspace registers it once at startup to show a toast. Showing again once per
+    ///   30 days is recorded as an ISO8601 timestamp in settings.dialect.lastWarn.&lt;dialect&gt;.
     /// </summary>
     class procedure SetOnVersionWarning(ACallback: TVersionWarningCallback); static;
     /// <summary>
-    ///   Database.Open 에서 호출 — 버전 검사 후 미달이면 콜백 호출 + 30일 throttle.
+    ///   Called from Database.Open — after the version check, if below it, calls the callback with a 30-day
+    ///   throttle.
     /// </summary>
     class procedure NotifyIfBelowMin(const ADialect, ACurrentVersion: string); static;
   end;

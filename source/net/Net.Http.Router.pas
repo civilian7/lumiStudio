@@ -21,7 +21,7 @@ uses
 type
   THttpRouter = class;
 
-  /// <summary>등록한 라우트 하나. 라우터의 것이다.</summary>
+  /// <summary>One registered route. Owned by the router.</summary>
   THttpRoute = class
   strict private
     FRouter: THttpRouter;
@@ -43,16 +43,17 @@ type
     property Methods: TArray<string> read FMethods;
     property ParameterNames: TArray<string> read FNames;
     property Handler: THttpHandler read FHandler;
-    /// <summary>이 라우트의 본문 한도. -1 이면 서버의 것, 0 이면 없음. 본문을 받기 전에 견준다. 서버의 OnRequest 를
-    ///   정했어도 지켜진다. 단, 그 서버의 Router 에 건 라우트라야 한다.</summary>
+    /// <summary>Body limit of this route. -1 means the server's, 0 means none. Compared before the body is received. It is
+    /// honored even if the server's OnRequest is set, but only for a route attached to that server's Router.</summary>
     property MaxBodyBytes: Int64 read FMaxBodyBytes write SetMaxBodyBytes;
-    /// <summary>끄면 없는 것과 같다. 아무 때나 바꾼다.</summary>
+    /// <summary>Turned off, it is as if it did not exist. Change it at any time.</summary>
     property Enabled: Boolean read FEnabled write FEnabled;
   end;
 
-  /// <summary>경로의 조각 나무. 서버가 도는 동안에도 등록할 수 있다.
-  ///   패턴: 글자 조각(ASCII 대소문자 무시), ":이름"(조각 하나), 끝 조각의 "*" 나 ":이름(*)"(남은 경로 전부, 빈 것도).
-  ///   요청 경로 끝의 슬래시는 있어도 없어도 같다.</summary>
+  /// <summary>A tree of path segments. Routes can be registered even while the server is running.
+  ///   Patterns: literal segments (ASCII case-insensitive), ":name" (one segment), "*" or ":name(*)" as the last segment
+  ///   (all of the remaining path, also empty).
+  ///   A trailing slash of the request path makes no difference.</summary>
   THttpRouter = class
   strict private
     const
@@ -106,21 +107,23 @@ type
   public
     constructor Create;
     destructor Destroy; override;
-    /// <summary>AMethod: 이름, "GET|PUT" 처럼 이은 것, 또는 "*"(모두).</summary>
+    /// <summary>AMethod: a name, joined ones like "GET|PUT", or "*" (all).</summary>
     function Add(const AMethod, APattern: string; const AHandler: THttpHandler): THttpRoute;
     function Get(const APattern: string; const AHandler: THttpHandler): THttpRoute;
     function Post(const APattern: string; const AHandler: THttpHandler): THttpRoute;
     function Put(const APattern: string; const AHandler: THttpHandler): THttpRoute;
     function Patch(const APattern: string; const AHandler: THttpHandler): THttpRoute;
     function Delete(const APattern: string; const AHandler: THttpHandler): THttpRoute;
-    /// <summary>처리기보다 먼저, 등록한 순서대로 도는 함수. 답하거나 Defer 하면 거기서 끝난다.</summary>
+    /// <summary>Functions that run before the handler, in the order registered. If one answers or calls Defer, it ends
+/// there.</summary>
     procedure Use(const AHandler: THttpHandler); overload;
-    /// <summary>APrefix 와 그 아래 경로에서만. "/api", "/api/", "/api/*" 는 같다.</summary>
+    /// <summary>Only for APrefix and the paths below it. "/api", "/api/" and "/api/*" are the same.</summary>
     procedure Use(const APrefix: string; const AHandler: THttpHandler); overload;
-    /// <summary>요청 하나를 처리한다. 돌아왔을 때는 답했거나 나중에 답하기로 했다. 맞는 것이 없으면 404, 메서드만 다르면 405 와 Allow,
-    ///   OPTIONS 면 204 와 Allow 다. HEAD 는 GET 의 라우트가 받는다.</summary>
+    /// <summary>Handles one request. On return it has answered or deferred. 404 if nothing matches; if only the method
+    /// differs, 405 with Allow; for OPTIONS, 204 with Allow. HEAD is received by the GET route.</summary>
     procedure Handle(AContext: THttpContext);
-    /// <summary>이 요청이 갈 라우트의 본문 한도. 정하지 않았으면 -1. HEAD 는 GET 의 라우트까지 본다.</summary>
+    /// <summary>Body limit of the route this request will go to. -1 if not set. For HEAD it also looks at the GET
+/// route.</summary>
     function BodyLimitOf(const ARequest: THttpRequest): Int64;
     property HasLimits: Boolean read FHasLimits;
     property RouteCount: Integer read FRouteCount;

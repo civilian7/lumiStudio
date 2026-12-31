@@ -1,6 +1,6 @@
 unit Data.Sheet.Tables;
 
-{ A table of a sheet: a part with a name whose columns have names, so that a formula can say 표1[금액]. Its cells are cells
+{ A table of a sheet: a part with a name whose columns have names, so that a formula can say '표1[금액]'. Its cells are cells
   like others; here is only what it is. }
 
 interface

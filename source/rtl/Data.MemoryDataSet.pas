@@ -1,17 +1,17 @@
 ﻿{*******************************************************************************
   Data.MemoryDataSet — TCustomMemoryDataSet / TMemoryDataSet
 
-  계층:
-    TCustomMemoryDataSet (variant 행 기반 양방향 베이스)
-      ├─ TMemoryDataSet     (메모리 DataSet, 팔레트 노출 — 자손 클래스 = 베이스)
+  Hierarchy:
+    TCustomMemoryDataSet (bidirectional base on variant rows)
+      ├─ TMemoryDataSet     (in-memory DataSet, on the palette: descendant class = base)
       └─ TQuery       (Data.Sql.Components, Connection+SQL+ApplyUpdates)
 
-  설계 요점
-    - 행 저장: TList<TArray<Variant>> — 가변 길이 자연 지원, NULL=VarIsNull
-    - 편집/Insert/Delete/Cancel 정상 동작 (풀 누수 없음)
-    - Delta 추적: TList<TRowUpdateStatus> + TDictionary<Int,TMemoryRow> 원본 스냅샷
+  Design points
+    - Row storage: TList<TArray<Variant>>: variable length naturally supported, NULL=VarIsNull
+    - Edit/Insert/Delete/Cancel work correctly (no pool leaks)
+    - Delta tracking: TList<TRowUpdateStatus> + TDictionary<Int,TMemoryRow> original snapshots
     - Bookmark = Int64 raw row index
-    - Visible 매핑(FVisible) 으로 Sort/Filter/Delete 표현
+    - Sort/Filter/Delete expressed with a Visible mapping (FVisible)
 *******************************************************************************}
 unit Data.MemoryDataSet;
 
@@ -30,14 +30,14 @@ uses
   Data.DB,
   Data.CalcRows,
   Data.RowBatch,
-  Data.FmtBcd,   // TBcd — TSortCell/TPreparedKey(정렬/Locate 사전추출 캐시) 필드 시그니처에 필요
-  System.Json,      // TJsonObject — BuildJsonDatasetBody/ApplyJsonDatasetBody 시그니처에 필요(Phase 3 T2)
-  System.Xml.Api;   // HXmlNode — LoadXmlDatasetNode(중첩 XML 재귀 파서) 시그니처에 필요(Phase 3 T2)
+  Data.FmtBcd,   // TBcd: needed for field signatures of TSortCell/TPreparedKey (pre-extraction caches for sort/Locate)
+  System.Json,      // TJsonObject: needed for the signatures of BuildJsonDatasetBody/ApplyJsonDatasetBody (Phase 3 T2)
+  System.Xml.Api;   // HXmlNode: needed for the signature of LoadXmlDatasetNode (nested XML recursive parser) (Phase 3 T2)
 {$ENDREGION}
 
 resourcestring
-  // 필터식 파서가 알리는 사유 — 바깥 프레임(SFilterExpressionError)이 이미
-  // 번역되는데 안쪽 사유만 한글로 고정돼 있었다.
+  // Reason reported by the filter expression parser. The outer frame (SFilterExpressionError) was already
+  // translated, but only the inner reason was fixed in Korean.
   SFilterExprSurplusToken = '식이 끝난 뒤 잉여 토큰이 있습니다';
   SFilterExprUnterminatedString = '문자열 리터럴이 닫히지 않았습니다';
   SFilterExprUnclosedBracket = '"]" 가 닫히지 않았습니다';
@@ -181,10 +181,10 @@ resourcestring
 
 type
   /// <summary>
-  ///   행별 변경 상태 (TClientDataSet 의 TUpdateStatus 와 동등).
+  ///   Change status per row (equivalent to TClientDataSet's TUpdateStatus).
   /// </summary>
   TRowUpdateStatus = TUpdateStatus;
-  /// <summary><see cref="TRowUpdateStatus"/> 의 집합. 델타를 뽑을 때 대상 상태를 고르는 데 씁니다.</summary>
+  /// <summary>A set of <see cref="TRowUpdateStatus"/>. Used to choose target statuses when extracting the delta.</summary>
   TRowUpdateStatusSet = TUpdateStatusSet;
 
 const
@@ -196,7 +196,7 @@ const
 type
 
   /// <summary>
-  ///   <see cref="TCustomMemoryDataSet.Aggregate"/> 가 지원하는 스칼라 집계 종류.
+  ///   Kinds of scalar aggregates that <see cref="TCustomMemoryDataSet.Aggregate"/> supports.
   /// </summary>
   TAggregateKind = (
     akSum,
@@ -208,7 +208,7 @@ type
   );
 
   /// <summary>
-  ///   변경 저널 엔트리의 종류 — 편집(Insert Post/Edit Post/Delete) 당 1개.
+  ///   Kind of change journal entry: one per edit (Insert Post/Edit Post/Delete).
   /// </summary>
   TRowChangeKind = (
     ckInsert,
@@ -217,7 +217,7 @@ type
   );
 
   /// <summary>
-  ///   변경 저널 엔트리 — Undo/SavePoint 전용(델타 산출은 행별 상태 경로).
+  ///   Change journal entry: for Undo/SavePoint only (the delta is produced via per-row status).
   /// </summary>
   TChangeEntry = record
     Seq: Int64;
@@ -225,65 +225,66 @@ type
     Kind: TRowChangeKind;
     PrevStatus: TRowUpdateStatus;
     BeforeValues: TArray<Variant>;
-    /// <summary>그때 값을 넣지 않은 필드(<see cref="TDeltaRecord.UnsetFields"/>).</summary>
+    /// <summary>Fields no value had been put in at that time (<see cref="TDeltaRecord.UnsetFields"/>).</summary>
     BeforeUnset: TArray<Boolean>;
   end;
 
   /// <summary>
-  ///   단일 행 = 컬럼별 Variant 배열(경계/interchange 타입 — 델타·저널·공개 API 전 표면에서 불변).
+  ///   A single row = a Variant array per column (boundary/interchange type: unchanged across the whole surface of delta,
+  ///   journal and public API).
   /// </summary>
   TMemoryRow = TArray<Variant>;
 
   /// <summary>
-  ///   델타 한 건 — 바뀐 행 하나의 <b>이전 값과 지금 값</b>을 함께 담습니다.
+  ///   One delta: holds both the previous values and current values of one changed row.
   /// </summary>
   /// <remarks>
-  ///   서버로 보낼 <c>UPDATE</c> 문을 만들 때 <c>WHERE</c> 절에 <see cref="OriginalValues"/> 를
-  ///   써서 낙관적 잠금을 겁니다.
+  ///   When building the <c>UPDATE</c> statement to send to a server, use <see cref="OriginalValues"/> in the
+  ///   <c>WHERE</c> clause for optimistic locking.
   /// </remarks>
   TDeltaRecord = record
-    /// <summary>원본 저장소 기준 행 인덱스(정렬·필터와 무관).</summary>
+    /// <summary>Row index in the original storage (unrelated to sorting and filtering).</summary>
     RawRowIdx: Integer;
-    /// <summary>이 행이 삽입·수정·삭제 중 무엇인지.</summary>
+    /// <summary>Whether this row was inserted, modified or deleted.</summary>
     Status: TRowUpdateStatus;
-    /// <summary>편집 전 값. 삽입 행이면 비어 있습니다.</summary>
+    /// <summary>Values before editing. Empty for an inserted row.</summary>
     OriginalValues: TArray<Variant>;
-    /// <summary>지금 값. 삭제 행이면 비어 있습니다.</summary>
+    /// <summary>Current values. Empty for a deleted row.</summary>
     CurrentValues: TArray<Variant>;
-    /// <summary>값 배열과 같은 순서의 필드명.</summary>
+    /// <summary>Field names in the same order as the value arrays.</summary>
     FieldNames: TArray<string>;
     /// <summary>
-    ///   삽입 행에서 <b>아무도 값을 넣지 않은</b> 필드. 값 배열과 같은 순서이고, 비어 있으면 모든 필드에 값을 넣은 것입니다.
-    ///   <c>INSERT</c> 는 이 필드를 빼서 데이터베이스의 기본값이 들어가게 합니다. 일부러 비운 필드(<c>Clear</c>,
-    ///   <c>Value := Null</c>)는 여기 들지 않습니다.
+    ///   Fields of an inserted row that nobody put a value in. Same order as the value arrays; empty means every
+    ///   field was given a value. <c>INSERT</c> leaves these fields out so the database defaults apply. Fields
+    ///   deliberately emptied (<c>Clear</c>, <c>Value := Null</c>) are not here.
     /// </summary>
     UnsetFields: TArray<Boolean>;
   end;
 
-  /// <summary><see cref="TDeltaRecord"/> 의 배열.</summary>
+  /// <summary>An array of <see cref="TDeltaRecord"/>.</summary>
   TDeltaRecords = TArray<TDeltaRecord>;
 
-  /// <summary>스키마를 이루는 필드 정의 하나.</summary>
+  /// <summary>One field definition that makes up a schema.</summary>
   TMemoryFieldDef = record
-    /// <summary>필드명. 대소문자를 구분하지 않고 찾습니다.</summary>
+    /// <summary>Field name. Found case-insensitively.</summary>
     Name: string;
-    /// <summary>필드 타입.</summary>
+    /// <summary>Field type.</summary>
     DataType: TFieldType;
-    /// <summary>문자열·바이트 필드의 길이. 그 외 타입에서는 무시됩니다.</summary>
+    /// <summary>Length of a string or byte field. Ignored for other types.</summary>
     Size: Integer;
-    /// <summary>필드 설명 — <c>FieldDefs</c> 의 <c>Description</c> 으로 갑니다(비어도 됩니다).</summary>
+    /// <summary>Field description: goes to the <c>Description</c> of <c>FieldDefs</c> (may be empty).</summary>
     Description: string;
-    /// <summary>십진수 필드(<c>ftBCD</c>, <c>ftFMTBcd</c>)의 유효 숫자 수. 모르면 0.</summary>
+    /// <summary>Number of significant digits of a decimal field (<c>ftBCD</c>, <c>ftFMTBcd</c>). 0 if unknown.</summary>
     Precision: Integer;
-    /// <summary>필드 정의 하나를 만듭니다.</summary>
-    /// <param name="AName">필드명.</param>
-    /// <param name="ADataType">필드 타입.</param>
-    /// <param name="ASize">문자열·바이트 길이(기본 0).</param>
-    /// <returns>채워진 필드 정의.</returns>
+    /// <summary>Creates one field definition.</summary>
+    /// <param name="AName">Field name.</param>
+    /// <param name="ADataType">Field type.</param>
+    /// <param name="ASize">String/byte length (default 0).</param>
+    /// <returns>The filled field definition.</returns>
     class function Make(const AName: string; ADataType: TFieldType; ASize: Integer = 0): TMemoryFieldDef; static;
   end;
 
-  /// <summary>파싱된 정렬 키 1개(IndexFieldNames 파서 결과).</summary>
+  /// <summary>One parsed sort key (result of the IndexFieldNames parser).</summary>
   TDataSetSortKey = record
     FieldIdx: Integer;
     Descending: Boolean;
@@ -291,266 +292,269 @@ type
   end;
 
   /// <summary>
-  ///   내부 필드 타입 분류 — GetFieldData/SetFieldData/비교/필터/정렬/Locate/직렬화 전 분기의 단일 원천.
-  ///   TSortCell/TPreparedKey(정렬·Locate 사전추출 캐시) 필드 시그니처가 참조하므로 interface 에 둔다.
+  ///   Internal field type classification: the single source of all branches of GetFieldData/SetFieldData/compare/filter/
+  ///   sort/Locate/serialization. In interface because field signatures of TSortCell/TPreparedKey (pre-extraction caches
+  ///   for sort and Locate) refer to it.
   /// </summary>
   TTypeClass = (
     tcString,     // ftString/ftWideString/ftFixedChar/ftFixedWideChar/ftGuid — string variant
-    tcMemo,       // ftMemo/ftWideMemo — string variant, IO 는 blob 스트림 경로
+    tcMemo,       // ftMemo/ftWideMemo: string variant, IO goes through the blob stream path
     tcInteger,    // ftInteger/ftLargeInt/ftSmallint/ftWord/ftByte/ftShortint/ftLongWord/ftAutoInc — Int64
     tcFloat,      // ftFloat/ftSingle — Double
-    tcCurrency,   // ftCurrency/ftBCD — Currency(varCurrency). IO 버퍼는 ftCurrency 가 Double, ftBCD 가 Currency
+    tcCurrency,   // ftCurrency/ftBCD: Currency (varCurrency). The IO buffer is Double for ftCurrency and Currency for ftBCD
     tcDateTime,   // ftDate/ftTime/ftDateTime/ftTimeStamp — TDateTime
     tcBoolean,    // ftBoolean
-    tcBlob,       // ftBlob/ftBytes/ftVarBytes — varByte 배열(스트림 없는 후자 2종은 버퍼 직결)
-    tcBcd,        // ftFmtBcd — string variant(BcdToStr Invariant 정규화), IO 버퍼는 TBcd
-    tcDataSet,    // ftDataSet(Phase 3 T2) — IInterface(INestedHolder) refcount 홀더 variant(varUnknown).
-                  //   Get/SetFieldData 버퍼 경로 대상 아님(TDataSetField 는 버퍼를 거치지 않음) —
-                  //   두 함수 모두 이 타입클래스용 arm 이 없어 기존 else 폴백(무시)으로 자연 처리된다.
-                  //   비교/필터/정렬/집계/Range/CloneCursor 는 명시적으로 차단(비교 불가) — 직렬화
-                  //   (SCMD/XML/JSON) 3형식만 재귀 지원, CSV 는 명시 예외.
+    tcBlob,       // ftBlob/ftBytes/ftVarBytes: varByte array (the latter two without a stream go straight to the buffer)
+    tcBcd,        // ftFmtBcd: string variant (normalized by BcdToStr Invariant), the IO buffer is TBcd
+    tcDataSet,    // ftDataSet (Phase 3 T2): IInterface (INestedHolder) refcounted holder variant (varUnknown).
+                  //   Not a target of the Get/SetFieldData buffer path (TDataSetField does not go through the buffer):
+                  //   neither function has an arm for this type class, so the existing else fallback (ignore) handles it.
+                  //   Compare/filter/sort/aggregate/Range/CloneCursor are explicitly blocked (not comparable): only the
+                  //   3 serialization formats (SCMD/XML/JSON) support recursion; CSV raises explicitly.
     tcUnsupported
   );
 
   /// <summary>
-  ///   <see cref="TColumnStore"/> 의 문자열류 컬럼(tcString/tcMemo/tcBcd) 물리 저장 방식 —
-  ///   <see cref="TCustomMemoryDataSet.StringStorage"/> 프로퍼티가 노출한다(메모리 튜닝 T3).
+  ///   Physical storage of the string-like columns (tcString/tcMemo/tcBcd) of <see cref="TColumnStore"/>, exposed by the
+  ///   <see cref="TCustomMemoryDataSet.StringStorage"/> property (memory tuning T3).
   /// </summary>
   TStringStorage = (
-    /// <summary>UnicodeString(UTF-16, 2바이트/문자) 그대로 보관 — 기본값, 완전 무회귀.</summary>
+    /// <summary>Kept as UnicodeString (UTF-16, 2 bytes/character): default, no regression at all.</summary>
     ssUnicode,
     /// <summary>
-    ///   UTF8String(가변 1~4바이트/문자, ASCII 는 1바이트)로 인코딩해 보관한다. 논리 페이로드는
-    ///   ASCII 위주 데이터에서 절반 수준(1바이트/문자 vs UTF-16 의 2바이트/문자)이지만, <b>실측
-    ///   힙 절감폭은 문자열 길이에 크게 좌우된다</b> — 런타임 메모리 관리자의 소블록 버킷(고정
-    ///   크기 단위 반올림) 특성상 10자 안팎의 짧은 문자열은 두 인코딩이 같은 버킷으로 반올림되어
-    ///   절감이 거의 없을 수 있고(<c>db/bench/MemBench.dpr</c> 실측 참조 — 짧은 코드성 필드),
-    ///   설명/메모류처럼 상대적으로 긴 문자열일수록 절감이 뚜렷해진다. 대신 경계
-    ///   (<see cref="TColumnStore.GetStr"/>/<see cref="TColumnStore.SetStr"/>/
-    ///   <see cref="TColumnStore.GetCellVariant"/>)에서 매번 UTF8↔UTF16 변환이 발생해 Sort/
-    ///   Filter/Locate 등 문자열 핫패스가 그만큼 느려진다. 값 시맨틱은 완전히 동일하다(UTF-8 은
-    ///   무손실 인코딩이므로 서로게이트 페어를 포함한 모든 문자가 무손실 왕복한다).
+    ///   Encoded and kept as UTF8String (variable 1 to 4 bytes/character, 1 byte for ASCII). The logical payload is about
+    ///   half for mostly-ASCII data (1 byte/character vs 2 bytes/character in UTF-16), but the actual heap saving
+    ///   depends heavily on string length: because of the small-block buckets of the runtime memory manager (rounding
+    ///   to fixed size units), short strings of around 10 characters may round to the same bucket in both encodings and
+    ///   save almost nothing (see the measurements in <c>db/bench/MemBench.dpr</c>: short code-like fields), while the
+    ///   saving grows clear for relatively long strings such as descriptions and memos. In exchange, UTF8↔UTF16
+    ///   conversion happens every time at the boundary (<see cref="TColumnStore.GetStr"/>/
+    ///   <see cref="TColumnStore.SetStr"/>/<see cref="TColumnStore.GetCellVariant"/>), slowing string hot paths such as
+    ///   Sort/Filter/Locate accordingly. Value semantics are exactly the same (UTF-8 is a lossless encoding, so every
+    ///   character including surrogate pairs round-trips without loss).
     /// </summary>
     ssUtf8
   );
 
   /// <summary>
-  ///   Variant 행(TMemoryRow) 물리 저장을 대체하는 컬럼 지향 typed 저장소 — 공개 표면 없음(이 유닛
-  ///   내부 전용, 필드 타입으로 참조되는 관계상 선언만 interface 에 둔다). 스키마 컬럼마다
-  ///   타입클래스별 typed 벡터(<see cref="TTypeClass"/> 매핑: tcInteger→Int64, tcBoolean→Boolean,
+  ///   Column-oriented typed storage replacing the Variant row (TMemoryRow) physical storage: no public surface (internal
+  ///   to this unit; only declared in interface because field types refer to it). For each schema column it keeps a typed
+  ///   vector per type class (<see cref="TTypeClass"/> mapping: tcInteger→Int64, tcBoolean→Boolean,
   ///   tcFloat/tcDateTime→Double, tcCurrency→Currency, tcString/tcMemo/tcBcd→string, tcBlob→TBytes,
-  ///   tcDataSet→IInterface)와 컬럼별 NULL 비트맵(TArray&lt;Boolean&gt;)을 보관한다. 경계(Variant)/
-  ///   핫패스(typed) 이중 API 를 제공한다 — 경계 API 는 항상 NULL을 단일 Variant Null 로 정규화
-  ///   (입력 VarIsNull/VarIsEmpty 모두 NULL, 출력은 항상 Null). 용량은 기하 성장(×2)하며, 행 삭제는
-  ///   전 컬럼 O(n) 시프트(구 TList&lt;TMemoryRow&gt;.Delete 와 동일 계약 — RawRowIdx 시프트 시맨틱
-  ///   불변). 관리형 컬럼(문자열/바이트/인터페이스)은 삭제·NULL 대입 시 명시적으로 슬롯을 해제해
-  ///   참조를 즉시 반환한다(중첩 tcDataSet 홀더의 refcount 유지). 전체 구현은 implementation
-  ///   섹션의 'TColumnStore' region 참조.
+  ///   tcDataSet→IInterface) and a NULL bitmap per column (TArray&lt;Boolean&gt;). It provides a dual API, boundary
+  ///   (Variant) and hot path (typed): the boundary API always normalizes NULL to a single Variant Null (input
+  ///   VarIsNull/VarIsEmpty are both NULL, output is always Null). Capacity grows geometrically (×2); deleting a row is
+  ///   an O(n) shift of every column (same contract as the old TList&lt;TMemoryRow&gt;.Delete: RawRowIdx shift semantics
+  ///   unchanged). Managed columns (string/bytes/interface) explicitly release slots on delete and NULL assignment so
+  ///   references are returned at once (keeps the refcount of nested tcDataSet holders). The whole implementation is in
+  ///   the 'TColumnStore' region of the implementation section.
   /// </summary>
   TColumnStore = class
   strict private
-    FSchema: TArray<TMemoryFieldDef>;    // Rebuild 가 유지하는 스키마 사본(컬럼→타입클래스/슬롯 매핑 원천, 이름 기준 마이그레이션용)
-    FTypeClasses: TArray<TTypeClass>;    // 컬럼별 타입클래스(FSchema 와 평행)
-    FSlot: TArray<Integer>;                // 컬럼별 해당 타입 그룹 배열(FIntCols 등) 내 인덱스(FSchema 와 평행)
-    FNulls: TArray<TArray<Boolean>>;       // 컬럼별 NULL 비트맵(FSchema 와 평행, 각 길이=FCapacity)
+    FSchema: TArray<TMemoryFieldDef>;    // Copy of the schema Rebuild maintains (source of the column→type class/slot mapping, for migration by name)
+    FTypeClasses: TArray<TTypeClass>;    // Type class per column (parallel to FSchema)
+    FSlot: TArray<Integer>;                // Per column, the index within the array of its type group (FIntCols etc.) (parallel to FSchema)
+    FNulls: TArray<TArray<Boolean>>;       // NULL bitmap per column (parallel to FSchema, each of length FCapacity)
 
-    FIntCols: TArray<TArray<Int64>>;       // tcInteger 컬럼들
-    FBoolCols: TArray<TArray<Boolean>>;    // tcBoolean 컬럼들
-    FFloatCols: TArray<TArray<Double>>;    // tcFloat/tcDateTime 컬럼들(공용 — 경계 Variant 서브타입만 Get 시점에 분기)
-    FExactCols: TArray<TArray<Int64>>;     // FFloatCols 와 평행 — Double 에 담기지 않는 금액의 원래 값(Currency 내부
-                                           //   표현, 0 = 없음). 그런 금액이 처음 들어올 때만 할당한다.
-    FCurrCols: TArray<TArray<Currency>>;   // tcCurrency 컬럼들
-    FStrCols: TArray<TArray<string>>;      // tcString/tcMemo/tcBcd 컬럼들 — ssUnicode 모드 전용(ssUtf8 이면 0개 컬럼)
-    FStrColsU8: TArray<TArray<UTF8String>>; // tcString/tcMemo/tcBcd 컬럼들 — ssUtf8 모드 전용(ssUnicode 이면 0개 컬럼).
-                                            //   FStrCols 와 동시에 채워지지 않는다(이중 보유 금지 — FStringStorage 가
-                                            //   가리키는 한쪽만 실제 컬럼을 갖고, 반대쪽은 항상 빈 배열).
-    FBlobCols: TArray<TArray<TBytes>>;     // tcBlob 컬럼들
-    FIntfCols: TArray<TArray<IInterface>>; // tcDataSet 컬럼들(중첩 홀더 — refcount 유지)
+    FIntCols: TArray<TArray<Int64>>;       // tcInteger columns
+    FBoolCols: TArray<TArray<Boolean>>;    // tcBoolean columns
+    FFloatCols: TArray<TArray<Double>>;    // tcFloat/tcDateTime columns (shared: only the boundary Variant subtype branches at Get time)
+    FExactCols: TArray<TArray<Int64>>;     // Parallel to FFloatCols: original value of amounts that do not fit in a Double (Currency internal
+                                           //   representation, 0 = none). Allocated only when such an amount first comes.
+    FCurrCols: TArray<TArray<Currency>>;   // tcCurrency columns
+    FStrCols: TArray<TArray<string>>;      // tcString/tcMemo/tcBcd columns: ssUnicode mode only (0 columns if ssUtf8)
+    FStrColsU8: TArray<TArray<UTF8String>>; // tcString/tcMemo/tcBcd columns: ssUtf8 mode only (0 columns if ssUnicode).
+                                            //   Never filled at the same time as FStrCols (no double holding: only the
+                                            //   one FStringStorage points to has real columns, the other is always empty).
+    FBlobCols: TArray<TArray<TBytes>>;     // tcBlob columns
+    FIntfCols: TArray<TArray<IInterface>>; // tcDataSet columns (nested holders: refcount kept)
 
-    FRowCount: Integer;                    // 논리 행 수
-    FVersion: Int64;                       // 행이 바뀔 때마다 는다 — 유일 인덱스가 다시 읽을 때를 안다
-    FCapacity: Integer;                    // 전 컬럼 공용 할당 길이(기하 성장)
-    FStringStorage: TStringStorage;      // 문자열류 컬럼 물리 저장 모드(기본 ssUnicode) — SetStringStorage 참조
+    FRowCount: Integer;                    // Logical row count
+    FVersion: Int64;                       // Goes up each time a row changes: tells the unique index when to read again
+    FCapacity: Integer;                    // Allocated length shared by all columns (geometric growth)
+    FStringStorage: TStringStorage;      // Physical storage mode of string-like columns (default ssUnicode): see SetStringStorage
 
     procedure EnsureCapacity(ANeeded: Integer);
     function  GetColumnCount: Integer;
     procedure SetStringStorage(AValue: TStringStorage);
   public
-    /// <summary>스키마 없이 빈 저장소로 시작한다 — 최초 컬럼 구성은 <see cref="Rebuild"/> 가 담당한다.</summary>
+    /// <summary>Starts as an empty storage without a schema: <see cref="Rebuild"/> does the first column setup.</summary>
     constructor Create;
 
     /// <summary>
-    ///   저장소의 컬럼 구성을 <c>ASchema</c> 에 맞춰 (재)구성한다. 이름+타입클래스가 일치하는 기존
-    ///   컬럼은 typed 벡터를 그대로 이관(셀 재변환 없음)하고, 새 이름은 빈(전부 NULL) 컬럼으로,
-    ///   사라진 이름은 폐기한다. InternalAddField/InternalDeleteField 의 행 마이그레이션 및
-    ///   SetSchema(Clear 직후 스키마 전환) 가 공유하는 단일 원천이다.
+    ///   (Re)builds the column setup of the storage to match <c>ASchema</c>. Existing columns whose name and type class
+    ///   match move their typed vector as is (no cell reconversion), new names become empty (all NULL) columns, and names
+    ///   that disappeared are discarded. The single source shared by the row migration of
+    ///   InternalAddField/InternalDeleteField and by SetSchema (schema switch right after Clear).
     /// </summary>
     procedure Rebuild(const ASchema: TArray<TMemoryFieldDef>);
 
-    /// <summary>맨 뒤에 행 하나를 붙입니다.</summary>
+    /// <summary>Appends one row at the end.</summary>
     /// <remarks>
-    ///   주의: <c>Insert</c>/<c>Post</c> 를 거치지 않는 <b>대량 적재용</b> 경로라 변경 이력에 남지
-    ///   않습니다. 편집 이력이 필요하면 표준 <c>TDataSet</c> 편집 경로를 쓰십시오.
+    ///   Warning: this is a bulk loading path that does not go through <c>Insert</c>/<c>Post</c>, so it is not
+    ///   recorded in the change history. If you need edit history, use the standard <c>TDataSet</c> edit path.
     /// </remarks>
     procedure AppendRow(const ARow: TMemoryRow);
     /// <summary>
-    ///   전 컬럼 NULL 인 빈 행 1개를 말미에 추가하고 새 행의 인덱스를 반환한다 — SCMD Load 의
-    ///   typed 직결 경로 전용(경계 Variant 행 조립 없이 이어서 셀별로 typed Set* 를 호출해 채운다).
+    ///   Adds one empty row with every column NULL at the end and returns the new row's index: only for the typed direct
+    ///   path of SCMD Load (fill it by calling typed Set* per cell, without assembling a boundary Variant row).
     /// </summary>
     function  AppendBlankRow: Integer;
-    /// <summary>행 1개를 경계 Variant 배열로 추출한다(materialize — 저장소와 독립적인 사본).</summary>
+    /// <summary>Extracts one row as a boundary Variant array (materialize: a copy independent of the storage).</summary>
     function  ExtractRow(ARowIdx: Integer): TMemoryRow;
-    /// <summary>행 1개를 경계 Variant 배열로 전체 교체한다.</summary>
+    /// <summary>Replaces one row entirely with a boundary Variant array.</summary>
     procedure SetRow(ARowIdx: Integer; const ARow: TMemoryRow);
-    /// <summary>셀 1개를 경계 Variant 로 읽는다 — NULL 은 항상 <c>Null</c>.</summary>
+    /// <summary>Reads one cell as a boundary Variant: NULL is always <c>Null</c>.</summary>
     function  GetCellVariant(ARowIdx, ACol: Integer): Variant;
-    /// <summary>셀 1개를 경계 Variant 로 쓴다 — <c>VarIsNull</c>/<c>VarIsEmpty</c> 입력 모두 NULL 로 단일화.</summary>
+    /// <summary>Writes one cell as a boundary Variant: <c>VarIsNull</c>/<c>VarIsEmpty</c> inputs are both unified to NULL.</summary>
     procedure SetCellVariant(ARowIdx, ACol: Integer; const AValue: Variant);
-    /// <summary>행 1개를 물리 삭제한다 — 전 컬럼 O(n) 시프트(RawRowIdx 시맨틱 불변).</summary>
+    /// <summary>Physically deletes one row: O(n) shift of every column (RawRowIdx semantics unchanged).</summary>
     procedure DeleteRow(ARowIdx: Integer);
-    /// <summary>모든 행을 지웁니다. 스키마는 남습니다.</summary>
+    /// <summary>Deletes all rows. The schema remains.</summary>
     procedure Clear;
     /// <summary>
-    ///   전 컬럼(+NULL 비트맵) 벡터의 할당 길이를 <see cref="RowCount"/> 로 정확히 맞춰, 기하 성장
-    ///   (×2)이 남긴 초과 용량을 회수한다. 대량 적재(AppendRow 반복) 직후 호출하면 유효하다 —
-    ///   이후 다시 AppendRow 를 호출하면 그 시점부터 기하 성장이 재개된다(무해, 트림 효과만 소멸).
+    ///   Sets the allocated length of every column vector (+NULL bitmaps) exactly to <see cref="RowCount"/>, reclaiming
+    ///   the excess capacity left by geometric growth (×2). Useful when called right after bulk loading (repeated
+    ///   AppendRow): calling AppendRow again later resumes geometric growth from that point (harmless, only the trim
+    ///   effect is lost).
     /// </summary>
     procedure TrimExcess;
 
-    { 핫패스(typed) — Variant 를 거치지 않고 컬럼 벡터를 직접 읽고 쓴다.
-      주의: 반드시 IsNull 로 먼저 확인한 뒤 타입에 맞는 Get* 를 부른다. }
+    { Hot path (typed): reads and writes the column vectors directly without going through Variant.
+      Warning: check with IsNull first, then call the Get* that matches the type. }
 
-    /// <summary>셀이 NULL 인지. 다른 <c>Get*</c> 를 부르기 전에 먼저 확인하십시오.</summary>
-    /// <param name="ARowIdx">원본 저장소 기준 행 인덱스.</param>
-    /// <param name="ACol">컬럼 인덱스.</param>
-    /// <returns>NULL 이면 True.</returns>
+    /// <summary>Whether a cell is NULL. Check this before calling other <c>Get*</c>.</summary>
+    /// <param name="ARowIdx">Row index in the original storage.</param>
+    /// <param name="ACol">Column index.</param>
+    /// <returns>True if NULL.</returns>
     function  IsNull(ARowIdx, ACol: Integer): Boolean; inline;
-    /// <summary>정수 셀을 읽습니다. NULL 이면 값은 정의되지 않습니다.</summary>
+    /// <summary>Reads an integer cell. The value is undefined if NULL.</summary>
     function  GetInt(ARowIdx, ACol: Integer): Int64;
-    /// <summary>실수 셀을 읽습니다. NULL 이면 값은 정의되지 않습니다.</summary>
+    /// <summary>Reads a real cell. The value is undefined if NULL.</summary>
     function  GetFloat(ARowIdx, ACol: Integer): Double;
-    /// <summary>실수 셀에 Double 로는 담기지 않는 금액이 들어 있으면 그 금액을 읽습니다.</summary>
-    /// <returns>그런 금액이 없으면 False — <c>GetFloat</c> 의 값이 전부입니다.</returns>
+    /// <summary>If a real cell holds an amount that does not fit in a Double, reads that amount.</summary>
+    /// <returns>False if there is no such amount: the value of <c>GetFloat</c> is all there is.</returns>
     function  TryGetExactAmount(ARowIdx, ACol: Integer; out AValue: Currency): Boolean;
-    /// <summary>통화 셀을 읽습니다. NULL 이면 값은 정의되지 않습니다.</summary>
+    /// <summary>Reads a currency cell. The value is undefined if NULL.</summary>
     function  GetCurrency(ARowIdx, ACol: Integer): Currency;
-    /// <summary>문자열 셀을 읽습니다. NULL 이면 빈 문자열입니다.</summary>
+    /// <summary>Reads a string cell. Empty string if NULL.</summary>
     function  GetStr(ARowIdx, ACol: Integer): string;
-    /// <summary>불리언 셀을 읽습니다. NULL 이면 값은 정의되지 않습니다.</summary>
+    /// <summary>Reads a boolean cell. The value is undefined if NULL.</summary>
     function  GetBool(ARowIdx, ACol: Integer): Boolean;
-    /// <summary>바이트 셀을 읽습니다. NULL 이면 빈 배열입니다.</summary>
+    /// <summary>Reads a bytes cell. Empty array if NULL.</summary>
     function  GetBytes(ARowIdx, ACol: Integer): TBytes;
-    /// <summary>인터페이스 셀(중첩 데이터셋 등)을 읽습니다. NULL 이면 nil 입니다.</summary>
+    /// <summary>Reads an interface cell (nested dataset etc.). nil if NULL.</summary>
     function  GetIntf(ARowIdx, ACol: Integer): IInterface;
 
-    /// <summary>셀을 NULL 로 만듭니다.</summary>
+    /// <summary>Makes a cell NULL.</summary>
     procedure SetNullCell(ARowIdx, ACol: Integer);
-    /// <summary>정수 셀에 값을 씁니다. NULL 표시가 해제됩니다.</summary>
+    /// <summary>Writes a value to an integer cell. The NULL mark is cleared.</summary>
     procedure SetInt(ARowIdx, ACol: Integer; AValue: Int64);
-    /// <summary>실수 셀에 값을 씁니다. NULL 표시가 해제됩니다.</summary>
+    /// <summary>Writes a value to a real cell. The NULL mark is cleared.</summary>
     procedure SetFloat(ARowIdx, ACol: Integer; AValue: Double);
-    /// <summary>실수 셀에 금액을 씁니다. Double 로 되돌아오지 않는 금액은 원래 값도 함께 둡니다.</summary>
+    /// <summary>Writes an amount to a real cell. An amount that does not come back from Double keeps its original value too.</summary>
     procedure SetFloatAmount(ARowIdx, ACol: Integer; const AValue: Currency);
-    /// <summary>BCD 셀에 금액을 씁니다. NULL 표시가 해제됩니다.</summary>
+    /// <summary>Writes an amount to a BCD cell. The NULL mark is cleared.</summary>
     procedure SetBcdAmount(ARowIdx, ACol: Integer; const AValue: Currency);
-    /// <summary>통화 셀에 값을 씁니다. NULL 표시가 해제됩니다.</summary>
+    /// <summary>Writes a value to a currency cell. The NULL mark is cleared.</summary>
     procedure SetCurrency(ARowIdx, ACol: Integer; const AValue: Currency);
-    /// <summary>문자열 셀에 값을 씁니다. NULL 표시가 해제됩니다.</summary>
+    /// <summary>Writes a value to a string cell. The NULL mark is cleared.</summary>
     procedure SetStr(ARowIdx, ACol: Integer; const AValue: string);
-    /// <summary>불리언 셀에 값을 씁니다. NULL 표시가 해제됩니다.</summary>
+    /// <summary>Writes a value to a boolean cell. The NULL mark is cleared.</summary>
     procedure SetBool(ARowIdx, ACol: Integer; AValue: Boolean);
-    /// <summary>바이트 셀에 값을 씁니다. NULL 표시가 해제됩니다.</summary>
+    /// <summary>Writes a value to a bytes cell. The NULL mark is cleared.</summary>
     procedure SetBytes(ARowIdx, ACol: Integer; const AValue: TBytes);
-    /// <summary>인터페이스 셀(중첩 데이터셋 등)에 값을 씁니다. NULL 표시가 해제됩니다.</summary>
+    /// <summary>Writes a value to an interface cell (nested dataset etc.). The NULL mark is cleared.</summary>
     procedure SetIntf(ARowIdx, ACol: Integer; const AValue: IInterface);
 
-    /// <summary>논리 행 수(구 FRows.Count 대응).</summary>
+    /// <summary>Logical row count (corresponds to the old FRows.Count).</summary>
     property RowCount: Integer read FRowCount;
-    /// <summary>행을 넣고 고치고 지울 때마다 하나씩 늘어난다.</summary>
+    /// <summary>Goes up by one each time a row is inserted, modified or deleted.</summary>
     property Version: Int64 read FVersion;
-    /// <summary>컬럼 수(구 Length(FSchema) 대응).</summary>
+    /// <summary>Number of columns (corresponds to the old Length(FSchema)).</summary>
     property ColumnCount: Integer read GetColumnCount;
     /// <summary>
-    ///   문자열류 컬럼(tcString/tcMemo/tcBcd) 물리 저장 모드(기본 <see cref="TStringStorage.ssUnicode"/>).
-    ///   <see cref="RowCount"/>&gt;0 인 상태에서 대입하면 <see cref="EDatabaseError"/>(재인코딩
-    ///   마이그레이션은 지원하지 않는다 — 행을 비운 뒤 변경).
+    ///   Physical storage mode of string-like columns (tcString/tcMemo/tcBcd) (default
+    ///   <see cref="TStringStorage.ssUnicode"/>). Assigning while <see cref="RowCount"/>&gt;0 raises
+    ///   <see cref="EDatabaseError"/> (re-encoding migration is not supported: empty the rows, then change).
     /// </summary>
     property StringStorage: TStringStorage read FStringStorage write SetStringStorage;
   end;
 
   /// <summary>
-  ///   ApplySort 의 Schwartzian 변환용 사전 추출 셀 1개(행×정렬키 조합 — O(n·k)로 1회 산출한 뒤
-  ///   O(n log n) 비교 단계에서는 Variant 변환 없이 이 값만 사용한다). CompareCellToValue 와 동일한
-  ///   타입클래스 분기·NULL 최소 규칙·변환 실패 폴백(VariantFallbackCompare)을 유지한다 — 상세는
-  ///   TCustomMemoryDataSet.ExtractSortCell/CompareSortCells XML 문서 참조.
+  ///   One pre-extracted cell for the Schwartzian transform of ApplySort (row×sort key combination: computed once in
+  ///   O(n·k), then the O(n log n) comparison stage uses only this value without Variant conversion). Keeps the same type
+  ///   class branches, NULL-lowest rule and conversion failure fallback (VariantFallbackCompare) as CompareCellToValue:
+  ///   see the XML docs of TCustomMemoryDataSet.ExtractSortCell/CompareSortCells for details.
   /// </summary>
   TSortCell = record
     IsNull: Boolean;
     Num: Double;         // tcFloat/tcDateTime
-    Whole: Int64;        // tcInteger·tcBoolean(Ord) 값, tcCurrency 의 내부 표현, tcFloat 의 금액 — Double 이면 큰 수가 틀어진다
-    NumValid: Boolean;   // False 면 RawValue 로 VariantFallbackCompare 폴백(원본 예외 시맨틱과 동형)
-    Str: string;          // tcString/tcMemo 원본, tcBcd 파싱 실패 시 폴백 비교용
+    Whole: Int64;        // tcInteger/tcBoolean (Ord) value, tcCurrency internal representation, tcFloat amount: Double would distort large numbers
+    NumValid: Boolean;   // If False, falls back to VariantFallbackCompare with RawValue (same as the original exception semantics)
+    Str: string;          // tcString/tcMemo original, for fallback comparison when tcBcd parsing fails
     Bcd: TBcd;
     BcdValid: Boolean;
-    RawValue: Variant;    // 변환 실패 시 원본 Variant 비교(VariantFallbackCompare) 대상
+    RawValue: Variant;    // Target of the original Variant comparison (VariantFallbackCompare) on conversion failure
   end;
 
   /// <summary>
-  ///   Locate/Lookup 의 사전 준비된 키 값 1개(MatchKeyAtRowPrepared 전용). 키 값은 후보 행 순회
-  ///   내내 불변이므로 대소문자 폴딩·BCD 파싱을 루프 밖에서 1회만 수행해 둔다 — 상세는
-  ///   TCustomMemoryDataSet.PrepareLocateKeys/MatchKeyAtRowPrepared XML 문서 참조.
+  ///   One pre-prepared key value of Locate/Lookup (only for MatchKeyAtRowPrepared). The key value does not change during
+  ///   the traversal of candidate rows, so case folding and BCD parsing are done once outside the loop: see the XML docs
+  ///   of TCustomMemoryDataSet.PrepareLocateKeys/MatchKeyAtRowPrepared for details.
   /// </summary>
   TPreparedKey = record
     TypeClass: TTypeClass;
-    RawValue: Variant;    // 기본(비문자열·비BCD) 분기 — VarCompareValue 원본 그대로 사용
-    FoldedStr: string;     // loCaseInsensitive 반영(또는 원본) 키 문자열 — tcString/tcMemo/tcBcd 폴백용
+    RawValue: Variant;    // Default (non-string, non-BCD) branch: VarCompareValue used on the original as is
+    FoldedStr: string;     // Key string with loCaseInsensitive applied (or the original): for tcString/tcMemo/tcBcd fallback
     BcdValue: TBcd;
     BcdValid: Boolean;
   end;
 
   /// <summary>
-  ///   <see cref="TCustomMemoryDataSet.LoadFromDataSet"/> 적재 방식을 지정하는 옵션.
+  ///   Option specifying how <see cref="TCustomMemoryDataSet.LoadFromDataSet"/> loads.
   /// </summary>
   TLoadOption = (
-    /// <summary>대상 스키마를 소스 필드 구성으로 (재)정의한다. 없으면 대상의 기존 스키마를 그대로 쓴다.</summary>
+    /// <summary>(Re)defines the target schema from the source field setup. Without it the target's existing schema is used as is.</summary>
     loStructure,
-    /// <summary>소스 행 데이터를 대상으로 복사한다. 없으면 구조만 처리하고 데이터는 복사하지 않는다.</summary>
+    /// <summary>Copies source row data to the target. Without it only the structure is handled and no data is copied.</summary>
     loData,
-    /// <summary>대상의 기존 행을 비우지 않고 뒤에 이어 붙인다. 없으면 적재 전 기존 데이터를 비운다.</summary>
+    /// <summary>Appends after the target's existing rows without emptying them. Without it existing data is emptied before loading.</summary>
     loAppend,
-    /// <summary><c>loAppend</c> 로 붙인 행을 새로 넣은 행(<c>susInserted</c>)으로 변경 기록에 남긴다 — 서버로 보낼
-    ///   행일 때. 없으면 원래 있던 행으로 붙인다(서버로 보내지 않는다).</summary>
+    /// <summary>Records rows appended with <c>loAppend</c> in the change log as newly inserted rows (<c>susInserted</c>), for
+    ///   rows to be sent to the server. Without it they are appended as rows that already existed (not sent to the
+    ///   server).</summary>
     loAsInserted,
-    /// <summary>Data.MemoryDataSet 이 지원하지 않는 소스 필드 타입을 건너뛴다. 없으면 예외가 발생한다.</summary>
+    /// <summary>Skips source field types Data.MemoryDataSet does not support. Without it an exception is raised.</summary>
     loSkipUnsupported
   );
-  /// <summary><see cref="TLoadOption"/> 의 집합.</summary>
+  /// <summary>A set of <see cref="TLoadOption"/>.</summary>
   TLoadOptions = set of TLoadOption;
 
-  /// <summary>스냅숏으로 저장할 행.</summary>
+  /// <summary>Rows to save as a snapshot.</summary>
   TSaveRows = (
-    /// <summary>지워지지 않은 모든 행 — 필터·범위·마스터 연결·상태 필터로 가려진 행도 담는다.</summary>
+    /// <summary>All rows not deleted: includes rows hidden by filter, range, master link and status filter.</summary>
     srAll,
-    /// <summary>지금 보이는 행만.</summary>
+    /// <summary>Only the rows visible now.</summary>
     srVisible
   );
 
-  /// <summary>유일 인덱스(<c>ixUnique</c>·<c>ixPrimary</c>)의 값이 겹칠 때 난다. 메시지가 인덱스와 겹친 값을 말한다.</summary>
+  /// <summary>Raised when values of a unique index (<c>ixUnique</c>, <c>ixPrimary</c>) collide. The message names the index and the colliding value.</summary>
   EDuplicateKey = class(EDatabaseError);
 
-  { 전방 선언 — TAggregates.DataSet 프로퍼티(소유 데이터셋 역참조)용 }
+  { Forward declaration: for the TAggregates.DataSet property (back reference to the owning dataset) }
   TCustomMemoryDataSet = class;
 
   TAggregateItem = class;
   TAggUpdateEvent = procedure(Agg: TAggregateItem) of object;
 
   /// <summary>
-  ///   <see cref="TCustomMemoryDataSet.Aggregates"/> 컬렉션의 항목 1개 — 유지형(자동 재계산) 집계
-  ///   1건을 정의한다. <c>GroupingLevel=0</c> 이면 표시 행 전체 대상 스칼라 값(<see cref="Aggregate"/>
-  ///   와 동일 계산), <c>GroupingLevel=N&gt;0</c> 이면 현재 활성 정렬(<c>IndexFieldNames</c>/
-  ///   <c>IndexName</c>)의 선두 N개 키 값이 같은 행들끼리 묶은 그룹별 값이다(TClientDataSet
-  ///   <c>GroupState</c> 상당). <c>Value</c> 는 <see cref="TCustomMemoryDataSet.AggregatesActive"/> 가
-  ///   True 인 동안 편집/뷰 재구성 시점마다 자동 재계산된 캐시를 읽는다.
+  ///   One item of the <see cref="TCustomMemoryDataSet.Aggregates"/> collection: defines one maintained (automatically
+  ///   recalculated) aggregate. With <c>GroupingLevel=0</c> it is a scalar over all displayed rows (same computation as
+  ///   <see cref="Aggregate"/>); with <c>GroupingLevel=N&gt;0</c> it is a value per group of rows having the same values
+  ///   in the first N keys of the currently active sort (<c>IndexFieldNames</c>/<c>IndexName</c>) (equivalent to
+  ///   TClientDataSet <c>GroupState</c>). <c>Value</c> reads the cache recalculated automatically at each edit/view
+  ///   rebuild while <see cref="TCustomMemoryDataSet.AggregatesActive"/> is True.
   /// </summary>
   TAggregateItem = class(TCollectionItem)
   strict private
@@ -563,8 +567,8 @@ type
     FActive: Boolean;
     FVisible: Boolean;
     FOnUpdate: TAggUpdateEvent;
-    FTotals: TObject;                           // TAggregateTotals — 그룹마다의 합
-    FField: TAggregateField;                    // 이 항목을 보이는 필드(TAggregateField 를 위한 항목)
+    FTotals: TObject;                           // TAggregateTotals: sums per group
+    FField: TAggregateField;                    // The field that shows this item (an item for a TAggregateField)
     function  GetDataSize: Integer;
     function  GetDataType: TFieldType;
     function  GetInUse: Boolean;
@@ -578,7 +582,7 @@ type
     procedure Redefine;
   protected
     function GetDisplayName: string; override;
-    { 무엇을 셀지 정해졌는가 — 식이나 필드가 있다 }
+    { Whether what to count is decided: there is an expression or a field }
     function IsDefined: Boolean;
     property Totals: TObject read FTotals write FTotals;
     property Field: TAggregateField read FField write FField;
@@ -586,268 +590,274 @@ type
     constructor Create(ACollection: TCollection); override;
     destructor Destroy; override;
     procedure Assign(ASource: TPersistent); override;
-    /// <summary>센 것을 버린다. 다음에 다시 셀 때까지 Value 는 Null 이다.</summary>
+    /// <summary>Discards what was counted. Value is Null until counted again.</summary>
     procedure ClearCache;
     function  GetDisplayText: string;
     /// <summary>
-    ///   지금 값. 셀 것이 없거나(모두 NULL) 쓰이지 않는 동안에는 Null 이다. 그룹 집계는 현재 행이 든 그룹의 값이다.
+    ///   The current value. Null when there is nothing to count (all NULL) or while not in use. A group aggregate is the
+    ///   value of the group containing the current row.
     /// </summary>
     property Value: Variant read GetValue;
-    /// <summary>지금 세고 있는가 — Active 이고, 데이터셋의 AggregatesActive 가 켜져 있고, 인덱스가 맞는다.</summary>
+    /// <summary>Whether it is counting now: Active, the dataset's AggregatesActive is on, and the index matches.</summary>
     property InUse: Boolean read GetInUse;
-    /// <summary>값의 타입. 식을 읽을 수 없으면 ftUnknown.</summary>
+    /// <summary>Type of the value. ftUnknown if the expression cannot be read.</summary>
     property DataType: TFieldType read GetDataType;
     property DataSize: Integer read GetDataSize;
   published
-    /// <summary>항목 이름 — TAggregates.Find 와 AggregateValue 의 조회 키.</summary>
+    /// <summary>Item name: lookup key of TAggregates.Find and AggregateValue.</summary>
     property Name: string read FName write FName;
-    /// <summary>델파이의 이름. Name 과 같은 값이다.</summary>
+    /// <summary>Delphi's name. Same value as Name.</summary>
     property AggregateName: string read FName write FName stored False;
     /// <summary>
-    ///   셀 것 — <c>SUM(Price * Quantity)</c>, <c>COUNT(*)</c>, <c>SUM(Amount) - SUM(Discount)</c>. 있으면 Kind 와
-    ///   FieldName 은 보지 않는다. SUM·AVG·MIN·MAX·COUNT 안에는 필터 식의 계산과 함수를 쓸 수 있다. 금액은 정확히
-    ///   더하고, NULL 은 셈에서 빠진다.
+    ///   What to count: <c>SUM(Price * Quantity)</c>, <c>COUNT(*)</c>, <c>SUM(Amount) - SUM(Discount)</c>. If present,
+    ///   Kind and FieldName are ignored. Inside SUM, AVG, MIN, MAX and COUNT the calculations and functions of filter
+    ///   expressions can be used. Amounts are added exactly, and NULL is left out of the calculation.
     /// </summary>
     property Expression: string read FExpression write SetExpression;
-    /// <summary>집계 종류. Expression 이 비었을 때 쓴다.</summary>
+    /// <summary>Kind of aggregate. Used when Expression is empty.</summary>
     property Kind: TAggregateKind read FKind write SetKind;
-    /// <summary>집계 대상 필드명. Expression 이 비었을 때 쓴다.</summary>
+    /// <summary>Name of the field to aggregate. Used when Expression is empty.</summary>
     property FieldName: string read FFieldName write SetFieldName;
-    /// <summary>0=전체 행, N=인덱스의 앞쪽 필드 N 개가 같은 행끼리.</summary>
+    /// <summary>0=all rows, N=rows whose first N index fields are the same.</summary>
     property GroupingLevel: Integer read FGroupingLevel write SetGroupingLevel default 0;
-    /// <summary>그룹을 나누는 인덱스. 다른 인덱스를 쓰는 동안에는 값이 없다. 비었으면 지금 인덱스를 따른다.</summary>
+    /// <summary>Index that divides the groups. No value while another index is used. If empty, follows the current index.</summary>
     property IndexName: string read FIndexName write SetIndexName;
-    /// <summary>False 면 세지 않고 Value 는 Null 이다.</summary>
+    /// <summary>If False it does not count and Value is Null.</summary>
     property Active: Boolean read FActive write SetActive default True;
-    /// <summary>화면에 보일지 — 데이터셋은 쓰지 않고, 읽는 쪽을 위해 갖고만 있는다.</summary>
+    /// <summary>Whether to show on screen: the dataset does not use it and only holds it for the reader.</summary>
     property Visible: Boolean read FVisible write FVisible default True;
-    /// <summary>값을 다시 센 뒤. 데이터셋을 고치지 않는다.</summary>
+    /// <summary>After the value has been recounted. Does not modify the dataset.</summary>
     property OnUpdate: TAggUpdateEvent read FOnUpdate write FOnUpdate;
   end;
 
   TAggregate = TAggregateItem;
 
   /// <summary>
-  ///   <see cref="TAggregateItem"/> 컬렉션. <see cref="TCustomMemoryDataSet.Aggregates"/> 프로퍼티 타입.
+  ///   Collection of <see cref="TAggregateItem"/>. Type of the <see cref="TCustomMemoryDataSet.Aggregates"/> property.
   /// </summary>
   TAggregates = class(TOwnedCollection)
   strict private
     function  GetItem(AIndex: Integer): TAggregateItem;
     procedure SetItem(AIndex: Integer; AValue: TAggregateItem);
   protected
-    // 항목 추가/삭제(구조 변경) 시 호출된다 — AggregatesActive 인 동안이면 즉시 재계산해 새/삭제된
-    //   항목이 다음 편집까지 스테일 캐시로 남지 않게 한다(개별 프로퍼티 변경은 커버하지 않음 —
-    //   Name/Kind/FieldName/GroupingLevel/Active 는 단순 필드 write 라 Changed 를 호출하지 않으므로,
-    //   그 경우는 다음 RebuildView/편집 커밋 또는 AggregatesActive 재토글 시 반영된다).
+    // Called when items are added or removed (structure change): while AggregatesActive it recalculates at once so
+    //   new or removed items do not remain as a stale cache until the next edit (individual property changes are not
+    //   covered: Name/Kind/FieldName/GroupingLevel/Active are plain field writes that do not call Changed, so those
+    //   take effect at the next RebuildView/edit commit or when AggregatesActive is toggled again).
     procedure Update(AItem: TCollectionItem); override;
   public
     constructor Create(AOwner: TPersistent);
 
-    /// <summary>빈 집계 항목을 추가합니다.</summary>
-    /// <returns>추가된 항목.</returns>
+    /// <summary>Adds an empty aggregate item.</summary>
+    /// <returns>The added item.</returns>
     function Add: TAggregateItem;
-    /// <summary>이름으로 항목을 찾아 반환(대소문자 무시). 없으면 nil.</summary>
+    /// <summary>Finds and returns an item by name (case-insensitive). nil if none.</summary>
     function FindItem(const AName: string): TAggregateItem;
-    /// <summary>이름으로 찾는다. 없으면 nil.</summary>
+    /// <summary>Finds by name. nil if none.</summary>
     function Find(const DisplayName: string): TAggregateItem;
-    /// <summary>이름의 순번. 없으면 -1.</summary>
+    /// <summary>Index of a name. -1 if none.</summary>
     function IndexOf(const DisplayName: string): Integer;
-    /// <summary>이 컬렉션을 소유한 데이터셋(Owner) — TAggregateItem.Value 계산이 참조.</summary>
+    /// <summary>The dataset owning this collection (Owner): referred to by TAggregateItem.Value computation.</summary>
     function DataSet: TCustomMemoryDataSet;
 
-    /// <summary>인덱스로 집계 항목에 접근합니다.</summary>
+    /// <summary>Accesses an aggregate item by index.</summary>
     property Items[AIndex: Integer]: TAggregateItem read GetItem write SetItem; default;
   end;
 
-  // 전방 선언(Phase 3 T2) — NestedDataSet 의 반환 타입이 TMemoryDataSet(아래에서 완전 선언)을
-  //   TCustomMemoryDataSet 선언보다 먼저 참조해야 한다.
+  // Forward declaration (Phase 3 T2): the return type TMemoryDataSet of NestedDataSet (fully declared below) must be
+  //   referred to before the TCustomMemoryDataSet declaration.
   TMemoryDataSet = class;
 
-  { SetKey 와 SetRangeStart·SetRangeEnd 가 받는 값 }
+  { Values received by SetKey and SetRangeStart/SetRangeEnd }
   TKeyBufferKind = (kbFind, kbRangeStart, kbRangeEnd);
   TKeyBuffer = record
-    Row: TMemoryRow;                           // 스키마 순서
-    Given: TArray<Boolean>;                    // 그 가운데 실제로 준 것
+    Row: TMemoryRow;                           // Schema order
+    Given: TArray<Boolean>;                    // Those actually given among them
     FieldCount: Integer;
     Exclusive: Boolean;
   end;
 
   /// <summary>
-  ///   메모리에 데이터를 담는 <c>TDataSet</c>. 서버 없이도 정렬·필터·집계·변경 추적이 됩니다.
+  ///   A <c>TDataSet</c> that holds data in memory. Sorting, filtering, aggregation and change tracking work without a
+  ///   server.
   /// </summary>
   /// <remarks>
-  ///   <para>셀은 <b>컬럼별 typed 벡터 + NULL 비트맵</b>으로 담습니다 — Variant 행 배열보다
-  ///   메모리를 훨씬 덜 쓰고 필터가 빠릅니다.</para>
-  ///   <para>편집은 <see cref="ChangeCount"/>·<see cref="BuildDelta"/> 로 추적되고,
-  ///   서버 반영이 <b>성공한 뒤</b> <see cref="MergeChangeLog"/> 로 기준선을 옮깁니다.</para>
-  ///   <para><c>Filter</c> 에 쓸 수 있는 것: 비교(필드끼리도), <c>AND OR NOT</c>, <c>[NOT] IN (…)</c>,
-  ///   <c>[NOT] BETWEEN … AND …</c>, <c>[NOT] LIKE</c>, <c>IS [NOT] NULL</c>, 사칙, 괄호, 공백이 든 이름은 <c>[대괄호]</c>.
-  ///   함수는 <c>UPPER LOWER TRIM TRIMLEFT TRIMRIGHT SUBSTRING LENGTH YEAR MONTH DAY HOUR MINUTE SECOND DATE TIME
-  ///   GETDATE</c>. 예: <c>수량 * 단가 &gt; 한도 AND YEAR(일자) = 2026</c>. 금액과 소수는 실수를 거치지 않고 계산하고,
-  ///   NULL 이 든 비교는 맞지 않는 것으로 본다. 타입이 맞지 않는 식은 예외가 난다.</para>
-  ///   <para>팔레트에 올라가는 것은 파생 <c>TMemoryDataSet</c> 입니다.</para>
+  ///   <para>Cells are held as typed vectors per column + NULL bitmaps: it uses much less memory than an array of
+  ///   Variant rows and filters fast.</para>
+  ///   <para>Edits are tracked by <see cref="ChangeCount"/> and <see cref="BuildDelta"/>, and after applying to
+  ///   the server succeeds, move the baseline with <see cref="MergeChangeLog"/>.</para>
+  ///   <para>What <c>Filter</c> can use: comparisons (also between fields), <c>AND OR NOT</c>, <c>[NOT] IN (…)</c>,
+  ///   <c>[NOT] BETWEEN … AND …</c>, <c>[NOT] LIKE</c>, <c>IS [NOT] NULL</c>, arithmetic, parentheses, and names with
+  ///   spaces as <c>[brackets]</c>. Functions are <c>UPPER LOWER TRIM TRIMLEFT TRIMRIGHT SUBSTRING LENGTH YEAR MONTH
+  ///   DAY HOUR MINUTE SECOND DATE TIME GETDATE</c>. E.g. <c>Qty * UnitPrice &gt; CreditLimit AND YEAR(OrderDate) =
+  ///   2026</c>. Amounts and decimals are computed without going through real numbers, and a comparison containing NULL
+  ///   does not match. An expression with mismatched types raises.</para>
+  ///   <para>What goes on the palette is the derived <c>TMemoryDataSet</c>.</para>
   /// </remarks>
   TCustomMemoryDataSet = class(TCalcRowsDataSet, IRowBatch, IPendingUpdates, IRecordUpdates)
   strict private
-    FFieldLabels: TStrings;                    // 필드 이름=한글 이름 — 열 때 DisplayLabel 로 옮긴다
+    FFieldLabels: TStrings;                    // Field name=Korean name: moved to DisplayLabel on open
     FSchema: TArray<TMemoryFieldDef>;
-    FStore: TColumnStore;                    // 셀 물리 저장(typed 컬럼+NULL 비트맵) — 구 FRows(Variant 행) 대체
-    FRowStatus: TList<TRowUpdateStatus>;        // FStore(RowCount) 와 평행 — 모든 행에 대해 항상 존재
-    FOriginal: TDictionary<Integer, TMemoryRow>;   // usModified/usDeleted 의 원본 스냅샷
-    FVisible: TList<Integer>;                  // FVisible[i] = i 번째 표시 행의 raw 인덱스
+    FStore: TColumnStore;                    // Physical cell storage (typed columns+NULL bitmaps): replaces the old FRows (Variant rows)
+    FRowStatus: TList<TRowUpdateStatus>;        // Parallel to FStore(RowCount): always present for every row
+    FOriginal: TDictionary<Integer, TMemoryRow>;   // Original snapshots of usModified/usDeleted
+    FVisible: TList<Integer>;                  // FVisible[i] = raw index of the i-th displayed row
     FCurrentRecord: Integer;                   // 0-based (-1 = BOF, Visible.Count = EOF)
     FCursorOpen: Boolean;
     FCanModify: Boolean;
-    FEditRow: TMemoryRow;                          // dsEdit/dsInsert 중 활성 편집 버퍼
+    FEditRow: TMemoryRow;                          // Active edit buffer during dsEdit/dsInsert
     FKeys: array[TKeyBufferKind] of TKeyBuffer;
-    FKeyBefore: TKeyBuffer;                    // Cancel 로 되돌릴 값
-    FKeyNow: TKeyBufferKind;                   // dsSetKey 에서 받고 있는 것
-    FEditUnset: TArray<Boolean>;               // FEditRow 에서 아직 아무도 값을 넣지 않은 필드(새 행만, nil = 없음)
-    FUnset: TDictionary<Integer, TArray<Boolean>>;   // 넣은 행의 같은 것. FOriginal 처럼 원본과 클론이 함께 본다
-    FEditActive: Boolean;                      // FEditRow 가 활성인가
-    FEditNew: Boolean;                         // FEditRow 가 넣는 행인가
+    FKeyBefore: TKeyBuffer;                    // Values to revert to on Cancel
+    FKeyNow: TKeyBufferKind;                   // What is being received in dsSetKey
+    FEditUnset: TArray<Boolean>;               // Fields of FEditRow that nobody has put a value in yet (new rows only, nil = none)
+    FUnset: TDictionary<Integer, TArray<Boolean>>;   // The same for inserted rows. Seen together by the original and clones, like FOriginal
+    FEditActive: Boolean;                      // Whether FEditRow is active
+    FEditNew: Boolean;                         // Whether FEditRow is a row being inserted
     FIndexFieldNames: string;
     FSortKeys: TArray<TDataSetSortKey>;
-    FIndexDefs: TIndexDefs;                    // 명명 인덱스 정의 컬렉션(뷰 소유, CDS 표준 — AddIndex/DeleteIndex 로 관리)
-    FShowAllRows: Boolean;                     // 행을 옮기는 동안 — 필터·범위·마스터 연결·상태 필터를 잠시 보지 않는다
-    FUniqueGuards: TList<TObject>;             // 유일 인덱스마다 하나(TUniqueGuard) — 원본만 쓴다
-    FUniqueSignature: string;                  // FUniqueGuards 를 지은 정의
-    FUniqueVersion: Int64;                     // FUniqueGuards 가 아는 FStore.Version
-    FIndexPending: Boolean;                    // 이름만 받아 둔 인덱스 — 열 때 푼다
+    FIndexDefs: TIndexDefs;                    // Collection of named index definitions (owned by the view, CDS standard: managed by AddIndex/DeleteIndex)
+    FShowAllRows: Boolean;                     // While moving rows: filter, range, master link and status filter are briefly ignored
+    FUniqueGuards: TList<TObject>;             // One per unique index (TUniqueGuard): only the original uses it
+    FUniqueSignature: string;                  // The definitions FUniqueGuards were built from
+    FUniqueVersion: Int64;                     // The FStore.Version FUniqueGuards know
+    FIndexPending: Boolean;                    // Index received by name only: resolved on open
     FDetailFields: string;
-    FIndexName: string;                        // 현재 활성 명명 인덱스 이름('' = IndexFieldNames 경로 또는 미설정, 뷰 상태)
-    FAggregates: TAggregates;                // 유지형 집계 항목 컬렉션(뷰 소유 — IndexDefs 와 동일 방침, CloneCursor 참조)
-    FAggregatesActive: Boolean;                // True 면 RebuildView/편집 커밋마다 RecalcAggregates 자동 실행
-    FFieldTotals: TAggregates;                 // TAggregateField 마다 하나 — Aggregates 에는 나타나지 않는다
-    FFieldTotalsStale: Boolean;                // TAggregateField 가 붙거나 바뀌었다
-    FInternalCalcCount: Integer;               // FSchema 끝에 선 fkInternalCalc 열의 수 — 저장되지만 서버로 가지 않는다
-    FMovedTo: TArray<Integer>;                 // 그 열을 끝으로 옮겼으면 처음 자리 → 지금 자리(nil = 그대로)
-    FTotalsStale: Boolean;                     // 세던 중에 예외가 났다 — 읽을 때 다시 센다
-    FRowChanging: Boolean;                     // BeginRowChange 와 EndRowChange 사이
-    FTotalsCounted: Int64;                     // 처음부터 다시 센 횟수
-    FActiveAggs: TObjectList<TList>;           // ActiveAggs 가 돌려주는 목록
-    FAppendBatchDepth: Integer;                // BeginAppendBatch 중첩 깊이 — 0 보다 크면 AppendRow 가 뷰를 갱신하지 않는다
-    FAppendBatchDirty: Boolean;                // 묶음 중에 행이 붙었는가 — EndAppendBatch 가 뷰를 한 번 다시 짓는다
-    FRangeActive: Boolean;                     // Range(SetRange/ApplyRange) 활성 여부 — 뷰 상태(커서별)
-    FRangeStart: TArray<Variant>;              // FSortKeys 와 같은 순서의 시작 경계(비었거나 Null=무제한)
-    FRangeEnd: TArray<Variant>;                 // FSortKeys 와 같은 순서의 끝 경계(비었거나 Null=무제한)
-    FRangeStartExclusive: Boolean;             // 시작 경계와 같은 행은 빼는가(KeyExclusive)
+    FIndexName: string;                        // Name of the currently active named index ('' = IndexFieldNames path or unset, view state)
+    FAggregates: TAggregates;                // Collection of maintained aggregate items (owned by the view: same policy as IndexDefs, see CloneCursor)
+    FAggregatesActive: Boolean;                // If True, RecalcAggregates runs automatically at every RebuildView/edit commit
+    FFieldTotals: TAggregates;                 // One per TAggregateField: does not appear in Aggregates
+    FFieldTotalsStale: Boolean;                // A TAggregateField was attached or changed
+    FInternalCalcCount: Integer;               // Number of fkInternalCalc columns at the end of FSchema: stored but not sent to the server
+    FMovedTo: TArray<Integer>;                 // If those columns were moved to the end, original position → current position (nil = unchanged)
+    FTotalsStale: Boolean;                     // An exception happened while counting: count again on read
+    FRowChanging: Boolean;                     // Between BeginRowChange and EndRowChange
+    FTotalsCounted: Int64;                     // Number of times counted again from the beginning
+    FActiveAggs: TObjectList<TList>;           // The list ActiveAggs returns
+    FAppendBatchDepth: Integer;                // Nesting depth of BeginAppendBatch: if greater than 0, AppendRow does not update the view
+    FAppendBatchDirty: Boolean;                // Whether rows were appended during the batch: EndAppendBatch rebuilds the view once
+    FRangeActive: Boolean;                     // Whether Range (SetRange/ApplyRange) is active: view state (per cursor)
+    FRangeStart: TArray<Variant>;              // Start bound in the same order as FSortKeys (empty or Null=unlimited)
+    FRangeEnd: TArray<Variant>;                 // End bound in the same order as FSortKeys (empty or Null=unlimited)
+    FRangeStartExclusive: Boolean;             // Whether rows equal to the start bound are excluded (KeyExclusive)
     FRangeEndExclusive: Boolean;
-    FFilterRowIdx: Integer;                    // 필터 평가 중인 raw 행 인덱스 (-1 = 평가 아님)
+    FFilterRowIdx: Integer;                    // Raw row index during filter evaluation (-1 = not evaluating)
     FUpdateDataSet: TCustomMemoryDataSet;
     FUpdateMode: TUpdateMode;
-    FLogChanges: Boolean;                      // False 면 상태/스냅샷/저널 추적 완전 중단
-    FJournal: TList<TChangeEntry>;           // 순서 있는 변경 저널 — Undo/SavePoint 전용(Task 5)
-    FNextSeq: Int64;                           // FJournal 엔트리 Seq 발급 카운터(단조 증가)
-    FInRowBatch: Boolean;                      // IRowBatch 로 여러 행을 고치는 중
-    FRowBatchLost: Boolean;                    // 그 사이 행을 비워 되돌아올 곳이 없다
-    FRowBatchLogged: Boolean;                  // 시작할 때의 LogChanges
-    FRowBatchPoint: Int64;                     // 되돌아올 SavePoint
-    FStatusFilter: TRowUpdateStatusSet;         // 표시할 행 상태 집합([]=기본, susDeleted 제외 전체)
-    FAutoIncStart: Int64;                      // ftAutoInc 채번 시작값(기본 1)
-    FAutoIncStep: Int64;                       // ftAutoInc 채번 증분(기본 1)
-    FAutoIncNext: Int64;                       // 다음 채번값(0=미초기화 — 최초 채번 시 FAutoIncStart 로 설정)
-    FMasterLink: TMasterDataLink;              // 표준 VCL 마스터-디테일 연결(MasterSource/MasterFields)
-    FMasterFieldIdx: TArray<Integer>;          // MasterFields 각 이름을 "디테일" 스키마에서 찾은 인덱스(뷰 상태)
-    FMasterValues: TArray<Variant>;            // 마스터 현재 행의 필드값 스냅샷(FMasterFieldIdx 와 같은 순서, 뷰 상태)
-    FMasterFilterActive: Boolean;              // 마스터필터 적용 여부(마스터 비활성/필드미해석 시 False=전체표시)
+    FLogChanges: Boolean;                      // If False, status/snapshot/journal tracking stops completely
+    FJournal: TList<TChangeEntry>;           // Ordered change journal: for Undo/SavePoint only (Task 5)
+    FNextSeq: Int64;                           // Counter issuing Seq of FJournal entries (monotonically increasing)
+    FInRowBatch: Boolean;                      // Several rows are being modified with IRowBatch
+    FRowBatchLost: Boolean;                    // Rows were emptied meanwhile so there is nowhere to return to
+    FRowBatchLogged: Boolean;                  // LogChanges at the start
+    FRowBatchPoint: Int64;                     // SavePoint to return to
+    FStatusFilter: TRowUpdateStatusSet;         // Set of row statuses to display ([]=default, all except susDeleted)
+    FAutoIncStart: Int64;                      // Start value of ftAutoInc numbering (default 1)
+    FAutoIncStep: Int64;                       // Increment of ftAutoInc numbering (default 1)
+    FAutoIncNext: Int64;                       // Next number (0=not initialized: set to FAutoIncStart at the first numbering)
+    FMasterLink: TMasterDataLink;              // Standard VCL master-detail link (MasterSource/MasterFields)
+    FMasterFieldIdx: TArray<Integer>;          // Indexes of each MasterFields name found in the "detail" schema (view state)
+    FMasterValues: TArray<Variant>;            // Snapshot of the field values of the master's current row (same order as FMasterFieldIdx, view state)
+    FMasterFilterActive: Boolean;              // Whether the master filter is applied (False=show all when the master is inactive or fields are unresolved)
 
-    // CloneCursor(공유 데이터 코어 + 독립 뷰) 소유 모델 — 자세한 내용은 CloneCursor XML 문서 참조.
-    FOwnsData: Boolean;                        // True(기본)=데이터 코어(FSchema/FStore/FRowStatus/FOriginal/FJournal/
-                                                //   FNextSeq/FAutoInc*) 소유(일반 인스턴스/원본). False=클론(참조만 공유).
-    FClones: TList<TCustomMemoryDataSet>;          // 원본만 채움 — 살아있는 클론 목록(비소유 추적). 클론은 항상 빈 채로 유지
-                                                //   (클론의 클론은 CloneCursor 에서 차단).
-    FMaster: TCustomMemoryDataSet;                 // 클론 → 원본 역참조(nil=원본이거나 무효화된 클론). NotifyClones/Destroy 가 사용.
-    FNotifying: Boolean;                       // NotifyClones 재진입 방지 가드(원본↔클론 편집 전파 중 무한루프 차단)
+    // Ownership model of CloneCursor (shared data core + independent views): see the CloneCursor XML docs for details.
+    FOwnsData: Boolean;                        // True (default)=owns the data core (FSchema/FStore/FRowStatus/FOriginal/FJournal/
+                                                //   FNextSeq/FAutoInc*) (normal instance/original). False=clone (shares by reference).
+    FClones: TList<TCustomMemoryDataSet>;          // Filled only by the original: list of live clones (non-owning tracking). A clone always keeps it empty
+                                                //   (a clone of a clone is blocked in CloneCursor).
+    FMaster: TCustomMemoryDataSet;                 // Clone → original back reference (nil=original or an invalidated clone). Used by NotifyClones/Destroy.
+    FNotifying: Boolean;                       // Guard against NotifyClones reentry (blocks infinite loops while propagating edits between original and clones)
 
-    // ThreadSafe 모드 — 데이터 조작 API 직렬화용 단일 락. 데이터 코어 소유자(원본)가 생성·소유하며,
-    //   클론은 AttachSharedData 에서 참조를 공유하고 DetachSharedData 에서 자체 생성으로 복귀한다
-    //   (이중 해제 금지 — FOwnsData 분기와 동일 규율). Windows CS 는 동일 스레드 재진입을 허용하므로
-    //   RebuildView 가 InternalPost 등 이미 잠긴 API 내부에서 다시 잠가도(중첩) 안전하다.
+    // ThreadSafe mode: a single lock serializing the data manipulation API. Created and owned by the data core owner
+    //   (original); a clone shares the reference in AttachSharedData and returns to its own creation in DetachSharedData
+    //   (no double free: same discipline as the FOwnsData branch). A Windows CS allows reentry on the same thread, so it
+    //   is safe (nested) when RebuildView locks again inside an already locked API such as InternalPost.
     FDataLock: TCriticalSection;
-    FThreadSafe: Boolean;                      // 로컬 저장값 — 원본만 유효. 클론은 GetThreadSafe/SetThreadSafe 가 FMaster 로 라우팅.
+    FThreadSafe: Boolean;                      // Locally stored value: valid only for the original. Clones route through FMaster in GetThreadSafe/SetThreadSafe.
 
-    // raw 행이 지금 보기의 몇 번째인지(-1 = 보기에 없음)
+    // Position of a raw row in the current view (-1 = not in the view)
     function  FindVisible(ARawRowIdx: Int64): Integer;
-    // 화면이 서 있는 행의 raw 인덱스(-1 = 없음). 주의: 보기가 비면 버퍼에는 앞서 보이던 행이 남아 있다.
+    // Raw index of the row the screen stands on (-1 = none). Warning: when the view empties, the buffer still holds the previously shown row.
     function  ActiveRawRow: Int64;
-    // 두 raw 행의 보기 차례 — 정렬 키로, 같으면 넣은 순서로
+    // View order of two raw rows: by sort key, then by insertion order
     function  CompareRowOrder(ALeftRow, ARightRow: Integer): Integer;
-    // raw 행이 보기에서 설 자리(이분 탐색) — 보기에 있으면 그 행의 자리
+    // Where a raw row would stand in the view (binary search): its position if it is in the view
     function  VisiblePlaceOf(ARawRowIdx: Integer): Integer;
-    // 넣거나 고친 행 하나를 보기의 제자리에 둔다(AOldPlace 는 있던 자리, 새 행이면 -1)
+    // Puts one inserted or modified row in its proper place in the view (AOldPlace is where it was, -1 for a new row)
     procedure PlaceRow(ARawRowIdx, AOldPlace: Integer);
-    { fkInternalCalc 필드의 열을 FSchema 끝에 둔다 — 없으면 만들고, 가운데 있으면 옮긴다. 바꾸었으면 True }
+    { Puts the columns of fkInternalCalc fields at the end of FSchema: creates them if missing, moves them if in the middle. True if changed }
     function  PlaceInternalCalcFields: Boolean;
     procedure FieldDefsOfSchema;
-    { 고치거나 받은 행 하나 — 닫혀 있으면 비워 두어 열 때 셈하게 한다 }
+    { One row modified or received: if closed, leave it empty so it is computed on open }
     procedure RecalcInternalRow(ARawRowIdx: Integer);
     procedure StoreInternalCalc(AFieldIdx: Integer; const AValue: Variant);
     function  SchemaOfField(AField: TField): TMemoryFieldDef;
-    { 유일 인덱스 — 정의와 값은 데이터를 가진 원본의 것이다. 클론으로 고쳐도 원본의 인덱스가 막는다 }
+    { Unique index: definitions and values belong to the original holding the data. Modifying through a clone is still blocked by the original's index }
     function  UniqueHost: TCustomMemoryDataSet;
-    { 정의나 행이 바뀌었으면 다시 읽는다. 유일 인덱스가 없으면 False }
+    { Reads again if the definitions or rows changed. False if there is no unique index }
     function  ReadyUniqueGuards: Boolean;
-    { 지금 있는 행들이 서로 겹치면 예외 }
+    { Raises if the rows that exist now collide with each other }
     procedure CheckUniqueRows;
-    { 이 행을 넣거나(AOldRow = nil) 고쳐도 겹치지 않는지. 겹치면 예외 }
+    { Checks that inserting (AOldRow = nil) or modifying this row does not collide. Raises if it does }
     procedure CheckUnique(const ARow, AOldRow: TMemoryRow);
-    { 방금 저장소에 한 번 쓴 것을 알린다 }
+    { Reports one write just made to the storage }
     procedure NoteUnique(const ARow, AOldRow: TMemoryRow);
     procedure ReleaseUnique(ARawRowIdx: Integer);
-    { 불러오는 행 하나를 붙인다. 겹치면 AFirstRow 부터 붙인 것을 거두고 예외 }
+    { Appends one row being loaded. On collision, withdraws those appended from AFirstRow and raises }
     procedure AppendLoadedRow(const ARow: TMemoryRow; AFirstRow: Integer);
     procedure CheckCopySource(ASource: TDataSet);
-    { 모든 행을 보이고 컨트롤을 끈 채로 AWork 를 하고, 보던 자리로 돌아온다. 소스의 자리도 그대로 둔다 }
+    { Shows all rows, does AWork with controls disabled, and returns to the position viewed. The source position is left as is too }
     procedure CopyRowsWork(ASource: TDataSet; const AWork: TProc);
-    // 추적 상태에 맞게 행을 지운 것으로 표시한다 — InternalDelete 와 RevertCurrentRecord 공용
+    // Marks a row deleted according to the tracking state: shared by InternalDelete and RevertCurrentRecord
     procedure MarkRowDeleted(ARawRowIdx: Integer);
-    // 행에 든 자동 증가 값보다 다음 번호가 커지게 한다 — 준 번호를 다시 주지 않도록
+    // Makes the next number larger than the auto-increment value in the row, so a number given is not given again
     procedure AdvanceAutoIncPast(const ARow: TMemoryRow);
     procedure AdvanceAutoIncPastValue(AValue: Int64);
     function  FindFieldIndex(const AName: string): Integer;
-    // TField → 스키마 인덱스. Field.Index(Fields 컬렉션 위치)는 persistent field 순서/부분추가 시
-    //   스키마 순서와 어긋나므로, 물리 레코드 순번(FieldNo-1)을 우선 사용하고 없으면 이름으로 해석한다.
+    // TField → schema index. Field.Index (position in the Fields collection) disagrees with schema order for persistent
+    //   field order or partial additions, so the physical record number (FieldNo-1) is used first, else by name.
     function  SchemaFieldIndex(AField: TField): Integer;
-    // 델타에 반영되는 실제 변경인지 판정. susDeleted 이면서 원본 스냅샷이 없는 행은
-    //   insert→delete(한 세션 내 삽입 후 삭제) phantom 이므로 델타/카운트에서 제외한다.
+    // Decides whether it is a real change to reflect in the delta. A row that is susDeleted with no original snapshot is an
+    //   insert→delete (inserted and deleted within one session) phantom, so it is excluded from delta and counts.
     function  IsCountedChange(ARawRowIdx: Integer): Boolean;
-    // 행 셀(ACell) 과 경계값(ABound) 을 비교한다 — 타입클래스 분기·NULL 최소 규칙은 ExtractSortCell/
-    //   CompareSortCells 와 동형(Range 경계 판정 전용, 행-행 대신 행-값 비교에 적용).
+    // Compares a row cell (ACell) with a bound value (ABound): type class branches and the NULL-lowest rule are the same as
+    //   ExtractSortCell/CompareSortCells (only for Range bound tests, applied to row-value instead of row-row).
     function  CompareCellToValue(AFieldIdx: Integer; const ACell, ABound: Variant; ACaseInsensitive: Boolean): Integer;
-    // ApplySort 의 Schwartzian 변환 1단계 — 셀 1개(AStore/ARawRowIdx/AFieldIdx)를 O(1)에
-    //   TSortCell 로 사전 추출한다(Store typed 게터 직접 사용 — Variant 경유 없음). NULL 최소
-    //   규칙은 CompareCellToValue 와 동일하게 유지.
+    // Stage 1 of the Schwartzian transform of ApplySort: pre-extracts one cell (AStore/ARawRowIdx/AFieldIdx) into a
+    //   TSortCell in O(1) (uses the typed Store getters directly, no Variant). The NULL-lowest rule is kept the same as
+    //   CompareCellToValue.
     function  ExtractSortCell(AStore: TColumnStore; ARawRowIdx: Integer; ATypeClass: TTypeClass; AFieldIdx: Integer): TSortCell;
-    // ApplySort 의 Schwartzian 변환 2단계 — ExtractSortCell 로 사전 추출된 셀 2개를 비교한다.
-    //   Variant 재변환 없이 typed 필드만 사용(정렬 O(n log n) 구간의 비교당 비용 절감).
+    // Stage 2 of the Schwartzian transform of ApplySort: compares two cells pre-extracted by ExtractSortCell.
+    //   Uses only typed fields without Variant reconversion (reduces cost per comparison in the O(n log n) phase).
     function  CompareSortCells(const AL, AR: TSortCell; ATypeClass: TTypeClass; ACaseInsensitive: Boolean): Integer;
-    // FSortKeys 순서로 행 튜플과 경계 튜플을 사전식(lexicographic) 비교한다(TClientDataSet 표준).
-    //   경계 원소가 Null/Empty 이거나 경계 배열이 그 위치보다 짧으면(prefix 경계) 그 지점에서
-    //   비교를 중단하고 0(일치)을 반환한다.
+    // Compares the row tuple and the bound tuple lexicographically in FSortKeys order (TClientDataSet standard).
+    //   If a bound element is Null/Empty or the bound array is shorter than that position (prefix bound), the comparison
+    //   stops there and returns 0 (match).
     function  CompareTupleToBoundary(ARawRowIdx: Integer; const ABoundary: TArray<Variant>): Integer;
     function  ParseIndexFieldNames(const AText: string): TArray<TDataSetSortKey>;
-    // 명명 인덱스 정의(ADef) → FSortKeys 변환. Fields 를 ';' 분리해 각 필드의 방향/대소문자 옵션을
-    //   ADef.Options(전역 ixDescending/ixCaseInsensitive) + DescFields/CaseInsFields(개별, ';' 구분
-    //   필드명 목록)로 결정한다 — ParseIndexFieldNames(문법 기반)와 별개(정의 기반) 경로.
+    // Converts a named index definition (ADef) → FSortKeys. Fields is split by ';' and the direction and case options of
+    //   each field are decided by ADef.Options (global ixDescending/ixCaseInsensitive) + DescFields/CaseInsFields
+    //   (individual ';'-separated field name lists): a (definition-based) path separate from ParseIndexFieldNames
+    //   (syntax-based).
     function  BuildSortKeysFromIndexDef(ADef: TIndexDef): TArray<TDataSetSortKey>;
     function  GetSortAscending: Boolean;
     function  GetSortField: string;
     procedure SetIndexFieldNames(const AValue: string);
-    // IndexName(명명 인덱스 전환) setter — SetIndexFieldNames 와 상호 배타(서로 반대편을 '' 로 리셋).
+    // IndexName (switching the named index) setter: mutually exclusive with SetIndexFieldNames (each resets the other to '').
     procedure SetIndexName(const AValue: string);
-    // FSortKeys 확정 후 공통 후처리(Range 리셋+RebuildView+Active 시 재동기화) —
-    //   SetIndexFieldNames/SetIndexName 공용.
+    // Common post-processing after FSortKeys is settled (Range reset+RebuildView+resync if Active), shared by
+    //   SetIndexFieldNames/SetIndexName.
     procedure ApplySortKeysChange(const ASortKeys: TArray<TDataSetSortKey>);
-    // Locate/Lookup 후보 행 순회 전 키 값을 1회 준비한다(대소문자 폴딩·BCD 파싱을 루프 밖으로 호이스팅).
+    // Prepares the key values once before traversing Locate/Lookup candidate rows (hoists case folding and BCD parsing
+    //   out of the loop).
     function  PrepareLocateKeys(const AKeyFieldIdx: TArray<Integer>; const AKeyValues: TArray<Variant>; AOptions: TLocateOptions): TArray<TPreparedKey>;
-    // PrepareLocateKeys 로 준비된 키로 후보 행 1개를 판정한다 — MatchKeyAtRow(구) 와 동일한
-    //   타입클래스 분기(문자열 CIS/부분키·BCD 수치 동등·기본 VarCompareValue)를 유지.
+    // Judges one candidate row with keys prepared by PrepareLocateKeys: keeps the same type class branches as MatchKeyAtRow
+    //   (old) (string CIS/partial key, BCD numeric equality, default VarCompareValue).
     function  MatchKeyAtRowPrepared(ARawRowIdx: Integer; const AKeyFieldIdx: TArray<Integer>; const APrepared: TArray<TPreparedKey>; AOptions: TLocateOptions): Boolean;
-    // 필드명 목록 문자열(','/';' 구분)을 스키마 필드 인덱스 배열로 변환한다. Locate/Lookup 공용.
-    //   존재하지 않는 필드명이 있으면 즉시 EDatabaseError(무음 실패 대신 명시적 예외).
+    // Converts a field name list string (separated by ','/';') into an array of schema field indexes. Shared by
+    //   Locate/Lookup. A nonexistent field name raises EDatabaseError at once (an explicit exception instead of silent
+    //   failure).
     function  ResolveFieldIndexList(const AFieldNames: string): TArray<Integer>;
-    // KeyValues Variant(배열 또는 단일값)를 Variant 배열로 풀어낸다. Locate/Lookup 공용.
+    // Unpacks a KeyValues Variant (array or single value) into a Variant array. Shared by Locate/Lookup.
     function  UnpackVariantValues(const AValues: Variant): TArray<Variant>;
     procedure RebuildVisibleAfterAppend(ARawRowIdx: Integer);
     procedure ApplyFilter;
@@ -856,12 +866,12 @@ type
     procedure ApplySort;
     procedure SortRows(ARows: TList<Integer>);
     procedure WriteSnapshot(AStream: TStream; AIncludeDelta: Boolean; ARows: TSaveRows);
-    // 값을 넣지 않은 필드(CFlagUnset). APlaces: 쓴 자리와 행
+    // Fields with no value put in (CFlagUnset). APlaces: where written and the row
     procedure WriteUnset(AStream: TStream; const APlaces: TArray<TPair<Integer, Integer>>; AFieldCount: Integer);
     procedure ReadUnset(AStream: TStream);
     procedure WriteHeader(AStream: TStream; AFlags: Byte; AFieldCount: Integer);
     procedure WriteDelta(AStream: TStream);
-    { 나쁜 크기에 메모리를 다 쓰지 않게 — 스트림에 남은 것보다 크면 예외 }
+    { So a bad size does not use up all memory: raises if larger than what is left in the stream }
     function  ReadBytes(AStream: TStream): TBytes;
     class function BytesLeft(AStream: TStream): Int64; static;
     procedure PostponeIndex(const AIndexName, AFieldNames: string);
@@ -869,14 +879,14 @@ type
     procedure SetIndexDefs(const AValue: TIndexDefs);
     function  IsIndexDefsStored: Boolean;
     procedure SetDetailFields(const AValue: string);
-    // 키로 찾기
+    // Search by key
     procedure ScrollToVisible(AVisibleIdx: Integer);
     procedure StartKey(AKind: TKeyBufferKind; AClear: Boolean);
     procedure ClearKey(AKind: TKeyBufferKind);
     procedure ForgetKeys;
-    { 준 값 — 인덱스 차례로, 마지막에 준 데까지. AllowEmpty 가 아니면 하나는 있어야 한다 }
+    { Values given: in index order, up to the last one given. Unless AllowEmpty, there must be at least one }
     function  KeyValuesOf(AKind: TKeyBufferKind; AAllowEmpty: Boolean): TArray<Variant>;
-    { 경계 값을 받는 버퍼에도 둔다 — EditRangeStart·EditRangeEnd 가 거기서 시작한다 }
+    { Also put in the buffer that receives bound values: EditRangeStart/EditRangeEnd start there }
     procedure KeepBoundary(AKind: TKeyBufferKind; const AValues: TArray<Variant>);
     procedure EndKeyState;
     function  GetKeyFieldCount: Integer;
@@ -884,49 +894,49 @@ type
     function  GetKeyExclusive: Boolean;
     procedure SetKeyExclusive(AValue: Boolean);
     procedure CutToRange;
-    { 저장소의 행을 그대로 읽어도 되는 때인가 — 편집 버퍼·찾을 값·원래 값을 읽는 때가 아니다 }
+    { Whether it is a time the storage row may be read as is: not when reading the edit buffer, search values or original values }
     function  ReadsStoredRow: Boolean;
-    { 필드가 바뀌기 전의 값 — 변경 기록을 시작한 때의 행 }
+    { Value of a field before it changed: the row at the time change logging started }
     function  OriginalCell(AFieldIdx: Integer): Variant;
     function  GetIndexFieldCount: Integer;
     function  GetIndexField(AIndex: Integer): TField;
     function  GetGroupingLevel: Integer;
-    { 필드 이름이 줄 앞쪽 키들이 같은가 }
+    { Whether the leading keys of the field name list are the same }
     function  SameGroup(ALeftRow, ARightRow, ALevel: Integer): Boolean;
     procedure CheckKeyIndex;
     procedure StoreKeyValue(AFieldIdx: Integer; const AValue: Variant);
     procedure TakeKey(const AValues: TArray<Variant>);
     function  CurrentKey: TArray<Variant>;
     function  CompareRowToKey(ARawRowIdx: Integer; const AKey: TArray<Variant>): Integer;
-    // 정렬 차례에서 키와 같거나(AAfter 면 키보다) 뒤인 첫 행의 자리. 없으면 보기의 행 수
+    // Position of the first row in sort order equal to the key or after it (after the key if AAfter). The view's row count if none
     function  KeyPlace(const AKey: TArray<Variant>; AAfter: Boolean): Integer;
-    // 저장할 raw 행 — 정렬이 걸려 있으면 그 차례로
+    // Raw rows to save: in sort order if sorting is on
     function  RowsToSave(ARows: TSaveRows): TArray<Integer>;
-    // 서버에 보낼 변경이 남아 있으면 예외 — 통째로 바꾸는 읽기가 그것을 말없이 버리지 않게
+    // Raises if changes to send to the server remain, so that a read that replaces everything does not silently discard them
     procedure ResetVisible;
-    // MasterFields(세미콜론 구분) 각 이름을 디테일 스키마(FSchema)에서 찾아 인덱스 배열로 변환한다.
-    //   이름이 디테일 스키마에 없으면 즉시 예외(미존재 필드는 조용히 무시하지 않는다).
+    // Looks up each MasterFields name (semicolon separated) in the detail schema (FSchema) and converts to an index array.
+    //   Raises at once if a name is not in the detail schema (nonexistent fields are not silently ignored).
     function  ResolveMasterFieldIdx(const AFieldNames: string): TArray<Integer>;
-    { DetailFields 가 비었을 때 — 마스터의 필드와 같은 이름들, 없으면 인덱스의 앞쪽 필드들(델파이) }
+    { When DetailFields is empty: the names matching the master's fields, otherwise the leading fields of the index (Delphi) }
     function  LinkedDetailFields(const AMasterFields: string): string;
-    // 마스터필터가 활성일 때 raw 행 1개가 FMasterValues 와 매칭되는지 판정(AND, NULL 은 비매칭).
+    // Decides whether one raw row matches FMasterValues while the master filter is active (AND; NULL does not match).
     function  RowMatchesMaster(ARawRowIdx: Integer): Boolean;
-    // RebuildView 파이프라인의 마스터필터 단계 — ApplyFilter 와 동일 패턴(FVisible 을 매칭 행으로 절단).
+    // Master filter stage of the RebuildView pipeline: same pattern as ApplyFilter (cuts FVisible to matching rows).
     procedure ApplyMasterFilter;
-    // FMasterLink.OnMasterChange — 마스터 활성화/이동/필드값 변경 시 호출. 마스터 현재 필드값을
-    //   캡처해 마스터필터를 켜고 RebuildView 로 즉시 재적용한다.
+    // FMasterLink.OnMasterChange: called when the master is activated, moved or a field value changes. Captures the
+    //   master's current field values, turns the master filter on and reapplies at once with RebuildView.
     procedure MasterChanged(Sender: TObject);
-    // FMasterLink.OnMasterDisable — 마스터 비활성/필드 미해석 시 호출. 마스터필터를 끄고 전체 행을 복원한다.
+    // FMasterLink.OnMasterDisable: called when the master is inactive or fields are unresolved. Turns the master filter off and restores all rows.
     procedure MasterDisabled(Sender: TObject);
     function  GetMasterSource: TDataSource;
     procedure SetMasterSource(const AValue: TDataSource);
     function  GetMasterFields: string;
     procedure SetMasterFields(const AValue: string);
-    // 행 튜플(FSortKeys 순서)이 FRangeStart/FRangeEnd 경계(포함) 안에 있는지 사전식(lexicographic
-    //   tuple) 비교로 판정한다(TClientDataSet SetRange 표준과 동일 시맨틱).
+    // Decides whether the row tuple (in FSortKeys order) is within the FRangeStart/FRangeEnd bounds (inclusive) by
+    //   lexicographic tuple comparison (same semantics as the TClientDataSet SetRange standard).
     function  RowInRange(ARawRowIdx: Integer): Boolean;
-    // FRangeActive:=True 로 켠 뒤 RebuildView 로 즉시 재적용하고 커서를 First 로 이동한다.
-    //   SetRange/EditRangeStart/EditRangeEnd 공용 — FSortKeys 가 없으면 예외.
+    // Turns FRangeActive:=True, reapplies at once with RebuildView and moves the cursor to First.
+    //   Shared by SetRange/EditRangeStart/EditRangeEnd: raises if there are no FSortKeys.
     procedure ApplyRangeAndRefresh;
     procedure SnapshotOriginalIfFirst(ARawRowIdx: Integer);
     function  MakeDefaultRow: TMemoryRow;
@@ -936,123 +946,125 @@ type
     procedure SetSavePoint(AValue: Int64);
     procedure SetUpdateDataSet(AValue: TCustomMemoryDataSet);
     function  SameCell(AField: Integer; const ALeft, ARight: Variant): Boolean;
-    function  KeyTextOf(AGuard: TObject; const ARow: TMemoryRow): string;   // 오류 글에 쓸 키(AGuard 는 TUniqueGuard)
-    // 저널 엔트리 1개를 역방향으로 되돌린다(Undo/SavePoint 공용 — Task 5).
+    function  KeyTextOf(AGuard: TObject; const ARow: TMemoryRow): string;   // Key used in error text (AGuard is TUniqueGuard)
+    // Reverts one journal entry (shared by Undo/SavePoint: Task 5).
     procedure RollbackEntry(const AEntry: TChangeEntry);
-    // Insert Post/AppendRow 로 추가되는 행의 ftAutoInc Null 셀에 순번을 채운다(명시값은 존중).
+    // Fills sequence numbers into ftAutoInc Null cells of rows added by Insert Post/AppendRow (explicit values are kept).
     procedure ApplyAutoInc(var ARow: TMemoryRow);
-    // 적재 완료 후 ftAutoInc 컬럼의 로드된 값 중 최댓값을 찾아 다음 채번값을 전진시킨다.
-    //   LoadFromDataSet·LoadFromStream(v2/v3) 이 공유 — 소스 값이 채번 카운터를 앞지르지 않게 보정한다.
+    // After loading, finds the maximum loaded value of the ftAutoInc columns and advances the next number.
+    //   Shared by LoadFromDataSet and LoadFromStream (v2/v3): corrects so source values do not get ahead of the counter.
     procedure AdvanceAutoIncFromLoadedRows;
-    // 셀 1개를 SCMD v4 와이어로 기록한다(present 바이트 + 타입클래스별 페이로드).
-    //   Save 본문·원본 스냅샷 저장이 공유한다.
+    // Records one cell to the SCMD v4 wire (present byte + payload per type class).
+    //   Shared by the Save body and the original snapshot save.
     procedure WriteCell(AStream: TStream; AFieldIdx: Integer; const AValue: Variant); overload;
-    // Store 직결 오버로드 — 경계 Variant 생성 없이 typed 게터에서 직접 동일 바이트를 기록한다
-    //   (와이어 포맷 절대 불변 — Variant 오버로드와 바이트 단위 동일 출력). SaveToStream 본문이 사용.
+    // Store-direct overload: records the same bytes straight from typed getters without creating a boundary Variant
+    //   (wire format never changes: byte-for-byte the same output as the Variant overload). Used by the SaveToStream body.
     procedure WriteCell(AStream: TStream; AStore: TColumnStore; ARowIdx, AFieldIdx: Integer); overload;
-    // 셀 1개를 읽어 복원한다. AVer 로 v2/v3(하위호환) 경로를 분기한다
-    //   (v2 BLOB=Null, v2/v3 Currency=Double 라벨). Save 대칭 — 로더가 공유한다.
+    // Reads and restores one cell. AVer branches between v2/v3 (backward compatibility) paths
+    //   (v2 BLOB=Null, v2/v3 Currency=Double label). Symmetric to Save: shared by the loader.
     procedure ReadCell(AStream: TStream; AFieldIdx: Integer; AVer: Integer; out AValue: Variant); overload;
-    // Store 직결 오버로드 — 읽은 값을 Variant 경유 없이 typed Set 으로 직접 기록한다(판독 바이트
-    //   시퀀스는 Variant 오버로드와 완전히 동일 — 목적지만 다르다). LoadFromStream 본문이 사용.
+    // Store-direct overload: writes the read value with a typed Set without going through Variant (the sequence of bytes
+    //   read is exactly the same as the Variant overload, only the destination differs). Used by the LoadFromStream body.
     procedure ReadCell(AStream: TStream; AStore: TColumnStore; ARowIdx, AFieldIdx: Integer; AVer: Integer); overload;
-    // XML 셀 1개를 <f name=".." [null="1"]>text</f> 로 기록한다. SaveToXMLStream 전용.
-    //   tcDataSet(중첩) 셀은 <f name="..">&lt;dataset&gt;재귀&lt;/dataset&gt;</f> 형태로 자식을
-    //   AppendXmlDatasetBody 로 재귀 기록한다.
+    // Records one XML cell as <f name=".." [null="1"]>text</f>. Only for SaveToXMLStream.
+    //   A tcDataSet (nested) cell records the child recursively with AppendXmlDatasetBody in the form
+    //   <f name="..">&lt;dataset&gt;recursion&lt;/dataset&gt;</f>.
     procedure AppendXmlCell(ASb: TStringBuilder; AFieldIdx: Integer; const AValue: Variant);
-    // 셀 값(non-null) → 텍스트. AppendXmlCell/AppendCsvCell 공용(값→문자열 변환 단일 원천).
-    //   수치류는 로케일 무관 왕복을 위해 TFormatSettings.Invariant 사용.
+    // Cell value (non-null) → text. Shared by AppendXmlCell/AppendCsvCell (single source of value→string conversion).
+    //   Numbers use TFormatSettings.Invariant for locale-independent round trips.
     function  CellToText(AFieldIdx: Integer; const AValue: Variant): string;
-    // CSV 셀 1개를 스트림버퍼에 추가한다(콤마 구분자는 호출측 담당). NULL=빈 필드(비인용),
-    //   빈 문자열=""(강제 인용)로 구별해 LoadFromCSV 파서가 되돌릴 수 있게 한다.
+    // Appends one CSV cell to the stream buffer (the caller handles the comma separator). NULL=empty field (unquoted),
+    //   an empty string="" (forced quoting), so the LoadFromCSV parser can restore it.
     procedure AppendCsvCell(ASb: TStringBuilder; AFieldIdx: Integer; const AValue: Variant);
-    // 지정한 raw 행 집합(ARawIndices) 1건에 대한 스칼라 집계 계산 — Aggregate()(전체 FVisible)와
-    //   RecalcAggregates(그룹 분할된 부분집합)가 공유하는 단일 원천(로직 중복 금지). tcBcd 규칙은
-    //   Aggregate() 와 동형(BcdCompare/Invariant).
-    { 집계 — 한 행이 고쳐지기 앞뒤로 그 행만 빼고 더한다 }
+    // Scalar aggregate computation over one given set of raw rows (ARawIndices): the single source shared by Aggregate()
+    //   (all of FVisible) and RecalcAggregates (group-split subsets) (no duplicated logic). The tcBcd rule is the same
+    //   as Aggregate() (BcdCompare/Invariant).
+    { Aggregation: before and after one row is modified, subtract and add only that row }
     function  CreateTotals(AItem: TAggregateItem): TObject;
     procedure CountRow(ARawRowIdx, ADirection: Integer);
-    { 행을 고치기 앞에 부른다. EndRowChange 에 돌려줄 표시 }
+    { Called before modifying a row. The mark to return to EndRowChange }
     function  BeginRowChange(ARawRowIdx: Integer): Int64;
-    { 고친 뒤에 — 그 사이에 처음부터 다시 셌으면(보기를 다시 지었으면) 할 일이 없다 }
+    { After modification: if counted again from the beginning meanwhile (the view was rebuilt), there is nothing to do }
     procedure EndRowChange(ARawRowIdx: Integer; AMark: Int64);
     procedure CountAll(AItems: TAggregates; ARaiseOnLevelExceeded: Boolean);
     procedure SyncFieldTotals;
     procedure DoAggregatesUpdated;
     function  GetActiveAggs(AIndex: Integer): TList;
-    { 화면이나 처리기가 보고 있는 행 — 계산 중이면 계산 중인 행, 거르는 중이면 그 행. -1 = 없음 }
+    { The row the screen or handler is looking at: the row being computed while computing, the row being filtered while filtering. -1 = none }
     function  ShownRow: Integer;
-    // AggregatesActive 세터 — True 전환 시 즉시 RecalcAggregates(필드/GroupingLevel 오류 조기 발견),
-    //   False 전환 시 모든 항목 캐시를 비워 Value 가 Null 이 되게 한다.
+    // AggregatesActive setter: on switching to True, RecalcAggregates at once (finds field/GroupingLevel errors early);
+    //   on switching to False, empties all item caches so Value becomes Null.
     procedure SetAggregatesActive(AValue: Boolean);
-    // Aggregates 컬렉션 세터 — .dfm 스트리밍(TWriter.WriteProperty)을 위해 필수.
-    //   TWriter 는 tkClass published 프로퍼티의 스트리밍 시 Setter 의 존재를 게이트로 사용한다
-    //   (Setter 없으면 스킵) — Schema 와 동일 패턴.
+    // Aggregates collection setter: required for the form file streaming (TWriter.WriteProperty).
+    //   TWriter uses the presence of a setter as the gate for streaming tkClass published properties
+    //   (skipped without a setter): same pattern as Schema.
     procedure SetAggregates(const AValue: TAggregates);
     function  GetThreadSafe: Boolean;
     procedure SetThreadSafe(AValue: Boolean);
     function  GetStringStorage: TStringStorage;
     procedure SetStringStorage(AValue: TStringStorage);
-    // 데이터 조작 API 직렬화 가드 — ThreadSafe=False 면 분기 1회로 no-op(오버헤드 거의 0).
-    //   try/finally 로 항상 짝을 맞춰 호출한다(호출부 계약 — 예외 시에도 UnlockData 보장).
+    // Serialization guard of the data manipulation API: a no-op with one branch if ThreadSafe=False (almost no overhead).
+    //   Always call in pairs with try/finally (caller contract: guarantees UnlockData on exceptions).
     procedure LockData; inline;
     procedure UnlockData; inline;
-    // F2(클론 카운터 발산) 해결 — 클론(FOwnsData=False & Assigned(FMaster))이면 원본 카운터를
-    //   증가·반환해 원본/클론 교차 편집 시 저널 Seq·autoinc 채번이 중복되지 않게 한다.
+    // Solves F2 (diverging clone counters): a clone (FOwnsData=False & Assigned(FMaster)) increments and returns the
+    //   original's counters, so journal Seq and autoinc numbering do not collide in cross edits of original and clones.
     function  NextSeqValue: Int64;
     function  NextAutoIncValue: Int64;
     function  IsAggregatesStored: Boolean;
   protected
-    /// <summary>필드 표시 이름(한글) 목록을 바꾼다. 열려 있으면 바로 옮긴다.</summary>
+    /// <summary>Changes the list of field display names (Korean). Applied at once if open.</summary>
     procedure SetFieldLabels(AValue: TStrings);
-    /// <summary>표시 이름 목록이 바뀌었을 때 — 열려 있으면 바로 옮긴다.</summary>
+    /// <summary>When the display name list changed: applied at once if open.</summary>
     procedure FieldLabelsChanged(ASender: TObject);
-    /// <summary>열린 뒤, AfterOpen 처리기보다 먼저 표시 이름을 옮긴다.</summary>
+    /// <summary>Applies the display names after opening, before the AfterOpen handler.</summary>
     procedure DoAfterOpen; override;
     /// <summary>
-    ///   필드 표시 이름 — 한 줄에 <c>필드이름=한글 이름</c>. 열 때 각 필드의 <c>DisplayLabel</c> 로 옮겨,
-    ///   그리드 머리글·라벨·생성 화면이 한글 이름을 쓴다.
+    ///   Field display names: <c>field name=Korean name</c> per line. On open they are moved to each field's
+    ///   <c>DisplayLabel</c>, so grid headers, labels and generated screens use the Korean names.
     /// </summary>
     /// <remarks>
-    ///   주의: 영속 필드가 없어도 살아남게 데이터셋이 들고 있다 — 동적 필드는 열 때마다 새로 만들어져 <c>DisplayLabel</c> 을 잃는다.
-    ///   목록에 없는 필드는 건드리지 않는다(영속 필드에 직접 쓴 DisplayLabel 은 그대로).
+    ///   Warning: the dataset holds it so it survives without persistent fields: dynamic fields are recreated at every
+    ///   open and lose <c>DisplayLabel</c>. Fields not in the list are not touched (a DisplayLabel written directly on a
+    ///   persistent field stays).
     /// </remarks>
     property FieldLabels: TStrings read FFieldLabels write SetFieldLabels;
-    /// <summary>변경 이력은 그대로 둔 채 추적만 켜거나 끈다.</summary>
+    /// <summary>Turns tracking on or off only, leaving the change history as is.</summary>
     /// <remarks>
-    ///   주의: <c>LogChanges := False</c> 는 그 순간의 변경을 <b>새 기준점으로 확정</b>한다(미적용 변경이 사라진다).
-    ///   서버에서 행을 더 가져와 붙이는 것처럼 「이 일만 변경으로 세지 않으려는」 자리에는 이것을 쓴다.
+    ///   Warning: <c>LogChanges := False</c> commits the changes at that moment as the new baseline (unapplied
+    ///   changes disappear). Where "only this work should not count as a change", such as fetching more rows from a server
+    ///   and appending them, use this.
     /// </remarks>
-    /// <param name="AValue">추적 여부.</param>
+    /// <param name="AValue">Whether to track.</param>
     procedure SetLogChangesKeepingLog(AValue: Boolean);
-    /// <summary>데이터 저장소를 비워도 되는가 — 저장소를 소유하고, 그것을 함께 보는 클론이 없을 때만 참.</summary>
-    /// <remarks><see cref="Clear"/> 는 그렇지 않으면 예외를 낸다. 닫을 때 저장소를 비우는 파생 클래스가 먼저 묻는다.</remarks>
+    /// <summary>Whether the data storage may be emptied: true only if it owns the storage and no clone shares it.</summary>
+    /// <remarks><see cref="Clear"/> raises otherwise. Derived classes that empty the storage on close ask first.</remarks>
     function  CanClearStore: Boolean;
-    // 서버로 보낼 변경이 남아 있는지 — 메모리에만 있는 자료에서는 늘 False
+    // Whether changes to send to the server remain: always False for data that is only in memory
     function  HasUnsentChanges: Boolean; virtual;
-    // 인덱스 이름을 지금 필드 구성으로 풀 수 있는지. 아니면 열 때 푼다
+    // Whether the index name can be resolved with the current field setup. If not, it is resolved on open
     function  CanResolveIndex: Boolean; virtual;
-    // 서버로 보내지 않은 변경이 있으면 예외 — 행을 통째로 바꾸기 전에
+    // Raises if there are changes not sent to the server: before replacing all rows
     procedure CheckNoUnsentChanges;
-    { IRowBatch — 변경 기록(저널)으로 되돌린다. 추적을 끈 데이터셋도 그동안만 켠다.
-      주의: DoImmediateFlush 를 재정의해 다른 곳에 쓰는 파생 클래스는 이것들도 재정의해 그곳도 함께 되돌려야 한다. }
+    { IRowBatch: reverts with the change log (journal). A dataset with tracking off turns it on for that time only.
+      Warning: a derived class that overrides DoImmediateFlush to write elsewhere must override these too, so that place is reverted with it. }
     function  RowBatchError: string; virtual;
     function  RowBatchStores: Boolean; virtual;
     procedure BeginRowBatch; virtual;
     procedure CheckRowBatch; virtual;
     procedure CommitRowBatch; virtual;
     procedure RollbackRowBatch; virtual;
-    // 여러 행을 고치는 중이면 예외 — 행 번호나 변경 기록을 버리는 일 앞에
+    // Raises if several rows are being modified: before anything that discards row numbers or the change log
     procedure CheckNoRowBatch;
-    // 그 사이 행을 비워 저널로는 되돌릴 수 없다
+    // Rows were emptied meanwhile, so it cannot be reverted by the journal
     property  RowBatchLost: Boolean read FRowBatchLost;
-    // 보이지 않는 행과 지운 것으로 표시된 행까지 센 행 수
+    // Row count including hidden rows and rows marked deleted
     function  StoredRowCount: Integer;
-    // 메모리 테이블의 EmptyTable·DeleteTable. 주의: 여기서 공개하지 않는다 — TQuery·TTable 에서 부르면 서버의
-    //   행이 지워지는 줄 알기 쉽다.
+    // EmptyTable and DeleteTable of a memory table. Warning: not published here: calling them on TQuery or TTable
+    //   easily looks like it deletes the server's rows.
     procedure InternalEmptyTable;
     procedure InternalDeleteTable;
-    { 계산 필드 — TCalcRowsDataSet 이 묻는다 }
+    { Calculated fields: asked by TCalcRowsDataSet }
     function  FilteredRow: Int64; override;
     function  RowOfRecNo(ARecNo: Integer): Int64; override;
     function  ShowsNoRow: Boolean; override;
@@ -1062,9 +1074,9 @@ type
     function  EditedInternalCalc: TArray<Variant>; override;
     function  SameInternalCalc(AIndex: Integer; const ALeft, ARight: Variant): Boolean; override;
     function  WantsInternalCalc(ARow: Int64; AOnlyBlank: Boolean): Boolean; override;
-    { 서버로 갈 수 있는 열의 수 — fkInternalCalc 필드의 열은 그 뒤에 있다. 변경(델타)에는 이만큼만 든다 }
+    { Number of columns that can go to the server: the columns of fkInternalCalc fields are after them. Only this many go into changes (delta) }
     function  SentFieldCount: Integer;
-    { 필드 구성에서 처음 APlace 번째이던 열의 지금 자리 }
+    { Current position of the column that was at position APlace first in the field setup }
     function  LoadedFieldIndex(APlace: Integer): Integer;
     function  GetRecord(Buffer: TRecBuf; GetMode: TGetMode; DoCheck: Boolean): TGetResult; override;
     function  GetRecordSize: Word; override;
@@ -1074,15 +1086,16 @@ type
     procedure InternalClose; override;
     procedure InternalInitFieldDefs; override;
     /// <summary>
-    ///   주의: AppendRecord·InsertRecord 경로(TDataSet.AddRecord)는 InternalInsert 를 거치지 않아 편집 버퍼가 준비되지
-    ///   않고, 기본 InternalAddRecord 는 비어 있다 — 그대로 두면 값이 조용히 버려져 행이 0개다. 새 행 알림
-    ///   (두 경로 모두 dsInsert)에서 편집 버퍼를 준비하고, InternalAddRecord 는 InternalPost 로 넣는다.
+    ///   Warning: the AppendRecord/InsertRecord path (TDataSet.AddRecord) does not go through InternalInsert, so the edit
+    ///   buffer is not prepared, and the default InternalAddRecord is empty: left as is, the values are silently discarded
+    ///   and there are 0 rows. The edit buffer is prepared at the new row notification (dsInsert on both paths), and
+    ///   InternalAddRecord inserts with InternalPost.
     /// </summary>
     procedure DoOnNewRecord; override;
     procedure InternalAddRecord(Buffer: TRecBuf; Append: Boolean); override;
     /// <summary>
-    ///   스키마의 형·크기를 TFieldDef 에 넣을 모양으로 맞춘다(ftString→ftWideString 등). InternalInitFieldDefs 와
-    ///   TMemoryDataSet 의 디자인타임 정의(Schema 컬렉션)가 같이 쓴다.
+    ///   Fits the schema type and size into the shape to put in TFieldDef (ftString→ftWideString etc.). Used by both
+    ///   InternalInitFieldDefs and the design-time definition (Schema collection) of TMemoryDataSet.
     /// </summary>
     class procedure NormalizeFieldDefType(var AType: TFieldType; var ASize: Integer); static;
     procedure InternalFirst; override;
@@ -1093,8 +1106,8 @@ type
     procedure SetRecNo(Value: Integer); override;
     function GetRecNo: Integer; override;
     function GetCanModify: Boolean; override;
-    // 중첩 DataSource 표준(TDataSet.GetDataSource) — 마스터 쪽 DataSource 를 반환해 순환
-    //   마스터-디테일 연결 감지(TDataSource.IsLinkedTo)가 이 디테일도 체인으로 인식하게 한다.
+    // Nested DataSource standard (TDataSet.GetDataSource): returns the master side DataSource so that circular
+    //   master-detail link detection (TDataSource.IsLinkedTo) recognizes this detail as part of the chain.
     function GetDataSource: TDataSource; override;
     function GetBookmarkFlag(Buffer: TRecBuf): TBookmarkFlag; override;
     procedure SetBookmarkFlag(Buffer: TRecBuf; Value: TBookmarkFlag); override;
@@ -1113,66 +1126,66 @@ type
     procedure InternalDelete; override;
     procedure SetFieldData(Field: TField; Buffer: TValueBuffer); overload; override;
 
-    // 표시 매핑 중앙 재구성: ①ResetVisible ②ApplyFilter ③ApplySort. Active 면 Resync+First 는 호출측.
+    // Central rebuild of the display mapping: (1) ResetVisible (2) ApplyFilter (3) ApplySort. Resync+First if Active is up to the caller.
     procedure RebuildView;
 
-    // 행의 값을 넣지 않은 필드를 적어 둔다. 비어 있는 것이 없으면 지운다
+    // Records the fields of the row where no value was put in. Removes the record if none is empty
     procedure KeepUnset(ARawRowIdx: Integer; const AUnset: TArray<Boolean>; const ARow: TMemoryRow);
 
-    // 변경 저널에 엔트리 1개 추가(Undo/SavePoint 전용 — Task 5 소비). LogChanges=False 면 no-op.
+    // Adds one entry to the change journal (only for Undo/SavePoint, consumed by Task 5). No-op if LogChanges=False.
     procedure JournalAppend(AKind: TRowChangeKind; ARawRowIdx: Integer; APrevStatus: TRowUpdateStatus; const ABefore: TMemoryRow);
 
     /// <summary>
-    ///   엔진이 행을 변형하기 **직전**에 호출하는 write-through 훅(기본 no-op).
-    ///   자손(TQuery 즉시 모드)이 override 해 대응하는 SQL(INSERT/UPDATE/DELETE)을 즉시
-    ///   발사한다. 예외가 발생하면 그대로 전파되어 InternalPost/InternalDelete 가 중단되고
-    ///   엔진 상태는 변형 전 그대로 유지된다(dsEdit/dsInsert 는 FEditRow 가 살아 있어 편집
-    ///   상태가 보존된다) — 즉 "DB 성공 후에만 메모리 반영".
+    ///   Write-through hook the engine calls **right before** changing a row (no-op by default).
+    ///   A descendant (TQuery immediate mode) overrides it to fire the corresponding SQL (INSERT/UPDATE/DELETE)
+    ///   at once. An exception propagates as is, stopping InternalPost/InternalDelete, and the engine state stays
+    ///   as before the change (in dsEdit/dsInsert FEditRow stays alive, so the editing state is preserved):
+    ///   i.e. "applied to memory only after the DB succeeds".
     /// </summary>
-    /// <param name="AKind">변형 종류. ckInsert / ckModify / ckDelete.</param>
-    /// <param name="ARawRowIdx">대상 행의 raw 인덱스. ckInsert 는 아직 행이 없으므로 -1.</param>
+    /// <param name="AKind">Kind of change. ckInsert / ckModify / ckDelete.</param>
+    /// <param name="ARawRowIdx">Raw index of the target row. -1 for ckInsert since there is no row yet.</param>
     /// <param name="AOldRow">
-    ///   변형 전 현재 행값(ckModify/ckDelete). ckInsert 는 원본이 없으므로 nil(빈 배열).
+    ///   Current row values before the change (ckModify/ckDelete). nil (empty array) for ckInsert, which has no original.
     /// </param>
     /// <param name="ANewRow">
-    ///   변형 후 새 행값(ckInsert/ckModify). ckDelete 는 nil(빈 배열). var 로 넘겨
-    ///   훅이 서버 생성키(AUTO_INCREMENT 등)를 되채울 수 있게 한다(후속 태스크 소비).
+    ///   New row values after the change (ckInsert/ckModify). nil (empty array) for ckDelete. Passed as var so the
+    ///   hook can fill back server-generated keys (AUTO_INCREMENT etc.) (consumed by a later task).
     /// </param>
     procedure DoImmediateFlush(AKind: TRowChangeKind; ARawRowIdx: Integer;
       const AOldRow: TMemoryRow; var ANewRow: TMemoryRow); virtual;
-    // 넣고 있는 행에서 아무도 값을 넣지 않은 필드(DoImmediateFlush 가 본다)
+    // Fields of the row being inserted that nobody put a value in (DoImmediateFlush looks at it)
     property UnsetInEdit: TArray<Boolean> read FEditUnset;
 
     /// <summary>
-    ///   현재 활성 행의 필드값 — dsEdit/dsInsert 중이면 FEditRow, 그 외 FStore[raw].
+    ///   Field value of the current active row: FEditRow during dsEdit/dsInsert, otherwise FStore[raw].
     /// </summary>
     function GetActiveFieldValue(AFieldIdx: Integer): Variant; virtual;
-    // 편집 행에 값을 넣고 변경을 알린다 — SetFieldData·SetFieldCurrency 공용
+    // Puts a value in the edit row and notifies the change: shared by SetFieldData and SetFieldCurrency
     procedure StoreEditValue(AField: TField; AFieldIdx: Integer; const AValue: Variant);
     function GetFieldCurrency(Field: TField; out Value: Currency): Boolean; override;
     function SetFieldCurrency(Field: TField; const Value: Currency): Boolean; override;
 
-    // 바뀐 행을 UpdateDataSet 으로 저장한다 — 자손의 ApplyUpdates 가 부른다.
+    // Saves the changed rows with UpdateDataSet: called by the descendant's ApplyUpdates.
     function SaveDelta(AMaxErrors: Integer): Integer;
     procedure Notification(AComponent: TComponent; Operation: TOperation); override;
 
-    // raw 행으로 커서를 옮긴다. 보기에 없으면 옮기지 않고 False.
+    // Moves the cursor to a raw row. If it is not in the view, does not move and returns False.
     function GotoRawRow(ARawRowIdx: Integer): Boolean;
 
-    // 현재 표시(visible) 커서 위치의 raw 인덱스. BOF/EOF 등 유효한 행이 없으면 -1.
-    //   자손(TQuery.RefreshRecord)이 SetRowValues 대상 행을 특정할 때 사용.
+    // Raw index at the current displayed (visible) cursor position. -1 if there is no valid row, such as BOF/EOF.
+    //   A descendant (TQuery.RefreshRecord) uses it to identify the target row of SetRowValues.
     function CurrentRawRowIdx: Integer;
 
-    // N>0 그룹 집계용 — 활성 정렬(FSortKeys) 선두 ALevel 개 키의 값 튜플을 충돌 없는 그룹키 문자열로
-    //   결합한다(각 키 CellToText + NULL 전용 마커(#0) + 키 구분자(#1) — 둘 다 CellToText 결과에
-    //   나타나지 않는 제어문자라 값 충돌이 없다). RecalcAggregates 와 TAggregateItem.GetValue(같은
-    //   유닛의 protected 접근)가 공유한다.
+    // For N>0 group aggregates: combines the value tuple of the first ALevel keys of the active sort (FSortKeys) into a
+    //   collision-free group key string (each key's CellToText + a NULL-only marker (#0) + a key separator (#1): both
+    //   are control characters that do not appear in CellToText results, so values do not collide). Shared by
+    //   RecalcAggregates and TAggregateItem.GetValue (protected access from the same unit).
     function BuildGroupKey(ARawRowIdx: Integer; ALevel: Integer): string;
 
-    // 현재 활성 정렬 키(FSortKeys) 개수 — FSortKeys 는 strict private 라 TAggregateItem.GetValue
-    //   가 직접 접근할 수 없다. GroupingLevel 레벨가드(BuildGroupKey 호출 전 범위 확인) 전용 노출.
+    // Number of current active sort keys (FSortKeys): FSortKeys is strict private, so TAggregateItem.GetValue cannot
+    //   access it directly. Exposed only for the GroupingLevel level guard (range check before calling BuildGroupKey).
     function ActiveSortKeyCount: Integer;
-    { 집계 항목이 읽는 것 }
+    { What aggregate items read }
     function AggregateIsUsed(AItem: TAggregateItem): Boolean;
     function IsFieldTotals(AItems: TAggregates): Boolean;
     function AggregateValueOf(AItem: TAggregateItem): Variant;
@@ -1181,1006 +1194,1017 @@ type
     function GetAggregateValue(Field: TField): Variant; override;
     procedure ResetAggField(Field: TField); override;
 
-    // Aggregates(TAggregates)/AggregatesActive 배선 지점 — RebuildView 말미와 편집 커밋 3곳
-    //   (AppendRow/InternalPost/InternalDelete, NotifyClones 훅과 같은 위치)에서 FAggregatesActive=True
-    //   일 때 호출된다. 항목별로 캐시를 비우고 GroupingLevel=0/N>0 에 따라 전체값 또는 그룹별 값을
-    //   재계산해 각 TAggregateItem 의 캐시에 채운다. TAggregates.Update(항목 추가/삭제 시)도 호출.
-    //   GroupingLevel 이 활성 정렬 키 수를 넘는 항목은 기본적으로(ARaiseOnLevelExceeded=False) 예외
-    //   대신 캐시를 비운 채 스킵한다(Value 읽기 가드와 동일하게 Null 로 수렴) — ClearSort/IndexName
-    //   변경/짧은 인덱스 전환 같은 일상 조작이 RebuildView 내부 깊숙이에서 EDatabaseError 로 끊기지
-    //   않도록 암묵 재계산 경로는 관용적으로 처리한다. SetAggregatesActive(True) 진입 시의 즉시 1회
-    //   계산만 ARaiseOnLevelExceeded=True 로 호출해 설정 오류를 조기 발견한다(문서 계약 유지).
+    // Wiring point of Aggregates (TAggregates)/AggregatesActive: called at the end of RebuildView and the 3 edit commit
+    //   places (AppendRow/InternalPost/InternalDelete, the same places as the NotifyClones hook) when
+    //   FAggregatesActive=True. For each item it empties the cache and recalculates the whole value or per-group values
+    //   according to GroupingLevel=0/N>0, filling each TAggregateItem's cache. Also called by TAggregates.Update (when
+    //   items are added or removed).
+    //   For items whose GroupingLevel exceeds the number of active sort keys, by default (ARaiseOnLevelExceeded=False)
+    //   it skips them with an empty cache instead of raising (converging to Null like the Value read guard): the implicit
+    //   recalculation path is lenient so that everyday operations such as ClearSort, changing IndexName or switching to a
+    //   shorter index are not broken by an EDatabaseError deep inside RebuildView. Only the immediate single calculation
+    //   on entering SetAggregatesActive(True) calls with ARaiseOnLevelExceeded=True, to find configuration errors early
+    //   (keeping the documented contract).
     procedure RecalcAggregates(ARaiseOnLevelExceeded: Boolean = False);
 
     /// <summary>
-    ///   지정한 raw 행을 <c>AValues</c> 로 직접 교체한다. <c>LogChanges</c>/변경 저널과 무관하게
-    ///   즉시 대입하며 변경으로 기록되지 않는다 — DB 재조회로 행을 최신화하는 리프레시 전용이다
-    ///   (델타가 아니다). <c>Active</c> 상태면 <c>Resync([])</c> 로 화면 표시를 갱신한다.
+    ///   Replaces the given raw row directly with <c>AValues</c>. Assigns at once regardless of <c>LogChanges</c>/the
+    ///   change journal and is not recorded as a change: only for refresh that updates a row by re-querying the DB (not a
+    ///   delta). If <c>Active</c>, updates the display with <c>Resync([])</c>.
     /// </summary>
-    /// <param name="ARawRowIdx">교체할 행의 raw 인덱스.</param>
-    /// <param name="AValues">새 행 값. 길이가 현재 스키마 필드 수나 <see cref="SentFieldCount"/> 와 같아야 한다.</param>
+    /// <param name="ARawRowIdx">Raw index of the row to replace.</param>
+    /// <param name="AValues">New row values. The length must equal the current schema field count or <see cref="SentFieldCount"/>.</param>
     /// <exception cref="EDatabaseError">
-    ///   <c>ARawRowIdx</c> 가 범위를 벗어나거나 <c>AValues</c> 의 길이가 스키마 필드 수와 다르면 발생.
+    ///   Raised if <c>ARawRowIdx</c> is out of range or the length of <c>AValues</c> differs from the schema field count.
     /// </exception>
     procedure SetRowValues(ARawRowIdx: Integer; const AValues: TMemoryRow);
 
-    // Refresh 시 필드/스키마 바인딩은 유지한 채 행 데이터만 비운다(Close 하지 않음).
-    //   자손(TQuery.InternalRefresh)이 활성 상태에서 in-place 재적재할 때 사용.
+    // Empties only the row data on Refresh, keeping field/schema bindings (does not Close).
+    //   Used by a descendant (TQuery.InternalRefresh) to reload in place while active.
     procedure ClearDataKeepFields;
 
-    // BLOB 필드 IO — CreateBlobStream 이 사용. 활성 행/FEditRow 의 Variant 를 바이트로 왕복.
+    // BLOB field IO: used by CreateBlobStream. Round-trips the Variant of the active row/FEditRow as bytes.
     function  GetBlobFieldBytes(AFieldIdx: Integer): TBytes;
     procedure SetBlobFieldBytes(AField: TField; AFieldIdx: Integer; const ABytes: TBytes);
 
-    // 개별 컬럼 추가/삭제 — 미적용 델타가 있으면 금지. Active 면 Close→스키마 변경→재Open
-    //   (행 데이터는 Close 에도 유지되므로 보존됨). TMemoryDataSet 이 public 으로 승격해 노출한다.
-    //   클론(FOwnsData=False)이거나 살아있는 클론이 있으면(FClones.Count>0) 금지 — 공유 데이터 코어의
-    //   스키마·행 형상이 클론과 어긋나는 것을 방지한다(클론은 FSchema/FStore 를 참조 공유하므로).
+    // Adding/removing individual columns: forbidden with an unapplied delta. If Active: Close→schema change→reopen
+    //   (row data is kept on Close too, so it is preserved). TMemoryDataSet promotes it to public to expose it.
+    //   Forbidden for a clone (FOwnsData=False) or with live clones (FClones.Count>0): prevents the schema and row shape
+    //   of the shared data core from disagreeing with clones (clones share FSchema/FStore by reference).
     procedure InternalAddField(const AName: string; ADataType: TFieldType; ASize: Integer);
     procedure InternalDeleteField(const AName: string);
 
-    // CloneCursor 가 생성한 새 인스턴스(Self)를 AOrigin 의 데이터 코어(FSchema/FStore/FRowStatus/
-    //   FOriginal/FJournal/FNextSeq/FAutoInc*)에 참조 공유로 연결한다. Self 의 Create 가 만든
-    //   빈 소유 리소스는 해제하고 AOrigin 의 것을 그대로 대입(얕은 공유 — TList/TDictionary 는
-    //   같은 객체, FSchema 는 같은 동적배열 참조)한다. 뷰(FVisible 등)는 Self 의 것을 그대로 유지한다
-    //   (Create 가 이미 독립적으로 만들어 둠). AReset=False 면 AOrigin 의 정렬/필터/Range 도 값으로
-    //   복사한다. 끝에서 RebuildView 로 새 뷰를 최초 구성한다(Open 여부와 무관하게 안전).
+    // Connects the new instance (Self) created by CloneCursor to AOrigin's data core (FSchema/FStore/FRowStatus/
+    //   FOriginal/FJournal/FNextSeq/FAutoInc*) by reference sharing. Releases the empty owned resources Self's Create
+    //   made and assigns AOrigin's as is (shallow sharing: TList/TDictionary are the same objects, FSchema the same
+    //   dynamic array reference). The view (FVisible etc.) keeps Self's own (Create already made it independently).
+    //   If AReset=False, AOrigin's sort/filter/Range are also copied by value. At the end RebuildView builds the new
+    //   view for the first time (safe whether open or not).
     procedure AttachSharedData(AOrigin, AView: TCustomMemoryDataSet; AReset: Boolean);
-    { 필드 구성이 정해진 뒤 — 정의를 따로 갖는 데이터셋(TMemTable)이 제 정의를 맞춘다. 구성이 비워질 때는 부르지 않는다 }
+    { After the field setup is decided: a dataset that keeps its own definitions (TMemTable) aligns them. Not called when the setup is emptied }
     procedure SchemaChanged; virtual;
-    { 데이터를 제가 갖는가 — 다른 데이터셋의 것을 함께 보는 커서면 False }
+    { Whether it owns the data: False for a cursor that shares another dataset's }
     property OwnsData: Boolean read FOwnsData;
     function  GetData: OleVariant;
     procedure SetData(const AValue: OleVariant);
     function  GetDelta: OleVariant;
-    { 영속 필드(TField)들로 필드 구성을 짓는다 — 계산·찾기 필드는 빼고 }
+    { Builds the field setup from persistent fields (TField): excluding calculated and lookup fields }
     function  SchemaOfFields: TArray<TMemoryFieldDef>;
-    { 새 필드 구성으로 바뀌어도 고른 인덱스를 놓치지 않게 — ALoad 앞뒤로 적어 두었다 되살린다 }
+    { So the chosen index is not lost when changing to a new field setup: recorded before and restored after ALoad }
     procedure KeepingIndex(const ALoad: TProc);
     function  HasAllFields(const AIndexFields: string): Boolean;
 
-    // 원본(AOrigin) 소멸 시 각 클론에 대해 호출된다. 공유 참조를 끊고 자체 빈 소유 데이터코어로
-    //   전환해(FOwnsData:=True, FMaster:=nil) 이후 모든 접근(RecordCount 등)이 예외/AV 없이
-    //   "빈 데이터셋"처럼 안전하게 동작하도록 한다.
+    // Called for each clone when the original (AOrigin) is destroyed. Cuts the shared references and switches to its own
+    //   empty owned data core (FOwnsData:=True, FMaster:=nil) so that all later access (RecordCount etc.) behaves safely
+    //   like an "empty dataset" without exceptions/AVs.
     procedure DetachSharedData;
 
-    // AppendRow/InternalPost/InternalDelete 가 데이터 코어를 변형한 직후 호출 — 공유 데이터 코어를
-    //   보는 원본+모든 형제 클론의 뷰(FVisible)를 RebuildView 로 재구성해 편집을 전파한다.
-    //   FNotifying 가드로 재진입(원본↔클론 상호 통지)에 의한 무한루프를 차단한다.
+    // Called right after AppendRow/InternalPost/InternalDelete changes the data core: rebuilds the views (FVisible) of the
+    //   original and all sibling clones seeing the shared data core with RebuildView to propagate the edit.
+    //   The FNotifying guard blocks infinite loops from reentry (mutual notification of original↔clones).
     procedure NotifyClones;
 
-    // JSON {"schema":[...],"rows":[...]} 본문을 ARoot 에 채운다 — SaveToJSONStream(최상위)과
-    //   SetJsonCellValue(전역 함수, tcDataSet arm)의 중첩 재귀가 공유하는 단일 원천. protected(강한
-    //   private 아님)인 이유: 같은 유닛의 전역 함수(클래스 메서드 아님)가 호출해야 하기 때문
-    //   — Delphi 는 strict private 를 그 클래스의 메서드로만 한정하지만 protected/private 는
-    //   같은 유닛 전체에서 접근 가능하다.
+    // Fills the JSON {"schema":[...],"rows":[...]} body into ARoot: single source shared by the nested recursion of
+    //   SaveToJSONStream (top level) and SetJsonCellValue (global function, tcDataSet arm). The reason it is protected
+    //   (not strict private): a global function (not a class method) of the same unit has to call it
+    //   (Delphi limits strict private to the methods of that class, but protected/private are accessible throughout the
+    //   same unit).
     procedure BuildJsonDatasetBody(ARoot: TJsonObject; ARows: TSaveRows = srAll);
     procedure WriteJsonSchema(ARoot: TJsonObject; AFieldCount: Integer);
-    // {"schema":[...],"changes":[...]} — 바뀐 행만
+    // {"schema":[...],"changes":[...]}: changed rows only
     procedure BuildJsonDelta(ARoot: TJsonObject);
     procedure ReadJsonChanges(AChanges: TJsonArray);
-    // JSON {"schema":...,"rows":...} 본문을 이 인스턴스(Self)에 적재한다(Close+Clear 로 시작) —
-    //   LoadFromJSONStream(최상위)과 ParseJsonCellValue(tcDataSet arm)의 중첩 재귀가 공유하는
-    //   단일 원천. 로드 후에도 Open 하지 않는다(최상위 LoadFromJSONStream 관례와 동형).
+    // Loads a JSON {"schema":...,"rows":...} body into this instance (Self) (starting with Close+Clear): single source
+    //   shared by the nested recursion of LoadFromJSONStream (top level) and ParseJsonCellValue (tcDataSet arm).
+    //   Does not Open after loading (same convention as the top-level LoadFromJSONStream).
     procedure ApplyJsonDatasetBody(ARoot: TJsonObject);
 
-    // <dataset>본문(schema+rows)을 ASb 에 추가한다(<?xml?> 프롤로그 제외) — SaveToXMLStream(최상위)
-    //   과 AppendXmlCell(같은 클래스 메서드지만 LHolder.DataSet 이 TMemoryDataSet 정적 타입이라 strict
-    //   private 로는 E2361 — protected 로 둔다)의 tcDataSet arm(중첩)이 재귀적으로 공유하는 단일 원천.
+    // Appends the <dataset> body (schema+rows) to ASb (without the <?xml?> prologue): single source recursively shared by
+    //   SaveToXMLStream (top level) and the (nested) tcDataSet arm of AppendXmlCell (a method of the same class, but
+    //   LHolder.DataSet has the static type TMemoryDataSet, so strict private gives E2361: kept protected).
     procedure AppendXmlDatasetBody(ASb: TStringBuilder; ARows: TSaveRows = srAll);
-    // 이미 파싱된 <dataset> 노드에서 schema+rows 를 이 인스턴스(Self)에 적재한다(Close+Clear 로
-    //   시작) — LoadFromXMLStream(최상위)과 tcDataSet 셀 파싱(중첩, 재귀)이 공유하는 단일 원천.
-    //   로드 후에도 Open 하지 않는다(최상위 LoadFromXMLStream 관례와 동형).
+    // Loads schema+rows from an already parsed <dataset> node into this instance (Self) (starting with Close+Clear):
+    //   single source shared by LoadFromXMLStream (top level) and tcDataSet cell parsing (nested, recursive).
+    //   Does not Open after loading (same convention as the top-level LoadFromXMLStream).
     procedure LoadXmlDatasetNode(ADatasetNode: HXmlNode);
 
     /// <summary>
-    ///   현재 스키마(컬럼 정의 배열, 읽기 전용) — 자손(<c>TQuery.AppendRowsFromQueryResult</c> 등)
-    ///   전용 protected 접근자. 이 계층 밖(<see cref="TSCVirtualQuery"/> 등 vtab 브리지)에서 다른
-    ///   인스턴스의 스키마를 읽어야 하면 구현부 전용 cracker 클래스(<c>TSCDataSetCracker</c> 패턴)를
-    ///   사용한다 — 공개 표면을 넓히지 않는다.
+    ///   Current schema (array of column definitions, read-only): protected accessor only for descendants
+    ///   (<c>TQuery.AppendRowsFromQueryResult</c> etc.). To read another instance's schema from outside this hierarchy
+    ///   (vtab bridges such as <see cref="TSCVirtualQuery"/>), use a cracker class only in the implementation
+    ///   section (the <c>TSCDataSetCracker</c> pattern): do not widen the public surface.
     /// </summary>
     property SchemaDefs: TArray<TMemoryFieldDef> read FSchema;
   public
-    /// <summary>북마크 두 개의 앞뒤 순서를 비교합니다(<c>TDataSet</c> 계약).</summary>
-    /// <returns>Bookmark1 이 앞이면 음수, 같으면 0, 뒤면 양수.</returns>
+    /// <summary>Compares the order of two bookmarks (<c>TDataSet</c> contract).</summary>
+    /// <returns>Negative if Bookmark1 is first, 0 if equal, positive if it is later.</returns>
     function CompareBookmarks(Bookmark1, Bookmark2: TBookmark): Integer; override;
-    /// <summary>북마크의 행으로 갈 수 있는지 — 지워졌거나 필터·범위·마스터에 걸려 보이지 않는 행이면 False.</summary>
+    /// <summary>Whether it is possible to go to the bookmark's row: False for a row deleted or hidden by filter, range or master.</summary>
     function BookmarkValid(Bookmark: TBookmark): Boolean; override;
-    /// <summary>현재 레코드의 필드 값을 버퍼로 읽습니다(<c>TDataSet</c> 계약).</summary>
-    /// <returns>값이 NULL 이 아니면 True.</returns>
+    /// <summary>Reads the current record's field value into a buffer (<c>TDataSet</c> contract).</summary>
+    /// <returns>True if the value is not NULL.</returns>
     function GetFieldData(Field: TField; var Buffer: TValueBuffer): Boolean; override;
-    /// <summary>BLOB·메모 필드를 읽고 쓸 스트림을 만듭니다(<c>TDataSet</c> 계약).</summary>
-    /// <returns>호출측이 <b>해제할 책임</b>이 있는 스트림.</returns>
+    /// <summary>Creates a stream to read and write a BLOB/memo field (<c>TDataSet</c> contract).</summary>
+    /// <returns>A stream the caller is responsible for freeing.</returns>
     function CreateBlobStream(Field: TField; Mode: TBlobStreamMode): TStream; override;
-    /// <summary>조건에 맞는 첫 행을 찾아 <b>커서를 그 행으로 옮깁니다</b>.</summary>
-    /// <param name="KeyFields">검색 키 필드명(<c>;</c> 구분, 복수 가능).</param>
-    /// <param name="KeyValues">검색 키 값. 필드가 하나면 단일값, 여럿이면 배열 Variant.</param>
-    /// <param name="Options">부분 일치·대소문자 무시 옵션.</param>
-    /// <returns>찾아서 이동했으면 True. 못 찾으면 커서는 그대로입니다.</returns>
-    /// <exception cref="EDatabaseError"><c>KeyFields</c> 에 없는 필드명이 있으면 발생합니다.</exception>
+    /// <summary>Finds the first row matching the condition and moves the cursor to it.</summary>
+    /// <param name="KeyFields">Search key field names (separated by <c>;</c>, several allowed).</param>
+    /// <param name="KeyValues">Search key values. A single value for one field, a Variant array for several.</param>
+    /// <param name="Options">Partial match and case-insensitive options.</param>
+    /// <returns>True if found and moved. If not found the cursor stays.</returns>
+    /// <exception cref="EDatabaseError">Raised if <c>KeyFields</c> has a field name that does not exist.</exception>
     function Locate(const KeyFields: string; const KeyValues: Variant;
       Options: TLocateOptions): Boolean; override;
 
     /// <summary>
-    ///   커서를 이동하지 않고 <c>KeyFields</c>/<c>KeyValues</c> 로 정확 일치하는 첫 행을 찾아
-    ///   <c>ResultFields</c> 값을 반환한다(내부적으로 <see cref="Locate"/> 와 같은 매칭 로직을
-    ///   공유하되 <c>RecNo</c>/현재 행은 변경하지 않는다).
+    ///   Finds the first row exactly matching <c>KeyFields</c>/<c>KeyValues</c> without moving the cursor and returns the
+    ///   <c>ResultFields</c> values (shares the matching logic of <see cref="Locate"/> internally but does not change
+    ///   <c>RecNo</c>/the current row).
     /// </summary>
-    /// <param name="KeyFields">검색 키 필드명(','/';' 구분, 복수 가능).</param>
-    /// <param name="KeyValues">검색 키 값(필드 1개면 단일값, 복수면 배열 Variant).</param>
-    /// <param name="ResultFields">반환할 필드명(','/';' 구분). 1개면 값 자체, 복수면 VarArrayOf.</param>
-    /// <returns>일치하는 행이 없으면 Null. 있으면 결과 필드 값(단일) 또는 VarArray(복수).</returns>
-    /// <exception cref="EDatabaseError">KeyFields/ResultFields 에 존재하지 않는 필드명이 있으면 발생.</exception>
+    /// <param name="KeyFields">Search key field names (separated by ','/';', several allowed).</param>
+    /// <param name="KeyValues">Search key values (a single value for 1 field, a Variant array for several).</param>
+    /// <param name="ResultFields">Field names to return (separated by ','/';'). The value itself for 1, VarArrayOf for several.</param>
+    /// <returns>Null if no row matches. Otherwise the result field value (single) or a VarArray (several).</returns>
+    /// <exception cref="EDatabaseError">Raised if KeyFields/ResultFields has a field name that does not exist.</exception>
     function Lookup(const KeyFields: string; const KeyValues: Variant;
       const ResultFields: string): Variant; override;
 
     /// <summary>
-    ///   ASource 가 <c>TDataSet</c>이면 <see cref="LoadFromDataSet"/>(기본 옵션
-    ///   <c>[loStructure, loData]</c>)로 위임한다. 그 외 소스 타입은 <c>inherited</c>(TPersistent
-    ///   기본 동작)로 처리한다.
+    ///   If ASource is a <c>TDataSet</c>, delegates to <see cref="LoadFromDataSet"/> (default options
+    ///   <c>[loStructure, loData]</c>). Other source types are handled by <c>inherited</c> (TPersistent default behavior).
     /// </summary>
-    /// <param name="ASource">복사할 원본. <c>TDataSet</c> 계열이면 구조+데이터를 통째로 적재한다.</param>
+    /// <param name="ASource">Original to copy. A <c>TDataSet</c> descendant has its structure+data loaded as a whole.</param>
     procedure Assign(ASource: TPersistent); override;
 
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
     /// <summary>
-    ///   컬럼 구성을 정의합니다. 기존 데이터는 <b>모두 지워집니다</b>.
+    ///   Defines the column setup. All existing data is cleared.
     /// </summary>
-    /// <remarks>주의: 데이터셋이 열려 있으면 먼저 닫힙니다.</remarks>
+    /// <remarks>Warning: if the dataset is open it is closed first.</remarks>
     procedure SetSchema(const ADefs: array of TMemoryFieldDef);
-    /// <summary>값을 나열해 맨 뒤에 행 하나를 붙입니다.</summary>
-    /// <param name="AValues">스키마 순서대로의 값. 필드 수보다 적으면 나머지는 NULL 입니다.</param>
+    /// <summary>Appends one row at the end by listing values.</summary>
+    /// <param name="AValues">Values in schema order. If fewer than the field count, the rest are NULL.</param>
     /// <remarks>
-    ///   주의: <c>Insert</c>/<c>Post</c> 를 거치지 않는 <b>대량 적재용</b> 경로라 변경 이력에 남지
-    ///   않습니다. 편집 이력이 필요하면 표준 <c>TDataSet</c> 편집 경로를 쓰십시오.
+    ///   Warning: this is a bulk loading path that does not go through <c>Insert</c>/<c>Post</c>, so it is not
+    ///   recorded in the change history. If you need edit history, use the standard <c>TDataSet</c> edit path.
     /// </remarks>
     procedure AppendRow(const AValues: array of Variant);
     /// <summary>
-    ///   <see cref="AppendRow"/> 여러 번을 한 묶음으로 처리하기 시작합니다. 묶음 동안에는 행을
-    ///   저장만 하고, 뷰(필터·정렬·범위)·집계·연결 컨트롤 갱신은 <see cref="EndAppendBatch"/> 에서
-    ///   <b>한 번만</b> 합니다.
+    ///   Starts handling several <see cref="AppendRow"/> calls as one batch. During the batch rows are only stored, and
+    ///   the view (filter, sort, range), aggregates and linked controls are updated only once at
+    ///   <see cref="EndAppendBatch"/>.
     /// </summary>
     /// <remarks>
-    ///   주의: <b>정렬이나 필터가 켜진 상태에서 행을 많이 붙일 때는 반드시 묶는다.</b> 묶지 않으면 행
-    ///   하나마다 뷰 전체를 다시 정렬해 n 행에 O(n² log n) 이 든다 — 정렬을 켠 채 16,000 행을
-    ///   붙이는 데 236 초가 걸린다.
-    ///   <para>짝을 반드시 맞춘다 — <c>try..finally</c> 로 감싼다. 중첩해도 되며 가장 바깥
-    ///   <see cref="EndAppendBatch"/> 에서만 뷰를 다시 짓는다. 묶음 중에는 새 행이 뷰에 아직 없다.</para>
+    ///   Warning: always batch when appending many rows with sorting or filtering on. Without a batch the whole
+    ///   view is sorted again for every row, costing O(n² log n) for n rows.
+    ///   <para>Always pair them: wrap with <c>try..finally</c>. Nesting is allowed and the view is rebuilt only at the
+    ///   outermost <see cref="EndAppendBatch"/>. During the batch new rows are not yet in the view.</para>
     /// </remarks>
     procedure BeginAppendBatch;
     /// <summary>
-    ///   <see cref="BeginAppendBatch"/> 로 연 묶음을 닫습니다. 가장 바깥 묶음이 닫히고 그 사이에 행이
-    ///   붙었으면 뷰를 한 번 다시 짓고 연결된 컨트롤·클론에 알립니다.
+    ///   Closes the batch opened with <see cref="BeginAppendBatch"/>. When the outermost batch closes and rows were
+    ///   appended meanwhile, rebuilds the view once and notifies linked controls and clones.
     /// </summary>
     procedure EndAppendBatch;
-    /// <summary>모든 행을 지웁니다. 스키마는 남습니다.</summary>
+    /// <summary>Deletes all rows. The schema remains.</summary>
     procedure Clear;
 
     /// <summary>
-    ///   현재 행의 <c>ftDataSet</c>(중첩) 필드 셀에 저장된 자식 데이터셋을 반환한다(Phase 3 T2).
-    ///   셀이 아직 비어(Null) 있으면 <b>빈 자식을 자동 생성</b>해 셀에 채운 뒤 반환한다 — 반환값은
-    ///   결코 nil 이 아니다. 새로 생성된 자식은 스키마가 비어 있으므로 사용측이
-    ///   <see cref="SetSchema"/>/<see cref="AddField"/> 로 직접 구성해야 한다(v1 — FieldDef 에
-    ///   자식 스키마를 내장하는 것은 비목표).
+    ///   Returns the child dataset stored in the <c>ftDataSet</c> (nested) field cell of the current row (Phase 3 T2).
+    ///   If the cell is still empty (Null), creates an empty child automatically, fills the cell and returns it:
+    ///   the return value is never nil. A newly created child has an empty schema, so the user has to set it up with
+    ///   <see cref="SetSchema"/>/<see cref="AddField"/> (v1: embedding the child schema in FieldDef is a non-goal).
     /// </summary>
     /// <remarks>
-    ///   같은 행에서 반복 호출하면 항상 같은 자식 인스턴스를 반환한다(행별로 격리). 편집 중
-    ///   (dsEdit/dsInsert)이면 편집 버퍼(FEditRow)에, 아니면 커밋된 행(FStore)에 직접 채운다 —
-    ///   후자는 <see cref="SetRowValues"/>와 동형으로 델타/저널을 남기지 않는 구조적 초기화다
-    ///   (자식 데이터셋 자체의 변경은 자식 자신의 LogChanges 가 별도로 추적한다).
+    ///   Repeated calls on the same row always return the same child instance (isolated per row). While editing
+    ///   (dsEdit/dsInsert) it is filled directly into the edit buffer (FEditRow), otherwise into the committed row
+    ///   (FStore): the latter, like <see cref="SetRowValues"/>, is a structural initialization that leaves no
+    ///   delta/journal (changes of the child dataset itself are tracked separately by the child's own LogChanges).
     ///   <para>
-    ///   주의: RTL 표준 <c>TDataSetField.NestedDataSet</c> 경유 접근은 v1 에서 지원하지 않는다(백로그) —
-    ///   RTL 은 첫 접근 시점의 자식을 <c>TField</c> 에 캐시하고 이후 부모 스크롤마다 갱신하지
-    ///   않으므로, 매 행마다 최신 자식이 보장되는 이 메서드를 사용해야 한다. 상세 근거는
-    ///   task-2-report.md 참조.
+    ///   Warning: access via the RTL standard <c>TDataSetField.NestedDataSet</c> is not supported in v1 (backlog):
+    ///   the RTL caches the child of the first access in the <c>TField</c> and does not refresh it on later parent
+    ///   scrolls, so use this method, which guarantees the up-to-date child on every row. See task-2-report.md for the
+    ///   detailed grounds.
     ///   </para>
-    ///   중첩 스키마(자신이 <c>ftDataSet</c> 필드를 가진 데이터셋)는 <see cref="CloneCursor"/>,
-    ///   정렬/필터/인덱스/Range/Aggregate 의 <c>ftDataSet</c> 필드 지정을 모두 차단한다(비교 불가).
+    ///   Nested schemas (datasets that have an <c>ftDataSet</c> field) block <see cref="CloneCursor"/> and naming
+    ///   <c>ftDataSet</c> fields in sort/filter/index/Range/Aggregate (not comparable).
     /// </remarks>
-    /// <param name="AFieldName">중첩(<c>ftDataSet</c>) 필드 이름.</param>
-    /// <returns>현재 행의 자식 데이터셋(항상 non-nil).</returns>
+    /// <param name="AFieldName">Name of the nested (<c>ftDataSet</c>) field.</param>
+    /// <returns>Child dataset of the current row (always non-nil).</returns>
     /// <exception cref="EDatabaseError">
-    ///   필드가 없거나 <c>ftDataSet</c> 타입이 아니거나, 현재 활성 행이 없으면(BOF/EOF) 발생.
+    ///   Raised if the field does not exist or is not of type <c>ftDataSet</c>, or there is no current active row (BOF/EOF).
     /// </exception>
     function NestedDataSet(const AFieldName: string): TMemoryDataSet;
 
     /// <summary>
-    ///   특정 필드 기준 정렬. AAscending=False 면 내림차순.
+    ///   Sorts by a specific field. Descending if AAscending=False.
     /// </summary>
     procedure SortBy(const AFieldName: string; AAscending: Boolean = True);
-    /// <summary>정렬을 해제하고 원래(추가된) 순서로 되돌립니다.</summary>
+    /// <summary>Removes the sort and returns to the original (appended) order.</summary>
     procedure ClearSort;
 
     /// <summary>
-    ///   명명 인덱스 정의를 <see cref="IndexDefs"/> 에 등록한다(TClientDataSet <c>AddIndex</c> 상당).
-    ///   등록만 할 뿐 즉시 적용하지는 않는다 — 적용은 <see cref="IndexName"/> 에 이름을 대입한다.
-    ///   <c>ixUnique</c>·<c>ixPrimary</c> 는 적용하지 않아도 등록한 때부터 겹치는 값을 막는다(<see cref="IndexDefs"/>).
+    ///   Registers a named index definition in <see cref="IndexDefs"/> (equivalent to TClientDataSet <c>AddIndex</c>).
+    ///   It only registers and does not apply at once: to apply, assign the name to <see cref="IndexName"/>.
+    ///   <c>ixUnique</c> and <c>ixPrimary</c> block colliding values from the time of registration even without applying
+    ///   (<see cref="IndexDefs"/>).
     /// </summary>
-    /// <param name="AName">인덱스 이름(고유해야 함).</param>
-    /// <param name="AFields">정렬 키 필드 이름 목록(<c>;</c> 구분, 예: <c>'Age;Name'</c>).</param>
+    /// <param name="AName">Index name (must be unique).</param>
+    /// <param name="AFields">Sort key field name list (separated by <c>;</c>, e.g. <c>'Age;Name'</c>).</param>
     /// <param name="AOptions">
-    ///   전역 옵션. <c>ixDescending</c>/<c>ixCaseInsensitive</c> 는 <c>AFields</c> 전체에 적용된다.
+    ///   Global options. <c>ixDescending</c>/<c>ixCaseInsensitive</c> apply to all of <c>AFields</c>.
     /// </param>
-    /// <param name="ADescFields">내림차순을 적용할 개별 필드 목록(<c>;</c> 구분). 기본값 없음(빈 문자열).</param>
-    /// <param name="ACaseInsFields">대소문자 무시를 적용할 개별 필드 목록(<c>;</c> 구분). 기본값 없음(빈 문자열).</param>
-    /// <exception cref="EDatabaseError"><c>AName</c> 이 이미 등록되어 있거나 <c>AFields</c> 에 존재하지 않는 필드가 있으면 발생.</exception>
-    /// <exception cref="EDuplicateKey">유일 인덱스인데 지금 있는 행들이 이미 겹치면 난다. 등록하지 않는다.</exception>
+    /// <param name="ADescFields">Individual field list to sort descending (separated by <c>;</c>). No default (empty string).</param>
+    /// <param name="ACaseInsFields">Individual field list to ignore case (separated by <c>;</c>). No default (empty string).</param>
+    /// <exception cref="EDatabaseError">Raised if <c>AName</c> is already registered or <c>AFields</c> has a field that does not exist.</exception>
+    /// <exception cref="EDuplicateKey">Raised for a unique index if the existing rows already collide. It is not registered.</exception>
     procedure AddIndex(const AName, AFields: string; AOptions: TIndexOptions; const ADescFields: string = ''; const ACaseInsFields: string = '';
       AGroupingLevel: Integer = 0);
 
     /// <summary>
-    ///   <see cref="IndexDefs"/> 에서 명명 인덱스 정의를 삭제한다. 삭제 대상이 현재 활성
-    ///   (<see cref="IndexName"/>)이면 먼저 해제(정렬 리셋)한 뒤 삭제한다.
+    ///   Deletes a named index definition from <see cref="IndexDefs"/>. If the one to delete is currently active
+    ///   (<see cref="IndexName"/>), it is released first (sort reset) and then deleted.
     /// </summary>
-    /// <param name="AName">삭제할 인덱스 이름.</param>
-    /// <exception cref="EDatabaseError"><c>AName</c> 이 등록되어 있지 않으면 발생.</exception>
+    /// <param name="AName">Name of the index to delete.</param>
+    /// <exception cref="EDatabaseError">Raised if <c>AName</c> is not registered.</exception>
     procedure DeleteIndex(const AName: string);
-    /// <summary>이름 있는 인덱스의 이름들을 AList 에 담는다(앞의 것은 지운다).</summary>
+    /// <summary>Puts the names of the named indexes into AList (the previous content is cleared).</summary>
     procedure GetIndexNames(AList: TStrings);
-    /// <summary>지금 인덱스의 필드 수. 정렬하지 않으면 0.</summary>
+    /// <summary>Number of fields of the current index. 0 if not sorting.</summary>
     property IndexFieldCount: Integer read GetIndexFieldCount;
-    /// <summary>지금 인덱스의 필드. 그 필드가 Fields 에 없으면 nil.</summary>
+    /// <summary>Field of the current index. nil if that field is not in Fields.</summary>
     property IndexFields[AIndex: Integer]: TField read GetIndexField;
     /// <summary>
-    ///   그룹을 나눌 수 있는 단계 수 — 인덱스 정의에 GroupingLevel 이 있으면 그 값, 없으면 인덱스 필드 수.
+    ///   Number of levels groups can be divided into: GroupingLevel of the index definition if present, otherwise the
+    ///   number of index fields.
     /// </summary>
     property GroupingLevel: Integer read GetGroupingLevel;
     /// <summary>
-    ///   현재 행이 그룹(인덱스의 앞쪽 필드 ALevel 개가 같은 행들)의 처음인지 끝인지. 혼자면 [gbFirst, gbLast],
-    ///   가운데면 [gbMiddle]. ALevel 0 은 보이는 행 전체. 행이 없으면 빈 집합.
+    ///   Whether the current row is the first or last of its group (rows with the same first ALevel index fields).
+    ///   [gbFirst, gbLast] if alone, [gbMiddle] in the middle. ALevel 0 is all visible rows. Empty set if there are no rows.
     /// </summary>
     function GetGroupState(ALevel: Integer): TGroupPosInds;
 
     /// <summary>
-    ///   시작 경계를 초기화한다(호환용 자리표시자). SC 구현은 TDataSet 표준의 필드별 순차 편집
-    ///   (Insert 모드로 각 인덱스 필드에 값 대입) 대신 <see cref="SetRange"/> 배열 지정 방식을
-    ///   권장하며, 이 메서드는 시작 경계 배열만 비운다(값 지정은 <see cref="EditRangeStart"/>).
+    ///   Initializes the start bound (compatibility placeholder). Instead of the TDataSet standard's sequential per-field
+    ///   editing (assigning values to each index field in Insert mode), the platform implementation recommends specifying arrays
+    ///   with <see cref="SetRange"/>, and this method only empties the start bound array (to give values, use
+    ///   <see cref="EditRangeStart"/>).
     /// </summary>
     procedure SetRangeStart;
 
     /// <summary>
-    ///   끝 경계를 초기화한다(호환용 자리표시자). <see cref="SetRangeStart"/> 참조.
+    ///   Initializes the end bound (compatibility placeholder). See <see cref="SetRangeStart"/>.
     /// </summary>
     procedure SetRangeEnd;
 
     /// <summary>
-    ///   시작 경계 값을 지정하고 즉시 Range 를 활성화해 적용한다(끝 경계는 기존 값 유지).
-    ///   값 개수는 <see cref="IndexFieldNames"/> 로 지정한 정렬 키 개수 이하여야 하며, 모자란
-    ///   뒤쪽 키는 무제한(하한 없음)으로 취급된다.
+    ///   Sets the start bound values and activates and applies Range at once (the end bound keeps its value).
+    ///   The number of values must be at most the number of sort keys set by <see cref="IndexFieldNames"/>, and missing
+    ///   trailing keys are treated as unlimited (no lower bound).
     /// </summary>
-    /// <param name="AValues">시작 경계 값(정렬 키 순서대로).</param>
-    /// <exception cref="EDatabaseError"><see cref="IndexFieldNames"/> 가 비어 있으면 발생.</exception>
+    /// <param name="AValues">Start bound values (in sort key order).</param>
+    /// <exception cref="EDatabaseError">Raised if <see cref="IndexFieldNames"/> is empty.</exception>
     procedure EditRangeStart(const AValues: array of const); overload;
     /// <summary>
-    ///   지금 시작 경계를 고친다 — SetRangeStart 와 같지만 앞서 준 값에서 시작한다. ApplyRange 로 적용한다.
+    ///   Edits the current start bound: like SetRangeStart but starts from the values given before. Apply with ApplyRange.
     /// </summary>
     procedure EditRangeStart; overload;
 
     /// <summary>
-    ///   끝 경계 값을 지정하고 즉시 Range 를 활성화해 적용한다(시작 경계는 기존 값 유지).
-    ///   의미는 <see cref="EditRangeStart"/> 와 동일하다.
+    ///   Sets the end bound values and activates and applies Range at once (the start bound keeps its value).
+    ///   Meaning is the same as <see cref="EditRangeStart"/>.
     /// </summary>
-    /// <param name="AValues">끝 경계 값(정렬 키 순서대로).</param>
-    /// <exception cref="EDatabaseError"><see cref="IndexFieldNames"/> 가 비어 있으면 발생.</exception>
+    /// <param name="AValues">End bound values (in sort key order).</param>
+    /// <exception cref="EDatabaseError">Raised if <see cref="IndexFieldNames"/> is empty.</exception>
     procedure EditRangeEnd(const AValues: array of const); overload;
     /// <summary>
-    ///   지금 끝 경계를 고친다 — SetRangeEnd 와 같지만 앞서 준 값에서 시작한다. ApplyRange 로 적용한다.
+    ///   Edits the current end bound: like SetRangeEnd but starts from the values given before. Apply with ApplyRange.
     /// </summary>
     procedure EditRangeEnd; overload;
 
     /// <summary>
-    ///   <see cref="IndexFieldNames"/>(정렬 키)를 인덱스로 삼아 [<c>AStartValues</c>..
-    ///   <c>AEndValues</c>] 경계(포함)로 표시 행을 즉시 절단한다(TClientDataSet <c>SetRange</c>
-    ///   상당). 여러 정렬 키가 있으면 행 튜플과 경계 튜플을 사전식(lexicographic) 비교한다 —
-    ///   첫 키부터 순서대로 비교하다가 첫 불일치 키에서 대소를 결정한다(TClientDataSet 표준과 동일).
-    ///   각 배열의 길이가 정렬 키 개수보다 짧으면(prefix 경계) 그 지점까지만 비교하고 그 이후 키는
-    ///   무제한으로 취급되며, 경계 배열의 개별 원소가 Null 이어도 동일하게 그 지점에서 비교가
-    ///   종료되어 무제한으로 취급된다. 적용 후 첫 행으로 이동한다.
-    ///   Descending 인덱스 키에는 방향이 반영되지 않는다(값 자체 기준으로만 경계 비교). NULL 셀은
-    ///   항상 최솟값으로 취급된다.
+    ///   Using <see cref="IndexFieldNames"/> (sort keys) as the index, cuts the displayed rows at once by the bounds
+    ///   [<c>AStartValues</c>..<c>AEndValues</c>] (inclusive) (equivalent to TClientDataSet <c>SetRange</c>). With several
+    ///   sort keys the row tuple and the bound tuple are compared lexicographically: compared in order from the first key,
+    ///   and the first differing key decides the order (same as the TClientDataSet standard).
+    ///   If an array is shorter than the number of sort keys (prefix bound), comparison goes only up to that point and
+    ///   later keys are treated as unlimited, and a Null individual element of a bound array likewise ends the comparison
+    ///   there and is treated as unlimited. Moves to the first row after applying.
+    ///   The direction of Descending index keys is not reflected (bounds are compared by the values themselves only). NULL
+    ///   cells are always treated as the lowest value.
     /// </summary>
-    /// <param name="AStartValues">하한 경계 값(정렬 키 순서대로, 경계 포함).</param>
-    /// <param name="AEndValues">상한 경계 값(정렬 키 순서대로, 경계 포함).</param>
+    /// <param name="AStartValues">Lower bound values (in sort key order, inclusive).</param>
+    /// <param name="AEndValues">Upper bound values (in sort key order, inclusive).</param>
     /// <exception cref="EDatabaseError">
-    ///   <see cref="IndexFieldNames"/> 가 설정되어 있지 않으면(정렬 키 없음) 발생.
+    ///   Raised if <see cref="IndexFieldNames"/> is not set (no sort key).
     /// </exception>
     procedure SetRange(const AStartValues, AEndValues: array of const);
 
     /// <summary>
-    ///   현재 경계(<see cref="SetRange"/>/<see cref="EditRangeStart"/>/<see cref="EditRangeEnd"/>
-    ///   로 지정된 값)를 표시 행에 재적용한다. Range 가 활성 상태가 아니면 아무 동작도 하지
-    ///   않는다. <see cref="RebuildView"/> 가 정렬 확정 직후 내부적으로도 호출한다.
+    ///   Reapplies the current bounds (values set by <see cref="SetRange"/>/<see cref="EditRangeStart"/>/
+    ///   <see cref="EditRangeEnd"/>) to the displayed rows. Does nothing if Range is not active. <see cref="RebuildView"/>
+    ///   also calls it internally right after the sort is settled.
     /// </summary>
     /// <exception cref="EDatabaseError">
-    ///   Range 가 활성 상태인데 <see cref="IndexFieldNames"/> 가 비어 있으면 발생.
+    ///   Raised if Range is active but <see cref="IndexFieldNames"/> is empty.
     /// </exception>
     procedure ApplyRange;
 
     /// <summary>
-    ///   Range 를 비활성화하고 경계를 초기화해 전체 표시 행을 복원한다(필터/정렬은 그대로 유지).
-    ///   적용 후 첫 행으로 이동한다.
+    ///   Deactivates Range, initializes the bounds and restores all displayed rows (filter/sort are kept).
+    ///   Moves to the first row after applying.
     /// </summary>
     procedure CancelRange;
-    /// <summary>범위로 보고 있는가.</summary>
+    /// <summary>Whether it is viewed as a range.</summary>
     property Ranged: Boolean read FRangeActive;
 
     /// <summary>
-    ///   지금 인덱스(<see cref="IndexFieldNames"/> 또는 <see cref="IndexName"/>)의 차례로 키가 같은 첫 행을 찾아 간다.
-    ///   행 수가 늘어도 빠르다(이분 탐색).
+    ///   Finds and goes to the first row with the same key in the order of the current index (<see cref="IndexFieldNames"/>
+    ///   or <see cref="IndexName"/>). Fast even as the row count grows (binary search).
     /// </summary>
-    /// <param name="AKeyValues">인덱스 필드 순서의 값. 앞에서부터 일부만 주면 그 필드들만 견준다.</param>
-    /// <returns>찾았으면 True. 못 찾으면 제자리에 남는다.</returns>
-    /// <remarks>대소문자는 인덱스가 정한 대로 가린다. <c>Null</c> 은 값이 없는 행만 찾는다.</remarks>
-    /// <exception cref="EDatabaseError">인덱스가 없거나 값의 수가 인덱스 필드 수를 넘으면 발생.</exception>
-    /// <exception cref="EVariantError">필드 타입으로 읽을 수 없는 값이면 변환 예외가 난다.</exception>
+    /// <param name="AKeyValues">Values in index field order. If only the leading part is given, only those fields are compared.</param>
+    /// <returns>True if found. If not found it stays where it is.</returns>
+    /// <remarks>Case is distinguished as the index specifies. <c>Null</c> finds only rows with no value.</remarks>
+    /// <exception cref="EDatabaseError">Raised if there is no index or the number of values exceeds the number of index fields.</exception>
+    /// <exception cref="EVariantError">A conversion exception is raised for a value that cannot be read as the field type.</exception>
     function FindKey(const AKeyValues: array of const): Boolean;
-    /// <summary>키가 같은 행, 없으면 인덱스 차례에서 그 뒤에 오는 첫 행으로 간다. 그런 행도 없으면 마지막 행으로 간다.</summary>
+    /// <summary>Goes to the row with the same key, or if none, the first row after it in index order. If there is no such row either, goes to the last row.</summary>
     procedure FindNearest(const AKeyValues: array of const);
-    /// <summary>찾을 값을 새로 적기 시작한다(<c>dsSetKey</c>). 인덱스 필드에 값을 넣고 <see cref="GotoKey"/> 나
-    ///   <see cref="GotoNearest"/> 를 부른다.</summary>
+    /// <summary>Starts writing a new search value (<c>dsSetKey</c>). Put values in the index fields and call <see cref="GotoKey"/> or
+    ///   <see cref="GotoNearest"/>.</summary>
     /// <remarks>
-    ///   인덱스에 없는 필드에 넣으면 예외가 난다. <see cref="KeyFieldCount"/> 를 정하지 않으면 값을 준 필드까지만
-    ///   견준다 — 델파이와 다르다(델파이는 주지 않은 필드를 NULL 로 찾는다).
+    ///   Putting a value in a field that is not in the index raises. If <see cref="KeyFieldCount"/> is not set, only the
+    ///   fields up to those given values are compared. Unlike Delphi: Delphi searches fields not given as NULL.
     /// </remarks>
     procedure SetKey;
-    /// <summary>앞서 적은 찾을 값을 이어서 고친다(<c>dsSetKey</c>).</summary>
+    /// <summary>Continues editing the search value written earlier (<c>dsSetKey</c>).</summary>
     procedure EditKey;
-    /// <summary>적어 둔 값과 키가 같은 첫 행으로 간다.</summary>
-    /// <returns>찾았으면 True. 못 찾으면 제자리에 남는다.</returns>
+    /// <summary>Goes to the first row whose key equals the written value.</summary>
+    /// <returns>True if found. If not found it stays where it is.</returns>
     function GotoKey: Boolean;
-    /// <summary>적어 둔 값과 키가 같은 행이나 그 뒤의 첫 행으로 간다. <see cref="KeyExclusive"/> 면 같은 행은 건너뛴다.</summary>
+    /// <summary>Goes to the row whose key equals the written value, or the first row after it. With <see cref="KeyExclusive"/>, equal rows are skipped.</summary>
     procedure GotoNearest;
-    /// <summary>적고 있던 찾을 값도 확정한다.</summary>
+    /// <summary>Also commits the search value being written.</summary>
     procedure Post; override;
-    /// <summary>적고 있던 찾을 값도 되돌린다.</summary>
+    /// <summary>Also reverts the search value being written.</summary>
     procedure Cancel; override;
-    /// <summary>견줄 앞쪽 인덱스 필드의 수. 0 이면 값을 준 데까지. <see cref="SetKey"/> 가 0 으로 돌린다.</summary>
+    /// <summary>Number of leading index fields to compare. 0 means as far as values are given. <see cref="SetKey"/> resets it to 0.</summary>
     property KeyFieldCount: Integer read GetKeyFieldCount write SetKeyFieldCount;
-    /// <summary>True 면 <see cref="GotoNearest"/> 가 키와 같은 행을 건너뛴다. <see cref="SetKey"/> 가 False 로 돌린다.</summary>
+    /// <summary>If True, <see cref="GotoNearest"/> skips rows equal to the key. <see cref="SetKey"/> resets it to False.</summary>
     property KeyExclusive: Boolean read GetKeyExclusive write SetKeyExclusive;
 
     /// <summary>
-    ///   현재 스키마와 데이터를 SCMD2 v4 이진 포맷으로 스트림에 직렬화한다(variant 행 기반).
-    ///   타입 클래스별 정식 와이어를 사용하며 Currency 는 내부 표현 그대로의 스케일드
-    ///   Int64(×10000)로 기록되어 부동소수 오차 없이 왕복한다. 스키마 채번 카운터
-    ///   (AutoIncNext)도 함께 저장되어, 로드 후 채번이 이어진다(중복 없음).
+    ///   Serializes the current schema and data to a stream in the SCMD2 v4 binary format (based on variant rows).
+    ///   Uses a formal wire format per type class; Currency is recorded as the scaled Int64 (×10000) of its internal
+    ///   representation and round-trips without floating-point error. The schema numbering counter (AutoIncNext) is saved
+    ///   too, so numbering continues after loading (no duplicates).
     /// </summary>
-    /// <param name="AStream">기록 대상 스트림. 현재 위치부터 이어서 쓴다.</param>
+    /// <param name="AStream">Stream to write to. Writes on from the current position.</param>
     /// <param name="AIncludeDelta">
-    ///   True 면 "브리프케이스" 모드로 저장한다 — 표시행뿐 아니라 삭제 표시된 행을 포함한
-    ///   전 행을 각 행의 변경 상태(TRowUpdateStatus)와 함께 기록하고, 수정/삭제 행의 원본
-    ///   스냅샷(FOriginal) 섹션도 덧붙인다. 로드하면 변경 이력(ChangeCount/BuildDelta 등
-    ///   델타 API)이 저장 시점 그대로 복원된다. False(기본값)면 살아 있는 모든 행을(필터·범위로
-    ///   가려진 행도) 기록하며 변경 이력은 담기지 않는다(순수 데이터 스냅샷).
+    ///   If True, saves in "briefcase" mode: records all rows, including displayed rows and rows marked deleted, with each
+    ///   row's change status (TRowUpdateStatus), and appends a section of original snapshots (FOriginal) of
+    ///   modified/deleted rows. Loading restores the change history (delta APIs such as ChangeCount/BuildDelta) as at save
+    ///   time. If False (default), records all live rows (also rows hidden by filter or range) without the change history
+    ///   (a pure data snapshot).
     /// </param>
     procedure SaveToStream(AStream: TStream; AIncludeDelta: Boolean = False); overload;
-    /// <summary>변경 이력 없이 <c>ARows</c> 가 가리키는 행만 저장한다. 중첩 데이터셋은 늘 모든 행을 담는다.</summary>
+    /// <summary>Saves only the rows <c>ARows</c> designates, without change history. Nested datasets always contain all rows.</summary>
     procedure SaveToStream(AStream: TStream; ARows: TSaveRows); overload;
 
     /// <summary>
-    ///   SCMD2 이진 스트림을 읽어 스키마·데이터·(있다면)변경 이력을 복원한다. 로더는
-    ///   v2..v4 를 모두 수용한다 — v2 는 BLOB 셀을 Null 로, v2/v3 은 Currency 를 Double
-    ///   라벨에서 복원하며, v4 는 타입클래스 와이어·델타 섹션·autoinc 카운터를 정확히 복원한다.
+    ///   Reads an SCMD2 binary stream and restores schema, data and (if any) change history. The loader accepts all of
+    ///   v2..v4: v2 restores BLOB cells as Null, v2/v3 restore Currency from a Double label, and v4 restores the type
+    ///   class wire, delta section and autoinc counter exactly.
     /// </summary>
-    /// <param name="AStream">읽어 들일 스트림. 현재 위치부터 헤더를 파싱한다.</param>
-    /// <exception cref="EDatabaseError">시그니처가 틀리거나 지원 범위를 벗어난 버전이면 발생.</exception>
+    /// <param name="AStream">Stream to read. Parses the header from the current position.</param>
+    /// <exception cref="EDatabaseError">Raised if the signature is wrong or the version is outside the supported range.</exception>
     procedure LoadFromStream(AStream: TStream);
 
     /// <summary>
-    ///   <see cref="SaveToStream"/> 를 파일로 위임한다. AIncludeDelta 의미는 동일하다.
+    ///   Delegates <see cref="SaveToStream"/> to a file. The meaning of AIncludeDelta is the same.
     /// </summary>
-    /// <param name="AFile">기록할 파일 경로(기존 파일은 덮어쓴다).</param>
-    /// <param name="AIncludeDelta">브리프케이스(델타 포함) 저장 여부. 기본값 False.</param>
+    /// <param name="AFile">File path to write (an existing file is overwritten).</param>
+    /// <param name="AIncludeDelta">Whether to save as a briefcase (with delta). Default False.</param>
     procedure SaveToFile(const AFile: string; AIncludeDelta: Boolean = False); overload;
-    /// <summary>변경 이력 없이 <c>ARows</c> 가 가리키는 행만 파일로 저장한다.</summary>
+    /// <summary>Saves only the rows <c>ARows</c> designates to a file, without change history.</summary>
     procedure SaveToFile(const AFile: string; ARows: TSaveRows); overload;
-    /// <summary>SCMD 파일을 읽어 스키마·데이터를 되살립니다.</summary>
-    /// <param name="AFileName">읽을 파일 경로.</param>
-    /// <remarks>기존 내용은 대체됩니다. 저장할 때 델타를 포함했다면 변경 이력도 함께 복원됩니다.</remarks>
+    /// <summary>Reads an SCMD file and restores schema and data.</summary>
+    /// <param name="AFileName">File path to read.</param>
+    /// <remarks>The existing content is replaced. If the delta was included on save, the change history is restored too.</remarks>
     procedure LoadFromFile(const AFile: string);
 
     /// <summary>
-    ///   현재 스키마와 행을 XML 스냅샷으로 직렬화한다. 기본은 필터·범위·마스터 연결로 가려진 행까지
-    ///   모두이고, <c>srVisible</c> 이면 보이는 행만이다. 변경 이력(델타)은 포함되지 않는다 — 필요하면
-    ///   <see cref="SaveToStream"/>의 SCMD v4 브리프케이스를 사용한다. 표현:
+    ///   Serializes the current schema and rows to an XML snapshot. By default it is all rows, including those hidden by
+    ///   filter, range and master link; with <c>srVisible</c> only the visible rows. The change history (delta) is not
+    ///   included: if needed, use the SCMD v4 briefcase of <see cref="SaveToStream"/>. Representation:
     ///   <c>&lt;dataset&gt;&lt;schema&gt;&lt;field name=".." type=".." size=".."/&gt;..&lt;/schema&gt;
     ///   &lt;rows&gt;&lt;row&gt;&lt;f name="..");&gt;val&lt;/f&gt;..&lt;/row&gt;..&lt;/rows&gt;&lt;/dataset&gt;</c>
-    ///   (NULL 셀은 <c>&lt;f name=".." null="1"/&gt;</c>, BLOB 은 Base64 텍스트). 자체
-    ///   <c>TStringBuilder</c> writer 로 UTF-8 인코딩해 기록한다.
+    ///   (NULL cells are <c>&lt;f name=".." null="1"/&gt;</c>, BLOBs are Base64 text). Encoded as UTF-8 and written with
+    ///   its own <c>TStringBuilder</c> writer.
     /// </summary>
-    /// <param name="AStream">기록 대상 스트림. 현재 위치부터 이어서 쓴다.</param>
-    /// <exception cref="EDatabaseError">스키마에 지원하지 않는 필드 타입이 섞여 있으면 발생.</exception>
+    /// <param name="AStream">Stream to write to. Writes on from the current position.</param>
+    /// <exception cref="EDatabaseError">Raised if the schema contains an unsupported field type.</exception>
     procedure SaveToXMLStream(AStream: TStream; ARows: TSaveRows = srAll);
 
     /// <summary>
-    ///   <see cref="SaveToXMLStream"/> 를 파일로 위임한다.
+    ///   Delegates <see cref="SaveToXMLStream"/> to a file.
     /// </summary>
-    /// <param name="AFileName">기록할 파일 경로(기존 파일은 덮어쓴다).</param>
+    /// <param name="AFileName">File path to write (an existing file is overwritten).</param>
     procedure SaveToXML(const AFileName: string; ARows: TSaveRows = srAll);
 
     /// <summary>
-    ///   <see cref="SaveToXMLStream"/> 이 만든 XML 스냅샷을 <c>System.Xml.Api</c> 로 파싱해
-    ///   복원한다. 적재 전 <c>Close</c>/<c>Clear</c> 하며, 적재 후에는 열지 않은 상태로 둔다(호출
-    ///   측이 필요 시 <c>Open</c>). 델타(변경 이력)는 포함하지 않으므로 복원된 모든 행은
-    ///   <c>susUnmodified</c> 상태다.
+    ///   Restores an XML snapshot made by <see cref="SaveToXMLStream"/> by parsing it with <c>System.Xml.Api</c>. It does
+    ///   <c>Close</c>/<c>Clear</c> before loading and leaves it unopened after (the caller does <c>Open</c> if needed). The
+    ///   delta (change history) is not included, so all restored rows are in the <c>susUnmodified</c> state.
     /// </summary>
-    /// <param name="AStream">읽어 들일 스트림. 현재 위치부터 UTF-8 텍스트로 읽는다.</param>
+    /// <param name="AStream">Stream to read. Reads UTF-8 text from the current position.</param>
     /// <exception cref="EDatabaseError">
-    ///   XML 파싱 실패, 루트 엘리먼트가 <c>&lt;dataset&gt;</c> 이 아니거나, 필드 타입/이름이
-    ///   알려지지 않은 경우 발생(무음 손실 없이 즉시 예외).
+    ///   Raised on XML parse failure, a root element that is not <c>&lt;dataset&gt;</c>, or an unknown field type/name
+    ///   (raised at once without silent loss).
     /// </exception>
     procedure LoadFromXMLStream(AStream: TStream);
 
     /// <summary>
-    ///   <see cref="LoadFromXMLStream"/> 을 파일로 위임한다.
+    ///   Delegates <see cref="LoadFromXMLStream"/> to a file.
     /// </summary>
-    /// <param name="AFileName">읽어 들일 파일 경로.</param>
+    /// <param name="AFileName">File path to read.</param>
     procedure LoadFromXML(const AFileName: string);
 
     /// <summary>
-    ///   현재 스키마와 행을 JSON 스냅샷으로 직렬화한다. 기본은 필터·범위·마스터 연결로 가려진 행까지
-    ///   모두이고, <c>srVisible</c> 이면 보이는 행만이다. 변경 이력(델타)은 포함되지 않는다 — 필요하면
-    ///   <see cref="SaveToStream"/>의 SCMD v4 브리프케이스를 사용한다. 표현:
+    ///   Serializes the current schema and rows to a JSON snapshot. By default it is all rows, including those hidden by
+    ///   filter, range and master link; with <c>srVisible</c> only the visible rows. The change history (delta) is not
+    ///   included: if needed, use the SCMD v4 briefcase of <see cref="SaveToStream"/>. Representation:
     ///   <c>{"schema":[{"name","type","size"}...],"rows":[{"field":value,...}...]}</c>
-    ///   (NULL 셀은 JSON <c>null</c>, BLOB 은 Base64 문자열). <c>System.Json</c>(vendored
-    ///   JsonDataObjects)로 직접 빌드해 UTF-8 로 기록한다.
+    ///   (NULL cells are JSON <c>null</c>, BLOBs are Base64 strings). Built directly with <c>System.Json</c> (vendored
+    ///   JsonDataObjects) and written as UTF-8.
     /// </summary>
-    /// <param name="AStream">기록 대상 스트림. 현재 위치부터 이어서 쓴다.</param>
-    /// <exception cref="EDatabaseError">스키마에 지원하지 않는 필드 타입이 섞여 있으면 발생.</exception>
+    /// <param name="AStream">Stream to write to. Writes on from the current position.</param>
+    /// <exception cref="EDatabaseError">Raised if the schema contains an unsupported field type.</exception>
     procedure SaveToJSONStream(AStream: TStream; ARows: TSaveRows = srAll);
 
     /// <summary>
-    ///   <see cref="SaveToJSONStream"/> 를 파일로 위임한다.
+    ///   Delegates <see cref="SaveToJSONStream"/> to a file.
     /// </summary>
-    /// <param name="AFileName">기록할 파일 경로(기존 파일은 덮어쓴다).</param>
+    /// <param name="AFileName">File path to write (an existing file is overwritten).</param>
     procedure SaveToJSON(const AFileName: string; ARows: TSaveRows = srAll);
 
     /// <summary>
-    ///   <see cref="SaveToJSONStream"/> 이 만든 JSON 스냅샷을 <c>System.Json</c>으로 파싱해 복원한다.
-    ///   적재 전 <c>Close</c>/<c>Clear</c> 하며, 적재 후에는 열지 않은 상태로 둔다(호출 측이
-    ///   필요 시 <c>Open</c>). 델타(변경 이력)는 포함하지 않으므로 복원된 모든 행은
-    ///   <c>susUnmodified</c> 상태다.
+    ///   Restores a JSON snapshot made by <see cref="SaveToJSONStream"/> by parsing it with <c>System.Json</c>.
+    ///   It does <c>Close</c>/<c>Clear</c> before loading and leaves it unopened after (the caller does <c>Open</c> if
+    ///   needed). The delta (change history) is not included, so all restored rows are in the <c>susUnmodified</c> state.
     /// </summary>
-    /// <param name="AStream">읽어 들일 스트림. 현재 위치부터 UTF-8 텍스트로 읽는다.</param>
+    /// <param name="AStream">Stream to read. Reads UTF-8 text from the current position.</param>
     /// <exception cref="EDatabaseError">
-    ///   JSON 파싱 실패, 루트가 객체가 아니거나, 필드 타입/이름이 알려지지 않은 경우 발생
-    ///   (무음 손실 없이 즉시 예외).
+    ///   Raised on JSON parse failure, a root that is not an object, or an unknown field type/name
+    ///   (raised at once without silent loss).
     /// </exception>
     procedure LoadFromJSONStream(AStream: TStream);
 
     /// <summary>
-    ///   <see cref="LoadFromJSONStream"/> 을 파일로 위임한다.
+    ///   Delegates <see cref="LoadFromJSONStream"/> to a file.
     /// </summary>
-    /// <param name="AFileName">읽어 들일 파일 경로.</param>
+    /// <param name="AFileName">File path to read.</param>
     procedure LoadFromJSON(const AFileName: string);
 
     /// <summary>
-    ///   현재 스키마와 행(기본은 모든 행, <c>srVisible</c> 이면 보이는 행만)을 RFC4180 CSV 스냅샷으로 직렬화한다. 첫 행은 헤더
-    ///   (필드명), 이후 각 행은 데이터다(CRLF 행 구분, UTF-8, BOM 없음). 쉼표/큰따옴표/개행이
-    ///   포함된 필드만 큰따옴표로 인용하고 내부 큰따옴표는 <c>""</c>로 이스케이프한다.
-    ///   <c>NULL</c> 셀은 인용하지 않은 빈 필드로, 빈 문자열 셀은 강제로 인용한 <c>""</c>로
-    ///   기록해 로드 시 서로 구별할 수 있게 한다. 값 변환은 <see cref="SaveToXMLStream"/>과
-    ///   동일 규칙(Invariant Float/Currency·ISO8601 날짜·BLOB Base64·tcBcd 정규화 문자열)을
-    ///   공유한다. 변경 이력(델타)은 포함되지 않는다.
+    ///   Serializes the current schema and rows (all rows by default, only visible rows with <c>srVisible</c>) to an
+    ///   RFC4180 CSV snapshot. The first row is the header (field names) and each later row is data (CRLF row separator,
+    ///   UTF-8, no BOM). Only fields containing a comma, double quote or newline are quoted, and inner double quotes are
+    ///   escaped as <c>""</c>.
+    ///   <c>NULL</c> cells are written as unquoted empty fields and empty string cells as a forced quoted <c>""</c>, so
+    ///   they can be told apart on load. Value conversion shares the same rules as <see cref="SaveToXMLStream"/>
+    ///   (Invariant Float/Currency, ISO8601 dates, BLOB Base64, tcBcd normalized string). The change history (delta) is
+    ///   not included.
     /// </summary>
-    /// <param name="AStream">기록 대상 스트림. 현재 위치부터 이어서 쓴다.</param>
-    /// <exception cref="EDatabaseError">스키마에 지원하지 않는 필드 타입이 섞여 있으면 발생.</exception>
+    /// <param name="AStream">Stream to write to. Writes on from the current position.</param>
+    /// <exception cref="EDatabaseError">Raised if the schema contains an unsupported field type.</exception>
     procedure SaveToCSVStream(AStream: TStream; ARows: TSaveRows = srAll);
 
     /// <summary>
-    ///   <see cref="SaveToCSVStream"/> 를 파일로 위임한다.
+    ///   Delegates <see cref="SaveToCSVStream"/> to a file.
     /// </summary>
-    /// <param name="AFileName">기록할 파일 경로(기존 파일은 덮어쓴다).</param>
+    /// <param name="AFileName">File path to write (an existing file is overwritten).</param>
     procedure SaveToCSV(const AFileName: string; ARows: TSaveRows = srAll);
 
     /// <summary>
-    ///   <see cref="SaveToCSVStream"/> 이 만든(또는 호환되는) RFC4180 CSV 스냅샷을 자체 상태기계
-    ///   파서로 읽어 복원한다. 인용 내 개행/CRLF/이스케이프(<c>""</c>→<c>"</c>)를 정확히 처리하며,
-    ///   손상 CSV(종결되지 않은 인용 필드 등)는 즉시 예외를 던진다. 첫 행을 헤더(필드명)로 읽고,
-    ///   기존 스키마가 있으면(<c>Length(SchemaDefs)&gt;0</c>) 헤더 이름을 현재 필드명에 매핑해 값만
-    ///   적재한다(모르는 헤더는 무시, 스키마에는 있으나 헤더에 없는 필드는 <c>NULL</c>) — 이때
-    ///   스키마 자체는 그대로 유지하고 기존 행 데이터만 비운다. 기존 스키마가 없으면(빈
-    ///   데이터셋) 헤더의 모든 컬럼을 <c>ftWideString(Size=255)</c>로 자동 생성한다. 셀은 인용
-    ///   여부 없이 완전히 빈 필드면 <c>NULL</c>, 그 외(인용된 빈 문자열 포함)는
-    ///   <see cref="SaveToXMLStream"/>과 동일한 타입클래스별 텍스트 파싱으로 복원한다. 스냅샷
-    ///   전용이므로 델타(변경 이력)는 담기지 않는다 — 복원된 모든 행은 <c>susUnmodified</c>다.
-    ///   적재 전 <c>Active</c>면 <c>Close</c>하며, 적재 후에는 열지 않은 상태로 둔다(호출측이
-    ///   필요 시 <c>Open</c>).
+    ///   Restores an RFC4180 CSV snapshot made by (or compatible with) <see cref="SaveToCSVStream"/> by reading it with
+    ///   its own state machine parser. Newlines/CRLF/escapes (<c>""</c>→<c>"</c>) inside quotes are handled exactly, and
+    ///   corrupt CSV (an unterminated quoted field etc.) raises at once. The first row is read as the header (field
+    ///   names); if a schema exists (<c>Length(SchemaDefs)&gt;0</c>), header names are mapped to the current field names
+    ///   and only values are loaded (unknown headers are ignored, fields in the schema but not in the header are
+    ///   <c>NULL</c>): the schema itself is kept and only the existing row data is emptied. Without an existing schema (an
+    ///   empty dataset), every header column is created automatically as <c>ftWideString(Size=255)</c>. A cell that is a
+    ///   completely empty field (not quoted) is <c>NULL</c>; others (including a quoted empty string) are restored by
+    ///   per-type-class text parsing the same as <see cref="SaveToXMLStream"/>. Being snapshot only, no delta (change
+    ///   history) is carried: all restored rows are <c>susUnmodified</c>. If <c>Active</c> before loading it does
+    ///   <c>Close</c>, and leaves it unopened after loading (the caller does <c>Open</c> if needed).
     /// </summary>
-    /// <param name="AStream">읽어 들일 스트림. 현재 위치부터 UTF-8 텍스트로 읽는다(BOM 허용·스킵).</param>
+    /// <param name="AStream">Stream to read. Reads UTF-8 text from the current position (BOM allowed and skipped).</param>
     /// <exception cref="EDatabaseError">
-    ///   CSV 에 헤더 행이 없거나, 종결되지 않은 인용 필드 등 구조가 손상됐거나, 필드 타입/텍스트가
-    ///   파싱 규칙에 맞지 않으면 발생.
+    ///   Raised if the CSV has no header row, the structure is corrupt such as an unterminated quoted field, or a field
+    ///   type/text does not fit the parsing rules.
     /// </exception>
     procedure LoadFromCSVStream(AStream: TStream);
 
     /// <summary>
-    ///   <see cref="LoadFromCSVStream"/> 을 파일로 위임한다.
+    ///   Delegates <see cref="LoadFromCSVStream"/> to a file.
     /// </summary>
-    /// <param name="AFileName">읽어 들일 파일 경로.</param>
+    /// <param name="AFileName">File path to read.</param>
     procedure LoadFromCSV(const AFileName: string);
 
     /// <summary>
-    ///   임의의 <c>TDataSet</c>(다른 TMemoryDataSet/TQuery 는 물론, DB 커넥션에 물린 데이터셋 등
-    ///   다형 소스 전체)로부터 구조와 데이터를 대상으로 적재한다. ASource 가 아직
-    ///   열려 있지 않으면 먼저 <c>Open</c> 한다.
+    ///   Loads structure and data into the target from any <c>TDataSet</c> (other TMemoryDataSet/TQuery, datasets on a
+    ///   DB connection, any polymorphic source). If ASource is not open yet it is <c>Open</c>ed first.
     ///
-    ///   <c>loStructure</c>가 켜져 있으면(기본값) 소스 필드 구성으로 대상 스키마를 새로 만든다
-    ///   (<c>loAppend</c>와 함께 쓰면 대상 스키마가 이미 소스와 개수가 같아야 하며, 다르면
-    ///   예외 — 이름 기반 부분 매핑은 지원하지 않는다). <c>loStructure</c>가 꺼져 있으면 대상의
-    ///   기존 스키마를 그대로 쓰고, 소스 필드는 이름으로 매핑한다(대상 스키마에 없는 이름은
-    ///   무시, 대상 스키마에 있으나 소스에 없는 필드는 Null 로 채워진다).
+    ///   With <c>loStructure</c> on (default) the target schema is created anew from the source field setup
+    ///   (when used with <c>loAppend</c> the target schema must already have the same count as the source, otherwise
+    ///   it raises: name-based partial mapping is not supported). With <c>loStructure</c> off the target's existing
+    ///   schema is used as is and source fields are mapped by name (names not in the target schema are ignored, fields
+    ///   in the target schema but not in the source are filled with Null).
     ///
-    ///   <c>loAppend</c>가 꺼져 있으면(기본값) 적재 전 대상의 기존 행을 모두 비운다. 켜져 있으면
-    ///   기존 행 뒤에 소스 행을 이어 붙인다.
+    ///   With <c>loAppend</c> off (default) all existing rows of the target are emptied before loading. With it on,
+    ///   source rows are appended after the existing rows.
     ///
-    ///   소스 필드 타입 중 Data.MemoryDataSet 이 지원하지 않는 타입을 만나면 기본적으로 예외가
-    ///   발생한다 — <c>loSkipUnsupported</c>를 주면 해당 필드를 조용히 건너뛴다.
+    ///   A source field type that Data.MemoryDataSet does not support raises by default: with <c>loSkipUnsupported</c>
+    ///   that field is silently skipped.
     ///
-    ///   변경 기록: 덧붙이는 읽기는 대기 중인 변경을 그대로 두고, 붙인 행은 원래 있던 행이 된다
-    ///   (<c>ChangeCount</c> 불변). 서버로 보낼 행이면 <c>loAsInserted</c> 를 준다. 통째로 바꾸는 읽기는
-    ///   새 자료가 기준이 되어 변경 기록을 비운다 — 서버에 보낼 변경이 남아 있는
-    ///   데이터셋(<c>CachedUpdates</c> 를 켠 <c>TQuery</c>)이면 비우지 않고 예외가 난다.
+    ///   Change tracking: an appending read leaves pending changes as they are and the appended rows become rows that
+    ///   already existed (<c>ChangeCount</c> unchanged). For rows to be sent to the server give <c>loAsInserted</c>.
+    ///   A read that replaces everything makes the new data the baseline and empties the change log: for a dataset with
+    ///   changes still to be sent to the server (a <c>TQuery</c> with <c>CachedUpdates</c> on) it raises instead of
+    ///   emptying.
     ///
-    ///   소스 커서의 북마크는 순회 후 원위치로 복원한다(북마크가 더 이상 유효하지 않으면 복원을
-    ///   생략). 대상이 <c>Active</c> 상태이면 적재 후 표시 매핑을 재구성하고 첫 행으로 이동한다.
+    ///   The source cursor's bookmark is restored to its original position after traversal (skipped if the bookmark is
+    ///   no longer valid). If the target is <c>Active</c>, the display mapping is rebuilt after loading and it moves to
+    ///   the first row.
     /// </summary>
-    /// <param name="ASource">구조/데이터를 읽어올 원본 데이터셋. <c>nil</c> 이면 예외.</param>
-    /// <param name="AOptions">적재 방식(<see cref="TLoadOption"/> 참조). 기본값 <c>[loStructure, loData]</c>.</param>
+    /// <param name="ASource">Source dataset to read structure/data from. <c>nil</c> raises.</param>
+    /// <param name="AOptions">How to load (see <see cref="TLoadOption"/>). Default <c>[loStructure, loData]</c>.</param>
     /// <exception cref="EDatabaseError">
-    ///   ASource 가 <c>nil</c> 이거나 자기 자신(Self)이거나, <c>loAppend</c>와 <c>loStructure</c>를
-    ///   함께 줬는데 스키마 필드 개수가 소스와 다르거나, <c>loSkipUnsupported</c> 없이 미지원
-    ///   필드 타입을 만나면 발생.
+    ///   Raised if ASource is <c>nil</c> or itself (Self), if <c>loAppend</c> and <c>loStructure</c> are given together
+    ///   but the schema field count differs from the source, or if an unsupported field type is met without
+    ///   <c>loSkipUnsupported</c>.
     /// </exception>
     procedure LoadFromDataSet(ASource: TDataSet; AOptions: TLoadOptions = [loStructure, loData]);
 
-    /// <summary><c>ASource</c> 의 행을 모두 새 행으로 넣는다. 사용자가 입력한 것과 같다.</summary>
+    /// <summary>Inserts all rows of <c>ASource</c> as new rows. Same as if a user had typed them in.</summary>
     /// <remarks>
-    ///   <c>LoadFromDataSet</c> 과 달리 <c>Append</c>·<c>Post</c> 를 거친다 — 이벤트가 나고, 기본값과 자동 증가 번호가
-    ///   채워지고, 유일 인덱스가 막고, 변경 기록에 넣은 행으로 남는다. <c>TQuery</c> 면 서버에도 들어간다.
-    ///   소스에서 보이는 행만 가져온다(필터·범위를 따른다). 소스와 이 데이터셋 모두 서 있던 레코드로 돌아온다.
-    ///   도중에 예외가 나면 그때까지 넣은 행은 남는다.
-    ///   값이 그대로 담기지 않으면(긴 글자, 넘치거나 잘리는 수) 예외가 난다.
+    ///   Unlike <c>LoadFromDataSet</c> it goes through <c>Append</c> and <c>Post</c>: events fire, default values and
+    ///   auto-increment numbers are filled, unique indexes block, and they are left in the change log as inserted rows.
+    ///   With a <c>TQuery</c> they also go into the server.
+    ///   Only rows visible in the source are fetched (follows filter and range). Both the source and this dataset return
+    ///   to the record they stood on. If an exception happens midway, the rows inserted so far remain.
+    ///   It raises if a value does not fit as is (long text, numbers that overflow or get truncated).
     /// </remarks>
-    /// <param name="ASource">행을 읽을 데이터셋. 닫혀 있으면 연다.</param>
+    /// <param name="ASource">Dataset to read rows from. Opened if closed.</param>
     /// <param name="AFieldNames">
-    ///   옮길 필드(<c>;</c> 구분). 이름이 다르면 <c>'받는필드=소스필드'</c>. 비우면 양쪽에 다 있는 데이터 필드
-    ///   — 받는 쪽의 읽기 전용·자동 증가 필드와 중첩 데이터셋은 뺀다.
+    ///   Fields to carry over (separated by <c>;</c>). If names differ, <c>'TargetField=SourceField'</c>. If empty, the
+    ///   data fields present on both sides: excluding the receiving side's read-only and auto-increment fields and nested
+    ///   datasets.
     /// </param>
-    /// <returns>넣은 행 수.</returns>
+    /// <returns>Number of rows inserted.</returns>
     function AppendRowsFrom(ASource: TDataSet; const AFieldNames: string = ''): Integer;
-    /// <summary>키가 같은 행은 <c>ASource</c> 의 값으로 고치고, 없으면 새 행으로 넣는다.</summary>
+    /// <summary>Updates rows with the same key with the values of <c>ASource</c>, and inserts as a new row if there is none.</summary>
     /// <remarks>
-    ///   <c>Edit</c>·<c>Append</c>·<c>Post</c> 를 거친다(<see cref="AppendRowsFrom"/>). 값이 모두 같은 행은 건드리지 않아
-    ///   변경 기록에 남지 않는다. 필터 등으로 보이지 않는 행도 찾아 고친다. 소스에 없는 행은 그대로 둔다.
-    ///   한쪽에라도 키가 같은 행이 둘 이상이면 어느 것인지 알 수 없으므로 아무것도 바꾸기 전에 예외가 난다.
-    ///   키에 NULL 이 든 소스 행은 맞는 행이 없는 것으로 본다.
+    ///   Goes through <c>Edit</c>, <c>Append</c> and <c>Post</c> (<see cref="AppendRowsFrom"/>). Rows whose values are all
+    ///   the same are not touched and are not left in the change log. Rows hidden by a filter etc. are also found and
+    ///   updated. Rows not in the source are left as is.
+    ///   If either side has two or more rows with the same key, it cannot tell which, so it raises before changing
+    ///   anything. A source row with NULL in the key is regarded as having no matching row.
     /// </remarks>
-    /// <param name="ASource">행을 읽을 데이터셋. 닫혀 있으면 연다.</param>
-    /// <param name="AKeyFields">행을 맞춰 볼 필드(<c>;</c> 구분, <c>'받는필드=소스필드'</c> 가능).</param>
-    /// <param name="AFieldNames">옮길 필드. <see cref="AppendRowsFrom"/> 과 같다.</param>
-    /// <param name="AAppendMissing">키가 같은 행이 없을 때 새 행으로 넣을지. False 면 지나간다.</param>
-    /// <returns>고치거나 넣은 행 수.</returns>
+    /// <param name="ASource">Dataset to read rows from. Opened if closed.</param>
+    /// <param name="AKeyFields">Fields to match rows by (separated by <c>;</c>, <c>'TargetField=SourceField'</c> allowed).</param>
+    /// <param name="AFieldNames">Fields to carry over. Same as <see cref="AppendRowsFrom"/>.</param>
+    /// <param name="AAppendMissing">Whether to insert as a new row when there is no row with the same key. If False it is passed over.</param>
+    /// <returns>Number of rows updated or inserted.</returns>
     function UpdateRowsFrom(ASource: TDataSet; const AKeyFields: string; const AFieldNames: string = '';
       AAppendMissing: Boolean = True): Integer;
 
     /// <summary>
-    ///   전 컬럼(+NULL 비트맵) 물리 벡터의 할당 길이를 현재 행 수(<c>RecordCount</c> 아닌 물리
-    ///   저장소 <c>RowCount</c> — 삭제 표시된 행 포함)에 정확히 맞춰, <see cref="TColumnStore"/>
-    ///   의 기하 성장(×2)이 남긴 초과 용량을 회수한다. <see cref="LoadFromStream"/>/
-    ///   <see cref="LoadFromXMLStream"/>/<see cref="LoadFromJSONStream"/>/<see cref="LoadFromCSVStream"/>/
-    ///   <see cref="LoadFromDataSet"/>는 적재 완료 시점에 이 메서드를 자동으로 호출한다 — <c>Append</c>/
-    ///   <see cref="AppendRow"/> 반복으로 대량 적재한 직후(스트림 적재를 거치지 않는 경로)에는
-    ///   수동으로 호출하는 것을 권장한다. 이후 다시 행을 추가하면 그 시점부터 기하 성장이
-    ///   재개된다(무해 — 트림 효과만 소멸할 뿐 데이터/시맨틱에는 영향 없다).
+    ///   Fits the allocated length of the physical vectors of all columns (+NULL bitmaps) exactly to the current row count
+    ///   (the physical storage <c>RowCount</c>, not <c>RecordCount</c>: including rows marked deleted), reclaiming the
+    ///   excess capacity left by the geometric growth (×2) of <see cref="TColumnStore"/>.
+    ///   <see cref="LoadFromStream"/>/<see cref="LoadFromXMLStream"/>/<see cref="LoadFromJSONStream"/>/
+    ///   <see cref="LoadFromCSVStream"/>/<see cref="LoadFromDataSet"/> call this method automatically when loading
+    ///   completes: right after bulk loading by repeating <c>Append</c>/<see cref="AppendRow"/> (a path that does not go
+    ///   through stream loading), calling it manually is recommended. Adding rows later resumes geometric growth from that
+    ///   point (harmless: only the trim effect disappears, data and semantics are not affected).
     /// </summary>
     procedure TrimExcess;
 
     /// <summary>
-    ///   현재 표시(visible) 행 집합을 대상으로 스칼라 집계를 계산한다(필터/Range 반영, TClientDataSet
-    ///   <c>Aggregate</c> 계열 상당). <c>akSum</c>/<c>akAvg</c>/<c>akMin</c>/<c>akMax</c> 는 NULL 셀을
-    ///   제외한 값만 대상으로 하고, <c>akCount</c> 는 non-null 개수, <c>akCountAll</c> 은 NULL 여부와
-    ///   무관하게 표시 행 수를 반환한다. <c>akSum</c> 은 정수 계열 필드면 <c>Int64</c>, Currency 필드면
-    ///   <c>Currency</c>(담기지 않으면 십진수), 그 외 숫자 필드면 <c>Double</c> 로 반환한다. 금액·십진 필드의
-    ///   <c>akAvg</c> 도 십진수다(테스트가 정수 필드의 정확한
-    ///   합계를 기대하므로 부동소수 반올림 오차를 피한다). <c>akMin</c>/<c>akMax</c> 는 원본 Variant
-    ///   타입을 그대로 보존한다.
+    ///   Computes a scalar aggregate over the current displayed (visible) row set (reflects filter/Range, equivalent to
+    ///   the TClientDataSet <c>Aggregate</c> family). <c>akSum</c>/<c>akAvg</c>/<c>akMin</c>/<c>akMax</c> use only values
+    ///   excluding NULL cells, <c>akCount</c> returns the non-null count and <c>akCountAll</c> the number of displayed
+    ///   rows regardless of NULL. <c>akSum</c> returns <c>Int64</c> for integer fields, <c>Currency</c> for Currency
+    ///   fields (decimal if it does not fit), and <c>Double</c> for other numeric fields. <c>akAvg</c> of amount and
+    ///   decimal fields is also decimal (tests expect exact sums for integer fields, so floating-point rounding errors are
+    ///   avoided). <c>akMin</c>/<c>akMax</c> preserve the original Variant type.
     /// </summary>
-    /// <param name="AKind">계산할 집계 종류.</param>
-    /// <param name="AFieldName">집계 대상 필드명(대소문자 무시).</param>
+    /// <param name="AKind">Kind of aggregate to compute.</param>
+    /// <param name="AFieldName">Name of the field to aggregate (case-insensitive).</param>
     /// <returns>
-    ///   집계 결과. non-null 대상 행이 없으면(<c>akCount</c>/<c>akCountAll</c> 제외) <c>Null</c>.
+    ///   Aggregate result. <c>Null</c> if there is no non-null target row (except <c>akCount</c>/<c>akCountAll</c>).
     /// </returns>
-    /// <exception cref="EDatabaseError"><c>AFieldName</c> 이 현재 스키마에 없으면 발생.</exception>
+    /// <exception cref="EDatabaseError">Raised if <c>AFieldName</c> is not in the current schema.</exception>
     function Aggregate(AKind: TAggregateKind; const AFieldName: string): Variant;
 
     /// <summary>
-    ///   유지형(자동 재계산) 집계 항목 컬렉션 — <see cref="AggregatesActive"/> 가 True 인 동안
-    ///   <see cref="RebuildView"/> 말미와 편집 커밋(Insert/Edit Post, Delete) 시점마다 전체 항목이
-    ///   자동 재계산된다. 이 컬렉션 자체는 뷰(커서) 소유 — <see cref="CloneCursor"/> 로 만든 클론은
-    ///   원본과 독립된 빈 컬렉션으로 시작한다(<see cref="IndexDefs"/> 와 동일 방침).
+    ///   Collection of maintained (automatically recalculated) aggregate items: while <see cref="AggregatesActive"/> is
+    ///   True, all items are recalculated automatically at the end of <see cref="RebuildView"/> and at every edit commit
+    ///   (Insert/Edit Post, Delete). The collection itself is owned by the view (cursor): a clone made with
+    ///   <see cref="CloneCursor"/> starts with an empty collection independent of the original (same policy as
+    ///   <see cref="IndexDefs"/>).
     /// </summary>
     property Aggregates: TAggregates read FAggregates write SetAggregates stored IsAggregatesStored;
 
     /// <summary>
-    ///   유지형 집계 마스터 스위치(기본 False). True 로 켜면 즉시 <see cref="Aggregates"/> 전 항목을
-    ///   재계산하고(필드 미존재·GroupingLevel 초과가 있으면 이 시점에 <c>EDatabaseError</c>), 이후
-    ///   편집/뷰 재구성마다 자동 재계산을 유지한다. False 로 끄면 재계산을 멈추고 모든 항목의
-    ///   <c>Value</c> 가 <c>Null</c> 이 된다(캐시 무효).
+    ///   Master switch for maintained aggregates (default False). Turning it True recalculates all
+    ///   <see cref="Aggregates"/> items at once (<c>EDatabaseError</c> at this point for a missing field or an exceeded
+    ///   GroupingLevel), then keeps recalculating at every edit/view rebuild. Turning it False stops recalculation and all
+    ///   items' <c>Value</c> becomes <c>Null</c> (cache invalidated).
     /// </summary>
     property AggregatesActive: Boolean read FAggregatesActive write SetAggregatesActive default False;
 
     /// <summary>
-    ///   <see cref="Aggregates"/> 에서 이름으로 항목을 찾아 <see cref="TAggregateItem.Value"/> 를
-    ///   반환하는 단축 메서드.
+    ///   Shortcut that finds an item by name in <see cref="Aggregates"/> and returns
+    ///   <see cref="TAggregateItem.Value"/>.
     /// </summary>
-    /// <param name="AName">찾을 항목의 <see cref="TAggregateItem.Name"/>.</param>
-    /// <returns>항목의 현재 캐시 값(<see cref="TAggregateItem.Value"/> 와 동일 규칙).</returns>
-    /// <exception cref="EDatabaseError"><c>AName</c> 의 항목이 <see cref="Aggregates"/> 에 없으면 발생.</exception>
+    /// <param name="AName"><see cref="TAggregateItem.Name"/> of the item to find.</param>
+    /// <returns>The item's current cached value (same rules as <see cref="TAggregateItem.Value"/>).</returns>
+    /// <exception cref="EDatabaseError">Raised if <see cref="Aggregates"/> has no item named <c>AName</c>.</exception>
     function AggregateValue(const AName: string): Variant;
-    /// <summary>GroupingLevel 이 AIndex 인 집계 가운데 지금 쓰이는 것(TAggregate 의 목록). 데이터셋의 것이라 해제하지 않는다.</summary>
+    /// <summary>Those aggregates with GroupingLevel AIndex that are in use now (a list of TAggregate). Owned by the dataset: do not free.</summary>
     property ActiveAggs[AIndex: Integer]: TList read GetActiveAggs;
 
     /// <summary>
-    ///   편집 허용 여부. True 면 Edit/Post/Insert/Delete 가능.
+    ///   Whether editing is allowed. If True, Edit/Post/Insert/Delete are possible.
     /// </summary>
     property CanModify: Boolean read FCanModify write FCanModify default True;
-    /// <summary>아직 서버에 반영하지 않은 변경(추가·수정·삭제) 행 수.</summary>
+    /// <summary>Number of rows with changes (insert, modify, delete) not yet applied to the server.</summary>
     function ChangeCount: Integer;
-    /// <summary>현재 레코드의 변경 상태.</summary>
+    /// <summary>Change status of the current record.</summary>
     function CurrentRowStatus: TRowUpdateStatus;
-    /// <summary>현재 행의 변경 상태. 넣는 중인 행은 usInserted, 거르는 중에는 거르는 행의 상태다.</summary>
+    /// <summary>Change status of the current row. usInserted for a row being inserted; during filtering, the status of the row being filtered.</summary>
     function UpdateStatus: TUpdateStatus; override;
-    /// <summary>지정한 행의 변경 상태.</summary>
-    /// <param name="ARawRowIdx">원본 저장소 기준 행 인덱스(정렬·필터와 무관).</param>
+    /// <summary>Change status of the given row.</summary>
+    /// <param name="ARawRowIdx">Row index in the original storage (unrelated to sorting and filtering).</param>
     function GetRowStatus(ARawRowIdx: Integer): TRowUpdateStatus;
     /// <summary>
-    ///   모든 미적용 변경을 <b>버리고</b> 마지막 <see cref="MergeChangeLog"/> 시점으로 되돌립니다.
+    ///   Discards all unapplied changes and reverts to the time of the last <see cref="MergeChangeLog"/>.
     /// </summary>
     procedure CancelUpdates; virtual;
-    /// <summary>변경을 모아서 저장할 곳이 있는가(<c>IPendingUpdates</c>).</summary>
+    /// <summary>Whether there is somewhere to save collected changes (<c>IPendingUpdates</c>).</summary>
     function CanSaveUpdates: Boolean; virtual;
-    /// <summary>UpdatesPending 과 같다(<c>IPendingUpdates</c>).</summary>
+    /// <summary>Same as UpdatesPending (<c>IPendingUpdates</c>).</summary>
     function HasUpdates: Boolean;
-    /// <summary>모아 둔 변경을 모두 저장한다. 하나라도 저장하지 못하면 되돌리고 예외를 낸다(<c>IPendingUpdates</c>).</summary>
+    /// <summary>Saves all collected changes. If any cannot be saved, reverts and raises (<c>IPendingUpdates</c>).</summary>
     procedure SaveUpdates; virtual;
-    /// <summary>CancelUpdates 와 같다(<c>IPendingUpdates</c>).</summary>
+    /// <summary>Same as CancelUpdates (<c>IPendingUpdates</c>).</summary>
     procedure DropUpdates;
-    /// <summary>현재 행이 편집 중이거나 저장된 값과 다른가(<c>IRecordUpdates</c>).</summary>
+    /// <summary>Whether the current row is being edited or differs from the saved values (<c>IRecordUpdates</c>).</summary>
     function CanRevertRecord: Boolean;
-    /// <summary>편집 중이거나 되돌릴 변경이 있는가(<c>IRecordUpdates</c>).</summary>
+    /// <summary>Whether it is being edited or has changes to revert (<c>IRecordUpdates</c>).</summary>
     function CanUndoChange: Boolean;
-    /// <summary>편집 중이면 치던 것만 버리고, 아니면 마지막 변경을 되돌린다(<c>IRecordUpdates</c>).</summary>
+    /// <summary>If editing, discards only what was typed; otherwise reverts the last change (<c>IRecordUpdates</c>).</summary>
     procedure UndoChange;
-    /// <summary>현재 레코드 하나만 편집 전 값으로 되돌립니다.</summary>
+    /// <summary>Reverts only the current record to its values before editing.</summary>
     procedure RevertCurrentRecord;
-    /// <summary>현재 행을 원래대로 — 델파이의 이름. RevertCurrentRecord 와 같다.</summary>
+    /// <summary>The current row back to the original: Delphi's name. Same as RevertCurrentRecord.</summary>
     procedure RevertRecord;
     /// <summary>
-    ///   지금 상태를 <b>새 기준선</b>으로 삼습니다 — 변경 이력이 비워지고
-    ///   <see cref="ChangeCount"/> 가 0 이 됩니다.
+    ///   Makes the current state the new baseline: the change history is emptied and
+    ///   <see cref="ChangeCount"/> becomes 0.
     /// </summary>
-    /// <remarks>주의: 서버 반영이 <b>성공한 뒤에</b> 부르십시오. 먼저 부르면 되돌릴 방법이 없습니다.</remarks>
+    /// <remarks>Warning: call it after applying to the server succeeds. If called first there is no way to revert.</remarks>
     procedure MergeChangeLog;
     /// <summary>
-    ///   이 행들만 저장된 것으로 합친다. 다른 행의 변경은 그대로 남는다 — 델타의 일부만 저장됐을 때 쓴다.
+    ///   Merges only these rows as saved. Changes of other rows remain: used when only part of the delta was saved.
     /// </summary>
-    /// <param name="ARawRows">합칠 행 — <see cref="BuildDelta"/> 가 준 <c>RawRowIdx</c>.</param>
+    /// <param name="ARawRows">Rows to merge: the <c>RawRowIdx</c> given by <see cref="BuildDelta"/>.</param>
     /// <remarks>
-    ///   주의: 지워진 행을 없애므로 그 뒤에는 행 번호가 달라진다. 되돌리기 이력은 비워지고, 그 전에 받은
-    ///   <see cref="SavePoint"/> 는 쓸 수 없다.
+    ///   Warning: deleted rows are removed, so row numbers differ afterwards. The undo history is emptied, and a
+    ///   <see cref="SavePoint"/> obtained before that cannot be used.
     /// </remarks>
     procedure MergeRows(const ARawRows: TArray<Integer>);
-    /// <summary>행 하나를 편집 전 값으로 되돌린다. 화면에 보이지 않는 행(지운 행)도 된다.</summary>
-    /// <param name="ARawRowIdx">되돌릴 행 — <see cref="BuildDelta"/> 가 준 <c>RawRowIdx</c>.</param>
+    /// <summary>Reverts one row to its values before editing. Works for rows not visible on screen (deleted rows) too.</summary>
+    /// <param name="ARawRowIdx">Row to revert: the <c>RawRowIdx</c> given by <see cref="BuildDelta"/>.</param>
     procedure RevertRow(ARawRowIdx: Integer);
     /// <summary>
-    ///   ASource 의 바뀐 행을 이 데이터셋에 적용한다. 행은 기본 키(<c>ixPrimary</c>, 없으면 <c>ixUnique</c> 인덱스)로
-    ///   찾고 필드는 이름으로 맞춘다. <c>TQuery</c> 와 <c>TTable</c> 은 데이터베이스의 테이블에 저장한다.
+    ///   Applies the changed rows of ASource to this dataset. Rows are found by the primary key (<c>ixPrimary</c>, else
+    ///   the <c>ixUnique</c> index) and fields are matched by name. <c>TQuery</c> and <c>TTable</c> save to the database
+    ///   table.
     /// </summary>
     /// <remarks>
-    ///   적용한 것은 여기서도 변경으로 남아 이어서 데이터베이스에 저장할 수 있고, ASource 의 변경 기록에서는 빠진다. 여기 값이
-    ///   ASource 가 읽은 값과 다르거나(ASource 의 <see cref="UpdateMode"/> 대로) 행이 없거나 새 행의 키가 이미 있으면
-    ///   그 행은 오류다. 델타를 받은 데이터셋이면 <c>Received.Data := Sender.Delta</c> 뒤에 부른다.
+    ///   What is applied remains as a change here too, so it can then be saved to the database, and it is removed from
+    ///   ASource's change log. A row is an error if the value here differs from what ASource read (per ASource's
+    ///   <see cref="UpdateMode"/>), the row is missing, or the key of a new row already exists. For a dataset that received
+    ///   a delta, call it after <c>Received.Data := Sender.Delta</c>.
     /// </remarks>
-    /// <param name="AMaxErrors">허용할 오류 수. -1 이면 첫 오류에서 멈추고 예외를 낸다.</param>
-    /// <returns>저장하지 못한 행의 수.</returns>
+    /// <param name="AMaxErrors">Number of errors allowed. -1 stops at the first error and raises.</param>
+    /// <returns>Number of rows that could not be saved.</returns>
     function ApplyDelta(ASource: TCustomMemoryDataSet; AMaxErrors: Integer = -1): Integer; virtual;
-    /// <summary><c>ApplyUpdates</c> 가 바뀐 행을 저장할 곳 — <c>TableName</c> 과 <c>KeyFields</c> 를 정한 TQuery 나 TTable. 열지 않아도 된다.</summary>
+    /// <summary>Where <c>ApplyUpdates</c> saves changed rows: a TQuery or TTable with <c>TableName</c> and <c>KeyFields</c> set. It need not be open.</summary>
     property UpdateDataSet: TCustomMemoryDataSet read FUpdateDataSet write SetUpdateDataSet;
     /// <summary>
-    ///   저장할 때 다른 사람이 먼저 고친 행을 어떻게 알아채는가. <c>upWhereChanged</c>(TMemTable 의 기본)는 고친 필드가
-    ///   읽을 때와 같은지 본다. <c>upWhereAll</c> 은 BLOB 이 아닌 모든 필드를, 지운 행까지 본다.
-    ///   <c>upWhereKeyOnly</c>(TQuery 의 기본)는 값을 보지 않아 나중에 저장한 값이 남는다.
+    ///   How to detect a row someone else modified first when saving. <c>upWhereChanged</c> (default of TMemTable) checks
+    ///   that the modified fields are as when read. <c>upWhereAll</c> checks all non-BLOB fields, deleted rows too.
+    ///   <c>upWhereKeyOnly</c> (default of TQuery) does not look at values, so the value saved later remains.
     /// </summary>
-    /// <remarks>어느 것이든 저장할 행이 이미 없으면 오류다. 값을 보는 두 방식은 행마다 한 번 더 조회한다.</remarks>
+    /// <remarks>With any of them it is an error if the row to save no longer exists. The two ways that check values query once more per row.</remarks>
     property UpdateMode: TUpdateMode read FUpdateMode write FUpdateMode;
     /// <summary>
-    ///   미적용 변경을 <b>이전 값과 지금 값이 함께 담긴</b> 델타 배열로 뽑습니다.
+    ///   Extracts unapplied changes as a delta array holding both the previous and current values.
     /// </summary>
-    /// <returns>변경이 없으면 빈 배열.</returns>
-    /// <remarks>서버로 보낼 <c>UPDATE</c> 문의 <c>WHERE</c> 절에 원본 값을 써서 낙관적 잠금을 겁니다.</remarks>
+    /// <returns>Empty array if there are no changes.</returns>
+    /// <remarks>Use the original values in the <c>WHERE</c> clause of the <c>UPDATE</c> statement sent to the server, for optimistic locking.</remarks>
     function BuildDelta: TDeltaRecords;
 
     /// <summary>
-    ///   변경 저널(<c>FJournal</c>)의 가장 최근 엔트리 1건을 역순으로 되돌린다 — 마지막으로
-    ///   Post/Delete 된 편집 하나를 취소하는 것과 같다. 엔트리 종류별 복원 동작: 수정
-    ///   (<c>ckModify</c>)이면 값·상태를 직전으로 되돌리고, 삽입(<c>ckInsert</c>)이면 방금 추가한
-    ///   행을 제거하며, 삭제(<c>ckDelete</c>)면 행을 부활시킨다. 저널이 비어 있으면(되돌릴 변경이
-    ///   없으면) 아무 동작도 하지 않는다 — 예외를 던지지 않는다. 활성 상태에서 dsEdit/dsInsert 중
-    ///   이면 먼저 Cancel 한 뒤 되돌린다.
+    ///   Reverts the single most recent entry of the change journal (<c>FJournal</c>) in reverse order: the same as
+    ///   cancelling the one last Posted/Deleted edit. Restore behavior per entry kind: modify (<c>ckModify</c>) returns
+    ///   values and status to just before, insert (<c>ckInsert</c>) removes the just-added row, and delete
+    ///   (<c>ckDelete</c>) revives the row. If the journal is empty (nothing to revert) it does nothing: no exception. In
+    ///   dsEdit/dsInsert while active it Cancels first and then reverts.
     /// </summary>
     /// <param name="AFollowChange">
-    ///   True(기본값)면 되돌린 행이 여전히 표시 목록(FVisible)에 남아 있을 때 그 행으로 커서를
-    ///   이동하고, 없으면(필터로 가려졌거나 물리 제거됐으면) First 로 이동한다. False 면 항상
-    ///   First 로 이동한다.
+    ///   If True (default), moves the cursor to the reverted row if it is still in the displayed list (FVisible), and to
+    ///   First if not (hidden by a filter or physically removed). If False, always moves to First.
     /// </param>
     function UndoLastChange(AFollowChange: Boolean = True): Boolean;
 
     /// <summary>
-    ///   미적용 변경(추가/수정/삭제)이 하나라도 있는지 여부 — <c>ChangeCount &gt; 0</c> 의 단축
-    ///   표현(UniDAC <c>TCustomDADataSet.UpdatesPending</c> 과 동명). Close/재조회 전에 미적용
-    ///   델타를 보호해야 하는지 판단하는 용도로 쓴다. 쓰는 예는 <c>TQuery.CachedUpdates</c> 에 있다.
+    ///   Whether there is any unapplied change (insert/modify/delete): shorthand for <c>ChangeCount &gt; 0</c> (same name
+    ///   as UniDAC <c>TCustomDADataSet.UpdatesPending</c>). Used to decide whether an unapplied delta must be protected
+    ///   before Close/re-query. An example of use is in <c>TQuery.CachedUpdates</c>.
     /// </summary>
-    /// <returns>변경 건수가 1건 이상이면 True.</returns>
+    /// <returns>True if there is at least 1 change.</returns>
     function UpdatesPending: Boolean;
 
     /// <summary>
-    ///   UniDAC 식 다중 컬럼 정렬 지정. 문법: `'필드1 [ASC|DESC] [CS|CIS]; 필드2 ...'`
-    ///   (구분자는 `;` 또는 `,`). CIS 는 대소문자 무시 비교(문자열 필드), CS 는 구분(기본값).
-    ///   존재하지 않는 필드명이 포함되면 EDatabaseError 발생.
+    ///   UniDAC-style multi-column sort specification. Syntax: `'Field1 [ASC|DESC] [CS|CIS]; Field2 ...'`
+    ///   (separator `;` or `,`). CIS is case-insensitive comparison (string fields), CS is case-sensitive (default).
+    ///   EDatabaseError is raised if a nonexistent field name is included.
     /// </summary>
     property IndexFieldNames: string read FIndexFieldNames write SetIndexFieldNames;
-    /// <summary>현재 정렬 기준 필드명. 정렬하지 않았으면 빈 문자열.</summary>
+    /// <summary>Field name of the current sort. Empty string if not sorted.</summary>
     property SortField: string read GetSortField;
-    /// <summary>현재 정렬이 오름차순인지.</summary>
+    /// <summary>Whether the current sort is ascending.</summary>
     property SortAscending: Boolean read GetSortAscending;
 
     /// <summary>
-    ///   <see cref="AddIndex"/> 로 등록한 명명 인덱스 정의 컬렉션(표준 <c>TIndexDefs</c>, TClientDataSet
-    ///   상당). 이 컬렉션 자체는 뷰(커서) 소유 — <see cref="CloneCursor"/> 로 만든 클론은 원본과
-    ///   독립된 빈 컬렉션으로 시작한다(정의는 데이터가 아니라 뷰의 부속물).
+    ///   Collection of named index definitions registered with <see cref="AddIndex"/> (standard <c>TIndexDefs</c>,
+    ///   equivalent to TClientDataSet). The collection itself is owned by the view (cursor): a clone made with
+    ///   <see cref="CloneCursor"/> starts with an empty collection independent of the original (definitions are
+    ///   accessories of the view, not data).
     /// </summary>
     /// <remarks>
-    ///   <c>ixUnique</c>·<c>ixPrimary</c> 인덱스는 값이 겹치는 행을 받지 않는다(<see cref="EDuplicateKey"/>).
-    ///   <c>Post</c> 가 막히면 편집 상태로 남아 고칠 수 있고, <c>AppendRow</c> 와 불러오기도 막는다. 새로 불러오다
-    ///   겹치면 행이 하나도 남지 않고, 덧붙이다 겹치면 덧붙인 행만 거둔다. 이미 행이 있으면 열 때 살핀다.
-    ///   키 필드 가운데 NULL 이 있는 행은 서로 겹치지 않은 것으로 본다(SQL 과 같다). 보이지 않는 행은 견주고, 지운
-    ///   행은 견주지 않는다. 막는 것은 데이터를 가진 원본의 인덱스이고, 클론에 넣은 유일 인덱스는 정렬에만 쓰인다.
-    ///   서버에서 다시 읽은 값으로 고치는 것(<c>SetRowValues</c>)은 살피지 않는다.
+    ///   <c>ixUnique</c> and <c>ixPrimary</c> indexes do not accept rows with colliding values (<see cref="EDuplicateKey"/>).
+    ///   If <c>Post</c> is blocked the dataset stays in edit state and can be corrected, and <c>AppendRow</c> and loading
+    ///   are blocked too. If a new load collides, no row remains; if appending collides, only the appended rows are
+    ///   withdrawn. If there are already rows, they are checked when opened.
+    ///   Rows with NULL in a key field are regarded as not colliding with each other (same as SQL). Hidden rows are
+    ///   compared, deleted rows are not. What blocks is the index of the original holding the data; a unique index put on a
+    ///   clone is used only for sorting. Updating with values read again from the server (<c>SetRowValues</c>) is not
+    ///   checked.
     /// </remarks>
     property IndexDefs: TIndexDefs read FIndexDefs write SetIndexDefs stored IsIndexDefsStored;
 
     /// <summary>
-    ///   현재 활성 명명 인덱스 이름 — <see cref="IndexDefs"/> 에 등록된 이름을 대입하면 그 정의로
-    ///   즉시 정렬을 전환한다(<see cref="IndexFieldNames"/> 와 상호 배타 — 서로 대입하면 반대편이
-    ///   <c>''</c> 로 리셋된다). <c>''</c> 대입은 정렬 해제(전체 행, 순서 없음)를 뜻한다.
+    ///   Name of the currently active named index: assigning a name registered in <see cref="IndexDefs"/> switches the sort
+    ///   to that definition at once (mutually exclusive with <see cref="IndexFieldNames"/>: assigning one resets the other
+    ///   to <c>''</c>). Assigning <c>''</c> removes the sort (all rows, no order).
     /// </summary>
-    /// <exception cref="EDatabaseError"><c>IndexDefs</c> 에 등록되지 않은 이름이면 발생.</exception>
+    /// <exception cref="EDatabaseError">Raised for a name not registered in <c>IndexDefs</c>.</exception>
     property IndexName: string read FIndexName write SetIndexName;
 
     /// <summary>
-    ///   마스터-디테일 연결의 마스터측 데이터셋을 제공하는 <c>TDataSource</c>(표준 VCL 관례).
-    ///   <c>nil</c>(기본값)이면 마스터-디테일이 비활성 — 전체 행이 표시된다.
+    ///   <c>TDataSource</c> providing the master side dataset of a master-detail link (standard VCL convention).
+    ///   If <c>nil</c> (default), master-detail is inactive: all rows are shown.
     /// </summary>
     property MasterSource: TDataSource read GetMasterSource write SetMasterSource;
 
     /// <summary>
-    ///   마스터-디테일 연결 필드 이름(세미콜론 구분, 예: <c>'DeptId'</c> 또는
-    ///   <c>'DeptId;RegionId'</c>). 각 이름은 <c>MasterSource</c> 가 가리키는 마스터 데이터셋과
-    ///   이 디테일 데이터셋 양쪽 스키마에 <b>동일한 이름</b>으로 존재해야 한다(간이 관례 —
-    ///   표준 <c>IndexFieldNames</c> 매핑 대신 이름 일치로 디테일측 연결 필드를 결정). 마스터가
-    ///   이동하거나 값이 바뀌면 이 필드들의 마스터 현재 값과 일치하는 디테일 행만 표시된다
-    ///   (기존 <c>Filtered</c>/<c>IndexFieldNames</c>/<c>Range</c> 와 AND 로 결합).
+    ///   Master-detail link field names (semicolon separated, e.g. <c>'DeptId'</c> or <c>'DeptId;RegionId'</c>). Each name
+    ///   must exist with the same name in the schemas of both the master dataset pointed to by <c>MasterSource</c>
+    ///   and this detail dataset (simple convention: the detail side link field is decided by matching names instead of the
+    ///   standard <c>IndexFieldNames</c> mapping). When the master moves or a value changes, only detail rows matching the
+    ///   master's current values of these fields are shown (combined by AND with the existing
+    ///   <c>Filtered</c>/<c>IndexFieldNames</c>/<c>Range</c>).
     /// </summary>
     /// <exception cref="EDatabaseError">
-    ///   이름이 디테일 스키마에 없거나(즉시 검증) 마스터 데이터셋 스키마에 없으면(마스터 활성화
-    ///   시점에 <c>TMasterDataLink</c> 가 검증) 발생.
+    ///   Raised if a name is not in the detail schema (checked at once) or not in the master dataset schema (checked by
+    ///   <c>TMasterDataLink</c> when the master is activated).
     /// </exception>
     property MasterFields: string read GetMasterFields write SetMasterFields;
     /// <summary>
-    ///   <see cref="MasterFields"/> 와 짝이 되는 이 데이터셋의 필드(세미콜론 구분, 같은 순서). 비우면 같은 이름의
-    ///   필드로 잇는다. 이름이 다르면(마스터의 <c>Id</c>, 디테일의 <c>CustomerId</c>) 여기에 적는다.
+    ///   Fields of this dataset that pair with <see cref="MasterFields"/> (semicolon separated, same order). If empty,
+    ///   linked by fields of the same names. If names differ (the master's <c>Id</c>, the detail's <c>CustomerId</c>), write
+    ///   them here.
     /// </summary>
-    /// <remarks>주의: 델파이의 <c>TClientDataSet</c> 은 IndexFieldNames 의 필드를 순서대로 짝짓는다. 여기서
-    ///   IndexFieldNames 는 정렬만 정한다.</remarks>
+    /// <remarks>Warning: Delphi's <c>TClientDataSet</c> pairs the fields of IndexFieldNames in order. Here
+    ///   IndexFieldNames decides only the sort.</remarks>
     property DetailFields: string read FDetailFields write SetDetailFields;
 
     /// <summary>
-    ///   True(기본값)면 행 상태(FRowStatus)·원본 스냅샷(FOriginal)·변경 저널(FJournal)을 추적하여
-    ///   ChangeCount/CancelUpdates/UndoLastChange/SavePoint/BuildDelta 등 델타 API 를 사용할 수
-    ///   있다. False 로 두면 추적을 완전히 중단(스냅샷·저널 메모리 소비 0)한다 — 대량 적재·조회
-    ///   전용 그리드처럼 델타가 필요 없는 시나리오용. False 상태에서는 Edit 이 행 상태를 바꾸지
-    ///   않고, Delete 는 즉시 물리적으로 행을 제거한다(추적할 것이 없으므로).
-    ///   True → False 전환은 현재 상태를 새 기준점으로 커밋(MergeChangeLog 와 동일 — 삭제 표시된
-    ///   행의 물리 정리 포함)한 뒤 추적을 중단한다. False → True 전환은 그 시점 이후의 변경부터
-    ///   다시 추적한다(꺼져 있던 동안의 변경은 이미 추적 대상이 아니었으므로 델타에 잡히지 않는다).
+    ///   If True (default), tracks row status (FRowStatus), original snapshots (FOriginal) and the change journal
+    ///   (FJournal), so delta APIs such as ChangeCount/CancelUpdates/UndoLastChange/SavePoint/BuildDelta can be used. If
+    ///   False, tracking stops completely (snapshot and journal memory use 0): for scenarios that need no delta, such as
+    ///   bulk loading or read-only grids. While False, Edit does not change row status and Delete removes the row
+    ///   physically at once (there is nothing to track).
+    ///   Switching True → False commits the current state as the new baseline (same as MergeChangeLog, including physical
+    ///   cleanup of rows marked deleted) and then stops tracking. Switching False → True tracks changes again from that
+    ///   point on (changes made while off were not tracked, so they do not appear in the delta).
     /// </summary>
     property LogChanges: Boolean read FLogChanges write SetLogChanges default True;
 
     /// <summary>
-    ///   문자열류 필드(ftString/ftWideString/ftFixedChar/ftFixedWideChar/ftGuid/ftMemo/ftWideMemo/
-    ///   ftFmtBcd)의 물리 저장 방식(기본 <see cref="TStringStorage.ssUnicode"/> — 완전 무회귀).
-    ///   <see cref="TStringStorage.ssUtf8"/>로 바꾸면 UTF8String(가변 1~4바이트/문자)로 보관한다 —
-    ///   논리 페이로드는 ASCII 위주 데이터에서 절반 수준이지만, 실측 힙 절감폭은 메모리 관리자의
-    ///   소블록 버킷 반올림 특성상 문자열 길이에 크게 좌우된다(10자 안팎의 짧은 코드성 필드는
-    ///   절감이 미미할 수 있고, 설명/메모류처럼 긴 문자열일수록 절감이 뚜렷해진다 — 실측 수치는
-    ///   <c>db/bench/MemBench.dpr</c> 트레이드오프 표 참조). 대신 셀 읽기/쓰기 경계마다 UTF8↔UTF16
-    ///   변환이 발생해 Sort/Filter/Locate 등 문자열 비교가 잦은 경로가 느려진다. 값 시맨틱은
-    ///   완전히 동일하다(UTF-8 은 무손실 인코딩 — 서로게이트 페어를 포함한 모든 문자가 무손실
-    ///   왕복한다).
+    ///   Physical storage mode of string-like fields (ftString/ftWideString/ftFixedChar/ftFixedWideChar/ftGuid/ftMemo/
+    ///   ftWideMemo/ftFmtBcd) (default <see cref="TStringStorage.ssUnicode"/>: no regression at all). Changing to
+    ///   <see cref="TStringStorage.ssUtf8"/> keeps them as UTF8String (variable 1 to 4 bytes/character): the logical
+    ///   payload is about half for mostly-ASCII data, but the actual heap saving depends heavily on string length because
+    ///   of the small-block bucket rounding of the memory manager (short code-like fields of around 10 characters may save
+    ///   little; the longer the string, such as descriptions and memos, the clearer the saving: see the trade-off table in
+    ///   <c>db/bench/MemBench.dpr</c> for measurements). In exchange, UTF8↔UTF16 conversion happens at every cell
+    ///   read/write boundary, slowing paths with frequent string comparison such as Sort/Filter/Locate. Value semantics are
+    ///   exactly the same (UTF-8 is a lossless encoding: every character including surrogate pairs round-trips without
+    ///   loss).
     /// </summary>
     /// <exception cref="EDatabaseError">
-    ///   행이 1개 이상 있는 상태에서 대입하면 발생한다(재인코딩 마이그레이션 미지원 — <c>Clear</c>
-    ///   후 변경하거나, <c>Open</c>/<c>SetSchema</c> 이전에 설정한다).
+    ///   Raised if assigned while there are 1 or more rows (re-encoding migration is not supported: change after
+    ///   <c>Clear</c>, or set it before <c>Open</c>/<c>SetSchema</c>).
     /// </exception>
     property StringStorage: TStringStorage read GetStringStorage write SetStringStorage;
 
     /// <summary>
-    ///   True 면 데이터 조작 API(<c>AppendRow</c>/<c>Post</c>/<c>Delete</c>/<c>Clear</c>/<c>SetSchema</c>/
-    ///   <c>AddField</c>/<c>DeleteField</c>/Save*/Load* 4형식/<c>CancelUpdates</c>/<c>MergeChangeLog</c>/
-    ///   <c>UndoLastChange</c>/<c>SavePoint</c> 대입 등)를 데이터 코어 단일 락(<c>TCriticalSection</c>)으로
-    ///   직렬화한다(기본값 <b>False</b> — 무회귀·오버헤드 0). 원본과 <see cref="CloneCursor"/> 로 만든
-    ///   모든 클론은 같은 락을 공유한다(데이터 코어 속성). <b>UI 바인딩(TDataSource/컨트롤)은 항상
-    ///   메인 스레드 전용</b>이다 — ThreadSafe 는 여러 워커 스레드가 데이터 코어를 동시에 편집해도
-    ///   메모리 손상 없이 직렬화됨을 보장할 뿐, TDataSet/VCL 컨트롤을 워커 스레드에서 다루는 것을
-    ///   허용하지 않는다(그 경우 갱신은 여전히 <c>TThread.Queue</c>/<c>Synchronize</c> 로 메인
-    ///   스레드에 위임해야 한다). 클론에서 이 프로퍼티를 대입하면 원본(<see cref="CloneCursor"/> 의
-    ///   원본)에 위임된다 — 락은 데이터 코어 전체가 공유하는 단일 자원이므로 원본만이 실제 소유자다.
+    ///   If True, serializes the data manipulation APIs (<c>AppendRow</c>/<c>Post</c>/<c>Delete</c>/<c>Clear</c>/
+    ///   <c>SetSchema</c>/<c>AddField</c>/<c>DeleteField</c>/the 4 formats of Save*/Load*/<c>CancelUpdates</c>/
+    ///   <c>MergeChangeLog</c>/<c>UndoLastChange</c>/assigning <c>SavePoint</c> etc.) with a single data core lock
+    ///   (<c>TCriticalSection</c>) (default False: no regression, zero overhead). The original and all clones made
+    ///   with <see cref="CloneCursor"/> share the same lock (a data core attribute). UI binding (TDataSource/controls)
+    ///   is always main thread only: ThreadSafe only guarantees that several worker threads editing the data core at
+    ///   once are serialized without memory corruption, and does not allow handling TDataSet/VCL controls on worker
+    ///   threads (updates must still be delegated to the main thread with <c>TThread.Queue</c>/<c>Synchronize</c>).
+    ///   Assigning this property on a clone delegates to the original (the original of <see cref="CloneCursor"/>): the lock
+    ///   is a single resource shared by the whole data core, so only the original is the real owner.
     /// </summary>
     /// <remarks>
-    ///   <b>보장 범위:</b> <b>쓰기-쓰기 직렬화만 보장</b>한다. 데이터 조작 API
-    ///   (<see cref="Insert"/>, <see cref="Edit"/>, <see cref="Delete"/>, <see cref="Post"/>,
-    ///   <see cref="Cancel"/>, <see cref="UndoLastChange"/>, <see cref="SavePoint"/> 등) 간의 경합을
-    ///   방지하여 메모리 손상을 막는다. 그러나 <b>읽기 경로(GetRecord/Locate/Lookup/필드 읽기)는
-    ///   보호되지 않으므로</b>, 워커 스레드가 편집 중일 때 메인 스레드의 네비게이션/읽기도 정지시켜야 한다.
-    ///   <b>클론 생성/소멸·데이터셋 소멸은 모든 워커를 정지시킨 후에만 안전</b>하다(원본 데이터 코어는
-    ///   클론들 간에 공유되는 자원이므로).
+    ///   Scope of guarantee: only write-write serialization is guaranteed. It prevents contention between
+    ///   the data manipulation APIs (<see cref="Insert"/>, <see cref="Edit"/>, <see cref="Delete"/>, <see cref="Post"/>,
+    ///   <see cref="Cancel"/>, <see cref="UndoLastChange"/>, <see cref="SavePoint"/> etc.), preventing memory corruption.
+    ///   But read paths (GetRecord/Locate/Lookup/field reads) are not protected, so while a worker thread is
+    ///   editing, navigation/reads on the main thread must be stopped too.
+    ///   Creating/destroying clones and destroying the dataset are safe only after all workers have stopped (the
+    ///   original data core is a resource shared between clones).
     ///   <br/><br/>
-    ///   <b>설정 제약:</b> ThreadSafe 는 <b>워커 시작 전에 1회만 설정</b>하고, 동작 중(워커 활성화 후)에
-    ///   토글하면 미정의 동작(race condition)이 발생할 수 있으므로 금지한다.
+    ///   Setting restriction: set ThreadSafe only once before starting workers; toggling it during operation
+    ///   (after workers are active) is forbidden because it can cause undefined behavior (race condition).
     /// </remarks>
     property ThreadSafe: Boolean read GetThreadSafe write SetThreadSafe;
 
     /// <summary>
-    ///   변경 저널의 "현재 지점" 좌표(저널 마지막 엔트리의 <c>Seq</c>) — 되돌리기용 북마크.
-    ///   읽으면 지금 시점의 좌표(저널이 비어 있으면 0 = "모든 변경 이전")를 얻는다. 이 값을
-    ///   먼저 읽어 보관해 두고, 이후 여러 건의 Edit/Insert/Delete 를 수행한 뒤 보관해 둔 값을
-    ///   다시 쓰면, 그 사이 저널에 기록된 엔트리를 최신 것부터 역순으로 모두 롤백하여(개별 엔트리
-    ///   복원 규칙은 <see cref="UndoLastChange"/> 와 동일) 읽었던 시점의 상태로 정확히 되돌린다.
-    ///   활성 상태에서 dsEdit/dsInsert 중이면 먼저 Cancel 한 뒤 롤백한다.
+    ///   Coordinate of the "current point" of the change journal (the <c>Seq</c> of the last journal entry): a bookmark
+    ///   for reverting. Reading gives the coordinate of this moment (0 if the journal is empty = "before all changes").
+    ///   Read and keep this value first, then do several Edit/Insert/Delete operations, then write the kept value back:
+    ///   all journal entries recorded in between are rolled back newest first (the per-entry restore rules are the same as
+    ///   <see cref="UndoLastChange"/>), returning exactly to the state at the time of reading.
+    ///   In dsEdit/dsInsert while active it Cancels first and then rolls back.
     /// </summary>
     /// <exception cref="EDatabaseError">
-    ///   쓰려는 값이 현재 저널 상단(<c>GetSavePoint</c>)보다 미래이거나, 그 사이
-    ///   MergeChangeLog/CancelUpdates/LogChanges 해제 등으로 저널이 이미 정리되어 더 이상
-    ///   유효하지 않은(무효화된) 과거 지점이면 발생.
+    ///   Raised if the value to write is later than the current journal top (<c>GetSavePoint</c>), or is a past point no
+    ///   longer valid (invalidated) because the journal was cleared meanwhile by MergeChangeLog/CancelUpdates/turning off
+    ///   LogChanges etc.
     /// </exception>
     property SavePoint: Int64 read GetSavePoint write SetSavePoint;
 
     /// <summary>
-    ///   표시할 행 상태 집합 — TClientDataSet <c>StatusFilter</c> 상당(§5.2). 기본값 <c>[]</c>은
-    ///   "일반 뷰"를 뜻하며 <c>susDeleted</c> 행을 제외한 모든 행을 보여준다(빈 집합을 "상태 없음"
-    ///   이 아니라 기본 뷰의 별칭으로 취급). <c>[susDeleted]</c>처럼 특정 상태를 지정하면 그 집합에
-    ///   속한 행만 표시한다 — 예를 들어 삭제 표시된 행을 열람할 때 쓴다. 그 외 값(예:
-    ///   <c>[susModified, susInserted]</c>)도 동일한 규칙으로 필터링된다. 값을 바꾸면 표시 매핑을
-    ///   즉시 재구성(<see cref="RebuildView"/>)하고, dsEdit/dsInsert 중이면 먼저 Cancel 한다.
-    ///   <c>susDeleted</c> 를 포함한 필터로 삭제행을 표시 중일 때는 그 행의 Edit/Delete 가
-    ///   금지된다(열람 전용) — 시도하면 <see cref="EDatabaseError"/> 발생.
+    ///   Set of row statuses to display: equivalent to TClientDataSet <c>StatusFilter</c> (§5.2). The default <c>[]</c>
+    ///   means the "normal view" and shows all rows except <c>susDeleted</c> rows (the empty set is treated as an alias of
+    ///   the default view, not "no status"). Specifying particular statuses like <c>[susDeleted]</c> shows only rows in
+    ///   that set: for example to view rows marked deleted. Other values (e.g. <c>[susModified, susInserted]</c>) filter
+    ///   by the same rule. Changing the value rebuilds the display mapping at once (<see cref="RebuildView"/>), and Cancels
+    ///   first if in dsEdit/dsInsert. While deleted rows are shown by a filter including <c>susDeleted</c>, Edit/Delete of
+    ///   such a row is forbidden (view only): trying raises <see cref="EDatabaseError"/>.
     /// </summary>
     property StatusFilter: TRowUpdateStatusSet read FStatusFilter write SetStatusFilter;
 
     /// <summary>
-    ///   ftAutoInc 채번 시작값(기본 1). Insert Post/AppendRow 로 추가되는 행 중 ftAutoInc 셀이
-    ///   Null(명시값 미지정)인 경우에만 이 값부터 순차 채번한다.
+    ///   Start value of ftAutoInc numbering (default 1). Numbers are assigned sequentially from this value only when the
+    ///   ftAutoInc cell of a row added by Insert Post/AppendRow is Null (no explicit value given).
     /// </summary>
     property AutoIncStart: Int64 read FAutoIncStart write FAutoIncStart default 1;
 
     /// <summary>
-    ///   ftAutoInc 채번 증분(기본 1). 다음 채번값 = 이전 채번값 + AutoIncStep.
+    ///   Increment of ftAutoInc numbering (default 1). Next number = previous number + AutoIncStep.
     /// </summary>
     property AutoIncStep: Int64 read FAutoIncStep write FAutoIncStep default 1;
 
     /// <summary>
-    ///   공유 데이터 코어 + 독립 뷰 방식의 커서 복제(TClientDataSet <c>CloneCursor</c> 상당). 반환된
-    ///   인스턴스는 이 데이터셋(원본)과 데이터 코어(<c>FSchema</c>/행/행상태/원본스냅샷/변경저널/채번
-    ///   카운터)를 참조로 공유하지만, 정렬(<c>IndexFieldNames</c>)·필터(<c>Filtered</c>/<c>Filter</c>)
-    ///   ·Range·현재 커서 위치는 완전히 독립이다 — 즉 같은 행 집합을 서로 다른 순서·부분집합으로
-    ///   동시에 열람할 수 있다. 한쪽(원본이든 클론이든)에서 <c>AppendRow</c>/Insert-Post/Edit-Post/
-    ///   Delete 로 데이터를 변형하면 원본과 살아있는 모든 클론의 뷰가 즉시 재구성되어 반영된다
-    ///   (편집 전파). 반환값은 즉시 <c>Open</c> 상태로 반환된다. 클론을 더 이상 복제할 수는 없다
-    ///   (클론의 클론은 지원하지 않음 — <see cref="EDatabaseError"/>).
+    ///   Cursor cloning with a shared data core + independent views (equivalent to TClientDataSet <c>CloneCursor</c>). The
+    ///   returned instance shares the data core with this dataset (the original) by reference (<c>FSchema</c>/rows/row
+    ///   status/original snapshots/change journal/numbering counters), but sort (<c>IndexFieldNames</c>), filter
+    ///   (<c>Filtered</c>/<c>Filter</c>), Range and current cursor position are completely independent: the same row set
+    ///   can be viewed at once in different orders and subsets. Changing the data on either side (original or clone) with
+    ///   <c>AppendRow</c>/Insert-Post/Edit-Post/Delete immediately rebuilds and reflects the views of the original and all
+    ///   live clones (edit propagation). The return value is returned already <c>Open</c>. A clone cannot be cloned again
+    ///   (a clone of a clone is not supported: <see cref="EDatabaseError"/>).
     ///
-    ///   <b>주의</b>: 변경 저널의 Seq 발급 카운터(<c>FNextSeq</c>)와 ftAutoInc 채번 카운터는
-    ///   인스턴스별(per-instance) 필드로 공유 데이터 코어에 복제 시점 값만 대입되고 이후에는 서로
-    ///   맞물려 갱신되지 않는다 — 원본과 클론이 <b>동시에 편집</b>하면 두 카운터가 발산할 수 있다.
-    ///   델타(SavePoint/Undo)·autoinc 채번 정합이 필요한 시나리오는 항상 <b>단일 커서로만
-    ///   편집</b>하라(실제 카운터 공유 라우팅은 별도 백로그).
+    ///   Warning: the Seq issuing counter of the change journal (<c>FNextSeq</c>) and the ftAutoInc numbering
+    ///   counter are per-instance fields; only their values at clone time are assigned to the shared data core and they are
+    ///   not updated together afterwards: if the original and a clone edit at the same time, the two counters can
+    ///   diverge. In scenarios that need consistency of delta (SavePoint/Undo) and autoinc numbering, always edit with a
+    ///   single cursor only (routing to actually share the counters is a separate backlog item).
     /// </summary>
     /// <param name="AReset">
-    ///   True(기본값)면 클론은 정렬·필터·Range 가 모두 초기화된 전체 행 뷰로 시작한다. False 면
-    ///   호출 시점 원본의 <c>IndexFieldNames</c>/<c>Filtered</c>/<c>Filter</c>/<c>FilterOptions</c>/
-    ///   Range 경계를 값으로 복사해 동일한 뷰로 시작한다(이후에는 서로 독립적으로 바뀔 수 있다).
+    ///   If True (default), the clone starts with a view of all rows with sort, filter and Range reset. If False, it copies
+    ///   the original's <c>IndexFieldNames</c>/<c>Filtered</c>/<c>Filter</c>/<c>FilterOptions</c>/Range bounds at call
+    ///   time by value and starts with the same view (afterwards they can change independently).
     /// </param>
-    /// <returns>데이터 코어를 공유하는 새 커서(Open 상태). 사용이 끝나면 호출측이 <c>Free</c> 한다.</returns>
-    /// <exception cref="EDatabaseError">Self 가 이미 클론(원본이 아님)이면 발생.</exception>
+    /// <returns>A new cursor sharing the data core (Open). The caller <c>Free</c>s it when done.</returns>
+    /// <exception cref="EDatabaseError">Raised if Self is already a clone (not the original).</exception>
     function CloneCursor(AReset: Boolean = True): TCustomMemoryDataSet; overload;
     /// <summary>
-    ///   이 데이터셋을 ASource 의 데이터를 함께 보는 커서로 만든다(델파이의 CloneCursor). 갖고 있던 데이터는 버린다.
+    ///   Makes this dataset a cursor that shares ASource's data (Delphi's CloneCursor). The data it had is discarded.
     /// </summary>
-    /// <param name="AReset">True 면 인덱스·필터·범위·마스터 연결을 비운다.</param>
-    /// <param name="AKeepSettings">True 면 이 데이터셋의 설정을 그대로 둔다. 둘 다 False 면 ASource 의 설정을 따른다.</param>
+    /// <param name="AReset">If True, clears index, filter, range and master link.</param>
+    /// <param name="AKeepSettings">If True, this dataset's settings are left as is. If both are False, ASource's settings are followed.</param>
     /// <remarks>
-    ///   한쪽에서 고치면 다른 쪽에도 보인다. 데이터는 처음의 원본(<see cref="CloneSource"/>)이 갖는다: 원본을 해제하면
-    ///   커서는 닫히고 비므로, 원본을 더 오래 두거나 <see cref="Data"/> 로 복사한다.
+    ///   Modifications on one side are visible on the other. The data is held by the first original
+    ///   (<see cref="CloneSource"/>): freeing the original closes and empties the cursor, so keep the original longer or
+    ///   copy with <see cref="Data"/>.
     /// </remarks>
     procedure CloneCursor(ASource: TCustomMemoryDataSet; AReset: Boolean; AKeepSettings: Boolean = False); overload;
-    /// <summary>함께 보는 데이터의 원본. 제 데이터를 가졌으면 nil.</summary>
+    /// <summary>The original of the shared data. nil if it has its own data.</summary>
     property CloneSource: TCustomMemoryDataSet read FMaster;
-    /// <summary>같은 데이터를 보는 ADataSet 의 현재 행으로 간다. 여기서 보이지 않는 행이면 예외.</summary>
+    /// <summary>Goes to the current row of ADataSet, which sees the same data. Raises if the row is not visible here.</summary>
     procedure GotoCurrent(ADataSet: TCustomMemoryDataSet);
     /// <summary>
-    ///   데이터 전부 — 필드 구성과 행, 변경 기록까지. 다른 데이터셋의 Data 에 넣으면 복사본이 된다. 넣으면 갖고 있던
-    ///   행을 버리고 열린다. Null 을 넣으면 닫고 비운다. 이 데이터셋의 인덱스는 필드가 있으면 그대로다.
+    ///   All the data: field setup, rows and even the change log. Putting it into another dataset's Data makes a copy.
+    ///   Putting it in discards the rows it had and opens. Putting Null closes and empties. The indexes of this dataset stay
+    ///   if the fields exist.
     /// </summary>
     property Data: OleVariant read GetData write SetData;
     /// <summary>
-    ///   바뀐 행만. 없으면 Null. 다른 데이터셋의 Data 에 넣으면 UpdateStatus 로 무엇이 바뀌었는지, OldValue 로 원래 값을
-    ///   볼 수 있다 — 고친 행은 원래 행(usUnmodified)과 고친 행(usModified) 두 줄이고, 지운 행도 보인다.
+    ///   Changed rows only. Null if none. Putting it into another dataset's Data lets you see what changed with
+    ///   UpdateStatus and the original value with OldValue: a modified row is two lines, the original row (usUnmodified)
+    ///   and the modified row (usModified), and deleted rows are visible too.
     /// </summary>
     property Delta: OleVariant read GetDelta;
-    /// <summary>바뀐 행만 JSON 으로. 바뀐 것이 없으면 <c>changes</c> 가 빈 배열이다.</summary>
+    /// <summary>Changed rows only, as JSON. If nothing changed, <c>changes</c> is an empty array.</summary>
     /// <remarks>
-    ///   <c>{"schema":[…],"changes":[{"status":"modified","before":{…},"row":{…}}]}</c>. status 는 <c>inserted</c>(row 만),
-    ///   <c>modified</c>, <c>deleted</c>(before 만). <see cref="LoadFromJSONText"/> 와 LoadFromJSON 계열이 읽는다.
+    ///   <c>{"schema":[…],"changes":[{"status":"modified","before":{…},"row":{…}}]}</c>. status is <c>inserted</c> (row
+    ///   only), <c>modified</c>, or <c>deleted</c> (before only). <see cref="LoadFromJSONText"/> and the LoadFromJSON
+    ///   family read it.
     /// </remarks>
     function DeltaToJSON: string;
-    /// <summary>바뀐 행만 JSON 파일로 저장한다. <see cref="LoadFromJSON"/> 이 읽는다.</summary>
+    /// <summary>Saves only the changed rows to a JSON file. <see cref="LoadFromJSON"/> reads it.</summary>
     procedure SaveDeltaToJSON(const AFileName: string);
-    /// <summary>바뀐 행만 이진 파일로 저장한다. <c>LoadFromFile</c> 이 읽는다.</summary>
+    /// <summary>Saves only the changed rows to a binary file. <c>LoadFromFile</c> reads it.</summary>
     procedure SaveDeltaToFile(const AFileName: string);
-    /// <summary>JSON 글을 읽는다 — SaveToJSONStream 이나 <see cref="DeltaToJSON"/> 이 만든 것. 열지는 않는다.</summary>
+    /// <summary>Reads JSON text: what SaveToJSONStream or <see cref="DeltaToJSON"/> made. Does not open.</summary>
     procedure LoadFromJSONText(const AText: string);
-    /// <summary>다른 데이터셋의 Data 를 지금 행 뒤에 붙인다. 필드는 이름으로 맞춘다. 변경으로 기록하지 않는다.</summary>
-    /// <param name="AHitEOF">받기만 한다 — 나누어 받는 데이터가 끝났는지를 델파이가 적던 것.</param>
+    /// <summary>Appends another dataset's Data after the current rows. Fields are matched by name. Not recorded as a change.</summary>
+    /// <param name="AHitEOF">Only accepted: Delphi used it to note whether data received in parts had ended.</param>
     procedure AppendData(const AData: OleVariant; AHitEOF: Boolean = True);
 
     /// <summary>
-    ///   현재 표시 행(<c>FVisible</c> 기준 — 필터/정렬/Range 반영, XML/JSON 스냅샷과 동일 계약) 개수.
-    ///   <c>Active</c> 여부와 무관하게 항상 안전하게 호출할 수 있다(<see cref="TSCVirtualQuery"/> 등
-    ///   vtab 브리지가 소스 데이터셋의 행 수를 조회하는 저수준 접근자).
+    ///   Number of currently displayed rows (per <c>FVisible</c>: reflects filter/sort/Range, same contract as the XML/JSON
+    ///   snapshots). Can always be called safely whether <c>Active</c> or not (low-level accessor that vtab bridges such as
+    ///   <see cref="TSCVirtualQuery"/> use to query the source dataset's row count).
     /// </summary>
-    /// <returns>표시 행 개수.</returns>
+    /// <returns>Number of displayed rows.</returns>
     function VisibleRowCount: Integer;
 
     /// <summary>
-    ///   표시 행 인덱스(<paramref name="AVisibleIndex"/>, 0-based — <see cref="VisibleRowCount"/>
-    ///   기준, 필터/정렬/Range 반영)와 스키마 필드 인덱스(<paramref name="AFieldIndex"/>, 0-based —
-    ///   <see cref="SchemaDefs"/> 기준)로 원시 셀 값을 직접 조회한다. XML/JSON 스냅샷과 동일하게
-    ///   "표시 행 기준" 계약이며, <c>Active</c>/현재 커서 위치와 무관하다(<see cref="TSCVirtualQuery"/>
-    ///   등 vtab 브리지가 소스 데이터셋의 셀을 타입 있는 값으로 공급할 때 쓰는 저수준 접근자다).
+    ///   Looks up a raw cell value directly by displayed row index (<paramref name="AVisibleIndex"/>, 0-based, per
+    ///   <see cref="VisibleRowCount"/>, reflecting filter/sort/Range) and schema field index
+    ///   (<paramref name="AFieldIndex"/>, 0-based, per <see cref="SchemaDefs"/>). Like the XML/JSON snapshots it is a
+    ///   "per displayed row" contract and is unrelated to <c>Active</c>/the current cursor position (low-level accessor
+    ///   that vtab bridges such as <see cref="TSCVirtualQuery"/> use to supply source dataset cells as typed values).
     /// </summary>
-    /// <param name="AVisibleIndex">표시 행 인덱스(0-based).</param>
-    /// <param name="AFieldIndex">스키마 필드 인덱스(0-based).</param>
-    /// <returns>셀 값(Null 가능).</returns>
-    /// <exception cref="EDatabaseError">인덱스가 범위를 벗어나면 발생.</exception>
+    /// <param name="AVisibleIndex">Displayed row index (0-based).</param>
+    /// <param name="AFieldIndex">Schema field index (0-based).</param>
+    /// <returns>Cell value (may be Null).</returns>
+    /// <exception cref="EDatabaseError">Raised if an index is out of range.</exception>
     function VisibleCellValue(AVisibleIndex, AFieldIndex: Integer): Variant;
   end;
 
   /// <summary>
-  ///   <see cref="TCustomMemoryDataSet.CloneCursor"/> 가 <c>Self.ClassType</c> 기반으로 클론 인스턴스를
-  ///   다형적으로 생성하기 위한 클래스 참조 타입.
+  ///   Class reference type by which <see cref="TCustomMemoryDataSet.CloneCursor"/> polymorphically creates the clone
+  ///   instance based on <c>Self.ClassType</c>.
   /// </summary>
   TCustomDataSetClass = class of TCustomMemoryDataSet;
 
   /// <summary>
-  ///   <see cref="TMemoryDataSet.Schema"/> 컬렉션의 항목 1개 — 디자인타임(.dfm) 필드 정의 1건(kbmMemTable
-  ///   FieldDefs 관례). <c>Name</c> 이 아니라 <c>FieldName</c> 으로 명명한 이유는 <c>TCollectionItem</c>
-  ///   과의 혼동을 피하기 위함이며, Object Inspector 표시는 <see cref="GetDisplayName"/> 오버라이드가
-  ///   대신한다. 이 항목 자체는 값을 들고 있을 뿐 즉시 실체화하지 않는다 — 실체화는 오직
-  ///   <see cref="TMemoryDataSet.CreateTable"/>(런타임)/<see cref="TMemoryDataSet.Loaded"/>(스트리밍 후 자동)
-  ///   경로에서만 <see cref="TCustomMemoryDataSet.SetSchema"/> 를 통해 일어난다.
+  ///   One item of the <see cref="TMemoryDataSet.Schema"/> collection: one design-time (.dfm) field definition
+  ///   (kbmMemTable FieldDefs convention). It is named <c>FieldName</c> rather than <c>Name</c> to avoid confusion with
+  ///   <c>TCollectionItem</c>, and the Object Inspector display is handled by the <see cref="GetDisplayName"/> override.
+  ///   The item itself only holds values and does not materialize at once: materialization happens only on the
+  ///   <see cref="TMemoryDataSet.CreateTable"/> (run time)/<see cref="TMemoryDataSet.Loaded"/> (automatic after
+  ///   streaming) paths, via <see cref="TCustomMemoryDataSet.SetSchema"/>.
   /// </summary>
   TSchemaItem = class(TCollectionItem)
   strict private
@@ -2195,20 +2219,20 @@ type
     constructor Create(ACollection: TCollection); override;
     procedure Assign(ASource: TPersistent); override;
   published
-    /// <summary>필드 이름. <c>TCollectionItem.DisplayName</c> 과의 충돌을 피해 <c>FieldName</c> 으로 명명한다.</summary>
+    /// <summary>Field name. Named <c>FieldName</c> to avoid a clash with <c>TCollectionItem.DisplayName</c>.</summary>
     property FieldName: string read FFieldName write FFieldName;
-    /// <summary>필드 데이터 타입(기본 <c>ftWideString</c>).</summary>
+    /// <summary>Field data type (default <c>ftWideString</c>).</summary>
     property DataType: TFieldType read FDataType write FDataType default ftWideString;
-    /// <summary>필드가 무엇인지에 대한 설명 — <c>FieldDefs</c> 의 <c>Description</c> 으로 간다.</summary>
+    /// <summary>Description of what the field is: goes to the <c>Description</c> of <c>FieldDefs</c>.</summary>
     property Description: string read FDescription write FDescription;
-    /// <summary>문자열류 필드의 길이(기본 0 — 타입에 따라 무시될 수 있음).</summary>
+    /// <summary>Length of string-like fields (default 0: may be ignored depending on type).</summary>
     property Size: Integer read FSize write FSize default 0;
-    /// <summary>키 필드 — 「영속 필드 만들기」가 ProviderFlags 에 pfInKey 를 켠다(저장 때 행을 가리킨다).</summary>
+    /// <summary>Key field: 'Create persistent fields' turns on pfInKey in ProviderFlags (identifies the row when saving).</summary>
     property Key: Boolean read FKey write FKey default False;
   end;
 
   /// <summary>
-  ///   <see cref="TSchemaItem"/> 컬렉션 — <see cref="TMemoryDataSet.Schema"/> 프로퍼티 타입(.dfm 영속).
+  ///   Collection of <see cref="TSchemaItem"/>: type of the <see cref="TMemoryDataSet.Schema"/> property (.dfm persistent).
   /// </summary>
   TSchemaCollection = class(TOwnedCollection)
   strict private
@@ -2217,50 +2241,51 @@ type
   public
     constructor Create(AOwner: TPersistent);
 
-    /// <summary>빈 필드 정의를 추가합니다.</summary>
-    /// <returns>추가된 항목.</returns>
+    /// <summary>Adds an empty field definition.</summary>
+    /// <returns>The added item.</returns>
     function Add: TSchemaItem;
-    /// <summary>필드 1개를 추가하는 편의 메서드(<see cref="Add"/> + 3개 프로퍼티 설정 단축).</summary>
+    /// <summary>Convenience method adding one field (shorthand for <see cref="Add"/> + setting 3 properties).</summary>
     function AddDef(const AName: string; ADataType: TFieldType; ASize: Integer = 0): TSchemaItem;
 
-    /// <summary>인덱스로 필드 정의에 접근합니다.</summary>
+    /// <summary>Accesses a field definition by index.</summary>
     property Items[AIndex: Integer]: TSchemaItem read GetItem write SetItem; default;
   end;
 
   /// <summary>
-  ///   메모리 기반 DataSet — TCustomMemoryDataSet 그대로 (팔레트 노출용 이름).
+  ///   Memory-based DataSet: TCustomMemoryDataSet as is (the name for the palette).
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
   TMemoryDataSet = class(TCustomMemoryDataSet)
   strict private
     FSchemaCollection: TSchemaCollection;
     /// <summary>
-    ///   디자인타임에 넣은 데이터 — 첫 줄은 필드 이름(JSON 배열), 그 뒤 한 행이 한 줄(값 JSON 배열). 비면 없음.
-    ///   주의: 글 그대로 DFM 에 — git diff 가 행 단위로 보이게(압축·이진 금지).
+    ///   Data put in at design time: the first line is the field names (JSON array), then one line per row (JSON array of
+    ///   values). None if empty.
+    ///   Warning: kept in the DFM as text, so that git diff shows it row by row (no compression or binary).
     /// </summary>
     FDesignRows: TStringList;
-    // TWriter/TReader 는 프로퍼티에 Setter(SetProc)가 있어야 tkClass 프로퍼티를 .dfm 에 기록한다
-    // (읽기 전용 프로퍼티는 통째로 스킵 — System.Classes.TWriter.WriteProperty 의 GetProc/SetProc
-    //   게이트 참조). Assign 은 TCollection.Assign(클리어 후 항목별 재생성)에 위임한다.
+    // TWriter/TReader write a tkClass property into the form file only if the property has a setter (SetProc)
+    // (a read-only property is skipped as a whole: see the GetProc/SetProc gate of
+    //   System.Classes.TWriter.WriteProperty). Assign delegates to TCollection.Assign (clear, then recreate per item).
     procedure SetSchemaCollection(const AValue: TSchemaCollection);
     function  SchemaOfDefs: TArray<TMemoryFieldDef>;
   protected
-    // .dfm 스트리밍 완료 직후(TComponent 표준 훅) — Active 를 실제로 여는 inherited(TDataSet.Loaded)
-    //   보다 반드시 먼저 실행되어야 한다(Active=True 가 저장돼 있으면 TDataSet.Loaded 내부에서
-    //   FStreamedActive 로 지연해 둔 Open 을 이 시점 직후에 수행하므로, 그 전에 스키마가 실체화돼
-    //   있어야 InternalOpen 이 빈 스키마로 여는 사고를 막는다). 디자인타임(csDesigning)에는 자동
-    //   실체화하지 않는다(Object Inspector 에서 Schema 편집만 가능, 프리뷰 없음).
+    // Right after the form file streaming completes (standard TComponent hook): must run before the inherited (TDataSet.Loaded)
+    //   that actually opens Active (if Active=True was saved, TDataSet.Loaded performs the Open deferred in
+    //   FStreamedActive right after this point, so the schema must be materialized before it to prevent InternalOpen
+    //   from opening with an empty schema). At design time (csDesigning) it is not materialized automatically
+    //   (only editing Schema in the Object Inspector is possible, no preview).
     procedure Loaded; override;
     /// <summary>
-    ///   주의: DFM 간결 저장 — Schema 는 「SchemaJson」(필드 하나가 한 줄), 디자인타임 데이터는 「DesignRows」(한 행이 한 줄).
-    ///   컬렉션 블록을 그대로 쓰면 DFM 이 커지고, 압축하면 git diff 가 안 된다(System.CompactStore 참고).
-    ///   Schema 컬렉션 블록으로 저장된 DFM 도 그대로 읽힌다(published).
+    ///   Warning: compact DFM saving: Schema as 'SchemaJson' (one field per line), design-time data as 'DesignRows' (one
+    ///   row per line). Using the collection block as is makes the DFM large, and compressing it breaks git diff (see
+    ///   System.CompactStore). A DFM saved with a Schema collection block is still read as is (published).
     /// </summary>
     procedure DefineProperties(Filer: TFiler); override;
     /// <summary>
-    ///   테이블이 아직 없으면(디자인타임 — Schema 를 실체화하지 않는다) Schema 컬렉션으로 FieldDefs 를 만든다.
-    ///   주의: 그래야 IDE Fields Editor 의 「Add all fields」, 필드 고르기, 「필드에서 열 만들기」가 디자인타임에 동작한다.
-    ///   데이터는 펼치지 않는다(정의만).
+    ///   If there is no table yet (design time: Schema is not materialized), builds FieldDefs from the Schema collection.
+    ///   Warning: this is what lets the IDE Fields Editor's 'Add all fields', field picking and 'Create columns from
+    ///   fields' work at design time. Data is not expanded (definitions only).
     /// </summary>
     procedure InternalInitFieldDefs; override;
     procedure InternalOpen; override;
@@ -2269,73 +2294,74 @@ type
     destructor Destroy; override;
 
     /// <summary>
-    ///   열려 있는 ASource 의 모든 행을 디자인타임 데이터로 담는다(DFM 「DesignRows」 — 한 행이 한 줄). 실행할 때
-    ///   Loaded 에서 채워진다. 주의: 디자인타임에는 펼치지 않는다(프리뷰 없음).
-    ///   값: null·숫자·true/false·글자 그대로, 날짜·시각은 ISO 8601, 이진은 base64, 통화·BCD 는 글자(정밀도).
+    ///   Takes all rows of the open ASource as design-time data (DFM 'DesignRows', one row per line). Filled at Loaded at
+    ///   run time. Warning: not expanded at design time (no preview).
+    ///   Values: null, numbers, true/false and text as is, date and time in ISO 8601, binary in base64, currency and BCD
+    ///   as text (precision).
     /// </summary>
     procedure CaptureDesignData(ASource: TDataSet);
-    /// <summary>담아 둔 행을 ATarget(열려 있는 데이터셋)에 덧붙인다 — 필드는 이름으로 맞춘다. 없는 필드는 건너뛴다.</summary>
+    /// <summary>Appends the stored rows to ATarget (an open dataset): fields are matched by name. Missing fields are skipped.</summary>
     procedure FillFromDesignData(ATarget: TDataSet);
-    /// <summary>디자인타임 데이터를 지운다.</summary>
+    /// <summary>Deletes the design-time data.</summary>
     procedure ClearDesignData;
-    /// <summary>디자인타임 데이터가 있는가.</summary>
+    /// <summary>Whether there is design-time data.</summary>
     function  HasDesignData: Boolean;
-    /// <summary>디자인타임 데이터 줄(첫 줄은 필드 이름). 읽기만 — published 가 아니고, DFM 에는 DefineProperties 로 실린다.</summary>
+    /// <summary>Design-time data lines (the first is the field names). Read only: not published, stored in the DFM via DefineProperties.</summary>
     property DesignRows: TStringList read FDesignRows;
 
     /// <summary>
-    ///   컬럼 1개를 추가한다. 기존 행에는 Null 값으로 백필된다. Active 상태에서 호출하면 내부적으로
-    ///   Close 후 스키마를 변경하고 다시 Open 한다 — 행 데이터는 Close 로도 사라지지 않고 보존되지만,
-    ///   커서 위치(RecNo)는 Open 이 BOF 로 초기화하므로 호출 후 첫 행부터 다시 탐색해야 한다.
+    ///   Adds one column. Existing rows are backfilled with Null. Called while Active, it internally Closes, changes the
+    ///   schema and Opens again: row data is preserved across Close, but Open resets the cursor position (RecNo) to BOF, so
+    ///   after the call you must navigate again from the first row.
     /// </summary>
-    /// <param name="AName">추가할 필드 이름. 이미 존재하면 예외.</param>
-    /// <param name="ADataType">필드 타입(SchemaTypeClass 가 지원하는 타입만 허용).</param>
-    /// <param name="ASize">문자열류 필드의 길이(기본 0 — 타입에 따라 무시될 수 있음).</param>
+    /// <param name="AName">Name of the field to add. Raises if it already exists.</param>
+    /// <param name="ADataType">Field type (only types SchemaTypeClass supports).</param>
+    /// <param name="ASize">Length of string-like fields (default 0: may be ignored depending on type).</param>
     /// <exception cref="EDatabaseError">
-    ///   편집 중(dsEdit/dsInsert)이거나, 미적용 변경(UpdatesPending)이 있거나, 동명 필드가 이미
-    ///   있거나, 지원하지 않는 타입이면 발생.
+    ///   Raised while editing (dsEdit/dsInsert), with unapplied changes (UpdatesPending), if a field of the same name
+    ///   exists, or for an unsupported type.
     /// </exception>
     procedure AddField(const AName: string; ADataType: TFieldType; ASize: Integer = 0);
 
     /// <summary>
-    ///   <see cref="Schema"/> 컬렉션(디자인타임 정의)을 <see cref="TMemoryFieldDef"/> 배열로 변환해
-    ///   <see cref="TCustomMemoryDataSet.SetSchema"/> 를 호출한다 — 검증·<c>Store</c> 재구성은 <c>SetSchema</c>
-    ///   가 그대로 담당하므로(단일 원천), 여기서는 컬렉션→배열 변환과 빈 컬렉션 가드만 수행한다.
-    ///   런타임 코드에서 <c>SetSchema</c>/<c>AddField</c> 를 직접 호출하는 기존 경로와 완전히
-    ///   양립한다(이 메서드는 <c>Schema</c> 컬렉션을 실체화하는 또 하나의 진입점일 뿐이다). 이미 스키마가
-    ///   있는 상태(<c>Active</c> 여부와 무관)에서 다시 호출하면 <c>SetSchema</c> 계약대로 스키마를
-    ///   교체한다(호출 시점에 <c>Active</c> 면 <c>SetSchema</c> 가 먼저 Close 한다).
+    ///   Converts the <see cref="Schema"/> collection (design-time definition) to a <see cref="TMemoryFieldDef"/> array
+    ///   and calls <see cref="TCustomMemoryDataSet.SetSchema"/>: validation and <c>Store</c> rebuild stay with
+    ///   <c>SetSchema</c> (single source), so here only the collection→array conversion and the empty collection guard are
+    ///   done. Fully compatible with the existing path of calling <c>SetSchema</c>/<c>AddField</c> directly from run-time
+    ///   code (this method is just another entry point that materializes the <c>Schema</c> collection). Calling it again
+    ///   with a schema already present (<c>Active</c> or not) replaces the schema per the <c>SetSchema</c> contract (if
+    ///   <c>Active</c> at call time, <c>SetSchema</c> Closes first).
     /// </summary>
-    /// <exception cref="EDatabaseError"><see cref="Schema"/> 컬렉션이 비어 있으면 발생.</exception>
+    /// <exception cref="EDatabaseError">Raised if the <see cref="Schema"/> collection is empty.</exception>
     procedure CreateTable;
     /// <summary>
-    ///   빈 데이터셋을 만들어 연다(델파이의 이름). 필드는 FieldDefs, 없으면 폼에 둔 필드(TField), 없으면 Schema 로 정한다.
+    ///   Creates and opens an empty dataset (Delphi's name). Fields are decided by FieldDefs, else the fields placed on the
+    ///   form (TField), else Schema.
     /// </summary>
     procedure CreateDataSet;
-    /// <summary>모든 행을 비운다(델파이의 이름). EmptyTable 과 같다.</summary>
+    /// <summary>Empties all rows (Delphi's name). Same as EmptyTable.</summary>
     procedure EmptyDataSet;
-    /// <summary>모든 행을 비운다 — 필터·범위·마스터 연결로 가려진 행도. 열린 채로 남고 필드·인덱스·정렬·필터는 그대로다.</summary>
-    /// <remarks>변경 기록도 비운다: 지운 행이 변경으로 남지 않고 되돌릴 수 없다. 되돌리거나 지운 것으로 기록하려면
-    ///   행마다 <c>Delete</c> 한다. 자동 증가 번호는 이어진다.</remarks>
+    /// <summary>Empties all rows, including those hidden by filter, range or master link. Stays open; fields, indexes, sort and filter are unchanged.</summary>
+    /// <remarks>The change log is emptied too: deleted rows are not left as changes and cannot be reverted. To revert, or to
+    ///   record them as deleted, <c>Delete</c> row by row. Auto-increment numbers continue.</remarks>
     procedure EmptyTable;
-    /// <summary>테이블을 닫고 없앤다 — 행과 필드 구성. 고치던 행은 버린다.</summary>
-    /// <remarks>주의: 정의는 남는다 — <see cref="Schema"/> 와 인덱스 정의로, 다시 열거나 <see cref="CreateTable"/> 을
-    ///   부르면 빈 테이블이 생긴다. 다른 필드로 만들려면 먼저 <c>Schema.Clear</c>. 자동 증가 번호는 처음부터 다시
-    ///   센다.</remarks>
+    /// <summary>Closes and removes the table: rows and field setup. The row being edited is discarded.</summary>
+    /// <remarks>Warning: the definitions remain: with <see cref="Schema"/> and index definitions, reopening or calling
+    ///   <see cref="CreateTable"/> makes an empty table. To make it with other fields, do <c>Schema.Clear</c> first.
+    ///   Auto-increment numbers are counted from the start again.</remarks>
     procedure DeleteTable;
 
     /// <summary>
-    ///   컬럼 1개를 삭제한다. 삭제된 컬럼을 참조하던 정렬(IndexFieldNames)은 리셋된다. Active
-    ///   상태에서 호출하면 내부적으로 Close 후 스키마를 변경하고 다시 Open 한다 — 행 데이터는
-    ///   보존되지만, 커서 위치(RecNo)는 Open 이 BOF 로 초기화하므로 호출 후 첫 행부터 다시
-    ///   탐색해야 한다.
+    ///   Deletes one column. A sort (IndexFieldNames) referring to the deleted column is reset. Called while Active, it
+    ///   internally Closes, changes the schema and Opens again: row data is preserved, but Open resets the cursor position
+    ///   (RecNo) to BOF, so after the call you must navigate again from the first row.
     /// </summary>
-    /// <param name="AName">삭제할 필드 이름.</param>
-    /// <exception cref="EDatabaseError">편집 중이거나, 미적용 변경이 있거나, 필드가 없으면 발생.</exception>
+    /// <param name="AName">Name of the field to delete.</param>
+    /// <exception cref="EDatabaseError">Raised while editing, with unapplied changes, or if the field does not exist.</exception>
     procedure DeleteField(const AName: string);
 
     /// <summary>
-    ///   바뀐 행을 <see cref="TCustomMemoryDataSet.UpdateDataSet"/> 의 테이블에 저장한다. 규칙은 <c>TMemTable.ApplyUpdates</c> 와 같다.
+    ///   Saves changed rows to the table of <see cref="TCustomMemoryDataSet.UpdateDataSet"/>. The rules are the same as <c>TMemTable.ApplyUpdates</c>.
     /// </summary>
     function ApplyUpdates: Integer; overload;
     function ApplyUpdates(AMaxErrors: Integer): Integer; overload;
@@ -2343,22 +2369,24 @@ type
     property AutoIncStart;
     property AutoIncStep;
   published
-    /// <summary>필드 표시 이름(한글) — <c>필드이름=한글 이름</c>. 열 때 DisplayLabel 로 옮긴다.</summary>
+    /// <summary>Field display names (in Korean) — <c>field name=Korean name</c>. Moved to DisplayLabel on
+/// open.</summary>
     property FieldLabels;
-    /// <summary>레코드가 지켜야 할 조건. Post 할 때 본다.</summary>
+    /// <summary>Conditions a record must satisfy. Checked at Post.</summary>
     property Constraints;
-    // TDataSet.Active 는 기본이 public(비published) 이라 그대로는 .dfm 에 저장되지 않는다
-    //   (TQuery 가 이미 같은 이유로 재선언한 전례와 동일 — SCDb.Components.pas 참조). Schema
-    //   컬렉션(.dfm 영속)과 Active=True 조합의 자동 오픈(Loaded)이 이 published 재선언에 의존한다.
+    // TDataSet.Active is public (not published) by default, so it is not saved in the form file as is
+    //   (same precedent as TQuery redeclaring it for the same reason: see SCDb.Components.pas). The automatic open
+    //   (Loaded) with the combination of the Schema collection (.dfm persistent) and Active=True relies on this published
+    //   redeclaration.
     property Active default False;
     property Aggregates;
     property AggregatesActive;
 
     /// <summary>
-    ///   디자인타임(.dfm) 스키마 정의 컬렉션(kbmMemTable <c>FieldDefs</c> 관례) — Object Inspector 의
-    ///   컬렉션 에디터로 필드를 구성하면 .dfm 에 영속된다. 이 컬렉션 자체를 편집해도 이미 열려 있는
-    ///   데이터셋에는 즉시 반영되지 않는다 — 실체화는 <see cref="CreateTable"/>(명시 호출) 또는
-    ///   <see cref="Loaded"/>(스트리밍 직후, 비어 있는 스키마에 한해 자동)에서만 일어난다.
+    ///   Design-time (.dfm) schema definition collection (kbmMemTable <c>FieldDefs</c> convention): configuring fields
+    ///   in the Object Inspector's collection editor persists them in the form file. Editing the collection does not take
+    ///   effect at once on an already open dataset: materialization happens only at <see cref="CreateTable"/> (explicit
+    ///   call) or <see cref="Loaded"/> (right after streaming, automatically only for an empty schema).
     /// </summary>
     property Schema: TSchemaCollection read FSchemaCollection write SetSchemaCollection stored False;
     property StringStorage default ssUnicode;
@@ -2367,40 +2395,41 @@ type
     property UpdateMode default upWhereChanged;
   end;
 
-/// <summary>표시 이름 목록(<c>필드이름=한글 이름</c>)을 데이터셋의 필드 DisplayLabel 로 옮긴다. 어떤 TDataSet 에도 쓸 수 있다.</summary>
-/// <remarks>목록에 없는 필드·빈 값은 건드리지 않는다. 필드 이름은 대소문자를 가리지 않는다.</remarks>
-/// <param name="ADataSet">대상 데이터셋.</param>
-/// <param name="ALabels">표시 이름 목록.</param>
+/// <summary>Moves the display name list (<c>field name=Korean name</c>) to the dataset's field DisplayLabel. Usable on any TDataSet.</summary>
+/// <remarks>Fields not in the list and empty values are not touched. Field names are not case sensitive.</remarks>
+/// <param name="ADataSet">Target dataset.</param>
+/// <param name="ALabels">Display name list.</param>
 procedure ApplyFieldLabels(ADataSet: TDataSet; ALabels: TStrings);
 
-/// <summary>새 행의 빈 필드에 <c>TField.DefaultExpression</c> 의 값을 넣는다.</summary>
+/// <summary>Puts the value of <c>TField.DefaultExpression</c> into the empty fields of a new row.</summary>
 /// <remarks>
-///   <c>TQuery</c>·<c>TTable</c>·<c>TMemTable</c>·<c>TRestDataSet</c> 등은 새 행을 만들 때 <c>OnNewRecord</c> 앞에서 스스로 부른다.
-///   <c>TDataSet</c> 을 직접 물려받은 데이터셋은 <c>DoOnNewRecord</c> 에서 부른다. 처음 값이므로 <c>OnValidate</c> 와
-///   <c>OnChange</c> 는 부르지 않는다. 계산 필드와 룩업 필드는 지나간다.
-///   식은 숫자, <c>'글자'</c>, <c>TRUE</c>, <c>FALSE</c>, <c>NULL</c>, <c>NOW</c>, <c>CURRENT_DATE</c>, <c>NEWGUID()</c> 와 필터의 함수와
-///   사칙 계산이다. 다른 필드는 쓸 수 없다.
+///   <c>TQuery</c>, <c>TTable</c>, <c>TMemTable</c>, <c>TRestDataSet</c> etc. call it themselves before <c>OnNewRecord</c>
+///   when creating a new row. A dataset that inherits directly from <c>TDataSet</c> calls it in <c>DoOnNewRecord</c>.
+///   Being an initial value, <c>OnValidate</c> and <c>OnChange</c> are not called. Calculated and lookup fields are passed over.
+///   The expression is numbers, <c>'text'</c>, <c>TRUE</c>, <c>FALSE</c>, <c>NULL</c>, <c>NOW</c>, <c>CURRENT_DATE</c>,
+///   <c>NEWGUID()</c>, the filter functions and arithmetic. Other fields cannot be used.
 /// </remarks>
-/// <exception cref="EDatabaseError">식이 틀렸거나 값이 필드에 맞지 않을 때. 필드 이름이 들어 있다.</exception>
+/// <exception cref="EDatabaseError">When the expression is wrong or the value does not fit the field. It includes the field name.</exception>
 procedure AssignDefaultExpressions(ADataSet: TDataSet);
 
-/// <summary>필드의 값이 <c>CustomConstraint</c> 에 맞는지 본다. 맞지 않으면 예외. 조건이 없으면 아무 일도 하지 않는다.</summary>
+/// <summary>Checks that the field value satisfies <c>CustomConstraint</c>. Raises if not. Does nothing if there is no condition.</summary>
 /// <remarks>
-///   <c>TQuery</c>·<c>TTable</c>·<c>TMemTable</c>·<c>TRestDataSet</c> 등은 편집 중인 필드에 값을 넣을 때와 <c>Post</c> 할 때 스스로 부른다.
-///   식은 필터의 조건과 같다(<c>x &gt; 0 AND x &lt; 100</c>). 필드가 아닌 이름은 이 필드의 값이고, 다른 필드의 이름도 쓸 수 있다.
-///   SQL 의 CHECK 처럼, 비교하는 값이 NULL 이라 알 수 없으면 맞는 것으로 본다. 비우지 못하게 하려면 <c>Required</c> 를 쓴다.
+///   <c>TQuery</c>, <c>TTable</c>, <c>TMemTable</c>, <c>TRestDataSet</c> etc. call it themselves when a value is put into
+///   the field being edited and at <c>Post</c>. The expression is like a filter condition (<c>x &gt; 0 AND x &lt; 100</c>).
+///   A name that is not a field is this field's value, and names of other fields can also be used.
+///   Like SQL CHECK, if a compared value is NULL so it cannot be known, it counts as satisfied. To forbid emptying, use <c>Required</c>.
 /// </remarks>
-/// <exception cref="EDatabaseError">맞지 않으면 <c>ConstraintErrorMessage</c> 로, 식을 읽지 못하면 필드 이름과 식이 든 글로.</exception>
+/// <exception cref="EDatabaseError">With <c>ConstraintErrorMessage</c> if not satisfied, or with a text containing the field name and expression if the expression cannot be read.</exception>
 procedure CheckFieldConstraint(AField: TField);
 
-/// <summary>모든 필드의 <c>CustomConstraint</c> 와 데이터셋의 <c>Constraints</c> 에 지금 레코드가 맞는지 본다.</summary>
+/// <summary>Checks that the current record satisfies the <c>CustomConstraint</c> of all fields and the dataset's <c>Constraints</c>.</summary>
 /// <remarks>
-///   <c>Constraints</c> 의 식에는 필드 이름만 쓸 수 있다. <c>ImportedConstraint</c> 는 서버의 SQL 이라 보지 않는다.
+///   Only field names can be used in <c>Constraints</c> expressions. <c>ImportedConstraint</c> is server SQL and is not checked.
 /// </remarks>
-/// <exception cref="EDatabaseError">맞지 않거나 식을 읽지 못할 때.</exception>
+/// <exception cref="EDatabaseError">When not satisfied or the expression cannot be read.</exception>
 procedure CheckRowConstraints(ADataSet: TDataSet);
 
-/// <summary>AWork 가 필드에 넣는 값에 <c>OnValidate</c> 를 부르지 않고 조건(<c>CustomConstraint</c>, <c>Constraints</c>)도 보지 않는다. 사용자의 입력이 아니라 저장된 행을 불러올 때 쓴다.</summary>
+/// <summary>Neither calls <c>OnValidate</c> nor checks conditions (<c>CustomConstraint</c>, <c>Constraints</c>) for values AWork puts into fields. Used when loading saved rows rather than user input.</summary>
 procedure FillWithoutValidation(ADataSet: TDataSet; const AWork: TProc);
 
 implementation

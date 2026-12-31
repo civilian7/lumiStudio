@@ -1,12 +1,12 @@
 ﻿/// <summary>
-///   슬라이더 장식(제목·현재값·스핀 버튼·눈금) 공용 레이아웃·렌더러.
-///   <c>TSlider</c> 와 <c>TRangeSlider</c> 가 <b>같은 코드</b>를 거쳐 같은 어휘를 쓴다.
+///   Common layout and renderer for slider decorations (title, current value, spin buttons, ticks).
+///   <c>TSlider</c> and <c>TRangeSlider</c> go through the same code and use the same vocabulary.
 /// </summary>
 /// <remarks>
-///   주의: 두 컨트롤이 각자 구현하면 프로퍼티 이름과 여백이 갈라진다 — 실제로 눈금은
-///   <c>TRangeSlider</c> 에만 있었고 <c>TSlider</c> 에는 없었다. 레이아웃 계산을 한 곳에
-///   모아 두면 렌더와 히트테스트가 같은 사각형을 보게 되는 이점도 같이 따라온다
-///   (<see cref="TGroupTitleRenderer"/> 와 같은 판단).
+///   Warning: if the two controls implemented it separately, property names and margins would diverge: in fact ticks
+///   existed only in <c>TRangeSlider</c>, not in <c>TSlider</c>. Gathering layout computation in one place also
+///   gives the benefit that rendering and hit testing see the same rectangles
+///   (the same judgment as <see cref="TGroupTitleRenderer"/>).
 /// </remarks>
 unit Vcl.SliderDecor;
 
@@ -23,19 +23,19 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>제목을 어디에 둘지.</summary>
+  /// <summary>Where to put the title.</summary>
   TSliderCaptionPos = (
-    /// 제목 없음.
+    /// No title.
     scpNone,
-    /// 트랙 위쪽 줄.
+    /// Line above the track.
     scpTop,
-    /// 트랙 왼쪽.
+    /// Left of the track.
     scpLeft
   );
 
   /// <summary>
-  ///   슬라이더 배치 방향. <c>TSlider</c>·<c>TRangeSlider</c> 가 공유하는 어휘다
-  ///   (두 컨트롤이 같은 이름으로 같은 타입을 쓰게 하려면 공용 유닛에 하나만 있어야 한다).
+  ///   Slider orientation. A vocabulary shared by <c>TSlider</c> and <c>TRangeSlider</c>
+  ///   (for both controls to use the same type under the same name there must be only one, in a common unit).
   /// </summary>
   TSliderOrientation = (
     sldHorizontal,
@@ -43,225 +43,230 @@ type
   );
 
   /// <summary>
-  ///   트랙 양 끝(가로면 좌/우, 세로면 상/하)에 표시할 라벨 종류.
+  ///   Kind of labels at both ends of the track (left/right if horizontal, top/bottom if vertical).
   /// </summary>
   TSliderLabelMode = (
-    /// 라벨 없음(기본) — 기존 화면과 동일하다.
+    /// No label (default): same as existing screens.
     slmNone,
-    /// 양 끝에 최소·최대값을 고정 표시한다(가로: 왼쪽=최소·오른쪽=최대, 세로: 위=최대·아래=최소).
+    /// Shows minimum and maximum fixed at the two ends (horizontal: left = min, right = max; vertical: top = max, bottom =
+/// min).
     slmMinMax,
-    /// 트랙 끝(가로 오른쪽·세로 아래)에 현재 선택된 값을 표시한다.
+    /// Shows the currently selected value at the track end (right if horizontal, bottom if vertical).
     slmValue
   );
 
-  /// <summary>현재값을 어디에 보일지.</summary>
+  /// <summary>Where to show the current value.</summary>
   /// <remarks>
-  ///   주의: <b>고정 칸은 눈이 건너뛰어야 한다.</b> 트랙 끝에 값을 두면 썸을 보다가 라벨로
-  ///   시선을 옮겨야 하고, 슬라이더가 여럿이면 어느 값이 어느 것인지 한 번 더 짚어야 한다.
-  ///   <c>svpThumb</c> 는 값을 <b>썸 아래에 붙여</b> 함께 움직이므로 그 이동이 없다.
+  ///   Warning: a fixed cell makes the eye jump. With the value at the track end you must move your gaze from
+  ///   the thumb to the label, and with several sliders must check again which value is which.
+  ///   <c>svpThumb</c> attaches the value below the thumb so it moves together, with no such movement.
   /// </remarks>
   TSliderValuePos = (
-    /// <summary>트랙 오른쪽(세로면 아래) 고정 칸 — 기존 모습.</summary>
+    /// <summary>Fixed cell to the right of the track (below, if vertical): the existing look.</summary>
     svpRight,
-    /// <summary>썸 아래 말풍선. 꼬리가 썸을 가리키고 값과 함께 움직인다.</summary>
+    /// <summary>Bubble below the thumb. Its tail points to the thumb and it moves with the value.</summary>
     svpThumb,
-    /// <summary>같은 말풍선인데 <b>끄는 동안에만</b> 뜬다.</summary>
+    /// <summary>The same bubble, but appearing only while dragging.</summary>
     /// <remarks>
-    ///   주의: <b>평소에는 자리를 한 줄도 쓰지 않는다.</b> <c>svpThumb</c> 는 늘 떠 있어
-    ///   눈금 값 줄과 자리를 다투는데(그래서 <c>Compact</c> 니 겹치기니 하는 손질이
-    ///   붙었다), 정작 <b>정확한 숫자가 궁금한 때는 값을 바꾸는 동안</b>이다.
-    ///   끌기가 끝나면 사라지므로 촘촘한 설정 창에서도 눈금과 다투지 않는다.
-    ///   주의: <b>키보드·휠로 바꿀 때는 뜨지 않는다</b> — 「끄는 동안」이라는 이름 그대로다.
-    ///     그쪽까지 필요하면 <c>svpRight</c> 를 함께 쓰는 편이 낫다.
+    ///   Warning: normally it takes no space at all. <c>svpThumb</c> is always shown and competes for space
+    ///   with the tick value row (hence adjustments like <c>Compact</c> and overlapping), while one wants the
+    ///   exact number while changing the value.
+    ///   It disappears when the drag ends, so it does not compete with ticks even in a dense settings window.
+    ///   Warning: it does not appear for keyboard or wheel changes: exactly as the name "while dragging" says.
+    ///     If you need those too, use <c>svpRight</c> along with it.
     /// </remarks>
     svpDrag
   );
 
-  /// <summary>끌기 값 말풍선의 <b>꼭지점이 향하는 쪽</b>.</summary>
+  /// <summary>The direction the pointer tip faces in the drag value bubble.</summary>
   /// <remarks>
-  ///   주의: 상자는 꼭지점의 <b>반대편</b>에 붙는다 — 꼭지가 위를 가리키면 상자가 아래에 뜬다.
-  ///   주의: <c>vtdAuto</c> 는 화면 아래쪽 여유를 보고 고른다. 화면 맨 아래 줄의 슬라이더는
-  ///     아래에 상자를 둘 자리가 없으므로 위로 뒤집힌다.
+  ///   Warning: the box is attached opposite the tip: if the tip points up, the box is below.
+  ///   Warning: <c>vtdAuto</c> chooses by looking at room below on screen. A slider on the bottom row of the screen
+  ///     has no room for a box below, so it flips upward.
   /// </remarks>
   TValueTipDir = (
-    /// <summary>꼭지점이 <b>위</b>를 가리키고 상자는 아래에 뜬다(기본).</summary>
+    /// <summary>The tip points up and the box appears below (default).</summary>
     vtdUp,
-    /// <summary>꼭지점이 <b>아래</b>를 가리키고 상자는 위에 뜬다.</summary>
+    /// <summary>The tip points down and the box appears above.</summary>
     vtdDown,
-    /// <summary>자리를 보고 고른다.</summary>
+    /// <summary>Chooses by looking at the room.</summary>
     vtdAuto
   );
 
-  /// <summary>장식 렌더에 필요한 입력값 묶음.</summary>
+  /// <summary>Bundle of inputs needed for decoration rendering.</summary>
   TSliderDecorParams = record
-    /// <summary>제목 텍스트.</summary>
+    /// <summary>Title text.</summary>
     Caption: string;
-    /// <summary>제목 위치.</summary>
+    /// <summary>Title position.</summary>
     CaptionPos: TSliderCaptionPos;
-    /// <summary>현재값을 표시할지.</summary>
+    /// <summary>Whether to show the current value.</summary>
     ShowValue: Boolean;
-    /// <summary>현재값을 어디에 둘지(기본 <c>svpRight</c> = 기존 모습).</summary>
+    /// <summary>Where to put the current value (default <c>svpRight</c> = existing look).</summary>
     ValuePos: TSliderValuePos;
-    /// <summary>말풍선 배경색(<c>svpThumb</c> 전용).</summary>
+    /// <summary>Bubble background color (<c>svpThumb</c> only).</summary>
     ValueBg: TColor;
-    /// <summary>말풍선 테두리색(<c>svpThumb</c> 전용).</summary>
+    /// <summary>Bubble border color (<c>svpThumb</c> only).</summary>
     ValueBorder: TColor;
-    /// <summary>말풍선 글자색(<c>svpThumb</c> 전용). <c>TextColor</c> 와 따로 둔다 — 배경이 다르다.</summary>
+    /// <summary>Bubble text color (<c>svpThumb</c> only). Kept separate from <c>TextColor</c>: the background
+/// differs.</summary>
     ValueFg: TColor;
-    /// <summary>표시할 현재값 문자열(호출측이 서식을 적용해 넘긴다).</summary>
+    /// <summary>Current value string to show (the caller applies formatting and passes it).</summary>
     ValueText: string;
-    /// <summary>트랙 양 끝에 표시할 라벨 종류(없음/최소·최대/현재값).</summary>
+    /// <summary>Kind of labels at both track ends (none/min-max/current value).</summary>
     LabelMode: TSliderLabelMode;
-    /// <summary>−/+ 버튼을 트랙 양옆에 둘지.</summary>
+    /// <summary>Whether to put −/+ buttons on both sides of the track.</summary>
     ShowSpinButtons: Boolean;
-    /// <summary>−/+ 버튼 가운데 <b>마우스가 올라간</b> 것: -1 없음 · 0 = −(내림) · 1 = +(올림).</summary>
+    /// <summary>Which of the −/+ buttons the mouse is over: -1 none, 0 = − (down), 1 = + (up).</summary>
     /// <remarks>
-    ///   주의: <b>눌리는데 아무 반응이 없으면 「안 눌린 줄」 안다</b>.
-    ///   −/+ 를 <b>글리프만</b> 그리면 눌러도 화면이 미동도 하지 않는다 —
-    ///   값은 바뀌는데 <b>누른 것을 확인할 길이 없어</b> 사용자가 한 번 더 누른다.
+    ///   Warning: if pressing gives no reaction, one thinks it was not pressed.
+    ///   Drawing −/+ as glyphs only means the screen does not move at all when pressed:
+    ///   the value changes but there is no way to confirm the press, so the user presses again.
     /// </remarks>
     SpinHot: Integer;
-    /// <summary>−/+ 버튼 가운데 <b>지금 눌려 있는</b> 것: -1 없음 · 0 = − · 1 = +.</summary>
+    /// <summary>Which of the −/+ buttons is pressed now: -1 none, 0 = −, 1 = +.</summary>
     SpinPressed: Integer;
-    /// <summary>눈금 표시 여부.</summary>
+    /// <summary>Whether to show ticks.</summary>
     ShowTicks: Boolean;
-    /// <summary>눈금 값 라벨 표시 여부.</summary>
+    /// <summary>Whether to show tick value labels.</summary>
     ShowTickLabels: Boolean;
-    /// <summary>주 눈금 구간 수(눈금 개수는 이 값 + 1).</summary>
+    /// <summary>Number of major tick intervals (tick count is this + 1).</summary>
     TickCount: Integer;
-    /// <summary>주 눈금 사이에 넣을 보조 눈금 수. 0 이면 없음.</summary>
+    /// <summary>Number of minor ticks between major ticks. None if 0.</summary>
     SubTickCount: Integer;
-    /// <summary>제목·값 글자색.</summary>
+    /// <summary>Title and value text color.</summary>
     TextColor: TColor;
-    /// <summary>눈금 색.</summary>
+    /// <summary>Tick color.</summary>
     TickColor: TColor;
-    /// <summary><b>낮은 키</b>로 그린다 — 최소 높이를 줄인다.</summary>
+    /// <summary>Draws with a short height: reduces the minimum height.</summary>
     /// <remarks>
-    ///   주의: <b>같은 슬라이더를 두 가지 키로 쓴다.</b> 설정 창처럼 <b>줄이 촘촘한 화면</b>
-    ///   에서는 눈금과 말풍선이 각자 띠를 차지해 한 줄이 <b>두 줄 몫</b>을 먹는다.
-    ///   <c>Compact</c> 는 ①눈금선을 트랙에 붙이고 ②말풍선의 <b>꼬리를 없애</b>
-    ///   ③그 상자를 <b>눈금 값 줄에 겹쳐</b> 놓는다 — 세 가지로 한 줄 몫이 준다.
-    ///   주의: <b>기본은 꺼짐</b>이다. 이미 쓰는 화면의 높이가 말없이 달라지면 안 된다.
+    ///   Warning: one slider is used with two heights. On screens with dense rows like a settings
+    ///   window, ticks and bubble each take a band, so one row eats two rows' worth.
+    ///   <c>Compact</c> (1) attaches tick lines to the track, (2) removes the bubble's tail and (3) lays
+    ///   that box over the tick value row: these three bring it down to one row.
+    ///   Warning: off by default. Heights of screens already in use must not change silently.
     /// </remarks>
     Compact: Boolean;
-    /// <summary>눈금 <b>값</b> 글자색. <c>clNone</c> 이면 <see cref="TextColor"/>.</summary>
+    /// <summary>Text color of tick values. <see cref="TextColor"/> if <c>clNone</c>.</summary>
     /// <remarks>
-    ///   주의: <b>본문 글자와 같은 색으로 그리면 눈금이 내용처럼 읽힌다.</b> 눈금 값은 자를
-    ///   재는 표시라 <b>읽히되 앞에 나서지 않아야</b> 한다 — 제목·값과 같은 무게면
-    ///   슬라이더가 숫자 무더기로 보인다.
+    ///   Warning: drawn in the body text color, ticks read like content. Tick values are ruler markings, so
+    ///   they should be readable but not stand out: with the same weight as title and value, the slider looks
+    ///   like a pile of numbers.
     /// </remarks>
     TickLabelColor: TColor;
-    /// <summary>트랙 양 끝에 비워 둔 여백(px, 이미 DPI 가 적용된 값).</summary>
+    /// <summary>Margin left at both track ends (px, already DPI applied).</summary>
     /// <remarks>
-    ///   주의: <b>눈금이 썸과 같은 자리에 오려면 이 값이 필요하다.</b> 썸은 여백 안쪽에서만
-    ///   움직이는데(양 끝에서 잘리지 않으려고) 눈금을 띠 전체에 균등 배치하면 두 좌표계가
-    ///   달라져 <b>썸 중심이 눈금선에서 벗어난다</b> — 가운데로 갈수록 어긋남이 작아
-    ///   눈에 안 띄다가 양 끝에서 벌어진다. 0 이면 띠 전체에 배치한다.
+    ///   Warning: needed for ticks to line up with the thumb. The thumb moves only inside the margin (so it is
+    ///   not clipped at the ends), and spreading ticks evenly over the whole band would make two coordinate systems
+    ///   so the thumb center drifts off the tick line: the mismatch is small toward the middle and unnoticed,
+    ///   then widens at the ends. If 0, spread over the whole band.
     /// </remarks>
     TrackMargin: Integer;
-    /// <summary>버튼 글리프·테두리 색.</summary>
+    /// <summary>Button glyph and border color.</summary>
     ButtonColor: TColor;
-    /// <summary>글꼴 이름.</summary>
+    /// <summary>Font name.</summary>
     FontName: string;
-    /// <summary>글꼴 크기(pt).</summary>
+    /// <summary>Font size (pt).</summary>
     FontSize: Integer;
-    /// <summary>현재 DPI(96=100%).</summary>
+    /// <summary>Current DPI (96=100%).</summary>
     PPI: Integer;
-    /// <summary>가로 방향인지. 세로면 제목은 위, 값은 아래에 둔다.</summary>
+    /// <summary>Whether horizontal. If vertical, the title is above and the value below.</summary>
     Horizontal: Boolean;
-    /// <summary>끌기 말풍선의 꼭지점 방향(<c>ValuePos = svpDrag</c> 에서만 쓴다).</summary>
+    /// <summary>Tip direction of the drag bubble (used only when <c>ValuePos = svpDrag</c>).</summary>
     ValueTipDir: TValueTipDir;
   end;
 
-  /// <summary>레이아웃 결과. 빈 사각형(<c>IsEmpty</c>)이면 그 요소가 없다는 뜻.</summary>
+  /// <summary>Layout result. An empty rectangle (<c>IsEmpty</c>) means that element is absent.</summary>
   TSliderDecorLayout = record
-    /// <summary>장식을 뺀 나머지 — 트랙·썸이 쓸 영역.</summary>
+    /// <summary>What remains after decorations: the area for track and thumb.</summary>
     Track: TRect;
-    /// <summary>제목 영역.</summary>
+    /// <summary>Title area.</summary>
     Caption: TRect;
-    /// <summary>현재값 영역.</summary>
+    /// <summary>Current value area.</summary>
     Value: TRect;
-    /// <summary>트랙 시작 쪽 끝 라벨(가로=왼쪽, 세로=위). <c>slmMinMax</c> 에서만 채워진다.</summary>
+    /// <summary>End label on the track start side (left if horizontal, top if vertical). Filled only for
+/// <c>slmMinMax</c>.</summary>
     LeadLabel: TRect;
-    /// <summary>트랙 끝 쪽 끝 라벨(가로=오른쪽, 세로=아래).</summary>
+    /// <summary>End label on the track end side (right if horizontal, bottom if vertical).</summary>
     TrailLabel: TRect;
-    /// <summary>− 버튼.</summary>
+    /// <summary>− button.</summary>
     SpinDown: TRect;
-    /// <summary>+ 버튼.</summary>
+    /// <summary>+ button.</summary>
     SpinUp: TRect;
-    /// <summary>눈금(+라벨) 띠.</summary>
+    /// <summary>Tick (+ label) band.</summary>
     TickBand: TRect;
-    /// <summary>썸 아래 말풍선 자리(<c>svpThumb</c> 에서만 채워진다). 꼬리를 포함한 높이다.</summary>
+    /// <summary>Bubble position below the thumb (filled only for <c>svpThumb</c>). Height includes the tail.</summary>
     /// <remarks>
-    ///   주의: 가로 위치는 여기 담기지 않는다 — 썸이 어디 있는지는 <b>컨트롤만 안다</b>.
-    ///   <see cref="TSliderDecor.PaintValueBubble"/> 에 썸 중심 x 를 따로 넘긴다.
+    ///   Warning: the horizontal position is not held here: only the control knows where the thumb is.
+    ///   Pass the thumb center x separately to <see cref="TSliderDecor.PaintValueBubble"/>.
     /// </remarks>
     ValueBubble: TRect;
   end;
 
-  /// <summary>슬라이더 장식 레이아웃·렌더. 무상태 클래스 메서드 모음.</summary>
+  /// <summary>Slider decoration layout and rendering. A collection of stateless class methods.</summary>
   TSliderDecor = class
   public
     /// <summary>
-    ///   장식 요소들의 자리를 잡고 남은 트랙 영역을 돌려줍니다.
+    ///   Places the decoration elements and returns the remaining track area.
     /// </summary>
-    /// <param name="AD2D">텍스트 측정용 캔버스. nil 이면 글꼴 기반 측정 대신 기본값을 쓴다.</param>
-    /// <param name="ABounds">컨트롤 클라이언트 영역.</param>
-    /// <param name="AParams">장식 입력값.</param>
-    /// <returns>각 요소의 사각형과 남은 트랙 영역.</returns>
+    /// <param name="AD2D">Canvas for text measurement. If nil, default values are used instead of font-based
+    /// measurement.</param>
+    /// <param name="ABounds">Control client area.</param>
+    /// <param name="AParams">Decoration inputs.</param>
+    /// <returns>Rectangle of each element and the remaining track area.</returns>
     class function  Layout(AD2D: TD2DCanvas; const ABounds: TRect;
       const AParams: TSliderDecorParams): TSliderDecorLayout; static;
     /// <summary>
-    ///   <see cref="Layout"/> 결과에 맞춰 제목·현재값·버튼·눈금을 그립니다.
-    ///   트랙과 썸은 <b>그리지 않습니다</b> — 그건 각 컨트롤의 몫입니다.
+    ///   Draws title, current value, buttons and ticks according to the <see cref="Layout"/> result.
+    ///   It does not draw the track or thumb: that is each control's job.
     /// </summary>
-    /// <param name="AD2D">캔버스.</param>
-    /// <param name="ALayout">Layout 결과.</param>
-    /// <param name="AParams">장식 입력값.</param>
-    /// <param name="AMin">값 하한(눈금 라벨 계산용).</param>
-    /// <param name="AMax">값 상한(눈금 라벨 계산용).</param>
+    /// <param name="AD2D">Canvas.</param>
+    /// <param name="ALayout">Layout result.</param>
+    /// <param name="AParams">Decoration inputs.</param>
+    /// <param name="AMin">Value lower bound (for tick label computation).</param>
+    /// <param name="AMax">Value upper bound (for tick label computation).</param>
     class procedure Paint(AD2D: TD2DCanvas; const ALayout: TSliderDecorLayout;
       const AParams: TSliderDecorParams; AMin, AMax: Integer); static;
-    /// <summary>썸 아래 값 말풍선을 그립니다(<c>ValuePos = svpThumb</c>).</summary>
-    /// <param name="ABubble"><see cref="Layout"/> 이 잡아 둔 자리. 비어 있으면 아무것도 안 한다.</param>
-    /// <param name="ACenterX">썸 중심의 가로 좌표. 말풍선은 이 값을 따라 움직인다.</param>
-    /// <param name="AText">보일 값 문자열(서식은 호출측이 이미 적용).</param>
+    /// <summary>Draws the value bubble below the thumb (<c>ValuePos = svpThumb</c>).</summary>
+    /// <param name="ABubble">Position set up by <see cref="Layout"/>. Nothing is done if empty.</param>
+    /// <param name="ACenterX">Horizontal coordinate of the thumb center. The bubble follows this value.</param>
+    /// <param name="AText">Value string to show (formatting already applied by the caller).</param>
     /// <remarks>
-    ///   주의: <b>말풍선은 컨트롤 밖으로 나가지 않게 좌우로 민다</b> — 값이 양 끝에 갔을 때
-    ///   상자가 잘리면 정작 그때 값을 못 읽는다. 꼬리는 밀지 않고 <b>썸 자리에 남긴다</b>:
-    ///   꼬리까지 따라 밀면 어느 썸을 가리키는지가 흐려진다.
+    ///   Warning: the bubble is pushed left or right so it does not leave the control: if the box were clipped
+    ///   when the value reaches an end, the value could not be read just then. The tail is not pushed and stays at
+    ///   the thumb: pushing the tail along would blur which thumb it points to.
     /// </remarks>
-    /// <param name="ATailA">꼬리를 그릴 자리. <c>-1</c> 이면 <c>ACenterX</c> 에 하나.</param>
+    /// <param name="ATailA">Position for the tail. If <c>-1</c>, one at <c>ACenterX</c>.</param>
     /// <param name="ATailB">
-    ///   두 번째 꼬리 자리. 값 두 개를 <b>한 상자에 합쳐</b> 보일 때 쓴다
-    ///   (범위 슬라이더의 두 핸들이 붙었을 때). <c>-1</c> 이면 그리지 않는다.
+    ///   Second tail position. Used when showing two values merged in one box
+    ///   (when the two handles of a range slider are together). Not drawn if <c>-1</c>.
     /// </param>
     class procedure PaintValueBubble(AD2D: TD2DCanvas; const ABubble: TRect;
       ACenterX: Integer; const AText: string; const AParams: TSliderDecorParams;
       ATailA: Integer = -1; ATailB: Integer = -1); static;
     /// <summary>
-    ///   끄는 동안 컨트롤 <b>밖</b>에 뜨는 값 말풍선을 보입니다(<c>ValuePos = svpDrag</c>).
+    ///   Shows the value bubble appearing outside the control while dragging (<c>ValuePos = svpDrag</c>).
     /// </summary>
-    /// <param name="ATip">호출측이 들고 있는 팝업. <c>nil</c> 이면 여기서 만든다.</param>
-    /// <param name="AAnchorScreen">썸의 <b>스크린</b> 좌표 사각형. 상자는 이 <b>아래</b>에
-    ///   뜨고 꼭지점이 위로 썸을 가리킨다.</param>
-    /// <param name="AText">보일 값 문자열. 비면 숨긴다.</param>
+    /// <param name="ATip">Popup held by the caller. Created here if <c>nil</c>.</param>
+    /// <param name="AAnchorScreen">Thumb rectangle in screen coordinates. The box appears below it
+    ///   with the tip pointing up at the thumb.</param>
+    /// <param name="AText">Value string to show. Hidden if empty.</param>
     /// <remarks>
-    ///   주의: <b>컨트롤 밖이라야 온전한 모양이 나온다.</b> 설정 창처럼 촘촘한 줄에서는
-    ///   컨트롤 안에 꼬리를 그릴 자리가 없다(<see cref="Layout"/> 의 실측 주석 참조).
-    ///   주의: <b>스스로 사라지지 않는다</b> — <see cref="HideDragValue"/> 를 반드시 부른다.
-    ///     끌기가 끝나는 자리(<c>MouseUp</c>)뿐 아니라 <b>컨트롤이 사라질 때</b>도.
-    ///     팝업은 최상위 창이라 부모가 없어져도 화면에 남는다.
-    ///   주의: <b>포커스를 뺏지 않는다</b>(<c>WS_EX_NOACTIVATE</c>) — 끌던 손이 풀리면 안 된다.
+    ///   Warning: only outside the control does it take its full shape. In dense rows like a settings window
+    ///   there is no room to draw the tail inside the control (see the comment in <see cref="Layout"/>).
+    ///   Warning: it does not disappear on its own: be sure to call <see cref="HideDragValue"/>.
+    ///     Not only where the drag ends (<c>MouseUp</c>) but also when the control goes away.
+    ///     The popup is a top-level window, so it stays on screen even if the parent disappears.
+    ///   Warning: it does not steal focus (<c>WS_EX_NOACTIVATE</c>): the dragging hand must not be released.
     /// </remarks>
     class procedure ShowDragValue(var ATip: TBalloonTip; const AAnchorScreen: TRect;
       const AText: string; const AParams: TSliderDecorParams); static;
-    /// <summary>끌기 말풍선을 숨깁니다. 팝업 객체는 살려 둔다(다음 끌기에 다시 쓴다).</summary>
+    /// <summary>Hides the drag bubble. The popup object is kept (reused at the next drag).</summary>
     class procedure HideDragValue(var ATip: TBalloonTip); static;
-    /// <summary>그 문자열을 담을 말풍선 상자의 폭(px). 겹침 판정에 쓴다.</summary>
+    /// <summary>Width (px) of the bubble box holding that string. Used for overlap checking.</summary>
     /// <remarks>
-    ///   주의: <b>그리는 쪽과 재는 쪽이 같은 식을 써야 한다</b> — 여기서 잰 폭으로 "겹친다"고
-    ///   판정했는데 실제로 그린 상자가 그보다 넓으면, 합치지 않기로 한 두 상자가 겹쳐 그려진다.
+    ///   Warning: the drawing side and the measuring side must use the same formula: if it is judged
+    ///   "overlapping" with the width measured here but the box actually drawn is wider, two boxes decided not to be
+    ///   merged are drawn overlapping.
     /// </remarks>
     class function  ValueBubbleWidth(AD2D: TD2DCanvas; const AText: string;
       const AParams: TSliderDecorParams): Integer; static;

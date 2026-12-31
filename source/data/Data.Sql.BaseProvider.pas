@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   IDatabaseProvider 공통 구현 베이스. 5개 DB 엔진 provider 가 상속합니다.
+///   Common implementation base of IDatabaseProvider. The providers of 5 DB engines inherit it.
 /// </summary>
 unit Data.Sql.BaseProvider;
 
@@ -17,21 +17,21 @@ resourcestring
   SProviderOtherSchemaFailed = '다른 스키마 열 조회 실패: %s';
 
 const
-  /// <summary>다른 스키마 열 조회의 행 상한 — 카탈로그가 큰 서버(Oracle·대형 PG)에서 편집기를 붙잡지 않게.</summary>
+  /// <summary>Row limit of the query for other schemas' columns — so that a server with a large catalog (Oracle,
+/// large PG) does not hold up the editor.</summary>
   OTHER_SCHEMA_ROW_LIMIT = 20000;
 
 type
   /// <summary>
-  ///   provider 확장 커맨드 핸들러. 5개 엔진 공용 타입.
+  ///   Provider extension command handler. A type shared by the 5 engines.
   /// </summary>
   TProviderCommandFunc = reference to function(const AParams: string): string;
 
   /// <summary>
-  ///   IDatabaseProvider 공통 구현 베이스.
-  ///   필드 접근자 / 커맨드 라우터 디스패치 / SQL 생성(Generate*) 은 베이스가
-  ///   구현하고, 엔진 고유 동작(스키마 탐색, 카탈로그 SQL 등)은 abstract 메서드로
-  ///   서브클래스에 위임한다. IDatabaseProvider 인터페이스는 변경하지 않으며
-  ///   베이스는 단순히 이를 구현할 뿐 — 호출자는 변화를 느끼지 못한다.
+  ///   Common implementation base of IDatabaseProvider.
+  ///   The base implements field accessors / command router dispatch / SQL generation (Generate*), and delegates
+  ///   engine-specific behavior (schema browsing, catalog SQL etc.) to subclasses through abstract methods. The
+  ///   IDatabaseProvider interface is not changed; the base merely implements it — callers notice no difference.
   /// </summary>
   TBaseProvider = class(TInterfacedObject, IDatabaseProvider)
   protected
@@ -39,182 +39,208 @@ type
     FCommandRouter: TRouter<TProviderCommandFunc>;
     FConnection: IDatabaseConnection;
     /// <summary>
-    ///   구체 database 객체. 실제 타입은 서브클래스만 알며, 베이스는
-    ///   nil 검사와 Free 를 위해 TObject 로 보관한다.
+    ///   Concrete database object. Only the subclass knows the actual type; the base keeps it as TObject for nil
+    ///   checks and Free.
     /// </summary>
     FDatabase: TObject;
     FDialect: ISQLDialect;
     FOwnsDatabase: Boolean;
     FReadOnly: Boolean;
 
-    /// <summary>함수·프로시저·시퀀스 목록처럼 카탈로그를 묻는 문을 실행합니다.</summary>
-    /// <exception cref="EDatabaseError">문장이 실패하거나 행을 읽다가 멈췄을 때. 빈 목록으로 보이지 않습니다.</exception>
+    /// <summary>Executes a statement that asks the catalog, such as the list of functions, procedures and
+/// sequences.</summary>
+    /// <exception cref="EDatabaseError">When the statement fails or stops while reading rows. It does not show as
+    /// an empty list.</exception>
     function ListOf(const ASQL: string): IQueryResult;
 
-    { ---- abstract 훅 — 서브클래스가 구체 FDatabase 로 구현 ---- }
+    { ---- abstract hooks — the subclass implements them with the concrete FDatabase ---- }
 
     /// <summary>
-    ///   구체 database 의 연결 여부. (FDatabase &lt;&gt; nil 검사는 베이스가 수행)
+    ///   Whether the concrete database is connected. (The base does the FDatabase &lt;&gt; nil check)
     /// </summary>
     function DatabaseConnected: Boolean; virtual; abstract;
     /// <summary>
-    ///   구체 database 를 닫는다. (FDatabase &lt;&gt; nil 검사는 베이스가 수행)
+    ///   Closes the concrete database. (The base does the FDatabase &lt;&gt; nil check)
     /// </summary>
     procedure CloseDatabase; virtual; abstract;
     /// <summary>
-    ///   테이블의 컬럼 이름 배열. Generate* SQL 생성용.
-    ///   SQLite 는 FDatabase.GetColumns 순서를 그대로 유지해야 한다.
+    ///   Array of the table's column names. For Generate* SQL generation.
+    ///   SQLite must keep the order of FDatabase.GetColumns as is.
     /// </summary>
     function GetColumnNames(const ATable: string): TArray<string>; virtual; abstract;
     /// <summary>
-    ///   테이블의 PK 컬럼 이름 배열. Generate* SQL 생성용.
+    ///   Array of the table's PK column names. For Generate* SQL generation.
     /// </summary>
     function GetPKColumnNames(const ATable: string): TArray<string>; virtual; abstract;
     /// <summary>
-    ///   엔진 고유 확장 커맨드를 라우터에 등록한다.
+    ///   Registers engine-specific extension commands in the router.
     /// </summary>
     procedure RegisterCommands; virtual; abstract;
     /// <summary>
-    ///   구체 database 의 스키마 메타데이터 캐시를 무효화한다.
+    ///   Invalidates the schema metadata cache of the concrete database.
     /// </summary>
     procedure InvalidateSchemaCache; virtual; abstract;
 
     /// <summary>
-    ///   5개 엔진 공통 커맨드(invalidate_schema_cache 등)를 등록한다.
+    ///   Registers the commands common to the 5 engines (invalidate_schema_cache etc.).
     /// </summary>
     procedure RegisterCommonCommands; virtual;
 
     /// <summary>
-    ///   커맨드 라우터를 생성하고 공통 + 엔진 고유 커맨드를 등록한다.
+    ///   Creates the command router and registers the common + engine-specific commands.
     /// </summary>
     procedure InitCommandRouter;
 
     /// <summary>
-    ///   <see cref="GetDistinctValues"/> 의 본문 SQL(개수 제한 전). ASampleRows 가 양수면
-    ///   앞쪽 그만큼의 행만 담은 파생 테이블에서 DISTINCT 를 구한다.
+    ///   Body SQL of <see cref="GetDistinctValues"/> (before the count limit). If ASampleRows is positive, DISTINCT
+    ///   is computed from a derived table holding only that many leading rows.
     /// </summary>
     /// <remarks>
-    ///   파생 테이블 별칭에 <c>AS</c> 를 쓰지 않는다 — Oracle 이 테이블 별칭의 <c>AS</c> 를 받지 않는다.
+    ///   <c>AS</c> is not used for the derived table alias — Oracle does not accept <c>AS</c> for a table alias.
     /// </remarks>
     function  BuildDistinctSql(const ATable, AColumn: string; ASampleRows: Integer): string;
     /// <summary>
-    ///   테이블·열 주석을 한 번에 읽는 질의. 결과는 (테이블, 열 — 테이블 자신이면 빈칸, 주석[, 스키마]) 이다.
-    ///   넷째 열 스키마는 스키마 개념이 있는 엔진만 준다.
-    ///   빈 문자열이면 주석을 지원하지 않는 엔진이다(기본값).
+    ///   Query that reads table and column comments at once. The result is (table, column — blank for the table
+    ///   itself, comment[, schema]).
+    ///   The fourth column, schema, is given only by engines that have the concept of schemas.
+    ///   An empty string means an engine that does not support comments (default).
     /// </summary>
     /// <remarks>
-    ///   주의: <c>GetComment</c> 를 테이블·열마다 부르면 열 수만큼 왕복한다 — 편집기 자동완성처럼 전부가
-    ///   필요한 곳은 이 한 번으로 받는다(<c>comments</c> 명령).
+    ///   Warning: calling <c>GetComment</c> per table and column makes as many round trips as there are columns —
+    ///   places that need everything, such as editor auto-completion, get it with this one call (the
+    ///   <c>comments</c> command).
     /// </remarks>
     function  CommentsSql: string; virtual;
     /// <summary>
-    ///   지금 접속의 기본 스키마 이름을 내는 질의(한 행 한 열). 빈 문자열이면 스키마 개념이 없는 엔진이다(기본값).
+    ///   Query giving the default schema name of the current connection (one row, one column). An empty string
+    ///   means an engine without the concept of schemas (default).
     /// </summary>
     /// <remarks>
-    ///   주의: 메타데이터(GetTables·GetColumns)가 이 스키마만 본다 — 편집기는 <c>스키마.</c> 뒤에서 그 테이블을 권한다.
+    ///   Warning: metadata (GetTables, GetColumns) looks only at this schema — the editor suggests its tables after
+    ///   <c>schema.</c>.
     /// </remarks>
     function  CurrentSchemaSql: string; virtual;
     /// <summary>
-    ///   기본 스키마 <b>밖</b>의 테이블 열을 한 번에 읽는 질의. 결과는 (스키마, 테이블, 열, 형) 네 열이고
-    ///   스키마·테이블·열의 차례로 정렬돼 있어야 한다. 빈 문자열이면 지원하지 않는다(기본값).
+    ///   Query that reads at once the table columns outside the default schema. The result has four columns
+    ///   (schema, table, column, type) and must be sorted by schema, table and column. An empty string means
+    ///   unsupported (default).
     /// </summary>
     /// <remarks>
-    ///   주의: GetTables·GetColumns 는 기본 스키마만 본다 — 편집기가 <c>sales.orders</c> 같은 다른 스키마의 이름을
-    ///   권하려면 이것이 필요하다. 시스템 스키마는 빼고, 큰 카탈로그를 위해 행 수를 자른다(OTHER_SCHEMA_ROW_LIMIT).
+    ///   Warning: GetTables and GetColumns look only at the default schema — this is needed for the editor to
+    ///   suggest names of other schemas such as <c>sales.orders</c>. System schemas are excluded, and the row count
+    ///   is cut for large catalogs (OTHER_SCHEMA_ROW_LIMIT).
     /// </remarks>
     function  OtherSchemaColumnsSql: string; virtual;
   public
     destructor Destroy; override;
 
-    { ---- IDatabaseProvider — 베이스 구현 ---- }
+    { ---- IDatabaseProvider — base implementation ---- }
 
-    /// <summary>접속을 화면에서 구분할 때 쓰는 표시 색을 반환한다.</summary>
+    /// <summary>Returns the display color used to distinguish the connection on screen.</summary>
     function  GetColor: TDBColor;
-    /// <summary>접속을 화면에서 구분할 때 쓰는 표시 색을 저장한다.</summary>
+    /// <summary>Stores the display color used to distinguish the connection on screen.</summary>
     procedure SetColor(AValue: TDBColor);
-    /// <summary>provider에 저장된 읽기 전용 플래그를 반환한다.</summary>
+    /// <summary>Returns the read-only flag stored in the provider.</summary>
     function  GetReadOnly: Boolean;
-    /// <summary>provider에 읽기 전용 플래그를 저장한다.</summary>
-    /// <remarks>주의: 이 플래그를 설정해도 연결을 통한 쓰기 SQL 실행은 차단되지 않는다.</remarks>
+    /// <summary>Stores the read-only flag in the provider.</summary>
+    /// <remarks>Warning: setting this flag does not block write SQL executed through the connection.</remarks>
     procedure SetReadOnly(AValue: Boolean);
-    /// <summary>SQL 실행과 트랜잭션 제어에 쓰는 연결 인터페이스를 반환한다.</summary>
+    /// <summary>Returns the connection interface used for SQL execution and transaction control.</summary>
     function  GetConnection: IDatabaseConnection;
-    /// <summary>SQL 구문 생성과 식별자 인용에 쓰는 방언 인터페이스를 반환한다.</summary>
+    /// <summary>Returns the dialect interface used for SQL statement generation and identifier quoting.</summary>
     function  GetDialect: ISQLDialect;
-    /// <summary>데이터베이스 객체가 있고 접속이 열려 있으면 True를 반환한다.</summary>
+    /// <summary>Returns True if there is a database object and the connection is open.</summary>
     function  GetConnected: Boolean;
-    /// <summary>데이터베이스 객체가 있으면 접속을 닫는다.</summary>
+    /// <summary>Closes the connection if there is a database object.</summary>
     procedure Close;
-    /// <summary>접속이 열려 있으면 이름으로 등록된 커맨드 핸들러에 AParams를 전달한다.</summary>
-    /// <returns>핸들러의 반환 문자열. 미접속이거나 등록되지 않은 커맨드이면 빈 문자열.</returns>
+    /// <summary>If the connection is open, passes AParams to the command handler registered under the name.</summary>
+    /// <returns>The handler's return string. An empty string if not connected or the command is not
+    /// registered.</returns>
     function  SendCommand(const ACommand: string; const AParams: string = ''): string;
-    /// <summary>테이블의 컬럼을 나열하는 SELECT 문을 생성하고, ALimit가 양수이면 행 수를 제한한다.</summary>
+    /// <summary>Generates a SELECT statement listing the table's columns, limiting the row count if ALimit is
+/// positive.</summary>
     function  GenerateSelect(const ATable: string; ALimit: Integer = 0): string;
-    /// <summary>컬럼 주석을 별칭으로 쓰는 SELECT 문을 생성하고, 주석이 없으면 컬럼 이름을 별칭으로 쓴다.</summary>
+    /// <summary>Generates a SELECT statement that uses column comments as aliases; without a comment, the column name
+/// is the alias.</summary>
     function  GenerateSelectAlias(const ATable: string): string;
-    /// <summary>테이블의 모든 컬럼에 이름 있는 파라미터로 값을 넣는 INSERT 문을 생성한다.</summary>
+    /// <summary>Generates an INSERT statement that puts values into all columns of the table with named
+/// parameters.</summary>
     function  GenerateInsert(const ATable: string): string;
-    /// <summary>행 하나를 가리키는 컬럼. 기본 키이고, 없으면 컬럼이 모두 NOT NULL 인 고유 색인이다. 둘 다 없으면 빈 배열.</summary>
+    /// <summary>Columns that identify one row. The primary key, or else a unique index whose columns are all NOT NULL.
+/// An empty array if there is neither.</summary>
     function  GetRowKeyNames(const ATable: string): TArray<string>;
-    /// <summary><see cref="GetRowKeyNames"/> 를 WHERE 조건으로 쓰고 나머지 컬럼을 갱신하는 UPDATE 문을 생성한다.</summary>
-    /// <exception cref="EDatabaseError">행을 가리키는 컬럼이 없을 때.</exception>
+    /// <summary>Generates an UPDATE statement that uses <see cref="GetRowKeyNames"/> as the WHERE condition and
+/// updates the remaining columns.</summary>
+    /// <exception cref="EDatabaseError">When there are no columns that identify a row.</exception>
     function  GenerateUpdate(const ATable: string): string;
-    /// <summary><see cref="GetRowKeyNames"/> 를 WHERE 조건으로 쓰는 DELETE 문을 생성한다.</summary>
-    /// <exception cref="EDatabaseError">행을 가리키는 컬럼이 없을 때.</exception>
+    /// <summary>Generates a DELETE statement that uses <see cref="GetRowKeyNames"/> as the WHERE condition.</summary>
+    /// <exception cref="EDatabaseError">When there are no columns that identify a row.</exception>
     function  GenerateDelete(const ATable: string): string;
-    /// <summary>지정한 테이블의 전체 행 수를 COUNT(*)로 조회한다.</summary>
-    /// <returns>조회한 행 수. 미접속이거나 셀 수 없으면 -1을 반환한다.</returns>
+    /// <summary>Queries the total row count of the given table with COUNT(*).</summary>
+    /// <returns>The row count. -1 if not connected or it cannot be counted.</returns>
     function  GetRowCount(const ATable: string): Int64; virtual;
-    /// <summary>지정한 컬럼에서 NULL을 제외한 고유값을 문자열 배열로 반환한다.</summary>
-    /// <param name="ALimit">양수이면 반환할 최대 값 개수. 0 이하이면 제한하지 않는다.</param>
-    /// <param name="ASampleRows">양수이면 NULL을 제외한 행 중 앞쪽에서 읽을 최대 행 수. 0 이하이면 테이블 전체에서 구한다.</param>
-    /// <returns>고유값 목록. 미접속이거나 조회에 실패하면 빈 배열.</returns>
-    /// <remarks>주의: 표본에는 정렬 조건이 없으며, 표본 밖에만 있는 값은 결과에 빠진다.</remarks>
+    /// <summary>Returns the distinct values of the given column, excluding NULL, as a string array.</summary>
+    /// <param name="ALimit">If positive, the maximum number of values to return. 0 or less means no limit.</param>
+    /// <param name="ASampleRows">If positive, the maximum number of leading non-NULL rows to read. 0 or less means
+    /// the whole table.</param>
+    /// <returns>List of distinct values. An empty array if not connected or the query fails.</returns>
+    /// <remarks>Warning: the sample has no sort condition, and values that exist only outside the sample are
+    /// missing from the result.</remarks>
     function  GetDistinctValues(const ATable, AColumn: string; ALimit: Integer = 10;
       ASampleRows: Integer = 0): TArray<string>; virtual;
 
-    { ---- IDatabaseProvider — 서브클래스가 구현 ---- }
+    { ---- IDatabaseProvider — implemented by subclasses ---- }
     function  GetDisplayName: string; virtual; abstract;
-    /// <summary>데이터베이스의 파일 경로나 접속 URI를 반환한다.</summary>
+    /// <summary>Returns the database's file path or connection URI.</summary>
     function  GetFilePath: string; virtual; abstract;
-    /// <summary>DB 엔진에 맞는 표시 아이콘을 찾는 데 쓰는 이름을 반환한다.</summary>
+    /// <summary>Returns the name used to find the display icon for the DB engine.</summary>
     function  GetIconName: string; virtual; abstract;
-    /// <summary>네비게이터의 접속 툴팁에 표시할 HTML을 반환한다.</summary>
+    /// <summary>Returns the HTML to show in the navigator's connection tooltip.</summary>
     function  GetHintText: string; virtual; abstract;
-    /// <summary>현재 접속에서 탐색할 수 있는 테이블과 뷰의 이름 및 종류를 반환한다.</summary>
+    /// <summary>Returns the names and kinds of tables and views that can be browsed in the current
+/// connection.</summary>
     function  GetTables: TArray<TNavTableInfo>; virtual; abstract;
-    /// <summary>지정한 테이블의 컬럼 이름, 타입, 키, 기본값 등의 메타데이터를 반환한다.</summary>
+    /// <summary>Returns metadata such as column name, type, key and default value of the given table.</summary>
     function  GetColumns(const ATable: string): TArray<TNavColumnInfo>; virtual; abstract;
-    /// <summary>지정한 테이블의 인덱스 이름, 구성 컬럼, 고유 여부를 반환한다.</summary>
+    /// <summary>Returns the index names, member columns and uniqueness of the given table.</summary>
     function  GetIndexes(const ATable: string): TArray<TNavIndexInfo>; virtual; abstract;
-    /// <summary>지정한 테이블에 연결된 트리거 이름을 반환한다.</summary>
+    /// <summary>Returns the trigger names attached to the given table.</summary>
     function  GetTriggers(const ATable: string): TArray<TNavTriggerInfo>; virtual; abstract;
-    /// <summary>엔진 설정이나 서버 정보를 이름과 값의 목록으로 반환한다.</summary>
+    /// <summary>Returns engine settings or server information as a list of names and values.</summary>
     function  GetProperties: TArray<TNavPropertyInfo>; virtual; abstract;
-    /// <summary>현재 접속에서 조회할 수 있는 시퀀스 정보를 반환한다. 미지원이면 빈 배열을 반환한다.</summary>
+    /// <summary>Returns information on the sequences that can be queried in the current connection. An empty array if
+/// unsupported.</summary>
     function  GetSequences: TArray<TNavSequenceInfo>; virtual; abstract;
-    /// <summary>현재 접속에서 조회할 수 있는 데이터베이스 함수 정보를 반환한다. 미지원이면 빈 배열을 반환한다.</summary>
+    /// <summary>Returns information on the database functions that can be queried in the current connection. An empty
+/// array if unsupported.</summary>
     function  GetFunctions: TArray<TNavRoutineInfo>; virtual; abstract;
-    /// <summary>현재 접속에서 조회할 수 있는 저장 프로시저 정보를 반환한다. 미지원이면 빈 배열을 반환한다.</summary>
+    /// <summary>Returns information on the stored procedures that can be queried in the current connection. An empty
+/// array if unsupported.</summary>
     function  GetProcedures: TArray<TNavRoutineInfo>; virtual; abstract;
-    /// <summary>지정한 테이블이나 뷰의 정의 SQL을 반환한다. 조회 미지원이면 빈 문자열을 반환한다.</summary>
+    /// <summary>Returns the definition SQL of the given table or view. An empty string if querying it is
+/// unsupported.</summary>
     function  GetDDL(const ATable: string): string; virtual; abstract;
-    /// <summary>키가 일치하면 갱신하고 없으면 삽입하는 SQL을 엔진 방언에 맞춰 생성한다. 미지원이면 빈 문자열을 반환한다.</summary>
-    /// <remarks>주의: 기본 키가 없으면 일부 엔진은 단순 INSERT 문을 생성한다.</remarks>
+    /// <summary>Generates, in the engine's dialect, SQL that updates if the key matches and inserts otherwise. An
+/// empty string if unsupported.</summary>
+    /// <remarks>Warning: without a primary key, some engines generate a plain INSERT statement.</remarks>
     function  GenerateUpsert(const ATable: string): string; virtual; abstract;
-    /// <summary>지정한 테이블의 컬럼 정의, 제약 조건, 엔진별 테이블 옵션을 구조화해 반환한다.</summary>
+    /// <summary>Returns the column definitions, constraints and engine-specific table options of the given table in
+/// structured form.</summary>
     function  GetTableDetail(const ATable: string): TNavTableDetail; virtual; abstract;
-    /// <summary>지정한 테이블의 외래 키마다 참조하는 테이블과 컬럼, 갱신·삭제 시 동작을 반환한다.</summary>
+    /// <summary>Returns, for each foreign key of the given table, the referenced table and columns and the actions on
+/// update and delete.</summary>
     function  GetForeignKeys(const ATable: string): TArray<TNavForeignKeyInfo>; virtual; abstract;
-    /// <summary>지정한 테이블 또는 컬럼에 저장된 주석을 읽는다. 주석이 없거나 미지원이면 빈 문자열을 반환한다.</summary>
+    /// <summary>Reads the comment stored on the given table or column. An empty string if there is none or it is
+/// unsupported.</summary>
     function  GetComment(const AType, AName, ASubName: string): string; virtual; abstract;
-    /// <summary>지정한 테이블 또는 컬럼의 주석을 저장한다.</summary>
-    /// <param name="AType">대상 종류(<c>table</c> 또는 <c>column</c>).</param>
-    /// <param name="AName">테이블 이름.</param>
-    /// <param name="ASubName">컬럼 이름. 테이블 주석이면 빈 문자열.</param>
-    /// <remarks>주의: 일반 ODBC provider에서는 주석 저장 요청이 적용되지 않는다.</remarks>
+    /// <summary>Stores the comment of the given table or column.</summary>
+    /// <param name="AType">Target kind (<c>table</c> or <c>column</c>).</param>
+    /// <param name="AName">Table name.</param>
+    /// <param name="ASubName">Column name. An empty string for a table comment.</param>
+    /// <remarks>Warning: in the general ODBC provider a request to save a comment is not applied.</remarks>
     procedure SetComment(const AType, AName, ASubName, AComment: string); virtual; abstract;
-    /// <summary>현재 접속에서 주석을 조회할 수 있는지 반환한다. SQLite는 주석 저장 테이블의 존재 여부를 확인한다.</summary>
+    /// <summary>Returns whether comments can be queried in the current connection. SQLite checks whether the comment
+/// storage table exists.</summary>
     function  HasCommentTable: Boolean; virtual; abstract;
   end;
 

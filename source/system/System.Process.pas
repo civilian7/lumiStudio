@@ -1,16 +1,19 @@
 ﻿/// <summary>
-///   프로세스를 띄우고 · 주고받고 · 트리째 세우고 · 나열합니다.
-///   저장소에 여섯 벌로 흩어져 있던 실행기의 자리를 대신합니다.
+///   Starts processes, communicates with them, kills whole trees and lists them.
+///   Takes the place of the six copies of runners scattered across the repository.
 /// </summary>
 /// <remarks>
-///   <para>리눅스에서도 같은 계약입니다. 다른 점:</para>
+///   <para>The same contract holds on Linux. What differs there:</para>
 ///   <list type="bullet">
-///     <item>트리는 세션(<c>setsid</c>)입니다. 스스로 다른 세션으로 떠난 데몬은, 그것을 띄운 프로세스가 이미 끝났으면 찾지 못합니다.
-///       <c>ShowWindow</c> 로 띄운 것은 우리 터미널을 그대로 쓰고 세션을 따로 만들지 않습니다.</item>
-///     <item><c>KillOnParentExit</c>: 우리가 정상으로 끝나면 트리째, 갑자기 죽으면(<c>SIGKILL</c>) 커널이 직계 자식만 세웁니다.</item>
-///     <item>신호로 끝난 자식의 종료 코드는 128 + 신호 번호입니다(<c>SIGKILL</c> 이면 137). Windows 에서는 1 입니다.</item>
-///     <item>명령줄 문자열은 두 시스템 모두 Windows 의 따옴표 규칙으로 나눕니다. 셸을 거치지 않습니다.</item>
-///     <item>환경변수와 프로세스 이름은 대소문자를 가립니다. <c>peOem</c>·<c>peAnsi</c> 는 로캘의 문자 집합입니다.</item>
+///     <item>The tree is a session (<c>setsid</c>). A daemon that left for a session of its own is not found once the process
+///       that started it has ended. What <c>ShowWindow</c> starts uses our terminal and gets no session.</item>
+///     <item><c>KillOnParentExit</c>: the whole tree stops if we end normally; if we are killed (<c>SIGKILL</c>), the kernel
+///       stops only the direct child.</item>
+///     <item>The exit code of a child ended by a signal is 128 + the signal number (137 for <c>SIGKILL</c>). On Windows it is
+///       1.</item>
+///     <item>A command line string is split by the quoting rules of Windows on both systems. No shell is involved.</item>
+///     <item>Environment variables and process names are case-sensitive. <c>peOem</c> and <c>peAnsi</c> are the character set
+///       of the locale.</item>
 ///   </list>
 /// </remarks>
 unit System.Process;
@@ -29,27 +32,27 @@ uses
 {$ENDREGION}
 
 const
-  /// <summary>자식을 띄우지 못했을 때 돌려주는 종료 코드.</summary>
+  /// <summary>Exit code returned when the child could not be started.</summary>
   /// <remarks>
-  ///   주의: 이 값은 실제 종료 코드 <c>0xFFFFFFFF</c> 와 <b>구별되지 않습니다</b>.
-  ///   띄우기 실패인지 알아야 하면 <c>TProcResult.SpawnFailed</c> 를 보세요.
+  ///   Warning: this value is not distinguished from a real exit code <c>0xFFFFFFFF</c>.
+  ///   If you need to know whether starting failed, look at <c>TProcResult.SpawnFailed</c>.
   /// </remarks>
   PROC_SPAWN_FAILED = -1;
 
-  /// <summary>제한 시간을 넘겨 트리째 세웠을 때 돌려주는 종료 코드.</summary>
+  /// <summary>Exit code returned when the time limit was exceeded and the tree was killed.</summary>
   PROC_TIMEOUT = -2;
 
-  /// <summary>취소 질의가 참을 돌려 트리째 세웠을 때 돌려주는 종료 코드.</summary>
+  /// <summary>Exit code returned when the cancel query returned true and the tree was killed.</summary>
   PROC_CANCELLED = -3;
 
-  /// <summary>세션이 모아 두는 stdout/stderr 버퍼의 기본 상한(바이트).</summary>
+  /// <summary>Default limit (bytes) of the stdout/stderr buffer a session accumulates.</summary>
   PROC_DEFAULT_MAX_BUFFER = 16 * 1024 * 1024;
 
 type
-  /// <summary>세션 시작 실패, 호출에 맞지 않는 세션 상태, 자식의 표준입력 쓰기 실패를 알리는 예외.</summary>
+  /// <summary>Exception for session start failure, a session state unfit for the call, or failure to write the child's stdin.</summary>
   EProcessError = class(Exception);
 
-  /// <summary>자식이 뱉은 바이트를 문자열로 옮길 때 쓸 코드페이지.</summary>
+  /// <summary>Code page used to turn the bytes the child emits into strings.</summary>
   TProcEncoding = (
     peAuto,
     peUtf8,
@@ -57,55 +60,54 @@ type
     peAnsi
   );
 
-  /// <summary>자식 프로세스와 주고받을 때 선택한 인코딩 방식을 표시할 이름으로 바꿉니다.</summary>
+  /// <summary>Turns the encoding choice for talking with a child process into a display name.</summary>
   TProcEncodingHelper = record helper for TProcEncoding
-    /// <summary><c>peUtf8</c> · <c>peOem</c> · <c>peAnsi</c> 는 각각 <c>UTF-8</c> · <c>OEM</c> · <c>ANSI</c> 로, 그 밖의 값은 <c>Auto</c> 로 돌려줍니다.</summary>
+    /// <summary>Returns <c>UTF-8</c>, <c>OEM</c>, <c>ANSI</c> for <c>peUtf8</c>, <c>peOem</c>, <c>peAnsi</c>, and <c>Auto</c> for other values.</summary>
     function ToString: string;
   end;
 
-  /// <summary>자식을 띄울 때의 선택 항목.</summary>
+  /// <summary>Options for starting a child.</summary>
   TProcOptions = record
-    /// <summary>출력 디코드 방식. 기본 <c>peAuto</c>(UTF-8 로 엄격 검증 후 실패하면 OEM 코드페이지).</summary>
+    /// <summary>Output decoding. Default <c>peAuto</c> (strict UTF-8 check, falling back to the OEM code page).</summary>
     Encoding: TProcEncoding;
 
-    /// <summary><c>NAME=VALUE</c> 꼴의 환경변수 목록. 기본은 현재 환경에 덮어쓰기.</summary>
+    /// <summary>Environment variable list in <c>NAME=VALUE</c> form. By default overlays the current environment.</summary>
     Env: TArray<string>;
 
-    /// <summary>우리 프로세스가 끝나면 자식 트리도 함께 죽인다(기본 True).</summary>
+    /// <summary>Kills the child tree too when our process ends (default True).</summary>
     KillOnParentExit: Boolean;
 
-    /// <summary>True 면 <c>Env</c> 만으로 환경을 완전히 교체한다.</summary>
+    /// <summary>If True, the environment is completely replaced with <c>Env</c> only.</summary>
     ReplaceEnv: Boolean;
 
-    /// <summary>True 면 자식의 창을 띄운다(GUI 대상). 기본 False — <c>CREATE_NO_WINDOW</c>.</summary>
+    /// <summary>If True, shows the child's window (for GUI targets). Default False: <c>CREATE_NO_WINDOW</c>.</summary>
     ShowWindow: Boolean;
 
-    /// <summary>제한 시간(ms). 0 이면 무제한.</summary>
+    /// <summary>Time limit (ms). 0 means unlimited.</summary>
     TimeoutMs: Cardinal;
 
-    /// <summary>작업 디렉터리. 빈 문자열이면 현재 디렉터리를 물려준다.</summary>
+    /// <summary>Working directory. If empty, the current directory is inherited.</summary>
     WorkDir: string;
 
-    /// <summary>기본값이 채워진 선택 항목을 만듭니다.</summary>
-    /// <returns><c>peAuto</c> · 30초 · 창 없음 · 부모와 함께 종료.</returns>
+    /// <summary>Creates options filled with defaults.</summary>
+    /// <returns><c>peAuto</c>, 30 seconds, no window, ends with the parent.</returns>
     class function Create: TProcOptions; static;
 
-    /// <summary>환경변수 하나를 덮어씁니다(같은 이름이 이미 있으면 바꿉니다).</summary>
-    /// <param name="AName">변수 이름. 대소문자를 구분하지 않습니다.</param>
-    /// <param name="AValue">값</param>
+    /// <summary>Overrides one environment variable (replaces an existing one of the same name).</summary>
+    /// <param name="AName">Variable name. Case-insensitive.</param>
+    /// <param name="AValue">Value</param>
     procedure PutEnv(const AName, AValue: string);
   end;
 
-  /// <summary><c>Exec</c> 의 결과.</summary>
+  /// <summary>Result of <c>Exec</c>.</summary>
   TProcResult = record
     ElapsedMs: Integer;
     ExitCode: Integer;
 
     /// <summary>
-    ///   자식을 아예 띄우지 못했으면 True.
-    ///   주의: <c>ExitCode = PROC_SPAWN_FAILED(-1)</c> 만으로는 <b>실제 종료 코드
-    ///   <c>0xFFFFFFFF</c> 와 구별되지 않습니다</b> — 「없는 프로그램」과 「-1 로 끝난 프로그램」을
-    ///   갈라야 하면 이 값을 보세요.
+    ///   True if the child could not be started at all.
+    ///   Warning: <c>ExitCode = PROC_SPAWN_FAILED(-1)</c> alone is not distinguished from a real exit code
+    ///   <c>0xFFFFFFFF</c>. To tell "no such program" from "program that ended with -1", look at this value.
     /// </summary>
     SpawnFailed: Boolean;
 
@@ -114,13 +116,13 @@ type
     TimedOut: Boolean;
   end;
 
-  /// <summary><c>ExecRaw</c> 의 결과 — 출력을 <b>풀지 않고</b> 바이트 그대로 돌려줍니다.</summary>
+  /// <summary>Result of <c>ExecRaw</c>: returns output bytes as they are, without decoding.</summary>
   TProcRawResult = record
-    /// <summary>취소 질의가 참을 돌려 트리째 세웠으면 True.</summary>
+    /// <summary>True if the cancel query returned true and the tree was killed.</summary>
     Cancelled: Boolean;
     ElapsedMs: Integer;
     ExitCode: Integer;
-    /// <summary>띄우지 못했을 때의 까닭. 띄웠으면 빈 문자열.</summary>
+    /// <summary>Why starting failed. Empty string if started.</summary>
     SpawnError: string;
     SpawnFailed: Boolean;
     StdErr: TBytes;
@@ -128,18 +130,18 @@ type
     TimedOut: Boolean;
   end;
 
-  /// <summary>도는 동안 되풀이해 묻는 취소 질의. True 를 돌려주면 트리째 세웁니다.</summary>
+  /// <summary>Cancel query asked repeatedly while running. Returning True kills the tree.</summary>
   TProcCancelQuery = reference to function: Boolean;
 
-  /// <summary>stderr 에서 읽은 조각 하나. <b>부른 스레드</b>에서 불립니다.</summary>
+  /// <summary>One chunk read from stderr. Called on the calling thread.</summary>
   TProcChunkProc = reference to procedure(const AChunk: TBytes);
 
-  /// <summary>목록에 실려 나오는 프로세스 한 항목.</summary>
+  /// <summary>One process item in a listing.</summary>
   TProcInfo = record
-    /// <summary>실행 파일 이름(경로 없음).</summary>
+    /// <summary>Executable file name (no path).</summary>
     Name: string;
 
-    /// <summary>전체 경로. 주의: 권한이 없어 얻지 못하면 <b>빈 문자열</b>입니다(항목 자체는 남습니다).</summary>
+    /// <summary>Full path. Warning: an empty string if it cannot be obtained for lack of rights (the item remains).</summary>
     Path: string;
 
     ParentPid: Cardinal;
@@ -147,24 +149,24 @@ type
     SessionId: Cardinal;
   end;
 
-  /// <summary>Job 하나와 그 뿌리 프로세스 핸들. <c>Run</c> 이 띄운 것을 나중에 세우려고 들고 있습니다.</summary>
+  /// <summary>One Job and its root process handle. Held to kill later what <c>Run</c> started.</summary>
   TProcJobEntry = record
     Job: THandle;
     Process: THandle;
   end;
 
   /// <summary>
-  ///   자식 프로세스. 인스턴스로 쓰면 <b>표준입출력 세션</b>이 되고,
-  ///   클래스 메서드로 쓰면 단순 실행(<c>Run</c>) · 캡처 실행(<c>Exec</c>) · 목록 · 중지가 됩니다.
+  ///   Child process. As an instance it is a standard I/O session; through class methods it does plain run
+  ///   (<c>Run</c>), captured run (<c>Exec</c>), listing and stopping.
   /// </summary>
   /// <remarks>
-  ///   세션의 계약은 <c>Start</c> → (<c>WriteLine</c>/<c>ReadLine</c> 되풀이) →
-  ///   <c>CloseInput</c> → <c>WaitFor</c> 입니다.
-  ///   주의: <c>CloseInput</c> 이 계약의 일부입니다 — 많은 CLI 가 stdin EOF 를 「끝났다」로 읽으므로
-  ///   부르지 않으면 자식이 영영 끝나지 않습니다.
-  ///   주의: <c>ReadLine</c> 이 제한 시간을 넘기면 그 인스턴스는 <b>버려집니다</b>(<c>Broken</c>).
-  ///   늦게 온 응답이 다음 요청의 답 자리에 끼어들면 그때부터 모든 답이 한 칸씩 밀리고,
-  ///   조용히 틀린 값을 주는 고장이라 찾을 수가 없기 때문입니다.
+  ///   The session contract is <c>Start</c> → (repeat <c>WriteLine</c>/<c>ReadLine</c>) → <c>CloseInput</c> →
+  ///   <c>WaitFor</c>.
+  ///   Warning: <c>CloseInput</c> is part of the contract: many CLIs read stdin EOF as "done", so without it the child
+  ///   never ends.
+  ///   Warning: if <c>ReadLine</c> exceeds the time limit, the instance is discarded (<c>Broken</c>). If a late
+  ///   response slips into the place of the next request's answer, every answer from then shifts by one, a fault that
+  ///   silently gives wrong values and cannot be found.
   /// </remarks>
   TProcess = class
   strict private
@@ -193,8 +195,8 @@ type
     FOutLen: Integer;
     FOutRead: THandle;
 
-    // 주의: ExtractLines 가 마지막으로 훑은 자리. 매번 처음부터 다시 훑으면 개행 없는 큰 덩어리에서
-    //   O(n²) 가 된다(16MB 한 줄에 12.5초 — Exec 은 0.6초였다).
+    // Warning: where ExtractLines last scanned. Rescanning from the start each time becomes O(n²) on a large chunk without
+    //   newlines.
     FOutScan: Integer;
     FPid: Cardinal;
     FProcess: THandle;
@@ -203,9 +205,9 @@ type
     FStarted: Boolean;
     FThread: THandle;
 
-    // 주의: stdin 쓰기를 FLock 과 <b>다른 자물쇠</b>로 지킨다. 같은 것을 쓰면 파이프가 가득 차
-    //   WriteFile 이 막힌 동안 리더 스레드가 FeedOut 에서 그 자물쇠를 기다리며 멈추고,
-    //   그러면 자식은 stdout 을 비워 주는 사람이 없어 영원히 서로 기다린다.
+    // Warning: stdin writes are guarded with a lock different from FLock. With the same one, while WriteFile is
+    //   blocked on a full pipe the reader thread stops waiting for that lock in FeedOut, and then nobody empties the
+    //   child's stdout, so they wait for each other forever.
     FWriteLock: TCriticalSection;
 {$IFNDEF MSWINDOWS}
     { raised when this is freed: a process that left the tree may keep a pipe open for as long as it runs }
@@ -226,244 +228,259 @@ type
     class procedure RegisterJob(APid: Cardinal; AJob, AProcess: THandle); static;
     class procedure SweepJobs; static;
   public
-    /// <summary>기본 선택 항목으로 세션을 준비합니다. 아직 띄우지 않습니다 — <c>Start</c> 를 부르세요.</summary>
-    /// <param name="AExe">실행 파일. 인용은 이쪽에서 합니다.</param>
-    /// <param name="AArgs">인자 배열. 주의: 각 인자는 <c>CommandLineToArgvW</c> 규칙으로 인용됩니다.</param>
+    /// <summary>Prepares a session with default options. Does not start yet: call <c>Start</c>.</summary>
+    /// <param name="AExe">Executable. Quoting is done on this side.</param>
+    /// <param name="AArgs">Argument array. Warning: each argument is quoted by <c>CommandLineToArgvW</c> rules.</param>
     constructor Create(const AExe: string; const AArgs: array of string); overload;
 
-    /// <summary>선택 항목을 지정해 세션을 준비합니다. 아직 띄우지 않습니다.</summary>
-    /// <param name="AExe">실행 파일</param>
-    /// <param name="AArgs">인자 배열</param>
-    /// <param name="AOptions">인코딩 · 제한 시간 · 작업 디렉터리 · 환경변수</param>
+    /// <summary>Prepares a session with the given options. Does not start yet.</summary>
+    /// <param name="AExe">Executable</param>
+    /// <param name="AArgs">Argument array</param>
+    /// <param name="AOptions">Encoding, time limit, working directory, environment variables</param>
     constructor Create(const AExe: string; const AArgs: array of string; const AOptions: TProcOptions); overload;
 
-    /// <summary>이미 조립된 명령행 한 줄로 세션을 준비합니다. 아직 띄우지 않습니다.</summary>
-    /// <param name="ACmdLine">명령행 전체. 주의: 인용은 <b>부르는 쪽 책임</b>입니다(<c>QuoteArg</c> 를 쓰세요).</param>
+    /// <summary>Prepares a session with an already assembled command line. Does not start yet.</summary>
+    /// <param name="ACmdLine">Whole command line. Warning: quoting is the caller's responsibility (use
+    /// <c>QuoteArg</c>).</param>
     /// <remarks>
-    ///   명령행을 통째로 들고 있는 호출부(설정에 「실행 명령」 한 줄이 저장돼 있는 경우)를 위한 길입니다.
-    ///   주의: <c>cmd.exe /c</c> 로 감싸지 마세요 — <c>cmd</c> 는 따옴표가 정확히 둘이 아니면 닫는 따옴표를 벗깁니다.
+    ///   A path for callers holding the whole command line (when a "run command" line is stored in settings).
+    ///   Warning: do not wrap with <c>cmd.exe /c</c>: <c>cmd</c> strips the closing quote unless there are exactly two
+    ///   quotes.
     /// </remarks>
     constructor CreateCmdLine(const ACmdLine: string); overload;
 
-    /// <summary>이미 조립된 명령행 한 줄과 선택 항목으로 세션을 준비합니다.</summary>
-    /// <param name="ACmdLine">명령행 전체. 인용은 부르는 쪽 책임입니다.</param>
-    /// <param name="AOptions">인코딩 · 제한 시간 · 작업 디렉터리 · 환경변수</param>
+    /// <summary>Prepares a session with an already assembled command line and options.</summary>
+    /// <param name="ACmdLine">Whole command line. Quoting is the caller's responsibility.</param>
+    /// <param name="AOptions">Encoding, time limit, working directory, environment variables</param>
     constructor CreateCmdLine(const ACmdLine: string; const AOptions: TProcOptions); overload;
 
-    /// <summary>살아 있으면 트리째 세우고 파이프·리더 스레드를 정리합니다.</summary>
+    /// <summary>If alive, kills the whole tree and cleans up pipes and reader threads.</summary>
     destructor Destroy; override;
 
     /// <summary>
-    ///   자식의 표준입력을 닫아 EOF 를 알립니다.
-    ///   주의: stdin EOF 를 「끝났다」로 읽는 CLI 가 흔하므로 <b>대기 전에 반드시</b> 부르세요.
+    ///   Closes the child's standard input to signal EOF.
+    ///   Warning: CLIs that read stdin EOF as "done" are common, so be sure to call it before waiting.
     /// </summary>
     procedure CloseInput;
 
-    /// <summary>지금까지 모아 둔 stderr 를 버립니다.</summary>
+    /// <summary>Discards the stderr collected so far.</summary>
     /// <remarks>
-    ///   주의: 상주 워커처럼 오래 사는 세션에서는 stderr 가 세션이 끝날 때까지 <b>끝없이 쌓입니다</b>.
-    ///   주기적으로 <c>StdErrText</c> 로 읽어 처리한 뒤 이것으로 비우세요.
-    ///   비우지 않아도 <c>MaxBufferBytes</c> 에서 앞쪽부터 잘려 나가므로 메모리는 터지지 않습니다.
+    ///   Warning: in a long-lived session like a resident worker, stderr piles up endlessly until the session
+    ///   ends. Read and process it periodically with <c>StdErrText</c>, then empty it with this.
+    ///   Even without emptying, it is cut from the front at <c>MaxBufferBytes</c>, so memory does not blow up.
     /// </remarks>
     procedure ClearStdErr;
 
     /// <summary>
-    ///   자식이 띄운 프로세스(손자)를 놓아줍니다. 그 뒤로는 <c>Terminate</c>·소멸·우리 프로세스의 종료가 자식만 세웁니다.
+    ///   Releases processes the child started (grandchildren). After that, <c>Terminate</c>, destruction and the end of
+    ///   our process kill only the child.
     /// </summary>
-    /// <remarks>주의: 손자가 자식의 표준출력을 물려받아 쥐고 있으면 소멸자가 그 손자가 끝날 때까지 기다립니다.</remarks>
+    /// <remarks>Warning: if a grandchild inherited and holds the child's standard output, the destructor waits until
+    /// that grandchild ends.</remarks>
     procedure LeaveChildren;
 
     /// <summary>
-    ///   리더 스레드가 모아 둔 다음 한 줄을 꺼냅니다. 줄이 없으면 제한 시간까지 기다립니다.
+    ///   Takes the next line the reader thread collected. Waits up to the time limit if there is none.
     /// </summary>
-    /// <param name="ALine">꺼낸 줄. 끝의 CR/LF 는 떼어 냅니다.</param>
-    /// <param name="ATimeoutMs">제한 시간(ms). 0 이면 선택 항목의 <c>TimeoutMs</c>.</param>
-    /// <returns>줄을 꺼냈으면 True. 자식이 출력을 끝냈거나(EOF) 제한 시간을 넘겼으면 False.</returns>
-    /// <exception cref="EProcessError">아직 <c>Start</c> 하지 않았거나, 이미 버려진(<c>Broken</c>) 인스턴스인 경우</exception>
-    /// <remarks>주의: 제한 시간을 넘기면 트리를 세우고 <c>Broken</c> 을 세웁니다. 그 뒤로는 쓸 수 없습니다.</remarks>
+    /// <param name="ALine">The line taken. Trailing CR/LF removed.</param>
+    /// <param name="ATimeoutMs">Time limit (ms). 0 means the options' <c>TimeoutMs</c>.</param>
+    /// <returns>True if a line was taken. False if the child finished output (EOF) or the time limit passed.</returns>
+    /// <exception cref="EProcessError">Not yet <c>Start</c>ed, or an already discarded (<c>Broken</c>)
+    /// instance</exception>
+    /// <remarks>Warning: exceeding the time limit kills the tree and sets <c>Broken</c>. It cannot be used
+    /// afterwards.</remarks>
     function  ReadLine(out ALine: string; ATimeoutMs: Cardinal = 0): Boolean;
 
-    /// <summary>파이프를 만들고 자식을 띄웁니다. 리더 스레드가 곧바로 출력을 빨아들이기 시작합니다.</summary>
-    /// <exception cref="EProcessError">파이프를 만들지 못했거나 <c>CreateProcess</c> 가 실패한 경우</exception>
+    /// <summary>Creates pipes and starts the child. The reader thread starts draining output right away.</summary>
+    /// <exception cref="EProcessError">The pipes could not be made or <c>CreateProcess</c> failed</exception>
     procedure Start;
 
-    /// <summary>자식과 그 손자까지 강제로 세웁니다(Job Object).</summary>
-    /// <remarks>주의: Job 할당이 실패했던 경우에는 <c>TerminateProcess</c> 폴백으로 내려가며, 그 사실은 로그에 남아 있습니다.</remarks>
+    /// <summary>Forcibly kills the child and its grandchildren (Job Object).</summary>
+    /// <remarks>Warning: if Job assignment failed, it falls back to <c>TerminateProcess</c>, which is in the
+    /// log.</remarks>
     procedure Terminate;
 
-    /// <summary>자식이 끝나기를 기다립니다.</summary>
-    /// <param name="ATimeoutMs">제한 시간(ms). <c>INFINITE</c> 면 무제한.</param>
-    /// <returns>제한 시간 안에 끝났으면 True.</returns>
+    /// <summary>Waits for the child to end.</summary>
+    /// <param name="ATimeoutMs">Time limit (ms). <c>INFINITE</c> means unlimited.</param>
+    /// <returns>True if it ended within the time limit.</returns>
     function  WaitFor(ATimeoutMs: Cardinal = INFINITE): Boolean;
 
-    /// <summary>자식의 표준입력에 그대로 씁니다(줄바꿈을 붙이지 않습니다).</summary>
-    /// <param name="AText">보낼 문자열</param>
-    /// <exception cref="EProcessError">시작 전이거나 버려진 인스턴스이거나 쓰기가 실패한 경우</exception>
+    /// <summary>Writes to the child's standard input as is (no line break added).</summary>
+    /// <param name="AText">String to send</param>
+    /// <exception cref="EProcessError">Before start, a discarded instance, or the write failed</exception>
     procedure Write(const AText: string);
 
-    /// <summary>자식의 표준입력에 한 줄을 씁니다(<c>#10</c> 을 붙입니다).</summary>
-    /// <param name="AText">보낼 줄</param>
-    /// <exception cref="EProcessError">시작 전이거나 버려진 인스턴스이거나 쓰기가 실패한 경우</exception>
+    /// <summary>Writes one line to the child's standard input (adds <c>#10</c>).</summary>
+    /// <param name="AText">Line to send</param>
+    /// <exception cref="EProcessError">Before start, a discarded instance, or the write failed</exception>
     procedure WriteLine(const AText: string);
 
     /// <summary>
-    ///   자식을 띄우고 <b>기다리지 않습니다</b>. 파이프를 만들지 않습니다.
+    ///   Starts the child and does not wait. Makes no pipes.
     /// </summary>
-    /// <param name="AExe">실행 파일</param>
-    /// <param name="AArgs">인자 배열</param>
-    /// <param name="AOptions">선택 항목</param>
-    /// <returns>자식의 PID. 띄우지 못했으면 0.</returns>
+    /// <param name="AExe">Executable</param>
+    /// <param name="AArgs">Argument array</param>
+    /// <param name="AOptions">Options</param>
+    /// <returns>PID of the child. 0 if it could not be started.</returns>
     /// <remarks>
-    ///   주의: 자식은 Job 에 들어갑니다 — 그래야 나중에 <c>KillTree</c> 가 성립합니다.
-    ///   기본값 <c>KillOnParentExit=True</c> 라 <b>우리 프로세스가 끝나면 자식도 죽습니다</b>.
-    ///   따로 살아남아야 하는 것을 띄울 때는 그 값을 False 로 두세요.
-    ///   주의: 창을 띄우지 않는 경우(<c>ShowWindow=False</c>) 표준입출력은 모두 <c>NUL</c> 로 갑니다.
+    ///   Warning: the child goes into a Job: only then does <c>KillTree</c> work later.
+    ///   With the default <c>KillOnParentExit=True</c>, the child dies when our process ends.
+    ///   Set it to False when starting something that must survive on its own.
+    ///   Warning: when no window is shown (<c>ShowWindow=False</c>), all standard I/O goes to <c>NUL</c>.
     /// </remarks>
     class function Run(const AExe: string; const AArgs: array of string; const AOptions: TProcOptions): Cardinal; overload; static;
 
-    /// <summary>기본 선택 항목으로 자식을 띄우고 기다리지 않습니다.</summary>
-    /// <param name="AExe">실행 파일</param>
-    /// <param name="AArgs">인자 배열</param>
-    /// <returns>자식의 PID. 띄우지 못했으면 0.</returns>
+    /// <summary>Starts a child with default options and does not wait.</summary>
+    /// <param name="AExe">Executable</param>
+    /// <param name="AArgs">Argument array</param>
+    /// <returns>PID of the child. 0 if it could not be started.</returns>
     class function Run(const AExe: string; const AArgs: array of string): Cardinal; overload; static;
 
-    /// <summary>자식을 띄워 끝까지 기다리고 stdout/stderr 를 따로 모아 돌려줍니다.</summary>
-    /// <param name="AExe">실행 파일</param>
-    /// <param name="AArgs">인자 배열</param>
-    /// <param name="AOptions">선택 항목</param>
-    /// <returns>종료 코드와 출력. 띄우지 못했으면 <c>PROC_SPAWN_FAILED</c>, 제한 시간을 넘겼으면 <c>PROC_TIMEOUT</c>.</returns>
-    /// <remarks>주의: 자식의 표준입력은 <c>NUL</c> 입니다 — 그러지 않으면 자격 증명을 묻는 도구가 영원히 기다립니다.</remarks>
+    /// <summary>Starts the child, waits until it ends and returns stdout/stderr collected separately.</summary>
+    /// <param name="AExe">Executable</param>
+    /// <param name="AArgs">Argument array</param>
+    /// <param name="AOptions">Options</param>
+    /// <returns>Exit code and output. <c>PROC_SPAWN_FAILED</c> if it could not start, <c>PROC_TIMEOUT</c> if the time
+    /// limit passed.</returns>
+    /// <remarks>Warning: the child's standard input is <c>NUL</c>: otherwise tools asking for credentials would wait
+    /// forever.</remarks>
     class function Exec(const AExe: string; const AArgs: array of string; const AOptions: TProcOptions): TProcResult; overload; static;
 
-    /// <summary>제한 시간과 작업 디렉터리만 지정해 캡처 실행합니다.</summary>
-    /// <param name="AExe">실행 파일</param>
-    /// <param name="AArgs">인자 배열</param>
-    /// <param name="ATimeoutMs">제한 시간(ms). 0 이면 무제한.</param>
-    /// <param name="AWorkDir">작업 디렉터리</param>
-    /// <returns>종료 코드와 출력</returns>
+    /// <summary>Captured run specifying only the time limit and working directory.</summary>
+    /// <param name="AExe">Executable</param>
+    /// <param name="AArgs">Argument array</param>
+    /// <param name="ATimeoutMs">Time limit (ms). 0 means unlimited.</param>
+    /// <param name="AWorkDir">Working directory</param>
+    /// <returns>Exit code and output</returns>
     class function Exec(const AExe: string; const AArgs: array of string; ATimeoutMs: Cardinal = 30000; const AWorkDir: string = ''): TProcResult; overload; static;
 
-    /// <summary>이미 조립된 명령행 한 줄로 캡처 실행합니다.</summary>
-    /// <param name="ACmdLine">명령행 전체. 주의: 인용은 <b>부르는 쪽 책임</b>입니다(<c>QuoteArg</c> 를 쓰세요).</param>
-    /// <param name="AOptions">선택 항목</param>
-    /// <returns>종료 코드와 출력</returns>
-    /// <remarks>주의: <c>cmd.exe /c</c> 로 감싸지 마세요 — <c>cmd</c> 는 따옴표가 정확히 둘이 아니면 닫는 따옴표를 벗깁니다. 셸 기능이 필요하면 <c>cmd.exe</c> 를 대상으로 <b>명시</b>하세요.</remarks>
+    /// <summary>Captured run with an already assembled command line.</summary>
+    /// <param name="ACmdLine">Whole command line. Warning: quoting is the caller's responsibility (use
+    /// <c>QuoteArg</c>).</param>
+    /// <param name="AOptions">Options</param>
+    /// <returns>Exit code and output</returns>
+    /// <remarks>Warning: do not wrap with <c>cmd.exe /c</c>: <c>cmd</c> strips the closing quote unless there are
+    /// exactly two quotes. If you need shell features, name <c>cmd.exe</c> as the target.</remarks>
     class function ExecCmdLine(const ACmdLine: string; const AOptions: TProcOptions): TProcResult; static;
 
-    /// <summary>자식을 띄워 끝까지 기다리고, 출력을 <b>바이트 그대로</b> 돌려줍니다.</summary>
-    /// <param name="AExe">실행 파일</param>
-    /// <param name="AArgs">인자 배열. 각 인자는 <c>CommandLineToArgvW</c> 규칙으로 인용됩니다.</param>
-    /// <param name="AOptions">제한 시간 · 작업 디렉터리 · 환경변수(<c>Encoding</c> 은 쓰이지 않습니다)</param>
-    /// <param name="AInput">자식 stdin 으로 보낼 바이트. 비면 stdin 은 <c>NUL</c> 입니다.</param>
-    /// <param name="AIsCancelled">취소 질의. nil 이면 취소하지 않습니다.</param>
-    /// <param name="AOnStdErr">stderr 조각을 읽는 대로 받는 콜백. nil 이면 부르지 않습니다.</param>
-    /// <returns>종료 코드와 바이트 출력. 취소면 <c>PROC_CANCELLED</c>, 제한 시간이면 <c>PROC_TIMEOUT</c>.</returns>
+    /// <summary>Starts the child, waits until it ends and returns the output as raw bytes.</summary>
+    /// <param name="AExe">Executable</param>
+    /// <param name="AArgs">Argument array. Each is quoted by <c>CommandLineToArgvW</c> rules.</param>
+    /// <param name="AOptions">Time limit, working directory, environment variables (<c>Encoding</c> is not used)</param>
+    /// <param name="AInput">Bytes to send to the child's stdin. If empty, stdin is <c>NUL</c>.</param>
+    /// <param name="AIsCancelled">Cancel query. No cancelling if nil.</param>
+    /// <param name="AOnStdErr">Callback receiving stderr chunks as they are read. Not called if nil.</param>
+    /// <returns>Exit code and byte output. <c>PROC_CANCELLED</c> on cancel, <c>PROC_TIMEOUT</c> on time limit.</returns>
     /// <remarks>
-    ///   주의: stdin 쓰기는 <b>따로 도는 스레드</b>가 한다 — 다 쓰고 나서 읽으면 자식이 stdout 을 가득 채운 채 멈춰 서로 막힌다
-    ///   (파이프 버퍼는 4KB).
-    ///   주의: <c>AIsCancelled</c>·<c>AOnStdErr</c> 는 <b>부른 스레드</b>에서 불립니다. 화면을 만지려면 부르는 쪽이 메인으로 넘깁니다.
-    ///   주의: 출력에 상한을 두지 않습니다(<c>MaxBufferBytes</c> 는 세션 판의 것) — 큰 blob 을 그대로 받아야 한다.
+    ///   Warning: stdin is written by a separate thread: reading only after writing all would let the child stop
+    ///   with stdout full and both block (the pipe buffer is 4KB).
+    ///   Warning: <c>AIsCancelled</c> and <c>AOnStdErr</c> are called on the calling thread. To touch the
+    ///   screen, the caller passes to the main thread.
+    ///   Warning: output has no limit (<c>MaxBufferBytes</c> belongs to the session side): a large blob must be
+    ///   received as is.
     /// </remarks>
     class function ExecRaw(const AExe: string; const AArgs: array of string; const AOptions: TProcOptions;
       const AInput: TBytes; const AIsCancelled: TProcCancelQuery = nil;
       const AOnStdErr: TProcChunkProc = nil): TProcRawResult; static;
 
-    /// <summary>PID 로 프로세스 하나를 찾습니다.</summary>
-    /// <param name="APid">찾을 PID</param>
-    /// <param name="AInfo">찾은 항목</param>
-    /// <returns>찾았으면 True</returns>
+    /// <summary>Finds one process by PID.</summary>
+    /// <param name="APid">PID to find</param>
+    /// <param name="AInfo">The item found</param>
+    /// <returns>True if found</returns>
     class function Find(APid: Cardinal; out AInfo: TProcInfo): Boolean; static;
 
-    /// <summary>그 PID 가 지금 살아 있는지 봅니다.</summary>
-    /// <param name="APid">볼 PID</param>
-    /// <returns>살아 있으면 True</returns>
+    /// <summary>Checks whether that PID is alive now.</summary>
+    /// <param name="APid">PID to check</param>
+    /// <returns>True if alive</returns>
     class function IsRunning(APid: Cardinal): Boolean; overload; static;
 
-    /// <summary>그 이름의 프로세스가 하나라도 살아 있는지 봅니다.</summary>
-    /// <param name="AName">실행 파일 이름(예: <c>notepad.exe</c>). 대소문자를 구분하지 않습니다.</param>
-    /// <returns>하나라도 있으면 True</returns>
+    /// <summary>Checks whether any process of that name is alive.</summary>
+    /// <param name="AName">Executable name (e.g. <c>notepad.exe</c>). Case-insensitive.</param>
+    /// <returns>True if there is any</returns>
     class function IsRunning(const AName: string): Boolean; overload; static;
 
-    /// <summary>프로세스 하나만 강제로 세웁니다(손자는 남습니다).</summary>
-    /// <param name="APid">세울 PID</param>
-    /// <returns>세웠으면 True</returns>
+    /// <summary>Forcibly kills only one process (grandchildren remain).</summary>
+    /// <param name="APid">PID to kill</param>
+    /// <returns>True if killed</returns>
     class function Kill(APid: Cardinal): Boolean; static;
 
-    /// <summary>그 PID 를 뿌리로 트리째 세웁니다.</summary>
-    /// <param name="APid">뿌리 PID</param>
-    /// <returns>뿌리를 세웠으면 True</returns>
+    /// <summary>Kills the whole tree rooted at that PID.</summary>
+    /// <param name="APid">Root PID</param>
+    /// <returns>True if the root was killed</returns>
     /// <remarks>
-    ///   우리가 <c>Run</c> 으로 띄운 것이면 Job 으로 확실하게 한 번에 세웁니다.
-    ///   주의: 그 밖의 프로세스는 Job 이 없어 스냅샷으로 부모-자식을 되짚어 내려갑니다 —
-    ///   PID 재사용을 막으려 생성 시각을 견주지만, 되짚는 사이에 새로 생긴 손자는 놓칠 수 있습니다.
+    ///   What we started with <c>Run</c> is killed reliably at once through the Job.
+    ///   Warning: other processes have no Job, so parent-child links are traced down from a snapshot: creation times are
+    ///   compared to guard against PID reuse, but grandchildren appearing while tracing may be missed.
     /// </remarks>
     class function KillTree(APid: Cardinal): Boolean; static;
 
-    /// <summary>지금 살아 있는 프로세스를 모두 나열합니다.</summary>
-    /// <returns>PID · 부모 PID · 이름 · 경로 · 세션. 주의: 권한이 없어 경로를 못 얻은 항목도 <b>빠지지 않습니다</b>(경로가 빈 문자열).</returns>
+    /// <summary>Lists all processes alive now.</summary>
+    /// <returns>PID, parent PID, name, path, session. Warning: items whose path could not be obtained for lack of rights
+    /// are not left out (the path is an empty string).</returns>
     class function List: TArray<TProcInfo>; static;
 
-    /// <summary>지금 살아 있는 프로세스를 <b>이름·PID·부모 PID 만</b> 채워 나열합니다.</summary>
+    /// <summary>Lists processes alive now, filling only name, PID and parent PID.</summary>
     /// <returns>
-    ///   PID · 부모 PID · 이름. 주의: <c>Path</c> 는 <b>빈 문자열</b>, <c>SessionId</c> 는 <b>0</b> 입니다 —
-    ///   못 얻은 것이 아니라 <b>묻지 않은</b> 것입니다.
+    ///   PID, parent PID, name. Warning: <c>Path</c> is an empty string and <c>SessionId</c> is 0: not
+    ///   because they could not be obtained but because they were not asked.
     /// </returns>
     /// <remarks>
-    ///   주의: 빠른 까닭: <c>List</c> 는 항목마다 <c>OpenProcess</c> + <c>QueryFullProcessImageName</c> +
-    ///   <c>ProcessIdToSessionId</c> 를 부릅니다(실측 579항목 47ms). 여기서는 그 셋을 <b>건너뛰고</b>
-    ///   스냅샷이 이미 실어 주는 값만 씁니다 — 이름·PID·부모 PID 는 공짜입니다.
-    ///   이름만 맞춰 보면 되는 자리(실행 여부 확인 · 이름으로 종료 · 폴링 루프)에 쓰세요.
-    ///   경로나 세션이 필요하면 <c>List</c> 를 쓰세요.
-    ///   주의: 항목 수는 <c>List</c> 와 <b>같습니다</b> — 권한이 없어도 항목을 버리지 않습니다.
+    ///   Warning: why it is fast: <c>List</c> calls <c>OpenProcess</c> + <c>QueryFullProcessImageName</c> +
+    ///   <c>ProcessIdToSessionId</c> for every item. Here those three are skipped and only values the snapshot
+    ///   already carries are used: name, PID and parent PID are free.
+    ///   Use it where matching the name is enough (checking whether it runs, killing by name, polling loops). Use
+    ///   <c>List</c> if you need the path or session.
+    ///   Warning: the item count is the same as <c>List</c>: items are not dropped even without rights.
     /// </remarks>
     class function ListBasic: TArray<TProcInfo>; static;
 
-    /// <summary>이름으로 걸러 나열합니다.</summary>
-    /// <param name="AName">실행 파일 이름. 대소문자를 구분하지 않습니다.</param>
-    /// <returns>이름이 맞는 항목들</returns>
+    /// <summary>Lists filtered by name.</summary>
+    /// <param name="AName">Executable file name. Case-insensitive.</param>
+    /// <returns>Items whose name matches</returns>
     class function ListByName(const AName: string): TArray<TProcInfo>; static;
 
-    /// <summary>제한 시간을 넘겨 버려진 인스턴스이면 True. 그 뒤로는 주고받을 수 없습니다.</summary>
+    /// <summary>True if the instance was discarded for exceeding the time limit. It can no longer exchange data.</summary>
     property Broken: Boolean read FBroken;
 
-    /// <summary>자식의 종료 코드. 아직 돌고 있으면 <c>STILL_ACTIVE</c>($103).</summary>
+    /// <summary>Child's exit code. <c>STILL_ACTIVE</c>($103) while still running.</summary>
     property ExitCode: Integer read GetExitCode;
 
-    /// <summary>세션이 모아 두는 stdout/stderr 버퍼의 상한(바이트). 0 이면 무제한.</summary>
+    /// <summary>Limit (bytes) of the stdout/stderr buffer the session accumulates. 0 means unlimited.</summary>
     /// <remarks>
-    ///   주의: 기본 <c>PROC_DEFAULT_MAX_BUFFER</c>(16MB). 넘치면 stderr 는 <b>앞쪽을 버리고</b>
-    ///   최근 것을 남기고, stdout 은 그때까지 모인 것을 <b>한 줄로 끊어</b> 내보냅니다
-    ///   (개행을 한 번도 안 주는 자식이 있기 때문입니다). 어느 쪽이든 로그에 남습니다.
+    ///   Warning: default <c>PROC_DEFAULT_MAX_BUFFER</c> (16MB). On overflow stderr drops the front and keeps the
+    ///   recent, and stdout sends out what has accumulated cut as one line (some children never give a newline).
+    ///   Either way it goes to the log.
     /// </remarks>
     property MaxBufferBytes: Integer read FMaxBuffer write FMaxBuffer;
 
-    /// <summary>자식의 PID. 아직 띄우지 않았으면 0.</summary>
+    /// <summary>Child's PID. 0 if not started yet.</summary>
     property Pid: Cardinal read FPid;
 
-    /// <summary>자식이 아직 돌고 있으면 True.</summary>
+    /// <summary>True if the child is still running.</summary>
     property Running: Boolean read GetRunning;
 
-    /// <summary>세션이 시작된 뒤 지금까지 자식이 stderr 로 뱉은 전부.</summary>
+    /// <summary>Everything the child has written to stderr since the session started.</summary>
     property StdErrText: string read GetStdErrText;
   end;
 
 {$IFNDEF MSWINDOWS}
-  /// <summary><c>TChildProcess</c> 가 받는 열린 파일들.</summary>
+  /// <summary>The open files a <c>TChildProcess</c> receives.</summary>
   TChildFiles = record
-    /// <summary>표준 입력. 0 이면 <c>/dev/null</c>.</summary>
+    /// <summary>Standard input. 0: <c>/dev/null</c>.</summary>
     StdIn: THandle;
-    /// <summary>표준 출력. 0 이면 우리 것을 같이 씁니다.</summary>
+    /// <summary>Standard output. 0: shares ours.</summary>
     StdOut: THandle;
-    /// <summary>표준 오류. 0 이면 우리 것을 같이 씁니다.</summary>
+    /// <summary>Standard error. 0: shares ours.</summary>
     StdErr: THandle;
-    /// <summary>자식에게 3번(<c>CHILD_EXTRA_FILE</c>)으로 줄 파일. 0 이면 없습니다.</summary>
+    /// <summary>The file the child gets as number 3 (<c>CHILD_EXTRA_FILE</c>). 0: none.</summary>
     Extra: THandle;
   end;
 
-  /// <summary>표준 파일을 부르는 쪽이 정하고 핸들로 기다릴 수 있는 자식. 리눅스에만 있습니다(서버의 감독이 작업 프로세스를 띄우는 자리).</summary>
+  /// <summary>A child whose standard files the caller chooses and that can be waited for by its handle. Only on Linux.</summary>
   /// <remarks>
-  ///   자식은 제 세션을 갖습니다: 터미널의 Ctrl+C 가 가지 않고, 소멸·<c>Kill</c> 은 세션째 세웁니다.
-  ///   <c>TChildFiles</c> 의 것 말고는 아무 파일도 물려받지 않고, 새 권한도 얻지 못합니다(<c>PR_SET_NO_NEW_PRIVS</c>).
+  ///   The child has a session of its own: Ctrl+C in the terminal does not reach it, and Destroy and <c>Kill</c> stop the
+  ///   whole session.
+  ///   It inherits no file but those of <c>TChildFiles</c> and cannot gain rights (<c>PR_SET_NO_NEW_PRIVS</c>).
   /// </remarks>
   TChildProcess = class
   strict private
@@ -472,51 +489,53 @@ type
     FProcess: THandle;
     function GetExitCode: Integer;
   public
-    /// <summary>자식을 띄웁니다. 받은 파일은 부른 쪽의 것으로 남습니다.</summary>
-    /// <param name="ACmdLine">명령행 전체. 인용은 부르는 쪽 책임입니다(<c>QuoteArg</c>).</param>
-    /// <param name="AOptions">작업 디렉터리 · 환경변수 · <c>KillOnParentExit</c></param>
-    /// <param name="AFiles">자식이 받을 파일들</param>
-    /// <exception cref="EProcessError">띄우지 못한 경우</exception>
+    /// <summary>Starts the child. The files stay the caller's to close.</summary>
+    /// <param name="ACmdLine">The whole command line. Quoting is up to the caller (<c>QuoteArg</c>).</param>
+    /// <param name="AOptions">Working directory, environment variables, <c>KillOnParentExit</c>.</param>
+    /// <param name="AFiles">The files the child receives.</param>
+    /// <exception cref="EProcessError">It could not be started.</exception>
     constructor Create(const ACmdLine: string; const AOptions: TProcOptions; const AFiles: TChildFiles);
-    /// <summary>살아 있으면 세션째 세웁니다.</summary>
+    /// <summary>Stops the whole session if it is alive.</summary>
     destructor Destroy; override;
-    /// <summary>자식이 끝났으면 True.</summary>
+    /// <summary>True once the child has ended.</summary>
     function  HasEnded: Boolean;
-    /// <summary>세션째 세우고 자식이 끝나기를 기다립니다.</summary>
+    /// <summary>Stops the whole session and waits for the child to end.</summary>
     procedure Kill;
-    /// <summary>종료 코드. 도는 동안은 <c>STILL_ACTIVE</c>($103), 신호로 끝났으면 128 + 신호 번호입니다.</summary>
+    /// <summary>The exit code. <c>STILL_ACTIVE</c> ($103) while running, 128 + the signal number if a signal ended it.</summary>
     property ExitCode: Integer read GetExitCode;
-    /// <summary>pidfd. 자식이 끝나면 <c>poll</c> 이 읽을 것이 있다고 합니다.</summary>
+    /// <summary>The pidfd. <c>poll</c> reports it readable once the child has ended.</summary>
     property Handle: THandle read FProcess;
-    /// <summary>자식의 PID.</summary>
+    /// <summary>The PID of the child.</summary>
     property Pid: Cardinal read FPid;
   end;
 
 const
-  /// <summary><c>TChildFiles.Extra</c> 가 자식에게서 갖는 번호.</summary>
+  /// <summary>The number <c>TChildFiles.Extra</c> has in the child.</summary>
   CHILD_EXTRA_FILE = 3;
 {$ENDIF}
 
 /// <summary>
-///   명령행 인자 하나를 Windows <c>CommandLineToArgvW</c> 규칙에 맞게 인용합니다.
-///   (따옴표 앞 백슬래시 런 2배 + <c>\"</c>, 종료 따옴표 앞 런 2배)
+///   Quotes one command line argument by Windows <c>CommandLineToArgvW</c> rules.
+///   (Backslash runs before a quote doubled plus <c>\"</c>, runs before the closing quote doubled)
 /// </summary>
-/// <param name="AArg">인용할 인자</param>
-/// <returns>인용이 필요 없으면 원문 그대로, 필요하면 따옴표로 감싼 결과</returns>
+/// <param name="AArg">Argument to quote</param>
+/// <returns>The original as is if no quoting is needed, otherwise wrapped in quotes</returns>
 function QuoteArg(const AArg: string): string;
 
-/// <summary>실행 파일과 인자 배열을 하나의 명령행으로 조립합니다(각 조각을 <c>QuoteArg</c> 로 인용).</summary>
-/// <param name="AExe">실행 파일</param>
-/// <param name="AArgs">인자 배열</param>
-/// <returns>조립된 명령행</returns>
+/// <summary>Assembles an executable and argument array into one command line (each piece quoted with <c>QuoteArg</c>).</summary>
+/// <param name="AExe">Executable</param>
+/// <param name="AArgs">Argument array</param>
+/// <returns>The assembled command line</returns>
 function BuildCmdLine(const AExe: string; const AArgs: array of string): string;
 
-/// <summary>PATH 에서 실행 파일을 찾습니다.</summary>
-/// <param name="AName">찾을 이름(확장자가 없으면 <c>.exe</c> 를 붙입니다). 경로가 든 이름은 찾지 않고 있는지만 봅니다.</param>
-/// <returns>찾은 전체 경로. 없으면 빈 문자열.</returns>
+/// <summary>Finds an executable in PATH.</summary>
+/// <param name="AName">Name to find (<c>.exe</c> added if there is no extension). A name containing a path is not
+/// searched for, only checked for existence.</param>
+/// <returns>Full path found. Empty string if none.</returns>
 /// <remarks>
-///   찾는 순서는 앱 폴더 → 시스템 폴더 → Windows 폴더 → <c>PATH</c> 의 절대 경로 항목입니다.
-///   주의: <b>현재 폴더와 상대 경로 PATH 항목은 보지 않습니다</b> — 열어 둔 폴더에 놓인 같은 이름의 exe 를 집지 않게.
+///   Search order is application folder → system folder → Windows folder → absolute path entries of <c>PATH</c>.
+///   Warning: the current folder and relative PATH entries are not searched, so that an exe of the same name
+///   lying in an opened folder is not picked up.
 /// </remarks>
 function FindInPath(const AName: string): string;
 
@@ -1136,13 +1155,13 @@ end;
 ///   자식을 만들어 Job 에 넣고 재개합니다.
 ///   주의: 순서(CREATE_SUSPENDED → Assign → Resume)를 지켜야 그 사이에 자식이 띄운 손자가 빠져나가지 않습니다.
 /// </summary>
-{ 우리 쪽에 남는 파이프 끝: 자식이 물려받지 않는다 }
+{ the end of the pipe that stays ours: the child does not inherit it }
 procedure KeepPipeEnd(AHandle: THandle);
 begin
   SetHandleInformation(AHandle, HANDLE_FLAG_INHERIT, 0);
 end;
 
-{ 프로세스 핸들과 그 트리(Job)를 놓는다 }
+{ lets go of the process handle and of its tree (job) }
 procedure CloseTree(var AProcess, AJob: THandle);
 begin
   CloseIfOpen(AProcess);

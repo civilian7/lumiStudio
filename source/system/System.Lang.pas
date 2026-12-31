@@ -1,6 +1,7 @@
 ﻿/// <summary>
-///   다국어 지원 모듈. 외부 .lang 파일 기반. 클래스 싱글턴 TLang.Instance 로 구성하며,
-///   기존 SLang/SLangDef 등 자유함수는 Instance 로 위임하는 얇은 래퍼로 하위호환 유지한다.
+///   Multilingual support module. Based on external .lang files. Built around the class singleton TLang.Instance;
+///   the existing free functions such as SLang/SLangDef are thin wrappers that delegate to Instance for backward
+///   compatibility.
 /// </summary>
 unit System.Lang;
 
@@ -21,286 +22,293 @@ uses
 
 type
   /// <summary>
-  ///   <c>resourcestring</c> 하나를 그 주소(<see cref="PResStringRec"/>)와 등록 키 이름으로 짝짓는 항목.
-  ///   생성기가 유닛의 <c>resourcestring</c> 블록을 훑어 이 배열을 만들어 <see cref="RegisterLangStrings"/> 에 넘긴다.
+  ///   Item pairing one <c>resourcestring</c> with its address (<see cref="PResStringRec"/>) and registration key name.
+  ///   The generator scans a unit's <c>resourcestring</c> block, makes this array and passes it to
+  ///   <see cref="RegisterLangStrings"/>.
   /// </summary>
   TResStringItem = record
-    /// <summary><c>@문자열상수</c> 로 얻는 리소스 문자열 주소. 프로세스 내내 고유·불변이라 딕셔너리 키로 쓴다.</summary>
+    /// <summary>Resource string address from <c>@stringConstant</c>: unique and fixed for the process, used as a key.</summary>
     Res: PResStringRec;
-    /// <summary>유닛 내 식별자 이름(예: <c>SFileNotFound</c>). 최종 키는 <c>유닛명.Name</c>.</summary>
+    /// <summary>Identifier name within the unit (e.g. <c>SFileNotFound</c>). The final key is <c>UnitName.Name</c>.</summary>
     Name: string;
   end;
 
-  /// <summary>프로그램에 들어 있는 문구 — 언어 코드와 .lang 파일의 내용.</summary>
+  /// <summary>Text included in the program: language code and the content of a .lang file.</summary>
   TBuiltinLang = record
     Code: string;
     Text: string;
   end;
 
-  /// <summary>다국어(i18n) 싱글턴. 스레드세이프. Instance 로 접근.</summary>
+  /// <summary>Multilingual (i18n) singleton. Thread safe. Accessed through Instance.</summary>
   TLang = class
   strict private
     class var FInstance: TLang;
     class constructor Create;
     class destructor Destroy;
   private
-    FAutoLoaded: Boolean;                         // 기본 언어 파일 자동 로드를 이미 시도했는지. FLock 보호
+    FAutoLoaded: Boolean;                         // Whether automatic loading of the default language file was already tried. Protected by FLock
     FLangCode: string;
     FLangName: string;
-    FLock: TObject;                              // 쓰는 쪽끼리의 직렬화(재진입 System.TMonitor)
+    FLock: TObject;                              // Serialization among writers (reentrant System.TMonitor)
     FMap: TDictionary<string, string>;
-    { 주의: 조회(SLang·SRes)는 FLock 을 잡지 않고 <b>FReadLock 의 읽기 잠금만</b> 잡는다 — 화면을 그리는
-      스레드와 워커들이 한 줄로 서지 않게 하려는 것이다. 그래서 FMap·FResCache 를 고치는 쪽은
-      FLock 을 쥔 채 FReadLock 의 쓰기 잠금까지 잡는다(순서는 언제나 FLock 먼저). }
+    { Warning: lookups (SLang, SRes) do not take FLock but only the read lock of FReadLock, so that the thread
+      drawing the screen and the workers do not line up in one queue. So whoever changes FMap or FResCache holds FLock
+      and also takes the write lock of FReadLock (the order is always FLock first). }
     FReadLock: TLightweightMREW;
-    { resourcestring 주소 → 지금 언어로 푼 최종 글자(번역문 또는 컴파일된 원문). 등록된 주소만 담는다.
-      사전·등록표·추적 설정이 바뀌면 통째로 비운다. FReadLock 보호 }
+    { resourcestring address → final characters resolved in the current language (translation or compiled original).
+      Holds only registered addresses. Cleared entirely when the dictionary, registration table or tracking settings
+      change. Protected by FReadLock }
     FResCache: TDictionary<PResStringRec, string>;
-    FMissingKeys: TDictionary<string, Boolean>;  // 미싱 키 수집(지연 생성). FLock 보호
-    FObserverSeq: Integer;                        // 옵저버 핸들 시퀀스. FLock 보호
-    FObservers: TDictionary<Integer, TProc>;      // 핸들→콜백. FLock 보호(콜백 비교 대신 핸들로 관리)
-    FResMap: TDictionary<PResStringRec, string>;  // resourcestring 주소→등록키(유닛명.식별자). FLock 보호
+    FMissingKeys: TDictionary<string, Boolean>;  // Missing key collection (created lazily). Protected by FLock
+    FObserverSeq: Integer;                        // Observer handle sequence. Protected by FLock
+    FObservers: TDictionary<Integer, TProc>;      // Handle → callback. Protected by FLock (managed by handle instead of comparing callbacks)
+    FResMap: TDictionary<PResStringRec, string>;  // resourcestring address → registration key (UnitName.identifier). Protected by FLock
     FTrackMissing: Boolean;
-    FBuiltins: TArray<TBuiltinLang>;              // 라이브러리가 등록한 내장 문구. FLock 보호
-    FFolders: TArray<string>;                     // 앱의 data\lang 다음에 읽는 폴더(AddFolder). FLock 보호
-    FFallbacks: TArray<string>;                   // 없는 문구를 채울 언어, 먼저 볼 것부터(Fallbacks). FLock 보호
+    FBuiltins: TArray<TBuiltinLang>;              // Built-in text registered by libraries. Protected by FLock
+    FFolders: TArray<string>;                     // Folders read after the app's data\lang (AddFolder). Protected by FLock
+    FFallbacks: TArray<string>;                   // Languages to fill missing text from, first to look first (Fallbacks). Protected by FLock
 
     /// <summary>
-    ///   번역이 아니라 <b>환경값</b>인 키(글꼴 이름)를 사전에 없을 때만 채운다.
+    ///   Fills keys that are environment values, not translations (font names), only when not in the dictionary.
     /// </summary>
     /// <remarks>
-    ///   주의: <c>SLang</c> 은 없는 키에 <c>'[키]'</c> 를 돌려준다 — 화면 글자라면 눈에 띄어
-    ///   좋지만, <b>글꼴 이름</b>에 그 값이 들어가면 <c>Font.Name := '[system.font]'</c> 가
-    ///   되어 조용히 대체 글꼴로 그려진다. 화면은 멀쩡해 보이는데 잰 폭과 그린 폭이
-    ///   어긋나 글자가 잘리는 식으로 <b>엉뚱한 곳에서</b> 문제가 터졌다.
-    ///   .lang 파일이 값을 주면 그쪽이 이긴다 — 여기서는 <b>없을 때만</b> 채운다.
+    ///   Warning: <c>SLang</c> returns <c>'[key]'</c> for a missing key. For screen text that stands out nicely, but if
+    ///   that value goes into a font name, <c>Font.Name := '[system.font]'</c> silently draws with a substitute
+    ///   font. The screen looks fine, but measured and drawn widths differ and text gets clipped, so the problem shows
+    ///   in an unrelated place.
+    ///   If the .lang file gives a value it wins: this fills only when absent.
     /// </remarks>
     procedure ApplyBuiltinDefaults;
-    /// <summary>기본 언어 파일을 아직 읽지 않았으면 한 번 읽는다.</summary>
+    /// <summary>Reads the default language file once if not yet read.</summary>
     /// <remarks>
-    ///   주의: 생성자는 <c>FLangCode</c> 를 'ko' 로 두면서 <b>아무것도 읽지 않았다</b>. 앱이
-    ///   <see cref="ChangeLanguage"/> 를 부르지 않으면 "현재 언어는 ko" 라고 말하면서
-    ///   사전은 비어 있는 상태가 되고, 그때 <c>SLang</c> 은 값 대신 <c>'[키]'</c> 를
-    ///   돌려준다 — 화면에 키가 그대로 나온다.
-    ///   주의: 놓치기 쉬웠던 이유: 화면 글자 대부분이 한글 리터럴이라 멀쩡해 보이고,
-    ///     <c>SLang</c> 을 쓰는 <b>몇 곳만</b> 조용히 키를 드러낸다.
-    ///   초기화 순서에 기대지 않도록 <b>첫 조회 시점</b>에 읽는다(클래스 생성자에서
-    ///   읽으면 경로 제공자가 아직 준비되지 않았을 때 앱 시작이 통째로 무너진다).
-    ///   파일이 없으면 <see cref="Change"/> 가 조용히 아무 일도 하지 않는다.
+    ///   Warning: the constructor set <c>FLangCode</c> to 'ko' while reading nothing. If the app does not call
+    ///   <see cref="ChangeLanguage"/>, it says "the current language is ko" while the dictionary is empty, and then
+    ///   <c>SLang</c> returns <c>'[key]'</c> instead of the value: the key shows on screen.
+    ///   Warning: why this was easy to miss: most screen text is Korean literals and looks fine, and only the few
+    ///     places using <c>SLang</c> quietly expose keys.
+    ///   It reads at the first lookup so as not to depend on initialization order (reading in the class
+    ///   constructor would collapse app startup when the path provider is not ready yet).
+    ///   If there is no file, <see cref="Change"/> quietly does nothing.
     /// </remarks>
     procedure EnsureLoaded;
-    /// <summary>주소 캐시를 비운다. FLock 을 쥔 채 부른다.</summary>
+    /// <summary>Clears the address cache. Call while holding FLock.</summary>
     procedure InvalidateResCacheLocked;
-    /// <summary>라이브러리가 등록한 내장 문구 가운데 그 언어의 것을 AInto 에 얹는다. 하나도 없으면 False.</summary>
+    /// <summary>Puts the built-in text of that language, registered by libraries, into AInto. False if none.</summary>
     function LoadBuiltin(const ALangCode: string; AInto: TDictionary<string, string>; var ALangName: string): Boolean;
-    /// <summary>언어 파일이 놓이는 폴더들 — 앱의 <c>data\lang</c>, 그다음 <see cref="AddFolder"/> 로 더한 것.</summary>
+    /// <summary>Folders where language files are placed: the app's <c>data\lang</c>, then those added by <see cref="AddFolder"/>.</summary>
     function Folders: TArray<string>;
-    /// <summary>그 언어의 파일들, 읽는 차례대로(뒤에 읽은 값이 이긴다).</summary>
+    /// <summary>Files of that language in reading order (later values win).</summary>
     function FilesOf(const ALangCode: string): TArray<string>;
-    /// <summary>없는 키를 추적 목록에 적는다(추적이 켜져 있을 때만).</summary>
+    /// <summary>Records a missing key in the tracking list (only when tracking is on).</summary>
     procedure RecordMissing(const AKey: string);
   public
     constructor Create;
     destructor Destroy; override;
 
-    /// <summary>전역 싱글턴 인스턴스.</summary>
+    /// <summary>Global singleton instance.</summary>
     class property Instance: TLang read FInstance;
 
-    /// <summary>언어 파일을 찾을 폴더를 더한다. 앱의 <c>data\lang</c> 다음에 읽어 여기의 값이 이긴다.</summary>
-    /// <param name="AFolder"><c>data\lang</c> 과 같은 모양의 폴더(<c>&lt;코드&gt;.lang</c>, <c>&lt;코드&gt;\*.lang</c>). 아직 없어도 된다.</param>
+    /// <summary>Adds a folder to look for language files. Read after the app's <c>data\lang</c>, so its values win.</summary>
+    /// <param name="AFolder">Folder shaped like <c>data\lang</c> (<c>&lt;code&gt;.lang</c>, <c>&lt;code&gt;\*.lang</c>). It need not exist yet.</param>
     /// <remarks>
-    ///   프로그램 폴더에 쓸 권한이 없는 사용자의 번역을 두는 자리다. 지금 언어는 다시 읽지 않는다 —
-    ///   <see cref="Change"/> 앞에 부른다.
+    ///   A place for translations of users without write access to the program folder. The current language is not
+    ///   reread: call before <see cref="Change"/>.
     /// </remarks>
     procedure AddFolder(const AFolder: string);
-    /// <summary><see cref="AddFolder"/> 로 더한 폴더를 뺀다. 지금 언어는 다시 읽지 않는다.</summary>
+    /// <summary>Removes a folder added with <see cref="AddFolder"/>. The current language is not reread.</summary>
     procedure RemoveFolder(const AFolder: string);
-    /// <summary>한 언어의 문구를 지금 언어를 바꾸지 않고 AInto 에 읽는다(<see cref="Fallbacks"/> 는 넣지 않는다).</summary>
-    /// <param name="AName">그 언어의 표시 이름(<c>@lang</c>). 어디에도 없으면 빈 문자열.</param>
-    /// <param name="AExcept">읽지 않을 파일(전체 경로). 그 파일이 무엇을 덮는지 볼 때 쓴다.</param>
-    /// <returns>내장 문구나 파일이 하나라도 있으면 True.</returns>
+    /// <summary>Reads one language's text into AInto without changing the current one (no <see cref="Fallbacks"/>).</summary>
+    /// <param name="AName">Display name of that language (<c>@lang</c>). Empty string if nowhere.</param>
+    /// <param name="AExcept">File (full path) not to read. Used to see what that file overrides.</param>
+    /// <returns>True if there is at least one built-in text or file.</returns>
     function  ReadTexts(const ALangCode: string; AInto: TDictionary<string, string>; out AName: string;
       const AExcept: string = ''): Boolean;
-    /// <summary>.lang 파일 하나를 읽어 AInto 에 얹는다. 잠금을 잡지 않는다 — 파일을 읽는 동안 조회가 서지 않게.</summary>
+    /// <summary>Reads one .lang file and puts it into AInto. Takes no lock, so lookups do not stall while reading.</summary>
     class procedure ParseFile(const AFileName: string; AInto: TDictionary<string, string>;
       var ALangName: string); static;
-    /// <summary>.lang 의 줄들을 AInto 에 얹는다.</summary>
+    /// <summary>Puts the lines of a .lang into AInto.</summary>
     class procedure ParseLines(ALines: TStrings; AInto: TDictionary<string, string>; var ALangName: string); static;
-    /// <summary>등록된 <c>resourcestring</c> 의 (키, 컴파일된 원문) 쌍. 순서는 정해져 있지 않다.</summary>
+    /// <summary>(Key, compiled original) pairs of registered <c>resourcestring</c>. Order is unspecified.</summary>
     function  ResStringTexts: TArray<TPair<string, string>>;
     /// <summary>
-    ///   바꾼 언어에 없는 문구를 채울 언어 코드, 먼저 볼 것부터(기본 없음). 그 언어 자신과 이 목록에 든 언어로 바꿀 때는
-    ///   쓰지 않는다. 이들에도 없는 <c>resourcestring</c> 은 컴파일된 원문이 나온다.
+    ///   Language codes to fill text missing in the changed language, first to look first (none by default). Not used
+    ///   when changing to that language itself or to a language in this list. A <c>resourcestring</c> missing in these
+    ///   too gives the compiled original.
     /// </summary>
     property Fallbacks: TArray<string> read FFallbacks write FFallbacks;
 
-    /// <summary>사용 가능한 언어 목록 (코드, 표시이름) 쌍 배열.</summary>
+    /// <summary>Array of (code, display name) pairs of available languages.</summary>
     function  Available: TArray<TPair<string, string>>;
-    /// <summary>언어를 전환하고 옵저버에 알립니다(로드 실패 시 이전 상태 복원).</summary>
+    /// <summary>Switches the language and notifies observers (restores the previous state if loading fails).</summary>
     procedure Change(const ALangCode: string);
-    /// <summary>현재 언어 표시이름.</summary>
+    /// <summary>Display name of the current language.</summary>
     function  CurrentName: string;
-    /// <summary>현재 언어 코드.</summary>
+    /// <summary>Current language code.</summary>
     function  CurrentCode: string;
-    /// <summary>현재 맵을 정렬된 .lang 파일로 내보냅니다.</summary>
+    /// <summary>Exports the current map to a sorted .lang file.</summary>
     procedure ExportDefault(const AFileName: string);
-    /// <summary>기본 언어(ko)로 초기화합니다.</summary>
+    /// <summary>Initializes with the default language (ko).</summary>
     procedure Init;
-    /// <summary>지정 키들을 window._lang 로 노출하는 JS 스니펫 생성.</summary>
+    /// <summary>Makes a JS snippet exposing the given keys as window._lang.</summary>
     function  DictJs(const AKeys: array of string): string;
-    /// <summary>내부 키-값 맵(읽기 전용 용도).</summary>
+    /// <summary>Internal key-value map (for read-only use).</summary>
     function  Map: TDictionary<string, string>;
-    /// <summary>라이브러리의 문구를 등록한다 — <see cref="RegisterLangText"/>.</summary>
+    /// <summary>Registers a library's text: <see cref="RegisterLangText"/>.</summary>
     procedure RegisterText(const ALangCode: string; const AEmbedded: string);
-    /// <summary>.lang 파일을 읽어 맵에 병합합니다.</summary>
+    /// <summary>Reads a .lang file and merges it into the map.</summary>
     procedure LoadFile(const AFileName: string);
-    /// <summary>언어 변경 옵저버 콜백 등록.</summary>
-    /// <param name="ACallback">언어 변경 시 호출될 콜백.</param>
-    /// <returns>해제에 사용할 구독 핸들. UnregisterObserver 에 전달합니다.</returns>
+    /// <summary>Registers a language change observer callback.</summary>
+    /// <param name="ACallback">Callback called on language change.</param>
+    /// <returns>Subscription handle used to remove it. Pass it to UnregisterObserver.</returns>
     function  RegisterObserver(ACallback: TProc): Integer;
-    /// <summary>RegisterObserver 가 반환한 핸들의 옵저버를 해제합니다(콜백 비교 없이 핸들로 제거).</summary>
-    /// <param name="AId">RegisterObserver 가 반환한 구독 핸들. 유효하지 않으면 무시.</param>
+    /// <summary>Removes the observer of a handle returned by RegisterObserver (by handle, not comparing callbacks).</summary>
+    /// <param name="AId">Subscription handle returned by RegisterObserver. Ignored if invalid.</param>
     procedure UnregisterObserver(AId: Integer);
 
     /// <summary>
-    ///   한 유닛의 <c>resourcestring</c> 등록표를 채웁니다. 키는 <c>AUnitName.AItems[i].Name</c> 로 조립되어
-    ///   저장되며, 이후 그 주소로 <see cref="ResolveResString"/> 호출 시 이 키로 <c>.lang</c> 맵을 조회합니다.
+    ///   Fills the <c>resourcestring</c> registration table of one unit. Keys are assembled and stored as
+    ///   <c>AUnitName.AItems[i].Name</c>, and later <see cref="ResolveResString"/> calls with that address look up the
+    ///   <c>.lang</c> map with this key.
     /// </summary>
-    /// <param name="AUnitName">등록 유닛명(키 접두어). 보통 생성기가 소스 파일명에서 뽑는다.</param>
-    /// <param name="AItems">그 유닛의 resourcestring 주소·식별자 쌍 목록.</param>
-    /// <remarks>동일 주소를 다시 등록하면 이전 키를 덮어씁니다(재실행에 안전).</remarks>
+    /// <param name="AUnitName">Registering unit name (key prefix). The generator usually takes it from the file name.</param>
+    /// <param name="AItems">List of resourcestring address and identifier pairs of that unit.</param>
+    /// <remarks>Registering the same address again overwrites the previous key (safe to rerun).</remarks>
     procedure RegisterResStrings(const AUnitName: string; const AItems: array of TResStringItem);
     /// <summary>
-    ///   <see cref="RegisterResStrings"/> 로 등록한 주소들을 표에서 제거합니다. 등록 유닛이
-    ///   담긴 BPL 이 언로드될 때(<c>UnloadPackage</c>) 반드시 호출해야 합니다.
+    ///   Removes addresses registered with <see cref="RegisterResStrings"/> from the table. Must be called when the BPL
+    ///   containing the registering unit is unloaded (<c>UnloadPackage</c>).
     /// </summary>
-    /// <param name="AItems">등록 때 넘긴 것과 같은 목록.</param>
+    /// <param name="AItems">The same list as passed at registration.</param>
     /// <remarks>
-    ///   표의 키가 <c>PResStringRec</c> 주소 자체라, 언로드된 모듈의 항목이 남아 있으면
-    ///   나중에 같은 주소에 매핑된 다른 모듈의 <c>resourcestring</c> 이 엉뚱한 키로 해석됩니다.
-    ///   등록되지 않은 항목이 섞여 있어도 무시하므로 중복 호출은 안전합니다.
+    ///   The table key is the <c>PResStringRec</c> address itself, so if items of an unloaded module remain, a
+    ///   <c>resourcestring</c> of another module later mapped at the same address is resolved with the wrong key.
+    ///   Unregistered items mixed in are ignored, so repeated calls are safe.
     /// </remarks>
     procedure UnregisterResStrings(const AItems: array of TResStringItem);
 
-    /// <summary>키의 지역화 문자열. 없으면 '[key]'.</summary>
+    /// <summary>Localized string of a key. '[key]' if missing.</summary>
     function  Localize(const AKey: string): string; overload;
-    /// <summary>지역화 문자열을 args 로 서식화(Format).</summary>
+    /// <summary>Formats the localized string with args (Format).</summary>
     function  Localize(const AKey: string; const AArgs: array of const): string; overload;
-    /// <summary>키의 지역화 문자열. 없으면 ADefault.</summary>
+    /// <summary>Localized string of a key. ADefault if missing.</summary>
     function  LocalizeDef(const AKey, ADefault: string): string; overload;
-    /// <summary>지역화(없으면 ADefault)를 args 로 서식화.</summary>
+    /// <summary>Formats the localized value (ADefault if missing) with args.</summary>
     function  LocalizeDef(const AKey, ADefault: string; const AArgs: array of const): string; overload;
 
     /// <summary>
-    ///   등록된 <c>resourcestring</c> 주소를 현재 언어로 해석합니다. 해석 우선순위는
-    ///   ①등록된 키의 <c>.lang</c> 값 → ②(미등록이거나 <c>.lang</c> 에 없으면) 컴파일된 원문(<c>LoadResString</c>).
+    ///   Resolves a registered <c>resourcestring</c> address in the current language. The resolution order is
+    ///   ① the <c>.lang</c> value of the registered key → ② (if unregistered or not in <c>.lang</c>) the compiled
+    ///   original (<c>LoadResString</c>).
     /// </summary>
-    /// <param name="ARes"><c>@리소스문자열</c> 로 얻은 주소.</param>
-    /// <returns>번역문 또는(폴백 시) 컴파일된 한국어 원문.</returns>
+    /// <param name="ARes">Address obtained with <c>@resourceString</c>.</param>
+    /// <returns>Translation, or (on fallback) the compiled Korean original.</returns>
     /// <remarks>
-    ///   미등록 주소는 조용히 <c>LoadResString</c> 로 폴백한다(생성기 미실행 상태에서도 무회귀).
-    ///   등록됐지만 <c>.lang</c> 에 값이 없는 경우는 폴백하되, 미싱키 추적이 켜져 있으면
-    ///   <see cref="SetTrackMissingKeys"/> 대상에 기록한다 — 부분 번역은 정상 동작, 전수 검증은 이 추적으로 한다.
+    ///   An unregistered address silently falls back to <c>LoadResString</c> (no regression even if the generator was
+    ///   not run). A registered one without a <c>.lang</c> value falls back too, but is recorded for
+    ///   <see cref="SetTrackMissingKeys"/> if missing key tracking is on: partial translation is normal operation, and
+    ///   full verification is done with this tracking.
     /// </remarks>
     function  ResolveResString(ARes: PResStringRec): string;
 
-    /// <summary>키 존재 여부.</summary>
+    /// <summary>Whether a key exists.</summary>
     function  HasKey(const AKey: string): Boolean;
-    /// <summary>미싱(미번역) 키 수집 on/off. 켜면 없는 키 참조 시 기록. 기본 꺼짐.</summary>
+    /// <summary>Turns missing (untranslated) key collection on or off. When on, records references. Off by default.</summary>
     procedure SetTrackMissingKeys(AEnabled: Boolean);
-    /// <summary>수집된 미싱 키(정렬).</summary>
+    /// <summary>Collected missing keys (sorted).</summary>
     function  MissingKeys: TArray<string>;
-    /// <summary>수집된 미싱 키를 'key=' 형태로 파일 내보내기(.lang 시드).</summary>
+    /// <summary>Exports collected missing keys to a file as 'key=' (a .lang seed).</summary>
     procedure ExportMissingKeys(const AFileName: string);
   end;
 
 {$REGION 'backward-compat free functions (TLang.Instance 위임)'}
-/// <summary>언어 파일과 언어별 폴더에서 찾은 (코드, 표시 이름) 쌍을 코드순으로 반환한다.</summary>
+/// <summary>Returns (code, display name) pairs found in language files and per-language folders, sorted by code.</summary>
 function AvailableLanguages: TArray<TPair<string, string>>;
-/// <summary>앱 설정의 언어 값을 실제 언어 코드로 푼다.</summary>
-/// <param name="ASetting">설정 값 — <c>auto</c>(또는 빈 값)·<c>ko</c>·<c>en</c>·<c>qps</c> 등.</param>
-/// <returns><c>auto</c> 면 Windows 표시 언어가 한국어일 때 <c>ko</c>, 아니면 <c>en</c>. 그 밖의 값은 소문자로 그대로.</returns>
+/// <summary>Resolves an app's language setting value to an actual language code.</summary>
+/// <param name="ASetting">Setting value: <c>auto</c> (or empty), <c>ko</c>, <c>en</c>, <c>qps</c> and so on.</param>
+/// <returns>For <c>auto</c>, <c>ko</c> if the Windows display language is Korean, else <c>en</c>. Other values as is, in
+/// lowercase.</returns>
 function ResolveLanguage(const ASetting: string): string;
-/// <summary>지정 언어의 .lang 파일을 읽어 번역 사전을 교체하고, 성공하면 옵저버에 알린다.</summary>
-/// <remarks>주의: 해당 파일이 없거나 읽은 번역 사전이 비어 있으면 이전 언어가 유지된다.</remarks>
+/// <summary>Reads the .lang of a language, replaces the dictionary and, on success, notifies observers.</summary>
+/// <remarks>Warning: if there is no such file or the dictionary read is empty, the previous language is kept.</remarks>
 procedure ChangeLanguage(const ALangCode: string);
-/// <summary>현재 언어의 표시 이름을 반환한다. 초기값은 <c>ko</c>이며 <c>@lang</c> 지시자로 갱신된다.</summary>
+/// <summary>Returns the current language's display name. Initially <c>ko</c>, updated by the <c>@lang</c> directive.</summary>
 function CurrentLang: string;
-/// <summary>현재 적용된 언어 코드를 반환한다. 초기값은 <c>ko</c>다.</summary>
+/// <summary>Returns the currently applied language code. Initially <c>ko</c>.</summary>
 function CurrentLangCode: string;
-/// <summary>현재 번역 사전을 키순으로 정렬해 UTF-8 .lang 파일로 저장한다.</summary>
-/// <remarks>주의: 내보낸 파일의 <c>@lang=ko</c> 헤더는 현재 언어와 관계없이 고정된다.</remarks>
+/// <summary>Saves the current dictionary sorted by key to a UTF-8 .lang file.</summary>
+/// <remarks>Warning: the <c>@lang=ko</c> header of the exported file is fixed regardless of the current language.</remarks>
 procedure ExportDefaultLang(const AFileName: string);
-/// <summary>기본 언어 <c>ko</c>의 .lang 파일로 언어 전환을 시도한다.</summary>
+/// <summary>Tries to switch the language with the .lang file of the default language <c>ko</c>.</summary>
 procedure InitLang;
-/// <summary>지정한 키의 지역화 문자열을 <c>window._lang</c>에 담고 <c>window.SLang</c> 조회 함수를 정의하는 JS 스니펫을 반환한다.</summary>
+/// <summary>Returns a JS snippet putting the keys' strings in <c>window._lang</c> and defining <c>window.SLang</c>.</summary>
 function LangDictJs(const AKeys: array of string): string;
-/// <summary>현재 번역 사전의 내부 인스턴스를 읽기 전용 용도로 반환한다.</summary>
+/// <summary>Returns the internal instance of the current dictionary for read-only use.</summary>
 function LangMap: TDictionary<string, string>;
-/// <summary>.lang 파일의 비어 있지 않은 번역값을 현재 사전에 병합하고 <c>@lang</c> 지시자로 표시 이름을 갱신한다.</summary>
+/// <summary>Merges non-empty translations of a .lang file into the dictionary; <c>@lang</c> updates the name.</summary>
 procedure LoadLangFile(const AFileName: string);
 /// <summary>
-///   라이브러리가 자기 문구(.lang 파일의 내용, <c>$embedstr</c> 로 넣은 것)를 등록한다. 앱이 언어 파일을 두지
-///   않아도 컨트롤의 문구가 나오고, 앱의 <c>data\lang</c> 이 있으면 그 값이 이긴다.
+///   A library registers its own text (content of .lang files, included with <c>$embedstr</c>). Control text shows even
+///   without language files in the app, and if the app has <c>data\lang</c>, its values win.
 /// </summary>
 procedure RegisterLangText(const ALangCode: string; const AEmbedded: string);
-/// <summary>언어 전환에 성공할 때 호출할 콜백을 등록한다.</summary>
-/// <returns><see cref="UnregisterLanguageObserver"/>에 전달할 구독 핸들.</returns>
+/// <summary>Registers a callback to call when a language switch succeeds.</summary>
+/// <returns>Subscription handle to pass to <see cref="UnregisterLanguageObserver"/>.</returns>
 function RegisterLanguageObserver(ACallback: TProc): Integer;
-/// <summary>구독 핸들로 콜백 등록을 해제한다. 등록되지 않은 핸들은 무시한다.</summary>
+/// <summary>Removes a callback registration by subscription handle. An unregistered handle is ignored.</summary>
 procedure UnregisterLanguageObserver(AId: Integer);
-/// <summary>키의 지역화 문자열을 반환한다. 키가 없으면 <c>[키]</c>를 반환한다.</summary>
+/// <summary>Returns the localized string of a key. Returns <c>[key]</c> if there is no key.</summary>
 function SLang(const AKey: string): string; overload;
-/// <summary>지역화 문자열이나 <c>[키]</c>에 서식 인자를 적용한다. 서식 오류 시 적용 전 문자열을 반환한다.</summary>
+/// <summary>Applies format arguments to the string or <c>[key]</c>. On a format error, returns it unformatted.</summary>
 function SLang(const AKey: string; const AArgs: array of const): string; overload;
-/// <summary>키의 지역화 문자열을 반환한다. 키가 없으면 <c>ADefault</c>를 반환한다.</summary>
+/// <summary>Returns the localized string of a key. Returns <c>ADefault</c> if there is no key.</summary>
 function SLangDef(const AKey, ADefault: string): string; overload;
-/// <summary>지역화 문자열이나 <c>ADefault</c>에 서식 인자를 적용한다. 서식 오류 시 적용 전 문자열을 반환한다.</summary>
+/// <summary>Applies format arguments to the string or <c>ADefault</c>. On a format error, returns it unformatted.</summary>
 function SLangDef(const AKey, ADefault: string; const AArgs: array of const): string; overload;
-/// <summary>현재 번역 사전에 지정한 키가 있는지 반환한다.</summary>
+/// <summary>Returns whether the current dictionary has the given key.</summary>
 function HasLangKey(const AKey: string): Boolean;
-/// <summary><c>SLang</c>과 등록된 <c>resourcestring</c> 조회에서 번역이 빠진 키를 수집할지 설정한다.</summary>
-/// <remarks>수집을 꺼도 이미 기록된 키는 남는다.</remarks>
+/// <summary>Sets whether to collect keys missing translation in <c>SLang</c> and registered <c>resourcestring</c> lookups.</summary>
+/// <remarks>Keys already recorded remain even when collection is turned off.</remarks>
 procedure SetTrackMissingKeys(AEnabled: Boolean);
-/// <summary>수집된 미번역 키를 중복 없이 정렬해 반환한다.</summary>
+/// <summary>Returns the collected untranslated keys without duplicates, sorted.</summary>
 function MissingLangKeys: TArray<string>;
-/// <summary>수집된 미번역 키를 키순으로 정렬해 각 줄에 <c>key=</c> 형태로 UTF-8 파일에 저장한다.</summary>
+/// <summary>Saves the collected untranslated keys sorted, one <c>key=</c> per line, to a UTF-8 file.</summary>
 procedure ExportMissingKeys(const AFileName: string);
 {$ENDREGION}
 
 {$REGION 'resourcestring 브리지 (SRes / RegisterLangStrings)'}
 /// <summary>
-///   유닛 하나의 <c>resourcestring</c> 등록표를 채운다(<see cref="TLang.RegisterResStrings"/> 위임).
-///   생성기가 각 유닛 초기화부(주로 <c>initialization</c>)에서 호출하도록 만든다.
+///   Fills the <c>resourcestring</c> registration table of one unit (delegates to <see cref="TLang.RegisterResStrings"/>).
+///   The generator makes each unit's initialization (usually <c>initialization</c>) call it.
 /// </summary>
-/// <param name="AUnitName">등록 유닛명. 최종 키 접두어(<c>유닛명.식별자</c>)로 쓰인다.</param>
-/// <param name="AItems">그 유닛의 resourcestring 주소·식별자 쌍 목록.</param>
+/// <param name="AUnitName">Registering unit name. Used as the final key prefix (<c>UnitName.identifier</c>).</param>
+/// <param name="AItems">List of resourcestring address and identifier pairs of that unit.</param>
 procedure RegisterLangStrings(const AUnitName: string; const AItems: array of TResStringItem);
 /// <summary>
-///   등록표에서 해당 주소들을 지운다(<see cref="TLang.UnregisterResStrings"/> 위임).
-///   생성기가 각 등록 유닛의 <c>finalization</c> 에서 호출하도록 만든다 — BPL 이 언로드된
-///   뒤에도 항목이 남아 있으면 같은 주소에 매핑되는 다른 모듈의 문자열이 엉뚱한 키로 해석된다.
+///   Removes those addresses from the table (delegates to <see cref="TLang.UnregisterResStrings"/>).
+///   The generator makes each registering unit's <c>finalization</c> call it: if items remain after a BPL is unloaded,
+///   strings of another module mapped at the same address are resolved with the wrong key.
 /// </summary>
-/// <param name="AItems">등록 때 넘긴 것과 같은 목록.</param>
+/// <param name="AItems">The same list as passed at registration.</param>
 procedure UnregisterLangStrings(const AItems: array of TResStringItem);
 
 /// <summary>
-///   <c>resourcestring</c> 을 현재 언어로 해석한다.
-///   <c>resourcestring</c> 자체는 컴파일 타임 리소스라 런타임에 못 바꾸므로, 주소로 키를 찾아
-///   <see cref="SLang"/> 과 같은 저장소(<see cref="TLang"/>)에 묻는 우회가 필요하다
-///   (DevExpress 의 <c>cxGetResourceString</c> 과 같은 구조). RTL 자신도 <c>LoadResString(@SW10VersionStr)</c>
-///   처럼 <c>PResStringRec</c> 를 표준으로 쓴다.
+///   Resolves a <c>resourcestring</c> in the current language.
+///   A <c>resourcestring</c> itself is a compile-time resource and cannot be changed at run time, so a detour is needed
+///   that finds the key by address and asks the same store (<see cref="TLang"/>) as <see cref="SLang"/>
+///   (the same structure as DevExpress <c>cxGetResourceString</c>). The RTL itself uses <c>PResStringRec</c> as
+///   standard, like <c>LoadResString(@SW10VersionStr)</c>.
 /// </summary>
-/// <param name="ARes"><c>@SFileNotFound</c> 처럼 resourcestring 앞에 <c>@</c> 를 붙여 얻는 주소.</param>
-/// <returns>등록된 키의 번역문. 미등록 주소이거나 번역이 없으면 컴파일된 원문(<c>LoadResString</c>).</returns>
+/// <param name="ARes">Address obtained by putting <c>@</c> before the resourcestring, like <c>@SFileNotFound</c>.</param>
+/// <returns>Translation of the registered key. The compiled original (<c>LoadResString</c>) for an unregistered address
+/// or no translation.</returns>
 /// <remarks>
-///   사용 예: <c>raise EFileError.Create(SRes(@SFileNotFound, [AFileName]));</c>
+///   Example: <c>raise EFileError.Create(SRes(@SFileNotFound, [AFileName]));</c>
 /// </remarks>
 function SRes(ARes: PResStringRec): string; overload;
-/// <summary><c>Format(SRes(ARes), AArgs)</c> 대신 쓰는 서식 인자 오버로드. 서식 오류 시 서식화 전 원문을 반환한다.</summary>
-/// <param name="ARes">resourcestring 주소.</param>
-/// <param name="AArgs">Format 서식 인자.</param>
-/// <returns>서식화된 번역문(또는 폴백 원문).</returns>
+/// <summary>Format-argument overload used instead of <c>Format(SRes(ARes), AArgs)</c>. Unformatted on error.</summary>
+/// <param name="ARes">resourcestring address.</param>
+/// <param name="AArgs">Format arguments.</param>
+/// <returns>Formatted translation (or fallback original).</returns>
 function SRes(ARes: PResStringRec; const AArgs: array of const): string; overload;
 {$ENDREGION}
 

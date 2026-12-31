@@ -1,14 +1,14 @@
 ﻿unit Vcl.Ribbon.Theme;
 
-{ 리본의 색 — 리본과 백스테이지가 칠하는 모든 색을 'ribbon.*' 토큰으로 묶은 곳이다.
+{ Ribbon colors: the place where all colors painted by the ribbon and backstage are grouped as 'ribbon.*' tokens.
 
-  테마 파일(JSON)이나 SetThemeColor 가 'ribbon.*' 키를 정하면 그 색을 쓴다. 정하지 않았으면
-  이 유닛의 표가 정한 밝은/어두운 테마 기본색을, 그것도 없으면 공용 토큰('bg', 'accent' 등)을 따른다.
-  그래서 테마를 만드는 쪽은 아무것도 하지 않아도 리본이 테마를 따라가고, 리본만 다르게 칠하고 싶을 때
-  이 키들을 덮어쓰면 된다.
+  If the theme file (JSON) or SetThemeColor sets a 'ribbon.*' key, that color is used. Otherwise the default color
+  of the light/dark theme set by the table in this unit, and failing that the common token ('bg', 'accent' etc.).
+  So a theme author need do nothing for the ribbon to follow the theme, and overrides these keys only to paint the
+  ribbon differently.
 
-  주의: 공용 토큰 표(Vcl.Themes)에 넣지 않고 따로 둔 까닭 — 리본을 쓰지 않는 프로그램의 토큰 목록을
-  늘리지 않고, 리본의 색 이름과 기본값을 리본과 함께 고칠 수 있게 하려는 것이다. }
+  Warning: why it is kept apart from the common token table (Vcl.Themes): so as not to enlarge the token list of
+  programs that do not use the ribbon, and to let the ribbon's color names and defaults be edited with it. }
 
 interface
 
@@ -18,69 +18,70 @@ uses
   {$ENDREGION}
 
 type
-  /// <summary>리본이 칠하는 색의 종류. 각각이 'ribbon.*' 토큰 하나다.</summary>
+  /// <summary>Kinds of colors the ribbon paints. Each is one 'ribbon.*' token.</summary>
   TRibbonColor = (
-    /// <summary>탭 줄과 본문 판 둘레의 바탕.</summary>
+    /// <summary>Background around the tab row and the body panel.</summary>
     rcBackground,
-    /// <summary>그룹이 놓이는 둥근 판.</summary>
+    /// <summary>The rounded panel holding a group.</summary>
     rcCard,
-    /// <summary>판의 테두리.</summary>
+    /// <summary>Border of the panel.</summary>
     rcCardBorder,
-    /// <summary>펼친 판(접힌 그룹·갤러리)의 테두리.</summary>
+    /// <summary>Border of an expanded panel (collapsed group, gallery).</summary>
     rcPanelBorder,
-    /// <summary>그룹과 항목 사이의 구분선, 갤러리 칸의 테두리.</summary>
+    /// <summary>Separator between groups and items, border of gallery cells.</summary>
     rcSeparator,
-    /// <summary>탭 글자.</summary>
+    /// <summary>Tab text.</summary>
     rcTabText,
-    /// <summary>활성 탭과 마우스가 올라간 탭의 글자.</summary>
+    /// <summary>Text of the active tab and the hovered tab.</summary>
     rcTabActiveText,
-    /// <summary>마우스가 올라간 탭의 바탕.</summary>
+    /// <summary>Background of the hovered tab.</summary>
     rcTabHover,
-    /// <summary>활성 탭의 밑줄, 색을 정하지 않은 컨텍스트 탭의 색.</summary>
+    /// <summary>Underline of the active tab, and color of a contextual tab with no color set.</summary>
     rcTabActiveLine,
-    /// <summary>키보드 포커스 표시.</summary>
+    /// <summary>Keyboard focus indicator.</summary>
     rcFocus,
-    /// <summary>항목의 글자와 그림.</summary>
+    /// <summary>Text and icons of items.</summary>
     rcItemText,
-    /// <summary>쓸 수 없는 항목의 글자와 그림.</summary>
+    /// <summary>Text and icons of disabled items.</summary>
     rcItemDisabledText,
-    /// <summary>마우스가 올라간 항목, 켜진 토글의 바탕.</summary>
+    /// <summary>Background of a hovered item and of an on toggle.</summary>
     rcItemHover,
-    /// <summary>눌린 항목의 바탕과 강조 테두리.</summary>
+    /// <summary>Background and accent border of a pressed item.</summary>
     rcItemAccent,
-    /// <summary>작은 화살표·대화상자 런처·접는 꺾쇠 같은 보조 그림.</summary>
+    /// <summary>Auxiliary graphics such as small arrows, dialog launchers and collapse chevrons.</summary>
     rcGlyph,
-    /// <summary>그룹 이름.</summary>
+    /// <summary>Group names.</summary>
     rcGroupCaption,
-    /// <summary>갤러리 틀과 펼친 갤러리 판의 바탕.</summary>
+    /// <summary>Background of the gallery frame and the expanded gallery panel.</summary>
     rcGallery,
-    /// <summary>갤러리 칸의 바탕.</summary>
+    /// <summary>Background of gallery cells.</summary>
     rcGalleryCell,
-    /// <summary>키팁 배지의 바탕.</summary>
+    /// <summary>Background of the KeyTip badge.</summary>
     rcKeyTip,
-    /// <summary>키팁 배지의 테두리.</summary>
+    /// <summary>Border of the KeyTip badge.</summary>
     rcKeyTipBorder,
-    /// <summary>키팁 배지의 글자.</summary>
+    /// <summary>Text of the KeyTip badge.</summary>
     rcKeyTipText,
-    /// <summary>백스테이지의 내용 쪽 바탕.</summary>
+    /// <summary>Background of the backstage content side.</summary>
     rcBackstage,
-    /// <summary>백스테이지 왼쪽 메뉴 열의 바탕.</summary>
+    /// <summary>Background of the backstage left menu column.</summary>
     rcBackstageMenu,
-    /// <summary>백스테이지의 구분선.</summary>
+    /// <summary>Backstage separator lines.</summary>
     rcBackstageSeparator,
-    /// <summary>백스테이지의 글자와 그림.</summary>
+    /// <summary>Backstage text and icons.</summary>
     rcBackstageText,
-    /// <summary>백스테이지에서 고른 항목의 표시.</summary>
+    /// <summary>Marker of the item selected in the backstage.</summary>
     rcBackstageSelection
   );
 
-/// <summary>지금 테마에서 리본의 그 색.</summary>
+/// <summary>That color of the ribbon in the current theme.</summary>
 function RibbonColor(AColor: TRibbonColor): TColor;
 
-/// <summary>그 색의 토큰 이름('ribbon.card.bg' 같은 것) — 테마 파일과 SetThemeColor 에 쓰는 키다.</summary>
+/// <summary>Token name of the color (such as 'ribbon.card.bg'): the key used in theme files and
+/// SetThemeColor.</summary>
 function RibbonColorKey(AColor: TRibbonColor): string;
 
-/// <summary>리본의 토큰 이름 전부.</summary>
+/// <summary>All token names of the ribbon.</summary>
 function RibbonColorKeys: TArray<string>;
 
 implementation

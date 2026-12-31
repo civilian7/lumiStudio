@@ -15,38 +15,40 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>파트 하나의 머리.</summary>
+  /// <summary>Head of one part.</summary>
   TMultipartPart = record
     Name: string;
-    /// <summary>보낸 쪽의 파일 이름: 마지막 조각만, 제어 문자는 '_'. 디스크 경로에 쓰지 않는다.</summary>
+    /// <summary>The sender's file name: last segment only, control characters as '_'. Do not use it in a disk path.</summary>
     FileName: string;
     ContentType: string;
-    /// <summary>파일 이름이나 Content-Type 이 있는 파트는 파일이다. 이름이 빈 글이어도(고르지 않은 파일 칸) 그렇다.</summary>
+    /// <summary>A part with a file name or Content-Type is a file, even if the name is empty text (a file field with no
+/// selection).</summary>
     IsFile: Boolean;
     Headers: THttpHeaders;
   end;
 
   TMultipartEventKind = (mePartBegin, meData, mePartEnd, meEnd, meFailed);
 
-  /// <summary>읽는 쪽의 사건 하나. 데이터의 바이트는 다음 Feed 까지, 그리고 넣은 버퍼가 살아 있는 동안만 쓴다.</summary>
+  /// <summary>One event of the reader. The data bytes are usable only until the next Feed and while the buffer put in is
+/// alive.</summary>
   TMultipartEvent = record
     Kind: TMultipartEventKind;
     Data: PByte;
     Count: Integer;
-    /// <summary>mePartBegin 이면 Parts 의 자리.</summary>
+    /// <summary>For mePartBegin, the index in Parts.</summary>
     PartNo: Integer;
   end;
 
-  /// <summary>한도. 0 은 없음.</summary>
+  /// <summary>Limits. 0 is none.</summary>
   TMultipartLimits = record
     MaxParts: Integer;
     MaxPartHeadBytes: Integer;
     MaxPartBytes: Int64;
-    /// <summary>파트 1,024개, 파트 머리 64 KiB, 파트 크기는 없음(본문 한도가 이미 건다).</summary>
+    /// <summary>1,024 parts, 64 KiB part head, no part size limit (the body limit already applies).</summary>
     class function Standard: TMultipartLimits; static;
   end;
 
-  /// <summary>multipart 본문을 조각으로 받아 사건으로 바꾼다. 한 번에 한 스레드만 쓴다.</summary>
+  /// <summary>Takes a multipart body in pieces and turns it into events. Used by one thread at a time.</summary>
   TMultipartReader = class
   strict private type
     TStage = (msPreamble, msAfterBoundary, msClosing, msPadding, msLineFeed, msHead, msData, msDone, msFailed);
@@ -75,22 +77,23 @@ type
     function GetEvent(APosition: Integer): TMultipartEvent;
     function GetPart(APosition: Integer): TMultipartPart;
   public
-    /// <summary>잘못된 경계면 첫 Feed 가 실패 사건을 낸다(예외가 아니다).</summary>
+    /// <summary>For a bad boundary the first Feed gives a failure event (not an exception).</summary>
     constructor Create(const ABoundary: string); overload;
     constructor Create(const ABoundary: string; const ALimits: TMultipartLimits); overload;
-    /// <summary>바이트를 넣는다. 사건 목록은 이 호출의 것으로 바뀐다.</summary>
+    /// <summary>Puts in bytes. The event list is replaced with the one for this call.</summary>
     procedure Feed(AData: PByte; ACount: Integer);
-    /// <summary>닫는 경계를 봤는가.</summary>
+    /// <summary>Whether the closing boundary has been seen.</summary>
     function Complete: Boolean;
     function Failed: Boolean;
     property Error: TNetError read FError;
     property EventCount: Integer read FEventCount;
     property Events[APosition: Integer]: TMultipartEvent read GetEvent;
-    /// <summary>이번 Feed 에서 시작한 파트의 머리.</summary>
+    /// <summary>Head of a part that started in this Feed.</summary>
     property Parts[APosition: Integer]: TMultipartPart read GetPart;
   end;
 
-  /// <summary>multipart 본문을 만드는 스트림. 파트를 모두 더한 뒤 읽는다. 크기를 미리 알고, 처음으로 되감을 수 있다.</summary>
+  /// <summary>A stream that builds a multipart body. Read after adding all parts. The size is known in advance and it can
+/// be rewound to the start.</summary>
   TMultipartStream = class(TStream)
   strict private type
     TPiece = record
@@ -115,25 +118,26 @@ type
   protected
     function GetSize: Int64; override;
   public
-    /// <summary>경계를 주지 않으면 임의로 만든다. 잘못된 경계는 예외다.</summary>
+    /// <summary>Makes a random boundary if none is given. An invalid boundary raises.</summary>
     constructor Create(const ABoundary: string = '');
     destructor Destroy; override;
     procedure AddField(const AName, AValue: string);
     procedure AddBytes(const AName, AFileName, AContentType: string; const AData: TBytes);
-    /// <summary>스트림의 지금 자리부터 끝까지를 파일 파트로 더한다. AOwned 면 함께 해제한다.</summary>
+    /// <summary>Adds from the current position to the end of the stream as a file part. With AOwned it is freed
+/// together.</summary>
     procedure AddStream(const AName, AFileName, AContentType: string; ASource: TStream; AOwned: Boolean);
     function Read(var ABuffer; ACount: LongInt): LongInt; override;
     function Write(const ABuffer; ACount: LongInt): LongInt; override;
-    /// <summary>크기와 자리를 묻거나 처음으로 되감을 수만 있다.</summary>
+    /// <summary>You can only query size and position or rewind to the start.</summary>
     function Seek(const AOffset: Int64; AOrigin: TSeekOrigin): Int64; override;
-    /// <summary>Content-Type 헤더에 쓸 값.</summary>
+    /// <summary>The value for the Content-Type header.</summary>
     function ContentType: string;
     property Boundary: string read FBoundary;
   end;
 
-/// <summary>쓸 수 있는 경계인가: 인쇄되는 ASCII 1~70자, 공백으로 끝나지 않는다.</summary>
+/// <summary>Whether it is a usable boundary: 1 to 70 printable ASCII characters, not ending with a space.</summary>
 function IsMultipartBoundary(const AText: string): Boolean;
-/// <summary>Content-Type 이 multipart/form-data 면 그 경계를 꺼낸다.</summary>
+/// <summary>Extracts the boundary if Content-Type is multipart/form-data.</summary>
 function TryGetMultipartBoundary(const AContentType: string; out ABoundary: string): Boolean;
 
 implementation

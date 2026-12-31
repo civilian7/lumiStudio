@@ -6,7 +6,7 @@ interface
 
 uses
   Winapi.Messages, System.Classes, System.Types, Vcl.WinControls, Vcl.WinForms, Vcl.TextEditor,
-  Vcl.Direct2D   { TD2DCanvas — 화면 그리기는 D2D 로 통일한다(GDI 걷어내기) }
+  Vcl.Direct2D   { TD2DCanvas: screen drawing is unified on D2D (GDI removed) }
 {$IFDEF ALPHASKINS}
   , acSBUtils, sCommonData
 {$ENDIF};
@@ -23,9 +23,9 @@ type
     FScrollBarDragging: Boolean;
     FScrollBarOffsetY: Integer;
     FScrollBarTopLine: Integer;
-    { 주의: <b>GDI 를 걷어낸 자리.</b> 차이 줄을 <c>MoveTo/LineTo</c> 로 긋고 <c>ExtTextOut</c> 으로
-      배경을 칠했으며, <c>WMPaint</c> 에는 <b>자체 GDI 더블버퍼</b>까지 있었다 — D2D 는 스스로
-      버퍼링하므로 그 층이 통째로 필요 없다. }
+    { Warning: where GDI was removed. Difference lines were drawn with <c>MoveTo/LineTo</c> and backgrounds
+      painted with <c>ExtTextOut</c>, and <c>WMPaint</c> even had its own GDI double buffer: D2D buffers by
+      itself, so that whole layer is unnecessary. }
     FD2D: TD2DCanvas;
 {$IFDEF ALPHASKINS}
     FScrollWnd: TacScrollWnd;

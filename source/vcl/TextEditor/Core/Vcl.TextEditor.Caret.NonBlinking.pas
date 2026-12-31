@@ -6,6 +6,7 @@ uses
   System.Classes;
 
 type
+  /// <summary>Editor setting: a caret that does not blink.</summary>
   TTextEditorCaretNonBlinking = class(TPersistent)
   strict private
     FActive: Boolean;

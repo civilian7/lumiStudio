@@ -82,7 +82,7 @@ type
   end;
 
   /// <summary>
-  ///   통합 컬럼 상세 정보 (Structure 탭용)
+  ///   Unified column detail information (for the Structure tab)
   /// </summary>
   TColumnDetail = record
     Cid: Integer;
@@ -105,7 +105,7 @@ type
   TColumnDetailArray = TArray<TColumnDetail>;
 
   /// <summary>
-  ///   통합 테이블 상세 정보 (Structure 탭용)
+  ///   Unified table detail information (for the Structure tab)
   /// </summary>
   TTableDetail = record
     Name: string;
@@ -124,7 +124,7 @@ type
   public
     constructor Create(AErrorCode: Integer; const AMessage: string);
 
-    /// <summary>예외를 생성할 때 전달된 SQLite 오류 코드</summary>
+    /// <summary>SQLite error code passed when the exception was created</summary>
     property ErrorCode: Integer read FErrorCode;
   end;
 

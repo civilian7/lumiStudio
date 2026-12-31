@@ -1,31 +1,31 @@
 ﻿/// <summary>
-///   오래 걸리는 작업을 워커 스레드에서 실행하면서, 화면에는 스피너 오버레이 창을 띄우는 헬퍼.
+///   Helper that runs a long task in a worker thread while showing a spinner overlay window on screen.
 /// </summary>
 /// <remarks>
-/// <para>무거운 작업을 메인 스레드에서 돌리면 메시지 루프가 멈춰 화면이 얼어붙고 스피너도
-/// 함께 정지한다(스피너는 WM_TIMER 로 돈다). 이 헬퍼는 작업을 워커 스레드에 맡기고,
-/// 메인 스레드는 오버레이의 모달 루프를 돌려 <b>메시지 처리를 계속</b>한다 — 그래서 화면이
-/// 다시 그려지고 스피너가 돈다. 작업이 끝나면 워커가 <c>TThread.Queue</c> 로 오버레이를
-/// 닫으므로, 호출하는 쪽 코드는 동기 호출처럼 이어 쓸 수 있다.</para>
+/// <para>Running a heavy task in the main thread stops the message loop, freezing the screen and stopping the
+/// spinner with it (the spinner runs on WM_TIMER). This helper hands the task to a worker thread, and the main
+/// thread runs the overlay's modal loop and keeps processing messages, so the screen repaints and the spinner
+/// turns. When the task ends the worker closes the overlay with <c>TThread.Queue</c>, so the calling code can
+/// continue as with a synchronous call.</para>
 ///
-/// <para>오버레이가 떠 있는 동안 다른 창은 모달 규칙에 따라 입력을 받지 않는다 —
-/// 사용자가 작업 중인 화면을 건드려 상태가 어긋나는 일을 막는다.</para>
+/// <para>While the overlay is up, other windows receive no input by modal rules, which prevents the user from
+/// touching the screen being worked on and putting the state out of step.</para>
 ///
-/// <para>사용 예 — 가장 단순한 형태:</para>
+/// <para>Usage example, the simplest form:</para>
 /// <example>
 /// <code>
-/// TBusy.Run('불러오는 중...',
+/// TBusy.Run('Loading...',
 ///   procedure
 ///   begin
-///     LData := HeavyLoad;   // 워커 스레드 — UI 직접 접근 금지
+///     LData := HeavyLoad;   // worker thread: no direct UI access
 ///   end);
 /// </code>
 /// </example>
 ///
-/// <para>진행률과 취소가 필요하면:</para>
+/// <para>When progress and cancellation are needed:</para>
 /// <example>
 /// <code>
-/// var LOptions := TBusyOptions.Create('처리 중...');
+/// var LOptions := TBusyOptions.Create('Processing...');
 /// LOptions.Cancelable := True;
 ///
 /// if TBusy.Run(LOptions,
@@ -43,18 +43,18 @@
 ///        end;
 ///      end) = brCancelled then
 /// begin
-///   ShowMessage('취소했습니다');
+///   ShowMessage('Canceled');
 /// end;
 /// </code>
 /// </example>
 ///
-/// <para>주의: <b>취소는 협조적이다</b> — 취소 버튼은 깃발만 세운다. 작업이 <c>Cancelled</c> 를
-/// 주기적으로 확인하고 스스로 빠져나와야 오버레이가 닫힌다. 확인하지 않는 작업은
-/// 끝날 때까지 계속 돈다.</para>
+/// <para>Warning: cancellation is cooperative: the Cancel button only raises a flag. The task must check
+/// <c>Cancelled</c> periodically and leave by itself for the overlay to close. A task that does not check keeps
+/// running to the end.</para>
 ///
-/// <para>주의: <b>워커에서 UI 를 직접 건드리면 안 된다</b> — VCL 은 스레드 안전하지 않다.
-/// 화면 갱신이 필요하면 <see cref="IBusyContext"/> 의 메서드를 쓰거나
-/// <c>TThread.Queue</c> 로 메인 스레드에 위임한다.</para>
+/// <para>Warning: do not touch the UI directly from the worker: the VCL is not thread safe. When the screen needs
+/// updating, use the methods of <see cref="IBusyContext"/> or delegate to the main thread with
+/// <c>TThread.Queue</c>.</para>
 /// </remarks>
 unit Vcl.Busy;
 
@@ -71,88 +71,89 @@ uses
 
 type
   /// <summary>
-  ///   워커 작업에서 진행률·메시지 갱신 및 취소 여부 확인에 사용하는 컨텍스트.
-  ///   모든 멤버는 워커 스레드에서 호출해도 안전합니다(화면 갱신은 내부적으로
-  ///   메인 스레드로 위임합니다).
+  ///   Context used by a worker task to update progress and message and to check for cancellation.
+  ///   All members are safe to call from the worker thread (screen updates are delegated to the main thread
+  ///   internally).
   /// </summary>
   IBusyContext = interface
     ['{4B8F1C0A-2E6D-4A91-9C3B-7E5D2F1A8B40}']
-    /// <summary>사용자가 취소를 눌렀는지 여부(협조적 취소 — 작업이 주기적으로 확인해야 합니다).</summary>
+    /// <summary>Whether the user pressed Cancel (cooperative cancellation: the task must check periodically).</summary>
     function Cancelled: Boolean;
-    /// <summary>오버레이 메시지를 갱신합니다.</summary>
-    /// <param name="AText">새 메시지.</param>
+    /// <summary>Updates the overlay message.</summary>
+    /// <param name="AText">New message.</param>
     procedure SetMessage(const AText: string);
-    /// <summary>진행률(0~100)을 설정해 진행바를 표시합니다. 음수를 주면 진행바를 숨기고 스피너만 남깁니다.</summary>
-    /// <param name="APercent">진행률(0~100), 또는 음수(미확정).</param>
+    /// <summary>Sets the progress (0 to 100) and shows a progress bar. A negative value hides the progress bar and
+/// leaves only the spinner.</summary>
+    /// <param name="APercent">Progress (0 to 100), or negative (indeterminate).</param>
     procedure SetProgress(APercent: Integer);
   end;
 
-  /// <summary>인자 없는 워커 작업.</summary>
+  /// <summary>Worker task without arguments.</summary>
   TBusyProc = reference to procedure;
 
-  /// <summary>컨텍스트(진행률·취소)를 받는 워커 작업.</summary>
+  /// <summary>Worker task that receives the context (progress, cancellation).</summary>
   TBusyCtxProc = reference to procedure(const ACtx: IBusyContext);
 
-  /// <summary>작업이 어떻게 끝났는지.</summary>
+  /// <summary>How the task ended.</summary>
   TBusyResult = (
-    /// <summary>작업이 끝까지 실행됐습니다.</summary>
+    /// <summary>The task ran to the end.</summary>
     brDone,
-    /// <summary>사용자가 취소를 눌렀고 작업이 그에 응해 빠져나왔습니다.</summary>
+    /// <summary>The user pressed Cancel and the task complied and left.</summary>
     brCancelled
   );
 
   /// <summary>
-  ///   오버레이 표시 방식. <see cref="Create"/> 로 기본값을 얻은 뒤 필요한 것만 바꿉니다.
+  ///   How the overlay is shown. Get the defaults with <see cref="Create"/> and change only what is needed.
   /// </summary>
   TBusyOptions = record
-    /// <summary>오버레이에 표시할 메시지.</summary>
+    /// <summary>Message shown on the overlay.</summary>
     Message: string;
-    /// <summary>스피너 모양. 기본 sskArc.</summary>
+    /// <summary>Spinner shape. The default is sskArc.</summary>
     Kind: TSpinnerKind;
-    /// <summary>True 면 취소 버튼을 표시합니다. 기본 False.</summary>
+    /// <summary>When True, a Cancel button is shown. The default is False.</summary>
     Cancelable: Boolean;
     /// <summary>
-    ///   이 시간(밀리초) 안에 작업이 끝나면 오버레이를 <b>아예 띄우지 않습니다</b>. 기본 250.
+    ///   If the task ends within this time (milliseconds), the overlay is not shown at all. The default is 250.
     /// </summary>
     /// <remarks>
-    ///   금방 끝나는 작업에 창이 번쩍이는 것을 막는다. 0 을 주면 즉시 표시한다.
+    ///   Keeps a window from flashing for a task that ends quickly. Give 0 to show it at once.
     /// </remarks>
     DelayMs: Integer;
-    /// <summary>중앙 정렬 기준 폼. nil 이면 활성 폼, 그것도 없으면 메인 폼을 씁니다.</summary>
+    /// <summary>Form to center on. When nil, the active form is used, and failing that the main form.</summary>
     Owner: TWinForm;
 
-    /// <summary>기본값이 채워진 옵션을 만듭니다.</summary>
-    /// <param name="AMessage">오버레이에 표시할 메시지.</param>
+    /// <summary>Creates options filled with the defaults.</summary>
+    /// <param name="AMessage">Message shown on the overlay.</param>
     class function Create(const AMessage: string): TBusyOptions; static;
   end;
 
   /// <summary>
-  ///   오래 걸리는 작업 실행 헬퍼. 작업은 워커 스레드에서, 스피너는 메인 스레드에서 돕니다.
+  ///   Helper for running a long task. The task runs in a worker thread and the spinner in the main thread.
   /// </summary>
   TBusy = class
   public
     /// <summary>
-    ///   AWork 를 워커 스레드에서 실행하고, 끝날 때까지 스피너 오버레이를 표시합니다.
-    ///   호출한 스레드는 작업이 끝나면 반환됩니다.
+    ///   Runs AWork in a worker thread and shows the spinner overlay until it ends.
+    ///   The calling thread gets control back when the task ends.
     /// </summary>
-    /// <param name="AMessage">오버레이에 표시할 메시지.</param>
-    /// <param name="AWork">워커 스레드에서 실행할 작업(UI 직접 접근 금지).</param>
-    /// <param name="AOwner">중앙 정렬 기준 폼(생략 시 활성 폼 → 메인 폼).</param>
-    /// <returns>취소 버튼이 없는 오버로드이므로 항상 brDone.</returns>
+    /// <param name="AMessage">Message shown on the overlay.</param>
+    /// <param name="AWork">Task run in the worker thread (no direct UI access).</param>
+    /// <param name="AOwner">Form to center on (when omitted, active form → main form).</param>
+    /// <returns>Always brDone, since this overload has no Cancel button.</returns>
     /// <exception cref="Exception">
-    ///   AWork 에서 발생한 예외는 오버레이가 닫힌 뒤 <b>호출한 스레드에서 그대로 다시 발생</b>합니다.
+    ///   An exception raised in AWork is raised again as it is in the calling thread after the overlay closes.
     /// </exception>
     class function Run(const AMessage: string; const AWork: TBusyProc;
       AOwner: TWinForm = nil): TBusyResult; overload; static;
 
     /// <summary>
-    ///   진행률·취소를 지원하는 오버로드. ACtx 로 SetProgress/SetMessage/Cancelled 를 씁니다.
+    ///   Overload that supports progress and cancellation. Use SetProgress/SetMessage/Cancelled through ACtx.
     /// </summary>
-    /// <param name="AOptions">오버레이 표시 방식.</param>
-    /// <param name="AWork">컨텍스트를 받는 워커 작업(UI 직접 접근 금지).</param>
-    /// <returns>사용자가 취소를 눌렀으면 brCancelled, 아니면 brDone.</returns>
+    /// <param name="AOptions">How the overlay is shown.</param>
+    /// <param name="AWork">Worker task that receives the context (no direct UI access).</param>
+    /// <returns>brCancelled if the user pressed Cancel, otherwise brDone.</returns>
     /// <exception cref="Exception">
-    ///   AWork 에서 발생한 예외는 오버레이가 닫힌 뒤 <b>호출한 스레드에서 그대로 다시 발생</b>합니다.
+    ///   An exception raised in AWork is raised again as it is in the calling thread after the overlay closes.
     /// </exception>
     class function Run(const AOptions: TBusyOptions;
       const AWork: TBusyCtxProc): TBusyResult; overload; static;

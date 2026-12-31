@@ -1,14 +1,14 @@
 ﻿/// <summary>
-///   TFileTreeView — TCustomTreeView 확장. 폴더와 파일을 함께 내는 셸 D2D 트리.
+///   TFileTreeView - extension of TCustomTreeView. Shell D2D tree that shows folders and files together.
 /// </summary>
 /// <remarks>
-///   주의: <see cref="TShellTreeView"/> 를 고치지 않고 따로 둔 까닭: 그 트리는 여러 앱과
-///   대화상자가 <b>폴더 고르개</b>로 쓴다. 거기에 파일 표시·거르기·부분 새로 고침을 얹으면
-///   쓰지도 않는 앱이 새 코드 경로를 지나고, 「폴더만 보이는 트리」라는 뜻이 흐려진다.
-///   <para>주의: 바탕(셸 열거·아이콘 캐시)은 <see cref="Vcl.Shell.ShellCtrls"/> 에 이미 갈라져 있어
-///   그대로 쓴다.</para>
-///   <para>주의: 바탕화면 루트('')·「내 PC」 같은 특수 통은 다루지 않는다 — 이 트리의 뿌리는
-///   <b>실재하는 폴더</b>다(앱의 작업 폴더). 그런 자리를 고르는 일은 폴더 고르개의 몫이다.</para>
+///   Warning: why it is separate instead of fixing <see cref="TShellTreeView"/>: that tree is used as a folder
+///   picker by several apps and dialogs. Adding file display, filtering and partial refresh there would make apps
+///   that do not use them go through new code paths and blur the meaning of "a tree that shows only folders".
+///   <para>Warning: the base (shell enumeration, icon cache) is already split out into
+///   <see cref="Vcl.Shell.ShellCtrls"/> and is used as is.</para>
+///   <para>Warning: special containers such as the desktop root ('') or "My PC" are not handled - the root of this
+///   tree is an existing folder (the app's working folder). Picking such places is the folder picker's job.</para>
 /// </remarks>
 unit Vcl.FileTreeView;
 
@@ -27,52 +27,53 @@ uses
 
 type
   /// <summary>
-  ///   <see cref="TFileTreeView.OnFilterItem"/> 가 항목 하나를 보일지 물을 때 발생합니다.
+  ///   Raised when <see cref="TFileTreeView.OnFilterItem"/> asks whether to show an item.
   /// </summary>
-  /// <param name="ASender">이벤트를 낸 트리.</param>
-  /// <param name="APath">대상의 파일 시스템 경로.</param>
-  /// <param name="AIsFolder">폴더면 True.</param>
+  /// <param name="ASender">The tree raising the event.</param>
+  /// <param name="APath">File system path of the target.</param>
+  /// <param name="AIsFolder">True for a folder.</param>
   /// <param name="AVisible">
-  ///   들어올 때는 <see cref="TFileTreeView.FileMask"/> 판정까지 반영된 값이다.
-  ///   <c>False</c> 로 내리면 숨긴다 — 이미 숨겨진 것을 다시 보이게 되돌릴 수는 없다.
+  ///   On entry the value already reflects the <see cref="TFileTreeView.FileMask"/> check.
+  ///   Lower it to <c>False</c> to hide - an already hidden item cannot be made visible again.
   /// </param>
   TFileFilterEvent = procedure(ASender: TObject; const APath: string; AIsFolder: Boolean;
     var AVisible: Boolean) of object;
 
   /// <summary>
-  ///   폴더와 파일을 함께 내는 D2D 셸 트리. <see cref="TCustomTreeView"/> 를 확장해
-  ///   <see cref="Vcl.Shell.ShellCtrls"/> 로 파일 시스템을 읽고, <see cref="FileMask"/>·
-  ///   <see cref="OnFilterItem"/> 으로 거른다.
+  ///   D2D shell tree that shows folders and files together. Extends <see cref="TCustomTreeView"/> to read the file
+  ///   system with <see cref="Vcl.Shell.ShellCtrls"/> and filters with <see cref="FileMask"/> and
+  ///   <see cref="OnFilterItem"/>.
   /// </summary>
   /// <remarks>
-  ///   주의: 거르기(<see cref="ReapplyFilter"/>)는 <see cref="TCustomTreeView.FilterText"/> 를
-  ///   쓰지 않는다 — 그것은 검색어가 있을 때만 켜지고 판정이 부분일치 하나뿐이라, 파일
-  ///   마스크·<see cref="OnFilterItem"/> 같은 상시 구조적 거르기에 맞지 않는다. 대신 폴더마다
-  ///   읽어 둔 <b>전체</b>(거르기 전) 목록을 이 컨트롤이 직접 들고 있다가, 거르기 조건이 바뀔
-  ///   때마다 그 캐시에서 자식을 다시 골라낸다 — 디스크를 다시 읽지 않는다.
+  ///   Warning: filtering (<see cref="ReapplyFilter"/>) does not use <see cref="TCustomTreeView.FilterText"/> - that
+  ///   is on only when there is a search term and judges by substring only, which does not suit permanent structural
+  ///   filtering such as file masks and <see cref="OnFilterItem"/>. Instead this control itself keeps the full
+  ///   (unfiltered) list read for each folder and picks the children again from that cache whenever the filter
+  ///   condition changes - the disk is not read again.
   /// </remarks>
   [ComponentPlatforms(pfidWindows)]
   TFileTreeView = class(TCustomTreeView)
   private
-    { 비동기 콜백이 잡는 생존 표식 — 소멸자에서 내리면 늦게 도착한 결과가 아무것도 만지지 않는다.
-      주의: 일반 private 다 — strict private 는 class var/class 생성자·소멸자 전용(전역 규칙)이고,
-      TShellTreeView 도 같은 필드를 일반 private 에 둔다. }
+    { Life token captured by asynchronous callbacks - lowered in the destructor, so late results touch nothing.
+      Warning: it is plain private - strict private is only for class var and class constructors and destructors
+      (global rule), and TShellTreeView also keeps the same field as plain private. }
     FAlive: IAliveToken;
     FAsyncLoad: Boolean;
     FFileMask: string;
     FIconCache: TShellIconCache;
     FLastDeviceGen: Cardinal;
-    { DoNodeSelect 로 마지막으로 알린 경로 — 같은 경로를 다시 알리지 않는다(재클릭·중복 훅 방지). }
+    { The last path notified through DoNodeSelect - the same path is not notified again (prevents re-click and
+      duplicate hooks). }
     FLastReportedPath: string;
     FLoadGen: Integer;
     FLoading: Boolean;
-    { 적재 중에 들어온 SelectPath 요청 — 뿌리가 채워진 뒤에 다시 시도한다. }
+    { SelectPath request that came in during loading - retried after the root is filled. }
     FPendingSelect: string;
-    { 폴더별로 읽어 둔 <b>전체</b>(거르기 전) 자식 목록. 키는 그 폴더를 나타내는 노드 —
-      ReapplyFilter 가 디스크 없이 다시 거를 수 있는 것은 이 캐시 덕분이다. }
+    { Full (unfiltered) child list read per folder. The key is the node representing that folder - thanks to this cache
+      ReapplyFilter can filter again without the disk. }
     FRawChildren: TObjectDictionary<TTreeNode, TObjectList<TShellNode>>;
     FRootFolder: string;
-    { 루트 자신의 전체 자식 목록 — 루트에는 그것을 담을 노드가 없어 따로 둔다. }
+    { The full child list of the root itself - the root has no node to hold it, so it is kept separately. }
     FRootRaw: TObjectList<TShellNode>;
 
     FOnChange: TNotifyEvent;
@@ -84,26 +85,26 @@ type
     function  FindNodeForPath(const APath: string): TTreeNode;
     function  GetSelectedPath: string;
     /// <summary>
-    ///   루트를 읽어 트리를 채운다 — <see cref="SetRootFolder"/> 와 <see cref="RefreshFolder"/>
-    ///   (루트 자신을 가리킬 때)가 공유한다.
+    ///   Reads the root and fills the tree - shared by <see cref="SetRootFolder"/> and <see cref="RefreshFolder"/>
+    ///   (when pointing at the root itself).
     /// </summary>
-    /// <param name="AFolder">읽을 루트 경로.</param>
+    /// <param name="AFolder">Root path to read.</param>
     /// <param name="AResetView">
-    ///   True 면 선택·스크롤을 처음으로 되돌린다(<see cref="SetRootFolder"/> — 다른 폴더로
-    ///   옮겨 가는 것이므로). False 면 지금 스크롤·선택 위치를 건드리지 않는다
-    ///   (<see cref="RefreshFolder"/> — 「새로 고침」은 보던 자리를 지켜야 한다).
+    ///   If True the selection and scroll are reset (<see cref="SetRootFolder"/> - because it moves to another
+    ///   folder). If False the current scroll and selection are left alone
+    ///   (<see cref="RefreshFolder"/> - "refresh" must keep where you were).
     /// </param>
     /// <remarks>
-    ///   주의: 두 호출부가 각자 <c>FLoadGen</c> 을 따로 손대면, 한쪽이 비동기로 읽는 도중 다른
-    ///   쪽이 새로 읽기 시작해도 <b>먼저 걸린 콜백이 그 사실을 모른다</b> — 늦게 온 결과가
-    ///   방금 설치한 <c>FRootRaw</c> 를 해제 없이 덮어써 새고, 화면도 되돌아간다. 이 메서드
-    ///   하나가 <c>FLoadGen</c> 을 도맡아 매번 새로 증가시키므로 그런 경로가 아예 없다.
+    ///   Warning: if the two call sites each touched <c>FLoadGen</c> separately, then while one is reading
+    ///   asynchronously the other could start a new read and the earlier callback would not know - the late result
+    ///   would overwrite the just installed <c>FRootRaw</c> without freeing it (leak), and the screen would revert.
+    ///   This one method owns <c>FLoadGen</c> and increments it every time, so there is no such path at all.
     /// </remarks>
     procedure LoadRoot(const AFolder: string; AResetView: Boolean);
     function  MatchesMask(const AName: string): Boolean;
     procedure PurgeChildrenCache(AChildren: TTreeNodes);
     procedure PurgeRawCache(ANode: TTreeNode);
-    /// <summary>선택 경로가 지난번 알린 값과 다를 때만 <see cref="OnChange"/> 를 낸다.</summary>
+    /// <summary>Raises <see cref="OnChange"/> only when the selected path differs from the last notified value.</summary>
     procedure ReportPathChange;
     procedure SetFileMask(const AValue: string);
     procedure SetRootFolder(const AValue: string);
@@ -112,107 +113,103 @@ type
     function  NodeIconBitmap(ANode: TTreeNode): ID2D1Bitmap; override;
     procedure DoNodeExpand(ANode: TTreeNode); override;
     /// <summary>
-    ///   선택이 <b>사용자 조작으로</b> 바뀔 때 발생 — 마우스 클릭·우클릭·방향키를 모두 포함한다
-    ///   (조상 <see cref="TCustomTreeView.DoNodeSelect"/> 의 계약: 실제로 선택 인덱스가
-    ///   바뀐 경우에만, 프로그램적 <see cref="TCustomTreeView.SelectNode"/> 에서는 부르지
-    ///   않는다). <see cref="ReportPathChange"/> 로 <see cref="OnChange"/> 를 낸다.
+    ///   Occurs when the selection changes by user action - includes mouse click, right click and arrow keys
+    ///   (contract of the ancestor <see cref="TCustomTreeView.DoNodeSelect"/>: only when the selection index actually
+    ///   changes, and it is not called for programmatic <see cref="TCustomTreeView.SelectNode"/>). Raises
+    ///   <see cref="OnChange"/> with <see cref="ReportPathChange"/>.
     /// </summary>
     /// <remarks>
-    ///   주의: <see cref="DoNodeClick"/> 을 쓰지 않는다 — 그것은 왼쪽 클릭에서만 불리고 <b>선택이
-    ///   그대로여도</b> 매번 불려, 이미 고른 노드를 다시 눌러도 <see cref="OnChange"/> 가 헛
-    ///   발생했다. 방향키 이동도 잡지 못했다(Vcl.TreeView.pas 의 MouseDown/KeyDown 두 호출부를
-    ///   비교해 확인함). <c>DoNodeSelect</c> 가 이 둘을 한 곳에서 바르게 잡는다.
+    ///   Warning: <see cref="DoNodeClick"/> is not used - it is called only on left click and every time even if the
+    ///   selection is unchanged, so <see cref="OnChange"/> fired for nothing when pressing an already selected node
+    ///   again. It also missed arrow key movement. <c>DoNodeSelect</c> catches both correctly in one place.
     /// </remarks>
     procedure DoNodeSelect(ANode: TTreeNode); override;
-    /// <summary>루트 적재가 끝났을 때 <see cref="OnLoaded"/> 를 발생시킵니다.</summary>
+    /// <summary>Raises <see cref="OnLoaded"/> when loading the root finishes.</summary>
     procedure DoLoaded; virtual;
     procedure RestoreSelection(const APath: string);
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
-    /// <summary>그 노드가 폴더가 아니라 파일을 나타내는지.</summary>
-    /// <param name="ANode">물어볼 노드.</param>
-    /// <returns>셸 노드이면서 파일이면 True.</returns>
+    /// <summary>Whether the node represents a file rather than a folder.</summary>
+    /// <param name="ANode">Node to ask about.</param>
+    /// <returns>True if it is a shell node and a file.</returns>
     function  IsFileNode(ANode: TTreeNode): Boolean;
-    /// <summary>그 노드의 파일 시스템 경로.</summary>
-    /// <param name="ANode">물어볼 노드.</param>
-    /// <returns>노드의 경로. 셸 노드가 아니면 빈 문자열.</returns>
+    /// <summary>File system path of the node.</summary>
+    /// <param name="ANode">Node to ask about.</param>
+    /// <returns>The node's path. Empty string if not a shell node.</returns>
     function  NodePath(ANode: TTreeNode): string;
-    /// <summary>그 경로가 보이도록 조상을 펼치고 고릅니다. 파일에도 됩니다.</summary>
-    /// <param name="APath"><see cref="RootFolder"/> 아래의 파일 또는 폴더 경로.</param>
+    /// <summary>Expands the ancestors so the path is visible and selects it. Works for files too.</summary>
+    /// <param name="APath">Path of a file or folder under <see cref="RootFolder"/>.</param>
     /// <returns>
-    ///   경로 전체가 정확히 일치해 골랐으면 True. <see cref="RootFolder"/> 밖이면 무조건 False.
+    ///   True if the whole path matched exactly and was selected. Always False outside <see cref="RootFolder"/>.
     /// </returns>
     /// <remarks>
-    ///   주의: 적재 중이면 기억해 두고 물러납니다 — 지금 걸어도 노드가 없어 빈손으로 돌아갑니다
-    ///   (적재가 끝나면 저절로 다시 시도합니다).
-    ///   <para>주의: <b>False 를 돌려줘도 선택이 옮겨졌을 수 있습니다</b> — 찾는 도중 더 내려갈
-    ///   길이 없으면(존재하지 않는 하위 경로 등) <b>거기까지 찾은 가장 가까운 조상</b>을 고른
-    ///   채로 False 를 돌려줍니다. 정확한 결과가 필요하면 실패해도 <see cref="SelectedPath"/> 를
-    ///   다시 읽으십시오.</para>
+    ///   Warning: while loading, it remembers the request and backs off - trying now would come back empty handed
+    ///   because there are no nodes (it retries by itself when loading finishes).
+    ///   <para>Warning: the selection may have moved even if it returns False - if there is no way further down while
+    ///   searching (a nonexistent subpath and so on), it selects the nearest ancestor found so far and returns False.
+    ///   If you need the exact result, read <see cref="SelectedPath"/> again even on failure.</para>
     /// </remarks>
     function  SelectPath(const APath: string): Boolean;
     /// <summary>
-    ///   디스크를 다시 읽지 않고, 이미 읽어 둔 폴더마다 <see cref="FileMask"/>·
-    ///   <see cref="OnFilterItem"/> 거르기만 다시 적용합니다.
+    ///   Does not read the disk again; only reapplies <see cref="FileMask"/> and <see cref="OnFilterItem"/> filtering
+    ///   to each folder already read.
     /// </summary>
     /// <remarks>
-    ///   주의: <see cref="FileMask"/>·<see cref="OnFilterItem"/> 의 판정 기준이 바뀌었을 때
-    ///   부릅니다(두 세터 중 <see cref="FileMask"/> 쪽은 스스로 이것을 부릅니다). 펼쳐진
-    ///   상태는 그대로 유지됩니다.
+    ///   Warning: call it when the criteria of <see cref="FileMask"/> or <see cref="OnFilterItem"/> change (of the
+    ///   two setters, <see cref="FileMask"/>'s calls this itself). The expanded state is kept.
     /// </remarks>
     procedure ReapplyFilter;
-    /// <summary>폴더 하나만 다시 읽습니다 — 펼침·선택은 유지됩니다.</summary>
-    /// <param name="APath"><see cref="RootFolder"/> 자신이거나 이미 펼쳐 본 적 있는 하위 폴더.</param>
+    /// <summary>Reads just one folder again - expansion and selection are kept.</summary>
+    /// <param name="APath"><see cref="RootFolder"/> itself or a subfolder that has been expanded before.</param>
     /// <remarks>
-    ///   새 파일·폴더를 만든 뒤 부르십시오. 주의: 펼쳐져 있던 하위 폴더까지 되살리지 않습니다
-    ///   (v1) — 그 폴더의 바로 아래만 다시 읽습니다.
-    ///   <para>주의: <paramref name="APath"/> 가 <see cref="RootFolder"/> 자신이면 <see cref="AsyncLoad"/>
-    ///   를 따라 워커 스레드에서 읽습니다(<see cref="SetRootFolder"/> 와 같은 경로). 하위 폴더는
-    ///   <b>항상 동기</b>로 읽습니다 — 폴더 하나를 읽는 비용은 그 폴더를 펼치는 비용과 같고,
-    ///   펼치기는 이 컨트롤도 <see cref="TShellTreeView"/> 도 늘 동기이기 때문입니다. 비동기가
-    ///   필요한 것은 「뿌리 전체」처럼 트리가 통째로 빌 때뿐입니다.</para>
+    ///   Call it after creating a new file or folder. Warning: expanded subfolders are not restored (v1) - only the
+    ///   direct children of that folder are read again.
+    ///   <para>Warning: if <paramref name="APath"/> is <see cref="RootFolder"/> itself, it is read on a worker thread
+    ///   according to <see cref="AsyncLoad"/> (the same path as <see cref="SetRootFolder"/>). Subfolders are always
+    ///   read synchronously - the cost of reading one folder is that of expanding it, and expanding is always
+    ///   synchronous in both this control and <see cref="TShellTreeView"/>. Asynchrony is needed only when the tree
+    ///   is entirely empty, as with "the whole root".</para>
     /// </remarks>
     procedure RefreshFolder(const APath: string);
 
-    /// <summary>루트를 워커 스레드에서 읽고 있는 중인지.</summary>
+    /// <summary>Whether the root is being read on a worker thread.</summary>
     property Loading: Boolean read FLoading;
-    /// <summary>현재 선택된 노드의 파일 시스템 경로(읽기 전용). 선택 없으면 빈 문자열.</summary>
+    /// <summary>File system path of the currently selected node (read only). Empty string if no selection.</summary>
     property SelectedPath: string read GetSelectedPath;
   published
-    /// <summary>루트를 <b>워커 스레드에서</b> 읽을지 여부(기본 True).</summary>
+    /// <summary>Whether to read the root on a worker thread (default True).</summary>
     property AsyncLoad: Boolean read FAsyncLoad write FAsyncLoad default True;
     /// <summary>
-    ///   보일 <b>파일</b>을 거르는 <c>;</c> 구분 패턴(예: <c>'*.md;*.txt'</c>). 빈 문자열이면
-    ///   전부 표시합니다.
+    ///   <c>;</c> separated patterns that filter the files to show (for example <c>'*.md;*.txt'</c>). An empty string
+    ///   shows everything.
     /// </summary>
-    /// <remarks>주의: 폴더는 이 마스크를 타지 않습니다 — 걸리면 그 아래로 내려갈 길이 막힙니다.</remarks>
+    /// <remarks>Warning: folders do not go through this mask - if they were filtered there would be no way down
+    /// below them.</remarks>
     property FileMask: string read FFileMask write SetFileMask;
-    /// <summary>노드 ImageIndex 로 아이콘을 그릴 SVG 이미지 리스트.</summary>
+    /// <summary>SVG image list whose icons are drawn by node ImageIndex.</summary>
     property Images;
-    /// <summary>키보드로 노드를 옮기므로 기본으로 탭 정지점이다.</summary>
+    /// <summary>A tab stop by default, since nodes are moved with the keyboard.</summary>
     property TabStop default True;
-    /// <summary>트리에 표시할 루트 폴더 경로.</summary>
+    /// <summary>Root folder path to show in the tree.</summary>
     /// <remarks>
-    ///   주의: <b>실재하는 폴더</b>만 받는다 — <see cref="TShellTreeView"/> 와 달리 바탕화면
-    ///   루트(빈 문자열)나 「내 PC」류의 가상 통(<c>'::{GUID}'</c>)은 열지 않는다. 그런 값을
-    ///   주면 나열하지 않고 트리를 <b>비운 채로</b> 둔다 — 이 컨트롤의 뿌리는 앱의 작업
-    ///   폴더 하나로 한정한다는 설계다.
+    ///   Warning: only existing folders are accepted - unlike <see cref="TShellTreeView"/>, the desktop root (empty
+    ///   string) and virtual containers like "My PC" (<c>'::{GUID}'</c>) are not opened. Given such a value it does
+    ///   not enumerate and leaves the tree empty - by design the root of this control is limited to one app working
+    ///   folder.
     /// </remarks>
     property RootFolder: string read FRootFolder write SetRootFolder;
-    { 주의: 조상(TCustomTreeView)이 protected 로 선언한 것을 여기서 끌어올린다 — 파일 판에서
-      오른쪽 단추 메뉴는 <b>있는 것이 보통</b>이라(열기·새로 만들기·경로 복사), 쓰는 쪽이
-      조상을 파고들게 두지 않는다. }
+    { Warning: promotes here what the ancestor (TCustomTreeView) declared protected - in a file tree a right button menu
+      is usually present (open, new, copy path), so users are not left to dig into the ancestor. }
     property OnNodeContextMenu;
-    /// <summary>선택된 노드가 변경될 때 발생합니다.</summary>
+    /// <summary>Raised when the selected node changes.</summary>
     property OnChange: TNotifyEvent read FOnChange write FOnChange;
     /// <summary>
-    ///   항목 하나를 보일지 앱에 묻습니다. <see cref="FileMask"/> 판정을 <b>통과한 뒤</b>에만
-    ///   불립니다.
+    ///   Asks the app whether to show an item. Called only after it passes the <see cref="FileMask"/> check.
     /// </summary>
     property OnFilterItem: TFileFilterEvent read FOnFilterItem write FOnFilterItem;
-    /// <summary>루트 적재가 <b>끝났을 때</b> 발생합니다(동기·비동기 모두).</summary>
+    /// <summary>Raised when loading the root finishes (both synchronous and asynchronous).</summary>
     property OnLoaded: TNotifyEvent read FOnLoaded write FOnLoaded;
   end;
 

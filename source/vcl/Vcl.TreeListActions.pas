@@ -1,4 +1,5 @@
-﻿/// <summary><c>TTreeList</c> 의 액션 — 현재 노드 펼치기·접기, 체크, 추가·삭제, 자리와 단계 옮기기.</summary>
+﻿/// <summary>Actions of <c>TTreeList</c> — expand and collapse the current node, check, add and delete, move position
+/// and level.</summary>
 unit Vcl.TreeListActions;
 
 interface
@@ -12,14 +13,15 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>트리 리스트 명령. 폼 파일에 이름이 저장되므로 끝에만 더한다.</summary>
+  /// <summary>Tree list commands. The names are stored in form files, so add only at the end.</summary>
   TTreeListCommand = (tlNone, tlExpand, tlCollapse, tlExpandAll, tlCollapseAll, tlCheckAll, tlUncheckAll, tlAddNode,
     tlAddChild, tlDeleteNode, tlMoveUp, tlMoveDown, tlIndent, tlOutdent);
 
-  /// <summary>트리 리스트의 현재 노드에 하는 액션.</summary>
+  /// <summary>Action performed on the current node of a tree list.</summary>
   /// <remarks>
-  ///   노드를 더하고 지우고 옮기는 명령은 <c>goReadOnly</c> 면 흐려지고, 노드가 레코드인 <c>TDBTreeList</c> 에서도 흐려진다 —
-  ///   거기서는 <c>TDataSetAction</c> 을 쓴다. 정렬한 동안에는 위·아래로 옮기지 않는다.
+  ///   The commands that add, delete and move nodes are dimmed with <c>goReadOnly</c>, and also in
+  ///   <c>TDBTreeList</c>, where nodes are records — use <c>TDataSetAction</c> there. While sorted, nodes are not
+  ///   moved up or down.
   /// </remarks>
   TTreeListAction = class(TControlAction)
   private
@@ -31,21 +33,21 @@ type
     function TargetClass: TControlClass; override;
   public
     constructor Create(AOwner: TComponent); override;
-    /// <summary>노드 삭제는 True.</summary>
+    /// <summary>True for node deletion.</summary>
     function NeedsChosenTarget: Boolean; override;
     function HandlesTarget(Target: TObject): Boolean; override;
     procedure UpdateTarget(Target: TObject); override;
     procedure ExecuteTarget(Target: TObject); override;
-    /// <summary>명령의 기본 캡션.</summary>
+    /// <summary>Default caption of the command.</summary>
     class function CommandCaption(ACommand: TTreeListCommand): string; static;
-    /// <summary>명령의 기본 아이콘.</summary>
+    /// <summary>Default icon of the command.</summary>
     class function CommandIcon(ACommand: TTreeListCommand): string; static;
-    /// <summary>액션을 만들어 버튼·메뉴 항목에 잇는다.</summary>
+    /// <summary>Creates the action and links it to a button or menu item.</summary>
     class function Bind(AClient: TObject; ATree: TTreeList; ACommand: TTreeListCommand): TTreeListAction; static;
   published
-    /// <summary>트리 리스트 명령. 고르면 캡션·힌트·아이콘이 비어 있거나 기본값일 때 채워진다.</summary>
+    /// <summary>Tree list command. When picked, caption, hint and icon are filled if empty or default.</summary>
     property Command: TTreeListCommand read FCommand write SetCommand default tlNone;
-    /// <summary>노드를 지우기 전에 묻는다(기본 켬).</summary>
+    /// <summary>Whether to ask before deleting a node (on by default).</summary>
     property Confirm: Boolean read FConfirm write FConfirm default True;
   end;
 

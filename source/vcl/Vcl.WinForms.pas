@@ -173,7 +173,7 @@ type
     procedure ConstrainedResize(var MinWidth, MinHeight, MaxWidth, MaxHeight: Integer); override;
     function CanResize(var NewWidth, NewHeight: Integer): Boolean; override;
 
-    { ---- VCL's virtual methods SC's forms override ---- }
+    { ---- VCL's virtual methods the platform's forms override ---- }
     procedure InitializeNewForm; virtual;
     procedure SetAutoScroll(AValue: Boolean); virtual;
     { what both constructors do after the platform's own }
@@ -199,6 +199,7 @@ type
   published
     { whole units, as in Delphi, and published: the inspector and the form file see them, a descendant can republish them
       (property Width;) }
+    { the distance from the parent's left edge }
     property Left: Integer read GetLeftI write SetLeftI;
     property Top: Integer read GetTopI write SetTopI;
     property Width: Integer read GetWidthI write SetWidthI;
@@ -241,6 +242,7 @@ type
     { the entry of the window's messages, as Delphi's: a hook set here sees each before the form, and calls the one it
       replaced for those it does not keep }
     property WindowProc: TWndMethod read GetWindowProc write SetWindowProc;
+    { True: the form gets the key events before the focused control }
     property KeyPreview: Boolean read FKeyPreview write FKeyPreview default False;
     { a shown window's own state, changed by its user too; before it is shown, how it will be }
     property WindowState: TWindowState read GetWindowState write SetWindowState default wsNormal;
@@ -248,11 +250,13 @@ type
     { Delphi's: the whole window drawn see-through, AlphaBlendValue of 255 its opacity (a layered window). Kept until
       the window exists, so a form file may set them; a form shown inside another (no window of its own) is not blended }
     property AlphaBlend: Boolean read FAlphaBlend write SetAlphaBlend default False;
+    { how opaque the window is with AlphaBlend: 0 to 255 }
     property AlphaBlendValue: Byte read FAlphaBlendValue write SetAlphaBlendValue default 255;
     { Delphi's: what the form paints in TransparentColorValue is not there - what is behind the window shows, and gets
       the mouse. Only that very color: the edges of a curve or of text are blended with it and stay as a fringe. Not
       for a form shown inside another }
     property TransparentColor: Boolean read FTransparentColor write SetTransparentColor default False;
+    { the color that is not drawn with TransparentColor }
     property TransparentColorValue: TColor read FTransparentColorValue write SetTransparentColorValue default clBlack;
     { Controls measure in 96ths of an inch whatever the monitor (it is scaled when it is drawn): always 96. A value
       written changes nothing, as in Delphi once the form is made }

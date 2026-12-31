@@ -12,7 +12,8 @@ type
     FDeferIncludes: Boolean;
     FEmbeddedLanguages: TArray<TTextEditorEmbeddedLanguage>;
     FHighlighter: TTextEditorHighlighter;
-    { 지금 몇 겹째 포함 파일을 읽고 있는가. 정의가 서로를 포함하면 끝없이 들어간다 — 깊이로 끊는다. }
+    { How many levels of included files are being read now. If definitions include each other it goes on forever: cut
+  off by depth. }
     FIncludeDepth: Integer;
     FLoadingDeferred: Boolean;
     procedure ImportAttributes(const AHighlighterAttribute: TTextEditorHighlighterAttribute; const AAttributesObject: TJSONObject;
@@ -38,13 +39,14 @@ type
     procedure ImportSet(const ASet: TTextEditorSet; const ASetObject: TJSONObject; const AElementPrefix: string);
   public
     constructor Create(const AHighlighter: TTextEditorHighlighter); overload;
-    /// <summary>범위에 걸어 둔 포함 정의를 지금 읽어 그 범위에 붙인다.</summary>
-    /// <param name="ARange">처음 열리는 범위.</param>
+    /// <summary>Reads now the include definition hung on the range and attaches it to that range.</summary>
+    /// <param name="ARange">The range being opened for the first time.</param>
     /// <remarks>
-    ///   <para>읽은 정의 안의 포함은 <b>곧바로</b> 읽는다(한 번 더 미루지 않는다).</para>
-    ///   <para>주의: 포함한 정의의 주석 표식은 <b>등록하지 않는다</b> — 열린 코드 블록에 따라
-    ///   주석 토글·맞춤법 검사 대상이 바뀌면 안 된다.</para>
-    ///   <para>규칙만 붙인다. 준비·색 입히기는 부르는 쪽(<c>TTextEditorHighlighter.LoadDeferredIncludes</c>)이 한다.</para>
+    ///   <para>Includes inside the definition that was read are read right away (not deferred again).</para>
+    ///   <para>Warning: the comment markers of an included definition are not registered: the targets of
+    ///   comment toggling and spell checking must not change with which code blocks are open.</para>
+    ///   <para>Only attaches the rules. Preparing and coloring are done by the caller
+    ///   (<c>TTextEditorHighlighter.LoadDeferredIncludes</c>).</para>
     /// </remarks>
     procedure ImportDeferredIncludes(const ARange: TTextEditorRange);
     procedure ImportFromStream(const AStream: TStream);
@@ -815,6 +817,7 @@ begin
     var LObject := ALanguages.Items[I].ObjectValue;
     var LLanguage: TTextEditorEmbeddedLanguage;
     LLanguage.FileName := LObject['File'].Value;
+    LLanguage.Matches := LObject['Matches'].Value;
     LLanguage.StartsWith := Texts(LObject['StartsWith'].ArrayValue);
     LLanguage.Tags := Texts(LObject['Tags'].ArrayValue);
     FEmbeddedLanguages := FEmbeddedLanguages + [LLanguage];

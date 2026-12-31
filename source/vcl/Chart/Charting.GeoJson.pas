@@ -1,12 +1,14 @@
 ﻿/// <summary>
-///   GeoJSON 파서 — <b>겉모습만 남은 껍데기</b>다. 속은 <c>System.GeoJson</c>(core)이 읽는다.
+///   GeoJSON parser: only a shell that keeps the outward appearance. The inside is read by <c>System.GeoJson</c>
+///   (core).
 /// </summary>
 /// <remarks>
-///   주의: 리더를 두 벌 두면 한쪽만 고쳐지고, 같은 파일이 화면마다 다르게 그려진다.
-///   그래서 지도(<c>SCMap.Regions</c>)와 이 유닛 모두 파싱을 <c>System.GeoJson</c> 하나에 맡긴다.
-///   <para><c>TChartGeoShapes</c> 의 이름과 시그니처는 그대로다 — 속만 <c>System.GeoJson</c> 이다.</para>
-///   <para>주의: <b>여기서는 여전히 바깥 링만</b> 돌려준다 — 차트의 지도 트레이스는 구멍을
-///   그리지 않기 때문이다. 구멍이 필요하면 <c>System.GeoJson</c> 을 직접 쓴다.</para>
+///   Warning: with two readers only one gets fixed, and the same file is drawn differently on different screens.
+///   So both the map (<c>SCMap.Regions</c>) and this unit leave parsing to the single <c>System.GeoJson</c>.
+///   <para>The names and signatures of <c>TChartGeoShapes</c> are unchanged: only the inside is
+///   <c>System.GeoJson</c>.</para>
+///   <para>Warning: this still returns only the outer rings, because the chart's map trace does not draw holes. If
+///   you need holes, use <c>System.GeoJson</c> directly.</para>
 /// </remarks>
 unit Charting.GeoJson;
 
@@ -18,26 +20,26 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>폴리곤 외곽 링 — 각 점은 (X=경도, Y=위도).</summary>
+  /// <summary>Polygon outer ring: each point is (X=longitude, Y=latitude).</summary>
   TChartGeoRing = TArray<TPointF>;
 
-  /// <summary>지도 피처 — 이름 + 외곽 링들(폴리곤 조각별).</summary>
+  /// <summary>Map feature: name + outer rings (one per polygon piece).</summary>
   TChartGeoFeature = record
     Name: string;
 
     /// <summary>
-    ///   행정코드 등 <b>신원</b>이 되는 속성. 없으면 빈 문자열.
+    ///   An attribute that serves as identity, such as an administrative code. An empty string if none.
     /// </summary>
     /// <remarks>
-    ///   주의: 이름으로 짝지으면 「고성군」이 강원·경남에 둘 있고 개편으로 이름이 바뀐다.
-    ///   드릴다운처럼 <b>부모-자식을 코드 접두어로 잇는</b> 곳에는 이것이 있어야 한다.
+    ///   Warning: pairing by name, there are two '고성군' (in Gangwon and Gyeongnam), and names change on
+    ///   reorganization. Places that link parent and child by code prefix, as in drill-down, need this.
     /// </remarks>
     Code: string;
 
     Rings: TArray<TChartGeoRing>;
   end;
 
-  /// <summary>GeoJSON 파싱 결과 — 피처 목록 + 경위도 바운드.</summary>
+  /// <summary>GeoJSON parsing result: feature list + longitude/latitude bounds.</summary>
   TChartGeoShapes = class
   strict private
     FFeatures: TArray<TChartGeoFeature>;
@@ -46,24 +48,24 @@ type
     FMinLat: Double;
     FMaxLat: Double;
   public
-    /// <summary>GeoJSON 문자열을 읽습니다.</summary>
-    /// <param name="AGeoJson">GeoJSON 본문.</param>
+    /// <summary>Reads a GeoJSON string.</summary>
+    /// <param name="AGeoJson">GeoJSON content.</param>
     constructor Create(const AGeoJson: string);
 
-    /// <summary>피처 수.</summary>
-    /// <returns>개수.</returns>
+    /// <summary>Number of features.</summary>
+    /// <returns>The count.</returns>
     function Count: Integer;
 
-    /// <summary>피처들.</summary>
+    /// <summary>The features.</summary>
     property Features: TArray<TChartGeoFeature> read FFeatures;
 
-    /// <summary>전체 경계.</summary>
+    /// <summary>Overall bounds.</summary>
     property MinLon: Double read FMinLon;
-    /// <summary>전체 경계.</summary>
+    /// <summary>Overall bounds.</summary>
     property MaxLon: Double read FMaxLon;
-    /// <summary>전체 경계.</summary>
+    /// <summary>Overall bounds.</summary>
     property MinLat: Double read FMinLat;
-    /// <summary>전체 경계.</summary>
+    /// <summary>Overall bounds.</summary>
     property MaxLat: Double read FMaxLat;
   end;
 

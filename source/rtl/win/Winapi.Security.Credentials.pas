@@ -3,7 +3,7 @@ unit Winapi.Security.Credentials;
 { the platform's mode, written here: the RTL's units (in their own modes) are built with these units }
 {$mode unleashed}
 
-{ The part of Delphi's Winapi.Security.Credentials that SC uses, for
+{ The part of Delphi's Winapi.Security.Credentials that the platform uses, for
   MoonCompiler (FPC): Windows Hello's UserConsentVerifier. }
 
 interface

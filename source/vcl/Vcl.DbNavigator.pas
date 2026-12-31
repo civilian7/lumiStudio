@@ -1,10 +1,12 @@
 ﻿/// <summary>
-///   데이터셋 이동·편집 단추 줄(델파이의 TDBNavigator). 처음·이전·다음·끝·추가·삭제·편집·저장·취소·새로 고침을
-///   아이콘 단추로 두고, 데이터셋 상태(처음/끝, 편집 중, 고칠 수 있는가)에 따라 단추를 켜고 끈다.
+///   Dataset navigation and editing button bar (Delphi's TDBNavigator). First, prior, next, last, insert, delete,
+///   edit, post, cancel and refresh as icon buttons, enabled and disabled by dataset state (at first/last, editing,
+///   modifiable).
 /// </summary>
 /// <remarks>
-///   단추는 내비게이터가 소유한다(폼 소유가 아니다) — 폼 파일에는 내비게이터 하나만 저장되고, 보일 단추는
-///   <see cref="TDBNavigator.VisibleButtons"/> 로 고른다. 힌트는 언어 파일의 nav.* 키다.
+///   The buttons are owned by the navigator (not the form) — only one navigator is saved in the form file, and the
+///   buttons to show are chosen with <see cref="TDBNavigator.VisibleButtons"/>. Hints are the nav.* keys of the
+///   language file.
 /// </remarks>
 unit Vcl.DbNavigator;
 
@@ -21,16 +23,16 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>내비게이터의 단추(델파이와 같은 이름·순서).</summary>
+  /// <summary>Navigator button (same names and order as Delphi).</summary>
   TNavigateBtn = (nbFirst, nbPrior, nbNext, nbLast, nbInsert, nbDelete, nbEdit, nbPost, nbCancel, nbRefresh);
-  /// <summary>보일 단추의 집합.</summary>
+  /// <summary>Set of buttons to show.</summary>
   TNavButtonSet = set of TNavigateBtn;
-  /// <summary>단추를 누른 뒤(데이터셋 동작을 한 다음) 부른다.</summary>
+  /// <summary>Called after a button is pressed (after the dataset action).</summary>
   TNavClick = procedure(ASender: TObject; AButton: TNavigateBtn) of object;
 
   TBaseNavigator = class;
 
-  /// <summary>데이터셋의 상태 변화를 내비게이터에 알리는 연결.</summary>
+  /// <summary>Link that reports dataset state changes to the navigator.</summary>
   TNavDataLink = class(TDataLink)
   private
     FNavigator: TBaseNavigator;
@@ -42,7 +44,7 @@ type
     constructor Create(ANavigator: TBaseNavigator);
   end;
 
-  /// <summary>데이터셋 이동·편집 단추 줄.</summary>
+  /// <summary>Dataset navigation and editing button bar.</summary>
   TBaseNavigator = class(TPanel)
   private
     FButtons: array[TNavigateBtn] of TButton;
@@ -61,22 +63,23 @@ type
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
-    /// <summary>단추가 하는 일을 코드로(델파이의 BtnClick): 데이터셋 동작 뒤 OnClick.</summary>
+    /// <summary>Does what a button does, from code (Delphi's BtnClick): OnClick after the dataset action.</summary>
     procedure BtnClick(AButton: TNavigateBtn);
-    /// <summary>데이터셋 상태에 맞춰 단추를 켜고 끈다(연결이 스스로 부른다).</summary>
+    /// <summary>Enables and disables buttons to match the dataset state (the link calls it by itself).</summary>
     procedure UpdateButtons;
   published
-    /// <summary>움직이고 고칠 데이터셋의 데이터 소스.</summary>
+    /// <summary>Data source of the dataset to move through and edit.</summary>
     property DataSource: TDataSource read GetDataSource write SetDataSource;
-    /// <summary>보일 단추(기본 전부).</summary>
+    /// <summary>Buttons to show (default all).</summary>
     property VisibleButtons: TNavButtonSet read FVisibleButtons write SetVisibleButtons
       default [nbFirst, nbPrior, nbNext, nbLast, nbInsert, nbDelete, nbEdit, nbPost, nbCancel, nbRefresh];
-    /// <summary>삭제 전에 묻는가.</summary>
+    /// <summary>Whether to ask before deleting.</summary>
     property ConfirmDelete: Boolean read FConfirmDelete write FConfirmDelete default True;
-    /// <summary>단추를 누른 뒤.</summary>
+    /// <summary>After a button is pressed.</summary>
     property OnClick: TNavClick read FOnClick write FOnClick;
   end;
 
+  /// <summary>A row of buttons that move through a dataset and edit it.</summary>
   TDBNavigator = class(TBaseNavigator)
   end;
 

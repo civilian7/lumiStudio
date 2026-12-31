@@ -1,18 +1,18 @@
 ﻿/// <summary>
-///   인쇄 대화상자 — Windows 인쇄 창의 배치를 우리 스택으로 옮긴 것.
-///   프린터 선택·상태·인쇄 범위·매수를 한 화면에서 받습니다.
+///   A print dialog: the layout of the Windows print window moved to our own stack.
+///   Takes the printer, status, page range and copies on one screen.
 /// </summary>
 /// <remarks>
-///   <para>주의: OS 창(<c>TPrintDialog</c>)을 쓰지 않는 이유는 색·글꼴을 테마에 맞출 수 없기
-///   때문입니다 — <c>Vcl.CommonDialogs</c> 유닛 머리말과 같은 이유입니다. 밝기 하나만 따라가는 창을
-///   나머지 자체 대화상자 옆에 두면 그 창만 튄다.</para>
+///   <para>Warning: the OS window (<c>TPrintDialog</c>) is not used because its colors and font cannot match the
+///   theme, the same reason as in the header of the <c>Vcl.CommonDialogs</c> unit. A window that only follows
+///   light or dark, placed next to the other in-house dialogs, would stand out.</para>
 ///
-///   <para>배치는 Windows 인쇄 창을 그대로 따릅니다 — 위에 '프린터' 묶음(이름 콤보 + 속성
-///   버튼 + 상태·종류·위치·설명 + 파일로 인쇄), 아래 왼쪽에 '인쇄 범위', 오른쪽에 '인쇄 매수'.
-///   쓰던 사람이 다시 배우지 않아도 되게.</para>
+///   <para>The layout follows the Windows print window: a 'Printer' group on top (name combo + properties
+///   button + status, type, location, comment + print to file), 'Page range' at bottom left and 'Copies' at
+///   bottom right, so that users do not have to relearn it.</para>
 ///
-///   <para>주의: '속성' 은 프린터 드라이버 창이 아니라 <c>TPrinterSetupDialog</c>(자체 구현)를
-///   엽니다. 드라이버 창은 우리가 칠할 수 없고, 용지·방향·양면·색상은 이미 그쪽이 다룹니다.</para>
+///   <para>Warning: 'Properties' opens <c>TPrinterSetupDialog</c> (our own), not the printer driver's window.
+///   We cannot paint the driver window, and paper, orientation, duplex and color are already handled there.</para>
 /// </remarks>
 unit Vcl.PrintDialog;
 
@@ -29,55 +29,58 @@ uses
   Vcl.ComboBox,
   Vcl.DialogFooter,
   Vcl.Edit,
-  Vcl.Forms,       // TDialog — 자체 대화상자의 바탕
+  Vcl.Forms,       // TDialog: the base of our own dialogs
   Vcl.Labels,
   Vcl.Panel,
   Vcl.RangeControls,
-  Vcl.Themes;      // cdCompact — 대화상자 밀도
+  Vcl.Themes;      // cdCompact: dialog density
 {$ENDREGION}
 
 type
-  /// <summary>인쇄할 범위.</summary>
+  /// <summary>The range to print.</summary>
   TPrintDialogRange = (
-    /// <summary>문서 전체.</summary>
+    /// <summary>The whole document.</summary>
     prAllPages,
-    /// <summary>지정한 페이지 구간(<c>PageFrom</c>~<c>PageTo</c>).</summary>
+    /// <summary>The given page span (<c>PageFrom</c> to <c>PageTo</c>).</summary>
     prPageRange,
-    /// <summary>선택 영역만. 호출자가 선택을 넘겨 주지 않으면 고를 수 없습니다.</summary>
+    /// <summary>The selection only. Cannot be chosen unless the caller passes a selection.</summary>
     prSelection,
-    /// <summary>현재 페이지(<c>PageFrom = PageTo</c> = 현재 페이지). 호출자가 현재 페이지를 넘겨 주지 않으면 고를 수 없습니다.</summary>
+    /// <summary>The current page (<c>PageFrom = PageTo</c> = current page). Cannot be chosen unless the caller
+/// passes the current page.</summary>
     prCurrentPage,
-    /// <summary>커서가 있는 줄부터 그 페이지 끝까지 — 반쯤 인쇄된 종이에 이어 찍을 때. 호출자가 허락할 때만 보입니다.</summary>
+    /// <summary>From the line with the cursor to the end of that page, for continuing on a half-printed sheet. Shown
+/// only when the caller allows it.</summary>
     prFromCursor
   );
 
-  /// <summary>인쇄 대화상자가 돌려주는 값.</summary>
+  /// <summary>The value returned by the print dialog.</summary>
   TPrintResult = record
-    /// <summary>인쇄를 눌렀으면 True. 취소면 나머지 필드는 의미가 없습니다.</summary>
+    /// <summary>True if Print was pressed. On cancel the other fields are meaningless.</summary>
     Confirmed: Boolean;
-    /// <summary><c>Printer.Printers</c> 안의 인덱스. -1 이면 고르지 못했습니다.</summary>
+    /// <summary>Index into <c>Printer.Printers</c>. -1 if none could be chosen.</summary>
     PrinterIndex: Integer;
-    /// <summary>고른 프린터 이름.</summary>
+    /// <summary>Name of the chosen printer.</summary>
     PrinterName: string;
-    /// <summary>인쇄 범위.</summary>
+    /// <summary>The print range.</summary>
     Range: TPrintDialogRange;
-    /// <summary>시작 페이지(<c>Range</c> 가 <c>prPageRange</c>·<c>prCurrentPage</c> 일 때만).</summary>
+    /// <summary>First page (only when <c>Range</c> is <c>prPageRange</c> or <c>prCurrentPage</c>).</summary>
     PageFrom: Integer;
-    /// <summary>끝 페이지(<c>Range</c> 가 <c>prPageRange</c>·<c>prCurrentPage</c> 일 때만).</summary>
+    /// <summary>Last page (only when <c>Range</c> is <c>prPageRange</c> or <c>prCurrentPage</c>).</summary>
     PageTo: Integer;
-    /// <summary>매수. 1 이상입니다.</summary>
+    /// <summary>Number of copies. At least 1.</summary>
     Copies: Integer;
-    /// <summary>한 부씩 인쇄(collate).</summary>
+    /// <summary>Collate copies.</summary>
     Collate: Boolean;
-    /// <summary>인쇄 농도(%). 100 이 그대로입니다.</summary>
+    /// <summary>Print density (%). 100 leaves it as it is.</summary>
     InkLevel: Integer;
-    /// <summary>파일로 인쇄.</summary>
+    /// <summary>Print to file.</summary>
     PrintToFile: Boolean;
-    /// <summary>범위 안에서 홀수·짝수 페이지만 낼지. 「현재 페이지」 를 고르면 늘 <c>psAll</c> 입니다.</summary>
+    /// <summary>Whether to output only odd or even pages within the range. Always <c>psAll</c> when 'Current page'
+/// is chosen.</summary>
     PageSet: TPrintPageSet;
   end;
 
-  /// <summary>테마를 따르는 인쇄 대화상자.</summary>
+  /// <summary>A print dialog that follows the theme.</summary>
   TPrintDialog = class(TReadyDialog)
   private
     FBtnProps: TButton;
@@ -111,16 +114,18 @@ type
     FResult: TPrintResult;
 
     procedure BuildContent;
-    /// <summary>고른 프린터의 상태·종류·위치·설명을 스풀러에서 읽어 채운다.</summary>
+    /// <summary>Reads the chosen printer's status, type, location and comment from the spooler and fills them
+/// in.</summary>
     procedure UpdatePrinterInfo;
     procedure CollectResult;
     procedure DoFooterClick(AButton: TDialogButton);
     procedure DoInkChange(ASender: TObject);
     procedure DoPrinterChange(ASender: TObject);
     procedure DoPropsClick(ASender: TObject);
-    /// <summary>페이지 칸을 만지면 '페이지 지정' 이 저절로 켜진다(윈도우와 같은 동작).</summary>
+    /// <summary>Touching the page fields turns on the page range option by itself (same behavior as
+/// Windows).</summary>
     procedure DoPageEditChange(ASender: TObject);
-    /// <summary>한 쪽만 찍는 「현재 페이지」 에서는 홀수·짝수를 고를 수 없게 한다.</summary>
+    /// <summary>Disables choosing odd or even when printing only the single 'Current page'.</summary>
     procedure DoRangeClick(ASender: TObject);
     procedure LoadPrinters;
     class function Ask(AMaxPage: Integer; AHasSelection: Boolean; ACurrentPage: Integer; AFromCursor: Boolean;
@@ -129,45 +134,49 @@ type
     procedure InitializeNewForm; override;
     procedure CreateControls; override;
   public
-    /// <summary>인쇄 대화상자를 띄웁니다.</summary>
-    /// <param name="AMaxPage">문서의 마지막 페이지. 0 이면 페이지 수를 모른다는 뜻입니다.</param>
+    /// <summary>Shows the print dialog.</summary>
+    /// <param name="AMaxPage">The document's last page. 0 means the page count is unknown.</param>
     /// <param name="AHasSelection">
-    ///   선택 영역이 있는지. False 면 '선택 영역' 을 고를 수 없게 막습니다 —
-    ///   고를 수 있는데 아무 일도 안 일어나는 것보다 낫습니다.
+    ///   Whether there is a selection. If False, the 'Selection' option is disabled, which is better than being
+    ///   able to choose it and having nothing happen.
     /// </param>
-    /// <returns>사용자가 고른 값. 취소하면 <c>Confirmed = False</c>.</returns>
+    /// <returns>The values the user chose. On cancel, <c>Confirmed = False</c>.</returns>
     class function Execute(AMaxPage: Integer = 0;
       AHasSelection: Boolean = False): TPrintResult; overload; static;
-    /// <summary>현재 페이지·현재 줄부터도 고를 수 있는 인쇄 대화상자를 띄웁니다.</summary>
-    /// <param name="AMaxPage">문서의 마지막 페이지. 0 이면 페이지 수를 모른다는 뜻입니다.</param>
-    /// <param name="AHasSelection">선택 영역이 있는지.</param>
-    /// <param name="ACurrentPage">현재 페이지(1부터). 0 이면 '현재 페이지' 를 고를 수 없습니다.</param>
-    /// <param name="AFromCursor">True 면 '현재 줄부터' 를 보입니다. 호출자가 그 범위를 인쇄할 수 있을 때만 줍니다.</param>
-    /// <param name="AInkLevel">농도의 처음 값(%).</param>
-    /// <returns>사용자가 고른 값. 취소하면 <c>Confirmed = False</c>.</returns>
+    /// <summary>Shows a print dialog that also lets the user choose the current page or from the current
+/// line.</summary>
+    /// <param name="AMaxPage">The document's last page. 0 means the page count is unknown.</param>
+    /// <param name="AHasSelection">Whether there is a selection.</param>
+    /// <param name="ACurrentPage">The current page (from 1). If 0, 'Current page' cannot be chosen.</param>
+    /// <param name="AFromCursor">If True, 'From current line' is shown. Pass it only when the caller can print
+    /// that range.</param>
+    /// <param name="AInkLevel">Initial density (%).</param>
+    /// <returns>The values the user chose. On cancel, <c>Confirmed = False</c>.</returns>
     /// <remarks>
-    ///   주의: <c>AFromCursor</c> 에 기본값을 두지 않습니다. 셋째 값이 예전에는 농도였고 델파이용 SC 에서는 현재
-    ///   페이지라, 정수 셋째 값까지만 준 호출이 컴파일되면 한쪽에서 뜻이 조용히 바뀝니다. 지금은 컴파일 오류가 납니다.
+    ///   Warning: <c>AFromCursor</c> has no default. The third value used to be the density and in the platform for Delphi
+    ///   it is the current page, so if a call passing only up to an integer third value compiled, its meaning
+    ///   would silently change on one side. It is now a compile error.
     /// </remarks>
     class function Execute(AMaxPage: Integer; AHasSelection: Boolean; ACurrentPage: Integer;
       AFromCursor: Boolean; AInkLevel: Integer = 100): TPrintResult; overload; static;
   end;
 
-/// <summary>인쇄 대화상자를 띄워 어느 프린터로, 어떤 범위·매수로 보낼지 확인합니다.</summary>
-/// <param name="AMaxPage">문서의 쪽 수(「끝」 칸의 처음 값). 모르면 0.</param>
-/// <param name="AResult">고른 값 — 범위·매수·한 부씩은 호출자가 인쇄에 반영한다.</param>
-/// <param name="AInkLevel">농도의 처음 값(%).</param>
-/// <param name="ACurrentPage">현재 페이지(1부터). 0 이면 '현재 페이지' 를 고를 수 없다.</param>
-/// <param name="APageSet">홀수·짝수의 처음 값.</param>
-/// <returns>인쇄를 누르면 <c>True</c>, 취소하면 <c>False</c>.</returns>
+/// <summary>Shows the print dialog to confirm which printer, what range and how many copies to send.</summary>
+/// <param name="AMaxPage">The document's page count (initial value of the 'to' field). 0 if unknown.</param>
+/// <param name="AResult">The chosen values; the caller applies range, copies and collation to printing.</param>
+/// <param name="AInkLevel">Initial density (%).</param>
+/// <param name="ACurrentPage">The current page (from 1). If 0, 'Current page' cannot be chosen.</param>
+/// <param name="APageSet">Initial odd/even value.</param>
+/// <returns><c>True</c> if Print was pressed, <c>False</c> on cancel.</returns>
 /// <remarks>
-///   고른 프린터를 <c>Vcl.Printers.Printer</c> 에 반영한 뒤 돌아온다 —
-///   <c>TPrintJob.Print</c> 가 인쇄를 시작하기 전에 부른다.
+///   Applies the chosen printer to <c>Vcl.Printers.Printer</c> before returning;
+///   <c>TPrintJob.Print</c> calls it before starting to print.
 /// </remarks>
 function PrintConfirmPrinter(AMaxPage: Integer; out AResult: TPrintResult; AInkLevel: Integer = 100;
   ACurrentPage: Integer = 0; APageSet: TPrintPageSet = psAll): Boolean;
 
-/// <summary>프린터 설정에서 고른 방향과 용지를 지금 고른 프린터(<c>Printer</c>)에 넣는다.</summary>
+/// <summary>Puts the orientation and paper chosen in printer setup into the currently chosen printer
+/// (<c>Printer</c>).</summary>
 procedure ApplyPrinterSetup(const ASetup: TPrinterSetupResult);
 
 implementation

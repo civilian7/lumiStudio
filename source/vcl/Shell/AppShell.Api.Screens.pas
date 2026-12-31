@@ -1,15 +1,17 @@
 ﻿/// <summary>
-///   화면 레지스트리 — 화면 코드 하나로 네이티브·웹·외부 화면과 아직 실리지 않은 패키지 화면을 찾는다.
+///   Screen registry: with one screen code, finds native, web and external screens and package screens not yet loaded.
 /// </summary>
 /// <remarks>
-///   <para>찾는 차례(<c>Resolve</c>): ① 이 레지스트리에 등록한 것(나중 등록이 이긴다) → ② <c>AppShell.Screens</c> 의
-///   내장 등록 → ③ 카탈로그(코드 → 패키지 ID, 아직 실리지 않음) → ④ 모름.</para>
-///   <para>등록에는 <b>모듈</b>이 붙는다. 클래스로 등록하면 그 클래스가 든 BPL, 팩토리로 등록하면 팩토리 객체가
-///   든 BPL(또는 <c>IModuleOwned</c> 가 알려 주는 모듈)이다. 그 BPL 이 내려가면 등록이 저절로 빠지고, 같은 코드로
-///   앞서 등록한 것이 있으면 그것이 다시 보인다.</para>
-///   <para>주의: VCL 을 쓰지 않는다 — 네이티브 화면은 불투명한 <c>IScreenInstance</c> 로만 건넨다. 컨트롤로
-///   만드는 팩토리는 <c>AppShell.Api.Vcl</c> 의 <c>TViewFactory</c> 다.</para>
-///   <para>주의: 메인 스레드 전용이다 — 잠금이 없다.</para>
+///   <para>Lookup order (<c>Resolve</c>): (1) what was registered in this registry (a later registration wins) → (2)
+///   the built-in registrations of <c>AppShell.Screens</c> → (3) catalog (code → package ID, not yet loaded) → (4)
+///   unknown.</para>
+///   <para>A registration carries a <b>module</b>. Registering by class gives the BPL containing that class;
+///   registering by factory, the BPL containing the factory object (or the module <c>IModuleOwned</c> reports). When
+///   that BPL is unloaded, the registration drops out by itself, and if there was an earlier registration with the same
+///   code, it becomes visible again.</para>
+///   <para>Warning: does not use VCL: native screens are passed only as opaque <c>IScreenInstance</c>. The factory
+///   that makes them as controls is <c>TViewFactory</c> of <c>AppShell.Api.Vcl</c>.</para>
+///   <para>Warning: main thread only: there is no locking.</para>
 /// </remarks>
 unit AppShell.Api.Screens;
 
@@ -25,160 +27,169 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>웹 화면의 SSO 방식.</summary>
+  /// <summary>SSO method of a web screen.</summary>
   TWebSso = (
-    /// <summary>일회용 티켓 → 웹 서버가 HttpOnly 세션 쿠키로 바꾼다(기본).</summary>
+    /// <summary>One-time ticket → the web server exchanges it for an HttpOnly session cookie (default).</summary>
     swsTicket,
-    /// <summary>허용 출처 요청에 Bearer 헤더를 넣는다(같은 회사 API 만 부르는 SPA 한정).</summary>
+    /// <summary>Puts a Bearer header on requests to allowed origins (only for SPAs that call just APIs of the same
+/// company).</summary>
     swsBearer,
-    /// <summary>인증 없음.</summary>
+    /// <summary>No authentication.</summary>
     swsNone
   );
 
-  /// <summary>웹 화면 정의.</summary>
+  /// <summary>Web screen definition.</summary>
   TWebScreenDef = record
-    /// <summary>화면 코드(권한·레지스트리 키).</summary>
+    /// <summary>Screen code (permission and registry key).</summary>
     Code: string;
-    /// <summary>URL 템플릿(<c>{user.dept}</c>·<c>{locale}</c> 같은 자리 표시자는 퍼센트 인코딩해 채운다).</summary>
+    /// <summary>URL template (placeholders such as <c>{user.dept}</c> and <c>{locale}</c> are percent-encoded and filled
+/// in).</summary>
     Url: string;
-    /// <summary>허용 출처 — 정확히 일치해야 브리지가 켜지고 티켓을 건넨다.</summary>
+    /// <summary>Allowed origin: the bridge is enabled and the ticket handed over only on an exact match.</summary>
     Origins: TArray<string>;
-    /// <summary>SSO 방식.</summary>
+    /// <summary>SSO method.</summary>
     Sso: TWebSso;
-    /// <summary>네이티브 브리지(<c>window.sc</c>)를 켤지.</summary>
+    /// <summary>Whether to enable the native bridge (<c>window.sc</c>).</summary>
     Bridge: Boolean;
-    /// <summary>탭 제목.</summary>
+    /// <summary>Tab title.</summary>
     Title: string;
-    /// <summary>SVG 아이콘 이름.</summary>
+    /// <summary>SVG icon name.</summary>
     Icon: string;
-    /// <summary>화면 고유 권한 키들(<c>approve</c> …).</summary>
+    /// <summary>Permission keys specific to the screen (<c>approve</c> …).</summary>
     Actions: TArray<string>;
-    /// <summary>티켓 SSO·브리지 켬으로 정의를 만든다.</summary>
+    /// <summary>Creates a definition with ticket SSO and the bridge on.</summary>
     class function Make(const ACode, AUrl: string; const AOrigins: TArray<string>;
       const ATitle: string = ''): TWebScreenDef; static;
   end;
 
-  /// <summary>외부 프로그램 화면 정의 — 허용 목록 키로만 가리킨다(경로를 직접 쓰지 않는다).</summary>
+  /// <summary>External program screen definition: points only by allow list key (does not write the path
+/// directly).</summary>
   TExternalScreenDef = record
-    /// <summary>화면 코드.</summary>
+    /// <summary>Screen code.</summary>
     Code: string;
-    /// <summary>허용 목록 키.</summary>
+    /// <summary>Allow list key.</summary>
     App: string;
-    /// <summary>인자(원소 단위로 인용한다).</summary>
+    /// <summary>Arguments (quoted element by element).</summary>
     Args: TArray<string>;
-    /// <summary>표시 이름.</summary>
+    /// <summary>Display name.</summary>
     Title: string;
-    /// <summary>SVG 아이콘 이름.</summary>
+    /// <summary>SVG icon name.</summary>
     Icon: string;
-    /// <summary>정의를 만든다.</summary>
+    /// <summary>Creates a definition.</summary>
     class function Make(const ACode, AApp: string; const AArgs: TArray<string>;
       const ATitle: string = ''): TExternalScreenDef; static;
   end;
 
   /// <summary>
-  ///   만들어진 네이티브 화면 하나 — 셸만 안을 본다(VCL 셸이 <c>Instance</c> 를 컨트롤로 다룬다).
+  ///   One created native screen: only the shell looks inside (the VCL shell handles <c>Instance</c> as a control).
   /// </summary>
-  /// <remarks>주의: 이 표식은 객체를 소유하지 않는다. 화면 객체의 수명은 그것을 얹은 호스트가 진다.</remarks>
+  /// <remarks>Warning: this token does not own the object. The lifetime of the screen object is the responsibility of
+  /// the host that carries it.</remarks>
   IScreenInstance = interface
     ['{7679BDC2-7C23-43DC-97D9-C0FB2BB2ACBE}']
-    /// <summary>열 때 쓴 화면 코드.</summary>
+    /// <summary>Screen code used when opening.</summary>
     function  Code: string;
-    /// <summary>화면 객체(폼·프레임·컨트롤).</summary>
+    /// <summary>Screen object (form, frame, control).</summary>
     function  Instance: TObject;
   end;
 
-  /// <summary>네이티브 화면을 만드는 팩토리.</summary>
+  /// <summary>Factory that creates a native screen.</summary>
   INativeScreenFactory = interface
     ['{683C0283-B3F5-4DCA-976D-758493DA90AA}']
-    /// <summary>화면을 만든다. 주인과 부모 없이 만들고 호스트가 얹는다. 만들지 못하면 예외.</summary>
-    /// <param name="ACode">열 때 쓴 화면 코드(같은 클래스를 여러 코드로 쓸 수 있다).</param>
-    /// <param name="AParams">여는 매개변수. 없으면 nil.</param>
+    /// <summary>Creates the screen. Created without owner and parent, and the host places it. Raises an exception if it
+/// cannot be created.</summary>
+    /// <param name="ACode">Screen code used when opening (the same class can be used with several codes).</param>
+    /// <param name="AParams">Open parameters. nil if none.</param>
     function  CreateInstance(const ACode: string; const AParams: IValue): IScreenInstance;
   end;
 
   /// <summary>
-  ///   (선택) 등록물이 실제로 속한 모듈을 알린다 — 팩토리 객체는 API BPL 에 있고 만들 클래스는 확장 BPL 에 있을 때.
+  ///   (Optional) Reports the module the registration really belongs to: when the factory object is in the API BPL and
+  ///   the class to create is in the add-on BPL.
   /// </summary>
   IModuleOwned = interface
     ['{C04FF6F2-8F5C-4C50-BA4F-35835A7257E5}']
-    /// <summary>이 등록물을 내려야 하는 모듈(BPL·exe 핸들).</summary>
+    /// <summary>The module (BPL or exe handle) whose unload must remove this registration.</summary>
     function  OwnerModule: HMODULE;
   end;
 
-  /// <summary>화면 카탈로그 — 아직 실리지 않은 패키지가 내놓는 화면 코드를 안다.</summary>
+  /// <summary>Screen catalog: knows the screen codes provided by packages not yet loaded.</summary>
   IScreenCatalog = interface
     ['{0B14A45E-56AB-4B8A-960F-DF1054EA9BB9}']
-    /// <summary>그 코드를 내놓는 패키지 ID. 모르면 False.</summary>
+    /// <summary>Package ID that provides that code. False if unknown.</summary>
     function  PackageOf(const ACode: string; out APackageId: string): Boolean;
   end;
 
-  /// <summary>화면 코드가 가리키는 것의 종류.</summary>
+  /// <summary>Kind of thing a screen code points to.</summary>
   TScreenSourceKind = (
-    /// <summary>아무도 모른다.</summary>
+    /// <summary>Nobody knows it.</summary>
     sskUnknown,
-    /// <summary>네이티브 화면 — <c>Factory</c> 로 만든다.</summary>
+    /// <summary>Native screen: created with <c>Factory</c>.</summary>
     sskNative,
-    /// <summary>웹 화면 — <c>Web</c> 정의로 연다.</summary>
+    /// <summary>Web screen: opened with the <c>Web</c> definition.</summary>
     sskWeb,
-    /// <summary>외부 프로그램 — <c>External</c> 정의로 띄운다.</summary>
+    /// <summary>External program: launched with the <c>External</c> definition.</summary>
     sskExternal,
-    /// <summary>카탈로그가 아는 패키지의 화면 — <c>PackageId</c> 를 먼저 실어야 한다.</summary>
+    /// <summary>Screen of a package the catalog knows: <c>PackageId</c> must be loaded first.</summary>
     sskPackageUnloaded
   );
 
-  /// <summary><c>Resolve</c> 의 결과.</summary>
+  /// <summary>Result of <c>Resolve</c>.</summary>
   TScreenSource = record
-    /// <summary>찾은 코드(정규화한 값).</summary>
+    /// <summary>Found code (normalized value).</summary>
     Code: string;
-    /// <summary>종류.</summary>
+    /// <summary>Kind.</summary>
     Kind: TScreenSourceKind;
-    /// <summary>네이티브면 팩토리.</summary>
+    /// <summary>Factory if native.</summary>
     Factory: INativeScreenFactory;
-    /// <summary>웹이면 정의.</summary>
+    /// <summary>Definition if web.</summary>
     Web: TWebScreenDef;
-    /// <summary>외부면 정의.</summary>
+    /// <summary>Definition if external.</summary>
     External: TExternalScreenDef;
-    /// <summary>패키지 ID(카탈로그가 알려 준 것).</summary>
+    /// <summary>Package ID (as the catalog reported).</summary>
     PackageId: string;
-    /// <summary>등록한 모듈. 내장·카탈로그·호스트 등록이면 0 일 수 있다.</summary>
+    /// <summary>Registering module. May be 0 for built-in, catalog or host registrations.</summary>
     Module: HMODULE;
-    /// <summary><c>AppShell.Screens</c> 의 내장 등록에서 왔는가.</summary>
+    /// <summary>Whether it came from the built-in registrations of <c>AppShell.Screens</c>.</summary>
     BuiltIn: Boolean;
-    /// <summary>모름이 아닌가.</summary>
+    /// <summary>Whether it is not unknown.</summary>
     function IsKnown: Boolean;
   end;
 
-  /// <summary>화면 레지스트리 계약.</summary>
+  /// <summary>Screen registry contract.</summary>
   IScreenRegistry = interface
     ['{AE773A1C-597D-44AF-956B-5570187E6388}']
-    /// <summary>네이티브 화면을 팩토리로 등록한다.</summary>
-    /// <param name="ACode">화면 코드(대소문자 무시).</param>
-    /// <param name="AFactory">팩토리.</param>
-    /// <param name="AModule">내릴 때 기준이 될 모듈. 0 이면 팩토리에서 알아낸다.</param>
+    /// <summary>Registers a native screen with a factory.</summary>
+    /// <param name="ACode">Screen code (case-insensitive).</param>
+    /// <param name="AFactory">Factory.</param>
+    /// <param name="AModule">Module that decides when to remove it. If 0, found out from the factory.</param>
     function  RegisterNative(const ACode: string; const AFactory: INativeScreenFactory;
       AModule: HMODULE = 0): IContribution; overload;
-    /// <summary>네이티브 화면을 클래스로 등록한다 — <c>AClass.Create(nil)</c> 로 만들고, 모듈은 그 클래스의 BPL.</summary>
+    /// <summary>Registers a native screen by class: created with <c>AClass.Create(nil)</c>, and the module is that class's
+/// BPL.</summary>
     function  RegisterNative(const ACode: string; AClass: TComponentClass): IContribution; overload;
-    /// <summary>웹 화면을 등록한다.</summary>
-    /// <param name="ADef">정의.</param>
-    /// <param name="AModule">확장 BPL 이 등록하면 그 <c>HInstance</c>. 0 이면 모듈과 무관(서버 메뉴·호스트).</param>
+    /// <summary>Registers a web screen.</summary>
+    /// <param name="ADef">Definition.</param>
+    /// <param name="AModule">If an add-on BPL registers it, its <c>HInstance</c>. 0 if unrelated to any module (server
+    /// menu or host).</param>
     function  RegisterWeb(const ADef: TWebScreenDef; AModule: HMODULE = 0): IContribution;
-    /// <summary>외부 프로그램 화면을 등록한다. <c>AModule</c> 은 <c>RegisterWeb</c> 과 같다.</summary>
+    /// <summary>Registers an external program screen. <c>AModule</c> is as in <c>RegisterWeb</c>.</summary>
     function  RegisterExternal(const ADef: TExternalScreenDef; AModule: HMODULE = 0): IContribution;
-    /// <summary>그 코드의 등록을 모두 뺀다(내장·카탈로그는 그대로).</summary>
+    /// <summary>Removes all registrations of that code (built-in and catalog ones stay).</summary>
     procedure Unregister(const ACode: string);
-    /// <summary>코드가 가리키는 것을 찾는다.</summary>
+    /// <summary>Finds what the code points to.</summary>
     function  Resolve(const ACode: string): TScreenSource;
-    /// <summary>등록된 코드와 내장 코드(카탈로그는 빼고). 정규화·정렬한 값.</summary>
+    /// <summary>Registered codes and built-in codes (excluding the catalog). Normalized and sorted values.</summary>
     function  Codes: TArray<string>;
-    /// <summary>카탈로그를 건다. nil 이면 푼다.</summary>
+    /// <summary>Attaches a catalog. nil detaches.</summary>
     procedure SetCatalog(const ACatalog: IScreenCatalog);
-    /// <summary>그 모듈의 등록을 모두 빼고 그 수를 돌려준다(BPL 을 내릴 때 저절로 불린다).</summary>
+    /// <summary>Removes all registrations of that module and returns how many (called automatically when a BPL is
+/// unloaded).</summary>
     function  PurgeModule(AModule: HMODULE): Integer;
   end;
 
   /// <summary>
-  ///   화면 BPL 이 <c>initialization</c> 에서 부르는 입구 — 프로세스에 하나인 레지스트리로 보낸다.
+  ///   Entry point screen BPLs call in <c>initialization</c>: forwards to the one registry of the process.
   /// </summary>
   /// <example>
   ///   <code>initialization
@@ -186,15 +197,16 @@ type
   /// </example>
   TScreenRegistry = class sealed
   public
-    /// <summary>프로세스에 하나인 레지스트리.</summary>
+    /// <summary>The one registry of the process.</summary>
     class function  Instance: IScreenRegistry; static;
     /// <summary>
-    ///   따로 노는 새 레지스트리(시험·격리용). 주의: BPL 을 내릴 때 저절로 걷히는 것은 <c>Instance</c> 뿐이다.
+    ///   A new independent registry (for tests and isolation). Warning: only <c>Instance</c> is cleared automatically
+    ///   when a BPL is unloaded.
     /// </summary>
     class function  CreateIsolated: IScreenRegistry; static;
-    /// <summary><c>Instance.RegisterNative</c>(클래스).</summary>
+    /// <summary><c>Instance.RegisterNative</c> (class).</summary>
     class function  RegisterNative(const ACode: string; AClass: TComponentClass): IContribution; overload; static;
-    /// <summary><c>Instance.RegisterNative</c>(팩토리).</summary>
+    /// <summary><c>Instance.RegisterNative</c> (factory).</summary>
     class function  RegisterNative(const ACode: string; const AFactory: INativeScreenFactory;
       AModule: HMODULE = 0): IContribution; overload; static;
     /// <summary><c>Instance.RegisterWeb</c>.</summary>
@@ -205,22 +217,23 @@ type
     class function  Resolve(const ACode: string): TScreenSource; static;
   end;
 
-  /// <summary>기본 <c>IScreenInstance</c> — 코드와 객체를 들고만 있다.</summary>
+  /// <summary>Default <c>IScreenInstance</c>: just holds the code and object.</summary>
   TScreenInstance = class(TInterfacedObject, IScreenInstance)
   strict private
     FCode: string;
     FInstance: TObject;
   public
-    /// <summary>표식을 만든다. 객체를 소유하지 않는다.</summary>
+    /// <summary>Creates the token. Does not own the object.</summary>
     constructor Create(const ACode: string; AInstance: TObject);
-    /// <summary>열 때 쓴 화면 코드.</summary>
+    /// <summary>Screen code used when opening.</summary>
     function  Code: string;
-    /// <summary>화면 객체.</summary>
+    /// <summary>Screen object.</summary>
     function  Instance: TObject;
   end;
 
 /// <summary>
-///   인터페이스 구현 객체가 든 모듈 — <c>IModuleOwned</c> 가 있으면 그것을, 없으면 객체 클래스의 모듈을 준다.
+///   The module containing an interface implementation object: gives that of <c>IModuleOwned</c> if it has one,
+///   otherwise the module of the object's class.
 /// </summary>
 function ModuleOfInterface(const AIntf: IInterface): HMODULE;
 

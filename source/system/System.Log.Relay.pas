@@ -1,21 +1,27 @@
 ﻿/// <summary>
-///   로그 중계 — 이 프로세스의 로그(<c>TLog</c>)를 이름 있는 파이프로 로그뷰어 앱에 실시간으로 보낸다.
+///   Log relay: sends this process's log (<c>TLog</c>) to a log viewer app in real time through a named pipe.
 /// </summary>
 /// <remarks>
-///   <para>앱은 <c>.fpr</c> 에서 한 줄로 켠다: <c>TLogRelay.Install;</c>. 뷰어는 <c>LogRelayPipeName</c> 으로
-///   <c>TIpcPipeServer</c> 를 열고 메시지(JSON)를 받는다. 여러 앱이 한 뷰어에 연결된다.</para>
-///   <para>메시지: 처음 연결할 때 <c>{"type":"hello","app","pid","exe"}</c>, 그 뒤 로그를 묶어
-///   <c>{"type":"batch","dropped"(앞 묶음 뒤 넘쳐 버린 건수),"items":[로그…]}</c>. 로그 한 건은
-///   <c>{"seq","time"(ISO 8601, 로컬),"level"(0..5 = TLogLevel),"tag","text","detail"·"detailType"(있을 때만)}</c>.</para>
-///   <para>주의: <b>로그를 남기는 스레드를 늦추지 않는다.</b> 그 스레드는 로그 항목을 큐에 복사만 한다(문자열은 참조 복사) —
-///   JSON 만들기·파이프 쓰기는 뒤 스레드가 한다. 깨우는 신호도 큐가 비어 있다가 처음 찰 때만 보낸다. 뷰어가 없으면 뒤 스레드가
-///   <c>LOG_RELAY_RETRY_MS</c> 마다 한 번 연결을 시도할 뿐이다. 큐가 <c>LOG_RELAY_QUEUE</c> 를 넘으면 오래된 것부터
-///   버리고, 버린 건수는 다음 묶음의 <c>dropped</c> 로 알린다 — 뷰어를 늦게 켜도 그 직전 로그는 보인다.</para>
-///   <para>기본은 이름 있는 파이프 <c>\\.\pipe\LumiLogRelay</c>(같은 PC). 다른 PC 의 뷰어로 보내려면 UDP
-///   (<c>TLogRelayOptions</c>, 또는 환경 변수 <c>LUMI_LOG_RELAY=udp://호스트:포트</c>).</para>
-///   <para>민감 정보 가리기: <c>TLogRelayOptions.Mask</c>, 또는 환경 변수 <c>LUMI_LOG_MASK=1</c> 이면 암호·토큰·전자우편·
-///   주민등록번호·카드 번호·휴대 전화 번호를 보내기 전에 별표로 바꾼다(<see cref="TLogRelay.MaskText"/>). 기본은 꺼짐.
-///   뒤 스레드가 JSON 으로 바꿀 때 하므로 로그를 남기는 스레드는 늦어지지 않는다. 다른 핸들러(파일 등)의 글은 그대로다.</para>
+///   <para>An app turns it on with one line in <c>.fpr</c>: <c>TLogRelay.Install;</c>. The viewer opens a
+///   <c>TIpcPipeServer</c> at <c>LogRelayPipeName</c> and receives messages (JSON). Several apps connect to one
+///   viewer.</para>
+///   <para>Messages: on first connection <c>{"type":"hello","app","pid","exe"}</c>, after that logs are batched as
+///   <c>{"type":"batch","dropped"(number dropped by overflow since the previous batch),"items":[logs…]}</c>. One log
+///   is <c>{"seq","time"(ISO 8601, local),"level"(0..5 = TLogLevel),"tag","text",
+///   "detail"·"detailType"(only when present)}</c>.</para>
+///   <para>Warning: the logging thread is not slowed. It only copies the log item into a queue (strings are
+///   reference copies); making JSON and writing the pipe are done by a back thread. The wake signal is sent only when
+///   the queue first fills from empty. With no viewer the back thread just tries to connect once every
+///   <c>LOG_RELAY_RETRY_MS</c>. When the queue exceeds <c>LOG_RELAY_QUEUE</c>, the oldest are dropped and the number
+///   dropped is reported in <c>dropped</c> of the next batch, so even if the viewer is opened late the logs just before
+///   are visible.</para>
+///   <para>By default the named pipe <c>\\.\pipe\LumiLogRelay</c> (same PC). To send to a viewer on another PC use UDP
+///   (<c>TLogRelayOptions</c>, or the environment variable <c>LUMI_LOG_RELAY=udp://host:port</c>).</para>
+///   <para>Masking sensitive data: with <c>TLogRelayOptions.Mask</c>, or the environment variable
+///   <c>LUMI_LOG_MASK=1</c>, passwords, tokens, e-mail addresses, resident registration numbers, card numbers and
+///   mobile phone numbers are replaced with asterisks before sending (<see cref="TLogRelay.MaskText"/>). Off by
+///   default. It is done when the back thread converts to JSON, so the logging thread is not slowed. Text in other
+///   handlers (file etc.) is unchanged.</para>
 /// </remarks>
 unit System.Log.Relay;
 
@@ -28,98 +34,105 @@ uses
 {$ENDREGION}
 
 const
-  /// <summary>보내지 못한 로그를 붙들어 두는 최대 건수. 넘으면 오래된 것부터 버린다.</summary>
+  /// <summary>Largest number of unsent logs held. Beyond it the oldest are dropped.</summary>
   LOG_RELAY_QUEUE = 50000;
-  /// <summary>파이프 메시지 하나에 담는 최대 건수. 한 건씩 보내면 전송 횟수가 로그 수만큼이라 몰릴 때 따라가지 못한다.</summary>
+  /// <summary>Largest number per pipe message. One by one, sends equal the log count and cannot keep up in bursts.</summary>
   LOG_RELAY_BATCH = 500;
-  /// <summary>파이프 메시지 하나의 대략적인 최대 크기(글자 수).</summary>
+  /// <summary>Approximate largest size of one pipe message (characters).</summary>
   LOG_RELAY_BATCH_CHARS = 256 * 1024;
-  /// <summary>뷰어가 없을 때 다시 붙어 보는 간격(ms).</summary>
+  /// <summary>Interval (ms) to retry attaching when there is no viewer.</summary>
   LOG_RELAY_RETRY_MS = 1000;
 
-  /// <summary>UDP 로 보낼 때 묶음 하나의 최대 글자 수 — 데이터그램 하나(64KB)에 들어가야 한다(UTF-8 은 글자당 최대 3바이트).</summary>
+  /// <summary>Largest characters per batch over UDP: it must fit one datagram (64KB; UTF-8 up to 3 bytes per char).</summary>
   LOG_RELAY_UDP_CHARS = 16 * 1024;
-  /// <summary>UDP 데이터그램 하나에 싣는 최대 바이트. IPv4 UDP 데이터 상한(65507)보다 조금 작게 둔다.</summary>
+  /// <summary>Largest bytes put in one UDP datagram. Slightly below the IPv4 UDP data limit (65507).</summary>
   LOG_RELAY_UDP_MAX_BYTES = 65000;
-  /// <summary>UDP 기본 포트.</summary>
+  /// <summary>Default UDP port.</summary>
   LOG_RELAY_UDP_PORT = 51515;
 
 type
-  /// <summary>로그를 보내는 방식.</summary>
+  /// <summary>How logs are sent.</summary>
   TLogRelayTransport = (
-    /// <summary>이름 있는 파이프 — 같은 PC 의 로그 뷰어. 연결 지향이라 뷰어가 없으면 큐에 남았다가 연결되면 간다.</summary>
+    /// <summary>Named pipe: the viewer on the same PC. Connection oriented, so logs wait queued until connected.</summary>
     lrtPipe,
-    /// <summary>UDP — 다른 PC 의 로그 뷰어로도 보낸다. 연결이 없어 뷰어가 없으면 그대로 사라진다.</summary>
+    /// <summary>UDP: also sends to viewers on other PCs. Connectionless, so without a viewer they are just lost.</summary>
     lrtUdp
   );
 
-  /// <summary>로그 중계 설정.</summary>
+  /// <summary>Log relay settings.</summary>
   TLogRelayOptions = record
-    /// <summary>보내는 방식.</summary>
+    /// <summary>Way of sending.</summary>
     Transport: TLogRelayTransport;
-    /// <summary>파이프 이름(접두어 없이). 비면 <see cref="LogRelayPipeName"/>.</summary>
+    /// <summary>Pipe name (without prefix). <see cref="LogRelayPipeName"/> if empty.</summary>
     PipeName: string;
-    /// <summary>UDP 받는 쪽 호스트(이름 또는 주소). 비면 127.0.0.1.</summary>
+    /// <summary>UDP receiver host (name or address). 127.0.0.1 if empty.</summary>
     UdpHost: string;
-    /// <summary>UDP 포트. 0 이면 <c>LOG_RELAY_UDP_PORT</c>.</summary>
+    /// <summary>UDP port. <c>LOG_RELAY_UDP_PORT</c> if 0.</summary>
     UdpPort: Word;
     /// <summary>
-    ///   민감 정보를 가리고 보낸다(<see cref="TLogRelay.MaskText"/>) — 글은 언제나, 상세는 형식이 <c>binary</c> 가 아닐 때.
-    ///   환경 변수 <c>LUMI_LOG_MASK</c> 가 켜라고 하면 이 값이 False 여도 켜진다.
+    ///   Masks sensitive data before sending (<see cref="TLogRelay.MaskText"/>): text always, detail when its type is
+    ///   not <c>binary</c>. Turned on even if this value is False when the environment variable <c>LUMI_LOG_MASK</c> says
+    ///   so.
     /// </summary>
     Mask: Boolean;
-    /// <summary>기본값 — 파이프, 표준 이름, 가리지 않음.</summary>
+    /// <summary>Defaults: pipe, standard name, no masking.</summary>
     class function Default: TLogRelayOptions; static;
     /// <summary>
-    ///   환경 변수 <c>LUMI_LOG_MASK</c> 의 값이 켜라는 뜻인가 — <c>1</c>·<c>true</c>·<c>on</c>·<c>yes</c>(대소문자 무시).
-    ///   그 밖의 값과 빈 값은 False.
+    ///   Whether the value of the environment variable <c>LUMI_LOG_MASK</c> means on: <c>1</c>, <c>true</c>, <c>on</c>,
+    ///   <c>yes</c> (case-insensitive). Other values and empty are False.
     /// </summary>
     class function IsMaskOn(const AText: string): Boolean; static;
     /// <summary>
-    ///   <c>pipe://이름</c>·<c>udp://호스트:포트</c> 꼴을 읽는다. 환경 변수 <c>LUMI_LOG_RELAY</c> 가 같은 꼴이다.
+    ///   Reads the forms <c>pipe://name</c> and <c>udp://host:port</c>. The environment variable <c>LUMI_LOG_RELAY</c>
+    ///   uses the same forms.
     /// </summary>
-    /// <returns>읽었으면 True.</returns>
+    /// <returns>True if read.</returns>
     class function TryParse(const AText: string; out AOptions: TLogRelayOptions): Boolean; static;
   end;
 
-  /// <summary>로그 중계를 켜고 끈다.</summary>
+  /// <summary>Turns the log relay on and off.</summary>
   TLogRelay = class
   strict private
     class var FHandler: ILogHandler;
   public
     /// <summary>
-    ///   켠다 — <c>TLog.Instance</c> 에 중계 핸들러를 단다. 두 번째부터는 아무 일도 하지 않는다.
+    ///   Turns it on: attaches the relay handler to <c>TLog.Instance</c>. Does nothing from the second time.
     /// </summary>
-    /// <param name="AAppName">뷰어에 보일 앱 이름. 비면 실행 파일 이름.</param>
-    /// <param name="APipeName">보낼 파이프 이름(접두어 없이). 비면 <see cref="LogRelayPipeName"/> — 시험이 바꾼다.</param>
+    /// <param name="AAppName">App name shown in the viewer. The executable name if empty.</param>
+    /// <param name="APipeName">Pipe name to send to (without prefix). <see cref="LogRelayPipeName"/> if empty; tests
+    /// change it.</param>
     class procedure Install(const AAppName: string = ''; const APipeName: string = ''); overload; static;
     /// <summary>
-    ///   설정대로 켠다. 주의: 환경 변수 <c>LUMI_LOG_RELAY</c>(<c>pipe://이름</c>·<c>udp://호스트:포트</c>)가 있으면 그것이
-    ///   이긴다 — 앱을 다시 빌드하지 않고 받는 곳을 바꾸는 길이다.
+    ///   Turns it on as configured. Warning: if the environment variable <c>LUMI_LOG_RELAY</c> (<c>pipe://name</c>,
+    ///   <c>udp://host:port</c>) exists, it wins: a way to change the receiver without rebuilding the app.
     /// </summary>
-    /// <param name="AAppName">뷰어에 보일 앱 이름. 비면 실행 파일 이름.</param>
-    /// <param name="AOptions">전송 설정.</param>
+    /// <param name="AAppName">App name shown in the viewer. The executable name if empty.</param>
+    /// <param name="AOptions">Transmission settings.</param>
     class procedure Install(const AAppName: string; const AOptions: TLogRelayOptions); overload; static;
-    /// <summary>끈다 — 남은 로그를 잠깐(최대 1초) 보내 보고 연결을 닫는다.</summary>
+    /// <summary>Turns it off: tries briefly (at most 1 second) to send the remaining logs and closes the connection.</summary>
     class procedure Uninstall; static;
-    /// <summary>켜져 있는가.</summary>
+    /// <summary>Whether it is on.</summary>
     class function Installed: Boolean; static;
     /// <summary>
-    ///   민감한 값을 별표로 바꾼 글 — <c>Mask</c> 가 켜져 있을 때 중계가 글과 상세에 하는 일이다. 차례로: JWT,
-    ///   <c>Bearer</c>·<c>Basic</c> 뒤의 값, 이름이 password·passwd·pwd·secret·token·api_key·access_key·private_key·
-    ///   authorization·credential 로 시작하는 항목의 값(<c>이름=값</c>·<c>"이름":"값"</c>), 전자우편의 @ 앞(첫 글자만
-    ///   남김), 주민등록번호 뒤 여섯 자리, 카드 번호 앞 열두 자리, 휴대 전화 번호 가운데 자리.
+    ///   Text with sensitive values replaced by asterisks: what the relay does to text and detail when <c>Mask</c> is
+    ///   on. In order: JWT, the value after <c>Bearer</c> or <c>Basic</c>, the value of items whose names start with
+    ///   password, passwd, pwd, secret, token, api_key, access_key, private_key, authorization or credential
+    ///   (<c>name=value</c>, <c>"name":"value"</c>), the part before the @ of e-mail (only the first letter kept), the
+    ///   last six digits of a resident registration number, the first twelve digits of a card number, the middle digits
+    ///   of a mobile phone number.
     /// </summary>
     /// <remarks>
-    ///   규칙과 결과는 lumiLog 의 다른 언어 클라이언트와 같다(공통 사례: <c>tests\rtl\logrelay\mask-cases.tsv</c>).
-    ///   정규식 엔진을 쓰지 않으며 시간은 글 길이에 비례한다. 상태가 없어 어느 스레드에서 불러도 된다.
+    ///   Rules and results are the same as in the other language clients of lumiLog (shared cases:
+    ///   <c>tests\rtl\logrelay\mask-cases.tsv</c>).
+    ///   No regular expression engine is used and time is proportional to text length. Stateless, so callable from any
+    ///   thread.
     /// </remarks>
-    /// <param name="AText">원래 글.</param>
-    /// <returns>가린 글. 가릴 것이 없으면 <paramref name="AText"/> 그대로(복사하지 않는다).</returns>
+    /// <param name="AText">Original text.</param>
+    /// <returns>Masked text. <paramref name="AText"/> as is if nothing to mask (not copied).</returns>
     class function MaskText(const AText: string): string; static;
   end;
 
-/// <summary>뷰어가 여는 파이프 이름(접두어 <c>\\.\pipe\</c> 없이).</summary>
+/// <summary>Pipe name the viewer opens (without the <c>\\.\pipe\</c> prefix).</summary>
 function LogRelayPipeName: string;
 
 implementation

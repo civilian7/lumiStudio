@@ -86,48 +86,49 @@ type
 
   ETextEditorFontStockException = class(Exception);
 
-  /// <summary>글꼴 메트릭 — 편집기의 <b>셀 격자</b>(한 칸 폭·줄 높이)를 정한다.</summary>
+  /// <summary>Font metrics: defines the editor's cell grid (cell width and line height).</summary>
   /// <remarks>
-  ///   주의: <b>이름과 달리 아무것도 그리지 않는다.</b> 그리기는 전부 DirectWrite 로 옮겼고
-  ///   (<c>TTextEditorD2DRenderer</c>·<c>TD2DCanvas</c>), 여기 남은 것은 <b>재는 일</b>뿐이다.
-  ///   그런데 재는 방법은 여전히 GDI 다 — <c>CreateFontIndirect</c> → <c>SelectObject</c> →
-  ///   <c>GetTextExtentPoint32</c>·<c>GetTextMetrics</c>.
+  ///   Warning: despite the name it draws nothing. All drawing moved to DirectWrite
+  ///   (<c>TTextEditorD2DRenderer</c>, <c>TD2DCanvas</c>); what remains here is only measuring.
+  ///   The measuring itself is still GDI: <c>CreateFontIndirect</c> → <c>SelectObject</c> →
+  ///   <c>GetTextExtentPoint32</c>, <c>GetTextMetrics</c>.
   ///
-  ///   주의: <b>「GDI 를 걷어내자」를 <u>이미 해 봤다. 못 옮긴다</u></b>(실측 2026-09-15).
-  ///   같은 생각을 다시 하기 전에 아래를 읽을 것.
+  ///   Warning: "remove GDI" <u>has already been tried; it cannot be moved</u>.
+  ///   Read what follows before thinking the same thought again.
   ///
-  ///   <para>■ <b>지금 상태는 어긋나 있지 않다.</b> 고정폭 글꼴 + 리거처 끔(기본)에서는
-  ///   <c>GetTokenWidthRaw</c> 가 <c>FixedCellWidth</c> 한 갈래만 타므로, <b>글리프를 놓는 자리와
-  ///   캐럿이 서는 자리가 같은 값</b>에서 나온다. Consolas 9~18pt 로 200열까지 재어 <b>차이 0</b>.
-  ///   「두 엔진이라 이미 어긋나 있다」는 <b>틀린 진단</b>이다.</para>
+  ///   <para>■ The current state is not out of step. With a fixed-width font and ligatures off (default),
+  ///   <c>GetTokenWidthRaw</c> takes only the <c>FixedCellWidth</c> branch, so where glyphs are placed and where
+  ///   the caret stands come from the same value. "Two engines, so it is already out of step" is a wrong
+  ///   diagnosis.</para>
   ///
-  ///   <para>■ <b><c>CharWidth</c>·<c>FixedSizeFont</c> 는 옮길 수 있다.</b> DirectWrite 로
-  ///   <c>Round(100자 폭 ÷ 100)</c> 하면 GDI 값과 <b>15/15 일치</b>(Consolas·Cascadia Mono·
-  ///   Courier New × 9~24pt). 주의: <b>글자 하나를 재면 안 된다</b> — <c>TextWidth('W')</c> 는
-  ///   단일 글자를 올림해 15 중 7 이 1px 틀린다.</para>
+  ///   <para>■ <c>CharWidth</c> and <c>FixedSizeFont</c> can be moved. <c>Round(width of 100 chars ÷
+  ///   100)</c> with DirectWrite matches the GDI value (Consolas, Cascadia Mono, Courier New × 9~24pt). Warning:
+  ///   do not measure a single character: <c>TextWidth('W')</c> rounds a single character up and is off by
+  ///   1px in many cases.</para>
   ///
-  ///   <para>■ <b><c>CharHeight</c> 는 못 옮긴다.</b> GDI 는 <c>Abs(tmHeight)</c> 인데 이것을
-  ///   DirectWrite 쪽에서 재현하는 식이 <b>없다</b>. 글꼴 7종 × em 5단계 = 35건으로 후보를 다 돌렸다:
-  ///   <c>usWinAscent+usWinDescent</c> 11건 불일치(가장 근접) · 각각 반올림 14 · <c>hhea</c> 20 ·
-  ///   <c>hhea</c>+gap 24 · <c>sTypo…</c> 35 · <c>DWRITE_FONT_METRICS</c> 도 불일치.
-  ///   Cascadia Mono 24pt 에서 43 vs 37(<b>14%</b>) — 옮기면 <b>모든 줄의 Y·캐럿 높이·페이지
-  ///   크기</b>가 그만큼 움직인다. GDI 가 그 위에 공개되지 않은 보정을 얹는다.</para>
+  ///   <para>■ <c>CharHeight</c> cannot be moved. GDI uses <c>Abs(tmHeight)</c>, and there is no
+  ///   formula on the DirectWrite side that reproduces it: <c>usWinAscent+usWinDescent</c> (closest), rounding each,
+  ///   <c>hhea</c>, <c>hhea</c>+gap, <c>sTypo…</c> and <c>DWRITE_FONT_METRICS</c> all mismatch. Moving it would
+  ///   shift the Y of every line, the caret height and the page size by that much. GDI puts an unpublished
+  ///   correction on top.</para>
   ///
-  ///   <para>■ <b>RTL 은 원리상 못 옮긴다.</b> <c>DT_RTLREADING</c> 에 해당하는 것이 DirectWrite 에
-  ///   없어 <c>GetTokenWidthRaw</c> 가 <see cref="StockBitmap"/> 의 DC 로 <c>DrawText</c> 한다.</para>
+  ///   <para>■ RTL cannot be moved in principle. DirectWrite has nothing corresponding to
+  ///   <c>DT_RTLREADING</c>, so <c>GetTokenWidthRaw</c> calls <c>DrawText</c> on the DC of
+  ///   <see cref="StockBitmap"/>.</para>
   ///
-  ///   <para>■ <b>진짜 원인은 GDI 가 아니라 <c>Integer</c> 다.</b> Consolas 11pt 의 실제 advance 는
-  ///   <b>8.25px</b> 인데 <c>CharWidth</c> 는 <b>8</b> 이다. 정수로 접는 순간 「어느 지점에서
-  ///   반올림하나」가 생기고, 그것이 두 엔진을 맞출 수 없게 만든다.
-  ///   주의: <b>WPF 는 이 문제가 없다</b> — 엔진이 하나(DirectWrite)이고, 폭·줄높이를 전부
-  ///   <c>double</c> DIP 로 들고(<c>GlyphTypeface.AdvanceWidths</c>·<c>FontFamily.LineSpacing</c>),
-  ///   <b>GDI 값을 재현하려 하지 않는다</b>(WinForms→WPF 에서 글자가 달라 보이는 것이 그 값이다).
-  ///   AvalonEdit·Visual Studio 편집기도 글자 폭을 <c>double</c> 로 든다.</para>
+  ///   <para>■ The real cause is not GDI but <c>Integer</c>. The actual advance of Consolas 11pt is
+  ///   8.25px, while <c>CharWidth</c> is 8. The moment it is folded into an integer, the question
+  ///   "where do we round" appears, and that makes it impossible to match the two engines.
+  ///   Warning: WPF does not have this problem: it has one engine (DirectWrite), holds widths and line
+  ///   heights all as <c>double</c> DIPs (<c>GlyphTypeface.AdvanceWidths</c>, <c>FontFamily.LineSpacing</c>) and
+  ///   does not try to reproduce GDI values (that is why text looks different going from WinForms to WPF).
+  ///   AvalonEdit and the Visual Studio editor hold glyph widths as <c>double</c> too.</para>
   ///
-  ///   <para>■ <b>그래서 다시 손대려면 순서가 이렇다</b>: ①<c>CharWidth</c>/<c>CharHeight</c> 를
-  ///   실수로 바꾸고 그것을 쓰는 31곳의 정수 셈(나눗셈으로 열 구하기·탭 스톱·스크롤 단위)을
-  ///   전부 다시 본다 → ②캐럿·히트테스트·탭·스크롤 골든을 깐다 → ③그 다음에 엔진을 통일한다.
-  ///   <b>①②를 건너뛰고 엔진만 바꾸면 줄 높이만 흔들고 얻는 것이 없다.</b></para>
+  ///   <para>■ So the order for touching it again is: (1) change <c>CharWidth</c>/<c>CharHeight</c> to
+  ///   floating point and review all integer arithmetic in the 31 places that use them (finding the column by
+  ///   division, tab stops, scroll units) → (2) lay down golden tests for caret, hit test, tabs and scrolling →
+  ///   (3) only then unify the engine.
+  ///   Skipping (1) and (2) and changing only the engine just shakes the line height and gains nothing.</para>
   /// </remarks>
   TTextEditorPaintHelper = class(TObject)
   strict private
@@ -156,16 +157,18 @@ type
     procedure SetForegroundColor(const AValue: TColor);
     procedure SetStyle(const AValue: TFontStyles);
     property BackgroundColor: TColor read FBackgroundColor;
-    /// <summary>줄 하나의 높이(px) — <c>GetTextMetrics</c> 의 <c>Abs(tmHeight)</c>.</summary>
-    /// <remarks>주의: <b>DirectWrite 로 못 옮긴다</b> — 재현하는 식이 없다(클래스 주석의 실측표).</remarks>
+    /// <summary>Height of one line (px): <c>Abs(tmHeight)</c> of <c>GetTextMetrics</c>.</summary>
+    /// <remarks>Warning: cannot be moved to DirectWrite: no formula reproduces it (see the class
+    ///   comment).</remarks>
     property CharHeight: Integer read FCharHeight;
-    /// <summary>셀 한 칸의 폭(px) — 공백 글자의 ABC 폭 + <c>tmOverhang</c>.</summary>
+    /// <summary>Width of one cell (px): the ABC width of the space character + <c>tmOverhang</c>.</summary>
     /// <remarks>
-    ///   주의: <b><c>'W'</c> 폭이 아니다</b> — <c>CalculateFontMetrics</c> 는 <c>GetCharABCWidths(' ')</c>
-    ///   를 쓴다. <see cref="FixedSizeFont"/> 쪽이 <c>'W'</c> 와 <c>'!'</c> 를 견주는 것이고, 둘을
-    ///   헷갈리면 가변폭에서 「왜 이렇게 좁지」를 한참 찾는다.
-    ///   주의: <b>정수라 실제 advance 와 다르다</b>(Consolas 11pt: 실제 8.25, 이 값 8). 그 대신 <b>그리는
-    ///   쪽도 같은 값</b>을 쓰므로 화면은 어긋나지 않는다(클래스 주석).
+    ///   Warning: it is not the <c>'W'</c> width: <c>CalculateFontMetrics</c> uses
+    ///   <c>GetCharABCWidths(' ')</c>. It is <see cref="FixedSizeFont"/> that compares <c>'W'</c> with <c>'!'</c>;
+    ///   confusing the two means a long search for "why is it so narrow" with a proportional font.
+    ///   Warning: it is an integer and differs from the actual advance (Consolas 11pt: actual 8.25, this
+    ///   value 8). In exchange, the drawing side uses the same value, so the screen stays consistent (see the
+    ///   class comment).
     /// </remarks>
     property CharWidth: Integer read FCharWidth;
     property Color: TColor read FColor;

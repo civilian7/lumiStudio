@@ -3,19 +3,21 @@
 {$I Vcl.TextEditor.Defines.inc}
 
 (*
-  TextEditor.SCRowLayout — 뷰 행의 세로 배치(순수, UI 무관)
-  ======================================================
-  뷰 행(접기·줄 바꿈이 반영된 행)마다 윗변 픽셀을 누적해 두고, 픽셀 → 행을 이진 탐색으로 푼다.
-  뷰 존(글자가 아닌 빈 칸)은 붙은 행의 윗변과 글자 사이에 들어간다.
-  주의: 편집기에서 줄의 화면 Y 는 이 레코드에서만 나온다 — 손으로 뷰 존 높이를 더하지 않는다.
-  주의: 행 높이는 기본이 균일(LineHeight)이고, 행별 높이를 주면 그 행만 다르다(실시간 미리보기의 제목 크기).
-    행의 높이도 여기서만 묻는다(RowHeight) — 줄 높이로 짐작하면 큰 행에서 캐럿·칠하기가 어긋난다.
+  TextEditor.SCRowLayout: vertical layout of view rows (pure, UI independent)
+  ==========================================================================
+  Accumulates the top pixel of each view row (with folding and word wrap applied) and resolves pixel → row by
+  binary search. A view zone (a blank area that is not text) goes between the top of the row it is attached to and
+  the text.
+  Warning: in the editor the screen Y of a line comes only from this record: do not add view zone heights by hand.
+  Warning: row heights are uniform (LineHeight) by default; when per-row heights are given only those rows differ
+    (the heading sizes of the live preview). Ask for the row height here only too (RowHeight): guessing it from the
+    line height makes the caret and painting drift on large rows.
 *)
 
 interface
 
 type
-  /// <summary>행 위에 붙는 뷰 존 하나(이미 px 로 계산된 높이).</summary>
+  /// <summary>One view zone attached above a row (height already computed in px).</summary>
   TRowZone = record
     Row: Integer;
     Height: Integer;
@@ -23,64 +25,69 @@ type
   end;
   TRowZones = TArray<TRowZone>;
 
-  /// <summary>스크롤 앵커 — 맨 위 행이 속한 글줄과 그 글줄 안의 줄 바꿈 행 번호.</summary>
-  /// <remarks>배치를 다시 지을 때 뷰 행이 아니라 이것으로 되돌아간다. 위쪽이 접히면 뷰 행 번호가 통째로 밀려
-  ///   같은 행 번호가 다른 글줄을 가리키기 때문이다.</remarks>
+  /// <summary>Scroll anchor: the text line the top row belongs to and the wrapped row number within that
+  ///   line.</summary>
+  /// <remarks>When the layout is rebuilt, it returns by this rather than by view row: if something above is folded,
+  ///   view row numbers shift wholesale and the same row number points to another line.</remarks>
   TScrollAnchor = record
-    TextLine: Integer;   // 1 기반 글줄
-    WrapRow: Integer;    // 그 글줄의 첫 행에서 몇 번째 행인가(0 기반)
+    TextLine: Integer;   // 1-based text line
+    WrapRow: Integer;    // which row counting from the first row of that line (0-based)
   end;
 
-  /// <summary>뷰 행의 세로 배치. <see cref="Build"/> 로 만든 뒤 조회한다.</summary>
+  /// <summary>Vertical layout of view rows. Create with <see cref="Build"/> and then query.</summary>
   TRowLayout = record
   private
     FRowCount: Integer;
     FLineHeight: Integer;
     FPastEnd: Integer;
-    FHeights: TArray<Integer>;     // 행별 글자 행 높이. 비었으면 균일(FLineHeight)
-    FTops: TArray<Integer>;        // 길이 RowCount+1. [r] = 행 r 의 뷰 존 포함 윗변, [RowCount] = 끝 뷰 존 윗변
-    FZoneAbove: TArray<Integer>;   // 길이 RowCount+1. 행 r 위 뷰 존 높이 합
-    FZones: TRowZones;           // Row 오름차순, 같은 Row 는 추가 순서(안정 정렬)
+    FHeights: TArray<Integer>;     // text row height per row. Uniform (FLineHeight) if empty
+    FTops: TArray<Integer>;        // length RowCount+1. [r] = top of row r including its view zone, [RowCount] = top of the end view zone
+    FZoneAbove: TArray<Integer>;   // length RowCount+1. Sum of view zone heights above row r
+    FZones: TRowZones;           // ascending Row; same Row in the order added (stable sort)
     function  ClampRow(const ARow: Integer): Integer;
   public
-    /// <summary>배치를 만든다.</summary>
-    /// <param name="ARowCount">뷰 행 수(0 이상)</param>
-    /// <param name="ALineHeight">행 높이 px(1 미만이면 1)</param>
-    /// <param name="AZones">뷰 존. Row 는 0..ARowCount 로 잘라 쓴다</param>
-    /// <param name="APastEnd">문서 끝 여백 px</param>
-    /// <param name="ARowHeights">행별 글자 행 높이 px. 비우면(기본) 모든 행이 <c>ALineHeight</c> 다.
-    ///   배열보다 뒤의 행과 1 미만인 값은 <c>ALineHeight</c> 로 친다.</param>
+    /// <summary>Builds the layout.</summary>
+    /// <param name="ARowCount">Number of view rows (0 or more)</param>
+    /// <param name="ALineHeight">Row height px (1 if less than 1)</param>
+    /// <param name="AZones">View zones. Row is clamped to 0..ARowCount</param>
+    /// <param name="APastEnd">Margin past the end of the document px</param>
+    /// <param name="ARowHeights">Text row height per row, px. If empty (default) every row is <c>ALineHeight</c>.
+    ///   Rows beyond the array and values less than 1 count as <c>ALineHeight</c>.</param>
     procedure Build(const ARowCount, ALineHeight: Integer; const AZones: TRowZones; const APastEnd: Integer;
       const ARowHeights: TArray<Integer> = nil);
-    /// <summary>행별 높이로 지었는가(하나라도 기본 높이와 다른 행이 있는가).</summary>
+    /// <summary>Whether it was built with per-row heights (whether any row differs from the default height).</summary>
     function  HasRowHeights: Boolean;
-    /// <summary>행 r 의 글자 행 높이 px(뷰 존 제외). 범위 밖이면 기본 높이.</summary>
+    /// <summary>Text row height of row r in px (excluding view zones). The default height if out of range.</summary>
     function  RowHeight(const ARow: Integer): Integer;
-    /// <summary>행 r 위 뷰 존까지 포함한 윗변 px. r 은 0..RowCount 로 자른다.</summary>
+    /// <summary>Top px of row r including the view zone above it. r is clamped to 0..RowCount.</summary>
     function  RowTop(const ARow: Integer): Integer;
-    /// <summary>행 r 의 글자 윗변 px.</summary>
+    /// <summary>Text top px of row r.</summary>
     function  RowTextTop(const ARow: Integer): Integer;
-    /// <summary>행 r 위 뷰 존 높이 합.</summary>
+    /// <summary>Sum of view zone heights above row r.</summary>
     function  ZoneHeightAbove(const ARow: Integer): Integer;
-    /// <summary>콘텐츠 Y 가 걸친 행. 뷰 존 안이면 그 칸이 붙은 행, 끝 너머면 마지막 행.</summary>
+    /// <summary>The row that content Y falls on. Inside a view zone, the row the zone is attached to; past the end, the
+///   last row.</summary>
     function  RowAtY(const AY: Integer): Integer;
-    /// <summary>행 r 위 뷰 존들(추가 순서).</summary>
+    /// <summary>The view zones above row r (in the order added).</summary>
     function  ZonesAt(const ARow: Integer): TRowZones;
-    /// <summary>전체 높이 = 행 + 모든 뷰 존 + 문서 끝 여백.</summary>
+    /// <summary>Total height = rows + all view zones + margin past the end of the document.</summary>
     function  ContentHeight: Integer;
     function  RowCount: Integer;
     function  LineHeight: Integer;
-    /// <summary>뷰 행이 속한 글줄 앵커를 구한다.</summary>
-    /// <param name="ACache">줄 번호 캐시. [v](1 기반 뷰 행) = 1 기반 글줄, [0] 은 쓰지 않는다. 비어 있으면 행 = 글줄.</param>
-    /// <param name="ARow">0 기반 뷰 행.</param>
-    /// <returns>글줄과 그 글줄 안의 줄 바꿈 행 번호.</returns>
+    /// <summary>Gets the text line anchor that a view row belongs to.</summary>
+    /// <param name="ACache">Line number cache. [v] (1-based view row) = 1-based text line; [0] is not used. If
+    ///   empty, row = text line.</param>
+    /// <param name="ARow">0-based view row.</param>
+    /// <returns>The text line and the wrapped row number within it.</returns>
     class function AnchorAt(const ACache: array of Integer; const ARow: Integer): TScrollAnchor; static;
-    /// <summary>앵커가 놓인 0 기반 뷰 행을 구한다.</summary>
-    /// <param name="ACache">줄 번호 캐시(<c>AnchorAt</c> 과 같은 모양). 글줄 번호가 줄지 않는 순서여야 한다.</param>
-    /// <param name="ARowCount">뷰 행 수.</param>
-    /// <param name="AAnchor">되돌아갈 앵커.</param>
-    /// <returns>그 글줄의 줄 바꿈 행(줄어 없으면 글줄의 마지막 행). 글줄이 숨었으면 앞의 보이는 글줄의 첫 행,
-    ///   문서 끝을 넘었으면 마지막 글줄의 첫 행.</returns>
+    /// <summary>Gets the 0-based view row where the anchor lies.</summary>
+    /// <param name="ACache">Line number cache (same shape as for <c>AnchorAt</c>). The line numbers must be in
+    ///   non-decreasing order.</param>
+    /// <param name="ARowCount">Number of view rows.</param>
+    /// <param name="AAnchor">The anchor to return to.</param>
+    /// <returns>The wrapped row of that line (the last row of the line if it has shrunk). If the line is hidden, the
+    ///   first row of the preceding visible line; if past the end of the document, the first row of the last
+    ///   line.</returns>
     class function RowOfAnchor(const ACache: array of Integer; const ARowCount: Integer;
       const AAnchor: TScrollAnchor): Integer; static;
   end;

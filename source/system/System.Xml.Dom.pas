@@ -1,12 +1,13 @@
 ﻿/// <summary>
-///   순수 델파이 XML DOM — 파서·직렬화·값 변환.
+///   Pure Delphi XML DOM: parser, serialization, value conversion.
 /// </summary>
 /// <remarks>
-///   <c>[[System.Xml]]</c> 과 <c>[[System.Xml.Api]]</c> 의 엔진이다. 외부 DLL 을 쓰지 않는다.
-///   주의: 읽기·쓰기 규칙은 pugixml 1.15 의 <c>parse_default | parse_ws_pcdata</c> 읽기와
-///   들여쓰기(탭) 쓰기를 그대로 따른다. 저장 결과가 바이트 단위로 같아야 저장된 문서의 해시가
-///   유지되므로, 이스케이프·빈 요소 표기·줄바꿈 위치를 바꾸지 않는다.
-///   읽을 때 주석·처리 지시(PI)·XML 선언·DOCTYPE 은 버리고, 공백뿐인 텍스트는 남긴다.
+///   The engine of <c>[[System.Xml]]</c> and <c>[[System.Xml.Api]]</c>. Uses no external DLL.
+///   Warning: the reading and writing rules follow exactly pugixml 1.15's <c>parse_default | parse_ws_pcdata</c>
+///   reading and indented (tab) writing. The saved result must be byte-for-byte the same for the hash of stored
+///   documents to be preserved, so escaping, empty element notation and line break positions are not changed.
+///   On reading, comments, processing instructions (PI), the XML declaration and DOCTYPE are discarded, and
+///   whitespace-only text is kept.
 /// </remarks>
 unit System.Xml.Dom;
 
@@ -18,7 +19,7 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>DOM 노드 종류.</summary>
+  /// <summary>DOM node kind.</summary>
   TXmlDomKind = (
     dkNull,
     dkDocument,
@@ -30,21 +31,21 @@ type
     dkDeclaration
   );
 
-  /// <summary>직렬화 옵션.</summary>
+  /// <summary>Serialization option.</summary>
   TXmlDomFormat = (
     dfIndent,
     dfRaw,
     dfNoDeclaration
   );
-  /// <summary>직렬화 옵션 집합.</summary>
+  /// <summary>Set of serialization options.</summary>
   TXmlDomFormats = set of TXmlDomFormat;
 
   TXmlArena = class;
 
-  /// <summary>노드가 가리키는 글자 구간. 내부용.</summary>
+  /// <summary>Character range a node points to. Internal.</summary>
   /// <remarks>
-  ///   주의: <c>Cap</c> 이 0 이면 읽은 원문을 그대로 가리키므로 고쳐 쓰지 않는다.
-  ///   <c>Cls</c> 가 0 이 아니면 그 크기 등급의 블록이라 놓을 때 재사용 목록으로 돌아간다.
+  ///   Warning: if <c>Cap</c> is 0 it points into the read source as it is, so it is not modified.
+  ///   If <c>Cls</c> is not 0, it is a block of that size class and returns to the reuse list when released.
   /// </remarks>
   TXmlSlice = record
     P: PChar;
@@ -53,23 +54,25 @@ type
     Cls: Byte;
   end;
 
-  /// <summary>속성 하나. 내부용.</summary>
+  /// <summary>One attribute. Internal.</summary>
   TXmlAttrSlot = record
     Name: TXmlSlice;
     Value: TXmlSlice;
   end;
 
-  /// <summary>속성 배열. 내부용.</summary>
+  /// <summary>Attribute array. Internal.</summary>
   TXmlAttrSlotArray = array[0..MaxInt div SizeOf(TXmlAttrSlot) - 1] of TXmlAttrSlot;
-  /// <summary>속성 배열 포인터. 내부용.</summary>
+  /// <summary>Attribute array pointer. Internal.</summary>
   PXmlAttrSlots = ^TXmlAttrSlotArray;
 
   /// <summary>
-  ///   DOM 노드. 문서가 만들고 문서와 함께 사라진다.
+  ///   DOM node. Created by the document and disappears with it.
   /// </summary>
   /// <remarks>
-  ///   주의: 지운 노드는 곧바로 거둬 다시 쓴다 — 그 노드나 하위 노드를 가리키던 참조는 무효가 된다.
-  ///   주의: 노드는 문서의 메모리 덩어리에 놓이므로 직접 <c>Free</c> 하지 않는다(불러도 아무 일도 하지 않는다).
+  ///   Warning: a deleted node is reclaimed and reused immediately: references to that node or its descendants become
+  ///   invalid.
+  ///   Warning: nodes are placed in the document's memory chunks, so do not <c>Free</c> them yourself (calling it
+  ///   does nothing).
   /// </remarks>
   TXmlDomNode = class
   private
@@ -95,75 +98,77 @@ type
     procedure Link(AChild, ABefore: TXmlDomNode);
     procedure Unlink(AChild: TXmlDomNode);
   public
-    /// <summary>메모리는 문서가 거두므로 아무 일도 하지 않는다.</summary>
+    /// <summary>Does nothing, because the document reclaims the memory.</summary>
     procedure FreeInstance; override;
 
-    /// <summary>이 노드 아래에 <c>AKind</c> 노드를 둘 수 있는지.</summary>
+    /// <summary>Whether an <c>AKind</c> node can be placed under this node.</summary>
     function CanInsert(AKind: TXmlDomKind): Boolean;
-    /// <summary>이름이 <c>AName</c> 인 첫 자식. 없으면 nil.</summary>
+    /// <summary>The first child named <c>AName</c>. nil if none.</summary>
     function Child(const AName: string): TXmlDomNode;
-    /// <summary>직계 자식 수(종류 무관).</summary>
+    /// <summary>Number of direct children (of any kind).</summary>
     function ChildCount: Integer;
     /// <summary>
-    ///   <c>ABefore</c> 앞에(nil 이면 끝에) <c>AKind</c> 노드를 새로 만들어 넣는다.
+    ///   Creates a new <c>AKind</c> node and inserts it before <c>ABefore</c> (at the end if nil).
     /// </summary>
-    /// <returns>새 노드. 넣을 수 없는 종류이거나 <c>ABefore</c> 가 이 노드의 자식이 아니면 nil.</returns>
+    /// <returns>The new node. nil if that kind cannot be placed or <c>ABefore</c> is not a child of this node.</returns>
     function InsertChild(AKind: TXmlDomKind; ABefore: TXmlDomNode): TXmlDomNode;
-    /// <summary>직계 자식 <c>AChild</c> 를 떼어 해제한다. 자식이 아니면 False.</summary>
+    /// <summary>Detaches and frees the direct child <c>AChild</c>. False if it is not a child.</summary>
     function RemoveChild(AChild: TXmlDomNode): Boolean;
 
-    /// <summary>이름이 <c>AName</c> 인 첫 속성의 위치. 없으면 -1.</summary>
+    /// <summary>Position of the first attribute named <c>AName</c>. -1 if none.</summary>
     function AttrIndex(const AName: string): Integer;
-    /// <summary>속성값. 없으면 빈 문자열.</summary>
+    /// <summary>Attribute value. An empty string if missing.</summary>
     function GetAttr(const AName: string): string;
-    /// <summary>속성값을 쓴다. 없으면 끝에 더한다. 속성을 둘 수 없는 종류면 False.</summary>
+    /// <summary>Writes an attribute value. Appends it at the end if missing. False for a kind that cannot have
+/// attributes.</summary>
     function SetAttr(const AName, AValue: string): Boolean;
-    /// <summary>이름이 <c>AName</c> 인 첫 속성을 지운다. 없으면 False.</summary>
+    /// <summary>Deletes the first attribute named <c>AName</c>. False if missing.</summary>
     function RemoveAttr(const AName: string): Boolean;
 
     /// <summary>
-    ///   글자 노드 — 자신이 PCDATA·CDATA 면 자신, 아니면 첫 PCDATA·CDATA 자식. 없으면 nil.
+    ///   The text node: itself if it is PCDATA or CDATA, otherwise the first PCDATA or CDATA child. nil if none.
     /// </summary>
     function TextNode: TXmlDomNode;
-    /// <summary><c>TextNode</c> 의 값. 없으면 빈 문자열.</summary>
+    /// <summary>Value of <c>TextNode</c>. An empty string if none.</summary>
     function GetText: string;
-    /// <summary><c>TextNode</c> 에 쓴다. 없으면 PCDATA 자식을 더한다. 더할 수 없으면 False.</summary>
+    /// <summary>Writes to <c>TextNode</c>. Adds a PCDATA child if there is none. False if it cannot be added.</summary>
     function SetText(const AValue: string): Boolean;
-    /// <summary>이름을 바꾼다. 이름이 없는 종류면 False.</summary>
+    /// <summary>Changes the name. False for a kind without a name.</summary>
     function SetName(const AValue: string): Boolean;
-    /// <summary>값을 바꾼다. 값이 없는 종류(문서·엘리먼트·선언)면 False.</summary>
+    /// <summary>Changes the value. False for a kind without a value (document, element, declaration).</summary>
     function SetValue(const AValue: string): Boolean;
 
-    /// <summary>속성 수.</summary>
+    /// <summary>Number of attributes.</summary>
     property AttrCount: Integer read FAttrCount;
-    /// <summary><c>AIndex</c>(0 기반) 번째 속성 이름. 범위 밖이면 빈 문자열.</summary>
+    /// <summary>Name of the <c>AIndex</c>-th (0-based) attribute. An empty string if out of range.</summary>
     property AttrNames[AIndex: Integer]: string read GetAttrName;
-    /// <summary><c>AIndex</c>(0 기반) 번째 속성값. 범위 밖이면 빈 문자열.</summary>
+    /// <summary>Value of the <c>AIndex</c>-th (0-based) attribute. An empty string if out of range.</summary>
     property AttrValues[AIndex: Integer]: string read GetAttrValue;
-    /// <summary>첫 자식. 없으면 nil.</summary>
+    /// <summary>First child. nil if none.</summary>
     property FirstChild: TXmlDomNode read FFirstChild;
-    /// <summary>노드 종류.</summary>
+    /// <summary>Node kind.</summary>
     property Kind: TXmlDomKind read FKind;
-    /// <summary>마지막 자식. 없으면 nil.</summary>
+    /// <summary>Last child. nil if none.</summary>
     property LastChild: TXmlDomNode read FLastChild;
-    /// <summary>이름(엘리먼트·PI·선언). 그 밖의 종류는 빈 문자열.</summary>
+    /// <summary>Name (element, PI, declaration). An empty string for other kinds.</summary>
     property Name: string read GetName;
-    /// <summary>다음 형제. 없으면 nil.</summary>
+    /// <summary>Next sibling. nil if none.</summary>
     property Next: TXmlDomNode read FNext;
-    /// <summary>부모. 문서 노드는 nil.</summary>
+    /// <summary>Parent. nil for the document node.</summary>
     property Parent: TXmlDomNode read FParent;
-    /// <summary>앞 형제. 없으면 nil.</summary>
+    /// <summary>Previous sibling. nil if none.</summary>
     property Prev: TXmlDomNode read FPrev;
-    /// <summary>값(PCDATA·CDATA·주석·PI 본문). 그 밖의 종류는 빈 문자열.</summary>
+    /// <summary>Value (PCDATA, CDATA, comment, PI content). An empty string for other kinds.</summary>
     property Value: string read GetValue;
   end;
 
   /// <summary>
-  ///   문서 하나의 메모리 덩어리. 노드·속성 배열·고쳐 쓴 글자를 여기서 잘라 쓴다. 내부용.
+  ///   The memory chunks of one document. Nodes, attribute arrays and rewritten text are cut from here. Internal.
   /// </summary>
   /// <remarks>
-  ///   주의: 읽은 원문은 복사하지 않고 참조만 붙잡는다 — 이름·값은 대부분 그 원문을 가리킨다.
-  ///   덩어리는 문서와 함께 한꺼번에 놓는다. 놓은 노드·블록은 크기별 목록에서 다시 쓴다.
+  ///   Warning: the read source is not copied, only a reference to it is held: most names and values point into that
+  ///   source.
+  ///   The chunks are released all at once with the document. Released nodes and blocks are reused from lists by size.
   /// </remarks>
   TXmlArena = class
   private
@@ -189,19 +194,20 @@ type
   end;
 
   /// <summary>
-  ///   XPath 축소판의 결과. <c>AttrName</c> 이 비어 있지 않으면 <c>Nodes</c> 는 그 속성을 가진 노드들이다.
+  ///   Result of the reduced XPath. If <c>AttrName</c> is not empty, <c>Nodes</c> are the nodes that have that
+  ///   attribute.
   /// </summary>
   TXmlXPathResult = record
-    /// <summary>식을 읽을 수 있었는지. 받지 않는 문법이면 False.</summary>
+    /// <summary>Whether the expression could be read. False for unsupported syntax.</summary>
     Valid: Boolean;
-    /// <summary>찾은 노드(문서 순서, 중복 없음).</summary>
+    /// <summary>Found nodes (document order, no duplicates).</summary>
     Nodes: TArray<TXmlDomNode>;
-    /// <summary>마지막 단계가 <c>@이름</c> 이면 그 이름.</summary>
+    /// <summary>That name, if the last step is <c>@name</c>.</summary>
     AttrName: string;
   end;
 
   /// <summary>
-  ///   XML 문서. 문서 노드와 그 아래 트리를 소유한다.
+  ///   XML document. Owns the document node and the tree under it.
   /// </summary>
   TXmlDomDocument = class
   private
@@ -214,67 +220,71 @@ type
     constructor Create;
     destructor Destroy; override;
 
-    /// <summary>트리를 비운다. 이전 노드 참조는 모두 무효가 된다.</summary>
+    /// <summary>Empties the tree. All earlier node references become invalid.</summary>
     procedure Clear;
     /// <summary>
-    ///   문자열을 읽어 트리를 바꾼다. 실패하면 트리를 비우고 <c>LastError</c> 를 남긴 뒤 False.
+    ///   Reads a string and replaces the tree. On failure empties the tree, leaves <c>LastError</c> and returns False.
     /// </summary>
-    /// <remarks>주의: 첫 #0 에서 입력이 끝난 것으로 본다. 맨 앞의 U+FEFF 는 건너뛴다.</remarks>
+    /// <remarks>Warning: the input is considered to end at the first #0. A leading U+FEFF is skipped.</remarks>
     function Parse(const AXml: string): Boolean;
-    /// <summary>문서를 직렬화한다. 옵션이 비어 있으면 들여쓰기로 본다.</summary>
+    /// <summary>Serializes the document. Empty options mean indented.</summary>
     function Save(AFormats: TXmlDomFormats): string;
 
-    /// <summary>문서 노드 아래 첫 엘리먼트. 없으면 nil.</summary>
+    /// <summary>The first element under the document node. nil if none.</summary>
     property DocumentElement: TXmlDomNode read GetDocumentElement;
-    /// <summary>마지막 읽기 오류. 성공하면 빈 문자열.</summary>
+    /// <summary>Last read error. An empty string on success.</summary>
     property LastError: string read FLastError write FLastError;
-    /// <summary>문서 노드.</summary>
+    /// <summary>The document node.</summary>
     property Root: TXmlDomNode read FRoot;
   end;
 
-/// <summary>값을 첫 #0 앞에서 자른다 — 핸들 API 와 같은 결과를 내려고 글자를 받는 쪽이 부른다.</summary>
+/// <summary>Cuts the value before the first #0: callers that receive text call it to give the same result as the
+/// handle API.</summary>
 function XmlCutAtNul(const AValue: string): string;
 
 /// <summary>
-///   바이트를 XML 글자로 바꾼다. BOM 을 따르고, 없으면 UTF-16 모양·XML 선언의 encoding 을 따르며,
-///   그래도 모르면 UTF-8 로 읽는다.
+///   Converts bytes to XML characters. Follows the BOM; without one, the UTF-16 shape or the encoding of the XML
+///   declaration; if still unknown, reads as UTF-8.
 /// </summary>
 function XmlDecodeBytes(const ABytes: TBytes): string;
 
 /// <summary>
-///   XPath 의 단순 경로만 받는 축소판으로 노드를 찾는다.
+///   Finds nodes with a reduced version of XPath that accepts only simple paths.
 /// </summary>
 /// <remarks>
-///   받는 것: <c>/</c>(문서부터), <c>//</c>(자손), 이름·<c>*</c>·<c>.</c>·<c>..</c>·<c>text()</c>·<c>node()</c>,
-///   마지막 단계의 <c>@이름</c>·<c>@*</c>, 조건 <c>[n]</c>·<c>[last()]</c>·<c>[@a]</c>·<c>[@a='v']</c>·<c>[이름='v']</c>.
-///   주의: 함수·연산자·축(axis::)은 받지 않는다 — 그런 식은 <c>Valid = False</c> 다.
+///   Accepted: <c>/</c> (from the document), <c>//</c> (descendants), names, <c>*</c>, <c>.</c>, <c>..</c>,
+///   <c>text()</c>, <c>node()</c>, <c>@name</c> and <c>@*</c> as the last step, and the conditions <c>[n]</c>,
+///   <c>[last()]</c>, <c>[@a]</c>, <c>[@a='v']</c>, <c>[name='v']</c>.
+///   Warning: functions, operators and axes (axis::) are not accepted: such expressions give <c>Valid = False</c>.
 /// </remarks>
 function XmlXPathSelect(AContext: TXmlDomNode; const AExpr: string): TXmlXPathResult;
 
-/// <summary>노드의 글자값 — 하위의 PCDATA·CDATA 를 문서 순서로 이은 것(XPath 의 string-value).</summary>
+/// <summary>Text value of a node: the descendant PCDATA and CDATA joined in document order (XPath
+/// string-value).</summary>
 function XmlStringValue(ANode: TXmlDomNode): string;
 
 /// <summary>
-///   노드 하나와 그 하위 트리를 직렬화한다(XML 선언 없음).
+///   Serializes one node and its subtree (without an XML declaration).
 /// </summary>
-/// <param name="ANode">직렬화할 노드. nil 이면 빈 문자열.</param>
-/// <param name="AFormats">비어 있으면 들여쓰기로 본다.</param>
+/// <param name="ANode">Node to serialize. An empty string if nil.</param>
+/// <param name="AFormats">Empty means indented.</param>
 function XmlDomPrint(ANode: TXmlDomNode; AFormats: TXmlDomFormats): string;
 
 /// <summary>
-///   실수를 C 의 <c>%.17g</c> 형식으로 바꾼다(속성값에 실수를 쓸 때의 표기).
+///   Converts a floating-point number to C's <c>%.17g</c> format (the notation used when writing a floating-point
+///   attribute value).
 /// </summary>
 function XmlFormatDouble(AValue: Double): string;
 
 /// <summary>
-///   글자를 정수로 읽는다. 앞 공백·부호·<c>0x</c> 16진을 받고, 범위를 넘으면 Int64 끝값으로 자른다.
-///   숫자가 아닌 곳에서 멈추며, 숫자가 없으면 0.
+///   Reads text as an integer. Accepts leading whitespace, a sign and <c>0x</c> hex, and clamps to the Int64 end
+///   values when out of range. Stops at the first non-digit, and returns 0 if there are no digits.
 /// </summary>
 function XmlParseInt64(const AText: string): Int64;
 
 /// <summary>
-///   글자를 실수로 읽는다(C 의 <c>wcstod</c> 와 같은 범위 — 앞 공백, 부호, 소수, 지수, inf·nan, 0x 16진).
-///   숫자가 아닌 곳에서 멈추며, 숫자가 없으면 0.
+///   Reads text as a floating-point number (the same range as C's <c>wcstod</c>: leading whitespace, sign, decimals,
+///   exponent, inf/nan, 0x hex). Stops at the first non-numeric character, and returns 0 if there is no number.
 /// </summary>
 function XmlParseDouble(const AText: string): Double;
 

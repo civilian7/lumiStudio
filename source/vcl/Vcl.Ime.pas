@@ -1,18 +1,17 @@
 ﻿/// <summary>
-///   입력기(IME) 모드 제어 도우미. 편집 컨트롤이 포커스를 받을 때 입력 상태를
-///   <b>영문/네이티브/비활성</b> 중 하나로 맞추는 데 필요한 것만 모았습니다.
+///   Input method (IME) mode control helpers. Gathers only what is needed to set the input state to one of
+///   alphanumeric/native/disabled when an edit control receives focus.
 /// </summary>
 /// <remarks>
-///   <para><b>왜 "한글 모드" 라고 부르지 않는가.</b> Windows 의 <c>IME_CMODE_NATIVE</c> 는
-///   활성 입력기의 <b>모국어 모드</b>다 — 한국어 IME 에서는 한글, 일본어에서는 히라가나,
-///   중국어에서는 중문이다. 그래서 열거형에 언어를 박아 두면(<c>imHanguel</c> 류)
-///   다른 로케일의 Windows 에서 뜻이 달라진다. 그래서 델파이의 <c>TImeMode</c> 를 받되
-///   언어 이름이 붙은 값(<c>imHira</c>·<c>imHanguel</c> ...)과 <c>imOpen</c> 은 모두 활성 입력기의
-///   <b>모국어 모드</b>로, <c>imClose</c>·<c>imSAlpha</c>·<c>imAlpha</c> 는 영문 모드로 다룬다.</para>
+///   <para>Why it is not called "Hangul mode". Windows' <c>IME_CMODE_NATIVE</c> is the active input method's
+///   native language mode — Hangul in a Korean IME, hiragana in Japanese, Chinese in Chinese. So hard-coding a
+///   language into the enumeration (<c>imHanguel</c> and the like) changes its meaning on Windows of another locale.
+///   So Delphi's <c>TImeMode</c> is accepted, but the language-named values (<c>imHira</c>, <c>imHanguel</c> ...) and
+///   <c>imOpen</c> are all treated as the active input method's native mode, and <c>imClose</c>,
+///   <c>imSAlpha</c>, <c>imAlpha</c> as alphanumeric mode.</para>
 ///
-///   <para><b>IME 가 없는 환경이 정상 경로다.</b> 미국식 영문 Windows 처럼 입력기가 없으면
-///   <c>ImmGetContext</c> 가 0 을 돌려준다 — 실패가 아니라 "할 일이 없다" 는 뜻이므로
-///   모든 함수는 조용히 빠져나온다.</para>
+///   <para>An environment without an IME is the normal path. Without an input method, as on US English
+///   Windows, <c>ImmGetContext</c> returns 0 — not a failure but "nothing to do", so all functions quietly exit.</para>
 /// </remarks>
 unit Vcl.Ime;
 
@@ -27,105 +26,105 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>입력기 모드의 열거형 이름을 문자열로 읽을 수 있게 한다.</summary>
+  /// <summary>Lets the enumeration name of the input method mode be read as a string.</summary>
   TImeModeHelper = record helper for TImeMode
-    /// <summary>입력기 모드의 열거형 이름을 반환한다.</summary>
+    /// <summary>Returns the enumeration name of the input method mode.</summary>
     function ToString: string;
   end;
 
 /// <summary>
-///   지금 활성인 키보드 레이아웃이 <b>CJK 입력기</b>인지.
+///   Whether the keyboard layout active now is a CJK input method.
 /// </summary>
-/// <returns>한국어·일본어·중국어 입력기면 True.</returns>
+/// <returns>True for a Korean, Japanese or Chinese input method.</returns>
 /// <remarks>
-///   주의: 네이티브 모드를 걸기 전에 반드시 물어본다. 영문 레이아웃에서 NATIVE 비트를 세우면
-///   입력기가 없어 무시되거나(다행) 엉뚱한 입력기의 모국어 모드가 켜진다.
+///   Warning: always ask before setting native mode. Setting the NATIVE bit on an English layout is ignored for lack
+///   of an input method (luckily) or turns on the native mode of some unrelated input method.
 /// </remarks>
 function ImeIsCjkLayout: Boolean;
 
 /// <summary>
-///   창에 입력기 모드를 적용합니다. 포커스를 받는 시점에 호출합니다.
+///   Applies an input method mode to a window. Call it when focus is received.
 /// </summary>
-/// <param name="AHandle">대상 창 핸들. 0 이면 아무 일도 하지 않습니다.</param>
-/// <param name="AMode">적용할 모드.</param>
+/// <param name="AHandle">Target window handle. Does nothing if 0.</param>
+/// <param name="AMode">Mode to apply.</param>
 /// <param name="ASavedContext">
-///   <c>imDisable</c> 로 떼어낸 입력 컨텍스트를 보관할 변수. 복원에 필요합니다.
+///   Variable to keep the input context detached by <c>imDisable</c>. Needed for restoring.
 /// </param>
 /// <remarks>
-///   주의: <c>imDisable</c> 는 컨텍스트를 <b>떼어내는</b> 것이라 반드시
-///   <see cref="ImeRestore"/> 로 되돌려야 한다 — 안 그러면 그 창이 다시 쓰일 때
-///   입력기가 영영 죽어 있다.
+///   Warning: <c>imDisable</c> detaches the context, so it must be restored with
+///   <see cref="ImeRestore"/> — otherwise the input method stays dead forever when that window is used again.
 /// </remarks>
 procedure ImeApply(AHandle: HWND; AMode: TImeMode; var ASavedContext: HIMC);
 
 /// <summary>
-///   <see cref="ImeApply"/> 가 떼어낸 입력 컨텍스트를 되돌립니다.
-///   포커스를 잃을 때·창을 없앨 때 호출합니다.
+///   Restores the input context detached by <see cref="ImeApply"/>.
+///   Call it when losing focus or destroying the window.
 /// </summary>
 procedure ImeRestore(AHandle: HWND; var ASavedContext: HIMC);
 
 /// <summary>
-///   조합창과 후보창의 위치를 캐럿 자리에 맞춥니다.
+///   Positions the composition and candidate windows at the caret.
 /// </summary>
-/// <param name="AHandle">대상 창 핸들.</param>
-/// <param name="ACaret">캐럿 좌상단(클라이언트 좌표).</param>
-/// <param name="ALineHeight">한 줄 높이(픽셀).</param>
-/// <param name="AClient">컨트롤 클라이언트 영역.</param>
+/// <param name="AHandle">Target window handle.</param>
+/// <param name="ACaret">Top left of the caret (client coordinates).</param>
+/// <param name="ALineHeight">Height of one line (pixels).</param>
+/// <param name="AClient">Control client area.</param>
 /// <remarks>
-///   주의: 조합창만 잡으면 <b>일본어·중국어에서 후보 목록이 입력 지점을 덮는다</b>.
-///   후보창 위치(<c>CFS_CANDIDATEPOS</c>)와 제외 영역(<c>CFS_EXCLUDE</c>)을 함께 준다.
+///   Warning: setting only the composition window makes the candidate list cover the input point in Japanese and
+///   Chinese. The candidate window position (<c>CFS_CANDIDATEPOS</c>) and exclusion area (<c>CFS_EXCLUDE</c>) are
+///   given together.
 /// </remarks>
 procedure ImeSetCompositionPos(AHandle: HWND; const ACaret: TPoint;
   ALineHeight: Integer; const AClient: TRect);
 
 /// <summary>
-///   조합 중(<c>GCS_COMPSTR</c>)이거나 확정된(<c>GCS_RESULTSTR</c>) 문자열을 읽습니다.
+///   Reads the string being composed (<c>GCS_COMPSTR</c>) or committed (<c>GCS_RESULTSTR</c>).
 /// </summary>
-/// <param name="AHandle">대상 창 핸들.</param>
-/// <param name="AType"><c>GCS_COMPSTR</c> 또는 <c>GCS_RESULTSTR</c>.</param>
-/// <returns>문자열. 조합 중이 아니거나 입력기가 없으면 빈 문자열.</returns>
+/// <param name="AHandle">Target window handle.</param>
+/// <param name="AType"><c>GCS_COMPSTR</c> or <c>GCS_RESULTSTR</c>.</param>
+/// <returns>The string. Empty if not composing or there is no input method.</returns>
 /// <remarks>
-///   주의: <c>ImmGetCompositionString</c> 이 돌려주는 것은 <b>글자 수가 아니라 바이트 수</b>다.
-///   그대로 <c>SetLength</c> 에 넣으면 문자열이 두 배로 늘어나 뒤쪽이 쓰레기로 찬다.
+///   Warning: <c>ImmGetCompositionString</c> returns a byte count, not a character count.
+///   Put straight into <c>SetLength</c>, the string doubles in length and the tail fills with garbage.
 /// </remarks>
 function ImeGetString(AHandle: HWND; AType: DWORD): string;
 
 /// <summary>
-///   조합 중인 글자를 본문과 같은 글꼴로 보이게 합니다.
+///   Makes the composing text show in the same font as the body.
 /// </summary>
-/// <param name="AHandle">대상 창 핸들.</param>
-/// <param name="AFamily">글꼴 가족.</param>
-/// <param name="AHeightPx">글자 셀 높이(픽셀). 0 이하면 글꼴 크기는 건드리지 않습니다.</param>
-/// <param name="ABold">굵게.</param>
-/// <param name="AItalic">기울임.</param>
+/// <param name="AHandle">Target window handle.</param>
+/// <param name="AFamily">Font family.</param>
+/// <param name="AHeightPx">Character cell height (pixels). If 0 or less, the font size is not touched.</param>
+/// <param name="ABold">Bold.</param>
+/// <param name="AItalic">Italic.</param>
 /// <remarks>
-///   주의: 이것이 없으면 입력기가 조합 중인 글자를 <b>기본 UI 글꼴</b>(보통 9pt 맑은 고딕)로
-///   그려, 본문 글꼴이 크거나 작은 자리에서 조합 중에만 글자 크기가 튄다.
+///   Warning: without this, the input method draws the composing text in the default UI font (usually 9pt
+///   Malgun Gothic), so where the body font is large or small the text size jumps only during composition.
 /// </remarks>
 procedure ImeSetCompositionFont(AHandle: HWND; const AFamily: string;
   AHeightPx: Integer; ABold, AItalic: Boolean);
 
 /// <summary>
-///   진행 중인 조합을 <b>취소</b>합니다(완료가 아닙니다).
+///   Cancels the composition in progress (not completes).
 /// </summary>
-/// <param name="AHandle">대상 창 핸들.</param>
+/// <param name="AHandle">Target window handle.</param>
 /// <remarks>
-///   주의: 완료(<c>CPS_COMPLETE</c>)시키면 확정 문자열이 <c>WM_IME_COMPOSITION</c> 으로
-///   되돌아와 <b>이미 읽어 간 텍스트 뒤에 한 글자가 더 붙는다</b>.
+///   Warning: completing it (<c>CPS_COMPLETE</c>) sends the committed string back via <c>WM_IME_COMPOSITION</c>, and
+///   one more character is appended after the text already read.
 /// </remarks>
 procedure ImeCancel(AHandle: HWND);
 
 /// <summary>
-///   진행 중인 조합을 <b>확정</b>합니다. 포커스를 잃기 직전에 부릅니다.
+///   Commits the composition in progress. Call it just before losing focus.
 /// </summary>
-/// <param name="AHandle">대상 창 핸들.</param>
+/// <param name="AHandle">Target window handle.</param>
 /// <remarks>
-///   주의: <b>포커스가 조합 중에 떠나면 글자가 사라진다.</b> 입력기는 창이 포커스를 잃어도
-///   조합을 알아서 확정해 주지 않는다 — 조합 중이던 글자는 어디에도 들어가지 못한 채 없어진다.
-///   탭으로 다음 칸에 갈 때 방금 친 글자가 증발하는 증상이 이것이다.
+///   Warning: if focus leaves during composition, the text disappears. The input method does not commit the
+///   composition by itself even when the window loses focus — the composing text vanishes without going anywhere.
+///   This is the symptom where the just-typed character evaporates when tabbing to the next cell.
 ///
-///   <para>확정 문자열은 <c>WM_IME_COMPOSITION</c>(<c>GCS_RESULTSTR</c>)으로 <b>동기로</b>
-///   되돌아오므로, 이 호출이 끝난 시점에는 이미 본문에 들어가 있다.</para>
+///   <para>The committed string comes back synchronously via <c>WM_IME_COMPOSITION</c>
+///   (<c>GCS_RESULTSTR</c>), so by the time this call ends it is already in the body.</para>
 /// </remarks>
 procedure ImeComplete(AHandle: HWND);
 

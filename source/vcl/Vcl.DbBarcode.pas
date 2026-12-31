@@ -1,7 +1,7 @@
 ﻿/// <summary>
-///   필드 값을 바코드로 보여 주는 컨트롤(<see cref="TDBBarcode"/>). Vcl.DbMoreCtrls 에서 떼어 왔다 — 바코드는
-///   네이티브 라이브러리(lumibarcode.dll)를 쓰므로 자기 패키지(vclbarcodedb)에 두어, 다른 데이터 컨트롤을 쓰는 앱이
-///   그 DLL 을 함께 싣지 않게.
+///   Control showing a field value as a barcode (<see cref="TDBBarcode"/>). Split off from Vcl.DbMoreCtrls — barcodes
+///   use a native library (lumibarcode.dll), so it is in its own package (vclbarcodedb) and apps using other data
+///   controls do not have to ship that DLL.
 /// </summary>
 unit Vcl.DbBarcode;
 
@@ -18,8 +18,8 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>바코드. 필드 값을 <c>Data</c> 로 인코딩해 <b>보여 주기만</b> 한다. 필드가 NULL 이면 <c>Data</c> 를 비운다.</summary>
-  /// <remarks>규격에 맞지 않는 값은 예외가 아니라 조상의 <c>ErrorText</c> 로 드러난다.</remarks>
+  /// <summary>Barcode. Encodes the field value into <c>Data</c> and only shows it. If the field is NULL, <c>Data</c> is emptied.</summary>
+  /// <remarks>A value that does not fit the standard shows as the ancestor's <c>ErrorText</c>, not an exception.</remarks>
   [ComponentPlatforms(pfidWindows)]
   TDBBarcode = class(TBarcode)
   strict private
@@ -33,20 +33,20 @@ type
   protected
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
-    /// <summary>컨트롤을 만들고 데이터 연결을 준비한다.</summary>
-    /// <param name="AOwner">소유자.</param>
+    /// <summary>Creates the control and prepares the data link.</summary>
+    /// <param name="AOwner">Owner.</param>
     constructor Create(AOwner: TComponent); override;
 
-    /// <summary>데이터셋이 아닌 소스(JSON·XML 등)에 잇는다. 붙인 직후 값을 한 번 읽어 온다.</summary>
-    /// <param name="ABinding">필드 하나를 가리키는 바인딩.</param>
+    /// <summary>Links to a non-dataset source (JSON, XML and so on). Reads the value once right after attaching.</summary>
+    /// <param name="ABinding">Binding pointing at one field.</param>
     procedure BindTo(const ABinding: IFieldBinding);
 
-    /// <summary>연결된 필드. 연결되지 않았으면 nil.</summary>
+    /// <summary>Connected field. nil if not connected.</summary>
     property Field: TField read GetField;
   published
-    /// <summary>보여 줄 필드 이름.</summary>
+    /// <summary>Name of the field to show.</summary>
     property DataField: string read GetDataField write SetDataField;
-    /// <summary>이을 데이터 소스.</summary>
+    /// <summary>Data source to link.</summary>
     property DataSource: TDataSource read GetDataSource write SetDataSource;
   end;
 

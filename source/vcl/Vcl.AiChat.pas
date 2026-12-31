@@ -207,6 +207,7 @@ type
   { before a question goes: the text may be changed, or nothing sent }
   TAiChatSendEvent = procedure(ASender: TObject; var AText: string; var AAllow: Boolean) of object;
 
+  /// <summary>A chat window for talking with an AI. Give <c>Provider</c> a service.</summary>
   [ComponentPlatforms(pfidWindows)]
   TAiChat = class(TCustomControl)
   strict private

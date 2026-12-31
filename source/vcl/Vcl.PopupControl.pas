@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   범용 팝업 컨테이너. borderless 플로팅 윈도우로 자식 컨트롤을 호스팅합니다.
+///   A general popup container. Hosts a child control in a borderless floating window.
 /// </summary>
 unit Vcl.PopupControl;
 
@@ -14,23 +14,23 @@ uses
   Winapi.Messages,
   Vcl.WinControls,
   Vcl.WinForms,
-  Vcl.Controls,   // SCFadeInPopup* — 등장 페이드는 라이브러리 전체가 같은 규칙을 쓴다
+  Vcl.Controls,   // SCFadeInPopup*: the whole library uses the same rule for the appearing fade
   Vcl.Themes,
   Vcl.UIAProvider;
 {$ENDREGION}
 
 type
   /// <summary>
-  ///   범용 팝업 윈도우. 자식 컨트롤을 호스팅하고, 외부 클릭 시 자동으로 닫힙니다.
+  ///   A general popup window. Hosts a child control and closes itself on an outside click.
   /// </summary>
   TPopupControl = class(TCustomWinForm, IAccessibleControl)
   strict private
-    // UIA 루트 프로바이더 — TPopupControl 은 TCustomControl 이 아닌 TCustomWinForm 직접
-    // 상속이라 TCustomControl.WMGetObject 자동 인프라가 없다. Vcl.Controls.TCustomControl /
-    // Vcl.Bar.Popup(TPopupWindow) 와 동일한 WM_GETOBJECT 처리 + 수명관리 패턴을 복제한다.
-    // 호스팅하는 콘텐츠 컨트롤(자체 HWND)은 자식 윈도우로 UIA 트리에 자동 노출되므로,
-    // 이 루트는 팝업 창 자체를 urPane 으로 최소 노출한다(자식 요소는 콘텐츠가 담당).
-    // UIA 루트 프로바이더 호스팅(생성·수명·해제) — TUIAHost 가 전담한다.
+    // UIA root provider: TPopupControl derives directly from TCustomWinForm, not from
+    // TCustomControl, so it lacks the automatic TCustomControl.WMGetObject infrastructure. It replicates the
+    // WM_GETOBJECT handling and lifetime pattern of Vcl.Controls.TCustomControl / Vcl.Bar.Popup(TPopupWindow).
+    // The hosted content control (with its own HWND) appears in the UIA tree automatically as a child window,
+    // so this root only exposes the popup window itself as a urPane (the content covers the child elements).
+    // Hosting of the UIA root provider (creation, lifetime, release) is handled entirely by TUIAHost.
     FUIAHost: TUIAHost;
     procedure WMGetObject(var AMessage: TMessage); message WM_GETOBJECT;
   private
@@ -41,21 +41,25 @@ type
     FFocusStays: Boolean;
     FOnTake: TProc;
     FClosedByEsc: Boolean;
-    { 오버레이로 뜬 창과, 뜨기 전에 그 창에서 포커스를 갖고 있던 컨트롤 }
+    { The window shown as an overlay, and the control that had the focus in that window before it appeared }
     FHost: Vcl.Base.Controls.TWinControl;
     FFocusBefore: Vcl.Base.Controls.TControl;
-    /// <summary>포커스가 이 팝업 안에 있거나 아무 데도 없으면 연 컨트롤에 돌려준다.</summary>
+    /// <summary>Returns the focus to the opening control if the focus is inside this popup or nowhere.</summary>
     procedure GiveFocusBack;
-    /// <summary>연 창의 포커스가 팝업도 연 컨트롤도 아닌 곳으로 갔는가 — 그러면 팝업을 닫고 그대로 둔다.</summary>
+    /// <summary>Whether the focus of the opening window went somewhere other than the popup or the opening control;
+/// if so, the popup closes and leaves the focus there.</summary>
     function  FocusWentOn: Boolean;
     procedure SetOpener(AValue: TControl);
-    /// <summary>연 창의 포커스 자리를 적어 둔다. 그 컨트롤이 사라지면 놓는다.</summary>
+    /// <summary>Records where the focus is in the opening window. Lets go when that control goes away.</summary>
     procedure KeepFocusBefore(AHost: Vcl.Base.Controls.TWinControl);
-    /// <summary>연 컨트롤의 창 안에 오버레이로 띄운다(들어가면). 못 띄우면 False — 제 창으로 띄운다.</summary>
+    /// <summary>Shows the popup as an overlay inside the opening control's window (if it fits). Returns False if it
+/// cannot; then it is shown in its own window.</summary>
     function ShowInsideOpener(AX, AY: Integer): Boolean;
-    /// <summary>오버레이로 뜬 동안의 루프 — 닫힐 때까지. 포커스는 연 창의 것을 쓰고 닫힐 때 돌려준다.</summary>
+    /// <summary>The loop while shown as an overlay, until closed. Focus uses the opening window's and is returned
+/// on close.</summary>
     procedure RunInside;
-    /// <summary>다음 메시지가 Alt+F4 면 열린 팝업을 모두 닫고(고른 것은 받지 않음) 그 키를 연 창에 다시 준다 — 창이 닫힌다.</summary>
+    /// <summary>If the next message is Alt+F4, closes all open popups (without taking the selection) and gives the
+/// key back to the opening window, so that window closes.</summary>
     function ClosesForWindow: Boolean;
 
     procedure CMDialogKey(var AMsg: TCMDialogKey); message CM_DIALOGKEY;
@@ -65,11 +69,11 @@ type
   protected
     procedure CreateParams(var AParams: TCreateParams); override;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
-    /// <summary>팝업을 열기 전 포그라운드였던 창에 활성화를 돌려준다.</summary>
-    /// <param name="APrevWnd">돌려줄 창 핸들. 0이거나 이미 사라졌으면 아무것도 하지 않는다.</param>
+    /// <summary>Returns activation to the window that was in the foreground before the popup opened.</summary>
+    /// <param name="APrevWnd">Handle of the window to return to. Does nothing if 0 or already gone.</param>
     procedure RestoreForeground(APrevWnd: HWND);
 
-    // IAccessibleControl — 팝업 호스트 루트(urPane). 콘텐츠 요소는 자식 컨트롤이 노출.
+    // IAccessibleControl: popup host root (urPane). Content elements are exposed by the child control.
     function  UIARole: TUIARole;
     function  UIAName: string;
     function  UIAValue: string;
@@ -93,105 +97,118 @@ type
     procedure UIAExpandSelf(const AExpand: Boolean);
   public
     /// <summary>
-    ///   <paramref name="AContent"/> 를 담는 테두리 없는 최상위 팝업을 만든다. 크기는 콘텐츠 크기를 따르고,
-    ///   콘텐츠는 이 창의 자식(<c>alClient</c>)이 된다. 띄우는 것은 <see cref="ShowAt"/>.
+    ///   Creates a borderless top-level popup holding <paramref name="AContent"/>. Its size follows the content, and
+    ///   the content becomes a child of this window (<c>alClient</c>). <see cref="ShowAt"/> shows it.
     /// </summary>
-    /// <param name="AContent">담을 컨트롤. <c>nil</c> 이면 빈 팝업.</param>
+    /// <param name="AContent">The control to hold. <c>nil</c> gives an empty popup.</param>
     /// <remarks>
-    ///   주의: 콘텐츠가 이 창의 자식이 되므로 <b>팝업을 해제하면 콘텐츠도 함께 해제된다</b>(VCL 자식 해제).
-    ///   다시 쓸 콘텐츠라면 해제 전에 <c>Parent</c> 를 되돌려 둔다.
+    ///   Warning: the content becomes a child of this window, so freeing the popup also frees the content
+    ///   (VCL child destruction). To reuse the content, restore its <c>Parent</c> before freeing.
     /// </remarks>
     constructor CreatePopup(AContent: TWinControl);
     destructor Destroy; override;
 
     /// <summary>
-    ///   팝업을 닫습니다.
+    ///   Closes the popup.
     /// </summary>
     procedure ClosePopup;
-    /// <summary>닫고 곧바로 숨긴다. 포커스가 이 안에 있었으면 연 컨트롤로 돌아간다.</summary>
+    /// <summary>Closes and hides at once. If the focus was inside, it returns to the opening control.</summary>
     procedure CloseAtOnce;
-    /// <summary>안에 칸이 더 있으면 Tab 은 그 사이를 돌고, 끝에서는 팝업을 닫고 연 컨트롤의 다음 칸으로 간다.</summary>
+    /// <summary>If there are more fields inside, Tab cycles among them; at the end it closes the popup and goes to
+/// the field after the opening control.</summary>
     function KeepsTab: Boolean; override;
     function TabPastEnd(ABackwards: Boolean): Boolean; override;
-    /// <summary>골라 둔 것을 넣고(<see cref="OnTake"/>) 닫는다. 연 컨트롤을 모르는 팝업은 그대로 둔다.</summary>
+    /// <summary>Puts in the selection (<see cref="OnTake"/>) and closes. A popup that does not know its opening
+/// control leaves things as they are.</summary>
     function LeaveByKey: Boolean; override;
     /// <summary>
-    ///   화면 좌표에 팝업을 표시합니다. 모달 루프로 동작합니다.
+    ///   Shows the popup at screen coordinates. Runs as a modal loop.
     /// </summary>
     procedure ShowAt(AX, AY: Integer);
-    /// <summary>팝업을 붙이는 기준 컨트롤의 높이(픽셀, 사이 간격 포함). 위로 뒤집을 때 그만큼 더 올려 컨트롤을 가리지 않는다.</summary>
+    /// <summary>Height in pixels of the anchor control the popup is attached to, including the gap. When flipping
+/// upward, the popup is raised by that much so it does not cover the control.</summary>
     property AnchorHeight: Integer read FAnchorHeight write FAnchorHeight;
     /// <summary>
-    ///   연 컨트롤(콤보·날짜 칸·색 단추). 있으면 그 컨트롤의 창 안에 오버레이로 띄운다(GPUI 처럼 창 없이) —
-    ///   활성화가 옮겨 가지 않는다. 없으면 포그라운드 폼 안에. 창에 들어가지 않으면 전처럼 제 창으로.
+    ///   The opening control (combo, date field, color button). If set, the popup is shown as an overlay inside that
+    ///   control's window (without a window, as GPUI does), so activation does not move. Otherwise inside the
+    ///   foreground form. If it does not fit in the window, it uses its own window as before.
     /// </summary>
     property Opener: TControl read FOpener write SetOpener;
     /// <summary>
-    ///   키보드가 연 컨트롤에 남는 팝업(콤보의 목록, 숫자 칸의 계산기). 제 창으로 떠도 활성화를 가져가지 않는다 —
-    ///   가져가면 이어 친 글자가 칸이 아니라 팝업으로 간다.
+    ///   A popup where the keyboard stays with the opening control (a combo's list, a number field's calculator).
+    ///   Even as its own window it does not take activation; if it did, further typing would go to the popup
+    ///   instead of the field.
     /// </summary>
     property FocusStays: Boolean read FFocusStays write FFocusStays;
-    /// <summary>뜰 때 포커스를 받을 안의 컨트롤. <see cref="CreatePopup"/> 에 준 것이고, 나중에 얹은 것이면 여기에 정한다.</summary>
+    /// <summary>The inner control that gets the focus when shown. It is the one given to <see cref="CreatePopup"/>;
+/// if added later, set it here.</summary>
     property Content: TWinControl read FContent write FContent;
-    /// <summary>Tab 이나 Alt+글자로 떠날 때 부른다 — 안에서 키로 골라 둔 것이 있으면 Enter 처럼 넣는다.</summary>
+    /// <summary>Called when leaving with Tab or Alt+letter: if something was picked inside with the keys, it is put
+/// in as with Enter.</summary>
     property OnTake: TProc read FOnTake write FOnTake;
-    /// <summary>Esc 로 닫혔다.</summary>
+    /// <summary>Closed by Esc.</summary>
     property ClosedByEsc: Boolean read FClosedByEsc;
-    /// <summary>닫기로 했지만 <c>ShowAt</c> 이 아직 돌아오지 않은 동안 참.</summary>
+    /// <summary>True while closing has been decided but <c>ShowAt</c> has not returned yet.</summary>
     property Closing: Boolean read FClosing;
-    /// <summary>오버레이로 떠 있을 때 바깥을 누르면 닫는다(그 누름은 아래 컨트롤로 가지 않는다).</summary>
+    /// <summary>While shown as an overlay, a press outside closes it (that press does not reach the control
+/// below).</summary>
     function OverlayOutsidePress: Boolean; override;
 
-    /// <summary>포커스를 줄 수 있을 때만 준다 — 받을 수 없는 상태면 조용히 넘어갑니다.</summary>
+    /// <summary>Gives focus only when it can: silently passes if it cannot receive it.</summary>
     /// <remarks>
-    ///   주의: VCL <c>SetFocus</c> 는 숨김·비활성 상태에서 <c>EInvalidOperation</c> 을 던진다.
-    ///   포커스는 편의 동작이라 실패가 예외일 이유가 없다.
+    ///   Warning: VCL <c>SetFocus</c> throws <c>EInvalidOperation</c> when hidden or disabled.
+    ///   Focus is a convenience, so failure has no reason to be an exception.
     /// </remarks>
     procedure SetFocus; override;
   end;
 
 /// <summary>
-///   TPopupControl이 활성 상태인지 반환합니다.
+///   Returns whether a TPopupControl is active.
 /// </summary>
 function HasActivePopupControl: Boolean;
 
-/// <summary>열린 드롭다운이 모두 연 창 안의 오버레이로 떠 있는가. 열린 것이 없으면 False.</summary>
+/// <summary>Whether all open drop-downs are shown as overlays inside the opening window. False if none is
+/// open.</summary>
 function PopupControlsShownInside: Boolean;
-/// <summary>열린 드롭다운들의 자리와 크기(시험·진단용 글).</summary>
+/// <summary>Position and size of the open drop-downs (text for tests and diagnostics).</summary>
 function PopupControlsPlaces: string;
 
 /// <summary>
-///   열려 있는 팝업 가운데 <paramref name="AFrom"/> 을 <b>담고 있지 않은</b> 것을 모두 곧바로 닫습니다.
+///   Immediately closes every open popup that does not contain <paramref name="AFrom"/>.
 /// </summary>
 /// <remarks>
-///   주의: <b>드롭다운은 한 번에 하나만 열린다</b>.
-///   팝업은 비활성화되면 <c>FClosing</c> 만 세우고 자기 메시지 루프가 끝나야 사라지는데, 새 팝업의 루프가 그 안에서
-///   돌면 앞 팝업의 루프는 끝나지 못해 화면에 남는다. 그래서 새 팝업을 열기 <b>전에</b> 앞의 것을 숨긴다.
-///   <para>주의: <paramref name="AFrom"/> 을 담은 팝업(예: 드롭다운 패널 안의 콤보)은 남긴다 — 그것은 부모다.</para>
+///   Warning: only one drop-down is open at a time.
+///   A popup that is deactivated only sets <c>FClosing</c> and goes away when its own message loop ends; if the
+///   new popup's loop runs inside it, the previous popup's loop cannot finish and it stays on screen. So the
+///   previous one is hidden before opening the new popup.
+///   <para>Warning: a popup that contains <paramref name="AFrom"/> (e.g. a combo inside a drop-down panel) is
+///   kept, since it is the parent.</para>
 /// </remarks>
-/// <param name="AFrom">새 팝업을 여는 컨트롤.</param>
+/// <param name="AFrom">The control opening the new popup.</param>
 procedure CloseUnrelatedPopups(AFrom: TControl);
 
 /// <summary>
-///   마우스 누름이 <paramref name="AHit"/> 창에 닿을 때, 열린 팝업 창 밖이면 모두 닫고 True(누름은 거기서 끝난다).
-///   팝업이 활성 창이 되지 못해도(앞으로 못 나옴) 바깥 누름으로 닫히게 하는 마우스 훅의 판단.
+///   When a mouse press reaches window <paramref name="AHit"/>: if it is outside the open popup windows, closes
+///   them all and returns True (the press ends there). This is the mouse hook's decision that lets an outside
+///   press close a popup even when the popup could not become the active window (did not come to the front).
 /// </summary>
 function ClosePopupsOnPress(AHit: HWND): Boolean;
 
 /// <summary>
-///   폼이 활성화를 <paramref name="ATo"/> 창에 넘길 때, 활성화 없이 떠 있던 팝업(<see cref="TPopupControl.FocusStays"/>)을
-///   닫습니다. 닫은 것이 있으면 True.
+///   When a form passes activation to window <paramref name="ATo"/>, closes the popups that were shown without
+///   activation (<see cref="TPopupControl.FocusStays"/>). Returns True if any was closed.
 /// </summary>
 function ClosePopupsOnDeactivate(ATo: HWND): Boolean;
 
 var
   /// <summary>
-  ///   시험용 — 걸려 있으면 <c>ShowAt</c> 이 창을 띄우지 않고 이것을 부른다. 시험은 받은 팝업의 내용(목록·단추)을
-  ///   직접 눌러 고르거나 <c>ClosePopup</c> 한다. 돌아오면 팝업이 닫힌 것으로 본다.
+  ///   For tests: when set, <c>ShowAt</c> calls this instead of showing a window. The test works on the content of
+  ///   the popup it receives (list, buttons) by clicking directly, or calls <c>ClosePopup</c>. When it returns, the
+  ///   popup is considered closed.
   /// </summary>
   /// <remarks>
-  ///   주의: 앱 코드에서 쓰지 않는다. 모달 루프·포그라운드 가져오기를 건너뛰므로 시험 프로세스가 사용자의 화면과
-  ///   입력을 빼앗지 않고, 끝나지 않는 루프에 갇히지도 않는다.
+  ///   Warning: not for application code. It skips the modal loop and taking the foreground, so a test process does
+  ///   not take over the user's screen and input, and does not get stuck in an endless loop.
   /// </remarks>
   PopupDriver: TProc<TPopupControl>;
 

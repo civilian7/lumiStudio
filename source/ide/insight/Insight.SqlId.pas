@@ -8,6 +8,7 @@ interface
 
 {$REGION 'uses'}
 uses
+  System.RegularExpressions,
   System.SysUtils;
 {$ENDREGION}
 
@@ -28,6 +29,15 @@ implementation
 
 const
   Mark = 'sql-id:';
+  { "Matches" of the SQL in Object Pascal.json: the editor colors by it }
+  SqlStart =
+    '^(((CREATE|ALTER|DROP)( +(OR REPLACE|UNIQUE|GLOBAL|LOCAL|TEMPORARY|TEMP|UNLOGGED|MATERIALIZED|PUBLIC' +
+    '|CLUSTERED|NONCLUSTERED|FULLTEXT|RECURSIVE))* +(TABLE|VIEW|INDEX|SEQUENCE|PROCEDURE|PROC|FUNCTION|TR' +
+    'IGGER|USER|ROLE|DATABASE|SCHEMA|PACKAGE|TYPE|SYNONYM|TABLESPACE|EXTENSION|DOMAIN)|MERGE +INTO|REPLAC' +
+    'E +INTO|TRUNCATE +TABLE)(\s|$)|((create|alter|drop)( +(or replace|unique|global|local|temporary|temp' +
+    '|unlogged|materialized|public|clustered|nonclustered|fulltext|recursive))* +(table|view|index|sequen' +
+    'ce|procedure|proc|function|trigger|user|role|database|schema|package|type|synonym|tablespace|extensi' +
+    'on|domain)|merge +into|replace +into|truncate +table)(\s|$))';
   Digits = '0123456789abcdfghjkmnpqrstuvwxyz';
 
 function NewSqlId: string;
@@ -50,6 +60,16 @@ function StartsAsSql(const AText: string): Boolean;
 begin
   var Text := TrimLeft(AText);
 
+  { the comments before the statement }
+  while Text.StartsWith('/*') or Text.StartsWith('--') do
+  begin
+    var Close: string := if Text.StartsWith('--') then #10 else '*/';
+    var Last := Pos(Close, Text, 3);
+    if Last = 0 then
+      Exit(False);
+    Text := TrimLeft(Copy(Text, Last + Length(Close), MaxInt));
+  end;
+
   for var Words in ['SELECT', 'INSERT INTO', 'UPDATE', 'DELETE FROM', 'WITH'] do
   begin
     var Start := Copy(Text, 1, Length(Words));
@@ -58,7 +78,7 @@ begin
       Exit(True);
   end;
 
-  Result := False;
+  Result := TRegEx.IsMatch(Copy(Text, 1, 400), SqlStart, []);
 end;
 
 function SqlInPascal(const ASource: string; ACaret: Integer; out AFirst, ALength: Integer): Boolean;

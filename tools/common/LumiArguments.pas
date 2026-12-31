@@ -156,6 +156,8 @@ const
       Usage: '<TType | TType.Member | Routine> [--examples=n]'),
     (Command: 'new'; Action: ''; Options: 'kind='; Least: 1; Most: 2;
       Usage: '<Name> [folder] [--kind=app|console|test]'),
+    (Command: 'clean'; Action: ''; Options: 'json all dry-run'; Least: 0; Most: 1;
+      Usage: '[project dir|file.lumiproj] [--all] [--dry-run] [--json]'),
     (Command: 'agents'; Action: ''; Options: 'force'; Least: 0; Most: 1;
       Usage: '[folder] [--force]'),
     (Command: 'import'; Action: ''; Options: ReportOptions + 'force'; Least: 1; Most: 1;

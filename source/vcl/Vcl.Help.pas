@@ -1,14 +1,14 @@
 ﻿unit Vcl.Help;
 
 {
-  컨텍스트 도움말("이게 뭐죠?") — Ctrl+F1 을 누르면 커서가 물음표로 바뀌고,
-  다음에 클릭한 컨트롤의 도움말을 띄운다.
+  Context help ("what is this?"): pressing Ctrl+F1 changes the cursor to a question mark, and
+  the help of the control clicked next is shown.
 
-  주의: 윈도 표준(WS_EX_CONTEXTHELP + WM_HELP)을 쓰지 않는 이유:
-    ① 타이틀바의 「?」 단추는 최소화·최대화 단추가 있으면 아예 나타나지 않는다.
-    ② 진입 단축키가 Shift+F1 로 고정이라 Ctrl+F1 로 바꿀 수 없다.
-    ③ TCustomForm 은 캡션을 직접 그리므로(DWM 커스텀) 그 자리에 낄 「?」 가 없다.
-    그래서 진입·커서·클릭 가로채기를 직접 한다.
+  Warning: reasons for not using the Windows standard (WS_EX_CONTEXTHELP + WM_HELP):
+    ① The "?" button on the title bar does not appear at all if there are minimize and maximize buttons.
+    ② The entry shortcut is fixed to Shift+F1 and cannot be changed to Ctrl+F1.
+    ③ TCustomForm draws its caption itself (DWM custom), so there is no "?" to put in that place.
+    So entry, cursor and click interception are done directly.
 }
 
 interface
@@ -26,40 +26,39 @@ uses
 
 type
   /// <summary>
-  ///   컨트롤 하나의 도움말 본문을 돌려주는 조회기입니다.
+  ///   Resolver that returns the help body of one control.
   /// </summary>
-  /// <param name="AControl">사용자가 가리킨 컨트롤.</param>
-  /// <param name="AKeyword">그 컨트롤의 <c>HelpKeyword</c>. 비어 있을 수 있습니다.</param>
-  /// <param name="AContext">그 컨트롤의 <c>HelpContext</c>. 0 일 수 있습니다.</param>
-  /// <returns>보여줄 본문. 빈 문자열이면 「이 컨트롤에는 도움말이 없다」는 뜻이며
-  ///   호출측이 부모로 한 단계 올라갑니다.</returns>
+  /// <param name="AControl">The control the user pointed at.</param>
+  /// <param name="AKeyword">The control's <c>HelpKeyword</c>. May be empty.</param>
+  /// <param name="AContext">The control's <c>HelpContext</c>. May be 0.</param>
+  /// <returns>Body to show. An empty string means "this control has no help", and the caller goes up one level to
+  ///   the parent.</returns>
   /// <remarks>
-  ///   본문은 마크다운입니다 — 기본 표시기(<c>THtmlViewer</c>)가 목록·표·코드블록·인용까지
-  ///   그려 줍니다.
+  ///   The body is Markdown — the basic viewer (<c>THtmlViewer</c>) draws lists, tables, code blocks and quotes too.
   /// </remarks>
   THelpResolveProc = reference to function(AControl: TControl;
     const AKeyword: string; AContext: Integer): string;
 
   /// <summary>
-  ///   도움말 본문을 화면에 표시하는 표시기입니다. 등록하지 않으면 기본 표시
-  ///   (<c>THtmlViewer</c> 를 올린 팝업)를 씁니다.
+  ///   Viewer that shows the help body on screen. If not registered, the basic display
+  ///   (a popup with a <c>THtmlViewer</c>) is used.
   /// </summary>
-  /// <param name="AControl">대상 컨트롤.</param>
-  /// <param name="AText">보여줄 본문.</param>
-  /// <param name="AScreenPos">사용자가 클릭한 화면 좌표.</param>
+  /// <param name="AControl">Target control.</param>
+  /// <param name="AText">Body to show.</param>
+  /// <param name="AScreenPos">Screen coordinates the user clicked.</param>
   THelpShowProc = reference to procedure(AControl: TControl;
     const AText: string; const AScreenPos: TPoint);
 
   /// <summary>
-  ///   컨텍스트 도움말 모드. <see cref="Install"/> 로 단축키를 걸어 두면
-  ///   Ctrl+F1 → 커서 변경 → 클릭 → 도움말 표시가 자동으로 돌아갑니다.
+  ///   Context help mode. Set the shortcut with <see cref="Install"/> and
+  ///   Ctrl+F1 → cursor change → click → help display runs automatically.
   /// </summary>
   /// <remarks>
-  ///   <para>가장 짧은 사용법 — 앱 시작에서 한 줄, 본문은 각 컨트롤의 <c>Hint</c> 를 씁니다.
+  ///   <para>Shortest usage: one line at app startup; the body uses each control's <c>Hint</c>.
   ///   <code>
   ///   THelpMode.Install;
   ///   </code></para>
-  ///   <para>도움말을 따로 관리한다면 조회기를 꽂습니다.
+  ///   <para>If help is managed separately, plug in a resolver.
   ///   <code>
   ///   THelpMode.OnResolve :=
   ///     function(AControl: TControl; const AKeyword: string; AContext: Integer): string
@@ -67,16 +66,16 @@ type
   ///       Result := MyHelpDb.Lookup(AKeyword);
   ///     end;
   ///   </code></para>
-  ///   <para>주의: 조회기가 빈 문자열을 주면 <b>부모로 한 단계 올라가</b> 다시 묻습니다
-  ///   (칸 → 그룹 → 페이지 → 폼). 그래서 폼에만 도움말을 달아 두어도 그 폼 어디를
-  ///   클릭하든 무언가는 나옵니다.</para>
+  ///   <para>Warning: if the resolver gives an empty string, it goes up one level to the parent and asks again
+  ///   (cell → group → page → form). So even with help only on the form, clicking anywhere on the form shows
+  ///   something.</para>
   /// </remarks>
   THelpMode = class
   strict private
     class var FActive: Boolean;
     class var FEvents: TApplicationEvents;
     class var FHintWnd: TCustomWinForm;
-    { False 면 CloseWindow 가 해제하지 않고 숨기기만 한다 — AttachWindow 참조. }
+    { If False, CloseWindow only hides it without freeing it: see AttachWindow. }
     class var FHintWndOwned: Boolean;
     class var FLastTarget: TControl;
     class var FSavedCursor: TCursor;
@@ -94,84 +93,83 @@ type
     class procedure UpdateCursor(const AScreenPos: TPoint);
     class procedure Pick(const AScreenPos: TPoint);
   private
-    { 내부 어댑터(THelpHook)가 부른다 — Application 이벤트를 이리로 넘긴다. }
+    { Called by the internal adapter (THelpHook): passes the Application events here. }
     class function  HandleShortCut(const AKey: Word): Boolean;
     class function  HandleMessage(var AMsg: TMsg): Boolean;
     class procedure HandleDeactivate;
   public
-    /// <summary>단축키(기본 Ctrl+F1)를 걸어 도움말 모드를 쓸 수 있게 합니다.</summary>
+    /// <summary>Installs the shortcut (default Ctrl+F1) so help mode can be used.</summary>
     /// <remarks>
-    ///   주의: 기존 핸들러를 덮어쓰지 않습니다 — <c>TApplicationEvents</c> 를 쓰므로
-    ///   여러 구독자가 겹쳐도 서로를 죽이지 않습니다. 두 번 불러도 안전합니다.
+    ///   Warning: does not overwrite existing handlers — it uses <c>TApplicationEvents</c>, so several subscribers do
+    ///   not kill each other. Calling twice is safe.
     /// </remarks>
     class procedure Install;
-    /// <summary>단축키를 풀고 모드를 끕니다. 떠 있던 도움말 창도 닫습니다.</summary>
+    /// <summary>Removes the shortcut and turns the mode off. Also closes any help window up.</summary>
     class procedure Uninstall;
 
-    /// <summary>도움말 모드로 들어갑니다(커서가 물음표로 바뀝니다).</summary>
-    /// <remarks>단축키 말고 도구막대 단추 등으로 진입시킬 때 부릅니다.</remarks>
+    /// <summary>Enters help mode (the cursor changes to a question mark).</summary>
+    /// <remarks>Call it to enter from a toolbar button etc. rather than the shortcut.</remarks>
     class procedure Enter;
-    /// <summary>도움말 모드에서 나옵니다(커서를 되돌립니다).</summary>
+    /// <summary>Leaves help mode (restores the cursor).</summary>
     class procedure Leave;
-    /// <summary>떠 있는 도움말 창을 닫습니다. 없으면 아무 일도 하지 않습니다.</summary>
+    /// <summary>Closes the help window that is up. Does nothing if there is none.</summary>
     class procedure CloseWindow;
 
     /// <summary>
-    ///   <see cref="OnShow"/> 로 직접 띄운 창을 <b>닫기 기계에 맡깁니다</b>.
+    ///   Entrusts to the closing machinery a window shown directly by <see cref="OnShow"/>.
     /// </summary>
-    /// <param name="AWindow">맡길 창.</param>
+    /// <param name="AWindow">Window to entrust.</param>
     /// <param name="AOwned">
-    ///   <c>True</c> 면 닫을 때 <b>해제</b>하고, <c>False</c> 면 <b>숨기기만</b> 합니다.
+    ///   <c>True</c> frees it on close, <c>False</c> only hides it.
     /// </param>
     /// <remarks>
-    ///   주의: 커스텀 표시기를 쓰면 「아무 데나 클릭·키를 누르면 닫힌다」가 <b>따라오지 않는다</b> —
-    ///   그 로직은 이 클래스가 들고 있고 대상이 내부 필드이기 때문이다. 맡기면 기본 표시기와
-    ///   똑같이 닫히고, 창 안으로 간 클릭·휠은 통과한다(링크·스크롤이 산다).
-    ///   <para>주의: <b><c>AOwned := False</c> 가 필요한 까닭</b>: WebView2 를 얹은 표시기는
-    ///   창을 띄울 때마다 새로 만들면 컨트롤러 초기화에 100~150ms, 첫 화면까지 246ms 가
-    ///   든다(<c>docs/guides/sc-html-scope.md</c> 실측). 그래서 그런 표시기는 창을 한 번만
-    ///   만들어 계속 재사용하고, 닫기는 숨기기로 끝내야 한다. 해제해 버리면 Ctrl+F1 을
-    ///   누를 때마다 눈에 띄게 늦게 뜬다.</para>
-    ///   <para>이미 맡긴 창이 있으면 그것을 먼저 닫는다 — 도움말 창은 언제나 하나다.</para>
+    ///   Warning: with a custom viewer, "closes on a click or key press anywhere" does not come along — this
+    ///   class holds that logic and its target is an internal field. Entrusting it makes it close just like the basic
+    ///   viewer, and clicks and wheel inside the window pass through (links and scrolling work).
+    ///   <para>Warning: why <c>AOwned := False</c> is needed: a viewer with WebView2 pays controller
+    ///   initialization and first paint time if a new window is made every time it shows. Such a viewer must make the
+    ///   window once, keep reusing it, and end closing with hiding. Freeing it would make Ctrl+F1 appear noticeably
+    ///   late every time.</para>
+    ///   <para>If a window is already entrusted, it is closed first — there is always only one help window.</para>
     /// </remarks>
     class procedure AttachWindow(AWindow: TCustomWinForm; AOwned: Boolean = True);
 
-    /// <summary>그 화면 좌표에 있는 컨트롤을 찾습니다.</summary>
-    /// <param name="AScreenPos">화면 좌표.</param>
-    /// <returns>찾은 컨트롤. 없으면 <c>nil</c>.</returns>
+    /// <summary>Finds the control at the screen coordinates.</summary>
+    /// <param name="AScreenPos">Screen coordinates.</param>
+    /// <returns>The control found. <c>nil</c> if none.</returns>
     /// <remarks>
-    ///   주의: <c>TLabel</c>·<c>TSpeedButton</c> 같은 <c>TCustomWinControl</c> 은 <b>윈도우 핸들이
-    ///   없어</b> <c>FindVCLWindow</c> 가 잡지 못하고 부모 패널을 돌려준다. 그래서 한 단계 더
-    ///   파고들어(<c>ControlAtPos</c>) 실제로 눌린 것을 찾는다 — 이게 없으면 라벨을 클릭해도
-    ///   늘 패널의 도움말이 나온다.
-    ///   <para>주의: 비활성 컨트롤도 찾는다(<c>AllowDisabled</c>). 도움말은 오히려 「왜 이게
-    ///   회색인가」를 물을 때 가장 필요하다.</para>
+    ///   Warning: non-<c>TCustomWinControl</c> controls such as <c>TLabel</c> and <c>TSpeedButton</c> have no window
+    ///   handle, so <c>FindVCLWindow</c> cannot catch them and returns the parent panel. So it digs one level
+    ///   further (<c>ControlAtPos</c>) to find what was actually pressed — without this, clicking a label would always
+    ///   show the panel's help.
+    ///   <para>Warning: disabled controls are found too (<c>AllowDisabled</c>). Help is needed most when asking "why
+    ///   is this grayed out".</para>
     /// </remarks>
     class function  ResolveControl(const AScreenPos: TPoint): TControl;
-    /// <summary>그 컨트롤에 보여줄 도움말 본문을 찾습니다(없으면 부모로 올라갑니다).</summary>
-    /// <param name="AControl">시작 컨트롤.</param>
-    /// <returns>찾은 본문. 사슬 끝까지 없으면 빈 문자열.</returns>
+    /// <summary>Finds the help body to show for the control (going up to the parent if none).</summary>
+    /// <param name="AControl">Starting control.</param>
+    /// <returns>Body found. Empty string if there is none to the end of the chain.</returns>
     class function  HelpTextFor(AControl: TControl): string;
 
-    /// <summary>지정한 컨트롤의 도움말을 <b>지금 바로</b> 띄웁니다(모드를 거치지 않습니다).</summary>
-    /// <param name="AControl">대상. <c>nil</c> 이면 아무 일도 하지 않습니다.</param>
+    /// <summary>Shows the help of the given control right now (without going through the mode).</summary>
+    /// <param name="AControl">Target. Does nothing if <c>nil</c>.</param>
     /// <remarks>
-    ///   마우스를 쓰지 않는 경로를 위한 것입니다 — 폼의 F1 키나 「이 항목 도움말」 메뉴를
-    ///   <c>THelpMode.ShowFor(Screen.ActiveControl)</c> 로 이으면 됩니다.
-    ///   도움말 모드 중 Enter·Space 도 이것을 부릅니다.
-    ///   <para>주의: 풍선은 마우스 자리가 아니라 <b>대상 컨트롤의 왼쪽 아래</b>에 답니다 —
-    ///   키보드로 불렀을 때 커서가 화면 반대편에 있으면 엉뚱한 곳에 뜨기 때문입니다.</para>
+    ///   For paths that do not use the mouse — connect a form's F1 key or a "help on this item" menu with
+    ///   <c>THelpMode.ShowFor(Screen.ActiveControl)</c>. Enter and Space in help mode call this too.
+    ///   <para>Warning: the balloon is placed at the bottom left of the target control, not the mouse position —
+    ///   when invoked by keyboard with the cursor on the other side of the screen, it would appear in the wrong
+    ///   place.</para>
     /// </remarks>
     class procedure ShowFor(AControl: TControl);
 
-    /// <summary>지금 도움말 모드인지(커서가 물음표인지).</summary>
+    /// <summary>Whether it is in help mode now (the cursor is a question mark).</summary>
     class property Active: Boolean read FActive;
-    /// <summary>진입 단축키. 기본은 Ctrl+F1 입니다.</summary>
-    /// <remarks><c>Vcl.Menus.ShortCut(VK_F1, [ssCtrl])</c> 같은 값을 넣습니다.</remarks>
+    /// <summary>Entry shortcut. The default is Ctrl+F1.</summary>
+    /// <remarks>Assign a value such as <c>Vcl.Menus.ShortCut(VK_F1, [ssCtrl])</c>.</remarks>
     class property ShortCut: TShortCut read FShortCut write FShortCut;
-    /// <summary>도움말 본문 조회기. 등록하지 않으면 컨트롤의 <c>Hint</c> 를 씁니다.</summary>
+    /// <summary>Help body resolver. If not registered, the control's <c>Hint</c> is used.</summary>
     class property OnResolve: THelpResolveProc read FOnResolve write FOnResolve;
-    /// <summary>도움말 표시기. 등록하지 않으면 기본 풍선으로 보여 줍니다.</summary>
+    /// <summary>Help viewer. If not registered, the basic balloon shows it.</summary>
     class property OnShow: THelpShowProc read FOnShow write FOnShow;
   end;
 

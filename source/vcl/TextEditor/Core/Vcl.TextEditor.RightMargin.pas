@@ -6,6 +6,7 @@ uses
   System.Classes, System.UITypes, Vcl.TextEditor.Types;
 
 type
+  /// <summary>Editor setting: the line that shows the right limit of a line of code.</summary>
   TTextEditorRightMargin = class(TPersistent)
   strict private
     FCursor: TCursor;
@@ -30,12 +31,12 @@ type
     property Options: TTextEditorRightMarginOptions read FOptions write FOptions default [rmoMouseMove, rmoShowMovingHint];
     property Position: Integer read FPosition write SetPosition default 80;
     /// <summary>
-    ///   우측 컬럼 가이드선을 보일지. <b>기본 False</b>.
+    ///   Whether to show the right column guide line. Default False.
     /// </summary>
     /// <remarks>
-    ///   주의: 예전 기본값은 True 였다 — 코드 폭을 재는 용도인데 대부분의 화면에서는
-    ///   <b>편집기 테두리가 하나 더 있는 것처럼</b> 보여 방해가 됐다(사용자 피드백).
-    ///   필요한 곳에서만 켠다. 켤 때의 색도 <c>TDefaultColors.RightMargin</c> 으로 옅게 잡았다.
+    ///   Warning: its purpose is gauging code width, but on most screens it looks like one more editor
+    ///   border and gets in the way. Turn it on only where needed. The color when on is also set faint as
+    ///   <c>TDefaultColors.RightMargin</c>.
     /// </remarks>
     property Visible: Boolean read FVisible write SetVisible default False;
   end;

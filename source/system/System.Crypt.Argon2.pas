@@ -1,12 +1,13 @@
 ﻿/// <summary>
-///   Argon2(RFC 9106, 버전 0x13). 그 안에서 쓰는 BLAKE2b(RFC 7693)는 System.Hash.* 의 것을 부른다.
+///   Argon2 (RFC 9106, version 0x13). The BLAKE2b (RFC 7693) used inside is the one of System.Hash.*.
 /// </summary>
 /// <remarks>
-///   <para>argon2d·argon2i·argon2id 를 모두 낸다. 비밀번호 해시에는 argon2id 를 쓰고, libsodium 이 만든
-///   argon2i 해시도 확인할 수 있게 i 를 남긴다.</para>
-///   <para>문자열 형식은 PHC(<c>$argon2id$v=19$m=…,t=…,p=…$솔트$해시</c>, 패딩 없는 Base64)라 libsodium 의
-///   <c>crypto_pwhash_str</c> 결과를 그대로 확인한다.</para>
-///   주의: 레인(p)이 여럿이어도 한 스레드로 차례로 채운다 — 결과는 같고, libsodium 기본값은 p=1 이다.
+///   <para>Produces all of argon2d, argon2i and argon2id. Use argon2id for password hashing; i is kept so that argon2i
+///   hashes made by libsodium can also be verified.</para>
+///   <para>The string format is PHC (<c>$argon2id$v=19$m=…,t=…,p=…$salt$hash</c>, unpadded Base64), so results of
+///   libsodium's <c>crypto_pwhash_str</c> are verified as is.</para>
+///   Warning: even with several lanes (p), one thread fills them in turn: the result is the same, and libsodium's default
+///   is p=1.
 /// </remarks>
 unit System.Crypt.Argon2;
 
@@ -22,22 +23,22 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>Argon2 종류. 값은 표준의 y 다.</summary>
+  /// <summary>Argon2 kind. The value is y of the standard.</summary>
   TArgon2Type = (atArgon2d = 0, atArgon2i = 1, atArgon2id = 2);
 
-/// <summary>BLAKE2b(키 없음). AOutLen 은 1~64.</summary>
+/// <summary>BLAKE2b (no key). AOutLen is 1 to 64.</summary>
 function Blake2b(const AData: TBytes; AOutLen: Integer): TBytes;
 
-/// <summary>Argon2 태그를 낸다. AMemKiB 는 KiB 단위 메모리(블록 수), 최소 8·p.</summary>
+/// <summary>Produces an Argon2 tag. AMemKiB is memory in KiB units (block count), at least 8·p.</summary>
 function Argon2(AType: TArgon2Type; AIterations, AMemKiB, AParallelism: Integer;
   const APassword, ASalt: TBytes; ATagLen: Integer; const ASecret: TBytes = nil; const AData: TBytes = nil): TBytes;
 
-/// <summary>PHC 문자열로 해시한다(솔트는 호출자가 준다).</summary>
+/// <summary>Hashes into a PHC string (the caller supplies the salt).</summary>
 function Argon2HashString(AType: TArgon2Type; AIterations, AMemKiB, AParallelism: Integer;
   const APassword, ASalt: TBytes; ATagLen: Integer = 32): string;
 
-/// <summary>PHC 문자열(<c>$argon2id$</c>·<c>$argon2i$</c>·<c>$argon2d$</c>)로 비밀번호를 확인한다.
-/// 형식이 어긋나거나 매개변수가 범위 밖이면 False.</summary>
+/// <summary>Verifies a password against a PHC string (<c>$argon2id$</c>, <c>$argon2i$</c>, <c>$argon2d$</c>).
+/// False if the format is wrong or a parameter is out of range.</summary>
 function Argon2VerifyString(const AHash: string; const APassword: TBytes): Boolean;
 
 implementation

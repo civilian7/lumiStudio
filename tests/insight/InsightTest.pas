@@ -345,6 +345,9 @@ begin
   Sql('  |Q.SQL.Text := ''SELECT a FROM b WHERE c = ''''d'''''';', '  Q.SQL.Text := ''SELECT /* sql-id: x */ a FROM b WHERE c = ''''d'''''';', True);
   Sql('A(''SELECT 1'', ''SELECT |2'');', 'A(''SELECT 1'', ''SELECT /* sql-id: x */ 2'');', True);
   Sql('  { it''s } Q := ''SELECT 1''|;', '  { it''s } Q := ''SELECT /* sql-id: x */ 1'';', True);
+  Sql('  Q := '''''''#10'    CREATE TABLE a|'#10'    '''''';', '  Q := '''''''#10'    CREATE /* sql-id: x */ TABLE a'#10'    '''''';', True);
+  Sql('  Q := '''''''#10'    -- goods'#10'    /* a */'#10'    SELECT 1|'#10'    '''''';', '  Q := '''''''#10'    -- goods'#10'    /* a */'#10'    SELECT /* sql-id: x */ 1'#10'    '''''';', True);
+  Sql('  Caption := ''Create a table|'';', 'no SQL', True);
   Sql('  IFoo = interface|', 'no SQL', True);
   Sql('  Caption := ''Update the list|'';', 'no SQL', True);
   Sql('  Caption := {text} ''SELECT a |color'';', 'no SQL', True);

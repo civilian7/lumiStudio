@@ -1,11 +1,14 @@
-﻿{ 노드-링크 그래프의 <b>자료와 배치</b> — 화면을 모른다. <see cref="TGraphView"/> 가 이것을 그린다.
+﻿{ Data and layout of a node-link graph - knows nothing of the screen. <see cref="TGraphView"/> draws it.
 
-  주의: <b>배치는 힘 기반(Fruchterman–Reingold)이고, 한 번에 끝내지 않는다.</b> 몇 걸음씩 나눠 돌려 점이
-  자리를 찾아가는 모습을 보인다 — 수백 개를 한 번에 풀면 화면이 그동안 멈춘다. 걸음의 크기(온도)는 걸을수록
-  줄고, 바닥에 닿으면 배치는 끝난 것이다. 점을 끌거나 점·선이 바뀌면 온도를 다시 올린다.
-  주의: 알고리즘은 <c>SCChart.Traces.Graph</c> 의 것을 옮겨 왔다(패키지를 끌어오지 않으려고). 그쪽은 단위 정사각형에
-  한 번 풀고 끝에 정규화하지만, 여기는 화면이 계속 따라오므로 <b>논리 좌표(96DPI 픽셀)</b>에서 바로 푼다.
-  주의: <b>무작위는 고정 씨앗</b>이다 — 같은 그래프를 다시 열면 같은 모양이어야 「아까 그 자리」를 찾는다. }
+  Warning: the layout is force directed (Fruchterman–Reingold) and is not finished at once. It runs a few steps at a
+  time to show the points finding their places - solving hundreds at once would freeze the screen. The step size
+  (temperature) shrinks with each step, and when it reaches the floor the layout is done. Dragging a point or changing
+  points or lines raises the temperature again.
+  Warning: the algorithm was moved from <c>SCChart.Traces.Graph</c> (to avoid pulling in the package). That one solves
+  once on a unit square and normalizes at the end, but here the screen keeps following, so it is solved directly in
+  logical coordinates (96 DPI pixels).
+  Warning: randomness uses a fixed seed - reopening the same graph must give the same shape so you can find "that place
+  from before". }
 unit Vcl.GraphLayout;
 
 interface
@@ -19,45 +22,46 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>그래프의 점 하나.</summary>
+  /// <summary>One point of the graph.</summary>
   TGraphNode = record
-    /// <summary>점을 가리키는 열쇠 — 대소문자를 가린다. 부르는 쪽이 정한다.</summary>
+    /// <summary>Key identifying the point - case sensitive. The caller decides it.</summary>
     Id: string;
-    /// <summary>점 옆에 보일 이름.</summary>
+    /// <summary>Name shown next to the point.</summary>
     Caption: string;
-    /// <summary>색 무리. 같은 값이면 같은 색이다(팔레트를 돌아가며 쓴다).</summary>
+    /// <summary>Color group. The same value gets the same color (the palette is used cyclically).</summary>
     Group: Integer;
-    /// <summary>흐리게 그릴지(예: 아직 없는 문서).</summary>
+    /// <summary>Whether to draw faintly (for example a document that does not exist yet).</summary>
     Dim: Boolean;
-    /// <summary>참이면 무리 색 대신 <see cref="Color"/> 로 칠한다.</summary>
-    /// <remarks>주의: <c>Default</c> 가 거짓이라 이 칸을 채우지 않는 모든 자리는 지금처럼 무리 색이다.</remarks>
+    /// <summary>If true, painted with <see cref="Color"/> instead of the group color.</summary>
+    /// <remarks>Warning: <c>Default</c> is false, so every place that does not fill this field uses the group color as
+    /// now.</remarks>
     UseColor: Boolean;
-    /// <summary>점의 색 — <see cref="UseColor"/> 가 참일 때만 쓴다.</summary>
+    /// <summary>Color of the point - used only when <see cref="UseColor"/> is true.</summary>
     Color: TColor;
   end;
 
-  /// <summary>배치 중인 점 — 자료와 자리.</summary>
+  /// <summary>A point being laid out - data and position.</summary>
   TGraphPlaced = record
     Node: TGraphNode;
     X: Single;
     Y: Single;
     DX: Single;
     DY: Single;
-    /// <summary>끌고 있어 힘이 움직이지 않는 점.</summary>
+    /// <summary>A point being dragged, which forces do not move.</summary>
     Pinned: Boolean;
-    /// <summary>아직 자리를 받지 못했다 — 선이 다 들어온 뒤 이웃 곁에 놓는다.</summary>
+    /// <summary>Not yet positioned - placed next to neighbors after all lines are in.</summary>
     Fresh: Boolean;
-    /// <summary>잇는 선 수(들고 나는 것 합).</summary>
+    /// <summary>Number of connected lines (incoming and outgoing together).</summary>
     Degree: Integer;
   end;
 
-  /// <summary>선 하나 — 점 번호 둘(방향 있음).</summary>
+  /// <summary>One line - two point indexes (directed).</summary>
   TGraphEdge = record
     A: Integer;
     B: Integer;
   end;
 
-  /// <summary>그래프 자료와 배치.</summary>
+  /// <summary>Graph data and layout.</summary>
   TGraphLayout = class
   private
     FBatch: Integer;
@@ -79,61 +83,67 @@ type
     constructor Create;
     destructor Destroy; override;
 
-    /// <summary>점·선을 한꺼번에 바꾸기 시작한다 — <see cref="EndBatch"/> 까지 선 배열을 다시 짓지 않는다.</summary>
-    /// <remarks>주의: <b>점마다 선을 지우고 다시 넣는 일을 묶지 않으면 제곱으로 느려진다</b>(점 800·선 3000 이면
-    ///   수 초 멈춘다). 묶음 안의 지우기는 표시만 하고, 끝에서 한 번 짓는다.
-    ///   <para>주의: 묶음 안에서는 <see cref="Count"/>·<see cref="Node"/> 의 번호가 아직 옛 것이다 — 끝난 뒤에 읽는다.</para></remarks>
+    /// <summary>Starts changing points and lines all at once - the line array is not rebuilt until
+/// <see cref="EndBatch"/>.</summary>
+    /// <remarks>Warning: if deleting and reinserting lines per point is not batched, it slows quadratically (with 800
+    ///   points and 3000 lines it freezes for seconds). Deletes inside a batch only mark, and the rebuild happens once
+    ///   at the end.
+    ///   <para>Warning: inside a batch the indexes of <see cref="Count"/> and <see cref="Node"/> are still the old
+    ///   ones - read them after it ends.</para></remarks>
     procedure BeginBatch;
-    /// <summary>묶음을 끝낸다 — 지운 점을 걷어 내고 선을 한 번에 다시 짓는다.</summary>
+    /// <summary>Ends the batch - removes deleted points and rebuilds the lines at once.</summary>
     procedure EndBatch;
-    /// <summary>선만 모두 지운다 — 점과 자리는 그대로(선을 통째로 다시 넣을 때).</summary>
+    /// <summary>Deletes only all lines - points and positions remain (when putting all lines in again).</summary>
     procedure ClearEdges;
 
-    /// <summary>점을 더한다. 같은 <c>Id</c> 가 있으면 이름·무리·흐림만 바꾸고 자리는 그대로 둔다.</summary>
+    /// <summary>Adds a point. If the same <c>Id</c> exists, only name, group and faintness change and the position
+/// stays.</summary>
     procedure AddNode(const ANode: TGraphNode);
-    /// <summary>선을 더한다. 모르는 점·자기 자신·이미 있는 같은 방향의 선은 무시한다.</summary>
+    /// <summary>Adds a line. Unknown points, self loops and an existing line in the same direction are ignored.</summary>
     procedure AddEdge(const AFrom, ATo: string);
-    /// <summary>모두 지운다.</summary>
+    /// <summary>Deletes everything.</summary>
     procedure Clear;
-    /// <summary>그 점에서 <b>나가는</b> 선을 모두 지운다 — 한 점의 선만 다시 넣을 때.</summary>
+    /// <summary>Deletes all lines going out of that point - to put just one point's lines in again.</summary>
     procedure RemoveEdgesFrom(const AId: string);
-    /// <summary>점과 그 점에 닿은 선을 지운다.</summary>
+    /// <summary>Deletes a point and the lines touching it.</summary>
     procedure RemoveNode(const AId: string);
 
-    /// <summary>자리를 아직 받지 못한 점을 놓는다 — 이미 놓인 이웃이 있으면 그 무게중심 곁, 없으면 가운데 둘레.</summary>
-    /// <remarks>주의: 점과 선을 <b>다 넣은 뒤</b> 부른다. 점을 넣는 순간에는 이웃을 아직 모른다.</remarks>
+    /// <summary>Places points without a position yet - next to the centroid of already placed neighbors, if any, else
+/// around the middle.</summary>
+    /// <remarks>Warning: call it after putting in all points and lines. At the moment a point is added its neighbors
+    /// are not yet known.</remarks>
     procedure PlaceFresh;
-    /// <summary>배치를 다시 데운다 — 다음 걸음들이 그만큼 크게 움직인다.</summary>
-    /// <param name="ATemperature">한 걸음의 최대 이동(논리 px). 지금보다 낮으면 그대로 둔다.</param>
+    /// <summary>Reheats the layout - the following steps move that much more.</summary>
+    /// <param name="ATemperature">Maximum movement per step (logical px). Left as is if lower than now.</param>
     procedure Heat(ATemperature: Single);
-    /// <summary>배치를 걷는다.</summary>
-    /// <param name="AIterations">걸음 수.</param>
-    /// <returns>마지막 걸음에서 점들이 움직인 거리의 합(논리 px).</returns>
+    /// <summary>Advances the layout.</summary>
+    /// <param name="AIterations">Number of steps.</param>
+    /// <returns>Sum of the distances points moved in the last step (logical px).</returns>
     function  Step(AIterations: Integer): Single;
-    /// <summary>배치가 끝났는가(온도가 바닥).</summary>
+    /// <summary>Whether the layout is finished (temperature at the floor).</summary>
     function  Settled: Boolean;
 
-    /// <summary>그 열쇠의 점 번호. 없으면 -1.</summary>
+    /// <summary>Index of the point with that key. -1 if none.</summary>
     function  IndexOf(const AId: string): Integer;
-    /// <summary>점의 자리를 옮긴다(끌기).</summary>
+    /// <summary>Moves a point's position (dragging).</summary>
     procedure MoveTo(AIndex: Integer; AX, AY: Single);
-    /// <summary>점을 고정하거나 푼다.</summary>
+    /// <summary>Pins or unpins a point.</summary>
     procedure SetPinned(AIndex: Integer; AValue: Boolean);
-    /// <summary>모든 점을 감싸는 사각형(논리 좌표). 점이 없으면 빈 사각형.</summary>
+    /// <summary>Rectangle surrounding all points (logical coordinates). Empty rectangle if there are no points.</summary>
     function  Bounds: TRectF;
-    /// <summary>점 번호로 읽는다.</summary>
+    /// <summary>Reads by point index.</summary>
     function  Node(AIndex: Integer): TGraphPlaced;
-    /// <summary>선 번호로 읽는다.</summary>
+    /// <summary>Reads by line index.</summary>
     function  Edge(AIndex: Integer): TGraphEdge;
 
-    /// <summary>점 수.</summary>
+    /// <summary>Number of points.</summary>
     property Count: Integer read GetCount;
-    /// <summary>선 수.</summary>
+    /// <summary>Number of lines.</summary>
     property EdgeCount: Integer read GetEdgeCount;
   end;
 
 const
-  /// <summary>선 하나의 바람직한 길이(논리 px) — 힘의 잣대.</summary>
+  /// <summary>Desired length of one line (logical px) - the yardstick of the forces.</summary>
   GRAPH_IDEAL = 70.0;
 
 implementation

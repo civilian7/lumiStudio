@@ -1,10 +1,11 @@
 ﻿/// <summary>
-///   숫자 입력 칸 <see cref="TNumberEdit"/>: 정수, 실수, 통화, 자릿수가 많은 십진수.
+///   Number entry box <see cref="TNumberEdit"/>: integers, reals, currency, long-digit decimals.
 /// </summary>
 /// <remarks>
-///   치는 동안 천 단위 구분 기호가 들어가고, 값은 십진수(<c>TDecimal</c>)로 오감에 오차가 없습니다. 빈 칸과 0 을 가르고,
-///   계산기, 증감, 범위, 앞뒤 글, 붙여넣기를 갖추고 있습니다.
-///   <para>기능은 모두 <see cref="TCustomNumberEdit"/> 에 있고 <see cref="TNumberEdit"/> 는 속성을 내보이기만 합니다.</para>
+///   Thousands separators are inserted while typing, and values go in and out as decimals (<c>TDecimal</c>) without
+///   error. It distinguishes empty from 0 and has a calculator, spin buttons, range, prefix/suffix text and paste.
+///   <para>All functionality is in <see cref="TCustomNumberEdit"/>; <see cref="TNumberEdit"/> only exposes the
+///   properties.</para>
 /// </remarks>
 unit Vcl.NumberEdit;
 
@@ -22,7 +23,7 @@ uses
   Vcl.WinControls,
   Vcl.WinForms,
   Vcl.ButtonEdit,
-  Vcl.Direct2D,       // Vcl.CalcEngine 앞 — TClipKind 의 ck* 가 TCalcKey 의 ck* 를 가린다
+  Vcl.Direct2D,       // Before Vcl.CalcEngine: the ck* of TClipKind hides the ck* of TCalcKey
   Vcl.CalcEngine,
   Vcl.Calculator,
   Vcl.Edit,
@@ -34,27 +35,27 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>칸이 담는 수의 종류.</summary>
+  /// <summary>Kind of number the box holds.</summary>
   TNumberKind = (
-    /// <summary>정수. <c>Int64</c> 의 범위 전부(19자리).</summary>
+    /// <summary>Integer. The full range of <c>Int64</c> (19 digits).</summary>
     nkInteger,
-    /// <summary>실수. <c>Double</c> 이 정확히 담는 유효 숫자 15자리까지 칠 수 있습니다.</summary>
+    /// <summary>Real. Can type up to the 15 significant digits <c>Double</c> holds exactly.</summary>
     nkFloat,
-    /// <summary>통화. 소수 넷째 자리까지, <c>Currency</c> 의 범위 전부.</summary>
+    /// <summary>Currency. Up to four decimals, the full range of <c>Currency</c>.</summary>
     nkCurrency,
-    /// <summary>자릿수가 많은 십진수. 정수와 소수를 합쳐 64자리까지(<c>TBcd</c> 와 같습니다).</summary>
+    /// <summary>Long-digit decimal. Up to 64 digits, integer and fraction combined (same as <c>TBcd</c>).</summary>
     nkDecimal
   );
 
-  /// <summary>칸을 떠날 때 값이 범위를 벗어났으면 할 일.</summary>
+  /// <summary>What to do when leaving the box with a value out of range.</summary>
   TNumberRangeAction = (
-    /// <summary>값을 그대로 두고 오류로 보입니다(<c>ErrorText</c>).</summary>
+    /// <summary>Leaves the value and shows it as an error (<c>ErrorText</c>).</summary>
     raShowError,
-    /// <summary>가까운 끝값으로 바꿉니다. 코드가 넣는 값도 맞춥니다.</summary>
+    /// <summary>Changes it to the nearer bound. Values set by code are fitted too.</summary>
     raClamp
   );
 
-  /// <summary>포커스가 없을 때 음수를 보이는 꼴.</summary>
+  /// <summary>How negatives are shown without focus.</summary>
   TNegativeStyle = (
     /// <summary><c>-1,234</c></summary>
     nsMinus,
@@ -62,54 +63,55 @@ type
     nsParentheses
   );
 
-  /// <summary>포커스가 없을 때 0 을 보이는 꼴.</summary>
+  /// <summary>How 0 is shown without focus.</summary>
   TZeroDisplay = (
     /// <summary>0</summary>
     zdZero,
-    /// <summary>아무것도 보이지 않습니다. 값은 0 이고 빈 칸이 아닙니다.</summary>
+    /// <summary>Shows nothing. The value is 0 and the box is not empty.</summary>
     zdBlank,
     /// <summary><c>-</c></summary>
     zdDash
   );
 
-  /// <summary>글자 하나로 큰 단위를 곱하는 키.</summary>
+  /// <summary>Keys that multiply by a large unit with one character.</summary>
   TNumberUnitKeys = (
-    /// <summary>없음.</summary>
+    /// <summary>None.</summary>
     ukNone,
-    /// <summary><c>k</c> 는 천, <c>m</c> 은 백만.</summary>
+    /// <summary><c>k</c> is thousand, <c>m</c> is million.</summary>
     ukThousands,
-    /// <summary>천·만·억의 첫 자음 키(<c>c</c>, <c>a</c>, <c>d</c>). 한글 상태에서 치는 그 글자도 받습니다.</summary>
+    /// <summary>First consonant keys of thousand, ten thousand and hundred million (<c>c</c>, <c>a</c>, <c>d</c>). The
+/// characters typed in Korean input mode are accepted too.</summary>
     ukKorean
   );
 
-  /// <summary>복사한 글의 꼴.</summary>
+  /// <summary>Form of copied text.</summary>
   TNumberCopyFormat = (
-    /// <summary>천 단위 구분 기호를 뺍니다: <c>1234.5</c>. 다른 프로그램이 수로 읽습니다.</summary>
+    /// <summary>Without thousands separators: <c>1234.5</c>. Other programs read it as a number.</summary>
     ncPlain,
-    /// <summary>칸에 보이는 대로: <c>1,234.5</c>.</summary>
+    /// <summary>As shown in the box: <c>1,234.5</c>.</summary>
     ncAsShown
   );
 
   /// <summary>
-  ///   숫자 입력 칸의 바탕. 기능은 모두 여기에 있고 속성은 <c>protected</c> 입니다.
+  ///   Base of number entry boxes. All functionality is here and the properties are <c>protected</c>.
   /// </summary>
   TCustomNumberEdit = class(TCustomEdit, IDropdownHost)
   private
     type
       TPart = (ptNone, ptUp, ptDown, ptCalculator);
-      { nfDecimals: 소수가 많다, nfSize: 숫자가 많다, nfGroup: 천 단위 자리가 맞지 않다, nfForm: 수의 꼴이 아니다 }
+      { nfDecimals: too many decimals, nfSize: too many digits, nfGroup: thousands positions do not match, nfForm: not in number form }
       TFault = (nfNone, nfDecimals, nfSize, nfGroup, nfForm);
   private
     FAllowCalculator: Boolean;
     FAllowEmpty: Boolean;
     FAllowExpression: Boolean;
-    { 마지막 알림 때 칸에 식이 들어 있었다 }
+    { At the last notification the box held an expression }
     FExpressionShown: Boolean;
     FAllowNegative: Boolean;
     FCalculator: TCalculator;
     FCopyFormat: TNumberCopyFormat;
     FDecimalPlaces: Integer;
-    { 코드가 넣은 값과, 그것을 보이는 글. 글이 그대로인 동안 값은 이것이다 — 보이는 자릿수보다 소수가 많을 수 있다. }
+    { The value set by code, and the text showing it. While the text is unchanged, this is the value: it can have more decimals than the shown digits. }
     FExact: TDecimal;
     FExactText: string;
     FGroupChar: Char;
@@ -118,8 +120,8 @@ type
     FPressedPart: TPart;
     FIncrement: Double;
     FPageIncrement: Double;
-    FKeypadPoint: Boolean;      { 방금 눌린 키가 숫자 키패드의 소수점 }
-    FLoadedValue: string;       { 폼을 읽는 동안의 ValueText }
+    FKeypadPoint: Boolean;      { The key just pressed is the decimal point of the numeric keypad }
+    FLoadedValue: string;       { ValueText while reading the form }
     FLoadedValueSet: Boolean;
     FMax: TDecimal;
     FMaxText: string;
@@ -128,7 +130,7 @@ type
     FNegativeStyle: TNegativeStyle;
     FNumberKind: TNumberKind;
     FPadDecimals: Boolean;
-    FPlacing: Boolean;          { PutText 가 글을 넣는 중 — 다시 읽지 않는다 }
+    FPlacing: Boolean;          { PutText is putting text in: do not read it back }
     FPrefix: string;
     FRangeAction: TNumberRangeAction;
     FReadingLabel: TCustomLabel;
@@ -137,19 +139,19 @@ type
     FRepeatStep: Double;
     FRounding: TDecimalRounding;
     FShowCalculator: Boolean;
-    { 이번에 연 계산기에서 무엇이든 눌렀는가 — 아니면 떠날 때 넣을 것이 없다(빈 칸이 0 이 되지 않는다) }
+    { Whether anything was pressed in the calculator opened this time: if not, there is nothing to put on leaving (an empty box does not become 0) }
     FCalculatorUsed: Boolean;
     FShowSpinButtons: Boolean;
-    { 고치기 전의 수 }
+    { Number before editing }
     FBeforeNumber: TDecimal;
-    FStandingText: string;      { 마지막으로 받아들인 글 }
-    { 칸의 글이 받을 수 없는 수일 때 그 까닭. 친 글은 그대로 두고, 값은 고칠 때까지 앞의 것이다 }
+    FStandingText: string;      { Last accepted text }
+    { Why the box's text is a number that cannot be accepted. The typed text is kept and the value is the previous one until corrected }
     FFault: TFault;
-    { 천 단위 구분 기호를 사람이 쳤다 — 자리가 맞는지 본다. 1,5 는 15 가 아니다 }
+    { A thousands separator was typed by a person: check that positions match. 1,5 is not 15 }
     FOwnGroups: Boolean;
     FOwnCaret: Integer;
-    FTyping: Boolean;           { ApplyTyped 가 DoChange 를 부른다 }
-    { 숫자 뒤에 쳤지만 넣지 않은 기호와 그때의 글. 바로 숫자가 이어지면 함께 넣는다 — 12*3 이 123 이 되지 않게 }
+    FTyping: Boolean;           { ApplyTyped calls DoChange }
+    { A symbol typed after a number but not inserted, and the text at that time. If a digit follows right away they are inserted together, so that 12*3 does not become 123 }
     FHeld: Char;
     FHeldCaret: Integer;
     FHeldText: string;
@@ -163,11 +165,11 @@ type
     FUseNegativeColor: Boolean;
     FZeroDisplay: TZeroDisplay;
 
-    { 글 ↔ 값 }
+    { Text ↔ value }
     function  Arrange(const AText: string; var ACaret: Integer): string;
     function  CanType(const AValue: TDecimal): Boolean;
     function  FitsKind(const AValue: TDecimal): Boolean;
-    { 칸의 자릿수로 반올림해 적은 글 }
+    { Text written rounded to the box's digits }
     function  FormatValue(const AValue: TDecimal): string;
     function  Shortened(const AValue: TDecimal): TDecimal;
     function  IsDigitChar(AChar: Char): Boolean; inline;
@@ -175,7 +177,7 @@ type
     function  ReadShown(const AText: string; out AValue: TDecimal): Boolean;
     procedure SyncSeparators;
 
-    { 식: = 로 시작하는 글. 값은 다 셈할 때까지 치기 전의 것이다 }
+    { Expression: text starting with =. Until calculated, the value is the one before typing }
     function  InExpression: Boolean;
     function  ValueShown: string;
     function  ReadExpression(out AValue: TDecimal; out AError: string; out APosition: Integer): Boolean;
@@ -183,21 +185,21 @@ type
     procedure DropExpression;
     function  EnterFinishesExpression: Boolean;
 
-    { 사람의 입력 }
+    { User input }
     procedure ApplyTyped(AChar: Char);
-    { 이 글을 수로 받지 못할 까닭 }
+    { Why this text is not accepted as a number }
     function  FaultOf(const AText: string; AOwnGroups: Boolean; out AError: string): TFault;
-    { 칸의 글이 아직 값이 아니다: 식이거나 받을 수 없는 수 }
+    { The box text is not a value yet: an expression or a number that cannot be accepted }
     function  Unfinished: Boolean;
     procedure DropTyped;
-    { 받지 않은 기호를 적어 둔다 }
+    { Records a symbol that was not accepted }
     procedure Hold(AChar: Char; const AText: string; ACaret: Integer);
-    { 사람이 준 수를 그대로 넣는다: 칸에 담기지 않으면 반올림하지 않고 틀린 채로 보인다. False: 넣지 않았다 }
+    { Puts the number given by a person as is: if it does not fit the box, it is not rounded but shown as wrong. False: not put }
     function  TakeNumber(const AValue: TDecimal): Boolean;
     procedure CloseCalculator;
     procedure CalculatorChanged(ASender: TObject);
     procedure Reformat;
-    { 값은 그대로 두고 글의 꼴만 바꾼다 — 알리지 않고 실행 취소에도 남기지 않는다 }
+    { Changes only the form of the text, keeping the value: no notification and no undo entry }
     procedure Relabel(const AText: string);
     procedure PlaceValue(const AValue: TDecimal);
     function  Clamped(const AValue: TDecimal): TDecimal;
@@ -206,7 +208,7 @@ type
     procedure TypeSeparator(AChar: Char);
     function  TypeUnit(AChar: Char): Boolean;
 
-    { 단추 }
+    { Buttons }
     function  CalculatorButtonWidth: Integer;
     procedure DoRepeat(ASender: TObject);
     procedure PaintPartBackground(AD2D: TD2DCanvas; APart: TPart; const ARect: TRect; ACorners: TCornerFlags);
@@ -215,7 +217,7 @@ type
     procedure SetHotPart(AValue: TPart);
     function  SpinButtonsWidth: Integer;
 
-    { 앞뒤 글 }
+    { Prefix and suffix text }
     function  AffixWidth(const AText: string): Integer;
     procedure CurrencyAffixes(out APrefix, ASuffix: string);
     function  ShownPrefix: string;
@@ -266,32 +268,32 @@ type
     procedure CMWantSpecialKey(var AMsg: TWMKey); message CM_WANTSPECIALKEY;
     function EnterIsForOpenList: Boolean; override;
   protected
-    { 실제로 쓰는 종류·자릿수·범위. DB 판은 직접 준 것이 없으면 필드의 것을 준다. }
+    { The kind, digits and range actually used. The DB version gives the field's when not set directly. }
     function  EffectiveKind: TNumberKind; virtual;
-    /// <summary>정해 준 소수 자릿수. 없으면 -1.</summary>
+    /// <summary>Decimal places set. -1 if none.</summary>
     function  DefinedPlaces: Integer; virtual;
-    /// <summary>받는 소수 자릿수. <see cref="DecimalPlaces"/> 가 -1 이면 종류가 담는 만큼.</summary>
+    /// <summary>Accepted decimal places. If <see cref="DecimalPlaces"/> is -1, as many as the kind holds.</summary>
     function  EffectivePlaces: Integer;
     function  LowerBound(out AValue: TDecimal): Boolean; virtual;
     function  UpperBound(out AValue: TDecimal): Boolean; virtual;
-    { 종류·자릿수가 바뀌었다 — 든 값을 새 규칙으로 다시 보인다. }
+    { Kind or digits changed: show the held value again by the new rules. }
     procedure RulesChanged;
     function  IsValueTextStored: Boolean; virtual;
 
-    { 코드가 값을 넣는 길: 글을 세우고 TextAssigned 와 같은 규칙으로 알린다 }
+    { The path by which code sets the value: sets the text and notifies by the same rules as TextAssigned }
     procedure PutText(const AText: string);
-    { 데이터에서 온 값을 보인다: 자릿수에 맞춰 보이되 범위로 바꾸지 않는다 }
+    { Shows a value from data: fitted to the digits but not changed to the range }
     procedure LoadValue(const AValue: TDecimal);
-    { 사람이 값을 바꾼 길: 실행 취소에 남기고 DoChange 를 거친다 }
+    { The path by which a person changed the value: recorded in undo and goes through DoChange }
     function  ChangeByUser(const AValue: TDecimal): Boolean;
-    { 입력을 마무리한다: 꼴을 다듬고 범위를 본다. 칸을 떠날 때 부르고, 여러 번 불러도 같다 }
+    { Finishes input: tidies the form and checks the range. Called when leaving the box, and calling it several times is the same }
     procedure FinishInput;
-    { 친 것을 값으로 한다: 식은 셈하고, 받을 수 없는 수는 False. 그때는 값과 글을 그대로 두고 까닭을 ErrorText 에
-      적는다. ATell: 틀린 자리에 캐럿을 두고 말풍선으로도 알린다 }
+    { Makes what was typed the value: an expression is calculated, and an unacceptable number gives False. Then the value
+      and text are kept and the reason is written to ErrorText. ATell: put the caret at the wrong place and also tell by balloon }
     function  FinishTyped(ATell: Boolean): Boolean;
-    { 사람이 넣는 값을 칸의 자릿수로 반올림한다. 담을 수 없으면 False }
+    { Rounds the value a person enters to the box's digits. False if it cannot be held }
     function  Accept(var AValue: TDecimal): Boolean;
-    { 사람이 보는 글(붙여넣기, 보조기술, WM_SETTEXT)을 읽는다 }
+    { Reads text a person sees (paste, assistive technology, WM_SETTEXT) }
     function  ReadText(const AText: string; out AValue: TDecimal): Boolean;
     function  RangeError: string;
 
@@ -327,115 +329,129 @@ type
     procedure CloseDropdown;
     {$ENDREGION}
 
-    /// <summary>계산기를 쓸지. 끄면 F4, Alt+아래, 단추 모두 없습니다. 단추만 숨기려면 <see cref="ShowCalculator"/> 를
-    ///   끕니다.</summary>
+    /// <summary>Whether to use the calculator. Off removes F4, Alt+Down and the button. To hide only the button, turn
+    ///   off <see cref="ShowCalculator"/>.</summary>
     property AllowCalculator: Boolean read FAllowCalculator write SetAllowCalculator default True;
-    /// <summary>빈 칸을 둘 수 있는지. 끄면 비워도 떠날 때 0 이 됩니다.</summary>
+    /// <summary>Whether the box can be empty. When off, even if cleared it becomes 0 on leaving.</summary>
     property AllowEmpty: Boolean read FAllowEmpty write SetAllowEmpty default True;
-    /// <summary>칸에 식을 칠 수 있는지. 빈 칸이나 전체를 고른 칸에서 <c>=</c> 를 치면 식이 되고(<c>=1200*3+500</c>),
-    ///   Enter 나 Tab 을 누르거나 칸을 떠날 때 값이 됩니다.</summary>
-    /// <remarks>셈은 <c>TMathExpression</c> 이 십진으로 합니다. 다 셈할 때까지 <see cref="Value"/> 는 치기 전의 값이고
-    ///   <c>OnChange</c> 는 나지 않습니다. 틀린 식이면 값이 바뀌지 않고 까닭이 <c>ErrorText</c> 에 적힙니다. Esc 는 식을
-    ///   버립니다.</remarks>
+    /// <summary>Whether an expression can be typed in the box. Typing <c>=</c> in an empty or fully selected box makes it
+    ///   an expression (<c>=1200*3+500</c>), and it becomes a value on Enter, Tab or leaving the box.</summary>
+    /// <remarks><c>TMathExpression</c> calculates in decimal. Until calculated, <see cref="Value"/> is the value before
+    ///   typing and <c>OnChange</c> does not fire. For a wrong expression the value does not change and the reason is
+    ///   written to <c>ErrorText</c>. Esc discards the expression.</remarks>
     property AllowExpression: Boolean read FAllowExpression write SetAllowExpression default True;
-    /// <summary>사람이 음수를 넣을 수 있는지. 켜져 있으면 <c>-</c> 를 칠 때마다 부호가 뒤집힙니다. 꺼져 있으면 음수를 붙여
-    ///   넣어도 받지 않습니다. 코드가 넣은 음수는 언제나 담깁니다.</summary>
+    /// <summary>Whether a person can enter negatives. When on, each <c>-</c> typed flips the sign. When off, a pasted
+    ///   negative is not accepted either. Negatives set by code are always held.</summary>
     property AllowNegative: Boolean read FAllowNegative write FAllowNegative default True;
-    /// <summary>복사한 글의 꼴. 기본은 천 단위 구분 기호를 뺀 글.</summary>
+    /// <summary>Form of copied text. The default is text without thousands separators.</summary>
     property CopyFormat: TNumberCopyFormat read FCopyFormat write FCopyFormat default ncPlain;
     /// <summary>
-    ///   소수 자릿수. -1(기본)이면 정하지 않습니다: 정수는 0, 통화는 4, 나머지는 종류가 담는 만큼 칠 수 있습니다.
+    ///   Number of decimal places. -1 (default) means not set: integers can type 0, currency 4, others as many as the
+    ///   kind holds.
     /// </summary>
-    /// <remarks>사람이 이보다 긴 소수를 치거나 붙여 넣으면 그대로 두고 오류로 보이며, 고칠 때까지 값은 앞의 것입니다. 셈한 값은
-    ///   <see cref="Rounding"/> 대로 반올림합니다. 코드나 데이터가 넣은 값은 줄여 보이기만 하고 그대로 담습니다(<see cref="HasHiddenDecimals"/>).</remarks>
+    /// <remarks>If a person types or pastes a longer fraction, it is kept and shown as an error, and the value is the
+    ///   previous one until corrected. A calculated value is rounded per <see cref="Rounding"/>. A value set by code or
+    ///   data is only shown shortened and held as is (<see cref="HasHiddenDecimals"/>).</remarks>
     property DecimalPlaces: Integer read FDecimalPlaces write SetDecimalPlaces default -1;
-    /// <summary>증감 단추와 Ctrl+위·아래가 바꾸는 크기. 0 이면 바꾸지 않습니다. 빈 칸은 0 에서 시작합니다.</summary>
-    /// <remarks>Ctrl 없는 위·아래 화살표는 증감 단추(<see cref="ShowSpinButtons"/>)가 보이는 칸에서만 값을 바꿉니다. 다음 칸으로
-    ///   가려고 누른 화살표가 금액을 바꾸지 않도록, 단추가 없는 칸은 그 키를 쓰지 않고 폼에 넘깁니다.</remarks>
+    /// <summary>Amount the spin buttons and Ctrl+Up/Down change. 0 means no change. An empty box starts from 0.</summary>
+    /// <remarks>Up/Down arrows without Ctrl change the value only in boxes where spin buttons
+    ///   (<see cref="ShowSpinButtons"/>) show. So that arrows pressed to go to the next box do not change an amount,
+    ///   boxes without buttons do not use those keys and pass them to the form.</remarks>
     property Increment: Double read FIncrement write FIncrement stored IsIncrementStored;
-    /// <summary>PageUp·PageDown 이 바꾸는 크기. 화살표처럼 증감 단추가 보이는 칸에서만 듣습니다.</summary>
+    /// <summary>Amount PageUp/PageDown change. Like the arrows, works only in boxes where spin buttons show.</summary>
     property PageIncrement: Double read FPageIncrement write FPageIncrement stored IsPageIncrementStored;
-    /// <summary>가장 큰 값. 비우면 한도가 없습니다. 소수점은 로캘과 상관없이 <c>.</c> 입니다.</summary>
+    /// <summary>Largest value. Empty means no limit. The decimal point is <c>.</c> regardless of locale.</summary>
     property MaxValue: string read FMaxText write SetMaxValue;
-    /// <summary>가장 작은 값. 비우면 한도가 없습니다. 소수점은 로캘과 상관없이 <c>.</c> 입니다.</summary>
+    /// <summary>Smallest value. Empty means no limit. The decimal point is <c>.</c> regardless of locale.</summary>
     property MinValue: string read FMinText write SetMinValue;
-    /// <summary>포커스가 없을 때 음수를 보이는 꼴.</summary>
+    /// <summary>How negatives are shown without focus.</summary>
     property NegativeStyle: TNegativeStyle read FNegativeStyle write SetNegativeStyle default nsMinus;
-    /// <summary>담는 수의 종류.</summary>
+    /// <summary>Kind of number held.</summary>
     property NumberKind: TNumberKind read FNumberKind write SetNumberKind default nkInteger;
-    /// <summary>모자란 소수 자리를 0 으로 채울지. <see cref="DecimalPlaces"/> 를 정한 칸과, 통화 칸의 로캘 자릿수에 듣습니다.</summary>
+    /// <summary>Whether to pad missing decimal places with 0. Applies to boxes with <see cref="DecimalPlaces"/> set and to
+/// the locale digits of currency boxes.</summary>
     property PadDecimals: Boolean read FPadDecimals write SetPadDecimals default True;
-    /// <summary>수 앞에 보이는 글(<c>₩</c>, <c>$</c>). 값과 복사한 글에는 들지 않습니다.</summary>
+    /// <summary>Text shown before the number (<c>₩</c>, <c>$</c>). Not part of the value or copied text.</summary>
     property Prefix: string read FPrefix write SetPrefix;
-    /// <summary>칸을 떠날 때 값이 범위를 벗어났으면 할 일. 기본은 오류로 보이기.</summary>
+    /// <summary>What to do when leaving the box with a value out of range. Default is to show as an error.</summary>
     property RangeAction: TNumberRangeAction read FRangeAction write FRangeAction default raShowError;
-    /// <summary>금액을 한글로 읽은 글(<see cref="Reading"/>)을 힌트로 보일지.</summary>
+    /// <summary>Whether to show the amount read in Korean (<see cref="Reading"/>) as a hint.</summary>
     property ReadingHint: Boolean read FReadingHint write SetReadingHint default False;
-    /// <summary>금액을 한글로 읽은 글을 적어 둘 라벨.</summary>
+    /// <summary>Label to write the amount read in Korean to.</summary>
     property ReadingLabel: TCustomLabel read FReadingLabel write SetReadingLabel;
-    /// <summary>식과 계산기가 셈한 값이 자릿수를 넘을 때의 반올림 방식. 기본은 사사오입. 친 수는 반올림하지 않습니다.</summary>
+    /// <summary>Rounding method when a value calculated by expression or calculator exceeds the digits. Default is half
+/// up. Typed numbers are not rounded.</summary>
     property Rounding: TDecimalRounding read FRounding write FRounding default drHalfUp;
-    /// <summary>계산기를 여는 단추를 보일지. 꺼도 F4 와 Alt+아래로는 열립니다. 계산기를 아예 없애려면
-    ///   <see cref="AllowCalculator"/> 를 끕니다.</summary>
+    /// <summary>Whether to show the button that opens the calculator. Even when off, F4 and Alt+Down open it. To remove
+    ///   the calculator entirely, turn off <see cref="AllowCalculator"/>.</summary>
     property ShowCalculator: Boolean read FShowCalculator write SetShowCalculator default True;
-    /// <summary>위·아래 증감 단추. 켜면 위·아래 화살표와 PageUp·PageDown 도 값을 바꿉니다.</summary>
+    /// <summary>Up/down spin buttons. When on, Up/Down arrows and PageUp/PageDown change the value too.</summary>
     property ShowSpinButtons: Boolean read FShowSpinButtons write SetShowSpinButtons default False;
     /// <summary>
-    ///   수 뒤에 보이는 글(<c>원</c>, <c>%</c>, <c>kg</c>). 값과 복사한 글에는 들지 않습니다.
+    ///   Text shown after the number (<c>"원"</c>,<c>%</c>, <c>kg</c>). Not part of the value or copied text.
     /// </summary>
-    /// <remarks><c>%</c> 도 보이기만 합니다: 10 을 친 칸은 10% 로 보이고 값은 10 입니다(0.1 이 아닙니다).</remarks>
+    /// <remarks><c>%</c> is also display only: a box with 10 typed shows 10% and the value is 10 (not 0.1).</remarks>
     property Suffix: string read FSuffix write SetSuffix;
-    /// <summary>천 단위 구분 기호를 넣을지. 기호는 로캘의 것입니다.</summary>
+    /// <summary>Whether to insert thousands separators. The separator is the locale's.</summary>
     property ThousandSeparator: Boolean read FThousandSeparator write SetThousandSeparator default True;
-    /// <summary>글자 하나로 큰 단위를 곱하는 키. 1.5 를 치고 만 키를 누르면 15,000 입니다.</summary>
+    /// <summary>Keys that multiply by a large unit with one character. Typing 1.5 and pressing the ten-thousand key gives
+/// 15,000.</summary>
     property UnitKeys: TNumberUnitKeys read FUnitKeys write FUnitKeys default ukNone;
-    /// <summary>로캘의 통화 기호를 로캘이 정한 자리에 보일지. <see cref="Prefix"/> 나 <see cref="Suffix"/> 를 주면 그것이
-    ///   우선합니다.</summary>
+    /// <summary>Whether to show the locale's currency symbol in the place the locale sets. If <see cref="Prefix"/> or
+    ///   <see cref="Suffix"/> is given, it takes precedence.</summary>
     property UseCurrencySymbol: Boolean read FUseCurrencySymbol write SetUseCurrencySymbol default False;
-    /// <summary>포커스가 있을 때 마우스 휠로 값을 바꿀지. 스크롤하다 값이 바뀌지 않도록 기본은 끔.</summary>
+    /// <summary>Whether the mouse wheel changes the value when focused. Off by default so scrolling does not change
+/// values.</summary>
     property UseMouseWheel: Boolean read FUseMouseWheel write FUseMouseWheel default False;
-    /// <summary>음수를 테마의 오류 색으로 보일지. 스타일시트의 <c>negative</c> 부분에 색이 있으면 그 색이고, 그때는 이 속성이
-    ///   꺼져 있어도 듣습니다.</summary>
+    /// <summary>Whether to show negatives in the theme's error color. If the stylesheet's <c>negative</c> part has a color,
+    ///   that color, and then it applies even if this property is off.</summary>
     property UseNegativeColor: Boolean read FUseNegativeColor write SetUseNegativeColor default False;
-    /// <summary>포커스가 없을 때 0 을 보이는 꼴.</summary>
+    /// <summary>How 0 is shown without focus.</summary>
     property ZeroDisplay: TZeroDisplay read FZeroDisplay write SetZeroDisplay default zdZero;
-    /// <summary>폼 파일에 담기는 값. 로캘과 상관없는 글(<c>-1234.5</c>)이고, 비우면 빈 칸입니다.</summary>
+    /// <summary>Value stored in the form file. Locale-independent text (<c>-1234.5</c>); empty means an empty box.</summary>
     property ValueText: string read GetValueText write SetValueText stored IsValueTextStored;
   public
-    /// <summary><see cref="Vcl.Base.Controls.TControl.KeyHints"/> 참조.</summary>
+    /// <summary>See <see cref="Vcl.Base.Controls.TControl.KeyHints"/>.</summary>
     procedure KeyHints(const AAdd: Vcl.Base.Controls.TKeyHintProc); override;
-    /// <summary>치던 것을 값으로 확정한다(OnExit 없이). <see cref="TControl.FinishEdit"/> 참조.</summary>
+    /// <summary>Commits what was being typed as a value (without OnExit). See
+/// <see cref="TControl.FinishEdit"/>.</summary>
     function FinishEdit: Boolean; override;
-    /// <summary><see cref="Vcl.Base.Controls.TControl.InputUnread"/> 참조.</summary>
+    /// <summary>See <see cref="Vcl.Base.Controls.TControl.InputUnread"/>.</summary>
     function InputUnread(out AReason: string): Boolean; override;
-    /// <summary>열린 계산기에서 친 것은 Enter 처럼 셈해 넣고 닫는다. 이 칸에 담기지 않는 값이면 머문다.</summary>
+    /// <summary>What was typed in an open calculator is calculated as with Enter, put in and closed. If the value does not
+/// fit this box, it stays.</summary>
     function LeaveByKey: Boolean; override;
-    /// <summary>증감 단추(<see cref="ShowSpinButtons"/>)가 없는 칸의 위·아래 화살표만 칸을 옮긴다.</summary>
+    /// <summary>Up/Down arrows move to another box only in boxes without spin buttons
+/// (<see cref="ShowSpinButtons"/>).</summary>
     function ArrowsLeave: Boolean; override;
-    /// <summary>고치기 전의 수로 되돌린다 — 보이지 않는 소수까지. <see cref="TControl.UndoEdit"/> 참조.</summary>
+    /// <summary>Restores the number before editing, including invisible decimals. See
+/// <see cref="TControl.UndoEdit"/>.</summary>
     function UndoEdit: Boolean; override;
-    /// <summary><see cref="TControl.KeepEdit"/> 참조. 틀린 식이 남은 칸은 식을 치기 전을 그대로 기억한다.</summary>
+    /// <summary>See <see cref="TControl.KeepEdit"/>. A box with a wrong expression left remembers the state before the
+/// expression was typed.</summary>
     procedure KeepEdit; override;
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
-    /// <summary>칸을 비웁니다. 빈 칸을 두지 않는 칸이면 0 이 됩니다.</summary>
+    /// <summary>Empties the box. In a box that cannot be empty, it becomes 0.</summary>
     procedure Clear; override;
-    /// <summary>글을 캐럿 자리에 넣습니다. 한 글자면 친 것처럼, 여러 글자면 붙여 넣은 것처럼 다룹니다. 수로 읽을 수 없으면
-    ///   아무것도 하지 않습니다.</summary>
+    /// <summary>Inserts text at the caret. One character is treated as typed, several as pasted. If it cannot be read as a
+    ///   number, does nothing.</summary>
     procedure InsertText(const AStr: string); override;
-    /// <summary>값을 <paramref name="ADelta"/> 만큼 바꿉니다(증감 단추와 같습니다). 범위를 넘지 않습니다.</summary>
+    /// <summary>Changes the value by <paramref name="ADelta"/> (same as the spin buttons). Does not go past the
+/// range.</summary>
     procedure Step(const ADelta: TDecimal);
-    /// <summary>범위를 한 번에 정합니다. 한쪽만 정하려면 <c>MinValue</c> 나 <c>MaxValue</c> 를 씁니다.</summary>
-    /// <exception cref="EArgumentException"><paramref name="AMin"/> 이 <paramref name="AMax"/> 보다 클 때.</exception>
+    /// <summary>Sets the range at once. To set only one side, use <c>MinValue</c> or <c>MaxValue</c>.</summary>
+    /// <exception cref="EArgumentException">When <paramref name="AMin"/> is larger than
+    /// <paramref name="AMax"/>.</exception>
     procedure SetRange(const AMin, AMax: TDecimal);
-    /// <summary>범위를 없앱니다.</summary>
+    /// <summary>Removes the range.</summary>
     procedure ClearRange;
-    /// <summary>계산기를 엽니다. 읽기 전용이거나 <c>AllowCalculator</c> 가 꺼져 있으면 아무것도 하지 않습니다.</summary>
+    /// <summary>Opens the calculator. Does nothing if read-only or <c>AllowCalculator</c> is off.</summary>
     procedure OpenCalculator;
-    /// <summary>계산기가 열려 있는지.</summary>
+    /// <summary>Whether the calculator is open.</summary>
     function  CalculatorOpen: Boolean;
-    /// <summary>빈 칸이면 <paramref name="AEmpty"/>, 아니면 <see cref="Value"/>.</summary>
+    /// <summary><paramref name="AEmpty"/> if the box is empty, otherwise <see cref="Value"/>.</summary>
     function  ValueOr(const AEmpty: TDecimal): TDecimal;
     function  ValidateInput(out AError: string): Boolean; override;
 
@@ -446,43 +462,44 @@ type
     procedure UIARangeSetValue(const AValue: Double); override;
     procedure UIASetValue(const AValue: string); override;
 
-    /// <summary>숫자가 하나도 없는 칸인지. 0 을 넣은 칸은 비지 않았습니다.</summary>
+    /// <summary>Whether the box has no digit at all. A box with 0 entered is not empty.</summary>
     property IsEmpty: Boolean read GetIsEmpty;
     /// <summary>
-    ///   값. 정수, <c>Currency</c>, <c>Double</c> 을 그대로 넣을 수 있고, 다른 타입으로 읽을 때는 <c>Value.ToCurrency</c> 나
-    ///   <see cref="AsCurrency"/> 처럼 적습니다. 빈 칸은 0 으로 읽힙니다(가르려면 <see cref="IsEmpty"/>).
+    ///   Value. An integer, <c>Currency</c> or <c>Double</c> can be put in as is; to read as another type write
+    ///   <c>Value.ToCurrency</c> or <see cref="AsCurrency"/>. An empty box reads as 0 (to tell apart use
+    ///   <see cref="IsEmpty"/>).
     /// </summary>
     /// <remarks>
-    ///   넣은 값은 반올림하지 않습니다. 칸의 소수 자릿수보다 길면 줄여 보이고 <see cref="HasHiddenDecimals"/> 로 알리며, 사람이
-    ///   고치지 않는 한 읽는 값도 그대로입니다. 비우려면 <see cref="Clear"/> 를 부릅니다.
-    ///   <para>주의: 칸의 종류가 담을 수 없는 값(정수 칸에 소수, 범위 넘음)은 잘라 넣지 않고 예외를 낸다.</para>
+    ///   A value put in is not rounded. If longer than the box's decimal places, it is shown shortened and reported by
+    ///   <see cref="HasHiddenDecimals"/>, and unless a person edits it, the value read is unchanged. To empty, call
+    ///   <see cref="Clear"/>.
+    ///   <para>Warning: a value the box's kind cannot hold (a fraction in an integer box, out of range) is not truncated
+    ///   but raises an exception.</para>
     /// </remarks>
-    /// <exception cref="ERangeError">칸의 종류가 담을 수 없을 때.</exception>
+    /// <exception cref="ERangeError">When the box's kind cannot hold it.</exception>
     property Value: TDecimal read GetNumber write SetNumber;
     /// <summary>
-    ///   값에 칸이 보이지 않는 소수가 있는지. 1,234 로 보이는데 값은 1234.4 인 칸입니다.
+    ///   Whether the value has decimals the box does not show: a box showing 1,234 while the value is 1234.4.
     /// </summary>
-    /// <remarks>보이는 대로 셈해야 하는 화면이면 <c>Edit.Value := Edit.Value.Round(0)</c> 로 맞춥니다.</remarks>
+    /// <remarks>For screens that must calculate as shown, fit it with <c>Edit.Value := Edit.Value.Round(0)</c>.</remarks>
     property HasHiddenDecimals: Boolean read GetHasHiddenDecimals;
-    /// <summary>정수로 읽고 씁니다.</summary>
-    /// <exception cref="ERangeError">값에 소수가 있거나 <c>Int64</c> 의 범위를 넘을 때.</exception>
+    /// <summary>Reads and writes as an integer.</summary>
+    /// <exception cref="ERangeError">When the value has a fraction or exceeds the range of <c>Int64</c>.</exception>
     property AsInteger: Int64 read GetAsInteger write SetAsInteger;
-    /// <summary>실수로 읽고 씁니다. 넣을 때는 유효 숫자 15자리로 읽습니다.</summary>
+    /// <summary>Reads and writes as a real. When putting in, it is read with 15 significant digits.</summary>
     property AsFloat: Double read GetAsFloat write SetAsFloat;
-    /// <summary>통화로 읽고 씁니다.</summary>
-    /// <exception cref="ERangeError">소수가 넷째 자리를 넘거나 범위를 넘을 때.</exception>
+    /// <summary>Reads and writes as currency.</summary>
+    /// <exception cref="ERangeError">When decimals exceed the fourth place or the range is exceeded.</exception>
     property AsCurrency: Currency read GetAsCurrency write SetAsCurrency;
-    /// <summary>빈 칸은 <c>Null</c>. 정수는 <c>Int64</c>, 통화는 <c>Currency</c>, 실수는 <c>Double</c>, 십진수는 로캘과
-    ///   상관없는 글입니다(<c>TBcd</c> 는 <c>Vcl.DbNumberEdit</c> 의 <c>AsBcd</c>).</summary>
+    /// <summary>An empty box is <c>Null</c>. Integer is <c>Int64</c>, currency <c>Currency</c>, real <c>Double</c>,
+    ///   decimal a locale-independent string (<c>TBcd</c> is <c>AsBcd</c> of <c>Vcl.DbNumberEdit</c>).</summary>
     property AsVariant: Variant read GetAsVariant write SetAsVariant;
-    /// <summary>값을 한글로 읽은 글: <c>일백이십삼만 사천오백</c>. 앞뒤 글이 원이나 ₩ 이면 뒤에 원이 붙습니다. 빈 칸이면 빈
-    ///   글.</summary>
+    /// <summary>Text of the value read in Korean: <c>"일백이십삼만 사천오백"</c>. If the prefix or suffix is "원" or ₩,
+    ///   "원" is appended. An empty box gives an empty string.</summary>
     property Reading: string read GetReading;
   end;
 
-  /// <summary>
-  ///   숫자 입력 칸. 정수가 기본이고, 실수나 통화는 <c>NumberKind</c> 만 고르면 됩니다.
-  /// </summary>
+  /// <summary>A number box: read and write <c>Value</c>. An integer by default; set <c>NumberKind</c> for decimals or currency, <c>MinValue</c> and <c>MaxValue</c> for the range.</summary>
   /// <remarks>
   ///   <code>
   ///   PriceEdit.NumberKind := nkCurrency;
@@ -491,6 +508,7 @@ type
   ///   if not PriceEdit.IsEmpty then
   ///     Total := PriceEdit.AsCurrency * Count;
   ///   </code>
+  ///
   /// </remarks>
   [ComponentPlatforms(pfidWindows)]
   TNumberEdit = class(TCustomNumberEdit)

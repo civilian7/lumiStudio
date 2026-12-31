@@ -11,7 +11,7 @@ uses
 
 { the control being dragged, or nil (a press that has not moved far enough is none yet) }
 function DragSource: Vcl.Base.Controls.TControl;
-{ the SC control under a screen point (Delphi's FindVCLWindow), or nil }
+{ the platform control under a screen point (Delphi's FindVCLWindow), or nil }
 function FindVCLWindow(const APos: TPoint): Vcl.Base.Controls.TControl;
 { BeginDrag's work }
 procedure StartDrag(AControl: Vcl.Base.Controls.TControl; ACursor: TCursor; AImmediate: Boolean; AThreshold: Integer);

@@ -20,7 +20,8 @@ procedure SaveWindowPicture(AWindow: HWND; const AFileName: string; out AWidth, 
 procedure SaveClientBitmapAsPng(AWindow: HWND; const ABitmapFile, APngFile: string; const AArea: TRect); overload;
 procedure SaveClientBitmapAsPng(AWindow: HWND; const ABitmapFile, APngFile: string); overload;
 { lumi run --shot: with --lumi-shot=folder on its command line the program goes off the screen (Unattended), saves
-  each form that is shown as <name>.png after a moment and ends - nothing of its own ending runs, so taking a picture
+  each form and dialog that is shown, whoever owns it, as <name>.png (without a name: its class; a name used twice gets
+  2, 3) after a moment and ends - nothing of its own ending runs, so taking a picture
   changes no settings. Application.Initialize calls it }
 procedure StartRunShot;
 
@@ -255,18 +256,55 @@ begin
   WritePicture(AWindow, Pixels, AWidth, AHeight, Point(Bounds.Left + Left, Bounds.Top + Top), AFileName, True);
 end;
 
+{ EnumThreadWindows: every form window that is seen is added to the list AList points to. A dialog is a form too,
+  and it is often owned by another form or by nothing, so Application's components do not name them all }
+function AddShownForm(AWindow: HWND; AList: LPARAM): BOOL; stdcall;
+var
+  ClassName: array[0..63] of WideChar;
+begin
+  Result := True;
+  if not IsWindowVisible(AWindow) or (GetClassNameW(AWindow, @ClassName[0], Length(ClassName)) = 0) or
+    (string(PWideChar(@ClassName[0])) <> 'UIForm') then
+    Exit;
+  { a form's window holds the form }
+  var Owner := TObject(GetWindowLongPtrW(AWindow, GWLP_USERDATA));
+  if Owner is TForm then
+    TList(Pointer(AList)).Add(Owner);
+end;
+
 procedure TakeShots(AWindow: HWND; AMessage: UINT; ATimer: UINT_PTR; ATime: DWORD); stdcall;
 begin
   KillTimer(0, ATimer);
   var Code := 0;
   try
     ForceDirectories(ShotFolder);
+    var Forms := autofree TList.Create;
+    { the application's own first, in the order they were made: a form shown inside another has no window to find }
     for var I := 0 to Application.ComponentCount - 1 do
+      if (Application.Components[I] is TForm) and TForm(Application.Components[I]).Visible then
+        Forms.Add(Application.Components[I]);
+    var Windows := autofree TList.Create;
+    EnumThreadWindows(GetCurrentThreadId, @AddShownForm, LPARAM(Pointer(Windows)));
+    { Windows lists the topmost first: turned round, of two alike the earlier one usually gets the name alone }
+    for var I := Windows.Count - 1 downto 0 do
+      if Forms.IndexOf(Windows[I]) < 0 then
+        Forms.Add(Windows[I]);
+    var Names := autofree TStringList.Create;
+    for var I := 0 to Forms.Count - 1 do
     begin
-      var Component := Application.Components[I];
-      if (Component is TForm) and TForm(Component).Visible then
-        TForm(Component).SaveScreenshot(IncludeTrailingPathDelimiter(ShotFolder) +
-          (if Component.Name <> '' then Component.Name else Component.ClassName) + '.png');
+      var Form := TForm(Forms[I]);
+      var Base := if Form.Name <> '' then Form.Name else Form.ClassName;
+      var Name := Base;
+      var Number := 1;
+      while Names.IndexOf(Name) >= 0 do
+      begin
+        Inc(Number);
+        Name := Base + IntToStr(Number);
+      end;
+      Names.Add(Name);
+      Form.SaveScreenshot(IncludeTrailingPathDelimiter(ShotFolder) + Name + '.png');
+      { what was written, for lumi run to name and, the next time, to remove: nothing else of the folder is its own }
+      TFile.AppendAllText(IncludeTrailingPathDelimiter(ShotFolder) + 'shot-list.txt', Name + '.png' + sLineBreak);
     end;
   except
     on E: Exception do
@@ -277,7 +315,6 @@ begin
   end;
   TerminateProcess(GetCurrentProcess, Code);
 end;
-
 procedure StartRunShot;
 begin
   var Delay := 1500;

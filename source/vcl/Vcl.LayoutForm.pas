@@ -1,16 +1,18 @@
 /// <summary>
-///   코드로 만드는 행·열 화면: <see cref="TLayoutForm"/>. 배치는 코드(<c>Put</c>)나 CSS 의 격자 속성으로 정합니다.
-///   시제품.
+///   A row and column screen made in code: <see cref="TLayoutForm"/>. The layout is decided by code (<c>Put</c>) or
+///   CSS grid properties. Prototype.
 /// </summary>
 /// <remarks>
-///   <para>권하는 방식: <c>BuildLayout</c> 은 컨트롤을 만들고 <c>Name</c> 과 <c>Parent</c> 만 주고, 배치는 폼의 시트
-///   (<c>RegisterFormStyle</c>) 에 <c>:root { grid-template-areas: "NameLabel NameEdit" ". OkButton"; }</c> 로 그립니다.
-///   영역 이름은 컴포넌트 <c>Name</c> 입니다. 사용법: <c>help/platform-reference.md</c> 의 Layout forms.</para>
-///   <para>CSS(폼·앱 시트, 컨트롤의 <c>Style</c>): 폼에 <c>grid-template-columns</c>·<c>grid-template-rows</c>
-///   (<c>auto</c>·<c>1fr</c>·<c>120px</c>), <c>gap</c>, <c>padding</c>. 자식에 <c>grid-column</c>·<c>grid-row</c>
-///   (1 부터, <c>2 / span 3</c>), <c>justify-self</c>·<c>align-self</c>. CSS 가 말한 것이 코드 값보다 우선합니다.</para>
-///   <para>칸을 받지 못한 자식과 <c>Align</c> 이 있는 자식은 지금처럼 동작합니다. 격자는 <c>Align</c> 이 남긴 영역에
-///   놓습니다. 한 칸의 여러 컨트롤은 놓은 순서대로 가로로 섭니다.</para>
+///   <para>Recommended way: <c>BuildLayout</c> creates the controls and gives only <c>Name</c> and <c>Parent</c>, and
+///   the layout is drawn in the form's sheet (<c>RegisterFormStyle</c>) as
+///   <c>:root { grid-template-areas: "NameLabel NameEdit" ". OkButton"; }</c>.
+///   Area names are the component <c>Name</c>. Usage: Layout forms in <c>help/platform-reference.md</c>.</para>
+///   <para>CSS (form and app sheets, a control's <c>Style</c>): <c>grid-template-columns</c> and
+///   <c>grid-template-rows</c> (<c>auto</c>, <c>1fr</c>, <c>120px</c>), <c>gap</c>, <c>padding</c> on the form.
+///   <c>grid-column</c>, <c>grid-row</c> (from 1, <c>2 / span 3</c>), <c>justify-self</c>, <c>align-self</c> on
+///   children. What CSS says takes precedence over code values.</para>
+///   <para>Children with no cell and children with <c>Align</c> behave as usual. The grid is placed in the area
+///   <c>Align</c> leaves. Several controls in one cell stand horizontally in the order placed.</para>
 /// </remarks>
 unit Vcl.LayoutForm;
 
@@ -36,7 +38,7 @@ type
     Want, Given: TPointF;
   end;
 
-  /// <summary>자식을 행·열에 놓는 폼. <c>.form</c> 없이 <see cref="BuildLayout"/> 에서 컨트롤을 만듭니다.</summary>
+  /// <summary>A form placing children in rows and columns. Creates controls in <see cref="BuildLayout"/> without a <c>.form</c>.</summary>
   TLayoutForm = class(TCustomForm)
   private
     FColumns: string;
@@ -53,7 +55,7 @@ type
     procedure SetGap(AValue: Integer);
     procedure SetRows(const AValue: string);
   protected
-    /// <summary>컨트롤을 만들고 <see cref="Put"/> 으로 놓는 곳. 생성자가 부릅니다.</summary>
+    /// <summary>Where controls are created and placed with <see cref="Put"/>. The constructor calls it.</summary>
     procedure BuildLayout; virtual;
     function  UsesNativeFrame: Boolean; override;
     procedure InitializeNewForm; override;
@@ -65,10 +67,10 @@ type
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
-    /// <summary>컨트롤을 이 폼의 칸(0 부터)에 놓습니다.</summary>
+    /// <summary>Places a control in a cell of this form (from 0).</summary>
     procedure Put(AControl: Vcl.Base.Controls.TControl; AColumn, ARow: Integer; AColumnSpan: Integer = 1;
       ARowSpan: Integer = 1);
-    /// <summary>열 목록(CSS 와 같은 <c>"auto 1fr 120px"</c>). 시트의 <c>grid-template-columns</c> 가 우선합니다.</summary>
+    /// <summary>Column list (<c>"auto 1fr 120px"</c>, as in CSS). The sheet's <c>grid-template-columns</c> takes precedence.</summary>
     property Columns: string read FColumns write SetColumns;
     property Rows: string read FRows write SetRows;
     property Gap: Integer read FGap write SetGap;

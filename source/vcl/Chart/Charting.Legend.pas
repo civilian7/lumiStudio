@@ -1,5 +1,5 @@
-﻿/// <summary>범례 렌더러 — 이름 있는 트레이스의 색 견본 + 이름을 plot 우상단에 그린다.
-/// 트레이스 타입별 대표색을 추론한다(Fill/Line/Marker/colorway).</summary>
+﻿/// <summary>Legend renderer: draws the color swatch + name of named traces at the top right of the plot.
+/// Infers the representative color per trace type (Fill/Line/Marker/colorway).</summary>
 unit Charting.Legend;
 
 interface
@@ -12,16 +12,17 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>트레이스 범례를 그리고 상단 범례가 차지할 높이를 계산하는 정적 도우미.</summary>
+  /// <summary>Static helper that draws the trace legend and computes the height the top legend takes.</summary>
   TChartLegendRenderer = class
   public
-    /// <summary>범례 항목(이름 있는 트레이스, 또는 첫 pie/funnel 의 슬라이스)이 하나라도 있으면
-    /// LegendPosition 모서리에 범례를 그린다.</summary>
-    /// <returns>그린 항목들의 자리(눌러서 시리즈를 고를 때 쓴다). 그린 것이 없으면 빈 배열.</returns>
+    /// <summary>If there is at least one legend item (a named trace, or a slice of the first pie/funnel), draws the legend
+    /// at the LegendPosition corner.</summary>
+    /// <returns>Places of the drawn items (used to pick a series by clicking). An empty array if nothing was
+    /// drawn.</returns>
     class function Draw(AFigure: TChartFigure; const ACtx: TChartRenderContext;
       const ACanvas: TCanvasBase): TArray<TChartLegendSpot>;
-    /// <summary>상단 범례가 plot 위에 확보해야 할 높이(px). top 위치·항목 있을 때만 >0.
-    /// 파이프라인이 이만큼 plot top 을 내려 데이터가 범례와 겹치지 않게 한다.</summary>
+    /// <summary>Height (px) the top legend must reserve above the plot. >0 only for the top position with items.
+    /// The pipeline lowers the plot top by this much so that data does not overlap the legend.</summary>
     class function ReservedTopHeight(AFigure: TChartFigure; const ACanvas: TCanvasBase; AAvailWidth: Single = 0): Single;
   end;
 

@@ -1,9 +1,10 @@
 ﻿/// <summary>
-///   멀티밴드 툴바 컨테이너. 여러 TToolBar(밴드)를 행 단위로 배치하고, 행 폭이 부족하면
-///   다음 행으로 랩합니다. 밴드별 표시/숨김 토글과 레이아웃(행/순서/가시성) 직렬화를 지원합니다.
-///   Vcl.Bar 자체는 손대지 않고(전 앱 회귀 방지) 컨테이너가 자식 밴드의 폭 측정·행 배치·직렬화를
-///   소유합니다. 밴드 폭은 TToolBar.ContentWidth(콤보/색픽커 등 호스팅 컨트롤 폭 포함)로 측정합니다.
-///   밴드 드래그 재배열·플로팅은 2단계(옵트인)로 남겨 둔 범위 밖 기능입니다.
+///   Multi-band toolbar container. Arranges several TToolBar (bands) in rows and wraps to the next row when the
+///   row width is not enough. Supports showing/hiding each band and serializing the layout (row/order/visibility).
+///   Vcl.Bar itself is not touched (to prevent regressions in all apps); the container owns width measurement,
+///   row arrangement and serialization of the child bands. A band width is measured with TToolBar.ContentWidth
+///   (which includes the width of hosted controls such as combos and color pickers).
+///   Band drag rearrangement and floating are out-of-scope features left for stage 2 (opt-in).
 /// </summary>
 unit Vcl.BarContainer;
 
@@ -20,7 +21,7 @@ uses
   System.Json,
   System.JsonHelpers,
   Winapi.Windows,
-  Winapi.Messages,   { TMessage · CM_MOUSELEAVE — 컨테이너를 떠날 때 그립 호버를 지운다 }
+  Winapi.Messages,   { TMessage · CM_MOUSELEAVE: clears the grip hover when the mouse leaves the container }
   Vcl.WinControls,
   Vcl.Graphics,
   Vcl.Container,
@@ -33,18 +34,18 @@ uses
 {$ENDREGION}
 
 const
-  /// <summary>정렬이 끝난 뒤 부모 재배치를 부탁하는 내부 신호.</summary>
+  /// <summary>Internal signal that asks the parent to re-arrange after alignment is done.</summary>
   CM_SCBAR_REALIGN = WM_USER + 811;
-  /// <summary>드래그 고스트의 전체 불투명도(~78%).</summary>
+  /// <summary>Overall opacity of the drag ghost (~78%).</summary>
   GHOST_OPACITY = 200;
 
 type
   TBarContainer = class;
 
   /// <summary>
-  ///   툴바 밴드 항목. 컨테이너에 담긴 하나의 TToolBar 와 그 배치 정보(행/행내순서/가시성/캡션)를 묶습니다.
-  ///   Bar 는 컨테이너의 자식(Parent=컨테이너)으로 호스팅되며, 직렬화 식별자(Key)는 Bar 의 컴포넌트
-  ///   Name(없으면 Caption)을 사용합니다.
+  ///   Toolbar band item. Bundles one TToolBar held in the container with its placement information
+  ///   (row/order in row/visibility/caption). Bar is hosted as a child of the container (Parent=container), and
+  ///   the serialization identifier (Key) uses the component Name of Bar (or Caption if there is none).
   /// </summary>
   TBarBand = class(TCollectionItem)
   private
@@ -65,23 +66,25 @@ type
     constructor Create(ACollection: TCollection); override;
 
     procedure Assign(ASource: TPersistent); override;
-    /// <summary>직렬화 식별자. Bar 의 컴포넌트 Name(없으면 Caption)을 반환합니다.</summary>
+    /// <summary>Serialization identifier. Returns the component Name of Bar (or Caption if there is none).</summary>
     function  Key: string;
   published
-    /// <summary>이 밴드가 배치할 툴바. 설정하면 컨테이너의 자식으로 편입되어 재배치됩니다.</summary>
+    /// <summary>Toolbar this band arranges. Setting it makes it a child of the container and re-arranges.</summary>
     property Bar: TToolBar read FBar write SetBar;
-    /// <summary>밴드 표시용 캡션(직렬화 식별 폴백에도 사용).</summary>
+    /// <summary>Caption for showing the band (also used as the fallback serialization identifier).</summary>
     property Caption: string read FCaption write SetCaption;
-    /// <summary>같은 행 안에서의 좌→우 배치 순서(작을수록 앞).</summary>
+    /// <summary>Left-to-right order within the same row (smaller comes first).</summary>
     property OrderInRow: Integer read FOrderInRow write SetOrderInRow default 0;
-    /// <summary>이 밴드가 속할 논리 행(작을수록 위). 행이 바뀌면 새 시각 행으로 스냅됩니다.</summary>
+    /// <summary>Logical row this band belongs to (smaller is higher). When the row changes, it snaps to a new visual
+/// row.</summary>
     property Row: Integer read FRow write SetRow default 0;
-    /// <summary>밴드 표시 여부. False 이면 배치에서 제외되고 재레이아웃됩니다.</summary>
+    /// <summary>Whether the band is shown. When False it is excluded from the arrangement and the layout is redone.
+/// </summary>
     property Visible: Boolean read FVisible write SetVisible default True;
   end;
 
   /// <summary>
-  ///   TBarBand 컬렉션. 변경 시 소유 컨테이너를 재배치합니다.
+  ///   Collection of TBarBand. Changes re-arrange the owning container.
   /// </summary>
   TBarBands = class(TControlOwnedCollection)
   private
@@ -94,114 +97,119 @@ type
   public
     constructor Create(AContainer: TBarContainer);
 
-    /// <summary>새 밴드를 추가합니다.</summary>
+    /// <summary>Adds a new band.</summary>
     function Add: TBarBand;
-    /// <summary>지정 툴바를 참조하는 밴드를 찾습니다(없으면 nil).</summary>
+    /// <summary>Finds the band that refers to the given toolbar (nil if none).</summary>
     function FindByBar(ABar: TToolBar): TBarBand;
-    /// <summary>직렬화 식별자(Key)로 밴드를 찾습니다(없으면 nil).</summary>
+    /// <summary>Finds a band by its serialization identifier (Key) (nil if none).</summary>
     function FindByKey(const AKey: string): TBarBand;
 
-    /// <summary>인덱스로 밴드에 접근합니다.</summary>
+    /// <summary>Accesses a band by index.</summary>
     property Items[AIndex: Integer]: TBarBand read GetItem write SetItem; default;
   end;
 
-  /// <summary>[내부] 드래그 드롭 대상 종류.</summary>
+  /// <summary>[Internal] Kind of drag-and-drop target.</summary>
   TBarDropMode = (
-    dmNone,       // 드롭 대상 없음
-    dmJoin,       // 기존 논리 행에 합류(FDropRow/FDropIndex)
-    dmNewTop,     // 모든 행 위에 새 행 생성
-    dmNewBottom,  // 모든 행 아래에 새 행 생성
-    /// <summary><c>FDropRow</c> <b>바로 아래</b>에 새 논리 행을 만들어 놓는다.</summary>
+    dmNone,       // No drop target
+    dmJoin,       // Join an existing logical row (FDropRow/FDropIndex)
+    dmNewTop,     // Create a new row above all rows
+    dmNewBottom,  // Create a new row below all rows
+    /// <summary>Makes a new logical row right below <c>FDropRow</c> and puts it there.</summary>
     /// <remarks>
-    ///   주의: <b>폭이 넘쳐 <u>접혀서 생긴 줄</u>에 떨어뜨렸을 때</b>다.
-    ///   접힌 줄은 논리 행이 <b>접히기 전 그 행</b>이라, 그대로 합류시키면 다시 접혀
-    ///   <b>제자리로 돌아간 것처럼</b> 보인다 — 끌어다 놓은 자리가 무시되는 셈이다.
-    ///   <para>주의: 사용자가 <b>일부러 그 줄에 놓은</b> 것이므로 줄을 하나 만들어 준다.
-    ///   창을 좁혀 저절로 접히는 것과는 다르다 — 그때는 저장도 일어나지 않는다.</para>
+    ///   Warning: this is for a drop onto a line created by wrapping because the width overflowed.
+    ///   The logical row of a wrapped line is the row it had before wrapping, so joining it would wrap it again
+    ///   and look as if it went back to where it was: the drop position is effectively ignored.
+    ///   <para>Warning: the user put it on that line on purpose, so a line is made for it.
+    ///   This differs from narrowing the window and wrapping by itself; nothing is saved then either.</para>
     /// </remarks>
     dmNewAfter
   );
 
-  /// <summary>[내부] Relayout 이 산출하는 밴드 배치 정보. 그립 히트테스트·드롭 계산에 사용합니다.</summary>
+  /// <summary>[Internal] Band placement information produced by Relayout. Used for grip hit testing and drop
+/// calculation.</summary>
   TBarPlacement = record
     Band: TBarBand;
-    Rect: TRect;        // 밴드 device px 사각(컨테이너 클라이언트 좌표)
-    Grip: TRect;        // 밴드 좌측 그립 device px 사각(그립 비활성 시 Empty)
-    VisualRow: Integer; // 시각 행 인덱스
+    Rect: TRect;        // Band rectangle in device px (container client coordinates)
+    Grip: TRect;        // Left grip rectangle of the band in device px (Empty when the grip is disabled)
+    VisualRow: Integer; // Visual row index
   end;
 
   /// <summary>
-  ///   멀티밴드 툴바 컨테이너. 밴드(TToolBar)를 행 그리드에 배치하고, 폭 부족 시 다음 행으로 랩합니다.
-  ///   DragReorder 가 True(기본)이면 각 밴드 좌측 그립(⋮⋮)을 끌어 행/순서를 재배치할 수 있습니다.
+  ///   Multi-band toolbar container. Arranges bands (TToolBar) in a row grid and wraps to the next row when the
+  ///   width is not enough. When DragReorder is True (default), dragging the left grip (⋮⋮) of a band rearranges
+  ///   rows and order.
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
   TBarContainer = class(TCustomContainer)
   private
     FAutoSizeHeight: Boolean;
-    FBandSpacing: Integer;      // 96DPI 논리 px — 같은 행 밴드 간 수평 간격
+    FBandSpacing: Integer;      // 96 DPI logical px: horizontal gap between bands in the same row
     FBands: TBarBands;
-    FContentMargin: Integer;    // 96DPI 논리 px — 컨테이너 안쪽 여백
-    FRowHeight: Integer;        // 96DPI 논리 px — 0=자동(가장 높은 밴드 높이)
-    FRowSpacing: Integer;       // 96DPI 논리 px — 행 간 수직 간격
-    FRowTops: TArray<Integer>;  // 시각 행별 top(디바이스 px) — 행 구분선 렌더용
+    FContentMargin: Integer;    // 96 DPI logical px: inner padding of the container
+    FRowHeight: Integer;        // 96 DPI logical px: 0 = automatic (height of the tallest band)
+    FRowSpacing: Integer;       // 96 DPI logical px: vertical gap between rows
+    FRowTops: TArray<Integer>;  // top of each visual row (device px), for rendering row separators
     FRowSeparatorColor: TColor;
     FShowRowSeparators: Boolean;
     FBottomLine: Boolean;
-    FUpdatingLayout: Boolean;   // Relayout 재진입(Height 세팅→Resize) 가드
+    FUpdatingLayout: Boolean;   // Guard against Relayout re-entry (setting Height -> Resize)
 
-    // 드래그 재배치(그립) — DragReorder=True 일 때 활성.
+    // Drag rearrangement (grip): active when DragReorder=True.
     FDragReorder: Boolean;
-    FGripWidth: Integer;             // 96DPI 논리 px — 밴드 좌측 그립 영역 폭
-    FPlacements: TArray<TBarPlacement>;  // Relayout 산출 — 그립 히트/드롭 계산
-    FLayoutRowH: Integer;            // device px — 현재 행 콘텐츠 높이(드롭 Y 계산)
-    FVisualRowLogical: TArray<Integer>;    // 시각 행 → 논리 Row(드롭 대상 행 매핑)
-    /// <summary>그 시각 행이 <b>폭이 넘쳐 접혀서</b> 생긴 줄인가(첫 줄은 False).</summary>
-    /// <remarks>주의: <see cref="dmNewAfter"/> 참조 — 접힌 줄에 떨어뜨린 것은 「그 줄에 놓겠다」는
-    ///   뜻이지 「접히기 전 행에 합류하겠다」는 뜻이 아니다.</remarks>
+    FGripWidth: Integer;             // 96 DPI logical px: width of the left grip area of a band
+    FPlacements: TArray<TBarPlacement>;  // Output of Relayout, for grip hit and drop calculation
+    FLayoutRowH: Integer;            // device px: content height of the current row (for drop Y calculation)
+    FVisualRowLogical: TArray<Integer>;    // Visual row -> logical Row (maps the drop target row)
+    /// <summary>Whether that visual row is a line created by wrapping because the width overflowed (False for the
+    /// first line).</summary>
+    /// <remarks>Warning: see <see cref="dmNewAfter"/>. Dropping onto a wrapped line means "put it on that line",
+    ///   not "join the row it had before wrapping".</remarks>
     FVisualRowWrapped: TArray<Boolean>;
-    /// <summary>앱이 지은 <b>손대기 전</b> 배치(<see cref="CaptureDefaultLayout"/>).</summary>
+    /// <summary>The untouched layout built by the app (<see cref="CaptureDefaultLayout"/>).</summary>
     FDefaultLayout: string;
 
-    FHotGripBand: TBarBand;        // 마우스가 얹힌 그립의 밴드(없으면 nil) — 호버 표시 전용
+    FHotGripBand: TBarBand;        // Band of the grip under the mouse (nil if none), only for showing hover
 
-    // 드래그 진행 상태.
-    FDragBand: TBarBand;           // 드래그 중 밴드(없으면 nil)
-    FDragging: Boolean;              // 임계 이동을 넘어 실제 드래그 중
-    FDragStart: TPoint;              // MouseDown 지점(임계 판정용)
-    FDropMode: TBarDropMode;       // 현재 드롭 대상 종류
-    FDropRow: Integer;               // dmJoin: 합류할 논리 Row
-    FDropIndex: Integer;             // dmJoin: 행 내 삽입 인덱스
-    FDropIndicator: TRect;           // device px — 드롭 위치 표시 사각(Empty=미표시)
-    FLastIndicator: TRect;           // 인디케이터 변화 감지(불필요 리페인트 회피)
+    // Drag progress state.
+    FDragBand: TBarBand;           // Band being dragged (nil if none)
+    FDragging: Boolean;              // Moved past the threshold and actually dragging
+    FDragStart: TPoint;              // MouseDown point (for the threshold check)
+    FDropMode: TBarDropMode;       // Kind of the current drop target
+    FDropRow: Integer;               // dmJoin: logical Row to join
+    FDropIndex: Integer;             // dmJoin: insertion index within the row
+    FDropIndicator: TRect;           // device px: rectangle that shows the drop position (Empty = not shown)
+    FLastIndicator: TRect;           // Detects indicator changes (avoids unnecessary repaints)
 
-    FGrabOffset: TPoint;             // 드래그 시작 시 커서-밴드원점 오프셋(고스트 배치용)
-    FGhost: TGhostWindow;          // 드래그 고스트(레이어드 팝업). nil=없음
+    FGrabOffset: TPoint;             // Offset of the cursor from the band origin at drag start (for placing the ghost)
+    FGhost: TGhostWindow;          // Drag ghost (layered popup). nil = none
 
     FOnBandReordered: TNotifyEvent;
 
     FOnLayoutChanged: TNotifyEvent;
 
     procedure CMMouseLeave(var AMsg: TMessage); message CM_MOUSELEAVE;
-    /// <summary>드래그 상태를 초기화한다(적용 없이 종료).</summary>
+    /// <summary>Resets the drag state (ends without applying).</summary>
     procedure ClearDrag;
-    /// <summary>지정 좌표가 어느 밴드의 그립 위인지 반환한다(없으면 nil).</summary>
+    /// <summary>Returns which band's grip the given coordinates are over (nil if none).</summary>
     function  GripBandAt(AX, AY: Integer): TBarBand;
-    /// <summary>밴드의 현재 배치 정보(그립·밴드 사각)를 찾는다(없으면 False).</summary>
+    /// <summary>Finds the current placement information of a band (grip and band rectangles) (False if none).
+/// </summary>
     function  FindPlacement(ABand: TBarBand; out APlace: TBarPlacement): Boolean;
-    /// <summary>마우스 좌표로 드롭 대상(행/삽입위치)을 계산한다.</summary>
+    /// <summary>Calculates the drop target (row/insert position) from the mouse coordinates.</summary>
     procedure ComputeDrop(AX, AY: Integer);
-    /// <summary>계산된 드롭 대상으로 밴드를 재배치한다(드래그 중 라이브 호출). 배치가 실제로
-    ///   바뀐 경우에만 Row/OrderInRow 를 재부여하고 Relayout 한 뒤 True 를 반환한다(변화 없으면
-    ///   리레이아웃/리페인트를 생략해 드래그를 부드럽게 유지). 영속 통지(OnBandReordered)는 하지 않는다.</summary>
+    /// <summary>Rearranges the band to the calculated drop target (called live during a drag). Only when the
+    ///   arrangement actually changed does it reassign Row/OrderInRow, run Relayout and return True (when nothing
+    ///   changed, relayout and repaint are skipped to keep the drag smooth). It does not send the persistence
+    ///   notification (OnBandReordered).</summary>
     function  RearrangeForDrop: Boolean;
-    /// <summary>끌고 있는 툴바 스냅샷(그립·테두리 포함)을 반투명 레이어드 팝업(최상위 창)으로
-    ///   띄운다(레이아웃과 분리 → 떨림 없음).</summary>
+    /// <summary>Shows a snapshot of the dragged toolbar (including grip and border) as a translucent layered popup
+    ///   (topmost window), separate from the layout so there is no jitter.</summary>
     procedure ShowGhost(ABand: TBarBand; const AScreenTopLeft: TPoint);
-    /// <summary>드래그 고스트를 지정 화면 좌표로 이동한다.</summary>
+    /// <summary>Moves the drag ghost to the given screen coordinates.</summary>
     procedure MoveGhost(const AScreenTopLeft: TPoint);
-    /// <summary>드래그 고스트를 파괴한다(핸들·비트맵 해제).</summary>
+    /// <summary>Destroys the drag ghost (releases the handle and bitmap).</summary>
     procedure DestroyGhost;
-    /// <summary>밴드 좌측 그립(⋮⋮)을 렌더한다(끌고 있는 밴드는 강조).</summary>
+    /// <summary>Renders the left grip (⋮⋮) of a band (the dragged band is highlighted).</summary>
     procedure DrawGrips(AD2D: TD2DCanvas);
     function  Scale(AValue: Integer): Integer;
     procedure SetAutoSizeHeight(AValue: Boolean);
@@ -213,7 +221,7 @@ type
     procedure SetRowSeparatorColor(AValue: TColor);
     procedure SetShowRowSeparators(AValue: Boolean);
     procedure SetBottomLine(AValue: Boolean);
-    /// <summary>가시 밴드를 행/행내순서/컬렉션순으로 정렬해 반환합니다.</summary>
+    /// <summary>Returns the visible bands sorted by row, order in row and collection order.</summary>
     function  VisibleBandsSorted: TArray<TBarBand>;
     function  IsBandsStored: Boolean;
   protected
@@ -224,114 +232,123 @@ type
     procedure MouseMove(AShift: TShiftState; AX, AY: Integer); override;
     procedure MouseUp(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     procedure CancelPointerTracking; override;
-    { 자식(툴바)의 Visible 이 바뀌면 VCL 이 부른다 — 앱이 툴바를 숨기거나 보이면 밴드를 따라 맞춘다. }
+    { The VCL calls this when the Visible of a child (toolbar) changes: when the app hides or shows a toolbar, the
+  band is made to follow. }
     procedure AlignControls(AControl: TControl; var ARect: TRect); override;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
     procedure CreateWnd; override;
     procedure Resize; override;
-    /// <summary>정렬이 끝난 뒤 부모에게 형제 재배치를 한 번 더 부탁한다.</summary>
-    /// <remarks>주의: 까닭은 <c>Relayout</c> 의 높이 갱신 자리에 적혀 있다.</remarks>
+    /// <summary>Asks the parent once more to re-arrange the siblings after alignment is done.</summary>
+    /// <remarks>Warning: the reason is written at the height update in <c>Relayout</c>.</remarks>
     procedure CMBarRealign(var AMsg: TMessage); message CM_SCBAR_REALIGN;
-    /// <summary>테마가 바뀌면 배경을 <c>tab.bar</c> 로 다시 맞춥니다.</summary>
+    /// <summary>Sets the background to <c>tab.bar</c> again when the theme changes.</summary>
     /// <remarks>
-    ///   주의: <b>이것이 없으면 밴드와 그 뒤 바탕의 색이 어긋난다.</b> 밴드(<c>TToolBar</c>)는
-    ///   <c>Theme('tab.bar')</c> 로 칠하는데 컨테이너는 조상에서 VCL <c>Color</c> 폴백
-    ///   (런타임 생성 시 <c>clBtnFace</c> 계열)로 칠한다 — 라이트 테마에서 <b>밴드는 밝고
-    ///   그 사이는 짙은 회색</b>이 되어 툴바가 얼룩덜룩해 보인다. 툴바를 담는 통이 툴바와 다른 색인 것은 어느 테마에서도
-    ///   맞지 않으므로 기본값 자체를 바 색으로 맞춘다.
+    ///   Warning: without this, the bands and the background behind them have different colors. A band
+    ///   (<c>TToolBar</c>) is painted with <c>Theme('tab.bar')</c>, while the container paints with the VCL
+    ///   <c>Color</c> fallback from its ancestor (the <c>clBtnFace</c> family when created at runtime). In a light
+    ///   theme the bands are bright and the space between them dark gray, so the toolbar looks blotchy. A holder
+    ///   of toolbars having a color different from the toolbars is right in no theme, so the default itself is
+    ///   set to the bar color.
     /// </remarks>
     procedure ThemeChanged; override;
-    /// <summary>레이아웃 변경 이벤트를 발생시킵니다.</summary>
+    /// <summary>Fires the layout change event.</summary>
     procedure DoLayoutChanged; virtual;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
     /// <summary>
-    ///   툴바를 새 밴드로 추가합니다. ABar 의 Parent 를 이 컨테이너로 지정하고 재배치합니다.
+    ///   Adds a toolbar as a new band. Sets the Parent of ABar to this container and re-arranges.
     /// </summary>
-    /// <param name="ABar">추가할 툴바(밴드). nil 이면 아무 동작도 하지 않고 nil 을 반환합니다.</param>
-    /// <param name="ARow">배치할 논리 행(기본 0).</param>
-    /// <returns>생성된 밴드(또는 이미 존재하면 기존 밴드).</returns>
+    /// <param name="ABar">Toolbar (band) to add. If nil, nothing is done and nil is returned.</param>
+    /// <param name="ARow">Logical row to place it in (default 0).</param>
+    /// <returns>The created band (or the existing one if it already exists).</returns>
     function AddBand(ABar: TToolBar; ARow: Integer = 0): TBarBand;
-    /// <summary>밴드를 행/랩 규칙으로 즉시 재배치하고, AutoSizeHeight 면 컨테이너 높이를 갱신합니다.</summary>
+    /// <summary>Re-arranges the bands at once by the row/wrap rules, and updates the container height if
+/// AutoSizeHeight is set.</summary>
     procedure Relayout;
-    /// <summary>현재 배치의 시각 행 수를 반환합니다(가시 밴드가 없으면 0).</summary>
+    /// <summary>Returns the number of visual rows of the current arrangement (0 if there is no visible band).
+/// </summary>
     function  RowCount: Integer;
-    /// <summary>지정 툴바 밴드의 현재 표시 여부를 돌려줍니다(그 툴바의 밴드가 없으면 False).</summary>
+    /// <summary>Returns whether the band of the given toolbar is currently shown (False if there is no band for that
+/// toolbar).</summary>
     /// <remarks>
-    ///   주의: <see cref="SetBandVisible"/> 의 <b>짝</b>이다. 조회가 없으면 부르는 쪽이
-    ///   「마지막으로 내가 세운 값」을 따로 캐시하게 되는데, <see cref="LoadLayout"/> 처럼
-    ///   그 캐시를 거치지 않고 밴드를 바꾸는 경로가 있어 캐시가 진실과 어긋난다
-    ///   — 실제로 그 모양의 결함이 있었다(LumiReport 툴바: 배치를 초기화하면 숨겨 둔
-    ///   툴바가 되살아나는데 메뉴 체크는 숨김 그대로).
+    ///   Warning: it is the counterpart of <see cref="SetBandVisible"/>. Without a query the caller ends up
+    ///   caching "the value I set last", but some paths, such as <see cref="LoadLayout"/>, change bands without
+    ///   going through that cache, so the cache disagrees with the truth. A defect of that shape actually occurred
+    ///   (LumiReport toolbar: resetting the layout brought a hidden toolbar back while the menu check stayed
+    ///   hidden).
     /// </remarks>
-    /// <param name="ABar">조회할 툴바. nil 이면 False.</param>
+    /// <param name="ABar">Toolbar to query. False if nil.</param>
     function  GetBandVisible(ABar: TToolBar): Boolean;
-    /// <summary>지정 툴바 밴드의 표시 여부를 설정하고 재배치합니다.</summary>
+    /// <summary>Sets whether the band of the given toolbar is shown, and re-arranges.</summary>
     procedure SetBandVisible(ABar: TToolBar; AVisible: Boolean);
     /// <summary>
-    ///   밴드 레이아웃(각 밴드의 Key/Row/OrderInRow/Visible)을 JSON 문자열로 직렬화합니다.
-    ///   레지스트리/ini 등에 저장해 앱 재시작 시 LoadLayout 으로 복원할 수 있습니다.
+    ///   Serializes the band layout (Key/Row/OrderInRow/Visible of each band) to a JSON string.
+    ///   Save it in the registry, an ini file and so on to restore it with LoadLayout after the app restarts.
     /// </summary>
-    /// <returns>{"version":1,"bands":[{"key":..,"row":..,"order":..,"visible":..}, ...]} 형식의 JSON.</returns>
+    /// <returns>JSON of the form
+    ///   {"version":1,"bands":[{"key":..,"row":..,"order":..,"visible":..}, ...]}.</returns>
     function  SaveLayout: string;
     /// <summary>
-    ///   SaveLayout 이 생성한 JSON 을 읽어 Key 가 일치하는 밴드에 Row/OrderInRow/Visible 을 적용하고
-    ///   재배치합니다. 알 수 없는 Key 나 잘못된 JSON 은 무시하며(기본 레이아웃 유지), 예외를 던지지 않습니다.
+    ///   Reads the JSON made by SaveLayout, applies Row/OrderInRow/Visible to the bands whose Key matches, and
+    ///   re-arranges. Unknown Keys and malformed JSON are ignored (the default layout is kept), and no exception
+    ///   is raised.
     /// </summary>
-    /// <param name="AJson">SaveLayout 형식의 JSON 문자열.</param>
+    /// <param name="AJson">JSON string in the SaveLayout format.</param>
     procedure LoadLayout(const AJson: string);
-    /// <summary>지금 모습을 <b>기본 배치</b>로 기억해 둡니다.</summary>
+    /// <summary>Remembers the current appearance as the default layout.</summary>
     /// <remarks>
-    ///   주의: <b>앱이 밴드를 다 짓고 <c>LoadLayout</c> 을 부르기 <u>직전</u>에 한 번 부른다.</b>
-    ///   그 순간이 「사용자가 손대기 전의 모습」이다 — 그보다 뒤에 부르면 사용자의 배치를
-    ///   기본값으로 굳혀, <see cref="RestoreDefaultLayout"/> 이 아무것도 되돌리지 못한다.
-    ///   <para>주의: 기억해 두지 않으면 사용자 지정 대화상자의 「기본값으로」가 <b>비활성</b>이 된다 —
-    ///   되돌릴 자리를 모르면서 단추만 살려 두는 것이 더 나쁘다.</para>
+    ///   Warning: call it once after the app has built all the bands and right before calling <c>LoadLayout</c>.
+    ///   That moment is "the appearance before the user touched it". Calling it later freezes the user's layout
+    ///   as the default, so <see cref="RestoreDefaultLayout"/> cannot revert anything.
+    ///   <para>Warning: if nothing is remembered, "Reset to default" in the customize dialog is disabled: keeping
+    ///   the button active without knowing what to revert to would be worse.</para>
     /// </remarks>
     procedure CaptureDefaultLayout;
-    /// <summary><see cref="CaptureDefaultLayout"/> 이 기억한 모습으로 되돌립니다.</summary>
-    /// <remarks>주의: 기억해 둔 것이 없으면 아무 일도 하지 않습니다.</remarks>
+    /// <summary>Reverts to the appearance remembered by <see cref="CaptureDefaultLayout"/>.</summary>
+    /// <remarks>Warning: if nothing was remembered, nothing happens.</remarks>
     procedure RestoreDefaultLayout;
-    /// <summary><see cref="CaptureDefaultLayout"/> 이 기억한 배치. 없으면 빈 문자열.</summary>
+    /// <summary>The layout remembered by <see cref="CaptureDefaultLayout"/>. An empty string if none.</summary>
     property DefaultLayout: string read FDefaultLayout;
   published
-    /// <summary>True(기본)이면 컨테이너 높이를 시각 행 수에 맞춰 자동 조정합니다.</summary>
+    /// <summary>When True (default), the container height is adjusted automatically to the number of visual rows.
+/// </summary>
     property AutoSizeHeight: Boolean read FAutoSizeHeight write SetAutoSizeHeight default True;
-    /// <summary>같은 행 밴드 간 수평 간격(96DPI 논리 px, 기본 6).</summary>
+    /// <summary>Horizontal gap between bands in the same row (96 DPI logical px, default 6).</summary>
     property BandSpacing: Integer read FBandSpacing write SetBandSpacing default 6;
-    /// <summary>밴드 컬렉션.</summary>
+    /// <summary>Band collection.</summary>
     property Bands: TBarBands read FBands write SetBands stored IsBandsStored;
-    /// <summary>컨테이너 안쪽 여백(96DPI 논리 px, 기본 4).</summary>
+    /// <summary>Inner padding of the container (96 DPI logical px, default 4).</summary>
     property ContentMargin: Integer read FContentMargin write SetContentMargin default 4;
-    /// <summary>행 높이(96DPI 논리 px). 0(기본)이면 가장 높은 밴드 높이를 자동 사용합니다.</summary>
+    /// <summary>Row height (96 DPI logical px). When 0 (default), the height of the tallest band is used
+/// automatically.</summary>
     property RowHeight: Integer read FRowHeight write SetRowHeight default 0;
-    /// <summary>행 간 수직 간격(96DPI 논리 px, 기본 2).</summary>
+    /// <summary>Vertical gap between rows (96 DPI logical px, default 2).</summary>
     property RowSpacing: Integer read FRowSpacing write SetRowSpacing default 2;
-    /// <summary>True 이면 행 사이에 구분선을 그립니다(기본 False).</summary>
+    /// <summary>When True, a separator line is drawn between rows (default False).</summary>
     property ShowRowSeparators: Boolean read FShowRowSeparators write SetShowRowSeparators default False;
     /// <summary>
-    ///   행 구분선 색. <c>clNone</c>(기본)이면 테마를 따릅니다.
-    ///   <c>BottomLine</c> 도 이 색을 씁니다.
+    ///   Color of the row separators. With <c>clNone</c> (default) the theme is followed.
+    ///   <c>BottomLine</c> uses this color too.
     /// </summary>
     property RowSeparatorColor: TColor read FRowSeparatorColor write SetRowSeparatorColor default clNone;
     /// <summary>
-    ///   True 이면 컨테이너 <b>아래쪽 끝</b>에 가로줄 하나를 긋습니다(기본 False).
+    ///   When True, one horizontal line is drawn at the bottom edge of the container (default False).
     /// </summary>
     /// <remarks>
-    ///   주의: 행 구분선(<c>ShowRowSeparators</c>)과 <b>다른 용도</b>다. 행 사이 줄은 밴드가
-    ///   여러 행일 때 그 사이를 가르고, 이 줄은 <b>툴바 전체와 작업 영역</b>을 가른다.
-    ///   툴바가 두 줄이 되는 순간 행 사이 줄까지 그으면 가로줄이 두 개가 되어 어느 것이
-    ///   경계인지 읽히지 않는다 — 보통은 이쪽만 켠다.
-    ///   주의: 단일 <c>TToolBar</c> 의 <c>BottomLine</c> 과 같은 뜻이다. 툴바를 컨테이너로
-    ///   바꾸면 그 속성이 밴드마다 따로 놀아 쓸 수 없으므로 컨테이너가 대신 긋는다.
+    ///   Warning: its purpose differs from the row separators (<c>ShowRowSeparators</c>). A line between rows
+    ///   divides bands when there are several rows, while this line divides the whole toolbar from the work area.
+    ///   Once the toolbar has two rows, drawing the line between rows too makes two horizontal lines, and it cannot
+    ///   be read which one is the boundary. Usually only this one is turned on.
+    ///   Warning: it means the same as <c>BottomLine</c> of a single <c>TToolBar</c>. When toolbars are changed to
+    ///   a container, that property works per band and cannot be used, so the container draws it instead.
     /// </remarks>
     property BottomLine: Boolean read FBottomLine write SetBottomLine default False;
 
-    { 배경·테두리·여백은 베이스가 이미 제공한다.
-      Border 는 TBorderedControl, Padding 은 TCustomContainer 가 published.
-      여기서는 디자이너에서 함께 쓰이는 정렬·가시성만 마저 노출한다. }
+    { Background, border and padding are already provided by the base classes.
+      Border is published by TBorderedControl and Padding by TCustomContainer.
+      Here only the alignment and visibility used together in the designer are additionally exposed. }
     property Align;
     property AlignWithMargins;
     property Anchors;
@@ -340,21 +357,24 @@ type
     property Padding;
     property Visible;
 
-    { 주의: <b>밴드 바깥의 빈자리는 <u>컨테이너</u>가 받는다</b>. 밴드(툴바)에만
-      우클릭을 열어 두면 사용자가 흔히 누르는 <b>행의 오른쪽 빈 곳</b>에서는 아무 일도
-      일어나지 않는다 — 그 자리는 어느 툴바에도 속하지 않는다.
-      주의: 「어느 툴바를 보일지」를 고르는 메뉴는 <b>툴바 영역 어디를 눌러도</b> 나와야 관례에
-      맞는다(Office · Visual Studio · 탐색기). }
+    { Warning: the empty space outside the bands is received by the container. If right click were opened only on the
+      bands (toolbars), nothing would happen on the empty area to the right of a row, which users commonly click:
+      that spot belongs to no toolbar.
+      Warning: by convention the menu that chooses "which toolbars to show" must appear wherever the toolbar area
+      is clicked (Office, Visual Studio, Explorer). }
     property OnContextPopup;
     property PopupMenu;
 
-    /// <summary>True(기본)이면 각 밴드 좌측 그립(⋮⋮)을 끌어 행/순서를 재배치할 수 있습니다.</summary>
+    /// <summary>When True (default), the left grip (⋮⋮) of each band can be dragged to rearrange rows and order.
+/// </summary>
     property DragReorder: Boolean read FDragReorder write FDragReorder default True;
 
-    /// <summary>밴드 배치가 갱신될 때(재배치/토글/직렬화 복원) 발생합니다.</summary>
+    /// <summary>Occurs when the band arrangement is updated (rearrangement, toggle, restore from serialization).
+/// </summary>
     property OnLayoutChanged: TNotifyEvent read FOnLayoutChanged write FOnLayoutChanged;
-    /// <summary>사용자가 그립 드래그로 밴드를 재배치(드롭 확정)했을 때만 발생합니다.
-    ///   일반 재배치(리사이즈/토글/복원)에는 발생하지 않아 레이아웃 영속 트리거로 적합합니다.</summary>
+    /// <summary>Occurs only when the user rearranged bands by dragging a grip (drop confirmed).
+    ///   It does not occur for ordinary rearrangement (resize/toggle/restore), so it suits as a trigger for
+    ///   persisting the layout.</summary>
     property OnBandReordered: TNotifyEvent read FOnBandReordered write FOnBandReordered;
   end;
 

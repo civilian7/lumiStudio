@@ -1,13 +1,13 @@
 ﻿/// <summary>
-///   카드 뷰 — 한 레코드를 <b>카드 한 장</b>으로 보이고 카드를 격자에 흘려 놓는다.
+///   Card view: shows one record as one card and flows the cards into a grid.
 /// </summary>
 /// <remarks>
-///   표(행·열)로 보면 컬럼이 많아 가로로 길어지는 데이터를, 카드 안에 <b>이름: 값</b>을
-///   세로로 쌓아 보이는 자리다(DevExpress 의 Card View 에 해당).
-///   <para>주의: <see cref="TGrid"/> 에 얹지 않고 별도 컨트롤로 둔 이유 — 그리드는 "행 하나가
-///   한 줄"이라는 전제 위에 배치·병합·고정 컬럼·편집기가 전부 얹혀 있다. 카드는 그 전제를
-///   깨므로, 같은 컨트롤 안에서 두 배치를 겸하게 하면 그리드 쪽이 위태로워진다.</para>
-///   <para>주의: 데이터는 <b>이벤트로</b> 받는다(가상) — 카드 수만큼 객체를 만들지 않는다.</para>
+///   It is for data that would be long horizontally as a table (rows and columns) because of many columns: inside a
+///   card, name: value pairs are stacked vertically (corresponds to the DevExpress Card View).
+///   <para>Warning: why it is a separate control and not built on <see cref="TGrid"/>: the grid's layout, merging,
+///   fixed columns and editors all rest on the premise "one row is one line". A card breaks that premise, so making
+///   one control serve both layouts would put the grid side at risk.</para>
+///   <para>Warning: data is received through events (virtual): objects are not made per card.</para>
 /// </remarks>
 unit Vcl.CardView;
 
@@ -21,38 +21,39 @@ uses
   Winapi.Windows,   { VK_* · DLGC_WANTARROWS }
   Winapi.Messages,
   Vcl.WinControls,
-  Vcl.Canvas,        { TCanvasBase — IPrintable.PrintPage 의 캔버스 }
+  Vcl.Canvas,        { TCanvasBase: canvas of IPrintable.PrintPage }
   Vcl.Direct2D,
-  Vcl.Printers,         { IPrintable — 인쇄 계약 }
+  Vcl.Printers,         { IPrintable: printing contract }
   Vcl.ScrollControl,
   Vcl.UIAProvider,
-  Vcl.Color;   { IAccessibleControl — 접근성 계약 }
+  Vcl.Color;   { IAccessibleControl: accessibility contract }
 {$ENDREGION}
 
 type
-  /// <summary>카드 한 장의 값을 채우는 이벤트.</summary>
-  /// <param name="ASender">카드 뷰.</param>
-  /// <param name="ACardIndex">채울 카드 번호(0 기준).</param>
-  /// <param name="AFieldIndex"><see cref="TCardView.Fields"/> 의 줄 번호.</param>
-  /// <param name="AValue">그 줄에 보일 값.</param>
+  /// <summary>Event that fills the value of one card.</summary>
+  /// <param name="ASender">Card view.</param>
+  /// <param name="ACardIndex">Card number to fill (0 based).</param>
+  /// <param name="AFieldIndex">Line number of <see cref="TCardView.Fields"/>.</param>
+  /// <param name="AValue">Value to show on that line.</param>
   TCardGetValueEvent = procedure(ASender: TObject; ACardIndex, AFieldIndex: Integer;
     var AValue: string) of object;
 
-  /// <summary>카드 관련 이벤트.</summary>
+  /// <summary>Card related event.</summary>
   TCardEvent = procedure(ASender: TObject; ACardIndex: Integer) of object;
 
-  /// <summary><see cref="TCardGetValueEvent"/> 와 같은 인자의 익명 메서드 — <see cref="MapEvent"/> 로 감싸 <c>OnGetValue</c> 에 건다.</summary>
+  /// <summary>Anonymous method with the same arguments as <see cref="TCardGetValueEvent"/>: wrap it with
+/// <see cref="MapEvent"/> and attach it to <c>OnGetValue</c>.</summary>
   /// <remarks>
-  ///   가상 모드에서는 이 콜백을 앱이 반드시 코드로 건다 — 폼에 메서드를 따로 만들지 않아도 된다.
+  ///   In virtual mode the app must attach this callback in code: there is no need to make a method on the form.
   /// </remarks>
   TCardGetValueProc = reference to procedure(ASender: TObject; ACardIndex, AFieldIndex: Integer;
     var AValue: string);
 
-  /// <summary>카드 뷰 컨트롤.</summary>
+  /// <summary>Card view control.</summary>
   /// <remarks>
-  ///   주의: <b>접근성</b>: 카드 한 장이 목록 항목 하나다(<c>urList</c> + <c>urListItem</c>).
-  ///   낭독기에 읽히는 이름은 <b>제목 줄</b>이고, 없으면 첫 줄의 「이름: 값」이다 —
-  ///   화면에서 크게 보이는 것과 같은 글이어야 「세 번째 카드」를 말로 가리킬 수 있다.
+  ///   Warning: accessibility: one card is one list item (<c>urList</c> + <c>urListItem</c>).
+  ///   The name a screen reader reads is the title line, or "name: value" of the first line if none: it must be the
+  ///   same text as what looks large on screen so that "the third card" can be pointed to by voice.
   /// </remarks>
   [ComponentPlatforms(pfidWindows)]
   TCardView = class(TScrollControl, IPrintable, IAccessibleControl)
@@ -62,7 +63,7 @@ type
     FCardWidth: Integer;
     FFields: TStringList;
     FGap: Integer;
-    FPrintCols: Integer;      // PreparePrint 가 잰 값 — PrintPage 가 그대로 쓴다
+    FPrintCols: Integer;      // Values measured by PreparePrint: PrintPage uses them as they are
     FPrintRows: Integer;
     FSelectedIndex: Integer;
     FTitleField: Integer;
@@ -79,55 +80,57 @@ type
     procedure SetSelectedIndex(AValue: Integer);
     procedure SetTitleField(AValue: Integer);
   protected
-    /// <summary>한 줄에 들어가는 카드 수(최소 1).</summary>
+    /// <summary>Number of cards per row (at least 1).</summary>
     function  CardsPerRow: Integer;
-    /// <summary>그 카드가 차지하는 사각형(클라이언트 좌표).</summary>
+    /// <summary>Rectangle the card occupies (client coordinates).</summary>
     function  CardRect(AIndex: Integer): TRect;
-    /// <summary>그 자리의 카드 번호(없으면 -1).</summary>
+    /// <summary>Card number at that position (-1 if none).</summary>
     function  CardAt(AX, AY: Integer): Integer;
-    /// <summary>값 하나를 이벤트에 묻는다.</summary>
+    /// <summary>Asks the event for one value.</summary>
     function  ValueOf(ACardIndex, AFieldIndex: Integer): string;
-    /// <summary>낭독기·툴팁이 카드를 가리킬 때 쓰는 이름(제목 줄, 없으면 첫 줄).</summary>
+    /// <summary>Name used when a screen reader or tooltip points at a card (title line, or the first line if none).
+/// </summary>
     function  CardCaption(AIndex: Integer): string;
-    /// <summary>카드 수·크기에 맞춰 콘텐츠 크기를 다시 잡는다.</summary>
+    /// <summary>Sets the content size again to fit the number and size of cards.</summary>
     procedure UpdateContentSize;
 
     procedure MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
-    /// <summary>화살표로 카드 사이를 옮기고 Enter/Space 로 고른다.</summary>
+    /// <summary>Arrows move between cards and Enter/Space selects.</summary>
     /// <remarks>
-    ///   주의: <b><c>TabStop</c> 을 켰으면 키를 처리해야 한다</b> — 그러지 않으면
-    ///   Tab 으로 들어와 포커스만 잡히고 화살표가 먹지 않아, 들어온 뒤 <b>나갈 수밖에</b>
-    ///   없다. 포커스를 받겠다고 선언한 컨트롤은 키에 응답해야 한다.
-    ///   <para>격자 배치이므로 ←/→ 는 한 칸, ↑/↓ 는 <see cref="CardsPerRow"/> 만큼 옮긴다 —
-    ///   눈에 보이는 자리와 같은 규칙이다.</para>
+    ///   Warning: if <c>TabStop</c> is on, keys must be handled: otherwise tabbing in only takes focus and arrows do
+    ///   nothing, so the only thing to do after entering is to leave. A control that declares it takes focus must
+    ///   respond to keys.
+    ///   <para>Being a grid layout, ←/→ move one and ↑/↓ move <see cref="CardsPerRow"/>: the same rule as the
+    ///   positions seen.</para>
     /// </remarks>
-    /// <param name="AKey">눌린 가상 키 코드. 처리했으면 0 으로 지운다.</param>
-    /// <param name="AShift">보조 키 상태.</param>
+    /// <param name="AKey">Virtual key code pressed. Set to 0 if handled.</param>
+    /// <param name="AShift">Modifier key state.</param>
     procedure KeyDown(var AKey: Word; AShift: TShiftState); override;
     procedure WMGetDlgCode(var AMessage: TWMGetDlgCode); message WM_GETDLGCODE;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
-    /// <summary>핸들이 생기면 콘텐츠 크기를 잰다 — 핸들 없이 미뤄 둔 계산을 여기서 한다.</summary>
+    /// <summary>Measures the content size when the handle is created: the calculation deferred without a handle is
+/// done here.</summary>
     procedure CreateWnd; override;
     procedure Resize; override;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
-    { IPrintable — 카드를 종이 폭에 맞춰 격자로 앉힌다. }
+    { IPrintable: fits the cards into a grid matched to the paper width. }
     /// <summary>
-    ///   주어진 지면에 맞춰 인쇄 배치를 계산하고 총 페이지 수를 돌려줍니다(<c>IPrintable</c>).
+    ///   Calculates the print layout for the given page and returns the total number of pages (<c>IPrintable</c>).
     /// </summary>
-    /// <param name="APage">지면 정보.</param>
-    /// <returns>총 페이지 수. 카드가 없거나 한 장도 못 들어가면 0.</returns>
-    /// <remarks>주의: 한 줄에 몇 장이 들어가는지는 <b>종이 폭</b>으로 다시 셉니다 — 화면의
-    ///   줄바꿈을 그대로 옮기면 종이 밖으로 나갑니다.</remarks>
+    /// <param name="APage">Page information.</param>
+    /// <returns>Total number of pages. 0 if there are no cards or not even one fits.</returns>
+    /// <remarks>Warning: how many fit in a row is counted again by the paper width: carrying over the screen's
+    ///   wrapping would run off the paper.</remarks>
     function  PreparePrint(const APage: TPrintPageInfo): Integer;
-    /// <summary>계산된 배치로 한 페이지를 캔버스에 그립니다(<c>IPrintable</c>).</summary>
-    /// <param name="ACanvas">그릴 캔버스.</param>
-    /// <param name="APage">그릴 페이지 정보.</param>
+    /// <summary>Draws one page onto the canvas with the calculated layout (<c>IPrintable</c>).</summary>
+    /// <param name="ACanvas">Canvas to draw on.</param>
+    /// <param name="APage">Page information to draw.</param>
     procedure PrintPage(ACanvas: TCanvasBase; const APage: TPrintPageInfo);
 
-    { IAccessibleControl — 카드 목록(Selection FragmentRoot + 카드 프래그먼트). }
+    { IAccessibleControl: card list (Selection FragmentRoot + card fragments). }
     function  UIARole: TUIARole;
     function  UIAName: string;
     function  UIAValue: string;
@@ -150,32 +153,33 @@ type
     function  UIAExpanded: Boolean;
     procedure UIAExpandSelf(const AExpand: Boolean);
   published
-    /// <summary>보여 줄 카드 수. 값은 <see cref="OnGetValue"/> 가 공급합니다.</summary>
+    /// <summary>Number of cards to show. Values are supplied by <see cref="OnGetValue"/>.</summary>
     property CardCount: Integer read FCardCount write SetCardCount default 0;
-    /// <summary>카드 높이(96DPI 논리값). 기본 120.</summary>
+    /// <summary>Card height (96 DPI logical value). The default is 120.</summary>
     property CardHeight: Integer read FCardHeight write SetCardHeight default 120;
-    /// <summary>카드 폭(96DPI 논리값). 기본 200.</summary>
+    /// <summary>Card width (96 DPI logical value). The default is 200.</summary>
     property CardWidth: Integer read FCardWidth write SetCardWidth default 200;
     /// <summary>
-    ///   카드 안에 세로로 쌓을 <b>줄 이름</b>들. 한 줄에 하나씩 적습니다.
+    ///   Line names to stack vertically in a card. One per line.
     /// </summary>
-    /// <remarks>값은 <see cref="OnGetValue"/> 가 줄 번호로 답합니다.</remarks>
+    /// <remarks>Values are answered by <see cref="OnGetValue"/> with the line number.</remarks>
     property Fields: TStringList read FFields write SetFields;
-    /// <summary>카드 사이 간격(96DPI 논리값). 기본 8.</summary>
+    /// <summary>Gap between cards (96 DPI logical value). The default is 8.</summary>
     property Gap: Integer read FGap write SetGap default 8;
-    /// <summary>고른 카드 번호(-1 = 없음).</summary>
+    /// <summary>Selected card number (-1 = none).</summary>
     property SelectedIndex: Integer read FSelectedIndex write SetSelectedIndex default -1;
     /// <summary>
-    ///   카드 <b>제목</b>으로 쓸 줄 번호. 그 줄은 이름 없이 크게 나오고 나머지 줄에서 빠집니다.
-    ///   <c>-1</c>(기본)이면 제목 없이 모든 줄을 이름과 함께 보입니다.
+    ///   Line number used as the card title. That line appears large without its name and is left out of the other
+    ///   lines. With <c>-1</c> (default) there is no title and all lines are shown with names.
     /// </summary>
     property TitleField: Integer read FTitleField write SetTitleField default -1;
 
-    /// <summary>카드를 눌렀을 때 발생합니다.</summary>
+    /// <summary>Occurs when a card is pressed.</summary>
     property OnCardClick: TCardEvent read FOnCardClick write FOnCardClick;
-    /// <summary>사용자가 키보드나 마우스로 고른 카드를 바꿨을 때 발생합니다(코드의 SelectedIndex 대입에는 나지 않습니다).</summary>
+    /// <summary>Occurs when the user changed the selected card by keyboard or mouse (not on assigning SelectedIndex in
+/// code).</summary>
     property OnSelectionChanged: TNotifyEvent read FOnSelectionChanged write FOnSelectionChanged;
-    /// <summary>카드의 한 줄에 보일 값을 공급합니다.</summary>
+    /// <summary>Supplies the value to show on one line of a card.</summary>
     property OnGetValue: TCardGetValueEvent read FOnGetValue write FOnGetValue;
 
     property Align;
@@ -189,10 +193,11 @@ type
     property Width;
   end;
 
-/// <summary>람다를 <see cref="TCardGetValueEvent"/>(<c>OnGetValue</c>) 로 바꾼다.</summary>
-/// <param name="AOwner">람다를 쥔 어댑터의 주인 — 보통 카드 뷰 자신. 주인이 해제될 때 람다도 풀린다.</param>
-/// <param name="AProc">부를 람다.</param>
-/// <returns>이벤트 프로퍼티에 대입할 메서드 포인터.</returns>
+/// <summary>Turns a lambda into a <see cref="TCardGetValueEvent"/> (<c>OnGetValue</c>).</summary>
+/// <param name="AOwner">Owner of the adapter holding the lambda, usually the card view itself. The lambda is
+///   released when the owner is freed.</param>
+/// <param name="AProc">Lambda to call.</param>
+/// <returns>Method pointer to assign to the event property.</returns>
 function MapEvent(AOwner: TComponent; const AProc: TCardGetValueProc): TCardGetValueEvent; overload;
 
 implementation

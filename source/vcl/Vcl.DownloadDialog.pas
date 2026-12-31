@@ -1,8 +1,8 @@
 ﻿/// <summary>
-///   확정형(%/속도/ETA) 모달 다운로드 다이얼로그. 워커 스레드에서 TDownloader 를
-///   구동하고, 진행률은 타이머 폴링으로 UI 에 반영한다(전역 Threading & UI 규칙:
-///   UI 접근은 메인 스레드만 — 워커는 공유 필드만 갱신, 타이머가 읽어 그린다).
-///   모달은 워커 완료(FDone) 시에만 닫히므로 다이얼로그가 워커보다 먼저 해제되지 않는다.
+///   Determinate (%/speed/ETA) modal download dialog. Runs TDownloader on a worker thread and reflects progress into
+///   the UI by timer polling (global Threading &amp; UI rule: UI access only on the main thread — the worker only
+///   updates shared fields, the timer reads and draws).
+///   The modal closes only when the worker is done (FDone), so the dialog is never freed before the worker.
 /// </summary>
 unit Vcl.DownloadDialog;
 
@@ -21,7 +21,7 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>모달 다운로드 다이얼로그.</summary>
+  /// <summary>Modal download dialog.</summary>
   TDownloadDialog = class(TDialog)
   private
     const TIMER_ID = 1;
@@ -30,15 +30,15 @@ type
     const BAR_H = 6;
     const PAD = 20;
   private
-    FBarPanel: TObject;       { TPanel — 확정형 fill }
-    FCancel: Integer;         { 워커가 폴링 }
-    FDone: Integer;           { 워커 완료 플래그 }
+    FBarPanel: TObject;       { TPanel — determinate fill }
+    FCancel: Integer;         { Polled by the worker }
+    FDone: Integer;           { Worker done flag }
     FErr: string;
-    FFraction: Double;        { 0..1 — 워커 갱신, 타이머 읽음 }
+    FFraction: Double;        { 0..1 — updated by the worker, read by the timer }
     FRecv: Int64;
     FResult: Integer;         { Ord(TDownloadResult) }
     FStartTick: Cardinal;
-    FStatLabel: TObject;      { TLabel — 속도/ETA }
+    FStatLabel: TObject;      { TLabel — speed/ETA }
     FTotal: Int64;
 
     procedure CancelClick(ASender: TObject);
@@ -49,15 +49,15 @@ type
     procedure CreateWnd; override;
     procedure DestroyWnd; override;
   public
-    /// <summary>모달 다운로드. 성공(ddrCompleted) 시 True, 그 외 False + AError.</summary>
-    /// <param name="ATitle">캡션 제목</param>
-    /// <param name="AUrl">다운로드 URL</param>
-    /// <param name="ADestPath">최종 저장 경로</param>
-    /// <param name="AExpectedSha256">기대 SHA256 — 빈 문자열이면 검증 skip</param>
-    /// <param name="AError">실패 사유</param>
-    /// <returns>성공 여부</returns>
+    /// <summary>Modal download. True on success (ddrCompleted), otherwise False + AError.</summary>
+    /// <param name="ATitle">Caption title</param>
+    /// <param name="AUrl">Download URL</param>
+    /// <param name="ADestPath">Final save path</param>
+    /// <param name="AExpectedSha256">Expected SHA256 — verification skipped if empty</param>
+    /// <param name="AError">Failure reason</param>
+    /// <returns>Whether successful</returns>
     class function Execute(const ATitle, AUrl, ADestPath, AExpectedSha256: string; out AError: string): Boolean; static;
-    /// <summary>워커가 끝나기 전에 닫기를 요청하면 다운로드 취소를 요청하고, 워커가 끝난 뒤에만 닫기를 허용한다.</summary>
+    /// <summary>If closing is requested before the worker ends, requests download cancel, and allows closing only after the worker ends.</summary>
     function  CloseQuery: Boolean; override;
   end;
 

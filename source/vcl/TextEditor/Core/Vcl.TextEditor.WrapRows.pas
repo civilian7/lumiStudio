@@ -1,57 +1,63 @@
 ﻿unit Vcl.TextEditor.WrapRows;
 
-// 줄 바꿈 — 끊김 위치 계산과 행 구간 표. 창·측정 없이 돈다: 폭은 그리기와 같은 글자 오프셋 배열로 받는다
-//   (끊는 자리와 그리는 자리가 같은 측정에서 나와야 어긋나지 않는다).
+// Word wrap: computing break positions and the row range table. Runs without a window or measuring: widths are
+//   received as the same character offset array as drawing (the break position and drawing position must come from
+//   the same measurement or they drift).
 
 interface
 
 type
-  /// <summary>화면 행 하나 — 어느 줄의 몇 번째 행이며 줄 안의 어느 구간인가.</summary>
+  /// <summary>One screen row: which row of which line, and which section within the line.</summary>
   TWrapRow = record
-    /// <summary>텍스트 줄(0 기반).</summary>
+    /// <summary>Text line (0-based).</summary>
     Line: Integer;
-    /// <summary>그 줄 안에서 몇 번째 행인가(0 = 첫 행).</summary>
+    /// <summary>Which row within that line (0 = first row).</summary>
     WrapIndex: Integer;
-    /// <summary>줄 안 시작 글자 위치(0 기반).</summary>
+    /// <summary>Start character position within the line (0-based).</summary>
     Start: Integer;
-    /// <summary>글자 수.</summary>
+    /// <summary>Number of characters.</summary>
     Length: Integer;
-    /// <summary>이어지는 행의 들여쓰기(px). 첫 행은 0.</summary>
+    /// <summary>Indent of continuation rows (px). 0 for the first row.</summary>
     IndentPx: Integer;
   end;
 
-  /// <summary>줄 하나를 나눈 결과 — 같은 글을 같은 측정 조건(폭·글꼴·탭)으로 나누면 늘 같으므로 다시 재지 않고 쓴다.</summary>
+  /// <summary>Result of splitting one line: splitting the same text under the same measurement conditions (width,
+///   font, tabs) always gives the same result, so it is used without measuring again.</summary>
   TWrapLineMeasure = record
-    /// <summary>둘째 행부터 각 행의 시작 글자(0 기반). nil = 한 행.</summary>
+    /// <summary>Start character (0-based) of each row from the second. nil = one row.</summary>
     Breaks: TArray<Integer>;
-    /// <summary>이어지는 행 들여쓰기(px).</summary>
+    /// <summary>Indent of continuation rows (px).</summary>
     Indent: Integer;
-    /// <summary>행마다 뷰 열 수(탭 펼침).</summary>
+    /// <summary>Number of view columns per row (tabs expanded).</summary>
     ViewLengths: TArray<Integer>;
-    /// <summary>행마다 폭(px).</summary>
+    /// <summary>Width per row (px).</summary>
     Widths: TArray<Integer>;
   end;
 
-  /// <summary>표를 지은 뒤 줄마다 남겨 두는 나눈 결과 — 다음 재구축이 같은 줄을 열쇠 해시 없이 알아본다.</summary>
+  /// <summary>The split result kept per line after building the table: the next rebuild recognizes the same line
+  ///   without key hashing.</summary>
   /// <remarks>
-  ///   같은 글 <b>인스턴스</b>(문자열 포인터)이고 배율이 같으면 같은 결과다. 이 기록이 글을 붙잡고 있어 참조가
-  ///   둘 이상이므로, 줄 글이 바뀌면 새 문자열이 되어 포인터가 달라진다(쓰기 시 복사).
+  ///   The same text instance (string pointer) with the same scale gives the same result. This record holds
+  ///   the text, so there are two or more references, and when the line text changes it becomes a new string with a
+  ///   different pointer (copy on write).
   /// </remarks>
   PWrapLineSlot = ^TWrapLineSlot;
   TWrapLineSlot = record
-    /// <summary>나눌 때의 줄 글.</summary>
+    /// <summary>Line text at the time of splitting.</summary>
     Text: string;
-    /// <summary>나눌 때의 줄 배율.</summary>
+    /// <summary>Line scale at the time of splitting.</summary>
     Scale: Single;
-    /// <summary>나눌 때의 감춤 지문 — 감춘 뒤의 폭으로 나눌 때만 찬다(<c>TCustomTextEditor.WrapConcealed</c>).</summary>
+    /// <summary>Conceal fingerprint at the time of splitting: filled only when splitting by the width after concealing
+///   (<c>TCustomTextEditor.WrapConcealed</c>).</summary>
     Conceal: string;
-    /// <summary>다른 재구축이 다시 써도 되는 결과인가(그리기 도중·접힌 머리 줄에서 잰 것은 아니다).</summary>
+    /// <summary>Whether another rebuild may reuse the result (what was measured during painting or on a folded header
+///   line is not).</summary>
     Reusable: Boolean;
-    /// <summary>나눈 결과.</summary>
+    /// <summary>The split result.</summary>
     Measure: TWrapLineMeasure;
   end;
 
-  /// <summary>문서 전체의 행 구간 표.</summary>
+  /// <summary>Row range table of the whole document.</summary>
   TWrapRows = record
   private
     FFirstRow: TArray<Integer>;
@@ -59,55 +65,65 @@ type
     FRows: TArray<TWrapRow>;
     procedure Reindex(const AFromLine: Integer);
   public
-    /// <summary>표를 짓는다. 배열 넷은 줄 수만큼. 숨은 줄(접힘)은 행이 없다.</summary>
-    /// <param name="ALineLengths">줄마다 글자 수.</param>
-    /// <param name="ABreaks">줄마다 <c>WrapBreaks</c> 결과(nil = 한 행).</param>
-    /// <param name="AIndents">줄마다 이어지는 행 들여쓰기(px).</param>
-    /// <param name="AHidden">줄마다 숨김 여부.</param>
+    /// <summary>Builds the table. The four arrays have as many entries as lines. Hidden (folded) lines have no
+///   row.</summary>
+    /// <param name="ALineLengths">Character count per line.</param>
+    /// <param name="ABreaks">Result of <c>WrapBreaks</c> per line (nil = one row).</param>
+    /// <param name="AIndents">Indent of continuation rows per line (px).</param>
+    /// <param name="AHidden">Whether each line is hidden.</param>
     procedure Build(const ALineLengths: TArray<Integer>; const ABreaks: TArray<TArray<Integer>>;
       const AIndents: TArray<Integer>; const AHidden: TArray<Boolean>); overload;
-    /// <summary>줄별 기록에서 표를 짓는다 — 줄 길이는 기록의 글, 끊김·들여쓰기는 기록의 나눈 결과다.</summary>
-    /// <param name="ASlots">줄마다 기록. 숨은 줄의 기록은 읽지 않는다.</param>
-    /// <param name="AHidden">줄마다 숨김 여부. 길이는 ASlots 와 같다.</param>
-    /// <remarks>줄마다 배열 셋을 따로 만들어 넘기면 그 할당·참조 세기가 5만 줄에서 재구축 비용의 큰 몫이었다.</remarks>
+    /// <summary>Builds the table from per-line records: line length is the record's text; breaks and indent are the
+///   record's split result.</summary>
+    /// <param name="ASlots">Record per line. Records of hidden lines are not read.</param>
+    /// <param name="AHidden">Whether each line is hidden. Same length as ASlots.</param>
+    /// <remarks>Building three arrays per line and passing them made those allocations and reference counts a large
+    ///   share of the rebuild cost at 50,000 lines.</remarks>
     procedure Build(const ASlots: TArray<TWrapLineSlot>; const AHidden: TArray<Boolean>); overload;
-    /// <summary>줄의 첫 행. 숨은 줄이면 다음 보이는 줄의 첫 행(없으면 RowCount).</summary>
+    /// <summary>First row of a line. For a hidden line, the first row of the next visible line (RowCount if
+///   none).</summary>
     function  FirstRowOf(const ALine: Integer): Integer;
-    /// <summary>표가 아는 줄 수. 줄을 넣거나 지운 뒤 표를 다시 짓지 않았으면 글의 줄 수와 다르다.</summary>
+    /// <summary>Number of lines the table knows. If lines were inserted or deleted and the table not rebuilt, it
+///   differs from the text's line count.</summary>
     function  LineCount: Integer;
-    /// <summary>줄 하나를 다시 나눈 결과로 바꾼다. 숨은 줄에는 부르지 않는다.</summary>
-    /// <returns>행 수 변화량(새 - 옛).</returns>
+    /// <summary>Replaces one line with its new split result. Not called for hidden lines.</summary>
+    /// <returns>Change in row count (new - old).</returns>
     function  ReplaceLine(const ALine, ALength: Integer; const ABreaks: TArray<Integer>; const AIndent: Integer): Integer;
-    /// <summary>행 하나.</summary>
+    /// <summary>One row.</summary>
     function  Row(const ARow: Integer): TWrapRow;
-    /// <summary>줄의 행 수. 숨은 줄은 0.</summary>
+    /// <summary>Row count of a line. 0 for a hidden line.</summary>
     function  RowCountOf(const ALine: Integer): Integer;
-    /// <summary>줄마다 행 수(숨은 줄 0)의 복사본 — 표를 고쳐도 바뀌지 않는다.</summary>
+    /// <summary>A copy of the row counts per line (0 for hidden lines): it does not change when the table is
+///   modified.</summary>
     function  RowCounts: TArray<Integer>;
-    /// <summary>줄 안 글자 위치가 놓이는 행. 경계(앞 행 끝 = 다음 행 처음)는 <paramref name="APreferEnd"/> 가
-    ///   True 면 앞 행, 아니면 다음 행.</summary>
+    /// <summary>The row where a character position in the line lies. On a boundary (end of the preceding row = start of
+    ///   the next), the preceding row if <paramref name="APreferEnd"/> is True, otherwise the next.</summary>
     function  RowOf(const ALine, AChar: Integer; const APreferEnd: Boolean): Integer;
-    /// <summary>행 수.</summary>
+    /// <summary>Number of rows.</summary>
     function  RowCount: Integer;
   end;
 
-/// <summary>줄 하나의 끊김 위치(둘째 행부터 각 행의 시작 글자, 0 기반)를 구한다.</summary>
-/// <param name="AText">줄 글.</param>
-/// <param name="AOffsets">글자 i 의 왼쪽 X(px). 길이 = Length(AText)+1, 마지막 = 줄 폭.</param>
-/// <param name="AMaxWidth">첫 행 폭 한도(px).</param>
-/// <param name="AIndentPx">이어지는 행 들여쓰기(px) — 그 행 한도는 AMaxWidth - AIndentPx.</param>
-/// <remarks>공백 뒤·한자/가나 사이에서 끊고, 끊을 자리가 없으면 글자 단위. 결합 문자·서로게이트 쌍은 쪼개지
-///   않는다. 한 행에는 최소 한 클러스터.</remarks>
+/// <summary>Computes the break positions of one line (start character of each row from the second, 0-based).</summary>
+/// <param name="AText">Line text.</param>
+/// <param name="AOffsets">Left X (px) of character i. Length = Length(AText)+1, last = line width.</param>
+/// <param name="AMaxWidth">Width limit of the first row (px).</param>
+/// <param name="AIndentPx">Indent of continuation rows (px): their limit is AMaxWidth - AIndentPx.</param>
+/// <remarks>Breaks after spaces and between Han characters and kana; where there is no break point, by character.
+///   Combining characters and surrogate pairs are not split. A row has at least one cluster.</remarks>
 function WrapBreaks(const AText: string; const AOffsets: TArray<Integer>; const AMaxWidth, AIndentPx: Integer): TArray<Integer>;
-/// <summary>이어지는 행 들여쓰기 — 앞 공백·탭의 폭. 한도의 절반을 넘으면 0.</summary>
+/// <summary>Indent of continuation rows: the width of the leading spaces and tabs. 0 if it exceeds half of the
+///   limit.</summary>
 function WrapIndent(const AText: string; const AOffsets: TArray<Integer>; const AMaxWidth: Integer): Integer;
-/// <summary>줄별 기록을 새 줄 수에 맞춘다 — 앞 <paramref name="APrefix"/> 개와 뒤 <paramref name="ASuffix"/> 개는
-///   그대로 두고(뒤쪽은 새 끝으로 옮긴다) 그 사이는 빈 기록으로 바꾼다.</summary>
-/// <param name="ASlots">줄별 기록. 길이는 옛 줄 수.</param>
-/// <param name="APrefix">앞에서부터 그대로인 줄 수.</param>
-/// <param name="ASuffix">뒤에서부터 그대로인 줄 수. APrefix + ASuffix 는 옛·새 줄 수를 넘지 않는다.</param>
-/// <param name="ANewCount">새 줄 수.</param>
-/// <remarks>뒤쪽은 비트째 옮긴다 — 기록마다 참조를 늘렸다 줄이지 않으므로 줄 수가 아니라 옮기는 바이트에만 비례한다.</remarks>
+/// <summary>Fits the per-line records to the new line count: keeps the first <paramref name="APrefix"/> and the last
+///   <paramref name="ASuffix"/> (moving the latter to the new end) and replaces what is between with empty
+///   records.</summary>
+/// <param name="ASlots">Per-line records. Length is the old line count.</param>
+/// <param name="APrefix">Number of lines unchanged from the start.</param>
+/// <param name="ASuffix">Number of lines unchanged from the end. APrefix + ASuffix does not exceed the old or new
+///   line count.</param>
+/// <param name="ANewCount">New line count.</param>
+/// <remarks>The tail is moved bit by bit: references are not raised and lowered per record, so it is proportional
+///   only to the bytes moved, not to the line count.</remarks>
 procedure SpliceWrapSlots(var ASlots: TArray<TWrapLineSlot>; const APrefix, ASuffix, ANewCount: Integer);
 
 implementation

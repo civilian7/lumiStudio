@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   ODBC 공통 타입 및 레코드.
+///   Common ODBC types and records.
 /// </summary>
 unit Data.Sql.Odbc.Types;
 
@@ -12,7 +12,7 @@ uses
 
 type
   /// <summary>
-  ///   ODBC 연결 파라미터
+  ///   ODBC connection parameters
   /// </summary>
   TOdbcConnectionParams = record
     Database: string;
@@ -23,7 +23,7 @@ type
     Password: string;
     Port: Integer;
     /// <summary>
-    ///   URI 스킴 (mssql, firebird 등). 빈 문자열이면 기본값 'mssql'.
+    ///   URI scheme (mssql, firebird etc.). If an empty string, the default 'mssql'.
     /// </summary>
     Scheme: string;
     TrustServerCertificate: string;
@@ -32,7 +32,7 @@ type
   end;
 
   /// <summary>
-  ///   ODBC 에러 예외
+  ///   ODBC error exception
   /// </summary>
   EOdbcError = class(Exception)
   private
@@ -40,75 +40,74 @@ type
   public
     constructor Create(AErrorCode: Integer; const AMessage: string);
 
-    /// <summary>예외를 생성할 때 전달한 ODBC 오류 코드를 반환합니다.</summary>
+    /// <summary>Returns the ODBC error code passed when the exception was created.</summary>
     property ErrorCode: Integer read FErrorCode;
   end;
 
 /// <summary>
-///   ODBC 연결 URI를 생성합니다 (password 포함).
+///   Builds an ODBC connection URI (including the password).
 /// </summary>
 /// <param name="AParams">
-///   연결 파라미터. Scheme이 비어있으면 'mssql' 사용.
+///   Connection parameters. If Scheme is empty, 'mssql' is used.
 /// </param>
 /// <returns>
-///   scheme://user:password@host:port/dbname?driver=... 형식 URI
+///   URI of the form scheme://user:password@host:port/dbname?driver=...
 /// </returns>
 function BuildOdbcURI(const AParams: TOdbcConnectionParams): string; overload;
 
 /// <summary>
-///   ODBC 연결 URI를 생성합니다 (password 미포함, 표시용).
+///   Builds an ODBC connection URI (without the password, for display).
 /// </summary>
 /// <param name="AScheme">
-///   URI 스킴 (mssql, firebird 등)
+///   URI scheme (mssql, firebird etc.)
 /// </param>
 /// <param name="AHost">
-///   호스트명
+///   Host name
 /// </param>
 /// <param name="APort">
-///   포트 번호
+///   Port number
 /// </param>
 /// <param name="AUser">
-///   사용자명
+///   User name
 /// </param>
 /// <param name="ADatabase">
-///   데이터베이스명
+///   Database name
 /// </param>
 /// <returns>
-///   scheme://user@host:port/dbname 형식 URI
+///   URI of the form scheme://user@host:port/dbname
 /// </returns>
 function BuildOdbcURI(const AScheme, AHost: string; APort: Integer; const AUser, ADatabase: string): string; overload;
 
 /// <summary>
-///   ODBC URI를 파싱합니다. scheme://... 또는 레거시 odbc:// 모두 지원.
+///   Parses an ODBC URI. Supports both scheme://... and the legacy odbc://.
 /// </summary>
 /// <param name="AURI">
-///   scheme://user[:password]@host:port/dbname?driver=... 형식 URI
+///   URI of the form scheme://user[:password]@host:port/dbname?driver=...
 /// </param>
 /// <param name="AParams">
-///   파싱 결과 (출력). Scheme 필드에 스킴이 저장됩니다.
+///   Parse result (output). The scheme is stored in the Scheme field.
 /// </param>
 /// <returns>
-///   파싱 성공 여부
+///   Whether parsing succeeded
 /// </returns>
 function ParseOdbcURI(const AURI: string; out AParams: TOdbcConnectionParams): Boolean;
 
 /// <summary>
-///   URI에 password를 삽입합니다.
+///   Inserts a password into a URI.
 /// </summary>
 /// <param name="AURI">
-///   password 없는 URI
+///   URI without a password
 /// </param>
 /// <param name="APassword">
-///   삽입할 password
+///   Password to insert
 /// </param>
 /// <returns>
-///   password가 포함된 URI
+///   URI containing the password
 /// </returns>
 /// <remarks>
-///   원본 URI가 trusted_connection=yes(통합 인증)인 경우, 통합 인증은
-///   자격증명을 사용하지 않으므로 주입한 password는 출력 URI에 반영되지
-///   않고 무시됩니다. trusted 연결에 password를 강제로 넣어야 한다면
-///   호출측에서 trusted_connection을 제거한 URI를 먼저 만들어야 합니다.
+///   If the original URI is trusted_connection=yes (integrated authentication), integrated authentication does not
+///   use credentials, so the inserted password is not reflected in the output URI and is ignored. If a password
+///   must be forced into a trusted connection, the caller has to first make a URI with trusted_connection removed.
 /// </remarks>
 function InsertPasswordToOdbcURI(const AURI, APassword: string): string;
 

@@ -1,12 +1,15 @@
 ﻿/// <summary>
-///   lumi-api 화면 — 왼쪽에 컬렉션 트리와 기록, 오른쪽에 요청·폴더·컬렉션·환경·실행 결과의 탭.
-///   단독 실행 파일(<c>TOOLS\ApiClient</c>)과 IDE 도킹 창이 같은 판을 얹는다.
+///   lumi-api screen — the collection tree and history on the left, tabs for request, folder, collection,
+///   environment and run results on the right.
+///   The standalone executable (<c>TOOLS\ApiClient</c>) and the IDE docking window host the same panel.
 /// </summary>
 /// <remarks>
-///   <para>트리에서 고른 것은 임시 탭에 열린다 — 고치거나 보내거나 두 번 누르기 전에는 다음에 고른 것이 그 자리를 쓴다.</para>
-///   <para>보내기는 작업 스레드에서 한다(토큰 받기 포함) — 화면이 멈추지 않고, 같은 버튼이나 Esc 로 취소한다.</para>
-///   <para>주의: 대화상자를 띄우지 않는다(저장 확인·파일 고르기는 얹는 쪽이 한다) — IDE 안에서도 같은 판을 쓰고,
-///   자동 시험이 대화상자에 막히지 않게.</para>
+///   <para>What is picked in the tree opens in a temporary tab — until you edit, send or double-click it, the next
+///   pick uses that place.</para>
+///   <para>Sending is done on a worker thread (including getting a token) — the screen does not freeze, and the
+///   same button or Esc cancels.</para>
+///   <para>Warning: it does not open dialogs (save confirmation and file picking are done by the host) — so that
+///   the same panel is used inside the IDE too, and automated tests are not blocked by dialogs.</para>
 /// </remarks>
 unit IdeApiClientView;
 
@@ -35,19 +38,19 @@ uses
   IdeApiClientPages;
 
 type
-  /// <summary>상태 알림(얹는 쪽이 상태 표시줄 등에 보인다).</summary>
+  /// <summary>Status notification (the host shows it in the status bar etc.).</summary>
   TApiStatusEvent = reference to procedure(const AText: string);
 
-  /// <summary>trace id 로 로그를 보라는 요청(얹는 쪽이 로그 뷰어를 연다).</summary>
+  /// <summary>Request to see the log by trace id (the host opens the log viewer).</summary>
   TApiTraceEvent = reference to procedure(const ATraceId: string);
 
-  /// <summary>예·아니요를 묻는다. 얹는 쪽이 정하지 않았으면 예로 친다.</summary>
+  /// <summary>Asks yes or no. If the host did not set it, it counts as yes.</summary>
   TApiConfirmEvent = reference to function(const AText: string): Boolean;
 
-  /// <summary>파일 하나를 고른다. 거짓이면 그만둔 것이다.</summary>
+  /// <summary>Picks one file. False means it was cancelled.</summary>
   TApiChooseFileEvent = reference to function(ASave: Boolean; const ATitle: string; var AFileName: string): Boolean;
 
-  /// <summary>REST API 테스트 클라이언트 판.</summary>
+  /// <summary>REST API test client panel.</summary>
   TApiClientView = class(TApiWorkspace)
   strict private
     FFileName: string;
@@ -125,46 +128,50 @@ type
     procedure ShowTrace(const ATraceId: string); override;
     function CanShowTrace: Boolean; override;
 
-    /// <summary>새 빈 컬렉션(요청 하나).</summary>
+    /// <summary>New empty collection (one request).</summary>
     procedure NewCollection;
-    /// <summary>파일을 연다 — 같은 폴더의 환경 파일도 읽는다.</summary>
+    /// <summary>Opens a file — also reads the environment files of the same folder.</summary>
     procedure OpenFile(const AFileName: string);
-    /// <summary>다른 곳에서 만든 컬렉션을 연다(파일 없음). 소유권을 넘겨받는다.</summary>
+    /// <summary>Opens a collection made elsewhere (no file). Takes over ownership.</summary>
     procedure TakeCollection(const ACollection: TApiCollection);
-    /// <summary>Postman 컬렉션·환경이나 OpenAPI 파일을 가져온다. 컬렉션이면 지금 것을 대신하고, 환경이면 더한다.
-    ///   실패하면 이유를 상태로 알리고 거짓을 돌려준다.</summary>
+    /// <summary>Imports a Postman collection or environment, or an OpenAPI file. A collection replaces the current
+    ///   one, an environment is added.
+    ///   On failure, reports the reason as status and returns False.</summary>
     function ImportFile(const AFileName: string): Boolean;
-    /// <summary>저장한다. <c>AFileName</c> 이 비면 지금 파일에.</summary>
+    /// <summary>Saves. If <c>AFileName</c> is empty, into the current file.</summary>
     procedure SaveFile(const AFileName: string = '');
-    /// <summary>지금 탭의 요청을 보낸다(보내는 중이면 취소). 폴더나 컬렉션의 탭이면 실행한다.</summary>
+    /// <summary>Sends the request of the current tab (cancels if sending). On a folder or collection tab, runs
+/// it.</summary>
     procedure SendOrCancel;
-    /// <summary>선택한 폴더(없으면 최상위)에 새 요청.</summary>
+    /// <summary>New request in the selected folder (the top level if none).</summary>
     procedure AddRequest;
-    /// <summary>선택한 폴더(없으면 최상위)에 새 폴더.</summary>
+    /// <summary>New folder in the selected folder (the top level if none).</summary>
     procedure AddFolder;
-    /// <summary>선택한 항목을 지운다.</summary>
+    /// <summary>Deletes the selected item.</summary>
     procedure DeleteSelected;
-    /// <summary>선택한 항목의 복사본을 바로 아래에 만든다.</summary>
+    /// <summary>Makes a copy of the selected item right below it.</summary>
     procedure DuplicateSelected;
-    /// <summary>선택한 항목을 같은 폴더 안에서 한 자리 옮긴다.</summary>
+    /// <summary>Moves the selected item one position within the same folder.</summary>
     procedure MoveSelected(ADown: Boolean);
-    /// <summary>선택한 폴더(요청이면 그것 하나, 없으면 컬렉션)를 실행한다.</summary>
+    /// <summary>Runs the selected folder (only that one if a request, the collection if none).</summary>
     procedure RunSelected;
-    /// <summary>항목을 트리에서 고르고 탭으로 연다.</summary>
+    /// <summary>Selects an item in the tree and opens it in a tab.</summary>
     procedure SelectItem(const AItem: TApiItem; AKeep: Boolean = False);
-    /// <summary>환경 탭을 연다.</summary>
+    /// <summary>Opens the environment tab.</summary>
     procedure EditEnvironments;
-    /// <summary>curl 명령을 요청으로 가져온다(선택한 폴더에). 실패하면 이유를 상태로 알린다.</summary>
+    /// <summary>Imports a curl command as a request (into the selected folder). On failure, reports the reason as
+/// status.</summary>
     procedure ImportCurl(const ACommand: string);
-    /// <summary>지금 요청을 curl 명령으로(변수를 풀고 인증 헤더 포함). 작업 스레드에서 만들어 <c>ADone</c> 에 준다.</summary>
+    /// <summary>The current request as a curl command (with variables resolved and including authentication headers).
+/// Made on a worker thread and given to <c>ADone</c>.</summary>
     procedure ExportCurl(const ADone: TProc<string>);
-    /// <summary>지금 탭(없으면 nil).</summary>
+    /// <summary>Current tab (nil if none).</summary>
     function ActivePage: TApiPage;
-    /// <summary>열린 파일(새 컬렉션이면 빈 값).</summary>
+    /// <summary>Open file (an empty value for a new collection).</summary>
     property FileName: string read FFileName;
-    /// <summary>저장하지 않은 변경이 있는가.</summary>
+    /// <summary>Whether there are unsaved changes.</summary>
     property Modified: Boolean read FModified;
-    /// <summary>지금 탭의 마지막 응답(없으면 nil).</summary>
+    /// <summary>Last response of the current tab (nil if none).</summary>
     property LastResponse: TApiResponse read GetLastResponse;
     property Tree: TTreeView read FTree;
     property HistoryTree: TTreeView read FHistoryTree;

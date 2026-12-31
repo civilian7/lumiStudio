@@ -255,6 +255,7 @@ type
     property Bottom: Integer index 3 read FBottom write SetValue default 3;
   end;
 
+  /// <summary>Space kept inside a control's edges, around its children or content: <c>Left</c>, <c>Top</c>, <c>Right</c>, <c>Bottom</c>.</summary>
   TPadding = class(TMargins)
   protected
     class function DefaultValue: Integer; override;
@@ -421,6 +422,7 @@ type
   TTypedTextStep = (tyAsk, tyKeepBack, tyLetGo, tyDrop);
   TTypedTextEvent = function(AStep: TTypedTextStep): Boolean of object;
 
+  /// <summary>Base of every visual control: place and size, visibility, enabling, hint and mouse events.</summary>
   TControl = class(TComponent)
   private
     FParent: TControl;
@@ -1275,7 +1277,7 @@ type
     property Padding: TPadding read FPadding write AssignPadding;
     { True: Align keeps Margins free around it }
     property AlignWithMargins: Boolean read FAlignWithMargins write SetAlignWithMargins default False;
-    { the right button's menu, as Delphi's: an SC TPopupMenu (Vcl.Bar), shown by SC's controls; told when
+    { the right button's menu, as Delphi's: a platform TPopupMenu (Vcl.Bar), shown by the platform's controls; told when
       it goes (FreeNotification) }
     property PopupMenu: TComponent read FPopupMenu write SetPopupMenu;
     { the mouse pointer while it is dragged }
@@ -1345,7 +1347,7 @@ type
     property DoubleBuffered: Boolean read FDoubleBuffered write FDoubleBuffered;
     { right-to-left reading (data: the platform lays out left to right); public, as Delphi's }
     property BiDiMode: TBiDiMode read FBiDiMode write FBiDiMode default bdLeftToRight;
-    { VCL's GDI canvas, on a screen-compatible memory DC: SC measures text with it }
+    { VCL's GDI canvas, on a screen-compatible memory DC: the platform measures text with it }
     property Canvas: Vcl.Graphics.TCanvas read GetCanvas;
   public
     { the helper's, as the class's own: Delphi code reaches them unqualified,

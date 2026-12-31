@@ -1,13 +1,15 @@
 ﻿unit Vcl.Mask;
 
 { merged (tools\vclport\merge_units.py): SCRegexMask, SCMaskEdit }
-(* 정규식 마스크 엔진 — 입력 중 판정을 위한 작은 정규식(Thompson NFA).
+(* Regex mask engine: a small regular expression (Thompson NFA) for judging during input.
 
-  주의: System.RegularExpressions 는 「다 맞는가」만 답한다. 마스크는 입력 <b>도중</b>에 「지금까지 친 글이 맞는 글의 앞부분이
-    될 수 있는가」를 물어야 한다(안 되는 글자는 받지 않는다) — 그래서 NFA 를 직접 돈다(상태 집합이 비지 않으면 앞부분).
-  주의: 지원: 글자, 이스케이프(\d \w \s \D \W \S, \x{HHHH}, \uHHHH, 특수 문자), 문자 집합 [...](범위·부정·이스케이프), ., 묶음
-    (...)·(?:...), 고르기 |, 반복 * + ? {n} {n,} {n,m}. ^ 와 $ 는 마스크가 늘 전체를 보므로 무시한다.
-    역참조·앞보기 같은 것은 마스크에 뜻이 없어 받지 않는다(ERegexMaskError). *)
+  Warning: System.RegularExpressions answers only "does it all match". A mask must ask <c>during</c> input "can what
+    has been typed so far be a prefix of a matching text" (characters that cannot are not accepted), so the NFA is run
+    directly (a prefix if the state set is not empty).
+  Warning: supported: literals, escapes (\d \w \s \D \W \S, \x{HHHH}, \uHHHH, special characters), character sets
+    [...] (ranges, negation, escapes), ., groups (...) and (?:...), alternation |, repetition * + ? {n} {n,} {n,m}.
+    ^ and $ are ignored because the mask always looks at the whole. Backreferences, lookahead and the like have no
+    meaning in a mask and are not accepted (ERegexMaskError). *)
 
 interface
 
@@ -25,19 +27,19 @@ uses
 
 type
   /// <summary>
-  ///   델파이의 마스크 예외. 이 유닛은 스스로 내지 않는다 — <c>ValidateError</c> 의 기본은 경고 표시다. 예외가 필요한
-  ///   코드는 <c>ValidateError</c> 를 재정의해 이것을 낸다.
+  ///   The Delphi mask exception. This unit does not raise it itself: the default of <c>ValidateError</c> is a warning
+  ///   display. Code that needs an exception overrides <c>ValidateError</c> and raises this.
   /// </summary>
   EDBEditError = class(Exception);
 
-  /// <summary>식 문법 오류.</summary>
+  /// <summary>Expression syntax error.</summary>
   ERegexMaskError = class(Exception);
 
-  /// <summary>정규식 마스크 — 식을 한 번 엮어 두고 입력 글을 판정한다.</summary>
+  /// <summary>Regex mask: compiles the expression once and judges input text.</summary>
   TRegexMask = class
   private
     type
-      { 코드 포인트 범위 — 서로게이트 쌍(이모지·확장 한자)도 글자 하나로 다룬다. }
+      { Code point ranges: surrogate pairs (emoji, extended Han characters) are handled as one character. }
       TRange = record
         Lo, Hi: UCS4Char;
       end;
@@ -46,17 +48,17 @@ type
 
       TState = record
         Kind: TStateKind;
-        { skChar — 받는 글자 집합 }
+        { skChar: the set of accepted characters }
         Ranges: TArray<TRange>;
         Negated: Boolean;
-        { skChar 의 다음 / skSplit 의 두 갈래 }
+        { Next of skChar / the two branches of skSplit }
         Out1: Integer;
         Out2: Integer;
       end;
 
       TFrag = record
         Start: Integer;
-        Outs: TArray<Integer>;   { 이어 붙일 자리 — 상태 번호*2 + (0=Out1, 1=Out2) }
+        Outs: TArray<Integer>;   { Places to connect: state number*2 + (0=Out1, 1=Out2) }
       end;
 
       TNodeKind = (nkSet, nkConcat, nkAlt, nkRepeat, nkEmpty);
@@ -67,7 +69,7 @@ type
         Negated: Boolean;
         Children: TArray<TNode>;
         MinCount: Integer;
-        MaxCount: Integer;       { -1 = 끝없음 }
+        MaxCount: Integer;       { -1 = unbounded }
         destructor Destroy; override;
       end;
   private
@@ -75,7 +77,7 @@ type
     FStates: TArray<TState>;
     FStart: Integer;
     FPos: Integer;
-    { 파서 }
+    { Parser }
     function Peek: Char;
     function AtEnd: Boolean;
     function Next: Char;
@@ -93,22 +95,24 @@ type
     function CompileOnce(ANode: TNode): TFrag;
     procedure AddClosure(AState: Integer; var ASet: TArray<Boolean>);
     function Accepts(const AState: TState; C: UCS4Char): Boolean;
-    /// <summary>패턴에서 글자 하나를 읽는다 — 서로게이트 쌍이면 둘을 합친 코드 포인트.</summary>
+    /// <summary>Reads one character from the pattern: for a surrogate pair, the combined code point.</summary>
     function NextCodePoint(AFirst: Char): UCS4Char;
     function StatesAfter(const AText: string; out ASet: TArray<Boolean>): Boolean;
   public
-    /// <summary>식을 엮는다.</summary>
-    /// <exception cref="ERegexMaskError">문법 오류 — 까닭과 자리를 담는다.</exception>
+    /// <summary>Compiles the expression.</summary>
+    /// <exception cref="ERegexMaskError">Syntax error: carries the reason and position.</exception>
     constructor Create(const APattern: string);
-    /// <summary>이 글 뒤에 무언가를 더 쳐서 식에 맞출 수 있는가(빈 글은 늘 True).</summary>
+    /// <summary>Whether something more typed after this text could match the expression (always True for an empty
+/// text).</summary>
     function IsPrefix(const AText: string): Boolean;
-    /// <summary>이 글이 식에 다 맞는가.</summary>
+    /// <summary>Whether this text matches the whole expression.</summary>
     function IsComplete(const AText: string): Boolean;
     /// <summary>
-    ///   이 글 다음에 올 수 있는 글자가 꼭 하나뿐이면 그 글자(구분자 자동 채우기) — 없거나 여럿이거나 이미 다 맞으면 #0.
+    ///   If exactly one character can come after this text, that character (auto-filling separators); #0 if none, or
+    ///   several, or it already matches fully.
     /// </summary>
     function NextForced(const AText: string): Char;
-    /// <summary>마스크를 만들 때 넘긴 정규식을 그대로 돌려준다.</summary>
+    /// <summary>Returns the regular expression passed when the mask was created, as is.</summary>
     property Pattern: string read FPattern;
   end;
 
@@ -117,24 +121,26 @@ type
 
 
 type
-  /// <summary>마스크 종류 — 표준(VCL TMaskEdit 표기) 또는 정규식.</summary>
+  /// <summary>Mask kind: standard (VCL TMaskEdit notation) or regex.</summary>
   TMaskEditKind = (
-    /// <summary>VCL TMaskEdit 와 같은 슬롯 표기(0 9 L A …) — 자리가 고정된 입력.</summary>
+    /// <summary>Slot notation as in VCL TMaskEdit (0 9 L A …): input with fixed positions.</summary>
     mekStandard,
     /// <summary>
-    ///   정규식 — 길이가 바뀌는 입력(이메일·숫자 범위·고르기 …). 맞을 수 없는 글자는 받지 않고, 반드시 와야 하는 구분자는
-    ///   스스로 채운다. 다 맞지 않으면 검사(ValidateInput)가 오류를 낸다.
+    ///   Regex: input whose length varies (email, numeric range, alternatives …). Characters that cannot match are not
+    ///   accepted, and separators that must come are filled automatically. If not fully matched, validation
+    ///   (ValidateInput) raises an error.
     /// </summary>
     mekRegex
   );
 
   /// <summary>
-  ///   입력 서식을 강제하는 편집기(전화번호·주민번호·날짜 등).
+  ///   Editor that enforces an input format (phone numbers, resident registration numbers, dates etc.).
   /// </summary>
   /// <remarks>
-  ///   <c>Text</c> 는 값입니다. 채우지 않은 칸은 밑줄이 아니라 공백이고(<c>12 -    </c>), 마스크의 둘째 항목이 <c>0</c> 이면
-  ///   구분자를 뺍니다. 주의: 아무것도 치지 않았으면 빈 글입니다(델파이는 구분자와 공백을 돌려준다).
-  ///   <c>SelStart</c> 와 <c>SelText</c> 는 화면에 보이는 글의 자리와 글자입니다.
+  ///   <c>Text</c> is the value. Unfilled positions are spaces, not underscores (<c>12 -    </c>), and if the second
+  ///   field of the mask is <c>0</c>, the separators are removed. Warning: if nothing was typed, it is an empty string
+  ///   (Delphi returns the separators and spaces).
+  ///   <c>SelStart</c> and <c>SelText</c> are the position and characters of the text shown on screen.
   /// </remarks>
   TCustomMaskEdit = class(TCustomEdit)
   private
@@ -146,9 +152,9 @@ type
     FMask: TEditMaskPattern;
     procedure SetMaskKind(AValue: TMaskEditKind);
     function  GetEditText: string;
-    /// <summary>구분자 입력으로 현재 숫자 그룹을 오른쪽 정렬 마감하고 다음 그룹으로 이동.</summary>
+    /// <summary>On a separator input, closes the current digit group right-aligned and moves to the next group.</summary>
     function  CommitDigitGroup(ASep: Char): Boolean;
-    /// <summary>캐럿이 속한 연속 숫자 슬롯 구간.</summary>
+    /// <summary>The run of consecutive digit slots the caret belongs to.</summary>
     function  CurrentDigitGroup(out AFrom, ATo: Integer): Boolean;
     function  IsDigitSlot(AIndex: Integer): Boolean;
     function  IsInputSlot(AIndex: Integer): Boolean;
@@ -158,8 +164,8 @@ type
     procedure SetEditMask(const AValue: string);
   protected
     /// <summary>
-    ///   <see cref="ValidateEdit"/> 가 채워지지 않은 필수 자리를 찾았을 때 부른다 — 델파이의 같은 이름. 기본은
-    ///   경고를 보인다(델파이는 예외를 낸다). 옮긴 코드가 재정의해 제 알림으로 바꾼다.
+    ///   Called when <see cref="ValidateEdit"/> finds an unfilled required position: same name as Delphi's. By default
+    ///   it shows a warning (Delphi raises an exception). Ported code overrides it to use its own notification.
     /// </summary>
     procedure ValidateError; virtual;
     function  ProcessChar(var AChar: Char; APos: Integer): Boolean; override;
@@ -173,43 +179,47 @@ type
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
-    /// <summary>정규식 마스크가 켜져 있는가(MaskKind = mekRegex 이고 식이 있음).</summary>
+    /// <summary>Whether the regex mask is on (MaskKind = mekRegex and there is an expression).</summary>
     function  IsRegexMasked: Boolean;
-    /// <summary>정규식 마스크에서 지금 글이 식에 다 맞는가. 정규식 마스크가 아니면 True.</summary>
+    /// <summary>Whether the current text matches the whole expression in a regex mask. True if not a regex mask.</summary>
     function  IsRegexComplete: Boolean;
-    /// <summary>선언 규칙 + 마스크 — 정규식 마스크면 다 맞는지도 본다(식이 틀렸으면 그 까닭).</summary>
+    /// <summary>Declared rules + mask: for a regex mask also checks for a full match (if the expression is wrong, the
+/// reason).</summary>
     function  ValidateInput(out AError: string): Boolean; override;
 
-    /// <summary>마스크 모드에서 각 입력 문자를 현재 캐럿 슬롯부터 리터럴 자동 스킵 후
-    ///   입력 슬롯에 overwrite 합니다. 마스크 미설정 시 베이스 삽입 동작.</summary>
+    /// <summary>In mask mode, overwrites input slots with each input character from the current caret slot, after
+    ///   automatically skipping literals. Without a mask, the base insertion behavior.</summary>
     procedure InsertText(const AStr: string); override;
     function  IsFilled: Boolean; override;
 
-    /// <summary>마스크 모드에서 캐럿 이전 입력 슬롯을 채움문자로 되돌리고 캐럿을 그 슬롯으로
-    ///   이동합니다. 이전 입력 슬롯이 없으면 무동작. 마스크 미설정 시 베이스 Backspace 동작.</summary>
+    /// <summary>In mask mode, restores the input slot before the caret to the fill character and moves the caret to that
+    ///   slot. Does nothing if there is no previous input slot. Without a mask, the base Backspace behavior.</summary>
     procedure MaskBackspace;
-    { 고른 글자의 입력 칸을 채움문자로 되돌리고 캐럿을 선택 앞에 둔다. 지운 칸이 없으면 False. }
+    { Restores the input positions of the selected characters to the fill character and puts the caret before the
+  selection. False if no position was cleared. }
     function  BlankSelection: Boolean;
 
-    /// <summary>각 입력 슬롯의 필수(0/L/A/C/#) 충족 여부를 검사하고, 미충족 시
-    ///   베이스 ShowRequiredWarning 으로 경고 말풍선을 표시합니다.</summary>
+    /// <summary>Checks whether each required input slot (0/L/A/C/#) is filled, and if not, shows the warning balloon with
+    ///   the base ShowRequiredWarning.</summary>
     procedure ValidateEdit;
-    /// <summary><see cref="Vcl.Base.Controls.TControl.InputUnread"/> 참조.</summary>
+    /// <summary>See <see cref="Vcl.Base.Controls.TControl.InputUnread"/>.</summary>
     function InputUnread(out AReason: string): Boolean; override;
-    /// <summary>마스크가 설정되어 있으면(EditMask &lt;&gt; '') True.</summary>
+    /// <summary>True if a mask is set (EditMask &lt;&gt; '').</summary>
     function  IsMasked: Boolean;
   published
     /// <summary>
-    ///   마스크 종류 — 표준(기본) 또는 정규식. 주의: EditMask 보다 먼저 선언한다 — DFM 에서 종류를 먼저 읽어야 식을 바르게 해석한다.
+    ///   Mask kind: standard (default) or regex. Warning: declared before EditMask: the DFM must read the kind first
+    ///   to interpret the expression correctly.
     /// </summary>
     property MaskKind: TMaskEditKind read FMaskKind write SetMaskKind default mekStandard;
-    { EditText 는 읽기 전용(마스크 적용 결과)이라 스트리밍 대상이 아니다 — public 유지. }
+    { EditText is read-only (the result of applying the mask) and not subject to streaming: kept public. }
     /// <summary>
-    ///   입력 서식 문자열. 비우면 보통 편집기와 같이 동작합니다. 바꾸면 있던 값을 새 서식에 맞춰 보입니다.
+    ///   Input format string. If empty, behaves like an ordinary editor. Changing it shows the existing value fitted
+    ///   to the new format.
     /// </summary>
-    /// <remarks>VCL <c>TMaskEdit.EditMask</c> 와 같은 표기를 씁니다.</remarks>
+    /// <remarks>Uses the same notation as VCL <c>TMaskEdit.EditMask</c>.</remarks>
     property EditMask: string read FEditMask write SetEditMask;
-    /// <summary>리터럴/채움문자를 제외한 순수 입력값.</summary>
+    /// <summary>The pure input value, excluding literal and fill characters.</summary>
     property EditText: string read GetEditText;
   end;
 

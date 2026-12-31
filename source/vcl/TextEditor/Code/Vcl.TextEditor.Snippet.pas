@@ -3,17 +3,19 @@
 {$I Vcl.TextEditor.Defines.inc}
 
 (*
-  TextEditor.SCSnippet — Monaco/LSP 스니펫 Tier 2 엔진
-  ===================================================
-  $1/$2/$0 탭스톱, ${1:default} 플레이스홀더, 미러(동일 $N 다중 출현 동기), ${1|a,b|}
-  choice(첫 옵션) 지원. 변수($TM_* 등)는 Tier 3 — 여기선 빈/리터럴 처리.
+  TextEditor.SCSnippet: Monaco/LSP snippet Tier 2 engine
+  ======================================================
+  Supports $1/$2/$0 tab stops, ${1:default} placeholders, mirrors (multiple occurrences of the same $N kept in
+  sync), and ${1|a,b|} choice (first option). Variables ($TM_* and the like) are Tier 3: handled here as
+  empty or literal.
 
-  설계 핵심: 탭스톱 값(FValues[index])을 단일 소스로 두고, Tab 이동마다 활성 필드의
-  현재 텍스트를 읽어 값에 반영한 뒤 스니펫 영역 전체를 재렌더(영역 교체)한다. 이렇게
-  하면 미러 동기와 편집에 따른 위치 이동이 개별 오프셋 산술 없이 일관 처리된다.
-  내부 렌더 문자열은 줄바꿈을 #10 로 통일해 (line,col) 좌표 계산을 안정화한다.
+  Core design: the tab stop values (FValues[index]) are the single source; on each Tab move the current text of
+  the active field is read into the value and the whole snippet area is re-rendered (area replacement). This way
+  mirror sync and position shifts from editing are handled consistently without individual offset arithmetic.
+  The internal render string unifies line breaks to #10 to keep (line,col) coordinate calculation stable.
 
-  주의: GUI 동작은 컴파일 검증만 가능(헤드리스). 실제 키 입력 흐름은 런타임 확인 권장.
+  Warning: GUI behavior can only be compile-verified (headless). Checking the real key input flow at run time
+  is recommended.
 *)
 
 {$REGION 'uses'}
@@ -33,21 +35,21 @@ type
 
   TSnippetNode = record
     Kind: TSnippetNodeKind;
-    Text: string;    // snkText: 리터럴 / snkStop: (사용 안 함, 값은 FValues)
-    Index: Integer;  // snkStop: 탭스톱 인덱스(0=최종)
+    Text: string;    // snkText: literal / snkStop: (not used; the value is in FValues)
+    Index: Integer;  // snkStop: tab stop index (0 = final)
   end;
 
-  /// <summary>단일 스니펫 전개 세션. Editor 에 붙여 Start→Next/Prev 로 탭스톱 순회.</summary>
+  /// <summary>One snippet expansion session. Attach to Editor and walk the tab stops with Start→Next/Prev.</summary>
   TSnippetSession = class
   strict private
     FEditor: TTextEditor;
     FNodes: TArray<TSnippetNode>;
     FValues: TDictionary<Integer, string>;
-    FOrder: TArray<Integer>;          // 방문 순서: 1,2,...,N, 그 다음 0
-    FPrimaryOffset: TDictionary<Integer, Integer>; // 인덱스→최초 출현 char offset(0-base)
+    FOrder: TArray<Integer>;          // visiting order: 1,2,...,N, then 0
+    FPrimaryOffset: TDictionary<Integer, Integer>; // index → char offset of the first occurrence (0-based)
     FPrimaryLen: TDictionary<Integer, Integer>;
-    FAnchor: TTextEditorTextPosition; // 삽입 시작 위치
-    FRender: string;                  // 현재 렌더 문자열(#10 줄바꿈)
+    FAnchor: TTextEditorTextPosition; // insertion start position
+    FRender: string;                  // current render string (#10 line breaks)
     FActiveOrderIdx: Integer;
     FActiveStart: TTextEditorTextPosition;
     FActive: Boolean;
@@ -61,13 +63,15 @@ type
     constructor Create(const AEditor: TTextEditor);
     destructor Destroy; override;
 
-    /// <summary>스니펫 본문을 파싱·삽입하고 첫 탭스톱을 활성화. 탭스톱이 없으면 평문 삽입 후 False.</summary>
+    /// <summary>Parses and inserts the snippet body and activates the first tab stop. With no tab stop, inserts
+/// plain text and returns False.</summary>
     function Start(const ABody: string): Boolean;
-    /// <summary>활성 필드를 확정(미러 동기)하고 다음 탭스톱으로. 최종($0/끝) 도달 시 False(세션 종료).</summary>
+    /// <summary>Commits the active field (mirror sync) and moves to the next tab stop. Returns False on reaching the
+/// final one ($0/end), which ends the session.</summary>
     function Next: Boolean;
-    /// <summary>이전 탭스톱으로.</summary>
+    /// <summary>Goes to the previous tab stop.</summary>
     function Prev: Boolean;
-    /// <summary>세션 종료(편집 내용은 유지).</summary>
+    /// <summary>Ends the session (the edits are kept).</summary>
     procedure Cancel;
 
     property Active: Boolean read FActive;

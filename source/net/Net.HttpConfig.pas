@@ -1,14 +1,14 @@
 ﻿{******************************************************************************}
 {                                                                              }
-{       HTTP 서버 설정 파일 부트스트랩 (JSON)                                   }
+{       HTTP server configuration file bootstrap (JSON)                                   }
 {                                                                              }
 {******************************************************************************}
 unit Net.HttpConfig;
 
 (*
-  JSON 설정 파일로 HTTP 서버를 한 번에 구성한다.
+  Configures an HTTP server in one go from a JSON configuration file.
 
-  스키마(모든 필드 선택):
+  Schema (all fields optional):
   {
     "addr": "0.0.0.0",
     "port": 8080,
@@ -40,19 +40,20 @@ unit Net.HttpConfig;
     "modules_install_all": true
   }
 
-  사용:
+  Usage:
     var Cfg := THttpServerConfig.LoadFromFile('config.json');
     var Srv := THttpServer.Create(Cfg.IoThreads);
-    Cfg.ApplyTo(Srv, Guard, AccessLog);   // Guard/AccessLog 는 호출자가 보관(서버보다 오래)
-    var Tls := Cfg.NewTlsAcceptor;        // ssl 이 아니면 nil. 서버보다 오래 산다
+    Cfg.ApplyTo(Srv, Guard, AccessLog);   // the caller keeps Guard/AccessLog (longer than the server)
+    var Tls := Cfg.NewTlsAcceptor;        // nil unless ssl. Outlives the server
     if Tls <> nil then
       Srv.OnLowerProtocol := Tls.NewProtocol;
     Srv.Start(Cfg.Addr, Cfg.Port);
 
-  io_threads 가 0 이면 프로세스가 나눠 쓰는 스레드 묶음이다. body_limit_bytes 는 본문을 받기 전에 견주는 한도라서
-  max_post_data_size 와 합쳐 작은 쪽을 쓴다. static 의 url 은 '/접두/:file'(한 단계)이나 '/접두/*'(하위 폴더까지)이다.
+  If io_threads is 0, it is the thread pool the process shares. body_limit_bytes is a limit compared before the body is
+  received, so it is combined with max_post_data_size and the smaller one is used. The url of static is
+  '/prefix/:file' (one level) or '/prefix/*' (including subfolders).
 
-  비고: 파일 시스템 경로의 슬래시는 OS-별 정규화 없이 그대로 사용.
+  Note: slashes of file system paths are used as is, without OS-specific normalization.
 *)
 
 interface
@@ -78,38 +79,38 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>설정 로드 실패 시 발생하는 예외.</summary>
+  /// <summary>Exception raised when loading the configuration fails.</summary>
   EHttpConfig = class(Exception);
 
-  /// <summary>정적 파일 라우트 하나의 설정.</summary>
+  /// <summary>Configuration of one static file route.</summary>
   TStaticRouteSpec = record
-    UrlPattern: string;          // 예: '/static/:file'
+    UrlPattern: string;          // e.g. '/static/:file'
     LocalDir: string;
-    FileParam: string;           // 와일드카드 파라미터 이름(기본 'file')
-    Precompressed: Boolean;      // .br/.gz fallback 사용
+    FileParam: string;           // Wildcard parameter name (default 'file')
+    Precompressed: Boolean;      // Use the .br/.gz fallback
   end;
 
-  /// <summary>기본 미들웨어 구성 값.</summary>
+  /// <summary>Default middleware configuration values.</summary>
   TMiddlewareSpec = record
     Cors: Boolean;
     SecurityHeaders: Boolean;
     Hsts: Boolean;
     NoCache: Boolean;
     AccessLogDir: string;
-    BodyLimitBytes: Int64;       // 0=비활성
-    RateLimitMax: Integer;       // 0=비활성
+    BodyLimitBytes: Int64;       // 0=disabled
+    RateLimitMax: Integer;       // 0=disabled
     RateLimitWindowSec: Integer;
     ETag: Boolean;
     ResponseTime: Boolean;
     RequestID: Boolean;
   end;
 
-  /// <summary>접속 가드 설정.</summary>
+  /// <summary>Connection guard settings.</summary>
   TGuardSpec = record
-    MaxPerIp: Integer;           // 0=비활성
+    MaxPerIp: Integer;           // 0=disabled
   end;
 
-  /// <summary>HTTP 서버 설정. JSON 에서 읽고 서버에 적용한다.</summary>
+  /// <summary>HTTP server settings. Read from JSON and applied to a server.</summary>
   THttpServerConfig = class
   strict private
     FAddr: string;
@@ -129,52 +130,52 @@ type
     procedure ParseJson(const AJson: TJsonObject);
   public
     constructor Create;
-    /// <summary>JSON 문자열에서 로드.</summary>
+    /// <summary>Loads from a JSON string.</summary>
     class function LoadFromJson(const AJsonText: string): THttpServerConfig; static;
-    /// <summary>파일에서 로드(UTF-8).</summary>
+    /// <summary>Loads from a file (UTF-8).</summary>
     class function LoadFromFile(const APath: string): THttpServerConfig; static;
 
     /// <summary>
-    ///   서버에 설정 적용. 서버를 시작하기 전에 부른다. 주소·포트와 TLS 는 여기서 걸지 않는다(Start, NewTlsAcceptor).
-    ///   AGuard 가 nil 이면 자동 생성 후 AGuard 에 반환(호출자가 Free).
-    ///   AAccessLog 도 동일(access_log_dir 가 설정된 경우만 생성).
+    ///   Applies the settings to a server. Call before starting the server. Address, port and TLS are not set here
+    ///   (Start, NewTlsAcceptor). If AGuard is nil, one is created and returned in AGuard (the caller frees it). Same
+    ///   for AAccessLog (created only when access_log_dir is set).
     /// </summary>
     procedure ApplyTo(const AServer: THttpServer;
       var AGuard: THttpGuard;
       var AAccessLog: THttpAccessLog);
 
-    /// <summary>cert_pem_file 과 key_pem_file 로 만든 TLS. 호출자가 Free 한다(서버보다 뒤에). ssl 이 아니면 nil.</summary>
-    /// <exception cref="ETlsSettings">인증서나 키를 읽지 못했거나 짝이 아니다.</exception>
+    /// <summary>TLS built from cert_pem_file and key_pem_file. The caller frees it (after the server). nil unless ssl.</summary>
+    /// <exception cref="ETlsSettings">The certificate or key could not be read, or they do not match.</exception>
     function NewTlsAcceptor: TTlsAcceptor;
 
-    // 읽기 전용 프로퍼티
-    /// <summary>바인딩 주소. 기본 0.0.0.0.</summary>
+    // Read-only properties
+    /// <summary>Bind address. Default 0.0.0.0.</summary>
     property Addr: string read FAddr;
-    /// <summary>리슨 포트. 기본 8080.</summary>
+    /// <summary>Listen port. Default 8080.</summary>
     property Port: Word read FPort;
-    /// <summary>TLS 사용 여부.</summary>
+    /// <summary>Whether TLS is used.</summary>
     property Ssl: Boolean read FSsl;
-    /// <summary>인증서 PEM 파일 경로.</summary>
+    /// <summary>Path of the certificate PEM file.</summary>
     property CertPemFile: string read FCertPemFile;
-    /// <summary>개인 키 PEM 파일 경로.</summary>
+    /// <summary>Path of the private key PEM file.</summary>
     property KeyPemFile: string read FKeyPemFile;
-    /// <summary>최대 동시 연결 수. 0 이면 서버의 기본값.</summary>
+    /// <summary>Maximum number of concurrent connections. 0 means the server's default.</summary>
     property MaxConnections: Integer read FMaxConnections;
-    /// <summary>요청 헤더 최대 크기(바이트). 기본 1MB.</summary>
+    /// <summary>Maximum request header size (bytes). Default 1MB.</summary>
     property MaxHeaderSize: Int64 read FMaxHeaderSize;
-    /// <summary>요청 본문 최대 크기(바이트). 기본 64MB.</summary>
+    /// <summary>Maximum request body size (bytes). Default 64MB.</summary>
     property MaxPostDataSize: Int64 read FMaxPostDataSize;
-    /// <summary>요청 읽기 제한 시간(밀리초). 기본 30000.</summary>
+    /// <summary>Request read time limit (milliseconds). Default 30000.</summary>
     property RequestReadTimeoutMs: Int64 read FRequestReadTimeoutMs;
-    /// <summary>입출력 스레드 수.</summary>
+    /// <summary>Number of I/O threads.</summary>
     property IoThreads: Integer read FIoThreads;
-    /// <summary>접속 가드 설정.</summary>
+    /// <summary>Connection guard settings.</summary>
     property Guard: TGuardSpec read FGuard;
-    /// <summary>기본 미들웨어 설정.</summary>
+    /// <summary>Default middleware settings.</summary>
     property Middleware: TMiddlewareSpec read FMiddleware;
-    /// <summary>정적 파일 라우트 목록.</summary>
+    /// <summary>List of static file routes.</summary>
     property StaticRoutes: TArray<TStaticRouteSpec> read FStatic;
-    /// <summary>참이면 등록된 모듈을 모두 서버에 설치한다.</summary>
+    /// <summary>If True, installs all registered modules on the server.</summary>
     property ModulesInstallAll: Boolean read FModulesInstallAll;
   end;
 

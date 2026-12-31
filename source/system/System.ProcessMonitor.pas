@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   프로세스 감시 컴포넌트. 프로세스마다 CPU, 메모리, 입출력을 재고, 시작한 것과 끝난 것을 알립니다.
+///   Process monitoring component. Measures CPU, memory and I/O per process and reports starts and exits.
 /// </summary>
 /// <remarks>
 ///   <code>
@@ -13,11 +13,12 @@
 ///   end;
 ///   </code>
 ///
-///   <para><b>되풀이해 보는 방식이다.</b> <c>IntervalMs</c> 마다 목록을 견주므로, 그 사이에 시작했다가 끝난 프로세스는 알리지
-///   않는다. 간격을 줄이면 놓치는 것이 줄고 이 PC 의 CPU 를 더 쓴다. 모든 시작을 빠짐없이 적어야 하면 Windows 의 감사 정책과
-///   이벤트 기록을 쓴다.</para>
-///   <para><b>권한.</b> 관리자가 아니면 Windows 가 만든 몇몇 프로세스(System, csrss 등)와 보호된 프로세스는 이름만 보인다. 그런
-///   항목은 <c>AccessError</c> 가 0 이 아니고, CPU 와 메모리의 0 은 "모름"이다. 다른 사용자의 프로그램도 그럴 수 있다.</para>
+///   <para>It looks repeatedly. Lists are compared every <c>IntervalMs</c>, so processes that start and end in
+///   between are not reported. A shorter interval misses fewer and uses more CPU of this PC. To record every start
+///   without loss, use Windows audit policy and the event log.</para>
+///   <para>Rights. Without administrator rights some processes made by Windows (System, csrss etc.) and
+///   protected processes show only their name. Such items have non-zero <c>AccessError</c>, and their 0 for CPU and
+///   memory means "unknown". Programs of other users may be like that too.</para>
 /// </remarks>
 unit System.ProcessMonitor;
 
@@ -32,55 +33,56 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>프로세스를 읽지 못했을 때의 예외. <c>ErrorCode</c> 는 Windows 오류 코드.</summary>
+  /// <summary>Exception when processes cannot be read. <c>ErrorCode</c> is the Windows error code.</summary>
   EProcessMonitor = class(EOSError);
 
-  /// <summary>한 순간의 프로세스 하나.</summary>
+  /// <summary>One process at one moment.</summary>
   TProcessSample = record
     Pid: Cardinal;
     ParentPid: Cardinal;
     SessionId: Cardinal;
-    /// <summary>실행 파일의 이름(경로 없음).</summary>
+    /// <summary>Executable name (no path).</summary>
     Name: string;
-    /// <summary>실행 파일의 전체 경로. 권한이 없으면 비어 있다.</summary>
+    /// <summary>Full path of the executable. Empty without rights.</summary>
     Path: string;
-    /// <summary>시작한 시각(이 PC 의 시각). 모르면 0.</summary>
+    /// <summary>Start time (this PC's time). 0 if unknown.</summary>
     StartTime: TDateTime;
 
-    /// <summary>PC 전체의 CPU 가운데 쓴 몫(0~100). 작업 관리자의 값과 같은 뜻이다.</summary>
+    /// <summary>Share of the whole PC's CPU used (0~100). Means the same as the Task Manager value.</summary>
     CpuPercent: Double;
-    /// <summary>시작한 뒤로 쓴 CPU 시간(초). 코어마다 더한다.</summary>
+    /// <summary>CPU time used since start (seconds). Summed over cores.</summary>
     CpuSeconds: Double;
-    /// <summary>이 프로세스만 쓰는 메모리(바이트). 새는 것은 이 값으로 본다.</summary>
+    /// <summary>Memory used only by this process (bytes). Watch leaks with this value.</summary>
     PrivateBytes: UInt64;
-    /// <summary>지금 RAM 에 있는 메모리(바이트). 다른 프로세스와 함께 쓰는 것도 든다.</summary>
+    /// <summary>Memory in RAM now (bytes). Includes what is shared with other processes.</summary>
     WorkingSet: UInt64;
     HandleCount: Cardinal;
 
-    /// <summary>시작한 뒤로 읽고 쓴 양(바이트). 파일만이 아니라 네트워크와 파이프도 든다.</summary>
+    /// <summary>Amount read and written since start (bytes). Includes network and pipes, not only files.</summary>
     ReadBytes: UInt64;
     WriteBytes: UInt64;
     ReadPerSecond: Double;
     WritePerSecond: Double;
 
-    /// <summary>False 면 처음 잰 것이라 <c>CpuPercent</c> 와 초마다의 양을 아직 모른다.</summary>
+    /// <summary>If False it was measured for the first time, so <c>CpuPercent</c> and per-second amounts are unknown yet.</summary>
     RatesKnown: Boolean;
-    /// <summary>자세한 것을 읽지 못한 까닭의 Windows 오류 코드. 5 는 권한이 없는 것이다.</summary>
+    /// <summary>Windows error code for why details could not be read. 5 means no rights.</summary>
     AccessError: Cardinal;
   end;
 
-  /// <summary>끝난 프로세스.</summary>
+  /// <summary>A process that ended.</summary>
   TProcessExit = record
-    /// <summary>끝나기 전에 마지막으로 잰 것.</summary>
+    /// <summary>Last measurement before it ended.</summary>
     Process: TProcessSample;
     ExitCode: Cardinal;
-    /// <summary>False 면 권한이 없어 종료 코드와 끝난 시각을 모른다.</summary>
+    /// <summary>If False, exit code and exit time are unknown for lack of rights.</summary>
     CodeKnown: Boolean;
     ExitTime: TDateTime;
   end;
 
-  /// <summary>프로세스를 재는 것. 스레드 하나에서 쓴다. 감시 컴포넌트 없이 직접 써도 된다.</summary>
-  /// <remarks>프로세스의 핸들을 쥐고 있어서 잴 때마다 다시 열지 않는다. 핸들은 프로세스가 끝나는 것을 막지 않는다.</remarks>
+  /// <summary>Measures processes. Used on one thread. May be used directly without the monitoring component.</summary>
+  /// <remarks>Holds process handles, so it does not reopen at every measurement. A handle does not keep a process from
+  /// ending.</remarks>
   TProcessSampler = class
   strict private
     type
@@ -104,13 +106,13 @@ type
     procedure Measure(AItem: TWatched);
     function  Open(const APid, AParentPid: Cardinal; const AName: string): TWatched;
   public
-    /// <param name="ANames">볼 실행 파일의 이름들(<c>a.exe;b*.exe</c>). 비우면 모두.</param>
+    /// <param name="ANames">Executable names to watch (<c>a.exe;b*.exe</c>). All if empty.</param>
     constructor Create(const ANames: string = '');
     destructor Destroy; override;
 
-    /// <summary>다시 잰다. 처음 부를 때 이미 돌던 것은 <c>AStarted</c> 에 넣지 않는다.</summary>
+    /// <summary>Measures again. Processes already running at the first call are not put into <c>AStarted</c>.</summary>
     procedure Update(out AStarted: TArray<TProcessSample>; out AEnded: TArray<TProcessExit>);
-    /// <summary>마지막으로 잰 것들. Pid 차례.</summary>
+    /// <summary>Last measurements, ordered by Pid.</summary>
     function  Samples: TArray<TProcessSample>;
   end;
 
@@ -118,7 +120,7 @@ type
   TProcessSamplesEvent = procedure(Sender: TObject; const AProcesses: TArray<TProcessSample>) of object;
   TProcessExitEvent = procedure(Sender: TObject; const AProcess: TProcessExit) of object;
 
-  /// <summary>프로세스 감시.</summary>
+  /// <summary>Process monitoring.</summary>
   TProcessMonitor = class(TSystemMonitor)
   strict private
     FIntervalMs: Cardinal;
@@ -137,16 +139,16 @@ type
   public
     constructor Create(AOwner: TComponent); override;
   published
-    /// <summary>재는 간격(ms). 100 보다 작게 두면 100 이다.</summary>
+    /// <summary>Measurement interval (ms). Below 100 is taken as 100.</summary>
     property IntervalMs: Cardinal read FIntervalMs write SetIntervalMs default 2000;
-    /// <summary>볼 실행 파일의 이름들: <c>OrderServer.exe;Label*.exe</c>. 비우면 모두 본다.</summary>
+    /// <summary>Executable names to watch: <c>OrderServer.exe;Label*.exe</c>. Watches all if empty.</summary>
     property Names: string read FNames write SetNames;
 
-    /// <summary>끝났을 때.</summary>
+    /// <summary>When one ended.</summary>
     property OnExit: TProcessExitEvent read FOnExit write FOnExit;
-    /// <summary>잴 때마다. 앞의 이벤트가 아직 끝나지 않았으면 그 차례는 건너뛴다. 첫 이벤트는 켜고 한 간격 뒤에 온다.</summary>
+    /// <summary>At each measurement. Skips that turn if the previous event has not finished. First event one interval after turning on.</summary>
     property OnSample: TProcessSamplesEvent read FOnSample write FOnSample;
-    /// <summary>시작했을 때. 켤 때 이미 돌던 것은 오지 않는다.</summary>
+    /// <summary>When one started. Those already running at turn-on do not arrive.</summary>
     property OnStart: TProcessSampleEvent read FOnStart write FOnStart;
   end;
 

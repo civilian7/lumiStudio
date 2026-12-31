@@ -6,6 +6,7 @@ uses
   System.Classes, Vcl.TextEditor.Types;
 
 type
+  /// <summary>Editor setting: the column of the left margin that holds marks and bookmarks.</summary>
   TTextEditorLeftMarginMarksPanel = class(TPersistent)
   strict private
     FOnChange: TNotifyEvent;

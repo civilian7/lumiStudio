@@ -1,10 +1,11 @@
 ﻿/// <summary>
-///   D2D 기반 타임라인 컨트롤 TTimeLine. 수직 이벤트 타임라인(3 스타일)과 대량 데이터
-///   가상 렌더(수십만~백만 아이템)를 제공합니다. 스크롤 인프라(오버레이 스크롤바 + PPI 인식)는
-///   TScrollControl 베이스가, 균일행 가상화·index↔Y 매핑은 Vcl.ListBox 패턴을 따릅니다.
-///   <para>Phase 1 범위: 수직(toVertical) + 이벤트(tmEvent) 모드만 완전 렌더합니다.
-///   Orientation/Mode 프로퍼티는 API 로 노출하되, 비-수직·비-이벤트 조합은 수직 이벤트 렌더로
-///   폴백합니다(수평·시간축·간트는 Phase 2~4 예약).</para>
+///   D2D-based timeline control TTimeLine. Provides a vertical event timeline (3 styles) and virtual rendering of
+///   large data (hundreds of thousands to a million items). The scroll infrastructure (overlay scroll bar + PPI
+///   awareness) comes from the TScrollControl base; uniform row virtualization and index↔Y mapping follow the
+///   Vcl.ListBox pattern.
+///   <para>Phase 1 scope: only vertical (toVertical) + event (tmEvent) mode is fully rendered.
+///   The Orientation/Mode properties are exposed in the API, but non-vertical or non-event combinations fall back
+///   to vertical event rendering (horizontal, time axis and Gantt are reserved for Phases 2 to 4).</para>
 /// </summary>
 unit Vcl.TimeLine;
 
@@ -30,166 +31,168 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>타임라인 아이템 종류. 시점(point) 또는 기간(range).</summary>
+  /// <summary>Timeline item kind. Point in time or range.</summary>
   TTimelineItemKind = (
     tikPoint,
     tikRange
   );
 
   /// <summary>
-  ///   축 위 마커 도형.
+  ///   Marker shape on the axis.
   /// </summary>
   TTimeLineMarkerShape = (
-    tmsCircle,   /// 원(기본, 기존 렌더)
-    tmsSquare,   /// 정사각
-    tmsDiamond,  /// 마름모
-    tmsRing      /// 테두리만 있는 원(가운데가 비침)
+    tmsCircle,   /// Circle (default, the original rendering)
+    tmsSquare,   /// Square
+    tmsDiamond,  /// Diamond
+    tmsRing      /// Outline-only circle (the center shows through)
   );
 
   /// <summary>
-  ///   <b>아이템별</b> 마커 도형. 컨트롤 전체 기본값(<c>MarkerShape</c>)을 개별로 덮어씁니다.
+  ///   Marker shape per item. Overrides the control-wide default (<c>MarkerShape</c>) individually.
   /// </summary>
   /// <remarks>
-  ///   레코드를 0 으로 초기화하면 <c>tisDefault</c> 가 되도록 첫 값을 "기본 따름"으로 두었다 —
-  ///   그래야 <c>Shape</c> 를 건드리지 않은 기존 코드가 그대로 동작한다.
+  ///   The first value is "follow the default" so that zero-initializing a record gives <c>tisDefault</c> —
+  ///   then existing code that does not touch <c>Shape</c> works as before.
   /// </remarks>
   TTimeLineItemShape = (
-    tisDefault,   /// 컨트롤의 MarkerShape 를 따름(기본)
+    tisDefault,   /// Follow the control's MarkerShape (default)
     tisCircle,
     tisSquare,
     tisDiamond,
     tisRing
   );
 
-  /// <summary>타임라인 배치 방향. Phase 1 은 수직만 완전 렌더(수평은 Phase 2).</summary>
+  /// <summary>Timeline layout direction. Phase 1 fully renders only vertical (horizontal is Phase 2).</summary>
   TTimelineOrientation = (
     toVertical,
     toHorizontal
   );
 
-  /// <summary>타임라인 모드. Phase 1 은 이벤트만 완전 렌더(시간축=Phase 3, 간트=Phase 4).</summary>
+  /// <summary>Timeline mode. Phase 1 fully renders only event (time axis = Phase 3, Gantt = Phase 4).</summary>
   TTimelineMode = (
     tmEvent,
     tmTimeAxis,
     tmGantt
   );
 
-  /// <summary>수직 이벤트 렌더 스타일.</summary>
+  /// <summary>Vertical event rendering style.</summary>
   TTimelineEventStyle = (
-    tesOneSide,     // 편측: 축이 좌측 거터에 있고 콘텐츠는 오른쪽
-    tesAlternate,   // 좌우 교대: 축이 중앙, 짝/홀 인덱스가 좌우로 번갈아 배치
-    tesCompact      // 촘촘: 시간 열 | 마커 점 | 제목(한 줄)
+    tesOneSide,     // One side: the axis is in the left gutter and the content on the right
+    tesAlternate,   // Alternating: the axis is in the center, even and odd indexes are placed left and right in turn
+    tesCompact      // Compact: time column | marker dot | title (one line)
   );
 
-  /// <summary><see cref="TTimelineItemKind"/> → 문자열 변환 헬퍼.</summary>
+  /// <summary><see cref="TTimelineItemKind"/> → string conversion helper.</summary>
   TTimelineItemKindHelper = record helper for TTimelineItemKind
-    /// <summary>사람이 읽을 표시 문자열로 바꿉니다.</summary>
-    /// <returns>이 값에 해당하는 짧은 이름.</returns>
+    /// <summary>Converts to a human readable display string.</summary>
+    /// <returns>Short name for this value.</returns>
     function ToString: string;
   end;
 
-  /// <summary><see cref="TTimelineOrientation"/> → 문자열 변환 헬퍼.</summary>
+  /// <summary><see cref="TTimelineOrientation"/> → string conversion helper.</summary>
   TTimelineOrientationHelper = record helper for TTimelineOrientation
-    /// <summary>사람이 읽을 표시 문자열로 바꿉니다.</summary>
-    /// <returns>이 값에 해당하는 짧은 이름.</returns>
+    /// <summary>Converts to a human readable display string.</summary>
+    /// <returns>Short name for this value.</returns>
     function ToString: string;
   end;
 
-  /// <summary><see cref="TTimelineMode"/> → 문자열 변환 헬퍼.</summary>
+  /// <summary><see cref="TTimelineMode"/> → string conversion helper.</summary>
   TTimelineModeHelper = record helper for TTimelineMode
-    /// <summary>사람이 읽을 표시 문자열로 바꿉니다.</summary>
-    /// <returns>이 값에 해당하는 짧은 이름.</returns>
+    /// <summary>Converts to a human readable display string.</summary>
+    /// <returns>Short name for this value.</returns>
     function ToString: string;
   end;
 
-  /// <summary><see cref="TTimelineEventStyle"/> → 문자열 변환 헬퍼.</summary>
+  /// <summary><see cref="TTimelineEventStyle"/> → string conversion helper.</summary>
   TTimelineEventStyleHelper = record helper for TTimelineEventStyle
-    /// <summary>사람이 읽을 표시 문자열로 바꿉니다.</summary>
-    /// <returns>이 값에 해당하는 짧은 이름.</returns>
+    /// <summary>Converts to a human readable display string.</summary>
+    /// <returns>Short name for this value.</returns>
     function ToString: string;
   end;
 
   /// <summary>
-  ///   타임라인 아이템(값 타입). 컬렉션 모드에서는 값으로 저장되고, 가상 모드에서는
-  ///   OnGetItem 이 요청 시점에 채웁니다. UserData 는 소유하지 않으며 호출자가 수명을 관리합니다.
+  ///   Timeline item (value type). In collection mode it is stored by value, and in virtual mode OnGetItem fills it
+  ///   when requested. UserData is not owned; the caller manages its lifetime.
   /// </summary>
   TTimelineItem = record
-    /// <summary>시점(또는 tikRange 의 시작 시각).</summary>
+    /// <summary>Point in time (or the start time of tikRange).</summary>
     Time: TDateTime;
-    /// <summary>기간 끝(tikRange 전용). Phase 1 은 표시에만 참조.</summary>
+    /// <summary>End of the range (tikRange only). Phase 1 refers to it only for display.</summary>
     EndTime: TDateTime;
-    /// <summary>아이템 종류(시점/기간).</summary>
+    /// <summary>Item kind (point/range).</summary>
     Kind: TTimelineItemKind;
-    /// <summary>제목(굵게 렌더).</summary>
+    /// <summary>Title (rendered bold).</summary>
     Title: string;
-    /// <summary>설명(보조색 렌더).</summary>
+    /// <summary>Description (rendered in the secondary color).</summary>
     Description: string;
-    /// <summary>선택 아이콘 이름(Vcl.Svg 레지스트리 키). 빈 문자열이면 색 점만 그립니다.</summary>
+    /// <summary>Optional icon name (Vcl.Svg registry key). If an empty string, only a color dot is drawn.</summary>
     IconName: string;
-    /// <summary>마커/막대 색. Value=0(기본)이면 테마 accent 로 해석합니다.</summary>
+    /// <summary>Marker/bar color. With Value=0 (default) it is taken as the theme accent.</summary>
     Color: TColorArgb;
     /// <summary>
-    ///   이 아이템의 마커 도형. <c>tisDefault</c>(기본)면 컨트롤의 <c>MarkerShape</c> 를 씁니다.
+    ///   Marker shape of this item. With <c>tisDefault</c> (default) the control's <c>MarkerShape</c> is used.
     /// </summary>
     Shape: TTimeLineItemShape;
     /// <summary>
-    ///   마커·막대 불투명도(0~1). <c>0</c>(기본)이면 불투명(1.0)으로 봅니다.
+    ///   Opacity of the marker and bar (0 to 1). <c>0</c> (default) counts as opaque (1.0).
     /// </summary>
-    /// <remarks>지난 일정을 흐리게 두는 식으로 <b>같은 색을 유지한 채</b> 비중만 낮출 때 씁니다.</remarks>
+    /// <remarks>Used to lower only the weight while keeping the same color, such as dimming past
+    ///   events.</remarks>
     Alpha: Single;
     /// <summary>
-    ///   이 아이템의 행 높이(96DPI 논리값). <c>0</c>(기본)이면 컨트롤의 <c>RowHeight</c>.
+    ///   Row height of this item (96 DPI logical value). With <c>0</c> (default) the control's <c>RowHeight</c>.
     /// </summary>
     /// <remarks>
-    ///   주의: <b>가상 모드</b>(<c>VirtualCount</c>)에서는 무시된다 — 행마다 높이를 물으면 인덱스↔Y
-    ///   매핑이 O(1) 이 아니게 되어 수십만 행 스크롤이 깨진다. 컬렉션 모드에서만 쓰인다.
+    ///   Warning: ignored in virtual mode (<c>VirtualCount</c>) — asking the height of every row would make the
+    ///   index↔Y mapping no longer O(1) and break scrolling through hundreds of thousands of rows. Used only in
+    ///   collection mode.
     /// </remarks>
     Height: Integer;
-    /// <summary>간트 레인 인덱스(Phase 4 전용). Phase 1 미사용.</summary>
+    /// <summary>Gantt lane index (Phase 4 only). Unused in Phase 1.</summary>
     LaneIndex: Integer;
-    /// <summary>사용자 태그.</summary>
+    /// <summary>User tag.</summary>
     Tag: Integer;
-    /// <summary>사용자 JSON 데이터(소유하지 않음 — 호출자 관리, Phase 1 은 참조만).</summary>
+    /// <summary>User JSON data (not owned — managed by the caller, Phase 1 only references it).</summary>
     UserData: TJsonObject;
   end;
 
-  /// <summary>가상 아이템 공급 이벤트. 지정 인덱스의 아이템을 채웁니다.</summary>
-  /// <param name="ASender">이벤트를 발생시킨 타임라인.</param>
-  /// <param name="AIndex">요청 인덱스(0-based, 표시 순).</param>
-  /// <param name="AItem">채울 아이템(호출 전 Default 로 초기화됨).</param>
+  /// <summary>Virtual item supply event. Fills the item at the given index.</summary>
+  /// <param name="ASender">Timeline that raised the event.</param>
+  /// <param name="AIndex">Requested index (0-based, display order).</param>
+  /// <param name="AItem">Item to fill (initialized with Default before the call).</param>
   TTimelineGetItemEvent = procedure(ASender: TObject; AIndex: Integer; var AItem: TTimelineItem) of object;
 
   /// <summary>
-  ///   아이템 한 행을 <b>직접 그리는</b> 이벤트(owner draw).
+  ///   Event that draws one item row itself (owner draw).
   /// </summary>
   /// <remarks>
-  ///   <c>AHandled</c> 를 True 로 두면 기본 렌더(마커·축선·텍스트)를 <b>전부</b> 건너뛴다.
-  ///   축선만 남기고 내용만 바꾸고 싶으면 False 로 두고 필요한 것만 덧그리면 된다 —
-  ///   이 이벤트는 기본 렌더 <b>앞에</b> 불린다.
+  ///   Setting <c>AHandled</c> to True skips the whole default rendering (marker, axis line, text).
+  ///   To keep just the axis line and change only the content, leave it False and draw what you need on top —
+  ///   this event is called before the default rendering.
   /// </remarks>
-  /// <param name="ASender">타임라인.</param>
-  /// <param name="AD2D">그릴 캔버스(BeginDraw 상태).</param>
-  /// <param name="AIndex">아이템 인덱스.</param>
-  /// <param name="AItem">아이템 값.</param>
-  /// <param name="ARect">이 행의 뷰포트 사각형.</param>
-  /// <param name="ASelected">선택된 행이면 True.</param>
-  /// <param name="AHover">마우스가 올라간 행이면 True.</param>
-  /// <param name="AHandled">True 로 두면 기본 렌더를 하지 않습니다.</param>
+  /// <param name="ASender">Timeline.</param>
+  /// <param name="AD2D">Canvas to draw on (in BeginDraw state).</param>
+  /// <param name="AIndex">Item index.</param>
+  /// <param name="AItem">Item value.</param>
+  /// <param name="ARect">Viewport rectangle of this row.</param>
+  /// <param name="ASelected">True for the selected row.</param>
+  /// <param name="AHover">True for the row under the mouse.</param>
+  /// <param name="AHandled">Set to True to skip the default rendering.</param>
   TTimelineDrawItemEvent = procedure(ASender: TObject; AD2D: TD2DCanvas; AIndex: Integer;
     const AItem: TTimelineItem; const ARect: TRect; ASelected, AHover: Boolean;
     var AHandled: Boolean) of object;
 
-  /// <summary>아이템 상호작용(클릭/호버) 이벤트.</summary>
-  /// <param name="ASender">이벤트를 발생시킨 타임라인.</param>
-  /// <param name="AIndex">대상 아이템 인덱스. 대상이 없으면 -1.</param>
+  /// <summary>Item interaction (click/hover) event.</summary>
+  /// <param name="ASender">Timeline that raised the event.</param>
+  /// <param name="AIndex">Target item index. -1 if there is no target.</param>
   TTimelineItemEvent = procedure(ASender: TObject; AIndex: Integer) of object;
 
   /// <summary>
-  ///   디자인 중 짜는 타임라인 항목 하나 — <see cref="TTimelineItem"/> 의 필드를 published 로 옮긴 것.
+  ///   One timeline entry built at design time — the fields of <see cref="TTimelineItem"/> moved to published.
   /// </summary>
   /// <remarks>
-  ///   주의: <c>UserData</c> 는 없다 — 객체 참조는 <c>.dfm</c> 에 실을 수 없다. 코드에서
-  ///   <see cref="TTimeLine.Items"/> 로 채운다.
+  ///   Warning: there is no <c>UserData</c> — an object reference cannot be stored in a form file. Fill it in
+  ///   code through <see cref="TTimeLine.Items"/>.
   /// </remarks>
   TTimeLineEntry = class(TCollectionItem)
   private
@@ -222,86 +225,88 @@ type
     function  GetDisplayName: string; override;
   public
     constructor Create(ACollection: TCollection); override;
-    /// <summary>같은 형의 항목이면 값을 모두 복사한다.</summary>
-    /// <param name="ASource">원본.</param>
+    /// <summary>Copies all values from an item of the same type.</summary>
+    /// <param name="ASource">Source.</param>
     procedure Assign(ASource: TPersistent); override;
-    /// <summary>이 항목을 타임라인이 그리는 값 레코드로 바꾼다.</summary>
-    /// <returns>채운 레코드. <c>UserData</c> 는 nil.</returns>
+    /// <summary>Converts this entry into the value record the timeline draws.</summary>
+    /// <returns>The filled record. <c>UserData</c> is nil.</returns>
     function  ToItem: TTimelineItem;
   published
-    /// <summary>시점(또는 기간의 시작 시각).</summary>
+    /// <summary>Point in time (or the start time of a range).</summary>
     property Time: TDateTime read FTime write SetTime;
-    /// <summary>기간 끝(<c>tikRange</c> 전용).</summary>
+    /// <summary>End of the range (<c>tikRange</c> only).</summary>
     property EndTime: TDateTime read FEndTime write SetEndTime;
-    /// <summary>시점/기간.</summary>
+    /// <summary>Point/range.</summary>
     property Kind: TTimelineItemKind read FKind write SetKind default tikPoint;
-    /// <summary>제목(굵게).</summary>
+    /// <summary>Title (bold).</summary>
     property Title: string read FTitle write SetTitle;
-    /// <summary>설명(보조색).</summary>
+    /// <summary>Description (secondary color).</summary>
     property Description: string read FDescription write SetDescription;
-    /// <summary>아이콘 이름(SVG 레지스트리 키). 비우면 색 점만 그린다.</summary>
+    /// <summary>Icon name (SVG registry key). If empty, only a color dot is drawn.</summary>
     property IconName: string read FIconName write SetIconName;
-    /// <summary>마커·막대 색. <c>clNone</c>(기본)이면 테마 강조색.</summary>
+    /// <summary>Marker/bar color. With <c>clNone</c> (default), the theme accent color.</summary>
     property Color: TColor read FColor write SetColor default clNone;
-    /// <summary>마커 도형. <c>tisDefault</c> 면 컨트롤의 <c>MarkerShape</c>.</summary>
+    /// <summary>Marker shape. With <c>tisDefault</c>, the control's <c>MarkerShape</c>.</summary>
     property Shape: TTimeLineItemShape read FShape write SetShape default tisDefault;
-    /// <summary>마커·막대 불투명도(0~1). 0(기본)이면 불투명.</summary>
+    /// <summary>Opacity of the marker and bar (0 to 1). 0 (default) means opaque.</summary>
     property Alpha: Single read FAlpha write SetAlpha stored IsAlphaStored;
-    /// <summary>이 항목의 행 높이(96DPI 논리값). 0(기본)이면 컨트롤의 <c>RowHeight</c>.</summary>
+    /// <summary>Row height of this entry (96 DPI logical value). With 0 (default) the control's
+/// <c>RowHeight</c>.</summary>
     property Height: Integer read FHeight write SetHeight default 0;
-    /// <summary>간트 레인 인덱스.</summary>
+    /// <summary>Gantt lane index.</summary>
     property LaneIndex: Integer read FLaneIndex write SetLaneIndex default 0;
-    /// <summary>사용자 태그.</summary>
+    /// <summary>User tag.</summary>
     property Tag: Integer read FTag write SetTag default 0;
   end;
 
-  /// <summary>타임라인의 디자인 항목 목록. 바뀌면 타임라인이 항목을 이것으로 다시 만든다.</summary>
+  /// <summary>List of the design entries of the timeline. When it changes, the timeline rebuilds its items from
+/// it.</summary>
   TTimeLineEntries = class(TOwnedCollection)
   private
     function  GetItem(AIndex: Integer): TTimeLineEntry;
   protected
     procedure Update(AItem: TCollectionItem); override;
   public
-    /// <summary>빈 항목을 끝에 더한다.</summary>
-    /// <returns>더한 항목.</returns>
+    /// <summary>Appends an empty entry.</summary>
+    /// <returns>The added entry.</returns>
     function  Add: TTimeLineEntry;
-    /// <summary>인덱스의 항목.</summary>
+    /// <summary>Entry at the index.</summary>
     property Items[AIndex: Integer]: TTimeLineEntry read GetItem; default;
   end;
 
   /// <summary>
-  ///   수직 이벤트 타임라인 컨트롤. 균일행 가상화로 10만+ 아이템을 부드럽게 스크롤합니다.
-  ///   데이터는 런타임 컬렉션(AddPoint/AddRange) 또는 가상 모드(VirtualCount + OnGetItem)로
-  ///   공급합니다.
+  ///   Vertical event timeline control. Scrolls 100,000+ items smoothly with uniform row virtualization.
+  ///   Data is supplied by the runtime collection (AddPoint/AddRange) or by virtual mode
+  ///   (VirtualCount + OnGetItem).
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
   TTimeLine = class(TScrollControl, IAccessibleControl)
   private
-    { 96DPI 기준 논리 상수 — Create/Paint 에서 현재 PPI 로 스케일 }
+    { Logical constants at 96 DPI — scaled to the current PPI in Create/Paint }
     const CRowHeightLogical = 64;
     const CMarkerRadiusLogical = 6;
-    const CAxisXLogical = 40;      // oneSide/compact 의 축 중심 x(좌측 기준)
+    const CAxisXLogical = 40;      // Center x of the axis in oneSide/compact (from the left)
     const CTextPadLogical = 12;
-    const CTimeColLogical = 104;   // compact 의 시간 열 폭
-    const CGapLogical = 10;        // 마커와 콘텐츠 사이 간격
+    const CTimeColLogical = 104;   // Width of the time column in compact
+    const CGapLogical = 10;        // Gap between the marker and the content
   private
     FEntries: TTimeLineEntries;
     FEventStyle: TTimelineEventStyle;
     FHoverIndex: Integer;
     FItems: TList<TTimelineItem>;
-    FAxisColor: TColor;           // 축 연결선 색(clNone=테마 border)
-    FAxisWidth: Single;           // 축 연결선 굵기(px)
-    FMarkerRadius: Integer;       // 물리 px — ChangeScale 에서 재계산
+    FAxisColor: TColor;           // Color of the axis connector line (clNone=theme border)
+    FAxisWidth: Single;           // Thickness of the axis connector line (px)
+    FMarkerRadius: Integer;       // Physical px — recalculated in ChangeScale
     FMarkerShape: TTimeLineMarkerShape;
     FMode: TTimelineMode;
     FOrientation: TTimelineOrientation;
-    FRowHeight: Integer;          // 물리 px — ChangeScale 에서 재계산
+    FRowHeight: Integer;          // Physical px — recalculated in ChangeScale
     FSelectedIndex: Integer;
     FTimeFormat: string;
     FVirtualCount: Integer;
 
-    FRowTops: TArray<Integer>;    // 아이템별 높이를 쓸 때의 누적 시작 y(길이=Count+1)
-    FVarRowHeights: Boolean;      // 한 아이템이라도 Height 를 지정했는가
+    FRowTops: TArray<Integer>;    // Cumulative start y when per-item heights are used (length=Count+1)
+    FVarRowHeights: Boolean;      // Whether any item has a Height set
 
     FOnDrawItem: TTimelineDrawItemEvent;
     FOnGetItem: TTimelineGetItemEvent;
@@ -311,7 +316,7 @@ type
     procedure CMMouseLeave(var AMsg: TMessage); message CM_MOUSELEAVE;
     function  GetCount: Integer;
     function  GetItem(AIndex: Integer): TTimelineItem;
-    /// <summary>지정 도형·투명도로 축 위 마커 한 개를 그린다.</summary>
+    /// <summary>Draws one marker on the axis with the given shape and opacity.</summary>
     procedure PaintMarker(ACX, ACY: Integer; AColor: TColor;
       AShape: TTimeLineItemShape = tisDefault; AAlpha: Single = 1.0);
     procedure SetAxisColor(AValue: TColor);
@@ -332,23 +337,23 @@ type
     procedure SetTimeFormat(const AValue: string);
     procedure SetVirtualCount(AValue: Integer);
     procedure UpdateContentSize;
-    /// <summary>아이템별 높이가 쓰이는지 확인하고 누적 y 표를 다시 만든다.</summary>
+    /// <summary>Checks whether per-item heights are used and rebuilds the cumulative y table.</summary>
     procedure RebuildRowTops;
-    /// <summary>인덱스의 행 높이(물리 px).</summary>
+    /// <summary>Row height at the index (physical px).</summary>
     function  RowHeightOf(AIndex: Integer): Integer;
-    /// <summary>인덱스의 콘텐츠 좌표 시작 y(물리 px).</summary>
+    /// <summary>Start y of the index in content coordinates (physical px).</summary>
     function  RowTop(AIndex: Integer): Integer;
-    /// <summary>전체 콘텐츠 높이(물리 px).</summary>
+    /// <summary>Total content height (physical px).</summary>
     function  TotalHeight: Integer;
-    /// <summary>콘텐츠 좌표 y 에 해당하는 인덱스. 범위 밖이면 −1.</summary>
+    /// <summary>Index at content coordinate y. −1 if out of range.</summary>
     function  RowIndexAt(AContentY: Integer): Integer;
-    /// <summary>축선/마커 x 좌표(물리 px). 스타일별 위치를 계산합니다.</summary>
+    /// <summary>x coordinate of the axis line/marker (physical px). Computes the position per style.</summary>
     function  AxisX: Integer;
-    /// <summary>한 행(인덱스 AIndex)을 뷰포트 좌표로 렌더합니다.</summary>
+    /// <summary>Renders one row (index AIndex) in viewport coordinates.</summary>
     procedure PaintRow(AIndex: Integer; ATop: Integer);
     procedure WMGetDlgCode(var AMsg: TWMGetDlgCode); message WM_GETDLGCODE;
   protected
-    // IAccessibleControl — UIA 리스트(가시 아이템을 ListItem 프래그먼트로 노출).
+    // IAccessibleControl — UIA list (exposes visible items as ListItem fragments).
     function  UIARole: TUIARole;
     function  UIAName: string;
     function  UIAValue: string;
@@ -376,15 +381,14 @@ type
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
     procedure Loaded; override;
     procedure MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
-    /// <summary>화살표로 항목 사이를 옮기고 Enter/Space 로 고른다.</summary>
+    /// <summary>Moves between items with the arrows and picks with Enter/Space.</summary>
     /// <remarks>
-    ///   주의: <c>TabStop</c> 이 켜져 있으므로 Tab 으로 들어온 뒤 할 일은 여기서 받는다.
-    ///   <para>고르는 것과 <see cref="OnItemClick"/> 을 쏘는 것은 <b>가른다</b> —
-    ///   화살표는 옮기기만 하고, 실행은 Enter/Space 다. 옮길 때마다 이벤트가 나가면
-    ///   훑어보는 것과 고르는 것을 구별할 수 없다.</para>
+    ///   Warning: <c>TabStop</c> is on, so what to do after tabbing in is received here.
+    ///   <para>Picking and raising <see cref="OnItemClick"/> are kept apart — the arrows only move, and Enter/Space
+    ///   execute. If an event fired on every move, browsing and choosing could not be told apart.</para>
     /// </remarks>
-    /// <param name="AKey">눌린 가상 키 코드. 처리했으면 0 으로 지운다.</param>
-    /// <param name="AShift">보조 키 상태.</param>
+    /// <param name="AKey">Virtual key code pressed. Cleared to 0 if handled.</param>
+    /// <param name="AShift">Modifier key state.</param>
     procedure KeyDown(var AKey: Word; AShift: TShiftState); override;
     procedure MouseMove(AShift: TShiftState; AX, AY: Integer); override;
     procedure Resize; override;
@@ -392,97 +396,100 @@ type
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
-    /// <summary>모든(컬렉션) 아이템을 제거하고 상태를 초기화합니다. 가상 모드에는 영향 없습니다.</summary>
+    /// <summary>Removes all (collection) items and resets the state. No effect on virtual mode.</summary>
     procedure Clear;
-    /// <summary>완전히 채운 아이템을 컬렉션에 추가합니다.</summary>
-    /// <param name="AItem">추가할 아이템(값 복사).</param>
-    /// <returns>추가된 아이템의 인덱스.</returns>
+    /// <summary>Adds a fully filled item to the collection.</summary>
+    /// <param name="AItem">Item to add (the value is copied).</param>
+    /// <returns>Index of the added item.</returns>
     function Add(const AItem: TTimelineItem): Integer;
-    /// <summary>시점(point) 아이템을 추가합니다.</summary>
-    /// <param name="ATime">시각.</param>
-    /// <param name="ATitle">제목.</param>
-    /// <param name="ADescription">설명(선택).</param>
-    /// <returns>추가된 아이템의 인덱스.</returns>
+    /// <summary>Adds a point item.</summary>
+    /// <param name="ATime">Time.</param>
+    /// <param name="ATitle">Title.</param>
+    /// <param name="ADescription">Description (optional).</param>
+    /// <returns>Index of the added item.</returns>
     function AddPoint(const ATime: TDateTime; const ATitle: string; const ADescription: string = ''): Integer; overload;
-    /// <summary>색·아이콘을 지정하여 시점(point) 아이템을 추가합니다.</summary>
-    /// <param name="ATime">시각.</param>
-    /// <param name="ATitle">제목.</param>
-    /// <param name="ADescription">설명.</param>
-    /// <param name="AColor">마커 색. Value=0 이면 테마 accent.</param>
-    /// <param name="AIconName">아이콘 이름(선택).</param>
-    /// <returns>추가된 아이템의 인덱스.</returns>
+    /// <summary>Adds a point item with a color and icon.</summary>
+    /// <param name="ATime">Time.</param>
+    /// <param name="ATitle">Title.</param>
+    /// <param name="ADescription">Description.</param>
+    /// <param name="AColor">Marker color. With Value=0, the theme accent.</param>
+    /// <param name="AIconName">Icon name (optional).</param>
+    /// <returns>Index of the added item.</returns>
     function AddPoint(const ATime: TDateTime; const ATitle, ADescription: string; const AColor: TColorArgb; const AIconName: string = ''): Integer; overload;
-    /// <summary>기간(range) 아이템을 추가합니다.</summary>
-    /// <param name="AStartTime">시작 시각.</param>
-    /// <param name="AEndTime">끝 시각.</param>
-    /// <param name="ATitle">제목.</param>
-    /// <param name="ADescription">설명(선택).</param>
-    /// <returns>추가된 아이템의 인덱스.</returns>
+    /// <summary>Adds a range item.</summary>
+    /// <param name="AStartTime">Start time.</param>
+    /// <param name="AEndTime">End time.</param>
+    /// <param name="ATitle">Title.</param>
+    /// <param name="ADescription">Description (optional).</param>
+    /// <returns>Index of the added item.</returns>
     function AddRange(const AStartTime, AEndTime: TDateTime; const ATitle: string; const ADescription: string = ''): Integer;
-    /// <summary>지정 인덱스의 아이템이 보이도록 스크롤합니다. 범위 밖이면 아무 동작도 하지 않습니다.</summary>
-    /// <param name="AIndex">보이게 할 아이템 인덱스.</param>
+    /// <summary>Scrolls so that the item at the index is visible. Does nothing if out of range.</summary>
+    /// <param name="AIndex">Index of the item to show.</param>
     procedure EnsureVisible(AIndex: Integer);
-    /// <summary>클라이언트 좌표에 해당하는 아이템 인덱스를 반환합니다. 영역 밖이면 -1.</summary>
-    /// <param name="AX">클라이언트 X.</param>
-    /// <param name="AY">클라이언트 Y.</param>
-    /// <returns>아이템 인덱스 또는 -1.</returns>
+    /// <summary>Returns the item index at the client coordinates. -1 outside the area.</summary>
+    /// <param name="AX">Client X.</param>
+    /// <param name="AY">Client Y.</param>
+    /// <returns>Item index or -1.</returns>
     function ItemAtPos(AX, AY: Integer): Integer;
-    /// <summary>항목을 <see cref="Entries"/> 로 다시 만든다. 코드로 더한 항목은 사라진다.</summary>
+    /// <summary>Rebuilds the items from <see cref="Entries"/>. Items added in code disappear.</summary>
     procedure RebuildFromEntries;
 
-    /// <summary>표시 중인 아이템 수(가상 모드면 VirtualCount, 아니면 컬렉션 개수).</summary>
+    /// <summary>Number of items shown (VirtualCount in virtual mode, otherwise the collection count).</summary>
     property Count: Integer read GetCount;
-    /// <summary>지정 인덱스의 아이템(값). 쓰기는 컬렉션 모드에서만 유효(가상 모드는 무시).</summary>
+    /// <summary>Item (value) at the index. Writing is valid only in collection mode (ignored in virtual mode).</summary>
     property Items[AIndex: Integer]: TTimelineItem read GetItem write SetItem;
   published
     /// <summary>
-    ///   디자인 중 짜는 항목 — 고치면 항목을 이것으로 다시 만든다. 코드로 짜려면 비워 두고 <see cref="AddPoint"/>·<see cref="Add"/>.
+    ///   Entries built at design time — editing them rebuilds the items from them. To build in code, leave this
+    ///   empty and use <see cref="AddPoint"/> and <see cref="Add"/>.
     /// </summary>
     /// <remarks>
-    ///   주의: 코드로 더한 항목(<see cref="Items"/>)은 여기에 나타나지 않는다 — 이것은 정의이고
-    ///   화면의 항목은 그 사본이다. 정의를 고치는 순간 코드로 더한 항목은 사라진다.
+    ///   Warning: items added in code (<see cref="Items"/>) do not appear here — this is the definition and the
+    ///   items on screen are its copy. The moment the definition is edited, items added in code disappear.
     /// </remarks>
     property Entries: TTimeLineEntries read FEntries write SetEntries stored IsEntriesStored;
-    /// <summary>배치 방향. Phase 1 은 수직만 완전 렌더(수평은 수직으로 폴백).</summary>
+    /// <summary>Layout direction. Phase 1 fully renders only vertical (horizontal falls back to vertical).</summary>
     property Orientation: TTimelineOrientation read FOrientation write SetOrientation default toVertical;
-    /// <summary>타임라인 모드. Phase 1 은 이벤트만 완전 렌더(그 외는 이벤트로 폴백).</summary>
+    /// <summary>Timeline mode. Phase 1 fully renders only event (others fall back to event).</summary>
     property Mode: TTimelineMode read FMode write SetMode default tmEvent;
-    /// <summary>수직 이벤트 렌더 스타일(편측/교대/촘촘).</summary>
+    /// <summary>Vertical event rendering style (one side/alternating/compact).</summary>
     property EventStyle: TTimelineEventStyle read FEventStyle write SetEventStyle default tesOneSide;
-    /// <summary>축 연결선 색. <c>clNone</c>(기본)이면 <c>Theme('border')</c>.</summary>
+    /// <summary>Color of the axis connector line. With <c>clNone</c> (default), <c>Theme('border')</c>.</summary>
     property AxisColor: TColor read FAxisColor write SetAxisColor default clNone;
-    /// <summary>축 연결선 굵기(px, 기본 1.0). 최소 0.5.</summary>
+    /// <summary>Thickness of the axis connector line (px, default 1.0). Minimum 0.5.</summary>
     property AxisWidth: Single read FAxisWidth write SetAxisWidth stored IsAxisWidthStored;
     /// <summary>
-    ///   축 위 마커 도형(기본 원).
+    ///   Marker shape on the axis (default circle).
     /// </summary>
     property MarkerShape: TTimeLineMarkerShape read FMarkerShape write SetMarkerShape default tmsCircle;
-    /// <summary>한 줄의 높이(96DPI 기준 논리 px). DPI 로 스케일됩니다.</summary>
+    /// <summary>Height of one row (logical px at 96 DPI). Scaled by DPI.</summary>
     property RowHeight: Integer read FRowHeight write SetRowHeight stored IsRowHeightStored;
-    /// <summary>선택 아이템 인덱스. 미선택은 -1.</summary>
+    /// <summary>Selected item index. -1 when nothing is selected.</summary>
     property SelectedIndex: Integer read FSelectedIndex write SetSelectedIndex default -1;
-    /// <summary>시간 라벨 포맷(FormatDateTime 규약). 기본 'yyyy-mm-dd'.</summary>
+    /// <summary>Time label format (FormatDateTime convention). Default 'yyyy-mm-dd'.</summary>
     property TimeFormat: string read FTimeFormat write SetTimeFormat stored IsTimeFormatStored;
-    /// <summary>가상 아이템 개수. 0(기본)이면 컬렉션 모드, &gt;0 이면 가상 모드(OnGetItem 필수).</summary>
+    /// <summary>Number of virtual items. 0 (default) means collection mode, &gt;0 virtual mode (OnGetItem
+/// required).</summary>
     property VirtualCount: Integer read FVirtualCount write SetVirtualCount default 0;
-    /// <summary>생성자가 힌트를 켜 둔다 — 그 값이면 <c>.dfm</c> 에 쓰지 않는다.</summary>
+    /// <summary>The constructor turns hints on — with that value it is not written to the form file.</summary>
     property ParentShowHint default False;
-    /// <summary>항목 힌트를 보일지. 기본 True.</summary>
+    /// <summary>Whether to show item hints. Default True.</summary>
     property ShowHint default True;
-    /// <summary>화살표로 항목을 옮기므로 기본으로 탭 정지점이다.</summary>
+    /// <summary>Arrows move between items, so it is a tab stop by default.</summary>
     property TabStop default True;
 
     /// <summary>
-    ///   행을 직접 그립니다(owner draw). <c>AHandled</c> 를 True 로 두면 기본 렌더를 건너뜁니다.
+    ///   Draws the row yourself (owner draw). Setting <c>AHandled</c> to True skips the default rendering.
     /// </summary>
     property OnDrawItem: TTimelineDrawItemEvent read FOnDrawItem write FOnDrawItem;
     /// <summary>
-    ///   그릴 항목을 <b>묻는</b> 콜백. 항목을 미리 담아 두지 않고 필요할 때 넘겨 줄 때 씁니다.
+    ///   Callback that asks for the item to draw. Used when items are not stored in advance but handed over when
+    ///   needed.
     /// </summary>
     property OnGetItem: TTimelineGetItemEvent read FOnGetItem write FOnGetItem;
-    /// <summary>아이템 클릭 시 발생.</summary>
+    /// <summary>Occurs when an item is clicked.</summary>
     property OnItemClick: TTimelineItemEvent read FOnItemClick write FOnItemClick;
-    /// <summary>아이템 호버가 바뀔 때 발생.</summary>
+    /// <summary>Occurs when the hovered item changes.</summary>
     property OnItemHover: TTimelineItemEvent read FOnItemHover write FOnItemHover;
   end;
 

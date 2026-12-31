@@ -50,6 +50,7 @@ type
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   end;
 
+  /// <summary>A text editor bound to a field.</summary>
   [ComponentPlatformsAttribute(pidWin32 or pidWin64)]
   TDBTextEditor = class(TCustomDBTextEditor)
   published
@@ -116,7 +117,7 @@ type
     property OnEndDrag;
     property OnEnter;
     property OnExit;
-    property OnFoldChanged; // SC: 비교 화면 좌우 접기 동기
+    property OnFoldChanged; // SC: synchronized folding of the left and right sides of the compare view
     property OnHideProgressDialog;
     property OnKeyDown;
     property OnKeyPress;
@@ -149,7 +150,7 @@ type
     property OnShowProgressDialog;
     property OnStartDock;
     property OnStartDrag;
-    property OnWrapChanged; // SC: 줄 바꿈
+    property OnWrapChanged; // SC: word wrap
     property Options;
     property OvertypeMode;
     property ParentColor;

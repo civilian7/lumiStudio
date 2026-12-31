@@ -1,6 +1,7 @@
 /// <summary>
-///   메뉴 정보 관리자(<see cref="TMenuManager"/>)의 정의를 <b>메인 메뉴(<c>TMenuBar</c>)·툴바(<c>TToolBar</c>)·
-///   사이드 메뉴(<c>TNavView</c>)</b> 에 채우고, 정의가 다시 읽히거나 항목 상태가 바뀌면 그 컨트롤을 따라 고친다.
+///   Fills the <c>main menu (<c>TMenuBar</c>), toolbar (<c>TToolBar</c>) and side menu (<c>TNavView</c>)</c> with the
+///   definition of the menu information manager (<see cref="TMenuManager"/>), and updates the controls when the
+///   definition is reread or an item's state changes.
 /// </summary>
 /// <remarks>
 ///   <code>
@@ -11,11 +12,12 @@
 ///   TMenuManager.Instance.BindToolBar(MainToolBar);
 ///   TMenuManager.Instance.BindNavView(SideMenu);
 ///   </code>
-///   <para>채운 항목은 <c>MenuId</c> 를 지니므로 눌리면 관리자의 <c>Click</c> 이 불려 메뉴 정보가 넘어간다.
-///   컨트롤이 없어질 때 연결도 함께 풀린다.</para>
-///   <para>주의: 정의를 다시 읽으면 컨트롤의 항목을 <b>모두 지우고 다시 만든다</b> — 컨트롤에 손으로 넣은 항목은
-///   남지 않는다. 눌린 항목의 처리기 안에서 다시 읽으면(<see cref="TMenuManager.Dispatching"/>) 다시 만들기를
-///   스택이 풀린 뒤로 미뤄, 눌린 항목이 호출 스택에 남은 채 해제되지 않게 한다.</para>
+///   <para>Filled items carry a <c>MenuId</c>, so a click calls the manager's <c>Click</c> and passes the menu
+///   information. The binding is released when the control goes away.</para>
+///   <para>Warning: rereading the definition <c>deletes all the control's items and recreates them</c>: items added by
+///   hand to the control do not remain. If reread inside a clicked item's handler
+///   (<see cref="TMenuManager.Dispatching"/>), recreation is deferred until the stack unwinds, so the clicked item is
+///   not freed while still on the call stack.</para>
 /// </remarks>
 unit Vcl.MenuBinder;
 
@@ -34,19 +36,21 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary><see cref="TMenuManager"/> 에 컨트롤을 거는 메서드들(<c>uses Vcl.MenuBinder</c> 로 나타난다).</summary>
+  /// <summary>Methods that bind controls to <see cref="TMenuManager"/> (they appear with
+/// <c>uses Vcl.MenuBinder</c>).</summary>
   TMenuManagerBinding = class helper for TMenuManager
   public
     /// <summary>
-    ///   메인 메뉴 바에 정의의 <c>main</c> 을 채우고 이후 변경을 따라간다. 이미 이 바에 걸려 있으면 다시 채우기만 한다.
+    ///   Fills the main menu bar with the definition's <c>main</c> and follows later changes. If already bound to this
+    ///   bar, only refills it.
     /// </summary>
-    /// <param name="ABar">채울 메뉴 바.</param>
+    /// <param name="ABar">Menu bar to fill.</param>
     procedure BindMenuBar(ABar: TMenuBar);
-    /// <summary>툴바에 정의의 <c>toolbar</c> 를 채우고 이후 변경을 따라간다.</summary>
-    /// <param name="ABar">채울 툴바.</param>
+    /// <summary>Fills the toolbar with the definition's <c>toolbar</c> and follows later changes.</summary>
+    /// <param name="ABar">Toolbar to fill.</param>
     procedure BindToolBar(ABar: TToolBar);
-    /// <summary>사이드 메뉴에 정의의 <c>side</c> 를 채우고 이후 변경을 따라간다.</summary>
-    /// <param name="AView">채울 사이드 메뉴.</param>
+    /// <summary>Fills the side menu with the definition's <c>side</c> and follows later changes.</summary>
+    /// <param name="AView">Side menu to fill.</param>
     procedure BindNavView(AView: TNavView);
   end;
 

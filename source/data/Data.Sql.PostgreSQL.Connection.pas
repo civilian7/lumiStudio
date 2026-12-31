@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   PostgreSQL IDatabaseConnection 구현. TPgDatabase를 래핑합니다.
+///   PostgreSQL IDatabaseConnection implementation. Wraps TPgDatabase.
 /// </summary>
 unit Data.Sql.PostgreSQL.Connection;
 
@@ -28,23 +28,23 @@ resourcestring
 
 type
   /// <summary>
-  ///   PostgreSQL IQueryResult 구현 (간이 쿼리용)
+  ///   PostgreSQL IQueryResult implementation (for simple queries)
   /// </summary>
   TPgQueryResult = class(TBaseQueryResult)
   end;
 
   /// <summary>
-  ///   Bulk COPY 지원 마커. SCDb.Import 등이 Supports() 로 감지 후
-  ///   LumiPgsql_CopyBegin/Data/End 직접 호출.
+  ///   Marker for bulk COPY support. SCDb.Import etc. detect it with Supports() and call
+  ///   LumiPgsql_CopyBegin/Data/End directly.
   /// </summary>
   IPgBulkCopySupport = interface
     ['{B83A4F71-9C0E-4D2C-9EC1-58D6A56F9821}']
-    /// <summary>COPY 호출에 사용할 PostgreSQL 연결 핸들을 반환한다.</summary>
+    /// <summary>Returns the PostgreSQL connection handle to use for COPY calls.</summary>
     function GetPgHandle: HPgDB;
   end;
 
   /// <summary>
-  ///   PostgreSQL IDatabaseConnection 구현
+  ///   PostgreSQL IDatabaseConnection implementation
   /// </summary>
   TPgConnection = class(TBaseConnection, IDatabaseConnection, IDbDetachable, IDbInsertReturning, IDbSessionRenewal, IDbClientName, IPgBulkCopySupport, IBulkCopy)
   private
@@ -53,52 +53,59 @@ type
     FLoginName: string;
     FClientNamed: Boolean;
     FOwnsDatabase: Boolean;
-    FInternalQuery: Boolean;  { ReadBlobChunk/GetBlobSize 내부 SELECT 동안 BLOB lazy 주입 차단 }
-    { 페이징 커서 }
+    FInternalQuery: Boolean;  { blocks BLOB lazy injection during the internal SELECT of ReadBlobChunk/GetBlobSize }
+    { paging cursor }
     FCursorStmt: HPgStmt;
     FCursorCols: TArray<TResultColumn>;
     FCursorColCount: Integer;
-    { IBulkCopy COPY 세션 상태 }
+    { IBulkCopy COPY session state }
     FBulkHandle: HPgDB;
     FBulkSb: TStringBuilder;
     FBulkStarted: Boolean;
-    { 읽는 문장에서 서버가 추론한 파라미터 타입(PlanNumbers) }
+    { parameter types the server inferred for reading statements (PlanNumbers) }
     FInferred: TInferredTypeCache;
-    { 숫자 파라미터를 numeric 으로 알릴지(ANumeric), 타입 없이 보내 서버가 정하게 할지와 그 글자(ATexts).
-      소수를 잃을 자리면 오류 글을 돌려준다. }
+    { Whether to announce numeric parameters as numeric (ANumeric), or send them without type for the server to decide, and that text (ATexts).
+      Returns error text for a position where decimals would be lost. }
     function PlanNumbers(const ASQL: string; const AParams: TArray<TParamValue>; out ANumeric: TArray<Boolean>;
       out ATexts: TArray<string>): string;
     function FetchRows(AStmt: HPgStmt; AResult: TQueryResult; AColCount, AMaxRows, AFirstRC: Integer): Boolean;
     procedure BulkAppendField(const AValue: string);
     function  BulkFlushChunk: Boolean;
   protected
-    { TBaseConnection 훅 — 타입이 있는 FDatabase 위임. }
+    { TBaseConnection hooks — delegation to the typed FDatabase. }
     function  DoDatabaseConnected: Boolean; override;
     procedure DoDatabaseExecute(const ASQL: string); override;
     procedure DoDatabaseClose; override;
     procedure DoDatabaseInterrupt; override;
     procedure DoSetCommandTimeout(ATimeoutMs: Integer); override;
     function DoDatabaseBroken: Boolean; override;
-    { 문장 실행 — 공개 메서드(추적 포함)는 TBaseConnection 의 것. }
-    /// <summary>SQL을 실행하고 컬럼 정보, 문자열로 읽은 행, 실행 상태를 결과 인터페이스로 반환한다.</summary>
+    { Statement execution — the public methods (with tracing) are those of TBaseConnection. }
+    /// <summary>Executes SQL and returns column information, rows read as strings and execution status as a result
+/// interface.</summary>
     function DoQuery(const ASQL: string): IQueryResult; override;
-    /// <summary>첫 행의 첫 컬럼을 64비트 정수로 읽는다.</summary>
-    /// <returns>첫 컬럼의 값이다. 행이 없거나 NULL 이면 0을 반환하고, 문장이 실패하면 예외를 낸다.</returns>
+    /// <summary>Reads the first column of the first row as a 64-bit integer.</summary>
+    /// <returns>The value of the first column. 0 if there are no rows or it is NULL; raises if the statement
+    /// fails.</returns>
     function DoQueryInt(const ASQL: string): Int64; override;
-    /// <summary>첫 행의 첫 컬럼을 문자열로 읽는다.</summary>
-    /// <returns>첫 컬럼의 값이다. 행이 없거나 NULL 이면 빈 문자열을 반환하고, 문장이 실패하면 예외를 낸다.</returns>
+    /// <summary>Reads the first column of the first row as a string.</summary>
+    /// <returns>The value of the first column. An empty string if there are no rows or it is NULL; raises if the
+    /// statement fails.</returns>
     function DoQueryStr(const ASQL: string): string; override;
-    /// <summary>열린 페이징 커서를 닫고 SQL을 실행해 컬럼, 전체 행, BLOB 정보를 반환한다.</summary>
-    /// <remarks>주의: 일반 조회에서 크기 제한을 넘는 BLOB은 결과에 바이트가 채워지지 않는다.</remarks>
+    /// <summary>Closes the open paging cursor, executes SQL and returns columns, all rows and BLOB
+/// information.</summary>
+    /// <remarks>Warning: in an ordinary query, the bytes of a BLOB exceeding the size limit are not filled into
+    /// the result.</remarks>
     function DoQueryResult(const ASQL: string): TQueryResult; overload; override;
-    /// <summary>열린 페이징 커서를 닫고 이름 있는 매개변수를 바인딩해 SQL을 실행한 뒤 전체 결과를 반환한다.</summary>
-    /// <remarks>매개변수 배열이 비어 있으면 매개변수 없는 오버로드로 실행한다.</remarks>
+    /// <summary>Closes the open paging cursor, binds named parameters, executes SQL and returns the whole
+/// result.</summary>
+    /// <remarks>If the parameter array is empty, executes with the overload without parameters.</remarks>
     function DoQueryResult(const ASQL: string; const AParams: TArray<TParamValue>): TQueryResult; overload; override;
-    /// <summary>기존 페이징 커서를 닫고 SQL의 첫 페이지를 읽어 행 제한에 도달하면 커서를 유지한다.</summary>
-    /// <param name="AMaxRows">페이지당 최대 행 수이다. 0 이하면 전체 행을 읽는다.</param>
-    /// <remarks>HasMore는 행 제한에 도달했음을 나타낸다. 다음 페이지는 비어 있을 수 있다.</remarks>
+    /// <summary>Closes the existing paging cursor, reads the first page of the SQL and keeps the cursor when the row
+/// limit is reached.</summary>
+    /// <param name="AMaxRows">Maximum number of rows per page. 0 or less reads all rows.</param>
+    /// <remarks>HasMore indicates that the row limit was reached. The next page may be empty.</remarks>
     function DoQueryResultPaged(const ASQL: string; AMaxRows: Integer): TQueryResult; override;
-    { LumiPgsql_IsAutoCommit(PQtransactionStatus 기반) 으로 정확 추적. }
+    { Tracked accurately with LumiPgsql_IsAutoCommit (based on PQtransactionStatus). }
     function InTransaction: Boolean; override;
     { A COMMIT of a failed transaction is answered with the tag ROLLBACK and no error: it is found out before }
     function StatementRefusal(const ASQL: string): string; override;
@@ -109,58 +116,64 @@ type
     function  ReturnsInserted: Boolean;
     constructor Create(ADatabase: TPgDatabase; AOwnsDatabase: Boolean = False);
     destructor Destroy; override;
-    /// <summary>프로바이더가 데이터베이스를 해제하기 직전 — 커서를 닫고 데이터베이스 참조를 끊는다.</summary>
+    /// <summary>Right before the provider releases the database — closes the cursor and drops the database
+/// reference.</summary>
     procedure DetachDatabase;
 
-    /// <summary>PostgreSQL 연결 URI를 반환한다.</summary>
+    /// <summary>Returns the PostgreSQL connection URI.</summary>
     function GetFilePath: string;
-    /// <summary>열린 페이징 커서에서 다음 페이지를 읽고 행 제한에 도달하지 않으면 커서를 닫는다.</summary>
-    /// <param name="AMaxRows">페이지당 최대 행 수이다. 0 이하면 남은 행을 모두 읽는다.</param>
-    /// <returns>다음 페이지의 결과이다. 커서가 없으면 빈 성공 결과를 반환한다.</returns>
+    /// <summary>Reads the next page from the open paging cursor and closes the cursor if the row limit is not
+/// reached.</summary>
+    /// <param name="AMaxRows">Maximum number of rows per page. 0 or less reads all remaining rows.</param>
+    /// <returns>The result of the next page. An empty successful result if there is no cursor.</returns>
     function FetchMore(AMaxRows: Integer): TQueryResult;
-    /// <summary>열린 페이징 커서를 닫고 쿼리 리소스를 해제한다.</summary>
+    /// <summary>Closes the open paging cursor and releases query resources.</summary>
     procedure CloseCursor; override;
-    /// <summary>앞사람이 세션에 남긴 것이 있으면 DISCARD ALL 로 지운다(왕복 1번).</summary>
+    /// <summary>If the previous user left something in the session, erases it with DISCARD ALL (1 round
+/// trip).</summary>
     function RenewSession(out ARestore: TArray<string>; out AAnswered: Boolean): Boolean;
     { IDbClientName }
     procedure SetClientName(const AValue: string);
     procedure ResetForReuse; override;
-    /// <summary>SQL을 문장별로 순서대로 실행하고 첫 실패 결과까지 반환한다.</summary>
+    /// <summary>Executes SQL statement by statement in order and returns up to the first failed result.</summary>
     function QueryMultiResult(const ASQL: string): TArray<TQueryResult>;
-    /// <summary>연결에 쌓인 PostgreSQL 알림 메시지를 꺼내 문자열로 반환한다.</summary>
+    /// <summary>Takes out the PostgreSQL notice messages accumulated in the connection and returns them as
+/// strings.</summary>
     function DrainServerMessages: string;
-    /// <summary>ctid로 지정한 행의 BYTEA 컬럼에서 요청한 바이트 범위를 읽는다.</summary>
-    /// <param name="AOffset">읽기 시작 위치이다. 첫 바이트의 위치는 0이다.</param>
-    /// <param name="ASize">읽을 바이트 수이다. 음수이면 최대 MaxInt 바이트를 읽는다.</param>
-    /// <remarks>내부 조회가 시작되면 열린 페이징 커서가 닫힌다.</remarks>
+    /// <summary>Reads the requested byte range from the BYTEA column of the row specified by ctid.</summary>
+    /// <param name="AOffset">Position to start reading. The position of the first byte is 0.</param>
+    /// <param name="ASize">Number of bytes to read. If negative, reads at most MaxInt bytes.</param>
+    /// <remarks>When the internal query starts, the open paging cursor is closed.</remarks>
     function ReadBlobChunk(const ATable, AColumn, ARowKey: string; AOffset, ASize: Int64): TBytes;
-    /// <summary>ctid로 지정한 행의 BYTEA 컬럼 크기를 바이트 단위로 조회한다.</summary>
-    /// <returns>컬럼의 바이트 수이다. 길이를 얻지 못하면 -1을 반환한다.</returns>
-    /// <remarks>내부 조회가 시작되면 열린 페이징 커서가 닫힌다.</remarks>
+    /// <summary>Queries the size in bytes of the BYTEA column of the row specified by ctid.</summary>
+    /// <returns>The number of bytes of the column. -1 if the length cannot be obtained.</returns>
+    /// <remarks>When the internal query starts, the open paging cursor is closed.</remarks>
     function GetBlobSize(const ATable, AColumn, ARowKey: string): Int64;
 
     /// <summary>
-    ///   내부 PostgreSQL database 객체 (엔진 고유 기능용)
+    ///   Internal PostgreSQL database object (for engine-specific features)
     /// </summary>
     property Database: TPgDatabase read FDatabase;
 
     { IPgBulkCopySupport }
-    /// <summary>내부 데이터베이스의 PostgreSQL 연결 핸들을 반환한다.</summary>
+    /// <summary>Returns the PostgreSQL connection handle of the internal database.</summary>
     function GetPgHandle: HPgDB;
 
-    { IBulkCopy — PostgreSQL COPY FROM STDIN(text) 기반 대량삽입. provider 내부에서
-      libpq COPY 프로토콜을 캡슐화하여 호출자(SCDb.Import)가 Data.Sql.PostgreSQL.Api 에 결합하지 않도록 한다. }
-    /// <summary>진행 중인 COPY를 중단하고 지정한 테이블과 컬럼에 텍스트 형식의 COPY FROM STDIN을 시작한다.</summary>
-    /// <returns>서버가 COPY를 시작했으면 True를 반환한다.</returns>
+    { IBulkCopy — bulk insert based on PostgreSQL COPY FROM STDIN(text). Encapsulates the libpq COPY protocol inside the
+      provider so that the caller (SCDb.Import) is not coupled to Data.Sql.PostgreSQL.Api. }
+    /// <summary>Aborts a COPY in progress and starts a text-format COPY FROM STDIN into the given table and
+/// columns.</summary>
+    /// <returns>True if the server started COPY.</returns>
     function  BulkBegin(const ATableName, AColumnList: string): Boolean;
-    /// <summary>진행 중인 COPY에 행 하나를 버퍼링하고 버퍼가 기준 크기에 도달하면 서버로 전송한다.</summary>
-    /// <remarks>주의: 빈 문자열은 SQL NULL로 전송된다.</remarks>
+    /// <summary>Buffers one row into the COPY in progress and sends to the server when the buffer reaches the
+/// threshold size.</summary>
+    /// <remarks>Warning: an empty string is sent as SQL NULL.</remarks>
     procedure BulkAddRow(const AValues: TArray<string>);
-    /// <summary>버퍼에 남은 행을 전송하고 COPY를 완료한다.</summary>
+    /// <summary>Sends the rows left in the buffer and completes the COPY.</summary>
     procedure BulkEnd;
-    /// <summary>진행 중인 COPY의 중단을 서버에 요청하고 버퍼를 해제한다.</summary>
+    /// <summary>Asks the server to abort the COPY in progress and releases the buffer.</summary>
     procedure BulkAbort;
-    /// <summary>이 연결에서 COPY 입력 세션이 진행 중이면 True를 반환한다.</summary>
+    /// <summary>Returns True if a COPY input session is in progress on this connection.</summary>
     function  BulkStarted: Boolean;
   end;
 

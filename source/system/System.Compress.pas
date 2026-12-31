@@ -1,10 +1,13 @@
 ﻿/// <summary>
-///   통일 압축·아카이브 facade.
-///     [압축] zlib/gzip/deflate = lumicompress.dll(zlib-ng, SIMD 고속) 우선, DLL 없으면 RTL(System.ZLib) 폴백 — 표준 포맷이라 상호 해제 가능,
-///             zstd/brotli/lz4/lzma = lumicompress.dll 동적 바인딩(없으면 graceful 실패).
-///             멀티코어(AThreads)는 zstd/lzma 만 지원(zlib-ng/lz4/brotli/RTL 은 단일스레드, zlib-ng 은 SIMD 가속).
-///             Compress 는 자기기술 헤더(magic+algo+원본길이)를 붙여 Decompress 가 알고리즘/크기를 자동 인식.
-///     [아카이브] libarchive(lumicompress.dll, 무-의존, 평문 7z/zip/tar) — Writer/Reader 는 단일 스레드 전용.
+///   Unified compression and archive facade.
+///     [Compression] zlib/gzip/deflate = lumicompress.dll (zlib-ng, fast SIMD) first, RTL (System.ZLib) fallback without
+///             the DLL: standard formats, so each can decompress the other's output.
+///             zstd/brotli/lz4/lzma = dynamic binding to lumicompress.dll (fails gracefully without it).
+///             Multicore (AThreads) is supported only for zstd/lzma (zlib-ng/lz4/brotli/RTL are single-threaded,
+///             zlib-ng is SIMD accelerated).
+///             Compress attaches a self-describing header (magic+algo+original length) so Decompress recognizes the
+///             algorithm and size automatically.
+///     [Archive] libarchive (lumicompress.dll, no dependencies, plain 7z/zip/tar): Writer/Reader are single-thread only.
 /// </summary>
 unit System.Compress;
 
@@ -49,36 +52,36 @@ resourcestring
 
 type
   /// <summary>
-  ///   지원 알고리즘.
-  ///   Store=무압축,
-  ///   Zlib/Gzip/Deflate=zlib-ng(DLL) 우선·RTL 폴백,
-  ///   나머지=lumicompress.dll.
+  ///   Supported algorithms.
+  ///   Store=no compression,
+  ///   Zlib/Gzip/Deflate=zlib-ng (DLL) first, RTL fallback,
+  ///   the rest=lumicompress.dll.
   /// </summary>
   TCompressAlgo = (
-    caStore,    // 무압축(헤더만)
-    caZlib,     // zlib-ng(DLL) 우선, RTL 폴백 — zlib 컨테이너
-    caGzip,     // zlib-ng(DLL) 우선, RTL 폴백 — gzip 컨테이너
-    caDeflate,  // zlib-ng(DLL) 우선, RTL 폴백 — raw deflate
-    caZstd,     // 네이티브
-    caBrotli,   // 네이티브
-    caLz4,      // 네이티브
-    caLzma      // 네이티브(xz)
+    caStore,    // No compression (header only)
+    caZlib,     // zlib-ng (DLL) first, RTL fallback: zlib container
+    caGzip,     // zlib-ng (DLL) first, RTL fallback: gzip container
+    caDeflate,  // zlib-ng (DLL) first, RTL fallback: raw deflate
+    caZstd,     // Native
+    caBrotli,   // Native
+    caLz4,      // Native
+    caLzma      // Native (xz)
   );
 
-  /// <summary>코덱을 사용할 수 없거나 압축·해제에 실패했을 때 발생하는 예외다.</summary>
+  /// <summary>Exception raised when a codec is unavailable or compression/decompression fails.</summary>
   ECompressError = class(Exception);
 
-  /// <summary>해제 출력이 상한을 넘었다(압축 폭탄 방어).</summary>
+  /// <summary>Decompressed output exceeded the limit (compression bomb defense).</summary>
   /// <remarks>
-  ///   주의: 손상된 입력과 가르려고 둔 하위 클래스다 — HTTP 서버는 앞의 것을 413, 뒤의 것을 400
-  ///   으로 답해야 한다. 같은 <see cref="ECompressError"/> 로 내면 메시지 문자열을 대조해야
-  ///   하고, 메시지나 번역이 바뀌면 조용히 틀어진다. 하위 클래스라 기존 <c>on E: ECompressError</c>
-  ///   처리는 그대로 잡힌다.
+  ///   Warning: a subclass to tell it apart from corrupt input: an HTTP server must answer the former with 413 and the
+  ///   latter with 400. Raising the same <see cref="ECompressError"/> would require comparing message strings, which goes
+  ///   silently wrong when the message or translation changes. Being a subclass, existing <c>on E: ECompressError</c>
+  ///   handling still catches it.
   /// </remarks>
   ECompressLimitError = class(ECompressError);
 
   /// <summary>
-  ///   압축 facade(클래스 메서드 전용).
+  ///   Compression facade (class methods only).
   /// </summary>
   TCompress = class
   strict private
@@ -92,59 +95,59 @@ type
     class function NativeAvail(AAlgo: TCompressAlgo): Boolean; static;
   public
     /// <summary>
-    ///   해당 알고리즘이 현재 환경에서 사용 가능한지(네이티브는 DLL+코덱 포함 여부).
+    ///   Whether the algorithm is usable in the current environment (for native ones, whether the DLL with the codec is present).
     /// </summary>
     class function Available(AAlgo: TCompressAlgo): Boolean; static;
 
     /// <summary>
-    ///   압축. 결과는 자기기술 헤더(16B)+payload. ALevel=0 이면 코덱 기본값.
-    ///     AThreads: 1=단일, 0=자동(코어수), N=N스레드. 멀티코어는 zstd/lzma 만(lz4/brotli/RTL 무시).
-    ///     모든 호출 thread-safe(동시 호출 안전 — 공유 가변상태 없음).
+    ///   Compresses. The result is a self-describing header (16B) + payload. ALevel=0 is the codec default.
+    ///     AThreads: 1=single, 0=automatic (core count), N=N threads. Multicore only for zstd/lzma (ignored by lz4/brotli/RTL).
+    ///     All calls are thread-safe (safe for concurrent calls: no shared mutable state).
     /// </summary>
     class function Compress(const AData: TBytes; AAlgo: TCompressAlgo; ALevel: Integer = 0; AThreads: Integer = 1): TBytes; static;
     /// <summary>
-    ///   표준 단일 스트림으로 압축(SCZ1 헤더 없음) — 외부 도구 호환
-    ///     (.gz/.zst/.xz/.br 파일 그대로). 해제는 DecompressRaw(algo 명시).
+    ///   Compresses into a standard single stream (no SCZ1 header): compatible with external tools
+    ///     (.gz/.zst/.xz/.br files as is). Decompress with DecompressRaw (specify the algo).
     /// </summary>
     class function CompressRaw(const AData: TBytes; AAlgo: TCompressAlgo; ALevel: Integer = 0; AThreads: Integer = 1): TBytes; static;
     /// <summary>
-    ///   UTF-8 문자열 압축(편의).
+    ///   Compresses a UTF-8 string (convenience).
     /// </summary>
     class function CompressString(const AText: string; AAlgo: TCompressAlgo; ALevel: Integer = 0; AThreads: Integer = 1): TBytes; static;
     /// <summary>
-    ///   Compress 결과를 해제. 헤더에서 알고리즘/원본크기 자동 인식. thread-safe.
+    ///   Decompresses a Compress result. Recognizes the algorithm and original size from the header. thread-safe.
     /// </summary>
     class function Decompress(const AData: TBytes): TBytes; static;
     /// <summary>
-    ///   표준 단일 스트림 해제(외부 .gz/.zst/.xz 등). 알고리즘 명시 필요.
+    ///   Decompresses a standard single stream (external .gz/.zst/.xz etc.). The algorithm must be specified.
     /// </summary>
     class function DecompressRaw(const AData: TBytes; AAlgo: TCompressAlgo): TBytes; overload; static;
     /// <summary>
-    ///   표준 단일 스트림 해제 + 출력 상한. 해제 출력이 AMaxOut(>0) 을 넘으면
-    ///     할당 전/도중에 ECompressLimitError(ECompressError 하위)로 중단(압축 폭탄 방어).
-    ///     AMaxOut=0 이면 무제한(2GB 안전상한). 손상된 입력은 ECompressError.
+    ///   Decompresses a standard single stream with an output limit. If the decompressed output exceeds AMaxOut (>0),
+    ///     stops before/during allocation with ECompressLimitError (a subclass of ECompressError) (compression bomb defense).
+    ///     AMaxOut=0 means unlimited (2GB safety cap). Corrupt input raises ECompressError.
     /// </summary>
     /// <param name="AData">
-    ///   압축 데이터(raw 스트림)
+    ///   Compressed data (raw stream)
     /// </param>
     /// <param name="AAlgo">
-    ///   압축 알고리즘
+    ///   Compression algorithm
     /// </param>
     /// <param name="AMaxOut">
-    ///   해제 출력 상한(바이트). 0=무제한
+    ///   Decompressed output limit (bytes). 0=unlimited
     /// </param>
     /// <returns>
-    ///   해제된 바이트
+    ///   Decompressed bytes
     /// </returns>
     class function DecompressRaw(const AData: TBytes; AAlgo: TCompressAlgo; AMaxOut: Int64): TBytes; overload; static;
     /// <summary>
-    ///   Compress 결과를 UTF-8 문자열로 해제(편의).
+    ///   Decompresses a Compress result to a UTF-8 string (convenience).
     /// </summary>
     class function DecompressString(const AData: TBytes): string; static;
   end;
 
   /// <summary>
-  ///   아카이브 포맷. safTar* 는 압축 tar(libarchive 필터).
+  ///   Archive format. safTar* is compressed tar (libarchive filter).
   /// </summary>
   TArchiveFormat = (
     safSevenZip,
@@ -156,45 +159,45 @@ type
   );
 
   /// <summary>
-  ///   아카이브 엔트리 메타.
+  ///   Archive entry metadata.
   /// </summary>
   TArchiveEntry = record
     Name: string;
     Size: Int64;
   end;
 
-  /// <summary>아카이브 기능을 사용할 수 없거나 생성·열기·읽기·쓰기에 실패했을 때 발생하는 예외다.</summary>
+  /// <summary>Exception raised when the archive feature is unavailable or creating, opening, reading or writing fails.</summary>
   EArchiveError = class(Exception);
 
   /// <summary>
-  ///   아카이브 쓰기(파일). 사용: Create → AddBuffer/AddFile … → Finish → Free.
+  ///   Archive writing (file). Usage: Create → AddBuffer/AddFile … → Finish → Free.
   /// </summary>
   TArchiveWriter = class
   strict private
     FHandle: Pointer;
   public
     /// <summary>
-    ///   아카이브 파일 생성. ALevel=0 이면 코덱 기본 레벨.
+    ///   Creates an archive file. ALevel=0 is the codec default level.
     /// </summary>
     constructor Create(const APath: string; AFormat: TArchiveFormat = safSevenZip; ALevel: Integer = 0);
     destructor Destroy; override;
 
     /// <summary>
-    ///   메모리 버퍼를 엔트리로 추가.
+    ///   Adds a memory buffer as an entry.
     /// </summary>
     procedure AddBuffer(const AName: string; const AData: TBytes);
     /// <summary>
-    ///   디스크 파일을 엔트리(AName)로 추가.
+    ///   Adds a disk file as an entry (AName).
     /// </summary>
     procedure AddFile(const AName, ASrcPath: string);
     /// <summary>
-    ///   쓰기 마무리. Free 전에 1회 호출.
+    ///   Finishes writing. Call once before Free.
     /// </summary>
     procedure Finish;
   end;
 
   /// <summary>
-  ///   아카이브 읽기. 사용: Open → while Next do ReadData … → Free.
+  ///   Archive reading. Usage: Open → while Next do ReadData … → Free.
   /// </summary>
   TArchiveReader = class
   strict private
@@ -202,36 +205,36 @@ type
     FHandle: Pointer;
   public
     /// <summary>
-    ///   아카이브 파일 열기.
+    ///   Opens an archive file.
     /// </summary>
     constructor CreateFromFile(const APath: string);
     /// <summary>
-    ///   메모리 버퍼에서 열기(무-디스크). AData 내부 복사.
+    ///   Opens from a memory buffer (no disk). AData is copied internally.
     /// </summary>
     constructor CreateFromMemory(const AData: TBytes);
     destructor Destroy; override;
 
     /// <summary>
-    ///   다음 엔트리로 이동. 반환 True 면 AEntry 채움, False 면 끝.
+    ///   Moves to the next entry. If it returns True AEntry is filled, False means the end.
     /// </summary>
     function Next(out AEntry: TArchiveEntry): Boolean;
     /// <summary>
-    ///   현재 엔트리 데이터를 읽어 반환(Next 직후).
+    ///   Reads and returns the current entry data (right after Next).
     /// </summary>
     function ReadData: TBytes;
   end;
 
   /// <summary>
-  ///   편의 정적 메서드.
+  ///   Convenience static methods.
   /// </summary>
   TArchive = class
   public
     /// <summary>
-    ///   libarchive(lumicompress.dll) 사용 가능 여부.
+    ///   Whether libarchive (lumicompress.dll) is usable.
     /// </summary>
     class function  Available: Boolean; static;
     /// <summary>
-    ///   아카이브를 폴더로 전체 추출.
+    ///   Extracts a whole archive into a folder.
     /// </summary>
     class procedure ExtractAll(const AArchivePath, ADestDir: string); static;
   end;
@@ -252,7 +255,7 @@ uses
 
 {$REGION 'lumicompress.dll 동적 바인딩'}
 const
-  CompressDll = {$IFDEF MSWINDOWS}'lumicompress.dll'{$ELSE}'liblumicompress.so'{$ENDIF};   // 32/64 동일명(32비트는 dll\win32 배포)
+  CompressDll = {$IFDEF MSWINDOWS}'lumicompress.dll'{$ELSE}'liblumicompress.so'{$ENDIF};   // the same name for 32/64 (32-bit is deployed in dll\win32)
 
   { libarchive 포맷 }
   FMT_7Z  = 1;

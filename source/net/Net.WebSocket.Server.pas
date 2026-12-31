@@ -18,47 +18,50 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>받아들이기 직전의 연결 하나. 훅이 고친다.</summary>
+  /// <summary>One connection just before it is accepted. The hook modifies it.</summary>
   TWebSocketApproval = record
   private
     FStatus: Integer;
   public
-    /// <summary>라우트의 경로 매개변수.</summary>
+    /// <summary>Path parameters of the route.</summary>
     Params: TNameValues;
-    /// <summary>이 연결의 처리기. 연결마다 다른 것이 필요하면 여기서 만든다: 처리기가 붙잡은 변수가 그 연결의 상태가 된다.</summary>
+    /// <summary>Handlers of this connection. If each connection needs different ones, make them here: variables the handlers
+/// capture become that connection's state.</summary>
     Handlers: TWebSocketHandlers;
     Options: TWebSocketOptions;
-    /// <summary>지원하는 하위 프로토콜. 클라이언트가 적은 차례로 보아 여기 있는 첫 것이 된다.</summary>
+    /// <summary>Supported subprotocols. The first one here, in the order the client wrote, is chosen.</summary>
     Protocols: TArray<string>;
-    /// <summary>거절한다. 400 부터 599 까지이고 그 밖은 403 이 된다.</summary>
+    /// <summary>Rejects. 400 through 599; anything else becomes 403.</summary>
     procedure Refuse(AStatus: Integer = 403);
   end;
 
-  /// <summary>요청의 헤더, 주소, 쿠키를 보고 정한다. HTTP 처리기의 스레드에서 돌고, 예외는 HTTP 처리기의 것과 같이 답이 된다.</summary>
+  /// <summary>Decides by looking at the request's headers, address and cookies. Runs on the HTTP handler's thread, and
+/// exceptions become the answer like those of an HTTP handler.</summary>
   TWebSocketApproveEvent = reference to procedure(const ARequest: THttpRequest; var AApproval: TWebSocketApproval);
 
-  /// <summary>WebSocket 을 받는 자리 하나.</summary>
+  /// <summary>One place that accepts WebSocket.</summary>
   TWebSocketSetup = record
     Handlers: TWebSocketHandlers;
     Options: TWebSocketOptions;
-    /// <summary>받을 Origin('https://a.example'). 비면 모두 받는다. Origin 이 없는 요청(브라우저가 아닌 것)은 늘 받는다. 아니면 403.
-    ///   </summary>
+    /// <summary>Origins to accept ('https://a.example'). All if empty. Requests without an Origin (not a browser) are always
+    ///   accepted. Otherwise 403.</summary>
     Origins: TArray<string>;
-    /// <summary>지원하는 하위 프로토콜.</summary>
+    /// <summary>Supported subprotocols.</summary>
     Protocols: TArray<string>;
-    /// <summary>핸드셰이크와 Origin 이 맞는 요청마다.</summary>
+    /// <summary>For each request whose handshake and Origin are right.</summary>
     OnApprove: TWebSocketApproveEvent;
-    /// <summary>업그레이드가 아닌 요청. 정하지 않으면 426.</summary>
+    /// <summary>A request that is not an upgrade. 426 if not set.</summary>
     OnPlain: THttpHandler;
     class function Default: TWebSocketSetup; static;
   end;
 
-/// <summary>라우터에 거는 처리기: Router.Get('/chat', WebSocketRoute(Setup)).</summary>
+/// <summary>Handler to attach to a router: Router.Get('/chat', WebSocketRoute(Setup)).</summary>
 function WebSocketRoute(const ASetup: TWebSocketSetup): THttpHandler;
 
-/// <summary>처리기 안에서 연다. 어떤 요청이든 답이 나간다. 참이면 WebSocket 이 된다. 이미 답했으면 아무것도 하지 않고 거짓이다.</summary>
+/// <summary>Opens inside a handler. An answer goes out for any request. True means it becomes a WebSocket. If already
+/// answered, does nothing and returns False.</summary>
 function OpenWebSocket(AContext: THttpContext; const ASetup: TWebSocketSetup): Boolean; overload;
-/// <summary>나중에 답하는 요청(Defer)에서 연다. OnPlain 은 불리지 않는다.</summary>
+/// <summary>Opens on a request to be answered later (Defer). OnPlain is not called.</summary>
 function OpenWebSocket(const AReply: THttpReply; const ASetup: TWebSocketSetup): Boolean; overload;
 
 implementation

@@ -1,6 +1,6 @@
 ﻿/// <summary>
-///   색상 선택 버튼. 현재 색 스와치와 드롭다운 화살표를 표시하고,
-///   클릭 시 테마 팔레트 팝업에서 색을 선택합니다.
+///   Color selection button. Shows the current color swatch and a drop-down arrow, and picks a color from a theme
+///   palette popup when clicked.
 /// </summary>
 unit Vcl.ColorButton;
 
@@ -25,35 +25,36 @@ uses
 
 const
   /// <summary>
-  ///   UIA Invoke 의 비동기 팔레트 오픈 트리거 메시지. ShowPalette 는 자체 모달 메시지
-  ///   루프(TPopupControl.ShowAt)로 팝업이 닫힐 때까지 반환하지 않으므로, UIA 패턴
-  ///   메서드(RunMain → TThread.Synchronize)에서 직접 호출하면 UIA 클라이언트 스레드가
-  ///   hang 된다. PostMessage 로 메인 스레드에 위임하고 즉시 반환한다.
-  ///   Vcl.Bar.pas 의 CM_SCUIA_EXPAND(WM_APP+219)와 동일 목적이나 다른 클래스 소속이라
-  ///   혼동 방지를 위해 별도 오프셋을 사용한다.
+  ///   Message that triggers the asynchronous palette opening of UIA Invoke. ShowPalette does not return until the
+  ///   popup closes because of its own modal message loop (TPopupControl.ShowAt), so calling it directly from a UIA
+  ///   pattern method (RunMain → TThread.Synchronize) hangs the UIA client thread. It delegates to the main thread
+  ///   with PostMessage and returns at once.
+  ///   Same purpose as CM_SCUIA_EXPAND (WM_APP+219) of Vcl.Bar.pas, but it belongs to another class, so a separate
+  ///   offset is used to avoid confusion.
   /// </summary>
   CM_SCUIA_INVOKE = WM_APP + 222;
 
 type
-  /// <summary>팔레트에서 색을 골랐을 때(또는 미리 볼 때) 불리는 이벤트.</summary>
+  /// <summary>Event called when a color is picked from the palette (or previewed).</summary>
   TColorSelectEvent = procedure(ASender: TObject; AColor: TColor) of object;
-  /// <summary><see cref="TColorSelectEvent"/> 와 같은 인자의 익명 메서드 — <see cref="MapEvent"/> 로 건다.</summary>
+  /// <summary>Anonymous method with the same arguments as <see cref="TColorSelectEvent"/>: attach with
+/// <see cref="MapEvent"/>.</summary>
   TColorSelectProc = reference to procedure(ASender: TObject; AColor: TColor);
 
   /// <summary>
-  ///   팝업의 색 스와치 모양.
+  ///   Shape of the color swatches in the popup.
   /// </summary>
   TColorSwatchShape = (
-    /// <summary>둥근 사각(기본, 기존 렌더).</summary>
+    /// <summary>Rounded square (default, the existing rendering).</summary>
     cssRounded,
-    /// <summary>각진 사각.</summary>
+    /// <summary>Square-cornered.</summary>
     cssSquare,
-    /// <summary>원형.</summary>
+    /// <summary>Circle.</summary>
     cssCircle
   );
 
   /// <summary>
-  ///   색 견본을 격자로 늘어놓는 팔레트. 드롭다운 안에 얹거나 단독으로 씁니다.
+  ///   Palette that lays out color samples in a grid. Put it in a drop-down or use it on its own.
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
   TColorPalette = class(TCustomControl, IAccessibleControl)
@@ -61,18 +62,18 @@ type
     FColors: TArray<TColor>;
     FCols: Integer;
     FHoverIndex: Integer;
-    { 주의: 키보드 자리는 호버와 <b>따로</b> 둔다 — 마우스가 지나가도 키보드 자리는 움직이지
-      않아야 하고, 포커스를 잃으면 표시가 사라지는 것이 맞다. }
+    { Warning: the keyboard position is kept apart from hover: it must not move when the mouse passes, and it is right
+      for the mark to disappear when focus is lost. }
     FKeyIndex: Integer;
     FSelected: TColor;
     FSwatchShape: TColorSwatchShape;
-    /// <summary>RGB 슬라이더가 나타내는 현재 색</summary>
+    /// <summary>Current color represented by the RGB sliders</summary>
     FCurrent: TColor;
-    /// <summary>드래그 중인 채널 인덱스 (-1=없음, 0=R, 1=G, 2=B)</summary>
+    /// <summary>Index of the channel being dragged (-1=none, 0=R, 1=G, 2=B)</summary>
     FDragChannel: Integer;
-    /// <summary>마우스가 복사 버튼 위에 있는지</summary>
+    /// <summary>Whether the mouse is over the copy button</summary>
     FCopyHover: Boolean;
-    /// <summary>방금 복사했음을 잠시 알리는 표시(체크 아이콘)</summary>
+    /// <summary>Briefly indicates that something was just copied (check icon)</summary>
     FCopied: Boolean;
 
     FOnPick: TColorSelectEvent;
@@ -86,52 +87,53 @@ type
     procedure RecalcSize;
     function  SwatchRect(AIndex: Integer): TRect;
     procedure WMGetDlgCode(var AMessage: TWMGetDlgCode); message WM_GETDLGCODE;
-    /// <summary>키보드 자리를 옮기고 그 칸이 보이게 한다.</summary>
-    /// <param name="AIndex">놓을 칸. 범위를 벗어나면 잘라 넣는다.</param>
+    /// <summary>Moves the keyboard position and makes that cell visible.</summary>
+    /// <param name="AIndex">Cell to place it on. Clamped if out of range.</param>
     procedure SetKeyIndex(AIndex: Integer);
 
-    /// <summary>스와치 그리드 아래 슬라이더 영역이 시작되는 Y 좌표</summary>
+    /// <summary>Y coordinate where the slider area below the swatch grid starts</summary>
     function  SliderAreaTop: Integer;
-    /// <summary>채널 c(0=R,1=G,2=B) 의 트랙 영역 사각형을 반환합니다.</summary>
+    /// <summary>Returns the track area rectangle of channel c (0=R,1=G,2=B).</summary>
     function  SliderTrackRect(AChannel: Integer): TRect;
     /// <summary>
-    ///   (AX, AY) 가 어느 채널 슬라이더 안에 있는지 반환합니다.
-    ///   슬라이더 영역이 아니면 -1.
+    ///   Returns which channel slider (AX, AY) is inside.
+    ///   -1 if it is not in the slider area.
     /// </summary>
     function  ChannelAt(AX, AY: Integer): Integer;
-    /// <summary>트랙 내 X 좌표를 0..255 채널 값으로 변환합니다.</summary>
+    /// <summary>Converts an X coordinate on the track into a 0..255 channel value.</summary>
     function  ChannelValueFromX(AX, ATrackLeft, ATrackRight: Integer): Integer;
-    /// <summary>FCurrent 에 채널 c 를 AValue 로 교체한 색을 반환합니다.</summary>
+    /// <summary>Returns the color of FCurrent with channel c replaced by AValue.</summary>
     function  SetChannel(AChannel, AValue: Integer): TColor;
-    /// <summary>Selected 프로퍼티 내부 세터</summary>
+    /// <summary>Internal setter of the Selected property</summary>
     procedure SetSelected(AValue: TColor);
 
-    /// <summary>미리보기 스와치·값·복사 버튼이 놓이는 줄.</summary>
+    /// <summary>Row where the preview swatch, value and copy button are placed.</summary>
     function  PreviewRowRect: TRect;
-    /// <summary>복사 버튼 사각형(미리보기 줄 오른쪽 끝).</summary>
+    /// <summary>Copy button rectangle (right end of the preview row).</summary>
     function  CopyButtonRect: TRect;
-    /// <summary>화면에 보이는 값 문자열이자 클립보드에 들어갈 문자열.</summary>
-    /// <remarks>주의: 그리는 쪽과 복사하는 쪽이 <b>같은 함수</b>를 봐야 한다 — 보이는 것과
-    ///   붙여넣어지는 것이 다르면 그것대로 결함이다.</remarks>
+    /// <summary>The value string shown on screen and the string that goes to the clipboard.</summary>
+    /// <remarks>Warning: the drawing side and the copying side must look at the same function: what is seen differing
+    ///   from what is pasted is a defect in itself.</remarks>
     function  CurrentHex: string;
     procedure WMTimer(var AMsg: TWMTimer); message WM_TIMER;
   protected
-    /// <summary>배율이 바뀌면 칸 크기를 다시 잰다 — 부모 없이 홀로 있을 때만(팝업에 담긴 뒤에는 팝업이 크기를 쥔다).</summary>
+    /// <summary>Measures the cell sizes again when the scale changes, only when it stands alone without a parent (once
+/// in a popup, the popup holds the size).</summary>
     procedure ChangeScale(M, D: Integer; isDpiChange: Boolean); override;
-    /// <summary>화살표로 색 칸 사이를 옮기고 Enter/Space 로 고른다.</summary>
+    /// <summary>Arrows move between color cells and Enter/Space selects.</summary>
     /// <remarks>
-    ///   주의: <b>색을 고르는 컨트롤인데 키보드로 고를 수 없었다.</b> 격자 배치이므로
-    ///   ←/→ 는 한 칸, ↑/↓ 는 한 줄(<c>FCols</c> 만큼) 움직인다 — 눈에 보이는 자리와
-    ///   같은 규칙이다.
-    ///   <para>화살표는 <b>옮기기만</b> 하고 고르는 것은 Enter/Space 다 — 옮길 때마다
-    ///   색이 확정되면 훑어보는 것과 고르는 것을 구별할 수 없다.</para>
+    ///   Warning: it is a control for picking colors but could not be picked by keyboard. Being a grid layout,
+    ///   ←/→ move one cell and ↑/↓ move one row (<c>FCols</c>): the same rule as the positions seen.
+    ///   <para>Arrows only move and Enter/Space selects: if the color were committed on every move, browsing could
+    ///   not be told from choosing.</para>
     /// </remarks>
-    /// <param name="AKey">눌린 가상 키 코드. 처리했으면 0 으로 지운다.</param>
-    /// <param name="AShift">보조 키 상태.</param>
+    /// <param name="AKey">Virtual key code pressed. Set to 0 if handled.</param>
+    /// <param name="AShift">Modifier key state.</param>
     procedure KeyDown(var AKey: Word; AShift: TShiftState); override;
     procedure DoEnter; override;
     procedure DoExit; override;
-    { 이벤트 디스패처 — 메서드 포인터판 먼저, 익명판 나중에 부른다(Vcl.ControlEvents 규약). }
+    { Event dispatcher: calls the method pointer version first, then the anonymous one (Vcl.ControlEvents
+  convention). }
     procedure DoPick(AColor: TColor); virtual;
     procedure DoPreview(AColor: TColor); virtual;
     procedure MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
@@ -142,15 +144,17 @@ type
     constructor Create(AOwner: TComponent); override;
 
     /// <summary>
-    ///   표시할 색 목록을 설정합니다.
+    ///   Sets the list of colors to show.
     /// </summary>
     procedure SetColors(const AColors: TArray<TColor>);
 
-    /// <summary>현재 색을 <c>#RRGGBB</c> 로 클립보드에 복사하고 잠시 확인 표시를 남깁니다.</summary>
-    /// <remarks>팝업은 닫지 않습니다 — 값을 복사한 뒤 색을 계속 고를 수 있어야 합니다.</remarks>
+    /// <summary>Copies the current color to the clipboard as <c>#RRGGBB</c> and leaves a confirmation mark
+/// briefly.</summary>
+    /// <remarks>The popup is not closed: it must be possible to keep choosing colors after copying the value.
+    /// </remarks>
     procedure CopyCurrentColor;
 
-    // IAccessibleControl — UIA 색상 팔레트(urList + 스와치 urListItem). 항목 Invoke/Select=색 선택.
+    // IAccessibleControl: UIA color palette (urList + swatch urListItem). Item Invoke/Select = choose color.
     function  UIARole: TUIARole;
     function  UIAName: string;
     function  UIAValue: string;
@@ -175,56 +179,57 @@ type
     procedure UIAExpandSelf(const AExpand: Boolean);
   published
     /// <summary>
-    ///   현재 선택된 색(강조 표시용). 설정 시 RGB 슬라이더 초기값도 동기화됩니다.
+    ///   The currently selected color (for highlighting). Setting it also syncs the initial values of the RGB
+    ///   sliders.
     /// </summary>
     property Selected: TColor read FSelected write SetSelected default clNone;
-    /// <summary>스와치 모양(둥근 사각·사각·원).</summary>
+    /// <summary>Swatch shape (rounded square, square, circle).</summary>
     property SwatchShape: TColorSwatchShape read FSwatchShape write SetSwatchShape default cssRounded;
     /// <summary>
-    ///   색 선택(커밋) 시 발생합니다.
+    ///   Occurs when a color is selected (committed).
     /// </summary>
     property OnPick: TColorSelectEvent read FOnPick write FOnPick;
     /// <summary>
-    ///   RGB 슬라이더 드래그 중 라이브 미리보기 이벤트. 팝업을 닫지 않습니다.
+    ///   Live preview event while dragging the RGB sliders. It does not close the popup.
     /// </summary>
     property OnPreview: TColorSelectEvent read FOnPreview write FOnPreview;
   end;
 
-  /// <summary>스와치 옆에 표시할 텍스트 형식.</summary>
+  /// <summary>Format of the text shown beside the swatch.</summary>
   TColorTextMode = (
-    /// <summary>알려진 색이면 이름, 아니면 헥스(기본).</summary>
+    /// <summary>The name for a known color, otherwise hex (default).</summary>
     ctmAuto,
-    /// <summary>항상 <c>#RRGGBB</c>.</summary>
+    /// <summary>Always <c>#RRGGBB</c>.</summary>
     ctmHex,
-    /// <summary>항상 색 이름. 알려지지 않은 색은 헥스로 대체한다.</summary>
+    /// <summary>Always the color name. Unknown colors fall back to hex.</summary>
     ctmName
   );
 
-  /// <summary>클립보드에 복사할 색상 표기 형식.</summary>
+  /// <summary>Color notation format to copy to the clipboard.</summary>
   TColorCopyFormat = (
-    /// <summary>웹 표기 <c>#RRGGBB</c>.</summary>
+    /// <summary>Web notation <c>#RRGGBB</c>.</summary>
     ccfWeb,
-    /// <summary>Delphi 표기 — 알려진 색은 <c>clRed</c>, 그 외 <c>$00BBGGRR</c>.</summary>
+    /// <summary>Delphi notation: <c>clRed</c> for a known color, otherwise <c>$00BBGGRR</c>.</summary>
     ccfDelphi
   );
 
   /// <summary>
-  ///   현재 색을 보여 주고, 누르면 팔레트를 펼쳐 색을 고르게 하는 버튼.
+  ///   Button that shows the current color and opens a palette to choose a color when pressed.
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
   TColorButton = class(TButtonControl, IAccessibleControl)
   public
-    /// <summary><see cref="Vcl.Base.Controls.TControl.KeyHints"/> 참조.</summary>
+    /// <summary>See <see cref="Vcl.Base.Controls.TControl.KeyHints"/>.</summary>
     procedure KeyHints(const AAdd: Vcl.Base.Controls.TKeyHintProc); override;
-    /// <summary>True — 고른 색이 값이다. 색상표는 Space 로 연다.</summary>
+    /// <summary>True: the chosen color is the value. The color table is opened with Space.</summary>
     function TakesEntry: Boolean; override;
   private
-    FAliveFlag: PBoolean;   // ShowPalette 모달 루프 중 본체 파괴 감지용 스택 생존 플래그(nil=루프 밖)
+    FAliveFlag: PBoolean;   // Stack alive flag for detecting destruction of the object during the ShowPalette modal loop (nil = outside loop)
     FColor: TColor;
     FShowText: Boolean;
     FSwatchShape: TColorSwatchShape;
     FTextMode: TColorTextMode;
-    { UIA 값 변경 통지의 직전 값 — 같은 값을 되풀이해 보내지 않기 위한 기준선. }
+    { Previous value for the UIA value change notification: the baseline for not sending the same value again. }
     FUIAValueLast: string;
 
     FOnChange: TNotifyEvent;
@@ -237,25 +242,25 @@ type
     procedure ShowPalette;
   protected
     procedure DoClick; override;
-    /// <summary>F4 와 Alt+↓ 도 누른 것과 같다 — 콤보처럼 연다.</summary>
+    /// <summary>F4 and Alt+↓ are the same as pressing it: it opens like a combo.</summary>
     procedure KeyDown(var AKey: Word; AShift: TShiftState); override;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
-    /// <summary>표시할 글자를 <b>받지 않습니다</b>.</summary>
-    /// <param name="AValue">쓰이지 않습니다.</param>
-    /// <returns>항상 False — <c>AddControl</c> 이 <c>EControlError</c> 로 알립니다.</returns>
+    /// <summary>Does not accept text to show.</summary>
+    /// <param name="AValue">Not used.</param>
+    /// <returns>Always False: <c>AddControl</c> reports it with <c>EControlError</c>.</returns>
     /// <remarks>
-    ///   주의: 이 버튼이 그리는 글자는 <b>현재 색</b>에서 나온다(<see cref="TextMode"/>).
-    ///   그런데 조상 <c>TButtonControl.SetDisplayText</c> 는 가려진 <c>TControl.Caption</c> 에
-    ///   쓰고 <b>True 를 돌려주므로</b>, 재정의하지 않으면 <c>AddControl</c> 이 넘긴 글자가
-    ///   <b>아무 데도 닿지 않은 채 성공으로</b> 보고된다.
-    ///   색은 <c>Color</c> 로 준다 — <c>AddControl</c> 에는 <c>''</c> 를 넘긴다.
+    ///   Warning: the text this button draws comes from the current color (<see cref="TextMode"/>).
+    ///   The ancestor <c>TButtonControl.SetDisplayText</c>, however, writes to the hidden <c>TControl.Caption</c> and
+    ///   returns True, so without the override the text passed by <c>AddControl</c> would be reported as a success
+    ///   while reaching nowhere.
+    ///   Give the color with <c>Color</c>; pass <c>''</c> to <c>AddControl</c>.
     /// </remarks>
     function  SetDisplayText(const AValue: string): Boolean; override;
-    // IAccessibleControl — 색상 스와치 버튼(Value=현재 색 hex, Invoke=팔레트 팝업).
+    // IAccessibleControl: color swatch button (Value = current color hex, Invoke = palette popup).
     function  UIARole: TUIARole;
     function  UIAName: string;
     function  UIAValue: string;
@@ -279,57 +284,58 @@ type
     procedure UIAExpandSelf(const AExpand: Boolean);
 
     /// <summary>
-    ///   현재 색을 클립보드에 복사합니다.
+    ///   Copies the current color to the clipboard.
     /// </summary>
-    /// <param name="AFormat">웹(<c>#RRGGBB</c>) 또는 Delphi(<c>clRed</c>/<c>$00BBGGRR</c>).</param>
+    /// <param name="AFormat">Web (<c>#RRGGBB</c>) or Delphi (<c>clRed</c>/<c>$00BBGGRR</c>).</param>
     /// <remarks>
-    ///   주의: Delphi 표기의 <c>$00BBGGRR</c> 는 <b>바이트 순서가 웹과 반대</b>다(BGR).
-    ///   두 형식을 모두 제공하는 이유가 이것이다 — 한쪽만 주면 반대쪽에 붙여 넣을 때
-    ///   빨강과 파랑이 뒤바뀐 색이 나온다.
+    ///   Warning: the <c>$00BBGGRR</c> of Delphi notation has the reverse byte order of the web (BGR).
+    ///   That is why both formats are offered: giving only one would produce a color with red and blue swapped when
+    ///   pasted on the other side.
     /// </remarks>
     procedure CopyToClipboard(AFormat: TColorCopyFormat = ccfWeb);
 
-    /// <summary>현재 <see cref="TextMode"/> 에 따라 표시되는 텍스트.</summary>
+    /// <summary>Text shown according to the current <see cref="TextMode"/>.</summary>
     property ColorText: string read GetColorText;
   published
     /// <summary>
-    ///   연결할 표준 액션. 색 선택 자체는 이 컨트롤이 하고, 액션은 <b>활성/실행</b>만
-    ///   맡습니다 — 색버튼에는 액션 캡션을 얹을 자리가 없습니다.
+    ///   Standard action to link. Color selection itself is done by this control, and the action only handles
+    ///   enabled/execute: a color button has no place for an action caption.
     /// </summary>
     property Action;
     /// <summary>
-    ///   선택된 색상
+    ///   Selected color
     /// </summary>
     property Color: TColor read FColor write SetColor default clRed;
     /// <summary>
-    ///   True면 스와치 옆에 색 텍스트를 표시합니다(기본 True).
-    ///   표시 형식은 <see cref="TextMode"/> 가 정합니다.
+    ///   If True, color text is shown beside the swatch (default True).
+    ///   <see cref="TextMode"/> decides the format.
     /// </summary>
     property ShowText: Boolean read FShowText write SetShowText default True;
     /// <summary>
-    ///   버튼과 팝업 팔레트의 색 스와치 모양(둥근 사각·사각·원). 팝업을 열 때 그대로
-    ///   전달되므로 버튼과 팔레트의 모양이 항상 같습니다.
+    ///   Color swatch shape of the button and popup palette (rounded square, square, circle). It is passed on as it
+    ///   is when the popup opens, so the button and palette shapes are always the same.
     /// </summary>
     property SwatchShape: TColorSwatchShape read FSwatchShape write SetSwatchShape default cssRounded;
     /// <summary>
-    ///   텍스트 형식(기본 <c>ctmAuto</c> — 알려진 색은 이름, 그 외는 헥스).
+    ///   Text format (default <c>ctmAuto</c>: the name for a known color, otherwise hex).
     /// </summary>
     /// <remarks>
-    ///   주의: 기본값이 <c>ctmAuto</c> 라 <b>알려진 색은 이름으로 보인다</b>
-    ///   (예: <c>#FF0000</c> → <c>Red</c>). 늘 헥스로 보이려면 <c>ctmHex</c> 로 두십시오.
+    ///   Warning: the default is <c>ctmAuto</c>, so a known color shows by name (for example <c>#FF0000</c> →
+    ///   <c>Red</c>). To always show hex, set <c>ctmHex</c>.
     /// </remarks>
     property TextMode: TColorTextMode read FTextMode write SetTextMode default ctmAuto;
 
     /// <summary>
-    ///   색상 변경 시 발생
+    ///   Occurs when the color changes
     /// </summary>
     property OnChange: TNotifyEvent read FOnChange write FOnChange;
   end;
 
-/// <summary>람다를 <see cref="TColorSelectEvent"/>(<c>OnPick</c>·<c>OnPreview</c>) 로 바꾼다.</summary>
-/// <param name="AOwner">람다를 쥔 어댑터의 주인 — 보통 팔레트 자신. 주인이 해제될 때 람다도 풀린다.</param>
-/// <param name="AProc">부를 람다.</param>
-/// <returns>이벤트 프로퍼티에 대입할 메서드 포인터.</returns>
+/// <summary>Turns a lambda into a <see cref="TColorSelectEvent"/> (<c>OnPick</c>, <c>OnPreview</c>).</summary>
+/// <param name="AOwner">Owner of the adapter holding the lambda, usually the palette itself. The lambda is released
+///   when the owner is freed.</param>
+/// <param name="AProc">Lambda to call.</param>
+/// <returns>Method pointer to assign to the event property.</returns>
 function MapEvent(AOwner: TComponent; const AProc: TColorSelectProc): TColorSelectEvent; overload;
 
 implementation

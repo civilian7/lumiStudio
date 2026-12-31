@@ -1,7 +1,7 @@
 ﻿{******************************************************************************}
 {       Delphi network library                                                          }
-{       라인(CRLF) 기반 텍스트 프로토콜 공통 토대                                }
-{       - 평문/implicit TLS/STARTTLS                                            }
+{       Common foundation for line (CRLF) based text protocols                                }
+{       - plain/implicit TLS/STARTTLS                                            }
 {******************************************************************************}
 unit Net.LineClient;
 
@@ -32,14 +32,14 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>줄 프로토콜의 TLS 방식. ltmNone=평문, ltmImplicit=연결 즉시 TLS, ltmStartTLS=평문으로 시작해 STARTTLS 뒤 TLS 전환.</summary>
+  /// <summary>TLS mode of a line protocol. ltmNone=plain, ltmImplicit=TLS right after connecting, ltmStartTLS=start plain and switch to TLS after STARTTLS.</summary>
   TLineTlsMode = (ltmNone, ltmImplicit, ltmStartTLS);
   TLineProc = reference to procedure(const ALine: string);
-  /// <summary>연결이나 보내기의 결과.</summary>
+  /// <summary>Result of a connect or send.</summary>
   TLineResultProc = reference to procedure(const ASuccess: Boolean);
   TLineNotifyProc = reference to procedure;
 
-  /// <summary>줄 단위(CRLF) 텍스트 프로토콜 클라이언트 인터페이스.</summary>
+  /// <summary>Interface of a line-based (CRLF) text protocol client.</summary>
   ILineClient = interface
     ['{5B0E2C77-94D1-4F3A-A1E8-2C6D7F90B4E1}']
     function GetConnected: Boolean;
@@ -60,47 +60,51 @@ type
     procedure SetOnLine(const AValue: TLineProc);
     function GetTlsMode: TLineTlsMode;
 
-    /// <summary>붙는다. 있던 연결은 끊는다. 결과는 ACallback 으로 한 번 온다(ltmImplicit 이면 TLS 까지 된 뒤).</summary>
+    /// <summary>Connects. An existing connection is closed. The result arrives once via ACallback (for ltmImplicit after
+/// TLS too).</summary>
     procedure Connect(const AHost: string; const APort: Word; const ACallback: TLineResultProc = nil);
-    /// <summary>붙고 결과를 기다린다. ATimeoutMs 가 0 이면 기본 시한이다. 까닭은 LastError 에 있다.</summary>
+    /// <summary>Connects and waits for the result. If ATimeoutMs is 0, the default time limit. The reason is in
+/// LastError.</summary>
     function ConnectSync(const AHost: string; const APort: Word; const ATimeoutMs: Integer = 0): Boolean;
-    /// <summary>맡긴 줄을 내보낸 뒤 끊는다. 이미 받은 줄은 ReadLine 으로 마저 읽는다.</summary>
+    /// <summary>Closes after sending the lines handed over. Lines already received are still read with ReadLine.</summary>
     procedure Disconnect;
-    /// <summary>ltmStartTLS 의 평문 연결을 TLS 로 올리고 핸드셰이크를 기다린다. 서버가 STARTTLS 의 답 뒤에 평문을 더 보냈으면 거절하고
-    ///   끊는다. ATimeoutMs 가 0 이면 15초다. 까닭은 LastError 에 있다.</summary>
+    /// <summary>Upgrades the plain connection of ltmStartTLS to TLS and waits for the handshake. If the server sent more
+    /// plain text after the answer to STARTTLS, it rejects and disconnects. If ATimeoutMs is 0, 15 seconds. The reason is
+    /// in LastError.</summary>
     function UpgradeToTLS(const ATimeoutMs: Integer = 0): Boolean;
 
-    /// <summary>AText 에 CRLF 를 붙여 보낸다. ACallback 은 연결이 맡았는지를 곧바로 알린다.</summary>
+    /// <summary>Sends AText with CRLF appended. ACallback tells immediately whether the connection took it.</summary>
     procedure SendLine(const AText: string; const ACallback: TLineResultProc = nil);
-    /// <summary>AText 에 CRLF 를 붙여 보낸다. 밀린 것이 한도에 닿아 있으면 자리가 날 때까지 ATimeoutMs(0 이면 끝없이) 기다린다. 연결이
-    ///   맡았으면 True.</summary>
+    /// <summary>Sends AText with CRLF appended. If the backlog has reached the limit, waits up to ATimeoutMs (0 is forever)
+    /// until there is room. True if the connection took it.</summary>
     function SendLineSync(const AText: string; const ATimeoutMs: Integer = 0): Boolean;
-    /// <summary>수신 큐에서 한 줄을 ATimeoutMs(0 이면 끝없이) 동안 기다려 꺼낸다. 줄이 없거나 연결이 끊기면 False.
-    ///   주의: OnLine 이 할당돼 있으면 줄이 큐에 쌓이지 않아 ReadLine 은 항상 False 가 된다.</summary>
+    /// <summary>Waits up to ATimeoutMs (0 is forever) for one line from the receive queue and takes it. False if there is
+    /// no line or the connection is lost. Warning: if OnLine is assigned, lines do not accumulate in the queue, so
+    /// ReadLine is always False.</summary>
     function ReadLine(const ATimeoutMs: Integer; out ALine: string): Boolean;
 
-    /// <summary>연결되어 있는가(그 순간의 답).</summary>
+    /// <summary>Whether connected (the answer at that moment).</summary>
     property Connected: Boolean read GetConnected;
     property Host: string read GetHost;
     property Port: Word read GetPort;
-    /// <summary>서버의 인증서를 확인한다. 기본 True. 연결하기 전에 정한다.</summary>
+    /// <summary>Verifies the server's certificate. Default True. Set before connecting.</summary>
     property VerifyCert: Boolean read GetVerifyCert write SetVerifyCert;
-    /// <summary>더 믿을 인증 기관(PEM).</summary>
+    /// <summary>Additional certificate authorities to trust (PEM).</summary>
     property TrustedCaPem: string read GetTrustedCaPem write SetTrustedCaPem;
-    /// <summary>마지막 연결이 실패하거나 끊긴 까닭.</summary>
+    /// <summary>Why the last connection failed or was lost.</summary>
     property LastError: TNetError read GetLastError;
     property OnConnected: TLineNotifyProc read GetOnConnected write SetOnConnected;
-    /// <summary>붙었던 연결이 끝났을 때.</summary>
+    /// <summary>When an established connection has ended.</summary>
     property OnDisconnected: TLineNotifyProc read GetOnDisconnected write SetOnDisconnected;
-    /// <summary>줄 텍스트의 인코딩(기본 UTF-8).</summary>
+    /// <summary>Encoding of line text (default UTF-8).</summary>
     property Encoding: TEncoding read GetEncoding write SetEncoding;
-    /// <summary>줄을 받을 때 호출되는 핸들러. 할당하면 줄은 큐 대신 이 핸들러로 전달된다.</summary>
+    /// <summary>Handler called when a line is received. If assigned, lines go to this handler instead of the queue.</summary>
     property OnLine: TLineProc read GetOnLine write SetOnLine;
-    /// <summary>생성 시 정한 TLS 방식(읽기 전용).</summary>
+    /// <summary>TLS mode set at creation (read-only).</summary>
     property TlsMode: TLineTlsMode read GetTlsMode;
   end;
 
-  /// <summary>줄 단위 텍스트 프로토콜 클라이언트 구현. TLS 방식은 생성자 인자로 정한다.</summary>
+  /// <summary>Implementation of a line-based text protocol client. The TLS mode is set by a constructor argument.</summary>
   TLineClient = class(TInterfacedObject, IInterface, ILineClient)
   strict private
     const
@@ -158,8 +162,8 @@ type
     function _Release: Integer; {$IFDEF MSWINDOWS}stdcall{$ELSE}cdecl{$ENDIF};
   public
     constructor Create(const ATlsMode: TLineTlsMode = ltmNone); reintroduce;
-    /// <summary>연결을 끊고, 도는 처리기가 끝나기를 기다린다. 자기 처리기 안에서 마지막 참조가 없어지면 기다리지 않고 뒤에서
-    ///   정리한다.</summary>
+    /// <summary>Disconnects and waits for running handlers to finish. If the last reference disappears inside its own
+    /// handler, it does not wait and cleans up in the background.</summary>
     destructor Destroy; override;
     { at the end of the program: whoever waits in one of them is answered }
     class procedure EndAll; static;
@@ -190,24 +194,24 @@ type
     function SendLineSync(const AText: string; const ATimeoutMs: Integer = 0): Boolean;
     function ReadLine(const ATimeoutMs: Integer; out ALine: string): Boolean;
 
-    /// <summary>연결되어 있는가(그 순간의 답).</summary>
+    /// <summary>Whether connected (the answer at that moment).</summary>
     property Connected: Boolean read GetConnected;
     property Host: string read GetHost;
     property Port: Word read GetPort;
-    /// <summary>서버의 인증서를 확인한다. 기본 True. 연결하기 전에 정한다.</summary>
+    /// <summary>Verifies the server's certificate. Default True. Set before connecting.</summary>
     property VerifyCert: Boolean read GetVerifyCert write SetVerifyCert;
-    /// <summary>더 믿을 인증 기관(PEM).</summary>
+    /// <summary>Additional certificate authorities to trust (PEM).</summary>
     property TrustedCaPem: string read GetTrustedCaPem write SetTrustedCaPem;
-    /// <summary>마지막 연결이 실패하거나 끊긴 까닭.</summary>
+    /// <summary>Why the last connection failed or was lost.</summary>
     property LastError: TNetError read GetLastError;
     property OnConnected: TLineNotifyProc read GetOnConnected write SetOnConnected;
-    /// <summary>붙었던 연결이 끝났을 때.</summary>
+    /// <summary>When an established connection has ended.</summary>
     property OnDisconnected: TLineNotifyProc read GetOnDisconnected write SetOnDisconnected;
-    /// <summary>줄 텍스트의 인코딩(기본 UTF-8).</summary>
+    /// <summary>Encoding of line text (default UTF-8).</summary>
     property Encoding: TEncoding read GetEncoding write SetEncoding;
-    /// <summary>줄을 받을 때 호출되는 핸들러. 할당하면 줄은 큐 대신 이 핸들러로 전달된다.</summary>
+    /// <summary>Handler called when a line is received. If assigned, lines go to this handler instead of the queue.</summary>
     property OnLine: TLineProc read GetOnLine write SetOnLine;
-    /// <summary>생성 시 정한 TLS 방식(읽기 전용).</summary>
+    /// <summary>TLS mode set at creation (read-only).</summary>
     property TlsMode: TLineTlsMode read GetTlsMode;
   end;
 

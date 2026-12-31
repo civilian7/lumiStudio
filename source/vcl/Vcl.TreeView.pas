@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   D2D 기반 범용 트리뷰. TScrollControl 상속, 가변 높이 노드.
+///   D2D-based general tree view. Inherits TScrollControl, variable height nodes.
 /// </summary>
 unit Vcl.TreeView;
 
@@ -25,11 +25,11 @@ uses
   Vcl.Controls,
   Vcl.Buttons,
   Vcl.Direct2D,
-  Vcl.Edit,        { TEdit — 노드 이름 인플레이스 편집기(AllowNodeEdit) }
-  Vcl.Glyphs,      { TExpandGlyphKind — ExpandGlyphKind 프로퍼티 타입 }
+  Vcl.Edit,        { TEdit — in-place editor of node names (AllowNodeEdit) }
+  Vcl.Glyphs,      { TExpandGlyphKind — type of the ExpandGlyphKind property }
   Vcl.ImgList,
-  Vcl.Canvas,      { TCanvasBase — IPrintable.PrintPage 의 캔버스 }
-  Vcl.Printers,       { IPrintable — 인쇄 계약 }
+  Vcl.Canvas,      { TCanvasBase: canvas of IPrintable.PrintPage }
+  Vcl.Printers,       { IPrintable: printing contract }
   Vcl.ScrollControl,
   Vcl.WinXCtrls,
   Vcl.Themes,
@@ -46,7 +46,7 @@ resourcestring
   STreeViewJsonFileNotFound = '트리 JSON 파일이 없습니다: %s';
 
 type
-  /// <summary>트리뷰 직렬화·구조 조작 오류.</summary>
+  /// <summary>Tree view serialization and structure manipulation error.</summary>
   ETreeViewError = class(Exception);
 
   TTreeNode = class;
@@ -54,11 +54,11 @@ type
 
   TTreeNodes = class;
 
-  /// <summary>노드 둘의 차례. 음수면 왼쪽이 먼저.</summary>
+  /// <summary>Order of two nodes. Negative means the left one comes first.</summary>
   TTreeNodeCompare = reference to function(ALeft, ARight: TTreeNode): Integer;
 
   /// <summary>
-  ///   범용 트리 노드. 서브클래스에서 도메인별 필드를 추가합니다.
+  ///   General tree node. Subclasses add domain specific fields.
   /// </summary>
   TTreeNode = class(TCollectionItem)
   private
@@ -76,9 +76,11 @@ type
     FSubText: string;
     FTag: NativeInt;
     FText: string;
-    // 마지막으로 그릴 때 글자가 말줄임으로 잘렸는가 — 트리가 그리면서 적고, 힌트가 읽는다(ShowTruncatedHints).
+    // Whether the text was cut with an ellipsis at the last draw — the tree writes it while drawing, and the hint reads
+// it (ShowTruncatedHints).
     FTextTruncated: Boolean;
-    // 잰 글자 폭과, 그것을 잰 때의 트리 측정 세대(0 = 아직 재지 않았다). CalcContentWidth 참조.
+    // Measured text width and the measurement generation of the tree when it was measured (0 = not measured yet). See
+// CalcContentWidth.
     FTextWidth: Integer;
     FTextWidthStamp: Cardinal;
     function  GetChecked: Boolean;
@@ -94,8 +96,8 @@ type
     procedure SetImageIndex(AValue: Integer);
     procedure SetSubText(const AValue: string);
     procedure SetText(const AValue: string);
-    /// <summary>이 노드를 담고 있는 트리 컨트롤(컬렉션 주인을 거슬러 올라가 찾는다). 아직 어디에도
-    ///   붙지 않았으면 nil.</summary>
+    /// <summary>Tree control that holds this node (found by walking up the collection owners). nil if not attached
+    ///   anywhere yet.</summary>
     function  TreeView: TCustomTreeView;
   protected
     function  GetDisplayName: string; override;
@@ -103,124 +105,127 @@ type
     constructor Create(ACollection: TCollection); override;
     destructor Destroy; override;
 
-    /// <summary>이 노드 아래에 자식을 하나 추가합니다.</summary>
-    /// <param name="AText">본문 텍스트.</param>
-    /// <param name="ASubText">부가 텍스트(선택).</param>
-    /// <returns>추가된 자식 노드.</returns>
+    /// <summary>Adds one child under this node.</summary>
+    /// <param name="AText">Main text.</param>
+    /// <param name="ASubText">Secondary text (optional).</param>
+    /// <returns>The added child node.</returns>
     function AddChild(const AText: string; const ASubText: string = ''): TTreeNode; virtual;
     /// <summary>
-    ///   자기 자신의 저장된 체크 상태를 자손 전체에 다시 도장 찍는다.
+    ///   Stamps its own stored check state onto all descendants again.
     /// </summary>
     /// <remarks>
-    ///   주의: 자식을 <b>나중에</b> 채우는 트리(<see cref="TShellTreeView"/> 처럼 펼칠 때 비로소
-    ///   자식이 생기는 경우)를 위한 것이다. <see cref="Checked"/> 세터는 <b>그 시점에 존재하는</b>
-    ///   자손에만 전파하므로, 뒤늦게 추가된 자식은 부모가 체크돼 있어도 체크되지 않은 채 나온다.
-    ///   자식을 채운 직후 이것을 부르면 맞춰진다.
+    ///   Warning: for trees that fill children later (as <see cref="TShellTreeView"/> does, where children appear
+    ///   only when expanded). The <see cref="Checked"/> setter propagates only to the descendants that exist at that
+    ///   moment, so children added later come out unchecked even though the parent is checked.
+    ///   Calling this right after filling the children brings them in line.
     /// </remarks>
     procedure ApplyCheckToChildren;
-    /// <summary>자식이 하나라도 있는지.</summary>
+    /// <summary>Whether there is at least one child.</summary>
     function HasChildren: Boolean;
 
     /// <summary>
-    ///   체크박스에 그릴 세 가지 상태 — 자손을 집계한 <b>파생값</b>이다(읽기 전용).
-    ///   자식이 없으면 <see cref="Checked"/> 그대로, 자식이 있으면 전부 체크=<c>cgsChecked</c>,
-    ///   하나도 없으면 <c>cgsUnchecked</c>, 섞여 있으면 <c>cgsIndeterminate</c>.
+    ///   The three states to draw in the check box — a derived value aggregated from the descendants (read-only).
+    ///   Without children it is <see cref="Checked"/> as is; with children, all checked=<c>cgsChecked</c>,
+    ///   none=<c>cgsUnchecked</c>, mixed=<c>cgsIndeterminate</c>.
     /// </summary>
     property CheckState: TCheckGlyphState read GetCheckState;
 
     /// <summary>
-    ///   호출측이 붙이는 사용자 객체. <see cref="OwnsData"/> 가 True 면 노드가 해제합니다.
+    ///   User object attached by the caller. The node frees it if <see cref="OwnsData"/> is True.
     /// </summary>
-    /// <remarks>주의: <c>TObject</c> 참조라 <c>.dfm</c> 에 실리지 않습니다 — 코드로만 다룹니다.</remarks>
+    /// <remarks>Warning: it is a <c>TObject</c> reference, so it is not stored in the form file — handle it only
+    ///   in code.</remarks>
     property Data: TObject read FData write FData;
     /// <summary>
-    ///   루트에서의 깊이(루트 = 0). 부모 사슬로 <b>계산</b>합니다.
+    ///   Depth from the root (root = 0). Computed along the parent chain.
     /// </summary>
     /// <remarks>
-    ///   주의: 필드로 두지 않는다 — 그러면 노드를 옮길 때마다 자손 전체에 다시 도장을 찍어야 하고,
-    ///   한 곳이라도 빠뜨리면 들여쓰기만 조용히 어긋난다.
+    ///   Warning: not kept as a field — then every node move would require stamping all descendants again, and
+    ///   missing one place would silently misalign only the indent.
     /// </remarks>
     property Depth: Integer read GetDepth;
-    /// <summary>True 면 노드가 사라질 때 <see cref="Data"/> 도 함께 해제합니다.</summary>
+    /// <summary>If True, <see cref="Data"/> is freed when the node goes away.</summary>
     property OwnsData: Boolean read FOwnsData write FOwnsData;
-    /// <summary>부모 노드. 루트 노드면 <c>nil</c>.</summary>
+    /// <summary>Parent node. <c>nil</c> for a root node.</summary>
     property Parent: TTreeNode read GetParent;
     /// <summary>
-    ///   다중 선택(<see cref="TCustomTreeView.MultiSelect"/>)에서 이 노드가 선택돼 있는지.
+    ///   Whether this node is selected in multiple selection (<see cref="TCustomTreeView.MultiSelect"/>).
     /// </summary>
     /// <remarks>
-    ///   주의: <c>MultiSelect</c> 가 <b>False</b> 면 이 값은 쓰이지 않는다 — 그때의 선택은
-    ///   <see cref="TCustomTreeView.SelectedIndex"/> 하나뿐이다. 모드마다 진실원본이 하나여야
-    ///   둘이 어긋나지 않는다.
-    ///   <para>선택은 화면 상태라 <c>.dfm</c> 에 저장하지 않는다(published 아님).</para>
+    ///   Warning: when <c>MultiSelect</c> is False this value is not used — the selection then is only
+    ///   <see cref="TCustomTreeView.SelectedIndex"/>. There must be one source of truth per mode so that the two do
+    ///   not diverge.
+    ///   <para>Selection is screen state, so it is not saved in the form file (not published).</para>
     /// </remarks>
     property Selected: Boolean read FSelected write FSelected;
-    /// <summary>호출측이 자유롭게 쓰는 사용자 데이터. 컴포넌트는 해석하지 않습니다.</summary>
+    /// <summary>User data the caller uses freely. The component does not interpret it.</summary>
     property Tag: NativeInt read FTag write FTag;
   published
-    /// <summary>줄 오른쪽 끝의 알약 배지 글자(문서 수 따위). 비우면 그리지 않는다.</summary>
-    /// <remarks>주의: 글자는 배지 왼쪽까지만 쓴다 — 긴 이름이 배지 밑으로 들어가지 않게 말줄임이 먼저 온다.</remarks>
+    /// <summary>Text of the pill badge at the right end of the row (a document count and the like). Not drawn if
+/// empty.</summary>
+    /// <remarks>Warning: the text is used only up to the left of the badge — the ellipsis comes first so that a long
+    ///   name does not go under the badge.</remarks>
     property Badge: string read FBadge write SetBadge;
     /// <summary>
-    ///   체크박스 상태. <see cref="TCustomTreeView.ShowCheckBoxes"/> 가 True 일 때 표시된다.
+    ///   Check box state. Shown when <see cref="TCustomTreeView.ShowCheckBoxes"/> is True.
     /// </summary>
     /// <remarks>
-    ///   주의: <b>쓰면 자손 전체에 전파되고, 읽으면 자손을 집계한다.</b> 자식이 있는 노드에서
-    ///   <c>Checked</c> 는 "자식이 전부 체크됐는가"를 돌려준다 — 자식 하나를 해제하면 부모도
-    ///   자동으로 False 가 되고 <see cref="CheckState"/> 는 <c>cgsIndeterminate</c> 가 된다.
-    ///   자기 자신만의 값이 필요하면 자식이 없는 잎 노드에서만 의미가 있다.
+    ///   Warning: writing propagates to all descendants, and reading aggregates the descendants. In a node with
+    ///   children <c>Checked</c> returns "are all children checked" — unchecking one child makes the parent False
+    ///   automatically and <see cref="CheckState"/> becomes <c>cgsIndeterminate</c>.
+    ///   A value of its own is meaningful only on leaf nodes without children.
     /// </remarks>
     property Checked: Boolean read GetChecked write SetChecked default False;
     /// <summary>
-    ///   본문 텍스트를 굵게 그립니다. "활성/현재" 항목을 나타내는 관용 표기입니다
-    ///   (델파이 프로젝트 매니저가 활성 프로젝트를 굵게 그리는 것과 같은 용법).
+    ///   Draws the main text in bold. A conventional way of marking an "active/current" item
+    ///   (as the Delphi project manager draws the active project in bold).
     /// </summary>
-    /// <remarks>선택(<see cref="Selected"/>)·체크와 독립입니다 — 선택은 사용자의 커서 위치이고
-    ///   <c>Bold</c> 는 <b>데이터의 상태</b>를 나타냅니다.</remarks>
+    /// <remarks>Independent of selection (<see cref="Selected"/>) and checking — selection is the user's cursor
+    ///   position, while <c>Bold</c> represents the state of the data.</remarks>
     property Bold: Boolean read FBold write SetBold default False;
-    /// <summary>자식 노드. 폼 디자이너에서 단계별로 편집할 수 있습니다.</summary>
+    /// <summary>Child nodes. Can be edited level by level in the form designer.</summary>
     property Children: TTreeNodes read FChildren write SetChildren;
-    /// <summary>자식을 펼쳐 보일지. 자식이 없으면 아무 뜻도 없습니다.</summary>
+    /// <summary>Whether to show the children expanded. Means nothing without children.</summary>
     property Expanded: Boolean read FExpanded write SetExpanded default False;
     /// <summary>
-    ///   이 노드 위에 머물 때 뜨는 툴팁. 비어 있으면 컨트롤 자신의 <c>Hint</c> 가 뜹니다.
+    ///   Tooltip shown while hovering over this node. If empty, the control's own <c>Hint</c> is shown.
     /// </summary>
     /// <remarks>
-    ///   <para><see cref="THintWindow"/> 가 렌더하므로 <c>HintText</c> 로 지은
-    ///   「제목 + 설명」 HTML 을 그대로 넣을 수 있습니다.</para>
-    ///   <para>주의: <b>줄을 나누는 일은 넣는 쪽의 몫이다</b> — 힌트 창은 스스로 접지 않고
-    ///   가장 긴 줄이 폭을 정한다. 긴 글을 그대로 넣으면 화면을 가로지르는 한 줄이 된다.
-    ///   <c>HintText</c> 를 거치면 그 처리가 한 곳에서 끝난다.</para>
-    ///   <para>주의: 힌트가 뜨려면 컨트롤의 <c>ShowHint</c> 가 유효해야 한다(기본값
-    ///   <c>ParentShowHint</c>=True 로 폼에서 내려온다).</para>
+    ///   <para>It is rendered by <see cref="THintWindow"/>, so "title + description" HTML built with
+    ///   <c>HintText</c> can be put in as is.</para>
+    ///   <para>Warning: breaking lines is the job of whoever puts the text in — the hint window does not wrap by
+    ///   itself, and the longest line decides the width. A long text put in as is becomes one line across the
+    ///   screen. Going through <c>HintText</c> handles that in one place.</para>
+    ///   <para>Warning: for the hint to appear the control's <c>ShowHint</c> must be in effect (it comes down from
+    ///   the form by the default <c>ParentShowHint</c>=True).</para>
     /// </remarks>
     property Hint: string read FHint write FHint;
-    /// <summary>노드 아이콘의 SVG 레지스트리 이름. <c>ImageIndex</c> 가 유효하면 그쪽이 우선합니다.</summary>
+    /// <summary>SVG registry name of the node icon. A valid <c>ImageIndex</c> takes precedence.</summary>
     property IconName: string read FIconName write SetIconName;
-    /// <summary>TTreeView.Images 의 아이콘 인덱스. -1(기본)이면 IconName 을 쓴다.</summary>
+    /// <summary>Icon index in TTreeView.Images. With -1 (default) IconName is used.</summary>
     property ImageIndex: Integer read FImageIndex write SetImageIndex default -1;
-    /// <summary>본문 오른쪽(또는 아래)에 흐리게 붙는 부가 텍스트.</summary>
+    /// <summary>Secondary text attached dimly to the right of (or below) the main text.</summary>
     property SubText: string read FSubText write SetSubText;
-    /// <summary>노드에 표시할 본문 텍스트.</summary>
+    /// <summary>Main text to show on the node.</summary>
     property Text: string read FText write SetText;
   end;
 
   /// <summary>
-  ///   <see cref="TTreeNode"/> 의 컬렉션. 폼 디자이너에서 트리를 만들고 편집할 수 있습니다.
+  ///   Collection of <see cref="TTreeNode"/>. The tree can be built and edited in the form designer.
   /// </summary>
   TTreeNodes = class(TControlOwnedCollection)
   private
-    { 마지막 Update 뒤로 노드가 빠진 적이 있는가 — 자식 컬렉션은 그때만 표시 목록을 다시 만든다. }
+    { Whether a node has been removed since the last Update — a child collection rebuilds the display list only then. }
     FRemovedSinceUpdate: Boolean;
   protected
     procedure Notify(AItem: TCollectionItem; AAction: TCollectionNotification); override;
-    { 주의: 항목이 부르는 <c>Changed</c> 를 <b>실제 다시 그리기로 잇는다</b>.
-      이 재정의가 없어서 항목 값을 코드로 바꿔도 <b>화면은 그대로</b>였다 —
-      <c>TCollection.Update</c> 기본 구현이 비어 있기 때문이다. }
+    { Warning: connects the <c>Changed</c> that items call to an actual repaint.
+      Without this override, changing an item value in code left the screen as it was, because the default
+      implementation of <c>TCollection.Update</c> is empty. }
     procedure Update(AItem: TCollectionItem); override;
   public
-    { 주의: TCollection 의 기본 열거자는 TCollectionItem 을 준다 — for-in 을 쓰려면
-      타입이 실린 열거자가 필요하다. }
+    { Warning: the default enumerator of TCollection gives TCollectionItem: to use for-in, an enumerator carrying the type
+      is needed. }
     type
       TEnumerator = record
       private
@@ -229,7 +234,7 @@ type
         function  GetCurrent: TTreeNode;
       public
         function  MoveNext: Boolean;
-        /// <summary>현재 노드.</summary>
+        /// <summary>Current node.</summary>
         property Current: TTreeNode read GetCurrent;
       end;
   private
@@ -237,30 +242,30 @@ type
     procedure SetItem(AIndex: Integer; AValue: TTreeNode);
   public
     constructor Create(AOwner: TPersistent);
-    /// <summary>빈 노드를 추가합니다.</summary>
+    /// <summary>Adds an empty node.</summary>
     function  Add: TTreeNode; overload;
-    /// <summary>본문·부가 텍스트를 지정해 노드를 추가합니다.</summary>
+    /// <summary>Adds a node with the main and secondary text.</summary>
     function  Add(const AText: string; const ASubText: string = ''): TTreeNode; overload;
-    /// <summary>for-in 순회를 지원합니다.</summary>
+    /// <summary>Supports for-in iteration.</summary>
     function  GetEnumerator: TEnumerator;
-    /// <summary>노드의 위치를 돌려줍니다. 이 컬렉션에 없으면 -1.</summary>
+    /// <summary>Returns the position of a node. -1 if not in this collection.</summary>
     function  IndexOf(ANode: TTreeNode): Integer;
-    /// <summary>인덱스로 노드에 접근합니다.</summary>
+    /// <summary>Accesses a node by index.</summary>
     property Items[AIndex: Integer]: TTreeNode read GetItem write SetItem; default;
   end;
 
   TTreeNodeEvent = procedure(ANode: TTreeNode) of object;
   TTreeNodeContextMenuEvent = procedure(ANode: TTreeNode; AX, AY: Integer) of object;
   /// <summary>
-  ///   끌어 옮기기를 <b>실행하기 전에</b> 받아 줄지 묻는 이벤트.
+  ///   Event that asks, before a drag move is executed, whether to accept it.
   /// </summary>
-  /// <param name="ADragNode">끌고 있는 노드.</param>
-  /// <param name="ANewParent">옮겨질 새 부모. <c>nil</c> 이면 루트로 옮긴다는 뜻입니다.</param>
-  /// <param name="AIndex">새 부모 안에서 놓일 자리(0-based).</param>
-  /// <param name="AAllow">받을지 여부. 들어올 때 <c>True</c> 이고, <c>False</c> 로 내리면 옮기지 않습니다.</param>
+  /// <param name="ADragNode">Node being dragged.</param>
+  /// <param name="ANewParent">New parent it will move to. <c>nil</c> means moving to the root.</param>
+  /// <param name="AIndex">Position within the new parent (0-based).</param>
+  /// <param name="AAllow">Whether to accept. <c>True</c> on entry; set <c>False</c> to not move.</param>
   /// <remarks>
-  ///   주의: <b>옮겨진 뒤 되돌리지 말고 여기서 막으십시오</b> — 사후에 트리를 다시 만들면
-  ///   한 프레임 동안 잘못된 배치가 화면에 보입니다.
+  ///   Warning: block here rather than reverting after the move — rebuilding the tree afterwards shows the wrong
+  ///   layout on screen for one frame.
   /// </remarks>
   TTreeNodeCanDropEvent = procedure(ADragNode, ANewParent: TTreeNode;
     AIndex: Integer; var AAllow: Boolean) of object;
@@ -269,23 +274,23 @@ type
   TTreeSearchEvent = procedure(Sender: TObject; const AText: string) of object;
 
   /// <summary>
-  ///   D2D 범용 트리뷰 베이스. 노드 관리, 선택/호버, 키보드, 인라인 필터, D2D 페인트.
+  ///   D2D general tree view base. Node management, selection/hover, keyboard, inline filter, D2D painting.
   /// </summary>
   TCustomTreeView = class(TScrollControl, IAccessibleControl, IPrintable, IEditTarget, IViewTarget)
   private
     FOnDrawNodeText: TTreeNodeDrawTextEvent;
-    FAnimateCollapse: Boolean;      // 노드 펼침/접힘 시 reveal 애니메이션 사용 여부(기본 True)
-    FAnimBlockH: Integer;           // 애니 대상 자식 블록의 전체 높이(콘텐츠 좌표, device px)
-    FAnimBlockTop: Integer;         // 애니 대상 자식 블록의 시작 Y(콘텐츠 좌표, device px)
-    FAnimContentWidth: Integer;     // 애니 시작 시점의 콘텐츠 폭(device px, UpdateAnimContentSize 기준값)
-    FAnimExpandedContentH: Integer; // 애니 시작 시점의 "확장" 콘텐츠 전체 높이(콘텐츠 높이 트윈 기준값)
-    FAnimExpanding: Boolean;        // True=펼침(progress 0→1), False=접힘(progress 1→0)
-    FAnimNode: TTreeNode;         // 현재 애니메이션 중인 노드(비소유 참조). nil=애니 없음
-    FAnimProgress: Single;          // 자식 블록 reveal 진행률(0=완전 접힘, 1=완전 펼침)
-    FAllowDragReorder: Boolean;     // 드래그로 노드 순서를 바꿀 수 있는지(기본 False)
-    FAllowNodeEdit: Boolean;        // F2 로 노드 이름을 고칠 수 있는지(기본 False)
-    FEditNode: TTreeNode;         // 이름 편집 중인 노드(비소유 참조). nil=편집 아님
-    FNodeEditor: TEdit;           // 이름 편집기. 처음 편집할 때 만든다(안 쓰면 만들지 않는다)
+    FAnimateCollapse: Boolean;      // Whether to use the reveal animation when a node expands or collapses (default True)
+    FAnimBlockH: Integer;           // Whole height of the child block being animated (content coordinates, device px)
+    FAnimBlockTop: Integer;         // Start Y of the child block being animated (content coordinates, device px)
+    FAnimContentWidth: Integer;     // Content width when the animation started (device px, reference value of UpdateAnimContentSize)
+    FAnimExpandedContentH: Integer; // "Expanded" whole content height at animation start (base of the content height tween)
+    FAnimExpanding: Boolean;        // True=expanding (progress 0→1), False=collapsing (progress 1→0)
+    FAnimNode: TTreeNode;         // Node being animated now (non-owning reference). nil=no animation
+    FAnimProgress: Single;          // Child block reveal progress (0=fully collapsed, 1=fully expanded)
+    FAllowDragReorder: Boolean;     // Whether nodes can be reordered by dragging (default False)
+    FAllowNodeEdit: Boolean;        // Whether node names can be edited with F2 (default False)
+    FEditNode: TTreeNode;         // Node whose name is being edited (non-owning reference). nil=not editing
+    FNodeEditor: TEdit;           // Name editor. Created at the first edit (not created if unused)
     FDragNode: TTreeNode;
     FDragStartY: Integer;
     { a node pressed where dragging it out may start (OnNodeDragOut), and where }
@@ -299,31 +304,32 @@ type
     FExpandGlyphKind: TExpandGlyphKind;
     FExpandMenu: Boolean;
     FExpandMenuOwn: TComponent;
-    /// <summary>노드 아무 자리나 눌러도 펼침이 뒤집히는가(<see cref="ToggleOnNodeClick"/>).</summary>
+    /// <summary>Whether clicking anywhere on a node flips the expansion (<see cref="ToggleOnNodeClick"/>).</summary>
     FToggleOnNodeClick: Boolean;
-    { 마지막 누름이 토글·체크박스·빈 곳이었다 — 그 자리의 더블클릭은 고른 노드에 한 것이 아니다. }
+    { The last press was on a toggle, check box or empty space — a double click there was not on the selected node. }
     FPressedOffNode: Boolean;
     FIconTogglesExpand: Boolean;
-    /// <summary>토글을 본문 색으로 그리는가(<see cref="ExpandGlyphStrong"/>).</summary>
+    /// <summary>Whether the toggle is drawn in the text color (<see cref="ExpandGlyphStrong"/>).</summary>
     FExpandGlyphStrong: Boolean;
-    FExpandGlyphSize: Integer;      // 확장/축소 토글 한 변(96DPI 논리 px). 0=TV_TOGGLE_SIZE
-    FExpandGlyphGap: Integer;       // 토글 우측 ~ 아이콘 시작 간격(96DPI 논리 px). 0=TV_TOGGLE_GAP
-    FExpandGlyphMargin: Integer;    // 루트 토글 왼쪽 여백(96DPI 논리 px). 0=TV_TOGGLE_MARGIN
+    FExpandGlyphSize: Integer;      // Side of the expand/collapse toggle (96 DPI logical px). 0=TV_TOGGLE_SIZE
+    FExpandGlyphGap: Integer;       // Gap between the right of the toggle and the start of the icon (96 DPI logical px). 0=TV_TOGGLE_GAP
+    FExpandGlyphMargin: Integer;    // Left margin of the root toggle (96 DPI logical px). 0=TV_TOGGLE_MARGIN
     FFilterText: string;
     FFilteredNodes: TList<TTreeNode>;
     FFlatNodes: TList<TTreeNode>;
-    { RebuildFlatFromCollection 재진입 방지 — 목록을 다시 만드는 도중에 컬렉션이
-      다시 Changed 를 내면(상태글·필터) 끝없이 돈다. }
+    { Prevents reentry of RebuildFlatFromCollection — if the collection raises Changed again (status text, filter)
+      while the list is being rebuilt, it loops forever. }
     FFlatRebuilding: Boolean;
-    { 0 보다 크면 RebuildFlatFromCollection 을 미룬다 — ExpandAll/CollapseAll 이 노드마다
-      Expanded 를 바꾸는 동안 목록을 매번 다시 만들지 않게(끝에서 BuildFlatList 한 번). }
+    { If greater than 0, RebuildFlatFromCollection is deferred — so that the list is not rebuilt every time while
+      ExpandAll/CollapseAll changes Expanded on each node (one BuildFlatList at the end). }
     FFlatRebuildLock: Integer;
-    { 글자 폭을 잰 조건(글꼴·배율)과 그 세대. 조건이 바뀌면 세대를 올려 노드에 적어 둔 폭을 전부 무효로 만든다. }
+    { Condition under which text widths were measured (font, scale) and its generation. When the condition changes the
+  generation is raised, invalidating all the widths recorded on nodes. }
     FMeasureFontName: string;
     FMeasureFontSize: Integer;
     FMeasurePPI: Integer;
     FMeasureStamp: Cardinal;
-    FPrintRowsPerPage: Integer;   // PreparePrint 가 잰 값 — PrintPage 가 그대로 쓴다
+    FPrintRowsPerPage: Integer;   // Values measured by PreparePrint: PrintPage uses them as they are
     FHeaderHeight: Integer;
     FDefaultLeafIcon: string;
     FHoverIndex: Integer;
@@ -335,7 +341,7 @@ type
     FRootNodes: TTreeNodes;
     FScrollBarOverlay: Boolean;
     FSearchBox: TSearchBox;
-    FSelAnchor: Integer;            // Shift+클릭/Shift+방향키 범위 선택의 기준 행(-1=없음)
+    FSelAnchor: Integer;            // Anchor row of Shift+click/Shift+arrow range selection (-1=none)
     FSelectedIndex: Integer;
     FShowCheckBoxes: Boolean;
     FShowTruncatedHints: Boolean;
@@ -347,20 +353,21 @@ type
     FStatusHeight: Integer;
     FStatusText: string;
 
-    { PaintNode(가상, 노드마다 호출되는 핫패스) 가 매번 캐스케이드를 다시 해석하지 않도록
-      Paint 진입 시 1회만 부분(part) 스타일을 읽어 캐시하는 색상 필드. PaintNode 시그니처는
-      virtual 공개 API 라 바꾸지 않는다 — Vcl.Grid 의 FCachedIndicatorOffset 류와 같은 관용구. }
+    { Color fields cached by reading the part styles only once on entering Paint, so that PaintNode (virtual, a hot
+      path called per node) does not resolve the cascade again every time. The PaintNode signature is a virtual
+      public API and is not changed — the same idiom as FCachedIndicatorOffset in Vcl.Grid. }
     FPaintAccessoryFg: TColor;
-    /// <summary>접기/펼치기 토글의 색 — <see cref="ExpandGlyphStrong"/> 이 정한다.</summary>
+    /// <summary>Color of the collapse/expand toggle — decided by <see cref="ExpandGlyphStrong"/>.</summary>
     FPaintToggleFg: TColor;
     FPaintHoverBg: TColor;
     FPaintNodeFg: TColor;
     FPaintSelBg: TColor;
 
-    { 트리 연결선(ShowTreeLines) 계산 결과 — Paint 진입 시 표시 목록 전체를 한 번 훑어 채운다.
-      노드마다 뒤쪽을 스캔하면 O(n²) 이 되므로 캐시한다. 표시 목록 인덱스와 1:1. }
-    FPaintLineMask: TArray<UInt64>;      // 비트 k = 조상 레벨 k 자리에 세로선을 이어야 함
-    FPaintLineSiblingAfter: TArray<Boolean>;  // 같은 부모 아래 뒤따르는 형제가 있는가(└ 인지 ├ 인지)
+    { Computed results for tree connector lines (ShowTreeLines) — filled by walking the whole display list once on
+      entering Paint. Scanning ahead for each node would be O(n²), so it is cached. One to one with the display list
+      index. }
+    FPaintLineMask: TArray<UInt64>;      // Bit k = the vertical line must continue at the position of ancestor level k
+    FPaintLineSiblingAfter: TArray<Boolean>;  // Whether there is a following sibling under the same parent (└ or ├)
 
     FOnCheckClick: TTreeNodeEvent;
     FOnNodeContextMenu: TTreeNodeContextMenuEvent;
@@ -383,31 +390,34 @@ type
     procedure SetNodeHeight(AValue: Integer);
 
     procedure BuildFlatListRecursive(ANode: TTreeNode);
-    { 커서 밑 노드의 <c>Hint</c> 를 툴팁으로 낸다. 노드에 힌트가 없으면 <b>처리하지 않고</b>
-      inherited 로 넘겨 컨트롤 자신의 <c>Hint</c> 가 그대로 뜨게 둔다. }
+    { Shows the <c>Hint</c> of the node under the cursor as a tooltip. If the node has no hint, it is not handled and
+      passed to inherited, so that the control's own <c>Hint</c> appears as is. }
     procedure CMHintShow(var AMsg: TCMHintShow); message CM_HINTSHOW;
-    /// <summary>reveal 애니메이션을 실제로 재생할 수 있는 상태인지 — <see cref="AnimateCollapse"/>=True
-    ///   이고 핸들이 할당됐고 DFM 스트리밍(csLoading) 중이 아니어야 한다. False 면 즉시(현행) 전환한다.</summary>
+    /// <summary>Whether the reveal animation can actually play: <see cref="AnimateCollapse"/>=True, the handle
+    ///   allocated and not in DFM streaming (csLoading). If False, switches immediately.</summary>
     function  CanAnimateCollapse: Boolean;
-    /// <summary>토글 대상 노드(<see cref="GetDisplayNodes"/>[AIndex])의 자식 블록 높이와 시작 Y 를
-    ///   계산한다 — 그 노드 다음 행부터 더 깊은 Depth(자식·손자 등)인 연속 구간. 표시 목록이 이미
-    ///   자식을 포함한(확장) 상태일 때 호출해야 한다.</summary>
-    /// <param name="AIndex">표시 목록 상의 토글 대상 노드 행 인덱스.</param>
-    /// <param name="ABlockTop">블록 시작 Y(콘텐츠 좌표, device px).</param>
-    /// <param name="ABlockH">블록 전체 높이(device px). 자식이 없으면(필터로 모두 숨김 등) 0.</param>
+    /// <summary>Computes the child block height and start Y of the node being toggled
+    ///   (<see cref="GetDisplayNodes"/>[AIndex]) — the contiguous section from the next row that is deeper in Depth
+    ///   (children, grandchildren and so on). Must be called while the display list already includes the children
+    ///   (expanded).</summary>
+    /// <param name="AIndex">Row index of the node being toggled in the display list.</param>
+    /// <param name="ABlockTop">Block start Y (content coordinates, device px).</param>
+    /// <param name="ABlockH">Total block height (device px). 0 if there are no children (all hidden by the filter
+    ///   and so on).</param>
     procedure ComputeAnimBlock(AIndex: Integer; out ABlockTop, ABlockH: Integer);
     procedure DoExpandBtnClick(Sender: TObject);
     procedure DoSearchTextChanged(const AText: string);
-    /// <summary>이름 편집기의 포커스 이탈 — 값을 확정한다.</summary>
+    /// <summary>The name editor lost focus — commits the value.</summary>
     procedure NodeEditorExit(Sender: TObject);
-    /// <summary>이름 편집기의 키 처리 — Enter 확정, Esc 취소.</summary>
+    /// <summary>Key handling of the name editor — Enter commits, Esc cancels.</summary>
     procedure NodeEditorKeyDown(Sender: TObject; var AKey: Word; AShift: TShiftState);
-    ///   없을 수 있어 첫 토글(<see cref="CanAnimateCollapse"/> 확인 이후) 시점에 지연 생성한다.</summary>
-    /// <summary>진행 중인 reveal 애니메이션이 있으면 즉시 최종 상태로 확정한다 — 접힘 애니라면
-    ///   <see cref="TTreeNode.Expanded"/>:=False 까지 반영하고, <see cref="BuildFlatList"/> 로 정확한
-    ///   표시 목록·콘텐츠 크기를 맞춘다. <see cref="StartCollapseAnim"/> 의 OnDone(애니 자연 완료)과
-    ///   <see cref="KeyDown"/> 진입부(키 입력으로 인한 조기 확정) 양쪽에서 공유한다. 애니가 없으면
-    ///   아무 동작도 하지 않는다.</summary>
+    ///   may not exist, so it is created lazily at the first toggle (after checking
+///   <see cref="CanAnimateCollapse"/>).</summary>
+    /// <summary>If a reveal animation is in progress, commits it to the final state at once — for a collapse
+    ///   animation it applies <see cref="TTreeNode.Expanded"/>:=False too and matches the accurate display list and
+    ///   content size with <see cref="BuildFlatList"/>. Shared by the OnDone of <see cref="StartCollapseAnim"/>
+    ///   (the animation finishing naturally) and the entry of <see cref="KeyDown"/> (early commit because of key
+    ///   input). Does nothing if there is no animation.</summary>
     procedure FinalizeCollapseAnim;
     function  GetImages: TImageList;
     procedure RecalcHeaderLayout;
@@ -427,29 +437,31 @@ type
     procedure SetScrollBarOverlay(AValue: Boolean);
     procedure SetShowStatusBar(AValue: Boolean);
     procedure SetShowTreeLines(AValue: Boolean);
-    /// <summary><see cref="ToggleNodeExpand"/> 가 준비한 자식 블록(<see cref="FAnimBlockTop"/>/
-    ///   <see cref="FAnimBlockH"/>)을 대상으로 reveal 애니메이션을 시작한다. 자식 블록 높이가 0이면
-    ///   애니메이션 없이 즉시 확정한다. 진행 중이던 애니가 있으면 먼저 안전하게 정지(콜백 없음)한
-    ///   뒤 새로 시작한다.</summary>
-    /// <param name="ANode">애니메이션 대상 노드.</param>
-    /// <param name="AIndex"><see cref="GetDisplayNodes"/> 상의 <paramref name="ANode"/> 행 인덱스.</param>
-    /// <param name="AExpanding">True=펼침(progress 0→1), False=접힘(progress 1→0).</param>
+    /// <summary>Starts the reveal animation on the child block (<see cref="FAnimBlockTop"/>/
+    ///   <see cref="FAnimBlockH"/>) prepared by <see cref="ToggleNodeExpand"/>. If the child block height is 0 it
+    ///   is committed at once without animation. If an animation is in progress, it is first stopped safely
+    ///   (no callback) and a new one started.</summary>
+    /// <param name="ANode">Node to animate.</param>
+    /// <param name="AIndex">Row index of <paramref name="ANode"/> in <see cref="GetDisplayNodes"/>.</param>
+    /// <param name="AExpanding">True=expand (progress 0→1), False=collapse (progress 1→0).</param>
     procedure StartCollapseAnim(ANode: TTreeNode; AIndex: Integer; AExpanding: Boolean);
-    /// <summary>진행 중인 reveal 애니가 있으면 콜백 없이 안전하게 정지한다. 외부 트리거(필터·DPI
-    ///   변경·Clear 등)로 <see cref="FAnimNode"/> 가 가리키던 노드/배치가 무효화될 수 있는 지점마다
-    ///   호출해 애니 중 dangling 참조·어긋난 좌표를 방지한다.</summary>
+    /// <summary>If a reveal animation is in progress, stops it safely without callbacks. Call it at every point where
+    ///   an external trigger (filter, DPI change, Clear and so on) may invalidate the node or layout
+    ///   <see cref="FAnimNode"/> points to, to prevent dangling references and wrong coordinates during the
+    ///   animation.</summary>
     procedure StopAnimIfActive;
-    /// <summary>노드의 펼침/접힘 상태를 토글한다. <see cref="CanAnimateCollapse"/> 이면 자식 블록
-    ///   reveal 애니메이션(<see cref="StartCollapseAnim"/>)으로, 아니면 즉시 BuildFlatList 로 전환한다.
-    ///   펼침은 <see cref="TTreeNode.Expanded"/> 를 즉시 True 로 반영(+<see cref="DoNodeExpand"/> 즉시
-    ///   발생), 접힘은 애니 완료(OnDone) 시점에 False 로 확정한다.</summary>
-    /// <param name="ANode">토글할 노드(<see cref="IsExpandable"/>=True).</param>
-    /// <param name="AIndex"><see cref="GetDisplayNodes"/> 상의 <paramref name="ANode"/> 행 인덱스(호출
-    ///   시점 기준 — 토글 전 노드보다 앞선 행은 바뀌지 않으므로 펼침 BuildFlatList 이후에도 유효하다).</param>
+    /// <summary>Toggles the expanded/collapsed state of a node. If <see cref="CanAnimateCollapse"/> it switches with
+    ///   the child block reveal animation (<see cref="StartCollapseAnim"/>), otherwise at once with BuildFlatList.
+    ///   Expanding applies <see cref="TTreeNode.Expanded"/> = True at once (+ raises <see cref="DoNodeExpand"/> at
+    ///   once); collapsing commits False when the animation completes (OnDone).</summary>
+    /// <param name="ANode">Node to toggle (<see cref="IsExpandable"/>=True).</param>
+    /// <param name="AIndex">Row index of <paramref name="ANode"/> in <see cref="GetDisplayNodes"/> (as of the call
+    ///   — rows before the node do not change by toggling, so it stays valid after the BuildFlatList of an
+    ///   expansion).</param>
     procedure ToggleNodeExpand(ANode: TTreeNode; AIndex: Integer);
-    /// <summary>애니 진행 중(<see cref="FAnimNode"/>&lt;&gt;nil) 콘텐츠 전체 높이를 현재
-    ///   <see cref="FAnimProgress"/> 로 트윈해 <see cref="TScrollControl.SetContentSize"/> 에
-    ///   반영한다 — 스크롤바가 자식 블록이 드러나는 만큼만 늘어나도록 맞춘다.</summary>
+    /// <summary>While animating (<see cref="FAnimNode"/>&lt;&gt;nil), tweens the total content height by the current
+    ///   <see cref="FAnimProgress"/> and applies it to <see cref="TScrollControl.SetContentSize"/> — so that the
+    ///   scroll bar grows only as much as the child block is revealed.</summary>
     procedure UpdateAnimContentSize;
     procedure WMChar(var AMessage: TWMChar); message WM_CHAR;
     procedure WMGetDlgCode(var AMessage: TWMGetDlgCode); message WM_GETDLGCODE;
@@ -458,86 +470,92 @@ type
     function IsDefaultColor(AValue: TColor): Boolean; override;
     function  DrawsLiteralText: Boolean; override;
     function EffectiveHeaderHeight: Integer;
-    /// <summary>바닥 상태 표시줄이 실제로 차지하는 높이. 꺼져 있으면 0.</summary>
+    /// <summary>Height the status line at the bottom actually takes. 0 when off.</summary>
     /// <remarks>
-    ///   주의: <b>배치·그리기는 <see cref="StatusHeight"/> 를 직접 읽지 않는다.</b> 그 값은
-    ///   「켰을 때의 높이」이고, 실제로 자리를 주는지는 <see cref="ShowStatusBar"/> 가 정한다.
-    ///   한 곳이라도 필드를 직접 읽으면 꺼 둔 트리에서 <b>내용 영역과 그림이 어긋난다</b>.
+    ///   Warning: layout and drawing do not read <see cref="StatusHeight"/> directly. That value is "the height
+    ///   when on", and <see cref="ShowStatusBar"/> decides whether space is actually given.
+    ///   If any one place reads the field directly, the content area and the drawing diverge in a tree with it off.
     /// </remarks>
     function EffectiveStatusHeight: Integer;
-    /// <summary>확장/축소 토글 한 변(96DPI 논리 px). <see cref="ExpandGlyphSize"/> 가 0 이면 기본값
-    ///   <c>TV_TOGGLE_SIZE</c> 를 돌려준다 — 렌더와 배치가 같은 값을 쓰도록 이 하나만 본다.</summary>
+    /// <summary>Side of the expand/collapse toggle (96 DPI logical px). If <see cref="ExpandGlyphSize"/> is 0, returns
+    ///   the default <c>TV_TOGGLE_SIZE</c> — rendering and layout look only at this one so that they use the same
+    ///   value.</summary>
     function EffectiveExpandGlyphSize: Integer;
-    /// <summary>실제로 쓸 토글~아이콘 간격. <c>ExpandGlyphGap</c> 이 0 이면 <c>TV_TOGGLE_GAP</c>.</summary>
+    /// <summary>Toggle-to-icon gap actually used. <c>TV_TOGGLE_GAP</c> if <c>ExpandGlyphGap</c> is 0.</summary>
     function EffectiveExpandGlyphGap: Integer;
     function EffectiveExpandGlyphMargin: Integer;
-    /// <summary>글자(아이콘)가 시작하는 왼쪽 여백 — <b>토글이 들어갈 자리를 늘 확보</b>한다(px).</summary>
-    /// <remarks>주의: 그리기·히트 테스트·토글 영역이 모두 이 하나를 쓴다 — 옛 상수를 쓰는 곳이
-    ///   하나라도 남으면 그린 자리와 누르는 자리가 갈린다.</remarks>
+    /// <summary>Left margin where the text (icon) starts — space for the toggle is always reserved (px).</summary>
+    /// <remarks>Warning: drawing, hit testing and the toggle area all use this one — if any place still uses the old
+    ///   constant, the drawn spot and the clicked spot diverge.</remarks>
     function TextLeftPx: Integer;
-    /// <summary>확장/축소 토글 글리프가 차지하는 <b>가로 범위</b>. 펼칠 수 없는 노드면 False.</summary>
-    /// <param name="ANode">잴 노드.</param>
-    /// <param name="ALeft">토글의 왼쪽 x(클라이언트 좌표).</param>
-    /// <param name="ARight">토글의 오른쪽 x(그 다음 픽셀).</param>
-    /// <returns>토글이 있는 노드면 True.</returns>
-    /// <remarks>주의: <c>PaintNode</c> 와 <b>같은 식</b>으로 잰다 — 두 벌이 되면 그린 자리와 누르는
-    ///   자리가 언젠가 갈린다. 가로 스크롤도 함께 반영한다.</remarks>
+    /// <summary>Horizontal range occupied by the expand/collapse toggle glyph. False for a node that cannot be
+/// expanded.</summary>
+    /// <param name="ANode">Node to measure.</param>
+    /// <param name="ALeft">Left x of the toggle (client coordinates).</param>
+    /// <param name="ARight">Right x of the toggle (the next pixel).</param>
+    /// <returns>True for a node with a toggle.</returns>
+    /// <remarks>Warning: measured with the same formula as <c>PaintNode</c> — with two copies the drawn spot and
+    ///   the clicked spot diverge some day. Horizontal scrolling is taken into account too.</remarks>
     function ExpandGlyphBand(ANode: TTreeNode; out ALeft, ARight: Integer): Boolean;
     procedure BuildFlatList; virtual;
-    /// <summary>노드 컬렉션의 <b>구조</b>가 바뀌었을 때 표시 목록을 다시 만들고 그린다.</summary>
+    /// <summary>Rebuilds the display list and draws when the structure of a node collection changes.</summary>
     /// <remarks>
-    ///   주의: <c>InvalidateTree</c> 만으로는 <b>모자란다</b>. 그것은 <c>FFlatNodes</c> 를 <b>걷기만</b>
-    ///   하는데, 노드가 지워졌으면 그 목록에 <b>해제된 노드 포인터</b>가 남아 있다 —
-    ///   <c>UpdateContentHeight → CalcContentWidth → HasChildren</c> 이 죽은 노드를 읽는다.
-    ///   <c>TTreeNode.Destroy</c> 가 <c>FreeAndNil(FChildren)</c> 로 필드를 <b>먼저 nil</b> 로
-    ///   만들기 때문에, 메모리가 아직 덮이지 않았으면 <c>nil.Count</c> 가 되어
-    ///   <c>TCollection.GetCount</c> 에서 AV 가 난다.
-    ///   <para><c>FFilteredNodes</c> 쪽의 같은 문제는 <see cref="BuildFlatList"/> 의 주석 참조.</para>
+    ///   Warning: <c>InvalidateTree</c> alone is not enough. It only walks <c>FFlatNodes</c>, and if a node was
+    ///   removed that list still holds pointers to freed nodes —
+    ///   <c>UpdateContentHeight → CalcContentWidth → HasChildren</c> reads a dead node.
+    ///   Because <c>TTreeNode.Destroy</c> sets the field to nil first with <c>FreeAndNil(FChildren)</c>, if the
+    ///   memory has not been overwritten yet it becomes <c>nil.Count</c> and an AV occurs in
+    ///   <c>TCollection.GetCount</c>.
+    ///   <para>For the same problem on the <c>FFilteredNodes</c> side see the comment of
+    ///   <see cref="BuildFlatList"/>.</para>
     /// </remarks>
     function  GetTopNode: TTreeNode;
     procedure SetTopNode(AValue: TTreeNode);
     procedure RebuildFlatFromCollection;
-    /// <summary><see cref="ShowTreeLines"/> 렌더에 필요한 레벨별 세로선 여부를 표시 목록 전체에 대해
-    ///   미리 계산한다(<see cref="Paint"/> 가 노드 루프 앞에서 1회 호출).</summary>
+    /// <summary>Precomputes, for the whole display list, whether each level needs a vertical line for
+    ///   <see cref="ShowTreeLines"/> rendering (<see cref="Paint"/> calls it once before the node loop).</summary>
     /// <remarks>
-    ///   주의: 노드에는 부모 참조가 없어 "마지막 자식인가"를 Depth 나열에서 되짚어야 한다. 노드마다
-    ///   뒤쪽을 훑으면 O(n²) 이므로, 뒤에서 앞으로 한 번 훑어 형제 유무를 정하고 다시 앞에서
-    ///   뒤로 훑어 조상 마스크를 만든다(둘 다 O(n)). 깊이 64 이상은 마스크 밖이라 선을 접는다.
+    ///   Warning: nodes have no parent reference, so "is it the last child" has to be traced back from the Depth
+    ///   sequence. Scanning ahead for each node is O(n²), so it walks once from back to front to decide whether
+    ///   there are siblings, then from front to back to make the ancestor mask (both O(n)). Depths of 64 or more
+    ///   are outside the mask, so their lines are dropped.
     /// </remarks>
-    /// <param name="ANodes">현재 표시 목록(<see cref="GetDisplayNodes"/>).</param>
+    /// <param name="ANodes">Current display list (<see cref="GetDisplayNodes"/>).</param>
     procedure BuildTreeLineFlags(ANodes: TList<TTreeNode>);
     function CalcContentWidth(ANodes: TList<TTreeNode>): Integer; virtual;
-    /// <summary>한 행 안에서 체크박스 글리프가 차지하는 사각형. <see cref="ShowCheckBoxes"/> 가
-    ///   False 면 빈 사각형을 돌려준다.</summary>
-    /// <remarks>주의: 렌더(<see cref="PaintNode"/>)와 히트테스트(<see cref="MouseDown"/>)가 <b>같은</b>
-    ///   식을 쓰도록 한 곳에 둔다 — 두 곳에 따로 적으면 클릭 자리와 그려진 자리가 조용히 어긋난다.</remarks>
-    /// <param name="ANode">대상 노드(들여쓰기 깊이를 읽는다).</param>
-    /// <param name="AY">행의 상단 Y(클라이언트 좌표).</param>
-    /// <param name="AH">행 높이.</param>
+    /// <summary>Rectangle the check box glyph takes within a row. Returns an empty rectangle if
+    ///   <see cref="ShowCheckBoxes"/> is False.</summary>
+    /// <remarks>Warning: kept in one place so that rendering (<see cref="PaintNode"/>) and hit testing
+    ///   (<see cref="MouseDown"/>) use the same formula — written in two places, the click spot and the drawn spot
+    ///   would silently differ.</remarks>
+    /// <param name="ANode">Target node (the indent depth is read).</param>
+    /// <param name="AY">Top Y of the row (client coordinates).</param>
+    /// <param name="AH">Row height.</param>
     function CheckBoxRect(ANode: TTreeNode; AY, AH: Integer): TRect;
-    /// <summary>체크박스 + 그 뒤 간격이 차지하는 가로 폭(0 = 체크박스 없음). 렌더와 폭 계산이 공유한다.</summary>
+    /// <summary>Horizontal width taken by the check box + the gap after it (0 = no check box). Shared by rendering and
+/// width calculation.</summary>
     function CheckBoxSpace: Integer;
-    /// <summary>표시 목록 <paramref name="AIndex"/> 행이 차지하는 사각형(클라이언트 좌표).</summary>
-    /// <remarks>보이지 않는 행이어도 계산은 한다 — 화면 밖 좌표가 그대로 나온다.</remarks>
+    /// <summary>Rectangle taken by row <paramref name="AIndex"/> of the display list (client coordinates).</summary>
+    /// <remarks>Computed even for invisible rows — the off-screen coordinates come out as they are.</remarks>
     function NodeRowRect(AIndex: Integer): TRect;
     /// <summary>
-    ///   노드의 <b>본문 텍스트</b>가 시작하는 X(들여쓰기·체크박스·아이콘을 지난 자리).
+    ///   X where the node's main text starts (past the indent, check box and icon).
     /// </summary>
-    /// <remarks>주의: <see cref="PaintNode"/> 의 LX 계산과 <b>같은 규칙</b>이어야 한다 —
-    ///   어긋나면 이름 편집기가 글자와 다른 자리에 뜬다.</remarks>
+    /// <remarks>Warning: must follow the same rule as the LX calculation of <see cref="PaintNode"/> —
+    ///   otherwise the name editor appears at a different place from the text.</remarks>
     function NodeTextLeft(ANode: TTreeNode): Integer;
     procedure ClearFilter; virtual;
     procedure DoFilterChanged; virtual;
-    /// <summary>현재 <c>FilterText</c> 로 표시 목록(<c>FFilteredNodes</c>)을 다시 만든다.</summary>
+    /// <summary>Rebuilds the display list (<c>FFilteredNodes</c>) with the current <c>FilterText</c>.</summary>
     /// <remarks>
-    ///   스크롤·선택은 건드리지 않는다 — 그 초기화는 <see cref="DoFilterChanged"/>(사용자가
-    ///   필터 문자열을 바꾼 경우)의 몫이다.
-    ///   <para>주의: <c>BuildFlatList</c> 가 이것을 반드시 불러야 한다. 안 부르면 필터본이 삭제된
-    ///   노드를 계속 가리킨다.</para>
+    ///   Does not touch scrolling or selection — resetting those is the job of <see cref="DoFilterChanged"/>
+    ///   (when the user changed the filter string).
+    ///   <para>Warning: <c>BuildFlatList</c> must call this. Otherwise the filtered copy keeps pointing at deleted
+    ///   nodes.</para>
     /// </remarks>
     procedure ApplyFilter;
-    /// <summary>사용자가 체크박스를 눌러 상태가 바뀐 뒤 발생 — <see cref="OnCheckClick"/> 를 낸다.
-    ///   코드로 <c>Node.Checked</c> 를 바꾼 경우에는 발생하지 않는다.</summary>
+    /// <summary>Occurs after the user clicks a check box and the state changes — raises <see cref="OnCheckClick"/>.
+    ///   Not raised when <c>Node.Checked</c> is changed in code.</summary>
     procedure DoCheckClick(ANode: TTreeNode); virtual;
     procedure DoNodeClick(ANode: TTreeNode); virtual;
     procedure DoNodeCollapse(ANode: TTreeNode); virtual;
@@ -545,22 +563,23 @@ type
     procedure DoNodeDblClick(ANode: TTreeNode); virtual;
     procedure DoNodeDelete(ANode: TTreeNode); virtual;
     /// <summary>
-    ///   끌어 옮기기를 <b>실행하기 직전</b>에 받아 줄지 묻는다 — <see cref="OnNodeCanDrop"/> 발화.
+    ///   Asks, just before executing a drag move, whether to accept it — fires <see cref="OnNodeCanDrop"/>.
     /// </summary>
-    /// <param name="ADragNode">끌고 있는 노드.</param>
-    /// <param name="ANewParent">옮겨질 새 부모(<c>nil</c> = 루트).</param>
-    /// <param name="AIndex">새 부모 안에서 놓일 자리.</param>
-    /// <returns>받으면 True. 훅이 붙어 있지 않으면 <b>언제나 True</b>.</returns>
+    /// <param name="ADragNode">Node being dragged.</param>
+    /// <param name="ANewParent">New parent it will move to (<c>nil</c> = root).</param>
+    /// <param name="AIndex">Position within the new parent.</param>
+    /// <returns>True if accepted. Always True if no hook is attached.</returns>
     /// <remarks>
-    ///   주의: 자리 계산이 <b>끝난 뒤</b>에 불린다 — 그래서 "어디로 갈지"를 보고 판단할 수 있다.
-    ///   화면에 놓인 자리(<c>ADropIndex</c>)가 아니라 <b>실제 부모·형제 인덱스</b>가 넘어온다.
+    ///   Warning: it is called after the position calculation is done — so you can decide by looking at "where it
+    ///   will go". What is passed is the actual parent and sibling index, not the position on screen
+    ///   (<c>ADropIndex</c>).
     /// </remarks>
     function  DoNodeCanDrop(ADragNode, ANewParent: TTreeNode; AIndex: Integer): Boolean; virtual;
     procedure DoNodeDrop(ADragNode: TTreeNode; ADropIndex: Integer); virtual;
     procedure DoNodeExpand(ANode: TTreeNode); virtual;
     procedure DoNodeSelect(ANode: TTreeNode); virtual;
     procedure DoContextPopup(AMousePos: TPoint; var AHandled: Boolean); override;
-    /// <summary>다중 선택 집합이 바뀐 뒤 발생 — <see cref="OnSelectionChange"/> 를 낸다.</summary>
+    /// <summary>Occurs after the multiple selection set changes — raises <see cref="OnSelectionChange"/>.</summary>
     procedure DoSelectionChange; virtual;
     function GetDisplayNodes: TList<TTreeNode>;
     function GetNodeAt(AY: Integer): Integer;
@@ -569,69 +588,75 @@ type
     function GetSelectedNode: TTreeNode;
     procedure InvalidateTree; virtual;
     function IsExpandable(ANode: TTreeNode): Boolean; virtual;
-    /// <summary>표시 목록의 한 행이 선택 상태로 그려져야 하는지.</summary>
-    /// <remarks>주의: 모드마다 진실원본이 하나다 — <see cref="MultiSelect"/>=False 면
-    ///   <see cref="SelectedIndex"/>, True 면 <see cref="TTreeNode.Selected"/>. 둘을 섞어 읽으면
-    ///   모드를 오갈 때 화면과 API 가 어긋난다.</remarks>
+    /// <summary>Whether a row of the display list should be drawn as selected.</summary>
+    /// <remarks>Warning: there is one source of truth per mode — <see cref="SelectedIndex"/> if
+    ///   <see cref="MultiSelect"/>=False, <see cref="TTreeNode.Selected"/> if True. Reading a mix of the two makes
+    ///   the screen and the API differ when switching modes.</remarks>
     function IsIndexSelected(AIndex: Integer): Boolean; virtual;
     function MatchesFilter(ANode: TTreeNode; const AFilter: string): Boolean; virtual;
     function NodeIconBitmap(ANode: TTreeNode): ID2D1Bitmap; virtual;
-    /// <summary>이 노드의 글자색 — 기본은 테마가 정한 본문 색이다.</summary>
-    /// <param name="ANode">그릴 노드.</param>
-    /// <param name="ASelected">지금 선택된 줄인가.</param>
-    /// <param name="AHover">마우스가 얹혀 있는 줄인가.</param>
-    /// <returns>글자·잎 아이콘·포커스 테두리에 쓸 색.</returns>
-    /// <remarks>주의: <b>줄마다 색을 달리하려면 이것을 재정의한다</b> — 그러지 않으면 파생은 색을
-    ///   바꿀 길이 없어 <see cref="PaintNode"/> 를 통째로 다시 적게 된다(아이콘·토글·선택 배경까지
-    ///   베껴야 한다). 예: 파일 트리가 다루지 못하는 확장자를 흐리게 그린다.
-    ///   <para>주의: 핫패스다(노드마다 한 번) — 무거운 계산을 넣지 말고, 필요하면 결과를 캐시한다.</para></remarks>
+    /// <summary>Text color of this node — by default the body color set by the theme.</summary>
+    /// <param name="ANode">Node to draw.</param>
+    /// <param name="ASelected">Whether the row is selected now.</param>
+    /// <param name="AHover">Whether the mouse is over the row.</param>
+    /// <returns>Color used for the text, leaf icon and focus border.</returns>
+    /// <remarks>Warning: override this to vary the color per row — otherwise a derived class has no way to change
+    ///   the color and ends up rewriting <see cref="PaintNode"/> entirely (copying the icon, toggle and selection
+    ///   background too). Example: a file tree draws extensions it cannot handle dimly.
+    ///   <para>Warning: this is a hot path (once per node) — put no heavy calculation in it, and cache results if
+    ///   needed.</para></remarks>
     function NodeTextColor(ANode: TTreeNode; ASelected, AHover: Boolean): TColor; virtual;
-    /// <summary>이름 편집이 <b>끝났다</b> — 확정이든 취소든 한 번 불린다.</summary>
-    /// <param name="ANode">고치고 있던 노드.</param>
-    /// <param name="AAccepted">확정(<c>Enter</c>·포커스 이동)이면 True, 취소(<c>Esc</c>)면 False.</param>
-    /// <remarks>주의: <b><see cref="OnNodeEdited"/> 로는 알 수 없는 끝</b>이 둘 있다 — <c>Esc</c> 로
-    ///   취소했을 때와, 확정했지만 <b>글자가 그대로</b>일 때. 새로 만드는 항목을 임시 노드로
-    ///   끼워 넣는 쪽에서는 그 둘이 「치우라」는 뜻이라, 이것이 없으면 만들다 만 빈 줄이 남는다.
-    ///   <para>주의: <c>OnNodeEdited</c> 보다 <b>뒤에</b> 불린다 — 확정된 글자를 먼저 받아 두고
-    ///   여기서 마무리하면 된다.</para></remarks>
+    /// <summary>Name editing ended — called once whether committed or canceled.</summary>
+    /// <param name="ANode">Node that was being edited.</param>
+    /// <param name="AAccepted">True if committed (<c>Enter</c> or focus moved), False if canceled
+    ///   (<c>Esc</c>).</param>
+    /// <remarks>Warning: there are two endings that <see cref="OnNodeEdited"/> does not tell — canceling with
+    ///   <c>Esc</c>, and committing with the text unchanged. For code that inserts a temporary node for a new item,
+    ///   both mean "remove it", and without this a half-made blank row remains.
+    ///   <para>Warning: it is called after <c>OnNodeEdited</c> — receive the committed text first and finish up
+    ///   here.</para></remarks>
     procedure DoNodeEditEnd(ANode: TTreeNode; AAccepted: Boolean); virtual;
-    /// <summary>줄 오른쪽 배지 자리의 폭(디바이스 픽셀). 0 이면 배지를 그리지 않는다.</summary>
-    /// <param name="AD2D">글자 폭을 잴 캔버스.</param>
-    /// <param name="ANode">그릴 노드.</param>
-    /// <returns>기본은 <see cref="TTreeNode.Badge"/> 글자를 담는 동그란 배지의 폭.</returns>
-    /// <remarks>주의: 배지 대신 아이콘 줄 같은 것을 그리려면 이것과 <see cref="PaintNodeBadge"/> 를 함께
-    ///   재정의한다. 글자는 이 폭 앞에서 말줄임되므로 둘이 겹치지 않는다(<c>PaintNode</c> 를 통째로
-    ///   다시 적으면 선택 배경·토글·아이콘까지 베껴야 한다). 핫패스다.</remarks>
+    /// <summary>Width of the badge area at the right of a row (device pixels). 0 means no badge is drawn.</summary>
+    /// <param name="AD2D">Canvas to measure text width.</param>
+    /// <param name="ANode">Node to draw.</param>
+    /// <returns>By default the width of a round badge holding the <see cref="TTreeNode.Badge"/> text.</returns>
+    /// <remarks>Warning: to draw something like a row of icons instead of a badge, override this together with
+    ///   <see cref="PaintNodeBadge"/>. The text is cut with an ellipsis before this width, so the two do not
+    ///   overlap (rewriting <c>PaintNode</c> entirely would mean copying the selection background, toggle and icon
+    ///   too). This is a hot path.</remarks>
     function  NodeBadgeWidth(AD2D: TD2DCanvas; ANode: TTreeNode): Integer; virtual;
-    /// <summary>배지 자리를 그린다 — <see cref="NodeBadgeWidth"/> 가 0 보다 클 때만 불린다.</summary>
-    /// <param name="ARect">배지 자리(줄의 세로 가운데, 오른쪽 끝에 붙은 사각형).</param>
-    /// <param name="ATextColor">이 줄의 글자색.</param>
+    /// <summary>Draws the badge area — called only when <see cref="NodeBadgeWidth"/> is greater than 0.</summary>
+    /// <param name="ARect">Badge area (a rectangle at the vertical center of the row, against the right
+    ///   end).</param>
+    /// <param name="ATextColor">Text color of this row.</param>
     procedure PaintNodeBadge(AD2D: TD2DCanvas; ANode: TTreeNode; const ARect: TRect; ATextColor: TColor); virtual;
     procedure PaintHeader(AD2D: TD2DCanvas; const ARect: TRect); virtual;
     procedure PaintNode(AD2D: TD2DCanvas; ANode: TTreeNode; AIndex, AY, AH: Integer; ASelected, AHover: Boolean); virtual;
-    /// <summary>한 노드의 트리 연결선(조상 세로선 + 자기 자리의 ├/└ 와 가로선)을 그린다.
-    ///   <see cref="ShowTreeLines"/> 가 False 면 아무것도 그리지 않는다.</summary>
-    /// <remarks>PaintNode 와 나눠 둔 이유는 파생이 PaintNode 를 override 해도 선을 그대로 쓸 수
-    ///   있게 하기 위함이다.</remarks>
-    /// <param name="AIndex">표시 목록 상의 행 인덱스(<see cref="BuildTreeLineFlags"/> 결과의 키).</param>
-    /// <param name="ALX">이 노드의 아이콘/텍스트 시작 X(가로 스크롤 반영 후).</param>
-    /// <param name="AColor">선 색(본문 텍스트색과 같은 색을 옅게 쓴다).</param>
+    /// <summary>Draws the tree connector lines of one node (ancestor vertical lines + the ├/└ and horizontal line at
+    ///   its own position). Draws nothing if <see cref="ShowTreeLines"/> is False.</summary>
+    /// <remarks>Kept separate from PaintNode so that a derived class that overrides PaintNode can still use the
+    ///   lines.</remarks>
+    /// <param name="AIndex">Row index in the display list (key into the <see cref="BuildTreeLineFlags"/>
+    ///   results).</param>
+    /// <param name="ALX">Start X of this node's icon/text (after horizontal scroll).</param>
+    /// <param name="AColor">Line color (the same color as the body text, used faintly).</param>
     procedure PaintNodeLines(AD2D: TD2DCanvas; ANode: TTreeNode; AIndex, AY, AH, ALX: Integer;
       AColor: TColor); virtual;
     procedure PaintStatusBar(AD2D: TD2DCanvas; const ARect: TRect); virtual;
     function ScrollViewportRect: TRect; override;
-    /// <summary>바는 늘 가장자리에 붙는다 — 뷰포트를 좁히는 것과 바를 어디에 그리는지는 별개다.</summary>
+    /// <summary>The bar always sticks to the edge — narrowing the viewport and where the bar is drawn are separate
+/// things.</summary>
     function ScrollBarBoundsRect: TRect; override;
-    /// <summary>표시 목록의 <paramref name="AFrom"/> ~ <paramref name="ATo"/> 구간(양끝 포함)을
-    ///   선택으로 표시한다. 나머지 노드의 선택은 지우지 않는다(Ctrl+Shift 조합 대응).</summary>
+    /// <summary>Marks the range <paramref name="AFrom"/> to <paramref name="ATo"/> (both ends included) of the display
+    ///   list as selected. Does not clear the selection of the other nodes (for Ctrl+Shift combinations).</summary>
     procedure SelectRange(AFrom, ATo: Integer);
-    /// <summary>사용자 조작으로 한 노드의 체크를 뒤집는다 — 자손 전파 후
-    ///   <see cref="DoCheckClick"/> 을 발생시키고 다시 그린다.</summary>
+    /// <summary>Flips the check of one node by user action — after propagating to descendants, raises
+    ///   <see cref="DoCheckClick"/> and repaints.</summary>
     procedure ToggleNodeCheck(ANode: TTreeNode); virtual;
-    /// <summary>마우스/키보드 조작 한 번을 선택 집합에 반영한다(Ctrl=토글, Shift=범위, 없으면 단일).
-    ///   <see cref="MultiSelect"/> 가 False 면 단일 선택으로 처리한다.</summary>
-    /// <param name="AIndex">조작 대상 행.</param>
-    /// <param name="AShift">눌린 보조키.</param>
+    /// <summary>Applies one mouse/keyboard operation to the selection set (Ctrl=toggle, Shift=range, none=single).
+    ///   If <see cref="MultiSelect"/> is False it is handled as single selection.</summary>
+    /// <param name="AIndex">Target row of the operation.</param>
+    /// <param name="AShift">Modifier keys pressed.</param>
     procedure UpdateSelectionFromInput(AIndex: Integer; AShift: TShiftState); virtual;
     procedure UpdateContentHeight; virtual;
     procedure UpdateStatusText; virtual;
@@ -640,18 +665,18 @@ type
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
     procedure DblClick; override;
     procedure KeyDown(var AKey: Word; AShift: TShiftState); override;
-    { 주의: <b>방향키는 <u>선택</u>을 옮긴다 — 스크롤이 아니다.</b> 이것을 재정의하지 않으면
-      조상(<c>TScrollControl.KeyDown</c>)이 화살표를 <b>스크롤로 먹어</b>, 바로 위
-      <c>KeyDown</c> 의 <c>VK_UP</c>·<c>VK_DOWN</c> 처리가 <b>한 번도 돌지 않는다</b> —
-      항목은 그대로인데 화면만 위아래로 밀린다. }
+    { Warning: the arrow keys move the selection — not the scroll. Without overriding this, the ancestor
+      (<c>TScrollControl.KeyDown</c>) eats the arrows for scrolling, so the <c>VK_UP</c>/<c>VK_DOWN</c> handling in
+      <c>KeyDown</c> right above never runs — the items stay as they are and only the screen slides up and down. }
     function  ArrowKeysMoveSelection: Boolean; override;
     procedure MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     procedure MouseMove(AShift: TShiftState; AX, AY: Integer); override;
-    /// <summary>끌던 것을 <b>없던 일로</b> 되돌린다 — 전역 커서까지 제자리로.</summary>
+    /// <summary>Undoes what was being dragged as if it never happened — including restoring the global
+/// cursor.</summary>
     /// <remarks>
-    ///   주의: <c>Screen.Cursor</c> 는 <b>전역</b>이다. 끌던 도중 포커스를 잃어(Alt+Tab) 마우스를
-    ///   놓는 신호를 못 받으면 <b>앱 전체의 커서가 끌기 모양으로 남는다</b> — 그때는 이 트리를
-    ///   다시 만지기 전에는 풀리지 않는다.
+    ///   Warning: <c>Screen.Cursor</c> is global. If focus is lost during a drag (Alt+Tab) and the mouse-up signal
+    ///   is not received, the cursor of the whole app stays in the drag shape — and it does not clear until this
+    ///   tree is touched again.
     /// </remarks>
     procedure CancelNodeDrag;
     procedure DoExit; override;
@@ -660,273 +685,287 @@ type
     procedure Resize; override;
     procedure ThemeChanged; override;
 
-    /// <summary>노드 펼침·접힘 전환에 자식 블록 높이 reveal 애니메이션을 사용할지 여부. 기본 True.
-    ///   False 면 즉시(BuildFlatList 만으로) 전환한다.</summary>
+    /// <summary>Whether to use the child block height reveal animation when nodes expand or collapse. Default True.
+    ///   If False, it switches at once (just BuildFlatList).</summary>
     property AnimateCollapse: Boolean read FAnimateCollapse write SetAnimateCollapse default True;
     /// <summary>
-    ///   드래그로 노드 순서를 바꿀 수 있게 한다(기본 False).
-    ///   켜면 놓는 자리의 <b>형제로</b> 재배치한다 — 부모를 바꾸려면
-    ///   <see cref="MoveNode"/> 를 직접 호출한다.
+    ///   Allows reordering nodes by dragging (default False).
+    ///   When on, it repositions as a sibling at the drop point — to change the parent, call
+    ///   <see cref="MoveNode"/> directly.
     /// </summary>
     /// <remarks>
-    ///   주의: 기본값이 False(opt-in)다 — 꺼져 있으면 드래그 표시만 되고 노드는 움직이지 않는다.
+    ///   Warning: the default is False (opt-in) — when off, only the drag indication shows and the node does not
+    ///   move.
     /// </remarks>
     property AllowDragReorder: Boolean read FAllowDragReorder write FAllowDragReorder default False;
-    { 베이스(TScrollControl)가 들고 있는 빈 목록 안내를 디자이너에 노출한다.
-      주의: 빈 트리도 목록·표와 똑같이 "고장난 것처럼" 보인다. }
+    { Exposes to the designer the empty-list message the base (TScrollControl) holds.
+      Warning: an empty tree also looks "broken", just like lists and tables. }
     property EmptyText;
     /// <summary>
-    ///   <b>F2</b> 로 노드 이름을 그 자리에서 고칠 수 있게 한다(기본 False).
+    ///   Allows editing node names in place with F2 (default False).
     /// </summary>
     /// <remarks>
-    ///   Enter 로 확정, Esc 로 취소, 포커스가 떠나면 확정한다. 확정되면
-    ///   <see cref="OnNodeEdited"/> 가 발생한다.
-    ///   <para>주의: 편집 중에 트리가 다시 만들어지면(필터·펼침·<c>Clear</c>) 편집은 <b>취소</b>된다 —
-    ///   그 노드가 화면에서 사라졌는데 편집기만 떠 있으면 엉뚱한 자리에 글자를 쓰게 된다.</para>
+    ///   Enter commits, Esc cancels, and losing focus commits. On commit <see cref="OnNodeEdited"/> is raised.
+    ///   <para>Warning: if the tree is rebuilt while editing (filter, expansion, <c>Clear</c>), the edit is
+    ///   canceled — if the node vanished from the screen and only the editor stayed, text would be written in the
+    ///   wrong place.</para>
     /// </remarks>
     property AllowNodeEdit: Boolean read FAllowNodeEdit write FAllowNodeEdit default False;
     property DragNode: TTreeNode read FDragNode;
     property DropTargetIndex: Integer read FDropTargetIndex;
     /// <summary>
-    ///   끌어 옮기기를 <b>실행하기 전에</b> 발생한다 — <c>AAllow := False</c> 로 거부할 수 있다.
+    ///   Occurs before a drag move is executed — refuse it with <c>AAllow := False</c>.
     /// </summary>
     /// <remarks>
-    ///   <para>지정하지 않으면 <b>언제나 받는다</b>. 자리 계산이 끝난 뒤에
-    ///   불리므로 새 부모(<c>nil</c>=루트)와 형제 인덱스를 보고 판단할 수 있다.</para>
-    ///   <para>주의: <b>여기서 막고, 옮긴 뒤 되돌리지 마십시오</b> — 사후 검사로 트리를 다시
-    ///   만들면 <b>한 프레임 동안 잘못된 배치가 보인다</b>. 이 훅은 그 깜빡임을 없애려고
-    ///   낸 것이다.</para>
-    ///   <para>거부하면 <see cref="OnNodeMoved"/> 도 발생하지 않는다 — 아무 일도 없었던 것과 같다.</para>
+    ///   <para>If not set, it is always accepted. It is called after the position calculation, so you can decide by
+    ///   looking at the new parent (<c>nil</c>=root) and sibling index.</para>
+    ///   <para>Warning: block here rather than reverting after the move — rebuilding the tree with a check
+    ///   afterwards shows the wrong layout for one frame. This hook exists to remove that flicker.</para>
+    ///   <para>If refused, <see cref="OnNodeMoved"/> is not raised either — the same as if nothing
+    ///   happened.</para>
     /// </remarks>
     property OnNodeCanDrop: TTreeNodeCanDropEvent read FOnNodeCanDrop write FOnNodeCanDrop;
-    /// <summary>드래그로 노드가 실제로 옮겨진 뒤 발생한다.</summary>
+    /// <summary>Occurs after a node is actually moved by dragging.</summary>
     property OnNodeMoved: TTreeNodeEvent read FOnNodeMoved write FOnNodeMoved;
     procedure SetFilterText(const AValue: string);
     property FilterText: string read FFilterText write SetFilterText;
     property FilteredNodes: TList<TTreeNode> read FFilteredNodes;
     property FlatNodes: TList<TTreeNode> read FFlatNodes;
 
-    { IPrintable — 펼쳐진 노드를 들여쓴 목록으로 인쇄한다. }
+    { IPrintable — prints the expanded nodes as an indented list. }
     /// <summary>
-    ///   주어진 지면에 맞춰 인쇄 배치를 계산하고 총 페이지 수를 돌려줍니다(<c>IPrintable</c>).
+    ///   Computes the print layout for the given paper and returns the total number of pages (<c>IPrintable</c>).
     /// </summary>
-    /// <param name="APage">지면 정보.</param>
-    /// <returns>총 페이지 수. 펼쳐진 노드가 없으면 0.</returns>
-    /// <remarks>주의: <b>화면에 펼쳐진 것만</b> 인쇄합니다 — 접힌 가지는 나오지 않습니다.
-    ///   전부 인쇄하려면 <c>ExpandAll</c> 을 먼저 부르십시오.</remarks>
+    /// <param name="APage">Paper information.</param>
+    /// <returns>Total number of pages. 0 if there are no expanded nodes.</returns>
+    /// <remarks>Warning: only what is expanded on screen is printed — collapsed branches do not appear.
+    ///   To print everything, call <c>ExpandAll</c> first.</remarks>
     function  PreparePrint(const APage: TPrintPageInfo): Integer;
-    /// <summary>계산된 배치로 한 페이지를 캔버스에 그립니다(<c>IPrintable</c>).</summary>
-    /// <param name="ACanvas">그릴 캔버스.</param>
-    /// <param name="APage">그릴 페이지 정보.</param>
+    /// <summary>Draws one page onto the canvas with the calculated layout (<c>IPrintable</c>).</summary>
+    /// <param name="ACanvas">Canvas to draw on.</param>
+    /// <param name="APage">Page information to draw.</param>
     procedure PrintPage(ACanvas: TCanvasBase; const APage: TPrintPageInfo);
-    /// <summary>아이콘을 따로 주지 않은 <b>잎 노드</b>에 그릴 기본 아이콘의 이름(기본 <c>'file'</c>).</summary>
+    /// <summary>Name of the default icon drawn on leaf nodes that have no icon of their own (default
+/// <c>'file'</c>).</summary>
     /// <remarks>
-    ///   주의: <b>빈 문자열이면 아무것도 그리지 않는다</b> — 아이콘 자리도 함께 사라져 글자가
-    ///   왼쪽으로 붙는다(자리만 비우는 것이 아니다).
-    ///   <para>파일 목록이 아닌 트리 — 문서 목차·분류 트리처럼 <b>항목이 파일이 아닌</b>
-    ///   곳에서 쓴다. 그런 자리에서 문서 아이콘은 뜻이 없는데도 눈이 먼저 그것을 읽는다.</para>
-    ///   <para>비트맵(<see cref="NodeIconBitmap"/>)·<c>Images</c>/<c>ImageIndex</c>·
-    ///   <c>IconName</c> 이 있으면 그쪽이 이깁니다 — 이 값은 <b>아무것도 없을 때</b>만 쓰입니다.</para>
+    ///   Warning: with an empty string nothing is drawn — the icon space disappears too and the text moves left
+    ///   (it is not just left blank).
+    ///   <para>Used in trees that are not file lists — where items are not files, such as a document table of
+    ///   contents or a category tree. There a document icon means nothing, yet the eye reads it first.</para>
+    ///   <para>A bitmap (<see cref="NodeIconBitmap"/>), <c>Images</c>/<c>ImageIndex</c> or <c>IconName</c> wins if
+    ///   present — this value is used only when there is nothing.</para>
     /// </remarks>
     property DefaultLeafIcon: string read FDefaultLeafIcon write SetDefaultLeafIcon stored IsDefaultLeafIconStored;
     property HeaderHeight: Integer read FHeaderHeight write FHeaderHeight stored IsHeaderHeightStored;
     property HoverIndex: Integer read FHoverIndex;
     property IsDragging: Boolean read FIsDragging;
     property NodeIndent: Integer read FNodeIndent write SetNodeIndent stored IsNodeIndentStored;
-    /// <summary>노드 한 줄의 높이(96DPI 논리값). <c>0</c> 이면 기본값(22)을 쓴다.</summary>
+    /// <summary>Height of one node row (96 DPI logical value). With <c>0</c> the default (22) is used.</summary>
     /// <remarks>
-    ///   주의: <b>줄 높이는 아이콘 크기와 함께 정해진다.</b> 기본 22 는 16px 글리프에 맞춘
-    ///   값이라, 아이콘을 키우거나 손가락으로 누를 목록에서는 좁다.
-    ///   주의: <c>0</c> 을 「기본」으로 둔다 — 22 를 박아 두면 나중에 기본값을 고쳐도
-    ///   <b>이미 저장된 폼은 옛 값을 그대로</b> 들고 있게 된다.
-    ///   주의: <b>모든 노드가 같은 높이</b>다. 노드마다 다른 높이는 두지 않았다 —
-    ///   자리 계산(<c>GetNodeHeight</c>)이 여러 곳에서 누적되므로 한 곳이라도 다른 규칙을
-    ///   쓰면 맞히기와 그리기가 어긋난다.
+    ///   Warning: the row height is decided together with the icon size. The default 22 fits a 16px glyph, so it is
+    ///   narrow for larger icons or lists pressed with a finger.
+    ///   Warning: <c>0</c> means "default" — hard-coding 22 would leave already saved forms holding the old value
+    ///   even if the default is changed later.
+    ///   Warning: all nodes have the same height. No per-node heights — the position calculation
+    ///   (<c>GetNodeHeight</c>) accumulates in several places, so if even one used a different rule, hit testing
+    ///   and drawing would diverge.
     /// </remarks>
     property NodeHeight: Integer read FNodeHeight write SetNodeHeight default 0;
     /// <summary>
-    ///   펼치기/접기 토글의 모양. 기본 <c>egkRoundRectSign</c>(모서리가 둥근 사각 안에
-    ///   [+]/[−] — 전통적 트리 스타일)이다. <c>egkCircleChevron</c> 을 주면 다른 컨트롤(Vcl.NavView/
-    ///   Vcl.TreeList 등)과 같은 원형 chevron 으로, <c>egkDefault</c> 를 주면 전역 설정
-    ///   (<see cref="TGlyphs.DefaultExpandGlyph"/>)을 따른다.
+    ///   Shape of the expand/collapse toggle. The default is <c>egkRoundRectSign</c> ([+]/[−] in a rounded
+    ///   rectangle — the traditional tree style). <c>egkCircleChevron</c> gives a circular chevron like other
+    ///   controls (Vcl.NavView, Vcl.TreeList and so on), and <c>egkDefault</c> follows the global setting
+    ///   (<see cref="TGlyphs.DefaultExpandGlyph"/>).
     /// </summary>
     /// <remarks>
-    ///   주의: 렌더는 <see cref="TGlyphs.DrawExpand"/>(글리프 SSOT)에 그대로 위임한다 — 새
-    ///   드로잉 코드를 만들지 않는다. 다른 컨트롤은 여전히 <c>DrawExpandToggle</c>
-    ///   래퍼(egkDefault 고정)를 쓰므로 이 기본값 변경은 <b>Vcl.TreeView 에만</b> 적용되고
-    ///   Vcl.NavView/Vcl.TreeList/Vcl.ContentPanel 에는 번지지 않는다.
+    ///   Warning: rendering is delegated as is to <see cref="TGlyphs.DrawExpand"/> (glyph SSOT) — no new drawing
+    ///   code is made. Other controls still use the <c>DrawExpandToggle</c> wrapper (fixed to egkDefault), so this
+    ///   change of default applies only to Vcl.TreeView and does not spread to
+    ///   Vcl.NavView/Vcl.TreeList/Vcl.ContentPanel.
     /// </remarks>
     property ExpandGlyphKind: TExpandGlyphKind read FExpandGlyphKind write SetExpandGlyphKind default egkRoundRectSign;
     /// <summary>
-    ///   오른쪽 단추 메뉴에 「펼치기/접기」·「모두 펼치기」·「모두 접기」를 넣는다. 기본 True.
+    ///   Adds "expand/collapse", "expand all" and "collapse all" to the right click menu. Default True.
     /// </summary>
     /// <remarks>
-    ///   <c>PopupMenu</c> 가 없으면 이 항목들만으로 메뉴가 뜨고, <c>PopupMenu</c>(<c>TPopupMenu</c>)가 있으면 그 메뉴의
-    ///   끝에 구분선과 함께 덧붙는다 — 앱의 항목이 먼저, 트리의 항목이 뒤. 자식을 가진 노드가 하나도 없으면
-    ///   넣지 않는다. <c>OnContextPopup</c> 에서 <c>Handled</c> 를 True 로 하면 아무것도 뜨지 않는다.
-    ///   <c>PopupMenu</c> 가 없을 때, 부모 쪽(패널·폼)에 <c>PopupMenu</c> 나 <c>OnContextPopup</c> 이 있으면 그쪽에 맡긴다.
+    ///   Without a <c>PopupMenu</c>, a menu of just these items appears; with a <c>PopupMenu</c>
+    ///   (<c>TPopupMenu</c>), they are appended after a separator at the end of that menu — the app's items first,
+    ///   the tree's items after. Not added if no node has children. Setting <c>Handled</c> to True in
+    ///   <c>OnContextPopup</c> shows nothing.
+    ///   Without a <c>PopupMenu</c>, if the parent side (panel, form) has a <c>PopupMenu</c> or
+    ///   <c>OnContextPopup</c>, it is left to them.
     /// </remarks>
     property ExpandMenu: Boolean read FExpandMenu write FExpandMenu default True;
     /// <summary>
-    ///   펼치기/접기 토글 한 변의 크기(96DPI 논리 px). 0(기본)이면 컨트롤 기본값을 씁니다.
-    ///   현재 DPI 배율은 렌더 시점에 자동으로 적용되므로 여기에는 96DPI 기준값을 넣습니다.
+    ///   Size of one side of the expand/collapse toggle (96 DPI logical px). 0 (default) uses the control default.
+    ///   The current DPI scale is applied automatically at render time, so put the 96 DPI value here.
     /// </summary>
     /// <remarks>
-    ///   행 높이(<c>NodeHeight</c>)보다 크게 잡으면 위아래가 잘려 보입니다 — 기본 행 높이 22 에는
-    ///   12 안팎이 알맞습니다.
+    ///   Larger than the row height (<c>NodeHeight</c>), it looks clipped at the top and bottom — around 12 suits
+    ///   the default row height 22.
     /// </remarks>
     property ExpandGlyphSize: Integer read FExpandGlyphSize write SetExpandGlyphSize default 0;
     /// <summary>
-    ///   펼치기/접기 토글의 오른쪽 끝과 아이콘·텍스트 시작 사이의 간격(96DPI 논리 px).
-    ///   0(기본)이면 컨트롤 기본값(<c>TV_TOGGLE_GAP</c> = 6)을 씁니다.
+    ///   Gap between the right end of the expand/collapse toggle and the start of the icon and text (96 DPI logical
+    ///   px). 0 (default) uses the control default (<c>TV_TOGGLE_GAP</c> = 6).
     /// </summary>
     /// <remarks>
-    ///   주의: 기본값 2 는 <b>둘레가 있는 토글</b>(원·사각)을 전제로 한 값입니다. 둘레 없는
-    ///   <c>egkChevron</c> 처럼 글리프만 그리면 아이콘에 바짝 붙어 보이므로 8 안팎을 줍니다
-    ///   (윈도우 탐색기가 그 정도입니다).
-    ///   <para>주의: 선택 배경의 왼쪽 경계도 이 값을 따라갑니다 — 토글을 침범하지 않게 잘리므로,
-    ///   넓히면 강조 막대도 그만큼 왼쪽으로 넓어집니다.</para>
+    ///   Warning: the default 2 assumes a toggle with an outline (circle, rectangle). Drawing only a glyph, such as
+    ///   the outline-less <c>egkChevron</c>, looks stuck to the icon, so give around 8 (Windows Explorer is about
+    ///   that).
+    ///   <para>Warning: the left boundary of the selection background follows this value too — it is cut so as not
+    ///   to invade the toggle, so widening it widens the highlight bar to the left as well.</para>
     /// </remarks>
     property ExpandGlyphGap: Integer read FExpandGlyphGap write SetExpandGlyphGap default 0;
     /// <summary>
-    ///   최상위 노드의 펼치기/접기 토글 왼쪽에 남기는 여백(96DPI 논리 px).
-    ///   0(기본)이면 컨트롤 기본값(<c>TV_TOGGLE_MARGIN</c> = 6)을 씁니다.
+    ///   Margin left of the expand/collapse toggle of top level nodes (96 DPI logical px).
+    ///   0 (default) uses the control default (<c>TV_TOGGLE_MARGIN</c> = 6).
     /// </summary>
     property ExpandGlyphMargin: Integer read FExpandGlyphMargin write SetExpandGlyphMargin default 0;
     /// <summary>
-    ///   노드의 <b>아무 자리나</b> 눌러도 펼침이 뒤집히는가. 기본 True.
+    ///   Whether clicking anywhere on a node flips the expansion. Default True.
     /// </summary>
     /// <remarks>
-    ///   주의: <b>끄면 토글 글리프에서만</b> 접히고, 글리프를 누른 클릭은 <b>선택을 옮기지
-    ///   않는다</b> — 접기와 이동이 온전히 갈린다.
-    ///   <para>주의: <b>노드를 누르는 것이 곧 명령인 트리에서 꺼야 한다.</b> 목차처럼 한 번
-    ///   눌러 그 자리로 뛰는 트리에서는, 자식이 있는 항목을 누를 때마다 <b>이동과 접기가
-    ///   함께</b> 일어나 글이 눈앞에서 접힌다.</para>
-    ///   <para>주의: 기본이 True 인 까닭: 파일 트리처럼 <b>펼치는 것 자체가 목적</b>인 트리에서는
-    ///   행 아무 데나 눌러 펼치는 편이 빠르다.</para>
+    ///   Warning: when off, it folds only on the toggle glyph, and a click on the glyph does not move the
+    ///   selection — folding and moving are completely separate.
+    ///   <para>Warning: turn it off in trees where clicking a node is itself a command. In a tree like a table of
+    ///   contents, where one click jumps to the place, clicking an item with children would move and fold at the
+    ///   same time, folding the text before your eyes.</para>
+    ///   <para>Warning: why the default is True: in trees where expanding is itself the purpose, such as a file
+    ///   tree, clicking anywhere on the row to expand is faster.</para>
     /// </remarks>
     property ToggleOnNodeClick: Boolean read FToggleOnNodeClick write FToggleOnNodeClick default True;
     /// <summary>
-    ///   펼칠 수 있는 노드의 <b>아이콘</b>을 누르면 펼침이 뒤집히는가. 토글 글리프 없이
-    ///   (<c>ExpandGlyphKind = egkNone</c>) 아이콘이 그 몫을 하는 목록에 쓴다 - 델파이 프로젝트
-    ///   관리자처럼 노드마다 종류 아이콘을 달고 [+]/[-] 를 그리지 않는 경우.
+    ///   Whether clicking the icon of an expandable node flips the expansion. Used in lists where the icon takes
+    ///   that role without a toggle glyph (<c>ExpandGlyphKind = egkNone</c>) - as in the Delphi project manager,
+    ///   where each node has a kind icon and no [+]/[-] is drawn.
     /// </summary>
     property IconTogglesExpand: Boolean read FIconTogglesExpand write FIconTogglesExpand default False;
     /// <summary>
-    ///   접기/펼치기 토글을 <b>본문 색</b>으로 그린다. 기본 False(다른 장식과 같은 흐린 색).
+    ///   Draws the collapse/expand toggle in the body color. Default False (the same dim color as other
+    ///   decorations).
     /// </summary>
     /// <remarks>
-    ///   주의: <b>둘레 없는 꺾쇠(<c>egkChevron</c>)에서 켜라.</b> 토글은 기본적으로 트리 선·잎
-    ///   아이콘과 같은 <c>text.secondary</c> 로 그려지는데, 둘레가 사라지면 그 색이 너무
-    ///   조용해 <b>접을 수 있다는 것 자체가 눈에 띄지 않는다</b>.
-    ///   <para>주의: 색을 값으로 받지 않고 <b>참거짓</b>으로 둔 까닭: 색을 받아 두면 테마를 바꿀 때
-    ///   그 값만 옛 테마에 남는다. 켜고 끄기만 하면 <c>Paint</c> 가 그때의 테마에서 본문 색을
-    ///   다시 읽는다.</para>
+    ///   Warning: turn it on for the outline-less chevron (<c>egkChevron</c>). By default the toggle is drawn in the
+    ///   same <c>text.secondary</c> as tree lines and leaf icons, and without the outline that color is so quiet
+    ///   that the very fact that it can be folded does not catch the eye.
+    ///   <para>Warning: why it is a boolean rather than a color value: a stored color would stay in the old theme
+    ///   when the theme changes. With just on and off, <c>Paint</c> reads the body color again from the theme of
+    ///   that moment.</para>
     /// </remarks>
     property ExpandGlyphStrong: Boolean read FExpandGlyphStrong write FExpandGlyphStrong default False;
     /// <summary>
-    ///   Ctrl+클릭·Shift+클릭·Shift+방향키로 <b>여러 노드</b>를 고를 수 있게 한다. 기본 False.
+    ///   Allows picking several nodes with Ctrl+click, Shift+click and Shift+arrows. Default False.
     /// </summary>
     /// <remarks>
-    ///   켜면 선택 집합의 진실원본이 <see cref="TTreeNode.Selected"/> 로 옮겨간다 —
-    ///   펼침·접힘·필터로 표시 목록이 다시 만들어져도 선택이 <b>노드를 따라간다</b>.
-    ///   (행 번호로 들고 있으면 노드를 펼치는 순간 엉뚱한 행이 선택된 것처럼 보인다.)
-    ///   <para>끄면 그때까지의 다중 선택은 <see cref="SelectedIndex"/> 하나로 접힌다.</para>
-    ///   <para>주의: 체크박스와는 무관하다 — <see cref="ShowCheckBoxes"/> 는 따로 켠다.</para>
+    ///   When on, the source of truth of the selection set moves to <see cref="TTreeNode.Selected"/> —
+    ///   even when the display list is rebuilt by expanding, collapsing or filtering, the selection follows the
+    ///   nodes. (Held by row number, expanding a node would make it look as if the wrong row were selected.)
+    ///   <para>When off, the multiple selection so far collapses into the single <see cref="SelectedIndex"/>.</para>
+    ///   <para>Warning: unrelated to check boxes — <see cref="ShowCheckBoxes"/> is turned on separately.</para>
     /// </remarks>
     property MultiSelect: Boolean read FMultiSelect write SetMultiSelect default False;
     property RootNodes: TTreeNodes read FRootNodes write SetRootNodes stored IsRootNodesStored;
     /// <summary>
-    ///   현재 <b>포커스</b>(커서) 행. 다중 선택에서도 방향키가 움직이는 그 행 하나를 가리킨다.
+    ///   Current focus (cursor) row. Even in multiple selection it points to the one row the arrow keys move.
     /// </summary>
     /// <remarks>
-    ///   주의: <see cref="MultiSelect"/> 가 True 면 이것만으로 선택 집합을 알 수 없다 —
-    ///   <see cref="SelectedNodes"/> 를 쓴다.
-    ///   <para>주의: <b>세우면 <u>보이는 데까지 끌어오고 다시 그린다</u>.</b> 쓰는
-    ///   쪽마다 <c>EnsureVisible</c> 과 다시 그리기를 손수 부르게 하면 언젠가 잊힌다.</para>
-    ///   <para>주의: <b>선택 이벤트는 쏘지 않는다</b> — 코드가 고른 것과 사용자가 고른 것을 섞으면
-    ///   목록을 눌러 본문을 옮기고 본문이 다시 목록을 맞추는 자리에서 <b>되먹임</b>이 생긴다.</para>
+    ///   Warning: if <see cref="MultiSelect"/> is True, this alone does not tell the selection set —
+    ///   use <see cref="SelectedNodes"/>.
+    ///   <para>Warning: setting it scrolls it into view and repaints. Making each user call <c>EnsureVisible</c>
+    ///   and repaint by hand would get forgotten some day.</para>
+    ///   <para>Warning: it raises no selection event — mixing what code picked with what the user picked creates a
+    ///   feedback loop where clicking a list moves the body and the body then adjusts the list again.</para>
     /// </remarks>
     property SelectedIndex: Integer read FSelectedIndex write SetSelectedIndex default -1;
     /// <summary>
-    ///   각 노드 앞에 체크박스를 그린다. 기본 False.
+    ///   Draws a check box before each node. Default False.
     /// </summary>
     /// <remarks>
-    ///   체크는 선택과 <b>완전히 독립</b>이다 — 체크박스 자리를 누르면 체크만 뒤집히고 선택 행은
-    ///   그대로다. 상태는 <see cref="TTreeNode.Checked"/> 에 있고 부모↔자식이 연동된다
-    ///   (<see cref="TTreeNode.CheckState"/> 로 부분 체크가 표시된다).
-    ///   <para>켜면 Space 키가 필터 입력이 아니라 <b>체크 토글</b>로 쓰인다.</para>
+    ///   Checking is completely independent of selection — clicking the check box area flips only the check and the
+    ///   selected row stays. The state is in <see cref="TTreeNode.Checked"/>, and parent and child are linked
+    ///   (partial checks show through <see cref="TTreeNode.CheckState"/>).
+    ///   <para>When on, the Space key is used to toggle the check, not as filter input.</para>
     /// </remarks>
     property ShowCheckBoxes: Boolean read FShowCheckBoxes write SetShowCheckBoxes default False;
-    /// <summary>폭이 모자라 말줄임으로 잘린 노드에 머물면 <b>전체 글자</b>를 툴팁으로 보입니다. 기본 True.</summary>
+    /// <summary>Hovering over a node cut with an ellipsis for lack of width shows the full text as a tooltip. Default
+/// True.</summary>
     /// <remarks>
-    ///   주의: 다 보이는 노드에는 띄우지 않는다 — 읽히는 글자를 툴팁으로 한 번 더 보이면 잡음이다.
-    ///   노드에 <see cref="TTreeNode.Hint"/> 가 있으면 그것이 이긴다. 툴팁이 뜨려면 <c>ShowHint</c> 가 유효해야 한다.
+    ///   Warning: not shown for nodes that are fully visible — repeating readable text in a tooltip is noise.
+    ///   If the node has a <see cref="TTreeNode.Hint"/>, it wins. For a tooltip to appear, <c>ShowHint</c> must be
+    ///   in effect.
     /// </remarks>
     property ShowTruncatedHints: Boolean read FShowTruncatedHints write FShowTruncatedHints default True;
     property ShowExpandCollapse: Boolean read FShowExpandCollapse write SetShowExpandCollapse default True;
-    /// <summary>검색 박스·모두펼치기 버튼이 있는 헤더를 표시할지. 기본 False.</summary>
+    /// <summary>Whether to show a header with a search box and expand-all button. Default False.</summary>
     property ShowHeader: Boolean read FShowHeader write SetShowHeader default False;
     property ShowSearch: Boolean read FShowSearch write SetShowSearch default False;
-    /// <summary>바닥에 상태 표시줄(<see cref="StatusText"/> 를 그리는 띠)을 둘지. 기본 False.</summary>
+    /// <summary>Whether to have a status line at the bottom (a band that draws <see cref="StatusText"/>). Default
+/// False.</summary>
     /// <remarks>
-    ///   주의: <b>기본이 False 인 까닭 — 켜 두면 쓰지 않는 앱에서 글자 없는 회색 띠가 남는다.</b>
-    ///   <para>주의: <c>StatusText</c> 를 넣는다고 저절로 켜지지 않는다 — 자리를 차지할지 말지는
-    ///   레이아웃 결정이므로 <b>여기 한 곳</b>에서만 정한다. 띠를 쓰려면 이것을 켜고
-    ///   <see cref="StatusHeight"/> 로 높이를 준다.</para>
+    ///   Warning: why the default is False — if on, apps that do not use it keep a gray band without text.
+    ///   <para>Warning: setting <c>StatusText</c> does not turn it on by itself — whether to take space is a layout
+    ///   decision, so it is made only here. To use the band, turn this on and give the height with
+    ///   <see cref="StatusHeight"/>.</para>
     /// </remarks>
     property ShowStatusBar: Boolean read FShowStatusBar write SetShowStatusBar default False;
     /// <summary>
-    ///   세로 스크롤바를 노드 위에 <b>겹쳐</b> 그릴지 여부. 기본 <b>False</b>(자기 자리 확보).
+    ///   Whether to draw the vertical scroll bar overlaid on the nodes. Default False (it takes its own space).
     /// </summary>
     /// <remarks>
-    ///   주의: <b>기본이 False 인 까닭</b>: 겹쳐 그리면 긴 노드 이름과
-    ///   선택 배경이 바 <b>밑으로</b> 들어가 끝이 가려진다. False 면 바가 자기 폭만큼 자리를
-    ///   차지하고 노드 영역이 그만큼 좁아진다. 넘치지 않아 바가 없을 때는 좁히지 않는다.
-    ///   <para><c>TListBox.ScrollBarOverlay</c> 와 같은 이름·같은 뜻이다(그쪽 기본은 True).</para>
-    ///   <para>자리를 차지하면(False) 내용이 넘치는 동안 바가 <b>늘</b> 보이고, 겹치면(True)
-    ///   가리키거나 포커스가 있을 때만 보인다 — 이 값을 바꾸면 자동 숨김도 함께 바뀐다.</para>
+    ///   Warning: why the default is False: overlaid, long node names and the selection background go under the bar
+    ///   and their ends are hidden. If False the bar takes space of its own width and the node area narrows by that
+    ///   much. When nothing overflows and there is no bar, it is not narrowed.
+    ///   <para>Same name and meaning as <c>TListBox.ScrollBarOverlay</c> (its default is True).</para>
+    ///   <para>When it takes space (False) the bar is always visible while the content overflows; when overlaid
+    ///   (True) it is visible only on hover or focus — changing this value changes auto-hiding too.</para>
     /// </remarks>
     property ScrollBarOverlay: Boolean read FScrollBarOverlay write SetScrollBarOverlay default False;
     /// <summary>
-    ///   계층을 잇는 연결선(조상 세로선 + 노드로 갈라지는 가로선)을 그릴지. 기본 False.
+    ///   Whether to draw connector lines joining the hierarchy (ancestor vertical lines + horizontal lines
+    ///   branching to nodes). Default False.
     /// </summary>
     /// <remarks>
-    ///   <see cref="TTreeList.ShowTreeLines"/> 와 이름·기본값이 같지만 모양은 다릅니다 —
-    ///   이쪽은 전통적인 ├/└ 가지까지 그립니다.
+    ///   Same name and default as <see cref="TTreeList.ShowTreeLines"/>, but a different look —
+    ///   this one also draws the traditional ├/└ branches.
     /// </remarks>
     property ShowTreeLines: Boolean read FShowTreeLines write SetShowTreeLines default False;
-    /// <summary>상태 표시줄을 <b>켰을 때</b>의 높이(96DPI 논리 px 기준으로 잡아 DPI 로 올린다).</summary>
-    /// <remarks>주의: 이 값이 0 이 아니어도 <see cref="ShowStatusBar"/> 가 False 면 자리를 주지 않는다.</remarks>
+    /// <summary>Height of the status line when on (set in 96 DPI logical px and scaled up by DPI).</summary>
+    /// <remarks>Warning: even if this value is not 0, no space is given if <see cref="ShowStatusBar"/> is
+    ///   False.</remarks>
     property StatusHeight: Integer read FStatusHeight write SetStatusHeight stored IsStatusHeightStored;
-    /// <summary>상태 표시줄에 그릴 글자. <see cref="ShowStatusBar"/> 가 켜져 있을 때만 보인다.</summary>
+    /// <summary>Text drawn in the status line. Visible only when <see cref="ShowStatusBar"/> is on.</summary>
     property StatusText: string read FStatusText write SetStatusText;
 
-    /// <summary>사용자가 체크박스를 눌러 상태가 바뀌었을 때 발생(대상 노드가 인자).
-    ///   코드로 <c>Checked</c> 를 바꾼 경우에는 발생하지 않는다.</summary>
+    /// <summary>Occurs when the user clicks a check box and the state changes (the target node is the argument).
+    ///   Not raised when <c>Checked</c> is changed in code.</summary>
     property OnCheckClick: TTreeNodeEvent read FOnCheckClick write FOnCheckClick;
     property OnNodeContextMenu: TTreeNodeContextMenuEvent read FOnNodeContextMenu write FOnNodeContextMenu;
     property OnNodeDblClick: TTreeNodeEvent read FOnNodeDblClick write FOnNodeDblClick;
     { a node dragged out of the tree (past the system's drag distance with the left button down, when the tree does
       not reorder its nodes): the handler runs the drag - OLE's, to other programs - and the tree lets the press go }
     property OnNodeDragOut: TTreeNodeEvent read FOnNodeDragOut write FOnNodeDragOut;
-    /// <summary>[platform] 노드가 펼쳐질 때(마우스·키보드·코드의 펼침 명령) — 자식을 그때 채우는 지연 로딩용.
-    ///   여기서 바꾼 자식은 곧바로 표시 목록에 들어간다(호출 뒤 BuildFlatList).</summary>
+    /// <summary>[platform] When a node is expanded (mouse, keyboard or an expand command in code) — for lazy loading
+    ///   that fills children at that time. Children changed here go straight into the display list (BuildFlatList
+    ///   after the call).</summary>
     property OnNodeExpand: TTreeNodeEvent read FOnNodeExpand write FOnNodeExpand;
-    /// <summary>노드에서 Delete 키를 눌렀을 때 발생(선택 노드가 인자).</summary>
+    /// <summary>Occurs when the Delete key is pressed on a node (the selected node is the argument).</summary>
     property OnNodeDelete: TTreeNodeEvent read FOnNodeDelete write FOnNodeDelete;
-    /// <summary>노드 이름이 인플레이스 편집으로 <b>실제로 바뀐 뒤</b> 발생(취소·무변경이면 발생하지 않음).</summary>
+    /// <summary>Occurs after a node name is actually changed by in-place editing (not raised on cancel or no
+/// change).</summary>
     property OnNodeEdited: TTreeNodeEvent read FOnNodeEdited write FOnNodeEdited;
-    /// <summary>사용자 조작(마우스/키보드)으로 선택 노드가 바뀌었을 때 발생(새 선택 노드가 인자, nil 가능).</summary>
+    /// <summary>Occurs when the selected node changes by user action (mouse/keyboard) (the newly selected node is the
+/// argument, may be nil).</summary>
     property OnNodeSelected: TTreeNodeEvent read FOnNodeSelected write FOnNodeSelected;
     property OnSearch: TTreeSearchEvent read FOnSearch write FOnSearch;
-    /// <summary>다중 선택 집합이 사용자 조작으로 바뀌었을 때 발생.
-    ///   <see cref="MultiSelect"/> 가 False 면 발생하지 않는다(그때는 <see cref="OnNodeSelected"/>).</summary>
+    /// <summary>Occurs when the multiple selection set changes by user action.
+    ///   Not raised if <see cref="MultiSelect"/> is False (then <see cref="OnNodeSelected"/>).</summary>
     property OnSelectionChange: TNotifyEvent read FOnSelectionChange write FOnSelectionChange;
 
-    // IAccessibleControl — UIA 계층 트리(FragmentRoot + 노드 프래그먼트) 노출. base 로 리프트하여
-    // TShellTreeView 등 파생 컨트롤도 별도 구현 없이 트리(urTree)로 노출된다(파생은 필요 시 override).
-    // 가시(펼쳐진 조상) 노드를 플랫 스냅샷으로 내보내되 Level/ParentId 로 계층을 표현한다.
+    // IAccessibleControl — exposes the UIA hierarchical tree (FragmentRoot + node fragments). Lifted into the base so
+    // that derived controls such as TShellTreeView are exposed as a tree (urTree) without their own implementation
+    // (derived classes override if needed). The visible (expanded-ancestor) nodes are sent out as a flat snapshot,
+    // expressing the hierarchy with Level/ParentId.
     function  UIARole: TUIARole; virtual;
     function  UIAName: string; virtual;
     function  UIAValue: string; virtual;
@@ -953,46 +992,49 @@ type
     property OnDrawNodeText: TTreeNodeDrawTextEvent read FOnDrawNodeText write FOnDrawNodeText;
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
-    /// <summary>고치던 노드의 글을 확정한다(명령이 돌기 전). <see cref="Vcl.Base.Controls.TControl.FinishEdit"/> 참조.</summary>
+    /// <summary>Commits the text of the node being edited (before a command runs). See
+/// <see cref="Vcl.Base.Controls.TControl.FinishEdit"/>.</summary>
     function  FinishEdit: Boolean; override;
 
-    /// <summary>그 <b>표시 순번</b>의 노드가 화면에 보이도록 스크롤한다. 이미 보이면 아무 일도 하지 않는다.</summary>
-    /// <param name="AIndex">평탄화된 표시 목록에서의 번호(<see cref="SelectedIndex"/> 와 같은 셈).</param>
-    /// <remarks>주의: <b>public 이다</b> — 선택을 <b>코드로</b> 옮기는 소비자는 그
-    ///   항목까지 스크롤할 길이 있어야 한다. <see cref="SelectedIndex"/> 는 세터가 없어
-    ///   (필드 직접) 스스로 스크롤하지 않으므로, 이것이 없으면 강조만 옮기고 <b>화면 밖에
-    ///   그대로 두는</b> 반쪽 동작밖에 못 만든다.</remarks>
+    /// <summary>Scrolls so that the node at that display position is visible. Does nothing if already visible.</summary>
+    /// <param name="AIndex">Number in the flattened display list (counted like
+    ///   <see cref="SelectedIndex"/>).</param>
+    /// <remarks>Warning: it is public — a consumer that moves the selection in code needs a way to scroll to that
+    ///   item. <see cref="SelectedIndex"/> has no setter (direct field) and does not scroll by itself, so without
+    ///   this you can only make the half behavior of moving the highlight and leaving it off screen.</remarks>
     procedure EnsureVisible(AIndex: Integer);
 
-    /// <summary>루트 노드를 추가한다(트리 최상위). 표시 갱신은 <see cref="BuildFlatList"/>/<see cref="ExpandAll"/> 로 이뤄진다.</summary>
-    /// <param name="AText">노드 텍스트.</param>
-    /// <param name="ASubText">보조 텍스트(선택).</param>
-    /// <returns>추가된 노드.</returns>
+    /// <summary>Adds a root node (top level of the tree). The display is updated by
+/// <see cref="BuildFlatList"/>/<see cref="ExpandAll"/>.</summary>
+    /// <param name="AText">Node text.</param>
+    /// <param name="ASubText">Secondary text (optional).</param>
+    /// <returns>The added node.</returns>
     function  AddNode(const AText: string; const ASubText: string = ''): TTreeNode;
-    /// <summary>트리 전체의 체크를 켜거나 끕니다.</summary>
-    /// <param name="AValue">True=모두 체크, False=모두 해제.</param>
-    /// <remarks><see cref="OnCheckClick"/> 는 발생하지 않습니다(사용자 조작이 아니므로).</remarks>
+    /// <summary>Turns the checks of the whole tree on or off.</summary>
+    /// <param name="AValue">True=check all, False=uncheck all.</param>
+    /// <remarks><see cref="OnCheckClick"/> is not raised (it is not a user action).</remarks>
     procedure CheckAll(AValue: Boolean);
     /// <summary>
-    ///   체크된 노드를 표시 순서대로 돌려줍니다.
+    ///   Returns the checked nodes in display order.
     /// </summary>
-    /// <returns>체크된 노드 배열. 하나도 없으면 빈 배열.</returns>
+    /// <returns>Array of checked nodes. An empty array if none.</returns>
     /// <remarks>
-    ///   주의: 부분 체크(<c>cgsIndeterminate</c>)인 부모는 <b>들어가지 않습니다</b>. 자식이 전부
-    ///   체크된 부모는 자기 자신도 체크로 치므로 부모와 자식이 함께 들어갑니다 — 잎만 필요하면
-    ///   <c>HasChildren</c> 으로 거르십시오.
-    ///   <para>펼쳐지지 않아 화면에 없는 노드도 포함합니다(체크는 표시 여부와 무관).</para>
+    ///   Warning: partially checked (<c>cgsIndeterminate</c>) parents are not included. A parent whose children are
+    ///   all checked counts itself as checked, so parent and children are both included — if you need only leaves,
+    ///   filter with <c>HasChildren</c>.
+    ///   <para>Nodes that are not expanded and off screen are included too (checking is independent of
+    ///   display).</para>
     /// </remarks>
     function  CheckedNodes: TArray<TTreeNode>;
-    /// <summary>모든 노드를 제거하고 선택·호버·필터 상태를 초기화한다.</summary>
+    /// <summary>Removes all nodes and resets the selection, hover and filter state.</summary>
     procedure Clear;
-    /// <summary>다중 선택을 모두 해제합니다(포커스 행은 그대로 둡니다).</summary>
+    /// <summary>Clears the whole multiple selection (the focus row stays).</summary>
     procedure ClearSelection;
     /// <summary>
-    ///   노드 이름을 그 자리에서 고치기 시작합니다(F2 가 부르는 것과 같은 경로).
+    ///   Starts editing a node name in place (the same path F2 calls).
     /// </summary>
-    /// <param name="ANode">고칠 노드. nil 이거나 지금 화면 목록에 없으면 아무 동작도 하지 않습니다.</param>
-    /// <remarks><see cref="AllowNodeEdit"/> 가 False 면 아무 동작도 하지 않습니다.</remarks>
+    /// <param name="ANode">Node to edit. Does nothing if nil or not in the screen list now.</param>
+    /// <remarks>Does nothing if <see cref="AllowNodeEdit"/> is False.</remarks>
     procedure BeginNodeEdit(ANode: TTreeNode);
     { TVM_EDITLABEL, when no message method of a derived class took it. There is no HTREEITEM here: LParam is the node
       itself, LPARAM(Node), and one that is not shown in the tree is refused. Result: the editor's Handle, 0 when the
@@ -1000,195 +1042,199 @@ type
     function StandsFor: TCommonControlKind; override;
     procedure DefaultHandler(var AMessage); override;
     /// <summary>
-    ///   진행 중인 이름 편집을 끝냅니다. 편집 중이 아니면 아무 동작도 하지 않습니다.
+    ///   Ends the name editing in progress. Does nothing if not editing.
     /// </summary>
-    /// <param name="AAccept">True 면 편집한 이름을 노드에 반영합니다.</param>
+    /// <param name="AAccept">True applies the edited name to the node.</param>
     procedure EndNodeEdit(AAccept: Boolean);
-    /// <summary>지금 노드 이름을 <b>그 자리에서 고치는 중</b>인가.</summary>
+    /// <summary>Whether a node name is being edited in place now.</summary>
     /// <remarks>
-    ///   주의: 키 처리에서 필요하다 — 편집 중에는 Delete·Insert·F2 가 <b>트리 명령이 아니라
-    ///   글자 입력</b>이어야 한다. 이것을 묻지 않으면 이름을 고치다 Delete 를 눌렀을 때
-    ///   글자가 아니라 <b>노드가 지워진다</b>.
+    ///   Warning: needed in key handling — while editing, Delete, Insert and F2 must be text input, not tree
+    ///   commands. Without asking this, pressing Delete while editing a name deletes the node instead of a
+    ///   character.
     /// </remarks>
     function  IsEditing: Boolean;
     /// <summary>
-    ///   지금 <b>끌어서 노드 순서를 바꿀 수 있는</b> 상태인가.
+    ///   Whether nodes can be reordered by dragging now.
     /// </summary>
     /// <remarks>
-    ///   주의: <c>AllowDragReorder</c> 가 꺼져 있어도 <b>끌기 시각 효과는 그대로 돌았다</b> —
-    ///   삽입선까지 그려 놓고 놓으면 <c>DoNodeDrop</c> 이 즉시 나가 <b>아무 일도 일어나지
-    ///   않았다</b>. 기본값이 <c>False</c> 이므로 <b>기본 상태에서 이 현상이 났다</b>.
-    ///   <para>주의: <b>필터가 걸려 있어도 받지 않는다</b> — 화면이 부분집합이라 "여기 놓는다"가
-    ///   전체 트리에서 어디를 뜻하는지 정할 수 없다(목록·표에서 정렬·그룹을 막은 것과
-    ///   같은 이유다).</para>
+    ///   Warning: with <c>AllowDragReorder</c> off, showing the drag visuals — even the insertion line — while a
+    ///   release makes <c>DoNodeDrop</c> leave at once means nothing happens. The default is <c>False</c>, so that
+    ///   would be the default state.
+    ///   <para>Warning: not accepted while a filter is applied either — the screen is a subset, so "drop here"
+    ///   cannot be pinned to a place in the whole tree (the same reason sorting and grouping are blocked in lists
+    ///   and tables).</para>
     /// </remarks>
-    /// <returns>끌기를 받을 수 있으면 True.</returns>
+    /// <returns>True if a drag can be accepted.</returns>
     function  CanDragReorder: Boolean;
     /// <summary>
-    ///   클라이언트 좌표에 놓인 노드를 돌려줍니다. 머리글·상태표시줄·빈 자리면 <c>nil</c>.
+    ///   Returns the node at the client coordinates. <c>nil</c> on the header, status line or empty space.
     /// </summary>
-    /// <param name="AX">클라이언트 X. 지금은 세로 위치만 보지만, 가로로 나뉜 파생을 위해 받습니다.</param>
-    /// <param name="AY">클라이언트 Y.</param>
-    /// <returns>그 자리의 노드. 없으면 <c>nil</c>.</returns>
+    /// <param name="AX">Client X. Only the vertical position is looked at now, but it is taken for derived classes
+    ///   split horizontally.</param>
+    /// <param name="AY">Client Y.</param>
+    /// <returns>Node at that position. <c>nil</c> if none.</returns>
     /// <remarks>
-    ///   주의: <b>화면에 보이는 목록</b>(필터·접힘 반영)에서 찾습니다 — 접혀 있는 노드는 잡히지 않습니다.
+    ///   Warning: it searches the list visible on screen (filter and collapsing applied) — collapsed nodes are not
+    ///   found.
     /// </remarks>
     function  NodeAtPos(AX, AY: Integer): TTreeNode;
-    /// <summary>노드의 줄이 놓인 자리, 컨트롤 기준. 접힌 가지 안이라 줄이 없으면 빈 사각형(TVM_GETITEMRECT).</summary>
+    /// <summary>Where the node's row is, relative to the control. An empty rectangle if it is inside a collapsed branch
+/// and has no row (TVM_GETITEMRECT).</summary>
     function  NodeRect(ANode: TTreeNode): TRect;
     /// <summary>
-    ///   글자로 노드를 찾는다. 접힌 가지 안까지 위에서부터 보고 대소문자를 가리지 않는다. 없으면 nil.
+    ///   Finds a node by text. Looks from the top, including inside collapsed branches, ignoring case. nil if none.
     /// </summary>
-    /// <param name="AAfter">이 노드 다음부터 찾는다. nil 이면 처음부터.</param>
-    /// <param name="AExact">False 면 그 글자로 시작하면 된다.</param>
+    /// <param name="AAfter">Searches after this node. nil means from the start.</param>
+    /// <param name="AExact">If False, starting with the text is enough.</param>
     function  FindNode(const AText: string; AAfter: TTreeNode = nil; AExact: Boolean = True): TTreeNode;
-    /// <summary>형제끼리 차례를 다시 세운다, 모든 가지에서. <c>ACompare</c> 가 없으면 글자 순서(TVM_SORTCHILDREN).</summary>
+    /// <summary>Reorders siblings, in all branches. Without <c>ACompare</c>, text order (TVM_SORTCHILDREN).</summary>
     procedure SortNodes(const ACompare: TTreeNodeCompare = nil);
-    /// <summary>화면에 줄이 있는 노드 수 — 접힌 가지 안은 세지 않는다.</summary>
+    /// <summary>Number of nodes that have a row on screen — insides of collapsed branches are not counted.</summary>
     function  RowCount: Integer;
-    /// <summary>맨 위에 보이는 노드. 넣으면 그 노드가 맨 위로 오게 굴린다(TVGN_FIRSTVISIBLE).</summary>
+    /// <summary>Node visible at the top. Setting it scrolls so that the node comes to the top
+/// (TVGN_FIRSTVISIBLE).</summary>
     property TopNode: TTreeNode read GetTopNode write SetTopNode;
-    /// <summary>모든 노드를 접습니다.</summary>
+    /// <summary>Collapses all nodes.</summary>
     procedure CollapseAll;
     /// <summary>
-    ///   모든 노드를 펼칩니다.
+    ///   Expands all nodes.
     /// </summary>
-    /// <remarks>주의: 노드가 많으면 평탄화 목록이 그만큼 커집니다 — 수천 개 규모에서는 느립니다.</remarks>
+    /// <remarks>Warning: with many nodes the flattened list grows accordingly — slow at thousands.</remarks>
     procedure ExpandAll;
-    /// <summary>보기 명령을 할 수 있는가(IViewTarget).</summary>
+    /// <summary>Whether the view command can be done (IViewTarget).</summary>
     function  CanView(ACommand: TViewCommand): Boolean;
-    /// <summary>보기 명령을 수행한다(IViewTarget).</summary>
+    /// <summary>Performs the view command (IViewTarget).</summary>
     procedure ExecuteView(ACommand: TViewCommand);
-    /// <summary>모든 노드를 펼칩니다. <see cref="ExpandAll"/> 의 다른 이름입니다.</summary>
+    /// <summary>Expands all nodes. Another name for <see cref="ExpandAll"/>.</summary>
     /// <remarks>
-    ///   주의: VCL <c>TTreeView</c>·형제 <c>TTreeList</c> 가 <c>FullExpand</c> 라는 이름을
-    ///   쓴다. 같은 일을 형제마다 다른 이름으로 부르면 하나를 배워도 다른 것에 못 쓴다.
+    ///   Warning: the VCL <c>TTreeView</c> and the sibling <c>TTreeList</c> use the name <c>FullExpand</c>. If
+    ///   siblings call the same thing by different names, learning one does not help with the other.
     /// </remarks>
     procedure FullExpand;
-    /// <summary>모든 노드를 접습니다. <see cref="CollapseAll"/> 의 다른 이름입니다.</summary>
+    /// <summary>Collapses all nodes. Another name for <see cref="CollapseAll"/>.</summary>
     procedure FullCollapse;
     /// <summary>
-    ///   현재 표시 중인 노드를 모두 선택합니다. <see cref="MultiSelect"/> 가 False 면 아무 일도
-    ///   하지 않습니다.
+    ///   Selects all nodes now shown. Does nothing if <see cref="MultiSelect"/> is False.
     /// </summary>
-    /// <remarks>주의: <b>표시 중인</b> 노드만입니다 — 접혀 있어 화면 목록에 없는 자손은 선택되지
-    ///   않습니다(사용자가 Ctrl+A 로 기대하는 범위와 같게 맞춘 것).</remarks>
+    /// <remarks>Warning: only the shown nodes — descendants that are collapsed and not in the screen list are not
+    ///   selected (matched to the range the user expects from Ctrl+A).</remarks>
     procedure SelectAll;
 
-    /// <summary>고른 노드를 클립보드에 넣습니다(계층을 들여쓰기로 표현).</summary>
+    /// <summary>Puts the selected nodes on the clipboard (the hierarchy expressed by indentation).</summary>
     /// <remarks>
-    ///   주의: <b>계층이 글자에 남는다</b> — 깊이만큼 탭을 앞에 붙인다. 목록으로 붙여 넣으면
-    ///   들여쓰기가 곧 구조라 옮겨 적을 때 관계가 보존된다.
-    ///   <para>고른 것이 없으면 아무 일도 하지 않는다 — 전체를 복사하면 실수로 큰 것을
-    ///   붙여 넣게 된다.</para>
+    ///   Warning: the hierarchy stays in the text — tabs are added in front according to depth. Pasted into a list,
+    ///   indentation is the structure, so the relations are preserved when transcribing.
+    ///   <para>Does nothing if nothing is selected — copying everything would let you paste something large by
+    ///   mistake.</para>
     /// </remarks>
     procedure CopyToClipboard;
 
-    // IEditTarget — 트리는 읽기 전용이라 복사·전체 선택만 참을 돌려준다.
-    /// <summary>항상 거짓 — 트리는 읽기 전용이다.</summary>
+    // IEditTarget — the tree is read-only, so only copy and select all return true.
+    /// <summary>Always false — the tree is read-only.</summary>
     function  CanCut: Boolean;
-    /// <summary>표시 중인 노드 가운데 선택된 것이 하나라도 있으면 참.</summary>
+    /// <summary>True if any of the shown nodes is selected.</summary>
     function  CanCopy: Boolean;
-    /// <summary>항상 거짓 — 트리는 읽기 전용이다.</summary>
+    /// <summary>Always false — the tree is read-only.</summary>
     function  CanPaste: Boolean;
-    /// <summary>항상 거짓 — 트리는 읽기 전용이다.</summary>
+    /// <summary>Always false — the tree is read-only.</summary>
     function  CanDelete: Boolean;
-    /// <summary><c>MultiSelect</c> 이고 표시 중인 노드가 있을 때 참.</summary>
+    /// <summary>True when <c>MultiSelect</c> and there are shown nodes.</summary>
     function  CanSelectAll: Boolean;
-    /// <summary>아무 일도 하지 않는다(읽기 전용).</summary>
+    /// <summary>Does nothing (read-only).</summary>
     procedure EditCut;
-    /// <summary><see cref="CopyToClipboard"/> 를 부른다.</summary>
+    /// <summary>Calls <see cref="CopyToClipboard"/>.</summary>
     procedure EditCopy;
-    /// <summary>아무 일도 하지 않는다(읽기 전용).</summary>
+    /// <summary>Does nothing (read-only).</summary>
     procedure EditPaste;
-    /// <summary>아무 일도 하지 않는다(읽기 전용).</summary>
+    /// <summary>Does nothing (read-only).</summary>
     procedure EditDelete;
-    /// <summary><c>SelectAll</c> 을 부른다.</summary>
+    /// <summary>Calls <c>SelectAll</c>.</summary>
     procedure EditSelectAll;
     /// <summary>
-    ///   선택된 노드를 표시 순서대로 돌려줍니다.
+    ///   Returns the selected nodes in display order.
     /// </summary>
-    /// <returns><see cref="MultiSelect"/> 가 True 면 선택 집합 전체, False 면 선택 노드 하나
-    ///   (없으면 빈 배열).</returns>
-    /// <remarks>주의: <b>표시 중인</b> 노드만 돌려준다 — 고른 뒤 부모를 접으면 그 노드는 결과에서
-    ///   빠졌다가 다시 펼치면 선택된 채로 돌아온다(선택 자체는 노드에 남아 있다).</remarks>
+    /// <returns>The whole selection set if <see cref="MultiSelect"/> is True, only the selected node if False
+    ///   (an empty array if none).</returns>
+    /// <remarks>Warning: only shown nodes are returned — if you collapse the parent after selecting, the node drops
+    ///   out of the result and comes back still selected when expanded again (the selection itself stays on the
+    ///   node).</remarks>
     function  SelectedNodes: TArray<TTreeNode>;
-    /// <summary>지정 노드를 프로그램적으로 선택하고 화면에 보이도록 스크롤한다.
-    ///   <see cref="OnNodeSelected"/> 이벤트는 발생하지 않는다(외부 상태 동기화용 — 재귀 방지).</summary>
-    /// <param name="ANode">선택할 노드. nil 이거나 현재 표시 목록에 없으면 아무 동작도 하지 않는다.</param>
+    /// <summary>Selects the given node programmatically and scrolls it into view.
+    ///   The <see cref="OnNodeSelected"/> event is not raised (for syncing external state — prevents
+    ///   recursion).</summary>
+    /// <param name="ANode">Node to select. Does nothing if nil or not in the current display list.</param>
     procedure SelectNode(ANode: TTreeNode);
 
     /// <summary>
-    ///   트리 구조를 JSON 문자열로 직렬화한다.
-    ///   각 노드는 <c>text</c>·<c>subText</c>·<c>iconName</c>·<c>imageIndex</c>·
-    ///   <c>expanded</c>·<c>tag</c>·<c>children</c> 을 가진다.
+    ///   Serializes the tree structure to a JSON string.
+    ///   Each node has <c>text</c>, <c>subText</c>, <c>iconName</c>, <c>imageIndex</c>,
+    ///   <c>expanded</c>, <c>tag</c> and <c>children</c>.
     /// </summary>
-    /// <returns>루트 노드 배열을 담은 JSON 문자열.</returns>
+    /// <returns>JSON string containing the array of root nodes.</returns>
     /// <remarks>
-    ///   주의: <c>Data</c>(TObject)는 직렬화하지 않는다 — 임의 객체라 표현할 방법이 없다.
-    ///   식별자가 필요하면 <c>Tag</c> 를 쓴다(정수라 왕복이 보장된다).
+    ///   Warning: <c>Data</c> (TObject) is not serialized — it is an arbitrary object with no way to express it.
+    ///   If you need an identifier use <c>Tag</c> (an integer, so the round trip is guaranteed).
     /// </remarks>
     function  SaveToJson: string;
 
     /// <summary>
-    ///   JSON 문자열에서 트리를 복원한다. <b>기존 노드는 모두 제거된다.</b>
+    ///   Restores the tree from a JSON string. All existing nodes are removed.
     /// </summary>
-    /// <param name="AJson">SaveToJson 이 만든 형식의 JSON.</param>
-    /// <exception cref="ETreeViewError">JSON 이 배열이 아니거나 파싱에 실패한 경우.</exception>
+    /// <param name="AJson">JSON in the format SaveToJson makes.</param>
+    /// <exception cref="ETreeViewError">If the JSON is not an array or parsing fails.</exception>
     procedure LoadFromJson(const AJson: string);
 
-    /// <summary>트리 구조를 JSON 파일로 저장한다(UTF-8).</summary>
-    /// <param name="AFileName">저장할 파일 경로.</param>
+    /// <summary>Saves the tree structure to a JSON file (UTF-8).</summary>
+    /// <param name="AFileName">File path to save to.</param>
     procedure SaveToFile(const AFileName: string);
 
-    /// <summary>JSON 파일에서 트리를 복원한다(UTF-8).</summary>
-    /// <param name="AFileName">읽을 파일 경로.</param>
-    /// <exception cref="ETreeViewError">파일이 없거나 JSON 이 올바르지 않은 경우.</exception>
+    /// <summary>Restores the tree from a JSON file (UTF-8).</summary>
+    /// <param name="AFileName">File path to read.</param>
+    /// <exception cref="ETreeViewError">If the file is missing or the JSON is invalid.</exception>
     procedure LoadFromFile(const AFileName: string);
 
     /// <summary>
-    ///   노드를 다른 위치로 옮긴다. 드래그앤드롭이 내부적으로 쓰는 것과 같은 경로다.
+    ///   Moves a node to another position. The same path drag and drop uses internally.
     /// </summary>
-    /// <param name="ANode">옮길 노드.</param>
-    /// <param name="ANewParent">새 부모. nil 이면 루트로 옮긴다.</param>
-    /// <param name="AIndex">새 부모 안에서의 위치. -1 이면 맨 뒤.</param>
-    /// <returns>옮겼으면 True. 자기 자신·후손으로 옮기려 하면 False.</returns>
+    /// <param name="ANode">Node to move.</param>
+    /// <param name="ANewParent">New parent. nil moves it to the root.</param>
+    /// <param name="AIndex">Position within the new parent. -1 means the end.</param>
+    /// <returns>True if moved. False when trying to move onto itself or a descendant.</returns>
     /// <remarks>
-    ///   주의: <b>자기 후손으로는 옮길 수 없다.</b> 허용하면 트리에서 떨어져 나온 고리가 생겨
-    ///   순회가 무한 루프에 빠지고, 소유 리스트가 노드를 두 번 해제한다.
+    ///   Warning: it cannot be moved under its own descendant. Allowing that would create a loop detached from the
+    ///   tree, traversal would loop forever, and the owning list would free nodes twice.
     /// </remarks>
     function  MoveNode(ANode, ANewParent: TTreeNode; AIndex: Integer = -1): Boolean;
 
-    /// <summary>노드 ImageIndex 로 아이콘을 그릴 SVG 이미지 리스트.</summary>
+    /// <summary>SVG image list whose icons are drawn by node ImageIndex.</summary>
     property Images: TImageList read GetImages write SetImages;
   end;
 
-  /// <summary>
-  ///   범용 트리뷰. 단순 텍스트/아이콘 노드 표시.
-  /// </summary>
+  /// <summary>A tree: its nodes are <c>RootNodes</c> in a form file; <c>OnNodeSelected</c> tells which was picked.</summary>
   [ComponentPlatforms(pfidWindows)]
   TTreeView = class(TCustomTreeView)
   public
     /// <summary>
-    ///   펼침 상태를 반영해 화면에 그릴 노드 목록을 다시 만듭니다.
+    ///   Rebuilds the list of nodes to draw on screen according to the expansion state.
     /// </summary>
-    /// <remarks>노드를 코드로 바꾼 뒤 화면이 갱신되지 않으면 이것을 부르십시오.</remarks>
+    /// <remarks>Call this if the screen does not update after changing nodes in code.</remarks>
     procedure BuildFlatList; override;
 
-    /// <summary>현재 선택된 노드(없으면 nil). 읽기 전용 객체 참조라 스트리밍하지 않습니다.</summary>
+    /// <summary>Currently selected node (nil if none). A read-only object reference, so not streamed.</summary>
     property SelectedNode: TTreeNode read GetSelectedNode;
   published
-    /// <summary>루트 노드. 폼 디자이너에서 트리를 단계별로 편집할 수 있습니다.</summary>
+    /// <summary>Root nodes. The tree can be edited level by level in the form designer.</summary>
     property RootNodes;
-    /// <summary>노드 ImageIndex 로 아이콘을 그릴 SVG 이미지 리스트. 비우면 노드의 IconName 을 쓴다.</summary>
+    /// <summary>SVG image list from which icons are drawn by node ImageIndex. If empty, the node's IconName is
+/// used.</summary>
     property Images;
-    /// <summary>키보드로 노드를 옮기므로 기본으로 탭 정지점이다.</summary>
+    /// <summary>A tab stop by default, since nodes are moved with the keyboard.</summary>
     property TabStop default True;
-    { 주의: 조상(TCustomTreeView)에서 protected 로 선언된 프로퍼티를 여기서 published 로
-      끌어올린다. protected 는 RTTI 가 없어 <b>디자이너에서 만질 수 없고</b>, .dfm 에 적으면
-      "Property does not exist" 로 폼 로드가 통째로 실패한다.
-      (Align/Color/Height 등 조상이 이미 published 한 것은 재선언 없이도 스트리밍된다 —
-       DFM 리더가 클래스 계층을 거슬러 조상의 published RTTI 를 찾기 때문이다.) }
+    { Warning: properties declared protected in the ancestor (TCustomTreeView) are raised to published here.
+      protected has no RTTI, so they cannot be touched in the designer, and writing them in the .dfm makes the whole
+      form load fail with "Property does not exist".
+      (What the ancestor already publishes, such as Align/Color/Height, streams without redeclaring —
+       the DFM reader walks up the class hierarchy to find the ancestor's published RTTI.) }
     property Align;
     property AllowDragReorder;
     property AllowNodeEdit;

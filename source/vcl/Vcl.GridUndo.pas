@@ -1,11 +1,11 @@
 ﻿/// <summary>
-///   그리드 실행취소 스택. 셀 값 변경을 <b>묶음</b> 단위로 쌓는다.
+///   Grid undo stack. Stacks cell value changes in batches.
 /// </summary>
 /// <remarks>
-///   묶음이 핵심이다. 채우기 한 번이 200칸을 바꿔도 되돌리기는 한 번이어야 한다.
-///   변경 하나하나를 쌓으면 Ctrl+Z 를 200번 눌러야 한다.
+///   The batch is the key. Even if one fill changes 200 cells, undo must be one step.
+///   Stacking each change would need Ctrl+Z pressed 200 times.
 ///
-///   VCL 에 의존하지 않는 순수 로직이라 <c>Vcl.Grid</c> 에서 떼어 두었다.
+///   It is pure logic with no VCL dependency, so it was taken out of <c>Vcl.Grid</c>.
 /// </remarks>
 unit Vcl.GridUndo;
 
@@ -18,66 +18,66 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>셀 하나의 값 변경. 되돌리기와 다시하기 양쪽에 쓰려고 앞뒤 값을 모두 담는다.</summary>
+  /// <summary>Value change of one cell. Holds both before and after values, for undo and redo.</summary>
   TGridCellEdit = record
     Col: Integer;
     Row: Integer;
     OldValue: string;
     NewValue: string;
-    /// <summary>바이너리 칸의 변경이다 — 글자와 함께 <c>OldBlob</c>/<c>NewBlob</c> 도 되돌린다.</summary>
+    /// <summary>A change to a binary cell: undoes <c>OldBlob</c>/<c>NewBlob</c> along with the text.</summary>
     HasBlob: Boolean;
     OldBlob: TBytes;
     NewBlob: TBytes;
   end;
 
-  /// <summary>한 번의 조작으로 묶이는 셀 변경들.</summary>
+  /// <summary>Cell changes grouped by one operation.</summary>
   TGridUndoBatch = TArray<TGridCellEdit>;
 
-  /// <summary>되돌릴 조작의 종류.</summary>
+  /// <summary>Kind of operation to undo.</summary>
   /// <remarks>
-  ///   주의: <b>셀 값 변경만</b> 쌓으면 실수로 지운 행이 Ctrl+Z 로 돌아오지 않고, 더 나쁘게는
-  ///   <b>그 이전의 엉뚱한 셀 편집</b>이 되돌아간다 — 되돌리기가 있는 그리드에서 그 동작은
-  ///   사용자 기대를 정면으로 깬다. 그래서 행 조작도 쌓는다.
+  ///   Warning: stacking only cell value changes would mean a row deleted by mistake does not come back with
+  ///   Ctrl+Z, and worse, an unrelated earlier cell edit gets undone — in a grid with undo that squarely breaks
+  ///   user expectation. So row operations are stacked too.
   /// </remarks>
   TGridUndoKind = (
     gukCells,
     gukRowsDeleted,
     gukRowsInserted,
     gukRowMoved,
-    { 주의: 새 항목은 끝에 붙인다 — 서수에 기대는 코드가 있으면 가운데 끼울 때 조용히 어긋난다. }
+    { Warning: add new items at the end: if code relies on the ordinals, inserting in the middle silently misaligns it. }
     gukCompound
   );
 
-  /// <summary>행 하나를 통째로 담은 스냅샷. 지운 행을 되살리는 데 쓴다.</summary>
+  /// <summary>Snapshot holding one whole row. Used to revive a deleted row.</summary>
   TGridRowSnapshot = record
-    /// <summary>데이터 행 위치(뷰 좌표가 아니다).</summary>
+    /// <summary>Data row position (not view coordinates).</summary>
     Index: Integer;
-    /// <summary>셀 값 전부.</summary>
+    /// <summary>All cell values.</summary>
     Cells: TArray<string>;
-    /// <summary>셀에 딸린 바이너리(없으면 길이 0). 칸은 열 순서대로다.</summary>
+    /// <summary>Binary data attached to cells (length 0 if none). Cells are in column order.</summary>
     Blobs: TArray<TBytes>;
-    /// <summary>행별 높이(0 이면 기본 높이).</summary>
+    /// <summary>Per-row height (0 means the default height).</summary>
     RowHeight: Integer;
-    /// <summary>화면 순서에서의 위치. 모르면 -1.</summary>
+    /// <summary>Position in screen order. -1 if unknown.</summary>
     /// <remarks>
-    ///   주의: 데이터 위치만으로는 되살린 행이 <b>화면 맨 아래</b>로 간다 — 표시 순서 목록은 데이터
-    ///   위치와 따로 움직이기 때문이다. 지운 자리에 그대로 돌려놓으려면 이 값이 필요하다.
+    ///   Warning: with the data position only, a revived row goes to the bottom of the screen — the display
+    ///   order list moves separately from data positions. This value is needed to put it back where it was deleted.
     /// </remarks>
     ViewIndex: Integer;
-    /// <summary>변경 추적기가 이 행을 「삽입된 행」으로 표시하고 있었는지.</summary>
+    /// <summary>Whether the change tracker had marked this row as an "inserted row".</summary>
     /// <remarks>
-    ///   주의: 되살릴 때 이 표시를 잃으면 행은 화면에 있는데 저장할 때 INSERT 가 빠진다.
+    ///   Warning: if this mark is lost on revival, the row is on screen but the INSERT is missing when saving.
     /// </remarks>
     TrackedInsert: Boolean;
   end;
 
   /// <summary>
-  ///   되돌릴 조작 하나. 종류에 따라 쓰는 칸이 다르다.
+  ///   One operation to undo. Which fields are used depends on the kind.
   /// </summary>
   /// <remarks>
-  ///   <c>gukCells</c> 는 <c>Cells</c>, 행 삭제·삽입은 <c>Rows</c>,
-  ///   행 이동은 <c>FromIndex</c>/<c>ToIndex</c>, 여러 조작을 한 걸음으로 묶은
-  ///   <c>gukCompound</c> 는 <c>Steps</c> 를 쓴다(일어난 순서대로 담긴다).
+  ///   <c>gukCells</c> uses <c>Cells</c>, row delete and insert use <c>Rows</c>,
+  ///   row move uses <c>FromIndex</c>/<c>ToIndex</c>, and <c>gukCompound</c>, which groups several operations into one
+  ///   step, uses <c>Steps</c> (held in the order they happened).
   /// </remarks>
   TGridUndoEntry = record
     Kind: TGridUndoKind;
@@ -89,11 +89,11 @@ type
   end;
 
   /// <summary>
-  ///   실행취소·다시하기 스택.
+  ///   Undo and redo stacks.
   /// </summary>
   /// <remarks>
-  ///   주의: 새 묶음을 쌓으면 다시하기 스택을 비운다. 되돌린 뒤 다른 편집을 하면 원래 있던
-  ///   다시하기 경로는 더 이상 유효하지 않다.
+  ///   Warning: stacking a new batch empties the redo stack. After undoing and making a different edit, the previous
+  ///   redo path is no longer valid.
   /// </remarks>
   TGridUndoStack = class
   private
@@ -109,43 +109,43 @@ type
     constructor Create;
     destructor Destroy; override;
 
-    /// <summary>실행취소·다시하기 기록을 모두 지운다.</summary>
+    /// <summary>Clears all undo and redo history.</summary>
     procedure Clear;
 
-    /// <summary>열이 옮겨졌을 때 기록 속의 열 번호와 행 스냅숏의 칸 순서를 따라 옮긴다.</summary>
-    /// <remarks>주의: 이것을 부르지 않으면 열을 옮긴 뒤의 Ctrl+Z 가 옛 자리의 다른 열에 값을 되돌려 쓴다.</remarks>
-    /// <param name="AFromIndex">옮긴 열의 원래 자리.</param>
-    /// <param name="AToIndex">옮긴 열의 새 자리.</param>
+    /// <summary>When a column has moved, shifts the column numbers in the history and the cell order of row snapshots to follow.</summary>
+    /// <remarks>Warning: without calling this, a Ctrl+Z after moving a column writes the value back into a different column at the old position.</remarks>
+    /// <param name="AFromIndex">Original position of the moved column.</param>
+    /// <param name="AToIndex">New position of the moved column.</param>
     procedure MoveColumn(AFromIndex, AToIndex: Integer);
 
-    /// <summary>셀 변경 묶음 하나를 쌓는다. 빈 묶음은 무시한다.</summary>
-    /// <param name="ABatch">쌓을 셀 변경들.</param>
+    /// <summary>Stacks one batch of cell changes. An empty batch is ignored.</summary>
+    /// <param name="ABatch">Cell changes to stack.</param>
     procedure Push(const ABatch: TGridUndoBatch); overload;
 
-    /// <summary>조작 하나를 쌓는다. 내용이 없는 것은 무시한다.</summary>
-    /// <param name="AEntry">쌓을 조작.</param>
+    /// <summary>Stacks one operation. One with no content is ignored.</summary>
+    /// <param name="AEntry">Operation to stack.</param>
     procedure Push(const AEntry: TGridUndoEntry); overload;
 
-    /// <summary>가장 최근 조작을 꺼내 다시하기 쪽으로 옮긴다.</summary>
-    /// <param name="AEntry">꺼낸 조작.</param>
-    /// <returns>꺼낼 것이 있었으면 True.</returns>
+    /// <summary>Takes out the most recent operation and moves it to the redo side.</summary>
+    /// <param name="AEntry">The operation taken out.</param>
+    /// <returns>True if there was something to take out.</returns>
     function PopUndo(out AEntry: TGridUndoEntry): Boolean;
 
-    /// <summary>가장 최근에 되돌린 조작을 꺼내 실행취소 쪽으로 되돌린다.</summary>
-    /// <param name="AEntry">꺼낸 조작.</param>
-    /// <returns>꺼낼 것이 있었으면 True.</returns>
+    /// <summary>Takes out the most recently undone operation and returns it to the undo side.</summary>
+    /// <param name="AEntry">The operation taken out.</param>
+    /// <returns>True if there was something to take out.</returns>
     function PopRedo(out AEntry: TGridUndoEntry): Boolean;
 
-    /// <summary>되돌릴 것이 남아 있는지.</summary>
+    /// <summary>Whether there is anything left to undo.</summary>
     property CanUndo: Boolean read GetCanUndo;
 
-    /// <summary>다시할 것이 남아 있는지.</summary>
+    /// <summary>Whether there is anything left to redo.</summary>
     property CanRedo: Boolean read GetCanRedo;
 
-    /// <summary>쌓여 있는 묶음 수.</summary>
+    /// <summary>Number of batches stacked.</summary>
     property UndoCount: Integer read GetUndoCount;
 
-    /// <summary>보관할 묶음 수의 상한. 넘으면 오래된 것부터 버린다. 0 이하면 무제한.</summary>
+    /// <summary>Upper limit of batches kept. When exceeded, the oldest are dropped first. 0 or less means unlimited.</summary>
     property Limit: Integer read FLimit write SetLimit;
   end;
 

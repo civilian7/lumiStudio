@@ -1,8 +1,8 @@
 ﻿/// <summary>
-///   xlsx 내보내기 라이터 — FBXlsx(Data.Excel.Xlsx.Api)를 래핑한다.
-///   ColumnType 힌트로 문자열 값을 타입 셀(Int/Float/Date/Bool)로 기록하며,
-///   파싱 실패 시 항상 문자열 셀로 폴백해 데이터 손실을 막는다.
-///   파일-네이티브(WriteFile 구현) — 스트림은 base 브리지(임시파일→복사)가 처리한다.
+///   xlsx export writer — wraps FBXlsx (Data.Excel.Xlsx.Api).
+///   With the ColumnType hint, string values are written as typed cells (Int/Float/Date/Bool), and on a parse
+///   failure it always falls back to a string cell to prevent data loss.
+///   File-native (implements WriteFile) — streams are handled by the base bridge (temporary file->copy).
 /// </summary>
 unit Data.Export.Xlsx;
 

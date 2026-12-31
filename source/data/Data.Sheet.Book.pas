@@ -635,7 +635,7 @@ type
     function Paste(AClip: TSheetClip; ATarget: TSheet; const AArea: TSheetArea; AKind: TPasteKind = pkAll): TSheetArea;
     { rows of texts with tabs between them, each as if typed }
     function PasteText(ASheet: TSheet; ARow, ACol: Integer; const AText: string): TSheetArea;
-    { goes on with ASource over ATarget, which holds it: 1 2 3, days, 월 화 수, formulas. AIsOther is with Ctrl: what
+    { goes on with ASource over ATarget, which holds it: 1 2 3, days, '월 화 수', formulas. AIsOther is with Ctrl: what
       goes on is repeated and a number alone goes on }
     procedure Fill(ASheet: TSheet; const ASource, ATarget: TSheetArea; AIsOther: Boolean = False);
     { hidden rows stay as and where they are }

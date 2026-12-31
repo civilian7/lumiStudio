@@ -9,6 +9,7 @@ const
   TEXTEDITOR_DEFAULT_RULER_OPTIONS = [roShowGuideLine, roShowSelection];
 
 type
+  /// <summary>Editor setting: the ruler above the text.</summary>
   TTextEditorRuler = class(TPersistent)
   strict private
     FCursor: TCursor;

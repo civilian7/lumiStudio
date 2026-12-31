@@ -2,38 +2,39 @@
 {                                                                              }
 {       Delphi network library                                                          }
 {                                                                              }
-{       IP 접근 제어(블랙리스트/화이트리스트) — 단일 IP 및 CIDR 대역             }
+{       IP access control (blacklist/whitelist) — single IPs and CIDR ranges             }
 {                                                                              }
 {******************************************************************************}
 unit Net.Acl;
 
 {
-  IP 기반 접근 제어 목록(ACL). 단일 IP("1.2.3.4")와 CIDR 대역("10.0.0.0/8") 모두 지원.
-  [[Net.IpUtils]] 의 TIpRange 로 매칭. 스레드 안전.
+  IP-based access control list (ACL). Supports both single IPs ("1.2.3.4") and CIDR ranges ("10.0.0.0/8").
+  Matched with TIpRange of [[Net.IpUtils]]. Thread-safe.
 
   Mode:
-    amBlacklistOnly — 블랙리스트에 있으면 거부, 그 외 허용.
-    amWhitelistOnly — 화이트리스트에 있으면 허용, 그 외 거부.
-    amMixed(기본)   — 블랙 우선 거부 → 화이트가 비어있지 않으면 화이트만 허용 → 그 외 허용.
-                      (블랙만 쓰면 블랙리스트처럼, 화이트만 쓰면 화이트리스트처럼 동작)
+    amBlacklistOnly — rejected if in the blacklist, otherwise allowed.
+    amWhitelistOnly — allowed if in the whitelist, otherwise rejected.
+    amMixed(default) — reject by blacklist first → if the whitelist is not empty, allow only the whitelist →
+                      otherwise allow.
+                      (using only the blacklist behaves like a blacklist, only the whitelist like a whitelist)
 
-  주의: 프록시 뒤에서 이 ACL 이 무엇을 막고 무엇을 못 막는지
+  Warning: what this ACL blocks and cannot block behind a proxy
 
-  THttpServer.OnAdmit(Net.Http.Server)처럼 <b>연결을 수락하는 시점</b>에
-  Acl.IsAllowed(APeer.HostText) 로 판정한다. HTTP 를 파싱하기 <b>전</b>이므로
-  X-Forwarded-For 를 <b>구조적으로 볼 수 없다</b> — 고칠 수 있는 종류의 한계가 아니다.
+  It is judged at the point of accepting the connection, as in THttpServer.OnAdmit(Net.Http.Server),
+  with Acl.IsAllowed(APeer.HostText). That is before HTTP is parsed, so
+  X-Forwarded-For structurally cannot be seen — this is not the kind of limitation that can be fixed.
 
-  그래서 리버스 프록시 뒤에 서면 목적이 이렇게 갈린다:
+  So behind a reverse proxy the purpose splits like this:
 
-    · 프록시를 건너뛴 직접 접속을 막는다   → 이 ACL 이 <b>바로 그 용도</b>다.
-                                            화이트리스트에 프록시 IP 만 넣는다.
-    · 특정 클라이언트의 IP 를 차단한다     → <b>여기서는 안 된다.</b> 모든 요청의
-                                            PeerAddr 가 프록시 주소라 전부 같다.
-                                            프록시에서 막거나 HTTP 미들웨어로 만든다
-                                            (클라이언트 식별은
-                                            THttpMiddleware.ClientAddr).
+    · Blocking direct access that skips the proxy   → this ACL is exactly for that.
+                                                      Put only the proxy IP in the whitelist.
+    · Blocking a particular client's IP             → not possible here. The PeerAddr of every
+                                                      request is the proxy address, so all are the same.
+                                                      Block at the proxy or make it an HTTP middleware
+                                                      (the client is identified by
+                                                      THttpMiddleware.ClientAddr).
 
-  주의: 적어 두지 않으면 "ACL 을 켰는데 왜 특정 IP 가 안 막히지"로 반드시 되돌아온다.
+  Warning: if this is not written down, "I turned on the ACL, why is a particular IP not blocked" is bound to come back.
 }
 
 interface
@@ -48,10 +49,10 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>IsAllowed 의 판정 방식(블랙만·화이트만·혼합).</summary>
+  /// <summary>How IsAllowed judges (blacklist only, whitelist only, mixed).</summary>
   TAclMode = (amBlacklistOnly, amWhitelistOnly, amMixed);
 
-  /// <summary>IP 접근 제어 목록(블랙/화이트, 스레드 안전).</summary>
+  /// <summary>IP access control list (black/white, thread-safe).</summary>
   TIpAcl = class
   private
     FLock: TCriticalSection;
@@ -69,47 +70,49 @@ type
     constructor Create;
     destructor Destroy; override;
 
-    /// <summary>블랙리스트에 단일 IP 또는 CIDR 추가. 유효하지 않으면 False.</summary>
+    /// <summary>Adds a single IP or CIDR to the blacklist. False if invalid.</summary>
     function AddBlack(const ACidr: string): Boolean;
-    /// <summary>화이트리스트에 단일 IP 또는 CIDR 추가.</summary>
+    /// <summary>Adds a single IP or CIDR to the whitelist.</summary>
     function AddWhite(const ACidr: string): Boolean;
-    /// <summary>블랙리스트에서 해당 IP·CIDR 항목 제거. 없거나 유효하지 않으면 False.</summary>
+    /// <summary>Removes the IP or CIDR item from the blacklist. False if absent or invalid.</summary>
     function RemoveBlack(const ACidr: string): Boolean;
-    /// <summary>화이트리스트에서 해당 IP·CIDR 항목 제거. 없거나 유효하지 않으면 False.</summary>
+    /// <summary>Removes the IP or CIDR item from the whitelist. False if absent or invalid.</summary>
     function RemoveWhite(const ACidr: string): Boolean;
-    /// <summary>블랙리스트 항목을 모두 지운다.</summary>
+    /// <summary>Deletes all blacklist items.</summary>
     procedure ClearBlack;
-    /// <summary>화이트리스트 항목을 모두 지운다.</summary>
+    /// <summary>Deletes all whitelist items.</summary>
     procedure ClearWhite;
-    /// <summary>블랙·화이트 항목을 모두 지운다. Mode·Enabled 는 바뀌지 않는다.</summary>
+    /// <summary>Deletes all black and white items. Mode and Enabled do not change.</summary>
     procedure Clear;
 
-    /// <summary>해당 IP 접속을 허용할지 판정(Enabled=False 면 항상 허용).</summary>
+    /// <summary>Judges whether to allow access from the IP (always allows if Enabled=False).</summary>
     function IsAllowed(const AIp: string): Boolean;
-    /// <summary>AIp 가 블랙리스트 범위에 속하는지 판정.</summary>
-    /// <remarks>주의: 잘못된 IP 문자열도 False 를 돌려준다. 접속 허용 여부는 IsAllowed 로 판정할 것.</remarks>
+    /// <summary>Judges whether AIp belongs to a blacklist range.</summary>
+    /// <remarks>Warning: an invalid IP string also returns False. Judge whether to allow access with
+    /// IsAllowed.</remarks>
     function IsBlacklisted(const AIp: string): Boolean;
-    /// <summary>AIp 가 화이트리스트 범위에 속하는지 판정.</summary>
-    /// <remarks>주의: 잘못된 IP 문자열도 False 를 돌려준다. 접속 허용 여부는 IsAllowed 로 판정할 것.</remarks>
+    /// <summary>Judges whether AIp belongs to a whitelist range.</summary>
+    /// <remarks>Warning: an invalid IP string also returns False. Judge whether to allow access with
+    /// IsAllowed.</remarks>
     function IsWhitelisted(const AIp: string): Boolean;
 
-    /// <summary>블랙리스트 항목을 CIDR 문자열 배열로 돌려준다(복사본).</summary>
+    /// <summary>Returns the blacklist items as an array of CIDR strings (a copy).</summary>
     function BlackList: TArray<string>;
-    /// <summary>화이트리스트 항목을 CIDR 문자열 배열로 돌려준다(복사본).</summary>
+    /// <summary>Returns the whitelist items as an array of CIDR strings (a copy).</summary>
     function WhiteList: TArray<string>;
 
-    /// <summary>규칙을 파일로 저장(mode + black/white).</summary>
+    /// <summary>Saves the rules to a file (mode + black/white).</summary>
     procedure SaveToFile(const AFileName: string);
-    /// <summary>파일에서 규칙 적재(기존 규칙 대체).</summary>
+    /// <summary>Loads rules from a file (replaces the existing rules).</summary>
     procedure LoadFromFile(const AFileName: string);
 
-    /// <summary>활성화 여부(기본 False = 필터링 안 함 = 전부 허용).</summary>
+    /// <summary>Whether enabled (default False = no filtering = everything allowed).</summary>
     property Enabled: Boolean read FEnabled write FEnabled;
-    /// <summary>판정 모드(기본 amMixed).</summary>
+    /// <summary>Judgement mode (default amMixed).</summary>
     property Mode: TAclMode read FMode write FMode;
-    /// <summary>블랙리스트 항목 수.</summary>
+    /// <summary>Number of blacklist items.</summary>
     property BlackCount: Integer read GetBlackCount;
-    /// <summary>화이트리스트 항목 수.</summary>
+    /// <summary>Number of whitelist items.</summary>
     property WhiteCount: Integer read GetWhiteCount;
   end;
 

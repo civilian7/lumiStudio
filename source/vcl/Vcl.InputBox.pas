@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   테마 연동 입력 다이얼로그. InputQuery를 대체합니다.
+///   Theme-aware input dialog. Replaces InputQuery.
 /// </summary>
 unit Vcl.InputBox;
 
@@ -14,34 +14,34 @@ uses
 
 type
   /// <summary>
-  ///   테마 연동 입력 다이얼로그
+  ///   Theme-aware input dialog
   /// </summary>
   TInputBox = class
   public
     /// <summary>
-    ///   입력 다이얼로그를 표시합니다.
+    ///   Shows the input dialog.
     /// </summary>
     /// <param name="ATitle">
-    ///   다이얼로그 제목
+    ///   Dialog title
     /// </param>
     /// <param name="APrompt">
-    ///   입력 필드 라벨
+    ///   Input field label
     /// </param>
     /// <param name="AValue">
-    ///   초기값 (결과로 변경됨)
+    ///   Initial value (changed to the result)
     /// </param>
     /// <returns>
-    ///   OK이면 True
+    ///   True if OK
     /// </returns>
     class function Show(const ATitle, APrompt: string; var AValue: string): Boolean; overload;
     /// <summary>
-    ///   입력 상자를 띄웁니다. <paramref name="APasswordChar"/> 를 주면 <b>가려서</b> 입력받습니다.
+    ///   Shows an input box. Giving <paramref name="APasswordChar"/> takes input masked.
     /// </summary>
-    /// <param name="ATitle">다이얼로그 제목.</param>
-    /// <param name="APrompt">입력 필드 라벨.</param>
-    /// <param name="AValue">초기값(결과로 변경됨).</param>
-    /// <param name="APasswordChar">가림 문자. <c>#0</c> 이면 가리지 않는다.</param>
-    /// <returns>OK 면 True.</returns>
+    /// <param name="ATitle">Dialog title.</param>
+    /// <param name="APrompt">Input field label.</param>
+    /// <param name="AValue">Initial value (changed to the result).</param>
+    /// <param name="APasswordChar">Mask character. <c>#0</c> means no masking.</param>
+    /// <returns>True if OK.</returns>
     class function Show(const ATitle, APrompt: string; var AValue: string;
       APasswordChar: Char): Boolean; overload;
   end;

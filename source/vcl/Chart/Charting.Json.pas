@@ -1,6 +1,6 @@
-﻿/// <summary>figure ↔ JSON (Plotly 호환 부분집합). 관용 파싱: 미지원 속성은 무시.
-/// 지원: scatter/bar/area/pie/heatmap 의 x/y/z/values, name, mode, marker/line/fill 색,
-/// layout 의 title·xaxis/yaxis(type/range/autorange)·showlegend.</summary>
+﻿/// <summary>figure ↔ JSON (Plotly-compatible subset). Lenient parsing: unsupported properties are ignored.
+/// Supported: x/y/z/values, name, mode, marker/line/fill colors of scatter/bar/area/pie/heatmap,
+/// and layout title, xaxis/yaxis (type/range/autorange), showlegend.</summary>
 unit Charting.Json;
 
 interface
@@ -12,36 +12,40 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>map 이름(예 'world') → GeoJSON 문자열. 데모/앱이 설정(파일 로딩 위임).</summary>
+  /// <summary>map name (e.g. 'world') → GeoJSON string. Set by the demo or app (file loading delegated).</summary>
   TChartGeoJsonResolver = reference to function(const AMapName: string): string;
-  /// <summary>svg 지도 이름 → SVG XML 문자열. 데모/앱이 설정(파일 로딩 위임).</summary>
+  /// <summary>svg map name → SVG XML string. Set by the demo or app (file loading delegated).</summary>
   TChartSvgResolver = reference to function(const AName: string): string;
-  /// <summary>함수 플롯 — JS 식(x)을 [AXMin,AXMax] 구간 AStep 간격으로 평가해 X/Y 생성.
-  /// 플랫폼은 설정하지 않는다(자바스크립트를 실행하지 않음) — 앱이 식 평가기를 달 수 있다. 실패 시 False.</summary>
+  /// <summary>Function plot: evaluates a JS expression (x) over [AXMin,AXMax] at AStep intervals to make X/Y.
+  /// The platform does not set it (it does not run JavaScript): the app may attach an expression evaluator. False on
+  /// failure.</summary>
   TChartFunctionEval = reference to function(const AExpr: string; AXMin, AXMax, AStep: Double;
     out AX, AY: TArray<Double>): Boolean;
-  /// <summary>대체 option 스키마 파서 훅 — 루트 DOM 이 자기 스키마(예: ECharts option)면
-  /// figure 를 채우고 True. False 면 코어가 Plotly 스키마로 계속 파싱한다.
-  /// 어댑터 유닛(Charting.ECharts)이 initialization 에서 설정 — 코어는 어댑터를 모른다.</summary>
+  /// <summary>Alternative option schema parser hook: if the root DOM is its own schema (e.g. an ECharts option), it
+  /// fills the figure and returns True. If False, the core goes on parsing with the Plotly schema.
+  /// The adapter unit (Charting.ECharts) sets it in initialization: the core does not know the adapter.</summary>
   TChartOptionParser = reference to function(AFigure: TChartFigure; ARoot: TJsonObject): Boolean;
 
 var
-  /// <summary>ECharts map 시리즈의 GeoJSON 을 map 이름으로 해석하는 훅(nil 가능).</summary>
+  /// <summary>Hook that resolves the GeoJSON of an ECharts map series by map name (may be nil).</summary>
   GGeoJsonResolver: TChartGeoJsonResolver = nil;
-  /// <summary>geo-svg 지도의 SVG XML 을 이름으로 해석하는 훅(nil 가능).</summary>
+  /// <summary>Hook that resolves the SVG XML of a geo-svg map by name (may be nil).</summary>
   GSvgResolver: TChartSvgResolver = nil;
-  /// <summary>series.functionPlot 의 JS 식을 평가하는 훅(nil 가능 — 미설정 시 함수플롯 무시).</summary>
+  /// <summary>Hook that evaluates the JS expression of series.functionPlot (may be nil: function plots are ignored
+/// when not set).</summary>
   GFunctionEval: TChartFunctionEval = nil;
-  /// <summary>대체 option 스키마 파서(nil 가능 — 미설정 시 Plotly 스키마만 인식).</summary>
+  /// <summary>Alternative option schema parser (may be nil: only the Plotly schema is recognized when not
+/// set).</summary>
   GOptionParser: TChartOptionParser = nil;
 
 type
-  /// <summary>figure ↔ Plotly JSON 변환기 (클래스 메서드).</summary>
+  /// <summary>figure ↔ Plotly JSON converter (class methods).</summary>
   TChartJson = class
   public
-    /// <summary>Plotly 호환 JSON 문자열 → 새 TChartFigure (호출자가 소유). 실패 시 빈 figure.</summary>
+    /// <summary>Plotly-compatible JSON string → new TChartFigure (owned by the caller). An empty figure on
+/// failure.</summary>
     class function  FromJson(const AJson: string): TChartFigure;
-    /// <summary>figure → Plotly 호환 JSON 문자열.</summary>
+    /// <summary>figure → Plotly-compatible JSON string.</summary>
     class function  ToJson(AFigure: TChartFigure): string;
   end;
 

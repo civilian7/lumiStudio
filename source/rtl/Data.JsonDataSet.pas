@@ -1,28 +1,29 @@
 ﻿/// <summary>
-///   TJsonDataSet — System.Json DOM(TJsonArray)을 값 복사 없이 TDataSet 커서로 노출하는 어댑터.
-///   저장소는 부착된 TJsonArray 자체(각 항목 TJsonObject)이며, 셀 읽기는 GetFieldData 시점에
-///   JSON typed 접근자로 직결된다(추가 메모리 = FView 인덱스 + 스키마뿐).
-///   편집은 DOM write-through(Edit/Insert/Append/Delete) — Post 시점에 대상 TJsonObject 에
-///   스키마 타입별 typed 값을 직접 기록한다. 변경분은 ChangesToJson 으로 REST 재전송용 페이로드를
-///   얻을 수 있다.
+///   TJsonDataSet: an adapter that exposes a System.Json DOM (TJsonArray) as a TDataSet cursor without copying values.
+///   The storage is the attached TJsonArray itself (each item a TJsonObject), and cell reads go straight to the JSON
+///   typed accessors at GetFieldData time (extra memory = only the FView index and the schema).
+///   Editing writes through to the DOM (Edit/Insert/Append/Delete): at Post, typed values per schema type are written
+///   directly into the target TJsonObject. ChangesToJson gives the changes as a payload for resending to REST.
 ///
-///   수명 계약: OwnsJson=False 로 부착한 DOM 은 데이터셋이 열려 있는 동안 외부에서 해제하면
-///   안 된다(참조만 보유 — 먼저 해제 시 UB). OwnsJson=True 면 Detach/소멸 시 이 데이터셋이 해제.
-///   비소유 DOM 에 편집을 허용하지만, 그 경우 원본 DOM 이 그대로 변형된다(write-through 이므로
-///   복사본이 아님) — 비소유 부착 시 이 점을 호출자가 인지해야 한다.
-///   단일 스레드 전제(TMemDataset 기본과 동일).
+///   Lifetime contract: a DOM attached with OwnsJson=False must not be freed externally while the dataset is open (only
+///   a reference is held: freeing it first is undefined behavior). With OwnsJson=True this dataset frees it on
+///   Detach/destruction. Editing is allowed on a non-owned DOM, but then the original DOM itself is changed (it is
+///   write-through, not a copy): the caller must be aware of this when attaching without ownership.
+///   Single thread assumed (same as the TMemDataset base).
 ///
-///   주의: 삭제 후 북마크 계약: 북마크 = FArray 항목 인덱스(ItemIdx) 자체다. Delete 는 배열에서 항목을
-///   물리 제거하므로 삭제된 항목보다 뒤에 있던 항목들의 인덱스가 전부 1씩 당겨진다. 삭제 이전에
-///   캡처한 북마크는 삭제 이후 범위 내([0, FArray.Count))에 있어도 더 이상 같은 논리 행을 가리키지
-///   않을 수 있다(BookmarkValid 는 범위만 검사하고 논리적 동일성은 보장하지 않음) — 편집(삭제)이
-///   개입한 뒤에는 이전에 보관한 북마크를 재검증(재획득) 없이 재사용하지 않아야 한다.
+///   Warning: bookmark contract after deletion: a bookmark is the FArray item index (ItemIdx) itself. Delete physically
+///   removes the item from the array, so the indexes of all items after the deleted one shift down by 1. A bookmark
+///   captured before a deletion may, even if still within range ([0, FArray.Count)) afterwards, no longer point to the
+///   same logical row (BookmarkValid only checks the range and does not guarantee logical identity): after an edit
+///   (deletion), do not reuse previously kept bookmarks without re-verifying (re-capturing) them.
 ///
-///   주의: 계약 타입(REST 서비스 계약 §3): decimal=ftFMTBCD/ftBCD(JSON 숫자, <b>금액(Currency 범위, 소수 4자리까지)이거나
-///   유효 숫자 15자리까지</b> 정확. 넘으면 Post 가 EDatabaseError), text·json=ftWideMemo(문자열),
-///   bytes=ftBlob(base64 문자열), date='yyyy-mm-dd', time='hh:nn:ss', datetime='yyyy-mm-ddThh:nn:ss.zzzZ'.
-///   주의: datetime 필드의 값은 <b>UTC</b> 다 — 읽을 때 'Z' 문자열을 그대로 두고, 쓸 때도 변환 없이 'Z' 를 붙인다.
-///   (쓰기만 로컬로 간주해 바꿔 쓰면 편집할 때마다 시차만큼 밀린다.)
+///   Warning: contract types (REST service contract §3): decimal=ftFMTBCD/ftBCD (JSON number, exact if it is an
+///   amount (Currency range, up to 4 decimal places) or has up to 15 significant digits; beyond that Post raises
+///   EDatabaseError), text/json=ftWideMemo (string), bytes=ftBlob (base64 string), date='yyyy-mm-dd', time='hh:nn:ss',
+///   datetime='yyyy-mm-ddThh:nn:ss.zzzZ'.
+///   Warning: the value of a datetime field is UTC: on read the 'Z' string is left as is, and on write 'Z' is
+///   appended without conversion. (If only writing treated it as local and converted, it would shift by the time zone
+///   offset on every edit.)
 /// </summary>
 unit Data.JsonDataSet;
 
@@ -66,28 +67,28 @@ resourcestring
   SReplaceRowWhileEditing = 'ReplaceCurrentRowValues: 편집 중에는 값을 반영할 수 없습니다 — 먼저 Post 또는 Cancel 하십시오';
 
 type
-  /// <summary>종류별 저장 API 를 부르는 단위 — 여러 건을 배열로 한 번에, 또는 한 건씩.</summary>
+  /// <summary>The unit for calling the save API of each kind: several records at once as an array, or one at a time.</summary>
   TSaveCallMode = (smArray, smEachRow);
 
-  /// <summary>저장의 종류 — 보내는 차례(삭제 → 수정 → 추가)와 같다.</summary>
+  /// <summary>Kind of save: same as the sending order (delete → update → insert).</summary>
   TSaveKind = (skDelete, skUpdate, skInsert);
 
   /// <summary>
-  ///   저장 호출 하나 — 서브클래스(서비스·REST)가 실제로 보낸다. APayload 는 부르는 쪽 소유. 성공이면 True 와
-  ///   AResponse(받는 쪽이 해제, 없으면 nil), 실패면 False 와 AError.
+  ///   One save call: the subclass (service/REST) actually sends it. APayload is owned by the caller. On success True
+  ///   and AResponse (freed by the receiver, nil if none); on failure False and AError.
   /// </summary>
   TSaveCallFunc = reference to function(const AServiceId: string; APayload: TJsonObject;
     out AResponse: TJsonObject; out AError: string): Boolean;
 
   /// <summary>
-  ///   JSON DOM 직결 데이터셋. AttachArray/AttachJson 으로 DOM 을 부착한 뒤 Open.
-  ///   스키마는 사용자 FieldDefs 우선, 비었으면 선두 SchemaSampleCount 개 항목에서 자동 추론.
-  ///   편집(Edit/Insert/Append/Delete)은 ReadOnly=False(기본값)일 때 DOM write-through 로 동작한다.
+  ///   Dataset directly on a JSON DOM. Attach the DOM with AttachArray/AttachJson, then Open.
+  ///   The schema is taken from user FieldDefs first; if empty it is inferred from the first SchemaSampleCount items.
+  ///   Editing (Edit/Insert/Append/Delete) works by DOM write-through when ReadOnly=False (default).
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
   TJsonDataSet = class(TCalcRowsDataSet)
   private type
-    /// <summary>정렬 키 1개 — IndexFieldNames 파싱 결과.</summary>
+    /// <summary>One sort key: result of parsing IndexFieldNames.</summary>
     TSortKey = record
       FieldName: string;
       DataType: TFieldType;
@@ -95,15 +96,15 @@ type
       CaseInsensitive: Boolean;
     end;
 
-    /// <summary>Schwartzian 사전추출 정렬 셀 — 비교 루프에서 JSON 재접근을 피한다.</summary>
+    /// <summary>Schwartzian pre-extracted sort cell: avoids re-accessing JSON in the comparison loop.</summary>
     TSortCell = record
       IsNull: Boolean;
-      I: Int64;    // 정수/불린 클래스
-      N: Double;   // 실수/날짜 클래스
-      S: string;   // 문자열 클래스
+      I: Int64;    // Integer/boolean class
+      N: Double;   // Real/date class
+      S: string;   // String class
     end;
 
-    /// <summary>Locate/Lookup 키 사전 준비 — 대소문자 접기 등 루프 밖 1회 계산.</summary>
+    /// <summary>Prepares Locate/Lookup keys: case folding etc. computed once outside the loop.</summary>
     TPreparedKey = record
       RawValue: Variant;
       FoldedStr: string;
@@ -111,11 +112,12 @@ type
     end;
 
     /// <summary>
-    ///   넣은 순서를 지키는 오브젝트 집합 — 포함·삭제가 해시라 O(1)이다.
+    ///   A set of objects that keeps insertion order: containment and removal are by hash, so O(1).
     /// </summary>
     /// <remarks>
-    ///   주의: 변경 추적 목록이 TList 의 Contains/Remove 라 행을 k 개 고치면 O(k²) 이었다.
-    ///   순서는 ChangesToJson 이 내보내는 순서라 지켜야 한다 — 넣을 때 번호를 매겨 두고 꺼낼 때 정렬한다.
+    ///   Warning: the change tracking lists used TList's Contains/Remove, so fixing k rows was O(k²).
+    ///   The order is the order ChangesToJson emits, so it must be kept: numbers are assigned on insertion and sorted on
+    ///   retrieval.
     /// </remarks>
     TOrderedObjectSet = class
     private
@@ -125,21 +127,21 @@ type
     public
       constructor Create;
       destructor Destroy; override;
-      /// <summary>끝 순번으로 넣는다. 이미 있으면 순서를 바꾸지 않고 False.</summary>
+      /// <summary>Inserts with the last sequence number. False without changing the order if already present.</summary>
       function  Add(AObj: TJsonObject): Boolean;
-      /// <summary>모두 비우고 순번을 0 부터 다시 매긴다. 오브젝트는 해제하지 않는다(참조만 든다).</summary>
+      /// <summary>Empties all and restarts numbering from 0. Does not free objects (only references are held).</summary>
       procedure Clear;
-      /// <summary>들어 있는가 — 해시 조회라 O(1).</summary>
+      /// <summary>Whether it is in: a hash lookup, so O(1).</summary>
       function  Contains(AObj: TJsonObject): Boolean;
-      /// <summary>집합에서 뺀다(해제하지 않는다). 없었으면 False.</summary>
+      /// <summary>Removes from the set (does not free). False if it was not there.</summary>
       function  Remove(AObj: TJsonObject): Boolean;
-      /// <summary>넣은 순서대로 꺼냅니다.</summary>
+      /// <summary>Returns them in insertion order.</summary>
       function  ToArray: TArray<TJsonObject>;
-      /// <summary>들어 있는 오브젝트 수.</summary>
+      /// <summary>Number of objects in the set.</summary>
       property Count: Integer read GetCount;
     end;
 
-    /// <summary>Post 가 DOM 에 쓸 값 하나 — 전부 바꿔 본 뒤에만 쓰기 위해 먼저 모은다.</summary>
+    /// <summary>One value Post will write to the DOM: all are collected first, so writing happens only after all converted.</summary>
     TPendingKind = (
       pwkNull,
       pwkString,
@@ -159,34 +161,34 @@ type
       S: string;
     end;
   private
-    FAppendBatchDepth: Integer;      // BeginAppendBatch 중첩 깊이 — 0 보다 크면 삽입 Post 가 뷰를 다시 짓지 않는다
-    FAppendBatchDirty: Boolean;      // 묶음 중 정렬·필터 상태로 행이 붙었는가 — EndAppendBatch 가 뷰를 한 번 다시 짓는다
-    FAppendBatchLastItem: Integer;   // 묶음 중 마지막으로 붙은 항목 인덱스 — 끝나면 커서가 그 행을 따라간다
-    FArray: TJsonArray;              // 부착된 배열(비소유면 참조만)
-    FCurrentRecord: Integer;         // FView 기준 0-based. -1=BOF, FView.Count=EOF
+    FAppendBatchDepth: Integer;      // Nesting depth of BeginAppendBatch: if greater than 0, an insert Post does not rebuild the view
+    FAppendBatchDirty: Boolean;      // Whether rows were appended while sorted or filtered during the batch: EndAppendBatch rebuilds the view once
+    FAppendBatchLastItem: Integer;   // Index of the last item appended during the batch: when it ends the cursor follows that row
+    FArray: TJsonArray;              // The attached array (reference only if not owned)
+    FCurrentRecord: Integer;         // 0-based against FView. -1=BOF, FView.Count=EOF
     FCursorOpen: Boolean;
-    FDeleted: TList<TJsonObject>;    // 삭제되어 배열에서 Extract 된 오브젝트(어댑터 소유 — ChangesToJson/해제 대상)
-    FCalcRows: TObjectDictionary<TJsonObject, TJsonObject>;   // 행 → 그 행의 fkInternalCalc 값(값 소유)
-    FInternalCalc: TArray<TField>;   // fkInternalCalc 필드(열려 있는 동안)
-    FInternalCalcDefs: TArray<string>;   // 그 필드를 위해 FieldDefs 에 더한 것 — 닫을 때 뺀다
-    FDecimalAsString: Boolean;      // decimal 을 JSON 문자열로 정확히 쓴다(15자리 한도 없음)
+    FDeleted: TList<TJsonObject>;    // Objects deleted and Extracted from the array (owned by the adapter: for ChangesToJson/freeing)
+    FCalcRows: TObjectDictionary<TJsonObject, TJsonObject>;   // row → that row's fkInternalCalc values (values owned)
+    FInternalCalc: TArray<TField>;   // fkInternalCalc fields (while open)
+    FInternalCalcDefs: TArray<string>;   // What was added to FieldDefs for those fields: removed on close
+    FDecimalAsString: Boolean;      // Writes decimal exactly as a JSON string (no 15-digit limit)
     FDetectIso8601Dates: Boolean;
-    FEditActive: Boolean;            // FEditRow 가 활성인가(dsEdit/dsInsert)
-    FEditNew: Boolean;               // 넣는 행 — 원본 항목이 없다
-    FEditRow: TDictionary<string, Variant>;  // dsEdit/dsInsert 중 편집 버퍼(필드명 → 값, 손댄 필드만 보유)
-    FFieldDefsInferred: Boolean;     // FieldDefs 가 자동 추론 산물인지(Close 시 재추론 위해 Clear)
-    FFilterItemIdx: Integer;         // OnFilterRecord 콜백 중 활성 항목 인덱스(-1=비활성)
+    FEditActive: Boolean;            // Whether FEditRow is active (dsEdit/dsInsert)
+    FEditNew: Boolean;               // Row being inserted: there is no original item
+    FEditRow: TDictionary<string, Variant>;  // Edit buffer during dsEdit/dsInsert (field name → value, only touched fields)
+    FFieldDefsInferred: Boolean;     // Whether FieldDefs came from automatic inference (Clear on Close to infer again)
+    FFilterItemIdx: Integer;         // Index of the active item during the OnFilterRecord callback (-1=inactive)
     FIndexFieldNames: string;
-    FInserted: TOrderedObjectSet;    // 삽입된 오브젝트 참조(배열이 소유 — 목록은 참조만 보유)
+    FInserted: TOrderedObjectSet;    // References to inserted objects (the array owns them: the list only references)
     FOwnsJson: Boolean;
     FReadOnly: Boolean;
-    FRoot: TJsonBaseObject;          // 소유 시 해제 대상 루트(RootPath 사용 시 FArray 의 상위)
+    FRoot: TJsonBaseObject;          // Root to free when owned (parent of FArray when RootPath is used)
     FRootPath: string;
     FSchemaSampleCount: Integer;
     FSortKeys: TArray<TSortKey>;
-    FUpdated: TOrderedObjectSet;     // 수정된 오브젝트 참조(배열이 소유 — 목록은 참조만 보유, Inserted 제외)
-    FView: TList<Integer>;           // 표시 순서 → FArray 항목 인덱스
-    FOriginals: TObjectDictionary<TJsonObject, TJsonObject>;  // 처음 고치기 전 값(수정·수정 후 삭제한 행) — 값 소유
+    FUpdated: TOrderedObjectSet;     // References to modified objects (the array owns them: the list only references; excluding Inserted)
+    FView: TList<Integer>;           // Display order → FArray item index
+    FOriginals: TObjectDictionary<TJsonObject, TJsonObject>;  // Values before the first modification (rows modified, or modified then deleted): values owned
     FKeyFields: string;
     FInsertServiceId: string;
     FUpdateServiceId: string;
@@ -196,21 +198,21 @@ type
     FDeleteCallMode: TSaveCallMode;
     FSendOriginalValues: Boolean;
     function  KeyObjectOf(AObj: TJsonObject; const AKeys: TArray<string>): TJsonObject;
-    { fkInternalCalc 필드 — 값은 행마다 따로 둔 오브젝트에 있다. 행의 JSON 에 넣으면 서버로 간다 }
+    { fkInternalCalc fields: values are in a separate object per row. Putting them in the row's JSON would send them to the server }
     procedure ReadyInternalCalcFields;
     procedure DropInternalCalcDefs;
     function  IsInternalCalc(const AName: string): Boolean;
     function  CalcRowOf(AObj: TJsonObject): TJsonObject;
-    { 받은 값으로 바뀐 행 — 다시 셈하게 한다 }
+    { A row changed to received values: make it recalculate }
     procedure ForgetCalc(AObj: TJsonObject);
     procedure StoreInternalCalc(AField: TField; const AValue: Variant);
-    { 칸 — 없으면 nil. null 로 적힌 칸은 그대로 준다 }
+    { Cell: nil if absent. A cell written as null is given as is }
     function  FindCell(AObj: TJsonObject; const AName: string): PJsonDataValue;
-    { 읽는 행의 자리. 넣는 행의 옛 값처럼 볼 행이 없으면 -1 }
+    { Position of the row being read. -1 if there is no row to look at, as for the old value of an inserted row }
     function  ReadItemIdx: Int64;
-    { 편집 중인 행을 읽는가. 그러면 AFound 는 편집 버퍼에 값이 있는지, 없으면 원본 항목에서 읽는다 }
+    { Whether the row being edited is read. Then AFound is whether the edit buffer has a value; otherwise read from the original item }
     function  ReadsEdit(AField: TField; out AValue: Variant; out AFound: Boolean): Boolean;
-    { 서버가 준 행의 값을 옮긴다 }
+    { Carries over the values of a row the server gave }
     procedure TakeValues(AObj, ASrc: TJsonObject);
     procedure WritePending(AObj: TJsonObject; const AWrite: TPendingWrite);
     procedure MergeReturned(AObj, ASrc: TJsonObject);
@@ -233,13 +235,13 @@ type
     procedure RebuildView;
     procedure RebuildViewAfterAppend(AItemIdx: Integer);
     function  ResolveRootArray(ARoot: TJsonBaseObject; const APath: string): TJsonArray;
-    { AForServer: 수를 JSON 수로 정확히 담을 수 없으면 예외 }
+    { AForServer: raises if a number cannot be held exactly as a JSON number }
     function  ToPendingWrite(AField: TField; const AValue: Variant; AForServer: Boolean = True): TPendingWrite;
     procedure ViewChanged;
     function  WriteVariantToBuffer(const AValue: Variant; AField: TField; var ABuffer: TValueBuffer): Boolean;
     procedure CheckCellEditable(AField: TField);
     procedure CheckRequiredFields;
-    function  CurrentItem(AField: TField): PJsonDataValue;   // 현재 행의 칸 — 없거나 null 이면 nil
+    function  CurrentItem(AField: TField): PJsonDataValue;   // Cell of the current row: nil if absent or null
     procedure StoreEditValue(AField: TField; const AValue: Variant);
     procedure SetIndexFieldNames(const AValue: string);
     procedure SetSchemaSampleCount(const AValue: Integer);
@@ -248,7 +250,7 @@ type
     function  PayloadOf(AKind: TSaveKind; AObj: TJsonObject; const AKeys: TArray<string>): TJsonObject; virtual;
     /// <summary>Where a kind of change goes (its service id) and how it is called; empty: no place is set.</summary>
     function  SaveTargetOf(AKind: TSaveKind; out AMode: TSaveCallMode): string; virtual;
-    { 계산 필드 — TCalcRowsDataSet 이 묻는다 }
+    { Calculated fields: asked by TCalcRowsDataSet }
     function  FilteredRow: Int64; override;
     function  RowOfRecNo(ARecNo: Integer): Int64; override;
     function  ShowsNoRow: Boolean; override;
@@ -257,7 +259,7 @@ type
     function  InternalCalcField(AIndex: Integer): TField; override;
     function  EditedInternalCalc: TArray<Variant>; override;
     function  WantsInternalCalc(ARow: Int64; AOnlyBlank: Boolean): Boolean; override;
-    { 보낼 행의 사본 — 계산 필드와 룩업 필드의 이름은 뺀다 }
+    { Copy of a row to send: the names of calculated and lookup fields are removed }
     function  SentCopy(AObj: TJsonObject): TJsonObject;
     function  GetBookmarkFlag(Buffer: TRecBuf): TBookmarkFlag; override;
     procedure GetBookmarkData(Buffer: TRecBuf; Data: TBookmark); override;
@@ -291,20 +293,21 @@ type
     procedure SetRecNo(Value: Integer); override;
 
     /// <summary>
-    ///   빈 Required 필드를 서버가 채우는가 — True 면 Post 가 빈 채로 넘긴다. 이번 편집에서 값을 건드리지 않은
-    ///   필드만 묻는다(값을 지운 필드는 늘 막힌다). 기본은 False.
+    ///   Whether the server fills an empty Required field: if True, Post passes it empty. Asked only about fields whose
+    ///   value was not touched in this edit (a field whose value was erased is always blocked). Default False.
     /// </summary>
     function  LeavesToServer(AField: TField): Boolean; virtual;
 
     /// <summary>
-    ///   현재 행의 DOM 값을 <paramref name="ASrc"/> 의 값으로 <b>글자 그대로</b> 바꿉니다.
-    ///   필드 목록에 없는 키는 건너뜁니다. 변경 추적(ChangesToJson)에는 남지 않습니다.
+    ///   Replaces the DOM values of the current row with the values of <paramref name="ASrc"/> literally.
+    ///   Keys not in the field list are skipped. Not recorded in change tracking (ChangesToJson).
     /// </summary>
-    /// <param name="ASrc">서버가 돌려준 행(호출자 소유 — 값만 복제합니다).</param>
-    /// <exception cref="EDatabaseError">편집 중이거나, 현재 항목이 오브젝트가 아닐 때.</exception>
+    /// <param name="ASrc">Row the server returned (owned by the caller: only values are cloned).</param>
+    /// <exception cref="EDatabaseError">While editing, or when the current item is not an object.</exception>
     /// <remarks>
-    ///   주의: 필드 대입(Edit/Post)으로 반영하면 값이 필드 타입을 거쳐 다시 쓰이며 표현이 바뀐다 — 서버가 준
-    ///   동시 수정 열쇠(예: 수정 시각 문자열)가 달라져 다음 저장이 충돌로 거절된다. 그래서 DOM 에 바로 쓴다.
+    ///   Warning: applying by field assignment (Edit/Post) rewrites the values through the field types and changes their
+    ///   representation: the concurrency key the server gave (e.g. a modification time string) would differ and the next
+    ///   save would be rejected as a conflict. So it writes directly into the DOM.
     /// </remarks>
     procedure ReplaceCurrentRowValues(ASrc: TJsonObject);
   public
@@ -312,183 +315,188 @@ type
     destructor Destroy; override;
 
     /// <summary>
-    ///   TJsonArray 를 직접 부착합니다. 데이터셋이 열려 있으면 예외.
-    ///   AOwnsJson=True 면 Detach/Close 없이 소멸 시에도 배열을 이 데이터셋이 해제합니다.
+    ///   Attaches a TJsonArray directly. Raises if the dataset is open.
+    ///   With AOwnsJson=True this dataset frees the array on destruction even without Detach/Close.
     /// </summary>
-    /// <param name="AArray">부착할 배열(각 항목은 TJsonObject 여야 필드 값이 노출됨)</param>
-    /// <param name="AOwnsJson">소유권 이관 여부</param>
-    /// <exception cref="EDatabaseError">열려 있는 상태에서 호출하거나 AArray 가 nil 인 경우</exception>
+    /// <param name="AArray">Array to attach (each item must be a TJsonObject for field values to be exposed)</param>
+    /// <param name="AOwnsJson">Whether ownership is transferred</param>
+    /// <exception cref="EDatabaseError">Called while open, or AArray is nil</exception>
     procedure AttachArray(AArray: TJsonArray; AOwnsJson: Boolean);
 
     /// <summary>
-    ///   파싱된 JSON 루트를 부착합니다. ARootPath('data.items' 점 경로, ''=RootPath 프로퍼티 사용)를
-    ///   따라 내려가 TJsonArray 를 찾습니다. 해석 실패 시 예외 — 이때 소유권은 이관되지 않습니다
-    ///   (호출자가 계속 소유).
+    ///   Attaches a parsed JSON root. Follows ARootPath (a dotted path such as 'data.items', ''=use the RootPath
+    ///   property) down to find a TJsonArray. Raises if it cannot be resolved: then ownership is not transferred (the
+    ///   caller keeps it).
     /// </summary>
-    /// <param name="AJson">파싱된 JSON 루트(TJsonObject 또는 TJsonArray)</param>
-    /// <param name="ARootPath">배열까지의 점 경로. 빈 문자열이면 RootPath 프로퍼티 값 사용</param>
-    /// <param name="AOwnsJson">소유권 이관 여부(기본 True)</param>
-    /// <exception cref="EDatabaseError">열려 있는 상태·nil 루트·경로 해석 실패</exception>
+    /// <param name="AJson">Parsed JSON root (TJsonObject or TJsonArray)</param>
+    /// <param name="ARootPath">Dotted path to the array. If an empty string, the RootPath property value is used</param>
+    /// <param name="AOwnsJson">Whether ownership is transferred (default True)</param>
+    /// <exception cref="EDatabaseError">Open state, nil root, path resolution failure</exception>
     procedure AttachJson(AJson: TJsonBaseObject; const ARootPath: string = ''; AOwnsJson: Boolean = True); overload;
 
     /// <summary>
-    ///   JSON 텍스트를 파싱해 부착합니다(소유는 항상 이 데이터셋). 파싱 실패 시 예외.
+    ///   Parses JSON text and attaches it (this dataset always owns it). Raises on parse failure.
     /// </summary>
-    /// <param name="AJsonText">JSON 텍스트('['로 시작하면 배열, 아니면 RootPath 필요)</param>
-    /// <param name="ARootPath">배열까지의 점 경로. 빈 문자열이면 RootPath 프로퍼티 값 사용</param>
-    /// <exception cref="EDatabaseError">열려 있는 상태·빈 텍스트·경로 해석 실패</exception>
+    /// <param name="AJsonText">JSON text (an array if it starts with '[', otherwise RootPath is needed)</param>
+    /// <param name="ARootPath">Dotted path to the array. If an empty string, the RootPath property value is used</param>
+    /// <exception cref="EDatabaseError">Open state, empty text, path resolution failure</exception>
     procedure AttachJson(const AJsonText: string; const ARootPath: string = ''); overload;
 
-    /// <summary>부착 해제. 열려 있으면 먼저 Close 하고, 소유 DOM 이면 해제합니다.</summary>
+    /// <summary>Detaches. If open, Closes first, and frees the DOM if owned.</summary>
     procedure DetachJson;
 
     /// <summary>
-    ///   키 필드 값으로 현재 뷰를 선형 검색해 커서를 이동합니다.
-    ///   loPartialKey(문자열 전방일치)/loCaseInsensitive 지원 — TMemDataset 시맨틱 동일.
+    ///   Searches the current view linearly by key field values and moves the cursor.
+    ///   Supports loPartialKey (string prefix match) and loCaseInsensitive: same semantics as TMemDataset.
     /// </summary>
     function Locate(const KeyFields: string; const KeyValues: Variant; Options: TLocateOptions): Boolean; override;
 
-    /// <summary>Locate 와 동일 검색을 수행하되 커서 이동 없이 결과 필드 값을 반환합니다.</summary>
+    /// <summary>Does the same search as Locate but returns the result field values without moving the cursor.</summary>
     function Lookup(const KeyFields: string; const KeyValues: Variant; const ResultFields: string): Variant; override;
 
-    /// <summary>북마크가 아직 유효한지(그 행이 지워지지 않았는지).</summary>
+    /// <summary>Whether the bookmark is still valid (its row has not been deleted).</summary>
     function BookmarkValid(Bookmark: TBookmark): Boolean; override;
-    /// <summary>북마크 두 개의 앞뒤 순서를 비교합니다(<c>TDataSet</c> 계약).</summary>
+    /// <summary>Compares the order of two bookmarks (<c>TDataSet</c> contract).</summary>
     function CompareBookmarks(Bookmark1, Bookmark2: TBookmark): Integer; override;
-    /// <summary>현재 레코드의 필드 값을 버퍼로 읽습니다(<c>TDataSet</c> 계약).</summary>
+    /// <summary>Reads a field value of the current record into the buffer (<c>TDataSet</c> contract).</summary>
     function GetFieldData(Field: TField; var Buffer: TValueBuffer): Boolean; override;
 
     /// <summary>
-    ///   블롭 필드(text·json=ftWideMemo, bytes=ftBlob, ftMemo)의 값을 읽고 쓰는 스트림을 만듭니다.
-    ///   쓰기 모드 스트림은 해제될 때 편집 버퍼에 값을 되돌립니다(0바이트면 Null).
+    ///   Creates a stream that reads and writes the value of a blob field (text/json=ftWideMemo, bytes=ftBlob, ftMemo).
+    ///   A write-mode stream returns the value to the edit buffer when freed (Null if 0 bytes).
     /// </summary>
-    /// <param name="Field">대상 블롭 필드.</param>
-    /// <param name="Mode">읽기·쓰기 모드.</param>
-    /// <returns>호출자가 해제하는 스트림.</returns>
-    /// <exception cref="EDatabaseError">편집 중이 아닌데 쓰기 모드를 청하면.</exception>
+    /// <param name="Field">Target blob field.</param>
+    /// <param name="Mode">Read/write mode.</param>
+    /// <returns>A stream the caller frees.</returns>
+    /// <exception cref="EDatabaseError">Write mode requested while not editing.</exception>
     function CreateBlobStream(Field: TField; Mode: TBlobStreamMode): TStream; override;
 
     /// <summary>
-    ///   여러 번의 Append/Insert → Post 를 한 묶음으로 처리하기 시작합니다. 묶음 동안에는 새 행을
-    ///   뷰 끝에 붙이기만 하고, 정렬(<see cref="IndexFieldNames"/>)·필터 재계산과 연결 컨트롤 갱신은
-    ///   <see cref="EndAppendBatch"/> 에서 <b>한 번만</b> 합니다.
+    ///   Starts handling several Append/Insert → Post as one batch. During the batch new rows are only appended to the
+    ///   end of the view, and re-sorting (<see cref="IndexFieldNames"/>), re-filtering and updating linked controls are
+    ///   done only once at <see cref="EndAppendBatch"/>.
     /// </summary>
     /// <remarks>
-    ///   주의: <b>정렬이나 필터가 켜진 상태에서 행을 많이 붙일 때는 반드시 묶는다.</b> 묶지 않으면 Post
-    ///   하나마다 뷰 전체를 다시 정렬해 n 행에 O(n² log n) 이 든다 — 2만 행에 4천 행을 붙이는 데
-    ///   81초가 걸린다.
-    ///   <para>짝을 반드시 맞춘다 — <c>try..finally</c> 로 감싼다. 중첩해도 되며 가장 바깥
-    ///   <see cref="EndAppendBatch"/> 에서만 뷰를 다시 짓는다. 묶음 중에는 새 행이 정렬 위치가 아니라
-    ///   뷰 <b>끝</b>에 있고 필터도 아직 적용되지 않는다. 묶음 중의 수정·삭제는 평소처럼 뷰를 다시
-    ///   지으므로 그때 붙은 행도 제자리로 간다.</para>
+    ///   Warning: always batch when appending many rows with sorting or filtering on. Without batching, each Post
+    ///   re-sorts the whole view, costing O(n² log n) for n rows.
+    ///   <para>Always pair them: wrap in <c>try..finally</c>. Nesting is allowed, and only the outermost
+    ///   <see cref="EndAppendBatch"/> rebuilds the view. During the batch new rows are at the end of the view
+    ///   rather than at their sorted position and the filter is not yet applied. A modification or deletion during the
+    ///   batch rebuilds the view as usual, so the appended rows then move to their places too.</para>
     /// </remarks>
     procedure BeginAppendBatch;
 
     /// <summary>
-    ///   <see cref="BeginAppendBatch"/> 로 연 묶음을 닫습니다. 가장 바깥 묶음이 닫히면 정렬·필터를
-    ///   한 번 다시 적용하고, 커서를 마지막으로 붙은 행으로 옮긴 뒤(필터로 빠졌으면 마지막 행)
-    ///   연결 컨트롤에 알립니다 — 묶지 않고 하나씩 붙인 것과 같은 최종 상태입니다.
+    ///   Closes the batch opened by <see cref="BeginAppendBatch"/>. When the outermost batch closes, sorting and filtering
+    ///   are applied once, the cursor moves to the last appended row (the last row if filtered out), and linked controls
+    ///   are notified: the same final state as appending one by one without batching.
     /// </summary>
     procedure EndAppendBatch;
 
     /// <summary>
-    ///   현재까지 추적된 변경분을 REST PATCH/PUT 페이로드용 JSON 오브젝트로 반환합니다.
-    ///   {"inserted":[...],"updated":[...],"deleted":[...]} 형태이며, 각 배열의 항목은 원본과
-    ///   무관한 독립 복제본(Clone)입니다 — 호출자가 반환 오브젝트를 소유하며 사용 후 Free 해야
-    ///   합니다. inserted/updated/deleted 그룹이 비어 있어도 해당 키는 빈 배열로 존재합니다.
+    ///   Returns the changes tracked so far as a JSON object for a REST PATCH/PUT payload, in the form
+    ///   {"inserted":[...],"updated":[...],"deleted":[...]}, where the items of each array are independent clones
+    ///   unrelated to the originals: the caller owns the returned object and must Free it after use. Even if an
+    ///   inserted/updated/deleted group is empty, its key exists as an empty array.
     /// </summary>
-    /// <returns>변경분 3그룹을 담은 새 TJsonObject(호출자 소유)</returns>
+    /// <returns>A new TJsonObject with the three groups of changes (owned by the caller)</returns>
     function ChangesToJson: TJsonObject;
 
     /// <summary>
-    ///   변경 추적을 리셋합니다(전송 성공 후 호출). 삭제 추적 중 보관하던 오브젝트(FDeleted)를
-    ///   해제하고 inserted/updated/deleted 목록을 모두 비웁니다. Attach/Detach 시에도 자동 호출됩니다.
+    ///   Resets change tracking (call after a successful send). Frees the objects kept for deletion tracking (FDeleted)
+    ///   and empties the inserted/updated/deleted lists. Also called automatically on Attach/Detach.
     /// </summary>
     procedure ClearChanges;
 
-    /// <summary>부착 DOM 소유 여부. AttachXxx 시점에 결정됩니다.</summary>
+    /// <summary>Whether the attached DOM is owned. Decided at AttachXxx time.</summary>
     property OwnsJson: Boolean read FOwnsJson;
 
-    /// <summary>추적 중인 변경 건수(inserted+updated+deleted 합계).</summary>
+    /// <summary>Number of tracked changes (sum of inserted+updated+deleted).</summary>
     property ChangeCount: Integer read GetChangeCount;
 
     /// <summary>
-    ///   키 필드 이름 — KeyFields(; 또는 , 로 구분)가 있으면 그것, 없으면 ProviderFlags 에 pfInKey 가 켜진 필드.
-    ///   수정·삭제를 보낼 때 「어느 행인가」를 서버에 알리는 값이다.
+    ///   Key field names: KeyFields (separated by ; or ,) if present, otherwise the fields with pfInKey set in
+    ///   ProviderFlags. When sending updates and deletes, this is the value telling the server "which row".
     /// </summary>
     function  KeyFieldNames: TArray<string>;
-    /// <summary>종류별 저장 API(Insert/Update/DeleteServiceId) 가 하나라도 정해져 있는가.</summary>
+    /// <summary>Whether at least one of the per-kind save APIs (Insert/Update/DeleteServiceId) is set.</summary>
     function  HasPerKindSave: Boolean; virtual;
     /// <summary>
-    ///   종류별 API 로 저장한다 — 삭제 → 수정 → 추가 차례. 종류마다 배열로 한 번(smArray: {"rows":[…]}) 또는 한 건씩
-    ///   (smEachRow). 추가는 행 전체, 수정은 {"key":{…},"values":{바뀐 필드}}(+ SendOriginalValues 면 "original"),
-    ///   삭제는 {"key":{…}}. 응답의 값(서버가 만든 키 등)은 행에 반영한다 — 배열이면 응답 "rows" 를 차례로,
-    ///   한 건씩이면 응답의 "row"(없으면 응답 자체). 성공한 것만 변경 목록에서 지운다.
-    ///   주의: 종류별 호출은 하나의 거래가 아니다 — 실패하면 거기서 멈추고 남은 변경은 그대로 둔다(AError).
+    ///   Saves with per-kind APIs, in the order delete → update → insert. For each kind, once as an array (smArray:
+    ///   {"rows":[…]}) or one at a time (smEachRow). An insert is the whole row, an update is
+    ///   {"key":{…},"values":{changed fields}} (+ "original" if SendOriginalValues), a delete is {"key":{…}}. Values in the
+    ///   response (server-generated keys etc.) are applied to the rows: for an array, the response "rows" in order; one at
+    ///   a time, the response's "row" (or the response itself if absent). Only the successful ones are removed from the
+    ///   change list.
+    ///   Warning: per-kind calls are not one transaction: on failure it stops there and leaves the remaining changes
+    ///   (AError).
     /// </summary>
-    /// <returns>보낸(성공한) 변경 건수.</returns>
+    /// <returns>Number of changes sent (successfully).</returns>
     function  ApplyChangesPerKind(const ACall: TSaveCallFunc; out AError: string): Integer;
-    /// <summary>보낼 내용 — 시험·미리보기용(호출자 소유).</summary>
+    /// <summary>What would be sent, for tests and preview (owned by the caller).</summary>
     function  ChangePayload(AKind: TSaveKind; AObj: TJsonObject): TJsonObject;
     /// <summary>
-    ///   마지막 저장 뒤의 변경을 모두 되돌린다 — 수정은 원래 값으로, 삭제한 행은 되살리고(끝에 붙는다), 추가한 행은 뺀다.
+    ///   Reverts all changes since the last save: modifications to the original values, deleted rows revived (appended at
+    ///   the end), inserted rows removed.
     /// </summary>
     procedure CancelUpdates;
-    /// <summary>이 종류의 변경 대상(행 객체 — 참조만).</summary>
+    /// <summary>Change targets of this kind (row objects, references only).</summary>
     function  ChangedObjects(AKind: TSaveKind): TArray<TJsonObject>;
 
-    /// <summary>수정·삭제를 보낼 때 행을 가리킬 키 필드(; 또는 , 로 구분). 비면 ProviderFlags 에 pfInKey 가 켜진 필드.</summary>
+    /// <summary>Key fields (separated by ; or ,) that identify a row when sending updates and deletes. If empty, the fields with pfInKey in ProviderFlags.</summary>
     property KeyFields: string read FKeyFields write FKeyFields;
-    /// <summary>추가 행을 보낼 서비스 ID. 세 종류 ID 중 하나라도 있으면 저장이 종류별(ApplyChangesPerKind)로 나뉜다.</summary>
+    /// <summary>Service ID for sending inserted rows. If any of the three kind IDs is set, saving is split by kind (ApplyChangesPerKind).</summary>
     property InsertServiceId: string read FInsertServiceId write FInsertServiceId;
-    /// <summary>수정 행을 보낼 서비스 ID — {"key":{…},"values":{바뀐 필드}}.</summary>
+    /// <summary>Service ID for sending updated rows: {"key":{…},"values":{changed fields}}.</summary>
     property UpdateServiceId: string read FUpdateServiceId write FUpdateServiceId;
-    /// <summary>삭제 행을 보낼 서비스 ID — {"key":{…}}.</summary>
+    /// <summary>Service ID for sending deleted rows: {"key":{…}}.</summary>
     property DeleteServiceId: string read FDeleteServiceId write FDeleteServiceId;
-    /// <summary>추가 호출 단위 — smArray: {"rows":[…]} 로 한 번, smEachRow: 한 건씩.</summary>
+    /// <summary>Insert call unit: smArray: once with {"rows":[…]}, smEachRow: one at a time.</summary>
     property InsertCallMode: TSaveCallMode read FInsertCallMode write FInsertCallMode default smArray;
-    /// <summary>수정 호출 단위 — smArray: {"rows":[…]} 로 한 번, smEachRow: 한 건씩.</summary>
+    /// <summary>Update call unit: smArray: once with {"rows":[…]}, smEachRow: one at a time.</summary>
     property UpdateCallMode: TSaveCallMode read FUpdateCallMode write FUpdateCallMode default smArray;
-    /// <summary>삭제 호출 단위 — smArray: {"rows":[…]} 로 한 번, smEachRow: 한 건씩.</summary>
+    /// <summary>Delete call unit: smArray: once with {"rows":[…]}, smEachRow: one at a time.</summary>
     property DeleteCallMode: TSaveCallMode read FDeleteCallMode write FDeleteCallMode default smArray;
-    /// <summary>수정을 보낼 때 바뀐 필드의 원래 값도 "original" 로 함께 보낸다(동시 수정 검사용).</summary>
+    /// <summary>When sending updates, also sends the original values of the changed fields as "original" (for concurrent modification checks).</summary>
     property SendOriginalValues: Boolean read FSendOriginalValues write FSendOriginalValues default False;
   published
     property Active;
-    /// <summary>레코드가 지켜야 할 조건. Post 할 때 본다.</summary>
+    /// <summary>Conditions a record must satisfy. Checked at Post.</summary>
     property Constraints;
     property FieldDefs stored IsJsonFieldDefsStored;
     property Filtered;
 
     /// <summary>
-    ///   decimal(ftFMTBCD/ftBCD) 필드를 쓸 때 JSON <b>문자열</b>로 정확히 쓴다(기본 False = JSON 숫자, 15자리 한도).
+    ///   Writes decimal (ftFMTBCD/ftBCD) fields exactly as JSON strings (default False = JSON number, 15-digit
+    ///   limit).
     /// </summary>
     /// <remarks>
-    ///   주의: 금액·수량은 서버 계약이 decimal 을 문자열로 주고받는다. 읽기는 늘
-    ///   문자열을 BCD 로 정확히 읽지만, 끈 채로 쓰면 Double 로 바꿔 15자리를 넘을 때 Post 가 거부한다. 이 속성을 켜면
-    ///   BCD 를 그대로 문자열로 써서 자릿수 손실·한도가 없다. 서버 계약이 숫자형 decimal 이면 끈 채로 둔다.
+    ///   Warning: for amounts and quantities, the server contract exchanges decimal as strings. Reading always reads a
+    ///   string exactly into BCD, but writing with this off converts to Double and Post refuses beyond 15 digits. Turning
+    ///   this on writes BCD as a string directly, with no digit loss or limit. Leave it off if the server contract is a
+    ///   numeric decimal.
     /// </remarks>
     property DecimalAsString: Boolean read FDecimalAsString write FDecimalAsString default False;
 
-    /// <summary>문자열 값이 전부 ISO8601 형식이면 ftDateTime 으로 추론(기본 True).</summary>
+    /// <summary>Infers ftDateTime if all string values are in ISO8601 format (default True).</summary>
     property DetectIso8601Dates: Boolean read FDetectIso8601Dates write FDetectIso8601Dates default True;
 
     /// <summary>
-    ///   True 면 편집 API(Edit/Insert/Append/Delete)가 모두 예외를 던집니다(표준 TDataSet
-    ///   CheckCanModify 계약). 기본 False — GetCanModify = (not ReadOnly) and (부착 DOM 존재).
+    ///   If True, all editing APIs (Edit/Insert/Append/Delete) raise (standard TDataSet CheckCanModify contract). Default
+    ///   False: GetCanModify = (not ReadOnly) and (a DOM is attached).
     /// </summary>
     property ReadOnly: Boolean read FReadOnly write FReadOnly default False;
 
     /// <summary>
-    ///   다중 정렬 키 — 'Field [ASC|DESC] [CS|CIS]' 를 ';' 로 연결(TMemDataset 문법 동일).
-    ///   빈 문자열이면 부착 배열의 원 순서.
+    ///   Multiple sort keys: 'Field [ASC|DESC] [CS|CIS]' joined with ';' (same syntax as TMemDataset).
+    ///   An empty string keeps the original order of the attached array.
     /// </summary>
     property IndexFieldNames: string read FIndexFieldNames write SetIndexFieldNames;
 
-    /// <summary>AttachJson 이 배열을 찾을 점 경로(예: 'data.items'). Attach 시점에 해석됩니다.</summary>
+    /// <summary>Dotted path where AttachJson finds the array (e.g. 'data.items'). Resolved at Attach time.</summary>
     property RootPath: string read FRootPath write FRootPath;
 
-    /// <summary>스키마 자동 추론에 사용할 선두 항목 수(기본 50, 0 이하=전체).</summary>
+    /// <summary>Number of leading items used for automatic schema inference (default 50, 0 or less = all).</summary>
     property SchemaSampleCount: Integer read FSchemaSampleCount write SetSchemaSampleCount default 50;
 
     property BeforeOpen;

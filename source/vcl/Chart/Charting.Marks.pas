@@ -1,5 +1,6 @@
-﻿/// <summary>마크 데코 렌더러 — markArea(음영 밴드)/markLine(기준선·선분)/markPoint(핀).
-/// TChartPipeline.RenderPlot 에서 순수 이동(로직 무변경). 스케일·plot rect 는 파이프라인이 주입.</summary>
+﻿/// <summary>Mark decoration renderer: markArea (shaded band)/markLine (reference line, segment)/markPoint (pin).
+/// Moved unchanged from TChartPipeline.RenderPlot (no logic change). The pipeline injects the scales and plot
+/// rect.</summary>
 unit Charting.Marks;
 
 interface
@@ -13,21 +14,23 @@ uses
   Vcl.Canvas;
 {$ENDREGION}
 
-/// <summary>표시영역(markArea) — 트레이스 뒤 음영 밴드 + 상단 중앙 라벨. plot 에 클립.</summary>
+/// <summary>Mark area (markArea): shaded band behind the traces + top center label. Clipped to the plot.</summary>
 procedure DrawMarkAreas(const ACanvas: TCanvasBase; ALayout: TChartLayout;
   AXScale: TChartScale; const APlotRect: TRectF);
 
-/// <summary>기준선(markLine) — 선 + 끝 화살표 + 위치 지정 라벨. 라벨은 여백까지 나올 수 있어 비클립이되,
-/// ABounds(차트 전체)를 벗어나면 안으로 당긴다.</summary>
+/// <summary>Reference line (markLine): line + end arrow + positioned label. The label may reach into the margins, so
+/// it is not clipped, but if it leaves ABounds (the whole chart) it is pulled inside.</summary>
 procedure DrawMarkLines(const ACanvas: TCanvasBase; ALayout: TChartLayout;
   AXScale, AYScale: TChartScale; const APlotRect, ABounds: TRectF);
 
-/// <summary>표시점(markPoint) — 데이터 좌표에 핀. 물방울이 plot 위로 넘칠 수 있어 클립하지 않는다.</summary>
+/// <summary>Mark point (markPoint): a pin at the data coordinates. The teardrop may overflow above the plot, so it
+/// is not clipped.</summary>
 procedure DrawMarkPoints(const ACanvas: TCanvasBase; ALayout: TChartLayout;
   AXScale, AYScale: TChartScale);
 
-/// <summary>표시점 핀 — (APx,APy) 를 뾰족한 끝(데이터 좌표)으로, 위쪽 물방울 안에 값 라벨.
-/// 라벨 폭에 맞춰 물방울 크기를 넓힌다. 폰트는 호출 전에 설정됨(라벨 측정에 사용).</summary>
+/// <summary>Mark point pin: (APx,APy) is the sharp tip (data coordinates), with the value label inside the teardrop
+/// above. The teardrop is widened to fit the label width. The font is set before the call (used to measure the
+/// label).</summary>
 procedure DrawMarkPin(const ACanvas: TCanvasBase; APx, APy: Single; const AText: string; AColor: TChartColor);
 
 implementation

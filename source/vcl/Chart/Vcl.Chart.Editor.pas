@@ -1,7 +1,9 @@
-﻿/// <summary>차트 에디터 다이얼로그 — TeeChart 풍으로 차트의 모든 설정을 탭으로 한 번에 편집한다.
-/// 차트(배경색·축·범례·마진), 축(종류·범위), 계열(이름·색·선·마커·채움·방향), 3D(카메라·종횡비·깊이감).
-/// 레이아웃은 .dfm 디자인, 한글 캡션은 런타임 할당. 축·계열을 오가며 고친 값은 폼이 들고 있다가
-/// Apply 때만 figure 에 반영하고 차트를 다시 그린다 — 닫으면 버린다.</summary>
+﻿/// <summary>Chart editor dialog: edits all chart settings at once in tabs, TeeChart style.
+/// Chart (background, axes, legend, margins), axis (type, range), series (name, color, line, marker, fill,
+/// direction), 3D (camera, aspect ratio, depth).
+/// The layout is designed in the form file, and Korean captions are assigned at run time. Values edited while moving between
+/// axes and series are held by the form and applied to the figure only on Apply, then the chart is redrawn; closing
+/// discards them.</summary>
 unit Vcl.Chart.Editor;
 
 interface
@@ -34,7 +36,7 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>편집기가 축 하나에 대해 들고 있는, 아직 figure 에 쓰지 않은 값.</summary>
+  /// <summary>Values the editor holds for one axis that have not been written to the figure yet.</summary>
   TChartEditorAxisState = record
     AxisType: TChartAxisType;
     AutoRange: Boolean;
@@ -58,13 +60,13 @@ type
     LabelAngle: Double;
     Title: string;
     TitleBold: Boolean;
-    /// <summary>축의 지금 값을 담는다.</summary>
+    /// <summary>Captures the axis's current values.</summary>
     class function From(AAxis: TChartAxisSpec): TChartEditorAxisState; static;
-    /// <summary>담긴 값을 축에 쓴다. 바꾸지 않은 값은 그대로 다시 들어간다.</summary>
+    /// <summary>Writes the captured values to the axis. Unchanged values go back in as they were.</summary>
     procedure StoreTo(AAxis: TChartAxisSpec);
   end;
 
-  /// <summary>편집기가 계열 하나에 대해 들고 있는, 아직 figure 에 쓰지 않은 값.</summary>
+  /// <summary>Values the editor holds for one series that have not been written to the figure yet.</summary>
   TChartEditorTraceState = record
     Name: string;
     Visible: Boolean;
@@ -76,13 +78,13 @@ type
     MarkerColor: TChartColor;
     MarkerSize: Double;
     FillColor: TChartColor;
-    /// <summary>트레이스의 지금 값을 담는다.</summary>
+    /// <summary>Captures the trace's current values.</summary>
     class function From(ATrace: TChartTrace): TChartEditorTraceState; static;
-    /// <summary>담긴 값을 트레이스에 쓴다.</summary>
+    /// <summary>Writes the captured values to the trace.</summary>
     procedure StoreTo(ATrace: TChartTrace);
   end;
 
-  /// <summary>차트 설정 편집 다이얼로그. <see cref="Execute"/> 로 모달 실행.</summary>
+  /// <summary>Chart settings edit dialog. Run modally with <see cref="Execute"/>.</summary>
   TChartEditorForm = class(TDialog)
     pgcMain: TPageControl;
     tsChart: TPageTabSheet;
@@ -189,19 +191,23 @@ type
     pnlButtons: TPanel;
     btnApply: TButton;
     btnClose: TButton;
-    /// <summary>폼 생성 시 캡션·탭·라벨 등 한글 텍스트를 런타임에 채운다.</summary>
+    /// <summary>Fills Korean texts such as captions, tabs and labels at run time when the form is created.</summary>
     procedure FormCreate(Sender: TObject);
-    /// <summary>자동 마진 체크 상태에 따라 수동 마진 입력칸을 켜거나 끈다.</summary>
+    /// <summary>Enables or disables the manual margin inputs according to the automatic margin check state.</summary>
     procedure chkAutoMarginClick(Sender: TObject);
-    /// <summary>축 범위 자동 체크 상태에 따라 최소·최대 입력칸을 켜거나 끈다.</summary>
+    /// <summary>Enables or disables the minimum and maximum inputs according to the automatic axis range check
+/// state.</summary>
     procedure chkAxAutoClick(Sender: TObject);
-    /// <summary>현재 축 패널 값을 폼에 담아 두고 선택된 축(하단 X·상단 X·좌측 Y·우측 Y)을 불러온다.</summary>
+    /// <summary>Keeps the current axis panel values in the form and loads the selected axis (bottom X, top X, left Y,
+/// right Y).</summary>
     procedure cbxAxisSelChange(Sender: TObject);
-    /// <summary>이전 계열의 패널 값을 폼에 담아 두고 새로 고른 계열을 패널에 불러온다. 선택이 없으면 패널을 비활성화한다.</summary>
+    /// <summary>Keeps the previous series' panel values in the form and loads the newly chosen series into the panel.
+/// Disables the panel if nothing is selected.</summary>
     procedure lstSeriesClick(Sender: TObject);
-    /// <summary>폼이 들고 있는 모든 축·계열 값과 패널 값을 figure 에 반영하고 차트를 다시 그린다.</summary>
+    /// <summary>Applies all axis and series values held by the form and the panel values to the figure and redraws the
+/// chart.</summary>
     procedure btnApplyClick(Sender: TObject);
-    /// <summary>폼을 닫는다. Apply 하지 않은 편집은 어느 축·계열의 것이든 버린다.</summary>
+    /// <summary>Closes the form. Edits not applied are discarded, whichever axis or series they belong to.</summary>
     procedure btnCloseClick(Sender: TObject);
   private
     FCurrentTrace: Integer;
@@ -218,15 +224,15 @@ type
   protected
     FChart: TChart;
     FFigure: TChartFigure;
-    /// <summary>figure 의 값을 폼에 담고 패널을 채운다.</summary>
+    /// <summary>Puts the figure values into the form and fills the panels.</summary>
     procedure LoadFromFigure;
-    /// <summary>폼이 들고 있는 값을 figure 에 쓴다.</summary>
+    /// <summary>Writes the values held by the form to the figure.</summary>
     procedure ApplyToFigure;
   public
-    /// <summary>폼을 해제한다.</summary>
+    /// <summary>Frees the form.</summary>
     destructor Destroy; override;
-    /// <summary>차트 에디터를 모달로 띄운다. Apply 를 누르면 AChart 에 반영·리페인트된다.
-    /// 닫기로 종료하면 True 를 반환한다.</summary>
+    /// <summary>Shows the chart editor modally. Pressing Apply applies to AChart and repaints.
+    /// Returns True if closed with Close.</summary>
     class function Execute(AChart: TChart): Boolean;
   end;
 

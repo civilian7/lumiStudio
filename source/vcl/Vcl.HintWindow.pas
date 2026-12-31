@@ -1,11 +1,11 @@
 ﻿/// <summary>
-///   테마 기반 힌트 윈도우. 기본 HTML 태그를 지원합니다.
+///   Theme-based hint window. Supports basic HTML tags.
 /// </summary>
 /// <remarks>
-/// 힌트 텍스트 규칙:
-///   - 일반 텍스트: 그대로 표시
-///   - HTML: 텍스트가 '&lt;html&gt;'로 시작하면 HTML 모드
-///   - 지원 태그: &lt;b&gt;, &lt;i&gt;, &lt;code&gt;, &lt;br&gt;, &lt;span style="color:#xxx"&gt;
+/// Hint text rules:
+///   - Plain text: shown as is
+///   - HTML: HTML mode if the text starts with '&lt;html&gt;'
+///   - Supported tags: &lt;b&gt;, &lt;i&gt;, &lt;code&gt;, &lt;br&gt;, &lt;span style="color:#xxx"&gt;
 /// </remarks>
 unit Vcl.HintWindow;
 
@@ -21,49 +21,49 @@ uses
   Vcl.WinForms,
   Winapi.Windows,
   Winapi.Messages,
-  Vcl.Direct2D,        { TD2DCanvas — DrawContent 훅의 인자 타입이라 인터페이스부에 있어야 한다 }
-  Vcl.GhostWindow,     { 레이어드 표면 — per-pixel alpha 로 매끈한 모서리와 그림자 }
-  Vcl.HtmlText,        { HtmlTextHasMarkup — 「진짜 태그가 있나」 관문 }
+  Vcl.Direct2D,        { TD2DCanvas: it is the argument type of the DrawContent hook, so it must be in the interface section }
+  Vcl.GhostWindow,     { layered surface: smooth corners and shadow with per-pixel alpha }
+  Vcl.HtmlText,        { HtmlTextHasMarkup: the gate "is there a real tag" }
   System.Lang,
-  Vcl.RichText,        { 조각 렌더 계약 — 재기·그리기 }
+  Vcl.RichText,        { fragment render contract: measure and draw }
   Vcl.Themes,
   Vcl.Color;
 {$ENDREGION}
 
 type
-  /// <summary>툴팁에 <b>어디까지</b> 낼지.</summary>
+  /// <summary>How far the tooltip goes.</summary>
   /// <remarks>
-  ///   주의: 한 앱 안에서 「단추마다 다르게」가 아니라 <b>정책으로 한 번에</b> 정하는 값이다 —
-  ///   같은 도구 막대에서 어떤 단추는 설명이 나오고 어떤 것은 안 나오면 그 자체가 결함으로
-  ///   읽힌다. 앱은 <see cref="THintPolicy.Detail"/> 을 한 번 세우고, 개별 호출은
-  ///   <see cref="HintText"/> 에 값을 넘기지 않는 것이 기본이다.
+  ///   Warning: a value decided once as a policy, not "differently per button" within one app — if some buttons
+  ///   in the same toolbar show a description and others do not, that alone reads as a defect. The app sets
+  ///   <see cref="THintPolicy.Detail"/> once, and by default individual calls pass no value to
+  ///   <see cref="HintText"/>.
   /// </remarks>
   THintDetail = (
-    /// <summary>툴팁을 내지 않는다 — <see cref="HintText"/> 가 빈 문자열을 돌려준다.</summary>
+    /// <summary>No tooltip: <see cref="HintText"/> returns an empty string.</summary>
     hdNone,
-    /// <summary>제목만.</summary>
+    /// <summary>Title only.</summary>
     hdTitle,
-    /// <summary>제목 + 단축키 캡.</summary>
+    /// <summary>Title + shortcut cap.</summary>
     hdShortcut,
-    /// <summary>제목 + 단축키 캡 + 설명. 설명이 있을 때만 점선 구분선으로 가른다.</summary>
+    /// <summary>Title + shortcut cap + description. A dotted divider separates them only when there is a description.</summary>
     hdFull
   );
 
-  /// <summary>툴팁 그림자의 모양.</summary>
+  /// <summary>Shape of the tooltip shadow.</summary>
   /// <remarks>
-  ///   주의: <b>창 크기가 달라진다</b> — 그림자가 먹을 자리만큼 창이 커지고, 본문은 그 안쪽에
-  ///   그려진다. 값을 바꾸면 이미 떠 있는 툴팁이 아니라 <b>다음에 뜨는 것</b>부터 적용된다.
+  ///   Warning: the window size changes — the window grows by the room the shadow takes and the body is drawn
+  ///   inside it. A changed value applies from the next tooltip, not to one already up.
   /// </remarks>
   THintShadow = (
-    /// <summary>그림자 없음. 창이 본문 크기 그대로다.</summary>
+    /// <summary>No shadow. The window is the size of the body.</summary>
     hsNone,
-    /// <summary>오른쪽 아래에만. OS 툴팁(<c>CS_DROPSHADOW</c>)과 같은 모양이다.</summary>
+    /// <summary>Bottom right only. The same look as the OS tooltip (<c>CS_DROPSHADOW</c>).</summary>
     hsBottomRight,
-    /// <summary>사방으로 부드럽게 — 밀지 않고 번지기만 한다(떠 있는 느낌이 강하다).</summary>
+    /// <summary>Soft on all sides: no offset, only blur (a strong floating feel).</summary>
     hsSoft
   );
 
-  /// <summary>평문과 HTML 힌트를 테마에 맞춰 레이어드 창에 그린다.</summary>
+  /// <summary>Draws plain and HTML hints in a layered window in theme style.</summary>
   THintWindow = class(TCustomHintWindow)
   strict private
     class var FUseHtml: Boolean;
@@ -73,99 +73,97 @@ type
     FGhost: TGhostWindow;
     FWrapContent: Boolean;
     FContentMaxWidth: Integer;
-    /// <summary>폼 안 오버레이로 뜰 때 폼 프레임에 얹어 그리는 캔버스.</summary>
+    /// <summary>Canvas drawn on the form frame when shown as an in-form overlay.</summary>
     FOverlayCanvas: TD2DCanvas;
     function RichContent(const AHint: string): string;
-    /// <summary>앱이 힌트 색을 정했으면(<c>Application.HintColor</c>·<c>OnShowHint</c>) 그 색과 그 위에서 읽히는 글자색.</summary>
+    /// <summary>If the app set the hint color (<c>Application.HintColor</c>, <c>OnShowHint</c>), that color and a text color readable on it.</summary>
     function OwnColors(var ABack, AText: TColor): Boolean;
-    /// <summary>현재 캡션을 레이어드 표면에 그리고 화면에 올린다.</summary>
+    /// <summary>Draws the current caption on the layered surface and puts it on screen.</summary>
     procedure RenderSurface;
-    /// <summary>그림자·본문·내용을 그린다 — 레이어드 표면(창)과 폼 프레임(오버레이)이 함께 쓴다.</summary>
+    /// <summary>Draws shadow, body and content: shared by the layered surface (window) and the form frame (overlay).</summary>
     procedure DrawHint(AD2D: TD2DCanvas);
     procedure WMEraseBkgnd(var Msg: TWMEraseBkgnd); message WM_ERASEBKGND;
   protected
     procedure CreateParams(var Params: TCreateParams); override;
-    /// <summary>창 핸들이 사라질 때 — 그 핸들에 붙은 고스트를 함께 놓는다.</summary>
+    /// <summary>When the window handle goes away: releases the ghost attached to that handle too.</summary>
     procedure DestroyWnd; override;
     procedure WMShowWindow(var AMessage: TWMShowWindow); message WM_SHOWWINDOW;
     procedure Paint; override;
     procedure OverlayHidden; override;
 
-    /// <summary>힌트 <b>내용</b>의 크기(안쪽 여백·그림자 제외). 파생이 재정의한다.</summary>
-    /// <param name="AHint">잴 글.</param>
-    /// <returns>내용이 차지할 크기(px).</returns>
+    /// <summary>Size of the hint content (excluding padding and shadow). Descendants override it.</summary>
+    /// <param name="AHint">Text to measure.</param>
+    /// <returns>Size the content takes (px).</returns>
     /// <remarks>
-    ///   주의: <b>재는 것과 그리는 것이 짝이다</b> — 이것과 <see cref="DrawContent"/> 를
-    ///   <u>함께</u> 재정의하십시오. 한쪽만 바꾸면 상자와 내용이 어긋난다.
+    ///   Warning: measuring and drawing are a pair — override this and <see cref="DrawContent"/>
+    ///   <u>together</u>. Changing only one makes the box and content disagree.
     /// </remarks>
     function  MeasureContent(const AHint: string): TSize; virtual;
 
-    /// <summary>힌트 <b>내용</b>을 그린다. 배경·테두리·그림자는 이미 그려져 있다.</summary>
-    /// <param name="AD2D">열려 있는 레이어드 표면. 글꼴은 이미 세워져 있다.</param>
-    /// <param name="ABody">둥근 상자의 사각형(그림자 여백 안쪽). 파생이 <b>제 배경</b>을
-    ///   덧칠해도 된다 — 리포트 힌트가 머리글 띠를 그렇게 얹는다.</param>
-    /// <param name="AFg">해석된 글자색.</param>
+    /// <summary>Draws the hint content. Background, border and shadow are already drawn.</summary>
+    /// <param name="AD2D">The open layered surface. The font is already set.</param>
+    /// <param name="ABody">Rectangle of the rounded box (inside the shadow margin). A descendant may paint
+    ///   its own background over it — the report hint lays a header band that way.</param>
+    /// <param name="AFg">Resolved text color.</param>
     procedure DrawContent(AD2D: TD2DCanvas; const ABody: TRect; AFg: TColor); virtual;
 
-    /// <summary>그림자가 먹는 바깥 여백(현재 배율 px). 창이 이만큼 커진다.</summary>
-    /// <param name="ALeftTop">왼쪽·위 여백. <c>hsBottomRight</c> 면 0 이다.</param>
-    /// <param name="ARightBottom">오른쪽·아래 여백.</param>
+    /// <summary>Outer margin the shadow takes (px at the current scale). The window grows by this much.</summary>
+    /// <param name="ALeftTop">Left and top margin. 0 for <c>hsBottomRight</c>.</param>
+    /// <param name="ARightBottom">Right and bottom margin.</param>
     /// <remarks>
-    ///   주의: 본문의 왼쪽 위는 <c>(ALeftTop, ALeftTop)</c> 이다 — 창 좌표를 직접 쓰는 파생은
-    ///   그만큼 밀어야 한다(<c>TBaseHintWindow.SetupDrawText</c> 가 그렇게 한다).
+    ///   Warning: the top left of the body is <c>(ALeftTop, ALeftTop)</c> — a descendant using window coordinates
+    ///   directly must shift by that much (<c>TBaseHintWindow.SetupDrawText</c> does so).
     /// </remarks>
     procedure ShadowInsets(out ALeftTop, ARightBottom: Integer);
 
-    /// <summary>96DPI 기준 실수 값을 현재 배율로 올린다(그림자처럼 1~2px 을 다루는 값용).</summary>
+    /// <summary>Scales a real value at 96 DPI up to the current scale (for values handling 1-2px, such as shadows).</summary>
     function  ScaleF(AValue: Single): Single;
   public
     destructor Destroy; override;
 
     /// <summary>
-    ///   주어진 힌트 텍스트를 HTML 스팬 경로로 렌더할지 판정합니다.
-    ///   전역 <see cref="UseHtml"/> 스위치가 켜져 있고, 텍스트에 실제 마크업이
-    ///   들어있을 때만 True. 마크업이 없는 평문은 항상 기존 평문 경로(워드랩·리터럴
-    ///   '&lt;'/'&amp;')를 유지하여 무회귀를 보장합니다.
+    ///   Decides whether the given hint text is rendered through the HTML span path.
+    ///   True only when the global <see cref="UseHtml"/> switch is on and the text actually contains markup.
+    ///   Plain text without markup always keeps the existing plain path (word wrap, literal
+    ///   '&lt;'/'&amp;'), guaranteeing no regression.
     /// </summary>
-    /// <param name="AText">판정할 힌트 텍스트</param>
-    /// <returns>HTML 경로로 렌더해야 하면 True</returns>
+    /// <param name="AText">Hint text to judge</param>
+    /// <returns>True if it must be rendered through the HTML path</returns>
     class function IsHtmlHint(const AText: string): Boolean;
 
     /// <summary>
-    ///   힌트에 쓸 글꼴을 <b>스타일에서</b> 해석합니다 — 재는 쪽과 그리는 쪽이 같이 부릅니다.
+    ///   Resolves the hint font from the style: called by both the measuring and drawing sides.
     /// </summary>
-    /// <param name="AName">글꼴 이름. 스타일이 비우면 <c>SLang('system.font')</c>.</param>
-    /// <param name="ASize">글꼴 크기(pt). 스타일이 비우면 <see cref="HINT_FONT_SIZE"/>.</param>
+    /// <param name="AName">Font name. <c>SLang('system.font')</c> if the style leaves it empty.</param>
+    /// <param name="ASize">Font size (pt). <see cref="HINT_FONT_SIZE"/> if the style leaves it empty.</param>
     /// <remarks>
-    ///   주의: 글꼴도 색처럼 스타일에서 읽는다 — 여러 자리에 박아 두면 테마로 툴팁 글자 크기를
-    ///   바꿀 수 없고, 한 곳만 고치면 상자와 글자가 어긋난다.
+    ///   Warning: the font is read from the style like colors — if it were fixed in several places, the theme could
+    ///   not change tooltip text size, and fixing only one place would make the box and text disagree.
     /// </remarks>
     class procedure ResolveHintFont(out AName: string; out ASize: Integer); static;
 
-    /// <summary>그림자 여백과 모니터 경계에 맞춰 위치를 보정하고, 포커스를 옮기지 않고 힌트를 최상위에 표시한다.</summary>
+    /// <summary>Adjusts the position for the shadow margin and monitor bounds, and shows the hint topmost without moving focus.</summary>
     procedure ActivateHint(ARect: TRect; const AHint: string); override;
-    /// <summary>힌트 내용을 재고 안쪽 여백과 그림자 여백을 포함한 창 크기를 원점 기준 사각형으로 반환한다.</summary>
+    /// <summary>Measures the hint content and returns the window size, including padding and shadow margin, as an origin-based rectangle.</summary>
     function  CalcHintRect(AMaxWidth: Integer; const AHint: string; AData: TCustomData): TRect; override;
     /// <summary>Wraps the hint to the maximum width passed to CalcHintRect.</summary>
     property WrapContent: Boolean read FWrapContent write FWrapContent;
 
     /// <summary>
-    ///   전역 HTML 힌트 스위치 (기본 <c>True</c>). True 이면 프레임워크 힌트가
-    ///   인식 가능한 마크업(&lt;b&gt;·&lt;i&gt;·&lt;code&gt;·&lt;span color&gt; 등, 또는
-    ///   '&lt;html&gt;' 접두어)을 포함할 때 HTML 로 렌더합니다. 마크업이 없는 평문
-    ///   힌트는 스위치와 무관하게 평문 경로로 처리됩니다. False 로 두면 힌트를
-    ///   항상 평문으로 렌더합니다(HTML 완전 비활성).
+    ///   Global HTML hint switch (default <c>True</c>). If True, framework hints are rendered as HTML when they contain
+    ///   recognizable markup (&lt;b&gt;, &lt;i&gt;, &lt;code&gt;, &lt;span color&gt; etc., or the '&lt;html&gt;'
+    ///   prefix). Plain hints without markup use the plain path regardless of the switch. Set to False to always
+    ///   render hints as plain text (HTML fully disabled).
     /// </summary>
     class property UseHtml: Boolean read FUseHtml write FUseHtml;
   end;
 
   /// <summary>
-  ///   힌트 <b>전역 정책</b>. 표시 시간과 클릭 시 소멸 여부를 앱 전체에 한 번에 적용한다
-  ///   (리뷰 250).
+  ///   Global policy of hints. Applies display time and whether a click dismisses them to the whole app at once.
   /// </summary>
   /// <remarks>
-  ///   값을 바꾼 뒤 <see cref="Apply"/> 를 호출하면 VCL 의 <c>Application.Hint*</c> 에 반영된다.
-  ///   프로퍼티 세터가 자동으로 <c>Apply</c> 를 부르므로 보통은 직접 부를 일이 없다.
+  ///   Calling <see cref="Apply"/> after changing a value applies it to VCL's <c>Application.Hint*</c>.
+  ///   The property setters call <c>Apply</c> automatically, so you usually need not call it.
   /// </remarks>
   THintPolicy = class
   strict private
@@ -180,73 +178,75 @@ type
     class procedure SetHideOnClick(AValue: Boolean); static;
     class procedure SetShowPause(AValue: Integer); static;
   public
-    /// <summary>현재 정책을 VCL 전역 설정에 반영한다.</summary>
+    /// <summary>Applies the current policy to VCL global settings.</summary>
     class procedure Apply; static;
 
     /// <summary>
-    ///   힌트가 저절로 사라지기까지의 시간(ms). <b>0 이면 감추지 않는다</b>(리뷰 250).
-    ///   기본 5000.
+    ///   Time (ms) until a hint disappears by itself. 0 never hides it.
+    ///   Default 5000.
     /// </summary>
     class property HidePause: Integer read FHidePause write SetHidePause;
     /// <summary>
-    ///   마우스 버튼을 누르면 힌트를 즉시 감출지. 기본 True.
-    ///   <c>HidePause=0</c>(안 감춤)과 함께 쓰면 "클릭해야 사라지는 힌트"가 된다.
+    ///   Whether pressing a mouse button hides the hint immediately. Default True.
+    ///   Used with <c>HidePause=0</c> (no hiding), it becomes "a hint that goes away only on click".
     /// </summary>
     class property HideOnClick: Boolean read FHideOnClick write SetHideOnClick;
-    /// <summary>힌트가 뜨기까지의 지연(ms). 기본 500.</summary>
+    /// <summary>Delay (ms) before a hint appears. Default 500.</summary>
     class property ShowPause: Integer read FShowPause write SetShowPause;
-    /// <summary>툴팁 그림자의 모양. 기본 <c>hsBottomRight</c>(OS 툴팁과 같은 모양).</summary>
+    /// <summary>Shape of the tooltip shadow. Default <c>hsBottomRight</c> (same look as the OS tooltip).</summary>
     /// <remarks>
-    ///   주의: <c>Apply</c> 가 필요 없다 — 이 값은 힌트가 <b>뜰 때</b> 읽히므로 바꾸면
-    ///   다음 툴팁부터 바로 적용된다(<c>Application.Hint*</c> 로 나가는 값이 아니다).
+    ///   Warning: <c>Apply</c> is not needed — this value is read when a hint appears, so a change applies from
+    ///   the next tooltip (it is not a value sent to <c>Application.Hint*</c>).
     /// </remarks>
     class property Shadow: THintShadow read FShadow write FShadow;
     /// <summary>
-    ///   그림자 굵기(96DPI 논리 px). 기본 <c>0.75</c>. 0 이하면 그림자를 그리지 않는다.
+    ///   Shadow thickness (96 DPI logical px). Default <c>0.75</c>. No shadow if 0 or less.
     /// </summary>
     /// <remarks>
-    ///   <para>주의: <c>hsBottomRight</c> 에서는 <b>밀기와 번짐이 둘 다</b> 이 값이다 —
-    ///   둘이 같아야 위·왼쪽 몫이 본문 밑에 가려져 우하에만 남는다. 그래서 창은
-    ///   오른쪽·아래로 <c>ShadowSize × 2</c> 만큼 커진다.</para>
+    ///   <para>Warning: in <c>hsBottomRight</c>, both offset and blur are this value —
+    ///   they must be equal so that the top and left shares are hidden under the body and only bottom right remains.
+    ///   So the window grows right and down by <c>ShadowSize × 2</c>.</para>
     ///
-    ///   <para>주의: <b>실수다.</b> 1px 안팎을 다루는 값이라 정수로 두면 150%·200% 에서
-    ///   오차가 그대로 배로 커진다.</para>
+    ///   <para>Warning: it is a real number. It handles values around 1px, so as an integer the error would
+    ///   double as is at 150% and 200%.</para>
     /// </remarks>
     class property ShadowSize: Single read FShadowSize write FShadowSize;
     /// <summary>
-    ///   <see cref="HintText"/> 가 만드는 툴팁의 상세 수준. 기본 <c>hdFull</c>.
+    ///   Detail level of tooltips made by <see cref="HintText"/>. Default <c>hdFull</c>.
     /// </summary>
     /// <remarks>
-    ///   주의: <b>이미 만들어진 힌트 문자열에는 소급되지 않는다</b> — 이 값은 <c>HintText</c> 가
-    ///   글을 <b>지을 때</b> 읽힌다. 앱을 띄운 뒤 바꾸려면 힌트를 다시 지어 넣어야 한다.
-    ///   보통은 시작할 때 한 번 세운다.
+    ///   Warning: not applied retroactively to hint strings already made — this value is read when
+    ///   <c>HintText</c> builds the text. To change it after the app starts, rebuild and assign the hints.
+    ///   Usually set it once at startup.
     /// </remarks>
     class property Detail: THintDetail read FDetail write FDetail;
   end;
 
 /// <summary>
-///   <b>제목 한 줄 + 설명 여러 줄</b> 형태의 툴팁 문자열을 만듭니다.
+///   Makes a tooltip string of one title line + several description lines.
 /// </summary>
-/// <param name="ATitle">굵게 나갈 첫 줄. 무엇인지 한 낱말로 이름 짓는다.</param>
+/// <param name="ATitle">First line, shown bold. Name what it is in one word.</param>
 /// <param name="ABody">
-///   설명. 빈 문자열이면 제목만 돌려준다.
-///   <para>주의: <b>줄을 나눌 자리는 쓰는 쪽이 정한다.</b> 글에 개행(<c>#10</c>·CRLF)이 있으면
-///   <b>거기서만</b> 나누고, 없으면 <b>마침표 뒤</b>에서 나눠 문장 하나를 한 줄로 만든다.
-///   폭만 보고 접으면 「커서가 있는 / 줄을 제목 1로」처럼 뜻이 끊긴 자리에서 갈린다.</para>
-///   <para><paramref name="AWrapWidth"/> 는 그 뒤에도 한 줄이 너무 길 때만 도는
-///   <b>안전장치</b>다 — 힌트 창이 스스로 접지 않아 화면을 가로지르는 한 줄이 되는 것을 막는다.</para>
+///   Description. If an empty string, only the title is returned.
+///   <para>Warning: where to break lines is decided by the caller. If the text has line breaks (<c>#10</c>,
+///   CRLF) it is split only there; otherwise it is split after periods so one sentence is one line.
+///   Folding by width alone splits where the meaning breaks, as in "커서가 있는 / 줄을 제목 1로".</para>
+///   <para><paramref name="AWrapWidth"/> is a safety net that runs only when a line is still too long
+///   afterwards — it keeps the hint window, which does not wrap by itself, from becoming one line across the
+///   screen.</para>
 /// </param>
 /// <param name="AWrapWidth">
-///   한 줄의 최대 너비(<b>반각 글자 수</b>). 한글·한자는 두 칸으로 센다. 기본 60(한글 30자).
+///   Maximum width of a line (number of half-width characters). Hangul and Han characters count as two.
+///   Default 60 (30 Hangul characters).
 /// </param>
-/// <returns>HTML 힌트 문자열. <see cref="THintWindow"/> 가 렌더한다.</returns>
+/// <returns>HTML hint string. <see cref="THintWindow"/> renders it.</returns>
 /// <remarks>
-///   주의: <b>힌트 창은 스스로 줄바꿈하지 않는다</b> — <see cref="THintWindow.CalcHintRect"/>
-///   가 <c>AMaxWidth</c> 를 쓰지 않고 <b>가장 긴 줄</b>이 폭을 정한다. 그래서 긴 설명을
-///   그대로 넣으면 툴팁이 화면을 가로지르는 한 줄이 되어 읽을 수 없다. 나누는 일은
-///   <b>넣는 쪽</b>의 몫이고, 이 함수가 그 일을 한 곳에 모은다.
-///   주의: <c>&amp;</c>·<c>&lt;</c>·<c>&gt;</c> 는 이스케이프한다 — 설명에 부등호가 섞이면
-///   HTML 파서가 태그로 읽어 <b>글자가 통째로 사라진다</b>.
+///   Warning: the hint window does not wrap lines by itself — <see cref="THintWindow.CalcHintRect"/> does not
+///   use <c>AMaxWidth</c> and the longest line decides the width. So a long description put in as is becomes a
+///   tooltip of one line across the screen that cannot be read. Splitting is the job of whoever puts it in,
+///   and this function gathers that job in one place.
+///   Warning: <c>&amp;</c>, <c>&lt;</c> and <c>&gt;</c> are escaped — if a description contains inequality signs,
+///   the HTML parser would read them as tags and the text would vanish entirely.
 /// </remarks>
 /// <example>
 /// <code>
@@ -256,28 +256,28 @@ type
 function HintText(const ATitle, ABody: string; AWrapWidth: Integer = 60): string; overload;
 
 /// <summary>
-///   <b>제목 + 단축키 캡 + 설명</b> 형태의 툴팁 문자열을 만듭니다.
+///   Makes a tooltip string of title + shortcut cap + description.
 /// </summary>
-/// <param name="ATitle">굵게 나갈 첫 줄.</param>
-/// <param name="ABody">설명. 빈 문자열이면 제목 줄만 돌려줍니다.</param>
+/// <param name="ATitle">First line, shown bold.</param>
+/// <param name="ABody">Description. If an empty string, only the title line is returned.</param>
 /// <param name="AShortcut">
-///   단축키(예: <c>'Ctrl+Shift+S'</c>). 빈 문자열이면 2인자 판과 같습니다.
-///   <c>&lt;kbd&gt;</c> 로 감싸 <b>키보드 자판 모양</b>으로 그려지고, 제목 줄의
-///   <b>오른쪽 끝</b>에 붙습니다.
+///   Shortcut (e.g. <c>'Ctrl+Shift+S'</c>). If an empty string, same as the two-argument version.
+///   Wrapped in <c>&lt;kbd&gt;</c> it is drawn as a keyboard key and attached at
+///   the right end of the title line.
 /// </param>
-/// <param name="AWrapWidth">한 줄의 최대 너비(반각 글자 수). 기본 60.</param>
-/// <returns>HTML 힌트 문자열.</returns>
+/// <param name="AWrapWidth">Maximum width of a line (number of half-width characters). Default 60.</param>
+/// <returns>HTML hint string.</returns>
 /// <remarks>
-///   주의: 단축키를 <c>'저장 (Ctrl+S)'</c> 처럼 <b>제목에 넣지 않는다</b> — 괄호 안의 글자는
-///   이름의 일부처럼 읽혀 제목이 길어지고, 여러 항목을 훑을 때 키가 어디부터인지 눈으로
-///   가려내야 한다. 자판 모양은 그 자체로 「이건 키다」를 말하므로 읽지 않아도 구별된다.
-///   주의: <c>&lt;kbd&gt;</c> 렌더링은 <c>'+'</c> 로 나눠 조각마다 캡을 그린다
-///   (<c>Vcl.HtmlText</c> 의 <c>THtmlSpan.Kbd</c>) — 그래서 <c>'Ctrl+Alt+1'</c> 은 캡 셋이 된다.
+///   Warning: do not put the shortcut in the title, as in <c>'저장 (Ctrl+S)'</c> — text in parentheses reads as
+///   part of the name, making the title long, and when scanning several items the eye has to pick out where the key
+///   begins. The keycap shape itself says "this is a key", so it is told apart without reading.
+///   Warning: <c>&lt;kbd&gt;</c> rendering splits at <c>'+'</c> and draws a cap per piece
+///   (<c>THtmlSpan.Kbd</c> of <c>Vcl.HtmlText</c>) — so <c>'Ctrl+Alt+1'</c> becomes three caps.
 /// </remarks>
 function HintText(const ATitle, ABody, AShortcut: string; AWrapWidth: Integer = 60): string; overload;
 
-/// <summary>힌트가 떠 있는 동안 거는 마우스 훅이 지금 걸려 있는지.</summary>
-/// <returns>걸려 있으면 True. 힌트가 숨거나 창이 사라지면 False 로 돌아온다.</returns>
+/// <summary>Whether the mouse hook set while a hint is up is installed now.</summary>
+/// <returns>True if installed. Back to False when the hint hides or the window goes away.</returns>
 function HintMouseHookActive: Boolean;
 
 implementation

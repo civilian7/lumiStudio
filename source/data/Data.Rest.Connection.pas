@@ -4,7 +4,7 @@
 ///   call of any method and gives back the JSON the backend answered, an object or an array.
 /// </summary>
 /// <remarks>
-///   Not published: the token, the API key, the password (a .dfm would keep them in plain text). They are set in code:
+///   Not published: the token, the API key, the password (a form file would keep them in plain text). They are set in code:
 ///   SetToken, SetApiKey, SetPassword.
 /// </remarks>
 unit Data.Rest.Connection;
@@ -69,6 +69,7 @@ type
     property ServerMessage: string read FServerMessage;
   end;
 
+  /// <summary>Connects to one REST backend: its address, the way to sign in (bearer, API key, basic) and common headers.</summary>
   [ComponentPlatforms(pfidWindows)]
   TRestConnection = class(TComponent)
   strict private

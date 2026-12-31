@@ -1,13 +1,17 @@
 ﻿/// <summary>
-///   컬렉션 항목(리본·백스테이지·툴바 하위 항목·상태 표시줄 패널·버튼 편집 단추 …)이 액션을 받게 하는 공용 링크.
+///   Shared link that lets collection items (sub items of ribbon, backstage, toolbar, status bar panels, button edit
+///   buttons …) take actions.
 /// </summary>
 /// <remarks>
-///   <para>항목은 컴포넌트가 아니라 액션의 파괴 알림을 직접 받을 수 없다. 그래서 VCL 의 액션 링크를 쓴다 — 링크는 액션의
-///   손님 목록에 스스로 올라가, 액션이 해제되면 연결이 끊긴다. 소유 컨트롤이 알림을 받아 내려보낼 필요가 없다.</para>
-///   <para>주의: <b>액션이 두 가지다.</b> <c>Vcl.ActionList</c> 의 액션(<c>TAction</c>)은 값을 <b>바꾼 뒤</b> 링크의 <c>Change</c> 를
-///   부르고, <c>System.Actions</c> 의 액션은 <c>SetCaption</c>·<c>SetEnabled</c> 따위를 <b>자기 값을 바꾸기 전에</b> 부른다. 그래서 링크가
-///   새 값과 무엇이 바뀌었는지를 들고, 항목은 액션이 아니라 <b>링크에서</b> 읽는다.</para>
-///   <para>항목은 그 값을 <b>자기 속성으로 옮긴다</b>(VCL 컨트롤의 ActionChange 와 같은 방식). 그리는 코드는 손대지 않는다.</para>
+///   <para>Items are not components and cannot receive an action's destruction notification directly. So VCL's action
+///   link is used: the link adds itself to the action's client list, and the connection is broken when the action is
+///   freed. The owning control need not receive notifications and pass them down.</para>
+///   <para>Warning: there are two kinds of actions. Actions of <c>Vcl.ActionList</c> (<c>TAction</c>) call the
+///   link's <c>Change</c> after changing the value, while actions of <c>System.Actions</c> call things like
+///   <c>SetCaption</c> and <c>SetEnabled</c> before changing their own value. So the link holds the new value
+///   and what changed, and items read from the link, not the action.</para>
+///   <para>Items move those values into their own properties (the same way as ActionChange of VCL controls).
+///   The drawing code is not touched.</para>
 /// </remarks>
 unit Vcl.ItemAction;
 
@@ -22,14 +26,14 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>액션에서 바뀐 표시 값.</summary>
+  /// <summary>Display values changed by the action.</summary>
   TItemActionChange = (icCaption, icEnabled, icVisible, icHint, icChecked, icImage);
   TItemActionChanges = set of TItemActionChange;
 
-  /// <summary>항목을 지금 보여 주는 컨트롤. 접힌 탭의 항목처럼 보이지 않으면 nil 이다.</summary>
+  /// <summary>The control showing the item now. nil if not visible, as with items of a folded tab.</summary>
   TItemShownOn = function: TControl of object;
 
-  /// <summary>항목 하나의 액션 링크. 액션의 표시 값을 들고 있다가 바뀌면 콜백을 부른다.</summary>
+  /// <summary>Action link of one item. Holds the action's display values and calls the callback when they change.</summary>
   TItemActionLink = class(TContainedActionLink)
   private
     FOnChange: TProc;
@@ -43,7 +47,7 @@ type
     FChanges: TItemActionChanges;
     procedure Notify(AChanges: TItemActionChanges);
   protected
-    { Vcl.ActionList 의 액션은 값을 바꾼 뒤 이것을 부른다 }
+    { actions of Vcl.ActionList call this after changing the value }
     procedure Change; override;
     procedure SetCaption(const Value: string); override;
     procedure SetEnabled(Value: Boolean); override;
@@ -51,53 +55,53 @@ type
     procedure SetHint(const Value: string); override;
     procedure SetChecked(Value: Boolean); override;
   public
-    /// <summary>링크를 만든다.</summary>
-    /// <param name="AClient">링크의 주인(항목).</param>
-    /// <param name="AOnChange">표시 값이 바뀔 때 부를 콜백.</param>
+    /// <summary>Creates the link.</summary>
+    /// <param name="AClient">Owner of the link (the item).</param>
+    /// <param name="AOnChange">Callback to call when a display value changes.</param>
     constructor Create(AClient: TObject; const AOnChange: TProc); reintroduce;
     destructor Destroy; override;
-    /// <summary>지금 액션의 값을 모두 읽어 둔다 — 액션을 이을 때 한 번 부른다.</summary>
+    /// <summary>Reads all the current action values: called once when connecting an action.</summary>
     procedure Snapshot;
-    /// <summary>콜백을 부르게 한 변화. 항목은 이 값만 옮긴다.</summary>
+    /// <summary>The change that caused the callback. Items move only these values.</summary>
     property Changes: TItemActionChanges read FChanges;
-    /// <summary>캡션.</summary>
+    /// <summary>Caption.</summary>
     property Caption: string read FCaption;
-    /// <summary>사용 가능 여부.</summary>
+    /// <summary>Whether enabled.</summary>
     property Enabled: Boolean read FEnabled;
-    /// <summary>표시 여부.</summary>
+    /// <summary>Whether visible.</summary>
     property Visible: Boolean read FVisible;
-    /// <summary>힌트.</summary>
+    /// <summary>Hint.</summary>
     property Hint: string read FHint;
-    /// <summary>체크 상태.</summary>
+    /// <summary>Check state.</summary>
     property Checked: Boolean read FChecked;
-    /// <summary>아이콘 이름(SVG 레지스트리). 액션이 VCL TCustomAction 이 아니면 빈 문자열.</summary>
+    /// <summary>Icon name (SVG registry). Empty string if the action is not a VCL TCustomAction.</summary>
     property ImageName: string read FImageName;
   end;
 
-/// <summary>항목의 액션을 바꾼다 — 링크가 없으면 만들고, nil 이면 링크를 푼다. 바꾼 뒤 콜백을 한 번 불러 값을 옮긴다.</summary>
-/// <param name="ALink">항목이 들고 있는 링크(바뀐다).</param>
-/// <param name="AClient">항목.</param>
-/// <param name="AValue">새 액션. nil 이면 연결을 끊는다.</param>
-/// <param name="AOnChange">링크의 값을 항목으로 옮기는 콜백.</param>
-/// <param name="AShownOn">항목을 지금 보여 주는 컨트롤. 비우면 유휴 때 묻지 않는다 — 여는 쪽이 <c>UpdateItemAction</c> 을 부른다.</param>
+/// <summary>Changes the item's action: creates a link if none, releases the link if nil. After changing, calls the callback once to move the values.</summary>
+/// <param name="ALink">The link the item holds (changed).</param>
+/// <param name="AClient">The item.</param>
+/// <param name="AValue">New action. nil breaks the connection.</param>
+/// <param name="AOnChange">Callback that moves the link's values into the item.</param>
+/// <param name="AShownOn">The control showing the item now. If empty, not queried at idle: the opener calls <c>UpdateItemAction</c>.</param>
 procedure SetItemAction(var ALink: TItemActionLink; AClient: TObject; AValue: TBasicAction;
   const AOnChange: TProc; AShownOn: TItemShownOn = nil);
 
-/// <summary>액션의 OnUpdate 를 부른다. 예외는 폼의 유휴 갱신과 같은 규칙으로 알린다(같은 내용은 한 번만).</summary>
-/// <remarks>주의: 처리기가 항목과 그 컨트롤을 없앨 수 있다 — 돌아온 뒤에는 다시 찾을 것.</remarks>
+/// <summary>Calls the action's OnUpdate. Exceptions are reported by the same rule as the form's idle update (the same content only once).</summary>
+/// <remarks>Warning: the handler may destroy the item and its control: look them up again after returning.</remarks>
 procedure UpdateItemAction(AAction: TBasicAction);
 
-/// <summary>AHost 가 지금 보여 주는 항목들의 액션을 갱신한다 — 탭을 바꾸거나 판을 열 때, 첫 그리기 전에 부른다.</summary>
-/// <remarks>주의: 처리기가 AHost 를 없앨 수 있다 — 부르는 쪽의 마지막 일이어야 한다.</remarks>
+/// <summary>Updates the actions of the items AHost shows now: call it when switching tabs or opening a panel, before the first paint.</summary>
+/// <remarks>Warning: the handler may destroy AHost: this must be the caller's last step.</remarks>
 procedure UpdateShownItemActions(AHost: TControl);
 
-/// <summary>항목의 액션. 링크가 없거나 액션이 이미 풀렸으면 nil.</summary>
+/// <summary>The item's action. nil if there is no link or the action is already released.</summary>
 function ItemGetAction(ALink: TItemActionLink): TBasicAction;
 
-/// <summary>항목 클릭을 나눠 보낸다 — 처리기가 따로 있으면 그것, 아니면 액션을 실행한다(TControl.Click 과 같은 규칙).</summary>
-/// <param name="ALink">항목의 링크. nil 이어도 된다.</param>
-/// <param name="ASender">처리기에 넘길 보낸 쪽(항목).</param>
-/// <param name="AHandler">항목의 OnClick. 비어 있어도 된다.</param>
+/// <summary>Dispatches an item click: the handler if there is one, otherwise executes the action (the same rule as TControl.Click).</summary>
+/// <param name="ALink">The item's link. May be nil.</param>
+/// <param name="ASender">Sender to pass to the handler (the item).</param>
+/// <param name="AHandler">The item's OnClick. May be empty.</param>
 procedure DispatchItemClick(ALink: TItemActionLink; ASender: TObject; const AHandler: TNotifyEvent);
 
 implementation

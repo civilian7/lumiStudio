@@ -1,6 +1,7 @@
 ﻿/// <summary>
-///   RFC 4180 CSV/TSV 리더·라이터. 스트리밍 리더(따옴표 멀티라인 레코드 누적) +
-///     자동 escape 라이터 + 편의 일괄. 인코딩 TEncoding 파라미터(기본 UTF-8, BOM 감지).
+///   RFC 4180 CSV/TSV reader and writer. Streaming reader (accumulates quoted multiline records) +
+///     auto-escaping writer + convenience bulk operations. Encoding is a TEncoding parameter (default UTF-8, BOM
+///     detection).
 /// </summary>
 unit System.Csv;
 
@@ -17,26 +18,26 @@ resourcestring
   SCsvColumnNotFound = 'TCsvReader: 컬럼 없음 "%s"';
 
 type
-  /// <summary>요청한 열 이름이 헤더에 없을 때 발생하는 예외입니다.</summary>
+  /// <summary>Exception raised when the requested column name is not in the header.</summary>
   ECsvError = class(Exception);
 
   /// <summary>
-  ///   CSV 파싱/쓰기 옵션.
+  ///   CSV parsing and writing options.
   /// </summary>
   TCsvOptions = record
-    Delimiter: Char;      // 기본 ','
-    Quote: Char;          // 기본 '"'
-    HasHeader: Boolean;   // 기본 False
-    TrimFields: Boolean;  // 기본 False (비-따옴표 필드만 트림)
+    Delimiter: Char;      // default ','
+    Quote: Char;          // default '"'
+    HasHeader: Boolean;   // default False
+    TrimFields: Boolean;  // default False (trims unquoted fields only)
 
-    /// <summary>구분자는 쉼표, 인용 문자는 큰따옴표로 설정하고 헤더 읽기와 필드 공백 제거를 끈 옵션을 반환합니다.</summary>
+    /// <summary>Returns options with comma delimiter, double-quote quote character, header reading and trimming off.</summary>
     class function Default: TCsvOptions; static;
-    /// <summary>기본 CSV 옵션에서 구분자만 탭으로 바꾼 옵션을 반환합니다.</summary>
+    /// <summary>Returns the default CSV options with only the delimiter changed to tab.</summary>
     class function Tsv: TCsvOptions; static;
   end;
 
   /// <summary>
-  ///   스트리밍 CSV 리더. Next 로 논리 레코드 단위 읽기, 위치/헤더명 필드 접근.
+  ///   Streaming CSV reader. Next reads one logical record at a time; fields are accessed by position or header name.
   /// </summary>
   TCsvReader = class
   strict private
@@ -54,37 +55,39 @@ type
     constructor Create(AStream: TStream; AOwnsStream: Boolean; const AOptions: TCsvOptions; AEncoding: TEncoding = nil);
     destructor Destroy; override;
 
-    /// <summary>헤더 이름으로 현재 레코드의 필드 값을 읽습니다. 이름이 없으면 ECsvError 가 발생합니다.</summary>
-    /// <remarks>주의: 같은 이름이 여럿이면 첫 열을 사용하며, 현재 레코드에 해당 위치가 없으면 빈 문자열을 반환합니다.</remarks>
+    /// <summary>Reads a field of the current record by header name. Raises ECsvError if there is no such name.</summary>
+    /// <remarks>Warning: with duplicate names the first column is used, and if the current record has no field at that
+    /// position an empty string is returned.</remarks>
     function Field(const AName: string): string;
-    /// <summary>0부터 시작하는 인덱스로 현재 레코드의 필드 값을 읽습니다.</summary>
-    /// <remarks>주의: 인덱스가 범위를 벗어나면 빈 문자열을 반환한다.</remarks>
+    /// <summary>Reads a field of the current record by zero-based index.</summary>
+    /// <remarks>Warning: returns an empty string if the index is out of range.</remarks>
     function FieldByIndex(AIndex: Integer): string;
-    /// <summary>파일을 읽기 전용으로 열고 스트림을 소유하는 리더를 생성합니다.</summary>
-    /// <param name="AEncoding">BOM 이 없을 때 사용할 인코딩입니다. nil 이면 UTF-8 을 사용합니다.</param>
+    /// <summary>Opens a file read-only and creates a reader that owns the stream.</summary>
+    /// <param name="AEncoding">Encoding used when there is no BOM. UTF-8 if nil.</param>
     class function FromFile(const AFileName: string; const AOptions: TCsvOptions; AEncoding: TEncoding = nil): TCsvReader; static;
-    /// <summary>문자열을 UTF-8 메모리 스트림으로 변환해 읽는 리더를 생성합니다.</summary>
+    /// <summary>Creates a reader that reads the string converted to a UTF-8 memory stream.</summary>
     class function FromString(const AText: string; const AOptions: TCsvOptions): TCsvReader; static;
-    /// <summary>지정한 이름이 읽어 둔 헤더에 있는지 확인합니다.</summary>
-    /// <remarks>주의: HasHeader 가 꺼져 있으면 항상 False 를 반환합니다.</remarks>
+    /// <summary>Checks whether the given name is in the header that was read.</summary>
+    /// <remarks>Warning: always returns False if HasHeader is off.</remarks>
     function HasColumn(const AName: string): Boolean;
-    /// <summary>다음 논리 레코드를 읽어 Current 를 갱신하고, 읽을 레코드가 없으면 False 를 반환합니다.</summary>
+    /// <summary>Reads the next logical record into Current; returns False when there is no record to read.</summary>
     /// <remarks>
-    ///   주의: 따옴표 안의 줄바꿈은 LF 로 바뀝니다.
-    ///   주의: 입력이 끝나거나 레코드 버퍼가 16,777,216 UTF-16 코드 단위를 넘으면 닫히지 않은 따옴표가 있어도 레코드를 반환합니다.
+    ///   Warning: line breaks inside quotes become LF.
+    ///   Warning: if the input ends or the record buffer exceeds 16,777,216 UTF-16 code units, the record is returned
+    ///   even with an unclosed quote.
     /// </remarks>
     function Next: Boolean;
 
-    /// <summary>마지막으로 읽은 데이터 레코드의 필드 배열입니다.</summary>
-    /// <remarks>주의: Next 가 False 를 반환해도 마지막 레코드가 남습니다.</remarks>
+    /// <summary>Field array of the last data record read.</summary>
+    /// <remarks>Warning: the last record remains even after Next returns False.</remarks>
     property Current: TArray<string> read FCurrent;
-    /// <summary>HasHeader 가 켜져 있을 때 첫 레코드에서 읽은 열 이름을 원래 순서대로 담은 배열입니다.</summary>
-    /// <remarks>주의: 배열에서 이름을 바꿔도 이름으로 조회할 때 쓰는 헤더 매핑은 갱신되지 않습니다.</remarks>
+    /// <summary>Column names read from the first record when HasHeader is on, in their original order.</summary>
+    /// <remarks>Warning: renaming in this array does not update the header mapping used for lookup by name.</remarks>
     property Headers: TArray<string> read FHeaders;
   end;
 
   /// <summary>
-  ///   CSV 라이터. WriteRow 가 필요한 필드만 따옴표로 감싸고 내부 따옴표 이중화, CRLF 종료.
+  ///   CSV writer. WriteRow quotes only the fields that need it, doubles inner quotes and ends with CRLF.
   /// </summary>
   TCsvWriter = class
   strict private
@@ -95,55 +98,58 @@ type
 
     function  EscapeField(const AValue: string): string;
   public
-    /// <summary>CSV 라이터를 생성합니다.</summary>
-    /// <param name="AWriteBom">False 면 UTF-8 계열 인코딩의 preamble(BOM) 기록을 억제합니다.
-    ///   RTL TStreamWriter 는 스트림 Position=0 이면 무조건 preamble 을 기록하므로, preamble 이
-    ///   빈 UTF-8 인코딩으로 대체해 억제합니다. UTF-8 외 인코딩은 억제를 지원하지 않아 BOM 이 그대로 기록됩니다.</param>
+    /// <summary>Creates a CSV writer.</summary>
+    /// <param name="AWriteBom">If False, suppresses writing the preamble (BOM) of UTF-8 family encodings.
+    ///   The RTL TStreamWriter always writes the preamble when the stream Position is 0, so it is suppressed by
+    ///   substituting a UTF-8 encoding with an empty preamble. Suppression is not supported for non-UTF-8 encodings;
+    ///   their BOM is written.</param>
     constructor Create(AStream: TStream; AOwnsStream: Boolean; const AOptions: TCsvOptions; AEncoding: TEncoding = nil; AWriteBom: Boolean = True);
     destructor Destroy; override;
 
-    /// <summary>필드를 구분자로 연결하고 필요한 필드를 따옴표로 감싸며, 내부 따옴표는 이중화하고 레코드는 CRLF 로 끝냅니다.</summary>
+    /// <summary>Joins fields with the delimiter, quoting those that need it, doubling inner quotes, ending with CRLF.</summary>
     procedure WriteRow(const AFields: TArray<string>);
   end;
 
   /// <summary>
-  ///   CSV 편의(클래스 메서드). 일괄 읽기/쓰기.
+  ///   CSV convenience (class methods). Bulk read and write.
   /// </summary>
   TCsv = class
     /// <summary>
-    ///   CSV 텍스트의 앞부분 레코드를 표본으로 구분자를 추정합니다. 읽기 옵션을 스스로 바꾸지 않으므로
-    ///   결과를 <c>TCsvOptions.Delimiter</c> 에 넣는 것은 호출자의 선택입니다(옵트인).
+    ///   Guesses the delimiter from a sample of the leading records of CSV text. It does not change the read options
+    ///   itself, so putting the result into <c>TCsvOptions.Delimiter</c> is the caller's choice (opt-in).
     /// </summary>
-    /// <param name="AText">CSV 텍스트. 따옴표 안의 줄바꿈은 레코드를 나누지 않습니다.</param>
-    /// <param name="AMaxRecords">표본으로 삼을 비어 있지 않은 레코드 수(최소 1).</param>
-    /// <param name="AQuote">따옴표 문자. 따옴표 안의 후보 문자는 세지 않습니다.</param>
-    /// <param name="ADefault">어느 후보도 성립하지 않을 때 돌려줄 구분자.</param>
+    /// <param name="AText">CSV text. Line breaks inside quotes do not split records.</param>
+    /// <param name="AMaxRecords">Number of non-empty records to sample (at least 1).</param>
+    /// <param name="AQuote">Quote character. Candidate characters inside quotes are not counted.</param>
+    /// <param name="ADefault">Delimiter to return when no candidate qualifies.</param>
     /// <returns>
-    ///   후보(<c>,</c> · 탭 · <c>;</c> · <c>|</c>) 가운데 표본의 모든 레코드에 같은 개수로 나타나고
-    ///   전체 개수가 가장 많은 문자. 동률이면 앞의 후보.
+    ///   Among the candidates (<c>,</c> · tab · <c>;</c> · <c>|</c>), the character that appears the same number of
+    ///   times in every sampled record and has the highest total count. On a tie, the earlier candidate.
     /// </returns>
     /// <remarks>
-    ///   주의: 한 줄짜리 표본은 「가장 많이 나온 문자」로만 정해진다 — 값 안에 쉼표가 많은 세미콜론
-    ///   파일이면 틀릴 수 있다. 여러 레코드를 넘길수록 개수 일치 조건이 오판을 걸러 낸다.
+    ///   Warning: a one-line sample is decided only by "the most frequent character", so a semicolon file with many
+    ///   commas in its values can be guessed wrong. The more records you pass, the better the equal-count condition
+    ///   filters out wrong guesses.
     /// </remarks>
     class function DetectDelimiter(const AText: string; AMaxRecords: Integer = 5; AQuote: Char = '"';
       ADefault: Char = ','): Char; static;
     /// <summary>
-    ///   이미 줄 단위로 나눈 표본으로 구분자를 추정합니다. 규칙은 <see cref="DetectDelimiter"/> 와 같습니다.
+    ///   Guesses the delimiter from a sample already split into lines. Same rules as <see cref="DetectDelimiter"/>.
     /// </summary>
-    /// <param name="ALines">표본 줄. 공백뿐인 줄은 건너뜁니다.</param>
-    /// <param name="AQuote">따옴표 문자.</param>
-    /// <param name="ADefault">어느 후보도 성립하지 않을 때 돌려줄 구분자.</param>
-    /// <returns>추정한 구분자.</returns>
+    /// <param name="ALines">Sample lines. Lines with only whitespace are skipped.</param>
+    /// <param name="AQuote">Quote character.</param>
+    /// <param name="ADefault">Delimiter to return when no candidate qualifies.</param>
+    /// <returns>The guessed delimiter.</returns>
     class function DetectDelimiterInLines(const ALines: TArray<string>; AQuote: Char = '"';
       ADefault: Char = ','): Char; static;
-    /// <summary>문자열의 모든 데이터 레코드를 필드 배열로 읽습니다. HasHeader 가 켜져 있으면 첫 레코드를 제외합니다.</summary>
+    /// <summary>Reads all data records of a string as field arrays. Excludes the first record if HasHeader is on.</summary>
     class function ReadAll(const AText: string; const AOptions: TCsvOptions): TArray<TArray<string>>; static;
-    /// <summary>파일의 모든 데이터 레코드를 필드 배열로 읽습니다. HasHeader 가 켜져 있으면 첫 레코드를 제외합니다.</summary>
-    /// <param name="AEncoding">BOM 이 없을 때 사용할 인코딩입니다. nil 이면 UTF-8 을 사용합니다.</param>
+    /// <summary>Reads all data records of a file as field arrays. Excludes the first record if HasHeader is on.</summary>
+    /// <param name="AEncoding">Encoding used when there is no BOM. UTF-8 if nil.</param>
     class function ReadAllFromFile(const AFileName: string; const AOptions: TCsvOptions; AEncoding: TEncoding = nil): TArray<TArray<string>>; static;
-    /// <summary>각 필드 배열을 CRLF 로 끝나는 레코드로 써서 BOM 없는 문자열로 반환합니다.</summary>
-    /// <remarks>주의: HasHeader 를 켜도 헤더를 자동으로 쓰지 않습니다. 헤더가 필요하면 첫 레코드로 전달합니다.</remarks>
+    /// <summary>Writes each field array as a CRLF-terminated record and returns a string without BOM.</summary>
+    /// <remarks>Warning: no header is written automatically even if HasHeader is on. If you need a header, pass it as
+    /// the first record.</remarks>
     class function WriteAll(const ARows: TArray<TArray<string>>; const AOptions: TCsvOptions): string; static;
   end;
 

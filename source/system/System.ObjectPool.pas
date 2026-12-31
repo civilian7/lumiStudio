@@ -1,9 +1,10 @@
 ﻿/// <summary>
-///   범용 스레드 안전 오브젝트 풀. 자주 생성/해제되는 객체를 재사용해 할당 오버헤드를 줄인다.
-///     팩토리(TFunc&lt;T&gt;)로 생성하고 reset 콜백으로 재사용 전 상태를 정리한다.
-///     명시적 Return 과 RAII 핸들(Rent/IPooled) 둘 다 제공.
-///     락은 TRTLCriticalSection(System.ThreadPoolExt 일관). 콜백은 전부 락 밖 호출 → 재진입/데드락 회피.
-///     계약: IPooled 핸들은 자신을 발급한 풀보다 먼저 해제되어야 한다(풀이 더 오래 살 것).
+///   General thread-safe object pool. Reuses frequently created and freed objects to reduce allocation overhead.
+///     Creates with a factory (TFunc&lt;T&gt;) and cleans up state before reuse with a reset callback.
+///     Provides both explicit Return and an RAII handle (Rent/IPooled).
+///     The lock is TRTLCriticalSection (consistent with System.ThreadPoolExt). All callbacks are called outside the
+///     lock, avoiding re-entrancy and deadlock.
+///     Contract: an IPooled handle must be freed before the pool that issued it (the pool must live longer).
 /// </summary>
 unit System.ObjectPool;
 
@@ -21,26 +22,26 @@ const
   { in the interface: the generic methods use it, and FPC compiles their
     specializations in the units that use them, which do not see this unit's
     implementation }
-  CDefaultPoolCapacity = 8;   // FItems 초기 용량
+  CDefaultPoolCapacity = 8;   // Initial capacity of FItems
 
 type
   /// <summary>
-  ///   풀에서 빌린 객체의 RAII 핸들. 참조 해제 시 자동으로 풀에 반환된다.
+  ///   RAII handle of an object borrowed from the pool. Returned to the pool automatically when references are released.
   /// </summary>
   IPooled<T: class> = interface
     /// <summary>
-    ///   풀 반환을 포기하고 객체 소유권을 호출자에게 넘긴다(풀에서 영구 이탈).
-    ///     Detach 후에도 Item 은 유효하며, 호출자가 해당 객체의 해제를 책임진다.
+    ///   Gives up returning to the pool and hands object ownership to the caller (leaves the pool permanently).
+    ///     Item stays valid after Detach, and the caller is responsible for freeing the object.
     /// </summary>
     procedure Detach;
     /// <summary>
-    ///   빌린 객체.
+    ///   The borrowed object.
     /// </summary>
     function  Item: T;
   end;
 
   /// <summary>
-  ///   IPooled 구현. 반환 동작은 생성 시 받은 클로저(풀.Return 캡처)로 수행.
+  ///   IPooled implementation. Returning is done by the closure received at creation (capturing pool.Return).
   /// </summary>
   TPooledHandle<T: class> = class(TInterfacedObject, IPooled<T>)
   strict private
@@ -51,14 +52,14 @@ type
     constructor Create(const AReturnProc: TProc<T>; AItem: T);
     destructor Destroy; override;
 
-    /// <summary>핸들 해제 시 객체를 풀에 자동으로 반환하지 않도록 하고, 객체 해제 책임을 호출자에게 넘긴다.</summary>
+    /// <summary>Stops the automatic return on release and hands responsibility for freeing the object to the caller.</summary>
     procedure Detach;
-    /// <summary>핸들 생성 시 받은 객체를 돌려준다. Detach 후에도 같은 객체 참조를 반환한다.</summary>
+    /// <summary>Returns the object received at creation. Returns the same reference even after Detach.</summary>
     function  Item: T;
   end;
 
   /// <summary>
-  ///   범용 스레드 안전 오브젝트 풀.
+  ///   General thread-safe object pool.
   /// </summary>
   TObjectPool<T: class> = class
   strict private
@@ -76,50 +77,50 @@ type
     function  TryStore(AItem: T): Boolean;
   public
     /// <summary>
-    ///   풀 생성.
+    ///   Creates the pool.
     /// </summary>
     /// <param name="AFactory">
-    ///   빈 풀에서 새 객체를 만드는 팩토리(필수).
+    ///   Factory making new objects from an empty pool (required).
     /// </param>
     /// <param name="AReset">
-    ///   Return 시 객체 상태를 정리하는 콜백(nil이면 생략).
+    ///   Callback cleaning object state on Return (skipped if nil).
     /// </param>
     /// <param name="AOnDestroy">
-    ///   상한 초과/Clear/Destroy 시 객체 해제 훅(nil이면 T.Free).
+    ///   Object release hook on exceeding the limit, Clear or Destroy (T.Free if nil).
     /// </param>
     /// <param name="AMaxSize">
-    ///   보관 상한. 0이면 무제한.
+    ///   Retention limit. Unlimited if 0.
     /// </param>
     constructor Create(const AFactory: TFunc<T>; const AReset: TProc<T> = nil; const AOnDestroy: TProc<T> = nil; AMaxSize: Integer = 0);
     destructor Destroy; override;
 
     /// <summary>
-    ///   객체를 빌린다. 보관분이 없으면 팩토리로 생성.
+    ///   Borrows an object. Creates with the factory if none is retained.
     /// </summary>
     function  Acquire: T;
     /// <summary>
-    ///   보관 중인 객체를 전부 해제(풀 객체 자체는 유지).
+    ///   Frees all retained objects (the pool itself stays).
     /// </summary>
     procedure Clear;
     /// <summary>
-    ///   N개를 미리 생성해 보관(상한까지).
+    ///   Creates N objects in advance and retains them (up to the limit).
     /// </summary>
     procedure Prewarm(ACount: Integer);
     /// <summary>
-    ///   RAII 핸들로 빌린다. 핸들 해제 시 자동 Return.
+    ///   Borrows as an RAII handle. Returns automatically when the handle is released.
     /// </summary>
     function  Rent: IPooled<T>;
     /// <summary>
-    ///   객체를 반환한다. 상한 초과면 해제, 아니면 reset 후 보관.
+    ///   Returns an object. Freed if over the limit, otherwise reset and retained.
     /// </summary>
     procedure Return(AItem: T);
 
     /// <summary>
-    ///   현재 보관 중인 객체 수(스냅샷).
+    ///   Number of objects now retained (snapshot).
     /// </summary>
     property Count: Integer read GetCount;
     /// <summary>
-    ///   보관 상한(0=무제한).
+    ///   Retention limit (0 = unlimited).
     /// </summary>
     property MaxSize: Integer read FMaxSize;
   end;

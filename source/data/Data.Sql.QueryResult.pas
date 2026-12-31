@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   DB 엔진에 독립적인 쿼리 실행 결과 컨테이너.
+///   Query execution result container independent of the DB engine.
 /// </summary>
 unit Data.Sql.QueryResult;
 
@@ -13,55 +13,59 @@ uses
 
 const
   /// <summary>
-  ///   NULL 셀 표현. #1 접두어로 일반 텍스트 'NULL'과 구분.
-  ///   그리드에서 NULL 스타일 적용 시 이 값으로 판별합니다.
-  ///   모든 DB Provider (SQLite/MySQL/PostgreSQL)에서 동일하게 사용.
+  ///   NULL cell representation. Distinguished from the ordinary text 'NULL' by the #1 prefix.
+  ///   The grid uses this value to determine when to apply the NULL style.
+  ///   Used identically by all DB Providers (SQLite/MySQL/PostgreSQL).
   /// </summary>
   NULL_MARKER = #1'NULL';
 
 type
   /// <summary>
-  ///   쿼리 실행 결과의 컬럼 정보
+  ///   Column information of a query execution result
   /// </summary>
   TResultColumn = record
     Name: string;
     DeclType: string;
-    /// <summary>표의 DECIMAL·NUMERIC 열이고 소수 자리를 아는지. 식의 결과와 자릿수 없는 NUMERIC 은 모릅니다.</summary>
+    /// <summary>Whether it is a DECIMAL or NUMERIC column of a table and its decimal places are known. Unknown for
+/// results of expressions and NUMERIC without digit counts.</summary>
     HasDecimals: Boolean;
-    /// <summary>열이 지키는 소수 자리. HasDecimals 일 때만 뜻이 있습니다.</summary>
+    /// <summary>The decimal places the column keeps. Meaningful only when HasDecimals.</summary>
     Decimals: Integer;
-    /// <summary>열이 반올림해 버리는 정수 자리의 수. numeric(5,-2) 는 2 이고 Decimals 는 0 입니다. 보통은 0.</summary>
+    /// <summary>Number of integer digits the column rounds away. numeric(5,-2) is 2 and Decimals is 0. Usually
+/// 0.</summary>
     RoundedDigits: Integer;
-    /// <summary>DECIMAL·NUMERIC 열이나 식이 가질 수 있는 유효 숫자의 수. 서버가 알리지 않으면 0(모름)입니다.</summary>
-    /// <remarks>이 함수가 없는 옛 드라이버 DLL 에서도 0 입니다. 0 을 「짧다」로 읽지 마십시오.</remarks>
+    /// <summary>Number of significant digits a DECIMAL or NUMERIC column or expression can have. 0 (unknown) if the
+/// server does not tell.</summary>
+    /// <remarks>Also 0 with old driver DLLs without this function. Do not read 0 as 'short'.</remarks>
     Precision: Integer;
   end;
 
 const
   /// <summary>
-  ///   BLOB Lazy 조회용 rowid 컬럼 별칭. Data.Sql.SQLite.Query 가 단일 테이블 SELECT 감지 시
-  ///   SQL 앞에 'rowid AS _rowid_' 를 자동 부가. 결과 표시 시 그리드에서 자동 숨김.
+  ///   Alias of the rowid column for lazy BLOB queries. Data.Sql.SQLite.Query automatically adds
+  ///   'rowid AS _rowid_' in front of the SQL when it detects a single-table SELECT. Hidden automatically by the
+  ///   grid when showing results.
   /// </summary>
   ROWID_HIDDEN_COL = '_rowid_';
 
 type
   /// <summary>
-  ///   BLOB 셀 데이터 (행, 열 기반). 작은 BLOB 은 Data 에 전체 캐싱.
-  ///   임계값 초과 시 Data 는 비어있고 SourceTable/SourceColumn/RowId 로 Lazy 조회.
+  ///   BLOB cell data (row/column based). Small BLOBs are cached whole in Data.
+  ///   Above the threshold Data is empty and it is queried lazily with SourceTable/SourceColumn/RowId.
   /// </summary>
   TSqlBlobData = record
     Row: Integer;
     Col: Integer;
     Size: Integer;
-    Data: TBytes;            { 캐싱된 전체 데이터. 임계값 초과 시 nil. }
-    SourceTable: string;     { Lazy 조회용 — SQLite Provider 가 채움 (단일 테이블 SELECT 한정) }
-    SourceColumn: string;    { 표에서의 열 이름(별칭이 아님). 식이면 빈 문자열이고 RowKey 도 없다. }
-    RowKey: string;          { 빈 문자열 = 알 수 없음 (Lazy 불가). SQLite rowid 정수문자열,
-                               Oracle ROWID, PG ctid, MSSQL hex 등 dialect 별 자유 형식. }
+    Data: TBytes;            { Cached whole data. nil above the threshold. }
+    SourceTable: string;     { For lazy queries — filled by the SQLite Provider (single-table SELECT only) }
+    SourceColumn: string;    { Column name in the table (not the alias). An empty string for an expression, and there is no RowKey either. }
+    RowKey: string;          { empty string = unknown (lazy not possible). SQLite rowid integer string,
+                               Oracle ROWID, PG ctid, MSSQL hex etc., free form per dialect. }
   end;
 
   /// <summary>
-  ///   쿼리 실행 결과 (SELECT 등). DB 엔진에 독립적.
+  ///   Query execution result (SELECT etc.). Independent of the DB engine.
   /// </summary>
   TQueryResult = class
   private
@@ -80,9 +84,9 @@ type
     FSuccess: Boolean;
 
     /// <summary>
-    ///   (Row,Col) → FBlobList 인덱스 조회용 캐시를 보장합니다.
-    ///   FBlobList 는 append-only 이므로 Count 변동을 감지하면 다시 빌드합니다.
-    ///   중복 (Row,Col) 키는 선형 스캔과 동일하게 최소 인덱스를 유지합니다.
+    ///   Ensures the cache for looking up (Row,Col) → FBlobList index.
+    ///   FBlobList is append-only, so it is rebuilt when a change in Count is detected.
+    ///   For duplicate (Row,Col) keys it keeps the lowest index, the same as a linear scan.
     /// </summary>
     procedure EnsureBlobIndex;
     function GetRowCount: Integer;
@@ -90,59 +94,64 @@ type
     constructor Create;
     destructor Destroy; override;
 
-    /// <summary>0부터 시작하는 행·열 인덱스로 첫 BLOB 항목의 캐시된 바이트를 반환합니다.</summary>
-    /// <returns>항목이 없거나 바이트가 캐시되지 않았으면 nil.</returns>
+    /// <summary>Returns the cached bytes of the first BLOB item by 0-based row and column index.</summary>
+    /// <returns>nil if there is no item or the bytes are not cached.</returns>
     function GetBlobData(ARow, ACol: Integer): TBytes;
-    /// <summary>0부터 시작하는 행·열 인덱스에 BLOB 항목이 등록되어 있는지 확인합니다.</summary>
-    /// <remarks>캐시된 바이트가 없는 항목도 등록되어 있으면 True.</remarks>
+    /// <summary>Checks whether a BLOB item is registered at a 0-based row and column index.</summary>
+    /// <remarks>True for an item without cached bytes too, if it is registered.</remarks>
     function HasBlob(ARow, ACol: Integer): Boolean;
 
-    /// <summary>결과에 등록된 BLOB 셀의 좌표, 크기, 캐시 데이터 및 조회 정보를 담는 목록.</summary>
-    /// <remarks>주의: 항목은 끝에만 추가합니다. 개수를 바꾸지 않고 순서나 좌표를 변경하면 조회 인덱스에 반영되지 않을 수 있습니다.</remarks>
+    /// <summary>List holding the coordinates, size, cached data and query information of the BLOB cells registered in
+/// the result.</summary>
+    /// <remarks>Warning: add items only at the end. Changing order or coordinates without changing the count may
+    /// not be reflected in the lookup index.</remarks>
     property BlobList: TList<TSqlBlobData> read FBlobList;
-    /// <summary>SQL 실행으로 영향을 받은 행 수.</summary>
-    /// <remarks>주의: SQL Server 에서 <c>SET NOCOUNT ON</c> 이면 바뀐 행이 있어도 0 이다. 0 을 「그 행이 없다」로 읽을 문장은
-    ///   <c>IDbChangeCount.QueryCounted</c> 로 실행하고 <c>ChangesUnknown</c> 도 볼 것.</remarks>
+    /// <summary>Number of rows affected by SQL execution.</summary>
+    /// <remarks>Warning: with <c>SET NOCOUNT ON</c> on SQL Server it is 0 even if rows were changed. A statement
+    /// that reads 0 as 'the row does not exist' should be run with
+    ///   <c>IDbChangeCount.QueryCounted</c>, and <c>ChangesUnknown</c> should be checked too.</remarks>
     property Changes: Int64 read FChanges write FChanges;
-    /// <summary><c>QueryCounted</c> 로 실행한 문장의 행 수를 알 수 없었으면 True. 그때 Changes 의 0 은 「모름」이다.</summary>
+    /// <summary>True if the row count of a statement run with <c>QueryCounted</c> could not be known. Then a 0 in
+/// Changes means 'unknown'.</summary>
     property ChangesUnknown: Boolean read FChangesUnknown write FChangesUnknown;
-    /// <summary>결과 열 순서대로 담은 열 이름과 선언 타입 정보.</summary>
+    /// <summary>Column names and declared type information, in result column order.</summary>
     property Columns: TArray<TResultColumn> read FColumns write FColumns;
-    /// <summary>쿼리 처리에 걸린 시간 (밀리초).</summary>
+    /// <summary>Time taken to process the query (milliseconds).</summary>
     property ElapsedMs: Double read FElapsedMs write FElapsedMs;
-    /// <summary>쿼리 실행이나 결과 읽기 중 발생한 오류 메시지.</summary>
+    /// <summary>Error message raised during query execution or result reading.</summary>
     property ErrorMessage: string read FErrorMessage write FErrorMessage;
-    /// <summary>현재 페이지 뒤에 더 읽을 행이 있을 가능성을 나타냅니다.</summary>
+    /// <summary>Indicates that there may be more rows to read after the current page.</summary>
     property HasMore: Boolean read FHasMore write FHasMore;
-    /// <summary>쿼리가 결과 열을 반환하는지 여부. 결과가 0행이어도 열이 있으면 True.</summary>
+    /// <summary>Whether the query returns result columns. True if there are columns even with 0 result rows.</summary>
     property IsSelect: Boolean read FIsSelect write FIsSelect;
-    /// <summary>현재 Rows에 담긴 결과 행 수.</summary>
+    /// <summary>Number of result rows currently held in Rows.</summary>
     property RowCount: Integer read GetRowCount;
-    /// <summary>각 결과 행을 열 순서의 문자열 배열로 저장한 목록. SQL NULL은 NULL_MARKER로 표시.</summary>
+    /// <summary>List storing each result row as a string array in column order. SQL NULL is marked with
+/// NULL_MARKER.</summary>
     property Rows: TList<TArray<string>> read FRows;
-    /// <summary>마지막 오류의 SQLSTATE 코드 (예: '42601'). 성공 시 빈 문자열.</summary>
+    /// <summary>SQLSTATE code of the last error (e.g. '42601'). An empty string on success.</summary>
     property SqlState: string read FSqlState write FSqlState;
-    /// <summary>쿼리 실행 성공 여부.</summary>
+    /// <summary>Whether query execution succeeded.</summary>
     property Success: Boolean read FSuccess write FSuccess;
   end;
 
 /// <summary>
-///   SQL에서 :param 패턴을 추출합니다. (DB 엔진 무관)
+///   Extracts :param patterns from SQL. (DB-engine independent)
 /// </summary>
 function ExtractSQLParams(const ASQL: string): TArray<string>;
 
-/// <summary>드라이버가 글자로 준 날짜·시각을 값으로 바꾼다.</summary>
+/// <summary>Turns a date and time given by the driver as text into a value.</summary>
 /// <remarks>
-///   주의: <b>시스템 로캘에 기대지 않는다.</b> 드라이버는 <c>yyyy-mm-dd hh:nn:ss</c> 꼴로 주는데, 그것을
-///   <c>TryStrToDateTime</c> 으로 읽으면 날짜 형식이 다른 Windows(영어권의 <c>M/d/yyyy</c>)에서 전부 실패해
-///   날짜 컬럼이 NULL 로 보인다 — 그 행을 고쳐 저장하면 NULL 이 DB 에 쓰인다.
-///   <para>받는 꼴: <c>yyyy-mm-dd</c>, <c>yyyy-mm-dd hh:nn[:ss[.fff]]</c>(가운데는 공백이나 <c>T</c>),
-///   <c>hh:nn[:ss[.fff]]</c>. 뒤에 붙은 시간대 표기는 버리고 적힌 시각을 그대로 쓴다.
-///   이 꼴이 아니면 마지막으로 시스템 로캘로 읽어 본다.</para>
+///   Warning: it does not rely on the system locale. The driver gives it in the form <c>yyyy-mm-dd hh:nn:ss</c>,
+///   and reading that with <c>TryStrToDateTime</c> fails entirely on Windows with a different date format (the
+///   English <c>M/d/yyyy</c>), so date columns appear as NULL — editing and saving that row writes NULL to the DB.
+///   <para>Accepted forms: <c>yyyy-mm-dd</c>, <c>yyyy-mm-dd hh:nn[:ss[.fff]]</c> (a space or <c>T</c> in the
+///   middle), <c>hh:nn[:ss[.fff]]</c>. A trailing time zone notation is discarded and the written time is used as
+///   is. If it is none of these, it finally tries reading with the system locale.</para>
 /// </remarks>
-/// <param name="AText">드라이버가 준 글자.</param>
-/// <param name="AValue">읽은 값.</param>
-/// <returns>읽었으면 True.</returns>
+/// <param name="AText">Text the driver gave.</param>
+/// <param name="AValue">Value read.</param>
+/// <returns>True if read.</returns>
 function TryParseDbDateTime(const AText: string; out AValue: TDateTime): Boolean;
 
 implementation

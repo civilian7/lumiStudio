@@ -1,8 +1,8 @@
 ﻿/// <summary>
-///   엑셀 피벗의 "피벗 테이블 필드" 창에 해당하는 조작 UI. 원본 필드 체크·검색과
-///   필터/행/열/값 4영역 드래그드롭으로 <see cref="TPivotEngine.Fields"/> 컬렉션을
-///   편집한다. 계산은 전혀 하지 않는다 — 이 컨트롤이 없어도 <see cref="TPivotGrid"/>
-///   는 코드 설정만으로 완전히 동작한다.
+///   Manipulation UI corresponding to the "PivotTable Fields" pane of Excel pivots. Edits the
+///   <see cref="TPivotEngine.Fields"/> collection by source field checking and search and drag and drop among the four
+///   filter/row/column/value areas. Does no calculation at all: <see cref="TPivotGrid"/> works fully with code settings
+///   alone without this control.
 /// </summary>
 unit Vcl.PivotFieldList;
 
@@ -22,34 +22,34 @@ uses
   Vcl.ListBox,
   System.Pivot.Engine,
   Vcl.PivotGrid,
-  System.Async,          { IAliveToken — 예약한 콜백의 UAF 가드 }
+  System.Async,          { IAliveToken - UAF guard for scheduled callbacks }
   System.Pivot.Types,
   Vcl.WinXCtrls,
   Vcl.UIAProvider;
 {$ENDREGION}
 
 const
-  /// <summary>96DPI 논리 px — 영역 캡션 라벨(필터/행/열/값 이름) 행 높이.</summary>
+  /// <summary>96DPI logical px: row height of the area caption labels (filter/row/column/value names).</summary>
   CPFL_AREA_CAPTION_H = 18;
-  /// <summary>96DPI 논리 px — 영역 묶음(캡션+박스) 사이 여백.</summary>
+  /// <summary>96DPI logical px: margin between area groups (caption+box).</summary>
   CPFL_AREA_GAP = 4;
-  /// <summary>96DPI 논리 px — 영역 박스 안쪽 여백(캡션·항목이 테두리에 붙지 않도록).</summary>
+  /// <summary>96DPI logical px: inner margin of area boxes (so captions and items do not stick to the border).</summary>
   CPFL_AREA_PAD = 4;
-  /// <summary>96DPI 논리 px — 필터 영역 박스 높이. 보통 필드가 적어 작게 잡는다.</summary>
+  /// <summary>96DPI logical px: filter area box height. Kept small as there are usually few fields.</summary>
   CPFL_AREA_H_FILTER = 44;
-  /// <summary>96DPI 논리 px — 행 영역 박스 높이. 필드가 가장 많이 몰리는 영역.</summary>
+  /// <summary>96DPI logical px: row area box height. The area where most fields gather.</summary>
   CPFL_AREA_H_ROW = 132;
-  /// <summary>96DPI 논리 px — 열 영역 박스 높이. 보통 필드가 적어 작게 잡는다.</summary>
+  /// <summary>96DPI logical px: column area box height. Kept small as there are usually few fields.</summary>
   CPFL_AREA_H_COLUMN = 56;
-  /// <summary>96DPI 논리 px — 값 영역 박스 높이.</summary>
+  /// <summary>96DPI logical px: value area box height.</summary>
   CPFL_AREA_H_VALUE = 92;
-  /// <summary>96DPI 논리 px — "지금 업데이트" 버튼 높이.</summary>
+  /// <summary>96DPI logical px: height of the "update now" button.</summary>
   CPFL_APPLY_BTN_H = 28;
 
 type
   /// <summary>
-  ///   지연 갱신 요청의 무게. 값이 클수록 무겁다(대체 관계가 아니다 —
-  ///   <c>RequestUpdate</c> 는 밀린 요청 중 더 무거운 쪽만 남긴다).
+  ///   Weight of a deferred update request. Larger values are heavier (not a replacement relation:
+  ///   <c>RequestUpdate</c> keeps only the heavier of pending requests).
   /// </summary>
   TPivotUpdateKind = (
     pukNone,
@@ -60,22 +60,21 @@ type
   TPivotAreaBox = class;
 
   /// <summary>
-  ///   필드가 영역 박스로 드롭됐을 때 발생한다. 컬렉션 편집(Area 변경·인덱스 이동)은
-  ///   이 이벤트를 구독한 쪽(<see cref="TPivotFieldList"/>)이 수행한다 — 박스 자신은
-  ///   컬렉션을 건드리지 않는다.
+  ///   Fires when a field is dropped on an area box. Editing the collection (changing Area, moving the index) is done
+  ///   by the subscriber of this event (<see cref="TPivotFieldList"/>): the box itself does not touch the collection.
   /// </summary>
   TPivotAreaDropEvent = procedure(ASender: TObject; ASourceBox, ATargetBox: TPivotAreaBox;
     AField: TPivotField; ATargetIndex: Integer) of object;
 
-  /// <summary>영역 박스 안의 필드를 오른쪽 클릭했을 때 발생한다.</summary>
+  /// <summary>Fires when a field in an area box is right-clicked.</summary>
   TPivotAreaFieldEvent = procedure(ASender: TObject; ABox: TPivotAreaBox; AField: TPivotField;
     const AScreenPt: TPoint) of object;
 
   /// <summary>
-  ///   필터·행·열·값 4영역이 공유하는 드롭 박스. <see cref="TListBox"/> 를 상속해
-  ///   영역 캡션(그룹 머리글 항목)과 표준 VCL 드래그드롭(<c>BeginDrag</c>/<c>DragOver</c>/
-  ///   <c>DragDrop</c>) 처리만 더한다. 피벗 필드 컬렉션은 직접 건드리지 않고
-  ///   <see cref="OnDropField"/> 로 위임한다.
+  ///   Drop box shared by the four filter/row/column/value areas. Inherits <see cref="TListBox"/> and adds only the
+  ///   area caption (group header item) and standard VCL drag and drop (<c>BeginDrag</c>/<c>DragOver</c>/
+  ///   <c>DragDrop</c>) handling. Does not touch the pivot field collection directly and delegates through
+  ///   <see cref="OnDropField"/>.
   /// </summary>
   TPivotAreaBox = class(TListBox)
   private
@@ -90,46 +89,46 @@ type
     procedure DragOver(ASource: TObject; AX, AY: Integer; AState: TDragState; var AAccept: Boolean); override;
     procedure MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
   public
-    /// <summary>지정한 영역을 나타내는 드롭 박스를 만든다.</summary>
-    /// <param name="AOwner">소유자.</param>
-    /// <param name="AArea">이 박스가 나타내는 피벗 영역.</param>
+    /// <summary>Creates a drop box representing the given area.</summary>
+    /// <param name="AOwner">Owner.</param>
+    /// <param name="AArea">Pivot area this box represents.</param>
     constructor CreateArea(AOwner: TComponent; AArea: TPivotArea);
     /// <summary>
-    ///   표준 VCL 드롭 처리 — 소스가 다른 <see cref="TPivotAreaBox"/> 이면 그 필드를
-    ///   꺼내 <see cref="OnDropField"/> 로 위임한다. <c>TControl.DragDrop</c> 이 public
-    ///   이라 여기서도 public 을 유지한다(가시성 낮추면 컴파일러 힌트가 난다).
+    ///   Standard VCL drop handling: if the source is another <see cref="TPivotAreaBox"/>, takes out its field and
+    ///   delegates through <see cref="OnDropField"/>. <c>TControl.DragDrop</c> is public, so it stays public here too
+    ///   (lowering visibility raises a compiler hint).
     /// </summary>
     procedure DragDrop(ASource: TObject; AX, AY: Integer); override;
 
-    /// <summary>이 박스가 나타내는 피벗 영역.</summary>
+    /// <summary>Pivot area this box represents.</summary>
     property Area: TPivotArea read FArea;
     /// <summary>
-    ///   필드가 이 박스로 드롭됐을 때 발생한다(영역 간 이동·영역 내 재정렬 공용).
-    ///   컬렉션 편집은 이 이벤트의 구독자가 수행한다.
+    ///   Fires when a field is dropped on this box (shared by moving between areas and reordering within an area).
+    ///   Editing the collection is done by the subscriber of this event.
     /// </summary>
     property OnDropField: TPivotAreaDropEvent read FOnDropField write FOnDropField;
-    /// <summary>영역 안의 필드를 오른쪽 클릭했을 때 발생한다(컨텍스트 메뉴 자리).</summary>
+    /// <summary>Fires when a field in the area is right-clicked (place for a context menu).</summary>
     property OnFieldContextMenu: TPivotAreaFieldEvent read FOnFieldContextMenu write FOnFieldContextMenu;
   end;
 
   /// <summary>
-  ///   사용 가능 필드 목록 항목의 힌트 텍스트를 묻는 콜백. 결과는 HTML 힌트로 렌더된다.
+  ///   Callback asking the hint text of an available field list item. The result is rendered as an HTML hint.
   /// </summary>
-  /// <param name="Sender">힌트를 요청한 <see cref="TPivotAvailableList"/></param>
-  /// <param name="AIndex">마우스 아래 항목의 인덱스</param>
-  /// <returns>힌트 텍스트(빈 문자열이면 힌트를 띄우지 않는다)</returns>
+  /// <param name="Sender"><see cref="TPivotAvailableList"/> requesting the hint</param>
+  /// <param name="AIndex">Index of the item under the mouse</param>
+  /// <returns>Hint text (no hint is shown if an empty string)</returns>
   TPivotFieldHintEvent = function(Sender: TObject; AIndex: Integer): string of object;
 
   /// <summary>
-  ///   사용 가능 필드 목록 전용 <see cref="TListBox"/> 파생. 마우스를 올린 항목이
-  ///   바뀌면 <see cref="OnItemHint"/> 로 물어 힌트 텍스트를 갈아 끼운다.
+  ///   <see cref="TListBox"/> descendant for the available field list. When the item under the mouse changes it asks
+  ///   with <see cref="OnItemHint"/> and swaps the hint text.
   /// </summary>
   /// <remarks>
-  ///   주의: 조상의 항목 힌트는 <c>Item.Hint</c> 에 <b>미리 담아 둔</b> 문자열을 쓴다. 여기서는
-  ///   필드 프로파일이 비싸고 비동기로 채워지므로 마우스가 올라온 순간에 물어야 한다 —
-  ///   그래서 호버 시점에 콜백으로 계산해 컨트롤 <c>Hint</c> 를 직접 갈아 끼운다.
-  ///   항목 히트테스트는 조상의 <c>ItemAtY</c> 를 그대로 상속 호출한다 — 머리글 높이·
-  ///   스크롤 오프셋을 조상이 알아서 반영하므로 <c>ShowHeader</c> 가 켜져도 어긋나지 않는다.
+  ///   Warning: the ancestor's item hints use strings <c>stored in advance</c> in <c>Item.Hint</c>. Here the field
+  ///   profile is expensive and filled asynchronously, so it must be asked the moment the mouse arrives:
+  ///   so it is computed by callback at hover time and the control <c>Hint</c> is swapped directly.
+  ///   Item hit testing inherits the ancestor's <c>ItemAtY</c> as is: the ancestor reflects header height and scroll
+  ///   offset itself, so it does not drift even with <c>ShowHeader</c> on.
   /// </remarks>
   TPivotAvailableList = class(TListBox)
   private
@@ -137,27 +136,27 @@ type
   protected
     procedure MouseMove(AShift: TShiftState; AX, AY: Integer); override;
   public
-    /// <summary>마우스 아래 항목이 바뀔 때마다 힌트 텍스트를 묻는다.</summary>
+    /// <summary>Asks for hint text every time the item under the mouse changes.</summary>
     property OnItemHint: TPivotFieldHintEvent read FOnItemHint write FOnItemHint;
   end;
 
   /// <summary>
-  ///   엑셀 스타일 "피벗 테이블 필드" 창. 원본 필드 체크·검색과 필터/행/열/값 4영역
-  ///   드래그드롭으로 <see cref="TPivotEngine.Fields"/> 컬렉션을 편집한다.
+  ///   Excel style "PivotTable Fields" pane. Edits the <see cref="TPivotEngine.Fields"/> collection by source field
+  ///   checking and search and drag and drop among the four filter/row/column/value areas.
   /// </summary>
   /// <remarks>
-  ///   이 컨트롤은 엔진의 컬렉션을 <b>편집만</b> 한다 — 집계·필터·정렬 판정은 전혀
-  ///   하지 않는다(그 경계 덕분에 목록 없이 엔진만 테스트할 수 있고, 다른 UI 가 같은
-  ///   컬렉션을 조작해도 그대로 동작한다). <see cref="PivotGrid"/> 가 nil 이어도 예외
-  ///   없이 빈 화면으로 그려지며, 이 컨트롤 없이도 <see cref="TPivotGrid"/> 는 코드
-  ///   설정만으로 완전히 동작한다.
+  ///   This control <c>only edits</c> the engine's collection: it does no judgment of aggregation, filtering or sorting
+  ///   (thanks to that boundary the engine can be tested alone without the list, and works as is even if another UI
+  ///   manipulates the same collection). It draws an empty screen without an exception even if
+  ///   <see cref="PivotGrid"/> is nil, and <see cref="TPivotGrid"/> works fully with code settings alone without this
+  ///   control.
   /// </remarks>
   [ComponentPlatforms(pfidWindows)]
   TPivotFieldList = class(TCustomControl, IAccessibleControl)
   private
     FLastAvailableFilter: string;
-    { 주의: 큐에 예약한 코드가 이 컨트롤이 파괴된 뒤 실행될 수 있다 — 표식을 함께 넘겨
-      (TAsync.PostAlive) 그때는 아무것도 만지지 않게 한다. }
+    { Warning: code scheduled on the queue may run after this control is destroyed - pass the token along
+      (TAsync.PostAlive) so that it then touches nothing. }
     FAlive: IAliveToken;
     FApplyButton: TButton;
     FAreaBoxes: array [TPivotArea] of TPivotAreaBox;
@@ -208,15 +207,15 @@ type
     procedure UpdateApplyButton;
     procedure ValueItemDblClick(AIndex: Integer);
   protected
-    /// <summary>자식이 다 그린 뒤 포커스 링을 얹는다.</summary>
+    /// <summary>Lays the focus ring after the children are drawn.</summary>
     /// <remarks>
-    ///   주의: 이 컨트롤은 <c>TabStop</c> 이 켜져 있어 탭이 여기 한 번 선다. 자식 컨트롤이
-    ///   전부 <c>TabStop = False</c> 라 포커스가 <b>이 컨테이너 자신</b>에 머무르므로, 링을
-    ///   그리지 않으면 화면이 전혀 바뀌지 않는다.
+    ///   Warning: this control has <c>TabStop</c> on, so Tab stops here once. All child controls have
+    ///   <c>TabStop = False</c>, so focus stays on <c>this container itself</c>, and without drawing the ring the screen
+    ///   would not change at all.
     /// </remarks>
     procedure Paint; override;
-    { IAccessibleControl — 루트는 urPane. 자식(검색상자·체크 목록·4영역 박스)은 각자 HWND 를
-      가진 컨트롤이라 자체 UIA 프래그먼트를 낸다 — 여기서 중복 노출하지 않는다. }
+    { IAccessibleControl: the root is urPane. Children (search box, check list, 4 area boxes) are controls with their own HWND
+      that produce their own UIA fragments: they are not exposed again here. }
     function  UIARole: TUIARole;
     function  UIAName: string;
     function  UIAValue: string;
@@ -241,30 +240,31 @@ type
 
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
-    /// <summary>필드 목록 UI(검색상자·체크 목록·4영역 박스·지연 갱신 버튼)를 만든다.</summary>
-    /// <param name="AOwner">소유자.</param>
+    /// <summary>Creates the field list UI (search box, check list, 4 area boxes, deferred update button).</summary>
+    /// <param name="AOwner">Owner.</param>
     constructor Create(AOwner: TComponent); override;
-    /// <summary>연결된 그리드의 변경 리스너 등록과 <c>FreeNotification</c> 을 해제한다.</summary>
+    /// <summary>Releases the change listener registration on the connected grid and the
+/// <c>FreeNotification</c>.</summary>
     destructor Destroy; override;
 
     /// <summary>
-    ///   <see cref="DeferLayout"/> 로 미뤄 둔 갱신을 지금 한 번에 반영한다. 밀린 요청이
-    ///   없으면 아무 일도 하지 않는다.
+    ///   Applies at once the updates deferred by <see cref="DeferLayout"/>. Does nothing if there is no pending
+    ///   request.
     /// </summary>
     procedure ApplyPending;
   published
     /// <summary>
-    ///   갱신을 화면 조작 즉시 반영하지 않고 모아 두었다가 <see cref="ApplyPending"/> 로
-    ///   한 번에 반영할지 여부(기본 False). 켜면 여러 조작이 겹치는 대규모 편집(필드를
-    ///   잇달아 옮기는 등)에서 매번 큐브를 다시 만들지 않아도 된다.
+    ///   Whether to collect updates instead of applying them immediately on screen manipulation, and apply them at once
+    ///   with <see cref="ApplyPending"/> (default False). When on, large edits with several overlapping operations
+    ///   (moving fields one after another etc.) need not rebuild the cube each time.
     /// </summary>
     property DeferLayout: Boolean read FDeferLayout write SetDeferLayout default False;
     /// <summary>
-    ///   편집 대상 피벗 그리드. nil 이면 이 컨트롤은 빈 화면으로 그려지며 예외를 내지
-    ///   않는다. 설정되면 그 <c>Engine.Fields</c> 를 편집 대상으로 삼고
-    ///   <see cref="TPivotGrid.AddChangeListener"/> 로 구독한다(그리드가 <c>Engine.OnChanged</c>
-    ///   단일 구독자를 맡고 리스너들에게 뿌리므로, 다른 구독자를 밀어내지 않는다).
-    ///   그리드가 먼저 해제되면(<c>FreeNotification</c>) 자동으로 참조를 끊는다.
+    ///   Pivot grid being edited. If nil this control draws an empty screen and raises no exception. When set, its
+    ///   <c>Engine.Fields</c> becomes the edit target and it subscribes with
+    ///   <see cref="TPivotGrid.AddChangeListener"/> (the grid holds the single subscription to <c>Engine.OnChanged</c>
+    ///   and distributes to listeners, so other subscribers are not pushed out).
+    ///   If the grid is freed first (<c>FreeNotification</c>), the reference is cut automatically.
     /// </summary>
     property PivotGrid: TPivotGrid read FPivotGrid write SetPivotGrid;
 

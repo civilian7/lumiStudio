@@ -2,12 +2,12 @@
 
 { merged (tools\vclport\merge_units.py): SCSvgBuilder, SCSvg, SCSvgCanvas, SCSvgGraphic }
 {******************************************************************************
-  TSvgBuilder — SVG 파일 생성기
-  코드로 SVG 요소를 추가하고 문자열/파일로 출력.
+  TSvgBuilder — SVG file generator
+  Add SVG elements in code and output them as a string or file.
 
-  Add* 계열은 빌더 자신을 반환하므로 메서드 체이닝(Fluent Interface)이 가능하다.
+  The Add* methods return the builder itself, so method chaining (Fluent Interface) is possible.
 
-  사용 예:
+  Usage example:
     var LSvg := TSvgBuilder.Create(800, 600);
     try
       LSvg
@@ -46,21 +46,22 @@ uses
 
 
 type
-  /// <summary>선 끝을 평평하게, 둥글게 또는 사각형으로 마감하는 방식.</summary>
+  /// <summary>How line ends are finished: flat, round or square.</summary>
   TSvgLineCap = (lcButt, lcRound, lcSquare);
-  /// <summary>선분이 만나는 모서리를 뾰족하게, 둥글게 또는 비스듬히 깎아 잇는 방식.</summary>
+  /// <summary>How corners where segments meet are joined: sharp, round or beveled.</summary>
   TSvgLineJoin = (ljMiter, ljRound, ljBevel);
-  /// <summary>텍스트의 시작, 가운데 또는 끝을 지정한 X 좌표에 맞추는 방식.</summary>
+  /// <summary>How the start, middle or end of text is aligned to the given X coordinate.</summary>
   TSvgTextAnchor = (taStart, taMiddle, taEnd);
-  /// <summary>텍스트를 보통 굵기 또는 굵게 표시하는 설정.</summary>
+  /// <summary>Setting to show text in normal weight or bold.</summary>
   TSvgFontWeight = (fwNormal, fwBold);
-  /// <summary>텍스트를 일반체 또는 이탤릭체로 표시하는 설정.</summary>
+  /// <summary>Setting to show text upright or italic.</summary>
   TSvgFontStyle = (sfsNormal, sfsItalic);
-  /// <summary>경로의 내부를 교차 방향의 합 또는 교차 횟수의 홀짝으로 판정하는 규칙.</summary>
+  /// <summary>Rule deciding a path's interior by the sum of crossing directions or the parity of the crossing
+/// count.</summary>
   TSvgFillRule = (frNonZero, frEvenOdd);
-  /// <summary>텍스트의 수직 기준선. <c>sbTextBeforeEdge</c> 는 지정 Y 를 글자 <b>상단</b>으로
-  ///   삼는다. 주의: 브라우저는 따르지만 엑셀·워드는 무시한다 — <c>TSvgCanvas</c> 는 쓰지 않고
-  ///   베이스라인 자리를 계산해 적는다.</summary>
+  /// <summary>Vertical text baseline. <c>sbTextBeforeEdge</c> takes the given Y as the top of the glyphs.
+  ///   Warning: browsers follow it but Excel and Word ignore it: <c>TSvgCanvas</c> does not use it and computes and
+  ///   writes the baseline position instead.</summary>
   TSvgBaseline = (
     sbAuto,
     sbTextBeforeEdge,
@@ -68,25 +69,25 @@ type
     sbTextAfterEdge
   );
 
-/// <summary>SVG 숫자를 로케일 독립('.' 소수점)·가변정밀도로 문자열화합니다.</summary>
+/// <summary>Stringifies SVG numbers locale independently ('.' decimal point) with variable precision.</summary>
 function SvgNum(AValue: Single): string;
 
-/// <summary>transform="translate(tx ty)" 값을 만듭니다.</summary>
+/// <summary>Makes a transform="translate(tx ty)" value.</summary>
 function SvgTranslate(ATX, ATY: Single): string;
-/// <summary>transform="rotate(deg)" 값을 만듭니다.</summary>
+/// <summary>Makes a transform="rotate(deg)" value.</summary>
 function SvgRotate(ADegrees: Single): string; overload;
-/// <summary>transform="rotate(deg cx cy)" — 지정 중심 기준 회전.</summary>
+/// <summary>transform="rotate(deg cx cy)": rotation about the given center.</summary>
 function SvgRotate(ADegrees, ACX, ACY: Single): string; overload;
-/// <summary>transform="scale(s)" 값을 만듭니다.</summary>
+/// <summary>Makes a transform="scale(s)" value.</summary>
 function SvgScale(AScale: Single): string; overload;
-/// <summary>transform="scale(sx sy)" 값을 만듭니다.</summary>
+/// <summary>Makes a transform="scale(sx sy)" value.</summary>
 function SvgScale(ASX, ASY: Single): string; overload;
-/// <summary>transform="matrix(a b c d e f)" 값을 만듭니다.</summary>
+/// <summary>Makes a transform="matrix(a b c d e f)" value.</summary>
 function SvgMatrix(AA, AB, AC, AD, AE, AF: Single): string;
 
 type
   /// <summary>
-  ///   SVG 스트로크/채움 스타일
+  ///   SVG stroke/fill style
   /// </summary>
   TSvgStyle = record
     Fill: string;
@@ -95,19 +96,20 @@ type
     Stroke: string;
     StrokeOpacity: Single;
     StrokeWidth: Single;
-    StrokeDashArray: string;   // 예: '4 2' (빈 문자열이면 실선)
+    StrokeDashArray: string;   // e.g. '4 2' (solid if empty)
     LineCap: TSvgLineCap;
     LineJoin: TSvgLineJoin;
     Opacity: Single;
-    /// <summary>채움과 외곽선이 없고 불투명도는 1인 스타일을 반환한다.</summary>
+    /// <summary>Returns a style with no fill and no outline, opacity 1.</summary>
     class function Default: TSvgStyle; static;
-    /// <summary>채움, 외곽선, 불투명도 설정을 SVG 속성 문자열로 변환한다.</summary>
-    /// <remarks>주의: 외곽선 색이 비어 있으면 외곽선 속성을 모두 생략하고, 너비가 0 이하이면 SVG 기본 너비가 적용될 수 있다.</remarks>
+    /// <summary>Converts the fill, outline and opacity settings into an SVG attribute string.</summary>
+    /// <remarks>Warning: if the outline color is empty, all outline attributes are omitted; if the width is 0 or
+    /// less, SVG's default width may apply.</remarks>
     function ToAttr: string;
   end;
 
   /// <summary>
-  ///   SVG 그래디언트 정지점
+  ///   SVG gradient stop
   /// </summary>
   TSvgGradientStop = record
     Offset: Single;
@@ -117,44 +119,44 @@ type
   end;
 
   /// <summary>
-  ///   Fluent SVG path(d 속성) 빌더. 절대/상대 명령을 체이닝해 경로를 조립합니다.
-  ///   예: TSvgPath.New.MoveTo(4, 4).LineTo(20, 4).LineTo(12, 20).Close.ToString
+  ///   Fluent SVG path (d attribute) builder. Assembles a path by chaining absolute and relative commands.
+  ///   E.g. TSvgPath.New.MoveTo(4, 4).LineTo(20, 4).LineTo(12, 20).Close.ToString
   /// </summary>
   TSvgPath = record
   private
     FData: string;
     procedure AppendCmd(const ACmd: string);
   public
-    /// <summary>빈 path 를 만듭니다.</summary>
+    /// <summary>Makes an empty path.</summary>
     class function New: TSvgPath; static;
-    /// <summary>절대 이동 (M x y).</summary>
+    /// <summary>Absolute move (M x y).</summary>
     function MoveTo(AX, AY: Single): TSvgPath;
-    /// <summary>상대 이동 (m dx dy).</summary>
+    /// <summary>Relative move (m dx dy).</summary>
     function MoveBy(ADX, ADY: Single): TSvgPath;
-    /// <summary>절대 직선 (L x y).</summary>
+    /// <summary>Absolute line (L x y).</summary>
     function LineTo(AX, AY: Single): TSvgPath;
-    /// <summary>상대 직선 (l dx dy).</summary>
+    /// <summary>Relative line (l dx dy).</summary>
     function LineBy(ADX, ADY: Single): TSvgPath;
-    /// <summary>수평선 (H x).</summary>
+    /// <summary>Horizontal line (H x).</summary>
     function HLineTo(AX: Single): TSvgPath;
-    /// <summary>수직선 (V y).</summary>
+    /// <summary>Vertical line (V y).</summary>
     function VLineTo(AY: Single): TSvgPath;
-    /// <summary>3차 베지어 (C x1 y1 x2 y2 x y).</summary>
+    /// <summary>Cubic Bezier (C x1 y1 x2 y2 x y).</summary>
     function CurveTo(AX1, AY1, AX2, AY2, AX, AY: Single): TSvgPath;
-    /// <summary>부드러운 3차 베지어 (S x2 y2 x y).</summary>
+    /// <summary>Smooth cubic Bezier (S x2 y2 x y).</summary>
     function SmoothCurveTo(AX2, AY2, AX, AY: Single): TSvgPath;
-    /// <summary>2차 베지어 (Q x1 y1 x y).</summary>
+    /// <summary>Quadratic Bezier (Q x1 y1 x y).</summary>
     function QuadTo(AX1, AY1, AX, AY: Single): TSvgPath;
-    /// <summary>호 (A rx ry xRot largeArc sweep x y).</summary>
+    /// <summary>Arc (A rx ry xRot largeArc sweep x y).</summary>
     function ArcTo(ARX, ARY, AXRotDeg: Single; ALargeArc, ASweep: Boolean; AX, AY: Single): TSvgPath;
-    /// <summary>경로 닫기 (Z).</summary>
+    /// <summary>Close path (Z).</summary>
     function Close: TSvgPath;
-    /// <summary>완성된 d 속성 문자열을 반환합니다.</summary>
+    /// <summary>Returns the finished d attribute string.</summary>
     function ToString: string;
   end;
 
   /// <summary>
-  ///   SVG 문서 빌더
+  ///   SVG document builder
   /// </summary>
   TSvgBuilder = class
   private
@@ -173,145 +175,152 @@ type
     constructor Create(AWidth, AHeight: Single; const AViewBox: string); overload;
     destructor Destroy; override;
 
-    { 기본 도형 }
+    { Basic shapes }
 
     /// <summary>
-    ///   원 추가
+    ///   Add circle
     /// </summary>
     function AddCircle(ACX, ACY, AR: Single; const AStyle: TSvgStyle): TSvgBuilder; overload;
-    /// <summary>중심과 반지름으로 원을 추가하고 채움색과 외곽선을 지정한다.</summary>
+    /// <summary>Adds a circle by center and radius, with fill color and outline.</summary>
     function AddCircle(ACX, ACY, AR: Single; const AFill: string = 'none'; const AStroke: string = ''; AStrokeWidth: Single = 0): TSvgBuilder; overload;
 
     /// <summary>
-    ///   타원 추가
+    ///   Add ellipse
     /// </summary>
     function AddEllipse(ACX, ACY, ARX, ARY: Single; const AStyle: TSvgStyle): TSvgBuilder; overload;
-    /// <summary>중심과 가로·세로 반지름으로 타원을 추가하고 채움색과 외곽선을 지정한다.</summary>
+    /// <summary>Adds an ellipse by center and horizontal and vertical radii, with fill color and outline.</summary>
     function AddEllipse(ACX, ACY, ARX, ARY: Single; const AFill: string = 'none'; const AStroke: string = ''; AStrokeWidth: Single = 0): TSvgBuilder; overload;
 
     /// <summary>
-    ///   이미지 참조 추가 (Base64 또는 URL)
+    ///   Add an image reference (Base64 or URL)
     /// </summary>
     /// <param name="AHref">
-    ///   이미지 URL 또는 data:image/png;base64,... 형태
+    ///   Image URL or data:image/png;base64,... form
     /// </param>
     function AddImage(AX, AY, AWidth, AHeight: Single; const AHref: string): TSvgBuilder;
 
     /// <summary>
-    ///   선분 추가
+    ///   Add line segment
     /// </summary>
     function AddLine(AX1, AY1, AX2, AY2: Single; const AStyle: TSvgStyle): TSvgBuilder; overload;
-    /// <summary>두 점을 잇는 선분을 지정한 외곽선 색과 너비로 추가한다.</summary>
+    /// <summary>Adds a segment joining two points with the given outline color and width.</summary>
     function AddLine(AX1, AY1, AX2, AY2: Single; const AStroke: string;
       AStrokeWidth: Single = 1): TSvgBuilder; overload;
 
     /// <summary>
-    ///   SVG path 데이터 추가
+    ///   Add SVG path data
     /// </summary>
     function AddPath(const AData: string; const AStyle: TSvgStyle): TSvgBuilder; overload;
-    /// <summary>SVG 경로 명령 문자열을 <c>d</c> 속성에 넣고 채움색과 외곽선을 지정한다.</summary>
-    /// <remarks>주의: <c>AData</c>를 XML 이스케이프 없이 삽입하므로 따옴표 등이 포함되면 SVG가 깨질 수 있다.</remarks>
+    /// <summary>Puts an SVG path command string into the <c>d</c> attribute, with fill color and outline.</summary>
+    /// <remarks>Warning: <c>AData</c> is inserted without XML escaping, so quotes and the like can break the
+    /// SVG.</remarks>
     function AddPath(const AData: string; const AFill: string = 'none'; const AStroke: string = ''; AStrokeWidth: Single = 0): TSvgBuilder; overload;
 
-    /// <summary>Fluent 빌더로 만든 경로를 추가합니다.</summary>
+    /// <summary>Adds a path made with the fluent builder.</summary>
     function AddPath(const APath: TSvgPath; const AStyle: TSvgStyle): TSvgBuilder; overload;
-    /// <summary>경로 빌더가 만든 명령을 <c>d</c> 속성에 넣고 채움색과 외곽선을 지정한다.</summary>
+    /// <summary>Puts the commands made by the path builder into the <c>d</c> attribute, with fill color and
+/// outline.</summary>
     function AddPath(const APath: TSvgPath; const AFill: string = 'none'; const AStroke: string = ''; AStrokeWidth: Single = 0): TSvgBuilder; overload;
 
     /// <summary>
-    ///   다각형 추가 (자동 닫힘)
+    ///   Add polygon (closed automatically)
     /// </summary>
     function AddPolygon(const APoints: array of Single; const AStyle: TSvgStyle): TSvgBuilder; overload;
-    /// <summary>X·Y 좌표 쌍을 잇고 마지막 점을 첫 점에 연결하는 다각형을 지정한 채움색과 외곽선으로 추가한다.</summary>
-    /// <remarks>주의: 좌표 값이 홀수 개이면 마지막 값은 무시한다.</remarks>
+    /// <summary>Adds a polygon joining X,Y pairs and connecting the last point to the first, with the given fill color
+/// and outline.</summary>
+    /// <remarks>Warning: if the number of coordinate values is odd, the last is ignored.</remarks>
     function AddPolygon(const APoints: array of Single; const AFill: string = 'none'; const AStroke: string = ''; AStrokeWidth: Single = 0): TSvgBuilder; overload;
 
     /// <summary>
-    ///   폴리라인 추가 (열린 도형)
+    ///   Add polyline (open shape)
     /// </summary>
     function AddPolyline(const APoints: array of Single; const AStyle: TSvgStyle): TSvgBuilder; overload;
-    /// <summary>X·Y 좌표 쌍을 순서대로 잇는 열린 꺾은선을 지정한 채움색과 외곽선으로 추가한다.</summary>
-    /// <remarks>주의: 좌표 값이 홀수 개이면 마지막 값은 무시한다.</remarks>
+    /// <summary>Adds an open polyline joining X,Y pairs in order, with the given fill color and outline.</summary>
+    /// <remarks>Warning: if the number of coordinate values is odd, the last is ignored.</remarks>
     function AddPolyline(const APoints: array of Single; const AFill: string = 'none'; const AStroke: string = ''; AStrokeWidth: Single = 0): TSvgBuilder; overload;
 
     /// <summary>
-    ///   원시 SVG XML 직접 추가
+    ///   Add raw SVG XML directly
     /// </summary>
     function AddRaw(const ASvgXml: string): TSvgBuilder;
 
     /// <summary>
-    ///   사각형 추가
+    ///   Add rectangle
     /// </summary>
     function AddRect(AX, AY, AWidth, AHeight: Single; const AStyle: TSvgStyle): TSvgBuilder; overload;
-    /// <summary>왼쪽 위 좌표와 너비·높이로 사각형을 추가하고 채움색과 외곽선을 지정한다.</summary>
+    /// <summary>Adds a rectangle by top-left coordinates, width and height, with fill color and outline.</summary>
     function AddRect(AX, AY, AWidth, AHeight: Single; const AFill: string = 'none'; const AStroke: string = ''; AStrokeWidth: Single = 0): TSvgBuilder; overload;
 
     /// <summary>
-    ///   둥근 모서리 사각형 추가
+    ///   Add rounded rectangle
     /// </summary>
     function AddRoundRect(AX, AY, AWidth, AHeight, ARX, ARY: Single; const AStyle: TSvgStyle): TSvgBuilder; overload;
-    /// <summary>사각형에 가로·세로 모서리 반지름을 적용하고 채움색과 외곽선을 지정해 추가한다.</summary>
+    /// <summary>Adds a rectangle with horizontal and vertical corner radii, with fill color and outline.</summary>
     function AddRoundRect(AX, AY, AWidth, AHeight, ARX, ARY: Single; const AFill: string = 'none'; const AStroke: string = ''; AStrokeWidth: Single = 0): TSvgBuilder; overload;
 
     /// <summary>
-    ///   텍스트 추가
+    ///   Add text
     /// </summary>
-    /// <param name="ABaseline">Y 좌표의 해석 기준. 기본값 <c>sbAuto</c> 는 SVG 기본(베이스라인).</param>
-    /// <param name="ATransform">transform 속성 값. 회전 텍스트는 <c>SvgRotate(deg, cx, cy)</c> 로 만든다.</param>
-    /// <param name="ATextLength">0 보다 크면 보는 쪽이 글의 폭을 이 값에 맞춘다(<c>textLength</c>, 글자와 사이를 함께).</param>
+    /// <param name="ABaseline">How the Y coordinate is interpreted. Default <c>sbAuto</c> is the SVG default
+    /// (baseline).</param>
+    /// <param name="ATransform">Value of the transform attribute. Rotated text is made with
+    /// <c>SvgRotate(deg, cx, cy)</c>.</param>
+    /// <param name="ATextLength">If greater than 0, the viewer fits the text width to this value
+    /// (<c>textLength</c>, glyphs and spacing together).</param>
     function AddText(AX, AY: Single; const AText: string; AFontSize: Single;
       const AStyle: TSvgStyle; const AFontFamily: string = 'sans-serif';
       AAnchor: TSvgTextAnchor = taStart; AWeight: TSvgFontWeight = fwNormal;
       AFontStyle: TSvgFontStyle = sfsNormal; ABaseline: TSvgBaseline = sbAuto;
       const ATransform: string = ''; ATextLength: Single = 0): TSvgBuilder; overload;
-    /// <summary>지정한 기준선 좌표에 텍스트를 추가하고 크기, 채움색, 글꼴, 가로 정렬을 지정한다.</summary>
+    /// <summary>Adds text at the given baseline coordinate with size, fill color, font and horizontal
+/// alignment.</summary>
     function AddText(AX, AY: Single; const AText: string;
       AFontSize: Single = 16; const AFill: string = '#000000';
       const AFontFamily: string = 'sans-serif';
       AAnchor: TSvgTextAnchor = taStart): TSvgBuilder; overload;
 
-    { 그래디언트 }
+    { Gradients }
 
     /// <summary>
-    ///   선형 그래디언트 정의 추가. 반환된 ID를 fill에 url(#id)로 사용
+    ///   Add a linear gradient definition. Use the returned ID as url(#id) in fill
     /// </summary>
     function AddLinearGradient(AX1, AY1, AX2, AY2: Single; const AStops: array of TSvgGradientStop): string;
 
     /// <summary>
-    ///   방사형 그래디언트 정의 추가
+    ///   Add a radial gradient definition
     /// </summary>
     function AddRadialGradient(ACX, ACY, AR: Single; const AStops: array of TSvgGradientStop): string;
 
-    { 그룹 }
+    { Groups }
 
     /// <summary>
-    ///   그룹 시작 (transform 등 속성 지정 가능)
+    ///   Start a group (attributes such as transform may be given)
     /// </summary>
     function BeginGroup(const ATransform: string = ''; const AId: string = ''; AOpacity: Single = 1.0): TSvgBuilder;
     /// <summary>
-    ///   그룹 종료
+    ///   End a group
     /// </summary>
     function EndGroup: TSvgBuilder;
 
-    { defs 직접 추가 }
+    { Direct defs addition }
 
     /// <summary>
-    ///   defs 섹션에 원시 XML 추가
+    ///   Add raw XML to the defs section
     /// </summary>
     function AddDef(const ADefXml: string): TSvgBuilder;
 
-    { 출력 }
+    { Output }
 
     /// <summary>
-    ///   파일로 저장 (UTF-8)
+    ///   Save to a file (UTF-8)
     /// </summary>
     procedure SaveToFile(const APath: string);
     /// <summary>
-    ///   스트림으로 저장
+    ///   Save to a stream
     /// </summary>
     procedure SaveToStream(AStream: TStream);
     /// <summary>
-    ///   SVG 문자열 반환
+    ///   Return the SVG string
     /// </summary>
     function ToString: string; override;
   end;
@@ -321,50 +330,53 @@ type
 
 
 const
-  /// <summary>선으로 그리는 아이콘의 <b>표준 굵기</b>(24 격자 기준).</summary>
+  /// <summary>Standard thickness of line-drawn icons (on a 24 grid).</summary>
   /// <remarks>
-  ///   주의: <b>등록마다 숫자를 박지 말 것.</b> 자리마다 숫자를 적으면 아이콘마다 굵기가
-  ///   갈린다(나란히 선 두 아이콘이 여섯 배까지 차이 났다).
-  ///   한 곳에서 정하면 「굵다/얇다」를 한 줄로 조정할 수 있고 다시 갈릴 수 없다.
-  ///   주의: <b>1.25 다</b>. 24 격자 아이콘의 흔한 무게는 1.5~2 지만, 이 제품의 툴바는 아이콘을 24px 로 그려(<c>TOOLBAR_ICON_SIZE</c>)
-  ///   관계 글리프처럼 선이 촘촘한 것이 무거워 보였다.
+  ///   Warning: do not hard-code a number at each registration. Writing numbers everywhere makes thickness
+  ///   differ per icon (two icons standing side by side differed by up to six times).
+  ///   Deciding it in one place lets "thick/thin" be adjusted in one line and keeps them from diverging again.
+  ///   Warning: it is 1.25. The usual weight of 24 grid icons is 1.5~2, but this product's toolbar draws icons
+  ///   at 24px (<c>TOOLBAR_ICON_SIZE</c>), and glyphs with dense lines, like relationship glyphs, looked heavy.
   /// </remarks>
   SVG_ICON_STROKE = 1.25;
 
-  /// <summary>비활성일 때 <b>제 색으로 그리는 아이콘</b>(풀 SVG)에 곱하는 불투명도.</summary>
+  /// <summary>Opacity multiplied onto icons drawn in their own colors (full SVG) when disabled.</summary>
   /// <remarks>
-  ///   단색 아이콘은 호출자가 비활성 색을 넘겨 흐려지지만, 풀 SVG 는 제 색이라 그 길이 없다 — 그래서 통째로 옅게 그린다.
-  ///   주의: <b>호출자마다 숫자를 박지 말 것</b> — <see cref="TSvgIcon.DrawState"/>(또는 <c>StateAlpha</c>)를 쓴다.
-  ///   메뉴의 비활성 그림·<c>TImageList</c> 의 GDI 그리기(40 %)와 같은 값이다.
+  ///   A monochrome icon dims because the caller passes the disabled color, but a full SVG has its own colors and no
+  ///   such path, so it is drawn faintly as a whole.
+  ///   Warning: do not hard-code a number per caller: use <see cref="TSvgIcon.DrawState"/> (or
+  ///   <c>StateAlpha</c>).
+  ///   It is the same value as the disabled pictures of menus and GDI drawing of <c>TImageList</c> (40 %).
   /// </remarks>
   SVG_DISABLED_ALPHA = 0.4;
 
 type
   /// <summary>
-  ///   단일 SVG 아이콘. 경로 데이터를 캔버스가 직접 그리고, 완전한 SVG 는 Direct2D 로 그립니다(RenderSvgToBuffer).
+  ///   A single SVG icon. Path data is drawn by the canvas itself, and a complete SVG is drawn with Direct2D
+  ///   (RenderSvgToBuffer).
   /// </summary>
   TSvgIcon = class
   private
     FBufferCache: TDictionary<UInt64, TArray<Cardinal>>;
-    { 경로 아이콘의 지오메트리. 장치에 묶이지 않아 한 번 만들면 어느 캔버스에나 쓴다.
-      FGeometryTried 는 「만들어 봤다」 — 읽지 못하는 경로를 그릴 때마다 다시 읽지 않는다. }
+    { Geometry of the path icon. Not tied to a device, so once made it is used on any canvas.
+      FGeometryTried means "tried making it": an unreadable path is not reread on every draw. }
     FGeometry: ID2D1PathGeometry;
     FGeometryTried: Boolean;
     FPathData: string;
     FStrokeWidth: Single;
     FSvgXml: string;
-    { 풀 SVG 의 루트 <svg 바로 뒤(1부터) — currentColor 를 정할 color 속성을 끼울 자리. 0: AColor 를 따르지 않는다
-      (currentColor 가 없거나, 루트가 제 color 를 정했다). }
+    { Right after the root <svg of a full SVG (1-based): where to insert the color attribute that decides currentColor.
+      0: does not follow AColor (no currentColor, or the root set its own color). }
     FColorAt: Integer;
     FViewBoxH: Single;
     FViewBoxW: Single;
 
-    { 화소 버퍼를 AAlpha 로 캔버스에 올린다. }
+    { Puts the pixel buffer onto the canvas with AAlpha. }
     procedure DrawBuffer(AD2D: TCanvasBase; AX, AY, ASize: Integer; const ABuffer: TArray<Cardinal>; AAlpha: Single);
     function  GetFollowsColor: Boolean;
     function  GetIsColored: Boolean;
     function  PathGeometry: ID2D1PathGeometry;
-    { 비활성 색 아이콘: 제 색은 SVG_DISABLED_ALPHA 로, currentColor 부분은 AColor 그대로. }
+    { Disabled color icon: own colors with SVG_DISABLED_ALPHA, currentColor parts with AColor as is. }
     function  RenderDisabledBuffer(ASize: Integer; AColor: TColor; out ABuffer: TArray<Cardinal>): Boolean;
     procedure TrimBufferCache;
     function  RenderPathBuffer(ASize: Integer; AColor: TColor; out ABuffer: TArray<Cardinal>): Boolean;
@@ -374,74 +386,79 @@ type
     procedure SetViewBoxW(const AValue: Single);
   public
     constructor Create(const APathData: string; AViewBoxW: Single = 24; AViewBoxH: Single = 24; AStrokeWidth: Single = 0);
-    /// <summary>풀 SVG XML 로 아이콘을 생성합니다(제 색 그대로 렌더 — 다색/파일 아이콘용).</summary>
-    /// <remarks>fill·stroke·stop-color 가 <c>currentColor</c> 인 곳만 <c>Draw</c> 의 AColor 로 그린다
+    /// <summary>Creates an icon from full SVG XML (rendered in its own colors: for multicolor and file
+/// icons).</summary>
+    /// <remarks>Only where fill, stroke and stop-color are <c>currentColor</c> is AColor of <c>Draw</c> used
     ///   (<see cref="FollowsColor"/>).</remarks>
     constructor CreateFromSvg(const ASvgXml: string);
     destructor Destroy; override;
 
     /// <summary>
-    ///   D2D 캔버스에 아이콘을 그립니다.
+    ///   Draws the icon on a D2D canvas.
     /// </summary>
-    /// <param name="AD2D">대상 D2D 캔버스</param>
-    /// <param name="AX">왼쪽 좌표 (픽셀)</param>
-    /// <param name="AY">위쪽 좌표 (픽셀)</param>
-    /// <param name="ASize">아이콘 크기 (픽셀, 정사각형)</param>
-    /// <param name="AColor">채우기 색상</param>
+    /// <param name="AD2D">Target D2D canvas</param>
+    /// <param name="AX">Left coordinate (pixels)</param>
+    /// <param name="AY">Top coordinate (pixels)</param>
+    /// <param name="ASize">Icon size (pixels, square)</param>
+    /// <param name="AColor">Fill color</param>
     procedure Draw(AD2D: TCanvasBase; AX, AY, ASize: Integer; AColor: TColor; AAlpha: Single = 1.0); overload;
 
     /// <summary>
-    ///   사각 영역에 맞춰 아이콘을 그립니다.
+    ///   Draws the icon fitted to a rectangle.
     /// </summary>
     procedure Draw(AD2D: TCanvasBase; const ARect: TRect; AColor: TColor; AAlpha: Single = 1.0); overload;
 
     /// <summary>
-    ///   활성 여부에 맞게 그립니다 — 비활성 아이콘을 그리는 <b>한 곳</b>.
+    ///   Draws according to enabled state: the one place that draws disabled icons.
     /// </summary>
-    /// <param name="AColor">그 상태의 글자 색(활성이면 활성 색, 비활성이면 비활성 색) — 지금까지 <c>Draw</c> 에 넘기던 그대로.</param>
-    /// <param name="AEnabled">False 이고 제 색으로 그리는 아이콘(<see cref="IsColored"/>)이면
-    ///   제 색 부분에 <c>SVG_DISABLED_ALPHA</c> 를 곱해 옅게 그린다. 단색 아이콘과 <c>currentColor</c> 부분은 AColor 가
-    ///   이미 비활성 색이라 그대로다.</param>
+    /// <param name="AColor">Text color of that state (the active color if enabled, the disabled color if not): as
+    /// passed to <c>Draw</c> until now.</param>
+    /// <param name="AEnabled">If False and the icon is drawn in its own colors (<see cref="IsColored"/>),
+    ///   the own-color parts are drawn faintly by multiplying <c>SVG_DISABLED_ALPHA</c>. Monochrome icons and
+    ///   <c>currentColor</c> parts stay as they are because AColor is already the disabled color.</param>
     procedure DrawState(AD2D: TCanvasBase; AX, AY, ASize: Integer; AColor: TColor; AEnabled: Boolean;
       AAlpha: Single = 1.0);
 
-    /// <summary><see cref="DrawState"/> 가 쓰는 불투명도 — <c>Draw</c> 를 직접 부르는 곳(이미지 목록·제 알파가 있는 곳)이
-    ///   같은 규칙을 쓰게 한다. 활성이거나 단색 아이콘이면 AAlpha 그대로.</summary>
-    /// <remarks>통째에 곱하는 값이라 <c>currentColor</c> 부분도 함께 옅어진다 — 그 부분을 글자 색 그대로 두려면
-    ///   <see cref="DrawState"/> 를 쓴다.</remarks>
+    /// <summary>Opacity used by <see cref="DrawState"/>: lets places calling <c>Draw</c> directly (image lists, places
+    ///   with their own alpha) use the same rule. AAlpha as is if enabled or a monochrome icon.</summary>
+    /// <remarks>A value multiplied over the whole, so <c>currentColor</c> parts dim too: to keep those parts in the
+    ///   text color use <see cref="DrawState"/>.</remarks>
     function StateAlpha(AEnabled: Boolean; AAlpha: Single = 1.0): Single;
 
     /// <summary>
-    ///   ASize×ASize ARGB8888(premul, BGRA) 버퍼로 렌더한다. D2D 캔버스 없이 썸네일/디자인타임
-    ///   미리보기에 사용. 성공 시 True(ABuffer = ASize*ASize). AColor 는 경로 아이콘 전체와, 풀 SVG 의
-    ///   <c>currentColor</c> 에 쓰인다(<see cref="FollowsColor"/>).
+    ///   Renders into an ASize×ASize ARGB8888 (premul, BGRA) buffer. Used for thumbnails and design-time preview
+    ///   without a D2D canvas. True on success (ABuffer = ASize*ASize). AColor is used for the whole of a path icon
+    ///   and for <c>currentColor</c> of a full SVG (<see cref="FollowsColor"/>).
     /// </summary>
     function RenderBuffer(ASize: Integer; AColor: TColor; out ABuffer: TArray<Cardinal>): Boolean;
 
-    /// <summary>경로 아이콘을 Direct2D 렌더 타깃에 바로 그립니다(TCanvasBase 가 아닌 캔버스: 폼 디자이너).</summary>
+    /// <summary>Draws a path icon straight onto a Direct2D render target (a canvas that is not TCanvasBase: the form
+/// designer).</summary>
     procedure DrawOn(const ATarget: ID2D1RenderTarget; const ARect: D2D_RECT_F; const AColor: D2D1_COLOR_F);
 
-    /// <summary>제 색으로 그리는 아이콘(풀 SVG — <c>AddSvg</c>·파일)인가. 경로 아이콘(단색)은 False.</summary>
+    /// <summary>Whether it is an icon drawn in its own colors (full SVG: <c>AddSvg</c>, file). Path icons
+/// (monochrome) are False.</summary>
     property IsColored: Boolean read GetIsColored;
-    /// <summary><c>Draw</c> 의 AColor 가 그림에 쓰이는가 — 경로 아이콘은 늘 True, 풀 SVG 는 <c>currentColor</c> 가
-    ///   있고 루트가 제 <c>color</c> 를 정하지 않았을 때.</summary>
-    /// <remarks>False 인 아이콘은 색을 바꿔 그려도 그림과 캐시가 같다(크기마다 버퍼 하나).</remarks>
+    /// <summary>Whether AColor of <c>Draw</c> is used in the picture: path icons are always True; full SVGs when they
+    /// have <c>currentColor</c> and the root did not set its own <c>color</c>.</summary>
+    /// <remarks>An icon that is False looks and caches the same when drawn with another color (one buffer per
+    /// size).</remarks>
     property FollowsColor: Boolean read GetFollowsColor;
-    /// <summary>경로 렌더링에 쓰는 SVG &lt;path&gt;의 d 속성값.</summary>
+    /// <summary>d attribute value of the SVG &lt;path&gt; used for path rendering.</summary>
     property PathData: string read FPathData write SetPathData;
     /// <summary>
-    ///   0이면 fill, >0이면 stroke (아웃라인) 렌더링.
+    ///   0 renders fill, >0 renders stroke (outline).
     /// </summary>
     property StrokeWidth: Single read FStrokeWidth write SetStrokeWidth;
-    /// <summary>경로 렌더링에 쓰는 SVG 좌표 영역의 너비.</summary>
+    /// <summary>Width of the SVG coordinate area used for path rendering.</summary>
     property ViewBoxW: Single read FViewBoxW write SetViewBoxW;
-    /// <summary>경로 렌더링에 쓰는 SVG 좌표 영역의 높이.</summary>
+    /// <summary>Height of the SVG coordinate area used for path rendering.</summary>
     property ViewBoxH: Single read FViewBoxH write SetViewBoxH;
   end;
 
   /// <summary>
-  ///   이름으로 관리되는 SVG 아이콘 레지스트리. 전역 static — Instance 없이 클래스명으로 직접 호출.
-  ///   (예: TSvgIconRegistry.Draw('add', ...) 또는 SvgIcons.Draw('add', ...))
+  ///   Registry of SVG icons managed by name. Global static: call directly by class name without an Instance.
+  ///   (e.g. TSvgIconRegistry.Draw('add', ...) or SvgIcons.Draw('add', ...))
   /// </summary>
   TSvgIconRegistry = class
   strict private
@@ -449,51 +466,57 @@ type
     class constructor Create;
     class destructor Destroy;
   public
-    /// <summary>path 데이터(단색·재색상)로 아이콘을 등록합니다.</summary>
+    /// <summary>Registers an icon with path data (monochrome, recolorable).</summary>
     class procedure Add(const AName, APathData: string; AViewBoxW: Single = 24; AViewBoxH: Single = 24; AStrokeWidth: Single = 0); overload; static;
 
-    /// <summary>Fluent 빌더(TSvgPath)로 만든 경로로 아이콘을 등록합니다(단색·재색상).</summary>
+    /// <summary>Registers an icon with a path made by the fluent builder (TSvgPath) (monochrome,
+/// recolorable).</summary>
     class procedure Add(const AName: string; const APath: TSvgPath; AViewBoxW: Single = 24; AViewBoxH: Single = 24; AStrokeWidth: Single = 0); overload; static;
 
-    /// <summary>풀 SVG 문자열을 AName 으로 등록합니다 — 제 색 그대로 그리고, <c>currentColor</c> 만 그릴 때의 색을 따릅니다.</summary>
-    /// <param name="AName">레지스트리 이름. 이미 있으면 덮어씁니다.</param>
-    /// <param name="ASvgXml">&lt;svg&gt; 문서 전체. 비어 있으면 무시합니다.</param>
-    /// <remarks>주의: 브랜드 로고처럼 <b>여러 색</b>이 정해진 그림용이다. 테마 색을 따라야 하는 단색 아이콘은
-    ///   path 판 <see cref="Add"/> 를 쓴다 — 풀 SVG 는 다크 테마에서도 색이 그대로다.
-    ///   <para>테마를 따라야 하는 윤곽선은 <c>fill</c>·<c>stroke</c>(속성이든 <c>style</c> 안이든)·<c>stop-color</c> 를
-    ///   <c>currentColor</c> 로 적는다 — 그 부분만 <c>Draw</c> 의 색으로 그려진다. SVG 규칙대로 조상 <c>g</c> 의
-    ///   <c>color</c> 가 있으면 그것이 이기고, <b>루트가 <c>color</c> 를 정하면 그 SVG 는 그릴 때의 색을 따르지 않는다</b>.</para></remarks>
+    /// <summary>Registers a full SVG string as AName: drawn in its own colors, and only <c>currentColor</c> follows
+/// the color at draw time.</summary>
+    /// <param name="AName">Registry name. Overwrites if it already exists.</param>
+    /// <param name="ASvgXml">Whole &lt;svg&gt; document. Ignored if empty.</param>
+    /// <remarks>Warning: for pictures with several fixed colors, like brand logos. Monochrome icons that must
+    ///   follow theme colors use the path <see cref="Add"/>: a full SVG keeps its colors in dark themes too.
+    ///   <para>An outline that must follow the theme writes <c>fill</c>, <c>stroke</c> (attribute or inside
+    ///   <c>style</c>) and <c>stop-color</c> as <c>currentColor</c>: only that part is drawn with the color of
+    ///   <c>Draw</c>. By SVG rules an ancestor <c>g</c> with <c>color</c> wins, and if the root sets
+    ///   <c>color</c>, that SVG does not follow the color at draw time.</para></remarks>
     class procedure AddSvg(const AName, ASvgXml: string); static;
 
-    /// <summary>.svg 파일(풀 SVG)을 AName 으로 등록합니다. 파일 없으면 무시.</summary>
+    /// <summary>Registers a .svg file (full SVG) as AName. Ignored if the file is missing.</summary>
     class procedure RegisterFromFile(const AName, AFileName: string); static;
 
-    /// <summary>폴더 내 모든 *.svg 를 등록합니다. 이름 = 확장자 제외 파일명. ARecursive=하위폴더 포함.</summary>
+    /// <summary>Registers all *.svg in a folder. Name = file name without extension. ARecursive = include
+/// subfolders.</summary>
     class procedure RegisterFromFolder(const AFolder: string; ARecursive: Boolean = False); static;
 
-    /// <summary>아이콘을 반환합니다. 없으면 nil.</summary>
-    /// <remarks><c>segoe:Save</c> 처럼 앞에 <c>segoe:</c> 를 붙이면 Windows 아이콘 글꼴의 것이다(<c>Vcl.SystemIcons</c>).</remarks>
+    /// <summary>Returns the icon. nil if none.</summary>
+    /// <remarks>Prefixed with <c>segoe:</c>, as in <c>segoe:Save</c>, it is from the Windows icon font
+    /// (<c>Vcl.SystemIcons</c>).</remarks>
     class function Get(const AName: string): TSvgIcon; static;
 
-    /// <summary>아이콘을 D2D 캔버스에 그립니다.</summary>
+    /// <summary>Draws the icon on a D2D canvas.</summary>
     class procedure Draw(const AName: string; AD2D: TCanvasBase; AX, AY, ASize: Integer; AColor: TColor; AAlpha: Single = 1.0); static;
 
-    /// <summary>아이콘을 활성 여부에 맞게 그립니다(<see cref="TSvgIcon.DrawState"/>) — 비활성인 색 아이콘은 옅게.</summary>
+    /// <summary>Draws the icon according to enabled state (<see cref="TSvgIcon.DrawState"/>): disabled color icons
+/// faintly.</summary>
     class procedure DrawState(const AName: string; AD2D: TCanvasBase; AX, AY, ASize: Integer; AColor: TColor;
       AEnabled: Boolean; AAlpha: Single = 1.0); static;
 
-    /// <summary>아이콘 존재 여부.</summary>
+    /// <summary>Whether the icon exists.</summary>
     class function Contains(const AName: string): Boolean; static;
 
-    /// <summary>등록된 모든 아이콘 이름을 정렬해 반환합니다. (디자인타임 프로퍼티 에디터용)</summary>
+    /// <summary>Returns all registered icon names sorted. (For the design-time property editor)</summary>
     class function Names: TArray<string>; static;
   end;
 
-  /// <summary>TSvgIconRegistry 메타클래스 — SvgIcons 접근자가 static 메서드 호출용으로 반환.</summary>
+  /// <summary>TSvgIconRegistry metaclass: the SvgIcons accessor returns it for calling static methods.</summary>
   TSvgIconRegistryClass = class of TSvgIconRegistry;
 
 /// <summary>
-///   전역 SVG 아이콘 레지스트리(클래스)를 반환합니다. SvgIcons.Draw('add', ...) 형태로 사용.
+///   Returns the global SVG icon registry (class). Used as SvgIcons.Draw('add', ...).
 /// </summary>
 function SvgIcons: TSvgIconRegistryClass;
 
@@ -503,21 +526,21 @@ function SvgIcons: TSvgIconRegistryClass;
 
 type
   /// <summary>
-  ///   SVG 마크업을 누적하는 <c>TCanvasBase</c> 구현. 같은 렌더링 코드로 화면(D2D)과
-  ///   벡터 파일을 모두 낼 수 있게 한다.
+  ///   <c>TCanvasBase</c> implementation accumulating SVG markup, so that the same rendering code can produce both
+  ///   the screen (D2D) and a vector file.
   ///
-  ///   <para><b>마크업은 직접 만들지 않고 <see cref="TSvgBuilder"/> 에 위임한다</b> —
-  ///   숫자 서식(로케일 독립 소수점)·XML 이스케이프·<c>&lt;defs&gt;</c> 조립 규칙이 두 벌로
-  ///   갈리지 않게 하기 위해서다.</para>
+  ///   <para>The markup is not made directly but delegated to <see cref="TSvgBuilder"/>, so that number
+  ///   formatting (locale independent decimal point), XML escaping and <c>&lt;defs&gt;</c> assembly rules do not
+  ///   split into two sets.</para>
   ///
-  ///   <para><b>텍스트 측정은 DirectWrite</b>(<c>TD2DCanvas.MeasureText</c>)로 한다. GDI 근사
-  ///   대신 래스터 백엔드와 <b>같은 엔진</b>을 쓰므로 화면과 SVG 의 글자 폭이 어긋나지 않는다
-  ///   — 라벨 정렬·겹침 회피가 두 출력에서 같은 결과를 낸다. 측정에는 렌더타깃이 필요 없어
-  ///   DC 바인딩 없이 동작한다.</para>
+  ///   <para>Text measurement is DirectWrite (<c>TD2DCanvas.MeasureText</c>). Using the same engine as
+  ///   the raster backend instead of a GDI approximation, glyph widths on screen and in SVG do not diverge: label
+  ///   alignment and overlap avoidance give the same result in both outputs. Measurement needs no render target, so
+  ///   it works without a DC binding.</para>
   /// </summary>
   TSvgCanvas = class(TCanvasBase)
   private type
-    { 등록한 그림 — 곱하지 않은 RGBA32. 얼마나 키워 실을지는 그릴 때 정해지므로 화소로 들고 있는다. }
+    { Registered pictures: unmultiplied RGBA32. How much to enlarge is decided when drawing, so they are held as pixels. }
     TRegisteredImage = record
       Width: Integer;
       Height: Integer;
@@ -526,9 +549,9 @@ type
   private
     FBuilder: TSvgBuilder;
     FImages: TList<TRegisteredImage>;
-    { 지금 문서에 실은 그림의 id }
+    { id of the picture now placed in the document }
     FWrittenImages: TStringList;
-    { 열린 그룹마다 그 안에서 그리는 것이 문서에 놓이는 배율. FClipDepth 가 개수다. }
+    { For each open group, the scale at which what is drawn inside is placed in the document. FClipDepth is the count. }
     FGroupScales: TArray<TPointF>;
     FClipDepth: Integer;
     FClipCounter: Integer;
@@ -539,152 +562,172 @@ type
     FFontItalic: Boolean;
     FFontSize: Single;
     FHeight: Integer;
-    { 텍스트 측정 전용 D2D 캔버스 — 렌더타깃 없이 DirectWrite 레이아웃만 쓴다(클래스 주석 참조). }
+    { D2D canvas only for text measurement: uses only DirectWrite layout without a render target (see the class comment). }
     FMeasurer: TD2DCanvas;
     FPath: TStringBuilder;
     FWidth: Integer;
 
-    { 현재 경로를 d 속성 문자열로. 비어 있으면 빈 문자열(호출부가 그리기를 건너뛴다). }
+    { The current path as a d attribute string. Empty string if empty (the caller skips drawing). }
     function  PathData: string;
-    { ARGB → SVG 색/불투명도를 담은 스타일. 채움용/스트로크용을 구분해서 만든다. }
+    { Style holding ARGB → SVG color and opacity. Made separately for fill and stroke. }
     function  FillStyle(const AColor: TColorArgb): TSvgStyle;
     function  StrokeStyle(const AColor: TColorArgb; AWidth: Single;
       const ADashArray: string = ''): TSvgStyle;
     function  ColorText(const AColor: TColorArgb): string;
-    { 2색 선형 그라디언트를 defs 에 등록하고 'url(#id)' 를 돌려준다. }
+    { Registers a two-color linear gradient in defs and returns 'url(#id)'. }
     function  GradientRef(const AColor1, AColor2: TColorArgb; const ABounds: TRectF;
       AVertical: Boolean): string;
-    { PathArc 한 조각을 d 버퍼에 덧붙인다. }
+    { Appends one PathArc piece to the d buffer. }
     procedure AppendArc(ACx, ACy, AR, AStart, ASweep: Single);
     function  CurrentScale: TPointF;
     procedure GroupOpened(AScaleX, AScaleY: Single);
-    { pt 단위 글꼴 크기를 px em 높이로 — D2D 백엔드와 동일한 96/72 환산. }
+    { Font size in pt to px em height: the same 96/72 conversion as the D2D backend. }
     function  FontPx: Single;
   protected
-    { 빛을 <filter>(feGaussianBlur)로 적는다. 필터를 모르는 프로그램에서는 같은 자리의 글자가 되어 위 글자에 가린다. }
+    { Writes the glow as <filter> (feGaussianBlur). In programs not knowing filters it becomes glyphs in the same place,
+  hidden under the glyphs above. }
     procedure DrawTextGlow(const ARect: TRect; const AText: string; AAlignment: TAlignment; AGlowColor: TColor; ABlur, AIntensity, AAlpha: Single; APadding: Integer; ATrimming: Boolean; AUnderline, AStrikeOut: Boolean); override;
   public
-    /// <summary>고정 크기 SVG 표면을 만든다. 좌표 단위는 호출자가 정의한다(보통 96DPI 논리 px).</summary>
-    /// <param name="AWidth">문서 폭(viewBox 기준).</param>
-    /// <param name="AHeight">문서 높이(viewBox 기준).</param>
+    /// <summary>Makes a fixed size SVG surface. The caller defines the coordinate unit (usually 96DPI logical
+/// px).</summary>
+    /// <param name="AWidth">Document width (viewBox basis).</param>
+    /// <param name="AHeight">Document height (viewBox basis).</param>
     constructor Create(AWidth, AHeight: Integer);
     destructor Destroy; override;
 
-    /// <summary>누적 버퍼를 비우고 새 문서를 시작한다. SVG 에는 실패할 리소스가 없어 항상 True.</summary>
+    /// <summary>Empties the accumulation buffer and starts a new document. SVG has no resource that can fail, so
+/// always True.</summary>
     function  BeginDraw: Boolean; override;
-    /// <summary>짝이 맞지 않은 <c>PushClip</c> 그룹을 문서 끝에서 모두 닫는다.</summary>
+    /// <summary>Closes all unmatched <c>PushClip</c> groups at the end of the document.</summary>
     procedure EndDraw; override;
-    /// <summary>문서 크기의 사각형을 지정 색으로 덧그린다.</summary>
-    /// <remarks>주의: 이미 누적된 도형은 버퍼에 남는다.</remarks>
+    /// <summary>Draws a rectangle of document size over it in the given color.</summary>
+    /// <remarks>Warning: shapes already accumulated remain in the buffer.</remarks>
     procedure Clear(const AColor: TColorArgb); override;
 
-    /// <summary>지정한 사각형 내부를 색과 알파를 적용해 채운다.</summary>
+    /// <summary>Fills the inside of the given rectangle with color and alpha.</summary>
     procedure FillRect(const ARect: TRectF; const AColor: TColorArgb); override;
-    /// <summary>사각형의 테두리만 지정한 색과 굵기로 그린다.</summary>
+    /// <summary>Draws only the border of a rectangle with the given color and thickness.</summary>
     procedure StrokeRect(const ARect: TRectF; const AColor: TColorArgb; AWidth: Single); override;
-    /// <summary>두 좌표를 지정한 색과 굵기의 선분으로 잇는다.</summary>
+    /// <summary>Joins two coordinates with a line segment of the given color and thickness.</summary>
     procedure DrawLine(AX1, AY1, AX2, AY2: Single; const AColor: TColorArgb; AWidth: Single); override;
-    /// <summary>중심과 반지름으로 정한 원의 내부를 지정 색으로 채운다.</summary>
+    /// <summary>Fills the inside of the circle defined by center and radius with the given color.</summary>
     procedure FillCircle(ACX, ACY, AR: Single; const AColor: TColorArgb); override;
-    /// <summary>사각형을 두 색의 선형 그라디언트로 채우고, 사각형의 경계 좌표에서 그라디언트 축을 정한다.</summary>
-    /// <param name="AVertical">True 면 위에서 아래로, False 면 왼쪽에서 오른쪽으로 축을 잡는다.</param>
+    /// <summary>Fills a rectangle with a two-color linear gradient, taking the gradient axis from the rectangle's
+/// boundary coordinates.</summary>
+    /// <param name="AVertical">True takes the axis top to bottom, False left to right.</param>
     procedure FillRectGradient(const ARect: TRectF; const AColor1, AColor2: TColorArgb; AVertical: Boolean = True); override;
-    /// <summary>현재 경로를 두 색의 선형 그라디언트로 채운다. 그라디언트 축의 좌표는 <c>ABounds</c> 에서 구한다.</summary>
+    /// <summary>Fills the current path with a two-color linear gradient. The gradient axis coordinates come from
+/// <c>ABounds</c>.</summary>
     procedure FillPathGradient(const AColor1, AColor2: TColorArgb; const ABounds: TRectF; AVertical: Boolean = True); override;
-    /// <summary>누적한 경로 명령을 비워 새 경로를 시작한다.</summary>
+    /// <summary>Empties the accumulated path commands and starts a new path.</summary>
     procedure BeginPath; override;
-    /// <summary>선을 긋지 않고 지정 좌표에서 새 서브패스를 시작한다.</summary>
+    /// <summary>Starts a new subpath at the given coordinate without drawing a line.</summary>
     procedure MoveTo(AX, AY: Single); override;
-    /// <summary>현재 경로의 끝점에서 지정 좌표까지 직선 구간을 추가한다.</summary>
+    /// <summary>Adds a straight segment from the current path end to the given coordinate.</summary>
     procedure LineTo(AX, AY: Single); override;
-    /// <summary>현재 경로의 끝점에서 지정 좌표까지 두 제어점으로 정한 3차 베지어 곡선을 추가한다.</summary>
+    /// <summary>Adds a cubic Bezier curve defined by two control points from the current path end to the given
+/// coordinate.</summary>
     procedure BezierTo(ACX1, ACY1, ACX2, ACY2, AX, AY: Single); override;
-    /// <summary>라디안으로 지정한 원호를 경로에 추가한다. 진행 중인 경로에서는 원호 시작점까지 직선으로 잇는다.</summary>
-    /// <remarks>한 바퀴에 가깝거나 그 이상인 회전각은 같은 방향의 반원 두 개로 표현한다.</remarks>
+    /// <summary>Adds an arc given in radians to the path. In a path in progress it is joined by a straight line to the
+/// arc start.</summary>
+    /// <remarks>A sweep close to or over a full turn is expressed as two half circles in the same
+    /// direction.</remarks>
     procedure PathArc(ACx, ACy, AR: Single; AStartRad, ASweepRad: Single); override;
-    /// <summary>현재 서브패스의 끝점과 시작점을 이어 닫는다.</summary>
+    /// <summary>Closes the current subpath by joining its end and start points.</summary>
     procedure ClosePath; override;
-    /// <summary>현재 경로가 비어 있지 않으면 지정 색으로 내부를 채운다. 경로는 버퍼에 남는다.</summary>
+    /// <summary>Fills the inside with the given color if the current path is not empty. The path remains in the
+/// buffer.</summary>
     procedure FillPath(const AColor: TColorArgb); override;
-    /// <summary>현재 경로의 선만 지정한 색과 굵기의 실선으로 그린다.</summary>
+    /// <summary>Draws only the lines of the current path as a solid line of the given color and thickness.</summary>
     procedure StrokePath(const AColor: TColorArgb; AWidth: Single); override;
-    /// <summary>현재 경로의 선을 두 색의 선형 그라디언트로 그린다. 그라디언트 축의 좌표는 <c>ABounds</c> 에서 구한다.</summary>
+    /// <summary>Draws the lines of the current path with a two-color linear gradient. The gradient axis coordinates
+/// come from <c>ABounds</c>.</summary>
     procedure StrokePathGradient(const AColor1, AColor2: TColorArgb; const ABounds: TRectF; AVertical: Boolean; AWidth: Single); override;
-    /// <summary>현재 경로에 고정 길이의 점선 또는 파선을 그린다.</summary>
-    /// <param name="ADotted">True 면 1·3, False 면 6·4의 선·간격을 SVG 사용자 단위로 적용한다.</param>
+    /// <summary>Draws a fixed length dotted or dashed line on the current path.</summary>
+    /// <param name="ADotted">True applies line/gap 1·3, False 6·4, in SVG user units.</param>
     procedure StrokePathDashed(const AColor: TColorArgb; AWidth: Single; ADotted: Boolean); override;
-    /// <summary>이후 텍스트 출력과 측정에 쓸 글꼴 이름, 크기(pt), 굵게·기울임 설정을 저장한다.</summary>
+    /// <summary>Stores the font name, size (pt), bold and italic settings used for later text output and
+/// measurement.</summary>
     procedure SetFont(const AFamily: string; ASize: Single; ABold: Boolean = False; AItalic: Boolean = False); override;
 
-    { 주의: <b>반드시 재정의한다.</b> 기반 구현은 '' / 0 을 돌려준다 — 그러면 상주 글꼴
-      (<c>Font.Name</c>·<c>PushState</c>/<c>PopState</c>)이 이 백엔드에서 조용히 사라진다.
-      크기만 바꾸려고 <c>Font.Size := x</c> 를 쓰면 세터가 <c>SetFont(GetName, x, …)</c> 로 도는데
-      <c>GetName</c> 이 '' 이라 <b>글꼴 이름이 날아간다</b>(SCPdfVectorCanvas 의 같은 자리 참조). }
-    /// <summary>텍스트 출력과 측정에 지정한 글꼴 패밀리 이름을 반환한다.</summary>
+    { Warning: must be overridden. The base implementation returns '' / 0, so the resident font
+      (<c>Font.Name</c>, <c>PushState</c>/<c>PopState</c>) silently disappears in this backend.
+      Using <c>Font.Size := x</c> to change only the size runs the setter as <c>SetFont(GetName, x, …)</c>, and since
+      <c>GetName</c> is '' the font name is lost (see the same spot in SCPdfVectorCanvas). }
+    /// <summary>Returns the font family name specified for text output and measurement.</summary>
     function  FontFamily: string; override;
-    /// <summary>현재 글꼴 크기를 pt 단위로 반환한다.</summary>
+    /// <summary>Returns the current font size in pt.</summary>
     function  FontSize: Single; override;
-    /// <summary>현재 텍스트에 굵은 글꼴을 쓰도록 설정했으면 True 를 반환한다.</summary>
+    /// <summary>Returns True if bold is set for the current text.</summary>
     function  FontBold: Boolean; override;
-    /// <summary>현재 텍스트에 기울임꼴을 쓰도록 설정했으면 True 를 반환한다.</summary>
+    /// <summary>Returns True if italic is set for the current text.</summary>
     function  FontItalic: Boolean; override;
 
-    /// <summary>현재 글꼴 설정으로 텍스트의 폭과 높이를 DirectWrite 에서 측정해 반환한다.</summary>
+    /// <summary>Measures and returns the width and height of text with the current font settings using
+/// DirectWrite.</summary>
     function  MeasureText(const AText: string): TSizeF; override;
     function  GetFontMetrics: TFontMetrics; override;
     function  LeadingAbove(const AText: string): Single; override;
     procedure SetBoldWeight(AWeight: Integer); override;
-    /// <summary>현재 글꼴로 텍스트를 그린다. <c>AX</c> 는 가로 정렬 기준, <c>AY</c> 는 텍스트 상단이다.</summary>
-    /// <param name="AAngle">정렬 기준점 <c>(AX, AY)</c> 을 중심으로 시계 방향으로 회전할 각도(도 단위).</param>
+    /// <summary>Draws text with the current font. <c>AX</c> is the horizontal alignment reference, <c>AY</c> the top
+/// of the text.</summary>
+    /// <param name="AAngle">Clockwise rotation angle (degrees) about the alignment reference <c>(AX, AY)</c>.</param>
     procedure DrawText(const AText: string; AX, AY: Single; const AColor: TColorArgb; AAlign: TAlignment = taLeftJustify; AAngle: Single = 0); override;
-    /// <summary>이후 그리기를 지정 사각형으로 제한하는 SVG 그룹을 연다.</summary>
+    /// <summary>Opens an SVG group that limits later drawing to the given rectangle.</summary>
     procedure PushClip(const ARect: TRectF); override;
-    /// <summary>이후 그리기를 현재 경로로 제한하는 SVG 그룹을 연다.</summary>
-    /// <remarks>경로가 비어 있으면 자르지 않는 그룹을 연다. 이 경우에도 <c>PopClip</c> 으로 닫는다.</remarks>
+    /// <summary>Opens an SVG group that limits later drawing to the current path.</summary>
+    /// <remarks>If the path is empty, a group that does not clip is opened. It too is closed with
+    /// <c>PopClip</c>.</remarks>
     procedure PushClipPath; override;
-    /// <summary>열린 그룹이 있으면 가장 안쪽 SVG 그룹을 닫는다.</summary>
+    /// <summary>Closes the innermost SVG group if one is open.</summary>
     procedure PopClip; override;
-    /// <summary>현재 경로에 선 굵기의 배수로 지정한 대시 패턴을 적용한다. 패턴이 비어 있으면 실선으로 그린다.</summary>
-    /// <remarks>주의: 대시 오프셋, 선 끝과 이음새 모양, 마이터 한계는 적용하지 않는다.</remarks>
+    /// <summary>Applies to the current path a dash pattern given in multiples of line thickness. An empty pattern
+/// draws solid.</summary>
+    /// <remarks>Warning: dash offset, line cap and join shapes and miter limit are not applied.</remarks>
     procedure StrokePathEx(const AColor: TColorArgb; AWidth: Single;
       const AStroke: TStrokeStyle); override;
-    /// <summary>이후 그리기에 지정한 아핀 변환을 적용하는 SVG 그룹을 연다.</summary>
-    /// <remarks>주의: 클립과 변환은 같은 그룹 스택을 쓰므로 연 순서의 역순으로 닫는다.</remarks>
+    /// <summary>Opens an SVG group applying the given affine transform to later drawing.</summary>
+    /// <remarks>Warning: clips and transforms use the same group stack, so close them in reverse order of
+    /// opening.</remarks>
     procedure PushTransform(const AMatrix: TMatrix); overload; override;
-    /// <summary><c>PopClip</c> 과 같이 가장 안쪽 SVG 그룹을 닫아 그 그룹의 적용 범위를 끝낸다.</summary>
+    /// <summary>Like <c>PopClip</c>, closes the innermost SVG group and ends that group's scope.</summary>
     procedure PopTransform; override;
 
-    /// <summary>화소를 등록하고 손잡이를 돌려준다. 문서에는 처음 그릴 때 PNG 로 실린다.</summary>
+    /// <summary>Registers pixels and returns a handle. It is put into the document as PNG when first drawn.</summary>
     function  CreateImage(AWidth, AHeight: Integer; APixels: PByte; AStride: Integer;
       AFormat: TCanvasPixelFormat): TCanvasImage; override;
-    /// <summary>등록한 그림의 화소를 놓는다. 이미 문서에 그린 것은 그대로 남고, 놓은 손잡이는 더 그려지지 않는다.</summary>
+    /// <summary>Releases the pixels of a registered picture. What was already drawn into the document remains, and a
+/// released handle is not drawn any more.</summary>
     procedure ReleaseImage(AImage: TCanvasImage); override;
-    /// <summary>등록된 그림을 지정 사각형의 폭과 높이에 맞춰 삽입한다. 범위를 벗어난 핸들은 건너뛴다.</summary>
-    /// <param name="ASmooth">False 면 화소 경계를 지킨다 — SVG 의 <c>image-rendering</c> 을 <c>pixelated</c> 로 두고,
-    ///   확대할 때는 그만큼 키운 그림을 싣는다. True 면 <c>auto</c> 로 둔다.</param>
+    /// <summary>Inserts a registered picture fitted to the width and height of the given rectangle. Out-of-range
+/// handles are skipped.</summary>
+    /// <param name="ASmooth">False keeps pixel boundaries: sets SVG <c>image-rendering</c> to <c>pixelated</c>, and
+    ///   when enlarging puts in a picture enlarged that much. True leaves it <c>auto</c>.</param>
     procedure DrawImage(AImage: TCanvasImage; const ARect: TRectF;
       AOpacity: Single = 1.0; ASmooth: Boolean = True); override;
-    /// <summary>행 우선으로 받은 픽셀 격자를 대상 사각형에 맞춰 그린다. 색은 미리 곱한 알파다.</summary>
-    /// <remarks>보이는 칸이 적으면 칸마다 <c>&lt;rect&gt;</c> 를, 많거나 <c>ASmooth</c> 면 PNG 를 담은
-    ///   <c>&lt;image&gt;</c> 하나를 쓴다. 완전히 투명한 칸은 쓰지 않는다.
-    ///   격자나 사각형의 크기가 양수가 아니거나 색 배열이 셀 수보다 짧으면 그리지 않는다.</remarks>
+    /// <summary>Draws a pixel grid received row-major fitted to the target rectangle. Colors are premultiplied
+/// alpha.</summary>
+    /// <remarks>With few visible cells a <c>&lt;rect&gt;</c> per cell is written; with many or <c>ASmooth</c>, one
+    ///   <c>&lt;image&gt;</c> holding a PNG. Fully transparent cells are not written.
+    ///   Nothing is drawn if the grid or rectangle size is not positive or the color array is shorter than the cell
+    ///   count.</remarks>
     procedure DrawPixels(const ARect: TRectF; const ARgba: TArray<TColorArgb>; AGridW, AGridH: Integer; ASmooth: Boolean); override;
 
-    /// <summary>누적된 마크업을 하나의 <c>&lt;svg&gt;</c> 문서 문자열로 조립해 반환한다.</summary>
+    /// <summary>Assembles the accumulated markup into one <c>&lt;svg&gt;</c> document string and returns it.</summary>
     function  AsSvg: string;
-    /// <summary><c>AsSvg</c> 결과를 UTF-8 로 저장한다. 임시 파일에 쓴 뒤 교체하는 원자적 저장이라
-    ///   쓰기 도중 실패해도 기존 파일이 잘린 채 남지 않는다.</summary>
-    /// <param name="APath">저장할 파일 경로.</param>
+    /// <summary>Saves the <c>AsSvg</c> result as UTF-8. It is an atomic save (write to a temporary file, then
+    ///   replace), so even if writing fails midway the existing file is not left truncated.</summary>
+    /// <param name="APath">File path to save.</param>
     procedure SaveToFile(const APath: string);
 
     /// <summary>
-    ///   True 면 글 조각마다 잰 폭을 <c>textLength</c> 로 적는다. 보는 쪽(브라우저)의 글꼴이 잰 글꼴과 달라도 글이
-    ///   옆 글과 겹치거나 틈이 벌어지지 않는다. 기본 False.
+    ///   If True, writes the measured width of each text piece as <c>textLength</c>. Even if the viewer's (browser's)
+    ///   font differs from the measured one, text does not overlap neighbors or leave gaps. Default False.
     /// </summary>
     property FitTextLength: Boolean read FFitTextLength write FFitTextLength;
-    /// <summary>문서 높이(생성 시 지정).</summary>
+    /// <summary>Document height (given at creation).</summary>
     property Height: Integer read FHeight;
-    /// <summary>문서 폭(생성 시 지정).</summary>
+    /// <summary>Document width (given at creation).</summary>
     property Width: Integer read FWidth;
   end;
 
@@ -693,15 +736,16 @@ type
 
 
 type
-  /// <summary>SVG XML 을 담아 표시 크기에 맞춰 벡터 렌더하는 TGraphic 구현.</summary>
+  /// <summary>TGraphic implementation that holds SVG XML and renders it as vectors fitted to the display
+/// size.</summary>
   TSvgGraphic = class(TGraphic)
   strict private
     FSvg: AnsiString;    // SVG XML (UTF-8)
     FWidth: Integer;
     FHeight: Integer;
-    FCacheBmp: TBitmap;  // 직전 렌더 결과 캐시(같은 크기 재요청 시 재렌더 생략)
-    FCacheW: Integer;    // 캐시된 렌더 폭(px)
-    FCacheH: Integer;    // 캐시된 렌더 높이(px)
+    FCacheBmp: TBitmap;  // cache of the last render result (skips re-rendering on a request of the same size)
+    FCacheW: Integer;    // cached render width (px)
+    FCacheH: Integer;    // cached render height (px)
 
     procedure InvalidateCache;
     procedure ParseSize;
@@ -718,21 +762,24 @@ type
     destructor Destroy; override;
 
     procedure Assign(ASource: TPersistent); override;
-    /// <summary>스트림의 현재 위치부터 끝까지 SVG XML 을 읽고, UTF-8 BOM 을 제거한 뒤 폭과 높이를 다시 계산한다.</summary>
+    /// <summary>Reads SVG XML from the stream's current position to the end, removes the UTF-8 BOM and recomputes
+/// width and height.</summary>
     procedure LoadFromStream(AStream: TStream); override;
-    /// <summary>담긴 SVG XML 바이트를 스트림의 현재 위치에 기록한다.</summary>
+    /// <summary>Writes the held SVG XML bytes at the stream's current position.</summary>
     procedure SaveToStream(AStream: TStream); override;
-    /// <summary>클립보드 입력을 무시하고 현재 SVG 를 유지한다.</summary>
+    /// <summary>Ignores clipboard input and keeps the current SVG.</summary>
     procedure LoadFromClipboardFormat(AFormat: Word; AData: THandle; APalette: HPALETTE); override;
-    /// <summary>클립보드 저장은 지원하지 않으며, 포맷 값은 그대로 두고 데이터와 팔레트 핸들을 0 으로 설정한다.</summary>
+    /// <summary>Saving to the clipboard is not supported: leaves the format value as is and sets the data and palette
+/// handles to 0.</summary>
     procedure SaveToClipboardFormat(var AFormat: Word; var AData: THandle; var APalette: HPALETTE); override;
 
-    /// <summary>담긴 SVG XML(UTF-8).</summary>
+    /// <summary>The held SVG XML (UTF-8).</summary>
     property SvgText: AnsiString read FSvg;
   end;
 
 
-/// <summary>SVG 글의 모든 path 를 하나로 모은 아이콘(viewBox·선 굵기를 따른다). path 가 없으면 nil.</summary>
+/// <summary>Icon gathering all paths of the SVG text into one (follows viewBox and line thickness). nil if there
+/// is no path.</summary>
 function SvgIconOf(const ASvg: string): TSvgIcon;
 
 implementation

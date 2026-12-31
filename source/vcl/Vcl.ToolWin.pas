@@ -1,6 +1,6 @@
 unit Vcl.ToolWin;
 
-{ Delphi's Vcl.ToolWin names SC uses, for MoonCompiler (FPC): the edge
+{ Delphi's Vcl.ToolWin names the platform uses, for MoonCompiler (FPC): the edge
   enumerations a bordered control is declared with. }
 
 interface

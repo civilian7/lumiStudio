@@ -1,18 +1,19 @@
 ﻿unit System.CompactStore;
 
-{ DFM 간결 저장 — 큰 컬렉션·데이터를 DFM 에 작게, 그리고 git diff 가 되게 담는다.
+{ Compact DFM storage: stores large collections and data small in the DFM and so that git diff works.
 
-  주의: published 컬렉션을 그대로 두면 DFM 에 항목마다 「item … end」 블록과 속성 줄이 줄줄이 써져 양이 커진다.
-    편집은 published 컬렉션(Object Inspector·편집기)으로 그대로 하고, 저장만 이 도구로 바꾼다:
-      - 컬렉션 속성은 stored False
-      - DefineProperties 에서 TCompactStore.DefineCollection(Filer, 'XxxJson', 컬렉션, 'Xxx')
-        → 문자열 목록 「( '…' '…' )」 — 항목 하나가 한 줄(기본값과 다른 속성만 담은 JSON 객체)
-      - 행 데이터 같은 것도 TCompactStore.DefineLines 로 한 행 한 줄
-  주의: 압축·이진은 쓰지 않는다 — DFM 은 git 으로 관리한다. 한 항목만 바뀌면 diff 도 그 줄만 바뀌어야 한다.
-    한 줄짜리 큰 JSON 도 안 된다(DFM 이 64자마다 끊어 줄이 밀린다).
-  주의: 컬렉션 블록으로 저장된 DFM 도 published 라 그대로 읽힌다 — 다음 저장부터 이 형식으로 바뀐다.
-  주의: 컴포넌트 참조 속성(다른 컴포넌트를 가리키는 것)은 담지 않는다 — 이름 고침(fixup)이 필요해 이 형식의 범위 밖이다.
-    그런 속성이 있는 컬렉션에는 쓰지 않는다. }
+  Warning: leaving a published collection as is writes a long series of "item … end" blocks and property lines per item
+    into the DFM, making it large. Editing stays with the published collection (Object Inspector, editors); only the
+    saving is changed with this tool:
+      - collection property stored False
+      - in DefineProperties, TCompactStore.DefineCollection(Filer, 'XxxJson', collection, 'Xxx')
+        → a string list "( '…' '…' )": one line per item (a JSON object holding only properties differing from defaults)
+      - things like row data also one line per row with TCompactStore.DefineLines
+  Warning: no compression or binary: the DFM is managed with git. If one item changes, the diff should change only that
+    line. A single-line large JSON does not work either (the DFM breaks every 64 characters, shifting lines).
+  Warning: a DFM saved as a collection block is published and read as is: it changes to this format from the next save.
+  Warning: component reference properties (pointing at other components) are not stored: they need name fixups and are
+    outside the scope of this format. Do not use it for collections that have such properties. }
 
 interface
 
@@ -23,20 +24,21 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>DFM 에 컬렉션은 항목마다 JSON 한 줄로, 문자열 목록은 문자열마다 한 줄로 저장·복원한다.</summary>
+  /// <summary>Stores and restores, in the DFM, a collection as one JSON line per item and a string list as one line per string.</summary>
   TCompactStore = class sealed
   public
-    /// <summary>컬렉션 → 줄 목록. 항목 하나가 한 줄(기본값과 다른 공개 속성만 담은 JSON 객체).</summary>
+    /// <summary>Collection → line list. One line per item (a JSON object holding only published properties differing from defaults).</summary>
     class function CollectionToLines(ACollection: TCollection): TArray<string>; static;
-    /// <summary>줄 목록 → 컬렉션. 기존 항목은 지운다.</summary>
+    /// <summary>Line list → collection. Existing items are cleared.</summary>
     class procedure LinesToCollection(const ALines: TArray<string>; ACollection: TCollection); static;
     /// <summary>
-    ///   DefineProperties 안에서 부른다 — 컬렉션을 AName(문자열 목록)으로 저장·복원한다. APublishedName 은 컬렉션의
-    ///   published 이름(상속 폼에서 조상과 같으면 쓰지 않으려고 조상의 같은 컬렉션을 찾는 데 쓴다).
+    ///   Call inside DefineProperties: stores and restores a collection as AName (string list). APublishedName is the
+    ///   collection's published name (used to find the same collection in the ancestor, so as not to write it in an
+    ///   inherited form when it equals the ancestor's).
     /// </summary>
     class procedure DefineCollection(AFiler: TFiler; const AName: string; ACollection: TCollection;
       const APublishedName: string); static;
-    /// <summary>DefineProperties 안에서 부른다 — 문자열 목록을 AName 으로, 한 줄씩 저장·복원한다. 비면 쓰지 않는다.</summary>
+    /// <summary>Call inside DefineProperties: stores and restores a string list as AName, line by line. Not written if empty.</summary>
     class procedure DefineLines(AFiler: TFiler; const AName: string; ALines: TStrings); static;
   end;
 

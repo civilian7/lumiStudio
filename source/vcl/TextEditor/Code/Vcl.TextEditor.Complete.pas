@@ -1,29 +1,29 @@
-﻿{ 자동 완성의 <b>계약</b> — 편집기와 후보 공급자 사이에 놓인다.
+﻿{ The <b>contract</b> of auto completion: it sits between the editor and candidate providers.
 
-  주의: <b>여기에는 후보가 하나도 없다.</b> 마크다운의 「이모지 이름」도, SQL 의 「테이블 이름」도
-  이 유닛이 알 바가 아니다. 정하는 것은 <b>주고받는 모양</b>뿐이라, 편집기가 늘 때 후보가
-  딸려 오지 않고 후보가 늘 때 편집기를 고치지 않는다. <c>TextEditor.SCLint</c> 와 같은 꼴이다.
+  Warning: <b>there is not a single candidate here.</b> Neither the markdown "emoji names" nor the SQL "table names" are
+  this unit's business. All it decides is the <b>shape of the exchange</b>, so candidates do not come along when editors
+  increase, and editors are not modified when candidates increase. The same pattern as <c>TextEditor.SCLint</c>.
 
-  주의: <b>베이스는 <c>TCodeEditor.OnComplete</c>(익명 프로시저) 하나다.</b> 이 유닛은 그 위에
-  얹는 <b>편의 계층</b>이고, 값을 하는 곳이 셋이다:
+  Warning: <b>the base is one <c>TCodeEditor.OnComplete</c> (anonymous procedure).</b> This unit is a <b>convenience
+  layer</b> on top of it, and it earns its keep in three places:
 
-  <b>하나 — 자리를 한 번만 푼다.</b> 「캐럿 <u>앞</u>에 무엇이 적혀 있나」는 모든 완성이 가장
-  먼저 묻는 것인데, 지금까지는 소비자마다 <c>TextPosition</c> 과 <c>Lines</c> 로 손수 잘라
-  냈다(마크다운 편집기도, SQL 편집기도 각자 한 벌씩). 같은 계산이 두 벌이면 언젠가 갈린다 —
-  한쪽만 <c>Char - 1</c> 을 <c>Char</c> 로 적는 식이다.
+  <b>One: it resolves the position only once.</b> "What is written <u>before</u> the caret" is what every completion asks
+  first, and until now each consumer cut it out by hand with <c>TextPosition</c> and <c>Lines</c> (the markdown editor and
+  the SQL editor each had their own copy). Two copies of the same computation diverge someday, such as one writing
+  <c>Char</c> instead of <c>Char - 1</c>.
 
-  <b>둘 — 세 가지 함정을 한 자리에 가둔다.</b> <c>AddSnippets</c>·<c>ParseItemsFromText</c>·
-  <c>AddHighlighterKeywords</c> 는 <b>전부 기본이 켬</b>이다. 소비자가 자리를 가려 후보 서른
-  개를 짜 놓아도 그 뒤에 <b>조각 전부·강조 키워드 전부·문서 안의 모든 낱말</b>이 덧붙어,
-  정작 찾는 것이 수백 줄 속에 묻힌다(실측: 긴 문서에서 울타리 언어 이름 서른여덟 개가
-  본문 낱말에 파묻혔다). 공급자가 「내가 맡는다」고 답하면 이 셋은 <b>여기서</b> 꺼진다.
+  <b>Two: it confines three traps in one place.</b> <c>AddSnippets</c>, <c>ParseItemsFromText</c> and
+  <c>AddHighlighterKeywords</c> are <b>all on by default</b>. Even when a consumer builds thirty candidates according to
+  the position, <b>all snippets, all highlight keywords and all words in the document</b> are appended after them, and
+  what you want is buried among hundreds of lines (in a long document, fence language names got buried in body words).
+  When a provider answers "I take it", these three are turned off <b>here</b>.
 
-  <b>셋 — 여럿을 줄 세운다.</b> 이벤트 슬롯은 하나뿐이라 「이모지 담당」과 「제목 담당」을
-  따로 둘 수 없었다. 공급자는 <b>차례대로</b> 묻고, 처음으로 맡겠다는 것에서 멈춘다.
+  <b>Three: it lines up several.</b> There is only one event slot, so an "emoji handler" and a "title handler" could not
+  be kept separately. Providers are asked <b>in order</b>, and it stops at the first that takes it.
 
-  주의: <b>메인 스레드에서 <u>동기</u>로 불린다</b> — 팝업이 이 호출 직후 목록을 그린다. 린트와
-  다른 점이 여기다(그쪽은 워커다). 오래 걸리는 후보는 공급자가 스스로 캐시를 들고 있어야
-  한다. 여기서 파일을 훑거나 망을 타면 <b>글자가 밀린다</b>. }
+  Warning: <b>called <u>synchronously</u> on the main thread</b>: the popup draws the list right after this call. This is
+  where it differs from lint (that runs on a worker). For slow candidates, the provider must keep its own cache. Scanning
+  files or going over the network here <b>makes typing lag</b>. }
 unit Vcl.TextEditor.Complete;
 
 interface
@@ -35,148 +35,153 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>완성이 불린 <b>자리</b> — 캐럿 둘레를 한 번만 풀어 넘긴다.</summary>
-  /// <remarks>주의: 줄·칸은 <b>1부터</b> 센다(마커·린트와 같은 셈). 편집기 내부는 0 기준이지만
-  ///   그 경계는 <see cref="CompletionContextOf"/> 한 곳에서만 넘는다.</remarks>
+  /// <summary><b>Position</b> where completion was called: the surroundings of the caret are resolved once and passed
+/// on.</summary>
+  /// <remarks>Warning: lines and columns count <b>from 1</b> (the same count as markers and lint). Inside the editor it
+  ///   is 0-based, but that boundary is crossed only in one place, <see cref="CompletionContextOf"/>.</remarks>
   TCompletionContext = record
-    /// <summary>캐럿이 있는 줄(1부터).</summary>
+    /// <summary>Line of the caret (from 1).</summary>
     Line: Integer;
-    /// <summary>캐럿이 있는 칸(1부터).</summary>
+    /// <summary>Column of the caret (from 1).</summary>
     Column: Integer;
-    /// <summary>그 줄 <b>전체</b>.</summary>
+    /// <summary>That line in <b>full</b>.</summary>
     LineText: string;
-    /// <summary>캐럿 <b>앞</b>에 적힌 것.</summary>
+    /// <summary>What is written <b>before</b> the caret.</summary>
     /// <remarks>
-    ///   주의: <b>자리 판정은 거의 언제나 이것 하나로 한다.</b> 줄 전체를 보면 <b>이미 적어 둔
-    ///   뒷글</b>이 판정을 흐린다 — <c>```py|thon</c> 에서 캐럿 뒤의 <c>thon</c> 까지 세면
-    ///   사용자가 무엇을 치는 중인지 알 수 없다.
+    ///   Warning: <b>position judgment is almost always done with this alone.</b> Looking at the whole line, <b>text
+    ///   already written after</b> blurs the judgment: in <c>```py|thon</c>, counting the <c>thon</c> after the caret
+    ///   makes it impossible to know what the user is typing.
     /// </remarks>
     TextBefore: string;
-    /// <summary>편집기가 판정한 캐럿 앞 낱말.</summary>
-    /// <remarks>주의: <b>낱말 경계는 강조 정의가 정한다</b> — 마크다운은 <c>`</c> 를 경계에서 빼
-    ///   두어서 <c>```</c> 까지 한 낱말이 된다. 그래서 이 값만 믿고 자리를 가르지 않는다.</remarks>
+    /// <summary>Word before the caret as the editor judged it.</summary>
+    /// <remarks>Warning: <b>word boundaries are decided by the highlight definition</b>: markdown leaves <c>`</c> out of
+    ///   the boundaries, so <c>```</c> is all one word. So do not split positions trusting only this value.</remarks>
     LastWord: string;
-    /// <summary>캐럿 바로 앞 글자. 줄 첫 칸이면 <c>#0</c>.</summary>
+    /// <summary>The character right before the caret. <c>#0</c> at the first column of a line.</summary>
     /// <remarks>
-    ///   주의: <b>코어의 <c>PreviousCharAtCursor</c> 를 그대로 쓰지 않는다 — 그것은 한 칸 더
-    ///   앞이다.</b> <c>GetPreviousCharAtCursor</c> 가 <c>LineText[Char - 1]</c> 을 읽는데
-    ///   <c>Char</c> 는 <b>0 기준</b>이라 <c>LineText[Char]</c> 가 바로 앞 글자다(실측
-    ///   2026-09-15: <c>'second line:'</c> 끝에서 <c>':'</c> 대신 <c>'e'</c> 가 나왔다).
-    ///   코어를 고치지 않은 까닭은 그 값을 <b>읽는 곳이 한 군데도 없어</b>(담기기만 한다)
-    ///   고치면 아무것도 나아지지 않고 옛 동작에 기댄 바깥 코드만 깨질 수 있어서다.
-    ///   여기서는 <see cref="TextBefore"/> 의 마지막 글자를 쓴다 — 둘이 <b>같은 출처</b>라야
-    ///   「앞 글자가 <c>:</c> 인가」와 「앞 글이 <c>:</c> 로 끝나는가」가 엇갈리지 않는다.
+    ///   Warning: <b>does not use the core's <c>PreviousCharAtCursor</c> as is: that one is one column further
+    ///   back.</b> <c>GetPreviousCharAtCursor</c> reads <c>LineText[Char - 1]</c>, but <c>Char</c> is <b>0-based</b>, so
+    ///   <c>LineText[Char]</c> is the character right before (at the end of <c>'second line:'</c> it gave <c>'e'</c>
+    ///   instead of <c>':'</c>).
+    ///   The core was not fixed because <b>nothing reads</b> that value (it is only stored), so fixing it would improve
+    ///   nothing and could only break outside code relying on the old behavior.
+    ///   Here the last character of <see cref="TextBefore"/> is used: the two must have the <b>same source</b> so that
+    ///   "is the previous character <c>:</c>" and "does the previous text end with <c>:</c>" do not disagree.
     /// </remarks>
     PrevChar: Char;
-    /// <summary><c>TriggerChars</c> 로 <b>저절로</b> 떴는가.</summary>
+    /// <summary>Whether it popped up <b>by itself</b> through <c>TriggerChars</c>.</summary>
     Triggered: Boolean;
-    /// <summary>Ctrl+Space 로 <b>사람이</b> 불렀는가.</summary>
-    /// <remarks>주의: 갈라 두는 까닭: 저절로 뜬 목록은 방해가 되면 안 되므로 좁게 내고, 사람이
-    ///   부른 목록은 <b>없는 것보다 많은 편이 낫다</b>.</remarks>
+    /// <summary>Whether <b>a person</b> called it with Ctrl+Space.</summary>
+    /// <remarks>Warning: the reason they are kept apart: a list that popped up by itself must not get in the way, so it
+    ///   is kept narrow, and a list a person called is <b>better with more than with nothing</b>.</remarks>
     Manual: Boolean;
   end;
 
-  /// <summary>후보 하나.</summary>
+  /// <summary>One candidate.</summary>
   TCompletionItem = record
-    /// <summary>고르면 <b>실제로 들어갈 글자</b>.</summary>
-    /// <remarks>주의: 목록에 보이는 글자와 같다 — 팝업은 이 값을 그대로 쓴다(둘을 가를 길이 없다).</remarks>
+    /// <summary>The <b>text actually inserted</b> when chosen.</summary>
+    /// <remarks>Warning: the same as the text shown in the list: the popup uses this value as is (there is no way to
+    /// separate the two).</remarks>
     Text: string;
-    /// <summary>둘째 칸 — 무엇인지 한 줄로.</summary>
+    /// <summary>Second column: in one line, what it is.</summary>
     Description: string;
-    /// <summary>셋째 칸(검색어·형 이름 등). 비우면 그 칸이 없는 셈이다.</summary>
-    /// <remarks>주의: 설명에 이어 붙이지 않는다 — 한 줄로 이으면 이름 길이에 따라 뒷글 시작 자리가
-    ///   들쭉날쭉해져 눈이 훑을 기준선이 사라진다.</remarks>
+    /// <summary>Third column (search term, type name and so on). If empty, that column does not exist.</summary>
+    /// <remarks>Warning: do not append it to the description: joined into one line, the start of the trailing text
+    ///   varies with the name length, and the baseline for the eye to scan disappears.</remarks>
     Detail: string;
-    /// <summary>갈래 — 팝업이 줄마다 색 표를 찍는다.</summary>
+    /// <summary>Category: the popup puts a color tag on each line.</summary>
     Kind: TTextEditorCompletionItemKind;
-    /// <summary>조각글 본문의 자리. 조각이 아니면 <c>-1</c>.</summary>
+    /// <summary>Place of the snippet body. <c>-1</c> if not a snippet.</summary>
     SnippetIndex: Integer;
   end;
 
-  /// <summary>공급자가 짓는 후보 목록 — 항목과 <b>표시 방식</b>이 함께 담긴다.</summary>
+  /// <summary>Candidate list the provider builds: holds the items and the <b>display style</b> together.</summary>
   /// <remarks>
-  ///   주의: <b>비어 있는 값이 곧 안전한 값이다.</b> 세 스위치가 모두 <c>False</c> 일 때가
-  ///   「목록도 차례도 내가 다 지었으니 건드리지 마라」를 뜻한다 — 공급자가 아무것도
-  ///   적지 않아도 그 뜻이 되고, 옵션을 <b>몰라서</b> 생기는 사고가 없다.
-  ///   (<c>TMdFindResultKind</c> 의 <c>frkHit</c> 가 0번이라야 하는 것과 같은 설계다.)
+  ///   Warning: <b>the empty value is the safe value.</b> All three switches <c>False</c> means "I made the list and the
+  ///   order; do not touch": it means that even if the provider writes nothing, and there are no accidents from <b>not
+  ///   knowing</b> the options. (The same design as <c>frkHit</c> of <c>TMdFindResultKind</c> having to be number 0.)
   /// </remarks>
   TCompletionList = record
   private
     FItems: TArray<TCompletionItem>;
     function GetCount: Integer;
   public
-    /// <summary>팝업에게 <b>이름순으로 다시 늘어놓으라</b>고 할 것인가. 기본 <c>False</c>.</summary>
+    /// <summary>Whether to tell the popup to <b>re-sort by name</b>. Default <c>False</c>.</summary>
     /// <remarks>
-    ///   주의: 기본이 <c>False</c> 인 까닭: 공급자가 차례를 정했다면 그 차례에 <b>뜻이 있다</b>
-    ///   (최근 쓴 것을 앞에, 문서에 놓인 차례대로). 켜 두면 애써 앞세운 것이 알파벳 자리로
-    ///   흩어져 <b>아무 뜻이 없어진다</b>.
+    ///   Warning: the reason the default is <c>False</c>: if the provider set the order, the order <b>has meaning</b>
+    ///   (recently used first, in the order placed in the document). Turning it on scatters what was carefully put first
+    ///   into alphabetical places and it <b>means nothing</b>.
     /// </remarks>
     SortByText: Boolean;
-    /// <summary>편집기가 <b>친 글자의 앞글자</b>로 목록을 좁힐 것인가. 기본 <c>False</c>.</summary>
+    /// <summary>Whether the editor narrows the list by the <b>leading characters typed</b>. Default <c>False</c>.</summary>
     /// <remarks>
-    ///   주의: <b>켜면 목록이 통째로 비는 자리가 있다.</b> 거르기는 <c>Text</c> 의 앞글자로
-    ///   하는데, 「친 글자와 모양이 다른」 후보를 낼 때(<c>웃</c> 을 쳐서 <c>😀</c> 를 낸다)
-    ///   하나도 안 걸리고, 항목이 0 이면 팝업은 <b>뜨자마자 스스로 닫힌다</b> — 화면에는
-    ///   「아무 일도 안 일어남」으로 보인다. 좁히기는 공급자가 제 손으로 하는 편이 낫다.
+    ///   Warning: <b>turning it on can empty the whole list.</b> Filtering is by the leading characters of <c>Text</c>,
+    ///   so when offering candidates "shaped differently from the typed text" (typing '웃' to offer <c>😀</c>), none
+    ///   match, and with 0 items the popup <b>closes itself as soon as it opens</b>: on screen it looks like "nothing
+    ///   happens". It is better for the provider to narrow by itself.
     /// </remarks>
     Filter: Boolean;
-    /// <summary>한 줄을 <b>두 줄</b>로 크게 그릴 것인가. 기본 <c>False</c>.</summary>
-    /// <remarks>주의: 이모지처럼 <b>글자 자체가 그림</b>인 목록에서 쓴다 — 본문 크기로는 분간이 안 된다.</remarks>
+    /// <summary>Whether to draw one item large as <b>two lines</b>. Default <c>False</c>.</summary>
+    /// <remarks>Warning: used in lists where the <b>character itself is a picture</b>, such as emoji: they are
+    /// indistinguishable at body size.</remarks>
     TwoLine: Boolean;
-    /// <summary>후보를 하나 담는다.</summary>
-    /// <param name="AText">고르면 들어갈 글자(목록에 보이는 것과 같다).</param>
-    /// <param name="ADescription">둘째 칸 설명.</param>
-    /// <param name="AKind">갈래 — 팝업의 색 표.</param>
-    /// <param name="ADetail">셋째 칸. 비우면 그 칸이 없다.</param>
-    /// <param name="ASnippetIndex">조각글 자리. 조각이 아니면 <c>-1</c>.</param>
+    /// <summary>Adds one candidate.</summary>
+    /// <param name="AText">The text inserted when picked (same as what the list shows).</param>
+    /// <param name="ADescription">Text of the second column.</param>
+    /// <param name="AKind">Kind: the color mark in the popup.</param>
+    /// <param name="ADetail">Third column. When empty there is no such column.</param>
+    /// <param name="ASnippetIndex">Snippet position. <c>-1</c> if it is not a snippet.</param>
     procedure Add(const AText, ADescription: string;
       const AKind: TTextEditorCompletionItemKind = cikKeyword;
       const ADetail: string = ''; const ASnippetIndex: Integer = -1);
-    /// <summary>담긴 후보 수.</summary>
+    /// <summary>The number of candidates held.</summary>
     property Count: Integer read GetCount;
-    /// <summary>담긴 후보들.</summary>
+    /// <summary>The candidates held.</summary>
     property Items: TArray<TCompletionItem> read FItems;
   end;
 
-  /// <summary>한 편집기의 완성 후보 공급자.</summary>
+  /// <summary>A completion candidate provider of one editor.</summary>
   ICompletionProvider = interface
     ['{5F1A9C42-3E87-4B60-9D15-8A2C7E4B0F63}']
-    /// <summary>이 공급자의 이름(로그·설정에 쓴다).</summary>
+    /// <summary>The name of this provider (used in logs and settings).</summary>
     function Name: string;
-    /// <summary>이 자리에서 낼 후보를 짓는다.</summary>
-    /// <param name="AEditor">부른 편집기 — 문서·조각글 목록이 필요할 때 읽는다.</param>
-    /// <param name="AContext">캐럿 둘레(<see cref="TCompletionContext"/>).</param>
-    /// <param name="AList">여기에 후보를 담는다.</param>
+    /// <summary>Builds the candidates to offer at this position.</summary>
+    /// <param name="AEditor">The calling editor; read it when the document or the snippet list is needed.</param>
+    /// <param name="AContext">Surroundings of the caret (<see cref="TCompletionContext"/>).</param>
+    /// <param name="AList">Add the candidates here.</param>
     /// <returns>
-    ///   <b>이 자리를 맡았으면</b> True — 뒤의 공급자는 묻지 않고, 편집기가 덧붙이는 조각·
-    ///   키워드·본문 낱말도 <b>전부 꺼진다</b>. 자기 자리가 아니면 False 를 내고 물러난다.
+    ///   True if this position is yours: later providers are not asked, and the snippets,
+    ///   keywords and words of the text that the editor appends are all turned off. If it is not your
+    ///   position, return False and step back.
     /// </returns>
     /// <remarks>
-    ///   주의: <b>후보가 없어도 True 를 낼 수 있다</b> — 「이 자리에서는 아무것도 내지 않는다」가
-    ///   뜻 있는 답이기 때문이다(울타리 줄에서 언어 완성을 꺼 둔 경우). 그때 팝업은 뜨자마자
-    ///   닫히고, False 였다면 대신 <b>문서 안의 온갖 낱말</b>이 쏟아진다.
-    ///   <para>주의: <b>메인 스레드·동기</b>다 — 파일을 훑거나 망을 타면 글자가 밀린다(유닛 머리말).</para>
+    ///   Warning: True may be returned even with no candidates, because "offer nothing at this position"
+    ///   is a meaningful answer (when language completion is turned off on a fence line). The popup then closes
+    ///   as soon as it opens; had it been False, every word in the document would pour out instead.
+    ///   <para>Warning: it runs on the main thread, synchronously: scanning files or going over the network
+    ///   makes typing lag (see the unit header).</para>
     /// </remarks>
     function Propose(AEditor: TCodeEditor; const AContext: TCompletionContext;
       var AList: TCompletionList): Boolean;
   end;
 
-/// <summary>완성이 불린 자리를 푼다 — 줄·칸·캐럿 앞 글자.</summary>
-/// <param name="AEditor">부른 편집기.</param>
-/// <param name="AParams">팝업이 넘겨준 값(낱말·앞 글자·호출 경로).</param>
-/// <returns>채워진 <see cref="TCompletionContext"/>.</returns>
-/// <remarks>주의: <b>0 기준 ↔ 1 기준의 경계가 여기 한 줄뿐이다</b> — 이 계산을 소비자마다 두면
-///   언젠가 한쪽이 한 칸 어긋난다(유닛 머리말).</remarks>
+/// <summary>Works out where completion was invoked: line, column, text before the caret.</summary>
+/// <param name="AEditor">The calling editor.</param>
+/// <param name="AParams">Values passed by the popup (word, preceding text, invocation path).</param>
+/// <returns>The filled <see cref="TCompletionContext"/>.</returns>
+/// <remarks>Warning: the only boundary between 0-based and 1-based is this one place. If each consumer
+///   does this calculation, sooner or later one of them is off by one (see the unit header).</remarks>
 function CompletionContextOf(AEditor: TCodeEditor;
   const AParams: TCompletionProposalParams): TCompletionContext;
 
-/// <summary>공급자들을 편집기에 물린다(빈 배열이면 뗀다).</summary>
-/// <param name="AEditor">물릴 편집기.</param>
-/// <param name="AProviders">차례대로 묻는다 — <b>앞에 둔 것이 먼저</b>다.</param>
+/// <summary>Attaches providers to the editor (an empty array detaches them).</summary>
+/// <param name="AEditor">The editor to attach to.</param>
+/// <param name="AProviders">Asked in order: the one placed first goes first.</param>
 /// <remarks>
-///   주의: <b>편집기는 이 함수를 모른다</b> — 아는 쪽이 늘 이쪽이라야 유닛이 순환하지 않는다.
-///   주의: <b>인터페이스를 클로저가 잡는다</b> — 참조 카운트가 올라가므로 부르는 쪽이 지역
-///     변수로 만든 공급자를 놓아도 살아 있다.
+///   Warning: the editor does not know this function. The side that knows must always be this one, so
+///     that the units do not become circular.
+///   Warning: the closure captures the interfaces. The reference count goes up, so a provider stays alive
+///     even after the caller releases the local variable it was created in.
 /// </remarks>
 procedure AttachCompletion(AEditor: TCodeEditor;
   const AProviders: array of ICompletionProvider);

@@ -1,8 +1,8 @@
 ﻿unit Vcl.DbFieldLink;
 
-// TDBFieldLink — TFieldDataLink 소유·배선·해제를 캡슐화하는 managed record.
-// 10개 TDb* 데이터연동 컨트롤이 공통으로 필요로 하는 DataField/DataSource/Field 접근과
-// DataSource 제거 시 정리 로직을 한 곳에 모은다.
+// TDBFieldLink — managed record encapsulating ownership, wiring and release of a TFieldDataLink.
+// Gathers in one place the DataField/DataSource/Field access that the 10 TDb* data-bound controls need in common
+// and the cleanup logic when the DataSource is removed.
 
 interface
 
@@ -17,23 +17,23 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>TFieldDataLink 소유·배선·해제를 캡슐화하는 managed record.
-  ///   Finalize 연산자가 내부 TFieldDataLink 를 자동 해제하므로, 이 레코드를 필드로 갖는
-  ///   클래스는 별도의 FreeAndNil 호출이 필요 없습니다.</summary>
+  /// <summary>Managed record encapsulating ownership, wiring and release of a TFieldDataLink.
+  ///   The Finalize operator frees the internal TFieldDataLink automatically, so a class with this record as a field
+  ///   needs no separate FreeAndNil.</summary>
   TDBFieldLink = record
   strict private
     FDataLink: TFieldDataLink;
-    { 어댑터는 한 번 만들어 재사용한다 — 접근할 때마다 만들면 인터페이스 참조가
-      매번 새 객체를 가리켜, 호출측이 보관해 둔 참조와 어긋난다. }
+    { The adapter is made once and reused — making one on every access would have the interface reference point at a new
+      object each time, out of step with references the caller kept. }
     FBinding: IFieldBinding;
-    { 외부에서 지정한 바인딩(JSON·XML 등). 지정되면 데이터셋 어댑터 대신 이것을 쓴다. }
+    { Externally assigned binding (JSON, XML and so on). When assigned, it is used instead of the dataset adapter. }
     FExternal: IFieldBinding;
-    { 외부 소스의 변화를 컨트롤의 DataChange 로 되돌리는 다리. }
+    { Bridge that turns changes of an external source back into the control's DataChange. }
     FObserver: IDataObserver;
     FOnDataChange: TNotifyEvent;
     FControl: TComponent;
-    FWriter: TObject;   // 컨트롤의 ValueWriter 를 받는 것(TValueWriter)
-    FLimitSet: Integer; // TextLimit 이 정한 길이(0 이면 정한 적이 없다)
+    FWriter: TObject;   // Receives the control's ValueWriter (TValueWriter)
+    FLimitSet: Integer; // Length set by TextLimit (0 = never set)
     function  GetBinding: IFieldBinding;
     function  GetDataField: string;
     function  GetDataSource: TDataSource;
@@ -46,69 +46,68 @@ type
     class operator Initialize(out ADest: TDBFieldLink);
     class operator Finalize(var ADest: TDBFieldLink);
 
-    /// <summary>내부 TFieldDataLink 를 생성하고 컨트롤·이벤트를 배선합니다. 호스트 컨트롤의
-    ///   생성자에서 inherited 호출 직후 한 번 호출해야 합니다. AOnActiveChange 는
-    ///   ReadOnly/CanModify 갱신이 필요한 클래스만 전달하고, 나머지는 생략(nil)합니다.</summary>
+    /// <summary>Creates the internal TFieldDataLink and wires the control and events. Must be called once right after
+    ///   inherited in the host control's constructor. Only classes that need ReadOnly/CanModify updates pass
+    ///   AOnActiveChange; others omit it (nil).</summary>
     procedure Setup(AControl: TComponent; AOnDataChange, AOnUpdateData: TNotifyEvent;
       AOnActiveChange: TNotifyEvent = nil);
-    /// <summary>호스트 컨트롤의 Notification 오버라이드에서 그대로 위임 호출합니다.
-    ///   DataSource 컴포넌트가 제거될 때 바인딩을 정리합니다.</summary>
+    /// <summary>Delegate to it as is from the host control's Notification override.
+    ///   Cleans up the binding when the DataSource component is removed.</summary>
     procedure Notify(AComponent: TComponent; AOperation: TOperation);
     /// <summary>
-    ///   컨트롤의 <c>FinishEdit</c> 가 부른다 — 고치던 값을 필드에 넣는다. 포커스를 잃을 때와 같고,
-    ///   레코드를 저장(<c>Post</c>)하지는 않는다. 필드가 받지 않으면 예외가 그대로 나간다.
+    ///   Called by the control's <c>FinishEdit</c> — puts the value being edited into the field. Same as when losing
+    ///   focus; does not save (<c>Post</c>) the record. If the field does not accept it, the exception goes out as is.
     /// </summary>
     procedure FinishEdit;
-    /// <summary>입력 칸의 <c>MaxLength</c> 로 쓸 길이 — 글자 필드면 그 필드의 크기다.</summary>
-    /// <param name="ANow">칸의 지금 <c>MaxLength</c>. 0 이 아니면 폼이나 코드가 정한 것이므로 그대로 돌려준다.</param>
-    /// <remarks>필드보다 긴 글은 저장할 때 소리 없이 잘린다. 그래서 칠 때 멈춘다.</remarks>
+    /// <summary>Length to use as the input box's <c>MaxLength</c> — for a text field, that field's size.</summary>
+    /// <param name="ANow">The box's current <c>MaxLength</c>. If not 0, the form or code set it, so it is returned as is.</param>
+    /// <remarks>Text longer than the field is silently cut on save. So it stops at typing time.</remarks>
     function  TextLimit(ANow: Integer): Integer;
-    /// <summary>필드가 받을 수 있는 글자인가. 숫자 필드에 친 글자는 False.</summary>
+    /// <summary>Whether the field can accept the character. False for a letter typed into a numeric field.</summary>
     function  TakesChar(AChar: Char): Boolean;
 
-    /// <summary>바인딩할 필드명.</summary>
+    /// <summary>Field name to bind.</summary>
     property DataField: string read GetDataField write SetDataField;
-    /// <summary>바인딩할 TDataSource.</summary>
+    /// <summary>TDataSource to bind.</summary>
     property DataSource: TDataSource read GetDataSource write SetDataSource;
-    /// <summary>현재 바인딩된 필드(런타임 전용). 미바인딩이면 nil.</summary>
+    /// <summary>Currently bound field (runtime only). nil if not bound.</summary>
     property Field: TField read GetField;
-    /// <summary>DataChange/UpdateData/OnChange 가로채기 등 클래스별 로직에서 Edit/Modified 등
-    ///   TFieldDataLink 의 나머지 API 가 필요할 때 직접 접근합니다.</summary>
+    /// <summary>Direct access for when per-class logic such as DataChange/UpdateData/OnChange interception needs the rest
+    ///   of the TFieldDataLink API such as Edit/Modified.</summary>
     property DataLink: TFieldDataLink read FDataLink;
 
     /// <summary>
-    ///   컨트롤이 데이터에 닿는 <b>유일한 통로</b>(<see cref="IFieldBinding"/>).
+    ///   The only path by which a control reaches data (<see cref="IFieldBinding"/>).
     /// </summary>
     /// <remarks>
-    ///   주의: 컨트롤은 <c>Field</c>/<c>DataLink</c> 대신 <b>이것만</b> 써야 한다. 그래야 나중에
-    ///   JSON·XML 소스를 붙일 때 컨트롤을 건드리지 않는다. <c>Field</c>/<c>DataLink</c> 는
-    ///   기존 앱 호환을 위해 남겨 둔 것이지 컨트롤이 쓸 자리가 아니다.
+    ///   Warning: controls must use only this instead of <c>Field</c>/<c>DataLink</c>. Then attaching JSON or XML
+    ///   sources later does not touch the controls. <c>Field</c>/<c>DataLink</c> remain for existing app
+    ///   compatibility and are not for controls to use.
     ///
-    ///   <para>지금은 <c>TFieldDataLink</c> 를 감싼 어댑터를 돌려준다. 나중에 소스를 직접
-    ///   지정하는 경로가 생기면 그때 이 프로퍼티가 다른 구현을 돌려주고, <b>컨트롤 코드는
-    ///   그대로다.</b></para>
+    ///   <para>Now it returns an adapter wrapping <c>TFieldDataLink</c>. When a path that assigns a source directly
+    ///   appears, this property returns another implementation then, and the control code stays as it is.</para>
     /// </remarks>
     property Binding: IFieldBinding read GetBinding;
 
     /// <summary>
-    ///   컨트롤을 읽기전용으로 둘지 — <b>사용자 설정</b>이지 소스의 성질이 아니다.
+    ///   Whether to make the control read-only — a user setting, not a property of the source.
     /// </summary>
     /// <remarks>
-    ///   주의: 그래서 <see cref="IFieldBinding"/> 에 넣지 않았다. "이 소스가 수정 가능한가"는
-    ///   <c>Binding.CanModify</c> 이고, 이것은 "사용자가 이 컨트롤을 잠갔는가"다. 둘을 한
-    ///   곳에 두면 JSON 소스에 "사용자가 잠갔는지"를 물어보는 이상한 계약이 된다.
+    ///   Warning: so it was not put in <see cref="IFieldBinding"/>. "Can this source be modified" is
+    ///   <c>Binding.CanModify</c>, and this is "did the user lock this control". Putting both in one place would make
+    ///   an odd contract that asks a JSON source "did the user lock it".
     /// </remarks>
     property ReadOnly: Boolean read GetReadOnly write SetReadOnly;
 
     /// <summary>
-    ///   <c>TDataSet</c> 이 아닌 소스를 직접 붙입니다(JSON·XML 등).
+    ///   Attaches a source other than <c>TDataSet</c> directly (JSON, XML and so on).
     /// </summary>
-    /// <param name="ABinding">쓸 바인딩. <c>nil</c> 이면 데이터셋 경로로 돌아갑니다.</param>
+    /// <param name="ABinding">Binding to use. <c>nil</c> returns to the dataset path.</param>
     /// <remarks>
-    ///   주의: <b>컨트롤 코드는 이것 때문에 바뀌지 않는다.</b> 컨트롤은 <see cref="Binding"/> 만
-    ///   보고, 그 뒤에 무엇이 있는지 모른다 — 이 설계의 요점이 그것이다.
+    ///   Warning: control code does not change because of this. A control looks only at <see cref="Binding"/> and does
+    ///   not know what is behind it — that is the point of this design.
     ///
-    ///   <para>지정하면 <c>DataSource</c>/<c>DataField</c> 는 무시된다. 둘을 섞어 쓰지 말 것.</para>
+    ///   <para>When set, <c>DataSource</c>/<c>DataField</c> are ignored. Do not mix the two.</para>
     /// </remarks>
     procedure SetExternalBinding(const ABinding: IFieldBinding);
   end;

@@ -11,13 +11,12 @@ uses
 
 type
   /// <summary>
-  ///   비트맵 한 장을 읽고·바꾸고·저장하는 인터페이스. 구현은 <see cref="TImageData"/> 이며
-  ///   읽기·쓰기·크기 바꾸기는 윈도우 이미징 컴포넌트(WIC), 나머지 픽셀 작업은 이 유닛이 합니다.
+  ///   Interface for reading, transforming and saving one bitmap. The implementation is <see cref="TImageData"/>;
+  ///   reading, writing and resizing use the Windows Imaging Component (WIC), and this unit does the other pixel work.
   /// </summary>
   /// <remarks>
-  ///   인터페이스이므로 수명은 참조 카운트가 관리합니다 — 직접 <c>Free</c> 하지 마십시오.
-  ///   모든 메서드는 실패 시 <see cref="EImageError"/> 를 던집니다(오류 코드를 조용히
-  ///   돌려주지 않습니다).
+  ///   It is an interface, so reference counting manages its lifetime — do not <c>Free</c> it yourself.
+  ///   All methods throw <see cref="EImageError"/> on failure (error codes are not returned silently).
   /// </remarks>
   /// <example>
   ///   <code>
@@ -29,130 +28,130 @@ type
   /// </example>
   IImage = interface
     ['{B7E3D6F2-5E91-4F3A-9F31-9D2EAEC2D9A1}']
-    /// <summary><see cref="Width"/> 의 게터.</summary>
+    /// <summary>Getter of <see cref="Width"/>.</summary>
     function  GetWidth: Integer;
-    /// <summary><see cref="Height"/> 의 게터.</summary>
+    /// <summary>Getter of <see cref="Height"/>.</summary>
     function  GetHeight: Integer;
-    /// <summary><see cref="PixelFormat"/> 의 게터.</summary>
+    /// <summary>Getter of <see cref="PixelFormat"/>.</summary>
     function  GetPixelFormat: TImagePixelFormat;
-    /// <summary><see cref="IsEmpty"/> 의 게터.</summary>
+    /// <summary>Getter of <see cref="IsEmpty"/>.</summary>
     function  GetIsEmpty: Boolean;
-    /// <summary><see cref="Info"/> 의 게터.</summary>
+    /// <summary>Getter of <see cref="Info"/>.</summary>
     function  GetInfo: TImageDataInfo;
-    /// <summary><see cref="Handle"/> 의 게터.</summary>
+    /// <summary>Getter of <see cref="Handle"/>.</summary>
     function  GetHandle: TImageHandle;
 
-    /// <summary>파일에서 이미지를 읽어 현재 내용을 대체합니다.</summary>
-    /// <param name="AFileName">읽을 파일 경로. 형식은 확장자가 아니라 <b>내용</b>으로 판별합니다.</param>
-    /// <exception cref="EImageError">파일이 없거나 지원하지 않는 형식인 경우.</exception>
+    /// <summary>Reads an image from a file, replacing the current content.</summary>
+    /// <param name="AFileName">Path of the file to read. The format is detected by content, not extension.</param>
+    /// <exception cref="EImageError">If the file does not exist or the format is unsupported.</exception>
     procedure LoadFromFile(const AFileName: string);
-    /// <summary>스트림에서 이미지를 읽어 현재 내용을 대체합니다.</summary>
-    /// <param name="AStream">읽을 스트림. <b>현재 위치부터 끝까지</b> 읽습니다.</param>
-    /// <exception cref="EImageError">디코드에 실패한 경우.</exception>
+    /// <summary>Reads an image from a stream, replacing the current content.</summary>
+    /// <param name="AStream">Stream to read. Reads from the current position to the end.</param>
+    /// <exception cref="EImageError">If decoding fails.</exception>
     procedure LoadFromStream(AStream: TStream);
-    /// <summary>메모리 바이트 배열에서 이미지를 읽어 현재 내용을 대체합니다.</summary>
-    /// <param name="ABytes">인코드된 이미지 바이트(PNG/JPEG 등).</param>
-    /// <exception cref="EImageError">디코드에 실패한 경우.</exception>
+    /// <summary>Reads an image from a memory byte array, replacing the current content.</summary>
+    /// <param name="ABytes">Encoded image bytes (PNG/JPEG etc.).</param>
+    /// <exception cref="EImageError">If decoding fails.</exception>
     procedure LoadFromBytes(const ABytes: TBytes);
-    /// <summary>이미지를 파일로 저장합니다.</summary>
-    /// <param name="AFileName">저장할 경로.</param>
+    /// <summary>Saves the image to a file.</summary>
+    /// <param name="AFileName">Path to save to.</param>
     /// <param name="AFormat">
-    ///   저장 형식. 기본 <c>ifAuto</c> 는 <b>확장자로</b> 형식을 고릅니다.
+    ///   Save format. The default <c>ifAuto</c> picks the format by extension.
     /// </param>
-    /// <param name="AQuality">손실 압축(JPEG 등) 품질 1~100. 무손실 형식에서는 무시됩니다.</param>
-    /// <exception cref="EImageError">경로에 쓸 수 없거나 인코드에 실패한 경우.</exception>
+    /// <param name="AQuality">Lossy compression (JPEG etc.) quality 1-100. Ignored for lossless formats.</param>
+    /// <exception cref="EImageError">If the path cannot be written or encoding fails.</exception>
     procedure SaveToFile(const AFileName: string; AFormat: TImageFormat = ifAuto; AQuality: Integer = 90);
-    /// <summary>이미지를 인코드해 스트림에 씁니다.</summary>
-    /// <param name="AStream">쓸 스트림. 현재 위치에 이어 씁니다.</param>
-    /// <param name="AFormat">저장 형식(기본 PNG). <c>ifAuto</c> 는 스트림에 확장자가 없어 쓸 수 없습니다.</param>
-    /// <param name="AQuality">손실 압축 품질 1~100.</param>
+    /// <summary>Encodes the image and writes it to a stream.</summary>
+    /// <param name="AStream">Stream to write to. Writes on from the current position.</param>
+    /// <param name="AFormat">Save format (default PNG). <c>ifAuto</c> cannot be used because a stream has no extension.</param>
+    /// <param name="AQuality">Lossy compression quality 1-100.</param>
     /// <remarks>
-    ///   주의: 네이티브가 메모리 인코드를 지원하지 않아 <b>임시 파일을 거칩니다</b>(TEMP 에 만들고
-    ///   지웁니다). 큰 이미지를 반복 저장하는 경로에서는 비용을 감안하십시오.
+    ///   Warning: the native side does not support in-memory encoding, so it goes through a temporary file
+    ///   (created in TEMP and deleted). Consider the cost on paths that save large images repeatedly.
     /// </remarks>
-    /// <exception cref="EImageError">인코드에 실패한 경우.</exception>
+    /// <exception cref="EImageError">If encoding fails.</exception>
     procedure SaveToStream(AStream: TStream;
       AFormat: TImageFormat = ifPNG; AQuality: Integer = 90);
 
-    /// <summary>픽셀 형식을 바꿉니다(예: RGB8 → BGRA8).</summary>
-    /// <param name="AFormat">바꿀 픽셀 형식.</param>
-    /// <remarks>채널이 줄어드는 변환(알파 제거 등)은 되돌릴 수 없습니다.</remarks>
-    /// <exception cref="EImageError">지원하지 않는 변환인 경우.</exception>
+    /// <summary>Changes the pixel format (e.g. RGB8 → BGRA8).</summary>
+    /// <param name="AFormat">Pixel format to change to.</param>
+    /// <remarks>Conversions that reduce channels (removing alpha etc.) cannot be reversed.</remarks>
+    /// <exception cref="EImageError">If the conversion is unsupported.</exception>
     procedure ConvertTo(AFormat: TImagePixelFormat);
-    /// <summary>이미지 크기를 바꿉니다(가로세로 비율을 유지하지 않습니다).</summary>
-    /// <param name="ANewWidth">새 너비(px). 1 이상이어야 합니다.</param>
-    /// <param name="ANewHeight">새 높이(px). 1 이상이어야 합니다.</param>
-    /// <param name="AFilter">재표본화 필터. 기본 <c>rfBicubic</c>.</param>
-    /// <exception cref="EImageError">크기가 0 이하이거나 메모리가 부족한 경우.</exception>
+    /// <summary>Resizes the image (aspect ratio is not kept).</summary>
+    /// <param name="ANewWidth">New width (px). Must be 1 or more.</param>
+    /// <param name="ANewHeight">New height (px). Must be 1 or more.</param>
+    /// <param name="AFilter">Resampling filter. Default <c>rfBicubic</c>.</param>
+    /// <exception cref="EImageError">If the size is 0 or less or there is not enough memory.</exception>
     procedure Resize(ANewWidth, ANewHeight: Integer; AFilter: TResampleFilter = rfBicubic);
-    /// <summary>시계 방향으로 90도씩 회전합니다.</summary>
-    /// <param name="AQuarterTurns">90도 회전 횟수(기본 1). 2 면 180도, 3 이면 270도입니다.</param>
-    /// <remarks>홀수 번 돌리면 <see cref="Width"/> 와 <see cref="Height"/> 가 서로 바뀝니다.</remarks>
+    /// <summary>Rotates clockwise in 90-degree steps.</summary>
+    /// <param name="AQuarterTurns">Number of 90-degree turns (default 1). 2 is 180 degrees, 3 is 270 degrees.</param>
+    /// <remarks>An odd number of turns swaps <see cref="Width"/> and <see cref="Height"/>.</remarks>
     procedure Rotate90(AQuarterTurns: Integer = 1);
-    /// <summary>좌우로 뒤집습니다.</summary>
+    /// <summary>Flips horizontally.</summary>
     procedure FlipHorizontal;
-    /// <summary>위아래로 뒤집습니다.</summary>
+    /// <summary>Flips vertically.</summary>
     procedure FlipVertical;
-    /// <summary>지정한 사각형만 남기고 잘라냅니다.</summary>
-    /// <param name="AX">잘라낼 영역의 왼쪽(px).</param>
-    /// <param name="AY">잘라낼 영역의 위쪽(px).</param>
-    /// <param name="AWidth">잘라낼 너비(px).</param>
-    /// <param name="AHeight">잘라낼 높이(px).</param>
-    /// <exception cref="EImageError">영역이 이미지 밖으로 나가는 경우.</exception>
+    /// <summary>Crops, keeping only the given rectangle.</summary>
+    /// <param name="AX">Left of the area to cut (px).</param>
+    /// <param name="AY">Top of the area to cut (px).</param>
+    /// <param name="AWidth">Width to cut (px).</param>
+    /// <param name="AHeight">Height to cut (px).</param>
+    /// <exception cref="EImageError">If the area goes outside the image.</exception>
     procedure Crop(AX, AY: Integer; AWidth, AHeight: Cardinal);
 
-    /// <summary>흑백(그레이스케일)으로 바꿉니다. 알파 채널은 유지됩니다.</summary>
+    /// <summary>Converts to grayscale. The alpha channel is kept.</summary>
     procedure ToGrayscale;
-    /// <summary>색을 반전합니다(네거티브). 알파 채널은 반전하지 않습니다.</summary>
+    /// <summary>Inverts colors (negative). The alpha channel is not inverted.</summary>
     procedure Invert;
-    /// <summary>밝기를 조정합니다.</summary>
+    /// <summary>Adjusts brightness.</summary>
     /// <param name="ADelta">
-    ///   더할 밝기. -1.0 이면 완전한 검정, +1.0 이면 완전한 흰색입니다. 0 은 변화 없음.
+    ///   Brightness to add. -1.0 is pure black, +1.0 pure white. 0 is no change.
     /// </param>
     procedure AdjustBrightness(ADelta: Double);
 
-    /// <summary>픽셀 버퍼를 직접 읽고 쓸 수 있도록 잠급니다.</summary>
-    /// <returns>버퍼 주소·스트라이드·크기·픽셀 형식이 담긴 정보.</returns>
+    /// <summary>Locks the pixel buffer so it can be read and written directly.</summary>
+    /// <returns>Information holding buffer address, stride, size and pixel format.</returns>
     /// <remarks>
-    ///   주의: 반드시 <see cref="Unlock"/> 과 짝지어 부르십시오 — 잠긴 동안 다른 메서드(Resize 등)를
-    ///   호출하면 안 됩니다. 반환된 포인터는 <c>Unlock</c> 이후 무효입니다.
-    ///   행 사이 간격은 너비가 아니라 <c>Stride</c> 입니다(패딩이 있을 수 있음).
+    ///   Warning: always pair it with <see cref="Unlock"/> — do not call other methods (Resize etc.) while locked.
+    ///   The returned pointer is invalid after <c>Unlock</c>.
+    ///   The distance between rows is <c>Stride</c>, not the width (there may be padding).
     /// </remarks>
-    /// <exception cref="EImageError">이미 잠겨 있거나 비어 있는 경우.</exception>
+    /// <exception cref="EImageError">If already locked or empty.</exception>
     function &Lock: TLockInfo;
-    /// <summary><see cref="Lock"/> 으로 얻은 버퍼를 놓아 줍니다.</summary>
+    /// <summary>Releases the buffer obtained with <see cref="Lock"/>.</summary>
     procedure Unlock;
-    /// <summary>같은 내용의 독립된 사본을 만듭니다.</summary>
-    /// <returns>새 이미지. 원본과 픽셀을 공유하지 않습니다.</returns>
+    /// <summary>Makes an independent copy with the same content.</summary>
+    /// <returns>New image. It does not share pixels with the original.</returns>
     function Clone: IImage;
 
-    /// <summary>이미지 너비(px). 비어 있으면 0.</summary>
+    /// <summary>Image width (px). 0 if empty.</summary>
     property Width: Integer read GetWidth;
-    /// <summary>이미지 높이(px). 비어 있으면 0.</summary>
+    /// <summary>Image height (px). 0 if empty.</summary>
     property Height: Integer read GetHeight;
-    /// <summary>현재 픽셀 형식.</summary>
+    /// <summary>Current pixel format.</summary>
     property PixelFormat: TImagePixelFormat read GetPixelFormat;
-    /// <summary>이미지가 비어 있는지(아직 아무것도 읽지 않았거나 크기가 0).</summary>
+    /// <summary>Whether the image is empty (nothing read yet, or size 0).</summary>
     property IsEmpty: Boolean read GetIsEmpty;
-    /// <summary>크기·형식·채널 수 등을 한 번에 담은 정보 레코드.</summary>
+    /// <summary>Information record holding size, format, channel count etc. at once.</summary>
     property Info: TImageDataInfo read GetInfo;
     /// <summary>
-    ///   네이티브 이미지 핸들. 픽셀은 이 객체가 들고 있으므로 늘 <c>nil</c> 입니다(<c>lumiimage.dll</c>
-    ///   을 쓰던 때의 것).
+    ///   Native image handle. This object holds the pixels, so it is always <c>nil</c> (a remnant of when
+    ///   <c>lumiimage.dll</c> was used).
     /// </summary>
     property Handle: TImageHandle read GetHandle;
   end;
 
   /// <summary>
-  ///   <see cref="IImage"/> 의 기본 구현. 픽셀을 메모리에 들고, 읽기·쓰기(JPEG·PNG·BMP·TIFF·GIF, 코덱이
-  ///   있으면 WebP·HEIF·AVIF·JPEG XL)와 크기 바꾸기는 WIC 로 합니다. DLL 이 필요 없습니다.
+  ///   Default implementation of <see cref="IImage"/>. Holds pixels in memory; reading and writing (JPEG, PNG, BMP,
+  ///   TIFF, GIF, and WebP, HEIF, AVIF, JPEG XL if a codec exists) and resizing are done with WIC. No DLL is needed.
   /// </summary>
   /// <remarks>
-  ///   주의: <c>TInterfacedObject</c> 파생이라 <b>인터페이스 변수로만</b> 보유하십시오
-  ///   (객체 참조와 섞으면 조기·이중 해제가 납니다). 인스턴스를 만드는 정상 경로는
-  ///   <c>Create</c> 가 아니라 <c>FromXxx</c>/<c>CreateBlank</c> 클래스 함수입니다.
-  ///   <para>화면에 그림을 보이는 컨트롤은 <c>Vcl.ImageBox</c> 의 <c>TImageBox</c> 입니다. 이쪽은 화면에
-  ///   놓는 것이 아니라 이미지 <b>데이터</b>입니다.</para>
+  ///   Warning: it descends from <c>TInterfacedObject</c>, so hold it only in interface variables
+  ///   (mixing with object references causes early and double frees). The normal way to create an instance is not
+  ///   <c>Create</c> but the <c>FromXxx</c>/<c>CreateBlank</c> class functions.
+  ///   <para>The control that shows a picture on screen is <c>TImageBox</c> of <c>Vcl.ImageBox</c>. This is not
+  ///   something placed on screen but image data.</para>
   /// </remarks>
   TImageData = class(TInterfacedObject, IImage)
   strict private
@@ -170,86 +169,86 @@ type
     constructor Create;
     destructor Destroy; override;
 
-    /// <summary>파일을 읽어 새 이미지를 만듭니다.</summary>
-    /// <param name="AFileName">읽을 파일 경로.</param>
-    /// <returns>읽어들인 이미지.</returns>
-    /// <exception cref="EImageError">파일이 없거나 지원하지 않는 형식인 경우.</exception>
+    /// <summary>Reads a file into a new image.</summary>
+    /// <param name="AFileName">Path of the file to read.</param>
+    /// <returns>The loaded image.</returns>
+    /// <exception cref="EImageError">If the file does not exist or the format is unsupported.</exception>
     class function FromFile(const AFileName: string): IImage; static;
-    /// <summary>스트림을 읽어 새 이미지를 만듭니다.</summary>
-    /// <param name="AStream">읽을 스트림(현재 위치부터 끝까지).</param>
-    /// <returns>읽어들인 이미지.</returns>
-    /// <exception cref="EImageError">디코드에 실패한 경우.</exception>
+    /// <summary>Reads a stream into a new image.</summary>
+    /// <param name="AStream">Stream to read (from the current position to the end).</param>
+    /// <returns>The loaded image.</returns>
+    /// <exception cref="EImageError">If decoding fails.</exception>
     class function FromStream(AStream: TStream): IImage; static;
-    /// <summary>메모리 바이트에서 새 이미지를 만듭니다.</summary>
-    /// <param name="ABytes">인코드된 이미지 바이트(PNG/JPEG 등).</param>
-    /// <returns>읽어들인 이미지.</returns>
-    /// <exception cref="EImageError">디코드에 실패한 경우.</exception>
+    /// <summary>Makes a new image from memory bytes.</summary>
+    /// <param name="ABytes">Encoded image bytes (PNG/JPEG etc.).</param>
+    /// <returns>The loaded image.</returns>
+    /// <exception cref="EImageError">If decoding fails.</exception>
     class function FromBytes(const ABytes: TBytes): IImage; static;
-    /// <summary>지정한 크기의 빈 이미지를 만듭니다.</summary>
-    /// <param name="AWidth">너비(px).</param>
-    /// <param name="AHeight">높이(px).</param>
-    /// <param name="AFormat">픽셀 형식. 기본 <c>pfBGRA8</c>(윈도우 GDI/D2D 와 같은 배치).</param>
-    /// <returns>새 이미지. 픽셀 초기값은 정의되지 않습니다 — 직접 채우십시오.</returns>
-    /// <exception cref="EImageError">크기가 0 이하이거나 메모리가 부족한 경우.</exception>
+    /// <summary>Makes an empty image of the given size.</summary>
+    /// <param name="AWidth">Width (px).</param>
+    /// <param name="AHeight">Height (px).</param>
+    /// <param name="AFormat">Pixel format. Default <c>pfBGRA8</c> (the same layout as Windows GDI/D2D).</param>
+    /// <returns>New image. Initial pixel values are undefined — fill them yourself.</returns>
+    /// <exception cref="EImageError">If the size is 0 or less or there is not enough memory.</exception>
     class function CreateBlank(AWidth, AHeight: Integer; AFormat: TImagePixelFormat = pfBGRA8): IImage; static;
-    /// <summary>이미 가진 픽셀 버퍼를 <b>복사해</b> 새 이미지를 만듭니다.</summary>
-    /// <param name="AData">픽셀 버퍼 시작 주소.</param>
-    /// <param name="AWidth">너비(px).</param>
-    /// <param name="AHeight">높이(px).</param>
-    /// <param name="AStride">한 행의 바이트 수. 패딩이 있으면 너비×바이트수보다 큽니다.</param>
-    /// <param name="AFormat">버퍼의 픽셀 형식.</param>
-    /// <returns>새 이미지. 원본 버퍼와 메모리를 공유하지 <b>않으므로</b> 호출 후 버퍼를 놓아 줘도 됩니다.</returns>
-    /// <exception cref="EImageError">인자가 서로 맞지 않거나 메모리가 부족한 경우.</exception>
+    /// <summary>Makes a new image by copying a pixel buffer you already have.</summary>
+    /// <param name="AData">Start address of the pixel buffer.</param>
+    /// <param name="AWidth">Width (px).</param>
+    /// <param name="AHeight">Height (px).</param>
+    /// <param name="AStride">Bytes per row. With padding, larger than width times bytes per pixel.</param>
+    /// <param name="AFormat">Pixel format of the buffer.</param>
+    /// <returns>New image. It does not share memory with the source buffer, so you may release the buffer after the call.</returns>
+    /// <exception cref="EImageError">If the arguments do not fit each other or there is not enough memory.</exception>
     class function FromPixels(AData: PByte; AWidth, AHeight: Integer; AStride: Integer; AFormat: TImagePixelFormat): IImage; static;
-    /// <summary>이미지를 다루는 바탕의 이름.</summary>
+    /// <summary>Name of the base used to handle images.</summary>
     /// <returns><c>"WIC"</c>.</returns>
     class function VersionString: string; static;
 
-    /// <summary><see cref="IImage.Width"/> 참조.</summary>
+    /// <summary>See <see cref="IImage.Width"/>.</summary>
     function  GetWidth: Integer;
-    /// <summary><see cref="IImage.Height"/> 참조.</summary>
+    /// <summary>See <see cref="IImage.Height"/>.</summary>
     function  GetHeight: Integer;
-    /// <summary><see cref="IImage.PixelFormat"/> 참조.</summary>
+    /// <summary>See <see cref="IImage.PixelFormat"/>.</summary>
     function  GetPixelFormat: TImagePixelFormat;
-    /// <summary><see cref="IImage.IsEmpty"/> 참조.</summary>
+    /// <summary>See <see cref="IImage.IsEmpty"/>.</summary>
     function  GetIsEmpty: Boolean;
-    /// <summary><see cref="IImage.Info"/> 참조.</summary>
+    /// <summary>See <see cref="IImage.Info"/>.</summary>
     function  GetInfo: TImageDataInfo;
-    /// <summary><see cref="IImage.Handle"/> 참조.</summary>
+    /// <summary>See <see cref="IImage.Handle"/>.</summary>
     function  GetHandle: TImageHandle;
-    /// <summary><see cref="IImage.LoadFromFile"/> 참조.</summary>
+    /// <summary>See <see cref="IImage.LoadFromFile"/>.</summary>
     procedure LoadFromFile(const AFileName: string);
-    /// <summary><see cref="IImage.LoadFromStream"/> 참조.</summary>
+    /// <summary>See <see cref="IImage.LoadFromStream"/>.</summary>
     procedure LoadFromStream(AStream: TStream);
-    /// <summary><see cref="IImage.LoadFromBytes"/> 참조.</summary>
+    /// <summary>See <see cref="IImage.LoadFromBytes"/>.</summary>
     procedure LoadFromBytes(const ABytes: TBytes);
-    /// <summary><see cref="IImage.SaveToFile"/> 참조.</summary>
+    /// <summary>See <see cref="IImage.SaveToFile"/>.</summary>
     procedure SaveToFile(const AFileName: string; AFormat: TImageFormat = ifAuto; AQuality: Integer = 90);
-    /// <summary><see cref="IImage.SaveToStream"/> 참조.</summary>
+    /// <summary>See <see cref="IImage.SaveToStream"/>.</summary>
     procedure SaveToStream(AStream: TStream; AFormat: TImageFormat = ifPNG; AQuality: Integer = 90);
-    /// <summary><see cref="IImage.ConvertTo"/> 참조.</summary>
+    /// <summary>See <see cref="IImage.ConvertTo"/>.</summary>
     procedure ConvertTo(AFormat: TImagePixelFormat);
-    /// <summary><see cref="IImage.Resize"/> 참조.</summary>
+    /// <summary>See <see cref="IImage.Resize"/>.</summary>
     procedure Resize(ANewWidth, ANewHeight: Integer; AFilter: TResampleFilter = rfBicubic);
-    /// <summary><see cref="IImage.Rotate90"/> 참조.</summary>
+    /// <summary>See <see cref="IImage.Rotate90"/>.</summary>
     procedure Rotate90(AQuarterTurns: Integer = 1);
-    /// <summary><see cref="IImage.FlipHorizontal"/> 참조.</summary>
+    /// <summary>See <see cref="IImage.FlipHorizontal"/>.</summary>
     procedure FlipHorizontal;
-    /// <summary><see cref="IImage.FlipVertical"/> 참조.</summary>
+    /// <summary>See <see cref="IImage.FlipVertical"/>.</summary>
     procedure FlipVertical;
-    /// <summary><see cref="IImage.Crop"/> 참조.</summary>
+    /// <summary>See <see cref="IImage.Crop"/>.</summary>
     procedure Crop(AX, AY: Integer; AWidth, AHeight: Cardinal);
-    /// <summary><see cref="IImage.ToGrayscale"/> 참조.</summary>
+    /// <summary>See <see cref="IImage.ToGrayscale"/>.</summary>
     procedure ToGrayscale;
-    /// <summary><see cref="IImage.Invert"/> 참조.</summary>
+    /// <summary>See <see cref="IImage.Invert"/>.</summary>
     procedure Invert;
-    /// <summary><see cref="IImage.AdjustBrightness"/> 참조.</summary>
+    /// <summary>See <see cref="IImage.AdjustBrightness"/>.</summary>
     procedure AdjustBrightness(ADelta: Double);
-    /// <summary><see cref="IImage.Lock"/> 참조.</summary>
+    /// <summary>See <see cref="IImage.Lock"/>.</summary>
     function  &Lock: TLockInfo;
-    /// <summary><see cref="IImage.Unlock"/> 참조.</summary>
+    /// <summary>See <see cref="IImage.Unlock"/>.</summary>
     procedure Unlock;
-    /// <summary><see cref="IImage.Clone"/> 참조.</summary>
+    /// <summary>See <see cref="IImage.Clone"/>.</summary>
     function  Clone: IImage;
   end;
 

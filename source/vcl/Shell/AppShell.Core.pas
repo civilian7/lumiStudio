@@ -1,12 +1,14 @@
 ﻿/// <summary>
-///   셸 코어 구현 — 컨텍스트(<c>TShellContext</c>)와 화면 인스턴스·요청 라우팅(<c>TAppShell</c>).
+///   Shell core implementation: context (<c>TShellContext</c>) and screen instance and request routing
+///   (<c>TAppShell</c>).
 /// </summary>
 /// <remarks>
-///   UI 를 모른다. 메인 UI 는 <c>IAppShellView</c>, 화면 생성은 <c>IScreenFactory</c> 로 꽂는다.
-///   주의: 메인 스레드 전용 — 작업 스레드에서 부르면 <c>EShellError</c>. 비동기 조회 결과는
-///   호출 측이 메인 스레드로 넘긴 뒤 셸에 반영한다(Link 처럼 몰래 마샬링하지 않는다 — 컨텍스트
-///   변경은 화면 갱신을 부르므로 언제 일어나는지 호출 측이 알아야 한다).
-///   주의: 통지는 구독자별로 예외를 격리하고, 통지 안에서 다시 바꾸는 순환은 깊이 16 에서 끊는다.
+///   Knows no UI. The main UI is plugged in with <c>IAppShellView</c> and screen creation with <c>IScreenFactory</c>.
+///   Warning: main thread only: calling from a worker thread raises <c>EShellError</c>. Results of asynchronous
+///   queries are applied to the shell after the caller hands them to the main thread (no hidden marshaling as Link
+///   does: a context change triggers screen updates, so the caller must know when it happens).
+///   Warning: notifications isolate exceptions per subscriber, and a cycle of changing again inside a notification is
+///   cut at depth 16.
 /// </remarks>
 unit AppShell.Core;
 
@@ -17,7 +19,7 @@ uses
   System.SysUtils,
   System.Classes,
   System.Generics.Collections,
-  System.Json,    // 주의: System.Value 앞 — System.Json 의 열거값 iscValue 가 IValue 를 가리지 않게(뒤에 온 유닛이 이긴다)
+  System.Json,    // Warning: before System.Value: so that the enumeration value iscValue of System.Json does not hide IValue (the later unit wins)
   System.Value,
   AppShell.EventBus,
   AppShell.Context,
@@ -25,11 +27,11 @@ uses
 {$ENDREGION}
 
 type
-  // 공유 컨텍스트 저장소의 본체는 core 의 AppShell.Context 다.
+  // The body of the shared context storage is AppShell.Context in core.
   TShellErrorProc = AppShell.Context.TShellErrorProc;
   TShellContext = AppShell.Context.TShellContext;
 
-  /// <summary>셸 코어. 메인 UI·화면 생성기를 꽂아 쓴다.</summary>
+  /// <summary>Shell core. Used with the main UI and screen creator plugged in.</summary>
   TAppShell = class(TInterfacedObject, IAppShell, IAppShellWindows)
   strict private
     type
@@ -55,63 +57,69 @@ type
     procedure CheckThread;
     function  GetInstance(AInstanceId: Integer): TInstance;
     procedure Forget(AInstanceId: Integer);
-    /// <summary>화면에 닫아도 되는지 묻는다. 주의: 닫는 메서드 안에서 <c>Screen.CanClose</c> 를 바로 부르지 않는다 —
-    ///   임시 인터페이스 참조가 그 메서드 끝까지 살아, 화면이 해제된 뒤에야 풀린다.</summary>
+    /// <summary>Asks the screen whether it may be closed. Warning: do not call <c>Screen.CanClose</c> directly inside a
+    ///   closing method: the temporary interface reference lives until the end of that method and is released only
+    ///   after the screen is freed.</summary>
     function  AskClose(AInstanceId: Integer): Boolean;
-    /// <summary>묻지 않고 닫는다 — CanClose 를 이미 물은 자리(로그아웃·창 닫기)에서 쓴다.</summary>
+    /// <summary>Closes without asking: used where CanClose has already been asked (logout, window closing).</summary>
     procedure CloseAsked(AInstanceId: Integer);
   public
     constructor Create(const AView: IAppShellView; const AFactory: IScreenFactory);
     destructor Destroy; override;
 
     { IAppShell }
-    /// <summary>셸 컨텍스트를 돌려준다.</summary>
+    /// <summary>Returns the shell context.</summary>
     function  Context: IShellContext;
-    /// <summary>화면을 열고 인스턴스 ID 를 돌려준다. AWindowId 가 0 이면 주 창에 연다. 권한이 없거나 화면 ID 가 비었으면 예외를 낸다.</summary>
+    /// <summary>Opens a screen and returns the instance ID. If AWindowId is 0, opens in the main window. Raises an
+/// exception if there is no permission or the screen ID is empty.</summary>
     function  OpenScreen(const AScreenId: string; const AParams: IValue = nil; AWindowId: Integer = 0): Integer;
-    /// <summary>화면을 닫는다. 화면이 닫기를 거부하면 아무것도 하지 않고 False 를 돌려준다.</summary>
+    /// <summary>Closes a screen. If the screen refuses to close, does nothing and returns False.</summary>
     function  CloseScreen(AInstanceId: Integer): Boolean;
-    /// <summary>화면에 명령을 보내고 결과를 돌려준다. 명령이 선언되지 않았으면 예외를 낸다.</summary>
+    /// <summary>Sends a command to a screen and returns the result. Raises an exception if the command is not
+/// declared.</summary>
     function  Request(AInstanceId: Integer; const ACommand: string; const ARequest: IValue = nil): IValue;
-    /// <summary>같은 화면 ID 로 열린 인스턴스 ID 를 연 순서대로 돌려준다.</summary>
+    /// <summary>Returns the instance IDs open with the same screen ID, in the order opened.</summary>
     function  FindScreens(const AScreenId: string): TArray<Integer>;
-    /// <summary>인스턴스의 화면 ID 를 돌려준다. 없으면 빈 문자열이다.</summary>
+    /// <summary>Returns the screen ID of an instance. An empty string if none.</summary>
     function  ScreenIdOf(AInstanceId: Integer): string;
-    /// <summary>사용자에게 알림을 보인다.</summary>
+    /// <summary>Shows a notification to the user.</summary>
     procedure Notify(const AText: string; AKind: TNotifyKind = nkInfo);
-    /// <summary>창의 상태 표시줄 텍스트를 바꾼다. AWindowId 가 0 이면 주 창이다.</summary>
+    /// <summary>Changes the status bar text of a window. If AWindowId is 0, the main window.</summary>
     procedure SetStatusText(const AText: string; AWindowId: Integer = 0);
-    /// <summary>화면이 스스로 닫혔을 때 셸에 알린다. 셸이 닫는 중이면 무시하고, 아니면 인스턴스를 잊는다.</summary>
+    /// <summary>Tells the shell that a screen closed itself. Ignored if the shell is closing it; otherwise forgets the
+/// instance.</summary>
     procedure ScreenClosed(AInstanceId: Integer);
 
-    /// <summary>작업 창을 하나 더 띄운다(§4.6.2). 첫 창은 생성자에서 만든다.</summary>
+    /// <summary>Opens one more work window (§4.6.2). The first window is made in the constructor.</summary>
     function  OpenWindow: Integer;
-    /// <summary>작업 창을 닫는다. 그 창의 화면이 하나라도 닫기를 거부하면 False.</summary>
+    /// <summary>Closes a work window. False if any screen of that window refuses to close.</summary>
     function  CloseWindow(AWindowId: Integer): Boolean;
-    /// <summary>열린 작업 창 ID(연 순서). 첫 원소가 주 창.</summary>
+    /// <summary>Open work window IDs (in the order opened). The first element is the main window.</summary>
     function  WindowIds: TArray<Integer>;
-    { IAppShellWindows(나머지) }
-    /// <summary>인스턴스가 속한 창 ID 를 돌려준다. 없으면 0 이다.</summary>
+    { IAppShellWindows (the rest) }
+    /// <summary>Returns the ID of the window the instance belongs to. 0 if none.</summary>
     function  WindowOf(AInstanceId: Integer): Integer;
-    /// <summary>창에 속한 인스턴스 ID 를 돌려준다.</summary>
+    /// <summary>Returns the instance IDs belonging to a window.</summary>
     function  ScreensIn(AWindowId: Integer): TArray<Integer>;
-    /// <summary>화면을 다른 열린 창으로 옮긴다. 옮기지 못하면 화면은 원래 창에 남는다.</summary>
+    /// <summary>Moves a screen to another open window. If it cannot be moved, the screen stays in the original
+/// window.</summary>
     procedure MoveScreen(AInstanceId, ATargetWindowId: Integer);
-    /// <summary>창 배치와 창별 화면 목록을 JSON 문자열로 만든다.</summary>
+    /// <summary>Makes the window layout and the screen list per window as a JSON string.</summary>
     function  SaveLayout: string;
-    /// <summary>SaveLayout 이 만든 JSON 으로 창과 화면을 복원하고, 건너뛴 항목의 경고 문자열을 돌려준다.</summary>
+    /// <summary>Restores windows and screens from the JSON made by SaveLayout, and returns warning strings for skipped
+/// items.</summary>
     function  RestoreLayout(const AJson: string): TArray<string>;
-    /// <summary>열린 화면 인스턴스 수.</summary>
+    /// <summary>Number of open screen instances.</summary>
     function  ScreenCount: Integer;
     /// <summary>
-    ///   로그아웃·역할 전환: 모든 화면을 닫고(<c>CanClose</c> 를 묻는다) 컨텍스트를 비운다.
-    ///   닫기를 거부한 화면이 있으면 아무것도 비우지 않고 False.
+    ///   Logout or role switch: closes all screens (asks <c>CanClose</c>) and clears the context. If a screen refuses
+    ///   to close, nothing is cleared and False.
     /// </summary>
     function  Logout: Boolean;
 
-    /// <summary>화면 열기 권한 판정. 로그인 세션의 화면 권한을 꽂는다.</summary>
+    /// <summary>Judges the permission to open a screen. Plug in the screen permissions of the login session.</summary>
     property Authorizer: TScreenAuthorizer read FAuthorizer write FAuthorizer;
-    /// <summary>컨텍스트의 구현 객체. 인터페이스로 충분하면 Context 를 쓴다.</summary>
+    /// <summary>Implementation object of the context. If the interface is enough, use Context.</summary>
     property ContextImpl: TShellContext read FContext;
   end;
 

@@ -1,19 +1,20 @@
-﻿/// <summary>범용 JSON DOM 추출 헬퍼 — 배열/객체 키를 숫자·문자열·2D 배열로 관용 변환.
-/// Charting.Json 과 ECharts 쪽이 함께 쓴다. 비정형 입력은 nil/NaN 으로 방어(파싱 중단 금지).</summary>
+﻿/// <summary>General JSON DOM extraction helpers: lenient conversion of array/object keys to numbers, strings and 2D
+/// arrays. Used by Charting.Json and the ECharts side together. Irregular input is guarded with nil/NaN (never stop
+/// parsing).</summary>
 /// <remarks>
-///   주의: <b>읽기가 키를 만들어서는 안 된다.</b> System.Json 의 <c>O['k']</c>·<c>A['k']</c> 는
-///   <b>없으면 만들어 붙인다</b> — 읽기처럼 생겼는데 부작용이 있다. 그대로 쓰면
-///   「없음」이 「빈 객체」가 되어 <b>호출부의 오류 처리가 통째로 사라진다</b>.
-///   그래서 <c>JObjOrNil</c>·<c>JArrOrNil</c> 은 <c>Types[]</c> 로 먼저 갈라 확인된
-///   뒤에만 꺼낸다 — 어댑터는 <b>반드시 이 둘을 거쳐</b> 객체·배열을 얻는다.
+///   Warning: reading must not create keys. System.Json's <c>O['k']</c> and <c>A['k']</c> create and attach them if
+///   missing: they look like reads but have a side effect. Used as they are, "missing" becomes "empty object" and
+///   the caller's error handling disappears entirely.
+///   So <c>JObjOrNil</c> and <c>JArrOrNil</c> first branch with <c>Types[]</c> and take it out only after checking:
+///   the adapter must obtain objects and arrays through these two.
 ///
-///   주의: <b>키는 점 표기 경로일 수 있다.</b> RTL 의 <c>GetValue&lt;T&gt;('progress.show', 기본값)</c>
-///   은 중첩 객체를 타고 들어간다 — 평평한 키로 옮기면 그 값이 <b>영영 기본값으로
-///   읽혀</b> 기능이 조용히 꺼진다(게이지 progress 아크가 실제로 그렇게 사라졌다).
+///   Warning: a key may be a dot-notation path. The RTL's <c>GetValue&lt;T&gt;('progress.show', default)</c> walks
+///   into nested objects: moving to a flat key makes that value always read as the default, so the feature is
+///   silently turned off (the gauge progress arc really disappeared that way).
 ///
-///   주의: <c>J*OrDef</c> 가 따로 있는 까닭: <c>I[]</c>·<c>S[]</c>·<c>F[]</c> 는 키가 없으면
-///   <b>0/''</b> 을 주는데, ECharts 옵션에는 <b>0 이 뜻을 가진</b> 자리가 많다
-///   (<c>0</c>번 축·<c>0</c>도 각도). 「지정 안 함」이 「0」이 되면 배치가 무너진다.
+///   Warning: why <c>J*OrDef</c> exist separately: <c>I[]</c>, <c>S[]</c> and <c>F[]</c> give 0/'' when the key is
+///   missing, while in ECharts options there are many places where 0 has a meaning (axis number <c>0</c>, angle
+///   <c>0</c> degrees). If "not specified" becomes "0", the layout breaks.
 /// </remarks>
 unit Charting.JsonUtils;
 
@@ -25,73 +26,82 @@ uses
 {$ENDREGION}
 
 const
-  /// <summary>System.Json 이 「숫자」로 가르는 갈래 전부.</summary>
+  /// <summary>All the branches that System.Json classifies as "number".</summary>
   /// <remarks>
-  ///   주의: <b>넷을 다 적어야 한다.</b> RTL 시절의 <c>is TJSONNumber</c> 하나가 여기서는
-  ///   정수·롱·언사인드롱·실수로 갈린다 — <c>jdtFloat</c> 만 보면 <b>정수로 파싱된
-  ///   값이 통째로 결측(NaN)</b>이 되고, 증상은 「어떤 차트만 비어 보인다」다.
+  ///   Warning: all four must be listed. The single <c>is TJSONNumber</c> of the RTL days is split here into integer,
+  ///   long, unsigned long and float: looking only at <c>jdtFloat</c> makes values parsed as integers all missing
+  ///   (NaN), and the symptom is "some charts just look empty".
   /// </remarks>
   JSON_NUMERIC = [jdtInt, jdtLong, jdtULong, jdtFloat];
 
-/// <summary>숫자 배열 읽기. null 등 비숫자 원소는 NaN(결측). AArr=nil 이면 nil.</summary>
+/// <summary>Reads a number array. Non-numeric elements such as null are NaN (missing). nil if AArr=nil.</summary>
 function ReadNumArray(AArr: TJsonArray): TArray<Double>;
-/// <summary>숫자 배열 → JSON 배열. NaN 은 null 로 기록.</summary>
+/// <summary>Number array → JSON array. NaN is written as null.</summary>
 function NumArrayToJson(const AValues: TArray<Double>): TJsonArray;
-/// <summary>문자열 배열 읽기. AArr=nil 이면 nil.</summary>
+/// <summary>Reads a string array. nil if AArr=nil.</summary>
 function ReadStrArray(AArr: TJsonArray): TArray<string>;
-/// <summary>2D 숫자 배열 읽기. 배열이 아닌 행은 빈 행(nil) — 관용 처리.</summary>
+/// <summary>Reads a 2D number array. A row that is not an array is an empty row (nil): lenient handling.</summary>
 function Read2DArray(AArr: TJsonArray): TArray<TArray<Double>>;
-/// <summary>경로 끝이 배열이면 그 배열, 아니면 nil. 점 표기 허용. 키를 만들지 않는다.</summary>
+/// <summary>The array if the end of the path is an array, otherwise nil. Dot notation allowed. Does not create
+/// keys.</summary>
 function JArrOrNil(AObj: TJsonObject; const APath: string): TJsonArray;
-/// <summary>경로 끝이 객체면 그 객체, 아니면 nil. 점 표기 허용. 키를 만들지 않는다.</summary>
+/// <summary>The object if the end of the path is an object, otherwise nil. Dot notation allowed. Does not create
+/// keys.</summary>
 function JObjOrNil(AObj: TJsonObject; const APath: string): TJsonObject;
-/// <summary>값이 <b>진짜 객체</b>인가 — JSON <c>null</c> 은 False.</summary>
+/// <summary>Whether the value is a real object: JSON <c>null</c> is False.</summary>
 /// <remarks>
-///   주의: <b>System.Json 은 <c>null</c> 을 「ObjectValue 가 nil 인 jdtObject」로 저장한다</b>
-///   (<c>SetNullValue → InternSetObjectValue(nil)</c>). 그래서 <c>Typ = jdtObject</c> 는
-///   <b>null 에도 참</b>이고, 이어서 <c>.ObjectValue.Values[…]</c> 를 부르면 <b>접근 위반</b>이다.
+///   Warning: System.Json stores <c>null</c> as "a jdtObject whose ObjectValue is nil"
+///   (<c>SetNullValue → InternSetObjectValue(nil)</c>). So <c>Typ = jdtObject</c> is true for null too, and then
+///   calling <c>.ObjectValue.Values[…]</c> is an access violation.
 ///
-///   주의: RTL 에서는 <c>TJSONNull</c> 이 별도 클래스라 <c>is TJSONObject</c> 가 False 였다 —
-///   즉 이 함수가 <b>옛 의미를 그대로 되살린다</b>. 옮길 때 <c>Typ = jdtObject</c> 로
-///   그대로 바꾸면 <b>data 에 null 이 섞인 표본이 통째로 빈 차트</b>가 되고, 관용 파싱의
-///   except 가 예외를 삼켜 <b>오류조차 보이지 않는다</b>(스택 막대 표본 둘).
+///   Warning: in the RTL <c>TJSONNull</c> is a separate class, so <c>is TJSONObject</c> was False: that is, this
+///   function restores the old meaning. Changing it straight to <c>Typ = jdtObject</c> when porting makes samples
+///   with null mixed into data entirely empty charts, and the except of lenient parsing swallows the exception so
+///   that not even an error shows (two stacked bar samples).
 /// </remarks>
 function JIsObj(const AVal: TJsonDataValueHelper): Boolean;
-/// <summary>경로 끝의 값. 중간이 없거나 객체가 아니면 <b>빈 값</b>(<c>Typ = jdtNone</c>).</summary>
+/// <summary>The value at the end of the path. An empty value (<c>Typ = jdtNone</c>) if something in between is
+/// missing or is not an object.</summary>
 /// <remarks>
-///   주의: <b>중간 마디를 건너뛰는 연쇄가 이 함수의 존재 이유다.</b>
-///   <c>JValOf(X, 'a.b')</c> 는 <c>a</c> 가 없으면 <c>ObjectValue</c> 가
-///   <b>nil 을 돌려주고</b> 거기에 <c>.Values[]</c> 를 부르는 순간 <b>접근 위반</b>이다 —
-///   실제로 그렇게 표본 두 개가 통째로 빈 차트가 됐다(예외는 관용 파싱 계약이 삼켜서
-///   <b>오류도 안 보였다</b>). 이 함수는 어느 마디가 없어도 빈 값을 돌려준다.
+///   Warning: chaining that skips over intermediate segments is why this function exists.
+///   In <c>JValOf(X, 'a.b')</c>, if <c>a</c> is missing, <c>ObjectValue</c> returns nil, and calling
+///   <c>.Values[]</c> on it is an access violation: two samples really became entirely empty charts that way (the
+///   lenient parsing contract swallowed the exception, so no error showed either). This function returns an empty
+///   value whichever segment is missing.
 /// </remarks>
 function JValOf(AObj: TJsonObject; const APath: string): TJsonDataValueHelper;
-/// <summary>값이 숫자면 그 값, 아니면 ADefault. 점 표기 경로 허용. 키를 만들지 않는다.</summary>
+/// <summary>The value if it is a number, otherwise ADefault. Dot-notation paths allowed. Does not create
+/// keys.</summary>
 function JNumOrDef(AObj: TJsonObject; const APath: string; const ADefault: Double): Double;
-/// <summary>값이 있으면(배열·객체 제외) 문자열로, 없으면 ADefault. 점 표기 경로 허용.</summary>
+/// <summary>As a string if there is a value (arrays and objects excluded), otherwise ADefault. Dot-notation paths
+/// allowed.</summary>
 function JStrOrDef(AObj: TJsonObject; const APath: string; const ADefault: string): string;
-/// <summary>값이 참거짓이면 그 값, 아니면 ADefault. 점 표기 경로 허용.</summary>
+/// <summary>The value if it is a Boolean, otherwise ADefault. Dot-notation paths allowed.</summary>
 function JBoolOrDef(AObj: TJsonObject; const APath: string; const ADefault: Boolean): Boolean;
-/// <summary>값이 숫자면 반올림한 정수, 아니면 ADefault. Integer 범위 밖이면 범위 끝값. 점 표기 경로 허용.</summary>
+/// <summary>The rounded integer if the value is a number, otherwise ADefault. Clamped to the range end if outside
+/// the Integer range. Dot-notation paths allowed.</summary>
 function JIntOrDef(AObj: TJsonObject; const APath: string; const ADefault: Integer): Integer;
-/// <summary>값이 문자열이면 AValue 에 넣고 True. 아니면 AValue 를 <b>건드리지 않는다</b>.</summary>
+/// <summary>If the value is a string, puts it into AValue and returns True. Otherwise does not touch
+/// AValue.</summary>
 /// <remarks>
-///   주의: RTL 의 <c>TryGetValue&lt;T&gt;</c> 를 그대로 옮긴 것이다 — 「있으면 덮고 없으면
-///   전에 넣어 둔 값을 그대로 둔다」가 이 관용구의 요점이라, <c>J*OrDef</c> 로 바꾸면
-///   기본값을 부르는 쪽에서 <b>다시 적어야 해</b> 조용히 어긋난다.
+///   Warning: a direct port of the RTL's <c>TryGetValue&lt;T&gt;</c>: the point of this idiom is "overwrite if
+///   present, keep the previously stored value if not", so changing it to <c>J*OrDef</c> would require writing the
+///   default again at the call site and it would silently drift.
 /// </remarks>
 function JTryStr(AObj: TJsonObject; const APath: string; var AValue: string): Boolean;
-/// <summary>값이 숫자면 AValue 에 넣고 True. 아니면 AValue 를 건드리지 않는다.</summary>
+/// <summary>If the value is a number, puts it into AValue and returns True. Otherwise does not touch
+/// AValue.</summary>
 function JTryNum(AObj: TJsonObject; const APath: string; var AValue: Double): Boolean;
-/// <summary>값이 참거짓이면 AValue 에 넣고 True. 아니면 AValue 를 건드리지 않는다.</summary>
+/// <summary>If the value is a Boolean, puts it into AValue and returns True. Otherwise does not touch
+/// AValue.</summary>
 function JTryBool(AObj: TJsonObject; const APath: string; var AValue: Boolean): Boolean;
-/// <summary>obj 의 key 를 숫자 배열로(비배열/결측은 nil, null 원소는 NaN).</summary>
+/// <summary>The key of obj as a number array (nil if not an array or missing, null elements NaN).</summary>
 function JNum(AObj: TJsonObject; const AKey: string): TArray<Double>;
-/// <summary>obj 의 key 를 문자열 배열로(비배열/결측은 nil).</summary>
+/// <summary>The key of obj as a string array (nil if not an array or missing).</summary>
 function JStr(AObj: TJsonObject; const AKey: string): TArray<string>;
-/// <summary>obj 의 key 를 2D 숫자 배열로(비배열 행은 빈 행 — 관용 처리).</summary>
+/// <summary>The key of obj as a 2D number array (non-array rows are empty rows: lenient handling).</summary>
 function J2D(AObj: TJsonObject; const AKey: string): TArray<TArray<Double>>;
-/// <summary>obj 의 key 를 2D 문자열 배열로(비배열 행은 빈 행 — 관용 처리).</summary>
+/// <summary>The key of obj as a 2D string array (non-array rows are empty rows: lenient handling).</summary>
 function JStr2D(AObj: TJsonObject; const AKey: string): TArray<TArray<string>>;
 
 implementation

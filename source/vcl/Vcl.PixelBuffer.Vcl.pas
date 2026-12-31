@@ -1,14 +1,14 @@
 ﻿/// <summary>
-///   <c>TPixelBuffer</c> ↔ VCL <c>TBitmap</c> 다리.
+///   Bridge between <c>TPixelBuffer</c> and VCL <c>TBitmap</c>.
 /// </summary>
 /// <remarks>
-///   <para>주의: <b>왜 갈라 두나.</b> <c>TPixelBuffer</c> 는 <c>FBCore</c>(requires <c>rtl</c> 뿐)에
-///   있어야 콘솔·서비스·서버도 쓴다. VCL 을 아는 코드가 그 안에 들어가면 그 자격이 사라진다.
-///   이 다리는 <b>VCL 을 이미 무는 곳</b>에 둔다.</para>
+///   <para>Warning: <c>why it is split off.</c> <c>TPixelBuffer</c> must be in <c>FBCore</c> (requires only
+///   <c>rtl</c>) so that console, services and servers use it too. If code that knows VCL went into it, that
+///   qualification would be lost. This bridge is put <c>where VCL is already pulled in</c>.</para>
 ///
-///   <para>주의: <b>경계에서 한 번만 치르는 값이다.</b> 1920×1080 에서 각 방향 <b>2.4~2.5 ms</b>
-///   든다. 디코드·생성 때 한 번 담아 두고, 그 뒤로는 버퍼만 쓴다 —
-///   매 프레임 오가면 만든 이유가 사라진다.</para>
+///   <para>Warning: <c>it is a price paid once at the boundary.</c> At 1920×1080 each direction takes
+///   <c>2.4~2.5 ms</c>. Put it in once at decode or creation and use only the buffer afterwards: going back and forth
+///   every frame loses the reason it was made.</para>
 /// </remarks>
 unit Vcl.PixelBuffer.Vcl;
 
@@ -20,23 +20,23 @@ uses
   Vcl.PixelBuffer;
 {$ENDREGION}
 
-/// <summary>VCL 비트맵의 화소를 버퍼로 가져옵니다.</summary>
-/// <param name="ABuffer">받을 버퍼. 크기가 맞춰진다.</param>
-/// <param name="ABitmap">원본. <c>pf32bit</c> 가 아니면 <b>32비트 사본을 거쳐</b> 가져온다.</param>
-/// <returns>가져왔으면 <c>True</c>.</returns>
+/// <summary>Takes the pixels of a VCL bitmap into the buffer.</summary>
+/// <param name="ABuffer">Buffer to receive. Its size is adjusted.</param>
+/// <param name="ABitmap">Source. If not <c>pf32bit</c>, taken <c>through a 32-bit copy</c>.</param>
+/// <returns><c>True</c> if taken.</returns>
 /// <remarks>
-///   주의: <b>bottom-up 은 <c>TPixelBuffer.CopyFrom</c> 이 처리한다</b> — 여기서 다시 다루지 않는다.
-///   그 지식이 두 곳에 있으면 언젠가 한 곳이 틀린다.
+///   Warning: <c>bottom-up is handled by <c>TPixelBuffer.CopyFrom</c></c>: it is not dealt with again here.
+///   With that knowledge in two places, one will someday be wrong.
 /// </remarks>
 function PixelBufferFromBitmap(ABuffer: TPixelBuffer; ABitmap: TBitmap): Boolean;
 
-/// <summary>버퍼의 화소를 VCL 비트맵에 씁니다.</summary>
-/// <param name="ABuffer">원본 버퍼.</param>
-/// <param name="ABitmap">받을 비트맵. <c>pf32bit</c> 로 맞춰지고 크기가 바뀐다.</param>
-/// <returns>썼으면 <c>True</c>.</returns>
+/// <summary>Writes the buffer's pixels to a VCL bitmap.</summary>
+/// <param name="ABuffer">Source buffer.</param>
+/// <param name="ABitmap">Bitmap to receive. Set to <c>pf32bit</c> and its size changes.</param>
+/// <returns><c>True</c> if written.</returns>
 /// <remarks>
-///   주의: <b>알파는 손대지 않는다.</b> VCL 이 그 넷째 바이트를 어떻게 볼지는 받는 쪽 사정이다 —
-///   여기서 255 로 채우거나 곱하면 <b>「알파가 있는 그림」을 조용히 망가뜨린다</b>.
+///   Warning: <c>alpha is not touched.</c> How VCL views that fourth byte is the receiver's business:
+///   filling it with 255 or multiplying here would <c>silently break "pictures with alpha"</c>.
 /// </remarks>
 function PixelBufferToBitmap(ABuffer: TPixelBuffer; ABitmap: TBitmap): Boolean;
 

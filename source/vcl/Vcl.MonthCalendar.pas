@@ -1,6 +1,6 @@
 ﻿/// <summary>
-///   Direct2D 기반 테마 지원 달력(월간) 선택 컨트롤.
-///   VCL TMonthCalendar 래퍼를 대체하는 자체 구현입니다.
+///   Themed month calendar selection control based on Direct2D.
+///   An own implementation replacing the VCL TMonthCalendar wrapper.
 /// </summary>
 unit Vcl.MonthCalendar;
 
@@ -18,7 +18,7 @@ uses
   Winapi.Windows,
   Winapi.Messages,
   Vcl.WinControls,
-  Vcl.PropertyTypes,     { TProperty — Lunar 그룹 프로퍼티 }
+  Vcl.PropertyTypes,     { TProperty: Lunar group properties }
   Vcl.Controls,
   Vcl.CalendarOptions,
   Vcl.Direct2D,
@@ -29,24 +29,24 @@ uses
 
 const
   /// <summary>
-  ///   하단 "오늘" 스트립 높이(96DPI 논리 px). 달력을 드롭다운으로 띄우는 쪽에서
-  ///   팝업 높이를 잡을 때 더해 준다(<see cref="TMonthCalendar.ShowToday"/> 참조).
+  ///   Height of the bottom "today" strip (96DPI logical px). The side showing the calendar as a drop-down adds it when
+  ///   sizing the popup (see <see cref="TMonthCalendar.ShowToday"/>).
   /// </summary>
   CAL_TODAY_H_96 = 26;
 
 type
-  /// <summary>음력 표기를 날짜 칸의 어디에 둘지.</summary>
+  /// <summary>Where in the date cell to put the lunar notation.</summary>
   TLunarPosition = (
-    /// 양력 아래(기본).
+    /// Below the solar date (default).
     lpBottom,
-    /// 양력 위.
+    /// Above the solar date.
     lpTop,
-    /// 양력 오른쪽.
+    /// Right of the solar date.
     lpRight
   );
 
   /// <summary>
-  ///   달력 뷰 종류.
+  ///   Calendar view kind.
   /// </summary>
   TCalendarView = (
     cvMonth,
@@ -55,11 +55,11 @@ type
   );
 
   /// <summary>
-  ///   날짜 칸 오른쪽 위에 찍는 <b>점 표식</b> 하나. 그 날에 일정·기록이 있음을 알린다.
+  ///   One <c>dot mark</c> drawn at the top right of a date cell. Indicates that the day has a schedule or record.
   /// </summary>
   /// <remarks>
-  ///   달력은 표식이 <b>무엇인지</b> 알지 못한다 — 색과 힌트만 받아 그린다.
-  ///   일정 내용·건수 해석은 앱의 몫이다(컴포넌트는 범용 API 만 제공).
+  ///   The calendar does not know <c>what</c> the mark is: it only receives the color and hint and draws.
+  ///   Interpreting schedule content and counts is up to the app (the component offers only a general API).
   /// </remarks>
   TCalendarMark = class(TCollectionItem)
   private
@@ -72,15 +72,15 @@ type
     constructor Create(ACollection: TCollection); override;
     procedure Assign(ASource: TPersistent); override;
   published
-    /// <summary>점 색. <c>clNone</c>(기본)이면 강조색(accent)을 쓴다.</summary>
+    /// <summary>Dot color. With <c>clNone</c> (default), the accent color is used.</summary>
     property Color: TColor read FColor write SetColor default clNone;
-    /// <summary>표식을 찍을 날짜.</summary>
+    /// <summary>Date to mark.</summary>
     property Date: TDate read FDate write SetDate;
-    /// <summary>도구 설명 등에 쓸 자유 문자열(달력은 해석하지 않는다).</summary>
+    /// <summary>Free string for tooltips etc. (the calendar does not interpret it).</summary>
     property Hint: string read FHint write FHint;
   end;
 
-  /// <summary>날짜 표식 모음. 같은 날에 여러 개면 점이 나란히 찍힌다.</summary>
+  /// <summary>Collection of date marks. Several on the same day are drawn side by side.</summary>
   TCalendarMarks = class(TControlOwnedCollection)
   private
     FOnChange: TNotifyEvent;
@@ -89,45 +89,47 @@ type
   protected
     procedure Update(AItem: TCollectionItem); override;
   public
-    /// <summary>표식을 하나 추가합니다.</summary>
+    /// <summary>Adds one mark.</summary>
     function  Add: TCalendarMark; overload;
-    /// <summary>날짜·색·힌트를 지정해 표식을 추가합니다(코드 조립용).</summary>
-    /// <param name="ADate">표식을 붙일 날짜.</param>
-    /// <param name="AColor">표식 색. <c>clNone</c>(기본)이면 테마를 따른다.</param>
-    /// <param name="AHint">그 날짜의 툴팁 문구.</param>
-    /// <returns>추가된 표식.</returns>
+    /// <summary>Adds a mark, specifying date, color and hint (for assembling in code).</summary>
+    /// <param name="ADate">Date to mark.</param>
+    /// <param name="AColor">Mark color. With <c>clNone</c> (default), follows the theme.</param>
+    /// <param name="AHint">Tooltip text for that date.</param>
+    /// <returns>The added mark.</returns>
     function  Add(const ADate: TDate; AColor: TColor = clNone;
       const AHint: string = ''): TCalendarMark; overload;
-    /// <summary>그 날짜의 점 색 목록(없으면 빈 배열).</summary>
+    /// <summary>List of dot colors of that date (an empty array if none).</summary>
     function  ColorsOn(const ADate: TDate): TArray<TColor>;
-    /// <summary>인덱스로 날짜 표시에 접근합니다.</summary>
+    /// <summary>Accesses a date mark by index.</summary>
     property Items[AIndex: Integer]: TCalendarMark read GetItem write SetItem; default;
-    /// <summary>표시 목록이 바뀔 때 발생합니다. 달력이 다시 그리는 통로입니다.</summary>
+    /// <summary>Fires when the mark list changes. The channel by which the calendar redraws.</summary>
     property OnChange: TNotifyEvent read FOnChange write FOnChange;
   end;
 
   /// <summary>
-  ///   날짜 칸의 <b>부제</b>(작은 글씨)를 앱이 정하게 하는 이벤트.
+  ///   Event letting the app decide the <c>subtitle</c> (small text) of a date cell.
   /// </summary>
-  /// <param name="ADate">그 칸의 날짜</param>
-  /// <param name="AText">기본값은 음력 표기. 바꾸면 그 문자열이 그려진다(빈 문자열이면 안 그린다)</param>
-  /// <param name="AColor">글자색. 그대로 두면 음력 색을 쓴다</param>
-  /// <remarks>절기(소서·초복)·기념일·공휴일명처럼 <b>날짜별로 다른 설명</b>을 넣는 자리다.</remarks>
+  /// <param name="ADate">Date of the cell</param>
+  /// <param name="AText">Default is the lunar notation. Changing it draws that string (nothing if empty)</param>
+  /// <param name="AColor">Text color. Left as is, the lunar color is used</param>
+  /// <remarks>The place for <c>descriptions that differ per date</c>, such as solar terms ("소서", "초복"), anniversaries
+  /// and holiday names.</remarks>
   TCalendarSubTextEvent = procedure(ASender: TObject; const ADate: TDate;
     var AText: string; var AColor: TColor) of object;
 
-  /// <summary>정보 패널·상태줄에 붙일 문자열을 앱이 공급하는 이벤트.</summary>
-  /// <param name="ADate">현재 선택된 날짜</param>
-  /// <param name="AText">기본 문자열. 바꾸거나 덧붙일 수 있다</param>
+  /// <summary>Event where the app supplies the string for the info panel and status line.</summary>
+  /// <param name="ADate">Currently selected date</param>
+  /// <param name="AText">Default string. May be changed or appended to</param>
   TCalendarInfoEvent = procedure(ASender: TObject; const ADate: TDate;
     var AText: string) of object;
 
   /// <summary>
-  ///   음력 표기의 배치·글꼴·색을 묶는 그룹 프로퍼티.
+  ///   Group property bundling the placement, font and color of the lunar notation.
   /// </summary>
   /// <remarks>
-  ///   주의: <b>표시 여부는 여기 없다</b> — <c>ShowLunar</c>/<c>ShowLunarMonthOnFirst</c> 는
-  ///   <c>Show*</c> 계열에 둔다(서로 무관한 on/off 를 접두어만 보고 묶지 않는다). 이 그룹은 <b>어떻게 그릴지</b>만 담는다.
+  ///   Warning: <c>whether to show it is not here</c>: <c>ShowLunar</c>/<c>ShowLunarMonthOnFirst</c> are kept in the
+  ///   <c>Show*</c> family (unrelated on/off switches are not grouped just by prefix). This group holds only <c>how to
+  ///   draw</c>.
   /// </remarks>
   TCalendarLunar = class(TProperty)
   strict private
@@ -146,57 +148,58 @@ type
     procedure Assign(ASource: TPersistent); override;
   published
     /// <summary>
-    ///   음력 초하루(달이 바뀌는 날) 글자색. <c>clNone</c>(기본)이면 시트/테마를 따릅니다.
+    ///   Text color of the first day of a lunar month (the day the month changes). With <c>clNone</c> (default),
+    ///   follows the sheet/theme.
     /// </summary>
     property AccentColor: TColor read FAccentColor write SetAccentColor default clNone;
-    /// <summary>음력 글자색. <c>clNone</c>(기본)이면 시트/테마를 따릅니다.</summary>
+    /// <summary>Lunar text color. With <c>clNone</c> (default), follows the sheet/theme.</summary>
     property Color: TColor read FColor write SetColor default clNone;
     /// <summary>
-    ///   음력 글꼴 크기를 본문 대비 몇 pt 줄일지(음수면 작게). 기본 −2.
+    ///   How many pt to reduce the lunar font size from the body (negative means smaller). Default -2.
     /// </summary>
     property FontDelta: Integer read FFontDelta write SetFontDelta default -2;
-    /// <summary>음력을 칸의 어디에 적을지. 기본 <c>lpBottom</c>(양력 아래).</summary>
+    /// <summary>Where in the cell to write the lunar date. Default <c>lpBottom</c> (below the solar date).</summary>
     property Position: TLunarPosition read FPosition write SetPosition default lpBottom;
     /// <summary>
-    ///   위/아래로 나눌 때 양력이 차지할 비율(%). 기본 60. 10~90 으로 클램프한다.
-    ///   <c>Position = lpRight</c> 면 좌우 비율로 쓰입니다.
+    ///   Share (%) the solar date takes when splitting top/bottom. Default 60. Clamped to 10~90.
+    ///   With <c>Position = lpRight</c> it is the left/right ratio.
     /// </summary>
     property SplitPercent: Integer read FSplitPercent write SetSplitPercent default 60;
   end;
 
-  /// <summary>날짜를 몇 개까지 고를 수 있는지.</summary>
+  /// <summary>How many dates can be selected.</summary>
   /// <remarks>
-  ///   주의: <c>Date</c> 는 어느 모드에서나 <b>마지막으로 만진 날</b>이다(키보드 이동의 기준점).
-  ///   여러 개를 고르는 모드에서 "무엇이 골라졌는가"는 <see cref="TMonthCalendar.SelectedDates"/>
-  ///   로 읽는다 — 둘을 같은 것으로 보면 범위를 고른 뒤 <c>Date</c> 하나만 읽고 끝나는
-  ///   실수가 난다.
+  ///   Warning: <c>Date</c> is in every mode <c>the day last touched</c> (the reference point of keyboard movement).
+  ///   In multiple selection modes, read "what is selected" from <see cref="TMonthCalendar.SelectedDates"/>: treating
+  ///   the two as the same leads to selecting a range and then reading only <c>Date</c>.
   /// </remarks>
   TCalendarSelectMode = (
-    /// <summary>하나만 고른다(기본, 기존 동작).</summary>
+    /// <summary>Selects only one (default, existing behavior).</summary>
     csmSingle,
-    /// <summary>여러 개를 고른다. Ctrl+클릭으로 하나씩 더하고 빼며, Shift+클릭은 구간이다.</summary>
+    /// <summary>Selects several. Ctrl+click adds and removes one by one, and Shift+click is a range.</summary>
     csmMulti,
-    /// <summary>이어진 구간만 고른다. 누른 날이 기준이 되고 Shift+클릭까지가 범위다.</summary>
+    /// <summary>Selects only a contiguous range. The clicked day is the anchor, and the range runs to the
+/// Shift+click.</summary>
     csmRange
   );
 
   /// <summary>
-  ///   달력. 한 달을 격자로 보여 주고 날짜를 고르게 합니다. 특정 날짜에 표시를 붙일 수 있습니다.
+  ///   Calendar. Shows one month as a grid and lets a date be picked. Specific dates can be marked.
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
   TMonthCalendar = class(TCustomControl, IAccessibleControl, INavigateTarget)
   private
     FDate: TDate;
-    { 날짜를 누가 대입했는가 — 아니면 생성자가 넣은 「오늘」이라 .dfm 에 쓰지 않는다. }
+    { Whether someone assigned the date: otherwise it is the "today" the constructor put in, not written to the form file. }
     FDateAssigned: Boolean;
-    FNoDate: Boolean;   // 고른 날이 없다 — 강조를 그리지 않는다
-    /// <summary>고른 날짜들(정규화된 날짜값, 정렬 유지). 단일 모드에서는 비어 있다.</summary>
+    FNoDate: Boolean;   // No day selected: no highlight is drawn
+    /// <summary>Selected dates (normalized date values, kept sorted). Empty in single mode.</summary>
     FSelected: TList<TDate>;
-    /// <summary>구간 선택의 기준일 — Shift+클릭·Shift+방향키가 여기서부터 잰다.</summary>
+    /// <summary>Anchor date of range selection: Shift+click and Shift+arrow keys measure from here.</summary>
     FSelAnchor: TDate;
     FExtendsByKeys: Boolean;
     FSelectMode: TCalendarSelectMode;
-    /// <summary>마우스를 누른 채 구간을 끄는 중인지.</summary>
+    /// <summary>Whether a range is being dragged with the mouse held.</summary>
     FRangeDragging: Boolean;
     FOnSelectionChange: TNotifyEvent;
     FMaxDate: TDate;
@@ -215,15 +218,15 @@ type
     FShowStatusBar: Boolean;
     FShowToday: Boolean;
     FTodayHot: Boolean;
-    { 호버 표시 전용 — 전부 「눌리면 무슨 일이 일어나는가」를 미리 보여 주는 자리다. }
-    FHotDay: TDate;        // 마우스가 얹힌 날짜 칸(0=없음, 월뷰)
-    FHotCell12: Integer;   // 마우스가 얹힌 12칸 셀(-1=없음, 년/년대뷰)
-    FHotHeader: Integer;   // 마우스가 얹힌 헤더 자리(-1=없음, 0=◀ 1=제목 2=▶)
+    { For hover display only: all places that preview "what happens if pressed". }
+    FHotDay: TDate;        // Date cell under the mouse (0=none, month view)
+    FHotCell12: Integer;   // One of the 12 cells under the mouse (-1=none, year/decade view)
+    FHotHeader: Integer;   // Header spot under the mouse (-1=none, 0=◀ 1=title 2=▶)
     FCalColors: TMonthCalColors;
     FWeekOptions: TCalendarWeekOptions;
     FToday: TDate;
     FView: TCalendarView;
-    { UIA 값 변경 통지의 직전 값 — 같은 값을 되풀이해 보내지 않기 위한 기준선. }
+    { Previous value for the UIA value change notification: the baseline for not sending the same value again. }
     FUIAValueLast: string;
 
     FOnDateChange: TNotifyEvent;
@@ -240,9 +243,9 @@ type
     function  IsMarksStored: Boolean;
     procedure SetSelectMode(AValue: TCalendarSelectMode);
     function  GetSelectedCount: Integer;
-    /// <summary>선택이 바뀌었음을 알린다(정렬 후 통지).</summary>
+    /// <summary>Reports that the selection changed (notified after sorting).</summary>
     procedure DoSelectionChange;
-    /// <summary>방향키로 옮긴 뒤 선택을 따라 움직인다(Shift 면 구간을 넓힌다).</summary>
+    /// <summary>Follows the selection after an arrow key move (with Shift, extends the range).</summary>
     procedure NavSelect(AShift: TShiftState);
     procedure SetShowLunar(AValue: Boolean);
     procedure LunarChanged(ASender: TObject);
@@ -259,9 +262,9 @@ type
     procedure SetShowStatusBar(AValue: Boolean);
     procedure MarksChanged(ASender: TObject);
     procedure CMMouseLeave(var AMessage: TMessage); message CM_MOUSELEAVE;
-    /// <summary>커서 위치로 호버 대상(헤더·날짜 칸·12칸)을 다시 잡는다.</summary>
+    /// <summary>Re-determines the hover target (header, date cell, 12 cells) from the cursor position.</summary>
     procedure UpdateHotSpots(AX, AY: Integer);
-    /// <summary>모든 호버 표시를 끈다.</summary>
+    /// <summary>Turns off all hover display.</summary>
     procedure ClearHotSpots;
     procedure SetCalColors(AValue: TMonthCalColors);
     procedure CalColorsChanged(ASender: TObject);
@@ -272,75 +275,76 @@ type
     procedure WMGetDlgCode(var AMessage: TMessage); message WM_GETDLGCODE;
     procedure CMDialogKey(var AMessage: TCMDialogKey); message CM_DIALOGKEY;
   protected
-    /// <summary>헤더 영역(제목·이전/다음 버튼) 사각형을 반환합니다.</summary>
+    /// <summary>Returns the header area (title, previous/next buttons) rectangle.</summary>
     function  HeaderRect: TRect;
-    /// <summary>헤더 아래 날짜 그리드 전체 영역 사각형을 반환합니다.</summary>
+    /// <summary>Returns the rectangle of the whole date grid area below the header.</summary>
     function  GridRect: TRect;
-    /// <summary>하단 "오늘" 스트립 사각형. <see cref="ShowToday"/>=False 면 빈 사각형.</summary>
+    /// <summary>Rectangle of the bottom "today" strip. An empty rectangle if <see cref="ShowToday"/>=False.</summary>
     function  TodayRect: TRect;
-    /// <summary>상단 정보 패널 영역(숨김이면 빈 사각형).</summary>
+    /// <summary>Top info panel area (an empty rectangle if hidden).</summary>
     function  InfoPanelRect: TRect;
-    /// <summary>하단 상태줄 영역(숨김이면 빈 사각형).</summary>
+    /// <summary>Bottom status line area (an empty rectangle if hidden).</summary>
     function  StatusBarRect: TRect;
-    /// <summary>정보 패널에 그릴 기본 문구(요일·일자·연월·연중 며칠째/몇 주차).</summary>
+    /// <summary>Default text for the info panel (weekday, day, year and month, day of year/week number).</summary>
     function  InfoCaption: string;
-    /// <summary>상태줄에 그릴 문구(기본은 빈 문자열 — 앱이 이벤트로 채운다).</summary>
+    /// <summary>Text for the status line (empty string by default: the app fills it through an event).</summary>
     function  StatusCaption: string;
-    /// <summary>그 칸의 부제(기본 = 음력 표기)를 구한다. 이벤트가 최종 결정권을 갖는다.</summary>
+    /// <summary>Gets the subtitle of that cell (default = lunar notation). The event has the final say.</summary>
     function  DaySubText(const ADate: TDate; var AColor: TColor): string;
-    /// <summary>상단 정보 패널을 렌더링합니다.</summary>
+    /// <summary>Renders the top info panel.</summary>
     procedure PaintInfoPanel(AD2D: TD2DCanvas);
-    /// <summary>하단 상태줄을 렌더링합니다.</summary>
+    /// <summary>Renders the bottom status line.</summary>
     procedure PaintStatusBar(AD2D: TD2DCanvas);
-    /// <summary>날짜 칸 오른쪽 위에 점 표식을 찍습니다.</summary>
+    /// <summary>Draws dot marks at the top right of a date cell.</summary>
     procedure PaintDayMarks(AD2D: TD2DCanvas; const ACell: TRect; const ADate: TDate);
-    /// <summary>"오늘" 스트립에 그릴 문구(<c>'오늘: yyyy-mm-dd'</c> 꼴).</summary>
+    /// <summary>Text for the "today" strip (of the form <c>'오늘: yyyy-mm-dd'</c>).</summary>
     function  TodayCaption: string;
-    /// <summary>"오늘" 스트립을 렌더링합니다(구분선 + 문구, 호버 시 배경 강조).</summary>
-    /// <param name="AD2D">렌더링 대상 D2D 캔버스.</param>
+    /// <summary>Renders the "today" strip (separator + text, background highlight on hover).</summary>
+    /// <param name="AD2D">D2D canvas to render on.</param>
     procedure PaintToday(AD2D: TD2DCanvas);
     /// <summary>
-    ///   월뷰 일 셀(요일 헤더 행 아래) 사각형을 반환합니다.
+    ///   Returns the rectangle of a month view day cell (below the weekday header row).
     /// </summary>
-    /// <param name="ARow">행 인덱스 (0..5, 0=첫째 주).</param>
-    /// <param name="ACol">열 인덱스 (0..6, 0=일요일).</param>
+    /// <param name="ARow">Row index (0..5, 0=first week).</param>
+    /// <param name="ACol">Column index (0..6, 0=Sunday).</param>
     function  CellRectAt(ARow, ACol: Integer): TRect;
     /// <summary>
-    ///   년/년대 뷰의 4행×3열 셀 사각형을 반환합니다.
+    ///   Returns the rectangle of a cell of the 4 rows × 3 columns of the year/decade view.
     /// </summary>
-    /// <param name="AIdx">셀 인덱스 (0..11, 0=1행1열).</param>
+    /// <param name="AIdx">Cell index (0..11, 0=row 1 column 1).</param>
     function  Cell12RectAt(AIdx: Integer): TRect;
     /// <summary>
-    ///   헤더 영역 히트 테스트 결과를 반환합니다.
+    ///   Returns the hit test result of the header area.
     /// </summary>
-    /// <param name="AX">클릭 X 좌표(컨트롤 클라이언트 기준).</param>
-    /// <param name="AY">클릭 Y 좌표(컨트롤 클라이언트 기준).</param>
-    /// <returns>-1=영역 밖, 0=이전 버튼, 1=타이틀, 2=다음 버튼.</returns>
+    /// <param name="AX">Click X coordinate (control client).</param>
+    /// <param name="AY">Click Y coordinate (control client).</param>
+    /// <returns>-1=outside the area, 0=previous button, 1=title, 2=next button.</returns>
     function  HitTestHeader(AX, AY: Integer): Integer;
     /// <summary>
-    ///   년/년대 뷰의 4×3 셀 히트 테스트 결과를 반환합니다.
+    ///   Returns the hit test result of the 4×3 cells of the year/decade view.
     /// </summary>
-    /// <param name="AX">클릭 X 좌표.</param>
-    /// <param name="AY">클릭 Y 좌표.</param>
-    /// <returns>셀 인덱스(0..11). -1이면 그리드 영역 밖.</returns>
+    /// <param name="AX">Click X coordinate.</param>
+    /// <param name="AY">Click Y coordinate.</param>
+    /// <returns>Cell index (0..11). -1 if outside the grid area.</returns>
     function  HitTestCell12(AX, AY: Integer): Integer;
-    /// <summary>날짜 변경 이벤트를 발생시킵니다.</summary>
+    /// <summary>Raises the date change event.</summary>
     procedure DoDateChange; virtual;
-    /// <summary>날짜 선택 이벤트를 발생시킵니다.</summary>
+    /// <summary>Raises the date selection event.</summary>
     procedure DoDateSelect; virtual;
-    /// <summary>헤더에서 마우스가 얹힌 자리(◀·제목·▶)의 바탕을 그립니다. 세 뷰가 함께 씁니다.</summary>
-    /// <param name="AD2D">렌더링 대상 D2D 캔버스.</param>
+    /// <summary>Draws the background of the header spot under the mouse (◀, title, ▶). Shared by the three
+/// views.</summary>
+    /// <param name="AD2D">D2D canvas to render on.</param>
     procedure PaintHeaderHot(AD2D: TD2DCanvas);
-    /// <summary>월뷰(헤더·요일 헤더·6주 일 셀)를 렌더링합니다.</summary>
-    /// <param name="AD2D">렌더링 대상 D2D 캔버스.</param>
+    /// <summary>Renders the month view (header, weekday header, 6 weeks of day cells).</summary>
+    /// <param name="AD2D">D2D canvas to render on.</param>
     procedure PaintMonth(AD2D: TD2DCanvas);
-    /// <summary>년뷰(헤더·12개월 4×3 셀)를 렌더링합니다.</summary>
-    /// <param name="AD2D">렌더링 대상 D2D 캔버스.</param>
+    /// <summary>Renders the year view (header, 12 months in 4×3 cells).</summary>
+    /// <param name="AD2D">D2D canvas to render on.</param>
     procedure PaintYear(AD2D: TD2DCanvas);
-    /// <summary>년대뷰(헤더·12개 연도 4×3 셀)를 렌더링합니다.</summary>
-    /// <param name="AD2D">렌더링 대상 D2D 캔버스.</param>
+    /// <summary>Renders the decade view (header, 12 years in 4×3 cells).</summary>
+    /// <param name="AD2D">D2D canvas to render on.</param>
     procedure PaintDecade(AD2D: TD2DCanvas);
-    // IAccessibleControl — UIA 달력(역할 + 선택 날짜 값) 노출. 일자 셀 Grid 는 후속 태스크로 보류.
+    // IAccessibleControl: exposes a UIA calendar (role + selected date value). A day cell Grid is deferred to a later task.
     function  UIARole: TUIARole;
     function  UIAName: string;
     function  UIAValue: string;
@@ -368,10 +372,10 @@ type
     procedure MouseMove(AShift: TShiftState; AX, AY: Integer); override;
     procedure MouseUp(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     /// <summary>
-    ///   키보드 입력을 처리합니다. 뷰별 날짜 탐색 및 드릴업/다운을 지원합니다.
+    ///   Handles keyboard input. Supports date navigation per view and drill up/down.
     /// </summary>
     procedure KeyDown(var Key: Word; Shift: TShiftState); override;
-    { 휠: 월 보기에서 보이는 달을 넘긴다(윈도우 달력과 같다) }
+    { Wheel: moves the visible month in month view (same as the Windows calendar) }
     function  DoMouseWheel(AShift: TShiftState; AWheelDelta: Integer; AMousePos: TPoint): Boolean; override;
     procedure DoExit; override;
     procedure ChangeScale(M, D: Integer; isDpiChange: Boolean); override;
@@ -379,163 +383,169 @@ type
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
-    /// <summary>오늘 날짜로 이동하고 선택합니다.</summary>
+    /// <summary>Moves to today's date and selects it.</summary>
     procedure GotoToday;
-    /// <summary>이동 명령을 할 수 있는가(INavigateTarget).</summary>
+    /// <summary>Whether a navigation command can be done (INavigateTarget).</summary>
     function  CanNavigate(ACommand: TNavigateCommand): Boolean;
-    /// <summary>이동 명령을 수행한다(INavigateTarget).</summary>
+    /// <summary>Performs a navigation command (INavigateTarget).</summary>
     procedure ExecuteNavigate(ACommand: TNavigateCommand);
 
-    /// <summary>그 날짜가 골라져 있는지.</summary>
-    /// <remarks>단일 모드에서는 <c>Date</c> 와 같은 날일 때만 True 입니다.</remarks>
+    /// <summary>Whether that date is selected.</summary>
+    /// <remarks>In single mode, True only for the same day as <c>Date</c>.</remarks>
     function  IsDateSelected(ADate: TDate): Boolean;
-    /// <summary>날짜 하나를 고르거나 뺍니다(여러 개 고르는 모드에서만 의미가 있습니다).</summary>
-    /// <param name="ADate">대상 날짜.</param>
-    /// <param name="ASelected">True 면 고르고 False 면 뺍니다.</param>
+    /// <summary>Selects or deselects one date (meaningful only in multiple selection modes).</summary>
+    /// <param name="ADate">Target date.</param>
+    /// <param name="ASelected">True selects, False deselects.</param>
     procedure SelectDate(ADate: TDate; ASelected: Boolean = True);
-    /// <summary>두 날짜 사이(양끝 포함)를 고릅니다. 기존 선택은 지워집니다.</summary>
-    /// <remarks>순서는 상관없습니다 — 큰 날짜를 먼저 줘도 같은 구간이 됩니다.</remarks>
+    /// <summary>Selects between two dates (both ends included). The existing selection is cleared.</summary>
+    /// <remarks>Order does not matter: giving the larger date first makes the same range.</remarks>
     procedure SelectRange(AFrom, ATo: TDate);
-    /// <summary>지금 보이는 단계(한 달, 한 해의 달들, 십 년의 해들).</summary>
+    /// <summary>Level visible now (one month, the months of a year, the years of a decade).</summary>
     property View: TCalendarView read FView;
     /// <summary>
-    ///   지금 날(<c>Date</c>)을 구간의 첫날로 잡는다. 여기서부터 <c>ExtendsByKeys</c> 가 켜져 Shift 없이 옮겨도 구간이 늘어난다.
+    ///   Takes the current day (<c>Date</c>) as the first day of a range. From here <c>ExtendsByKeys</c> is on, so
+    ///   moving without Shift extends the range.
     /// </summary>
     procedure StartRange;
-    /// <summary>방향키로 옮기면 Shift 를 누른 것처럼 구간이 늘어난다. 누르거나 <see cref="StartRange"/> 하기 전에는 False.</summary>
+    /// <summary>Moving with arrow keys extends the range as if Shift were held. False until pressed or
+/// <see cref="StartRange"/>.</summary>
     property ExtendsByKeys: Boolean read FExtendsByKeys write FExtendsByKeys;
-    /// <summary>선택을 모두 지웁니다.</summary>
+    /// <summary>Clears the whole selection.</summary>
     procedure ClearSelection;
-    /// <summary>고른 날이 없는 상태로 둔다(이벤트 없음). 보고 있는 달은 그대로다. 날을 고르면 풀린다.</summary>
+    /// <summary>Leaves no day selected (no event). The month being viewed is unchanged. Picking a day ends it.</summary>
     procedure ClearDate;
-    /// <summary>고른 날이 있는지. False 인 동안 <c>Date</c> 는 마지막 값을 그대로 돌려준다.</summary>
+    /// <summary>Whether a day is selected. While False, <c>Date</c> keeps returning the last value.</summary>
     property HasDate: Boolean read GetHasDate;
-    /// <summary>고른 날짜를 <b>오름차순</b>으로 돌려줍니다.</summary>
+    /// <summary>Returns the selected dates in <c>ascending order</c>.</summary>
     /// <remarks>
-    ///   주의: 단일 모드에서는 <c>Date</c> 하나를 담아 돌려줍니다 — 모드를 바꿔도 읽는 코드가
-    ///   같도록 하기 위해서입니다.
+    ///   Warning: in single mode it returns the one <c>Date</c>, so that reading code is the same after changing
+    ///   modes.
     /// </remarks>
     function  SelectedDates: TArray<TDate>;
     /// <summary>
-    ///   클릭 좌표(AX, AY)에 해당하는 날짜를 반환합니다.
-    ///   그리드 바깥이거나 요일 헤더 행이면 0(miss)을 반환합니다.
+    ///   Returns the date at click coordinates (AX, AY).
+    ///   Returns 0 (miss) outside the grid or on the weekday header row.
     /// </summary>
-    /// <param name="AX">클릭 X 좌표(컨트롤 클라이언트 기준).</param>
-    /// <param name="AY">클릭 Y 좌표(컨트롤 클라이언트 기준).</param>
-    /// <returns>날짜. 0이면 날짜 셀 외부.</returns>
+    /// <param name="AX">Click X coordinate (control client).</param>
+    /// <param name="AY">Click Y coordinate (control client).</param>
+    /// <returns>Date. 0 means outside date cells.</returns>
     function  HitTestDay(AX, AY: Integer): TDate;
   published
-    /// <summary>현재 날짜(마지막으로 만진 날). 여러 개를 골랐다면 <see cref="SelectedDates"/> 참조.</summary>
+    /// <summary>Current date (the day last touched). If several are selected see <see cref="SelectedDates"/>.</summary>
     /// <remarks>
-    ///   기본은 만들어진 날의 오늘 — 대입하지 않았으면 <c>.dfm</c> 에 쓰지 않는다. 쓰면 디자인한 날이 박혀
-    ///   실행할 때마다 그날로 뜬다.
+    ///   The default is today at creation: if not assigned, not written to the form file. Writing it would fix the
+    ///   design day into it, and every run would show that day.
     /// </remarks>
     property Date: TDate read FDate write SetDate stored IsDateStored;
-    /// <summary>날짜를 몇 개까지 고를 수 있는지. 기본 <c>csmSingle</c>.</summary>
+    /// <summary>How many dates can be selected. Default <c>csmSingle</c>.</summary>
     /// <remarks>
     ///   <list type="bullet">
-    ///     <item><c>csmMulti</c> — Ctrl+클릭으로 하나씩 더하고 빼고, Shift+클릭은 구간</item>
-    ///     <item><c>csmRange</c> — 누른 날이 기준, Shift+클릭(또는 Shift+방향키)까지가 범위</item>
+    ///     <item><c>csmMulti</c>: Ctrl+click adds and removes one by one, Shift+click is a range</item>
+    ///     <item><c>csmRange</c>: the clicked day is the anchor, the range runs to Shift+click (or Shift+arrow
+    ///     keys)</item>
     ///   </list>
-    ///   주의: 단일로 되돌리면 골라 둔 것이 <b>지워집니다</b> — 화면에 보이지 않는 선택이 남아
-    ///     있다가 나중에 <c>SelectedDates</c> 로 튀어나오면 안 됩니다.
+    ///   Warning: going back to single <c>clears</c> the selection: a selection not visible on screen must not linger
+    ///     and pop out later from <c>SelectedDates</c>.
     /// </remarks>
     property SelectMode: TCalendarSelectMode read FSelectMode write SetSelectMode default csmSingle;
-    /// <summary>고른 날짜 수. 단일 모드에서는 1(날짜가 없으면 0)입니다.</summary>
+    /// <summary>Number of selected dates. In single mode 1 (0 if there is no date).</summary>
     property SelectedCount: Integer read GetSelectedCount;
-    /// <summary>고른 날짜 집합이 바뀔 때 발생합니다.</summary>
+    /// <summary>Fires when the set of selected dates changes.</summary>
     /// <remarks>
-    ///   주의: <c>OnDateChange</c>·<c>OnDateSelect</c> 와 다릅니다 — 그 둘은 <c>Date</c> 가
-    ///     움직일 때 오고, 이것은 <b>집합</b>이 달라질 때 옵니다.
+    ///   Warning: differs from <c>OnDateChange</c> and <c>OnDateSelect</c>: those come when <c>Date</c> moves, and this
+    ///     comes when the <c>set</c> changes.
     /// </remarks>
     property OnSelectionChange: TNotifyEvent read FOnSelectionChange write FOnSelectionChange;
-    /// <summary>선택 가능한 최소 날짜. 0이면 제한 없음.</summary>
+    /// <summary>Minimum selectable date. 0 means no limit.</summary>
     property MinDate: TDate read FMinDate write SetMinDate;
-    /// <summary>선택 가능한 최대 날짜. 0이면 제한 없음.</summary>
+    /// <summary>Maximum selectable date. 0 means no limit.</summary>
     property MaxDate: TDate read FMaxDate write SetMaxDate;
     /// <summary>
-    ///   날짜 칸에 <b>음력</b>을 작게 곁들여 표시할지 여부(기본 False).
-    ///   음력 1일에는 <c>'8월'</c> 처럼 달을, 그 밖에는 <c>'15'</c> 처럼 일만 씁니다
-    ///   — 매 칸에 <c>'8.15'</c> 를 다 쓰면 숫자가 두 벌이라 읽기 어렵습니다.
+    ///   Whether to also show the <c>lunar date</c> small in date cells (default False).
+    ///   On lunar day 1 the month is written like <c>'8월'</c>, otherwise only the day like <c>'15'</c>: writing
+    ///   <c>'8.15'</c> in every cell would give two sets of numbers, hard to read.
     /// </summary>
     /// <remarks>
-    ///   주의: 변환 범위(<c>System.Lunar</c>: 음력 1881~2050년)를 벗어난 날짜는 <b>음력 없이</b>
-    ///   양력만 표시됩니다. 칸마다 예외를 띄우는 것보다 조용히 비우는 편이 낫습니다.
+    ///   Warning: dates outside the conversion range (<c>System.Lunar</c>: lunar years 1881~2050) show <c>only the
+    ///   solar date</c>. Leaving it quietly empty is better than raising an exception per cell.
     /// </remarks>
     property ShowLunar: Boolean read FShowLunar write SetShowLunar default False;
-    /// <summary>음력 표기의 배치·글꼴·색 그룹(표시 여부는 <see cref="ShowLunar"/>).</summary>
+    /// <summary>Group of placement, font and color of the lunar notation (whether to show it is
+/// <see cref="ShowLunar"/>).</summary>
     property Lunar: TCalendarLunar read FLunar write SetLunar;
     /// <summary>
-    ///   음력 초하루에 <c>'8월'</c> 처럼 달을 적을지. 기본 True.
-    ///   False 면 다른 날과 같이 일만 적습니다.
+    ///   Whether to write the month like <c>'8월'</c> on the first day of a lunar month. Default True.
+    ///   If False, writes only the day as on other days.
     /// </summary>
     property ShowLunarMonthOnFirst: Boolean read FShowLunarMonthOnFirst
       write SetShowLunarMonthOnFirst default True;
 
-    /// <summary>공휴일 칸의 배경색. <c>clNone</c>(기본)이면 칠하지 않습니다.</summary>
-    /// <remarks>공휴일 판정은 <see cref="WeekOptions"/> 의 <c>Holidays</c> 목록을 따릅니다.</remarks>
+    /// <summary>Background color of holiday cells. With <c>clNone</c> (default), not painted.</summary>
+    /// <remarks>Holidays are judged by the <c>Holidays</c> list of <see cref="WeekOptions"/>.</remarks>
     property HolidayBackColor: TColor read FHolidayBackColor write SetHolidayBackColor default clNone;
 
-    /// <summary>공휴일 칸 왼쪽 위 배지 문구(예: <c>'휴'</c>). 비우면(기본) 그리지 않습니다.</summary>
+    /// <summary>Badge text at the top left of holiday cells (e.g. <c>'휴'</c>). Empty (default) means not drawn.</summary>
     property HolidayBadge: string read FHolidayBadge write SetHolidayBadge;
 
-    /// <summary>날짜 점 표식 모음(일정이 있는 날 표시).</summary>
-    /// <remarks>같은 날에 여러 개면 나란히 찍히며 최대 3개까지 보입니다.</remarks>
+    /// <summary>Collection of date dot marks (marks days with schedules).</summary>
+    /// <remarks>Several on the same day are drawn side by side, up to 3 visible.</remarks>
     property Marks: TCalendarMarks read FMarks write SetMarks stored IsMarksStored;
 
-    /// <summary>점 표식의 지름(96DPI 논리 px). 기본 6.</summary>
+    /// <summary>Diameter of the dot mark (96DPI logical px). Default 6.</summary>
     property MarkSize: Integer read FMarkSize write SetMarkSize default 6;
 
-    /// <summary>공휴일 이름을 부제 자리에 표시할지. 켜면 그 날은 음력 대신 공휴일명이 나옵니다.</summary>
+    /// <summary>Whether to show the holiday name in the subtitle place. When on, that day shows the holiday name instead
+/// of the lunar date.</summary>
     property ShowHolidayNames: Boolean read FShowHolidayNames write SetShowHolidayNames default False;
 
-    /// <summary>상단 정보 패널(선택일의 요일·일자·연중 며칠째)을 표시할지.</summary>
-    /// <remarks>문구를 바꾸거나 덧붙이려면 <see cref="OnGetInfoText"/> 를 쓰십시오.</remarks>
+    /// <summary>Whether to show the top info panel (weekday, day and day of year of the selected date).</summary>
+    /// <remarks>To change or append text, use <see cref="OnGetInfoText"/>.</remarks>
     property ShowInfoPanel: Boolean read FShowInfoPanel write SetShowInfoPanel default False;
 
-    /// <summary>점 표식을 그릴지. 기본 True(표식이 없으면 아무 것도 그리지 않습니다).</summary>
+    /// <summary>Whether to draw dot marks. Default True (nothing is drawn without marks).</summary>
     property ShowMarks: Boolean read FShowMarks write SetShowMarks default True;
 
-    /// <summary>하단 상태줄을 표시할지. 내용은 <see cref="OnGetStatusText"/> 로 공급합니다.</summary>
+    /// <summary>Whether to show the bottom status line. Its content is supplied by
+/// <see cref="OnGetStatusText"/>.</summary>
     property ShowStatusBar: Boolean read FShowStatusBar write SetShowStatusBar default False;
 
-    /// <summary>날짜 칸의 부제를 앱이 정하게 하는 이벤트(절기·기념일 등).</summary>
+    /// <summary>Event letting the app decide the subtitle of date cells (solar terms, anniversaries etc.).</summary>
     property OnGetDaySubText: TCalendarSubTextEvent read FOnGetDaySubText write FOnGetDaySubText;
 
-    /// <summary>정보 패널 문구를 바꾸거나 덧붙이는 이벤트.</summary>
+    /// <summary>Event to change or append to the info panel text.</summary>
     property OnGetInfoText: TCalendarInfoEvent read FOnGetInfoText write FOnGetInfoText;
 
-    /// <summary>상태줄 문구를 공급하는 이벤트.</summary>
+    /// <summary>Event supplying the status line text.</summary>
     property OnGetStatusText: TCalendarInfoEvent read FOnGetStatusText write FOnGetStatusText;
     /// <summary>
-    ///   하단에 <b>"오늘: yyyy-mm-dd"</b> 스트립을 표시할지 여부(기본 True).
-    ///   누르면 오늘 날짜로 이동·선택하고 <see cref="OnDateSelect"/> 를 발생시킵니다
-    ///   — 드롭다운으로 열렸을 때는 이 이벤트로 팝업이 닫히며 값이 적용됩니다.
+    ///   Whether to show the <c>"오늘: yyyy-mm-dd"</c> strip at the bottom (default True).
+    ///   Clicking moves to and selects today's date and raises <see cref="OnDateSelect"/>: when opened as a drop-down,
+    ///   this event closes the popup and applies the value.
     /// </summary>
     /// <remarks>
-    ///   주의: 스트립 높이만큼 날짜 그리드가 줄어듭니다. 컨트롤 높이를 직접 지정한다면
-    ///   <c>CAL_TODAY_H_96</c>(96DPI 논리 px) 만큼 더 잡아야 칸이 눌리지 않습니다.
-    ///   키보드 <c>T</c> 키도 같은 동작을 합니다(<see cref="GotoToday"/>).
+    ///   Warning: the date grid shrinks by the strip height. If you set the control height yourself, add
+    ///   <c>CAL_TODAY_H_96</c> (96DPI logical px) more or cells are squeezed.
+    ///   The keyboard <c>T</c> key does the same (<see cref="GotoToday"/>).
     /// </remarks>
     property ShowToday: Boolean read FShowToday write SetShowToday default True;
     /// <summary>
-    ///   주 시작 요일과 주말·공휴일 색 묶음.
+    ///   Week start day and weekend/holiday color bundle.
     /// </summary>
     /// <remarks>
-    ///   주의: <c>TProperty</c> 하위 그룹 프로퍼티다. 세터가 <c>Assign</c> 을 하므로
-    ///   <c>.dfm</c> 에 <c>WeekOptions.FirstDay = dowMonday</c> 처럼 중첩 표기로 적힌다.
+    ///   Warning: a <c>TProperty</c> sub-group property. The setter does <c>Assign</c>, so it is written in the
+    ///   form file in nested notation like <c>WeekOptions.FirstDay = dowMonday</c>.
     /// </remarks>
     property WeekOptions: TCalendarWeekOptions read FWeekOptions write SetWeekOptions;
-    /// <summary>달력의 색 — 델파이의 이름이다. <c>clNone</c>(기본)이면 테마 색.</summary>
+    /// <summary>Calendar colors: Delphi's name. With <c>clNone</c> (default), theme colors.</summary>
     property CalColors: TMonthCalColors read FCalColors write SetCalColors;
     property Align;
     property Anchors;
     property Font;
     property TabOrder;
     property TabStop default True;
-    /// <summary>선택 날짜가 변경될 때 발생합니다.</summary>
+    /// <summary>Fires when the selected date changes.</summary>
     property OnDateChange: TNotifyEvent read FOnDateChange write FOnDateChange;
-    /// <summary>사용자가 날짜를 클릭하여 선택할 때 발생합니다.</summary>
+    /// <summary>Fires when the user selects a date by clicking.</summary>
     property OnDateSelect: TNotifyEvent read FOnDateSelect write FOnDateSelect;
   end;
 

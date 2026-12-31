@@ -1,23 +1,22 @@
 ﻿/// <summary>
-///   IDatabaseConnection 구현체 5종(SQLite/MySQL/PostgreSQL/ODBC/Oracle)
-///   공통 베이스.
-///   엔진 prefix(LumiSqlite_/LumiMysql_/LumiPgsql_/...) 와 무관하게 텍스트가 동일했던
-///   자명한 메서드들(GetConnected/Execute/Interrupt/Close/Commit/Rollback/
-///   3개 savepoint/BeginTransaction)을 끌어올린 것.
-///   엔진 차이는 작은 protected 훅으로 흡수한다:
+///   Common base of the 5 IDatabaseConnection implementations (SQLite/MySQL/PostgreSQL/ODBC/Oracle).
+///   It pulls up the trivial methods whose text was identical regardless of the engine prefix
+///   (LumiSqlite_/LumiMysql_/LumiPgsql_/...) (GetConnected/Execute/Interrupt/Close/Commit/Rollback/
+///   the 3 savepoint ones/BeginTransaction).
+///   Engine differences are absorbed by small protected hooks:
 ///   - DoDatabaseConnected / DoDatabaseExecute / DoDatabaseClose /
-///     DoDatabaseInterrupt : 타입이 다른 FDatabase 에 접근하는 얇은 위임.
-///   - CloseCursor : 페이징 커서 finalize — 엔진별 stmt 타입이라 abstract.
-///   - BeginTransactionSQL : BeginTransaction 이 실행할 SQL ('BEGIN' /
+///     DoDatabaseInterrupt : thin delegations accessing FDatabase, whose type differs.
+///   - CloseCursor : finalizes the paging cursor — abstract because the stmt type is per engine.
+///   - BeginTransactionSQL : SQL that BeginTransaction executes ('BEGIN' /
 ///     'START TRANSACTION' / 'BEGIN TRANSACTION' / 'SET TRANSACTION READ WRITE').
-///   주의(엔진 고유 — 베이스로 올리지 않음):
-///   - ODBC 의 Commit/Rollback 은 LumiOdbc_Commit/LumiOdbc_Rollback 직접 호출 +
-///     예외 발생 형태라 Data.Sql.Odbc.Connection 에서 override 한다.
-///   - Oracle 의 ReleaseSavepoint 는 no-op. BeginTransaction/Commit/Rollback 은
-///     native LumiOracle_Begin/Commit/Rollback 직접 호출 형태라 베이스 기본 구현을
-///     쓰지 않고 Data.Sql.Oracle.Connection 에서 전면 override 한다.
-///   - FetchRows/Query/QueryResult/QueryResultPaged/FetchMore 는 hot path 이며
-///     최근 버그 수정이 적용된 코드라 엔진별로 그대로 둔다.
+///   Warning (engine-specific — not pulled up into the base):
+///   - ODBC's Commit/Rollback call LumiOdbc_Commit/LumiOdbc_Rollback directly and raise, so they are
+///     overridden in Data.Sql.Odbc.Connection.
+///   - Oracle's ReleaseSavepoint is a no-op. BeginTransaction/Commit/Rollback call native
+///     LumiOracle_Begin/Commit/Rollback directly, so the base default implementation is not used and they are
+///     fully overridden in Data.Sql.Oracle.Connection.
+///   - FetchRows/Query/QueryResult/QueryResultPaged/FetchMore are hot paths and code with recent bug fixes,
+///     so they are left per engine.
 /// </summary>
 unit Data.Sql.Connection.Base;
 
@@ -41,28 +40,29 @@ resourcestring
   STransactionEndedBefore = '서버에서 트랜잭션이 이미 끝나 이 문장을 실행하지 않았습니다. 앞의 변경이 저장되었는지는 확인할 수 없습니다. Rollback 한 뒤 데이터를 확인하세요. 원인: %s';
 
 type
-  /// <summary>문장이 세션에 남기는 것: 설정·임시 표·잠금 등, 그리고 바뀐 현재 데이터베이스(MySQL 의 USE).</summary>
+  /// <summary>What a statement leaves in the session: settings, temporary tables, locks etc., and a changed current
+/// database (MySQL's USE).</summary>
   TSessionTouch = (stSetting, stDatabase);
   TSessionTouches = set of TSessionTouch;
 
-  { 매개변수를 묶어 실행하는 엔진별 구현 하나 }
+  { one per-engine implementation of execution with bound parameters }
   TBoundRun = function(const ASQL: string; const AParams: TArray<TParamValue>): TQueryResult of object;
 
   /// <summary>
-  ///   IDatabaseConnection 구현체 공통 베이스.
-  ///   IDatabaseConnection 자체는 파생 클래스가 선언한다 — 베이스의 public
-  ///   메서드가 인터페이스 메서드를 그대로 충족하므로 매핑은 문제없다.
-  ///   추가로 IDbPoolable 옵션 인터페이스를 구현(풀 환원 시 자동 호출).
+  ///   Common base of IDatabaseConnection implementations.
+  ///   IDatabaseConnection itself is declared by the derived class — the base's public methods satisfy the
+  ///   interface methods as they are, so there is no mapping problem.
+  ///   It also implements the optional IDbPoolable interface (called automatically on return to the pool).
   /// </summary>
   TBaseConnection = class(TInterfacedObject, IDbPoolable, IDbCommandTimeout, IDbChangeCount, IDbRowlessRun)
   protected
     /// <summary>
-    ///   명령 하나의 답을 기다리는 최대 시간(ms). 0 은 제한 없음.
+    ///   Maximum time to wait for the answer of one command (ms). 0 is no limit.
     /// </summary>
     FCommandTimeoutMs: Integer;
     /// <summary>
-    ///   BeginTransaction 호출 시 +1, Commit/Rollback 시 -1.
-    ///   풀 반납 시 dangling tx 감지(InTransaction)에 사용.
+    ///   +1 on BeginTransaction, -1 on Commit/Rollback.
+    ///   Used to detect a dangling transaction (InTransaction) on return to the pool.
     /// </summary>
     FTxDepth: Integer;
     { What became of the transaction BeginTransaction opened. A server may roll the whole of it back when one statement
@@ -104,187 +104,193 @@ type
     { True: the server has nothing to roll back, and the rollback is done }
     function RollbackIsDone: Boolean; virtual;
     /// <summary>
-    ///   FDatabase 가 nil 이 아니고 연결되어 있으면 True.
-    ///   파생 클래스가 타입이 있는 FDatabase 로 구현.
+    ///   True if FDatabase is not nil and connected.
+    ///   Implemented by derived classes with the typed FDatabase.
     /// </summary>
     function DoDatabaseConnected: Boolean; virtual; abstract;
-    { 문장 실행의 엔진별 구현. 공개 메서드가 이것을 부르며 추적(TSqlTrace)을 맡는다 — 엔진 안에서 서로 부를 때는
-      한 문장이 두 번 남지 않게 Do 쪽을 부른다. }
+    { Per-engine implementation of statement execution. The public methods call this and handle tracing (TSqlTrace) —
+      when calling each other inside an engine, call the Do side so that one statement is not recorded twice. }
     function DoQuery(const ASQL: string): IQueryResult; virtual; abstract;
     function DoQueryInt(const ASQL: string): Int64; virtual; abstract;
     function DoQueryStr(const ASQL: string): string; virtual; abstract;
     function DoQueryResult(const ASQL: string): TQueryResult; overload; virtual; abstract;
     function DoQueryResult(const ASQL: string; const AParams: TArray<TParamValue>): TQueryResult; overload; virtual; abstract;
-    { 바꾼 행 수로 판단할 문장(QueryCounted). 행 수를 늘 알려 주는 엔진은 여느 실행과 같다. }
+    { A statement judged by the number of changed rows (QueryCounted). For an engine that always reports row counts it is the same as an ordinary execution. }
     function DoQueryCounted(const ASQL: string; const AParams: TArray<TParamValue>): TQueryResult; virtual;
-    { 결과 행이 필요 없는 문장(RunRowless). 기본은 여느 실행과 같다. }
+    { A statement that needs no result rows (RunRowless). By default the same as an ordinary execution. }
     function DoRunRowless(const ASQL: string; const AParams: TArray<TParamValue>): TQueryResult; virtual;
-    { 매개변수가 있는 실행의 공통 몸체: 거절·추적·트랜잭션 감시. ARun: 엔진별 구현(Do...) }
+    { Common body of execution with parameters: rejection, tracing, transaction watch. ARun: per-engine implementation (Do...) }
     function RunBound(const ASQL: string; const AParams: TArray<TParamValue>; const ARun: TBoundRun): TQueryResult;
     function DoQueryResultPaged(const ASQL: string; AMaxRows: Integer): TQueryResult; virtual; abstract;
-    { 기본 구현은 OUT 파라미터를 거절하고 DoQueryResult 로 넘긴다. }
+    { The default implementation rejects OUT parameters and passes on to DoQueryResult. }
     function DoExecuteBound(const ASQL: string; var AParams: TArray<TParamValue>): Int64; virtual;
-    { DoDatabaseExecute 에 추적을 더한 것. }
+    { DoDatabaseExecute plus tracing. }
     procedure ExecuteTraced(const ASQL: string);
     /// <summary>
-    ///   FDatabase.Execute(ASQL) 위임. 파생 클래스가 구현.
+    ///   Delegates to FDatabase.Execute(ASQL). Implemented by derived classes.
     /// </summary>
     procedure DoDatabaseExecute(const ASQL: string); virtual; abstract;
     /// <summary>
-    ///   FDatabase 가 nil 이 아니면 FDatabase.Close 위임. 파생 클래스가 구현.
+    ///   Delegates to FDatabase.Close if FDatabase is not nil. Implemented by derived classes.
     /// </summary>
     procedure DoDatabaseClose; virtual; abstract;
     /// <summary>
-    ///   FDatabase 가 연결되어 있으면 FDatabase.Interrupt 위임.
-    ///   파생 클래스가 구현.
+    ///   Delegates to FDatabase.Interrupt if FDatabase is connected.
+    ///   Implemented by derived classes.
     /// </summary>
     procedure DoDatabaseInterrupt; virtual; abstract;
     /// <summary>
-    ///   명령 하나의 답을 기다리는 최대 시간(ms, 0 = 제한 없음)을 드라이버에 건다.
-    ///   기본은 아무것도 하지 않는다(SQLite — 서버가 없다). 걸지 못하면 예외.
+    ///   Applies to the driver the maximum time to wait for the answer of one command (ms, 0 = no limit).
+    ///   By default does nothing (SQLite — there is no server). Raises if it cannot apply it.
     /// </summary>
     procedure DoSetCommandTimeout(ATimeoutMs: Integer); virtual;
     /// <summary>
-    ///   제한 시간을 넘겨 드라이버가 버린 연결이면 True. 기본은 False.
+    ///   True if the driver discarded the connection for exceeding the time limit. Default False.
     /// </summary>
     function DoDatabaseBroken: Boolean; virtual;
     /// <summary>
-    ///   열려 있는 페이징 커서를 finalize 합니다.
-    ///   엔진별 stmt 타입이라 파생 클래스가 구현.
+    ///   Finalizes the open paging cursor.
+    ///   Implemented by derived classes because the stmt type is per engine.
     /// </summary>
     procedure CloseCursor; virtual; abstract;
     /// <summary>
-    ///   BeginTransaction 이 실행할 SQL 문.
-    ///   기본은 표준 SQL 'BEGIN' — 엔진이 다르면 override.
+    ///   SQL statement that BeginTransaction executes.
+    ///   The default is standard SQL 'BEGIN' — override if the engine differs.
     /// </summary>
     function BeginTransactionSQL: string; virtual;
     /// <summary>
-    ///   Ping SQL. 'SELECT 1' — Oracle 은 'SELECT 1 FROM DUAL'.
+    ///   Ping SQL. 'SELECT 1' — Oracle uses 'SELECT 1 FROM DUAL'.
     /// </summary>
     function PingSQL: string; virtual;
     /// <summary>
-    ///   풀에서 in-use 중인지(반납 시 트랜잭션 정리 판단용).
-    ///   베이스는 추적 안 함 — 엔진별 필요 시 override.
+    ///   Whether it is in use in the pool (to decide on transaction cleanup on return).
+    ///   The base does not track it — engines override if needed.
     /// </summary>
     function InTransaction: Boolean; virtual;
   public
     /// <summary>
-    ///   연결 여부.
+    ///   Whether connected.
     /// </summary>
     function GetConnected: Boolean;
 
     /// <summary>
-    ///   SQL 실행 (SELECT 없는 DML/DDL).
+    ///   Executes SQL (DML/DDL without SELECT).
     /// </summary>
     /// <param name="ASQL">
-    ///   SQL 문
+    ///   SQL statement
     /// </param>
     procedure Execute(const ASQL: string);
-    /// <summary>SQL 을 실행하고 행을 하나씩 읽는 결과를 돌려준다.</summary>
+    /// <summary>Executes SQL and returns a result that reads rows one by one.</summary>
     function Query(const ASQL: string): IQueryResult;
-    /// <summary>첫 행의 첫 열을 정수로 돌려준다. 행이 없거나 NULL 이면 0, 문장이 실패하면 예외다.</summary>
+    /// <summary>Returns the first column of the first row as an integer. 0 if there are no rows or it is NULL; raises
+/// if the statement fails.</summary>
     function QueryInt(const ASQL: string): Int64;
-    /// <summary>첫 행의 첫 열을 글로 돌려준다. 행이 없거나 NULL 이면 빈 문자열, 문장이 실패하면 예외다.</summary>
+    /// <summary>Returns the first column of the first row as text. An empty string if there are no rows or it is NULL;
+/// raises if the statement fails.</summary>
     function QueryStr(const ASQL: string): string;
-    /// <summary>SQL 을 실행하고 모든 행을 담아 돌려준다. 호출자가 Free.</summary>
+    /// <summary>Executes SQL and returns all rows. The caller frees.</summary>
     function QueryResult(const ASQL: string): TQueryResult; overload;
-    /// <summary>파라미터를 바인딩해 실행한다. 호출자가 Free.</summary>
+    /// <summary>Binds parameters and executes. The caller frees.</summary>
     function QueryResult(const ASQL: string; const AParams: TArray<TParamValue>): TQueryResult; overload;
     { IDbChangeCount }
-    /// <summary>바꾼 행 수로 판단할 문장을 실행한다. 호출자가 Free.</summary>
+    /// <summary>Executes a statement to be judged by the number of changed rows. The caller frees.</summary>
     function QueryCounted(const ASQL: string; const AParams: TArray<TParamValue>): TQueryResult;
     { IDbRowlessRun }
-    /// <summary>결과 행이 필요 없는 문장을 끝까지 실행한다. 호출자가 Free.</summary>
+    /// <summary>Runs a statement that needs no result rows to completion. The caller frees.</summary>
     function RunRowless(const ASQL: string; const AParams: TArray<TParamValue>): TQueryResult;
-    /// <summary>첫 페이지를 읽고 다음 페이지를 위해 커서를 열어 둔다. 호출자가 Free.</summary>
+    /// <summary>Reads the first page and keeps the cursor open for the next page. The caller frees.</summary>
     function QueryResultPaged(const ASQL: string; AMaxRows: Integer): TQueryResult;
     /// <summary>
-    ///   SQL 을 파라미터와 함께 실행하고, Direction=pdOut/pdInOut 파라미터를 실행 후
-    ///   값으로 채워 반환한다. 기본 구현은 OUT 파라미터를 지원하지 않는 방언용 —
-    ///   pdOut/pdInOut 원소가 있으면 ENotSupported 를 던지고, 없으면 QueryResult 로
-    ///   위임한다(IN 전용 실행과 동일). OUT 파라미터를 지원하는 방언(Oracle)은 override.
+    ///   Executes SQL with parameters, filling Direction=pdOut/pdInOut parameters with their values after
+    ///   execution, and returns. The default implementation is for dialects that do not support OUT parameters —
+    ///   it raises ENotSupported if there are pdOut/pdInOut elements, otherwise delegates to QueryResult (same as
+    ///   IN-only execution). A dialect that supports OUT parameters (Oracle) overrides it.
     /// </summary>
-    /// <param name="ASQL">실행할 SQL(RETURNING 절 포함 가능)</param>
-    /// <param name="AParams">IN/OUT 파라미터. pdOut/pdInOut 원소는 실행 후 값으로 갱신된다.</param>
-    /// <returns>영향받은 행 수</returns>
-    /// <exception cref="ENotSupported">이 방언이 OUT 파라미터를 지원하지 않는 경우 발생</exception>
+    /// <param name="ASQL">SQL to execute (may include a RETURNING clause)</param>
+    /// <param name="AParams">IN/OUT parameters. pdOut/pdInOut elements are updated with values after
+    /// execution.</param>
+    /// <returns>Number of affected rows</returns>
+    /// <exception cref="ENotSupported">Raised when this dialect does not support OUT parameters</exception>
     function ExecuteBound(const ASQL: string; var AParams: TArray<TParamValue>): Int64;
     /// <summary>
-    ///   실행 중인 쿼리를 중단합니다 (thread-safe).
+    ///   Interrupts the running query (thread-safe).
     /// </summary>
     procedure Interrupt;
     /// <summary>
-    ///   연결을 닫습니다.
+    ///   Closes the connection.
     /// </summary>
     procedure Close;
 
     /// <summary>
-    ///   트랜잭션을 시작합니다.
+    ///   Starts a transaction.
     /// </summary>
     procedure BeginTransaction; virtual;
     /// <summary>
-    ///   트랜잭션을 커밋합니다.
+    ///   Commits the transaction.
     /// </summary>
     procedure Commit; virtual;
     /// <summary>
-    ///   트랜잭션을 롤백합니다.
+    ///   Rolls back the transaction.
     /// </summary>
     procedure Rollback; virtual;
 
     /// <summary>
-    ///   SAVEPOINT 를 생성합니다.
+    ///   Creates a SAVEPOINT.
     /// </summary>
     /// <param name="AName">
-    ///   savepoint 이름
+    ///   savepoint name
     /// </param>
     procedure BeginSavepoint(const AName: string); virtual;
     /// <summary>
-    ///   SAVEPOINT 를 해제합니다.
+    ///   Releases a SAVEPOINT.
     /// </summary>
     /// <param name="AName">
-    ///   savepoint 이름
+    ///   savepoint name
     /// </param>
     procedure ReleaseSavepoint(const AName: string); virtual;
     /// <summary>
-    ///   SAVEPOINT 로 롤백합니다.
+    ///   Rolls back to a SAVEPOINT.
     /// </summary>
     /// <param name="AName">
-    ///   savepoint 이름
+    ///   savepoint name
     /// </param>
     procedure RollbackToSavepoint(const AName: string); virtual;
 
-    { IDbPoolable — 풀 환원 hook }
+    { IDbPoolable — pool return hook }
     /// <summary>
-    ///   풀에 환원 직전 호출. 임시 상태 정리(open cursor, 미커밋 tx).
-    ///   베이스: CloseCursor + (InTransaction 이면 Rollback). 엔진별 보강 가능.
+    ///   Called right before return to the pool. Cleans up temporary state (open cursor, uncommitted transaction).
+    ///   Base: CloseCursor + (Rollback if InTransaction). Engines may add to it.
     /// </summary>
     procedure ResetForReuse; virtual;
-    /// <summary>풀이 연결을 내줄 준비를 마쳤다(InitSQL 까지). 여기까지 실행한 문장은 앞사람의 흔적으로 치지 않는다.</summary>
+    /// <summary>The pool has finished preparing to hand out the connection (through InitSQL). Statements executed up
+/// to here are not counted as traces of the previous user.</summary>
     procedure SessionReady;
     /// <summary>
-    ///   가벼운 헬스체크. 기본은 DoDatabaseExecute(PingSQL) — 실패 시 False.
-    ///   SELECT 문 실행이 거부되는 엔진은 override.
+    ///   Light health check. By default DoDatabaseExecute(PingSQL) — False on failure.
+    ///   An engine that refuses to execute SELECT statements overrides it.
     /// </summary>
     function Ping: Boolean; virtual;
 
     { IDbCommandTimeout }
     /// <summary>
-    ///   명령 하나의 답을 기다리는 최대 시간(ms). 0 은 제한 없음(기본).
+    ///   Maximum time to wait for the answer of one command (ms). 0 is no limit (default).
     /// </summary>
     function GetCommandTimeoutMs: Integer;
     /// <summary>
-    ///   명령 하나의 답을 기다리는 최대 시간(ms)을 정한다. 0 은 제한 없음.
-    ///   그 시간 동안 서버가 답하지 않으면 그 명령은 예외로 끝나고 연결은 망가진 것으로 표시된다.
-    ///   행을 읽는 QueryResult 는 행마다 다시 센다 — 전체 시간의 제한이 아니다.
+    ///   Sets the maximum time to wait for the answer of one command (ms). 0 is no limit.
+    ///   If the server does not answer for that time, the command ends with an exception and the connection is
+    ///   marked broken.
+    ///   For a QueryResult that reads rows it is counted anew for each row — it is not a limit on the total time.
     /// </summary>
     procedure SetCommandTimeoutMs(AValue: Integer);
     /// <summary>
-    ///   제한 시간을 넘겨 버린 연결인지. True 면 닫는 것 말고는 쓸 수 없다.
+    ///   Whether the connection was discarded for exceeding the time limit. If True, it cannot be used except to
+    ///   close it.
     /// </summary>
     function IsBroken: Boolean;
 
     /// <summary>
-    ///   명령 하나의 답을 기다리는 최대 시간(ms). 0 은 제한 없음(기본).
+    ///   Maximum time to wait for the answer of one command (ms). 0 is no limit (default).
     /// </summary>
     property CommandTimeoutMs: Integer read GetCommandTimeoutMs write SetCommandTimeoutMs;
   end;

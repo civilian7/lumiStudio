@@ -1,11 +1,11 @@
 ﻿/// <summary>
-///   그룹 제목(캡션) 표시의 <b>단일 출처</b>. 그룹 상자 계열(<c>TGroupBox</c>·
-///   <c>TRadioGroup</c> 등)이 제목 띠를 같은 규칙으로 그리도록 렌더 로직을 모은다 —
-///   테두리/카드형 헤더, 캡션 사용 여부, 캡션의 위치(왼쪽·가운데·오른쪽).
+///   Single source for showing group titles (captions). Gathers the render logic so that the group box family
+///   (<c>TGroupBox</c>, <c>TRadioGroup</c> etc.) draws the title band by the same rules: border/card header, whether
+///   a caption is used, and caption position (left, center, right).
 ///
-///   주의: 스크롤바(<c>Vcl.ScrollBarRenderer</c>)·체크 글리프(<c>Vcl.Glyphs</c>)·탭 스타일
-///   (<c>Vcl.TabStyleRenderer</c>)과 같은 패턴이다 — 렌더는 여기 한 곳에만 두고 컨트롤은
-///   파라미터만 넘긴다. 한 곳을 고치면 소비 컨트롤 전체가 함께 바뀐다.
+///   Warning: it is the same pattern as scroll bars (<c>Vcl.ScrollBarRenderer</c>), check glyphs (<c>Vcl.Glyphs</c>)
+///   and tab styles (<c>Vcl.TabStyleRenderer</c>): rendering lives in this one place only and controls just pass
+///   parameters. Fixing one place changes all consuming controls together.
 /// </summary>
 unit Vcl.GroupTitleRenderer;
 
@@ -22,115 +22,115 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>그룹 제목 표시 방식.</summary>
+  /// <summary>Group title display style.</summary>
   TGroupTitleStyle = (
-    /// <summary>전통적 그룹 상자 — 캡션이 상단 테두리 위에 얹혀 선을 끊는다(기존 동작).</summary>
+    /// <summary>Traditional group box: the caption sits on the top border and breaks the line (existing behavior).</summary>
     gtsEmbedded,
-    /// <summary>카드형 — 상단에 배경 띠를 깔고 그 위에 캡션을 얹는다. 테두리는 띠 아래 구분선.</summary>
+    /// <summary>Card style: a background band at the top with the caption on it. The border is a divider below the band.</summary>
     gtsHeaderBar,
-    /// <summary>배경·선 없이 캡션 텍스트만. 테두리는 컨트롤 전체를 감싼다.</summary>
+    /// <summary>Caption text only, without background or line. The border surrounds the whole control.</summary>
     gtsPlain,
-    /// <summary>캡션을 표시하지 않는다. 테두리만 컨트롤 전체를 감싼다.</summary>
+    /// <summary>No caption shown. Only the border surrounds the whole control.</summary>
     gtsNone,
-    /// <summary>구분선형 — 캡션 옆으로 가는 선 하나(<c>TDivider</c> 와 같은 모양). <b>사각 테두리는 그리지 않는다.</b>
-    ///   입력칸처럼 제 테두리를 가진 자식을 묶을 때 선이 두 겹으로 보이지 않고, 여러 그룹을 세로로 쌓아도
-    ///   자식의 열이 그룹을 가로질러 맞는다(그룹박스는 컨테이너 구실만 한다).</summary>
+    /// <summary>Divider style: a single thin line beside the caption (same look as <c>TDivider</c>). No rectangular border is drawn.
+    ///   When grouping children that have their own borders, such as input boxes, lines do not look double, and even with
+    ///   several groups stacked vertically the children's columns line up across groups (the group box only acts as a container).</summary>
     gtsDivider
   );
 
-  /// <summary><see cref="TGroupTitleStyle"/> ↔ 문자열 변환 헬퍼.</summary>
+  /// <summary><see cref="TGroupTitleStyle"/> ↔ string conversion helper.</summary>
   TGroupTitleStyleHelper = record helper for TGroupTitleStyle
-    /// <summary>enum 을 소문자 식별자로 변환한다(예: gtsHeaderBar → 'headerbar').</summary>
+    /// <summary>Converts an enum to a lowercase identifier (e.g. gtsHeaderBar → 'headerbar').</summary>
     function ToString: string;
   end;
 
   /// <summary>
-  ///   제목 띠 한 번을 그리는 데 필요한 값 묶음. 색은 <b>이미 해석된</b> 값을 받는다
-  ///   (테마·스타일시트 캐스케이드는 소비 컨트롤의 책임).
+  ///   Bundle of values needed to draw one title band. Colors are received already resolved
+  ///   (the theme and stylesheet cascade is the consuming control's job).
   /// </summary>
   TGroupTitleParams = record
-    /// <summary>표시할 캡션. 빈 문자열이면 아무 것도 그리지 않는다.</summary>
+    /// <summary>Caption to show. Nothing is drawn if it is an empty string.</summary>
     Text: string;
-    /// <summary>표시 방식.</summary>
+    /// <summary>Display style.</summary>
     Style: TGroupTitleStyle;
-    /// <summary>캡션 가로 정렬(왼쪽/가운데/오른쪽).</summary>
+    /// <summary>Horizontal caption alignment (left/center/right).</summary>
     Alignment: TAlignment;
-    /// <summary>캡션 글자색.</summary>
+    /// <summary>Caption text color.</summary>
     TextColor: TColor;
     /// <summary>
-    ///   <c>gtsEmbedded</c> 에서 테두리 선을 끊을 때 칠할 색(= 컨트롤 배경색),
-    ///   <c>gtsHeaderBar</c> 에서는 띠 배경색.
+    ///   For <c>gtsEmbedded</c>, the color to paint when breaking the border line (= the control background color);
+    ///   for <c>gtsHeaderBar</c>, the band background color.
     /// </summary>
     BgColor: TColor;
-    /// <summary>테두리·구분선 색.</summary>
+    /// <summary>Border and divider color.</summary>
     BorderColor: TColor;
-    /// <summary>캡션 글꼴 이름.</summary>
+    /// <summary>Caption font name.</summary>
     FontName: string;
-    /// <summary>캡션 글꼴 크기(pt).</summary>
+    /// <summary>Caption font size (pt).</summary>
     FontSize: Integer;
-    /// <summary>캡션을 굵게 그릴지 여부.</summary>
+    /// <summary>Whether to draw the caption in bold.</summary>
     Bold: Boolean;
-    /// <summary>현재 DPI(96=100%). 내부 논리 상수 스케일에 쓴다.</summary>
+    /// <summary>Current DPI (96=100%). Used to scale internal logical constants.</summary>
     PPI: Integer;
     /// <summary>
-    ///   제목 띠 높이(device px). <b>0 이면 글꼴에서 자동 계산</b>(기존 동작).
-    ///   <c>gtsHeaderBar</c> 처럼 띠 높이를 직접 정하고 싶을 때만 채운다.
+    ///   Title band height (device px). 0 computes it from the font (existing behavior).
+    ///   Fill it only when you want to set the band height yourself, as with <c>gtsHeaderBar</c>.
     /// </summary>
     BandHeightPx: Integer;
   end;
 
-  /// <summary>그룹 제목 띠 렌더러(무상태 — 클래스 메서드만).</summary>
+  /// <summary>Group title band renderer (stateless: class methods only).</summary>
   TGroupTitleRenderer = record
   public
     /// <summary>
-    ///   제목 띠가 차지하는 높이(px). <c>gtsNone</c> 이거나 캡션이 비었으면 0.
+    ///   Height (px) the title band takes. 0 if <c>gtsNone</c> or the caption is empty.
     /// </summary>
-    /// <param name="AD2D">글꼴 메트릭 조회용 캔버스. nil 이면 논리 기본값으로 추정한다.</param>
-    /// <param name="AParams">제목 파라미터.</param>
-    /// <returns>띠 높이(px, 현재 DPI 기준).</returns>
+    /// <param name="AD2D">Canvas for querying font metrics. If nil, estimated from logical defaults.</param>
+    /// <param name="AParams">Title parameters.</param>
+    /// <returns>Band height (px, at the current DPI).</returns>
     class function BandHeight(AD2D: TD2DCanvas; const AParams: TGroupTitleParams): Integer; static;
 
     /// <summary>
-    ///   사각 테두리가 놓일 자리. <c>gtsEmbedded</c> 는 띠 중앙부터, 나머지는 0 부터 시작한다.
-    ///   <c>gtsDivider</c> 는 테두리가 없으므로 <b>빈 사각</b>을 돌려준다.
+    ///   Where the rectangular border goes. <c>gtsEmbedded</c> starts at the middle of the band, the others at 0.
+    ///   <c>gtsDivider</c> has no border, so it returns an empty rectangle.
     /// </summary>
-    /// <remarks>테두리를 <b>서술자(<c>TBorder</c>)대로</b> 그리는 컨트롤(<c>TGroupBox</c>)은
-    ///   이 자리만 받아 <c>StyleDrawBorder</c> 로 그린다 — 파선·둥근 모서리가 다른 컨트롤과 같은 규칙이 된다.
-    ///   <see cref="PaintFrame"/> 은 이 자리에 1px 실선을 긋는 기본 판이다.</remarks>
+    /// <remarks>A control that draws the border as the descriptor (<c>TBorder</c>) says (<c>TGroupBox</c>)
+    ///   takes only this place and draws with <c>StyleDrawBorder</c> — dashed lines and rounded corners then follow
+    ///   the same rules as other controls. <see cref="PaintFrame"/> is the basic version that draws a 1px solid line here.</remarks>
     class function FrameRect(AD2D: TD2DCanvas; const ABounds: TRect; const AParams: TGroupTitleParams): TRect; static;
 
     /// <summary>
-    ///   컨트롤 전체 테두리를 그린다. 방식에 따라 시작 y 가 달라진다 —
-    ///   <c>gtsEmbedded</c> 는 띠 중앙에서, 나머지는 0 에서 시작한다. <c>gtsDivider</c> 는 그리지 않는다.
+    ///   Draws the border of the whole control. The start y differs by style —
+    ///   <c>gtsEmbedded</c> starts at the middle of the band, the others at 0. <c>gtsDivider</c> draws none.
     /// </summary>
-    /// <param name="AD2D">렌더 캔버스.</param>
-    /// <param name="ABounds">컨트롤 클라이언트 사각.</param>
-    /// <param name="AParams">제목 파라미터.</param>
-    /// <param name="ABorderWidth">테두리 두께(px, DPI 스케일 완료).</param>
+    /// <param name="AD2D">Render canvas.</param>
+    /// <param name="ABounds">Control client rectangle.</param>
+    /// <param name="AParams">Title parameters.</param>
+    /// <param name="ABorderWidth">Border thickness (px, already DPI scaled).</param>
     class procedure PaintFrame(AD2D: TD2DCanvas; const ABounds: TRect;
       const AParams: TGroupTitleParams; ABorderWidth: Single); static;
 
     /// <summary>
-    ///   제목 띠(배경 + 캡션)를 그린다. <see cref="PaintFrame"/> 뒤에 호출해야
-    ///   <c>gtsEmbedded</c> 의 "선 끊기"가 테두리 위에 얹힌다.
+    ///   Draws the title band (background + caption). Must be called after <see cref="PaintFrame"/> so that the
+    ///   "line break" of <c>gtsEmbedded</c> sits on top of the border.
     /// </summary>
-    /// <param name="AD2D">렌더 캔버스.</param>
-    /// <param name="ABounds">컨트롤 클라이언트 사각.</param>
-    /// <param name="AParams">제목 파라미터.</param>
+    /// <param name="AD2D">Render canvas.</param>
+    /// <param name="ABounds">Control client rectangle.</param>
+    /// <param name="AParams">Title parameters.</param>
     class procedure PaintTitle(AD2D: TD2DCanvas; const ABounds: TRect;
       const AParams: TGroupTitleParams); static;
   end;
 
 const
-  /// <summary>캡션 좌우 안쪽 여백(96DPI 논리 px) — 정렬이 왼쪽/오른쪽일 때 가장자리와의 간격.</summary>
+  /// <summary>Inner left and right margin of the caption (96 DPI logical px): the gap to the edge when aligned left or right.</summary>
   GROUP_TITLE_PAD = 10;
-  /// <summary>캡션 배경이 테두리 선을 끊을 때 텍스트 좌우로 더 칠하는 여유(96DPI 논리 px).</summary>
+  /// <summary>Extra painted left and right of the text when the caption background breaks the border line (96 DPI logical px).</summary>
   GROUP_TITLE_GAP = 4;
-  /// <summary>글꼴 메트릭을 못 구할 때 쓰는 띠 높이 기본값(96DPI 논리 px).</summary>
+  /// <summary>Default band height used when font metrics cannot be obtained (96 DPI logical px).</summary>
   GROUP_TITLE_H = 18;
-  /// <summary><c>gtsDivider</c> 의 선 굵기(96DPI 논리 px). 점선이라 1px 은 안 보이고 3px 은 무겁다.</summary>
+  /// <summary>Line thickness of <c>gtsDivider</c> (96 DPI logical px). It is dotted, so 1px is invisible and 3px is heavy.</summary>
   GROUP_DIVIDER_WIDTH = 2;
-  /// <summary><c>gtsDivider</c> 의 선 불투명도 — 입력칸 테두리보다 흐리게.</summary>
+  /// <summary>Line opacity of <c>gtsDivider</c>: fainter than an input box border.</summary>
   GROUP_DIVIDER_ALPHA = 0.35;
 
 implementation

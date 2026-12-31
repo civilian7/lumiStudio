@@ -28,6 +28,7 @@ uses
 {$ENDREGION}
 
 type
+  /// <summary>Shows the address of a <c>TPhoneLink</c> as a QR code, and tells of the connection and of what arrived.</summary>
   [ComponentPlatforms(pfidWindows)]
   TPhoneLinkView = class(TCustomControl, IAccessibleControl)
   private

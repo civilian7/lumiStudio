@@ -1,8 +1,9 @@
 ﻿/// <summary>
-///   디렉토리·데이터베이스 등에서 이미지를 가져와 크기 지정 가능한 <b>썸네일 그리드</b>로
-///   보여주는 D2D 커스텀 컨트롤. 균일 셀 가상화로 대량 항목을 빠르게 렌더하고, WIC(Vcl.Image)로
-///   비동기 디코딩한 뒤 2단계 캐시(장치 독립 BGRA 버퍼 + 지연 생성 ID2D1Bitmap)에 담습니다.
-///   스크롤/스크롤바/키보드/DPI/UIA/테마 인프라는 <c>TScrollControl</c> 베이스가 제공합니다.
+///   D2D custom control that takes images from a directory, database and so on and shows them as a resizable
+///   thumbnail grid. Uniform cell virtualization renders large numbers of items quickly; images are decoded
+///   asynchronously with WIC (Vcl.Image) and kept in a two-level cache (device independent BGRA buffer + lazily
+///   created ID2D1Bitmap).
+///   The <c>TScrollControl</c> base provides the scrolling/scroll bar/keyboard/DPI/UIA/theme infrastructure.
 /// </summary>
 unit Vcl.ThumbView;
 
@@ -18,7 +19,7 @@ uses
   Winapi.Messages,
   Winapi.D2D1,
   Vcl.WinControls,
-  System.Async,          { IAliveToken — 워커 콜백의 UAF 가드(공용) }
+  System.Async,          { IAliveToken — UAF guard of worker callbacks (shared) }
   Vcl.Controls,
   Vcl.Direct2D,
   Vcl.ScrollControl,
@@ -27,53 +28,54 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>썸네일 항목의 데이터 소스 종류.</summary>
+  /// <summary>Data source kind of a thumbnail item.</summary>
   TThumbSource = (
-    tsFile,     // Key = 파일 경로
-    tsUrl,      // Key = URL (Phase 2 — 현재 미처리)
-    tsData,     // OnGetThumbnailData 로 바이트 공급(DB blob 등)
-    tsCustom    // 호스트 선렌더 비트맵 (Phase 2/3 — 현재 미처리)
+    tsFile,     // Key = file path
+    tsUrl,      // Key = URL (Phase 2 — not handled yet)
+    tsData,     // Bytes supplied by OnGetThumbnailData (DB blob and so on)
+    tsCustom    // Bitmap rendered in advance by the host (Phase 2/3 — not handled yet)
   );
 
   /// <summary>
-  ///   원본에서 썸네일을 얻는 방법.
+  ///   How to get a thumbnail from the original.
   /// </summary>
   /// <remarks>
-  ///   주의: JPEG(및 대부분의 카메라 원본)은 EXIF 안에 <b>이미 만들어진 작은 썸네일</b>을 품고 있다.
-  ///   그것을 쓰면 24MP 원본을 통째로 디코드하지 않아도 되므로 폴더 열기가 몇 배 빨라진다.
-  ///   대신 크기가 대개 160x120 이라 셀이 크면 흐릿하다 — 그래서 선택지로 둔다.
+  ///   Warning: JPEG (and most camera originals) carry a small thumbnail already made inside EXIF.
+  ///   Using it avoids decoding the whole 24MP original, so opening a folder is several times faster.
+  ///   In exchange the size is usually 160x120, so it is blurry in large cells — hence it is offered as a choice.
   /// </remarks>
   TThumbnailMode = (
-    tnmResize,          /// 항상 원본을 디코드해 축소(기본 — 화질 우선)
-    tnmEmbeddedFirst,   /// 내장 썸네일이 있으면 쓰고, 없으면 원본 축소(속도 우선)
-    tnmEmbeddedOnly     /// 내장 썸네일만 사용(없으면 빈 셀 — 대량 폴더 훑기용)
+    tnmResize,          /// Always decode the original and scale down (default — quality first)
+    tnmEmbeddedFirst,   /// Use the embedded thumbnail if there is one, otherwise scale down the original (speed first)
+    tnmEmbeddedOnly     /// Use only the embedded thumbnail (empty cell if none — for skimming large folders)
   );
 
-  /// <summary>이미지를 셀에 앉히는 방식.</summary>
+  /// <summary>How an image is seated in a cell.</summary>
   TThumbFitMode = (
-    tfmFit,    /// 셀 안에 다 들어가게(기본). 가로/세로가 섞이면 여백이 생긴다
-    tfmFill    /// 셀을 가득 채우고 넘치는 쪽을 가운데 기준으로 잘라낸다
+    tfmFit,    /// Fits entirely inside the cell (default). Mixed landscape/portrait leaves margins
+    tfmFill    /// Fills the cell and crops the overflowing side around the center
   );
 
-  /// <summary>썸네일 그리드의 한 항목.</summary>
+  /// <summary>One item of the thumbnail grid.</summary>
   TThumbItem = record
-    /// <summary>항목 식별 키. tsFile 이면 파일 경로, tsData 면 OnGetThumbnailData 조회 키.</summary>
+    /// <summary>Item identifying key. The file path for tsFile, the OnGetThumbnailData lookup key for tsData.</summary>
     Key: string;
-    /// <summary>셀 하단에 표시할 캡션(ShowCaptions=True 일 때).</summary>
+    /// <summary>Caption shown at the bottom of the cell (when ShowCaptions=True).</summary>
     Caption: string;
     /// <summary>
-    ///   캡션 아래 한 줄 더 표시할 <b>부제목</b>(크기·날짜 등). 비우면 줄이 나오지 않습니다.
+    ///   Subtitle shown on one more line below the caption (size, date and so on). If empty, the line does not
+    ///   appear.
     /// </summary>
     SubCaption: string;
-    /// <summary>데이터 소스 종류.</summary>
+    /// <summary>Data source kind.</summary>
     Source: TThumbSource;
-    /// <summary>호스트가 임의로 쓰는 태그 값.</summary>
+    /// <summary>Tag value the host uses freely.</summary>
     Tag: Integer;
   end;
 
   /// <summary>
-  ///   워커가 채우는 장치 독립 썸네일 버퍼. BGRA8 premultiplied 픽셀과 크기를 담으며,
-  ///   디코드 실패 시 <c>Failed=True</c> 로 표시해 재요청을 차단합니다.
+  ///   Device independent thumbnail buffer filled by a worker. Holds BGRA8 premultiplied pixels and the size; on a
+  ///   decode failure it is marked <c>Failed=True</c> to block requesting again.
   /// </summary>
   TThumbBuffer = record
     Bgra: TBytes;
@@ -82,47 +84,48 @@ type
     Failed: Boolean;
   end;
 
-  /// <summary>워커 디코드 결과(키·세대·버퍼). 메인 스레드로 전달됩니다.</summary>
+  /// <summary>Worker decode result (key, generation, buffer). Passed to the main thread.</summary>
   TThumbResult = record
     Key: string;
     Gen: Integer;
     Buffer: TThumbBuffer;
   end;
 
-  /// <summary>가상 모드에서 인덱스별 항목을 공급하는 콜백(대량 DB 등).</summary>
+  /// <summary>Callback that supplies an item per index in virtual mode (large DB and so on).</summary>
   TThumbGetItemEvent = procedure(ASender: TObject; AIndex: Integer; var AItem: TThumbItem) of object;
 
-  /// <summary>tsData 항목의 썸네일 바이트(원본 또는 사전 생성 썸네일)를 공급하는 콜백.</summary>
+  /// <summary>Callback that supplies the thumbnail bytes (original or pre-made thumbnail) of a tsData item.</summary>
   TThumbDataEvent = procedure(ASender: TObject; const AKey: string; var AData: TBytes) of object;
 
-  /// <summary>항목 클릭/더블클릭 이벤트.</summary>
+  /// <summary>Item click/double click event.</summary>
   TThumbItemEvent = procedure(ASender: TObject; AIndex: Integer) of object;
 
-  /// <summary>셀 위에 <b>겹쳐 그릴</b> 기회를 호스트에 주는 이벤트.</summary>
-  /// <param name="ASender">그리드.</param>
-  /// <param name="AIndex">그리는 셀의 인덱스.</param>
-  /// <param name="AD2D">지금 그리고 있는 캔버스. <b>이 안에서만</b> 유효하다.</param>
-  /// <param name="AImageRect">그림이 놓인 사각(테두리 안쪽). 뱃지는 이 모서리에 붙인다.</param>
+  /// <summary>Event that gives the host a chance to draw over a cell.</summary>
+  /// <param name="ASender">The grid.</param>
+  /// <param name="AIndex">Index of the cell being drawn.</param>
+  /// <param name="AD2D">Canvas being drawn now. Valid only inside this call.</param>
+  /// <param name="AImageRect">Rectangle where the picture is (inside the border). Attach badges at its
+  ///   corners.</param>
   /// <remarks>
-  ///   주의: <b>썸네일에 뱃지·표식을 얹는 유일한 길이다.</b> 그것을 그림 안에 미리 구워 넣으면
-  ///   <c>FitMode</c> 에 따라 함께 축소·잘려 모서리에 붙지 않고, 그림을 다시 굽지 않으면
-  ///   표식만 바꿀 수도 없다.
-  ///   주의: <b>그림과 테두리를 그린 <u>뒤</u>에 불린다</b> — 얹는 것이 가려지지 않는다.
-  ///   주의: 캡션 영역은 포함하지 않는다(<c>AImageRect</c> 는 그림 칸이다) — 캡션 위에 겹쳐
-  ///   그릴 이유가 없고, 그러면 글자를 가린다.
+  ///   Warning: this is the only way to put badges and marks on a thumbnail. Baking them into the picture in
+  ///   advance makes them scale and crop along with it according to <c>FitMode</c>, so they do not stick to the
+  ///   corners, and you cannot change just the mark without baking the picture again.
+  ///   Warning: it is called after the picture and border are drawn — what you put on top is not hidden.
+  ///   Warning: the caption area is not included (<c>AImageRect</c> is the picture box) — there is no reason to
+  ///   draw over the caption, and it would cover the text.
   /// </remarks>
   TThumbOverlayEvent = procedure(ASender: TObject; AIndex: Integer;
     AD2D: TD2DCanvas; const AImageRect: TRect) of object;
 
   /// <summary>
-  ///   크기 지정 가능한 썸네일 그리드 컨트롤. 디렉토리·컬렉션·가상·DB 소스에서 이미지를
-  ///   받아 균일 셀 가상화로 렌더합니다. 단일/다중 선택·호버·키보드 탐색을 지원합니다.
+  ///   Resizable thumbnail grid control. Takes images from directory, collection, virtual or DB sources and renders
+  ///   them with uniform cell virtualization. Supports single/multiple selection, hover and keyboard navigation.
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
   TThumbView = class(TScrollControl, IAccessibleControl, IAccessibleMultiSelect,
     IAccessibleSelectionState)
   private type
-    /// <summary>LRU 사슬의 마디 — 캐시 키 하나. 앞(<c>Prev</c>)이 더 오래 쓰지 않은 쪽이다.</summary>
+    /// <summary>Node of the LRU chain — one cache key. The front (<c>Prev</c>) is the one unused longer.</summary>
     TLruNode = class
     public
       Key: string;
@@ -131,8 +134,9 @@ type
     end;
 
     /// <summary>
-    ///   넣은 순서를 지키면서 소속 판정은 해시로 하는 정수 집합(선택·체크 인덱스용).
-    ///   그리기가 셀마다 소속을 묻는데, 목록 선형 검색이면 (보이는 셀 × 선택 수) 가 된다.
+    ///   Integer set that keeps insertion order and tests membership by hash (for selected and checked indexes).
+    ///   Drawing asks for membership on every cell, and a linear list search would cost (visible cells × number
+    ///   selected).
     /// </summary>
     TIndexSet = class
     private
@@ -141,17 +145,17 @@ type
     public
       constructor Create;
       destructor Destroy; override;
-      /// <summary>넣는다. 이미 있으면 아무것도 하지 않는다.</summary>
+      /// <summary>Adds. Does nothing if already present.</summary>
       procedure Add(AIndex: Integer);
-      /// <summary>모두 뺀다.</summary>
+      /// <summary>Removes all.</summary>
       procedure Clear;
-      /// <summary>들어 있는가 — 해시로 판정해 개수와 무관하게 빠르다.</summary>
+      /// <summary>Whether it is in the set — decided by hash, fast regardless of the count.</summary>
       function  Contains(AIndex: Integer): Boolean;
-      /// <summary>들어 있는 인덱스 수.</summary>
+      /// <summary>Number of indexes held.</summary>
       function  Count: Integer;
-      /// <summary>뺀다. 남은 것의 순서는 그대로다. 없었으면 False.</summary>
+      /// <summary>Removes. The order of the rest stays. False if it was not there.</summary>
       function  Remove(AIndex: Integer): Boolean;
-      /// <summary>넣은 순서대로의 배열.</summary>
+      /// <summary>Array in insertion order.</summary>
       function  ToArray: TArray<Integer>;
     end;
   private
@@ -258,7 +262,8 @@ type
     procedure SetHighlightColor(AValue: TColor);
     procedure SetHighlightText(const AValue: string);
 
-    /// <summary>강조 글자·바탕에 실제로 쓸 색 — <c>clDefault</c> 를 테마로 푼다.</summary>
+    /// <summary>Color actually used for the highlight text and background — resolves <c>clDefault</c> to the
+/// theme.</summary>
     function  HighlightFg: TColor;
     function  HighlightBg: TColor;
     procedure SetShowCaptions(AValue: Boolean);
@@ -282,7 +287,7 @@ type
     procedure CMMouseLeave(var AMsg: TMessage); message CM_MOUSELEAVE;
     procedure WMGetDlgCode(var AMsg: TWMGetDlgCode); message WM_GETDLGCODE;
   protected
-    // IAccessibleControl — UIA 리스트(Selection 컨테이너 + 가시 항목 프래그먼트) 노출.
+    // IAccessibleControl — exposes a UIA list (Selection container + fragments of the visible items).
     function  UIARole: TUIARole;
     function  UIAName: string;
     function  UIAValue: string;
@@ -294,7 +299,7 @@ type
     function  UIAReadOnly: Boolean;
     procedure UIASetValue(const AValue: string);
     function  UIAElements: TUIAElements;
-    { IAccessibleSelectionState — 선택 항목은 스크롤 밖이어도 보고한다. }
+    { IAccessibleSelectionState: selected items are reported even when scrolled out. }
     function  UIASelectedElements: TUIAElements;
     procedure UIAElementInvoke(const AId: Integer);
     procedure UIAElementSelect(const AId: Integer);
@@ -307,239 +312,246 @@ type
     function  UIAExpanded: Boolean;
     procedure UIAExpandSelf(const AExpand: Boolean);
 
-    // IAccessibleMultiSelect — SelectionPattern.CanSelectMultiple 실값 반영.
+    // IAccessibleMultiSelect — reflects the real value of SelectionPattern.CanSelectMultiple.
     function  UIACanSelectMultiple: Boolean;
 
     procedure ChangeScale(M, D: Integer; isDpiChange: Boolean); override;
     procedure DblClick; override;
     procedure KeyDown(var AKey: Word; AShift: TShiftState); override;
-    /// <summary>화살표를 격자가 받는다.</summary>
-    /// <remarks>주의: 없으면 VCL 이 화살표를 <b>포커스 이동</b>(대화상자 키)으로 먹어 <c>KeyDown</c> 의
-    ///   셀 이동이 한 번도 돌지 않는다 — 대화상자 안에 놓였을 때만 드러난다.</remarks>
+    /// <summary>The grid receives the arrow keys.</summary>
+    /// <remarks>Warning: without this, VCL eats the arrows for focus movement (dialog keys) and the cell movement
+    ///   in <c>KeyDown</c> never runs — it shows only when placed inside a dialog.</remarks>
     function  WantKeyDlgCode: Word; override;
-    /// <summary>방향키·PgUp/PgDn·Home/End 는 선택을 옮긴다 — 스크롤은 선택을 따라간다.</summary>
-    /// <remarks>주의: 없으면 베이스(<c>TScrollControl.KeyDown</c>)가 방향키를 <b>스크롤</b>로 먹고
-    ///   <c>Key</c> 를 비워, 아래 선택 이동이 한 번도 돌지 않는다.</remarks>
+    /// <summary>Arrow keys, PgUp/PgDn and Home/End move the selection — scrolling follows the selection.</summary>
+    /// <remarks>Warning: without this, the base (<c>TScrollControl.KeyDown</c>) eats the arrow keys for scrolling
+    ///   and clears <c>Key</c>, so the selection movement below never runs.</remarks>
     function  ArrowKeysMoveSelection: Boolean; override;
     procedure MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     procedure MouseMove(AShift: TShiftState; AX, AY: Integer); override;
     procedure MouseUp(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     procedure Paint; override;
-    /// <summary>clDefault 색을 테마 토큰으로 치환합니다(그 외 값은 그대로 사용).</summary>
-    /// <param name="AValue">원본 색. clDefault 이면 테마 토큰으로 대체.</param>
-    /// <param name="AToken">테마 키 (예: 'accent').</param>
-    /// <returns>실제 사용할 TColor.</returns>
+    /// <summary>Replaces a clDefault color with a theme token (other values are used as is).</summary>
+    /// <param name="AValue">Source color. Replaced by the theme token if clDefault.</param>
+    /// <param name="AToken">Theme key (for example 'accent').</param>
+    /// <returns>TColor to actually use.</returns>
     function  ResolveColor(AValue: TColor; const AToken: string): TColor;
     procedure Resize; override;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
-    /// <summary>선택을 모두 해제합니다.</summary>
+    /// <summary>Clears the whole selection.</summary>
     /// <remarks>
-    ///   주의: 형제(<c>TListBox</c>·<c>TListView</c>)에는 있는데 여기만 없었다.
-    ///   선택이 바뀌므로 <c>OnSelectionChange</c> 가 한 번 발생한다.
+    ///   Warning: the siblings (<c>TListBox</c>, <c>TListView</c>) have it too.
+    ///   The selection changes, so <c>OnSelectionChange</c> fires once.
     /// </remarks>
     procedure ClearSelection;
 
-    /// <summary>지정 요소가 보이도록 스크롤합니다(UIA — 선택 상태 불변).</summary>
+    /// <summary>Scrolls so that the given element is visible (UIA — the selection state does not change).</summary>
     procedure UIAElementScrollIntoView(const AId: Integer); override;
 
-    /// <summary>항목을 추가합니다.</summary>
-    /// <param name="AKey">항목 키(tsFile 이면 파일 경로, tsData 면 조회 키).</param>
-    /// <param name="ACaption">셀 캡션.</param>
-    /// <param name="ASource">데이터 소스 종류(기본 tsData).</param>
-    /// <param name="ATag">호스트 태그 값.</param>
-    /// <returns>추가된 항목의 인덱스.</returns>
+    /// <summary>Adds an item.</summary>
+    /// <param name="AKey">Item key (the file path for tsFile, the lookup key for tsData).</param>
+    /// <param name="ACaption">Cell caption.</param>
+    /// <param name="ASource">Data source kind (default tsData).</param>
+    /// <param name="ATag">Host tag value.</param>
+    /// <returns>Index of the added item.</returns>
     function Add(const AKey, ACaption: string; ASource: TThumbSource = tsData; ATag: Integer = 0): Integer;
     /// <summary>
-    ///   항목의 부제목(캡션 아래 한 줄)을 설정합니다. <c>SubCaptionHeight</c> 가 0 보다 커야
-    ///   화면에 나옵니다.
+    ///   Sets the item's subtitle (one line below the caption). <c>SubCaptionHeight</c> must be greater than 0 for
+    ///   it to appear.
     /// </summary>
     /// <remarks>
-    ///   <c>LoadFromDirectory</c> 로 채운 뒤 파일 크기·날짜 같은 부가 정보를 얹을 때 쓴다 —
-    ///   가상 모드에서는 <c>OnGetItem</c> 이 직접 채우므로 이 메서드가 필요 없다.
+    ///   Used to add extra information such as file size and date after filling with <c>LoadFromDirectory</c> —
+    ///   in virtual mode <c>OnGetItem</c> fills it directly, so this method is not needed.
     /// </remarks>
-    /// <param name="AIndex">항목 인덱스.</param>
-    /// <param name="AValue">부제목 문자열.</param>
+    /// <param name="AIndex">Item index.</param>
+    /// <param name="AValue">Subtitle string.</param>
     procedure SetSubCaption(AIndex: Integer; const AValue: string);
-    /// <summary>파일 경로 항목(tsFile)을 추가합니다.</summary>
-    /// <param name="APath">이미지 파일 경로.</param>
-    /// <param name="ACaption">셀 캡션. 빈 문자열이면 파일명이 사용됩니다.</param>
-    /// <returns>추가된 항목의 인덱스.</returns>
+    /// <summary>Adds a file path item (tsFile).</summary>
+    /// <param name="APath">Image file path.</param>
+    /// <param name="ACaption">Cell caption. If an empty string, the file name is used.</param>
+    /// <returns>Index of the added item.</returns>
     function AddFile(const APath: string; const ACaption: string = ''): Integer;
-    /// <summary>모든 항목과 캐시를 비웁니다.</summary>
+    /// <summary>Clears all items and caches.</summary>
     procedure Clear;
     /// <summary>
-    ///   디렉토리를 스캔해 lumiimage 지원 확장자(<see cref="THUMB_EXTENSIONS"/>) 파일을
-    ///   tsFile 항목으로 채웁니다. 경로가 없거나 접근 불가여도 예외 없이 빈 그리드로 둡니다.
+    ///   Scans a directory and fills files with extensions lumiimage supports (<see cref="THUMB_EXTENSIONS"/>) as
+    ///   tsFile items. Even if the path is missing or inaccessible, no exception is raised and the grid stays
+    ///   empty.
     /// </summary>
-    /// <param name="APath">스캔할 폴더 경로.</param>
-    /// <param name="ARecursive">하위 폴더까지 재귀 스캔할지 여부.</param>
+    /// <param name="APath">Folder path to scan.</param>
+    /// <param name="ARecursive">Whether to scan subfolders recursively.</param>
     procedure LoadFromDirectory(const APath: string; ARecursive: Boolean = False);
-    /// <summary>캐시를 비우고 가시 셀을 재디코딩합니다(썸네일 갱신).</summary>
+    /// <summary>Clears the cache and decodes the visible cells again (refreshes thumbnails).</summary>
     procedure Refresh;
-    /// <summary>클라이언트 좌표에 있는 항목 인덱스를 반환합니다. 셀 밖(간격 포함)이면 -1.</summary>
-    /// <param name="AX">클라이언트 X 좌표.</param>
-    /// <param name="AY">클라이언트 Y 좌표.</param>
-    /// <returns>항목 인덱스 또는 -1.</returns>
+    /// <summary>Returns the item index at the client coordinates. -1 outside a cell (including gaps).</summary>
+    /// <param name="AX">Client X coordinate.</param>
+    /// <param name="AY">Client Y coordinate.</param>
+    /// <returns>Item index or -1.</returns>
     function ItemAtPos(AX, AY: Integer): Integer;
-    /// <summary>지정 항목의 체크 여부.</summary>
-    /// <param name="AIndex">항목 인덱스.</param>
-    /// <returns>체크돼 있으면 True.</returns>
+    /// <summary>Whether the given item is checked.</summary>
+    /// <param name="AIndex">Item index.</param>
+    /// <returns>True if checked.</returns>
     function IsChecked(AIndex: Integer): Boolean;
-    /// <summary>지정 항목의 체크 상태를 정합니다. 바뀌면 <see cref="OnCheckChange"/> 가 발생합니다.</summary>
-    /// <param name="AIndex">항목 인덱스.</param>
-    /// <param name="AValue">새 체크 상태.</param>
+    /// <summary>Sets the check state of the given item. <see cref="OnCheckChange"/> fires if it changes.</summary>
+    /// <param name="AIndex">Item index.</param>
+    /// <param name="AValue">New check state.</param>
     procedure SetChecked(AIndex: Integer; AValue: Boolean);
-    /// <summary>지정 항목의 체크 상태를 뒤집습니다.</summary>
-    /// <param name="AIndex">항목 인덱스.</param>
+    /// <summary>Flips the check state of the given item.</summary>
+    /// <param name="AIndex">Item index.</param>
     procedure ToggleChecked(AIndex: Integer);
-    /// <summary>모든 항목의 체크 상태를 한 번에 정합니다.</summary>
-    /// <remarks>주의: 항목마다 이벤트를 쏘지 않고 <b>한 번만</b> 냅니다(AIndex = -1) — 수천 개를
-    ///   한 번에 켤 때 이벤트가 그만큼 발생하면 쓸 수 없습니다.</remarks>
-    /// <param name="AValue">True 면 전부 체크, False 면 전부 해제.</param>
+    /// <summary>Sets the check state of all items at once.</summary>
+    /// <remarks>Warning: the event is raised only once (AIndex = -1), not per item — an event for each of thousands
+    ///   switched on at once would be unusable.</remarks>
+    /// <param name="AValue">True checks all, False unchecks all.</param>
     procedure CheckAll(AValue: Boolean);
     /// <summary>
-    ///   항목을 <c>AFrom</c> 자리에서 <c>ATo</c> 자리로 옮깁니다. <see cref="OnItemMoved"/> 는
-    ///   발생시키지 않습니다(코드로 옮기는 것은 호출측이 이미 아는 일입니다).
+    ///   Moves an item from position <c>AFrom</c> to position <c>ATo</c>. <see cref="OnItemMoved"/> is not raised
+    ///   (the caller already knows about a move made in code).
     /// </summary>
-    /// <remarks>주의: 가상 모드(<c>VirtualCount</c> &gt; 0)에서는 아무 일도 하지 않습니다 —
-    ///   데이터를 컨트롤이 들고 있지 않기 때문입니다.</remarks>
-    /// <param name="AFrom">옮길 항목의 현재 위치.</param>
-    /// <param name="ATo">놓을 위치. 범위를 벗어나면 끝으로 맞춥니다.</param>
+    /// <remarks>Warning: does nothing in virtual mode (<c>VirtualCount</c> &gt; 0) — the control does not hold the
+    ///   data.</remarks>
+    /// <param name="AFrom">Current position of the item to move.</param>
+    /// <param name="ATo">Position to put it. Out of range is clamped to the end.</param>
     procedure MoveItem(AFrom, ATo: Integer);
-    /// <summary>지정 인덱스 항목이 보이도록 세로 스크롤 위치를 조정합니다.</summary>
-    /// <param name="AIndex">보이게 할 항목 인덱스. 범위를 벗어나면 무동작.</param>
+    /// <summary>Adjusts the vertical scroll position so that the item at the index is visible.</summary>
+    /// <param name="AIndex">Index of the item to show. No action if out of range.</param>
     procedure EnsureVisible(AIndex: Integer);
 
-    /// <summary>현재 항목 수(가상 모드면 VirtualCount, 아니면 컬렉션 크기).</summary>
+    /// <summary>Current number of items (VirtualCount in virtual mode, otherwise the collection size).</summary>
     property Count: Integer read GetCount;
-    /// <summary>인덱스로 항목을 읽습니다(가상 모드는 OnGetItem 경유).</summary>
+    /// <summary>Reads an item by index (through OnGetItem in virtual mode).</summary>
     property Items[AIndex: Integer]: TThumbItem read GetThumbItem;
-    /// <summary>현재 체크된 인덱스 목록(오름차순 스냅샷).</summary>
+    /// <summary>List of the currently checked indexes (ascending snapshot).</summary>
     property CheckedIndices: TArray<Integer> read GetCheckedIndices;
-    /// <summary>현재 선택된 인덱스 목록(오름차순 스냅샷).</summary>
+    /// <summary>List of the currently selected indexes (ascending snapshot).</summary>
     property Selection: TArray<Integer> read GetSelection;
-    /// <summary>포커스(마지막 선택) 항목 인덱스. -1 이면 선택 없음.</summary>
+    /// <summary>Index of the focused (last selected) item. -1 means no selection.</summary>
     property SelectedIndex: Integer read FSelectedIndex write SetSelectedIndex;
   published
-    /// <summary>가시 셀 썸네일을 워커 스레드 풀에서 비동기 생성할지 여부. False 면 메인 스레드에서
-    ///   즉시(동기) 생성합니다. 어느 쪽이든 "보이는 셀만" 로드하는 원칙은 동일합니다.</summary>
+    /// <summary>Whether to create the thumbnails of visible cells asynchronously in a worker thread pool. If False,
+    ///   they are created immediately (synchronously) on the main thread. Either way only visible cells are
+    ///   loaded.</summary>
     property AsyncLoading: Boolean read FAsyncLoading write SetAsyncLoading default True;
-    /// <summary>캡션 영역 높이(96DPI 논리값). ShowCaptions=True 일 때 적용됩니다.</summary>
+    /// <summary>Height of the caption area (96 DPI logical value). Applies when ShowCaptions=True.</summary>
     property CaptionHeight: Integer read FCaptionHeight write SetCaptionHeight default 20;
     /// <summary>
-    ///   부제목 줄의 높이(96DPI 논리값). <c>0</c>이면 부제목 줄을 두지 않습니다.
+    ///   Height of the subtitle line (96 DPI logical value). With <c>0</c> there is no subtitle line.
     /// </summary>
     /// <remarks>
-    ///   <c>ShowCaptions</c> 가 켜져 있고 이 값이 0 보다 클 때만 셀이 그만큼 높아집니다 —
-    ///   부제목이 없는 항목은 그 자리를 비워 두므로 그리드 줄맞춤이 흐트러지지 않습니다.
+    ///   Cells get taller by this amount only when <c>ShowCaptions</c> is on and this value is greater than 0 —
+    ///   items without a subtitle leave the space empty, so the grid stays aligned.
     /// </remarks>
     property SubCaptionHeight: Integer read FSubCaptionHeight write SetSubCaptionHeight default 0;
     /// <summary>
-    ///   이미지를 셀에 앉히는 방식. <c>tfmFit</c>(기본)은 다 들어가게, <c>tfmFill</c>은
-    ///   가득 채우고 넘치는 쪽을 잘라냅니다.
+    ///   How the image is seated in the cell. <c>tfmFit</c> (default) makes it fit entirely, <c>tfmFill</c> fills
+    ///   the cell and crops the overflowing side.
     /// </summary>
     /// <remarks>
-    ///   가로·세로 사진이 섞이면 <c>tfmFit</c> 은 셀마다 여백 위치가 달라 들쭉날쭉해 보인다.
-    ///   <c>tfmFill</c> 이면 모든 셀이 같은 직사각형으로 채워진다.
+    ///   With mixed landscape and portrait photos, <c>tfmFit</c> puts the margins in different places per cell and
+    ///   looks uneven. With <c>tfmFill</c> all cells are filled with the same rectangle.
     /// </remarks>
     property FitMode: TThumbFitMode read FFitMode write SetFitMode default tfmFit;
     /// <summary>
-    ///   원본에서 썸네일을 얻는 방법(원본 축소 / 내장 썸네일 우선 / 내장 전용).
+    ///   How to get a thumbnail from the original (scale the original / prefer the embedded thumbnail / embedded
+    ///   only).
     /// </summary>
     property ThumbnailMode: TThumbnailMode read FThumbnailMode write SetThumbnailMode default tnmResize;
-    /// <summary>호버 강조 색. clDefault 이면 테마 accent 색을 사용합니다.</summary>
+    /// <summary>Hover highlight color. If clDefault, the theme accent color is used.</summary>
     property HoverColor: TColor read FHoverColor write SetHoverColor default clDefault;
-    /// <summary>메모리에 유지할 최대 썸네일 캐시 수. 가시 셀은 축출에서 보호됩니다.</summary>
+    /// <summary>Maximum number of thumbnails to keep cached in memory. Visible cells are protected from
+/// eviction.</summary>
     property MaxCachedThumbs: Integer read FMaxCachedThumbs write SetMaxCachedThumbs default 600;
-    { 베이스(TScrollControl)가 들고 있는 빈 목록 안내를 디자이너에 노출한다.
-      주의: 형제 셋(목록·표·격자)이 같은 이유로 필요하다 — 빈 상자는 고장난 것처럼 보인다. }
+    { Exposes to the designer the empty-list message the base (TScrollControl) holds.
+      Warning: the three siblings (list, table, grid) need it for the same reason — an empty box looks broken. }
     property EmptyText;
     /// <summary>
-    ///   끌어서 항목 순서를 바꿀 수 있게 합니다. 옮겨진 뒤 <see cref="OnItemMoved"/> 가
-    ///   발생합니다.
+    ///   Allows reordering items by dragging. <see cref="OnItemMoved"/> fires after a move.
     /// </summary>
     /// <remarks>
-    ///   주의: 가상 모드(<c>VirtualCount</c> &gt; 0)에서는 동작하지 않습니다 — 항목을 컨트롤이
-    ///   들고 있지 않아 옮길 대상이 없습니다. 순서를 앱이 정하는 자리이므로 앱 쪽에서
-    ///   바꾸고 <c>Invalidate</c> 하는 것이 맞습니다.
+    ///   Warning: does not work in virtual mode (<c>VirtualCount</c> &gt; 0) — the control does not hold the items,
+    ///   so there is nothing to move. The order is decided by the app there, so the app should change it and call
+    ///   <c>Invalidate</c>.
     /// </remarks>
     property AllowDragReorder: Boolean read FAllowDragReorder write FAllowDragReorder default False;
-    /// <summary>Ctrl/Shift 조합·마퀴(고무줄) 드래그로 여러 항목을 선택할 수 있는지 여부.</summary>
+    /// <summary>Whether several items can be selected with Ctrl/Shift combinations and marquee (rubber band)
+/// drag.</summary>
     property MultiSelect: Boolean read FMultiSelect write SetMultiSelect default True;
-    /// <summary>그리드 바깥 여백(96DPI 논리값).</summary>
+    /// <summary>Outer margin of the grid (96 DPI logical value).</summary>
     property Padding: Integer read FPadding write SetPadding default 12;
-    /// <summary>선택 강조 색. clDefault 이면 테마 accent 색을 사용합니다.</summary>
+    /// <summary>Selection highlight color. If clDefault, the theme accent color is used.</summary>
     property SelectionColor: TColor read FSelectionColor write SetSelectionColor default clDefault;
 
     /// <summary>
-    ///   캡션·부제에서 <b>강조해 보일 검색어</b>. 빈 문자열(기본)이면 평소대로 그립니다.
+    ///   Search term to highlight in captions and subtitles. With an empty string (default) it draws as usual.
     /// </summary>
     /// <remarks>
-    ///   주의: 찾은 결과만 남기는 화면에서 <b>어디가 걸렸는지</b>를 말해 주는 자리입니다.
-    ///    제목에도 부제에도 그 낱말이 안 보이면(가사·태그로 걸린 것) 강조가 없을 뿐,
-    ///    그것도 정상입니다 — 없는 것을 억지로 만들지 않습니다.
+    ///   Warning: this tells, on a screen that keeps only the search results, where the match was.
+    ///    If the word shows in neither the title nor the subtitle (matched by lyrics or tags), there is simply no
+    ///    highlight, and that is normal — nothing is made up.
     /// </remarks>
     property HighlightText: string read FHighlightText write SetHighlightText;
 
-    /// <summary>강조된 글자의 색. <c>clDefault</c>(기본)이면 테마 <c>text.inverse</c>.</summary>
+    /// <summary>Color of highlighted text. With <c>clDefault</c> (default), the theme <c>text.inverse</c>.</summary>
     property HighlightColor: TColor read FHighlightColor write SetHighlightColor default clDefault;
 
-    /// <summary>강조 바탕색. <c>clDefault</c>(기본)이면 테마 <c>accent</c>.</summary>
+    /// <summary>Highlight background color. With <c>clDefault</c> (default), the theme <c>accent</c>.</summary>
     /// <remarks>
-    ///   주의: 형광펜처럼 보이려면 앱이 노랑을 넣는다 — 컴포넌트가 색을 정하면 테마를 바꾼
-    ///    앱에서 그 색만 겉돈다.
+    ///   Warning: to look like a highlighter pen, the app sets yellow — if the component picked the color, only that
+    ///    color would look out of place in an app that changed themes.
     /// </remarks>
     property HighlightBgColor: TColor read FHighlightBgColor write SetHighlightBgColor default clDefault;
-    /// <summary>캡션(파일명 등)을 셀 하단에 표시할지 여부.</summary>
+    /// <summary>Whether to show the caption (file name and so on) at the bottom of the cell.</summary>
     property ShowCaptions: Boolean read FShowCaptions write SetShowCaptions default True;
     /// <summary>
-    ///   셀 왼쪽 위에 체크 상자를 그립니다. 체크는 <b>선택과 다른 개념</b>이라 한쪽을
-    ///   바꿔도 다른 쪽은 그대로입니다(형제 <c>TListView</c>·<c>TListBox</c> 와 같은 규칙).
+    ///   Draws a check box at the top left of the cell. Checking is a different concept from selection, so changing
+    ///   one leaves the other as it is (the same rule as the siblings <c>TListView</c> and <c>TListBox</c>).
     /// </summary>
     /// <remarks>
-    ///   주의: 체크 상태는 <b>인덱스로</b> 보관합니다 — 선택과 같은 방식입니다. 항목을 지우거나
-    ///   순서를 바꾸면 인덱스가 밀리므로, 목록을 바꾼 뒤에는 <see cref="CheckAll"/> 등으로
-    ///   다시 세우십시오.
+    ///   Warning: the check state is kept by index, the same way as selection. Removing items or reordering shifts
+    ///   the indexes, so after changing the list set it up again with <see cref="CheckAll"/> and the like.
     /// </remarks>
     property ShowCheckBoxes: Boolean read FShowCheckBoxes write SetShowCheckBoxes default False;
-    /// <summary>셀 사이 간격(96DPI 논리값).</summary>
+    /// <summary>Gap between cells (96 DPI logical value).</summary>
     property Spacing: Integer read FSpacing write SetSpacing default 8;
-    /// <summary>디코딩 워커 스레드 수. 0 이면 CPU 코어 수에서 자동 결정(생성 시점에 적용).</summary>
+    /// <summary>Number of decoding worker threads. 0 decides automatically from the CPU core count (applied at creation
+/// time).</summary>
     property ThreadCount: Integer read FThreadCount write FThreadCount default 0;
-    /// <summary>썸네일 이미지 높이(96DPI 논리값). 변경 시 캐시가 초기화됩니다.</summary>
+    /// <summary>Thumbnail image height (96 DPI logical value). Changing it resets the cache.</summary>
     property ThumbHeight: Integer read FThumbHeight write SetThumbHeight default 128;
-    /// <summary>썸네일 이미지 폭(96DPI 논리값). 변경 시 캐시가 초기화됩니다.</summary>
+    /// <summary>Thumbnail image width (96 DPI logical value). Changing it resets the cache.</summary>
     property ThumbWidth: Integer read FThumbWidth write SetThumbWidth default 128;
-    /// <summary>더블클릭/Enter 활성화 시 내장 이미지 뷰어 오버레이를 표시합니다.
-    ///   True 이면 OnItemDblClick 호출 후 뷰어를 열고, False 이면 이벤트만 발생시킵니다.</summary>
+    /// <summary>Shows the built-in image viewer overlay on double-click/Enter activation.
+    ///   If True, the viewer is opened after calling OnItemDblClick; if False, only the event is raised.</summary>
     property ViewerOnDblClick: Boolean read FViewerOnDblClick write FViewerOnDblClick default True;
-    /// <summary>내장 뷰어에서 휠 확대/축소·드래그 팬을 허용할지 여부.</summary>
+    /// <summary>Whether to allow wheel zoom and drag panning in the built-in viewer.</summary>
     property ViewerZoom: Boolean read FViewerZoom write FViewerZoom default True;
-    /// <summary>가상 모드 항목 수. 0 보다 크면 컬렉션 대신 OnGetItem 으로 항목을 공급합니다.</summary>
+    /// <summary>Number of items in virtual mode. If greater than 0, items are supplied by OnGetItem instead of the
+/// collection.</summary>
     property VirtualCount: Integer read FVirtualCount write SetVirtualCount default 0;
 
-    /// <summary>가상 모드에서 인덱스별 항목을 공급하는 이벤트.</summary>
+    /// <summary>Event that supplies an item per index in virtual mode.</summary>
     property OnGetItem: TThumbGetItemEvent read FOnGetItem write FOnGetItem;
-    /// <summary>tsData 항목의 썸네일 바이트를 공급하는 이벤트(메인 스레드에서 호출).</summary>
+    /// <summary>Event that supplies the thumbnail bytes of a tsData item (called on the main thread).</summary>
     property OnGetThumbnailData: TThumbDataEvent read FOnGetThumbnailData write FOnGetThumbnailData;
-    /// <summary>셀 위에 겹쳐 그릴 기회 — 뱃지·표식을 얹는다.</summary>
-    /// <remarks>주의: 자세한 사정은 <see cref="TThumbOverlayEvent"/> 참고.</remarks>
+    /// <summary>A chance to draw over a cell — for putting badges and marks.</summary>
+    /// <remarks>Warning: see <see cref="TThumbOverlayEvent"/> for details.</remarks>
     property OnDrawItemOverlay: TThumbOverlayEvent read FOnDrawItemOverlay
       write FOnDrawItemOverlay;
-    /// <summary>체크 상태가 바뀐 뒤 발생합니다. <c>CheckAll</c> 로 한꺼번에 바꾸면 AIndex 는 -1 입니다.</summary>
+    /// <summary>Occurs after a check state changes. When changed all at once with <c>CheckAll</c>, AIndex is
+/// -1.</summary>
     property OnCheckChange: TThumbItemEvent read FOnCheckChange write FOnCheckChange;
-    /// <summary>항목을 한 번 눌렀을 때 발생합니다(선택이 바뀐 뒤).</summary>
-    /// <remarks>여는 동작은 더블클릭·Enter 이므로 <see cref="OnItemDblClick"/> 에 두십시오 —
-    ///   여기서 열면 방향키로 지나가기만 해도 열립니다.</remarks>
+    /// <summary>Occurs when an item is clicked once (after the selection changed).</summary>
+    /// <remarks>Opening is double-click or Enter, so put it in <see cref="OnItemDblClick"/> — opening here would
+    ///   open just by passing with the arrow keys.</remarks>
     property OnItemClick: TThumbItemEvent read FOnItemClick write FOnItemClick;
-    /// <summary>사용자가 끌어서 항목을 옮긴 뒤 발생합니다. 인자는 <b>놓인 자리</b>입니다.</summary>
+    /// <summary>Occurs after the user moves an item by dragging. The argument is the position it was dropped
+/// at.</summary>
     property OnItemMoved: TThumbItemEvent read FOnItemMoved write FOnItemMoved;
-    /// <summary>항목 더블클릭/Enter 활성화 이벤트.</summary>
+    /// <summary>Item double-click/Enter activation event.</summary>
     property OnItemDblClick: TThumbItemEvent read FOnItemDblClick write FOnItemDblClick;
-    /// <summary>선택 집합이 변경될 때 발생합니다.</summary>
+    /// <summary>Occurs when the selection set changes.</summary>
     property OnSelectionChange: TNotifyEvent read FOnSelectionChange write FOnSelectionChange;
 
     property Align;
@@ -556,29 +568,31 @@ type
   end;
 
 const
-  /// <summary>디렉토리 스캔·판별에 사용하는 lumiimage 디코딩 확장자(소문자, 세미콜론 구분).</summary>
+  /// <summary>Extensions lumiimage decodes, used for directory scanning and detection (lowercase, separated by
+/// semicolons).</summary>
   THUMB_EXTENSIONS = 'jpg;jpeg;png;bmp;tga;gif;webp;tiff;tif;avif;svg';
 
   /// <summary>
-  ///   내장 썸네일을 찾을 때 파일 앞에서 읽어 볼 바이트 수. EXIF APP1 은 파일 머리에 있어
-  ///   이만큼이면 충분하고, 없으면 원본 축소로 되돌아가므로 손해가 없다.
+  ///   Number of bytes to read from the start of a file when looking for the embedded thumbnail. EXIF APP1 is in
+  ///   the file header, so this much is enough, and if absent it falls back to scaling the original, so nothing is
+  ///   lost.
   /// </summary>
   CThumbExifProbeBytes = 256 * 1024;
 
 /// <summary>
-///   JPEG 바이트에서 EXIF <b>내장 썸네일</b>(IFD1 의 JPEGInterchangeFormat)을 꺼냅니다.
+///   Extracts the EXIF embedded thumbnail (JPEGInterchangeFormat of IFD1) from JPEG bytes.
 /// </summary>
 /// <remarks>
-///   원본을 통째로 디코드하지 않고 헤더만 훑으므로 매우 싸다. 카메라·휴대폰 사진에는 대개
-///   들어 있고, 편집기가 다시 저장한 파일에는 없을 수 있다 — 없으면 False 를 돌려주므로
-///   호출측이 원본 축소로 되돌아가면 된다.
+///   Very cheap, since it scans only the header without decoding the whole original. Camera and phone photos
+///   usually carry it, and files saved again by an editor may not — if absent it returns False, so the caller can
+///   fall back to scaling the original.
 ///
-///   EXIF 는 APP1 마커(FFE1) 안의 TIFF 구조다. IFD0 을 읽고 그 뒤 IFD1(썸네일 디렉터리)에서
-///   태그 $0201(오프셋)·$0202(길이)를 찾는다. 오프셋은 <b>TIFF 헤더 기준</b>이다.
+///   EXIF is a TIFF structure inside the APP1 marker (FFE1). It reads IFD0 and then looks for tags $0201 (offset)
+///   and $0202 (length) in the following IFD1 (thumbnail directory). The offset is relative to the TIFF header.
 /// </remarks>
-/// <param name="AJpeg">JPEG 원본 바이트(앞부분만 있어도 된다 — APP1 은 파일 머리에 있다).</param>
-/// <param name="AThumb">찾으면 그 자체로 완결된 JPEG 바이트가 담깁니다.</param>
-/// <returns>내장 썸네일을 찾았으면 True.</returns>
+/// <param name="AJpeg">JPEG original bytes (the leading part is enough — APP1 is in the file header).</param>
+/// <param name="AThumb">If found, receives JPEG bytes that are complete on their own.</param>
+/// <returns>True if an embedded thumbnail was found.</returns>
 function ExtractJpegThumbnail(const AJpeg: TBytes; out AThumb: TBytes): Boolean;
 
 resourcestring
@@ -620,7 +634,6 @@ type
   /// <summary>디코드 결과를 메인 스레드에 전달하는 콜백 타입.</summary>
   TThumbResultProc = reference to procedure(const AResult: TThumbResult);
 
-  /// <summary>생존 토큰 구현.</summary>
   /// <summary>
   ///   워커 풀이 공유하는 LIFO 디코드 요청 큐. 락으로 보호되며 작업/정지 이벤트로 대기 중인
   ///   워커를 깨웁니다. 최근(가시) 요청을 먼저 처리하기 위해 LIFO(맨 뒤에서 꺼냄)로 동작합니다.

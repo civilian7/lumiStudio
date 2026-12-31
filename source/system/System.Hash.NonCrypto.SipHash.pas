@@ -1,11 +1,12 @@
 ﻿/// <summary>
-///   SipHash-2-4(Aumasson·Bernstein) — 해시 테이블 홍수 공격 방어용 키 PRF. <b>MAC·서명 용도 아님</b>
-///   (64비트 출력이라 위조 저항이 모자란다 — 메시지 인증은 System.Hash.Crypto 의 HMAC 을 쓴다).
-///   외부에서 들어온 키(HTTP 헤더·JSON 키 등)를 테이블에 넣을 때 프로세스마다 무작위 키로 쓴다.
+///   SipHash-2-4 (Aumasson, Bernstein): a keyed PRF to defend hash tables against flooding. Not for MAC or
+///   signatures (the 64-bit output is too weak against forgery; use HMAC of System.Hash.Crypto for message
+///   authentication). Use it with a random key per process when putting externally supplied keys (HTTP headers, JSON
+///   keys etc.) in a table.
 /// </summary>
 /// <remarks>
-///   참조 구현(github.com/veorq/SipHash)의 vectors.h 64개와 같은 값을 낸다.
-///   HashLib4Pascal(MIT, source/system/LICENSE-HashLib4Pascal.txt)의 HlpSipHash 를 다듬은 것이다.
+///   Gives the same values as the 64 entries of vectors.h of the reference implementation (github.com/veorq/SipHash).
+///   Adapted from HlpSipHash of HashLib4Pascal (MIT, source/system/LICENSE-HashLib4Pascal.txt).
 /// </remarks>
 unit System.Hash.NonCrypto.SipHash;
 
@@ -20,7 +21,7 @@ uses
   System.Hash.Base;
 {$ENDREGION}
 
-/// <summary>16바이트 키 AKey 로 AData 의 ALen 바이트를 해시한 SipHash-2-4(64비트, 참조 구현의 리틀엔디언 출력을 정수로 읽은 값).</summary>
+/// <summary>SipHash-2-4 of ALen bytes of AData with 16-byte key AKey (64-bit; little-endian output as integer).</summary>
 function HashSipHash24(const AKey: TDigest16; const AData; ALen: NativeInt): UInt64;
 
 implementation

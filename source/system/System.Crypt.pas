@@ -1,22 +1,26 @@
 ﻿/// <summary>
-///   암호 facade (1단계: Windows CNG + System.Hash.* + DPAPI, 무-의존).
-///     해시/HMAC/PBKDF2 = System.Hash.Crypto, Base64/Hex = RTL, AES-256-GCM(비번)·보안RNG = CNG(bcrypt.dll, 시스템),
-///     DPAPI = crypt32.dll. Argon2id·Ed25519·secretbox(XSalsa20-Poly1305)는 델파이 구현(System.Crypt.Argon2·Ed25519·SecretBox)
-///     — libsodium 과 같은 형식이라 그것이 만든 해시·서명·봉인을 그대로 읽는다. 외부 DLL 이 없다.
-///     모든 메서드 thread-safe(공유 가변상태 없음, 호출별 핸들).
+///   Cryptography facade (stage 1: Windows CNG + System.Hash.* + DPAPI, no dependencies).
+///     Hash/HMAC/PBKDF2 = System.Hash.Crypto, Base64/Hex = RTL, AES-256-GCM (password) and secure RNG = CNG
+///     (bcrypt.dll, system), DPAPI = crypt32.dll. Argon2id, Ed25519 and secretbox (XSalsa20-Poly1305) are Delphi
+///     implementations (System.Crypt.Argon2, Ed25519, SecretBox) in the same formats as libsodium, so hashes,
+///     signatures and sealed boxes made by libsodium are read as they are. There is no external DLL.
+///     All methods are thread-safe (no shared mutable state, per-call handles).
 /// </summary>
 /// <remarks>
-///   <para>리눅스: AES-256-GCM 은 OpenSSL 3 의 libcrypto.so.3(형식은 같아 두 시스템이 서로의 암호문을 읽는다), 난수는 커널의 getrandom,
-///   ProtectData 는 DPAPI 대신 <b>키 파일</b>이다. 키는 32바이트 난수이고 처음 ProtectData 할 때 만든다(모드 0600).</para>
+///   <para>On Linux AES-256-GCM is that of OpenSSL 3 (libcrypto.so.3; the format is the same, so each system reads what the
+///   other encrypted), random numbers come from the kernel's getrandom, and ProtectData uses a key file instead of DPAPI: 32
+///   random bytes, made by the first ProtectData (mode 0600).</para>
 ///   <list type="bullet">
-///     <item><c>dsMachine</c>: <c>/etc/lumi/machine.key</c>(환경변수 <c>LUMI_MACHINE_KEY</c> 가 다른 경로를 준다).</item>
-///     <item><c>dsUser</c>: <c>$XDG_CONFIG_HOME/lumi/user.key</c>, 없으면 <c>~/.config/lumi/user.key</c>.</item>
+///     <item><c>dsMachine</c>: <c>/etc/lumi/machine.key</c> (the variable <c>LUMI_MACHINE_KEY</c> names another).</item>
+///     <item><c>dsUser</c>: <c>$XDG_CONFIG_HOME/lumi/user.key</c>, else <c>~/.config/lumi/user.key</c>.</item>
 ///   </list>
-///   <para>주의: <b>DPAPI 보다 약하다.</b> 키가 로그인 암호나 하드웨어에 묶이지 않고 파일로 있으므로, 키 파일과 감싼 데이터를 함께 가진 사람은
-///   (디스크를 떼어 낸 사람, 둘 다 담은 백업, root) 풀 수 있다. 막는 것은 감싼 데이터만 새는 경우다 — 백업에서 키 파일을 빼거나 따로 둔다.
-///   <c>dsMachine</c> 도 Windows 와 달리 그 컴퓨터의 아무 계정이나 풀지 못하고 키 파일을 읽을 수 있는 계정(그 파일의 주인과 root)만 푼다.</para>
-///   <para>키 파일이 링크이거나, root 나 우리 것이 아니거나, 남이 읽거나 쓸 수 있거나, 폴더에 남이 쓸 수 있으면 쓰지 않고 ECryptError 다.
-///   키 파일을 잃으면 감싼 것은 풀 수 없다. Windows 의 DPAPI 블롭과 서로 풀지 못한다.</para>
+///   <para>Warning: this is weaker than DPAPI. The key is a file, tied to no logon password or hardware, so whoever has both
+///   the key file and the protected data can read it (a removed disk, a backup with both, root). It guards against losing the
+///   data alone: keep the key file out of the backup or apart. Unlike on Windows, <c>dsMachine</c> is read not by every
+///   account of the computer but only by those that can read the key file (its owner and root).</para>
+///   <para>A key file that is a link, belongs to neither root nor us, or that others can read or write, or whose folder
+///   others can write, is not used: ECryptError. Without the key file the data is lost. Neither system reads what the other
+///   protected with ProtectData.</para>
 /// </remarks>
 unit System.Crypt;
 
@@ -46,172 +50,175 @@ resourcestring
 
 type
   /// <summary>
-  ///   해시 알고리즘.
+  ///   Hash algorithm.
   /// </summary>
   THashAlgo = (haMD5, haSHA1, haSHA256, haSHA384, haSHA512);
 
   /// <summary>
-  ///   DPAPI 보호 범위.
+  ///   DPAPI protection scope.
   /// </summary>
   TDPAPIScope = (dsUser, dsMachine);
 
-  /// <summary>암호화·복호화 실패나 잘못된 암호문·16진수 입력 등을 보고하는 예외.</summary>
+  /// <summary>Exception that reports encryption or decryption failures, invalid ciphertext or hex input, and the like.</summary>
   ECryptError = class(Exception);
 
   /// <summary>
-  ///   암호 프리미티브(클래스 메서드 전용).
+  ///   Cryptographic primitives (class methods only).
   /// </summary>
   TCrypt = class
   public
-    { ── 해시/HMAC (System.Hash.*) ── }
+    { ── Hash/HMAC (System.Hash.*) ── }
     /// <summary>
-    ///   해시 바이트.
+    ///   Hash bytes.
     /// </summary>
     class function  Hash(const AData: TBytes; AAlgo: THashAlgo = haSHA256): TBytes; static;
     /// <summary>
-    ///   해시 소문자 hex.
+    ///   Hash as lowercase hex.
     /// </summary>
     class function  HashHex(const AData: TBytes; AAlgo: THashAlgo = haSHA256): string; static;
     /// <summary>
-    ///   UTF-8 문자열 해시 hex.
+    ///   Hex hash of a UTF-8 string.
     /// </summary>
     class function  HashString(const AText: string; AAlgo: THashAlgo = haSHA256): string; static;
     /// <summary>
-    ///   HMAC 바이트.
+    ///   HMAC bytes.
     /// </summary>
     class function  HMAC(const AData, AKey: TBytes; AAlgo: THashAlgo = haSHA256): TBytes; static;
 
-    { ── 난수(CNG)/KDF(System.Hash.*) ── }
+    { ── Random numbers (CNG)/KDF (System.Hash.*) ── }
     /// <summary>
-    ///   보안 난수 바이트(BCryptGenRandom).
+    ///   Secure random bytes (BCryptGenRandom).
     /// </summary>
     class function  RandomBytes(ALen: Integer): TBytes; static;
     /// <summary>
-    ///   PBKDF2-HMAC 키 유도(RFC 8018). AAlgo 의 해시를 그대로 쓴다.
+    ///   PBKDF2-HMAC key derivation (RFC 8018). Uses the hash of AAlgo as is.
     /// </summary>
     class function  PBKDF2(const APassword, ASalt: TBytes; AIterations, ADkLen: Integer; AAlgo: THashAlgo = haSHA256): TBytes; static;
 
-    { ── 대칭 암호(비번 기반, AES-256-GCM, 인증) ── }
+    { ── Symmetric encryption (password based, AES-256-GCM, authenticated) ── }
     /// <summary>
-    ///   비번으로 암호화. 출력=자기기술(SCC1|iters|salt|nonce|tag|cipher). 무결성 보장.
+    ///   Encrypts with a password. Output is self-describing (SCC1|iters|salt|nonce|tag|cipher). Integrity guaranteed.
     /// </summary>
     class function  Encrypt(const APlain: TBytes; const APassword: string; AIterations: Integer = 200000): TBytes; static;
     /// <summary>
-    ///   Encrypt 결과 복호. 비번 오류/변조 시 예외.
+    ///   Decrypts the result of Encrypt. Raises an exception on a wrong password or tampering.
     /// </summary>
     class function  Decrypt(const ABlob: TBytes; const APassword: string): TBytes; static;
     /// <summary>
-    ///   UTF-8 문자열 암호화.
+    ///   Encrypts a UTF-8 string.
     /// </summary>
     class function  EncryptString(const AText, APassword: string): TBytes; static;
     /// <summary>
-    ///   문자열 복호.
+    ///   Decrypts a string.
     /// </summary>
     class function  DecryptString(const ABlob: TBytes; const APassword: string): string; static;
 
-    { ── 원시 AES-256-GCM (key 32B, nonce 12B) ── }
+    { ── Raw AES-256-GCM (key 32B, nonce 12B) ── }
     /// <summary>
-    ///   AES-256-GCM 암호화. 반환=ciphertext, ATag(16B) out.
+    ///   AES-256-GCM encryption. Returns the ciphertext; ATag (16B) is an out parameter.
     /// </summary>
     class function  EncryptGCM(const APlain, AKey, ANonce: TBytes; out ATag: TBytes): TBytes; static;
     /// <summary>
-    ///   AES-256-GCM 복호. 태그 불일치 시 예외.
+    ///   AES-256-GCM decryption. Raises an exception if the tag does not match.
     /// </summary>
     class function  DecryptGCM(const ACipher, AKey, ANonce, ATag: TBytes): TBytes; static;
 
-    { ── 인코딩 (RTL) ── }
-    /// <summary>바이트 배열을 줄바꿈 없이 표준 Base64 문자열로 인코딩. 필요한 경우 = 패딩 추가.</summary>
+    { ── Encoding (RTL) ── }
+    /// <summary>Encodes a byte array as a standard Base64 string without line breaks. Adds = padding where needed.</summary>
     class function  Base64Encode(const AData: TBytes): string; static;
-    /// <summary>표준 또는 URL-safe Base64 문자열을 바이트 배열로 변환. 공백과 줄바꿈은 무시.</summary>
-    /// <remarks>주의: 첫 = 뒤의 문자는 검사 없이 무시한다.</remarks>
+    /// <summary>Converts a standard or URL-safe Base64 string to a byte array. Spaces and line breaks are ignored.</summary>
+    /// <remarks>Warning: characters after the first = are ignored without being checked.</remarks>
     class function  Base64Decode(const AText: string): TBytes; static;
-    /// <summary>각 바이트를 두 자리 소문자 16진수로 이어 붙인 문자열.</summary>
+    /// <summary>The string made by joining each byte as two lowercase hex digits.</summary>
     class function  HexEncode(const AData: TBytes): string; static;
-    /// <summary>대소문자 구분 없이 16진수 두 자리씩 바이트로 변환. 홀수 길이 또는 변환 실패 시 ECryptError.</summary>
-    /// <remarks>주의: 16진수 한 자리 뒤에 널 문자(#0)가 오면 한 자리 값으로 변환된다.</remarks>
+    /// <summary>Converts hex digits two at a time to bytes, case-insensitive. ECryptError on odd length or failure.</summary>
+    /// <remarks>Warning: a single hex digit followed by a null character (#0) is converted as a one-digit value.</remarks>
     class function  HexDecode(const AText: string): TBytes; static;
 
-    { ── DPAPI (crypt32, 비번 불요 — 사용자/머신 종속) ── }
+    { ── DPAPI (crypt32, no password needed, tied to the user or machine) ── }
     /// <summary>
-    ///   DPAPI 보호.
+    ///   DPAPI protect.
     /// </summary>
     class function  ProtectData(const AData: TBytes; AScope: TDPAPIScope = dsUser): TBytes; static;
     /// <summary>
-    ///   DPAPI 해제.
+    ///   DPAPI unprotect.
     /// </summary>
     class function  UnprotectData(const AData: TBytes): TBytes; static;
     /// <summary>
-    ///   DPAPI 보호 — 추가 엔트로피를 함께 건다.
+    ///   DPAPI protect, with additional entropy.
     /// </summary>
-    /// <param name="AData">감쌀 바이트.</param>
-    /// <param name="AEntropy">추가 엔트로피. 풀 때 같은 값을 줘야 한다.</param>
-    /// <param name="AScope">보호 범위. 기본 사용자.</param>
-    /// <returns>감싼 바이트.</returns>
-    /// <exception cref="ECryptError">CryptProtectData 가 실패한 경우</exception>
-    /// <remarks>같은 사용자의 다른 프로그램이 파일을 읽어도 엔트로피를 모르면 CryptUnprotectData 한 번으로는
-    ///   풀리지 않는다 — 막는 것은 「아무 DPAPI 블롭이나 풀어 보는」 범용 도구까지다.</remarks>
+    /// <param name="AData">Bytes to wrap.</param>
+    /// <param name="AEntropy">Additional entropy. The same value must be given to unwrap.</param>
+    /// <param name="AScope">Protection scope. Default is user.</param>
+    /// <returns>The wrapped bytes.</returns>
+    /// <exception cref="ECryptError">CryptProtectData failed</exception>
+    /// <remarks>Even if another program of the same user reads the file, one CryptUnprotectData call does not
+    ///   unwrap it without the entropy. This only blocks general tools that try to unwrap any DPAPI blob.</remarks>
     class function  ProtectDataWithEntropy(const AData, AEntropy: TBytes; AScope: TDPAPIScope = dsUser): TBytes; static;
     /// <summary>
-    ///   ProtectDataWithEntropy 로 감싼 바이트를 푼다.
+    ///   Unwraps bytes wrapped with ProtectDataWithEntropy.
     /// </summary>
-    /// <param name="AData">감싼 바이트.</param>
-    /// <param name="AEntropy">감쌀 때 준 엔트로피.</param>
-    /// <returns>원래 바이트.</returns>
-    /// <exception cref="ECryptError">엔트로피가 다르거나, 다른 사용자·PC 의 블롭이거나, 깨진 경우</exception>
+    /// <param name="AData">The wrapped bytes.</param>
+    /// <param name="AEntropy">The entropy given when wrapping.</param>
+    /// <returns>The original bytes.</returns>
+    /// <exception cref="ECryptError">The entropy differs, the blob is from another user or PC, or it is corrupt</exception>
     class function  UnprotectDataWithEntropy(const AData, AEntropy: TBytes): TBytes; static;
 
-    { ── 모던(Argon2id·Ed25519·secretbox — libsodium 과 같은 형식) ── }
+    { ── Modern (Argon2id, Ed25519, secretbox: same formats as libsodium) ── }
     /// <summary>
-    ///   모던 암호를 쓸 수 있는가 — 델파이 구현이라 늘 True 다. 이 값으로 갈라 두었던 호출부가 그대로 컴파일되게 둔다.
+    ///   Whether modern cryptography is available. It is a Delphi implementation, so this is always True. Kept so that
+    ///   callers that branched on this value still compile.
     /// </summary>
     class function  ModernAvailable: Boolean; static;
     /// <summary>
-    ///   비밀번호 해시(저장용 self-contained 문자열). Argon2id(<c>$argon2id$v=19$m=65536,t=2,p=1$…</c>) —
-    ///   libsodium <c>crypto_pwhash_str</c> 의 기본값(INTERACTIVE)과 같다.
+    ///   Password hash (self-contained string for storage). Argon2id (<c>$argon2id$v=19$m=65536,t=2,p=1$…</c>),
+    ///   the same as the default (INTERACTIVE) of libsodium <c>crypto_pwhash_str</c>.
     /// </summary>
     class function  PasswordHash(const APassword: string): string; static;
     /// <summary>
-    ///   <see cref="PasswordHash"/> 로 만든 해시 검증. 형식은 접두어로 가린다 — Argon2id·Argon2i(libsodium 이 만든 것 포함),
-    ///   PBKDF2-SHA256(<c>$pbkdf2-sha256$</c>). 모르는 형식이나 깨진 문자열은 False.
+    ///   Verifies a hash made with <see cref="PasswordHash"/>. The format is told apart by prefix: Argon2id, Argon2i
+    ///   (including those made by libsodium), PBKDF2-SHA256 (<c>$pbkdf2-sha256$</c>). False for an unknown format or a
+    ///   corrupt string.
     /// </summary>
     class function  PasswordVerify(const AHash, APassword: string): Boolean; static;
     /// <summary>
-    ///   Ed25519 키쌍 생성(APublicKey 32B, APrivateKey 64B = 시드 32B + 공개키 32B, libsodium 과 같다).
+    ///   Generates an Ed25519 key pair (APublicKey 32B, APrivateKey 64B = seed 32B + public key 32B, as in libsodium).
     /// </summary>
     class procedure SignKeypair(out APublicKey, APrivateKey: TBytes); static;
     /// <summary>
-    ///   Ed25519 서명(64B). 결정적이다 — 같은 키·메시지면 같은 서명.
+    ///   Ed25519 signature (64B). Deterministic: the same key and message give the same signature.
     /// </summary>
-    /// <exception cref="ECryptError">개인키가 64바이트가 아닌 경우</exception>
+    /// <exception cref="ECryptError">The private key is not 64 bytes</exception>
     class function  Sign(const AMsg, APrivateKey: TBytes): TBytes; static;
     /// <summary>
-    ///   Ed25519 검증. 길이가 틀리거나 작은 위수 점·비정규 S 면 False(libsodium 규칙).
+    ///   Ed25519 verification. False for a wrong length, a small-order point or a non-canonical S (libsodium rules).
     /// </summary>
     class function  Verify(const AMsg, ASignature, APublicKey: TBytes): Boolean; static;
     /// <summary>
-    ///   secretbox(XSalsa20-Poly1305) 암호화. AKey32(32B)+ANonce24(24B). 출력=MAC(16B)+암호문.
+    ///   secretbox (XSalsa20-Poly1305) encryption. AKey32 (32B) + ANonce24 (24B). Output = MAC (16B) + ciphertext.
     /// </summary>
     class function  SecretBox(const APlain, AKey32, ANonce24: TBytes): TBytes; static;
     /// <summary>
-    ///   secretbox 복호. 인증 실패 시 예외.
+    ///   secretbox decryption. Raises an exception if authentication fails.
     /// </summary>
-    /// <exception cref="ECryptError">키·nonce 길이가 틀리거나 인증에 실패한 경우</exception>
+    /// <exception cref="ECryptError">The key or nonce length is wrong, or authentication failed</exception>
     class function  SecretBoxOpen(const ABox, AKey32, ANonce24: TBytes): TBytes; static;
 
-    { ── API 키 보호 (DPAPI 래퍼) ── }
+    { ── API key protection (DPAPI wrapper) ── }
     /// <summary>
-    ///   API 키를 DPAPI(dsUser)로 암호화하여 Base64 문자열로 반환합니다.
-    ///   빈 입력이면 빈 문자열을 반환합니다.
+    ///   Encrypts an API key with DPAPI (dsUser) and returns it as a Base64 string.
+    ///   Returns an empty string for empty input.
     /// </summary>
     class function  EncryptAPIKey(const AKey: string): string; static;
     /// <summary>
-    ///   Base64 인코딩된 DPAPI 암호문을 복호화합니다. DPAPI 복호화 실패 시 빈 문자열을
-    ///   반환하고(마이그레이션 호환), Base64 가 아니면 평문 레거시 값으로 간주해 그대로 반환합니다.
+    ///   Decrypts Base64-encoded DPAPI ciphertext. If DPAPI decryption fails, returns an empty string
+    ///   (migration compatibility); if the input is not Base64, treats it as a legacy plaintext value and returns it
+    ///   as is.
     /// </summary>
     class function  DecryptAPIKey(const AEncrypted: string): string; static;
     /// <summary>
-    ///   가장 최근 DecryptAPIKey 호출 이후 최소 1건 복호화 실패가 있었는지 반환하고
-    ///   플래그를 리셋합니다(사용자 프로필/머신 변경으로 전체 키 손실 시 1회성 안내용).
+    ///   Returns whether at least one decryption has failed since the most recent DecryptAPIKey call and resets the
+    ///   flag (for a one-time notice when all keys are lost because the user profile or machine changed).
     /// </summary>
     class function  ConsumeDecryptFailureFlag: Boolean; static;
   end;

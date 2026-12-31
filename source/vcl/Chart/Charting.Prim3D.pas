@@ -1,5 +1,5 @@
-﻿/// <summary>3D 그리기 프리미티브 수집기 — 모든 3D 트레이스가 삼각형/마커/선을 여기에 모은 뒤
-/// 깊이(Depth) 한 번에 정렬해 그린다. 트레이스 간 통합 페인터 정렬로 겹침 순서 오류를 막는다.</summary>
+﻿/// <summary>3D drawing primitive collector: all 3D traces gather triangles/markers/lines here, and they are sorted by
+/// depth once and drawn. A unified painter sort across traces prevents overlap order errors.</summary>
 unit Charting.Prim3D;
 
 interface
@@ -13,14 +13,14 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>프리미티브 종류 — 삼각형(채움)/마커(원)/선분.</summary>
+  /// <summary>Primitive kind: triangle (filled)/marker (circle)/line segment.</summary>
   TChartPrim3DKind = (
     p3Triangle,
     p3Marker,
     p3Line
   );
 
-  /// <summary>깊이 정렬 대상 단일 프리미티브. Depth 가 클수록 카메라에 가깝다.</summary>
+  /// <summary>A single primitive subject to depth sorting. The larger Depth, the closer to the camera.</summary>
   TChartPrim3D = record
     Kind: TChartPrim3DKind;
     P0: TPointF;
@@ -32,7 +32,8 @@ type
     Depth: Single;
   end;
 
-  /// <summary>프리미티브 수집기 — Add* 로 모으고 Flush 로 깊이순(먼 것 먼저) 일괄 렌더.</summary>
+  /// <summary>Primitive collector: gather with Add* and render all at once in depth order (farthest first) with
+/// Flush.</summary>
   TChartPrim3DList = class
   private
     FItems: TList<TChartPrim3D>;
@@ -42,18 +43,19 @@ type
     constructor Create;
     destructor Destroy; override;
 
-    /// <summary>삼각형 프리미티브를 추가한다. ADepth 는 Flush 정렬에 쓰는 깊이.</summary>
+    /// <summary>Adds a triangle primitive. ADepth is the depth used for sorting in Flush.</summary>
     procedure AddTriangle(const A, B, C: TPointF; ADepth: Single; AColor: TChartColor);
-    /// <summary>ACenter 를 중심으로 반지름 ARadius 의 마커를 추가한다.</summary>
+    /// <summary>Adds a marker of radius ARadius centered at ACenter.</summary>
     procedure AddMarker(const ACenter: TPointF; ARadius, ADepth: Single; AColor: TChartColor);
-    /// <summary>A 에서 B 까지 굵기 AWidth 의 선 프리미티브를 추가한다.</summary>
+    /// <summary>Adds a line primitive of width AWidth from A to B.</summary>
     procedure AddLine(const A, B: TPointF; AWidth, ADepth: Single; AColor: TChartColor);
-    /// <summary>깊이 오름차순(먼 것 먼저) 정렬 후 캔버스에 그린다.</summary>
+    /// <summary>Sorts in ascending depth (farthest first) and draws on the canvas.</summary>
     procedure Flush(const ACanvas: TCanvasBase);
 
-    /// <summary>수집된 프리미티브 개수.</summary>
+    /// <summary>Number of collected primitives.</summary>
     property Count: Integer read GetCount;
-    /// <summary>깊이 큐잉 강도 0..1 — 0=꺼짐. 먼 프리미티브일수록 (1-DepthCue) 배까지 어두워진다.</summary>
+    /// <summary>Depth cueing strength 0..1: 0 = off. Farther primitives are darkened down to (1-DepthCue)
+/// times.</summary>
     property DepthCue: Single read FDepthCue write FDepthCue;
   end;
 

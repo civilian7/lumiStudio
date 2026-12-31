@@ -1,9 +1,10 @@
-﻿/// <summary>3D 렌더 파이프라인 — figure 의 3D 트레이스(surface/scatter3d 등)를 씬에 투영해 렌더.
-/// 데이터 범위 산출 → 씬 구성 → 경계박스 → 트레이스. 2D 파이프라인과 분기된 진입점.
-/// 트레이스 렌더러는 IChartTrace3DRenderer 로 레지스트리에 등록 — 2D(TChartTraceRegistry)와 대칭.
-/// 주의: 링크 계약: 2D 와 마찬가지로 렌더러 등록은 각 트레이스 유닛(Charting.Traces.Surface3D 등)의
-/// initialization 자가 등록 — 소비자(dpr/dpk)가 사용할 트레이스 유닛을 직접 링크해야 한다.
-/// 미링크 타입은 그려지지 않고 ChartWarn 으로 알린다(타입당 1회).</summary>
+﻿/// <summary>3D rendering pipeline: projects a figure's 3D traces (surface/scatter3d and so on) into a scene and
+/// renders. Compute data ranges → build the scene → bounding box → traces. An entry point separate from the 2D
+/// pipeline. Trace renderers are registered in the registry as IChartTrace3DRenderer, symmetrical with 2D
+/// (TChartTraceRegistry).
+/// Warning: link contract: as with 2D, renderer registration is self-registration in the initialization of each trace
+/// unit (Charting.Traces.Surface3D and so on): the consumer (dpr/dpk) must link the trace units it uses itself.
+/// Types not linked are not drawn and are reported with ChartWarn (once per type).</summary>
 unit Charting.Pipeline3D;
 
 interface
@@ -19,62 +20,67 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>3D 트레이스 렌더러 계약 — 타입별 1개, 레지스트리에 등록.</summary>
+  /// <summary>3D trace renderer contract: one per type, registered in the registry.</summary>
   IChartTrace3DRenderer = interface
     ['{7E2B4D91-6C3A-4F58-9A1D-2E8F5B0C7346}']
-    /// <summary>씬에 투영한 프리미티브를 수집기에 추가(트레이스 간 전역 깊이 정렬용).</summary>
+    /// <summary>Adds primitives projected into the scene to the collector (for global depth sorting across
+/// traces).</summary>
     procedure Collect(const ATrace: TChartTrace; const AScene: TChartScene3D;
       const APrims: TChartPrim3DList);
-    /// <summary>트레이스의 데이터 범위를 씬 경계에 누적(축/씬 구성용).</summary>
+    /// <summary>Accumulates the data range of a trace into the scene bounds (for building axes/scene).</summary>
     procedure ExtendBounds(const ATrace: TChartTrace;
       var AXMin, AXMax, AYMin, AYMax, AZMin, AZMax: Double);
-    /// <summary>컬러바 소스 후보 — 제공하면 True 와 scale/범위/우선순위(낮을수록 우선)를 반환.
-    /// AZMin/AZMax 는 씬 전체 z 범위(surface 가 그대로 사용).</summary>
+    /// <summary>Colorbar source candidate: if it provides one, returns True and scale/range/priority (lower is preferred).
+    /// AZMin/AZMax are the z range of the whole scene (surface uses them as they are).</summary>
     function  TryGetColorbar(const ATrace: TChartTrace; AZMin, AZMax: Single;
       out AScale: string; out AMin, AMax: Single; out APriority: Integer): Boolean;
   end;
 
-  /// <summary>3D 렌더러 공통 베이스 — ExtendBounds 기본 구현은 점(X/Y/ZValues) 스캔,
-  /// 컬러바 미제공. 격자형(surface)·컬러바 소스는 서브클래스가 override.</summary>
+  /// <summary>Common base of 3D renderers: the default ExtendBounds scans points (X/Y/ZValues), and no colorbar is
+  /// provided. Grid types (surface) and colorbar sources are overridden in subclasses.</summary>
   TChartTrace3DRendererBase = class(TInterfacedObject, IChartTrace3DRenderer)
   public
-    /// <summary>트레이스를 씬에 투영해 프리미티브를 APrims 에 모은다. 서브클래스가 구현한다.</summary>
+    /// <summary>Projects a trace into the scene and collects primitives into APrims. Implemented by
+/// subclasses.</summary>
     procedure Collect(const ATrace: TChartTrace; const AScene: TChartScene3D;
       const APrims: TChartPrim3DList); virtual; abstract;
-    /// <summary>트레이스 점의 X/Y/ZValues 최소·최대를 경계에 누적한다. NaN 점은 제외한다. 격자형 트레이스는 override 한다.</summary>
+    /// <summary>Accumulates the X/Y/ZValues minimum and maximum of the trace points into the bounds. NaN points are
+/// excluded. Grid traces override it.</summary>
     procedure ExtendBounds(const ATrace: TChartTrace;
       var AXMin, AXMax, AYMin, AYMax, AZMin, AZMax: Double); virtual;
-    /// <summary>기본은 컬러바를 제공하지 않아 False 를 반환한다.</summary>
+    /// <summary>By default provides no colorbar and returns False.</summary>
     function  TryGetColorbar(const ATrace: TChartTrace; AZMin, AZMax: Single;
       out AScale: string; out AMin, AMax: Single; out APriority: Integer): Boolean; virtual;
   end;
 
-  /// <summary>TraceType 문자열 → 3D 렌더러 매핑. 3D 트레이스 유닛이 initialization 에서 자가 등록.</summary>
+  /// <summary>TraceType string → 3D renderer mapping. 3D trace units self-register in initialization.</summary>
   TChartTrace3DRegistry = class
   strict private
     class var GRenderers: TDictionary<string, IChartTrace3DRenderer>;
     class constructor Create;
     class destructor Destroy;
   public
-    /// <summary>타입의 3D 렌더러를 찾는다. 등록이 없으면 nil.</summary>
+    /// <summary>Finds the 3D renderer of a type. nil if not registered.</summary>
     class function  Find(const ATraceType: string): IChartTrace3DRenderer;
-    /// <summary>3D 렌더러가 등록된 타입인지(= 3D 씬 트레이스 판정).</summary>
+    /// <summary>Whether a 3D renderer is registered for the type (= decides whether it is a 3D scene trace).</summary>
     class function  IsRegistered(const ATraceType: string): Boolean;
-    /// <summary>타입 문자열에 렌더러를 등록한다. 같은 타입이면 기존 등록을 덮어쓴다.</summary>
+    /// <summary>Registers a renderer for a type string. The same type overwrites the existing registration.</summary>
     class procedure RegisterRenderer(const ATraceType: string; const ARenderer: IChartTrace3DRenderer);
-    /// <summary>AModule(패키지)에 든 렌더러를 모두 뺀다. 등록표는 이 패키지에 있어, 렌더러를 등록한 다른 패키지가
-    /// 내려간 뒤에도 남는다.</summary>
+    /// <summary>Removes all renderers in AModule (a package). The registry is in this package, so other packages that
+    /// registered renderers leave them behind after they are unloaded.</summary>
     class procedure UnregisterModule(AModule: HMODULE);
-    /// <summary>미등록 3D 타입을 ChartWarn 으로 알린다 — 타입당 1회(2D WarnUnregistered 와 대칭).</summary>
+    /// <summary>Reports an unregistered 3D type with ChartWarn: once per type (symmetrical with 2D
+/// WarnUnregistered).</summary>
     class procedure WarnUnregistered(const ATraceType: string);
   end;
 
-  /// <summary>3D figure 렌더 파이프라인 진입점. 인스턴스 없이 클래스 메서드로만 쓴다.</summary>
+  /// <summary>Entry point of the 3D figure rendering pipeline. Used only through class methods, without an
+/// instance.</summary>
   TChartPipeline3D = class
   public
-    /// <summary>figure 가 3D 트레이스를 포함하는지.</summary>
+    /// <summary>Whether the figure contains 3D traces.</summary>
     class function HasSceneTraces(AFigure: TChartFigure): Boolean;
-    /// <summary>3D figure 렌더. 호출자가 BeginDraw/EndDraw 를 감싼다.</summary>
+    /// <summary>Renders a 3D figure. The caller wraps it in BeginDraw/EndDraw.</summary>
     class procedure Render(AFigure: TChartFigure; const ACanvas: TCanvasBase;
       AWidth, AHeight: Single);
   end;

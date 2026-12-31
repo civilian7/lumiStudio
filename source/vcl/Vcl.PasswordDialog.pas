@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   데이터베이스 암호 입력 다이얼로그
+///   Database password entry dialog
 /// </summary>
 unit Vcl.PasswordDialog;
 
@@ -22,16 +22,16 @@ uses
 
 type
   /// <summary>
-  ///   암호 다이얼로그 모드
+  ///   Password dialog mode
   /// </summary>
   TPasswordMode = (
-    pmOpen,      // 암호화된 DB 열기 (암호 1개)
-    pmCreate,    // 새 DB 생성 시 암호 설정 (암호 + 확인)
-    pmChange     // 암호 변경 (현재 암호 + 새 암호 + 확인)
+    pmOpen,      // Open an encrypted DB (1 password)
+    pmCreate,    // Set a password when creating a new DB (password + confirm)
+    pmChange     // Change password (current password + new password + confirm)
   );
 
   /// <summary>
-  ///   암호 입력 다이얼로그
+  ///   Password entry dialog
   /// </summary>
   TPasswordDialog = class(TReadyDialog)
   private
@@ -52,23 +52,23 @@ type
   protected
     procedure CreateControls; override;
   public
-    /// <summary>지정한 모드에 따라 암호 입력란을 구성하는 다이얼로그를 생성합니다.</summary>
+    /// <summary>Creates a dialog that builds password entry fields according to the given mode.</summary>
     constructor CreateFor(AMode: TPasswordMode); reintroduce;
 
     /// <summary>
-    ///   암호 입력 다이얼로그를 표시합니다.
+    ///   Shows the password entry dialog.
     /// </summary>
     /// <param name="AMode">
-    ///   다이얼로그 모드
+    ///   Dialog mode
     /// </param>
     /// <param name="APassword">
-    ///   입력된 암호 (out)
+    ///   Entered password (out)
     /// </param>
     /// <param name="ANewPassword">
-    ///   새 암호 (pmChange 모드에서만 사용, out)
+    ///   New password (used only in pmChange mode, out)
     /// </param>
     /// <returns>
-    ///   True: 확인, False: 취소
+    ///   True: OK, False: cancel
     /// </returns>
     class function Execute(AMode: TPasswordMode; out APassword: string; out ANewPassword: string): Boolean; static;
   end;

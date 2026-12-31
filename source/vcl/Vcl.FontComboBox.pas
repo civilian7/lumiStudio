@@ -1,6 +1,6 @@
 ﻿unit Vcl.FontComboBox;
 
-// 재사용 가능한 폰트 컨트롤: 글꼴명 콤보(항목별 미리보기)와 크기 콤보(편집형).
+// Reusable font controls: a font name combo (preview per item) and a size combo (editable).
 
 interface
 
@@ -21,19 +21,19 @@ type
   TFontSizeComboBox = class;
 
   /// <summary>
-  ///   설치된 글꼴 목록을 편집형 콤보로 제공하며, 드롭다운 항목을 각자 글꼴로 미리보기 렌더합니다.
+  ///   Provides the list of installed fonts as an editable combo, and renders each drop-down item as a preview in its
+  ///   own font.
   /// </summary>
   /// <remarks>
-  ///   TComboBox 는 타이핑마다 DoChange 를 발생시키고(자동 필터용), 드롭다운 목록 선택은
-  ///   Text 를 직접 대입(SetText)해 DoChange 를 우회한다. 따라서 "확정된" 값 변경만 typed
-  ///   이벤트로 알리기 위해 세 지점을 사용한다: ① 드롭다운 선택 확정(DoConfirm override),
-  ///   ② Enter 키(포커스 유지한 채 확정, KeyDown override), ③ 포커스 상실(WMKillFocus) —
-  ///   직접 타이핑 후 다른 곳으로 이동한 경우. AutoFilter=True 인 이 콤보는 타이핑 중
-  ///   DoEditChanged 가 매 글자 CloseDropdown+ShowDropdown 으로 팝업을 재오픈하는데,
-  ///   ShowDropdown→ShowAt 이 팝업 콘텐츠로 포커스를 강제 이전시켜 매 글자 WM_KILLFOCUS 가
-  ///   발생한다. 이는 확정이 아니므로 WMKillFocus 시점에 IsDropdownOpen(드롭다운이 열려
-  ///   있는가)을 검사해 억제한다. 마지막 통지값과 비교해 실제로 값이 바뀐 경우에만 1회
-  ///   발생시킨다(중복 발화 방지).
+  ///   TComboBox raises DoChange on every keystroke (for auto filtering), and selecting from the drop-down list
+  ///   assigns Text directly (SetText), bypassing DoChange. So three points are used to notify only "confirmed" value
+  ///   changes through the typed event: (1) drop-down selection confirmed (DoConfirm override), (2) Enter key
+  ///   (confirmed while keeping focus, KeyDown override), (3) focus loss (WMKillFocus) - when the user typed and then
+  ///   moved elsewhere. This combo with AutoFilter=True reopens the popup with CloseDropdown+ShowDropdown in
+  ///   DoEditChanged for every character while typing, and ShowDropdown to ShowAt forces focus into the popup content,
+  ///   so WM_KILLFOCUS occurs for every character. That is not a confirmation, so it is suppressed by checking
+  ///   IsDropdownOpen (is the drop-down open) at WMKillFocus time. It fires once only when the value actually changed
+  ///   compared with the last notified value (prevents duplicate firing).
   /// </remarks>
   [ComponentPlatforms(pfidWindows)]
   TFontComboBox = class(TComboBox)
@@ -52,17 +52,19 @@ type
   protected
     procedure DoConfirm; override;
     procedure InitDropItem(AItem: TListItem; AIndex: Integer); override;
-    /// <summary>언제나 False — 목록은 이 컴퓨터에 깔린 글꼴이라 <c>.dfm</c> 에 쓸 값이 아니다.</summary>
+    /// <summary>Always False - the list is the fonts installed on this computer, so it is not a value to write to
+/// form file.</summary>
     /// <returns>False.</returns>
     function  IsItemsStored: Boolean; override;
-    /// <summary>언제나 False — 번호는 컴퓨터마다 다르다. 고른 글꼴은 <c>Text</c>(글꼴 이름)로 저장된다.</summary>
+    /// <summary>Always False - the index differs per computer. The chosen font is saved as <c>Text</c> (font
+/// name).</summary>
     /// <returns>False.</returns>
     function  IsItemIndexStored: Boolean; override;
     procedure KeyDown(var Key: Word; Shift: TShiftState); override;
-    /// <summary>목록을 이 컴퓨터의 글꼴로 다시 채운다.</summary>
+    /// <summary>Refills the list with this computer's fonts.</summary>
     /// <remarks>
-    ///   주의: 옛 <c>.dfm</c> 에는 저장한 컴퓨터의 글꼴 목록(<c>Items.Strings</c>)이 들어 있다 — 그대로 두면
-    ///   그 목록이 지금 컴퓨터의 글꼴을 덮는다. 고른 글꼴(<c>Text</c>)은 그대로 둔다.
+    ///   Warning: old form files contain the font list (<c>Items.Strings</c>) of the computer that saved them -
+    ///   left as is, that list covers this computer's fonts. The chosen font (<c>Text</c>) is kept.
     /// </remarks>
     procedure Loaded; override;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
@@ -70,50 +72,51 @@ type
     constructor Create(AOwner: TComponent); override;
 
     /// <summary>
-    ///   현재 글꼴 이름(과 짝지어진 크기 콤보가 있으면 크기까지)을 AFont 에 적용합니다.
+    ///   Applies the current font name (and the size too if a paired size combo exists) to AFont.
     /// </summary>
-    /// <param name="AFont">대상 글꼴. nil 이면 아무 것도 하지 않습니다.</param>
+    /// <param name="AFont">Target font. Does nothing if nil.</param>
     procedure ApplyTo(AFont: TFont);
 
     /// <summary>
-    ///   AFont 의 이름(과 짝지어진 크기 콤보가 있으면 크기까지)을 콤보에 반영합니다.
-    ///   이벤트는 발생하지 않습니다 — 프로그램이 채우는 값과 사용자가 고른 값을 구분하기 위함입니다.
+    ///   Reflects AFont's name (and the size too if a paired size combo exists) into the combo.
+    ///   No event is raised - to distinguish values the program fills from values the user chose.
     /// </summary>
     procedure LoadFrom(AFont: TFont);
 
-    /// <summary>설치된 글꼴 목록을 다시 읽습니다(글꼴 설치/제거 반영).</summary>
+    /// <summary>Reads the installed font list again (reflects fonts installed or removed).</summary>
     procedure RefreshFonts;
 
-    /// <summary>현재 선택/입력된 글꼴 이름. 설정 시 이벤트를 발생시키지 않습니다.</summary>
+    /// <summary>The currently selected or entered font name. Setting it raises no event.</summary>
     property SelectedFont: string read GetSelectedFont write SetSelectedFont;
   published
     /// <summary>
-    ///   짝지을 크기 콤보. 지정하면 <b>크기 목록이 지금 고른 글꼴로 미리보기</b>되고,
-    ///   <c>ApplyTo</c>/<c>LoadFrom</c> 이 이름과 크기를 함께 다룹니다.
-    ///   주의: 대상이 파괴되면 <c>Notification</c> 이 참조를 끊습니다(허상 포인터 방지).
+    ///   Size combo to pair with. When set, the size list is previewed in the font chosen now, and
+    ///   <c>ApplyTo</c>/<c>LoadFrom</c> handle name and size together.
+    ///   Warning: when the target is destroyed, <c>Notification</c> cuts the reference (prevents a dangling pointer).
     /// </summary>
     property SizeComboBox: TFontSizeComboBox read FSizeComboBox write SetSizeComboBox;
     /// <summary>
-    ///   지우기(X) 버튼 표시 여부. 글꼴 콤보는 항상 유효한 글꼴 하나를 가지고 있어야 하므로
-    ///   "지우기"가 의미 있는 동작이 아닙니다 — 기본을 끕니다.
+    ///   Whether to show the clear (X) button. A font combo must always have one valid font, so "clear" is not a
+    ///   meaningful action - off by default.
     /// </summary>
     property ShowClearButton default False;
-    /// <summary>입력 방식. 기본 <c>cbsDropDownList</c> — 이 컴퓨터에 깔린 글꼴 중에서 고른다(글자를 누르면 그
-    /// 글자로 시작하는 글꼴로 건너뛴다). 깔리지 않은 글꼴 이름도 받으려면 <c>cbsDropDown</c>.</summary>
-    /// <remarks>주의: 고르기 전용이어도 프로그램이 넣는 이름(<c>SelectedFont</c>·<c>LoadFrom</c>)은 목록에 없어도 그대로
-    /// 보인다 — 다른 컴퓨터에서 저장한 설정의 글꼴이 사라지지 않는다.</remarks>
+    /// <summary>Input mode. Default <c>cbsDropDownList</c> - choose among the fonts installed on this computer (typing a
+    /// character jumps to fonts starting with it). Use <c>cbsDropDown</c> to also accept names of fonts that are not
+    /// installed.</summary>
+    /// <remarks>Warning: even when selection only, a name set by the program (<c>SelectedFont</c>, <c>LoadFrom</c>)
+    /// is shown even if not in the list - the font of settings saved on another computer does not disappear.</remarks>
     property Style default cbsDropDownList;
 
-    /// <summary>사용자가 글꼴을 확정(드롭다운 선택 또는 입력 후 포커스 이동)했을 때 발생합니다.</summary>
+    /// <summary>Raised when the user confirms a font (drop-down selection, or moving focus after typing).</summary>
     property OnFontChange: TFontNameEvent read FOnFontChange write FOnFontChange;
   end;
 
   /// <summary>
-  ///   표준 글꼴 크기 목록을 편집형 콤보로 제공합니다. 임의 소수 크기 입력이 가능합니다.
+  ///   Provides the list of standard font sizes as an editable combo. Any decimal size can be typed.
   /// </summary>
   /// <remarks>
-  ///   확정 통지 경로는 TFontComboBox 와 동일(드롭다운 선택 DoConfirm + Enter 확정 +
-  ///   포커스 상실, WMKillFocus 는 IsDropdownOpen 으로 팝업-포커스-이전 오발화를 억제).
+  ///   The confirmation notification path is the same as TFontComboBox (drop-down selection DoConfirm + Enter +
+  ///   focus loss; WMKillFocus suppresses false firing on focus moving to the popup with IsDropdownOpen).
   /// </remarks>
   [ComponentPlatforms(pfidWindows)]
   TFontSizeComboBox = class(TComboBox)
@@ -131,33 +134,34 @@ type
   protected
     procedure DoConfirm; override;
     procedure InitDropItem(AItem: TListItem; AIndex: Integer); override;
-    /// <summary>목록이 기본 크기 목록과 다를 때만 <c>.dfm</c> 에 쓴다.</summary>
-    /// <returns>쓸 것이면 True.</returns>
+    /// <summary>Written to the form file only when the list differs from the default size list.</summary>
+    /// <returns>True if it is to be written.</returns>
     function  IsItemsStored: Boolean; override;
     procedure KeyDown(var Key: Word; Shift: TShiftState); override;
   public
     constructor Create(AOwner: TComponent); override;
 
     /// <summary>
-    ///   크기 목록을 미리보기할 글꼴 이름. 보통 짝지어진 <see cref="TFontComboBox"/> 가
-    ///   자동으로 채웁니다. 비우면 컨트롤 기본 글꼴로 그립니다.
+    ///   Font name used to preview the size list. Usually filled automatically by the paired
+    ///   <see cref="TFontComboBox"/>. If empty it draws with the control's default font.
     /// </summary>
     property PreviewFontName: string read FPreviewFontName write SetPreviewFontName;
 
-    /// <summary>현재 크기(파싱 실패 시 0). 소수 허용. 설정 시 이벤트를 발생시키지 않습니다.</summary>
+    /// <summary>Current size (0 if parsing fails). Decimals allowed. Setting it raises no event.</summary>
     property SelectedSize: Double read GetSelectedSize write SetSelectedSize;
   published
     /// <summary>
-    ///   지우기(X) 버튼 표시 여부. 크기 콤보는 항상 유효한 크기 하나를 가지고 있어야 하므로
-    ///   "지우기"가 의미 있는 동작이 아닙니다 — 기본을 끕니다.
+    ///   Whether to show the clear (X) button. A size combo must always have one valid size, so "clear" is not a
+    ///   meaningful action - off by default.
     /// </summary>
     property ShowClearButton default False;
-    /// <summary>입력 방식. 기본 <c>cbsDropDown</c> — 목록에 없는 크기도 칠 수 있다.</summary>
+    /// <summary>Input mode. Default <c>cbsDropDown</c> - sizes not in the list can be typed too.</summary>
     property Style default cbsDropDown;
-    /// <summary>타이핑 시 목록을 거를지. 기본 False — 짧은 숫자 목록이라 거를 일이 없다.</summary>
+    /// <summary>Whether to filter the list while typing. Default False - it is a short list of numbers, so there is
+/// nothing to filter.</summary>
     property AutoFilter default False;
 
-    /// <summary>사용자가 크기를 확정(드롭다운 선택 또는 입력 후 포커스 이동)했을 때 발생합니다.</summary>
+    /// <summary>Raised when the user confirms a size (drop-down selection, or moving focus after typing).</summary>
     property OnSizeChange: TFontSizeEvent read FOnSizeChange write FOnSizeChange;
   end;
 

@@ -1,11 +1,12 @@
 ﻿/// <summary>
-///   IPv4 주소 입력 칸 <see cref="TIPEdit"/>: 점으로 나뉜 네 칸에 0부터 255까지.
+///   IPv4 address input box <see cref="TIPEdit"/>: four cells separated by dots, each 0 to 255.
 /// </summary>
 /// <remarks>
-///   <c>Text</c> 는 화면에 보이는 그대로입니다. 네 칸이 모두 비었으면 빈 글이고, 일부만 찼으면 점 셋은 그대로 있어
-///   (<c>192.168..</c>) 주소로 읽히지 않습니다. 주소로 쓰기 전에 <see cref="TCustomIPEdit.IsComplete"/> 나
-///   <see cref="TCustomIPEdit.TryGetAddress"/> 로 확인하십시오.
-///   <para>기능은 모두 <see cref="TCustomIPEdit"/> 에 있고 <see cref="TIPEdit"/> 는 속성을 내보이기만 합니다.</para>
+///   <c>Text</c> is exactly what is shown on screen. It is an empty string if all four cells are empty; if only some
+///   are filled, the three dots remain (<c>192.168..</c>) and it does not read as an address. Check with
+///   <see cref="TCustomIPEdit.IsComplete"/> or <see cref="TCustomIPEdit.TryGetAddress"/> before using it as an
+///   address.
+///   <para>All functionality is in <see cref="TCustomIPEdit"/>; <see cref="TIPEdit"/> only exposes properties.</para>
 /// </remarks>
 unit Vcl.IPEdit;
 
@@ -26,7 +27,7 @@ uses
 
 type
   /// <summary>
-  ///   IPv4 주소 입력 칸의 바탕.
+  ///   Base of the IPv4 address input box.
   /// </summary>
   TCustomIPEdit = class(TCustomEdit)
   private
@@ -37,14 +38,14 @@ type
     type
       TParts = array[0..CLastPart] of string;
   private
-    { 마지막으로 알린 글 }
+    { the text last notified }
     FKnownText: string;
-    { 칸을 다 채워 스스로 멈춘 자리. 습관으로 이어 친 점은 넘기고, 넘친 숫자는 받지 않는다 }
+    { where it stopped by itself after filling a cell. A dot typed out of habit is skipped, and extra digits are not accepted }
     FFilledText: string;
     FFilledCaret: Integer;
-    { 마지막 칸에 세 자리를 다 쳤다. 앞의 0 을 떼어 짧아 보여도 더 받지 않는다 }
+    { three digits were typed in the last cell. No more are accepted even if dropping a leading 0 makes it look short }
     FFilledWhole: Boolean;
-    { 스스로 고른 칸. 사람이 고른 것이 아니다 }
+    { a selection it made itself. Not one made by a person }
     FOwnStart: Integer;
     FOwnLength: Integer;
     function  AtFilled: Boolean;
@@ -91,44 +92,44 @@ type
     constructor Create(AOwner: TComponent); override;
 
     /// <summary>
-    ///   주소 전체를 복사합니다. 사람이 일부를 골라 두었으면 그것만 복사합니다.
+    ///   Copies the whole address. If a person selected a part, copies only that.
     /// </summary>
     procedure CopyToClipboard; override;
-    /// <summary>주소 전체를 잘라냅니다. 사람이 일부를 골라 두었으면 그것만 잘라냅니다.</summary>
+    /// <summary>Cuts the whole address. If a person selected a part, cuts only that.</summary>
     procedure CutToClipboard; override;
     function  FinishEdit: Boolean; override;
     /// <summary>
-    ///   친 것처럼 넣습니다. 한 글자가 아니면 주소 전체(<c>10.0.0.1</c>)이거나 한 칸에 넣을 숫자여야 하고, 아니면 받지 않고
-    ///   까닭을 보입니다.
+    ///   Inserts as if typed. If not a single character, it must be a whole address (<c>10.0.0.1</c>) or digits to put in
+    ///   one cell; otherwise it is not accepted and the reason is shown.
     /// </summary>
     procedure InsertText(const AStr: string); override;
-    /// <summary><see cref="Vcl.Base.Controls.TControl.InputUnread"/> 참조.</summary>
+    /// <summary>See <see cref="Vcl.Base.Controls.TControl.InputUnread"/>.</summary>
     function  InputUnread(out AReason: string): Boolean; override;
     function  LeaveByKey: Boolean; override;
-    /// <summary>주소를 읽습니다.</summary>
-    /// <param name="AAddress">첫 칸이 가장 높은 바이트인 32비트 값. 192.168.0.1 은 $C0A80001 입니다.</param>
-    /// <returns>네 칸이 모두 차 있으면 True. 아니면 <c>AAddress</c> 는 0 입니다.</returns>
+    /// <summary>Reads the address.</summary>
+    /// <param name="AAddress">32-bit value with the first cell as the highest byte. 192.168.0.1 is $C0A80001.</param>
+    /// <returns>True if all four cells are filled. Otherwise <c>AAddress</c> is 0.</returns>
     function  TryGetAddress(out AAddress: Cardinal): Boolean;
     function  ValidateInput(out AError: string): Boolean; override;
     procedure UIASetValue(const AValue: string); override;
 
     /// <summary>
-    ///   첫 칸이 가장 높은 바이트인 32비트 값(<c>Net.IpUtils</c> 의 <c>TIpAddress.FromUInt32</c> 와 <c>ToUInt32</c> 가 쓰는 꼴).
+    ///   32-bit value with the first cell as the highest byte (the form <c>TIpAddress.FromUInt32</c> and <c>ToUInt32</c> of <c>Net.IpUtils</c> use).
     /// </summary>
-    /// <exception cref="EConvertError">읽을 때 네 칸이 모두 차 있지 않으면.</exception>
+    /// <exception cref="EConvertError">When read while the four cells are not all filled.</exception>
     property Address: Cardinal read GetAddress write SetAddress;
-    /// <summary>네 칸이 모두 비어 있으면 True. <c>0.0.0.0</c> 은 비어 있지 않습니다.</summary>
+    /// <summary>True if all four cells are empty. <c>0.0.0.0</c> is not empty.</summary>
     property IsEmpty: Boolean read GetIsEmpty;
-    /// <summary>네 칸이 모두 0부터 255까지의 값이면 True.</summary>
+    /// <summary>True if all four cells are values from 0 to 255.</summary>
     property IsComplete: Boolean read GetIsComplete;
-    /// <summary>한 칸의 값. 왼쪽부터 0, 1, 2, 3 입니다.</summary>
-    /// <exception cref="EConvertError">읽을 때 그 칸이 비었거나 255 를 넘으면.</exception>
-    /// <exception cref="ERangeError">0부터 3까지가 아닌 칸.</exception>
+    /// <summary>Value of one cell. 0, 1, 2, 3 from the left.</summary>
+    /// <exception cref="EConvertError">When read while that cell is empty or over 255.</exception>
+    /// <exception cref="ERangeError">A cell other than 0 to 3.</exception>
     property Octets[AIndex: Integer]: Byte read GetOctet write SetOctet;
   end;
 
   /// <summary>
-  ///   IPv4 주소 입력 칸. 0부터 255까지 받는 네 칸을 점이나 스페이스로 오갑니다.
+  ///   IPv4 address input box. Move between four cells accepting 0 to 255 with the dot or space.
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
   TIPEdit = class(TCustomIPEdit)

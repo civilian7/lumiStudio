@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   High-level Oracle wrapper. DLL 호출을 Delphi 타입으로 래핑합니다.
+///   High-level Oracle wrapper. Wraps DLL calls in Delphi types.
 /// </summary>
 unit Data.Sql.Oracle.Database;
 
@@ -24,16 +24,16 @@ type
   /// </summary>
   TOracleDatabase = class
   private
-    { 스키마 메타데이터 캐시 — DLL 호출 + JSON 파싱 중복 제거.
-      DDL 실행/Close 시 InvalidateSchemaCache 로 전체 무효화된다.
-      세대 카운터/락/딕셔너리 스캐폴딩은 TSchemaCache 로 추출됨. }
+    { Schema metadata cache — removes duplicate DLL calls + JSON parsing.
+      Invalidated wholly by InvalidateSchemaCache on DDL execution/Close.
+      The generation counter/lock/dictionary scaffolding has been extracted into TSchemaCache. }
     FCache: TSchemaCache;
     FConnectionURI: string;
     FHandle: HOracleDB;
-    { 명령 하나의 답을 기다리는 최대 시간(ms, 0 = 제한 없음). 다시 열어도 유지된다. }
+    { Maximum time to wait for the answer of one command (ms, 0 = no limit). Kept across reopening. }
     FCommandTimeoutMs: Integer;
-    { Interrupt(타 스레드) 와 Close 가 FHandle 수명을 두고 경합하는 것을 직렬화.
-      cross-thread 안전한 LumiOracle_Cancel 호출 중 Close 가 핸들을 free 하지 못하도록 보호. }
+    { Serializes the race between Interrupt (another thread) and Close over the lifetime of FHandle.
+      Protects so that Close cannot free the handle during the cross-thread-safe LumiOracle_Cancel call. }
     FHandleLock: TObject;
     FMetaHandle: HOracleDB;
     FServerMajor: Integer;
@@ -46,155 +46,162 @@ type
     destructor Destroy; override;
 
     /// <summary>
-    ///   스키마 메타데이터 캐시를 전체 무효화합니다 (모든 테이블).
-    ///   DDL 실행 후 / 연결 종료 시 / 명시적 새로고침 시 호출.
+    ///   Invalidates the whole schema metadata cache (all tables).
+    ///   Called after DDL execution / at connection end / on explicit refresh.
     /// </summary>
     procedure InvalidateSchemaCache;
     /// <summary>
-    ///   특정 테이블의 스키마 메타데이터 캐시만 무효화합니다.
-    ///   테이블 목록 캐시도 함께 무효화 (테이블 추가/삭제 가능성).
+    ///   Invalidates only the schema metadata cache of a particular table.
+    ///   The table list cache is invalidated too (a table may have been added or deleted).
     /// </summary>
     /// <param name="ATable">
-    ///   테이블명
+    ///   Table name
     /// </param>
     procedure InvalidateTableSchemaCache(const ATable: string);
 
     /// <summary>
-    ///   Oracle 서버에 URI로 연결합니다.
+    ///   Connects to an Oracle server with a URI.
     /// </summary>
     /// <param name="AURI">
-    ///   oracle://user:password@host:port/service_name?sysdba=1 형식 URI
+    ///   URI of the form oracle://user:password@host:port/service_name?sysdba=1
     /// </param>
     procedure Open(const AURI: string);
 
     /// <summary>
-    ///   연결을 닫습니다.
+    ///   Closes the connection.
     /// </summary>
     procedure Close;
 
     /// <summary>
-    ///   SQL 실행 (SELECT 없는 DML/DDL)
+    ///   Executes SQL (DML/DDL without SELECT)
     /// </summary>
     /// <param name="ASQL">
-    ///   SQL 문
+    ///   SQL statement
     /// </param>
     procedure Execute(const ASQL: string);
 
     /// <summary>
-    ///   PL/SQL 블록 실행 (BEGIN...END;)
+    ///   Executes a PL/SQL block (BEGIN...END;)
     /// </summary>
     /// <param name="ASQL">
-    ///   PL/SQL 블록
+    ///   PL/SQL block
     /// </param>
     procedure ExecuteBlock(const ASQL: string);
 
     /// <summary>
-    ///   DBMS_OUTPUT 버퍼를 읽습니다.
+    ///   Reads the DBMS_OUTPUT buffer.
     /// </summary>
     function ReadDbmsOutput: string;
 
     /// <summary>
-    ///   마지막 에러 메시지
+    ///   Last error message
     /// </summary>
     function ErrorMessage: string;
 
     /// <summary>
-    ///   테이블/뷰 목록 조회
+    ///   Queries the list of tables/views
     /// </summary>
     function GetTables: TArray<TNavTableInfo>;
 
     /// <summary>
-    ///   테이블 컬럼 목록 조회
+    ///   Queries the column list of a table
     /// </summary>
     /// <param name="ATable">
-    ///   테이블명
+    ///   Table name
     /// </param>
     function GetColumns(const ATable: string): TArray<TNavColumnInfo>;
 
     /// <summary>
-    ///   테이블 인덱스 목록 조회
+    ///   Queries the index list of a table
     /// </summary>
     /// <param name="ATable">
-    ///   테이블명
+    ///   Table name
     /// </param>
     function GetIndexes(const ATable: string): TArray<TNavIndexInfo>;
 
     /// <summary>
-    ///   테이블 외래 키 목록 조회
+    ///   Queries the foreign key list of a table
     /// </summary>
     /// <param name="ATable">
-    ///   테이블명
+    ///   Table name
     /// </param>
     function GetForeignKeys(const ATable: string): TArray<TNavForeignKeyInfo>;
 
     /// <summary>
-    ///   테이블 트리거 목록 조회
+    ///   Queries the trigger list of a table
     /// </summary>
     /// <param name="ATable">
-    ///   테이블명
+    ///   Table name
     /// </param>
     function GetTriggers(const ATable: string): TArray<TNavTriggerInfo>;
 
     /// <summary>
-    ///   시퀀스 목록 조회
+    ///   Queries the sequence list
     /// </summary>
     function GetSequences: TArray<string>;
 
     /// <summary>
-    ///   CREATE TABLE/VIEW SQL 조회
+    ///   Queries CREATE TABLE/VIEW SQL
     /// </summary>
     /// <param name="ATable">
-    ///   테이블/뷰명
+    ///   Table/view name
     /// </param>
     function GetTableSQL(const ATable: string): string;
 
     /// <summary>
-    ///   테이블 통합 상세 정보 조회
+    ///   Queries the combined detail information of a table
     /// </summary>
     /// <param name="ATable">
-    ///   테이블명
+    ///   Table name
     /// </param>
     function GetTableInfo(const ATable: string): TNavTableDetail;
 
     /// <summary>
-    ///   실행 중인 쿼리를 중단합니다 (thread-safe).
+    ///   Interrupts the running query (thread-safe).
     /// </summary>
     procedure Interrupt;
     /// <summary>
-    ///   명령 하나의 답을 기다리는 최대 시간(ms)을 정합니다. 0 은 제한 없음(기본).
-    ///   그 시간 동안 서버가 답하지 않으면 그 호출은 예외로 끝나고 연결은 망가진 것으로 표시됩니다(<see cref="Broken"/>).
+    ///   Sets the maximum time to wait for the answer of one command (ms). 0 is no limit (default).
+    ///   If the server does not answer for that time, the call ends with an exception and the connection is marked
+    ///   broken (<see cref="Broken"/>).
     /// </summary>
     /// <param name="ATimeoutMs">
-    ///   제한 시간(ms). 0 이하는 제한 없음
+    ///   Time limit (ms). 0 or less is no limit
     /// </param>
     procedure SetCommandTimeout(ATimeoutMs: Integer);
-    /// <summary>세션을 쓰는 사람의 이름(<c>V$SESSION.CLIENT_IDENTIFIER</c>, 64바이트까지)을 정합니다. 빈 글이면 지웁니다.</summary>
+    /// <summary>Sets the name of the person using the session (<c>V$SESSION.CLIENT_IDENTIFIER</c>, up to 64 bytes).
+/// Empty text erases it.</summary>
     procedure SetClientName(const AName: string);
     /// <summary>
-    ///   답이 없어 버린 연결인지. True 면 닫는 것 말고는 쓸 수 없습니다(이후의 호출은 서버에 가지 않고 바로 실패).
+    ///   Whether the connection was discarded for no answer. If True, it cannot be used except to close it (later
+    ///   calls fail at once without going to the server).
     /// </summary>
     function Broken: Boolean;
     /// <summary>
-    ///   <see cref="SetCommandTimeout"/> 으로 정한 제한 시간(ms). 0 은 제한 없음.
+    ///   Time limit (ms) set with <see cref="SetCommandTimeout"/>. 0 is no limit.
     /// </summary>
     property CommandTimeoutMs: Integer read FCommandTimeoutMs;
 
-    /// <summary>주 Oracle 연결 핸들이 할당되어 있으면 True를 반환합니다.</summary>
+    /// <summary>Returns True if the primary Oracle connection handle is allocated.</summary>
     property Connected: Boolean read GetConnected;
-    /// <summary>비밀번호를 제거하거나 마스킹한 표시용 Oracle 접속 URI를 반환합니다.</summary>
+    /// <summary>Returns the Oracle connection URI for display with the password removed or masked.</summary>
     property ConnectionURI: string read FConnectionURI;
-    /// <summary>SQL 실행에 사용하는 주 Oracle 연결 핸들을 반환합니다. 연결을 열기 전과 닫은 후에는 nil입니다.</summary>
+    /// <summary>Returns the primary Oracle connection handle used for SQL execution. nil before the connection is
+/// opened and after it is closed.</summary>
     property Handle: HOracleDB read FHandle;
-    /// <summary>접속한 서버의 주 버전(11·12·19·23…). 접속 전이거나 배너를 못 읽었으면 0.</summary>
-    /// <remarks>방언·메타 SQL 이 12c 이상 문법(FETCH FIRST·ORACLE_MAINTAINED 등)을 쓸지 고르는 데 쓴다.</remarks>
+    /// <summary>Major version of the connected server (11, 12, 19, 23…). 0 before connecting or if the banner could
+/// not be read.</summary>
+    /// <remarks>Used by the dialect and metadata SQL to choose whether to use 12c-or-later syntax (FETCH FIRST,
+    /// ORACLE_MAINTAINED etc.).</remarks>
     property ServerMajor: Integer read FServerMajor;
-    /// <summary>메타데이터 조회용 연결 핸들을 반환합니다. 별도 연결이 없으면 주 연결 핸들을 반환합니다.</summary>
+    /// <summary>Returns the connection handle for metadata queries. If there is no separate connection, returns the
+/// primary connection handle.</summary>
     property MetaHandle: HOracleDB read GetMetaHandle;
-    /// <summary>구 이름 — <see cref="MetaHandle"/> 를 쓰십시오(당분간 유지).</summary>
+    /// <summary>Old name — use <see cref="MetaHandle"/> (kept for the time being).</summary>
     /// <remarks>
-    ///   주의: 두 번째 연결은 <b>메타데이터 조회 전용</b>인데 이름이 worker 라, 실제로 일을
-    ///   하는 primary 와 주객이 뒤바뀌어 읽혔다. 바깥 코드가 깨지지 않도록 구 이름을
-    ///   당분간 남겨 둔다.
+    ///   Warning: the second connection is for metadata queries only but was named worker, so it read as if
+    ///   it and the primary, which actually does the work, had swapped roles. The old name is kept for the time
+    ///   being so outside code does not break.
     /// </remarks>
     property WorkerHandle: HOracleDB read GetMetaHandle;
   end;

@@ -127,6 +127,7 @@ type
       VarResult, ExcepInfo, ArgErr: Pointer): HResult; stdcall;
   end;
 
+  /// <summary>Puts an ActiveX control (.ocx) on a form. Write its class ID or ProgID in <c>ClassId</c>.</summary>
   TOleControl = class(TCustomControl)
   private
     FClassId: string;

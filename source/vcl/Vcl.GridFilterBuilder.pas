@@ -1,10 +1,10 @@
 ﻿/// <summary>
-///   그리드 필터 빌더의 조건 트리 모델과 편집 다이얼로그.
+///   Condition tree model of the grid filter builder, and the edit dialog.
 /// </summary>
 /// <remarks>
-///   주의: 모델은 그리드를 <b>모른다</b> — 셀 값과 컬럼 타입을 콜백으로 받는다. 그래야 세로
-///   그리드·트리리스트처럼 "행 = 레코드" 축을 쓰지 않는 컨트롤도 같은 트리를 쓸 수 있고,
-///   Vcl.Grid 와의 순환 참조도 생기지 않는다.
+///   Warning: the model does not know the grid: it receives cell values and column types through callbacks.
+///   That way controls without a "row = record" axis, such as a vertical grid or tree list, can use the same tree, and
+///   no circular reference with Vcl.Grid arises.
 /// </remarks>
 unit Vcl.GridFilterBuilder;
 
@@ -18,19 +18,19 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>트리 노드 종류.</summary>
+  /// <summary>Tree node kind.</summary>
   TFilterNodeKind = (
     fnkGroup,
     fnkCondition
   );
 
-  /// <summary>그룹이 자식을 묶는 방식.</summary>
+  /// <summary>How a group combines its children.</summary>
   TFilterGroupKind = (
     fgkAnd,
     fgkOr
   );
 
-  /// <summary>조건 연산자.</summary>
+  /// <summary>Condition operator.</summary>
   TFilterOp = (
     foEqual,
     foNotEqual,
@@ -48,12 +48,12 @@ type
   );
 
   /// <summary>
-  ///   컬럼을 어떤 값으로 견주는지 — 파싱 규칙을 가른다.
+  ///   What value a column is compared as; it selects the parsing rules.
   /// </summary>
   /// <remarks>
-  ///   주의: <c>fckNumber</c> 와 <c>fckDate</c> 를 나누는 이유는 <b>날짜 폴백</b>이다. 숫자 컬럼에서도
-  ///   날짜로 읽어 주면 품번 <c>3-5-2024</c> 같은 값이 날짜로 오인된다. 날짜 폴백은
-  ///   <c>fckDate</c> 에서만 허용한다.
+  ///   Warning: <c>fckNumber</c> and <c>fckDate</c> are separate because of the date fallback. If a numeric
+  ///   column were also read as a date, a value such as part number <c>3-5-2024</c> would be mistaken for a date. The
+  ///   date fallback is allowed only for <c>fckDate</c>.
   /// </remarks>
   TFilterColumnKind = (
     fckText,
@@ -61,25 +61,25 @@ type
     fckDate
   );
 
-  /// <summary>한 행의 지정 컬럼 값을 돌려준다(평가에 쓰는 콜백).</summary>
-  /// <param name="ACol">컬럼 인덱스.</param>
+  /// <summary>Returns the value of the given column of one row (callback used in evaluation).</summary>
+  /// <param name="ACol">Column index.</param>
   TFilterValueProc = reference to function(ACol: Integer): string;
-  /// <summary>한 행의 지정 컬럼이 수나 날짜의 필드면 그 값. 글로 적고 되읽는 일을 던다.</summary>
-  /// <param name="ACol">컬럼 인덱스.</param>
-  /// <param name="AValue">읽은 값.</param>
-  /// <returns>False 면 <c>TFilterValueProc</c> 의 글을 읽는다.</returns>
+  /// <summary>The value if the given column of one row is a numeric or date field. Saves writing it as text and reading it back.</summary>
+  /// <param name="ACol">Column index.</param>
+  /// <param name="AValue">The value read.</param>
+  /// <returns>False means the text of <c>TFilterValueProc</c> is read.</returns>
   TFilterNumberProc = reference to function(ACol: Integer; out AValue: Double): Boolean;
-  /// <summary>그 컬럼의 종류(비교 방식과 값 파싱 규칙을 가른다).</summary>
-  /// <param name="ACol">컬럼 인덱스.</param>
+  /// <summary>The kind of the column (selects the comparison method and value parsing rules).</summary>
+  /// <param name="ACol">Column index.</param>
   TFilterColumnKindProc = reference to function(ACol: Integer): TFilterColumnKind;
-  /// <summary>컬럼의 표시 이름(사람이 읽을 요약 문자열에 쓴다).</summary>
-  /// <param name="ACol">컬럼 인덱스.</param>
+  /// <summary>Display name of the column (used in the human-readable summary string).</summary>
+  /// <param name="ACol">Column index.</param>
   TFilterColumnNameProc = reference to function(ACol: Integer): string;
-  /// <summary>컬럼에 대한 예/아니오 판정(고를 수 있는 컬럼인지 등).</summary>
-  /// <param name="ACol">컬럼 인덱스.</param>
+  /// <summary>Yes/no decision about a column (such as whether it is selectable).</summary>
+  /// <param name="ACol">Column index.</param>
   TFilterColumnFlagProc = reference to function(ACol: Integer): Boolean;
 
-  /// <summary>조건의 비교 값을 수로 읽어 둔 것.</summary>
+  /// <summary>The condition's comparison value read as a number.</summary>
   TFilterReadNumber = record
     IsRead: Boolean;
     IsNumber: Boolean;
@@ -88,7 +88,7 @@ type
     Number: Double;
   end;
 
-  /// <summary>필터 조건 트리의 노드. 그룹이면 자식을 소유한다.</summary>
+  /// <summary>Node of the filter condition tree. A group owns its children.</summary>
   TFilterNode = class
   private
     FChildren: TObjectList<TFilterNode>;
@@ -98,170 +98,171 @@ type
     FOp: TFilterOp;
     FValue1: string;
     FValue2: string;
-    { 행마다 다시 읽지 않도록 읽어 둔 비교 값 }
+    { comparison value read in advance so it is not read again for every row }
     FReads: array[0..1] of TFilterReadNumber;
-    { 숫자 컬럼에서 견줄 수(0: Value1, 1: Value2) }
+    { the number to compare in a numeric column (0: Value1, 1: Value2) }
     function  TryGetNumber(AIndex: Integer; out AValue: Double): Boolean;
   public
     constructor Create(AKind: TFilterNodeKind);
     destructor Destroy; override;
 
-    /// <summary>자식 그룹을 하나 만들어 붙인다.</summary>
-    /// <param name="AGroupKind">묶는 방식.</param>
-    /// <returns>추가된 그룹 노드.</returns>
+    /// <summary>Creates and attaches one child group.</summary>
+    /// <param name="AGroupKind">How it combines.</param>
+    /// <returns>The added group node.</returns>
     function  AddGroup(AGroupKind: TFilterGroupKind = fgkAnd): TFilterNode;
-    /// <summary>자식 조건을 하나 만들어 붙인다.</summary>
-    /// <param name="ACol">대상 컬럼.</param>
-    /// <param name="AOp">연산자.</param>
-    /// <returns>추가된 조건 노드.</returns>
+    /// <summary>Creates and attaches one child condition.</summary>
+    /// <param name="ACol">Target column.</param>
+    /// <param name="AOp">Operator.</param>
+    /// <returns>The added condition node.</returns>
     function  AddCondition(ACol: Integer; AOp: TFilterOp = foEqual): TFilterNode;
-    /// <summary>이 노드와 자식 전부를 깊은 복사한다.</summary>
+    /// <summary>Deep copies this node and all its children.</summary>
     function  Clone: TFilterNode;
-    /// <summary>열이 옮겨졌을 때 조건들이 가리키는 열 번호를 따라 옮긴다(자식 포함).</summary>
-    /// <param name="AFromIndex">옮긴 열의 원래 자리.</param>
-    /// <param name="AToIndex">옮긴 열의 새 자리.</param>
+    /// <summary>When a column has moved, shifts the column numbers the conditions point to (children included).</summary>
+    /// <param name="AFromIndex">Original position of the moved column.</param>
+    /// <param name="AToIndex">New position of the moved column.</param>
     procedure MoveColumn(AFromIndex, AToIndex: Integer);
-    /// <summary>다른 노드의 내용으로 덮어쓴다(자식 포함). 기존 자식은 해제된다.</summary>
-    /// <param name="ASource">복사해 올 노드.</param>
+    /// <summary>Overwrites with the content of another node (children included). Existing children are freed.</summary>
+    /// <param name="ASource">Node to copy from.</param>
     procedure Assign(ASource: TFilterNode);
     /// <summary>
-    ///   이 조건이 판정에 쓸 수 있을 만큼 채워졌는지. 값이 필요한 연산자인데 값이 비어 있으면
-    ///   <b>미완성</b>으로 보고 False 를 돌려줍니다. 그룹 노드는 항상 True 입니다.
+    ///   Whether this condition is filled in enough to be used in the decision. If the operator needs a value and the
+    ///   value is empty, it is considered incomplete and False is returned. A group node is always True.
     /// </summary>
     /// <remarks>
-    ///   주의: '조건 추가' 직후의 노드는 값이 비어 있습니다. 이것을 곧바로 유효한 조건으로 세면
-    ///   사용자가 값을 채우기도 전에 확인만 눌러도 아무 행도 안 남습니다. 필터 행이 빈
-    ///   조건식을 통과로 보는 것(<c>MatchesFilterExpr</c>)과 같은 규칙입니다.
-    ///   <c>foIsEmpty</c>/<c>foIsNotEmpty</c> 는 값이 필요 없으므로 언제나 완성입니다.
+    ///   Warning: a node right after 'add condition' has an empty value. If it counted as a valid condition right
+    ///   away, pressing OK before the user filled the value would leave no rows at all. This is the same rule as the
+    ///   filter row treating an empty expression as passing (<c>MatchesFilterExpr</c>).
+    ///   <c>foIsEmpty</c>/<c>foIsNotEmpty</c> need no value, so they are always complete.
     /// </remarks>
-    /// <returns>판정에 쓸 수 있으면 True.</returns>
+    /// <returns>True if usable in the decision.</returns>
     function  IsComplete: Boolean;
     /// <summary>
-    ///   판정에 쓸 수 있는 조건(<see cref="IsComplete"/>)이 하나라도 들어 있는지.
-    ///   그룹만 있거나 값이 비어 있는 조건뿐이면 False 입니다.
+    ///   Whether it contains at least one condition usable in the decision (<see cref="IsComplete"/>).
+    ///   False if there are only groups or only conditions with empty values.
     /// </summary>
     function  HasConditions: Boolean;
-    /// <summary>이 노드(또는 자손)에 지정 컬럼을 보는 조건이 있는지.</summary>
-    /// <param name="ACol">찾을 컬럼 인덱스.</param>
-    /// <returns>하나라도 있으면 True.</returns>
+    /// <summary>Whether this node (or a descendant) has a condition on the given column.</summary>
+    /// <param name="ACol">Column index to find.</param>
+    /// <returns>True if there is at least one.</returns>
     function  UsesColumn(ACol: Integer): Boolean;
     /// <summary>
-    ///   이 노드와 자손에서 지정 컬럼을 보는 조건을 모두 없앤다. 조건이 사라져 비게 된
-    ///   그룹은 그대로 남는다(빈 그룹은 평가에서 통과이므로 결과에 영향이 없다).
+    ///   Removes all conditions on the given column from this node and its descendants. A group that becomes empty
+    ///   because its conditions are gone stays (an empty group passes in evaluation, so the result is unaffected).
     /// </summary>
-    /// <param name="ACol">지울 컬럼 인덱스.</param>
-    /// <returns>하나라도 지웠으면 True.</returns>
+    /// <param name="ACol">Column index to remove.</param>
+    /// <returns>True if at least one was removed.</returns>
     function  RemoveColumn(ACol: Integer): Boolean;
 
     /// <summary>
-    ///   자식 노드들. <b>그룹 노드에만 있습니다</b> — 조건 노드에서는 <c>nil</c> 이므로
-    ///   <see cref="Kind"/> 를 먼저 확인해야 합니다. 소유하므로 여기서 뺀 노드는 해제됩니다.
+    ///   The child nodes. Only group nodes have them — on a condition node it is <c>nil</c>, so check
+    ///   <see cref="Kind"/> first. They are owned, so a node removed from here is freed.
     /// </summary>
     property Children: TObjectList<TFilterNode> read FChildren;
-    /// <summary>조건이 보는 컬럼 인덱스. 그룹 노드에서는 뜻이 없습니다.</summary>
+    /// <summary>Index of the column the condition looks at. Meaningless on a group node.</summary>
     /// <remarks>
-    ///   주의: 컬럼을 지우거나 순서를 바꿔도 이 값은 따라오지 않습니다(체크리스트·필터 행도
-    ///   마찬가지). 범위를 벗어나면 이름 조회가 "(컬럼 미선택)" 이 되고 그 조건은 평가에서
-    ///   빠집니다 — 예외는 나지 않습니다.
+    ///   Warning: this value does not follow when columns are deleted or reordered (the same for the checklist and
+    ///   filter row). Out of range, the name lookup gives "(컬럼 미선택)" and the condition is left out of evaluation —
+    ///   no exception is raised.
     /// </remarks>
     property ColIndex: Integer read FColIndex write FColIndex;
-    /// <summary>그룹 노드가 자식을 묶는 방식(AND/OR). 조건 노드에서는 뜻이 없습니다.</summary>
+    /// <summary>How a group node combines its children (AND/OR). Meaningless on a condition node.</summary>
     property GroupKind: TFilterGroupKind read FGroupKind write FGroupKind;
-    /// <summary>노드 종류. 생성 후에는 바뀌지 않습니다(그룹↔조건 전환은 새 노드로).</summary>
+    /// <summary>Node kind. Does not change after creation (switching group and condition means a new node).</summary>
     property Kind: TFilterNodeKind read FKind;
-    /// <summary>조건의 연산자. 컬럼 종류에 맞지 않는 연산자는 평가에서 통과 처리됩니다.</summary>
+    /// <summary>The condition's operator. An operator that does not suit the column kind counts as passing in evaluation.</summary>
     property Op: TFilterOp read FOp write FOp;
-    /// <summary>조건의 비교 값. 비어 있으면 미완성으로 보아 평가에서 빠집니다(<see cref="IsComplete"/>).</summary>
+    /// <summary>The condition's comparison value. If empty, it counts as incomplete and is left out of evaluation (<see cref="IsComplete"/>).</summary>
     property Value1: string read FValue1 write FValue1;
-    /// <summary><c>foBetween</c> 의 두 번째 값. 그 외 연산자에서는 쓰지 않습니다.</summary>
+    /// <summary>The second value of <c>foBetween</c>. Not used by other operators.</summary>
     property Value2: string read FValue2 write FValue2;
   end;
 
 /// <summary>
-///   한 행이 트리를 통과하는지 판정한다.
+///   Decides whether one row passes the tree.
 /// </summary>
 /// <remarks>
-///   주의: 자식이 없는 그룹은 <b>통과</b>다 — 사용자가 그룹만 만들고 조건을 아직 넣지 않은 상태가
-///   "아무것도 안 보이는 화면"이 되면 안 된다.
+///   Warning: a group with no children passes — the state where the user made only a group and has not added
+///   conditions yet must not become a "screen showing nothing".
 /// </remarks>
-/// <param name="ANode">평가할 노드. nil 이면 True.</param>
-/// <param name="AGetValue">컬럼 값을 돌려주는 콜백.</param>
-/// <param name="AGetColumnKind">그 컬럼의 종류를 알려주는 콜백. nil 이면 모두 <c>fckText</c> 로 본다.</param>
-/// <param name="AGetNumber">숫자·날짜 컬럼의 값을 바로 주는 콜백. nil 이면 AGetValue 의 글을 읽는다.</param>
-/// <returns>통과하면 True.</returns>
+/// <param name="ANode">Node to evaluate. True if nil.</param>
+/// <param name="AGetValue">Callback that returns a column value.</param>
+/// <param name="AGetColumnKind">Callback that tells the column's kind. If nil, all are treated as <c>fckText</c>.</param>
+/// <param name="AGetNumber">Callback that directly gives the value of a numeric/date column. If nil, the text of AGetValue is read.</param>
+/// <returns>True if it passes.</returns>
 function EvaluateFilterNode(ANode: TFilterNode; const AGetValue: TFilterValueProc;
   const AGetColumnKind: TFilterColumnKindProc; const AGetNumber: TFilterNumberProc = nil): Boolean;
 
-/// <summary>트리를 JSON 문자열로 만든다.</summary>
-/// <param name="ANode">루트 노드.</param>
-/// <returns>JSON. ANode 가 nil 이면 빈 문자열.</returns>
+/// <summary>Turns the tree into a JSON string.</summary>
+/// <param name="ANode">Root node.</param>
+/// <returns>JSON. Empty string if ANode is nil.</returns>
 function FilterNodeToJson(ANode: TFilterNode): string;
 
-/// <summary>연산자를 화면에 보일 글자로 바꾼다(콤보 항목·트리 요약·필터 요약 패널이 함께 쓴다).</summary>
-/// <param name="AOp">연산자.</param>
-/// <returns>표시 문자열.</returns>
+/// <summary>Turns an operator into the text to show on screen (shared by combo items, tree summary and filter summary panel).</summary>
+/// <param name="AOp">Operator.</param>
+/// <returns>Display string.</returns>
 function FilterOpCaption(AOp: TFilterOp): string;
 
 /// <summary>
-///   노드 한 줄 요약 — 그룹은 결합 방식, 조건은 "컬럼 연산자 값".
+///   One-line summary of a node: the combining method for a group, "column operator value" for a condition.
 /// </summary>
 /// <remarks>
-///   주의: 사람이 읽을 요약을 만드는 책임은 이 유닛 <b>한 곳</b>에 둔다 — 다이얼로그 트리와 그리드의
-///   필터 요약 패널이 서로 다른 문구를 쓰면 같은 조건이 두 가지로 보인다.
+///   Warning: the job of making human-readable summaries is kept in one place, this unit — if the dialog tree
+///   and the grid's filter summary panel used different wording, the same condition would look like two.
 /// </remarks>
-/// <param name="ANode">요약할 노드. nil 이면 빈 문자열.</param>
-/// <param name="AGetColumnName">컬럼 이름을 돌려주는 콜백. nil 이거나 빈 문자열이면 "(컬럼 미선택)".</param>
-/// <returns>요약 문자열.</returns>
+/// <param name="ANode">Node to summarize. Empty string if nil.</param>
+/// <param name="AGetColumnName">Callback that returns the column name. If nil or it returns an empty string, "(컬럼 미선택)".</param>
+/// <returns>Summary string.</returns>
 function DescribeFilterNode(ANode: TFilterNode;
   const AGetColumnName: TFilterColumnNameProc): string;
 
 /// <summary>
-///   트리 전체를 한 줄 요약으로 만든다 — 중첩 그룹은 괄호로 묶는다.
+///   Makes a one-line summary of the whole tree; nested groups are put in parentheses.
 /// </summary>
-/// <param name="ANode">루트 노드. nil 이면 빈 문자열.</param>
-/// <param name="AGetColumnName">컬럼 이름을 돌려주는 콜백.</param>
-/// <returns>요약 문자열. 조건이 하나도 없으면 빈 문자열.</returns>
+/// <param name="ANode">Root node. Empty string if nil.</param>
+/// <param name="AGetColumnName">Callback that returns the column name.</param>
+/// <returns>Summary string. Empty string if there is no condition at all.</returns>
 function DescribeFilterTree(ANode: TFilterNode;
   const AGetColumnName: TFilterColumnNameProc): string;
 
 /// <summary>
-///   필터 비교에 쓸 날짜를 읽는다. 날짜+시각 → 날짜 → ISO 순으로 세 번 본다.
+///   Reads a date for filter comparison. Tries three times: date+time, then date, then ISO.
 /// </summary>
 /// <remarks>
-///   주의: 그리드는 날짜 셀을 <b>문자열</b>로 들고 있고(앱이 <c>FormatDateTime</c> 으로 넣는다),
-///   그 형식은 ISO 8601 <c>YYYY-MM-DD HH:NN:SS</c> 까지 온다. 날짜만 읽으려 하면 시각 꼬리
-///   때문에 실패해 그 조건이 아무 행도 통과시키지 못한다.
-///   주의: 호출부는 <b>날짜 컬럼에서만</b> 이 폴백을 태워야 한다 — 숫자 컬럼까지 태우면 품번
-///   <c>3-5-2024</c> 같은 값이 날짜로 오인된다.
+///   Warning: the grid holds date cells as strings (the app puts them in with <c>FormatDateTime</c>), and the
+///   format can go as far as ISO 8601 <c>YYYY-MM-DD HH:NN:SS</c>. Reading only a date fails because of the time tail,
+///   and the condition then lets no row pass.
+///   Warning: callers must use this fallback only on date columns — used on numeric columns too, a value such
+///   as part number <c>3-5-2024</c> is mistaken for a date.
 /// </remarks>
-/// <param name="AText">셀 또는 조건에 들어 있는 글자.</param>
-/// <param name="AValue">읽어 낸 날짜(시각을 포함할 수 있다).</param>
-/// <returns>읽었으면 True.</returns>
+/// <param name="AText">Text in a cell or a condition.</param>
+/// <param name="AValue">The date read (may include a time).</param>
+/// <returns>True if read.</returns>
 function TryParseFilterDate(const AText: string; out AValue: TDateTime): Boolean;
 
-/// <summary>필터가 셀·조건의 숫자를 읽는다 — 그리드가 숫자 열로 판정하는 것과 같은 규칙.</summary>
+/// <summary>Reads a number from a cell or condition for the filter, by the same rule the grid uses to judge a numeric column.</summary>
 /// <remarks>
-///   주의: 로캘 서식으로 먼저 읽고, 안 되면 천 단위 쉼표를 걷어 점(.) 소수로 읽는다 — 그리드가 「1,234.50」 이나
-///   쉼표 로캘의 「3.14」 를 숫자 열로 판정하는데, 필터가 로캘로만 읽으면 그 셀들이 모든 비교에서 떨어졌다.
+///   Warning: reads with the locale format first, and failing that strips thousands commas and reads with a dot (.)
+///   decimal point — the grid judges "1,234.50", or "3.14" in a comma locale, as a numeric column, and if the filter
+///   read only by locale those cells would fail every comparison.
 /// </remarks>
-/// <param name="AText">셀 또는 조건의 글자.</param>
-/// <param name="AValue">읽어 낸 수.</param>
-/// <returns>읽었으면 True.</returns>
+/// <param name="AText">Text of the cell or condition.</param>
+/// <param name="AValue">The number read.</param>
+/// <returns>True if read.</returns>
 function TryParseFilterNumber(const AText: string; out AValue: Double): Boolean;
 
-/// <summary>두 수를 견줍니다. <c>Double</c> 로 같아 보이면 적힌 글을 십진수로 읽어 끝자리까지 봅니다.</summary>
-/// <param name="ALeftText">왼쪽 수가 적힌 글.</param>
-/// <param name="ARightText">오른쪽 수가 적힌 글.</param>
-/// <param name="ALeft"><see cref="TryParseFilterNumber"/> 로 읽은 왼쪽 수.</param>
-/// <param name="ARight"><see cref="TryParseFilterNumber"/> 로 읽은 오른쪽 수.</param>
-/// <returns>왼쪽이 작으면 음수, 같으면 0, 크면 양수.</returns>
+/// <summary>Compares two numbers. If they look equal as <c>Double</c>, the written texts are read as decimals and compared to the last digit.</summary>
+/// <param name="ALeftText">Text in which the left number is written.</param>
+/// <param name="ARightText">Text in which the right number is written.</param>
+/// <param name="ALeft">Left number read with <see cref="TryParseFilterNumber"/>.</param>
+/// <param name="ARight">Right number read with <see cref="TryParseFilterNumber"/>.</param>
+/// <returns>Negative if the left is smaller, 0 if equal, positive if greater.</returns>
 function CompareFilterNumbers(const ALeftText, ARightText: string; const ALeft, ARight: Double): Integer;
 
 /// <summary>
-///   JSON 에서 트리를 만든다. 형식이 어긋나면 nil 을 돌려주고 로그를 남긴다.
+///   Builds a tree from JSON. On a format mismatch, returns nil and writes a log.
 /// </summary>
-/// <param name="AJson">읽을 JSON.</param>
-/// <returns>새 루트 노드(호출자가 소유). 실패하면 nil.</returns>
+/// <param name="AJson">JSON to read.</param>
+/// <returns>New root node (owned by the caller). nil on failure.</returns>
 function FilterNodeFromJson(const AJson: string): TFilterNode;
 
 resourcestring

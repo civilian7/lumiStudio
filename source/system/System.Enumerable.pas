@@ -1,7 +1,7 @@
 ﻿/// <summary>
-///   LINQ 스타일 컬렉션 쿼리(즉시평가/eager — 각 연산이 새 배열 생성, lazy 아님).
-///     동일타입 변환(Where/Take/Skip/Reverse/Distinct/Sort/Concat)은 TEnumerableExt&lt;T&gt; fluent 메서드,
-///     타입변환(Map)은 TEnum 독립 제네릭 클래스 메서드(컴파일 안정).
+///   LINQ-style collection queries (eager: each operation creates a new array, not lazy).
+///     Same-type transforms (Where/Take/Skip/Reverse/Distinct/Sort/Concat) are fluent methods of TEnumerableExt&lt;T&gt;;
+///     type conversion (Map) is a standalone generic class method of TEnum (stable to compile).
 /// </summary>
 unit System.Enumerable;
 
@@ -18,70 +18,71 @@ resourcestring
   SEnumerableFirstNoMatchingElement = 'TEnumerableExt.First: 조건을 만족하는 원소 없음';
 
 type
-  /// <summary>First에서 조건을 만족하는 원소가 없을 때 발생하는 예외.</summary>
+  /// <summary>Exception raised by First when no element satisfies the condition.</summary>
   EEnumError = class(Exception);
 
   /// <summary>
-  ///   배열 위의 fluent 쿼리(eager). From 으로 시작, 변환 체인 후 종단 연산.
+  ///   Fluent query over an array (eager). Starts with From; a chain of transforms ends with a terminal operation.
   /// </summary>
   TEnumerableExt<T> = record
   strict private
     FItems: TArray<T>;
   public
-    /// <summary>ASeed에서 시작해 누적값과 각 원소를 AFunc에 순서대로 전달해 얻은 최종값.</summary>
+    /// <summary>The final value from passing the accumulator, starting at ASeed, and each element to AFunc in order.</summary>
     function  Aggregate(const ASeed: T; const AFunc: TFunc<T, T, T>): T;
-    /// <summary>모든 원소가 조건을 만족하는지 여부(빈 배열이면 True).</summary>
+    /// <summary>Whether all elements satisfy the condition (True for an empty array).</summary>
     function  All(const APredicate: TFunc<T, Boolean>): Boolean;
-    /// <summary>조건을 만족하는 원소가 하나라도 있는지 여부.</summary>
+    /// <summary>Whether at least one element satisfies the condition.</summary>
     function  Any(const APredicate: TFunc<T, Boolean>): Boolean;
-    /// <summary>현재 원소 뒤에 AOther의 원소를 순서대로 이어 붙인 새 배열.</summary>
+    /// <summary>A new array with the elements of AOther appended in order after the current elements.</summary>
     function  Concat(const AOther: TEnumerableExt<T>): TEnumerableExt<T>;
-    /// <summary>기본 동등성 비교자로 AValue와 같은 원소가 있는지 여부.</summary>
+    /// <summary>Whether there is an element equal to AValue by the default equality comparer.</summary>
     function  Contains(const AValue: T): Boolean;
-    /// <summary>현재 배열에 들어 있는 전체 원소 수.</summary>
+    /// <summary>Total number of elements in the current array.</summary>
     function  Count: Integer;
-    /// <summary>기본 동등성 비교자로 중복을 판별해 각 값의 첫 원소만 남긴 새 배열.</summary>
+    /// <summary>A new array keeping only the first of each value, with duplicates judged by the default comparer.</summary>
     function  Distinct: TEnumerableExt<T>;
-    /// <summary>조건을 만족하는 첫 원소. 해당 원소가 없으면 EEnumError 발생.</summary>
-    function  First(const APredicate: TFunc<T, Boolean>): T;           // 없으면 EEnumError
-    /// <summary>조건을 만족하는 첫 원소. 해당 원소가 없으면 Default(T).</summary>
-    /// <remarks>주의: 일치하는 원소의 값이 Default(T)일 수 있으므로 반환값만으로는 일치 여부를 구분할 수 없음.</remarks>
-    function  FirstOrDefault(const APredicate: TFunc<T, Boolean>): T;  // 없으면 Default(T)
-    /// <summary>각 원소에 배열 순서대로 AAction을 한 번씩 호출.</summary>
+    /// <summary>The first element satisfying the condition. Raises EEnumError if there is none.</summary>
+    function  First(const APredicate: TFunc<T, Boolean>): T;           // EEnumError if none
+    /// <summary>The first element satisfying the condition. Default(T) if there is none.</summary>
+    /// <remarks>Warning: a matching element may itself be Default(T), so the return value alone does not tell
+    /// whether there was a match.</remarks>
+    function  FirstOrDefault(const APredicate: TFunc<T, Boolean>): T;  // Default(T) if none
+    /// <summary>Calls AAction once for each element in array order.</summary>
     procedure ForEach(const AAction: TProc<T>);
-    /// <summary>입력 배열을 복사 없이 참조하는 쿼리의 시작점.</summary>
-    /// <remarks>주의: 같은 배열을 공유하므로 입력 배열의 원소를 수정하면 쿼리에도 반영됨.</remarks>
+    /// <summary>Starting point of a query that references the input array without copying.</summary>
+    /// <remarks>Warning: the same array is shared, so modifying elements of the input array is reflected in the query.</remarks>
     class function From(const AItems: TArray<T>): TEnumerableExt<T>; static;
-    /// <summary>현재 배열에 원소가 하나도 없는지 여부.</summary>
+    /// <summary>Whether the current array has no elements.</summary>
     function  IsEmpty: Boolean;
-    /// <summary>현재 원소의 순서를 뒤집은 새 배열.</summary>
+    /// <summary>A new array with the current elements in reverse order.</summary>
     function  Reverse: TEnumerableExt<T>;
-    /// <summary>앞에서 ACount개를 건너뛴 뒤 남은 원소를 담은 새 배열.</summary>
-    /// <param name="ACount">건너뛸 원소 수. 음수는 0, 배열 길이 초과는 배열 길이로 처리.</param>
+    /// <summary>A new array with the elements left after skipping ACount from the front.</summary>
+    /// <param name="ACount">Elements to skip. Negative is treated as 0, over the array length as the length.</param>
     function  Skip(ACount: Integer): TEnumerableExt<T>;
-    /// <summary>기본 비교자로 현재 원소를 오름차순 정렬한 새 배열.</summary>
-    function  Sort: TEnumerableExt<T>;                                  // 기본 비교자
-    /// <summary>AComparison이 정하는 순서로 현재 원소를 정렬한 새 배열.</summary>
+    /// <summary>A new array with the current elements sorted ascending by the default comparer.</summary>
+    function  Sort: TEnumerableExt<T>;                                  // default comparer
+    /// <summary>A new array with the current elements sorted in the order AComparison defines.</summary>
     function  SortBy(const AComparison: TComparison<T>): TEnumerableExt<T>;
-    /// <summary>앞에서 ACount개의 원소를 담은 새 배열.</summary>
-    /// <param name="ACount">가져올 원소 수. 음수는 0, 배열 길이 초과는 배열 길이로 처리.</param>
+    /// <summary>A new array with ACount elements from the front.</summary>
+    /// <param name="ACount">Elements to take. Negative is treated as 0, over the array length as the length.</param>
     function  Take(ACount: Integer): TEnumerableExt<T>;
-    /// <summary>현재 배열의 원소를 같은 순서로 복사한 새 배열.</summary>
+    /// <summary>A new array copying the current array's elements in the same order.</summary>
     function  ToArray: TArray<T>;
-    /// <summary>조건을 만족하는 원소만 기존 순서대로 담은 새 배열.</summary>
+    /// <summary>A new array with only the elements satisfying the condition, in their original order.</summary>
     function  Where(const APredicate: TFunc<T, Boolean>): TEnumerableExt<T>;
   end;
 
   /// <summary>
-  ///   타입 변환/생성 헬퍼(독립 제네릭 클래스 메서드).
+  ///   Type conversion and creation helpers (standalone generic class methods).
   /// </summary>
   TEnum = class
     /// <summary>
-    ///   각 원소를 변환한 새 배열.
+    ///   A new array with each element converted.
     /// </summary>
     class function Map<TSource, TResult>(const ASource: TArray<TSource>; const ASelector: TFunc<TSource, TResult>): TArray<TResult>; static;
     /// <summary>
-    ///   [AStart, AStart+ACount) 정수 배열.
+    ///   Integer array [AStart, AStart+ACount).
     /// </summary>
     class function Range(AStart, ACount: Integer): TArray<Integer>; static;
   end;

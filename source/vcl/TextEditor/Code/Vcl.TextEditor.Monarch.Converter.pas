@@ -9,11 +9,11 @@ uses
   System.JsonHelpers;
 {$ENDREGION}
 
-/// <summary>Monarch JSON을 TTextEditor 하이라이터 JSON으로 변환합니다.</summary>
-/// <param name="AMonarchJson">Monarch 형식 JSON 문자열</param>
-/// <param name="ALangName">언어 이름 (Sample 생성에 사용)</param>
-/// <param name="AReport">번역하지 못한 토크나이저 규칙 수 보고 문자열</param>
-/// <returns>TTextEditor 하이라이터 JSON 문자열</returns>
+/// <summary>Converts Monarch JSON into TTextEditor highlighter JSON.</summary>
+/// <param name="AMonarchJson">JSON string in Monarch format</param>
+/// <param name="ALangName">Language name (used to generate the Sample)</param>
+/// <param name="AReport">Report string with the number of tokenizer rules that could not be translated</param>
+/// <returns>TTextEditor highlighter JSON string</returns>
 function ConvertMonarch(const AMonarchJson, ALangName: string; out AReport: string): string;
 
 implementation

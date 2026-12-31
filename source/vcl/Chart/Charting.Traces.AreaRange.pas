@@ -1,5 +1,6 @@
-﻿/// <summary>arearange 트레이스 — X 를 따라 Finance.Low~High 사이를 채운 밴드(신뢰구간·최저최고 등).
-/// 상단(High) 폴리라인 → 하단(Low) 역순 폴리라인으로 닫아 채우고, 경계선을 옵션 stroke. 'arearange' 자가 등록.</summary>
+﻿/// <summary>arearange trace: a band filled between Finance.Low~High along X (confidence interval, min and max and so
+/// on). Closed by the top (High) polyline → bottom (Low) polyline in reverse and filled, with the border stroked as
+/// an option. Self-registers 'arearange'.</summary>
 unit Charting.Traces.AreaRange;
 
 interface
@@ -12,10 +13,11 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>'arearange' 트레이스 렌더러. Finance.High 와 Finance.Low 사이를 밴드로 채운다.</summary>
+  /// <summary>'arearange' trace renderer. Fills a band between Finance.High and Finance.Low.</summary>
   TChartAreaRangeRenderer = class(TInterfacedObject, IChartTraceRenderer)
   public
-    /// <summary>상단(High) 경로와 하단(Low) 역순 경로로 닫은 밴드를 채우고, 경계선을 옵션에 따라 긋는다.</summary>
+    /// <summary>Fills the band closed by the top (High) path and the bottom (Low) path in reverse, and draws the border
+/// according to the options.</summary>
     procedure Render(const ATrace: TChartTrace; const ACtx: TChartRenderContext;
       const ACanvas: TCanvasBase);
   end;

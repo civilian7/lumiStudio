@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   범용 페이지 컨트롤. 탭 스트립과 확장 가능한 도구모음을 제공합니다.
+///   General-purpose page control. Provides a tab strip and an extensible toolbar.
 /// </summary>
 unit Vcl.PageControl;
 
@@ -41,7 +41,7 @@ uses
 {$ENDREGION}
 
 const
-  { 열거형 멤버 재노출 — 이 유닛을 쓰던 코드가 Vcl.TabStyleRenderer 를 uses 하지 않아도 되게 한다. }
+  { Re-exports enum members: so code using this unit need not use Vcl.TabStyleRenderer. }
   tsFlat      = Vcl.TabStyleRenderer.tsFlat;
   tsUnderline = Vcl.TabStyleRenderer.tsUnderline;
   tsRounded   = Vcl.TabStyleRenderer.tsRounded;
@@ -63,72 +63,72 @@ type
   TPageControl = class;
 
   /// <summary>
-  ///   페이지 컨트롤 옵션
+  ///   Page control option
   /// </summary>
   TPageControlOption = (
-    pcoAllowTabDrag,   /// 탭 드래그 앤 드롭 재배치 허용
-    pcoAllowTabDetach  /// 탭을 바 밖으로 드래그해 별도 창으로 분리(tear-off) 허용
+    pcoAllowTabDrag,   /// Allows reordering tabs by drag and drop
+    pcoAllowTabDetach  /// Allows dragging a tab out of the bar to detach it into a separate window (tear-off)
   );
 
   /// <summary>
-  ///   페이지 컨트롤 옵션 집합
+  ///   Set of page control options
   /// </summary>
   TPageControlOptions = set of TPageControlOption;
 
-  /// <summary>탭 바를 어느 변에 둘지.</summary>
-  { 주의: 정의는 Vcl.TabStyleRenderer 에 있다 — TTabControl 도 같은 값을 받는다. 여기서는 재노출만 한다
-    (멤버는 위 const 블록). }
+  /// <summary>Which edge the tab bar is on.</summary>
+  { Warning: the definition is in Vcl.TabStyleRenderer: TTabControl takes the same values. Only re-exported here
+    (the members are in the const block above). }
   TTabPosition = Vcl.TabStyleRenderer.TTabPosition;
 
-  /// <summary>탭을 바의 어느 쪽부터 채울지.</summary>
+  /// <summary>From which side of the bar tabs are filled.</summary>
   TTabAlignment = (
-    /// <summary>왼쪽부터(기본).</summary>
+    /// <summary>From the left (default).</summary>
     taTabLeft,
-    /// <summary>오른쪽 끝에 붙여서.</summary>
+    /// <summary>Attached to the right end.</summary>
     taTabRight
   );
 
   /// <summary>
-  ///   탭 스크롤 화살표 버튼의 표시 방식(흐리게 둘지, 감출지).
+  ///   How tab scroll arrow buttons are displayed (dimmed or hidden).
   /// </summary>
   TTabScrollButtonMode = (
-    /// <summary>항상 자리를 차지하고, 스크롤 불가 방향은 흐리게(기존 동작).</summary>
+    /// <summary>Always takes its place; the direction that cannot scroll is dimmed (existing behavior).</summary>
     tsbAlways,
-    /// <summary>스크롤할 수 있는 방향의 버튼만 그린다(불가 방향은 그리지 않음).</summary>
+    /// <summary>Draws only the buttons for directions that can scroll (others are not drawn).</summary>
     tsbAuto,
-    /// <summary>스크롤 버튼을 아예 그리지 않는다.</summary>
+    /// <summary>Draws no scroll buttons at all.</summary>
     tsbNever
   );
 
-  /// <summary>탭 아이콘을 캡션의 어느 쪽에 그릴지.</summary>
+  /// <summary>On which side of the caption the tab icon is drawn.</summary>
   TTabIconPos = (
     tipLeft,
     tipRight
   );
 
-  /// <summary>탭의 닫기(x) 버튼을 언제 보일지.</summary>
+  /// <summary>When the tab close (x) button is shown.</summary>
   TTabCloseStyle = (
-    tcsNone,           /// 닫기 버튼 없음
-    tcsAll,            /// 항상(모든 탭에 표시)
-    tcsActive,         /// 액티브 탭에만 표시
-    tcsActiveOrHover,  /// 활성 탭 또는 마우스 호버 탭에 표시
-    /// <summary>마우스가 올라간 탭에만 표시(활성 탭이라도 호버 전에는 감춘다).</summary>
+    tcsNone,           /// No close button
+    tcsAll,            /// Always (shown on all tabs)
+    tcsActive,         /// Shown only on the active tab
+    tcsActiveOrHover,  /// Shown on the active tab or the mouse-hovered tab
+    /// <summary>Shown only on the tab under the mouse (even the active tab hides it before hover).</summary>
     /// <remarks>
-    ///   주의: <b>맨 끝에 둔다</b> — 가운데 끼우면 기존 서수가 밀려, 저장된 설정·<c>.dfm</c> 의
-    ///   정수 값이 <b>다른 스타일로 조용히 읽힌다</b>.
+    ///   Warning: <c>put it at the very end</c>: inserting it in the middle shifts existing ordinals, and integer values
+    ///   in saved settings and the form file are <c>silently read as another style</c>.
     /// </remarks>
     tcsHover
   );
 
   /// <summary>
-  ///   탭 렌더링 스타일
+  ///   Tab rendering style
   /// </summary>
-  { 주의: 탭 모양의 정의는 Vcl.TabStyleRenderer 가 단일 출처다 — TTabSet·TTabControl 도 같은
-    열거형을 쓰도록 공통화했다(리뷰 225). 여기서는 기존 코드 호환을 위해 재노출만 한다. }
+  { Warning: Vcl.TabStyleRenderer is the single source of the tab shape definitions: shared so that TTabSet and TTabControl
+    use the same enum. Only re-exported here for existing code compatibility. }
   TTabStyle = Vcl.TabStyleRenderer.TTabStyle;
 
   /// <summary>
-  ///   탭 관련 옵션을 묶어서 관리합니다.
+  ///   Bundles and manages tab-related options.
   /// </summary>
   TTabOptions = class(TProperty)
   private
@@ -172,84 +172,88 @@ type
     constructor Create(AOwner: TPageControl); reintroduce;
 
   published
-    { 주의: 하위 객체의 프로퍼티도 published 여야 <b>중첩 스트리밍</b>(TabOptions.Style = ...)이 된다.
-      부모에서 TabOptions 만 published 로 올리고 여기를 public 으로 두면
-      "Property Style does not exist" 로 폼 로드가 실패한다 — 실제로 그렇게 한 번 실패했다. }
-    /// <summary>탭을 바의 어느 쪽부터 채울지(기본 왼쪽).</summary>
+    { Warning: the sub-object's properties must also be published for <c>nested streaming</c> (TabOptions.Style = ...) to work.
+      Raising only TabOptions as published in the parent and leaving these public makes form loading fail with
+      "Property Style does not exist": it actually failed like that once. }
+    /// <summary>From which side of the bar tabs are filled (default left).</summary>
     property Alignment: TTabAlignment read FAlignment write FAlignment default taTabLeft;
-    /// <summary>탭 바 높이(px). 최소 20.</summary>
+    /// <summary>Tab bar height (px). Minimum 20.</summary>
     property BarHeight: Integer read FBarHeight write SetBarHeight default 30;
-    /// <summary>탭 인접 가로선(baseline)을 그릴지. 기본 True.
-    ///   크롬 탭 계열(tsRounded/tsCompact/tsTrapezoid)에서 탭 바와 콘텐츠 사이에 가로선을 긋되
-    ///   <b>활성 탭 구간은 끊어</b> 활성 탭이 콘텐츠와 이어지게 한다.
-    ///   <para>tsLine 은 이 선이 스타일의 본질이라 옵션과 무관하게 항상 그린다.
-    ///   FShowBorder 가 켜져 있으면 그쪽 콘텐츠 테두리가 이미 baseline 을 포함하므로 중복 없이
-    ///   건너뛴다.</para></summary>
+    /// <summary>Whether to draw the horizontal line (baseline) next to the tabs. Default True.
+    ///   In the Chrome tab family (tsRounded/tsCompact/tsTrapezoid), draws a horizontal line between tab bar and
+    ///   content but <c>breaks it at the active tab</c> so the active tab joins the content.
+    ///   <para>For tsLine this line is the essence of the style and is always drawn regardless of the option.
+    ///   When FShowBorder is on, that content border already includes the baseline, so it is skipped to avoid
+    ///   duplication.</para></summary>
     property BaseLine: Boolean read FBaseLine write SetBaseLine default True;
-    /// <summary>닫기 버튼(x) 글리프 크기(px). 기본 16.</summary>
+    /// <summary>Close button (x) glyph size (px). Default 16.</summary>
     property CloseSize: Integer read FCloseSize write SetCloseSize default 16;
-    /// <summary>탭의 닫기(x) 버튼을 언제 보일지.</summary>
+    /// <summary>When the tab close (x) button is shown.</summary>
     property CloseStyle: TTabCloseStyle read FCloseStyle write FCloseStyle default tcsNone;
-    /// <summary>[tsRounded/tsLine/tsCompact] 크롬 탭의 모서리 반경(px, tpBottom 이면 하단 모서리).
-    ///   기본 7. 클수록 둥글다(작게 쓰는 tsCompact 탭에는 3~4 권장).</summary>
+    /// <summary>[tsRounded/tsLine/tsCompact] Corner radius of Chrome tabs (px; bottom corners for tpBottom).
+    ///   Default 7. Larger is rounder (3~4 recommended for tsCompact tabs used small).</summary>
     property CornerRadius: Integer read FCornerRadius write SetCornerRadius default 7;
-    /// <summary>탭 아이콘을 캡션의 <b>왼쪽</b>에 둘지 <b>오른쪽</b>에 둘지(기본 왼쪽).</summary>
+    /// <summary>Whether the tab icon is on the <c>left</c> or <c>right</c> of the caption (default left).</summary>
     /// <remarks>
-    ///   주의: <b>아이콘은 캡션을 밀어내지 않는다.</b> 캡션은 언제나 탭 한가운데 서고 아이콘은
-    ///   그 위에 <b>겹쳐 그린다</b> — 아이콘+캡션을 한 덩이로 가운데 놓으면 산술적으로는
-    ///   맞는데 눈에는 <b>캡션이 반대쪽으로 치우쳐</b> 보인다. 탭에서 읽는 것은 캡션이고
-    ///   아이콘은 곁들인 표지라, 사람은 캡션을 기준으로 가운데를 잡기 때문이다.
-    ///   주의: <b>자리는 양쪽에 비운다</b>(<see cref="TPageControl.GetTabWidth"/>) — 아이콘이
-    ///     한쪽에만 있어도 반대쪽에 같은 폭을 비워야 가운데 선 캡션이 아이콘을 침범하지 않는다.
+    ///   Warning: <c>the icon does not push the caption.</c> The caption always stands in the middle of the tab and the
+    ///   icon is <c>drawn over</c> it: centering icon+caption as one lump is arithmetically right but to the eye the
+    ///   <c>caption looks shifted to the other side</c>. What one reads in a tab is the caption and the icon is an
+    ///   accompanying mark, so people judge the center by the caption.
+    ///   Warning: <c>room is left on both sides</c> (<see cref="TPageControl.GetTabWidth"/>): even with an icon on one
+    ///     side only, the same width must be left on the other so the centered caption does not intrude on the icon.
     /// </remarks>
     property IconPos: TTabIconPos read FIconPos write SetIconPos default tipLeft;
-    /// <summary>탭 아이콘 크기(px). 기본 16.</summary>
+    /// <summary>Tab icon size (px). Default 16.</summary>
     property IconSize: Integer read FIconSize write SetIconSize default 16;
-    /// <summary>[tsRounded/tsLine] 탭 본체 좌우 인셋(px). 기본 0 — 본체가 칸 끝까지 닿고 어깨 곡선이 이웃에 얹혀
-    ///   탭이 겹쳐 보인다(크롬 인터록). 키우면 탭 사이에 바탕이 드러나 낱장으로 떨어진다.</summary>
+    /// <summary>[tsRounded/tsLine] Left/right inset of the tab body (px). Default 0: the body reaches the cell ends and the
+    ///   shoulder curves lay over neighbors so tabs look overlapped (Chrome interlock). Increasing it shows the
+    ///   background between tabs so they separate into single pieces.</summary>
     property Inset: Integer read FInset write SetInset default 0;
     /// <summary>
-    ///   첫 탭이 시작하는 쪽의 여백(96DPI 논리 px, 기본 8). <see cref="Alignment"/> 방향을 따릅니다.
+    ///   Margin on the side where the first tab starts (96DPI logical px, default 8). Follows the
+    ///   <see cref="Alignment"/> direction.
     /// </summary>
     property MarginStart: Integer read FMarginStart write SetMarginStart default 8;
     /// <summary>
-    ///   변경 표시 점의 색. <c>clNone</c>(기본)이면 <b>캡션 색을 따라갑니다</b>.
+    ///   Color of the modified mark dot. With <c>clNone</c> (default) it <c>follows the caption color</c>.
     /// </summary>
     /// <remarks>
-    ///   주의: 기본이 캡션 색인 데는 이유가 있다 — 활성·비활성·호버에서 캡션이 흐려질 때
-    ///   점도 <b>함께</b> 흐려져야 한 덩어리로 읽힌다. 색을 박으면 비활성 탭에서 점만
-    ///   또렷해져 그 탭이 선택된 것처럼 보인다.
-    ///   <para>그래도 「저장 안 됨」을 눈에 띄게 하려는 것이 목적이라면 주황·붉은 계열을
-    ///   지정한다. 그때는 <b>일부러</b> 튀게 하는 것이므로 위 우려가 곧 의도가 된다.</para>
+    ///   Warning: there is a reason the default is the caption color: when the caption dims in active, inactive and
+    ///   hover states, the dot must dim <c>together</c> to read as one lump. With a fixed color, only the dot is sharp
+    ///   on an inactive tab and that tab looks selected.
+    ///   <para>Still, if the aim is to make "not saved" stand out, specify an orange or red color. Then it is
+    ///   <c>deliberately</c> made to stand out, so the concern above becomes the intent.</para>
     /// </remarks>
     property ModifiedColor: TColor read FModifiedColor write SetModifiedColor default clNone;
 
-    /// <summary>탭 하나의 최대 너비(96DPI 논리 px). 0(기본)이면 제한 없음.</summary>
+    /// <summary>Maximum width of one tab (96DPI logical px). 0 (default) means no limit.</summary>
     property MaxWidth: Integer read FMaxWidth write SetMaxWidth default 0;
-    /// <summary>탭 하나의 최소 너비(96DPI 논리 px, 기본 60).</summary>
+    /// <summary>Minimum width of one tab (96DPI logical px, default 60).</summary>
     property MinWidth: Integer read FMinWidth write SetMinWidth default 0;
-    /// <summary>탭 라벨 좌우 여백(96DPI 논리 px, 기본 24).</summary>
+    /// <summary>Left/right padding of the tab label (96DPI logical px, default 24).</summary>
     property Padding: Integer read FPadding write SetPadding default 14;
-    /// <summary>탭 바를 어느 변에 둘지(기본 위). 왼쪽·오른쪽은 탭 줄을 돌려 세로 띠로 둔다.</summary>
+    /// <summary>Which edge the tab bar is on (default top). Left and right place the tab line rotated as a vertical
+/// strip.</summary>
     property Position: TTabPosition read FPosition write SetPosition default tpTop;
-    /// <summary>[tsRounded/tsLine] 어깨 곡선 폭(px). [tsTrapezoid] 대각선 베벨 폭(px). 기본 9. 클수록
-    ///   모서리가 더 벌어진다.</summary>
+    /// <summary>[tsRounded/tsLine] Shoulder curve width (px). [tsTrapezoid] Diagonal bevel width (px). Default 9. Larger
+    ///   spreads the corners more.</summary>
     property ShoulderWidth: Integer read FShoulderWidth write SetShoulderWidth default 9;
-    /// <summary>탭 영역 우클릭 시 컨텍스트 메뉴(고정·닫기·다른 탭 닫기·오른쪽 탭 닫기·모두 닫기)를
-    ///   띄울지. 기본 True. False 면 우클릭에 반응하지 않습니다(같은 기능을 앱 메인메뉴로만 제공하고 싶을 때).</summary>
+    /// <summary>Whether to show a context menu on right click in the tab area (pin, close, close others, close tabs to
+    ///   the right, close all). Default True. If False, right click does nothing (when you want to offer the same
+    ///   functions only in the app's main menu).</summary>
     property ShowContextMenu: Boolean read FShowContextMenu write FShowContextMenu default True;
     /// <summary>
-    ///   탭에 마우스를 올리면 미리보기 창(제목+썸네일+푸터)을 표시할지. 기본 False.
-    ///   내용은 <see cref="TPageControl.OnTabPreview"/> 이벤트에서 채웁니다.
+    ///   Whether to show a preview window (title + thumbnail + footer) when the mouse is on a tab. Default False.
+    ///   Fill the content in the <see cref="TPageControl.OnTabPreview"/> event.
     /// </summary>
     property ShowPreview: Boolean read FShowPreview write FShowPreview default False;
-    /// <summary>탭 렌더링 스타일(선·둥근 크롬 탭·사다리꼴 등).</summary>
+    /// <summary>Tab rendering style (line, rounded Chrome tab, trapezoid etc.).</summary>
     property Style: TTabStyle read FStyle write SetStyle default tsLine;
   end;
 
   /// <summary>
-  ///   페이지 탭 시트. 기본 컨테이너로, 서브클래스에서 확장합니다.
-  ///   ITabDocument 를 기본 구현 — 파생 클래스에서 virtual 메서드 오버라이드로 확장.
+  ///   Page tab sheet. The basic container, extended by subclasses.
+  ///   Implements ITabDocument by default: extend by overriding virtual methods in derived classes.
   /// </summary>
   TPageTabSheet = class(TCustomControl, ITabDocument)
   private
@@ -290,12 +294,12 @@ type
     procedure CaptionChanged; override;
 
     procedure AdjustClientRect(var ARect: TRect); override;
-    /// <summary>주의: 자식이 둥근 모서리 바깥을 메울 때 묻는 색입니다. <c>Paint</c> 와 같은
-    ///   규칙(스타일 <c>Bg</c> → <c>Color</c>)을 돌려줍니다.</summary>
-    /// <remarks>주의: 기본 구현(<c>Color</c>)은 스타일이 <c>Bg</c> 를 지정하지 <b>않을 때만</b>
-    ///   맞다. 지정하면 시트는 그 색을 칠하는데 자식은 <c>Color</c> 를 듣고 모서리를 메워
-    ///   <b>라운드가 각져 보인다</b> — 값은 같으므로 실측으로 잡히지 않는다
-    ///   (<see cref="TGroupBox"/> 와 같은 함정).</remarks>
+    /// <summary>Warning: this is the color children ask for when filling outside rounded corners. Returns the same rule as
+    ///   <c>Paint</c> (style <c>Bg</c> → <c>Color</c>).</summary>
+    /// <remarks>Warning: the default implementation (<c>Color</c>) is right only <c>when</c> the style does <c>not</c>
+    ///   set <c>Bg</c>. If set, the sheet paints that color while the child hears <c>Color</c> and fills the corners,
+    ///   so <c>the round looks squared</c>: the values are the same, so measurement does not catch it
+    ///   (the same trap as <see cref="TGroupBox"/>).</remarks>
     function  PaintedBgColor: TColor; override;
     procedure CMMouseEnter(var AMsg: TMessage); message CM_MOUSEENTER;
     procedure CMMouseLeave(var AMsg: TMessage); message CM_MOUSELEAVE;
@@ -313,34 +317,35 @@ type
     procedure UpdateScrollRange;
     procedure WMSize(var AMsg: TWMSize); message WM_SIZE;
 
-    { ITabDocument 기본 구현 — 파생 클래스에서 필요한 것만 오버라이드.
-      reference counting 은 TComponent 가 처리 (상속된 _AddRef/_Release/QueryInterface 사용). }
+    { Default implementation of ITabDocument: derived classes override only what they need.
+      Reference counting is handled by TComponent (uses the inherited _AddRef/_Release/QueryInterface). }
     function GetFilePath: string; virtual;
     function GetModified: Boolean; virtual;
     function GetTitle: string; virtual;
     /// <summary>
-    ///   탭 고유 ID — 기본 빈 문자열. ID 필요한 파생(노트북/쿼리)이 override.
-    ///   워크스페이스 핸드오프 추적용 GUID 등 안정 식별자.
+    ///   Unique tab ID: default empty string. Derived classes needing an ID (notebook/query) override.
+    ///   A stable identifier such as a GUID for tracking workspace handoff.
     /// </summary>
     function GetTabId: string; virtual;
     procedure Save; virtual;
     procedure SaveAs(const APath: string); virtual;
     procedure Reload; virtual;
     function CanClose: Boolean; virtual;
-    /// <summary>고정한 탭에 압정을 그리고 풀 수 있게 할지. 늘 고정인 탭(워크스페이스의 홈)은 False 를 돌려준다.</summary>
+    /// <summary>Whether to draw a pin on a pinned tab and allow unpinning. Tabs that are always pinned (workspace home)
+/// return False.</summary>
     function ShowsPin: Boolean; virtual;
 
-    { ── 통합 Save 프로토콜 ── 파생 클래스 책임:
-      - 동기 저장 가능 (텍스트/JSON/바이너리 즉시 쓰기) → SaveToPath 안에서 Modified := False
-      - 비동기 저장 (WebView2 → JS round-trip) → ExecuteScript 로 트리거만, JS 응답 시 Modified := False
-      기본 구현은 no-op — 파생이 명시 override 시에만 SaveAll/cmd.save_all 대상이 됨. }
+    { ── Unified Save protocol ── Responsibility of derived classes:
+      - can save synchronously (writes text/JSON/binary at once) → Modified := False inside SaveToPath
+      - saves asynchronously (WebView2 → JS round-trip) → only trigger with ExecuteScript; Modified := False on the JS response
+      The default implementation is a no-op: only derived classes that explicitly override become targets of SaveAll/cmd.save_all. }
     /// <summary>
-    ///   지정 경로에 저장 (또는 FilePath 가 비어있으면 SaveAs 흐름 — 호출자 책임).
-    ///   파생이 override 하지 않으면 IsSavable = False 유지.
+    ///   Saves to the given path (or if FilePath is empty, the SaveAs flow: the caller's responsibility).
+    ///   If a derived class does not override, IsSavable stays False.
     /// </summary>
     procedure SaveToPath(const APath: string); virtual;
     /// <summary>
-    ///   이 탭이 SaveToPath 를 구현했는지. SaveAll 등에서 활용.
+    ///   Whether this tab implements SaveToPath. Used by SaveAll etc.
     /// </summary>
     function IsSavable: Boolean; virtual;
   public
@@ -348,113 +353,116 @@ type
     destructor Destroy; override;
 
     /// <summary>
-    ///   UTF-8 텍스트 파일 쓰기 + FilePath 설정 + Modified := False.
-    ///   파생 클래스가 매번 잊고 누락하던 보일러플레이트 통합. Caption 갱신은 호출자 책임.
+    ///   Writes a UTF-8 text file + sets FilePath + Modified := False.
+    ///   Unifies boilerplate that derived classes kept forgetting. Updating Caption is the caller's responsibility.
     /// </summary>
     procedure WriteTextFile(const APath, AText: string);
     /// <summary>
-    ///   UTF-8 텍스트 파일 읽기 + FilePath 설정 + Modified := False.
-    ///   파일 미존재 시 빈 문자열 반환 (탭은 그대로 유지 — save-on-save 패턴).
+    ///   Reads a UTF-8 text file + sets FilePath + Modified := False.
+    ///   Returns an empty string if the file does not exist (the tab is kept as is: save-on-save pattern).
     /// </summary>
     function ReadTextFile(const APath: string): string;
 
-    /// <summary>페이지를 꽉 채운(alClient) 컨트롤이 알려 주는 바탕색. 없으면 clNone.</summary>
+    /// <summary>Background color reported by a control filling the page (alClient). clNone if none.</summary>
     function FilledColor: TColor;
   published
-    { 주의: 이 클래스에는 published 섹션이 <b>아예 없었다</b> — 그래서 .dfm 이 Caption 조차
-      흘려보내지 못했고, 폼에 얹은 탭의 제목이 통째로 비었다.
-      런타임 상태(FilePath·Modified·PageControl)는 아래 public 에 남긴다 —
-      폼 파일에 적을 값이 아니다. }
+    { Warning: this class had <c>no published section at all</c>: so the form file could not even carry Caption, and the
+      title of tabs placed on a form was wholly empty.
+      Runtime state (FilePath, Modified, PageControl) stays in public below:
+      these are not values to write in the form file. }
     /// <summary>
-    ///   탭 제목
+    ///   Tab title
     /// </summary>
     property Caption;
     /// <summary>
-    ///   색상 태그 (탭 좌측 바 표시용, clNone이면 미표시)
+    ///   Color tag (for the bar at the left of the tab; not shown if clNone)
     /// </summary>
     property ColorTag: TColor read FColorTag write SetColorTag;
     /// <summary>
-    ///   이 탭이 선택됐을 때의 탭 색. clNone(기본)이면 페이지를 꽉 채운 컨트롤이 알려 주는 색
-    ///   (<c>SurfaceColor</c>), 그것도 없으면 스타일·페이지 배경이다.
+    ///   Tab color when this tab is selected. With clNone (default), the color reported by the control filling the page
+    ///   (<c>SurfaceColor</c>), and without that, the style/page background.
     /// </summary>
-    /// <remarks>본문 색을 알려 주지 못하는 컨트롤(웹뷰)이 채운 페이지에서 탭을 본문 색에 맞출 때 쓴다.</remarks>
+    /// <remarks>Used to match the tab to the body color on a page filled by a control that cannot report its body color
+    /// (web view).</remarks>
     property TabColor: TColor read FTabColor write SetTabColor default clNone;
 
     /// <summary>
-    ///   탭 아이콘 (SVG 레지스트리 이름). 빈 문자열이면 아이콘 없음.
+    ///   Tab icon (SVG registry name). No icon if an empty string.
     /// </summary>
     property IconName: string read FIconName write SetIconName;
-    /// <summary>TPageControl.Images 의 아이콘 인덱스. -1(기본)이면 IconName 을 쓴다.</summary>
+    /// <summary>Icon index in TPageControl.Images. With -1 (default), IconName is used.</summary>
     property ImageIndex: Integer read FImageIndex write SetImageIndex default -1;
 
 
     /// <summary>
-    ///   탭 고정 여부. 고정 탭은 닫기 불가, 왼쪽 정렬.
+    ///   Whether the tab is pinned. Pinned tabs cannot be closed and are aligned to the left.
     /// </summary>
     /// <remarks>
-    ///   주의: 이 프로퍼티는 <see cref="TPageControl.PinTab"/> 을 경유한다 — 값만 바꾸면
-    ///   <b>왼쪽 정렬도, 닫기 금지 갱신도, 구분선도</b> 따라오지 않는다.
+    ///   Warning: this property goes through <see cref="TPageControl.PinTab"/>: changing only the value would not bring
+    ///   along <c>left alignment, the close-prohibition update, or the separator</c>.
     /// </remarks>
     property Pinned: Boolean read FPinned write SetPinned;
     /// <summary>
-    ///   그룹 키. 탭 필터링 등에 사용하는 내부 식별 문자열.
+    ///   Group key. Internal identifying string used for tab filtering etc.
     /// </summary>
     property GroupKey: string read FGroupKey write FGroupKey;
     /// <summary>
-    ///   탭 툴팁
+    ///   Tab tooltip
     /// </summary>
     property TabHint: string read FHint write FHint;
     /// <summary>
-    ///   탭 막대에 이 페이지의 탭을 보일지. <c>False</c> 면 탭만 사라지고 페이지는 남습니다.
+    ///   Whether to show this page's tab in the tab bar. If <c>False</c>, only the tab disappears and the page remains.
     /// </summary>
     /// <remarks>
-    ///   주의: 표준 <c>TTabSheet.TabVisible</c> 과 같은 자리다 — 조건에 따라 탭을 감췄다 되살리는
-    ///   설정 대화상자가 이것에 기댄다.
-    ///   <para>감춘 탭은 <b>폭이 0</b>이 되어 자리도 차지하지 않고 클릭도 받지 않는다.
-    ///   지금 열려 있는 탭을 감추면 보이는 탭 중 가장 가까운 것으로 옮겨 간다 —
-    ///   아무것도 안 보이는 상태로 남지 않는다.</para>
+    ///   Warning: it is the same place as the standard <c>TTabSheet.TabVisible</c>: settings dialogs that hide and
+    ///   restore tabs by condition lean on it.
+    ///   <para>A hidden tab gets <c>width 0</c>, taking no place and receiving no clicks. Hiding the currently open tab
+    ///   moves to the nearest visible one: it never stays in a state where nothing is shown.</para>
     /// </remarks>
     property TabVisible: Boolean read FTabVisible write SetTabVisible default True;
-    /// <summary>탭을 강조색으로 칠해 눈에 띄게 한다(델파이). 열려 있는지와는 관계없다. 기본 False.</summary>
+    /// <summary>Paints the tab in the accent color to make it stand out (Delphi). Unrelated to whether it is open. Default
+/// False.</summary>
     property Highlighted: Boolean read FHighlighted write SetHighlighted default False;
-    /// <summary>이 페이지가 활성 탭이 되어 보이게 될 때 발생합니다.</summary>
+    /// <summary>Fires when this page becomes the active tab and becomes visible.</summary>
     /// <remarks>
-    ///   주의: 표준 <c>TTabSheet.OnShow</c> 와 같은 자리다 — 페이지를 처음 열 때 데이터를
-    ///   채우는 흔한 패턴이 이것에 걸린다.
+    ///   Warning: it is the same place as the standard <c>TTabSheet.OnShow</c>: the common pattern of filling data when
+    ///   a page is first opened hangs on it.
     /// </remarks>
     property OnShow: TNotifyEvent read FOnShow write FOnShow;
     /// <summary>
-    ///   Modified 값이 변경될 때 발생. cmd.save / cmd.save_all 활성/비활성 갱신용.
-    ///   옵저버 단일 채널 — 다중 구독 필요 시 PageControl 의 OnTabModifiedChanged 활용.
+    ///   Fires when Modified changes. For updating enabled/disabled of cmd.save / cmd.save_all.
+    ///   Single observer channel: for multiple subscribers use the PageControl's OnTabModifiedChanged.
     /// </summary>
     property OnModifiedChanged: TNotifyEvent read FOnModifiedChanged write FOnModifiedChanged;
 
     /// <summary>
-    ///   페이지 안 자식 컨트롤에 적용할 4방향 여백.
-    ///   주의: VCL 의 <c>TWinControl.Padding</c> 을 published 로 노출한 것이다 —
-    ///   <see cref="AdjustClientRect"/> override 가 <c>inherited</c> 를 호출하므로 그대로 동작한다.
+    ///   Four-side padding applied to child controls in the page.
+    ///   Warning: this exposes VCL's <c>TWinControl.Padding</c> as published: the
+    ///   <see cref="AdjustClientRect"/> override calls <c>inherited</c>, so it works as is.
     /// </summary>
     property Padding;
   public
     /// <summary>
-    ///   연결된 파일 경로. 빈 문자열이면 미저장 탭.
-    ///   파생 클래스에서 기존 FFilePath 를 쓰던 곳은 이 필드를 재사용해도 됨.
+    ///   Path of the linked file. An empty string means an unsaved tab.
+    ///   Derived classes that used the existing FFilePath may reuse this field.
     /// </summary>
     property FilePath: string read FFilePath write FFilePath;
     /// <summary>
-    ///   수정 여부 (탭 제목에 표시)
+    ///   Whether modified (shown in the tab title)
     /// </summary>
     property Modified: Boolean read FModified write SetModified;
     /// <summary>
-    ///   소속 페이지 컨트롤. 대입하면 그 컨트롤의 마지막 페이지가 됩니다 — 첫 페이지면 열리고, 아니면 열린 페이지는
-    ///   그대로입니다. <c>nil</c> 이면 떼어 냅니다(해제하지 않습니다).
+    ///   Owning page control. Assigning makes it the last page of that control: if it is the first page it opens,
+    ///   otherwise the open page is unchanged. <c>nil</c> detaches it (does not free it).
     /// </summary>
     property PageControl: TPageControl read FPageControl write SetPageControl;
     /// <summary>
-    ///   페이지 컨트롤 안의 차례(0부터, 감춘 탭도 셉니다). 소속이 없으면 -1. 대입하면 자리를 옮기고 열린 페이지는 그대로입니다.
+    ///   Order within the page control (from 0, hidden tabs counted too). -1 without an owner. Assigning moves it, and
+    ///   the open page is unchanged.
     /// </summary>
     /// <remarks>
-    ///   범위를 벗어난 값은 델파이처럼 <c>EListError</c>. 고정한 탭(<see cref="Pinned"/>)은 늘 왼쪽이라 그 경계는 넘지 않습니다.
+    ///   An out-of-range value raises <c>EListError</c> like Delphi. Pinned tabs (<see cref="Pinned"/>) are always on
+    ///   the left, so that boundary is not crossed.
     /// </remarks>
     property PageIndex: Integer read GetPageIndex write SetPageIndex;
 
@@ -463,19 +471,19 @@ type
   end;
 
   /// <summary>
-  ///   도구모음 아이템 종류
+  ///   Toolbar item kind
   /// </summary>
   TToolbarItemKind = (tikButton, tikSplitButton, tikSeparator, tikText);
 
   /// <summary>
-  ///   도구모음 히트 영역
+  ///   Toolbar hit area
   /// </summary>
   TToolbarHitZone = (thzNone, thzMain, thzDropdown);
 
   TToolbarItems = class;
 
   /// <summary>
-  ///   도구모음 아이템. 버튼 또는 스플릿 버튼으로 동작합니다.
+  ///   Toolbar item. Works as a button or split button.
   /// </summary>
   TToolbarItem = class(TCollectionItem)
   private
@@ -507,132 +515,140 @@ type
     function  GetDisplayName: string; override;
   public
     destructor Destroy; override;
-    /// <summary>클릭을 보낸다 — 처리기가 따로 있으면 그것, 아니면 연결된 액션을 실행한다.</summary>
+    /// <summary>Sends the click: the handler if there is a separate one, otherwise executes the linked action.</summary>
     procedure InvokeClick;
     constructor Create(ACollection: TCollection); override;
 
-    /// <summary>클릭 콜백(액션·<c>OnClick</c>)을 발생시킵니다.</summary>
+    /// <summary>Raises the click callbacks (action, <c>OnClick</c>).</summary>
     procedure DoClick;
   published
-    /// <summary>연결할 액션. 캡션·활성·표시·힌트·아이콘·체크가 액션을 따라가고, 누르면 실행된다.</summary>
+    /// <summary>Action to link. Caption, enabled, visible, hint, icon and check follow the action, and pressing executes
+///   it.</summary>
     property Action: TBasicAction read GetAction write SetAction;
     /// <summary>
-    ///   tikText 아이템의 표시 텍스트.
+    ///   Display text of a tikText item.
     /// </summary>
     property Caption: string read FCaption write SetCaption;
     /// <summary>
-    ///   tikText 아이템의 글자 색. clNone이면 기본 Text 색상.
+    ///   Text color of a tikText item. With clNone, the default Text color.
     /// </summary>
     property Color: TColor read FColor write SetColor default clNone;
     /// <summary>
-    ///   <c>tikDropdown</c> 아이템을 눌렀을 때 펼칠 메뉴. 지정하지 않으면 화살표만 그려집니다.
+    ///   Menu to drop down when a <c>tikDropdown</c> item is pressed. If not set, only the arrow is drawn.
     /// </summary>
     property DropdownMenu: TPopupMenu read FDropdownMenu write SetDropdownMenu;
-    /// <summary>False 면 회색으로 그려지고 눌리지 않습니다.</summary>
+    /// <summary>When False it is drawn gray and cannot be pressed.</summary>
     property Enabled: Boolean read FEnabled write SetEnabled default True;
     /// <summary>
-    ///   툴팁. 아이콘만 있는 아이템에는 <b>반드시</b> 채우십시오 — 없으면 스크린리더가
-    ///   "버튼"이라고만 읽습니다.
+    ///   Tooltip. For icon-only items <c>be sure</c> to fill it: without it a screen reader just reads "button".
     /// </summary>
     property Hint: string read FHint write FHint;
-    /// <summary>아이템 아이콘의 SVG 레지스트리 이름.</summary>
+    /// <summary>SVG registry name of the item icon.</summary>
     property IconText: string read FIconText write SetIconText;
-    /// <summary>아이템 종류(버튼·텍스트·구분자·드롭다운). 기본 <c>tikButton</c>.</summary>
+    /// <summary>Item kind (button, text, separator, drop-down). Default <c>tikButton</c>.</summary>
     property Kind: TToolbarItemKind read FKind write SetKind default tikButton;
     /// <summary>
-    ///   tikText 아이템의 최소 너비.
+    ///   Minimum width of a tikText item.
     /// </summary>
     property MinWidth: Integer read FMinWidth write SetMinWidth default 0;
-    /// <summary>False 면 그리지 않고 자리도 차지하지 않습니다.</summary>
+    /// <summary>If False, not drawn and takes no place.</summary>
     property Visible: Boolean read FVisible write SetVisible default True;
 
-    /// <summary>아이템을 눌렀을 때 발생합니다. 디자이너에서 붙일 수 있습니다.</summary>
+    /// <summary>Fires when the item is pressed. Can be attached in the designer.</summary>
     property OnClick: TNotifyEvent read FOnClick write FOnClick;
   end;
 
-  /// <summary>탭 도구모음 아이템 컬렉션. 폼 디자이너에서 편집할 수 있습니다.</summary>
+  /// <summary>Collection of tab toolbar items. Can be edited in the form designer.</summary>
   TToolbarItems = class(TControlOwnedCollection)
   private
     function  GetItem(AIndex: Integer): TToolbarItem;
     procedure SetItem(AIndex: Integer; AValue: TToolbarItem);
   protected
-    { 주의: 항목이 부르는 <c>Changed</c> 를 <b>다시 그리기로 잇는다</b> — 이 재정의가 없으면
-      항목 세터가 <c>Changed</c> 를 불러도 아무 일도 일어나지 않는다
-      (<c>TCollection.Update</c> 기본 구현이 비어 있다). }
+    { Warning: connects the <c>Changed</c> that items call <c>to repainting</c>: without this override, nothing
+      happens even when an item setter calls <c>Changed</c>
+      (the default implementation of <c>TCollection.Update</c> is empty). }
     procedure Update(AItem: TCollectionItem); override;
   public
     constructor Create(AOwner: TPersistent);
-    /// <summary>빈 아이템을 추가합니다.</summary>
+    /// <summary>Adds an empty item.</summary>
     function  Add: TToolbarItem;
-    /// <summary>인덱스로 아이템에 접근합니다.</summary>
+    /// <summary>Accesses an item by index.</summary>
     property Items[AIndex: Integer]: TToolbarItem read GetItem write SetItem; default;
   end;
 
   /// <summary>
-  ///   탭 변경 이벤트
+  ///   Tab change event
   /// </summary>
   TPageTabChangeEvent = procedure(ASender: TObject; ATabIndex: Integer) of object;
   TBeforeTabCloseEvent = procedure(ASender: TObject; ATabIndex: Integer; var AAllow: Boolean) of object;
 
   /// <summary>
-  ///   탭 owner-draw 이벤트. 각 탭을 그리기 직전 호출됩니다. AD2D 로 탭 영역(ARect)에 직접
-  ///   그릴 수 있으며, ADone 을 True 로 설정하면 기본 렌더를 건너뛰고 사용자 그림만 적용됩니다.
+  ///   Tab owner-draw event. Called just before drawing each tab. You can draw directly on the tab area (ARect) with
+  ///   AD2D, and setting ADone to True skips the default rendering and applies only the user's drawing.
   /// </summary>
-  /// <param name="AD2D">현재 그리기 캔버스(BeginDraw 세션 내부).</param>
-  /// <param name="AIndex">탭 인덱스.</param>
-  /// <param name="ARect">이 탭의 화면 사각형(바 좌표).</param>
-  /// <param name="AActive">활성 탭 여부.</param>
-  /// <param name="AHover">마우스 호버 여부.</param>
-  /// <param name="ADone">True 로 설정 시 기본 렌더를 생략(사용자 전담).</param>
+  /// <param name="AD2D">Current drawing canvas (inside a BeginDraw session).</param>
+  /// <param name="AIndex">Tab index.</param>
+  /// <param name="ARect">Screen rectangle of this tab (bar coordinates).</param>
+  /// <param name="AActive">Whether the active tab.</param>
+  /// <param name="AHover">Whether mouse hover.</param>
+  /// <param name="ADone">If set to True, default rendering is omitted (the user takes over).</param>
   TTabDrawEvent = procedure(ASender: TObject; AD2D: TD2DCanvas; AIndex: Integer;
     const ARect: TRect; AActive, AHover: Boolean; var ADone: Boolean) of object;
 
   /// <summary>
-  ///   탭 미리보기(hover preview) 이미지 제공 콜백. TabOptions.ShowPreview 가 켜져 있고 탭에
-  ///   마우스를 올리면(지연 후) 호출됩니다. 소비자는 AImage 에 탭 내용을 그립니다(제목/푸터 없이
-  ///   이미지만 표시). AImage 의 크기(가로x세로)가 미리보기의 종횡비를 결정하며, 미리보기 창은
-  ///   그 비율을 유지한 채 최대 크기에 맞춰 축소합니다.
+  ///   Callback providing the tab preview (hover preview) image. Called (after a delay) when TabOptions.ShowPreview is
+  ///   on and the mouse is on a tab. The consumer draws the tab content in AImage (only the image is shown, without
+  ///   title/footer). The size of AImage (width x height) decides the preview's aspect ratio, and the preview window
+  ///   shrinks it to fit the maximum size keeping that ratio.
   /// </summary>
-  /// <param name="ATabIndex">미리볼 탭 인덱스.</param>
-  /// <param name="AImage">탭 내용을 그릴 비트맵. 소비자가 SetSize 로 실제 내용 크기를 지정하고 그립니다.</param>
-  /// <param name="AShow">False 로 설정하면 이 탭의 미리보기를 표시하지 않습니다.</param>
+  /// <param name="ATabIndex">Index of the tab to preview.</param>
+  /// <param name="AImage">Bitmap to draw the tab content in. The consumer sets the actual content size with SetSize and
+  /// draws.</param>
+  /// <param name="AShow">Setting it to False shows no preview for this tab.</param>
   TTabPreviewEvent = procedure(ASender: TObject; ATabIndex: Integer;
     AImage: Vcl.Graphics.TBitmap; var AShow: Boolean) of object;
 
   /// <summary>
-  ///   탭을 바 밖으로 드래그해 놓았을 때(tear-off) 발생합니다. pcoAllowTabDetach 옵션이 필요합니다.
-  ///   소비자가 놓은 자리를 보고 탭을 옮깁니다(다른 페이지 컨트롤·별도 창 — <c>InsertTabSheet</c>).
+  ///   Fires when a tab is dragged out of the bar and dropped (tear-off). Requires the pcoAllowTabDetach option.
+  ///   The consumer looks at the drop spot and moves the tab (another page control or a separate window:
+  ///   <c>InsertTabSheet</c>).
   /// </summary>
-  /// <param name="ATabIndex">분리할 탭 인덱스.</param>
-  /// <param name="AScreenPos">마우스를 놓은 화면 좌표(새 창 위치 기준).</param>
-  /// <param name="AHandled">소비자가 처리했으면 True 로 둡니다. 주의: 컨트롤은 이 값으로 탭을 닫지 <b>않습니다</b> —
-  ///   탭을 닫으면 내용(편집기·웹뷰)까지 해제되므로, 옮기는 일은 소비자가 <c>InsertTabSheet</c> 로 합니다.</param>
+  /// <param name="ATabIndex">Index of the tab to detach.</param>
+  /// <param name="AScreenPos">Screen coordinates where the mouse was released (reference for the new window
+  /// position).</param>
+  /// <param name="AHandled">Leave True if the consumer handled it. Warning: the control does <c>not</c> close the tab by
+  ///   this value: closing the tab would free its content (editor, web view) too, so the consumer does the moving with
+  ///   <c>InsertTabSheet</c>.</param>
   TTabDetachEvent = procedure(ASender: TObject; ATabIndex: Integer;
     const AScreenPos: TPoint; var AHandled: Boolean) of object;
 
   /// <summary>
-  ///   탭을 끄는 동안 마우스가 움직일 때마다 발생합니다(끌기가 시작된 뒤). pcoAllowTabDetach 옵션이 필요합니다.
+  ///   Fires every time the mouse moves while dragging a tab (after the drag started). Requires the pcoAllowTabDetach
+  ///   option.
   /// </summary>
-  /// <param name="ATabIndex">끌고 있는 탭 인덱스.</param>
-  /// <param name="AScreenPos">커서의 화면 좌표.</param>
-  /// <param name="AInTabBar">커서가 이 컨트롤의 탭 줄 안인가 — 안이면 컨트롤이 자리 바꾸기를 하고 있다.</param>
-  /// <remarks>소비자는 이것으로 「놓일 자리」(옆 컨트롤·창의 가장자리)를 그립니다. 끌기가 끝나면
-  ///   <see cref="TPageControl.OnTabDragEnd"/> 가 옵니다.</remarks>
+  /// <param name="ATabIndex">Index of the tab being dragged.</param>
+  /// <param name="AScreenPos">Screen coordinates of the cursor.</param>
+  /// <param name="AInTabBar">Whether the cursor is within this control's tab line: if so the control is
+  /// reordering.</param>
+  /// <remarks>The consumer uses this to draw the "drop spot" (edge of a neighbor control or window). When the drag
+  ///   ends, <see cref="TPageControl.OnTabDragEnd"/> comes.</remarks>
   TTabDragMoveEvent = procedure(ASender: TObject; ATabIndex: Integer;
     const AScreenPos: TPoint; AInTabBar: Boolean) of object;
 
-  /// <summary>
-  ///   범용 페이지 컨트롤. 탭 관리와 확장 가능한 우측 도구모음을 제공합니다.
-  /// </summary>
+  /// <summary>Tabbed pages: each child <c>TPageTabSheet</c> is one, its tab text the <c>Caption</c>; <c>ActivePage</c> shows one, <c>OnChange</c> tells of a switch.</summary>
+  /// <remarks>
+  ///   General-purpose page control. Provides tab management and an extensible toolbar on the right.
+  ///
+  /// </remarks>
   [ComponentPlatforms(pfidWindows)]
   TPageControl = class(TCustomTabControl, IAccessibleControl, IRevealHost, ITabMessageTarget)
   public
-    /// <summary>False — 값을 넣는 칸이 아니라 Enter 로 칸을 옮길 때 지나친다.</summary>
+    /// <summary>False: not a value entry field, so skipped when moving between fields with Enter.</summary>
     function TakesEntry: Boolean; override;
   private
     FActiveTabColor: TColor;
     FActiveTabIndex: Integer;
-    { 탭 폭 캐시(FCachedWidth)를 잰 기준 — 배율·글꼴이 이 값과 달라지면 전부 버리고 다시 잰다
+    { Basis on which the tab width cache (FCachedWidth) was measured: if scale or font differ from it, all is discarded and measured again
       (ValidateTabWidthCache). }
     FTabWidthFontName: string;
     FTabWidthFontSize: Integer;
@@ -641,12 +657,12 @@ type
     FInactiveTabColor: TColor;
     FContextMenu: TPopupMenu;
     FContextTabIndex: Integer;
-    FDetachBitmap: TBitmap;    // detach 존 미리보기 원본 — 고스트가 D2D 로 얹는다
-    FDragDetachMode: Boolean;  // 현재 detach 존(미리보기 고스트) 상태
-    FDragCurrentX: Integer;    // 탭 줄 좌표(u) — 좌우 탭 줄이면 클라이언트 y 다
-    FDragCurrentClient: TPoint; // 커서의 클라이언트 좌표 — detach 미리보기가 커서를 따른다
+    FDetachBitmap: TBitmap;    // Source of the detach zone preview: the ghost lays it on with D2D
+    FDragDetachMode: Boolean;  // Current detach zone (preview ghost) state
+    FDragCurrentX: Integer;    // Tab line coordinate (u): client y for left/right tab lines
+    FDragCurrentClient: TPoint; // Client coordinates of the cursor: the detach preview follows the cursor
     FDragGhost: TGhostWindow;
-    FDragGhostDetach: Boolean;  // 지금 고스트에 구워져 있는 것이 미리보기인가(탭이 아니라)
+    FDragGhostDetach: Boolean;  // Whether what is baked into the ghost now is the preview (not the tab)
     FDragging: Boolean;
     FDragStartX: Integer;
     FDragTabIndex: Integer;
@@ -661,8 +677,8 @@ type
     FPressScrollLeft: Boolean;
     FPressScrollRight: Boolean;
     FScrollAutoRepeat: Boolean;
-    FScrollRepeatDir: Integer;     // 연속 스크롤 방향(-1 왼쪽, +1 오른쪽, 0 없음)
-    FScrollRepeatPhase: Integer;   // 0 지연, 1 반복
+    FScrollRepeatDir: Integer;     // Continuous scroll direction (-1 left, +1 right, 0 none)
+    FScrollRepeatPhase: Integer;   // 0 delay, 1 repeat
     FAddButtonEnabled: Boolean;
     FScrollButtonMode: TTabScrollButtonMode;
     FShowAddButton: Boolean;
@@ -674,11 +690,11 @@ type
     FBorderColor: TColor;
     FOptions: TPageControlOptions;
     FScrollOffset: Integer;
-    { 마지막으로 활성 탭을 맞췄을 때의 배치 열쇠(SyncActiveTabScroll). }
+    { Layout key at the last time the active tab was fitted (SyncActiveTabScroll). }
     FScrollLayoutKey: TArray<Integer>;
     FShowNavButtons: Boolean;
 
-    { 탭 목록 드롭다운 — 좌측 고정 버튼. 스크롤과 무관하게 늘 같은 자리에 있다. }
+    { Tab list drop-down: fixed button on the left. Always in the same place regardless of scroll. }
     FShowTabListButton: Boolean;
     FTabListOnOverflow: Boolean;
     FHoverTabList: Boolean;
@@ -686,23 +702,23 @@ type
     FTabListGroupSize: Integer;
     FTabListMenu: TPopupMenu;
 
-    { 탭 줄의 <b>남은 자리</b>에 앉힌 컨트롤(앱의 검색 상자 따위). <see cref="HeaderControl"/> 참조. }
+    { Control seated in the <c>remaining room</c> of the tab line (the app's search box etc.). See <see cref="HeaderControl"/>. }
     FHeaderControl: TControl;
     FHeaderControlWidth: Integer;
 
     FMultiLine: Boolean;
-    { 멀티라인 배치 결과 — RebuildRowLayout 이 채운다. 캐시가 아니라 <b>매번 다시 계산</b>한다.
-      주의: 탭 폭·개수·컨트롤 폭·정렬이 바뀔 때마다 무효화해야 하는 캐시는 한 군데만 놓쳐도
-        "행이 하나 모자라게 그려지는" 식으로 조용히 어긋난다. 탭 수가 수십 개라 다시
-        재는 비용이 무시할 만하므로 무효화 자체를 없앤다. }
+    { Multiline layout result: filled by RebuildRowLayout. Not a cache but <c>computed anew every time</c>.
+      Warning: a cache that must be invalidated whenever tab width/count, control width or alignment change quietly goes wrong
+        in ways like "one row too few is drawn" if even one place is missed. With tabs in the tens, measuring again
+        costs little, so invalidation is removed altogether. }
     FRowOfTab: TArray<Integer>;
     FRowLeftOfTab: TArray<Integer>;
     FRowCount: Integer;
     FTabBarText: string;
     FTabOptions: TTabOptions;
     FTabs: TObjectList<TPageTabSheet>;
-    /// <summary>해제를 <b>미뤄 둔</b> 탭들 — <see cref="CloseTab"/> 설명 참조.</summary>
-    /// <remarks>주의: 소유하지 않는 목록이다(<c>TList</c>) — 해제는 <c>WMTabFree</c> 가 손수 한다.</remarks>
+    /// <summary>Tabs whose freeing is <c>deferred</c>: see the description of <see cref="CloseTab"/>.</summary>
+    /// <remarks>Warning: a non-owning list (<c>TList</c>): freeing is done by <c>WMTabFree</c> itself.</remarks>
     FPendingFree: TList<TPageTabSheet>;
     FToolbarItems: TToolbarItems;
     FUpdating: Boolean;
@@ -712,8 +728,8 @@ type
     FCtxCloseAll: TMenuItem;
     FCtxPin: TMenuItem;
 
-    FPreviewWindow: TCustomWinForm;  // 실제 타입은 TTabPreviewWindow(implementation) — 캐스팅해 사용
-    FPreviewTabIndex: Integer;    // 현재 미리보기 중인 탭(-1 없음)
+    FPreviewWindow: TCustomWinForm;  // The actual type is TTabPreviewWindow (implementation): cast to use
+    FPreviewTabIndex: Integer;    // Tab being previewed now (-1 none)
 
     FOnAddTabClick: TNotifyEvent;
     FOnBeforeTabClose: TBeforeTabCloseEvent;
@@ -721,7 +737,7 @@ type
     FOnTabChange: TPageTabChangeEvent;
     FOnTabClose: TPageTabChangeEvent;
     FOnTabModifiedChanged: TNotifyEvent;  { Sender = TPageTabSheet }
-    FPendingActivePage: TPageTabSheet;  { 스트리밍 중 받은 ActivePage — Loaded 에서 적용 }
+    FPendingActivePage: TPageTabSheet;  { ActivePage received during streaming: applied in Loaded }
     FOnTabPreview: TTabPreviewEvent;
     FOnTabDetach: TTabDetachEvent;
     FOnTabDragEnd: TNotifyEvent;
@@ -735,17 +751,22 @@ type
     procedure ContextCloseTab(ASender: TObject);
     procedure ContextPinTab(ASender: TObject);
     function PinnedCount: Integer;
-    { DrawIconButton 제거됨 — D2D + SVG로 대체 }
+    { DrawIconButton removed: replaced by D2D + SVG }
     procedure EnsureTabVisible(AIndex: Integer);
-    /// <summary>활성 탭의 논리 좌·우(스크롤 무관, 탭 줄 x). 활성 탭이 없으면 False.</summary>
+    /// <summary>Logical left and right of the active tab (regardless of scroll, tab line x). False if there is no active
+/// tab.</summary>
     function  ActiveTabSpan(out ALeft, ARight: Integer): Boolean;
-    /// <summary>스크롤 위치를 정하는 배치 열쇠 — 영역 폭·전체 폭·활성 탭과 그 자리.</summary>
+    /// <summary>Layout key that decides the scroll position: area width, total width, the active tab and its
+/// place.</summary>
     function  ScrollLayoutKey: TArray<Integer>;
-    /// <summary>배치 열쇠가 마지막으로 맞춘 때와 다르면 활성 탭을 다시 다 보이게 맞춘다. 스크롤이 움직였으면 True.</summary>
+    /// <summary>If the layout key differs from the last fit, fits the active tab to be fully visible again. True if
+/// scrolling moved.</summary>
     function  SyncActiveTabScroll: Boolean;
-    /// <summary>‹ › 로 넘긴 뒤 활성 탭이 걸쳐 있으면 같은 방향으로 마저 밀어 다 보이거나 다 나가게 한다.</summary>
+    /// <summary>If the active tab straddles after moving with ‹ ›, pushes further in the same direction so it is fully
+/// visible or fully out.</summary>
     procedure SnapActiveTabAfterScroll(ADir: Integer);
-    /// <summary>탭 하나의 폭이 바뀌었다(제목·변경 표시·아이콘·색 막대) — 활성 탭이 잘리지 않게 다시 맞추고 그린다.</summary>
+    /// <summary>The width of one tab changed (title, modified mark, icon, color bar): refits so the active tab is not cut
+/// and draws.</summary>
     procedure TabWidthChanged;
     function GetLeftAreaWidth: Integer;
     function GetRightAreaWidth: Integer;
@@ -753,10 +774,10 @@ type
     function NavAreaWidth: Integer;
     function ToolbarOrigin: Integer;
     function ToolbarItemsLeft: Integer;
-    /// <summary><see cref="HeaderControl"/> 이 탭 줄에서 <b>미리 차지하는</b> 폭(px, 배율 반영).
-    ///   <c>HeaderControlWidth = 0</c>(자리 남는 만큼)이면 0 — 그때는 탭을 밀지 않는다.</summary>
+    /// <summary>Width <see cref="HeaderControl"/> <c>takes in advance</c> in the tab line (px, scale applied).
+    ///   0 if <c>HeaderControlWidth = 0</c> (as much as room remains): then tabs are not pushed.</summary>
     function GetHeaderControlAreaWidth: Integer;
-    /// <summary>탭 줄에 얹은 컨트롤을 남은 자리에 앉힌다. 자리가 없으면 감춘다.</summary>
+    /// <summary>Seats the control placed on the tab line in the remaining room. Hides it if there is no room.</summary>
     procedure LayoutHeaderControl;
     procedure SetHeaderControl(AValue: TControl);
     procedure SetHeaderControlWidth(AValue: Integer);
@@ -769,10 +790,10 @@ type
     procedure SetActivePage(AValue: TPageTabSheet);
     procedure ActivateNearestVisibleTab(AFrom: Integer);
     function GetTabScreenLeft(AIndex: Integer): Integer;
-    /// <summary>탭 상단 y(클라이언트 좌표). 멀티라인이면 행에 따라 달라진다.</summary>
+    /// <summary>Tab top y (client coordinates). Varies by row in multiline.</summary>
     function GetTabScreenTop(AIndex: Integer): Integer;
-    { 스크롤 네비 버튼(좌/우 화살표)이 활성인지. tsCompact 는 폼 에디터형 좁은 탭이라
-      탭 수가 적어 스크롤이 불필요하므로, ShowNavButtons 를 켜도 이 스타일에선 끈다. }
+    { Whether the scroll navigation buttons (left/right arrows) are active. tsCompact is a narrow form editor style tab
+      with few tabs where scrolling is unnecessary, so in this style they are off even if ShowNavButtons is on. }
     function NavButtonsActive: Boolean;
     procedure InvalidateTabMetrics;
     procedure ShowTabPreview(ATabIndex: Integer);
@@ -781,13 +802,14 @@ type
     function GetToolbarItemWidth(AItem: TToolbarItem): Integer;
     function GetTotalTabsWidth: Integer;
     function HitTestClose(AX, AY: Integer): Integer;
-    /// <summary>[+] 새 탭 버튼과 좌/우 네비 버튼의 클릭 판정 반경(탭바 로컬, 논리 px).
-    ///   hit.min(40)까지 넓히고 싶지만 버튼 중심 간격이 BTN_DIAM + BTN_GAP 이라
-    ///   그 이상 넓히면 옆 버튼과 판정이 겹쳐 서로의 클릭을 훔친다. 겹치지 않는 최대치로 클램프한다.</summary>
+    /// <summary>Click hit radius of the [+] new tab button and left/right nav buttons (tab bar local, logical px).
+    ///   We would like to widen it to hit.min(40), but the button center spacing is BTN_DIAM + BTN_GAP, so wider than
+    ///   that overlaps the neighbor button's hit and steals each other's clicks. Clamps to the maximum that does not
+    ///   overlap.</summary>
     function ButtonHitRadius: Integer;
-    /// <summary>[+] 새 탭 버튼의 클릭 판정 사각형(탭바 로컬 좌표). 시각 반경(BTN_DIAM div 2)은
-    ///   그대로 두고 판정 반경만 <see cref="ButtonHitRadius"/> 로 넓힌다. 클릭(MouseDown)과
-    ///   호버(MouseMove)가 중심 계산까지 복제돼 있던 것을 여기 하나로 모은다.</summary>
+    /// <summary>Click hit rectangle of the [+] new tab button (tab bar local coordinates). The visual radius
+    ///   (BTN_DIAM div 2) stays and only the hit radius is widened with <see cref="ButtonHitRadius"/>. Gathers here the
+    ///   center calculation that was duplicated in click (MouseDown) and hover (MouseMove).</summary>
     function AddButtonHitRect: TRect;
     function HitTestScrollLeft(AX, AY: Integer): Boolean;
     function HitTestScrollRight(AX, AY: Integer): Boolean;
@@ -798,7 +820,7 @@ type
     procedure UpdateDragGhost;
     function FirstVisibleTabIndex: Integer;
     function TabLeftPos(AIndex: Integer): Integer;
-    { PaintToolbarItems 제거됨 — Paint에서 D2D 인라인 }
+    { PaintToolbarItems removed: inline D2D in Paint }
     procedure SetScrollButtonMode(AValue: TTabScrollButtonMode);
     procedure SetShowAddButton(AValue: Boolean);
     procedure SetShowTabListButton(AValue: Boolean);
@@ -813,7 +835,7 @@ type
     procedure SetToolbarItems(AValue: TToolbarItems);
     procedure ContentPaddingChanged(ASender: TObject);
     procedure SetContentPadding(const AValue: TPadding);
-    /// <summary>콘텐츠 테두리에서 이 변을 그리는가(빈 집합이면 사방 모두).</summary>
+    /// <summary>Whether this side of the content border is drawn (all four if the set is empty).</summary>
     function  ContentEdgeOn(AEdge: TBorderEdge): Boolean;
     procedure SetContentBorderEdges(const AValue: TBorderEdges);
     procedure SetShowActiveAccent(AValue: Boolean);
@@ -821,20 +843,22 @@ type
     procedure SetShowFocusRect(AValue: Boolean);
     procedure SetBorderColor(AValue: TColor);
     procedure SetMultiLine(AValue: Boolean);
-    /// <summary>멀티라인일 때 탭을 행으로 접어 <c>FRowOfTab</c>·<c>FRowLeftOfTab</c>·<c>FRowCount</c> 를 채운다.</summary>
+    /// <summary>In multiline, folds tabs into rows and fills <c>FRowOfTab</c>, <c>FRowLeftOfTab</c> and
+/// <c>FRowCount</c>.</summary>
     /// <remarks>
-    ///   주의: 단일 행 모드에서도 부른다 — 그때는 전부 0행이고 x 는 누적폭이라, 호출부가
-    ///   모드를 따지지 않고 같은 배열을 읽을 수 있다. 분기를 호출부마다 두면 한 곳을
-    ///   빠뜨렸을 때 그 경로만 옛 좌표로 그려진다.
+    ///   Warning: also called in single row mode: then all are row 0 and x is the cumulative width, so callers can read
+    ///   the same arrays without caring about the mode. With branches at each call site, missing one place would draw
+    ///   only that path at old coordinates.
     /// </remarks>
     procedure RebuildRowLayout;
-    /// <summary>탭 한 줄의 높이(화면 px, 배율 반영). 멀티라인이어도 한 <b>행</b>의 높이는 이것이다.</summary>
+    /// <summary>Height of one tab line (screen px, scale applied). Even in multiline, this is the height of one
+/// <c>row</c>.</summary>
     function  GetTabRowHeight: Integer;
-    { 조상의 탭 줄은 쓰지 않는다 — 자식 자리에서도, 마우스 판정에서도 높이가 없다 }
+    { The ancestor's tab line is not used: it has no height either in child placement or in mouse hit testing }
     function  EffectiveTabHeight: Integer; override;
-    /// <summary><see cref="TabBarHeight"/> 의 읽기 — 설정한 96DPI 논리값 그대로.</summary>
+    /// <summary>Reading of <see cref="TabBarHeight"/>: the set 96DPI logical value as is.</summary>
     function  GetTabBarHeightSetting: Integer;
-    /// <summary>지금 접혀 있는 행 수. 단일 행이면 1.</summary>
+    /// <summary>Number of rows folded now. 1 for a single row.</summary>
     function  GetTabRowCount: Integer;
     function GetTabAlignment: TTabAlignment;
     function GetTabBarHeight: Integer;
@@ -847,7 +871,7 @@ type
     function GetTabStyle: TTabStyle;
     function  GetImages: TImageList;
     function  HasAddButton: Boolean;
-    /// <summary>콘텐츠 영역이 실제로 칠해지는 배경색. 활성 탭이 이 색을 따라간다.</summary>
+    /// <summary>Background color the content area is actually painted with. The active tab follows this color.</summary>
     function  PageBackgroundColor: TColor;
     procedure SetActiveTabColor(AValue: TColor);
     procedure SetActiveTabIndex(AValue: Integer);
@@ -869,63 +893,69 @@ type
     procedure SetTabPadding(AValue: Integer);
     procedure SetTabPosition(AValue: TTabPosition);
     procedure SetTabStyle(AValue: TTabStyle);
-    /// <summary>탭 줄 전체(탭·단추·도구 항목·기준선·콘텐츠 테두리)를 <b>탭 줄 좌표</b>로 그린다.</summary>
-    /// <remarks>세로 띠면 <see cref="DoPaintD2D"/> 가 변환을 씌운 채 부른다.</remarks>
+    /// <summary>Draws the whole tab line (tabs, buttons, tool items, baseline, content border) in <c>tab line
+/// coordinates</c>.</summary>
+    /// <remarks>For a vertical strip, <see cref="DoPaintD2D"/> calls it with a transform applied.</remarks>
     procedure PaintTabBarArea(ACanvas: TD2DCanvas);
     { the tabs the application draws, those that show }
     procedure PaintOwnerTabs(ACanvas: TD2DCanvas);
     procedure PaintTab(AD2D: TD2DCanvas; AIndex, AScreenLeft, ATabW, ATabBarTop: Integer);
-    /// <summary>탭 하나를 탭 줄 좌표로 그린다. <see cref="PaintTab"/> 이 왼쪽 띠의 뒤집기를 씌워 부른다.</summary>
+    /// <summary>Draws one tab in tab line coordinates. <see cref="PaintTab"/> calls it with the flip of the left strip
+/// applied.</summary>
     procedure PaintTabBody(AD2D: TD2DCanvas; AIndex, AScreenLeft, ATabW, ATabBarTop: Integer);
     function ShouldShowCloseButton(ATabIndex: Integer): Boolean;
-    /// <summary>탭 사각형 안에서 닫기 단추가 차지하는 자리.</summary>
+    /// <summary>Place the close button takes inside the tab rectangle.</summary>
     /// <remarks>
-    ///   주의: <b>그리기·맞히기·UIA 가 각자 계산하면 어긋난다.</b> 실제로 멀티라인에서
-    ///   둘째 행부터 <b>보이는 곳과 눌리는 곳이 갈린</b> 적이 있다(HitTestClose 주석 참조).
-    ///   자리를 이 하나에서 내고 셋이 함께 쓴다.
-    ///   <para>탭 사각형을 인자로 받는 이유 — 부르는 쪽마다 좌표계가 다르다(그리기는
-    ///   스크롤 반영 좌표, UIA 는 클라이언트 좌표). 사각형만 맞으면 안쪽 산식은 같다.</para>
+    ///   Warning: <c>drawing, hit testing and UIA computing separately drift apart.</c> In multiline, <c>what is seen
+    ///   and what is pressed split</c> from the second row once (see the HitTestClose comment).
+    ///   The place is produced here and the three share it.
+    ///   <para>Why the tab rectangle is a parameter: the coordinate system differs per caller (drawing uses
+    ///   scroll-applied coordinates, UIA client coordinates). As long as the rectangle is right, the inner formula is
+    ///   the same.</para>
     /// </remarks>
-    /// <param name="ATabRect">탭 하나의 사각형.</param>
-    /// <returns>닫기 단추 사각형(같은 좌표계).</returns>
-    { 닫기 자리가 탭 폭에 더하는 것(화면 px): 간격 + 버튼 + 오른쪽 여백에서 그것이 대신하는 오른쪽 여백을 뺀 것 }
+    /// <param name="ATabRect">Rectangle of one tab.</param>
+    /// <returns>Close button rectangle (same coordinate system).</returns>
+    { What the close button place adds to the tab width (screen px): gap + button + right padding, minus the right padding it replaces }
     function CloseReserve: Integer;
     function CloseBtnRectIn(const ATabRect: TRect): TRect;
-    /// <summary>탭 줄 좌표에서 닫기 단추가 <b>눌리는</b> 자리. 왼쪽 탭 줄에서만 <see cref="CloseBtnRectIn"/> 과 다르다.</summary>
+    /// <summary>Place where the close button is <c>pressed</c> in tab line coordinates. Differs from
+/// <see cref="CloseBtnRectIn"/> only on a left tab line.</summary>
     /// <remarks>
-    ///   주의: 왼쪽 탭 줄은 탭 줄 좌표를 <b>전치</b>(u→y)해 얹고, 탭 하나하나는 그 안에서 다시 뒤집어
-    ///   −90도 회전이 되게 그린다(<see cref="PaintTab"/>). 그래서 탭 안의 「오른쪽 끝」이 탭 줄
-    ///   좌표에서는 왼쪽 끝에 그려진다 — 판정도 그 자리를 봐야 보이는 곳과 눌리는 곳이 맞는다.
+    ///   Warning: a left tab line <c>transposes</c> the tab line coordinates (u→y), and each tab is flipped again inside
+    ///   so it is drawn rotated −90 degrees (<see cref="PaintTab"/>). So the "right end" inside a tab is drawn at the
+    ///   left end in tab line coordinates: hit testing must look there too so what is seen and what is pressed match.
     /// </remarks>
     function CloseBtnHitRectIn(const ATabRect: TRect): TRect;
-    /// <summary>탭 줄이 왼쪽·오른쪽 세로 띠인가.</summary>
+    /// <summary>Whether the tab line is a vertical strip on the left or right.</summary>
     function  IsVerticalTabBar: Boolean;
-    /// <summary>탭 줄 방향의 길이(px) — 위·아래면 <c>Width</c>, 왼쪽·오른쪽이면 <c>Height</c>.</summary>
+    /// <summary>Length along the tab line (px): <c>Width</c> for top/bottom, <c>Height</c> for left/right.</summary>
     function  TabBarLength: Integer;
-    /// <summary>탭 줄을 가로지르는 방향의 컨트롤 크기(px) — 위·아래면 <c>Height</c>, 왼쪽·오른쪽이면 <c>Width</c>.</summary>
+    /// <summary>Control size across the tab line (px): <c>Height</c> for top/bottom, <c>Width</c> for
+/// left/right.</summary>
     function  TabBarDepth: Integer;
-    /// <summary>클라이언트 점(픽셀)을 탭 줄 좌표로. 위·아래는 그대로다.</summary>
+    /// <summary>Client point (pixels) to tab line coordinates. Top/bottom are unchanged.</summary>
     /// <remarks>
-    ///   탭 줄 좌표는 <b>위쪽 탭 줄</b>의 좌표계다 — x(u)가 탭이 늘어서는 방향, y(v)가 바깥(0)에서
-    ///   내용 쪽으로. 왼쪽·오른쪽 탭 줄의 배치·판정·그리기는 전부 이 좌표로 하고, 그리기만 변환으로
-    ///   돌려 얹는다. 위·아래 탭 줄은 이 좌표가 곧 클라이언트 좌표다(아래쪽의 상하 반전은 원래 코드가 한다).
+    ///   Tab line coordinates are the coordinate system of the <c>top tab line</c>: x (u) is the direction tabs line up,
+    ///   y (v) goes from outside (0) toward the content. Layout, hit testing and drawing of left/right tab lines are all
+    ///   done in these coordinates, and only drawing is rotated on with a transform. For top/bottom tab lines these are
+    ///   the client coordinates (the bottom's vertical flip is done by the original code).
     /// </remarks>
     function  ClientToTabBar(const APoint: TPoint): TPoint;
-    /// <summary>탭 줄 좌표의 점을 클라이언트 좌표로(팝업 기준점용).</summary>
+    /// <summary>Point in tab line coordinates to client coordinates (for popup anchor points).</summary>
     function  TabBarToClient(const APoint: TPoint): TPoint;
-    /// <summary>탭 줄 좌표의 사각형을 클라이언트 사각형으로.</summary>
+    /// <summary>Rectangle in tab line coordinates to a client rectangle.</summary>
     function  TabBarRectToClient(const ARect: TRect): TRect;
-    /// <summary>탭 줄 좌표에서 본 변(위쪽 탭 줄 기준)을 실제 클라이언트 변으로.</summary>
+    /// <summary>Edge seen in tab line coordinates (relative to a top tab line) to the actual client edge.</summary>
     function  TabBarEdge(AEdge: TBorderEdge): TBorderEdge;
     /// <summary>
-    ///   <paramref name="ALeft"/>~<paramref name="ARight"/>(탭 줄 x) 안에 그릴 글자·아이콘이 왼쪽 탭 줄에서
-    ///   거울상이 되지 않게 그 구간을 한 번 더 뒤집는다. 뒤집었으면 True — 짝으로 <c>PopTransform</c>.
+    ///   Flips the span <paramref name="ALeft"/>~<paramref name="ARight"/> (tab line x) once more so that text and icons
+    ///   drawn in it are not mirrored on a left tab line. True if flipped: pair with <c>PopTransform</c>.
     /// </summary>
     function  PushUnmirror(AD2D: TD2DCanvas; ALeft, ARight: Integer): Boolean;
     procedure CMDialogKey(var AMessage: TCMDialogKey); message CM_DIALOGKEY;
     procedure CMMouseLeave(var AMessage: TMessage); message CM_MOUSELEAVE;
     procedure WMTabAction(var AMessage: TMessage); message WM_USER + 200;
-    /// <summary>미뤄 둔 탭을 실제로 해제한다 — <see cref="CloseTab"/> 참조.</summary>
+    /// <summary>Actually frees deferred tabs: see <see cref="CloseTab"/>.</summary>
     procedure WMTabFree(var AMessage: TMessage); message WM_USER + 201;
     procedure WMTimer(var AMessage: TWMTimer); message WM_TIMER;
     function  DoScrollStep(ADir: Integer): Boolean;
@@ -935,49 +965,51 @@ type
     { TCM_HITTEST, when no message method of a derived class took it }
     function StandsFor: TCommonControlKind; override;
     procedure DefaultHandler(var AMessage); override;
-    /// <summary>디자인 중 그 점의 탭(시트).</summary>
+    /// <summary>Tab (sheet) at that point during design.</summary>
     function  DesignItemAt(AX, AY: Integer): TPersistent; override;
-    /// <summary>디자인 중 탭을 누르면 그것으로 넘긴다.</summary>
+    /// <summary>Clicking a tab during design switches to it.</summary>
     procedure DesignItemClick(AItem: TPersistent); override;
-    /// <summary>디자인 중 탭을 끌어 다른 탭 위에 놓으면 순서를 바꾼다.</summary>
+    /// <summary>Dragging a tab onto another tab during design changes the order.</summary>
     procedure DesignMoveItem(AItem, ATarget: TPersistent); override;
-    /// <summary>배율이 바뀌면 탭 폭 캐시를 버린다.</summary>
-    /// <param name="M">새 배율 분자.</param>
-    /// <param name="D">옛 배율 분모.</param>
-    /// <param name="isDpiChange">DPI 변경이면 True.</param>
+    /// <summary>When the scale changes, discards the tab width cache.</summary>
+    /// <param name="M">New scale numerator.</param>
+    /// <param name="D">Old scale denominator.</param>
+    /// <param name="isDpiChange">True for a DPI change.</param>
     /// <remarks>
-    ///   주의: 탭 폭은 캡션을 <b>한 번 재서 캐시</b>한다. 그런데 이 캐시를 배율 변경에서
-    ///   버리지 않고 있었다 — 모니터를 옮기면 글꼴만 커지고 탭은 옛 픽셀에 머물러
-    ///   캡션이 "기..." 로 잘린다. 이 프로젝트는 PerMonitorV2 를 요구한다.
+    ///   Warning: tab width is <c>measured once from the caption and cached</c>. But this cache was not discarded on
+    ///   scale change: moving monitors made only the font bigger while tabs stayed at old pixels and captions were cut
+    ///   to "...". This project requires PerMonitorV2.
     /// </remarks>
     procedure ChangeScale(M, D: Integer; isDpiChange: Boolean); override;
 
-    /// <summary>탭바 로컬 X 좌표가 어느 탭 위인지 판정한다(없으면 -1).</summary>
-    /// <remarks>주의: 좌표는 <b>탭 줄 좌표</b>다 — 왼쪽·오른쪽 탭 줄이면 클라이언트 좌표와 다르다.
-    ///   클라이언트 좌표로 물을 때는 <see cref="TabAtPos"/> 를 쓴다.</remarks>
+    /// <summary>Judges which tab a tab bar local X coordinate is over (-1 if none).</summary>
+    /// <remarks>Warning: coordinates are <c>tab line coordinates</c>: on a left/right tab line they differ from client
+    ///   coordinates. To ask with client coordinates use <see cref="TabAtPos"/>.</remarks>
     function HitTestTab(AX, AY: Integer): Integer;
-    /// <summary>클라이언트 점이 탭 줄의 <b>띠</b>(탭 줄을 가로지르는 방향으로 전체 두께) 안인가 — 줄 방향은 보지 않는다.</summary>
-    /// <param name="AX">클라이언트 x.</param>
-    /// <param name="AY">클라이언트 y.</param>
+    /// <summary>Whether a client point is within the <c>strip</c> of the tab line (full thickness across the line): the
+/// along-line direction is not checked.</summary>
+    /// <param name="AX">Client x.</param>
+    /// <param name="AY">Client y.</param>
     function  InTabBarBand(AX, AY: Integer): Boolean;
-    /// <summary>클라이언트 점이 탭 줄 사각형 안인가(띠 + 줄 방향 범위).</summary>
-    /// <param name="AX">클라이언트 x.</param>
-    /// <param name="AY">클라이언트 y.</param>
+    /// <summary>Whether a client point is within the tab line rectangle (strip + along-line range).</summary>
+    /// <param name="AX">Client x.</param>
+    /// <param name="AY">Client y.</param>
     function  TabBarContains(AX, AY: Integer): Boolean;
-    /// <summary>클라이언트 점에서 가장 가까운 탭 줄 안의 점(줄 방향은 클램프, 가로지르는 방향은 띠 가운데).</summary>
-    /// <param name="AX">클라이언트 x.</param>
-    /// <param name="AY">클라이언트 y.</param>
-    /// <returns>탭 줄 안의 클라이언트 점.</returns>
+    /// <summary>Point within the tab line nearest to a client point (along-line clamped, across at the strip
+/// middle).</summary>
+    /// <param name="AX">Client x.</param>
+    /// <param name="AY">Client y.</param>
+    /// <returns>Client point within the tab line.</returns>
     function  TabBarAnchor(AX, AY: Integer): TPoint;
-    /// <summary><paramref name="AFrom"/> 에서 <paramref name="ADelta"/> 방향으로 고를 수 있는
-    ///   다음 탭. 끝에 닿으면 반대편으로 되감습니다.</summary>
-    /// <param name="AFrom">출발 인덱스. 음수면 진행 방향의 첫 탭부터 찾습니다.</param>
-    /// <param name="ADelta">+1 이면 다음, -1 이면 이전.</param>
-    /// <returns>고를 수 있는 탭의 인덱스. 하나도 없으면 -1.</returns>
-    /// <remarks>주의: 숨김(<c>TabVisible</c>=False)·비활성 탭은 건너뛴다 — 거기서 멈추면
-    ///   보이지도 않는 페이지가 활성이 되고 더 넘어갈 수도 없다.</remarks>
+    /// <summary>Next selectable tab from <paramref name="AFrom"/> in direction <paramref name="ADelta"/>. At the end it
+    ///   wraps to the other side.</summary>
+    /// <param name="AFrom">Start index. If negative, searches from the first tab in the direction of travel.</param>
+    /// <param name="ADelta">+1 next, -1 previous.</param>
+    /// <returns>Index of a selectable tab. -1 if none.</returns>
+    /// <remarks>Warning: hidden (<c>TabVisible</c>=False) and disabled tabs are skipped: stopping there would make an
+    ///   invisible page active with no way to move on.</remarks>
     function  NextSelectableTab(AFrom: Integer; ADelta: Integer): Integer;
-    // IAccessibleControl — UIA 탭 목록(Selection FragmentRoot + 탭시트 항목 프래그먼트).
+    // IAccessibleControl: UIA tab list (Selection FragmentRoot + tab sheet item fragments).
     function  UIARole: TUIARole;
     function  UIAName: string;
     function  UIAValue: string;
@@ -1000,12 +1032,14 @@ type
     procedure UIARangeSetValue(const AValue: Double);
     function  UIAExpanded: Boolean;
     procedure UIAExpandSelf(const AExpand: Boolean);
-    /// <summary>지정 탭시트의 클라이언트 좌표 사각형(탭바 영역 기준). 범위 밖이면 빈 사각형.</summary>
+    /// <summary>Rectangle of the given tab sheet in client coordinates (relative to the tab bar area). An empty rectangle
+/// if out of range.</summary>
     function  UIATabScreenRect(AIndex: Integer): TRect;
-    /// <summary><see cref="UIATabScreenRect"/> 의 탭 줄 좌표판(세로 띠에서 클라이언트와 다르다).</summary>
+    /// <summary>Tab line coordinate version of <see cref="UIATabScreenRect"/> (differs from client on a vertical
+/// strip).</summary>
     function  UIATabBarRect(AIndex: Integer): TRect;
 
-    /// <summary>콘텐츠 여백을 클라이언트 사각형에 적용한다(현재 DPI 로 스케일).</summary>
+    /// <summary>Applies content padding to a client rectangle (scaled to the current DPI).</summary>
     procedure ApplyContentPadding(var ARect: TRect);
     procedure AdjustClientRect(var Rect: TRect); override;
     function CreateTabSheet: TPageTabSheet; virtual;
@@ -1018,665 +1052,683 @@ type
     procedure MouseMove(AShift: TShiftState; AX, AY: Integer); override;
     procedure MouseUp(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     /// <summary>
-    ///   <c>.dfm</c> 로 실려 온 탭 시트를 탭 목록에 등록한다.
+    ///   Registers tab sheets carried by the form file into the tab list.
     /// </summary>
     /// <remarks>
-    ///   주의: 스트리밍은 자식의 <c>Parent</c> 만 잡아 준다 — 이 컨트롤은 탭을 <c>FTabs</c> 로
-    ///   따로 들고 있어서, 그것을 채우지 않으면 <b>디자인한 탭이 하나도 보이지 않는다</b>
-    ///   (탭 바가 비고 페이지도 겹쳐 놓인다). <c>AddTab</c> 으로 코드에서 만든 탭만
-    ///   동작하던 구멍이다.
+    ///   Warning: streaming only sets the children's <c>Parent</c>: this control holds tabs separately in <c>FTabs</c>,
+    ///   so without filling it <c>no designed tab shows at all</c> (the tab bar is empty and pages lie on top of each
+    ///   other). It was a hole where only tabs made in code with <c>AddTab</c> worked.
     /// </remarks>
     procedure Loaded; override;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
     procedure CreateWnd; override;
     procedure Resize; override;
     procedure ThemeChanged; override;
-    /// <summary>화살표 키를 직접 받는다(컨트롤 자신이 포커스일 때 ←→ 로 탭 전환).</summary>
-    /// <remarks>주의: <c>DLGC_WANTALLKEYS</c> 는 쓰지 않는다 — Tab 까지 삼켜 페이지 안 자식으로
-    /// 가는 탭 이동이 막힌다.</remarks>
+    /// <summary>Receives arrow keys directly (Left/Right switch tabs when the control itself has focus).</summary>
+    /// <remarks>Warning: <c>DLGC_WANTALLKEYS</c> is not used: it would swallow Tab too and block tab movement to
+    /// children in the page.</remarks>
     function  WantKeyDlgCode: Word; override;
   public
     /// <summary>
-    ///   <paramref name="AChild"/> 가 든 페이지를 펼친다(<c>IRevealHost</c>). 검증기가 숨은 탭 안의
-    ///   실패 칸에 포커스를 주기 전에 부른다.
+    ///   Opens the page containing <paramref name="AChild"/> (<c>IRevealHost</c>). Called by the validator before
+    ///   focusing a failing box inside a hidden tab.
     /// </summary>
-    /// <param name="AChild">이 페이지 컨트롤의 후손 컨트롤.</param>
+    /// <param name="AChild">Descendant control of this page control.</param>
     procedure RevealChild(AChild: TControl);
     /// <summary>
-    ///   <c>.dfm</c> 로 <b>내보낼 때</b> 탭 시트를 자식으로 열거한다.
+    ///   Enumerates tab sheets as children <c>when writing</c> to the form file.
     /// </summary>
     /// <remarks>
-    ///   주의: <b><c>Loaded</c>(읽기)의 짝이다.</b> 기본 <c>TWinControl.GetChildren</c> 은
-    ///   <b>소유자가 폼인 자식만</b> 쓰는데, 코드로 만든 탭(<c>AddTab</c>)은 이 컨트롤이
-    ///   소유하므로 <b>한 줄도 안 실린다</b> — 도는 폼을 <c>.dfm</c> 으로 뽑으면 페이지
-    ///   컨트롤 껍데기만 나오고 <b>탭과 그 안의 컨트롤이 통째로 사라진다</b>.
-    ///   주의: VCL <c>TPageControl.GetChildren</c> 이 <c>FPages</c> 를 그대로 훑는 것과 같다 —
-    ///   순서까지 <b>탭 순서대로</b> 나가야 다시 읽을 때 그대로 선다.
+    ///   Warning: <c>it is the pair of <c>Loaded</c> (reading).</c> The default <c>TWinControl.GetChildren</c> writes
+    ///   <c>only children whose owner is the form</c>, and tabs made in code (<c>AddTab</c>) are owned by this control,
+    ///   so <c>not a single line is carried</c>: extracting a running form to the form file gives only the page control
+    ///   shell and <c>the tabs and the controls in them disappear wholly</c>.
+    ///   Warning: same as VCL <c>TPageControl.GetChildren</c> scanning <c>FPages</c> as is: the order must also go out
+    ///   <c>in tab order</c> so it stands the same when read back.
     /// </remarks>
     procedure GetChildren(AProc: TGetChildProc; ARoot: TComponent); override;
     /// <summary>
-    ///   탭 하나의 폭(px)을 돌려줍니다. 캡션·아이콘·색상 태그·변경 표시·닫기 버튼을 모두 셈합니다.
+    ///   Returns the width of one tab (px). Counts caption, icon, color tag, modified mark and close button.
     /// </summary>
-    /// <param name="AIndex">탭 인덱스.</param>
-    /// <returns>현재 DPI 기준 폭(px). <see cref="TabOptions"/> 의 MinWidth/MaxWidth 로 잘립니다.</returns>
+    /// <param name="AIndex">Tab index.</param>
+    /// <returns>Width at the current DPI (px). Cut to MinWidth/MaxWidth of <see cref="TabOptions"/>.</returns>
     /// <remarks>
-    ///   값은 탭마다 캐시되며 캡션·아이콘·<see cref="TPageTabSheet.Modified"/> 가 바뀌면 버려집니다.
-    ///   <c>OnPaintTab</c>·<c>OnDrawTab</c> 으로 직접 그릴 때 기준 폭을 알아야 하므로 공개합니다.
+    ///   The value is cached per tab and discarded when caption, icon or <see cref="TPageTabSheet.Modified"/> change.
+    ///   Public because you need the base width when drawing yourself with <c>OnPaintTab</c>/<c>OnDrawTab</c>.
     /// </remarks>
     function GetTabWidth(AIndex: Integer): Integer;
-    /// <summary>탭 폭 캐시가 지금 배율·글꼴로 잰 것인지 확인하고, 아니면 전부 버린다.</summary>
+    /// <summary>Checks that the tab width cache was measured with the current scale and font, and discards it all if
+/// not.</summary>
     /// <remarks>
-    ///   주의: 캐시를 비우는 곳(ChangeScale 등)을 늘리는 대신 캐시가 스스로 낡음을 안다 — 배율이 바뀌는
-    ///   경로는 여럿이고 하나라도 빠지면 옛 배율로 잰 폭이 남아 캡션이 잘린다(125% 모니터에서
-    ///   96DPI 폭에 묶여 「중간…」으로 잘린다). 글꼴 변경도 같다.
+    ///   Warning: instead of adding places that clear the cache (ChangeScale etc.), the cache knows itself to be stale:
+    ///   there are several paths that change scale, and if even one is missed, a width measured at the old scale remains
+    ///   and captions are cut (bound to the 96DPI width on a 125% monitor, cut off with "..."). Font changes too.
     /// </remarks>
     procedure ValidateTabWidthCache;
 
-    /// <summary>탭 하나가 차지하는 화면 사각형(클라이언트 좌표).</summary>
-    /// <param name="AIndex">탭 인덱스.</param>
-    /// <returns>그 탭의 사각형. 인덱스가 범위 밖이면 빈 사각형.</returns>
+    /// <summary>Screen rectangle one tab takes (client coordinates).</summary>
+    /// <param name="AIndex">Tab index.</param>
+    /// <returns>Rectangle of that tab. An empty rectangle if the index is out of range.</returns>
     /// <remarks>
-    ///   주의: <see cref="MultiLine"/> 이면 탭마다 <b>y 가 다르다</b> — 위치를 x 만으로
-    ///   계산하는 호스트 코드는 멀티라인에서 전부 첫 행 자리를 가리킨다.
-    ///   툴팁·드롭다운을 탭에 붙일 때 이것을 쓰십시오.
+    ///   Warning: with <see cref="MultiLine"/>, <c>y differs</c> per tab: host code computing position from x only
+    ///   points at first row places for all in multiline.
+    ///   Use this when attaching tooltips and drop-downs to tabs.
     /// </remarks>
     function TabScreenRect(AIndex: Integer): TRect;
 
-    /// <summary>주어진 점에 있는 탭의 인덱스. 없으면 -1.</summary>
-    /// <param name="AX">클라이언트 x.</param>
-    /// <param name="AY">클라이언트 y. 주의: 멀티라인에서는 <b>반드시</b> 실제 y 여야 한다.</param>
+    /// <summary>Index of the tab at a given point. -1 if none.</summary>
+    /// <param name="AX">Client x.</param>
+    /// <param name="AY">Client y. Warning: in multiline it <c>must</c> be the real y.</param>
     function TabAtPos(AX, AY: Integer): Integer; override;
-    /// <summary><see cref="TabScreenRect"/> 와 같다 — 델파이의 이름.</summary>
+    /// <summary>Same as <see cref="TabScreenRect"/>: Delphi's name.</summary>
     function TabRect(AIndex: Integer): TRect; override;
 
-    /// <summary>탭 영역의 오른쪽 끝(클라이언트 x).</summary>
+    /// <summary>Right end of the tab area (client x).</summary>
     property TabsAreaRight: Integer read GetTabsAreaRight;
     /// <summary>
-    ///   탭 바가 실제로 차지하는 <b>전체</b> 높이(화면 px, 배율 반영). 멀티라인이면 행 수만큼 곱해진다.
+    ///   <c>Whole</c> height the tab bar actually takes (screen px, scale applied). In multiline multiplied by the
+    ///   number of rows.
     /// </summary>
     /// <remarks>
-    ///   주의: <see cref="TabBarHeight"/> 와 다르다 — 그쪽은 <b>한 행</b>의 <b>96DPI 논리값</b>이고 쓰기도 된다.
-    ///   콘텐츠 영역·히트 판정처럼 화면 좌표와 비교하는 쪽은 반드시 이것을 봐야 한다.
+    ///   Warning: differs from <see cref="TabBarHeight"/>: that is the <c>96DPI logical value</c> of <c>one row</c> and
+    ///   can also be written. Code comparing with screen coordinates, such as content area and hit testing, must look at
+    ///   this.
     /// </remarks>
     property TabBarTotalHeight: Integer read GetTabBarHeight;
-    /// <summary>지금 탭이 접혀 있는 행 수. 단일 행이면 1.</summary>
+    /// <summary>Number of rows tabs are folded into now. 1 for a single row.</summary>
     property TabRowCount: Integer read GetTabRowCount;
 
     /// <summary>
-    ///   보이는 탭 중 다음(또는 이전) 것으로 옮겨 갑니다.
+    ///   Moves to the next (or previous) of the visible tabs.
     /// </summary>
-    /// <param name="AGoForward">True 면 오른쪽, False 면 왼쪽.</param>
+    /// <param name="AGoForward">True right, False left.</param>
     /// <remarks>
-    ///   주의: 표준 <c>TPageControl.SelectNextPage</c> 와 같은 자리다. 마법사처럼 "다음/이전"
-    ///   단추로 페이지를 넘기는 화면이 이것을 쓴다.
-    ///   <para><see cref="TPageTabSheet.TabVisible"/> 이 꺼진 탭은 <b>건너뛴다</b> —
-    ///   감춰 둔 페이지가 다음 차례로 튀어나오지 않는다. 끝에 닿으면 아무 일도 하지 않는다
-    ///   (표준과 달리 되감지 않는다 — 마법사에서 마지막 다음이 처음이면 곤란하다).</para>
+    ///   Warning: the same place as the standard <c>TPageControl.SelectNextPage</c>. Screens like wizards that turn
+    ///   pages with "next/previous" buttons use it.
+    ///   <para>Tabs with <see cref="TPageTabSheet.TabVisible"/> off are <c>skipped</c>: hidden pages do not pop up as
+    ///   the next one. At the end it does nothing (unlike the standard it does not wrap: in a wizard it would be a
+    ///   problem if next on the last were the first).</para>
     /// </remarks>
     procedure SelectNextPage(AGoForward: Boolean);
-    /// <summary>사용자가 누른 것처럼 탭을 고른다 — <c>OnChanging</c> 이 막을 수 있고 <c>OnChange</c> 가 불린다.</summary>
-    /// <returns>그 탭이 활성이면 True.</returns>
+    /// <summary>Selects a tab as if the user clicked it: <c>OnChanging</c> can block it and <c>OnChange</c> is
+/// called.</summary>
+    /// <returns>True if that tab is active.</returns>
     function  ChooseTab(AIndex: Integer): Boolean;
-    /// <summary>활성 탭의 다음(이전) 탭의 인덱스. 숨기거나 끈 탭은 건너뛴다. 없으면 -1.</summary>
-    /// <param name="AWraps">끝에서 반대편 끝으로 이어 간다.</param>
+    /// <summary>Index of the tab after (before) the active tab. Hidden or disabled tabs are skipped. -1 if none.</summary>
+    /// <param name="AWraps">Continues from one end to the other.</param>
     function  NextTabIndex(AGoForward: Boolean; AWraps: Boolean = False): Integer;
 
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
     /// <summary>
-    ///   새 탭을 추가합니다.
+    ///   Adds a new tab.
     /// </summary>
     /// <param name="ACaption">
-    ///   탭 제목
+    ///   Tab title
     /// </param>
     /// <returns>
-    ///   생성된 탭 시트
+    ///   The created tab sheet
     /// </returns>
     function AddTab(const ACaption: string): TPageTabSheet;
 
     /// <summary>
-    ///   탭 시트의 인덱스를 반환합니다. 없으면 -1.
+    ///   Returns the index of the tab sheet. -1 if none.
     /// </summary>
     function IndexOfTab(ATab: TPageTabSheet): Integer;
 
     /// <summary>
-    ///   탭 시트를 활성화합니다 (인덱스 검색 + ActiveTabIndex 설정).
+    ///   Activates a tab sheet (index search + sets ActiveTabIndex).
     /// </summary>
     procedure ActivateTab(ATab: TPageTabSheet);
 
     /// <summary>
-    ///   predicate 가 True 를 반환하는 첫 탭을 찾습니다. 없으면 nil.
+    ///   Finds the first tab for which the predicate returns True. nil if none.
     /// </summary>
     function FindFirstTab(AMatch: TFunc<TPageTabSheet, Boolean>): TPageTabSheet;
 
     /// <summary>
-    ///   탭 시트가 ATabClass 인 첫 탭을 찾습니다. 없으면 nil.
+    ///   Finds the first tab whose tab sheet is ATabClass. nil if none.
     /// </summary>
     function FindTabByClass(ATabClass: TClass): TPageTabSheet;
 
     /// <summary>
-    ///   탭의 첫 자식 컨트롤이 AContentClass 인 첫 탭을 찾습니다.
-    ///   패널 기반 싱글톤 탭(notes/library/snippet 등) 검색에 사용. 없으면 nil.
+    ///   Finds the first tab whose first child control is AContentClass.
+    ///   Used to search for panel-based singleton tabs (notes/library/snippet etc.). nil if none.
     /// </summary>
     function FindTabByContent(AContentClass: TClass): TPageTabSheet;
 
     /// <summary>
-    ///   GetTabId 가 AId 와 일치하는 첫 탭을 찾습니다. 없으면 nil.
-    ///   핸드오프 추적(쿼리 ↔ 노트북) 등 GUID 기반 역참조용.
+    ///   Finds the first tab whose GetTabId matches AId. nil if none.
+    ///   For GUID-based back references such as handoff tracking (query ↔ notebook).
     /// </summary>
     function FindTabById(const AId: string): TPageTabSheet;
 
     /// <summary>
-    ///   탭 위치 변경 (드래그 외에도 프로그램적 정렬·인접 배치에 사용).
+    ///   Changes tab position (used for programmatic sorting and adjacent placement besides dragging).
     /// </summary>
     procedure MoveTab(AFromIndex, AToIndex: Integer);
 
     /// <summary>
-    ///   predicate 매칭 첫 탭을 활성화. 매칭되었으면 True.
+    ///   Activates the first tab matching the predicate. True if matched.
     /// </summary>
     function ActivateFirstTab(AMatch: TFunc<TPageTabSheet, Boolean>): Boolean;
 
-    /// <summary>탭 바를 왼쪽으로 더 밀 수 있는지(왼쪽에 가려진 탭이 있는지).</summary>
+    /// <summary>Whether the tab bar can be pushed further left (there are tabs hidden on the left).</summary>
     function CanScrollLeft: Boolean;
-    /// <summary>탭 바를 오른쪽으로 더 밀 수 있는지(오른쪽에 가려진 탭이 있는지).</summary>
+    /// <summary>Whether the tab bar can be pushed further right (there are tabs hidden on the right).</summary>
     function CanScrollRight: Boolean;
-    /// <summary>탭 바를 왼쪽으로 한 칸 스크롤합니다. 더 갈 수 없으면 아무 일도 하지 않습니다.</summary>
+    /// <summary>Scrolls the tab bar one step left. Does nothing if it cannot go further.</summary>
     procedure ScrollTabsLeft;
-    /// <summary>탭 바를 오른쪽으로 한 칸 스크롤합니다. 더 갈 수 없으면 아무 일도 하지 않습니다.</summary>
+    /// <summary>Scrolls the tab bar one step right. Does nothing if it cannot go further.</summary>
     procedure ScrollTabsRight;
 
     /// <summary>
-    ///   이미 생성된 탭 시트를 등록합니다.
+    ///   Registers an already created tab sheet.
     /// </summary>
     /// <param name="ASheet">
-    ///   등록할 탭 시트 인스턴스
+    ///   Tab sheet instance to register
     /// </param>
     /// <param name="ACaption">
-    ///   탭 제목
+    ///   Tab title
     /// </param>
     /// <returns>
-    ///   등록된 탭 시트
+    ///   The registered tab sheet
     /// </returns>
     function AddTabSheet(ASheet: TPageTabSheet; const ACaption: string): TPageTabSheet;
     /// <summary>
-    ///   탭을 <b>해제하지 않고</b> 이 컨트롤에서 빼냅니다 — 다른 페이지 컨트롤로 옮길 때 씁니다.
+    ///   Removes a tab from this control <c>without freeing it</c>: used when moving it to another page control.
     /// </summary>
-    /// <param name="ATab">빼낼 탭.</param>
-    /// <returns>이 컨트롤의 탭이었으면 True. 아니면 아무것도 하지 않고 False.</returns>
+    /// <param name="ATab">Tab to remove.</param>
+    /// <returns>True if it was a tab of this control. Otherwise does nothing and returns False.</returns>
     /// <remarks>
-    ///   닫기 판정(<c>CanClose</c>·<c>OnBeforeTabClose</c>·<c>OnTabClose</c>)을 거치지 않습니다 — 닫는 것이 아니라
-    ///   옮기는 것입니다. 남은 탭 중 하나를 활성으로 세우고 <c>OnTabChange</c> 를 냅니다(남은 탭이 없으면 -1).
-    ///   빼낸 탭은 감춰지고 <c>PageControl</c> 은 nil 이 되며 <c>Parent</c> 는 그대로입니다 — 곧
-    ///   <see cref="InsertTabSheet"/> 가 새 부모를 줍니다. 주의: 부모가 바뀌면 VCL 이 창 핸들을 다시 만듭니다.
+    ///   Does not go through close judgment (<c>CanClose</c>, <c>OnBeforeTabClose</c>, <c>OnTabClose</c>): it is moving,
+    ///   not closing. Makes one of the remaining tabs active and raises <c>OnTabChange</c> (-1 if none remain).
+    ///   The removed tab is hidden, its <c>PageControl</c> becomes nil and <c>Parent</c> stays:
+    ///   <see cref="InsertTabSheet"/> soon gives a new parent. Warning: changing the parent makes VCL recreate the
+    ///   window handle.
     /// </remarks>
     function ExtractTabSheet(ATab: TPageTabSheet): Boolean;
     /// <summary>
-    ///   이미 만든 탭을 <paramref name="AIndex"/> 자리에 꽂습니다. 다른 페이지 컨트롤의 탭이면 거기서 먼저 빼냅니다.
+    ///   Inserts an already made tab at position <paramref name="AIndex"/>. If it is a tab of another page control, it
+    ///   is first removed from there.
     /// </summary>
-    /// <param name="ATab">꽂을 탭.</param>
-    /// <param name="AIndex">자리. 범위 밖(-1 포함)이면 끝. 비고정 탭은 고정 탭 구간 뒤로 당겨집니다.</param>
-    /// <param name="AActivate">True 면 활성으로 세웁니다. 이 컨트롤이 비어 있었으면 False 여도 활성이 됩니다.</param>
+    /// <param name="ATab">Tab to insert.</param>
+    /// <param name="AIndex">Position. If out of range (including -1), the end. Unpinned tabs are pulled behind the
+    /// pinned tab section.</param>
+    /// <param name="AActivate">If True, makes it active. If this control was empty it becomes active even when
+    /// False.</param>
     /// <remarks>
-    ///   <see cref="AddTabSheet"/> 와 달리 <b>제목을 건드리지 않습니다</b> — 옮기는 탭은 제 제목을 가지고 옵니다.
-    ///   같은 컨트롤의 탭이면 <see cref="MoveTab"/> 과 같습니다.
+    ///   Unlike <see cref="AddTabSheet"/>, <c>does not touch the title</c>: a moved tab brings its own title.
+    ///   For a tab of the same control it is the same as <see cref="MoveTab"/>.
     /// </remarks>
     procedure InsertTabSheet(ATab: TPageTabSheet; AIndex: Integer; AActivate: Boolean);
 
     /// <summary>
-    ///   우측 도구모음에 아이템을 추가합니다.
+    ///   Adds an item to the right toolbar.
     /// </summary>
     /// <param name="AIconText">
-    ///   아이콘 문자 (유니코드)
+    ///   Icon character (Unicode)
     /// </param>
     /// <param name="AKind">
-    ///   아이템 종류 (버튼 / 스플릿 버튼)
+    ///   Item kind (button / split button)
     /// </param>
     /// <returns>
-    ///   생성된 도구모음 아이템
+    ///   The created toolbar item
     /// </returns>
     function AddToolbarItem(const AIconText: string;
       AKind: TToolbarItemKind = tikButton): TToolbarItem;
 
     /// <summary>
-    ///   테마 변경을 적용합니다.
+    ///   Applies a theme change.
     /// </summary>
     procedure ApplyTheme; override;
 
     /// <summary>
-    ///   지정 인덱스의 탭을 닫습니다.
+    ///   Closes the tab at the given index.
     /// </summary>
     /// <param name="AIndex">
-    ///   탭 인덱스
+    ///   Tab index
     /// </param>
     procedure CloseTab(AIndex: Integer); virtual;
 
-    /// <summary>탭을 <b>전부</b> 닫습니다. 고정 탭·<c>CanClose=False</c> 탭·
-    ///   <c>OnBeforeTabClose</c> 가 거부한 탭만 남습니다.
-    ///   <para>컨텍스트 메뉴 '모두 닫기'와 앱 메인메뉴가 공유하는 진입점입니다.</para></summary>
+    /// <summary>Closes <c>all</c> tabs. Only pinned tabs, <c>CanClose=False</c> tabs and tabs refused by
+    ///   <c>OnBeforeTabClose</c> remain.
+    ///   <para>Entry point shared by the context menu '모두 닫기' and the app's main menu.</para></summary>
     /// <remarks>
-    ///   주의: <b>마지막 한 장도 닫는다.</b> 빈 탭바를 다루는 것은 <b>호출자의 몫</b>이다 —
-    ///   탭의 × 로 마지막 한 장을 닫아도 어차피 빈 상태가 되므로 호출자는 이미 그 상태를
-    ///   다루고 있어야 한다. 이름이 「모두 닫기」인데 하나가 남으면 사용자는 결함으로 겪는다.
-    ///   <para>비었을 때는 <c>OnTabChange(-1)</c> 이 온다 — 호출자는 그것으로 빈 화면을 그린다.</para>
+    ///   Warning: <c>closes even the last one.</c> Handling an empty tab bar is <c>the caller's job</c>: closing the
+    ///   last one with the tab's × leaves it empty anyway, so the caller must already handle that state. If the name is
+    ///   "close all" but one remains, users experience it as a defect.
+    ///   <para>When empty, <c>OnTabChange(-1)</c> comes: the caller draws an empty screen with it.</para>
     /// </remarks>
     procedure CloseAllTabs; virtual;
-    /// <summary><c>AKeepIndex</c> 하나만 남기고 나머지를 닫습니다(닫기 가능한 것만).</summary>
-    /// <param name="AKeepIndex">남길 탭 인덱스.</param>
+    /// <summary>Closes the others, keeping only <c>AKeepIndex</c> (closable ones only).</summary>
+    /// <param name="AKeepIndex">Index of the tab to keep.</param>
     procedure CloseOtherTabs(AKeepIndex: Integer); virtual;
-    /// <summary><c>AFromIndex</c> 의 오른쪽 탭들을 닫습니다(닫기 가능한 것만).</summary>
-    /// <param name="AFromIndex">기준 탭 인덱스. 이 탭 자신은 닫지 않습니다.</param>
+    /// <summary>Closes the tabs to the right of <c>AFromIndex</c> (closable ones only).</summary>
+    /// <param name="AFromIndex">Reference tab index. This tab itself is not closed.</param>
     procedure CloseTabsToRight(AFromIndex: Integer); virtual;
 
     /// <summary>
-    ///   탭 고정/해제를 토글합니다. 고정 시 왼쪽으로 이동.
+    ///   Toggles pin/unpin of a tab. Pinning moves it to the left.
     /// </summary>
     procedure PinTab(AIndex: Integer; APin: Boolean); virtual;
 
   published
-    { 주의: 도메인 프로퍼티를 published 로 노출한다 — public 이면 탭 스타일·위치·크기를
-      디자이너에서 만질 수 없고, .dfm 에 적으면 폼 로드가 통째로 실패한다.
-      스트리밍 불가한 것(TabCount 읽기전용·Tabs 인덱스드·ToolbarItems 제네릭 리스트)은
-      아래 public 에 남긴다. }
+    { Warning: domain properties are exposed as published: if public, tab style, position and size cannot be touched in
+      the designer, and writing them in the .dfm makes form loading fail wholly.
+      Non-streamable ones (TabCount read-only, Tabs indexed, ToolbarItems generic list)
+      stay in public below. }
 
     /// <summary>
-    ///   키보드 포커스를 활성 탭에 <b>점선으로 표시할지</b>. 기본 <c>False</c>.
+    ///   Whether to show keyboard focus on the active tab <c>with a dotted line</c>. Default <c>False</c>.
     /// </summary>
     /// <remarks>
-    ///   주의: <b>기본이 꺼짐이다</b>. 활성 탭은 이미 색과 굵기로 또렷이
-    ///   구분되는데 그 위에 점선을 얹으면, 탭을 <b>마우스로 한 번 누른 뒤로 계속 남아</b>
-    ///   지저분해 보인다. 마우스로 쓰는 자리가 대부분이라 꺼 두는 편이 맞다.
-    ///   <para>키보드만으로 쓰는 화면에서는 켜십시오 — 어디서 <c>←</c>·<c>→</c> 가
-    ///   출발하는지 보여 준다.</para>
+    ///   Warning: <c>off by default</c>. The active tab is already clearly distinguished by color and weight, and a
+    ///   dotted line on top <c>stays after clicking a tab once with the mouse</c> and looks messy. Most use is with a
+    ///   mouse, so off is right.
+    ///   <para>Turn it on for keyboard-only screens: it shows where Left and Right start from.</para>
     /// </remarks>
     property ShowFocusRect: Boolean read FShowFocusRect write SetShowFocusRect default False;
-    /// <summary>활성 탭의 강조 표시(액센트)를 그릴지. 기본 True.</summary>
-    /// <remarks>편집 영역을 여러 그룹으로 나눈 앱이 <b>지금 입력을 받는 그룹</b>만 강조하도록 끌 수 있게 둡니다.
-    ///   끄더라도 활성 탭의 배경·글자 굵기는 그대로라 그 그룹 안에서 어느 탭이 앞인지는 보입니다.</remarks>
+    /// <summary>Whether to draw the highlight (accent) of the active tab. Default True.</summary>
+    /// <remarks>Lets an app that splits the editing area into several groups turn it off so that only <c>the group
+    ///   receiving input now</c> is highlighted. Even off, the active tab's background and font weight stay, so which
+    ///   tab is in front within that group remains visible.</remarks>
     property ShowActiveAccent: Boolean read FShowActiveAccent write SetShowActiveAccent default True;
 
     /// <summary>
-    ///   지금 열려 있는 페이지. 표준 <c>TPageControl.ActivePage</c> 와 같은 자리입니다.
+    ///   Currently open page. The same place as the standard <c>TPageControl.ActivePage</c>.
     /// </summary>
     /// <remarks>
-    ///   주의: <see cref="ActiveTabIndex"/> 와 같은 것을 가리키는 두 얼굴이다 — 이쪽은
-    ///   <b>참조</b>라 폼 파일이 탭을 이름으로 지목할 수 있고, 저쪽은 <b>번호</b>라
-    ///   코드에서 다루기 쉽다.
-    ///   <para>폼을 읽는 중에는 탭이 아직 목록에 편입되기 전이라 값을 <b>미뤄 두었다가</b>
-    ///   <c>Loaded</c> 에서 적용한다 — 그러지 않으면 스트리밍 순서에 따라 조용히 무시된다.</para>
+    ///   Warning: two faces pointing at the same thing as <see cref="ActiveTabIndex"/>: this is a <c>reference</c>, so
+    ///   the form file can name a tab, while that is a <c>number</c>, easy to handle in code.
+    ///   <para>While reading the form, tabs are not yet in the list, so the value is <c>deferred</c> and applied in
+    ///   <c>Loaded</c>: otherwise it would be silently ignored depending on streaming order.</para>
     /// </remarks>
     property ActivePage: TPageTabSheet read GetActivePage write SetActivePage;
     /// <summary>
-    ///   지금 열려 있는 페이지의 번호. <see cref="ActiveTabIndex"/> 와 같은 것입니다.
+    ///   Number of the currently open page. Same as <see cref="ActiveTabIndex"/>.
     /// </summary>
-    /// <remarks>주의: 표준 <c>TPageControl.TabIndex</c> 와 같은 자리다 — 옮겨 온 코드를 위해 둔다.</remarks>
+    /// <remarks>Warning: the same place as the standard <c>TPageControl.TabIndex</c>: kept for migrated
+    /// code.</remarks>
     property TabIndex: Integer read FActiveTabIndex write SetActiveTabIndex stored False;
-    /// <summary>지금 열려 있는 페이지의 번호(0부터). 페이지가 없으면 -1.</summary>
+    /// <summary>Number (from 0) of the currently open page. -1 if there is no page.</summary>
     property ActiveTabIndex: Integer read FActiveTabIndex write SetActiveTabIndex default -1;
     /// <summary>
-    ///   활성 탭 배경색. <c>clNone</c>(기본)이면 <b>페이지 배경과 같은 색</b>을 씁니다.
+    ///   Active tab background color. With <c>clNone</c> (default), uses <c>the same color as the page
+    ///   background</c>.
     /// </summary>
     /// <remarks>
-    ///   주의: 활성 탭이 본문과 같은 색이어야 둘이 이어져 보인다(탭 바 아래 구분선은 활성 탭
-    ///   구간에서 이미 끊긴다). 기본값이 '페이지 배경 따라가기' 인 이유다 — 테마 토큰
-    ///   <c>tab.active</c> 를 그대로 쓰면 앱이 <c>Color</c> 를 바꿨을 때 둘이 갈라진다.
+    ///   Warning: the active tab must be the same color as the body for the two to look joined (the separator below the
+    ///   tab bar is already broken at the active tab). That is why the default is "follow the page background": using
+    ///   the theme token <c>tab.active</c> as is would split the two when the app changes <c>Color</c>.
     /// </remarks>
     property ActiveTabColor: TColor read FActiveTabColor write SetActiveTabColor default clNone;
     /// <summary>
-    ///   비활성 탭 배경색. <c>clNone</c>(기본)이면 테마(<c>tab.bar</c>)를 따릅니다.
+    ///   Inactive tab background color. With <c>clNone</c> (default), follows the theme (<c>tab.bar</c>).
     /// </summary>
     property InactiveTabColor: TColor read FInactiveTabColor write SetInactiveTabColor default clNone;
     /// <summary>
-    ///   옵션 집합 (탭 드래그 허용 등)
+    ///   Set of options (allow tab dragging etc.)
     /// </summary>
     property Options: TPageControlOptions read FOptions write FOptions default [pcoAllowTabDrag];
-    /// <summary>탭 ImageIndex 로 아이콘을 그릴 SVG 이미지 리스트.</summary>
+    /// <summary>SVG image list for drawing icons by tab ImageIndex.</summary>
     property Images: TImageList read GetImages write SetImages;
     /// <summary>
-    ///   새 탭 [+] 버튼의 활성 상태. False 면 버튼이 흐리게 표시되고 클릭이 무시됩니다. 기본값: True.
+    ///   Enabled state of the new tab [+] button. If False the button is dimmed and clicks are ignored. Default: True.
     /// </summary>
     property AddButtonEnabled: Boolean read FAddButtonEnabled write SetAddButtonEnabled default True;
     /// <summary>
-    ///   탭 우측에 새 탭 [+] 버튼을 표시합니다. 기본값: False.
-    ///   <para>tsCompact 스타일에서는 이 옵션과 무관하게 [+] 버튼을 두지 않습니다(폼 에디터형 고정 탭).</para>
+    ///   Shows a new tab [+] button at the right of the tabs. Default: False.
+    ///   <para>In the tsCompact style no [+] button is placed regardless of this option (form editor style fixed
+    ///   tabs).</para>
     /// </summary>
     /// <remarks>
-    ///   주의: <b>이 프로퍼티 하나가 보이기를 정합니다.</b> <see cref="OnAddTabClick"/> 이 비어
-    ///   있어도 버튼은 나오며, 누르면 아무 일도 하지 않습니다 — 표준 VCL 버튼과 같습니다.
-    ///   핸들러 유무까지 보면 켜는 스위치가 둘이 되어 켠 쪽이 원인을 찾지 못합니다.
-    ///   대신 기본값을 False 로 두어 켜 달라고 한 곳에만 생깁니다.
+    ///   Warning: <c>this one property decides visibility.</c> Even if <see cref="OnAddTabClick"/> is empty the button
+    ///   appears, and pressing it does nothing: like standard VCL buttons. Looking at handler presence would give two
+    ///   switches, and the side that turned it on could not find the cause.
+    ///   Instead the default is False, so it appears only where it was asked for.
     /// </remarks>
     property ShowAddButton: Boolean read FShowAddButton write SetShowAddButton default False;
     /// <summary>
-    ///   탭 바 <b>왼쪽 끝에 고정</b>된 드롭다운 버튼. 누르면 열려 있는 탭 목록이 펼쳐지고,
-    ///   고르면 그 탭으로 옮겨 갑니다. 기본값 <c>False</c> — 켜 달라고 한 곳에만 생깁니다.
+    ///   Drop-down button <c>fixed at the left end</c> of the tab bar. Pressing it opens the list of open tabs, and
+    ///   picking moves to that tab. Default <c>False</c>: appears only where it was asked for.
     /// </summary>
     /// <remarks>
-    ///   주의: <b>스크롤과 무관하게 늘 같은 자리</b>입니다. 탭이 밀려도 버튼은 움직이지 않으므로,
-    ///   탭이 많아 원하는 것이 화면 밖으로 나가 있을 때 <b>스크롤하지 않고</b> 찾아갈 수 있습니다.
-    ///   <para>목록은 탭마다 두 줄로 그립니다 — 제목과, 그 아래 작게 파일 경로. 경로는
-    ///   <see cref="Vcl.TabDocument.ITabDocument"/> 의 <c>FilePath</c> 에서 옵니다.
-    ///   탭 시트가 그 인터페이스를 구현하지 않거나 경로가 비면 <b>제목 한 줄</b>로 나옵니다 —
-    ///   그래서 파일과 무관한 페이지 컨트롤에도 그대로 쓸 수 있습니다.</para>
+    ///   Warning: it is <c>always in the same place regardless of scroll</c>. The button does not move when tabs are
+    ///   pushed, so when there are many tabs and the wanted one is off screen, you can find it <c>without
+    ///   scrolling</c>.
+    ///   <para>The list draws two lines per tab: the title, and below it the file path small. The path comes from
+    ///   <c>FilePath</c> of <see cref="Vcl.TabDocument.ITabDocument"/>.
+    ///   If the tab sheet does not implement that interface or the path is empty, it shows <c>just the title
+    ///   line</c>: so it can be used as is on page controls unrelated to files.</para>
     /// </remarks>
     property ShowTabListButton: Boolean read FShowTabListButton write SetShowTabListButton default False;
-    /// <summary>목록 버튼을 탭이 넘칠 때만 보인다(기본 False — 늘 보인다). <see cref="ShowTabListButton"/> 이 켜져 있어야 한다.</summary>
+    /// <summary>Shows the list button only when tabs overflow (default False: always shown). <see cref="ShowTabListButton"/>
+/// must be on.</summary>
     property TabListOnOverflow: Boolean read FTabListOnOverflow write SetTabListOnOverflow default False;
     /// <summary>
-    ///   탭 목록에서 <b>몇 개마다</b> 점선 구분선을 넣을지. 기본 5. <c>0</c> 이면 넣지 않습니다.
+    ///   <c>Every how many</c> to put a dotted separator in the tab list. Default 5. <c>0</c> puts none.
     /// </summary>
     /// <remarks>
-    ///   주의: 긴 목록에서 <b>눈이 자리를 잃지 않게</b> 하는 장치입니다 — 다섯 줄마다 선이 있으면
-    ///   「위에서 일곱 번째」를 세지 않고 찾습니다. 악보의 마디줄과 같은 노릇입니다.
-    ///   <para>보이는 탭만 셉니다(<c>TabVisible</c> 이 False 인 탭은 목록에 없으므로 세지도
-    ///   않습니다). 목록 맨 끝의 「모두 닫기」 앞 구분선은 이것과 별개입니다.</para>
+    ///   Warning: a device so <c>the eye does not lose its place</c> in a long list: with a line every five rows you
+    ///   find "seventh from the top" without counting. It works like bar lines in a score.
+    ///   <para>Only visible tabs are counted (tabs with <c>TabVisible</c> False are not in the list, so not counted).
+    ///   The separator before "close all" at the end of the list is separate from this.</para>
     /// </remarks>
     property TabListGroupSize: Integer read FTabListGroupSize write FTabListGroupSize default 5;
     /// <summary>
-    ///   탭 줄의 <b>탭이 쓰고 남은 자리</b>에 앉힐 컨트롤. 검색 상자·필터 콤보 따위를
-    ///   탭과 같은 줄에 두고 싶을 때 씁니다. 지정하면 <c>Parent</c> 를 이 컨트롤로 바꿉니다.
+    ///   Control to seat in the <c>room left after the tabs</c> in the tab line. Used to put a search box or filter
+    ///   combo on the same line as the tabs. Setting it changes <c>Parent</c> to this control.
     /// </summary>
     /// <remarks>
-    ///   주의: <b>세로는 <u>탭 줄 안</u>에 가운데로 앉힙니다 — 높이는 그대로 둡니다.</b> 줄보다
-    ///   크면 줄 높이로 줄여 앉히므로, 컨트롤 쪽 높이를 미리 맞춰 두면 그대로 나옵니다.
-    ///   <para>주의: <b>가로는 <see cref="HeaderControlWidth"/> 가 정합니다</b> — 0 이면 남은 자리를
-    ///   전부 씁니다(탭이 늘면 좁아지고, 자리가 없으면 감춰집니다). 0 보다 크면 <b>그만큼을
-    ///   탭에게서 미리 떼어</b> 두므로 탭이 아무리 많아도 폭이 보장됩니다. 검색 상자처럼
-    ///   <b>늘 보여야 하는 것</b>은 0 을 쓰지 마십시오.</para>
-    ///   <para>주의: <b>도구모음 아이템(<see cref="ToolbarItems"/>)보다 왼쪽</b>입니다 — 그쪽은
-    ///   그려지는 아이템이고 이것은 진짜 컨트롤이라, 겹치지 않게 자리를 나눕니다.</para>
-    ///   <para>주의: 멀티라인(<c>MultiLine</c>)에서는 <b>첫 행</b>에 앉습니다.</para>
+    ///   Warning: <c>vertically it is seated centered <u>within the tab line</u>: the height is kept.</c> If taller
+    ///   than the line it is shrunk to the line height, so setting the control height beforehand shows it as is.
+    ///   <para>Warning: <c>horizontal size is decided by <see cref="HeaderControlWidth"/></c>: 0 uses all the remaining
+    ///   room (narrows as tabs increase, hidden if no room). If larger than 0, <c>that much is taken from the tabs in
+    ///   advance</c>, so the width is guaranteed however many tabs. For things that <c>must always be visible</c> like a
+    ///   search box, do not use 0.</para>
+    ///   <para>Warning: it is <c>to the left of the toolbar items (<see cref="ToolbarItems"/>)</c>: those are drawn
+    ///   items and this is a real control, so the room is split so they do not overlap.</para>
+    ///   <para>Warning: in multiline (<c>MultiLine</c>) it sits on the <c>first row</c>.</para>
     /// </remarks>
     property HeaderControl: TControl read FHeaderControl write SetHeaderControl;
     /// <summary>
-    ///   <see cref="HeaderControl"/> 의 폭(96DPI 기준 논리값). <b>0(기본)이면 남은 자리를 전부</b>.
+    ///   Width of <see cref="HeaderControl"/> (logical value at 96DPI). <c>0 (default) means all the remaining
+    ///   room</c>.
     /// </summary>
-    /// <remarks>주의: 0 보다 크면 그 폭을 탭에게서 미리 떼어 둔다 — 탭이 넘쳐도 컨트롤이 사라지지
-    ///   않는다. 0 은 「자리가 남으면 쓴다」라 탭이 늘면 조용히 사라진다.</remarks>
+    /// <remarks>Warning: if larger than 0 that width is taken from the tabs in advance: the control does not disappear
+    ///   even when tabs overflow. 0 means "use it if room remains", so it silently disappears as tabs increase.</remarks>
     property HeaderControlWidth: Integer read FHeaderControlWidth write SetHeaderControlWidth default 0;
     /// <summary>
-    ///   탭 스크롤 화살표 버튼(‹ ›) 표시 방식. 기본 <c>tsbAuto</c> — 넘칠 때만 그린다.
-    ///   <c>tsbAlways</c> 는 늘 자리를 차지하고 불가 방향을 알파 0.25 로 흐리게 그리며,
-    ///   <c>tsbNever</c> 는 아예 그리지 않는다(휠·키보드로만 스크롤).
+    ///   How tab scroll arrow buttons (‹ ›) are displayed. Default <c>tsbAuto</c>: drawn only on overflow.
+    ///   <c>tsbAlways</c> always takes its place and draws the unavailable direction dimmed at alpha 0.25,
+    ///   and <c>tsbNever</c> draws none (scroll by wheel and keyboard only).
     /// </summary>
     /// <remarks>
-    ///   주의: 기본이 <c>tsbAuto</c> 라 <b>탭이 넘칠 때만</b> 그립니다. <c>tsbAlways</c> 면
-    ///   다이얼로그의 두세 개짜리 탭 옆에도 회색 ‹ › 가 늘 자리를 차지해 <b>"누를 수 없는 버튼"</b>
-    ///   으로 보입니다. 문서 탭은 넘치는 순간 자동으로 나타납니다.
+    ///   Warning: the default is <c>tsbAuto</c>, so they are drawn <c>only when tabs overflow</c>. With <c>tsbAlways</c>
+    ///   gray ‹ › would always take room next to a dialog's two or three tabs and look like <c>"buttons that cannot be
+    ///   pressed"</c>. Document tabs show them automatically the moment they overflow.
     /// </remarks>
     property ScrollButtonMode: TTabScrollButtonMode read FScrollButtonMode write SetScrollButtonMode default tsbAuto;
-    /// <summary>탭이 한 줄에 다 안 들어가면 <b>여러 줄로 접어</b> 전부 보인다.</summary>
+    /// <summary>If tabs do not fit on one line, <c>folds them into several lines</c> and shows all.</summary>
     /// <remarks>
-    ///   <para>주의: <b>켜면 좌우 스크롤 버튼(&lt; &gt;)이 사라진다.</b> 접어서 다 보이는데
-    ///   넘길 것이 없기 때문이다 — 자리도 잡지 않으므로 그만큼 탭이 넓어진다.
-    ///   <c>ScrollButtonMode</c> 를 무엇으로 두든 멀티라인이 이긴다.</para>
+    ///   <para>Warning: <c>turning it on removes the left/right scroll buttons (&lt; &gt;).</c> Folded, all are visible
+    ///   and there is nothing to scroll: they take no room, so tabs get that much wider.
+    ///   Whatever <c>ScrollButtonMode</c> is set to, multiline wins.</para>
     ///
-    ///   <para>주의: 탭 바 높이가 <b>행 수만큼 늘어난다</b>. 콘텐츠 영역이 그만큼 줄어드니,
-    ///   높이가 빠듯한 폼에서는 탭 캡션이 길어질 때 내용이 밀린다.</para>
+    ///   <para>Warning: tab bar height <c>grows by the number of rows</c>. The content area shrinks by that, so on a
+    ///   form with tight height the content is pushed when tab captions get long.</para>
     ///
-    ///   <para>주의: 행 순서는 <b>탭 순서 그대로</b>다. VCL <c>TPageControl</c> 은 활성 탭이 든
-    ///   행을 콘텐츠 쪽으로 끌어오는데, 그러면 탭을 고를 때마다 행이 통째로 움직여
-    ///   방금 누른 탭이 다른 자리로 뛴다. 여기서는 그렇게 하지 않는다.</para>
+    ///   <para>Warning: row order is <c>tab order as is</c>. VCL <c>TPageControl</c> pulls the row containing the active
+    ///   tab toward the content, so every tab selection moves whole rows and the just pressed tab jumps elsewhere.
+    ///   That is not done here.</para>
     /// </remarks>
     property MultiLine: Boolean read FMultiLine write SetMultiLine default False;
     /// <summary>
-    ///   콘텐츠(페이지) 영역에 테두리를 그립니다. 탭 바를 고려해 탭 바 아래(tpTop) 영역만
-    ///   감싸며, 크롬 탭 계열(tsRounded/tsLine/tsTrapezoid/tsCompact)에서는 활성 탭이 콘텐츠와
-    ///   이어지도록 탭 인접 변을 <b>활성 탭 구간에서 끊습니다</b>. 색은
-    ///   <see cref="BorderColor"/>(clNone 이면 테마 'border'). 기본값: False.
+    ///   Draws a border around the content (page) area. Considering the tab bar, it wraps only the area below the tab
+    ///   bar (tpTop), and in the Chrome tab family (tsRounded/tsLine/tsTrapezoid/tsCompact) the side next to the tabs
+    ///   is <c>broken at the active tab</c> so the active tab joins the content. The color is
+    ///   <see cref="BorderColor"/> (theme 'border' if clNone). Default: False.
     /// </summary>
     /// <remarks>
-    ///   주의: 탭 아래에 가로선이 <b>통째로</b> 보인다면 이 코드가 아니라 <b>안에 넣은 컨트롤의
-    ///   테두리</b>를 먼저 의심한다 — 목록·메모의 윗변이 딱 그 자리에 온다.
+    ///   Warning: if a horizontal line shows below the tabs <c>unbroken</c>, suspect first the <c>border of the control
+    ///   put inside</c>, not this code: the top edge of a list or memo lands exactly there.
     /// </remarks>
     property ShowBorder: Boolean read FShowBorder write SetShowBorder default False;
     /// <summary>
-    ///   활성 페이지의 <b>자식 배치 영역</b> 안쪽 여백(96DPI 논리 px). 기본 0 = 여백 없음.
+    ///   Inner padding of the <c>child layout area</c> of the active page (96DPI logical px). Default 0 = none.
     /// </summary>
     /// <remarks>
-    ///   주의: <see cref="TabPadding"/> 과 다른 것이다 — 그쪽은 <b>탭 라벨</b> 좌우 여백이고,
-    ///   이것은 <b>페이지 콘텐츠</b>가 테두리·탭바에서 얼마나 떨어질지다. 자식을 넣을 때마다
-    ///   Margins 를 주지 않아도 되게 한다(리뷰 221).
-    ///   <para>변별로 주려면 <c>ContentPadding.Left</c> 처럼 그 변만 지정한다(−1 = All 을 따름).</para>
+    ///   Warning: differs from <see cref="TabPadding"/>: that is left/right padding of <c>tab labels</c>, and this is
+    ///   how far <c>page content</c> is from the border and tab bar. It saves giving Margins every time a child is
+    ///   added.
+    ///   <para>To give it per side, set only that side like <c>ContentPadding.Left</c> (−1 = follow All).</para>
     /// </remarks>
     property ContentPadding: TPadding read FContentPadding write SetContentPadding;
     /// <summary>
-    ///   <b>콘텐츠 테두리</b>에서 그릴 변(집합). 빈 집합(기본)이면 사방 모두 — 종전 동작.
+    ///   Sides (set) of the <c>content border</c> to draw. An empty set (default) means all four (previous behavior).
     /// </summary>
     /// <remarks>
-    ///   주의: 베이스의 <see cref="BorderEdges"/> 와 <b>다른 것</b>이다. 그쪽은 <b>컨트롤 바깥</b>
-    ///   테두리이고, 이것은 <see cref="ShowBorder"/> 가 그리는 <b>페이지 영역</b> 테두리다.
-    ///   탭 바가 한 변을 차지하므로 둘을 합칠 수 없어 따로 둔다(리뷰 220).
-    ///   <para>자식 배치 인셋도 함께 따라간다 — 그리지 않는 변은 인셋도 하지 않는다.
-    ///   두 곳이 어긋나면 테두리가 자식에 가리거나 빈 틈이 생긴다.</para>
+    ///   Warning: <c>different</c> from the base's <see cref="BorderEdges"/>. That is the border <c>outside the
+    ///   control</c>, and this is the <c>page area</c> border drawn by <see cref="ShowBorder"/>.
+    ///   The tab bar takes one side so the two cannot be merged and are kept separate.
+    ///   <para>The child layout inset follows too: sides not drawn are not inset either.
+    ///   If the two differ, the border is covered by children or a gap appears.</para>
     /// </remarks>
     property ContentBorderEdges: TBorderEdges read FContentBorderEdges write SetContentBorderEdges default [];
     /// <summary>
-    ///   <see cref="ShowBorder"/> 테두리 색. clNone(기본)이면 테마 토큰 'border' 를 사용합니다.
+    ///   Border color of <see cref="ShowBorder"/>. With clNone (default), uses the theme token 'border'.
     /// </summary>
     property BorderColor: TColor read FBorderColor write SetBorderColor default clNone;
-    /// <summary>탭이 넘칠 때 좌우 스크롤 화살표를 표시할지.</summary>
+    /// <summary>Whether to show left/right scroll arrows when tabs overflow.</summary>
     property ShowNavButtons: Boolean read FShowNavButtons write SetShowNavButtons default True;
     /// <summary>
-    ///   네비 스크롤 버튼을 누르고 있으면 연속으로 스크롤합니다(auto-repeat). 기본값: True.
+    ///   Holding a nav scroll button scrolls continuously (auto-repeat). Default: True.
     /// </summary>
     property ScrollAutoRepeat: Boolean read FScrollAutoRepeat write FScrollAutoRepeat default True;
     /// <summary>
-    ///   새 탭 [+] 버튼을 클릭하면 발생합니다. 이 핸들러가 할당되어야 버튼이 표시·동작합니다.
+    ///   Fires when the new tab [+] button is clicked. This handler must be assigned for the button to show and work.
     /// </summary>
     property OnAddTabClick: TNotifyEvent read FOnAddTabClick write FOnAddTabClick;
     /// <summary>
-    ///   탭 관련 옵션 (높이, 스타일, 위치, 패딩, 닫기 스타일 등)
+    ///   Tab-related options (height, style, position, padding, close style etc.)
     /// </summary>
     property TabOptions: TTabOptions read FTabOptions write SetTabOptions;
     /// <summary>
-    ///   탭 <b>한 행</b>의 높이(96DPI 기준 논리값). 화면에서는 현재 배율만큼 커집니다.
+    ///   Height of <c>one row</c> of tabs (logical value at 96DPI). On screen it grows by the current scale.
     /// </summary>
     /// <remarks>
-    ///   주의: 멀티라인이어도 이 값은 그대로다 — 읽기가 총높이를 돌려주면
-    ///   <c>TabBarHeight := TabBarHeight</c> 한 번에 높이가 행 수만큼 <b>불어난다</b>.
-    ///   주의: 같은 이유로 읽기도 <b>논리값</b>이다 — 화면 px 를 돌려주면 125% 에서 같은 대입이
-    ///   높이를 1.25배씩 키운다. 바가 화면에서 실제로 차지하는 높이(px)는
-    ///   <see cref="TabBarTotalHeight"/> 다.
+    ///   Warning: this value stays even in multiline: if reading returned the total height, one
+    ///   <c>TabBarHeight := TabBarHeight</c> would <c>inflate</c> the height by the number of rows.
+    ///   Warning: for the same reason reading is also a <c>logical value</c>: returning screen px would make the same
+    ///   assignment grow the height 1.25 times at 125%. The height the bar actually takes on screen (px) is
+    ///   <see cref="TabBarTotalHeight"/>.
     /// </remarks>
     property TabBarHeight: Integer read GetTabBarHeightSetting write SetTabBarHeight default 30;
-    /// <summary>탭 한 줄의 높이 — 델파이의 이름이다. <see cref="TabBarHeight"/> 와 같은 값이고, 0 을 넣으면 기본 높이가 된다.</summary>
+    /// <summary>Height of one tab line: Delphi's name. The same value as <see cref="TabBarHeight"/>, and putting 0 gives
+/// the default height.</summary>
     /// <remarks>
-    ///   저장할 때는 <c>TabBarHeight</c> 로만 적힌다. 폼 파일에 둘이 함께 있으면 적힌 순서와 무관하게
-    ///   <c>TabBarHeight</c>(<c>TabOptions.BarHeight</c>)가 이긴다.
+    ///   When saved it is written only as <c>TabBarHeight</c>. If the form file has both, <c>TabBarHeight</c>
+    ///   (<c>TabOptions.BarHeight</c>) wins regardless of the written order.
     /// </remarks>
     property TabHeight: Integer read GetTabBarHeightSetting write SetTabHeight stored False;
     /// <summary>
-    ///   탭 하나의 고정 폭(96DPI 논리 px) — 델파이의 이름이다. <see cref="TabMinWidth"/> 와 <see cref="TabMaxWidth"/> 를 같은 값으로
-    ///   둔다. 0 이면 글자에 맞춘다.
+    ///   Fixed width of one tab (96DPI logical px): Delphi's name. Sets <see cref="TabMinWidth"/> and
+    ///   <see cref="TabMaxWidth"/> to the same value. 0 fits the text.
     /// </summary>
     /// <remarks>
-    ///   저장할 때는 <c>TabMinWidth</c> 와 <c>TabMaxWidth</c> 로 적힌다. 폼 파일에 그 가운데 하나가 함께 있으면 적힌 순서와
-    ///   무관하게 그것이 이기고, 없는 쪽만 이 값이 된다.
+    ///   When saved it is written as <c>TabMinWidth</c> and <c>TabMaxWidth</c>. If the form file also has one of them,
+    ///   it wins regardless of the written order, and only the missing side takes this value.
     /// </remarks>
     property TabWidth: Integer read GetFixedTabWidth write SetFixedTabWidth stored False;
     /// <summary>
-    ///   탭 바 좌측에 표시할 보조 텍스트(상태 등). taTabRight 정렬 시 비는 좌측 영역에 그려진다.
+    ///   Auxiliary text shown at the left of the tab bar (status etc.). Drawn in the empty left area with taTabRight
+    ///   alignment.
     /// </summary>
     property TabBarText: string read FTabBarText write SetTabBarText;
     /// <summary>
-    ///   탭 최대 너비 (0이면 제한 없음)
+    ///   Maximum tab width (0 means no limit)
     /// </summary>
     property TabMaxWidth: Integer read GetTabMaxWidth write SetTabMaxWidth default 0;
     /// <summary>
-    ///   탭 최소 너비
+    ///   Minimum tab width
     /// </summary>
     property TabMinWidth: Integer read GetTabMinWidth write SetTabMinWidth default 0;
     /// <summary>
-    ///   탭 좌우 패딩
+    ///   Left/right tab padding
     /// </summary>
     property TabPadding: Integer read GetTabPadding write SetTabPadding default 14;
-    /// <summary>탭을 바의 어느 쪽부터 채울지(기본 왼쪽).</summary>
+    /// <summary>From which side of the bar tabs are filled (default left).</summary>
     property TabAlignment: TTabAlignment read GetTabAlignment write SetTabAlignment default taTabLeft;
-    /// <summary>첫 탭이 시작하는 쪽의 여백(px). 기본 8.
-    ///   <b>정렬 방향을 따른다</b> — 좌측 정렬(taTabLeft)이면 왼쪽 여백, 우측 정렬(taTabRight)이면
-    ///   오른쪽 여백. 그래서 우측 배치 시 마지막(오른쪽 끝) 탭이 가장자리에 딱 붙지 않는다.</summary>
+    /// <summary>Margin on the side where the first tab starts (px). Default 8.
+    ///   <c>Follows the alignment direction</c>: left margin for left alignment (taTabLeft), right margin for right
+    ///   alignment (taTabRight). So with right placement the last (rightmost) tab does not stick to the edge.</summary>
     property TabMarginStart: Integer read GetTabMarginStart write SetTabMarginStart default 8;
     /// <summary>
-    ///   탭바 위치(tpTop·tpBottom·tpLeft·tpRight)
+    ///   Tab bar position (tpTop, tpBottom, tpLeft, tpRight)
     /// </summary>
     /// <remarks>
-    ///   주의: 왼쪽·오른쪽은 <b>위쪽 탭 줄을 그대로 돌려</b> 그린다 — 모양·간격·스크롤 단추가 위쪽과 같고
-    ///   방향만 다르다. 탭 줄에 얹은 실제 컨트롤(<see cref="HeaderControl"/>)은 돌릴 수 없어
-    ///   세로 띠에서는 감춘다.
+    ///   Warning: left and right draw the <c>top tab line rotated as is</c>: shape, spacing and scroll buttons are the
+    ///   same as the top, only the direction differs. A real control placed on the tab line
+    ///   (<see cref="HeaderControl"/>) cannot be rotated and is hidden on a vertical strip.
     /// </remarks>
     property TabPosition: TTabPosition read GetTabPosition write SetTabPosition default tpTop;
     /// <summary>
-    ///   탭 렌더링 스타일
+    ///   Tab rendering style
     /// </summary>
     property TabStyle: TTabStyle read GetTabStyle write SetTabStyle default tsLine;
     /// <summary>
-    ///   탭 닫기 버튼 표시 스타일
+    ///   Tab close button display style
     /// </summary>
     property TabCloseStyle: TTabCloseStyle read GetTabCloseStyle write SetTabCloseStyle default tcsNone;
   public
-    { 스트리밍 불가 — 런타임 전용. }
-    /// <summary>페이지 수.</summary>
+    { Not streamable: runtime only. }
+    /// <summary>Page count.</summary>
     property TabCount: Integer read GetTabCount;
-    /// <summary>페이지 수. <see cref="TabCount"/> 와 같습니다(표준 <c>TPageControl.PageCount</c> 자리).</summary>
+    /// <summary>Page count. Same as <see cref="TabCount"/> (the place of the standard
+/// <c>TPageControl.PageCount</c>).</summary>
     property PageCount: Integer read GetTabCount;
     /// <summary>
-    ///   탭 시트 배열 접근
+    ///   Tab sheet array access
     /// </summary>
     property Tabs[AIndex: Integer]: TPageTabSheet read GetTab;
     /// <summary>
-    ///   인덱스로 페이지에 접근합니다. <see cref="Tabs"/> 와 같은 것을 가리키는 다른 이름입니다.
+    ///   Accesses a page by index. Another name for the same thing as <see cref="Tabs"/>.
     /// </summary>
     /// <remarks>
-    ///   주의: 표준 <c>TPageControl.Pages</c> 와 같은 자리다 — 이 이름으로 쓰던 코드를 그대로
-    ///   옮길 수 있게 둔다. 새 코드는 <see cref="Tabs"/> 쪽을 쓴다(탭 막대와 페이지가
-    ///   같은 것임을 이름이 드러낸다).
+    ///   Warning: the same place as the standard <c>TPageControl.Pages</c>: kept so code written with this name moves as
+    ///   is. New code uses <see cref="Tabs"/> (the name shows that the tab strip and pages are the same thing).
     /// </remarks>
     property Pages[AIndex: Integer]: TPageTabSheet read GetTab;
 
     /// <summary>
-    ///   탭 순서·고정·표시 여부와 활성 탭을 JSON 한 덩어리로 담아 돌려줍니다.
+    ///   Returns tab order, pinned and visible state and the active tab in one JSON chunk.
     /// </summary>
-    /// <returns><see cref="LoadLayout"/> 에 그대로 되돌려 줄 수 있는 JSON. 설정 파일에 담아 두는 용도입니다.</returns>
+    /// <returns>JSON that can be given back to <see cref="LoadLayout"/> as is. For keeping in a settings file.</returns>
     /// <remarks>
-    ///   주의: 탭을 <b>캡션으로 식별하지 않습니다</b> — 번역되면 짝이 깨져 배치가 조용히 사라집니다.
-    ///   식별자는 <see cref="TPageTabSheet.GetTabId"/>(파생이 GUID 등을 돌려주는 경우)를 먼저 쓰고,
-    ///   비어 있으면 컴포넌트 <c>Name</c> 을 씁니다. <b>둘 다 없는 탭은 저장에서 빠집니다</b>
-    ///   (되돌릴 때 어느 탭인지 가릴 수 없으므로 저장해도 쓸 수 없습니다).
+    ///   Warning: tabs are <c>not identified by caption</c>: translation would break the match and the layout would
+    ///   silently disappear. The identifier is <see cref="TPageTabSheet.GetTabId"/> first (when a derived class returns
+    ///   a GUID etc.), and if empty the component <c>Name</c>. <c>Tabs with neither are left out of the save</c> (they
+    ///   cannot be told apart on restore, so saving would be useless).
     /// </remarks>
     function  SaveLayout: string;
     /// <summary>
-    ///   <see cref="SaveLayout"/> 이 만든 JSON 을 읽어 탭 순서·고정·표시·활성 탭을 되돌립니다.
+    ///   Reads JSON made by <see cref="SaveLayout"/> and restores tab order, pinned, visible and active tab.
     /// </summary>
-    /// <param name="AJson">저장해 둔 JSON. 빈 문자열이거나 형식이 맞지 않으면 아무 일도 하지 않습니다.</param>
+    /// <param name="AJson">Saved JSON. Does nothing if empty or in the wrong format.</param>
     /// <remarks>
-    ///   JSON 에 있지만 지금 없는 탭은 건너뜁니다. 반대로 <b>JSON 에 없는 탭은 지우지 않고</b>
-    ///   저장된 탭들 뒤로 밀립니다 — 새 버전에서 늘어난 탭이 사라지지 않게 하기 위함입니다.
+    ///   Tabs in the JSON but not present now are skipped. Conversely <c>tabs not in the JSON are not deleted</c> but
+    ///   pushed behind the saved tabs: so tabs added in a new version do not disappear.
     /// </remarks>
     procedure LoadLayout(const AJson: string);
 
-    /// <summary>모든 탭의 폭 합계(px). 탭 사이 간격은 포함하지 않는다.</summary>
+    /// <summary>Sum of all tab widths (px). Gaps between tabs are not included.</summary>
     /// <remarks>
-    ///   주의: <c>TabsAreaWidth</c> 와 함께 "탭이 다 들어가는가" 를 밖에서 확인하라고 연
-    ///   값이다. 탭 폭은 캡션·아이콘·닫기 버튼·최소폭이 함께 정하고 <b>한 번 재서
-    ///   캐시</b>되므로, 옵션을 탭 추가 <b>뒤에</b> 바꾸면 조용히 반영되지 않는다 —
-    ///   그 실수를 자동 검사로 잡을 수 있게 하려고 노출한다.
+    ///   Warning: together with <c>TabsAreaWidth</c>, a value opened to check from outside "do all tabs fit". Tab width
+    ///   is decided by caption, icon, close button and minimum width together and is <c>measured once and cached</c>,
+    ///   so changing options <c>after</c> adding tabs is silently not applied: exposed so that mistake can be caught by
+    ///   automated checks.
     /// </remarks>
     property TabsTotalWidth: Integer read GetTotalTabsWidth;
-    /// <summary>탭이 놓일 수 있는 가로 폭(px). 좌우 버튼·도구모음 영역을 뺀 값이다.</summary>
+    /// <summary>Horizontal width where tabs can be placed (px). Excludes the left/right buttons and toolbar area.</summary>
     property TabsAreaWidth: Integer read GetTabsAreaWidth;
     /// <summary>
-    ///   좌우 넘김 버튼이 지금 켜져 있는지. 탭이 영역에 다 들어가면 <c>False</c>다.
+    ///   Whether the left/right scroll buttons are on now. <c>False</c> if tabs fit in the area.
     /// </summary>
     /// <remarks>
-    ///   주의: 탭 넷짜리 대화상자에 넘김 버튼이 뜨는 것은 <b>폭 설정이 잘못됐다는 신호</b>다.
-    ///   사람이 매번 눈으로 볼 일이 아니라 검사로 막을 일이다.
+    ///   Warning: scroll buttons showing on a four-tab dialog is <c>a sign of a wrong width setting</c>.
+    ///   Not something for a person to eyeball each time but something to block by a check.
     /// </remarks>
     property NavButtonsVisible: Boolean read NavButtonsActive;
     /// <summary>
-    ///   도구모음 아이템 목록
+    ///   List of toolbar items
     /// </summary>
     property ToolbarItems: TToolbarItems read FToolbarItems write SetToolbarItems;
-    /// <summary>탭 우클릭 메뉴. 앱은 여기에 제 항목을 <b>한 번</b> 더합니다.</summary>
-    /// <remarks>주의: 켜짐은 항목의 <c>OnUpdate</c> 로 맞춥니다 — 팝업이 뜨기 직전에 불립니다.
-    ///   메뉴가 가리키는 탭은 <see cref="ContextTabIndex"/> 입니다.</remarks>
+    /// <summary>Tab right-click menu. The app adds its own items here <c>once</c>.</summary>
+    /// <remarks>Warning: set enabled state in the item's <c>OnUpdate</c>: called just before the popup opens.
+    ///   The tab the menu points to is <see cref="ContextTabIndex"/>.</remarks>
     property TabMenu: TPopupMenu read FContextMenu;
-    /// <summary>탭 우클릭 메뉴가 가리키는 탭 인덱스. 없으면 -1.</summary>
-    /// <remarks>주의: 메뉴 항목을 누른 처리 안에서 읽습니다. 그 사이 탭이 빠졌으면 -1 이거나 범위 밖일 수 있으니
-    ///   확인하고 씁니다.</remarks>
+    /// <summary>Index of the tab the tab right-click menu points to. -1 if none.</summary>
+    /// <remarks>Warning: read it inside the handling of a pressed menu item. If the tab was removed meanwhile it may be
+    ///   -1 or out of range, so check before use.</remarks>
     property ContextTabIndex: Integer read FContextTabIndex;
 
   published
     /// <summary>
-    ///   탭 닫기 전 이벤트. <c>AAllow</c> 를 False 로 설정하면 닫기를 취소합니다.
+    ///   Event before closing a tab. Setting <c>AAllow</c> to False cancels closing.
     /// </summary>
     property OnBeforeTabClose: TBeforeTabCloseEvent read FOnBeforeTabClose write FOnBeforeTabClose;
     /// <summary>
-    ///   Direct2D 로 탭을 직접 그리는 이벤트. 탭마다 기본 렌더 직전 호출됩니다. ADone := True 로 설정하면
-    ///   기본 렌더를 생략하고 사용자 그림만 적용됩니다. <see cref="TTabDrawEvent"/> 참조.
+    ///   Event to draw tabs directly with Direct2D. Called just before the default rendering of each tab. Setting
+    ///   ADone := True omits the default rendering and applies only the user's drawing. See <see cref="TTabDrawEvent"/>.
     /// </summary>
     property OnPaintTab: TTabDrawEvent read FOnPaintTab write FOnPaintTab;
-    /// <summary>탭을 앱이 GDI 로 그린다. <see cref="OnDrawTab"/> 이 보이는 탭마다 불린다.</summary>
-    /// <remarks>주의: 탭의 글·아이콘·닫기 단추까지 모두 앱의 몫이고, 닫기 단추가 있으면 그 자리는 그대로 눌린다.
-    ///   끄는 동안 커서를 따라가는 그림은 보통 탭이다.</remarks>
+    /// <summary>The app draws tabs with GDI. <see cref="OnDrawTab"/> is called for every visible tab.</summary>
+    /// <remarks>Warning: tab text, icon and close button are all the app's job, and if there is a close button its place
+    ///   is still pressable. The picture following the cursor while dragging is an ordinary tab.</remarks>
     property OwnerDraw;
-    /// <summary><c>Control</c> 이 이 페이지 컨트롤이다 — <c>(Control as TPageControl).Pages[TabIndex].Caption</c>.</summary>
+    /// <summary><c>Control</c> is this page control: <c>(Control as TPageControl).Pages[TabIndex].Caption</c>.</summary>
     property OnDrawTab;
     /// <summary>
-    ///   탭 hover 미리보기 내용 콜백. TabOptions.ShowPreview 가 켜져 있을 때 사용.
-    ///   제목/푸터/썸네일을 채웁니다. <see cref="TTabPreviewEvent"/> 참조.
+    ///   Tab hover preview content callback. Used when TabOptions.ShowPreview is on.
+    ///   Fill title/footer/thumbnail. See <see cref="TTabPreviewEvent"/>.
     /// </summary>
     property OnTabPreview: TTabPreviewEvent read FOnTabPreview write FOnTabPreview;
     /// <summary>
-    ///   탭을 바 밖으로 드래그해 분리(tear-off)할 때 발생. pcoAllowTabDetach 옵션 필요.
-    ///   <see cref="TTabDetachEvent"/> 참조.
+    ///   Fires when a tab is dragged out of the bar to detach it (tear-off). Requires the pcoAllowTabDetach option.
+    ///   See <see cref="TTabDetachEvent"/>.
     /// </summary>
     property OnTabDetach: TTabDetachEvent read FOnTabDetach write FOnTabDetach;
     /// <summary>
-    ///   탭을 끄는 동안 마우스가 움직일 때마다 발생합니다. pcoAllowTabDetach 옵션 필요.
-    ///   <see cref="TTabDragMoveEvent"/> 참조.
+    ///   Fires every time the mouse moves while dragging a tab. Requires the pcoAllowTabDetach option.
+    ///   See <see cref="TTabDragMoveEvent"/>.
     /// </summary>
     property OnTabDragMove: TTabDragMoveEvent read FOnTabDragMove write FOnTabDragMove;
     /// <summary>
-    ///   탭 끌기가 끝났을 때(놓았을 때) 발생합니다 — <see cref="OnTabDetach"/> 보다 <b>먼저</b> 옵니다.
+    ///   Fires when the tab drag ends (on release): comes <c>before</c> <see cref="OnTabDetach"/>.
     /// </summary>
-    /// <remarks>OnTabDragMove 로 띄운 「놓일 자리」 표시를 여기서 걷습니다.</remarks>
+    /// <remarks>Remove here the "drop spot" indication shown by OnTabDragMove.</remarks>
     property OnTabDragEnd: TNotifyEvent read FOnTabDragEnd write FOnTabDragEnd;
     /// <summary>
-    ///   활성 탭이 바뀐 <b>뒤</b>에 발생합니다. <see cref="ActiveTabIndex"/> 는 이미 새 값입니다.
+    ///   Fires <c>after</c> the active tab changes. <see cref="ActiveTabIndex"/> already has the new value.
     /// </summary>
     /// <remarks>
-    ///   폼 밖(창을 함수 하나로 짓는 다이얼로그 도우미 등)에서 람다로 받으려면
+    ///   To receive with a lambda outside a form (dialog helpers building a window with one function etc.):
     ///   <c>OnTabChange := MapEvent(LPages, procedure(Sender: TObject; AIndex: Integer) ...)</c>.
     /// </remarks>
     property OnTabChange: TPageTabChangeEvent read FOnTabChange write FOnTabChange;
-    /// <summary>사용자가 다른 탭으로 옮기기 <b>직전</b>(마우스·글쇠·접근성). <c>AAllowChange := False</c> 로 막는다.</summary>
-    /// <remarks>아직 옛 탭이 골라져 있다 — 입력을 검사하기 좋은 자리다. 코드로 옮길 때는 발생하지 않는다(델파이와 같다).</remarks>
+    /// <summary><c>Just before</c> the user moves to another tab (mouse, keyboard, accessibility). Block with
+/// <c>AAllowChange := False</c>.</summary>
+    /// <remarks>The old tab is still selected: a good place to validate input. Does not fire when moving by code (same as
+    /// Delphi).</remarks>
     property OnChanging;
     /// <summary>
-    ///   <b>사용자가</b> 다른 탭으로 옮긴 뒤(마우스·글쇠·접근성) — 델파이 <c>TPageControl.OnChange</c>. 코드로 옮길 때는 발생하지 않는다.
+    ///   After the <c>user</c> moves to another tab (mouse, keyboard, accessibility): Delphi
+    ///   <c>TPageControl.OnChange</c>. Does not fire when moving by code.
     /// </summary>
-    /// <remarks>누가 옮기든 받으려면 <see cref="OnTabChange"/> 다 — 둘 다 달면 그쪽이 먼저 온다(시트가 보이기 전). 이 이벤트가 올 때는 새 시트가 보인다.</remarks>
+    /// <remarks>To receive whoever moves, use <see cref="OnTabChange"/>: with both attached, that one comes first
+    /// (before the sheet is visible). When this event comes the new sheet is visible.</remarks>
     property OnChange;
 
     /// <summary>
-    ///   임의 탭의 Modified 가 변경되면 발생. Sender = TPageTabSheet 인스턴스.
-    ///   활성 탭 + 모든 탭에서 발화 — 활성탭 필터링은 핸들러 책임.
-    ///   용도: cmd.save / cmd.save_all 활성/비활성 자동 갱신.
+    ///   Fires when Modified of any tab changes. Sender = TPageTabSheet instance.
+    ///   Fires for the active tab and all tabs: filtering for the active tab is the handler's responsibility.
+    ///   Use: automatic enabled/disabled update of cmd.save / cmd.save_all.
     /// </summary>
     property OnTabModifiedChanged: TNotifyEvent read FOnTabModifiedChanged write FOnTabModifiedChanged;
     /// <summary>
-    ///   탭 닫기 시 이벤트
+    ///   Event on closing a tab
     /// </summary>
     property OnTabClose: TPageTabChangeEvent read FOnTabClose write FOnTabClose;
 
     property Align;
     property AlignWithMargins;
-    /// <summary>본문 배경색. 테마가 정하는 색 그대로면 <c>.dfm</c> 에 쓰지 않는다.</summary>
+    /// <summary>Body background color. If it is just the theme's color, not written to the form file.</summary>
     property Color stored IsColorStored;
     property Height;
     property Margins;
-    /// <summary>탭바가 키로 탭을 바꾸므로 기본으로 탭 정지점이다.</summary>
+    /// <summary>A tab stop by default because the tab bar changes tabs by key.</summary>
     property TabStop default True;
     property Visible;
     property Width;

@@ -1,4 +1,4 @@
-﻿{ SC 텍스트 라벨 — TLabel(그래픽 컨트롤)·TLinkLabel(윈도우드 컨트롤)과 필수 표시 위치 열거형. }
+﻿{ The platform's text labels: TLabel (graphic control), TLinkLabel (windowed control) and the required mark position enumeration. }
 unit Vcl.Labels;
 
 interface
@@ -14,62 +14,63 @@ uses
   Vcl.Controls,
   Vcl.Direct2D,
   Vcl.Blink,
-  Vcl.Canvas,       { TVertAlign — Layout. 주의: Vcl.StdCtrls 의 TTextLayout 을 대신한다 }
+  Vcl.Canvas,       { TVertAlign: Layout. Warning: replaces TTextLayout of Vcl.StdCtrls }
   Vcl.UIAProvider,
   Vcl.UITypes;
 {$ENDREGION}
 
 const
-  { 라벨이 글자를 그릴 때 쓰는 여백(96DPI 논리). 주의: 그리기와 자동 크기 계산이 <b>같은 값</b>을
-    봐야 한다 — 어긋나면 자동 크기 라벨이 제 글자를 말줄임(…)으로 잘라 버린다. }
-  CLabelTextPad = 4;        { DrawTextRect 기본 패딩 — 좌우 양쪽에 먹는다 }
-  CLabelMarkPad = 9;        { 좌상단 필수(*) 표시용 왼쪽 여백 }
-  CLabelMarkGap = 3;        { 글자와 별표 사이 }
-  CLabelMarkRadius = 4;     { 별표 반경 }
+  { Margin a label uses when drawing text (96 DPI logical). Warning: drawing and auto size calculation must see the
+    same value — if they diverge, an auto-size label cuts its own text with an ellipsis (…). }
+  CLabelTextPad = 4;        { DrawTextRect default padding: applies on both left and right }
+  CLabelMarkPad = 9;        { left margin for the top left required (*) mark }
+  CLabelMarkGap = 3;        { between the text and the asterisk }
+  CLabelMarkRadius = 4;     { asterisk radius }
 
 type
   /// <summary>
-  ///   D2D 레이블 (TCustomWinControl 기반, HWND 없음).
-  ///   TLabel의 주요 기능 지원: Caption, Alignment, WordWrap, AutoSize, Layout, Transparent.
+  ///   D2D label (based on TCustomWinControl, no HWND).
+  ///   Supports the main TLabel features: Caption, Alignment, WordWrap, AutoSize, Layout, Transparent.
   /// </summary>
   TRequiredPosition = (
     rpLeftTop,
     rpRightTop
   );
 
-  /// <summary>캡션이 폭을 넘칠 때 줄이는 방식.</summary>
+  /// <summary>How to shorten when the caption exceeds the width.</summary>
   /// <remarks>
-  ///   주의: <c>WordWrap</c> 이 켜져 있으면 줄바꿈이 이기므로 이 설정은 쓰이지 않습니다.
-  ///   자동 크기(<c>AutoSize</c>)로 라벨이 글자에 맞춰 커지는 상태에서도 넘칠 일이 없어
-  ///   드러나지 않습니다 — 폭이 고정된 라벨(<c>Align</c>·<c>Anchors</c>·직접 지정)에서만 보입니다.
+  ///   Warning: if <c>WordWrap</c> is on, wrapping wins and this setting is not used.
+  ///   With auto size (<c>AutoSize</c>) the label grows to fit the text, so nothing overflows and it does not show —
+  ///   visible only on labels of fixed width (<c>Align</c>, <c>Anchors</c>, set directly).
   /// </remarks>
   TLabelEllipsis = (
-    /// <summary>줄이지 않습니다. 넘치는 글자는 잘려 보입니다.</summary>
+    /// <summary>Not shortened. Overflowing text looks cut off.</summary>
     leNone,
-    /// <summary>뒤쪽을 '…' 로 줄입니다(기본).</summary>
+    /// <summary>Shortens the end with '…' (default).</summary>
     leEnd,
     /// <summary>
-    ///   가운데를 '…' 로 줄여 <b>앞머리와 마지막 조각</b>을 남깁니다. 경로·URL 처럼
-    ///   끝이 중요한 문자열에 씁니다 (<c>C:\a\b\c\note.txt</c> → <c>C:\a\…\note.txt</c>).
+    ///   Shortens the middle with '…', keeping the beginning and the last segment. Used for strings where the
+    ///   end matters, such as paths and URLs (<c>C:\a\b\c\note.txt</c> → <c>C:\a\…\note.txt</c>).
     /// </summary>
     lePath
   );
 
   /// <summary>
-  ///   <b>창을 갖는</b>(HWND) 라벨 계열의 공통 조상. 캡션·정렬·자동크기·다국어 키를 제공한다.
+  ///   Common ancestor of the windowed (HWND) label family. Provides caption, alignment, auto size and the
+  ///   localization key.
   /// </summary>
   /// <remarks>
-  ///   주의: <see cref="TCustomGraphicLabel"/> 과 <b>내용이 거의 같은 쌍둥이</b>다 — 라벨 계열은
-  ///   창이 필요한 것(링크: <c>WM_GETOBJECT</c> 를 받아야 UIA 트리에 뜬다)과 창이 없어야 하는 것
-  ///   (일반 라벨: 부모 배경이 비치는 진짜 투명)이 갈리는데, Delphi 는 단일 상속이라 두 갈래가
-  ///   조상을 공유할 수 없다. 같은 이유로 <c>TBorderedControl</c>/<c>TBorderedGraphicControl</c>
-  ///   도 쌍으로 존재한다 — 그 선례를 따른다.
+  ///   Warning: a twin with almost identical content of <see cref="TCustomGraphicLabel"/> — the label family
+  ///   splits into those needing a window (links: they appear in the UIA tree only by receiving <c>WM_GETOBJECT</c>)
+  ///   and those that must not have one (ordinary labels: true transparency showing the parent background), and Delphi
+  ///   has single inheritance, so the two branches cannot share an ancestor. For the same reason
+  ///   <c>TBorderedControl</c>/<c>TBorderedGraphicControl</c> exist as a pair — this follows that precedent.
   /// </remarks>
   TCustomWindowedLabel = class(TCustomControl)
   protected
     FAlignment: TAlignment;
     FAutoSize: Boolean;
-    { SetBounds 가 AdjustBounds 를 부르는 중 — AdjustBounds 의 SetBounds 가 되돌아오지 않게. }
+    { SetBounds is calling AdjustBounds: so AdjustBounds' SetBounds does not come back. }
     FAutoSizing: Boolean;
     FLangKey: string;
 
@@ -77,94 +78,94 @@ type
     procedure SetAutoSz(AValue: Boolean); virtual;
     procedure SetLangKey(const AValue: string); virtual;
 
-    /// <summary>글꼴이 바뀌면 <see cref="AutoSize"/> 폭을 다시 잰다.</summary>
+    /// <summary>When the font changes, re-measures the <see cref="AutoSize"/> width.</summary>
     procedure CMFontChanged(var AMsg: TMessage); message CM_FONTCHANGED;
-    /// <summary>캡션이 바뀌면 자동 크기·그림을 되맞춘다.</summary>
+    /// <summary>When the caption changes, re-adjusts auto size and drawing.</summary>
     procedure CMTextChanged(var AMsg: TMessage); message CM_TEXTCHANGED;
 
     procedure StyleTextChanged; override;
     /// <summary>
-    ///   <see cref="AutoSize"/> 가 켜져 있으면 캡션 크기에 맞춰 경계를 다시 잡는다.
+    ///   If <see cref="AutoSize"/> is on, resets the bounds to fit the caption size.
     /// </summary>
     /// <remarks>
-    ///   주의: 측정은 <b>그리는 것과 같은 엔진</b>(공용 D2D 측정 캔버스)으로 한다 — GDI 로 재면
-    ///   실제 렌더보다 좁게 나와 뒷글자가 잘린다.
+    ///   Warning: measuring is done with the same engine as drawing (the shared D2D measuring canvas) —
+    ///   measuring with GDI comes out narrower than the actual render and the last letters are cut off.
     /// </remarks>
     procedure AdjustBounds; virtual;
     /// <summary>
-    ///   자동 크기에서 글자 폭에 <b>더해야 하는 여백</b>(그리는 쪽이 예약하는 만큼).
+    ///   Margin that must be added to the text width in auto size (as much as the drawing side reserves).
     /// </summary>
     /// <remarks>
-    ///   주의: <c>DrawTextRect</c> 의 패딩은 <b>좌우 양쪽</b>에 먹는다. 그것을 빼고 폭을 잡으면
-    ///   자동 크기 라벨이 항상 패딩 두 배만큼 모자라 말줄임(…)이 걸린다.
+    ///   Warning: the padding of <c>DrawTextRect</c> applies on both left and right. Leaving it out of the width
+    ///   makes an auto-size label always short by twice the padding and it gets an ellipsis (…).
     /// </remarks>
     function  AutoSizePadWidth: Integer; virtual;
-    /// <summary>창이 만들어진 뒤, 생성자에서 미뤄 둔 자동 크기 맞춤을 수행한다.</summary>
+    /// <summary>After the window is created, performs the auto size fitting deferred from the constructor.</summary>
     procedure CreateWnd; override;
   public
     /// <summary>
-    ///   디자인 중에는 경계를 바꿀 때도 <see cref="AutoSize"/> 를 적용한다 — 디자이너가 보여 주는 크기가
-    ///   <c>.dfm</c> 을 다시 읽었을 때(<c>Loaded</c>)의 크기와 같아야 한다.
+    ///   During design, <see cref="AutoSize"/> is applied when changing bounds too — the size the designer shows must
+    ///   equal the size when the form file is read again (<c>Loaded</c>).
     /// </summary>
     /// <remarks>
-    ///   주의: 실행 중에는 하지 않는다 — 코드가 <c>SetBounds</c> 로 잡은 폭을 다음 글자 변경 때까지 존중하는
-    ///   기존 동작을 바꾸지 않는다. 정렬(<c>Align</c>)이 걸린 라벨도 건드리지 않는다 — 정렬이 정한 크기와
-    ///   번갈아 덮어 서로 되부른다.
+    ///   Warning: not done at run time — the existing behavior of respecting a width set by code with <c>SetBounds</c>
+    ///   until the next text change is not altered. Labels with alignment (<c>Align</c>) are not touched either — they
+    ///   would overwrite the size set by alignment in turn and call each other back.
     /// </remarks>
     procedure SetBounds(ALeft, ATop, AWidth, AHeight: Integer); override;
   protected
     /// <summary>
-    ///   <c>Caption</c> 을 <c>.dfm</c> 에 쓸지. <see cref="LangKey"/> 가 채우는 캡션은 쓰지 않는다.
+    ///   Whether to write <c>Caption</c> to the form file. A caption filled by <see cref="LangKey"/> is not written.
     /// </summary>
-    /// <returns>쓸 것이면 True.</returns>
+    /// <returns>True if it is to be written.</returns>
     /// <remarks>
-    ///   주의: 언어 키가 채운 캡션을 쓰면 저장한 언어의 글자가 <c>.dfm</c> 에 박힌다. 읽을 때는 키가 다시
-    ///   채우므로 버려도 잃는 것이 없다.
+    ///   Warning: writing a caption filled by the language key would bake the saved language's text into the
+    ///   form file. On reading, the key fills it again, so discarding it loses nothing.
     /// </remarks>
     function  IsLabelCaptionStored: Boolean; virtual;
     /// <summary>
-    ///   자동 크기 계산에 쓸 텍스트. 기본은 캡션 그대로이고, 화면에 남는 글자가 캡션과
-    ///   다른 자손(예: <c>'&amp;'</c> 표식을 걷어내는 라벨)이 재정의한다.
+    ///   Text used for auto size calculation. By default the caption as is; a descendant whose on-screen text differs
+    ///   from the caption (e.g. a label stripping the <c>'&amp;'</c> mark) overrides it.
     /// </summary>
     function  MeasureCaption: string; virtual;
   public
     constructor Create(AOwner: TComponent); override;
 
-    /// <summary>라벨의 제자리는 <c>Caption</c> 이다.</summary>
+    /// <summary>The proper place of a label is <c>Caption</c>.</summary>
     function SetDisplayText(const AValue: string): Boolean; override;
 
     /// <summary>
-    ///   언어가 바뀔 때 <see cref="LangKey"/> 로 캡션을 다시 읽습니다.
+    ///   Re-reads the caption with <see cref="LangKey"/> when the language changes.
     /// </summary>
-    /// <remarks>키가 비어 있으면 아무 일도 하지 않으므로 코드로 넣은 캡션은 보존됩니다.</remarks>
+    /// <remarks>Does nothing if the key is empty, so a caption set in code is preserved.</remarks>
     procedure ApplyLanguage; override;
   published
-    /// <summary>캡션 가로 정렬.</summary>
+    /// <summary>Horizontal caption alignment.</summary>
     property Alignment: TAlignment read FAlignment write SetAlignment default taLeftJustify;
-    /// <summary>캡션 크기에 맞춰 컨트롤 경계를 자동으로 맞출지.</summary>
+    /// <summary>Whether to fit the control bounds to the caption size automatically.</summary>
     property AutoSize: Boolean read FAutoSize write SetAutoSz default True;
     /// <summary>
-    ///   표시할 텍스트. <see cref="LangKey"/> 를 지정하면 언어 전환 때 덮어쓰입니다.
+    ///   Text to show. If <see cref="LangKey"/> is set, it is overwritten on language switch.
     /// </summary>
     property Caption stored IsLabelCaptionStored;
     /// <summary>
-    ///   다국어 리소스 키. 지정하면 캡션을 <c>SLang(LangKey)</c> 로 채우고 언어가 바뀔 때
-    ///   자동으로 다시 읽습니다.
+    ///   Localization resource key. When set, the caption is filled with <c>SLang(LangKey)</c> and read again
+    ///   automatically when the language changes.
     /// </summary>
     property LangKey: string read FLangKey write SetLangKey;
   end;
 
   /// <summary>
-  ///   <b>창이 없는</b>(그래픽) 라벨 계열의 공통 조상. 멤버 구성은
-  ///   <see cref="TCustomWindowedLabel"/> 과 같다 — 갈라진 이유는 그쪽 설명을 참조.
+  ///   Common ancestor of the windowless (graphic) label family. The members are the same as
+  ///   <see cref="TCustomWindowedLabel"/> — see its description for why they are split.
   /// </summary>
   TCustomGraphicLabel = class(TGraphicControl)
   protected
     FAlignment: TAlignment;
     FAutoSize: Boolean;
-    { SetBounds 가 AdjustBounds 를 부르는 중 — AdjustBounds 의 SetBounds 가 되돌아오지 않게. }
+    { SetBounds is calling AdjustBounds: so AdjustBounds' SetBounds does not come back. }
     FAutoSizing: Boolean;
-    { 부모 사슬에 창이 없어 측정을 미뤘음 — 그릴 때 한 번 맞춘다. }
+    { Measuring was deferred because there is no window in the parent chain: fitted once when drawing. }
     FAutoSizePending: Boolean;
     { AuthoredStyleGeneration of the last measure: the application's CSS may set another font }
     FMeasuredStyles: Integer;
@@ -174,80 +175,80 @@ type
     procedure SetAutoSz(AValue: Boolean); virtual;
     procedure SetLangKey(const AValue: string); virtual;
 
-    /// <summary>글꼴이 바뀌면 <see cref="AutoSize"/> 크기를 다시 잰다.</summary>
+    /// <summary>When the font changes, re-measures the <see cref="AutoSize"/> size.</summary>
     procedure CMFontChanged(var AMsg: TMessage); message CM_FONTCHANGED;
-    /// <summary>캡션이 바뀌면 자동 크기·그림을 되맞춘다.</summary>
+    /// <summary>When the caption changes, re-adjusts auto size and drawing.</summary>
     procedure CMTextChanged(var AMsg: TMessage); message CM_TEXTCHANGED;
 
     procedure StyleTextChanged; override;
-    /// <summary><see cref="TCustomWindowedLabel.AdjustBounds"/> 와 같다.</summary>
+    /// <summary>Same as <see cref="TCustomWindowedLabel.AdjustBounds"/>.</summary>
     procedure AdjustBounds; virtual;
-    /// <summary><see cref="TCustomWindowedLabel.AutoSizePadWidth"/> 와 같다.</summary>
+    /// <summary>Same as <see cref="TCustomWindowedLabel.AutoSizePadWidth"/>.</summary>
     function  AutoSizePadWidth: Integer; virtual;
-    /// <summary>부모가 붙은 뒤, 부모 없이 미뤄 둔 자동 크기 맞춤을 수행한다.</summary>
+    /// <summary>After the parent is attached, performs the auto size fitting deferred for lack of a parent.</summary>
     procedure SetParent(AParent: TWinControl); override;
   public
     /// <summary>
-    ///   디자인 중에는 경계를 바꿀 때도 <see cref="AutoSize"/> 를 적용한다 — 디자이너가 보여 주는 크기가
-    ///   <c>.dfm</c> 을 다시 읽었을 때(<c>Loaded</c>)의 크기와 같아야 한다.
+    ///   During design, <see cref="AutoSize"/> is applied when changing bounds too — the size the designer shows must
+    ///   equal the size when the form file is read again (<c>Loaded</c>).
     /// </summary>
     /// <remarks>
-    ///   주의: 실행 중에는 하지 않는다 — 코드가 <c>SetBounds</c> 로 잡은 폭을 다음 글자 변경 때까지 존중하는
-    ///   기존 동작을 바꾸지 않는다. 정렬(<c>Align</c>)이 걸린 라벨도 건드리지 않는다 — 정렬이 정한 크기와
-    ///   번갈아 덮어 서로 되부른다.
+    ///   Warning: not done at run time — the existing behavior of respecting a width set by code with <c>SetBounds</c>
+    ///   until the next text change is not altered. Labels with alignment (<c>Align</c>) are not touched either — they
+    ///   would overwrite the size set by alignment in turn and call each other back.
     /// </remarks>
     procedure SetBounds(ALeft, ATop, AWidth, AHeight: Integer); override;
   protected
     /// <summary>
-    ///   <c>Caption</c> 을 <c>.dfm</c> 에 쓸지. <see cref="LangKey"/> 가 채우는 캡션은 쓰지 않는다.
+    ///   Whether to write <c>Caption</c> to the form file. A caption filled by <see cref="LangKey"/> is not written.
     /// </summary>
-    /// <returns>쓸 것이면 True.</returns>
+    /// <returns>True if it is to be written.</returns>
     /// <remarks>
-    ///   주의: 언어 키가 채운 캡션을 쓰면 저장한 언어의 글자가 <c>.dfm</c> 에 박힌다. 읽을 때는 키가 다시
-    ///   채우므로 버려도 잃는 것이 없다.
+    ///   Warning: writing a caption filled by the language key would bake the saved language's text into the
+    ///   form file. On reading, the key fills it again, so discarding it loses nothing.
     /// </remarks>
     function  IsLabelCaptionStored: Boolean; virtual;
-    /// <summary><see cref="TCustomWindowedLabel.MeasureCaption"/> 와 같다.</summary>
+    /// <summary>Same as <see cref="TCustomWindowedLabel.MeasureCaption"/>.</summary>
     function  MeasureCaption: string; virtual;
   public
     constructor Create(AOwner: TComponent); override;
 
-    /// <summary>라벨의 제자리는 <c>Caption</c> 이다.</summary>
+    /// <summary>The proper place of a label is <c>Caption</c>.</summary>
     function SetDisplayText(const AValue: string): Boolean; override;
 
     /// <summary>
-    ///   언어가 바뀔 때 <see cref="LangKey"/> 로 캡션을 다시 읽습니다.
+    ///   Re-reads the caption with <see cref="LangKey"/> when the language changes.
     /// </summary>
-    /// <remarks>키가 비어 있으면 아무 일도 하지 않으므로 코드로 넣은 캡션은 보존됩니다.</remarks>
+    /// <remarks>Does nothing if the key is empty, so a caption set in code is preserved.</remarks>
     procedure ApplyLanguage; override;
   published
-    /// <summary>캡션 가로 정렬.</summary>
+    /// <summary>Horizontal caption alignment.</summary>
     property Alignment: TAlignment read FAlignment write SetAlignment default taLeftJustify;
-    /// <summary>캡션 크기에 맞춰 컨트롤 경계를 자동으로 맞출지.</summary>
+    /// <summary>Whether to fit the control bounds to the caption size automatically.</summary>
     property AutoSize: Boolean read FAutoSize write SetAutoSz default True;
     /// <summary>
-    ///   표시할 텍스트. <see cref="LangKey"/> 를 지정하면 언어 전환 때 덮어쓰입니다.
+    ///   Text to show. If <see cref="LangKey"/> is set, it is overwritten on language switch.
     /// </summary>
     property Caption stored IsLabelCaptionStored;
     /// <summary>
-    ///   다국어 리소스 키. 지정하면 캡션을 <c>SLang(LangKey)</c> 로 채우고 언어가 바뀔 때
-    ///   자동으로 다시 읽습니다.
+    ///   Localization resource key. When set, the caption is filled with <c>SLang(LangKey)</c> and read again
+    ///   automatically when the language changes.
     /// </summary>
     property LangKey: string read FLangKey write SetLangKey;
   end;
 
   /// <summary>
-  ///   D2D 텍스트 라벨. HWND 가 없는 그래픽 컨트롤이라 부모 배경이 그대로 비치는 <b>진짜 투명</b>을
-  ///   유지한다(창을 주면 부모의 단색만 흉내낼 수 있어 그라디언트·이미지 배경 위에서 깨진다).
-  ///   대신 OS 가 스스로 발견하지 못하므로, UIA 에는 부모 SC 컨트롤의 <b>프래그먼트</b>로 노출된다
-  ///   (<c>TUIAProvider.AppendGraphicChildren</c>) — 그리드 셀과 같은 방식이다.
+  ///   D2D text label. A graphic control without HWND, so it keeps true transparency with the parent background
+  ///   showing as is (with a window it could only imitate the parent's solid color and would break over gradient or
+  ///   image backgrounds). Instead the OS does not discover it by itself, so it is exposed to UIA as a fragment
+  ///   of the parent platform control (<c>TUIAProvider.AppendGraphicChildren</c>) — the same way as grid cells.
   /// </summary>
   TCustomLabel = class(TCustomGraphicLabel, IAccessibleControl, IBlinkable, IUIALabelFor)
   private
     FBlink: Boolean;
     FBlinkHidden: Boolean;
     FEllipsis: TLabelEllipsis;
-    FGlowSize: Integer;   // 델파이 호환 — 값만 보관
+    FGlowSize: Integer;   // Delphi compatibility - value only stored
     FFocusControl: TWinControl;
     FColor: TColor;
     FLayout: TVertAlign;
@@ -276,25 +277,25 @@ type
     procedure DrawOwnText;
 
     /// <summary>
-    ///   Alt+문자로 라벨의 액셀러레이터가 눌렸을 때 <see cref="FocusControl"/> 로 포커스를 넘긴다.
+    ///   Passes focus to <see cref="FocusControl"/> when the label's accelerator is pressed with Alt+letter.
     /// </summary>
     procedure CMDialogChar(var AMsg: TCMDialogChar); message CM_DIALOGCHAR;
 
-    /// <summary>그릴 캡션 — ShowAccelChar 가 False 면 '&amp;' 를 문자 그대로 보이게 이스케이프한다.</summary>
+    /// <summary>Caption to draw: if ShowAccelChar is False, escapes '&amp;' so it shows literally.</summary>
     function  DisplayCaption: string;
-    /// <summary>화면에 실제로 남는 글자 — AutoSize 측정용('&amp;' 표식은 제외).</summary>
+    /// <summary>Text actually left on screen: for AutoSize measuring (the '&amp;' mark excluded).</summary>
     function  RenderedCaption: string;
     /// <summary>
-    ///   가운데를 '…' 로 줄인 문자열을 돌려줍니다. 마지막 구분자(<c>\</c>·<c>/</c>) 뒤 조각은
-    ///   통째로 남기고 앞머리를 들어갈 만큼만 붙입니다.
+    ///   Returns the string shortened in the middle with '…'. The segment after the last separator (<c>\</c>,
+    ///   <c>/</c>) is kept whole, and only as much of the beginning as fits is attached.
     /// </summary>
-    /// <param name="AText">원본 문자열.</param>
-    /// <param name="AMaxWidth">그릴 수 있는 폭(픽셀).</param>
-    /// <returns>줄인 문자열. 들어가면 원본 그대로.</returns>
+    /// <param name="AText">Original string.</param>
+    /// <param name="AMaxWidth">Width available for drawing (pixels).</param>
+    /// <returns>Shortened string. The original if it fits.</returns>
     /// <remarks>
-    ///   주의: 현재 <c>D2D</c> 글꼴 상태로 잽니다 — 반드시 <c>SetFont</c> 뒤에 부르십시오.
-    ///   구분자가 없거나 마지막 조각조차 들어가지 않으면 <b>빈 문자열</b>을 돌려주어
-    ///   호출부가 뒤쪽 말줄임(DWrite)으로 넘어가게 합니다.
+    ///   Warning: measures with the current <c>D2D</c> font state — be sure to call after <c>SetFont</c>.
+    ///   If there is no separator or even the last segment does not fit, returns an empty string so the caller
+    ///   falls back to trailing ellipsis (DWrite).
     /// </remarks>
     function  PathEllipsisText(const AText: string; AMaxWidth: Integer): string;
     procedure SetFocusControl(AValue: TWinControl);
@@ -317,76 +318,80 @@ type
   protected
     procedure FontApplied; override;
     procedure FontColorSetAgain; override;
-    { ---- 델파이 TLabel 의 이름들 — 옮긴 코드가 <c>property X;</c> 로 다시 공개한다 ---- }
+    { ---- names of Delphi TLabel: migrated code republishes them with <c>property X;</c> ---- }
     /// <summary>
-    ///   넘치는 글자를 줄이는 방식 — <see cref="Ellipsis"/> 의 델파이 이름. <c>epPathEllipsis</c> 는 <c>lePath</c>,
-    ///   <c>epEndEllipsis</c>·<c>epWordEllipsis</c> 는 <c>leEnd</c>(낱말 단위로 끊지는 않는다), <c>epNone</c> 은 <c>leNone</c>.
+    ///   How to shorten overflowing text: the Delphi name of <see cref="Ellipsis"/>. <c>epPathEllipsis</c> is
+    ///   <c>lePath</c>, <c>epEndEllipsis</c> and <c>epWordEllipsis</c> are <c>leEnd</c> (not cut at word boundaries),
+    ///   <c>epNone</c> is <c>leNone</c>.
     /// </summary>
     property EllipsisPosition: TEllipsisPosition read GetEllipsisPosition write SetEllipsisPosition stored False;
-    /// <summary>값만 보관한다 — 유리(Aero Glass) 위 글자의 번짐 크기이고, 플랫폼에는 유리 창틀이 없다.</summary>
+    /// <summary>Only stores the value: it is the glow size of text on glass (Aero Glass), and the platform has no glass frame.</summary>
     property GlowSize: Integer read FGlowSize write FGlowSize default 0;
     procedure DoPaint; override;
-    /// <summary>라벨에 보이는 글 — 기본은 <c>Caption</c>. 델파이처럼 다른 글을 보이려면 재정의한다.</summary>
+    /// <summary>Text shown in the label: <c>Caption</c> by default. Override to show different text, as in Delphi.</summary>
     function  GetLabelText: string; virtual;
     /// <summary>
-    ///   델파이의 글 그리기 — 재정의하면 이것이 <c>Canvas</c>(GDI)에 글을 그린다. 재정의하지 않은 라벨은 Direct2D 로 그린다.
+    ///   Delphi's text drawing: if overridden, this draws the text on <c>Canvas</c> (GDI). Labels not overriding it
+    ///   draw with Direct2D.
     /// </summary>
-    /// <param name="Rect">글 상자. <c>DT_CALCRECT</c> 면 글이 차지할 크기로 바꾼다.</param>
-    /// <param name="Flags"><c>DrawText</c> 의 플래그.</param>
+    /// <param name="Rect">Text box. With <c>DT_CALCRECT</c> it is changed to the size the text takes.</param>
+    /// <param name="Flags">Flags of <c>DrawText</c>.</param>
     /// <remarks>
-    ///   주의: 한 번 그릴 때 <b>두 번 불린다</b>(검은 바탕과 흰 바탕) — 두 그림의 차이로 글의 투명도를 얻어 라벨 뒤의 것이
-    ///   그대로 비친다. 그래서 바탕의 색을 읽거나 뒤집는 그리기(<c>InvertRect</c>)는 맞지 않는다.
+    ///   Warning: called twice per paint (black background and white background) — the text transparency is
+    ///   obtained from the difference of the two pictures, so what is behind the label shows through. So drawing that
+    ///   reads or inverts the background color (<c>InvertRect</c>) does not fit.
     /// </remarks>
     procedure DoDrawText(var Rect: TRect; Flags: Longint); virtual;
     procedure Loaded; override;
-    /// <summary>FocusControl 이 먼저 파괴되면 참조를 끊는다(허상 포인터 방지).</summary>
+    /// <summary>If FocusControl is destroyed first, drops the reference (prevents a dangling pointer).</summary>
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
 
     { the font the text is drawn in, on a canvas that measures it }
     procedure SetDrawnFont(ACanvas: TD2DCanvas);
-    /// <summary>HTML 모드는 스팬 기준으로 재야 해서 조상의 단순 측정을 대체한다.</summary>
+    /// <summary>HTML mode must measure by spans, so it replaces the ancestor's simple measuring.</summary>
     procedure AdjustBounds; override;
-    /// <summary>폭이 바뀌면 <b>접히는 줄 수가 달라진다</b> — 줄바꿈 라벨은 그때 높이를 다시 잰다.</summary>
-    /// <remarks>주의: <b>캡션을 정한 <u>뒤</u>에 폭이 정해지는 것이 보통</b>이다(만들고 →
-    ///   <c>SetBounds</c>). 그 자리에서 다시 재지 않으면 <c>AutoSize</c> 가 캡션을 넣던
-    ///   시점의 폭으로 잰 높이에 머물러 <b>한 줄만 보인다</b>.
-    ///   주의: 되돌이는 없다 — <see cref="AdjustBounds"/> 는 높이가 <b>다를 때만</b> 손댄다.</remarks>
+    /// <summary>When the width changes, the number of wrapped lines differs: a wrapping label re-measures the height then.</summary>
+    /// <remarks>Warning: usually the width is set <u>after</u> the caption (create →
+    ///   <c>SetBounds</c>). Without re-measuring there, <c>AutoSize</c> stays at the height measured with the width at
+    ///   the time the caption was put in, and only one line shows.
+    ///   Warning: there is no loop — <see cref="AdjustBounds"/> acts only when the height differs.</remarks>
     procedure Resize; override;
-    /// <summary>필수(*) 표시가 차지하는 자리까지 더한다 — 안 그러면 그 폭만큼 글자가 잘린다.</summary>
+    /// <summary>Adds the space of the required (*) mark too — otherwise the text is cut by that width.</summary>
     function  AutoSizePadWidth: Integer; override;
-    /// <summary>측정에는 화면에 실제로 남는 글자만 쓴다('&amp;' 표식 제외).</summary>
+    /// <summary>Measuring uses only the text actually left on screen (the '&amp;' mark excluded).</summary>
     function  MeasureCaption: string; override;
   public
     function  WantsDesignFrame: Boolean; override;
     constructor Create(AOwner: TComponent); override;
-    /// <summary>글자 기준선(위에서 px) — 플랫폼 디자이너가 글자 줄을 맞출 때 쓴다. DoPaint 처럼 가운데에 놓인 첫 줄의 것.</summary>
+    /// <summary>Text baseline (px from top): used by the platform designer to line up text. That of the first line placed in the middle, as in DoPaint.</summary>
     function TextBaseline: Single; override;
     /// <summary>
-    ///   <paramref name="AControl"/> 을 <c>FocusControl</c> 로 가리키는 라벨의 캡션. 없으면 빈 문자열.
-    ///   검증 문구의 「항목 이름」이 여기서 나온다 — 화면에 보이는 그 글자가 사용자가 아는 이름이다.
+    ///   Caption of the label pointing to <paramref name="AControl"/> with <c>FocusControl</c>. Empty string if none.
+    ///   The "item name" of validation messages comes from here — the text visible on screen is the name the user knows.
     /// </summary>
-    /// <remarks>같은 <c>Owner</c>(폼·프레임)의 라벨만 본다. 단축키 <c>&amp;</c> 와 끝의 콜론·별표는 걷어 낸다.</remarks>
-    /// <param name="AControl">이름을 찾을 입력 컨트롤.</param>
-    /// <returns>정리된 캡션. 가리키는 라벨이 없으면 빈 문자열.</returns>
+    /// <remarks>Looks only at labels of the same <c>Owner</c> (form, frame). The shortcut <c>&amp;</c> and trailing colon and asterisk are stripped.</remarks>
+    /// <param name="AControl">Input control to find the name of.</param>
+    /// <returns>Cleaned caption. Empty string if no label points to it.</returns>
     class function CaptionFor(AControl: TControl): string; static;
     /// <summary>
-    ///   블링크 매니저에 등록돼 있으면 반드시 해제한다 — <c>TComponent</c> 는 참조계수가 없어
-    ///   여기서 해제하지 않으면 매니저가 이미 파괴된 객체의 <see cref="BlinkTick"/> 을 호출해 AV 가 난다.
+    ///   Must unregister if registered with the blink manager — <c>TComponent</c> has no reference counting, so without
+    ///   unregistering here the manager would call <see cref="BlinkTick"/> on an already destroyed object and cause
+    ///   an AV.
     /// </summary>
     destructor Destroy; override;
 
-    { IUIALabelFor — <c>FocusControl</c> 로 가리킨 칸의 <b>이름</b>이 되어 준다.
-      주의: 디자이너에서 새로 넣을 것이 없다 — Alt 액셀러레이터 때문에 이미 연결하는 값이다. }
+    { IUIALabelFor: becomes the name of the cell pointed to with <c>FocusControl</c>.
+      Warning: nothing new to set in the designer — it is a value already connected for the Alt accelerator. }
     function  UIALabelTarget: TWinControl;
     function  UIALabelText: string;
 
-    // IAccessibleControl — UIA 텍스트(역할 urText, 패턴 없음).
-    // 라벨은 조작 대상이 아니라 '읽히는' 요소다. 부모 프로바이더가 이 컨트롤을 프래그먼트로
-    // 노출하면서 Name/Value 만 복사해 가므로, 아래 조작 계열 메서드는 전부 무동작이다.
+    // IAccessibleControl: UIA text (role urText, no pattern).
+    // A label is not an operation target but an element that is 'read'. The parent provider exposes this control as a
+    // fragment and copies only Name/Value, so all the operation methods below do nothing.
     function  UIARole: TUIARole;
-    /// <summary>UIA Name — 캡션(없으면 Hint → 컴포넌트 Name).</summary>
+    /// <summary>UIA Name — caption (else Hint → component Name).</summary>
     function  UIAName: string;
-    /// <summary>UIA Value — 캡션과 동일(읽기 전용).</summary>
+    /// <summary>UIA Value — same as the caption (read-only).</summary>
     function  UIAValue: string;
     function  UIAPatterns: TUIAPatterns;
     function  UIAEnabled: Boolean;
@@ -407,114 +412,117 @@ type
     function  UIAExpanded: Boolean;
     procedure UIAExpandSelf(const AExpand: Boolean);
 
-  // 주의: 아래는 published 여야 한다 — public 이면 클래식 RTTI 가 없어 DFM 스트리밍이 안 되고,
-  // 폼 디자이너에서 Caption 을 지정한 TLabel(파생 TDBText 포함)이 EReadError 로 폼 생성에 실패한다.
+  // Warning: the following must be published: in public there is no classic RTTI and DFM streaming fails, and a
+  // TLabel (including derived TDBText) with Caption set in the form designer fails form creation with EReadError.
   published
-    /// <summary>True 면 <see cref="TBlinkManager"/> 의 전역 공용 주기에 맞춰 캡션을 깜빡입니다.</summary>
+    /// <summary>If True, blinks the caption in time with the global shared period of <see cref="TBlinkManager"/>.</summary>
     /// <remarks>
-    ///   <para>개별 주기는 없다 — <c>TBlinkManager.Instance</c> 라는 <b>단일 전역 타이머</b>를
-    ///   공유하므로, 이 속성을 켠 여러 컨트롤(다른 <c>TLabel</c>, <c>TStatusPanel</c> 등)은
-    ///   전부 같은 박자로 위상이 어긋나지 않게 깜빡인다.</para>
-    ///   <para>디자인타임(<c>csDesigning</c>)에는 값만 저장될 뿐 매니저에 등록하지 않는다 —
-    ///   IDE 폼 디자이너 위에서 계속 깜빡이면 작업에 방해가 된다.</para>
-    ///   <para>주의: 접근성: OS "동작 줄이기" 설정(<see cref="TAnimEngine.ReducedMotion"/>) 이 켜져
-    ///   있거나 애니메이션 전역 스위치(<see cref="TAnimEngine.GetEnabled"/>)가 꺼져 있으면,
-    ///   <c>Blink</c> 가 True 여도 실제로는 숨기지 않고 항상 보이는 상태로 둔다 — 초당 여러 번
-    ///   깜빡이는 화면은 광과민성 발작을 유발할 수 있다.</para>
+    ///   <para>There is no individual period: they share a single global timer,
+    ///   <c>TBlinkManager.Instance</c>, so all controls with this property on (other <c>TLabel</c>s,
+    ///   <c>TStatusPanel</c> etc.) blink in the same beat without phase drift.</para>
+    ///   <para>At design time (<c>csDesigning</c>) only the value is stored and it is not registered with the manager —
+    ///   constant blinking on the IDE form designer would get in the way.</para>
+    ///   <para>Warning: accessibility: if the OS "reduce motion" setting (<see cref="TAnimEngine.ReducedMotion"/>) is on
+    ///   or the global animation switch (<see cref="TAnimEngine.GetEnabled"/>) is off, it is not actually hidden even
+    ///   with <c>Blink</c> True and stays always visible — a screen blinking several times a second can trigger
+    ///   photosensitive seizures.</para>
     /// </remarks>
     property Blink: Boolean read FBlink write SetBlink default False;
     /// <summary>
-    ///   캡션이 폭을 넘칠 때 줄이는 방식. 기본 <c>leEnd</c>(뒤쪽 '…').
+    ///   How to shorten when the caption exceeds the width. Default <c>leEnd</c> (trailing '…').
     /// </summary>
     /// <remarks>
-    ///   경로·URL 처럼 <b>끝이 중요한</b> 문자열은 <c>lePath</c> 로 두십시오 — 뒤쪽을 줄이면
-    ///   정작 봐야 할 파일명이 사라집니다. 자세한 것은 <see cref="TLabelEllipsis"/>.
-    ///   주의: <c>WordWrap</c> 이 켜져 있으면 줄바꿈이 이겨 이 값은 쓰이지 않습니다.
+    ///   For strings where the end matters, such as paths and URLs, use <c>lePath</c> — shortening the end
+    ///   removes the file name you need to see. See <see cref="TLabelEllipsis"/> for details.
+    ///   Warning: if <c>WordWrap</c> is on, wrapping wins and this value is not used.
     /// </remarks>
     property Ellipsis: TLabelEllipsis read FEllipsis write SetEllipsis default leEnd;
     property Enabled;
 
     /// <summary>
-    ///   라벨의 액셀러레이터를 눌렀을 때 포커스를 받을 컨트롤(VCL <c>TLabel.FocusControl</c> 대응).
+    ///   Control that receives focus when the label's accelerator is pressed (counterpart of VCL <c>TLabel.FocusControl</c>).
     /// </summary>
     /// <remarks>
-    ///   <para>캡션에 <c>&amp;</c> 로 액셀러레이터를 지정하고 이 속성에 입력 컨트롤을 연결하면,
-    ///   <c>Alt+문자</c> 로 그 컨트롤에 포커스가 간다 — 라벨 자신은 포커스를 받지 않는다.</para>
+    ///   <para>Designate an accelerator with <c>&amp;</c> in the caption and connect an input control to this property;
+    ///   <c>Alt+letter</c> then focuses that control — the label itself does not receive focus.</para>
     ///
     ///   <code>
     ///   lblName.Caption := '이름(&amp;N)';
-    ///   lblName.FocusControl := edtName;   // Alt+N -> edtName 에 포커스
+    ///   lblName.FocusControl := edtName;   // Alt+N -> focus on edtName
     ///   </code>
     /// </remarks>
     property FocusControl: TWinControl read FFocusControl write SetFocusControl;
     property Font;
-    /// <summary>캡션 세로 정렬(기본 가운데).</summary>
+    /// <summary>Vertical caption alignment (default middle).</summary>
     property Layout: TVertAlign read FLayout write SetLayout default svaCenter;
-    /// <summary>True 면 필수 입력 항목임을 나타내는 별표(*)를 표시합니다. 색은 테마 토큰 'required.mark'.</summary>
+    /// <summary>If True, shows an asterisk (*) marking a required input item. The color is the theme token 'required.mark'.</summary>
     property Required: Boolean read FRequired write SetRequired default False;
-    /// <summary>별표(*) 표시 위치 — 텍스트 기준 좌상단(rpLeftTop) 또는 우상단(rpRightTop). 기본 우상단.</summary>
+    /// <summary>Position of the asterisk (*): top left (rpLeftTop) or top right (rpRightTop) relative to the text. Default top right.</summary>
     property RequiredPosition: TRequiredPosition read FRequiredPosition write SetRequiredPosition default rpRightTop;
 
     /// <summary>
-    ///   True(기본)면 캡션의 <c>&amp;</c> 를 액셀러레이터로 해석합니다.
+    ///   If True (default), interprets <c>&amp;</c> in the caption as an accelerator.
     /// </summary>
     /// <remarks>
-    ///   주의: 데이터를 그대로 보여 주는 라벨은 False 로 둔다 — 그러지 않으면
-    ///   'Tom &amp; Jerry' 가 'Tom Jerry' 로 나오고 엉뚱한 글자에 밑줄이 생긴다.
-    ///   (True 인 채로 리터럴 <c>&amp;</c> 를 쓰려면 <c>&amp;&amp;</c> 로 적는다 — VCL 과 같다.)
+    ///   Warning: set False for labels showing data as is — otherwise 'Tom &amp; Jerry' comes out as 'Tom Jerry' with an
+    ///   underline on the wrong letter.
+    ///   (To use a literal <c>&amp;</c> while True, write <c>&amp;&amp;</c> — the same as VCL.)
     /// </remarks>
     property ShowAccelChar: Boolean read FShowAccelChar write SetShowAccelChar default True;
     /// <summary>
-    ///   불투명일 때 칠할 배경색. <c>clNone</c> 을 넣으면(처음 상태) 스타일·테마가 정한 색을 씁니다. 정하지 않았을 때 읽으면
-    ///   델파이처럼 부모의 색입니다.
+    ///   Background color to paint when opaque. With <c>clNone</c> (the initial state), the color set by style/theme is
+    ///   used. Read while unset, it is the parent's color, as in Delphi.
     /// </summary>
     /// <remarks>
-    ///   주의: <b>테마가 먼저다</b> — 기본값 <c>clNone</c> 을 그대로 두면 테마를 바꿀 때 라벨도 따라온다.
-    ///   주변 컨트롤과 색을 손으로 맞춰야 하는 자리(예: 트리 배경에 겹치는 안내문)에서만 지정한다.
-    ///   <see cref="Transparent"/> 가 True 면 아무 뜻도 없다.
+    ///   Warning: the theme comes first — leaving the default <c>clNone</c> makes the label follow theme changes.
+    ///   Set it only where the color must be matched by hand with surrounding controls (e.g. a notice overlaid on a
+    ///   tree background). It means nothing if <see cref="Transparent"/> is True.
     /// </remarks>
     property Color: TColor read GetColor write SetColor stored IsColorStored;
-    /// <summary>글자색. <c>clNone</c>(기본)이면 스타일시트·테마를 따른다.</summary>
+    /// <summary>Text color. With <c>clNone</c> (default), follows the stylesheet and theme.</summary>
     /// <remarks>
-    ///   <c>Font.Color</c> 를 정해도 된다. 둘 중 <b>나중에 정한 쪽</b>이 남고 다른 쪽은 기본으로 돌아간다.
-    ///   둘 다 앱의 스타일시트보다 먼저다. 라벨 자신의 <c>Style</c> 과는 나중에 정한 것이 이긴다.
-    ///   글꼴의 처음 색(<c>clWindowText</c>), 그때 테마의 글자색, <c>ParentFont</c> 로 받은 색은 정하지 않은 것으로 본다 —
-    ///   테마를 바꾸면 글자도 따라온다. <c>Enabled</c> 가 False 인 라벨은 <c>Font.Color</c> 와 상관없이 흐리다.
+    ///   <c>Font.Color</c> may be set instead. Of the two, the one set later remains and the other returns to
+    ///   default. Both come before the app's stylesheet. Against the label's own <c>Style</c>, the one set later wins.
+    ///   The font's initial color (<c>clWindowText</c>), the theme's text color at that time, and a color received via
+    ///   <c>ParentFont</c> count as not set — so the text follows theme changes. A label with <c>Enabled</c> False is
+    ///   dimmed regardless of <c>Font.Color</c>.
     /// </remarks>
     property TextColor: TColor read FTextColor write SetTextColor default clNone;
     /// <summary>
-    ///   True(기본)면 배경을 칠하지 않아 뒤가 그대로 비칩니다. False 면 <see cref="Color"/> 로 칠합니다.
+    ///   If True (default), the background is not painted and what is behind shows through. If False, painted with
+    ///   <see cref="Color"/>.
     /// </summary>
     property Transparent: Boolean read FTransparent write SetTransparent default True;
     /// <summary>
-    ///   True이면 간단한 HTML 태그(&lt;b&gt;, &lt;i&gt;, &lt;code&gt;, &lt;br&gt;, &lt;span color&gt;)를 렌더링합니다.
+    ///   If True, renders simple HTML tags (&lt;b&gt;, &lt;i&gt;, &lt;code&gt;, &lt;br&gt;, &lt;span color&gt;).
     /// </summary>
     property UseHtml: Boolean read FUseHtml write SetUseHtml default False;
     /// <summary>
-    ///   폭에 맞춰 여러 줄로 접을지(기본 False).
+    ///   Whether to wrap into several lines to fit the width (default False).
     /// </summary>
     /// <remarks>
-    ///   주의: 접으려면 <see cref="TCustomWindowedLabel.AutoSize"/> 를 <b>끄고</b> 폭을 고정해야 합니다 —
-    ///   AutoSize 가 켜져 있으면 컨트롤이 한 줄 길이로 늘어나 접힐 일이 없습니다.
+    ///   Warning: to wrap, turn off <see cref="TCustomWindowedLabel.AutoSize"/> and fix the width — with
+    ///   AutoSize on, the control stretches to one line length and never wraps.
     /// </remarks>
     property WordWrap: Boolean read FWordWrap write SetWordWrap default False;
   end;
 
+  /// <summary>Static text: <c>Caption</c>; <c>WordWrap</c> for several lines; <c>FocusControl</c> names the input its accelerator goes to.</summary>
   [ComponentPlatforms(pfidWindows)]
   TLabel = class(TCustomLabel)
   end;
 
   /// <summary>
-  ///   D2D 하이퍼링크 라벨. 클릭 시 URL 열기 또는 OnClick 실행.
-  ///   <para>HWND 를 갖는 윈도우드 컨트롤이다(TCustomControl 기반) — 그래픽 컨트롤은
-  ///   WM_GETOBJECT 를 받을 수 없어 UI Automation 트리에 나타나지 않기 때문이다.
-  ///   <see cref="IAccessibleControl"/> 로 버튼(urButton + Invoke)으로 노출한다. TUIARole 에
-  ///   하이퍼링크 역할이 없어 urButton 을 사용한다.</para>
+  ///   D2D hyperlink label. Opens a URL or runs OnClick on click.
+  ///   <para>A windowed control with an HWND (based on TCustomControl) — because a graphic control cannot receive
+  ///   WM_GETOBJECT and so does not appear in the UI Automation tree.
+  ///   Exposed through <see cref="IAccessibleControl"/> as a button (urButton + Invoke). TUIARole has no hyperlink
+  ///   role, so urButton is used.</para>
   /// </summary>
   TCustomLinkLabel = class(TCustomWindowedLabel, IAccessibleControl)
   public
     function WantsDesignFrame: Boolean; override;
-    /// <summary>False — 값을 넣는 칸이 아니라 Enter 로 칸을 옮길 때 지나친다.</summary>
+    /// <summary>False: not a value entry field, so skipped when moving between fields with Enter.</summary>
     function TakesEntry: Boolean; override;
   private
     FHot: Boolean;
@@ -530,15 +538,15 @@ type
   public
     constructor Create(AOwner: TComponent); override;
 
-    // IAccessibleControl — UIA 링크(역할 urButton + Invoke 패턴).
+    // IAccessibleControl: UIA link (role urButton + Invoke pattern).
     function  UIARole: TUIARole;
-    /// <summary>UIA Name — 캡션(없으면 URL → Hint → 컴포넌트 Name).</summary>
+    /// <summary>UIA Name: the caption (failing that URL → Hint → component Name).</summary>
     function  UIAName: string;
-    /// <summary>UIA Value — 링크 대상 URL.</summary>
+    /// <summary>UIA Value: the link target URL.</summary>
     function  UIAValue: string;
     function  UIAPatterns: TUIAPatterns;
     function  UIAEnabled: Boolean;
-    /// <summary>UIA Invoke — 실제 클릭 경로(Click)와 동일하게 디스패치한다.</summary>
+    /// <summary>UIA Invoke: dispatches the same way as the real click path (Click).</summary>
     procedure UIAInvoke;
     function  UIAToggleState: TUIAToggle;
     procedure UIAToggle;
@@ -557,19 +565,19 @@ type
     procedure UIAExpandSelf(const AExpand: Boolean);
 
   published
-    /// <summary>연결할 표준 액션. 누르면 실행되고(주소가 있으면 그것도 연다) 캡션·활성·힌트가 액션을 따라간다.</summary>
+    /// <summary>Standard action to connect. Pressing executes it (also opening the address if any), and caption, enabled state and hint follow the action.</summary>
     property Action;
-    { Alignment·AutoSize·Caption·LangKey 는 TCustomWindowedLabel 에서 온다.
-      주의: AutoSize 는 이 컨트롤에서 특히 쓸모가 있다 — 기본 폭이 100 이라 켜지 않으면
-      긴 캡션이 조용히 잘리는데, 링크는 문장에 끼워 넣느라 길이가 제각각이다. }
+    { Alignment, AutoSize, Caption and LangKey come from TCustomWindowedLabel.
+      Warning: AutoSize is especially useful for this control — the default width is 100, so without turning it on a
+      long caption is silently cut, and links vary in length because they are worked into sentences. }
     /// <summary>
-    ///   누를 때 열 주소. 비어 있으면 <see cref="OnClick"/> 만 발생하고 아무것도 열지 않습니다.
+    ///   Address to open on press. If empty, only <see cref="OnClick"/> fires and nothing is opened.
     /// </summary>
     property URL: string read FURL write FURL;
-    /// <summary>마우스 모양. 기본 손가락 — 링크는 누르는 물건이다.</summary>
+    /// <summary>Mouse cursor. Hand by default: a link is a thing to press.</summary>
     property Cursor default crHandPoint;
     /// <summary>
-    ///   링크를 눌렀을 때 발생합니다. <see cref="URL"/> 을 여는 <b>기본 동작보다 먼저</b> 호출됩니다.
+    ///   Raised when the link is pressed. Called before the default action of opening <see cref="URL"/>.
     /// </summary>
     property OnClick: TNotifyEvent read FOnClick write FOnClick;
   end;
@@ -578,38 +586,39 @@ type
   TLinkLabel = class(TCustomLinkLabel)
   end;
 
-  /// <summary>도움말 라벨이 여는 대상의 종류.</summary>
+  /// <summary>Kind of target a help label opens.</summary>
   THelpKind = (
-    /// <summary>주소를 기본 브라우저로(<c>URL</c>).</summary>
+    /// <summary>Address to the default browser (<c>URL</c>).</summary>
     hkUrl,
-    /// <summary>로컬 파일을 연결된 앱으로(<c>FilePath</c> — PDF·HTML·MD 등. 상대 경로는 실행 파일 기준).</summary>
+    /// <summary>Local file with the associated app (<c>FilePath</c>: PDF, HTML, MD etc. A relative path is relative to the executable).</summary>
     hkLocalFile,
-    /// <summary>앱 안의 도움말 창(<c>Topic</c>·<c>FilePath</c>). 주의: 컴포넌트는 자리만 둔다 — 창은 앱이 <c>OnBeforeOpen</c> 에서 띄운다.</summary>
+    /// <summary>In-app help window (<c>Topic</c>, <c>FilePath</c>). Warning: the component only holds the place — the app shows the window in <c>OnBeforeOpen</c>.</summary>
     hkInternal,
-    /// <summary>지정한 브라우저로(<c>Browser</c> 실행 파일에 <c>URL</c> 을 인자로. 비면 기본 브라우저).</summary>
+    /// <summary>With a specified browser (passing <c>URL</c> as argument to the <c>Browser</c> executable. The default browser if empty).</summary>
     hkExternalBrowser
   );
 
   /// <summary>
-  ///   열기 직전에 앱에 먼저 묻는 이벤트. <c>ADone</c> 을 True 로 두면 컴포넌트는 아무것도 하지 않는다.
+  ///   Event that asks the app first, just before opening. If <c>ADone</c> is set True, the component does nothing.
   /// </summary>
-  /// <param name="AKind">열 종류.</param>
-  /// <param name="ATarget">풀린 대상 — URL 이거나 절대 경로거나 주제 키.</param>
-  /// <param name="ADone">앱이 처리했으면 True.</param>
+  /// <param name="AKind">Kind of opening.</param>
+  /// <param name="ATarget">Resolved target: a URL, an absolute path or a topic key.</param>
+  /// <param name="ADone">True if the app handled it.</param>
   THelpOpenEvent = procedure(ASender: TObject; AKind: THelpKind; const ATarget: string;
     var ADone: Boolean) of object;
 
   /// <summary>
-  ///   도움말 라벨 — 속성만 채우면 눌렀을 때 알아서 연다. 도움말 자리마다 라벨 + 클릭 핸들러를
-  ///   손으로 짜지 않도록 한 컨트롤로 모은다.
+  ///   Help label: fill in properties and it opens by itself on press. Gathers it into one control so that a label +
+  ///   click handler is not hand-written at every help spot.
   /// </summary>
   /// <remarks>
-  ///   <para>동작 순서: <see cref="OnBeforeOpen"/> → (<c>ADone</c> 이 False 면) <see cref="HelpKind"/> 별 기본 동작.
-  ///   앱은 이 이벤트 하나로 어떤 종류든 가로챌 수 있다 — 로그를 남기거나, 주제 키를 자기 창으로
-  ///   돌리거나, 오프라인이면 로컬 사본으로 바꾸거나.</para>
-  ///   <para>주의: <c>hkInternal</c> 은 <b>자리만 둔 것</b>이다 — 기본 동작이 없다. 앱이 이벤트에서 창을 띄우고
-  ///   <c>ADone := True</c> 로 둔다. 공용 도움말 창은 다음 차례.</para>
-  ///   <para>캡션 기본값은 「도움말」. 비워 두면 <c>UIAName</c> 이 대상으로 떨어지므로 캡션을 둔다.</para>
+  ///   <para>Order of operation: <see cref="OnBeforeOpen"/> → (if <c>ADone</c> is False) the default action per
+  ///   <see cref="HelpKind"/>. The app can intercept any kind with this one event — to log it, to turn a topic key to
+  ///   its own window, or to switch to a local copy when offline.</para>
+  ///   <para>Warning: <c>hkInternal</c> only holds the place — it has no default action. The app shows a window
+  ///   in the event and sets <c>ADone := True</c>. A shared help window comes next.</para>
+  ///   <para>The default caption is '도움말'. If left empty, <c>UIAName</c> falls back to the target, so keep a
+  ///   caption.</para>
   /// </remarks>
   [ComponentPlatforms(pfidWindows)]
   THelpLabel = class(TLinkLabel)
@@ -621,35 +630,36 @@ type
 
     FOnBeforeOpen: THelpOpenEvent;
 
-    /// <summary>종류에 따른 대상 — 상대 파일 경로는 실행 파일 폴더 기준 절대 경로로.</summary>
+    /// <summary>Target by kind: a relative file path as an absolute path relative to the executable folder.</summary>
     function  ResolvedTarget: string;
   protected
     procedure Click; override;
-    /// <summary>생성자가 넣은 「도움말」 캡션이면 쓰지 않는다 — 화면 문구라 읽을 때 그 언어로 다시 채운다.</summary>
-    /// <returns>쓸 것이면 True.</returns>
+    /// <summary>Not written if it is the '도움말' caption the constructor put in — it is screen text, refilled in that language when read.</summary>
+    /// <returns>True if it is to be written.</returns>
     function  IsLabelCaptionStored: Boolean; override;
   public
     constructor Create(AOwner: TComponent); override;
   published
-    /// <summary><c>hkExternalBrowser</c> 에서 쓸 브라우저 실행 파일. 비면 기본 브라우저.</summary>
+    /// <summary>Browser executable to use with <c>hkExternalBrowser</c>. The default browser if empty.</summary>
     property Browser: string read FBrowser write FBrowser;
-    /// <summary><c>hkLocalFile</c>·<c>hkInternal</c> 의 파일. 상대 경로면 실행 파일 폴더 기준.</summary>
+    /// <summary>File for <c>hkLocalFile</c> and <c>hkInternal</c>. A relative path is relative to the executable folder.</summary>
     property FilePath: string read FFilePath write FFilePath;
-    /// <summary>여는 방식. 기본 <c>hkUrl</c>.</summary>
+    /// <summary>How to open. Default <c>hkUrl</c>.</summary>
     property HelpKind: THelpKind read FHelpKind write FHelpKind default hkUrl;
-    /// <summary><c>hkInternal</c> 의 주제 키 — 앱의 도움말 창이 해석한다.</summary>
+    /// <summary>Topic key for <c>hkInternal</c>: interpreted by the app's help window.</summary>
     property Topic: string read FTopic write FTopic;
-    /// <summary>열기 직전. <c>ADone := True</c> 면 컴포넌트는 손대지 않는다.</summary>
+    /// <summary>Just before opening. With <c>ADone := True</c> the component does not touch it.</summary>
     property OnBeforeOpen: THelpOpenEvent read FOnBeforeOpen write FOnBeforeOpen;
   end;
 
-/// <summary>링크 라벨이 열어도 되는 주소인가 — 위험한 것만 막는다.</summary>
-/// <param name="AUrl">열 주소.</param>
-/// <returns>열어도 되면 True.</returns>
+/// <summary>Is this an address a link label may open? Only dangerous ones are blocked.</summary>
+/// <param name="AUrl">Address to open.</param>
+/// <returns>True if it may be opened.</returns>
 /// <remarks>
-///   주의: 링크 라벨의 주소는 앱 밖(서버 응답 등)에서 올 수 있고 ShellExecute 는 무엇이든 실행한다. 그래서
-///   <c>file:</c>·UNC 경로·실행 파일·악용이 알려진 스킴(<c>javascript:</c>·<c>ms-msdt:</c>·<c>search-ms:</c> 등)은 열지 않는다.
-///   그 밖의 주소(http·https·mailto·앱 전용 스킴·실행 파일이 아닌 로컬 경로)는 지금처럼 연다.
+///   Warning: a link label's address may come from outside the app (server response etc.), and ShellExecute runs
+///   anything. So <c>file:</c>, UNC paths, executables and schemes known to be abused (<c>javascript:</c>,
+///   <c>ms-msdt:</c>, <c>search-ms:</c> etc.) are not opened.
+///   Other addresses (http, https, mailto, app-specific schemes, local paths that are not executables) open as usual.
 /// </remarks>
 function IsSafeLinkTarget(const AUrl: string): Boolean;
 

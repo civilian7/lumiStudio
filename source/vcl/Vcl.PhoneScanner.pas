@@ -20,6 +20,7 @@ uses
 {$ENDREGION}
 
 type
+  /// <summary>Takes a barcode scanned with a phone as if a barcode scanner had read it.</summary>
   TPhoneScanner = class(TCustomBarcodeScanner)
   private
     FLink: TPhoneLink;

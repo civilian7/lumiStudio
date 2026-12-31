@@ -15,11 +15,11 @@ type
     FImported: Boolean;
     FOptions: TTextEditorHighlightLineItemOptions;
     FPattern: string;
-    /// <summary>컴파일해 둔 <see cref="Pattern"/>. <see cref="FRegExReady"/> 가 참일 때만 쓴다.</summary>
+    /// <summary>The compiled <see cref="Pattern"/>. Used only when <see cref="FRegExReady"/> is true.</summary>
     /// <remarks>
-    ///   주의: <b>줄마다·그릴 때마다 정규식을 새로 만들면 안 된다.</b> 이 판정은 <b>보이는 줄 수 ×
-    ///    항목 수</b>만큼 <b>매 프레임</b> 돈다 — <c>TRegEx.Create</c> 를 그 자리에서 부르면
-    ///    스크롤이 눈에 띄게 뻑뻑해진다. 패턴이 바뀔 때만 다시 짓는다.
+    ///   Warning: do not create a regular expression per line or per paint. This test runs visible lines ×
+    ///    item count times every frame: calling <c>TRegEx.Create</c> there makes scrolling noticeably
+    ///    stiff. It is rebuilt only when the pattern changes.
     /// </remarks>
     FRegEx: TRegEx;
     FRegExReady: Boolean;
@@ -30,13 +30,13 @@ type
     constructor Create(ACollection: TCollection); override;
     procedure Assign(ASource: TPersistent); override;
     procedure SetOption(const AOption: TTextEditorHighlightLineItemOption; const AEnabled: Boolean);
-    /// <summary>이 줄이 <see cref="Pattern"/> 에 걸리는가.</summary>
-    /// <param name="AText">줄 하나의 글자.</param>
-    /// <returns>걸리면 True. 패턴이 비었거나 정규식이 잘못됐으면 False.</returns>
+    /// <summary>Whether this line matches <see cref="Pattern"/>.</summary>
+    /// <param name="AText">The text of one line.</param>
+    /// <returns>True if it matches. False if the pattern is empty or the regular expression is invalid.</returns>
     /// <remarks>
-    ///   주의: <b>잘못된 패턴은 예외를 밖으로 내지 않는다</b> — 이 판정은 <b>그리는 도중</b>에
-    ///   불린다. 거기서 예외가 나면 편집기가 그려지지 않고, 사용자는 「글이 사라졌다」로 본다.
-    ///   못 알아들은 패턴은 <b>아무 줄도 걸지 않는</b> 것으로 다룬다.
+    ///   Warning: an invalid pattern does not let an exception out: this test is called while
+    ///   drawing. An exception there would leave the editor undrawn, which the user sees as "the text
+    ///   disappeared". A pattern that cannot be understood is treated as matching no line.
     /// </remarks>
     function  Matches(const AText: string): Boolean;
     property Imported: Boolean read FImported write FImported;
@@ -44,12 +44,13 @@ type
     property Background: TColor read FBackground write FBackground default TColors.SysNone;
     property Foreground: TColor read FForeground write FForeground default TColors.SysNone;
     property Options: TTextEditorHighlightLineItemOptions read FOptions write FOptions default TTextEditorDefaultOptions.HighlightLine;
-    /// <summary>줄 전체에 견줄 <b>정규식</b>. 비면 아무 줄도 걸지 않는다.</summary>
-    /// <remarks>주의: <c>hlIgnoreCase</c> 를 켜면 대소문자를 가리지 않는다. 값을 바꾸면 컴파일해 둔
-    ///   것이 버려지고 다음 판정에서 다시 지어진다.</remarks>
+    /// <summary>Regular expression compared against the whole line. If empty, no line matches.</summary>
+    /// <remarks>Warning: turning on <c>hlIgnoreCase</c> ignores case. Changing the value discards the compiled one,
+    ///   and it is rebuilt at the next test.</remarks>
     property Pattern: string read FPattern write SetPattern;
   end;
 
+  /// <summary>Editor setting: the rules that color a whole line matching a pattern.</summary>
   TTextEditorHighlightLineItems = class(TOwnedCollection)
   protected
     function GetItem(const AIndex: Integer): TTextEditorHighlightLineItem;
@@ -60,6 +61,7 @@ type
     property Items[const AIndex: Integer]: TTextEditorHighlightLineItem read GetItem write SetItem;
   end;
 
+  /// <summary>Editor setting: coloring whole lines that match a pattern.</summary>
   TTextEditorHighlightLine = class(TPersistent)
   strict private
     FActive: Boolean;
@@ -75,13 +77,13 @@ type
     constructor Create(const AOwner: TPersistent);
     destructor Destroy; override;
     procedure Assign(ASource: TPersistent); override;
-    /// <summary>이 줄에 걸리는 <b>첫</b> 항목. 없으면 <c>nil</c>.</summary>
-    /// <param name="AText">줄 하나의 글자.</param>
+    /// <summary>The first item that matches this line. <c>nil</c> if none.</summary>
+    /// <param name="AText">The text of one line.</param>
     /// <remarks>
-    ///   주의: <b>첫 하나만 돌려준다</b> — 여러 항목이 같은 줄에 걸릴 수 있지만 색은 하나뿐이다.
-    ///   목록의 <b>차례</b>가 곧 우선순위다.
-    ///   주의: <see cref="Active"/> 가 꺼져 있거나 줄이 <see cref="MaxLineLength"/> 보다 길면
-    ///   견주지 않는다 — 긴 줄에 정규식을 매 프레임 돌리면 스크롤이 무거워진다.
+    ///   Warning: only the first one is returned: several items may match the same line, but there is only
+    ///   one color. The order of the list is the priority.
+    ///   Warning: if <see cref="Active"/> is off or the line is longer than <see cref="MaxLineLength"/>, it is not
+    ///   compared: running a regular expression on a long line every frame makes scrolling heavy.
     /// </remarks>
     function  Find(const AText: string): TTextEditorHighlightLineItem;
     property Item[const AIndex: Integer]: TTextEditorHighlightLineItem read GetItem;

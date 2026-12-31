@@ -1,13 +1,17 @@
 ﻿/// <summary>
-///   REST API 테스트 클라이언트(lumi-api)의 컬렉션 모델 — 폴더·요청 트리와 JSON 파일(<c>*.lumiapi</c>) 읽기/쓰기.
+///   Collection model of the REST API test client (lumi-api) — the folder and request tree and reading/writing
+///   JSON files (<c>*.lumiapi</c>).
 /// </summary>
 /// <remarks>
-///   <para>파일 형식은 <c>docs/design/api-client.md</c> §4. 최상위 <c>format</c> 은 <c>lumi-api/1</c>, 1 에 없던
-///   것(파일 본문, API 키, 검사 조건, 값 추출, 비밀 변수, 옵션)을 쓰면 <c>lumi-api/2</c> — 앞 판이 모르는 것을 버리고 다시
-///   저장하지 않게 그 파일을 거절하도록.</para>
-///   <para>비밀 값(<c>VisitSecrets</c>)은 <c>ToJson</c> 이 적지 않는다. 값은 <c>Net.ApiClient.Env</c> 가 비밀 파일에 둔다.</para>
-///   <para>주의: 저장은 키 순서를 고정하고 빈 값은 쓰지 않는다 — 저장할 때마다 순서가 바뀌면 git diff·리뷰가 안 된다.
-///   읽고 바로 쓰면 같은 바이트가 나와야 한다(시험이 확인).</para>
+///   <para>The file format is <c>docs/design/api-client.md</c> §4. The top-level <c>format</c> is
+///   <c>lumi-api/1</c>; if it uses what was not in 1 (file body, API key, assertions, value extraction, secret
+///   variables, options) it is <c>lumi-api/2</c> — so that an earlier version rejects the file rather than
+///   discarding what it does not know and saving again.</para>
+///   <para>Secret values (<c>VisitSecrets</c>) are not written by <c>ToJson</c>. <c>Net.ApiClient.Env</c> puts the
+///   values in the secret file.</para>
+///   <para>Warning: saving keeps a fixed key order and does not write empty values — if the order changes on every
+///   save, git diff and review do not work.
+///   Reading and immediately writing must give the same bytes (a test checks it).</para>
 /// </remarks>
 unit Net.ApiClient.Model;
 
@@ -19,77 +23,80 @@ uses
   System.Json;
 
 const
-  /// <summary>파일 형식 표지.</summary>
+  /// <summary>File format marker.</summary>
   API_FORMAT = 'lumi-api/1';
-  /// <summary>1 에 없던 것을 쓰는 파일의 표지.</summary>
+  /// <summary>Marker of a file that uses what was not in 1.</summary>
   API_FORMAT_2 = 'lumi-api/2';
-  /// <summary>컬렉션 파일 확장자.</summary>
+  /// <summary>Collection file extension.</summary>
   API_EXT = '.lumiapi';
 
 type
-  /// <summary>이름·값 한 쌍(쿼리·헤더·폼 필드·변수). <c>Enabled</c> 가 False 면 보내지 않는다.</summary>
+  /// <summary>One name/value pair (query, header, form field, variable). Not sent if <c>Enabled</c> is
+/// False.</summary>
   TApiKeyValue = record
     Name: string;
     Value: string;
     Enabled: Boolean;
-    /// <summary>변수의 비밀 값 — 공유 파일에 적지 않는다.</summary>
+    /// <summary>Secret value of a variable — not written in the shared file.</summary>
     Secret: Boolean;
-    /// <summary>multipart 의 파일 필드 — <c>Value</c> 가 경로다.</summary>
+    /// <summary>File field of multipart — <c>Value</c> is the path.</summary>
     IsFile: Boolean;
     class function Create(const AName, AValue: string; AEnabled: Boolean = True): TApiKeyValue; static;
   end;
 
   TApiKeyValues = TArray<TApiKeyValue>;
 
-  /// <summary>본문 종류.</summary>
+  /// <summary>Body kind.</summary>
   TApiBodyKind = (
-    /// <summary>본문 없음.</summary>
+    /// <summary>No body.</summary>
     abkNone,
-    /// <summary>JSON 텍스트 — <c>Content-Type: application/json</c>.</summary>
+    /// <summary>JSON text — <c>Content-Type: application/json</c>.</summary>
     abkJson,
-    /// <summary>폼 필드 — <c>application/x-www-form-urlencoded</c>.</summary>
+    /// <summary>Form fields — <c>application/x-www-form-urlencoded</c>.</summary>
     abkForm,
-    /// <summary>원문 — <c>ContentType</c> 을 그대로.</summary>
+    /// <summary>Raw text — <c>ContentType</c> as is.</summary>
     abkRaw,
-    /// <summary><c>multipart/form-data</c> — 글과 파일 필드.</summary>
+    /// <summary><c>multipart/form-data</c> — text and file fields.</summary>
     abkMultipart,
-    /// <summary>파일 하나를 그대로(<c>FileName</c>).</summary>
+    /// <summary>One file as is (<c>FileName</c>).</summary>
     abkBinary,
-    /// <summary>GraphQL — 쿼리는 <c>Text</c>, 변수(JSON)는 <c>Variables</c>. JSON 으로 묶어 보낸다.</summary>
+    /// <summary>GraphQL — the query is <c>Text</c>, the variables (JSON) are <c>Variables</c>. Sent wrapped as
+/// JSON.</summary>
     abkGraphQL
   );
 
-  /// <summary>요청 본문.</summary>
+  /// <summary>Request body.</summary>
   TApiBody = record
     Kind: TApiBodyKind;
     Text: string;
     Fields: TApiKeyValues;
     ContentType: string;
-    /// <summary><c>abkBinary</c> 의 파일. 상대 경로는 컬렉션 파일의 폴더부터.</summary>
+    /// <summary>File of <c>abkBinary</c>. A relative path is from the folder of the collection file.</summary>
     FileName: string;
-    /// <summary><c>abkGraphQL</c> 의 변수(JSON 객체).</summary>
+    /// <summary>Variables of <c>abkGraphQL</c> (a JSON object).</summary>
     Variables: string;
   end;
 
-  /// <summary>인증 종류.</summary>
+  /// <summary>Authentication kind.</summary>
   TApiAuthKind = (
-    /// <summary>위(폴더·컬렉션)의 것을 쓴다.</summary>
+    /// <summary>Uses that of the parent (folder, collection).</summary>
     aakInherit,
-    /// <summary>인증 없음 — 위의 것도 쓰지 않는다.</summary>
+    /// <summary>No authentication — the parent's is not used either.</summary>
     aakNone,
-    /// <summary><c>Authorization: Bearer 토큰</c>.</summary>
+    /// <summary><c>Authorization: Bearer token</c>.</summary>
     aakBearer,
     /// <summary><c>Authorization: Basic</c>.</summary>
     aakBasic,
-    /// <summary>OAuth2 password grant 로 토큰을 받아 Bearer 로 붙인다(만료 전 갱신).</summary>
+    /// <summary>Gets a token with the OAuth2 password grant and attaches it as Bearer (renewed before
+/// expiry).</summary>
     aakOAuth2Password,
     /// <summary>OAuth2 client_credentials grant.</summary>
     aakOAuth2Client,
-    /// <summary>API 키 — <c>KeyName</c> 헤더(또는 쿼리)에 <c>Token</c>.</summary>
+    /// <summary>API key — <c>Token</c> in the <c>KeyName</c> header (or query).</summary>
     aakApiKey
   );
 
-  /// <summary>인증 설정. 값에는 <c>{{변수}}</c> 를 쓸 수 있다.</summary>
+  /// <summary>Authentication settings. Values may use <c>{{variable}}</c>.</summary>
   TApiAuth = record
     Kind: TApiAuthKind;
     Token: string;
@@ -103,16 +110,16 @@ type
     KeyInQuery: Boolean;
   end;
 
-  /// <summary>검사할 것.</summary>
+  /// <summary>What to check.</summary>
   TApiCheckSubject = (acsStatus, acsTime, acsHeader, acsJson, acsBody);
-  /// <summary>검사하는 법.</summary>
+  /// <summary>How to check.</summary>
   TApiCheckTest = (actEqual, actNotEqual, actAtMost, actAtLeast, actContains, actMatches, actExists, actMissing);
 
-  /// <summary>응답 검사 한 줄.</summary>
+  /// <summary>One response assertion line.</summary>
   TApiCheck = record
     Enabled: Boolean;
     Subject: TApiCheckSubject;
-    /// <summary>JSON 경로나 헤더 이름.</summary>
+    /// <summary>JSON path or header name.</summary>
     Path: string;
     Test: TApiCheckTest;
     Value: string;
@@ -122,45 +129,49 @@ type
 
   TApiChecks = TArray<TApiCheck>;
 
-  /// <summary>값을 꺼낼 곳.</summary>
+  /// <summary>Where to take the value from.</summary>
   TApiCaptureSource = (acpJson, acpHeader, acpCookie, acpBody);
 
-  /// <summary>응답에서 꺼내 변수에 담는 한 줄. 뒤의 요청이 <c>{{Name}}</c> 으로 쓴다.</summary>
+  /// <summary>One line that takes from the response and stores into a variable. Later requests use it as
+/// <c>{{Name}}</c>.</summary>
   TApiCapture = record
     Enabled: Boolean;
     Name: string;
     Source: TApiCaptureSource;
-    /// <summary>JSON 경로, 헤더·쿠키 이름, 또는 정규식(첫 묶음, 없으면 전체).</summary>
+    /// <summary>JSON path, header or cookie name, or regular expression (the first group, or the whole if
+/// none).</summary>
     Path: string;
     Secret: Boolean;
   end;
 
   TApiCaptures = TArray<TApiCapture>;
 
-  /// <summary>프록시를 고르는 법.</summary>
+  /// <summary>How to choose the proxy.</summary>
   TApiProxyKind = (apkDefault, apkNone, apkCustom);
 
-  /// <summary>컬렉션의 보내기 옵션. 0·False 가 기본이라 <c>Default(TApiOptions)</c> 를 그대로 쓴다.</summary>
-  /// <remarks>인증서를 검증하지 않는 것은 여기 없다 — 남이 준 파일을 여는 것만으로 검증이 꺼지면 안 된다.</remarks>
+  /// <summary>Send options of a collection. 0 and False are the defaults, so <c>Default(TApiOptions)</c> is used as
+/// is.</summary>
+  /// <remarks>Not verifying certificates is not here — merely opening a file someone gave must not turn
+  /// verification off.</remarks>
   TApiOptions = record
-    /// <summary>0 이면 <c>API_TIMEOUT_SEC</c>.</summary>
+    /// <summary>If 0, <c>API_TIMEOUT_SEC</c>.</summary>
     TimeoutSec: Integer;
     NoRedirects: Boolean;
     NoCookies: Boolean;
     ProxyKind: TApiProxyKind;
-    /// <summary><c>[계정:암호@]호스트:포트</c>.</summary>
+    /// <summary><c>[user:password@]host:port</c>.</summary>
     Proxy: string;
-    /// <summary>더 믿을 인증 기관의 PEM 파일.</summary>
+    /// <summary>PEM file of additional certificate authorities to trust.</summary>
     AuthorityFile: string;
   end;
 
-  /// <summary>비밀 자리 하나. <c>AKey</c> 는 파일 안에서 그 자리를 가리킨다.</summary>
+  /// <summary>One secret slot. <c>AKey</c> identifies that slot within the file.</summary>
   TApiSecretVisitor = reference to procedure(const AKey: string; var AValue: string);
 
   TApiItem = class;
   TApiItems = TObjectList<TApiItem>;
 
-  /// <summary>컬렉션의 항목 — 폴더이거나 요청이다.</summary>
+  /// <summary>A collection item: either a folder or a request.</summary>
   TApiItem = class
   strict private
     FItems: TApiItems;
@@ -178,106 +189,109 @@ type
     Captures: TApiCaptures;
     constructor Create(AParent: TApiItem);
     destructor Destroy; override;
-    /// <summary>요청 하나를 덧붙인다(폴더에서만).</summary>
+    /// <summary>Appends one request (folders only).</summary>
     function AddRequest(const AName, AMethod, AUrl: string): TApiItem;
-    /// <summary>폴더 하나를 덧붙인다(폴더에서만).</summary>
+    /// <summary>Appends one folder (folders only).</summary>
     function AddFolder(const AName: string): TApiItem;
-    /// <summary>같은 내용의 새 항목(부모 없음). 기록·보내기 스냅샷에 쓴다.</summary>
+    /// <summary>A new item with the same content (no parent). Used for history and send snapshots.</summary>
     function Clone: TApiItem;
-    /// <summary>바로 뒤에 같은 항목을 하나 더 만든다(최상위 폴더에서는 nil).</summary>
+    /// <summary>Creates one more identical item right after this one (nil for the top-level folder).</summary>
     function Duplicate: TApiItem;
-    /// <summary>다른 폴더의 그 자리로. 제 안으로 옮기는 것이면 거짓이고 그대로다.</summary>
+    /// <summary>Moves to that position in another folder. Returns False and stays put if the move is into itself.</summary>
     function MoveTo(AFolder: TApiItem; AIndex: Integer): Boolean;
-    /// <summary>이 항목이거나 그 아래에 있는가.</summary>
+    /// <summary>Whether it is this item or lies below it.</summary>
     function Holds(AItem: TApiItem): Boolean;
-    /// <summary>폴더 이름부터 <c>/</c> 로 이은 이름.</summary>
+    /// <summary>The name joined with <c>/</c> starting from the folder name.</summary>
     function Path: string;
-    /// <summary>아래의 모든 요청(요청이면 저 하나), 깊이 우선.</summary>
+    /// <summary>All requests below (just itself for a request), depth first.</summary>
     function Requests: TArray<TApiItem>;
-    /// <summary>위로 거슬러 «위의 것을 쓴다»가 아닌 첫 인증. 없으면 <c>aakNone</c>.</summary>
+    /// <summary>The first authentication going upward that is not "use the parent's". <c>aakNone</c> if there is none.</summary>
     function EffectiveAuth(const ACollectionAuth: TApiAuth): TApiAuth;
-    /// <summary>폴더의 하위 항목. 요청이면 빈 목록.</summary>
+    /// <summary>Child items of a folder. An empty list for a request.</summary>
     property Items: TApiItems read FItems;
     property Parent: TApiItem read FParent;
   end;
 
-  /// <summary>컬렉션 — 파일 하나.</summary>
+  /// <summary>A collection: one file.</summary>
   TApiCollection = class
   strict private
     FRoot: TApiItem;
     function GetItems: TApiItems;
   public
     Name: string;
-    /// <summary>컬렉션 변수(환경보다 약하다 — 같은 이름이면 환경이 이긴다).</summary>
+    /// <summary>Collection variables (weaker than the environment: for the same name the environment wins).</summary>
     Variables: TApiKeyValues;
     Auth: TApiAuth;
     Options: TApiOptions;
     constructor Create;
     destructor Destroy; override;
-    /// <summary>JSON 텍스트에서 읽는다. 형식이 다르면 <c>EApiFormat</c>.</summary>
+    /// <summary>Reads from JSON text. Raises <c>EApiFormat</c> if the format differs.</summary>
     class function FromJson(const AJson: string): TApiCollection; static;
-    /// <summary>파일에서 읽는다(UTF-8).</summary>
+    /// <summary>Reads from a file (UTF-8).</summary>
     class function LoadFromFile(const AFileName: string): TApiCollection; static;
-    /// <summary>JSON 텍스트 — 키 순서 고정, 들여쓰기 2칸, 줄 끝 LF. 그대로 적힌 비밀 값은 빠진다.</summary>
+    /// <summary>JSON text: fixed key order, 2-space indentation, LF line endings. Literally written secret values are left out.</summary>
     function ToJson: string;
-    /// <summary>같은 내용의 새 컬렉션(비밀 값까지).</summary>
+    /// <summary>A new collection with the same content (including secret values).</summary>
     function Clone: TApiCollection;
-    /// <summary>비밀 자리를 모두 돈다: 비밀 변수, 인증의 비밀, 인증을 싣는 헤더, 프록시의 계정.</summary>
+    /// <summary>Visits every secret slot: secret variables, authentication secrets, headers that carry authentication,
+/// the proxy account.</summary>
     procedure VisitSecrets(const AVisit: TApiSecretVisitor);
     /// <summary>
-    ///   파일로 쓴다(UTF-8). 이미 있는 파일이면 그 파일의 BOM·줄 끝을 그대로 따르고, 새 파일은 BOM 없이 CRLF 로 쓴다.
+    ///   Writes to a file (UTF-8). An existing file keeps its BOM and line endings; a new file is written without BOM,
+    ///   with CRLF.
     /// </summary>
     /// <remarks>
-    ///   주의: 줄 끝을 바꿔 쓰면 내용이 같아도 모든 줄이 diff 에 나온다 — 스캐폴드가 찍은 파일(BOM·CRLF)을 처음 저장할 때
-    ///   그랬다.
+    ///   Warning: writing with different line endings makes every line show up in the diff even if the content is the
+    ///   same.
     /// </remarks>
     procedure SaveToFile(const AFileName: string);
-    /// <summary>모든 요청을 깊이 우선 순서로.</summary>
+    /// <summary>All requests in depth-first order.</summary>
     function AllRequests: TArray<TApiItem>;
-    /// <summary>최상위 폴더(이름 없음). 하위 항목이 곧 컬렉션의 항목이다.</summary>
+    /// <summary>The top-level folder (no name). Its children are the items of the collection.</summary>
     property Root: TApiItem read FRoot;
     property Items: TApiItems read GetItems;
   end;
 
-  /// <summary>컬렉션 파일 형식 오류.</summary>
+  /// <summary>Collection file format error.</summary>
   EApiFormat = class(Exception);
 
-/// <summary>lumi-api 파일이 쓰는 JSON 직렬화 설정(들여쓰기 2칸, LF).</summary>
+/// <summary>JSON serialization settings used by lumi-api files (2-space indentation, LF).</summary>
 function ApiJsonConfig: TJsonSerializationConfig;
 
-/// <summary>메서드 이름을 대문자로 다듬는다. 비면 <c>GET</c>.</summary>
+/// <summary>Normalizes a method name to upper case. <c>GET</c> if empty.</summary>
 function ApiNormalizeMethod(const AMethod: string): string;
 
 /// <summary>
-///   이름·값 목록을 편집용 텍스트로 — 한 줄에 하나, <c>이름 + 구분자 + 값</c>. 꺼 둔 것은 줄 앞에 <c>#</c>.
-///   헤더는 <c>': '</c>, 쿼리·폼은 <c>'='</c> 를 쓴다.
+///   Turns a name/value list into editable text: one per line, <c>name + separator + value</c>. Disabled ones have
+///   <c>#</c> at the start of the line. Headers use <c>': '</c>, query and form use <c>'='</c>.
 /// </summary>
 function ApiPairsToText(const APairs: TApiKeyValues; const ASeparator: string): string;
 
 /// <summary>
-///   <see cref="ApiPairsToText"/> 의 반대. 빈 줄은 건너뛰고, 구분자가 없으면 값이 빈 이름으로 본다.
-///   구분자 앞뒤 공백은 지운다(값 안의 공백은 그대로).
+///   The reverse of <see cref="ApiPairsToText"/>. Blank lines are skipped; a line without the separator is a name with
+///   an empty value. Spaces around the separator are removed (spaces inside the value stay).
 /// </summary>
 function ApiPairsFromText(const AText: string; const ASeparator: string): TApiKeyValues;
 
-/// <summary>값이 비밀을 직접 담았는가 — 비었거나 <c>{{변수}}</c>·<c>env:</c> 참조면 아니다.</summary>
+/// <summary>Whether the value holds a secret directly: not if it is empty or a <c>{{variable}}</c> or <c>env:</c>
+/// reference.</summary>
 function ApiIsLiteral(const AValue: string): Boolean;
 
-/// <summary>주소에서 <c>?</c> 뒤의 쿼리를 떼어 낸다. 떼어 낸 이름과 값은 인코딩을 푼 것이다.</summary>
+/// <summary>Splits off the query after <c>?</c> from an address. The split names and values are decoded.</summary>
 function ApiSplitUrl(const AUrl: string; out AQuery: TApiKeyValues): string;
 
-/// <summary>JSON 글을 들여쓴다. 빈칸만 바꾼다: 수의 자릿수, 키 순서, <c>{{변수}}</c> 는 적힌 그대로다. 짝이 맞지 않으면
-///   그대로 돌려준다.</summary>
+/// <summary>Indents JSON text. Only white space changes: number digits, key order and <c>{{variable}}</c> stay as
+///   written. Returns the text unchanged if brackets do not match.</summary>
 function ApiIndentJson(const AText: string): string;
 
-/// <summary>인증을 싣는 헤더인가(Authorization, Cookie, X-API-Key …).</summary>
+/// <summary>Whether it is a header that carries authentication (Authorization, Cookie, X-API-Key …).</summary>
 function ApiIsSecretHeader(const AName: string): Boolean;
 
-/// <summary>UTF-8 로 쓴다. 이미 있는 파일이면 그 BOM·줄 끝을 따르고, 새 파일은 BOM 없이 CRLF.</summary>
+/// <summary>Writes as UTF-8. An existing file keeps its BOM and line endings; a new file has no BOM and uses CRLF.</summary>
 procedure ApiWriteText(const AFileName, AText: string);
 
 const
-  /// <summary>시간 제한의 기본값(초).</summary>
+  /// <summary>Default time limit (seconds).</summary>
   API_TIMEOUT_SEC = 30;
   CHECK_SUBJECT_NAMES: array[TApiCheckSubject] of string = ('status', 'time', 'header', 'json', 'body');
   CHECK_TEST_NAMES: array[TApiCheckTest] of string = ('=', '!=', '<=', '>=', 'contains', 'matches', 'exists',

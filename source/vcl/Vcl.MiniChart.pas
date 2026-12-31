@@ -1,14 +1,14 @@
-﻿{ 대시보드 카드용 간이 차트 — 막대·선·영역·파이·도넛.
+﻿{ Simple chart for dashboard cards: bar, line, area, pie, doughnut.
 
-  Chart(범용 viz)와 SCStockChart(주식)가 이미 있지만 둘 다 무겁다. 카드 한 장에 들어가는
-  작은 차트는 축 장식이 거의 없고 데이터도 십수 개라, 그 규모에 맞는 가벼운 컨트롤이
-  따로 필요하다. 이 유닛이 그 자리를 채운다.
+  Chart (general viz) and SCStockChart (stocks) already exist but both are heavy. A small chart that fits in one card
+  has almost no axis decoration and only a dozen or so data points, so a light control of that scale is needed
+  separately. This unit fills that place.
 
-  주의: 단일 컨트롤 + Series 컬렉션 구조다. 계열마다 Kind 를 따로 가지므로 '막대 위에 선'
-  같은 혼합 차트가 컨트롤 하나로 된다.
+  Warning: the structure is a single control + a Series collection. Each series has its own Kind, so a mixed chart such
+  as "line over bars" is done with one control.
 
-  주의: 좌표는 끝까지 실수(Single)로 다룬다. 중간에 정수로 반올림하면 곡선이 계단처럼
-  꺾이고, 카드 크기(200px 안팎)에서는 그 오차가 그대로 눈에 보인다. }
+  Warning: coordinates are handled as reals (Single) to the end. Rounding to integers in the middle makes curves bend
+  like stairs, and at card size (around 200px) that error is visible. }
 unit Vcl.MiniChart;
 
 interface
@@ -23,39 +23,41 @@ uses
   Vcl.Controls,
   Vcl.Direct2D,
   Vcl.UIAProvider,
-  Vcl.Color;   { IAccessibleControl — 화면 리더·UI 자동화 }
+  Vcl.Color;   { IAccessibleControl: screen readers and UI automation }
 {$ENDREGION}
 
 type
-  /// <summary>계열의 표현 방식.</summary>
+  /// <summary>How a series is represented.</summary>
   TMiniSeriesKind = (
-    /// <summary>세로 막대. 여러 막대 계열은 나란히 묶이거나(기본) 쌓인다(Stacked).</summary>
+    /// <summary>Vertical bars. Several bar series are grouped side by side (default) or stacked (Stacked).</summary>
     mskBar,
-    /// <summary>꺾은선.</summary>
+    /// <summary>Line.</summary>
     mskLine,
-    /// <summary>선 + 아래 영역 채움. Stacked 면 영역끼리 쌓인다.</summary>
+    /// <summary>Line + filled area below. With Stacked, areas stack on each other.</summary>
     mskArea,
-    /// <summary>원형. 값 하나하나가 조각이 된다(범주 축을 쓰지 않는다).</summary>
+    /// <summary>Pie. Each value becomes a slice (the category axis is not used).</summary>
     mskPie,
-    /// <summary>가운데가 빈 원형.</summary>
+    /// <summary>Pie with an empty center.</summary>
     mskDonut
   );
 
-  /// <summary>범례 위치.</summary>
+  /// <summary>Legend position.</summary>
   TMiniLegend = (
     mclNone,
     mclTop,
     mclBottom
   );
 
-  /// <summary>선·영역의 데이터 지점을 가로로 어디에 찍을지.</summary>
+  /// <summary>Where horizontally to put data points of lines and areas.</summary>
   TMiniPointAlign = (
     /// <summary>
-    ///   범주 칸 <b>가운데</b>. 범주 라벨·막대와 같은 자리라 셋이 세로로 정렬된다(기본).
+    ///   <c>Middle</c> of the category slot. The same place as category labels and bars, so the three align vertically
+    ///   (default).
     /// </summary>
     mpaCenter,
     /// <summary>
-    ///   플롯 <b>좌우 끝</b>까지 펼친다. 범주 라벨이 없는 스파크라인처럼 폭을 꽉 채울 때.
+    ///   Spread to the <c>left and right ends</c> of the plot. For filling the width, as in a sparkline without category
+    ///   labels.
     /// </summary>
     mpaEdge
   );
@@ -63,12 +65,12 @@ type
   TMiniChart = class;
 
   /// <summary>
-  ///   차트의 데이터 계열 하나.
+  ///   One data series of the chart.
   /// </summary>
   /// <remarks>
-  ///   주의: 값은 <see cref="Values"/>(코드)와 <see cref="ValuesText"/>(디자이너) <b>두 경로</b>로
-  ///   넣을 수 있고 저장소는 하나다. 동적 배열은 <c>.dfm</c> 로 스트리밍되지 않기 때문에,
-  ///   디자이너에서 지정한 값이 저장되려면 문자열 프로퍼티가 있어야 한다.
+  ///   Warning: values can be put in through <c>two paths</c>, <see cref="Values"/> (code) and
+  ///   <see cref="ValuesText"/> (designer), with one storage. Dynamic arrays are not streamed to the form file, so a
+  ///   string property is needed to save values set in the designer.
   /// </remarks>
   TMiniSeries = class(TCollectionItem)
   private
@@ -99,15 +101,15 @@ type
 
     procedure Assign(ASource: TPersistent); override;
 
-    /// <summary>인덱스 위치의 값. 범위를 벗어나면 0.</summary>
-    /// <param name="AIndex">값 인덱스.</param>
-    /// <returns>값(없으면 0).</returns>
+    /// <summary>Value at an index. 0 if out of range.</summary>
+    /// <param name="AIndex">Value index.</param>
+    /// <returns>Value (0 if none).</returns>
     function ValueAt(AIndex: Integer): Double;
 
-    /// <summary>계열의 값들. 대입하면 차트가 다시 그려진다.</summary>
+    /// <summary>Values of the series. Assigning them redraws the chart.</summary>
     property Values: TArray<Double> read FValues write FValues;
-    /// <summary>값을 한 번에 지정한다(배열 리터럴을 그대로 넘길 수 있다).</summary>
-    /// <param name="AValues">넣을 값들. 빈 배열이면 계열이 비워진다.</param>
+    /// <summary>Sets the values at once (an array literal can be passed as is).</summary>
+    /// <param name="AValues">Values to put in. An empty array empties the series.</param>
     /// <example>
     ///   <code>
     ///   Chart.Series[0].SetValues([12, 30, 22, 41]);
@@ -115,32 +117,32 @@ type
     /// </example>
     procedure SetValues(const AValues: array of Double);
   published
-    /// <summary>범례·툴팁에 쓰는 계열 이름.</summary>
+    /// <summary>Series name used in the legend and tooltips.</summary>
     property Caption: string read FCaption write SetCaption;
     /// <summary>
-    ///   계열 색. <c>clNone</c>(기본)이면 내장 팔레트에서 계열 순서대로 고른다.
+    ///   Series color. With <c>clNone</c> (default), picked from the built-in palette in series order.
     /// </summary>
     property Color: TColor read FColor write SetColor default clNone;
-    /// <summary>영역 채움의 불투명도(0~1). 기본 0.30.</summary>
+    /// <summary>Opacity of the area fill (0~1). Default 0.30.</summary>
     property FillAlpha: Single read FFillAlpha write SetFillAlpha;
-    /// <summary>True(기본)면 영역을 위에서 아래로 옅어지는 그라디언트로 채운다.</summary>
+    /// <summary>If True (default), fills the area with a gradient fading from top to bottom.</summary>
     property GradientFill: Boolean read FGradientFill write SetGradientFill default True;
-    /// <summary>이 계열의 표현 방식.</summary>
+    /// <summary>How this series is represented.</summary>
     property Kind: TMiniSeriesKind read FKind write SetKind default mskBar;
-    /// <summary>선 두께(96DPI 기준 논리값). 기본 2.</summary>
+    /// <summary>Line width (logical value at 96DPI). Default 2.</summary>
     property LineWidth: Single read FLineWidth write SetLineWidth;
-    /// <summary>True 면 선/영역의 각 데이터 지점에 원형 표식을 그린다.</summary>
+    /// <summary>If True, draws a circular marker on each data point of the line or area.</summary>
     property ShowMarkers: Boolean read FShowMarkers write SetShowMarkers default False;
-    /// <summary>True 면 꺾은선을 곡선(Catmull-Rom)으로 부드럽게 잇는다.</summary>
+    /// <summary>If True, connects the line smoothly as a curve (Catmull-Rom).</summary>
     property Smooth: Boolean read FSmooth write SetSmooth default False;
     /// <summary>
-    ///   값을 쉼표로 구분한 문자열(예: <c>'12, 30, 22, 41'</c>).
-    ///   <see cref="Values"/> 와 같은 저장소를 쓰며, 디자이너·<c>.dfm</c> 경로다.
+    ///   The values as a comma-separated string (e.g. <c>'12, 30, 22, 41'</c>).
+    ///   Uses the same storage as <see cref="Values"/>; it is the designer and the form file path.
     /// </summary>
     property ValuesText: string read GetValuesText write SetValuesText;
   end;
 
-  /// <summary>차트의 계열 목록.</summary>
+  /// <summary>List of the chart's series.</summary>
   TMiniSeriesList = class(TControlOwnedCollection)
   private
     function  GetItem(AIndex: Integer): TMiniSeries;
@@ -150,79 +152,79 @@ type
   public
     constructor Create(AOwner: TPersistent);
 
-    /// <summary>계열을 하나 추가한다.</summary>
-    /// <returns>추가된 계열.</returns>
+    /// <summary>Adds one series.</summary>
+    /// <returns>The added series.</returns>
     function Add: TMiniSeries;
-    /// <summary>종류와 값을 한 번에 지정해 계열을 추가한다.</summary>
-    /// <param name="AKind">계열 종류.</param>
-    /// <param name="AValues">값들.</param>
-    /// <param name="ACaption">범례에 쓸 이름(생략 가능).</param>
-    /// <returns>추가된 계열.</returns>
+    /// <summary>Adds a series, specifying kind and values at once.</summary>
+    /// <param name="AKind">Series kind.</param>
+    /// <param name="AValues">Values.</param>
+    /// <param name="ACaption">Name for the legend (optional).</param>
+    /// <returns>The added series.</returns>
     function AddSeries(AKind: TMiniSeriesKind; const AValues: array of Double;
       const ACaption: string = ''): TMiniSeries;
 
-    /// <summary>인덱스로 계열에 접근합니다.</summary>
+    /// <summary>Accesses a series by index.</summary>
     property Items[AIndex: Integer]: TMiniSeries read GetItem write SetItem; default;
   end;
 
-  /// <summary>데이터 지점 위에 마우스가 올라가거나 클릭했을 때.</summary>
-  /// <param name="ASender">차트.</param>
-  /// <param name="ASeriesIndex">계열 인덱스. 가리키는 지점이 없으면 -1.</param>
-  /// <param name="APointIndex">계열 안에서의 값 인덱스. 없으면 -1.</param>
+  /// <summary>When the mouse is over or clicks a data point.</summary>
+  /// <param name="ASender">Chart.</param>
+  /// <param name="ASeriesIndex">Series index. -1 if no point is pointed at.</param>
+  /// <param name="APointIndex">Value index within the series. -1 if none.</param>
   TMiniChartPointEvent = procedure(ASender: TObject;
     ASeriesIndex, APointIndex: Integer) of object;
 
-  /// <summary>툴팁에 쓸 글자를 바꿔 넣을 때.</summary>
-  /// <param name="ASender">차트.</param>
-  /// <param name="ASeriesIndex">계열 인덱스.</param>
-  /// <param name="APointIndex">값 인덱스.</param>
-  /// <param name="AText">기본 문구가 들어 있다. 바꿔 쓰면 그대로 표시된다.</param>
+  /// <summary>When replacing the tooltip text.</summary>
+  /// <param name="ASender">Chart.</param>
+  /// <param name="ASeriesIndex">Series index.</param>
+  /// <param name="APointIndex">Value index.</param>
+  /// <param name="AText">Holds the default text. Overwrite it and it is shown as is.</param>
   TMiniChartHintEvent = procedure(ASender: TObject;
     ASeriesIndex, APointIndex: Integer; var AText: string) of object;
 
   /// <summary>
-  ///   한 번의 렌더에 필요한 배치 정보. Paint 와 히트 테스트가 <b>같은 값</b>을 쓰도록
-  ///   한 곳에서 계산한다.
+  ///   Layout information needed for one render. Computed in one place so that Paint and hit testing use <c>the same
+  ///   values</c>.
   /// </summary>
   /// <remarks>
-  ///   주의: 이 레코드가 없으면 히트 테스트가 Paint 안의 계산을 눈대중으로 베끼게 되고,
-  ///   한쪽만 고쳤을 때 커서 위치와 그림이 어긋난다.
+  ///   Warning: without this record, hit testing would copy Paint's calculations by eye, and when only one side is
+  ///   fixed the cursor position and the picture drift apart.
   /// </remarks>
   TMiniLayout = record
-    /// <summary>데이터가 그려지는 영역.</summary>
+    /// <summary>Area where the data is drawn.</summary>
     Plot: TRect;
-    /// <summary>범례 띠(없으면 빈 사각형).</summary>
+    /// <summary>Legend band (empty rectangle if none).</summary>
     Legend: TRect;
-    /// <summary>범주 라벨 띠(없으면 빈 사각형).</summary>
+    /// <summary>Category label band (empty rectangle if none).</summary>
     CatBand: TRect;
-    /// <summary>세로 축 최소·최대값.</summary>
+    /// <summary>Minimum and maximum of the vertical axis.</summary>
     MinV: Double;
     MaxV: Double;
-    /// <summary>범주(데이터 지점) 개수.</summary>
+    /// <summary>Number of categories (data points).</summary>
     Count: Integer;
-    /// <summary>원형 계열의 컬렉션 인덱스. 없으면 -1.</summary>
+    /// <summary>Collection index of the pie series. -1 if none.</summary>
     Circular: Integer;
-    /// <summary>원형 중심과 반지름.</summary>
+    /// <summary>Pie center and radius.</summary>
     CX: Single;
     CY: Single;
     Outer: Single;
     Inner: Single;
-    /// <summary>막대 계열의 컬렉션 인덱스 목록(그리는 순서).</summary>
+    /// <summary>List of collection indexes of the bar series (drawing order).</summary>
     BarSeries: TArray<Integer>;
-    /// <summary>막대 사각형 [막대계열 순번][범주].</summary>
+    /// <summary>Bar rectangles [bar series number][category].</summary>
     BarRects: TArray<TArray<TRectF>>;
-    /// <summary>그릴 것이 있는지.</summary>
+    /// <summary>Whether there is something to draw.</summary>
     HasData: Boolean;
   end;
 
   /// <summary>
-  ///   대시보드 카드에 얹는 간이 차트. 막대·선·영역·파이·도넛을 계열 단위로 섞을 수 있다.
+  ///   Simple chart for dashboard cards. Bars, lines, areas, pies and doughnuts can be mixed per series.
   /// </summary>
   /// <remarks>
-  ///   <para>축·격자는 최소한만 그린다 — 카드 안에서는 숫자 축보다 형태가 정보다.
-  ///   본격적인 축·주석·상호작용이 필요하면 Chart 를 쓴다.</para>
-  ///   <para>주의: 원형 계열(<c>mskPie</c>/<c>mskDonut</c>)은 <b>맨 앞의 하나만</b> 그린다.
-  ///   범주 축을 공유하지 않아 직교 계열과 섞을 수 없기 때문이다.</para>
+  ///   <para>Axes and grid are drawn minimally: inside a card the shape, not a numeric axis, is the information.
+  ///   If you need full axes, annotations and interaction, use Chart.</para>
+  ///   <para>Warning: of the pie series (<c>mskPie</c>/<c>mskDonut</c>), <c>only the first</c> is drawn, because it
+  ///   shares no category axis and cannot be mixed with Cartesian series.</para>
   ///   <code>
   ///   Chart.Categories.CommaText := 'Jan,Feb,Mar,Apr';
   ///   Chart.Series.AddSeries(mskBar,  [12, 30, 22, 41], '매출');
@@ -240,9 +242,9 @@ type
     FGroupSpacing: Integer;
     FHoverPoint: Integer;
     FHoverSeries: Integer;
-    FMarkedPoint: Integer;   // 가리키는 것이 없을 때 강조해 둘 지점(-1 = 없음)
-    { 지금 강조된 지점을 <b>키보드로</b> 골랐는가. 포커스를 잃을 때 지울지 여부를 이것으로 가른다 —
-      마우스로 가리킨 것까지 지우면 포커스가 옮겨갔다고 강조가 사라져 버린다. }
+    FMarkedPoint: Integer;   // Point to keep highlighted when nothing is pointed at (-1 = none)
+    { Whether the currently highlighted point was picked <c>with the keyboard</c>. This decides whether to clear it on
+      losing focus: clearing mouse-pointed ones too would make the highlight vanish when focus moves. }
     FKeyCursor: Boolean;
     FLegend: TMiniLegend;
     FMaxValue: Double;
@@ -273,35 +275,36 @@ type
     function  EffectiveColor(ASeries: TMiniSeries): TColor;
     function  MaxPointCount: Integer;
     /// <summary>
-    ///   범주 인덱스의 가로 좌표. <b>선·영역의 데이터 지점과 범주 라벨이 이 함수 하나를
-    ///   공유</b>하므로 둘은 언제나 같은 자리에 놓인다.
+    ///   Horizontal coordinate of a category index. <c>Data points of lines and areas and category labels share this
+    ///   one function</c>, so the two always sit at the same place.
     /// </summary>
-    /// <param name="AL">현재 배치.</param>
-    /// <param name="AIndex">범주 인덱스.</param>
-    /// <returns>가로 좌표(플롯 기준 절대값).</returns>
+    /// <param name="AL">Current layout.</param>
+    /// <param name="AIndex">Category index.</param>
+    /// <returns>Horizontal coordinate (absolute, on the plot).</returns>
     /// <remarks>
-    ///   주의: 분모가 <b>계열의 값 개수가 아니라 전체 범주 개수</b>다. 계열마다 개수가 다를 때
-    ///   짧은 계열이 혼자 폭 전체에 퍼져 라벨과 어긋나던 것을 막는다.
+    ///   Warning: the denominator is <c>the total number of categories, not the series' value count</c>. This keeps a
+    ///   shorter series from spreading alone over the full width and drifting from the labels.
     /// </remarks>
     function  PointX(const AL: TMiniLayout; AIndex: Integer): Single;
     /// <summary>
-    ///   지점 하나의 화면 좌표. 키보드로 커서를 옮겼을 때 툴팁을 그 지점에 띄우기 위한 것이다.
+    ///   Screen coordinates of one point. For showing the tooltip at the point when the cursor is moved by keyboard.
     /// </summary>
     /// <remarks>
-    ///   주의: 툴팁은 <c>FMouseX/FMouseY</c> 를 기준으로 뜬다 — 키보드로만 움직이면 그 값이
-    ///   마지막 마우스 자리(처음에는 0,0)에 멈춰 있어 툴팁이 엉뚱한 구석에 뜬다.
+    ///   Warning: the tooltip appears based on <c>FMouseX/FMouseY</c>: moving only by keyboard would leave that value
+    ///   at the last mouse position (0,0 at first) and the tooltip would appear in a random corner.
     /// </remarks>
     function  PointAnchor(const AL: TMiniLayout; ASeriesIndex, APointIndex: Integer): TPoint;
-    /// <summary>키보드 커서를 계열/지점 방향으로 옮긴다(마우스 호버와 <b>같은 상태</b>를 쓴다).</summary>
+    /// <summary>Moves the keyboard cursor in the series/point direction (uses <c>the same state</c> as mouse
+/// hover).</summary>
     procedure MoveCursor(ASeriesDelta, APointDelta: Integer);
     function  ScF(AValue: Single): Single;
     /// <summary>
-    ///   값 라벨이 차지할 세로 공간(글자 높이 + 막대와의 간격). 표시하지 않으면 0.
+    ///   Vertical space the value labels take (text height + gap from the bar). 0 if not shown.
     /// </summary>
-    /// <returns>플롯 위쪽에서 비워 둘 픽셀 수.</returns>
+    /// <returns>Number of pixels to leave empty above the plot.</returns>
     /// <remarks>
-    ///   주의: 자동 스케일이 위에 두는 여유(8%)는 작은 카드에서 7px 남짓이라 라벨 한 줄도
-    ///   못 담는다. 실제 글자 높이만큼 플롯을 내려 잡아야 잘리지 않는다.
+    ///   Warning: the headroom auto scaling leaves (8%) is about 7px in a small card, not enough for even one label
+    ///   line. The plot must be lowered by the actual text height or labels are cut off.
     /// </remarks>
     function  ValueBandHeight: Integer;
     procedure SetBarRadius(AValue: Integer);
@@ -323,14 +326,15 @@ type
     procedure SetSliceSpacing(AValue: Integer);
     procedure SetStacked(AValue: Boolean);
     procedure SetOnPointClick(AValue: TMiniChartPointEvent);
-    /// <summary><c>OnPointClick</c> 유무로 탭 스톱을 정한다(<see cref="SetOnPointClick"/> 주석 참조).</summary>
+    /// <summary>Decides the tab stop by whether there is an <c>OnPointClick</c> (see the comment of
+/// <see cref="SetOnPointClick"/>).</summary>
     procedure UpdateTabStop;
     procedure SetStartAngle(AValue: Integer);
     procedure SetValueFormat(const AValue: string);
 
     procedure CMMouseLeave(var AMessage: TMessage); message CM_MOUSELEAVE;
 
-    { --- 렌더 단계 --- }
+    { --- Render stages --- }
     procedure PaintCartesian(const AL: TMiniLayout);
     procedure PaintCircular(const AL: TMiniLayout);
     procedure PaintLegendBand(const AL: TMiniLayout);
@@ -340,23 +344,25 @@ type
   protected
     procedure MouseMove(AShift: TShiftState; AX, AY: Integer); override;
     procedure Click; override;
-    /// <summary>←→ 로 데이터 지점 사이, ↑↓ 로 계열 사이를 옮기고 Enter 로 <c>OnPointClick</c> 을 쏜다.</summary>
+    /// <summary>Left/Right move between data points, Up/Down between series, and Enter fires
+/// <c>OnPointClick</c>.</summary>
     /// <remarks>
-    ///   주의: <c>Click</c>(마우스와 <b>같은 경로</b>)을 그대로 부른다 — 발화 조건을 두 벌 적으면
-    ///   한쪽만 고치는 날이 온다.
+    ///   Warning: it calls <c>Click</c> (the <c>same path</c> as the mouse) as is: writing the firing condition twice
+    ///   invites the day only one side gets fixed.
     /// </remarks>
     procedure KeyDown(var AKey: Word; AShift: TShiftState); override;
-    /// <summary>화살표 키를 폼에 뺏기지 않고 직접 받는다(<c>DLGC_WANTALLKEYS</c> 는 Tab 까지 삼킨다).</summary>
+    /// <summary>Receives the arrow keys itself without losing them to the form (<c>DLGC_WANTALLKEYS</c> would swallow
+/// Tab too).</summary>
     function  WantKeyDlgCode: Word; override;
-    /// <summary>포커스를 잃으면 <b>키보드로 고른</b> 커서를 지운다.</summary>
+    /// <summary>On losing focus, clears the cursor <c>picked with the keyboard</c>.</summary>
     procedure DoExit; override;
-    /// <summary><c>.dfm</c> 로드가 끝난 뒤 탭 스톱을 한 번에 정한다.</summary>
+    /// <summary>Sets the tab stop once after the form file loading finishes.</summary>
     /// <remarks>
-    ///   주의: <b>세터에서 정하면 스트리밍 순서에 값이 좌우된다.</b> <c>TabStop</c> 은 조상
-    ///   (<c>TCustomControl</c>)에, <c>OnPointClick</c> 은 여기에 선언돼 있어 <c>.dfm</c> 에는
-    ///   대개 <c>TabStop</c> 이 <b>먼저</b> 쓰인다 — 뒤이어 도는 <c>SetOnPointClick</c> 이
-    ///   디자이너에서 지정한 값을 조용히 덮는다. 로드 중에는 계산을 미루고 여기서 한 번만
-    ///   하면 프로퍼티·이벤트가 어떤 순서로 들어오든 결과가 같다.
+    ///   Warning: <c>setting it in the setter would make the value depend on streaming order.</c> <c>TabStop</c> is
+    ///   declared on the ancestor (<c>TCustomControl</c>) and <c>OnPointClick</c> here, so the form file usually
+    ///   writes <c>TabStop</c> <c>first</c>: the following <c>SetOnPointClick</c> would silently overwrite the value
+    ///   set in the designer. Deferring the computation during loading and doing it once here gives the same result
+    ///   whatever order properties and events arrive in.
     /// </remarks>
     procedure Loaded; override;
     function  UsesStyleFont: Boolean; override;
@@ -365,8 +371,8 @@ type
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
-    { IAccessibleControl — 값은 그림으로만 있어서는 자동화·화면 리더가 읽을 수 없다.
-      계열×값을 읽기 전용 데이터 항목으로 내보내 숫자를 그대로 읽게 한다. }
+    { IAccessibleControl: values that exist only as pictures cannot be read by automation or screen readers.
+      Series×values are exported as read-only data items so the numbers can be read directly. }
     function  UIARole: TUIARole;
     function  UIAName: string;
     function  UIAValue: string;
@@ -390,96 +396,99 @@ type
     procedure UIAExpandSelf(const AExpand: Boolean);
     function  UIACanSelectMultiple: Boolean;
 
-    /// <summary>계열을 모두 지우고 다시 그린다.</summary>
+    /// <summary>Removes all series and redraws.</summary>
     procedure Clear;
 
     /// <summary>
-    ///   현재 설정으로 배치를 계산한다. Paint 와 히트 테스트가 공유한다.
+    ///   Computes the layout with the current settings. Shared by Paint and hit testing.
     /// </summary>
-    /// <returns>배치 정보. 그릴 것이 없으면 <c>HasData = False</c>.</returns>
+    /// <returns>Layout information. <c>HasData = False</c> if there is nothing to draw.</returns>
     function BuildLayout: TMiniLayout;
 
     /// <summary>
-    ///   좌표 위에 있는 데이터 지점을 찾는다.
+    ///   Finds the data point at a coordinate.
     /// </summary>
-    /// <param name="AX">클라이언트 X.</param>
-    /// <param name="AY">클라이언트 Y.</param>
-    /// <param name="ASeriesIndex">찾은 계열 인덱스(없으면 -1).</param>
-    /// <param name="APointIndex">찾은 값 인덱스(없으면 -1).</param>
-    /// <returns>찾았으면 True.</returns>
+    /// <param name="AX">Client X.</param>
+    /// <param name="AY">Client Y.</param>
+    /// <param name="ASeriesIndex">Series index found (-1 if none).</param>
+    /// <param name="APointIndex">Value index found (-1 if none).</param>
+    /// <returns>True if found.</returns>
     /// <remarks>
-    ///   막대는 사각형 안에 들어왔는지로, 선·영역은 <b>범주 슬롯</b>으로 판정하고
-    ///   그 안에서 커서에 가장 가까운 계열을 고른다. 원형은 반지름과 각도로 판정한다.
+    ///   Bars are judged by whether the point is inside the rectangle; lines and areas by the <c>category slot</c>,
+    ///   picking the series closest to the cursor within it. Pies are judged by radius and angle.
     /// </remarks>
     function PointAt(AX, AY: Integer; out ASeriesIndex, APointIndex: Integer): Boolean;
 
-    /// <summary>마우스가 올라가 있는 계열 인덱스(없으면 -1).</summary>
+    /// <summary>Index of the series under the mouse (-1 if none).</summary>
     property HoverSeries: Integer read FHoverSeries;
-    /// <summary>마우스가 올라가 있는 값 인덱스(없으면 -1).</summary>
+    /// <summary>Index of the value under the mouse (-1 if none).</summary>
     property HoverPoint: Integer read FHoverPoint;
-    /// <summary>강조해 둘 지점(첫 계열의 인덱스). -1 이면 없다.</summary>
-    /// <remarks>마우스가 가리키는 지점이 있으면 그쪽이 먼저다. 「지금 보고 있는 항목」을 차트에 표시하는 데 쓴다 — 가리킨 지점과 같은 모양으로 그린다.</remarks>
+    /// <summary>Point to keep highlighted (index in the first series). -1 means none.</summary>
+    /// <remarks>A point the mouse points at takes precedence. Used to mark "the item being viewed now" on the chart:
+    /// drawn the same way as a pointed point.</remarks>
     property MarkedPoint: Integer read FMarkedPoint write SetMarkedPoint;
   published
-    /// <summary>막대 모서리 반경(96DPI 논리값). 기본 3.</summary>
+    /// <summary>Bar corner radius (logical value at 96DPI). Default 3.</summary>
     property BarRadius: Integer read FBarRadius write SetBarRadius default 3;
-    /// <summary>한 범주 안에서 막대 사이 간격(96DPI 논리값). 기본 2.</summary>
+    /// <summary>Gap between bars within one category (logical value at 96DPI). Default 2.</summary>
     property BarSpacing: Integer read FBarSpacing write SetBarSpacing default 2;
-    /// <summary>범주 축 라벨. 값 개수보다 적으면 없는 자리는 비워 둔다.</summary>
+    /// <summary>Category axis labels. If fewer than the values, the missing places are left empty.</summary>
     property Categories: TStrings read FCategories write SetCategories;
-    /// <summary>도넛 가운데에 크게 표시할 글자(예: <c>'73%'</c>). 비우면 표시하지 않는다.</summary>
+    /// <summary>Text shown large in the doughnut center (e.g. <c>'73%'</c>). Empty means not shown.</summary>
     property CenterText: string read FCenterText write SetCenterText;
-    /// <summary>도넛 가운데 글자 아래의 작은 설명.</summary>
+    /// <summary>Small description below the doughnut center text.</summary>
     property CenterSubText: string read FCenterSubText write SetCenterSubText;
-    /// <summary>범주와 범주 사이 간격(96DPI 논리값). 기본 8.</summary>
+    /// <summary>Gap between categories (logical value at 96DPI). Default 8.</summary>
     property GroupSpacing: Integer read FGroupSpacing write SetGroupSpacing default 8;
-    /// <summary>범례 위치. 기본 표시 안 함.</summary>
+    /// <summary>Legend position. Not shown by default.</summary>
     property Legend: TMiniLegend read FLegend write SetLegend default mclNone;
-    /// <summary>세로 축 최대값. <c>MinValue</c> 와 같으면(기본 0) 데이터에서 자동 산정한다.</summary>
+    /// <summary>Maximum of the vertical axis. If equal to <c>MinValue</c> (default 0), computed automatically from the
+/// data.</summary>
     property MaxValue: Double read FMaxValue write SetMaxValue;
-    /// <summary>세로 축 최소값. <c>MaxValue</c> 와 같으면(기본 0) 데이터에서 자동 산정한다.</summary>
+    /// <summary>Minimum of the vertical axis. If equal to <c>MaxValue</c> (default 0), computed automatically from the
+/// data.</summary>
     property MinValue: Double read FMinValue write SetMinValue;
     /// <summary>
-    ///   선·영역의 데이터 지점을 가로로 어디에 찍을지. 기본은 범주 칸 가운데다.
+    ///   Where horizontally to put data points of lines and areas. The default is the middle of the category slot.
     /// </summary>
     /// <remarks>
-    ///   주의: 기본값 <c>mpaCenter</c> 에서 지점·표식·범주 라벨·막대가 모두 같은 세로선 위에 놓인다.
-    ///   <c>mpaEdge</c> 는 범주 라벨도 막대도 없는 스파크라인 전용이다 — 막대와 섞으면
-    ///   막대는 칸 기준, 선은 끝 기준이 되어 어긋난다.
+    ///   Warning: with the default <c>mpaCenter</c>, points, markers, category labels and bars all sit on the same
+    ///   vertical line. <c>mpaEdge</c> is only for sparklines without category labels or bars: mixed with bars, bars
+    ///   are slot-based and lines edge-based and they drift apart.
     /// </remarks>
     property PointAlign: TMiniPointAlign read FPointAlign write SetPointAlign default mpaCenter;
-    /// <summary>도넛 고리 두께(96DPI 논리값). 기본 14.</summary>
+    /// <summary>Doughnut ring thickness (logical value at 96DPI). Default 14.</summary>
     property RingWidth: Integer read FRingWidth write SetRingWidth default 14;
-    /// <summary>데이터 계열 목록.</summary>
+    /// <summary>List of data series.</summary>
     property Series: TMiniSeriesList read FSeries write SetSeries stored IsSeriesStored;
-    /// <summary>True(기본)면 가로축에 범주 라벨을 그린다.</summary>
+    /// <summary>If True (default), draws category labels on the horizontal axis.</summary>
     property ShowCategories: Boolean read FShowCategories write SetShowCategories default True;
-    /// <summary>True(기본)면 가로 격자선을 그린다.</summary>
+    /// <summary>If True (default), draws horizontal grid lines.</summary>
     property ShowGrid: Boolean read FShowGrid write SetShowGrid default True;
-    /// <summary>True(기본)면 가리킨 지점의 값을 툴팁으로 띄운다.</summary>
+    /// <summary>If True (default), shows the value of the pointed point in a tooltip.</summary>
     property ShowTooltip: Boolean read FShowTooltip write SetShowTooltip default True;
-    /// <summary>True 면 각 데이터 지점 위에 값을 적는다.</summary>
+    /// <summary>If True, writes the value above each data point.</summary>
     property ShowValues: Boolean read FShowValues write SetShowValues default False;
-    /// <summary>원형 조각 사이의 틈(96DPI 논리값). 기본 2.</summary>
+    /// <summary>Gap between pie slices (logical value at 96DPI). Default 2.</summary>
     property SliceSpacing: Integer read FSliceSpacing write SetSliceSpacing default 2;
     /// <summary>
-    ///   True 면 막대·영역 계열을 나란히 놓지 않고 쌓는다.
+    ///   If True, bar and area series are stacked instead of placed side by side.
     /// </summary>
     property Stacked: Boolean read FStacked write SetStacked default False;
-    /// <summary>원형의 시작 각도(도). 12시 방향이 -90. 기본 -90.</summary>
+    /// <summary>Start angle of the pie (degrees). 12 o'clock is -90. Default -90.</summary>
     property StartAngle: Integer read FStartAngle write SetStartAngle default -90;
-    /// <summary>값 라벨·툴팁의 서식(<c>Format</c> 문자열). 기본 <c>'%.0f'</c>.</summary>
+    /// <summary>Format of value labels and tooltips (<c>Format</c> string). Default <c>'%.0f'</c>.</summary>
     property ValueFormat: string read FValueFormat write SetValueFormat stored IsValueFormatStored;
 
-    /// <summary>툴팁 문구를 바꿔 넣을 기회를 준다.</summary>
+    /// <summary>Gives a chance to replace the tooltip text.</summary>
     property OnHintText: TMiniChartHintEvent read FOnHintText write FOnHintText;
-    /// <summary>데이터 지점을 클릭했을 때 발생한다.</summary>
+    /// <summary>Fires when a data point is clicked.</summary>
     /// <remarks>
-    ///   주의: 이 이벤트를 걸어야 <b>탭 스톱</b>이 된다. 걸지 않으면 키보드로 할 수 있는 일이
-    ///   없으므로, Tab 이 한 번 서 봐야 방해일 뿐이다.
+    ///   Warning: it must be assigned for the control to be a <c>tab stop</c>. Unassigned, there is nothing the
+    ///   keyboard can do, so Tab stopping there would only be in the way.
     /// </remarks>
     property OnPointClick: TMiniChartPointEvent read FOnPointClick write SetOnPointClick;
-    /// <summary>가리키는 지점이 바뀔 때마다 발생한다(벗어나면 -1, -1).</summary>
+    /// <summary>Fires every time the pointed point changes (-1, -1 when leaving).</summary>
     property OnPointHover: TMiniChartPointEvent read FOnPointHover write FOnPointHover;
 
     property Align;
@@ -498,14 +507,14 @@ type
   end;
 
 /// <summary>
-///   내장 계열 팔레트에서 순환 인덱스의 색을 얻는다.
+///   Gets the color at a cyclic index from the built-in series palette.
 /// </summary>
-/// <param name="AIndex">계열 인덱스(음수도 허용, 길이로 순환한다).</param>
-/// <returns>계열 색.</returns>
+/// <param name="AIndex">Series index (negative allowed, cycles by length).</param>
+/// <returns>Series color.</returns>
 /// <remarks>
-///   Chart 의 <c>COLORWAY</c> 와 같은 값이다 — 한 앱에서 두 차트를 섞어 써도
-///   계열 색이 어긋나지 않게 하려는 것이다. 테마 토큰이 아닌 이유는 계열 색이
-///   테마가 아니라 데이터 표현의 일부이기 때문이다(Vcl.Themes 의 chart.* 주석 참조).
+///   The same values as Chart's <c>COLORWAY</c>, so that series colors do not differ when both charts are mixed in one
+///   app. They are not theme tokens because series colors are part of the data representation, not of the theme (see
+///   the chart.* comment in Vcl.Themes).
 /// </remarks>
 function MiniChartColor(AIndex: Integer): TColor;
 

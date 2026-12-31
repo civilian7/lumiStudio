@@ -1,7 +1,7 @@
 ﻿/// <summary>
-///   Excel Smart Import — 검토된 Plan 을 실제 DB 에 적용.
-///   CREATE TABLE + INSERT (Data.Excel.Xlsx.Api 로 데이터 읽기) + FK 제약 추가.
-///   진행률 콜백, 트랜잭션, 오류 시 부분 롤백 지원.
+///   Excel Smart Import — applies the reviewed Plan to the actual DB.
+///   CREATE TABLE + INSERT (data read with Data.Excel.Xlsx.Api) + adds FK constraints.
+///   Supports a progress callback, transactions and partial rollback on error.
 /// </summary>
 unit Data.Excel.ImportRunner;
 
@@ -20,7 +20,7 @@ uses
 type
   TExcelImportProgress = reference to procedure(const APhase: string; ATableIdx, ATableTotal, ARowIdx, ARowTotal: Integer);
 
-  /// <summary>가져오기 결과를 담는다. 실패 사유는 Error 에 든다.</summary>
+  /// <summary>Holds the import result. The failure reason is in Error.</summary>
   TExcelImportResult = record
     Success: Boolean;
     Error: string;
@@ -28,7 +28,7 @@ type
     RowsInserted: Int64;
   end;
 
-  /// <summary>검토된 가져오기 계획을 DB 에 적용한다(테이블 생성·행 삽입·FK 추가).</summary>
+  /// <summary>Applies the reviewed import plan to the DB (creates tables, inserts rows, adds FKs).</summary>
   TExcelImportRunner = class
   private
     class function  BuildCreateTableSQL(const ATable: TInferredTable; ADialect: ISQLDialect): string; static;
@@ -39,12 +39,14 @@ type
     class function  OracleNumbers(const ADialect: ISQLDialect): Boolean; static;
     class function  ReadCellAsString(ASheet: HXlsxSheet; ARow, ACol: Integer): string; static;
   public
-    /// <summary>셀의 글을 그 타입의 열에 넣을 SQL 리터럴로. 빈 글은 NULL 이다.</summary>
-    /// <param name="ADbType">INTEGER, REAL, BOOLEAN, DATE, TEXT. 날짜는 yyyy-mm-dd 나 yyyy-mm-dd hh:nn:ss 꼴.</param>
-    /// <param name="AMaxLen">TEXT 열의 글자 수, 0 이면 제한 없음.</param>
-    /// <exception cref="EConvertError">숫자 열에 숫자 꼴이 아닌 글.</exception>
+    /// <summary>Turns cell text into the SQL literal to put into a column of that type. Empty text is NULL.</summary>
+    /// <param name="ADbType">INTEGER, REAL, BOOLEAN, DATE, TEXT. A date is in the form yyyy-mm-dd or
+    /// yyyy-mm-dd hh:nn:ss.</param>
+    /// <param name="AMaxLen">Number of characters of a TEXT column; 0 means no limit.</param>
+    /// <exception cref="EConvertError">Text that is not in numeric form for a numeric column.</exception>
     class function SqlLiteral(const AValue, ADbType: string; AMaxLen: Integer; const ADialect: ISQLDialect): string; static;
-    /// <summary>계획의 테이블을 한 트랜잭션에서 만들고 행을 채운 뒤 FK 를 붙인다. 실패하면 롤백하고 Error 를 채운다.</summary>
+    /// <summary>Creates the tables of the plan in one transaction, fills the rows and then adds the FKs. On failure
+/// it rolls back and fills Error.</summary>
     class function Run(AProvider: IDatabaseProvider; const APlan: TImportPlan; const AOnProgress: TExcelImportProgress = nil): TExcelImportResult; static;
   end;
 

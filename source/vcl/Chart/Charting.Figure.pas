@@ -1,5 +1,5 @@
-﻿/// <summary>figure 모델 — 차트 1장의 선언적 명세 {data: traces, layout}.
-/// 렌더링·직렬화·테스트가 전부 이 모델에서 파생된다 (단일 진실).</summary>
+﻿/// <summary>figure model: the declarative specification of one chart {data: traces, layout}.
+/// Rendering, serialization and tests are all derived from this model (single source of truth).</summary>
 unit Charting.Figure;
 
 interface
@@ -19,14 +19,14 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>격자/선 스타일 — 실선/파선/점선.</summary>
+  /// <summary>Grid/line style: solid, dashed, dotted.</summary>
   TChartGridStyle = (
     gsSolid,
     gsDash,
     gsDot
   );
 
-  /// <summary>축 위치 — 하단/상단(수평) · 좌측/우측(수직).</summary>
+  /// <summary>Axis position: bottom/top (horizontal), left/right (vertical).</summary>
   TChartAxisPosition = (
     cpapBottom,
     cpapTop,
@@ -34,14 +34,15 @@ type
     cpapRight
   );
 
-  /// <summary>기준선(markLine) 방향 — 수평(y=값)/수직(x=값)/선분(두 좌표).</summary>
+  /// <summary>Direction of a reference line (markLine): horizontal (y=value)/vertical (x=value)/segment (two
+/// coordinates).</summary>
   TChartMarkLineDir = (
     cpmlHorizontal,
     cpmlVertical,
     cpmlSegment
   );
 
-  /// <summary>markLine 라벨 위치 — ECharts label.position. start/middle/end + inside 변형.</summary>
+  /// <summary>markLine label position: ECharts label.position. start/middle/end + inside variants.</summary>
   TChartMarkLabelPos = (
     mlpEnd,
     mlpStart,
@@ -57,78 +58,81 @@ type
     mlpInsideEndBottom
   );
 
-  /// <summary>기준선(markLine) 1개 — plot 을 가로지르는 참조선 + 라벨(끝에 화살표).
-  /// ECharts series.markLine 에 대응(average/max/min/yAxis/xAxis).</summary>
+  /// <summary>One reference line (markLine): a reference line across the plot + label (arrow at the end).
+  /// Corresponds to ECharts series.markLine (average/max/min/yAxis/xAxis).</summary>
   TChartMarkLine = record
     Dir: TChartMarkLineDir;
     Value: Double;
-    X1: Double;   // 선분(cpmlSegment) 도메인 좌표
+    X1: Double;   // domain coordinates of a segment (cpmlSegment)
     Y1: Double;
     X2: Double;
     Y2: Double;
     Text: string;
     Color: TChartColor;
     LabelPos: TChartMarkLabelPos;
-    Width: Single;          // 선 굵기(기본 1)
-    Dash: TChartLineDash;   // 선 모양(기본 파선)
-    HasArrow: Boolean;      // 끝 화살표(기본 True)
+    Width: Single;          // line width (default 1)
+    Dash: TChartLineDash;   // line style (default dashed)
+    HasArrow: Boolean;      // end arrow (default True)
   end;
 
-  /// <summary>표시점(markPoint) 1개 — 데이터 좌표에 핀(물방울) 모양 마커 + 값 라벨.
-  /// ECharts series.markPoint(symbol:'pin')에 대응(max/min/명시 좌표).</summary>
+  /// <summary>One mark point (markPoint): a pin (teardrop) shaped marker + value label at data coordinates.
+  /// Corresponds to ECharts series.markPoint(symbol:'pin') (max/min/explicit coordinates).</summary>
   TChartMarkPoint = record
-    X: Double;        // 도메인 X(범주 축이면 인덱스)
-    Y: Double;        // 도메인 Y
-    Text: string;     // 핀 안에 표시할 라벨(보통 값)
-    Color: TChartColor;  // 핀 채움 색
+    X: Double;        // domain X (the index for a category axis)
+    Y: Double;        // domain Y
+    Text: string;     // label to show inside the pin (usually the value)
+    Color: TChartColor;  // pin fill color
   end;
 
-  /// <summary>표시영역(markArea) 1개 — [XMin, XMax] 도메인 구간을 세로로 음영 처리 + 상단 라벨.
-  /// ECharts series.markArea 에 대응(xAxis 구간 강조).</summary>
+  /// <summary>One mark area (markArea): shades the domain interval [XMin, XMax] vertically + a label at the top.
+  /// Corresponds to ECharts series.markArea (xAxis interval highlight).</summary>
   TChartMarkArea = record
-    XMin: Double;     // 도메인 X 시작
-    XMax: Double;     // 도메인 X 끝
-    Text: string;     // 상단 중앙 라벨
-    Color: TChartColor;  // 음영 색(반투명 권장)
+    XMin: Double;     // domain X start
+    XMax: Double;     // domain X end
+    Text: string;     // top center label
+    Color: TChartColor;  // shading color (semi-transparent recommended)
   end;
 
-  /// <summary>visualMap piecewise 범례 항목 1개 — 색 견본 + 라벨(예: '200 - 300').</summary>
+  /// <summary>One visualMap piecewise legend item: color swatch + label (e.g. '200 - 300').</summary>
   TChartVisualMapPiece = record
     Color: TChartColor;
     Text: string;
   end;
 
-  /// <summary>graphic 요소 — 임의 위치의 텍스트 블록/리본(ECharts graphic text). X01/Y01=정규화 앵커.</summary>
+  /// <summary>graphic element: a text block or ribbon at an arbitrary position (ECharts graphic text). X01/Y01 =
+/// normalized anchor.</summary>
   TChartGraphic = record
     Text: string;
     X01: Double;
     Y01: Double;
-    HAlign: TChartTextAlign;   // 앵커 대비 텍스트 정렬
-    RotationDeg: Double;    // 회전(도)
+    HAlign: TChartTextAlign;   // text alignment relative to the anchor
+    RotationDeg: Double;    // rotation (degrees)
     Color: TChartColor;
     BgColor: TChartColor;
     BorderColor: TChartColor;
     HasBg: Boolean;
-    Opacity: Double;        // 0..1 전체 불투명도(ECharts style.opacity). 색 알파에 곱해진다.
+    Opacity: Double;        // overall opacity 0..1 (ECharts style.opacity). Multiplied into the color alpha.
     FontSize: Single;
     FontBold: Boolean;
   end;
 
-  /// <summary>축 라벨/값 포맷 콜백. 렌더가 각 틱마다 호출해 표시 문자열을 얻는다.
-  /// Chart 는 인터페이스만 정의하고(JS 등 특정 엔진 비의존), 소비자(예: LumiChart 의
-  /// QuickJS 브리지)가 구현·주입한다. config 안의 JS 포매터 함수를 렌더 시 콜백하는 용도.</summary>
+  /// <summary>Axis label/value format callback. The renderer calls it for each tick to get the display string.
+  /// Chart only defines the interface (independent of any particular engine such as JS), and the consumer (e.g.
+  /// LumiChart's QuickJS bridge) implements and injects it. Used to call back JS formatter functions in the config at
+  /// render time.</summary>
   IChartValueFormatter = interface
     ['{C7A3E2F1-4B8D-4E6A-9C1F-2D3E4F5A6B7C}']
-    /// <summary>틱의 숫자 값을 표시 문자열로 변환한다.</summary>
-    /// <param name="AValue">틱의 숫자 값.</param>
-    /// <param name="AIndex">주 틱 인덱스(0-based).</param>
-    /// <param name="ADefault">엔진이 산출한 기본 라벨 텍스트 — 포맷 실패 시 폴백에 쓴다.</param>
-    /// <returns>표시할 라벨 문자열.</returns>
+    /// <summary>Converts the numeric value of a tick into a display string.</summary>
+    /// <param name="AValue">Numeric value of the tick.</param>
+    /// <param name="AIndex">Major tick index (0-based).</param>
+    /// <param name="ADefault">Default label text computed by the engine: used as the fallback if formatting
+    /// fails.</param>
+    /// <returns>Label string to show.</returns>
     function FormatValue(AValue: Double; AIndex: Integer; const ADefault: string): string;
   end;
 
-  /// <summary>축 명세 — 범위(AutoRange) + TeeChart 풍 축 스타일(선·틱·격자·라벨·제목).
-  /// AutoRange=True 면 렌더 시 데이터로부터 range 를 계산해 되써넣는다.</summary>
+  /// <summary>Axis specification: range (AutoRange) + TeeChart-style axis style (line, ticks, grid, labels, title).
+  /// If AutoRange=True, the range is computed from the data at render time and written back.</summary>
   TChartAxisSpec = class
   private
     FAutoRange: Boolean;
@@ -140,12 +144,12 @@ type
     FRangeMax: Double;
     FRangeMin: Double;
 
-    // 축선(pen)
+    // axis line (pen)
     FLineColor: TChartColor;
     FLineWidth: Single;
     FShowLine: Boolean;
 
-    // 틱 마크
+    // tick marks
     FMinorTickLength: Single;
     FShowMinorTicks: Boolean;
     FShowTicks: Boolean;
@@ -154,14 +158,14 @@ type
     FTicksInner: Boolean;
     FTickWidth: Single;
 
-    // 격자선
+    // grid lines
     FGridColor: TChartColor;
     FGridStyle: TChartGridStyle;
     FGridWidth: Single;
     FShowGrid: Boolean;
     FShowMinorGrid: Boolean;
 
-    // 라벨
+    // labels
     FLabelAngle: Single;
     FLabelBold: Boolean;
     FLabelColor: TChartColor;
@@ -175,127 +179,133 @@ type
     FTickFormat: string;
     FTickUnit: TChartTickUnit;
 
-    // 제목
+    // title
     FTitle: string;
     FTitleBold: Boolean;
     FTitleColor: TChartColor;
     FTitleFontName: string;
     FTitleFontSize: Single;
 
-    // 라벨 포맷 콜백(옵션) — 소비자가 주입. nil 이면 정적 텍스트/LabelFormat 사용.
+    // label format callback (optional): injected by the consumer. If nil, static text/LabelFormat is used.
     FLabelFormatter: IChartValueFormatter;
     FTicks: TArray<TChartTick>;
   public
     constructor Create;
 
-    /// <summary>True 면 도메인을 데이터에서 자동 산출한다. SetRange 호출 시 False 가 된다.</summary>
+    /// <summary>If True, the domain is computed automatically from the data. Calling SetRange makes it False.</summary>
     property AutoRange: Boolean read FAutoRange write FAutoRange;
-    /// <summary>축 종류(선형·로그·날짜·범주).</summary>
+    /// <summary>Axis type (linear, log, date, category).</summary>
     property AxisType: TChartAxisType read FAxisType write FAxisType;
-    /// <summary>범주(category) 축 라벨. AxisType=cpatCategory 일 때 정수 위치 0..N-1 에 표시.</summary>
+    /// <summary>Category axis labels. When AxisType=cpatCategory, shown at the integer positions 0..N-1.</summary>
     property Categories: TArray<string> read FCategories write FCategories;
-    /// <summary>축 브레이크 표식 위치(도메인 X). 갭(비거래 시간 등) 경계에 지그재그 표식을 그린다(ECharts xAxis.breaks).</summary>
+    /// <summary>Axis break mark positions (domain X). Draws a zigzag mark at gap boundaries (non-trading time and so
+/// on) (ECharts xAxis.breaks).</summary>
     property Breaks: TArray<Double> read FBreaks write FBreaks;
-    /// <summary>True 면 축 방향 반전(값이 클수록 반대쪽). ECharts yAxis.inverse.</summary>
+    /// <summary>If True, reverses the axis direction (larger values on the opposite side). ECharts
+/// yAxis.inverse.</summary>
     property Inverse: Boolean read FInverse write FInverse;
-    /// <summary>축이 그려지는 위치(하단/상단/좌측/우측).</summary>
+    /// <summary>Where the axis is drawn (bottom/top/left/right).</summary>
     property Position: TChartAxisPosition read FPosition write FPosition;
-    /// <summary>SetRange 로 지정된 도메인 최댓값.</summary>
+    /// <summary>Domain maximum given to SetRange.</summary>
     property RangeMax: Double read FRangeMax write FRangeMax;
-    /// <summary>SetRange 로 지정된 도메인 최솟값.</summary>
+    /// <summary>Domain minimum given to SetRange.</summary>
     property RangeMin: Double read FRangeMin write FRangeMin;
 
-    /// <summary>축선 표시.</summary>
+    /// <summary>Show the axis line.</summary>
     property ShowLine: Boolean read FShowLine write FShowLine;
-    /// <summary>축선 색.</summary>
+    /// <summary>Axis line color.</summary>
     property LineColor: TChartColor read FLineColor write FLineColor;
-    /// <summary>축선 두께(px).</summary>
+    /// <summary>Axis line thickness (px).</summary>
     property LineWidth: Single read FLineWidth write FLineWidth;
 
-    /// <summary>틱 마크 표시.</summary>
+    /// <summary>Show tick marks.</summary>
     property ShowTicks: Boolean read FShowTicks write FShowTicks;
-    /// <summary>틱 마크 색.</summary>
+    /// <summary>Tick mark color.</summary>
     property TickColor: TChartColor read FTickColor write FTickColor;
-    /// <summary>틱 마크 두께(px).</summary>
+    /// <summary>Tick mark thickness (px).</summary>
     property TickWidth: Single read FTickWidth write FTickWidth;
-    /// <summary>주 틱 길이(px).</summary>
+    /// <summary>Major tick length (px).</summary>
     property TickLength: Single read FTickLength write FTickLength;
-    /// <summary>True 면 틱을 plot 안쪽으로(InnerTick), False 면 바깥쪽.</summary>
+    /// <summary>If True, ticks point into the plot (InnerTick); if False, outward.</summary>
     property TicksInner: Boolean read FTicksInner write FTicksInner;
-    /// <summary>보조 틱(부 눈금) 표시.</summary>
+    /// <summary>Show minor ticks.</summary>
     property ShowMinorTicks: Boolean read FShowMinorTicks write FShowMinorTicks;
-    /// <summary>보조 틱 길이(px).</summary>
+    /// <summary>Minor tick length (px).</summary>
     property MinorTickLength: Single read FMinorTickLength write FMinorTickLength;
 
-    /// <summary>주 격자선 표시.</summary>
+    /// <summary>Show major grid lines.</summary>
     property ShowGrid: Boolean read FShowGrid write FShowGrid;
-    /// <summary>격자선 색.</summary>
+    /// <summary>Grid line color.</summary>
     property GridColor: TChartColor read FGridColor write FGridColor;
-    /// <summary>격자선 두께(px).</summary>
+    /// <summary>Grid line thickness (px).</summary>
     property GridWidth: Single read FGridWidth write FGridWidth;
-    /// <summary>격자선 스타일(실선/파선/점선).</summary>
+    /// <summary>Grid line style (solid/dashed/dotted).</summary>
     property GridStyle: TChartGridStyle read FGridStyle write FGridStyle;
-    /// <summary>보조 격자선 표시.</summary>
+    /// <summary>Show minor grid lines.</summary>
     property ShowMinorGrid: Boolean read FShowMinorGrid write FShowMinorGrid;
 
-    /// <summary>틱 라벨 표시.</summary>
+    /// <summary>Show tick labels.</summary>
     property ShowLabels: Boolean read FShowLabels write FShowLabels;
-    /// <summary>값축(세로)의 이름을 plot 의 높이 안에 둘지(기본 끔). 끝에 걸린 이름을 안쪽으로 밀어, 위아래로 맞붙은
-    ///   영역의 이름과 겹치지 않게 한다.</summary>
+    /// <summary>Whether to keep the name of the (vertical) value axis within the height of the plot (off by default). A
+    ///   name that hangs over the end is pushed inward so that it does not overlap the names of areas stacked against
+    ///   it above and below.</summary>
     property LabelsInside: Boolean read FLabelsInside write FLabelsInside;
-    /// <summary>라벨 색.</summary>
+    /// <summary>Label color.</summary>
     property LabelColor: TChartColor read FLabelColor write FLabelColor;
-    /// <summary>라벨 글꼴 이름.</summary>
+    /// <summary>Label font name.</summary>
     property LabelFontName: string read FLabelFontName write FLabelFontName;
-    /// <summary>라벨 글꼴 크기(pt).</summary>
+    /// <summary>Label font size (pt).</summary>
     property LabelFontSize: Single read FLabelFontSize write FLabelFontSize;
-    /// <summary>라벨 굵게.</summary>
+    /// <summary>Bold labels.</summary>
     property LabelBold: Boolean read FLabelBold write FLabelBold;
-    /// <summary>라벨 회전 각도(°). X축 라벨이 겹칠 때 유용.</summary>
+    /// <summary>Label rotation angle (°). Useful when X axis labels overlap.</summary>
     property LabelAngle: Single read FLabelAngle write FLabelAngle;
     /// <summary>
-    ///   숫자 틱 라벨 포맷(FormatFloat 마스크, 예 '#,##0', '#,##0.00'). 빈 문자열이면 기본 포맷.
-    ///   범주/날짜 축에는 적용되지 않는다(숫자 축 전용).
+    ///   Numeric tick label format (FormatFloat mask, e.g. '#,##0', '#,##0.00'). An empty string means the default
+    ///   format. Not applied to category or date axes (numeric axes only).
     /// </summary>
     property TickFormat: string read FTickFormat write FTickFormat;
-    /// <summary>라벨 템플릿(ECharts axisLabel.formatter). '{value}' 를 틱 텍스트로 치환(예 '{value} km'). 빈값=그대로.</summary>
+    /// <summary>Label template (ECharts axisLabel.formatter). Replaces '{value}' with the tick text (e.g. '{value}
+/// km'). Empty = as it is.</summary>
     property LabelFormat: string read FLabelFormat write FLabelFormat;
-    /// <summary>틱에 실제로 그릴 문자열 — LabelFormat 을 적용하고, LabelFormatter 가 있으면 그 결과가 우선한다.
-    /// 네 축의 그리기와 마진 측정이 모두 이 함수를 쓴다.</summary>
-    /// <param name="AValue">틱의 숫자 값.</param>
-    /// <param name="AIndex">주 틱 인덱스(0-based).</param>
-    /// <param name="AText">스케일이 만든 틱 텍스트.</param>
+    /// <summary>The string actually drawn at a tick: applies LabelFormat, and if there is a LabelFormatter its result
+    /// takes priority. Drawing and margin measurement of all four axes use this function.</summary>
+    /// <param name="AValue">Numeric value of the tick.</param>
+    /// <param name="AIndex">Major tick index (0-based).</param>
+    /// <param name="AText">Tick text made by the scale.</param>
     function LabelText(AValue: Double; AIndex: Integer; const AText: string): string;
-    /// <summary>숫자 틱 값 단위 축약(없음/자동/K/M/B).</summary>
+    /// <summary>Unit abbreviation of numeric tick values (none/auto/K/M/B).</summary>
     property TickUnit: TChartTickUnit read FTickUnit write FTickUnit;
-    /// <summary>True 면 틱 간격을 정수(≥1)로 제한 — 정수 데이터 축의 0.5 간격 라벨 방지.</summary>
+    /// <summary>If True, limits the tick interval to integers (≥1): prevents 0.5-step labels on an integer data
+/// axis.</summary>
     property IntegerTicks: Boolean read FIntegerTicks write FIntegerTicks;
-    /// <summary>범주 라벨 사이에 건너뛸 범주 수(ECharts axisLabel.interval). 0=모두, 1=하나 걸러,
-    /// -1(기본)=겹치지 않을 만큼 자동.</summary>
+    /// <summary>Number of categories to skip between category labels (ECharts axisLabel.interval). 0=all, 1=every
+    /// other, -1 (default)=automatic so that they do not overlap.</summary>
     property LabelInterval: Integer read FLabelInterval write FLabelInterval;
 
-    /// <summary>축 제목(비면 미표시).</summary>
+    /// <summary>Axis title (not shown if empty).</summary>
     property Title: string read FTitle write FTitle;
-    /// <summary>제목 색.</summary>
+    /// <summary>Title color.</summary>
     property TitleColor: TChartColor read FTitleColor write FTitleColor;
-    /// <summary>제목 글꼴 이름.</summary>
+    /// <summary>Title font name.</summary>
     property TitleFontName: string read FTitleFontName write FTitleFontName;
-    /// <summary>제목 글꼴 크기(pt).</summary>
+    /// <summary>Title font size (pt).</summary>
     property TitleFontSize: Single read FTitleFontSize write FTitleFontSize;
-    /// <summary>제목 굵게.</summary>
+    /// <summary>Bold title.</summary>
     property TitleBold: Boolean read FTitleBold write FTitleBold;
-    /// <summary>라벨 값 포맷 콜백. 설정 시 렌더가 각 주 틱마다 호출해 표시 문자열을 얻는다
-    /// (정적 LabelFormat 보다 우선). nil 이면 미사용.</summary>
+    /// <summary>Label value format callback. When set, the renderer calls it for each major tick to get the display
+    /// string (takes priority over the static LabelFormat). Unused if nil.</summary>
     property LabelFormatter: IChartValueFormatter read FLabelFormatter write FLabelFormatter;
 
-    /// <summary>틱의 자리와 글을 직접 정한다. 비면(기본) 축이 고른다. 봉 번호 축의 날짜처럼 자리가 고르지 않을 때 쓴다.</summary>
+    /// <summary>Sets the tick positions and texts directly. If empty (default), the axis chooses. Use it when positions
+/// are uneven, like the dates of a bar-number axis.</summary>
     property Ticks: TArray<TChartTick> read FTicks write FTicks;
 
-    /// <summary>range 를 명시 설정 (AutoRange 해제).</summary>
+    /// <summary>Sets the range explicitly (turns off AutoRange).</summary>
     procedure SetRange(AMin, AMax: Double);
   end;
 
-  /// <summary>plot 영역 바깥 여백(px).</summary>
+  /// <summary>Margin outside the plot area (px).</summary>
   TChartMargin = record
     Left: Single;
     Top: Single;
@@ -303,7 +313,7 @@ type
     Bottom: Single;
   end;
 
-  /// <summary>layout — 데이터 외 모든 표현 요소 (Phase 1 최소).</summary>
+  /// <summary>layout: all presentation elements other than data (Phase 1 minimum).</summary>
   TChartLayout = class
   private
     FAutoMargin: Boolean;
@@ -371,424 +381,484 @@ type
     constructor Create;
     destructor Destroy; override;
 
-    /// <summary>기준선(markLine) 추가 — plot 을 가로지르는 참조선.</summary>
+    /// <summary>Adds a reference line (markLine): a reference line across the plot.</summary>
     procedure AddMarkLine(ADir: TChartMarkLineDir; AValue: Double; const AText: string; AColor: TChartColor;
       APos: TChartMarkLabelPos = mlpEnd);
-    /// <summary>선분 markLine 추가 — (AX1,AY1)~(AX2,AY2) 도메인 좌표 사이 파선 + 화살표 + 라벨.</summary>
+    /// <summary>Adds a segment markLine: a dashed line + arrow + label between the domain coordinates (AX1,AY1) and
+/// (AX2,AY2).</summary>
     procedure AddMarkSegment(AX1, AY1, AX2, AY2: Double; const AText: string; AColor: TChartColor;
       APos: TChartMarkLabelPos = mlpEnd);
 
-    /// <summary>표시점(markPoint) 추가 — 데이터 좌표(AX,AY)에 핀 마커 + 라벨.</summary>
+    /// <summary>Adds a mark point (markPoint): a pin marker + label at the data coordinates (AX,AY).</summary>
     procedure AddMarkPoint(AX, AY: Double; const AText: string; AColor: TChartColor);
 
-    /// <summary>표시영역(markArea) 추가 — [AXMin,AXMax] 구간 음영 + 상단 라벨.</summary>
+    /// <summary>Adds a mark area (markArea): shades the interval [AXMin,AXMax] + a label at the top.</summary>
     procedure AddMarkArea(AXMin, AXMax: Double; const AText: string; AColor: TChartColor);
 
-    /// <summary>기준선(markLine) 목록 — 트레이스 위에 렌더된다.</summary>
+    /// <summary>Reference line (markLine) list: rendered above the traces.</summary>
     property MarkLines: TList<TChartMarkLine> read FMarkLines;
 
-    /// <summary>표시점(markPoint) 목록 — 트레이스 위에 핀으로 렌더된다.</summary>
+    /// <summary>Mark point (markPoint) list: rendered as pins above the traces.</summary>
     property MarkPoints: TList<TChartMarkPoint> read FMarkPoints;
 
-    /// <summary>표시영역(markArea) 목록 — 트레이스 뒤에 음영으로 렌더된다.</summary>
+    /// <summary>Mark area (markArea) list: rendered as shading behind the traces.</summary>
     property MarkAreas: TList<TChartMarkArea> read FMarkAreas;
 
-    /// <summary>로드 시 라인/영역이 왼→오 로 그려지는 애니메이션 활성(ECharts animation, 기본 True).</summary>
+    /// <summary>Enables the animation that draws lines and areas from left to right on load (ECharts animation, default
+/// True).</summary>
     property Animation: Boolean read FAnimation write FAnimation;
-    /// <summary>클릭으로 점 추가(펜) 모드 — 플롯 클릭 시 첫 라인에 점 추가, 더블클릭으로 해제.</summary>
+    /// <summary>Add-point-by-click (pen) mode: clicking the plot adds a point to the first line, double-click turns it
+/// off.</summary>
     property DrawMode: Boolean read FDrawMode write FDrawMode;
-    /// <summary>데이터 점 드래그 모드 — 점 근처를 눌러 끌면 해당 점의 X/Y 를 커서 위치로 이동(ECharts draggable).</summary>
+    /// <summary>Data point drag mode: pressing near a point and dragging moves that point's X/Y to the cursor position
+/// (ECharts draggable).</summary>
     property Draggable: Boolean read FDraggable write FDraggable;
-    /// <summary>X 축 splitArea — 교대 세로 배경 밴드(ECharts xAxis.splitArea.show).</summary>
+    /// <summary>X axis splitArea: alternating vertical background bands (ECharts xAxis.splitArea.show).</summary>
     property SplitArea: Boolean read FSplitArea write FSplitArea;
-    /// <summary>하단 dataZoom 슬라이더 표시 여부(ECharts dataZoom type:slider).</summary>
+    /// <summary>Whether to show the dataZoom slider at the bottom (ECharts dataZoom type:slider).</summary>
     property ShowDataZoom: Boolean read FShowDataZoom write FShowDataZoom;
-    /// <summary>dataZoom 선택 창 시작(0..100).</summary>
+    /// <summary>Start of the dataZoom selection window (0..100).</summary>
     property DataZoomStart: Double read FDataZoomStart write FDataZoomStart;
-    /// <summary>dataZoom 선택 창 끝(0..100).</summary>
+    /// <summary>End of the dataZoom selection window (0..100).</summary>
     property DataZoomEnd: Double read FDataZoomEnd write FDataZoomEnd;
 
-    /// <summary>visualMap piecewise 범례 항목(우측 스와치). 비어 있으면 미표시.</summary>
+    /// <summary>visualMap piecewise legend items (swatches on the right). Not shown if empty.</summary>
     property VisualMapPieces: TArray<TChartVisualMapPiece> read FVisualMapPieces write FVisualMapPieces;
 
-    /// <summary>graphic 요소(임의 위치 텍스트/리본). ECharts graphic 컴포넌트.</summary>
+    /// <summary>graphic elements (text/ribbons at arbitrary positions). ECharts graphic component.</summary>
     property Graphics: TArray<TChartGraphic> read FGraphics write FGraphics;
 
-    /// <summary>toolbox 툴 아이콘 이름 목록(dataZoom/restore/saveAsImage/dataView/magicType).
-    /// 비어 있으면 미표시. plot 우상단에 정적 아이콘으로 렌더된다(ECharts toolbox 컴포넌트).</summary>
+    /// <summary>List of toolbox tool icon names (dataZoom/restore/saveAsImage/dataView/magicType).
+    /// Not shown if empty. Rendered as static icons at the top right of the plot (ECharts toolbox
+    /// component).</summary>
     property ToolboxTools: TArray<string> read FToolboxTools write FToolboxTools;
 
-    /// <summary>축 포인터(axisPointer) — hover 시 세로 크로스헤어 선 + X축 범주 라벨 표시(ECharts
-    /// tooltip.trigger='axis'/axisPointer). 상호작용 전용(정적 렌더에는 나타나지 않음).</summary>
+    /// <summary>Axis pointer (axisPointer): on hover shows a vertical crosshair line + the X axis category label (ECharts
+    /// tooltip.trigger='axis'/axisPointer). For interaction only (does not appear in static rendering).</summary>
     property AxisPointer: Boolean read FAxisPointer write FAxisPointer;
-    /// <summary>axisPointer type='shadow' — hover 시 선 대신 범주 너비 회색 밴드(ECharts bar 기본).</summary>
+    /// <summary>axisPointer type='shadow': on hover a gray band of category width instead of a line (ECharts bar
+/// default).</summary>
     property AxisPointerShadow: Boolean read FAxisPointerShadow write FAxisPointerShadow;
 
-    /// <summary>matrix 스파크라인 모드 — SubPlots 를 표 셀에 배치하고 그리드선·헤더·행라벨·Break 행을 렌더.</summary>
+    /// <summary>matrix sparkline mode: places SubPlots in table cells and renders grid lines, headers, row labels and
+/// the Break row.</summary>
     property MatrixMode: Boolean read FMatrixMode write FMatrixMode;
-    /// <summary>matrix 좌상단 코너 라벨(예: 'Time').</summary>
+    /// <summary>Label of the top left corner of the matrix (e.g. 'Time').</summary>
     property MatrixCorner: string read FMatrixCorner write FMatrixCorner;
-    /// <summary>matrix 병합 Break 행 인덱스(-1=없음). 그 행은 셀 없이 'Break' 텍스트 스팬.</summary>
+    /// <summary>Index of the merged Break row of the matrix (-1=none). That row is a 'Break' text span without
+/// cells.</summary>
     property MatrixBreakRow: Integer read FMatrixBreakRow write FMatrixBreakRow;
-    /// <summary>matrix 열 헤더(예: Mon..Fri).</summary>
+    /// <summary>matrix column headers (e.g. Mon..Fri).</summary>
     property MatrixCols: TArray<string> read FMatrixCols write FMatrixCols;
-    /// <summary>matrix 행 라벨(예: 시간대).</summary>
+    /// <summary>matrix row labels (e.g. time of day).</summary>
     property MatrixRows: TArray<string> read FMatrixRows write FMatrixRows;
 
-    /// <summary>3D 씬 — 카메라·종횡비 (3D 트레이스에만 적용).</summary>
+    /// <summary>3D scene: camera and aspect ratio (applied only to 3D traces).</summary>
     property Scene3D: TChartScene3DSpec read FScene3D write FScene3D;
 
-    /// <summary>True(기본)면 틱 라벨 크기를 측정해 마진을 자동 산출 (ShowAxes 일 때만).</summary>
+    /// <summary>If True (default), measures the tick label sizes and computes the margins automatically (only when
+/// ShowAxes).</summary>
     property AutoMargin: Boolean read FAutoMargin write FAutoMargin;
-    /// <summary>축선·틱 마크 색.</summary>
+    /// <summary>Color of axis lines and tick marks.</summary>
     property AxisColor: TChartColor read FAxisColor write FAxisColor;
-    /// <summary>계열 순환 팔레트 오버라이드. 비어있으면 기본 COLORWAY 사용. ECharts 루트 color 배열이 채운다.</summary>
+    /// <summary>Override of the series cycle palette. If empty the default COLORWAY is used. Filled by the ECharts root
+/// color array.</summary>
     property Colorway: TArray<TChartColor> read FColorway write FColorway;
-    /// <summary>격자선 색.</summary>
+    /// <summary>Grid line color.</summary>
     property GridColor: TChartColor read FGridColor write FGridColor;
-    /// <summary>틱 라벨 색.</summary>
+    /// <summary>Tick label color.</summary>
     property LabelColor: TChartColor read FLabelColor write FLabelColor;
-    /// <summary>자료에 붙는 이름표(막대 값·파이·트리맵 등)의 글꼴. 비어 있으면 <c>XAxis.LabelFontName</c>.</summary>
+    /// <summary>Font of the labels attached to data (bar values, pie, treemap and so on). If empty,
+/// <c>XAxis.LabelFontName</c>.</summary>
     property LabelFontName: string read FLabelFontName write FLabelFontName;
-    /// <summary>plot 영역 바깥 여백(좌·상·우·하).</summary>
+    /// <summary>Margins outside the plot area (left, top, right, bottom).</summary>
     property Margin: TChartMargin read FMargin write FMargin;
-    /// <summary>plot 영역 바깥(전체 배경) 색.</summary>
+    /// <summary>Color outside the plot area (the whole background).</summary>
     property PaperColor: TChartColor read FPaperColor write FPaperColor;
-    /// <summary>plot 영역 배경색.</summary>
+    /// <summary>Plot area background color.</summary>
     property PlotColor: TChartColor read FPlotColor write FPlotColor;
-    /// <summary>차트 외부마진 — 컨트롤 가장자리와 콘텐츠(제목·플롯·테두리) 사이 여백(px). 기본 0. ECharts/Highcharts 의 chart.margin.</summary>
+    /// <summary>Chart outer margin: space (px) between the control edge and the content (title, plot, border). Default
+/// 0. chart.margin of ECharts/Highcharts.</summary>
     property OuterMargin: TChartMargin read FOuterMargin write FOuterMargin;
-    /// <summary>자동 마진(축 이름과 틱의 자리)의 최소(px). 기본 0. 위아래로 놓은 plot 들의 좌우를 맞출 때 쓴다(Charting.Panes).</summary>
+    /// <summary>Minimum (px) of the automatic margin (room for axis names and ticks). Default 0. Used to align the left
+/// and right of plots stacked vertically (Charting.Panes).</summary>
     property MinMargin: TChartMargin read FMinMargin write FMinMargin;
-    /// <summary>차트 테두리(외부마진 안쪽 콘텐츠 사각형) 그리기 여부. 기본 False.</summary>
+    /// <summary>Whether to draw the chart border (the content rectangle inside the outer margin). Default
+/// False.</summary>
     property ShowBorder: Boolean read FShowBorder write FShowBorder;
-    /// <summary>차트 테두리 색.</summary>
+    /// <summary>Chart border color.</summary>
     property BorderColor: TChartColor read FBorderColor write FBorderColor;
-    /// <summary>차트 테두리 두께(px, 기본 1).</summary>
+    /// <summary>Chart border thickness (px, default 1).</summary>
     property BorderWidth: Single read FBorderWidth write FBorderWidth;
-    /// <summary>축선·격자·틱 라벨 표시 (기본 True).</summary>
+    /// <summary>Show axis lines, grid and tick labels (default True).</summary>
     property ShowAxes: Boolean read FShowAxes write FShowAxes;
-    /// <summary>범례 표시 (기본 True).</summary>
+    /// <summary>Show the legend (default True).</summary>
     property ShowLegend: Boolean read FShowLegend write FShowLegend;
-    /// <summary>차트 제목(비면 미표시) — 상단 밴드에 렌더.</summary>
+    /// <summary>Chart title (not shown if empty): rendered in the top band.</summary>
     property Title: string read FTitle write FTitle;
-    /// <summary>차트 부제(제목 아래, 작은 글씨).</summary>
+    /// <summary>Chart subtitle (below the title, in small text).</summary>
     property Subtitle: string read FSubtitle write FSubtitle;
-    /// <summary>제목 정렬(기본 가운데). ECharts title.left 매핑.</summary>
+    /// <summary>Title alignment (centered by default). Maps ECharts title.left.</summary>
     property TitleAlign: TChartTextAlign read FTitleAlign write FTitleAlign;
-    /// <summary>제목 글자색.</summary>
+    /// <summary>Title text color.</summary>
     property TitleColor: TChartColor read FTitleColor write FTitleColor;
-    /// <summary>제목 글꼴 이름.</summary>
+    /// <summary>Title font name.</summary>
     property TitleFontName: string read FTitleFontName write FTitleFontName;
-    /// <summary>제목 글꼴 크기(pt).</summary>
+    /// <summary>Title font size (pt).</summary>
     property TitleFontSize: Single read FTitleFontSize write FTitleFontSize;
-    /// <summary>제목 굵게.</summary>
+    /// <summary>Bold title.</summary>
     property TitleBold: Boolean read FTitleBold write FTitleBold;
-    /// <summary>제목과 부제 사이 세로 간격(px, 기본 2). ECharts title.itemGap.</summary>
+    /// <summary>Vertical gap between title and subtitle (px, default 2). ECharts title.itemGap.</summary>
     property TitleItemGap: Single read FTitleItemGap write FTitleItemGap;
-    /// <summary>제목 밴드의 상단 추가 오프셋(px, 기본 0). ECharts title.top(숫자). 밴드를 아래로 밀고 plot 도 그만큼 내려간다.</summary>
+    /// <summary>Additional top offset of the title band (px, default 0). ECharts title.top (number). Pushes the band
+/// down and the plot moves down by as much.</summary>
     property TitleTop: Single read FTitleTop write FTitleTop;
-    /// <summary>부제 글자색.</summary>
+    /// <summary>Subtitle text color.</summary>
     property SubtitleColor: TChartColor read FSubtitleColor write FSubtitleColor;
-    /// <summary>부제 글꼴 이름.</summary>
+    /// <summary>Subtitle font name.</summary>
     property SubtitleFontName: string read FSubtitleFontName write FSubtitleFontName;
-    /// <summary>부제 글꼴 크기(pt).</summary>
+    /// <summary>Subtitle font size (pt).</summary>
     property SubtitleFontSize: Single read FSubtitleFontSize write FSubtitleFontSize;
-    /// <summary>차트 CSS 스타일시트(셀렉터 기반). 파싱 후 렌더 전에 요소 필드로 해석·적용된다.</summary>
+    /// <summary>Chart CSS stylesheet (selector based). After parsing, it is interpreted into element fields and applied
+/// before rendering.</summary>
     property Css: string read FCss write FCss;
-    /// <summary>범례 위치(plot 모서리 기준, 기본 좌상단).</summary>
+    /// <summary>Legend position (relative to a plot corner, default top left).</summary>
     property LegendPosition: TChartLegendPosition read FLegendPosition write FLegendPosition;
-    /// <summary>범례 항목 배치 방향(기본 가로).</summary>
+    /// <summary>Direction of the legend items (default horizontal).</summary>
     property LegendOrientation: TChartLegendOrientation read FLegendOrientation write FLegendOrientation;
-    /// <summary>범례 글자색. CSS <c>.legend { color }</c>.</summary>
+    /// <summary>Legend text color. CSS <c>.legend { color }</c>.</summary>
     property LegendColor: TChartColor read FLegendColor write FLegendColor;
-    /// <summary>범례 글꼴 이름. CSS <c>.legend { font-family }</c>.</summary>
+    /// <summary>Legend font name. CSS <c>.legend { font-family }</c>.</summary>
     property LegendFontName: string read FLegendFontName write FLegendFontName;
-    /// <summary>범례 글꼴 크기(pt, 기본 11). CSS <c>.legend { font-size }</c>.</summary>
+    /// <summary>Legend font size (pt, default 11). CSS <c>.legend { font-size }</c>.</summary>
     property LegendFontSize: Single read FLegendFontSize write FLegendFontSize;
-    /// <summary>범례 테두리 색. CSS <c>.legend { border-color }</c>.</summary>
+    /// <summary>Legend border color. CSS <c>.legend { border-color }</c>.</summary>
     property LegendBorderColor: TChartColor read FLegendBorderColor write FLegendBorderColor;
-    /// <summary>범례 테두리 두께(px, 기본 1). CSS <c>.legend { border-width }</c>.</summary>
+    /// <summary>Legend border thickness (px, default 1). CSS <c>.legend { border-width }</c>.</summary>
     property LegendBorderWidth: Single read FLegendBorderWidth write FLegendBorderWidth;
-    /// <summary>수평축(기본) — Position=cpapTop 이면 상단.</summary>
+    /// <summary>Horizontal axis (primary): at the top if Position=cpapTop.</summary>
     property XAxis: TChartAxisSpec read FXAxis;
-    /// <summary>보조 수평축 — 트레이스가 HAxis=chaTop 으로 지정 시 사용. 상단이고, 기본 축이 상단이면 하단.</summary>
+    /// <summary>Secondary horizontal axis: used when a trace sets HAxis=chaTop. At the top, or at the bottom if the
+/// primary axis is at the top.</summary>
     property XAxisTop: TChartAxisSpec read FXAxisTop;
-    /// <summary>좌측 수직축(기본).</summary>
+    /// <summary>Left vertical axis (primary).</summary>
     property YAxis: TChartAxisSpec read FYAxis;
-    /// <summary>우측 수직축(보조) — 트레이스가 VAxis=cvaRight 로 지정 시 사용.</summary>
+    /// <summary>Right vertical axis (secondary): used when a trace sets VAxis=cvaRight.</summary>
     property YAxisRight: TChartAxisSpec read FYAxisRight;
   end;
 
-  /// <summary>차트 1장의 완전한 명세. data(트레이스 목록)와 layout 을 소유한다.</summary>
+  /// <summary>Complete specification of one chart. Owns data (trace list) and layout.</summary>
   TChartFigure = class
   private
     FData: TObjectList<TChartTrace>;
     FLayout: TChartLayout;
     FPanelRect01: TRectF;
     FSubPlots: TObjectList<TChartFigure>;
-    /// <summary>low/high 구간 트레이스 공통 생성(barrange/dumbbell) — X+Finance.Low/High+위치축 여백.</summary>
+    /// <summary>Common creation of low/high range traces (barrange/dumbbell): X+Finance.Low/High+position axis
+/// padding.</summary>
     function MakeRangeTrace(const ATraceType: string; const AX, ALow, AHigh: TArray<Double>;
       const AName: string): TChartTrace;
-    /// <summary>눈금을 정하지 않은 레이더 트레이스들에 공통 최댓값을 다시 나눠 준다.</summary>
+    /// <summary>Redistributes a common maximum among the radar traces that have no scale set.</summary>
     procedure ShareRadarScale;
   public
     constructor Create;
     destructor Destroy; override;
 
-    /// <summary>scatter 트레이스 생성+추가+반환 헬퍼.</summary>
+    /// <summary>Helper that creates, adds and returns a scatter trace.</summary>
     function AddScatter(const AX, AY: TArray<Double>; const AName: string = ''): TChartTrace;
-    /// <summary>effectScatter — 리플 애니메이션 산점. TChart 가 타이머로 위상을 순환시킨다.</summary>
+    /// <summary>effectScatter: scatter with ripple animation. TChart cycles the phase with a timer.</summary>
     function AddEffectScatter(const AX, AY: TArray<Double>; const AName: string = ''): TChartTrace;
-    /// <summary>graph — 노드-링크 네트워크(force 레이아웃). ASources/ATargets=엣지 노드쌍, ALabels=노드 라벨.</summary>
+    /// <summary>graph: node-link network (force layout). ASources/ATargets = node pairs of edges, ALabels = node
+/// labels.</summary>
     function AddGraph(const ASources, ATargets: TArray<Double>; const ALabels: TArray<string> = nil): TChartTrace;
-    /// <summary>scatterGL — 대용량 산점(CPU 픽셀버퍼 밀도 렌더). 수십만 점 지원.</summary>
+    /// <summary>scatterGL: large scatter (CPU pixel buffer density rendering). Supports hundreds of thousands of
+/// points.</summary>
     function AddScatterGL(const AX, AY: TArray<Double>; const AName: string = ''): TChartTrace;
-    /// <summary>linesGL — 대용량 라인 번들. AX/AY 는 폴리라인들을 NaN 으로 구분한 평탄 배열.</summary>
+    /// <summary>linesGL: large line bundle. AX/AY are flat arrays of polylines separated by NaN.</summary>
     function AddLinesGL(const AX, AY: TArray<Double>; const AName: string = ''): TChartTrace;
-    /// <summary>graphGL — 대용량 네트워크. ASources·ATargets 는 엣지마다 시작·끝 노드의 번호(0부터).</summary>
+    /// <summary>graphGL: large network. ASources and ATargets are the numbers (from 0) of the start and end node of each
+/// edge.</summary>
     function AddGraphGL(const ASources, ATargets: TArray<Double>; const AName: string = ''): TChartTrace;
-    /// <summary>map — 코로플레스 지도. AGeoJson=GeoJSON, ANames/AValues=피처 이름→값, AColorscale=색.</summary>
+    /// <summary>map: choropleth map. AGeoJson = GeoJSON, ANames/AValues = feature name → value, AColorscale =
+/// colors.</summary>
     function AddMap(const AGeoJson: string; const ANames: TArray<string> = nil;
       const AValues: TArray<Double> = nil; const AColorscale: string = 'Viridis'): TChartTrace;
-    /// <summary>FastLine — 대용량 라인. lines 모드 + Decimate(픽셀열 min/max 다운샘플) on.</summary>
+    /// <summary>FastLine: large line. lines mode + Decimate (pixel column min/max downsampling) on.</summary>
     function AddFastLine(const AX, AY: TArray<Double>; const AName: string = ''): TChartTrace;
-    /// <summary>bar 트레이스 생성+추가+반환 헬퍼.</summary>
+    /// <summary>Helper that creates, adds and returns a bar trace.</summary>
     function AddBar(const AX, AY: TArray<Double>; const AName: string = ''): TChartTrace;
-    /// <summary>가로 bar — APositions(범주, Y축) × AValues(값, X축). Orientation=cpoHorizontal.</summary>
+    /// <summary>Horizontal bar: APositions (categories, Y axis) × AValues (values, X axis).
+/// Orientation=cpoHorizontal.</summary>
     function AddBarH(const APositions, AValues: TArray<Double>; const AName: string = ''): TChartTrace;
-    /// <summary>누적 막대 — 공통 X 위에 ASeries 각 시리즈를 쌓아 bar 트레이스들 생성. AHorizontal 면 가로.
-    /// 색은 colorway 순환. 생성된 트레이스 배열 반환.</summary>
+    /// <summary>Stacked bars: creates bar traces by stacking each series of ASeries over a common X. Horizontal if
+    /// AHorizontal. Colors cycle through the colorway. Returns the array of created traces.</summary>
     function AddBarStacked(const AX: TArray<Double>; const ASeries: TArray<TArray<Double>>;
       const ANames: TArray<string> = nil; AHorizontal: Boolean = False): TArray<TChartTrace>;
-    /// <summary>100% 누적 막대 — 자리마다 시리즈의 합을 100 으로 놓고 쌓는다. 값 축은 0~100 이고 눈금에 % 가 붙는다.</summary>
-    /// <remarks>주의: 합이 0 이하인 자리는 모두 0 이다(나눌 것이 없다). 음수 값은 0 으로 본다 — 몫을 말하는 그림이라서다.</remarks>
+    /// <summary>100% stacked bars: at each position the sum of the series is taken as 100 and stacked. The value axis is
+/// 0~100 and the ticks get %.</summary>
+    /// <remarks>Warning: a position whose sum is 0 or less is all 0 (there is nothing to divide). Negative values
+    /// count as 0, because this is a picture about shares.</remarks>
     function AddBarStackedPercent(const AX: TArray<Double>; const ASeries: TArray<TArray<Double>>;
       const ANames: TArray<string> = nil; AHorizontal: Boolean = False): TArray<TChartTrace>;
-    /// <summary>누적 영역 — 공통 X 위에 ASeries 를 차례로 쌓은 area 트레이스들. 색은 colorway 순환.</summary>
+    /// <summary>Stacked areas: area traces stacking ASeries in order over a common X. Colors cycle through the
+/// colorway.</summary>
     function AddAreaStacked(const AX: TArray<Double>; const ASeries: TArray<TArray<Double>>;
       const ANames: TArray<string> = nil): TArray<TChartTrace>;
-    /// <summary>100% 누적 영역 — 자리마다 합을 100 으로 놓고 쌓는다. Y 축은 0~100 이고 눈금에 % 가 붙는다.</summary>
+    /// <summary>100% stacked areas: at each position the sum is taken as 100 and stacked. The Y axis is 0~100 and the
+/// ticks get %.</summary>
     function AddAreaStackedPercent(const AX: TArray<Double>; const ASeries: TArray<TArray<Double>>;
       const ANames: TArray<string> = nil): TArray<TChartTrace>;
-    /// <summary>area 트레이스 생성+추가+반환 헬퍼.</summary>
+    /// <summary>Helper that creates, adds and returns an area trace.</summary>
     function AddArea(const AX, AY: TArray<Double>; const AName: string = ''): TChartTrace;
-    /// <summary>가로 area — APositions(Y축) × AValues(X축, baseline x=0). Orientation=cpoHorizontal.</summary>
+    /// <summary>Horizontal area: APositions (Y axis) × AValues (X axis, baseline x=0).
+/// Orientation=cpoHorizontal.</summary>
     function AddAreaH(const APositions, AValues: TArray<Double>; const AName: string = ''): TChartTrace;
-    /// <summary>bubble 트레이스(scatter markers + 포인트별 크기) 생성+추가+반환 헬퍼.</summary>
+    /// <summary>Helper that creates, adds and returns a bubble trace (scatter markers + per-point size).</summary>
     function AddBubble(const AX, AY, ASizes: TArray<Double>; const AName: string = ''): TChartTrace;
-    /// <summary>pie 트레이스(값 비례 부채꼴) 생성+추가+반환 헬퍼.</summary>
+    /// <summary>Helper that creates, adds and returns a pie trace (sectors proportional to values).</summary>
     function AddPie(const AValues: TArray<Double>; const ALabels: TArray<string> = nil): TChartTrace;
-    /// <summary>radar — 다축 레이더. AValues=축마다의 값, ALabels=축 이름.</summary>
-    /// <param name="AAxisMax">축마다의 최댓값. 주면 모든 레이더 트레이스가 같은 축 눈금(min..max)으로 그려진다.</param>
-    /// <param name="AAxisMin">축마다의 최솟값(빠진 축은 0). AAxisMax 가 있을 때만 쓴다.</param>
+    /// <summary>radar: multi-axis radar. AValues = value per axis, ALabels = axis names.</summary>
+    /// <param name="AAxisMax">Maximum per axis. If given, all radar traces are drawn on the same axis scale
+    /// (min..max).</param>
+    /// <param name="AAxisMin">Minimum per axis (0 for missing axes). Used only when AAxisMax exists.</param>
     /// <remarks>
-    ///   주의: 축 눈금은 트레이스의 <c>X</c>(최댓값)·<c>Base</c>(최솟값)에 담긴다. AAxisMax 를 주지 않으면
-    ///   눈금을 정하지 않은 레이더 트레이스(<c>Base</c> 가 빈 것) 모두가 <b>한 공통 최댓값</b>(전체 값의 최댓값 +15%)을
-    ///   나눠 갖는다 — 두 계열을 한 눈금에서 비교할 수 있게. 추가할 때마다 다시 맞춘다.
+    ///   Warning: the axis scale is stored in the trace's <c>X</c> (maximum) and <c>Base</c> (minimum). Without
+    ///   AAxisMax, all radar traces with no scale set (empty <c>Base</c>) share one common maximum (the maximum of all
+    ///   values +15%), so that two series can be compared on one scale. It is refitted on each addition.
     /// </remarks>
     function AddRadar(const AValues: TArray<Double>; const ALabels: TArray<string> = nil;
       const AAxisMax: TArray<Double> = nil; const AAxisMin: TArray<Double> = nil): TChartTrace;
-    /// <summary>tree — 노드-링크 계층도. AParents[i]=부모 노드 인덱스(-1=루트), ALabels=노드 라벨.</summary>
+    /// <summary>tree: node-link hierarchy diagram. AParents[i] = parent node index (-1=root), ALabels = node
+/// labels.</summary>
     function AddTree(const AParents: TArray<Double>; const ALabels: TArray<string> = nil): TChartTrace;
-    /// <summary>themeRiver — 스트림그래프. AX=시점, ASeries[i][j]=시리즈 값, ANames=시리즈 이름.</summary>
+    /// <summary>themeRiver: stream graph. AX = time points, ASeries[i][j] = series value, ANames = series
+/// names.</summary>
     function AddThemeRiver(const AX: TArray<Double>; const ASeries: TArray<TArray<Double>>;
       const ANames: TArray<string> = nil): TChartTrace;
-    /// <summary>histogram — AData 를 ABins 개 구간으로 비닝해 bar 트레이스로 생성+추가+반환.</summary>
+    /// <summary>histogram: bins AData into ABins intervals and creates, adds and returns a bar trace.</summary>
     function AddHistogram(const AData: TArray<Double>; ABins: Integer = 10;
       const AName: string = ''): TChartTrace;
-    /// <summary>error bar 트레이스(점 + 수직 Y 오차막대) 생성+추가+반환.</summary>
+    /// <summary>Creates, adds and returns an error bar trace (points + vertical Y error bars).</summary>
     function AddErrorBars(const AX, AY, AErrorY: TArray<Double>;
       const AName: string = ''): TChartTrace;
-    /// <summary>barrange — 각 X 위치에 ALow~AHigh 구간 막대(floating bar). 기온/변동폭 등.</summary>
+    /// <summary>barrange: a range bar ALow~AHigh at each X position (floating bar). Temperatures, ranges and so
+/// on.</summary>
     function AddBarRange(const AX, ALow, AHigh: TArray<Double>; const AName: string = ''): TChartTrace;
-    /// <summary>lollipop — 각 X 위치에서 0 까지 스템 선 + 끝 원. 막대의 잉크 절감 대안.</summary>
+    /// <summary>lollipop: a stem line from each X position down to 0 + a circle at the end. An ink-saving alternative to
+/// bars.</summary>
     function AddLollipop(const AX, AY: TArray<Double>; const AName: string = ''): TChartTrace;
-    /// <summary>equalizer — 세로 막대를 LED 세그먼트로 분할 채움. X=위치, AY=값.</summary>
+    /// <summary>equalizer: vertical bars filled in LED segments. X = position, AY = value.</summary>
     function AddEqualizer(const AX, AY: TArray<Double>; const AName: string = ''): TChartTrace;
-    /// <summary>wing — 좌우 대칭 쌍막대(인구 피라미드). APositions=범주(Y), ALeft/ARight=좌우 크기.</summary>
+    /// <summary>wing: mirrored paired bars (population pyramid). APositions = categories (Y), ALeft/ARight = left and
+/// right sizes.</summary>
     function AddWing(const APositions, ALeft, ARight: TArray<Double>; const AName: string = ''): TChartTrace;
-    /// <summary>bump — 순위 변화 라인(Y축 자동 반전). AX=시점, ARanks=순위(1이 위). 여러 엔티티는 반복 호출.</summary>
+    /// <summary>bump: line of rank changes (Y axis reversed automatically). AX = time points, ARanks = ranks (1 on top).
+/// Call repeatedly for several entities.</summary>
     function AddBump(const AX, ARanks: TArray<Double>; const AName: string = ''): TChartTrace;
-    /// <summary>arearange — X 를 따라 ALow~AHigh 사이 밴드 채움(신뢰구간·최저최고).</summary>
+    /// <summary>arearange: fills the band between ALow and AHigh along X (confidence interval, min and max).</summary>
     function AddAreaRange(const AX, ALow, AHigh: TArray<Double>; const AName: string = ''): TChartTrace;
-    /// <summary>dumbbell — 각 X 위치에서 ALow~AHigh 를 연결선+양끝 원으로(전후 비교·격차).</summary>
+    /// <summary>dumbbell: ALow~AHigh at each X position as a connecting line + circles at both ends (before/after
+/// comparison, gap).</summary>
     function AddDumbbell(const AX, ALow, AHigh: TArray<Double>; const AName: string = ''): TChartTrace;
-    /// <summary>candlestick 트레이스(O/H/L/C) 생성+추가+반환.</summary>
+    /// <summary>Creates, adds and returns a candlestick trace (O/H/L/C).</summary>
     function AddCandlestick(const AX, AOpen, AHigh, ALow, AClose: TArray<Double>;
       const AName: string = ''): TChartTrace;
-    /// <summary>polygon 트레이스(닫힌 다각형) 생성+추가+반환.</summary>
+    /// <summary>Creates, adds and returns a polygon trace (closed polygon).</summary>
     function AddPolygon(const AX, AY: TArray<Double>; const AName: string = ''): TChartTrace;
-    /// <summary>geosvg 트레이스 — SVG 지도(XML)를 plot 영역에 ThorVG 로 rasterize.</summary>
+    /// <summary>geosvg trace: rasterizes an SVG map (XML) into the plot area with ThorVG.</summary>
     function AddGeoSvg(const ASvgData: string; const AName: string = ''): TChartTrace;
-    /// <summary>custom 트레이스 — renderItem(JS) 실행 기반. AX/AY 는 autorange 용(dim0/dim1),
-    /// ARenderItemJS/ADataJson 은 렌더 시 SCQuickJS 로 실행.</summary>
+    /// <summary>custom trace: based on running renderItem (JS). AX/AY are for autorange (dim0/dim1),
+    /// ARenderItemJS/ADataJson are run with SCQuickJS at render time.</summary>
     function AddCustom(const AX, AY: TArray<Double>; const ARenderItemJS, ADataJson, APreambleJS, ADataExpr: string;
       const ACoordSys: string = ''; const AName: string = ''): TChartTrace;
-    /// <summary>arrow/quiver 트레이스(벡터장) 생성+추가+반환.</summary>
+    /// <summary>Creates, adds and returns an arrow/quiver trace (vector field).</summary>
     function AddArrows(const AX, AY, AU, AV: TArray<Double>; const AName: string = ''): TChartTrace;
-    /// <summary>waterfall 트레이스(증분 막대) 생성+추가+반환.</summary>
+    /// <summary>Creates, adds and returns a waterfall trace (increment bars).</summary>
     function AddWaterfall(const AX, ADeltas: TArray<Double>; const AName: string = ''): TChartTrace;
-    /// <summary>스파크라인 — 축·범례·여백 없이 선 하나. 표의 칸이나 카드에 넣는 작은 그림이다. 마지막 값에 점을 찍는다.</summary>
-    /// <remarks>주의: 그림의 축과 범례를 끄고 여백을 없앤다 — 다른 트레이스와 한 그림에 섞지 않는다.</remarks>
+    /// <summary>Sparkline: one line without axes, legend or margins. A small picture to put in a table cell or card. A
+/// dot is drawn at the last value.</summary>
+    /// <remarks>Warning: turns off the figure's axes and legend and removes margins: do not mix it with other traces
+    /// in one figure.</remarks>
     function AddSparkline(const AValues: TArray<Double>; const AName: string = ''): TChartTrace;
-    /// <summary>방사형 막대 — 값마다 둥근 고리 하나(바깥이 첫 값). 12시에서 시계 방향으로 값만큼 돈다.</summary>
-    /// <param name="AMax">가득 찬 고리의 값. 0 이하(기본)이면 값 가운데 가장 큰 것.</param>
+    /// <summary>Radial bars: one round ring per value (the outermost is the first value). Turns clockwise from 12
+/// o'clock by the value.</summary>
+    /// <param name="AMax">Value of a full ring. If 0 or less (default), the largest of the values.</param>
     function AddRadialBar(const AValues: TArray<Double>; const ALabels: TArray<string> = nil;
       AMax: Double = 0): TChartTrace;
-    /// <summary>funnel 트레이스(값 비례 가로막대 적층) 생성+추가+반환.</summary>
+    /// <summary>Creates, adds and returns a funnel trace (stack of horizontal bars proportional to values).</summary>
     function AddFunnel(const AValues: TArray<Double>; const AName: string = ''): TChartTrace;
-    /// <summary>gantt 트레이스 — 작업 가로 막대. AStarts/AEnds=시작·종료(X), ARows=행(Y).
-    /// ALabels=막대 내 라벨(옵션), AMids=2색 세그먼트 분기점(옵션, start~end 안). Y/X 범위 자동.</summary>
+    /// <summary>gantt trace: horizontal task bars. AStarts/AEnds = start and end (X), ARows = row (Y).
+    /// ALabels = label inside the bar (optional), AMids = split point of two-color segments (optional, within
+    /// start~end). Y/X ranges are automatic.</summary>
     function AddGantt(const AStarts, AEnds, ARows: TArray<Double>; const AName: string = '';
       const ALabels: TArray<string> = nil; const AMids: TArray<Double> = nil): TChartTrace;
-    /// <summary>heatmap 트레이스(Z 행렬 + colorscale) 생성+추가+반환.</summary>
+    /// <summary>Creates, adds and returns a heatmap trace (Z matrix + colorscale).</summary>
     function AddHeatmap(const AZ: TArray<TArray<Double>>;
       const AColorscale: string = 'Viridis'; const AName: string = ''): TChartTrace;
-    /// <summary>box plot 트레이스(위치별 원시 데이터셋) 생성+추가+반환.</summary>
+    /// <summary>Creates, adds and returns a box plot trace (raw data set per position).</summary>
     function AddBoxPlot(const APositions: TArray<Double>;
       const ADatasets: TArray<TArray<Double>>; const AName: string = ''): TChartTrace;
-    /// <summary>violin 트레이스(위치별 원시 데이터셋, KDE 형상) 생성+추가+반환.</summary>
+    /// <summary>Creates, adds and returns a violin trace (raw data set per position, KDE shape).</summary>
     function AddViolin(const APositions: TArray<Double>;
       const ADatasets: TArray<TArray<Double>>; const AName: string = ''): TChartTrace;
-    /// <summary>polar/radar 트레이스(각도°, 반지름) 생성+추가+반환.</summary>
+    /// <summary>Creates, adds and returns a polar/radar trace (angle °, radius).</summary>
     function AddPolar(const AThetaDeg, ARadius: TArray<Double>; const AName: string = ''): TChartTrace;
-    /// <summary>polar bar 트레이스 — 각도 인덱스·끝 반지름값·시작 반지름값(스택). 색 지정(알파 0=투명 스페이서, 렌더 스킵).</summary>
+    /// <summary>polar bar trace: angle index, end radius values, start radius values (stack). Color assignment (alpha 0 =
+/// transparent spacer, skipped in rendering).</summary>
     function AddPolarBar(const AAngleIdx, AValues, ABase: TArray<Double>;
       AColor: TChartColor; const AName: string = ''): TChartTrace;
-    /// <summary>반원(180도) gauge 트레이스(값, 범위) 생성+추가+반환.</summary>
+    /// <summary>Creates, adds and returns a semicircular (180 degree) gauge trace (value, range).</summary>
     function AddGauge(AValue, AMin, AMax: Double; const AName: string = ''): TChartTrace;
-    /// <summary>원형(270도) gauge 트레이스 생성+추가+반환.</summary>
+    /// <summary>Creates, adds and returns a circular (270 degree) gauge trace.</summary>
     function AddGaugeCircular(AValue, AMin, AMax: Double; const AName: string = ''): TChartTrace;
-    /// <summary>선형(가로 바) gauge 트레이스 생성+추가+반환.</summary>
+    /// <summary>Creates, adds and returns a linear (horizontal bar) gauge trace.</summary>
     function AddGaugeLinear(AValue, AMin, AMax: Double; const AName: string = ''): TChartTrace;
-    /// <summary>bullet 게이지 — AMeasure 값 막대 + ATarget 목표 마커 + [AMin,AMax] 범위.
-    /// 정성 밴드는 반환 트레이스의 Gauge.Segments 로 설정. KPI 대시보드용.</summary>
+    /// <summary>bullet gauge: AMeasure value bar + ATarget target marker + [AMin,AMax] range.
+    /// Qualitative bands are set with Gauge.Segments of the returned trace. For KPI dashboards.</summary>
     function AddBulletGauge(AMeasure, ATarget, AMin, AMax: Double; const AName: string = ''): TChartTrace;
-    /// <summary>indicator — KPI 단일 숫자 위젯(값 + 제목). 생성+추가+반환.</summary>
+    /// <summary>indicator: single-number KPI widget (value + title). Creates, adds and returns it.</summary>
     function AddIndicator(AValue: Double; const ATitle: string = ''): TChartTrace;
-    /// <summary>indicator + 증감 — 값과 기준값 비교(▲/▼). 생성+추가+반환.</summary>
+    /// <summary>indicator + change: compares the value with a reference value (▲/▼). Creates, adds and returns
+/// it.</summary>
     function AddIndicatorDelta(AValue, AReference: Double; const ATitle: string = ''): TChartTrace;
-    /// <summary>carpet — (a,b) 격자의 직교좌표 X/Y 격자([a행][b열]). 상수 a·b 격자선 렌더.</summary>
+    /// <summary>carpet: Cartesian X/Y grid of the (a,b) grid ([a row][b column]). Renders constant a and b grid
+/// lines.</summary>
     function AddCarpet(const AXGrid, AYGrid: TArray<TArray<Double>>;
       const AName: string = ''): TChartTrace;
-    /// <summary>ternary 트레이스(3성분 a/b/c) 생성+추가+반환.</summary>
+    /// <summary>Creates, adds and returns a ternary trace (three components a/b/c).</summary>
     function AddTernary(const AA, AB, AC: TArray<Double>; const AName: string = ''): TChartTrace;
-    /// <summary>treemap 트레이스(값 비례 타일) 생성+추가+반환.</summary>
+    /// <summary>Creates, adds and returns a treemap trace (tiles proportional to values).</summary>
     function AddTreemap(const AValues: TArray<Double>; const AName: string = ''): TChartTrace;
-    /// <summary>계층 treemap — 부모인덱스(-1=루트)+값+라벨로 중첩 사각 렌더.</summary>
+    /// <summary>Hierarchical treemap: renders nested rectangles from parent indexes (-1=root) + values +
+/// labels.</summary>
     function AddTreemapTree(const AParents, AValues: TArray<Double>;
       const ALabels: TArray<string>; const AName: string = ''): TChartTrace;
-    /// <summary>sunburst 트레이스(값 비례 링 세그먼트) 생성+추가+반환.</summary>
+    /// <summary>Creates, adds and returns a sunburst trace (ring segments proportional to values).</summary>
     function AddSunburst(const AValues: TArray<Double>; const AName: string = ''): TChartTrace;
-    /// <summary>계층 sunburst — 부모인덱스(-1=루트)+값+라벨로 중첩 링 렌더.</summary>
+    /// <summary>Hierarchical sunburst: renders nested rings from parent indexes (-1=root) + values + labels.</summary>
     function AddSunburstTree(const AParents, AValues: TArray<Double>;
       const ALabels: TArray<string>; const AName: string = ''): TChartTrace;
-    /// <summary>icicle 트레이스(값 비례 가로 분할) 생성+추가+반환.</summary>
+    /// <summary>Creates, adds and returns an icicle trace (horizontal split proportional to values).</summary>
     function AddIcicle(const AValues: TArray<Double>; const AName: string = ''): TChartTrace;
-    /// <summary>contour 트레이스(Z 격자 등고선) 생성+추가+반환.</summary>
+    /// <summary>Creates, adds and returns a contour trace (contour lines of a Z grid).</summary>
     function AddContour(const AZ: TArray<TArray<Double>>;
       const AColorscale: string = 'Viridis'; const AName: string = ''): TChartTrace;
-    /// <summary>image 트레이스(픽셀 색 격자) 생성+추가+반환.</summary>
+    /// <summary>Creates, adds and returns an image trace (grid of pixel colors).</summary>
     function AddImage(const APixels: TArray<TArray<TChartColor>>; const AName: string = ''): TChartTrace;
-    /// <summary>table 트레이스(헤더 + 셀) 생성+추가+반환.</summary>
+    /// <summary>Creates, adds and returns a table trace (header + cells).</summary>
     function AddTable(const AHeaders: TArray<string>;
       const ACells: TArray<TArray<string>>; const AName: string = ''): TChartTrace;
-    /// <summary>calendar 히트맵 트레이스(일별 값) 생성+추가+반환.</summary>
+    /// <summary>Creates, adds and returns a calendar heatmap trace (daily values).</summary>
     function AddCalendar(const AValues: TArray<Double>;
       const AColorscale: string = 'Greens'; const AName: string = ''): TChartTrace;
-    /// <summary>beeswarm 트레이스(위치별 원시 데이터셋) 생성+추가+반환.</summary>
+    /// <summary>Creates, adds and returns a beeswarm trace (raw data set per position).</summary>
     function AddBeeswarm(const APositions: TArray<Double>;
       const ADatasets: TArray<TArray<Double>>; const AName: string = ''): TChartTrace;
-    /// <summary>2D density(2D 히스토그램) — (X,Y) 점을 격자 비닝해 heatmap 트레이스로 생성+추가+반환.</summary>
+    /// <summary>2D density (2D histogram): bins the (X,Y) points into a grid and creates, adds and returns a heatmap
+/// trace.</summary>
     function AddDensity2D(const AX, AY: TArray<Double>; ABinsX: Integer = 20; ABinsY: Integer = 20;
       const AColorscale: string = 'Hot'; const AName: string = ''): TChartTrace;
-    /// <summary>parallel coordinates — 차원별 값 배열(ADims[d][record]) 생성+추가+반환.</summary>
+    /// <summary>Creates, adds and returns parallel coordinates from per-dimension value arrays
+/// (ADims[d][record]).</summary>
     function AddParallelCoords(const ADims: TArray<TArray<Double>>;
       const ALabels: TArray<string> = nil; const AName: string = ''): TChartTrace;
-    /// <summary>splom(산점도 행렬) — 차원별 값 배열 생성+추가+반환.</summary>
+    /// <summary>Creates, adds and returns a splom (scatter plot matrix) from per-dimension value arrays.</summary>
     function AddSplom(const ADims: TArray<TArray<Double>>;
       const ALabels: TArray<string> = nil; const AName: string = ''): TChartTrace;
-    /// <summary>sankey — 링크(소스/타깃 노드 인덱스, 값) + 노드 라벨 생성+추가+반환.</summary>
+    /// <summary>Creates, adds and returns a sankey from links (source/target node indexes, value) + node
+/// labels.</summary>
     function AddSankey(const ASources, ATargets, AValues: TArray<Double>;
       const ANodeLabels: TArray<string> = nil; const AName: string = ''): TChartTrace;
-    /// <summary>smith chart — 정규화 임피던스 (AResistance=r, AReactance=x) 생성+추가+반환.</summary>
+    /// <summary>Creates, adds and returns a smith chart from normalized impedance (AResistance=r,
+/// AReactance=x).</summary>
     function AddSmith(const AResistance, AReactance: TArray<Double>;
       const AName: string = ''): TChartTrace;
-    /// <summary>renko 트레이스 — 종가 시계열 + 벽돌 크기. 축 range 자동 설정.</summary>
+    /// <summary>renko trace: closing price series + brick size. Sets the axis ranges automatically.</summary>
     function AddRenko(const APrices: TArray<Double>; ABoxSize: Double;
       const AName: string = ''): TChartTrace;
-    /// <summary>kagi 트레이스 — 종가 시계열 + 반전 폭. 축 range 자동 설정.</summary>
+    /// <summary>kagi trace: closing price series + reversal width. Sets the axis ranges automatically.</summary>
     function AddKagi(const APrices: TArray<Double>; AReversal: Double;
       const AName: string = ''): TChartTrace;
-    /// <summary>point&amp;figure 트레이스 — 종가 시계열 + 박스 크기. 축 range 자동 설정.</summary>
+    /// <summary>point&amp;figure trace: closing price series + box size. Sets the axis ranges automatically.</summary>
     function AddPointFigure(const APrices: TArray<Double>; ABoxSize: Double;
       const AName: string = ''): TChartTrace;
-    /// <summary>equivolume 트레이스 — O/H/L/C + 거래량(폭). 축 range 자동 설정.</summary>
+    /// <summary>equivolume trace: O/H/L/C + volume (width). Sets the axis ranges automatically.</summary>
     function AddEquiVolume(const AOpen, AHigh, ALow, AClose, AVolume: TArray<Double>;
       const AName: string = ''): TChartTrace;
-    /// <summary>darvas 트레이스 — 종가 시계열(선 + 횡보 박스). 축 range 자동 설정.</summary>
+    /// <summary>darvas trace: closing price series (line + sideways boxes). Sets the axis ranges automatically.</summary>
     function AddDarvas(const APrices: TArray<Double>; const AName: string = ''): TChartTrace;
-    /// <summary>OHLC 트레이스(막대-틱, O/H/L/C) 생성+추가+반환.</summary>
+    /// <summary>Creates, adds and returns an OHLC trace (bar-tick, O/H/L/C).</summary>
     function AddOHLC(const AX, AOpen, AHigh, ALow, AClose: TArray<Double>;
       const AName: string = ''): TChartTrace;
-    /// <summary>parallel categories — 차원별 범주 인덱스 배열(ADims[d][record]) 생성+추가+반환.</summary>
-    /// <param name="ALabels">차원(축) 이름.</param>
-    /// <param name="ACategories">차원마다의 범주 이름(ACategories[d][범주 인덱스]). 박스 옆에 적는다.</param>
+    /// <summary>Creates, adds and returns parallel categories from per-dimension category index arrays
+/// (ADims[d][record]).</summary>
+    /// <param name="ALabels">Dimension (axis) names.</param>
+    /// <param name="ACategories">Category names per dimension (ACategories[d][category index]). Written next to the
+    /// boxes.</param>
     function AddParallelCategories(const ADims: TArray<TArray<Double>>;
       const ALabels: TArray<string> = nil; const AName: string = '';
       const ACategories: TArray<TArray<string>> = nil): TChartTrace;
-    /// <summary>surface 3D — Z 격자 + 선택적 X/Y 축좌표 + colorscale 생성+추가+반환.</summary>
+    /// <summary>Creates, adds and returns a surface 3D from a Z grid + optional X/Y axis coordinates +
+/// colorscale.</summary>
     function AddSurface3D(const AZ: TArray<TArray<Double>>;
       const AX: TArray<Double> = nil; const AY: TArray<Double> = nil;
       const AColorscale: string = 'Viridis'; const AName: string = ''): TChartTrace;
-    /// <summary>scatter3d — X/Y/Z 점군 생성+추가+반환.</summary>
+    /// <summary>scatter3d: creates, adds and returns an X/Y/Z point cloud.</summary>
     function AddScatter3D(const AX, AY, AZ: TArray<Double>; const AName: string = ''): TChartTrace;
-    /// <summary>3D 폴리라인 — 점들을 순서대로 연결. 깊이순 선분 정렬. Line 스타일 사용.</summary>
+    /// <summary>3D polyline: connects the points in order. Segments are sorted by depth. Uses the Line style.</summary>
     function AddLine3D(const AX, AY, AZ: TArray<Double>; const AName: string = ''): TChartTrace;
-    /// <summary>bubble3d — X/Y/Z 점군 + 포인트별 크기 생성+추가+반환.</summary>
+    /// <summary>bubble3d: creates, adds and returns an X/Y/Z point cloud + per-point size.</summary>
     function AddBubble3D(const AX, AY, AZ, ASizes: TArray<Double>; const AName: string = ''): TChartTrace;
-    /// <summary>mesh3d — 정점(X/Y/Z) + 면 인덱스(I/J/K 삼각형) 생성+추가+반환.</summary>
+    /// <summary>mesh3d: creates, adds and returns vertices (X/Y/Z) + face indexes (I/J/K triangles).</summary>
     function AddMesh3D(const AX, AY, AZ, AFaceI, AFaceJ, AFaceK: TArray<Double>;
       const AName: string = ''): TChartTrace;
-    /// <summary>cone — 3D 벡터장(점 X/Y/Z + 벡터 U/V/W) 생성+추가+반환.</summary>
+    /// <summary>cone: creates, adds and returns a 3D vector field (points X/Y/Z + vectors U/V/W).</summary>
     function AddCone3D(const AX, AY, AZ, AU, AV, AW: TArray<Double>;
       const AColorscale: string = 'Viridis'; const AName: string = ''): TChartTrace;
-    /// <summary>bar3D — 격자 높이(AZ[row][col])를 3D 큐브 막대로. 내부적으로 mesh3d 박스 생성.</summary>
+    /// <summary>bar3D: grid heights (AZ[row][col]) as 3D cube bars. Creates mesh3d boxes internally.</summary>
     function AddBar3D(const AZ: TArray<TArray<Double>>; const AName: string = ''): TChartTrace; overload;
-    /// <summary>bar3D(스택) — 각 셀 바닥을 ABaseZ[row][col] 오프셋에서 시작, 높이 AZ 만큼 쌓는다
-    /// (Stacked Bar3D). ABaseZ 가 셀보다 짧으면 그 셀은 0 기준. 색은 Fill.Color(시리즈 단색).</summary>
+    /// <summary>bar3D (stacked): the bottom of each cell starts at the offset ABaseZ[row][col] and stacks the height AZ
+    /// (Stacked Bar3D). If ABaseZ is shorter than the cells, that cell is based at 0. The color is Fill.Color (single
+    /// series color).</summary>
     function AddBar3D(const AZ, ABaseZ: TArray<TArray<Double>>; const AName: string = ''): TChartTrace; overload;
-    /// <summary>bar3D(셀별 색) — 각 셀을 AColors[row][col] 로 개별 채색(이미지→막대). 바닥 0.
-    /// 색은 Marker.ColorArray(정점별)로 저장, mesh3d 가 colorscale/단색보다 우선 적용.</summary>
+    /// <summary>bar3D (per-cell color): colors each cell individually with AColors[row][col] (image → bars). Base 0.
+    /// Colors are stored in Marker.ColorArray (per vertex), and mesh3d applies them over colorscale or single
+    /// color.</summary>
     function AddBar3D(const AZ: TArray<TArray<Double>>; const AColors: TArray<TArray<TChartColor>>;
       const AName: string = ''): TChartTrace; overload;
-    /// <summary>bellcurve — AData 의 평균·표준편차로 정규분포 곡선을 area 로 생성(원본→곡선 자동).</summary>
+    /// <summary>bellcurve: creates a normal distribution curve as an area from the mean and standard deviation of AData
+/// (source → curve automatically).</summary>
     function AddBellCurve(const AData: TArray<Double>; const AName: string = ''): TChartTrace;
-    /// <summary>pareto — AValues 를 내림차순 막대 + 누적% 라인(우측축). ALabels=범주. 막대 트레이스 반환.</summary>
+    /// <summary>pareto: AValues as bars in descending order + cumulative % line (right axis). ALabels = categories.
+/// Returns the bar trace.</summary>
     function AddPareto(const AValues: TArray<Double>; const ALabels: TArray<string> = nil;
       const AName: string = ''): TChartTrace;
-    /// <summary>trendline — (AX,AY)의 최소제곱 회귀 직선을 파선 line 트레이스로 추가(산점도 오버레이).</summary>
+    /// <summary>trendline: adds the least squares regression line of (AX,AY) as a dashed line trace (scatter plot
+/// overlay).</summary>
     function AddTrendline(const AX, AY: TArray<Double>; const AName: string = ''): TChartTrace;
-    /// <summary>wordcloud — AWords 단어를 AWeights 가중치 비례 크기로 나선 배치. 축 미표시.</summary>
+    /// <summary>wordcloud: places the AWords words in a spiral at sizes proportional to the AWeights weights. No
+/// axes.</summary>
     function AddWordcloud(const AWords: TArray<string>; const AWeights: TArray<Double>;
       const AName: string = ''): TChartTrace;
 
-    /// <summary>트레이스 목록. Figure 가 소유하며 해제한다.</summary>
+    /// <summary>Trace list. Owned and freed by the Figure.</summary>
     property Data: TObjectList<TChartTrace> read FData;
-    /// <summary>데이터 외 표현 요소(레이아웃). Figure 가 소유·해제.</summary>
+    /// <summary>Presentation elements other than data (layout). Owned and freed by the Figure.</summary>
     property Layout: TChartLayout read FLayout;
-    /// <summary>멀티그리드 서브플롯 목록 — 비어 있으면 단일 plot(기본). 각 요소는 독립 단일 plot figure.</summary>
+    /// <summary>List of multi-grid subplots: if empty, a single plot (default). Each element is an independent
+/// single-plot figure.</summary>
     property SubPlots: TObjectList<TChartFigure> read FSubPlots;
-    /// <summary>이 figure 가 서브플롯일 때 부모 표면에서 차지하는 정규화(0..1) 사각형(top/height 등).</summary>
+    /// <summary>When this figure is a subplot, the normalized (0..1) rectangle it occupies on the parent surface
+/// (top/height and so on).</summary>
     property PanelRect01: TRectF read FPanelRect01 write FPanelRect01;
   end;
 
-/// <summary>누적 막대의 시리즈별 바닥값 계산 — bases[s][i] = sum(series[0..s-1][i]).
-/// 첫 시리즈의 base 는 전부 0. 음수도 그대로 누적.</summary>
+/// <summary>Computes the base values of each series of stacked bars: bases[s][i] = sum(series[0..s-1][i]).
+/// The base of the first series is all 0. Negative values are accumulated as they are.</summary>
 function StackBases(const ASeries: TArray<TArray<Double>>): TArray<TArray<Double>>;
-/// <summary>자리마다 시리즈의 합을 100 으로 놓은 몫. 음수는 0 으로 보고, 합이 0 인 자리는 모두 0 이다.
-/// 길이가 다른 행은 가장 긴 행에 맞춘다(모자란 자리는 0).</summary>
+/// <summary>Shares with the sum of the series at each position taken as 100. Negatives count as 0, and a position
+/// with sum 0 is all 0.
+/// Rows of different lengths are fitted to the longest one (missing positions are 0).</summary>
 function StackPercents(const ASeries: TArray<TArray<Double>>): TArray<TArray<Double>>;
 
 implementation

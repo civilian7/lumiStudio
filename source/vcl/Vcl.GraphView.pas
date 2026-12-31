@@ -1,14 +1,15 @@
-﻿{ 노드-링크 그래프 보기 — 점과 선을 받아 스스로 배치하고, 확대·이동·끌기·강조를 한다.
+﻿{ Node-link graph view - takes points and lines, lays them out itself, and does zoom, pan, drag and highlight.
 
-  주의: <b>무엇의 그래프인지 모른다.</b> 점은 열쇠(<c>Id</c>)와 이름뿐이고, 누르면 열쇠를 알려 줄 뿐이다 — 문서
-  그래프·의존 관계·가계 어느 것이든 부르는 쪽이 뜻을 붙인다. 배치는 <see cref="TGraphLayout"/> 가 맡고, 이
-  컨트롤은 화면 좌표와 손놀림만 다룬다.
+  Warning: it does not know what the graph is of. A point is only a key (<c>Id</c>) and a name, and pressing it only
+  reports the key - whether a document graph, dependencies or a family tree, the caller gives it meaning. Layout is
+  <see cref="TGraphLayout"/>'s job, and this control handles only screen coordinates and gestures.
 
-  주의: <b>좌표는 둘이다.</b> 배치는 <b>논리 좌표</b>(96DPI 픽셀, DPI 와 무관)에서 풀고, 그릴 때
-  <c>확대 × 배율</c> 을 곱하고 이동을 더해 장치 픽셀로 옮긴다. 그래서 모니터를 옮겨도 배치가 흔들리지 않는다.
+  Warning: there are two coordinate systems. Layout is solved in logical coordinates (96 DPI pixels, independent of
+  DPI), and at drawing they are multiplied by <c>zoom × scale</c>, translated and converted to device pixels. So the
+  layout does not shake when moving monitors.
 
-  주의: <b>사용자가 화면을 만지기 전에는 늘 「전체 보기」를 따라간다.</b> 점이 자리를 찾아가는 동안 화면 밖으로
-  흩어지면 볼 것이 없다. 한 번이라도 확대·이동하면 그때부터는 사용자의 시점을 지킨다. }
+  Warning: until the user touches the view it always follows "fit all". If points scatter off screen while finding
+  their places there is nothing to see. Once zoomed or panned, the user's viewpoint is kept from then on. }
 unit Vcl.GraphView;
 
 interface
@@ -29,19 +30,19 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>점 이름을 언제 보일지.</summary>
+  /// <summary>When to show point names.</summary>
   TGraphLabels = (
     glAuto,
     glAlways,
     glNever
   );
 
-  /// <summary>점 하나에 대한 알림.</summary>
-  /// <param name="ASender">그래프 보기.</param>
-  /// <param name="AId">그 점의 열쇠. 점에서 벗어났으면(호버) 빈 문자열.</param>
+  /// <summary>Notification about one point.</summary>
+  /// <param name="ASender">The graph view.</param>
+  /// <param name="AId">Key of that point. Empty string if (hover) moved off a point.</param>
   TGraphNodeEvent = procedure(ASender: TObject; const AId: string) of object;
 
-  /// <summary>떠 있는 확대 막대에서 맞힌 자리.</summary>
+  /// <summary>Place hit on the floating zoom bar.</summary>
   TZoomBarHit = (
     zbhNone,
     zbhIn,
@@ -51,48 +52,53 @@ type
     zbhActual
   );
 
-  /// <summary>논리 좌표(96DPI) ↔ 화면 좌표 변환과 확대·이동 값.</summary>
-  /// <remarks>주의: 원점은 <b>클라이언트 가운데</b>다 — <c>화면 = 가운데 + 이동 + 논리 × (확대 × 배율)</c>.
-  ///   이동값은 장치 px 라 DPI 가 바뀌면 <see cref="Rescale"/> 로 같은 비율만큼 옮겨야 보던 자리가 남는다.
-  ///   <para>그래프 보기(<see cref="TGraphView"/>)와 다른 확대·이동 화면(예: 앱의 캔버스)이 함께 쓴다.</para></remarks>
+  /// <summary>Conversion between logical coordinates (96 DPI) and screen coordinates, with the zoom and pan
+/// values.</summary>
+  /// <remarks>Warning: the origin is the client center - <c>screen = center + pan + logical × (zoom × scale)</c>.
+  ///   The pan is in device px, so when DPI changes it must be moved by the same ratio with <see cref="Rescale"/> to
+  ///   keep the place you were looking at.
+  ///   <para>Shared by the graph view (<see cref="TGraphView"/>) and other zoom and pan screens (for example an app's
+  ///   canvas).</para></remarks>
   TZoomViewport = record
-    /// <summary>확대(1 = 실제 크기).</summary>
+    /// <summary>Zoom (1 = actual size).</summary>
     Zoom: Single;
-    /// <summary>가로 이동(장치 px).</summary>
+    /// <summary>Horizontal pan (device px).</summary>
     PanX: Single;
-    /// <summary>세로 이동(장치 px).</summary>
+    /// <summary>Vertical pan (device px).</summary>
     PanY: Single;
 
-    /// <summary>확대 1, 이동 0.</summary>
+    /// <summary>Zoom 1, pan 0.</summary>
     class function Create: TZoomViewport; static;
-    /// <summary>화면 점을 논리 점으로.</summary>
-    /// <param name="AX">화면(클라이언트) 가로 자리.</param>
-    /// <param name="AY">화면(클라이언트) 세로 자리.</param>
-    /// <param name="AClientW">클라이언트 폭(장치 px).</param>
-    /// <param name="AClientH">클라이언트 높이(장치 px).</param>
-    /// <param name="ADeviceScale">DPI 배율(<c>CurrentPPI / 96</c>).</param>
-    /// <returns>논리 좌표.</returns>
+    /// <summary>Screen point to logical point.</summary>
+    /// <param name="AX">Screen (client) horizontal position.</param>
+    /// <param name="AY">Screen (client) vertical position.</param>
+    /// <param name="AClientW">Client width (device px).</param>
+    /// <param name="AClientH">Client height (device px).</param>
+    /// <param name="ADeviceScale">DPI scale (<c>CurrentPPI / 96</c>).</param>
+    /// <returns>Logical coordinates.</returns>
     function  ToLogical(AX, AY: Single; AClientW, AClientH: Integer; ADeviceScale: Single): TPointF;
-    /// <summary>논리 점을 화면 점으로(<see cref="ToLogical"/> 의 역).</summary>
-    /// <returns>클라이언트 좌표(장치 px).</returns>
+    /// <summary>Logical point to screen point (inverse of <see cref="ToLogical"/>).</summary>
+    /// <returns>Client coordinates (device px).</returns>
     function  ToScreen(AX, AY: Single; AClientW, AClientH: Integer; ADeviceScale: Single): TPointF;
-    /// <summary>확대를 바꾸되 화면 자리(AX, AY)의 논리 점이 제자리에 남게 한다.</summary>
-    /// <param name="AZoom">새 확대 — <paramref name="AMinZoom"/>~<paramref name="AMaxZoom"/> 로 자른다.</param>
+    /// <summary>Changes the zoom so that the logical point at screen position (AX, AY) stays in place.</summary>
+    /// <param name="AZoom">New zoom - clamped to <paramref name="AMinZoom"/>~<paramref name="AMaxZoom"/>.</param>
     procedure ZoomAt(AZoom, AX, AY: Single; AClientW, AClientH: Integer; ADeviceScale, AMinZoom, AMaxZoom: Single);
-    /// <summary>논리 상자가 여백을 두고 화면에 들어오게 확대·이동한다.</summary>
-    /// <param name="ABox">들어와야 할 논리 상자.</param>
-    /// <param name="AMargin">가장자리 여백(96DPI 논리 px).</param>
-    /// <param name="AMaxFitZoom">맞출 때 넘지 않을 확대 — 상자가 납작하면 끝없이 커지는 것을 막는다(그래프는 1).</param>
+    /// <summary>Zooms and pans so the logical box fits on screen with margins.</summary>
+    /// <param name="ABox">Logical box that must fit.</param>
+    /// <param name="AMargin">Edge margin (96 DPI logical px).</param>
+    /// <param name="AMaxFitZoom">Zoom not to exceed when fitting - prevents endless growth when the box is flat (the
+    /// graph uses 1).</param>
     procedure FitBox(const ABox: TRectF; AClientW, AClientH: Integer; ADeviceScale, AMargin, AMinZoom, AMaxZoom,
       AMaxFitZoom: Single);
-    /// <summary>화면 px 만큼 옮긴다.</summary>
+    /// <summary>Moves by the given screen px.</summary>
     procedure PanBy(ADX, ADY: Single);
-    /// <summary>DPI 가 M/D 로 바뀌었다 — 이동값을 같은 비율로 옮긴다(<c>ChangeScale</c> 에서 부른다).</summary>
+    /// <summary>DPI changed to M/D - moves the pan by the same ratio (called from <c>ChangeScale</c>).</summary>
     procedure Rescale(M, D: Integer);
   end;
 
-  /// <summary>설계 화면에서 넣는 점 하나 — <see cref="TGraphView.Nodes"/> 의 항목.</summary>
-  /// <remarks>값을 바꾸면 곧바로 그래프에 들어간다. 자리는 배치가 정하므로 담지 않는다.</remarks>
+  /// <summary>One point entered in the designer - an item of <see cref="TGraphView.Nodes"/>.</summary>
+  /// <remarks>Changing a value goes into the graph right away. The position is decided by the layout, so it is not
+  /// held.</remarks>
   TGraphNodeItem = class(TCollectionItem)
   private
     FCaption: string;
@@ -110,22 +116,22 @@ type
   public
     constructor Create(ACollection: TCollection); override;
     procedure Assign(ASource: TPersistent); override;
-    /// <summary>그래프에 넣을 점 자료.</summary>
+    /// <summary>Point data to put into the graph.</summary>
     function  ToNode: TGraphNode;
   published
-    /// <summary>점의 열쇠 — 선이 이 값으로 점을 가리킨다. 비어 있으면 그래프에 넣지 않는다.</summary>
+    /// <summary>Key of the point - lines point to points with this value. If empty it is not put into the graph.</summary>
     property Id: string read FId write SetId;
-    /// <summary>점 옆에 보일 이름.</summary>
+    /// <summary>Name shown next to the point.</summary>
     property Caption: string read FCaption write SetCaption;
-    /// <summary>색 무리. 같은 값이면 같은 색이다.</summary>
+    /// <summary>Color group. The same value gets the same color.</summary>
     property Group: Integer read FGroup write SetGroup default 0;
-    /// <summary>흐리게 그릴지.</summary>
+    /// <summary>Whether to draw faintly.</summary>
     property Dim: Boolean read FDim write SetDim default False;
-    /// <summary>점의 색. <c>clNone</c> 이면 무리 색을 쓴다.</summary>
+    /// <summary>Color of the point. <c>clNone</c> uses the group color.</summary>
     property Color: TColor read FColor write SetColor default clNone;
   end;
 
-  /// <summary>설계 화면에서 넣는 선 하나 — <see cref="TGraphView.Edges"/> 의 항목.</summary>
+  /// <summary>One line entered in the designer - an item of <see cref="TGraphView.Edges"/>.</summary>
   TGraphEdgeItem = class(TCollectionItem)
   private
     FFromId: string;
@@ -137,42 +143,46 @@ type
   public
     procedure Assign(ASource: TPersistent); override;
   published
-    /// <summary>선이 나가는 점의 열쇠.</summary>
+    /// <summary>Key of the point the line leaves.</summary>
     property FromId: string read FFromId write SetFromId;
-    /// <summary>선이 들어가는 점의 열쇠. 모르는 점·자기 자신을 가리키면 그래프에 넣지 않는다(항목은 남는다).</summary>
+    /// <summary>Key of the point the line enters. If it points to an unknown point or itself it is not put into the graph
+/// (the item stays).</summary>
     property ToId: string read FToId write SetToId;
   end;
 
-  /// <summary>점 목록 — <see cref="TGraphView.Nodes"/>.</summary>
+  /// <summary>Point list - <see cref="TGraphView.Nodes"/>.</summary>
   TGraphNodes = class(TOwnedCollection)
   private
     function  GetItem(AIndex: Integer): TGraphNodeItem;
   protected
     procedure Update(AItem: TCollectionItem); override;
   public
-    /// <summary>항목을 하나 더한다.</summary>
+    /// <summary>Adds one item.</summary>
     function  Add: TGraphNodeItem;
-    /// <summary>번호로 항목을 얻는다.</summary>
+    /// <summary>Gets an item by index.</summary>
     property Items[AIndex: Integer]: TGraphNodeItem read GetItem; default;
   end;
 
-  /// <summary>선 목록 — <see cref="TGraphView.Edges"/>.</summary>
+  /// <summary>Line list - <see cref="TGraphView.Edges"/>.</summary>
   TGraphEdges = class(TOwnedCollection)
   private
     function  GetItem(AIndex: Integer): TGraphEdgeItem;
   protected
     procedure Update(AItem: TCollectionItem); override;
   public
-    /// <summary>항목을 하나 더한다.</summary>
+    /// <summary>Adds one item.</summary>
     function  Add: TGraphEdgeItem;
-    /// <summary>번호로 항목을 얻는다.</summary>
+    /// <summary>Gets an item by index.</summary>
     property Items[AIndex: Integer]: TGraphEdgeItem read GetItem; default;
   end;
 
-  /// <summary>오른쪽 가장자리에 떠 있는 확대 막대(확대·로그 눈금 슬라이더·축소·창에 맞춤·실제 크기) — 그리기와 맞히기.</summary>
-  /// <remarks>주의: 컨트롤이 아니다 — 쓰는 컨트롤이 제 <c>DoPaintD2D</c> 맨 끝에서 <see cref="Paint"/> 를, 마우스 처리 맨 앞에서
-  ///   <see cref="HitTest"/> 를 부른다. 그리기와 맞히기가 <b>같은 식</b>을 쓰므로 둘이 어긋나지 않는다.
-  ///   <para>주의: <c>APPI</c> 는 치수를 키우는 배율이다 — 앱 줌을 쓰는 컨트롤은 <c>CurrentPPI × ZoomFactor</c> 를 넘긴다.</para></remarks>
+  /// <summary>Zoom bar floating at the right edge (zoom in, log scale slider, zoom out, fit window, actual size) -
+/// drawing and hit testing.</summary>
+  /// <remarks>Warning: it is not a control - the control using it calls <see cref="Paint"/> at the very end of its own
+  ///   <c>DoPaintD2D</c> and <see cref="HitTest"/> at the very start of mouse handling. Drawing and hit testing use
+  ///   the same formulas, so they do not diverge.
+  ///   <para>Warning: <c>APPI</c> is the scale that enlarges sizes - a control using app zoom passes
+  ///   <c>CurrentPPI × ZoomFactor</c>.</para></remarks>
   TZoomBar = class
   private
     FBottomRight: Boolean;
@@ -184,41 +194,42 @@ type
     function  ThumbY(AZoom: Single; const AClient: TRect; APPI: Integer): Integer;
     function  TrackRect(const AClient: TRect; APPI: Integer): TRect;
   public
-    /// <summary>슬라이더 손잡이의 가운데 자리 (클라이언트 좌표) — 그 확대일 때.</summary>
+    /// <summary>Center of the slider handle (client coordinates) - at that zoom.</summary>
     function  ThumbPoint(AZoom: Single; const AClient: TRect; APPI: Integer): TPoint;
-    /// <summary>만든다.</summary>
-    /// <param name="AMinZoom">슬라이더 맨 아래 확대.</param>
-    /// <param name="AMaxZoom">슬라이더 맨 위 확대.</param>
+    /// <summary>Creates it.</summary>
+    /// <param name="AMinZoom">Zoom at the bottom of the slider.</param>
+    /// <param name="AMaxZoom">Zoom at the top of the slider.</param>
     constructor Create(AMinZoom, AMaxZoom: Single);
 
-    /// <summary>그 자리가 막대의 어디인가.</summary>
-    /// <param name="AX">클라이언트 가로 자리.</param>
-    /// <param name="AY">클라이언트 세로 자리.</param>
-    /// <param name="AClient">막대를 띄울 클라이언트 사각형.</param>
-    /// <param name="APPI">치수 배율(96 = 100%).</param>
-    /// <returns>맞힌 자리. 막대 밖이면 <c>zbhNone</c>.</returns>
+    /// <summary>Where on the bar that position is.</summary>
+    /// <param name="AX">Client horizontal position.</param>
+    /// <param name="AY">Client vertical position.</param>
+    /// <param name="AClient">Client rectangle the bar floats over.</param>
+    /// <param name="APPI">Size scale (96 = 100%).</param>
+    /// <returns>The hit place. <c>zbhNone</c> outside the bar.</returns>
     function  HitTest(AX, AY: Integer; const AClient: TRect; APPI: Integer): TZoomBarHit;
-    /// <summary>막대를 그린다 — 호버한 단추의 설명은 막대 왼쪽에 직접 그린다.</summary>
-    /// <param name="ACanvas">열린 D2D 프레임.</param>
-    /// <param name="AFontName">글꼴 이름(보통 컨트롤의 <c>Font.Name</c>).</param>
-    /// <param name="AZoom">지금 확대 — 손잡이 자리와 퍼센트 글에 쓴다.</param>
+    /// <summary>Draws the bar - the description of a hovered button is drawn directly left of the bar.</summary>
+    /// <param name="ACanvas">Open D2D frame.</param>
+    /// <param name="AFontName">Font name (usually the control's <c>Font.Name</c>).</param>
+    /// <param name="AZoom">Current zoom - used for the handle position and the percent text.</param>
     procedure Paint(ACanvas: TD2DCanvas; const AFontName: string; AZoom: Single; const AClient: TRect; APPI: Integer);
-    /// <summary>슬라이더의 세로 자리를 확대로(로그 눈금) — 확대를 바꾸지는 않는다. 부르는 쪽이 제 뷰포트에 넣는다.</summary>
+    /// <summary>Slider vertical position to zoom (log scale) - does not change the zoom. The caller puts it into its
+/// viewport.</summary>
     function  ZoomFromSlider(AY: Integer; const AClient: TRect; APPI: Integer): Single;
 
-    /// <summary>오른쪽 아래 구석에 놓는다(기본은 오른쪽 가장자리 가운데).</summary>
+    /// <summary>Places it in the bottom right corner (default is the middle of the right edge).</summary>
     property BottomRight: Boolean read FBottomRight write FBottomRight;
-    /// <summary>마우스가 올라간 자리 — 그리기가 강조에 쓴다. 바뀌면 부르는 쪽이 다시 그린다.</summary>
+    /// <summary>Place the mouse is over - used by drawing for highlight. The caller repaints when it changes.</summary>
     property Hover: TZoomBarHit read FHover write FHover;
-    /// <summary>슬라이더 맨 위 확대.</summary>
+    /// <summary>Zoom at the top of the slider.</summary>
     property MaxZoom: Single read FMaxZoom;
-    /// <summary>슬라이더 맨 아래 확대.</summary>
+    /// <summary>Zoom at the bottom of the slider.</summary>
     property MinZoom: Single read FMinZoom;
-    /// <summary>슬라이더를 끄는 중인가.</summary>
+    /// <summary>Whether the slider is being dragged.</summary>
     property SliderDrag: Boolean read FSliderDrag write FSliderDrag;
   end;
 
-  /// <summary>노드-링크 그래프 보기.</summary>
+  /// <summary>Node-link graph view.</summary>
   [ComponentPlatforms(pfidWindows)]
   TGraphView = class(TCustomControl, IAccessibleControl, IViewTarget)
   private
@@ -230,8 +241,10 @@ type
     FHot: Integer;
     FLastAt: TPoint;
     FLayout: TGraphLayout;
-    { 코드(AddNode 따위)가 그래프를 바꾼 횟수와, Nodes·Edges 가 마지막으로 그래프와 맞춘 판.
-      주의: 둘이 다르면 Nodes·Edges 를 읽는 순간 그래프에서 다시 뜬다 — 그래서 .dfm 에 쓰는 것은 늘 지금 그래프다. }
+    { The number of times code (AddNode and so on) changed the graph, and the version Nodes and Edges last matched with
+      the graph.
+      Warning: if the two differ, reading Nodes or Edges rebuilds them from the graph - so what is written to .dfm is
+      always the current graph. }
     FModelVersion: Integer;
     FNodes: TGraphNodes;
     FPanning: Boolean;
@@ -284,9 +297,9 @@ type
     procedure DoEnter; override;
     procedure DoExit; override;
     function  DoMouseWheel(AShift: TShiftState; AWheelDelta: Integer; AMousePos: TPoint): Boolean; override;
-    /// <summary>점을 눌렀다 — <see cref="OnNodeClick"/> 를 낸다.</summary>
+    /// <summary>A point was clicked - raises <see cref="OnNodeClick"/>.</summary>
     procedure DoNodeClick(const AId: string); virtual;
-    /// <summary>호버한 점이 바뀌었다 — <see cref="OnNodeHover"/> 를 낸다.</summary>
+    /// <summary>The hovered point changed - raises <see cref="OnNodeHover"/>.</summary>
     procedure DoNodeHover(const AId: string); virtual;
     function  UsesStyleFont: Boolean; override;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
@@ -325,51 +338,60 @@ type
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
-    /// <summary>점·선을 한꺼번에 넣기 시작한다 — <see cref="EndUpdate"/> 까지 배치와 그리기를 미룬다.</summary>
+    /// <summary>Starts putting points and lines in all at once - layout and drawing are deferred until
+/// <see cref="EndUpdate"/>.</summary>
     procedure BeginUpdate;
-    /// <summary>넣기를 끝낸다 — 새 점을 이웃 곁에 놓고 배치를 돌린다.</summary>
+    /// <summary>Ends putting in - places new points next to neighbors and runs the layout.</summary>
     procedure EndUpdate;
-    /// <summary>점·선을 모두 지운다. 사용자의 시점도 잊는다(다음 배치는 다시 전체 보기를 따라간다).</summary>
+    /// <summary>Deletes all points and lines. Also forgets the user's viewpoint (the next layout follows fit all
+/// again).</summary>
     procedure Clear;
-    /// <summary>선만 모두 지운다 — 점과 자리는 그대로. 선을 통째로 다시 넣을 때(<see cref="BeginUpdate"/> 안에서).</summary>
+    /// <summary>Deletes only all lines - points and positions remain. When putting all lines in again (inside
+/// <see cref="BeginUpdate"/>).</summary>
     procedure ClearEdges;
-    /// <summary>점을 더한다. 같은 <c>Id</c> 가 있으면 이름·무리·흐림만 바꾸고 자리는 그대로 둔다.</summary>
-    /// <param name="ANode">점. <c>Id</c> 는 비울 수 없다(비면 무시).</param>
+    /// <summary>Adds a point. If the same <c>Id</c> exists, only name, group and faintness change and the position
+/// stays.</summary>
+    /// <param name="ANode">The point. <c>Id</c> cannot be empty (ignored if empty).</param>
     procedure AddNode(const ANode: TGraphNode);
-    /// <summary>선을 더한다. 모르는 점·자기 자신·같은 방향의 거듭은 무시한다.</summary>
+    /// <summary>Adds a line. Unknown points, self loops and repeats in the same direction are ignored.</summary>
     procedure AddEdge(const AFrom, ATo: string);
-    /// <summary>점과 그 점에 닿은 선을 지운다.</summary>
+    /// <summary>Deletes a point and the lines touching it.</summary>
     procedure RemoveNode(const AId: string);
-    /// <summary>그 점에서 나가는 선만 지운다 — 한 점의 선을 다시 넣을 때(<see cref="BeginUpdate"/> 안에서).</summary>
+    /// <summary>Deletes only the lines going out of that point - when putting one point's lines in again (inside
+/// <see cref="BeginUpdate"/>).</summary>
     procedure RemoveEdgesFrom(const AId: string);
-    /// <summary>모든 점이 화면에 들어오게 확대·이동한다. 이후 배치가 움직여도 계속 따라간다.</summary>
+    /// <summary>Zooms and pans so that all points fit on screen. Keeps following as the layout moves afterwards.</summary>
     procedure FitAll;
-    /// <summary>보기 명령을 할 수 있는가(IViewTarget).</summary>
+    /// <summary>Whether the view command can be done (IViewTarget).</summary>
     function  CanView(ACommand: TViewCommand): Boolean;
-    /// <summary>보기 명령을 수행한다(IViewTarget).</summary>
+    /// <summary>Performs the view command (IViewTarget).</summary>
     procedure ExecuteView(ACommand: TViewCommand);
-    /// <summary>그 점을 화면 가운데로 옮긴다(확대는 그대로).</summary>
+    /// <summary>Moves that point to the middle of the screen (zoom unchanged).</summary>
     procedure CenterOn(const AId: string);
-    /// <summary>그 열쇠의 점이 있는가.</summary>
+    /// <summary>Whether there is a point with that key.</summary>
     function  HasNode(const AId: string): Boolean;
 
-    /// <summary>강조를 고정할 점 — 호버하지 않을 때 이 점과 이웃을 밝힌다. 비우면 고정 없음.</summary>
+    /// <summary>Point to keep highlighted - when not hovering, this point and its neighbors are lit. Empty means
+/// none.</summary>
     property FocusId: string read FFocusId write SetFocusId;
-    /// <summary>점 수.</summary>
+    /// <summary>Number of points.</summary>
     property NodeCount: Integer read GetNodeCount;
-    /// <summary>선 수.</summary>
+    /// <summary>Number of lines.</summary>
     property EdgeCount: Integer read GetEdgeCount;
   published
     property Align;
     property Anchors;
-    /// <summary>선 목록 — 설계 화면에서 넣는 선. 읽으면 지금 그래프의 선이다(<see cref="AddEdge"/> 로 넣은 것도).</summary>
-    /// <remarks>주의: 점보다 먼저 넣어도 된다 — 바뀔 때마다 선을 모두 다시 넣는다.</remarks>
+    /// <summary>Line list - lines entered in the designer. Reading gives the current lines of the graph (including those
+/// added with <see cref="AddEdge"/>).</summary>
+    /// <remarks>Warning: they may be put in before the points - all lines are put in again on every change.</remarks>
     property Edges: TGraphEdges read GetEdges write SetEdges stored IsEdgesStored;
     property Enabled;
     property Font;
     property Hint;
-    /// <summary>점 목록 — 설계 화면에서 넣는 점. 읽으면 지금 그래프의 점이다(<see cref="AddNode"/> 로 넣은 것도).</summary>
-    /// <remarks>주의: 코드로 그래프를 바꾼 뒤 이 목록을 읽으면 항목을 새로 만든다 — 그 전에 쥐고 있던 항목은 사라진다.</remarks>
+    /// <summary>Point list - points entered in the designer. Reading gives the current points of the graph (including
+/// those added with <see cref="AddNode"/>).</summary>
+    /// <remarks>Warning: reading this list after code changed the graph creates the items anew - items held before are
+    /// gone.</remarks>
     property Nodes: TGraphNodes read GetNodes write SetNodes stored IsNodesStored;
     property ParentFont;
     property PopupMenu;
@@ -377,14 +399,16 @@ type
     property TabOrder;
     property TabStop default True;
     property Visible;
-    /// <summary>점 이름을 언제 보일지 — <c>glAuto</c> 는 충분히 확대했거나 강조 중인 점만.</summary>
+    /// <summary>When to show point names - <c>glAuto</c> only when zoomed in enough or for highlighted points.</summary>
     property ShowLabels: TGraphLabels read FShowLabels write SetShowLabels default glAuto;
-    /// <summary>오른쪽 가장자리에 떠 있는 확대 막대(확대·슬라이더·축소·창에 맞춤·실제 크기)를 보일지.</summary>
-    /// <remarks>ERD 뷰어(<c>TErdViewer</c>)와 같은 모양·같은 자리다 — 두 화면을 오가도 손이 같은 곳으로 간다.</remarks>
+    /// <summary>Whether to show the zoom bar floating at the right edge (zoom in, slider, zoom out, fit window, actual
+/// size).</summary>
+    /// <remarks>Same look and place as the ERD viewer (<c>TErdViewer</c>) - the hand goes to the same spot moving
+    /// between the two screens.</remarks>
     property ShowZoomBar: Boolean read FShowZoomBar write SetShowZoomBar default True;
-    /// <summary>점을 눌렀다(끌지 않고 뗐다). 키보드 Enter 도 같다.</summary>
+    /// <summary>A point was clicked (released without dragging). Keyboard Enter too.</summary>
     property OnNodeClick: TGraphNodeEvent read FOnNodeClick write FOnNodeClick;
-    /// <summary>마우스가 올라간 점이 바뀌었다. 점을 벗어나면 빈 열쇠로 온다.</summary>
+    /// <summary>The point under the mouse changed. Leaving a point arrives with an empty key.</summary>
     property OnNodeHover: TGraphNodeEvent read FOnNodeHover write FOnNodeHover;
   end;
 

@@ -1,11 +1,12 @@
 /// <summary>
-///   이 PC 에 깔린 ODBC 드라이버를 알아보고, 없는 것을 winget 으로 받아 설치합니다.
+///   Finds out the ODBC drivers installed on this PC and gets and installs missing ones with winget.
 /// </summary>
 /// <remarks>
-///   SQL Server·ODBC 연결은 드라이버를 지정하지 않으면 깔린 것 중 새것(ODBC Driver 18 → 17 → Windows 의
-///   옛 "SQL Server")을 씁니다. 옛 드라이버는 SQL Server 2005 뒤의 타입을 몰라 date·time·datetime2 열이
-///   글로 옵니다. 새 드라이버가 없는 PC 에서는 앱이 <c>TOdbcDrivers.HasModernSqlServerDriver</c> 로 알아보고
-///   <c>InstallSqlServerDriver</c> 로 설치할 수 있습니다 — 라이브러리가 스스로 설치하지는 않습니다.
+///   An SQL Server or ODBC connection that does not specify a driver uses the newest installed one (ODBC Driver 18
+///   → 17 → Windows's old "SQL Server"). The old driver does not know types after SQL Server 2005, so date, time
+///   and datetime2 columns come as text. On a PC without a new driver, an app can find out with
+///   <c>TOdbcDrivers.HasModernSqlServerDriver</c> and install with <c>InstallSqlServerDriver</c> — the library
+///   does not install by itself.
 /// </remarks>
 unit Data.Sql.Odbc.Drivers;
 
@@ -18,51 +19,54 @@ uses
 {$ENDREGION}
 
 const
-  /// <summary>Microsoft ODBC Driver 18 for SQL Server 의 드라이버 이름과 winget 패키지.</summary>
+  /// <summary>Driver name and winget package of Microsoft ODBC Driver 18 for SQL Server.</summary>
   ODBC_SQLSERVER_18 = 'ODBC Driver 18 for SQL Server';
   ODBC_SQLSERVER_17 = 'ODBC Driver 17 for SQL Server';
   ODBC_SQLSERVER_OLD = 'SQL Server';
   WINGET_SQLSERVER_DRIVER = 'Microsoft.msodbcsql.18';
 
-  /// <summary>PostgreSQL ODBC 드라이버(psqlODBC)의 winget 패키지.</summary>
+  /// <summary>winget package of the PostgreSQL ODBC driver (psqlODBC).</summary>
   WINGET_POSTGRESQL_DRIVER = 'PostgreSQL.psqlODBC';
 
-  /// <summary>설치를 기다리는 기본 시간(ms).</summary>
+  /// <summary>Default time to wait for installation (ms).</summary>
   ODBC_INSTALL_TIMEOUT = 10 * 60 * 1000;
 
 type
-  /// <summary>깔린 ODBC 드라이버 조회와 설치.</summary>
+  /// <summary>Querying and installing the installed ODBC drivers.</summary>
   TOdbcDrivers = class
   public
-    /// <summary>이 PC 에 깔린 64비트 ODBC 드라이버 이름들.</summary>
+    /// <summary>Names of the 64-bit ODBC drivers installed on this PC.</summary>
     class function Installed: TArray<string>; static;
 
-    /// <summary>그 이름의 드라이버가 깔려 있는지(대소문자 무시).</summary>
+    /// <summary>Whether the driver of that name is installed (case-insensitive).</summary>
     class function IsInstalled(const ADriverName: string): Boolean; static;
 
-    /// <summary>드라이버를 지정하지 않은 SQL Server 연결이 쓸 드라이버 이름. 하나도 없으면 빈 글.</summary>
+    /// <summary>Driver name an SQL Server connection without a specified driver uses. Empty text if there is
+/// none.</summary>
     class function SqlServerDriver: string; static;
 
-    /// <summary>date·time·datetime2 를 아는 SQL Server 드라이버(18 이나 17)가 깔려 있는지.</summary>
+    /// <summary>Whether an SQL Server driver that knows date, time and datetime2 (18 or 17) is installed.</summary>
     class function HasModernSqlServerDriver: Boolean; static;
 
-    /// <summary>winget 을 쓸 수 있는지(Windows 10 1809 뒤로는 대개 있음).</summary>
+    /// <summary>Whether winget can be used (usually present since Windows 10 1809).</summary>
     class function WingetAvailable: Boolean; static;
 
-    /// <summary>winget 패키지 하나를 조용히 설치하고 끝날 때까지 기다립니다.</summary>
-    /// <param name="APackageId">winget 패키지 ID(예: <c>WINGET_SQLSERVER_DRIVER</c>)</param>
-    /// <param name="AMessage">실패했을 때의 까닭(winget 출력의 끝부분)</param>
-    /// <param name="ATimeoutMs">기다릴 시간</param>
-    /// <returns>설치됐거나 이미 깔려 있으면 True</returns>
+    /// <summary>Quietly installs one winget package and waits until it finishes.</summary>
+    /// <param name="APackageId">winget package ID (e.g. <c>WINGET_SQLSERVER_DRIVER</c>)</param>
+    /// <param name="AMessage">Reason on failure (the end of the winget output)</param>
+    /// <param name="ATimeoutMs">Time to wait</param>
+    /// <returns>True if installed or already present</returns>
     /// <remarks>
-    ///   주의: 패키지의 사용 조건에 동의하는 것으로 처리합니다(<c>--accept-package-agreements</c>) — 사용자에게
-    ///     먼저 물은 뒤 부르세요. 관리자 권한이 필요하면 Windows 가 승인 창을 띄웁니다.
-    ///   주의: 끝날 때까지 부른 스레드가 멈춥니다. 화면이 있는 앱은 작업 스레드에서 부르세요.
+    ///   Warning: treats this as agreeing to the package's terms of use (<c>--accept-package-agreements</c>) — ask
+    ///     the user first and then call. If administrator rights are needed, Windows shows an approval window.
+    ///   Warning: the calling thread stops until it finishes. In an app with a screen, call it from a worker
+    ///     thread.
     /// </remarks>
     class function Install(const APackageId: string; out AMessage: string;
       ATimeoutMs: Cardinal = ODBC_INSTALL_TIMEOUT): Boolean; static;
 
-    /// <summary>Microsoft ODBC Driver 18 for SQL Server 를 설치합니다(<c>Install</c> 의 주의 사항 그대로).</summary>
+    /// <summary>Installs Microsoft ODBC Driver 18 for SQL Server (the warnings of <c>Install</c> apply as
+/// is).</summary>
     class function InstallSqlServerDriver(out AMessage: string;
       ATimeoutMs: Cardinal = ODBC_INSTALL_TIMEOUT): Boolean; static;
   end;

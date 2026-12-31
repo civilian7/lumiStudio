@@ -1,11 +1,12 @@
 ﻿/// <summary>
-///   Excel 스타일 피벗 그리드를 화면에 그리는 컨트롤. 코너·열 헤더·행 헤더·본문 4분면을
-///   D2D 로 렌더링한다. 엔진(<see cref="TPivotEngine"/>)을 직접 생성·소유하며, 본문만
-///   양방향으로 가상화 스크롤한다.
+///   Control drawing an Excel style pivot grid on screen. Renders the four quadrants of corner, column headers, row
+///   headers and body with D2D. It creates and owns the engine (<see cref="TPivotEngine"/>) and virtual-scrolls only
+///   the body in both directions.
 /// </summary>
 /// <remarks>
-///   입력(마우스·키보드)·열 폭 조절·UIA 시맨틱·내보내기까지 포함한다. <see cref="TPivotGrid.Refresh"/>
-///   를 호출해야 엔진 재계산과 화면 갱신이 함께 일어난다(Source 세터는 자동 재계산하지 않는다).
+///   Includes input (mouse, keyboard), column width adjustment, UIA semantics and export.
+///   <see cref="TPivotGrid.Refresh"/> must be called for engine recalculation and screen refresh to happen together
+///   (the Source setter does not recalculate automatically).
 /// </remarks>
 unit Vcl.PivotGrid;
 
@@ -35,77 +36,74 @@ uses
 {$ENDREGION}
 
 const
-  /// <summary>행 높이(96DPI 논리 px).</summary>
+  /// <summary>Row height (96DPI logical px).</summary>
   CPIVOT_ROW_H = 22;
-  /// <summary>열 헤더 한 레벨의 높이(96DPI 논리 px).</summary>
+  /// <summary>Height of one column header level (96DPI logical px).</summary>
   CPIVOT_HDR_H = 24;
-  /// <summary>행 헤더 레벨당 들여쓰기 폭(96DPI 논리 px).</summary>
+  /// <summary>Indentation width per row header level (96DPI logical px).</summary>
   CPIVOT_INDENT = 14;
-  /// <summary>확장/축소 글리프 크기(96DPI 논리 px).</summary>
+  /// <summary>Expand/collapse glyph size (96DPI logical px).</summary>
   CPIVOT_GLYPH = 9;
-  /// <summary>셀 텍스트 좌우 패딩(96DPI 논리 px).</summary>
+  /// <summary>Left/right cell text padding (96DPI logical px).</summary>
   CPIVOT_CELL_PAD = 6;
-  /// <summary>행 헤더 기본 폭(96DPI 논리 px).</summary>
+  /// <summary>Default row header width (96DPI logical px).</summary>
   CPIVOT_ROWHDR_W = 160;
-  /// <summary>본문 열 기본 폭(96DPI 논리 px).</summary>
+  /// <summary>Default body column width (96DPI logical px).</summary>
   CPIVOT_COL_W = 90;
-  /// <summary>열 폭·행 헤더 폭 조절의 최소값(96DPI 논리 px).</summary>
+  /// <summary>Minimum of column width and row header width adjustment (96DPI logical px).</summary>
   CPIVOT_MIN_COL_W = 40;
 
   /// <summary>
-  ///   UIA 요소 Id 대역 — 종류마다 100만 간격. Id 는 RuntimeId 의 재료라 겹치면 UIA 가
-  ///   서로 다른 요소를 하나로 착각하는데, 예외 없이 조용히 이상해지므로 대역이 넉넉해야
-  ///   한다(구체적 안전 한계는 CUIA_PIVOT_CELL_STEP 주석 참조). Id = CUIA_PIVOT_ROWHDR + 행 라인 인덱스.
+  ///   UIA element Id bands: 1 million apart per kind. The Id is material for the RuntimeId, so if they overlap UIA
+  ///   mistakes different elements for one, and it goes quietly wrong without an exception, so the bands must be ample
+  ///   (for the concrete safe limit see the CUIA_PIVOT_CELL_STEP comment). Id = CUIA_PIVOT_ROWHDR + row line index.
   /// </summary>
   CUIA_PIVOT_ROWHDR = 1000000;
-  /// <summary>열 헤더 요소 Id 대역 시작값. Id = CUIA_PIVOT_COLHDR + 열 라인 인덱스.</summary>
+  /// <summary>Start of the column header element Id band. Id = CUIA_PIVOT_COLHDR + column line index.</summary>
   CUIA_PIVOT_COLHDR = 2000000;
   /// <summary>
-  ///   셀 요소 Id 대역 시작값. Id = CUIA_PIVOT_CELL + 행 라인 인덱스 * CUIA_PIVOT_CELL_STEP
-  ///   + 열 라인 인덱스.
+  ///   Start of the cell element Id band. Id = CUIA_PIVOT_CELL + row line index * CUIA_PIVOT_CELL_STEP
+  ///   + column line index.
   /// </summary>
   CUIA_PIVOT_CELL = 10000000;
   /// <summary>
-  ///   셀 Id 계산의 행 배수(=열 라인 수 안전 상한). 주의: 충돌하지 않는 근거를 숫자로 남긴다
-  ///   (이전 버전의 "MaxAxisItems 기준" 서술은 RowLineCount — 부분합 포함 평탄화 라인
-  ///   수 — 가 leaf 상한보다 커질 수 있다는 점을 놓쳐 ROWHDR/COLHDR 대역(당시 폭 1000)이
-  ///   실제로 충돌했다. 이번엔 대역 폭 자체를 라인 수와 무관하게 넉넉히 잡고, 그 위에서
-  ///   Integer 오버플로만 계산으로 검증한다):
+  ///   Row multiplier of the cell Id calculation (= safe upper limit of column line count). Warning: the grounds for no
+  ///   collision are left in numbers (the older "based on MaxAxisItems" wording missed that RowLineCount, the flattened
+  ///   line count including subtotals, can exceed the leaf limit, and the ROWHDR/COLHDR bands (then 1000 wide) actually
+  ///   collided. This time the band width itself is ample regardless of line count, and on top of that only Integer
+  ///   overflow is verified by calculation):
   ///
-  ///   - 대역 폭: ROWHDR[1,000,000 .. 1,999,999] · COLHDR[2,000,000 .. 9,999,999] ·
-  ///     CELL[10,000,000 .. Integer.MaxValue]. 즉 <b>RowLineCount &lt; 1,000,000</b>
-  ///     이면 ROWHDR 가 COLHDR 를 침범하지 않고, <b>ColLineCount &lt; 8,000,000</b>
-  ///     이면 COLHDR 가 CELL 을 침범하지 않는다 — 둘 다 실제 UI 렌더링 규모(수만~수십만
-  ///     라인)를 압도적으로 웃돈다.
-  ///   - CELL 내부(행 배수 미만이어야 할 열 라인 수)와 Integer 상한: 최댓값은
-  ///     CUIA_PIVOT_CELL + (RowLineCount-1)*CUIA_PIVOT_CELL_STEP + (ColLineCount-1) 이
-  ///     Integer.MaxValue(2,147,483,647)를 넘지 않아야 한다. CUIA_PIVOT_CELL_STEP =
-  ///     100,000 로 두면 <b>ColLineCount &lt; 100,000</b>(행 배수 미만 조건, 브리프가
-  ///     지적한 "열이 배수를 넘으면 다음 행 대역을 침범" 문제의 재발 방지)이고,
-  ///     10,000,000 + (RowLineCount-1)*100,000 + 99,999 ≤ 2,147,483,647 를 풀면
-  ///     <b>RowLineCount ≤ 21,373</b>(≈2,137,383,648 / 100,000)까지 안전하다.
-  ///   - 종합 안전 한계: <b>행 라인 21,000개 · 열 라인 100,000개</b>까지는 세 대역이
-  ///     서로 겹치지 않고 Integer 범위도 넘지 않는다(위 21,373 에 여유를 둔 값). 엔진
-  ///     MaxAxisItems 기본값(축별 leaf 10,000, <see cref="TPivotEngine.MaxAxisItems"/>)
-  ///     기준 실사용 RowLineCount/ColLineCount 는 이 한계에 크게 못 미친다. 사용자가
-  ///     MaxAxisItems 를 이 한계 이상으로 올리는 극단적 구성에서만 재충돌 가능 —
-  ///     UIAElements 는 보이는 범위만 방출하므로(가상화) 실사용 영향은 제한적이지만
-  ///     과장하지 않는다.
+  ///   - Band widths: ROWHDR[1,000,000 .. 1,999,999] · COLHDR[2,000,000 .. 9,999,999] ·
+  ///     CELL[10,000,000 .. Integer.MaxValue]. That is, with <c>RowLineCount &lt; 1,000,000</c> ROWHDR does not invade
+  ///     COLHDR, and with <c>ColLineCount &lt; 8,000,000</c> COLHDR does not invade CELL: both overwhelmingly exceed
+  ///     actual UI rendering scale (tens to hundreds of thousands of lines).
+  ///   - Inside CELL (column line count must be below the row multiplier) and the Integer limit: the maximum,
+  ///     CUIA_PIVOT_CELL + (RowLineCount-1)*CUIA_PIVOT_CELL_STEP + (ColLineCount-1), must not exceed
+  ///     Integer.MaxValue (2,147,483,647). With CUIA_PIVOT_CELL_STEP = 100,000, <c>ColLineCount &lt; 100,000</c>
+  ///     (the below-row-multiplier condition, preventing recurrence of the "columns beyond the multiplier invade the
+  ///     next row's band" problem), and solving 10,000,000 + (RowLineCount-1)*100,000 + 99,999 ≤ 2,147,483,647 gives
+  ///     safety up to <c>RowLineCount ≤ 21,373</c> (≈2,137,383,648 / 100,000).
+  ///   - Overall safe limit: up to <c>21,000 row lines and 100,000 column lines</c> the three bands do not overlap each
+  ///     other nor exceed the Integer range (a value with margin from the 21,373 above). Actual RowLineCount/
+  ///     ColLineCount based on the engine's default MaxAxisItems (10,000 leaves per axis,
+  ///     <see cref="TPivotEngine.MaxAxisItems"/>) fall far short of this limit. A collision can recur only in extreme
+  ///     configurations where the user raises MaxAxisItems above this limit: UIAElements emits only the visible range
+  ///     (virtualization), so the practical impact is limited, but this is not to be overstated.
   /// </summary>
   CUIA_PIVOT_CELL_STEP = 100000;
   /// <summary>
-  ///   RowLineCount 상한 가드 — 이 값을 넘으면 셀 UIA 요소 방출을 생략한다(행·열 헤더는
-  ///   그대로 유지). 근거는 CUIA_PIVOT_CELL_STEP 주석의 계산과 같다:
-  ///   10,000,000 + (RowLineCount-1)*100,000 + 99,999 ≤ Integer.MaxValue(2,147,483,647)
-  ///   를 풀면 RowLineCount ≤ 21,373 에서 셀 Id 가 Integer 를 넘겨 랩(오버플로)한다.
-  ///   문서화만으로는 불충분하다 — 사용자가 MaxAxisItems 를 올려 RowLineCount 가 이 값을
-  ///   넘기면 릴리스 빌드({$Q-})에서 예외 없이 음수 Id 로 조용히 랩되어 스크린 리더에서만
-  ///   요소 동일시 오류로 드러난다. 21,373 에 여유를 둔 21,000 을 상한으로 둔다.
+  ///   RowLineCount upper limit guard: above this value, emission of cell UIA elements is omitted (row and column
+  ///   headers are kept). The grounds are the same calculation as the CUIA_PIVOT_CELL_STEP comment: solving
+  ///   10,000,000 + (RowLineCount-1)*100,000 + 99,999 ≤ Integer.MaxValue (2,147,483,647)
+  ///   gives that at RowLineCount ≤ 21,373 is the limit beyond which cell Ids exceed Integer and wrap (overflow).
+  ///   Documentation alone is not enough: if the user raises MaxAxisItems and RowLineCount exceeds this, a release
+  ///   build ({$Q-}) wraps silently into negative Ids without an exception and shows only as element identity errors in
+  ///   screen readers. The limit is 21,000, with margin from 21,373.
   /// </summary>
   CUIA_PIVOT_MAX_ROWLINE = 21000;
 
 type
-  /// <summary>열 폭 조절 드래그 상태.</summary>
+  /// <summary>Column width adjustment drag state.</summary>
   TPivotResizeKind = (
     prkNone,
     prkRowHeader,
@@ -113,33 +111,33 @@ type
   );
 
   /// <summary>
-  ///   드릴스루 이벤트. 본문 셀을 더블클릭(또는 UIA Invoke)하면 그 셀에 기여한 원본 행
-  ///   인덱스와 함께 발생한다.
+  ///   Drill-through event. Double-clicking (or UIA Invoke) a body cell fires it with the source row indexes that
+  ///   contributed to the cell.
   /// </summary>
   TPivotDrillEvent = procedure(ASender: TObject; const ACell: TPivotCellRef;
     const ARowIndexes: TArray<Integer>) of object;
 
   /// <summary>
-  ///   Excel 스타일 피벗 그리드 컨트롤. 코너·열 헤더·행 헤더·본문 4분면을 각각 자기
-  ///   사각으로 축정렬 클립해 그린다(PushLayer 는 쓰지 않는다 — 알파를 가진 중간 표면이라
-  ///   그 안의 ClearType 텍스트가 흐려지기 때문이다). 헤더는 자기 축 방향으로만 스크롤을
-  ///   따라가고, 본문만 양방향으로 가상화 렌더링한다.
+  ///   Excel style pivot grid control. Draws the four quadrants of corner, column headers, row headers and body, each
+  ///   axis-aligned clipped to its own rectangle (PushLayer is not used: it is an intermediate surface with alpha, so
+  ///   ClearType text inside it gets blurry). Headers follow scrolling only along their own axis, and only the body is
+  ///   virtual-rendered in both directions.
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
   TPivotGrid = class(TScrollControl, IAccessibleControl, IViewTarget, IExportTarget, ICommandProvider, IDefaultMenu)
   private
     FChangeListeners: TList<TNotifyEvent>;
-    FColWidth: Integer;            // 기본 폭(사용자가 따로 정하지 않은 열)
-    FColWidths: TDictionary<string, Integer>;   // 열 경로 -> 사용자 지정 폭
-    FColOffsets: TArray<Integer>;  // 누적 X(콘텐츠 좌표). 길이 = ColLineCount + 1
-    FResizeCol: Integer;           // 폭을 끌고 있는 열(-1 = 없음)
+    FColWidth: Integer;            // Default width (columns the user has not set)
+    FColWidths: TDictionary<string, Integer>;   // Column path -> user-specified width
+    FColOffsets: TArray<Integer>;  // Cumulative X (content coordinates). Length = ColLineCount + 1
+    FResizeCol: Integer;           // Column whose width is being dragged (-1 = none)
 
-    { 코너 필드 칩 끌기 — 축 사이 이동과 중첩 순서 바꾸기 }
-    FDragField: TPivotField;     // 끌고 있는 필드(nil = 없음)
+    { Dragging corner field chips: moving between axes and changing nesting order }
+    FDragField: TPivotField;     // Field being dragged (nil = none)
     FDragStartPt: TPoint;
-    FDragIsMoving: Boolean;        // 임계값을 넘겨 실제로 끌기 시작했나
-    FDropSlot: Integer;            // 코너 안 삽입 자리(-1 = 코너 밖)
-    FDropToColumn: Boolean;        // 열 축으로 보낼 자리에 있나
+    FDragIsMoving: Boolean;        // Whether actual dragging started by passing the threshold
+    FDropSlot: Integer;            // Insert position inside the corner (-1 = outside the corner)
+    FDropToColumn: Boolean;        // Whether at the position that sends to the column axis
     FAutoLayout: Boolean;
     FDefaultPopupMenu: Boolean;
     FEngine: TPivotEngine;
@@ -206,34 +204,33 @@ type
     procedure ChangeScale(M, D: Integer; isDpiChange: Boolean); override;
     procedure DblClick; override;
     /// <summary>
-    ///   OnDrillThrough 이벤트를 발생시키는 보호된 가상 디스패처. 본문 셀 더블클릭(또는
-    ///   UIA Invoke)으로 <see cref="TPivotEngine.DrillThrough"/> 를 호출한 뒤 그 결과와
-    ///   함께 호출된다. 창을 띄우지 않는다 — 화면 구성은 앱의 몫이다.
+    ///   Protected virtual dispatcher that raises the OnDrillThrough event. Called, after
+    ///   <see cref="TPivotEngine.DrillThrough"/> is invoked by a body cell double-click (or UIA Invoke), with its
+    ///   result. Opens no window: composing the screen is the app's job.
     /// </summary>
     procedure DoDrillThrough(const ACell: TPivotCellRef; const ARowIndexes: TArray<Integer>); virtual;
     procedure KeyDown(var Key: Word; Shift: TShiftState); override;
     function  ArrowKeysMoveSelection: Boolean; override;
     /// <summary>
-    ///   축 레벨을 행 헤더 안의 화면 열(0-based)로 매핑한다. 압축(Compact) 형식에서는
-    ///   모든 레벨이 한 열을 공유하므로 항상 0 이다. 개요(Outline)·테이블(Tabular) 형식을
-    ///   추가할 때는 이 함수와 행 헤더 폭 계산만 바꾸면 된다.
+    ///   Maps an axis level to a screen column (0-based) inside the row header. In Compact form all levels share one
+    ///   column, so always 0. Adding Outline or Tabular forms only requires changing this function and the row header
+    ///   width calculation.
     /// </summary>
     function  LevelColumnOf(ALevel: Integer): Integer; virtual;
     procedure MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     procedure MouseMove(AShift: TShiftState; AX, AY: Integer); override;
     procedure MouseUp(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     /// <summary>
-    ///   오른쪽 클릭 메뉴를 구성해 띄운다. 누른 자리(행 헤더·열 헤더·본문)에 따라
-    ///   항목이 달라진다.
+    ///   Builds and shows the right-click menu. Items differ by where was clicked (row header, column header, body).
     /// </summary>
     /// <remarks>
-    ///   주의: 엔진이 <b>이미 할 수 있는 일</b>(정렬·소계 위치·값 표시 형식·펼치기/접기·
-    ///   내보내기)을 마우스로 닿게 하는 것이 전부다 — 여기서 새로 계산하지 않는다.
-    ///   <para>파생 클래스가 항목을 더하거나 빼려면 이 메서드를 재정의한다.</para>
+    ///   Warning: all it does is make what the engine <c>can already do</c> (sort, subtotal position, value display
+    ///   format, expand/collapse, export) reachable by mouse: nothing is newly calculated here.
+    ///   <para>A derived class adds or removes items by overriding this method.</para>
     /// </remarks>
-    /// <param name="AX">클라이언트 X 좌표.</param>
-    /// <param name="AY">클라이언트 Y 좌표.</param>
-    /// <param name="AScreenPt">메뉴를 띄울 화면 좌표.</param>
+    /// <param name="AX">Client X coordinate.</param>
+    /// <param name="AY">Client Y coordinate.</param>
+    /// <param name="AScreenPt">Screen coordinates to show the menu at.</param>
     procedure ShowPivotContextMenu(AX, AY: Integer; const AScreenPt: TPoint); virtual;
     procedure FillPivotMenu(LMenu: TPopupMenu; AX, AY: Integer);
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
@@ -242,14 +239,15 @@ type
     procedure PaintColHeader(const AClip: TRect);
     procedure PaintColHeaderCell(ANode: TPivotAxisNode; AStartCol, ASpanCols, ALevel: Integer; const AClip: TRect);
     procedure PaintCorner(const AClip: TRect);
-    /// <summary>디자인타임에 Source 가 없을 때 빈 화면 대신 컨트롤 이름과 안내 문구를 가운데 그린다.</summary>
+    /// <summary>At design time without a Source, draws the control name and a guidance text in the middle instead of an
+/// empty screen.</summary>
     procedure PaintDesignHint;
     procedure PaintRowHeader(const AClip: TRect);
     function  ScrollViewportRect: TRect; override;
     procedure UpdateScrollRange;
 
-    { IAccessibleControl — 루트는 urDataGrid. UIAElements 는 보이는 범위의 행 헤더·열 헤더·셀만
-      fragment 로 낸다(전체를 내면 수만 개가 된다). }
+    { IAccessibleControl: the root is urDataGrid. UIAElements emits only the visible row headers, column headers and cells
+      as fragments (emitting everything would make tens of thousands). }
     function  UIARole: TUIARole;
     function  UIAName: string;
     function  UIAValue: string;
@@ -273,130 +271,137 @@ type
     function  UIAExpanded: Boolean;
     procedure UIAExpandSelf(const AExpand: Boolean);
   public
-    /// <summary>툴바에 내놓는 명령 목록을 채운다(<c>ICommandProvider</c>).</summary>
+    /// <summary>Fills the command list offered to the toolbar (<c>ICommandProvider</c>).</summary>
     procedure ListCommands(AList: TControlCommands);
-    /// <summary>False — 누른 자리에 맞는 메뉴를 스스로 띄운다.</summary>
+    /// <summary>False: shows the menu suited to the clicked place itself.</summary>
     function  ShowsDefaultMenu: Boolean;
-    /// <summary>누른 자리의 기본 메뉴 항목을 더한다(<c>IDefaultMenu</c>).</summary>
+    /// <summary>Adds the default menu items of the clicked place (<c>IDefaultMenu</c>).</summary>
     function  FillDefaultMenu(AMenu: TPopupMenu; const ASpot: TPoint): TObject;
-    /// <summary>컨트롤과 함께 피벗 엔진을 만든다. 96DPI 논리 상수를 현재 DPI 로 스케일해 초기 메트릭을 잡는다.</summary>
+    /// <summary>Creates the pivot engine with the control. Scales the 96DPI logical constants to the current DPI to set the
+/// initial metrics.</summary>
     constructor Create(AOwner: TComponent); override;
-    /// <summary>소유한 엔진을 해제한다.</summary>
+    /// <summary>Frees the owned engine.</summary>
     destructor Destroy; override;
     /// <summary>
-    ///   엔진 재계산(<see cref="TPivotEngine.OnChanged"/>)이 실제로 일어난 뒤 이 그리드의
-    ///   자체 처리(<c>UpdateScrollRange</c>/<c>Invalidate</c>)에 <b>이어서</b> 호출될 리스너를
-    ///   등록한다. <c>Engine.OnChanged</c> 는 단일 핸들러 프로퍼티라 외부에서 직접 대입하면
-    ///   이 그리드의 갱신이 죽는다 — 여러 구독자(예: <c>TPivotFieldList</c>)가 안전하게
-    ///   나눠 쓰려면 이 메서드로 등록해야 한다. 같은 핸들러를 중복 등록하지 않는다.
+    ///   Registers a listener to be called <c>after</c> this grid's own handling (<c>UpdateScrollRange</c>/
+    ///   <c>Invalidate</c>) once engine recalculation (<see cref="TPivotEngine.OnChanged"/>) has actually happened.
+    ///   <c>Engine.OnChanged</c> is a single handler property, so assigning it directly from outside kills this grid's
+    ///   refresh: for several subscribers (e.g. <c>TPivotFieldList</c>) to share safely, register with this method.
+    ///   The same handler is not registered twice.
     /// </summary>
-    /// <param name="AHandler">호출될 핸들러.</param>
+    /// <param name="AHandler">Handler to call.</param>
     procedure AddChangeListener(AHandler: TNotifyEvent);
     /// <summary>
-    ///   현재 표를 담은 내보내기 소스를 만든다. 집계값은 서식 없는 수로 담는다. 생성 시점에 필요한 문자열을
-    ///   전부 복사해 두므로, 내보내는 도중 피벗 구성을 바꿔도 이미 만든 소스는 영향받지 않는다.
+    ///   Creates an export source holding the current table. Aggregates are held as unformatted numbers. All needed
+    ///   strings are copied at creation time, so changing the pivot layout during export does not affect an already made
+    ///   source.
     /// </summary>
-    /// <returns>행 헤더 1개 + 전체 열 라인 수만큼의 컬럼을 가진 forward-only 소스(스크롤 위치와 무관)</returns>
-    /// <param name="AShown">True 면 집계값을 화면에 보이는 글(서식을 입힌 글)로 담는다. 사람이 읽을 문서에 쓴다.</param>
+    /// <returns>A forward-only source with 1 row header column plus as many columns as all column lines (regardless of
+    /// scroll position)</returns>
+    /// <param name="AShown">If True, holds aggregates as the text shown on screen (formatted text). Use for documents
+    /// people read.</param>
     function  CreateExportSource(AShown: Boolean = False): IExportSource;
 
     /// <summary>
-    ///   지금 보이는 피벗 표를 파일로 내보냅니다. 형식은 이름으로 고릅니다.
+    ///   Exports the currently visible pivot table to a file. The format is chosen by name.
     /// </summary>
-    /// <param name="AFormat">형식 이름 — 'csv'·'tsv'·'html'·'json'·'markdown'·'sql'·'xlsx'.</param>
-    /// <param name="AFileName">저장할 파일 경로.</param>
-    /// <exception cref="EExportError">등록되지 않은 형식 이름을 주면 발생합니다.</exception>
+    /// <param name="AFormat">Format name: 'csv', 'tsv', 'html', 'json', 'markdown', 'sql', 'xlsx'.</param>
+    /// <param name="AFileName">Path of the file to save.</param>
+    /// <exception cref="EExportError">Raised if an unregistered format name is given.</exception>
     /// <remarks>
-    ///   주의: 값은 <b>이미 서식화된 문자열</b>로 나갑니다(천단위 구분·통화 기호 포함). 받는 쪽에서
-    ///   숫자로 다시 계산할 생각이면 서식을 끄고 내보내야 합니다 — 그리드 내보내기와 같은 관례입니다.
-    ///   주의: <c>'sql'</c> 은 연결을 모르므로 ANSI 기본값(<c>"</c> 인용, 역슬래시 그대로, BLOB 은 <c>X'..'</c>)으로 낸다.
-    ///   MySQL·MariaDB 로 넣을 파일이면 <c>BackslashEscape</c> 를 켠 옵션으로 <c>TDataExport</c> 를 직접 부른다 —
-    ///   그대로 넣으면 <c>\</c> 로 끝나는 값이 닫는 따옴표를 먹는다.
+    ///   Warning: values go out as <c>already formatted strings</c> (including thousands separators and currency
+    ///   symbols). If the receiver intends to calculate with them as numbers again, export with formatting off: the same
+    ///   convention as grid export.
+    ///   Warning: <c>'sql'</c> does not know the connection, so it emits ANSI defaults (<c>"</c> quoting, backslashes as
+    ///   is, BLOB as <c>X'..'</c>).
+    ///   For a file to load into MySQL or MariaDB, call <c>TDataExport</c> directly with options that turn on
+    ///   <c>BackslashEscape</c>: loaded as is, a value ending in <c>\</c> swallows the closing quote.
     /// </remarks>
     procedure ExportTo(const AFormat, AFileName: string);
-    /// <summary>지금 보이는 피벗 표를 CSV 로 내보냅니다.</summary>
-    /// <param name="AFileName">저장할 파일 경로.</param>
-    /// <param name="ADelimiter">구분자. 기본 쉼표.</param>
+    /// <summary>Exports the currently visible pivot table to CSV.</summary>
+    /// <param name="AFileName">Path of the file to save.</param>
+    /// <param name="ADelimiter">Delimiter. Default comma.</param>
     procedure ExportToCSV(const AFileName: string; ADelimiter: Char = ',');
-    /// <summary>지금 보이는 피벗 표를 HTML 표로 내보냅니다.</summary>
-    /// <param name="AFileName">저장할 파일 경로.</param>
+    /// <summary>Exports the currently visible pivot table to an HTML table.</summary>
+    /// <param name="AFileName">Path of the file to save.</param>
     procedure ExportToHtml(const AFileName: string);
-    /// <summary>지금 보이는 피벗 표를 엑셀(.xlsx) 한 장으로 내보냅니다.</summary>
-    /// <param name="AFileName">저장할 파일 경로.</param>
-    /// <param name="ASheetName">시트 이름. 기본 'Sheet1'.</param>
+    /// <summary>Exports the currently visible pivot table to one Excel (.xlsx) sheet.</summary>
+    /// <param name="AFileName">Path of the file to save.</param>
+    /// <param name="ASheetName">Sheet name. Default 'Sheet1'.</param>
     procedure ExportToXlsx(const AFileName: string; const ASheetName: string = 'Sheet1');
     /// <summary>
-    ///   큐브와 레이아웃을 다시 만들고 화면을 갱신한다. <see cref="Source"/> 를 바꾸거나
-    ///   <see cref="Engine"/> 의 필드 구성을 바꾼 뒤에는 반드시 이 메서드를 호출해야 한다 —
-    ///   설정만으로는 자동 재계산되지 않는다.
+    ///   Rebuilds the cube and layout and refreshes the screen. Must be called after changing <see cref="Source"/> or
+    ///   the field configuration of <see cref="Engine"/>: setting alone does not recalculate automatically.
     /// </summary>
     procedure Refresh;
-    /// <summary>셀을 고른다. 줄 번호는 화면의 행·열 줄이고 -1 이면 고르지 않는다.</summary>
+    /// <summary>Selects a cell. Line numbers are screen row and column lines; -1 selects nothing.</summary>
     procedure SetSelectedCell(ARow, ACol: Integer);
-    /// <summary>고른 셀의 행·열·값 필드. 고른 셀이 없으면 그 영역의 하나뿐인 필드, 여럿이면 nil.</summary>
+    /// <summary>Row, column or value field of the selected cell. Without a selected cell, the only field of that area, or
+/// nil if several.</summary>
     function  SelectedField(AArea: TPivotArea): TPivotField;
-    /// <summary>고른 셀의 행 묶음을 펼치거나 접는다.</summary>
+    /// <summary>Expands or collapses the row group of the selected cell.</summary>
     procedure ToggleSelectedRow;
-    /// <summary>고른 셀에 펼치거나 접을 행 묶음이 있는가.</summary>
+    /// <summary>Whether the selected cell has a row group to expand or collapse.</summary>
     function  CanToggleSelectedRow: Boolean;
-    /// <summary>고른 셀의 원본 행으로 <see cref="OnDrillThrough"/> 를 부른다.</summary>
+    /// <summary>Calls <see cref="OnDrillThrough"/> with the source rows of the selected cell.</summary>
     procedure DrillThroughSelected;
-    /// <summary>고른 셀이 있고 자세히 보기가 켜져 있으며 처리기가 있는가.</summary>
+    /// <summary>Whether there is a selected cell, drill down is on and there is a handler.</summary>
     function  CanDrillThrough: Boolean;
-    /// <summary>보기 명령을 할 수 있는가(IViewTarget).</summary>
+    /// <summary>Whether the view command can be done (IViewTarget).</summary>
     function  CanView(ACommand: TViewCommand): Boolean;
-    /// <summary>보기 명령을 수행한다(IViewTarget).</summary>
+    /// <summary>Performs the view command (IViewTarget).</summary>
     procedure ExecuteView(ACommand: TViewCommand);
-    /// <summary>이 형식으로 내보낼 수 있는가(IExportTarget).</summary>
+    /// <summary>Whether it can be exported in this format (IExportTarget).</summary>
     function  CanExport(AFormat: TExportFormat): Boolean;
-    /// <summary>파일로 내보낸다(IExportTarget).</summary>
+    /// <summary>Exports to a file (IExportTarget).</summary>
     procedure ExportFile(AFormat: TExportFormat; const AFileName: string);
     /// <summary>
-    ///   <see cref="AddChangeListener"/> 로 등록한 핸들러를 해제한다. 등록돼 있지 않으면
-    ///   아무 일도 하지 않는다.
+    ///   Removes a handler registered with <see cref="AddChangeListener"/>. Does nothing if not registered.
     /// </summary>
-    /// <param name="AHandler">해제할 핸들러.</param>
+    /// <param name="AHandler">Handler to remove.</param>
     procedure RemoveChangeListener(AHandler: TNotifyEvent);
-    /// <summary>이 컨트롤이 생성·소유하는 피벗 엔진. 필드·집계·축 구성은 이 인스턴스를 통해 다룬다.</summary>
+    /// <summary>Pivot engine this control creates and owns. Fields, aggregation and axis layout are handled through this
+/// instance.</summary>
     property Engine: TPivotEngine read FEngine;
     /// <summary>
-    ///   큐브가 읽을 원본. 엔진에 위임하며, 설정만으로 자동 재계산하지 않는다 — 반드시
-    ///   <see cref="Refresh"/> 를 호출해야 화면에 반영된다.
+    ///   Source the cube reads. Delegates to the engine and does not recalculate automatically on setting:
+    ///   <see cref="Refresh"/> must be called for it to show on screen.
     /// </summary>
     property Source: IPivotDataSource read GetSource write SetSource;
 
     /// <summary>
-    ///   본문 셀을 더블클릭(또는 UIA Invoke)했을 때 발생한다. 창을 띄우지 않는다 —
-    ///   화면 구성(팝업·별도 그리드 등)은 이 이벤트 핸들러를 둔 앱의 몫이다.
+    ///   Fires when a body cell is double-clicked (or UIA Invoke). Opens no window: composing the screen (popup,
+    ///   separate grid etc.) is the job of the app that handles this event.
     /// </summary>
     property OnDrillThrough: TPivotDrillEvent read FOnDrillThrough write FOnDrillThrough;
   published
     /// <summary>
-    ///   필드 구성 — 필드마다 영역(행·열·값·필터)·집계·서식. 폼 디자이너에서 짜면 DFM 에 남고, 원본(Source)을 넣으면 이름으로 찾아
-    ///   계산한다. 코드로는 Engine.Fields 와 같다.
+    ///   Field configuration: per field, area (row, column, value, filter), aggregation, format. Built in the form
+    ///   designer it stays in the DFM, and given a source (Source) it finds them by name and calculates. In code it is
+    ///   the same as Engine.Fields.
     /// </summary>
-    /// <remarks>published 라 디자이너에서도 배치를 짤 수 있다.</remarks>
+    /// <remarks>It is published, so the layout can be built in the designer too.</remarks>
     property Fields: TPivotFields read GetFields write SetFields stored IsFieldsStored;
     /// <summary>
-    ///   원본을 물렸을 때 <b>배치된 필드가 하나도 없으면</b> 스스로 그럴듯한 피벗을
-    ///   구성할지. 기본 <c>True</c>.
+    ///   Whether, when a source is attached and <c>there is not a single placed field</c>, to compose a plausible pivot
+    ///   by itself. Default <c>True</c>.
     /// </summary>
     /// <remarks>
-    ///   주의: <b>초보자의 출발선이다.</b> 이것이 없으면 <c>Source</c> 를 대입해도 <b>빈 표</b>가
-    ///   뜨고, 무엇을 어디에 넣어야 하는지 사용자가 스스로 알아내야 한다.
-    ///   <para>주의: 이미 배치된 필드가 있으면 <b>건드리지 않는다</b> — 코드로 구성하는
-    ///   기존 앱은 영향을 받지 않는다.</para>
-    ///   <para>판단 규칙은 <see cref="TPivotEngine.AutoLayout"/> 참조. 어디까지나
-    ///   출발점이고, 사용자가 끌어 옮기면 그것이 이긴다.</para>
+    ///   Warning: it is <c>the beginner's starting line.</c> Without it, assigning <c>Source</c> shows an <c>empty
+    ///   table</c> and the user must work out what to put where.
+    ///   <para>Warning: if fields are already placed it <c>does not touch them</c>: existing apps that configure in code
+    ///   are not affected.</para>
+    ///   <para>For the decision rules see <see cref="TPivotEngine.AutoLayout"/>. It is only a starting point, and what
+    ///   the user drags wins.</para>
     /// </remarks>
     property AutoLayout: Boolean read FAutoLayout write FAutoLayout default True;
     /// <summary>
-    ///   오른쪽 클릭에 기본 메뉴를 띄울지. 기본 <c>True</c>.
+    ///   Whether to show the default menu on right click. Default <c>True</c>.
     /// </summary>
     /// <remarks>
-    ///   주의: 끄면 <b>정렬·소계·값 표시 형식을 마우스로 바꿀 방법이 사라진다</b> — 엔진은
-    ///   그대로 할 수 있으므로 앱이 자기 UI 를 붙일 때만 끈다.
-    ///   <para>VCL <c>PopupMenu</c> 를 지정하면 그쪽이 우선한다(기본 메뉴는 나오지 않는다).</para>
+    ///   Warning: turning it off <c>removes the way to change sort, subtotals and value display format with the
+    ///   mouse</c>: the engine can still do them, so turn it off only when the app attaches its own UI.
+    ///   <para>If a VCL <c>PopupMenu</c> is specified, it takes precedence (the default menu does not appear).</para>
     /// </remarks>
     property DefaultPopupMenu: Boolean read FDefaultPopupMenu write FDefaultPopupMenu default True;
   end;

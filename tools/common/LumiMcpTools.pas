@@ -59,8 +59,8 @@ const
       'other, and wrong CSS, in form and style files.'; Properties: Folder + ',' + Files; Required: '"files"'),
     (Name: 'lumi_form_shot'; Description: 'Pictures of forms, every page, without running the program.';
       Properties: Folder + ',' + Files; Required: '"files"'),
-    (Name: 'lumi_run_shot'; Description: 'Build and start the program off the screen, take a picture of each form ' +
-      'it shows and end it. delay: milliseconds before the pictures (default 1500).';
+    (Name: 'lumi_run_shot'; Description: 'Build and start the program off the screen, take a picture of each form and ' +
+      'dialog it shows and end it. delay: milliseconds before the pictures (default 1500).';
       Properties: Folder + ',"delay":{"type":"integer"}'; Required: ''),
     (Name: 'lumi_new'; Description: 'A new project in the folder. kind: app, console or test.';
       Properties: Folder + ',"name":{"type":"string"},"kind":{"type":"string","enum":["app","console","test"]}';

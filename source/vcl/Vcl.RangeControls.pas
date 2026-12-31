@@ -1,5 +1,6 @@
 ﻿/// <summary>
-///   D2D 값-범위 컨트롤 — 프로그레스바(TProgressBar)·슬라이더(TSlider)·스크롤바(TScrollBar) 3종 유닛.
+///   D2D value-range controls: the unit for the progress bar (TProgressBar), slider (TSlider) and scroll bar
+///   (TScrollBar).
 /// </summary>
 unit Vcl.RangeControls;
 
@@ -12,24 +13,24 @@ uses
   System.Types,
   Winapi.Messages,
   Vcl.WinControls,
-  Vcl.ExtCtrls,   { TTimer — −/+ 를 누르고 있는 동안의 되풀이 }
-  Vcl.AnimEngine,   // TAnimHandle — 값 이동 트랙을 붙잡아 둔다
-  Vcl.AnimTypes,    // 이징 · SCLerp* — 값 보간과 분절 그라디언트 색
-  Vcl.BalloonTip,   { TBalloonTip — svpDrag 의 끌기 말풍선(컨트롤 밖 팝업) }
+  Vcl.ExtCtrls,   { TTimer: repetition while −/+ is held down }
+  Vcl.AnimEngine,   // TAnimHandle: holds on to the value movement track
+  Vcl.AnimTypes,    // easing; SCLerp*: value interpolation and segmented gradient colors
+  Vcl.BalloonTip,   { TBalloonTip: drag balloon of svpDrag (popup outside the control) }
   Vcl.Controls,
   Vcl.Direct2D,
   Vcl.HintWindow,
   Vcl.ScrollBarRenderer,
   Vcl.ScrollController,
   Vcl.StdCtrls,      { TScrollCode · TScrollEvent — TScrollBar.OnScroll }
-  Vcl.SliderDecor,   { 슬라이더 장식 어휘 — TRangeSlider 와 공유 }
+  Vcl.SliderDecor,   { Slider decoration vocabulary, shared with TRangeSlider }
   Vcl.UIAProvider,
   Vcl.UIAutomation,
   Vcl.Color;
 {$ENDREGION}
 
 type
-  { 폼 유닛에는 TScrollBar 와 함께 이 유닛만 들어올 수 있다 — OnScroll 처리기의 타입이 여기서도 보이게 한다 }
+  { A form unit may get only this unit along with TScrollBar, so make the type of the OnScroll handler visible here too }
   TScrollCode = Vcl.StdCtrls.TScrollCode;
   TScrollEvent = Vcl.StdCtrls.TScrollEvent;
 const
@@ -45,39 +46,41 @@ const
 
 type
   /// <summary>
-  ///   진행바 모양.
+  ///   Progress bar shape.
   /// </summary>
   TProgressBarKind = (
-    /// <summary>사각 막대(기본, 기존 렌더).</summary>
+    /// <summary>Rectangular bar (default, the existing rendering).</summary>
     pbkBar,
-    /// <summary>양 끝이 둥근 캡슐.</summary>
+    /// <summary>A capsule with round ends.</summary>
     pbkRounded,
-    /// <summary>일정 간격으로 끊긴 블록 — 단계형 작업에 쓴다.</summary>
+    /// <summary>Blocks broken at regular intervals, for stepwise work.</summary>
     pbkSegmented,
-    /// <summary>원형 링(도넛). 가운데에 백분율을 넣기 좋다.</summary>
+    /// <summary>Circular ring (donut). Good for putting a percentage in the middle.</summary>
     pbkRing
   );
 
   /// <summary>
-  ///   진행바의 방향(델파이의 <c>Vcl.ComCtrls.TProgressBarOrientation</c>). <c>pbVertical</c> 은 아래에서 위로 찬다.
+  ///   Orientation of the progress bar (Delphi's <c>Vcl.ComCtrls.TProgressBarOrientation</c>). <c>pbVertical</c>
+  ///   fills from bottom to top.
   /// </summary>
   TProgressBarOrientation = (pbHorizontal, pbVertical);
 
-  /// <summary>델파이의 <c>TProgressBarStyle</c>. <c>pbstMarquee</c> 는 값 대신 막대가 흐른다(<c>Indeterminate</c>).</summary>
+  /// <summary>Delphi's <c>TProgressBarStyle</c>. With <c>pbstMarquee</c> a bar flows instead of showing the value
+/// (<c>Indeterminate</c>).</summary>
   TProgressBarStyle = (pbstNormal, pbstMarquee);
 
-  /// <summary>진행 상태 — 채움의 색으로 나타낸다(델파이의 <c>TProgressBarState</c>, PBM_SETSTATE).</summary>
+  /// <summary>Progress state, shown by the fill color (Delphi's <c>TProgressBarState</c>, PBM_SETSTATE).</summary>
   TProgressBarState = (
-    /// <summary>진행 중(기본). 색은 <c>FillColor</c>·스타일·테마가 정한다.</summary>
+    /// <summary>In progress (default). The color is decided by <c>FillColor</c>, the style and the theme.</summary>
     pbsNormal,
-    /// <summary>오류로 멈췄다. 테마의 <c>status.danger</c>(빨강).</summary>
+    /// <summary>Stopped by an error. The theme's <c>status.danger</c> (red).</summary>
     pbsError,
-    /// <summary>잠시 멈췄다. 테마의 <c>status.warning</c>(어두운 테마에서 노랑, 밝은 테마에서 주황).</summary>
+    /// <summary>Paused. The theme's <c>status.warning</c> (yellow in dark themes, orange in light themes).</summary>
     pbsPaused
   );
 
   /// <summary>
-  ///   D2D 프로그레스바.
+  ///   D2D progress bar.
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
   TProgressBar = class(TCustomControl, IAccessibleControl)
@@ -91,14 +94,14 @@ type
     FKind: TProgressBarKind;
     FOrientation: TProgressBarOrientation;
     FMarqueePos: Single;
-    { 화면에 그릴 진행률(0..1). Position 과 따로 두어 값이 튀지 않고 흘러가게 한다 —
-      주의: Position 자체는 즉시 바뀌므로 읽는 쪽(UIA·앱 코드)은 영향이 없다. }
+    { Progress ratio (0..1) to draw on screen. Kept apart from Position so the value flows instead of jumping.
+      Warning: Position itself changes immediately, so readers (UIA, app code) are not affected. }
     FShownFraction: Single;
     FTrackColor: TColor;
     FValueAnim: TAnimHandle;
     FValueAnimMs: Integer;
-    FShinePos: Single;      { 0..1 — 샤인 띠의 현재 위치 }
-    FShineSpeed: Integer;   { 한 번 훑는 데 걸리는 밀리초 }
+    FShinePos: Single;      { 0..1: current position of the shine band }
+    FShineSpeed: Integer;   { Milliseconds for one sweep }
     FShowShine: Boolean;
     FMax: Integer;
     FMin: Integer;
@@ -108,15 +111,16 @@ type
     FState: TProgressBarState;
 
     const TIMER_ID = 1;
-    const FRAME_INTERVAL = 16;   // 약 60fps
+    const FRAME_INTERVAL = 16;   // about 60 fps
 
     procedure DrawRing(const ARect: TRect; AFraction: Single; const AText: string);
     procedure DrawTrack(const ARect: TRect; AFraction: Single);
     function  Fraction: Single;
     function  PercentText: string;
-    /// <summary>상태가 정한 채움 색. <c>pbsNormal</c> 이면 False — 색은 지금까지처럼 정한다.</summary>
+    /// <summary>Fill color set by the state. False for <c>pbsNormal</c>, where the color is decided as
+/// usual.</summary>
     function  StateColor(out AColor: TColor): Boolean;
-    /// <summary>그라디언트의 끝 색. 없으면(단색) clNone.</summary>
+    /// <summary>End color of the gradient. clNone if none (solid).</summary>
     function  FillEndColor: TColor;
     procedure SetState(AValue: TProgressBarState);
     function  GetStyle: TProgressBarStyle;
@@ -126,10 +130,11 @@ type
     procedure SetFillColor2(AValue: TColor);
     procedure SetTrackColor(AValue: TColor);
     procedure SetIndeterminate(AValue: Boolean);
-    /// <summary>Position 이 가리키는 진행률(0..1). 화면에 그리는 값은 <see cref="Fraction"/>.</summary>
+    /// <summary>Progress ratio (0..1) that Position indicates. The value drawn on screen is
+/// <see cref="Fraction"/>.</summary>
     function  TargetFraction: Single;
     procedure SetKind(AValue: TProgressBarKind);
-    /// <summary>진행분을 채운다 — FillColor2 가 지정돼 있으면 가로 그라디언트로.</summary>
+    /// <summary>Fills the progress, as a horizontal gradient if FillColor2 is set.</summary>
     procedure FillProgress(const ARect: TRect; ARadius: Integer; AAccent: TColor);
     procedure SetMax(AValue: Integer);
     procedure SetMin(AValue: Integer);
@@ -139,7 +144,7 @@ type
     procedure SetShineSpeed(AValue: Integer);
     procedure SetShowShine(AValue: Boolean);
     procedure SetShowText(AValue: Boolean);
-    /// <summary>진행분 위에 글로우와 흐르는 샤인 띠를 얹는다(가산 합성).</summary>
+    /// <summary>Lays a glow and a flowing shine band on the progress (additive blending).</summary>
     procedure PaintFillEffects(const AFillRect: TRect; ARadius: Integer; AAccent: TColor);
     procedure UpdateMarqueeTimer;
     procedure WMTimer(var AMsg: TWMTimer); message WM_TIMER;
@@ -150,13 +155,13 @@ type
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
     procedure ThemeChanged; override;
   public
-    /// <summary><see cref="Step"/> 만큼 나아간다. 끝을 넘으면 처음부터 다시 간다(PBM_STEPIT).</summary>
+    /// <summary>Advances by <see cref="Step"/>. Past the end it starts over from the beginning (PBM_STEPIT).</summary>
     procedure StepIt;
-    /// <summary><c>ADelta</c> 만큼 나아간다. 끝을 넘지 않는다(PBM_DELTAPOS).</summary>
+    /// <summary>Advances by <c>ADelta</c>. Does not go past the end (PBM_DELTAPOS).</summary>
     procedure StepBy(ADelta: Integer);
     constructor Create(AOwner: TComponent); override;
 
-    // IAccessibleControl — 진행바는 UIA RangeValue 패턴만 지원(읽기 전용).
+    // IAccessibleControl: the progress bar supports only the UIA RangeValue pattern (read-only).
     function  UIARole: TUIARole;
     function  UIAName: string;
     function  UIAValue: string;
@@ -180,184 +185,187 @@ type
     procedure UIAExpandSelf(const AExpand: Boolean);
 
   published
-    { 도메인 프로퍼티 published — 디자이너에서 범위·값을 설정할 수 있게 한다.
-      Position 이 Min/Max 로 클램프되므로 선언(=스트리밍) 순서가 중요하다. }
+    { Domain properties published, so range and value can be set in the designer.
+      Position is clamped to Min/Max, so the declaration (= streaming) order matters. }
     /// <summary>
-    ///   진행 정도를 알 수 없는 작업을 표시합니다. 켜면 <c>Position</c> 대신 막대가 좌우로
-    ///   흐릅니다(pbkRing 은 링을 따라 도는 호). 켜져 있는 동안만 타이머가 돕니다.
+    ///   Shows work whose progress is unknown. When on, a bar flows left and right instead of showing
+    ///   <c>Position</c> (for pbkRing an arc goes around the ring). The timer runs only while it is on.
     /// </summary>
     property Indeterminate: Boolean read FIndeterminate write SetIndeterminate default False;
 
     /// <summary>
-    ///   <c>Position</c> 이 바뀔 때 채움이 <b>흘러가게</b> 할지. 기본 True.
+    ///   Whether the fill flows when <c>Position</c> changes. Default True.
     /// </summary>
     /// <remarks>
-    ///   주의: <c>Position</c> 자체는 즉시 바뀐다 — 화면에 그리는 진행률만 따라간다. 그래서
-    ///   읽는 쪽(UIA·앱 코드)은 이 설정과 무관하게 항상 최신 값을 본다.
-    ///   <see cref="Indeterminate"/> 중에는 값이 없으므로 흘리지 않는다.
+    ///   Warning: <c>Position</c> itself changes immediately; only the progress drawn on screen follows. So readers
+    ///   (UIA, app code) always see the latest value regardless of this setting.
+    ///   During <see cref="Indeterminate"/> there is no value, so nothing is flowed.
     /// </remarks>
     property AnimateValue: Boolean read FAnimateValue write FAnimateValue default True;
-    /// <summary>값이 흘러가는 데 걸리는 시간(밀리초). 기본 400.</summary>
+    /// <summary>Time for the value to flow (milliseconds). Default 400.</summary>
     property ValueAnimMs: Integer read FValueAnimMs write FValueAnimMs default 400;
     /// <summary>
-    ///   진행분 채움 색. <c>clNone</c>(기본)이면 스타일/테마가 정하는 강조색을 씁니다.
+    ///   Fill color of the progress. With <c>clNone</c> (default) the accent color set by the style or theme is used.
     /// </summary>
     /// <remarks>
-    ///   <see cref="FillColor2"/> 와 함께 쓰면 이 색이 그라디언트의 시작이 된다.
-    ///   스타일시트를 쓰지 않고 색만 바꾸고 싶을 때 쓴다.
+    ///   Used with <see cref="FillColor2"/>, this color is the start of the gradient.
+    ///   Use it to change only the color without using a style sheet.
     /// </remarks>
     property FillColor: TColor read FFillColor write SetFillColor default clNone;
     /// <summary>
-    ///   진행분 채움의 <b>끝 색</b>. <c>clNone</c>(기본)이면 단색으로 칠하고,
-    ///   지정하면 시작색에서 이 색으로 가는 가로 그라디언트가 됩니다.
+    ///   The end color of the progress fill. With <c>clNone</c> (default) it is painted solid; when set it
+    ///   becomes a horizontal gradient from the start color to this color.
     /// </summary>
     /// <remarks>
-    ///   시작색은 스타일/테마가 정하는 진행분 색이다. 분절(pbkSegmented)에서는 블록마다
-    ///   그라디언트를 나누지 않고 전체 띠를 기준으로 색을 뽑아 이어져 보이게 한다.
+    ///   The start color is the progress color set by the style or theme. In segmented mode (pbkSegmented) the
+    ///   gradient is not split per block; colors are sampled from the whole band so it looks continuous.
     /// </remarks>
     property FillColor2: TColor read FFillColor2 write SetFillColor2 default clNone;
-    /// <summary>진행바 모양(막대·캡슐·분절·링).</summary>
+    /// <summary>Progress bar shape (bar, capsule, segments, ring).</summary>
     property Kind: TProgressBarKind read FKind write SetKind default pbkBar;
     /// <summary>
-    ///   차오르는 방향. 기본 <c>pbHorizontal</c>(왼쪽에서 오른쪽), <c>pbVertical</c> 은 아래에서 위.
+    ///   Direction of filling. Default <c>pbHorizontal</c> (left to right); <c>pbVertical</c> is bottom to top.
     /// </summary>
     /// <remarks>
-    ///   모든 모양과 흐르는 막대·샤인·글로우가 이 방향을 따른다(링은 방향이 없다). 크기는 바꾸지 않는다 —
-    ///   세로로 긴 자리는 <c>Width</c>·<c>Height</c> 로 준다. 백분율 글자는 눕지 않는다.
+    ///   All shapes and the flowing bar, shine and glow follow this direction (the ring has no direction). The size
+    ///   is not changed; give a tall place with <c>Width</c> and <c>Height</c>. The percentage text does not lie on
+    ///   its side.
     /// </remarks>
     property Orientation: TProgressBarOrientation read FOrientation write SetOrientation default pbHorizontal;
     /// <summary>
-    ///   델파이의 이름 — <c>pbstMarquee</c> 는 <see cref="Indeterminate"/> 를 켠 것과 같다.
+    ///   Delphi's name: <c>pbstMarquee</c> is the same as turning on <see cref="Indeterminate"/>.
     /// </summary>
     /// <remarks>
-    ///   주의: 컨트롤 공통의 <c>Style</c>(CSS 글)을 가린다. 진행바 하나의 CSS 는 <c>StyleClass</c> 와 스타일시트로 준다.
+    ///   Warning: it hides the common control <c>Style</c> (CSS text). Give a single progress bar its CSS through
+    ///   <c>StyleClass</c> and a style sheet.
     /// </remarks>
     property Style: TProgressBarStyle read GetStyle write SetStyle stored False;
     /// <summary>
-    ///   트랙(아직 차지 않은 홈) 색. <c>clNone</c>(기본)이면 스타일/테마를 따릅니다.
+    ///   Color of the track (the groove not yet filled). With <c>clNone</c> (default) it follows the style or theme.
     /// </summary>
     /// <remarks>
-    ///   채움과의 <b>대비</b>가 진행바 인상을 좌우한다 — 홈이 옅으면 얼마나 찼는지 눈에
-    ///   덜 들어온다. 어두운 화면에서는 홈을 배경보다 더 어둡게 잡는 편이 또렷하다.
+    ///   The contrast with the fill governs the impression of the progress bar; with a faint groove it is
+    ///   less obvious how full it is. On dark screens, making the groove darker than the background is crisper.
     /// </remarks>
     property TrackColor: TColor read FTrackColor write SetTrackColor default clNone;
 
-    /// <summary>진행 완료로 볼 값.</summary>
-    /// <summary><see cref="StepIt"/> 가 한 번에 나아가는 값(기본 10).</summary>
+    /// <summary>The amount <see cref="StepIt"/> advances at once (default 10).</summary>
     property Step: Integer read FStep write FStep default 10;
+    /// <summary>The value regarded as completion.</summary>
     property Max: Integer read FMax write SetMax default 100;
-    /// <summary>진행 시작으로 볼 값.</summary>
+    /// <summary>The value regarded as the start.</summary>
     property Min: Integer read FMin write SetMin default 0;
     /// <summary>
-    ///   현재 진행 값. <see cref="Min"/>~<see cref="Max"/> 범위로 보정해 담습니다.
+    ///   Current progress value. Stored corrected to the <see cref="Min"/> to <see cref="Max"/> range.
     /// </summary>
     property Position: Integer read FPosition write SetPosition default 0;
 
     /// <summary>
-    ///   가운데에 백분율을 표시할지 여부. <c>Indeterminate</c> 중에는 값이 없으므로
-    ///   켜져 있어도 표시하지 않습니다.
+    ///   Whether to show a percentage in the middle. During <c>Indeterminate</c> there is no value, so it is not
+    ///   shown even if on.
     /// </summary>
     property ShowText: Boolean read FShowText write SetShowText default False;
     /// <summary>
-    ///   오류·일시 정지를 채움의 색으로 알린다. 기본 <c>pbsNormal</c>.
+    ///   Reports error or pause by the fill color. Default <c>pbsNormal</c>.
     /// </summary>
     /// <remarks>
-    ///   <c>pbsNormal</c> 이 아니면 <see cref="FillColor"/>·<see cref="FillColor2"/> 와 스타일의 색보다 앞선다 — 색을
-    ///   바꿔 둔 진행바에서도 오류가 보여야 한다. 바뀌는 것은 색뿐이다: 값과 흐르는 막대(<see cref="Indeterminate"/>)는
-    ///   그대로다.
+    ///   Other than <c>pbsNormal</c>, it takes precedence over <see cref="FillColor"/>, <see cref="FillColor2"/> and
+    ///   the style colors, so that an error shows even on a progress bar with changed colors. Only the color changes:
+    ///   the value and the flowing bar (<see cref="Indeterminate"/>) stay.
     /// </remarks>
     property State: TProgressBarState read FState write SetState default pbsNormal;
     /// <summary>
-    ///   진행분 위에 흐르는 <b>샤인 띠</b>를 표시할지. 기본 False.
+    ///   Whether to show a shine band flowing over the progress. Default False.
     /// </summary>
     /// <remarks>
-    ///   켜면 애니메이션 타이머가 돌아간다(Indeterminate 와 같은 타이머를 공유).
+    ///   When on, the animation timer runs (shared with Indeterminate).
     /// </remarks>
     property ShowShine: Boolean read FShowShine write SetShowShine default False;
-    /// <summary>샤인 띠가 한 번 훑는 데 걸리는 시간(ms). 기본 1600.</summary>
+    /// <summary>Time for the shine band to sweep once (ms). Default 1600.</summary>
     property ShineSpeed: Integer read FShineSpeed write SetShineSpeed default 1600;
     /// <summary>
-    ///   진행분 가장자리 글로우 색. <c>clNone</c>(기본)이면 진행분 색을 그대로 씁니다.
+    ///   Glow color at the edge of the progress. With <c>clNone</c> (default) the progress color is used.
     /// </summary>
     property GlowColor: TColor read FGlowColor write SetGlowColor default clNone;
     /// <summary>
-    ///   글로우 세기(0..1). 0(기본)이면 글로우를 그리지 않습니다.
+    ///   Glow strength (0..1). With 0 (default) no glow is drawn.
     /// </summary>
     property GlowIntensity: Single read FGlowIntensity write SetGlowIntensity;
   end;
 
   /// <summary>
-  ///   슬라이더 손잡이(썸) 모양.
+  ///   Slider handle (thumb) shape.
   /// </summary>
   TSliderThumbShape = (
-    stsCircle,      /// 원형 노브(기본, 기존 렌더)
-    stsSquare,      /// 정사각
-    stsRoundRect,   /// 둥근 사각(세로로 긴 캡슐 — 표준 트랙바 느낌)
-    stsTriangle     /// 아래를 가리키는 삼각(눈금자와 함께 쓰는 마커형)
+    stsCircle,      /// Round knob (default, the existing rendering)
+    stsSquare,      /// Square
+    stsRoundRect,   /// Rounded rectangle (a tall capsule, the standard track bar feel)
+    stsTriangle     /// Downward-pointing triangle (marker type used with a ruler)
   );
 
-  /// <summary>트랙(바)의 표현 방식.</summary>
+  /// <summary>How the track (bar) is rendered.</summary>
   /// <remarks>
-  ///   주의: <b>모양</b>이 아니라 <b>표현</b>이다 — 트랙의 길이·두께는 그대로고 칠하는 방법만
-  ///   바뀐다. 썸도 같은 식으로 <c>ThumbShape</c>(모양)와 <c>ThumbStyle</c>(표현)을
-  ///   나눠 둔다.
+  ///   Warning: this is rendering, not shape: the track's length and thickness stay and only the way
+  ///   it is painted changes. The thumb is split the same way into <c>ThumbShape</c> (shape) and
+  ///   <c>ThumbStyle</c> (rendering).
   /// </remarks>
   TSliderTrackStyle = (
-    /// <summary>단색 레일 + 단색 채움(기본, 기존 모습).</summary>
+    /// <summary>Solid rail + solid fill (default, the existing look).</summary>
     trkFlat,
-    /// <summary>양끝이 완전히 둥근 캡슐. 두께가 굵을수록 차이가 크다.</summary>
+    /// <summary>A capsule with fully round ends. The difference grows with thickness.</summary>
     trkCapsule,
-    /// <summary>파인 홈 — 레일 위쪽에 어두운 선을 한 줄 얹어 안으로 들어가 보이게 한다.</summary>
+    /// <summary>A carved groove: one dark line at the top of the rail makes it look recessed.</summary>
     trkGroove,
-    /// <summary>채움을 강조색 그라디언트로. 값이 커질수록 진해지는 느낌을 준다.</summary>
+    /// <summary>The fill as an accent color gradient, giving the feel that it deepens as the value grows.</summary>
     trkGradient
   );
 
-  /// <summary>채워진 구간을 <b>어디서부터</b> 그릴지.</summary>
+  /// <summary>From where to draw the filled span.</summary>
   /// <remarks>
-  ///   주의: <b>좌우 밸런스에 필요하다.</b> 최솟값에서 늘 채우면 −100..+100 짜리 밸런스에서
-  ///   가운데(0)가 이미 절반 찬 상태로 보여 <b>어느 쪽으로 치우쳤는지</b>를 읽을 수 없다.
-  ///   기준점에서 뻗게 하면 채움의 <b>방향과 길이</b>가 곧 치우침이 된다.
+  ///   Warning: needed for a left/right balance. Always filling from the minimum makes a −100..+100 balance
+  ///   look half full at the center (0), so it is impossible to read to which side it leans. Extending from
+  ///   a reference point makes the fill's direction and length the lean itself.
   /// </remarks>
   TSliderFillMode = (
-    /// <summary>최솟값에서 현재값까지(기본, 기존 모습). 음량·밝기처럼 「얼마나 찼나」를 볼 때.</summary>
+    /// <summary>From the minimum to the current value (default, the existing look). For seeing "how full", as with
+/// volume or brightness.</summary>
     sfmFromMin,
     /// <summary>
-    ///   <c>FillOrigin</c> 에서 현재값까지. 값이 기준보다 작으면 <b>반대쪽</b>으로 뻗는다.
-    ///   밸런스·팬·보정값처럼 「기준에서 얼마나 벗어났나」를 볼 때.
+    ///   From <c>FillOrigin</c> to the current value. A value below the reference extends to the opposite
+    ///   side. For seeing "how far from the reference", such as balance, pan or correction values.
     /// </summary>
     sfmFromOrigin
   );
 
-  /// <summary>썸의 표현 방식. 모양은 <see cref="TSliderThumbShape"/> 가 따로 정한다.</summary>
+  /// <summary>How the thumb is rendered. The shape is set separately by <see cref="TSliderThumbShape"/>.</summary>
   /// <remarks>
-  ///   주의: <c>thmFlat</c> 외의 표현은 <b>원형 썸</b>에만 적용된다 — 사각·삼각 마커에 헤일로를
-  ///   두르면 모양이 뭉개진다. 다른 모양에서는 조용히 <c>thmFlat</c> 처럼 그린다.
+  ///   Warning: renderings other than <c>thmFlat</c> apply only to a round thumb; a halo around a square or
+  ///   triangle marker smudges the shape. Other shapes are silently drawn like <c>thmFlat</c>.
   /// </remarks>
   TSliderThumbStyle = (
-    /// <summary>단색 + 1px 테두리(기존 모습).</summary>
+    /// <summary>Solid + 1px border (the existing look).</summary>
     thmFlat,
-    /// <summary>강조색 헤일로 두 겹 — 어두운 화면에서 노브가 떠 보인다.</summary>
+    /// <summary>Two layers of accent halo: the knob looks raised on dark screens.</summary>
     thmGlow,
-    /// <summary>강조색 두꺼운 링 + 밝은 속. 값 위치가 가장 또렷하다.</summary>
+    /// <summary>A thick accent ring + bright center. The value position is clearest.</summary>
     thmRing,
-    /// <summary>아래로 드리운 부드러운 그림자. 밝은 화면에서 자연스럽다.</summary>
+    /// <summary>A soft shadow hanging below. Natural on light screens.</summary>
     thmShadow
   );
 
   /// <summary>
-  ///   D2D 슬라이더 (트랙바). 범위 내 값을 드래그로 선택.
-  ///   트랙·채움·썸의 색과 크기·모양은 published 프로퍼티로 제어합니다.
+  ///   D2D slider (track bar). Selects a value in a range by dragging.
+  ///   The colors, sizes and shapes of track, fill and thumb are controlled by published properties.
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
   TSlider = class(TCustomControl, IAccessibleControl)
   private
     FDragging: Boolean;
-    /// <summary>끌기를 시작할 때의 값 — Esc 가 끌기를 취소하면 여기로 돌아간다.</summary>
+    /// <summary>The value when the drag started; Esc canceling the drag returns here.</summary>
     FDragStartPosition: Integer;
-    /// <summary>끄는 동안 뜨는 값 말풍선(<c>svpDrag</c>). 처음 쓸 때 만든다.</summary>
+    /// <summary>The value balloon shown while dragging (<c>svpDrag</c>). Created on first use.</summary>
     FDragTip: TBalloonTip;
-    /// <summary>커서가 손잡이 위에 있는지. 끌고 있지 않을 때만 갱신한다.</summary>
+    /// <summary>Whether the cursor is over the handle. Updated only when not dragging.</summary>
     FHoverThumb: Boolean;
     FFillColor: TColor;
     FFillMode: TSliderFillMode;
@@ -368,24 +376,24 @@ type
     FPosition: Integer;
     FThumbColor: TColor;
     FThumbShape: TSliderThumbShape;
-    FThumbSize: Integer;      // 96DPI 논리 px — 원이면 지름, 사각/라운드면 폭
+    FThumbSize: Integer;      // 96 DPI logical px: the diameter if round, the width if square or rounded
     FTrackColor: TColor;
-    FTrackHeight: Integer;    // 96DPI 논리 px
+    FTrackHeight: Integer;    // 96 DPI logical px
 
-    { 장식(제목·현재값·±버튼·눈금) — TRangeSlider 와 같은 어휘. Vcl.SliderDecor 가 렌더한다. }
+    { Decorations (caption, current value, ± buttons, ticks): the same vocabulary as TRangeSlider. Rendered by Vcl.SliderDecor. }
     FCaptionPos: TSliderCaptionPos;
     FLabelMode: TSliderLabelMode;
     FShowFullTrack: Boolean;
     FThumbStyle: TSliderThumbStyle;
     FTrackStyle: TSliderTrackStyle;
     FShowSpinButtons: Boolean;
-    /// <summary>−/+ 가운데 마우스가 올라간 것: -1 없음 · 0 = − · 1 = +.</summary>
+    /// <summary>Which of −/+ the mouse is over: -1 none, 0 = −, 1 = +.</summary>
     FSpinHot: Integer;
-    /// <summary>−/+ 가운데 지금 눌려 있는 것: -1 없음 · 0 = − · 1 = +.</summary>
+    /// <summary>Which of −/+ is pressed now: -1 none, 0 = −, 1 = +.</summary>
     FSpinPressed: Integer;
-    /// <summary>−/+ 를 누르고 있는 동안 값을 되풀이해 올리는 타이머.</summary>
+    /// <summary>Timer that keeps changing the value while −/+ is held.</summary>
     FSpinTimer: TTimer;
-    /// <summary>−/+ 한 번에 움직일 크기. 0 이하면 1 로 본다.</summary>
+    /// <summary>Amount moved per −/+. Treated as 1 if 0 or less.</summary>
     FSpinStep: Integer;
     FCompactMode: Boolean;
     FShowTickLabels: Boolean;
@@ -401,33 +409,35 @@ type
     FOnChange: TNotifyEvent;
 
     function  ThumbRect: TRect;
-    /// <summary>끌기 말풍선을 지금 상태에 맞춰 띄우거나 숨깁니다.</summary>
+    /// <summary>Shows or hides the drag balloon according to the current state.</summary>
     /// <remarks>
-    ///   주의: <b>값이 바뀌는 자리마다 부른다</b> — 끌기 시작·이동·끝. 한 군데라도 빠지면
-    ///   말풍선이 <b>옛 값을 들고 남거나</b> 끌기가 끝나도 안 사라진다.
+    ///   Warning: call it wherever the value changes: drag start, move, end. Missing one place leaves the
+    ///   balloon holding the old value or not disappearing after the drag ends.
     /// </remarks>
     procedure UpdateDragTip;
-    /// <summary>실제로 그릴 썸 반지름(디바이스 px). <c>ThumbSize</c> 를 자리에 맞춰 줄인 값.</summary>
+    /// <summary>The thumb radius actually drawn (device px): <c>ThumbSize</c> shrunk to fit the space.</summary>
     /// <remarks>
-    ///   주의: <b>그리기·히트테스트·좌우 여백이 모두 이 값을 봐야 한다.</b> 한 곳이라도
-    ///   <c>FThumbSize</c> 를 직접 읽으면 보이는 원과 잡히는 자리가 어긋난다.
+    ///   Warning: drawing, hit testing and side margins must all use this value. If even one place reads
+    ///   <c>FThumbSize</c> directly, the visible circle and the grab area diverge.
     /// </remarks>
     function  ThumbRadius: Integer;
-    /// <summary>장식 렌더에 넘길 입력값. 렌더·레이아웃이 같은 값을 쓰도록 한 곳에 모은다.</summary>
+    /// <summary>Input values passed to the decoration renderer. Gathered in one place so rendering and layout use
+/// the same values.</summary>
     function  DecorParams: TSliderDecorParams;
-    /// <summary>장식 자리를 뺀 <b>트랙 영역</b>. Paint·ThumbRect·PosFromPoint 가 모두 이걸 쓴다.</summary>
+    /// <summary>The track area without the decoration space. Paint, ThumbRect and PosFromPoint all use
+/// it.</summary>
     function  TrackBounds: TRect;
-    /// <summary>현재값 표시 문자열(ValueFormat 적용).</summary>
+    /// <summary>Current value display string (ValueFormat applied).</summary>
     function  ValueText: string;
     procedure CMTextChanged(var AMsg: TMessage); message CM_TEXTCHANGED;
     procedure SetCaptionPos(AValue: TSliderCaptionPos);
     procedure SetLabelMode(AValue: TSliderLabelMode);
     procedure SpinTick(ASender: TObject);
-    /// <summary>−/+ 를 한 번 적용한다. <paramref name="AIndex"/> 0 = 내림 · 1 = 올림.</summary>
+    /// <summary>Applies −/+ once. <paramref name="AIndex"/> 0 = down, 1 = up.</summary>
     procedure SpinApply(AIndex: Integer);
-    /// <summary>지금 자리에 있는 −/+ 버튼의 번호. 없으면 -1.</summary>
+    /// <summary>Number of the −/+ button at the position. -1 if none.</summary>
     function  SpinAt(AX, AY: Integer): Integer;
-    /// <summary>되풀이를 멈추고 눌림 표시를 내린다.</summary>
+    /// <summary>Stops the repetition and clears the pressed display.</summary>
     procedure SpinStop;
     procedure SetSpinStep(AValue: Integer);
     procedure SetShowSpinButtons(AValue: Boolean);
@@ -436,10 +446,11 @@ type
     procedure SetShowFullTrack(AValue: Boolean);
     procedure SetThumbStyle(AValue: TSliderThumbStyle);
     procedure SetTrackStyle(AValue: TSliderTrackStyle);
-    /// <summary>트랙 양끝에 비워 두는 여백(px). 썸 반지름 + 링/글로우가 잘리지 않을 만큼.</summary>
+    /// <summary>Margin left at both ends of the track (px): enough that the thumb radius + ring/glow are not
+/// clipped.</summary>
     /// <remarks>
-    ///   주의: 그리기(Paint)와 히트테스트(ThumbRect)가 <b>같은 값</b>을 봐야 한다 — 두 곳에서
-    ///   따로 계산하고 있었고, 글로우가 여백을 더 먹는 지금은 어긋나면 바로 드러난다.
+    ///   Warning: drawing (Paint) and hit testing (ThumbRect) must see the same value; computed separately
+    ///   in two places, a mismatch shows at once now that the glow takes more margin.
     /// </remarks>
     function  TrackMargin: Integer;
     procedure SetShowTicks(AValue: Boolean);
@@ -450,12 +461,12 @@ type
     procedure SetTickColor(AValue: TColor);
     procedure SetTickCount(AValue: Integer);
     procedure SetValueFormat(const AValue: string);
-    /// <summary>클릭 지점에서 값을 역산한다. 방향에 따라 x 또는 y 를 쓴다.</summary>
+    /// <summary>Computes the value back from the click point. Uses x or y depending on the orientation.</summary>
     function  PosFromPoint(AX, AY: Integer): Integer;
-    /// <summary>주축(가로면 Width, 세로면 Height) 길이.</summary>
+    /// <summary>Length of the main axis (Width if horizontal, Height if vertical).</summary>
     function  MainExtent: Integer;
     procedure SetOrientation(AValue: TSliderOrientation);
-    /// <summary>슬라이더 값 변경 없이 외형만 바뀐 경우의 공통 갱신.</summary>
+    /// <summary>Common update when only the appearance changed, not the slider value.</summary>
     procedure RepaintSlider;
     procedure SetFillColor(AValue: TColor);
     procedure SetFillMode(AValue: TSliderFillMode);
@@ -468,10 +479,11 @@ type
     procedure SetThumbSize(AValue: Integer);
     procedure SetTrackColor(AValue: TColor);
     procedure SetTrackHeight(AValue: Integer);
-    /// <summary>상태가 바뀌었으면 전환 애니메이션을 건다.</summary>
+    /// <summary>Starts a transition animation if the state changed.</summary>
     /// <remarks>
-    ///   주의: 상태 판정은 <c>SliderStateOf</c> 한 곳에 있다 — 그리기와 전환이 <b>같은 판정</b>을
-    ///   봐야 한다. 두 곳에서 따로 세면 전환이 걸리지 않은 상태를 그리거나 그 반대가 된다.
+    ///   Warning: the state decision is in one place, <c>SliderStateOf</c>; drawing and transition must use the
+    ///   same decision. Counting separately in two places would draw a state that did not get a transition,
+    ///   or the reverse.
     /// </remarks>
     procedure UpdateVisualState;
     function  IsValueFormatStored: Boolean;
@@ -480,26 +492,26 @@ type
     procedure CMMouseLeave(var AMsg: TMessage); message CM_MOUSELEAVE;
     procedure DoEnter; override;
     procedure DoExit; override;
-    /// <summary>화살표 키를 <b>이 컨트롤이</b> 받는다.</summary>
+    /// <summary>This control receives the arrow keys.</summary>
     /// <remarks>
-    ///   주의: <b>이것이 없으면 <c>KeyDown</c> 이 아예 불리지 않는다</b>. <c>WM_GETDLGCODE</c> 에 아무 것도
-    ///   싣지 않으면 폼의 <c>IsDialogMessage</c> 가 화살표를 <b>다음 컨트롤로 옮기는 키</b>
-    ///   로 가져가 버린다 — 값 조절 코드는 멀쩡한데 <b>키가 거기까지 오지 않는다</b>.
-    ///   주의: <c>DLGC_WANTALLKEYS</c> 는 쓰지 않는다 — Tab 까지 삼켜 <b>탭 이동이 막힌다</b>.
-    ///     <c>Home</c>·<c>End</c>·<c>Space</c> 는 폼이 가로채지 않으므로 그대로 온다.
+    ///   Warning: without it <c>KeyDown</c> is never called. With nothing in <c>WM_GETDLGCODE</c>, the
+    ///   form's <c>IsDialogMessage</c> takes the arrows as keys that move to the next control: the value
+    ///   adjusting code is fine but the keys never get there.
+    ///   Warning: <c>DLGC_WANTALLKEYS</c> is not used; it swallows Tab too and blocks tab navigation.
+    ///     <c>Home</c>, <c>End</c> and <c>Space</c> are not intercepted by the form, so they arrive as they are.
     /// </remarks>
     function  WantKeyDlgCode: Word; override;
     procedure KeyDown(var Key: Word; Shift: TShiftState); override;
-    { 휠: 포커스를 가진 채로 굴릴 때만 값을 바꾼다 — 커서만 얹은 것으로는 바뀌지 않는다 }
+    { Wheel: changes the value only when turned while it has focus; merely hovering does not change it }
     function  DoMouseWheel(AShift: TShiftState; AWheelDelta: Integer; AMousePos: TPoint): Boolean; override;
     procedure MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     procedure MouseMove(AShift: TShiftState; AX, AY: Integer); override;
     procedure MouseUp(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
-    /// <summary>값이 바뀌었을 때 <see cref="OnChange"/> 를 낸다.</summary>
+    /// <summary>Raises <see cref="OnChange"/> when the value changes.</summary>
     /// <remarks>
-    ///   슬라이더를 품은 컨트롤(상태바 배율 패널 등)은 이것을 재정의해 값 변화를 받는다 —
-    ///   <c>OnChange</c> 는 앱 몫으로 비워 둔다.
+    ///   A control that contains a slider (the status bar zoom panel and the like) overrides this to get value
+    ///   changes; <c>OnChange</c> is left for the app.
     /// </remarks>
     procedure DoChange; virtual;
     procedure ThemeChanged; override;
@@ -508,29 +520,29 @@ type
     destructor  Destroy; override;
 
     /// <summary>
-    ///   <b>트랙</b>의 좌우 끝을 <paramref name="AControl"/> 의 좌우 끝에 맞춥니다.
-    ///   슬라이더 자신은 그만큼 <b>넓어집니다</b>.
+    ///   Aligns the left and right ends of the track with those of <paramref name="AControl"/>.
+    ///   The slider itself gets wider by that much.
     /// </summary>
     /// <remarks>
-    ///   주의: <b>슬라이더의 경계와 트랙의 경계는 다르다.</b> 썸이 끝까지 갔을 때 잘리지
-    ///   않도록 트랙은 양끝을 썸 반지름(+글로우)만큼 비워 둔다 — 그래서 위아래 콤보와
-    ///   <c>Left</c>·<c>Width</c> 를 똑같이 줘도 <b>선이 안쪽에서 시작해</b> 홀로 어긋나 보인다.
-    ///   주의: <b>그 여백을 손으로 빼지 말 것</b> — 값이 <c>ThumbSize</c>·<c>ThumbStyle</c> 에 따라
-    ///     달라지고 DPI 로 스케일된다. 상수로 박으면 스타일을 바꾸는 날 조용히 어긋난다.
-    ///   주의: 부모가 같아야 뜻이 맞는다(좌표계가 같아야 하므로). 다르면 아무 일도 하지 않는다.
+    ///   Warning: the slider's bounds differ from the track's bounds. So that the thumb is not clipped at the
+    ///   ends, the track leaves both ends free by the thumb radius (+ glow); so even with the same <c>Left</c> and
+    ///   <c>Width</c> as the combo boxes above and below, the line starts inward and looks misaligned alone.
+    ///   Warning: do not subtract that margin by hand: the value depends on <c>ThumbSize</c> and
+    ///     <c>ThumbStyle</c> and is DPI scaled. Hard-coding a constant silently misaligns the day the style changes.
+    ///   Warning: only meaningful with the same parent (the coordinate systems must match). Does nothing otherwise.
     /// </remarks>
     procedure AlignTrackTo(const AControl: TControl);
 
-    /// <summary><c>AddControl&lt;T&gt;</c> 가 넘긴 글자를 <b>자체 캡션</b>에 넣습니다.</summary>
-    /// <param name="AValue">표시할 글자(슬라이더 이름표).</param>
-    /// <returns>항상 True.</returns>
+    /// <summary>Puts the text passed by <c>AddControl&lt;T&gt;</c> into the own caption.</summary>
+    /// <param name="AValue">The text to show (the slider's name label).</param>
+    /// <returns>Always True.</returns>
     /// <remarks>
-    ///   주의: 조상 <c>TCustomControl</c> 은 글자를 받지 않는다고 답한다 — 재정의하지 않으면
-    ///   <c>AddControl</c> 이 「글자를 받지 않는다」며 <c>EControlError</c> 를 낸다.
-    ///   파생 <c>TDBSlider</c> 가 이것을 상속한다.
+    ///   Warning: the ancestor <c>TCustomControl</c> answers that it takes no text; without this override
+    ///   <c>AddControl</c> raises <c>EControlError</c> saying it does not take text.
+    ///   The descendant <c>TDBSlider</c> inherits this.
     /// </remarks>
     function  SetDisplayText(const AValue: string): Boolean; override;
-    // IAccessibleControl — 슬라이더는 UIA RangeValue 패턴(값 조정 가능)을 지원.
+    // IAccessibleControl: the slider supports the UIA RangeValue pattern (value adjustable).
     function  UIARole: TUIARole;
     function  UIAName: string;
     function  UIAValue: string;
@@ -554,204 +566,205 @@ type
     procedure UIAExpandSelf(const AExpand: Boolean);
 
   published
-    { 주의: 도메인 프로퍼티를 published 로 노출한다. 그렇지 않으면(public)
-      <b>폼 디자이너에서 만질 수 없고</b>, .dfm 에 적으면
-      EReadError 로 폼이 통째로 로드 실패한다.
-      주의: 선언 순서가 곧 .dfm 기록 순서다 — Position 은 Min/Max 뒤에 와야 클램프가 맞는다
-        (알파벳 순으로 Max → Min → Orientation → Position 이라 자연히 충족된다). }
+    { Warning: domain properties are exposed as published. Otherwise (public)
+      they cannot be edited in the form designer, and writing them in a .dfm
+      makes the whole form fail to load with EReadError.
+      Warning: the declaration order is the .dfm write order: Position must come after Min/Max for the clamp
+        to be right (alphabetically Max -> Min -> Orientation -> Position, so it is naturally met). }
 
-    /// <summary>채워진 구간 색. <c>clNone</c>(기본)이면 <c>Theme('accent')</c>.</summary>
+    /// <summary>Color of the filled span. With <c>clNone</c> (default), <c>Theme('accent')</c>.</summary>
     property FillColor: TColor read FFillColor write SetFillColor default clNone;
-    /// <summary>채움을 어디서부터 그릴지(기본 <c>sfmFromMin</c> = 기존 모습).</summary>
+    /// <summary>From where to draw the fill (default <c>sfmFromMin</c> = the existing look).</summary>
     /// <remarks>
-    ///   <c>sfmFromOrigin</c> 으로 두면 <see cref="FillOrigin"/> 에서 현재값 쪽으로 뻗는다.
-    ///   <b>좌우 밸런스</b>는 이것 없이 만들 수 없다 — 예시는 <see cref="FillOrigin"/> 참조.
+    ///   With <c>sfmFromOrigin</c> it extends from <see cref="FillOrigin"/> toward the current value.
+    ///   A left/right balance cannot be made without it; see <see cref="FillOrigin"/> for an example.
     /// </remarks>
     property FillMode: TSliderFillMode read FFillMode write SetFillMode default sfmFromMin;
-    /// <summary>채움의 기준값(기본 0). <c>FillMode = sfmFromOrigin</c> 일 때만 쓰인다.</summary>
+    /// <summary>Reference value of the fill (default 0). Used only when <c>FillMode = sfmFromOrigin</c>.</summary>
     /// <remarks>
-    ///   <para>범위 밖이면 <c>Min</c>/<c>Max</c> 로 잘린다 — 기준이 트랙 밖에 있을 수는 없다.</para>
-    ///   <para>좌우 밸런스 한 벌:</para>
+    ///   <para>Clamped to <c>Min</c>/<c>Max</c> if out of range; the reference cannot be off the track.</para>
+    ///   <para>A complete left/right balance:</para>
     ///   <example>
     ///   <code>
     ///   sld.Min := -100;
     ///   sld.Max := 100;
     ///   sld.Position := 0;
-    ///   sld.FillMode := sfmFromOrigin;   // 가운데에서 뻗는다
+    ///   sld.FillMode := sfmFromOrigin;   // extends from the center
     ///   sld.FillOrigin := 0;
-    ///   sld.LabelMode := slmMinMax;      // 양 끝에 -100 / 100
+    ///   sld.LabelMode := slmMinMax;      // -100 / 100 at both ends
     ///   sld.ShowTicks := True;
-    ///   sld.TickCount := 4;              // 구간 4 = 눈금 5 개(-100·-50·0·50·100)
-    ///   sld.ShowTickLabels := True;      // 주의: 가운데 0 이 눈금 값으로 찍힌다
+    ///   sld.TickCount := 4;              // 4 intervals = 5 ticks (-100, -50, 0, 50, 100)
+    ///   sld.ShowTickLabels := True;      // Warning: the center 0 is printed as a tick value
     ///   </code>
     ///   </example>
-    ///   <para>주의: <b>기준점에 눈금이 오려면 <c>TickCount</c> 가 짝수</b>여야 한다 — 홀수면
-    ///   가운데가 눈금 사이에 떨어져 0 이 표시되지 않는다.</para>
+    ///   <para>Warning: for a tick at the reference point, <c>TickCount</c> must be even; if odd the center
+    ///   falls between ticks and 0 is not shown.</para>
     /// </remarks>
     property FillOrigin: Integer read FFillOrigin write SetFillOrigin default 0;
-    /// <summary>슬라이더 오른쪽(세로면 위쪽) 끝 값.</summary>
+    /// <summary>Value at the slider's right end (top if vertical).</summary>
     property Max: Integer read FMax write SetMax default 100;
-    /// <summary>슬라이더 왼쪽(세로면 아래쪽) 끝 값.</summary>
+    /// <summary>Value at the slider's left end (bottom if vertical).</summary>
     property Min: Integer read FMin write SetMin default 0;
     /// <summary>
-    ///   배치 방향(기본 가로). 세로면 <b>아래가 최소, 위가 최대</b>입니다 — 볼륨 슬라이더의
-    ///   통상 방향이며, 위로 올릴수록 값이 커지는 것이 직관에 맞습니다.
+    ///   Orientation (default horizontal). If vertical, the bottom is the minimum and the top the
+    ///   maximum: the usual direction of a volume slider, where raising it increases the value.
     /// </summary>
     /// <remarks>
-    ///   주의: 방향을 바꿔도 <c>Width</c>/<c>Height</c> 는 자동으로 뒤집지 않습니다 —
-    ///   레이아웃은 호출측이 정합니다(세로로 쓰려면 폭을 좁고 높이를 길게 두십시오).
+    ///   Warning: changing the orientation does not swap <c>Width</c>/<c>Height</c> automatically; the caller
+    ///   decides the layout (for vertical use, make it narrow and tall).
     /// </remarks>
     property Orientation: TSliderOrientation read FOrientation write SetOrientation default sldHorizontal;
     /// <summary>
-    ///   현재 값. <see cref="Min"/>~<see cref="Max"/> 범위로 보정해 담습니다.
+    ///   Current value. Stored corrected to the <see cref="Min"/> to <see cref="Max"/> range.
     /// </summary>
     /// <remarks>
-    ///   주의: <c>.dfm</c> 은 선언 순서대로 읽으므로 이 프로퍼티는 <see cref="Min"/>/<see cref="Max"/>
-    ///   <b>뒤에</b> 선언돼야 클램프가 맞습니다.
+    ///   Warning: <c>.dfm</c> is read in declaration order, so this property must be declared after
+    ///   <see cref="Min"/>/<see cref="Max"/> for the clamp to be right.
     /// </remarks>
     property Position: Integer read FPosition write SetPosition default 0;
-    /// <summary>썸 색. <c>clNone</c>(기본)이면 <c>Theme('button.bg')</c>.</summary>
+    /// <summary>Thumb color. With <c>clNone</c> (default), <c>Theme('button.bg')</c>.</summary>
     property ThumbColor: TColor read FThumbColor write SetThumbColor default clNone;
     /// <summary>
-    ///   썸 모양(기본 원).
+    ///   Thumb shape (default round).
     /// </summary>
     property ThumbShape: TSliderThumbShape read FThumbShape write SetThumbShape default stsCircle;
-    /// <summary>썸 크기(96DPI 논리 px, 기본 12). 최소 6.</summary>
+    /// <summary>Thumb size (96 DPI logical px, default 12). Minimum 6.</summary>
     /// <remarks>
-    ///   <para>좌우 여백이 이 값에 맞춰 늘어나므로 <b>양 끝 위치에서도 잘리지 않는다</b>.</para>
-    ///   <para>주의: <b>세로로 자리가 모자라면 컨트롤이 알아서 줄인다</b> — 잘린 원을 보여 주는
-    ///   것보다 작은 원이 낫기 때문이다. 캡션·현재값·눈금을 켜면 장식이 자리를 먼저
-    ///   가져가므로 <c>Height</c> 만 보고 잡은 값이 실제로는 안 들어갈 수 있다.
-    ///   <b>지정한 크기 그대로 보이게 하려면</b> 장식이 쓰는 만큼 <c>Height</c> 를 늘린다.</para>
-    ///   <para>줄이기만 하고 <b>키우지는 않는다</b> — 자리가 남는다고 컨트롤이 멋대로 키우면
-    ///   여러 슬라이더의 썸 크기가 제각각이 된다.</para>
+    ///   <para>The side margins grow with this value, so it is not clipped even at the end positions.</para>
+    ///   <para>Warning: if vertical space is short the control shrinks it by itself; a small circle is better
+    ///   than a clipped one. Turning on the caption, current value or ticks lets the decorations take space first,
+    ///   so a value chosen by looking at <c>Height</c> alone may not actually fit.
+    ///   To see the specified size as is, increase <c>Height</c> by what the decorations use.</para>
+    ///   <para>It only shrinks and does not enlarge; enlarging just because there is room would give several
+    ///   sliders different thumb sizes.</para>
     /// </remarks>
     property ThumbSize: Integer read FThumbSize write SetThumbSize default 10;
-    /// <summary>트랙 색. <c>clNone</c>(기본)이면 <c>Theme('border')</c>.</summary>
+    /// <summary>Track color. With <c>clNone</c> (default), <c>Theme('border')</c>.</summary>
     property TrackColor: TColor read FTrackColor write SetTrackColor default clNone;
-    /// <summary>트랙 두께(96DPI 논리 px, 기본 4 = 기존 SLD_TRACK_H). 최소 1.</summary>
+    /// <summary>Track thickness (96 DPI logical px, default 4 = the existing SLD_TRACK_H). Minimum 1.</summary>
     property TrackHeight: Integer read FTrackHeight write SetTrackHeight default 4;
     /// <summary>
-    ///   트랙(레일)을 <b>전체 구간</b>에 그릴지 여부. 기본 True.
+    ///   Whether to draw the track (rail) over the whole range. Default True.
     /// </summary>
     /// <remarks>
-    ///   True 면 최소값~최대값 전 구간에 레일을 깔고 그 위에 채움을 얹습니다 — 슬라이더가
-    ///   어디까지 움직일 수 있는지 한눈에 보입니다.
-    ///   False 면 채워진 구간만 그립니다(레일 없음). 진행률 표시처럼 <b>남은 구간을
-    ///   보일 이유가 없는</b> 자리에만 쓰십시오.
+    ///   If True, a rail is laid over the whole span from minimum to maximum and the fill on top of it, showing at a
+    ///   glance how far the slider can move.
+    ///   If False, only the filled span is drawn (no rail). Use it only where there is no reason to show the
+    ///   remaining span, such as a progress display.
     /// </remarks>
     property ShowFullTrack: Boolean read FShowFullTrack write SetShowFullTrack default True;
-    /// <summary>트랙(바)을 어떻게 칠할지. 기본 <c>trkFlat</c>(기존 모습).</summary>
+    /// <summary>How to paint the track (bar). Default <c>trkFlat</c> (the existing look).</summary>
     property TrackStyle: TSliderTrackStyle read FTrackStyle write SetTrackStyle default trkFlat;
-    /// <summary>썸을 어떻게 칠할지. 기본 <c>thmGlow</c>. 모양은 <c>ThumbShape</c> 가 정합니다.</summary>
+    /// <summary>How to paint the thumb. Default <c>thmGlow</c>. <c>ThumbShape</c> sets the shape.</summary>
     /// <remarks>
-    ///   주의: 표현에 따라 트랙 양끝 여백이 달라집니다 — 헤일로·링·그림자가 반지름 바깥으로
-    ///     나가므로 그만큼 비워 두지 않으면 최소/최대 위치에서 잘립니다. 그래서 표현을
-    ///     바꾸면 트랙 길이가 조금 달라져 보입니다.
+    ///   Warning: the margins at both track ends depend on the rendering: halo, ring and shadow reach outside the
+    ///     radius, so without that space they are clipped at the minimum/maximum positions. So changing the
+    ///     rendering makes the track length look slightly different.
     /// </remarks>
     property ThumbStyle: TSliderThumbStyle read FThumbStyle write SetThumbStyle default thmGlow;
 
-    { ── 장식 ── TRangeSlider 와 이름을 맞춘 어휘. 기본값에서는 아무것도 그려지지 않아
-      기존 외형이 그대로다. }
-    /// <summary>트랙 옆/위에 붙일 제목. 빈 문자열이면 표시하지 않습니다.</summary>
+    { -- Decorations -- vocabulary named to match TRangeSlider. With the defaults nothing is drawn, so the
+      existing appearance stays. }
+    /// <summary>Title placed beside or above the track. Not shown if empty.</summary>
     property Caption;
-    /// <summary>제목 위치(없음/위/왼쪽). 기본 <c>scpTop</c>.</summary>
+    /// <summary>Title position (none/top/left). Default <c>scpTop</c>.</summary>
     property CaptionPos: TSliderCaptionPos read FCaptionPos write SetCaptionPos default scpTop;
     /// <summary>
-    ///   트랙 양 끝(세로면 위/아래)에 표시할 라벨 종류. 기본 <c>slmNone</c>(라벨 없음 — 기존
-    ///   화면과 동일).
+    ///   Kind of labels shown at both ends of the track (top/bottom if vertical). Default <c>slmNone</c> (no labels,
+    ///   the same as the existing screen).
     /// </summary>
     /// <remarks>
-    ///   <c>slmMinMax</c> 는 <c>Min</c>·<c>Max</c> 를 양 끝에 고정 표시하고, <c>slmValue</c> 는
-    ///   트랙 끝(가로 오른쪽·세로 아래)에 <see cref="ValueFormat"/> 을 적용한 현재값을 표시한다.
-    ///   <see cref="ShowValue"/>(현재값을 별도 칸에 표시)와는 독립적이다 — 함께 켜면 두 곳에
-    ///   같은 값이 중복 표시될 수 있다.
+    ///   <c>slmMinMax</c> shows <c>Min</c> and <c>Max</c> fixed at both ends; <c>slmValue</c> shows the current
+    ///   value formatted with <see cref="ValueFormat"/> at the end of the track (right if horizontal, bottom if
+    ///   vertical). It is independent of <see cref="ShowValue"/> (current value in a separate cell); turning both on
+    ///   can show the same value twice.
     /// </remarks>
     property LabelMode: TSliderLabelMode read FLabelMode write SetLabelMode default slmNone;
-    /// <summary>트랙 양옆(세로면 위아래)에 −/+ 버튼을 둘지. 기본 False.</summary>
+    /// <summary>Whether to put −/+ buttons at both sides of the track (above and below if vertical). Default
+/// False.</summary>
     property ShowSpinButtons: Boolean read FShowSpinButtons write SetShowSpinButtons default False;
-    /// <summary>−/+ 를 한 번 누를 때 움직일 크기. 기본 1.</summary>
-    /// <remarks>주의: <b>키보드 화살표와는 다른 값이다</b> — 그쪽은 범위의 1/20 을 쓴다.
-    ///   버튼은 <b>눈으로 겨눠 누르는</b> 것이라 「한 눈금」이 무엇인지 부르는 쪽이 정한다
-    ///   (확대/축소라면 10%).</remarks>
+    /// <summary>Amount moved per press of −/+. Default 1.</summary>
+    /// <remarks>Warning: this differs from the keyboard arrows, which use 1/20 of the range.
+    ///   A button is aimed at by eye, so the caller decides what "one notch" is
+    ///   (10% for zoom).</remarks>
     property SpinStep: Integer read FSpinStep write SetSpinStep default 1;
-    /// <summary>눈금 표시 여부. 기본 False.</summary>
+    /// <summary>Whether to show ticks. Default False.</summary>
     property ShowTicks: Boolean read FShowTicks write SetShowTicks default False;
-    /// <summary><b>낮은 키</b>로 그립니다 — 같은 내용을 <b>더 낮은 높이</b>에 담습니다.</summary>
+    /// <summary>Draws in low form: the same content in a smaller height.</summary>
     /// <remarks>
-    ///   주의: <b>줄이 촘촘한 화면을 위한 것이다.</b> 기본 모양은 눈금 띠와 값 말풍선이
-    ///   <b>각자 띠</b>를 차지해 슬라이더 한 줄이 <b>두 줄 몫</b>을 먹는다. 설정 창처럼
-    ///   여러 줄이 나란히 선 자리에서는 그 한 줄만 유독 높아 보인다.
-    ///   <para>켜면 셋이 바뀐다 — ①눈금선을 <b>짧게</b> 해 트랙에 붙이고 ②값 말풍선의
-    ///   <b>꼬리를 없애고</b> ③그 상자를 <b>눈금 값 줄에 겹쳐</b> 놓는다.</para>
-    ///   주의: <b>기본은 꺼짐</b>이다 — 이미 쓰는 화면의 높이가 말없이 달라지면 안 된다.
-    ///   주의: <b>가로 슬라이더에서 뜻이 있다.</b> 세로는 말풍선을 쓰지 않는다.
+    ///   Warning: for screens with tight rows. In the default form the tick band and the value balloon each
+    ///   take their own band, so one slider row eats the room of two. Where several rows stand side by
+    ///   side, as in a settings window, only that row looks tall.
+    ///   <para>Turning it on changes three things: (1) tick lines are short and attached to the track,
+    ///   (2) the value balloon's tail is removed, and (3) its box is laid over the tick value row.</para>
+    ///   Warning: off by default; the height of screens already in use must not change silently.
+    ///   Warning: meaningful for horizontal sliders. Vertical ones do not use a balloon.
     /// </remarks>
     property CompactMode: Boolean read FCompactMode write SetCompactMode default False;
 
-    /// <summary>눈금 값 라벨 표시 여부. <see cref="ShowTicks"/> 가 True 여야 보입니다.</summary>
+    /// <summary>Whether to show tick value labels. Visible only when <see cref="ShowTicks"/> is True.</summary>
     property ShowTickLabels: Boolean read FShowTickLabels write SetShowTickLabels default False;
-    /// <summary>현재값을 표시할지. 기본 False. 어디에 둘지는 <see cref="ValuePos"/>.</summary>
+    /// <summary>Whether to show the current value. Default False. <see cref="ValuePos"/> sets where.</summary>
     property ShowValue: Boolean read FShowValue write SetShowValue default False;
-    /// <summary>주 눈금 구간 수. 눈금 개수는 이 값 + 1 입니다. 기본 10.</summary>
+    /// <summary>Number of major tick intervals. The number of ticks is this value + 1. Default 10.</summary>
     property TickCount: Integer read FTickCount write SetTickCount default 10;
-    /// <summary>현재값의 자리(기본 <c>svpRight</c> = 트랙 오른쪽 고정 칸).</summary>
+    /// <summary>Where the current value goes (default <c>svpRight</c> = fixed cell right of the track).</summary>
     /// <remarks>
-    ///   <para><c>svpThumb</c> 은 값을 <b>썸 아래 말풍선</b>으로 붙여 함께 움직인다 —
-    ///   눈금과 양 끝 라벨로 눈금자를 만들어 두고 현재값만 따로 보일 때 쓴다.</para>
-    ///   <para>주의: <b>가로에서만 뜻이 있다</b> — 세로는 썸이 위아래로 움직여서 아래 고정된
-    ///   상자가 따라갈 수 없다. 세로 슬라이더에서는 <c>svpRight</c> 로 둔다(무시된다).</para>
-    ///   <para>주의: <b><c>ShowTickLabels</c> 와 함께 쓸 수 있다</b>.
-    ///   말풍선이 눈금 <b>글자 아래</b>로 내려가므로 눈금자와 현재값을 같이 본다 —
-    ///   눈금은 어디쯤인지를, 말풍선은 정확히 얼마인지를 말한다.</para>
-    ///   <para>주의: <b>그만큼 높이가 필요하다</b> — 모자라면 말풍선이 컨트롤 안으로
-    ///   당겨지면서 <b>다시 눈금 값을 덮는다</b>. 96DPI 에서 <b>56px 안팎</b>을 준다.</para>
-    ///   <para>주의: <b>말풍선은 자리를 가져가지 않는다</b> — 트랙을 다 앉힌 뒤 썸 아래에
-    ///   <b>겹쳐</b> 그리고, 컨트롤 밖으로 넘치면 안으로 당긴다. 그래서 <c>Height</c> 를
-    ///   늘리지 않아도 된다. 줄이 빠듯하면 눈금선과 겹치지만, 꼬리가 썸을 가리키고 있어
-    ///   무엇을 말하는지는 흐려지지 않는다.</para>
-    ///   <para>주의: <c>svpDrag</c> 는 <b>같은 말풍선인데 끄는 동안에만</b> 뜬다.
-    ///   위의 높이 걱정이 통째로 사라진다 — 평소에는 한 줄도 안 쓰고, 정확한 숫자가
-    ///   궁금한 순간(값을 바꾸는 동안)에만 눈금 위에 얹혔다 사라진다.
-    ///   주의: <b><c>ShowValue</c> 를 함께 켜야 한다</b> — 이 프로퍼티만 바꾸면 아무 일도
-    ///     일어나지 않는다(기본이 <c>False</c> 다).
-    ///   주의: 키보드·휠로 바꿀 때는 뜨지 않는다.</para>
+    ///   <para><c>svpThumb</c> attaches the value as a balloon under the thumb that moves with it; use it when
+    ///   a ruler is made of ticks and end labels and only the current value is shown apart.</para>
+    ///   <para>Warning: meaningful only horizontally; a vertical thumb moves up and down, so a box fixed
+    ///   below cannot follow. A vertical slider leaves it at <c>svpRight</c> (ignored).</para>
+    ///   <para>Warning: it can be used together with <c>ShowTickLabels</c>.
+    ///   The balloon goes below the tick text, so the ruler and current value are seen together: ticks
+    ///   say roughly where, the balloon says exactly how much.</para>
+    ///   <para>Warning: that much height is needed; if short, the balloon is pulled inside the control and
+    ///   covers the tick values again. Give about 56px at 96 DPI.</para>
+    ///   <para>Warning: the balloon takes no space: after the track is seated it is drawn overlapping
+    ///   under the thumb, and pulled in if it spills outside the control. So <c>Height</c> need not be increased. If
+    ///   the row is tight it overlaps the tick lines, but the tail points at the thumb, so what it says stays
+    ///   clear.</para>
+    ///   <para>Warning: <c>svpDrag</c> is the same balloon but appears only while dragging.
+    ///   The height concern above disappears entirely: normally it uses no row, and it rides over the ticks only at
+    ///   the moment the exact number matters (while changing the value), then goes away.
+    ///   Warning: <c>ShowValue</c> must be on too; changing only this property does nothing
+    ///     (it defaults to <c>False</c>).
+    ///   Warning: it does not appear when changing with the keyboard or wheel.</para>
     /// </remarks>
     property ValuePos: TSliderValuePos read FValuePos write SetValuePos default svpRight;
-    /// <summary>끌기 값 말풍선의 꼭지점 방향(<c>ValuePos = svpDrag</c> 에서만 쓴다).</summary>
+    /// <summary>Direction of the drag value balloon's point (used only with <c>ValuePos = svpDrag</c>).</summary>
     /// <remarks>
-    ///   주의: 상자는 꼭지점의 <b>반대편</b>에 붙는다 — 기본 <c>vtdUp</c> 은 꼭지가 위를
-    ///   가리키고 상자가 썸 <b>아래</b>에 뜬다.
-    ///   주의: 창 아래쪽에 붙은 슬라이더는 상자가 다음 줄을 가리므로 <c>vtdDown</c> 이 낫다.
+    ///   Warning: the box sits opposite the point: the default <c>vtdUp</c> points up and the box appears
+    ///   below the thumb.
+    ///   Warning: for a slider at the bottom of a window the box covers the next row, so <c>vtdDown</c> is better.
     /// </remarks>
     property ValueTipDir: TValueTipDir read FValueTipDir write SetValueTipDir default vtdUp;
-    /// <summary>주 눈금 사이에 넣을 보조 눈금 수. 기본 0(없음).</summary>
+    /// <summary>Number of minor ticks between major ticks. Default 0 (none).</summary>
     property SubTickCount: Integer read FSubTickCount write SetSubTickCount default 0;
-    /// <summary>눈금 색. <c>clNone</c>(기본)이면 테마를 따릅니다.</summary>
+    /// <summary>Tick color. With <c>clNone</c> (default), follows the theme.</summary>
     property TickColor: TColor read FTickColor write SetTickColor default clNone;
     /// <summary>
-    ///   현재값 표시 서식. <c>Format</c> 문자열이며 인자는 정수 하나입니다.
-    ///   기본 <c>'%d'</c>. 예: <c>'%d%%'</c>.
+    ///   Format of the current value display: a <c>Format</c> string with one integer argument.
+    ///   Default <c>'%d'</c>. Example: <c>'%d%%'</c>.
     /// </summary>
     property ValueFormat: string read FValueFormat write SetValueFormat stored IsValueFormatStored;
 
     /// <summary>
-    ///   값이 바뀔 때 발생합니다. 끌고 있는 <b>동안에도</b> 계속 옵니다.
+    ///   Occurs when the value changes. Keeps coming while dragging.
     /// </summary>
     property OnChange: TNotifyEvent read FOnChange write FOnChange;
 
     // inherited
-    /// <summary>주의: <b>기본이 True 다</b> — 슬라이더는 <b>바탕 위에 얹히는 것</b>이지
-    ///   바탕이 아니다. 조상의 기본값(False)을 그대로 두면 부모가 <c>Theme('bg')</c> 가 아닌
-    ///   토큰으로 칠할 때마다 <b>슬라이더 자리에만 색이 다른 네모</b>가 남는다
-    ///   (상태표시줄의 확대/축소 슬라이더 등).</summary>
+    /// <summary>Warning: the default is True: a slider is something laid on a background, not a
+    ///   background. Keeping the ancestor's default (False) would leave a differently colored square only where
+    ///   the slider is whenever the parent paints with a token other than <c>Theme('bg')</c>
+    ///   (the zoom slider of a status bar, etc.).</summary>
     property Transparent default True;
     property TabOrder;
     property TabStop;
   end;
 
   /// <summary>
-  ///   D2D 스크롤바. 독립 컨트롤로 다른 컴포넌트에 배치하여 재사용.
+  ///   D2D scroll bar. A standalone control for reuse inside other components.
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
   TScrollBar = class(TCustomControl, IAccessibleControl)
@@ -773,7 +786,7 @@ type
     FPosition: Integer;
     FRepeatPart: TScrollBarPart;
     FRepeater: TScrollRepeater;
-    { 사용자가 마우스 단추를, 글쇠를 누르고 있다 — 놓을 때 scEndScroll 을 보낸다 }
+    { The user is holding a mouse button or key: scEndScroll is sent on release }
     FScrolling: Boolean;
     FKeyScrolling: Boolean;
     FSmallChange: Integer;
@@ -787,7 +800,7 @@ type
     procedure ArrowStep(APart: TScrollBarPart);
     procedure DoScrollInfo;
     procedure EndKeyScroll;
-    { 누르고 있던 것을 놓았다. AAtThumb: 끌던 썸을 놓았다 }
+    { Released what was held. AAtThumb: the dragged thumb was released }
     procedure EndUserScroll(AAtThumb: Boolean);
     function  GetThumbRect: TRect;
     function  GetTrackLength: Integer;
@@ -799,10 +812,10 @@ type
     procedure StartRepeat(APart: TScrollBarPart);
     procedure StopRepeat;
     procedure UpdateScrollHint;
-    { 사용자가 APosition 으로 옮기려 한다: 처리기에 묻고, 처리기가 정한 자리로 옮긴다 }
+    { The user wants to move to APosition: ask the handler and move where it decides }
     procedure UserScroll(ACode: TScrollCode; ACause: TScrollCause; APosition: Integer);
-    /// <summary>공용 렌더러(TScrollBarRenderer)에 넘길 상태 스냅샷.
-    ///   Min/Max/Position/PageSize 를 ContentSize/ViewSize/Offset 으로 환산한다.</summary>
+    /// <summary>State snapshot passed to the shared renderer (TScrollBarRenderer).
+    ///   Converts Min/Max/Position/PageSize into ContentSize/ViewSize/Offset.</summary>
     function  BarState: TScrollBarState;
     procedure SetKind(AValue: TScrollBarKind);
     procedure SetMax(AValue: Integer);
@@ -815,13 +828,14 @@ type
     procedure CancelPointerTracking; override;
     procedure DoExit; override;
     function  DoMouseWheel(AShift: TShiftState; AWheelDelta: Integer; AMousePos: TPoint): Boolean; override;
-    /// <summary>방향키·PageUp/PageDown·Home/End 를 이 컨트롤이 받는다(윈도우 스크롤바와 같다).</summary>
+    /// <summary>This control receives the arrow keys, PageUp/PageDown and Home/End (like a Windows scroll
+/// bar).</summary>
     function  WantKeyDlgCode: Word; override;
     procedure KeyDown(var Key: Word; Shift: TShiftState); override;
     procedure KeyUp(var Key: Word; Shift: TShiftState); override;
-    /// <summary>사용자가 스크롤바를 움직였다. 여기서 <see cref="OnScroll"/> 을 부른다.</summary>
-    /// <param name="ScrollCode">무엇으로 움직였는지.</param>
-    /// <param name="ScrollPos">옮겨 갈 자리. 바꾸면 그 자리로 간다.</param>
+    /// <summary>The user moved the scroll bar. <see cref="OnScroll"/> is called here.</summary>
+    /// <param name="ScrollCode">What moved it.</param>
+    /// <param name="ScrollPos">The position to move to. Changing it goes there instead.</param>
     procedure Scroll(ScrollCode: TScrollCode; var ScrollPos: Integer); virtual;
     procedure MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     procedure MouseMove(AShift: TShiftState; AX, AY: Integer); override;
@@ -831,10 +845,11 @@ type
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
-    /// <summary>자리와 범위를 한 번에 정한다. 자리는 새 범위 안으로 맞춘다(SBM_SETRANGE·SBM_SETPOS).</summary>
+    /// <summary>Sets position and range at once. The position is fitted into the new range
+/// (SBM_SETRANGE, SBM_SETPOS).</summary>
     procedure SetParams(APosition, AMin, AMax: Integer);
 
-    // IAccessibleControl — 스크롤바는 UIA RangeValue 패턴(값 조정 가능)을 지원.
+    // IAccessibleControl: the scroll bar supports the UIA RangeValue pattern (value adjustable).
     function  UIARole: TUIARole;
     function  UIAName: string;
     function  UIAValue: string;
@@ -857,84 +872,85 @@ type
     function  UIAExpanded: Boolean;
     procedure UIAExpandSelf(const AExpand: Boolean);
 
-    /// <summary>현재 스크롤 상태 묶음(원인·위치·범위). 이벤트에 넘기는 값과 동일합니다.</summary>
+    /// <summary>Bundle of the current scroll state (cause, position, range). Same values as passed to the
+/// event.</summary>
     function  ScrollInfo: TScrollEventInfo;
 
-    /// <summary>맨 처음(Min)으로 이동합니다.</summary>
+    /// <summary>Moves to the very start (Min).</summary>
     procedure ScrollToHome;
-    /// <summary>맨 끝(Max)으로 이동합니다.</summary>
+    /// <summary>Moves to the very end (Max).</summary>
     procedure ScrollToEnd;
-    /// <summary>지정 위치로 이동합니다. 범위를 벗어나면 자동으로 잘립니다.</summary>
-    /// <param name="APos">목표 위치.</param>
+    /// <summary>Moves to the given position. Clamped automatically if out of range.</summary>
+    /// <param name="APos">Target position.</param>
     procedure ScrollToPos(APos: Integer);
 
     /// <summary>
-    ///   스크롤 힌트 창을 지정 텍스트로 띄웁니다(썸 옆에 배치). 빈 문자열이면 감춥니다.
-    ///   썸을 드래그하는 동안에는 <c>OnScrollHint</c> 로 자동 호출됩니다.
+    ///   Shows the scroll hint window with the given text (placed beside the thumb). Hides it if the string is empty.
+    ///   While dragging the thumb it is called automatically through <c>OnScrollHint</c>.
     /// </summary>
-    /// <param name="AText">표시할 텍스트.</param>
+    /// <param name="AText">The text to show.</param>
     procedure ShowScrollHint(const AText: string);
-    /// <summary>스크롤 힌트 창을 감춥니다.</summary>
+    /// <summary>Hides the scroll hint window.</summary>
     procedure HideScrollHint;
 
   published
-    { 주의: Marks(TScrollMarks = TArray<T>)는 <b>동적 배열이라 DFM 스트리밍 불가</b> —
-      public 에 둔다. 나머지는 단순 타입/of object 이벤트라 올릴 수 있다.
-      Position 은 Min/Max/PageSize 로 클램프되므로 선언(=스트리밍) 순서가 뒤여야 한다. }
-    /// <summary>가로·세로 방향.</summary>
+    { Warning: Marks (TScrollMarks = TArray<T>) is a dynamic array and cannot be DFM streamed, so it
+      stays public. The rest are simple types and of object events, so they can be published.
+      Position is clamped by Min/Max/PageSize, so it must be declared (= streamed) after them. }
+    /// <summary>Horizontal or vertical direction.</summary>
     property Kind: TScrollBarKind read FKind write SetKind default sbVertical;
-    /// <summary>트랙 빈 곳 클릭 시 이동량. 0(기본)이면 <c>PageSize</c> 를 씁니다.</summary>
+    /// <summary>Amount moved on a click in the empty track. With 0 (default), <c>PageSize</c> is used.</summary>
     property LargeChange: Integer read FLargeChange write FLargeChange default 0;
   public
-    { 동적 배열 — 스트리밍 불가, 런타임 전용. }
+    { Dynamic array: cannot be streamed, runtime only. }
     /// <summary>
-    ///   트랙에 표시할 위치 마커. <c>Min</c>~<c>Max</c> 와 같은 좌표계로 지정합니다.
+    ///   Position markers shown on the track, given in the same coordinate system as <c>Min</c> to <c>Max</c>.
     /// </summary>
     /// <remarks>
-    ///   주의: 동적 배열이라 <c>.dfm</c> 에 실리지 않습니다 — 코드로 채우십시오.
-    ///   검색 결과·오류 줄 위치를 스크롤바에 표시할 때 씁니다.
+    ///   Warning: a dynamic array, so not stored in the form file; fill it from code.
+    ///   Used to show search results or error line positions on the scroll bar.
     /// </remarks>
     property Marks: TScrollMarks read FMarks write SetMarks;
   published
-    /// <summary>스크롤 범위의 끝 값.</summary>
+    /// <summary>End value of the scroll range.</summary>
     property Max: Integer read FMax write SetMax default 100;
-    /// <summary>스크롤 범위의 시작 값.</summary>
+    /// <summary>Start value of the scroll range.</summary>
     property Min: Integer read FMin write SetMin default 0;
     /// <summary>
-    ///   한 화면에 보이는 양. 썸의 <b>길이</b>가 이 값으로 정해집니다.
+    ///   The amount visible on one screen. It determines the thumb's length.
     /// </summary>
-    /// <remarks>주의: <see cref="Position"/> 의 상한은 <c>Max</c> 가 아니라 <c>Max - PageSize</c> 입니다.</remarks>
+    /// <remarks>Warning: the upper limit of <see cref="Position"/> is <c>Max - PageSize</c>, not <c>Max</c>.</remarks>
     property PageSize: Integer read FPageSize write SetPageSize default 10;
     /// <summary>
-    ///   현재 스크롤 위치. <see cref="Min"/>~<c>Max - PageSize</c> 로 보정해 담습니다.
+    ///   Current scroll position. Stored corrected to <see cref="Min"/> to <c>Max - PageSize</c>.
     /// </summary>
     /// <remarks>
-    ///   주의: <c>.dfm</c> 은 선언 순서대로 읽으므로 이 프로퍼티는 <c>Min</c>/<c>Max</c>/<c>PageSize</c>
-    ///   <b>뒤에</b> 선언돼야 클램프가 맞습니다.
+    ///   Warning: <c>.dfm</c> is read in declaration order, so this property must be declared after
+    ///   <c>Min</c>/<c>Max</c>/<c>PageSize</c> for the clamp to be right.
     /// </remarks>
     property Position: Integer read FPosition write SetPosition default 0;
-    /// <summary>화살표 버튼 1회 이동량(자동반복 1스텝). 기본 1.</summary>
+    /// <summary>Amount moved by one arrow button press (one auto-repeat step). Default 1.</summary>
     property SmallChange: Integer read FSmallChange write FSmallChange default 1;
 
     /// <summary>
-    ///   위치가 바뀔 때 발생합니다. 원인까지 알아야 하면 <see cref="OnScrollInfo"/> 를 쓰십시오.
+    ///   Occurs when the position changes. Use <see cref="OnScrollInfo"/> if the cause is needed too.
     /// </summary>
     property OnChange: TNotifyEvent read FOnChange write FOnChange;
     /// <summary>
-    ///   사용자가 움직일 때 <b>자리가 바뀌기 전</b>에 발생합니다. <c>Position</c> 은 아직 옛 자리이고
-    ///   <c>ScrollPos</c> 가 옮겨 갈 자리입니다 — 바꾸면 그 자리로 갑니다. 그 뒤 자리가 실제로 바뀌었으면
-    ///   <see cref="OnChange"/> 가 옵니다.
+    ///   Occurs when the user moves it, before the position changes. <c>Position</c> is still the old
+    ///   position and <c>ScrollPos</c> is the one to move to; changing it goes there instead. If the position
+    ///   actually changed afterwards, <see cref="OnChange"/> follows.
     /// </summary>
     /// <remarks>
-    ///   놓으면 <c>scEndScroll</c> 이 옵니다. 끝에 닿아 자리가 그대로여도 발생합니다.
-    ///   주의: 코드에서 <see cref="Position"/> 을 바꾼 것에는 오지 않습니다.
+    ///   On release <c>scEndScroll</c> arrives. It occurs even when at the end and the position stays.
+    ///   Warning: it does not occur for changes to <see cref="Position"/> made from code.
     /// </remarks>
     property OnScroll: TScrollEvent read FOnScroll write FOnScroll;
-    /// <summary>스크롤바에 직접 그릴 기회를 주는 콜백(썸 앞/뒤 2단계).</summary>
+    /// <summary>Callback giving a chance to draw on the scroll bar (two stages: before and after the thumb).</summary>
     property OnScrollBarDraw: TScrollMarkDrawEvent read FOnMarkDraw write SetOnMarkDraw;
-    /// <summary>위치가 바뀔 때마다 원인·위치와 함께 호출됩니다.</summary>
+    /// <summary>Called with the cause and position whenever the position changes.</summary>
     property OnScrollInfo: TScrollInfoEvent read FOnScrollInfo write FOnScrollInfo;
-    /// <summary>스크롤 위치의 힌트 텍스트를 묻습니다(드래그 중 자동 호출).</summary>
+    /// <summary>Asks for the hint text of a scroll position (called automatically while dragging).</summary>
     property OnScrollHint: TScrollHintEvent read FOnScrollHint write FOnScrollHint;
   end;
 

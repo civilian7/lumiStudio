@@ -48,7 +48,7 @@ type
     { the translation, '' none }
     Text: string;
     Problems: TLanguageProblems;
-    { lbTerms: the words and what to write (낱말 → 단어) }
+    { lbTerms: the words and what to write ('낱말 → 단어') }
     Terms: string;
     { its place in the menus (-1: no menu item) and the menu it is in }
     MenuOrder, MenuGroup: Integer;

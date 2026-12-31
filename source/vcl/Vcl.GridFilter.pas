@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   그리드 컬럼 필터 팝업. 체크리스트 기반 값 필터링. D2D 렌더링.
+///   Grid column filter popup. Checklist-based value filtering. D2D rendering.
 /// </summary>
 unit Vcl.GridFilter;
 
@@ -28,34 +28,34 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>필터 체크리스트 항목의 원본 값, 표시 문구, 체크 상태와 검색 결과에 표시할지를 담는 레코드.</summary>
+  /// <summary>Record holding a filter checklist item's original value, display text, check state and whether it shows in search results.</summary>
   TFilterItem = record
     Value: string;
     DisplayText: string;
     Checked: Boolean;
-    /// <summary>열었을 때의 체크 상태. 검색을 지우면 이 상태로 돌아간다.</summary>
+    /// <summary>The check state when opened. Clearing the search returns to this state.</summary>
     WasChecked: Boolean;
     Visible: Boolean;
-    /// <summary>가지의 깊이. 가지로 묶지 않은 목록은 모두 0.</summary>
+    /// <summary>Depth of the branch. All 0 for a list not grouped into branches.</summary>
     Level: Integer;
-    /// <summary>아래 줄들을 묶는 가지 — 값이 아니라 <c>Value</c> 가 비어 있다.</summary>
+    /// <summary>A branch grouping the lines below: not a value, so <c>Value</c> is empty.</summary>
     IsGroup: Boolean;
     IsOpen: Boolean;
-    /// <summary>가지 아래에 켜진 것과 꺼진 것이 섞여 있다.</summary>
+    /// <summary>The branch has both checked and unchecked items below it.</summary>
     IsMixed: Boolean;
-    /// <summary>접힌 가지 안에 있어 목록에 나오지 않는다. 검색과 적용에는 그대로 낀다.</summary>
+    /// <summary>Inside a collapsed branch, so not listed. It still takes part in search and apply.</summary>
     IsFolded: Boolean;
-    /// <summary>이 글자로도 찾아진다(위 가지들의 이름과 셀에 보이는 글).</summary>
+    /// <summary>Also found by this text (the names of the branches above and the text shown in the cell).</summary>
     SearchText: string;
   end;
 
-  /// <summary>목록의 값 하나가 들어갈 자리.</summary>
+  /// <summary>The place where one value of the list goes.</summary>
   TFilterPlace = record
-    /// <summary>위 가지들의 이름, 바깥부터. 비우면 가지에 넣지 않는다.</summary>
+    /// <summary>Names of the branches above, outermost first. Empty means it is not put in a branch.</summary>
     Branches: TArray<string>;
-    /// <summary>목록에 보일 이름. 비우면 값 그대로.</summary>
+    /// <summary>Name to show in the list. Empty means the value as is.</summary>
     Caption: string;
-    /// <summary>이 글자로도 찾아진다.</summary>
+    /// <summary>Also found by this text.</summary>
     SearchText: string;
   end;
 
@@ -64,28 +64,28 @@ type
   TFilterCommandEvent = reference to procedure(ACommand: Integer);
 
   /// <summary>
-  ///   그리드 컬럼 필터 팝업의 리스트 영역 (D2D 렌더링).
+  ///   List area of the grid column filter popup (D2D rendering).
   /// </summary>
   TGridFilterContent = class(TCustomControl, IAccessibleControl)
   private
     const
-      { 주의: 96DPI 기준 논리값 — 쓸 때 Sc 로 올린다(이름의 _96 이 그 약속이다).
-        그대로 그리면 150% 에서 글자만 커지고 줄 높이는 22px 로 남는다. }
+      { Warning: logical values at 96 DPI; scale them up with Sc when used (the _96 in the name is that promise).
+        Drawn as they are, at 150% only the text grows and the row height stays 22px. }
       ITEM_H_96     = 22;
       CHECK_SIZE_96 = 12;
       PAD_96        = 8;
       SEARCH_H_96   = 28;
       GAP_96        = 4;
-      { ItemAtY 가 돌려주는 자리: 항목은 0 부터, 명령은 여기서 아래로 }
+      { Positions ItemAtY returns: items from 0, commands from here downward }
       ALL_ITEMS     = -2;
       FIRST_COMMAND = -10;
     var
       FCommands: TArray<string>;
-      FMenuCommand: Integer;    // 하위 메뉴가 있는 명령 번호, 없으면 -1
+      FMenuCommand: Integer;    // number of the command that has a submenu, -1 if none
       FIsMenuChecked: Boolean;
       FPlaces: TArray<TFilterPlace>;
       FEmptyText: string;
-      FIsKeyed: Boolean;     // FHoverItem 을 화살표 키로 옮겼다
+      FIsKeyed: Boolean;     // FHoverItem was moved with the arrow keys
       FSearchChooses: Boolean;
       FOnCommand: TFilterCommandEvent;
       FAllChecked: Boolean;
@@ -93,33 +93,33 @@ type
       FHoverItem: Integer;
       FItems: TList<TFilterItem>;
       FSearchText: string;
-      FTruncated: Boolean;   // 값이 너무 많아 일부만 실렸다
+      FTruncated: Boolean;   // too many values, so only some were loaded
       FTopItem: Integer;
       FOnApply: TFilterApplyEvent;
       FOnClear: TFilterClearEvent;
 
-    { 위에 놓인 명령들의 높이. 명령이 없으면 0 }
+    { Height of the commands placed above. 0 if there are no commands }
     function  HeadHeight: Integer;
     procedure DoCommand(ACommand: Integer);
     procedure StepItem(AStep: Integer);
     function  IsListed(AIndex: Integer): Boolean;
-    /// <summary>항목 줄에서 체크 상자의 왼쪽 끝. 가지로 묶은 목록은 깊이만큼 들어간다.</summary>
+    /// <summary>Left edge of the check box in an item line. In a list grouped into branches it is indented by depth.</summary>
     function  CheckLeft(AIndex: Integer): Integer;
     procedure AddBranches(const APlace: TFilterPlace; var AOpen: TArray<string>);
     procedure FoldItems;
     procedure UpdateGroups;
     procedure OpenGroup(AIndex: Integer; AIsOpen: Boolean);
-    { 왼쪽·오른쪽 화살표 키 }
+    { left and right arrow keys }
     procedure StepLevel(AIsInto: Boolean);
     procedure PaintArrow(ACanvas: TD2DCanvas; AX, AY: Integer; AIsDown: Boolean; AColor: TColor);
     procedure ClosePopup;
     function  ItemAtY(AY: Integer): Integer;
-    /// <summary>항목 목록이 시작하는 Y(검색상자 + '(전체)' 줄 아래).</summary>
+    /// <summary>Y where the item list starts (below the search box and the '(전체)' line).</summary>
     /// <remarks>
-    ///   주의: <b>그리기·클릭 판정·높이 계산·UIA 가 모두 이 값에서 출발해야 한다</b> —
-    ///   따로 계산하면 항목 하나만큼 어긋나 <b>다른 항목이 켜진다</b>.
+    ///   Warning: painting, click testing, height calculation and UIA must all start from this value —
+    ///   computed separately, they drift by one item and a different item gets checked.
     /// </remarks>
-    /// <returns>목록 시작 Y(픽셀).</returns>
+    /// <returns>List start Y (pixels).</returns>
     function  ListTopY: Integer;
     function  ListHeight: Integer;
     function  MaxVisibleItems: Integer;
@@ -137,27 +137,27 @@ type
     procedure MouseMove(AShift: TShiftState; AX, AY: Integer); override;
     procedure WMChar(var AMsg: TWMChar); message WM_CHAR;
   public
-    /// <summary>항목을 <paramref name="AMaxItems"/> 개까지 보여 줄 때 필요한 목록 높이.</summary>
+    /// <summary>List height needed to show up to <paramref name="AMaxItems"/> items.</summary>
     /// <remarks>
-    ///   주의: <b>바깥이 이 컨트롤의 픽셀 상수를 알 필요가 없다.</b> 팝업이 상수를 직접
-    ///   더해 높이를 내면, 그 상수는 이 클래스 안에 있어 스코프 밖이고 DPI 스케일도 두 곳에서
-    ///   따로 해야 한다.
+    ///   Warning: the outside does not need to know this control's pixel constants. If the popup added the
+    ///   constants itself to get the height, those constants are inside this class and out of scope, and DPI scaling
+    ///   would also have to be done in two places.
     /// </remarks>
-    /// <param name="AMaxItems">최대 몇 줄까지 보여 줄지.</param>
-    /// <returns>검색바 + '모두 선택' + 항목들의 높이(픽셀).</returns>
+    /// <param name="AMaxItems">Maximum number of lines to show.</param>
+    /// <returns>Height of the search bar + 'select all' + the items (pixels).</returns>
     function  PreferredListHeight(AMaxItems: Integer): Integer;
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
     function WantKeys: TWantKeys; override;
 
-    /// <summary>검색으로 숨겨진 항목도 포함해 체크가 해제된 값을 모아 대상 컬럼과 함께 등록된 적용 핸들러에 전달하고, 연결된 팝업을 닫는다.</summary>
+    /// <summary>Collects the unchecked values, including items hidden by search, passes them with the target column to the registered apply handler, and closes the linked popup.</summary>
     procedure DoApply;
-    /// <summary>등록된 초기화 핸들러에 대상 컬럼의 필터 해제를 요청하고, 연결된 팝업을 닫는다.</summary>
+    /// <summary>Asks the registered reset handler to clear the target column's filter and closes the linked popup.</summary>
     procedure DoClear;
-    /// <summary>검색과 스크롤을 초기화하고, 대상 컬럼의 값 목록을 제외 값만 체크 해제된 상태로 채운다.</summary>
+    /// <summary>Resets search and scroll, and fills the target column's value list with only the excluded values unchecked.</summary>
     procedure LoadValues(ACol: Integer; const AValues: TArray<string>; const AExcluded: TArray<string>);
 
-    // IAccessibleControl — UIA 체크리스트(urList + 값 항목 urCheckBox). 항목 Toggle=체크 전환.
+    // IAccessibleControl: UIA checklist (urList + value items urCheckBox). Item Toggle = switch the check.
     function  UIARole: TUIARole;
     function  UIAName: string;
     function  UIAValue: string;
@@ -180,36 +180,36 @@ type
     function  UIAExpanded: Boolean;
     procedure UIAExpandSelf(const AExpand: Boolean);
 
-    /// <summary>마지막으로 불러온 필터 값 목록의 대상 그리드 컬럼 인덱스.</summary>
+    /// <summary>Target grid column index of the filter value list loaded last.</summary>
     property ColIndex: Integer read FColIndex;
 
-    /// <summary>팝업을 닫기 전에 대상 컬럼 인덱스와 제외할 원본 값 배열을 받는 적용 이벤트.</summary>
+    /// <summary>Apply event that receives the target column index and the array of original values to exclude before the popup closes.</summary>
     property OnApply: TFilterApplyEvent read FOnApply write FOnApply;
-    /// <summary>팝업을 닫기 전에 필터를 해제할 컬럼 인덱스를 받는 초기화 이벤트.</summary>
+    /// <summary>Reset event that receives the index of the column to clear the filter of before the popup closes.</summary>
     property OnClear: TFilterClearEvent read FOnClear write FOnClear;
-    /// <summary>검색 상자 위에 놓이는 명령들(정렬 등). 비우면 나오지 않는다.</summary>
+    /// <summary>Commands placed above the search box (sort etc.). Not shown if empty.</summary>
     property Commands: TArray<string> read FCommands write FCommands;
-    /// <summary>팝업을 닫은 뒤에 고른 명령의 번호를 받는다.</summary>
+    /// <summary>Receives the number of the picked command after the popup closes.</summary>
     property OnCommand: TFilterCommandEvent read FOnCommand write FOnCommand;
-    /// <summary>하위 메뉴가 있는 명령의 번호(오른쪽 끝에 화살표). 기본 -1 — 없음.</summary>
+    /// <summary>Number of the command that has a submenu (arrow at the right end). Default -1: none.</summary>
     property MenuCommand: Integer read FMenuCommand write FMenuCommand;
-    /// <summary>하위 메뉴의 것이 지금 쓰이고 있다(명령 앞에 체크 표시).</summary>
+    /// <summary>Something from the submenu is in use now (a check mark before the command).</summary>
     property IsMenuChecked: Boolean read FIsMenuChecked write FIsMenuChecked;
-    /// <summary>값마다 들어갈 가지. 값 차례대로이고, 같은 가지의 값은 이어져 있어야 한다. 비우면(기본) 가지 없는 목록이다.</summary>
+    /// <summary>The branch each value goes in. In the order of the values, and values of the same branch must be contiguous. If empty (default), the list has no branches.</summary>
     property Places: TArray<TFilterPlace> read FPlaces write FPlaces;
-    /// <summary>빈 값의 표시 문구. 비우면 '(empty)'.</summary>
+    /// <summary>Display text for an empty value. If empty, '(empty)'.</summary>
     property EmptyText: string read FEmptyText write FEmptyText;
-    /// <summary>True 면 검색해서 찾은 것만 고른 것이 된다(엑셀 방식). 고른 것이 하나도 없으면 적용하지 않는다.</summary>
+    /// <summary>If True, only what was found by searching counts as selected (Excel style). Not applied if nothing is selected.</summary>
     property SearchChooses: Boolean read FSearchChooses write FSearchChooses;
   end;
 
   /// <summary>
-  ///   필터 팝업 푸터 (alBottom, 버튼 영역).
+  ///   Filter popup footer (alBottom, button area).
   /// </summary>
   TGridFilterFooter = class(TCustomControl, IAccessibleControl)
   private
     const
-      { 96DPI 기준 논리값 — Sc 로 올려 쓴다. }
+      { Logical values at 96 DPI: scale up with Sc when used. }
       BTN_W_96 = 56;
       BTN_H_96 = 24;
       PAD_96   = 8;
@@ -218,18 +218,18 @@ type
       FContent: TGridFilterContent;
       FHoverBtn: Integer; // 0=none, 1=clear, 2=apply, 3=cancel
 
-    /// <summary>단추 캡션(1=초기화, 2=적용, 3=취소).</summary>
-    /// <param name="ABtn">단추 번호.</param>
-    /// <returns>번역된 캡션.</returns>
+    /// <summary>Button caption (1=reset, 2=apply, 3=cancel).</summary>
+    /// <param name="ABtn">Button number.</param>
+    /// <returns>Translated caption.</returns>
     function BtnCaption(ABtn: Integer): string;
-    /// <summary>단추 폭 — 캡션에서 끌어내되 기본 폭을 하한으로 둔다.</summary>
+    /// <summary>Button width: derived from the caption, with the default width as the floor.</summary>
     /// <remarks>
-    ///   주의: <b>고정 폭이면 번역이 길어질 때 캡션이 말줄임으로 잘린다.</b> 한국어로는
-    ///   '적용'·'취소' 가 짧아 멀쩡해 보이므로 <b>그 언어에서만</b> 드러나고, 빌드도
-    ///   테스트도 잡지 못한다. 글꼴이 커질 때(DPI·앱 줌)도 같은 일이 생긴다.
+    ///   Warning: with a fixed width, captions are cut with an ellipsis when a translation gets longer. In
+    ///   Korean, '적용' and '취소' are short and look fine, so it shows only in the other language, and neither
+    ///   the build nor the tests catch it. The same happens when the font grows (DPI, app zoom).
     /// </remarks>
-    /// <param name="ABtn">단추 번호.</param>
-    /// <returns>폭(픽셀).</returns>
+    /// <param name="ABtn">Button number.</param>
+    /// <returns>Width (pixels).</returns>
     function BtnWidth(ABtn: Integer): Integer;
     function BtnAtX(AX: Integer): Integer;
     function BtnRect(ABtn: Integer): TRect;
@@ -239,8 +239,8 @@ type
     procedure MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     procedure MouseMove(AShift: TShiftState; AX, AY: Integer); override;
 
-    // IAccessibleControl — 푸터 자체는 urPane(버튼 그룹), 버튼 3종은 직접렌더라 UIAElements 로 노출
-    // (urButton/[upInvoke]). BtnAtX 히트테스트와 동일한 Id 체계(1=초기화, 2=적용, 3=취소).
+    // IAccessibleControl: the footer itself is urPane (button group); the 3 buttons are directly rendered, so they are
+    // exposed through UIAElements (urButton/[upInvoke]). Same Id scheme as the BtnAtX hit test (1=reset, 2=apply, 3=cancel).
     function  UIARole: TUIARole;
     function  UIAName: string;
     function  UIAValue: string;
@@ -267,7 +267,7 @@ type
   end;
 
   /// <summary>
-  ///   그리드 컬럼 필터 팝업.
+  ///   Grid column filter popup.
   /// </summary>
   TGridFilterPopup = class
   private
@@ -278,30 +278,30 @@ type
     FCommandSpot: TPoint;
     FOnCommand: TFilterCommandEvent;
 
-    /// <summary>96DPI 기준 논리값을 현재 화면 배율로 올린다.</summary>
-    /// <param name="AValue">96DPI 기준 값.</param>
-    /// <returns>현재 DPI 의 픽셀 값.</returns>
+    /// <summary>Scales a logical value at 96 DPI up to the current screen scale.</summary>
+    /// <param name="AValue">Value at 96 DPI.</param>
+    /// <returns>Pixel value at the current DPI.</returns>
     function  Sc(AValue: Integer): Integer;
   public
     constructor Create;
     destructor Destroy; override;
 
-    /// <summary>필터 팝업을 띄웁니다.</summary>
+    /// <summary>Shows the filter popup.</summary>
     /// <remarks>
-    ///   주의: <c>ATruncated</c> 가 True 면 목록이 <b>상한에 걸려 잘렸다</b>는 뜻이다 —
-    ///   검색 안내 문구를 바꿔 그 사실을 알린다. 말없이 자르면 사용자는 없는 값을
-    ///   찾다가 "필터가 고장났다"고 여긴다.
+    ///   Warning: if <c>ATruncated</c> is True, the list was cut at the upper limit — the search hint text is
+    ///   changed to say so. If it were cut silently, the user would look for a missing value and think "the filter
+    ///   is broken".
     /// </remarks>
     procedure Show(ACol: Integer; const AValues, AExcluded: TArray<string>;
       AScreenX, AScreenY: Integer;
       AOnApply: TFilterApplyEvent; AOnClear: TFilterClearEvent;
       ATruncated: Boolean = False);
 
-    /// <summary>목록. 명령·빈 값 문구·검색 방식은 띄우기 전에 여기서 정한다.</summary>
+    /// <summary>The list. Set commands, the empty-value text and the search mode here before showing.</summary>
     property Content: TGridFilterContent read FContent;
-    /// <summary>고른 명령이 있던 줄의 왼쪽 위(화면 좌표).</summary>
+    /// <summary>Top left (screen coordinates) of the line the picked command was on.</summary>
     property CommandSpot: TPoint read FCommandSpot;
-    /// <summary>팝업이 닫힌 뒤에 고른 명령의 번호를 받는다.</summary>
+    /// <summary>Receives the number of the picked command after the popup closes.</summary>
     property OnCommand: TFilterCommandEvent read FOnCommand write FOnCommand;
   end;
 

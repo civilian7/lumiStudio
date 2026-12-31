@@ -1,6 +1,6 @@
 ﻿/// <summary>
-///   링크 통신을 지원하는 데이터모듈 베이스. 생성 시 TLinkManager 에 자동 등록되고,
-///   AddCommand 로 명령 핸들러를 등록해 다른 폼/데이터모듈의 요청을 처리합니다.
+///   Data module base supporting link communication. Registers with TLinkManager automatically on creation, and
+///   handles requests from other forms/data modules by registering command handlers with AddCommand.
 /// </summary>
 unit Vcl.DataModule;
 
@@ -15,8 +15,8 @@ uses
 
 type
   /// <summary>
-  ///   ILinkable 을 구현하는 데이터모듈. LinkName 은 클래스명에서 'T' 접두어를 뺀 값입니다
-  ///   (예: TdmOrder -> dmOrder). 다른 곳에서 TLinkManager.Send('dmOrder', ...) 로 호출.
+  ///   Data module implementing ILinkable. LinkName is the class name without the 'T' prefix
+  ///   (e.g. TdmOrder -> dmOrder). Called from elsewhere with TLinkManager.Send('dmOrder', ...).
   /// </summary>
   TLinkDataModule = class(TDataModule, ILinkable)
   strict private
@@ -26,25 +26,25 @@ type
     function  GetGroupName: string;
     procedure SetGroupName(const AValue: string);
   protected
-    /// <summary>ILinkable.GetLinkName. 기본은 클래스명 - 'T'. 필요 시 오버라이드.</summary>
+    /// <summary>ILinkable.GetLinkName. By default the class name minus 'T'. Override if needed.</summary>
     function  GetLinkName: string; virtual;
-    /// <summary>수신한 링크를 등록된 명령 핸들러로 분배합니다. 오버라이드 시 inherited 호출.</summary>
+    /// <summary>Distributes a received link to the registered command handlers. Call inherited when overriding.</summary>
     procedure LinkExecute(const ALink: ILink); virtual;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
-    /// <summary>명령 핸들러를 등록합니다.</summary>
+    /// <summary>Registers a command handler.</summary>
     procedure AddCommand(const ACommand: string; const AProc: TLinkProc);
 
-    /// <summary>대상 식별 이름.</summary>
+    /// <summary>Target identification name.</summary>
     property LinkName: string read GetLinkName;
   published
-    /// <summary>브로드캐스트 그룹 이름.</summary>
+    /// <summary>Broadcast group name.</summary>
     property GroupName: string read GetGroupName write SetGroupName;
   end;
 
-  /// <summary>TLinkDataModule 또는 그 하위 클래스를 참조하는 형식입니다.</summary>
+  /// <summary>Type that references TLinkDataModule or a subclass of it.</summary>
   TLinkDataModuleClass = class of TLinkDataModule;
 
 implementation

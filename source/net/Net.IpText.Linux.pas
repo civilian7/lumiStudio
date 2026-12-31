@@ -8,12 +8,12 @@ interface
 const
   AF_INET6 = 10;
 
-/// <summary>주소의 글을 바이트로. 1 = 됨, 0 = 주소가 아님.</summary>
+/// <summary>The text of an address to its bytes. 1: done, 0: not an address.</summary>
 function InetPtonW(AFamily: Integer; AText: PWideChar; AAddress: Pointer): Integer;
-/// <summary>주소의 바이트를 글로(끝에 #0). 자리가 모자라면 nil.</summary>
+/// <summary>The bytes of an address to text (ends with #0). nil if there is not enough room.</summary>
 function InetNtopW(AFamily: Integer; AAddress: Pointer; AText: PWideChar; ASize: NativeUInt): PWideChar;
-/// <summary>이름 한 조각을 퓨니코드로(UTS 46, 비전환). 쓴 글자 수, 0 = 이름이 될 수 없음.</summary>
-/// <remarks>libidn2.so.0 이 한다. glibc 가 그것을 쓰고, 배포판이 함께 싣는다. 없으면 부를 때 예외가 난다.</remarks>
+/// <summary>One label of a name to Punycode (UTS 46, nontransitional). The characters written, 0: it cannot be a name.</summary>
+/// <remarks>Done by libidn2.so.0, which glibc uses and the distributions carry. Without it the call raises an exception.</remarks>
 function IdnToAscii(AFlags: Cardinal; AText: PWideChar; ALength: Integer; AResult: PWideChar; ASize: Integer): Integer;
 
 implementation

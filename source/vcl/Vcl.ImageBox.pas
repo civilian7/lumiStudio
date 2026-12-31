@@ -1,11 +1,10 @@
 ﻿/// <summary>
-///   D2D 이미지 표시 컨트롤. WIC(Vcl.Image)로 디코드(PNG/JPG/GIF/BMP/TIFF, 코덱이 있으면 WebP/AVIF/JXL/HEIF)해
-///   ID2D1Bitmap 으로 렌더한다. 표시 모드(Stretch/Proportional/Center/Zoom) · 마우스휠 확대/축소 ·
-///   스크롤(팬) · 클립보드 복사/붙여넣기 · 인터넷 로드 · 다른 포맷 저장을 지원한다.
+///   D2D image display control. Decodes with WIC (Vcl.Image) (PNG/JPG/GIF/BMP/TIFF, and WebP/AVIF/JXL/HEIF if a
+///   codec exists) and renders as an ID2D1Bitmap. Supports display modes (Stretch/Proportional/Center/Zoom),
+///   mouse wheel zoom, scroll (pan), clipboard copy/paste, internet loading and saving in other formats.
 /// </summary>
 /// <remarks>
-///   과거엔 내부에 VCL TImage 를 두는 편법이었으나 ID2D1Bitmap 정식 렌더로 교체.
-///   원본 바이트(Data)를 보존하므로 DB 바인딩(TDBImage)·원본 저장이 그대로 동작한다.
+///   The original bytes (Data) are preserved, so DB binding (TDBImage) and saving the original work as is.
 /// </remarks>
 unit Vcl.ImageBox;
 
@@ -31,14 +30,14 @@ uses
 {$ENDREGION}
 
 const
-  /// <summary>Zoom 모드의 최소 배율(5%).</summary>
+  /// <summary>Minimum scale of Zoom mode (5%).</summary>
   IMAGE_ZOOM_MIN = 0.05;
 
-  /// <summary>Zoom 모드의 최대 배율(4000%).</summary>
+  /// <summary>Maximum scale of Zoom mode (4000%).</summary>
   IMAGE_ZOOM_MAX = 40.0;
 
 type
-  /// <summary>줌 오버레이 바에서 눌린 부분.</summary>
+  /// <summary>Part of the zoom overlay bar that was pressed.</summary>
   TImageZoomPart = (
     izpNone,
     izpZoomOut,
@@ -49,31 +48,31 @@ type
     izpWindow
   );
 
-  /// <summary>이미지 표시 방식.</summary>
+  /// <summary>How the image is displayed.</summary>
   TImageDisplayMode = (
-    idmStretch,        // 컨트롤 전체에 늘려 채움(비율 무시)
-    idmProportional,   // 비율 유지하며 맞춤(레터박스)
-    idmCenter,         // 원본 크기로 중앙 배치
-    idmZoom            // Zoom/Offset(팬) 자유 배율
+    idmStretch,        // stretched to fill the whole control (ratio ignored)
+    idmProportional,   // fitted keeping the ratio (letterbox)
+    idmCenter,         // centered at original size
+    idmZoom            // free scale by Zoom/Offset (pan)
   );
 
   /// <summary>
-  ///   바이트/파일/URL 에서 이미지를 로드해 D2D 로 표시하는 컨트롤.
+  ///   Control that loads an image from bytes/file/URL and shows it with D2D.
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
   TImageBox = class(TBorderedControl, IAccessibleControl, IViewTarget, IEditTarget, IExportTarget, IContentTarget)
   private
-    FBgra: TBytes;             // 디코드된 BGRA(straight alpha) — 저장·클립보드 원본. 렌더 시 premultiply 사본 사용
-    FBitmap: ID2D1Bitmap;      // 현재 D2D 비트맵(디바이스 종속 — device-loss 시 재생성)
-    FData: TBytes;             // 원본 인코딩 바이트(DB·원본 저장용)
+    FBgra: TBytes;             // decoded BGRA (straight alpha): source for saving and clipboard. Rendering uses a premultiplied copy
+    FBitmap: ID2D1Bitmap;      // current D2D bitmap (device-dependent: recreated on device loss)
+    FData: TBytes;             // original encoded bytes (for DB and saving the original)
     FDisplayMode: TImageDisplayMode;
     FImgH: Integer;
     FImgW: Integer;
     FInfoText: string;
     FLastDeviceGen: Cardinal;
-    FOffset: TPoint;           // Zoom 모드 팬 오프셋
+    FOffset: TPoint;           // pan offset in Zoom mode
     FOpensWindow: Boolean;
-    FPressedBar: Boolean;      // 마지막 누름이 줌바 위였다 — 그 더블클릭은 그림의 것이 아니다
+    FPressedBar: Boolean;      // the last press was on the zoom bar: that double-click does not belong to the picture
     FPanOrigin: TPoint;
     FPanStart: TPoint;
     FPanning: Boolean;
@@ -82,12 +81,12 @@ type
     FShowInfo: Boolean;
     FShowFocusRing: Boolean;
     FShowZoomBar: Boolean;
-    FStartMode: TImageDisplayMode;   // 사용자가 확대를 시작하기 전의 표시 방식(FZoomStarted 일 때)
-    FWindow: TComponent;       // OpenInWindow 로 띄운 창
+    FStartMode: TImageDisplayMode;   // display mode before the user started zooming (when FZoomStarted)
+    FWindow: TComponent;       // window opened by OpenInWindow
     FWindowCaption: string;
     FZoom: Double;
     FZoomOutToFit: Boolean;
-    FZoomStarted: Boolean;     // idmZoom 이 코드가 아니라 확대 조작으로 시작됐다
+    FZoomStarted: Boolean;     // idmZoom was started by a zoom action, not by code
     FZoomBarHot: TImageZoomPart;
     FZoomDragging: Boolean;
 
@@ -122,38 +121,39 @@ type
     function  ZoomTrackRect: TRect;
     function  IsZoomStored: Boolean;
   protected
-    /// <summary>그림이 실제로 그려지는 자리(클라이언트 좌표). 그림이 없으면 빈 사각형.</summary>
+    /// <summary>Where the picture is actually drawn (client coordinates). Empty rectangle if there is no picture.</summary>
     /// <remarks>
-    ///   주의: <b>파생이 화면 좌표와 그림 좌표를 오갈 때 쓰는 유일한 기준이다.</b> 표시 모드마다
-    ///   (<c>idmStretch</c>·<c>idmCenter</c>·<c>idmZoom</c>·<c>idmProportional</c>) 셈이 다르고
-    ///   <c>idmZoom</c> 은 <b>팬 오프셋</b>까지 들어가므로, 바깥에서 다시 셀 수 있는 값이 아니다.
-    ///   <para>주의: <b>protected 로 연다</b>. 자를 자리를 끌어서 고르는 파생 컨트롤이 이것을
-    ///   못 쓰면 <c>idmProportional</c> 의 셈을 <b>베껴 적게</b> 되고 — 그러면 정보바 높이 같은
-    ///   내부 값이 바뀌는 날 <b>선택 사각형만 조용히 어긋난다</b>.</para>
-    ///   <para>주의: <c>virtual</c> 인 까닭: 자리를 <b>좁히는</b> 파생(도구 줄을 얹는 등)이 여기
-    ///   하나만 재정의하면 그리기·히트테스트·선택이 <b>모두</b> 따라온다.</para>
+    ///   Warning: this is the only reference descendants use to convert between screen and picture
+    ///   coordinates. The calculation differs per display mode (<c>idmStretch</c>, <c>idmCenter</c>,
+    ///   <c>idmZoom</c>, <c>idmProportional</c>) and <c>idmZoom</c> includes even the pan offset, so it is not
+    ///   a value that can be recomputed from outside.
+    ///   <para>Warning: it is opened as protected. A descendant that drags to pick a crop area would otherwise
+    ///   copy the <c>idmProportional</c> calculation — and the day an internal value such as the info bar height
+    ///   changes, only the selection rectangle would silently drift.</para>
+    ///   <para>Warning: why it is <c>virtual</c>: a descendant that narrows the area (adding a tool row etc.)
+    ///   need only override this one, and drawing, hit testing and selection all follow.</para>
     /// </remarks>
     function  ImageRect: TRect; virtual;
-    /// <summary>하단 정보바의 높이(device px). <c>ShowInfo</c> 가 꺼져 있으면 0.</summary>
-    /// <remarks>주의: <see cref="ImageRect"/> 와 같은 까닭으로 열려 있다 — 파생이 아래쪽에 무엇을
-    ///   얹을 때 그 자리를 알아야 한다.</remarks>
+    /// <summary>Height of the bottom info bar (device px). 0 if <c>ShowInfo</c> is off.</summary>
+    /// <remarks>Warning: open for the same reason as <see cref="ImageRect"/> — a descendant putting something at the
+    ///   bottom needs to know that place.</remarks>
     function  InfoBarHeight: Integer; virtual;
-    /// <summary>그림 위에 덧그릴 자리 — <b>같은 프레임 안에서</b> 부른다(테두리·포커스 링 아래).</summary>
-    /// <param name="AD2D">지금 열려 있는 캔버스. 여기서 <c>BeginDraw</c>/<c>EndDraw</c> 를 부르지 않는다.</param>
+    /// <summary>Place to draw over the picture: called within the same frame (under the border and focus ring).</summary>
+    /// <param name="AD2D">The canvas open now. Do not call <c>BeginDraw</c>/<c>EndDraw</c> here.</param>
     /// <remarks>
-    ///   주의: <b><c>OnAfterPaint</c> 로 덧그리면 깜빡인다.</b> 그 훅은 <c>Paint</c> 가 <c>EndDraw</c> 로
-    ///   <b>이미 화면에 내보낸 뒤</b> 프레임을 한 번 더 연다 — 창 렌더타깃에서는 한 번 그릴 때마다
-    ///   「덧그림 없는 그림」이 먼저 보였다가 덧그림이 얹힌다. 끌면서 계속 다시 그리는 자리(자르기
-    ///   상자)에서는 그것이 심한 깜빡임이 된다.
-    ///   <para>기본 구현은 아무것도 하지 않는다.</para>
+    ///   Warning: drawing over with <c>OnAfterPaint</c> flickers. That hook opens one more frame after
+    ///   <c>Paint</c> has already presented to the screen with <c>EndDraw</c> — on a window render target, every
+    ///   paint shows "the picture without the overlay" first and then the overlay on top. Where it repaints
+    ///   continuously while dragging (the crop box), that becomes severe flicker.
+    ///   <para>The default implementation does nothing.</para>
     /// </remarks>
     procedure PaintOverlay(AD2D: TD2DCanvas); virtual;
     procedure DblClick; override;
     function  DoMouseWheel(AShift: TShiftState; AWheelDelta: Integer; AMousePos: TPoint): Boolean; override;
-    /// <summary>+/- 로 확대·축소, 화살표로 팬, Ctrl+0 으로 원본 크기.</summary>
+    /// <summary>Zoom in/out with +/-, pan with arrows, original size with Ctrl+0.</summary>
     /// <remarks>
-    ///   주의: <b>팬은 idmZoom 에서만 뜻이 있다</b> — 다른 표시 모드는 오프셋을 쓰지 않으므로
-    ///   화살표를 먹지 않고 폼에 넘긴다(안 그러면 탭 이동이 막힌 것처럼 느껴진다).
+    ///   Warning: panning only makes sense in idmZoom — other display modes do not use the offset, so arrows
+    ///   are not consumed and pass to the form (otherwise tab movement feels blocked).
     /// </remarks>
     procedure KeyDown(var AKey: Word; AShift: TShiftState); override;
     function  WantKeyDlgCode: Word; override;
@@ -162,29 +162,28 @@ type
     procedure MouseUp(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
-    /// <summary>모든 로드(불러오기/지우기/붙여넣기)가 거치는 지점. 파생(TDBImage)이 재정의해 DB 반영.</summary>
+    /// <summary>The point every load (load/clear/paste) passes through. A descendant (TDBImage) overrides it to apply to the DB.</summary>
     procedure SetImageData(const ABytes: TBytes); virtual;
 
     /// <summary>
-    ///   <c>.dfm</c> 에 이미지 바이트를 <b>실어 나르기</b> 위한 의사 프로퍼티
-    ///   <c>Data</c> 를 정의합니다.
+    ///   Defines the pseudo property <c>Data</c> to carry image bytes in the form file.
     /// </summary>
     /// <remarks>
-    ///   <para>주의: <c>TBytes</c> 는 RTTI 로 스트리밍되지 않는다 — VCL <c>TPicture</c> 가
-    ///   그렇듯 <c>DefineProperties</c> 로 직접 읽고 쓴다.</para>
-    ///   <para>주의: <b>새 코드에서는 쓰지 마십시오</b> — 아이콘은 SVG 레지스트리, 사진은
-    ///   파일·URL·DB 가 정식 경로다. 이것은 <c>.dfm</c> 에 <c>Picture.Data</c> 가 든
-    ///   <b>옛 폼을 그대로 옮기기 위한</b> 자리다.</para>
-    ///   <para>주의: VCL 의 <c>Picture.Data</c> 와 <b>형식이 다르다</b> — 그쪽은
-    ///   <c>#7'TBitmap'</c> + 길이 + BMP 였고, 여기는 <b>인코딩 바이트 그대로</b>다
-    ///   (BMP·PNG·JPEG 무엇이든 <c>DetectFileType</c> 이 알아본다).</para>
+    ///   <para>Warning: <c>TBytes</c> is not streamed by RTTI — as VCL <c>TPicture</c> does, it is read and written
+    ///   directly with <c>DefineProperties</c>.</para>
+    ///   <para>Warning: do not use it in new code — the proper paths are the SVG registry for icons and
+    ///   file, URL or DB for photos. This is a place for moving old forms as they are, which have
+    ///   <c>Picture.Data</c> in the form file.</para>
+    ///   <para>Warning: the format differs from VCL's <c>Picture.Data</c> — that was
+    ///   <c>#7'TBitmap'</c> + length + BMP, while here it is the encoded bytes as they are
+    ///   (BMP, PNG, JPEG, whatever; <c>DetectFileType</c> recognizes them).</para>
     /// </remarks>
     procedure DefineProperties(AFiler: TFiler); override;
     procedure ThemeChanged; override;
   public
     constructor Create(AOwner: TComponent); override;
 
-    // IAccessibleControl — 이미지 표시 컨트롤(역할만, 패턴 없음).
+    // IAccessibleControl: image display control (role only, no patterns).
     function  UIARole: TUIARole;
     function  UIAName: string;
     function  UIAValue: string;
@@ -207,192 +206,192 @@ type
     function  UIAExpanded: Boolean;
     procedure UIAExpandSelf(const AExpand: Boolean);
 
-    /// <summary>파일 열기 대화상자로 이미지를 불러옵니다. 로드 시 True.</summary>
+    /// <summary>Loads an image with the file open dialog. True when loaded.</summary>
     function  Execute: Boolean;
-    /// <summary>표시 이미지를 지웁니다.</summary>
+    /// <summary>Clears the displayed image.</summary>
     procedure Clear;
-    /// <summary>파일에서 불러옵니다.</summary>
+    /// <summary>Loads from a file.</summary>
     procedure LoadFromFile(const AFileName: string);
-    /// <summary>스트림(현재 위치~끝)에서 불러옵니다.</summary>
+    /// <summary>Loads from a stream (current position to the end).</summary>
     procedure LoadFromStream(const AStream: TStream);
     /// <summary>
-    ///   URL(http/https)에서 이미지를 받아 불러옵니다. 동기(블로킹) 호출이므로 응답이 올 때까지
-    ///   현재 스레드가 멈춥니다 — UI 스레드에서 대용량 이미지·느린 네트워크에 사용할 때 주의하세요.
+    ///   Receives an image from a URL (http/https) and loads it. A synchronous (blocking) call, so the current thread
+    ///   stops until the response arrives — be careful when using it on the UI thread with large images or a slow network.
     /// </summary>
-    /// <remarks>받기는 System.UrlFetch 에 등록된 함수가 한다: 프로그램의 uses 에 Net.UrlFetch(nethttp) 를 넣는다.
-    ///   없으면 그 사실을 Warn 으로 남기고 False.</remarks>
-    /// <param name="AUrl">이미지 URL(http/https)</param>
-    /// <param name="ATimeoutMs">연결/전송/수신 타임아웃(밀리초). 기본 10000</param>
-    /// <returns>수신·로드 성공 시 True. 실패(받을 수단 없음/예외/비2xx/빈 바디) 시 Warn 로깅 후 False</returns>
+    /// <remarks>The receiving is done by a function registered in System.UrlFetch: put Net.UrlFetch (nethttp) in the program's uses.
+    ///   Without it, that fact is logged with Warn and the result is False.</remarks>
+    /// <param name="AUrl">Image URL (http/https)</param>
+    /// <param name="ATimeoutMs">Connect/send/receive timeout (milliseconds). Default 10000</param>
+    /// <returns>True when received and loaded. On failure (no means to receive/exception/non-2xx/empty body), logs a Warn and returns False</returns>
     function  LoadFromURL(const AUrl: string; ATimeoutMs: Integer = 10000): Boolean;
-    /// <summary>원본 바이트를 그대로 파일에 저장(형식 유지). 빈 데이터면 무동작.</summary>
+    /// <summary>Saves the original bytes to a file as is (format kept). No-op for empty data.</summary>
     procedure SaveToFile(const AFileName: string);
-    /// <summary>원본 바이트를 그대로 스트림에 씁니다.</summary>
+    /// <summary>Writes the original bytes to a stream as is.</summary>
     procedure SaveToStream(const AStream: TStream);
-    /// <summary>확장자 형식으로 재인코딩해 저장(PNG/JPG/BMP/TIFF/GIF, 코덱이 있으면 HEIF 등). WIC 인코더 사용.</summary>
-    /// <returns>성공 시 True.</returns>
+    /// <summary>Re-encodes in the format of the extension and saves (PNG/JPG/BMP/TIFF/GIF, and HEIF etc. if a codec exists). Uses the WIC encoder.</summary>
+    /// <returns>True on success.</returns>
     function  ExportToFile(const AFileName: string; AQuality: Integer = 90): Boolean;
 
-    /// <summary>현재 이미지를 클립보드에 복사(DIB).</summary>
+    /// <summary>Copies the current image to the clipboard (DIB).</summary>
     procedure CopyToClipboard;
-    /// <summary>클립보드의 이미지를 붙여넣기(있으면). ReadOnly 면 무동작.</summary>
+    /// <summary>Pastes the image on the clipboard (if any). No-op when ReadOnly.</summary>
     procedure PasteFromClipboard;
-    // IEditTarget — 그림 복사·붙여넣기.
-    /// <summary>잘라낼 수 있으면 True.</summary>
+    // IEditTarget: picture copy and paste.
+    /// <summary>True if it can cut.</summary>
     function  CanCut: Boolean;
-    /// <summary>복사할 수 있으면 True.</summary>
+    /// <summary>True if it can copy.</summary>
     function  CanCopy: Boolean;
-    { CanPaste 는 위에 이미 있다(클립보드에 그림이 있는가) — 그것이 계약을 채운다. }
-    /// <summary>지울 수 있으면 True.</summary>
+    { CanPaste already exists above (whether there is a picture on the clipboard): it fills the contract. }
+    /// <summary>True if it can delete.</summary>
     function  CanDelete: Boolean;
-    /// <summary>전체 선택할 수 있으면 True.</summary>
+    /// <summary>True if it can select all.</summary>
     function  CanSelectAll: Boolean;
-    /// <summary>잘라낸다.</summary>
+    /// <summary>Cuts.</summary>
     procedure EditCut;
-    /// <summary>복사한다.</summary>
+    /// <summary>Copies.</summary>
     procedure EditCopy;
-    /// <summary>붙여넣는다.</summary>
+    /// <summary>Pastes.</summary>
     procedure EditPaste;
-    /// <summary>지운다.</summary>
+    /// <summary>Deletes.</summary>
     procedure EditDelete;
-    /// <summary>전체를 선택한다.</summary>
+    /// <summary>Selects all.</summary>
     procedure EditSelectAll;
-    /// <summary>이 형식으로 내보낼 수 있는가(IExportTarget).</summary>
+    /// <summary>Whether it can be exported in this format (IExportTarget).</summary>
     function  CanExport(AFormat: TExportFormat): Boolean;
-    /// <summary>파일로 내보낸다(IExportTarget).</summary>
+    /// <summary>Exports to a file (IExportTarget).</summary>
     procedure ExportFile(AFormat: TExportFormat; const AFileName: string);
-    /// <summary>클립보드에 붙여넣을 이미지가 있는지.</summary>
+    /// <summary>Whether there is an image on the clipboard to paste.</summary>
     function  CanPaste: Boolean;
-    /// <summary>표시 이미지가 있는지.</summary>
+    /// <summary>Whether there is a displayed image.</summary>
     function  HasImage: Boolean;
-    /// <summary>처음 보이던 상태로 되돌립니다: 확대 조작으로 바뀐 표시 방식을 되돌리고, 배율 1.0 에 가운데로.</summary>
+    /// <summary>Restores the state first shown: reverts a display mode changed by zoom actions, at scale 1.0 and centered.</summary>
     procedure ResetView;
-    /// <summary>한 단계(1.25배) 확대합니다. 맞춤으로 보이고 있으면 지금 보이는 크기에서 이어집니다.</summary>
+    /// <summary>Zooms in one step (1.25x). If shown fitted, continues from the size seen now.</summary>
     procedure ZoomIn;
-    /// <summary>한 단계 축소합니다. <see cref="ZoomOutToFit"/> 이면 맞춤에서 멈춥니다.</summary>
+    /// <summary>Zooms out one step. With <see cref="ZoomOutToFit"/>, stops at fit.</summary>
     procedure ZoomOut;
-    /// <summary>컨트롤에 맞춥니다(DisplayMode = idmProportional).</summary>
+    /// <summary>Fits to the control (DisplayMode = idmProportional).</summary>
     procedure Fit;
-    /// <summary>원본 크기(1:1)로 보입니다. 보던 자리의 가운데가 유지됩니다.</summary>
+    /// <summary>Shows at original size (1:1). The center of what was viewed is kept.</summary>
     procedure ActualSize;
     /// <summary>
-    ///   지금 그림을 따로 뜨는 큰 창에서 보입니다. 확대·끌기를 할 수 있고 Esc 로 닫습니다.
-    ///   그림이 없으면 아무 일도 하지 않습니다. 이미 떠 있으면 그 창에 지금 그림을 보이고 앞으로 가져옵니다.
+    ///   Shows the current picture in a separate large window. It can be zoomed and dragged, and closed with Esc.
+    ///   Does nothing if there is no picture. If already up, shows the current picture there and brings it to the front.
     /// </summary>
-    /// <remarks>창은 이 컨트롤이 놓인 폼의 것이라 폼과 함께 사라집니다.</remarks>
+    /// <remarks>The window belongs to the form this control is on, so it disappears with the form.</remarks>
     procedure OpenInWindow;
-    /// <summary>지금 화면에 보이는 배율. 표시 방식과 관계없이 그림의 가로 기준입니다. 그림이 없으면 0.</summary>
+    /// <summary>Scale seen on screen now. Relative to the picture's width regardless of display mode. 0 if there is no picture.</summary>
     property ShownZoom: Double read GetShownZoom;
-    /// <summary>보기 명령을 할 수 있는가(IViewTarget).</summary>
+    /// <summary>Whether the view command can be done (IViewTarget).</summary>
     function  CanView(ACommand: TViewCommand): Boolean;
-    /// <summary>보기 명령을 수행한다(IViewTarget).</summary>
+    /// <summary>Performs the view command (IViewTarget).</summary>
     procedure ExecuteView(ACommand: TViewCommand);
 
     /// <summary>
-    ///   이미지를 시계 방향으로 90도 회전합니다. 가로·세로가 바뀝니다.
+    ///   Rotates the image 90 degrees clockwise. Width and height swap.
     /// </summary>
-    /// <remarks>편집 결과는 원본 바이트(<c>Data</c>)에도 반영되므로 <c>SaveToFile</c> 이 편집본을 씁니다.</remarks>
+    /// <remarks>The edit result is applied to the original bytes (<c>Data</c>) too, so <c>SaveToFile</c> writes the edited version.</remarks>
     procedure RotateRight;
 
-    /// <summary>이미지를 반시계 방향으로 90도 회전합니다. 가로·세로가 바뀝니다.</summary>
+    /// <summary>Rotates the image 90 degrees counterclockwise. Width and height swap.</summary>
     procedure RotateLeft;
 
-    /// <summary>이미지를 좌우로 뒤집습니다.</summary>
+    /// <summary>Flips the image horizontally.</summary>
     procedure FlipHorizontal;
 
-    /// <summary>이미지를 위아래로 뒤집습니다.</summary>
+    /// <summary>Flips the image vertically.</summary>
     procedure FlipVertical;
-    /// <summary>내용 명령을 할 수 있는가(IContentTarget).</summary>
+    /// <summary>Whether a content command can be done (IContentTarget).</summary>
     function  CanContent(ACommand: TContentCommand): Boolean;
-    /// <summary>내용 명령을 수행한다(IContentTarget).</summary>
+    /// <summary>Performs a content command (IContentTarget).</summary>
     procedure ExecuteContent(ACommand: TContentCommand);
 
     /// <summary>
-    ///   이미지를 <paramref name="ARect"/> 영역(<b>이미지 픽셀 좌표</b>)으로 잘라냅니다.
-    ///   영역은 이미지 범위로 잘려 들어가며, 결과가 비면 아무 것도 하지 않습니다.
+    ///   Crops the image to the <paramref name="ARect"/> area (image pixel coordinates).
+    ///   The area is clipped to the image bounds, and nothing is done if the result is empty.
     /// </summary>
-    /// <param name="ARect">자를 영역. 화면 좌표가 아니라 원본 픽셀 좌표입니다.</param>
+    /// <param name="ARect">Area to cut. Original pixel coordinates, not screen coordinates.</param>
     procedure Crop(const ARect: TRect);
 
-    /// <summary>표시할 이미지 바이트(원본 인코딩).</summary>
+    /// <summary>Image bytes to display (original encoding).</summary>
     property Data: TBytes read FData write SetData;
-    /// <summary>정보 텍스트(형식·해상도·크기).</summary>
+    /// <summary>Information text (format, resolution, size).</summary>
     property InfoText: string read FInfoText;
-    /// <summary>디코드된 원본 폭/높이.</summary>
+    /// <summary>Decoded original width/height.</summary>
     property ImageWidth: Integer read FImgW;
-    /// <summary>담긴 그림의 원본 높이(px). 그림이 없으면 0.</summary>
+    /// <summary>Original height (px) of the held picture. 0 if there is no picture.</summary>
     property ImageHeight: Integer read FImgH;
   published
-    /// <summary>표시 방식. 기본 idmProportional.</summary>
+    /// <summary>Display mode. Default idmProportional.</summary>
     property DisplayMode: TImageDisplayMode read FDisplayMode write SetDisplayMode default idmProportional;
-    /// <summary>확대 배율(idmZoom 모드). 기본 1.0.</summary>
+    /// <summary>Zoom scale (idmZoom mode). Default 1.0.</summary>
     property Zoom: Double read FZoom write SetZoom stored IsZoomStored;
-    /// <summary>하단 정보바 표시 여부. 기본 True.</summary>
+    /// <summary>Whether to show the bottom info bar. Default True.</summary>
     property ShowInfo: Boolean read FShowInfo write SetShowInfo default True;
 
-    /// <summary>포커스를 받았을 때 테두리 링을 그릴지. 기본 켜짐.</summary>
+    /// <summary>Whether to draw a border ring when focused. On by default.</summary>
     /// <remarks>
-    ///   주의: <b>읽기만 하는 화면에서는 끈다.</b> 악보·도면처럼 그림 자체가 내용인 자리에서는
-    ///    파란 테두리가 <b>그림의 일부처럼</b> 보인다 — 오선 둘레에 생기면 특히 그렇다.
-    ///   주의: 값을 넣는 칸(탭으로 옮겨 다니는 폼)에서는 켜 둔다. 링이 없으면 지금 어디에
-    ///    있는지 알 수 없어 탭을 켠 뜻이 없다.
+    ///   Warning: turn it off on read-only screens. Where the picture itself is the content, like sheet music or
+    ///    drawings, the blue border looks like part of the picture — especially around a staff.
+    ///   Warning: keep it on in value-entry cells (forms navigated with Tab). Without the ring you cannot tell where
+    ///    you are, and turning on tab stops is pointless.
     /// </remarks>
     property ShowFocusRing: Boolean read FShowFocusRing write SetShowFocusRing default True;
 
-    /// <summary>그림을 늘리거나 줄여 그릴 때의 보간 품질. 기본 <c>bqLinear</c>(현행 동작).</summary>
+    /// <summary>Interpolation quality when drawing the picture stretched or shrunk. Default <c>bqLinear</c> (current behavior).</summary>
     /// <remarks>
-    ///   주의: <b>축소할 때만 눈에 띄게 좋아진다.</b> 원본보다 작게 표시하는 자리(썸네일·미리보기·
-    ///   문서 페이지)에서 <c>bqAnisotropic</c> 이나 <c>bqHighCubic</c> 이 값을 한다. 확대는
-    ///   어느 모드든 뭉개질 뿐이라 이득이 작다.
+    ///   Warning: it is noticeably better only when shrinking. <c>bqAnisotropic</c> or <c>bqHighCubic</c> pay off
+    ///   where the picture is shown smaller than the original (thumbnails, previews, document pages). Enlarging only
+    ///   blurs in any mode, so the gain is small.
     ///
-    ///   주의: <b>공짜가 아니다</b> — <c>bqHighCubic</c> 은 밉맵을 만들므로 첫 그리기가 비싸다.
-    ///   자주 다시 그리는 자리(애니메이션·팬·연속 줌)에는 켜지 않는 편이 낫다.
+    ///   Warning: not free — <c>bqHighCubic</c> builds mipmaps, so the first draw is expensive. Better not to
+    ///   turn it on where it repaints often (animation, pan, continuous zoom).
     ///
-    ///   D2D 1.1 을 못 쓰는 환경에서는 조용히 선형으로 그린다.
+    ///   Where D2D 1.1 is unavailable it silently draws linearly.
     /// </remarks>
     property Quality: TBitmapQuality read FQuality write SetQuality default bqLinear;
 
-    /// <summary>아래쪽에 줌 오버레이 바(축소·슬라이더·확대·맞춤·1:1)를 띄울지 여부. 그림이 있을 때만 나옵니다.</summary>
+    /// <summary>Whether to show the zoom overlay bar at the bottom (zoom out, slider, zoom in, fit, 1:1). Shown only when there is a picture.</summary>
     property ShowZoomBar: Boolean read FShowZoomBar write SetShowZoomBar default False;
-    /// <summary>맞춤보다 작게 줄이면 맞춤으로 돌아갈지. 기본 False.</summary>
+    /// <summary>Whether shrinking below fit returns to fit. Default False.</summary>
     property ZoomOutToFit: Boolean read FZoomOutToFit write FZoomOutToFit default False;
-    /// <summary>새 창에서 크게 볼 수 있게 할지: 줌바에 단추가 생기고, ReadOnly 면 더블클릭으로도 열립니다. 기본 False.</summary>
+    /// <summary>Whether it can be viewed large in a new window: a button appears on the zoom bar, and when ReadOnly a double-click opens it too. Default False.</summary>
     property OpensWindow: Boolean read FOpensWindow write SetOpensWindow default False;
-    /// <summary>OpenInWindow 로 뜨는 창의 제목. 비어 있으면 그림의 형식과 크기.</summary>
+    /// <summary>Title of the window opened by OpenInWindow. If empty, the picture's format and size.</summary>
     property WindowCaption: string read FWindowCaption write FWindowCaption;
-    /// <summary>True 면 대화형 불러오기(더블클릭/붙여넣기) 차단. 기본 False.</summary>
+    /// <summary>If True, blocks interactive loading (double-click/paste). Default False.</summary>
     property ReadOnly: Boolean read FReadOnly write FReadOnly default False;
   end;
 
 
 type
-  /// <summary>오버레이 이미지 소스 종류.</summary>
+  /// <summary>Kind of overlay image source.</summary>
   TOverlayKind = (
     okFile,
     okData
   );
 
   /// <summary>
-  ///   오버레이에 표시할 이미지 소스 레코드.
-  ///   Kind 에 따라 Path(okFile) 또는 Key(okData) 를 사용한다.
+  ///   Record of an image source to show in the overlay.
+  ///   Uses Path (okFile) or Key (okData) depending on Kind.
   /// </summary>
   TOverlaySource = record
     Kind: TOverlayKind;
-    /// <summary>okFile 아이템의 이미지 파일 전체 경로.</summary>
+    /// <summary>Full path of the image file of an okFile item.</summary>
     Path: string;
-    /// <summary>okData 아이템의 데이터 식별 키.</summary>
+    /// <summary>Data identification key of an okData item.</summary>
     Key: string;
   end;
 
-  /// <summary>okData 아이템의 이미지 바이트를 요청하는 이벤트 핸들러 타입.</summary>
+  /// <summary>Event handler type that requests the image bytes of an okData item.</summary>
   TOverlayFetchEvent = procedure(ASender: TObject; const AKey: string; out AData: TBytes) of object;
 
   /// <summary>
-  ///   썸네일 뷰어(TThumbView) 등에서 더블클릭 시 표시하는 풀화면 내장 이미지뷰어 오버레이.
-  ///   최상위 폼에 alClient 로 붙어 창 전체를 덮는다.
-  ///   닫기 버튼(X · 우상단), 이전(◀ · 좌중앙), 다음(▶ · 우중앙) 오버레이 버튼과
-  ///   방향키(←→)·Home/End·ESC 로 탐색하고 닫을 수 있다.
-  ///   닫기/ESC/배경 클릭 시 자동 해제(Release). 팔레트 등록 불필요 — 런타임 헬퍼.
+  ///   Full-screen built-in image viewer overlay shown on double-click in a thumbnail viewer (TThumbView) etc.
+  ///   Attaches alClient to the top-level form and covers the whole window.
+  ///   Navigate and close with the overlay buttons close (X, top right), previous (◀, center left), next
+  ///   (▶, center right), and the arrow keys (←→), Home/End and ESC.
+  ///   Freed automatically (Release) on close/ESC/background click. No palette registration needed: a runtime helper.
   /// </summary>
   TImageOverlay = class(TCustomControl)
   private
@@ -401,7 +400,7 @@ type
     FBitmapW: Integer;
     FBgraBuf: TBytes;
     FDisplayRect: TRect;
-    FFetchOwner: TComponent;   // FOnFetch 핸들러 소유 컴포넌트 — free-notification 으로 댕글링 방지
+    FFetchOwner: TComponent;   // component owning the FOnFetch handler: prevents dangling with free notification
     FHoverBtn: Integer;
     FIndex: Integer;
     FLastDeviceGen: Cardinal;
@@ -443,15 +442,15 @@ type
     destructor Destroy; override;
 
     /// <summary>
-    ///   내장 이미지뷰어 오버레이를 최상위 폼 전체에 표시합니다.
-    ///   ASources 가 비어 있거나 최상위 TWinForm 을 찾을 수 없으면 아무 동작도 하지 않습니다.
-    ///   닫기 버튼/ESC/배경 클릭 시 자동으로 해제됩니다.
+    ///   Shows the built-in image viewer overlay over the whole top-level form.
+    ///   Does nothing if ASources is empty or no top-level TWinForm can be found.
+    ///   Freed automatically by the close button, ESC or a background click.
     /// </summary>
-    /// <param name="AOwnerForm">기준 컨트롤. 부모 체인을 올라가 최상위 TWinForm 을 탐색합니다.</param>
-    /// <param name="ASources">표시할 이미지 소스 배열.</param>
-    /// <param name="AStartIndex">처음 표시할 인덱스(범위 초과 시 0 으로 보정).</param>
-    /// <param name="AOnFetch">okData 아이템의 이미지 바이트 요청 콜백. nil 허용.</param>
-    /// <param name="AZoomEnabled">True 이면 휠 확대/축소·드래그 팬을 허용합니다. 기본 False(fit 고정).</param>
+    /// <param name="AOwnerForm">Reference control. Walks up the parent chain to find the top-level TWinForm.</param>
+    /// <param name="ASources">Array of image sources to show.</param>
+    /// <param name="AStartIndex">Index shown first (corrected to 0 if out of range).</param>
+    /// <param name="AOnFetch">Callback requesting the image bytes of okData items. nil allowed.</param>
+    /// <param name="AZoomEnabled">If True, allows wheel zoom and drag pan. Default False (fixed fit).</param>
     class procedure Show(AOwnerForm: TWinControl;
       const ASources: TArray<TOverlaySource>;
       AStartIndex: Integer;
@@ -459,9 +458,9 @@ type
       AZoomEnabled: Boolean = False);
 
     /// <summary>
-    ///   지정 인덱스로 이동합니다. 인덱스가 범위를 벗어나면 순환(wrap)합니다.
+    ///   Moves to the given index. If the index is out of range, it wraps around.
     /// </summary>
-    /// <param name="AIndex">이동 대상 인덱스.</param>
+    /// <param name="AIndex">Target index.</param>
     procedure NavigateTo(AIndex: Integer);
 
   public

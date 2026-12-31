@@ -6,6 +6,7 @@ uses
   System.Classes, Vcl.TextEditor.Types;
 
 type
+  /// <summary>Editor setting: highlighting the bracket or keyword that matches the one at the caret.</summary>
   TTextEditorMatchingPairs = class(TPersistent)
   strict private
     FActive: Boolean;

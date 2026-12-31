@@ -1,15 +1,14 @@
 ﻿/// <summary>
-///   단축키 편집 대화상자 — 등록된 명령의 단축키를 사용자가 바꾸고, 바꾼 것이 다음
-///   실행에도 살아 있게 한다.
+///   Shortcut editing dialog: lets the user change the shortcuts of registered commands and keeps the changes for the
+///   next run.
 /// </summary>
 /// <remarks>
-///   <para>주의: <b>재료는 전부 이미 있었다.</b> 명령 사전(<c>TCommandManager</c>)·키맵 전환
-///   (<c>ApplyKeymap</c>)·설정 저장(<c>keybindings</c> 섹션)·단축키 입력 컨트롤
-///   (<c>TKeyCaptureEdit</c>)이 각각 따로 있었고, 그것을 한 화면으로 잇는 자리만
-///   비어 있었다.</para>
+///   <para>Warning: all the ingredients already existed. The command dictionary (<c>TCommandManager</c>), keymap
+///   switching (<c>ApplyKeymap</c>), settings storage (<c>keybindings</c> section) and shortcut input control
+///   (<c>TKeyCaptureEdit</c>) existed separately, and only the place joining them in one screen was missing.</para>
 ///
-///   <para>주의: <b>충돌을 막지 않고 보여 준다.</b> 같은 키를 둘이 물면 조용히 하나만 먹는데,
-///   무엇을 버릴지는 사용자가 정할 일이다 — 편집 중에 빨간 글씨로 알리고 저장은 허용한다.</para>
+///   <para>Warning: conflicts are shown, not blocked. When two take the same key only one silently works, but
+///   what to give up is the user's decision — it is reported in red while editing and saving is allowed.</para>
 /// </remarks>
 unit Vcl.KeymapEditor;
 
@@ -39,7 +38,7 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>단축키 편집 대화상자.</summary>
+  /// <summary>Shortcut editing dialog.</summary>
   TKeymapEditorDialog = class(TReadyDialog)
   private
     FList: TListView;
@@ -51,7 +50,7 @@ type
     FBtnClose: TButton;
     FManager: TCommandManager;
 
-    { 목록 줄 → 명령 이름. 표시 순서와 1:1 이라 인덱스로 되짚는다. }
+    { list row → command name. 1:1 with display order, so traced back by index. }
     FRowNames: TStringList;
 
     procedure ReloadList;
@@ -66,17 +65,17 @@ type
   protected
     procedure CreateControls; override;
   public
-    /// <summary>단축키 편집 창을 만들고, 명령 매니저가 주어지지 않으면 전역 인스턴스를 사용한다.</summary>
+    /// <summary>Creates the shortcut editing window and uses the global instance if no command manager is given.</summary>
     constructor CreateEditor(AOwner: TComponent; AManager: TCommandManager); reintroduce;
     destructor Destroy; override;
 
-    /// <summary>단축키 편집 창을 띄운다.</summary>
+    /// <summary>Shows the shortcut editing window.</summary>
     /// <remarks>
-    ///   바꾼 즉시 적용·저장되므로 '확인/취소' 가 없다 — 되돌리려면 창 안의
-    ///   <b>기본값으로</b> 단추를 쓴다.
+    ///   Changes are applied and saved immediately, so there is no '확인/취소' — to revert use the
+    ///   '기본값으로' button in the window.
     /// </remarks>
-    /// <param name="AOwner">소유 폼. <c>nil</c> 이면 <c>Application</c>.</param>
-    /// <param name="AManager">편집할 명령 매니저. <c>nil</c> 이면 전역 인스턴스.</param>
+    /// <param name="AOwner">Owner form. <c>Application</c> if <c>nil</c>.</param>
+    /// <param name="AManager">Command manager to edit. The global instance if <c>nil</c>.</param>
     class procedure Execute(AOwner: TComponent; AManager: TCommandManager = nil); static;
   end;
 

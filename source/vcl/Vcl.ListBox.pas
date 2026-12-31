@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   D2D 기반 리스트박스 컨트롤. 드롭다운 등에서 사용합니다.
+///   D2D-based list box control. Used in drop-downs and the like.
 /// </summary>
 unit Vcl.ListBox;
 
@@ -23,12 +23,12 @@ uses
   Vcl.Controls,
   Vcl.StdCtrls,           { TListBoxStyle }
   Vcl.Direct2D,
-  Vcl.Canvas,          { TCanvasBase — IPrintable.PrintPage 의 캔버스 }
-  Vcl.Glyphs,          { TCheckGlyphState — 머리글 전체선택 상자의 3-상태 }
-  Vcl.Printers,           { IPrintable — 인쇄 계약 }
+  Vcl.Canvas,          { TCanvasBase: canvas of IPrintable.PrintPage }
+  Vcl.Glyphs,          { TCheckGlyphState: 3-state of the header select-all box }
+  Vcl.Printers,           { IPrintable: printing contract }
   Vcl.ImgList,
   Vcl.ScrollControl,
-  Vcl.ItemMessages,       { Win32 목록의 메시지(LB_GETCURSEL …) }
+  Vcl.ItemMessages,       { messages of a Win32 list (LB_GETCURSEL …) }
   Vcl.ItemSearch,
   Vcl.ItemsJson,
   Vcl.Svg,
@@ -49,63 +49,63 @@ const
   lbVirtualOwnerDraw = Vcl.StdCtrls.lbVirtualOwnerDraw;
 
 type
-  /// <summary>델파이 가상 목록의 <c>OnData</c> — <c>Index</c> 번째 줄의 글자를 <c>Data</c> 에 넣는다.</summary>
+  /// <summary><c>OnData</c> of a Delphi virtual list: puts the text of line <c>Index</c> into <c>Data</c>.</summary>
   TLBGetDataEvent = procedure(Control: TWinControl; Index: Integer; var Data: string) of object;
-  /// <summary>델파이 가상 목록의 <c>OnDataObject</c> — <c>Strings.Objects[Index]</c> 로 줄 객체를 넣는다.</summary>
+  /// <summary><c>OnDataObject</c> of a Delphi virtual list: puts the line object for <c>Strings.Objects[Index]</c>.</summary>
   TLBGetDataObjectEvent = procedure(Control: TWinControl; Index: Integer; var DataObject: TObject) of object;
-  /// <summary>델파이 가상 목록의 <c>OnDataFind</c> — <c>FindString</c> 으로 시작하는 줄의 번호. 없으면 -1.</summary>
+  /// <summary><c>OnDataFind</c> of a Delphi virtual list: number of the line starting with <c>FindString</c>. -1 if none.</summary>
   TLBFindDataEvent = function(Control: TWinControl; FindString: string): Integer of object;
 
   /// <summary>
-  ///   항목을 직접 그릴 때 쓰는 이벤트. <c>AHandled := True</c> 로 두면 기본 렌더를 건너뜁니다.
+  ///   Event used to draw items yourself. With <c>AHandled := True</c> default rendering is skipped.
   /// </summary>
-  /// <param name="ASender">목록 컨트롤.</param>
-  /// <param name="AD2D">캔버스.</param>
-  /// <param name="AIndex">항목 인덱스.</param>
-  /// <param name="ARect">항목 사각형(클라이언트 좌표).</param>
-  /// <param name="ASelected">선택 상태.</param>
-  /// <param name="AHover">호버 상태.</param>
-  /// <param name="AHandled">True 로 두면 기본 렌더를 하지 않습니다.</param>
+  /// <param name="ASender">List control.</param>
+  /// <param name="AD2D">Canvas.</param>
+  /// <param name="AIndex">Item index.</param>
+  /// <param name="ARect">Item rectangle (client coordinates).</param>
+  /// <param name="ASelected">Selection state.</param>
+  /// <param name="AHover">Hover state.</param>
+  /// <param name="AHandled">Set True to skip default rendering.</param>
   TListDrawItemEvent = procedure(ASender: TObject; AD2D: TD2DCanvas; AIndex: Integer;
     const ARect: TRect; ASelected, AHover: Boolean; var AHandled: Boolean) of object;
 
-  /// <summary>항목 인덱스를 전달하는 이벤트.</summary>
+  /// <summary>Event passing an item index.</summary>
   TListBoxItemEvent = procedure(ASender: TObject; AIndex: Integer) of object;
 
-  /// <summary>취소 가능한 항목 이벤트(삭제 확인 등).</summary>
+  /// <summary>Cancelable item event (delete confirmation etc.).</summary>
   TListBoxAllowEvent = procedure(ASender: TObject; AIndex: Integer; var AAllow: Boolean) of object;
 
-  /// <summary>머리글의 사용자 버튼을 눌렀을 때(<see cref="TListBox.HeaderButtons"/> 인덱스).</summary>
+  /// <summary>When a user button of the header is pressed (index into <see cref="TListBox.HeaderButtons"/>).</summary>
   TListHeaderButtonEvent = procedure(ASender: TObject; AButtonIndex: Integer) of object;
 
-  /// <summary>항목 사이에 가는 구분선을 넣는 방식.</summary>
+  /// <summary>How thin dividers are put between items.</summary>
   TListSeparatorMode = (
-    /// <summary>넣지 않는다(기본).</summary>
+    /// <summary>Not put (default).</summary>
     lsmNone,
-    /// <summary>항목마다 넣는다.</summary>
+    /// <summary>Put after every item.</summary>
     lsmAlways,
-    /// <summary><see cref="TListBox.SeparatorEvery"/> 개마다 한 줄 넣는다.</summary>
+    /// <summary>One line every <see cref="TListBox.SeparatorEvery"/> items.</summary>
     lsmEvery
   );
 
-  /// <summary><see cref="TListBox.ShowCheckBoxes"/> 가 켜졌을 때 체크를 그리는 모양.</summary>
+  /// <summary>Shape the check is drawn in when <see cref="TListBox.ShowCheckBoxes"/> is on.</summary>
   TListCheckStyle = (
-    /// <summary>항목 <b>왼쪽</b>의 체크 상자(기본).</summary>
+    /// <summary>Check box at the left of the item (default).</summary>
     lcsCheckBox,
-    /// <summary>항목 <b>오른쪽</b>의 켜기/끄기 스위치 — 설정처럼 「켜져 있는가」를 고르는 목록.</summary>
+    /// <summary>On/off switch at the right of the item: for lists choosing "is it on", as in settings.</summary>
     lcsSwitch
   );
 
   TListItems = class;
 
   /// <summary>
-  ///   목록의 항목 하나.
+  ///   One item of a list.
   /// </summary>
   /// <remarks>
-  ///   주의: <c>TCollectionItem</c> 이다 — 그래야 <b>폼 디자이너에서 항목을 만들고 편집</b>할 수
-  ///   있고 <c>.dfm</c> 에 저장된다. 제네릭 컨테이너(<c>TObjectList&lt;TListItem&gt;</c>)는
-  ///   스트리밍 대상이 아니라 <b>런타임에 코드로 채우는 것만</b> 된다.
-  ///   같은 유닛의 <see cref="Vcl.ListView.TListColumns"/> 가 이미 이 짜임이다.
+  ///   Warning: it is a <c>TCollectionItem</c> — so that items can be created and edited in the form designer and
+  ///   saved in the form file. A generic container (<c>TObjectList&lt;TListItem&gt;</c>) is not streamable and only
+  ///   allows filling in code at run time.
+  ///   <see cref="Vcl.ListView.TListColumns"/> in the same unit already has this structure.
   /// </remarks>
   TListItem = class(TCollectionItem)
   private
@@ -145,7 +145,7 @@ type
     procedure SetValue(const AValue: string);
 
     procedure SetCaption(const AValue: string);
-    /// <summary>소속 컬렉션의 체크/체크가능 개수에 이 항목의 몫을 더하거나(1) 뺀다(-1).</summary>
+    /// <summary>Adds (1) or subtracts (-1) this item's share of the owning collection's checked/checkable counts.</summary>
     procedure AdjustCounts(ADelta: Integer);
   protected
     function  GetDisplayName: string; override;
@@ -153,185 +153,183 @@ type
   public
     constructor Create(ACollection: TCollection); override;
 
-    /// <summary>필드에 쓰고 견주는 값: 준 <c>Value</c>, 주지 않았으면 <c>Caption</c>.</summary>
+    /// <summary>The value written to and compared with the field: the given <c>Value</c>, or <c>Caption</c> if none was given.</summary>
     function  StoredValue: string;
 
-    /// <summary>런타임 부가 데이터. 폼 파일에 저장되지 않습니다.</summary>
-    /// <remarks>주의: 소유하지 않는다 — 넣은 쪽이 해제한다. <c>TObject</c> 참조라 스트리밍 대상이 아니다.</remarks>
+    /// <summary>Run-time extra data. Not saved in form files.</summary>
+    /// <remarks>Warning: not owned — the one who put it in frees it. It is a <c>TObject</c> reference, so not streamable.</remarks>
     property Data: TObject read FData write FData;
-    /// <summary>다른 항목의 published 값을 모두 받는다. <c>Data</c> 와 선택은 받지 않는다.</summary>
+    /// <summary>Takes all published values of another item. Does not take <c>Data</c> or selection.</summary>
     procedure Assign(ASource: TPersistent); override;
 
     /// <summary>
-    ///   이 항목이 선택되어 있는지. <see cref="TListBox.MultiSelect"/> 가
-    ///   <c>True</c> 일 때 여러 항목이 함께 선택될 수 있습니다.
+    ///   Whether this item is selected. When <see cref="TListBox.MultiSelect"/> is <c>True</c>, several items can be
+    ///   selected together.
     /// </summary>
     /// <remarks>
-    ///   주의: 단일 선택일 때는 <see cref="TListBox.SelectedIndex"/> 가 진실이다 —
-    ///   이 플래그는 다중 선택에서만 쓴다. 체크(<c>Checked</c>)와는 다른 축이다.
+    ///   Warning: in single selection <see cref="TListBox.SelectedIndex"/> is the truth — this flag is used only in
+    ///   multi-selection. It is a different axis from check (<c>Checked</c>).
     /// </remarks>
     property Selected: Boolean read FSelected write FSelected;
   published
-    /// <summary>항목에 표시할 텍스트.</summary>
+    /// <summary>Text shown on the item.</summary>
     property Caption: string read FCaption write SetCaption;
     /// <summary>
-    ///   체크 상태. <see cref="TListBox.ShowCheckBoxes"/> 가 True 일 때만 화면에 나온다.
+    ///   Check state. Shown on screen only when <see cref="TListBox.ShowCheckBoxes"/> is True.
     /// </summary>
     /// <remarks>
-    ///   주의: 선택(SelectedIndex)과는 <b>다른 축</b>이다 — 선택은 한 항목, 체크는 여럿이다.
-    ///   여러 개를 골라 한 번에 옮기는 흐름(예: TDualListBox)에 쓴다.
+    ///   Warning: a different axis from selection (SelectedIndex) — selection is one item, checks are several.
+    ///   Used in flows that pick several and move them at once (e.g. TDualListBox).
     /// </remarks>
     property Checked: Boolean read FChecked write SetChecked;
     /// <summary>
-    ///   제목 아래에 한 줄 더 붙는 <b>설명</b>. 비우면(기본) 한 줄짜리 항목이다.
+    ///   A description line added under the title. If empty (default), a one-line item.
     /// </summary>
     /// <remarks>
-    ///   <para>설명이 있으면 그 항목만 높이가 늘어난다 — 목록은 항목마다 높이를 따로 물어
-    ///   (<c>ItemHeightAt</c>) 누적하므로 섞여 있어도 된다.</para>
-    ///   <para>주의: 설명은 <b>HTML 렌더러</b>로 그린다 — <c>&lt;b&gt;</c>·<c>&lt;span color=&gt;</c>·
-    ///   <c>&lt;kbd&gt;</c> 같은 태그를 그대로 쓸 수 있다. 줄을 나누려면 <c>&lt;br&gt;</c> 를 쓴다
-    ///   (날 개행은 공백이 된다 — HTML 규칙 그대로).</para>
+    ///   <para>With a description only that item gets taller — the list asks each item's height separately
+    ///   (<c>ItemHeightAt</c>) and accumulates, so mixing is fine.</para>
+    ///   <para>Warning: the description is drawn by the HTML renderer — tags such as <c>&lt;b&gt;</c>,
+    ///   <c>&lt;span color=&gt;</c>, <c>&lt;kbd&gt;</c> can be used as is. Use <c>&lt;br&gt;</c> to break lines (a raw
+    ///   newline becomes a space — as HTML rules say).</para>
     /// </remarks>
     property Description: string read FDescription write SetDescription;
     /// <summary>
-    ///   아이템 식별 색상. clNone이면 표시하지 않습니다.
+    ///   Item identifying color. Not shown if clNone.
     /// </summary>
     property Color: TColor read FColor write SetColor;
     /// <summary>
-    ///   비활성화 상태. False 면 그레이 + 선택 불가.
+    ///   Disabled state. If False, grayed + not selectable.
     /// </summary>
     property Enabled: Boolean read FEnabled write SetEnabled;
-    /// <summary>이 항목 텍스트를 그릴 글꼴 이름. 빈 문자열(기본)이면 리스트 컨트롤 폰트를 상속합니다.</summary>
+    /// <summary>Font name to draw this item's text. If empty (default), inherits the list control's font.</summary>
     property FontName: string read FFontName write SetFontName;
     /// <summary>
-    ///   이 항목만의 높이(96DPI 기준 논리 px). <c>0</c>(기본)이면 목록의 값을 따릅니다.
+    ///   Height of this item only (logical px at 96 DPI). <c>0</c> (default) follows the list's value.
     /// </summary>
     /// <remarks>
-    ///   <para>목록은 그릴 때·좌표로 항목을 찾을 때 모두 <c>ItemHeightAt</c> 로 항목마다
-    ///   높이를 물어 누적하므로, 높이가 제각각인 항목이 한 목록에 섞여 있어도 됩니다.</para>
-    ///   <para>0 일 때의 기본 높이는 종류와 내용에 따라 갈립니다 — 구분선은 얇은 고정 높이,
-    ///   그룹 머리글은 늘 <c>TListBox.ItemHeight</c>, <see cref="Description"/> 가 있으면
-    ///   그 줄 수만큼 더 높아지고, 그 밖에는 <c>TListBox.ItemHeight</c> 입니다.</para>
-    ///   <para>주의: 값을 주면 <b>종류보다 이것이 이깁니다</b> — 구분선·그룹 머리글에 지정하면
-    ///   그 높이로 그려집니다. 설명 줄에 따른 자동 증가도 적용되지 않습니다.</para>
+    ///   <para>The list asks each item's height with <c>ItemHeightAt</c> and accumulates, both when drawing and when
+    ///   finding items by coordinate, so items of different heights may be mixed in one list.</para>
+    ///   <para>The default height at 0 depends on kind and content — a separator is a thin fixed height, a group header
+    ///   is always <c>TListBox.ItemHeight</c>, with a <see cref="Description"/> it is taller by that many lines, and
+    ///   otherwise <c>TListBox.ItemHeight</c>.</para>
+    ///   <para>Warning: a given value wins over the kind — set on a separator or group header, it is drawn at
+    ///   that height. Automatic growth for description lines is not applied either.</para>
     /// </remarks>
     property Height: Integer read FHeight write SetHeight;
     /// <summary>
-    ///   호버 시 표시되는 툴팁 텍스트. 빈 문자열이면 표시 안 함.
+    ///   Tooltip text shown on hover. Not shown if an empty string.
     /// </summary>
     property Hint: string read FHint write FHint;
     /// <summary>
-    ///   SVG 아이콘 이름 (Vcl.Svg 레지스트리 키). ImageIndex 가 유효하면 그쪽이 우선.
+    ///   SVG icon name (Vcl.Svg registry key). If ImageIndex is valid, it takes precedence.
     /// </summary>
     property IconName: string read FIconName write SetIconName;
     /// <summary>
-    ///   TListBox.Images 의 아이콘 인덱스. -1(기본)이면 미사용하고 IconName 을 쓴다.
+    ///   Icon index in TListBox.Images. -1 (default) means unused and IconName is used.
     /// </summary>
     property ImageIndex: Integer read FImageIndex write SetImageIndex;
     /// <summary>
-    ///   그룹 머리글인지. True 면 <b>선택·호버 대상에서 빠지고</b> 캡션만 구분되는 모양으로
-    ///   그려집니다(구분선과 달리 글자가 있다).
+    ///   Whether it is a group header. If True, it is excluded from selection and hover and drawn in a
+    ///   caption-only style (unlike a separator it has text).
     /// </summary>
     /// <remarks>
-    ///   주의: <see cref="IsSeparator"/> 는 선만 긋는다. 목록 중간에 "최근 항목" 같은 제목을
-    ///   넣으려면 이쪽을 쓴다.
+    ///   Warning: <see cref="IsSeparator"/> only draws a line. To put a title such as "최근 항목" in the middle of a
+    ///   list use this.
     /// </remarks>
     property IsGroupHeader: Boolean read FIsGroupHeader write SetIsGroupHeader;
     /// <summary>
-    ///   잠긴 항목인지. True 면 <b>옮기거나 재정렬할 수 없습니다</b>(선택·표시는 그대로).
+    ///   Whether it is a locked item. If True, it cannot be moved or reordered (selection and display stay).
     /// </summary>
     /// <remarks>
-    ///   <c>TDualListBox</c> 에서 "이 항목은 반대편으로 넘길 수 없다" 를 나타낼 때,
-    ///   드래그 재정렬에서 자리를 고정할 때 쓴다.
+    ///   Used in <c>TDualListBox</c> to mark "this item cannot be passed to the other side", and to fix its place in
+    ///   drag reordering.
     /// </remarks>
     property Locked: Boolean read FLocked write SetLocked;
-    /// <summary>True 면 항목 대신 가로 구분선을 그립니다. 고를 수 없습니다.</summary>
+    /// <summary>If True, draws a horizontal divider instead of the item. Cannot be selected.</summary>
     property IsSeparator: Boolean read FIsSeparator write SetIsSeparator;
-    /// <summary>호출측이 자유롭게 쓰는 사용자 데이터. 컴포넌트는 해석하지 않습니다.</summary>
+    /// <summary>User data the caller uses freely. The component does not interpret it.</summary>
     property Tag: NativeInt read FTag write FTag;
-    /// <summary>DB 바인딩 등에서 사용할 저장값. 주지 않으면 <c>Caption</c> 이 저장값이다(<see cref="StoredValue"/>).</summary>
+    /// <summary>Stored value used by DB binding and so on. If not given, <c>Caption</c> is the stored value (<see cref="StoredValue"/>).</summary>
     property Value: string read FValue write SetValue;
     /// <summary>
-    ///   <see cref="Value"/> 를 준 항목인가. <c>Value</c> 에 무엇이든 넣으면 켜진다 — 빈 글도 준 것이다.
+    ///   Whether <see cref="Value"/> was given. Assigning anything to <c>Value</c> turns it on — an empty string counts.
     /// </summary>
     /// <remarks>
-    ///   저장값이 <b>빈 글</b>인 항목("전체", "없음")과 저장값을 주지 않은 항목을 가른다. 끄면 <c>Value</c> 도 비운다.
-    ///   폼에는 <c>Value</c> 가 비었을 때만 저장한다 — 비지 않은 값은 그것으로 안다.
+    ///   Separates items whose stored value is an empty string ("전체", "없음") from items given no stored value.
+    ///   Turning it off also empties <c>Value</c>.
+    ///   Saved in the form only when <c>Value</c> is empty — a non-empty value tells it by itself.
     /// </remarks>
     property HasValue: Boolean read FHasValue write SetHasValue stored IsEmptyValueGiven default False;
     /// <summary>
-    ///   이 항목을 고를 때 발생합니다. 디자이너에서 붙일 수 있습니다.
+    ///   Raised when this item is selected. Can be attached in the designer.
     /// </summary>
     /// <remarks>
-    ///   코드로 람다를 걸 때는 <c>MapEvent</c> 를 쓰되, 주인은 목록 컨트롤로 준다 — 항목은
-    ///   컴포넌트가 아니라 주인이 될 수 없다.
+    ///   To hook a lambda in code use <c>MapEvent</c>, giving the list control as owner — an item is not a component
+    ///   and cannot be an owner.
     /// </remarks>
     property OnSelect: TNotifyEvent read FOnSelect write FOnSelect;
   public
-    /// <summary>이 항목의 선택 콜백(<see cref="OnSelect"/>)을 발생시킵니다.</summary>
+    /// <summary>Raises this item's selection callback (<see cref="OnSelect"/>).</summary>
     procedure DoSelect;
   end;
 
   /// <summary>
-  ///   목록 항목 컬렉션. 폼 디자이너에서 항목을 만들고 편집할 수 있습니다.
+  ///   Event filling the content of one line in virtual mode (<see cref="TListBox.VirtualCount"/>).
   /// </summary>
-  /// <summary>
-  ///   가상 모드(<see cref="TListBox.VirtualCount"/>)에서 한 줄의 내용을 채우는 이벤트.
-  /// </summary>
-  /// <param name="ASender">목록 컨트롤.</param>
-  /// <param name="AIndex">채울 줄의 인덱스.</param>
-  /// <param name="AItem">내용을 채워 넣을 <b>임시</b> 항목. 재사용되므로 보관하지 않는다.</param>
+  /// <param name="ASender">List control.</param>
+  /// <param name="AIndex">Index of the line to fill.</param>
+  /// <param name="AItem">A temporary item to fill. It is reused, so do not keep it.</param>
   TListBoxGetItemEvent = procedure(ASender: TObject; AIndex: Integer;
     AItem: TListItem) of object;
 
-  /// <summary>목록 항목 컬렉션. 폼 디자이너에서 항목을 만들고 고칠 수 있습니다.</summary>
+  /// <summary>List item collection. Items can be created and edited in the form designer.</summary>
   TListItems = class(TControlOwnedCollection)
   private
-    { 체크할 수 있는 항목 수(구분선·그룹 머리글 제외)와 체크된 항목 수.
-      주의: Paint 가 머리글 3-상태·바닥글 개수를 매번 묻는다 — 20k 항목에서 순회 넷이 한 번
-      그릴 때마다 돌았다. 항목의 세터(Checked·IsSeparator·IsGroupHeader)와 SetCollection
-      (생성·해제·Clear·이동)만이 값을 바꾸므로 거기서 유지하면 BeginUpdate 중에도 맞다. }
+    { Number of checkable items (excluding separators and group headers) and number checked.
+      Warning: Paint asks for the header 3-state and footer count every time — with 20k items four traversals ran on
+      every paint. Only item setters (Checked, IsSeparator, IsGroupHeader) and SetCollection (create, free, Clear,
+      move) change the values, so maintaining them there is correct even during BeginUpdate. }
     FCheckableCount: Integer;
     FCheckedCount: Integer;
     function  GetItem(AIndex: Integer): TListItem;
     procedure SetItem(AIndex: Integer; AValue: TListItem);
   protected
-    { 주의: 항목이 부르는 <c>Changed</c> 를 <b>실제 다시 그리기로 잇는다</b>.
-      이 재정의가 없어서 <c>TListItem.SetCaption</c> 이 <c>Changed(False)</c> 를
-      부르며 "컬렉션이 소유 컨트롤에 알려 다시 그린다"고 주석까지 달아 두었는데
-      <b>아무 일도 일어나지 않았다</b> — <c>TCollection.Update</c> 기본 구현이 비어 있다. }
+    { Warning: connects the <c>Changed</c> items call to an actual repaint.
+      Without this override <c>TListItem.SetCaption</c> called <c>Changed(False)</c>, with a comment saying "the
+      collection notifies the owning control to repaint", but nothing happened — the default
+      <c>TCollection.Update</c> implementation is empty. }
     procedure Update(AItem: TCollectionItem); override;
   public
     constructor Create(AOwner: TPersistent);
 
-    /// <summary>다른 컬렉션을 복사합니다. <c>TStrings</c> 를 주면 한 줄이 항목 하나가 됩니다(객체는 <c>Data</c> 로).</summary>
+    /// <summary>Copies another collection. Given a <c>TStrings</c>, each line becomes one item (objects into <c>Data</c>).</summary>
     procedure Assign(ASource: TPersistent); override;
 
-    /// <summary>항목을 하나 더합니다.</summary>
+    /// <summary>Adds one item.</summary>
     function  Add: TListItem; overload;
-    /// <summary>캡션(과 아이콘 이름)을 지정해 항목을 더합니다.</summary>
+    /// <summary>Adds an item with a caption (and icon name).</summary>
     function  Add(const ACaption: string; const AIconName: string = ''): TListItem; overload;
 
-    /// <summary>인덱스로 항목에 접근합니다.</summary>
+    /// <summary>Accesses an item by index.</summary>
     property Items[AIndex: Integer]: TListItem read GetItem write SetItem; default;
   end;
 
   /// <summary>
-  ///   D2D 기반 리스트박스. 아이템 선택, 스크롤, 키보드 네비게이션을 지원합니다.
-  ///   스크롤 인프라(오버레이 스크롤바 + PPI 인식)는 TScrollControl 베이스가 제공합니다.
+  ///   D2D-based list box. Supports item selection, scrolling and keyboard navigation.
+  ///   The scroll infrastructure (overlay scroll bar + PPI awareness) comes from the TScrollControl base.
   /// </summary>
   TCustomListBox = class;
 
   /// <summary>
-  ///   <see cref="TListBox.Items"/> 를 <c>TStrings</c> 처럼 다루게 해 주는 창.
+  ///   A window that lets <see cref="TListBox.Items"/> be handled like <c>TStrings</c>.
   /// </summary>
   /// <remarks>
-  ///   <para>주의: <b>복사본이 아니다</b> — 컬렉션을 직접 읽고 쓴다. 어느 쪽으로 바꿔도
-  ///   서로 보인다.</para>
-  ///   <para>문자열은 항목의 <c>Caption</c>, <c>Objects[]</c> 는 항목의 <c>Data</c> 에
-  ///   대응한다. <c>Value</c>·<c>IconName</c> 등 SC 고유 항목 속성은 이 창으로 보이지
-  ///   않으므로, 새 코드는 <see cref="TListBox.Items"/> 를 직접 쓰는 편이 낫다.</para>
-  ///   <para>주의: VCL <c>TListBox.Items</c> 를 쓰던 폼을 그대로 옮기기 위한 자리다.</para>
+  ///   <para>Warning: not a copy — it reads and writes the collection directly. Changes from either side are
+  ///   visible to the other.</para>
+  ///   <para>Strings correspond to the item's <c>Caption</c>, <c>Objects[]</c> to the item's <c>Data</c>. platform-specific
+  ///   item properties such as <c>Value</c> and <c>IconName</c> are not visible through this window, so new code is
+  ///   better off using <see cref="TListBox.Items"/> directly.</para>
+  ///   <para>Warning: the place for moving forms that used VCL <c>TListBox.Items</c> as they are.</para>
   /// </remarks>
   TListBoxStrings = class(TStrings)
   private
@@ -345,29 +343,29 @@ type
     procedure SetUpdateState(AUpdating: Boolean); override;
   public
     constructor Create(AOwner: TCustomListBox);
-    /// <summary>모든 항목을 지웁니다. 항목에 딸린 부가 정보(아이콘·구분선 표시 등)도 함께 사라집니다.</summary>
+    /// <summary>Removes all items. Extra information attached to items (icons, separator marks etc.) goes too.</summary>
     procedure Clear; override;
-    /// <summary>항목 하나를 지웁니다.</summary>
-    /// <param name="AIndex">지울 항목의 인덱스.</param>
+    /// <summary>Removes one item.</summary>
+    /// <param name="AIndex">Index of the item to remove.</param>
     procedure Delete(AIndex: Integer); override;
-    /// <summary>항목을 추가한다. 목록의 <c>Sorted</c> 가 켜져 있으면 제 순서 자리에 들어간다.</summary>
-    /// <returns>실제로 들어간 인덱스.</returns>
+    /// <summary>Adds an item. If the list's <c>Sorted</c> is on, it goes into its place in order.</summary>
+    /// <returns>The index actually used.</returns>
     function  Add(const AValue: string): Integer; override;
-    /// <summary>지정한 자리에 항목을 끼워 넣습니다.</summary>
-    /// <param name="AIndex">끼워 넣을 자리. 뒤의 항목들이 한 칸씩 밀립니다.</param>
-    /// <param name="AValue">항목 텍스트.</param>
+    /// <summary>Inserts an item at the given place.</summary>
+    /// <param name="AIndex">Place to insert. Items after it shift by one.</param>
+    /// <param name="AValue">Item text.</param>
     procedure Insert(AIndex: Integer; const AValue: string); override;
   end;
 
   /// <summary>
-  ///   테마 적용 목록 상자. 항목마다 아이콘·설명 줄·구분선을 둘 수 있고, 체크박스와
-  ///   다중 선택을 켤 수 있습니다.
+  ///   Themed list box. Each item can have an icon, description line and divider, and check boxes and multi-selection
+  ///   can be turned on.
   /// </summary>
   /// <remarks>
-  ///   항목은 <see cref="Items"/>(<c>TStrings</c> 계약)로 다루고, 아이콘·설명 같은 부가 정보는
-  ///   항목 인덱스로 접근하는 프로퍼티로 붙입니다.
-  ///   <para>주의: 대량 항목을 넣을 때는 <c>Items.BeginUpdate</c>/<c>EndUpdate</c> 로 감싸십시오 —
-  ///   항목마다 배치를 다시 재면 O(N²) 가 됩니다.</para>
+  ///   Items are handled through <see cref="Items"/> (<c>TStrings</c> contract), and extra information such as icons
+  ///   and descriptions is attached with properties accessed by item index.
+  ///   <para>Warning: when putting in many items, wrap with <c>Items.BeginUpdate</c>/<c>EndUpdate</c> — re-measuring
+  ///   the layout per item becomes O(N²).</para>
   /// </remarks>
   { a row that is followed: it stays with its item when items are added, deleted, moved, exchanged or sorted }
   TFollowedRow = record
@@ -379,17 +377,17 @@ type
   TCustomListBox = class(TScrollControl, IAccessibleControl, IAccessibleSelectionState, IPrintable, IEditTarget, ILineSized,
     IItemMessageTarget, IListMessageTarget)
   private
-    { 구분선 논리 높이(96DPI 기준) — 일반 항목보다 얇게, 24px 통째 차지 방지 }
+    { separator logical height (at 96 DPI): thinner than normal items, to avoid taking a full 24px }
     const CSeparatorHLogical = 9;
-    { 아이콘/행 높이 논리 기본값(96DPI 기준) — Create 에서 CurrentPPI 로 물리 픽셀 환산 }
+    { icon/row height logical defaults (at 96 DPI): converted to physical pixels with CurrentPPI in Create }
     const CIconSizeLogical = 16;
     const CItemHeightLogical = 24;
-    { 설명 줄이 차지하는 높이(96DPI 논리값). 제목 줄(CItemHeightLogical) 아래에 더해진다. }
+    { Height taken by a description line (96 DPI logical). Added below the title line (CItemHeightLogical). }
     const CDescHeightLogical = 18;
-    { 텍스트 좌측 여백 논리값(96DPI 기준) }
+    { logical left text margin (at 96 DPI) }
     const CTextPadLogical = 8;
     const CIconGapLogical = 6;
-    { 행 안 스위치(CheckStyle = lcsSwitch) 크기 논리값(96DPI 기준) }
+    { logical size of the in-row switch (CheckStyle = lcsSwitch) (at 96 DPI) }
     const CSwitchWLogical = 32;
     const CSwitchHLogical = 18;
     function  IsIconSizeStored: Boolean;
@@ -397,48 +395,48 @@ type
     function  IsItemsStored: Boolean;
   private
     FAllowDragReorder: Boolean;
-    FDragIndex: Integer;      // 드래그 중인 항목(-1=없음)
+    FDragIndex: Integer;      // item being dragged (-1 = none)
     FDragStartY: Integer;
-    FDropIndex: Integer;      // 삽입 표시 위치(-1=없음)
+    FDropIndex: Integer;      // insertion mark position (-1 = none)
     FFooterCaption: string;
     FHeaderButtons: TStringList;
     FHeaderCaption: string;
     FScrollBarOverlay: Boolean;
     FShowFooter: Boolean;
-    FHoverButton: Integer;    // 머리글 사용자 버튼 호버(-1=없음)
-    FHoverHeader: Boolean;    // 머리글의 전체선택 상자 호버
+    FHoverButton: Integer;    // hover of a header user button (-1 = none)
+    FHoverHeader: Boolean;    // hover of the header select-all box
     FHoverIndex: Integer;
     FHoverSelects: Boolean;
-    FHoverColor: TColor;      // 호버 배경(clNone=Theme('accent') 알파 0.25)
-    { 가상 모드에서 셀 수 있는 항목(구분선·머리글이 아닌 것)의 수 — CheckableCount 참조. }
+    FHoverColor: TColor;      // hover background (clNone = Theme('accent') alpha 0.25)
+    { Number of countable items in virtual mode (not separators or headers): see CheckableCount. }
     FVirtCheckable: Integer;
     FVirtCheckableValid: Boolean;
-    { HasAnyIcon 캐시 — 항목·이미지 리스트가 바뀌면 버린다. }
+    { HasAnyIcon cache: discarded when items or image list change. }
     FHasIconCache: Boolean;
     FHasIconValid: Boolean;
     FIconSize: Integer;
     FShowHeader: Boolean;
     FIsDragging: Boolean;
-    FSelectionColor: TColor;  // 선택 배경(clNone=Theme('accent') 알파 0.5)
+    FSelectionColor: TColor;  // selection background (clNone = Theme('accent') alpha 0.5)
     FImagesLink: TImageListLink;
     FItemHeight: Integer;
-    FColumns: Integer;       // 보이는 열의 수(0 = 한 열, 세로로 굴린다)
-    FScrollWidth: Integer;   // 항목 폭(물리 px, 0 = 목록의 폭)
-    FTextPadding: Integer;   // 96DPI 논리 px
-    { 항목 윗변의 누적 높이(콘텐츠 좌표). [I] = 항목 I 의 윗변, [Count] = 전체 높이.
-      주의: 보통 모드 전용 — 가상 모드는 OnGetItem 이 높이를 말없이 바꿀 수 있어 쓰지 않는다. }
+    FColumns: Integer;       // number of visible columns (0 = one column, scrolls vertically)
+    FScrollWidth: Integer;   // item width (physical px, 0 = list width)
+    FTextPadding: Integer;   // 96 DPI logical px
+    { Accumulated top heights of items (content coordinates). [I] = top of item I, [Count] = total height.
+      Warning: normal mode only — virtual mode does not use it because OnGetItem can change heights silently. }
     FItemTops: TArray<Integer>;
-    FItemTopsHeight: Integer;   // 이 캐시를 만들 때의 FItemHeight
-    FItemTopsPPI: Integer;      // 이 캐시를 만들 때의 CurrentPPI
+    FItemTopsHeight: Integer;   // FItemHeight when this cache was built
+    FItemTopsPPI: Integer;      // CurrentPPI when this cache was built
     FItemTopsValid: Boolean;
-    { 내용 크기를 아직 스크롤 쪽에 알리지 않았다 — 누적 높이를 다음에 짤 때 알린다(EnsureItemTops) }
+    { Content size not yet told to the scroll side: reported when the accumulated heights are next built (EnsureItemTops) }
     FContentSizeStale: Boolean;
-    FPrintRowsPerPage: Integer;   // PreparePrint 가 잰 값 — PrintPage 가 그대로 쓴다
+    FPrintRowsPerPage: Integer;   // Values measured by PreparePrint: PrintPage uses them as they are
     FShowCheckBoxes: Boolean;
     FShowCheckMarks: Boolean;
     FCheckStyle: TListCheckStyle;
     FOnCheckClick: TListBoxItemEvent;
-    { 앞의 둘은 값만 보관한다(선언부 주석 참조) }
+    { the first two only store values (see the declaration comments) }
     FExtendedSelect: Boolean;
     FIntegralHeight: Boolean;
     FOnMeasureItem: TMeasureItemEvent;
@@ -448,7 +446,7 @@ type
     FOnDataFind: TLBFindDataEvent;
     FOnDataObject: TLBGetDataObjectEvent;
     FStyle: TListBoxStyle;
-    FMeasuring: Boolean;     // OnMeasureItem 이 도는 중
+    FMeasuring: Boolean;     // OnMeasureItem is running
     FSeparatorColor: TColor;
     FSeparatorEvery: Integer;
     FSeparatorMode: TListSeparatorMode;
@@ -456,19 +454,20 @@ type
     FStrings: TListBoxStrings;
     FMultiSelect: Boolean;
     FSorted: Boolean;
-    { 가상 모드 — 항목 객체 없이 개수만 두고 내용은 그릴 때마다 이벤트로 채운다.
-      주의: 선택·체크는 그림과 무관하게 <b>남아 있어야</b> 하므로 컨트롤이 배열로 보관한다. }
+    { Virtual mode: only a count without item objects, and contents are filled by event at each draw.
+      Warning: selection and checks must remain regardless of drawing, so the control keeps them in arrays. }
     FVirtualCount: Integer;
     FVirtSelected: TArray<Boolean>;
     FVirtChecked: TArray<Boolean>;
-    FScratchItem: TListItem;   // 가상 모드에서 이벤트가 채우는 재사용 객체
+    FScratchItem: TListItem;   // reused object the event fills in virtual mode
     FOnGetItem: TListBoxGetItemEvent;
-    { 고른 행(여럿 고르기에서는 글쇠가 놓인 행). 읽을 때 항목이 지금 있는 자리로 맞춘다 — 정렬·맞바꿈처럼 항목이
-      옮겨지는 길이 여럿이라, 길마다 번호를 고치면 빠뜨린 길에서 남의 항목을 가리킨다. }
+    { Selected row (in multi-selection, the row with the keyboard). Adjusted to where the item is now when read — there
+      are several paths that move items, such as sorting and swapping, so fixing the number per path would point to
+      someone else's item on a missed path. }
     FCurrent: TFollowedRow;
-    FAnchor: TFollowedRow;     // 여럿 고르기에서 Shift 범위의 시작 행(-1 이면 아직 없음)
-    FTypeAhead: string;         // 글자를 쳐서 찾는 중인 접두어
-    FTypeAheadTick: Cardinal;   // 마지막 글자를 친 시각(ms)
+    FAnchor: TFollowedRow;     // start row of the Shift range in multi-selection (-1 if none yet)
+    FTypeAhead: string;         // prefix being typed to search
+    FTypeAheadTick: Cardinal;   // time the last character was typed (ms)
     FOnDblClickItem: TListBoxItemEvent;
     FConfirmDelete: Boolean;
     FConfirmDeleteText: string;
@@ -481,14 +480,14 @@ type
     FOnPaintItem: TListDrawItemEvent;
     FOnDrawItemText: TListDrawItemEvent;
     FOnSelect: TListBoxItemEvent;
-    { 줄의 내용을 앱이 준다 — VirtualCount 이거나 Style 이 가상 목록이다 }
+    { the app gives the line contents: VirtualCount, or Style is a virtual list }
     function  VirtualMode: Boolean;
-    { 가상 줄에 글자뿐이다(OnGetItem 이 없다) — 높이·아이콘·구분선을 줄마다 물을 것이 없다 }
+    { virtual lines have only text (no OnGetItem): no need to ask height, icon or separator per line }
     function  OnlyTexts: Boolean;
     function  OwnerDrawStyle: Boolean;
     function  DataFind(const AText: string): Integer;
     function  ItemObject(AIndex: Integer): TObject;
-    { 지금 고른 줄로 그릴 항목인가 }
+    { is it an item to draw as the currently selected line }
     function  ShownSelected(AIndex: Integer; AItem: TListItem): Boolean;
     procedure PaintCheck(AIndex: Integer; AItem: TListItem; ATop, AShift: Integer; ATextColor: TColor);
     procedure PaintOwnerItem(AIndex: Integer; const ARect: TRect; AState: TOwnerDrawState; ABack, AFore: TColor);
@@ -496,7 +495,7 @@ type
     procedure SetOnDrawItem(const AValue: TDrawItemEvent);
     procedure SetOnMeasureItem(const AValue: TMeasureItemEvent);
     procedure SetTabWidth(AValue: Integer);
-    { 탭(#9)으로 나눈 글을 TabWidth 의 칸에 맞춰 그린다 }
+    { draws text split by tabs (#9) aligned to TabWidth cells }
     procedure DrawTabbedText(const ARect: TRect; const AText: string; AColor: TColor; AAlpha: Single; AInset: Integer);
     procedure SetIconSize(AValue: Integer);
     procedure SetItemHeight(AValue: Integer);
@@ -509,52 +508,52 @@ type
     function  UsualLines: Integer;
 
     procedure CMMouseLeave(var AMsg: TMessage); message CM_MOUSELEAVE;
-    /// <summary>지정 항목의 삭제(x) 버튼 사각. 꺼져 있으면 빈 사각.</summary>
+    /// <summary>Delete (x) button rectangle of the given item. Empty rectangle if off.</summary>
     function  DeleteButtonRect(AIndex: Integer): TRect;
     function  GetContentHeight: Integer;
     function  GetImages: TImageList;
     function  GetTextLeft: Integer;
     function  HasAnyIcon: Boolean;
     procedure ImagesLinkChanged(ASender: TObject);
-    /// <summary>머리글이 실제로 차지하는 높이(물리 px). 꺼져 있으면 0.</summary>
+    /// <summary>Height the header actually takes (physical px). 0 if off.</summary>
     function  EffectiveHeaderHeight: Integer;
-    /// <summary>바닥글이 실제로 차지하는 높이(물리 px). 꺼져 있으면 0.</summary>
+    /// <summary>Height the footer actually takes (physical px). 0 if off.</summary>
     function  EffectiveFooterHeight: Integer;
-    /// <summary>항목 영역의 아래 경계(클라이언트 Y) — 바닥글 위까지.</summary>
+    /// <summary>Bottom boundary of the item area (client Y): up to above the footer.</summary>
     function  ContentBottom: Integer;
-    /// <summary>체크할 수 있는 항목 수(구분선·그룹 머리글 제외).</summary>
+    /// <summary>Number of checkable items (excluding separators and group headers).</summary>
     function  CheckableCount: Integer;
-    /// <summary>바닥글 오른쪽에 그릴 개수 문구(체크 상자 유무에 따라 달라진다).</summary>
+    /// <summary>Count text drawn at the right of the footer (differs by presence of check boxes).</summary>
     function  FooterCountText: string;
     procedure SetSelectedIndex(AValue: Integer);
     procedure SetShowFooter(const AValue: Boolean);
     procedure SetScrollBarOverlay(const AValue: Boolean);
     /// <summary>
-    ///   항목 영역의 원점(클라이언트 Y). 머리글 높이에서 스크롤을 뺀 값이다.
+    ///   Origin of the item area (client Y): header height minus scroll.
     /// </summary>
     /// <remarks>
-    ///   주의: 인덱스↔화면 좌표를 오가는 <b>모든</b> 자리가 이 한 함수를 쓴다 — 그리기·히트 판정·
-    ///   UIA 경계가 각자 오프셋을 더하면 머리글이 켜졌을 때 한쪽만 어긋난다.
+    ///   Warning: every place converting between index and screen coordinates uses this one function — if
+    ///   drawing, hit testing and UIA bounds each added their own offset, one would be off when the header is on.
     /// </remarks>
     function  ContentTop: Integer;
-    /// <summary>머리글의 AIndex 번째 사용자 버튼 사각형. 없으면 빈 사각형.</summary>
+    /// <summary>Rectangle of the header's AIndex-th user button. Empty rectangle if none.</summary>
     function  HeaderButtonRect(AIndex: Integer): TRect;
-    /// <summary>좌표 위의 머리글 버튼 인덱스. 없으면 -1.</summary>
+    /// <summary>Index of the header button at the coordinate. -1 if none.</summary>
     function  HeaderButtonAt(AX, AY: Integer): Integer;
-    /// <summary>머리글 전체선택 상자의 3-상태(전부/일부/없음).</summary>
+    /// <summary>3-state (all/some/none) of the header select-all box.</summary>
     function  HeaderCheckState: TCheckGlyphState;
     procedure SetHeaderButtons(AValue: TStringList);
     procedure SetShowHeader(const AValue: Boolean);
-    /// <summary>머리글 클릭 — 하나라도 빠져 있으면 전부 체크, 전부면 전부 해제.</summary>
+    /// <summary>Header click: checks all if any is unchecked, unchecks all if all are.</summary>
     procedure ToggleAllFromHeader;
     procedure SetHoverColor(AValue: TColor);
     procedure SetSeparatorColor(const AValue: TColor);
     procedure SetCheckStyle(const AValue: TListCheckStyle);
     procedure SetShowCheckBoxes(const AValue: Boolean);
     procedure SetShowCheckMarks(const AValue: Boolean);
-    /// <summary>스위치 모양일 때 AIndex 항목의 스위치 사각(클라이언트 좌표). 아니면 빈 사각.</summary>
+    /// <summary>Switch rectangle of item AIndex in switch style (client coordinates). Empty rectangle otherwise.</summary>
     function  SwitchRect(AIndex: Integer): TRect;
-    /// <summary>스위치가 오른쪽에서 차지하는 폭(간격 포함). 스위치 모양이 아니면 0.</summary>
+    /// <summary>Width the switch takes at the right (including gap). 0 if not switch style.</summary>
     function  SwitchReserveWidth: Integer;
     procedure SetSeparatorEvery(const AValue: Integer);
     procedure SetSeparatorMode(const AValue: TListSeparatorMode);
@@ -565,27 +564,27 @@ type
     procedure SetImages(AValue: TImageList);
     procedure SetSelectionColor(AValue: TColor);
     /// <summary>
-    ///   인덱스 i 항목의 높이. 구분선은 CSeparatorH(물리 px), 그 외는 FItemHeight.
+    ///   Height of item i. CSeparatorH (physical px) for separators, FItemHeight otherwise.
     /// </summary>
     function  ItemHeightAt(AIndex: Integer): Integer;
-    /// <summary>체크 상자가 차지하는 폭(0 = 표시 안 함). 좌표 계산의 단일 출처.</summary>
+    /// <summary>Width the check box takes (0 = not shown). Single source of coordinate calculation.</summary>
     function  CheckBoxWidth: Integer;
-    /// <summary>AIndex 항목 아래에 구분선을 그을지(SeparatorMode 규칙).</summary>
+    /// <summary>Whether to draw a divider below item AIndex (SeparatorMode rule).</summary>
     function  NeedsSeparatorAfter(AIndex: Integer): Boolean;
-    /// <summary>설명이 차지할 줄 수(<c>&lt;br&gt;</c> 개수 + 1). 빈 문자열이면 0.</summary>
+    /// <summary>Number of lines the description takes (count of <c>&lt;br&gt;</c> + 1). 0 for an empty string.</summary>
     function  DescLineCount(const ADesc: string): Integer;
-    /// <summary>누적 높이 캐시를 쓸 수 있게 맞춥니다. 가상 모드면 False — 호출자는 누적 루프로 갑니다.</summary>
+    /// <summary>Makes the accumulated height cache usable. False in virtual mode: the caller goes through the accumulating loop.</summary>
     function  EnsureItemTops: Boolean;
     procedure PushContentSize;
-    /// <summary>콘텐츠 Y 에 걸린 항목(캐시 이분 탐색). 항목 밖이면 -1.</summary>
+    /// <summary>Item at content Y (binary search of the cache). -1 outside items.</summary>
     function  GetTopIndex: Integer;
     procedure SetTopIndex(AValue: Integer);
     function  ItemIndexAtContentY(AContentY: Integer): Integer;
     procedure ReplaceItems(const AItems: TJsonListItems);
-    /// <summary>콘텐츠 크기를 스크롤 컨트롤러에 알립니다 — 캐시는 <b>무효화하지 않는다</b>.</summary>
+    /// <summary>Reports the content size to the scroll controller: the cache is not invalidated.</summary>
     /// <remarks>
-    ///   주의: <c>MouseMove</c>·<c>Paint</c> 처럼 자주 도는 자리는 이것을 쓴다. 배치가 바뀌었다는
-    ///   통지는 <see cref="UpdateContentSize"/> 다(캐시를 버리고 다시 잰다).
+    ///   Warning: frequently running places such as <c>MouseMove</c> and <c>Paint</c> use this. The notice that layout
+    ///   changed is <see cref="UpdateContentSize"/> (discards the cache and re-measures).
     /// </remarks>
     procedure SyncContentSize;
     procedure UpdateContentSize;
@@ -614,89 +613,93 @@ type
     function  GetScrollWidth: Integer;
     procedure SetScrollWidth(AValue: Integer);
     procedure SetColumns(AValue: Integer);
-    /// <summary>항목이 여러 열로 놓이는가. 높이가 항목마다 다른 목록(<c>lbOwnerDrawVariable</c>)은 한 열이다.</summary>
+    /// <summary>Whether items are placed in several columns. A list whose item heights differ (<c>lbOwnerDrawVariable</c>) is one column.</summary>
     function  InColumns: Boolean;
-    /// <summary>열이 놓이는 자리의 크기 — 머리글·바닥글과 가로 막대의 자리를 뺀다.</summary>
+    /// <summary>Size of the place columns go: excluding header, footer and horizontal bar.</summary>
     function  ColumnArea: TPoint;
-    /// <summary>한 열에 놓이는 항목 수.</summary>
+    /// <summary>Number of items in one column.</summary>
     function  ColumnRows: Integer;
     function  ColumnWidth: Integer;
-    /// <summary>모든 열의 폭.</summary>
+    /// <summary>Width of all columns.</summary>
     function  ColumnsExtent: Integer;
-    /// <summary>항목의 오른쪽 끝에 붙는 것(삭제 단추·스위치)의 끝.</summary>
+    /// <summary>End of what attaches at the right end of an item (delete button, switch).</summary>
     function  RowRight(AIndex: Integer): Integer;
     function  SetVirtualItemCount(AValue: Integer): Boolean;
-    { 항목을 그 자리에 넣고 지운다 — 고른 항목은 번호가 밀려도 그 항목이고, 지워지면 선택이 없다 }
+    { insert and delete items at that place: the selected item stays that item even if numbers shift, and if deleted there is no selection }
     procedure InsertItemAt(AIndex: Integer; const ACaption: string);
     procedure RemoveItemAt(AIndex: Integer);
-    /// <summary>가로로 굴릴 내용의 폭. 0 이면 가로로 굴리지 않는다.</summary>
+    /// <summary>Width of the content to scroll horizontally. 0 means no horizontal scrolling.</summary>
     function  ContentExtent: Integer;
-    /// <summary>항목의 내용이 왼쪽으로 밀린 거리(가로 스크롤).</summary>
+    /// <summary>Distance the item content is shifted left (horizontal scroll).</summary>
     function  ContentShift: Integer;
     procedure WMGetDlgCode(var AMsg: TWMGetDlgCode); message WM_GETDLGCODE;
     procedure CMWantSpecialKey(var AMsg: TWMKey); message CM_WANTSPECIALKEY;
   protected
-    { ---- 델파이 TListBox 의 이름들 — 옮긴 코드가 <c>property X;</c> 로 다시 공개한다.
-      BorderStyle 은 TBorderedControl 의 것(Border.Visible) ---- }
+    { ---- names of Delphi TListBox: migrated code republishes them with <c>property X;</c>.
+      BorderStyle is that of TBorderedControl (Border.Visible) ---- }
     /// <summary>
-    ///   값만 보관한다(기본 True) — 다중 선택(<c>MultiSelect</c>)은 늘 Shift·Ctrl 로 범위와 낱개를 고른다.
-    ///   False(누를 때마다 뒤집기)는 지원하지 않는다.
+    ///   Only stores the value (default True): multi-selection (<c>MultiSelect</c>) always selects ranges and single
+    ///   items with Shift and Ctrl. False (toggle on every press) is not supported.
     /// </summary>
     property ExtendedSelect: Boolean read FExtendedSelect write FExtendedSelect default True;
-    /// <summary>값만 보관한다 — 목록 높이를 줄 높이의 배수로 맞추지 않는다.</summary>
+    /// <summary>Only stores the value: the list height is not fitted to a multiple of the line height.</summary>
     property IntegralHeight: Boolean read FIntegralHeight write FIntegralHeight default False;
     procedure SetStyle(AValue: TListBoxStyle); virtual;
     /// <summary>
-    ///   <c>lbOwnerDrawFixed</c>·<c>lbOwnerDrawVariable</c>·<c>lbVirtualOwnerDraw</c> 의 항목 하나를 <c>Canvas</c>(GDI)에
-    ///   그린다. 기본은 <see cref="OnDrawItem"/> 을 내고, 핸들러가 없으면 바탕을 칠하고 글자를 쓴다.
+    ///   Draws one item of <c>lbOwnerDrawFixed</c>, <c>lbOwnerDrawVariable</c> or <c>lbVirtualOwnerDraw</c> on
+    ///   <c>Canvas</c> (GDI). By default raises <see cref="OnDrawItem"/>, and with no handler paints the background and
+    ///   writes the text.
     /// </summary>
     /// <param name="ARect">
-    ///   그릴 자리(컨트롤 좌표, 96DPI 논리 px). 화면 배율은 캔버스가 곱한다. 체크 상자가 있으면 그 자리는 빠져 있고
-    ///   상자는 목록이 그린다.
+    ///   Place to draw (control coordinates, 96 DPI logical px). The canvas multiplies the screen scale. With a check
+    ///   box, its place is excluded and the list draws the box.
     /// </param>
     /// <param name="AState">
-    ///   고른 줄은 <c>odSelected</c>, 글쇠가 놓인 줄은 목록에 포커스가 있을 때 <c>odFocused</c>. 쓸 수 없으면 <c>odDisabled</c>.
+    ///   The selected line is <c>odSelected</c>, the line with the keyboard <c>odFocused</c> when the list has focus.
+    ///   <c>odDisabled</c> if unusable.
     /// </param>
     /// <remarks>
-    ///   부르기 전에 캔버스의 글꼴과 붓을 목록의 것으로, <c>odSelected</c> 면 <c>clHighlight</c>·<c>clHighlightText</c> 로
-    ///   맞춰 둔다. <c>odFocused</c> 면 그린 뒤에 포커스 점선을 겹친다.
+    ///   Before calling, the canvas font and brush are set to the list's, or to <c>clHighlight</c> and
+    ///   <c>clHighlightText</c> if <c>odSelected</c>. If <c>odFocused</c>, the focus dotted line is overlaid after
+    ///   drawing.
     /// </remarks>
     procedure DrawItem(AIndex: Integer; ARect: TRect; AState: TOwnerDrawState); virtual;
-    /// <summary><c>lbOwnerDrawVariable</c> 에서 항목 하나의 높이를 묻는다. 기본은 <see cref="OnMeasureItem"/> 을 낸다.</summary>
+    /// <summary>Asks the height of one item in <c>lbOwnerDrawVariable</c>. By default raises <see cref="OnMeasureItem"/>.</summary>
     procedure MeasureItem(AIndex: Integer; var AHeight: Integer); virtual;
     /// <summary>
-    ///   사용자가 체크를 바꿨을 때 <c>OnCheckClick</c> 직전에 부른다 — 델파이 <c>TCheckListBox.ClickCheck</c>.
-    ///   옮긴 코드가 재정의한다.
+    ///   Called just before <c>OnCheckClick</c> when the user changed a check: Delphi's <c>TCheckListBox.ClickCheck</c>.
+    ///   Migrated code overrides it.
     /// </summary>
     procedure ClickCheck; virtual;
     function  DrawsLiteralText: Boolean; override;
     procedure CancelPointerTracking; override;
     function CanDragFrom(X, Y: Integer): Boolean; override;
-    { 주의: 필드는 메서드보다 앞이어야 한다(E2169) — 선택 접근자는 여기 둔다. }
+    { Warning: fields must come before methods (E2169): the selection accessors are placed here. }
     function  GetSelected(AIndex: Integer): Boolean;
     procedure SetVirtualCount(AValue: Integer);
     procedure SetMultiSelect(AValue: Boolean);
     function  RowNow(var ARow: TFollowedRow): Integer;
     procedure Follow(var ARow: TFollowedRow; ANumber: Integer);
-    { AItem 이 목록을 떠난다 }
+    { AItem leaves the list }
     procedure ItemLeaves(AItem: TListItem);
     function  GetCurrentRow: Integer;
     procedure SetCurrentRow(AValue: Integer);
     function  GetAnchorRow: Integer;
     procedure SetAnchorRow(AValue: Integer);
-    { 값만 옮긴다 — 보이게 끌어오는 것은 SelectedIndex 의 세터다 }
+    { moves only the value: scrolling it into view is the SelectedIndex setter }
     property CurrentRow: Integer read GetCurrentRow write SetCurrentRow;
     property AnchorRow: Integer read GetAnchorRow write SetAnchorRow;
     procedure SetSelected(AIndex: Integer; AValue: Boolean);
 
-    { 이벤트 디스패처 — 메서드 포인터판 먼저, 익명판 나중에 부른다(Vcl.ControlEvents 규약). }
+    { Event dispatcher: calls the method pointer version first, then the anonymous one (Vcl.ControlEvents
+  convention). }
     procedure DoCancel; virtual;
     procedure DoDblClickItem(AIndex: Integer); virtual;
     procedure DoSelect(AIndex: Integer); virtual;
-    /// <summary><see cref="LoadFromJson"/> 이 목록과 선택을 바꾼 뒤에 불립니다. 기본은 no-op.</summary>
+    /// <summary>Called after <see cref="LoadFromJson"/> changed the list and selection. No-op by default.</summary>
     procedure ItemsReloaded; virtual;
 
-    // IAccessibleControl — UIA 리스트(Selection FragmentRoot + 항목 프래그먼트) 노출.
+    // IAccessibleControl: exposes a UIA list (Selection FragmentRoot + item fragments).
     function  UIARole: TUIARole;
 
 
@@ -710,7 +713,7 @@ type
     function  UIAReadOnly: Boolean;
     procedure UIASetValue(const AValue: string);
     function  UIAElements: TUIAElements;
-    { IAccessibleSelectionState — 선택 항목은 스크롤 밖이어도 보고한다. }
+    { IAccessibleSelectionState: selected items are reported even when scrolled out. }
     function  UIASelectedElements: TUIAElements;
     procedure UIAElementInvoke(const AId: Integer);
     procedure UIAElementSelect(const AId: Integer);
@@ -722,44 +725,45 @@ type
     procedure UIARangeSetValue(const AValue: Double);
     function  UIAExpanded: Boolean;
     procedure UIAExpandSelf(const AExpand: Boolean);
-    /// <summary>지정 항목의 클라이언트 좌표 사각형(누적 높이 기준). 범위 밖이면 빈 사각형.</summary>
+    /// <summary>Client coordinate rectangle of the given item (by accumulated height). Empty rectangle if out of range.</summary>
     function  ItemClientRect(AIndex: Integer): TRect;
-    /// <summary>선택/활성화 공통 경로 — 인덱스 유효·비구분선·활성 시 선택 후 콜백 발화.</summary>
+    /// <summary>Common path of selection/activation: if index valid, not a separator and enabled, selects and fires the callback.</summary>
     procedure SelectItemByUIA(AIndex: Integer);
     /// <summary>
-    ///   키보드 이동으로 선택이 바뀌었을 때의 공통 마무리 — 보이게 스크롤하고 다시 그린 뒤
-    ///   <c>OnSelect</c> 를 발화한다.
+    ///   Common finishing when keyboard movement changes the selection: scrolls into view, repaints and fires
+    ///   <c>OnSelect</c>.
     /// </summary>
     /// <remarks>
-    ///   주의: 네 방향키가 각자 인덱스만 바꾸고 알리지 않던 것을 한 곳으로 모았다. 선택이
-    ///   조용히 바뀌면 그것을 보고 버튼을 켜고 끄는 쪽(예: 듀얼 목록)이 영영 갱신되지 않는다.
+    ///   Warning: gathers into one place what the four arrow keys did separately, changing only the index without
+    ///   notifying. If the selection changes silently, those that enable/disable buttons from it (e.g. a dual list)
+    ///   never update.
     /// </remarks>
     procedure SelectByKey(AIndex: Integer);
-    { 여럿 고르기: 보통 = 그 행만, Ctrl = 그 행만 뒤집기, Shift = 기준 행부터 그 행까지(윈도우 확장 선택) }
+    { multi-selection: normal = only that row, Ctrl = toggle only that row, Shift = from the anchor row to that row (Windows extended selection) }
     procedure PickMulti(AIndex: Integer; AShift: TShiftState);
-    { 글쇠로 옮길 때의 고르기 — 여럿 고르기에서 Ctrl 만 누르면 선택은 두고 커서만 옮긴다 }
+    { selection when moving by keyboard: in multi-selection, with only Ctrl the selection stays and only the cursor moves }
     procedure PickByKey(AIndex: Integer; AShift: TShiftState);
     function  IsPickable(AIndex: Integer): Boolean;
 
     /// <summary>
-    ///   스크롤 뷰포트 — 머리글 아래, 바닥글 위까지. 베이스가 이 사각형으로 스크롤바를
-    ///   그리고 페이지 높이도 여기서 잰다.
+    ///   Scroll viewport: from below the header to above the footer. The base draws the scroll bar in this rectangle
+    ///   and measures the page height here too.
     /// </summary>
     /// <remarks>
-    ///   주의: 스크롤바가 두 띠를 침범하지 않게 하는 것과, 페이지 이동량이 실제로 보이는
-    ///   높이를 쓰게 하는 것이 <b>같은 한 값</b>에서 나온다 — 따로 두면 한쪽만 어긋난다.
+    ///   Warning: keeping the scroll bar from invading the two bands and making page movement use the actually visible
+    ///   height come from the same one value — kept separately, only one side goes off.
     /// </remarks>
     function  ScrollViewportRect: TRect; override;
-    /// <summary>스크롤바를 그릴 영역 — 뷰포트가 좁아져도 바는 컨트롤 가장자리에 붙는다.</summary>
+    /// <summary>Area to draw the scroll bar in: even if the viewport narrows, the bar stays at the control edge.</summary>
     function  ScrollBarBoundsRect: TRect; override;
 
-    /// <summary>방향키는 <b>선택을 옮긴다</b> — 조상의 「뷰포트 스크롤」로 쓰지 않는다.</summary>
+    /// <summary>Arrow keys move the selection: they are not used for the ancestor's viewport scrolling.</summary>
     /// <remarks>
-    ///   주의: <b>이것을 내리지 않으면 <see cref="KeyDown"/> 의 위·아래 처리가 <u>한 번도 돌지
-    ///    않는다</u></b> — 화살표로 항목을 옮길 수 없게 된다.
-    ///    <c>KeyDown</c> 이 <c>inherited</c> 를 먼저 부르는데, <c>TScrollControl</c> 이
-    ///    방향키를 스크롤로 처리하고 <c>Key := 0</c> 으로 삼켜 버린다.
-    ///   <para><see cref="TListView"/>·<c>TCustomTreeView</c> 도 같은 갈래를 내린다.</para>
+    ///   Warning: without overriding this, the up/down handling of <see cref="KeyDown"/> <u>never runs</u> —
+    ///    items could not be moved with the arrows.
+    ///    <c>KeyDown</c> calls <c>inherited</c> first, and <c>TScrollControl</c> handles arrow keys as scrolling and
+    ///    swallows them with <c>Key := 0</c>.
+    ///   <para><see cref="TListView"/> and <c>TCustomTreeView</c> override the same branch.</para>
     /// </remarks>
     function  ArrowKeysMoveSelection: Boolean; override;
 
@@ -779,14 +783,14 @@ type
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
 
     /// <summary>
-    ///   항목을 다 그린 뒤, 스크롤바보다 <b>먼저</b> 불린다 — 목록 위에 겹쳐 둘 것을
-    ///   여기서 그린다(떠 있는 단추·빈 목록 안내·워터마크 따위).
+    ///   Called after all items are drawn and before the scroll bar: draw here what overlaps the list
+    ///   (floating buttons, empty list notice, watermark and so on).
     /// </summary>
     /// <remarks>
-    ///   주의: <c>Paint</c> 를 재정의해 <c>inherited</c> 뒤에 그리면 안 된다 — 베이스가
-    ///    이미 <c>EndDraw</c> 로 한 프레임을 내보낸 뒤라 <b>화면이 두 번 나가고</b>
-    ///    다시 그릴 때마다 겹쳐 그린 것이 <b>깜박인다</b>. 여기는 같은 패스 안이다.
-    ///   주의: <c>Border.Visible</c> 이 꺼져 있어도 불린다.
+    ///   Warning: do not override <c>Paint</c> and draw after <c>inherited</c> — the base has already sent a frame with
+    ///    <c>EndDraw</c>, so the screen goes out twice and the overlay flickers on every repaint. Here is
+    ///    within the same pass.
+    ///   Warning: called even when <c>Border.Visible</c> is off.
     /// </remarks>
     procedure DrawOverlay; virtual;
     procedure Resize; override;
@@ -794,271 +798,277 @@ type
       its inherited leads here }
     procedure DefaultHandler(var AMessage); override;
   public
-    /// <summary>한 줄의 기본 높이(96DPI 논리 px).</summary>
+    /// <summary>Default height of one line (96 DPI logical px).</summary>
     const DefaultItemHeight = CItemHeightLogical;
-    /// <summary>항목 내용의 좌우 여백(96DPI 논리 px, 기본 8).</summary>
+    /// <summary>Left and right padding of item content (96 DPI logical px, default 8).</summary>
     property TextPadding: Integer read FTextPadding write SetTextPadding default CTextPadLogical;
-    /// <summary>고를 수 있는 값 — 구분선을 뺀 모든 항목의 캡션.</summary>
+    /// <summary>Selectable values: captions of all items except separators.</summary>
     /// <remarks>
-    ///   주의: <c>UIAElements</c> 와 달리 <b>화면 밖 항목도 낸다</b>. 그쪽은 성능 때문에
-    ///   뷰포트에 걸친 것만 담는 관례라, 그대로 도구 스키마에 쓰면 <b>스크롤 위치에 따라
-    ///   선택지가 달라진다</b>.
-    ///   주의: 조상(<c>TBase</c>)이 public 이라 여기서도 public 이다 — 파생이 가시성을 낮추면
-    ///   실제로 가려지지도 않으면서 읽는 사람만 헷갈린다(H2269). 형제 <c>TComboBox</c> 도 같다.
+    ///   Warning: unlike <c>UIAElements</c> it also gives items off screen. That one customarily holds only
+    ///   those overlapping the viewport for performance, so using it directly in a tool schema would make the
+    ///   choices differ with the scroll position.
+    ///   Warning: the ancestor (<c>TBase</c>) is public, so it is public here too — lowering visibility in a descendant
+    ///   does not actually hide it and only confuses readers (H2269). The sibling <c>TComboBox</c> is the same.
     /// </remarks>
     function  AgentOptions: TArray<string>; override;
     /// <summary>
-    ///   항목 하나의 선택 상태. <see cref="MultiSelect"/> 가 <c>False</c> 면
-    ///   <see cref="SelectedIndex"/> 와 같은 뜻입니다.
+    ///   Selection state of one item. If <see cref="MultiSelect"/> is <c>False</c>, means the same as
+    ///   <see cref="SelectedIndex"/>.
     /// </summary>
-    /// <param name="AIndex">항목 인덱스.</param>
+    /// <param name="AIndex">Item index.</param>
     /// <remarks>
-    ///   VCL <c>TListBox.Selected[i]</c> 대응.
-    ///   주의: 인덱스 프로퍼티는 <c>published</c> 가 될 수 없어(E2188) 여기 둔다.
+    ///   Counterpart of VCL <c>TListBox.Selected[i]</c>.
+    ///   Warning: an index property cannot be <c>published</c> (E2188), so it is here.
     /// </remarks>
     property Selected[AIndex: Integer]: Boolean read GetSelected write SetSelected;
     /// <summary>
-    ///   실제로 보여 줄 항목 수 — 가상 모드면 <see cref="VirtualCount"/>, 아니면 <c>Items.Count</c>.
+    ///   Number of items actually shown: <see cref="VirtualCount"/> in virtual mode, otherwise <c>Items.Count</c>.
     /// </summary>
     function  ItemCount: Integer;
     /// <summary>
-    ///   그 자리의 항목. <b>가상 모드에서는 매번 같은 임시 객체</b>를 채워 돌려줍니다.
+    ///   Item at that place. In virtual mode, fills and returns the same temporary object each time.
     /// </summary>
-    /// <param name="AIndex">항목 인덱스.</param>
-    /// <returns>항목. 범위를 벗어나면 빈 임시 객체(nil 이 아님).</returns>
+    /// <param name="AIndex">Item index.</param>
+    /// <returns>Item. Out of range gives an empty temporary object (not nil).</returns>
     /// <remarks>
-    ///   주의: <b>가상 모드에서 이 참조를 보관하지 마십시오</b> — 다음 호출에 내용이 덮입니다.
-    ///   값을 써도 목록에 남지 않습니다(선택·체크만 <see cref="SetItemSelected"/>·
-    ///   <see cref="SetItemChecked"/> 로 따로 보관됩니다).
+    ///   Warning: do not keep this reference in virtual mode — the next call overwrites the content.
+    ///   Writing values does not keep them in the list (only selection and checks are kept separately, with
+    ///   <see cref="SetItemSelected"/> and <see cref="SetItemChecked"/>).
     /// </remarks>
     function  ItemAt(AIndex: Integer): TListItem;
     /// <summary>
-    ///   클라이언트 Y 좌표에 놓인 항목의 인덱스(VCL <c>TListBox.ItemAtPos</c> 대응).
+    ///   Index of the item at client Y coordinate (counterpart of VCL <c>TListBox.ItemAtPos</c>).
     /// </summary>
-    /// <param name="AY">클라이언트 Y 좌표.</param>
-    /// <returns>항목 인덱스. 머리글 위이거나 항목 범위를 벗어나면 <c>-1</c>.</returns>
+    /// <param name="AY">Client Y coordinate.</param>
+    /// <returns>Item index. <c>-1</c> if over the header or outside the items.</returns>
     /// <remarks>
-    ///   머리글 높이와 스크롤 오프셋을 모두 반영하므로 <c>MouseMove</c>/<c>MouseDown</c> 이
-    ///   받은 값을 그대로 넘기면 됩니다.
-    ///   <para>주의: <b>드래그앤드롭에서 "놓은 자리"를 알아내라고 연 것이다</b> — 파생 클래스
-    ///   hack(<c>class(TListBox)</c>)으로 뚫지 말고 이것을 쓴다. 화면 좌표는 <c>ScreenToClient</c> 로 먼저 옮겨 넣는다.</para>
-    ///   <para>주의: X 는 보지 않는다. 여러 열(<see cref="Columns"/>)이면 맨 왼쪽에 보이는 열의 항목이다 —
-    ///   <see cref="ItemAtPoint"/> 를 쓴다.</para>
+    ///   Reflects both header height and scroll offset, so pass the value received by <c>MouseMove</c>/<c>MouseDown</c>
+    ///   as is.
+    ///   <para>Warning: opened to find the "drop position" in drag and drop — use this instead of drilling in
+    ///   with a descendant class hack (<c>class(TListBox)</c>). Convert screen coordinates with <c>ScreenToClient</c>
+    ///   first.</para>
+    ///   <para>Warning: X is not looked at. With several columns (<see cref="Columns"/>) it is the item of the leftmost
+    ///   visible column — use <see cref="ItemAtPoint"/>.</para>
     /// </remarks>
     function  ItemAtY(AY: Integer): Integer;
-    /// <summary>그 점의 항목(클라이언트 좌표). 여러 열(<see cref="Columns"/>)이면 X 도 본다. 없으면 -1.</summary>
+    /// <summary>Item at that point (client coordinates). With several columns (<see cref="Columns"/>) X is looked at too. -1 if none.</summary>
     function  ItemAtPoint(AX, AY: Integer): Integer;
     /// <summary>
-    ///   그 점의 항목(델파이). 항목 아래의 빈자리는 <paramref name="AExisting"/> 이 True 면 -1, False 면 항목 수다 —
-    ///   끌어다 놓을 자리(<c>Items.Insert</c>)로 바로 쓴다. 목록 밖이면 늘 -1.
+    ///   Item at that point (Delphi). The empty space below items gives -1 if <paramref name="AExisting"/> is True, or
+    ///   the item count if False — usable directly as the drop position (<c>Items.Insert</c>). Always -1 outside the
+    ///   list.
     /// </summary>
     function  ItemAtPos(const APos: TPoint; AExisting: Boolean): Integer;
-    /// <summary><c>AText</c> 로 시작하는 항목. 대소문자를 가리지 않고 <c>AStart</c> 다음부터 한 바퀴 돈다. 없으면 -1(LB_FINDSTRING).</summary>
+    /// <summary>Item starting with <c>AText</c>. Case-insensitive, searches one round starting after <c>AStart</c>. -1 if none (LB_FINDSTRING).</summary>
     function  FindItem(const AText: string; AStart: Integer = -1): Integer;
-    /// <summary>글자가 <c>AText</c> 와 같은 항목. 대소문자를 가리지 않고 <c>AStart</c> 다음부터 한 바퀴 돈다. 없으면 -1(LB_FINDSTRINGEXACT).</summary>
+    /// <summary>Item whose text equals <c>AText</c>. Case-insensitive, searches one round starting after <c>AStart</c>. -1 if none (LB_FINDSTRINGEXACT).</summary>
     function  FindExact(const AText: string; AStart: Integer = -1): Integer;
-    /// <summary><c>AText</c> 로 시작하는 항목을 찾아 고른다. 없으면 고른 것을 그대로 두고 False(LB_SELECTSTRING).</summary>
+    /// <summary>Finds and selects the item starting with <c>AText</c>. If none, leaves the selection and returns False (LB_SELECTSTRING).</summary>
     function  SelectString(const AText: string): Boolean;
-    /// <summary>항목이 놓인 자리, 컨트롤 기준. 보이지 않는 항목은 보이는 영역 밖의 자리다(LB_GETITEMRECT).</summary>
+    /// <summary>Place of an item relative to the control. An invisible item is at a place outside the visible area (LB_GETITEMRECT).</summary>
     function  ItemRect(AIndex: Integer): TRect;
-    /// <summary><c>AFrom</c> 부터 <c>ATo</c> 까지 고르거나 푼다. <see cref="MultiSelect"/> 일 때만(LB_SELITEMRANGE).</summary>
+    /// <summary>Selects or deselects from <c>AFrom</c> to <c>ATo</c>. Only when <see cref="MultiSelect"/> (LB_SELITEMRANGE).</summary>
     procedure SelectRange(AFrom, ATo: Integer; AValue: Boolean = True);
-    /// <summary>고른 항목들의 번호(LB_GETSELITEMS).</summary>
+    /// <summary>Numbers of the selected items (LB_GETSELITEMS).</summary>
     function  SelectedIndices: TArray<Integer>;
-    /// <summary>맨 위에 보이는 항목. 넣으면 그 항목이 맨 위로 오게 굴린다(LB_GETTOPINDEX·LB_SETTOPINDEX).</summary>
+    /// <summary>The item visible at the top. Assigning scrolls so that item comes to the top (LB_GETTOPINDEX, LB_SETTOPINDEX).</summary>
     property TopIndex: Integer read GetTopIndex write SetTopIndex;
 
-    { IPrintable — 보이는 항목을 한 줄씩 인쇄한다. }
+    { IPrintable: prints the visible items one line at a time. }
     /// <summary>
-    ///   주어진 지면에 맞춰 인쇄 배치를 계산하고 총 페이지 수를 돌려줍니다(<c>IPrintable</c>).
+    ///   Computes the print layout for the given page and returns the total page count (<c>IPrintable</c>).
     /// </summary>
-    /// <param name="APage">지면 정보.</param>
-    /// <returns>총 페이지 수. 항목이 없으면 0.</returns>
-    /// <remarks>주의: 가상 모드에서도 동작합니다 — <see cref="ItemAt"/> 로 한 건씩 물어 그립니다.</remarks>
+    /// <param name="APage">Page information.</param>
+    /// <returns>Total pages. 0 if there are no items.</returns>
+    /// <remarks>Warning: works in virtual mode too — asks and draws one by one with <see cref="ItemAt"/>.</remarks>
     function  PreparePrint(const APage: TPrintPageInfo): Integer;
-    /// <summary>계산된 배치로 한 페이지를 캔버스에 그립니다(<c>IPrintable</c>).</summary>
-    /// <param name="ACanvas">그릴 캔버스.</param>
-    /// <param name="APage">그릴 페이지 정보.</param>
+    /// <summary>Draws one page onto the canvas with the calculated layout (<c>IPrintable</c>).</summary>
+    /// <param name="ACanvas">Canvas to draw on.</param>
+    /// <param name="APage">Page information to draw.</param>
     procedure PrintPage(ACanvas: TCanvasBase; const APage: TPrintPageInfo);
-    /// <summary>선택 상태를 세웁니다 — 가상 모드에서도 안전합니다.</summary>
+    /// <summary>Sets the selection state: safe in virtual mode too.</summary>
     procedure SetItemSelected(AIndex: Integer; AValue: Boolean);
-    /// <summary>체크 상태를 세웁니다 — 가상 모드에서도 안전합니다.</summary>
+    /// <summary>Sets the check state: safe in virtual mode too.</summary>
     procedure SetItemChecked(AIndex: Integer; AValue: Boolean);
     /// <summary>
-    ///   항목을 <b>지우거나 옮길 수 있는</b> 상태인가. 삭제 단추·끌기 재배치·
-    ///   <see cref="DeleteSelected"/> 가 모두 이 하나를 본다.
+    ///   Whether items can be deleted or moved. The delete button, drag reordering and
+    ///   <see cref="DeleteSelected"/> all look at this one.
     /// </summary>
     /// <remarks>
-    ///   주의: 가상 모드(<see cref="VirtualCount"/> &gt; 0 이거나 <see cref="Style"/> 이 가상 목록)는 항목을 컨트롤이 소유하지 않아
-    ///   지우거나 옮길 대상이 <b>없다</b>. 그런데 판정이 없어서 삭제 단추가 그대로 그려졌고
-    ///   끌기도 시작됐다 — 누르거나 놓는 순간 <c>FItems</c>(가상 모드에서는 <b>비어 있다</b>)
-    ///   를 인덱싱해 <b>예외로 터졌다</b>.
-    ///   <para>못 하는 일에는 자리를 내주지 않는다(그리드의 <c>CanGroup</c> 과 같은 규칙).</para>
+    ///   Warning: virtual mode (<see cref="VirtualCount"/> &gt; 0 or <see cref="Style"/> a virtual list) has no items
+    ///   owned by the control, so there is nothing to delete or move. Without the check the delete button was
+    ///   drawn anyway and dragging started — on pressing or dropping, indexing <c>FItems</c> (which is empty in
+    ///   virtual mode) blew up with an exception.
+    ///   <para>No place is given to what cannot be done (the same rule as the grid's <c>CanGroup</c>).</para>
     /// </remarks>
-    /// <returns>내부 항목을 소유하고 있으면 True.</returns>
+    /// <returns>True if internal items are owned.</returns>
     function  CanModifyItems: Boolean;
     /// <summary>
-    ///   마우스가 지나가는 줄이 곧 선택된 줄이 된다(기본 <c>False</c>) — 펼친 콤보 목록의 Windows 동작이다.
-    ///   <c>OnSelect</c> 는 나지 않는다.
+    ///   The row the mouse passes over becomes the selected row at once (default <c>False</c>): the Windows behavior of
+    ///   a dropped combo list. <c>OnSelect</c> is not raised.
     /// </summary>
     property HoverSelects: Boolean read FHoverSelects write FHoverSelects;
-    /// <summary><see cref="SelectedIndex"/> 의 다른 이름 — 델파이와 콤보 상자가 부르는 이름이다.</summary>
+    /// <summary>Another name for <see cref="SelectedIndex"/>: the name Delphi and combo boxes call it.</summary>
     /// <remarks>
-    ///   폼에는 <c>SelectedIndex</c> 하나만 저장한다(그래서 published 가 아니다). 다중 선택에서는 글쇠가 놓인 줄이다 —
-    ///   고른 줄이 아닐 수 있다(LB_GETCURSEL 도 같다). 고른 줄은 <see cref="Selected"/> 로 본다.
+    ///   Only <c>SelectedIndex</c> is saved in the form (so this is not published). In multi-selection it is the row
+    ///   with the keyboard — which may not be a selected row (LB_GETCURSEL is the same). See selected rows with
+    ///   <see cref="Selected"/>.
     /// </remarks>
     property ItemIndex: Integer read GetCurrentRow write SetSelectedIndex;
     /// <summary>
-    ///   모든 항목을 선택합니다. <see cref="MultiSelect"/> 가 꺼져 있으면 아무 일도 하지 않습니다.
+    ///   Selects all items. Does nothing if <see cref="MultiSelect"/> is off.
     /// </summary>
-    /// <remarks>주의: 구분선 항목도 함께 선택되지는 않습니다 — 고를 수 없는 항목이기 때문입니다.</remarks>
+    /// <remarks>Warning: separator items are not selected along — they cannot be selected.</remarks>
     procedure SelectAll;
-    /// <summary>선택을 모두 해제합니다. 포커스 항목(<see cref="SelectedIndex"/>)은 그대로 둡니다.</summary>
+    /// <summary>Clears all selection. The focus item (<see cref="SelectedIndex"/>) is left as is.</summary>
     procedure ClearSelection;
 
     /// <summary>
-    ///   항목을 <c>TStrings</c> 처럼 다루는 창(VCL <c>TListBox.Items</c> 대응).
+    ///   A window that handles items like <c>TStrings</c> (counterpart of VCL <c>TListBox.Items</c>).
     /// </summary>
     /// <remarks>
-    ///   주의: <see cref="Items"/> 와 <b>같은 데이터</b>다 — 복사본이 아니다.
-    ///   새 코드는 <c>Items</c> 를 직접 쓰십시오(<c>Value</c>·<c>IconName</c> 등은
-    ///   이 창으로 보이지 않는다).
+    ///   Warning: the same data as <see cref="Items"/> — not a copy.
+    ///   New code should use <c>Items</c> directly (<c>Value</c>, <c>IconName</c> etc. are not visible through this
+    ///   window).
     /// </remarks>
     function  Strings: TStrings;
 
-    /// <summary>항목 수(VCL <c>TListBox.Count</c> 대응).</summary>
+    /// <summary>Item count (counterpart of VCL <c>TListBox.Count</c>).</summary>
     /// <remarks>
-    ///   대입은 가상 목록(<see cref="Style"/> 이 <c>lbVirtual</c>·<c>lbVirtualOwnerDraw</c> 이거나 <see cref="OnGetItem"/> 을
-    ///   단 것)에서만 된다. 다른 목록에서는 <c>EInvalidOperation</c>. 같은 수를 넣으면 내용을 다시 묻는다.
+    ///   Assignment works only in a virtual list (<see cref="Style"/> is <c>lbVirtual</c> or <c>lbVirtualOwnerDraw</c>,
+    ///   or <see cref="OnGetItem"/> is set). <c>EInvalidOperation</c> in other lists. Assigning the same number asks
+    ///   for the content again.
     /// </remarks>
     property Count: Integer read ItemCount write SetCount;
 
-    /// <summary>선택된 항목 수(VCL <c>SelCount</c> 대응). 단일 선택이면 0 또는 1.</summary>
+    /// <summary>Number of selected items (counterpart of VCL <c>SelCount</c>). 0 or 1 in single selection.</summary>
     function  SelectedCount: Integer;
 
-    /// <summary>선택된 항목을 모두 지웁니다(VCL <c>DeleteSelected</c> 대응).</summary>
-    /// <returns>지운 항목 수.</returns>
-    /// <remarks>주의: 뒤에서부터 지운다 — 앞에서 지우면 남은 것의 인덱스가 밀린다.</remarks>
+    /// <summary>Deletes all selected items (counterpart of VCL <c>DeleteSelected</c>).</summary>
+    /// <returns>Number of items deleted.</returns>
+    /// <remarks>Warning: deletes from the back — deleting from the front would shift the indexes of the rest.</remarks>
     function  DeleteSelected: Integer;
     /// <summary>
-    ///   고른 항목을 지우고 그 자리의 다음 항목을 고릅니다. 다음 항목이 없으면 앞 항목입니다. 「삭제」 단추를 거듭 눌러
-    ///   지워 나가는 목록에 씁니다.
+    ///   Deletes the selected items and selects the next one at that place. The previous one if there is no next. For
+    ///   lists deleted by pressing a "delete" button repeatedly.
     /// </summary>
-    /// <returns>지운 항목 수. 고른 것이 없으면 0 이고 아무것도 바뀌지 않습니다.</returns>
+    /// <returns>Number deleted. If nothing was selected, 0 and nothing changes.</returns>
     /// <remarks>
-    ///   고를 수 없는 줄(구분선·머리글·꺼진 항목)은 건너뜁니다. 여럿을 골랐으면 모두 지우고 첫 자리의 다음 항목을 고릅니다.
-    ///   <c>OnSelect</c> 는 <see cref="SelectedIndex"/> 를 바꿀 때처럼 나지 않습니다.
+    ///   Unselectable rows (separators, headers, disabled items) are skipped. If several were selected, all are deleted
+    ///   and the item following the first place is selected.
+    ///   <c>OnSelect</c> is not raised, as when changing <see cref="SelectedIndex"/>.
     /// </remarks>
     function  DeleteAndSelectNext: Integer;
-    // IEditTarget — 전체 선택·선택 항목 삭제만(항목은 글이 아니다).
-    /// <summary>잘라낼 수 있으면 True.</summary>
+    // IEditTarget: only select all and delete selection (items are not text).
+    /// <summary>True if it can be cut.</summary>
     function  CanCut: Boolean;
-    /// <summary>복사할 수 있으면 True.</summary>
+    /// <summary>True if it can copy.</summary>
     function  CanCopy: Boolean;
-    /// <summary>붙여넣을 수 있으면 True.</summary>
+    /// <summary>True if it can paste.</summary>
     function  CanPaste: Boolean;
-    /// <summary>지울 수 있으면 True.</summary>
+    /// <summary>True if it can delete.</summary>
     function  CanDelete: Boolean;
-    /// <summary>전체 선택할 수 있으면 True.</summary>
+    /// <summary>True if it can select all.</summary>
     function  CanSelectAll: Boolean;
-    /// <summary>잘라낸다.</summary>
+    /// <summary>Cuts.</summary>
     procedure EditCut;
-    /// <summary>복사한다.</summary>
+    /// <summary>Copies.</summary>
     procedure EditCopy;
-    /// <summary>붙여넣는다.</summary>
+    /// <summary>Pastes.</summary>
     procedure EditPaste;
-    /// <summary>지운다.</summary>
+    /// <summary>Deletes.</summary>
     procedure EditDelete;
-    /// <summary>전체를 선택한다.</summary>
+    /// <summary>Selects all.</summary>
     procedure EditSelectAll;
 
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
     /// <summary>
-    ///   아이템을 추가합니다.
+    ///   Adds an item.
     /// </summary>
     function Add(const ACaption: string; const AIconName: string = ''): TListItem;
     /// <summary>
-    ///   구분선을 추가합니다.
+    ///   Adds a separator.
     /// </summary>
     function AddSeparator: TListItem;
     /// <summary>
-    ///   선택되지 않는 그룹 머리글을 추가합니다. 목록을 구획으로 나눌 때 씁니다.
+    ///   Adds a non-selectable group header. Used to divide a list into sections.
     /// </summary>
-    /// <param name="ACaption">머리글 텍스트.</param>
-    /// <returns>추가된 항목.</returns>
+    /// <param name="ACaption">Header text.</param>
+    /// <returns>The added item.</returns>
     function AddGroupHeader(const ACaption: string): TListItem;
     /// <summary>
-    ///   아이템 수에 맞게 높이를 자동 조정합니다.
+    ///   Adjusts the height automatically to the item count.
     /// </summary>
     procedure AutoSize;
     /// <summary>
-    ///   모든 아이템을 제거합니다.
+    ///   Removes all items.
     /// </summary>
     procedure Clear;
     /// <summary>
-    ///   지정 인덱스의 항목이 보이도록 스크롤합니다. 항목이 뷰포트 위쪽으로 벗어나 있으면
-    ///   그 항목이 맨 위에 오도록, 아래쪽으로 벗어나 있으면 맨 아래에 오도록 스크롤 위치를
-    ///   조정합니다. 이미 보이는 항목이면 스크롤하지 않습니다.
+    ///   Scrolls so that the item at the given index is visible. If the item is above the viewport, adjusts so it comes
+    ///   to the top; if below, to the bottom. Does not scroll if already visible.
     /// </summary>
-    /// <param name="AIndex">보이게 할 항목 인덱스. 범위를 벗어나면 아무 동작도 하지 않습니다.</param>
+    /// <param name="AIndex">Index of the item to show. Does nothing if out of range.</param>
     procedure EnsureItemVisible(AIndex: Integer);
-    /// <summary>가상 모드에서 항목의 내용이 바뀌었음을 알린다 — 높이를 다시 재고 다시 그린다.</summary>
-    /// <remarks>주의: 줄 수가 그대로면 컨트롤은 높이(설명 줄·구분선)가 달라진 것을 알 수 없다. 글자만 바뀌었으면 <c>Invalidate</c> 로 충분하다.</remarks>
+    /// <summary>Tells that item content changed in virtual mode: re-measures heights and repaints.</summary>
+    /// <remarks>Warning: if the row count is unchanged, the control cannot know that heights (description lines, dividers) differ. If only text changed, <c>Invalidate</c> is enough.</remarks>
     procedure VirtualItemsChanged;
-    /// <summary>저장값으로 아이템을 찾습니다. 똑같은 것이 먼저이고, 없으면 끝의 빈칸, 그다음 대소문자만 다른 것입니다. 없으면 -1.</summary>
-    /// <remarks><c>Value</c> 를 주지 않은 항목은 글로 견준다(<c>TListItem.StoredValue</c>). 구분선과 머리글은 건너뛴다.</remarks>
+    /// <summary>Finds an item by stored value. An identical one comes first, then one differing in trailing blanks, then one differing only in case. -1 if none.</summary>
+    /// <remarks>Items not given <c>Value</c> are compared by text (<c>TListItem.StoredValue</c>). Separators and headers are skipped.</remarks>
     function IndexOfValue(const AValue: string): Integer;
-    /// <summary>필드가 NULL 일 때 고른 것으로 보일 항목 — 저장값을 <b>빈 글로 준</b> 항목("없음")이다. 없으면 -1.</summary>
-    /// <remarks>저장값을 주지 않은 항목(<c>HasValue = False</c>)은 글이 비어 있어도 해당하지 않는다.</remarks>
+    /// <summary>The item to show as selected when the field is NULL: the item given an empty string as stored value ("없음"). -1 if none.</summary>
+    /// <remarks>Items not given a stored value (<c>HasValue = False</c>) do not qualify even if the text is empty.</remarks>
     function IndexOfNullValue: Integer;
-    /// <summary>머리글 영역(클라이언트 좌표). <c>ShowHeader</c> 가 False 면 빈 사각형입니다.</summary>
+    /// <summary>Header area (client coordinates). Empty rectangle if <c>ShowHeader</c> is False.</summary>
     function HeaderRect: TRect;
-    /// <summary>체크된 항목 수. <c>ShowCheckBoxes</c> 와 무관하게 셉니다.</summary>
+    /// <summary>Number of checked items. Counted regardless of <c>ShowCheckBoxes</c>.</summary>
     function CheckedCount: Integer;
-    /// <summary>모든 항목의 체크를 지웁니다.</summary>
+    /// <summary>Clears all item checks.</summary>
     procedure ClearChecks;
     /// <summary>
-    ///   구분선·그룹 머리글을 뺀 모든 항목을 체크하거나 해제합니다
-    ///   (<c>OnCheckClick</c> 은 발생하지 않습니다 — 코드가 부른 변경이므로).
+    ///   Checks or unchecks all items except separators and group headers
+    ///   (<c>OnCheckClick</c> is not raised — the change was called by code).
     /// </summary>
     procedure CheckAll(AChecked: Boolean);
-    /// <summary>화면 텍스트와 <b>코드값</b>을 함께 넣습니다.</summary>
-    /// <param name="ACaption">화면에 보이는 글.</param>
-    /// <param name="AValue">코드값(<c>Item.Value</c>) — 저장·전송에 쓰는 쪽이다.</param>
-    /// <param name="AIconName">아이콘 이름(선택).</param>
-    /// <returns>추가된 항목 — 설명·체크 등을 이어서 지정할 수 있습니다.</returns>
+    /// <summary>Puts in the screen text and code value together.</summary>
+    /// <param name="ACaption">Text shown on screen.</param>
+    /// <param name="AValue">Code value (<c>Item.Value</c>): the side used for saving and sending.</param>
+    /// <param name="AIconName">Icon name (optional).</param>
+    /// <returns>The added item: description, check etc. can be set next.</returns>
     function AddItem(const ACaption, AValue: string; const AIconName: string = ''): TListItem;
-    /// <summary>항목 전체를 JSON 배열로 바꿉니다 — <c>["가","나"]</c> 나 <c>[{"name":"가","value":"1","icon":"star"}]</c>.</summary>
-    /// <param name="AJson">JSON 글.</param>
-    /// <param name="ANameKey">화면에 보일 이름의 키.</param>
-    /// <param name="AValueKey">저장값의 키. <c>value</c> 가 아닌 것을 주면 모든 항목에 있어야 합니다.</param>
-    /// <param name="AIconKey">아이콘 이름의 키.</param>
+    /// <summary>Replaces all items with a JSON array: <c>["가","나"]</c> or <c>[{"name":"가","value":"1","icon":"star"}]</c>.</summary>
+    /// <param name="AJson">JSON text.</param>
+    /// <param name="ANameKey">Key of the name shown on screen.</param>
+    /// <param name="AValueKey">Key of the stored value. If other than <c>value</c>, every item must have it.</param>
+    /// <param name="AIconKey">Key of the icon name.</param>
     /// <remarks>
-    ///   <para>모두 읽은 뒤에 바꾼다. 글이 틀렸거나 모양이 다르면 <c>EJsonException</c> 이 나고 목록과 선택은 그대로다.
-    ///   이름·값·<c>null</c> 을 읽는 규칙은 <see cref="Vcl.ItemsJson"/> 에 있다.</para>
-    ///   <para>고른 항목, 여럿 고른 항목, 체크한 항목을 <b>값</b>으로 다시 찾는다. 새 목록에 없는 것은 풀린다. 있던
-    ///   그룹 머리글과 구분선은 없어진다. <c>OnSelect</c>·<c>OnCheckClick</c> 은 나지 않는다.</para>
-    ///   <para>주의: 문자열만 넣은 항목은 이름이 <c>Value</c> 에도 들어간다. 가상 모드에서는 예외다.</para>
+    ///   <para>Replaced after everything is read. If the text is bad or the shape differs, <c>EJsonException</c> is
+    ///   raised and the list and selection stay as they were. The rules for reading names, values and <c>null</c> are in
+    ///   <see cref="Vcl.ItemsJson"/>.</para>
+    ///   <para>The selected item, the multi-selected items and checked items are found again by value. Those not
+    ///   in the new list are released. Existing group headers and separators disappear. <c>OnSelect</c> and
+    ///   <c>OnCheckClick</c> are not raised.</para>
+    ///   <para>Warning: an item given only a string has the name in <c>Value</c> too. Virtual mode is the exception.</para>
     /// </remarks>
     procedure LoadFromJson(const AJson: string; const ANameKey: string = DefaultNameKey;
       const AValueKey: string = DefaultValueKey; const AIconKey: string = DefaultIconKey); overload;
-    /// <summary>이미 읽은 배열로 항목 전체를 바꿉니다. 배열은 부른 쪽이 해제합니다.</summary>
+    /// <summary>Replaces all items from an already read array. The caller frees the array.</summary>
     procedure LoadFromJson(AItems: TJsonArray; const ANameKey: string = DefaultNameKey;
       const AValueKey: string = DefaultValueKey; const AIconKey: string = DefaultIconKey); overload;
-    /// <summary>선택된 항목의 <b>코드값</b>(<c>Item.Value</c>, 주지 않은 항목은 글).</summary>
-    /// <returns>선택이 없으면 빈 문자열.</returns>
+    /// <summary>Code value of the selected item (<c>Item.Value</c>, or the text for items not given one).</summary>
+    /// <returns>Empty string if nothing is selected.</returns>
     function GetSelectedValue: string;
-    /// <summary>코드값이 일치하는 항목을 찾아 선택합니다.</summary>
-    /// <param name="AValue">찾을 코드값. 대소문자를 구분하지 않습니다.</param>
-    /// <remarks>일치하는 항목이 없으면 선택을 <b>해제</b>합니다.</remarks>
+    /// <summary>Finds and selects the item whose code value matches.</summary>
+    /// <param name="AValue">Code value to find. Case-insensitive.</param>
+    /// <remarks>If no item matches, the selection is cleared.</remarks>
     procedure SetSelectedValue(const AValue: string);
 
   published
-    { 주의: VCL 드래그는 TControl 이 이미 갖고 있다 — 재공개만 하면 디자이너에서 붙고
-      .dfm 으로 흐른다. 필드 목록을 다른 목록으로 끌어다 놓는 화면(리포트 크로스
-      편집기 등)이 이것 없이는 옮겨지지 않는다. }
+    { Warning: VCL drag already exists on TControl — republishing is enough for the designer to attach it and for it to
+      stream to the .dfm. Screens that drag a field list onto another list (report cross editor etc.) cannot be moved
+      without it. }
     property DragCursor;
     property DragKind;
     property DragMode;
@@ -1068,351 +1078,355 @@ type
     property OnStartDrag;
 
     /// <summary>
-    ///   호버 배경색. <c>clNone</c>(기본)이면 <c>Theme('accent')</c> 를 알파 0.25 로
-    ///   칠한다(기존 렌더). 색을 명시하면 불투명하게 칠한다.
+    ///   Hover background color. With <c>clNone</c> (default), <c>Theme('accent')</c> is painted at alpha 0.25
+    ///   (existing render). An explicit color is painted opaque.
     /// </summary>
     property HoverColor: TColor read FHoverColor write SetHoverColor default clNone;
-    /// <summary>항목 아이콘 한 변의 크기(96DPI 기준 논리 px). DPI 로 스케일됩니다.</summary>
+    /// <summary>Side of an item icon (logical px at 96 DPI). Scaled by DPI.</summary>
     property IconSize: Integer read FIconSize write SetIconSize stored IsIconSizeStored;
-    /// <summary>아이템 ImageIndex 로 아이콘을 그릴 SVG 이미지 리스트.</summary>
+    /// <summary>SVG image list used to draw icons by item ImageIndex.</summary>
     property Images: TImageList read GetImages write SetImages;
     /// <summary>
-    ///   Ctrl·Shift 로 여러 항목을 고를 수 있는지(기본 <c>False</c>).
+    ///   Whether several items can be selected with Ctrl and Shift (default <c>False</c>).
     /// </summary>
     /// <remarks>
-    ///   주의: 끄면 선택을 <b>하나로 정리한다</b> — 여럿 켜진 채로 두면 화면과
-    ///   <c>SelectedIndex</c> 가 어긋난다.
+    ///   Warning: turning it off reduces the selection to one — leaving several on would make the screen and
+    ///   <c>SelectedIndex</c> disagree.
     /// </remarks>
     property MultiSelect: Boolean read FMultiSelect write SetMultiSelect default False;
-    /// <summary>항목을 글자 순서로 둘지(기본 <c>False</c>). 켜면 있던 항목을 정렬하고, 뒤에 추가하는 항목도 제자리에 넣는다.</summary>
+    /// <summary>Whether to keep items in text order (default <c>False</c>). Turning it on sorts existing items, and later additions go into place.</summary>
     /// <remarks>
-    ///   그룹 머리글과 구분선은 제자리에 있고 <b>그 사이의 항목끼리</b> 정렬한다. 고른 항목은 자리가 바뀌어도 그대로
-    ///   골라져 있다. 대소문자는 가리지 않는다.
-    ///   주의: 있는 항목의 <c>Caption</c> 을 고치거나 <c>Strings.Insert</c> 로 끼우면 그 자리에 둔다(델파이와 같다).
+    ///   Group headers and separators stay in place and the items between them are sorted. A selected item stays
+    ///   selected when its place changes. Case-insensitive.
+    ///   Warning: editing an existing item's <c>Caption</c> or inserting with <c>Strings.Insert</c> leaves it in place
+    ///   (the same as Delphi).
     /// </remarks>
     property Sorted: Boolean read FSorted write SetSorted default False;
     /// <summary>
-    ///   델파이의 <c>TListBox.Style</c>. 기본 <c>lbStandard</c>.
+    ///   Delphi's <c>TListBox.Style</c>. Default <c>lbStandard</c>.
     /// </summary>
     /// <remarks>
-    ///   <c>lbOwnerDrawFixed</c> 는 줄마다 <see cref="OnDrawItem"/>, <c>lbOwnerDrawVariable</c> 은 거기에 높이도
-    ///   <see cref="OnMeasureItem"/> 으로 묻는다. <c>lbVirtual</c>·<c>lbVirtualOwnerDraw</c> 는 줄 수를 <see cref="Count"/> 로
-    ///   받고 글자를 <see cref="OnData"/> 로 묻는다 — <see cref="Items"/> 는 보이지 않는다.
-    ///   <para>주의: 다른 컨트롤의 <c>Style</c>(CSS 선언)이 아니다. 목록의 CSS 는 <c>StyleClass</c> 로 준다.</para>
+    ///   <c>lbOwnerDrawFixed</c> asks <see cref="OnDrawItem"/> per line; <c>lbOwnerDrawVariable</c> additionally asks
+    ///   the height with <see cref="OnMeasureItem"/>. <c>lbVirtual</c> and <c>lbVirtualOwnerDraw</c> take the line count
+    ///   through <see cref="Count"/> and ask the text with <see cref="OnData"/> — <see cref="Items"/> is not shown.
+    ///   <para>Warning: not other controls' <c>Style</c> (CSS declarations). Give a list's CSS with
+    ///   <c>StyleClass</c>.</para>
     /// </remarks>
     property Style: TListBoxStyle read FStyle write SetStyle default lbStandard;
     /// <summary>
-    ///   <b>가상 모드</b> — 항목 객체를 만들지 않고 이 개수만큼의 줄을 그립니다.
-    ///   <c>0</c>(기본)이면 보통 모드(<c>Items</c> 를 씁니다).
+    ///   Virtual mode: draws this many lines without creating item objects.
+    ///   With <c>0</c> (default) it is normal mode (uses <c>Items</c>).
     /// </summary>
     /// <remarks>
-    ///   내용은 <see cref="OnGetItem"/> 이 그릴 때마다 채웁니다 — 수십만 줄을 담아도 메모리가
-    ///   개수에 비례하지 않습니다.
-    ///   <para>주의: 가상 모드에서는 <c>Items</c> 를 보지 않습니다. 선택·체크 상태만 컨트롤이
-    ///   따로 보관하고, 나머지(글자·아이콘·구분선 여부 등)는 <b>매번 이벤트가 답해야</b> 합니다.</para>
-    ///   <para>주의: 개수를 줄이면 그 뒤쪽의 선택·체크 상태는 <b>버려집니다</b>.</para>
+    ///   <see cref="OnGetItem"/> fills the content at each draw — memory does not grow with the count even for
+    ///   hundreds of thousands of lines.
+    ///   <para>Warning: virtual mode does not look at <c>Items</c>. Only selection and check state are kept by the
+    ///   control, and the rest (text, icon, whether it is a separator etc.) must be answered by the event each
+    ///   time.</para>
+    ///   <para>Warning: reducing the count discards the selection and check state past the end.</para>
     /// </remarks>
     property VirtualCount: Integer read FVirtualCount write SetVirtualCount default 0;
     /// <summary>
-    ///   가상 모드에서 한 줄의 내용을 채웁니다. <paramref name="AItem"/> 에 값을 넣으면 됩니다.
+    ///   Fills the content of one line in virtual mode. Put values into <paramref name="AItem"/>.
     /// </summary>
-    /// <remarks>주의: <paramref name="AItem"/> 은 <b>재사용되는 임시 객체</b>입니다 — 보관하지 말고
-    ///   필요한 값을 매번 채우십시오(안 채운 값은 <b>직전 줄의 것이 남습니다</b>).</remarks>
+    /// <remarks>Warning: <paramref name="AItem"/> is a reused temporary object — do not keep it, and fill the
+    ///   needed values each time (unfilled values remain from the previous line).</remarks>
     property OnGetItem: TListBoxGetItemEvent read FOnGetItem write FOnGetItem;
     /// <summary>
-    ///   가상 목록에서 한 줄의 글자를 묻는다(델파이와 같은 타입). 아이콘·설명처럼 글자 말고도 줄 것이 있으면
-    ///   <see cref="OnGetItem"/> 을 쓴다 — 둘 다 달면 이것이 먼저다.
+    ///   Asks the text of one line in a virtual list (same type as Delphi). If there is more than text to give, such as
+    ///   icon or description, use <see cref="OnGetItem"/> — with both set, this comes first.
     /// </summary>
     property OnData: TLBGetDataEvent read FOnData write FOnData;
     /// <summary>
-    ///   가상 목록에서 글자를 쳐서 찾을 때와 <see cref="FindItem"/> 에서 줄을 묻는다. 달지 않으면 줄마다
-    ///   글자를 물어 찾는다.
+    ///   Asks the line when searching by typing in a virtual list and in <see cref="FindItem"/>. If not set, searches
+    ///   by asking the text of each line.
     /// </summary>
     property OnDataFind: TLBFindDataEvent read FOnDataFind write FOnDataFind;
-    /// <summary>가상 목록에서 <c>Strings.Objects[Index]</c> 를 읽을 때 줄 객체를 묻는다.</summary>
+    /// <summary>Asks the line object when <c>Strings.Objects[Index]</c> is read in a virtual list.</summary>
     property OnDataObject: TLBGetDataObjectEvent read FOnDataObject write FOnDataObject;
     /// <summary>
-    ///   항목 한 줄의 높이(96DPI 기준 논리 px). <c>Description</c> 이 있는 항목은
-    ///   이보다 높아집니다.
+    ///   Height of one item line (logical px at 96 DPI). Items with <c>Description</c> are taller than this.
     /// </summary>
     property ItemHeight: Integer read FItemHeight write SetItemHeight stored IsItemHeightStored;
 
     /// <summary>
-    ///   항목 사이 구분선. <c>lsmNone</c>(기본) · <c>lsmAlways</c>(항목마다) ·
-    ///   <c>lsmEvery</c>(<see cref="SeparatorEvery"/> 개마다).
+    ///   Dividers between items: <c>lsmNone</c> (default), <c>lsmAlways</c> (after each item),
+    ///   <c>lsmEvery</c> (every <see cref="SeparatorEvery"/> items).
     /// </summary>
     /// <remarks>
-    ///   주의: <c>AddSeparator</c> 로 넣는 <b>항목</b> 구분선과는 다르다 — 그쪽은 목록에 자리를
-    ///   차지하는 항목이고, 이것은 항목 사이에 그어지는 선이라 높이를 먹지 않는다.
+    ///   Warning: differs from the item separators put in with <c>AddSeparator</c> — those are items taking a
+    ///   place in the list, whereas this is a line between items and takes no height.
     /// </remarks>
     property SeparatorMode: TListSeparatorMode read FSeparatorMode write SetSeparatorMode default lsmNone;
-    /// <summary><c>lsmEvery</c> 일 때 몇 개마다 그을지. 기본 5. 1 미만이면 긋지 않습니다.</summary>
+    /// <summary>For <c>lsmEvery</c>, every how many to draw. Default 5. Not drawn if less than 1.</summary>
     property SeparatorEvery: Integer read FSeparatorEvery write SetSeparatorEvery default 5;
     /// <summary>
-    ///   구분선 색. <c>clNone</c>(기본)이면 테마의 <c>border</c>.
+    ///   Divider color. With <c>clNone</c> (default), the theme's <c>border</c>.
     /// </summary>
     /// <remarks>
-    ///   이 목록의 <b>두 가지 구분선에 모두</b> 적용된다 — <see cref="SeparatorMode"/> 가 항목
-    ///   사이에 긋는 선과, <see cref="TListItem.IsSeparator"/> 항목이 자기 자리에 긋는 선.
-    ///   배경과 같은 색을 넣으면 <c>IsSeparator</c> 항목이 <b>선 없는 여백</b>이 된다(높이는
-    ///   그대로 차지하므로 그룹 사이 간격을 만드는 데 쓴다).
+    ///   Applies to both kinds of divider in this list: the line <see cref="SeparatorMode"/> draws between
+    ///   items, and the line a <see cref="TListItem.IsSeparator"/> item draws in its own place.
+    ///   With the same color as the background, an <c>IsSeparator</c> item becomes blank space without a line
+    ///   (it still takes its height, so it can make spacing between groups).
     /// </remarks>
     property SeparatorColor: TColor read FSeparatorColor write SetSeparatorColor default clNone;
     /// <summary>
-    ///   항목의 폭(px). 목록보다 넓으면 가로 스크롤바가 생긴다. 0(기본)이면 항목은 목록의 폭이고, 긴 글은 줄인다
-    ///   (델파이의 <c>ScrollWidth</c>, LB_SETHORIZONTALEXTENT).
+    ///   Item width (px). If wider than the list, a horizontal scroll bar appears. With 0 (default) items are the list
+    ///   width and long text is truncated (Delphi's <c>ScrollWidth</c>, LB_SETHORIZONTALEXTENT).
     /// </summary>
     /// <remarks>
-    ///   주의: 글의 폭을 스스로 재지 않는다 — 가장 긴 항목의 폭은 넣는 쪽이 잰다. 체크가 스위치 모양
-    ///   (<c>lcsSwitch</c>)이면 듣지 않는다(스위치가 목록의 오른쪽 끝에 붙는다).
+    ///   Warning: it does not measure text width itself — whoever puts items in measures the longest item's width. It
+    ///   has no effect if checks are in switch style (<c>lcsSwitch</c>) (the switch sticks to the right end of the
+    ///   list).
     /// </remarks>
     property ScrollWidth: Integer read FScrollWidth write SetScrollWidth default 0;
     /// <summary>
-    ///   한 번에 보이는 열의 수. 0(기본)이면 한 열이고 세로로 굴린다. 1 이상이면 항목이 아래까지 찬 뒤 다음 열로 이어지고
-    ///   가로로 굴린다(델파이의 <c>Columns</c>, LBS_MULTICOLUMN).
+    ///   Number of columns visible at once. With 0 (default) it is one column scrolling vertically. With 1 or more,
+    ///   items fill to the bottom, then continue in the next column and scroll horizontally (Delphi's <c>Columns</c>,
+    ///   LBS_MULTICOLUMN).
     /// </summary>
     /// <remarks>
-    ///   주의: 항목의 높이는 모두 <c>ItemHeight</c> 다. 그래서 항목의 설명(<c>Description</c>)과 제 높이는 보이지 않고,
-    ///   <c>lbOwnerDrawVariable</c> 이면 듣지 않는다. <see cref="ScrollWidth"/> 는 한 열일 때의 것이다.
+    ///   Warning: all item heights are <c>ItemHeight</c>. So item descriptions (<c>Description</c>) and own heights are
+    ///   not shown, and it has no effect with <c>lbOwnerDrawVariable</c>. <see cref="ScrollWidth"/> is for one column.
     /// </remarks>
     property Columns: Integer read FColumns write SetColumns default 0;
 
     /// <summary>
-    ///   항목 글자의 탭(#9)을 맞출 칸의 폭. 델파이처럼 대화상자 단위(글자 평균 폭의 1/4)라 <c>40</c> 이면 열 글자쯤이다.
-    ///   <c>0</c>(기본)이면 탭으로 나누지 않는다.
+    ///   Width of the cells that tabs (#9) in item text align to. In dialog units as in Delphi (1/4 of the average
+    ///   character width), so <c>40</c> is about ten characters. With <c>0</c> (default) text is not split by tabs.
     /// </summary>
-    /// <remarks>앱이 그리는 항목(<c>OnDrawItem</c>·<c>OnDrawItemText</c>)에는 효과가 없다.</remarks>
+    /// <remarks>No effect on items drawn by the app (<c>OnDrawItem</c>, <c>OnDrawItemText</c>).</remarks>
     property TabWidth: Integer read FTabWidth write SetTabWidth default 0;
 
     /// <summary>
-    ///   항목 앞에 체크 상자를 보여 줍니다. 기본 False.
+    ///   Shows a check box before items. Default False.
     /// </summary>
     /// <remarks>
-    ///   상자를 누르면 그 항목의 <c>Checked</c> 만 바뀌고 <b>선택은 움직이지 않는다</b> —
-    ///   여러 개를 고르는 도중에 선택이 따라다니면 방해가 된다. 상자 밖을 누르면 평소처럼
-    ///   선택이다. 스페이스바는 지금 선택된 항목을 토글한다.
+    ///   Pressing the box changes only that item's <c>Checked</c> and the selection does not move — a selection
+    ///   following along while picking several gets in the way. Pressing outside the box selects as usual. Space toggles
+    ///   the currently selected item.
     /// </remarks>
     property ShowCheckBoxes: Boolean read FShowCheckBoxes write SetShowCheckBoxes default False;
     /// <summary>
-    ///   <c>ShowCheckBoxes</c> 가 켜졌을 때 체크의 모양. 기본 <c>lcsCheckBox</c>(왼쪽 상자).
+    ///   Shape of checks when <c>ShowCheckBoxes</c> is on. Default <c>lcsCheckBox</c> (box at left).
     /// </summary>
     /// <remarks>
-    ///   <c>lcsSwitch</c> 면 항목 <b>오른쪽 끝</b>에 스위치를 그리고 왼쪽 자리를 비운다 — 아이콘·글자가
-    ///   왼쪽 끝에서 시작한다. 체크를 바꾸는 것은 스위치를 눌렀을 때뿐이고(행의 나머지는 선택),
-    ///   스페이스바·머리글의 전체선택·<c>OnCheckClick</c> 은 상자 모양과 똑같다.
-    ///   주의: 삭제(x) 단추를 함께 켜면 스위치가 그 왼쪽으로 물러난다.
+    ///   With <c>lcsSwitch</c>, a switch is drawn at the right end of items and the left place is empty — icon
+    ///   and text start at the left edge. The check changes only when the switch is pressed (the rest of the row
+    ///   selects), and Space, the header select-all and <c>OnCheckClick</c> behave the same as with boxes.
+    ///   Warning: if the delete (x) button is also on, the switch moves to its left.
     /// </remarks>
     property CheckStyle: TListCheckStyle read FCheckStyle write SetCheckStyle default lcsCheckBox;
     /// <summary>
-    ///   체크된 항목에 <b>체크 표시</b>를 그립니다(상자가 아니라 ✓ 자국). 값을 고르는
-    ///   목록 — 라디오 그룹처럼 하나만 켜지는 목록 — 에 씁니다.
+    ///   Draws a check mark on checked items (a ✓ mark, not a box). Used for value-choosing lists — lists where
+    ///   only one is on, like radio groups.
     /// </summary>
     /// <remarks>
-    ///   주의: <c>ShowCheckBoxes</c> 와 다른 축이다. 상자는 <b>여러 개</b>를 켜고 끄는 목록의
-    ///   그림이고, 이것은 <b>지금 값이 무엇인가</b>를 알리는 표시다. 여러 값 중 하나를
-    ///   고르는 드롭다운에 상자를 깔면 여러 개를 켤 수 있다는 뜻이 되어 잘못 읽힌다.
-    ///   주의: 자리(왼쪽 여백)는 켜져 있는 동안 <b>늘</b> 차지한다 — 체크된 항목이 있을 때만
-    ///   자리를 내면 목록을 열 때마다 글자가 좌우로 움직인다.
+    ///   Warning: a different axis from <c>ShowCheckBoxes</c>. Boxes are the picture for lists where several are
+    ///   turned on and off, and this is a mark telling what the current value is. Putting boxes on a drop-down
+    ///   choosing one of several values would mean several can be on and be misread.
+    ///   Warning: the place (left margin) is always taken while on — giving it only when there is a checked item
+    ///   would move the text left and right each time the list opens.
     /// </remarks>
     property ShowCheckMarks: Boolean read FShowCheckMarks write SetShowCheckMarks default False;
 
     /// <summary>
-    ///   목록 위에 머리글 띠를 표시합니다. 기본 False. 높이는 공통값 <c>HEADER_HEIGHT</c>.
+    ///   Shows a header band above the list. Default False. The height is the common value <c>HEADER_HEIGHT</c>.
     /// </summary>
     /// <remarks>
-    ///   머리글은 스크롤에 딸려 가지 않고 늘 맨 위에 붙어 있습니다. <c>ShowCheckBoxes</c> 가
-    ///   켜져 있으면 왼쪽에 <b>3-상태 전체선택 상자</b>(전부/일부/없음)와 <c>선택수 / 전체수</c>
-    ///   가 함께 나오고, 상자를 누르면 전부 체크·해제됩니다.
-    ///   <para>주의: 체크 상자를 쓰지 않는 목록에서는 전체선택 상자와 개수를 <b>그리지 않는다</b> —
-    ///   화면에 없는 상태를 토글하는 단추가 되기 때문이다. 그때 머리글은 캡션과
-    ///   <see cref="HeaderButtons"/> 만 담는 띠다.</para>
+    ///   The header does not scroll and always stays at the top. If <c>ShowCheckBoxes</c> is on, a 3-state
+    ///   select-all box (all/some/none) appears at the left with <c>selected / total</c>, and pressing the box
+    ///   checks or unchecks all.
+    ///   <para>Warning: in lists without check boxes, the select-all box and counts are not drawn — they would be
+    ///   a button toggling a state not on screen. Then the header is a band holding only the caption and
+    ///   <see cref="HeaderButtons"/>.</para>
     /// </remarks>
     property ShowHeader: Boolean read FShowHeader write SetShowHeader default False;
 
-    /// <summary>머리글 캡션. 비우면 <c>'전체'</c> 가 쓰입니다.</summary>
+    /// <summary>Header caption. If empty, <c>'전체'</c> is used.</summary>
     property HeaderCaption: string read FHeaderCaption write SetHeaderCaption;
 
     /// <summary>
-    ///   목록 아래에 상태 띠를 표시합니다. 기본 False. 높이는 <c>HEADER_HEIGHT</c>.
+    ///   Shows a status band below the list. Default False. The height is <c>HEADER_HEIGHT</c>.
     /// </summary>
     /// <remarks>
-    ///   주의: 선택 개수는 <b>여기 오른쪽 끝</b>에 둔다 — 머리글에 캡션·사용자 버튼과 함께
-    ///   넣으면 폭을 서로 빼앗아 셋 다 말줄임표가 된다. 바닥글은 가로 폭을 통째로 쓴다.
-    ///   <para>스크롤바는 이 띠를 침범하지 않는다(<c>ScrollViewportRect</c> 참조).</para>
+    ///   Warning: the selection count is put at the right end here — in the header with caption and user buttons,
+    ///   they would fight for width and all three become ellipses. The footer uses the whole width.
+    ///   <para>The scroll bar does not invade this band (see <c>ScrollViewportRect</c>).</para>
     /// </remarks>
     property ShowFooter: Boolean read FShowFooter write SetShowFooter default False;
 
     /// <summary>
-    ///   세로 스크롤바를 항목 위에 <b>겹쳐</b> 그릴지 여부. 기본 True(겹침).
+    ///   Whether to draw the vertical scroll bar over the items. Default True (overlaid).
     /// </summary>
     /// <remarks>
-    ///   False 로 두면 바가 자기 폭만큼 자리를 차지하고 항목 영역이 그만큼 좁아집니다 —
-    ///   긴 글이 바 밑으로 들어가지 않는 고전적인 목록 모습입니다. 내용이 넘치지 않아
-    ///   바가 없을 때는 좁히지 않으므로 빈 홈이 남지 않습니다.
-    ///   <para>자리를 차지하면(False) 내용이 넘치는 동안 바가 <b>늘</b> 보이고, 겹치면(True)
-    ///   가리키거나 포커스가 있을 때만 보입니다 — 이 값을 바꾸면 <c>ScrollBarAutoHide</c> 도
-    ///   함께 바뀝니다(그 뒤에 따로 바꿀 수는 있습니다).</para>
+    ///   With False the bar takes its width and the item area narrows by that — the classic list look where long text
+    ///   does not go under the bar. When the content does not overflow and there is no bar it does not narrow, so no
+    ///   empty groove remains.
+    ///   <para>When it takes space (False) the bar is always visible while content overflows; overlaid (True) it
+    ///   shows only when pointed at or focused — changing this value changes <c>ScrollBarAutoHide</c> too (it can be
+    ///   changed separately afterwards).</para>
     /// </remarks>
     property ScrollBarOverlay: Boolean read FScrollBarOverlay write SetScrollBarOverlay default True;
 
     /// <summary>
-    ///   바닥글 <b>왼쪽</b>에 함께 표시할 문구(비우면 표시하지 않음).
+    ///   Text shown at the left of the footer (not shown if empty).
     /// </summary>
     /// <remarks>
-    ///   개수는 이것과 무관하게 늘 오른쪽에 나옵니다 — 체크 상자를 쓰면
-    ///   <c>선택 n / m</c>, 아니면 <c>항목 m개</c>.
+    ///   The count always appears at the right regardless of this — <c>'선택 n / m'</c> with check boxes, otherwise
+    ///   <c>'항목 m개'</c>.
     /// </remarks>
     property FooterCaption: string read FFooterCaption write SetFooterCaption;
 
     /// <summary>
-    ///   머리글 오른쪽에 놓을 <b>사용자 버튼</b>의 캡션들(한 줄에 하나). 누르면
-    ///   <see cref="OnHeaderButton"/> 이 발생합니다. <c>ShowHeader</c> 가 꺼져 있으면
-    ///   표시되지 않습니다.
+    ///   Captions of user buttons placed at the right of the header (one per line). Pressing raises
+    ///   <see cref="OnHeaderButton"/>. Not shown if <c>ShowHeader</c> is off.
     /// </summary>
     property HeaderButtons: TStringList read FHeaderButtons write SetHeaderButtons;
 
-    /// <summary>선택된 항목의 <b>코드값</b>. 대입하면 그 값을 가진 항목을 선택합니다.</summary>
+    /// <summary>Code value of the selected item. Assigning selects the item with that value.</summary>
     /// <remarks>
-    ///   선택이 없으면 빈 문자열이고, 없는 값을 대입하면 선택이 풀린다(SelectedIndex = -1)
-    ///   — 엉뚱한 항목이 선택된 채로 남는 것보다 낫다. 저장된 코드를 화면에 되살릴 때 쓴다.
+    ///   Empty string if nothing is selected; assigning a nonexistent value clears the selection (SelectedIndex = -1) —
+    ///   better than leaving an unrelated item selected. Used to restore a saved code on screen.
     /// </remarks>
     property SelectedValue: string read GetSelectedValue write SetSelectedValue;
 
     /// <summary>
-    ///   항목의 체크가 바뀔 때 발생합니다(마우스·스페이스바 모두). 인덱스를 전달합니다.
+    ///   Raised when an item's check changes (both mouse and Space). Passes the index.
     /// </summary>
     /// <remarks>
-    ///   코드로 <c>Items[I].Checked</c> 를 바꾼 경우에는 발생하지 않습니다 — 사용자의 조작만
-    ///   알린다(코드가 스스로 부른 변경까지 되돌려 받으면 재귀가 된다).
+    ///   Not raised when <c>Items[I].Checked</c> is changed by code — only user actions are reported (getting back
+    ///   changes the code itself called would recurse).
     /// </remarks>
     property OnCheckClick: TListBoxItemEvent read FOnCheckClick write FOnCheckClick;
     /// <summary>
-    ///   머리글의 사용자 버튼을 눌렀을 때 발생합니다(<c>HeaderButtons</c> 의 인덱스).
+    ///   Raised when a user button of the header is pressed (index into <c>HeaderButtons</c>).
     /// </summary>
     property OnHeaderButton: TListHeaderButtonEvent read FOnHeaderButton write FOnHeaderButton;
-    /// <summary>선택된 항목의 인덱스. 선택이 없으면 <c>-1</c>.</summary>
+    /// <summary>Index of the selected item. <c>-1</c> if none.</summary>
     /// <remarks>
-    ///   주의: <b>범위 밖 값을 넣으면 선택이 풀린다(-1).</b> 빈 목록에 0 이 그대로 남으면 뒤이어
-    ///   <c>Strings.Objects[0]</c> 을 읽는 코드가 빈 컬렉션을 짚어 터진다 — 호출측은
-    ///   <c>SelectedIndex := 0</c> 뒤에 <b>-1 로 떨어질 것을 전제</b>해도 된다.
-    ///   주의: 대입만으로는 <c>OnSelect</c> 를 부르지 않는다 — 코드가 고른 것과 사용자가 고른
-    ///   것을 섞으면 핸들러가 두 번 돌거나 재진입한다.
-    ///   <para>항목을 넣고 지우고 옮기고 정렬하면(<c>Items</c> 로든 <c>Strings</c> 로든) <b>고른 항목을 따라 번호가
-    ///   바뀐다</b>. 고른 항목을 지우면 -1 이다 — 그 자리로 온 다음 항목이 아니다.</para>
+    ///   Warning: assigning an out-of-range value clears the selection (-1). If 0 stayed in an empty list, code
+    ///   later reading <c>Strings.Objects[0]</c> would hit the empty collection and crash — callers may assume it
+    ///   falls to -1 after <c>SelectedIndex := 0</c>.
+    ///   Warning: assignment alone does not call <c>OnSelect</c> — mixing what code chose with what the user chose would
+    ///   run the handler twice or reenter.
+    ///   <para>Inserting, deleting, moving and sorting items (through <c>Items</c> or <c>Strings</c>) changes the
+    ///   number to follow the selected item. Deleting the selected item gives -1 — not the next item that moved into
+    ///   its place.</para>
     /// </remarks>
     property SelectedIndex: Integer read GetCurrentRow write SetSelectedIndex default -1;
     /// <summary>
-    ///   선택 배경색. <c>clNone</c>(기본)이면 <c>Theme('accent')</c> 를 알파 0.5 로 칠한다.
+    ///   Selection background color. With <c>clNone</c> (default), <c>Theme('accent')</c> is painted at alpha 0.5.
     /// </summary>
     property SelectionColor: TColor read FSelectionColor write SetSelectionColor default clNone;
-    { 베이스(TScrollControl)가 들고 있는 것을 디자이너에 노출한다. }
+    { Exposes to the designer what the base (TScrollControl) holds. }
     property EmptyText;
     /// <summary>
-    ///   드래그로 항목 순서를 바꿀 수 있게 합니다(기본 False).
+    ///   Allows changing item order by dragging (default False).
     /// </summary>
     /// <remarks>
-    ///   주의: 기본값이 False 라 기존 동작은 그대로다. 켜면 항목을 끌어 놓은 자리로 옮기고
-    ///   <see cref="OnItemMoved"/> 를 발생시킨다.
+    ///   Warning: the default is False so existing behavior is unchanged. When on, an item is moved to where it is
+    ///   dropped and <see cref="OnItemMoved"/> is raised.
     /// </remarks>
     property AllowDragReorder: Boolean read FAllowDragReorder write FAllowDragReorder default False;
     /// <summary>
-    ///   삭제(×) 버튼을 눌렀을 때 <b>확인 대화상자</b>를 띄울지(기본 False).
+    ///   Whether to show a confirmation dialog when the delete (×) button is pressed (default False).
     /// </summary>
     /// <remarks>
-    ///   주의: <see cref="OnDeleting"/> 훅은 진작 있었지만 <b>확인을 앱이 직접 구현</b>해야 했다.
-    ///   흔한 요구라 프로퍼티로 뺐다(리뷰 341 "삭제시 컨펌도 프러퍼티화").
-    ///   <para>순서는 <b>확인 먼저, 그다음 <c>OnDeleting</c></b> 이다 — 사용자가 취소하면
-    ///   훅을 부를 이유가 없다.</para>
+    ///   Warning: the <see cref="OnDeleting"/> hook already existed, but the app had to implement the confirmation
+    ///   itself. It is a common requirement, so it was made a property.
+    ///   <para>The order is confirmation first, then <c>OnDeleting</c> — if the user cancels, there is no reason
+    ///   to call the hook.</para>
     /// </remarks>
     property ConfirmDelete: Boolean read FConfirmDelete write FConfirmDelete default False;
-    /// <summary>확인 대화상자 문구. 비우면 기본 문구를 쓴다.</summary>
+    /// <summary>Confirmation dialog text. If empty, the default text is used.</summary>
     property ConfirmDeleteText: string read FConfirmDeleteText write FConfirmDeleteText;
     /// <summary>
-    ///   마우스를 올린 항목 오른쪽에 삭제(×) 버튼을 표시할지(기본 False).
+    ///   Whether to show a delete (×) button at the right of the hovered item (default False).
     /// </summary>
     /// <remarks>
-    ///   누르면 <see cref="ConfirmDelete"/> → <see cref="OnDeleting"/> 순으로 확인한 뒤 지웁니다.
+    ///   Pressing it confirms in order <see cref="ConfirmDelete"/> → <see cref="OnDeleting"/>, then deletes.
     /// </remarks>
     property ShowDeleteButton: Boolean read FShowDeleteButton write SetShowDeleteButton default False;
     /// <summary>
-    ///   ESC 키 등으로 취소 시 콜백
+    ///   Callback on cancel by ESC key etc.
     /// </summary>
   public
     /// <summary>
-    ///   스크롤바 자동 숨김. True(기본)면 포커스·호버 시에만, False 면 넘칠 때 늘 보입니다.
+    ///   Scroll bar auto hide. With True (default) shown only on focus or hover, with False always when overflowing.
     /// </summary>
     /// <remarks>
-    ///   베이스에서는 파생용(protected)이라 밖에서 쓸 수 없었다 — 목록은 바를 늘 보이게
-    ///   두는 쓰임이 흔해(<see cref="ScrollBarOverlay"/> 와 짝) 여기서 연다.
+    ///   In the base it is for descendants (protected) and could not be used from outside — lists commonly keep the bar
+    ///   always visible (pairs with <see cref="ScrollBarOverlay"/>), so it is opened here.
     /// </remarks>
     property ScrollBarAutoHide;
 
   published
     /// <summary>
-    ///   배경색. 정하지 않으면 테마의 것이고 폼 파일에 적히지 않는다.
+    ///   Background color. If not set, the theme's, and it is not written to the form file.
     /// </summary>
     /// <remarks>
-    ///   <c>Style</c>·CSS 와의 차례는 <see cref="TCustomControl.ChosenBackground"/> 에 있다. <c>clWindow</c> 는 정하지 않은
-    ///   것과 같다.
+    ///   The order relative to <c>Style</c> and CSS is in <see cref="TCustomControl.ChosenBackground"/>. <c>clWindow</c>
+    ///   is the same as not set.
     /// </remarks>
     property Color;
-    /// <summary>항목 컬렉션. 폼 디자이너에서 편집할 수 있습니다.</summary>
+    /// <summary>Item collection. Editable in the form designer.</summary>
     property Items: TListItems read FItems write SetItems stored IsItemsStored;
-    /// <summary>목록에서 ESC 를 눌렀을 때 발생합니다(드롭다운 호스트가 닫을 자리).</summary>
+    /// <summary>Raised when ESC is pressed in the list (where a drop-down host closes).</summary>
     property OnCancel: TNotifyEvent read FOnCancel write FOnCancel;
     /// <summary>
-    ///   항목을 골랐을 때 발생합니다(인자는 항목 인덱스).
+    ///   Raised when an item is selected (argument is the item index).
     /// </summary>
     /// <remarks>
-    ///   항목 자신의 <c>OnSelect</c> 가 <b>먼저</b> 불리고 그다음 이것이 옵니다.
+    ///   The item's own <c>OnSelect</c> is called first, then this.
     /// </remarks>
     property OnSelect: TListBoxItemEvent read FOnSelect write FOnSelect;
     /// <summary>
-    ///   항목을 더블클릭했을 때 발생합니다(인자는 항목 인덱스). 선택된 항목이 없으면
-    ///   발생하지 않습니다.
+    ///   Raised when an item is double-clicked (argument is the item index). Not raised if no item is selected.
     /// </summary>
     property OnDblClickItem: TListBoxItemEvent read FOnDblClickItem write FOnDblClickItem;
     /// <summary>
-    ///   항목을 Direct2D 로 직접 그립니다. <c>AHandled := True</c> 면 기본 렌더(배경·아이콘·텍스트)를 건너뜁니다.
-    ///   <see cref="Style"/> 과 무관하게 불리고, <see cref="OnDrawItem"/> 보다 먼저입니다.
+    ///   Draws an item directly with Direct2D. With <c>AHandled := True</c> default rendering (background, icon, text)
+    ///   is skipped. Called regardless of <see cref="Style"/>, before <see cref="OnDrawItem"/>.
     /// </summary>
-    /// <remarks>구분선·그룹 머리글에는 발생하지 않습니다 — 그 둘은 항목이 아니라 구획 표시다.</remarks>
+    /// <remarks>Not raised for separators and group headers: those two are section marks, not items.</remarks>
     property OnPaintItem: TListDrawItemEvent read FOnPaintItem write FOnPaintItem;
     /// <summary>
-    ///   델파이의 <c>OnDrawItem</c> — <see cref="Style"/> 이 <c>lbOwnerDrawFixed</c>·<c>lbOwnerDrawVariable</c>·
-    ///   <c>lbVirtualOwnerDraw</c> 일 때 항목을 <c>Canvas</c> 에 그립니다.
+    ///   Delphi's <c>OnDrawItem</c>: draws items on <c>Canvas</c> when <see cref="Style"/> is <c>lbOwnerDrawFixed</c>,
+    ///   <c>lbOwnerDrawVariable</c> or <c>lbVirtualOwnerDraw</c>.
     /// </summary>
     /// <remarks>
-    ///   <c>Control</c> 이 이 목록이다 — <c>(Control as TListBox).Canvas</c>. 구분선·그룹 머리글에는 발생하지 않습니다.
-    ///   <para>주의: 이 이름이 0.4 까지는 <see cref="OnPaintItem"/> 이었다.</para>
+    ///   <c>Control</c> is this list: <c>(Control as TListBox).Canvas</c>. Not raised for separators and group headers.
+    ///   <para>Warning: up to 0.4 this name was <see cref="OnPaintItem"/>.</para>
     /// </remarks>
     property OnDrawItem: TDrawItemEvent read FOnDrawItem write SetOnDrawItem;
     /// <summary>
-    ///   줄의 높이를 정합니다 — <see cref="Style"/> 이 <c>lbOwnerDrawVariable</c> 일 때 항목마다 묻습니다.
+    ///   Sets the line height: asked per item when <see cref="Style"/> is <c>lbOwnerDrawVariable</c>.
     /// </summary>
     /// <remarks>
-    ///   <c>Height</c> 에는 <see cref="ItemHeight"/> 가 들어 있습니다. 항목이나 목록의 크기가 바뀌면 다시 묻고,
-    ///   그 밖의 까닭으로 높이가 달라졌으면 <see cref="VirtualItemsChanged"/> 를 부릅니다. 자기 <c>Height</c> 가 있는
-    ///   항목과 구분선·그룹 머리글은 묻지 않습니다.
+    ///   <c>Height</c> holds <see cref="ItemHeight"/>. It is asked again when an item or the list size changes; if the
+    ///   height differs for another reason, call <see cref="VirtualItemsChanged"/>. Items with their own <c>Height</c>,
+    ///   separators and group headers are not asked.
     /// </remarks>
     property OnMeasureItem: TMeasureItemEvent read FOnMeasureItem write SetOnMeasureItem;
     /// <summary>
-    ///   항목의 <b>글자만</b> 직접 그릴 때 지정합니다 — 배경·체크 상자·아이콘은 목록이 그립니다.
-    ///   <c>ARect</c> 는 글자가 놓일 자리이고, <c>AHandled := True</c> 면 기본 글자를 그리지 않습니다.
+    ///   Set when drawing only the text of items yourself: the list draws background, check box and icon.
+    ///   <c>ARect</c> is where the text goes, and with <c>AHandled := True</c> the default text is not drawn.
     /// </summary>
     property OnDrawItemText: TListDrawItemEvent read FOnDrawItemText write FOnDrawItemText;
     /// <summary>
-    ///   삭제 직전 발생. <c>AAllow := False</c> 로 취소할 수 있습니다.
+    ///   Raised just before deletion. Can be canceled with <c>AAllow := False</c>.
     /// </summary>
     /// <remarks>
-    ///   <see cref="ConfirmDelete"/> 확인 대화상자가 <b>먼저</b>이고, 사용자가 취소하면
-    ///   이 훅은 불리지 않습니다.
+    ///   The <see cref="ConfirmDelete"/> confirmation dialog is first, and if the user cancels, this hook is not
+    ///   called.
     /// </remarks>
     property OnDeleting: TListBoxAllowEvent read FOnDeleting write FOnDeleting;
-    /// <summary>드래그로 항목이 옮겨진 뒤 발생합니다(새 인덱스를 전달).</summary>
+    /// <summary>Raised after an item is moved by dragging (passes the new index).</summary>
     property OnItemMoved: TListBoxItemEvent read FOnItemMoved write FOnItemMoved;
   end;
 
+  /// <summary>A list of lines: <c>Items</c>, <c>SelectedIndex</c> (or <c>ItemIndex</c> in code), <c>OnSelect</c>; <c>MultiSelect</c> for several.</summary>
   [ComponentPlatforms(pfidWindows)]
   TListBox = class(TCustomListBox)
   end;

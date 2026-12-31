@@ -1,8 +1,8 @@
 ﻿unit Vcl.Image.Bridge.Registrar;
 
 (*
-  TPicture.RegisterFileFormat 자동 등록
-  uses 절에 추가하기만 하면 TImage.Picture.LoadFromFile이 Vcl.Image 디코딩 사용
+  Automatic TPicture.RegisterFileFormat registration
+  Just adding it to the uses clause makes TImage.Picture.LoadFromFile use Vcl.Image decoding
 *)
 
 interface

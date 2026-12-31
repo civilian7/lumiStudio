@@ -1,13 +1,13 @@
 ﻿/// <summary>
-///   검색 자동완성 제안 팝업. 앵커 컨트롤(보통 <c>TSearchBox</c>) 바로 아래에 뜨는
-///   <b>포커스를 빼앗지 않는</b> 드롭다운 목록입니다.
+///   Search autocomplete suggestion popup: a drop-down list appearing right below the anchor control (usually
+///   <c>TSearchBox</c>) that does not take focus.
 ///
-///   주의: <c>WS_EX_NOACTIVATE</c> + <c>SW_SHOWNOACTIVATE</c> 로 띄웁니다. 자동완성은 목록이
-///   떠 있는 동안에도 <b>계속 타이핑이 되어야</b> 하므로, 활성화되는 창이면 안 됩니다.
-///   (같은 이유로 <c>TPopupControl.ShowAt</c> 은 쓸 수 없습니다 — 모달 루프를 돕니다.)
+///   Warning: shown with <c>WS_EX_NOACTIVATE</c> + <c>SW_SHOWNOACTIVATE</c>. Autocomplete requires that typing
+///   continue while the list is shown, so it must not be an activating window.
+///   (For the same reason <c>TPopupControl.ShowAt</c> cannot be used: it runs a modal loop.)
 ///
-///   앵커를 모르는 범용 컨트롤이라 <c>TWinControl</c> 만 받습니다. 덕분에 <c>Vcl.WinXCtrls</c> 가
-///   이 유닛을 uses 해도 순환이 생기지 않습니다.
+///   A general control that does not know the anchor, it takes only <c>TWinControl</c>. Thanks to that, using this
+///   unit from <c>Vcl.WinXCtrls</c> causes no cycle.
 /// </summary>
 unit Vcl.SearchSuggest;
 
@@ -29,23 +29,23 @@ uses
 {$ENDREGION}
 
 const
-  /// <summary>제안 항목 한 줄 높이(96DPI 논리 px).</summary>
+  /// <summary>Height of one suggestion row (96 DPI logical px).</summary>
   SUGGEST_ITEM_HEIGHT = 24;
 
-  /// <summary>한 번에 보일 최대 항목 수(넘으면 스크롤).</summary>
+  /// <summary>Maximum number of items shown at once (more scroll).</summary>
   SUGGEST_MAX_VISIBLE = 8;
 
 type
-  /// <summary>제안 항목을 골랐을 때의 콜백.</summary>
+  /// <summary>Callback when a suggestion is chosen.</summary>
   TSuggestPickEvent = procedure(ASender: TObject; const AText: string) of object;
 
   /// <summary>
-  ///   문자열 목록을 보여 주는 자동완성 팝업. 키보드 조작은 앵커 컨트롤이
-  ///   <see cref="HandleKey"/> 로 위임합니다(팝업이 포커스를 갖지 않기 때문입니다).
+  ///   Autocomplete popup showing a string list. Keyboard operation is delegated by the anchor control through
+  ///   <see cref="HandleKey"/> (the popup does not have focus).
   /// </summary>
   TSuggestView = class(TScrollControl, IAccessibleControl)
   private
-    FAnchorPPI: Integer;   // 앵커 컨트롤의 DPI — 팝업 자신은 부모가 없어 PPI 를 못 믿는다
+    FAnchorPPI: Integer;   // DPI of the anchor control: the popup itself has no parent, so its PPI cannot be trusted
     FFooterText: string;
     FHoverIndex: Integer;
     FItems: TStringList;
@@ -64,7 +64,7 @@ type
     function  RowCount: Integer;
     procedure UpdateContentSize;
   protected
-    // IAccessibleControl — UIA 리스트(항목은 프래그먼트로 노출).
+    // IAccessibleControl: UIA list (items are exposed as fragments).
     function  UIARole: TUIARole;
     function  UIAName: string;
     function  UIAValue: string;
@@ -97,81 +97,88 @@ type
     destructor Destroy; override;
 
     /// <summary>
-    ///   제안 목록을 설정합니다. 비어 있으면 팝업을 숨깁니다.
+    ///   Sets the suggestion list. Hides the popup if empty.
     /// </summary>
-    /// <param name="AItems">표시할 문자열 목록.</param>
+    /// <param name="AItems">Strings to show.</param>
     procedure SetItems(const AItems: TArray<string>);
 
     /// <summary>
-    ///   앵커 컨트롤 바로 아래에 팝업을 표시합니다. 항목이 없으면 숨깁니다.
+    ///   Shows the popup right below the anchor control. Hides it if there are no items.
     /// </summary>
-    /// <param name="AAnchor">기준 컨트롤(보통 검색 상자). 화면 좌표·폭을 여기서 얻습니다.</param>
+    /// <param name="AAnchor">Reference control (usually the search box). Screen coordinates and width come from
+    /// it.</param>
     procedure ShowBelow(AAnchor: TWinControl);
 
     /// <summary>
-    ///   화면의 한 점 아래에 팝업을 표시합니다. 편집기 캐럿 아래처럼 컨트롤 모서리가 아닌 자리에 띄울 때 씁니다.
-    ///   항목이 없으면 숨깁니다.
+    ///   Shows the popup below a point on screen. Used for spots other than a control corner, such as below an editor
+    ///   caret. Hides it if there are no items.
     /// </summary>
-    /// <param name="AAnchor">배율(DPI)을 얻을 컨트롤. 키를 넘겨 줄 컨트롤이기도 합니다.</param>
-    /// <param name="AScreenPt">팝업의 왼쪽 위(화면 좌표). <see cref="ShowBelow"/> 처럼 조금 띄웁니다.</param>
-    /// <param name="AWidth">팝업 폭(화소). 최소 폭보다 작으면 최소 폭.</param>
+    /// <param name="AAnchor">Control to get the scale (DPI) from. Also the control that passes keys.</param>
+    /// <param name="AScreenPt">Top left of the popup (screen coordinates). Offset a little like
+    /// <see cref="ShowBelow"/>.</param>
+    /// <param name="AWidth">Popup width (pixels). The minimum width if smaller than it.</param>
     procedure ShowAt(AAnchor: TWinControl; const AScreenPt: TPoint; AWidth: Integer);
 
-    /// <summary>팝업을 숨깁니다.</summary>
+    /// <summary>Hides the popup.</summary>
     procedure HidePopup;
 
     /// <summary>
-    ///   앵커가 받은 키를 위임 처리합니다. 팝업이 포커스를 갖지 않으므로 키는 앵커에게 가고,
-    ///   앵커가 이 메서드로 넘겨 줍니다.
+    ///   Handles keys the anchor received. The popup has no focus, so keys go to the anchor, and the anchor passes
+    ///   them here.
     /// </summary>
-    /// <param name="AKey">가상 키 코드. 처리했으면 0 으로 바꿉니다.</param>
-    /// <returns>팝업이 키를 소비했으면 True.</returns>
+    /// <param name="AKey">Virtual key code. Changed to 0 if handled.</param>
+    /// <returns>True if the popup consumed the key.</returns>
     function  HandleKey(var AKey: Word): Boolean;
 
-    /// <summary>현재 선택된 제안 문자열. 선택이 없으면 빈 문자열.</summary>
+    /// <summary>The currently selected suggestion. Empty string if none.</summary>
     function  SelectedText: string;
 
-    /// <summary>표시 중인 제안 개수.</summary>
+    /// <summary>Number of suggestions shown.</summary>
     function  Count: Integer;
 
     /// <summary>
-    ///   항목에서 <b>강조할 검색어</b>(대소문자 무시). 보통 지금 입력 중인 텍스트를 넣습니다.
-    ///   비우면 강조 없이 그립니다.
+    ///   Search term to highlight in the items (case-insensitive). Usually the text being typed.
+    ///   If empty, drawn without highlighting.
     /// </summary>
     /// <remarks>
-    ///   주의: 강조 렌더는 <c>TD2DCanvas.DrawHighlightedText</c> 를 그대로 쓴다 —
-    ///   사이드 내비 검색이 쓰는 것과 <b>같은 함수·같은 테마 색</b>이라 앱 전체에서
-    ///   "일치한 부분"이 한 가지 모습으로 보인다.
+    ///   Warning: highlight rendering uses <c>TD2DCanvas.DrawHighlightedText</c> as is: the same function and the
+    ///   same theme color that the side navigation search uses, so "the matched part" looks one way across the
+    ///   whole app.
     /// </remarks>
     property MatchText: string read FMatchText write FMatchText;
 
     /// <summary>
-    ///   목록 맨 아래에 붙는 <b>동작 줄</b>의 글(예: 「검색 기록 지우기」). 비우면 줄이 없습니다.
+    ///   Text of the action row at the bottom of the list (e.g. "Clear search history"). If empty, there is no
+    ///   row.
     /// </summary>
     /// <remarks>
-    ///   주의: 항목이 아니라 동작이라 <see cref="OnPick"/> 이 아니라 <see cref="OnFooter"/> 가 발생합니다 —
-    ///   글로 항목과 가르면 번역되는 순간 비교가 깨집니다. 위쪽 구분선과 흐린 글자로 항목과 구별해 그립니다.
-    ///   <see cref="SetItems"/> 앞에 세우십시오(창 높이를 거기서 잽니다).
+    ///   Warning: it is an action, not an item, so <see cref="OnFooter"/> fires, not <see cref="OnPick"/>: telling
+    ///   it apart from items by text would break the moment it is translated. It is drawn distinct from items with a
+    ///   separator above and dimmed text.
+    ///   Set it before <see cref="SetItems"/> (the window height is measured there).
     /// </remarks>
     property FooterText: string read FFooterText write FFooterText;
 
-    /// <summary>동작 줄(<see cref="FooterText"/>)을 눌렀을 때(클릭·Enter). 팝업은 이미 닫혀 있습니다.</summary>
+    /// <summary>When the action row (<see cref="FooterText"/>) is pressed (click or Enter). The popup is already
+/// closed.</summary>
     property OnFooter: TNotifyEvent read FOnFooter write FOnFooter;
 
-    /// <summary>항목을 골랐을 때 발생합니다(Enter·클릭).</summary>
+    /// <summary>Occurs when an item is chosen (Enter or click).</summary>
     property OnPick: TSuggestPickEvent read FOnPick write FOnPick;
 
     /// <summary>
-    ///   목록을 채우면 첫 항목을 골라 둡니다(기본 <c>False</c>). 자동완성처럼 Enter 한 번으로 받아들이게 할 때 켭니다.
+    ///   Selects the first item when the list is filled (default <c>False</c>). Turn on where one Enter should accept
+    ///   it, like autocomplete.
     /// </summary>
     /// <remarks>
-    ///   주의: 검색 상자는 끈 채로 둔다 — 켜면 Enter 가 검색 대신 첫 제안을 고른다.
+    ///   Warning: a search box leaves it off; on, Enter picks the first suggestion instead of searching.
     /// </remarks>
     property SelectFirst: Boolean read FSelectFirst write FSelectFirst;
 
     /// <summary>
-    ///   마지막으로 고른 항목 번호(<see cref="SetItems"/> 순서), 없으면 -1. <see cref="OnPick"/> 안에서 읽으면 지금 고른
-    ///   것입니다. 같은 글의 항목이 여럿일 때 글 대신 이것으로 가립니다.
+    ///   Index of the item last chosen (in <see cref="SetItems"/> order), or -1 if none. Read inside
+    ///   <see cref="OnPick"/>, it is the one being chosen. Use it instead of the text when several items have the
+    ///   same text.
     /// </summary>
     property PickedIndex: Integer read FPickedIndex;
   end;

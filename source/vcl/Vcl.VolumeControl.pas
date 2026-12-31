@@ -1,17 +1,17 @@
 ﻿/// <summary>
-///   오디오 볼륨 전용 조절기 — 스피커(뮤트 토글) + 트랙 + 값이 한 덩어리다.
+///   Audio volume control — speaker (mute toggle) + track + value in one piece.
 /// </summary>
 /// <remarks>
-///   주의: <b>볼륨에 일반 슬라이더를 쓰지 않는다</b>. 일반 슬라이더는
-///   「0~100 사이의 수」를 다루는 물건이라 볼륨이 하는 일 셋을 앱마다 다시 만들게 된다 —
-///   ①<b>음소거</b>(별도 체크박스나 버튼으로 흩어진다) ②<b>지금 몇 %인지</b>(눈금·말풍선·
-///   라벨 중 뭘 쓸지가 앱마다 갈린다) ③<b>소리 크기라는 뜻</b>(스피커 그림이 없으면 옆
-///   라벨을 읽어야 안다). 셋을 한 컨트롤에 담으면 앱은 <c>Volume</c> 과 <c>Muted</c> 만 본다.
-///   주의: <b>눈금을 두지 않는다.</b> 값이 오른쪽에 늘 떠 있으므로 눈금자가 할 일이 없고,
-///     눈금 값 띠가 빠져 <b>한 줄에 들어간다</b>(33px 짜리가 24px 로 준다).
-///   주의: <b>오디오 패키지가 아니라 컨트롤 패키지에 둔다.</b> 소리를 내지 않고 <b>수 하나와
-///     껐다 켰다</b>만 다루는 순수 위젯이라, 오디오 쪽에 두면 쓰는 앱이 코덱·장치까지
-///     통째로 물어야 한다(옛 <c>SCAudio.VolumeControl</c> 이 그 자리에 있었다).
+///   Warning: do not use a general slider for volume. A general slider deals with "a number between 0 and 100", so
+///   each app would remake three things volume does — (1) mute (scattered into a separate check box or button)
+///   (2) what percent it is now (each app differs on ticks, balloon or label) (3) the meaning of loudness (without
+///   a speaker picture one has to read the label beside it). With the three in one control the app looks only at
+///   <c>Volume</c> and <c>Muted</c>.
+///   Warning: no ticks. The value is always shown on the right, so a tick ruler has nothing to do, and dropping the
+///     tick value band makes it fit on one line (a 33px one shrinks to 24px).
+///   Warning: it is placed in the control package, not the audio package. It is a pure widget that makes no sound
+///     and handles only one number and on/off, so placed on the audio side an app that uses it would have to take
+///     in codecs and devices entirely (the old <c>SCAudio.VolumeControl</c> was in that place).
 /// </remarks>
 unit Vcl.VolumeControl;
 
@@ -34,22 +34,22 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>스피커(뮤트) 그림을 어디에 둘지.</summary>
+  /// <summary>Where to place the speaker (mute) picture.</summary>
   TVolumeIconPos = (
-    /// <summary>트랙 왼쪽(기본). 읽는 순서와 같다.</summary>
+    /// <summary>Left of the track (default). Same as the reading order.</summary>
     vipLeft,
-    /// <summary>그림 없음 — 트랙과 값만.</summary>
+    /// <summary>No picture — track and value only.</summary>
     vipNone
   );
 
   /// <summary>
-  ///   오디오 볼륨 조절기. 스피커 그림을 누르면 음소거가 토글되고,
-  ///   트랙을 끌거나 방향키로 크기를 바꿉니다.
+  ///   Audio volume control. Pressing the speaker picture toggles mute, and dragging the track or the arrow keys
+  ///   changes the loudness.
   /// </summary>
   /// <remarks>
-  ///   주의: <b>음소거는 볼륨을 0 으로 만들지 않는다</b> — 껐다 켜면 <b>쓰던 크기로 돌아와야</b>
-  ///   한다. 두 값을 따로 두는 이유가 그것이고, 앱은 실제 출력에 곱할 때
-  ///   <see cref="EffectiveVolume"/> 을 쓴다.
+  ///   Warning: mute does not set the volume to 0 — turning it off and on must return to the loudness in use.
+  ///   That is why the two values are separate, and the app uses <see cref="EffectiveVolume"/> when multiplying the
+  ///   actual output.
   /// </remarks>
   [ComponentPlatforms(pfidWindows)]
   TVolumeControl = class(TCustomControl, IAccessibleControl)
@@ -57,13 +57,14 @@ type
     FBackColor: TColor;
     FDragging: Boolean;
     FIconPos: TVolumeIconPos;
-    FIconSize: Integer;       // 96DPI 논리 px — 그림 크기
-    FIconWidth: Integer;      // 96DPI 논리 px — 영역(과녁) 폭
+    FIconSize: Integer;       // 96 DPI logical px — picture size
+    FIconWidth: Integer;      // 96 DPI logical px — area (target) width
     FMuted: Boolean;
     FMuteHot: Boolean;
     FShowValue: Boolean;
-    FThumbSize: Integer;      // 96DPI 논리 px
-    /// <summary>값 글자 자리의 폭(디바이스 px). <c>Paint</c> 가 <b>재서</b> 채운다. 0 이면 아직.</summary>
+    FThumbSize: Integer;      // 96 DPI logical px
+    /// <summary>Width of the value text spot (device px). <c>Paint</c> measures and fills it. 0 means not
+    /// yet.</summary>
     FValueW: Integer;
     FValueFormat: string;
     FVolume: Integer;
@@ -71,23 +72,23 @@ type
     FOnChange: TNotifyEvent;
     FOnMuteChange: TNotifyEvent;
 
-    /// <summary>스피커 그림이 차지하는 자리(디바이스 px). 없으면 빈 사각형.</summary>
+    /// <summary>Spot the speaker picture takes (device px). An empty rectangle if none.</summary>
     function  IconRect: TRect;
-    /// <summary>값 글자가 차지하는 자리(디바이스 px). 없으면 빈 사각형.</summary>
+    /// <summary>Spot the value text takes (device px). An empty rectangle if none.</summary>
     function  ValueRect: TRect;
-    /// <summary>그림·값을 뺀 <b>트랙 영역</b>. 그리기·히트테스트가 모두 이걸 쓴다.</summary>
+    /// <summary>Track area excluding the picture and value. Both drawing and hit testing use it.</summary>
     /// <remarks>
-    ///   주의: <b>한 곳에서만 계산한다</b> — 그리는 자리와 잡히는 자리가 갈리면 「눌렀는데
-    ///   엉뚱한 값이 된다」가 되고, 어긋남이 작아 한동안 안 보인다.
+    ///   Warning: computed in one place only — if the drawn spot and the grabbed spot diverge, it becomes "I
+    ///   pressed and got the wrong value", and the offset is small so it goes unnoticed for a while.
     /// </remarks>
     function  TrackRect: TRect;
-    /// <summary>썸 반지름(디바이스 px).</summary>
+    /// <summary>Thumb radius (device px).</summary>
     function  ThumbRadius: Integer;
-    /// <summary>가로 좌표를 볼륨 값으로 옮깁니다.</summary>
+    /// <summary>Converts a horizontal coordinate to a volume value.</summary>
     function  VolumeFromX(AX: Integer): Integer;
-    /// <summary>현재 볼륨의 썸 중심 x(디바이스 px).</summary>
+    /// <summary>Thumb center x of the current volume (device px).</summary>
     function  ThumbCenterX: Integer;
-    /// <summary>표시할 값 문자열(<see cref="ValueFormat"/> 적용).</summary>
+    /// <summary>Value string to show (<see cref="ValueFormat"/> applied).</summary>
     function  ValueText: string;
     procedure DrawSpeaker(const ARect: TRect; AColor: TColor);
     procedure SetBackColor(AValue: TColor);
@@ -99,11 +100,11 @@ type
     procedure SetThumbSize(AValue: Integer);
     procedure SetValueFormat(const AValue: string);
     procedure SetVolume(AValue: Integer);
-    /// <summary>사용자 조작(끌기·키)으로 크기를 바꿉니다. 음소거 중이면 음소거를 풉니다.</summary>
+    /// <summary>Changes the loudness by user operation (dragging, keys). Unmutes if muted.</summary>
     /// <remarks>
-    ///   주의: <b>코드가 <c>Volume</c> 에 대입할 때는 풀지 않는다</b> — 설정을 복원하면서 크기와
-    ///   음소거를 차례로 넣는 쪽이 있다(순서에 따라 음소거가 사라진다). 사람이 크기를 만졌을 때만
-    ///   「소리를 듣겠다」는 뜻이다.
+    ///   Warning: it does not unmute when code assigns to <c>Volume</c> — some restore settings by putting in the
+    ///   loudness and mute one after the other (mute would vanish depending on the order). Only when a person
+    ///   touches the loudness does it mean "I want to hear sound".
     /// </remarks>
     procedure SetVolumeByUser(AValue: Integer);
     function  IsValueFormatStored: Boolean;
@@ -112,14 +113,13 @@ type
     procedure DoMuteChange; virtual;
     procedure DoEnter; override;
     procedure DoExit; override;
-    /// <summary>화살표 키를 <b>이 컨트롤이</b> 받는다.</summary>
+    /// <summary>This control receives the arrow keys.</summary>
     /// <remarks>
-    ///   주의: <b>이것이 없으면 <c>KeyDown</c> 이 아예 불리지 않는다</b>.
-    ///   <c>WM_GETDLGCODE</c> 에 아무 것도
-    ///   싣지 않으면 폼의 <c>IsDialogMessage</c> 가 화살표를 <b>다음 컨트롤로 옮기는 키</b>
-    ///   로 가져가 버린다 — 값 조절 코드는 멀쩡한데 <b>키가 거기까지 오지 않는다</b>.
-    ///   주의: <c>DLGC_WANTALLKEYS</c> 는 쓰지 않는다 — Tab 까지 삼켜 <b>탭 이동이 막힌다</b>.
-    ///     <c>Home</c>·<c>End</c>·<c>Space</c> 는 폼이 가로채지 않으므로 그대로 온다.
+    ///   Warning: without this, <c>KeyDown</c> is not called at all.
+    ///   If nothing is put in <c>WM_GETDLGCODE</c>, the form's <c>IsDialogMessage</c> takes the arrows as keys that
+    ///   move to the next control — the value adjusting code is fine but the keys never reach it.
+    ///   Warning: <c>DLGC_WANTALLKEYS</c> is not used — it swallows even Tab and blocks tab movement.
+    ///     <c>Home</c>, <c>End</c> and <c>Space</c> are not intercepted by the form, so they arrive as is.
     /// </remarks>
     function  WantKeyDlgCode: Word; override;
     procedure KeyDown(var Key: Word; Shift: TShiftState); override;
@@ -130,7 +130,7 @@ type
     procedure CMMouseLeave(var AMsg: TMessage); message CM_MOUSELEAVE;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
 
-    { IAccessibleControl — 볼륨은 「범위 값」이고 음소거는 「토글」이라 둘 다 내준다. }
+    { IAccessibleControl — volume is a "range value" and mute is a "toggle", so both are given. }
     function  UIARole: TUIARole;
     function  UIAName: string;
     function  UIAValue: string;
@@ -155,62 +155,63 @@ type
   public
     constructor Create(AOwner: TComponent); override;
 
-    /// <summary>음소거를 켜고 끕니다.</summary>
+    /// <summary>Turns mute on and off.</summary>
     procedure ToggleMute;
     /// <summary>
-    ///   실제 출력에 곱할 크기(0.0~1.0). 음소거면 <c>0</c> 입니다.
+    ///   Loudness to multiply the actual output by (0.0 to 1.0). <c>0</c> if muted.
     /// </summary>
     /// <remarks>
-    ///   주의: 앱은 <see cref="Volume"/> 이 아니라 <b>이 값</b>을 쓴다 — <c>Volume</c> 은 음소거
-    ///   중에도 <b>쓰던 크기를 그대로 들고 있다</b>(껐다 켜면 돌아와야 하므로).
+    ///   Warning: the app uses this value, not <see cref="Volume"/> — <c>Volume</c> keeps holding the loudness in
+    ///   use even while muted (because it must come back on turning off and on).
     /// </remarks>
     function  EffectiveVolume: Single;
 
   published
-    /// <summary>배경색. 기본 <c>clDefault</c> — 스타일의 배경, 없으면 부모 색을 칠합니다.</summary>
-    /// <remarks><c>clDefault</c>·<c>clNone</c> 이 아닌 색을 주면 스타일보다 이 색이 이깁니다.</remarks>
+    /// <summary>Background color. Default <c>clDefault</c> — paints the style's background, or the parent color if
+/// none.</summary>
+    /// <remarks>A color other than <c>clDefault</c> or <c>clNone</c> wins over the style.</remarks>
     property BackColor: TColor read FBackColor write SetBackColor default clDefault;
-    /// <summary>볼륨(0~100). 기본 100.</summary>
+    /// <summary>Volume (0 to 100). Default 100.</summary>
     /// <remarks>
-    ///   주의: <b>음소거와 별개다</b> — 음소거를 켜도 이 값은 안 변한다.
-    ///   실제 출력 크기는 <see cref="EffectiveVolume"/> 이다.
+    ///   Warning: separate from mute — turning mute on does not change this value.
+    ///   The actual output loudness is <see cref="EffectiveVolume"/>.
     /// </remarks>
     property Volume: Integer read FVolume write SetVolume default 100;
-    /// <summary>음소거 여부. 기본 <c>False</c>.</summary>
+    /// <summary>Whether muted. Default <c>False</c>.</summary>
     property Muted: Boolean read FMuted write SetMuted default False;
-    /// <summary>스피커 그림의 자리. 기본 <c>vipLeft</c>.</summary>
+    /// <summary>Position of the speaker picture. Default <c>vipLeft</c>.</summary>
     property IconPos: TVolumeIconPos read FIconPos write SetIconPos default vipLeft;
-    /// <summary>스피커 그림 영역의 폭(96DPI 논리 px). 기본 22.</summary>
-    /// <remarks>주의: 이것은 <b>누르는 과녁</b>이다 — 그림 크기는 <see cref="IconSize"/> 다.</remarks>
+    /// <summary>Width of the speaker picture area (96 DPI logical px). Default 22.</summary>
+    /// <remarks>Warning: this is the target that is pressed — the picture size is <see cref="IconSize"/>.</remarks>
     property IconWidth: Integer read FIconWidth write SetIconWidth default 22;
-    /// <summary>스피커 <b>그림</b>의 크기(96DPI 논리 px). 기본 16.</summary>
+    /// <summary>Size of the speaker picture (96 DPI logical px). Default 16.</summary>
     /// <remarks>
-    ///   주의: <see cref="IconWidth"/>(과녁)와 따로 둔다 — 과녁을 넓혀도 그림은 그대로여야
-    ///   옆의 트랙·값과 무게가 맞는다.
-    ///   주의: 영역보다 크게 주면 영역에 맞춰 줄어든다(잘리지 않는다).
+    ///   Warning: kept separate from <see cref="IconWidth"/> (the target) — widening the target must leave the
+    ///   picture as is so that its weight matches the track and value beside it.
+    ///   Warning: if given larger than the area, it shrinks to fit the area (not clipped).
     /// </remarks>
     property IconSize: Integer read FIconSize write SetIconSize default 16;
-    /// <summary>오른쪽에 값을 표시할지. 기본 <c>True</c>.</summary>
+    /// <summary>Whether to show the value on the right. Default <c>True</c>.</summary>
     /// <remarks>
-    ///   주의: <b>끄면 지금 크기를 알 길이 없다</b> — 눈금이 없기 때문이다. 자리가 정말
-    ///   모자랄 때만 끈다.
+    ///   Warning: turned off, there is no way to know the current loudness — because there are no ticks. Turn it off
+    ///   only when space is really short.
     /// </remarks>
     property ShowValue: Boolean read FShowValue write SetShowValue default True;
-    /// <summary>값 표시 서식. 기본 <c>'%d%%'</c>.</summary>
+    /// <summary>Value display format. Default <c>'%d%%'</c>.</summary>
     property ValueFormat: string read FValueFormat write SetValueFormat stored IsValueFormatStored;
-    /// <summary>썸(손잡이) 지름(96DPI 논리 px). 기본 14.</summary>
+    /// <summary>Thumb (knob) diameter (96 DPI logical px). Default 14.</summary>
     /// <remarks>
-    ///   주의: <b>일반 슬라이더(<c>TSlider.ThumbSize</c>)보다 크게 잡았다</b> — 눈금이 없어
-    ///   <b>썸이 유일한 손잡이</b>이고 트랙이 4px 뿐이라, 작으면 잡을 곳이 안 보인다.
-    ///   주의: <b>트랙 여백이 여기에 딸려 온다</b> — 썸이 커지면 양 끝을 그만큼 더 비운다.
-    ///     0 이하를 주면 기본값으로 돌아간다(자리 계산이 무너지지 않게).
-    ///   주의: <b>컨트롤 높이가 이것보다 커야 한다</b>: 썸 + 포커스 링 2 × 2 가 들어갈 자리가
-    ///     없으면 링이 잘린다(기본 14 는 높이 24 를 전제한다).
+    ///   Warning: set larger than a general slider (<c>TSlider.ThumbSize</c>) — there are no ticks, so the thumb is
+    ///   the only knob and the track is just 4px, so if small there is no visible place to grab.
+    ///   Warning: the track margin follows it — a larger thumb leaves both ends that much emptier.
+    ///     0 or less returns to the default (so that the position calculation does not collapse).
+    ///   Warning: the control height must be larger than this: without room for the thumb + focus ring 2 × 2 the
+    ///     ring is clipped (the default 14 assumes height 24).
     /// </remarks>
     property ThumbSize: Integer read FThumbSize write SetThumbSize default 14;
-    /// <summary>볼륨이 바뀔 때.</summary>
+    /// <summary>When the volume changes.</summary>
     property OnChange: TNotifyEvent read FOnChange write FOnChange;
-    /// <summary>음소거가 바뀔 때.</summary>
+    /// <summary>When mute changes.</summary>
     property OnMuteChange: TNotifyEvent read FOnMuteChange write FOnMuteChange;
 
     property Align;
@@ -224,7 +225,8 @@ type
     property ShowHint;
     property TabOrder;
     property TabStop;
-    { 주의: 그룹 상자 위에 얹히므로 투명이 필요하다 — 없으면 제 배경색으로 네모가 뜬다. }
+    { Warning: transparency is needed because it sits on group boxes — without it a square shows in its own background
+  color. }
     property Transparent;
     property Visible;
     property OnEnter;

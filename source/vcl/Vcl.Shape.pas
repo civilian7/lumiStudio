@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   도형 컨트롤. TShape 대응 SC D2D 버전.
+///   Shape control. Platform D2D version corresponding to TShape.
 /// </summary>
 unit Vcl.Shape;
 
@@ -22,9 +22,9 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>외곽선 선 종류.</summary>
-  /// <remarks><c>Pen.Style</c> 의 psSolid … psInsideFrame 과 하나씩 짝을 이룬다. 선은 늘 도형 안쪽에 그려지므로
-  ///   <c>slsInsideFrame</c> 은 실선과 같게 보인다.</remarks>
+  /// <summary>Outline line style.</summary>
+  /// <remarks>Pairs one to one with psSolid … psInsideFrame of <c>Pen.Style</c>. The line is always drawn inside the
+  ///   shape, so <c>slsInsideFrame</c> looks the same as solid.</remarks>
   TShapeLineStyle = (
     slsSolid,
     slsDash,
@@ -35,7 +35,7 @@ type
   );
 
   /// <summary>
-  ///   도형 종류.
+  ///   Shape kind.
   /// </summary>
   TShapeKind = (
     sckRectangle,
@@ -44,41 +44,41 @@ type
     sckRoundSquare,
     sckEllipse,
     sckCircle,
-    { 아래 5종은 전부 다각형이라 채움·외곽선이
-      같은 꼭짓점 배열을 쓴다 — 한쪽만 고쳐 모양이 갈라질 일이 없다. }
-    /// 위를 향한 정삼각형.
+    { The five below are all polygons, so fill and outline use the same vertex array: changing only one side cannot
+      make the shapes diverge. }
+    /// Upward equilateral triangle.
     sckTriangle,
-    /// 마름모(다이아몬드).
+    /// Rhombus (diamond).
     sckDiamond,
-    /// 정육각형(납작한 방향 — 좌우가 뾰족).
+    /// Regular hexagon (flat orientation: pointed left and right).
     sckHexagon,
-    /// 오각별.
+    /// Five-pointed star.
     sckStar5,
-    /// 오른쪽을 가리키는 화살표.
+    /// Arrow pointing right.
     sckArrowRight
   );
 
   /// <summary>
-  ///   테마 지원 도형 컨트롤. VCL TShape 대응.
-  ///   Fill+Stroke를 D2D로 렌더링합니다.
+  ///   Theme-aware shape control. Corresponds to VCL TShape.
+  ///   Renders Fill+Stroke with D2D.
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
   TShape = class(TCustomControl, IAccessibleControl)
   private
     FShape: TShapeKind;
-    { 색·무늬·선은 이 둘에만 있다. FillColor·LineColor … 는 같은 값을 부르는 다른 이름이다. }
+    { Color, pattern and line exist only in these two. FillColor, LineColor … are other names for the same values. }
     FBrush: TBrush;
     FPen: TPen;
-    { 선을 감춘 동안(psClear) LineStyle 이 기억하는 값. 다시 보이면 이 모양으로 그린다. }
+    { The value LineStyle remembers while the line is hidden (psClear). Shown again, it is drawn in this style. }
     FHiddenLineStyle: TShapeLineStyle;
     FCornerRadius: Integer;
 
     /// <summary>
-    ///   다각형 계열 도형의 꼭짓점. 채움과 외곽선이 <b>같은 배열</b>을 쓴다.
+    ///   Vertices of polygon-type shapes. Fill and outline use the same array.
     /// </summary>
-    /// <param name="ARect">도형이 들어갈 사각형.</param>
-    /// <param name="AStrokeWidth">외곽선 굵기(획이 밖으로 나가지 않게 안으로 들이는 데 쓴다).</param>
-    /// <returns>꼭짓점 배열. 다각형이 아닌 도형이면 빈 배열.</returns>
+    /// <param name="ARect">Rectangle the shape goes into.</param>
+    /// <param name="AStrokeWidth">Outline thickness (used to inset so the stroke does not stick out).</param>
+    /// <returns>Vertex array. Empty for non-polygon shapes.</returns>
     function  PolygonOf(const ARect: TRect; AStrokeWidth: Single): TArray<TPoint>;
     procedure SetShape(AValue: TShapeKind);
     function  GetFillColor: TColor;
@@ -95,11 +95,12 @@ type
     procedure SetBrush(AValue: TBrush);
     procedure SetPen(AValue: TPen);
 
-    /// <summary>타원의 경로를 캔버스에 쌓는다.</summary>
+    /// <summary>Builds the ellipse path on the canvas.</summary>
     procedure PathEllipse(const ARect: TRect; AInset: Single);
-    /// <summary>다각형의 경로를 캔버스에 쌓는다.</summary>
+    /// <summary>Builds the polygon path on the canvas.</summary>
     procedure PathPolygon(const APoints: TArray<TPoint>);
-    /// <summary>브러시의 무늬(<c>bsCross</c> …)나 비트맵을 도형 안에 그린다. 무늬의 줄 사이는 비친다.</summary>
+    /// <summary>Draws the brush pattern (<c>bsCross</c> …) or bitmap inside the shape. The gaps between pattern lines
+/// are transparent.</summary>
     procedure FillPattern(const ARect: TRect; ARadius: Integer; const APoints: TArray<TPoint>; AColor: TColor);
     procedure SetCornerRadius(AValue: Integer);
   protected
@@ -108,7 +109,7 @@ type
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
-    // IAccessibleControl — UIA 장식용 Pane(도형은 상호작용 요소가 아님).
+    // IAccessibleControl: UIA decorative Pane (a shape is not an interaction element).
     function  UIARole: TUIARole;
     function  UIAName: string;
     function  UIAValue: string;
@@ -133,11 +134,11 @@ type
 
 
   published
-    /// <summary>Brush 나 Pen 이 바뀌었을 때 다시 그린다(델파이의 이름).</summary>
+    /// <summary>Redraws when Brush or Pen changes (Delphi's name).</summary>
     procedure StyleChanged(Sender: TObject);
 
-    { 상속 프로퍼티 재노출 — public 이 아니라 published 여야 오브젝트 인스펙터에 보이고
-      .dfm 에 저장된다(프로퍼티 최대 노출 원칙). }
+    { Re-exposed inherited properties: they must be published, not public, to show in the object inspector and be saved
+      in .dfm (principle of maximum property exposure). }
     property Align;
     property AlignWithMargins;
     property Anchors;
@@ -153,25 +154,30 @@ type
     property OnMouseDown;
     property OnMouseMove;
     property OnMouseUp;
-    /// <summary>도형 종류 (기본 sckRectangle).</summary>
+    /// <summary>Shape kind (default sckRectangle).</summary>
     property Shape: TShapeKind read FShape write SetShape default sckRectangle;
-    /// <summary>채우기 색상 (clDefault → Theme('bg.input'), clNone → 채우지 않음). <c>Brush.Color</c> 와 같은 값이다.</summary>
+    /// <summary>Fill color (clDefault → Theme('bg.input'), clNone → not filled). The same value as
+/// <c>Brush.Color</c>.</summary>
     property FillColor: TColor read GetFillColor write SetFillColor default clDefault;
-    /// <summary>채우는 무늬. <c>Brush.Style</c> 과 같은 값이다. 폼 파일에는 무늬만 적힌다(bsClear 는 FillColor = clNone).</summary>
+    /// <summary>Fill pattern. The same value as <c>Brush.Style</c>. Only the pattern is written to the form file
+/// (bsClear is FillColor = clNone).</summary>
     property FillStyle: TBrushStyle read GetFillStyle write SetFillStyle stored IsFillStyleStored default bsSolid;
-    /// <summary>외곽선 색상 (clDefault → Theme('border'), clNone → 생략). <c>Pen.Color</c> 와 같은 값이다.</summary>
+    /// <summary>Outline color (clDefault → Theme('border'), clNone → omitted). The same value as
+/// <c>Pen.Color</c>.</summary>
     property LineColor: TColor read GetLineColor write SetLineColor default clDefault;
-    /// <summary>외곽선 선 종류(기본 실선). 자세한 것은 <see cref="TShapeLineStyle"/>.</summary>
+    /// <summary>Outline line style (solid by default). See <see cref="TShapeLineStyle"/>.</summary>
     property LineStyle: TShapeLineStyle read GetLineStyle write SetLineStyle default slsSolid;
-    /// <summary>외곽선 두께 96DPI 논리값. 0 이면 선이 없다. <c>Pen.Width</c> 와 같은 값이다.</summary>
+    /// <summary>Outline thickness, 96DPI logical value. 0 means no line. The same value as <c>Pen.Width</c>.</summary>
     property LineWidth: Integer read GetLineWidth write SetLineWidth default 1;
-    /// <summary>둥근 모서리 반경 96DPI 논리값 (RoundRect/RoundSquare 전용).</summary>
+    /// <summary>Rounded corner radius, 96DPI logical value (RoundRect/RoundSquare only).</summary>
     property CornerRadius: Integer read FCornerRadius write SetCornerRadius default 8;
-    /// <summary>델파이의 이름. <c>FillColor</c>·<c>FillStyle</c> 과 같은 값이라 폼 파일에는 그쪽 이름으로만 적힌다.</summary>
-    /// <remarks>정하지 않은 <c>Brush.Color</c> 는 clDefault(테마 색)다. <c>Brush.Bitmap</c> 은 폼 파일에 적히지 않는다.</remarks>
+    /// <summary>Delphi's name. The same value as <c>FillColor</c>, <c>FillStyle</c>, so it is written to the form file
+/// only under those names.</summary>
+    /// <remarks>An unset <c>Brush.Color</c> is clDefault (theme color). <c>Brush.Bitmap</c> is not written to the
+    /// form file.</remarks>
     property Brush: TBrush read FBrush write SetBrush stored False;
-    /// <summary>델파이의 이름. <c>LineColor</c>·<c>LineStyle</c>·<c>LineWidth</c> 와 같은 값이다.</summary>
-    /// <remarks><c>Pen.Mode</c> 는 쓰이지 않는다. 도형은 바탕의 색과 섞지 않고 그린다.</remarks>
+    /// <summary>Delphi's name. The same value as <c>LineColor</c>, <c>LineStyle</c>, <c>LineWidth</c>.</summary>
+    /// <remarks><c>Pen.Mode</c> is not used. A shape is drawn without mixing with the background color.</remarks>
     property Pen: TPen read FPen write SetPen stored False;
   end;
 

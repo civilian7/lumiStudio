@@ -83,20 +83,22 @@ type
 
   TTextEditorAbstractParserArray = array [AnsiChar] of TTextEditorAbstractParser;
 
-  /// <summary>아직 읽지 않은 포함 강조 정의(<c>"File"</c>) 한 건.</summary>
+  /// <summary>One included highlight definition (<c>"File"</c>) not read yet.</summary>
   /// <remarks>
-  ///   강조 정의가 <c>"DeferIncludes": true</c> 이면 임포터가 포함 파일을 곧바로 읽지 않고 이것을
-  ///   그 포함을 품은 범위에 걸어 둔다. 그 범위가 처음 열릴 때
-  ///   <see cref="TTextEditorHighlighter.LoadDeferredIncludes"/> 가 읽는다.
+  ///   When a highlight definition has <c>"DeferIncludes": true</c>, the importer does not read the included file
+  ///   right away but hangs this on the range that holds the include. When that range is first opened,
+  ///   <see cref="TTextEditorHighlighter.LoadDeferredIncludes"/> reads it.
   /// </remarks>
   TTextEditorDeferredInclude = record
-    /// <summary>포함한 정의의 요소 이름 앞에 붙일 접두어(<c>"ElementPrefix"</c>).</summary>
+    /// <summary>Prefix put before the element names of the included definition (<c>"ElementPrefix"</c>).</summary>
     ElementPrefix: string;
-    /// <summary>포함할 강조 정의 이름(<c>"File"</c>).</summary>
+    /// <summary>Name of the highlight definition to include (<c>"File"</c>).</summary>
     FileName: string;
-    /// <summary>그 정의에서 가져올 범위 이름(<c>"IncludeRange"</c>). MainRules 이름이면 규칙 전체.</summary>
+    /// <summary>Range name to take from that definition (<c>"IncludeRange"</c>). The MainRules name means all the
+///   rules.</summary>
     IncludeRange: string;
-    /// <summary>하위 범위 하나를 가져올 때 그 내용을 채울 자리(임포터가 미리 만들어 둔 빈 범위).</summary>
+    /// <summary>When taking one sub-range, the place to fill with its content (an empty range the importer made in
+///   advance).</summary>
     Target: TTextEditorRange;
   end;
 
@@ -104,6 +106,9 @@ type
   TTextEditorEmbeddedLanguage = record
     /// <summary>The definition with its rules; empty: none, the text is plain.</summary>
     FileName: string;
+    /// <summary>What the first line, without its indent, looks like when no tag names a language; empty: not known by
+    ///   its look.</summary>
+    Matches: string;
     /// <summary>What the first line starts with when no tag names a language.</summary>
     StartsWith: TArray<string>;
     /// <summary>The comments before the string that name the language: <c>{sql} '''</c>.</summary>
@@ -164,23 +169,27 @@ type
     constructor Create(const AOpenToken: string = ''; const ACloseToken: string = ''); virtual;
     destructor Destroy; override;
     function FindToken(const AString: string): TTextEditorToken;
-    /// <summary>아직 읽지 않은 포함 정의가 걸려 있는가.</summary>
+    /// <summary>Whether an include definition not read yet is hung on it.</summary>
     function HasDeferredIncludes: Boolean;
-    /// <summary>걸려 있던 포함 정의 목록을 돌려주고 비운다.</summary>
-    /// <returns>걸려 있던 목록. 없으면 빈 배열.</returns>
-    /// <remarks>주의: 읽기 <b>전에</b> 비운다 — 읽다가 실패해도 같은 범위가 열릴 때마다 다시 시도하지 않는다.</remarks>
+    /// <summary>Returns the list of hung include definitions and empties it.</summary>
+    /// <returns>The list that was hung. An empty array if none.</returns>
+    /// <remarks>Warning: emptied before reading: even if reading fails, it is not retried every time the same
+    ///   range is opened.</remarks>
     function TakeDeferredIncludes: TArray<TTextEditorDeferredInclude>;
     procedure AddDeferredInclude(const AInclude: TTextEditorDeferredInclude);
     /// <summary>The range of a language this string can hold, made at its first use.</summary>
     /// <param name="AIndex">Its index in <see cref="EmbeddedLanguages"/>.</param>
     /// <param name="AIsNew">True when it was made now: its rules are still to be read, prepared and colored.</param>
     function EmbeddedRange(const AIndex: Integer; out AIsNew: Boolean): TTextEditorRange;
-    /// <summary>미뤄 읽은 포함이 끝에 붙인 범위들을, 처음부터 읽었을 때의 자리로 옮긴다.</summary>
-    /// <param name="APlaceholder">그 포함의 자리 표시 범위.</param>
-    /// <param name="AFirstNew">읽기 전의 <see cref="RangeCount"/> — 그 뒤가 새로 붙은 범위다.</param>
+    /// <summary>Moves the ranges that a deferred include attached at the end to the place they would have had if read
+///   from the start.</summary>
+    /// <param name="APlaceholder">The placeholder range of that include.</param>
+    /// <param name="AFirstNew"><see cref="RangeCount"/> before reading: what comes after it are the newly attached
+    ///   ranges.</param>
     /// <remarks>
-    ///   처음부터 읽으면 포함한 범위들이 <b>자리 표시 바로 앞</b>에 놓인다(자리 표시는 내용을 읽은 뒤에
-    ///   붙는다). 여는 표식이 같은 범위가 둘이면 뒤의 것이 이기므로 차례가 같아야 결과도 같다.
+    ///   When read from the start, the included ranges are placed right before the placeholder (the
+    ///   placeholder is attached after the content is read). Of two ranges with the same opening marker the later
+    ///   one wins, so the order must be the same for the result to be the same.
     /// </remarks>
     procedure PlaceIncludedRanges(const APlaceholder: TTextEditorRange; const AFirstNew: Integer);
     procedure AddKeyList(const ANewKeyList: TTextEditorKeyList);
@@ -192,13 +201,13 @@ type
     procedure Clear;
     procedure ClearReservedWords;
     procedure Prepare;
-    /// <summary>이미 준비된 이 범위에 규칙이 늘었을 때, <b>이 범위만</b> 다시 준비한다.</summary>
+    /// <summary>When rules were added to this already prepared range, prepares only this range again.</summary>
     /// <remarks>
-    ///   주의: 부모가 넣어 둔 <b>닫는 토큰은 그 객체 그대로</b> 살린다. 부모의 여는 토큰
-    ///   (<c>ClosingToken</c>)과 지금 열려 있는 범위(<c>ClosingToken</c>)가 그 객체를 가리킨다 —
-    ///   새로 만들면 그 둘이 해제된 객체를 가리켜 <b>범위가 닫히지 않는다</b>.
-    ///   그래서 <see cref="Reset"/> 전에 그것만 떼어 두었다가 되돌린 뒤 <see cref="Prepare"/> 한다.
-    ///   준비되지 않은 범위면 아무것도 하지 않는다(나중의 전체 준비가 함께 처리한다).
+    ///   Warning: the closing token the parent put in is kept as the same object. The parent's opening
+    ///   token (<c>ClosingToken</c>) and the currently open range (<c>ClosingToken</c>) point to that object:
+    ///   creating a new one would leave both pointing to a freed object and the range would not close.
+    ///   So only that is set aside before <see cref="Reset"/>, put back, and then <see cref="Prepare"/> runs.
+    ///   For a range that is not prepared nothing is done (the later full preparation handles it).
     /// </remarks>
     procedure PrepareAgain;
     procedure Reset;
@@ -212,17 +221,17 @@ type
     property CloseOnEndOfLine: Boolean read FCloseOnEndOfLine write FCloseOnEndOfLine;
     property CloseOnTerm: Boolean read FCloseOnTerm write FCloseOnTerm;
     property CloseParent: Boolean read FCloseParent write FCloseParent;
-    /// <summary>닫는 표식이 <b>같은 줄에</b> 없으면 이 범위를 아예 열지 않는다.</summary>
+    /// <summary>If there is no closing marker on the same line, this range is not opened at all.</summary>
     /// <remarks>
-    ///   주의: <b>마크다운의 <c>**</c> 같은 <u>짝 표식</u>을 위한 것이다.</b> 이것이 없으면 짝이
-    ///   없는 여는 표식 하나가 <b>줄 끝까지</b> 물들인다 — 한 문장이 두 줄에 걸치면
-    ///   (<c>**앞줄</c> / <c>뒷줄** 그리고 나머지</c>) 뒷줄의 <c>**</c> 가 <b>새 범위를 열어</b>
-    ///   그 뒤가 통째로 굵게 칠해졌다(사용자 신고 2026-09-08).
-    ///   <para>주의: CommonMark 도 같은 규칙이다 — 짝이 없는 <c>**</c> 는 <b>그냥 글자</b>다.</para>
-    ///   <para>주의: <b>여러 줄에 걸치는 범위에는 쓰지 않는다</b>(코드 울타리 <c>```</c>·주석) —
-    ///   그런 범위는 닫는 표식이 <b>다음 줄에</b> 있는 것이 정상이다.</para>
-    ///   <para>주의: 닫는 표식이 비어 있는 범위(<c>Close</c> 미지정)에는 걸리지 않는다 — 요구할
-    ///   대상이 없다.</para>
+    ///   Warning: this is for <u>paired markers</u> such as Markdown's <c>**</c>. Without it, a single
+    ///   unpaired opening marker colors to the end of the line: when a sentence spans two lines
+    ///   (<c>**first line</c> / <c>second line** and the rest</c>), the <c>**</c> on the second line opens a new
+    ///   range and everything after it is painted bold.
+    ///   <para>Warning: CommonMark has the same rule: an unpaired <c>**</c> is just characters.</para>
+    ///   <para>Warning: do not use it for ranges that span lines (code fences <c>```</c>, comments): for such
+    ///   a range it is normal for the closing marker to be on a later line.</para>
+    ///   <para>Warning: it does not apply to a range with an empty closing marker (<c>Close</c> not given): there is
+    ///   nothing to require.</para>
     /// </remarks>
     property CloseRequired: Boolean read FCloseRequired write FCloseRequired;
     /// <summary>A comment of 2-way SQL: when it holds a name (<c>/* name:Type */</c>) with a sample value right after

@@ -1,6 +1,6 @@
 ﻿/// <summary>
-///   Report Renderer — 보고서 템플릿 + 데이터 → HTML 출력.
-///   매개변수 치환 + 필드 포맷 + GROUP BY 자동 처리. 차트는 Phase 3 에서 추가.
+///   Report Renderer — report template + data -> HTML output.
+///   Parameter substitution + field formatting + automatic GROUP BY handling. Charts are added in Phase 3.
 /// </summary>
 unit Data.Excel.ReportRenderer;
 
@@ -17,26 +17,26 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>쿼리 한 개의 결과 스냅샷을 담는다. .rpx 패키징과 동결 재렌더에 쓴다.</summary>
+  /// <summary>Holds the result snapshot of one query. Used for .rpx packaging and frozen re-rendering.</summary>
   TReportQuerySnapshot = record
     Id: string;
     Columns: TArray<string>;
     Rows: TArray<TArray<string>>;
   end;
 
-  /// <summary>렌더 결과를 담는다. Html 과 primary 쿼리의 Columns·Rows·AllResults 를 싣는다.</summary>
+  /// <summary>Holds the render result. Carries Html and the primary query's Columns, Rows and AllResults.</summary>
   TReportResult = record
     Success: Boolean;
     Error: string;
     Html: string;
     RowCount: Integer;
     Title: string;
-    Columns: TArray<string>;            // primary 쿼리 (호환)
-    Rows: TArray<TArray<string>>;       // primary 쿼리 (호환)
-    AllResults: TArray<TReportQuerySnapshot>;  // primary + 보조 — .rpx 패키징용
+    Columns: TArray<string>;            // primary query (compatibility)
+    Rows: TArray<TArray<string>>;       // primary query (compatibility)
+    AllResults: TArray<TReportQuerySnapshot>;  // primary + secondary — for .rpx packaging
   end;
 
-  /// <summary>보고서 템플릿과 데이터를 HTML 로 렌더링하는 정적 진입점이다.</summary>
+  /// <summary>Static entry point that renders a report template and data to HTML.</summary>
   TReportRenderer = class
   private
     class function FormatValue(const AValue, AFormat: string): string; static;
@@ -49,11 +49,11 @@ type
     class function BuildDefaultStyle: string; static; class function PageCss(const APaperSize, AOrientation: string): string; static;
   public
     /// <summary>
-    ///   SQL 실행 + 템플릿 렌더링.
+    ///   SQL execution + template rendering.
     /// </summary>
     class function Render(AProvider: IDatabaseProvider; const ATemplate: TReportTemplate; const AParamValues: TDictionary<string, string>): TReportResult; static;
     /// <summary>
-    ///   스냅샷 데이터로 렌더 (SQL 미실행). .rpx 매개변수 변경 시 재렌더에 사용.
+    ///   Renders from snapshot data (no SQL execution). Used to re-render when .rpx parameters change.
     /// </summary>
     class function RenderFrozen(const ATemplate: TReportTemplate; const AAllResults: TArray<TReportQuerySnapshot>; const AParamValues: TDictionary<string, string>): TReportResult; static;
   end;

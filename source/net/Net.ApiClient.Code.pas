@@ -1,8 +1,9 @@
 ﻿/// <summary>
-///   lumi-api 요청을 Pascal 코드로 — <c>Net.RestClient</c>·<c>Net.HttpRequest</c> 를 쓰는 함수 하나.
+///   lumi-api request as Pascal code — one function that uses <c>Net.RestClient</c> and <c>Net.HttpRequest</c>.
 /// </summary>
 /// <remarks>
-///   <para>주의: 비밀 값은 코드에 적지 않는다. 비밀 변수와 인증의 값은 함수의 매개변수가 된다.</para>
+///   <para>Warning: secret values are not written into the code. Secret variables and authentication values become
+///   the function's parameters.</para>
 /// </remarks>
 unit Net.ApiClient.Code;
 
@@ -14,10 +15,11 @@ uses
   Net.ApiClient.Env,
   Net.ApiClient.Runner;
 
-/// <summary>요청의 사본(<c>ApiSnapshot</c>)을 Pascal 함수로.</summary>
+/// <summary>A copy of the request (<c>ApiSnapshot</c>) as a Pascal function.</summary>
 function ApiToPascal(const AItem: TApiItem; const AContext: TApiContext): string;
 
-/// <summary>Pascal 문자열 식 — 줄바꿈은 <c>#13#10</c>, 긴 글은 줄마다 나눠 잇는다.</summary>
+/// <summary>Pascal string expression — line breaks are <c>#13#10</c>, and long text is split per line and
+/// joined.</summary>
 function ApiPascalString(const AText: string; const AIndent: string = ''): string;
 
 implementation

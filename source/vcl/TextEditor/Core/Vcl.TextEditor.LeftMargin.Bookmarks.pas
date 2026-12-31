@@ -6,6 +6,7 @@ uses
   System.Classes;
 
 type
+  /// <summary>Editor setting: bookmarks in the left margin: whether they show and their shortcuts.</summary>
   TTextEditorLeftMarginBookmarks = class(TPersistent)
   strict private
     FLeftMargin: Integer;
@@ -22,13 +23,14 @@ type
     procedure ChangeScale(const AMultiplier, ADivider: Integer);
     property OnChange: TNotifyEvent read FOnChange write FOnChange;
   published
-    { 주의: <b><c>Images</c> 프로퍼티를 지웠다</b>(2026-09-11). 호스트가 이미지 리스트를 꽂아 북마크
-      글리프를 갈아 끼우는 자리였는데, <b>거터가 그것을 한 번도 그리지 않았다</b> — 지금 북마크는
-      <c>DrawShortcutText</c> 으로 그리는 <b>단축키 캡</b>이고(찍기가 Ctrl+Shift+1, 가기가 Ctrl+1 이라
-      「누르는 키」와 짝을 이룬다), 색은 <c>Colors.MinimapBookmark</c> 에서 온다.
-      주의: 남겨 두면 <b>꽂아도 아무 일이 없는 프로퍼티</b>가 되어, 쓰는 사람이 원인을 한참 찾는다.
-      주의: <c>Scaled</c> 도 그 비트맵을 DPI 로 키우려던 값이라 이제 쓰이지 않지만, <c>.dfm</c> 에 실려
-        있을 수 있어 <b>읽기는 되게</b> 남겨 둔다(없으면 EReadError 로 폼이 뜨지 않는다). }
+    { Warning: the <c>Images</c> property was removed. It was where the host plugged in an image list to swap the
+      bookmark glyph, but the gutter never drew it: bookmarks are now shortcut caps drawn with
+      <c>DrawShortcutText</c> (setting is Ctrl+Shift+1 and going is Ctrl+1, so they match "the key you press"), and
+      the color comes from <c>Colors.MinimapBookmark</c>.
+      Warning: left in, it would be a property that does nothing when set, and users would search long for
+      the cause.
+      Warning: <c>Scaled</c> was also meant to scale that bitmap by DPI and is no longer used, but it may be stored
+        in a <c>.dfm</c>, so it is kept readable (without it the form fails to open with EReadError). }
     property LeftMargin: Integer read FLeftMargin write FLeftMargin default 2;
     property Scaled: Boolean read FScaled write FScaled default True;
     property ShortCuts: Boolean read FShortCuts write FShortCuts default True;

@@ -1,7 +1,7 @@
 ﻿/// <summary>
-///   경량 HTML/마크다운 문서 뷰어 컨트롤 (WebView/RTF 없이 D2D 렌더).
-///   단순 마크다운 문서 수준(제목/문단/목록/코드블록/인용/hr + 굵게·인라인코드·링크·색)을
-///   스크롤로 표시합니다. 렌더 엔진: Vcl.HtmlText 의 블록 문서 엔진.
+///   Lightweight HTML/Markdown document viewer control (D2D render without WebView/RTF).
+///   Shows simple Markdown-level documents (headings/paragraphs/lists/code blocks/quotes/hr + bold, inline code,
+///   links, color) with scrolling. Render engine: the block document engine of Vcl.HtmlText.
 /// </summary>
 unit Vcl.HtmlViewer;
 
@@ -26,34 +26,33 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>본문의 링크가 눌렸을 때.</summary>
-  /// <param name="ASender">링크가 눌린 뷰어.</param>
-  /// <param name="AHref"><c>&lt;a href&gt;</c> 에 적힌 주소.</param>
+  /// <summary>When a link in the body is clicked.</summary>
+  /// <param name="ASender">Viewer whose link was clicked.</param>
+  /// <param name="AHref">Address written in <c>&lt;a href&gt;</c>.</param>
   /// <param name="ADone">
-  ///   <c>False</c> 로 들어온다. <c>True</c> 로 두면 <b>뷰어의 기본 동작을 하지 않고</b>
-  ///   핸들러가 한 일만 남는다.
+  ///   Comes in as <c>False</c>. Setting it to <c>True</c> makes the viewer not do its default action, and only
+  ///   what the handler did remains.
   /// </param>
   /// <remarks>
-  ///   주의: <c>ADone</c> 은 「내가 열었다」가 아니라 <b>「기본 동작을 하지 말라」</b>는 뜻이다 —
-  ///   <b>아무것도 하지 않기로 결정한 경우에도 세워야</b> 뷰어가 열지 않는다(스킴을
-  ///   가려 막을 때가 그렇다). 세우지 않으면 핸들러가 한 일에 더해 뷰어가 <b>한 번 더</b>
-  ///   연다.
+  ///   Warning: <c>ADone</c> means not "I opened it" but "do not do the default action" —
+  ///   it must be set even when you decide to do nothing so the viewer does not open it (as when filtering and
+  ///   blocking schemes). If not set, the viewer opens it once more on top of what the handler did.
   /// </remarks>
   THtmlLinkClickEvent = procedure(ASender: TObject; const AHref: string;
     var ADone: Boolean) of object;
 
-  /// <summary><see cref="THtmlLinkClickEvent"/> 와 같은 인자의 익명 메서드 — <see cref="MapEvent"/> 로 건다.</summary>
-  /// <param name="ASender">링크가 눌린 뷰어.</param>
-  /// <param name="AHref"><c>&lt;a href&gt;</c> 에 적힌 주소.</param>
+  /// <summary>An anonymous method with the same arguments as <see cref="THtmlLinkClickEvent"/>: hook it with <see cref="MapEvent"/>.</summary>
+  /// <param name="ASender">Viewer whose link was clicked.</param>
+  /// <param name="AHref">Address written in <c>&lt;a href&gt;</c>.</param>
   /// <param name="ADone">
-  ///   <c>True</c> 로 두면 뷰어의 기본 동작을 하지 않는다
-  ///   (<see cref="THtmlLinkClickEvent"/> 의 설명 참조).
+  ///   Set <c>True</c> to skip the viewer's default action
+  ///   (see the description of <see cref="THtmlLinkClickEvent"/>).
   /// </param>
   THtmlLinkClickProc = reference to procedure(ASender: TObject; const AHref: string;
     var ADone: Boolean);
 
   /// <summary>
-  ///   D2D 기반 HTML/마크다운 문서 뷰어. TScrollControl 로 스크롤/테마 자동.
+  ///   D2D-based HTML/Markdown document viewer. Scroll and theme are automatic through TScrollControl.
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
   THtmlViewer = class(TScrollControl, IAccessibleControl, IEditTarget)
@@ -70,37 +69,37 @@ type
     FMonoFont: string;
     FOpenLinks: Boolean;
     FSelectable: Boolean;
-    { 고른 범위 — <b>(낱말 <c>Order</c>, 그 안의 글자 자리)</b> 두 짝이다.
-      주의: <c>Caret</c> 은 <b>글자 사이</b>를 가리킨다(0 = 낱말 앞, Length = 낱말 뒤).
-      주의: 낱말이 <c>-1</c> 이면 고른 것이 없다.
-      주의: <b>앞뒤가 뒤집힐 수 있다</b>(위로 긁으면 Anchor > Focus) — 쓰는 쪽이 정렬한다. }
+    { Selected range: two pairs of (word <c>Order</c>, character position within it).
+      Warning: <c>Caret</c> points between characters (0 = before the word, Length = after it).
+      Warning: a word of <c>-1</c> means nothing is selected.
+      Warning: front and back can be reversed (dragging upward gives Anchor > Focus): the user side sorts them. }
     FSelAnchor: Integer;
     FSelAnchorCaret: Integer;
     FSelFocus: Integer;
     FSelFocusCaret: Integer;
     FSelecting: Boolean;
-    { 긁는 중에 가장자리를 넘어가면 스스로 굴린다. 주의: <b>타이머가 있어야 한다</b> —
-      마우스를 <b>멈춘 채</b> 가장자리에 두고 있을 때가 정작 굴러야 하는 순간인데,
-      <c>MouseMove</c> 는 그때 한 번도 오지 않는다. }
+    { Scrolls by itself when dragging past the edge. Warning: a timer is needed:
+      the moment the mouse is held still at the edge is exactly when it must scroll, but
+      <c>MouseMove</c> never comes then. }
     FAutoScroll: TTimer;
-    { 마지막으로 그릴 때의 낱말 조각. 주의: <b>화면 좌표</b>라 스크롤하면 다시 채워진다. }
+    { Word fragments from the last paint. Warning: screen coordinates, so refilled on scroll. }
     FWords: TList<THtmlWordHit>;
 
     FOnLinkClick: THtmlLinkClickEvent;
     function  DocColors: THtmlDocColors;
     function  GetImage(const APath: string): ID2D1Bitmap;
-    /// <summary>주어진 점 아래에 있는 링크의 주소.</summary>
-    /// <param name="AX">클라이언트 X.</param>
-    /// <param name="AY">클라이언트 Y.</param>
-    /// <returns>링크가 없으면 빈 문자열.</returns>
+    /// <summary>Address of the link under the given point.</summary>
+    /// <param name="AX">Client X.</param>
+    /// <param name="AY">Client Y.</param>
+    /// <returns>Empty string if there is no link.</returns>
     function  LinkAt(AX, AY: Integer): string;
     procedure Reparse;
-    /// <summary>점 아래(또는 그 줄에서 가장 가까운) 낱말의 <c>Order</c>. 없으면 -1.</summary>
-    /// <param name="ACaret">그 낱말 안에서 <b>글자 사이</b> 자리(0..Length).</param>
+    /// <summary><c>Order</c> of the word under the point (or nearest on that line). -1 if none.</summary>
+    /// <param name="ACaret">Position between characters within that word (0..Length).</param>
     function  WordAt(AX, AY: Integer; out ACaret: Integer): Integer;
-    /// <summary>고른 범위를 앞뒤 정렬해 돌려준다. 고른 것이 없으면 <c>False</c>.</summary>
+    /// <summary>Returns the selected range with front and back sorted. <c>False</c> if nothing is selected.</summary>
     function  SelRange(out AFromWord, AFromCaret, AToWord, AToCaret: Integer): Boolean;
-    /// <summary>낱말의 <c>ACaret</c> 번째 글자 경계의 화면 X.</summary>
+    /// <summary>Screen X of the <c>ACaret</c>-th character boundary of a word.</summary>
     function  CaretX(const AWord: THtmlWordHit; ACaret: Integer): Integer;
     procedure SetSelectable(AValue: Boolean);
     procedure AutoScrollTick(ASender: TObject);
@@ -112,9 +111,9 @@ type
     function  IsFontStored: Boolean;
   protected
     /// <summary>
-    ///   링크가 눌렸을 때 — 이벤트를 쏘고, <c>ADone</c> 을 세운 핸들러가 없으면 연다.
+    ///   When a link is clicked: fires the event, and opens it if no handler set <c>ADone</c>.
     /// </summary>
-    /// <param name="AHref">눌린 링크의 주소.</param>
+    /// <param name="AHref">Address of the clicked link.</param>
     procedure DoLinkClick(const AHref: string); virtual;
     procedure MouseDown(AButton: TMouseButton; AShift: TShiftState;
       AX, AY: Integer); override;
@@ -128,7 +127,7 @@ type
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
-    // IAccessibleControl — HTML/마크다운 문서 뷰어(읽기전용 Value=Html 원문).
+    // IAccessibleControl: HTML/Markdown document viewer (read-only Value = Html source).
     function  UIARole: TUIARole;
     function  UIAName: string;
     function  UIAValue: string;
@@ -152,102 +151,101 @@ type
     procedure UIAExpandSelf(const AExpand: Boolean);
 
     /// <summary>
-    ///   스트림에서 텍스트를 읽어 HTML 또는 마크다운으로 표시합니다.
+    ///   Reads text from a stream and shows it as HTML or Markdown.
     /// </summary>
     /// <param name="AStream">
-    ///   UTF-8 텍스트 스트림
+    ///   UTF-8 text stream
     /// </param>
     /// <param name="AAsMarkdown">
-    ///   True 면 마크다운으로 해석, False 면 HTML
+    ///   True interprets it as Markdown, False as HTML
     /// </param>
     procedure LoadFromStream(AStream: TStream; AAsMarkdown: Boolean = True);
-    /// <summary>지정한 파일에서 UTF-8 텍스트를 읽어 표시합니다. 내부적으로 LoadFromStream 을 사용합니다.</summary>
-    /// <param name="AFileName">읽을 파일 경로.</param>
-    /// <param name="AAsMarkdown">True 면 마크다운으로 해석, False 면 HTML.</param>
+    /// <summary>Reads UTF-8 text from the given file and shows it. Uses LoadFromStream internally.</summary>
+    /// <param name="AFileName">Path of the file to read.</param>
+    /// <param name="AAsMarkdown">True interprets it as Markdown, False as HTML.</param>
     procedure LoadFromFile(const AFileName: string; AAsMarkdown: Boolean = True);
 
-    /// <summary>고른 글자. 아무것도 안 골랐으면 빈 문자열.</summary>
+    /// <summary>Selected text. Empty string if nothing is selected.</summary>
     /// <remarks>
-    ///   주의: <b>보이는 것만</b> 나온다 — 스크롤 밖은 애초에 고를 수 없다. 문서 전체가
-    ///   필요하면 <see cref="Text"/> 를 쓴다.
-    ///   주의: 줄이 바뀌면 줄바꿈을, 같은 줄이면 공백을 넣는다. 렌더러가 낱말 단위로
-    ///   쪼개 놓았으므로 <b>원문 그대로는 아니다</b>(잇단 공백은 하나가 된다).
+    ///   Warning: only what is visible comes out — what is scrolled off cannot be selected in the first place.
+    ///   If you need the whole document, use <see cref="Text"/>.
+    ///   Warning: a line break is inserted when the line changes, a space within the same line. The renderer split it
+    ///   into words, so it is not the original as is (consecutive spaces become one).
     /// </remarks>
     function  SelectedText: string;
-    /// <summary>문서 전체의 글자(마크업을 걷어낸 것).</summary>
+    /// <summary>Text of the whole document (markup stripped).</summary>
     function  Text: string;
-    /// <summary>보이는 글자를 전부 고른다.</summary>
+    /// <summary>Selects all visible text.</summary>
     procedure SelectAll;
-    // IEditTarget — 읽기 전용 표시 — 복사·전체 선택만.
-    /// <summary>잘라낼 수 있으면 True.</summary>
+    // IEditTarget: read-only display: copy and select all only.
+    /// <summary>True if it can cut.</summary>
     function  CanCut: Boolean;
-    /// <summary>복사할 수 있으면 True.</summary>
+    /// <summary>True if it can copy.</summary>
     function  CanCopy: Boolean;
-    /// <summary>붙여넣을 수 있으면 True.</summary>
+    /// <summary>True if it can paste.</summary>
     function  CanPaste: Boolean;
-    /// <summary>지울 수 있으면 True.</summary>
+    /// <summary>True if it can delete.</summary>
     function  CanDelete: Boolean;
-    /// <summary>전체 선택할 수 있으면 True.</summary>
+    /// <summary>True if it can select all.</summary>
     function  CanSelectAll: Boolean;
-    /// <summary>잘라낸다.</summary>
+    /// <summary>Cuts.</summary>
     procedure EditCut;
-    /// <summary>복사한다.</summary>
+    /// <summary>Copies.</summary>
     procedure EditCopy;
-    /// <summary>붙여넣는다.</summary>
+    /// <summary>Pastes.</summary>
     procedure EditPaste;
-    /// <summary>지운다.</summary>
+    /// <summary>Deletes.</summary>
     procedure EditDelete;
-    /// <summary>전체를 선택한다.</summary>
+    /// <summary>Selects all.</summary>
     procedure EditSelectAll;
-    /// <summary>고른 것을 지운다.</summary>
+    /// <summary>Deletes the selection.</summary>
     procedure SelectNone;
-    /// <summary>고른 글자를 클립보드에 넣는다. 고른 것이 없으면 <b>문서 전체</b>를 넣는다.</summary>
-    /// <returns>넣었으면 <c>True</c>. 넣을 글이 없으면 <c>False</c>.</returns>
+    /// <summary>Puts the selected text on the clipboard. If nothing is selected, puts the whole document.</summary>
+    /// <returns><c>True</c> if put. <c>False</c> if there is no text to put.</returns>
     /// <remarks>
-    ///   주의: <b>고른 것이 없을 때 전체를 넣는 것은 일부러다.</b> 이 컨트롤은 문서를
-    ///   <b>보여 주기만</b> 하는 자리에 흔히 쓰여, 「긁지 않고 Ctrl+C」가 「아무 일도
-    ///   안 일어남」이면 사용자는 복사가 안 되는 것으로 안다.
+    ///   Warning: putting everything when nothing is selected is intentional. This control is often used where
+    ///   a document is only shown, and if "Ctrl+C without dragging" does "nothing", the user thinks copying
+    ///   does not work.
     /// </remarks>
     function  CopyToClipboard: Boolean;
 
     /// <summary>
-    ///   마크다운 원문. 설정 시 HTML 로 변환 후 표시. (런타임 전용 — 스트리밍은 Html)
+    ///   Markdown source. When set, converted to HTML and shown. (run time only: streaming is Html)
     /// </summary>
     property Markdown: string write SetMarkdown;
   published
     /// <summary>
-    ///   HTML(부분집합) 원문. 설정 시 즉시 파싱·표시. (디자인타임 스트리밍 속성)
+    ///   HTML (subset) source. When set, parsed and shown at once. (design-time streamed property)
     /// </summary>
     property Html: string read FHtml write SetHtml;
     /// <summary>
-    ///   상대 이미지 경로(img src)의 기준 폴더. 절대경로/URL 은 무시.
+    ///   Base folder for relative image paths (img src). Absolute paths/URLs ignore it.
     /// </summary>
     property BasePath: string read FBasePath write FBasePath;
-    /// <summary>글자를 마우스로 긁어 고를 수 있는가(기본 <c>True</c>).</summary>
+    /// <summary>Whether text can be drag-selected with the mouse (default <c>True</c>).</summary>
     /// <remarks>
-    ///   주의: 끄면 <c>Ctrl+C</c> 도 <c>Ctrl+A</c> 도 듣지 않는다. 배경 장식처럼 쓰는 자리
-    ///   (카드 안의 짧은 안내문 등)에서 끈다.
-    ///   주의: <b>링크 클릭과 부딪히지 않는다</b> — 끌지 않고 누른 것은 링크로 간다.
+    ///   Warning: when off, neither <c>Ctrl+C</c> nor <c>Ctrl+A</c> works. Turn it off where it is used like a
+    ///   background decoration (a short notice inside a card etc.).
+    ///   Warning: does not clash with link clicks — a press without dragging goes to the link.
     /// </remarks>
     property Selectable: Boolean read FSelectable write SetSelectable default True;
-    /// <summary>본문 좌우 안쪽 여백(96DPI 논리값). 화면에서는 현재 배율만큼 커집니다. 기본 14.</summary>
+    /// <summary>Left and right inner margin of the body (96 DPI logical). On screen it grows by the current scale. Default 14.</summary>
     property ContentMarginX: Integer read FContentMarginX write SetContentMarginX default 14;
-    /// <summary>본문 위아래 안쪽 여백(96DPI 논리값). 화면에서는 현재 배율만큼 커집니다. 기본 14.</summary>
+    /// <summary>Top and bottom inner margin of the body (96 DPI logical). On screen it grows by the current scale. Default 14.</summary>
     /// <remarks>
-    ///   주의: <b>좁은 칸에 끼워 쓸 때 0 으로 둔다</b> — 높이 130px 짜리 카드에서는 위아래
-    ///   14px 씩이 본문 <b>두 줄</b>을 잡아먹는다. 좌우는 글자가 테두리에
-    ///   붙지 않게 남겨 두는 편이 낫다.
+    ///   Warning: set 0 when embedding in a narrow cell — on a 130px-high card, 14px top and bottom eat
+    ///   two lines of body text. Left and right are better kept so the text does not touch the border.
     /// </remarks>
     property ContentMarginY: Integer read FContentMarginY write SetContentMarginY default 14;
     /// <summary>
-    ///   링크를 눌렀을 때 뷰어가 <b>스스로 기본 프로그램으로 여는가</b>. 기본 <c>True</c>.
+    ///   Whether the viewer itself opens a link with the default program when clicked. Default <c>True</c>.
     /// </summary>
     /// <remarks>
-    ///   주의: 핸들러가 <c>ADone</c> 을 세우면 이 값과 무관하게 열지 않는다 — 이 속성은
-    ///   <b>아무 핸들러도 없을 때의 기본값</b>을 정하는 것이고, 핸들러가 있으면 그쪽이 이긴다.
-    ///   <para>여는 것은 <c>ShellExecute</c> 다. 그래서 <c>http</c> 뿐 아니라 파일 경로도
-    ///   열린다 — <b>믿을 수 없는 문서를 표시하는 자리에서는 꺼 두거나</b>
-    ///   <c>OnLinkClick</c> 에서 스킴을 가려 <c>ADone</c> 으로 막는다.</para>
+    ///   Warning: if a handler sets <c>ADone</c>, it is not opened regardless of this value — this property sets
+    ///   the default when there is no handler; with a handler, the handler wins.
+    ///   <para>Opening uses <c>ShellExecute</c>. So not only <c>http</c> but also file paths are opened —
+    ///   where untrusted documents are shown, turn it off or filter the scheme in <c>OnLinkClick</c> and block
+    ///   with <c>ADone</c>.</para>
     /// </remarks>
     property OpenLinks: Boolean read FOpenLinks write FOpenLinks default True;
     property Align;
@@ -255,22 +253,22 @@ type
     property Visible;
     property TabOrder;
     property TabStop default True;
-    /// <summary>본문 글꼴. 생성자가 화면 글꼴 11pt 를 세우고, 그대로면 <c>.dfm</c> 에 쓰지 않는다.</summary>
+    /// <summary>Body font. The constructor sets the screen font at 11pt, and if unchanged it is not written to the form file.</summary>
     property Font stored IsFontStored;
     property PopupMenu;
     property OnClick;
     property OnDblClick;
     /// <summary>
-    ///   본문의 링크가 눌렸다. <c>ADone := True</c> 로 기본 동작을 끌 수 있다.
+    ///   A link in the body was clicked. <c>ADone := True</c> turns off the default action.
     /// </summary>
     property OnLinkClick: THtmlLinkClickEvent read FOnLinkClick write FOnLinkClick;
   end;
 
 
-/// <summary>람다를 <see cref="THtmlLinkClickEvent"/>(<c>OnLinkClick</c>) 로 바꾼다.</summary>
-/// <param name="AOwner">람다를 쥔 어댑터의 주인 — 보통 뷰어 자신. 주인이 해제될 때 람다도 풀린다.</param>
-/// <param name="AProc">부를 람다.</param>
-/// <returns>이벤트 프로퍼티에 대입할 메서드 포인터.</returns>
+/// <summary>Turns a lambda into a <see cref="THtmlLinkClickEvent"/> (<c>OnLinkClick</c>).</summary>
+/// <param name="AOwner">Owner of the adapter holding the lambda, usually the viewer itself. The lambda is released when the owner is freed.</param>
+/// <param name="AProc">Lambda to call.</param>
+/// <returns>Method pointer to assign to the event property.</returns>
 function MapEvent(AOwner: TComponent; const AProc: THtmlLinkClickProc): THtmlLinkClickEvent; overload;
 
 implementation

@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   현재 DB 의 스키마를 TDBTemplate 으로 추출 — Phase 4 사용자 정의 템플릿용.
+///   Extracts the schema of the current DB as a TDBTemplate — for Phase 4 user-defined templates.
 /// </summary>
 unit Data.Excel.DbSchemaExtractor;
 
@@ -15,14 +15,15 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>활성 DB 스키마를 <c>TDBTemplate</c> 으로 바꾸는 도우미. 클래스 메서드로만 쓴다.</summary>
+  /// <summary>Helper that turns the active DB schema into a <c>TDBTemplate</c>. Used through class methods only.</summary>
   TDBSchemaExtractor = class
   public
     /// <summary>
-    ///   활성 DB → TDBTemplate 변환. 사용자가 이름/설명 수정 가능하도록
-    ///   기본값만 채움.
+    ///   Converts the active DB to a TDBTemplate. Fills in only default values so that
+    ///   the user can edit the name and description.
     /// </summary>
-    /// <remarks>서버의 시스템 뷰(sys, INFORMATION_SCHEMA)는 뺀다. 여러 스키마에 있는 이름은 <c>스키마_이름</c> 이 된다.</remarks>
+    /// <remarks>Excludes the server's system views (sys, INFORMATION_SCHEMA). A name that exists in several
+    /// schemas becomes <c>schema_name</c>.</remarks>
     class function Extract(AProvider: IDatabaseProvider;
       const ATemplateName, ADescription: string): TDBTemplate; static;
   end;

@@ -1,17 +1,18 @@
-﻿{ TextEditor.SCSymbolDialog — 이모지·기호를 골라 넣는 창.
+﻿{ TextEditor.SCSymbolDialog: a window for picking and inserting emoji and symbols.
 
-  마크다운 문서에는 이모지가 흔히 들어가는데(특히 AI 가 쓴 글), 넣을 방법이 <b>윈도우 이모지
-  판(Win+.)</b>밖에 없다. 그것은 한국어로 찾을 수 없고 화살표·괘선 같은 <b>문장 기호</b>는 아예
-  담고 있지 않다. 이 창은 그 둘을 한자리에 <b>갈래별로</b> 모아 둔다.
-  주의: 찾는 칸은 걷어냈다(LumiMD 사용자 지시 2026-09-23 — 삽입 창에서 효용이 낮다). 사전의
-  찾을 말(<c>SymbolMatch</c>)은 다른 쓰임을 위해 남아 있다.
+  Markdown documents often contain emoji (especially text written by AI), and the only way to insert them is the
+  Windows emoji panel (Win+.). That cannot be searched in Korean and does not contain punctuation
+  symbols such as arrows and box-drawing lines at all. This window gathers both in one place by category.
+  Warning: the search box was removed (of little use in an insert window). The dictionary's search words
+  (<c>SymbolMatch</c>) remain for other uses.
 
-  주의: <b>격자를 새로 그린다.</b> <c>TSwatchGrid</c> 는 색 배열 전용이고 스크롤이 없다. 여기는
-  646개를 담아야 하므로 스크롤·거르기·글자 그리기가 필요하다 — 다만 칸 계산(CellRect/IndexAt)과
-  <b>호버 자리와 키보드 자리를 따로 두는</b> 짜임은 그것을 그대로 따랐다.
+  Warning: a new grid is drawn. <c>TSwatchGrid</c> is for color arrays only and has no scrolling. Here 646
+  items must be held, so scrolling, filtering and text drawing are needed; but the cell calculation
+  (CellRect/IndexAt) and the structure that keeps the hover position and the keyboard position apart follow
+  it as is.
 
-  주의: <b>고르는 일만 한다.</b> 넣는 것은 부른 쪽이 한다 — 편집기에 넣을지, 위지윅에 넣을지,
-  다른 칸에 넣을지는 이 창이 알 바가 아니다. }
+  Warning: it only picks. The caller does the inserting: whether into an editor, a WYSIWYG view or another
+  box is not this window's business. }
 unit Vcl.TextEditor.SymbolDialog;
 
 {$I Vcl.TextEditor.Defines.inc}
@@ -38,12 +39,13 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>거른 문자들을 격자로 늘어놓고 하나를 고르게 하는 컨트롤.</summary>
+  /// <summary>A control that lays out the filtered characters in a grid and lets one be picked.</summary>
   TSymbolGrid = class(TCustomControl)
   strict private
     FItems: TSymbolItems;
-    /// <summary>키보드·선택 자리. 호버와 <b>따로</b> 둔다 — 하나로 합치면 마우스가 지나가기만 해도
-    ///   선택이 바뀌어, 아래 설명 줄이 손도 대지 않은 것을 가리킨다.</summary>
+    /// <summary>Keyboard and selection position. Kept apart from hover: merged into one, merely passing the mouse
+    ///   over would change the selection, and the description line below would point to something never
+    ///   touched.</summary>
     FIndex: Integer;
     FHoverIndex: Integer;
     FScrollY: Integer;
@@ -58,7 +60,7 @@ type
     function  MaxScroll: Integer;
     procedure SetIndex(AValue: Integer);
     procedure SetScrollY(AValue: Integer);
-    /// <summary>가리킨 칸의 이름·찾을 말을 말풍선으로 세운다.</summary>
+    /// <summary>Shows the name and search words of the pointed cell in a tooltip.</summary>
     procedure UpdateHoverHint;
     procedure CMMouseLeave(var AMsg: TMessage); message CM_MOUSELEAVE;
   protected
@@ -70,81 +72,83 @@ type
     procedure MouseMove(AShift: TShiftState; AX, AY: Integer); override;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
     procedure Resize; override;
-    /// <summary>화살표를 격자가 받는다.</summary>
-    /// <remarks>주의: 없으면 VCL 이 화살표를 <b>포커스 이동</b>(대화상자 키)으로 먹어 <c>KeyDown</c> 까지
-    ///   오지 않는다. 예전에는 찾는 칸에서 폼이 화살표를 넘겨 줘 가려져 있다가, 칸을 걷고
-    ///   격자가 직접 포커스를 받으면서 드러났다(사용자 신고 2026-09-23).</remarks>
+    /// <summary>The grid receives the arrow keys.</summary>
+    /// <remarks>Warning: without this the VCL consumes the arrows as focus movement (dialog keys) and they
+    ///   do not reach <c>KeyDown</c>.</remarks>
     function  WantKeyDlgCode: Word; override;
-    /// <summary>Enter 를 격자가 받는다 — 담기다.</summary>
-    /// <remarks>주의: 없으면 VCL 이 Enter 를 <b>대화상자 키</b>로 돌려 폼의 기본 단추를 눌러 창이
-    ///   닫힌다(사용자 신고 2026-09-23). <c>DLGC_WANTALLKEYS</c> 로 풀면 Esc 까지 먹어 창을 닫을
-    ///   수 없게 되므로 Enter 하나만 청한다.</remarks>
+    /// <summary>The grid receives Enter, which adds to the collection.</summary>
+    /// <remarks>Warning: without this the VCL treats Enter as a dialog key, pressing the form's default
+    ///   button and closing the window. Solving it with <c>DLGC_WANTALLKEYS</c> would swallow Esc too and make the
+    ///   window impossible to close, so only Enter is requested.</remarks>
     procedure CMWantSpecialKey(var AMsg: TCMWantSpecialKey); message CM_WANTSPECIALKEY;
   public
     constructor Create(AOwner: TComponent); override;
 
-    /// <summary>칸 하나의 바깥 사각형(클라이언트 좌표, 스크롤 반영).</summary>
+    /// <summary>Outer rectangle of one cell (client coordinates, scroll applied).</summary>
     function  CellRect(AIndex: Integer): TRect;
-    /// <summary>그 자리에 놓인 칸의 번호. 없으면 -1.</summary>
+    /// <summary>Index of the cell at that position. -1 if there is none.</summary>
     function  IndexAt(AX, AY: Integer): Integer;
-    /// <summary>고른 칸이 화면 안에 들어오도록 스크롤한다.</summary>
+    /// <summary>Scrolls so that the picked cell is on screen.</summary>
     procedure EnsureVisible;
-    /// <summary>보여 줄 것을 갈아 끼운다. 자리는 맨 앞으로 돌아간다.</summary>
+    /// <summary>Swaps what is shown. The position goes back to the start.</summary>
     procedure SetItems(const AValue: TSymbolItems);
-    /// <summary>세로 스크롤을 다룰 때 필요한 값 — 창이 스크롤바에 실어 준다.</summary>
+    /// <summary>Values needed to handle vertical scrolling: the window puts them on the scroll bar.</summary>
     function  ContentHeight: Integer;
 
     property Count: Integer read GetRows;
     property ItemIndex: Integer read FIndex write SetIndex;
-    /// <summary>고른 항목. 고른 것이 없으면 빈 레코드.</summary>
+    /// <summary>The picked item. An empty record if nothing is picked.</summary>
     property Selected: TSymbolItem read GetSelected;
     property ScrollY: Integer read FScrollY write SetScrollY;
 
-    /// <summary>고른 자리가 바뀔 때.</summary>
+    /// <summary>When the picked position changes.</summary>
     property OnChange: TNotifyEvent read FOnChange write FOnChange;
-    /// <summary>확정할 때(더블클릭·Enter).</summary>
+    /// <summary>When confirming (double-click, Enter).</summary>
     property OnChoose: TNotifyEvent read FOnChoose write FOnChoose;
 
   public
     function AutomationKind: TAutomationKind; override;
   end;
 
-  /// <summary>이모지·기호를 골라 넣는 대화상자.</summary>
+  /// <summary>A dialog for picking and inserting emoji and symbols.</summary>
   TSymbolDialog = class(TReadyDialog)
   private
     FGroups: TListBox;
     FGrid: TSymbolGrid;
     FBar: TScrollBar;
-    { 담은 것 — 푸터 왼쪽의 편집 칸. 「무엇을 골랐는지」가 눈에 보여야 여러 개를 담을 마음이 든다.
-      주의: <b>손으로 고칠 수 있다</b>(사용자 지시 2026-09-23 — 「하나 빼기」 단추 대신 칸에서 직접 지운다).
-      그래서 넣을 글은 이 칸의 <b>글자 그대로</b>다. }
+    { The collection: the edit box at the left of the footer. "What has been picked" must be visible for one to want to
+      collect several.
+      Warning: it can be edited by hand (items are deleted directly in the box instead of a "remove one"
+      button). So the text to insert is the text of this box as is. }
     FBasket: TEdit;
     FFooter: TDialogFooter;
 
-    { 주의: <b>담아 두었다 한꺼번에 넣는다.</b> 이모지는 <c>✅ ⚠️ 📌</c> 처럼 여러 개를 잇달아
-      넣는 일이 잦은데, 하나 고를 때마다 창이 닫히면 <b>같은 창을 서너 번 다시 열어야</b> 한다
-      (사용자 지시 2026-09-10). 더블클릭(또는 Enter)은 <b>담기</b>이고, 확인이 <b>한꺼번에 넘긴다</b>.
-      주의: 그래도 아무것도 담지 않고 확인을 누르면 가리키는 것 하나가 들어간다.
-      주의: 이 배열은 <b>최근 목록</b>을 올리는 데만 쓴다 — 넣을 글은 칸이 정한다. }
+    { Warning: items are collected and inserted all at once. Emoji like <c>✅ ⚠️ 📌</c> are often inserted several
+      in a row, and if the window closed after each pick, the same window would have to be reopened three or
+      four times. Double-click (or Enter) collects, and OK hands them over at once.
+      Warning: still, pressing OK with nothing collected inserts the one pointed at.
+      Warning: this array is used only to update the recent list: the box decides the text to insert. }
     FPicked: TArray<string>;
     FText: string;
-    /// <summary>스크롤바와 격자가 서로를 밀어 되돌리는 것을 막는다.</summary>
+    /// <summary>Keeps the scroll bar and the grid from pushing each other back.</summary>
     FSyncing: Boolean;
-    /// <summary>다시 채우는 도중에 갈래 선택을 바꾸면 <c>OnSelect</c> 로 다시 들어온다 — 한 번만 돌게 막는다.</summary>
+    /// <summary>Changing the category selection while refilling re-enters through <c>OnSelect</c>: blocked so that it
+    ///   runs only once.</summary>
     FFilling: Boolean;
 
     procedure BuildContent;
     procedure Refill;
     procedure RefillCore;
     procedure SyncBar;
-    /// <summary>담은 것 칸을 푸터 왼쪽, 단추 앞까지 앉힌다(푸터는 단추만 앉힌다).</summary>
+    /// <summary>Places the collection box from the left of the footer up to the buttons (the footer places only the
+    ///   buttons).</summary>
     procedure LayoutFooter;
 
     procedure DoGroupSelect(ASender: TObject; AIndex: Integer);
     procedure DoGridChange(ASender: TObject);
     procedure DoGridChoose(ASender: TObject);
     procedure DoBarChange(ASender: TObject);
-    { 담은 것을 하나 더한다(같은 글자를 거듭 담는 것도 허용 — 「✅✅」 를 적고 싶을 수 있다). }
+    { Adds one more to the collection (adding the same character again is allowed: one may want to write "✅✅"). }
     procedure PickCurrent;
     procedure DoBasketChange(ASender: TObject);
     procedure DoFooterClick(AButton: TDialogButton);
@@ -156,17 +160,17 @@ type
     procedure CMDialogKey(var AMsg: TCMDialogKey); message CM_DIALOGKEY;
     procedure Resize; override;
   public
-    /// <summary>창을 띄워 문자를 고르게 합니다 — <b>여러 개를 담을 수 있습니다</b>.</summary>
-    /// <param name="AText">담은 글자를 이어 붙인 것. 취소하면 손대지 않습니다.</param>
-    /// <returns>확인을 눌렀으면 True.</returns>
+    /// <summary>Shows the window for picking characters: several can be collected.</summary>
+    /// <param name="AText">The collected characters joined. Not touched on cancel.</param>
+    /// <returns>True if OK was pressed.</returns>
     /// <remarks>
-    ///   주의: 고른 글자는 <see cref="SymbolTouch"/> 로 최근 목록 맨 앞에 온다. 그 목록을
-    ///   <b>저장하는 것은 부른 쪽의 몫</b>이다(<see cref="SymbolRecentText"/>).
+    ///   Warning: picked characters come to the front of the recent list through <see cref="SymbolTouch"/>.
+    ///   Saving that list is the caller's job (<see cref="SymbolRecentText"/>).
     /// </remarks>
     class function Execute(out AText: string): Boolean; static;
   end;
 
-/// <summary>이모지·기호를 하나 고른다 — <see cref="TSymbolDialog.Execute"/> 의 짧은 이름.</summary>
+/// <summary>Picks one emoji or symbol: a short name for <see cref="TSymbolDialog.Execute"/>.</summary>
 function PickSymbol(out AText: string): Boolean;
 
 resourcestring

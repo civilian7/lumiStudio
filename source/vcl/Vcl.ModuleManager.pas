@@ -1,32 +1,34 @@
 ﻿/// <summary>
-///   런타임 패키지 모듈 로더. .fpl 패키지를 로드하고 이름으로 폼을 생성/표시합니다.
-///   생성된 폼이 모두 닫히면 해당 패키지를 안전하게(지연) 언로드합니다.
+///   Run-time package module loader. Loads .fpl packages and creates and shows forms by name.
+///   When all created forms are closed, unloads the package safely (deferred).
 /// </summary>
 /// <remarks>
-///   로드 대상 .fpl 의 폼 클래스는 자기 유닛에서 반드시 양쪽 모두 계약을 지켜야 합니다:
-///   ① initialization 에서 RegisterClass(TfrmXxx) — 그래야 GetClass 로 찾을 수 있습니다.
-///   ② finalization 에서 UnregisterClass(TfrmXxx) — 그래야 패키지 언로드(UnloadPackage) 후
-///   해제된 코드 영역을 가리키는 댕글링 클래스 참조가 전역 클래스 레지스트리에 남지 않습니다.
-///   ②를 빠뜨려도 본 매니저가 Destroy 시 방어적으로 UnregisterClass 를 호출하지만,
-///   모듈 작성자는 두 훅을 항상 짝으로 작성해야 합니다.
+///   Form classes of a .fpl to be loaded must keep both sides of the contract in their own unit:
+///   (1) RegisterClass(TfrmXxx) in initialization, so that GetClass can find it.
+///   (2) UnregisterClass(TfrmXxx) in finalization, so that after package unload (UnloadPackage) no dangling class
+///   reference pointing at freed code remains in the global class registry.
+///   Even if (2) is missing, this manager defensively calls UnregisterClass on Destroy, but module authors must always
+///   write the two hooks as a pair.
 ///
-///   폼은 TCustomForm([[Vcl.Forms]]) 계열이면 ShowModal 시 Request/Response 파라미터([[System.Value]])를
-///   주고받을 수 있습니다.
+///   If the form is of the TCustomForm ([[Vcl.Forms]]) family, ShowModal can exchange Request/Response parameters
+///   ([[System.Value]]).
 ///
-///   <b>호스트와 패키지는 같은 런타임을 써야 합니다</b>: 호스트 프로그램은 <c>runtimePackages</c> 로 짓는다(<c>.lumiproj</c>
-///   의 설정). 정적으로 지은 호스트는 패키지가 <c>vcl.fpl</c> 을 또 하나 불러와 런타임이 둘이 되고, 로드가 접근 위반으로
-///   죽는다.
+///   <c>The host and packages must use the same runtime</c>: build the host program with <c>runtimePackages</c> (the
+///   setting of <c>.lumiproj</c>). In a statically built host, the package loads another <c>vcl.fpl</c>, making two
+///   runtimes, and loading dies with an access violation.
 ///
-///   <b>폼의 수명 = 패키지의 수명</b>: 마지막 폼이 해제되고 점유(<c>Hold</c>)도 없으면 패키지는 메시지 루프에서 내려간다.
-///   <c>Open</c> 으로 만든 폼은 닫으면 해제된다(폼이 <c>OnClose</c> 를 스스로 정했다면 그 결정을 따른다). 같은 화면을 여러 개
-///   띄울 수 있고(소유자 없음), 패키지를 내리기 전에 그 폼·클래스를 가리키는 <b>인터페이스 참조도 놓아야</b> 한다 —
-///   해제는 패키지 코드(<c>_Release</c>)이므로 내려간 뒤에 놓으면 접근 위반이다.
+///   <c>Form lifetime = package lifetime</c>: when the last form is freed and there is no hold (<c>Hold</c>), the
+///   package is unloaded in the message loop. A form made with <c>Open</c> is freed when closed (if the form set
+///   <c>OnClose</c> itself, that decision is followed). Several of the same screen can be open (no owner), and before
+///   unloading a package, <c>interface references</c> to its forms and classes must also be released: release is
+///   package code (<c>_Release</c>), so releasing after unload is an access violation.
 ///
-///   <b>버전 관리 지점</b>: <c>OnBeforeLoad</c> 가 패키지를 로드하기 직전에 불려, 경로를 바꾸거나(버전 폴더·새 판) 막을 수 있다.
+///   <c>Version management point</c>: <c>OnBeforeLoad</c> is called just before loading a package, so the path can be
+///   changed (version folder, new release) or blocked.
 ///
-///   본 매니저는 VCL 메인 스레드 전용입니다(워커 스레드에서 호출 금지). 패키지 언로드는
-///   항상 메시지 루프로 지연됩니다 — 방금 닫힌 폼(그 패키지의 코드)이 콜스택에 남아있는 상태로
-///   즉시 UnloadPackage 하면 실행 중인 코드 영역이 해제되어 크래시하기 때문입니다.
+///   This manager is for the VCL main thread only (do not call from worker threads). Package unload is always deferred
+///   to the message loop: calling UnloadPackage at once while the just-closed form (that package's code) is still on
+///   the call stack would free running code and crash.
 /// </remarks>
 unit Vcl.ModuleManager;
 
@@ -52,27 +54,28 @@ resourcestring
 
 type
   /// <summary>
-  ///   이동 가드. <c>AAllow := False</c> 로 두면 이동을 <b>취소</b>한다.
+  ///   Navigation guard. Setting <c>AAllow := False</c> <c>cancels</c> the navigation.
   /// </summary>
-  /// <param name="AFrom">현재 경로(없으면 빈 문자열).</param>
-  /// <param name="ATo">이동하려는 경로.</param>
-  /// <param name="AAllow">허용 여부. 기본 True.</param>
+  /// <param name="AFrom">Current path (empty string if none).</param>
+  /// <param name="ATo">Path to navigate to.</param>
+  /// <param name="AAllow">Whether to allow. Default True.</param>
   TRouteGuard = reference to procedure(const AFrom, ATo: string; var AAllow: Boolean);
 
-  /// <summary>화면 폼이 선택적으로 구현하는 계약. 미구현 폼도 TWinForm 경로로 동작합니다.</summary>
+  /// <summary>Contract a screen form may optionally implement. Forms that do not implement it work through the TWinForm
+/// path.</summary>
   IScreen = interface
     ['{9DEC7D7F-0F09-4806-9715-094F8022C10E}']
-    /// <summary>닫기 가능 여부(저장 확인 등)를 판정합니다.</summary>
-    /// <returns>닫아도 되면 True, 취소해야 하면 False.</returns>
+    /// <summary>Judges whether it can be closed (save confirmation etc.).</summary>
+    /// <returns>True if it may close, False if it must be canceled.</returns>
     function  CanClose: Boolean;
-    /// <summary>화면의 표시 제목을 반환합니다.</summary>
-    /// <returns>표시할 제목 문자열.</returns>
+    /// <summary>Returns the display title of the screen.</summary>
+    /// <returns>Title string to show.</returns>
     function  GetCaption: string;
-    /// <summary>화면이 표시된 직후 호출되는 훅입니다.</summary>
+    /// <summary>Hook called right after the screen is shown.</summary>
     procedure ScreenActivated;
   end;
 
-  /// <summary>논리 화면ID → (패키지, 폼) 매핑 정보.</summary>
+  /// <summary>Mapping from a logical screen ID to (package, form).</summary>
   TScreenInfo = record
     ScreenId: string;
     PackageName: string;
@@ -80,7 +83,7 @@ type
   end;
 
   /// <summary>
-  ///   로드된 단일 패키지(.fpl). 자신이 생성한 폼 목록을 추적합니다.
+  ///   One loaded package (.fpl). Tracks the list of forms it created.
   /// </summary>
   TModulePackage = class(TComponent)
   strict private
@@ -103,51 +106,55 @@ type
     destructor Destroy; override;
 
     /// <summary>
-    ///   'T' + AFormName 클래스를 찾아 폼을 생성합니다(없으면 nil).
-    ///   생성된 폼은 <b>소유자가 없고</b> 패키지가 수명을 쥡니다 — 같은 화면을 여러 개 띄워도 폼 파일의 <c>Name</c> 이
-    ///   겹치지 않고(<c>Application</c> 소유면 두 번째가 중복 이름 오류), 패키지를 내릴 때 남은 폼은 패키지가 해제합니다.
-    ///   내부적으로 찾은 폼 클래스를 기록해두었다가, 패키지 언로드 시 방어적으로
-    ///   UnregisterClass 합니다(I-1).
+    ///   Finds the class 'T' + AFormName and creates the form (nil if none).
+    ///   The created form <c>has no owner</c> and the package holds its lifetime: several of the same screen do not
+    ///   collide on the form file's <c>Name</c> (with <c>Application</c> ownership the second would be a duplicate name
+    ///   error), and remaining forms are freed by the package when it unloads. The form class found is recorded
+    ///   internally and defensively UnregisterClass'ed on package unload.
     /// </summary>
     function CreateForm(const AFormName: string; AFreeOnClose: Boolean = True): TWinForm;
 
-    /// <summary>현재 살아있는 폼 수.</summary>
+    /// <summary>Number of live forms now.</summary>
     property Count: Integer read GetCount;
-    /// <summary>폼이 아닌 점유(<c>TFormManager.Hold</c>) 수 — 업무 패키지 이 만든 서비스 객체·콜백 등.</summary>
+    /// <summary>Number of non-form holds (<c>TFormManager.Hold</c>): service objects, callbacks etc. made by the business
+/// package.</summary>
     property HoldCount: Integer read FHolds;
-    /// <summary>폼이나 점유가 하나라도 있다(언로드 대상이 아니다).</summary>
+    /// <summary>There is at least one form or hold (not a target for unload).</summary>
     function InUse: Boolean;
-    /// <summary>폼이 아닌 점유 수를 하나 늘려 패키지 언로드를 막고 마지막 사용 시각을 갱신합니다.</summary>
+    /// <summary>Increases the non-form hold count by one to prevent package unload, and updates the last used
+/// time.</summary>
     procedure AddHold;
-    /// <summary>점유를 하나 풀고 마지막 사용 시각을 갱신합니다. 폼과 점유가 모두 없으면 OnEmpty 를 호출합니다.</summary>
-    /// <remarks>주의: 점유 수가 이미 0 이어도 사용 시각이 갱신되어 유휴 언로드가 늦어질 수 있습니다.</remarks>
+    /// <summary>Releases one hold and updates the last used time. Calls OnEmpty if there are neither forms nor
+/// holds.</summary>
+    /// <remarks>Warning: even if the hold count is already 0, the used time is updated and idle unload may be
+    /// delayed.</remarks>
     procedure ReleaseHold;
-    /// <summary>패키지를 로드할 때 LoadPackage 에 전달한 .fpl 파일 경로.</summary>
+    /// <summary>Path of the .fpl file passed to LoadPackage when loading the package.</summary>
     property FileName: string read FFileName;
-    /// <summary>로드된 패키지의 Windows 모듈 핸들.</summary>
+    /// <summary>Windows module handle of the loaded package.</summary>
     property Handle: HMODULE read FHandle;
-    /// <summary>마지막으로 사용(CreateForm 호출)된 시각(GetTickCount64). LRU keep-alive 판단에 쓰입니다.</summary>
+    /// <summary>Time (GetTickCount64) last used (CreateForm called). Used for LRU keep-alive decisions.</summary>
     property LastUsed: UInt64 read FLastUsed write FLastUsed;
-    /// <summary>매니저가 로드된 패키지를 찾는 데 사용하는 이름(대소문자 무시).</summary>
+    /// <summary>Name the manager uses to find a loaded package (case-insensitive).</summary>
     property ModuleName: string read FModuleName;
-    /// <summary>True 이면 유휴 상태(Count=0)여도 UnloadIdle 이 언로드하지 않습니다.</summary>
+    /// <summary>If True, UnloadIdle does not unload it even when idle (Count=0).</summary>
     property Pinned: Boolean read FPinned write FPinned;
 
     /// <summary>
-    ///   살아있는 폼 수가 0 이 되는 순간(마지막 폼이 닫힐 때) 호출됩니다.
-    ///   매니저가 이 콜백에서 유휴 언로드를 지연 큐잉합니다(모달리스 자동 정리, I-3).
+    ///   Called the moment the number of live forms becomes 0 (when the last form closes).
+    ///   The manager queues a deferred idle unload in this callback (automatic cleanup for modeless).
     /// </summary>
     property OnEmpty: TProc read FOnEmpty write FOnEmpty;
     /// <summary>
-    ///   언로드 직전에 <b>추적하지 못한 잔류물</b>(업무 코드가 직접 만든 팝업·데이터모듈·프레임 등)을
-    ///   해제했으면 그 설명 목록과 함께 호출됩니다(<c>TModuleResidents</c>).
+    ///   Called, with the list of descriptions, when <c>untracked residue</c> (popups, data modules, frames etc.
+    ///   created directly by business code) was freed just before unload (<c>TModuleResidents</c>).
     /// </summary>
     property OnResidents: TProc<TModulePackage, TArray<string>> read FOnResidents write FOnResidents;
   end;
 
   /// <summary>
-  ///   패키지를 <b>로드하기 직전</b>의 요청 — 버전 관리 지점. 처리기는 파일 경로를 바꾸거나(버전 폴더 고르기·새 판 받기)
-  ///   <see cref="Cancel"/> 로 로드를 막을 수 있다.
+  ///   Request <c>just before loading</c> a package: the version management point. The handler can change the file path
+  ///   (pick a version folder, fetch a new release) or block loading with <see cref="Cancel"/>.
   /// </summary>
   TModuleLoadRequest = class
   private
@@ -157,34 +164,36 @@ type
     FReason: string;
   public
     constructor Create(const APackageName, AFileName: string);
-    /// <summary>로드를 막는다. <c>TFormManager</c> 가 <see cref="EModuleLoadCancelled"/> 를 낸다.</summary>
-    /// <param name="AReason">이유(오류 글에 들어간다).</param>
+    /// <summary>Blocks loading. <c>TFormManager</c> raises <see cref="EModuleLoadCancelled"/>.</summary>
+    /// <param name="AReason">Reason (goes into the error text).</param>
     procedure Cancel(const AReason: string = '');
-    /// <summary>막았는지.</summary>
+    /// <summary>Whether it was blocked.</summary>
     property Cancelled: Boolean read FCancelled;
-    /// <summary>로드할 패키지 파일의 전체 경로. 처리기가 바꾸면 그 파일을 로드한다(파일이 없으면 <c>EFileNotFoundException</c>).</summary>
+    /// <summary>Full path of the package file to load. If the handler changes it, that file is loaded
+/// (<c>EFileNotFoundException</c> if the file is missing).</summary>
     property FileName: string read FFileName write FFileName;
-    /// <summary>패키지 이름(확장자 없이).</summary>
+    /// <summary>Package name (without extension).</summary>
     property PackageName: string read FPackageName;
-    /// <summary>막은 이유.</summary>
+    /// <summary>Reason for blocking.</summary>
     property Reason: string read FReason;
   end;
 
-  /// <summary>패키지를 로드하기 직전에 부르는 처리기(<see cref="TFormManager.OnBeforeLoad"/>).</summary>
+  /// <summary>Handler called just before loading a package (<see cref="TFormManager.OnBeforeLoad"/>).</summary>
   TModuleBeforeLoadEvent = reference to procedure(const ARequest: TModuleLoadRequest);
 
-  /// <summary>처리기가 패키지 로드를 막았다.</summary>
+  /// <summary>The handler blocked the package load.</summary>
   EModuleLoadCancelled = class(Exception);
 
-  /// <summary>패키지 로드/언로드 알림.</summary>
+  /// <summary>Package load/unload notification.</summary>
   TModuleEvent = reference to procedure(const APackage: TModulePackage);
 
-  /// <summary>언로드 직전 잔류물 정리 알림. <c>AFreed</c> 는 해제한 객체의 설명.</summary>
+  /// <summary>Notification of residue cleanup just before unload. <c>AFreed</c> is the descriptions of the freed
+/// objects.</summary>
   TModuleResidentsEvent = reference to procedure(const APackage: TModulePackage;
     const AFreed: TArray<string>);
 
   /// <summary>
-  ///   모듈(폼 패키지) 매니저 싱글톤. 패키지 로드 + 이름으로 폼 Open/ShowModal.
+  ///   Module (form package) manager singleton. Loads packages + opens forms by name (Open/ShowModal).
   /// </summary>
   TFormManager = class
   strict private
@@ -196,16 +205,16 @@ type
     class destructor Destroy;
     class function GetInstance: TFormManager; static;
   strict private
-    { 주의: 히스토리는 인덱스 기반이다 — 스택이면 뒤로만 갈 수 있어 Forward 가 불가능하다.
-      현재 위치를 FHistoryIndex 가 가리키고, 새 이동은 그 뒤를 잘라낸 뒤 덧붙인다
-      (브라우저와 같은 동작). }
+    { Warning: the history is index-based: a stack could only go back, making Forward impossible.
+      FHistoryIndex points at the current position, and a new navigation cuts off what follows and appends
+      (the same behavior as a browser). }
     FHistory: TList<string>;
     FHistoryIndex: Integer;
     FGuards: TList<TRouteGuard>;
     FItems: TObjectDictionary<string, TModulePackage>;
     FKeepAlive: Integer;
     FIdleUnloadMs: Cardinal;
-    FIdleTimer: TObject;   // Vcl.ExtCtrls.TTimer — 유휴 시간이 다 된 패키지를 다시 보러 온다
+    FIdleTimer: TObject;   // Vcl.ExtCtrls.TTimer: comes back to look at packages whose idle time is up
     FModulePath: string;
     FPackageExtension: string;
     FScreens: TDictionary<string, TScreenInfo>;
@@ -222,41 +231,42 @@ type
     procedure IdleTimerTick(Sender: TObject);
     function  ResolveScreen(const AScreenId: string): TScreenInfo;
     /// <summary>
-    ///   등록된 <b>경로 패턴</b>에서 실제 경로를 찾아 화면 정보와 경로 파라미터를 돌려준다.
+    ///   Finds a real path among the registered <c>path patterns</c> and returns the screen information and path
+    ///   parameters.
     /// </summary>
-    /// <param name="ARoute">실제 경로(예: <c>order/1024</c>).</param>
-    /// <param name="AInfo">찾은 화면 정보.</param>
+    /// <param name="ARoute">Actual path (e.g. <c>order/1024</c>).</param>
+    /// <param name="AInfo">Screen information found.</param>
     /// <param name="AParams">
-    ///   경로에서 뽑은 파라미터(<c>:id</c> → <c>id</c>)를 <b>여기에 채운다</b>. nil 이면 새로 만든다.
-    ///   주의: 이미 있는 키는 덮어쓰지 않는다 — 호출자가 넘긴 값이 이기고, 경로 값은 기본값 성격이다.
+    ///   Parameters pulled from the path (<c>:id</c> to <c>id</c>) are <c>filled in here</c>. If nil, a new one is made.
+    ///   Warning: existing keys are not overwritten: values passed by the caller win, and path values act as defaults.
     /// </param>
-    /// <returns>일치하는 패턴이 있으면 True.</returns>
+    /// <returns>True if a matching pattern exists.</returns>
     function  MatchRoute(const ARoute: string; out AInfo: TScreenInfo;
       var AParams: IValue): Boolean;
-    /// <summary>등록된 가드에 이동 허가를 묻는다. 하나라도 거부하면 False.</summary>
+    /// <summary>Asks the registered guards for permission to navigate. False if even one refuses.</summary>
     function  CanLeave(const ATo: string): Boolean;
   public
     constructor Create;
     destructor Destroy; override;
 
-    /// <summary>히스토리를 한 칸 <b>앞으로</b> 이동한다. 앞이 없으면 nil.</summary>
-    /// <param name="AParams">화면의 Request 로 전달할 파라미터.</param>
-    /// <returns>화면의 Response. 이동하지 않았으면 nil.</returns>
+    /// <summary>Moves one step <c>forward</c> in the history. nil if there is nothing ahead.</summary>
+    /// <param name="AParams">Parameters passed as the screen's Request.</param>
+    /// <returns>The screen's Response. nil if it did not navigate.</returns>
     function GoForward(const AParams: IValue = nil): IValue;
-    /// <summary>뒤로 갈 수 있는지.</summary>
+    /// <summary>Whether it can go back.</summary>
     function CanGoBack: Boolean;
-    /// <summary>앞으로 갈 수 있는지.</summary>
+    /// <summary>Whether it can go forward.</summary>
     function CanGoForward: Boolean;
-    /// <summary>현재 위치한 경로. 히스토리가 비어 있으면 빈 문자열.</summary>
+    /// <summary>Path currently located at. Empty string if the history is empty.</summary>
     function CurrentRoute: string;
 
     /// <summary>
-    ///   이동 가드를 추가한다. <b>모든 이동 전에</b> 등록 순서대로 호출되며, 하나라도
-    ///   <c>AAllow := False</c> 로 두면 이동이 취소된다.
+    ///   Adds a navigation guard. Called in registration order <c>before every navigation</c>; if even one sets
+    ///   <c>AAllow := False</c>, the navigation is canceled.
     /// </summary>
     /// <remarks>
-    ///   미저장 확인·권한 검사를 화면마다 복붙하지 않기 위한 장치다(설계서 3-3).
-    ///   <c>Navigate</c>·<c>GoBack</c>·<c>GoForward</c> 가 모두 이 체인을 지난다.
+    ///   A device to avoid copy-pasting unsaved checks and permission checks per screen (design 3-3).
+    ///   <c>Navigate</c>, <c>GoBack</c> and <c>GoForward</c> all go through this chain.
     ///   <code>
     ///   Router.AddGuard(
     ///     procedure(const AFrom, ATo: string; var AAllow: Boolean)
@@ -266,157 +276,168 @@ type
     ///     end);
     ///   </code>
     /// </remarks>
-    /// <param name="AGuard">추가할 가드.</param>
+    /// <param name="AGuard">Guard to add.</param>
     procedure AddGuard(AGuard: TRouteGuard);
-    /// <summary>등록된 가드를 모두 제거한다.</summary>
+    /// <summary>Removes all registered guards.</summary>
     procedure ClearGuards;
-    /// <summary>AddGuard 로 단 가드 하나를 뗀다. 같은 익명 함수 참조를 넘긴다.</summary>
+    /// <summary>Removes one guard attached with AddGuard. Pass the same anonymous function reference.</summary>
     /// <remarks>
-    ///   주의: 화면이 닫히며 가드를 그대로 두면, 그 가드가 해제된 폼의 필드를 읽는다 — 화면이 단 가드는 화면이 닫힐 때
-    ///   뗀다. 패키지를 내릴 때는 그 패키지 코드로 된 가드를 매니저가 알아서 뗀다.
+    ///   Warning: if a screen closes and leaves its guard, the guard reads fields of a freed form: remove guards a
+    ///   screen attached when it closes. When a package is unloaded, the manager removes guards made of that package's
+    ///   code itself.
     /// </remarks>
-    /// <param name="AGuard">뗄 가드.</param>
+    /// <param name="AGuard">Guard to remove.</param>
     procedure RemoveGuard(AGuard: TRouteGuard);
-    /// <summary>이동 가드가 허용하면 히스토리를 한 칸 <b>뒤로</b> 이동해 이전 화면을 모달로 표시한다.</summary>
-    /// <param name="AParams">화면의 Request 로 전달할 파라미터.</param>
-    /// <returns>화면의 Response. 뒤로 갈 항목이 없거나 가드가 거부하면 nil.</returns>
+    /// <summary>If the navigation guards allow, moves one step <c>back</c> in the history and shows the previous screen
+/// modally.</summary>
+    /// <param name="AParams">Parameters passed as the screen's Request.</param>
+    /// <returns>The screen's Response. nil if there is nothing to go back to or a guard refuses.</returns>
     function GoBack(const AParams: IValue = nil): IValue;
-    /// <summary>패키지명(대소문자 무시)이 현재 로드되어 있는지 여부.</summary>
+    /// <summary>Whether the package name (case-insensitive) is currently loaded.</summary>
     function IsLoaded(const APackageName: string): Boolean;
     /// <summary>
-    ///   화면ID 로 이동(모달 표시)한 뒤 Response 를 반환합니다. 히스토리에 기록되어
-    ///   GoBack 으로 되돌아올 수 있습니다.
+    ///   Navigates (modal display) to a screen ID and returns the Response. Recorded in the history, so GoBack can
+    ///   return.
     /// </summary>
-    /// <param name="AScreenId">등록된 논리 화면ID.</param>
-    /// <param name="AParams">화면의 Request 로 전달할 파라미터.</param>
-    /// <returns>화면의 Response 파라미터.</returns>
-    /// <exception cref="EClassNotFound">AScreenId 가 등록되어 있지 않은 경우 발생.</exception>
+    /// <param name="AScreenId">Registered logical screen ID.</param>
+    /// <param name="AParams">Parameters passed as the screen's Request.</param>
+    /// <returns>The screen's Response parameters.</returns>
+    /// <exception cref="EClassNotFound">Raised if AScreenId is not registered.</exception>
     function Navigate(const AScreenId: string; const AParams: IValue = nil): IValue;
     /// <summary>
-    ///   패키지를 로드(필요 시)하고 폼을 생성해 반환합니다(모달리스). 호출자가 표시/관리.
+    ///   Loads the package (if needed), creates the form and returns it (modeless). The caller shows and manages it.
     /// </summary>
     function Open(const APackageName, AFormName: string): TWinForm;
     /// <summary>
-    ///   패키지의 폼을 만들어 <b>모달</b>로 띄우고, 닫히면 해제한다. 보이기 전에 <paramref name="ABeforeShow"/> 로 폼을
-    ///   손볼 수 있다(값 채우기 등). 반환값은 모달 결과.
+    ///   Creates the package's form, shows it <c>modally</c> and frees it when closed. Before showing, the form can be
+    ///   adjusted with <paramref name="ABeforeShow"/> (filling values etc.). The return value is the modal result.
     /// </summary>
     function ShowModalForm(const APackageName, AFormName: string; const ABeforeShow: TProc<TWinForm>): Integer;
-    /// <summary>등록된 화면 ID 가 가리키는 패키지·폼(없으면 예외).</summary>
+    /// <summary>Package and form the registered screen ID points to (exception if none).</summary>
     function GetScreenInfo(const AScreenId: string): TScreenInfo;
     /// <summary>
-    ///   RegisterScreen 으로 등록된 논리 화면ID 를 해석해 Open 을 호출합니다. 생성된 폼이
-    ///   IScreen 을 지원하면 반환하기 전에 ScreenActivated 를 호출합니다.
+    ///   Resolves a logical screen ID registered with RegisterScreen and calls Open. If the created form supports
+    ///   IScreen, calls ScreenActivated before returning.
     /// </summary>
-    /// <param name="AScreenId">등록된 논리 화면ID.</param>
-    /// <returns>생성된 폼(모달리스). 호출자가 표시/관리.</returns>
-    /// <exception cref="EClassNotFound">AScreenId 가 등록되어 있지 않은 경우 발생.</exception>
+    /// <param name="AScreenId">Registered logical screen ID.</param>
+    /// <returns>The created form (modeless). The caller shows and manages it.</returns>
+    /// <exception cref="EClassNotFound">Raised if AScreenId is not registered.</exception>
     function OpenScreen(const AScreenId: string): TWinForm;
     /// <summary>
-    ///   패키지를 로드(필요 시)하고 고정(Pinned)합니다. 고정된 패키지는 폼이 모두 닫혀
-    ///   유휴 상태가 되어도 UnloadIdle 이 언로드하지 않습니다.
+    ///   Loads the package (if needed) and pins it. A pinned package is not unloaded by UnloadIdle even when all forms
+    ///   close and it is idle.
     /// </summary>
-    /// <param name="APackageName">고정할 패키지명(대소문자 무시).</param>
+    /// <param name="APackageName">Package name to pin (case-insensitive).</param>
     procedure Pin(const APackageName: string);
-    /// <summary>논리 화면ID 를 (패키지, 폼)에 매핑 등록합니다. 이미 등록된 ID 는 덮어씁니다.</summary>
-    /// <param name="AScreenId">논리 화면ID(대소문자 무시).</param>
-    /// <param name="APackageName">화면 폼이 속한 패키지명.</param>
-    /// <param name="AFormName">화면 폼 클래스명('T' 접두어 제외).</param>
+    /// <summary>Registers a mapping of a logical screen ID to (package, form). An already registered ID is
+/// overwritten.</summary>
+    /// <param name="AScreenId">Logical screen ID (case-insensitive).</param>
+    /// <param name="APackageName">Package the screen form belongs to.</param>
+    /// <param name="AFormName">Screen form class name (without the 'T' prefix).</param>
     procedure RegisterScreen(const AScreenId, APackageName, AFormName: string);
     /// <summary>
-    ///   폼을 생성해 모달로 표시한 뒤 해제합니다. AParams 는 폼의 Request 로 전달됩니다.
-    ///   폼이 TCustomForm 계열이 아니면 일반 ShowModal 로 동작합니다.
+    ///   Creates the form, shows it modally and frees it. AParams is passed as the form's Request.
+    ///   If the form is not of the TCustomForm family, it works as an ordinary ShowModal.
     /// </summary>
     function ShowModal(const APackageName, AFormName: string; const AParams: IValue = nil): Integer; overload;
     /// <summary>
-    ///   모달 표시 후 폼의 Response 파라미터를 돌려줍니다(M-3). 폼이 TCustomForm 계열이 아니면
-    ///   AResponse 는 nil 이 됩니다. Response 는 폼을 Free 하기 전에 읽습니다
-    ///   (IValue 는 인터페이스이므로 폼 해제 후에도 참조가 유효합니다).
+    ///   Returns the form's Response parameters after modal display. If the form is not of the TCustomForm family,
+    ///   AResponse is nil. Response is read before the form is freed (IValue is an interface, so the reference stays
+    ///   valid after the form is freed).
     /// </summary>
     function ShowModal(const APackageName, AFormName: string; const AParams: IValue; out AResponse: IValue): Integer; overload;
     /// <summary>
-    ///   RegisterScreen 으로 등록된 논리 화면ID 를 해석해 ShowModal(out AResponse) 을 호출합니다.
+    ///   Resolves a logical screen ID registered with RegisterScreen and calls ShowModal(out AResponse).
     /// </summary>
-    /// <param name="AScreenId">등록된 논리 화면ID.</param>
-    /// <param name="AParams">폼의 Request 로 전달할 파라미터.</param>
-    /// <param name="AResponse">모달 종료 후 폼의 Response 파라미터.</param>
-    /// <returns>폼의 ModalResult.</returns>
-    /// <exception cref="EClassNotFound">AScreenId 가 등록되어 있지 않은 경우 발생.</exception>
+    /// <param name="AScreenId">Registered logical screen ID.</param>
+    /// <param name="AParams">Parameters passed as the form's Request.</param>
+    /// <param name="AResponse">The form's Response parameters after the modal closes.</param>
+    /// <returns>The form's ModalResult.</returns>
+    /// <exception cref="EClassNotFound">Raised if AScreenId is not registered.</exception>
     function ShowModalScreen(const AScreenId: string; const AParams: IValue; out AResponse: IValue): Integer;
-    { 경로(패턴 포함)를 풀어 그 화면을 모달로 띄운다 — 경로 파라미터를 Request 에 합친다. }
+    { Resolves a path (patterns included) and shows that screen modally: path parameters are merged into Request. }
     function ShowRoute(const ARoute: string; const AParams: IValue; out AResponse: IValue): Integer;
-    { 이 모듈의 코드로 된 이동 가드를 뗀다(패키지를 내리기 전). }
+    { Removes navigation guards made of this module's code (before unloading the package). }
     procedure DropGuardsOf(AModule: HMODULE);
-    /// <summary>패키지가 로드되어 있으면 고정을 해제합니다(미로드면 아무 동작도 하지 않습니다).</summary>
-    /// <param name="APackageName">고정 해제할 패키지명(대소문자 무시).</param>
+    /// <summary>Unpins the package if it is loaded (does nothing if not loaded).</summary>
+    /// <param name="APackageName">Package name to unpin (case-insensitive).</param>
     procedure Unpin(const APackageName: string);
     /// <summary>
-    ///   살아있는 폼이 없고(Count=0) 고정되지 않은 패키지 중, 최근 사용(LastUsed) 순으로
-    ///   KeepAlive 개를 남기고 나머지를 언로드합니다.
+    ///   Among packages with no live forms (Count=0) that are not pinned, keeps KeepAlive of them in order of recent
+    ///   use (LastUsed) and unloads the rest.
     /// </summary>
     procedure UnloadIdle;
 
-    /// <summary>공용 폼 매니저 싱글톤을 반환합니다. 아직 없으면 생성합니다.</summary>
+    /// <summary>Returns the shared form manager singleton. Creates it if it does not exist yet.</summary>
     class property Instance: TFormManager read GetInstance;
 
     /// <summary>
-    ///   UnloadIdle 이 유휴 패키지 중 상주시킬 최대 개수(LRU, 최근 사용 순).
-    ///   기본값 0 은 하위 호환 동작(고정되지 않은 유휴 패키지를 모두 언로드)입니다.
+    ///   Maximum number of idle packages UnloadIdle keeps resident (LRU, most recently used first).
+    ///   The default 0 is the backward compatible behavior (unload all unpinned idle packages).
     /// </summary>
     property KeepAlive: Integer read FKeepAlive write FKeepAlive;
     /// <summary>
-    /// 유휴 시간 정책 — 마지막 폼이 닫히거나 점유가 풀린 뒤 이 시간(ms)이 지나야 언로드한다. 0(기본)이면 바로.
-    ///   같은 업무 패키지 을 닫았다 곧 다시 여는 흐름(목록 → 상세 → 목록)에서 로드·언로드 반복을 막는다. 시간이 다 되면 타이머가 다시 본다.
+    /// Idle time policy: unload only after this time (ms) has passed since the last form closed or the hold was
+    /// released. 0 (default) means at once. Prevents repeated load and unload in flows that close the same business
+    /// package and soon open it again (list, detail, list). When the time is up, a timer looks again.
     /// </summary>
     property IdleUnloadMs: Cardinal read FIdleUnloadMs write FIdleUnloadMs;
     /// <summary>
-    /// 폼이 아닌 점유 — 업무 패키지 의 코드(서비스 객체·콜백·스레드)를 쓰는 동안 그 패키지를 내리지 않게 한다.
-    ///   돌려받은 토큰을 놓으면(nil·범위 밖) 풀린다. 토큰은 패키지 이름만 기억하므로 앱 종료 뒤 놓아도 안전하다.
+    /// Non-form hold: keeps the package from being unloaded while business package code (service objects, callbacks,
+    /// threads) is in use. Releasing the returned token (nil, going out of scope) lifts it. The token remembers only the
+    /// package name, so releasing it after the app ends is safe.
     /// </summary>
     function  Hold(const APackageName: string): IInterface;
-    /// <summary>패키지의 점유 수(로드되지 않았으면 0).</summary>
+    /// <summary>Number of holds on the package (0 if not loaded).</summary>
     function  HoldCount(const APackageName: string): Integer;
-    /// <summary>패키지가 만든 살아 있는 폼 수와 점유 수의 합(로드되지 않았으면 0). 실행 중 교체가 「열린 인스턴스」로 센다.</summary>
+    /// <summary>Sum of live forms the package made and holds (0 if not loaded). Hot replacement counts them as "open
+/// instances".</summary>
     function  UseCount(const APackageName: string): Integer;
-    /// <summary>로드된 패키지. 없으면 nil.</summary>
+    /// <summary>Loaded package. nil if none.</summary>
     function  Find(const APackageName: string): TModulePackage;
     /// <summary>
-    ///   <c>AFileName</c> 에서 패키지를 로드해 매니저에 등록한다. 이미 로드돼 있으면 그것을 돌려준다(파일은 보지 않는다).
-    ///   업데이트 관리자가 새 판의 버전 폴더에서 실을 때 쓴다.
+    ///   Loads a package from <c>AFileName</c> and registers it with the manager. If already loaded, returns that one
+    ///   (the file is not looked at). Used when the update manager loads from a new release's version folder.
     /// </summary>
     function  LoadFrom(const APackageName, AFileName: string): TModulePackage;
     /// <summary>
-    ///   폼·점유가 없으면 그 패키지를 지금 내린다(<c>OnUnload</c> → 가드 떼기 → 잔류물 정리 → UnloadPackage).
-    ///   로드돼 있지 않아도 True. 쓰는 중이면 내리지 않고 False.
+    ///   Unloads that package now if there are no forms or holds (<c>OnUnload</c>, remove guards, clean residue,
+    ///   UnloadPackage). True even if not loaded. If in use, does not unload and returns False.
     /// </summary>
-    /// <remarks>주의: 그 패키지의 코드가 콜스택에 없는 자리(메시지 루프에서 큐로 부른 곳)에서만 부른다.</remarks>
+    /// <remarks>Warning: call it only where that package's code is not on the call stack (from a place queued in the
+    /// message loop).</remarks>
     function  UnloadNow(const APackageName: string): Boolean;
-    /// <summary>점유 토큰이 놓일 때 부른다(내부용 — 직접 부르지 않는다).</summary>
+    /// <summary>Called when a hold token is released (internal: do not call directly).</summary>
     procedure ReleaseHold(const AKey: string);
-    /// <summary>싱글톤이 있으면 그것, 없으면 nil(만들지 않는다 — 종료 중 점유 토큰이 쓴다).</summary>
+    /// <summary>The singleton if it exists, otherwise nil (does not create it: used by hold tokens during
+/// shutdown).</summary>
     class function InstanceIfAny: TFormManager; static;
-    /// <summary>패키지 파일을 찾을 디렉터리. 기본은 실행 파일의 폴더(TAppInfo.Paths.ExeDir).</summary>
+    /// <summary>Directory to find package files. Default is the executable's folder (TAppInfo.Paths.ExeDir).</summary>
     property ModulePath: string read FModulePath write FModulePath;
-    /// <summary>패키지 파일의 확장자. 기본 <c>.fpl</c>. 점이 없으면 붙인다. <see cref="ModulePath"/> 규칙으로 파일을 찾을 때만 쓴다.</summary>
+    /// <summary>Extension of package files. Default <c>.fpl</c>. A dot is added if missing. Used only when finding files
+/// with the <see cref="ModulePath"/> rule.</summary>
     property PackageExtension: string read FPackageExtension write SetPackageExtension;
-    /// <summary>패키지를 새로 로드해 매니저에 등록한 직후 호출됩니다.</summary>
+    /// <summary>Called right after a package is newly loaded and registered with the manager.</summary>
     property OnLoad: TModuleEvent read FOnLoad write FOnLoad;
     /// <summary>
-    ///   패키지를 <b>로드하기 직전</b>에 부릅니다(<c>Open</c>·<c>LoadFrom</c> 어느 길이든, 이미 로드된 패키지는 부르지 않는다).
-    ///   <b>버전 관리 지점</b> — 처리기가 <see cref="TModuleLoadRequest.FileName"/> 을 바꿔 다른 판을 로드하게 하거나,
-    ///   받아 둘 새 판이 있으면 여기서 받고, 맞지 않으면 <see cref="TModuleLoadRequest.Cancel"/> 로 막는다.
-    ///   <see cref="OnResolvePath"/> 가 경로를 정한 <b>다음</b>, 파일을 확인하기 <b>전</b>에 불린다.
+    ///   Called <c>just before loading</c> a package (by <c>Open</c> or <c>LoadFrom</c>; not for already loaded
+    ///   packages). The <c>version management point</c>: the handler can change
+    ///   <see cref="TModuleLoadRequest.FileName"/> to load another version, fetch a new release here if there is one to
+    ///   get, or block with <see cref="TModuleLoadRequest.Cancel"/> if unsuitable. Called <c>after</c>
+    ///   <see cref="OnResolvePath"/> decides the path and <c>before</c> the file is checked.
     /// </summary>
     property OnBeforeLoad: TModuleBeforeLoadEvent read FOnBeforeLoad write FOnBeforeLoad;
-    /// <summary>UnloadIdle 이 유휴 패키지를 매니저에서 제거하고 언로드하기 직전에 호출됩니다.</summary>
+    /// <summary>Called just before UnloadIdle removes an idle package from the manager and unloads it.</summary>
     property OnUnload: TModuleEvent read FOnUnload write FOnUnload;
     /// <summary>
-    ///   패키지를 내리기 직전, 그 패키지 클래스의 객체가 남아 있어 강제로 해제했을 때 호출됩니다.
-    ///   업무 패키지 이 화면·데이터모듈을 닫지 않았다는 뜻이므로 개발 모드에서는 경고로 띄웁니다.
+    ///   Called when objects of that package's classes remained just before unloading and were forcibly freed.
+    ///   It means the business package did not close its screens or data modules, so development mode shows a warning.
     /// </summary>
     property OnResidents: TModuleResidentsEvent read FOnResidents write FOnResidents;
     /// <summary>
-    ///   패키지 이름 → 패키지 파일 전체 경로. 빈 문자열을 돌려주면 <c>ModulePath</c> 규칙을 쓴다. 업데이트 엔진의 버전 폴더에서
-    ///   찾고 열기 직전에 새 버전을 받는 해석기(<c>TPackageResolver</c>)를 꽂는 자리다.
+    ///   Package name to full package file path. Returning an empty string uses the <c>ModulePath</c> rule. The place to
+    ///   plug in a resolver (<c>TPackageResolver</c>) that looks in the update engine's version folder and fetches a new
+    ///   version just before opening.
     /// </summary>
     property OnResolvePath: TFunc<string, string> read FOnResolvePath write FOnResolvePath;
   end;

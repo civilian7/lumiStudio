@@ -1,24 +1,24 @@
 ﻿unit Vcl.Dock.Site;
 
 {
-  SC 도킹 컴포넌트 — 도크 존 컨테이너.
+  SC docking component — dock zone container.
 
-  레이아웃 트리(Vcl.Dock.Layout)의 리프 하나에 대응하는 화면 영역이다. 그 리프가 담은 패널
-  개수에 따라 표시 방식이 자동으로 바뀐다.
-    - 패널 1개  → 패널을 사이트에 직접 채운다(패널 자신의 캡션바가 제목을 표시).
-    - 패널 2개↑ → 내부에 TPageControl 을 만들어 **탭 도킹**으로 전환한다(탭이 제목을
-      대신하므로 각 패널의 캡션바는 끈다).
+  The screen area corresponding to one leaf of the layout tree (Vcl.Dock.Layout). The display mode changes
+  automatically by the number of panels the leaf holds.
+    - 1 panel      → the panel fills the site directly (the panel's own caption bar shows the title).
+    - 2 or more    → a TPageControl is made inside, switching to tab docking (tabs replace the titles, so each panel's
+      caption bar is turned off).
 
-  [SC* 베이스 사용]
-  표준 VCL TPanel/TPageControl 이 아니라 TPanel + TPageControl 을 쓴다(문서 25 원칙).
-  탭 전환·드래그 재정렬·닫기 버튼이 이미 갖춰져 있어 탭 도킹을 새로 저작할 필요가 없다.
+  [SC* base use]
+  Uses TPanel + TPageControl rather than the standard VCL TPanel/TPageControl (document 25 principle).
+  Tab switching, drag reorder and close buttons are already there, so tab docking need not be authored anew.
 
-  [수명]
-  사이트는 패널을 **소유하지 않는다**. 패널의 Owner 는 매니저(또는 폼)이며 사이트는 화면
-  배치만 담당한다. 표시 방식 전환 시 패널을 재부모화할 뿐이고, 페이지 컨트롤을 해제하기
-  전에는 반드시 패널을 먼저 떼어내 함께 파괴되지 않게 한다.
+  [Lifetime]
+  The site does not own panels. The panel's Owner is the manager (or form) and the site only does screen placement.
+  On display mode switches it only reparents panels, and before freeing the page control the panels must be detached
+  first so they are not destroyed with it.
 
-  설계: LumiReport/docs/design/25-sc-docking-component.md §2·§3
+  Design: LumiReport/docs/design/25-sc-docking-component.md §2·§3
 }
 
 interface
@@ -42,16 +42,16 @@ uses
 type
   TDockSite = class;
 
-  /// <summary>활성 패널이 바뀌었을 때.</summary>
+  /// <summary>When the active panel changed.</summary>
   TDockSiteEvent = procedure(ASender: TDockSite) of object;
-  /// <summary>사이트 안의 패널을 닫으려 할 때.</summary>
+  /// <summary>When about to close a panel in the site.</summary>
   TDockSitePanelEvent = procedure(ASender: TDockSite; APanel: TDockPanel) of object;
   /// <summary>
-  ///   같은 탭 그룹 안에서 탭 순서가 바뀌었음을 알린다.
+  ///   Reports that the tab order changed within the same tab group.
   /// </summary>
-  /// <param name="ASender">해당 사이트.</param>
-  /// <param name="APanel">옮겨진 패널.</param>
-  /// <param name="ANewIndex">새 탭 위치.</param>
+  /// <param name="ASender">The site.</param>
+  /// <param name="APanel">Moved panel.</param>
+  /// <param name="ANewIndex">New tab position.</param>
   TDockPanelReorderEvent = procedure(ASender: TDockSite; APanel: TDockPanel;
     ANewIndex: Integer) of object;
 
@@ -59,12 +59,12 @@ type
     const AScreenPos: TPoint) of object;
 
   /// <summary>
-  ///   도크 존 컨테이너. 패널 개수에 따라 단일 표시 ↔ 탭 표시로 자동 전환한다.
+  ///   Dock zone container. Switches automatically between single and tab display by the number of panels.
   /// </summary>
   TDockSite = class(TPanel)
   private
-    FPanels: TObjectList<TDockPanel>;   // 소유하지 않음(OwnsObjects=False)
-    FPendingCloseId: string;              // 탭 ✕ 로 닫을 판 — 메시지가 풀린 뒤 닫는다
+    FPanels: TObjectList<TDockPanel>;   // Not owned (OwnsObjects=False)
+    FPendingCloseId: string;              // Panel to close by tab ✕ — closed after the message unwinds
     FTabPosition: TTabPosition;
     FCompactTabs: Boolean;
     FPendingPinId: string;
@@ -79,30 +79,30 @@ type
     function  GetActivePanel: TDockPanel;
     function  GetPanel(AIndex: Integer): TDockPanel;
     function  GetPanelCount: Integer;
-    /// <summary>탭 모드에 필요한 페이지 컨트롤을 만든다(이미 있으면 그대로).</summary>
+    /// <summary>Creates the page control needed for tab mode (kept if already there).</summary>
     procedure EnsureTabs;
-    /// <summary>페이지 컨트롤을 해제한다 — 패널을 먼저 떼어내 함께 파괴되지 않게 한다.</summary>
+    /// <summary>Frees the page control — detaches the panels first so they are not destroyed with it.</summary>
     procedure DiscardTabs;
     /// <summary>
-    ///   재구성이 그 판을 이 사이트에 앉혀도 되는지 — 부모가 없거나 아직 이 사이트 안일 때만.
+    ///   Whether rebuilding may seat the panel in this site — only when it has no parent or is still inside this site.
     /// </summary>
     /// <remarks>
-    ///   주의: <c>OwnsPanelWindow</c> 의 반대쪽 함정이다. 트리가 잎을 새로 만들면 PlaceNode 가 새
-    ///   사이트에 판을 먼저 붙이고 PruneControls 가 옛 사이트를 나중에 비우는데, 옛 사이트가
-    ///   판을 하나씩 빼며 재구성할 때 <b>남은 판을 새 사이트에서 도로 빼앗았다</b>. 그 뒤
-    ///   RemovePanel 이 「내 것」으로 보고 부모를 끊어, 탭 묶음의 판이 내용 없는 탭이 됐다.
+    ///   Warning: the opposite trap of <c>OwnsPanelWindow</c>. When the tree makes new leaves, PlaceNode attaches
+    ///   panels to the new site first and PruneControls empties the old site later; when the old site rebuilt while
+    ///   removing panels one by one, it took the remaining panels back from the new site. Then RemovePanel saw them as
+    ///   "mine" and cut the parent, and panels of a tab group became empty tabs.
     /// </remarks>
     function  CanPlacePanel(APanel: TDockPanel): Boolean;
     /// <summary>
-    ///   새 활성 시트가 화면에 나온 뒤 — 활성 판 변경을 알린다.
+    ///   After the new active sheet appeared on screen — reports the active panel change.
     /// </summary>
     /// <remarks>
-    ///   주의: <c>OnTabChange</c> 가 아니라 시트의 <c>OnShow</c> 에서 알린다. 페이지 컨트롤은
-    ///   <c>OnTabChange</c> 를 시트 보임을 바꾸기 <b>전에</b> 부르므로, 그 자리에서 판의 실제
-    ///   보임을 재면 옛 탭이 보이는 것으로 나온다.
+    ///   Warning: reported from the sheet's <c>OnShow</c>, not <c>OnTabChange</c>. The page control calls
+    ///   <c>OnTabChange</c> before changing sheet visibility, so measuring the panel's actual visibility there would
+    ///   show the old tab as visible.
     /// </remarks>
     procedure HandleSheetShow(ASender: TObject);
-    /// <summary>탭 ✕ — 범용 컨트롤이 시트째(판까지) 해제하지 못하게 막고, 판의 닫기 경로로 넘긴다.</summary>
+    /// <summary>Tab ✕ — stops the generic control from freeing the whole sheet (panel included) and passes to the panel's close path.</summary>
     procedure HandleTabBeforeClose(ASender: TObject; ATabIndex: Integer; var AAllow: Boolean);
     procedure HandleTabContextPopup(ASender: TObject; AMousePos: TPoint; var AHandled: Boolean);
     procedure HandleTabDragStart(ASender: TDockTabControl; ATabIndex: Integer; const AScreenPos: TPoint);
@@ -115,74 +115,74 @@ type
     procedure PinActiveTab(ASender: TObject);
     procedure CloseActiveTab(ASender: TObject);
     procedure WMDockTabPin(var AMessage: TMessage); message WM_USER + 312;
-    /// <summary>미뤄 둔 탭 닫기를 실행한다(<see cref="HandleTabBeforeClose"/>).</summary>
+    /// <summary>Runs the deferred tab close (<see cref="HandleTabBeforeClose"/>).</summary>
     procedure WMDockTabClose(var AMessage: TMessage); message WM_USER + 311;
   protected
     procedure Notification(AComponent: TComponent; Operation: TOperation); override;
-    /// <summary>패널 개수에 맞는 표시 방식으로 재구성한다.</summary>
+    /// <summary>Rebuilds into the display mode fitting the number of panels.</summary>
     procedure Rebuild; virtual;
-    /// <summary>활성 패널 변경 통지.</summary>
+    /// <summary>Active panel change notification.</summary>
     procedure DoActivePanelChanged; virtual;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
-    /// <summary>패널을 이 존에 넣고 활성으로 만든다. 이미 있으면 활성만 바꾼다.</summary>
+    /// <summary>Puts a panel in this zone and makes it active. If already there, only changes the active one.</summary>
     procedure AddPanel(APanel: TDockPanel);
-    /// <summary>패널을 이 존에서 뺀다(파괴하지 않는다).</summary>
-    /// <returns>실제로 빠졌으면 True.</returns>
+    /// <summary>Removes a panel from this zone (does not destroy it).</summary>
+    /// <returns>True if actually removed.</returns>
     function  RemovePanel(APanel: TDockPanel): Boolean;
     /// <summary>
-    ///   사이트 안에서 패널의 <b>표시 순서</b>를 바꾼다(탭 순서 변경 반영용).
+    ///   Changes the display order of panels in the site (to reflect tab order changes).
     /// </summary>
-    /// <param name="APanel">옮길 패널.</param>
-    /// <param name="ANewIndex">새 위치.</param>
+    /// <param name="APanel">Panel to move.</param>
+    /// <param name="ANewIndex">New position.</param>
     procedure MovePanel(APanel: TDockPanel; ANewIndex: Integer);
     /// <summary>
-    ///   그 패널의 <b>창이 아직 이 사이트 안에</b> 있는지(직속 자식이거나 이 사이트의 탭 시트 안).
+    ///   Whether the panel's window is still inside this site (a direct child or in a tab sheet of this site).
     /// </summary>
     /// <remarks>
-    ///   주의: 떼어낼지 판단하는 유일한 기준이다. 그냥 "부모가 있으면 떼어낸다" 로 두면,
-    ///   재배치 과정에서 <b>이미 다른 사이트로 옮겨간</b> 패널을 뒤늦게 정리되는 옛 사이트가
-    ///   떼어내 <b>고아</b>로 만든다(PlaceNode 가 먼저 붙이고 PruneControls 가 나중에 정리한다).
-    ///   반대로 "직속 자식일 때만" 으로 두면 탭 시트 안의 패널을 못 떼어내 시트와 함께
-    ///   파괴된다. 두 함정 사이의 정확한 조건이 이것이다.
+    ///   Warning: the only criterion for deciding whether to detach. With just "detach if it has a parent", a panel
+    ///   already moved to another site during rearrangement is detached by the old site being cleaned up late, making
+    ///   it an orphan (PlaceNode attaches first and PruneControls cleans up later). Conversely, with "only when a direct
+    ///   child", panels inside tab sheets cannot be detached and are destroyed with the sheet. This is the exact
+    ///   condition between the two traps.
     /// </remarks>
     function  OwnsPanelWindow(APanel: TDockPanel): Boolean;
-    /// <summary>패널 ID 로 찾는다(없으면 nil).</summary>
+    /// <summary>Finds by panel ID (nil if none).</summary>
     function  FindPanel(const APanelId: string): TDockPanel;
-    /// <summary>탭 캡션을 각 패널의 현재 Title 로 갱신한다.</summary>
+    /// <summary>Updates the tab captions with each panel's current Title.</summary>
     procedure RefreshTitles;
 
-    /// <summary>현재 활성 패널(없으면 nil).</summary>
+    /// <summary>Current active panel (nil if none).</summary>
     property ActivePanel: TDockPanel read GetActivePanel write SetActivePanel;
-    /// <summary>이 존이 탭 표시 중인지(패널 2개 이상).</summary>
+    /// <summary>Whether this zone is showing tabs (2 or more panels).</summary>
     function  IsTabbed: Boolean;
-    /// <summary>이 존에 등록된 패널의 개수.</summary>
+    /// <summary>Number of panels registered in this zone.</summary>
     property PanelCount: Integer read GetPanelCount;
-    /// <summary>이 존의 패널을 표시 순서에 따른 0부터 시작하는 인덱스로 조회한다.</summary>
+    /// <summary>Looks up this zone's panel by 0-based index in display order.</summary>
     property Panels[AIndex: Integer]: TDockPanel read GetPanel;
     /// <summary>
-    ///   탭 표시(패널 2개 이상)일 때 탭 줄의 자리. 기본 <c>tpTop</c>.
+    ///   Position of the tab row in tab display (2 or more panels). Default <c>tpTop</c>.
     /// </summary>
     /// <remarks>
-    ///   패널이 하나뿐이라 탭 줄이 없을 때도 값을 들고 있다가, 탭 표시로 바뀌는 순간 적용한다.
-    ///   보통 매니저의 <c>TabPosition</c> 이 모든 사이트에 내려 준다.
+    ///   Holds the value even when there is one panel and no tab row, applying it the moment it switches to tab display.
+    ///   Usually the manager's <c>TabPosition</c> pushes it down to all sites.
     /// </remarks>
     property TabPosition: TTabPosition read FTabPosition write SetTabPosition default tpTop;
     property CompactTabs: Boolean read FCompactTabs write SetCompactTabs default False;
     procedure RefreshTabActions;
 
-    /// <summary>활성 패널이 바뀌었을 때.</summary>
+    /// <summary>When the active panel changed.</summary>
     property OnActivePanelChanged: TDockSiteEvent read FOnActivePanelChanged write FOnActivePanelChanged;
-    /// <summary>탭 드래그 시작(매니저가 가이드 표시).</summary>
+    /// <summary>Tab drag start (the manager shows the guide).</summary>
     property OnPanelDragStart: TDockSiteDragEvent read FOnPanelDragStart write FOnPanelDragStart;
-    /// <summary>탭 드래그 이동.</summary>
+    /// <summary>Tab drag move.</summary>
     property OnPanelDragMove: TDockSiteDragEvent read FOnPanelDragMove write FOnPanelDragMove;
-    /// <summary>탭 드래그 종료(매니저가 도킹/플로팅 결정).</summary>
+    /// <summary>Tab drag end (the manager decides docking/floating).</summary>
     property OnPanelDragEnd: TDockSiteDragEvent read FOnPanelDragEnd write FOnPanelDragEnd;
     /// <summary>
-    ///   같은 탭 그룹 안에서 탭 순서가 바뀌었을 때 발생한다(매니저가 트리에 반영한다).
+    ///   Raised when the tab order changes within the same tab group (the manager reflects it into the tree).
     /// </summary>
     property OnPanelReorder: TDockPanelReorderEvent read FOnPanelReorder write FOnPanelReorder;
   end;

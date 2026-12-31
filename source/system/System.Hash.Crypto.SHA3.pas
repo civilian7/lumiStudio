@@ -1,11 +1,10 @@
 ﻿/// <summary>
-///   SHA-3(SHA3-224/256/384/512)와 SHAKE128/256 — FIPS 202. 암호용.
+///   SHA-3 (SHA3-224/256/384/512) and SHAKE128/256: FIPS 202. Cryptographic.
 /// </summary>
 /// <remarks>
-///   HashLib4Pascal(MIT, source/system/LICENSE-HashLib4Pascal.txt)의 HlpSHA3(Keccak-f[1600] 스칼라 언롤)과
-///   HlpSHA3X86Backend 의 x86-64 커널(GPR·AVX2, OpenSSL CRYPTOGAMS 계열)을 다듬은 것이다.
-///   x64 는 순열을 GPR 어셈블러로 돈다(64MB, Zen3: SHA3-256 스칼라 255·GPR 550 MB/s). HashLib 의 AVX2 커널은 470 MB/s 로
-///   GPR 보다 느려 가져오지 않았다.
+///   Adapted from HlpSHA3 (unrolled scalar Keccak-f[1600]) and the x86-64 kernels of HlpSHA3X86Backend (GPR and AVX2,
+///   OpenSSL CRYPTOGAMS family) of HashLib4Pascal (MIT, source/system/LICENSE-HashLib4Pascal.txt).
+///   x64 runs the permutation in GPR assembler. The HashLib AVX2 kernel is slower than GPR and was not brought over.
 /// </remarks>
 unit System.Hash.Crypto.SHA3;
 
@@ -21,141 +20,141 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>Keccak 스펀지 상태(내부용). 직접 쓰지 말고 TSHA3_*·TSHAKE* 를 쓴다.</summary>
-  /// <remarks>관리형 필드가 없어 대입·Move 로 그대로 복제된다.</remarks>
+  /// <summary>Keccak sponge state (internal). Do not use directly; use TSHA3_* and TSHAKE*.</summary>
+  /// <remarks>Has no managed fields, so assignment or Move duplicates it as is.</remarks>
   TKeccakState = record
-    /// <summary>25 레인 상태(리틀엔디언 바이트 순서 그대로 출력한다).</summary>
+    /// <summary>25-lane state (output in little-endian byte order as is).</summary>
     State: array[0..24] of UInt64;
-    /// <summary>덜 찬 블록 버퍼(흡수 중) — 짜내는 중에는 쓰지 않는다.</summary>
+    /// <summary>Buffer of the partial block (while absorbing); not used while squeezing.</summary>
     Buffer: array[0..167] of Byte;
-    /// <summary>흡수 중에는 버퍼에 든 바이트 수, 짜내는 중에는 현재 블록에서 이미 낸 바이트 수.</summary>
+    /// <summary>Bytes in the buffer while absorbing; bytes already output from the current block while squeezing.</summary>
     BufLen: Integer;
-    /// <summary>블록 크기(rate, 바이트).</summary>
+    /// <summary>Block size (rate, bytes).</summary>
     Rate: Integer;
-    /// <summary>패딩을 붙이고 짜내기로 넘어갔는가.</summary>
+    /// <summary>Whether padding was applied and it moved on to squeezing.</summary>
     Squeezing: Boolean;
-    /// <summary>블록 크기 ARate 로 비운다.</summary>
+    /// <summary>Clears with block size ARate.</summary>
     procedure Init(ARate: Integer);
-    /// <summary>입력을 흡수한다.</summary>
+    /// <summary>Absorbs input.</summary>
     procedure Absorb(AData: PByte; ALen: NativeInt);
-    /// <summary>도메인 접미 비트 ASuffix 와 pad10*1 을 붙여 흡수를 닫는다.</summary>
+    /// <summary>Closes absorption by appending the domain suffix bits ASuffix and pad10*1.</summary>
     procedure Finish(ASuffix: Byte);
-    /// <summary>출력 ALen 바이트를 짜낸다.</summary>
+    /// <summary>Squeezes out ALen bytes.</summary>
     procedure Squeeze(AOut: PByte; ALen: NativeInt);
   end;
 
-  /// <summary>SHA3-224(FIPS 202) 스트리밍 계산기(값 타입). Init → Update(여러 번) → Final.</summary>
+  /// <summary>SHA3-224 (FIPS 202) streaming calculator (value type). Init → Update (many) → Final.</summary>
   TSHA3_224 = record
   strict private
     FCore: TKeccakState;
   public
-    /// <summary>초기 상태로 되돌린다. 쓰기 전에 반드시 부른다.</summary>
+    /// <summary>Resets to the initial state. Must be called before use.</summary>
     procedure Init;
-    /// <summary>ALen 바이트를 더한다. 여러 번 부를 수 있다.</summary>
+    /// <summary>Adds ALen bytes. Can be called several times.</summary>
     procedure Update(const AData; ALen: NativeInt);
-    /// <summary>바이트 배열 전체를 더한다.</summary>
+    /// <summary>Adds a whole byte array.</summary>
     procedure UpdateBytes(const AData: TArray<Byte>);
-    /// <summary>패딩을 붙여 다이제스트를 낸다. 그 뒤에는 Init 해야 다시 쓸 수 있다.</summary>
+    /// <summary>Appends padding and produces the digest. Init is needed before reuse.</summary>
     function Final: TDigest28;
-    /// <summary>메모리 블록의 SHA3-224.</summary>
+    /// <summary>SHA3-224 of a memory block.</summary>
     class function Hash(const AData; ALen: NativeInt): TDigest28; static;
-    /// <summary>바이트 배열의 SHA3-224.</summary>
+    /// <summary>SHA3-224 of a byte array.</summary>
     class function HashBytes(const AData: TArray<Byte>): TDigest28; static;
   end;
-  /// <summary>SHA3-256(FIPS 202) 스트리밍 계산기(값 타입). Init → Update(여러 번) → Final.</summary>
+  /// <summary>SHA3-256 (FIPS 202) streaming calculator (value type). Init → Update (many) → Final.</summary>
   TSHA3_256 = record
   strict private
     FCore: TKeccakState;
   public
-    /// <summary>초기 상태로 되돌린다. 쓰기 전에 반드시 부른다.</summary>
+    /// <summary>Resets to the initial state. Must be called before use.</summary>
     procedure Init;
-    /// <summary>ALen 바이트를 더한다. 여러 번 부를 수 있다.</summary>
+    /// <summary>Adds ALen bytes. Can be called several times.</summary>
     procedure Update(const AData; ALen: NativeInt);
-    /// <summary>바이트 배열 전체를 더한다.</summary>
+    /// <summary>Adds a whole byte array.</summary>
     procedure UpdateBytes(const AData: TArray<Byte>);
-    /// <summary>패딩을 붙여 다이제스트를 낸다. 그 뒤에는 Init 해야 다시 쓸 수 있다.</summary>
+    /// <summary>Appends padding and produces the digest. Init is needed before reuse.</summary>
     function Final: TDigest32;
-    /// <summary>메모리 블록의 SHA3-256.</summary>
+    /// <summary>SHA3-256 of a memory block.</summary>
     class function Hash(const AData; ALen: NativeInt): TDigest32; static;
-    /// <summary>바이트 배열의 SHA3-256.</summary>
+    /// <summary>SHA3-256 of a byte array.</summary>
     class function HashBytes(const AData: TArray<Byte>): TDigest32; static;
   end;
-  /// <summary>SHA3-384(FIPS 202) 스트리밍 계산기(값 타입). Init → Update(여러 번) → Final.</summary>
+  /// <summary>SHA3-384 (FIPS 202) streaming calculator (value type). Init → Update (many) → Final.</summary>
   TSHA3_384 = record
   strict private
     FCore: TKeccakState;
   public
-    /// <summary>초기 상태로 되돌린다. 쓰기 전에 반드시 부른다.</summary>
+    /// <summary>Resets to the initial state. Must be called before use.</summary>
     procedure Init;
-    /// <summary>ALen 바이트를 더한다. 여러 번 부를 수 있다.</summary>
+    /// <summary>Adds ALen bytes. Can be called several times.</summary>
     procedure Update(const AData; ALen: NativeInt);
-    /// <summary>바이트 배열 전체를 더한다.</summary>
+    /// <summary>Adds a whole byte array.</summary>
     procedure UpdateBytes(const AData: TArray<Byte>);
-    /// <summary>패딩을 붙여 다이제스트를 낸다. 그 뒤에는 Init 해야 다시 쓸 수 있다.</summary>
+    /// <summary>Appends padding and produces the digest. Init is needed before reuse.</summary>
     function Final: TDigest48;
-    /// <summary>메모리 블록의 SHA3-384.</summary>
+    /// <summary>SHA3-384 of a memory block.</summary>
     class function Hash(const AData; ALen: NativeInt): TDigest48; static;
-    /// <summary>바이트 배열의 SHA3-384.</summary>
+    /// <summary>SHA3-384 of a byte array.</summary>
     class function HashBytes(const AData: TArray<Byte>): TDigest48; static;
   end;
-  /// <summary>SHA3-512(FIPS 202) 스트리밍 계산기(값 타입). Init → Update(여러 번) → Final.</summary>
+  /// <summary>SHA3-512 (FIPS 202) streaming calculator (value type). Init → Update (many) → Final.</summary>
   TSHA3_512 = record
   strict private
     FCore: TKeccakState;
   public
-    /// <summary>초기 상태로 되돌린다. 쓰기 전에 반드시 부른다.</summary>
+    /// <summary>Resets to the initial state. Must be called before use.</summary>
     procedure Init;
-    /// <summary>ALen 바이트를 더한다. 여러 번 부를 수 있다.</summary>
+    /// <summary>Adds ALen bytes. Can be called several times.</summary>
     procedure Update(const AData; ALen: NativeInt);
-    /// <summary>바이트 배열 전체를 더한다.</summary>
+    /// <summary>Adds a whole byte array.</summary>
     procedure UpdateBytes(const AData: TArray<Byte>);
-    /// <summary>패딩을 붙여 다이제스트를 낸다. 그 뒤에는 Init 해야 다시 쓸 수 있다.</summary>
+    /// <summary>Appends padding and produces the digest. Init is needed before reuse.</summary>
     function Final: TDigest64;
-    /// <summary>메모리 블록의 SHA3-512.</summary>
+    /// <summary>SHA3-512 of a memory block.</summary>
     class function Hash(const AData; ALen: NativeInt): TDigest64; static;
-    /// <summary>바이트 배열의 SHA3-512.</summary>
+    /// <summary>SHA3-512 of a byte array.</summary>
     class function HashBytes(const AData: TArray<Byte>): TDigest64; static;
   end;
-  /// <summary>SHAKE128(FIPS 202) 확장 출력 함수(XOF). Init → Update(여러 번) → Squeeze(여러 번).</summary>
+  /// <summary>SHAKE128 (FIPS 202) extendable-output function (XOF). Init → Update (many) → Squeeze (many).</summary>
   TSHAKE128 = record
   strict private
     FCore: TKeccakState;
   public
-    /// <summary>초기 상태로 되돌린다. 쓰기 전에 반드시 부른다.</summary>
+    /// <summary>Resets to the initial state. Must be called before use.</summary>
     procedure Init;
-    /// <summary>ALen 바이트를 더한다. Squeeze 를 부른 뒤에는 무시한다.</summary>
+    /// <summary>Adds ALen bytes. Ignored after Squeeze has been called.</summary>
     procedure Update(const AData; ALen: NativeInt);
-    /// <summary>바이트 배열 전체를 더한다.</summary>
+    /// <summary>Adds a whole byte array.</summary>
     procedure UpdateBytes(const AData: TArray<Byte>);
-    /// <summary>출력 ALen 바이트를 짜낸다. 여러 번 부르면 이어지는 출력이 나온다.</summary>
-    /// <remarks>주의: 첫 Squeeze 가 입력을 닫는다 — 그 뒤의 Update 는 결과에 들어가지 않는다.</remarks>
+    /// <summary>Squeezes out ALen bytes. Repeated calls give continuing output.</summary>
+    /// <remarks>Warning: the first Squeeze closes the input; later Updates do not go into the result.</remarks>
     procedure Squeeze(var AOut; ALen: NativeInt);
-    /// <summary>상태를 지운다. 다 짜낸 뒤 비밀이 남지 않게 부른다.</summary>
+    /// <summary>Clears the state. Call after squeezing is done so no secret remains.</summary>
     procedure Clear;
-    /// <summary>메모리 블록의 SHAKE128 출력 AOutLen 바이트.</summary>
+    /// <summary>AOutLen bytes of SHAKE128 output of a memory block.</summary>
     class function Hash(const AData; ALen: NativeInt; AOutLen: Integer): TArray<Byte>; static;
-    /// <summary>바이트 배열의 SHAKE128 출력 AOutLen 바이트.</summary>
+    /// <summary>AOutLen bytes of SHAKE128 output of a byte array.</summary>
     class function HashBytes(const AData: TArray<Byte>; AOutLen: Integer): TArray<Byte>; static;
   end;
-  /// <summary>SHAKE256(FIPS 202) 확장 출력 함수(XOF). Init → Update(여러 번) → Squeeze(여러 번).</summary>
+  /// <summary>SHAKE256 (FIPS 202) extendable-output function (XOF). Init → Update (many) → Squeeze (many).</summary>
   TSHAKE256 = record
   strict private
     FCore: TKeccakState;
   public
-    /// <summary>초기 상태로 되돌린다. 쓰기 전에 반드시 부른다.</summary>
+    /// <summary>Resets to the initial state. Must be called before use.</summary>
     procedure Init;
-    /// <summary>ALen 바이트를 더한다. Squeeze 를 부른 뒤에는 무시한다.</summary>
+    /// <summary>Adds ALen bytes. Ignored after Squeeze has been called.</summary>
     procedure Update(const AData; ALen: NativeInt);
-    /// <summary>바이트 배열 전체를 더한다.</summary>
+    /// <summary>Adds a whole byte array.</summary>
     procedure UpdateBytes(const AData: TArray<Byte>);
-    /// <summary>출력 ALen 바이트를 짜낸다. 여러 번 부르면 이어지는 출력이 나온다.</summary>
-    /// <remarks>주의: 첫 Squeeze 가 입력을 닫는다 — 그 뒤의 Update 는 결과에 들어가지 않는다.</remarks>
+    /// <summary>Squeezes out ALen bytes. Repeated calls give continuing output.</summary>
+    /// <remarks>Warning: the first Squeeze closes the input; later Updates do not go into the result.</remarks>
     procedure Squeeze(var AOut; ALen: NativeInt);
-    /// <summary>상태를 지운다. 다 짜낸 뒤 비밀이 남지 않게 부른다.</summary>
+    /// <summary>Clears the state. Call after squeezing is done so no secret remains.</summary>
     procedure Clear;
-    /// <summary>메모리 블록의 SHAKE256 출력 AOutLen 바이트.</summary>
+    /// <summary>AOutLen bytes of SHAKE256 output of a memory block.</summary>
     class function Hash(const AData; ALen: NativeInt; AOutLen: Integer): TArray<Byte>; static;
-    /// <summary>바이트 배열의 SHAKE256 출력 AOutLen 바이트.</summary>
+    /// <summary>AOutLen bytes of SHAKE256 output of a byte array.</summary>
     class function HashBytes(const AData: TArray<Byte>; AOutLen: Integer): TArray<Byte>; static;
   end;
 

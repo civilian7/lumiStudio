@@ -1,6 +1,6 @@
 ﻿/// <summary>
-///   체크박스/라디오버튼/그룹박스/라디오그룹 — TRadioButtonGroup 이 TGroupBox 를 상속하며
-///   TRadioButton 을 직접 관리하므로 네 클래스가 한 유닛을 공유한다.
+///   Check box / radio button / group box / radio group: TRadioButtonGroup inherits TGroupBox and manages
+///   TRadioButton directly, so the four classes share one unit.
 /// </summary>
 unit Vcl.CheckControls;
 
@@ -13,10 +13,10 @@ uses
   System.UITypes,
   System.Generics.Collections,
   Winapi.Messages,
-  Vcl.ActnList,   { TCustomAction — ActionChange 재정의 }
+  Vcl.ActnList,   { TCustomAction: overriding ActionChange }
   Vcl.WinControls,
-  Vcl.Graphics,   { TFont/TColor — 헤더 글꼴·색 프로퍼티 }
-  Vcl.StdCtrls,   { TCheckBoxState — .dfm 이 쓰는 cbUnchecked/cbChecked/cbGrayed 를 그대로 받기 위해 }
+  Vcl.Graphics,   { TFont/TColor: header font and color properties }
+  Vcl.StdCtrls,   { TCheckBoxState: to receive cbUnchecked/cbChecked/cbGrayed used by the .dfm as they are }
   Vcl.Controls,
   Vcl.Direct2D,
   Vcl.Buttons,
@@ -28,7 +28,7 @@ uses
 
 type
   /// <summary>
-  ///   테마 적용 체크박스. TCustomControl 기반 D2D 렌더링.
+  ///   Themed check box. D2D rendering based on TCustomControl.
   /// </summary>
   TCustomCheckBox = class(TButtonControl, IAccessibleControl, IErrorState, IValidatable)
   private
@@ -38,15 +38,15 @@ type
     FFocusBorder: TBorder;
     FLangKey: string;
     FState: TCheckBoxState;
-    { Toggle 이 이번 누름의 OnClick 을 이미 냈는가 — DoClick 참조 }
+    { Whether Toggle already raised OnClick for this press; see DoClick }
     FIsClickTold: Boolean;
-    { 검증 — Required 면 「동의」처럼 켜져 있어야 통과다. }
+    { Validation: with Required, it passes only when on, as for "I agree". }
     FErrorText: string;
     FSavedHint: TSavedHint;
     FRequired: Boolean;
     FOnValidate: TValidateInputEvent;
   private
-    { IErrorState · IValidatable 구현 — 인터페이스로만 불리므로 private 이면 된다. }
+    { IErrorState · IValidatable implementation: called only through the interfaces, so private is enough. }
     procedure SetErrorText(const AValue: string);
     function  GetErrorText: string;
     function  ValidateInput(out AError: string): Boolean;
@@ -68,51 +68,55 @@ type
   protected
     function  PaintsFormFontColor: Boolean; override;
     /// <summary>
-    ///   다음 상태로 넘기고 <c>OnClick</c>(또는 액션)을 낸다. 델파이의 <c>Toggle</c> 이다.
-    ///   마우스·스페이스·UIA 가 모두 이것을 부르고, 파생 클래스가 직접 불러도 된다.
+    ///   Advances to the next state and raises <c>OnClick</c> (or the action). It is Delphi's <c>Toggle</c>.
+    ///   Mouse, space and UIA all call this, and descendant classes may call it directly.
     /// </summary>
     /// <remarks>
-    ///   차례는 델파이와 같다: 해제 → (<see cref="AllowGrayed"/> 면 부분 선택) → 체크 → 해제.
-    ///   재정의해 <c>inherited</c> 를 부르지 않으면 누름을 막고, 대신 <c>State</c> 를 바꾸면 그 누름의
-    ///   <c>OnClick</c> 은 그대로 난다.
+    ///   The order is the same as Delphi: unchecked → (grayed if <see cref="AllowGrayed"/>) → checked → unchecked.
+    ///   Overriding without calling <c>inherited</c> blocks the press, and if <c>State</c> is changed instead, that
+    ///   press's <c>OnClick</c> still occurs.
     /// </remarks>
     procedure Toggle; virtual;
     /// <summary>
-    ///   <c>State</c> 가 실제로 바뀐 뒤 불린다 — 누름·코드·액션·필드 어느 쪽이 바꿨든. 기본은 아무 일도 하지 않는다.
+    ///   Called after <c>State</c> actually changed, whether a press, code, an action or a field changed it. By
+    ///   default it does nothing.
     /// </summary>
     /// <returns>
-    ///   이 변화의 <c>OnClick</c> 을 파생 클래스가 맡았으면 True — 누름이 다시 내지 않는다.
-    ///   값이 바뀔 때마다 <c>OnClick</c> 을 내는 델파이식 체크박스를 만드는 자리다(lumi migrate 의 DelphiCheckBox).
+    ///   True if the descendant class took over the <c>OnClick</c> of this change, so the press does not raise it
+    ///   again. This is the place to make a Delphi-style check box that raises <c>OnClick</c> every time the value
+    ///   changes (DelphiCheckBox of lumi migrate).
     /// </returns>
     function  CheckedChanged: Boolean; virtual;
-    /// <summary>연결된 액션의 <c>Checked</c> 를 이 체크박스로 옮깁니다.</summary>
-    /// <param name="Sender">값을 공급하는 액션.</param>
-    /// <param name="CheckDefaults">True 면 이미 값이 설정된 프로퍼티는 건드리지 않습니다.</param>
+    /// <summary>Moves the linked action's <c>Checked</c> to this check box.</summary>
+    /// <param name="Sender">Action supplying the value.</param>
+    /// <param name="CheckDefaults">If True, properties that already have a value are not touched.</param>
     /// <remarks>
-    ///   캡션·활성·힌트·표시는 <c>TControl.ActionChange</c> 가 이미 처리한다.
-    ///   체크 상태만 액션 링크가 모르므로 여기서 옮긴다.
+    ///   Caption, enabled, hint and visibility are already handled by <c>TControl.ActionChange</c>.
+    ///   Only the checked state is unknown to the action link, so it is moved here.
     /// </remarks>
     procedure ActionChange(Sender: TObject; CheckDefaults: Boolean); override;
-    /// <summary>Windows 처럼 마우스를 <b>안에서 떼는</b> 때와 Space 의 KeyUp 에서 토글한다(끌어서 벗어나면 취소). Enter 는 토글하지 않는다.</summary>
+    /// <summary>As in Windows, toggles when the mouse is released inside and on KeyUp of Space (dragging out cancels).
+/// Enter does not toggle.</summary>
     procedure DoClick; override;
     function  PressesOnEnter: Boolean; override;
     function  PaintsChosenColor: Boolean; override;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
     procedure ThemeChanged; override;
   public
-    /// <summary>위·아래 화살표를 쓰지 않는다. <see cref="TControl.ArrowsLeave"/> 참조.</summary>
+    /// <summary>Up and down arrows are not used. See <see cref="TControl.ArrowsLeave"/>.</summary>
     function ArrowsLeave: Boolean; override;
     /// <summary>OnClick without changing the state, as Delphi's check box and radio button do (a press, which
     /// toggles, is the mouse's and the keyboard's).</summary>
     procedure Click; override;
-    /// <summary>글자 기준선(위에서 px) — 플랫폼 디자이너가 글자 줄을 맞출 때 쓴다. 캡션은 세로 가운데 한 줄이다.</summary>
+    /// <summary>Text baseline (px from the top): used by the platform designer to line up text lines. The caption is a
+/// single vertically centered line.</summary>
     function TextBaseline: Single; override;
-    /// <summary>표시와 캡션이 한 줄에 다 보이는 폭.</summary>
+    /// <summary>Width at which the mark and the caption fit on one line.</summary>
     function PreferredWidth: Integer;
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
-    /// <summary>언어가 바뀔 때 <c>LangKey</c> 로 캡션을 다시 읽습니다.</summary>
+    /// <summary>Reads the caption again from <c>LangKey</c> when the language changes.</summary>
     procedure ApplyLanguage; override;
 
     // IAccessibleControl
@@ -139,93 +143,100 @@ type
     procedure UIAExpandSelf(const AExpand: Boolean);
 
   published
-    /// <summary>바탕색. 정하지 않으면 비쳐 보이고 폼 파일에 적히지 않는다. <c>clDefault</c> 는 되돌린다.</summary>
-    /// <remarks><c>Style</c>·CSS 와의 차례는 <see cref="TCustomControl.ChosenBackground"/> 에 있다.</remarks>
+    /// <summary>Background color. If not set, it is transparent and is not written to the form file.
+/// <c>clDefault</c> reverts it.</summary>
+    /// <remarks>The order with <c>Style</c> and CSS is at <see cref="TCustomControl.ChosenBackground"/>.</remarks>
     property Color;
     /// <summary>
-    ///   연결할 액션. 캡션·힌트·활성·표시를 액션에서 끌어오고, 클릭하면 액션을 실행합니다.
+    ///   Action to link. Caption, hint, enabled and visibility are taken from the action, and clicking runs the
+    ///   action.
     /// </summary>
     property Action;
     /// <summary>
-    ///   옆에 표시할 텍스트. <c>LangKey</c> 를 지정하면 언어 전환 때 덮어쓰입니다.
+    ///   Text shown beside it. When <c>LangKey</c> is set, it is overwritten on language switch.
     /// </summary>
     property Caption;
-    /// <summary>글자를 표식의 어느 쪽에 둘지. 기본 <c>taRightJustify</c>(글자가 오른쪽) — 델파이와 같다.</summary>
+    /// <summary>Which side of the mark the text is on. The default is <c>taRightJustify</c> (text on the right), as in
+/// Delphi.</summary>
     property Alignment: TLeftRight read FAlignment write SetAlignment default taRightJustify;
-    /// <summary>긴 글자를 여러 줄로 그릴지. 높이는 저절로 늘지 않는다 — <c>Height</c> 를 넉넉히 준다.</summary>
+    /// <summary>Whether long text is drawn on several lines. The height does not grow by itself; give a generous
+/// <c>Height</c>.</summary>
     property WordWrap: Boolean read FWordWrap write SetWordWrap default False;
     /// <summary>
-    ///   부분 선택(<c>cbGrayed</c>)을 허용할지. <c>True</c> 면 클릭이 3단으로 순환합니다.
+    ///   Whether to allow partial selection (<c>cbGrayed</c>). If <c>True</c>, clicks cycle through three steps.
     /// </summary>
     property AllowGrayed: Boolean read FAllowGrayed write FAllowGrayed default False;
     /// <summary>
-    ///   <c>FocusBorder.Visible</c> 의 별칭 — 켜면 키보드 포커스가 왔을 때 캡션 둘레에 <b>가는 점선</b>이
-    ///   그려진다(<c>TRadioButton.ShowFocusRect</c> 와 같다). 색·모양·굵기까지 바꾸려면
-    ///   <see cref="FocusBorder"/> 를 쓴다.
+    ///   Alias of <c>FocusBorder.Visible</c>: when on, a thin dotted line is drawn around the caption when keyboard
+    ///   focus arrives (the same as <c>TRadioButton.ShowFocusRect</c>). To change color, shape and thickness too,
+    ///   use <see cref="FocusBorder"/>.
     /// </summary>
-    /// <remarks>주의: 기본 False 라 Tab 으로 체크박스에 왔을 때 아무 표시가 없다 — 키보드로 쓰는 폼은 켠다.</remarks>
+    /// <remarks>Warning: the default is False, so nothing shows when Tab reaches the check box; turn it on for forms
+    ///   used with the keyboard.</remarks>
     property ShowFocusRect: Boolean read GetShowFocusRect write SetShowFocusRect stored False;
     /// <summary>
-    ///   체크 여부. <see cref="State"/> 가 <c>cbChecked</c> 인 것과 같습니다.
+    ///   Whether it is checked. The same as <see cref="State"/> being <c>cbChecked</c>.
     /// </summary>
     /// <remarks>
-    ///   주의: <b>부분 선택은 체크가 아니다</b> — <c>cbGrayed</c> 일 때 이 값은 <c>False</c> 다.
-    ///   세 상태를 구분해야 하면 <see cref="State"/> 를 본다.
+    ///   Warning: partial selection is not checked: with <c>cbGrayed</c> this value is <c>False</c>.
+    ///   If the three states must be told apart, look at <see cref="State"/>.
     /// </remarks>
     property Checked: Boolean read GetChecked write SetChecked default False;
-    /// <summary>검증 실패 사유(<c>IErrorState</c>). 비어 있지 않으면 테두리가 오류색이 되고 힌트로 사유가 뜹니다.</summary>
+    /// <summary>Reason validation failed (<c>IErrorState</c>). If not empty, the border turns the error color and the
+/// reason appears as a hint.</summary>
     property ErrorText: string read FErrorText write SetErrorText;
-    /// <summary>True 면 켜져 있어야 합니다 — 약관 동의처럼 확인이 필요한 항목. 저장 시점 검증에 걸립니다.</summary>
+    /// <summary>If True it must be on: items that need confirmation, such as agreeing to terms. Checked in validation
+/// at save time.</summary>
     property Required: Boolean read FRequired write FRequired default False;
-    /// <summary>앱 규칙(<c>IValidatable</c>). <c>Required</c> 를 통과한 뒤 불리며 <c>AError</c> 를 채우면 실패입니다.</summary>
+    /// <summary>App rule (<c>IValidatable</c>). Called after <c>Required</c> passed; filling <c>AError</c> means
+/// failure.</summary>
     property OnValidate: TValidateInputEvent read FOnValidate write FOnValidate;
     property Enabled;
     /// <summary>
-    ///   세 갈래 상태 — 해제 / 체크 / 부분 선택.
+    ///   Three-way state: unchecked / checked / partially selected.
     /// </summary>
     /// <remarks>
-    ///   부분 선택은 "자식 일부만 체크"를 뜻하는 표시로, 가운데 가로 막대로 그려집니다.
-    ///   사용자가 클릭으로 이 상태에 들어가려면 <see cref="AllowGrayed"/> 가 켜져 있어야 합니다.
+    ///   Partial selection is a mark meaning "only some children are checked" and is drawn as a horizontal bar in
+    ///   the middle. For the user to reach this state by clicking, <see cref="AllowGrayed"/> must be on.
     /// </remarks>
     property State: TCheckBoxState read FState write SetState default cbUnchecked;
     /// <summary>
-    ///   포커스 표시 테두리(캡션 영역 외곽). <see cref="TBorder"/> 를 그대로 쓰므로
-    ///   <b>보이기 여부·색·선 모양(11종)·굵기·모서리</b>를 모두 지정할 수 있다.
-    ///   Color=clNone 이면 Theme('accent') 로 폴백한다.
-    ///   주의: 새 렌더러를 만들지 않고 기존 TBorder + RenderBorderStyle 을 재사용한다 —
-    ///   TCheckBox 와 TRadioButton 이 같은 규격을 갖게 하기 위해서다.
+    ///   Focus indicator border (around the caption area). It uses <see cref="TBorder"/> as it is, so visibility,
+    ///   color, line shape (11 kinds), thickness and corners can all be specified.
+    ///   If Color=clNone it falls back to Theme('accent').
+    ///   Warning: no new renderer is made and the existing TBorder + RenderBorderStyle are reused, so that
+    ///   TCheckBox and TRadioButton have the same specification.
     /// </summary>
     /// <remarks>
-    ///   기본값은 <c>Visible = True</c> — Tab 으로 왔을 때 화면이 바뀌어야 한다.
-    ///   끄려면 <c>FocusBorder.Visible := False</c>.
+    ///   The default is <c>Visible = True</c>: the screen must change when Tab arrives.
+    ///   To turn it off, <c>FocusBorder.Visible := False</c>.
     /// </remarks>
     property FocusBorder: TBorder read FFocusBorder write SetFocusBorder;
     /// <summary>
-    ///   다국어 리소스 키. 지정하면 캡션을 <c>SLang(LangKey)</c> 로 채우고 언어가 바뀔 때
-    ///   자동으로 다시 읽습니다.
+    ///   Localization resource key. When set, the caption is filled with <c>SLang(LangKey)</c> and read again
+    ///   automatically when the language changes.
     /// </summary>
     property LangKey: string read FLangKey write SetLangKey;
     /// <summary>
-    ///   Checked 값 변경 시 발생 (프로그래밍/사용자 모두).
+    ///   Occurs when the Checked value changes (both by program and by user).
     /// </summary>
     property OnChange: TNotifyEvent read FOnChange write FOnChange;
-    /// <summary>클릭했을 때 발생합니다. <c>OnChange</c> 보다 <b>뒤에</b> 옵니다.</summary>
+    /// <summary>Occurs when clicked. It comes after <c>OnChange</c>.</summary>
     property OnClick: TNotifyEvent read FOnClick write FOnClick;
-    /// <summary>주의: <b>기본이 True 다</b> — 체크박스는 <b>바탕 위에 얹히는 것</b>이지
-    ///   바탕이 아니다. 조상의 기본값(False)을 그대로 두면 부모가 <c>Theme('bg')</c> 가 아닌
-    ///   토큰으로 칠할 때마다 <b>체크박스 자리에만 색이 다른 네모</b>가 남는다.</summary>
+    /// <summary>Warning: the default is True: a check box sits on top of the background and is not the background.
+    ///   Leaving the ancestor's default (False) leaves a differently colored square just where the check box is
+    ///   whenever the parent paints with a token other than <c>Theme('bg')</c>.</summary>
     property Transparent default True;
     property TabOrder;
     property TabStop;
   end;
 
+  /// <summary>An on/off choice: <c>Caption</c>, <c>Checked</c>, <c>OnChange</c>; <c>AllowGrayed</c> with <c>State</c> for a third value.</summary>
   [ComponentPlatforms(pfidWindows)]
   TCheckBox = class(TCustomCheckBox)
   end;
 
-  /// <summary>
-  ///   D2D 라디오버튼. 그룹 내 단일 선택.
-  /// </summary>
+  /// <summary>One choice of several: setting <c>Checked</c> clears the others with the same parent and <c>GroupIndex</c>. For a list of choices <c>TRadioGroup</c> is shorter.</summary>
   [ComponentPlatforms(pfidWindows)]
   TRadioButton = class(TButtonControl, IAccessibleControl)
   private
@@ -235,7 +246,7 @@ type
     FFocusBorder: TBorder;
     FGroupIndex: Integer;
     FLangKey: string;
-    { CheckedChanged 가 이번 누름의 OnClick 을 맡았는가 — DoClick 참조 }
+    { Whether CheckedChanged took over the OnClick of this press; see DoClick }
     FIsClickTold: Boolean;
     FOnClick: TNotifyEvent;
 
@@ -251,24 +262,27 @@ type
   protected
     function  PaintsFormFontColor: Boolean; override;
     /// <summary>
-    ///   <c>Checked</c> 가 실제로 바뀐 뒤 불린다. 켜질 때는 같은 그룹의 다른 라디오가 이미 꺼져 있고, 함께 꺼지는
-    ///   라디오에서도 각자 불린다. 기본은 아무 일도 하지 않는다.
+    ///   Called after <c>Checked</c> actually changed. When turning on, the other radios of the same group are
+    ///   already off, and it is called on each of the radios turned off with it. By default it does nothing.
     /// </summary>
     /// <returns>
-    ///   이 변화의 <c>OnClick</c> 을 파생 클래스가 맡았으면 True — <see cref="TCustomCheckBox.CheckedChanged"/> 와 같다.
+    ///   True if the descendant class took over the <c>OnClick</c> of this change; the same as
+    ///   <see cref="TCustomCheckBox.CheckedChanged"/>.
     /// </returns>
     function  CheckedChanged: Boolean; virtual;
-    /// <summary>연결된 액션의 <c>Checked</c> 를 이 라디오버튼으로 옮깁니다.</summary>
-    /// <param name="Sender">값을 공급하는 액션.</param>
-    /// <param name="CheckDefaults">True 면 이미 값이 설정된 프로퍼티는 건드리지 않습니다.</param>
-    /// <remarks>캡션·활성·힌트·표시는 <c>TControl.ActionChange</c> 가 이미 처리한다.</remarks>
+    /// <summary>Moves the linked action's <c>Checked</c> to this radio button.</summary>
+    /// <param name="Sender">Action supplying the value.</param>
+    /// <param name="CheckDefaults">If True, properties that already have a value are not touched.</param>
+    /// <remarks>Caption, enabled, hint and visibility are already handled by <c>TControl.ActionChange</c>.</remarks>
     procedure ActionChange(Sender: TObject; CheckDefaults: Boolean); override;
-    /// <summary>Windows 처럼 마우스를 <b>안에서 떼는</b> 때와 Space 의 KeyUp 에서 토글한다(끌어서 벗어나면 취소). Enter 는 토글하지 않는다.</summary>
+    /// <summary>As in Windows, toggles when the mouse is released inside and on KeyUp of Space (dragging out cancels).
+/// Enter does not toggle.</summary>
     procedure DoClick; override;
     function  PressesOnEnter: Boolean; override;
     function  PaintsChosenColor: Boolean; override;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
-    /// <summary>방향키로 같은 그룹의 이웃 라디오로 옮기며 <b>곧바로 선택</b>한다(끝에서 순환, 비활성·숨김은 건너뜀) — Windows 라디오 그룹과 같다.</summary>
+    /// <summary>Arrow keys move to the neighboring radio of the same group and select it at once (wraps at the ends,
+/// disabled and hidden ones are skipped), as in a Windows radio group.</summary>
     procedure KeyDown(var Key: Word; Shift: TShiftState); override;
     function  WantKeyDlgCode: Word; override;
     procedure ThemeChanged; override;
@@ -276,19 +290,21 @@ type
     /// <summary>OnClick without changing the state, as Delphi's check box and radio button do (a press, which
     /// toggles, is the mouse's and the keyboard's).</summary>
     procedure Click; override;
-    /// <summary>글자 기준선(위에서 px) — 플랫폼 디자이너가 글자 줄을 맞출 때 쓴다. 캡션은 세로 가운데 한 줄이다.</summary>
+    /// <summary>Text baseline (px from the top): used by the platform designer to line up text lines. The caption is a
+/// single vertically centered line.</summary>
     function TextBaseline: Single; override;
-    /// <summary>표시와 캡션이 한 줄에 다 보이는 폭.</summary>
+    /// <summary>Width at which the mark and the caption fit on one line.</summary>
     function PreferredWidth: Integer;
-    /// <summary>같은 부모, 같은 <c>GroupIndex</c> 의 라디오인가 — Enter 로 옮길 때 그룹을 한 칸으로 친다.</summary>
+    /// <summary>Whether it is a radio of the same parent and same <c>GroupIndex</c>: with Enter navigation a group
+/// counts as one field.</summary>
     function SharesStop(AOther: TControl): Boolean; override;
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
-    /// <summary>언어가 바뀔 때 <c>LangKey</c> 로 캡션을 다시 읽습니다.</summary>
+    /// <summary>Reads the caption again from <c>LangKey</c> when the language changes.</summary>
     procedure ApplyLanguage; override;
 
-    // IAccessibleControl — UIA 라디오버튼(SelectionItem 항목 자체).
+    // IAccessibleControl: UIA radio button (the SelectionItem item itself).
     function  UIARole: TUIARole;
     function  UIAName: string;
     function  UIAValue: string;
@@ -312,75 +328,80 @@ type
     procedure UIAExpandSelf(const AExpand: Boolean);
 
   published
-    /// <summary>바탕색. 정하지 않으면 비쳐 보이고 폼 파일에 적히지 않는다. <c>clDefault</c> 는 되돌린다.</summary>
-    /// <remarks><c>Style</c>·CSS 와의 차례는 <see cref="TCustomControl.ChosenBackground"/> 에 있다.</remarks>
+    /// <summary>Background color. If not set, it is transparent and is not written to the form file.
+/// <c>clDefault</c> reverts it.</summary>
+    /// <remarks>The order with <c>Style</c> and CSS is at <see cref="TCustomControl.ChosenBackground"/>.</remarks>
     property Color;
-    { 주의: GroupIndex 를 Checked 보다 <b>먼저</b> 선언한다.
-      Checked 세터가 같은 GroupIndex 의 형제를 해제하므로, 그룹이 정해지기 전에 Checked 가
-      스트리밍되면 엉뚱한 형제가 꺼진다(선언 순서 = .dfm 기록/읽기 순서). }
+    { Warning: GroupIndex is declared before Checked.
+      The Checked setter releases siblings of the same GroupIndex, so if Checked is streamed before the group is
+      decided, the wrong sibling is turned off (declaration order = .dfm write/read order). }
     /// <summary>
-    ///   배타 선택 그룹 번호. 같은 <c>Parent</c> 안에서 같은 번호끼리 하나만 켜집니다.
+    ///   Exclusive selection group number. Within the same <c>Parent</c>, only one of the same number is on.
     /// </summary>
     /// <remarks>
-    ///   주의: <c>.dfm</c> 은 선언 순서대로 읽으므로 이 프로퍼티는 <see cref="Checked"/> <b>앞에</b>
-    ///   선언돼야 합니다 — 그룹이 정해지기 전에 Checked 가 흐르면 엉뚱한 형제가 꺼집니다.
+    ///   Warning: a form file is read in declaration order, so this property must be declared before
+    ///   <see cref="Checked"/>: if Checked flows before the group is decided, the wrong sibling is turned off.
     /// </remarks>
     property GroupIndex: Integer read FGroupIndex write FGroupIndex default 0;
     /// <summary>
-    ///   연결할 액션. 캡션·힌트·활성·표시를 액션에서 끌어오고, 클릭하면 액션을 실행합니다.
+    ///   Action to link. Caption, hint, enabled and visibility are taken from the action, and clicking runs the
+    ///   action.
     /// </summary>
     property Action;
     /// <summary>
-    ///   옆에 표시할 텍스트. <c>LangKey</c> 를 지정하면 언어 전환 때 덮어쓰입니다.
+    ///   Text shown beside it. When <c>LangKey</c> is set, it is overwritten on language switch.
     /// </summary>
     property Caption;
-    /// <summary>글자를 표식의 어느 쪽에 둘지. 기본 <c>taRightJustify</c>(글자가 오른쪽) — 델파이와 같다.</summary>
+    /// <summary>Which side of the mark the text is on. The default is <c>taRightJustify</c> (text on the right), as in
+/// Delphi.</summary>
     property Alignment: TLeftRight read FAlignment write SetAlignment default taRightJustify;
-    /// <summary>긴 글자를 여러 줄로 그릴지. 높이는 저절로 늘지 않는다 — <c>Height</c> 를 넉넉히 준다.</summary>
+    /// <summary>Whether long text is drawn on several lines. The height does not grow by itself; give a generous
+/// <c>Height</c>.</summary>
     property WordWrap: Boolean read FWordWrap write SetWordWrap default False;
     /// <summary>
-    ///   선택 상태. True 로 만들면 같은 <see cref="GroupIndex"/> 의 형제가 모두 꺼집니다.
+    ///   Selected state. Setting True turns off all siblings of the same <see cref="GroupIndex"/>.
     /// </summary>
     property Checked: Boolean read FChecked write SetChecked default False;
     property Enabled;
     /// <summary>
-    ///   포커스 표시 테두리(캡션 영역 외곽). <see cref="TBorder"/> 를 그대로 쓰므로
-    ///   <b>보이기 여부·색·선 모양(11종)·굵기·모서리</b>를 모두 지정할 수 있다.
-    ///   Color=clNone 이면 Theme('accent') 로 폴백한다.
-    ///   주의: 새 렌더러를 만들지 않고 기존 TBorder + RenderBorderStyle 을 재사용한다 —
-    ///   TCheckBox 와 TRadioButton 이 같은 규격을 갖게 하기 위해서다.
+    ///   Focus indicator border (around the caption area). It uses <see cref="TBorder"/> as it is, so visibility,
+    ///   color, line shape (11 kinds), thickness and corners can all be specified.
+    ///   If Color=clNone it falls back to Theme('accent').
+    ///   Warning: no new renderer is made and the existing TBorder + RenderBorderStyle are reused, so that
+    ///   TCheckBox and TRadioButton have the same specification.
     /// </summary>
     /// <remarks>
-    ///   기본값은 <c>Visible = True</c> — Tab 으로 왔을 때 화면이 바뀌어야 한다.
-    ///   끄려면 <c>FocusBorder.Visible := False</c>.
+    ///   The default is <c>Visible = True</c>: the screen must change when Tab arrives.
+    ///   To turn it off, <c>FocusBorder.Visible := False</c>.
     /// </remarks>
     property FocusBorder: TBorder read FFocusBorder write SetFocusBorder;
     /// <summary>
-    ///   다국어 리소스 키. 지정하면 캡션을 <c>SLang(LangKey)</c> 로 채우고 언어가 바뀔 때
-    ///   자동으로 다시 읽습니다.
+    ///   Localization resource key. When set, the caption is filled with <c>SLang(LangKey)</c> and read again
+    ///   automatically when the language changes.
     /// </summary>
     property LangKey: string read FLangKey write SetLangKey;
     /// <summary>
-    ///   [하위호환] <c>FocusBorder.Visible</c> 의 별칭. 이 이름을 쓰는 코드가 계속 컴파일되도록 둔다.
-    ///   새 코드는 <see cref="FocusBorder"/> 를 쓴다(색·모양·굵기까지 지정 가능).
+    ///   [Backward compatibility] Alias of <c>FocusBorder.Visible</c>. Kept so that code using this name still
+    ///   compiles. New code uses <see cref="FocusBorder"/> (color, shape and thickness can be specified too).
     /// </summary>
     property ShowFocusRect: Boolean read GetShowFocusRect write SetShowFocusRect stored False;
 
-    /// <summary>클릭했을 때 발생합니다.</summary>
+    /// <summary>Occurs when clicked.</summary>
     property OnClick: TNotifyEvent read FOnClick write FOnClick;
 
     // inherited
-    /// <summary>주의: 기본이 True — 이유는 <see cref="TCheckBox.Transparent"/> 와 같다.</summary>
+    /// <summary>Warning: the default is True, for the same reason as <see cref="TCheckBox.Transparent"/>.</summary>
     property Transparent default True;
     property TabOrder;
     property TabStop;
   end;
 
   /// <summary>
-  ///   D2D 그룹박스. 테두리 + 캡션.
+  ///   D2D group box. Border + caption.
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
-  /// <summary>그룹 상자의 안쪽 여백 — 기본 10(96DPI 논리 px). 6 이하면 테두리에 붙어 보인다.</summary>
+  /// <summary>Inner padding of the group box: default 10 (96 DPI logical px). At 6 or less it looks stuck to the
+/// border.</summary>
   TGroupBoxPadding = class(TPadding)
   protected
     class procedure InitDefaults(Margins: TMargins); override;
@@ -414,25 +435,25 @@ type
     procedure SetHeaderFont(AValue: TFont);
     function  IsHeaderFontStored: Boolean;
     procedure SetHeaderHeight(AValue: Integer);
-    /// <summary>변별 여백을 현재 DPI 픽셀로 환산한다(−1 이면 균일값 All).</summary>
+    /// <summary>Converts the per-side padding to pixels at the current DPI (the uniform value All when −1).</summary>
     /// <param name="AIndex">0=Left, 1=Top, 2=Right, 3=Bottom.</param>
     function  PaddingOf(AIndex: Integer): Integer;
     procedure SetContentPadding(const AValue: TPadding);
     procedure SetLangKey(const AValue: string);
     procedure SetTitleStyle(AValue: TGroupTitleStyle);
-    /// <summary>현재 상태를 공통 렌더러 파라미터로 옮긴다(색은 호출측이 덮어쓴다).</summary>
+    /// <summary>Moves the current state into common renderer parameters (the caller overwrites the colors).</summary>
     function  TitleParams: TGroupTitleParams;
   protected
     procedure MetricsChanged; override;
     procedure AdjustClientRect(var Rect: TRect); override;
     procedure ChangeScale(M, D: Integer; isDpiChange: Boolean); override;
-    /// <summary>주의: <b>자식이 둥근 모서리 바깥을 메울 때 묻는 색</b>입니다. <c>Paint</c> 와
-    ///   같은 규칙(스타일 <c>Bg</c> → <c>Theme('bg')</c>)을 돌려줍니다.</summary>
-    /// <remarks>주의: 기본 구현은 VCL <c>Color</c> 를 돌려주는데, 이 컨트롤은 <c>Color</c> 를
-    ///   놔둔 채 <b>테마색을 칠한다</b> — 그래서 override 하지 않으면 그룹박스 안의
-    ///   에디터·콤보가 모서리 삼각형을 <b>엉뚱한 색</b>으로 메워 <b>라운드가 각져 보인다</b>.
-    ///   반지름은 그대로라 <c>FrameRadius</c> 를 재도 값이 같아 <b>실측으로는 잡히지 않는다</b>
-    ///   — 목측으로만 드러난다(<c>TScrollBox</c> 도 같은 이유로 재정의한다).</remarks>
+    /// <summary>Warning: the color children ask for when filling outside the rounded corners. It returns the same
+    ///   rule as <c>Paint</c> (style <c>Bg</c> → <c>Theme('bg')</c>).</summary>
+    /// <remarks>Warning: the default implementation returns the VCL <c>Color</c>, but this control leaves
+    ///   <c>Color</c> alone and paints the theme color, so without the override, editors and combos inside a group
+    ///   box fill the corner triangles with the wrong color and the rounding looks angular. The radius is unchanged,
+    ///   so measuring <c>FrameRadius</c> gives the same value and measurement does not catch it; it shows only to
+    ///   the eye (<c>TScrollBox</c> overrides it for the same reason).</remarks>
     function  PaintedBgColor: TColor; override;
     function  PaintsChosenColor: Boolean; override;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
@@ -442,13 +463,13 @@ type
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
-    /// <summary>그룹 상자의 제자리는 <c>Caption</c> 이다.</summary>
+    /// <summary>The proper place for a group box is <c>Caption</c>.</summary>
     function SetDisplayText(const AValue: string): Boolean; override;
 
-    /// <summary>언어가 바뀔 때 <c>LangKey</c> 로 캡션을 다시 읽습니다.</summary>
+    /// <summary>Reads the caption again from <c>LangKey</c> when the language changes.</summary>
     procedure ApplyLanguage; override;
 
-    // IAccessibleControl — UIA 그룹 컨테이너(캡션을 Name 으로 노출).
+    // IAccessibleControl: UIA group container (the caption is exposed as Name).
     function  UIARole: TUIARole;
     function  UIAName: string;
     function  UIAValue: string;
@@ -472,77 +493,82 @@ type
     procedure UIAExpandSelf(const AExpand: Boolean);
 
   published
-    /// <summary>바탕색. 정하지 않으면 비쳐 보이고 폼 파일에 적히지 않는다. <c>clDefault</c> 는 되돌린다.</summary>
-    /// <remarks><c>Style</c>·CSS 와의 차례는 <see cref="TCustomControl.ChosenBackground"/> 에 있다.</remarks>
+    /// <summary>Background color. If not set, it is transparent and is not written to the form file.
+/// <c>clDefault</c> reverts it.</summary>
+    /// <remarks>The order with <c>Style</c> and CSS is at <see cref="TCustomControl.ChosenBackground"/>.</remarks>
     property Color;
-    { CaptionHeight 는 읽기 전용이라 스트리밍 대상이 아니다 — 아래 public 에 남긴다. }
+    { CaptionHeight is read only, so it is not streamed; it stays public below. }
     /// <summary>
-    ///   옆에 표시할 텍스트. <c>LangKey</c> 를 지정하면 언어 전환 때 덮어쓰입니다.
+    ///   Text shown beside it. When <c>LangKey</c> is set, it is overwritten on language switch.
     /// </summary>
     property Caption;
     /// <summary>
-    ///   자식 컨트롤 배치 영역의 안쪽 여백(96DPI 논리 px). <c>All</c> 기본 10 이 네 변에
-    ///   적용되고(위쪽은 캡션 높이에 더해진다), 변별로 덮어쓰려면 그 변만 지정한다.
-    ///   6 이하면 테두리에 자식이 붙어 보인다.
+    ///   Inner padding of the area where child controls are placed (96 DPI logical px). <c>All</c> (default 10)
+    ///   applies to the four sides (at the top it is added to the caption height); to override one side, set only
+    ///   that side. At 6 or less the children look stuck to the border.
     /// </summary>
     property ContentPadding: TPadding read FContentPadding write SetContentPadding;
-    /// <summary>제목 띠 높이(96DPI 논리 px). <b>0(기본)이면 글꼴에서 자동 계산</b>.</summary>
+    /// <summary>Height of the title band (96 DPI logical px). When 0 (default), calculated automatically from the
+/// font.</summary>
     property HeaderHeight: Integer read FHeaderHeight write SetHeaderHeight default 0;
-    /// <summary>제목 띠 배경색. <c>clNone</c>(기본)이면 테마를 따릅니다.</summary>
+    /// <summary>Background color of the title band. With <c>clNone</c> (default) the theme is followed.</summary>
     property HeaderColor: TColor read FHeaderColor write SetHeaderColor default clNone;
     /// <summary>
-    ///   제목 글꼴. 이름이 비어 있으면 컨트롤 <c>Font</c> 를 그대로 씁니다. 손대지 않은 값은 <c>.dfm</c> 에 쓰지 않습니다.
+    ///   Title font. If the name is empty, the control's <c>Font</c> is used as it is. Untouched values are not
+    ///   written to the form file.
     /// </summary>
     property HeaderFont: TFont read FHeaderFont write SetHeaderFont stored IsHeaderFontStored;
   public
     /// <summary>
-    ///   제목 줄이 차지하는 높이(px). 자식을 코드로 배치할 때 이 값만큼 아래에서 시작하십시오.
+    ///   Height (px) the title row occupies. When placing children by code, start this far down.
     /// </summary>
     property CaptionHeight: Integer read FCaptionHeight;
   published
     /// <summary>
-    ///   다국어 리소스 키. 지정하면 캡션을 <c>SLang(LangKey)</c> 로 채우고 언어가 바뀔 때
-    ///   자동으로 다시 읽습니다.
+    ///   Localization resource key. When set, the caption is filled with <c>SLang(LangKey)</c> and read again
+    ///   automatically when the language changes.
     /// </summary>
     property LangKey: string read FLangKey write SetLangKey;
     /// <summary>
-    ///   캡션 가로 위치(왼쪽/가운데/오른쪽). 기본 taLeftJustify.
+    ///   Horizontal caption position (left/center/right). The default is taLeftJustify.
     /// </summary>
     property CaptionAlignment: TAlignment read FCaptionAlignment write SetCaptionAlignment default taLeftJustify;
     /// <summary>
-    ///   제목 표시 방식. 기본 <c>gtsEmbedded</c>(캡션이 상단 테두리를 끊는 전통 그룹 상자)로
-    ///   <b>기존 외형과 동일</b>하다. <c>gtsHeaderBar</c> 는 카드형 띠, <c>gtsPlain</c> 은
-    ///   캡션만, <c>gtsNone</c> 은 캡션 없음. <c>gtsDivider</c> 는 <b>캡션 + 가는 선</b>이고 사각
-    ///   테두리가 없다 — 입력칸처럼 제 테두리를 가진 자식을 묶을 때(선이 두 겹이 되지 않고, 여러
-    ///   그룹을 세로로 쌓아도 자식의 열이 맞는다). 그때는 <c>ContentPadding</c> 을 0 으로 두는 것이
-    ///   보통이다.
-    ///   렌더는 <see cref="TGroupTitleRenderer"/> 가 담당하므로 TRadioButtonGroup 과 모양이 같다.
+    ///   Title display style. The default <c>gtsEmbedded</c> (the traditional group box whose caption breaks the top
+    ///   border) is the same as the existing look. <c>gtsHeaderBar</c> is a card-like band, <c>gtsPlain</c> the
+    ///   caption only, <c>gtsNone</c> no caption. <c>gtsDivider</c> is caption + thin line with no rectangular
+    ///   border: for grouping children that have their own border, such as input fields (the lines do not double,
+    ///   and stacking several groups vertically keeps the children's columns aligned). In that case
+    ///   <c>ContentPadding</c> is usually set to 0.
+    ///   Rendering is done by <see cref="TGroupTitleRenderer"/>, so it looks the same as TRadioButtonGroup.
     /// </summary>
     property TitleStyle: TGroupTitleStyle read FTitleStyle write SetTitleStyle default gtsEmbedded;
     /// <summary>
-    ///   테두리 서술자 — 표시 여부·모양(사각/둥근)·모서리 반지름·굵기·색·선 종류(실선/파선/점선/
-    ///   이중선/홈/그림자 …). 다른 SC 컨트롤의 <c>Border</c> 와 같은 <see cref="TBorder"/> 다.
-    ///   <c>TitleStyle = gtsNone</c> + <c>Border.Style = blsDashed</c> + <c>Border.Shape = bscRounded</c>
-    ///   이면 제목 없는 둥근 점선 상자가 된다. <c>gtsEmbedded</c> 에서는 캡션이 윗선을 끊는 자리가
-    ///   유지되고, <c>gtsDivider</c> 에서는 테두리를 그리지 않는다(<c>Visible</c> 과 무관).
-    ///   색이 <c>clNone</c>(기본)이면 스타일시트·테마 <c>border</c> 를 따른다.
+    ///   Border descriptor: visibility, shape (rectangular/rounded), corner radius, thickness, color, line kind
+    ///   (solid/dashed/dotted/double/groove/shadow …). The same <see cref="TBorder"/> as the <c>Border</c> of other
+    ///   Platform controls.
+    ///   <c>TitleStyle = gtsNone</c> + <c>Border.Style = blsDashed</c> + <c>Border.Shape = bscRounded</c> gives a
+    ///   rounded dashed box with no title. With <c>gtsEmbedded</c> the place where the caption breaks the top line is
+    ///   kept, and with <c>gtsDivider</c> no border is drawn (regardless of <c>Visible</c>).
+    ///   If the color is <c>clNone</c> (default), it follows the style sheet and the theme <c>border</c>.
     /// </summary>
     property Border: TBorder read FBorder write SetBorder;
   end;
 
+  /// <summary>Groups controls inside a titled frame.</summary>
   TGroupBox = class(TCustomGroupBox)
   end;
 
   /// <summary>
-  ///   라디오 그룹. <see cref="TGroupBox"/> 안에 실제 <see cref="TRadioButton"/> 자식
-  ///   컨트롤을 만들어 배치·관리합니다. 항목은 아이콘을 가질 수 있는 컬렉션(<c>TItems</c>)이고,
-  ///   선택 변경은 <c>OnChange</c> 로 알립니다.
+  ///   Radio group. Creates real <see cref="TRadioButton"/> child controls inside a <see cref="TGroupBox"/> and
+  ///   places and manages them. Items are a collection (<c>TItems</c>) that can have icons, and selection changes are
+  ///   reported through <c>OnChange</c>.
   /// </summary>
   /// <remarks>
-  ///   주의: <c>Vcl.RadioGroup.pas</c> 의 <c>TRadioGroup</c> 과 혼동하지 말 것 — 그쪽은 자식 컨트롤
-  ///   없이 D2D 로 항목을 직접 그리고 항목이 <c>TStrings</c>, 이벤트가 <c>OnClick</c> 이며
-  ///   컴포넌트 팔레트에 등록된 쪽이다.
-  ///   자식을 실제 컨트롤로 두어야 하거나 항목 아이콘이 필요하면 이 클래스를 쓴다.
+  ///   Warning: do not confuse it with <c>TRadioGroup</c> of <c>Vcl.RadioGroup.pas</c>: that one draws the items
+  ///   directly with D2D without child controls, its items are <c>TStrings</c> and its event is <c>OnClick</c>, and
+  ///   it is the one registered in the component palette.
+  ///   Use this class when the children must be real controls or item icons are needed.
   /// </remarks>
   [ComponentPlatforms(pfidWindows)]
   TRadioButtonGroup = class(TGroupBox, IAccessibleControl)
@@ -569,7 +595,7 @@ type
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
-    // IAccessibleControl — UIA 그룹 컨테이너(자식 라디오는 각자 프로바이더로 노출).
+    // IAccessibleControl: UIA group container (child radios are each exposed with their own provider).
     function  UIARole: TUIARole;
     function  UIAName: string;
     function  UIAValue: string;
@@ -594,24 +620,24 @@ type
     procedure UIAExpandSelf(const AExpand: Boolean);
 
   published
-    { 주의: Items 를 ItemIndex 보다 <b>먼저</b> 선언한다. ItemIndex 는 항목 수로 클램프되므로
-      항목이 채워지기 전에 흐르면 잘린다(알파벳 순이면 반대가 되어 틀린다).
-      Items 는 TItems(TOwnedCollection)라 세터가 있어야 스트리밍된다. }
-    /// <summary>선택 항목. 폼 디자이너의 컬렉션 편집기에서 편집합니다.</summary>
+    { Warning: Items is declared before ItemIndex. ItemIndex is clamped to the number of items, so if it flows before
+      the items are filled it is cut off (alphabetical order would be the reverse and wrong).
+      Items is a TItems (TOwnedCollection), so it needs a setter to be streamed. }
+    /// <summary>Choice items. Edited in the form designer's collection editor.</summary>
     /// <remarks>
-    ///   주의: <c>.dfm</c> 은 선언 순서대로 읽으므로 이 프로퍼티는 <see cref="ItemIndex"/> <b>앞에</b>
-    ///   선언돼야 합니다 — 항목이 채워지기 전에 인덱스가 흐르면 잘립니다.
+    ///   Warning: a form file is read in declaration order, so this property must be declared before
+    ///   <see cref="ItemIndex"/>: if the index flows before the items are filled, it is cut off.
     /// </remarks>
     property Items: TItems read FItems write SetItems stored IsItemsStored;
-    /// <summary>컬럼 수(기본 1). 2 이상이면 항목을 가로로 나눠 배열합니다.</summary>
+    /// <summary>Number of columns (default 1). With 2 or more the items are laid out split horizontally.</summary>
     property Columns: Integer read FColumns write SetColumns default 1;
     /// <summary>
-    ///   선택된 항목 인덱스 (-1이면 선택 없음)
+    ///   Index of the selected item (-1 means none)
     /// </summary>
     property ItemIndex: Integer read GetItemIndex write SetItemIndex default -1;
 
     /// <summary>
-    ///   선택이 바뀔 때 발생합니다. <see cref="ItemIndex"/> 는 이미 새 값입니다.
+    ///   Occurs when the selection changes. <see cref="ItemIndex"/> already has the new value.
     /// </summary>
     property OnChange: TNotifyEvent read FOnChange write FOnChange;
   end;

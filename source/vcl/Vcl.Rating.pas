@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   별점(레이팅) 컨트롤. 별 아이콘으로 정수 평점을 표시·입력합니다.
+///   Star rating control. Shows and enters an integer rating with star icons.
 /// </summary>
 unit Vcl.Rating;
 
@@ -22,7 +22,7 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>평점 아이콘 모양.</summary>
+  /// <summary>Rating icon shape.</summary>
   TRatingShape = (
     rshStar,
     rshHeart,
@@ -30,8 +30,8 @@ type
   );
 
   /// <summary>
-  ///   테마 적용 별점 컨트롤. 마우스로 평점을 선택하며 호버 미리보기를 제공합니다.
-  ///   <see cref="AllowHalf"/> 를 켜면 0.5 단위로 입력할 수 있습니다.
+  ///   Themed star rating control. The rating is chosen with the mouse, with a hover preview.
+  ///   Turning on <see cref="AllowHalf"/> allows entry in steps of 0.5.
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
   TRating = class(TCustomControl, IAccessibleControl)
@@ -39,11 +39,11 @@ type
     FActiveColor: TColor;
     FAllowHalf: Boolean;
     FCount: Integer;
-    FHoverHalves: Integer;   // 호버 미리보기(반개 단위). 0 = 호버 없음
+    FHoverHalves: Integer;   // hover preview (in halves). 0 = no hover
     FIconSize: Integer;
     FReadOnly: Boolean;
     FShape: TRatingShape;
-    FHalves: Integer;        // 실제 저장값(반개 단위, 0..FCount*2)
+    FHalves: Integer;        // actual stored value (in halves, 0..FCount*2)
 
     FOnChange: TNotifyEvent;
     procedure CMMouseLeave(var AMsg: TMessage); message CM_MOUSELEAVE;
@@ -60,20 +60,20 @@ type
     procedure WMGetDlgCode(var AMessage: TWMGetDlgCode); message WM_GETDLGCODE;
     procedure SetValueF(AValue: Single);
     procedure UpdateSize;
-    /// <summary>X 좌표에 해당하는 값(반개 단위). AllowHalf 가 꺼져 있으면 짝수만 나온다.</summary>
+    /// <summary>The value (in halves) at an X coordinate. Only even numbers when AllowHalf is off.</summary>
     function  HalvesAtX(AX: Integer): Integer;
   protected
-    /// <summary>화살표로 점수를 올리고 내린다.</summary>
+    /// <summary>The arrows raise and lower the score.</summary>
     /// <remarks>
-    ///   주의: <b>값을 고르는 컨트롤인데 키보드로 바꿀 수 없었다</b> — 슬라이더·스핀과 같은
-    ///   부류인데 마우스로만 매길 수 있었다. 별 다섯 개 중 셋을 정확히 짚는 것은
-    ///   마우스로도 쉽지 않다.
-    ///   <para>반개 단위를 쓰는 경우(<see cref="AllowHalf"/>)에도 화살표는 <b>한 개씩</b>
-    ///   움직인다 — 반개는 Shift 와 함께 누른다. 잘게 움직이는 것이 기본이면 끝까지 가는 데
-    ///   손이 두 배로 든다.</para>
+    ///   Warning: a control that picks a value could not be changed from the keyboard: it is of the same
+    ///   family as sliders and spinners but could only be rated with the mouse. Hitting exactly three of five stars
+    ///   is not easy even with a mouse.
+    ///   <para>Even when halves are used (<see cref="AllowHalf"/>), the arrows move one whole at a time;
+    ///   halves are with Shift. If fine movement were the default, reaching the end would take twice the
+    ///   effort.</para>
     /// </remarks>
-    /// <param name="AKey">눌린 가상 키 코드. 처리했으면 0 으로 지운다.</param>
-    /// <param name="AShift">보조 키 상태.</param>
+    /// <param name="AKey">The virtual key code pressed. Cleared to 0 if handled.</param>
+    /// <param name="AShift">Modifier key state.</param>
     procedure KeyDown(var AKey: Word; AShift: TShiftState); override;
     procedure DoEnter; override;
     procedure DoExit; override;
@@ -83,7 +83,7 @@ type
   public
     constructor Create(AOwner: TComponent); override;
 
-    // IAccessibleControl — 별점을 UIA RangeValue 패턴(0..Count)으로 노출한다.
+    // IAccessibleControl: exposes the rating as a UIA RangeValue pattern (0..Count).
     function  UIARole: TUIARole;
     function  UIAName: string;
     function  UIAValue: string;
@@ -107,59 +107,59 @@ type
     procedure UIAExpandSelf(const AExpand: Boolean);
 
     /// <summary>
-    ///   0.5 단위 평점. <see cref="AllowHalf"/> 가 꺼져 있으면 정수로 반올림됩니다.
+    ///   Rating in steps of 0.5. Rounded to an integer if <see cref="AllowHalf"/> is off.
     /// </summary>
     /// <remarks>
-    ///   주의: 실제 저장은 <b>반개 단위 정수</b>다. <see cref="Value"/> 는 <b>완전히 채워진
-    ///   개수</b>(내림)라, 2.5 일 때 <c>Value</c> 는 2 다 — 반쯤 찬 별을 "찼다"고 세면
-    ///   목록에서 평점순 정렬이 실제 화면과 어긋난다.
-    ///   <see cref="Value"/> 는 published 라 .dfm 로 스트리밍되고, 이 프로퍼티는
-    ///   런타임 전용이다(둘 다 published 면 .dfm 에서 서로 덮어쓴다).
+    ///   Warning: the actual storage is an integer in halves. <see cref="Value"/> is the number of fully
+    ///   filled stars (rounded down), so at 2.5 <c>Value</c> is 2; counting a half-filled star as "filled" would
+    ///   make sorting by rating in a list disagree with the screen.
+    ///   <see cref="Value"/> is published and streamed to the form file; this property is runtime only (if both were
+    ///   published they would overwrite each other in the form file).
     /// </remarks>
     property ValueF: Single read GetValueF write SetValueF;
   published
     /// <summary>
-    ///   채워진 별 색상. clNone이면 테마 accent 사용.
+    ///   Color of filled stars. With clNone the theme accent is used.
     /// </summary>
     property ActiveColor: TColor read FActiveColor write SetActiveColor default clNone;
     /// <summary>
-    ///   True 면 반개(0.5) 단위로 입력·표시합니다. 기본 False(정수만).
+    ///   If True, entry and display are in halves (0.5). Default False (integers only).
     /// </summary>
     /// <remarks>
-    ///   주의: 끄면 현재 값이 <b>올림</b>되어 정수로 맞춰진다. 2.5 를 2 로 내리면 사용자가
-    ///   준 평가가 낮아지는 쪽으로 바뀌므로, 올려서 보존하는 편이 덜 놀랍다.
+    ///   Warning: turning it off rounds the current value up to an integer. Lowering 2.5 to 2 would change
+    ///   the user's rating downward, so preserving by rounding up is less surprising.
     /// </remarks>
     property AllowHalf: Boolean read FAllowHalf write SetAllowHalf default False;
     /// <summary>
-    ///   별 개수 (기본 5)
+    ///   Number of stars (default 5)
     /// </summary>
     property Count: Integer read FCount write SetCount default 5;
     /// <summary>
-    ///   아이콘 모양(별·하트·원). 기본 별.
+    ///   Icon shape (star, heart, circle). Star by default.
     /// </summary>
     property Shape: TRatingShape read FShape write SetShape default rshStar;
     /// <summary>
-    ///   별 아이콘 크기(96DPI 기준 논리 픽셀, 기본 18). 화면에서는 현재 배율만큼 커집니다.
+    ///   Size of a star icon (logical pixels at 96 DPI, default 18). Grows by the current scale on screen.
     /// </summary>
     property IconSize: Integer read FIconSize write SetIconSize default 18;
     /// <summary>
-    ///   True면 입력 불가(표시 전용)
+    ///   If True, no input (display only)
     /// </summary>
     property ReadOnly: Boolean read FReadOnly write FReadOnly default False;
     /// <summary>
-    ///   현재 평점 (0 ~ Count). 반개가 있으면 <b>완전히 채워진 개수</b>(내림)입니다 —
-    ///   정확한 값은 <see cref="ValueF"/> 를 쓰십시오.
+    ///   Current rating (0 to Count). With halves it is the number fully filled (rounded down);
+    ///   use <see cref="ValueF"/> for the exact value.
     /// </summary>
     property Value: Integer read GetValue write SetValue default 0;
 
     /// <summary>
-    ///   평점 변경 시 발생
+    ///   Occurs when the rating changes
     /// </summary>
     property OnChange: TNotifyEvent read FOnChange write FOnChange;
 
-    /// <summary>주의: <b>기본이 True 다</b> —이 컨트롤은 <b>바탕 위에 얹히는 것</b>이지
-    ///   바탕이 아니다. 조상의 기본값(False)을 그대로 두면 부모가 <c>Theme('bg')</c> 가 아닌
-    ///   토큰으로 칠할 때마다 <b>이 컨트롤 자리에만 색이 다른 네모</b>가 남는다.</summary>
+    /// <summary>Warning: the default is True: this control is something laid on a background, not a
+    ///   background. Keeping the ancestor's default (False) would leave a differently colored square only where
+    ///   this control is whenever the parent paints with a token other than <c>Theme('bg')</c>.</summary>
     property Transparent default True;  end;
 
 implementation

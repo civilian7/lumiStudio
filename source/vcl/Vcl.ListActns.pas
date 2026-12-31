@@ -1,6 +1,6 @@
 ﻿/// <summary>
-///   목록 액션 — 고른 항목을 다른 목록으로 복사·이동, 삭제, 모두 선택, 선택 해제. 그리고 목록 컨트롤을 채우는 액션
-///   (<see cref="TStaticListAction"/>, <see cref="TVirtualListAction"/>).
+///   List actions: copy or move selected items to another list, delete, select all, clear selection. Plus actions that
+///   fill list controls (<see cref="TStaticListAction"/>, <see cref="TVirtualListAction"/>).
 /// </summary>
 unit Vcl.ListActns;
 
@@ -16,11 +16,11 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>목록 명령. 폼 파일에 이름이 저장되므로 끝에만 더한다.</summary>
+  /// <summary>List command. The name is stored in form files, so add only at the end.</summary>
   TListCommand = (lcNone, lcCopy, lcMove, lcDelete, lcSelectAll, lcClearSelection);
 
-  /// <summary>목록의 고른 항목에 하는 액션. 대상은 <c>TListBox</c> 와 <c>TListView</c>.</summary>
-  /// <remarks>항목을 앱이 들고 있는 가상 목록에서는 복사·이동·삭제가 흐려진다.</remarks>
+  /// <summary>Action on the selected items of a list. Targets are <c>TListBox</c> and <c>TListView</c>.</summary>
+  /// <remarks>In a virtual list where the app holds the items, copy, move and delete are grayed.</remarks>
   TListAction = class(TControlAction)
   private
     FCommand: TListCommand;
@@ -35,34 +35,34 @@ type
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
     constructor Create(AOwner: TComponent); override;
-    /// <summary>삭제와 이동은 고정했거나 포커스가 있는 목록에만 한다.</summary>
+    /// <summary>Delete and move are done only on a fixed list or the list with focus.</summary>
     function NeedsChosenTarget: Boolean; override;
     function HandlesTarget(Target: TObject): Boolean; override;
     procedure UpdateTarget(Target: TObject); override;
     procedure ExecuteTarget(Target: TObject); override;
-    /// <summary>명령의 기본 캡션.</summary>
+    /// <summary>Default caption of the command.</summary>
     class function CommandCaption(ACommand: TListCommand): string; static;
-    /// <summary>명령의 기본 아이콘.</summary>
+    /// <summary>Default icon of the command.</summary>
     class function CommandIcon(ACommand: TListCommand): string; static;
-    /// <summary>액션을 만들어 버튼·메뉴 항목에 잇는다.</summary>
+    /// <summary>Creates the action and links it to a button or menu item.</summary>
     class function Bind(AClient: TObject; AList: TControl; ACommand: TListCommand): TListAction; static;
   published
-    /// <summary>목록 명령. 고르면 캡션·힌트·아이콘이 비어 있거나 기본값일 때 채워진다.</summary>
+    /// <summary>List command. Choosing it fills caption, hint and icon if they are empty or default.</summary>
     property Command: TListCommand read FCommand write SetCommand default lcNone;
-    /// <summary>삭제하기 전에 묻는다(기본 켬).</summary>
+    /// <summary>Asks before deleting (on by default).</summary>
     property Confirm: Boolean read FConfirm write FConfirm default True;
-    /// <summary>복사·이동해 갈 목록. 없으면 두 명령은 흐려진다.</summary>
+    /// <summary>List to copy or move to. The two commands are grayed if none.</summary>
     property Destination: TControl read FDestination write SetDestination;
   end;
 
-  /// <summary>목록의 한 항목을 골랐다.</summary>
+  /// <summary>An item of the list was chosen.</summary>
   TListItemSelectedEvent = procedure(Sender: TObject; AIndex: Integer) of object;
 
   /// <summary>
-  ///   목록을 채우는 액션의 바탕. <c>Action</c> 에 이 액션을 이은 콤보·목록 상자·목록 보기가 모두 같은 항목을 보이고, 한 곳에서
-  ///   고르면 나머지도 따라간다.
+  ///   Base of actions that fill lists. Combos, list boxes and list views whose <c>Action</c> is this action all show
+  ///   the same items, and choosing in one makes the others follow.
   /// </summary>
-  /// <remarks>항목은 실행 중에만 넣는다 — 폼 파일의 컨트롤에는 남지 않는다.</remarks>
+  /// <remarks>Items are put in only at run time: they do not remain in the controls in the form file.</remarks>
   TCustomListAction = class(TCustomAction)
   private
     FItemIndex: Integer;
@@ -79,30 +79,30 @@ type
     procedure Change; override;
     function GetCount: Integer; virtual; abstract;
     procedure GetItem(AIndex: Integer; out ACaption, AIconName: string; out AImageIndex: Integer); virtual; abstract;
-    /// <summary>항목이 바뀌었다 — 다음 유휴 때 컨트롤을 다시 채운다.</summary>
+    /// <summary>The items changed: refills the controls at the next idle.</summary>
     procedure ItemsChanged;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
     function Update: Boolean; override;
-    /// <summary>이어진 컨트롤을 지금 맞춘다. 유휴 때 저절로 불린다.</summary>
+    /// <summary>Syncs the connected controls now. Called automatically at idle.</summary>
     procedure Sync;
-    /// <summary>항목 수.</summary>
+    /// <summary>Number of items.</summary>
     property Count: Integer read GetCount;
   published
     property Enabled;
     property HelpContext;
     property Hint;
     property Visible;
-    /// <summary>고른 항목. 없으면 -1.</summary>
+    /// <summary>Selected item. -1 if none.</summary>
     property ItemIndex: Integer read FItemIndex write SetItemIndex default -1;
-    /// <summary>사용자가 이어진 컨트롤에서 항목을 골랐다. 코드로 바꾼 것은 알리지 않는다.</summary>
+    /// <summary>The user chose an item in a connected control. Changes by code are not reported.</summary>
     property OnItemSelected: TListItemSelectedEvent read FOnItemSelected write FOnItemSelected;
     property OnHint;
     property OnUpdate;
   end;
 
-  /// <summary><see cref="TStaticListAction"/> 의 항목.</summary>
+  /// <summary>Item of <see cref="TStaticListAction"/>.</summary>
   TActionListItem = class(TCollectionItem)
   private
     FCaption: string;
@@ -119,17 +119,17 @@ type
     procedure Assign(ASource: TPersistent); override;
   published
     property Caption: string read FCaption write SetCaption;
-    /// <summary>SVG 아이콘 이름. 콤보에서는 쓰이지 않는다.</summary>
+    /// <summary>SVG icon name. Not used in combos.</summary>
     property IconName: string read FIconName write SetIconName;
-    /// <summary>컨트롤의 <c>Images</c> 에서 쓸 그림. 콤보에서는 쓰이지 않는다.</summary>
+    /// <summary>Picture to use from the control's <c>Images</c>. Not used in combos.</summary>
     property ImageIndex: Integer read FImageIndex write SetImageIndex default -1;
-    /// <summary>항목에 딸린 값. 화면에는 나오지 않는다.</summary>
+    /// <summary>Value attached to the item. Not shown on screen.</summary>
     property Value: string read FValue write FValue;
   end;
 
   TStaticListAction = class;
 
-  /// <summary><see cref="TStaticListAction"/> 의 항목들.</summary>
+  /// <summary>Items of <see cref="TStaticListAction"/>.</summary>
   TActionListItems = class(TOwnedCollection)
   private
     function GetItem(AIndex: Integer): TActionListItem;
@@ -140,7 +140,7 @@ type
     property Items[AIndex: Integer]: TActionListItem read GetItem; default;
   end;
 
-  /// <summary>디자인할 때 정한 항목으로 목록을 채우는 액션.</summary>
+  /// <summary>Action filling the list with items defined at design time.</summary>
   TStaticListAction = class(TCustomListAction)
   private
     FItems: TActionListItems;
@@ -158,7 +158,7 @@ type
   TListItemCountEvent = procedure(Sender: TObject; var ACount: Integer) of object;
   TListItemTextEvent = procedure(Sender: TObject; AIndex: Integer; var ACaption, AIconName: string; var AImageIndex: Integer) of object;
 
-  /// <summary>항목을 이벤트로 물어 목록을 채우는 액션. 항목 수가 바뀌면 저절로 다시 묻고, 내용만 바뀌었으면 <see cref="Refresh"/> 를 부른다.</summary>
+  /// <summary>Action filling the list by asking for items through events. When the item count changes it asks again by itself; call <see cref="Refresh"/> if only the contents changed.</summary>
   TVirtualListAction = class(TCustomListAction)
   private
     FCount: Integer;
@@ -169,7 +169,7 @@ type
     procedure GetItem(AIndex: Integer; out ACaption, AIconName: string; out AImageIndex: Integer); override;
   public
     function Update: Boolean; override;
-    /// <summary>항목을 다시 묻는다.</summary>
+    /// <summary>Asks for the items again.</summary>
     procedure Refresh;
   published
     property OnGetItem: TListItemTextEvent read FOnGetItem write FOnGetItem;

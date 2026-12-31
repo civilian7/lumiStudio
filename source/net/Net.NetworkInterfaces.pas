@@ -2,14 +2,15 @@
 {                                                                              }
 {       Delphi network library                                                   }
 {                                                                              }
-{       로컬 NIC 열거 — GetAdaptersAddresses 래퍼                               }
+{       Local NIC enumeration: GetAdaptersAddresses wrapper                               }
 {                                                                              }
 {******************************************************************************}
 unit Net.NetworkInterfaces;
 
 {
-  Windows GetAdaptersAddresses 래퍼 — NIC 정보(이름/MAC/IP/상태/MTU/속도).
-  ICE host candidate 수집, WoL 송신 NIC 선택, 멀티캐스트 가입 인터페이스 지정 등에 활용.
+  Windows GetAdaptersAddresses wrapper: NIC information (name/MAC/IP/status/MTU/speed).
+  Used for ICE host candidate gathering, choosing the NIC to send WoL from, specifying the interface for multicast
+  joins, and so on.
 }
 
 interface
@@ -22,27 +23,27 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>네트워크 인터페이스 조회 중 발생하는 예외.</summary>
+  /// <summary>Exception raised while querying network interfaces.</summary>
   ENetworkInterface = class(Exception);
 
-  /// <summary>NIC 종류.</summary>
+  /// <summary>Kind of NIC.</summary>
   TNicType = (ntUnknown, ntEthernet, ntWifi, ntLoopback, ntPpp, ntTunnel, ntCellular);
-  /// <summary>NIC 동작 상태.</summary>
+  /// <summary>Operational status of a NIC.</summary>
   TNicStatus = (nsUnknown, nsUp, nsDown, nsTesting, nsDormant, nsNotPresent, nsLowerLayerDown);
 
-  /// <summary>NIC 에 할당된 유니캐스트 주소 하나.</summary>
+  /// <summary>One unicast address assigned to a NIC.</summary>
   TNicUnicastAddress = record
     IpAddress: string;          // "192.168.1.10" / "fe80::1"
     PrefixLength: Byte;
     IsIPv4: Boolean;
   end;
 
-  /// <summary>네트워크 인터페이스 한 개의 정보.</summary>
+  /// <summary>Information of one network interface.</summary>
   TNetworkInterface = record
     AdapterName: string;        // GUID-like
     FriendlyName: string;       // 'Wi-Fi' / 'Ethernet'
-    Description: string;        // 드라이버 설명
-    MacAddress: string;         // 'AA:BB:CC:DD:EE:FF' (6B) — 없으면 ''
+    Description: string;        // Driver description
+    MacAddress: string;         // 'AA:BB:CC:DD:EE:FF' (6B); '' if none
     MacBytes: TBytes;
     NicType: TNicType;
     Status: TNicStatus;
@@ -54,13 +55,13 @@ type
     IsLoopback: Boolean;
   end;
 
-  /// <summary>네트워크 인터페이스 목록을 조회하는 도우미.</summary>
+  /// <summary>Helper that queries the list of network interfaces.</summary>
   TNetworkInterfaces = class
-    /// <summary>모든 NIC 열거(IPv4+IPv6). status=Up 이외도 포함.</summary>
+    /// <summary>Enumerates all NICs (IPv4+IPv6), including those whose status is not Up.</summary>
     class function GetAll: TArray<TNetworkInterface>; static;
-    /// <summary>status=Up 만, 로컬 호스트(IPv4) IP 목록.</summary>
+    /// <summary>List of local host (IPv4) IPs, status=Up only.</summary>
     class function GetLocalIPv4Addresses: TArray<string>; static;
-    /// <summary>이름(FriendlyName 또는 Description 일부 포함)으로 첫 NIC 찾기.</summary>
+    /// <summary>Finds the first NIC by name (FriendlyName or partial Description).</summary>
     class function FindByName(const ANamePart: string;
       out ANic: TNetworkInterface): Boolean; static;
   end;

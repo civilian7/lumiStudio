@@ -1,20 +1,21 @@
 ﻿unit Vcl.Dock.AutoHide;
 
 {
-  SC 도킹 컴포넌트 — 자동 숨김 에지 스트립.
+  SC docking component — auto-hide edge strip.
 
-  핀을 푼 툴창은 도크 레이아웃에서 빠지고, 그것이 붙어 있던 에지(좌·우·상·하)의 얇은
-  스트립에 **제목 탭**으로 접힌다. 탭을 클릭하면 패널이 에지에서 팝아웃되고, 다시 핀하면
-  도크로 복귀한다(팝아웃/복귀 상태 기계는 매니저가 담당). 이 유닛은 스트립 탭의 렌더·
-  히트테스트만 맡는다.
+  An unpinned tool window leaves the dock layout and folds into a title tab on the thin strip of the edge (left, right,
+  top, bottom) it was attached to. Clicking the tab pops the panel out from the edge, and pinning it again returns it
+  to the dock (the manager handles the pop-out/return state machine). This unit only handles rendering and hit testing
+  of strip tabs.
 
-  [SC* 베이스]
-  TPanel 파생 — D2D 렌더·테마 토큰. 탭 모양은 문서 탭(TPageControl 기본 tsLine)과
-  같은 TTabStyleRenderer 로 그린다. 띠 전체를 「가로 탭 줄」 좌표계로 보고 그 줄을
-  에지에 맞게 돌려 얹는다 — 왼쪽 띠는 −90도, 오른쪽 띠는 +90도, 위·아래 띠는 그대로
-  (아래 띠는 tbpBottom). 어느 에지든 탭의 열린 쪽(내용 쪽)이 판이 펼쳐지는 쪽을 향한다.
+  [SC* base]
+  Derived from TPanel — D2D rendering and theme tokens. The tab shape is drawn with the same TTabStyleRenderer as
+  document tabs (TPageControl default tsLine). The whole strip is viewed in a "horizontal tab row" coordinate system
+  and that row is rotated to fit the edge — -90 degrees for the left strip, +90 for the right, top and bottom strips
+  as is (bottom strip is tbpBottom). On any edge the open side of the tab (content side) faces the side the panel
+  unfolds to.
 
-  설계: LumiReport/docs/design/25-sc-docking-component.md §2·§3
+  Design: LumiReport/docs/design/25-sc-docking-component.md §2·§3
 }
 
 interface
@@ -41,11 +42,11 @@ uses
 type
   TAutoHideStrip = class;
 
-  /// <summary>스트립 탭 클릭 통지.</summary>
+  /// <summary>Strip tab click notification.</summary>
   TAutoHideTabEvent = procedure(ASender: TAutoHideStrip; const APanelId: string) of object;
 
   /// <summary>
-  ///   한 에지에 접힌 툴창들의 제목 탭을 그리는 스트립.
+  ///   Strip drawing the title tabs of the tool windows folded on one edge.
   /// </summary>
   TAutoHideStrip = class(TPanel)
   private
@@ -55,7 +56,7 @@ type
         Title: string;
         { the first tab of another group (hidden from another dock zone): a gap before it }
         GroupStart: Boolean;
-        Rect: TRect;   // 스트립 로컬 좌표(Paint 가 채운다)
+        Rect: TRect;   // Strip local coordinates (filled by Paint)
       end;
   private
     FActiveTabId: string;
@@ -65,16 +66,16 @@ type
     FOnTabClick: TAutoHideTabEvent;
     function  Scaled(AValue: Integer): Integer;
     procedure SetActiveTabId(const AValue: string);
-    /// <summary>세로 에지(좌/우)인지.</summary>
+    /// <summary>Whether it is a vertical edge (left/right).</summary>
     function  IsVertical: Boolean;
-    /// <summary>탭 사각형들을 레이아웃한다(Paint·히트테스트 공용).</summary>
+    /// <summary>Lays out the tab rectangles (shared by Paint and hit testing).</summary>
     procedure LayoutTabs;
-    /// <summary>띠의 탭 방향 길이(px) — 세로 에지면 높이, 가로 에지면 폭.</summary>
+    /// <summary>Length of the strip in the tab direction (px) — height on vertical edges, width on horizontal ones.</summary>
     function  StripLength: Integer;
     function  TabAt(AX, AY: Integer): Integer;
-    /// <summary>탭 하나의 「탭 줄 좌표계」 시작 위치(px). 왼쪽 띠는 줄이 뒤집혀 놓인다.</summary>
+    /// <summary>Start position (px) of one tab in the "tab row coordinate system". The left strip has the row flipped.</summary>
     function  TabBarStart(const ATab: TTab): Integer;
-    /// <summary>탭 하나의 탭 방향 길이(px).</summary>
+    /// <summary>Length of one tab in the tab direction (px).</summary>
     function  TabLength(const ATab: TTab): Integer;
   protected
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
@@ -86,39 +87,39 @@ type
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
-    /// <summary>모든 탭을 비운다.</summary>
+    /// <summary>Empties all tabs.</summary>
     procedure ClearTabs;
-    /// <summary>탭을 추가한다.</summary>
+    /// <summary>Adds a tab.</summary>
     procedure AddTab(const APanelId, ATitle: string; AGroupStart: Boolean = False);
-    /// <summary>탭 개수.</summary>
+    /// <summary>Number of tabs.</summary>
     function  TabCount: Integer;
-    /// <summary>이 스트립이 필요로 하는 두께(px) — 세로 에지면 폭, 가로 에지면 높이.</summary>
+    /// <summary>Thickness (px) this strip needs — width on vertical edges, height on horizontal ones.</summary>
     function  Thickness: Integer;
 
     /// <summary>
-    ///   활성으로 그릴 탭의 판 ID — 지금 펼쳐진(팝아웃) 판이다. 비우면 모든 탭이 비활성 모양이다.
-    ///   문서 탭과 같이 활성 탭만 바탕을 채우고 외곽선을 두른다.
+    ///   Panel ID of the tab to draw as active — the currently popped-out panel. If empty, all tabs look inactive.
+    ///   As with document tabs, only the active tab has a filled background and outline.
     /// </summary>
     property ActiveTabId: string read FActiveTabId write SetActiveTabId;
-    /// <summary>탭 하나의 사각형(띠 좌표, 바로 레이아웃한다) — 시험용.</summary>
+    /// <summary>Rectangle of one tab (strip coordinates, lays out right away) — for tests.</summary>
     function  TabBounds(AIndex: Integer): TRect;
     function  TabPanelId(AIndex: Integer): string;
-    /// <summary>이 스트립이 붙는 에지.</summary>
+    /// <summary>Edge this strip attaches to.</summary>
     property Edge: TDockArea read FEdge write FEdge;
-    /// <summary>탭 클릭 통지.</summary>
+    /// <summary>Tab click notification.</summary>
     property OnTabClick: TAutoHideTabEvent read FOnTabClick write FOnTabClick;
   end;
 
 const
-  /// <summary>스트립 두께(96DPI 논리값) — 탭 모양의 바깥 여백(3) + 둥근 머리 + 글자 높이.</summary>
+  /// <summary>Strip thickness (96 DPI logical) — outer margin of the tab shape (3) + rounded head + text height.</summary>
   AUTOHIDE_THICKNESS = 26;
-  /// <summary>탭 글자 좌우(돌린 뒤에는 위아래) 여백(96DPI 논리값).</summary>
+  /// <summary>Left and right (top and bottom after rotation) margin of tab text (96 DPI logical).</summary>
   AUTOHIDE_TAB_PADDING = 10;
-  /// <summary>첫 탭 앞 여백(96DPI 논리값). 첫 탭의 어깨 곡선이 띠 끝에서 잘리지 않을 만큼.</summary>
+  /// <summary>Margin before the first tab (96 DPI logical). Enough that the first tab's shoulder curve is not cut at the strip end.</summary>
   AUTOHIDE_MARGIN = 12;
   { between the tabs of two groups }
   AUTOHIDE_GROUP_GAP = 10;
-  /// <summary>자동 숨김 판을 펼칠 때의 폭(좌·우) 또는 높이(위·아래)(96DPI 논리값).</summary>
+  /// <summary>Width (left/right) or height (top/bottom) when unfolding an auto-hide panel (96 DPI logical).</summary>
   DOCK_POPOUT_EXTENT = 260;
 
 implementation

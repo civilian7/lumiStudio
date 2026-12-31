@@ -70,7 +70,7 @@ type
     WinClassName: array[0..63] of Char;
   end;
 
-  { VCL message records SC's handlers take }
+  { VCL message records the platform's handlers take }
   TCMCancelMode = record
     Msg: Cardinal;
     MsgFiller: TDWordFiller;
@@ -106,7 +106,7 @@ type
   end;
 
 
-  { the integer view SC's units have of every control: whole DIPs }
+  { the integer view the platform's units have of every control: whole DIPs }
   TControlHelper = class helper for Vcl.Base.Controls.TControl
   private
     function GetLeftI: Integer;
@@ -137,14 +137,14 @@ type
     function GetActionLink: TBasicActionLink;
     function GetClientOrigin: TPoint;
   public
-    { Delphi's TControl members SC reaches on any control: an SC control's own,
+    { Delphi's TControl members the platform reaches on any control: a platform control's own,
       defaults on the platform's controls }
     property Caption: TCaption read GetCaption write SetCaption;
     property Text: TCaption read GetCaption write SetCaption;
     property Color: TColor read GetColor write SetColor;
     property ShowHint: Boolean read GetShowHint write SetShowHint;
     property ControlStyle: TControlStyle read GetControlStyle write SetControlStyle;
-    { the action an SC control is bound to (nil on the platform's controls) }
+    { the action a platform control is bound to (nil on the platform's controls) }
     property Action: TBasicAction read GetAction write SetAction;
     property ActionLink: TBasicActionLink read GetActionLink;
     { the handle if there is one (Delphi's TWinControl.WindowHandle) }
@@ -168,7 +168,7 @@ type
       the form's; 0 before there is one }
     function Handle: HWND;
     function HandleAllocated: Boolean;
-    { the scale an SC control measures at: DIPs (96) }
+    { the scale a platform control measures at: DIPs (96) }
     function CurrentPPI: Integer;
     function GetTextLen: Integer;
     { the caption into ABuffer (at most ASize - 1 characters and a #0); the count copied }
@@ -190,25 +190,25 @@ type
     procedure GetTabOrderList(AList: TList);
     { VCL's record of the designed bounds: nothing to record here }
     procedure UpdateExplicitBounds;
-    { an SC control's or form's DisableAlign / EnableAlign (nothing on others) }
+    { a platform control's or form's DisableAlign / EnableAlign (nothing on others) }
     procedure DisableAlign;
     procedure EnableAlign;
     { the child control at APos (client coordinates), or nil }
     function ControlAtPos(const APos: TPoint; AAllowDisabled: Boolean; AAllowWinControls: Boolean = False;
       AAllLevels: Boolean = False): Vcl.Base.Controls.TControl;
-    { an SC control's help keyword and context ('' / 0 on the platform's) }
+    { a platform control's help keyword and context ('' / 0 on the platform's) }
     function GetHelpKeyword: string;
     procedure SetHelpKeyword(const AValue: string);
     function GetHelpContext: THelpContext;
     procedure SetHelpContext(AValue: THelpContext);
     property HelpKeyword: string read GetHelpKeyword write SetHelpKeyword;
     property HelpContext: THelpContext read GetHelpContext write SetHelpContext;
-    { Delphi's flag: what an SC control or form keeps. Nothing draws from it - Direct2D composes every control off
+    { Delphi's flag: what a platform control or form keeps. Nothing draws from it - Direct2D composes every control off
       screen - so the platform's own controls, which keep none, answer True and ignore a new value. }
     function GetDoubleBuffered: Boolean;
     procedure SetDoubleBuffered(AValue: Boolean);
     property DoubleBuffered: Boolean read GetDoubleBuffered write SetDoubleBuffered;
-    { an SC control's or form's reading direction (left to right on the platform's own, which keep none) }
+    { a platform control's or form's reading direction (left to right on the platform's own, which keep none) }
     function GetBiDiMode: TBiDiMode;
     procedure SetBiDiMode(AValue: TBiDiMode);
     property BiDiMode: TBiDiMode read GetBiDiMode write SetBiDiMode;
@@ -242,27 +242,27 @@ type
     property WindowProc: TWndMethod read GetWindowProc write SetWindowProc;
     function FindNextControl(ACurrent: Vcl.Base.Controls.TControl; AGoForward, ACheckTabStop,
       ACheckParent: Boolean): Vcl.Base.Controls.TControl;
-    { the control's click events (an SC control's, or a published OnClick) }
+    { the control's click events (a platform control's, or a published OnClick) }
     function GetOnClick: TNotifyEvent;
     procedure SetOnClick(AValue: TNotifyEvent);
     function GetOnDblClick: TNotifyEvent;
     procedure SetOnDblClick(AValue: TNotifyEvent);
     property OnClick: TNotifyEvent read GetOnClick write SetOnClick;
     property OnDblClick: TNotifyEvent read GetOnDblClick write SetOnDblClick;
-    { the size-changed event (an SC control's OnResize, or a published one) }
+    { the size-changed event (a platform control's OnResize, or a published one) }
     function GetOnResize: TNotifyEvent;
     procedure SetOnResize(AValue: TNotifyEvent);
     property OnResize: TNotifyEvent read GetOnResize write SetOnResize;
-    { an SC control's AlignWithMargins (False on the platform's controls) }
+    { a platform control's AlignWithMargins (False on the platform's controls) }
     function GetAlignWithMargins: Boolean;
     procedure SetAlignWithMargins(AValue: Boolean);
     property AlignWithMargins: Boolean read GetAlignWithMargins write SetAlignWithMargins;
-    { an SC control's margins; another control's are a scratch object (ignored) }
+    { a platform control's margins; another control's are a scratch object (ignored) }
     function Margins: TMargins;
     { the same for Padding and Constraints }
     function Padding: TPadding;
     function Constraints: TSizeConstraints;
-    { an SC control's font, and a form's; another control's is a scratch object (ignored) }
+    { a platform control's font, and a form's; another control's is a scratch object (ignored) }
     property Font: TFont read GetFont write SetFont;
     { VCL's background brush: its color is the control's Color }
     function Brush: Vcl.Graphics.TBrush;
@@ -361,7 +361,7 @@ type
     procedure SetReplacingControl(Control: Vcl.Base.Controls.TControl);
   end;
 
-  { an SC control's side of its action: the action's caption, enabled state,
+  { a platform control's side of its action: the action's caption, enabled state,
     hint, visibility and OnExecute reach the control through it }
   TControlActionLink = class(TActionLink)
   protected
@@ -380,10 +380,10 @@ type
   end;
   TControlActionLinkClass = class of TControlActionLink;
 
-  { the base SC's controls derive from }
+  { the base the platform's controls derive from }
   { Delphi's bevel of a windowed control. Kept as values: the platform draws borders from the style sheet. }
   TBevelCut = (bvNone, bvLowered, bvRaised, bvSpace);
-  /// <summary>테두리를 개별로 켤 수 있는 가장자리.</summary>
+  /// <summary>Edge for which the border can be turned on individually.</summary>
   TBorderEdge = (
     beTop,
     beBottom,
@@ -392,10 +392,9 @@ type
   );
 
   /// <summary>
-  ///   개별 표시할 테두리 가장자리 집합. 빈 집합이면 <see cref="TBorder"/> 의
-  ///   전체 테두리만 그린다.
-  ///   보더를 갖는 모든 컨트롤(툴바 등 컨테이너가 아닌 것 포함)이 쓰도록
-  ///   <see cref="TBorderedControl"/> 에 둔다.
+  ///   Set of border edges to show individually. If an empty set, only the whole border of <see cref="TBorder"/> is
+  ///   drawn. It is placed in <see cref="TBorderedControl"/> so that all controls with a border (including
+  ///   non-containers such as toolbars) use it.
   /// </summary>
   TBorderEdges = set of TBorderEdge;
   { Delphi's names for the same edges }
@@ -428,6 +427,7 @@ type
   { the common controls of Win32's whose messages ported code sends to the controls here (TCustomWinControl.StandsFor) }
   TCommonControlKind = (cckNone, cckListView, cckTreeView, cckTab);
 
+  /// <summary>Base of controls that can take the keyboard focus and hold child controls.</summary>
   TCustomWinControl = class(Vcl.Base.Controls.TSurfaceControl)
   private
     { a message Perform sent reached DefaultHandler: no handler of the control's took it (ImeMessage) }
@@ -592,6 +592,7 @@ type
   published
     { whole units, as in Delphi, and published: the inspector and the form file see them, a descendant can republish them
       (property Width;) }
+    { the distance from the parent's left edge }
     property Left: Integer read GetLeftI write SetLeftI;
     property Top: Integer read GetTopI write SetTopI;
     property Width: Integer read GetWidthI write SetWidthI;
@@ -632,7 +633,7 @@ type
     { the action's Update, on idle while the control is showing (TCustomWinForm.UpdateActions). Asked are the controls
       with csActionClient in ControlStyle: setting Action puts it there, a control that overrides this does it itself }
     procedure InitiateAction; virtual;
-    { VCL's: every integer bounds change of an SC control comes here }
+    { VCL's: every integer bounds change of a platform control comes here }
     procedure SetBounds(ALeft, ATop, AWidth, AHeight: Integer); overload; virtual;
     { the message entry (VCL): WndProc unless replaced - subclassing saves it
       and puts its own in front }
@@ -771,7 +772,7 @@ function PlatformMainForm: TObject;
 
 { Delphi's: the control a drag at a screen point is over - the deepest one, a disabled one only when allowed }
 function FindDragTarget(const Pos: TPoint; AllowDisabled: Boolean): Vcl.Base.Controls.TControl;
-{ the SC control or platform form a window belongs to (Delphi's FindControl), or nil }
+{ the platform control or platform form a window belongs to (Delphi's FindControl), or nil }
 function FindControl(AWindow: HWND): Vcl.Base.Controls.TControl;
 
 { the cursor names (crDefault ...) and their values, as Delphi's }

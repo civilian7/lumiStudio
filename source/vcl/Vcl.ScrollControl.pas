@@ -1,7 +1,7 @@
 ﻿/// <summary>
-///   스크롤 가능한 커스텀 컨트롤 베이스. TScrollController 에 위임하여 D2D 오버레이 스크롤바를
-///   제공합니다. 기본(AutoHide)은 포커스 보유 시 또는 스크롤바(트랙) 영역 호버 시에만 표시하고,
-///   AutoHide=False 면 내용 초과 시 상시 표시합니다. 서브클래스는 ContentRect 안에 그립니다.
+///   Base of scrollable custom controls. Delegates to TScrollController to provide D2D overlay scroll bars. By
+///   default (AutoHide) they show only when focused or when hovering over the scroll bar (track) area; with
+///   AutoHide=False they always show when content overflows. Subclasses draw inside ContentRect.
 /// </summary>
 unit Vcl.ScrollControl;
 
@@ -27,27 +27,27 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>스크롤이 움직이는 <b>단위</b>.</summary>
+  /// <summary>The unit by which scrolling moves.</summary>
   /// <remarks>
-  ///   주의: <b>행이 큰 목록에서는 둘이 아주 다르게 느껴진다.</b> 픽셀 단위는 부드럽지만
-  ///   <b>행이 반쯤 잘린 채</b> 멈추고, 행 단위는 늘 줄에 맞춰 서지만 한 번에 뛴다.
-  ///   어느 쪽이 나은지는 <b>행 높이와 내용</b>이 정하므로 쓰는 쪽이 고르게 한다.
-  ///   주의: <c>suPixel</c> 이 기본이다 — 바꾸면 이미 쓰는 화면들이 말없이 달라진다.
+  ///   Warning: in lists with tall rows the two feel very different. Pixel units are smooth but stop with
+  ///   rows half cut; row units always land on a row but jump at once.
+  ///   Which is better depends on row height and content, so the user side chooses.
+  ///   Warning: <c>suPixel</c> is the default; changing it would silently change screens already in use.
   /// </remarks>
   TScrollUnit = (
     suPixel,
     suRow
   );
 
-  /// <summary>스크롤바 표시 옵션 (Vcl.ScrollController 재노출)</summary>
+  /// <summary>Scroll bar display options (re-exported from Vcl.ScrollController)</summary>
   TScrollBarVisible = Vcl.ScrollController.TScrollBarVisible;
-  /// <summary>스크롤 원인 (Vcl.ScrollController 재노출)</summary>
+  /// <summary>Cause of scrolling (re-exported from Vcl.ScrollController)</summary>
   TScrollCause = Vcl.ScrollController.TScrollCause;
-  /// <summary>스크롤 상태 묶음 (Vcl.ScrollController 재노출)</summary>
+  /// <summary>Scroll state bundle (re-exported from Vcl.ScrollController)</summary>
   TScrollEventInfo = Vcl.ScrollController.TScrollEventInfo;
-  /// <summary>스크롤 알림 이벤트 (Vcl.ScrollController 재노출)</summary>
+  /// <summary>Scroll notification event (re-exported from Vcl.ScrollController)</summary>
   TScrollInfoEvent = Vcl.ScrollController.TScrollInfoEvent;
-  /// <summary>스크롤 힌트 요청 이벤트 (Vcl.ScrollController 재노출)</summary>
+  /// <summary>Scroll hint request event (re-exported from Vcl.ScrollController)</summary>
   TScrollHintEvent = Vcl.ScrollController.TScrollHintEvent;
 
   TScrollBars = class;
@@ -55,10 +55,10 @@ type
   TStripColorEvent = function: TColor of object;
 
   /// <summary>
-  ///   행 목록 컨트롤의 <b>홀수/짝수 행 배경색</b> 설정. <see cref="TScrollControl"/> 수준에서
-  ///   한 번만 정의한다(리스트·체크리스트·리스트뷰가 모두 이 베이스 파생).
-  ///   주의: <c>TGrid</c> 의 <c>goAlternateRows</c> + <c>AlternateRowInterval</c> +
-  ///     <c>Colors.AltRow</c> 세 갈래를 하나의 서브프로퍼티로 모은 형태다.
+  ///   Odd/even row background color setting of row list controls, defined once at the
+  ///   <see cref="TScrollControl"/> level (list, check list and list view all derive from this base).
+  ///   Warning: it gathers <c>TGrid</c>'s three pieces <c>goAlternateRows</c> + <c>AlternateRowInterval</c> +
+  ///     <c>Colors.AltRow</c> into one sub-property.
   /// </summary>
   TAlternateRows = class(TProperty)
   strict private
@@ -77,31 +77,34 @@ type
     constructor Create(AOwner: TPersistent = nil); reintroduce;
     procedure Assign(ASource: TPersistent); override;
 
-    /// <summary>변경 통지(소유 컨트롤이 Invalidate). TBorder 와 같은 규약.</summary>
+    /// <summary>Change notification (the owner control invalidates). Same convention as TBorder.</summary>
     property OnChange: TNotifyEvent read FOnChange write FOnChange;
 
     /// <summary>
-    ///   행 인덱스에 적용할 배경색을 돌려준다. 꺼져 있거나 홀수 구간이 아니면
-    ///   <paramref name="ADefault"/> 를 그대로 돌려주므로 호출측은 분기 없이 쓸 수 있다.
+    ///   Returns the background color to apply to a row index. If off or not an odd span, returns
+    ///   <paramref name="ADefault"/> unchanged, so the caller can use it without branching.
     /// </summary>
-    /// <param name="AIndex">0-based 행 인덱스.</param>
-    /// <param name="ADefault">기본 배경색.</param>
-    /// <param name="AFallback">Color 가 clNone 일 때 쓸 교차행 색(보통 Theme('grid.row.alt.bg')).</param>
+    /// <param name="AIndex">0-based row index.</param>
+    /// <param name="ADefault">Default background color.</param>
+    /// <param name="AFallback">Alternate row color used when Color is clNone (usually
+    /// Theme('grid.row.alt.bg')).</param>
     function  ColorFor(AIndex: Integer; ADefault, AFallback: TColor): TColor;
   published
-    /// <summary>교차 행 배경색. clNone(기본)이면 호출측이 넘긴 테마 폴백을 쓴다.</summary>
+    /// <summary>Alternate row background color. With clNone (default) the theme fallback passed by the caller is
+/// used.</summary>
     property Color: TColor read FColor write SetColor default clNone;
-    /// <summary>교차 배경 사용 여부. 기본 False — 켜지 않으면 렌더가 종전과 같다.</summary>
+    /// <summary>Whether to use alternate backgrounds. Default False: unless turned on, rendering is as
+/// before.</summary>
     property Enabled: Boolean read FEnabled write SetEnabled default False;
     /// <summary>
-    ///   교차 주기(기본 1 = 한 줄씩). 2 면 두 줄씩 묶어 번갈아 칠한다.
-    ///   0 이하는 1 로 보정한다(0 나눗셈·전 행 동일색 방지).
+    ///   Alternation period (default 1 = every row). 2 paints in pairs of rows.
+    ///   0 or less is corrected to 1 (prevents division by zero and all rows the same color).
     /// </summary>
     property Interval: Integer read FInterval write SetInterval default 1;
   end;
 
   /// <summary>
-  ///   스크롤바 한 줄(가로 또는 세로)을 그리는 내부 컨트롤. 호스트가 소유한다.
+  ///   Internal control drawing one scroll bar (horizontal or vertical). Owned by the host.
   /// </summary>
   TScrollStrip = class(TCustomControl)
   private
@@ -115,14 +118,14 @@ type
     procedure MouseUp(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
   public
-    /// <summary>호스트에 종속된 스트립을 만듭니다. Owner/Parent 는 모두 호스트입니다.</summary>
-    /// <param name="ABars">스크롤 상태를 든 막대 한 벌.</param>
+    /// <summary>Creates a strip dependent on the host. Owner and Parent are both the host.</summary>
+    /// <param name="ABars">The set of bars holding the scroll state.</param>
     constructor CreateFor(ABars: TScrollBars); reintroduce;
   end;
 
   /// <summary>
-  ///   컨트롤 하나의 스크롤바 둘을 전용 자식(<see cref="TScrollStrip"/>)으로 그리고, 안쪽 것을 보이는 자리로 굴린다.
-  ///   <see cref="TScrollControl"/> 과 스스로 스크롤하는 폼이 함께 쓴다.
+  ///   Draws the two scroll bars of one control as dedicated children (<see cref="TScrollStrip"/>) and scrolls what
+  ///   is inside into view. Shared by <see cref="TScrollControl"/> and self-scrolling forms.
   /// </summary>
   TScrollBars = class
   private
@@ -139,55 +142,58 @@ type
     procedure PlaceOne(var AStrip: TScrollStrip; AVertical, AShown: Boolean);
   public
     constructor Create(AOwner: Vcl.Base.Controls.TControl; AController: TScrollController);
-    /// <summary>뷰포트를 지금 크기에 맞춘다(<see cref="OnSync"/>).</summary>
+    /// <summary>Fits the viewport to the current size (<see cref="OnSync"/>).</summary>
     procedure Sync;
-    /// <summary>띠를 만들고, 스크롤 상태에 맞춰 놓고 감춘다.</summary>
+    /// <summary>Creates the strips, places them according to the scroll state and hides them.</summary>
     procedure Place;
     procedure Hide;
-    /// <summary>띠를 없앤다. 다시 필요하면 <see cref="Place"/> 가 만든다.</summary>
+    /// <summary>Removes the strips. <see cref="Place"/> creates them again if needed.</summary>
     procedure Discard;
     procedure Invalidate;
     function  StripColor: TColor;
-    /// <summary>포커스가 <paramref name="ATarget"/> 에 온 것이 그 칸을 마우스로 누른 때문인지 — 그때는 굴리지 않는다.</summary>
+    /// <summary>Whether focus came to <paramref name="ATarget"/> because that cell was pressed with the mouse; then
+/// no scrolling.</summary>
     function  PressedByMouse(ATarget: Vcl.Base.Controls.TControl): Boolean;
-    /// <summary>안쪽 어디에 있든 <paramref name="ATarget"/> 이 보이게 꼭 필요한 만큼만 굴린다.</summary>
-    /// <param name="ATarget">보일 컨트롤.</param>
+    /// <summary>Scrolls just enough to make <paramref name="ATarget"/> visible, however deeply nested.</summary>
+    /// <param name="ATarget">The control to show.</param>
     /// <param name="AWithGroups">
-    ///   True(포커스를 따라갈 때)면 그것을 담은 묶음 가운데 화면에 다 들어가는 가장 바깥 것을 통째로 보이고, 이미 다 보이면
-    ///   그대로 두며, 막대를 쓰는 방향으로만 굴린다. False 면 그것만 보인다.
+    ///   If True (when following focus), shows as a whole the outermost containing group that fits entirely on
+    ///   screen, leaves things alone if already fully visible, and scrolls only in directions that use a bar. If
+    ///   False, shows just the target.
     /// </param>
-    /// <param name="AMarginX">왼쪽·오른쪽에 남길 자리.</param>
-    /// <param name="AMarginY">위·아래에 남길 자리.</param>
+    /// <param name="AMarginX">Space to leave on the left and right.</param>
+    /// <param name="AMarginY">Space to leave above and below.</param>
     procedure Reveal(ATarget: Vcl.Base.Controls.TControl; AWithGroups: Boolean; AMarginX: Integer = 0;
       AMarginY: Integer = 0);
     property Controller: TScrollController read FController;
-    /// <summary>내용을 담고 주인을 채우는 판(대화상자의 <c>ContentPanel</c>). 폼에서만 쓴다.</summary>
+    /// <summary>Panel holding the content and filling the owner (a dialog's <c>ContentPanel</c>). Used only in
+/// forms.</summary>
     property Inner: Vcl.Base.Controls.TControl read FInner write FInner;
-    /// <summary><c>KeepsPlace</c> 인 자식은 굴러가지 않는다 — 폼에서만.</summary>
+    /// <summary>Children with <c>KeepsPlace</c> do not scroll; in forms only.</summary>
     property HasKept: Boolean read FHasKept write FHasKept;
-    /// <summary>막대가 자리를 차지하는지 — 컨트롤러의 뷰포트에 그 자리가 들어 있으면 보이는 곳은 그만큼 좁다.</summary>
+    /// <summary>Whether bars take space: if the controller's viewport includes their spot, the visible area is that
+/// much narrower.</summary>
     property TakesRoom: Boolean read FTakesRoom write FTakesRoom;
     property OnSync: TSyncBarsEvent read FOnSync write FOnSync;
     property OnStripColor: TStripColorEvent read FOnStripColor write FOnStripColor;
   end;
 
   /// <summary>
-  ///   스크롤 가능한 커스텀 컨트롤 베이스. 내부적으로 TScrollController 에 위임한다.
+  ///   Base of scrollable custom controls. Delegates to TScrollController internally.
   /// </summary>
   /// <remarks>
-  ///   <b>UIA Scroll 패턴을 여기서 한 번만 구현한다.</b> 파생 11종(ScrollBox·Memo·ListBox·
-  ///   ListView·TreeView·ListBox·HexViewer·HtmlView·ThumbList·CommandView·ThemeViewer)이
-  ///   전부 같은 스크롤 모델(ContentHeight/ScrollTop)을 쓰므로, 각자 구현하면 11벌의 퍼센트
-  ///   변환 코드가 생기고 그중 하나만 어긋나도 자동화가 엉뚱한 위치로 스크롤한다.
-  ///   파생은 <c>UIAPatterns</c> 에 <c>upScroll</c> 만 추가하면 된다(프로바이더는 패턴 광고와
-  ///   인터페이스 구현이 <b>둘 다</b> 있을 때만 Scroll 패턴을 붙인다 — 죽은 패턴 방지).
-  /// </remarks>
-  /// <remarks>
-  ///   베이스가 TBorderedControl 이라 파생 전체가 표준 Border
-  ///   (Visible/Color/Width/Shape/CornerRadius)를 갖는다. Border.Visible 기본값이
-  ///   False 이고 BorderThickness 가 비표시 시 0 을 반환하므로 파생의 클라이언트
-  ///   영역·렌더링에는 영향이 없다. 테두리를 실제로 그리려면 파생 Paint 에서
-  ///   DrawBorder 를 호출한다.
+  ///   The UIA Scroll pattern is implemented only once, here. The 11 descendants (ScrollBox, Memo, ListBox,
+  ///   ListView, TreeView, ListBox, HexViewer, HtmlView, ThumbList, CommandView, ThemeViewer) all use the same
+  ///   scroll model (ContentHeight/ScrollTop), so implementing it in each would make 11 percent conversions, and
+  ///   one mismatch would make automation scroll to the wrong place.
+  ///   A descendant only needs to add <c>upScroll</c> to <c>UIAPatterns</c> (the provider attaches the Scroll
+  ///   pattern only when both the pattern is advertised and the interface implemented, to avoid dead
+  ///   patterns).
+  ///
+  ///   The base is TBorderedControl, so all descendants have the standard Border
+  ///   (Visible/Color/Width/Shape/CornerRadius). Border.Visible defaults to False and BorderThickness returns 0 when
+  ///   not shown, so descendants' client area and rendering are unaffected. To actually draw the border, call
+  ///   DrawBorder from the descendant's Paint.
   /// </remarks>
   TScrollControl = class(TBorderedControl, IAccessibleScroll, IRevealHost)
   private
@@ -200,8 +206,8 @@ type
     FScrollBarWindowed: Boolean;
     FHintWnd: THintWindow;
 
-    { 터치 팬(끌어서 스크롤) — 직전 접점 좌표. GID_PAN 은 <b>절대 좌표</b>를 주므로
-      이전 값과의 차이로 이동량을 낸다. }
+    { Touch pan (drag to scroll): previous contact coordinates. GID_PAN gives absolute coordinates, so the amount
+      moved is the difference from the previous value. }
     FPanActive: Boolean;
     FPanLastX: Integer;
     FPanLastY: Integer;
@@ -221,9 +227,9 @@ type
     procedure SetScrollBarWindowed(AValue: Boolean);
     procedure CMMouseEnter(var AMsg: TMessage); message CM_MOUSEENTER;
     procedure CMMouseLeave(var AMsg: TMessage); message CM_MOUSELEAVE;
-    /// <summary>이 컨트롤 위에서 제스처가 시작될 때 — 어떤 제스처를 받을지 윈도우에 알린다.</summary>
+    /// <summary>When a gesture begins over this control: tells Windows which gestures it takes.</summary>
     procedure WMGestureNotify(var AMsg: TMessage); message WM_GESTURENOTIFY;
-    /// <summary>팬 제스처를 스크롤로 옮긴다.</summary>
+    /// <summary>Translates a pan gesture into scrolling.</summary>
     procedure WMGesture(var AMsg: TMessage); message WM_GESTURE;
     function  GetContentHeight: Integer;
     function  GetContentWidth: Integer;
@@ -237,279 +243,284 @@ type
     procedure SetScrollTop(AValue: Integer);
     procedure ScrollNotify(Sender: TObject);
     procedure SyncViewport;
-    { ScrollStripBgColor 는 virtual 이라 만들 때 걸어 두지 못한다 }
+    { ScrollStripBgColor is virtual, so it cannot be hooked at creation }
     function  StripColor: TColor;
   protected
     FEmptyText: string;
     procedure SetEmptyText(const AValue: string);
     /// <summary>
-    ///   항목이 하나도 없을 때 가운데에 안내 문구를 그립니다. 파생이 <b>비어 있을 때</b>
-    ///   <c>Paint</c> 안에서 부릅니다.
+    ///   Draws a guide text in the middle when there are no items. A descendant calls it when empty inside
+    ///   <c>Paint</c>.
     /// </summary>
     /// <remarks>
-    ///   주의: 비어 있는지 아는 것은 파생뿐이다(항목 수의 뜻이 목록·격자·표마다 다르다) —
-    ///   그래서 <b>판정은 파생이 하고 그리기만 여기 둔다</b>.
+    ///   Warning: only the descendant knows whether it is empty (item count means different things for list, grid
+    ///   and table), so the descendant decides and only the drawing is here.
     /// </remarks>
     procedure PaintEmptyText;
     procedure DoEnter; override;
     /// <summary>
-    ///   스크롤 컨트롤의 <b>표준 키보드 조작</b>. 파생이 처리하지 않은 키만 여기서 받는다
-    ///   (리뷰 29 "포커스를 가지는 모든 컨트롤은 키보드로 모든 동작을 제어").
+    ///   Standard keyboard operation of scroll controls. Only keys a descendant did not handle arrive here
+    ///   (every control that takes focus must be operable entirely by keyboard).
     /// </summary>
     /// <remarks>
-    ///   위/아래·좌/우 = 한 스텝, PageUp/PageDown = 한 화면, Ctrl+Home/End = 처음/끝.
-    ///   파생이 자기 의미로 쓰는 키(리스트의 항목 이동 등)는 <c>inherited</c> 앞에서
-    ///   <c>Key := 0</c> 으로 소비하면 여기까지 오지 않는다.
+    ///   Up/down and left/right = one step, PageUp/PageDown = one screen, Ctrl+Home/End = start/end.
+    ///   Keys a descendant uses for its own meaning (item movement in a list etc.) do not get here if consumed with
+    ///   <c>Key := 0</c> before <c>inherited</c>.
     /// </remarks>
     procedure KeyDown(var Key: Word; Shift: TShiftState); override;
 
     /// <summary>
-    ///   방향키가 <b>선택을 옮기는</b> 컨트롤이면 <c>True</c> 를 돌려줍니다.
+    ///   Returns <c>True</c> for controls where the arrow keys move the selection.
     /// </summary>
     /// <remarks>
-    ///   주의: <b>이것이 없으면 목록에서 방향키가 스크롤에 먹힌다.</b> 파생 클래스가
-    ///   <c>inherited</c> 를 먼저 부르는 순간 여기서 <c>Key := 0</c> 이 되어, 정작
-    ///   선택을 옮기는 코드는 <b>한 번도 돌지 않는다</b> — 화면은 스크롤만 되고
-    ///   고른 줄은 그대로다.
-    ///   주의: 기본은 <c>False</c> 다 — 선택이라는 개념이 없는 컨트롤(문서 뷰어 등)에서는
-    ///   방향키가 곧 스크롤이다.
+    ///   Warning: without this, arrow keys in a list are eaten by scrolling. The moment a descendant calls
+    ///   <c>inherited</c> first, <c>Key := 0</c> happens here, and the code that moves the selection never
+    ///   runs: the screen only scrolls and the chosen row stays.
+    ///   Warning: the default is <c>False</c>: in controls with no concept of selection (document viewer etc.)
+    ///   arrows mean scrolling.
     /// </remarks>
     function  ArrowKeysMoveSelection: Boolean; virtual;
 
     /// <summary>
-    ///   <c>suRow</c> 일 때 한 걸음의 높이. 기본은 <c>ScrollStep</c> 입니다.
+    ///   Height of one step when <c>suRow</c>. Default is <c>ScrollStep</c>.
     /// </summary>
-    /// <remarks>주의: 행 높이를 아는 것은 파생 클래스뿐이다 — 여기서는 물어보기만 한다.</remarks>
+    /// <remarks>Warning: only the descendant knows the row height; here it is only asked.</remarks>
     function  ScrollRowHeight: Integer; virtual;
     function  WantKeyDlgCode: Word; override;
     procedure DoExit; override;
     function DoMouseWheel(AShift: TShiftState; AWheelDelta: Integer; AMousePos: TPoint): Boolean; override;
-    /// <summary>콘텐츠 영역(= 클라이언트 전체, 오버레이라 스크롤바 공간 예약 없음).</summary>
+    /// <summary>Content area (= the whole client; an overlay, so no space is reserved for scroll bars).</summary>
     function ContentRect: TRect;
     function IsScrollBarHit(AX, AY: Integer): Boolean;
     function IsScrollDragging: Boolean;
     function CanDragFrom(X, Y: Integer): Boolean; override;
 
-    /// <summary>세로 스크롤바가 현재 활성(콘텐츠가 뷰포트 세로를 초과)인지.</summary>
+    /// <summary>Whether the vertical scroll bar is active now (content exceeds the viewport height).</summary>
     function HasVScroll: Boolean;
-    /// <summary>가로 스크롤바가 현재 활성(콘텐츠가 뷰포트 가로를 초과)인지.</summary>
+    /// <summary>Whether the horizontal scroll bar is active now (content exceeds the viewport width).</summary>
     function HasHScroll: Boolean;
-    /// <summary>현재 DPI 기준 스크롤바 폭(device px). 자식 배치 영역 예약 등에 사용.</summary>
+    /// <summary>Scroll bar width at the current DPI (device px). Used to reserve child layout area and such.</summary>
     function EffectiveScrollBarWidth: Integer;
 
-    /// <summary>스크롤 오프셋이 변경될 때 호출됩니다(마우스/휠/드래그/프로그램). 기본 no-op.
-    ///   windowed 자식을 담는 서브클래스가 오버라이드하여 자식을 오프셋만큼 재배치합니다.</summary>
+    /// <summary>Called when the scroll offset changes (mouse, wheel, drag, program). No-op by default.
+    ///   A subclass holding windowed children overrides it and repositions them by the offset.</summary>
     procedure Scrolled; virtual;
 
     procedure MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     procedure MouseMove(AShift: TShiftState; AX, AY: Integer); override;
     procedure MouseUp(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
 
-    /// <summary>스크롤 컨트롤러에 전달할 뷰포트 영역. 기본은 ClientRect(전체). 헤더/상태바를 제외한 서브클래스는 오버라이드.</summary>
+    /// <summary>Viewport area passed to the scroll controller. ClientRect (all) by default. Subclasses excluding a
+/// header or status bar override it.</summary>
     function ScrollViewportRect: TRect; virtual;
 
-    /// <summary>스크롤바를 그릴 영역(컨트롤 안쪽 가장자리). 기본은 ScrollViewportRect 와 동일.
-    /// 텍스트 패딩만큼 뷰포트를 좁히면서도 스크롤바는 가장자리에 붙이려는 컨트롤(메모 등)이 오버라이드.</summary>
+    /// <summary>Area where the scroll bars are drawn (inner edge of the control). Same as ScrollViewportRect by
+    /// default. Controls that narrow the viewport by text padding while keeping the bar at the edge (memo etc.)
+    /// override it.</summary>
     function ScrollBarBoundsRect: TRect; virtual;
 
-    /// <summary>스크롤바 오버레이를 D2D 로 그립니다. 서브클래스 Paint 끝에서 호출합니다.</summary>
+    /// <summary>Draws the scroll bar overlay with D2D. Call at the end of the subclass Paint.</summary>
     /// <remarks>
-    ///   <c>ScrollBarWindowed</c> 가 켜져 있으면 스크롤바는 전용 자식 윈도우가 그리므로
-    ///   여기서는 아무것도 하지 않습니다(이중 렌더 방지).
+    ///   If <c>ScrollBarWindowed</c> is on, a dedicated child window draws the scroll bars, so nothing is done here
+    ///   (avoids double rendering).
     /// </remarks>
     procedure PaintScrollBars; overload;
     procedure PaintScrollBars(AD2D: TD2DCanvas); overload;
 
     /// <summary>
-    ///   스크롤바 띠의 배경색. 스트립 윈도우가 자기 영역을 이 색으로 채운 뒤 바를 그립니다.
-    ///   기본은 <c>Theme('bg')</c> — 배경을 달리 칠하는 파생이 오버라이드합니다.
+    ///   Background color of the scroll bar band. The strip window fills its area with it and then draws the bar.
+    ///   <c>Theme('bg')</c> by default; descendants painting a different background override it.
     /// </summary>
     function  ScrollStripBgColor: TColor; virtual;
-    /// <summary>스크롤 상태와 그 막대 한 벌 — 내용을 굴리는 것(<c>Vcl.ScrollContent</c>)이 쓴다.</summary>
+    /// <summary>Scroll state and its set of bars, used by the thing that scrolls content
+/// (<c>Vcl.ScrollContent</c>).</summary>
     property ScrollBars: TScrollBars read FBars;
-    /// <summary>포커스가 <paramref name="ATarget"/> 에 온 것이 그 칸을 마우스로 누른 때문인지 — 그때는 굴리지 않는다.</summary>
+    /// <summary>Whether focus came to <paramref name="ATarget"/> because that cell was pressed with the mouse; then
+/// no scrolling.</summary>
     function PressedByMouse(ATarget: Vcl.Base.Controls.TControl): Boolean;
 
     /// <summary>
-    ///   스크롤바 스트립 윈도우의 생성·배치·표시를 현재 스크롤 상태에 맞춰 갱신합니다.
-    ///   <c>ScrollBarWindowed</c> 가 꺼져 있으면 무동작입니다.
+    ///   Updates creation, placement and visibility of the scroll bar strip windows to the current scroll state.
+    ///   No-op if <c>ScrollBarWindowed</c> is off.
     /// </summary>
     procedure UpdateScrollStrips;
 
     /// <summary>
-    ///   스크롤바를 <b>전용 자식 윈도우</b>로 그릴지 여부. 기본 False(호스트 표면에 오버레이).
+    ///   Whether to draw scroll bars as dedicated child windows. Default False (overlay on the host surface).
     /// </summary>
     /// <remarks>
-    ///   windowed 자식을 담는 컨테이너(예: <c>TScrollBox</c>)만 켭니다. 자식 컨트롤이
-    ///   스크롤바 띠에 걸쳐도 가려지지 않게 하려는 용도입니다 — 배경만 직접 그리는 컨트롤
-    ///   (그리드·리스트·트리 등)은 가려질 자식이 없으므로 켤 이유가 없습니다.
-    ///   자세한 배경은 <see cref="TScrollStrip"/> 를 보십시오.
+    ///   Turned on only by containers holding windowed children (e.g. <c>TScrollBox</c>), so that a child straddling
+    ///   the scroll bar band does not cover it. Controls that just draw their background (grid, list, tree etc.)
+    ///   have no child to be covered by and no reason to turn it on.
+    ///   For the background see <see cref="TScrollStrip"/>.
     /// </remarks>
     property ScrollBarWindowed: Boolean read FScrollBarWindowed write SetScrollBarWindowed;
 
-    /// <summary>콘텐츠 전체 크기를 설정합니다.</summary>
+    /// <summary>Sets the total content size.</summary>
     procedure SetContentSize(AWidth, AHeight: Integer);
 
-    /// <summary>스크롤바 auto-hide 정책. True(기본)면 포커스 보유 시 또는 스크롤바(트랙) 영역 호버 시에만,
-    ///   False 면 내용 초과 시 상시 표시.</summary>
+    /// <summary>Scroll bar auto-hide policy. If True (default), shown only when focused or hovering over the scroll
+    ///   bar (track) area; if False, always shown when content overflows.</summary>
     property ScrollBarAutoHide: Boolean read GetScrollBarAutoHide write SetScrollBarAutoHide;
   public
     constructor Create(AOwner: TComponent); override;
 
     /// <summary>
-    ///   <paramref name="AChild"/> 가 보이는 자리로 세로 스크롤한다(<c>IRevealHost</c>). 검증기가
-    ///   스크롤 밖의 실패 칸에 포커스를 주기 전에 부른다. 이미 보이면 아무것도 하지 않는다.
+    ///   Scrolls vertically to where <paramref name="AChild"/> is visible (<c>IRevealHost</c>). A validator calls it
+    ///   before focusing a failed field outside the scroll. Does nothing if already visible.
     /// </summary>
-    /// <param name="AChild">이 컨트롤의 직계 자식.</param>
+    /// <param name="AChild">A direct child of this control.</param>
     procedure RevealChild(AChild: TControl);
     /// <summary>
-    ///   안쪽 어디에 있든 <paramref name="ATarget"/> 이 보이게 굴립니다. 이미 다 보이면 그대로 둡니다.
+    ///   Scrolls to make <paramref name="ATarget"/> visible, however deeply nested. Leaves it alone if already fully
+    ///   visible.
     /// </summary>
     /// <remarks>
-    ///   칸을 담은 묶음(패널·그룹 상자) 가운데 화면에 다 들어가는 가장 바깥 것을 통째로 보이고, 들어가는 묶음이 없으면 칸만
-    ///   보입니다. 칸이 화면보다 크면 윗부분(왼쪽)입니다. 스크롤 막대를 쓰는 방향으로만 굴립니다.
+    ///   Shows as a whole the outermost group (panel, group box) holding the cell that fits on screen; if no group
+    ///   fits, only the cell. A cell larger than the screen shows its top (left). Scrolls only in directions that
+    ///   use a scroll bar.
     /// </remarks>
     procedure RevealInside(ATarget: Vcl.Base.Controls.TControl);
 
     /// <summary>
-    ///   항목이 하나도 없을 때 가운데에 <b>대신 그릴 안내 문구</b>. 비우면 아무것도
-    ///   그리지 않습니다(기본).
+    ///   Guide text drawn instead, in the middle, when there are no items. If empty, nothing is drawn
+    ///   (default).
     /// </summary>
     /// <remarks>
-    ///   주의: <b>빈 목록은 고장난 것처럼 보인다</b> — 테두리만 남은 상자를 보고 사용자는
-    ///   무엇을 해야 할지 알 수 없다. "여기로 끌어 놓으세요" 한 줄이 그 자리를 설명한다.
-    ///   <para>목록·격자·표가 모두 같은 이유로 필요하므로 <b>베이스</b>에 둔다 — 처음에는
-    ///   <c>TListBox</c> 에만 만들었더니 형제 둘에 없어 비대칭이 됐다.</para>
-    ///   <para>파생은 <c>published property EmptyText;</c> 로 재공개한다.</para>
+    ///   Warning: an empty list looks broken: facing a box with only a border, the user cannot tell what to
+    ///   do. One line like "Drag items here" explains the spot.
+    ///   <para>Lists, grids and tables all need it for the same reason, so it is in the base.</para>
+    ///   <para>Descendants republish it with <c>published property EmptyText;</c>.</para>
     /// </remarks>
     property EmptyText: string read FEmptyText write SetEmptyText;
 
     /// <summary>
-    ///   홀수/짝수 행 배경색(A7 공통 규격). 기본 <c>Enabled=False</c> 라 켜지 않으면
-    ///   렌더가 종전과 같다. 행 목록을 그리는 파생(<c>TListView</c>·<c>TListBox</c>·
-    ///   <c>TListView</c> 등)이 <see cref="TAlternateRows.ColorFor"/> 로 배경색을 정한다.
+    ///   Odd/even row background color (common specification). <c>Enabled=False</c> by default, so rendering is as
+    ///   before unless turned on. Descendants drawing row lists (<c>TListView</c>, <c>TListBox</c>,
+    ///   <c>TListView</c> etc.) get the background color from <see cref="TAlternateRows.ColorFor"/>.
     /// </summary>
     property AlternateRows: TAlternateRows read FAlternateRows write SetAlternateRows;
-    /// <summary>콘텐츠 전체 높이(px).</summary>
+    /// <summary>Total content height (px).</summary>
     property ContentHeight: Integer read GetContentHeight;
-    /// <summary>콘텐츠 전체 너비(px).</summary>
+    /// <summary>Total content width (px).</summary>
     property ContentWidth: Integer read GetContentWidth;
-    /// <summary>현재 가로 스크롤 오프셋(px). 대입하면 즉시 스크롤합니다.</summary>
+    /// <summary>Current horizontal scroll offset (px). Assigning scrolls immediately.</summary>
     property ScrollLeft: Integer read GetScrollLeft write SetScrollLeft;
-    /// <summary>스크롤이 움직이는 단위(픽셀 / 행). 기본은 <c>suPixel</c>.</summary>
+    /// <summary>Unit of scroll movement (pixel / row). Default <c>suPixel</c>.</summary>
     /// <remarks>
-    ///   주의: <c>suRow</c> 는 <see cref="ScrollRowHeight"/> 가 0 보다 클 때만 뜻이 있다 —
-    ///   행 높이를 모르면 픽셀처럼 움직인다.
+    ///   Warning: <c>suRow</c> only means something when <see cref="ScrollRowHeight"/> is greater than 0; without
+    ///   knowing the row height it moves like pixels.
     /// </remarks>
     property ScrollUnit: TScrollUnit read FScrollUnit write FScrollUnit default suPixel;
 
-    /// <summary>현재 세로 스크롤 오프셋(px). 대입하면 즉시 스크롤합니다.</summary>
+    /// <summary>Current vertical scroll offset (px). Assigning scrolls immediately.</summary>
     property ScrollTop: Integer read GetScrollTop write SetScrollTop;
-    /// <summary>가능한 최대 가로 오프셋(= ContentWidth - 뷰포트 너비, 최소 0).</summary>
+    /// <summary>Maximum possible horizontal offset (= ContentWidth - viewport width, at least 0).</summary>
     function  MaxScrollLeft: Integer;
-    /// <summary>가능한 최대 세로 오프셋(= ContentHeight - 뷰포트 높이, 최소 0).</summary>
+    /// <summary>Maximum possible vertical offset (= ContentHeight - viewport height, at least 0).</summary>
     function  MaxScrollTop: Integer;
 
-    /// <summary>맨 처음으로 스크롤합니다(오프셋 0).</summary>
-    /// <param name="AVertical">True 면 세로, False 면 가로.</param>
+    /// <summary>Scrolls to the very start (offset 0).</summary>
+    /// <param name="AVertical">True for vertical, False for horizontal.</param>
     procedure ScrollToHome(AVertical: Boolean = True);
-    /// <summary>맨 끝으로 스크롤합니다.</summary>
-    /// <param name="AVertical">True 면 세로, False 면 가로.</param>
+    /// <summary>Scrolls to the very end.</summary>
+    /// <param name="AVertical">True for vertical, False for horizontal.</param>
     procedure ScrollToEnd(AVertical: Boolean = True);
-    /// <summary>지정 오프셋으로 스크롤합니다. 범위를 벗어나면 자동으로 잘립니다.</summary>
-    /// <param name="APos">목표 오프셋(콘텐츠 좌표).</param>
-    /// <param name="AVertical">True 면 세로, False 면 가로.</param>
+    /// <summary>Scrolls to the given offset. Clamped automatically if out of range.</summary>
+    /// <param name="APos">Target offset (content coordinates).</param>
+    /// <param name="AVertical">True for vertical, False for horizontal.</param>
     procedure ScrollToPos(APos: Integer; AVertical: Boolean = True);
     /// <summary>
-    ///   지정 콘텐츠 구간이 화면에 들어오도록 <b>최소한만</b> 스크롤합니다.
-    ///   이미 전부 보이면 아무 일도 하지 않습니다.
+    ///   Scrolls only as little as needed to bring the content span into view. Does nothing if already all
+    ///   visible.
     /// </summary>
-    /// <param name="AFrom">구간 시작(콘텐츠 좌표).</param>
-    /// <param name="ATo">구간 끝(콘텐츠 좌표).</param>
-    /// <param name="AVertical">True 면 세로, False 면 가로.</param>
+    /// <param name="AFrom">Start of the span (content coordinates).</param>
+    /// <param name="ATo">End of the span (content coordinates).</param>
+    /// <param name="AVertical">True for vertical, False for horizontal.</param>
     procedure ScrollIntoView(AFrom, ATo: Integer; AVertical: Boolean = True);
 
     /// <summary>
-    ///   스크롤바 트랙에 표시할 위치 마커. 콘텐츠 전체가 트랙 전체에 대응하는
-    ///   개요(overview ruler) 좌표계이므로 스크롤해도 다시 설정할 필요가 없습니다.
+    ///   Position markers shown on the scroll bar track. An overview coordinate system (whole content maps to whole
+    ///   track), so they need not be set again when scrolling.
     /// </summary>
-    /// <param name="AVertical">True 면 세로 스크롤바, False 면 가로.</param>
+    /// <param name="AVertical">True for the vertical scroll bar, False for the horizontal.</param>
     property ScrollMarks[AVertical: Boolean]: TScrollMarks read GetScrollMarks write SetScrollMarks;
 
-    /// <summary>스크롤바에 직접 그릴 기회를 주는 콜백(썸 앞/뒤 2단계).</summary>
+    /// <summary>Callback giving a chance to draw on the scroll bar (two stages: before and after the thumb).</summary>
     property OnScrollBarDraw: TScrollMarkDrawEvent read GetOnMarkDraw write SetOnMarkDraw;
     /// <summary>
-    ///   스크롤 힌트 창을 지정 텍스트로 띄웁니다(썸 옆에 배치). 빈 문자열이면 감춥니다.
-    ///   썸을 드래그하는 동안에는 <c>OnScrollHint</c> 를 통해 자동으로 호출되므로, 직접
-    ///   부를 일은 그 밖의 상황(검색 이동 등)에서 위치를 알릴 때입니다.
+    ///   Shows the scroll hint window with the given text (beside the thumb). Hides it if the string is empty.
+    ///   While dragging the thumb it is called automatically through <c>OnScrollHint</c>, so calling it directly is
+    ///   for telling the position in other situations (search jumps etc.).
     /// </summary>
-    /// <param name="AText">표시할 텍스트. 빈 문자열이면 힌트를 감춥니다.</param>
-    /// <param name="AVertical">기준이 될 스크롤바(세로면 True).</param>
+    /// <param name="AText">Text to show. Empty string hides the hint.</param>
+    /// <param name="AVertical">The scroll bar to base it on (True if vertical).</param>
     procedure ShowScrollHint(const AText: string; AVertical: Boolean = True);
-    /// <summary>스크롤 힌트 창을 감춥니다. 이미 감춰져 있으면 아무 일도 하지 않습니다.</summary>
+    /// <summary>Hides the scroll hint window. Does nothing if already hidden.</summary>
     procedure HideScrollHint;
 
-    /// <summary>스크롤이 발생할 때마다 원인·위치와 함께 호출됩니다.</summary>
+    /// <summary>Called with the cause and position whenever scrolling occurs.</summary>
     property OnScrollInfo: TScrollInfoEvent read FOnScrollInfo write FOnScrollInfo;
     /// <summary>
-    ///   스크롤 위치의 힌트 텍스트를 묻습니다. 썸을 드래그하는 동안 자동으로 호출되며,
-    ///   빈 문자열이 아니면 썸 옆에 힌트 창을 띄웁니다.
+    ///   Asks for the hint text of a scroll position. Called automatically while dragging the thumb; if the string is
+    ///   not empty, a hint window is shown beside the thumb.
     /// </summary>
     property OnScrollHint: TScrollHintEvent read FOnScrollHint write FOnScrollHint;
 
-    // IAccessibleScroll — UIA Scroll 패턴(IScrollProvider). 파생 전체가 공유한다.
-    /// <summary>현재 스크롤 상태(가능 여부·퍼센트·뷰 크기)를 UIA 규약(0~100)으로 보고합니다.</summary>
+    // IAccessibleScroll: the UIA Scroll pattern (IScrollProvider). Shared by all descendants.
+    /// <summary>Reports the current scroll state (possibility, percent, view size) in the UIA convention
+    /// (0 to 100).</summary>
     function  UIAScrollInfo: TUIAScrollInfo;
-    /// <summary>지정 증분만큼 스크롤합니다.</summary>
-    /// <param name="AHorz">수평 증분(saNoAmount=변경 없음).</param>
-    /// <param name="AVert">수직 증분(saNoAmount=변경 없음).</param>
+    /// <summary>Scrolls by the given increments.</summary>
+    /// <param name="AHorz">Horizontal increment (saNoAmount = no change).</param>
+    /// <param name="AVert">Vertical increment (saNoAmount = no change).</param>
     procedure UIAScroll(const AHorz, AVert: TUIAScrollAmount);
-    /// <summary>스크롤 위치를 퍼센트(0~100)로 설정합니다. 음수는 해당 축 유지.</summary>
-    /// <param name="AHorzPercent">수평 위치(0~100), 음수면 유지.</param>
-    /// <param name="AVertPercent">수직 위치(0~100), 음수면 유지.</param>
+    /// <summary>Sets the scroll position by percent (0 to 100). Negative keeps that axis.</summary>
+    /// <param name="AHorzPercent">Horizontal position (0 to 100); negative keeps it.</param>
+    /// <param name="AVertPercent">Vertical position (0 to 100); negative keeps it.</param>
     procedure UIAScrollToPercent(const AHorzPercent, AVertPercent: Double);
     /// <summary>
-    ///   지정 내부 요소가 보이도록 스크롤합니다. 베이스는 요소 개념이 없어 no-op —
-    ///   항목을 가진 파생(리스트·트리 등)이 오버라이드합니다.
+    ///   Scrolls so the internal element is visible. The base has no concept of elements and is a no-op;
+    ///   descendants with items (list, tree etc.) override it.
     /// </summary>
-    /// <param name="AId">대상 요소 Id.</param>
+    /// <param name="AId">Id of the target element.</param>
     procedure UIAElementScrollIntoView(const AId: Integer); virtual;
     destructor Destroy; override;
 
     /// <summary>
-    ///   한 번에 굴러가는 양(96DPI 기준 논리 px). <c>0</c>(기본)이면 컨트롤이 알아서 정합니다.
+    ///   Amount scrolled at once (logical px at 96 DPI). With <c>0</c> (default) the control decides.
     /// </summary>
     /// <remarks>
-    ///   VCL 의 <c>TControlScrollBar.Increment</c> 에 해당합니다 — 행 단위로 스크롤해야 하는
-    ///   목록·인스펙터에서 행 높이를 넣으십시오. 지정한 값은 <b>현재 DPI 로 환산</b>됩니다.
+    ///   Corresponds to VCL's <c>TControlScrollBar.Increment</c>: in lists and inspectors that must scroll by rows,
+    ///   put the row height. The value given is converted to the current DPI.
     /// </remarks>
     property ScrollStep: Integer read FScrollStep write FScrollStep default 0;
-    /// <summary>스크롤바를 언제 보일지(늘·필요할 때만·숨김).</summary>
+    /// <summary>When to show the scroll bars (always, only when needed, hidden).</summary>
     property ScrollBarVisible: TScrollBarVisible read GetScrollBarVisible write SetScrollBarVisible;
     /// <summary>
-    ///   터치 스크린에서 <b>손가락으로 끌어</b> 내용을 스크롤할 수 있게 합니다(기본 True).
+    ///   Lets content be scrolled by dragging with a finger on a touch screen (default True).
     /// </summary>
     /// <remarks>
-    ///   윈도우의 팬 제스처(<c>GID_PAN</c>)를 받아 스크롤로 옮깁니다. 관성(손을 뗀 뒤에도
-    ///   미끄러지는 것)과 경계에서 튕기는 표시도 윈도우가 만들어 함께 보냅니다.
-    ///   <para>주의: 이 컨트롤을 상속한 모든 컨트롤(트리·목록·뷰어 등)이 함께 얻습니다 —
-    ///   컨트롤마다 따로 켤 필요가 없습니다.</para>
-    ///   <para>주의: 손가락으로 <b>고르는</b> 동작(탭)은 종전대로 마우스 이벤트로 들어옵니다.
-    ///   이 스위치는 <b>끄는</b> 동작만 가로챕니다.</para>
+    ///   Receives Windows' pan gesture (<c>GID_PAN</c>) and turns it into scrolling. Windows also produces and sends
+    ///   inertia (gliding after lifting the finger) and the bounce at the boundaries.
+    ///   <para>Warning: every control inheriting this (tree, list, viewers etc.) gets it; no need to turn it on per
+    ///   control.</para>
+    ///   <para>Warning: selecting by finger (tap) still arrives as mouse events. This switch intercepts only
+    ///   the dragging.</para>
     /// </remarks>
     property TouchScroll: Boolean read FTouchScroll write FTouchScroll default True;
   end;
 
-// 서브클래스에서 Vcl.ScrollController 를 직접 uses 하지 않아도 enum 멤버를 쓸 수 있도록 재노출
+// re-exported so that enum members can be used without using Vcl.ScrollController directly in subclasses
 const
   sbvNone       = Vcl.ScrollController.sbvNone;
   sbvVertical   = Vcl.ScrollController.sbvVertical;
   sbvHorizontal = Vcl.ScrollController.sbvHorizontal;
   sbvBoth       = Vcl.ScrollController.sbvBoth;
 
-  { 주의: TScrollCause 는 타입만 재노출돼 있어서 <b>멤버를 쓸 수가 없었다</b> —
-    OnScrollInfo 를 받아 원인별로 분기하려면 Vcl.ScrollController 를 직접 uses 해야 했다.
-    타입을 빌려주면 그 값도 함께 빌려줘야 쓸 수 있다. }
+  { Warning: TScrollCause was re-exported as a type only, so its members could not be used:
+    receiving OnScrollInfo and branching by cause required using Vcl.ScrollController directly.
+    Lending a type requires lending its values too, to be usable. }
   sccProgram    = Vcl.ScrollController.sccProgram;
   sccWheel      = Vcl.ScrollController.sccWheel;
   sccArrow      = Vcl.ScrollController.sccArrow;

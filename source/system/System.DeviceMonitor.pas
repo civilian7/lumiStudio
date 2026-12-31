@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   장치 감시 컴포넌트. USB 장치, 직렬 포트, 드라이브를 꽂고 뽑은 것을 알립니다.
+///   Device monitoring component. Reports USB devices, serial ports and drives being plugged in and removed.
 /// </summary>
 /// <remarks>
 ///   <code>
@@ -13,11 +13,14 @@
 ///   end;
 ///   </code>
 ///
-///   <para><b>한 물건이 여럿일 수 있다.</b> USB 직렬 변환기를 꽂으면 USB 장치로 한 번, 직렬 포트로 한 번 온다. 여러 기능이 든
-///   USB 장치는 기능마다 오기도 한다. <c>Kinds</c> 를 쓸 것만 남기고, 같은 물건인지는 <c>ContainerId</c> 로 본다.</para>
-///   <para><b>드라이브</b>는 글자가 붙을 때까지 3초까지 기다렸다가 알린다. 그래도 글자가 없으면(숨은 파티션) <c>Paths</c> 가 비어
-///   온다. 네트워크 드라이브와 <c>subst</c> 는 장치가 아니라 오지 않고, 카드 리더에 카드를 넣는 것도 판독기에 따라 오지 않는다.</para>
-///   <para>주의: 뽑았다는 알림은 이미 뽑힌 뒤에 온다. 쓰던 포트나 파일은 그 전에 오류를 낼 수 있다.</para>
+///   <para>One object can be several. Plugging in a USB serial converter arrives once as a USB device and once
+///   as a serial port. A USB device with several functions may also arrive once per function. Leave only what you use
+///   in <c>Kinds</c>, and tell whether it is the same object by <c>ContainerId</c>.</para>
+///   <para>Drives are reported after waiting up to 3 seconds for a letter to be assigned. If there is still no
+///   letter (a hidden partition), <c>Paths</c> is empty. Network drives and <c>subst</c> are not devices and do not
+///   arrive, and inserting a card into a card reader may not either, depending on the reader.</para>
+///   <para>Warning: the removal notice arrives after the device is already gone. A port or file in use may raise errors
+///   before that.</para>
 /// </remarks>
 unit System.DeviceMonitor;
 
@@ -32,42 +35,44 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>장치를 나열하거나 감시하지 못했을 때의 예외. <c>ErrorCode</c> 는 Windows 오류 코드.</summary>
+  /// <summary>Exception when devices cannot be listed or monitored. <c>ErrorCode</c> is the Windows error code.</summary>
   EDeviceMonitor = class(EOSError);
 
-  /// <summary>장치의 종류.</summary>
+  /// <summary>Kind of device.</summary>
   TMonitoredDeviceKind = (
-    /// <summary>USB 에 꽂은 것 모두(허브는 빼고).</summary>
+    /// <summary>Everything plugged into USB (except hubs).</summary>
     dkUsb,
-    /// <summary>COM 포트. USB 직렬 변환기와 저울, 단말기도 여기에 든다.</summary>
+    /// <summary>COM ports. USB serial converters, scales and terminals are included.</summary>
     dkSerialPort,
-    /// <summary>드라이브의 볼륨.</summary>
+    /// <summary>A drive volume.</summary>
     dkDrive,
-    /// <summary>키보드, 마우스, 키보드처럼 입력하는 바코드 스캐너 같은 입력 장치(HID).</summary>
+    /// <summary>Input devices (HID) such as keyboards, mice and barcode scanners that type like a keyboard.</summary>
     dkHid
   );
   TMonitoredDeviceKinds = set of TMonitoredDeviceKind;
 
-  /// <summary>장치 하나.</summary>
+  /// <summary>One device.</summary>
   TMonitoredDevice = record
     Kind: TMonitoredDeviceKind;
-    /// <summary>보여 줄 이름.</summary>
+    /// <summary>Name to show.</summary>
     Name: string;
     Manufacturer: string;
-    /// <summary>직렬 포트의 이름: <c>COM3</c>.</summary>
+    /// <summary>Name of the serial port: <c>COM3</c>.</summary>
     PortName: string;
-    /// <summary>드라이브의 자리들: <c>E:\</c>, 폴더에 붙였으면 그 폴더.</summary>
+    /// <summary>Places of the drive: <c>E:\</c>, or the folder if mounted in a folder.</summary>
     Paths: TArray<string>;
-    /// <summary>USB 의 제조사와 제품 번호. USB 가 아니거나 알 수 없으면 0.</summary>
+    /// <summary>USB vendor and product IDs. 0 if not USB or unknown.</summary>
     VendorId: Word;
     ProductId: Word;
-    /// <summary>장치마다 다른 이름. 같은 자리에 다시 꽂으면 같다. 일련번호가 있는 장치는 자리를 옮겨도 같다.</summary>
+    /// <summary>A name unique to each device. The same when replugged in the same port. A device with a serial number
+///   keeps it even on another port.</summary>
     InstanceId: string;
-    /// <summary>한 물건에서 나온 장치들이 함께 갖는 값.</summary>
+    /// <summary>A value shared by the devices that come from one physical object.</summary>
     ContainerId: string;
-    /// <summary>Windows 가 이 장치를 여는 경로.</summary>
+    /// <summary>Path Windows uses to open this device.</summary>
     InterfacePath: string;
-    /// <summary>자세한 것을 읽지 못한 까닭의 Windows 오류 코드. 0 이 아니면 위의 빈 값은 "없음"이 아니라 "모름"이다.</summary>
+    /// <summary>Windows error code of why details could not be read. If not 0, empty values above mean "unknown", not
+///   "none".</summary>
     DetailError: Cardinal;
   end;
 
@@ -75,7 +80,7 @@ type
   TMonitoredDeviceProc = reference to procedure(const ADevice: TMonitoredDevice);
   TMonitoredDeviceReader = reference to function(AKind: TMonitoredDeviceKind; const AInterfacePath: string): TMonitoredDevice;
 
-  /// <summary>꽂힌 장치들을 기억한다: 뽑힌 장치에는 더 물을 수 없으므로 뽑히기 전에 읽어 둔 것을 준다.</summary>
+  /// <summary>Remembers plugged devices: a removed one cannot be queried, so what was read before removal is given.</summary>
   TMonitoredDeviceTable = class
   strict private
     type
@@ -86,23 +91,23 @@ type
     var
       FItems: TDictionary<string, TMonitoredDevice>;
       FReader: TMonitoredDeviceReader;
-      { 글자가 붙기를 기다리는 드라이브들 }
+      { Drives waiting for a letter to be assigned }
       FWaiting: TDictionary<string, TWaiting>;
   public
     constructor Create(const AReader: TMonitoredDeviceReader);
     destructor Destroy; override;
 
-    /// <summary>알리지 않고 기억한다. 켤 때 이미 꽂혀 있던 것.</summary>
+    /// <summary>Remembers without notifying. Those already plugged in when turned on.</summary>
     procedure Add(const ADevice: TMonitoredDevice);
-    /// <summary>꽂혔다. 바로 알릴 수 있으면 <c>AConnected</c> 를 부른다. 이미 아는 장치면 그냥 돌아온다.</summary>
+    /// <summary>Plugged in. Calls <c>AConnected</c> if it can be reported now. Just returns for a known device.</summary>
     procedure Arrived(AKind: TMonitoredDeviceKind; const AInterfacePath: string; ATick: UInt64; const AConnected: TMonitoredDeviceProc);
-    /// <summary>뽑혔다. 꽂힌 것을 알린 장치면 <c>ADisconnected</c> 를 부른다.</summary>
+    /// <summary>Removed. Calls <c>ADisconnected</c> if its plugging in had been reported.</summary>
     procedure Removed(const AInterfacePath: string; const ADisconnected: TMonitoredDeviceProc);
-    /// <summary>기다리던 드라이브를 다시 본다. 다음에 볼 때까지 남은 시간(ms)을 돌려준다. 없으면 <c>INFINITE</c>.</summary>
+    /// <summary>Looks at the waiting drives again. Returns time (ms) until the next look, or <c>INFINITE</c> if none.</summary>
     function  CheckWaiting(ATick: UInt64; const AConnected: TMonitoredDeviceProc): Cardinal;
   end;
 
-  /// <summary>장치 감시.</summary>
+  /// <summary>Device monitoring.</summary>
   TDeviceMonitor = class(TSystemMonitor)
   strict private
     FKinds: TMonitoredDeviceKinds;
@@ -117,15 +122,15 @@ type
   public
     constructor Create(AOwner: TComponent); override;
 
-    /// <summary>지금 꽂혀 있는 장치들. 감시를 켜지 않아도 된다.</summary>
+    /// <summary>Devices plugged in now. Monitoring need not be on.</summary>
     class function Devices(AKinds: TMonitoredDeviceKinds = [dkUsb, dkSerialPort, dkDrive]): TArray<TMonitoredDevice>; static;
   published
-    /// <summary>감시할 종류.</summary>
+    /// <summary>Kinds to monitor.</summary>
     property Kinds: TMonitoredDeviceKinds read FKinds write SetKinds default [dkUsb, dkSerialPort, dkDrive];
 
-    /// <summary>꽂았을 때. 켤 때 이미 꽂혀 있던 것은 오지 않는다(<see cref="Devices"/>).</summary>
+    /// <summary>When plugged in. Those already plugged in when turned on do not arrive (<see cref="Devices"/>).</summary>
     property OnConnect: TMonitoredDeviceEvent read FOnConnect write FOnConnect;
-    /// <summary>뽑았을 때. 장치의 내용은 뽑기 전에 읽어 둔 것이다.</summary>
+    /// <summary>When removed. The device's content is what was read before removal.</summary>
     property OnDisconnect: TMonitoredDeviceEvent read FOnDisconnect write FOnDisconnect;
   end;
 

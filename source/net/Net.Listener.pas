@@ -18,7 +18,7 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>한 주소에서 듣는 자리. TTcpListener 가 만들고 없앤다.</summary>
+  /// <summary>A place listening on one address. TTcpListener creates and destroys it.</summary>
   TListenPoint = class
   strict private
     type
@@ -42,15 +42,15 @@ type
   public
     constructor Create(AGroup: TLinkGroup);
     destructor Destroy; override;
-    /// <summary>0 이면 듣고 있다. 아니면 OS 의 번호이고, 이 객체는 그냥 없애면 된다.</summary>
+    /// <summary>0 means listening. Otherwise the OS error number, and this object can just be destroyed.</summary>
     function Open(var AAddress: TNetAddress; ADepth: Integer): Integer;
-    /// <summary>듣기를 끝낸다. 기다리지 않는다.</summary>
+    /// <summary>Ends listening. Does not wait.</summary>
     procedure Close;
   end;
 
   TListenAddresses = TArray<TNetAddress>;
 
-  /// <summary>TCP 서버의 바탕. 처리기와 한도는 Links 에 건다. 만든 쪽이 Free 한다.</summary>
+  /// <summary>Base of a TCP server. Attach handlers and limits to Links. The creator frees it.</summary>
   TTcpListener = class
   strict private
     FOwnPool: TNetPool;
@@ -64,31 +64,33 @@ type
     procedure OpenOne(AAddress: TNetAddress);
     procedure ClosePoints;
   public
-    /// <param name="AThreads">0 이면 프로세스가 나눠 쓰는 스레드 묶음, 아니면 제 묶음의 스레드 수.</param>
+    /// <param name="AThreads">If 0, the thread pool the process shares, otherwise the number of threads of its own pool.</param>
     constructor Create(AThreads: Integer = 0);
     procedure BeforeDestruction; override;
-    /// <summary>모두 끊고, 도는 통지가 끝난 뒤에 돌아온다. 자기 통지 안에서 부르면 예외.</summary>
+    /// <summary>Cuts everything and returns after running notifications finish. Raises if called inside its own
+/// notification.</summary>
     destructor Destroy; override;
-    /// <summary>듣기 시작한다. 빈 주소는 IPv4 와 IPv6 전체, 'localhost' 는 두 주소군의
-    /// 루프백이고 둘 다 같은 포트다. 환경 변수 LUMI_LOCAL_ONLY 가 1 이면
-    /// 전체 주소 대신 루프백에서 듣는다(Addresses 에 보인다). 하나도 못 들으면 까닭을 돌려준다. 한 주소군만
-    /// 듣게 되었으면 성공이고, 안 된 쪽의 까닭은 Failures 에 있다.</summary>
+    /// <summary>Starts listening. An empty address is all of IPv4 and IPv6; 'localhost' is the loopback of both address
+    /// families, both on the same port. If the environment variable LUMI_LOCAL_ONLY is 1, it listens on loopback instead
+    /// of all addresses (visible in Addresses). If it cannot listen on any, it returns the reason. If only one address
+    /// family listens, it is a success, and the reason for the other is in Failures.</summary>
     function Start(const AHost: string; APort: Word): TNetError;
-    /// <summary>듣기만 끝낸다. 있는 연결은 그대로다.</summary>
+    /// <summary>Ends only listening. Existing connections stay.</summary>
     procedure StopListening;
-    /// <summary>듣기를 끝내고 연결을 모두 끊는다. 기다리지 않는다.</summary>
+    /// <summary>Ends listening and cuts all connections. Does not wait.</summary>
     procedure Stop;
     property Links: TLinkGroup read FLinks;
     property Port: Word read FPort;
     property Listening: Boolean read FListening;
-    /// <summary>마지막 Start 에서 듣게 된 주소들.</summary>
+    /// <summary>Addresses that came to be listened on in the last Start.</summary>
     property Addresses: TArray<TNetAddress> read FAddresses;
-    /// <summary>마지막 Start 에서 듣지 못한 주소마다 하나. 글에 주소가 있다.</summary>
+    /// <summary>One per address that could not be listened on in the last Start. The text contains the address.</summary>
     property Failures: TArray<TNetError> read FFailures;
   end;
 
-/// <summary>Start 가 들을 주소들. 숫자 주소도 '' 도 'localhost' 도 아니면 비어 있다. 듣지 않는다.
-/// ALocalOnly 면 전체 주소(0.0.0.0, ::)를 그 주소군의 루프백으로 바꾼다. 다른 주소는 그대로다.</summary>
+/// <summary>Addresses Start will listen on. Empty if it is not a numeric address, '' or 'localhost'. Does not listen.
+/// With ALocalOnly, all-addresses (0.0.0.0, ::) are changed to the loopback of that family. Other addresses
+/// stay.</summary>
 function AddressesToListen(const AHost: string; APort: Word; ALocalOnly: Boolean): TListenAddresses;
 
 implementation

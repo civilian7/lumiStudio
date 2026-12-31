@@ -1,14 +1,14 @@
 ﻿unit Net.HttpController;
 
 {
-  어트리뷰트 기반 컨트롤러: 메서드에 [HttpGet('/path')] 등을 달면 RTTI 스캔으로
-  라우트가 자동 매핑된다. 컨트롤러 클래스는 unit initialization 에서
-  THttpControllers.RegisterController(TMyController) 로 셀프 등록한다.
+  Attribute-based controllers: put [HttpGet('/path')] and the like on methods, and an RTTI scan maps the routes
+  automatically. A controller class registers itself in the unit initialization with
+  THttpControllers.RegisterController(TMyController).
 
-  컨트롤러 액션 시그니처(고정):
+  Controller action signature (fixed):
     procedure ActionName(AContext: THttpContext);
 
-  사용 예:
+  Example:
     type
       [HttpController('/api')]
       TUserController = class(THttpController)
@@ -19,8 +19,8 @@
     initialization
       THttpControllers.RegisterController(TUserController);
 
-  컨트롤러는 Net.HttpModule 의 레지스트리에 브리지 모듈로 연결되므로,
-  앱이 THttpModules.InstallAll(server) 만 호출해도 컨트롤러까지 함께 설치된다.
+  Controllers are connected to the Net.HttpModule registry as a bridge module, so an app that only calls
+  THttpModules.InstallAll(server) installs the controllers too.
 }
 
 interface
@@ -41,19 +41,19 @@ uses
 
 type
   /// <summary>
-  ///   클래스 레벨 라우트 접두어. 컨트롤러의 모든 액션 경로 앞에 붙는다.
+  ///   Class-level route prefix. Put in front of every action path of the controller.
   /// </summary>
   HttpControllerAttribute = class(TCustomAttribute)
   private
     FPath: string;
   public
     constructor Create(const APath: string);
-    /// <summary>클래스 레벨 라우트 접두어.</summary>
+    /// <summary>Class-level route prefix.</summary>
     property Path: string read FPath;
   end;
 
   /// <summary>
-  ///   액션 메서드에 라우트(메서드+경로)를 부여하는 어트리뷰트의 베이스.
+  ///   Base of the attributes that give an action method a route (method + path).
   /// </summary>
   HttpMethodAttribute = class(TCustomAttribute)
   private
@@ -61,55 +61,55 @@ type
     FPath: string;
   public
     constructor Create(const AMethod, APath: string);
-    /// <summary>HTTP 메서드 이름(예: GET).</summary>
+    /// <summary>HTTP method name (e.g. GET).</summary>
     property Method: string read FMethod;
-    /// <summary>액션 경로. 클래스 접두어와 합쳐져 전체 경로가 된다.</summary>
+    /// <summary>Action path. Combined with the class prefix to form the full path.</summary>
     property Path: string read FPath;
   end;
 
-  /// <summary>GET 라우트 어트리뷰트. 메서드는 GET 으로 고정된다.</summary>
+  /// <summary>GET route attribute. The method is fixed to GET.</summary>
   HttpGetAttribute = class(HttpMethodAttribute)
   public
     constructor Create(const APath: string);
   end;
 
-  /// <summary>POST 라우트 어트리뷰트. 메서드는 POST 로 고정된다.</summary>
+  /// <summary>POST route attribute. The method is fixed to POST.</summary>
   HttpPostAttribute = class(HttpMethodAttribute)
   public
     constructor Create(const APath: string);
   end;
 
-  /// <summary>PUT 라우트 어트리뷰트. 메서드는 PUT 으로 고정된다.</summary>
+  /// <summary>PUT route attribute. The method is fixed to PUT.</summary>
   HttpPutAttribute = class(HttpMethodAttribute)
   public
     constructor Create(const APath: string);
   end;
 
-  /// <summary>DELETE 라우트 어트리뷰트. 메서드는 DELETE 로 고정된다.</summary>
+  /// <summary>DELETE route attribute. The method is fixed to DELETE.</summary>
   HttpDeleteAttribute = class(HttpMethodAttribute)
   public
     constructor Create(const APath: string);
   end;
 
-  /// <summary>PATCH 라우트 어트리뷰트. 메서드는 PATCH 로 고정된다.</summary>
+  /// <summary>PATCH route attribute. The method is fixed to PATCH.</summary>
   HttpPatchAttribute = class(HttpMethodAttribute)
   public
     constructor Create(const APath: string);
   end;
 
-  /// <summary>임의 메서드/경로 라우트. 예: [HttpRoute('GET', '/x')]</summary>
+  /// <summary>Route with an arbitrary method/path. E.g. [HttpRoute('GET', '/x')]</summary>
   HttpRouteAttribute = class(HttpMethodAttribute);
 
-  /// <summary>컨트롤러 베이스 클래스. 가상 생성자로 RTTI 인스턴스화를 지원한다.</summary>
+  /// <summary>Controller base class. A virtual constructor supports RTTI instantiation.</summary>
   THttpController = class
   public
     constructor Create; virtual;
   end;
-  /// <summary>THttpController 파생 클래스를 가리키는 메타클래스 타입.</summary>
+  /// <summary>Metaclass type referring to classes derived from THttpController.</summary>
   THttpControllerClass = class of THttpController;
 
   /// <summary>
-  ///   컨트롤러 레지스트리. 컨트롤러 클래스를 셀프 등록하고 RTTI 로 라우트를 매핑한다.
+  ///   Controller registry. Controller classes register themselves and routes are mapped by RTTI.
   /// </summary>
   THttpControllers = class
   strict private
@@ -123,15 +123,15 @@ type
     class function MakeHandler(const AInstance: TObject;
       const AMethod: TRttiMethod): THttpHandler; static;
   public
-    /// <summary>컨트롤러 클래스를 등록한다(보통 unit initialization 에서 호출).</summary>
+    /// <summary>Registers a controller class (usually called in unit initialization).</summary>
     class procedure RegisterController(const AClass: THttpControllerClass); static;
-    /// <summary>등록된 모든 컨트롤러의 액션을 RTTI 로 스캔해 서버에 라우트로 등록한다.</summary>
+    /// <summary>Scans the actions of all registered controllers by RTTI and registers them as routes on the server.</summary>
     class procedure InstallAll(const AServer: THttpServer); static;
-    /// <summary>등록된 컨트롤러 클래스 개수.</summary>
+    /// <summary>Number of registered controller classes.</summary>
     class function Count: Integer; static;
-    /// <summary>등록된 컨트롤러 클래스 스냅샷(OpenAPI 등 RTTI 스캔용).</summary>
+    /// <summary>Snapshot of the registered controller classes (for RTTI scans such as OpenAPI).</summary>
     class function RegisteredClasses: TArray<THttpControllerClass>; static;
-    /// <summary>등록을 모두 비운다(주로 테스트용).</summary>
+    /// <summary>Clears all registrations (mainly for tests).</summary>
     class procedure Clear; static;
   end;
 

@@ -1,6 +1,6 @@
 ﻿/// <summary>
-///   경량 읽기 전용 텍스트 뷰어. D2D 가상 렌더링으로 대용량 텍스트도 빠르게 표시합니다.
-///   캐럿 없음, 스크롤바 내장, 선택+복사 지원.
+///   Lightweight read-only text viewer. Shows even large text quickly with D2D virtual rendering.
+///   No caret, built-in scroll bar, supports selection and copy.
 /// </summary>
 unit Vcl.TextViewer;
 
@@ -31,7 +31,7 @@ uses
 
 type
   /// <summary>
-  ///   경량 읽기 전용 텍스트 뷰어
+  ///   Lightweight read-only text viewer
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
   TTextViewer = class(TCustomControl, IAccessibleControl, IEditTarget)
@@ -51,7 +51,8 @@ type
 
     procedure CalcMetrics;
     function ColAtX(ALine, AX: Integer): Integer;
-    /// <summary>잰 줄 높이·글자 폭으로 보이는 줄 수와 스크롤 범위를 맞춘다.</summary>
+    /// <summary>Sets the number of visible lines and the scroll range from the measured line height and character
+/// width.</summary>
     procedure FinishMetrics;
     function GetLineCount: Integer;
     function GetText: string;
@@ -59,14 +60,15 @@ type
     function HitTest(AX, AY: Integer): TPoint;
     function IndexAtY(AY: Integer): Integer;
     function LineNumberWidth: Integer;
-    /// <summary>주어진 캔버스로 줄 높이·글자 폭을 잰다 — 프레임을 열거나 닫지 않는다.</summary>
+    /// <summary>Measures the line height and character width with the given canvas — does not open or close a
+/// frame.</summary>
     procedure MeasureWith(ACanvas: TD2DCanvas);
-    /// <summary>본문 글자가 시작하는 X(줄번호 폭 + 여백 − 가로 스크롤).</summary>
+    /// <summary>X where the body text starts (line number width + padding − horizontal scroll).</summary>
     /// <remarks>
-    ///   주의: <b>그리기와 열 판정이 같은 값을 봐야 한다</b> — 따로 계산하면 가로로 스크롤한
-    ///   상태에서 클릭한 열이 한 칸씩 어긋난다.
+    ///   Warning: drawing and column hit testing must see the same value — computed separately, the clicked column
+    ///   is off by one cell when scrolled horizontally.
     /// </remarks>
-    /// <returns>본문 시작 X(픽셀).</returns>
+    /// <returns>Body start X (pixels).</returns>
     function  TextOriginX: Integer;
     procedure SetShowFocusRing(AValue: Boolean);
     procedure SetShowLineNumbers(AValue: Boolean);
@@ -79,20 +81,20 @@ type
     procedure SyncViewport;
     procedure WMGetDlgCode(var AMsg: TWMGetDlgCode); message WM_GETDLGCODE;
   protected
-    /// <summary><see cref="Lines"/> 를 <c>.dfm</c> 에 쓸지. 기본은 줄이 있을 때.</summary>
-    /// <returns>쓸 것이면 True.</returns>
+    /// <summary>Whether to write <see cref="Lines"/> to the form file. By default when there are lines.</summary>
+    /// <returns>True if it should be written.</returns>
     function  IsLinesStored: Boolean; virtual;
     function DoMouseWheel(AShift: TShiftState; AWheelDelta: Integer; AMousePos: TPoint): Boolean; override;
     procedure KeyDown(var AKey: Word; AShift: TShiftState); override;
     procedure MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     procedure MouseMove(AShift: TShiftState; AX, AY: Integer); override;
     procedure MouseUp(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
-    /// <summary>글꼴이 바뀌어 <b>글자 크기가 달라졌을 때</b> 치수를 다시 잰다.</summary>
+    /// <summary>Measures the dimensions again when the font changes and the character size differs.</summary>
     /// <remarks>
-    ///   주의: 줄 높이·글자 폭·보이는 줄 수를 <c>CalcMetrics</c> 가 <b>재서 들고 있다</b>.
-    ///   조상의 기본 구현은 다시 그리기만 하므로, 이 훅이 없으면 글꼴을 바꿔도 줄 높이가
-    ///   옛 값이라 줄이 서로 파고들거나 빈 줄이 남는다.
-    ///   주의: <c>CalcMetrics</c> 는 캔버스가 없으면 GDI 로 물러나므로 생성 중에도 안전하다.
+    ///   Warning: <c>CalcMetrics</c> measures and keeps the line height, character width and number of visible lines.
+    ///   The ancestor's default implementation only repaints, so without this hook the line height stays old after a
+    ///   font change, and lines dig into each other or blank lines remain.
+    ///   Warning: <c>CalcMetrics</c> falls back to GDI when there is no canvas, so it is safe during creation.
     /// </remarks>
     procedure MetricsChanged; override;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
@@ -105,7 +107,7 @@ type
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
-    // IAccessibleControl — 읽기전용 텍스트 뷰어(Value=Text).
+    // IAccessibleControl — read-only text viewer (Value=Text).
     function  UIARole: TUIARole;
     function  UIAName: string;
     function  UIAValue: string;
@@ -128,71 +130,73 @@ type
     function  UIAExpanded: Boolean;
     procedure UIAExpandSelf(const AExpand: Boolean);
 
-    /// <summary>선택 영역을 클립보드에 복사합니다. 선택이 없으면 아무 일도 하지 않습니다.</summary>
+    /// <summary>Copies the selection to the clipboard. Does nothing without a selection.</summary>
     procedure CopySelection;
-    // IEditTarget — 읽기 전용이라 복사·전체 선택만 참을 돌려준다.
-    /// <summary>항상 거짓 — 뷰어는 읽기 전용이다.</summary>
+    // IEditTarget — read-only, so only copy and select all return true.
+    /// <summary>Always false — the viewer is read-only.</summary>
     function  CanCut: Boolean;
-    /// <summary>선택 영역이 있으면 참.</summary>
+    /// <summary>True if there is a selection.</summary>
     function  CanCopy: Boolean;
-    /// <summary>항상 거짓 — 뷰어는 읽기 전용이다.</summary>
+    /// <summary>Always false — the viewer is read-only.</summary>
     function  CanPaste: Boolean;
-    /// <summary>항상 거짓 — 뷰어는 읽기 전용이다.</summary>
+    /// <summary>Always false — the viewer is read-only.</summary>
     function  CanDelete: Boolean;
-    /// <summary>줄이 하나라도 있으면 참.</summary>
+    /// <summary>True if there is at least one line.</summary>
     function  CanSelectAll: Boolean;
-    /// <summary>아무 일도 하지 않는다(읽기 전용).</summary>
+    /// <summary>Does nothing (read-only).</summary>
     procedure EditCut;
-    /// <summary><see cref="CopySelection"/> 을 부른다.</summary>
+    /// <summary>Calls <see cref="CopySelection"/>.</summary>
     procedure EditCopy;
-    /// <summary>아무 일도 하지 않는다(읽기 전용).</summary>
+    /// <summary>Does nothing (read-only).</summary>
     procedure EditPaste;
-    /// <summary>아무 일도 하지 않는다(읽기 전용).</summary>
+    /// <summary>Does nothing (read-only).</summary>
     procedure EditDelete;
-    /// <summary><c>SelectAll</c> 을 부른다.</summary>
+    /// <summary>Calls <c>SelectAll</c>.</summary>
     procedure EditSelectAll;
 
-    /// <summary>전체 내용을 선택합니다.</summary>
+    /// <summary>Selects the whole content.</summary>
     procedure SelectAll;
 
-    /// <summary>현재 담긴 줄 수.</summary>
+    /// <summary>Number of lines held now.</summary>
     property LineCount: Integer read GetLineCount;
-    /// <summary>화면 맨 위에 보이는 줄의 인덱스(0부터). 대입하면 그 줄로 스크롤합니다.</summary>
+    /// <summary>Index (from 0) of the line at the top of the screen. Assigning scrolls to that line.</summary>
     property TopIndex: Integer read GetTopIndex write SetTopIndex;
   published
     property Align;
     property Anchors;
     /// <summary>
-    ///   줄 목록에 직접 접근합니다. 여기에 담으면 그대로 화면에 나옵니다.
+    ///   Direct access to the line list. What you put here appears on screen as is.
     /// </summary>
     /// <remarks>
-    ///   주의: 대량으로 채울 때는 <c>BeginUpdate</c>/<c>EndUpdate</c> 로 감싸십시오 —
-    ///   한 줄 추가마다 다시 그리면 눈에 띄게 느려집니다.
-    ///   <para>디자인 중에 넣은 줄은 폼과 함께 저장된다.</para>
+    ///   Warning: when filling in bulk, wrap it in <c>BeginUpdate</c>/<c>EndUpdate</c> — repainting on every added
+    ///   line is noticeably slow.
+    ///   <para>Lines entered at design time are saved with the form.</para>
     /// </remarks>
     property Lines: TStringList read FLines write SetLines stored IsLinesStored;
-    /// <summary>전체 내용을 한 문자열로 읽고 씁니다. 쓰면 기존 내용을 대체합니다.</summary>
+    /// <summary>Reads and writes the whole content as one string. Writing replaces the existing content.</summary>
     /// <remarks>
-    ///   주의: <c>.dfm</c> 에는 <see cref="Lines"/> 로만 저장한다 — 둘 다 쓰면 읽을 때 같은 글이 두 번 들어온다.
+    ///   Warning: only <see cref="Lines"/> is stored in the form file — writing both would load the same text
+    ///   twice.
     /// </remarks>
     property Text: string read GetText write SetText stored False;
     /// <summary>
-    ///   글꼴. 생성자가 고정폭 글꼴(언어의 <c>system.font.mono</c>, 10pt)을 세우고, 그대로면 <c>.dfm</c> 에 쓰지 않는다.
+    ///   Font. The constructor sets a fixed-width font (the language's <c>system.font.mono</c>, 10pt), and if
+    ///   unchanged it is not written to the form file.
     /// </summary>
-    /// <remarks>주의: 색은 테마가 정하므로 저장 판정에서 뺀다.</remarks>
+    /// <remarks>Warning: the color is decided by the theme, so it is excluded from the storage check.</remarks>
     property Font stored IsFontStored;
-    /// <summary>포커스를 가졌을 때 가장자리에 강조선(포커스 링)을 그릴지. 기본 True.</summary>
+    /// <summary>Whether to draw an accent line (focus ring) at the edge when focused. Default True.</summary>
     /// <remarks>
-    ///   주의: 끄는 자리: <b>보기만 하는</b> 곁다리 뷰어 — 대화상자의 미리보기처럼 Tab 으로 들어오지
-    ///   않고 눌러서 글자를 고를 뿐인 곳이다. 거기서 파란 선이 뜨면 「여기가 입력 칸」처럼
-    ///   보인다. 테두리는 담는 쪽이 그린다.
+    ///   Warning: where to turn it off: side viewers that are only looked at — places like a preview in a dialog
+    ///   that you do not Tab into, only click to select text. A blue line there makes it look like "this is an input
+    ///   box". The container draws the border.
     /// </remarks>
     property ShowFocusRing: Boolean read FShowFocusRing write SetShowFocusRing default True;
-    /// <summary>왼쪽 여백에 줄 번호를 표시할지.</summary>
+    /// <summary>Whether to show line numbers in the left margin.</summary>
     property ShowLineNumbers: Boolean read FShowLineNumbers write SetShowLineNumbers default False;
     property TabStop default True;
     property Visible;
-    /// <summary>긴 줄을 폭에 맞춰 접을지. 끄면 가로 스크롤이 생깁니다.</summary>
+    /// <summary>Whether to wrap long lines to the width. If off, a horizontal scroll bar appears.</summary>
     property WordWrap: Boolean read FWordWrap write SetWordWrap default False;
   end;
 

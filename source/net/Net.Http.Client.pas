@@ -49,44 +49,46 @@ uses
 type
   THttpClient = class;
 
-  /// <summary>한 요청의 결과. 값이라 클라이언트보다 오래 두어도 된다.</summary>
+  /// <summary>The result of one request. It is a value, so it may outlive the client.</summary>
   TClientReply = record
-    /// <summary>서버가 답한 상태. 응답을 받지 못했으면 0 이고 까닭은 Failure 에 있다.</summary>
+    /// <summary>Status the server answered. 0 if no response was received, and the reason is in Failure.</summary>
     StatusCode: Integer;
     Reason: string;
-    /// <summary>받은 그대로: 압축을 푼 뒤에도 Content-Encoding 과 Content-Length 는 서버가 보낸 값이다.</summary>
+    /// <summary>As received: even after decompression, Content-Encoding and Content-Length are what the server sent.</summary>
     Headers: THttpHeaders;
-    /// <summary>메모리에 모은 본문. 스트림이나 OnData 로 받았으면 비어 있다.</summary>
+    /// <summary>Body collected in memory. Empty if it was received by stream or OnData.</summary>
     Body: TBytes;
-    /// <summary>답한 주소(리다이렉트를 따라간 뒤).</summary>
+    /// <summary>The address that answered (after following redirects).</summary>
     Url: string;
-    /// <summary>따라간 리다이렉트의 수.</summary>
+    /// <summary>Number of redirects followed.</summary>
     Hops: Integer;
     Failure: TNetError;
-    /// <summary>응답을 받았고 상태가 2xx 인가.</summary>
+    /// <summary>Whether a response was received and the status is 2xx.</summary>
     function Ok: Boolean;
-    /// <summary>첫 헤더 값. 없으면 빈 글.</summary>
+    /// <summary>First header value. Empty text if absent.</summary>
     function Header(const AName: string): string;
-    /// <summary>본문을 글로: Content-Type 의 charset, 없거나 모르는 것이면 UTF-8.</summary>
+    /// <summary>The body as text: the charset of Content-Type, or UTF-8 if absent or unknown.</summary>
     function Text: string;
   end;
 
-  /// <summary>요청의 끝. 요청마다 정확히 한 번. 프로그램이 끝나는 중에 시작한 요청의 것은 Start 안에서 불릴 수 있다.</summary>
+  /// <summary>End of the request. Exactly once per request. For a request started while the program is ending it may be
+/// called inside Start.</summary>
   TReplyEvent = reference to procedure(const AReply: TClientReply);
 
-  /// <summary>본문을 어떻게 할지: 정한 곳(스트림, OnData)으로, 메모리에, 또는 그만둔다.</summary>
+  /// <summary>What to do with the body: to the chosen place (stream, OnData), to memory, or give up.</summary>
   TBodyUse = (buDeliver, buCollect, buStop);
-  /// <summary>본문의 첫 바이트 전에 한 번, 최종 응답에만. 본문이 없으면 불리지 않는다. AMaxBytes 는 이 본문의
-  /// 한도(0 은 없음)이고 고칠 수 있다.</summary>
+  /// <summary>Once before the first body byte, only for the final response. Not called if there is no body. AMaxBytes is
+  /// the limit of this body (0 is none) and can be changed.</summary>
   THeadEvent = reference to procedure(const AHead: TClientReply; var AUse: TBodyUse; var AMaxBytes: Int64);
-  /// <summary>본문 조각(압축을 푼 것). AStop 을 참으로 하면 그만둔다: 요청은 nfCancelled 로 끝난다.</summary>
+  /// <summary>A body piece (decompressed). Set AStop to True to stop: the request ends with nfCancelled.</summary>
   TDataEvent = reference to procedure(AData: PByte; ACount: Integer; var AStop: Boolean);
-  /// <summary>지금까지의 바이트와 전체(모르면 -1). 압축된 응답의 전체는 압축된 크기다.</summary>
+  /// <summary>Bytes so far and the total (-1 if unknown). The total of a compressed response is the compressed size.</summary>
   TProgressEvent = reference to procedure(const ADone, ATotal: Int64; var AStop: Boolean);
 
   TBodyKind = (bkNothing, bkBytes, bkForm, bkStream, bkFile, bkPieces);
 
-  /// <summary>요청 하나. Make 로 만들어 채우고 넘긴다. 넘긴 뒤 이 값을 고쳐도 나간 요청은 바뀌지 않는다.</summary>
+  /// <summary>One request. Create with Make, fill it and pass it. Changing this value after passing it does not change
+/// the request that went out.</summary>
   TClientRequest = record
   private
     BodyKind: TBodyKind;
@@ -103,18 +105,20 @@ type
   public
     Method: string;
     Url: string;
-    /// <summary>Host, Connection, Accept-Encoding, User-Agent, Content-Type 는 여기 있으면 그 값이 나간다.
-    /// Content-Length 와 Transfer-Encoding 은 늘 층이 정한다.</summary>
+    /// <summary>If Host, Connection, Accept-Encoding, User-Agent or Content-Type are here, those values are sent.
+    /// Content-Length and Transfer-Encoding are always decided by the layer.</summary>
     Headers: THttpHeaders;
-    /// <summary>이 요청에만 싣는 쿠키. 값은 퍼센트 인코딩해서 나간다.</summary>
+    /// <summary>Cookies sent only with this request. Values are sent percent-encoded.</summary>
     Cookies: TNameValues;
-    /// <summary>한도(밀리초). 음수면 클라이언트의 값, 0 은 없음.</summary>
+    /// <summary>Limit (milliseconds). Negative means the client's value, 0 means none.</summary>
     ConnectMs: Integer;
     QuietMs: Integer;
     TotalMs: Integer;
-    /// <summary>응답 본문의 한도. 음수면 메모리에 모을 때는 클라이언트의 값, 흘려 받을 때는 없음. 0 은 없음.</summary>
+    /// <summary>Limit of the response body. Negative means the client's value when collecting in memory and none when
+/// streaming. 0 is none.</summary>
     MaxBodyBytes: Int64;
-    /// <summary>본문을 쓸 스트림. 본문이 시작될 때 비우고, 끝나면 자리를 0 으로 돌린다. 끝까지 살아 있어야 한다.</summary>
+    /// <summary>Stream to write the body to. It is emptied when the body starts, and its position is reset to 0 when it
+/// ends. It must stay alive until the end.</summary>
     Target: TStream;
     OnHead: THeadEvent;
     OnData: TDataEvent;
@@ -122,21 +126,23 @@ type
     OnSendProgress: TProgressEvent;
     class function Make(const AMethod, AUrl: string): TClientRequest; static;
     procedure SetBytes(const ABytes: TBytes; const AContentType: string = '');
-    /// <summary>글을 UTF-8 로.</summary>
+    /// <summary>Text as UTF-8.</summary>
     procedure SetText(const AText: string; const AContentType: string = 'text/plain; charset=utf-8');
-    /// <summary>GET 과 HEAD 면 쿼리로, 그 밖에는 application/x-www-form-urlencoded 본문으로.</summary>
+    /// <summary>To the query for GET and HEAD, otherwise as an application/x-www-form-urlencoded body.</summary>
     procedure SetForm(const AFields: TNameValues);
-    /// <summary>스트림의 지금 자리부터. ASize 가 음수면 끝까지. AOwned 면 요청이 끝날 때 해제한다.</summary>
+    /// <summary>From the current position of the stream. To the end if ASize is negative. With AOwned it is freed when the
+/// request ends.</summary>
     procedure SetStream(AStream: TStream; AOwned: Boolean = False; const AContentType: string = '';
       ASize: Int64 = -1);
-    /// <summary>파일. 요청을 띄울 때 연다. 종류를 주지 않으면 확장자로 정한다.</summary>
+    /// <summary>A file. Opened when the request is launched. If no type is given, it is decided by the extension.</summary>
     procedure SetFile(const AFileName: string; const AContentType: string = '');
     procedure SetMultipart(AStream: TMultipartStream; AOwned: Boolean = True);
-    /// <summary>길이를 모르는 본문: 조각마다 chunk 하나로 나간다. 다시 보낼 수 없다.</summary>
+    /// <summary>A body of unknown length: each piece goes out as one chunk. It cannot be resent.</summary>
     procedure SetPieces(const ASource: TPieceSource; const AContentType: string = '');
   end;
 
-  /// <summary>띄운 요청의 손잡이. 값처럼 복사한다. 요청이 끝났거나 클라이언트가 없어진 뒤에 불러도 된다.</summary>
+  /// <summary>Handle of a launched request. Copy it like a value. May be called even after the request ended or the
+/// client is gone.</summary>
   THttpCall = record
   strict private
     FCell: Pointer;
@@ -144,23 +150,25 @@ type
   private
     class function Make(ACell: Pointer; AGeneration: Int64): THttpCall; static;
   public
-    /// <summary>어느 단계에서든 그만둔다. 끝은 nfCancelled 로 한 번 온다. 거짓이면 이미 끝났다.</summary>
+    /// <summary>Gives up at any stage. The end arrives once with nfCancelled. False if it had already ended.</summary>
     function Cancel: Boolean;
     function IsActive: Boolean;
   end;
 
-  /// <summary>서버를 믿을 근거. 기본은 OS 의 저장소다.</summary>
+  /// <summary>Basis for trusting the server. The default is the OS store.</summary>
   TClientTlsSettings = record
-    /// <summary>더 믿을 인증 기관(PEM).</summary>
+    /// <summary>Additional certificate authorities to trust (PEM).</summary>
     ExtraAuthorities: string;
-    /// <summary>비어 있지 않으면 상대를 검증하지 않는다. 그 까닭을 적는다.</summary>
+    /// <summary>If not empty, the peer is not verified. Write the reason here.</summary>
     AcceptAnyPeerReason: string;
   end;
 
-  /// <summary>https 연결마다 불린다: 이 호스트(대괄호 없이)를 상대로 TLS 를 하는 프로토콜 하나를 만든다.</summary>
+  /// <summary>Called for each https connection: creates one protocol that does TLS with this host (without brackets) as
+/// the peer.</summary>
   TTlsProtocolFactory = reference to function(const AHost: string; const ASettings: TClientTlsSettings): TNetProtocol;
-  /// <summary>끝을 알리는 일을 다른 스레드에 넘긴다. 받은 일은 반드시 한 번 해야 한다. 프로그램이 끝날 때는 불리지 않고, 받았으나
-  /// 아직 하지 않은 일은 라이브러리가 도로 가져가 제 스레드에서 한다(받은 쪽이 나중에 불러도 아무 일도 없다).</summary>
+  /// <summary>Hands the job of reporting the end to another thread. A job received must be done exactly once. It is not
+  /// called when the program is ending, and jobs received but not yet done are taken back by the library and done on
+  /// its own threads (if the receiver calls them later, nothing happens).</summary>
   TDeliverEvent = reference to procedure(const AWork: TProc);
 
   { what new connections are made with. Never changed once made, so that it can be read without a lock }
@@ -277,67 +285,72 @@ type
     procedure CancelCall(ACall: TObject);
     procedure PlanRedirect(ACall: TObject);
   public
-    /// <param name="APool">nil 이면 프로세스가 나눠 쓰는 묶음.</param>
+    /// <param name="APool">If nil, the pool the process shares.</param>
     constructor Create(APool: TNetPool = nil);
     procedure BeforeDestruction; override;
-    /// <summary>모두 취소하고, 끝을 알리는 일까지 다 돈 뒤 돌아온다. 이 클라이언트가 부른 코드 안에서 부르면 예외다
-    /// (거기서는 FreeLater). 다른 클라이언트의 것 안에서는 된다.</summary>
+    /// <summary>Cancels everything and returns after all end reports have run. Calling it inside code this client called
+    /// raises (use FreeLater there). Inside another client's code it is fine.</summary>
     destructor Destroy; override;
-    /// <summary>어디서든, 이 클라이언트가 부른 코드 안에서도 부를 수 있는 Free. 새 요청을 받지 않고(Start 는 예외) 모두
-    /// 취소한 뒤 바로 돌아온다. 끝을 알리는 일이 다 돌면 스스로 해제된다. 부른 뒤에는 이 객체를 쓰지 않는다. 묶음을
-    /// 따로 주었으면 그 묶음은 그때까지 있어야 한다.</summary>
+    /// <summary>A Free that can be called anywhere, even inside code this client called. It accepts no new requests (Start
+    /// raises), cancels everything and returns at once. It frees itself once all end reports have run. Do not use the
+    /// object after calling. If you gave a separate pool, that pool must exist until then.</summary>
     procedure FreeLater;
-    /// <summary>FreeLater 를 부른 뒤 아직 해제되지 않은 클라이언트의 수(프로세스 전체). 프로그램이 끝날 때는 이들을
-    /// 1초까지 기다린다.</summary>
+    /// <summary>Number of clients (process-wide) not yet freed after FreeLater. When the program ends, they are waited for
+    /// up to 1 second.</summary>
     class function LeavingCount: Integer; static;
 
-    /// <summary>요청을 띄우고 바로 돌아온다. 잘못된 요청도 예외가 아니라 ADone 의 Failure 로 온다.</summary>
+    /// <summary>Launches a request and returns at once. A bad request also arrives as the Failure of ADone, not as an
+/// exception.</summary>
     function Start(const ARequest: TClientRequest; const ADone: TReplyEvent = nil): THttpCall;
-    /// <summary>끝까지 기다린다. 끝을 알리는 코드 안에서 불러도 된다. OnHead, OnData 같은 사건과 본문을 읽는 코드 안에서는
-    /// 그 연결이 사건을 기다리므로 다른 연결이 있어야 한다: 같은 서버에 허용한 연결(MaxPerHost)이 모두 그렇게 기다리는
-    /// 중이면 바로 nfBusy 로 끝난다. 거기서 Start 를 띄우고 스스로 기다리는 것은 알아채지 못하고 시한까지 간다.</summary>
+    /// <summary>Waits until the end. May be called inside end-report code. Inside events such as OnHead and OnData and
+    /// inside code reading the body, that connection waits for the event, so another connection is needed: if all
+    /// connections allowed to the same server (MaxPerHost) are waiting like that, it ends at once with nfBusy. Launching
+    /// Start there and waiting on your own is not detected and lasts until the time limit.</summary>
     function Send(const ARequest: TClientRequest): TClientReply;
     function Get(const AUrl: string): TClientReply;
     function Post(const AUrl: string; const ABody: TBytes; const AContentType: string): TClientReply;
-    /// <summary>모든 요청(줄에 선 것까지)을 취소하고 쉬는 연결을 닫는다. 기다리지 않는다. 그 뒤에도 쓸 수 있다.</summary>
+    /// <summary>Cancels all requests (including queued ones) and closes idle connections. Does not wait. It can still be
+/// used afterwards.</summary>
     procedure CancelAll;
-    /// <summary>쉬는 연결만 닫는다.</summary>
+    /// <summary>Closes only idle connections.</summary>
     procedure CloseIdle;
-    /// <summary>그 순간의 연결 수(접속 중인 것과 쉬는 것까지).</summary>
+    /// <summary>Number of connections at that moment (including connecting and idle ones).</summary>
     function ConnectionCount: Integer;
 
-    /// <summary>한도(밀리초, 0 은 없음). 다음 요청부터 적용된다. ConnectMs 는 이름 풀기부터 TLS 까지(기본 15초).</summary>
+    /// <summary>Limit (milliseconds, 0 is none). Applies from the next request. ConnectMs covers name resolution through
+/// TLS (default 15 seconds).</summary>
     property ConnectMs: Integer read FConnectMs write FConnectMs;
-    /// <summary>아무것도 오가지 않은 시간(기본 120초). 연결을 기다리는 줄에서도 따로 잰다.</summary>
+    /// <summary>Time with nothing exchanged (default 120 seconds). Also measured separately in the queue waiting for a
+/// connection.</summary>
     property QuietMs: Integer read FQuietMs write FQuietMs;
-    /// <summary>요청 전체, 리다이렉트까지(기본 없음).</summary>
+    /// <summary>The whole request, including redirects (default none).</summary>
     property TotalMs: Integer read FTotalMs write FTotalMs;
-    /// <summary>쉬는 연결을 두는 시간(기본 10초).</summary>
+    /// <summary>How long an idle connection is kept (default 10 seconds).</summary>
     property IdleMs: Integer read FIdleMs write FIdleMs;
-    /// <summary>서버마다의 연결(기본 8, 0 은 없음)과 줄의 길이(기본 1,000. 넘으면 nfBusy).</summary>
+    /// <summary>Connections per server (default 8, 0 is none) and queue length (default 1,000; beyond it nfBusy).</summary>
     property MaxPerHost: Integer read FMaxPerHost write FMaxPerHost;
     property MaxWaiting: Integer read FMaxWaiting write FMaxWaiting;
-    /// <summary>메모리에 모으는 응답 본문의 한도, 압축을 푼 크기로(기본 256 MiB).</summary>
+    /// <summary>Limit of a response body collected in memory, by decompressed size (default 256 MiB).</summary>
     property MaxBodyBytes: Int64 read FMaxBodyBytes write FMaxBodyBytes;
     property FollowRedirects: Boolean read FFollowRedirects write FFollowRedirects;
-    /// <summary>기본 10. 다 쓰면 마지막 3xx 를 넘긴다.</summary>
+    /// <summary>Default 10. When used up, the last 3xx is passed on.</summary>
     property MaxRedirects: Integer read FMaxRedirects write FMaxRedirects;
-    /// <summary>https 에서 http 로 가는 리다이렉트를 따라가는가(기본 아니오).</summary>
+    /// <summary>Whether redirects from https to http are followed (default no).</summary>
     property AllowInsecureRedirect: Boolean read FAllowInsecureRedirect write FAllowInsecureRedirect;
     property ReuseConnections: Boolean read FReuseConnections write FReuseConnections;
-    /// <summary>쿠키 보관함을 쓰는가(기본 아니오).</summary>
+    /// <summary>Whether a cookie jar is used (default no).</summary>
     property UseCookies: Boolean read FUseCookies write FUseCookies;
     property Cookies: TCookieJar read FJar;
-    /// <summary>User-Agent 의 기본값. 비우면 싣지 않는다.</summary>
+    /// <summary>Default of User-Agent. If empty, it is not sent.</summary>
     property UserAgent: string read FUserAgent write FUserAgent;
-    /// <summary>끝을 어디서 알릴지. nil 이면 묶음의 스레드. 요청을 띄우기 전에 정한다.</summary>
+    /// <summary>Where the end is reported. If nil, the pool's threads. Set it before launching requests.</summary>
     property Deliver: TDeliverEvent read FDeliver write FDeliver;
-    /// <summary>아래 셋을 바꾸면 쉬는 연결을 닫고, 다음 요청부터 새 연결로 간다.</summary>
+    /// <summary>Changing the three below closes idle connections and uses new connections from the next request.</summary>
     property Proxy: TProxySettings read GetProxy write SetProxy;
     property Tls: TClientTlsSettings read GetTls write SetTls;
     property TlsFactory: TTlsProtocolFactory read GetTlsFactory write SetTlsFactory;
 
-    /// <summary>새로 만드는 클라이언트가 이어받는 값. 프로그램이 시작할 때 정한다.</summary>
+    /// <summary>Values inherited by newly created clients. Set them when the program starts.</summary>
     class property DefaultProxy: TProxySettings read FDefaultProxy write FDefaultProxy;
     class property DefaultTlsFactory: TTlsProtocolFactory read FDefaultTlsFactory write FDefaultTlsFactory;
   end;

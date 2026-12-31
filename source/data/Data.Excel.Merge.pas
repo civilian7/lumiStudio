@@ -1,10 +1,11 @@
 ﻿/// <summary>
-///   Excel ↔ DB 양방향 3-way 머지 엔진.
-///   base 스냅샷 + 현재 Excel + 현재 DB 의 행을 PK 매칭하여 충돌/추가/삭제/변경 분류.
-///   양방향 적용 (DB→Excel, Excel→DB) 은 호출자가 EApply* 헬퍼로 수행.
-///   snapshot 저장 위치: %LOCALAPPDATA%\DataChat\userdata\excel-snapshots\
-///     {link_id}_{ts}.xlsx.gz  — 마지막 N=5 보존, 머지 후 새 base 저장.
-///   본 유닛은 데이터 비교만 — UI 충돌 다이얼로그/스냅샷 압축은 별도.
+///   Excel ↔ DB two-way 3-way merge engine.
+///   Matches the rows of the base snapshot, current Excel and current DB by PK and classifies
+///   conflicts/additions/deletions/changes.
+///   Applying both ways (DB→Excel, Excel→DB) is done by the caller with the EApply* helpers.
+///   Snapshot location: %LOCALAPPDATA%\DataChat\userdata\excel-snapshots\
+///     {link_id}_{ts}.xlsx.gz  — the last N=5 are kept; a new base is saved after a merge.
+///   This unit only compares data — the UI conflict dialog and snapshot compression are separate.
 /// </summary>
 unit Data.Excel.Merge;
 
@@ -20,28 +21,29 @@ uses
 
 type
   /// <summary>
-  ///   3-way 비교 결과의 단일 행 분류.
+  ///   Classification of a single row in the 3-way comparison result.
   /// </summary>
   TMergeRowKind = (
-    mrkBaseOnly,        // base 에만 — 양쪽에서 삭제됨, 무시
-    mrkExcelAdded,      // Excel 에 추가됨 (DB·base 없음) → INSERT 후보
-    mrkDbAdded,         // DB 에 추가됨 (Excel·base 없음) → Excel 추가 후보
-    mrkExcelDeleted,    // Excel 에서 삭제됨 (DB == base) → DB DELETE 후보
-    mrkDbDeleted,       // DB 에서 삭제됨 (Excel == base) → Excel 삭제 후보
-    mrkExcelChanged,    // Excel 만 변경 (DB == base) → UPDATE DB 후보
-    mrkDbChanged,       // DB 만 변경 (Excel == base) → Excel 갱신 후보
-    mrkBothChanged,     // 충돌 (수동 해결 필요) — 양쪽이 base 와 다르게 바뀜, 또는 한쪽 삭제 + 다른 쪽 변경
-                        // (삭제한 쪽 Row 가 nil 이다. 'excel'/'db' 해결은 그 쪽 상태 — 삭제 포함 — 를 따른다)
-    mrkUnchanged        // 모두 동일
+    mrkBaseOnly,        // only in base — deleted on both sides, ignored
+    mrkExcelAdded,      // added to Excel (not in DB or base) -> INSERT candidate
+    mrkDbAdded,         // added to DB (not in Excel or base) -> candidate to add to Excel
+    mrkExcelDeleted,    // deleted from Excel (DB == base) -> DB DELETE candidate
+    mrkDbDeleted,       // deleted from DB (Excel == base) -> Excel delete candidate
+    mrkExcelChanged,    // only Excel changed (DB == base) -> UPDATE DB candidate
+    mrkDbChanged,       // only DB changed (Excel == base) -> Excel update candidate
+    mrkBothChanged,     // conflict (needs manual resolution) — both sides changed differently from base, or one deleted + other changed
+                        // (the deleting side's Row is nil. The 'excel'/'db' resolution follows that side's state,
+                        // deletion included)
+    mrkUnchanged        // all identical
   );
 
   /// <summary>
-  ///   한 행의 키-값 모음. 컬럼명 → 문자열 값.
+  ///   Key-value set of one row. Column name -> string value.
   /// </summary>
   TMergeRow = TDictionary<string, string>;
 
   /// <summary>
-  ///   3-way 비교 결과의 행 단위 entry.
+  ///   Per-row entry of the 3-way comparison result.
   /// </summary>
   TMergeEntry = record
     Kind: TMergeRowKind;
@@ -50,17 +52,17 @@ type
     ExcelRow: TMergeRow;
     DbRow: TMergeRow;
     /// <summary>
-    ///   충돌(mrkBothChanged) 시 사용자 선택. 'excel'/'db'/'manual'/'' (미결).
+    ///   The user's choice on a conflict (mrkBothChanged). 'excel'/'db'/'manual'/'' (unresolved).
     /// </summary>
     Resolution: string;
     /// <summary>
-    ///   manual 해결 시 사용자가 입력한 컬럼별 값.
+    ///   Per-column values the user entered when resolving manually.
     /// </summary>
     ManualRow: TMergeRow;
   end;
 
   /// <summary>
-  ///   한 시트(테이블)의 머지 결과.
+  ///   Merge result of one sheet (table).
   /// </summary>
   TMergeSheet = record
     SheetName: string;
@@ -72,28 +74,28 @@ type
   end;
 
   /// <summary>
-  ///   3-way 머지 분석 + 적용.
+  ///   3-way merge analysis + application.
   /// </summary>
   TExcelMerge = class
   public
     /// <summary>
-    ///   base/excel/db 행 집합으로 entries 생성. 각 row 는 PKValue → row dict.
-    ///   호출자가 사전에 3 측 데이터를 구성 — XLSX 파서/Provider/스냅샷 디코더 분리.
+    ///   Creates entries from the base/excel/db row sets. Each row is PKValue -> row dict.
+    ///   The caller builds the three sides' data beforehand — XLSX parser/Provider/snapshot decoder are separate.
     /// </summary>
     class function ComputeEntries(const APKColumn: string; const ABase, AExcel, ADb: TObjectDictionary<string, TMergeRow>): TArray<TMergeEntry>; static;
     /// <summary>
-    ///   충돌 분류 카운트 — UI 요약 표시용.
+    ///   Counts by conflict classification — for the UI summary.
     /// </summary>
     class procedure CountByKind(const AEntries: TArray<TMergeEntry>; out AInserts, AUpdates, ADeletes, AConflicts: Integer); static;
     /// <summary>
-    ///   해결된 entries 를 DB 측에 적용 (INSERT/UPDATE/DELETE).
-    ///   내부에서 BeginTransaction/Commit 으로 감싼다 — 중간 실패 시 Rollback 후 예외 전파.
-    ///   부분 적용이 발생하지 않으므로 호출자는 별도 트랜잭션을 열 필요가 없다.
+    ///   Applies the resolved entries to the DB side (INSERT/UPDATE/DELETE).
+    ///   Wrapped internally in BeginTransaction/Commit — on a failure midway it rolls back and propagates the
+    ///   exception. No partial application happens, so the caller does not need to open its own transaction.
     /// </summary>
     class function ApplyToDB(AProvider: IDatabaseProvider; const ATableName, APKColumn: string; const AColumns: TArray<string>; const AEntries: TArray<TMergeEntry>; out AAffected: Integer): Boolean; static;
 
     /// <summary>
-    ///   row 가 동일한지 비교 (모든 컬럼 case-sensitive).
+    ///   Compares whether rows are identical (all columns, case-sensitive).
     /// </summary>
     class function RowsEqual(A, B: TMergeRow): Boolean; static;
   end;

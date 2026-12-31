@@ -8,8 +8,8 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>미니맵 가장자리 그림자. 구현은 <see cref="TTextEditorShadow"/> 공통 클래스에 있고
-  ///   여기서는 <c>Visible</c> 기본값(False — 미니맵 그림자는 기본 숨김)만 지정한다.</summary>
+  /// <summary>Minimap edge shadow. The implementation is in the common class <see cref="TTextEditorShadow"/>; here
+  ///   only the default of <c>Visible</c> is set (False: the minimap shadow is hidden by default).</summary>
   TTextEditorMinimapShadow = class(TTextEditorShadow)
   strict protected
     function DefaultVisible: Boolean; override;

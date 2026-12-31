@@ -1,10 +1,10 @@
 ﻿unit Vcl.Validator;
 
-// TValidator — 폼 입력을 저장 시점에 일괄 검증.
-//   · 선언 규칙: 컨트롤이 IValidatable 로 스스로 판정한다(TCustomForm.ValidateInputs 가 모은다).
-//   · 앱 규칙: Add 로 (조건, 메시지, 컨트롤) 룰을 누적하고 Execute 로 평가한다.
-// 실패한 칸 전부에 오류 테두리(IErrorState)를 세우고, 첫 실패 칸을 화면에 드러내
-// (숨은 탭 펼치기·스크롤) 포커스와 D2D 말풍선(TBalloonTip)을 준다.
+// TValidator — validates form input all at once at save time.
+//   · Declared rules: a control judges itself with IValidatable (TCustomForm.ValidateInputs collects them).
+//   · App rules: Add accumulates (condition, message, control) rules and Execute evaluates them.
+// It raises an error border (IErrorState) on every failed box, reveals the first failed box on screen
+// (opening hidden tabs, scrolling) and gives it focus and a D2D balloon (TBalloonTip).
 
 interface
 
@@ -16,42 +16,48 @@ uses
   System.Types,
   Vcl.WinControls,
   Vcl.BalloonTip,
-  Vcl.Controls;           { IErrorState — 오류 표시가 가능한 컨트롤 판정 }
+  Vcl.Controls;           { IErrorState — judges whether a control can show an error }
 {$ENDREGION}
 
 type
-  /// <summary>입력 통과 여부를 판정하는 함수와 실패 시 표시할 사유, 대상 컨트롤, 포커스 이동 여부를 담는다.</summary>
+  /// <summary>Holds a function that judges whether input passes, the reason to show on failure, the target control and
+/// whether to move focus.</summary>
   TValidationRule = record
     Cond: TFunc<Boolean>;
     Msg: string;
     Ctrl: TWinControl;
     MoveFocus: Boolean;
-    /// <summary>있으면 <c>Msg</c> 대신 부른다 — 이름 붙은 규칙의 사유는 판정할 때 정해진다.</summary>
+    /// <summary>If present, called instead of <c>Msg</c> — the reason of a named rule is decided at judgment
+/// time.</summary>
     MsgOf: TFunc<string>;
-    /// <summary>규칙이 함께 보는 다른 칸(<c>SameAs</c>·<c>After</c>…). 해제되면 규칙을 걷는다.</summary>
+    /// <summary>Another box the rule also looks at (<c>SameAs</c>, <c>After</c>…). The rule is removed when it is
+/// freed.</summary>
     Ref: TWinControl;
   end;
 
-  /// <summary>선언 규칙에 걸린 칸 하나 — <see cref="CollectInputFailures"/> 의 결과 항목.</summary>
+  /// <summary>One box caught by a declared rule — a result item of <see cref="CollectInputFailures"/>.</summary>
   TValidationFailure = record
-    /// <summary>실패한 컨트롤.</summary>
+    /// <summary>Failed control.</summary>
     Control: TWinControl;
-    /// <summary>사용자에게 보일 사유(항목 이름 포함).</summary>
+    /// <summary>Reason to show the user (including the item name).</summary>
     Msg: string;
   end;
 
   TValidator = class;
 
-  /// <summary>코드 검증 — 실패면 False 와 함께 <paramref name="AError"/> 에 사유(항목 이름 없이)를 채운다.</summary>
+  /// <summary>Code validation — on failure returns False and fills <paramref name="AError"/> with the reason (without
+/// the item name).</summary>
   TFieldCheck = reference to function(out AError: string): Boolean;
 
   /// <summary>
-  ///   한 칸에 붙이는 규칙 — <c>Validator.Field(eEnd).Required.After(eStart)</c> 처럼 잇는다.
+  ///   Rules attached to one box — chained like <c>Validator.Field(eEnd).Required.After(eStart)</c>.
   /// </summary>
   /// <remarks>
-  ///   한 번 선언하면(<c>FormCreate</c>) <c>Execute</c> 가 끝나도 남는다 — 저장할 때마다 다시 더하지 않는다.
-  ///   <para>숨긴·막힌 칸의 규칙은 건너뛴다. <c>Required</c>·<c>RequiredIf</c> 말고는 빈 칸을 통과시킨다.</para>
-  ///   <para>값은 칸의 published 속성으로 읽는다: <c>DateTime</c> → <c>Checked</c> → <c>Text</c> → <c>ItemIndex</c>.</para>
+  ///   Declared once (<c>FormCreate</c>), they remain after <c>Execute</c> ends — not added again on every save.
+  ///   <para>Rules of hidden or blocked boxes are skipped. Except for <c>Required</c> and <c>RequiredIf</c>, an
+  ///   empty box passes.</para>
+  ///   <para>The value is read with the box's published properties: <c>DateTime</c> → <c>Checked</c> → <c>Text</c>
+  ///   → <c>ItemIndex</c>.</para>
   /// </remarks>
   TFieldRules = record
   private
@@ -59,35 +65,40 @@ type
     FControl: TWinControl;
     function Add(const ACond: TFunc<Boolean>; const AMsgOf: TFunc<string>; ARef: TWinControl): TFieldRules;
   public
-    /// <summary>비어 있으면 실패. 체크 상자는 체크돼야, 목록은 하나를 골라야 통과.</summary>
+    /// <summary>Fails if empty. A check box must be checked, and a list must have one picked, to pass.</summary>
     function Required(const AMessage: string = ''): TFieldRules;
-    /// <summary>이름 붙은 규칙(<c>System.ValidationRules</c> — <c>email</c>·<c>bizno</c>·<c>integer:1..100</c> …).</summary>
+    /// <summary>A named rule (<c>System.ValidationRules</c> — <c>email</c>, <c>bizno</c>, <c>integer:1..100</c>
+/// …).</summary>
     function Rule(const ARule: string): TFieldRules;
-    /// <summary>값이 <paramref name="AOther"/> 와 같아야 한다(비밀번호 확인).</summary>
+    /// <summary>The value must equal that of <paramref name="AOther"/> (password confirmation).</summary>
     function SameAs(AOther: TWinControl; const AMessage: string = ''): TFieldRules;
-    /// <summary>값이 <paramref name="AOther"/> 보다 커야(날짜면 뒤여야) 한다. 둘 다 숫자·날짜로 읽힐 때만 본다.</summary>
+    /// <summary>The value must be greater than (for a date, later than) that of <paramref name="AOther"/>. Checked only
+/// when both read as numbers or dates.</summary>
     function After(AOther: TWinControl; AAllowEqual: Boolean = False; const AMessage: string = ''): TFieldRules;
-    /// <summary><paramref name="AOther"/> 의 값이 <paramref name="AValue"/> 이면 필수.</summary>
+    /// <summary>Required if the value of <paramref name="AOther"/> is <paramref name="AValue"/>.</summary>
     function RequiredIf(AOther: TWinControl; const AValue: string; const AMessage: string = ''): TFieldRules;
-    /// <summary>앱 조건. 판정은 검증할 때마다 한다.</summary>
+    /// <summary>App condition. Judged every time validation runs.</summary>
     function Check(const ACondition: TFunc<Boolean>; const AMessage: string): TFieldRules; overload;
     /// <summary>
-    ///   코드 검증 — 사유를 판정하면서 정한다(「재고가 3개 남았습니다」). 사유 앞에 항목 이름이 붙는다.
-    ///   빈 칸도 부른다.
+    ///   Code validation — the reason is decided while judging ('재고가 3개 남았습니다', 3 items left in stock). The
+    ///   item name is put before the reason. Called for empty boxes too.
     /// </summary>
     function Check(const ACheck: TFieldCheck): TFieldRules; overload;
   end;
 
-  /// <summary>폼 입력 검증기. Add 로 룰을 누적하고 Execute 로 일괄 평가한다.</summary>
+  /// <summary>Form input validator. Add accumulates rules and Execute evaluates them all at once.</summary>
   /// <remarks>
-  ///   주의: <c>Execute</c> 는 <b>실패한 칸 전부</b>에 오류 테두리를 세우고 <b>첫 칸</b>에만 포커스·말풍선을
-  ///   준다 — 첫 칸만 표시하면 그 칸을 고치고 다시 저장을 눌러야 둘째 칸이 드러난다.
-  ///   <para>주의: 지난 회차에 표시한 칸은 <b>규칙 목록과 무관하게</b> 전부 지운다. 규칙을 상황에 따라
-  ///   다르게 더하는 폼에서 빨간 테두리가 영원히 남지 않게 하려는 것이다.</para>
-  ///   <para>주의: 실패한 칸이 숨은 탭·스크롤 밖에 있으면 <see cref="EnsureControlVisible"/> 로 드러낸 뒤
-  ///   포커스를 준다 — 안 보이는 칸에 말풍선만 뜨지 않게 한다.</para>
-  ///   <para>선언 규칙(<c>Required</c>·<c>Pattern</c>·<c>OnValidate</c>)은 <c>TCustomForm.ValidateInputs</c>
-  ///   가 모아 <see cref="AddFront"/> 로 앞에 세운다 — 앱 규칙보다 먼저 평가된다.</para>
+  ///   Warning: <c>Execute</c> raises an error border on every failed box and gives focus and a balloon only to the
+  ///   first — marking only the first box would mean the second one shows only after fixing it and pressing save
+  ///   again.
+  ///   <para>Warning: all boxes marked in the previous run are cleared, regardless of the rule list. This is so
+  ///   that red borders do not stay forever in forms that add rules differently depending on the situation.</para>
+  ///   <para>Warning: if a failed box is on a hidden tab or outside the scroll area, it is revealed with
+  ///   <see cref="EnsureControlVisible"/> before giving focus — so that a balloon does not appear alone for an
+  ///   invisible box.</para>
+  ///   <para>Declared rules (<c>Required</c>, <c>Pattern</c>, <c>OnValidate</c>) are collected by
+  ///   <c>TCustomForm.ValidateInputs</c> and put in front with <see cref="AddFront"/> — evaluated before app
+  ///   rules.</para>
   /// </remarks>
   TValidator = class
   strict private
@@ -95,12 +106,13 @@ type
   private
     FBalloon: TBalloonTip;
     FFrontCount: Integer;
-    { 지난 Execute 가 오류를 세운 컨트롤 — 다음 회차에 규칙 목록과 무관하게 지운다. }
+    { Controls the previous Execute raised an error on — cleared in the next run regardless of the rule list. }
     FMarked: TList<TWinControl>;
-    { FMarked 의 컨트롤이 해제되면 목록에서 빼는 통지 수신자(검증기는 TComponent 가 아니다). }
+    { Notification receiver that removes a control of FMarked from the list when freed (the validator is not a
+  TComponent). }
     FNotifier: TComponent;
     FRules: TList<TValidationRule>;
-    { Field 로 선언한 규칙 — Execute 가 끝나도 남는다. }
+    { Rules declared with Field — they remain after Execute ends. }
     FStanding: TList<TValidationRule>;
 
     procedure AddRule(const ACond: TFunc<Boolean>; const AMessage: string; AControl: TWinControl;
@@ -116,110 +128,123 @@ type
     constructor Create;
     destructor Destroy; override;
 
-    /// <summary>단순 조건 룰. 조건은 Add 호출 시점에 캡처되어 Execute 시 평가됩니다.</summary>
-    /// <remarks>주의: 값을 <b>지금</b> 잡습니다. 규칙을 미리 등록해 두고 나중에 실행하려면 람다 판을 쓰십시오.</remarks>
+    /// <summary>Simple condition rule. The condition is captured when Add is called and evaluated at Execute.</summary>
+    /// <remarks>Warning: the value is taken now. To register rules in advance and run them later, use the lambda
+    ///   version.</remarks>
     procedure Add(const ACondition: Boolean; const AMessage: string; AControl: TWinControl = nil;
       AMoveFocus: Boolean = True); overload;
-    /// <summary>람다 조건 룰. 조건은 Execute 시점에 평가됩니다(지연).</summary>
+    /// <summary>Lambda condition rule. The condition is evaluated at Execute time (deferred).</summary>
     procedure Add(const ACondition: TFunc<Boolean>; const AMessage: string; AControl: TWinControl = nil;
       AMoveFocus: Boolean = True); overload;
-    /// <summary>이미 판정이 끝난 실패를 <b>앞에</b> 세웁니다. 선언 규칙(탭 순서)이 앱 규칙보다 먼저 보이게.</summary>
-    /// <param name="AMessage">사용자에게 보일 사유.</param>
-    /// <param name="AControl">실패한 칸.</param>
+    /// <summary>Puts an already judged failure in front. So that declared rules (tab order) show before app
+/// rules.</summary>
+    /// <param name="AMessage">Reason to show the user.</param>
+    /// <param name="AControl">Failed box.</param>
     procedure AddFront(const AMessage: string; AControl: TWinControl);
-    /// <summary>누적된 룰을 모두 제거합니다(Execute 가 끝에 자동 호출). <see cref="Field"/> 규칙은 남습니다.</summary>
+    /// <summary>Removes all accumulated rules (Execute calls it automatically at the end). <see cref="Field"/> rules
+/// remain.</summary>
     procedure Clear;
-    /// <summary>칸에 규칙을 붙입니다 — <c>Field(eEnd).Required.After(eStart)</c>. 한 번 선언하면 남습니다.</summary>
+    /// <summary>Attaches rules to a box — <c>Field(eEnd).Required.After(eStart)</c>. Declared once, they
+/// remain.</summary>
     function  Field(AControl: TWinControl): TFieldRules;
-    /// <summary><see cref="Field"/> 로 붙인 규칙을 모두 걷습니다.</summary>
+    /// <summary>Removes all rules attached with <see cref="Field"/>.</summary>
     procedure ClearFields;
     /// <summary>
-    ///   추가 순서대로 평가. 실패한 칸 전부에 오류 표시를 세우고 첫 실패 칸을 드러내 포커스·말풍선을
-    ///   준 뒤 False. 전부 통과하면 True. 호출 후 룰은 자동으로 비워집니다.
+    ///   Evaluates in the order added. Raises error marks on all failed boxes, reveals the first failed box, gives
+    ///   it focus and a balloon, and returns False. True if all pass. The rules are cleared automatically after the
+    ///   call.
     /// </summary>
     function  Execute: Boolean; overload;
-    /// <summary><see cref="Field"/> 규칙은 <paramref name="AScope"/> 안의 칸 것만 봅니다(폼 안 대화상자 하나만 검증할 때).</summary>
+    /// <summary><see cref="Field"/> rules look only at boxes inside <paramref name="AScope"/> (when validating just one
+/// dialog inside a form).</summary>
     function  Execute(AScope: TWinControl): Boolean; overload;
-    /// <summary>화면에 아무것도 하지 않고 판정만. 룰은 남습니다 — 저장 단추 활성화 같은 데 씁니다.</summary>
+    /// <summary>Only judges, doing nothing on screen. The rules remain — used for things like enabling the save
+/// button.</summary>
     function  IsValid: Boolean;
 
     /// <summary>
-    ///   모든 검증 말풍선의 기본 스타일(전역). 한 번 지정하면 이후 모든 Execute 에 적용됩니다.
-    ///   기본값은 DefaultBalloonStyle 입니다.
+    ///   Default style of all validation balloons (global). Once set it applies to every later Execute.
+    ///   The default is DefaultBalloonStyle.
     /// </summary>
     class var BalloonStyle: TBalloonStyle;
   end;
 
 /// <summary>
-///   컨트롤이 화면에 보이도록 조상들을 연다 — 비활성 페이지는 활성화하고, 스크롤 상자는 그 칸이
-///   보이는 자리로 스크롤한다.
+///   Opens the ancestors so that the control is visible on screen — activates inactive pages and scrolls scroll
+///   boxes to where the box is visible.
 /// </summary>
 /// <remarks>
-///   포커스를 주기 전에 부른다. <c>CanFocus</c> 는 조상 페이지가 숨어 있으면 False 라, 이것 없이는
-///   비활성 탭의 칸에 포커스가 가지 않고 말풍선만 그 좌표에 뜬다.
+///   Call before giving focus. <c>CanFocus</c> is False if an ancestor page is hidden, so without this a box on an
+///   inactive tab does not receive focus and only the balloon appears at those coordinates.
 /// </remarks>
-/// <param name="AControl">드러낼 컨트롤.</param>
+/// <param name="AControl">Control to reveal.</param>
 procedure EnsureControlVisible(AControl: TControl);
 
 /// <summary>
-///   <paramref name="ARoot"/> 아래의 입력 컨트롤을 탭 순서로 훑어 <c>IValidatable</c> 규칙을 평가하고,
-///   실패를 <paramref name="AValidator"/> 앞에 세운 뒤 <c>Execute</c> 한다.
+///   Walks the input controls under <paramref name="ARoot"/> in tab order, evaluates <c>IValidatable</c> rules,
+///   puts the failures in front of <paramref name="AValidator"/>, then does <c>Execute</c>.
 /// </summary>
 /// <remarks>
-///   저장 단추의 검증이 한 줄이 된다 — 규칙은 컨트롤(<c>Required</c>·<c>MinLength</c>·<c>Pattern</c>·
-///   <c>OnValidate</c>)에 선언해 둔다. 폼 전체는 <c>TCustomForm.ValidateInputs</c>, 페이지·패널 하나만
-///   보려면 그 컨트롤을 <paramref name="ARoot"/> 로 준다.
-///   <para>숨긴(<c>Visible = False</c>)·비활성 컨트롤은 건너뛴다. 비활성 <b>탭</b> 안의 컨트롤은
-///   검사한다 — 실패하면 그 탭을 펼쳐 보인다.</para>
-///   <para>앱이 <paramref name="AValidator"/> 에 미리 <c>Add</c> 한 규칙은 선언 규칙 뒤에 평가된다.</para>
+///   The validation of a save button becomes one line — rules are declared on the controls (<c>Required</c>,
+///   <c>MinLength</c>, <c>Pattern</c>, <c>OnValidate</c>). The whole form is <c>TCustomForm.ValidateInputs</c>; to
+///   look at just one page or panel, give that control as <paramref name="ARoot"/>.
+///   <para>Hidden (<c>Visible = False</c>) and disabled controls are skipped. Controls inside an inactive tab are
+///   checked — on failure that tab is opened and shown.</para>
+///   <para>Rules the app added to <paramref name="AValidator"/> beforehand with <c>Add</c> are evaluated after the
+///   declared rules.</para>
 /// </remarks>
-/// <param name="ARoot">훑기 시작할 컨테이너.</param>
-/// <param name="AValidator">실패를 세우고 보여 줄 검증기.</param>
-/// <returns>전부 통과면 True.</returns>
+/// <param name="ARoot">Container to start walking.</param>
+/// <param name="AValidator">Validator to put the failures in and show them.</param>
+/// <returns>True if all pass.</returns>
 function ValidateInputsIn(ARoot: TWinControl; AValidator: TValidator): Boolean;
 
 /// <summary>
-///   <paramref name="ARoot"/> 아래의 <c>IValidatable</c> 컨트롤을 탭 순서로 판정만 해서 실패 목록을 돌려준다.
-///   화면에는 아무것도 하지 않는다.
+///   Only judges the <c>IValidatable</c> controls under <paramref name="ARoot"/> in tab order and returns the list
+///   of failures. Does nothing on screen.
 /// </summary>
 /// <remarks>
-///   「모으기」와 「보여주기」를 가른 것이다. 말풍선 대신 안내 막대에 목록을 띄우거나, 저장 단추를
-///   실패가 없을 때만 켜고 싶은 앱은 이것을 쓴다. <see cref="ValidateInputsIn"/> 도 이것으로 모은다.
+///   This separates "collecting" from "showing". An app that wants to show the list in an information bar instead
+///   of a balloon, or to enable the save button only when there are no failures, uses this.
+///   <see cref="ValidateInputsIn"/> collects with it too.
 /// </remarks>
-/// <param name="ARoot">훑기 시작할 컨테이너.</param>
-/// <returns>탭 순서의 실패 목록. 없으면 빈 배열.</returns>
+/// <param name="ARoot">Container to start walking.</param>
+/// <returns>List of failures in tab order. An empty array if none.</returns>
 function CollectInputFailures(ARoot: TWinControl): TArray<TValidationFailure>;
 
-/// <summary><paramref name="ARoot"/> 아래에서 읽지 못한 입력(정수 칸의 1234.5)이 남은 첫 칸. 없으면 nil.</summary>
+/// <summary>The first box under <paramref name="ARoot"/> still holding input that could not be read (1234.5 in an
+/// integer box). nil if none.</summary>
 /// <remarks>
-///   그런 칸의 값은 화면에 보이는 것이 아니라 앞서 맞았던 것이다. 필수·규칙 검사와 달리 언제나 잘못이다.
-///   <para>숨긴·비활성·읽기 전용 칸은 고칠 수 없으므로 건너뛰고, 다른 탭에 있는 칸은 본다. MDI 자식 폼은 저마다 따로다.</para>
+///   The value of such a box is not what is visible on screen but what was right before. Unlike the required and
+///   rule checks, it is always wrong.
+///   <para>Hidden, disabled and read-only boxes cannot be fixed, so they are skipped, while boxes on other tabs are
+///   looked at. Each MDI child form is separate.</para>
 /// </remarks>
-/// <param name="ARoot">훑기 시작할 컨테이너.</param>
-/// <param name="AReason">사용자에게 보일 까닭(항목 이름 포함).</param>
-/// <returns>고쳐야 할 첫 칸.</returns>
+/// <param name="ARoot">Container to start walking.</param>
+/// <param name="AReason">Reason to show the user (including the item name).</param>
+/// <returns>First box to fix.</returns>
 function FindUnreadInput(ARoot: TWinControl; out AReason: string): TWinControl;
 
-/// <summary>읽지 못한 입력이 남았으면 그 칸을 드러내 포커스와 까닭을 보인다.</summary>
-/// <param name="ARoot">훑기 시작할 컨테이너.</param>
-/// <returns>남은 것이 없으면 True.</returns>
+/// <summary>If input that could not be read remains, reveals that box and shows focus and the reason.</summary>
+/// <param name="ARoot">Container to start walking.</param>
+/// <returns>True if nothing remains.</returns>
 function CheckInputsRead(ARoot: TWinControl): Boolean;
 
 /// <summary>
-///   치던 칸을 확정하고 <paramref name="ARoot"/> 아래에 읽지 못한 입력이 없는지 본다 — 저장하기 전의 한 줄.
-///   폼 전체는 <c>TCustomForm.FinishInputs</c>.
+///   Commits the box being typed in and checks that there is no unread input under <paramref name="ARoot"/> — the
+///   one line before saving. For the whole form, <c>TCustomForm.FinishInputs</c>.
 /// </summary>
-/// <param name="ARoot">패널·프레임·폼.</param>
-/// <returns>저장해도 되면 True. False 면 그 칸에 포커스와 까닭이 가 있다.</returns>
+/// <param name="ARoot">Panel, frame or form.</param>
+/// <returns>True if it is fine to save. If False, focus and the reason are at that box.</returns>
 function FinishInputsIn(ARoot: TWinControl): Boolean;
 
-/// <summary>입력을 받아들이는 결과인가 — 확인·예·모두·모두 예·계속.</summary>
+/// <summary>Whether it is a result that accepts the input — OK, Yes, All, Yes to All, Continue.</summary>
 /// <param name="AResult"><c>ModalResult</c>.</param>
-/// <returns>받아들이는 결과면 True.</returns>
+/// <returns>True if it is an accepting result.</returns>
 function AcceptsInput(AResult: Integer): Boolean;
-/// <summary>입력을 버리는 결과인가 — 취소·닫기·아니요·모두 아니요·중단·무시. 이런 단추는 무엇으로도 막지 않는다.</summary>
+/// <summary>Whether it is a result that discards the input — Cancel, Close, No, No to All, Abort, Ignore. Such
+/// buttons are never blocked by anything.</summary>
 /// <param name="AResult"><c>ModalResult</c>.</param>
-/// <returns>버리는 결과면 True.</returns>
+/// <returns>True if it is a discarding result.</returns>
 function RefusesInput(AResult: Integer): Boolean;
 
 implementation

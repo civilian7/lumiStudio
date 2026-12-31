@@ -1,16 +1,16 @@
 ﻿unit Net.HttpModule;
 
 {
-  HTTP 모듈 시스템: 라우터/미들웨어를 "자기완결 설치 단위(IHttpModule)"로 패키징하고,
-  THttpModules 레지스트리에 셀프 등록(unit initialization)하여 앱 코드 수정 없이 기능을
-  확장할 수 있게 한다.
+  HTTP module system: packages routers/middleware as "self-contained installation units (IHttpModule)" which register
+  themselves in the THttpModules registry (unit initialization), so features can be extended without modifying app
+  code.
 
-  - IHttpModule.Install(server) 안에서 모듈이 자신의 라우트/미들웨어를 등록한다.
-  - 각 기능 유닛은 initialization 에서 THttpModules.RegisterModule(factory) 로 자기 등록.
-  - 앱은 THttpModules.InstallAll(server) 한 번이면 등록된 모든 모듈이 Priority 순으로 설치된다.
-    (기능 추가 = 해당 유닛을 uses 에 추가, 앱 코드 0)
+  - A module registers its own routes/middleware inside IHttpModule.Install(server).
+  - Each feature unit registers itself in initialization with THttpModules.RegisterModule(factory).
+  - The app calls THttpModules.InstallAll(server) once, and every registered module is installed in Priority order.
+    (Adding a feature = adding its unit to uses, no app code)
 
-  레지스트리는 Net.HttpCompress 의 THttpContentCodecs 셀프 등록 패턴을 그대로 따른다.
+  The registry follows the self-registration pattern of THttpContentCodecs in Net.HttpCompress.
 }
 
 interface
@@ -32,28 +32,28 @@ uses
 
 type
   /// <summary>
-  ///   HTTP 모듈: 라우트/미들웨어를 한 단위로 묶어 서버에 스스로 설치한다.
+  ///   HTTP module: bundles routes/middleware into one unit that installs itself on a server.
   /// </summary>
   IHttpModule = interface
   ['{4B0E6D9C-6E2A-4E2D-9B7A-2C9F1B6A3D55}']
-    /// <summary>모듈 이름. 기본 구현은 클래스 이름이다.</summary>
+    /// <summary>Module name. The default implementation is the class name.</summary>
     function  GetName: string;
-    /// <summary>설치 순서. 작을수록 먼저 설치된다(기본 100).</summary>
+    /// <summary>Installation order. Smaller installs first (default 100).</summary>
     function  GetPriority: Integer;
-    /// <summary>서버에 이 모듈의 라우트·미들웨어를 설치한다.</summary>
+    /// <summary>Installs this module's routes and middleware on the server.</summary>
     procedure Install(const AServer: THttpServer);
 
-    /// <summary>모듈 이름(진단/열거용)</summary>
+    /// <summary>Module name (for diagnostics/enumeration)</summary>
     property Name: string read GetName;
-    /// <summary>설치 순서. 작을수록 먼저 설치된다(미들웨어 실행 순서에 영향).</summary>
+    /// <summary>Installation order. Smaller installs first (affects middleware execution order).</summary>
     property Priority: Integer read GetPriority;
   end;
 
-  /// <summary>모듈 인스턴스를 생성하는 팩토리(레지스트리 셀프 등록에 사용).</summary>
+  /// <summary>Factory that creates a module instance (used for self-registration in the registry).</summary>
   THttpModuleFactory = reference to function: IHttpModule;
 
   /// <summary>
-  ///   모듈 편의 베이스 클래스. Name/Priority 기본값을 제공하고 Install 만 구현하면 된다.
+  ///   Convenience base class for modules. Provides Name/Priority defaults; only Install needs implementing.
   /// </summary>
   THttpModule = class abstract(TInterfacedObject, IHttpModule)
   protected
@@ -63,7 +63,7 @@ type
   end;
 
   /// <summary>
-  ///   미들웨어 람다(THttpHandler)를 모듈로 감싸는 범용 어댑터.
+  ///   General adapter that wraps a middleware lambda (THttpHandler) as a module.
   /// </summary>
   TMiddlewareModule = class(THttpModule)
   private
@@ -76,16 +76,16 @@ type
     function  GetPriority: Integer; override;
     procedure Install(const AServer: THttpServer); override;
   public
-    /// <summary>미들웨어 모듈 생성</summary>
-    /// <param name="AName">모듈 이름</param>
-    /// <param name="APriority">설치 순서(작을수록 먼저)</param>
-    /// <param name="APath">적용 경로. 빈 문자열이면 전체 경로(Use(proc))</param>
-    /// <param name="AProc">미들웨어 처리 람다</param>
+    /// <summary>Creates a middleware module</summary>
+    /// <param name="AName">Module name</param>
+    /// <param name="APriority">Installation order (smaller first)</param>
+    /// <param name="APath">Path to apply to. All paths if an empty string (Use(proc))</param>
+    /// <param name="AProc">Middleware lambda</param>
     constructor Create(const AName: string; const APriority: Integer; const APath: string; const AProc: THttpHandler);
   end;
 
   /// <summary>
-  ///   라우터 람다를 모듈로 감싸는 범용 어댑터.
+  ///   General adapter that wraps a router lambda as a module.
   /// </summary>
   TRouteModule = class(THttpModule)
   private
@@ -99,17 +99,17 @@ type
     function  GetPriority: Integer; override;
     procedure Install(const AServer: THttpServer); override;
   public
-    /// <summary>라우터 모듈 생성</summary>
-    /// <param name="AName">모듈 이름</param>
-    /// <param name="APriority">설치 순서</param>
-    /// <param name="AMethod">요청 방식(GET/POST/* 등)</param>
-    /// <param name="APath">요청 경로</param>
-    /// <param name="AProc">라우터 처리 람다</param>
+    /// <summary>Creates a router module</summary>
+    /// <param name="AName">Module name</param>
+    /// <param name="APriority">Installation order</param>
+    /// <param name="AMethod">Request method (GET/POST/* etc.)</param>
+    /// <param name="APath">Request path</param>
+    /// <param name="AProc">Router lambda</param>
     constructor Create(const AName: string; const APriority: Integer; const AMethod, APath: string; const AProc: THttpHandler);
   end;
 
   /// <summary>
-  ///   정적 파일 모듈(Net.Http.Files 의 ServeFolder 를 모듈로 표현).
+  ///   Static file module (ServeFolder of Net.Http.Files expressed as a module).
   /// </summary>
   TStaticModule = class(THttpModule)
   private
@@ -122,52 +122,52 @@ type
     function  GetPriority: Integer; override;
     procedure Install(const AServer: THttpServer); override;
   public
-    /// <summary>정적 파일 모듈 생성</summary>
-    /// <param name="AUrlPath">요청 경로</param>
-    /// <param name="ALocalDir">로컬 정적 디렉터리</param>
-    /// <param name="APriority">설치 순서(기본: 정적은 보통 마지막에 두기 위해 큰 값)</param>
+    /// <summary>Creates a static file module</summary>
+    /// <param name="AUrlPath">Request path</param>
+    /// <param name="ALocalDir">Local static directory</param>
+    /// <param name="APriority">Installation order (default: a large value, since static usually goes last)</param>
     constructor Create(const AUrlPath, ALocalDir: string; const APriority: Integer = 1000);
   end;
 
   /// <summary>
-  ///   HTTP 모듈 레지스트리. 모듈을 셀프 등록하고 서버에 일괄 설치한다.
+  ///   HTTP module registry. Modules register themselves and are installed on a server together.
   /// </summary>
   THttpModules = class
   strict private
     class var FFactories: TList<THttpModuleFactory>;
     class var FLock: TCriticalSection;
-    /// 이미 InstallAll 이 호출된 라우터(Pointer 키) — 멱등성 보장.
+    /// Routers (keyed by Pointer) on which InstallAll has already been called, to guarantee idempotence.
     class var FInstalledRouters: TList<Pointer>;
     class constructor Create;
     class destructor Destroy;
   private
     class procedure Forget(ARouter: Pointer); static;
   public
-    /// <summary>모듈 팩토리를 레지스트리에 등록한다(보통 unit initialization 에서 호출).</summary>
+    /// <summary>Registers a module factory in the registry (usually called in unit initialization).</summary>
     class procedure RegisterModule(const AFactory: THttpModuleFactory); static;
-    /// <summary>등록된 모든 모듈을 Priority 순으로 서버에 설치한다.</summary>
+    /// <summary>Installs all registered modules on the server in Priority order.</summary>
     class procedure InstallAll(const AServer: THttpServer); static;
-    /// <summary>등록된 모듈 팩토리 개수.</summary>
+    /// <summary>Number of registered module factories.</summary>
     class function Count: Integer; static;
-    /// <summary>등록을 모두 비운다(주로 테스트용).</summary>
+    /// <summary>Clears all registrations (mainly for tests).</summary>
     class procedure Clear; static;
   end;
 
-/// <summary>단일 모듈을 서버에 설치하는 헬퍼(Server.Use(module) 대용).</summary>
+/// <summary>Helper that installs a single module on a server (in place of Server.Use(module)).</summary>
 procedure InstallModule(const AServer: THttpServer; const AModule: IHttpModule);
 
 {$REGION '빌트인 모듈 팩토리'}
-/// <summary>CORS 미들웨어 모듈</summary>
+/// <summary>CORS middleware module</summary>
 function CorsModule(const APriority: Integer = 10): IHttpModule;
-/// <summary>HSTS 미들웨어 모듈</summary>
+/// <summary>HSTS middleware module</summary>
 function HstsModule(const APriority: Integer = 20): IHttpModule;
-/// <summary>캐시 비활성화 미들웨어 모듈</summary>
+/// <summary>Cache-disabling middleware module</summary>
 function NoCacheModule(const APriority: Integer = 30): IHttpModule;
-/// <summary>HTTP Basic 인증 미들웨어 모듈</summary>
+/// <summary>HTTP Basic authentication middleware module</summary>
 function BasicAuthModule(const APath: string; const AAuthGetPasswordProc: TAuthGetPasswordProc; const ARealm: string = ''; const APriority: Integer = 5): IHttpModule;
-/// <summary>공통 보안 헤더 미들웨어 모듈</summary>
+/// <summary>Common security header middleware module</summary>
 function SecurityHeadersModule(const APriority: Integer = 25): IHttpModule;
-/// <summary>정적 파일 모듈</summary>
+/// <summary>Static file module</summary>
 function StaticModule(const AUrlPath, ALocalDir: string; const APriority: Integer = 1000): IHttpModule;
 {$ENDREGION}
 

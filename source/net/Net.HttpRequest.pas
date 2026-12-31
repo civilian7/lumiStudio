@@ -1,18 +1,22 @@
 ﻿/// <summary>
-///   <c>Net.Http.Client</c> 위의 요청 빌더 — 헤더·본문을 이어 쓰고 동기·비동기·줄 스트리밍·파일 다운로드로 보낸다.
+///   Request builder over <c>Net.Http.Client</c>: chain headers and body, then send synchronously, asynchronously, by
+///   line streaming or as a file download.
 /// </summary>
 /// <remarks>
 ///   <list type="bullet">
-///     <item><c>THttpRequest.New</c> → <c>IHttpRequestBuilder</c>: <c>Method</c>·<c>Url</c>·<c>Header</c>·<c>Bearer</c>·<c>Json</c>… 를 이어 쓴다.</item>
-///     <item><c>Send</c> 동기, <c>SendAsync</c> 비동기, <c>SendLines</c>/<c>SendEvents</c> 줄·SSE 스트리밍, <c>SendTo</c> 스트림으로,
-///       <c>Download</c>/<c>DownloadResumable</c> 파일로(진행률·취소·이어받기).</item>
-///     <item><c>IHttpReply</c> — 상태·헤더·본문(문자열/바이트/JSON). 연결 자체가 실패하면 <c>StatusCode = 0</c>, 사유는 <c>Error</c>.</item>
+///     <item><c>THttpRequest.New</c> → <c>IHttpRequestBuilder</c>: chain <c>Method</c>, <c>Url</c>, <c>Header</c>, <c>Bearer</c>, <c>Json</c>….</item>
+///     <item><c>Send</c> synchronous, <c>SendAsync</c> asynchronous, <c>SendLines</c>/<c>SendEvents</c> line/SSE streaming, <c>SendTo</c> to a stream,
+///       <c>Download</c>/<c>DownloadResumable</c> to a file (progress, cancel, resume).</item>
+///     <item><c>IHttpReply</c>: status, headers, body (string/bytes/JSON). If the connection itself fails, <c>StatusCode = 0</c> and the reason is in <c>Error</c>.</item>
 ///   </list>
-///   <para>클라이언트를 주지 않으면 <c>THttpRequest.SharedClient</c>(프로세스 공용)를 쓴다. 시간 제한은 요청마다 <c>TimeoutMs</c> 로
-///   정한다. 프록시·인증서 검증·쿠키는 클라이언트 단위 설정이라, 다른 값이 필요하면 그 값으로 만든 <c>THttpClient</c> 를 넘긴다.</para>
-///   <para>주의: 넘긴 클라이언트는 만든 쪽의 것이다 — 그것을 쓰는 빌더보다 오래 두고 만든 쪽이 <c>Free</c> 한다.
-///   <c>Free</c> 는 진행 중인 요청을 취소하고 그 콜백이 끝난 뒤에 돌아온다(콜백 안에서는 <c>FreeLater</c>).</para>
-///   <para>이 유닛을 쓰는 프로그램은 https 를 쓸 수 있다: <c>THttpClient.DefaultTlsFactory</c> 가 비어 있으면 OpenSSL 로 채운다.</para>
+///   <para>If no client is given, <c>THttpRequest.SharedClient</c> (process-wide) is used. The time limit is set per
+///   request with <c>TimeoutMs</c>. Proxy, certificate verification and cookies are settings per client, so if you need
+///   other values, pass a <c>THttpClient</c> created with them.</para>
+///   <para>Warning: a client you pass belongs to its creator: keep it longer than the builder that uses it, and the
+///   creator calls <c>Free</c>. <c>Free</c> cancels requests in progress and returns after their callbacks finish
+///   (inside a callback use <c>FreeLater</c>).</para>
+///   <para>A program using this unit can use https: if <c>THttpClient.DefaultTlsFactory</c> is empty, it is filled with
+///   OpenSSL.</para>
 /// </remarks>
 unit Net.HttpRequest;
 
@@ -32,14 +36,15 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>요청을 꾸리거나 결과를 정리하다 실패했다(잘못된 인자, 받은 파일을 옮기지 못함 등).</summary>
+  /// <summary>Failed while building a request or handling the result (bad argument, could not move the received file
+/// etc.).</summary>
   EHttpRequest = class(Exception);
 
-  /// <summary>진행률. ATotal 을 모르면 -1. 이어받기면 AReceived 에 이미 받아 둔 크기가 들어 있다.</summary>
+  /// <summary>Progress. -1 if ATotal is unknown. For a resume, AReceived includes the size already received.</summary>
   THttpProgress = reference to procedure(AReceived, ATotal: Int64);
 
   /// <summary>
-  ///   HTTP 응답.
+  ///   An HTTP response.
   /// </summary>
   IHttpReply = interface
     ['{6C0E5D1A-2B7F-4E39-9A51-3C8D7F2E1B04}']
@@ -53,48 +58,50 @@ type
     function GetStatusCode: Integer;
     function GetStatusText: string;
 
-    /// <summary>응답 헤더 값. 없으면 빈 문자열(이름은 대소문자를 가리지 않는다).</summary>
+    /// <summary>A response header value. Empty string if absent (names are case-insensitive).</summary>
     function GetHeader(const AName: string): string;
-    /// <summary>본문을 JSON 으로 읽는다. 실패하면 nil. 호출자가 <c>Free</c>.</summary>
+    /// <summary>Reads the body as JSON. nil on failure. The caller calls <c>Free</c>.</summary>
     function AsJson: TJsonBaseObject;
-    /// <summary>본문이 JSON 객체면 돌려준다. 아니면 nil. 호출자가 <c>Free</c>.</summary>
+    /// <summary>Returns the body if it is a JSON object, otherwise nil. The caller calls <c>Free</c>.</summary>
     function AsJsonObject: TJsonObject;
-    /// <summary>본문이 JSON 배열이면 돌려준다. 아니면 nil. 호출자가 <c>Free</c>.</summary>
+    /// <summary>Returns the body if it is a JSON array, otherwise nil. The caller calls <c>Free</c>.</summary>
     function AsJsonArray: TJsonArray;
-    /// <summary>본문 바이트를 파일로 쓴다.</summary>
+    /// <summary>Writes the body bytes to a file.</summary>
     procedure SaveToFile(const AFileName: string);
-    /// <summary>본문 바이트를 스트림의 지금 위치에 쓴다.</summary>
+    /// <summary>Writes the body bytes at the current position of a stream.</summary>
     procedure SaveToStream(AStream: TStream);
 
     /// <summary>
-    ///   본문 문자열. Content-Type 의 <c>charset</c> 을 따르고, 없으면 UTF-8.
+    ///   The body string. Follows the <c>charset</c> of Content-Type, or UTF-8 if absent.
     /// </summary>
     property Body: string read GetBody;
-    /// <summary>본문 원시 바이트(압축은 풀린 것).</summary>
+    /// <summary>Raw body bytes (decompressed).</summary>
     property BodyBytes: TBytes read GetBodyBytes;
-    /// <summary>Content-Type 헤더.</summary>
+    /// <summary>The Content-Type header.</summary>
     property ContentType: string read GetContentType;
     /// <summary>
-    ///   연결 자체가 실패했을 때의 사유(<c>StatusCode = 0</c>). 취소면 <c>Cancelled</c>, 시간 초과면 <c>408</c> 로 시작한다. 응답을 받았으면 빈 문자열.
+    ///   The reason when the connection itself failed (<c>StatusCode = 0</c>). Starts with <c>Cancelled</c> on cancel and
+    ///   <c>408</c> on timeout. Empty string if a response was received.
     /// </summary>
     property Error: string read GetError;
-    /// <summary>실패의 종류와 원래 번호(<c>nfTimeout</c>·<c>nfTls</c>…). 응답을 받았으면 <c>nfNone</c>.</summary>
+    /// <summary>Kind of failure and the original number (<c>nfTimeout</c>, <c>nfTls</c>…). <c>nfNone</c> if a response was
+/// received.</summary>
     property Failure: TNetError read GetFailure;
-    /// <summary>응답 헤더 전체(값). 하나씩 보려면 <c>for … in Headers.ToArray</c>.</summary>
+    /// <summary>All response headers (values). To look at them one by one, <c>for … in Headers.ToArray</c>.</summary>
     property Headers: THttpHeaders read GetHeaders;
-    /// <summary>상태 코드가 2xx 면 True.</summary>
+    /// <summary>True if the status code is 2xx.</summary>
     property IsSuccess: Boolean read GetIsSuccess;
-    /// <summary>HTTP 상태 코드. 연결·전송이 실패했거나 취소됐으면 0.</summary>
+    /// <summary>HTTP status code. 0 if connecting or sending failed or was cancelled.</summary>
     property StatusCode: Integer read GetStatusCode;
-    /// <summary>상태 줄의 사유 문구.</summary>
+    /// <summary>Reason phrase of the status line.</summary>
     property StatusText: string read GetStatusText;
   end;
 
-  /// <summary>응답 콜백.</summary>
+  /// <summary>Response callback.</summary>
   THttpReplyProc = reference to procedure(const AReply: IHttpReply);
 
   /// <summary>
-  ///   진행 중인 요청(스트리밍). 끊거나 끝나기를 기다린다.
+  ///   A request in progress (streaming). Abort it or wait for it to end.
   /// </summary>
   IHttpCall = interface
     ['{9B4A2F63-1D0C-4C7E-8E25-7A6F0D3B5C19}']
@@ -102,137 +109,147 @@ type
     function GetReply: IHttpReply;
 
     /// <summary>
-    ///   요청을 끊는다. 이후 줄·이벤트는 넘어오지 않고 완료 콜백이 <c>Error = 'Cancelled'</c> 로 한 번 온다.
+    ///   Aborts the request. No more lines or events arrive, and the completion callback comes once with
+    ///   <c>Error = 'Cancelled'</c>.
     /// </summary>
-    /// <remarks>줄 콜백 안(네트워크 스레드)에서 불러도 된다. 이미 끝났으면 아무 일도 하지 않는다.</remarks>
+    /// <remarks>May be called inside a line callback (network thread). Does nothing if already ended.</remarks>
     procedure Cancel;
-    /// <summary>끝날 때까지 기다린다. 끝났으면 True, 시간이 다 됐으면 False.</summary>
+    /// <summary>Waits until it ends. True if it ended, False if time ran out.</summary>
     function WaitFor(ATimeoutMs: Cardinal = INFINITE): Boolean;
 
-    /// <summary>끝났으면 True.</summary>
+    /// <summary>True if ended.</summary>
     property IsDone: Boolean read GetIsDone;
-    /// <summary>끝난 뒤의 응답. 끝나기 전이면 nil.</summary>
+    /// <summary>The response after it ended. nil before the end.</summary>
     property Reply: IHttpReply read GetReply;
   end;
 
   /// <summary>
-  ///   HTTP 요청 빌더. 이어 쓰기(fluent)로 꾸리고 <c>Send*</c>/<c>Download*</c> 로 보낸다.
+  ///   HTTP request builder. Build it fluently and send with <c>Send*</c>/<c>Download*</c>.
   /// </summary>
   /// <remarks>
-  ///   주의: 빌더는 보낸 뒤에도 그대로 남는다 — 같은 빌더로 다시 보내면 같은 요청이 한 번 더 간다.
+  ///   Warning: the builder stays as it is after sending: sending again with the same builder sends the same request
+  ///   once more.
   /// </remarks>
   IHttpRequestBuilder = interface
     ['{3E7B9C14-5A2D-4F80-B6C3-0D1E8A4F7B62}']
     function GetMethod: string;
     function GetUrl: string;
 
-    /// <summary>HTTP 메서드(<c>GET</c>·<c>POST</c>… 대문자). 기본 <c>GET</c>.</summary>
+    /// <summary>HTTP method (<c>GET</c>, <c>POST</c>… upper case). Default <c>GET</c>.</summary>
     function Method(const AValue: string): IHttpRequestBuilder;
-    /// <summary>요청 URL.</summary>
+    /// <summary>Request URL.</summary>
     function Url(const AValue: string): IHttpRequestBuilder;
-    /// <summary>헤더 하나. 같은 이름이 있으면 바꾼다. 값이 비면 그 헤더를 뺀다.</summary>
+    /// <summary>One header. Replaces one with the same name. An empty value removes the header.</summary>
     function Header(const AName, AValue: string): IHttpRequestBuilder;
     /// <summary>
-    ///   <c>'Name: Value'</c> 줄들(CRLF·LF 구분)을 하나씩 <see cref="Header"/> 로 넣는다. 빈 줄·콜론 없는 줄은 건너뛴다.
+    ///   Puts <c>'Name: Value'</c> lines (separated by CRLF or LF) in one by one with <see cref="Header"/>. Blank lines
+    ///   and lines without a colon are skipped.
     /// </summary>
-    /// <remarks>주의: 앞서 넣은 헤더를 지우지 않는다(같은 이름만 바뀐다).</remarks>
+    /// <remarks>Warning: does not clear headers put in earlier (only the same names are replaced).</remarks>
     function Headers(const ARaw: string): IHttpRequestBuilder;
     /// <summary>Content-Type.</summary>
     function ContentType(const AValue: string): IHttpRequestBuilder;
     /// <summary>Accept.</summary>
     function Accept(const AValue: string): IHttpRequestBuilder;
-    /// <summary><c>Authorization: Bearer &lt;토큰&gt;</c>.</summary>
+    /// <summary><c>Authorization: Bearer &lt;token&gt;</c>.</summary>
     function Bearer(const AToken: string): IHttpRequestBuilder;
     /// <summary><c>Authorization: Basic</c>(RFC 7617, UTF-8).</summary>
     function BasicAuth(const AUser, APassword: string): IHttpRequestBuilder;
-    /// <summary>User-Agent. 주지 않으면 클라이언트의 <c>UserAgent</c>.</summary>
+    /// <summary>User-Agent. If not given, the client's <c>UserAgent</c>.</summary>
     function UserAgent(const AValue: string): IHttpRequestBuilder;
     /// <summary>
-    ///   시간 제한(ms): 마지막 송수신 뒤 이만큼 조용하면 끝낸다. 접속도 이보다 오래 기다리지 않는다. 주지 않으면 클라이언트의
-    ///   <c>QuietMs</c>·<c>ConnectMs</c>, 0 이면 조용한 시간을 재지 않는다.
+    ///   Time limit (ms): ends it after this much quiet since the last send or receive. Connecting does not wait longer
+    ///   than this either. If not given, the client's <c>QuietMs</c> and <c>ConnectMs</c>; if 0, quiet time is not
+    ///   measured.
     /// </summary>
     function TimeoutMs(AValue: Integer): IHttpRequestBuilder;
-    /// <summary>문자열 본문(UTF-8).</summary>
+    /// <summary>String body (UTF-8).</summary>
     function Body(const AValue: string): IHttpRequestBuilder;
-    /// <summary>바이트 본문.</summary>
+    /// <summary>Byte body.</summary>
     function BodyBytes(const AValue: TBytes): IHttpRequestBuilder;
-    /// <summary>JSON 본문(UTF-8). Content-Type 이 없으면 <c>application/json</c>.</summary>
+    /// <summary>JSON body (UTF-8). <c>application/json</c> if there is no Content-Type.</summary>
     function Json(const AValue: string): IHttpRequestBuilder;
-    /// <summary>JSON 객체를 직렬화해 본문으로. 객체는 호출자가 그대로 가진다.</summary>
+    /// <summary>Serializes a JSON object as the body. The caller keeps the object.</summary>
     function JsonObject(const AObj: TJsonObject): IHttpRequestBuilder;
 
     /// <summary>
-    ///   동기 전송. 응답이 다 올 때까지(또는 <c>TimeoutMs</c>·클라이언트의 <c>TotalMs</c>) 기다린다.
+    ///   Synchronous send. Waits until the whole response arrives (or <c>TimeoutMs</c> / the client's <c>TotalMs</c>).
     /// </summary>
-    /// <remarks>다른 요청의 완료 콜백 안에서 불러도 된다. 줄·이벤트 콜백 안에서는 그 연결이 콜백을 기다리므로 다른 연결이 있어야 한다.</remarks>
+    /// <remarks>May be called inside another request's completion callback. Inside a line or event callback that connection waits for the callback, so another connection is needed.</remarks>
     function Send: IHttpReply;
-    /// <summary>비동기 전송.</summary>
-    /// <param name="ACallback">완료 콜백. 한 번 온다.</param>
-    /// <param name="AOnMainThread">True(기본)면 <c>TThread.Queue</c> 로 메인 스레드에서, False 면 네트워크 스레드에서 부른다.</param>
+    /// <summary>Asynchronous send.</summary>
+    /// <param name="ACallback">Completion callback. Comes once.</param>
+    /// <param name="AOnMainThread">If True (default), called on the main thread by <c>TThread.Queue</c>; if False, on the network thread.</param>
     procedure SendAsync(const ACallback: THttpReplyProc; AOnMainThread: Boolean = True);
     /// <summary>
-    ///   응답 본문을 받는 대로 줄 단위로 넘긴다(NDJSON, SSE 를 줄 그대로 다룰 때).
+    ///   Passes the response body line by line as it arrives (for handling NDJSON or SSE lines as they are).
     /// </summary>
-    /// <param name="AOnLine">2xx 응답의 줄마다. 줄바꿈(LF·CRLF·CR)은 빠져 있다.</param>
-    /// <param name="AOnDone">끝(성공·실패·취소)에 한 번. 2xx 가 아니면 <c>Body</c> 에 오류 본문이 있다.</param>
-    /// <param name="AOnMainThread">True 면 두 콜백 모두 메인 스레드로 넘긴다. 기본 False(네트워크 스레드).</param>
+    /// <param name="AOnLine">For each line of a 2xx response. The line break (LF, CRLF, CR) is removed.</param>
+    /// <param name="AOnDone">Once at the end (success, failure, cancel). If not 2xx, the error body is in <c>Body</c>.</param>
+    /// <param name="AOnMainThread">If True, both callbacks are passed to the main thread. Default False (network thread).</param>
     function SendLines(const AOnLine: THttpLineProc; const AOnDone: THttpReplyProc = nil;
       AOnMainThread: Boolean = False): IHttpCall;
     /// <summary>
-    ///   응답 본문을 Server-Sent Events 로 해석해 이벤트마다 넘긴다(<c>Accept: text/event-stream</c> 이 없으면 넣는다).
+    ///   Interprets the response body as Server-Sent Events and passes each event (adds <c>Accept: text/event-stream</c>
+    ///   if absent).
     /// </summary>
-    /// <param name="AOnEvent">2xx 응답의 이벤트마다.</param>
-    /// <param name="AOnDone">끝에 한 번.</param>
-    /// <param name="AOnMainThread">True 면 두 콜백 모두 메인 스레드로 넘긴다. 기본 False(네트워크 스레드).</param>
+    /// <param name="AOnEvent">For each event of a 2xx response.</param>
+    /// <param name="AOnDone">Once at the end.</param>
+    /// <param name="AOnMainThread">If True, both callbacks are passed to the main thread. Default False (network thread).</param>
     function SendEvents(const AOnEvent: TSseEventProc; const AOnDone: THttpReplyProc = nil;
       AOnMainThread: Boolean = False): IHttpCall;
     /// <summary>
-    ///   2xx 응답 본문을 AStream 에 바로 쓴다(메모리에 다시 담지 않는다). 2xx 가 아니면 쓰지 않고 응답 <c>Body</c> 에 둔다.
+    ///   Writes a 2xx response body directly into AStream (not held in memory again). If not 2xx, nothing is written and
+    ///   it is left in the response <c>Body</c>.
     /// </summary>
-    /// <param name="AStream">본문을 받을 스트림. 지금 위치부터 쓴다.</param>
-    /// <param name="AProgress">진행률(선택). <b>부른 스레드에서</b> 약 50ms 마다와 끝에 한 번.</param>
-    /// <param name="ACancel">취소 플래그(선택). <c>ACancel^ &lt;&gt; 0</c> 이 되면 끊는다.</param>
+    /// <param name="AStream">Stream to receive the body. Written from the current position.</param>
+    /// <param name="AProgress">Progress (optional). On the calling thread, about every 50ms and once at the end.</param>
+    /// <param name="ACancel">Cancel flag (optional). Aborts when <c>ACancel^ &lt;&gt; 0</c>.</param>
     function SendTo(AStream: TStream; const AProgress: THttpProgress = nil; ACancel: PInteger = nil): IHttpReply;
     /// <summary>
-    ///   파일로 받는다. <c>&lt;경로&gt;.part</c> 에 받고 2xx 로 끝나면 목적지로 옮긴다(있으면 바꾼다).
+    ///   Downloads to a file. Receives into <c>&lt;path&gt;.part</c> and, when it ends with 2xx, moves it to the
+    ///   destination (replacing an existing one).
     /// </summary>
-    /// <param name="ADestPath">목적지 파일.</param>
-    /// <param name="AProgress">진행률(선택). 부른 스레드에서 약 50ms 마다와 끝에 한 번.</param>
-    /// <param name="ACancel">취소 플래그(선택).</param>
-    /// <returns>응답. 2xx 가 아니면 목적지에 아무것도 만들지 않고 오류 본문을 <c>Body</c> 에 둔다.</returns>
-    /// <exception cref="EHttpRequest">받은 파일을 목적지로 옮기지 못했다.</exception>
+    /// <param name="ADestPath">Destination file.</param>
+    /// <param name="AProgress">Progress (optional). On the calling thread, about every 50ms and once at the end.</param>
+    /// <param name="ACancel">Cancel flag (optional).</param>
+    /// <returns>The response. If not 2xx, nothing is created at the destination and the error body is left in <c>Body</c>.</returns>
+    /// <exception cref="EHttpRequest">The received file could not be moved to the destination.</exception>
     function Download(const ADestPath: string; const AProgress: THttpProgress = nil;
       ACancel: PInteger = nil): IHttpReply;
     /// <summary>
-    ///   이어받기 다운로드. 끊기거나 취소되면 <c>.part</c>·<c>.part.meta</c> 를 남겨 다음 호출이 이어 받는다.
+    ///   Resumable download. If broken or cancelled, it leaves <c>.part</c> and <c>.part.meta</c> so the next call
+    ///   continues.
     /// </summary>
     /// <remarks>
-    ///   <para>RFC 9110 §14.2·§13.1.5: 남은 <c>.part</c> 가 있고 meta 의 URL 이 같으면 <c>Range: bytes=&lt;크기&gt;-</c> 와
-    ///   <c>If-Range</c>(강한 ETag, 없으면 Last-Modified)를 보낸다. 206 이고 <c>Content-Range</c> 시작이 맞으면 이어 쓰고,
-    ///   200 이면(서버가 Range 를 무시했거나 원격 파일이 바뀌었으면) 처음부터 다시 쓴다.
-    ///   <c>Content-Range</c> 가 맞지 않거나 416 이면 조각을 버리고 처음부터 한 번 더 받는다.</para>
-    ///   <para>주의: 약한 ETag(<c>W/</c>)는 <c>If-Range</c> 에 쓸 수 없다. 검증값이 없으면 이어받지 않고 처음부터 받는다 —
-    ///   바뀐 파일 뒤에 옛 조각을 이어 붙이지 않기 위해서다.</para>
+    ///   <para>RFC 9110 §14.2, §13.1.5: if a <c>.part</c> remains and the URL in meta is the same, it sends
+    ///   <c>Range: bytes=&lt;size&gt;-</c> and <c>If-Range</c> (a strong ETag, or Last-Modified if none). On 206 with a
+    ///   matching <c>Content-Range</c> start it appends; on 200 (the server ignored Range or the remote file changed) it
+    ///   rewrites from the start. If <c>Content-Range</c> does not match or on 416, the piece is discarded and it
+    ///   downloads from the start once more.</para>
+    ///   <para>Warning: a weak ETag (<c>W/</c>) cannot be used in <c>If-Range</c>. Without a validator it does not resume
+    ///   and downloads from the start, so that an old piece is not joined to the back of a changed file.</para>
     /// </remarks>
     function DownloadResumable(const ADestPath: string; const AProgress: THttpProgress = nil;
       ACancel: PInteger = nil): IHttpReply;
 
-    /// <summary>지금 메서드.</summary>
+    /// <summary>The current method.</summary>
     property MethodName: string read GetMethod;
-    /// <summary>지금 URL.</summary>
+    /// <summary>The current URL.</summary>
     property RequestUrl: string read GetUrl;
   end;
 
-  /// <summary>요청 빌더를 만든다.</summary>
+  /// <summary>Creates a request builder.</summary>
   THttpRequest = class
   public
-    /// <summary>빈 요청(GET). AClient 가 nil 이면 <see cref="SharedClient"/>.</summary>
+    /// <summary>An empty request (GET). <see cref="SharedClient"/> if AClient is nil.</summary>
     class function New(AClient: THttpClient = nil): IHttpRequestBuilder; overload; static;
-    /// <summary>메서드·URL 을 채운 요청.</summary>
+    /// <summary>A request with method and URL filled in.</summary>
     class function New(const AMethod, AUrl: string; AClient: THttpClient = nil): IHttpRequestBuilder; overload; static;
     /// <summary>
-    ///   프로세스가 나눠 쓰는 클라이언트. 처음 부를 때 만들고 프로그램이 끝날 때 없앤다(<c>Free</c> 하지 않는다). 프록시는 그때의
-    ///   <c>THttpClient.DefaultProxy</c> 다. 설정을 바꾸면 모두에게 먹는다.
+    ///   The client the process shares. Created on the first call and destroyed when the program ends (do not
+    ///   <c>Free</c> it). Its proxy is the <c>THttpClient.DefaultProxy</c> of that time. Changing its settings affects
+    ///   everyone.
     /// </summary>
     class function SharedClient: THttpClient; static;
   end;

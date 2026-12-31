@@ -1,4 +1,5 @@
-﻿/// <summary>HTML 테이블 내보내기 라이터. 옵션(<c>THtmlExportOptions.Document</c>)으로 스타일 입힌 문서로 감쌀 수 있다.</summary>
+﻿/// <summary>HTML table export writer. With the option (<c>THtmlExportOptions.Document</c>) it can be wrapped in a
+/// styled document.</summary>
 unit Data.Export.Html;
 
 interface

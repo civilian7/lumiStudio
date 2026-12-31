@@ -1,16 +1,20 @@
 ﻿/// <summary>
-///   워크스페이스 호스트 하나의 <b>배치 나무</b> — 분할(방향·비율들)과 탭 그룹(탭들·활성 탭). UI 없는 순수 모델.
+///   <b>Layout tree</b> of one workspace host: splits (direction and ratios) and tab groups (tabs and active tab). A
+///   pure model without UI.
 /// </summary>
 /// <remarks>
-///   <para>모양: <c>Split(dir, ratios[]) | Group(tabs[], active)</c>. 탭은 화면 인스턴스 키(문자열)다. 분할은
-///   자식을 둘 이상 가질 수 있고, 같은 방향의 분할이 겹치면 하나로 편다(VS Code 편집 그룹과 같은 모양).</para>
-///   <para>정리 규칙(모든 연산 뒤): 빈 그룹은 지운다(나무에 그룹이 하나뿐이면 빈 채로 남긴다) → 자식이 하나인
-///   분할은 그 자식으로 바꾼다 → 같은 방향의 분할 안 분할은 부모로 편다 → 비율 합을 1 로 맞춘다.</para>
-///   <para>JSON 모양(워크스페이스 배치 문서의 <c>tree</c>):
+///   <para>Shape: <c>Split(dir, ratios[]) | Group(tabs[], active)</c>. A tab is a screen instance key (string). A split
+///   can have two or more children, and nested splits of the same direction are flattened into one (the same shape as
+///   VS Code editor groups).</para>
+///   <para>Cleanup rules (after every operation): empty groups are removed (if the tree has only one group, it is kept
+///   empty) → a split with one child is replaced by that child → a split of the same direction inside a split is
+///   flattened into the parent → the ratio sum is normalized to 1.</para>
+///   <para>JSON shape (the <c>tree</c> of the workspace layout document):
 ///   <c>{"split":"h","ratios":[0.5,0.5],"children":[{"group":["s:A#1"],"active":0},…]}</c>.
-///   <c>h</c> 는 좌우로 나란히, <c>v</c> 는 위아래다. 그룹 번호는 저장하지 않고 읽을 때 새로 매긴다.</para>
-///   <para>주의: VCL 을 쓰지 않는다 — 시험이 그대로 링크하고, 뷰(그룹마다 페이지 컨트롤, 분할마다 분할선)는
-///   이 나무를 읽어 짓는다.</para>
+///   <c>h</c> is side by side and <c>v</c> is top and bottom. Group numbers are not saved and are assigned anew on
+///   reading.</para>
+///   <para>Warning: does not use VCL: tests link it as is, and the view (a page control per group, a splitter per
+///   split) is built by reading this tree.</para>
 /// </remarks>
 unit AppShell.LayoutTree;
 
@@ -26,15 +30,15 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>분할 방향.</summary>
+  /// <summary>Split direction.</summary>
   TLayoutDirection = (
-    /// <summary>좌우로 나란히(JSON <c>h</c>).</summary>
+    /// <summary>Side by side (JSON <c>h</c>).</summary>
     sldHorizontal,
-    /// <summary>위아래로(JSON <c>v</c>).</summary>
+    /// <summary>Top and bottom (JSON <c>v</c>).</summary>
     sldVertical
   );
 
-  /// <summary>그룹을 나눌 때 새 그룹이 설 쪽.</summary>
+  /// <summary>Side where the new group stands when splitting a group.</summary>
   TLayoutSide = (
     slsLeft,
     slsRight,
@@ -42,7 +46,7 @@ type
     slsBottom
   );
 
-  /// <summary>탭을 끌어 놓을 자리 — 그룹 본문 안에서 커서가 있는 곳.</summary>
+  /// <summary>Where a dragged tab is dropped: where the cursor is within the group body.</summary>
   TLayoutDropZone = (
     sdzNone,
     sdzCenter,
@@ -52,13 +56,13 @@ type
     sdzBottom
   );
 
-  /// <summary>마디 종류.</summary>
+  /// <summary>Node kind.</summary>
   TLayoutNodeKind = (
     slnGroup,
     slnSplit
   );
 
-  /// <summary>배치 나무의 마디 — 그룹(잎) 또는 분할.</summary>
+  /// <summary>Node of the layout tree: a group (leaf) or a split.</summary>
   TLayoutNode = class
   private
     FActiveIndex: Integer;
@@ -73,32 +77,32 @@ type
     constructor Create(AKind: TLayoutNodeKind);
     destructor Destroy; override;
 
-    /// <summary>자식 수(분할). 그룹이면 0.</summary>
+    /// <summary>Number of children (split). 0 for a group.</summary>
     function  ChildCount: Integer;
-    /// <summary>그 번호의 자식.</summary>
+    /// <summary>The child of that number.</summary>
     function  Child(AIndex: Integer): TLayoutNode;
-    /// <summary>그 번호 자식의 몫(합은 1).</summary>
+    /// <summary>Share of the child of that number (the sum is 1).</summary>
     function  Ratio(AIndex: Integer): Double;
-    /// <summary>탭 수(그룹).</summary>
+    /// <summary>Number of tabs (group).</summary>
     function  TabCount: Integer;
-    /// <summary>그 번호의 탭.</summary>
+    /// <summary>The tab of that number.</summary>
     function  Tab(AIndex: Integer): string;
-    /// <summary>활성 탭. 빈 그룹이면 빈 문자열.</summary>
+    /// <summary>Active tab. An empty string for an empty group.</summary>
     function  ActiveTab: string;
 
-    /// <summary>활성 탭 번호. 빈 그룹이면 -1.</summary>
+    /// <summary>Active tab number. -1 for an empty group.</summary>
     property ActiveIndex: Integer read FActiveIndex;
-    /// <summary>분할 방향(분할만).</summary>
+    /// <summary>Split direction (split only).</summary>
     property Direction: TLayoutDirection read FDirection;
-    /// <summary>그룹 번호(그룹만, 1 부터). 분할이면 0.</summary>
+    /// <summary>Group number (group only, from 1). 0 for a split.</summary>
     property GroupId: Integer read FGroupId;
-    /// <summary>그룹·분할.</summary>
+    /// <summary>Group or split.</summary>
     property Kind: TLayoutNodeKind read FKind;
-    /// <summary>부모 분할. 뿌리면 nil.</summary>
+    /// <summary>Parent split. nil for the root.</summary>
     property Parent: TLayoutNode read FParent;
   end;
 
-  /// <summary>호스트 하나의 배치 나무.</summary>
+  /// <summary>Layout tree of one host.</summary>
   TLayoutTree = class
   strict private
     FActiveGroupId: Integer;
@@ -119,93 +123,102 @@ type
     function  ParseNode(AObject: TJsonObject; ADepth: Integer; ASeen: TDictionary<string, Boolean>): TLayoutNode;
     function  GetActiveGroupId: Integer;
   public
-    /// <summary>빈 그룹 하나짜리 나무를 만든다.</summary>
+    /// <summary>Makes a tree of one empty group.</summary>
     constructor Create;
     destructor Destroy; override;
 
-    /// <summary>빈 그룹 하나짜리 기본 나무로 되돌린다.</summary>
+    /// <summary>Returns to the default tree of one empty group.</summary>
     procedure Clear;
-    /// <summary>뿌리 마디.</summary>
+    /// <summary>Root node.</summary>
     function  Root: TLayoutNode;
 
-    /// <summary>그룹 번호들, 왼쪽·위에서부터.</summary>
+    /// <summary>Group numbers, from left and top.</summary>
     function  GroupIds: TArray<Integer>;
-    /// <summary>그룹 수.</summary>
+    /// <summary>Number of groups.</summary>
     function  GroupCount: Integer;
-    /// <summary>그 번호의 그룹 마디. 없으면 nil.</summary>
+    /// <summary>Group node of that number. nil if none.</summary>
     function  FindGroup(AGroupId: Integer): TLayoutNode;
-    /// <summary>탭이 든 그룹 번호. 없으면 0.</summary>
+    /// <summary>Number of the group holding the tab. 0 if none.</summary>
     function  GroupOf(const ATab: string): Integer;
-    /// <summary>그 그룹의 탭들. 없는 그룹이면 빈 배열.</summary>
+    /// <summary>Tabs of that group. An empty array for a missing group.</summary>
     function  Tabs(AGroupId: Integer): TArray<string>;
-    /// <summary>모든 탭, 그룹 차례(왼쪽·위에서부터) 그 안의 탭 차례대로.</summary>
+    /// <summary>All tabs, in group order (from left and top) and tab order within.</summary>
     function  AllTabs: TArray<string>;
-    /// <summary>모든 탭 수.</summary>
+    /// <summary>Number of all tabs.</summary>
     function  TabCount: Integer;
-    /// <summary>그 그룹의 활성 탭. 없으면 빈 문자열.</summary>
+    /// <summary>Active tab of that group. An empty string if none.</summary>
     function  ActiveTab(AGroupId: Integer): string;
-    /// <summary>탭을 그 그룹의 활성 탭으로, 그 그룹을 활성 그룹으로 한다. 없는 탭이면 False.</summary>
+    /// <summary>Makes the tab the active tab of its group and that group the active group. False for a missing
+/// tab.</summary>
     function  SetActive(const ATab: string): Boolean;
 
-    /// <summary>탭을 그룹에 넣는다.</summary>
-    /// <param name="ATab">탭 키. 이미 나무에 있으면 넣지 않는다(<c>Move</c> 를 쓴다).</param>
-    /// <param name="AGroupId">넣을 그룹. 0 이면 활성 그룹.</param>
-    /// <param name="AIndex">넣을 자리. 범위 밖이면 끝.</param>
-    /// <returns>넣었으면 True.</returns>
+    /// <summary>Puts a tab into a group.</summary>
+    /// <param name="ATab">Tab key. Not inserted if already in the tree (use <c>Move</c>).</param>
+    /// <param name="AGroupId">Group to put it in. If 0, the active group.</param>
+    /// <param name="AIndex">Position to put it. If out of range, the end.</param>
+    /// <returns>True if inserted.</returns>
     function  Insert(const ATab: string; AGroupId: Integer = 0; AIndex: Integer = -1): Boolean;
-    /// <summary>그룹 옆에 새 그룹을 세우고 탭을 거기 둔다. 탭이 다른 그룹에 있으면 옮긴다.</summary>
-    /// <param name="AGroupId">나눌 그룹.</param>
-    /// <param name="ASide">새 그룹이 설 쪽.</param>
-    /// <param name="ATab">새 그룹에 둘 탭.</param>
-    /// <returns>새 그룹 번호. 나누지 못했으면 0 — 없는 그룹, 빈 탭 키, 그룹의 하나뿐인 탭으로 그 그룹을 나누려 함.
-    ///   빈 그룹을 나누면 나누지 않고 그 그룹에 넣고 그 번호를 돌려준다.</returns>
+    /// <summary>Raises a new group beside a group and puts the tab there. If the tab is in another group, it is
+/// moved.</summary>
+    /// <param name="AGroupId">Group to split.</param>
+    /// <param name="ASide">Side where the new group stands.</param>
+    /// <param name="ATab">Tab to put in the new group.</param>
+    /// <returns>New group number. 0 if it could not split: missing group, empty tab key, or trying to split a group by
+    ///   its only tab. Splitting an empty group does not split but puts the tab into it and returns its number.</returns>
     function  Split(AGroupId: Integer; ASide: TLayoutSide; const ATab: string): Integer;
-    /// <summary>탭을 뺀다. 그룹이 비면 지우고 나무를 정리한다.</summary>
-    /// <returns>뺐으면 True.</returns>
+    /// <summary>Removes a tab. If the group becomes empty, removes it and cleans the tree.</summary>
+    /// <returns>True if removed.</returns>
     function  Remove(const ATab: string): Boolean;
-    /// <summary>탭을 다른 그룹(또는 같은 그룹의 다른 자리)으로 옮긴다. 원래 그룹이 비면 지운다.</summary>
-    /// <param name="ATab">옮길 탭.</param>
-    /// <param name="AGroupId">놓을 그룹.</param>
-    /// <param name="AIndex">놓을 자리(옮긴 뒤의 번호). 범위 밖이면 끝.</param>
-    /// <returns>옮겼으면 True. 없는 탭·그룹이면 False.</returns>
+    /// <summary>Moves a tab to another group (or another position in the same group). If the original group becomes empty,
+/// removes it.</summary>
+    /// <param name="ATab">Tab to move.</param>
+    /// <param name="AGroupId">Group to put it in.</param>
+    /// <param name="AIndex">Position to put it (number after the move). If out of range, the end.</param>
+    /// <returns>True if moved. False for a missing tab or group.</returns>
     function  Move(const ATab: string; AGroupId: Integer; AIndex: Integer = -1): Boolean;
-    /// <summary>다른 호스트의 나무를 이 나무에 붙인다(떠 있는 창끼리 합치기). 성공하면 <c>ASource</c> 는 기본 나무가 된다.</summary>
-    /// <param name="ASource">붙일 나무.</param>
-    /// <param name="AGroupId">붙일 자리의 그룹.</param>
-    /// <param name="AZone">가운데면 모든 탭을 그 그룹에, 가장자리면 나무째 그 쪽에 붙인다.</param>
-    /// <returns>붙였으면 True. 빈 나무, 같은 탭이 양쪽에 있음, 없는 그룹이면 False.</returns>
+    /// <summary>Attaches another host's tree to this tree (merging floating windows). On success <c>ASource</c> becomes
+/// the default tree.</summary>
+    /// <param name="ASource">Tree to attach.</param>
+    /// <param name="AGroupId">Group at the place to attach.</param>
+    /// <param name="AZone">If the center, all tabs go into that group; if an edge, the whole tree is attached on that
+    /// side.</param>
+    /// <returns>True if attached. False for an empty tree, the same tab on both sides, or a missing group.</returns>
     function  Merge(ASource: TLayoutTree; AGroupId: Integer; AZone: TLayoutDropZone): Boolean;
-    /// <summary>분할의 자식 몫을 바꾼다(분할선을 끌었을 때). 합이 1 이 되게 고쳐 넣는다.</summary>
-    /// <param name="ASplit">이 나무의 분할 마디.</param>
-    /// <param name="ARatios">자식 수만큼의 몫. 0 이하·NaN 이 있으면 고르게 나눈다.</param>
-    /// <returns>바꿨으면 True. 분할이 아니거나 개수가 다르면 False.</returns>
+    /// <summary>Changes the children's shares of a split (when the splitter was dragged). They are fixed to sum to
+/// 1.</summary>
+    /// <param name="ASplit">Split node of this tree.</param>
+    /// <param name="ARatios">Shares, as many as children. If there is 0 or less or NaN, divided evenly.</param>
+    /// <returns>True if changed. False if not a split or the count differs.</returns>
     function  SetRatios(ASplit: TLayoutNode; const ARatios: TArray<Double>): Boolean;
 
-    /// <summary>JSON 으로 적는다.</summary>
+    /// <summary>Writes as JSON.</summary>
     function  ToJson: string;
     /// <summary>
-    ///   JSON 을 읽는다. 문법·모양이 틀리거나, 탭이 겹치거나, 너무 깊으면 기본 나무로 두고 False.
+    ///   Reads JSON. If the syntax or shape is wrong, tabs are duplicated or it is too deep, leaves the default tree
+    ///   and returns False.
     /// </summary>
     function  FromJson(const AJson: string): Boolean;
 
-    /// <summary>마지막으로 활성화한 그룹 번호(없어졌으면 첫 그룹).</summary>
+    /// <summary>Number of the last activated group (the first group if it is gone).</summary>
     property ActiveGroupId: Integer read GetActiveGroupId;
   end;
 
 const
-  /// <summary>읽을 수 있는 나무 깊이의 상한(손으로 고친 설정이 스택을 넘치지 않게).</summary>
+  /// <summary>Upper limit of the readable tree depth (so that a hand-edited setting does not overflow the
+/// stack).</summary>
   LAYOUT_MAX_DEPTH = 32;
 
-/// <summary>그룹 본문 안에서 커서가 가리키는 놓을 자리.</summary>
-/// <param name="ABody">그룹 본문 사각형.</param>
-/// <param name="APoint">커서(같은 좌표계).</param>
-/// <returns>밖이면 sdzNone. 가장자리 띠(각 변에서 4분의 1)면 그 변, 아니면 가운데.</returns>
+/// <summary>The drop place the cursor points to within the group body.</summary>
+/// <param name="ABody">Group body rectangle.</param>
+/// <param name="APoint">Cursor (same coordinate system).</param>
+/// <returns>sdzNone if outside. That side if in the edge strip (a quarter from each side), otherwise the
+/// center.</returns>
 function  LayoutDropZoneAt(const ABody: TRect; const APoint: TPoint): TLayoutDropZone;
-/// <summary>놓을 자리가 나누기면 그 쪽을 준다.</summary>
-/// <returns>가장자리면 True. 가운데·없음은 False.</returns>
+/// <summary>If the drop place is a split, gives that side.</summary>
+/// <returns>True for an edge. False for center or none.</returns>
 function  LayoutDropZoneSide(AZone: TLayoutDropZone; out ASide: TLayoutSide): Boolean;
-/// <summary>놓으면 탭이 차지할 자리 — 미리보기 사각형.</summary>
-/// <returns>가운데면 본문 전체, 가장자리면 그쪽 절반, 없음이면 빈 사각형.</returns>
+/// <summary>The place the tab would occupy when dropped: preview rectangle.</summary>
+/// <returns>The whole body for the center, that half for an edge, an empty rectangle for none.</returns>
 function  LayoutDropPreview(const ABody: TRect; AZone: TLayoutDropZone): TRect;
 
 implementation

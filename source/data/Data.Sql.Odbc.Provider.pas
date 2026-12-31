@@ -1,9 +1,9 @@
 ﻿/// <summary>
-///   일반 ODBC IDatabaseProvider — DSN/connection-string 으로 임의 ODBC 데이터소스 연결.
-///     `odbc://DSN=name` 또는 `odbc://Driver={...};Server=...;...` URI 사용.
-///     엔진별 특수 SQL(MSSQL/Oracle 등)은 각자 자체 Provider 가 별도로 등록되어 있음 —
-///     본 Provider 는 표준 ODBC 카탈로그 함수(SQLTables/SQLColumns/SQLPrimaryKeys 등)
-///     를 통한 dialect-중립 메타데이터 탐색만 제공.
+///   Generic ODBC IDatabaseProvider — connects to any ODBC data source with a DSN/connection string.
+///     Uses an `odbc://DSN=name` or `odbc://Driver={...};Server=...;...` URI.
+///     Engine-specific special SQL (MSSQL/Oracle etc.) has its own separately registered Provider —
+///     this Provider offers only dialect-neutral metadata browsing through the standard ODBC catalog functions
+///     (SQLTables/SQLColumns/SQLPrimaryKeys etc.).
 /// </summary>
 unit Data.Sql.Odbc.Provider;
 
@@ -21,7 +21,7 @@ uses
 
 type
   /// <summary>
-  ///   일반 ODBC provider — DSN 또는 connection string 으로 임의 데이터소스.
+  ///   Generic ODBC provider — any data source by DSN or connection string.
   /// </summary>
   TOdbcProvider = class(TBaseProvider)
   protected
@@ -36,55 +36,66 @@ type
     constructor Create(ADatabase: TOdbcDatabase; AOwnsDatabase: Boolean = True);
 
     function  GetDisplayName: string; override;
-    /// <summary>연결 URI의 사용자 및 비밀번호 항목을 마스킹해 표시용으로 반환한다.</summary>
-    /// <remarks>주의: 마스킹은 세미콜론에서 끝나므로 값에 세미콜론이 들어 있으면 뒷부분이 노출될 수 있다.</remarks>
+    /// <summary>Returns the connection URI for display with the user and password entries masked.</summary>
+    /// <remarks>Warning: masking ends at a semicolon, so if a value contains a semicolon the rest may be
+    /// exposed.</remarks>
     function  GetFilePath: string; override;
-    /// <summary>ODBC 연결에 사용할 아이콘 이름으로 <c>odbc</c>를 반환한다.</summary>
+    /// <summary>Returns <c>odbc</c> as the icon name to use for an ODBC connection.</summary>
     function  GetIconName: string; override;
-    /// <summary>연결 URI의 사용자 및 비밀번호 항목을 마스킹하고 HTML 특수문자를 이스케이프해 표시용 힌트를 만든다.</summary>
+    /// <summary>Makes a display hint by masking the user and password entries of the connection URI and escaping HTML
+/// special characters.</summary>
     function  GetHintText: string; override;
-    /// <summary>ODBC 카탈로그에서 테이블과 뷰의 이름 및 종류를 조회한다.</summary>
+    /// <summary>Queries table and view names and kinds from the ODBC catalog.</summary>
     function  GetTables: TArray<TNavTableInfo>; override;
-    /// <summary>지정한 테이블의 컬럼 이름, 데이터 형식, 기본 키 및 기본값 정보를 ODBC 카탈로그에서 조회한다.</summary>
+    /// <summary>Queries the column names, data types, primary key and default value information of the given table
+/// from the ODBC catalog.</summary>
     function  GetColumns(const ATable: string): TArray<TNavColumnInfo>; override;
-    /// <summary>지정한 테이블의 인덱스 이름, 고유 여부, 구성 컬럼을 ODBC 카탈로그에서 조회한다.</summary>
+    /// <summary>Queries the index names, uniqueness and member columns of the given table from the ODBC
+/// catalog.</summary>
     function  GetIndexes(const ATable: string): TArray<TNavIndexInfo>; override;
-    /// <summary>SQL Server의 <c>sys.triggers</c>에서 지정한 테이블의 트리거 이름을 조회한다. 테이블명이 비어 있으면 전체를 조회한다.</summary>
-    /// <remarks>다른 서버에는 묻지 않고 빈 목록을 반환한다.</remarks>
+    /// <summary>Queries the trigger names of the given table from SQL Server's <c>sys.triggers</c>. If the table name
+/// is empty, queries all.</summary>
+    /// <remarks>Does not ask other servers and returns an empty list.</remarks>
     function  GetTriggers(const ATable: string): TArray<TNavTriggerInfo>; override;
-    /// <summary>드라이버별 연결 속성을 조회하지 않고 <c>nil</c>을 반환한다.</summary>
+    /// <summary>Returns <c>nil</c> without querying driver-specific connection properties.</summary>
     function  GetProperties: TArray<TNavPropertyInfo>; override;
-    /// <summary>표준 ODBC 카탈로그에 시퀀스 조회 함수가 없어 <c>nil</c>을 반환한다.</summary>
+    /// <summary>Returns <c>nil</c> because the standard ODBC catalog has no sequence query function.</summary>
     function  GetSequences: TArray<TNavSequenceInfo>; override;
-    /// <summary>데이터베이스에 등록된 사용자 함수 목록을 조회하지 않고 <c>nil</c>을 반환한다.</summary>
+    /// <summary>Returns <c>nil</c> without querying the list of user functions registered in the database.</summary>
     function  GetFunctions: TArray<TNavRoutineInfo>; override;
-    /// <summary>저장 프로시저 목록을 조회하지 않고 <c>nil</c>을 반환한다.</summary>
+    /// <summary>Returns <c>nil</c> without querying the list of stored procedures.</summary>
     function  GetProcedures: TArray<TNavRoutineInfo>; override;
-    /// <summary>표준 ODBC 카탈로그로 테이블 정의문을 재구성할 수 없어 빈 문자열을 반환한다.</summary>
+    /// <summary>Returns an empty string because a table definition statement cannot be reconstructed with the standard
+/// ODBC catalog.</summary>
     function  GetDDL(const ATable: string): string; override;
-    /// <summary>엔진별 방언을 알 수 없어 삽입 또는 갱신 SQL을 생성하지 않고 빈 문자열을 반환한다.</summary>
+    /// <summary>Returns an empty string without generating an insert-or-update SQL, because the engine-specific
+/// dialect is unknown.</summary>
     function  GenerateUpsert(const ATable: string): string; override;
-    /// <summary>SQL Server 시스템 카탈로그에서 지정한 테이블의 컬럼과 제약 조건 상세 정보를 조회한다.</summary>
-    /// <remarks>다른 서버에는 묻지 않고 테이블 이름과 컬럼 목록이 비어 있는 레코드를 반환한다.</remarks>
+    /// <summary>Queries column and constraint detail information of the given table from the SQL Server system
+/// catalog.</summary>
+    /// <remarks>Does not ask other servers and returns a record with an empty table name and column
+    /// list.</remarks>
     function  GetTableDetail(const ATable: string): TNavTableDetail; override;
-    /// <summary>지정한 테이블의 외래 키 컬럼, 참조 테이블과 컬럼, 갱신 및 삭제 규칙을 ODBC 카탈로그에서 조회한다.</summary>
+    /// <summary>Queries the foreign key columns, referenced table and columns, and update and delete rules of the
+/// given table from the ODBC catalog.</summary>
     function  GetForeignKeys(const ATable: string): TArray<TNavForeignKeyInfo>; override;
-    /// <summary>데이터베이스 객체의 설명을 조회하지 않고 빈 문자열을 반환한다.</summary>
+    /// <summary>Returns an empty string without querying the description of a database object.</summary>
     function  GetComment(const AType, AName, ASubName: string): string; override;
-    /// <summary>객체 설명 저장을 지원하지 않아 요청을 받아도 아무 변경 없이 반환한다.</summary>
+    /// <summary>Saving object descriptions is not supported, so a request returns without any change.</summary>
     procedure SetComment(const AType, AName, ASubName, AComment: string); override;
-    /// <summary>객체 설명을 저장할 코멘트 테이블을 사용하지 않으므로 항상 <c>False</c>를 반환한다.</summary>
+    /// <summary>Always returns <c>False</c> because no comment table for saving object descriptions is used.</summary>
     function  HasCommentTable: Boolean; override;
 
-    /// <summary>provider가 사용하는 ODBC 데이터베이스 객체를 반환한다.</summary>
+    /// <summary>Returns the ODBC database object the provider uses.</summary>
     property Database: TOdbcDatabase read OdbcDatabase;
   end;
 
-  /// <summary>ODBC 연결 URI로 데이터베이스를 열어 이를 소유하는 provider를 생성한다.</summary>
+  /// <summary>Opens the database with an ODBC connection URI and creates a provider that owns it.</summary>
   TOdbcProviderFactory = class(TInterfacedObject, IDatabaseProviderFactory)
   public
-    /// <summary><c>odbc://</c> URI로 데이터베이스를 열고 이를 소유하는 provider를 반환한다.</summary>
-    /// <remarks>주의: <c>APassword</c>는 무시하므로 접속에 필요한 비밀번호는 URI에 포함해야 한다.</remarks>
+    /// <summary>Opens the database with an <c>odbc://</c> URI and returns a provider that owns it.</summary>
+    /// <remarks>Warning: <c>APassword</c> is ignored, so the password needed to connect must be included in the
+    /// URI.</remarks>
     function CreateProvider(const AFilePath: string; const APassword: string = ''): IDatabaseProvider;
   end;
 

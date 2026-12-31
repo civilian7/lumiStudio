@@ -1,6 +1,6 @@
 ﻿/// <summary>
-///   SQL Upsert 빌더 — 5개 Provider 의 GenerateUpsert 공통 로직 추출.
-///   PK/non-PK 분류 + 컬럼 리스트 헬퍼 + 방언별 Upsert 5종 빌더.
+///   SQL Upsert builder — the common logic of GenerateUpsert of the 5 Providers, extracted.
+///   PK/non-PK classification + column list helpers + 5 per-dialect Upsert builders.
 /// </summary>
 unit Data.Sql.UpsertBuilder;
 
@@ -15,7 +15,8 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>삽입에 쓰는 전체 컬럼명과 PK·비PK 컬럼명을 각각 입력 순서대로 담는다.</summary>
+  /// <summary>Holds all column names used for insert and the PK and non-PK column names, each in input
+/// order.</summary>
   TUpsertCols = record
     All: TArray<string>;
     PKs: TArray<string>;
@@ -23,32 +24,32 @@ type
   end;
 
   /// <summary>
-  ///   Upsert 빌더 — 방언 비종속 도우미 + 방언별 5종 빌더.
+  ///   Upsert builder — dialect-independent helpers + 5 per-dialect builders.
   /// </summary>
   TSQLUpsertBuilder = class
   strict private
     /// <summary>
-    ///   컬럼 인덱스(0-based) → 안전한 위치 기반 바인드명(:p1, :p2, ...).
-    ///   컬럼명에 공백/구두점/한글 등이 있어도 항상 유효한 파라미터명을 보장한다.
+    ///   Column index (0-based) → safe positional bind name (:p1, :p2, ...).
+    ///   Guarantees a valid parameter name even if the column name contains spaces, punctuation, Korean and so on.
     /// </summary>
     class function BindName(const AIndex: Integer): string; static;
   public
     /// <summary>
-    ///   컬럼 정보 → PK/non-PK 분류.
+    ///   Column information → PK/non-PK classification.
     /// </summary>
     class function SplitColumns(const ACols: TArray<TNavColumnInfo>): TUpsertCols; static;
 
     /// <summary>
-    ///   식별자 리스트를 콤마로 결합. ATableAlias 가 비어있지 않으면 'alias.col' 형태로.
+    ///   Joins a list of identifiers with commas. If ATableAlias is not empty, in the form 'alias.col'.
     /// </summary>
     class function JoinIdents(ADialect: ISQLDialect; const ACols: TArray<string>; const ASep: string = ', '; const APrefix: string = ''): string; static;
 
     /// <summary>
-    ///   INSERT INTO table (cols) VALUES (:p1, :p2, ...) 공통 prefix.
+    ///   Common prefix INSERT INTO table (cols) VALUES (:p1, :p2, ...).
     /// </summary>
     class function BuildInsertValues(ADialect: ISQLDialect; const ATable: string; const AAllCols: TArray<string>): string; static;
 
-    { ── 방언별 풀 Upsert 빌드 ── }
+    { ── full Upsert builds per dialect ── }
 
     /// <summary>
     ///   MySQL: INSERT ... ON DUPLICATE KEY UPDATE col = VALUES(col).
@@ -56,8 +57,8 @@ type
     class function BuildMySQL(ADialect: ISQLDialect; const ATable: string; const ACols: TUpsertCols): string; static;
 
     /// <summary>
-    ///   SQLite/PG 공통: INSERT ... ON CONFLICT (pk) DO UPDATE SET col = excluded.col.
-    ///   AExcludedKeyword 는 'excluded' (SQLite 소문자) / 'EXCLUDED' (PG 대문자).
+    ///   Common to SQLite/PG: INSERT ... ON CONFLICT (pk) DO UPDATE SET col = excluded.col.
+    ///   AExcludedKeyword is 'excluded' (SQLite lowercase) / 'EXCLUDED' (PG uppercase).
     /// </summary>
     class function BuildOnConflict(ADialect: ISQLDialect; const ATable: string; const ACols: TUpsertCols; const AExcludedKeyword: string): string; static;
 

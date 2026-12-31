@@ -1,6 +1,7 @@
 ﻿/// <summary>
-///   데이터셋 액션 — 처음·이전·다음·끝, 추가·삭제·편집·저장·취소, 새로 고침, 모아 둔 변경의 저장과 취소, 한 레코드·한 변경 되돌리기.
-///   델파이의 TDataSetFirst … TDataSetRefresh 를 <see cref="TDataSetAction.Command"/> 하나로 고른다.
+///   Dataset actions — first, prior, next, last, add, delete, edit, post, cancel, refresh, applying and canceling
+///   cached changes, reverting one record or one change.
+///   Delphi's TDataSetFirst … TDataSetRefresh are chosen with the single <see cref="TDataSetAction.Command"/>.
 /// </summary>
 unit Vcl.DBActns;
 
@@ -15,18 +16,19 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>데이터셋 액션의 명령. 폼 파일에 이름이 저장되므로 끝에만 더한다.</summary>
-  /// <remarks>daFirst … daRefresh 는 <c>TNavigateBtn</c> 과 같은 차례다.</remarks>
+  /// <summary>Command of a dataset action. Its name is saved in form files, so add only at the end.</summary>
+  /// <remarks>daFirst … daRefresh are in the same order as <c>TNavigateBtn</c>.</remarks>
   TDataSetCommand = (daNone, daFirst, daPrior, daNext, daLast, daInsert, daDelete, daEdit, daPost, daCancel, daRefresh,
     daApplyUpdates, daCancelUpdates, daRevertRecord, daUndoChange);
 
   /// <summary>
-  ///   데이터셋을 옮겨 다니고 고치는 액션. 대상은 <see cref="DataSource"/> 의 데이터셋이고, 비워 두면 포커스를 가진 데이터
-  ///   컨트롤(<c>DataSource</c> 속성이 있는 컨트롤)의 데이터셋이다.
+  ///   Action that moves through and edits a dataset. The target is the dataset of <see cref="DataSource"/>; when
+  ///   left empty, it is the dataset of the focused data control (a control with a <c>DataSource</c> property).
   /// </summary>
   /// <remarks>
-  ///   포커스가 데이터 컨트롤에 없으면, 폼의 데이터 컨트롤이 모두 한 <c>TDataSource</c> 를 볼 때 그것을 쓴다. 둘 이상이면
-  ///   흐려진다. 삭제와, 저장하지 않은 변경을 버리는 명령은 고정했거나 포커스가 있는 쪽에만 한다.
+  ///   If focus is not in a data control and all data controls on the form look at one <c>TDataSource</c>, that one
+  ///   is used. If there are two or more, the action is grayed out. Delete and commands that discard unsaved changes
+  ///   act only on a fixed or focused target.
   /// </remarks>
   TDataSetAction = class(TControlAction)
   private
@@ -42,34 +44,34 @@ type
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
     constructor Create(AOwner: TComponent); override;
-    /// <summary>삭제와 취소, 되돌리기는 치던 것을 버리므로 확정하지 않는다.</summary>
+    /// <summary>Delete, cancel and revert discard what is being typed, so they do not commit it.</summary>
     function FinishesEditFirst: Boolean; override;
-    /// <summary><see cref="DataSource"/>, 없으면 <c>Control</c>.</summary>
+    /// <summary><see cref="DataSource"/>, or <c>Control</c> if none.</summary>
     function FixedTarget: TComponent; override;
-    /// <summary>삭제와, 저장하지 않은 변경을 버리는 명령은 True.</summary>
+    /// <summary>True for delete and for commands that discard unsaved changes.</summary>
     function NeedsChosenTarget: Boolean; override;
-    /// <summary>같은 <c>TDataSource</c> 를 보는 컨트롤은 대상 하나다.</summary>
+    /// <summary>Controls that look at the same <c>TDataSource</c> are one target.</summary>
     function SubjectOf(ATarget: TObject): TObject; override;
     function HandlesTarget(Target: TObject): Boolean; override;
     procedure UpdateTarget(Target: TObject); override;
     procedure ExecuteTarget(Target: TObject); override;
-    /// <summary>명령의 기본 캡션.</summary>
+    /// <summary>Default caption of the command.</summary>
     class function CommandCaption(ACommand: TDataSetCommand): string; static;
-    /// <summary>명령의 기본 아이콘.</summary>
+    /// <summary>Default icon of the command.</summary>
     class function CommandIcon(ACommand: TDataSetCommand): string; static;
-    /// <summary>데이터셋의 지금 상태에서 할 수 있는 명령인가. 닫혔거나 nil 이면 False.</summary>
+    /// <summary>Whether the command is possible in the dataset's current state. False if closed or nil.</summary>
     class function CanDo(ADataSet: TDataSet; ACommand: TDataSetCommand): Boolean; static;
-    /// <summary>액션을 만들어 버튼·메뉴 항목에 잇는다.</summary>
-    /// <param name="AClient">액션을 받을 쪽.</param>
-    /// <param name="ADataSource">대상. nil 이면 포커스를 가진 데이터 컨트롤의 것.</param>
-    /// <param name="ACommand">명령.</param>
+    /// <summary>Creates an action and links it to a button or menu item.</summary>
+    /// <param name="AClient">Who receives the action.</param>
+    /// <param name="ADataSource">Target. If nil, that of the focused data control.</param>
+    /// <param name="ACommand">Command.</param>
     class function Bind(AClient: TObject; ADataSource: TDataSource; ACommand: TDataSetCommand): TDataSetAction; static;
   published
-    /// <summary>명령. 고르면 캡션·힌트·아이콘이 비어 있거나 기본값일 때 채워진다.</summary>
+    /// <summary>Command. Choosing it fills in caption, hint and icon when they are empty or default.</summary>
     property Command: TDataSetCommand read FCommand write SetCommand default daNone;
-    /// <summary>삭제, 변경 모두 취소, 레코드 되돌리기를 하기 전에 묻는다(기본 켬). 편집 중인 레코드는 묻지 않는다.</summary>
+    /// <summary>Asks before delete, cancel all changes and revert record (on by default). Does not ask for a record being edited.</summary>
     property Confirm: Boolean read FConfirm write FConfirm default True;
-    /// <summary>적용할 데이터셋의 데이터 소스. 비워 두면 포커스를 가진 데이터 컨트롤의 것이다.</summary>
+    /// <summary>Data source of the dataset to apply to. When empty, that of the focused data control.</summary>
     property DataSource: TDataSource read FDataSource write SetDataSource;
   end;
 

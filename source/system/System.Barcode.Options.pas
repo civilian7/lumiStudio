@@ -1,22 +1,21 @@
 ﻿/// <summary>
-///   심볼로지별 <b>타입 있는 옵션</b>. zint 의 <c>Option1</c>·<c>Option2</c>·<c>Option3</c>
-///   가 심볼로지마다 다른 뜻을 갖는데, 그 대응표를 여기 한 곳에 둔다.
+///   Typed options per symbology. zint's <c>Option1</c>, <c>Option2</c> and <c>Option3</c> mean different things
+///   per symbology; the mapping is kept in this one place.
 /// </summary>
 /// <remarks>
-///   <para>주의: <c>TBarcodeOptions.Option1</c> 은 <b>번호일 뿐 뜻이 없다</b> — QR 에서는
-///   오류정정 수준(1~4), PDF417 에서는 0~8, MaxiCode 에서는 모드(2~6), Aztec 에서는
-///   수준(1~4)이다. 호출부가 각자 이 규약을 외워 넣으면 <b>틀려도 바코드가 나온다</b>
-///   (다른 등급으로 인코딩될 뿐이라 눈으로 구분되지 않는다). 그래서 대응을
-///   <c>ToOptions</c> 안으로 감춘다.</para>
+///   <para>Warning: <c>TBarcodeOptions.Option1</c> is only a number with no meaning: in QR it is the error
+///   correction level (1 to 4), in PDF417 0 to 8, in MaxiCode the mode (2 to 6), in Aztec the level (1 to 4). If each
+///   caller memorizes this convention and puts it in, a barcode still comes out when it is wrong (it is just
+///   encoded at a different grade, which the eye cannot distinguish). So the mapping is hidden inside
+///   <c>ToOptions</c>.</para>
 ///
-///   <para>주의: <b>이 표가 곧 진실이다.</b> 대응을 호출부마다 따로 두면 틀리기 쉽다 —
-///   PDF417 은 <c>Auto</c> 가 열거형 0번이라 서수를 그대로 넘기면 한 칸씩 밀리고,
-///   DataMatrix 는 zint 가 DMRE 크기를 목록에 끼워 넣어 9번째부터 어긋난다.
-///   둘 다 "바코드는 나오는데 등급·크기가 지정한 것과 다른" 모습이라
-///   빌드로도 눈으로도 잡히지 않는다.</para>
+///   <para>Warning: this table is the truth. Keeping the mapping at each call site is easy to get wrong:
+///   PDF417 has <c>Auto</c> as ordinal 0, so passing the ordinal as is shifts everything by one, and DataMatrix is
+///   off from the 9th on because zint inserts DMRE sizes into the list. Both look like "a barcode comes out but the
+///   grade/size differs from the one specified", caught neither by the build nor by the eye.</para>
 ///
-///   <para>각 레코드는 <c>Create</c> 로 만들고 <c>ToOptions</c> 로 엔진 옵션을 얻는다.
-///   <c>ToOptions</c> 는 <b>지정하지 않은 값을 건드리지 않는다</b> — 기본은 zint 자동이다.</para>
+///   <para>Each record is made with <c>Create</c> and gives engine options with <c>ToOptions</c>.
+///   <c>ToOptions</c> does not touch values that were not specified: the default is zint automatic.</para>
 /// </remarks>
 unit System.Barcode.Options;
 
@@ -30,48 +29,48 @@ uses
 
 type
 {$REGION 'QR'}
-  /// <summary>QR 오류정정 수준.</summary>
-  /// <remarks>zint <c>Option1</c> = 1(L)·2(M)·3(Q)·4(H). 복원율은 약 7·15·25·30% 다.</remarks>
+  /// <summary>QR error correction level.</summary>
+  /// <remarks>zint <c>Option1</c> = 1(L), 2(M), 3(Q), 4(H). Recovery rates are about 7, 15, 25, 30%.</remarks>
   TBarcodeQRErrorLevel = (
-    /// <summary>L — 약 7% 복원. 데이터가 가장 많이 들어간다.</summary>
+    /// <summary>L: about 7% recovery. Holds the most data.</summary>
     qelLow,
-    /// <summary>M — 약 15% 복원. zint 기본이다.</summary>
+    /// <summary>M: about 15% recovery. zint default.</summary>
     qelMedium,
-    /// <summary>Q — 약 25% 복원.</summary>
+    /// <summary>Q: about 25% recovery.</summary>
     qelQuartile,
-    /// <summary>H — 약 30% 복원. 로고를 얹을 때 쓴다.</summary>
+    /// <summary>H: about 30% recovery. Used when putting a logo on top.</summary>
     qelHigh
   );
 
-  /// <summary>QR·MicroQR·rMQR 공통 옵션.</summary>
+  /// <summary>Common options of QR, MicroQR and rMQR.</summary>
   TBarcodeQROptions = record
-    /// <summary>오류정정 수준.</summary>
+    /// <summary>Error correction level.</summary>
     ErrorLevel: TBarcodeQRErrorLevel;
-    /// <summary>버전(심볼 크기) 1~40. <b>0 이면 자동</b>.</summary>
-    /// <remarks>주의: 버전을 고정하면 데이터가 그 크기에 안 들어갈 때 <b>인코딩이 실패</b>한다 —
-    ///   크기를 맞추려다 바코드가 통째로 사라지는 쪽이 흔한 실수다.</remarks>
+    /// <summary>Version (symbol size) 1 to 40. 0 means automatic.</summary>
+    /// <remarks>Warning: fixing the version makes encoding fail when the data does not fit that size:
+    ///   a common mistake is the barcode disappearing entirely while trying to fit the size.</remarks>
     Version: Integer;
-    /// <summary>Extended Channel Interpretation. 0 이면 지정하지 않음.</summary>
+    /// <summary>Extended Channel Interpretation. 0 means not specified.</summary>
     Eci: Integer;
-    /// <summary>한자·가나를 압축해 담는다(Latin-1·바이너리 데이터에도 적용).</summary>
+    /// <summary>Holds Kanji and Kana compressed (also applies to Latin-1 and binary data).</summary>
     FullMultibyte: Boolean;
 
-    /// <summary>기본값 — 오류정정 M, 버전 자동.</summary>
+    /// <summary>Default: error correction M, automatic version.</summary>
     class function Create: TBarcodeQROptions; static;
-    /// <summary>엔진 옵션으로 옮긴다.</summary>
+    /// <summary>Converts to engine options.</summary>
     function ToOptions: TBarcodeOptions;
   end;
 {$ENDREGION}
 
 {$REGION 'PDF417'}
-  /// <summary>PDF417 오류정정 수준.</summary>
+  /// <summary>PDF417 error correction level.</summary>
   /// <remarks>
-  ///   주의: zint <c>Option1</c> 은 <b>0~8</b> 이고 <c>-1</c> 이 자동이다. 그래서
-  ///   <c>pelAuto</c> 를 <c>Ord</c> 로 넘기면 <b>0(가장 약한 수준)</b> 이 된다 —
-  ///   실제로 그렇게 한 칸씩 밀려 있었다. <c>ToOptions</c> 가 자동을 -1 로 바꾼다.
+  ///   Warning: zint <c>Option1</c> is 0 to 8 and <c>-1</c> is automatic. So passing <c>pelAuto</c> with
+  ///   <c>Ord</c> becomes 0 (the weakest level), shifting everything by one.
+  ///   <c>ToOptions</c> turns automatic into -1.
   /// </remarks>
   TBarcodePdf417ErrorLevel = (
-    /// <summary>데이터 길이에 맞춰 zint 가 고른다.</summary>
+    /// <summary>zint chooses according to data length.</summary>
     pelAuto,
     pelLevel0,
     pelLevel1,
@@ -84,49 +83,47 @@ type
     pelLevel8
   );
 
-  /// <summary>PDF417·MicroPDF417 옵션.</summary>
+  /// <summary>PDF417 and MicroPDF417 options.</summary>
   TBarcodePdf417Options = record
-    /// <summary>오류정정 수준.</summary>
+    /// <summary>Error correction level.</summary>
     ErrorLevel: TBarcodePdf417ErrorLevel;
-    /// <summary>데이터 열 수 1~30. 0 이면 자동.</summary>
+    /// <summary>Number of data columns 1 to 30. 0 means automatic.</summary>
     Columns: Integer;
-    /// <summary>행 수 3~90. 0 이면 자동.</summary>
+    /// <summary>Number of rows 3 to 90. 0 means automatic.</summary>
     Rows: Integer;
-    /// <summary>Extended Channel Interpretation. 0 이면 지정하지 않음.</summary>
+    /// <summary>Extended Channel Interpretation. 0 means not specified.</summary>
     Eci: Integer;
-    /// <summary>한 행의 높이(모듈). 0 이면 zint 기본(PDF417 3X · MicroPDF417 2X).</summary>
+    /// <summary>Height of one row (modules). 0 means zint default (PDF417 3X, MicroPDF417 2X).</summary>
     /// <remarks>
-    ///   주의: <b>PDF417 은 적층형이라 세로 크기를 바꿀 수 있다.</b> QR·DataMatrix 처럼
-    ///   모듈이 정사각이어야 하는 매트릭스형과 다르다 — 각 행을 선형 코드처럼 읽으므로
-    ///   행이 높아져도 판독에 지장이 없다.
-    ///   <para>규격(ISO/IEC 15438) 최소는 3X 다. 그보다 낮추면 zint 가
-    ///   <c>ZINT_WARN_NONCOMPLIANT</c>(경고)를 내지만 심볼은 정상적으로 나온다.
-    ///   <b>상한은 없다</b>.</para>
-    ///   <para>주의: <b>행 수가 아니라 행 하나의 높이</b>다. <see cref="Rows"/> 가 0(자동)이면
-    ///   행 수를 미리 알 수 없어 전체 높이로는 지정할 방법이 없기 때문이다. zint 의
-    ///   <c>HEIGHTPERROW_MODE</c> 로 넘어간다.</para>
+    ///   Warning: PDF417 is stacked, so its vertical size can be changed. Unlike matrix types whose modules must
+    ///   be square, such as QR and DataMatrix: each row is read like a linear code, so taller rows do not hinder reading.
+    ///   <para>The specification (ISO/IEC 15438) minimum is 3X. Going lower makes zint issue
+    ///   <c>ZINT_WARN_NONCOMPLIANT</c> (a warning), but the symbol still comes out normally.
+    ///   There is no upper limit.</para>
+    ///   <para>Warning: it is the height of a single row, not the number of rows. If <see cref="Rows"/> is 0
+    ///   (automatic) the row count is not known in advance, so it cannot be specified as a total height. It is passed to
+    ///   zint's <c>HEIGHTPERROW_MODE</c>.</para>
     /// </remarks>
     RowHeight: Integer;
 
-    /// <summary>기본값 — 전부 자동.</summary>
+    /// <summary>Default: everything automatic.</summary>
     class function Create: TBarcodePdf417Options; static;
-    /// <summary>엔진 옵션으로 옮긴다.</summary>
+    /// <summary>Converts to engine options.</summary>
     function ToOptions: TBarcodeOptions;
   end;
 {$ENDREGION}
 
 {$REGION 'DataMatrix'}
-  /// <summary>DataMatrix 심볼 크기.</summary>
+  /// <summary>DataMatrix symbol size.</summary>
   /// <remarks>
-  ///   주의: <b>순서가 zint 표와 같아야 한다.</b> <c>ToOptions</c> 가 서수를 그대로
-  ///   <c>Option2</c> 로 넘긴다(자동은 0). zint 는 정사각과 직사각(DMRE)을 <b>섞어</b>
-  ///   나열하므로 "정사각 먼저, 직사각 나중" 식으로 적으면 9번째부터 어긋난다 —
-  ///   지정한 것과 다른 크기가 나오는데 바코드 자체는 멀쩡해 보인다.
-  ///   원본은 <c>dll/barcode/third_party/backend/dmatrix.h</c> 의
-  ///   <c>dm_matrixH</c>/<c>dm_matrixW</c> 다. zint 를 올리면 이 표를 대조할 것.
+  ///   Warning: the order must be the same as the zint table. <c>ToOptions</c> passes the ordinal as
+  ///   <c>Option2</c> (automatic is 0). zint lists square and rectangle (DMRE) mixed, so writing "squares first,
+  ///   rectangles later" goes off from the 9th on: a size different from the one specified comes out while the barcode
+  ///   itself looks fine. The source is <c>dm_matrixH</c>/<c>dm_matrixW</c> in
+  ///   <c>dll/barcode/third_party/backend/dmatrix.h</c>. When upgrading zint, check this table against it.
   /// </remarks>
   TBarcodeDataMatrixSize = (
-    /// <summary>데이터에 맞춰 zint 가 고른다.</summary>
+    /// <summary>zint chooses according to the data.</summary>
     dmsAuto,
     dms10x10, dms12x12, dms8x18,  dms14x14,
     dms8x32,  dms16x16, dms12x26, dms18x18,
@@ -142,246 +139,246 @@ type
     dms104x104, dms120x120, dms132x132, dms144x144
   );
 
-  /// <summary>DataMatrix 자동 크기 선택 방식.</summary>
+  /// <summary>DataMatrix automatic size selection method.</summary>
   TBarcodeDataMatrixShape = (
-    /// <summary>정사각·직사각 모두 후보. DMRE 는 제외한다(zint 기본).</summary>
+    /// <summary>Both square and rectangle are candidates. DMRE excluded (zint default).</summary>
     dmshAny,
-    /// <summary>정사각만 고른다.</summary>
+    /// <summary>Chooses square only.</summary>
     dmshSquare,
-    /// <summary>DMRE(확장 직사각) 크기까지 후보에 넣는다.</summary>
+    /// <summary>Also includes DMRE (extended rectangle) sizes as candidates.</summary>
     dmshDmre
   );
 
-  /// <summary>DataMatrix 옵션.</summary>
+  /// <summary>DataMatrix options.</summary>
   TBarcodeDataMatrixOptions = record
-    /// <summary>심볼 크기. <c>dmsAuto</c> 면 <c>Shape</c> 가 후보를 정한다.</summary>
+    /// <summary>Symbol size. If <c>dmsAuto</c>, <c>Shape</c> decides the candidates.</summary>
     Size: TBarcodeDataMatrixSize;
-    /// <summary>자동일 때 어떤 크기를 후보로 볼지.</summary>
+    /// <summary>Which sizes are candidates when automatic.</summary>
     Shape: TBarcodeDataMatrixShape;
-    /// <summary>Extended Channel Interpretation. 0 이면 지정하지 않음.</summary>
-    /// <remarks>UTF-8 데이터는 26 이다.</remarks>
+    /// <summary>Extended Channel Interpretation. 0 means not specified.</summary>
+    /// <remarks>26 for UTF-8 data.</remarks>
     Eci: Integer;
 
-    /// <summary>기본값 — 크기 자동.</summary>
+    /// <summary>Default: automatic size.</summary>
     class function Create: TBarcodeDataMatrixOptions; static;
-    /// <summary>엔진 옵션으로 옮긴다.</summary>
+    /// <summary>Converts to engine options.</summary>
     function ToOptions: TBarcodeOptions;
   end;
 {$ENDREGION}
 
 {$REGION 'Aztec'}
-  /// <summary>Aztec 오류정정 수준.</summary>
+  /// <summary>Aztec error correction level.</summary>
   /// <remarks>
-  ///   주의: zint 는 <b>수준 1~4</b> 를 받지 백분율을 받지 않는다(1=10%, 2=23%, 3=36%, 4=50%).
-  ///   백분율을 그대로 넘기면 범위를 벗어나 인코딩이 실패한다.
+  ///   Warning: zint takes levels 1 to 4, not percentages (1=10%, 2=23%, 3=36%, 4=50%).
+  ///   Passing a percentage as is is out of range and encoding fails.
   /// </remarks>
   TBarcodeAztecErrorLevel = (
-    /// <summary>데이터 길이에 맞춰 zint 가 고른다(약 23%).</summary>
+    /// <summary>zint chooses according to data length (about 23%).</summary>
     aelAuto,
-    /// <summary>약 10%.</summary>
+    /// <summary>About 10%.</summary>
     aelPercent10,
-    /// <summary>약 23%.</summary>
+    /// <summary>About 23%.</summary>
     aelPercent23,
-    /// <summary>약 36%.</summary>
+    /// <summary>About 36%.</summary>
     aelPercent36,
-    /// <summary>약 50%.</summary>
+    /// <summary>About 50%.</summary>
     aelPercent50
   );
 
-  /// <summary>Aztec·Aztec Rune 옵션.</summary>
+  /// <summary>Aztec and Aztec Rune options.</summary>
   TBarcodeAztecOptions = record
-    /// <summary>오류정정 수준.</summary>
+    /// <summary>Error correction level.</summary>
     ErrorLevel: TBarcodeAztecErrorLevel;
-    /// <summary>심볼 크기 1~36. 0 이면 자동.</summary>
-    /// <remarks>1~4 는 컴팩트 Aztec, 5~36 은 전체 Aztec 의 레이어 수다.</remarks>
+    /// <summary>Symbol size 1 to 36. 0 means automatic.</summary>
+    /// <remarks>1 to 4 are Compact Aztec, 5 to 36 the number of layers of full Aztec.</remarks>
     Size: Integer;
-    /// <summary>Extended Channel Interpretation. 0 이면 지정하지 않음.</summary>
+    /// <summary>Extended Channel Interpretation. 0 means not specified.</summary>
     Eci: Integer;
-    /// <summary>한자·가나를 압축해 담는다.</summary>
+    /// <summary>Holds Kanji and Kana compressed.</summary>
     FullMultibyte: Boolean;
 
-    /// <summary>기본값 — 전부 자동.</summary>
+    /// <summary>Default: everything automatic.</summary>
     class function Create: TBarcodeAztecOptions; static;
-    /// <summary>엔진 옵션으로 옮긴다.</summary>
+    /// <summary>Converts to engine options.</summary>
     function ToOptions: TBarcodeOptions;
   end;
 {$ENDREGION}
 
 {$REGION 'MaxiCode'}
-  /// <summary>MaxiCode 모드.</summary>
-  /// <remarks>zint <c>Option1</c> = 2~6. 모드 2·3 은 우편번호를 담는 구조화 캐리어 메시지다.</remarks>
+  /// <summary>MaxiCode mode.</summary>
+  /// <remarks>zint <c>Option1</c> = 2 to 6. Modes 2 and 3 are structured carrier messages holding a postal code.</remarks>
   TBarcodeMaxiCodeMode = (
-    /// <summary>모드 2 — 숫자 우편번호(미국).</summary>
+    /// <summary>Mode 2: numeric postal code (US).</summary>
     mcmMode2,
-    /// <summary>모드 3 — 영숫자 우편번호(그 외 국가).</summary>
+    /// <summary>Mode 3: alphanumeric postal code (other countries).</summary>
     mcmMode3,
-    /// <summary>모드 4 — 표준 심볼. 기본값이다.</summary>
+    /// <summary>Mode 4: standard symbol. The default.</summary>
     mcmMode4,
-    /// <summary>모드 5 — 강화된 오류정정.</summary>
+    /// <summary>Mode 5: enhanced error correction.</summary>
     mcmMode5,
-    /// <summary>모드 6 — 리더 프로그래밍.</summary>
+    /// <summary>Mode 6: reader programming.</summary>
     mcmMode6
   );
 
-  /// <summary>MaxiCode 옵션.</summary>
+  /// <summary>MaxiCode options.</summary>
   TBarcodeMaxiCodeOptions = record
-    /// <summary>모드.</summary>
+    /// <summary>Mode.</summary>
     Mode: TBarcodeMaxiCodeMode;
-    /// <summary>Extended Channel Interpretation. 0 이면 지정하지 않음.</summary>
+    /// <summary>Extended Channel Interpretation. 0 means not specified.</summary>
     Eci: Integer;
 
-    /// <summary>기본값 — 모드 4.</summary>
+    /// <summary>Default: mode 4.</summary>
     class function Create: TBarcodeMaxiCodeOptions; static;
-    /// <summary>엔진 옵션으로 옮긴다.</summary>
+    /// <summary>Converts to engine options.</summary>
     function ToOptions: TBarcodeOptions;
   end;
 {$ENDREGION}
 
 {$REGION 'GS1'}
-  /// <summary>GS1 데이터에서 응용 식별자(AI)를 어떤 괄호로 적을지.</summary>
+  /// <summary>Which brackets to write application identifiers (AI) with in GS1 data.</summary>
   TBarcodeGS1Syntax = (
-    /// <summary>대괄호 — <c>[01]09501101530003</c>. zint 기본이다.</summary>
+    /// <summary>Square brackets: <c>[01]09501101530003</c>. zint default.</summary>
     gsBracket,
-    /// <summary>소괄호 — <c>(01)09501101530003</c>. GS1 문서 표기이자 사람이 쓰는 꼴이다.</summary>
+    /// <summary>Round brackets: <c>(01)09501101530003</c>. The notation of GS1 documents and what people write.</summary>
     gsParenthesis
   );
 {$ENDREGION}
 
 {$REGION '회전'}
-  /// <summary>심볼을 돌려 그리는 각도.</summary>
+  /// <summary>Angle at which the symbol is drawn rotated.</summary>
   /// <remarks>
-  ///   주의: <b>90도 단위만 둔다.</b> 임의 각도로 돌리면 모듈 경계가 픽셀 격자에 맞지 않아
-  ///   바 폭이 들쭉날쭉해지고, 그 순간 판독이 무너진다(리더는 절대 폭이 아니라 폭
-  ///   <b>비율</b>로 해독한다). 세로 라벨처럼 실제로 필요한 것은 사분면 회전이다.
+  ///   Warning: only multiples of 90 degrees. Rotating by an arbitrary angle misaligns module boundaries with the
+  ///   pixel grid, making bar widths uneven, and reading breaks at that moment (readers decode by width ratios,
+  ///   not absolute widths). What is actually needed, such as vertical labels, is quadrant rotation.
   /// </remarks>
   TBarcodeAngle = (
-    /// <summary>돌리지 않음.</summary>
+    /// <summary>Not rotated.</summary>
     ba0,
-    /// <summary>시계방향 90도 — 아래에서 위로 읽는 세로 배치.</summary>
+    /// <summary>90 degrees clockwise: a vertical layout read from bottom to top.</summary>
     ba90,
-    /// <summary>180도.</summary>
+    /// <summary>180 degrees.</summary>
     ba180,
-    /// <summary>시계방향 270도 — 위에서 아래로 읽는 세로 배치.</summary>
+    /// <summary>270 degrees clockwise: a vertical layout read from top to bottom.</summary>
     ba270
   );
 {$ENDREGION}
 
 {$REGION 'HRT'}
-  /// <summary>사람이 읽는 텍스트(HRT)를 심볼의 어느 쪽에 둘지.</summary>
+  /// <summary>Which side of the symbol to put the human readable text (HRT) on.</summary>
   TBarcodeTextPosition = (
-    /// <summary>zint 가 정한 자리 그대로 — 대개 심볼 아래다.</summary>
+    /// <summary>Where zint put it: usually below the symbol.</summary>
     btpDefault,
-    /// <summary>심볼 위. 심볼을 아래로 밀어 자리를 만든다.</summary>
+    /// <summary>Above the symbol. Pushes the symbol down to make room.</summary>
     btpTop
   );
 
 {$ENDREGION}
 
 {$REGION 'Composite'}
-  /// <summary>GS1 Composite 의 2D 성분 방식.</summary>
+  /// <summary>2D component method of GS1 Composite.</summary>
   /// <remarks>
-  ///   zint <c>Option1</c> = 1(CC-A)·2(CC-B)·3(CC-C). 담을 수 있는 양이 A &lt; B &lt; C 다.
-  ///   주의: CC-C 는 <b>GS1-128 위에만</b> 얹을 수 있다 — DataBar 계열에 지정하면 실패한다.
+  ///   zint <c>Option1</c> = 1(CC-A), 2(CC-B), 3(CC-C). The capacity is A &lt; B &lt; C.
+  ///   Warning: CC-C can only be put on GS1-128: specifying it for the DataBar family fails.
   /// </remarks>
   TBarcodeCompositeMode = (
-    /// <summary>데이터 길이에 맞춰 zint 가 고른다. 대개 이대로 둔다.</summary>
+    /// <summary>zint chooses according to data length. Usually leave it as is.</summary>
     ccmAuto,
-    /// <summary>CC-A — MicroPDF417 기반의 가장 작은 형식.</summary>
+    /// <summary>CC-A: the smallest format, based on MicroPDF417.</summary>
     ccmCcA,
-    /// <summary>CC-B — MicroPDF417 기반. CC-A 보다 많이 담는다.</summary>
+    /// <summary>CC-B: based on MicroPDF417. Holds more than CC-A.</summary>
     ccmCcB,
-    /// <summary>CC-C — PDF417 기반. GS1-128 전용이다.</summary>
+    /// <summary>CC-C: based on PDF417. GS1-128 only.</summary>
     ccmCcC
   );
 
   /// <summary>
-  ///   GS1 Composite 옵션 — 선형 성분과 2D 성분이 <b>한 심볼</b>로 인코딩된다.
+  ///   GS1 Composite options: the linear component and the 2D component are encoded as one symbol.
   /// </summary>
   /// <remarks>
-  ///   주의: <b>데이터가 둘이다.</b> 2D 성분은 <c>Encode</c> 의 <c>AData</c> 로, 선형 성분은
-  ///   여기 <see cref="Linear"/> 로 넣는다. 순서를 뒤집으면 zint 가
-  ///   <c>No primary (linear component)</c> 로 실패하거나 선형에 안 맞는 데이터라며
-  ///   거부하므로, 조용히 틀리지는 않는다.
+  ///   Warning: there are two pieces of data. The 2D component goes in <c>Encode</c>'s <c>AData</c>, the linear
+  ///   component here in <see cref="Linear"/>. Reversing the order makes zint fail with
+  ///   <c>No primary (linear component)</c> or reject it as data that does not fit the linear code, so it does not go
+  ///   wrong silently.
   /// </remarks>
   TBarcodeCompositeOptions = record
-    /// <summary>2D 성분 방식.</summary>
+    /// <summary>2D component method.</summary>
     Mode: TBarcodeCompositeMode;
-    /// <summary>선형 성분 데이터. 비우면 인코딩이 실패한다.</summary>
-    /// <remarks>심볼로지가 요구하는 형식을 지켜야 한다 — EAN-13 이면 숫자 12~13자리,
-    ///   GS1-128·DataBar 면 AI 를 갖춘 GS1 데이터다.</remarks>
+    /// <summary>Linear component data. Leaving it empty makes encoding fail.</summary>
+    /// <remarks>Must follow the format the symbology requires: 12 to 13 digits for EAN-13, GS1 data with AIs for
+    ///   GS1-128/DataBar.</remarks>
     Linear: string;
-    /// <summary>AI 를 어떤 괄호로 적었는지. 2D 성분과 선형 성분에 함께 적용된다.</summary>
+    /// <summary>Which brackets the AIs are written with. Applies to both the 2D and linear components.</summary>
     GS1Syntax: TBarcodeGS1Syntax;
 
-    /// <summary>기본값 — 방식 자동, AI 는 소괄호.</summary>
+    /// <summary>Default: automatic method, AIs in round brackets.</summary>
     class function Create: TBarcodeCompositeOptions; static;
-    /// <summary>엔진 옵션으로 옮긴다.</summary>
-    /// <remarks>Composite 는 언제나 GS1 데이터라 <c>InputMode</c> 를 함께 세운다.</remarks>
+    /// <summary>Converts to engine options.</summary>
+    /// <remarks>Composite is always GS1 data, so <c>InputMode</c> is set as well.</remarks>
     function ToOptions: TBarcodeOptions;
   end;
 {$ENDREGION}
 
 const
-  /// <summary>QR 오류정정 수준 → zint <c>Option1</c>.</summary>
+  /// <summary>QR error correction level → zint <c>Option1</c>.</summary>
   BARCODE_QR_ECC: array[TBarcodeQRErrorLevel] of Integer = (1, 2, 3, 4);
 
-  /// <summary>Aztec 오류정정 수준 → zint <c>Option1</c>. 자동은 0(지정하지 않음).</summary>
+  /// <summary>Aztec error correction level → zint <c>Option1</c>. Automatic is 0 (not specified).</summary>
   BARCODE_AZTEC_ECC: array[TBarcodeAztecErrorLevel] of Integer = (0, 1, 2, 3, 4);
 
-  /// <summary>MaxiCode 모드 → zint <c>Option1</c>.</summary>
+  /// <summary>MaxiCode mode → zint <c>Option1</c>.</summary>
   BARCODE_MAXICODE_MODE: array[TBarcodeMaxiCodeMode] of Integer = (2, 3, 4, 5, 6);
 
-  /// <summary>Composite 2D 성분 방식 → zint <c>Option1</c>. 자동은 0(지정하지 않음).</summary>
+  /// <summary>Composite 2D component method → zint <c>Option1</c>. Automatic is 0 (not specified).</summary>
   BARCODE_COMPOSITE_MODE: array[TBarcodeCompositeMode] of Integer = (0, 1, 2, 3);
 
-  /// <summary>zint <c>input_mode</c> — 데이터를 GS1 로 해석한다.</summary>
+  /// <summary>zint <c>input_mode</c>: interpret data as GS1.</summary>
   BARCODE_GS1_MODE = 2;
-  /// <summary>zint <c>input_mode</c> 비트 — AI 를 소괄호로 적는다.</summary>
+  /// <summary>zint <c>input_mode</c> bit: AIs are written with round brackets.</summary>
   BARCODE_GS1PARENS_MODE = $0010;
-  /// <summary>zint <c>input_mode</c> — 데이터가 UTF-8 이다.</summary>
+  /// <summary>zint <c>input_mode</c>: the data is UTF-8.</summary>
   BARCODE_UNICODE_MODE = 1;
-  /// <summary>zint <c>input_mode</c> 비트 — <c>Height</c> 를 <b>행 하나</b>의 높이로 읽는다.</summary>
+  /// <summary>zint <c>input_mode</c> bit: read <c>Height</c> as the height of one row.</summary>
   BARCODE_HEIGHTPERROW_MODE = $0040;
   /// <summary>
-  ///   zint <c>input_mode</c> 의 <b>낮은 세 비트</b> — 자료 해석 방식(Data/Unicode/GS1).
+  ///   Low three bits of zint <c>input_mode</c>: the data interpretation mode (Data/Unicode/GS1).
   /// </summary>
   /// <remarks>
-  ///   주의: 이 자리는 <b>비트 플래그가 아니라 값</b>이다(0=Data · 1=Unicode · 2=GS1).
-  ///   그 위(<c>$0008</c> 이상)는 플래그다. 해석 방식을 바꿀 때 <c>InputMode</c> 를
-  ///   통째로 대입하면 위쪽 <b>플래그가 함께 지워진다</b>.
+  ///   Warning: this place is a value, not bit flags (0=Data, 1=Unicode, 2=GS1).
+  ///   Above it (<c>$0008</c> and up) are flags. Assigning <c>InputMode</c> as a whole when changing the interpretation
+  ///   mode erases the upper flags too.
   /// </remarks>
   BARCODE_INPUT_MODE_MASK = $0007;
 
-  /// <summary>zint <c>Option3</c> — 한자·가나 압축을 켠다.</summary>
+  /// <summary>zint <c>Option3</c>: turns on Kanji/Kana compression.</summary>
   BARCODE_FULL_MULTIBYTE = 200;
-  /// <summary>zint <c>Option3</c> — DataMatrix 자동 선택에서 정사각만 본다.</summary>
+  /// <summary>zint <c>Option3</c>: look only at squares in DataMatrix automatic selection.</summary>
   BARCODE_DM_SQUARE = 100;
-  /// <summary>zint <c>Option3</c> — DataMatrix 자동 선택에 DMRE 를 넣는다.</summary>
+  /// <summary>zint <c>Option3</c>: include DMRE in DataMatrix automatic selection.</summary>
   BARCODE_DM_DMRE = 101;
 
-  /// <summary>UTF-8 을 뜻하는 ECI 번호.</summary>
+  /// <summary>ECI number meaning UTF-8.</summary>
   BARCODE_ECI_UTF8 = 26;
 
 type
 {$REGION 'published 설정 객체'}
-  /// <summary>디자이너에 노출되는 심볼로지 설정의 공통 조상.</summary>
+  /// <summary>Common ancestor of the symbology settings exposed in the designer.</summary>
   /// <remarks>
-  ///   주의: 레코드는 <c>published</c> 될 수 없다 — 그래서 값은 레코드로 두고, 디자이너에
-  ///   내보낼 표면만 이 <c>TPersistent</c> 가지로 감싼다. 값을 바꾸면
-  ///   <see cref="OnChange"/> 로 알려 소유 컨트롤이 다시 인코딩하게 한다.
+  ///   Warning: records cannot be <c>published</c>: so values stay in records and only the surface exposed to the
+  ///   designer is wrapped in this <c>TPersistent</c> branch. Changing a value is reported with
+  ///   <see cref="OnChange"/> so the owning control re-encodes.
   /// </remarks>
   TBarcodeSettings = class(TPersistent)
   private
     FOnChange: TNotifyEvent;
   protected
-    /// <summary>값이 바뀌었음을 소유자에게 알린다.</summary>
+    /// <summary>Notifies the owner that a value changed.</summary>
     procedure Changed;
   public
-    /// <summary>값이 바뀔 때 발생. 소유 컨트롤이 재인코딩에 쓴다.</summary>
+    /// <summary>Fired when a value changes. The owning control uses it to re-encode.</summary>
     property OnChange: TNotifyEvent read FOnChange write FOnChange;
   end;
 
-  /// <summary>QR·MicroQR·rMQR 설정.</summary>
+  /// <summary>QR, MicroQR and rMQR settings.</summary>
   TBarcodeQRSettings = class(TBarcodeSettings)
   private
     FValue: TBarcodeQROptions;
@@ -398,23 +395,23 @@ type
     constructor Create;
 
     procedure Assign(ASource: TPersistent); override;
-    /// <summary>엔진 옵션으로 옮긴다.</summary>
+    /// <summary>Converts to engine options.</summary>
     function  ToOptions: TBarcodeOptions;
-    /// <summary>레코드 값 그대로.</summary>
+    /// <summary>The record value as is.</summary>
     property Value: TBarcodeQROptions read FValue write FValue;
   published
-    /// <summary>오류정정 수준. 로고를 얹으면 <c>qelHigh</c> 가 필요하다.</summary>
+    /// <summary>Error correction level. <c>qelHigh</c> is needed if a logo is put on top.</summary>
     property ErrorLevel: TBarcodeQRErrorLevel read GetErrorLevel write SetErrorLevel
       default qelMedium;
-    /// <summary>버전(심볼 크기) 1~40. 0 이면 자동.</summary>
+    /// <summary>Version (symbol size) 1 to 40. 0 means automatic.</summary>
     property Version: Integer read GetVersion write SetVersion default 0;
-    /// <summary>Extended Channel Interpretation. 0 이면 지정하지 않음.</summary>
+    /// <summary>Extended Channel Interpretation. 0 means not specified.</summary>
     property Eci: Integer read GetEci write SetEci default 0;
-    /// <summary>한자·가나 압축을 켤지.</summary>
+    /// <summary>Whether to turn on Kanji/Kana compression.</summary>
     property FullMultibyte: Boolean read GetFullMultibyte write SetFullMultibyte default False;
   end;
 
-  /// <summary>PDF417·MicroPDF417 설정.</summary>
+  /// <summary>PDF417 and MicroPDF417 settings.</summary>
   TBarcodePdf417Settings = class(TBarcodeSettings)
   private
     FValue: TBarcodePdf417Options;
@@ -433,33 +430,33 @@ type
     constructor Create;
 
     procedure Assign(ASource: TPersistent); override;
-    /// <summary>엔진 옵션으로 옮긴다.</summary>
+    /// <summary>Converts to engine options.</summary>
     function  ToOptions: TBarcodeOptions;
-    /// <summary>레코드 값 그대로.</summary>
+    /// <summary>The record value as is.</summary>
     property Value: TBarcodePdf417Options read FValue write FValue;
   published
-    /// <summary>오류정정 수준.</summary>
+    /// <summary>Error correction level.</summary>
     property ErrorLevel: TBarcodePdf417ErrorLevel read GetErrorLevel write SetErrorLevel
       default pelAuto;
-    /// <summary>데이터 열 수 1~30. 0 이면 자동.</summary>
+    /// <summary>Number of data columns 1 to 30. 0 means automatic.</summary>
     property Columns: Integer read GetColumns write SetColumns default 0;
-    /// <summary>행 수 3~90. 0 이면 자동.</summary>
+    /// <summary>Number of rows 3 to 90. 0 means automatic.</summary>
     property Rows: Integer read GetRows write SetRows default 0;
     /// <summary>
-    ///   한 행의 높이(모듈). 0 이면 zint 기본(PDF417 3X · MicroPDF417 2X).
+    ///   Height of one row (modules). 0 means zint default (PDF417 3X, MicroPDF417 2X).
     /// </summary>
     /// <remarks>
-    ///   주의: <b>PDF417 은 세로 크기를 바꿀 수 있다</b> — 적층형이라 행마다 선형 코드처럼
-    ///   읽으므로 행이 높아져도 판독에 지장이 없다. 규격 최소는 3X 이고 그 아래로
-    ///   내리면 zint 가 경고만 낸다(심볼은 나온다). 상한은 없다.
-    ///   자세한 내용은 <see cref="TBarcodePdf417Options.RowHeight"/>.
+    ///   Warning: PDF417 can change its vertical size: being stacked, each row is read like a linear code, so
+    ///   taller rows do not hinder reading. The specification minimum is 3X and going below only makes zint warn
+    ///   (the symbol still comes out). There is no upper limit.
+    ///   For details see <see cref="TBarcodePdf417Options.RowHeight"/>.
     /// </remarks>
     property RowHeight: Integer read GetRowHeight write SetRowHeight default 0;
-    /// <summary>Extended Channel Interpretation. 0 이면 지정하지 않음.</summary>
+    /// <summary>Extended Channel Interpretation. 0 means not specified.</summary>
     property Eci: Integer read GetEci write SetEci default 0;
   end;
 
-  /// <summary>DataMatrix 설정.</summary>
+  /// <summary>DataMatrix settings.</summary>
   TBarcodeDataMatrixSettings = class(TBarcodeSettings)
   private
     FValue: TBarcodeDataMatrixOptions;
@@ -474,20 +471,20 @@ type
     constructor Create;
 
     procedure Assign(ASource: TPersistent); override;
-    /// <summary>엔진 옵션으로 옮긴다.</summary>
+    /// <summary>Converts to engine options.</summary>
     function  ToOptions: TBarcodeOptions;
-    /// <summary>레코드 값 그대로.</summary>
+    /// <summary>The record value as is.</summary>
     property Value: TBarcodeDataMatrixOptions read FValue write FValue;
   published
-    /// <summary>심볼 크기. 주의: 서수가 .dfm 에 저장되므로 열거형 순서를 바꾸면 안 된다.</summary>
+    /// <summary>Symbol size. Warning: the ordinal is stored in the form file, so the enum order must not change.</summary>
     property Size: TBarcodeDataMatrixSize read GetSize write SetSize default dmsAuto;
-    /// <summary>자동일 때 어떤 크기를 후보로 볼지.</summary>
+    /// <summary>Which sizes are candidates when automatic.</summary>
     property Shape: TBarcodeDataMatrixShape read GetShape write SetShape default dmshAny;
-    /// <summary>Extended Channel Interpretation. UTF-8 이면 26.</summary>
+    /// <summary>Extended Channel Interpretation. 26 for UTF-8.</summary>
     property Eci: Integer read GetEci write SetEci default 0;
   end;
 
-  /// <summary>Aztec·Aztec Rune 설정.</summary>
+  /// <summary>Aztec and Aztec Rune settings.</summary>
   TBarcodeAztecSettings = class(TBarcodeSettings)
   private
     FValue: TBarcodeAztecOptions;
@@ -504,23 +501,23 @@ type
     constructor Create;
 
     procedure Assign(ASource: TPersistent); override;
-    /// <summary>엔진 옵션으로 옮긴다.</summary>
+    /// <summary>Converts to engine options.</summary>
     function  ToOptions: TBarcodeOptions;
-    /// <summary>레코드 값 그대로.</summary>
+    /// <summary>The record value as is.</summary>
     property Value: TBarcodeAztecOptions read FValue write FValue;
   published
-    /// <summary>오류정정 수준.</summary>
+    /// <summary>Error correction level.</summary>
     property ErrorLevel: TBarcodeAztecErrorLevel read GetErrorLevel write SetErrorLevel
       default aelAuto;
-    /// <summary>심볼 크기 1~36. 0 이면 자동.</summary>
+    /// <summary>Symbol size 1 to 36. 0 means automatic.</summary>
     property Size: Integer read GetSize write SetSize default 0;
-    /// <summary>Extended Channel Interpretation. 0 이면 지정하지 않음.</summary>
+    /// <summary>Extended Channel Interpretation. 0 means not specified.</summary>
     property Eci: Integer read GetEci write SetEci default 0;
-    /// <summary>한자·가나 압축을 켤지.</summary>
+    /// <summary>Whether to turn on Kanji/Kana compression.</summary>
     property FullMultibyte: Boolean read GetFullMultibyte write SetFullMultibyte default False;
   end;
 
-  /// <summary>MaxiCode 설정.</summary>
+  /// <summary>MaxiCode settings.</summary>
   TBarcodeMaxiCodeSettings = class(TBarcodeSettings)
   private
     FValue: TBarcodeMaxiCodeOptions;
@@ -533,25 +530,25 @@ type
     constructor Create;
 
     procedure Assign(ASource: TPersistent); override;
-    /// <summary>엔진 옵션으로 옮긴다.</summary>
+    /// <summary>Converts to engine options.</summary>
     function  ToOptions: TBarcodeOptions;
-    /// <summary>레코드 값 그대로.</summary>
+    /// <summary>The record value as is.</summary>
     property Value: TBarcodeMaxiCodeOptions read FValue write FValue;
   published
-    /// <summary>모드.</summary>
+    /// <summary>Mode.</summary>
     property Mode: TBarcodeMaxiCodeMode read GetMode write SetMode default mcmMode4;
-    /// <summary>Extended Channel Interpretation. 0 이면 지정하지 않음.</summary>
+    /// <summary>Extended Channel Interpretation. 0 means not specified.</summary>
     property Eci: Integer read GetEci write SetEci default 0;
   end;
 
-  /// <summary>HRT 표시 설정.</summary>
+  /// <summary>HRT display settings.</summary>
   /// <remarks>
-  ///   주의: <b>글꼴을 <c>TFont</c> 로 두지 않는다</b> — 그러면 이 패키지가 VCL 에 매이고,
-  ///   D2D 는 어차피 가족 이름·크기·굵기·기울임으로 글꼴을 잡는다. 화면 표현을 쥔 쪽이
-  ///   그 넷을 그대로 쓰면 되고, 폼에서 <c>TFont</c> 를 쓰고 싶으면 호출부가 옮기면 된다.
+  ///   Warning: the font is not kept as a <c>TFont</c>: that would tie this package to the VCL, and D2D picks
+  ///   the font by family name, size, weight and italic anyway. Whoever handles the screen rendering uses those four as
+  ///   they are, and if a <c>TFont</c> is wanted on the form, the caller copies it over.
   ///
-  ///   주의: HRT 는 <b>장식이 아니다</b> — 리더가 못 읽었을 때 사람이 손으로 치는 최후 수단이다.
-  ///   숫자 판별이 쉬운 등폭 글꼴을 유지할 것(<c>0</c>/<c>O</c>, <c>1</c>/<c>l</c>).
+  ///   Warning: HRT is not decoration: it is the last resort for a person to type by hand when the reader fails.
+  ///   Keep a monospace font whose digits are easy to tell apart (<c>0</c>/<c>O</c>, <c>1</c>/<c>l</c>).
   /// </remarks>
   TBarcodeTextSettings = class(TBarcodeSettings)
   private
@@ -571,22 +568,22 @@ type
 
     procedure Assign(ASource: TPersistent); override;
   published
-    /// <summary>글꼴 가족. 비우면 컨트롤 기본(등폭)을 쓴다.</summary>
+    /// <summary>Font family. If empty, uses the control default (monospace).</summary>
     property FontName: string read FFontName write SetFontName;
-    /// <summary>글꼴 크기(pt). <b>0 이면 zint 가 정한 크기</b>를 배율에 맞춰 쓴다.</summary>
-    /// <remarks>주의: 고정 크기를 주면 컨트롤을 줄였을 때 글자가 바를 덮는다 —
-    ///   0(자동)이 안전하다.</remarks>
+    /// <summary>Font size (pt). If 0, uses the size zint decided, fitted to the scale.</summary>
+    /// <remarks>Warning: giving a fixed size makes the text cover the bars when the control is shrunk:
+    ///   0 (automatic) is safe.</remarks>
     property FontSize: Single read FFontSize write SetFontSize;
-    /// <summary>굵은 글꼴 여부.</summary>
+    /// <summary>Whether the font is bold.</summary>
     property Bold: Boolean read FBold write SetBold default False;
-    /// <summary>기울임 글꼴 여부.</summary>
+    /// <summary>Whether the font is italic.</summary>
     property Italic: Boolean read FItalic write SetItalic default False;
-    /// <summary>심볼의 어느 쪽에 둘지.</summary>
+    /// <summary>Which side of the symbol to put it on.</summary>
     property Position: TBarcodeTextPosition read FPosition write SetPosition
       default btpDefault;
   end;
 
-  /// <summary>GS1 Composite 설정.</summary>
+  /// <summary>GS1 Composite settings.</summary>
   TBarcodeCompositeSettings = class(TBarcodeSettings)
   private
     FValue: TBarcodeCompositeOptions;
@@ -601,71 +598,71 @@ type
     constructor Create;
 
     procedure Assign(ASource: TPersistent); override;
-    /// <summary>엔진 옵션으로 옮긴다.</summary>
+    /// <summary>Converts to engine options.</summary>
     function  ToOptions: TBarcodeOptions;
-    /// <summary>레코드 값 그대로.</summary>
+    /// <summary>The record value as is.</summary>
     property Value: TBarcodeCompositeOptions read FValue write FValue;
   published
-    /// <summary>2D 성분 방식.</summary>
+    /// <summary>2D component method.</summary>
     property Mode: TBarcodeCompositeMode read GetMode write SetMode default ccmAuto;
-    /// <summary>선형 성분 데이터. 주의: 비우면 인코딩이 실패한다.</summary>
+    /// <summary>Linear component data. Warning: leaving it empty makes encoding fail.</summary>
     property Linear: string read GetLinear write SetLinear;
-    /// <summary>AI 를 어떤 괄호로 적었는지.</summary>
+    /// <summary>Which brackets the AIs are written with.</summary>
     property GS1Syntax: TBarcodeGS1Syntax read GetGS1Syntax write SetGS1Syntax
       default gsParenthesis;
   end;
 {$ENDREGION}
 
 /// <summary>
-///   이 심볼로지가 <b>GS1 Composite</b> 인지 — 선형 성분을 따로 받아야 하는 것.
+///   Whether this symbology is GS1 Composite: one that takes a separate linear component.
 /// </summary>
-/// <param name="ASymbology">대상 심볼로지.</param>
-/// <returns>Composite 면 True.</returns>
+/// <param name="ASymbology">Target symbology.</param>
+/// <returns>True if Composite.</returns>
 /// <remarks>
-///   주의: Composite 심볼은 <b>데이터가 둘</b>이다. 2D 성분은 평소처럼 <c>AData</c> 로,
-///   선형 성분은 <c>TBarcodeOptions.Primary</c> 로 넣는다. 선형 성분을 비우면
-///   zint 가 <c>No primary (linear component)</c> 로 실패한다.
+///   Warning: a Composite symbol has two pieces of data. The 2D component goes in <c>AData</c> as usual and the
+///   linear component in <c>TBarcodeOptions.Primary</c>. Leaving the linear component empty makes zint fail with
+///   <c>No primary (linear component)</c>.
 /// </remarks>
 function BarcodeIsComposite(ASymbology: TBarcodeSymbology): Boolean;
 
-/// <summary>이 심볼로지가 <c>TBarcodeQROptions</c> 를 쓰는지.</summary>
+/// <summary>Whether this symbology uses <c>TBarcodeQROptions</c>.</summary>
 function BarcodeIsQRFamily(ASymbology: TBarcodeSymbology): Boolean;
-/// <summary>이 심볼로지가 <c>TBarcodePdf417Options</c> 를 쓰는지.</summary>
+/// <summary>Whether this symbology uses <c>TBarcodePdf417Options</c>.</summary>
 function BarcodeIsPdf417Family(ASymbology: TBarcodeSymbology): Boolean;
-/// <summary>이 심볼로지가 <c>TBarcodeDataMatrixOptions</c> 를 쓰는지.</summary>
+/// <summary>Whether this symbology uses <c>TBarcodeDataMatrixOptions</c>.</summary>
 function BarcodeIsDataMatrixFamily(ASymbology: TBarcodeSymbology): Boolean;
-/// <summary>이 심볼로지가 <c>TBarcodeAztecOptions</c> 를 쓰는지.</summary>
+/// <summary>Whether this symbology uses <c>TBarcodeAztecOptions</c>.</summary>
 function BarcodeIsAztecFamily(ASymbology: TBarcodeSymbology): Boolean;
-/// <summary>이 심볼로지가 <c>TBarcodeMaxiCodeOptions</c> 를 쓰는지.</summary>
+/// <summary>Whether this symbology uses <c>TBarcodeMaxiCodeOptions</c>.</summary>
 function BarcodeIsMaxiCodeFamily(ASymbology: TBarcodeSymbology): Boolean;
 
 /// <summary>
-///   이 심볼로지가 <b>적층형</b>인지 — 선형 코드를 여러 줄로 쌓은 것.
+///   Whether this symbology is stacked: linear code stacked in several rows.
 /// </summary>
-/// <param name="ASymbology">대상 심볼로지.</param>
-/// <returns>적층형이면 True.</returns>
+/// <param name="ASymbology">Target symbology.</param>
+/// <returns>True if stacked.</returns>
 /// <remarks>
-///   주의: <b>세로로 늘여도 되는가</b>를 가르는 판정이다. 적층형은 각 행을 <b>선형 코드처럼</b>
-///   읽으므로 행 높이가 모듈 폭(X)과 묶여 있지 않다 — PDF417 의 규격 행 높이는 3X 이고
-///   그보다 높여도 판독에 지장이 없다. 반대로 매트릭스형(QR·DataMatrix·Aztec·DotCode)은
-///   가로세로가 같은 격자라 <b>늘이면 격자가 깨진다</b>.
-///   <para>주의: "행이 둘 이상인가"(<c>Rows > 1</c>)로 가르면 안 된다 — 그러면 적층형까지
-///   정사각으로 묶여 <b>PDF417 이 세로로 안 늘어난다</b> — "PDF417 은 세로 조절이 안 된다"는
-///   오해가 여기서 나온다.</para>
-///   <para>주의: zint 에는 이것을 알려 주는 능력 비트가 <b>없다</b>. <c>ZINT_CAP_STACKABLE</c> 은
-///   "다른 심볼과 <b>함께 쌓을 수 있는가</b>"(선형 코드)라는 <b>다른 뜻</b>이고,
-///   <c>ZINT_CAP_FIXED_RATIO</c> 는 MaxiCode·DotCode·Ultracode <b>셋뿐</b>이다
-///   (<c>vendor/backend/common.c</c> 의 <c>z_is_fixed_ratio</c>). 그래서 여기서 목록으로
-///   든다 — zint 를 올리면 심볼로지 추가와 함께 이 목록도 대조할 것.</para>
+///   Warning: this decides whether it may be stretched vertically. Stacked types read each row like a linear
+///   code, so row height is not tied to the module width (X): the PDF417 specification row height is 3X and going
+///   higher does not hinder reading. Matrix types (QR, DataMatrix, Aztec, DotCode) are grids with equal width and
+///   height, so stretching breaks the grid.
+///   <para>Warning: do not decide by "two or more rows" (<c>Rows > 1</c>): that binds stacked types to square too, and
+///   PDF417 does not stretch vertically, which is where the misunderstanding "PDF417 cannot be resized
+///   vertically" comes from.</para>
+///   <para>Warning: zint has no capability bit telling this. <c>ZINT_CAP_STACKABLE</c> has a different
+///   meaning, "can it be stacked with other symbols" (linear codes), and <c>ZINT_CAP_FIXED_RATIO</c> is
+///   only the three MaxiCode, DotCode and Ultracode (<c>z_is_fixed_ratio</c> in
+///   <c>vendor/backend/common.c</c>). So they are listed here: when upgrading zint, check this list along with added
+///   symbologies.</para>
 /// </remarks>
 function BarcodeIsStacked(ASymbology: TBarcodeSymbology): Boolean;
 
-/// <summary>GS1 데이터를 담을 수 있게 <c>input_mode</c> 를 세운다.</summary>
-/// <param name="AOptions">고칠 옵션. 나머지 값은 건드리지 않는다.</param>
-/// <param name="ASyntax">AI 를 소괄호로 적었는지 대괄호로 적었는지.</param>
+/// <summary>Sets <c>input_mode</c> so GS1 data can be carried.</summary>
+/// <param name="AOptions">Options to change. Other values are not touched.</param>
+/// <param name="ASyntax">Whether the AIs are written with round or square brackets.</param>
 /// <remarks>
-///   주의: AI 표를 우리가 들고 있지 않다 — zint 가 검증한다. AI 표를 직접 들면
-///   GS1 명세가 바뀔 때 그 표만 낡는다.
+///   Warning: we do not keep the AI table: zint validates. Keeping the AI table ourselves would only leave that table
+///   outdated when the GS1 specification changes.
 /// </remarks>
 procedure BarcodeSetGS1(var AOptions: TBarcodeOptions;
   ASyntax: TBarcodeGS1Syntax = gsParenthesis);

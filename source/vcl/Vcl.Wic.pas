@@ -1,22 +1,21 @@
 ﻿/// <summary>
-///   윈도우 이미징 컴포넌트(WIC)로 그림을 읽고 씁니다 — <c>Vcl.Imaging.*</c> 를 대신합니다.
+///   Reads and writes pictures with the Windows Imaging Component (WIC) — replaces <c>Vcl.Imaging.*</c>.
 /// </summary>
 /// <remarks>
 ///   <para>
-///     주의: <b>왜 WIC 인가</b>: <c>TPngImage</c> 는 순수 파스칼 zlib 디코더라 시스템 코덱보다
-///     한참 느리다. WIC 는 OS 가 들고 있는 코덱을 쓰고, 축소 디코드(<c>IWICBitmapScaler</c>)
-///     같은 것을 공짜로 준다 — 썸네일을 만들 때 <b>원본 전체를 펼치지 않아도</b> 된다.
+///     Warning: why WIC: <c>TPngImage</c> is a pure Pascal zlib decoder, so it is far slower than the system codec.
+///     WIC uses the codecs the OS holds and gives things like scaled decoding (<c>IWICBitmapScaler</c>) for free —
+///     when making a thumbnail there is no need to unpack the whole original.
 ///   </para>
 ///   <para>
-///     주의: <b>새로 만든 것이 아니라 <u>모은</u> 것이다.</b> WIC 는 이미
-///     <c>Vcl.Direct2D</c>·<c>SCLiveChat</c>·<c>Vcl.Direct2D</c>·<c>Vcl.SlideShow</c>·
-///     <c>Vcl.Printers</c> 다섯 곳에서 쓰고 있었는데, <b>저마다 팩토리를 만들고</b>
-///     «디코더 → 프레임 → 포맷 변환» 의식을 네댓 벌 복제하고 있었다. 새 코드는
-///     그 복제를 지우는 자리이기도 하다.
+///     Warning: this is not newly made but <u>gathered</u>. WIC was already used in five places —
+///     <c>Vcl.Direct2D</c>, <c>SCLiveChat</c>, <c>Vcl.Direct2D</c>, <c>Vcl.SlideShow</c> and <c>Vcl.Printers</c> —
+///     but each created its own factory and duplicated the "decoder → frame → format conversion" ritual four or
+///     five times. New code is also the place to erase that duplication.
 ///   </para>
 ///   <para>
-///     주의: <b>실패는 예외가 아니라 <c>nil</c>/<c>False</c> 다.</b> 사용자가 고른 파일이
-///     깨졌거나 코덱이 없는 것은 <b>정상 경로</b>다 — 그림 하나 때문에 화면이 죽으면 안 된다.
+///     Warning: failure is <c>nil</c>/<c>False</c>, not an exception. A file the user picked being broken or having
+///     no codec is a normal path — the screen must not die over one picture.
 ///   </para>
 /// </remarks>
 unit Vcl.Wic;
@@ -33,7 +32,7 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>저장할 때 고를 형식.</summary>
+  /// <summary>Format to choose when saving.</summary>
   TWicFormat = (
     wfPng,
     wfJpeg,
@@ -42,86 +41,90 @@ type
     wfGif
   );
 
-  /// <summary>WIC 로 그림을 읽고 쓴다.</summary>
+  /// <summary>Reads and writes pictures with WIC.</summary>
   TWic = class
   public
-    /// <summary>쓸 수 있는가(팩토리를 만들 수 있는가).</summary>
-    /// <returns>쓸 수 있으면 True.</returns>
+    /// <summary>Whether it can be used (whether the factory can be created).</summary>
+    /// <returns>True if usable.</returns>
     class function IsAvailable: Boolean; static;
 
-    /// <summary>프로세스 하나짜리 이미징 팩토리. 못 만들면 <c>nil</c>.</summary>
-    /// <remarks>주의: <b>부를 때마다 만들지 않는다</b> — 다섯 유닛이 각자 만들던 것을 여기 모았다.</remarks>
+    /// <summary>One imaging factory per process. <c>nil</c> if it cannot be created.</summary>
+    /// <remarks>Warning: not created on every call — what five units each created is gathered here.</remarks>
     class function Factory: IWICImagingFactory; static;
 
-    /// <summary>카메라가 사진에 적어 둔 방향(EXIF Orientation) 1~8. 적혀 있지 않으면 1(그대로).</summary>
-    /// <remarks>HEIF 는 코덱이 이미 돌려서 주므로 언제나 1 이다.</remarks>
+    /// <summary>Orientation the camera wrote in the photo (EXIF Orientation), 1 to 8. 1 (as is) if not
+/// written.</summary>
+    /// <remarks>For HEIF the codec already gives it rotated, so it is always 1.</remarks>
     class function OrientationOf(const AFrame: IWICBitmapFrameDecode): Integer; static;
 
-    /// <summary>적힌 방향대로 바로 세운 그림. 돌릴 것이 없거나 돌리지 못하면 <c>ASource</c> 그대로.</summary>
-    /// <param name="ASource">그림. 줄일 것이면 <b>줄인 뒤에</b> 넘긴다 — 돌리려면 메모리에 다 펼친다.</param>
-    /// <param name="AOrientation"><c>OrientationOf</c> 의 값. 5~8 이면 가로와 세로가 바뀐다.</param>
+    /// <summary>Picture set upright according to the written orientation. <c>ASource</c> itself if there is nothing to
+/// rotate or it cannot be rotated.</summary>
+    /// <param name="ASource">Picture. If it is to be shrunk, pass it after shrinking — rotating unpacks it all into
+    ///   memory.</param>
+    /// <param name="AOrientation">Value of <c>OrientationOf</c>. For 5 to 8 width and height are swapped.</param>
     class function Upright(const ASource: IWICBitmapSource; AOrientation: Integer): IWICBitmapSource; static;
 
-    /// <summary>파일에서 읽어 32비트 <c>TBitmap</c> 으로 준다. 실패하면 <c>nil</c>.</summary>
-    /// <remarks>읽는 함수는 모두 사진을 바로 세워 준다(<c>OrientationOf</c>).</remarks>
-    /// <param name="AFileName">그림 파일. 형식은 확장자가 아니라 <b>내용</b>으로 가린다.</param>
-    /// <returns>호출자가 소유하는 비트맵. 실패하면 <c>nil</c>.</returns>
+    /// <summary>Reads from a file and gives a 32 bit <c>TBitmap</c>. <c>nil</c> on failure.</summary>
+    /// <remarks>All reading functions give the photo set upright (<c>OrientationOf</c>).</remarks>
+    /// <param name="AFileName">Picture file. The format is told by content, not extension.</param>
+    /// <returns>A bitmap the caller owns. <c>nil</c> on failure.</returns>
     class function LoadFromFile(const AFileName: string): TBitmap; static;
 
-    /// <summary>스트림에서 읽는다. 실패하면 <c>nil</c>.</summary>
+    /// <summary>Reads from a stream. <c>nil</c> on failure.</summary>
     class function LoadFromStream(AStream: TStream): TBitmap; static;
 
-    /// <summary>바이트에서 읽는다. 실패하면 <c>nil</c>.</summary>
+    /// <summary>Reads from bytes. <c>nil</c> on failure.</summary>
     class function LoadFromBytes(const ABytes: TBytes): TBitmap; static;
 
-    /// <summary>첫 그림의 점까지 풀 수 있는지. 크기만 읽히고 점은 풀리지 않는 것(깨진 파일, 코덱이 없는 HEIC·AVIF)은
-    ///   <c>False</c>.</summary>
-    /// <remarks>그림 전체를 한 번 디코딩한다. 잘린 PNG 는 WIC 가 있는 데까지 그려 주므로 <c>True</c> 다.</remarks>
+    /// <summary>Whether the pixels of the first picture can be decoded. <c>False</c> when only the size can be read and
+    ///   the pixels cannot be decoded (a broken file, HEIC or AVIF without a codec).</summary>
+    /// <remarks>Decodes the whole picture once. WIC draws a truncated PNG as far as there is data, so it is
+    ///   <c>True</c>.</remarks>
     class function CanDecode(const ABytes: TBytes): Boolean; static;
 
     /// <summary>
-    ///   상자 안에 들어가게 <b>줄여서</b> 읽는다 — 썸네일용.
+    ///   Reads it shrunk to fit inside a box — for thumbnails.
     /// </summary>
-    /// <param name="AFileName">그림 파일.</param>
-    /// <param name="AMaxWidth">가로 상한(px).</param>
-    /// <param name="AMaxHeight">세로 상한(px).</param>
-    /// <returns>비율을 지켜 줄인 비트맵. 실패하면 <c>nil</c>.</returns>
+    /// <param name="AFileName">Picture file.</param>
+    /// <param name="AMaxWidth">Width limit (px).</param>
+    /// <param name="AMaxHeight">Height limit (px).</param>
+    /// <returns>Bitmap shrunk keeping the ratio. <c>nil</c> on failure.</returns>
     /// <remarks>
-    ///   주의: <b>원본을 다 펼친 뒤 줄이지 않는다.</b> <c>IWICBitmapScaler</c> 가 디코드 단계에서
-    ///   줄이므로 큰 사진일수록 값이 커진다 — 이것이 <c>TPngImage</c>+<c>StretchDraw</c> 와
-    ///   가장 크게 갈리는 자리다.
+    ///   Warning: it does not unpack the whole original and then shrink. <c>IWICBitmapScaler</c> shrinks at the
+    ///   decode stage, so the larger the photo the greater the value — this is where it differs most from
+    ///   <c>TPngImage</c>+<c>StretchDraw</c>.
     /// </remarks>
     class function LoadThumbnail(const AFileName: string;
       AMaxWidth, AMaxHeight: Integer): TBitmap; static;
 
-    /// <summary>비트맵을 파일로 쓴다.</summary>
-    /// <param name="ABitmap">쓸 비트맵.</param>
-    /// <param name="AFileName">저장할 경로.</param>
-    /// <param name="AFormat">형식.</param>
-    /// <param name="AQuality">JPEG 품질 0~100. 다른 형식에서는 무시된다.</param>
-    /// <returns>성공하면 True.</returns>
+    /// <summary>Writes a bitmap to a file.</summary>
+    /// <param name="ABitmap">Bitmap to write.</param>
+    /// <param name="AFileName">Path to save.</param>
+    /// <param name="AFormat">Format.</param>
+    /// <param name="AQuality">JPEG quality 0 to 100. Ignored for other formats.</param>
+    /// <returns>True on success.</returns>
     class function SaveToFile(ABitmap: TBitmap; const AFileName: string;
       AFormat: TWicFormat = wfPng; AQuality: Integer = 90): Boolean; static;
 
-    /// <summary>비트맵을 스트림에 쓴다.</summary>
-    /// <param name="ABitmap">쓸 비트맵.</param>
-    /// <param name="AStream">쓸 스트림. <b>현재 위치부터</b> 쓴다.</param>
-    /// <param name="AFormat">형식.</param>
-    /// <param name="AQuality">JPEG 품질 0~100. 다른 형식에서는 무시된다.</param>
-    /// <returns>성공하면 True.</returns>
+    /// <summary>Writes a bitmap to a stream.</summary>
+    /// <param name="ABitmap">Bitmap to write.</param>
+    /// <param name="AStream">Stream to write. Writes from the current position.</param>
+    /// <param name="AFormat">Format.</param>
+    /// <param name="AQuality">JPEG quality 0 to 100. Ignored for other formats.</param>
+    /// <returns>True on success.</returns>
     /// <remarks>
-    ///   주의: <c>TPngImage.SaveToStream</c> 을 대신하는 자리다. 인코더가 쓰는 동안 스트림
-    ///   위치가 움직이므로, 다 쓴 뒤 읽으려면 호출자가 <c>Position</c> 을 되돌려야 한다.
+    ///   Warning: this is the replacement of <c>TPngImage.SaveToStream</c>. The stream position moves while the
+    ///   encoder writes, so to read after writing the caller must restore <c>Position</c>.
     /// </remarks>
     class function SaveToStream(ABitmap: TBitmap; AStream: TStream;
       AFormat: TWicFormat = wfPng; AQuality: Integer = 90): Boolean; static;
 
-    /// <summary>들고 있던 팩토리를 놓습니다. 다음 호출에서 다시 만듭니다.</summary>
+    /// <summary>Releases the held factory. It is created again on the next call.</summary>
     /// <remarks>
-    ///   주의: <b>종료 때문에 이것을 부를 필요는 없다</b> — 이 유닛이 <c>AddExitProc</c> 으로
-    ///   되감기보다 먼저 스스로 놓는다(구현부의 <c>ReleaseFactoryAtExit</c> 설명 참조).
-    ///   <para>부를 자리는 둘이다: ①코덱을 바꿔 끼운 뒤 팩토리를 다시 만들게 하고 싶을 때
-    ///   ②<c>CoUninitialize</c> 를 <b>직접</b> 부르는 호스트가 그 <u>앞에서</u>.</para>
+    ///   Warning: there is no need to call this for shutdown — this unit releases it itself with <c>AddExitProc</c>
+    ///   before unwinding (see the explanation of <c>ReleaseFactoryAtExit</c> in the implementation).
+    ///   <para>There are two places to call it: (1) when you want the factory recreated after swapping codecs,
+    ///   (2) a host that calls <c>CoUninitialize</c> itself, before that call.</para>
     /// </remarks>
     class procedure Release; static;
   end;

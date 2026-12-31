@@ -1,6 +1,6 @@
 ﻿/// <summary>
-///   시간순 정렬 가능한 UUID 생성기 (UUIDv7, RFC 9562). 48비트 Unix ms 타임스탬프 선행 →
-///     생성 순서대로 정렬. 동일 ms 내 12비트 단조 카운터로 엄격 순서 보장. 스레드안전.
+///   Time-sortable UUID generator (UUIDv7, RFC 9562). A 48-bit Unix ms timestamp comes first →
+///     sorted in creation order. A 12-bit monotonic counter within the same ms guarantees strict order. Thread-safe.
 /// </summary>
 unit System.Uuid;
 
@@ -16,7 +16,7 @@ resourcestring
 
 type
   /// <summary>
-  ///   UUIDv7 생성기(클래스 메서드 전용).
+  ///   UUIDv7 generator (class methods only).
   /// </summary>
   TUuid = class
   strict private
@@ -30,11 +30,11 @@ type
     class function CurrentUnixMs: UInt64; static;
   public
     /// <summary>
-    ///   새 UUIDv7 (TGUID). 시간순 정렬·단조.
+    ///   A new UUIDv7 (TGUID). Time-ordered and monotonic.
     /// </summary>
     class function NewV7: TGUID; static;
     /// <summary>
-    ///   새 UUIDv7 표준 문자열(소문자, 중괄호 없음).
+    ///   A new UUIDv7 standard string (lowercase, no braces).
     /// </summary>
     class function NewV7String: string; static;
   end;

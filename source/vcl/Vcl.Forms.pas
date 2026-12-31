@@ -1,10 +1,10 @@
 ﻿/// <summary>
-///   폼 클래스 계층.
-///   TCustomForm: 테마/DWM 공통 베이스 (캡션바 없음, 중립).
-///   TFramelessForm: frameless 캡션바(TCaptionBar) + DWM frameless 확장.
-///   TForm: OS 표준 캡션/테두리 메인 윈도우 (TCustomForm 직접 파생,
-///            WMNCCalcSize 로 클라이언트 분리, 디자이너 친화).
-///   TDialog: 모달 다이얼로그용 (리사이즈 없음, 모달 z-order).
+///   Form class hierarchy.
+///   TCustomForm: common base for theme and DWM (no caption bar, neutral).
+///   TFramelessForm: frameless caption bar (TCaptionBar) + DWM frameless extension.
+///   TForm: main window with the OS standard caption and border (derived directly from TCustomForm,
+///            client separated by WMNCCalcSize, designer friendly).
+///   TDialog: for modal dialogs (not resizable, modal z-order).
 /// </summary>
 unit Vcl.Forms;
 
@@ -12,7 +12,7 @@ interface
 
 {$REGION 'uses'}
 uses
-  { 맨 앞: 여기의 TColor·TCanvas 가 뒤 유닛의 것을 가리지 않는다 }
+  { First: the TColor and TCanvas here must not hide those of later units }
   Vcl.Base.Graphics,
   System.UITypes,
   System.Generics.Collections,
@@ -26,7 +26,7 @@ uses
   Vcl.Bar,
   Vcl.Controls,
   Vcl.Mdi,
-  export Vcl.Mdi.Background,   { MDIBackgroundStyle 의 값(mdbTile …)을 폼을 쓰는 쪽이 본다 }
+  export Vcl.Mdi.Background,   { The form's users see the values of MDIBackgroundStyle (mdbTile ...) }
   Vcl.TitleBarCtrls,
   System.Embeddable,
   Vcl.CommandManager,
@@ -40,7 +40,7 @@ uses
   Vcl.Style,
   Vcl.Themes,
   Vcl.Validator,
-  Vcl.Base.Dialogs,  { TCountdown — 저절로 닫히는 대화상자의 남은 시간 }
+  Vcl.Base.Dialogs,  { TCountdown - remaining time of a dialog that closes by itself }
   Vcl.Timers,
   System.Value,
   System.Voice,
@@ -50,68 +50,71 @@ uses
 
 const
   /// <summary>
-  ///   DoStartUp 호출을 위한 내부 메시지
+  ///   Internal message for calling DoStartUp
   /// </summary>
   { not WM_APP + 1 .. 15: the platform's (Vcl.Base.Controls.WM_UI_PAINT) }
   WM_STARTUP = WM_APP + 41;
   /// <summary>
-  ///   모니터 배치가 바뀐 <b>뒤</b> 창이 화면 안에 있는지 다시 보게 하는 내부 메시지
+  ///   Internal message that makes the window check again that it is on screen after the monitor layout changed
   ///   (<see cref="TCustomForm.EnsureOnScreen"/>).
   /// </summary>
   WM_ENSUREONSCREEN = WM_APP + 40;
   /// <summary>
-  ///   <see cref="TDialog.Timeout"/> 이 다 되어 저절로 닫힌 대화상자의 결과값. 어느 단추의 값(<c>mrOk</c>=1 …)과도 다르다.
+  ///   Result value of a dialog closed by itself when <see cref="TDialog.Timeout"/> ran out. Differs from the value
+  ///   of any button (<c>mrOk</c>=1 ...).
   /// </summary>
   TD_TIMEOUT = Vcl.Base.Dialogs.TD_TIMEOUT;
 
 type
-  /// <summary>설정 팝업에 포함할 섹션 종류.</summary>
+  /// <summary>Kind of section included in the settings popup.</summary>
   TCaptionSettingsSection = (
     cssThemes,
     cssLanguages,
     cssSettings
   );
-  /// <summary>설정 팝업 섹션 집합.</summary>
+  /// <summary>Set of settings popup sections.</summary>
   TCaptionSettingsSections = set of TCaptionSettingsSection;
 
-  /// <summary>키보드로 자료를 넣는 화면인가. <see cref="TCustomForm.KeyEntry"/> 참조.</summary>
+  /// <summary>Whether it is a screen for entering data by keyboard. See <see cref="TCustomForm.KeyEntry"/>.</summary>
   TKeyEntry = (keApplication, keOff, keOn);
 
   /// <summary>
-  ///   폼이 <b>받아들여지며 닫히기 직전</b>(확인·예)에 묻는 검증 — <see cref="TCustomForm.OnValidate"/>.
+  ///   Validation asked right before the form closes by being accepted (OK, Yes) - <see cref="TCustomForm.OnValidate"/>.
   /// </summary>
-  /// <param name="Sender">닫히려는 폼.</param>
-  /// <param name="AError">어긋난 까닭. 채우면 폼이 닫히지 않고 이 글을 보여 준다.</param>
+  /// <param name="Sender">The form about to close.</param>
+  /// <param name="AError">Why it is wrong. If filled the form does not close and shows this text.</param>
   /// <param name="AFocus">
-  ///   고쳐야 할 칸. 주면 그 칸에 오류 테두리와 말풍선을 세우고 포커스를 준다. <c>nil</c> 이면 경고 상자로 알린다.
+  ///   Field to fix. If given, an error border and balloon are set on it and it gets focus. If <c>nil</c>, a warning
+  ///   box reports it.
   /// </param>
   TFormValidateEvent = procedure(Sender: TObject; var AError: string; var AFocus: TWinControl) of object;
 
-  /// <summary>델파이는 이 유닛에 둔다 — 스크롤 상자와 폼의 한쪽 막대(<c>Vcl.ScrollBox</c> 의 것).</summary>
+  /// <summary>Delphi puts it in this unit - the bar of one side of a scroll box and a form (that of
+/// <c>Vcl.ScrollBox</c>).</summary>
   TControlScrollBar = Vcl.ScrollBox.TControlScrollBar;
 
   IDesignerHook = interface;
 
-  /// <summary>폼을 인쇄하는 크기(<c>TCustomForm.PrintScale</c>).</summary>
+  /// <summary>Size at which the form is printed (<c>TCustomForm.PrintScale</c>).</summary>
   TPrintScale = (poNone, poProportional, poPrintToFit);
 
   /// <summary>
-  ///   프레임리스 커스텀 폼 베이스. DWM 통합, 테마를 제공합니다.
-  ///   캡션바/frameless 인프라는 TFramelessForm 이 담당합니다.
-  ///   직접 인스턴스화하지 말고 TForm 또는 TDialog를 사용하세요.
+  ///   Base of frameless custom forms. Provides DWM integration and the theme.
+  ///   The caption bar and frameless infrastructure is handled by TFramelessForm.
+  ///   Do not instantiate it directly; use TForm or TDialog.
   /// </summary>
   TCustomForm = class(TWinForm, ILanguage, IThemeObserver, ILinkable, IStyleScope,
     IUIAAutomationId, ICommandScope, IDensityScope, IVoiceTarget)
   strict private
-    // UIA 프로바이더: 인터페이스로 수명(RC) 보유 + 오브젝트 포인터로 Invalidate 접근.
-    // 폼은 AutomationId 만 노출하고 나머지 속성/패턴은 OS 기본 창 프로바이더에 위임한다.
-    // UIA 루트 프로바이더 호스팅(생성·수명·해제) — TUIAHost 가 전담한다.
+    // UIA provider: held by interface for lifetime (RC) + by object pointer for Invalidate.
+    // The form exposes only AutomationId and delegates other properties and patterns to the OS default window provider.
+    // UIA root provider hosting (creation, lifetime, release) - handled entirely by TUIAHost.
     FUIAHost: TUIAHost;
     procedure WMGetObject(var AMessage: TMessage); message WM_GETOBJECT;
   private
-    { AutoScroll 인 동안 내용을 굴리는 것 }
+    { What rolls the content while AutoScroll is on }
     FScrollContent: TFormScrollContent;
-    { 폼 파일까지 다 읽었다 — 그 전에는 자식의 자리가 아직 정해지지 않아 굴리지 않는다 }
+    { The form file has been fully read - before that the children's places are not settled yet, so it does not scroll }
     FFormFileDone: Boolean;
     procedure UpdateScrolling;
   protected
@@ -128,7 +131,7 @@ type
     procedure MouseMove(AShift: TShiftState; AX, AY: Integer); override;
     procedure MouseUp(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
   private
-    { 델파이 이름의 막대 — 처음 물을 때 만든다. AutoScroll 이 꺼져 있는 동안은 값만 든다. }
+    { Bars with Delphi names - created when first asked. While AutoScroll is off they only hold values. }
     FHorzScrollBar: TControlScrollBar;
     FVertScrollBar: TControlScrollBar;
     function  GetHorzScrollBar: TControlScrollBar;
@@ -137,24 +140,26 @@ type
     procedure SetVertScrollBar(AValue: TControlScrollBar);
     function  GetDesignerHook: IDesignerHook;
   private
-    /// <summary>뜬 직후 포커스를 줄 컨트롤 — 창이 뜨기 전에 지정됐을 때만 들고 있다.</summary>
+    /// <summary>Control to give focus right after showing - held only when specified before the window appears.</summary>
     FActiveSCControl: TCustomControl;
     FAutomationId: string;
     FBgBrush: HBRUSH;
     FCommandsCreated: Boolean;
     FControlsCreated: Boolean;
     FBgBrushColor: COLORREF;
-    { 테두리(1px 마진) 전용 캐시 붓 — 지우기 색이 본문 바탕으로 갈린 뒤에도 테두리는 남긴다. }
+    { Cached brush for the border (1 px margin) only - the border is kept even after the erase color was changed to the
+      body background. }
     FBorderBrush: HBRUSH;
     FBorderBrushColor: COLORREF;
-    { 콘텐츠 판 둘레 1px 의 색(window.border). 폼의 Color 가 아니다 — 그것은 앱이 정하는 바탕이다. }
+    { Color of the 1 px around the content panel (window.border). Not the form's Color - that is the background the app
+      decides. }
     FEdgeColor: TColor;
     FCaptionBarHeight: Integer;
     FCaptionLanguage: string;
     FCaptionSettingsSections: TCaptionSettingsSections;
     FCaptionThemeNames: TArray<string>;
     FCommands: TCommandManager;
-    FZoomPercent: Integer;   { 앱 레벨 확대/축소(100=기본) }
+    FZoomPercent: Integer;   { App level zoom (100=default) }
     FDensity: TDensity;
     FDispatcher: TLinkDispatcher;
     FKeyEntry: TKeyEntry;
@@ -164,7 +169,7 @@ type
     FErrorCode: Integer;
     FErrorMessage: string;
     FGroupName: string;
-    /// <summary>지정된 링크 이름. 비어 있으면 클래스 이름에서 딴 기본값을 쓴다.</summary>
+    /// <summary>The specified link name. If empty a default taken from the class name is used.</summary>
     FLinkName: string;
     FPanelMain: TPanel;
     FPositionKey: string;
@@ -179,7 +184,7 @@ type
 
     FCaptionButtons: TCaptionButtonItems;
 
-    { MDI — 메인 폼(fsMDIForm)의 작업 영역, 자식 폼(fsMDIChild)을 두른 틀 }
+    { MDI - work area of the main form (fsMDIForm), frame around a child form (fsMDIChild) }
     FMdiClient: TMdiClient;
     FMdiFrame: TMdiChildFrame;
     FTileMode: TTileMode;
@@ -208,7 +213,7 @@ type
     procedure WMKeyDown(var AMessage: TWMKey); message WM_KEYDOWN;
     procedure WMSysChar(var AMessage: TWMKey); message WM_SYSCHAR;
     function  TellAccelerator(ACharacter: Word): Boolean;
-    { 활성 MDI 자식이 있으면 그 폼 }
+    { The form of the active MDI child, if there is one }
     function  KeyForm: Vcl.Base.Controls.TControl; override;
     procedure MdiChanged(ASender: TObject);
     procedure MdiMoreWindows(ASender: TObject);
@@ -241,37 +246,40 @@ type
     procedure SetLinkName(const AValue: string);
     procedure SetZoomPercent(AValue: Integer);
     procedure SetEnterMovesFocus(AValue: Boolean);
-    /// <summary>포커스가 있는 칸의 키를 이 폼이 써도 되는가 — 그 위에 열린 팝업의 것이 아니고, 디자인 중이 아니다.</summary>
+    /// <summary>Whether this form may use a key of the focused field - it does not belong to a popup open above it, and
+/// it is not design time.</summary>
     function  OwnsFocusedKeys: Boolean;
-    /// <summary>칸 하나의 <c>EnterAction</c>. 안쪽 칸이 정하지 않았으면 그것을 담은 컨트롤의 것.</summary>
+    /// <summary>A field's <c>EnterAction</c>. If the inner field has not set it, that of the containing control.</summary>
     function  FocusedEnterAction: TEnterAction;
     /// <summary>
-    ///   <see cref="KeyEntry"/> 의 Enter 와 Esc. True 면 이 폼이 썼다 — 옮기지 못하고 머문 것도 쓴 것이라, Enter 가 저장으로
-    ///   흘러가지 않는다.
+    ///   Enter and Esc of <see cref="KeyEntry"/>. True means this form used it - staying because it could not move also
+    ///   counts as used, so Enter does not flow on to saving.
     /// </summary>
     function  EntryKey(AKey: Word): Boolean;
     function  EnterFromField(AControl: Vcl.Base.Controls.TControl): Boolean;
-    /// <summary>지금 누를 수 있고 포커스를 받을 수 있는 기본 단추. 이 폼에 없으면 이 폼을 담은 폼의 것, 없으면 nil.</summary>
+    /// <summary>The default button that can be pressed and can receive focus now. If this form has none, that of the
+/// form containing it, or nil.</summary>
     function  FindDefaultButton: TWinControl;
     procedure CMDialogKey(var AMsg: TCMDialogKey); message CM_DIALOGKEY;
     procedure WMEraseBkgnd(var AMessage: TWMEraseBkgnd); message WM_ERASEBKGND;
-    { Color 가 바뀌었다: 콘텐츠 판이 폼의 바탕을 덮고 있으면 판이 그 색이 된다 }
+    { Color changed: if the content panel covers the form's background, the panel takes that color }
     procedure CMColorChanged(var AMessage: TMessage); message CM_COLORCHANGED;
     procedure ColorContentPanel;
     procedure StyleTextChanged; override;
     /// <summary>
-    ///   Alt 를 누르면 Windows 가 보내는 UI 상태 변경 — 액셀러레이터 밑줄을 켜고 끈다.
+    ///   UI state change Windows sends when Alt is pressed - turns the accelerator underlines on and off.
     /// </summary>
     procedure WMUpdateUIState(var AMessage: TMessage); message WM_UPDATEUISTATE;
-    /// <summary>모니터가 붙거나 빠졌다 — 창이 사라진 모니터에 남지 않게 <see cref="EnsureOnScreen"/> 을 미뤄 부른다.</summary>
+    /// <summary>A monitor was attached or removed - calls <see cref="EnsureOnScreen"/> deferred so the window does not
+/// stay on a vanished monitor.</summary>
     procedure WMDisplayChange(var AMessage: TMessage); message WM_DISPLAYCHANGE;
     procedure WMEnsureOnScreen(var AMessage: TMessage); message WM_ENSUREONSCREEN;
   protected
-    { 포커스가 옮겨졌다: 지금 칸의 키를 보이는 것(TStatusBar.ShowFieldKeys)을 다시 그린다 }
+    { Focus moved: redraws what shows the keys of the current field (TStatusBar.ShowFieldKeys) }
     procedure FocusedInside(ATarget: Vcl.Base.Controls.TControl); override;
     procedure WMStartUp(var AMessage: TMessage); message WM_STARTUP;
   protected
-    { MDI 자식: 제 창 없이 메인 폼의 작업 영역에 뜬다 }
+    { MDI child: shown in the main form's work area without a window of its own }
     function  ShowHosted: Boolean; override;
     function  HideHosted: Boolean; override;
     function  CloseHosted: Boolean; override;
@@ -282,38 +290,39 @@ type
     procedure SizeAsked(var AWidth, AHeight: Single); override;
     procedure CaptionChanged; override;
     procedure FormStyleChanged(AOld: TFormStyle); override;
-    /// <summary>창의 제목에 보이는 글이 바뀌었다(<see cref="DisplayTitle"/>) — 캡션을 직접 그리는 폼이 따라간다.</summary>
+    /// <summary>The text visible as the window title changed (<see cref="DisplayTitle"/>) - forms that draw the caption
+/// themselves follow.</summary>
     procedure TitleChanged; virtual;
   protected
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
     /// <summary>
-    ///   VCL 이 아는 포커스(<c>ActiveControl</c>)와 Win32 의 실제 키보드 포커스를 맞춘다.
-    ///   <see cref="ActiveSCControl"/> 이 걸려 있으면 그것을 먼저 <c>ActiveControl</c> 로 세운다.
+    ///   Matches the focus the VCL knows (<c>ActiveControl</c>) with the actual Win32 keyboard focus.
+    ///   If <see cref="ActiveSCControl"/> is set, it is made <c>ActiveControl</c> first.
     /// </summary>
     /// <remarks>
-    ///   주의: <b>VCL 은 둘이 어긋나도 스스로 되돌리지 않는다.</b> 표시 도중(<c>ShowModal</c> 의
-    ///   활성화)에 건 <c>SetFocus</c> 가 실패하면 <c>ActiveControl</c> 만 그 칸으로 남고
-    ///   <c>GetFocus</c> 는 0 이다. 그 뒤로는 칸을 눌러도 <c>FocusControl</c> 이 「이미 활성」이라
-    ///   아무것도 하지 않는다(Win32 포커스를 다시 맞추는 것은 <b>MDI 자식일 때뿐</b>이다 —
-    ///   <c>Vcl.WinForms</c>). 표준 에디트는 창 클래스가 클릭 때 스스로 포커스를 잡아 가려지지만,
-    ///   그 경로가 없는 SC 컨트롤은 <b>글자를 칠 수 없는 칸</b>이 된다.
-    ///   주의: 창이 활성일 때만 건다 — 비활성 창에 포커스를 걸면 그 창을 활성화해 버린다.
-    ///   주의: 포커스가 대상의 <b>자식</b>에 있으면 건드리지 않는다(안쪽 편집기로 넘기는 컨트롤).
+    ///   Warning: the VCL does not fix it by itself when the two disagree. If a <c>SetFocus</c> made during showing
+    ///   (activation by <c>ShowModal</c>) fails, only <c>ActiveControl</c> stays on that field and <c>GetFocus</c> is
+    ///   0. From then on clicking the field does nothing because <c>FocusControl</c> says "already active" (Win32
+    ///   focus is re-matched only for MDI children - <c>Vcl.WinForms</c>). A standard edit hides it because its window
+    ///   class takes focus by itself on click, but a platform control without that path becomes a field you cannot type
+    ///   into.
+    ///   Warning: it is done only when the window is active - focusing an inactive window would activate it.
+    ///   Warning: if focus is on a child of the target it is left alone (controls that pass it to an inner editor).
     /// </remarks>
     procedure SyncKeyboardFocus;
   protected
     /// <summary>
-    ///   포커스를 탭 순서의 다음(이전) 칸으로 옮긴다. <c>GetTabOrderList</c> 의 평탄 목록을 쓴다 —
-    ///   표준 <c>SelectNext</c> 는 컨테이너 필터 때문에 <c>TGroupBox</c> 같은 커스텀 컨테이너의
-    ///   자식(라디오·체크박스)을 건너뛴다.
+    ///   Moves focus to the next (previous) field in tab order. Uses the flat list of <c>GetTabOrderList</c> - the
+    ///   standard <c>SelectNext</c> skips children (radios, check boxes) of custom containers like <c>TGroupBox</c>
+    ///   because of its container filter.
     /// </summary>
-    /// <param name="AForward">True 면 다음, False 면 이전.</param>
+    /// <param name="AForward">True for next, False for previous.</param>
     procedure NavigateFocus(AForward: Boolean);
     function  UnusedKey(AKey: Word): Boolean; override;
     procedure ApplyDwmTheme; virtual;
     /// <summary>
-    ///   DWM 창 테두리(DWMWA_BORDER_COLOR)에 쓸 기본 색. StyleClass 의 border-color 가
-    ///   지정되면 그쪽이 우선합니다.
+    ///   Default color for the DWM window border (DWMWA_BORDER_COLOR). If a border-color is set by StyleClass, that
+    ///   wins.
     /// </summary>
     function  DwmBorderColor: TColor; virtual;
     procedure ApplyFormTheme; virtual;
@@ -323,133 +332,138 @@ type
     procedure CreateParams(var Params: TCreateParams); override;
     procedure CreateWnd; override;
     /// <summary>
-    ///   폼이 표시된 직후 메시지 큐를 통해 호출됩니다.
-    ///   하위 클래스에서 오버라이드하여 연기된 초기화를 수행합니다.
+    ///   Called through the message queue right after the form is shown.
+    ///   Override in subclasses to do deferred initialization.
     /// </summary>
     procedure DoStartUp; virtual;
     procedure DoShow; override;
-    /// <summary><see cref="OnValidate"/> 를 냅니다. 이벤트 없이 제 규칙을 두는 파생이 재정의합니다.</summary>
+    /// <summary>Raises <see cref="OnValidate"/>. Descendants with their own rules without the event override it.</summary>
     procedure DoValidate(var AError: string; var AFocus: TWinControl); virtual;
-    /// <summary>모달 폼이 확인·예로 닫히기 전에 <see cref="ValidateAccept"/> 를 스스로 부를지.</summary>
+    /// <summary>Whether to call <see cref="ValidateAccept"/> by itself before a modal form closes with OK or Yes.</summary>
     /// <remarks>
-    ///   기본은 <see cref="OnValidate"/> 가 걸렸을 때만이다 — 걸지 않은 기존 화면은 종전 그대로 닫힌다.
-    ///   <see cref="DoValidate"/> 를 재정의한 파생은 이것도 True 로 재정의한다.
+    ///   By default only when <see cref="OnValidate"/> is hooked - existing screens that do not hook it close as
+    ///   before. A descendant that overrides <see cref="DoValidate"/> overrides this to True as well.
     /// </remarks>
     function  ValidatesOnAccept: Boolean; virtual;
     /// <summary>
-    ///   ILinkable.LinkExecute — 수신한 링크를 등록된 명령 핸들러로 분배합니다.
-    ///   오버라이드 시 inherited 를 호출하세요.
+    ///   ILinkable.LinkExecute - dispatches received links to the registered command handlers.
+    ///   Call inherited when overriding.
     /// </summary>
     procedure LinkExecute(const ALink: ILink); virtual;
     procedure InitializeNewForm; override;
     /// <summary>
-    ///   StyleClass + 상태로 해석된 스타일을 반환합니다. 미설정 필드는 호출부가
-    ///   PickColor/PickInt 등으로 기존 Theme 값으로 폴백합니다.
+    ///   Returns the style resolved from StyleClass + state. For unset fields the caller falls back to the existing
+    ///   Theme values with PickColor/PickInt and so on.
     /// </summary>
     function  ResolvedStyle(AState: TControlStyleState = ssNormal): TResolvedStyle;
     /// <summary>
-    ///   폼 프레임 자체가 아니라 그 안의 하위 요소(부분)를 대상으로 캐스케이드를 해석합니다
-    ///   (예: <c>TDialog::caption</c> — OS 네이티브 캡션바 색). 컨트롤 쪽
-    ///   <c>TCustomControl.ResolvedPartStyle</c> 과 같은 개념이며, 폼은 인스턴스 수가
-    ///   적어(Paint 핫패스가 아니다) 별도 캐시 없이 매 호출 해석한다.
+    ///   Resolves the cascade for a sub element (part) inside the form frame, not for the frame itself (for example
+    ///   <c>TDialog::caption</c> - the color of the OS native caption bar). Same concept as the control side
+    ///   <c>TCustomControl.ResolvedPartStyle</c>; since there are few form instances (not a Paint hot path), it is
+    ///   resolved on every call without a separate cache.
     /// </summary>
-    /// <param name="APart">부분 이름(예: 'caption').</param>
-    /// <param name="AState">대상 상태.</param>
+    /// <param name="APart">Part name (for example 'caption').</param>
+    /// <param name="AState">Target state.</param>
     function  ResolvedPartStyle(const APart: string; AState: TControlStyleState = ssNormal): TResolvedStyle;
     procedure ThemeChanged;
-    /// <summary>캡션바 영역을 다시 그리도록 요청합니다. 기본은 no-op.</summary>
+    /// <summary>Requests redrawing of the caption bar area. No-op by default.</summary>
     procedure InvalidateCaptionBar; virtual;
-    /// <summary>캡션바에 StyleClass 를 전파합니다. 기본은 no-op.</summary>
+    /// <summary>Propagates StyleClass to the caption bar. No-op by default.</summary>
     procedure SetCaptionStyleClass(const AValue: string); virtual;
-    /// <summary>캡션바 높이를 정한다. 캡션바를 가진 파생 폼은 그 높이도 함께 바꾼다.</summary>
+    /// <summary>Sets the caption bar height. Derived forms that have a caption bar also change its height.</summary>
     procedure SetCaptionBarHeight(AValue: Integer); virtual;
 
     /// <summary>
-    ///   <b>코드로 화면을 짓는 자리.</b> 파생 폼이 재정의하면 프레임워크가 한 번 불러 줍니다.
+    ///   Where to build the screen in code. If a derived form overrides it, the framework calls it once.
     /// </summary>
     /// <remarks>
-    ///   주의: <b>부르는 시점은 <c>AfterConstruction</c> 입니다</b> — 즉 <b>파생 생성자가
-    ///    다 끝난 뒤</b>입니다. 생성자 안에서 부르면 파생이 아직 제 필드를 채우기 전이라
-    ///    <c>nil</c> 을 들고 화면을 짓게 되고, <c>DoShow</c> 로 미루면 「만들고 → 값을
-    ///    넣고 → 띄운다」 순서에서 <b>값을 넣을 컨트롤이 아직 없습니다</b>.
-    ///   주의: <b>딱 한 번만</b> 불립니다. 손으로 또 부를 필요가 없습니다 — 두 번 부르면
-    ///    컨트롤이 겹쳐 쌓입니다.
-    ///   주의: 기본 구현은 <b>아무 일도 하지 않습니다</b>. 재정의하지 않은 폼에는 이 장치가
-    ///    없는 것과 같습니다.
-    ///   주의: 이름을 <c>BuildUI</c> 로 하지 않은 까닭: 저장소에 그 이름을 쓰는 폼이 이미
-    ///    100개가 넘어, 가상으로 만들면 전부가 <b>가림 경고</b>를 냅니다. 옮기고 싶은
-    ///    폼만 이 이름으로 바꾸면 됩니다.
+    ///   Warning: it is called at <c>AfterConstruction</c> - that is, after the derived constructor has completely
+    ///    finished. Calling it inside the constructor would build the screen holding <c>nil</c> before the derived
+    ///    class has filled its fields, and deferring it to <c>DoShow</c> would mean that in the order "create, put
+    ///    values in, show" there is no control to put values into yet.
+    ///   Warning: it is called exactly once. There is no need to call it again by hand - calling it twice stacks
+    ///    controls on top of each other.
+    ///   Warning: the default implementation does nothing. For a form that does not override it, it is as if this
+    ///    mechanism did not exist.
+    ///   Warning: why it is not named <c>BuildUI</c>: many forms in the repository already use that name, and making
+    ///    it virtual would give hiding warnings for all of them. Only forms that want to move over rename to this.
     /// </remarks>
     procedure CreateControls; virtual;
     procedure FormBuilt; override;
   public
     /// <summary>
-    ///   이 폼(과 이 폼 안에 앉힌 폼)의 칸을 채우는 동안 앱이 뜻을 정한 키 — 코드 도움, 앞줄 복사 같은 것.
-    ///   모든 폼에 두루 쓰는 것은 <c>Application.FieldKeys</c> 에 둔다.
+    ///   Keys the app gave a meaning to while filling the fields of this form (and forms seated in it) - such as code
+    ///   help or copy of the previous row. Those used across all forms go in <c>Application.FieldKeys</c>.
     /// </summary>
     property FieldKeys: TFieldKeys read GetFieldKeys;
-    /// <summary>지금 <see cref="KeyEntry"/> 가 켜져 있는가 — 앱이나 바깥 폼을 따르는 것까지.</summary>
+    /// <summary>Whether <see cref="KeyEntry"/> is on now - including following the app or the outer form.</summary>
     function UsesKeyEntry: Boolean;
-    /// <summary>델파이의 <c>TCustomForm.Designer</c> — 이 폼을 디자인하는 디자이너. 디자인 중이 아니면 <c>nil</c>.</summary>
+    /// <summary>Delphi's <c>TCustomForm.Designer</c> - the designer designing this form. <c>nil</c> if not design
+/// time.</summary>
     /// <remarks>
-    ///   컴포넌트 코드의 <c>TCustomForm(Owner).Designer.UniqueName('Band')</c>·<c>.Modified</c> 가 그대로 된다.
-    ///   주의: <b>읽기 전용이다</b> — 디자이너를 거는 쪽(IDE)은 플랫폼 클래스 <c>TDesigner</c> 를
-    ///   <c>Vcl.Base.Controls.TWinControl(Form).Designer</c> 에 건다. 여기서 보이는 것은 그 디자이너의 델파이식 창구다.
-    ///   주의: 폼 파일을 <b>읽는 동안</b>(<c>csLoading</c>)에는 IDE 가 아직 디자이너를 걸지 않아 <c>nil</c> 이다.
+    ///   Component code such as <c>TCustomForm(Owner).Designer.UniqueName('Band')</c> and <c>.Modified</c> works as
+    ///   is.
+    ///   Warning: it is read only - whoever hooks a designer (the IDE) hooks the platform class <c>TDesigner</c> to
+    ///   <c>Vcl.Base.Controls.TWinControl(Form).Designer</c>. What shows here is that designer's Delphi style window.
+    ///   Warning: while the form file is being read (<c>csLoading</c>) the IDE has not hooked the designer yet, so
+    ///   it is <c>nil</c>.
     /// </remarks>
     property Designer: IDesignerHook read GetDesignerHook;
 
     constructor Create(AOwner: TComponent); override;
 
-    /// <summary>클라이언트 영역의 그림(<c>ClientWidth</c> x <c>ClientHeight</c>)을 새 비트맵으로. 부르는 쪽이 해제한다.</summary>
-    /// <remarks>화면에 보이지 않거나 다른 창에 가려 있어도 된다.</remarks>
+    /// <summary>A picture of the client area (<c>ClientWidth</c> x <c>ClientHeight</c>) as a new bitmap. The caller frees
+/// it.</summary>
+    /// <remarks>It does not need to be visible on screen or uncovered by other windows.</remarks>
     function GetFormImage: Vcl.Graphics.TBitmap;
-    /// <summary><see cref="GetFormImage"/> 를 한 쪽에 인쇄한다. 크기는 <see cref="PrintScale"/>.</summary>
+    /// <summary>Prints <see cref="GetFormImage"/> on one page. The size is <see cref="PrintScale"/>.</summary>
     /// <remarks>
-    ///   앱이 <c>Vcl.Printers</c> 를 쓰면 <c>Printer</c> 가 고른 프린터로, 아니면 기본 프린터로 간다. 델파이처럼 묻지 않고
-    ///   바로 인쇄한다.
+    ///   If the app uses <c>Vcl.Printers</c> it goes to the printer chosen by <c>Printer</c>, otherwise to the default
+    ///   printer. Like Delphi, it prints right away without asking.
     /// </remarks>
     procedure Print;
 
-    /// <summary>생성이 끝난 뒤 <see cref="CreateControls"/> 를 한 번 부릅니다.</summary>
+    /// <summary>Calls <see cref="CreateControls"/> once after construction is finished.</summary>
     procedure AfterConstruction; override;
-    /// <summary>DFM 없이 폼을 생성하고 현재 DPI 에 맞춘 뒤 폼 전용 명령 매니저를 준비한다.</summary>
+    /// <summary>Creates the form without a DFM, fits it to the current DPI and then prepares the form's own command
+/// manager.</summary>
     constructor CreateNew(AOwner: TComponent; Dummy: Integer = 0); override;
     destructor Destroy; override;
 
-    /// <summary>그 캡션 단추 아래에 팝업을 띄울 <b>화면 좌표</b>를 구한다.</summary>
-    /// <param name="AItem">자리를 물을 단추.</param>
-    /// <param name="APos">구한 화면 좌표. 실패하면 <c>(0, 0)</c>.</param>
-    /// <returns>자리를 구했으면 <c>True</c>. 캡션 단추를 그리지 않는 폼이면 <c>False</c>.</returns>
+    /// <summary>Gets the screen coordinates at which to show a popup below that caption button.</summary>
+    /// <param name="AItem">Button whose place is asked.</param>
+    /// <param name="APos">Screen coordinates obtained. <c>(0, 0)</c> on failure.</param>
+    /// <returns><c>True</c> if the place was obtained. <c>False</c> for a form that does not draw caption
+    /// buttons.</returns>
     /// <remarks>
-    ///   주의: <b>실패를 좌표로 말하지 않는다.</b> <c>(-1, -1)</c> 을 돌려주고 부르는
-    ///   쪽이 <c>X &lt; 0</c> 으로 거르면, <b>주 모니터 왼쪽에 놓인 두 번째 모니터에서는
-    ///   화면 X 가 음수</b>라 멀쩡한 자리가 「자리 없음」으로 걸려 <b>팝업이 아예 열리지
-    ///   않는다</b>. 위쪽에 둔 모니터의 음수 Y 도 같은 함정이다.
-    ///   주의: <b>public 이다</b> — 캡션 항목에 메뉴 대신 <b>자기 팝업</b>을 띄우는 쪽
-    ///   (예: <c>Vcl.ShellLogin.Caption</c> 의 아바타 카드 팝업)도 폼이 메뉴를 띄우는 <b>바로 그
-    ///   자리</b>를 써야 둘이 어긋나지 않는다.
+    ///   Warning: failure is not expressed through coordinates. If it returned <c>(-1, -1)</c> and the caller filtered
+    ///   with <c>X &lt; 0</c>, a second monitor placed left of the primary one has negative screen X, so a good place
+    ///   would be taken as "no place" and the popup would not open at all. The negative Y of a monitor placed above is
+    ///   the same trap.
+    ///   Warning: it is public - code that shows its own popup instead of a menu on a caption item (for example the
+    ///   avatar card popup of <c>Vcl.ShellLogin.Caption</c>) must use the exact place where the form shows menus, so
+    ///   the two do not diverge.
     /// </remarks>
     function  TryCaptionButtonScreenPos(AItem: TCaptionButtonItem; out APos: TPoint): Boolean; virtual;
 
-    /// <summary>자식 컨트롤을 만들어 이 폼에 얹는다.</summary>
+    /// <summary>Creates a child control and puts it on this form.</summary>
     /// <param name="AName">
-    ///   컨트롤 이름. <b>UIA AutomationId 로 쓰여</b> 자동화·접근성이 이 컨트롤을 지목할 수
-    ///   있게 된다. 빈 문자열이면 무명으로 둔다.
+    ///   Control name. Used as the UIA AutomationId so automation and accessibility can point to this control. An
+    ///   empty string leaves it unnamed.
     /// </param>
-    /// <param name="AText">표시할 글자. 빈 문자열이면 건드리지 않는다.</param>
-    /// <param name="AX">왼쪽. <b>96DPI 기준 논리값</b>.</param>
-    /// <param name="AY">위. 96DPI 기준 논리값.</param>
-    /// <param name="AW">폭. 96DPI 기준 논리값.</param>
-    /// <param name="AH">높이. 96DPI 기준 논리값.</param>
-    /// <returns>만들어진 컨트롤.</returns>
+    /// <param name="AText">Text to display. An empty string leaves it untouched.</param>
+    /// <param name="AX">Left. Logical value at 96 DPI.</param>
+    /// <param name="AY">Top. Logical value at 96 DPI.</param>
+    /// <param name="AW">Width. Logical value at 96 DPI.</param>
+    /// <param name="AH">Height. Logical value at 96 DPI.</param>
+    /// <returns>The created control.</returns>
     /// <exception cref="Vcl.Controls.EControlError">
-    ///   <c>AText</c> 를 넘겼는데 그 컨트롤이 글자를 받지 않는 경우.
+    ///   When <c>AText</c> was passed but the control takes no text.
     /// </exception>
     /// <remarks>
-    ///   주의: <b>이 메서드가 삼키는 것 셋</b> — 생성, <c>Parent</c> 를 <c>SetBounds</c> 보다
-    ///   <b>먼저</b> 거는 순서, 그리고 <see cref="Sc"/> 스케일. 아래 <c>Sc</c> 의 설명이
-    ///   그 순서가 왜 중요한지를 적고 있다.
+    ///   Warning: three things this method takes care of - creation, the order of setting <c>Parent</c> before
+    ///   <c>SetBounds</c>, and the <see cref="Sc"/> scaling. The description of <c>Sc</c> below says why that order
+    ///   matters.
     ///   <code>
     ///   FEdit := AddControl&lt;TEdit&gt;('edtSearch', '', 8, 40, 300, 24);
     ///   </code>
@@ -457,197 +471,208 @@ type
     function AddControl<T: TControl>(const AName, AText: string;
       AX, AY, AW, AH: Integer): T; overload;
 
-    /// <summary>자식 컨트롤을 만들어 정렬 방식으로 얹는다.</summary>
-    /// <param name="AName">컨트롤 이름(UIA AutomationId). 빈 문자열이면 무명.</param>
-    /// <param name="AText">표시할 글자. 빈 문자열이면 건드리지 않는다.</param>
-    /// <param name="AAlign">정렬 방식.</param>
-    /// <returns>만들어진 컨트롤.</returns>
+    /// <summary>Creates a child control and puts it on by alignment.</summary>
+    /// <param name="AName">Control name (UIA AutomationId). Unnamed if an empty string.</param>
+    /// <param name="AText">Text to show. Not touched for an empty string.</param>
+    /// <param name="AAlign">Alignment.</param>
+    /// <returns>The created control.</returns>
     function AddControl<T: TControl>(const AName, AText: string;
       AAlign: TAlign): T; overload;
 
-    /// <summary>96DPI 기준 논리값을 이 폼의 현재 배율로 올린다.</summary>
+    /// <summary>Scales a 96 DPI logical value to this form's current scale.</summary>
     /// <remarks>
-    ///   주의: <b>코드로 자식을 배치할 때 반드시 거친다.</b> <c>TControl.SetParent</c> 는
-    ///   <c>ScaleForPPI(GetParentCurrentDpi)</c> 를 불러 <c>FCurrentPPI</c> 를 부모 DPI 로
-    ///   <b>갱신</b>한다(Vcl.WinControls.pas). 그래서 <c>Parent</c> 를 설정한 <b>뒤</b>에 준
-    ///   <c>SetBounds</c>·<c>Width</c> 값은 더 이상 스케일 대상이 아니라 <b>물리 픽셀</b>로
-    ///   굳는다 — 고배율에서 그 컨트롤만 96DPI 크기로 남는다.
-    ///   <para>주의: 전역 규칙 "<c>Parent</c> 를 가장 먼저"(윈도우 핸들 확보)는 그대로 옳다.
-    ///   순서를 뒤집어 풀지 말고 <b>값을 이 함수로 감싼다</b>.</para>
-    ///   <para>주의: <c>.dfm</c> 으로 읽는 폼은 해당 없다 — <c>csLoading</c> 중에는
-    ///   <c>SetParent</c> 가 스케일을 건너뛰고, 나중에 폼이 자식까지 한꺼번에 스케일한다.</para>
+    ///   Warning: always go through it when placing children in code. <c>TControl.SetParent</c> calls
+    ///   <c>ScaleForPPI(GetParentCurrentDpi)</c> and updates <c>FCurrentPPI</c> to the parent's DPI
+    ///   (Vcl.WinControls.pas). So <c>SetBounds</c> and <c>Width</c> values given after setting <c>Parent</c> are no
+    ///   longer subject to scaling and are fixed as physical pixels - at high scale only that control stays at 96 DPI
+    ///   size.
+    ///   <para>Warning: the global rule "set <c>Parent</c> first" (to get the window handle) is still right.
+    ///   Do not solve it by reversing the order; wrap the values with this function.</para>
+    ///   <para>Warning: forms read from the form file are not affected - during <c>csLoading</c> <c>SetParent</c> skips
+    ///   scaling and the form later scales the children all at once.</para>
     /// </remarks>
-    /// <param name="AValue">96DPI 기준 논리값.</param>
-    /// <returns>현재 DPI 의 픽셀 값.</returns>
+    /// <param name="AValue">96 DPI logical value.</param>
+    /// <returns>Pixel value at the current DPI.</returns>
     function  Sc(AValue: Integer): Integer; overload;
-    /// <summary>96DPI 기준 논리값을 이 폼의 현재 배율로 올린다(실수 — 선 두께·반경용).</summary>
-    /// <remarks>주의: <see cref="Sc"/> 의 정수판과 같은 규칙이다. 컨트롤 쪽
-    ///   (<c>TCustomControl.Sc</c>)과 짝을 맞춰 두 가지를 모두 둔다.</remarks>
-    /// <param name="AValue">96DPI 기준 논리값.</param>
-    /// <returns>현재 DPI 의 픽셀 값.</returns>
+    /// <summary>Scales a 96 DPI logical value to this form's current scale (real number - for line width and
+/// radius).</summary>
+    /// <remarks>Warning: same rule as the integer version of <see cref="Sc"/>. Both are provided to match the control
+    ///   side (<c>TCustomControl.Sc</c>).</remarks>
+    /// <param name="AValue">96 DPI logical value.</param>
+    /// <returns>Pixel value at the current DPI.</returns>
     function  Sc(AValue: Single): Single; overload;
-    /// <summary>IDensityScope — 이 폼이 지정한 밀도.</summary>
+    /// <summary>IDensityScope - the density this form specified.</summary>
     function  ScopeDensity: TDensity;
 
     /// <summary>
-    ///   폼에 포커스를 준다. <b>포커스를 받을 수 없는 상태(숨김·비활성)면 조용히 넘어간다</b> —
-    ///   VCL 과 달리 <c>EInvalidOperation</c> 을 던지지 않는다.
+    ///   Gives focus to the form. If it cannot receive focus (hidden, disabled) it passes silently - unlike the VCL it
+    ///   does not raise <c>EInvalidOperation</c>.
     /// </summary>
     /// <remarks>
-    ///   주의: <b>파생 폼에서 이 방어를 다시 만들지 않는다.</b> 여기서 이미 하고, 디자이너 폼
-    ///   (<c>Visible</c> 이 False 여도 핸들이 있는 상태)까지 갈라 보므로 손으로 적은
-    ///   가드보다 정확하다. 다시 적으면 조상이 고쳐져도 그 폼만 옛 판정을 쓴다.
+    ///   Warning: do not rebuild this guard in derived forms. It is already done here, and it even distinguishes
+    ///   designer forms (which have a handle even with <c>Visible</c> False), so it is more accurate than a
+    ///   hand-written guard. Writing it again means that form keeps the old check when the ancestor is fixed.
     /// </remarks>
     procedure SetFocus; override;
 
-    { ---- MDI (델파이의 이름 그대로) ---- }
-    /// <summary>MDI 자식이면 메인 폼의 활성 자식인지, 아니면 제 창이 활성 창인지.</summary>
+    { ---- MDI (Delphi's names as they are) ---- }
+    /// <summary>For an MDI child, whether it is the active child of the main form; otherwise whether its own window is the
+/// active window.</summary>
     function  Active: Boolean; override;
-    /// <summary>닫아도 되는지 묻는다. MDI 메인 폼은 자식마다 먼저 묻는다 — 하나라도 거절하면 닫지 않는다.</summary>
+    /// <summary>Asks whether it may close. An MDI main form first asks each child - if even one refuses it does not
+/// close.</summary>
     function  CloseQuery: Boolean; override;
-    /// <summary>MDI 자식이면 틀이 그 크기에 맞춘다(폼의 크기는 틀 안쪽의 크기다). 자리는 틀의 것이다.</summary>
+    /// <summary>For an MDI child the frame is fitted to that size (the form's size is the size inside the frame). The
+/// place belongs to the frame.</summary>
     procedure SetBounds(ALeft, ATop, AWidth, AHeight: Single); overload; override;
-    /// <summary>자리와 크기를 한 번에 정한다. MDI 자식이면 자리는 틀의 자리, 크기는 폼 안쪽의 크기다.</summary>
+    /// <summary>Sets place and size at once. For an MDI child the place is the frame's place and the size is the size
+/// inside the form.</summary>
     procedure SetBounds(ALeft, ATop, AWidth, AHeight: Integer); reintroduce; overload;
-    /// <summary>MDI 자식의 Left·Top 은 틀의 자리다.</summary>
+    /// <summary>Left and Top of an MDI child are the frame's place.</summary>
     function  PlaceControl: Vcl.Base.Controls.TControl; override;
-    /// <summary>자식 창을 계단식으로 늘어놓는다.</summary>
+    /// <summary>Arranges the child windows in a cascade.</summary>
     procedure Cascade;
-    /// <summary>자식 창을 겹치지 않게 나누어 놓는다 — 방향은 <see cref="TileMode"/>.</summary>
+    /// <summary>Arranges the child windows side by side without overlap - the direction is <see cref="TileMode"/>.</summary>
     procedure Tile;
-    /// <summary>최소화한 자식 창을 아래 가장자리에 가지런히 놓는다.</summary>
+    /// <summary>Lines up minimized child windows along the bottom edge.</summary>
     procedure ArrangeIcons;
-    /// <summary>다음 자식 창을 활성으로 만든다(Ctrl+F6).</summary>
+    /// <summary>Makes the next child window active (Ctrl+F6).</summary>
     procedure Next;
-    /// <summary>이전 자식 창을 활성으로 만든다(Ctrl+Shift+F6).</summary>
+    /// <summary>Makes the previous child window active (Ctrl+Shift+F6).</summary>
     procedure Previous;
-    /// <summary>활성 자식 창. 없으면 nil.</summary>
+    /// <summary>The active child window. nil if none.</summary>
     property ActiveMDIChild: TCustomForm read GetActiveMDIChild;
-    /// <summary>열려 있는 자식 창의 수.</summary>
+    /// <summary>Number of open child windows.</summary>
     property MDIChildCount: Integer read GetMDIChildCount;
-    /// <summary>열려 있는 자식 창. [0] 이 활성 창이고 그 뒤로 겹친 순서다.</summary>
+    /// <summary>The open child windows. [0] is the active window, followed in stacking order.</summary>
     property MDIChildren[AIndex: Integer]: TCustomForm read GetMDIChildren;
-    /// <summary><see cref="Tile"/> 의 방향. tbHorizontal 은 위아래로, tbVertical 은 옆으로 나란히.</summary>
+    /// <summary>Direction of <see cref="Tile"/>. tbHorizontal stacks top to bottom, tbVertical side by side.</summary>
     property TileMode: TTileMode read FTileMode write FTileMode default tbHorizontal;
-    /// <summary>이 메뉴 항목 아래에 열린 자식 창의 목록이 붙는다(활성 창에 체크).</summary>
+    /// <summary>The list of open child windows is attached below this menu item (check mark on the active window).</summary>
     property WindowMenu: TMenuItem read GetWindowMenu write SetWindowMenu;
     /// <summary>
-    ///   창의 제목에 보이는 글. MDI 메인 폼에서 자식 창을 최대화하면 Windows 처럼 「제목 - [자식 제목]」이다.
-    ///   <c>Caption</c> 자체는 바뀌지 않는다.
+    ///   Text visible as the window title. When a child window is maximized in an MDI main form, it is
+    ///   "Title - [Child title]" as in Windows.
+    ///   <c>Caption</c> itself does not change.
     /// </summary>
     function DisplayTitle: string;
-    /// <summary>MDI 메인 폼의 작업 영역. 메인 폼이 아니면 nil.</summary>
+    /// <summary>Work area of an MDI main form. nil if not a main form.</summary>
     property MdiClient: TMdiClient read GetMdiClient;
     /// <summary>
-    ///   MDI 메인 폼에서 자식 창이 놓이는 영역 — <b>폼 클라이언트 좌표</b>, 폼의 <c>ClientWidth</c>·<c>Left</c> 와 같은
-    ///   단위(96DPI 논리 px). MDI 메인 폼이 아니면 빈 사각형이다.
+    ///   Area of an MDI main form where child windows are placed - form client coordinates, the same unit as the form's
+    ///   <c>ClientWidth</c> and <c>Left</c> (96 DPI logical px). An empty rectangle if not an MDI main form.
     /// </summary>
     /// <remarks>
-    ///   스크롤 막대가 나와 있으면 그것까지 든 영역 전체다. 자식 창의 <c>Left</c>·<c>Top</c> 은 이 영역의 왼쪽 위가 0 이다.
-    ///   작업 영역은 제 창 핸들이 없다 — 델파이의 <c>GetWindowRect(ClientHandle, R)</c> 자리에
-    ///   <see cref="MDIAreaScreenRect"/> 를 쓴다. 다시 그리게 하려면 <c>MdiClient.Invalidate</c>.
+    ///   If scroll bars are showing it is the whole area including them. A child window's <c>Left</c> and <c>Top</c>
+    ///   are 0 at the top left of this area.
+    ///   The work area has no window handle of its own - use <see cref="MDIAreaScreenRect"/> where Delphi uses
+    ///   <c>GetWindowRect(ClientHandle, R)</c>. To have it redrawn, <c>MdiClient.Invalidate</c>.
     /// </remarks>
     property MDIAreaRect: TRect read GetMDIAreaRect;
-    /// <summary><see cref="MDIAreaRect"/> 를 <b>화면 좌표</b>(모니터의 실제 화소)로. <c>GetWindowRect</c> 와 같은 단위다.</summary>
+    /// <summary><see cref="MDIAreaRect"/> in screen coordinates (the monitor's physical pixels). The same unit as
+/// <c>GetWindowRect</c>.</summary>
     property MDIAreaScreenRect: TRect read GetMDIAreaScreenRect;
     /// <summary>
-    ///   폼이 놓인 모니터(델파이의 것). 창이 두 모니터에 걸치면 더 많이 놓인 쪽이고, 최소화한 창은 최소화하기 전 자리의
-    ///   모니터다. <c>nil</c> 이 되지 않는다.
+    ///   The monitor the form is on (Delphi's). If the window spans two monitors it is the one with more of it, and a
+    ///   minimized window is on the monitor of its place before minimizing. Never <c>nil</c>.
     /// </summary>
     /// <remarks>
-    ///   제 창이 없는 폼(MDI 자식, 다른 폼 안에 띄운 폼)은 화면에서 제가 놓인 자리로 정한다. 아직 창을 만들지 않은 폼은
-    ///   <c>Left</c>·<c>Top</c> 을 정했으면 그 자리, 아니면 메인 폼의 모니터, 그것도 없으면 주 모니터다. 묻는 것만으로
-    ///   창을 만들지 않는다. 받은 객체는 <c>Screen</c> 의 것이니 해제하지 않는다.
+    ///   A form without its own window (MDI child, a form shown inside another form) is decided by where it is on
+    ///   screen. A form that has not created its window yet uses its place if <c>Left</c> and <c>Top</c> were set,
+    ///   otherwise the main form's monitor, otherwise the primary monitor. Asking does not create the window. The
+    ///   returned object belongs to <c>Screen</c>, so do not free it.
     /// </remarks>
     property Monitor: TMonitor read GetMonitor;
-    /// <summary><paramref name="AControl"/>(안쪽 어디에 있든)이 보이게 꼭 필요한 만큼만 굴린다. <c>AutoScroll</c> 이 꺼져 있으면
-    ///   아무 일도 하지 않는다.</summary>
+    /// <summary>Scrolls just as much as needed so that <paramref name="AControl"/> (wherever inside) is visible. Does
+    ///   nothing if <c>AutoScroll</c> is off.</summary>
     procedure ScrollInView(AControl: Vcl.Base.Controls.TControl);
-    /// <summary>MDI 자식 폼을 두른 틀. 자식으로 떠 있지 않으면 nil.</summary>
+    /// <summary>Frame around an MDI child form. nil if not shown as a child.</summary>
     property MdiFrame: TMdiChildFrame read FMdiFrame;
 
     /// <summary>
-    ///   밀도를 3단 해석해 지정된 것이 있으면 자식 컨트롤을 갱신한다.
-    ///   지정이 없으면 아무것도 하지 않는다.
+    ///   Resolves density in three levels and, if one is specified, updates the child controls.
+    ///   Does nothing if none is specified.
     /// </summary>
     procedure UpdateDensity;
 
     /// <summary>
-    ///   <b>앱 레벨 확대/축소</b>(%). 100 이 기본이며 폼과 그 안의 모든 컨트롤이 함께 커지거나
-    ///   작아진다(리뷰 43).
+    ///   App level zoom (%). The default is 100, and the form and all controls inside grow or shrink together.
     /// </summary>
     /// <remarks>
-    ///   VCL <c>ScaleBy</c> 를 써서 폼 전체에 <c>ChangeScale</c> 을 전파한다.
-    ///   주의: SC 컨트롤은 이미 High-DPI 를 위해 <c>ChangeScale(M, D, isDpiChange)</c> 에서 내부
-    ///   픽셀 필드를 <c>MulDiv(F, M, D)</c> 로 재계산하고 있고 <c>isDpiChange</c> 를 보지 않는다 —
-    ///   그래서 DPI 변경이든 줌이든 <b>같은 경로로 정확히 스케일된다</b>. 앱 줌을 위해 컨트롤을
-    ///   따로 고칠 필요가 없다는 뜻이다.
-    ///   <para>범위는 25~400 으로 제한한다. 폼 크기도 함께 변하므로 화면 밖으로 나가지 않도록
-    ///   호출자가 위치를 조정해야 할 수 있다.</para>
+    ///   Uses VCL <c>ScaleBy</c> to propagate <c>ChangeScale</c> across the whole form.
+    ///   Warning: Platform controls already recompute internal pixel fields with <c>MulDiv(F, M, D)</c> in
+    ///   <c>ChangeScale(M, D, isDpiChange)</c> for High DPI and do not look at <c>isDpiChange</c> - so both DPI
+    ///   changes and zoom scale correctly through the same path. That means controls need no separate fix for app
+    ///   zoom.
+    ///   <para>The range is limited to 25 to 400. The form size changes too, so the caller may need to adjust the
+    ///   position so it does not go off screen.</para>
     /// </remarks>
     property ZoomPercent: Integer read FZoomPercent write SetZoomPercent default 100;
 
     /// <summary>
-    ///   파일에서 폼-로컬 스타일시트를 로드합니다. 파일이 없으면 무시합니다.
-    ///   로드 시 폼과 자식 컨트롤이 다시 그려집니다.
+    ///   Loads a form local style sheet from a file. Ignored if the file does not exist.
+    ///   On load the form and child controls are redrawn.
     /// </summary>
-    /// <param name="APath">CSS-like 스타일시트 파일 경로.</param>
+    /// <param name="APath">Path of a CSS-like style sheet file.</param>
     procedure LoadStyleSheet(const APath: string);
 
     /// <summary>
-    ///   ContentPanel의 레이아웃 재배치를 일시 정지합니다.
-    ///   복수의 Visible/크기 변경을 한 번의 Realign으로 처리하여 깜빡임을 줄입니다.
-    ///   중첩 호출 가능.
+    ///   Suspends the layout realignment of ContentPanel.
+    ///   Processes several Visible or size changes with one Realign to reduce flicker.
+    ///   Can be nested.
     /// </summary>
     procedure BeginUpdate;
     /// <summary>
-    ///   레이아웃 재배치를 재개합니다.
+    ///   Resumes layout realignment.
     /// </summary>
     procedure EndUpdate;
-    /// <summary>앱의 라이트·다크 테마를 전환하고 적용된 테마를 <c>app.theme</c> 설정에 기록한다.</summary>
+    /// <summary>Switches the app between the light and dark theme and records the applied theme in the <c>app.theme</c>
+/// setting.</summary>
     procedure ToggleTheme;
 
     /// <summary>
-    ///   IUIAAutomationId 구현 — UIA 프로바이더가 AutomationId 속성 값으로 조회한다.
-    ///   빈 문자열을 반환하면 프로바이더가 컴포넌트 <c>Name</c> 으로 폴백한다.
+    ///   IUIAAutomationId implementation: the UIA provider reads it as the AutomationId property value.
+    ///   If an empty string is returned, the provider falls back to the component <c>Name</c>.
     /// </summary>
-    /// <returns><see cref="AutomationId"/> 프로퍼티 값(미지정이면 빈 문자열).</returns>
+    /// <returns>Value of the <see cref="AutomationId"/> property (an empty string if not specified).</returns>
     function UIAAutomationId: string;
 
     /// <summary>
-    ///   창 위치/크기를 설정의 <c>PositionKey</c> 섹션에서 불러옵니다.
-    ///   <c>PositionKey</c> 가 빈 문자열이면 아무 동작 없음 — 호출측이 opt-in.
+    ///   Loads the window position and size from the <c>PositionKey</c> section of the settings.
+    ///   If <c>PositionKey</c> is an empty string nothing happens - the caller opts in.
     /// </summary>
     /// <remarks>
-    ///   주의: <b>저장은 자동이지만 불러오기는 아니다.</b> 닫힐 때는 이 클래스가 알아서
-    ///   <see cref="SaveWindowPosition"/> 을 부르는데, 복원은 <b>앱이 직접</b> 이것을
-    ///   불러야 한다. 키만 세워 두면 <b>저장만 되고 복원은 안 되는</b> 상태가 되며,
-    ///   그 사실이 화면에 드러나지 않는다.
+    ///   Warning: saving is automatic but loading is not. On close this class calls <see cref="SaveWindowPosition"/>
+    ///   by itself, but the app must call this itself to restore. With only the key set it saves but does not restore,
+    ///   and this does not show on screen.
     /// </remarks>
     procedure LoadWindowPosition;
     /// <summary>
-    ///   창 위치/크기를 설정의 <c>PositionKey</c> 섹션에 저장합니다.
+    ///   Saves the window position and size to the <c>PositionKey</c> section of the settings.
     /// </summary>
     procedure SaveWindowPosition;
     /// <summary>
-    ///   창의 캡션이 어느 모니터 작업 영역에도 보이지 않으면 가장 가까운 모니터 안으로 데려온다.
+    ///   If the window's caption is not visible in any monitor work area, brings it into the nearest monitor.
     /// </summary>
     /// <remarks>
-    ///   주의: <b>노트북에서 외부 모니터를 뺐을 때</b> 그 모니터에 있던 창이 화면 밖에 남는 일을 막는다.
-    ///   <c>WM_DISPLAYCHANGE</c> 때 저절로 불린다. 최대화·최소화 상태면 <b>복원했을 때의 자리</b>를 고친다.
-    ///   <para>주의: 남의 창에 박힌 폼(<c>Parent</c> 있음)과 보이지 않는 창은 건드리지 않는다.</para>
+    ///   Warning: prevents a window on an external monitor from staying off screen when the monitor is unplugged from
+    ///   a laptop. Called automatically on <c>WM_DISPLAYCHANGE</c>. When maximized or minimized it fixes the place it
+    ///   would restore to.
+    ///   <para>Warning: forms embedded in another window (with a <c>Parent</c>) and invisible windows are not
+    ///   touched.</para>
     /// </remarks>
     procedure EnsureOnScreen;
     /// <summary>
-    ///   폼의 모든 입력 컨트롤을 탭 순서로 검증합니다. 규칙은 컨트롤에 선언해 둡니다
-    ///   (<c>Required</c>·<c>MinLength</c>·<c>Pattern</c>·<c>OnValidate</c>).
+    ///   Validates all input controls of the form in tab order. The rules are declared on the controls
+    ///   (<c>Required</c>, <c>MinLength</c>, <c>Pattern</c>, <c>OnValidate</c>).
     /// </summary>
     /// <remarks>
-    ///   저장 단추의 검증이 한 줄이 됩니다. 실패한 칸 전부에 오류 테두리를 세우고, 첫 칸을
-    ///   드러내(숨은 탭 펼치기·스크롤) 포커스와 말풍선을 줍니다. 문구의 항목 이름은 그 칸을
-    ///   <c>FocusControl</c> 로 가리키는 <c>TLabel</c> 의 캡션에서 가져옵니다.
-    ///   <para><see cref="Validator"/> 에 미리 <c>Add</c> 한 앱 규칙(칸 둘을 견주는 것 등)은 선언 규칙
-    ///   뒤에 함께 평가됩니다. 페이지 하나만 보려면 <c>ValidateInputsIn(패널, Validator)</c>.</para>
+    ///   The validation of a save button becomes one line. It sets error borders on all failed fields, reveals the
+    ///   first one (opens hidden tabs, scrolls) and gives it focus and a balloon. The item name in the message comes
+    ///   from the caption of the <c>TLabel</c> pointing to that field with <c>FocusControl</c>.
+    ///   <para>App rules added to <see cref="Validator"/> beforehand with <c>Add</c> (such as comparing two fields)
+    ///   are evaluated after the declared rules. To check just one page, use
+    ///   <c>ValidateInputsIn(panel, Validator)</c>.</para>
     ///   <code>
     ///   procedure TfrmEdit.SaveClick(Sender: TObject);
     ///   begin
@@ -658,143 +683,151 @@ type
     ///     ...
     ///   </code>
     /// </remarks>
-    /// <returns>전부 통과면 True.</returns>
+    /// <returns>True if all pass.</returns>
     function  ValidateInputs: Boolean;
     /// <summary>
-    ///   치던 칸을 확정하고, 읽지 못한 입력(정수 칸의 1234.5)이 남은 칸이 없는지 봅니다. 저장하기 전의 한 줄입니다.
+    ///   Commits the field being typed and checks that no field is left with input that could not be read (1234.5 in
+    ///   an integer field). One line before saving.
     /// </summary>
     /// <remarks>
-    ///   기본 단추와 확인·예 단추는 스스로 이것을 봅니다(<see cref="AllowsUnreadInput"/>). 도구 막대·메뉴·보통 단추의
-    ///   저장에서 부릅니다. 필수와 규칙은 보지 않습니다 — 그것까지는 <see cref="ValidateInputs"/> 입니다.
-    ///   패널 하나만 보려면 <c>Vcl.Validator.FinishInputsIn(패널)</c>, MDI 는 자식 폼의 것을 부릅니다.
+    ///   Default buttons and OK and Yes buttons check this by themselves (<see cref="AllowsUnreadInput"/>). Call it
+    ///   when saving from a toolbar, menu or ordinary button. Required and rules are not checked - that is
+    ///   <see cref="ValidateInputs"/>.
+    ///   To check just one panel use <c>Vcl.Validator.FinishInputsIn(panel)</c>; for MDI call the child form's.
     /// </remarks>
-    /// <returns>저장해도 되면 True. False 면 그 칸에 포커스와 까닭이 가 있습니다.</returns>
+    /// <returns>True if it may be saved. If False, focus and the reason are on that field.</returns>
     function  FinishInputs: Boolean;
     /// <summary>
-    ///   받아들이기 전의 검증 전부 — <see cref="ValidateInputs"/>(칸에 선언한 규칙) 다음에
-    ///   <see cref="OnValidate"/>(화면 전체의 규칙)를 묻습니다.
+    ///   All validation before accepting - asks <see cref="ValidateInputs"/> (rules declared on fields) and then
+    ///   <see cref="OnValidate"/> (rules of the whole screen).
     /// </summary>
-    /// <returns>닫아도 되면 True. False 면 까닭을 이미 보여 주고 그 칸에 포커스를 둔 뒤입니다.</returns>
+    /// <returns>True if it may close. If False the reason has already been shown and focus is on the field.</returns>
     /// <remarks>
-    ///   모달로 뜬 폼은 <b>확인·예로 닫히기 직전에 스스로</b> 이것을 부릅니다(<see cref="ValidatesOnAccept"/>) —
-    ///   단추마다 처리기를 달 필요가 없습니다. 닫지 않고 저장만 하는 단추(적용)에서는 직접 부릅니다.
+    ///   A form shown modally calls this by itself right before closing with OK or Yes
+    ///   (<see cref="ValidatesOnAccept"/>) - no handler needs to be attached to each button. For a button that saves
+    ///   without closing (Apply), call it yourself.
     /// </remarks>
     function  ValidateAccept: Boolean; virtual;
-    /// <summary>모달 폼이 끝나기 전에 한 번 묻는 자리 — 확인·예면 <see cref="ValidateAccept"/> 가 먼저입니다.</summary>
+    /// <summary>Place asked once before a modal form ends - for OK or Yes, <see cref="ValidateAccept"/> comes
+/// first.</summary>
     function  ModalCloseQuery: Boolean; override;
 
     /// <summary>
-    ///   <c>IVoiceTarget</c> — 이 화면을 소리로 설명할 글.
+    ///   <c>IVoiceTarget</c> - text that describes this screen by voice.
     /// </summary>
-    /// <returns>캡션과 채울 수 있는 칸들을 이어 붙인 글.</returns>
+    /// <returns>The caption and fillable fields joined into one text.</returns>
     /// <remarks>
-    ///   기본 구현은 <b>캡션 + <c>AgentField</c> 가 지정된 칸의 이름과 값</b>이다 —
-    ///   대부분의 입력 화면은 이것으로 뜻이 통한다.
-    ///   주의: <b>읽어도 뜻이 안 통하는 화면은 재정의한다.</b> 표·도표처럼 순서와 묶음이 중요한
-    ///   화면을 칸 나열로 읽으면 <b>소리로는 아무것도 전해지지 않는다</b>.
+    ///   The default implementation is the caption + the names and values of fields that have <c>AgentField</c> -
+    ///   most input screens make sense with this.
+    ///   Warning: override it for screens that do not make sense when read. Reading a screen where order and grouping
+    ///   matter, such as a table or chart, as a list of fields conveys nothing by sound.
     /// </remarks>
     function  VoiceDescribe: string; virtual;
 
     /// <summary>
-    ///   <c>IVoiceTarget</c> — 받아쓴 글을 이 화면에 반영합니다.
+    ///   <c>IVoiceTarget</c> - applies dictated text to this screen.
     /// </summary>
-    /// <param name="AText">음성에서 온 글.</param>
-    /// <returns>반영했으면 True.</returns>
+    /// <param name="AText">Text from speech.</param>
+    /// <returns>True if applied.</returns>
     /// <remarks>
-    ///   기본 구현은 이 폼에 얹힌 <b>음성 처리기</b>(<c>IVoiceTarget</c> 를 구현한 자식
-    ///   컴포넌트, 예: <c>TFormAgent</c>)를 찾아 넘긴다. 없으면 <c>False</c> 다.
-    ///   <para>주의: <b>여기서 <c>TFormAgent</c> 를 직접 부르지 않는다.</b> 그것은 <c>FBAgent</c>
-    ///   패키지에 있고 이 유닛은 <c>FBControls</c> 다 — 이름으로 알면 <b>의존이 뒤집힌다</b>
-    ///   (컨트롤을 쓰는 모든 앱이 AI 를 끌고 다니게 된다). 인터페이스로만 찾는다.</para>
+    ///   The default implementation finds the voice handler placed on this form (a child component implementing
+    ///   <c>IVoiceTarget</c>, for example <c>TFormAgent</c>) and passes it on. <c>False</c> if none.
+    ///   <para>Warning: <c>TFormAgent</c> is not called directly here. It is in the <c>FBAgent</c> package and this
+    ///   unit is <c>FBControls</c> - knowing it by name would invert the dependency (every app using the controls
+    ///   would drag AI along). It is found only through the interface.</para>
     /// </remarks>
     function  VoiceApply(const AText: string): Boolean; virtual;
 
     /// <summary>
-    ///   링크 명령 핸들러를 등록합니다. 다른 폼/데이터모듈이
-    ///   TLinkManager.Send(LinkName, ACommand, ...) 로 이 폼을 호출할 수 있습니다.
+    ///   Registers a link command handler. Another form or data module can call this form with
+    ///   TLinkManager.Send(LinkName, ACommand, ...).
     /// </summary>
     procedure AddCommand(const ACommand: string; const AProc: TLinkProc);
     /// <summary>
-    ///   Request 파라미터를 채운 뒤 모달로 표시합니다. 닫힌 후 Response 를 읽으세요.
+    ///   Fills the Request parameters and shows modally. Read Response after it closes.
     /// </summary>
     function ShowModalWithParams(const ARequest: System.Value.IValue): Integer;
 
     /// <summary>
-    ///   폼 캡션바 커스텀 버튼 컬렉션. BuildFramelessUI 이후 캡션바에 자동 주입됩니다.
+    ///   Collection of custom buttons on the form's caption bar. Injected into the caption bar automatically after
+    ///   BuildFramelessUI.
     /// </summary>
     property CaptionButtons: TCaptionButtonItems read FCaptionButtons write SetCaptionButtons;
     /// <summary>
-    ///   caSettings 팝업의 테마 목록에 낼 이름. 비워 두면(기본) 등록된 테마를 전부 냅니다.
+    ///   Names to list in the theme list of the caSettings popup. If empty (default) all registered themes are listed.
     /// </summary>
     /// <remarks>
-    ///   주의: <b>테마를 몇 개 낼지는 제품이 정할 일이다.</b> 내장은 <c>Light</c>·<c>Dark</c> 뿐이지만
-    ///   앱이나 확장이 등록한 테마도 함께 나온다 — 보여 줄 것만 고른다.
-    ///   <para>차례는 준 대로 따르고, 등록되지 않은 이름은 건너뛴다. 주의: 모두 걸러져 하나도
-    ///   안 남으면 <b>전부를 낸다</b> — 오타 하나로 「고를 것이 없는 목록」이 되는 편이
-    ///   거르지 않은 것보다 나쁘다.</para>
+    ///   Warning: how many themes to offer is the product's decision. Only <c>Light</c> and <c>Dark</c> are built in,
+    ///   but themes registered by the app or extensions appear too - pick only what to show.
+    ///   <para>The order follows what you gave, and unregistered names are skipped. Warning: if all are filtered out
+    ///   and none remain, all are listed - a "list with nothing to choose" from one typo would be worse than not
+    ///   filtering.</para>
     /// </remarks>
     /// <example>
     ///   <code>CaptionThemeNames := ['Light', 'Dark'];</code>
     /// </example>
     property CaptionThemeNames: TArray<string> read FCaptionThemeNames write FCaptionThemeNames;
-    /// <summary>폼 명령 매니저. CreateCommands 에서 명령을 등록합니다.</summary>
+    /// <summary>Form command manager. Commands are registered in CreateCommands.</summary>
     /// <remarks>
-    ///   두 생성 경로(<c>Create</c>·<c>CreateNew</c>) 모두 만든다. 주의: 한쪽에서만 만들면 코드로 지은
-    ///   (<c>CreateNew</c>) 폼에서는 <b>nil</b> 이 되어, 그 폼에 명령을 붙이는 쪽이 AV 로 죽는다.
+    ///   Both creation paths (<c>Create</c>, <c>CreateNew</c>) make it. Warning: if only one made it, it would be nil
+    ///   in forms built in code (<c>CreateNew</c>), and whoever attached a command to such a form would die with an AV.
     /// </remarks>
     property Commands: TCommandManager read FCommands;
 
-    { ICommandScope — 이 폼의 명령 스코프를 노출한다. TCommandAction 이 Owner 사슬을
-      거슬러 올라가며 이것을 찾아 <b>폼별 명령을 전역보다 먼저</b> 해석한다. }
-    /// <summary>명령 액션이 전역 명령보다 이 폼의 명령을 먼저 찾도록 폼 전용 명령 매니저를 반환한다.</summary>
+    { ICommandScope - exposes the command scope of this form. TCommandAction walks up the Owner chain to find it and
+      resolves the form's own commands before the global ones. }
+    /// <summary>Returns the form's own command manager so that command actions look up this form's commands before
+/// global ones.</summary>
     function CommandScope: TCommandManager;
-    /// <summary>커스텀 캡션바의 높이. 창을 끌 수 있는 영역도 이 높이를 따른다.</summary>
-    /// <remarks>캡션바가 이미 있으면 그 높이도 함께 바뀐다. 창의 크기는 그대로라 콘텐츠 영역이 그만큼 줄거나 는다.</remarks>
+    /// <summary>Height of the custom caption bar. The area by which the window can be dragged follows this
+/// height.</summary>
+    /// <remarks>If the caption bar already exists its height changes too. The window size stays, so the content area
+    /// shrinks or grows by that much.</remarks>
     property CaptionBarHeight: Integer read FCaptionBarHeight write SetCaptionBarHeight;
-    /// <summary>폼의 본문 영역을 채우는 패널. 본문 패널을 따로 만들지 않는 폼에서는 <c>nil</c>.</summary>
+    /// <summary>Panel that fills the body area of the form. <c>nil</c> in forms that make no separate body panel.</summary>
     property ContentPanel: TPanel read FPanelMain;
-    /// <summary>처리 오류 코드(0=정상).</summary>
+    /// <summary>Processing error code (0=normal).</summary>
     property ErrorCode: Integer read FErrorCode write FErrorCode;
-    /// <summary>처리 오류 메시지.</summary>
+    /// <summary>Processing error message.</summary>
     property ErrorMessage: string read FErrorMessage write FErrorMessage;
     /// <summary>
-    ///   대상 식별 이름. 비워 두면(기본) 클래스명에서 <c>T</c> 접두어를 뗀 것을 씁니다.
+    ///   Name identifying the target. If empty (default), the class name without the <c>T</c> prefix is used.
     /// </summary>
     /// <remarks>
-    ///   주의: 같은 폼을 <b>여러 벌</b> 띄우면 기본 이름이 겹치는데, 레지스트리가 이름 하나에
-    ///   여럿을 담으므로 <b>브로드캐스트는 전부에게 갑니다</b>. 다만
-    ///   <c>TLinkManager.Send</c> 로 <b>특정 창 하나</b>를 지목하려면 이름이 인스턴스마다
-    ///   달라야 하므로, 그때 이 값을 창마다 다르게 줍니다(<c>'QuickOrder#2'</c> 같은).
-    ///   <para>바꾸면 <b>등록이 갱신됩니다</b> — 옛 이름에서 빠지고 새 이름으로 다시 듭니다.</para>
+    ///   Warning: showing several copies of the same form makes the default names collide, and since the registry
+    ///   holds several under one name, broadcasts go to all of them. But to point at one specific window with
+    ///   <c>TLinkManager.Send</c> the name must differ per instance, so then give each window a different value
+    ///   (such as <c>'QuickOrder#2'</c>).
+    ///   <para>Changing it updates the registration - removed from the old name and added under the new one.</para>
     /// </remarks>
     property LinkName: string read GetLinkName write SetLinkName;
     /// <summary>
-    ///   windows.json 내 섹션 키. 빈 문자열이면 저장/로드 안 함 (opt-in).
+    ///   Section key in windows.json. If an empty string, nothing is saved or loaded (opt-in).
     /// </summary>
     property PositionKey: string read FPositionKey write FPositionKey;
-    /// <summary>이 폼의 요청 파라미터 백(ShowModalWithParams 로 채워짐).</summary>
+    /// <summary>Request parameter bag of this form (filled by ShowModalWithParams).</summary>
     property Request: System.Value.IValue read FRequest;
-    /// <summary>이 폼의 응답 파라미터 백.</summary>
+    /// <summary>Response parameter bag of this form.</summary>
     property Response: System.Value.IValue read FResponse;
-    /// <summary>폼 입력 검증기. 최초 접근 시 생성되며 폼과 함께 해제됩니다.</summary>
+    /// <summary>Form input validator. Created on first access and freed with the form.</summary>
     property Validator: TValidator read GetValidator;
 
     /// <summary>
-    ///   캡션 커스텀 버튼 클릭 동작을 처리합니다. Action 값에 따라
-    ///   caCustom(OnClick)/caDropdown(팝업)/caSettings(OnCaptionSettings)/caStayOnTop(토글)을 분기합니다.
+    ///   Handles a click on a custom caption button. Branches on the Action value into
+    ///   caCustom (OnClick), caDropdown (popup), caSettings (OnCaptionSettings) and caStayOnTop (toggle).
     /// </summary>
-    /// <param name="AItem">클릭된 버튼 항목. nil 이면 아무 동작도 하지 않습니다.</param>
+    /// <param name="AItem">Clicked button item. Does nothing if nil.</param>
     procedure DispatchCaptionButton(AItem: TCaptionButtonItem);
 
-    /// <summary>키보드 포커스를 받을 SC 컨트롤. 창이 뜨기 전에 지정해도 된다.</summary>
+    /// <summary>The platform control that should receive keyboard focus. May be set before the window appears.</summary>
     /// <remarks>
-    ///   주의: <b><c>ActiveControl</c> 대신 이것을 쓴다.</b> <c>ActiveControl</c> 은 VCL 의 기록만
-    ///   바꾸고, 창이 아직 안 떴으면 <c>SetFocus</c> 가 실패해도 그 사실을 남기지 않는다 — 그러면
-    ///   칸은 「활성」인데 글자가 들어가지 않는다(<see cref="SyncKeyboardFocus"/> 참고).
-    ///   이 프로퍼티는 창이 떠 있으면 <b>즉시</b>, 아니면 <b>뜬 직후</b>(<c>WM_STARTUP</c>)
-    ///   Win32 포커스까지 실제로 건다.
-    ///   <para>주의: <c>CreateControls</c> 에서 그대로 지정하면 된다. 읽으면 아직 걸지 못한 대상,
-    ///   걸었으면 지금 활성인 SC 컨트롤(아니면 <c>nil</c>)을 돌려준다.</para>
+    ///   Warning: use this instead of <c>ActiveControl</c>. <c>ActiveControl</c> only changes the VCL's record, and if
+    ///   the window is not up yet a failed <c>SetFocus</c> leaves no trace - then the field is "active" but no text
+    ///   goes in (see <see cref="SyncKeyboardFocus"/>).
+    ///   This property actually sets Win32 focus too: immediately if the window is up, otherwise right after it is
+    ///   shown (<c>WM_STARTUP</c>).
+    ///   <para>Warning: just assign it in <c>CreateControls</c>. Reading returns the target not yet focused, or once
+    ///   focused the currently active platform control (otherwise <c>nil</c>).</para>
     ///   <code>
     ///   FEdtName := AddControl&lt;TEdit&gt;('edtName', '', 8, 8, 200, 24);
     ///   ActiveSCControl := FEdtName;
@@ -802,218 +835,241 @@ type
     /// </remarks>
     property ActiveSCControl: TCustomControl read GetActiveSCControl write SetActiveSCControl;
 
-    /// <summary>caSettings 팝업의 언어 행에서 체크 표시할 코드. 비면 지금 적용된 언어.</summary>
+    /// <summary>Code to check mark in the language row of the caSettings popup. Empty means the language applied
+/// now.</summary>
     /// <remarks>
-    ///   주의: 다시 시작해야 반영하는 앱은 <b>설정에 저장된</b> 언어(아직 다시 시작하지 않은 것 포함)를 준다.
+    ///   Warning: an app that applies it only after restart gives the language saved in the settings (including one
+    ///   not yet restarted into).
     /// </remarks>
     property CaptionLanguage: string read FCaptionLanguage write FCaptionLanguage;
-    /// <summary>caSettings 팝업에서 언어를 골랐다 — 걸면 그 자리에서 바꾸지 않고 고른 코드를 넘긴다.</summary>
+    /// <summary>A language was chosen in the caSettings popup - if hooked, it is not changed on the spot and the chosen
+/// code is passed.</summary>
     /// <remarks>
-    ///   주의: 걸지 않으면 종전대로 곧바로 <c>ChangeLanguage</c> 한다. 언어를 다시 시작해야 반영하는 앱은 여기서
-    ///   설정에 저장하고 다시 시작을 묻는다. 팝업이 닫힌 <b>뒤</b>에 불린다(확인 창을 띄워도 된다).
+    ///   Warning: if not hooked, <c>ChangeLanguage</c> is done right away as before. An app that applies the language
+    ///   only after restart saves it to the settings here and asks to restart. Called after the popup closes (showing
+    ///   a confirm box is fine).
     /// </remarks>
     property OnCaptionLanguage: TProc<string> read FOnCaptionLanguage write FOnCaptionLanguage;
-    /// <summary>caSettings 동작 버튼 클릭 시 발화됩니다.</summary>
+    /// <summary>Fired when a caSettings action button is clicked.</summary>
     property OnCaptionSettings: TNotifyEvent read FOnCaptionSettings write FOnCaptionSettings;
   published
     /// <summary>
-    ///   폼보다 내용이 크면 폼이 스스로 스크롤합니다. 기본 False(델파이와 같다).
+    ///   The form scrolls itself when its content is larger than the form. Default False (same as Delphi).
     /// </summary>
     /// <remarks>
-    ///   <para>캡션바, 메뉴 막대, 리본, 상태 표시줄, 대화상자의 단추 줄은 제자리에 있고 그 사이의 내용만 굴러간다(컨트롤의
-    ///   <c>KeepsPlace</c>). 그것들은 다른 정렬 컨트롤보다 먼저 가장자리에 놓인다. 다른 막대도 제자리에 두려면
-    ///   <c>KeepsPlace := True</c> 를 준다.</para>
-    ///   <para>정렬한 컨트롤은 막대의 안쪽에 맞춰지고 내용과 함께 움직인다. 오른쪽·아래에 앵커를 건 것은 폼의 크기와
-    ///   막대를 따라가며, 그래도 밖에 있을 때만 범위에 든다. 글쇠나 코드로 포커스가 가려진 칸에 가면 따라가 보이고,
-    ///   마우스로 누른 칸은 그 자리에 둔다.</para>
-    ///   <para>MDI 메인 폼과 디자이너에서는 굴리지 않는다.</para>
+    ///   <para>The caption bar, menu bar, ribbon, status bar and dialog button row stay in place, and only the content
+    ///   between them scrolls (the control's <c>KeepsPlace</c>). They are placed at the edges before other aligned
+    ///   controls. To keep other bars in place too, give <c>KeepsPlace := True</c>.</para>
+    ///   <para>Aligned controls are fitted inside the bars and move with the content. Those anchored right or bottom
+    ///   follow the form size and the bars and count into the range only if still outside. When keys or code move
+    ///   focus to a hidden field it scrolls to show it; a field pressed with the mouse stays where it is.</para>
+    ///   <para>It does not scroll in an MDI main form or in the designer.</para>
     /// </remarks>
     property AutoScroll default False;
     /// <summary>
-    ///   델파이 이름의 폼 스크롤 막대. <c>AutoScroll</c> 일 때 폼을 굴리고, 꺼져 있으면 값만 간직한다.
+    ///   Form scroll bar with Delphi's name. Scrolls the form when <c>AutoScroll</c>; when off it only keeps values.
     /// </summary>
     /// <remarks>
-    ///   <c>Position</c> 은 지금 위치, <c>Range</c> 는 내용의 최소 크기, <c>Margin</c> 은 내용 끝의 여백이고, <c>Visible</c> 을 끄면
-    ///   그 방향의 막대가 없다(코드로는 굴러간다).
+    ///   <c>Position</c> is the current position, <c>Range</c> the minimum content size, <c>Margin</c> the margin at
+    ///   the end of the content, and turning off <c>Visible</c> removes the bar in that direction (code can still
+    ///   scroll).
     /// </remarks>
     property HorzScrollBar: TControlScrollBar read GetHorzScrollBar write SetHorzScrollBar;
+    { the vertical scroll bar of the form, for AutoScroll }
     property VertScrollBar: TControlScrollBar read GetVertScrollBar write SetVertScrollBar;
     /// <summary>
-    ///   폼이 <b>확인·예로 닫히기 직전</b>에 불립니다. <c>AError</c> 를 채우면 닫히지 않고, 그 글을 <c>AFocus</c> 칸의
-    ///   말풍선으로(칸이 없으면 경고 상자로) 보여 준 뒤 그 칸에 포커스를 둡니다.
+    ///   Called right before the form closes with OK or Yes. Filling <c>AError</c> keeps it open, shows the text as a
+    ///   balloon on the <c>AFocus</c> field (a warning box if there is no field) and puts focus on that field.
     /// </summary>
     /// <remarks>
-    ///   칸 하나의 규칙(<c>Required</c>·<c>Rule</c>·칸의 <c>OnValidate</c>)이 먼저 평가되고, 모두 통과했을 때만
-    ///   불립니다 — 여기에는 칸 둘을 견주거나 저장을 시도해 보는 것처럼 <b>화면 전체</b>의 규칙을 둡니다.
-    ///   <para>주의: 걸어 두면 <see cref="TDialogFooter"/> 의 확인 단추, 기본 단추의 Enter, 코드의
-    ///   <c>ModalResult := mrOk</c> 가 <b>모두</b> 이 검증을 지난다. 취소·닫기(X)·Esc 는 묻지 않는다.</para>
-    ///   <para>주의: 모달이 아닌 창은 닫히는 것이 「받아들임」이 아니므로 묻지 않는다 —
-    ///   <see cref="ValidateAccept"/> 를 저장 단추에서 직접 부른다.</para>
+    ///   The rules of single fields (<c>Required</c>, <c>Rule</c>, the field's <c>OnValidate</c>) are evaluated first,
+    ///   and this is called only when all pass - put rules of the whole screen here, such as comparing two fields or
+    ///   trying to save.
+    ///   <para>Warning: once hooked, the OK button of <see cref="TDialogFooter"/>, Enter on the default button and
+    ///   code's <c>ModalResult := mrOk</c> all go through this validation. Cancel, close (X) and Esc are not
+    ///   asked.</para>
+    ///   <para>Warning: a non-modal window closing is not "accepting", so it is not asked -
+    ///   call <see cref="ValidateAccept"/> directly from the save button.</para>
     /// </remarks>
     property OnValidate: TFormValidateEvent read FOnValidate write FOnValidate;
     /// <summary>
-    ///   <see cref="WindowMenu"/> 를 폼 파일에서 이름으로 가리킨다 — 메뉴 항목은 컴포넌트가 아니라서 폼 파일이
-    ///   참조로 적지 못한다. 이 폼의 메뉴 막대들에서 그 <c>Name</c> 의 항목을 찾는다.
+    ///   Refers to <see cref="WindowMenu"/> by name in the form file - a menu item is not a component, so the form
+    ///   file cannot record it as a reference. Looks for the item with that <c>Name</c> in this form's menu bars.
     /// </summary>
     property WindowMenuName: string read FWindowMenuName write SetWindowMenuName;
-    /// <summary>MDI 메인 폼: Windows 의 MDI 와 달리 할 것들. 기본은 <c>[mdoIconsFollowResize]</c>.</summary>
+    /// <summary>MDI main form: things to do differently from Windows MDI. Default <c>[mdoIconsFollowResize]</c>.</summary>
     property MDIOptions: TMdiOptions read FMdiOptions write SetMdiOptions default [mdoIconsFollowResize];
     /// <summary>
-    ///   MDI 메인 폼: 작업 영역의 배경 그림. 그림이 덮지 않는 곳과 투명한 곳에는 원래 배경색이 보인다.
-    ///   MDI 메인 폼이 아니면 아무 일도 하지 않는다.
+    ///   MDI main form: background picture of the work area. The original background color shows where the picture
+    ///   does not cover and where it is transparent.
+    ///   Does nothing if not an MDI main form.
     /// </summary>
     property MDIBackground: Vcl.Base.Graphics.TPicture read GetMdiBackground write SetMdiBackground;
-    /// <summary>MDI 메인 폼: 배경 그림을 되풀이할지, 늘릴지, 제 크기로 가운데에 둘지.</summary>
+    /// <summary>MDI main form: whether to tile the background picture, stretch it, or center it at its own size.</summary>
     property MDIBackgroundStyle: TMdiBackgroundStyle read GetMdiBackgroundStyle write SetMdiBackgroundStyle default mdbTile;
     /// <summary>
-    ///   MDI 메인 폼: 배경 그림의 채도, 퍼센트. 0 은 회색조, 100 은 원래 색이다. 0~100 밖의 값은 <c>ERangeError</c>.
+    ///   MDI main form: saturation of the background picture, percent. 0 is grayscale, 100 the original colors. A value
+    ///   outside 0 to 100 raises <c>ERangeError</c>.
     /// </summary>
     property MDIBackgroundSaturation: Integer read GetMdiBackgroundSaturation write SetMdiBackgroundSaturation default 100;
     /// <summary>
-    ///   MDI 메인 폼: 배경 그림의 불투명도, 퍼센트. 작을수록 배경색과 섞여 연해지고 0 이면 보이지 않는다.
-    ///   0~100 밖의 값은 <c>ERangeError</c>.
+    ///   MDI main form: opacity of the background picture, percent. Smaller mixes more with the background color and
+    ///   fades; 0 is invisible. A value outside 0 to 100 raises <c>ERangeError</c>.
     /// </summary>
     property MDIBackgroundOpacity: Integer read GetMdiBackgroundOpacity write SetMdiBackgroundOpacity default 100;
     /// <summary>
-    ///   MDI 자식 폼: 만들어지면 곧 보인다(델파이). False 로 두면 — 폼 파일이나 <c>OnCreate</c> 에서 —
-    ///   <c>Show</c> 를 부를 때까지 보이지 않는다: 준비가 끝난 뒤에 띄울 수 있다.
+    ///   MDI child form: visible as soon as created (Delphi). If set to False - in the form file or in
+    ///   <c>OnCreate</c> - it stays invisible until <c>Show</c> is called: it can be shown after preparation is done.
     /// </summary>
     property MDIAutoShow: Boolean read GetMdiAutoShow write SetMdiAutoShow default True;
     /// <summary>
-    ///   UI 자동화(UIA)에서 이 창을 지목할 안정적 식별자. UIA AutomationId 속성으로 그대로
-    ///   노출되어 <c>findWindow({ automationId: '...' })</c> 셀렉터의 대상이 된다.
-    ///   <b>비워 두면 컴포넌트 <c>Name</c>(예: <c>frmLogin</c>)이 자동으로 쓰인다</b> — 따라서 대부분의
-    ///   폼은 아무것도 지정하지 않아도 안정적인 셀렉터를 갖는다. 창 캡션(Name)은 문서명·상태에 따라
-    ///   바뀌지만 이 값은 고정되므로, 자동화 테스트에서는 캡션 대신 이 값을 쓰는 것이 권장된다.
-    ///   창의 그 밖의 속성(캡션·ControlType·Window 패턴)은 OS 기본 창 프로바이더가 그대로 제공한다.
+    ///   Stable identifier for pointing at this window in UI Automation (UIA). Exposed as the UIA AutomationId
+    ///   property and targeted by the <c>findWindow({ automationId: '...' })</c> selector.
+    ///   If empty, the component <c>Name</c> (for example <c>frmLogin</c>) is used automatically - so most forms have
+    ///   a stable selector without setting anything. The window caption (Name) changes with document name and state
+    ///   but this value is fixed, so automated tests are advised to use it instead of the caption.
+    ///   The window's other properties (caption, ControlType, Window pattern) are provided by the OS default window
+    ///   provider.
     /// </summary>
     property AutomationId: string read FAutomationId write FAutomationId;
-    { 델파이처럼 폼 파일에 적는다 }
+    { Written to the form file as in Delphi }
     property BorderIcons;
     property KeyPreview;
     property AlphaBlend;
     property AlphaBlendValue;
     property TransparentColor;
     property TransparentColorValue;
-    /// <summary>정렬된 자식의 둘레에 비워 두는 폭(DIP). 캡션을 안쪽에 그리는 폼의 캡션 막대는 가장자리에 그대로 붙는다.</summary>
+    /// <summary>Width (DIP) left empty around aligned children. The caption bar of a form that draws the caption inside
+/// stays attached to the edge.</summary>
     /// <remarks>
-    ///   주의: 델파이는 클라이언트 영역의 바깥에 이 폭을 더한다. 여기서는 폼의 <c>Width</c>·<c>Height</c> 안에서 뺀다.
-    ///   정렬하지 않은(<c>alNone</c>) 자식의 자리는 바뀌지 않는다.
+    ///   Warning: Delphi adds this width outside the client area. Here it is taken from inside the form's
+    ///   <c>Width</c> and <c>Height</c>. The place of unaligned (<c>alNone</c>) children does not change.
     /// </remarks>
     property BorderWidth;
     /// <summary>
-    ///   정렬된 자식의 둘레에 변마다 따로 비워 두는 폭(DIP). <c>BorderWidth</c> 에 더해지고, 캡션을 안쪽에 그리는 폼의 캡션
-    ///   막대는 가장자리에 그대로 붙는다. 정렬하지 않은(<c>alNone</c>) 자식의 자리는 바뀌지 않는다.
+    ///   Width (DIP) left empty around aligned children, separately per side. Added to <c>BorderWidth</c>, and the
+    ///   caption bar of a form that draws the caption inside stays attached to the edge. The place of unaligned
+    ///   (<c>alNone</c>) children does not change.
     /// </summary>
     property Padding;
-    /// <summary>F1 도움말에서 이 폼을 가리키는 말. 비면 폼의 이름을 쓴다.</summary>
+    /// <summary>The term F1 help uses to refer to this form. If empty, the form's name is used.</summary>
     property HelpKeyword;
-    /// <summary>열릴 모니터. 자리를 스스로 정한 폼(<c>Left</c>·<c>Top</c>, 기억한 자리)은 옮기지 않는다.</summary>
+    /// <summary>Monitor to open on. A form that set its own place (<c>Left</c>, <c>Top</c>, remembered place) is not
+/// moved.</summary>
     property DefaultMonitor;
     /// <summary>
-    ///   폼의 바탕. 정하면 스타일시트와 <c>Style</c> 보다 먼저고, 테마가 바뀌어도 그대로다. <c>clBtnFace</c>·
-    ///   <c>clWindow</c> 같은 시스템 색은 테마의 같은 뜻의 색이다. 정하지 않은 폼은 폼 파일에 적히지 않고, 읽으면 지금 칠하는
-    ///   색을 준다. <c>clDefault</c> 를 주면 정하지 않은 폼으로 돌아간다.
+    ///   Background of the form. If set, it comes before the style sheet and <c>Style</c> and stays when the theme
+    ///   changes. System colors such as <c>clBtnFace</c> and <c>clWindow</c> are the theme's colors with the same
+    ///   meaning. A form that has not set it is not written to the form file, and reading gives the color painted now.
+    ///   Giving <c>clDefault</c> returns to an unset form.
     /// </summary>
-    /// <remarks>MDI 메인 폼의 작업 영역은 제 색이 있다 — 그 둘레만 칠한다.</remarks>
+    /// <remarks>The work area of an MDI main form has its own color - only its surroundings are painted.</remarks>
     property Color;
     /// <summary>
-    ///   폼의 글꼴. 정하면 글꼴을 정하지 않은 컨트롤이 모두 이 글꼴이 된다 — 보이는 것도, <c>Font</c> 를 읽은 값도. 색은 앱의 CSS
-    ///   보다 먼저고 컨트롤의 <c>Style</c> 이 그보다 먼저다. 정하지 않은 폼은 폼 파일에 적히지 않고 컨트롤은 저마다의 글꼴이다.
+    ///   Font of the form. If set, all controls that have not set a font take this one - both what is visible and what
+    ///   reading <c>Font</c> gives. Its color comes before the app's CSS, and a control's <c>Style</c> comes before
+    ///   it. A form that has not set it is not written to the form file and controls have their own fonts.
     /// </summary>
     /// <remarks>
-    ///   캡션 막대·메뉴 막대·상태 막대·리본은 Windows 의 글꼴 그대로고, 단추는 글꼴만 받고 색은 받지 않는다. 새 폼과 같은 글꼴을
-    ///   적으면 정하지 않은 것과 같다.
+    ///   The caption bar, menu bar, status bar and ribbon keep the Windows font, and buttons take only the font, not
+    ///   the color. Writing the same font as a new form is the same as not setting it.
     /// </remarks>
     property Font stored IsFontOwn;
-    /// <summary><c>ParentShowHint</c> 인 자식들이 따르는 힌트 여부.</summary>
+    /// <summary>Whether to show hints, followed by children with <c>ParentShowHint</c>.</summary>
     property ShowHint default False;
     /// <summary>The state the form is shown in. While designed it is only kept, as in Delphi.</summary>
     property WindowState;
 
-    { 폼 자신의 델파이식 이벤트: 올리지 않으면 폼 파일이 바닥의 것(OnClose 는 TNotifyEvent, 마우스는 Single 좌표)을
-      찾아 델파이 모양의 처리기를 받지 못한다 }
+    { The form's own Delphi style events: if not raised, the form file finds the base ones (OnClose is TNotifyEvent,
+      mouse has Single coordinates) and does not accept Delphi shaped handlers }
     property OnClose;
     /// <summary>
-    ///   새 크기를 물린다: <c>Resize := False</c> 면 크기가 그대로고, <c>NewWidth</c>·<c>NewHeight</c> 를 고칠 수도 있다.
-    ///   크기를 정할 때와 창의 가장자리를 끄는 동안 불린다 — 최대화·최소화할 때는 묻지 않는다.
+    ///   Vets a new size: with <c>Resize := False</c> the size stays, and <c>NewWidth</c> and <c>NewHeight</c> can be
+    ///   changed. Called when the size is set and while the window edge is dragged - not asked on maximize or minimize.
     /// </summary>
     property OnCanResize;
-    /// <summary>폼 크기의 한계를 그때그때 정한다. <c>Constraints</c> 의 값으로 시작하고 0 은 한계가 없다는 뜻이다.</summary>
+    /// <summary>Decides the limits of the form size each time. Starts with the <c>Constraints</c> values, and 0 means no
+/// limit.</summary>
     property OnConstrainedResize;
     property OnMouseDown;
     property OnMouseUp;
     property OnMouseMove;
-    { KeyPreview 가 부르는 것. 바닥의 OnKeyDown 은 이름만 같고 폼이 먼저 보는 글쇠를 듣지 않는다 }
+    { What KeyPreview calls. The base OnKeyDown only shares the name and does not hear the keys the form sees first }
     property OnKeyDown;
     property OnKeyPress;
     property OnKeyUp;
 
     /// <summary>
-    ///   캡션바 설정 단추 팝업에 낼 절 — 테마·언어·환경설정. 기본은 셋 다. 빼면 그 절이 팝업에 나오지 않는다.
+    ///   Sections to offer in the caption bar settings button popup - theme, language, preferences. All three by
+    ///   default. A removed one does not appear in the popup.
     /// </summary>
     property CaptionSettingsSections: TCaptionSettingsSections read FCaptionSettingsSections write FCaptionSettingsSections
       default [cssThemes, cssLanguages, cssSettings];
 
     /// <summary>
-    ///   이 폼(과 자식)의 밀도. <c>cdDefault</c> 면 부모 스코프나 전역을 따른다.
-    ///   폼에 지정하면 그 안의 입력 컨트롤이 전부 따라온다.
+    ///   Density of this form (and its children). <c>cdDefault</c> follows the parent scope or the global one.
+    ///   Setting it on the form makes all input controls inside follow.
     /// </summary>
     property Density: TDensity read FDensity write SetDensity default cdDefault;
 
     /// <summary>
-    ///   마우스 없이 자료를 넣는 화면인가. 기본 <c>keApplication</c> 은 <c>Application.KeyEntry</c> 를 따른다(다른 폼
-    ///   안에 들어 있으면 그 폼을).
+    ///   Whether it is a screen for entering data without a mouse. The default <c>keApplication</c> follows
+    ///   <c>Application.KeyEntry</c> (inside another form, that form).
     /// </summary>
     /// <remarks>
-    ///   켜져 있으면
-    ///   <para>Enter 는 치던 것을 확정하고 다음 칸으로 간다(Shift+Enter 는 이전 칸). 확정되지 않으면 머문다. 단추·탭·링크는
-    ///   지나치고 라디오 그룹은 한 칸으로 친다. 마지막 칸에서는 기본 단추로 포커스만 가고, 한 번 더 눌러야 눌린다.
-    ///   Ctrl+Enter 는 어느 칸에서나 기본 단추를 누른다.</para>
-    ///   <para>위·아래 화살표는 그 키를 쓰지 않는 한 줄 칸과 체크 상자에서 바로 위·아래에 놓인 칸으로 간다.</para>
-    ///   <para>Esc 는 이 칸에서 고친 것을 되돌리고, 고친 것이 없을 때 취소 단추를 누른다.</para>
-    ///   <para>단축키·툴바·메뉴는 치던 칸을 확정한 뒤에 돈다(<c>Application.FinishBeforeCommands</c>).</para>
-    ///   Enter·화살표·Esc 를 스스로 쓰는 칸(메모, 목록, 격자)과 열린 팝업의 것은 건드리지 않는다. 칸 하나만 달리 하려면
-    ///   <see cref="TCustomControl.EnterAction"/> 을 쓴다.
+    ///   When on:
+    ///   <para>Enter commits what was typed and goes to the next field (Shift+Enter to the previous). If it cannot
+    ///   commit it stays. Buttons, tabs and links are passed over and a radio group counts as one field. On the last
+    ///   field only focus goes to the default button, and it must be pressed once more.
+    ///   Ctrl+Enter presses the default button from any field.</para>
+    ///   <para>Up and down arrows, in single line fields that do not use those keys and in check boxes, go to the field
+    ///   right above or below.</para>
+    ///   <para>Esc reverts what was edited in this field, and presses the cancel button when nothing was edited.</para>
+    ///   <para>Shortcuts, toolbars and menus run after committing the field being typed
+    ///   (<c>Application.FinishBeforeCommands</c>).</para>
+    ///   Fields that use Enter, arrows or Esc themselves (memo, list, grid) and those of an open popup are left alone.
+    ///   To treat one field differently use <see cref="TCustomControl.EnterAction"/>.
     /// </remarks>
     property KeyEntry: TKeyEntry read FKeyEntry write FKeyEntry default keApplication;
-    /// <summary><see cref="Print"/> 의 크기: 화면에서와 같은 크기(<c>poProportional</c>), 종이에 맞춤
-    ///   (<c>poPrintToFit</c>), 픽셀 그대로(<c>poNone</c>).</summary>
+    /// <summary>Size for <see cref="Print"/>: the same size as on screen (<c>poProportional</c>), fit to paper
+    ///   (<c>poPrintToFit</c>), pixels as they are (<c>poNone</c>).</summary>
     property PrintScale: TPrintScale read FPrintScale write FPrintScale default poProportional;
     /// <summary>
-    ///   읽지 못한 입력(정수 칸의 1234.5)이 남아 있어도 기본 단추와 확인·예 단추를 받는가. 기본 False — 누르면 그 칸으로
-    ///   돌아가 까닭을 보입니다.
+    ///   Whether default, OK and Yes buttons are accepted even with unread input left (1234.5 in an integer field).
+    ///   Default False - pressing returns to that field and shows the reason.
     /// </summary>
-    /// <remarks>앱이 단추의 <c>OnClick</c> 에서 남은 입력을 직접 다룰 때만 켭니다. 켜면 그런 칸의 값은 앞서 맞았던 것입니다.</remarks>
+    /// <remarks>Turn on only when the app handles remaining input itself in the button's <c>OnClick</c>. When on, such
+    /// a field's value is the one that was valid before.</remarks>
     property AllowsUnreadInput: Boolean read FAllowsUnreadInput write FAllowsUnreadInput default False;
 
-    /// <summary>지금 <see cref="KeyEntry"/> 가 켜져 있는가. 대입하면 이 폼을 켜거나 끈다.</summary>
+    /// <summary>Whether <see cref="KeyEntry"/> is on now. Assigning turns it on or off for this form.</summary>
     property EnterMovesFocus: Boolean read UsesKeyEntry write SetEnterMovesFocus stored False;
 
-    /// <summary>브로드캐스트 그룹 이름.</summary>
+    /// <summary>Broadcast group name.</summary>
     property GroupName: string read GetGroupName write SetGroupName;
     /// <summary>
-    ///   CSS-like 스타일 클래스명. 폼 box(배경/테두리/모서리) 와 캐션바에 적용됩니다.
-    ///   캐션바로 전파되어 TCaptionBar.&lt;class&gt; 셀렉터로 캐션을 제어합니다.
-    ///   빈 문자열이면 기존 Theme 기반 렌더와 동일합니다.
+    ///   CSS-like style class name. Applied to the form box (background, border, corners) and the caption bar.
+    ///   Propagated to the caption bar so that the TCaptionBar.&lt;class&gt; selector controls the caption.
+    ///   An empty string gives the same rendering as the existing Theme based one.
     /// </summary>
     property StyleClass: string read FStyleClass write SetStyleClass;
     /// <summary>
-    ///   폼-로컬 CSS-like 스타일시트 텍스트. 설정 시 파싱되어 이 폼 자식 컨트롤의
-    ///   Resolve 가 전역 시트 위에 캐스케이드(폼 우선)합니다. 빈 문자열이면 전역만 적용.
+    ///   Form local CSS-like style sheet text. When set it is parsed, and Resolve of this form's child controls
+    ///   cascades it over the global sheet (form first). An empty string applies the global one only.
     /// </summary>
     property StyleSheet: string read FStyleSheetText write SetStyleSheet;
   end;
 
-  /// <summary>frameless 메인 윈도우 베이스 — 가짜 캡션바(TCaptionBar) + 콘텐츠 패널 +
-  ///   DWM frameless 확장을 제공합니다. TForm 및 그 파생(TMainForm 포함)의 공통 베이스.</summary>
+  /// <summary>Base of the frameless main window - provides a fake caption bar (TCaptionBar) + content panel +
+  ///   DWM frameless extension. Common base of TForm and its descendants (including TMainForm).</summary>
   TFramelessForm = class(TCustomForm)
   private
     FCaptionBar: TCaptionBar;
     FResizeBorder: Integer;
     FWindowInactive: Boolean;
 
-    /// <summary>크기를 바꿀 수 있는 창인가 — 그런 창만 좌·우·아래에 보이지 않는 크기 조절 테두리를 둔다(WMNCCalcSize).</summary>
+    /// <summary>Whether the window can be resized - only such windows have invisible resize borders on the left, right and
+/// bottom (WMNCCalcSize).</summary>
     function  IsSizableFrame: Boolean;
     procedure SetupFrameless; virtual;
     procedure WMActivate(var AMessage: TWMActivate); message WM_ACTIVATE;
@@ -1022,9 +1078,10 @@ type
   protected
     procedure CaptionChanged; override;
     /// <summary>
-    ///   창 테두리 색 — Windows 처럼 입력을 받는 창과 아닌 창이 다르다. 활성: 테마 토큰
-    ///   <c>window.border.active</c>(없으면 <c>border.strong</c>), 비활성: <c>window.border.inactive</c>(없으면
-    ///   <c>border.subtle</c>). 캡션바는 <c>caption.bg.inactive</c>·<c>caption.fg.inactive</c> 를 쓴다.
+    ///   Window border color - differs between a window receiving input and one that is not, as in Windows. Active:
+    ///   theme token <c>window.border.active</c> (else <c>border.strong</c>), inactive:
+    ///   <c>window.border.inactive</c> (else <c>border.subtle</c>). The caption bar uses <c>caption.bg.inactive</c> and
+    ///   <c>caption.fg.inactive</c>.
     /// </summary>
     function DwmBorderColor: TColor; override;
   private
@@ -1041,7 +1098,8 @@ type
     procedure BuildFramelessUI(AResizeBorder: Integer);
     procedure ChangeScale(M, D: Integer; isDpiChange: Boolean); override;
     procedure CreateWnd; override;
-    /// <summary>폼 파일이 정한 크기를 <b>콘텐츠 영역의 크기</b>로 읽는다 — 캡션바 높이를 더해 창을 키운다.</summary>
+    /// <summary>Reads the size set by the form file as the content area size - adds the caption bar height to enlarge the
+/// window.</summary>
     procedure FormFileApplied(ASizeFromFile: Boolean); override;
     procedure InitializeNewForm; override;
     procedure UpdateFrameMargins; virtual;
@@ -1050,72 +1108,76 @@ type
     procedure SetCaptionStyleClass(const AValue: string); override;
     procedure SetCaptionBarHeight(AValue: Integer); override;
   public
-    /// <summary>팝업을 띄울 캡션 단추의 왼쪽 아래 꼭짓점을 화면 좌표로 구한다.</summary>
-    /// <param name="AItem">팝업을 띄울 캡션 단추.</param>
-    /// <param name="APos">구한 화면 좌표. 캡션바가 없으면 <c>(0, 0)</c>.</param>
-    /// <returns>캡션바가 있으면 <c>True</c>, 없으면 <c>False</c>.</returns>
+    /// <summary>Gets the screen coordinates of the bottom left corner of the caption button to show a popup at.</summary>
+    /// <param name="AItem">Caption button to show the popup for.</param>
+    /// <param name="APos">Screen coordinates obtained. <c>(0, 0)</c> if there is no caption bar.</param>
+    /// <returns><c>True</c> if there is a caption bar, <c>False</c> otherwise.</returns>
     function  TryCaptionButtonScreenPos(AItem: TCaptionButtonItem; out APos: TPoint): Boolean; override;
-    /// <summary>폼 위쪽에 제목과 창 제어 단추, 커스텀 단추를 표시하는 컨트롤.</summary>
+    /// <summary>Control that shows the title, window control buttons and custom buttons at the top of the form.</summary>
     property CaptionBar: TCaptionBar read FCaptionBar;
   published
-    { 기본값은 CAPTION_BAR_H_DEFAULT 와 같아야 한다 }
+    { The default must be the same as CAPTION_BAR_H_DEFAULT }
     property CaptionBarHeight default 34;
   end;
 
-  /// <summary>
-  ///   OS 표준 캡션/테두리를 쓰는 폼. TCustomForm 직접 파생 — 캡션·시스템버튼은
-  ///   전부 DWM 이 그린다(다크 모드 포함). 클라이언트는 WMNCCalcSize 가 캡션 아래로
-  ///   분리한 순수 영역이라 디자이너에서 그대로 배치한다.
-  /// </summary>
+  /// <summary>A window, the root of a form file: <c>Caption</c>, <c>ClientSize</c>, <c>OnCreate</c>, <c>OnShow</c>, <c>OnCloseQuery</c>; <c>ShowModal</c> returns the <c>ModalResult</c> of the button pressed. <c>StyleSheet</c> names its CSS.</summary>
   /// <remarks>
-  ///   주의: 커스텀 캡션 버튼(CaptionButtons)은 <b>표시할 수 없다</b>. NC 영역에 D2D 로
-  ///   캡션을 그려도 Win11 DWM immersive 캡션이 그 위를 불투명하게 덮어 아무것도 보이지
-  ///   않고, DWMNCRP_DISABLED 로 보이게 하면 그 대가로 모던 프레임(그림자·둥근모서리·
-  ///   시스템버튼) 전체가 클래식으로 깨진다. 캡션 버튼·캡션 병합이 필요한 폼은 <see cref="TFramelessForm"/>
-  ///   (클라이언트 영역 캡션바) 또는 TMainForm 을 조상으로 잡는다 —
-  ///   TRibbonCaptionForm 이 같은 이유로 그렇게 한다.
+  ///   Form that uses the OS standard caption and border. Derived directly from TCustomForm - DWM draws all of the
+  ///   caption and system buttons (including dark mode). The client is a pure area separated below the caption by
+  ///   WMNCCalcSize, so it is laid out as is in the designer.
+  ///
+  ///
+  ///   Warning: custom caption buttons (CaptionButtons) cannot be shown. Even if the caption is drawn with D2D in the
+  ///   NC area, the Win11 DWM immersive caption covers it opaquely and nothing is visible, and making it visible with
+  ///   DWMNCRP_DISABLED breaks the whole modern frame (shadow, rounded corners, system buttons) into classic as the
+  ///   price. Forms that need caption buttons or caption merging take <see cref="TFramelessForm"/> (caption bar in the
+  ///   client area) or TMainForm as their ancestor - TRibbonCaptionForm does so for the same reason.
+  ///
   /// </remarks>
   TForm = class(TCustomForm, IEmbeddable)
   private
-    /// <summary>임베드 모드 — True 면 OS 캡션/테두리를 끄고 순수 자식 콘텐츠가 된다.</summary>
+    /// <summary>Embedded mode - if True, turns off the OS caption and border and becomes pure child content.</summary>
     FEmbedded: Boolean;
-    /// <summary>CaptionButtons 미지원 경고를 이미 냈는지 — 폼당 1회만 알린다.</summary>
+    /// <summary>Whether the warning that CaptionButtons are unsupported was already given - reported once per form.</summary>
     FCaptionButtonsWarned: Boolean;
 
     procedure SetEmbedded(const AValue: Boolean);
-    /// <summary>OS 캡션 논리 높이(DPI 스케일). SM_CYCAPTION + 프레임 패딩 합산.</summary>
+    /// <summary>Logical height of the OS caption (DPI scaled). SM_CYCAPTION + frame padding summed.</summary>
     function  CaptionHeightPx: Integer;
-    /// <summary>리사이즈 테두리 높이(상단). SM_CYSIZEFRAME + SM_CXPADDEDBORDER.</summary>
+    /// <summary>Height of the resize border (top). SM_CYSIZEFRAME + SM_CXPADDEDBORDER.</summary>
     function  ResizeBorderTop: Integer;
   protected
     procedure InitializeNewForm; override;
     function UsesNativeFrame: Boolean; override;
-    /// <summary>CaptionButtons 가 채워지면 미지원 경고를 낸다(표시 경로가 없다 — remarks 참조).</summary>
+    /// <summary>Gives an unsupported warning if CaptionButtons is filled (there is no path to show them - see
+/// remarks).</summary>
     procedure CaptionButtonsChanged; override;
   public
     /// <summary>
-    ///   임베드 모드. True 로 설정하면 OS 표준 캡션/두꺼운 테두리(WS_CAPTION/WS_THICKFRAME 등)와
-    ///   캡션 높이 예약(WMNCCalcSize)을 끕니다. 자식 윈도우(Parent 지정)로 재부모화하여
-    ///   다른 컨트롤 안에 순수 콘텐츠로 임베드할 때 사용합니다. 기본값 False — 일반 최상위 폼
-    ///   동작은 변하지 않습니다(opt-in). 핸들 생성 이후 변경 시 윈도우를 재생성하여 스타일을
-    ///   다시 적용합니다.
+    ///   Embedded mode. Setting True turns off the OS standard caption and thick border (WS_CAPTION/WS_THICKFRAME and
+    ///   so on) and the caption height reservation (WMNCCalcSize). Use it to reparent as a child window (with Parent)
+    ///   and embed it as pure content inside another control. Default False - ordinary top level form behavior is
+    ///   unchanged (opt-in). Changing it after the handle is created recreates the window to apply the style again.
     /// </summary>
     property Embedded: Boolean read FEmbedded write SetEmbedded;
   end;
 
-  /// <summary>폼을 생성할 때 <c>TForm</c> 이나 그 파생 클래스 자체를 전달하는 데 쓰는 클래스 참조 형식.</summary>
+  /// <summary>Class reference type used to pass <c>TForm</c> or a derived class itself when creating a form.</summary>
   TFormClass = class of TForm;
 
   /// <summary>
-  ///   델파이의 <c>IDesignerHook</c> — 컴포넌트가 폼 디자이너에게 말을 거는 창구. <c>TCustomForm.Designer</c> 가 준다.
+  ///   Delphi's <c>IDesignerHook</c> - the channel through which a component talks to the form designer. Given by
+  ///   <c>TCustomForm.Designer</c>.
   /// </summary>
   /// <remarks>
-  ///   IDE 가 거는 디자이너(<c>Vcl.Base.Controls.TDesigner</c>, 클래스)에 이어진다 — <c>Modified</c>·<c>UniqueName</c>·
-  ///   <c>GetRoot</c>·<c>ValidateRename</c>·<c>UpdateDesigner</c>·<c>DesignPPI</c> 가 뜻대로 답한다.
-  ///   주의: 디자이너가 입력과 격자를 스스로 맡으므로 <c>IsDesignMsg</c> 는 늘 <c>False</c> 이고 <c>PaintGrid</c>·
-  ///   <c>PaintMenu</c>·<c>UpdateCaption</c>·<c>Notification</c>, <c>Form</c>·<c>IsControl</c> 대입은 아무 일도 하지 않는다.
-  ///   주의: IDE 는 폼을 제 디자인 판 위에 열고 그 판은 <c>TCustomForm</c> 이 아니다 — 그때 <c>Form</c> 은 <c>nil</c> 이다.
-  ///   소유자를 얻으려면 <c>GetRoot</c> 를 쓴다.
+  ///   Connects to the designer the IDE hooks (<c>Vcl.Base.Controls.TDesigner</c>, a class) - <c>Modified</c>,
+  ///   <c>UniqueName</c>, <c>GetRoot</c>, <c>ValidateRename</c>, <c>UpdateDesigner</c> and <c>DesignPPI</c> answer as
+  ///   expected.
+  ///   Warning: the designer takes input and grid itself, so <c>IsDesignMsg</c> is always <c>False</c>, and
+  ///   <c>PaintGrid</c>, <c>PaintMenu</c>, <c>UpdateCaption</c>, <c>Notification</c> and assigning <c>Form</c> or
+  ///   <c>IsControl</c> do nothing.
+  ///   Warning: the IDE opens the form on its own design surface, which is not a <c>TCustomForm</c> - then <c>Form</c>
+  ///   is <c>nil</c>. Use <c>GetRoot</c> to get the owner.
   /// </remarks>
   IDesignerHook = interface(IDesignerNotify)
     ['{1E431DA5-2BEA-4DE7-A330-CC45FD2FB1EC}']
@@ -1137,13 +1199,14 @@ type
   end;
 
   /// <summary>
-  ///   <c>Application.MainForm</c> 의 MDI — 이 유닛을 쓰는 코드에서 <c>Application.MainForm.MDIChildCount</c> 처럼
-  ///   델파이 이름 그대로 부른다.
+  ///   MDI of <c>Application.MainForm</c> - code using this unit calls it by the Delphi name as is, such as
+  ///   <c>Application.MainForm.MDIChildCount</c>.
   /// </summary>
   /// <remarks>
-  ///   <c>Application.MainForm</c> 의 타입(<c>TWinForm</c>)은 바꾸지 않는다: 이 유닛을 쓰지 않는 앱도 같은 것을 쓰고,
-  ///   MDI 를 모르는 폼도 메인 폼일 수 있다. 메인 폼이 <see cref="TCustomForm"/> 이 아니거나 MDI 메인 폼이 아니면
-  ///   자식이 없는 폼으로 답하고(0, <c>nil</c>, 빈 사각형) 아무 일도 하지 않는다.
+  ///   The type of <c>Application.MainForm</c> (<c>TWinForm</c>) is not changed: apps not using this unit use the same
+  ///   thing, and a form that knows nothing of MDI can be the main form. If the main form is not a
+  ///   <see cref="TCustomForm"/> or not an MDI main form, it answers as a form without children (0, <c>nil</c>, empty
+  ///   rectangle) and does nothing.
   /// </remarks>
   TMainFormHelper = class helper(Vcl.WinForms.TFormHelper) for TWinForm
   private
@@ -1172,17 +1235,18 @@ type
   end;
 
   /// <summary>
-  ///   <c>Screen</c> 의 폼 목록을 델파이 타입으로 준다 — 이 유닛을 쓰는 코드에서
-  ///   <c>Screen.Forms[I]</c>·<c>Screen.ActiveForm</c> 은 <c>TForm</c>, <c>Screen.CustomForms[I]</c>·
-  ///   <c>Screen.ActiveCustomForm</c> 은 <c>TCustomForm</c> 이다.
+  ///   Gives the form list of <c>Screen</c> in Delphi types - in code using this unit,
+  ///   <c>Screen.Forms[I]</c> and <c>Screen.ActiveForm</c> are <c>TForm</c>, <c>Screen.CustomForms[I]</c> and
+  ///   <c>Screen.ActiveCustomForm</c> are <c>TCustomForm</c>.
   /// </summary>
   /// <remarks>
-  ///   주의: <b>목록도 그 타입의 폼만이다</b>(델파이와 같다) — <c>Forms</c>·<c>FormCount</c> 에는 <c>TForm</c> 만
-  ///   (<c>TDialog</c>·<c>TFramelessForm</c> 은 없다), <c>CustomForms</c>·<c>CustomFormCount</c> 에는 <c>TCustomForm</c> 만
-  ///   (<c>TWinForm</c> 을 바로 물려받은 창은 없다) 들어 있다. 활성 폼이 그 타입이 아니면 <c>ActiveForm</c>·
-  ///   <c>ActiveCustomForm</c> 은 <c>nil</c> 이다.
-  ///   클래스를 가리지 않고 모든 폼을 보려면 <c>Screen.WinForms</c>·<c>WinFormCount</c>·<c>ActiveWinForm</c> 을 쓴다.
-  ///   주의: 델파이와 달리 <c>Application</c> 이 소유한 폼만 목록에 있다(<c>Vcl.WinForms.TScreen</c> 의 사양).
+  ///   Warning: the lists also hold only forms of that type (same as Delphi) - <c>Forms</c> and <c>FormCount</c> hold
+  ///   only <c>TForm</c> (no <c>TDialog</c> or <c>TFramelessForm</c>), <c>CustomForms</c> and <c>CustomFormCount</c>
+  ///   only <c>TCustomForm</c> (no windows that inherit <c>TWinForm</c> directly). If the active form is not of that
+  ///   type, <c>ActiveForm</c> and <c>ActiveCustomForm</c> are <c>nil</c>.
+  ///   To see all forms regardless of class use <c>Screen.WinForms</c>, <c>WinFormCount</c> and <c>ActiveWinForm</c>.
+  ///   Warning: unlike Delphi, only forms owned by <c>Application</c> are in the list (the spec of
+  ///   <c>Vcl.WinForms.TScreen</c>).
   /// </remarks>
   TScreenHelper = class helper for TScreen
   private
@@ -1202,55 +1266,58 @@ type
   end;
 
   /// <summary>
-  ///   OS 표준 캡션바를 쓰는 모달 다이얼로그. 리사이즈 없음, 모달 z-order를 처리합니다.
+  ///   Modal dialog that uses the OS standard caption bar. Not resizable; handles modal z-order.
   /// </summary>
   /// <remarks>
-  ///   주의: <b><c>BorderStyle</c> 을 대입해도 소용없다 — 죽은 줄이다.</b>
-  ///   <c>CreateParams</c> 가 언제나 <c>WS_THICKFRAME</c>·<c>WS_MINIMIZEBOX</c>·
-  ///   <c>WS_MAXIMIZEBOX</c> 를 떼고 <c>WS_EX_DLGMODALFRAME</c> 을 붙인다. <b>크기를 못 바꾸고
-  ///   닫기 단추만 있는 것이 이 클래스의 사양</b>이라, <c>bsSizeable</c> 로 크기를 조절하게
-  ///   만들 수도 없고 <c>bsDialog</c> 로 고정을 「보장」할 필요도 없다. 어느 쪽이든 컴파일은
-  ///   통과하고 아무 일도 일어나지 않으므로, 적어 두면 <b>읽는 사람만 속인다</b>.
-  ///   <para>크기가 바뀌어야 하는 창이면 <see cref="TForm"/> 를 쓴다.</para>
+  ///   Warning: assigning <c>BorderStyle</c> is useless - it is a dead line.
+  ///   <c>CreateParams</c> always removes <c>WS_THICKFRAME</c>, <c>WS_MINIMIZEBOX</c> and <c>WS_MAXIMIZEBOX</c> and
+  ///   adds <c>WS_EX_DLGMODALFRAME</c>. The spec of this class is that it cannot be resized and has only a close
+  ///   button, so you cannot make it resizable with <c>bsSizeable</c>, nor do you need to "guarantee" fixed size with
+  ///   <c>bsDialog</c>. Either way it compiles and nothing happens, so writing it only misleads the reader.
+  ///   <para>Use <see cref="TForm"/> for a window that needs to change size.</para>
   /// </remarks>
   TDialog = class(TCustomForm)
   private
     /// <summary>
-    ///   <c>CreateParams</c> 가 스스로 고른 <c>PopupParent</c>. 부른 쪽이 지정한 값과 가르는 데만 쓴다
-    ///   (비교 전용 — 역참조하지 않는다).
+    ///   The <c>PopupParent</c> that <c>CreateParams</c> chose by itself. Used only to tell it apart from a value the
+    ///   caller specified (comparison only - not dereferenced).
     /// </summary>
     FAutoPopupParent: TCustomWinForm;
-    /// <summary>생성자가 끝났는지. 그 전에만 <c>CreateParams</c> 가 <c>PopupMode</c> 를 앞당겨 세운다.</summary>
+    /// <summary>Whether the constructor has finished. Only before that does <c>CreateParams</c> set <c>PopupMode</c> in
+/// advance.</summary>
     FContentPadding: Integer;
     FHostForm: TCustomWinForm;
 
-    { 저절로 닫힘 — 세고 있는 동안에만 FCountTimer 가 있다. }
+    { Self closing - FCountTimer exists only while counting. }
     FTimeout: Integer;
     FTimeoutResult: TModalResult;
     FCountdown: TCountdown;
     FCountTimer: TTimer;
-    /// <summary>모달로 떠 있다(DoShow 뒤부터 ShowModal 이 끝날 때까지).</summary>
+    /// <summary>Shown modally (from after DoShow until ShowModal ends).</summary>
     FShownModal: Boolean;
-    /// <summary>시간이 다 되어 닫히는 중 — CloseQuery 가 막으면 거기서 세기를 끝낸다.</summary>
+    /// <summary>Closing because the time ran out - if CloseQuery blocks it, counting ends there.</summary>
     FTimedOut: Boolean;
-    /// <summary>창 안에 뜬 대화상자: 그 창의 ModalScope 가 이 값이면 맨 위의 모달이다.</summary>
+    /// <summary>Dialog shown inside a window: if the window's ModalScope is this value, it is the topmost modal.</summary>
     FCountScope: Vcl.Base.Controls.TControl;
-    /// <summary>마지막으로 보인 남은 시간 글.</summary>
+    /// <summary>The remaining time text shown last.</summary>
     FCountShown: string;
-    /// <summary>제목에 남은 시간을 붙이기 전의 제목과, 붙인 제목(붙이지 않았으면 빈 글).</summary>
+    /// <summary>The title before the remaining time was appended, and the appended title (empty string if not
+/// appended).</summary>
     FTitleBefore: string;
     FTitleShown: string;
-    /// <summary>이 스레드에서 이 대화상자보다 먼저 세기 시작한 대화상자.</summary>
+    /// <summary>The dialog that started counting before this one on this thread.</summary>
     FOuterCounting: TDialog;
 
     procedure SetTimeout(AValue: Integer);
     procedure BeginCountdown;
-    /// <summary>세기를 끝내고 표시를 지운다(제목은 원래대로). 세고 있지 않으면 아무 일도 하지 않는다.</summary>
+    /// <summary>Ends counting and removes the display (the title returns to the original). Does nothing if not
+/// counting.</summary>
     procedure EndCountdown;
     procedure CountdownTick(ASender: TObject);
-    /// <summary>위에 다른 모달(대화상자·Windows 의 창·폼 안 대화상자)이 떠 있는가.</summary>
+    /// <summary>Whether another modal (dialog, Windows window, in-form dialog) is on top.</summary>
     function  CountdownBlocked: Boolean;
-    /// <summary>그 창에 온 입력이 이 대화상자의 것인가(자식 창과 펼친 목록을 포함한다).</summary>
+    /// <summary>Whether input that came to that window belongs to this dialog (including child windows and open
+/// lists).</summary>
     function  InputIsHere(AWindow: HWND): Boolean;
     procedure ShowInTitle(const AText: string);
 
@@ -1263,29 +1330,30 @@ type
   protected
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
     function WantsDialogTitleBar: Boolean; override;
-    /// <summary>창이 보인 뒤 주인 창을 <b>바로 아래</b>로 끌어올립니다.</summary>
+    /// <summary>After the window is shown, pulls the owner window up to directly below it.</summary>
     /// <remarks>
-    ///   주의: <c>PopupParent</c> 만으로는 부족하다 — 그것은 「누구 위에 서는가」를 정할 뿐,
-    ///   <b>형제 창들이 그 사이에 끼는 것</b>은 막지 못한다. 창을 여럿 띄우고 모두 숨은
-    ///   애플리케이션 창에 매어 두는 앱(<c>MainFormOnTaskbar=False</c>)에서는, 대화상자가
-    ///   뜨면서 그 소유 그룹 전체가 올라와 <b>런처가 물음 앞으로</b> 나왔다.
-    ///   보인 뒤에 주인을 우리 바로 아래로 놓으면 그 사이가 비워진다.
+    ///   Warning: <c>PopupParent</c> alone is not enough - it only decides "above whom it stands" and does not stop
+    ///   sibling windows from getting in between. In an app that shows several windows and ties them all to the hidden
+    ///   application window (<c>MainFormOnTaskbar=False</c>), the whole owner group came up as the dialog appeared and
+    ///   the launcher came out in front of the question. Placing the owner directly below us after showing empties the
+    ///   space between.
     ///
-    ///   주의: 조상 <c>TCustomForm</c> 이 <b>protected</b> 다 — 여기서 public 으로 올려 두어
-    ///   파생이 protected 로 되돌릴 때마다 H2269 가 난다. <c>DoShow</c> 는 VCL 의 이벤트
-    ///   디스패처이고 밖에서 부를 일이 없으므로 조상과 같은 protected 로 둔다.
+    ///   Warning: the ancestor <c>TCustomForm</c> is protected - raising it to public here would give H2269 whenever a
+    ///   descendant returns it to protected. <c>DoShow</c> is a VCL event dispatcher with no reason to be called from
+    ///   outside, so it is left protected like the ancestor.
     /// </remarks>
     procedure DoShow; override;
     /// <summary>
-    ///   이 대화상자의 주인으로 삼을 창을 고릅니다.
+    ///   Picks the window to be this dialog's owner.
     /// </summary>
-    /// <returns>주인 창. 고를 것이 없으면 <c>nil</c>.</returns>
+    /// <returns>Owner window. <c>nil</c> if there is nothing to pick.</returns>
     /// <remarks>
-    ///   차례는 <see cref="HostForm"/> → 이미 지정된 <c>PopupParent</c> → <see cref="DialogOwner"/>(활성 모달 →
-    ///   호스트 창 → <c>Application.MainForm</c>)이다. <c>CreateParams</c> 가 핸들을 만들며 스스로 세운
-    ///   <c>PopupParent</c> 는 「지정」으로 치지 않는다.
-    ///   주의: 창이 하나뿐인 앱에서는 호스트 창 = 메인 폼이라 <b>메인 폼 가운데</b>에 뜬다. 창이 여럿이면 사용자가 일하던
-    ///   창 위에 뜬다 — 종전 동작은 <see cref="DialogOwnerFollowsActiveHost"/> 로 되돌린다.
+    ///   The order is <see cref="HostForm"/>, the already specified <c>PopupParent</c>, then <see cref="DialogOwner"/>
+    ///   (active modal, host window, <c>Application.MainForm</c>). A <c>PopupParent</c> that <c>CreateParams</c> set
+    ///   by itself while creating the handle does not count as "specified".
+    ///   Warning: in an app with only one window the host window = main form, so it appears centered on the main form.
+    ///   With several windows it appears over the window the user was working in - restore the previous behavior with
+    ///   <see cref="DialogOwnerFollowsActiveHost"/>.
     /// </remarks>
     function  ResolveHostForm: TCustomWinForm;
     procedure ApplyDwmTheme; override;
@@ -1293,215 +1361,233 @@ type
     procedure CreateWnd; override;
     procedure InitializeNewForm; override;
     /// <summary>
-    ///   저절로 닫힐 때까지 남은 시간을 보인다(<see cref="Timeout"/>). 바닥줄(<c>TDialogFooter</c>)에 자리가 있으면
-    ///   거기, 없으면 제목 뒤.
+    ///   Shows the time left until it closes by itself (<see cref="Timeout"/>). In the footer
+    ///   (<c>TDialogFooter</c>) if there is room, otherwise after the title.
     /// </summary>
-    /// <param name="AText">'5초 후 닫힘' 같은 글. 비면 지운다.</param>
+    /// <param name="AText">Text such as '5초 후 닫힘'. Empty removes it.</param>
     procedure ShowCountdown(const AText: string); virtual;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
-    /// <summary>닫기 직전의 물음. 시간이 다 되어 닫히는 것을 막았으면 세기를 끝내고 창을 그대로 둔다.</summary>
+    /// <summary>The question right before closing. If closing on time out was blocked, ends counting and leaves the
+/// window.</summary>
     function ModalCloseQuery: Boolean; override;
     /// <summary>
-    ///   DFM 없이 다이얼로그를 생성합니다.
+    ///   Creates the dialog without a DFM.
     /// </summary>
     constructor CreateNew(AOwner: TComponent; Dummy: Integer = 0); override;
 
     /// <summary>
-    ///   주인 창(<see cref="ResolveHostForm"/>) 가운데에 놓고, 그 창이 있는 모니터의
-    ///   작업 영역 안으로 되돌립니다.
+    ///   Places it at the center of the owner window (<see cref="ResolveHostForm"/>) and brings it back inside the
+    ///   work area of the monitor that window is on.
     /// </summary>
     procedure CenterOnHostForm;
     /// <summary>
-    ///   대화상자의 배율을 주인 창(<see cref="ResolveHostForm"/>)이 있는 모니터의 배율에 맞춥니다.
-    ///   창 크기도 같은 비로 옮깁니다.
+    ///   Fits the dialog's scale to the scale of the monitor the owner window (<see cref="ResolveHostForm"/>) is on.
+    ///   The window size is moved by the same ratio.
     /// </summary>
     /// <remarks>
-    ///   주의: 대화상자는 <b>주 모니터 배율</b>로 만들어진다(자리가 정해지기 전이라). 주인 창이 다른
-    ///   배율의 모니터에 있으면, 옮겨 갈 때 VCL 이 배율을 맞춰 주는지가 창이 언제 만들어졌느냐에 따라
-    ///   갈려 <b>같은 대화상자가 모니터마다 다른 크기</b>로 뜬다. 가운데로 옮기기 <b>전에</b> 우리가 맞춘다.
-    ///   <para>주의: VCL 의 <c>ScaleForPPI</c> 는 코드로 <c>Width</c> 를 준 폼(<c>sfWidth</c>)의 창 크기를
-    ///   건너뛰므로(<c>CreateNew</c> 의 주석 참조) 클라이언트 크기는 여기서 직접 옮긴다.</para>
+    ///   Warning: a dialog is created at the primary monitor's scale (before its place is decided). If the owner window
+    ///   is on a monitor with another scale, whether the VCL adjusts the scale on moving depends on when the window was
+    ///   created, so the same dialog appears at different sizes per monitor. We adjust it before moving to the center.
+    ///   <para>Warning: VCL <c>ScaleForPPI</c> skips the window size of forms whose <c>Width</c> was given in code
+    ///   (<c>sfWidth</c>) (see the comment in <c>CreateNew</c>), so the client size is moved directly here.</para>
     /// </remarks>
     procedure AlignToHostDpi;
 
 
     /// <summary>
-    ///   <see cref="CenterOnHostForm"/> 과 같습니다.
+    ///   Same as <see cref="CenterOnHostForm"/>.
     /// </summary>
     /// <remarks>
-    ///   주의: 부르는 곳이 깨지지 않도록 이름만 남긴 것이다(이름과 달리 메인 폼이 아니라 주인 창
-    ///   가운데에 놓는다). 새 코드는 <see cref="CenterOnHostForm"/> 을 쓴다.
+    ///   Warning: only the name is kept so callers do not break (despite the name it centers on the owner window, not
+    ///   the main form). New code uses <see cref="CenterOnHostForm"/>.
     /// </remarks>
     procedure CenterOnMainForm; deprecated 'CenterOnHostForm 을 쓰십시오';
-    /// <summary>주인 창의 DPI 에 맞추고 그 창 가운데에 모달 다이얼로그를 표시한다.</summary>
-    /// <returns>다이얼로그를 닫을 때의 <c>ModalResult</c>.</returns>
-    /// <remarks>주의: 표시할 때 정한 주인 창은 <c>PopupParent</c> 에 남으므로, 다시 표시해도 기본적으로 같은 창을 주인으로 쓴다.</remarks>
+    /// <summary>Fits to the owner window's DPI and shows the modal dialog centered on that window.</summary>
+    /// <returns>The <c>ModalResult</c> when the dialog closed.</returns>
+    /// <remarks>Warning: the owner window chosen when showing stays in <c>PopupParent</c>, so showing again uses the
+    /// same window as owner by default.</remarks>
     function ShowModal: Integer; override;
-    /// <summary>운영체제 제목 표시줄에 표시할 문자열을 <c>Caption</c> 에 설정한다.</summary>
+    /// <summary>Sets the string to show in the operating system title bar into <c>Caption</c>.</summary>
     procedure SetTitle(const ATitle: string);
 
     /// <summary>
-    ///   콘텐츠 영역 내부 여백 (96DPI 논리값, 기본 8). 테두리와 자식 컨트롤 사이의 간격.
-    ///   화면에서는 현재 배율만큼 커집니다.
+    ///   Inner margin of the content area (96 DPI logical value, default 8). The gap between the border and child
+    ///   controls. On screen it grows by the current scale.
     /// </summary>
     property ContentPadding: Integer read FContentPadding write SetContentPadding;
 
     /// <summary>
-    ///   모달로 띄울 때 주인으로 삼을 창. <c>nil</c>(기본)이면 활성 폼 → 메인 폼 순으로 고릅니다.
+    ///   Window to be the owner when shown modally. If <c>nil</c> (default), picked in the order active form, then main
+    ///   form.
     /// </summary>
     /// <remarks>
-    ///   주의: <b>창을 여럿 띄우는 앱에서 이것이 없으면 대화상자가 부른 창 뒤로 숨는다.</b>
-    ///   Windows 는 소유된 창을 <b>주인 위에만</b> 두므로, 메인 폼에 매달린 대화상자는
-    ///   메인 폼과 형제인 다른 최상위 창 아래로 갈 수 있다. 모달이라 입력은 막혀 있는데
-    ///   물음은 안 보여 <b>앱이 멈춘 것처럼</b> 읽힌다.
-    ///   <para>프레임·패널에서 부를 때는 <c>GetParentForm(그 컨트롤)</c> 을 넘긴다.</para>
+    ///   Warning: in an app with several windows, without this the dialog hides behind the window that called it.
+    ///   Windows keeps an owned window above its owner only, so a dialog hanging on the main form can go below other
+    ///   top level windows that are siblings of the main form. Being modal, input is blocked while the question is
+    ///   invisible, which reads as the app being frozen.
+    ///   <para>When calling from a frame or panel pass <c>GetParentForm(that control)</c>.</para>
     /// </remarks>
     property HostForm: TCustomWinForm read FHostForm write SetHostForm;
   published
     /// <summary>
-    ///   <c>ShowModal</c> 로 띄운 뒤 이 시간(ms)이 지나면 대화상자가 <b>스스로 닫힙니다</b>. 0(기본)이면 닫히지 않습니다.
+    ///   The dialog closes by itself when this time (ms) has passed after it was shown with <c>ShowModal</c>. 0
+    ///   (default) means it does not close.
     /// </summary>
     /// <remarks>
-    ///   <para>남은 시간이 '<c>5초 후 닫힘</c>' 으로 늘 보입니다 — 예고 없이 사라지면 사용자는 자기가 뭘 잘못 눌렀다고
-    ///   생각한다. 바닥줄(<c>TDialogFooter</c>)이 있으면 거기, 없으면 제목 뒤입니다.</para>
-    ///   <para>결과는 <see cref="TimeoutResult"/>(기본 <c>TD_TIMEOUT</c>)라 사용자가 누른 것과 구별됩니다.</para>
-    ///   <para>사용자가 이 대화상자에서 키를 누르거나 클릭하면(휠 포함) <b>세기를 멈추고</b> 표시를 지웁니다 — 읽거나 고치는
-    ///   중인 창을 닫지 않는다. 마우스가 지나가는 것으로는 멈추지 않습니다. 위에 다른 모달이 떠 있는 시간은 세지 않습니다.</para>
-    ///   <para>주의: <c>OnCloseQuery</c> 가 막으면 닫지 않고 세기를 끝냅니다. 떠 있는 동안 값을 다시 주면 처음부터 다시
-    ///   셉니다(0 이면 멈춘다).</para>
-    ///   <para>주의: <c>Show</c>(모달 아님)로 띄운 창에는 듣지 않습니다.</para>
-    ///   <para>주의: 확인을 <b>받아야만</b> 하는 파괴적 동작에는 쓰지 마십시오.</para>
+    ///   <para>The remaining time is always shown as '<c>5초 후 닫힘</c>' - disappearing without notice makes users
+    ///   think they pressed something wrong. In the footer (<c>TDialogFooter</c>) if present, otherwise after the
+    ///   title.</para>
+    ///   <para>The result is <see cref="TimeoutResult"/> (default <c>TD_TIMEOUT</c>), so it differs from what the user
+    ///   pressed.</para>
+    ///   <para>If the user presses a key or clicks (including the wheel) in this dialog, counting stops and the display
+    ///   is removed - a window being read or edited is not closed. Moving the mouse over does not stop it. Time while
+    ///   another modal is on top is not counted.</para>
+    ///   <para>Warning: if <c>OnCloseQuery</c> blocks, it does not close and counting ends. Giving a value again while
+    ///   shown counts from the start (0 stops).</para>
+    ///   <para>Warning: it does not work on a window shown with <c>Show</c> (non-modal).</para>
+    ///   <para>Warning: do not use it for destructive actions that must be confirmed.</para>
     /// </remarks>
     property Timeout: Integer read FTimeout write SetTimeout default 0;
     /// <summary>
-    ///   시간이 다 되어 닫혔을 때 <c>ShowModal</c> 이 돌려줄 값. 기본 <c>TD_TIMEOUT</c>.
+    ///   Value <c>ShowModal</c> returns when it closed on time out. Default <c>TD_TIMEOUT</c>.
     /// </summary>
     /// <remarks>
-    ///   주의: <c>mrOk</c>·<c>mrYes</c> 를 넣으면 아무도 답하지 않은 것이 「확인」이 됩니다. 기본값을 두고 부른 쪽에서 가르는
-    ///   편이 안전합니다. <c>mrNone</c>(0)은 창을 닫지 못하는 값이라 <c>TD_TIMEOUT</c> 으로 닫습니다.
+    ///   Warning: putting <c>mrOk</c> or <c>mrYes</c> makes nobody answering count as "confirmed". It is safer to keep
+    ///   the default and tell them apart in the caller. <c>mrNone</c> (0) cannot close the window, so it closes with
+    ///   <c>TD_TIMEOUT</c>.
     /// </remarks>
     property TimeoutResult: TModalResult read FTimeoutResult write FTimeoutResult default TD_TIMEOUT;
   end;
 
   /// <summary>
-  ///   라이브러리가 만들어 둔 대화상자(글 묻기, 글꼴, 인쇄 …)의 바탕. 앱이 <c>Application.KeyEntry</c> 를 켜도 Enter 는 늘 확인
-  ///   단추를 누른다 — 칸 하나를 묻는 창에서 Enter 를 두 번 누르게 하지 않는다.
+  ///   Base of dialogs the library provides (ask for text, font, print ...). Even if the app turns on
+  ///   <c>Application.KeyEntry</c>, Enter always presses the OK button - a window asking one field does not make you
+  ///   press Enter twice.
   /// </summary>
   TReadyDialog = class(TDialog)
   protected
     procedure InitializeNewForm; override;
   end;
 
-/// <summary>탭 이동 순서를 <b>화면에 보이는 순서</b>(위→아래, 같은 줄이면 왼→오른쪽)로
-///   다시 매깁니다. 폼을 띄우기 직전에 한 번 부르면 됩니다.</summary>
-/// <param name="AParent">기준이 되는 컨테이너. 보통 폼 자신.</param>
-/// <param name="ARecursive">자식 컨테이너(탭 페이지·패널) 안까지 훑을지.</param>
+/// <summary>Renumbers the tab order to the order visible on screen (top to bottom, left to right on the same line).
+///   Call it once right before showing the form.</summary>
+/// <param name="AParent">Container used as the base. Usually the form itself.</param>
+/// <param name="ARecursive">Whether to go into child containers (tab pages, panels).</param>
 /// <remarks>
-///   주의: <b>손으로 매긴 번호는 반드시 어긋난다.</b> 컨트롤을 지우거나 자리를 옮길 때마다
-///   번호에 구멍이 나고, 디자이너는 그 구멍을 메워 주지 않는다 — Tab 이 엉뚱하게
-///   <b>화면 맨 아래</b>로 뛴다. 눈에 보이는 자리가 곧 순서이므로
-///   <b>좌표에서 이끌어 내면 잊을 수가 없다</b>.
-///   주의: <b><c>TabStop</c> 이 꺼진 것은 건너뛴다</b> — 탭에 서지 않는 컨트롤의 번호는
-///     뜻이 없고, 끼워 넣으면 나머지가 한 칸씩 밀린다.
-///   주의: <b>같은 자리는 원래 순서를 지킨다</b> — 겹쳐 놓은 컨트롤을 뜻 없이 뒤섞지 않는다.
-///   주의: <b>2열 배치에는 맞지 않는다</b> — 「왼쪽 열을 다 내려간 뒤 오른쪽 열」이 자연스러운
-///     폼이라면 부르지 말고 손으로 둔다. 한 열짜리 설정 폼이 이 함수의 자리다.
+///   Warning: hand numbering always goes wrong. Every time a control is deleted or moved a hole appears in the
+///   numbers and the designer does not fill it - Tab jumps to the bottom of the screen. The visible place is the
+///   order, so deriving it from coordinates means it cannot be forgotten.
+///   Warning: controls with <c>TabStop</c> off are skipped - the number of a control that is not a tab stop is
+///     meaningless, and inserting it would push the rest by one.
+///   Warning: equal places keep the original order - overlapped controls are not shuffled for nothing.
+///   Warning: it does not suit two column layouts - for a form where "down the left column, then the right" is
+///     natural, do not call it and set by hand. A single column settings form is the place for this function.
 /// </remarks>
 procedure ApplyVisualTabOrder(AParent: TWinControl; ARecursive: Boolean = True);
 
-/// <summary>작업 영역 좌표(<c>GetWindowPlacement</c> 의 <c>rcNormalPosition</c>)를 화면 좌표로 바꾼다.</summary>
-/// <param name="ARect">작업 영역 좌표의 사각형.</param>
-/// <param name="AWork">그 모니터의 작업 영역(<c>rcWork</c>).</param>
-/// <param name="AMonitor">그 모니터 전체(<c>rcMonitor</c>).</param>
-/// <returns>화면 좌표의 사각형. 작업 표시줄이 위·왼쪽에 있으면 그 두께만큼 옮겨진다.</returns>
+/// <summary>Converts work area coordinates (<c>rcNormalPosition</c> of <c>GetWindowPlacement</c>) to screen
+/// coordinates.</summary>
+/// <param name="ARect">Rectangle in work area coordinates.</param>
+/// <param name="AWork">Work area of that monitor (<c>rcWork</c>).</param>
+/// <param name="AMonitor">The whole monitor (<c>rcMonitor</c>).</param>
+/// <returns>Rectangle in screen coordinates. If the taskbar is at the top or left it is moved by its
+/// thickness.</returns>
 /// <remarks>
-///   주의: <c>rcNormalPosition</c> 은 화면 좌표가 아니다 — 그대로 <c>Left</c>·<c>Top</c> 에 넣으면 작업 표시줄이 위나
-///   왼쪽에 있을 때 창을 열 때마다 그 두께만큼 밀린다.
+///   Warning: <c>rcNormalPosition</c> is not in screen coordinates - putting it into <c>Left</c> and <c>Top</c> as is
+///   shifts the window by the taskbar thickness every time it opens when the taskbar is at the top or left.
 /// </remarks>
 function WorkspaceToScreen(const ARect, AWork, AMonitor: TRect): TRect;
 
-/// <summary>위에 모달 다이얼로그(TDialog)가 떠 있는 동안 True 를 반환합니다.
-///   메인 폼의 NC(테두리/캡션) 활성화 깜빡임 가드에서 사용합니다.</summary>
+/// <summary>Returns True while a modal dialog (TDialog) is on top.
+///   Used by the guard against NC (border and caption) activation flicker of the main form.</summary>
 function HasActiveModalDialog: Boolean;
 
 /// <summary>
-///   창을 좌우로 잠깐 흔들어 「틀렸다」를 알린다(0.4초, 줄어들며 세 번). 끝나면 제자리다.
+///   Shakes the window left and right briefly to say "wrong" (0.4 s, three decreasing times). Ends in place.
 /// </summary>
-/// <param name="AForm">흔들 창. 보이지 않거나 최대화된 창이면 아무 일도 하지 않는다.</param>
+/// <param name="AForm">Window to shake. Does nothing for an invisible or maximized window.</param>
 /// <remarks>
-///   곧바로 돌아온다 — 흔들리는 동안에도 입력을 받는다. 흔들리는 중에 다시 부르면 처음부터 다시 흔들고, 도중에 창을
-///   해제해도 된다. Windows 의 애니메이션 효과를 껐거나 <c>ReduceMotion</c> 이면 흔들지 않는다.
+///   Returns immediately - input is accepted while shaking. Calling again while shaking starts over, and the window
+///   may be freed midway. Does not shake if Windows animation effects are off or <c>ReduceMotion</c> is on.
 /// </remarks>
 procedure ShakeForm(AForm: TCustomWinForm);
 
 type
-  /// <summary>대화상자의 주인으로 삼을 「사용자가 지금 일하는 창」을 고르는 손. 고를 것이 없으면 <c>nil</c>.</summary>
+  /// <summary>A procedure that picks "the window the user is working in now" to own a dialog. <c>nil</c> if there is
+/// nothing to pick.</summary>
   TActiveHostWindowFunc = function: TCustomWinForm;
 
 /// <summary>
-///   기본 호스트 창 — 활성 폼을 품은 <b>최상위</b> 폼. 모달 창·팝업·감춰진 창이거나 활성 폼이 없으면 <c>Application.MainForm</c>.
+///   Default host window - the top level form containing the active form. <c>Application.MainForm</c> for a modal
+///   window, popup, hidden window or when there is no active form.
 /// </summary>
-/// <returns>호스트 창. 메인 폼도 없으면 <c>nil</c>.</returns>
+/// <returns>Host window. <c>nil</c> if there is no main form either.</returns>
 /// <remarks>
-///   다른 창 안에 박힌 폼(워크벤치 판·탭 안의 폼)이 활성이면 그것을 품은 창을 돌려준다 — 박힌 폼을 주인으로 삼으면
-///   대화상자가 그 조각 가운데에 뜬다.
+///   If a form embedded inside another window (a workbench panel, a form in a tab) is active, the window containing it
+///   is returned - making the embedded form the owner would show the dialog in the middle of that piece.
 /// </remarks>
 function DefaultActiveHostWindow: TCustomWinForm;
 
 /// <summary>
-///   대화상자·바쁨 덮개처럼 <b>주인을 지정받지 않은 창</b>이 기본 주인을 고르는 한 곳.
+///   The one place where windows without a specified owner, such as dialogs and busy overlays, pick a default owner.
 /// </summary>
-/// <param name="AExclude">고르지 않을 창(대개 고르는 대화상자 자신). nil 이면 빼지 않는다.</param>
-/// <returns>주인 창. 고를 것이 없으면 <c>nil</c>.</returns>
+/// <param name="AExclude">Window not to pick (usually the picking dialog itself). Nothing is excluded if nil.</param>
+/// <returns>Owner window. <c>nil</c> if there is nothing to pick.</returns>
 /// <remarks>
-///   차례: 활성 모달 창(그 위에서 연 물음은 그 모달이 주인이다) → <see cref="ActiveHostWindow"/> → <c>Application.MainForm</c>.
-///   주의: <b>동작이 바뀐 자리다</b> — 창을 여럿 띄우는 앱에서 대화상자가 메인 폼이 아니라 <b>사용자가 일하던 창과 그
-///   모니터</b> 위에 뜬다. 종전대로(<c>Screen.ActiveWinForm</c> → 메인 폼) 두려면 <see cref="DialogOwnerFollowsActiveHost"/> 를 끈다.
+///   Order: the active modal window (a question opened over it is owned by that modal), <see cref="ActiveHostWindow"/>,
+///   <c>Application.MainForm</c>.
+///   Warning: behavior changed here - in an app with several windows the dialog appears not over the main form but over
+///   the window the user was working in and its monitor. To keep the old way (<c>Screen.ActiveWinForm</c> then main
+///   form) turn off <see cref="DialogOwnerFollowsActiveHost"/>.
 /// </remarks>
 function DialogOwner(AExclude: TCustomWinForm = nil): TCustomWinForm;
 
-/// <summary>컨트롤이 놓인 폼을 델파이처럼 <c>TCustomForm</c> 으로 준다.</summary>
+/// <summary>Gives the form the control is on as a <c>TCustomForm</c>, like Delphi.</summary>
 /// <remarks>
-///   <c>Vcl.WinForms.GetParentForm</c> 은 <c>TCustomWinForm</c> 을 준다 — 옮겨 온 코드의
-///   <c>var F: TCustomForm := GetParentForm(Self)</c> 가 그대로 되도록 이 유닛을 쓰는 코드는 이것을 본다.
-///   주의: 폼이 <c>TCustomForm</c> 이 아니면(플랫폼 폼, <c>TWinForm</c> 을 바로 물려받은 창) <c>nil</c> 이다 — 그런 창까지
-///   받으려면 <c>Vcl.WinForms.GetParentForm</c> 을 이름을 다 적어 부른다.
+///   <c>Vcl.WinForms.GetParentForm</c> gives a <c>TCustomWinForm</c> - code using this unit sees this one so that
+///   ported <c>var F: TCustomForm := GetParentForm(Self)</c> works as is.
+///   Warning: <c>nil</c> if the form is not a <c>TCustomForm</c> (platform forms, windows inheriting <c>TWinForm</c>
+///   directly) - to get those too, call <c>Vcl.WinForms.GetParentForm</c> with the full name.
 /// </remarks>
 function GetParentForm(AControl: TWinControl; ATopForm: Boolean = True): TCustomForm;
 
-/// <summary>AControl 이 <see cref="TCustomForm.KeyEntry"/> 를 켠 폼에 있는가.</summary>
+/// <summary>Whether AControl is on a form that turned on <see cref="TCustomForm.KeyEntry"/>.</summary>
 function UsesKeyEntry(AControl: Vcl.Base.Controls.TControl): Boolean;
 /// <summary>
-///   <paramref name="AControl"/> 에 포커스가 있을 때 사람이 채우고 있는 칸 — 격자의 칸을 고치는 편집기면 그 격자,
-///   여러 컨트롤로 된 칸이면 그 바깥 것. 단추처럼 값을 넣지 않는 것이면 <c>nil</c>.
+///   The field the person is filling when <paramref name="AControl"/> has focus - the grid if it is an editor of a
+///   grid cell, the outer one if a field made of several controls. <c>nil</c> for things that take no value, such as
+///   buttons.
 /// </summary>
 function EntryFieldOf(AControl: Vcl.Base.Controls.TControl): Vcl.Base.Controls.TControl;
 /// <summary>
-///   그 컨트롤이 든 입력 칸에서 쓸 수 있는 키 — 폼과 앱의 <c>FieldKeys</c>, 칸 안의 단추, F4 가 펴는 것. 도움이 되는
-///   차례대로이고, 같은 키는 실제로 도는 것 하나만 나온다. 입력 칸이 아니면 비어 있다.
+///   Keys usable in the input field containing that control - <c>FieldKeys</c> of the form and app, buttons in the
+///   field, and what F4 opens. In order of usefulness, and for the same key only the one that actually runs appears.
+///   Empty if not an input field.
 /// </summary>
-/// <remarks>상태 표시줄에 보이려면 <c>TStatusBar.ShowFieldKeys</c> 를 켜면 된다.</remarks>
+/// <remarks>To show them in the status bar, turn on <c>TStatusBar.ShowFieldKeys</c>.</remarks>
 function FieldKeyHints(AControl: Vcl.Base.Controls.TControl): TArray<TFieldKeyHint>;
-/// <summary><see cref="FieldKeyHints"/> 를 한 줄로: <c>F2 거래처 찾기   F4 목록</c>.</summary>
+/// <summary><see cref="FieldKeyHints"/> on one line: <c>F2 Find customer   F4 List</c>.</summary>
 function FieldKeyHintText(AControl: Vcl.Base.Controls.TControl): string;
-/// <summary>폼 안의 포커스가 옮겨질 때마다 <paramref name="AControl"/> 을 다시 그린다. 풀리면 스스로 빠진다.</summary>
+/// <summary>Repaints <paramref name="AControl"/> whenever focus moves within the form. Removed by itself when
+/// freed.</summary>
 procedure RepaintOnFocusMove(AControl: Vcl.Base.Controls.TControl; AOn: Boolean);
-/// <summary><see cref="GetParentForm"/> 과 같되 폼이 없으면 예외를 낸다.</summary>
+/// <summary>Like <see cref="GetParentForm"/> but raises an exception if there is no form.</summary>
 function ValidParentForm(AControl: TWinControl; ATopForm: Boolean = True): TCustomForm;
 
 var
   /// <summary>
-  ///   호스트 창을 고르는 손. 기본은 <see cref="DefaultActiveHostWindow"/>. 창을 여럿 거느리는 셸은 제 「지금 창」을 돌려주는
-  ///   함수로 갈아 끼운다. <c>nil</c> 이면 메인 폼이다.
+  ///   The procedure that picks the host window. Default <see cref="DefaultActiveHostWindow"/>. A shell with several
+  ///   windows swaps in a function that returns its "current window". <c>nil</c> means the main form.
   /// </summary>
   ActiveHostWindow: TActiveHostWindowFunc = DefaultActiveHostWindow;
   /// <summary>
-  ///   True(기본)면 주인 없는 대화상자가 <see cref="DialogOwner"/> 의 호스트 창을 따른다. False 면 종전대로
-  ///   <c>Screen.ActiveWinForm</c> → <c>Application.MainForm</c> 이다.
+  ///   If True (default), ownerless dialogs follow the host window of <see cref="DialogOwner"/>. If False, as before:
+  ///   <c>Screen.ActiveWinForm</c> then <c>Application.MainForm</c>.
   /// </summary>
-  /// <remarks>주의: 대화상자가 활성 창·그 모니터 위에 뜨는 것이 기본이다 — 늘 메인 폼 위에 떠야 하는 앱만 끈다.</remarks>
+  /// <remarks>Warning: the default is that dialogs appear over the active window and its monitor - turn it off only in
+  /// an app that must always show them over the main form.</remarks>
   DialogOwnerFollowsActiveHost: Boolean = True;
 
 resourcestring
@@ -1510,11 +1596,12 @@ resourcestring
   SFormAccValueEmpty = '비어 있음';
   SFormCaptionButtonsUnsupportedFormat = 'TForm(%s) 은 OS 캡션이라 CaptionButtons 를 표시할 수 없습니다 — TFramelessForm/TMainForm 을 조상으로 쓰십시오.';
 
-{ 인쇄할 자리(장치 픽셀): 폼 그림의 크기와 그 PPI, 종이의 크기와 PPI 에서 }
+{ Place to print (device pixels): from the size and PPI of the form picture and the size and PPI of the paper }
 function FormPrintArea(AScale: TPrintScale; AWidth, AHeight, APPI, APageWidth, APageHeight, APagePPIX, APagePPIY: Integer): TRect;
 
 var
-  { TCustomForm.Print 의 인쇄: 문서를 열어 그 장치로 한 쪽을 그리게 한다. Vcl.Printers 가 자기 Printer 로 건다 }
+  { Printing of TCustomForm.Print: opens a document and lets one page be drawn on that device. Vcl.Printers hooks it to
+      its Printer }
   FormPrintHook: procedure(const ATitle: string; const APage: TProc<HDC>) = nil;
 
 implementation

@@ -1,7 +1,7 @@
 ﻿/// <summary>
-///   Excel Smart Import — 시트 메타 → DDL 후보 추론.
-///   컬럼명 정규화, 타입 추론(한국 패턴 포함), PK/FK 자동 제안.
-///   결과 TImportPlan 은 검토 다이얼로그가 사용자에게 제시 + 편집.
+///   Excel Smart Import — infers DDL candidates from sheet metadata.
+///   Normalizes column names, infers types (including Korean patterns), suggests PK/FK automatically.
+///   The review dialog presents the resulting TImportPlan to the user for editing.
 /// </summary>
 unit Data.Excel.SchemaInferrer;
 
@@ -20,24 +20,24 @@ uses
 
 type
   /// <summary>
-  ///   외래키 정의.
+  ///   Foreign key definition.
   /// </summary>
   TInferredFK = record
     Enabled: Boolean;
-    Table: string;       // 참조 테이블 (소스 sheet 의 정규화 이름)
-    Column: string;      // 참조 컬럼
-    Confidence: Single;  // 0.0~1.0 (이름 매칭 강도)
+    Table: string;       // referenced table (normalized name of the source sheet)
+    Column: string;      // referenced column
+    Confidence: Single;  // 0.0~1.0 (strength of the name match)
   end;
 
   /// <summary>
-  ///   한 컬럼의 추론 결과.
+  ///   Inference result of one column.
   /// </summary>
   TInferredColumn = record
-    SourceColumnIndex: Integer;  // Analyzer 의 컬럼 인덱스
-    Name: string;                 // DB 식별자 (정규화)
-    OriginalHeader: string;       // 사용자에게 traceability
+    SourceColumnIndex: Integer;  // column index of the Analyzer
+    Name: string;                 // DB identifier (normalized)
+    OriginalHeader: string;       // traceability for the user
     DbType: string;               // 'INTEGER', 'TEXT', 'REAL', 'DATE', 'BOOLEAN'
-    DbTypeMaxLen: Integer;        // VARCHAR(N) 시 N (TEXT 면 0)
+    DbTypeMaxLen: Integer;        // N when VARCHAR(N) (0 for TEXT)
     IsNullable: Boolean;
     IsPrimaryKey: Boolean;
     IsAutoIncrement: Boolean;
@@ -47,21 +47,21 @@ type
   end;
 
   /// <summary>
-  ///   한 테이블 (= 1 시트) 의 추론.
+  ///   Inference of one table (= 1 sheet).
   /// </summary>
   TInferredTable = record
     SourceSheetIndex: Integer;
-    Name: string;                  // DB 식별자 (정규화)
+    Name: string;                  // DB identifier (normalized)
     OriginalSheetName: string;
-    Comment: string;               // 한글 테이블 설명 (DB 코멘트)
+    Comment: string;               // Korean table description (DB comment)
     Columns: TArray<TInferredColumn>;
     HeaderRow: Integer;            // 1-based
-    RowCount: Integer;             // 데이터 행 수
+    RowCount: Integer;             // number of data rows
     Issues: TArray<string>;
   end;
 
   /// <summary>
-  ///   전체 가져오기 계획.
+  ///   The whole import plan.
   /// </summary>
   TImportPlan = record
     SourceWorkbook: TExcelWorkbookMeta;
@@ -69,7 +69,8 @@ type
     Tables: TArray<TInferredTable>;
   end;
 
-  /// <summary>엑셀 메타데이터로 DDL 후보 가져오기 계획을 만드는 도우미. 클래스 메서드로만 쓴다.</summary>
+  /// <summary>Helper that builds an import plan of DDL candidates from Excel metadata. Used through class methods
+/// only.</summary>
   TSchemaInferrer = class
   private
     const PK_HINT_NAMES: array[0..6] of string = (
@@ -85,7 +86,7 @@ type
     class procedure InferForeignKeys(var APlan: TImportPlan); static;
   public
     /// <summary>
-    ///   메타데이터 → DDL 후보 계획.
+    ///   Metadata -> DDL candidate plan.
     /// </summary>
     class function Infer(const AMeta: TExcelWorkbookMeta; const ATargetDialect: string = 'sqlite'): TImportPlan; static;
   end;

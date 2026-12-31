@@ -385,7 +385,7 @@ Arguments: `name: type`, `?` when optional.
 
 | Method | Description | Arguments | Result |
 |---|---|---|---|
-| `ide.desktop` | The docks' layout (SC layout JSON), or set it | layout: string? |  |
+| `ide.desktop` | The docks' layout (the platform's layout JSON), or set it | layout: string? |  |
 | `ide.insight` | IDE Insight |  |  |
 | `ide.optionsPage` | Options | page: integer |  |
 

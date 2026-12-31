@@ -1,27 +1,26 @@
 ﻿/// <summary>
-///   D2D 로 그리는 <b>떠 있는 고스트 창</b> — 드래그 미리보기·도킹 안내·클릭 파문처럼
-///   창 밖에 잠깐 뜨는 반투명 그림을 담는다.
+///   Floating ghost window drawn with D2D - holds translucent pictures that appear briefly outside the window, such as
+///   drag previews, docking guides and click ripples.
 /// </summary>
 /// <remarks>
-///   <para>주의: <b>왜 따로 있나 — 저장소에 반쪽짜리가 두 갈래 있었다.</b> 레이어드 고스트를
-///   쓰는 자리가 열 곳인데 방식이 갈려 있었고, <b>어느 쪽도 둘 다 갖지 못했다</b>:</para>
+///   <para>Warning: why it exists separately - the repository had two half solutions. Layered ghosts are used in ten
+///   places in different ways, and neither had both:</para>
 ///
-///   <para>ⓐ D2D 로 그리고 DIB 로 받는 쪽(<c>Vcl.PageControl</c>·<c>Vcl.BarContainer</c>) —
-///   <c>ID2D1DCRenderTarget.BindDC</c> 로 DIB 에 그리면 <b>넷째 바이트가 알파로 남지 않는다</b>.
-///   그래서 <c>AlphaFormat := 0</c> 으로 물러나 상수 알파만 썼고, 고스트가 통째로
-///   <b>사각형</b>이 됐다 — 둥근 모서리도 그림자도 경계에서 각지게 잘렸다.</para>
+///   <para>(a) The side drawing with D2D into a DIB (<c>Vcl.PageControl</c>, <c>Vcl.BarContainer</c>) - drawing into
+///   a DIB with <c>ID2D1DCRenderTarget.BindDC</c> does not keep the fourth byte as alpha. So it fell back to
+///   <c>AlphaFormat := 0</c> with constant alpha only, and the whole ghost became a rectangle - rounded corners and
+///   shadows were cut square at the edge.</para>
 ///
-///   <para>ⓑ 픽셀을 손으로 쓰는 쪽(<c>Vcl.Dock.DragGhost</c>·<c>Vcl.Dock.Guides</c> 등) —
-///   per-pixel alpha 는 되지만 <b>사각형 채우기 말고는 그릴 수가 없다</b>.</para>
+///   <para>(b) The side writing pixels by hand (<c>Vcl.Dock.DragGhost</c>, <c>Vcl.Dock.Guides</c> and so on) -
+///   per-pixel alpha works but nothing can be drawn except rectangle fills.</para>
 ///
-///   <para>주의: <b>답은 표면을 바꾸는 것이다.</b> <c>TD2DBitmapCanvas</c> 는 WIC
-///   <c>32bppPBGRA</c> 렌더타깃이라 알파가 <b>premultiplied 로 보존</b>되고, 그 형식이
-///   마침 <c>UpdateLayeredWindow(AC_SRC_ALPHA)</c> 가 요구하는 바로 그것이다.
-///   그래서 D2D 로 그리면서 per-pixel alpha 를 함께 얻는다 — 변환 없이 한 번 복사한다.</para>
+///   <para>Warning: the answer is to change the surface. <c>TD2DBitmapCanvas</c> is a WIC <c>32bppPBGRA</c> render
+///   target, so alpha is kept premultiplied, and that format is exactly what <c>UpdateLayeredWindow(AC_SRC_ALPHA)</c>
+///   requires. So you draw with D2D and get per-pixel alpha too - copied once without conversion.</para>
 ///
-///   <para>주의: <b>픽셀과 위치를 갈라 둔다.</b> 고스트는 「한 번 굽고 여러 번 움직인다」이므로
-///   <see cref="MoveTo"/> 는 <c>hdcSrc = 0</c> 으로 위치만 갱신한다 — 마우스가 움직일 때마다
-///   표면 전체를 다시 밀지 않는다.</para>
+///   <para>Warning: pixels and position are kept apart. A ghost is "bake once, move many times", so
+///   <see cref="MoveTo"/> updates only the position with <c>hdcSrc = 0</c> - the whole surface is not pushed again
+///   on every mouse move.</para>
 /// </remarks>
 unit Vcl.GhostWindow;
 
@@ -36,10 +35,10 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>고스트에 그릴 내용. 캔버스는 <b>투명으로 비워진 뒤</b> 넘어온다.</summary>
+  /// <summary>Content to draw on the ghost. The canvas is passed after being cleared to transparent.</summary>
   TGhostPaintProc = reference to procedure(AD2D: TD2DCanvas);
 
-  /// <summary>레이어드 고스트 창.</summary>
+  /// <summary>Layered ghost window.</summary>
   TGhostWindow = class
   private
     FBits: PByte;
@@ -61,60 +60,60 @@ type
     procedure Present(AMoveOnly: Boolean);
     procedure SetOpacity(AValue: Byte);
   public
-    /// <summary>고스트를 만듭니다. 창은 첫 <see cref="Render"/> 때 실제로 생성됩니다.</summary>
-    /// <param name="AOwnerHandle">소유 창. 이 창이 사라지면 고스트도 함께 사라집니다.
-    ///   화면 전역 오버레이처럼 매일 창이 없으면 <c>0</c>.</param>
+    /// <summary>Creates the ghost. The window is actually created at the first <see cref="Render"/>.</summary>
+    /// <param name="AOwnerHandle">Owner window. When it goes away the ghost goes with it.
+    ///   <c>0</c> if there is no owning window, as with a screen-wide overlay.</param>
     constructor Create(AOwnerHandle: HWND);
     destructor Destroy; override;
 
     /// <summary>
-    ///   <b>이미 있는 레이어드 창</b>에 얹은 고스트를 만듭니다 — 표면과 합성만 맡고
-    ///   창은 건드리지 않습니다.
+    ///   Creates a ghost placed on an existing layered window - takes on only the surface and compositing and does not
+    ///   touch the window.
     /// </summary>
-    /// <param name="AWnd">얹을 창. <c>WS_EX_LAYERED</c> 여야 합니다.</param>
-    /// <returns>호출자가 소유하는 고스트. 해제해도 <b>창은 살아 있습니다</b>.</returns>
+    /// <param name="AWnd">Window to place it on. Must be <c>WS_EX_LAYERED</c>.</param>
+    /// <returns>A ghost owned by the caller. Freeing it leaves the window alive.</returns>
     /// <remarks>
-    ///   <para>주의: 자기 <c>WndProc</c> 가 필요한 소유자(<c>TBalloonTip</c> 은 <c>WM_TIMER</c> 로
-    ///   스스로 닫힌다)는 창을 계속 들고 있어야 하므로, 그때는 이쪽으로 <b>그리기만</b> 넘긴다.</para>
+    ///   <para>Warning: an owner that needs its own <c>WndProc</c> (<c>TBalloonTip</c> closes itself on
+    ///   <c>WM_TIMER</c>) must keep holding the window, so it hands only the drawing to this.</para>
     ///
-    ///   <para>주의: <b>생성자가 아니라 클래스 함수인 까닭</b> — 인자가 <c>HWND</c> 하나뿐이라
-    ///   <see cref="Create"/> 와 서명이 같아지고, 그러면 C++ 에서 둘을 구분할 수 없다
-    ///   (<c>W1029</c>). 이름으로 가른다.</para>
+    ///   <para>Warning: why it is a class function and not a constructor - with only one <c>HWND</c> argument its
+    ///   signature would equal <see cref="Create"/> and C++ could not tell them apart (<c>W1029</c>). So they are
+    ///   separated by name.</para>
     /// </remarks>
     class function AttachTo(AWnd: HWND): TGhostWindow; static;
 
-    /// <summary>표면을 지정 크기로 잡고 <c>ADrawProc</c> 이 그린 내용으로 갱신합니다.</summary>
-    /// <param name="AWidth">표면 폭(px). 1 미만이면 아무 일도 하지 않습니다.</param>
-    /// <param name="AHeight">표면 높이(px).</param>
-    /// <param name="ADrawProc">그릴 코드. 캔버스는 투명으로 비워진 상태로 넘어옵니다.</param>
-    /// <returns>그려서 화면에 반영했으면 <c>True</c>.</returns>
+    /// <summary>Sets the surface to the given size and updates it with what <c>ADrawProc</c> draws.</summary>
+    /// <param name="AWidth">Surface width (px). Does nothing if less than 1.</param>
+    /// <param name="AHeight">Surface height (px).</param>
+    /// <param name="ADrawProc">Drawing code. The canvas is passed cleared to transparent.</param>
+    /// <returns><c>True</c> if drawn and applied to the screen.</returns>
     /// <remarks>
-    ///   주의: <b>매 마우스 이동마다 부르지 마십시오</b> — 표면을 새로 굽습니다.
-    ///   내용이 그대로면 <see cref="MoveTo"/> 를 쓰십시오.
+    ///   Warning: do not call it on every mouse move - it bakes the surface anew.
+    ///   Use <see cref="MoveTo"/> if the content is unchanged.
     /// </remarks>
     function  Render(AWidth, AHeight: Integer; const ADrawProc: TGhostPaintProc): Boolean;
 
-    /// <summary>표면을 다시 굽지 않고 화면 위치만 옮깁니다.</summary>
-    /// <param name="AScreenPt">고스트 왼쪽 위 모서리의 화면 좌표.</param>
+    /// <summary>Moves only the screen position without baking the surface again.</summary>
+    /// <param name="AScreenPt">Screen coordinates of the ghost's top left corner.</param>
     procedure MoveTo(const AScreenPt: TPoint);
 
-    /// <summary>고스트를 보입니다(포커스를 빼앗지 않습니다).</summary>
+    /// <summary>Shows the ghost (without stealing focus).</summary>
     procedure Show;
-    /// <summary>고스트를 z-order 최상단으로 올립니다(포커스를 빼앗지 않습니다).</summary>
-    /// <remarks>주의: 창은 이미 <c>WS_EX_TOPMOST</c> 지만, 같은 최상위 무리 안에서 다른 창이
-    ///   나중에 떠오르면 가릴 수 있다 — 드롭 가이드처럼 함께 뜨는 오버레이가 있으면 부른다.</remarks>
+    /// <summary>Raises the ghost to the top of the z-order (without stealing focus).</summary>
+    /// <remarks>Warning: the window is already <c>WS_EX_TOPMOST</c>, but another window in the same topmost group that
+    ///   appears later can cover it - call it when other overlays appear together, such as drop guides.</remarks>
     procedure BringToFront;
-    /// <summary>고스트를 감춥니다. 표면은 그대로 두므로 다시 <see cref="Show"/> 할 수 있습니다.</summary>
+    /// <summary>Hides the ghost. The surface is kept, so it can be <see cref="Show"/>n again.</summary>
     procedure Hide;
 
     /// <summary>
-    ///   전체 불투명도(0~255, 기본 255). per-pixel alpha <b>위에 곱해집니다</b> —
-    ///   모양은 그대로 두고 전체를 옅게 만들 때 씁니다.
+    ///   Overall opacity (0 to 255, default 255). Multiplied on top of per-pixel alpha - used to make the whole faint
+    ///   while keeping the shape.
     /// </summary>
     property Opacity: Byte read FOpacity write SetOpacity;
-    /// <summary>표면 높이(px). 아직 그린 적이 없으면 0.</summary>
+    /// <summary>Surface height (px). 0 if nothing has been drawn yet.</summary>
     property Height: Integer read FHeight;
-    /// <summary>표면 폭(px). 아직 그린 적이 없으면 0.</summary>
+    /// <summary>Surface width (px). 0 if nothing has been drawn yet.</summary>
     property Width: Integer read FWidth;
   end;
 

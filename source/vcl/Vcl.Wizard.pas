@@ -1,11 +1,10 @@
 ﻿/// <summary>
-///   여러 단계를 거쳐 입력을 받는 <b>마법사</b> 컨트롤 <c>TWizard</c> 와 그 페이지
+///   The wizard control <c>TWizard</c>, which takes input through several steps, and its page
 ///   <c>TWizardPage</c>.
 /// </summary>
 /// <remarks>
-///   <para>페이지를 마법사 위에 올려 두면 자동으로 등록된다 — 디자이너에서 끌어다 놓거나
-///   코드에서 <see cref="TWizard.AddPage"/> 를 부른다. 활성 페이지 하나만 보이고,
-///   나머지는 숨은 채 대기한다.</para>
+///   <para>A page placed on the wizard is registered automatically — drag and drop it in the designer or call
+///   <see cref="TWizard.AddPage"/> in code. Only the one active page is visible and the rest wait hidden.</para>
 ///
 ///   <code>
 ///   var LPage := Wizard1.AddPage('약관 동의');
@@ -13,13 +12,14 @@
 ///   LPage.Description := '계속하려면 약관에 동의해야 합니다.';
 ///   </code>
 ///
-///   <para>주의: <b>단계 이동은 컨트롤이 판단하지 않는다</b> — 다음으로 갈 수 있는지는 앱이
-///   안다(입력이 유효한가, 서버 확인이 끝났는가). <see cref="TWizard.OnPageChanging"/>
-///   에서 <c>AAllow := False</c> 로 막는다.</para>
+///   <para>Warning: the control does not decide step movement — the app knows whether one may go to the next (is
+///   the input valid, has the server check finished). Block it with <c>AAllow := False</c> in
+///   <see cref="TWizard.OnPageChanging"/>.</para>
 ///
-///   <para>주의: <b>탭이 없는 것이 마법사의 요점이다.</b> 사용자가 임의의 단계로 뛰지 못하고
-///   정해진 순서를 따라가게 한다 — 그래서 <c>TPageControl</c> 을 상속하지 않고 따로 만들었다.
-///   단계 표시(<see cref="TWizard.ShowSteps"/>)는 위치를 알려줄 뿐 클릭 대상이 아니다.</para>
+///   <para>Warning: having no tabs is the point of a wizard. The user cannot jump to an arbitrary step and follows
+///   the set order — so it does not inherit <c>TPageControl</c> and was made separately.
+///   The step indicator (<see cref="TWizard.ShowSteps"/>) only tells the position and is not a click
+///   target.</para>
 /// </remarks>
 unit Vcl.Wizard;
 
@@ -48,7 +48,7 @@ uses
 type
   TWizard = class;
 
-  /// <summary>마법사의 한 단계. 자식 컨트롤을 올려 화면을 구성합니다.</summary>
+  /// <summary>One step of a wizard. Child controls are placed on it to compose the screen.</summary>
   TWizardPage = class(TCustomControl)
   private
     FDescription: string;
@@ -70,32 +70,32 @@ type
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
-    /// <summary>이 페이지를 담고 있는 마법사. 아직 붙지 않았으면 nil.</summary>
+    /// <summary>Wizard that holds this page. nil if not attached yet.</summary>
     property Wizard: TWizard read FWizard;
   published
-    /// <summary>단계 표시에 쓸 짧은 이름. 비우면 <see cref="Title"/> 을 씁니다.</summary>
+    /// <summary>Short name for the step indicator. If empty, <see cref="Title"/> is used.</summary>
     property Caption;
-    /// <summary>머리말 아래 설명 한 줄.</summary>
+    /// <summary>One line of description below the header.</summary>
     property Description: string read FDescription write SetDescription;
-    /// <summary>머리말 왼쪽 SVG 아이콘 이름. 비우면 아이콘을 그리지 않습니다.</summary>
+    /// <summary>SVG icon name at the left of the header. If empty, no icon is drawn.</summary>
     property IconName: string read FIconName write SetIconName;
     /// <summary>
-    ///   False 면 이 단계를 <b>건너뜁니다</b>(앞뒤 이동에서 빠집니다). 기본 True.
+    ///   If False, this step is skipped (left out of back and forth movement). Default True.
     /// </summary>
     /// <remarks>
-    ///   선택에 따라 단계가 달라지는 흐름에 쓴다 — 예를 들어 "고급 설정"을 고르지 않으면
-    ///   해당 페이지를 꺼 둔다. 주의: <c>Visible</c> 과 다르다: 이쪽은 <b>흐름</b>에서 빠지는 것이고
-    ///   <c>Visible</c> 은 지금 화면에 보이는지다(활성 페이지만 True).
+    ///   Used for flows where steps differ by choice — for example if "advanced settings" is not chosen, that page
+    ///   is turned off. Warning: different from <c>Visible</c>: this one is being left out of the flow, while
+    ///   <c>Visible</c> is whether it is on screen now (only the active page is True).
     /// </remarks>
     property PageVisible: Boolean read FPageVisible write SetPageVisible default True;
-    /// <summary>머리말에 굵게 표시할 제목.</summary>
+    /// <summary>Title shown in bold in the header.</summary>
     property Title: string read FTitle write SetTitle;
 
   public
     function AutomationKind: TAutomationKind; override;
   end;
 
-  /// <summary>마법사가 표시할 버튼.</summary>
+  /// <summary>Buttons the wizard shows.</summary>
   TWizardButton = (
     wbBack,
     wbNext,
@@ -103,38 +103,38 @@ type
     wbCancel,
     wbHelp
   );
-  /// <summary><see cref="TWizardButton"/> 의 집합. 아래쪽에 표시할 버튼을 고릅니다.</summary>
+  /// <summary>Set of <see cref="TWizardButton"/>. Picks the buttons to show at the bottom.</summary>
   TWizardButtons = set of TWizardButton;
 
-  /// <summary>단계 표시 위치.</summary>
+  /// <summary>Position of the step indicator.</summary>
   TWizardSteps = (
-    /// <summary>표시하지 않음.</summary>
+    /// <summary>Not shown.</summary>
     wsNone,
-    /// <summary>머리말 아래 가로 점·번호.</summary>
+    /// <summary>Horizontal dots or numbers below the header.</summary>
     wsTop,
-    /// <summary>왼쪽 세로 목록.</summary>
+    /// <summary>Vertical list on the left.</summary>
     wsLeft
   );
 
-  /// <summary>페이지가 바뀔 때의 움직임.</summary>
+  /// <summary>Movement when the page changes.</summary>
   TWizardTransition = (
-    /// <summary>즉시 교체.</summary>
+    /// <summary>Immediate swap.</summary>
     wtNone,
-    /// <summary>진행 방향으로 밀어 넣기.</summary>
+    /// <summary>Push in toward the direction of progress.</summary>
     wtSlide
   );
 
-  /// <summary>페이지가 바뀌려 할 때. <paramref name="AAllow"/> 를 False 로 두면 막힙니다.</summary>
+  /// <summary>When the page is about to change. Leaving <paramref name="AAllow"/> False blocks it.</summary>
   TWizardChangingEvent = procedure(ASender: TObject; AFromIndex, AToIndex: Integer;
     var AAllow: Boolean) of object;
 
   /// <summary>
-  ///   여러 단계를 차례로 거치는 마법사 컨트롤.
+  ///   Wizard control that goes through several steps in order.
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
   TWizard = class(TCustomControl, IAccessibleControl, INavigateTarget)
   private
-    { 96DPI 기준 논리값 — 쓰는 자리에서 Sc() 로 스케일한다. }
+    { Logical values at 96 DPI — scaled with Sc() where used. }
     const CHEADER_H = 64;
     const CFOOTER_H = 52;
     const CSTEPS_TOP_H = 40;
@@ -146,7 +146,7 @@ type
     const CICON = 32;
   private
     FActiveIndex: Integer;
-    { 폼 파일을 읽는 동안 받은 ActiveIndex — 페이지가 아직 없으므로 Loaded 에서 적용한다. }
+    { ActiveIndex received while reading the form file — there are no pages yet, so it is applied in Loaded. }
     FLoadedIndex: Integer;
     FBtnBack: TButton;
     FBtnCancel: TButton;
@@ -171,28 +171,29 @@ type
     function  GetActivePage: TWizardPage;
     function  GetPage(AIndex: Integer): TWizardPage;
     function  GetPageCount: Integer;
-    /// <summary>버튼 4종을 만든다(캡션은 언어 자원에서).</summary>
+    /// <summary>Creates the four buttons (captions from the language resources).</summary>
     procedure CreateButtons;
     procedure SetActiveIndex(AValue: Integer);
     procedure SetButtons(AValue: TWizardButtons);
     procedure SetShowHeader(AValue: Boolean);
     procedure SetShowSteps(AValue: TWizardSteps);
-    /// <summary>새 페이지를 보이고 이전 페이지를 감춘다(전환 포함).</summary>
+    /// <summary>Shows the new page and hides the previous one (including the transition).</summary>
     procedure SwitchPage(AFrom, ATo: TWizardPage; AForward: Boolean);
-    /// <summary>버튼 표시·활성 상태를 지금 단계에 맞춘다.</summary>
+    /// <summary>Adjusts button visibility and enabled state to the current step.</summary>
     procedure UpdateButtons;
-    /// <summary>버튼·페이지 영역을 다시 배치한다.</summary>
+    /// <summary>Lays out the button and page areas again.</summary>
     procedure UpdateLayout;
-    /// <summary>떠나는(해제되는) 페이지를 목록에서 빼고 활성 단계를 맞춘다.</summary>
+    /// <summary>Removes a leaving (being freed) page from the list and adjusts the active step.</summary>
     procedure RemovePage(APage: TWizardPage);
-    /// <summary>활성 페이지만 보이게 한다.</summary>
+    /// <summary>Makes only the active page visible.</summary>
     procedure ShowActiveOnly;
-    /// <summary>단계 표시에 나오는 페이지 번호들(건너뛰는 단계는 뺀다. 지금 단계는 늘 있다).</summary>
+    /// <summary>Page numbers that appear in the step indicator (skipped steps are left out. The current step is always
+/// there).</summary>
     function  ShownSteps: TArray<Integer>;
   protected
-    /// <summary>머리말(제목·설명·아이콘)을 그린다.</summary>
+    /// <summary>Draws the header (title, description, icon).</summary>
     procedure DrawHeader(const ARect: TRect); virtual;
-    /// <summary>단계 표시를 그린다.</summary>
+    /// <summary>Draws the step indicator.</summary>
     procedure DrawSteps(const ARect: TRect); virtual;
     procedure CreateWnd; override;
     procedure Loaded; override;
@@ -200,7 +201,7 @@ type
     function  PaintedBgColor: TColor; override;
     procedure Resize; override;
 
-    // IAccessibleControl — 마법사 자체는 컨테이너(역할만). 안의 컨트롤이 각자 노출된다.
+    // IAccessibleControl — the wizard itself is a container (role only). The controls inside are each exposed.
     function  UIARole: TUIARole;
     function  UIAName: string;
     function  UIAValue: string;
@@ -226,76 +227,76 @@ type
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
-    /// <summary>페이지를 만들어 끝에 붙입니다.</summary>
-    /// <param name="ATitle">머리말 제목. 단계 이름으로도 쓰입니다.</param>
+    /// <summary>Creates a page and attaches it at the end.</summary>
+    /// <param name="ATitle">Header title. Also used as the step name.</param>
     function  AddPage(const ATitle: string = ''): TWizardPage;
 
     /// <summary>
-    ///   <b>다음</b> 단계로 갑니다. 마지막이면 완료로 처리합니다.
+    ///   Goes to the next step. On the last one it is treated as finish.
     /// </summary>
     /// <remarks>
-    ///   <see cref="OnPageChanging"/> 이 막으면 이동하지 않는다.
-    ///   <see cref="TWizardPage.PageVisible"/> 이 False 인 단계는 건너뛴다.
+    ///   Does not move if <see cref="OnPageChanging"/> blocks it.
+    ///   Steps whose <see cref="TWizardPage.PageVisible"/> is False are skipped.
     /// </remarks>
     procedure GoNext;
 
-    /// <summary>이전 단계로 돌아갑니다. 첫 단계면 아무 일도 하지 않습니다.</summary>
+    /// <summary>Goes back to the previous step. Does nothing on the first step.</summary>
     procedure GoBack;
-    /// <summary>이동 명령을 할 수 있는가(INavigateTarget).</summary>
+    /// <summary>Whether a navigation command can be done (INavigateTarget).</summary>
     function  CanNavigate(ACommand: TNavigateCommand): Boolean;
-    /// <summary>이동 명령을 수행한다(INavigateTarget).</summary>
+    /// <summary>Performs a navigation command (INavigateTarget).</summary>
     procedure ExecuteNavigate(ACommand: TNavigateCommand);
 
-    /// <summary>지정한 단계로 바로 갑니다(검증 이벤트는 그대로 발생합니다).</summary>
-    /// <param name="AIndex">갈 단계 인덱스.</param>
-    /// <returns>이동했으면 True.</returns>
+    /// <summary>Goes straight to the given step (the validation event is still raised).</summary>
+    /// <param name="AIndex">Index of the step to go to.</param>
+    /// <returns>True if moved.</returns>
     function  GoToPage(AIndex: Integer): Boolean;
 
-    /// <summary>지금 단계 다음으로 갈 수 있는(건너뛰지 않는) 단계 인덱스. 없으면 -1.</summary>
+    /// <summary>Index of the step that can be reached after the current one (not skipped). -1 if none.</summary>
     function  NextPageIndex: Integer;
-    /// <summary>지금 단계 이전으로 갈 수 있는 단계 인덱스. 없으면 -1.</summary>
+    /// <summary>Index of the step that can be reached before the current one. -1 if none.</summary>
     function  PrevPageIndex: Integer;
 
-    /// <summary>지금 보이는 페이지. 없으면 nil.</summary>
+    /// <summary>Page visible now. nil if none.</summary>
     property ActivePage: TWizardPage read GetActivePage;
-    /// <summary>인덱스로 페이지를 얻습니다.</summary>
+    /// <summary>Gets a page by index.</summary>
     property Pages[AIndex: Integer]: TWizardPage read GetPage;
-    /// <summary>페이지 수.</summary>
+    /// <summary>Page count.</summary>
     property PageCount: Integer read GetPageCount;
 
-    /// <summary>이전 버튼입니다.</summary>
+    /// <summary>The Back button.</summary>
     property BtnBack: TButton read FBtnBack;
-    /// <summary>다음 버튼입니다. 보이는 동안 기본 단추라 Enter 로 눌립니다.</summary>
+    /// <summary>The Next button. While visible it is the default button, so Enter presses it.</summary>
     property BtnNext: TButton read FBtnNext;
-    /// <summary>완료 버튼(마지막 단계의 다음)입니다. 보이는 동안 기본 단추입니다.</summary>
+    /// <summary>The Finish button (Next of the last step). While visible it is the default button.</summary>
     property BtnFinish: TButton read FBtnFinish;
-    /// <summary>취소 버튼입니다.</summary>
+    /// <summary>The Cancel button.</summary>
     property BtnCancel: TButton read FBtnCancel;
   published
-    /// <summary>지금 단계 인덱스. 설정하면 <see cref="GoToPage"/> 와 같습니다.</summary>
+    /// <summary>Current step index. Setting it is the same as <see cref="GoToPage"/>.</summary>
     property ActiveIndex: Integer read FActiveIndex write SetActiveIndex default -1;
-    /// <summary>표시할 버튼들.</summary>
+    /// <summary>Buttons to show.</summary>
     property Buttons: TWizardButtons read FButtons write SetButtons
       default [wbBack, wbNext, wbFinish, wbCancel];
-    /// <summary>머리말(제목·설명)을 표시할지.</summary>
+    /// <summary>Whether to show the header (title, description).</summary>
     property ShowHeader: Boolean read FShowHeader write SetShowHeader default True;
-    /// <summary>단계 표시 위치.</summary>
+    /// <summary>Position of the step indicator.</summary>
     property ShowSteps: TWizardSteps read FShowSteps write SetShowSteps default wsTop;
-    /// <summary>페이지가 바뀔 때의 움직임.</summary>
+    /// <summary>Movement when the page changes.</summary>
     property Transition: TWizardTransition read FTransition write FTransition default wtSlide;
-    /// <summary>전환 시간(밀리초).</summary>
+    /// <summary>Transition time (milliseconds).</summary>
     property TransitionMs: Integer read FTransitionMs write FTransitionMs default 220;
 
-    /// <summary>취소를 눌렀을 때.</summary>
+    /// <summary>When Cancel is pressed.</summary>
     property OnCancel: TNotifyEvent read FOnCancel write FOnCancel;
-    /// <summary>마지막 단계에서 완료를 눌렀을 때.</summary>
+    /// <summary>When Finish is pressed on the last step.</summary>
     property OnFinish: TNotifyEvent read FOnFinish write FOnFinish;
-    /// <summary>도움말을 눌렀을 때.</summary>
+    /// <summary>When Help is pressed.</summary>
     property OnHelp: TNotifyEvent read FOnHelp write FOnHelp;
-    /// <summary>단계가 바뀐 뒤.</summary>
+    /// <summary>After the step changes.</summary>
     property OnPageChanged: TNotifyEvent read FOnPageChanged write FOnPageChanged;
     /// <summary>
-    ///   단계가 바뀌려 할 때 — 여기서 입력을 검증하고 <c>AAllow := False</c> 로 막습니다.
+    ///   When the step is about to change — validate input here and block with <c>AAllow := False</c>.
     /// </summary>
     property OnPageChanging: TWizardChangingEvent read FOnPageChanging write FOnPageChanging;
   end;

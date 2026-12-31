@@ -1,6 +1,6 @@
 ﻿unit Vcl.Graphics;
 
-{ The graphic types SC is written around, for MoonCompiler (FPC). Not a VCL:
+{ The graphic types the platform is written around, for MoonCompiler (FPC). Not a VCL:
   SC's controls draw with Direct2D; these are the data and raster types its
   code passes around.
 
@@ -121,6 +121,7 @@ const
 
 type
 
+  /// <summary>A font: family name, size, color and style (bold, italic, underline, strikeout).</summary>
   TFont = class(TPersistent)
   private
     FName: TFontName;
@@ -193,6 +194,7 @@ type
   EInvalidGraphic = class(Exception);
   TBitmap = class;
 
+  /// <summary>How an area is filled: its color and style.</summary>
   TBrush = class(TPersistent)
   private
     FBitmap: TBitmap;
@@ -237,6 +239,7 @@ type
     property Style: TBrushStyle read FStyle write SetStyle default bsSolid;
   end;
 
+  /// <summary>How lines are drawn: color, width and style.</summary>
   TPen = class(TPersistent)
   private
     FColor: TColor;

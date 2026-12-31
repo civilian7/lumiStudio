@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   SQLite SQL 방언 구현.
+///   SQLite SQL dialect implementation.
 /// </summary>
 unit Data.Sql.SQLite.Dialect;
 
@@ -16,43 +16,50 @@ uses
 
 type
   /// <summary>
-  ///   SQLite 방언. 식별자 인용, LIMIT, 파라미터 등.
+  ///   SQLite dialect. Identifier quoting, LIMIT, parameters etc.
   /// </summary>
   TSQLiteDialect = class(TInterfacedObject, ISQLDialect)
   public
-    /// <summary>INTEGER PRIMARY KEY의 ROWID 자동 증가에 쓰는 AUTOINCREMENT 키워드를 반환한다.</summary>
+    /// <summary>Returns the AUTOINCREMENT keyword used for ROWID auto-increment of an INTEGER PRIMARY KEY.</summary>
     function AutoIncrementSQL: string;
-    /// <summary>조회 행 수 제한이 양수이면 SELECT 문에 LIMIT를 붙이고, 그 외에는 원문을 반환한다.</summary>
+    /// <summary>Appends LIMIT to a SELECT statement if the row limit is positive, otherwise returns the
+/// original.</summary>
     function BuildSelectLimit(const ASQL: string; ALimit: Integer): string;
-    /// <summary>SELECT 문에 조회 행 수와 건너뛸 행 수에 따른 LIMIT 및 OFFSET 절을 붙인다.</summary>
-    /// <remarks>ALimit가 양수이면 그 값을 쓰고, 음수이면 LIMIT -1로 제한을 해제하며, 0이면 LIMIT를 생략한다. AOffset이 양수이면 LIMIT를 생략한 경우에도 OFFSET을 붙인다.</remarks>
+    /// <summary>Appends LIMIT and OFFSET clauses to a SELECT statement according to the row count and the number of
+/// rows to skip.</summary>
+    /// <remarks>If ALimit is positive it uses that value, if negative LIMIT -1 removes the limit, if 0 LIMIT is
+    /// omitted. If AOffset is positive, OFFSET is appended even when LIMIT is omitted.</remarks>
     function BuildSelectPage(const ASQL: string; ALimit, AOffset: Integer): string;
-    /// <summary>현재 일시를 구하는 SQL 표현식 CURRENT_TIMESTAMP를 반환한다.</summary>
+    /// <summary>Returns the SQL expression CURRENT_TIMESTAMP that gets the current date and time.</summary>
     function CurrentTimestampSQL: string;
-    /// <summary>쿼리 실행 계획을 조회하는 EXPLAIN QUERY PLAN 접두어를 반환한다.</summary>
+    /// <summary>Returns the EXPLAIN QUERY PLAN prefix that queries the query execution plan.</summary>
     function ExplainPrefix: string;
-    /// <summary>열 정의에 사용할 SQLite 자료형 후보 목록을 반환한다.</summary>
+    /// <summary>Returns the list of SQLite data type candidates to use in column definitions.</summary>
     function GetColumnTypes: TArray<string>;
-    /// <summary>SQL 방언 식별자 sqlite를 반환한다.</summary>
+    /// <summary>Returns the SQL dialect identifier sqlite.</summary>
     function GetDialectName: string;
-    /// <summary>독립 시퀀스 생성 옵션이 없어 nil을 반환한다.</summary>
+    /// <summary>Returns nil because there are no standalone sequence creation options.</summary>
     function GetSequenceOptions: TArray<TDDLOption>;
-    /// <summary>테이블 생성 시 선택할 IF NOT EXISTS, WITHOUT ROWID, STRICT 옵션을 반환한다.</summary>
+    /// <summary>Returns the IF NOT EXISTS, WITHOUT ROWID and STRICT options to choose on table creation.</summary>
     function GetTableOptions: TArray<TDDLOption>;
-    /// <summary>트리거 실행 시점, 대상 이벤트, FOR EACH ROW 옵션을 반환한다.</summary>
+    /// <summary>Returns the trigger timing, target event and FOR EACH ROW options.</summary>
     function GetTriggerOptions: TArray<TDDLOption>;
-    /// <summary>뷰 생성 시 선택할 TEMPORARY와 IF NOT EXISTS 옵션을 반환한다.</summary>
+    /// <summary>Returns the TEMPORARY and IF NOT EXISTS options to choose on view creation.</summary>
     function GetViewOptions: TArray<TDDLOption>;
-    /// <summary>현재 연결에서 마지막으로 삽입한 행의 ROWID를 조회하는 SQL 문을 반환한다.</summary>
+    /// <summary>Returns the SQL statement that queries the ROWID of the last row inserted on the current
+/// connection.</summary>
     function LastInsertIdSQL: string;
-    /// <summary>삽입 키는 별도 조회로 가져오므로 INSERT에 덧붙일 절로 빈 문자열을 반환한다.</summary>
+    /// <summary>Returns an empty string as the clause to append to INSERT, because the inserted key is fetched with a
+/// separate query.</summary>
     function BuildInsertReturning(const ATable, AKeyCol: string): string;
-    /// <summary>인덱스와 관계없이 위치 기반 바인딩에 쓰는 물음표를 반환한다.</summary>
+    /// <summary>Returns the question mark used for positional binding regardless of the index.</summary>
     function ParamPlaceholder(AIndex: Integer): string;
-    /// <summary>sql.quoteStyle 설정에 따라 식별자에 큰따옴표 또는 대괄호를 씌우거나 그대로 반환한다.</summary>
-    /// <remarks>무인용 형식 검사를 통과하지 못하거나 대괄호 인용 대상에 닫는 대괄호가 들어 있거나 설정값을 알 수 없으면 큰따옴표로 인용한다.</remarks>
+    /// <summary>Wraps an identifier in double quotes or square brackets according to the sql.quoteStyle setting, or
+/// returns it as is.</summary>
+    /// <remarks>If it does not pass the unquoted form check, a bracket quoting target contains a closing bracket,
+    /// or the setting value is unknown, it is quoted with double quotes.</remarks>
     function QuoteIdentifier(const AName: string): string;
-    /// <summary>문자열을 작은따옴표로 감싸고 내부 작은따옴표를 두 번 써서 SQL 리터럴을 만든다.</summary>
+    /// <summary>Wraps a string in single quotes and writes inner single quotes twice to make an SQL literal.</summary>
     function QuoteLiteral(const AValue: string): string;
   end;
 

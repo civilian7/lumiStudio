@@ -1,75 +1,75 @@
-﻿{ 글자로 그린 <b>박스 표</b>의 테두리를 맞춘다.
+﻿{ Aligns the borders of box tables drawn with characters.
 
-  주의: <b>왜 어긋나는가</b>(사용자 물음 2026-09-10 — 「AI 가 만든 문서의 텍스트 표 테두리가
-  안 맞는데 파일 문제인가 렌더링 문제인가」): <b>파일</b> 쪽이다. 고정폭 글꼴에서 한글은
-  <b>두 칸</b>, 영문·숫자는 한 칸을 차지하는데, 여백을 채운 쪽이 <b>글자 수</b>(코드포인트)로
-  세면 한글이 든 줄마다 한글 개수만큼 칸이 모자라 닫는 테두리가 오른쪽으로 밀린다.
-  왼쪽 테두리는 멀쩡한데 <b>오른쪽만 들쭉날쭉</b>한 것이 그 자국이다 — 글꼴 문제라면
-  모든 줄이 <b>같은 방향으로 일정하게</b> 어긋나지 제각각 밀리지 않는다.
+  Warning: why they go off (is it the file or the rendering?): it is the file. In a fixed-width font
+  Korean takes two cells and Latin letters and digits one, so if whoever padded the columns counted
+  characters (code points), each line with Korean is short by as many cells as it has Korean characters and the
+  closing border is pushed right. A sound left border with only the right one ragged is the trace: were it a
+  font problem, all lines would be off by a constant amount in the same direction instead of each differently.
 
-  주의: <b>테두리 문자 자체도 애매하다</b> — <c>─│┌┘</c>(U+2500 블록)는 유니코드가
-  「East Asian Ambiguous」로 분류해 서양 글꼴에서는 한 칸, CJK 글꼴에서는 두 칸이다.
-  그래서 어떤 뷰어에서는 맞고 다른 데서는 어긋나는 파일이 나온다. 이 유닛은 <b>이 편집기가
-  실제로 그리는 대로</b> — 테두리는 한 칸으로 센다.
+  Warning: the border characters themselves are ambiguous too: <c>─│┌┘</c> (the U+2500 block) are classified
+  by Unicode as "East Asian Ambiguous", one cell in Western fonts and two in CJK fonts. So files arise that line up in
+  one viewer and not in another. This unit counts as this editor actually draws: a border is one cell.
 
-  주의: <b>세로줄을 <u>전부</u> 맞춘다 — 맨 오른쪽 하나가 아니다.</b> 처음 판은 맨 끝 테두리만
-  옮겼는데, 상자가 <b>나란히 셋</b>인 그림(한 줄에 세로줄이 여섯)에서 나머지 다섯이 어긋난 채
-  남았다(사용자 신고 2026-09-10). 지금은 줄을 세로줄로 <b>토막 내어</b> k번째 세로줄이 설 칸을
-  묶음 안에서 함께 정한다 — 상자가 몇 개든, 중첩이든 같은 규칙으로 선다.
+  Warning: <u>all</u> vertical lines are aligned, not just the rightmost one. Moving only the end border left
+  the other five off in a picture with three boxes side by side (six vertical lines on a line). Lines are now
+  cut at the vertical lines, and the column where the k-th one stands is decided together within a group: any
+  number of boxes, nested or not, follow the same rule.
 
-  주의: <b>세로줄 개수가 같은 줄끼리 묶는다.</b> 「나란한 상자 셋」의 줄(여섯)과 그 아래 홀로 선
-  상자의 줄(둘)은 서로 맞출 대상이 아니다 — 함께 맞추면 없던 칸이 생긴다. 왼쪽 여백의 폭도
-  묶음 열쇠에 넣는다: 들여쓰기가 다른 것은 다른 그림이다.
+  Warning: lines with the same number of vertical lines are grouped. The lines of "three boxes side by side"
+  (six) and of a box standing alone below them (two) are not to be aligned with each other: aligning them together
+  creates cells that did not exist. The width of the left margin is also part of the group key: different indentation
+  means a different picture.
 
-  주의: <b>바깥 테두리는 따로 맞춘다 — 세로줄 개수로 묶어서는 닿지 않는다.</b> 그림 하나를
-  테두리로 <b>둘러싼</b> 문서(대시보드 류)에서는 한 줄에 세로줄이 둘(<c>│ … │</c>)인 줄과
-  열둘(<c>│ ┌─┐ ┌─┐ … │</c>)인 줄이 섞이는데, 개수로 묶으면 둘은 <b>영영 다른 묶음</b>이라
-  같은 바깥 테두리를 공유하면서도 오른쪽 끝이 제각각 남는다(사용자 신고 2026-09-10 —
-  「여전히 안 되는 경우가 많다」). 그래서 묶음 맞추기를 끝낸 뒤 <b>구역</b>을 갈라 닫는
-  테두리를 모으는 두 번째 걸음을 둔다.
-  주의: <b>구역은 「왼쪽 끝이 같은 칸에 선 이어진 줄들」이다.</b> 왼쪽 세로줄은 한글 폭 때문에
-  어긋나지 않으므로(위 참조) <b>성한 쪽</b>이고, 그래서 닻으로 쓸 수 있다. 들여쓰기가 다른
-  그림이 한 덩어리에 둘 있으면 <b>구역이 둘</b>로 갈려 서로 간섭하지 않는다.
-  주의: 그리고 <b>한 겹 안으로 들어가 되풀이한다</b>. 대시보드 안의 구역 상자들(<c>┌[제목]──┐</c>
-  와 그 아래 표 줄들)이 이 되풀이에서 비로소 같은 폭으로 선다 — 바깥 테두리 한 겹만 맞춰서는
-  안쪽 상자가 그대로 들쭉날쭉 남는다.
+  Warning: the outer border is aligned separately: grouping by vertical line count does not reach it. In
+  documents that surround one picture with a border (dashboards and the like), lines with two vertical lines
+  (<c>│ … │</c>) and with twelve (<c>│ ┌─┐ ┌─┐ … │</c>) are mixed, and grouped by count the two are forever
+  different groups, so their right ends stay different although they share the outer border. So after group
+  alignment there is a second step that splits regions and gathers the closing borders.
+  Warning: a region is "consecutive lines whose left end stands in the same column". The left vertical line
+  does not drift from Korean widths (see above), so it is the sound side and can be used as an anchor. Two
+  pictures with different indentation in one lump split into two regions that do not interfere.
+  Warning: and it goes one level inward and repeats. Section boxes inside a dashboard (<c>┌[title]──┐</c> and
+  the table lines under it) come to the same width only through this repetition: aligning only the outer layer leaves
+  the inner boxes ragged.
 
-  주의: <b>상자가 아닌 그림이 절반이다 — 「레인 그림」.</b> <c>[근로자] │ … ├─ 신청 ──▶│</c> 처럼
-  세로줄이 <b>상자의 벽이 아니라 차선(lane)</b> 인 흐름도가 AI 문서에 흔하다(사용자 신고
-  2026-09-11: 「박스형이 아닌 것들이 주로 문제가 되고 있음」). 여기서 두 가지가 어긋났다.
-  ① <b>없던 상자가 생긴다</b> — 레인의 마지막 줄이 「아래가 문서 끝이니 공중에 떠 있다」로
-     읽혀 <c>└────┘</c> 가 그어졌다. 지금은 <b>위아래 중 한쪽이라도 그림에 매여 있으면</b>
-     양쪽 다 닫지 않는다(<c>IsHeldByPicture</c>). 글이 섞인 이웃 줄은 뚜껑이 아니라 몸통이다.
-  ② <b>하위 가지가 바깥 레인으로 끌려간다</b> — 「세로줄 개수 + 왼쪽 여백」이 같다는 이유로
-     <c>│  ├─ 인력 확보</c>(벽 10)와 <c>│    │  ├─ 소개서</c>(벽 37)가 한 묶음이 되어 27칸이
-     밀렸다. 지금은 묶음에 넣기 전에 <b>벽 자리가 설명 가능한 범위인지</b> 본다
-     (<c>SameWalls</c>) — 어긋남은 여백을 글자 수로 센 데서 나오므로 <b>전각 글자 수</b>가
-     곧 밀릴 수 있는 최대치다. 앞이 전부 공백인데 27칸 떨어졌다면 다른 벽이다.
-  주의: 그리고 <b>이미 한자리에 선 벽은 옮기지 않는다</b>. 맞추기의 목적은 <b>일치</b>이지 최소
-  폭이 아니다 — 내용에 맞춰 좁히면 그 묶음만 저희끼리 좁아져 다른 묶음과 어긋난다.
+  Warning: half of the pictures are not boxes: "lane diagrams". Flow charts like
+  <c>"[근로자] │ … ├─ 신청 ──▶│"</c>, where the vertical lines are lanes, not box walls, are common in AI documents. Two things went
+  wrong there.
+  (1) A box that did not exist appears: the last line of a lane read as "the document ends below, so it floats
+     in the air" and <c>└────┘</c> was drawn. Now if either above or below is attached to the picture, neither
+     is closed (<c>IsHeldByPicture</c>). A neighbor line mixed with text is body, not a lid.
+  (2) Sub-branches are dragged to the outer lane: because "vertical line count + left margin" are equal,
+     <c>"│  ├─ 인력 확보"</c> (wall 10) and <c>"│    │  ├─ 소개서"</c> (wall 37) became one group and were pushed by 27
+     cells. Now, before putting into a group, it checks whether the wall positions are within an explainable
+     range (<c>SameWalls</c>): drift comes from counting padding by characters, so the number of full-width
+     characters is the most it can be pushed. If everything before is blank and they are 27 cells apart, it is a
+     different wall.
+  Warning: and walls already standing in one column are not moved. The purpose of aligning is agreement,
+  not minimum width: narrowing to the content would narrow only that group and put it out of line with other groups.
 
-  주의: <b>묶음끼리도 칸을 나눠 쓴다 — 「차선」.</b> 묶음마다 따로 정하면 같은 세로줄을 쓰는
-  줄들이 묶음이 갈렸다는 이유로 <b>한 칸씩 들쭉날쭉</b>하게 남는다. 그래서 묶음을 다 모은 뒤
-  <b>큰 것부터</b> 칸을 정하고, 작은 묶음은 코앞(<c>LANE_SNAP</c>=2칸)에 있는 앞선 칸으로
-  <b>넓히는 쪽으로만</b> 붙는다 — 여러 줄이 동의한 자리가 두세 줄이 동의한 자리보다 믿을 만하다.
-  주의: <b>차선은 같은 그림 안에서만 나눠 쓴다</b>(줄 범위가 겹칠 때). 안 그러면 빈 줄로 떨어져
-  있는 <b>다른 상자</b>가 위 그림의 칸에 끌려가 까닭 없이 넓어진다.
-  주의: <b>혼자인 줄도 차선에는 붙는다</b> — 짝이 없으면 「이미 한자리」 판정이 곧바로 참이 되어
-  제 칸을 지키고, 거기서 두 칸까지만 끌려간다.
+  Warning: groups share columns too: "lanes". Deciding each group separately leaves lines that use the same
+  vertical line ragged by one cell only because they were split into groups. So after all groups are gathered,
+  columns are decided from the largest, and a small group attaches to an earlier column just ahead
+  (<c>LANE_SNAP</c>=2 cells) only in the widening direction: a position agreed by many lines is more reliable
+  than one agreed by two or three.
+  Warning: lanes are shared only within the same picture (when the line ranges overlap). Otherwise another
+  box separated by a blank line would be dragged to the column of the picture above and widen for no reason.
+  Warning: a lone line attaches to lanes too: with no partner the "already in one column" test is immediately
+  true and it keeps its column, being dragged at most two cells from there.
 
-  주의: <b>왼쪽 여백의 폭은 묶음 열쇠가 아니다.</b> 넣었더니 사분면 차트가 갈렸다 — 상자 <b>밖</b>
-  왼쪽에 글이 있는 줄(<c>    구현    ├───┼───┤ 구현</c>)은 여백이 「공백 11칸」이 아니라
-  「공백+글자 12칸」이라 딱 한 칸 차이로 다른 묶음이 되고, 테두리가 두 자리로 갈려 섰다.
-  그 일은 <c>SameWalls</c> 의 0번 벽 검사가 허용 오차까지 따져서 더 정확히 한다.
+  Warning: the left margin width is not a group key. Adding it split a quadrant chart: lines with text
+  outside the box on the left (<c>"    구현    ├───┼───┤ 구현"</c>) have a margin of "blank + characters 12
+  cells" instead of "11 blank cells", becoming another group by a difference of just one cell and splitting the border
+  into two positions. The check of wall 0 in <c>SameWalls</c> does this job more accurately, tolerance included.
 
-  주의: <b>테두리를 가진 줄이 하나라도 빠진 구역은 「틀」이 아니다.</b> 안쪽 상자의 몸통이
-  <c>│ ● 더존 … │ ← 급여 분개</c> 처럼 오른쪽에 설명이 붙어 테두리로 끝나지 않으면 틀 줄에서
-  빠지는데, 남은 뚜껑 줄만으로 닫는 칸을 정하면 폭이 <b>제목 길이</b>로 좁아져 몸통이 상자
-  밖으로 삐져나온다. 그때는 묶음 맞추기가 이미 세워 둔 것을 그대로 둔다.
+  Warning: a region where even one line with a border is left out is not a "frame". If the body of an inner box
+  like <c>"│ ● 더존 … │ ← 급여 분개"</c> has a description on the right and does not end with a border, it drops out of
+  the frame lines, and deciding the closing column from the remaining lid lines alone narrows the width to the
+  title length, so the body sticks out of the box. Then what group alignment already set up is left as is.
 
-  주의: <b>박스 문자만 테두리로 친다</b>(U+2500 블록). <c>|</c> 와 <c>+</c> 는 <b>일부러</b> 뺐다 —
-  코드 블록 안의 <c>a + b</c>·<c>a || b</c> 가 테두리로 잡히면 그 줄이 통째로 망가진다.
-  그것을 살리려면 「이 줄이 표인가」를 추측해야 하고, 추측이 틀리는 쪽의 대가가 훨씬 크다. }
+  Warning: only box characters count as borders (the U+2500 block). <c>|</c> and <c>+</c> are left out on
+  purpose: if <c>a + b</c> or <c>a || b</c> in code blocks were taken as borders, that line would be ruined.
+  Saving them would require guessing "is this line a table", and the cost of guessing wrong is much higher. }
 unit Vcl.TextEditor.BoxTable;
 
 interface
@@ -79,41 +79,45 @@ uses
   System.Classes;
 {$ENDREGION}
 
-/// <summary>그 글이 고정폭 화면에서 차지하는 <b>칸 수</b>.</summary>
-/// <param name="AText">잴 글.</param>
-/// <returns>칸 수. 한글·한자·가나·전각은 두 칸, 그 밖에는 한 칸.</returns>
+/// <summary>The number of cells the text takes on a fixed-width screen.</summary>
+/// <param name="AText">Text to measure.</param>
+/// <returns>Number of cells. Korean, Han characters, kana and full-width take two cells, others one.</returns>
 /// <remarks>
-///   주의: <b>글자 수가 아니다</b> — <c>Length</c> 로 세면 한글이 든 줄이 실제보다 짧게 잡힌다.
-///   주의: 서로게이트 쌍(이모지·CJK 확장 B)은 <b>한 글자</b>로 세고 두 칸으로 친다.
-///   주의: <c>─│┌┘</c>(U+2500 블록)는 <b>한 칸</b>이다 — 이 편집기가 그렇게 그린다(유닛 머리말 참조).
+///   Warning: not the character count: counting with <c>Length</c> takes lines with Korean as shorter than they
+///   are.
+///   Warning: a surrogate pair (emoji, CJK Extension B) counts as one character of two cells.
+///   Warning: <c>─│┌┘</c> (the U+2500 block) are one cell: this editor draws them so (see the unit header).
 /// </remarks>
 function TextDisplayWidth(const AText: string): Integer;
 
-/// <summary>탭을 <b>탭 자리</b>까지의 공백으로 편다.</summary>
-/// <param name="AText">펼 글.</param>
-/// <param name="ATabWidth">탭 자리 간격(칸). 1 보다 작으면 원문을 그대로 돌려준다.</param>
-/// <returns>탭이 없으면 원문 그대로, 있으면 공백으로 편 글.</returns>
+/// <summary>Expands tabs into spaces up to the tab stops.</summary>
+/// <param name="AText">Text to expand.</param>
+/// <param name="ATabWidth">Tab stop interval (cells). If less than 1, the source is returned as is.</param>
+/// <returns>The source as is if there is no tab, otherwise the text with tabs expanded into spaces.</returns>
 /// <remarks>
-///   주의: <b>맞추기 전에 반드시 편다.</b> 탭 한 글자는 화면에서 여러 칸을 차지하는데 폭을 재는
-///   쪽은 한 칸으로 세므로, 탭이 섞인 줄은 <b>잰 폭 자체가 틀린다</b>. 그 상태로 맞추면
-///   테두리가 엉뚱한 자리에 선다.
-///   주의: 탭 자리는 <b>칸</b>으로 센다(한글은 두 칸) — 이 유닛이 폭을 재는 방식 그대로다.
+///   Warning: be sure to expand before aligning. One tab character takes several cells on screen but the
+///   measuring side counts one, so for a line with tabs the measured width itself is wrong. Aligning in that
+///   state puts the border in an odd place.
+///   Warning: tab stops are counted in cells (Korean two cells), just as this unit measures widths.
 /// </remarks>
 function ExpandTabs(const AText: string; ATabWidth: Integer): string;
 
-/// <summary>박스 표의 <b>세로 테두리를 열 단위로</b> 맞춘다.</summary>
-/// <param name="ALines">맞출 줄들(들여쓰기를 포함한 원문 그대로).</param>
-/// <param name="AChanged">한 줄이라도 바뀌었으면 True.</param>
-/// <returns>맞춘 줄들. 맞출 짝이 없는 줄은 원문 그대로 돌려준다.</returns>
+/// <summary>Aligns the vertical borders of a box table column by column.</summary>
+/// <param name="ALines">Lines to align (source as is, including indentation).</param>
+/// <param name="AChanged">True if at least one line changed.</param>
+/// <returns>The aligned lines. Lines with no partner to align with are returned as is.</returns>
 /// <remarks>
-///   주의: <b>세로줄 개수가 같고 왼쪽 여백의 폭이 같은 줄끼리</b> 한 묶음이 되고, 그 안에서
-///   <b>k번째 테두리</b>가 설 칸을 함께 정한다. 상자가 나란히 여럿이든 중첩이든 같은 규칙이다.
-///   주의: <b>기준 칸은 <u>내용</u>에서 나온다</b> — 지금 테두리가 선 자리가 아니라 토막에서
-///   뒤쪽 채움을 털어 낸 폭이다. 그래야 <b>너무 넓은</b> 칸도 함께 좁혀진다.
-///   주의: 가로줄(<c>├───┤</c>)은 채움 문자를 늘리거나 줄인다 — 거기에 공백을 넣으면 선이 끊긴다.
-///   주의: <b>글자를 잘라 내지 않는다</b> — 기준보다 넓은 칸은 그대로 두고 뒤따르는 칸을 민다.
-///   주의: 그다음 <b>왼쪽 끝이 같은 칸에 선 이어진 줄들</b>을 한 구역으로 보아 닫는 테두리를
-///   모으고, <b>한 겹 안으로 들어가 되풀이한다</b>(유닛 머리말 참조).
+///   Warning: lines with the same number of vertical lines and the same left margin width form a group, and
+///   within it the column where the k-th border stands is decided together. Boxes side by side or nested follow
+///   the same rule.
+///   Warning: the reference column comes from the <u>content</u>: not where the border stands now, but the
+///   segment's width with trailing padding removed. That is how too wide cells are narrowed too.
+///   Warning: horizontal lines (<c>├───┤</c>) grow or shrink the fill character: putting spaces there would break the
+///   line.
+///   Warning: characters are not cut off: a cell wider than the reference is left, and the following cells are
+///   pushed.
+///   Warning: then consecutive lines whose left end stands in the same column are seen as one region and the
+///   closing borders gathered, repeating one level inward (see the unit header).
 /// </remarks>
 function AlignBoxTableLines(const ALines: TArray<string>; out AChanged: Boolean): TArray<string>;
 

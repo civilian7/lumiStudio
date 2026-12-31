@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   Windows 의 COM 을 부르는 유닛들이 함께 쓰는 것. 앱이 직접 쓸 일은 거의 없습니다.
+///   What the units that call Windows COM share. Apps rarely need to use it directly.
 /// </summary>
 unit System.ComCalls;
 
@@ -12,18 +12,18 @@ uses
 {$ENDREGION}
 
 /// <summary>
-///   COM 이 준비된 채로 부른다. 부른 스레드가 이미 준비했으면 어느 방식이든 그대로 쓴다.
+///   Calls with COM ready. If the calling thread has already initialized it, it is used as is whatever the mode.
 /// </summary>
-/// <remarks><c>AWork</c> 가 쥔 인터페이스는 거기서 나올 때 놓여야 한다: 바깥 변수에 담아 두지 않는다.</remarks>
+/// <remarks>Interfaces held by <c>AWork</c> must be released when leaving it: do not keep them in outer variables.</remarks>
 procedure InCom(const AWork: TProc);
 
-/// <summary>받은 BSTR 을 글로 옮기고 놓는다.</summary>
+/// <summary>Moves a received BSTR into a string and frees it.</summary>
 function TakeBstr(var ARaw: BSTR): string;
 
-/// <summary>넘길 BSTR. 글이 살아 있는 동안만 쓴다.</summary>
+/// <summary>BSTR to pass. Use only while the string is alive.</summary>
 function AsBstr(const AText: WideString): BSTR;
 
-/// <summary>HRESULT 의 Windows 글과 번호.</summary>
+/// <summary>Windows text and number of an HRESULT.</summary>
 function ComErrorText(ACode: HRESULT): string;
 
 implementation

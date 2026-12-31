@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   D2D 스핀 에디트(TSpinEdit) — 숫자 입력 + 위/아래 증감 버튼을 가진 단일 클래스 유닛.
+///   D2D spin edit (TSpinEdit): a single-class unit with number input + up/down step buttons.
 /// </summary>
 unit Vcl.Samples.Spin;
 
@@ -21,7 +21,7 @@ uses
 
 type
   /// <summary>
-  ///   D2D 스핀 에디트. 숫자 입력 + ↑↓ 버튼.
+  ///   D2D spin edit. Number input + ↑↓ buttons.
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
   TSpinEdit = class(TCustomEdit)
@@ -30,33 +30,33 @@ type
     FIncrement: Double;
     FMax: Double;
     FMin: Double;
-    { 누가 정했는가 — 정하지 않은 0 과 값이 같아도 정한 것이다 }
+    { Who set it: it counts as set even when the value equals an unset 0 }
     FMaxGiven: Boolean;
     FMinGiven: Boolean;
     FPageIncrement: Double;
-    FHotPart: Integer;          // 스핀 버튼 호버 부위(0=없음, 1=위, 2=아래)
-    FPressedPart: Integer;      // 스핀 버튼 눌림 부위(0=없음, 1=위, 2=아래)
-    FRepeatDelta: Double;       // 반복 중 매 발화마다 더할 값(+Increment / -Increment)
+    FHotPart: Integer;          // hovered part of the spin buttons (0=none, 1=up, 2=down)
+    FPressedPart: Integer;      // pressed part of the spin buttons (0=none, 1=up, 2=down)
+    FRepeatDelta: Double;       // value added on each firing during repeat (+Increment / -Increment)
     FRepeater: TScrollRepeater;
     FValue: Double;
-    FTypedPending: Boolean;   // 치는 동안 값이 바뀌었고 OnChange 를 아직 내지 않았다
+    FTypedPending: Boolean;   // the value changed while typing and OnChange has not been raised yet
 
     function  ClearValue: Double;
-    { Min 과 Max 가 같다 — 델파이처럼 범위가 없다 }
+    { Min equals Max: no range, like Delphi }
     function  IsUnlimited: Boolean;
     function  LimitsCross: Boolean;
-    { 범위 안으로 가둔 값. 폼 파일을 읽는 동안에는 가두지 않는다 — 다음 줄이 범위를 바꾼다(Loaded 가 맞춘다) }
+    { Value confined to the range. Not confined while a form file is being read: the next line changes the range (Loaded adjusts it) }
     function  KeptInLimits(AValue: Double): Double;
-    /// <summary>좌표가 스핀 버튼의 어느 칸인지 판정한다(0=버튼 밖, 1=위, 2=아래).</summary>
+    /// <summary>Determines which cell of the spin button the coordinates are in (0=outside, 1=up, 2=down).</summary>
     function  SpinPartAt(AX, AY: Integer): Integer;
-    /// <summary>호버 부위를 갱신하고 바뀌었으면 다시 그린다.</summary>
+    /// <summary>Updates the hover part and repaints if it changed.</summary>
     procedure SetHotPart(AValue: Integer);
-    /// <summary>버튼을 누르고 있는 동안 반복 발화되는 핸들러.</summary>
+    /// <summary>Handler fired repeatedly while the button is held.</summary>
     procedure DoSpinRepeat(ASender: TObject);
     function  FormatValue: string;
-    { 칸의 글을 읽는다. 다 치지 않은 글('', '-')은 지금 값이다. False: 담기지 않는 수, AError 가 까닭 }
+    { Reads the field text. Unfinished text ('', '-') is the current value. False: a number that does not fit; AError is the reason }
     function  ReadTyped(out AValue: Double; out AError: string): Boolean;
-    { Double 이 끝자리까지 담지 못하는 수면 까닭. 범위 밖이라 잘릴 수는 여기서 가리지 않는다 }
+    { The reason if the number cannot be held to the last digit by a Double. Numbers that would be cut for being out of range are not judged here }
     function  DigitsError: string;
     function  LimitText(AValue: Double): string;
     function  OutsideLimits(AValue: Double): Boolean;
@@ -72,54 +72,56 @@ type
     function  IsPageIncrementStored: Boolean;
   protected
     procedure Loaded; override;
-    { 친 글이 이 칸에 담기는 수인지. 아니면 글과 값을 그대로 두고 까닭을 ErrorText 에 적는다 }
+    { Whether the typed text is a number that fits in this field. If not, text and value are left as they are and the reason is written to ErrorText }
     function  CheckTyped(ATell: Boolean): Boolean;
-    { 친 글을 받을 수 없는 까닭. 빈 글이면 받는다 }
+    { The reason the typed text cannot be accepted. Accepted if empty }
     function  TypedError: string; virtual;
-    { 친 수를 끝자리까지. 다 치지 않은 글('', '-')이면 False 이고 AError 가 비어 있다 }
+    { The typed number to the last digit. False for unfinished text ('', '-'), with AError empty }
     function  ReadTypedDecimal(out AValue: TDecimal; out AError: string): Boolean;
-    { 한쪽만 정하면 다른 쪽은 0 인가(델파이). 아니면 정한 쪽만 막고, Min 과 Max 가 같아도 둘 다 정했을 때만 범위가 없다 }
+    { If only one side is set, is the other 0 (Delphi)? Otherwise only the set side is limited, and there is no range with Min equal to Max only when both were set }
     function  HasDefaultLimits: Boolean; virtual;
-    { 값을 가두는 범위 }
+    { Range the value is confined to }
     function  LowerLimit: Double; virtual;
     function  UpperLimit: Double; virtual;
     function  IsBlankText: Boolean;
-    /// <summary>언제나 False — 글자는 <c>Value</c> 를 <c>DecimalPlaces</c> 로 적은 것이다.</summary>
+    /// <summary>Always False: the text is <c>Value</c> written with <c>DecimalPlaces</c>.</summary>
     /// <returns>False.</returns>
     function  IsTextStored: Boolean; override;
-    /// <summary>글자를 건드리지 않고 값만 맞춘다(이벤트 없음). 글자를 밖에서 넣는 파생이 쓴다.</summary>
-    /// <param name="AValue">새 값. 범위 안으로 가둔다.</param>
-    /// <remarks>주의: 증감 단추·휠은 글자가 아니라 이 값에서 더하고 뺀다. 글자만 바꾸고 값을 두면 단추가 옛 값에서 센다.</remarks>
+    /// <summary>Adjusts only the value without touching the text (no events). Used by descendants that set the text
+/// from outside.</summary>
+    /// <param name="AValue">New value, confined to the range.</param>
+    /// <remarks>Warning: the step buttons and wheel add to and subtract from this value, not the text. Changing
+    /// only the text and leaving the value makes the buttons count from the old value.</remarks>
     procedure SyncValue(AValue: Double);
-    { 보이던 글을 밖에서 바꾼다 — 떠날 때 낼 OnChange 가 없다 }
+    { The shown text is changed from outside: there is no OnChange to raise on leaving }
     procedure ForgetTyped;
     /// <summary>
-    ///   지우기(X) 버튼을 <b>왼쪽</b>에 둡니다. 스핀에디트는 값이 우측 정렬(taRightJustify)이고
-    ///   오른쪽에는 증감 버튼이 있어, X 를 기본 위치(우측)에 두면 숫자와 증감 버튼 사이를
-    ///   비집고 들어가 숫자를 가립니다. 왼쪽은 우측 정렬 때문에 항상 비어 있습니다.
+    ///   Puts the clear (X) button on the left. A spin edit's value is right-aligned (taRightJustify) and the
+    ///   step buttons are on the right, so an X in its default (right) position would squeeze between the number and
+    ///   the step buttons and cover the number. The left is always empty because of right alignment.
     /// </summary>
     function  ClearButtonOnLeft: Boolean; override;
     /// <summary>
-    ///   값이 이미 지우기 기준값(<see cref="ClearValue"/>)이면 X 버튼을 숨깁니다 —
-    ///   베이스는 "텍스트가 비었는가"로 판단하는데, 스핀에디트는 지운 뒤에도 '0' 이 남아
-    ///   그대로면 눌러도 아무 일이 없는 버튼이 계속 보입니다.
+    ///   Hides the X button if the value is already the clear reference (<see cref="ClearValue"/>): the base judges
+    ///   by "is the text empty", but a spin edit still has '0' after clearing, so a button that does nothing when
+    ///   pressed would stay visible.
     /// </summary>
     function  CanShowClearButton: Boolean; override;
     procedure DoChange; override;
-    { 값이 바뀐 것은 SetValue 가 알린다 }
+    { Value changes are reported by SetValue }
     procedure TextAssigned; override;
     procedure DoExit; override;
-    { 사람이 화살표·휠·단추로 값을 옮긴다 }
+    { A person moves the value with arrows, wheel or buttons }
     procedure StepBy(ADelta: Double); virtual;
-    { 친 글자를 값으로 확정하고 미뤄 둔 OnChange 를 낸다. 여러 번 불러도 같다 }
+    { Commits the typed text to the value and raises the deferred OnChange. Calling it several times is the same }
     procedure FinishInput; virtual;
-    /// <summary>우측 스핀 버튼 영역 예약 너비(device px). 베이스 GetEditContentRect 가
-    ///   이 값을 텍스트 영역에서 제외합니다(Clear(X) 는 좌측 배치).</summary>
+    /// <summary>Width reserved for the right spin button area (device px). The base GetEditContentRect excludes this
+    ///   value from the text area (Clear(X) is placed on the left).</summary>
     function  RightReservedWidth: Integer; override;
     function  SpinButtonWidth: Integer;
-    /// <summary>스핀 버튼의 클릭 판정 폭(device px). 시각 폭(<see cref="SpinButtonWidth"/>)은
-    ///   그대로 두고 판정만 hit.min 까지 넓힌다(TSplitter.HotZone 과 같은 패턴). 텍스트 영역을
-    ///   잡아먹지 않도록 컨트롤 폭의 절반으로 클램프한다.</summary>
+    /// <summary>Click hit width of the spin button (device px). The visual width (<see cref="SpinButtonWidth"/>)
+    ///   stays and only the hit area is widened to hit.min (the same pattern as TSplitter.HotZone). Clamped to half
+    ///   the control width so as not to eat the text area.</summary>
     function  SpinHitWidth: Integer;
     procedure KeyDown(var Key: Word; Shift: TShiftState); override;
     procedure MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
@@ -131,78 +133,81 @@ type
     function  ProcessChar(var AChar: Char; APos: Integer): Boolean; override;
     procedure ThemeChanged; override;
   public
-    /// <summary>치던 것을 값으로 확정한다(OnExit 없이). <see cref="TControl.FinishEdit"/> 참조.</summary>
+    /// <summary>Commits what was being typed as a value (without OnExit). See
+/// <see cref="TControl.FinishEdit"/>.</summary>
     function FinishEdit: Boolean; override;
-    /// <summary><see cref="Vcl.Base.Controls.TControl.InputUnread"/> 참조.</summary>
+    /// <summary>See <see cref="Vcl.Base.Controls.TControl.InputUnread"/>.</summary>
     function InputUnread(out AReason: string): Boolean; override;
     function LeaveByKey: Boolean; override;
     function ValidateInput(out AError: string): Boolean; override;
     function ArrowsLeave: Boolean; override;
-    /// <summary>고치기 전의 값으로 되돌린다. <see cref="TControl.UndoEdit"/> 참조.</summary>
+    /// <summary>Restores the value before editing. See <see cref="TControl.UndoEdit"/>.</summary>
     function UndoEdit: Boolean; override;
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
     /// <summary>
-    ///   값을 지웁니다 — 빈 문자열이 아니라 <b>0</b>(범위 밖이면 Min/Max 로 클램프)으로 되돌립니다.
-    ///   표시는 <see cref="DecimalPlaces"/> 를 따릅니다(정수 <c>0</c>, 소수 2자리 <c>0.00</c>).
+    ///   Clears the value: restores 0, not an empty string (clamped to Min/Max if out of range).
+    ///   The display follows <see cref="DecimalPlaces"/> (integer <c>0</c>, 2 decimals <c>0.00</c>).
     /// </summary>
     /// <remarks>
-    ///   스핀에디트에서 "빈 값"은 유효한 상태가 아닙니다 — 텍스트를 비우면 Value 와 화면이
-    ///   어긋나고, 포커스를 잃을 때 되살아나는 값이 무엇인지 모호해집니다.
+    ///   "Empty" is not a valid state for a spin edit: emptying the text would disagree with Value, and it would be
+    ///   unclear which value revives when focus is lost.
     /// </remarks>
     procedure Clear; override;
 
     /// <summary>
-    ///   IAccessibleControl — 베이스(에디트 Value)에 RangeValue 패턴을 더합니다.
+    ///   IAccessibleControl: adds the RangeValue pattern to the base (edit Value).
     /// </summary>
     /// <remarks>
-    ///   스피너의 UIA 표준은 증감 버튼을 요소로 노출하는 것이 아니라 RangeValue 패턴입니다 —
-    ///   자동화가 버튼을 N 번 클릭할 필요 없이 값을 직접 설정하고, 스크린 리더는 최소·최대·
-    ///   증분을 함께 읽습니다. 역할은 <c>urEdit</c> 를 유지합니다(TUIARole 에 스피너 역할이
-    ///   없고, urSlider 로 바꾸면 스크린 리더가 슬라이더로 오독합니다).
+    ///   The UIA standard for spinners is the RangeValue pattern, not exposing the step buttons as elements:
+    ///   automation sets the value directly without clicking buttons N times, and screen readers read the minimum,
+    ///   maximum and increment too. The role stays <c>urEdit</c> (TUIARole has no spinner role, and urSlider would
+    ///   be misread as a slider by screen readers).
     /// </remarks>
     function  UIAPatterns: TUIAPatterns; override;
-    /// <summary>IAccessibleControl — 값·최소·최대·증분 묶음(RangeValue 패턴의 소스).</summary>
+    /// <summary>IAccessibleControl: value, minimum, maximum and increment bundle (source of the RangeValue
+/// pattern).</summary>
     function  UIARange: TUIARange; override;
-    /// <summary>IAccessibleControl — RangeValue 로 값을 설정합니다(SetValue 가 Min/Max 로 클램프).</summary>
-    /// <param name="AValue">설정할 새 값.</param>
+    /// <summary>IAccessibleControl: sets the value through RangeValue (SetValue clamps to Min/Max).</summary>
+    /// <param name="AValue">New value to set.</param>
     procedure UIARangeSetValue(const AValue: Double); override;
 
-    /// <summary>표시할 소수점 자릿수. 0 이면 정수 모드, 1 이상이면 실수 모드.
-    /// 값을 바꾸면 Increment/PageIncrement 가 모드 기본값으로 자동 설정됩니다
-    /// (정수: 1 / 10, 실수: 0.1 / 1). 이후 필요하면 개별 지정하세요.</summary>
+    /// <summary>Number of decimal places shown. 0 is integer mode, 1 or more is real mode.
+    /// Changing it sets Increment/PageIncrement to the mode defaults automatically
+    /// (integer: 1 / 10, real: 0.1 / 1). Set them individually afterwards if needed.</summary>
   published
     /// <summary>
-    ///   소수점 이하 자릿수. 0(기본)이면 정수로 다룹니다.
+    ///   Number of decimal places. 0 (default) treats it as an integer.
     /// </summary>
     property DecimalPlaces: Integer read FDecimalPlaces write SetDecimalPlaces default 0;
-    /// <summary>위/아래 화살표·휠·스핀 버튼 1회당 증감량.</summary>
+    /// <summary>Step per press of up/down arrow, wheel or spin button.</summary>
     property Increment: Double read FIncrement write FIncrement stored IsIncrementStored;
-    /// <summary>허용 최댓값.</summary>
-    /// <remarks><see cref="Min"/> 과 같으면 범위가 없습니다. 처음에는 둘 다 0 이므로 범위가 없습니다. 0 보다 큰 <c>Min</c> 만 정하면
-    ///   위쪽 한계가 없습니다. 델파이는 그때 모든 값을 0 으로 만듭니다.</remarks>
+    /// <summary>Maximum allowed value.</summary>
+    /// <remarks>If equal to <see cref="Min"/> there is no range. Initially both are 0, so there is no range. Setting
+    ///   only a <c>Min</c> greater than 0 leaves no upper limit. Delphi then makes every value 0.</remarks>
     property Max: Double read FMax write SetMax stored IsMaxStored;
-    /// <summary>허용 최솟값.</summary>
-    /// <remarks><see cref="Max"/> 와 같으면 범위가 없습니다. 처음에는 둘 다 0 이므로 범위가 없고, <c>Max</c> 만 정하면 최솟값은 0 입니다.
-    ///   델파이의 <c>MinValue</c> 와 같습니다.</remarks>
+    /// <summary>Minimum allowed value.</summary>
+    /// <remarks>If equal to <see cref="Max"/> there is no range. Initially both are 0, so there is no range; setting
+    ///   only <c>Max</c> makes the minimum 0. Same as Delphi's <c>MinValue</c>.</remarks>
     property Min: Double read FMin write SetMin stored IsMinStored;
-    /// <summary>PageUp/PageDown 1회당 증감량.</summary>
+    /// <summary>Step per PageUp/PageDown.</summary>
     property PageIncrement: Double read FPageIncrement write FPageIncrement stored IsPageIncrementStored;
     /// <summary>
-    ///   지우기(X) 버튼 표시 여부. 스핀에디트는 위/아래 증감 버튼이 항상 있어 X 버튼까지
-    ///   더하면 좁은 폭에서 버튼이 난립하므로 기본을 끕니다.
+    ///   Whether to show the clear (X) button. A spin edit always has up/down step buttons, and adding an X button
+    ///   would crowd narrow widths, so it is off by default.
     /// </summary>
     property ShowClearButton default False;
-    /// <summary>숫자 정렬. 기본 오른쪽.</summary>
+    /// <summary>Number alignment. Right by default.</summary>
     property Alignment default taRightJustify;
     property TabOrder;
     property TabStop;
     /// <summary>
-    ///   현재 값. 코드에서 넣은 값은 <see cref="Min"/>~<see cref="Max"/> 범위로 보정해 담습니다. 둘이 같으면 보정하지 않습니다.
+    ///   Current value. A value set from code is stored corrected to the <see cref="Min"/> to <see cref="Max"/>
+    ///   range. Not corrected if the two are equal.
     /// </summary>
-    /// <remarks>사람이 친 수가 범위를 넘으면 보정하지 않습니다. 친 글을 두고 까닭을 보이며, 값은 앞의 것입니다. 확인 단추는
-    ///   그 칸을 고칠 때까지 듣지 않습니다.</remarks>
+    /// <remarks>A number typed by a person beyond the range is not corrected: the typed text stays with the reason
+    ///   shown, and the value is the previous one. The OK button does not respond until that field is fixed.</remarks>
     property Value: Double read FValue write SetValue;
 
     property OnChange;

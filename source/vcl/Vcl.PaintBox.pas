@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   사용자 D2D 페인트 서피스. VCL TPaintBox 대응 SC D2D 버전.
+///   User D2D paint surface. Platform D2D version of VCL TPaintBox.
 /// </summary>
 unit Vcl.PaintBox;
 
@@ -24,20 +24,21 @@ resourcestring
   SPaintBoxPixelReadFailed = '페인트박스 픽셀을 읽어오지 못했습니다 (ID2D1DeviceContext 없음)';
 
 type
-  /// <summary>TPaintBox 의 렌더·내보내기 실패를 알리는 예외.</summary>
+  /// <summary>Exception reporting render or export failure of TPaintBox.</summary>
   EPaintBoxError = class(Exception);
 
   /// <summary>
-  ///   D2D 페인트 이벤트 — <b>디자이너에서 붙이는</b> 메서드 판.
+  ///   D2D paint event: the method version <c>attached in the designer</c>.
   /// </summary>
   /// <remarks>
-  ///   코드로 람다를 걸 때는 <c>MapEvent</c>(<c>Vcl.ControlEvents.TD2DPaintProc</c>)로 감싸 <c>OnPaint</c> 에 건다.
+  ///   To hang a lambda in code, wrap it with <c>MapEvent</c> (<c>Vcl.ControlEvents.TD2DPaintProc</c>) and assign it to
+  ///   <c>OnPaint</c>.
   /// </remarks>
   TPaintBoxPaintEvent = procedure(ASender: TObject; AD2D: TD2DCanvas) of object;
 
   /// <summary>
-  ///   사용자 정의 D2D 렌더링 서피스. VCL TPaintBox 대응.
-  ///   OnPaint 핸들러에서 D2D 캔버스를 통해 직접 그릴 수 있습니다.
+  ///   User-defined D2D rendering surface. Counterpart of VCL TPaintBox.
+  ///   You can draw directly through the D2D canvas in the OnPaint handler.
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
   TPaintBox = class(TCustomControl, IAccessibleControl)
@@ -53,27 +54,27 @@ type
     function  WantsDesignFrame: Boolean; override;
 
     /// <summary>
-    ///   현재 그림을 클립보드로 복사합니다. <c>OnPaint</c> 가 없으면 배경만 복사됩니다.
+    ///   Copies the current picture to the clipboard. Without <c>OnPaint</c>, only the background is copied.
     /// </summary>
-    /// <exception cref="EPaintBoxError">오프스크린 렌더 또는 픽셀 읽기에 실패한 경우</exception>
+    /// <exception cref="EPaintBoxError">If off-screen rendering or pixel reading fails</exception>
     procedure CopyToClipboard;
 
     /// <summary>
-    ///   현재 그림을 화면에 보이는 것과 같은 크기로 비트맵에 렌더링해 돌려줍니다.
-    ///   <b>반환된 비트맵은 호출자가 해제</b>해야 합니다.
+    ///   Renders the current picture into a bitmap at the same size as on screen and returns it.
+    ///   <c>The caller must free the returned bitmap</c>.
     /// </summary>
-    /// <returns>32비트 비트맵. 컨트롤 크기가 0 이하이면 nil.</returns>
-    /// <exception cref="EPaintBoxError">오프스크린 렌더 또는 픽셀 읽기에 실패한 경우</exception>
+    /// <returns>32-bit bitmap. nil if the control size is 0 or less.</returns>
+    /// <exception cref="EPaintBoxError">If off-screen rendering or pixel reading fails</exception>
     function  RenderToBitmap: TBitmap;
 
     /// <summary>
-    ///   현재 그림을 파일로 저장합니다. 확장자가 <c>.png</c> 면 PNG, 그 외에는 BMP 로 씁니다.
+    ///   Saves the current picture to a file. PNG if the extension is <c>.png</c>, otherwise BMP.
     /// </summary>
-    /// <param name="AFileName">저장할 경로. 상위 폴더는 미리 있어야 합니다.</param>
-    /// <exception cref="EPaintBoxError">오프스크린 렌더 또는 픽셀 읽기에 실패한 경우</exception>
+    /// <param name="AFileName">Path to save to. The parent folder must already exist.</param>
+    /// <exception cref="EPaintBoxError">If off-screen rendering or pixel reading fails</exception>
     procedure SaveToFile(const AFileName: string);
 
-    // IAccessibleControl — UIA 커스텀 드로잉 표면(Pane).
+    // IAccessibleControl: UIA custom drawing surface (Pane).
     function  UIARole: TUIARole;
     function  UIAName: string;
     function  UIAValue: string;
@@ -98,8 +99,8 @@ type
 
 
   published
-    { 상속 프로퍼티 재노출 — public 이 아니라 published 여야 오브젝트 인스펙터에 보이고
-      .dfm 에 저장된다. }
+    { Re-exposes inherited properties: they must be published, not public, to show in the Object Inspector and be saved
+      in the .dfm. }
     property Align;
     property AlignWithMargins;
     property Anchors;
@@ -118,8 +119,8 @@ type
     property OnMouseUp;
     property OnResize;
     /// <summary>
-    ///   D2D 렌더링 이벤트. <c>AD2D</c> 캔버스로 직접 그립니다.
-    ///   디자이너에서 붙일 수 있고 <c>.dfm</c> 으로 저장됩니다.
+    ///   D2D rendering event. Draw directly with the <c>AD2D</c> canvas.
+    ///   Can be attached in the designer and is saved to the form file.
     /// </summary>
     property OnPaint: TPaintBoxPaintEvent read FOnPaint write FOnPaint;
   end;

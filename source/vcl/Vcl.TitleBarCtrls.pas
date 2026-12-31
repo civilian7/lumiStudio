@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   캡션바 컨트롤. 시스템 버튼(최소/최대/닫기) + 동적 커스텀 버튼.
+///   Caption bar control. System buttons (minimize/maximize/close) + dynamic custom buttons.
 /// </summary>
 unit Vcl.TitleBarCtrls;
 
@@ -22,7 +22,7 @@ uses
   Vcl.CaptionButton,
   Vcl.Direct2D,
   Vcl.ImgList,
-  System.Async,          { IAliveToken — 예약한 콜백의 UAF 가드 }
+  System.Async,          { IAliveToken - UAF guard for scheduled callbacks }
   Vcl.WinXCtrls,
   Vcl.Themes,
   Vcl.UIAProvider;
@@ -30,29 +30,29 @@ uses
 
 type
 
-  /// <summary>커스텀 캡션 버튼의 시각 스타일.</summary>
+  /// <summary>Visual style of a custom caption button.</summary>
   TCaptionButtonStyle = (
-    cbsButton,    // 아이콘/캡션, 단순 클릭
-    cbsDropdown,  // 우측 화살표 (DropdownMenu 동반)
-    cbsToggle,    // 눌림 상태 유지 on/off
-    cbsAvatar     // 색 원 + 머리글자(계정) + 캡션 + ▾ — 끝에 둔다(스트리밍 값이 밀리지 않게)
+    cbsButton,    // Icon/caption, simple click
+    cbsDropdown,  // Arrow on the right (with a DropdownMenu)
+    cbsToggle,    // Keeps the pressed state on/off
+    cbsAvatar     // Color circle + initials (account) + caption + ▾ — kept at the end (so that streamed values do not shift)
   );
 
-  /// <summary>커스텀 캡션 버튼의 동작 프리셋.</summary>
+  /// <summary>Action preset of a custom caption button.</summary>
   TCaptionButtonAction = (
-    caCustom,     // OnClick 발화
-    caDropdown,   // DropdownMenu 팝업
-    caSettings,   // 폼 OnCaptionSettings 발화
-    caStayOnTop   // 폼 FormStyle 토글
+    caCustom,     // Fires OnClick
+    caDropdown,   // DropdownMenu popup
+    caSettings,   // Fires the form's OnCaptionSettings
+    caStayOnTop   // Toggles the form's FormStyle
   );
 
-  /// <summary>커스텀 캡션 버튼의 정렬 영역.</summary>
+  /// <summary>Alignment area of a custom caption button.</summary>
   TCaptionButtonAlign = (
-    cbaLeft,      // 메뉴 버튼 오른쪽
-    cbaRight      // 시스템 버튼 왼쪽
+    cbaLeft,      // Right of the menu button
+    cbaRight      // Left of the system buttons
   );
 
-  /// <summary>캡션바 커스텀 버튼 컬렉션 항목.</summary>
+  /// <summary>Item of the caption bar custom button collection.</summary>
   TCaptionButtonItem = class(TCollectionItem)
   private
     FActionLink: TItemActionLink;
@@ -88,82 +88,89 @@ type
     procedure ActionChanged;
     function ActionShownOn: TControl;
   public
-    FRect: TRect;        // 런타임 레이아웃 캐시 (LayoutButtons 계산)
-    FHovered: Boolean;   // 런타임 호버 상태
-    FPressed: Boolean;   // 런타임 눌림/토글 on 상태
+    FRect: TRect;        // Runtime layout cache (computed by LayoutButtons)
+    FHovered: Boolean;   // Runtime hover state
+    FPressed: Boolean;   // Runtime pressed/toggle on state
     constructor Create(ACollection: TCollection); override;
     destructor Destroy; override;
-    /// <summary>caCustom 단추가 눌렸을 때 — 처리기가 따로 있으면 그것, 아니면 연결된 액션을 실행한다.</summary>
+    /// <summary>When a caCustom button is clicked — runs the handler if there is one, otherwise the connected
+/// action.</summary>
     procedure InvokeClick;
     /// <summary>
-    ///   드롭다운 팝업 메뉴. 연결하면 Action 무관하게 자동으로 드롭다운(클릭 시 팝업 + ▾ 화살표)으로 동작한다. 런타임 할당 전용.
-    ///   TPopupMenu 는 비컴포넌트(TObject)라 자동 nil-on-free(Notification)가 없으므로,
-    ///   팝업 메뉴를 Free 할 때 호출 측이 이 프로퍼티를 nil 로 설정할 책임이 있다(dangling 방지).
+    ///   Drop-down popup menu. When connected, the button works as a drop-down (popup on click + ▾ arrow)
+    ///   automatically regardless of Action. Assigned at run time only.
+    ///   TPopupMenu is not a component (TObject), so there is no automatic nil-on-free (Notification); when you
+    ///   Free the popup menu, the caller is responsible for setting this property to nil (to prevent dangling).
     /// </summary>
     property DropdownMenu: TPopupMenu read FDropdownMenu write SetDropdownMenu;
     /// <summary>
-    ///   단추 위에 얹는 작은 배지 글자(빈 글: 없음) — 리본의 빠른 실행 단추가 제목 표시줄에 있을 때의
-    ///   키팁(1, 2, 3) 같은 것. 실행 중의 표시라 폼 파일에 저장하지 않는다.
-    ///   색은 테마 토큰 <c>keytip.bg</c>·<c>keytip.border</c>·<c>keytip.fg</c>(없으면 도움말 풍선 색).
+    ///   Small badge text put on the button (empty string: none) — such as the key tips (1, 2, 3) when ribbon quick
+    ///   access buttons are in the title bar. It is a run time indication, so it is not saved to the form file.
+    ///   Colors are the theme tokens <c>keytip.bg</c>, <c>keytip.border</c>, <c>keytip.fg</c> (the help balloon
+    ///   colors if absent).
     /// </summary>
     property Badge: string read FBadge write SetBadge;
   published
-    /// <summary>연결할 VCL 액션(caCustom 단추용). 캡션·활성·표시·힌트·아이콘이 액션을 따라가고, 누르면 실행된다.</summary>
-    /// <remarks>주의: 이름이 <c>Action</c> 이 아닌 까닭 — 그 이름은 단추 종류(<c>TCaptionButtonAction</c>)가 이미 쓰고 .dfm 에
-    /// 저장돼 있어 바꿀 수 없다.</remarks>
+    /// <summary>VCL action to connect (for caCustom buttons). Caption, enabled, visible, hint and icon follow the
+/// action, and clicking runs it.</summary>
+    /// <remarks>Warning: why the name is not <c>Action</c> — that name is already used by the button kind
+    /// (<c>TCaptionButtonAction</c>) and is stored in the form file files, so it cannot be changed.</remarks>
     property LinkedAction: TBasicAction read GetLinkedAction write SetLinkedAction;
     /// <summary>
-    ///   화면에 <b>그리지 않는</b> 접근성 이름(UIA Name). <b>평문이어야 한다.</b>
+    ///   Accessibility name (UIA Name) that is not drawn on screen. It must be plain text.
     /// </summary>
     /// <remarks>
-    ///   주의: 아이콘만 있는 버튼(리본 QAT 처럼 <c>Caption</c> 이 빈 버튼)은 이것이 없으면
-    ///   화면 리더·자동화에 <b>이름 없는 단추</b>로 나온다.
-    ///   <para>주의: <c>Hint</c> 와 겸하지 않는 이유 — 힌트는 <c>THintWindow</c> 가 HTML 로
-    ///   렌더할 수 있어 <c>&lt;b&gt;</c>·<c>&lt;br&gt;</c> 같은 태그가 들어갈 수 있다.
-    ///   <b>그리는 문자열과 읽히는 이름은 값 자체가 다르다.</b></para>
-    ///   <para>주의: <c>Name</c> 이 아닌 이유 — 이 라이브러리의 컬렉션 아이템에서 <c>Name</c> 은
-    ///   <c>Find()</c> 검색용 <b>식별자</b>다(<c>TBarItem</c>·<c>TMenuItem</c>).
-    ///   같은 낱말이 두 뜻을 갖지 않도록 접근성 이름은 이 이름으로 통일한다.</para>
-    ///   비어 있으면 <c>Caption</c> → <c>Hint</c>(태그 제거) → <c>IconName</c> 순으로 대신 쓴다.
+    ///   Warning: without it, an icon-only button (a button with an empty <c>Caption</c>, like the ribbon QAT)
+    ///   appears to screen readers and automation as an unnamed button.
+    ///   <para>Warning: why it does not double as <c>Hint</c> — the hint can be rendered as HTML by
+    ///   <c>THintWindow</c>, so it may contain tags such as <c>&lt;b&gt;</c> and <c>&lt;br&gt;</c>.
+    ///   The string that is drawn and the name that is read differ in value.</para>
+    ///   <para>Warning: why it is not <c>Name</c> — in the collection items of this library, <c>Name</c> is the
+    ///   identifier for <c>Find()</c> (<c>TBarItem</c>, <c>TMenuItem</c>).
+    ///   So that one word does not have two meanings, accessibility names use this name throughout.</para>
+    ///   If empty, <c>Caption</c>, then <c>Hint</c> (tags removed), then <c>IconName</c> are used instead.
     /// </remarks>
     property AccessibleName: string read FAccessibleName write FAccessibleName;
-    /// <summary>버튼 동작 프리셋. 기본 caCustom.</summary>
+    /// <summary>Button action preset. Default caCustom.</summary>
     property Action: TCaptionButtonAction read FAction write SetAction default caCustom;
-    /// <summary>배치 영역. 기본 cbaRight(시스템 버튼 왼쪽).</summary>
+    /// <summary>Placement area. Default cbaRight (left of the system buttons).</summary>
     property Align: TCaptionButtonAlign read FAlign write SetAlign default cbaRight;
     /// <summary>
-    ///   <c>Style = cbsAvatar</c> 일 때 원 안에 그릴 머리글자(1~2자). 비면 원 안에 <c>'user'</c> 아이콘을 그린다.
+    ///   Initials (1 or 2 characters) drawn in the circle when <c>Style = cbsAvatar</c>. If empty, the
+    ///   <c>'user'</c> icon is drawn in the circle.
     /// </summary>
-    /// <remarks>주의: 원 색은 <see cref="AvatarColor"/>(Caption → AccessibleName → 이 값 차례) — 같은 사람은 늘 같은 색이다.
-    ///   주의: <c>Caption</c> 을 비우면 원 하나만 선다(로그인 단추 자리에 아바타만).</remarks>
+    /// <remarks>Warning: the circle color is <see cref="AvatarColor"/> (from Caption, then AccessibleName, then this
+    ///   value) — the same person always gets the same color.
+    ///   Warning: with an empty <c>Caption</c> only the circle stands (just the avatar in place of the sign-in
+    ///   button).</remarks>
     property AvatarText: string read FAvatarText write SetAvatarText;
-    /// <summary>버튼 캡션 텍스트.</summary>
+    /// <summary>Button caption text.</summary>
     property Caption: string read FCaption write SetCaption;
-    /// <summary>활성화 여부. 기본 True.</summary>
+    /// <summary>Whether it is enabled. Default True.</summary>
     property Enabled: Boolean read FEnabled write SetEnabled default True;
     /// <summary>
-    ///   마우스를 얹었을 때 보여 줄 툴팁. <b>HTML 태그를 쓸 수 있다</b>
-    ///   (<c>THintWindow</c> 가 렌더한다 — <c>&lt;b&gt;</c>·<c>&lt;kbd&gt;</c>·<c>&lt;br&gt;</c> 등).
+    ///   Tooltip shown when the mouse is over it. HTML tags can be used
+    ///   (<c>THintWindow</c> renders them — <c>&lt;b&gt;</c>, <c>&lt;kbd&gt;</c>, <c>&lt;br&gt;</c> and so on).
     /// </summary>
     /// <remarks>
-    ///   접근성 이름으로 쓰이는 <see cref="Name"/> 과는 <b>다른 값</b>이다. 여기에 태그가
-    ///   들어갈 수 있으므로, 이름이 필요할 때 이 값을 그대로 쓰면 화면 리더가 태그까지
-    ///   읽는다. <c>Name</c> 이 비었을 때만 <c>HtmlTextToPlain</c> 을 거쳐 대신 쓴다.
+    ///   It is a different value from <see cref="Name"/>, which is used as the accessibility name. Tags may be in
+    ///   here, so using this value as is where a name is needed would make a screen reader read the tags too. Only
+    ///   when <c>Name</c> is empty is it used instead, after <c>HtmlTextToPlain</c>.
     /// </remarks>
     property Hint: string read FHint write FHint;
-    /// <summary>SVG 아이콘 이름.</summary>
+    /// <summary>SVG icon name.</summary>
     property IconName: string read FIconName write SetIconName;
-    /// <summary>TCaptionBar.Images 의 아이콘 인덱스. -1(기본)이면 IconName 을 쓴다.</summary>
+    /// <summary>Icon index in TCaptionBar.Images. With -1 (default) IconName is used.</summary>
     property ImageIndex: Integer read FImageIndex write SetImageIndex default -1;
-    /// <summary>시각 스타일. 기본 cbsButton.</summary>
+    /// <summary>Visual style. Default cbsButton.</summary>
     property Style: TCaptionButtonStyle read FStyle write SetStyle default cbsButton;
-    /// <summary>표시 여부. 기본 True.</summary>
+    /// <summary>Whether it is shown. Default True.</summary>
     property Visible: Boolean read FVisible write SetVisible default True;
-    /// <summary>caCustom 동작 시 발화되는 클릭 이벤트.</summary>
+    /// <summary>Click event fired when the action is caCustom.</summary>
     property OnClick: TNotifyEvent read FOnClick write FOnClick;
   end;
 
-  /// <summary>캡션바 커스텀 버튼 컬렉션.</summary>
+  /// <summary>Collection of caption bar custom buttons.</summary>
   TCaptionButtonItems = class(TControlOwnedCollection)
   private
     FOnChange: TNotifyEvent;
@@ -172,64 +179,68 @@ type
     procedure Update(AItem: TCollectionItem); override;
   public
     constructor Create(AOwner: TPersistent);
-    /// <summary>새 버튼 항목을 추가하고 반환합니다.</summary>
+    /// <summary>Adds a new button item and returns it.</summary>
     function Add: TCaptionButtonItem; overload;
-    /// <summary>캡션·아이콘·동작을 지정해 버튼 항목을 추가합니다(코드 조립용).</summary>
-    /// <param name="ACaption">표시 텍스트(아이콘만 쓰면 빈 문자열).</param>
-    /// <param name="AIconName">SVG 아이콘 이름.</param>
-    /// <param name="AAction">눌렀을 때의 동작(기본 <c>caCustom</c> = OnClick 위임).</param>
-    /// <returns>추가된 버튼 항목.</returns>
+    /// <summary>Adds a button item with the given caption, icon and action (for building in code).</summary>
+    /// <param name="ACaption">Display text (an empty string if only the icon is used).</param>
+    /// <param name="AIconName">SVG icon name.</param>
+    /// <param name="AAction">Action on click (default <c>caCustom</c> = delegated to OnClick).</param>
+    /// <returns>The added button item.</returns>
     function Add(const ACaption: string; const AIconName: string = '';
       AAction: TCaptionButtonAction = caCustom): TCaptionButtonItem; overload;
-    /// <summary>인덱스로 항목에 접근합니다.</summary>
+    /// <summary>Accesses an item by index.</summary>
     property Items[AIndex: Integer]: TCaptionButtonItem read GetItem; default;
-    /// <summary>항목 추가/변경/삭제 시 발생. 캡션바가 재레이아웃에 사용합니다.</summary>
+    /// <summary>Occurs when items are added, changed or removed. The caption bar uses it to lay out again.</summary>
     property OnChange: TNotifyEvent read FOnChange write FOnChange;
   end;
 
-  /// <summary>호스트 캡션 버튼의 stateless 측정·레이아웃·히트·렌더 로직.
-  /// TCaptionBar(컨트롤)와 TForm(NC 직접 렌더)이 공유한다.</summary>
+  /// <summary>Stateless measuring, layout, hit and rendering logic of host caption buttons.
+  /// Shared by TCaptionBar (control) and TForm (direct NC rendering).</summary>
   TCaptionButtonRenderer = class
   public
-    /// <summary>좌표에 해당하는 가시 호스트 버튼을 반환합니다. 없으면 nil.</summary>
+    /// <summary>Returns the visible host button at the coordinates. nil if none.</summary>
     class function HitTest(AItems: TCaptionButtonItems; AX, AY: Integer): TCaptionButtonItem; static;
-    /// <summary>버튼 너비를 측정합니다(패딩+아이콘+캡션+드롭다운 화살표).</summary>
-    /// <param name="AScale">96DPI 논리값에 곱할 배율(호출 컨트롤의 <c>Sc(1.0)</c>).</param>
-    /// <param name="APPI">글자를 잴 배율 — 그리는 캔버스와 같아야 한다(호출 컨트롤의 <c>Sc(96)</c>).</param>
+    /// <summary>Measures the button width (padding + icon + caption + drop-down arrow).</summary>
+    /// <param name="AScale">Factor to multiply 96 DPI logical values by (the calling control's
+    ///   <c>Sc(1.0)</c>).</param>
+    /// <param name="APPI">Scale at which to measure text — must match the drawing canvas (the calling control's
+    ///   <c>Sc(96)</c>).</param>
     class function MeasureItem(const AFont: TFont; AItem: TCaptionButtonItem; AScale: Single = 1.0;
       APPI: Integer = 96): Integer; static;
-    /// <summary>호스트 버튼들의 FRect 를 좌/우 영역에 배치합니다.</summary>
+    /// <summary>Places the FRect of the host buttons in the left and right areas.</summary>
     class procedure LayoutHostButtons(AItems: TCaptionButtonItems; const AFont: TFont; ALeftStart, ARightStart, AHeight: Integer;
       AScale: Single = 1.0; APPI: Integer = 96); static;
     /// <summary>
-    ///   호스트 버튼들을 D2D 캔버스에 렌더합니다(상태배경+아이콘+캡션+드롭다운 화살표).
-    ///   <paramref name="AEnabledFg"/>/<paramref name="ADisabledFg"/> 가 <c>clDefault</c> 이면
-    ///   기존처럼 <c>Theme('text')</c>/<c>Theme('text.disabled')</c> 리터럴을 쓴다 — 인스턴스가
-    ///   없는 정적 메서드라 캐스케이드는 호출측이 해석해 넘겨야 한다(Vcl.TabStyleRenderer 와 동일 구조).
+    ///   Renders the host buttons on the D2D canvas (state background + icon + caption + drop-down arrow).
+    ///   If <paramref name="AEnabledFg"/>/<paramref name="ADisabledFg"/> are <c>clDefault</c>, the literals
+    ///   <c>Theme('text')</c>/<c>Theme('text.disabled')</c> are used as before — this is a static method without an
+    ///   instance, so the caller must resolve the cascade and pass it (same structure as Vcl.TabStyleRenderer).
     /// </summary>
     class procedure DrawHostButtons(const AD2D: TD2DCanvas; AItems: TCaptionButtonItems; AImages: TImageList = nil;
       AEnabledFg: TColor = clDefault; ADisabledFg: TColor = clDefault); static;
-    /// <summary>단추 사각형 안 아래쪽 가운데에 배지 글자를 그린다(TCaptionButtonItem.Badge).</summary>
+    /// <summary>Draws the badge text at the bottom center inside the button rectangle
+/// (TCaptionButtonItem.Badge).</summary>
     class procedure DrawBadge(const AD2D: TD2DCanvas; const ARect: TRect; const AText: string); static;
   end;
 
-/// <summary>이름·아이디 같은 글자로 아바타 원 색을 고른다 — 같은 글자는 늘 같은 색.</summary>
-/// <param name="AKey">색을 정할 글자. 비면 팔레트의 첫 색.</param>
-/// <returns>고정 팔레트 8색 중 하나. 흰 글자가 읽히는 진한 색만 담았다.</returns>
+/// <summary>Picks the avatar circle color from characters such as a name or ID — the same characters always give
+/// the same color.</summary>
+/// <param name="AKey">Characters that decide the color. If empty, the first color of the palette.</param>
+/// <returns>One of 8 fixed palette colors. Only dark colors on which white text reads are included.</returns>
 function AvatarColor(const AKey: string): TColor;
 
 type
-  /// <summary>호스트 커스텀 버튼 클릭 이벤트 콜백 타입.</summary>
+  /// <summary>Callback type of the host custom button click event.</summary>
   TCaptionButtonClickEvent = procedure(Sender: TObject; AItem: TCaptionButtonItem) of object;
 
   /// <summary>
-  ///   캡션바. 메뉴 버튼 + 동적 커스텀 버튼 + 시스템 버튼(최소/최대/닫기).
+  ///   Caption bar. Menu button + dynamic custom buttons + system buttons (minimize/maximize/close).
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
   TCaptionBar = class(TCustomControl, IAccessibleControl)
   private
-    { 주의: 큐에 예약한 코드가 이 컨트롤이 파괴된 뒤 실행될 수 있다 — 표식을 함께 넘겨
-      (TAsync.PostAlive) 그때는 아무것도 만지지 않게 한다. }
+    { Warning: code scheduled on the queue may run after this control is destroyed - pass the token along
+      (TAsync.PostAlive) so that it then touches nothing. }
     FAlive: IAliveToken;
     FActive: Boolean;
     FBtnClose: TCaptionBarButton;
@@ -246,7 +257,7 @@ type
     FSearchWidth: Integer;
     FShowTitle: Boolean;
     FSideControls: TList<TControl>;
-    { FSideControls 와 같은 자리의 순서 값(AddSideControl 의 AOrder) }
+    { Order values at the same positions as FSideControls (AOrder of AddSideControl) }
     FSideOrders: TList<Integer>;
     FTitle: string;
     FTitleAlignment: TAlignment;
@@ -275,10 +286,11 @@ type
     function  IsColorStored: Boolean;
   protected
     function  FollowsFormFont: Boolean; override;
-    { 창의 가장자리에 붙는다 — 폼의 BorderWidth 는 캡션 아래의 것이다 }
+    { Attaches to the edge of the window — the form's BorderWidth applies below the caption }
     function  AlignMargins: TRectF; override;
     procedure CMMouseLeave(var AMessage: TMessage); message CM_MOUSELEAVE;
-    /// <summary>툴팁 — 마우스 아래 호스트 단추의 <see cref="TCaptionButtonItem.Hint"/> 를 그 단추 사각형에 건다.</summary>
+    /// <summary>Tooltip — puts the <see cref="TCaptionButtonItem.Hint"/> of the host button under the mouse on that
+/// button's rectangle.</summary>
     procedure CMHintShow(var AMessage: TCMHintShow); message CM_HINTSHOW;
     procedure MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     procedure MouseMove(AShift: TShiftState; AX, AY: Integer); override;
@@ -289,10 +301,10 @@ type
     procedure Resize; override;
     procedure ThemeChanged; override;
 
-    // IAccessibleControl — 캡션 바(시스템/커스텀 버튼 컨테이너)를 UIA TitleBar 로 노출.
-    // 시스템/커스텀 버튼(FBtnMenu/FBtnMinimize/... 및 FCustomButtons)은 자체 HWND TCaptionBarButton
-    // 컨트롤이라 개별 UIA 요소로 자동 노출된다. 직접 렌더되는 호스트 버튼(FHostButtons) 항목의
-    // UIA 노출은 백로그.
+    // IAccessibleControl — exposes the caption bar (container of system/custom buttons) as a UIA TitleBar.
+    // The system/custom buttons (FBtnMenu/FBtnMinimize/... and FCustomButtons) are TCaptionBarButton controls with
+    // their own HWND, so they are exposed automatically as individual UIA elements. UIA exposure of the directly
+    // rendered host button (FHostButtons) items is in the backlog.
     function  UIARole: TUIARole;
     function  UIAName: string;
     function  UIAValue: string;
@@ -318,117 +330,128 @@ type
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
-    /// <summary>커스텀 버튼 ImageIndex 로 아이콘을 그릴 SVG 이미지 리스트.</summary>
+    /// <summary>SVG image list from which icons are drawn by custom button ImageIndex.</summary>
     property Images: TImageList read GetImages write SetImages;
 
     /// <summary>
-    ///   커스텀 버튼을 추가합니다. 시스템 버튼 왼쪽에 배치됩니다.
+    ///   Adds a custom button. It is placed to the left of the system buttons.
     /// </summary>
     /// <param name="AKind">
-    ///   버튼 종류
+    ///   Button kind
     /// </param>
     /// <param name="AWidth">
-    ///   버튼 너비
+    ///   Button width
     /// </param>
     /// <returns>
-    ///   생성된 버튼
+    ///   The created button
     /// </returns>
     function AddButton(AKind: TCaptionBarButtonKind; AWidth: Integer = 36): TCaptionBarButton;
     /// <summary>
-    ///   앱의 컨트롤(프로그램 이름·버전 칩 등)을 오른쪽 단추 무리 앞에 세운다. 폭과 높이는 컨트롤 것 그대로 두고 세로 가운데에 놓는다.
+    ///   Stands an app control (program name, version chip and so on) in front of the right button group. The width
+    ///   and height of the control are kept, and it is placed at the vertical center.
     /// </summary>
     /// <remarks>
-    ///   제목과 메뉴바는 그만큼 비켜 선다(<see cref="ContentRight"/>) — 창이 좁아지면 제목이 먼저 줄고 컨트롤은 남는다.
-    ///   보이지 않는 컨트롤은 자리를 차지하지 않는다.
-    ///   주의: 왼쪽(메뉴)에 남는 폭이 너무 좁아지면 세운 컨트롤을 <b>모두 캡션바 밖으로 치운다</b> — 메뉴와 겹쳐 서는 것보다 낫다.
-    ///   컨트롤의 <c>Visible</c> 은 건드리지 않으며 창이 넓어지면 돌아온다.
-    ///   주의: 컨트롤의 폭이나 <c>Visible</c> 을 바꾼 뒤에는 <see cref="SideControlChanged"/> 를 부른다 — 캡션바는 자식의 크기 변화를
-    ///   따로 듣지 않는다.
+    ///   The title and menu bar move aside by that much (<see cref="ContentRight"/>) — when the window gets narrow,
+    ///   the title shrinks first and the control stays. An invisible control takes no space.
+    ///   Warning: if the width left on the left (menu) gets too narrow, all the standing controls are moved out of
+    ///   the caption bar — better than overlapping the menu. The controls' <c>Visible</c> is not touched, and they
+    ///   come back when the window gets wider.
+    ///   Warning: after changing a control's width or <c>Visible</c>, call <see cref="SideControlChanged"/> — the
+    ///   caption bar does not listen for size changes of its children.
     /// </remarks>
-    /// <param name="AControl">세울 컨트롤. 이미 세운 것이면 아무 일도 하지 않는다.</param>
-    /// <param name="AOrder">여럿일 때의 순서 — 값이 큰 것이 창 단추에 가깝다(오른쪽). 같은 값끼리는 더한 순서대로다.
-    ///   더한 순서와 무관하게 자리를 정하려는 부품(프로그램 칩 0, 언어·테마 단추 100)이 쓴다.</param>
+    /// <param name="AControl">Control to stand. Does nothing if already standing.</param>
+    /// <param name="AOrder">Order when there are several — a larger value is closer to the window buttons (right).
+    ///   Equal values keep the order of adding. Used by parts that want a position regardless of the order of adding
+    ///   (program chip 0, language/theme buttons 100).</param>
     procedure AddSideControl(AControl: TControl; AOrder: Integer = 0);
-    /// <summary><see cref="AddSideControl"/> 로 세운 컨트롤의 폭·표시가 바뀌었다 — 자리를 다시 잡고 호스트(메뉴바)에게도 알린다.</summary>
+    /// <summary>The width or visibility of a control stood with <see cref="AddSideControl"/> changed — lays out again
+/// and also tells the host (menu bar).</summary>
     procedure SideControlChanged;
     /// <summary>
-    ///   지정 좌표에 해당하는 호스트 커스텀 버튼 항목을 반환합니다. 없으면 nil.
+    ///   Returns the host custom button item at the coordinates. nil if none.
     /// </summary>
-    /// <param name="AX">캡션바 클라이언트 X 좌표</param>
-    /// <param name="AY">캡션바 클라이언트 Y 좌표</param>
+    /// <param name="AX">X in caption bar client coordinates</param>
+    /// <param name="AY">Y in caption bar client coordinates</param>
     function ItemAtPos(AX, AY: Integer): TCaptionButtonItem;
     /// <summary>
-    ///   오른쪽 단추 무리(호스트 단추·검색 상자·사용자 단추·시스템 단추)가 시작하는 X — 왼쪽 내용이 넘으면 안 되는 경계.
+    ///   X where the right button group (host buttons, search box, user buttons, system buttons) starts — the
+    ///   boundary the left content must not cross.
     /// </summary>
-    /// <remarks>주의: <c>LayoutButtons</c> 와 같은 셈이다 — 그쪽에 단추를 더하면 여기도 함께 고친다.
-    ///   <c>LayoutButtons</c> 가 끝나기 전(캡션바 <c>OnResize</c> 안)에도 맞는 값을 주도록 저장해 두지 않고 매번 센다.</remarks>
+    /// <remarks>Warning: the same calculation as <c>LayoutButtons</c> — when you add a button there, fix this too.
+    ///   It is counted every time rather than stored, so that the value is right even before <c>LayoutButtons</c>
+    ///   finishes (inside the caption bar's <c>OnResize</c>).</remarks>
     function ContentRight: Integer;
-    /// <summary>제목을 그리는 자리 — 왼쪽에 얹힌 컨트롤(메뉴바)의 끝에서 오른쪽 무리의 앞까지. 넘치는 제목은 끝이 말줄임된다.</summary>
+    /// <summary>Where the title is drawn — from the end of the control on the left (menu bar) to the front of the right
+/// group. An overflowing title gets an ellipsis at the end.</summary>
     function TitleRect: TRect;
-    /// <summary>캡션바 크기와 배율에 맞춰 버튼과 검색 상자의 위치와 크기를 갱신한다.</summary>
+    /// <summary>Updates the positions and sizes of the buttons and search box to the caption bar size and
+/// scale.</summary>
     procedure LayoutButtons;
-    /// <summary>창 단추 셋을 보이거나 감추고 나머지를 다시 놓는다.</summary>
+    /// <summary>Shows or hides the three window buttons and lays out the rest again.</summary>
     procedure ShowWindowButtons(AClose, AMinimize, AMaximize: Boolean);
 
     /// <summary>
-    ///   폼 활성 상태.
+    ///   Form active state.
     /// </summary>
     property Active: Boolean read FActive write SetActive;
-    /// <summary>폼을 닫는 오른쪽 끝 단추.</summary>
+    /// <summary>Button at the right end that closes the form.</summary>
     property BtnClose: TCaptionBarButton read FBtnClose;
-    /// <summary>폼을 최대화하거나 이전 크기로 복원하는 단추.</summary>
+    /// <summary>Button that maximizes the form or restores the previous size.</summary>
     property BtnMaximize: TCaptionBarButton read FBtnMaximize;
-    /// <summary>왼쪽 끝 앱 아이콘 단추. 메뉴가 연결되면 햄버거 아이콘을 표시하고 클릭 시 팝업을 연다.</summary>
+    /// <summary>App icon button at the left end. When a menu is connected it shows a hamburger icon and opens the popup
+/// on click.</summary>
     property BtnMenu: TCaptionBarButton read FBtnMenu;
-    /// <summary>폼을 최소화하는 단추.</summary>
+    /// <summary>Button that minimizes the form.</summary>
     property BtnMinimize: TCaptionBarButton read FBtnMinimize;
     /// <summary>
-    ///   폼 소유 호스트 커스텀 버튼 컬렉션 참조. LayoutButtons 시 FRect 계산.
+    ///   Reference to the form-owned host custom button collection. FRect is computed in LayoutButtons.
     /// </summary>
     property HostButtons: TCaptionButtonItems read FHostButtons write SetHostButtons;
     /// <summary>
-    ///   햄버거(메뉴) 버튼에 드롭다운 메뉴 연결 — 클릭 시 버튼 아래 팝업. 런타임 할당.
+    ///   Connects a drop-down menu to the hamburger (menu) button — a popup below the button on click. Assigned at
+    ///   run time.
     /// </summary>
     property MenuPopup: TPopupMenu read FMenuPopup write SetMenuPopup;
     /// <summary>
-    ///   검색 박스. 커맨드 팔레트용.
+    ///   Search box. For the command palette.
     /// </summary>
     property SearchBox: TSearchBox read FSearchBox;
     /// <summary>
-    ///   검색 박스 너비(96DPI 기준 논리값, 기본 220). 화면에서는 현재 배율만큼 커집니다.
+    ///   Search box width (logical value at 96 DPI, default 220). On screen it grows by the current scale.
     /// </summary>
     property SearchWidth: Integer read FSearchWidth write SetSearchWidth;
     /// <summary>
-    ///   타이틀을 캡션바에 그릴지. 기본 True.
+    ///   Whether to draw the title on the caption bar. Default True.
     /// </summary>
     /// <remarks>
-    ///   주의: <b>창 제목(<c>TCustomWinForm.Caption</c>)을 지우는 것과는 다르다.</b> 그것은 작업
-    ///   표시줄·Alt+Tab·창 목록이 읽는 값이라 비우면 그쪽이 이름 없는 창이 된다. 이 값은
-    ///   <b>캡션바에 그리는 것만</b> 끈다 — 메뉴를 캡션바에 얹어 제목까지 두면 좁아지는
-    ///   앱을 위한 것이다.
-    ///   <para>주의: <see cref="Title"/> 을 비우는 우회로 같은 결과를 낼 수는 있지만, 그러면
-    ///   호스트가 제목을 옮겨 넣을 때마다 다시 비워야 해서 그 코드가 앱마다 생긴다.</para>
+    ///   Warning: this differs from erasing the window title (<c>TCustomWinForm.Caption</c>). That value is read by
+    ///   the taskbar, Alt+Tab and window lists, so emptying it leaves an unnamed window there. This value turns off
+    ///   only the drawing on the caption bar — it is for apps that get cramped with both a menu on the caption bar
+    ///   and a title.
+    ///   <para>Warning: emptying <see cref="Title"/> as a workaround gives the same result, but then it has to be
+    ///   emptied again every time the host moves the title over, and that code appears in every app.</para>
     /// </remarks>
     property ShowTitle: Boolean read FShowTitle write SetShowTitle default True;
     /// <summary>
-    ///   타이틀 텍스트.
+    ///   Title text.
     /// </summary>
     property Title: string read FTitle write SetTitle;
     /// <summary>
-    ///   타이틀 텍스트 정렬. taLeftJustify(기본), taCenter, taRightJustify.
+    ///   Title text alignment. taLeftJustify (default), taCenter, taRightJustify.
     /// </summary>
     property TitleAlignment: TAlignment read FTitleAlignment write SetTitleAlignment default taLeftJustify;
     /// <summary>
-    ///   호스트 커스텀 버튼 클릭 시 발화됩니다.
+    ///   Fired when a host custom button is clicked.
     /// </summary>
     property OnHostButtonClick: TCaptionButtonClickEvent read FOnHostButtonClick write FOnHostButtonClick;
 
   published
-    { 상속 프로퍼티 재노출 — public 이 아니라 published 여야 오브젝트 인스펙터에 보이고
-      .dfm 에 저장된다. }
+    { Re-exposes inherited properties: they must be published, not public, to show in the Object Inspector and be saved
+      in the .dfm. }
     property Align;
     property AlignWithMargins;
-    /// <summary>배경색. 테마(<c>caption.bg</c>)가 정하는 색 그대로면 <c>.dfm</c> 에 쓰지 않는다.</summary>
+    /// <summary>Background color. If it is the color set by the theme (<c>caption.bg</c>), it is not written to the
+/// form file.</summary>
     property Color stored IsColorStored;
     property Height;
     property Margins;

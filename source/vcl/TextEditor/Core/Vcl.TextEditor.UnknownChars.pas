@@ -6,6 +6,7 @@ uses
   System.Classes;
 
 type
+  /// <summary>Editor setting: the character shown in place of one that cannot be drawn.</summary>
   TTextEditorUnknownChars = class(TPersistent)
   strict private
     FOnChange: TNotifyEvent;

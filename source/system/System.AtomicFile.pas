@@ -1,9 +1,9 @@
 ﻿/// <summary>
-///   설정·세션 등 critical 파일을 안전하게 저장하기 위한 atomic write 헬퍼.
-///   쓰기 도중 크래시 / 정전 시 기존 파일이 부분 truncate 되어 다음 실행에서
-///   로드 실패하는 문제를 방지한다.
-///   동작: temp(.tmp) 파일에 먼저 쓰고, MoveFileEx(MOVEFILE_REPLACE_EXISTING)
-///   로 원자적 교체. NTFS 에서 OS 가 단일 트랜잭션으로 처리.
+///   Atomic write helper for safely saving critical files such as settings and sessions.
+///   Prevents the problem where a crash or power failure during writing leaves the existing file partially
+///   truncated and it fails to load at the next run.
+///   Operation: writes first to a temp (.tmp) file, then replaces atomically with
+///   MoveFileEx(MOVEFILE_REPLACE_EXISTING). On NTFS the OS handles it as a single transaction.
 /// </summary>
 unit System.AtomicFile;
 
@@ -19,37 +19,37 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>텍스트와 바이트 배열을 임시 파일에 먼저 쓴 뒤 대상 경로에 원자적으로 저장한다.</summary>
+  /// <summary>Writes text or a byte array first to a temporary file, then saves it atomically to the target path.</summary>
   TAtomicFile = class
   public
     /// <summary>
-    ///   TStrings 를 원자적으로 저장 (UTF-8).
+    ///   Saves TStrings atomically (UTF-8).
     /// </summary>
     class procedure SaveStrings(const APath: string; AStrings: TStrings); static;
     /// <summary>
-    ///   바이트 배열을 원자적으로 저장.
+    ///   Saves a byte array atomically.
     /// </summary>
     class procedure WriteAllBytes(const APath: string; const ABytes: TBytes); static;
     /// <summary>
-    ///   UTF-8 텍스트를 원자적으로 저장. 실패 시 기존 파일은 보존된다.
+    ///   Saves UTF-8 text atomically. On failure the existing file is preserved.
     /// </summary>
     /// <param name="APath">
-    ///   최종 경로
+    ///   Final path
     /// </param>
     /// <param name="AContent">
-    ///   저장할 텍스트
+    ///   Text to save
     /// </param>
     /// <param name="AWriteBOM">
-    ///   UTF-8 BOM 포함 여부 (기본 False)
+    ///   Whether to include the UTF-8 BOM (default False)
     /// </param>
     class procedure WriteAllText(const APath, AContent: string; AWriteBOM: Boolean = False); static;
     /// <summary>
-    ///   큰 파일을 스스로 쓰는 쪽을 위한 임시 파일 경로(대상과 같은 폴더). 다 쓰고 닫은 뒤 ReplaceWith 로 앉힌다.
+    ///   Temporary file path (same folder as the target) for a side that writes large files itself. After writing and closing, put it in place with ReplaceWith.
     /// </summary>
     class function NewTempPath(const APath: string): string; static;
     /// <summary>
-    ///   다 쓴 임시 파일을 디스크에 내보낸 뒤 대상 자리에 한 번에 앉힌다. 실패하면 임시 파일을 지우고 예외를 내며,
-    ///   기존 파일은 그대로다.
+    ///   Flushes the written temporary file to disk and puts it in the target's place in one step. On failure deletes the temporary file and raises,
+    ///   leaving the existing file as is.
     /// </summary>
     class procedure ReplaceWith(const ATempPath, APath: string); static;
   end;

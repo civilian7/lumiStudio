@@ -6,6 +6,7 @@ uses
   System.Classes, Vcl.TextEditor.Types;
 
 type
+  /// <summary>Editor setting: the caret's shape in insert and in overwrite mode.</summary>
   TTextEditorCaretStyles = class(TPersistent)
   strict private
     FInsert: TTextEditorCaretStyle;

@@ -1,8 +1,8 @@
 ﻿/// <summary>
-///   포맷 라이터 공통 base. 하위는 네이티브 방식(WriteFile 또는 WriteStream) 한쪽만
-///   구현하고, 반대쪽은 이 base 의 브리지가 자동 제공한다.
-///   - 텍스트 포맷(CSV/JSON 등): WriteStream 오버라이드 → WriteFile 은 TFileStream 브리지
-///   - xlsx(파일-네이티브): WriteFile 오버라이드 → WriteStream 은 임시파일→복사 브리지
+///   Common base of format writers. A descendant implements only one native side (WriteFile or WriteStream), and
+///   the bridge of this base provides the other automatically.
+///   - Text formats (CSV/JSON etc.): override WriteStream -> WriteFile is a TFileStream bridge
+///   - xlsx (file-native): override WriteFile -> WriteStream is a temporary file->copy bridge
 /// </summary>
 unit Data.Export.Base;
 
@@ -17,16 +17,16 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>포맷 라이터 base — 파일↔스트림 브리지 제공.</summary>
+  /// <summary>Format writer base — provides the file↔stream bridge.</summary>
   TExportFormatBase = class(TInterfacedObject, IExportFormat)
   public
-    /// <summary>포맷 이름. 하위 클래스가 구현한다.</summary>
+    /// <summary>Format name. Implemented by the descendant class.</summary>
     function  FormatName: string; virtual; abstract;
-    /// <summary>기본 파일 확장자. 하위 클래스가 구현한다.</summary>
+    /// <summary>Default file extension. Implemented by the descendant class.</summary>
     function  FileExtension: string; virtual; abstract;
-    /// <summary>기본: TFileStream 을 열어 WriteStream 에 위임(텍스트 포맷용).</summary>
+    /// <summary>Default: opens a TFileStream and delegates to WriteStream (for text formats).</summary>
     procedure WriteFile(const ASource: IExportSource; const AFileName: string; const AOptions: TExportOptions); virtual;
-    /// <summary>기본: 임시파일로 WriteFile 후 스트림에 복사(파일-네이티브 포맷용).</summary>
+    /// <summary>Default: WriteFile to a temporary file, then copy into the stream (for file-native formats).</summary>
     procedure WriteStream(const ASource: IExportSource; AStream: TStream; const AOptions: TExportOptions); virtual;
   end;
 

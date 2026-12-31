@@ -1,13 +1,14 @@
 ﻿/// <summary>
-///   CRC — <b>비암호용</b> 오류 검출 부호. 폭 3~64비트의 아무 다항식이나 계산하는 일반 엔진과, 자주 쓰는 변형의
-///   빠른 고정 함수(CRC-32·CRC-32C·CRC-64/XZ·CRC-64/ECMA-182).
+///   CRC: non-cryptographic error detection code. A general engine for any polynomial of width 3-64 bits, and
+///   fast fixed functions for the common variants (CRC-32, CRC-32C, CRC-64/XZ, CRC-64/ECMA-182).
 /// </summary>
 /// <remarks>
-///   <para>전송·저장 중 우연한 손상을 잡는 용도다. 일부러 바꾼 데이터는 막지 못한다(CRC 를 맞추는 수정은 쉽다) —
-///   위변조 검출에는 System.Hash.Crypto 의 HMAC 을 쓴다.</para>
-///   <para>HashLib4Pascal(MIT, source/system/LICENSE-HashLib4Pascal.txt)의 HlpCRC·HlpCRCCore 를 다듬은 것이다 —
-///   GF(2) 접기 상수 생성(리눅스 커널 gen-crc-consts.py 방식), slicing-by-16 표, PCLMULQDQ·VPCLMULQDQ 접기 커널.
-///   매개변수 이름·check 값은 reveng CRC 카탈로그(https://reveng.sourceforge.io/crc-catalogue/)를 따른다.</para>
+///   <para>For catching accidental damage in transmission or storage. It does not stop deliberately changed data
+///   (fixing up the CRC is easy): for tamper detection use HMAC of System.Hash.Crypto.</para>
+///   <para>Adapted from HlpCRC and HlpCRCCore of HashLib4Pascal (MIT, source/system/LICENSE-HashLib4Pascal.txt):
+///   GF(2) folding constant generation (the way of the Linux kernel gen-crc-consts.py), slicing-by-16 tables and
+///   PCLMULQDQ/VPCLMULQDQ folding kernels. Parameter names and check values follow the reveng CRC catalog
+///   (https://reveng.sourceforge.io/crc-catalogue/).</para>
 /// </remarks>
 unit System.Hash.NonCrypto.CRC;
 
@@ -24,31 +25,32 @@ uses
 
 type
   /// <summary>
-  ///   CRC 매개변수(reveng 카탈로그 표기). Poly 는 최상위 x^Width 항을 뺀 MSB-우선 표기다.
+  ///   CRC parameters (reveng catalog notation). Poly is in MSB-first notation without the top x^Width term.
   /// </summary>
   TCrcModel = record
-    /// <summary>CRC 비트 폭(3~64).</summary>
+    /// <summary>CRC bit width (3-64).</summary>
     Width: Integer;
-    /// <summary>생성 다항식(MSB-우선, 최상위 항 제외).</summary>
+    /// <summary>Generator polynomial (MSB-first, without the top term).</summary>
     Poly: UInt64;
-    /// <summary>레지스터 초기값(MSB-우선 표기).</summary>
+    /// <summary>Initial register value (MSB-first notation).</summary>
     Init: UInt64;
-    /// <summary>마지막에 XOR 하는 값.</summary>
+    /// <summary>Value XORed at the end.</summary>
     XorOut: UInt64;
-    /// <summary>ASCII "123456789" 의 CRC — 매개변수가 맞는지 확인하는 값.</summary>
+    /// <summary>CRC of ASCII "123456789": the value to check that the parameters are right.</summary>
     Check: UInt64;
-    /// <summary>입력 바이트를 LSB 부터 넣는가.</summary>
+    /// <summary>Whether input bytes are fed starting from the LSB.</summary>
     RefIn: Boolean;
-    /// <summary>결과를 비트 반전해 내는가.</summary>
+    /// <summary>Whether the result is bit-reversed.</summary>
     RefOut: Boolean;
   end;
 
   /// <summary>
-  ///   일반 CRC 계산기(값 타입). Init(매개변수) → Update(여러 번) → Final.
+  ///   General CRC calculator (value type). Init (parameters) → Update (many) → Final.
   /// </summary>
   /// <remarks>
-  ///   표(32KB)와 접기 상수는 (다항식·폭·반사) 마다 한 번 만들어 프로세스 끝까지 공유한다 — 계산기는 그 포인터만
-  ///   든다. 관리형 필드가 없어 대입으로 복사·분기할 수 있다.
+  ///   The tables (32KB) and folding constants are made once per (polynomial, width, reflection) and shared until the
+  ///   process ends; the calculator holds only the pointer. It has no managed fields, so it can be copied or branched
+  ///   by assignment.
   /// </remarks>
   TCrcEngine = record
   strict private
@@ -61,15 +63,15 @@ type
     FRefIn: Boolean;
     FRefOut: Boolean;
   public
-    /// <summary>매개변수로 초기화한다. 폭이 3~64 밖이면 ERangeError.</summary>
+    /// <summary>Initializes with parameters. ERangeError if the width is outside 3-64.</summary>
     procedure Init(const AParams: TCrcModel);
-    /// <summary>ALen 바이트를 더한다.</summary>
+    /// <summary>Adds ALen bytes.</summary>
     procedure Update(const AData; ALen: NativeInt);
-    /// <summary>바이트 배열 전체를 더한다.</summary>
+    /// <summary>Adds a whole byte array.</summary>
     procedure UpdateBytes(const AData: TArray<Byte>);
-    /// <summary>CRC 값(하위 Width 비트). 상태는 그대로 두므로 Update 를 이어 갈 수 있다.</summary>
+    /// <summary>CRC value (low Width bits). The state is left as is, so Update can continue.</summary>
     function Final: UInt64;
-    /// <summary>메모리 블록의 CRC 를 한 번에 계산한다.</summary>
+    /// <summary>Computes the CRC of a memory block in one shot.</summary>
     class function Compute(const AParams: TCrcModel; const AData; ALen: NativeInt): UInt64; static;
   end;
 
@@ -82,11 +84,11 @@ const
   CRC8_I_CODE: TCrcModel = (Width: 8; Poly: $1D; Init: $FD; XorOut: $00; Check: $7E; RefIn: False; RefOut: False);
   /// <summary>CRC-8/ROHC.</summary>
   CRC8_ROHC: TCrcModel = (Width: 8; Poly: $07; Init: $FF; XorOut: $00; Check: $D0; RefIn: True; RefOut: True);
-  /// <summary>CRC-8/I-432-1(흔히 CRC-8/CCITT, ITU).</summary>
+  /// <summary>CRC-8/I-432-1 (often called CRC-8/CCITT, ITU).</summary>
   CRC8_I_432_1: TCrcModel = (Width: 8; Poly: $07; Init: $00; XorOut: $55; Check: $A1; RefIn: False; RefOut: False);
   /// <summary>CRC-16/ARC(CRC-16, LHA).</summary>
   CRC16_ARC: TCrcModel = (Width: 16; Poly: $8005; Init: $0000; XorOut: $0000; Check: $BB3D; RefIn: True; RefOut: True);
-  /// <summary>CRC-16/IBM-3740(흔히 CCITT-FALSE).</summary>
+  /// <summary>CRC-16/IBM-3740 (often called CCITT-FALSE).</summary>
   CRC16_IBM_3740: TCrcModel = (Width: 16; Poly: $1021; Init: $FFFF; XorOut: $0000; Check: $29B1; RefIn: False; RefOut: False);
   /// <summary>CRC-16/XMODEM(ZMODEM).</summary>
   CRC16_XMODEM: TCrcModel = (Width: 16; Poly: $1021; Init: $0000; XorOut: $0000; Check: $31C3; RefIn: False; RefOut: False);
@@ -112,7 +114,7 @@ const
   CRC16_UMTS: TCrcModel = (Width: 16; Poly: $8005; Init: $0000; XorOut: $0000; Check: $FEE8; RefIn: False; RefOut: False);
   /// <summary>CRC-24/OPENPGP.</summary>
   CRC24_OPENPGP: TCrcModel = (Width: 24; Poly: $864CFB; Init: $B704CE; XorOut: $000000; Check: $21CF02; RefIn: False; RefOut: False);
-  /// <summary>CRC-32/ISO-HDLC(zlib·PKZIP·이더넷의 CRC-32).</summary>
+  /// <summary>CRC-32/ISO-HDLC (the CRC-32 of zlib, PKZIP and Ethernet).</summary>
   CRC32_ISO_HDLC: TCrcModel = (Width: 32; Poly: $04C11DB7; Init: $FFFFFFFF; XorOut: $FFFFFFFF; Check: $CBF43926; RefIn: True; RefOut: True);
   /// <summary>CRC-32/ISCSI(CRC-32C, Castagnoli).</summary>
   CRC32_ISCSI: TCrcModel = (Width: 32; Poly: $1EDC6F41; Init: $FFFFFFFF; XorOut: $FFFFFFFF; Check: $E3069283; RefIn: True; RefOut: True);
@@ -120,7 +122,7 @@ const
   CRC32_BZIP2: TCrcModel = (Width: 32; Poly: $04C11DB7; Init: $FFFFFFFF; XorOut: $FFFFFFFF; Check: $FC891918; RefIn: False; RefOut: False);
   /// <summary>CRC-32/MPEG-2.</summary>
   CRC32_MPEG2: TCrcModel = (Width: 32; Poly: $04C11DB7; Init: $FFFFFFFF; XorOut: $00000000; Check: $0376E6E7; RefIn: False; RefOut: False);
-  /// <summary>CRC-32/CKSUM(POSIX cksum 의 CRC 부분 — 길이 덧붙이기는 하지 않는다).</summary>
+  /// <summary>CRC-32/CKSUM (the CRC part of POSIX cksum; the length is not appended).</summary>
   CRC32_CKSUM: TCrcModel = (Width: 32; Poly: $04C11DB7; Init: $00000000; XorOut: $FFFFFFFF; Check: $765E7680; RefIn: False; RefOut: False);
   /// <summary>CRC-32/JAMCRC.</summary>
   CRC32_JAMCRC: TCrcModel = (Width: 32; Poly: $04C11DB7; Init: $FFFFFFFF; XorOut: $00000000; Check: $340BC6D9; RefIn: True; RefOut: True);
@@ -140,35 +142,36 @@ const
   CRC64_NVME: TCrcModel = (Width: 64; Poly: UInt64($AD93D23594C93659); Init: UInt64($FFFFFFFFFFFFFFFF); XorOut: UInt64($FFFFFFFFFFFFFFFF); Check: UInt64($AE8B14860A799888); RefIn: True; RefOut: True);
 
 /// <summary>
-///   CRC-32/ISO-HDLC(zlib crc32 와 같다). AInit 에 직전 결과를 주면 이어서 계산한다(처음은 0).
+///   CRC-32/ISO-HDLC (same as zlib crc32). Pass the previous result in AInit to continue (0 at first).
 /// </summary>
 function HashCrc32(const AData; ALen: NativeInt; AInit: UInt32 = 0): UInt32;
 /// <summary>
-///   CRC-32C(Castagnoli, iSCSI·SCTP·Kafka·ext4). AInit 에 직전 결과를 주면 이어서 계산한다(처음은 0).
+///   CRC-32C (Castagnoli: iSCSI, SCTP, Kafka, ext4). Pass the previous result in AInit to continue (0 at first).
 /// </summary>
 function HashCrc32C(const AData; ALen: NativeInt; AInit: UInt32 = 0): UInt32;
 /// <summary>
-///   CRC-64/XZ(xz·Go crc64.ECMA 표). AInit 에 직전 결과를 주면 이어서 계산한다(처음은 0).
+///   CRC-64/XZ (xz, Go crc64.ECMA table). Pass the previous result in AInit to continue (0 at first).
 /// </summary>
 function HashCrc64Xz(const AData; ALen: NativeInt; AInit: UInt64 = 0): UInt64;
 /// <summary>
-///   CRC-64/ECMA-182(반사 없음, init·xorout 0). AInit 에 직전 결과를 주면 이어서 계산한다(처음은 0).
+///   CRC-64/ECMA-182 (no reflection, init and xorout 0). Pass the previous result in AInit to continue (0 at first).
 /// </summary>
 function HashCrc64Ecma(const AData; ALen: NativeInt; AInit: UInt64 = 0): UInt64;
 
 /// <summary>
-///   카탈로그 이름(reveng 표기 또는 널리 쓰는 별칭, 대소문자 무관)으로 모델을 찾는다.
+///   Finds a model by catalog name (reveng notation or widely used alias, case-insensitive).
 /// </summary>
-/// <returns>찾으면 True. 모르는 이름이면 False 이고 AModel 은 0 으로 채운다.</returns>
+/// <returns>True if found. False for an unknown name, with AModel filled with 0.</returns>
 function HashCrcModelByName(const AName: string; out AModel: TCrcModel): Boolean;
-/// <summary>HashCrcModelByName 이 아는 이름 전부 — reveng 이름이 먼저, 별칭(CRC-16/CCITT-FALSE 등)이 뒤에 온다.</summary>
+/// <summary>All names HashCrcModelByName knows: reveng names first, then aliases (CRC-16/CCITT-FALSE etc.).</summary>
 function HashCrcCatalog: TArray<string>;
 
 /// <summary>
-///   VPCLMULQDQ(256비트) 커널을 건너뛰고 PCLMULQDQ(128비트) 커널을 쓰게 한다. 시험·성능 비교용이다 —
-///   VPCLMULQDQ 가 있는 PC 에서도 그것이 없는 CPU 의 경로를 돌려 볼 수 있게.
+///   Makes it skip the VPCLMULQDQ (256-bit) kernel and use the PCLMULQDQ (128-bit) kernel. For testing and performance
+///   comparison, so the path of a CPU without VPCLMULQDQ can be run even on a PC that has it.
 /// </summary>
-/// <remarks>주의: 다른 스레드가 계산하는 중에 바꾸면 그 호출이 어느 커널로 끝날지 정해지지 않는다(결과는 같다).</remarks>
+/// <remarks>Warning: changing it while another thread is computing leaves it undefined which kernel that call finishes
+///   with (the result is the same).</remarks>
 procedure HashCrcPreferPclmul(AValue: Boolean);
 
 implementation

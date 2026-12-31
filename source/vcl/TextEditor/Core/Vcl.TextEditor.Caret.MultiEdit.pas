@@ -6,6 +6,7 @@ uses
   System.Classes, Vcl.TextEditor.Types;
 
 type
+  /// <summary>Editor setting: editing with several carets at once: whether it is on and how the carets look.</summary>
   TTextEditorCaretMultiEdit = class(TPersistent)
   strict private
     FActive: Boolean;

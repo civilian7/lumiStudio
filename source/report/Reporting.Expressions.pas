@@ -151,7 +151,7 @@ function ReportValueIsNull(const AValue: Variant): Boolean;
 function ReportNumberOf(const AValue: Variant): Variant;
 { nulls first, numbers and dates by value, the rest as text }
 function CompareReportValues(const ALeft, ARight: Variant): Integer;
-{ 12345 -> 일만이천삼백사십오 }
+{ 12345 -> '일만이천삼백사십오' }
 function NumberInKorean(AValue: Int64): string;
 
 // the last letter of the [expression] or {{expression}} that begins there, the text's when it stays open; 0: none begins

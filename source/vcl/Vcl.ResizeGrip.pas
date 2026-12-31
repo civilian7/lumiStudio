@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   부모 컨트롤의 크기를 드래그로 조절하는 리사이즈 그립 바.
+///   Resize grip bar that resizes the parent control by dragging.
 /// </summary>
 unit Vcl.ResizeGrip;
 
@@ -24,19 +24,22 @@ uses
 {$ENDREGION}
 
 const
-  /// <summary>분할선을 잡을 수 있을 때(호버·끌기) 띄우는 선의 두께 — <b>96DPI 기준 논리값</b>.</summary>
+  /// <summary>Thickness of the line shown when the split line can be grabbed (hover, drag): a 96 DPI logical
+/// value.</summary>
   EDGE_ACTIVE_WIDTH = 2;
 
 type
   /// <summary>
-  ///   얇은 분할선 컨트롤의 <b>잡는 범위</b>를 컨트롤 밖까지 넓혀 줍니다.
+  ///   Widens the grab area of a thin split line control beyond the control.
   /// </summary>
   /// <remarks>
-  ///   <para>주의: 창은 제 영역 밖의 마우스를 받지 못한다 — 그래서 스레드 마우스 훅(<c>WH_MOUSE</c>)이 선 둘레의
-  ///   이동에서 커서를 바꾸고, 누름을 가로채 드래그 시작을 알린다. 이웃 컨트롤은 그 누름을 받지 않는다.</para>
-  ///   <para>끼어들지 않는 때: 누가 마우스를 잡고 있을 때(끌어 선택 중), 다른 최상위 창(팝업·대화상자) 위,
-  ///   선이 보이지 않거나 비활성일 때. 다른 프로세스의 창(WebView2) 위에서는 훅이 보지 못해 넓어지지 않는다.</para>
-  ///   <para>소유 컨트롤이 하나씩 만들어 들고, 소멸자에서 <b>먼저</b> 해제한다.</para>
+  ///   <para>Warning: a window does not receive the mouse outside its own area, so a thread mouse hook
+  ///   (<c>WH_MOUSE</c>) changes the cursor on movement around the line and intercepts the press to announce the
+  ///   start of a drag. The neighbor control does not receive that press.</para>
+  ///   <para>When it does not intervene: while someone holds the mouse (drag selecting), over another top-level
+  ///   window (popup, dialog), when the line is not visible or disabled. Over another process's window (WebView2)
+  ///   the hook cannot see, so the area is not widened.</para>
+  ///   <para>Each owner control creates and keeps one, and frees it first in its destructor.</para>
   /// </remarks>
   TEdgeHit = class sealed
   strict private
@@ -59,27 +62,35 @@ type
     function  HitRect: TRect;
     function  HotCursor: TCursor;
   public
-    /// <summary>컨트롤 하나의 넓힌 잡는 범위를 등록합니다. 첫 등록이 이 스레드에 훅을 겁니다.</summary>
-    /// <param name="AControl">선 컨트롤. 핸들이 있고 보일 때만 잡힙니다.</param>
-    /// <param name="AVertical">선이 세로(좌우로 끄는 것)인지.</param>
-    /// <param name="AExtent">컨트롤 밖으로 더 잡히는 폭(양쪽 각각, <b>화면 px</b>). 0 이하면 넓히지 않습니다.</param>
-    /// <param name="AIsDragging">끄는 중인지 — 그동안은 커서를 그대로 둡니다.</param>
-    /// <param name="AOnStart">넓힌 범위에서 눌렀을 때 화면 좌표로 불립니다. 여기서 캡처를 잡아 드래그를 시작합니다.</param>
-    /// <param name="AOnHot">마우스가 잡는 범위(몸통 포함)에 들어오면 <c>True</c>, 나가면 <c>False</c> 로 불립니다.
-    ///   리사이즈 커서가 서는 동안과 같습니다. 끄는 동안에는 불리지 않습니다.</param>
+    /// <summary>Registers the widened grab area of one control. The first registration installs the hook on this
+/// thread.</summary>
+    /// <param name="AControl">The line control. Grabbed only when it has a handle and is visible.</param>
+    /// <param name="AVertical">Whether the line is vertical (dragged left and right).</param>
+    /// <param name="AExtent">Extra width grabbed outside the control (each side, screen px). Not widened if
+    /// 0 or less.</param>
+    /// <param name="AIsDragging">Whether a drag is in progress; meanwhile the cursor is left as is.</param>
+    /// <param name="AOnStart">Called with screen coordinates when pressed in the widened area. Capture the mouse
+    /// there to start the drag.</param>
+    /// <param name="AOnHot">Called with <c>True</c> when the mouse enters the grab area (body included) and
+    /// <c>False</c> when it leaves; the same as while the resize cursor is showing. Not called during a
+    /// drag.</param>
     constructor Create(AControl: TWinControl; const AVertical: TFunc<Boolean>; const AExtent: TFunc<Integer>;
       const AIsDragging: TFunc<Boolean>; const AOnStart: TProc<TPoint>; const AOnHot: TProc<Boolean> = nil);
     destructor Destroy; override;
   end;
 
   /// <summary>
-  ///   분할선을 잡을 수 있을 때(호버·끌기) 경계 자리에 겹쳐 띄우는 회색 선(<c>splitter.hover</c>).
+  ///   The gray line (<c>splitter.hover</c>) laid over the boundary when the split line can be grabbed (hover,
+  ///   drag).
   /// </summary>
   /// <remarks>
-  ///   주의: 배치를 바꾸지 않고 <b>겹쳐</b> 그린다 — 선 하나(1px)짜리 경계는 제 몸 안에 2px 를 그릴 수 없고,
-  ///   몸을 키우면 이웃 내용이 출렁인다. 그래서 같은 부모의 맨 위 형제로 얹는다.
-  ///   주의: 마우스는 받지 않는다(<c>HTTRANSPARENT</c>) — 받으면 밑의 분할선이 마우스 이탈로 읽어 선이 깜빡인다.
-  ///   소유자는 이 선이 부모와 함께 먼저 해제될 수 있으므로 <c>Notification</c> 으로 참조를 지운다.
+  ///   Warning: drawn overlapping without changing the layout: a 1px boundary cannot draw 2px within its own
+  ///   body, and enlarging the body makes neighbor content shift. So it is laid as the topmost sibling of the same
+  ///   parent.
+  ///   Warning: it does not receive the mouse (<c>HTTRANSPARENT</c>); if it did, the split line under it would read
+  ///   it as mouse leave and the line would flicker.
+  ///   Since this line can be freed first together with the parent, the owner clears its reference through
+  ///   <c>Notification</c>.
   /// </remarks>
   TEdgeLine = class(TCustomControl)
   private
@@ -88,14 +99,17 @@ type
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
   public
     constructor Create(AOwner: TComponent); override;
-    /// <summary>창 없는 바닥에서도 마우스를 받지 않는다(WM_NCHITTEST 의 HTTRANSPARENT 와 같은 뜻) — 받으면 밑의
-    ///   분할선을 누를 수 없어 도킹 패널 크기를 바꿀 수 없었다.</summary>
+    /// <summary>Does not receive the mouse on a windowless surface either (same meaning as HTTRANSPARENT of
+    /// WM_NCHITTEST); if it did, the split line under it could not be pressed and docking panels could not be
+    /// resized.</summary>
     function HitTestVisible: Boolean; override;
 
-    /// <summary>기준 컨트롤 자리의 가운데에 선을 띄웁니다(같은 부모의 맨 위로 올립니다).</summary>
-    /// <param name="AControl">분할선 컨트롤. 부모가 없으면 아무 일도 하지 않습니다.</param>
-    /// <param name="AVertical">세로 선(좌우로 끄는 것)인지.</param>
-    /// <param name="AOffset">끄는 축으로 옮길 거리(부모 좌표 px) — 놓을 자리를 미리 보일 때 씁니다.</param>
+    /// <summary>Shows the line in the middle of the reference control's spot (raised to the top of the same
+/// parent).</summary>
+    /// <param name="AControl">The split line control. Does nothing without a parent.</param>
+    /// <param name="AVertical">Whether it is a vertical line (dragged left and right).</param>
+    /// <param name="AOffset">Distance to move along the drag axis (parent coordinates px), used to preview the drop
+    /// position.</param>
     procedure ShowOver(AControl: TControl; AVertical: Boolean; AOffset: Integer = 0);
 
   public
@@ -103,8 +117,8 @@ type
   end;
 
   /// <summary>
-  ///   부모 컨트롤의 크기를 드래그로 조절하는 리사이즈 그립 바.
-  ///   alTop/alBottom에 배치하면 부모의 Height를, alLeft/alRight에 배치하면 Width를 조절합니다.
+  ///   Resize grip bar that resizes the parent control by dragging.
+  ///   Placed alTop/alBottom it changes the parent's Height, placed alLeft/alRight its Width.
   /// </summary>
   TResizeGrip = class(TCustomControl)
   private
@@ -122,8 +136,8 @@ type
     procedure SetAlign(AValue: TAlign);
     procedure StartDrag(const AScreenPt: TPoint);
     procedure CancelDrag;
-    { 드래그를 마무리한다. AApply=True 면 보류 중인 크기를 부모에 적용한다.
-      MouseUp / CancelDrag(버튼 뗌) 양쪽에서 호출되며, FDragging 가드로 1회만 수행된다. }
+    { Finishes the drag. If AApply=True, the pending size is applied to the parent.
+      Called from both MouseUp and CancelDrag (button released); the FDragging guard makes it run only once. }
     procedure FinishDrag(AApply: Boolean);
     procedure ShowDragLine(AScreenPos: Integer);
     procedure HideDragLine;
@@ -139,25 +153,27 @@ type
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
-    /// <summary>그립을 붙일 부모의 가장자리. 위·아래에서는 높이를, 왼쪽·오른쪽에서는 너비를 조절하며 커서도 해당 방향으로 바뀝니다.</summary>
+    /// <summary>Edge of the parent the grip is attached to. At top/bottom it adjusts the height, at left/right the
+/// width, and the cursor changes accordingly.</summary>
     property Align write SetAlign;
     /// <summary>
-    ///   그립 밖으로 더 잡히는 폭(양쪽 각각). <b>96DPI 기준 논리값</b>, 기본 3.
+    ///   Extra width grabbed outside the grip (each side). 96 DPI logical value, default 3.
     /// </summary>
     /// <remarks>
-    ///   주의: 그립을 1px 선으로 두고도 잡기 쉽게 하는 장치다 — 스레드 마우스 훅이 이 범위 안의 이동에서
-    ///   커서를 바꾸고, 누름을 가로채 드래그를 시작한다(이웃 컨트롤은 그 클릭을 받지 못한다).
-    ///   다른 프로세스의 창(WebView2 등) 위에서는 훅에 잡히지 않아 넓어지지 않는다. 0 이면 끈다.
+    ///   Warning: this is what makes a grip kept as a 1px line easy to grab: the thread mouse hook changes the
+    ///   cursor on movement in this range, intercepts the press and starts the drag (the neighbor control does not
+    ///   get that click). Over another process's window (WebView2 etc.) the hook does not catch it, so it is not
+    ///   widened. 0 turns it off.
     /// </remarks>
     property HitExtent: Integer read FHitExtent write FHitExtent;
-    /// <summary>부모의 최대 크기 (0 = 제한 없음). <b>96DPI 기준 논리값</b>.</summary>
-    /// <remarks>주의: 물리 픽셀을 넣지 않는다 — 쓰는 자리에서 <c>Sc()</c> 로 배율을 입힌다.</remarks>
+    /// <summary>Maximum size of the parent (0 = no limit). 96 DPI logical value.</summary>
+    /// <remarks>Warning: do not put physical pixels; the scale is applied with <c>Sc()</c> where used.</remarks>
     property MaxSize: Integer read FMaxSize write FMaxSize;
-    /// <summary>부모의 최소 크기 (기본 80). <b>96DPI 기준 논리값</b>.</summary>
-    /// <remarks>주의: 물리 픽셀을 넣지 않는다 — <see cref="MaxSize"/> 참조.</remarks>
+    /// <summary>Minimum size of the parent (default 80). 96 DPI logical value.</summary>
+    /// <remarks>Warning: do not put physical pixels; see <see cref="MaxSize"/>.</remarks>
     property MinSize: Integer read FMinSize write FMinSize;
     /// <summary>
-    ///   리사이즈 완료 이벤트
+    ///   Resize finished event
     /// </summary>
     property OnResized: TProc<TObject> read FOnResized write FOnResized;
 

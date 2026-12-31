@@ -2,18 +2,18 @@
 {                                                                              }
 {       Delphi network library                                                          }
 {                                                                              }
-{       RS256(JWT) 검증 — OpenSSL RSA 공개키 서명 검증(외부 IdP 토큰 수용용)       }
+{       RS256 (JWT) verification: OpenSSL RSA public key signature verification (for accepting external IdP tokens)       }
 {                                                                              }
 {******************************************************************************}
 unit Net.JwtRSA;
 
 {
-  RS256 JWT 검증. HS256(대칭, System.Hash)과 달리 RSA 비대칭 서명이라 OpenSSL 을 쓴다.
-  외부 IdP(Auth0/Keycloak/Google/Entra)는 RS256 으로 서명하고 공개키를 JWKS(n,e)로
-  노출하므로, JWK 의 modulus(n)/exponent(e)로 공개키를 구성해 검증한다(Net.OpenSSL.Crypto).
+  RS256 JWT verification. Unlike HS256 (symmetric, System.Hash), it is an RSA asymmetric signature, so OpenSSL is used.
+  External IdPs (Auth0/Keycloak/Google/Entra) sign with RS256 and expose public keys as JWKS (n,e), so the public key
+  is built from the modulus (n) and exponent (e) of the JWK for verification (Net.OpenSSL.Crypto).
 
-  - VerifyRS256: signing-input + 서명 + (n,e) → 유효 여부.
-  - TryDecodeRS256: 토큰 전체 검증(서명 + exp) → 클레임.
+  - VerifyRS256: signing-input + signature + (n,e) → whether valid.
+  - TryDecodeRS256: verifies the whole token (signature + exp) → claims.
 }
 
 interface
@@ -31,16 +31,16 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>RSA 공개키 JWK 한 개(modulus n, exponent e 의 raw bytes).</summary>
+  /// <summary>One RSA public key JWK (raw bytes of modulus n and exponent e).</summary>
   TJwkRSA = record
     Modulus: TBytes;
     Exponent: TBytes;
   end;
 
   /// <summary>
-  ///   JWKS(JSON Web Key Set) — kid → RSA 공개키 맵. 외부 IdP 의 .well-known/jwks.json
-  ///   을 파싱해 보관하며, BearerRS256 미들웨어가 토큰 헤더의 kid 로 키를 조회한다.
-  ///   스레드 안전(검증은 다중 IO 스레드 동시 조회, 갱신은 가끔).
+  ///   JWKS (JSON Web Key Set): map of kid → RSA public key. Parses and keeps an external IdP's .well-known/jwks.json,
+  ///   and the BearerRS256 middleware looks up a key by the kid of the token header.
+  ///   Thread safe (verification is looked up by several IO threads at once; renewal is occasional).
   /// </summary>
   TJwks = class
   private
@@ -53,81 +53,82 @@ type
     constructor Create;
     destructor Destroy; override;
 
-    /// <summary>JWKS JSON 을 파싱해 키를 교체한다(kty=RSA 만). kid 없으면 빈 문자열 키.</summary>
+    /// <summary>Parses JWKS JSON and replaces the keys (kty=RSA only). A key without kid has an empty string key.</summary>
     procedure LoadFromJson(const AJson: string);
     /// <summary>
-    ///   JWKS URL 에서 동기로 1회 fetch 해 키를 교체한다(IdP .well-known/jwks.json).
-    ///   반드시 IO 스레드가 아닌 곳에서 호출(동기 HTTP). 성공 여부 반환.
+    ///   Fetches synchronously once from the JWKS URL and replaces the keys (IdP .well-known/jwks.json).
+    ///   Must be called from somewhere other than an IO thread (synchronous HTTP). Returns whether it succeeded.
     /// </summary>
     function LoadFromUrl(const AUrl: string): Boolean;
     /// <summary>
-    ///   즉시 1회 fetch 후, 백그라운드 스레드가 ARefreshSec 마다 자동 갱신(키 회전 대응).
-    ///   미들웨어는 캐시만 읽으므로 블로킹되지 않는다. 객체 해제 시 스레드 정리.
+    ///   Fetches once immediately, then a background thread renews automatically every ARefreshSec (handles key
+    ///   rotation). Middleware only reads the cache, so it does not block. The thread is cleaned up when the object is
+    ///   freed.
     /// </summary>
     procedure StartAutoRefresh(const AUrl: string; const ARefreshSec: Integer = 3600);
-    /// <summary>kid 로 RSA 공개키(n,e)를 조회. kid 가 빈 문자열이고 키가 1개면 그 키 반환.</summary>
+    /// <summary>Looks up an RSA public key (n,e) by kid. If kid is an empty string and there is one key, returns that key.</summary>
     function TryGetKey(const AKid: string; out AModulus, AExponent: TBytes): Boolean;
-    /// <summary>보관 중인 키 개수.</summary>
+    /// <summary>Number of keys kept.</summary>
     function Count: Integer;
   end;
 
 const
-  /// <summary>nbf 에 늘 허용하는 시계 오차(초) — JwtLeewaySec 이 이보다 작아도 nbf 는 이만큼 봐준다.</summary>
+  /// <summary>Clock skew (seconds) always allowed for nbf: even if JwtLeewaySec is smaller, nbf is given this much.</summary>
   JWT_NBF_MIN_LEEWAY_SEC = 5;
 
 var
-  /// <summary>JWT exp/nbf 검증 시 허용할 시계 오차(초). 기본 0(엄격). HS256/RS256 공용.</summary>
+  /// <summary>Clock skew (seconds) allowed when verifying JWT exp/nbf. Default 0 (strict). Shared by HS256/RS256.</summary>
   JwtLeewaySec: Integer = 0;
 
-  /// <summary>VerifyRS256 의 최소 modulus 길이(바이트). 0=비활성(기본, 호환성).
-  ///   256=RSA-2048 강제, 384=RSA-3072. 위조된 약한 키 거부 옵트인.</summary>
+  /// <summary>Minimum modulus length (bytes) of VerifyRS256. 0=disabled (default, compatibility).
+  ///   256=enforce RSA-2048, 384=RSA-3072. Opt-in rejection of forged weak keys.</summary>
   JwtRsaMinModulusBytes: Integer = 0;
 
-/// <summary>JWT 헤더의 alg 값을 추출(없으면 빈 문자열). alg confusion 방어용.</summary>
+/// <summary>Extracts the alg value of a JWT header (empty string if none). For alg confusion defense.</summary>
 function JwtAlg(const AToken: string): string;
-/// <summary>페이로드의 exp/nbf 시각 유효성(JwtLeewaySec 허용). ARequireExp=True(기본)면 exp 없는 토큰 거부
-///   (무기한 토큰 방지). nbf 는 없으면 통과.</summary>
+/// <summary>Time validity of the payload's exp/nbf (JwtLeewaySec allowed). With ARequireExp=True (default), tokens
+///   without exp are rejected (prevents tokens that never expire). A missing nbf passes.</summary>
 function JwtTimeValid(const AClaims: TJsonObject; const ARequireExp: Boolean = True): Boolean;
 
-/// <summary>base64url 문자열을 바이트로 디코드(JWT segment/JWK n,e 공용).</summary>
+/// <summary>Decodes a base64url string into bytes (shared by JWT segments and JWK n,e).</summary>
 function B64UrlDecodeBytes(const AStr: string): TBytes;
 
-/// <summary>바이트를 base64url 로 인코드(패딩 제거).</summary>
+/// <summary>Encodes bytes as base64url (padding removed).</summary>
 function B64UrlEncodeBytes(const ABytes: TBytes): string;
 
 /// <summary>
-///   RSA 개인키(PEM)로 signing-input 을 SHA-256 RS256 서명한다(서명 bytes 반환).
+///   Signs the signing-input with an RSA private key (PEM) using SHA-256 RS256 (returns the signature bytes).
 /// </summary>
 function SignRS256(const ASigningInput, APrivateKeyPem: string): TBytes;
 
 /// <summary>
-///   RSA 개인키(PEM)로 RS256 JWT 를 발급한다(alg=RS256). AExpiresInSec&gt;0 이면 exp 부여.
+///   Issues an RS256 JWT with an RSA private key (PEM) (alg=RS256). Adds exp if AExpiresInSec&gt;0.
 /// </summary>
 function EncodeRS256(const AClaims: TJsonObject; const APrivateKeyPem: string;
   const AExpiresInSec: Integer = 0; const AKid: string = ''): string;
 
 /// <summary>
-///   RS256 서명 검증. RSA 공개키(modulus n, exponent e 의 raw bytes)로
-///   signing-input("header.payload")의 SHA-256 서명을 확인한다.
+///   RS256 signature verification. Checks the SHA-256 signature of the signing-input ("header.payload") with an RSA
+///   public key (raw bytes of modulus n and exponent e).
 /// </summary>
 /// <param name="ASigningInput">"base64url(header).base64url(payload)"</param>
-/// <param name="ASignature">서명 raw bytes(base64url 디코드된 3번째 세그먼트)</param>
+/// <param name="ASignature">Raw signature bytes (the base64url-decoded 3rd segment)</param>
 /// <param name="AModulus">RSA modulus n (raw bytes)</param>
-/// <param name="AExponent">RSA public exponent e (raw bytes, 보통 0x010001)</param>
-/// <remarks>같은 (n, e) 로 거듭 부르면 지어 둔 공개키를 다시 쓴다(최대 64개).</remarks>
+/// <param name="AExponent">RSA public exponent e (raw bytes, usually 0x010001)</param>
+/// <remarks>Repeated calls with the same (n, e) reuse the built public key (up to 64).</remarks>
 function VerifyRS256(const ASigningInput: string; const ASignature, AModulus, AExponent: TBytes): Boolean;
 
-/// <summary>VerifyRS256 이 붙들어 둔 공개키 수(진단용). 같은 (n, e) 는 한 번만 짓는다.</summary>
+/// <summary>Number of public keys VerifyRS256 is holding (for diagnostics). The same (n, e) is built only once.</summary>
 function JwtRsaCachedKeyCount: Integer;
 
-/// <summary>RS256 JWT 검증(서명 + exp + iss/aud). 성공 시 페이로드 클레임 반환(호출자 Free).
-///   AExpectedIss 빈 값 = iss 검증 안 함. AExpectedAud 빈 값 = aud 검증 안 함.
-///   audience confusion(다른 RP 용 토큰 재사용) 방어.</summary>
+/// <summary>Verifies an RS256 JWT (signature + exp + iss/aud). Returns the payload claims on success (the caller frees them).
+///   Empty AExpectedIss = iss not verified. Empty AExpectedAud = aud not verified.
+///   Defends against audience confusion (reuse of a token meant for another RP).</summary>
 function TryDecodeRS256Ex(const AToken: string; const AModulus, AExponent: TBytes;
   const AExpectedIss, AExpectedAud: string; out AClaims: TJsonObject): Boolean; overload;
 
 /// <summary>
-///   RS256 JWT 전체 검증(서명 + exp). 성공 시 페이로드 클레임 반환(호출자가 Free).
+///   Full RS256 JWT verification (signature + exp). Returns the payload claims on success (the caller frees them).
 /// </summary>
 function TryDecodeRS256(const AToken: string; const AModulus, AExponent: TBytes;
   out AClaims: TJsonObject): Boolean;

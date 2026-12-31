@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   PostgreSQL SQL 방언 구현.
+///   PostgreSQL SQL dialect implementation.
 /// </summary>
 unit Data.Sql.PostgreSQL.Dialect;
 
@@ -16,43 +16,50 @@ resourcestring
 
 type
   /// <summary>
-  ///   PostgreSQL 방언. 쌍따옴표 인용, $N 파라미터, SERIAL, EXPLAIN ANALYZE 등.
+  ///   PostgreSQL dialect. Double-quote quoting, $N parameters, SERIAL, EXPLAIN ANALYZE etc.
   /// </summary>
   TPgDialect = class(TInterfacedObject, ISQLDialect)
   public
-    /// <summary>자동 채번 열을 정의하는 SERIAL을 반환한다.</summary>
+    /// <summary>Returns SERIAL, which defines an auto-numbering column.</summary>
     function AutoIncrementSQL: string;
-    /// <summary>ALimit가 양수일 때만 SELECT 문 끝에 LIMIT을 붙인다.</summary>
+    /// <summary>Appends LIMIT at the end of a SELECT statement only when ALimit is positive.</summary>
     function BuildSelectLimit(const ASQL: string; ALimit: Integer): string;
-    /// <summary>양수 ALimit는 LIMIT n, 음수 ALimit는 LIMIT ALL로 붙이고, 양수 AOffset만 OFFSET으로 붙인다.</summary>
+    /// <summary>Appends a positive ALimit as LIMIT n, a negative ALimit as LIMIT ALL, and only a positive AOffset as
+/// OFFSET.</summary>
     function BuildSelectPage(const ASQL: string; ALimit, AOffset: Integer): string;
-    /// <summary>현재 트랜잭션의 시작 시각을 구하는 NOW()를 반환한다.</summary>
+    /// <summary>Returns NOW(), which gets the start time of the current transaction.</summary>
     function CurrentTimestampSQL: string;
-    /// <summary>문을 실제로 실행해 실행 계획과 측정값을 수집하는 EXPLAIN ANALYZE 접두사를 반환한다.</summary>
+    /// <summary>Returns the EXPLAIN ANALYZE prefix, which actually executes the statement and collects the execution
+/// plan and measurements.</summary>
     function ExplainPrefix: string;
-    /// <summary>정수, 문자열, 날짜, JSON 등 열 정의에 쓸 PostgreSQL 자료형 목록을 반환한다.</summary>
+    /// <summary>Returns a list of PostgreSQL data types usable in column definitions, such as integer, string, date
+/// and JSON.</summary>
     function GetColumnTypes: TArray<string>;
-    /// <summary>방언 식별자로 소문자 postgresql을 반환한다.</summary>
+    /// <summary>Returns postgresql in lowercase as the dialect identifier.</summary>
     function GetDialectName: string;
-    /// <summary>시퀀스 생성용 IF NOT EXISTS와 CYCLE을 기본 해제된 체크박스로 제공한다.</summary>
+    /// <summary>Provides IF NOT EXISTS and CYCLE for sequence creation as checkboxes unchecked by default.</summary>
     function GetSequenceOptions: TArray<TDDLOption>;
-    /// <summary>테이블 생성용 IF NOT EXISTS와 UNLOGGED를 기본 해제된 체크박스로 제공한다.</summary>
+    /// <summary>Provides IF NOT EXISTS and UNLOGGED for table creation as checkboxes unchecked by default.</summary>
     function GetTableOptions: TArray<TDDLOption>;
-    /// <summary>트리거 실행 시점과 이벤트 선택 항목, FOR EACH ROW와 OR REPLACE 체크박스를 반환한다.</summary>
+    /// <summary>Returns the trigger timing and event selection items and the FOR EACH ROW and OR REPLACE
+/// checkboxes.</summary>
     function GetTriggerOptions: TArray<TDDLOption>;
-    /// <summary>뷰 생성용 OR REPLACE와 TEMPORARY를 기본 해제된 체크박스로 제공한다.</summary>
+    /// <summary>Provides OR REPLACE and TEMPORARY for view creation as checkboxes unchecked by default.</summary>
     function GetViewOptions: TArray<TDDLOption>;
-    /// <summary>현재 세션에서 nextval()로 마지막에 얻은 시퀀스 값을 조회하는 SELECT lastval()을 반환한다.</summary>
-    /// <remarks>주의: 트리거 등이 다른 시퀀스에서 나중에 채번하면 그 시퀀스의 값을 읽는다.</remarks>
+    /// <summary>Returns SELECT lastval(), which queries the sequence value last obtained by nextval() in the current
+/// session.</summary>
+    /// <remarks>Warning: if a trigger etc. later numbers from another sequence, that sequence's value is
+    /// read.</remarks>
     function LastInsertIdSQL: string;
-    /// <summary>생성 키는 별도 조회로 회수하므로 INSERT에 붙일 절로 빈 문자열을 반환한다.</summary>
+    /// <summary>Returns an empty string as the clause to append to INSERT, because generated keys are retrieved with a
+/// separate query.</summary>
     function BuildInsertReturning(const ATable, AKeyCol: string): string;
-    /// <summary>1부터 시작하는 인덱스를 $N 형식으로 반환하며, 1 미만이면 EArgumentException을 발생시킨다.</summary>
+    /// <summary>Returns the 1-based index in $N form, and raises EArgumentException if it is less than 1.</summary>
     function ParamPlaceholder(AIndex: Integer): string;
-    /// <summary>식별자 내부의 쌍따옴표를 두 개로 늘리고 전체를 쌍따옴표로 감싼다.</summary>
+    /// <summary>Doubles double quotes inside the identifier and wraps the whole in double quotes.</summary>
     function QuoteIdentifier(const AName: string): string;
-    /// <summary>값 내부의 작은따옴표를 두 개로 늘리고 전체를 작은따옴표로 감싼다.</summary>
-    /// <remarks>백슬래시는 그대로 두므로 standard_conforming_strings가 켜져 있어야 한다.</remarks>
+    /// <summary>Doubles single quotes inside the value and wraps the whole in single quotes.</summary>
+    /// <remarks>Backslashes are left as they are, so standard_conforming_strings must be on.</remarks>
     function QuoteLiteral(const AValue: string): string;
   end;
 

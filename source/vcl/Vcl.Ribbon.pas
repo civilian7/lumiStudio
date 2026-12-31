@@ -1,14 +1,13 @@
-﻿{ 리본(Ribbon) — 탭 > 그룹 > 아이템 3계층 명령 표면.
+﻿{ Ribbon: a command surface with three levels, tab > group > item.
 
-  주의: 리본을 툴바와 가르는 것은 '폭이 줄어들 때의 행동'이다. 툴바는 넘치면 잘리거나
-  오버플로 단추로 밀어 넣지만, 리본은 그룹이 단계적으로 몸을 줄인다
-  (큰 버튼 -> 작은 버튼 3행 -> 그룹 전체가 드롭다운 하나). 이 적응 축소가 이 유닛의
-  핵심이고, 나머지(QAT·파일 버튼·컨텍스트 탭·키팁)는 그 위에 얹힌 것이다.
+  Warning: what separates a ribbon from a toolbar is the 'behavior when width shrinks'. A toolbar clips overflow or
+  pushes it into an overflow button, whereas in a ribbon the groups shrink themselves in stages
+  (large buttons -> 3 rows of small buttons -> the whole group as one drop-down). This adaptive reduction is the
+  core of this unit, and the rest (QAT, File button, contextual tabs, KeyTips) sits on top of it.
 
-  기존 자산을 그대로 쓴다 — 명령 모델은 TCommand, 아이콘은 ItemIcon/TSvgIcon,
-  드롭다운은 TPopupMenu. 키팁 배지는 이미 있는 액셀러레이터 표시 상태
-  (Vcl.Direct2D.ShowAccelerators — Alt 를 누르면 Windows 가 WM_UPDATEUISTATE 로
-  알려 주고 TCustomForm 이 그 전역을 갱신한다)를 그대로 따라간다. }
+  Existing assets are used as they are: TCommand as the command model, ItemIcon/TSvgIcon for icons, TPopupMenu for
+  drop-downs. KeyTip badges follow the existing accelerator display state (Vcl.Direct2D.ShowAccelerators: when Alt
+  is pressed Windows reports it by WM_UPDATEUISTATE and TCustomForm updates that global). }
 unit Vcl.Ribbon;
 
 interface
@@ -24,71 +23,71 @@ uses
   System.UITypes,
   Winapi.Messages,
   Vcl.WinControls,
-  Vcl.Backstage,     { 파일 단추가 여는 화면 }
-  Vcl.Bar,           { TPopupMenu — 드롭다운·split 이 여는 메뉴 }
+  Vcl.Backstage,     { The screen the File button opens }
+  Vcl.Bar,           { TPopupMenu: menu opened by drop-down and split }
   Vcl.Controls,
   Vcl.Direct2D,
-  Vcl.Forms,          { TRibbonForm 의 조상 }
+  Vcl.Forms,          { Ancestor of TRibbonForm }
   Vcl.ImgList,
   Vcl.UIAProvider,
-  Vcl.Themes,         { TDensity — 리본의 기본 밀도 }
-  Vcl.Ribbon.Theme,   { 리본이 칠하는 색('ribbon.*' 토큰) }
-  Vcl.Color;   { IAccessibleControl — 화면 리더·UI 자동화 }
+  Vcl.Themes,         { TDensity: the ribbon's default density }
+  Vcl.Ribbon.Theme,   { Colors painted by the ribbon ('ribbon.*' tokens) }
+  Vcl.Color;   { IAccessibleControl: screen readers and UI automation }
 {$ENDREGION}
 
 type
-  /// <summary>리본 아이템의 종류.</summary>
+  /// <summary>Kind of ribbon item.</summary>
   TRibbonItemKind = (
-    /// <summary>보통 단추.</summary>
+    /// <summary>Ordinary button.</summary>
     rikButton,
-    /// <summary>눌린 상태를 유지하는 단추.</summary>
+    /// <summary>Button that keeps its pressed state.</summary>
     rikToggle,
-    /// <summary>누르면 메뉴가 열리는 단추.</summary>
+    /// <summary>Button that opens a menu when pressed.</summary>
     rikDropdown,
-    /// <summary>본체와 화살표가 나뉜 단추 — 본체는 실행, 화살표는 메뉴.</summary>
+    /// <summary>Button split into body and arrow: the body executes, the arrow opens a menu.</summary>
     rikSplit,
-    /// <summary>세로 구분선.</summary>
+    /// <summary>Vertical separator.</summary>
     rikSeparator,
-    /// <summary>임의의 컨트롤을 얹는다(콤보 등).</summary>
+    /// <summary>Holds an arbitrary control (a combo etc.).</summary>
     rikControl,
     /// <summary>
-    ///   선택지를 가로로 늘어놓는 갤러리(스타일 목록 등). <c>Choices</c> 를 채운다.
+    ///   Gallery that lays choices out horizontally (style list etc.). Fill <c>Choices</c>.
     /// </summary>
     rikGallery
   );
 
-  /// <summary>아이템이 <b>원하는</b> 크기. 폭이 모자라면 리본이 더 줄일 수 있다.</summary>
+  /// <summary>The size the item wants. The ribbon may shrink it further if width is short.</summary>
   TRibbonItemSize = (
-    /// <summary>큰 단추 — 아이콘 위, 글자 아래. 그룹 높이를 다 쓴다.</summary>
+    /// <summary>Large button: icon on top, text below. Uses the whole group height.</summary>
     risLarge,
-    /// <summary>보통 — 아이콘과 글자를 가로로. 3행 중 한 행.</summary>
+    /// <summary>Normal: icon and text side by side. One of 3 rows.</summary>
     risMedium,
-    /// <summary>작게 — 아이콘만. 3행 중 한 행.</summary>
+    /// <summary>Small: icon only. One of 3 rows.</summary>
     risSmall
   );
 
-  /// <summary>그룹이 몸을 줄인 단계.</summary>
+  /// <summary>Stage to which a group has shrunk.</summary>
   TRibbonGroupState = (
-    /// <summary>지정한 크기 그대로.</summary>
+    /// <summary>The specified size as is.</summary>
     rgsNormal,
-    /// <summary>큰 아이템도 보통 크기로 낮춰 3행에 채운다.</summary>
+    /// <summary>Large items are lowered to normal size too and filled into 3 rows.</summary>
     rgsCompact,
-    /// <summary>거기에 더해 그림이 있는 보통 단추는 글자를 떼고 그림만 남긴다.</summary>
+    /// <summary>In addition, ordinary buttons with a picture drop the text and keep only the picture.</summary>
     rgsSmall,
-    /// <summary>그룹 전체가 드롭다운 단추 하나로 접힌다.</summary>
+    /// <summary>The whole group collapses into one drop-down button.</summary>
     rgsCollapsed
   );
 
   /// <summary>
-  ///   키팁(Alt 배지)의 단계. Office 는 Alt 를 누르면 <b>탭 글자만</b> 보여 주고,
-  ///   탭을 고른 뒤에야 그 탭의 <b>아이템 글자</b>를 보여 준다.
+  ///   Stage of KeyTips (Alt badges). Office shows only the tab letters when Alt is pressed, and shows that
+  ///   tab's item letters only after a tab is chosen.
   /// </summary>
   TRibbonKeyTipStage = (
-    /// <summary>키팁을 쓰지 않는 상태(호스트가 단계를 몰면 Alt 눌림으로 폴백).</summary>
+    /// <summary>State without KeyTips (falls back to the Alt press when the host drives the stages).</summary>
     ktsNone,
-    /// <summary>1단계 — 탭 글자만 보인다.</summary>
+    /// <summary>Stage 1: only tab letters are shown.</summary>
     ktsTabs,
-    /// <summary>2단계 — 고른 탭의 아이템 글자가 보인다.</summary>
+    /// <summary>Stage 2: the chosen tab's item letters are shown.</summary>
     ktsItems
   );
 
@@ -97,27 +96,27 @@ type
   TRibbonGroup = class;
   TRibbonItem = class;
 
-  /// <summary>아이템을 눌렀을 때.</summary>
-  /// <param name="ASender">리본.</param>
-  /// <param name="AItem">눌린 아이템.</param>
+  /// <summary>When an item is pressed.</summary>
+  /// <param name="ASender">The ribbon.</param>
+  /// <param name="AItem">The item pressed.</param>
   TRibbonItemEvent = procedure(ASender: TObject; AItem: TRibbonItem) of object;
 
-  /// <summary>갤러리의 한 칸을 그릴 때 — 선택지의 미리보기를 앱이 직접 그린다.</summary>
-  /// <param name="ASender">리본.</param>
-  /// <param name="AItem">갤러리 아이템.</param>
-  /// <param name="AChoice">그릴 선택지의 번호(<c>Choices</c> 의 순서).</param>
-  /// <param name="ACanvas">그릴 캔버스. 칸의 바탕과 테두리는 이미 그려져 있다.</param>
-  /// <param name="ARect">칸의 사각형.</param>
-  /// <param name="AHandled">True 로 바꾸면 리본이 기본 그림(줄 무늬와 이름)을 그리지 않는다.</param>
+  /// <summary>When drawing one gallery cell: the app draws the preview of a choice itself.</summary>
+  /// <param name="ASender">The ribbon.</param>
+  /// <param name="AItem">The gallery item.</param>
+  /// <param name="AChoice">Number of the choice to draw (order in <c>Choices</c>).</param>
+  /// <param name="ACanvas">Canvas to draw on. The cell's background and border are already drawn.</param>
+  /// <param name="ARect">Rectangle of the cell.</param>
+  /// <param name="AHandled">Set True and the ribbon does not draw the default picture (stripes and name).</param>
   TRibbonDrawGalleryCellEvent = procedure(ASender: TObject; AItem: TRibbonItem; AChoice: Integer;
     ACanvas: TD2DCanvas; const ARect: TRect; var AHandled: Boolean) of object;
 
-  /// <summary>그룹의 다이얼로그 런처를 눌렀을 때.</summary>
-  /// <param name="ASender">리본.</param>
-  /// <param name="AGroup">해당 그룹.</param>
+  /// <summary>When a group's dialog launcher is pressed.</summary>
+  /// <param name="ASender">The ribbon.</param>
+  /// <param name="AGroup">The group.</param>
   TRibbonGroupEvent = procedure(ASender: TObject; AGroup: TRibbonGroup) of object;
 
-  /// <summary>리본 그룹 안의 명령 하나.</summary>
+  /// <summary>One command in a ribbon group.</summary>
   TRibbonItem = class(TCollectionItem)
   private
     FActionLink: TItemActionLink;
@@ -144,10 +143,10 @@ type
 
     FOnClick: TNotifyEvent;
 
-    { 배치 결과 — 그리기와 히트 테스트가 공유한다. }
+    { Layout result: shared by drawing and hit testing. }
     FBounds: TRect;
     FEffSize: TRibbonItemSize;
-    { 갤러리에서 맨 왼쪽에 보이는 선택지의 인덱스(▲▼ 로 움직인다). }
+    { Index of the leftmost choice visible in the gallery (moved with ▲▼). }
     FGalleryTop: Integer;
     procedure SetShortcutText(const AValue: string);
     procedure SetKeyTip(const AValue: string);
@@ -180,148 +179,150 @@ type
   protected
     function GetDisplayName: string; override;
   public
-    /// <summary>클릭을 보낸다 — 처리기가 따로 있으면 그것, 아니면 연결된 액션을 실행한다.</summary>
+    /// <summary>Sends the click: the handler if there is a separate one, otherwise executes the linked action.</summary>
     procedure InvokeClick;
     constructor Create(ACollection: TCollection); override;
     destructor Destroy; override;
 
     procedure Assign(ASource: TPersistent); override;
 
-    /// <summary>실제로 보여 줄 캡션 — 자체 값이 없으면 연결된 명령에서 가져온다.</summary>
-    /// <returns>캡션 문자열.</returns>
+    /// <summary>The caption actually shown: taken from the linked command if it has no value of its own.</summary>
+    /// <returns>Caption string.</returns>
     function DisplayCaption: string;
-    /// <summary>실제로 그릴 아이콘 이름 — 자체 값이 없으면 연결된 명령에서 가져온다.</summary>
-    /// <returns>SVG 아이콘 이름.</returns>
+    /// <summary>The icon name actually drawn: taken from the linked command if it has no value of its own.</summary>
+    /// <returns>SVG icon name.</returns>
     function DisplayIcon: string;
-    /// <summary>실제 활성 상태 — 명령이 비활성이면 아이템도 비활성이다.</summary>
-    /// <returns>활성이면 True.</returns>
+    /// <summary>Actual enabled state: if the command is disabled, the item is disabled too.</summary>
+    /// <returns>True if enabled.</returns>
     function DisplayEnabled: Boolean;
-    /// <summary>실제 체크 상태 — 명령의 Checked 를 반영한다.</summary>
-    /// <returns>체크되어 있으면 True.</returns>
+    /// <summary>Actual checked state: reflects the command's Checked.</summary>
+    /// <returns>True if checked.</returns>
     function DisplayChecked: Boolean;
 
-    /// <summary>이 아이템을 담은 그룹.</summary>
+    /// <summary>The group containing this item.</summary>
     property Group: TRibbonGroup read GetGroup;
-    /// <summary>이 아이템이 속한 리본.</summary>
+    /// <summary>The ribbon this item belongs to.</summary>
     property Ribbon: TRibbon read GetRibbon;
-    /// <summary>마지막 배치에서 이 아이템이 차지한 사각형(클라이언트 좌표).</summary>
+    /// <summary>Rectangle this item occupied in the last layout (client coordinates).</summary>
     property Bounds: TRect read FBounds;
-    /// <summary>축소를 거쳐 실제로 그려진 크기.</summary>
+    /// <summary>The size actually drawn after reduction.</summary>
     property EffectiveSize: TRibbonItemSize read FEffSize;
   published
-    /// <summary>연결할 액션. 캡션·활성·표시·힌트·아이콘·체크가 액션을 따라가고, 누르면 실행된다.</summary>
+    /// <summary>Action to link. Caption, enabled, visible, hint, icon and check follow the action, and pressing executes
+///   it.</summary>
     property Action: TBasicAction read GetAction write SetAction;
-    /// <summary>표시할 글자. 비우면 <see cref="CommandName"/> 의 캡션을 쓴다.</summary>
+    /// <summary>Text to show. If empty, the caption of <see cref="CommandName"/> is used.</summary>
     property Caption: string read FCaption write SetCaption;
-    /// <summary>토글 아이템의 눌림 상태.</summary>
+    /// <summary>Pressed state of a toggle item.</summary>
     property Checked: Boolean read FChecked write SetChecked default False;
-    /// <summary><c>rikGallery</c> 에서 고른 선택지의 인덱스.</summary>
+    /// <summary>Index of the choice selected in <c>rikGallery</c>.</summary>
     property ChoiceIndex: Integer read FChoiceIndex write SetChoiceIndex default -1;
-    /// <summary><c>rikGallery</c> 가 늘어놓을 선택지들.</summary>
+    /// <summary>The choices <c>rikGallery</c> lays out.</summary>
     property Choices: TStrings read FChoices write SetChoices;
     /// <summary>
-    ///   연결할 명령 이름(<c>TCommandManager</c> 기준). 캡션·아이콘·활성·체크를 위임한다.
+    ///   Name of the command to link (in <c>TCommandManager</c>). Caption, icon, enabled and checked are delegated.
     /// </summary>
     /// <remarks>
-    ///   주의: 명령을 연결해도 <see cref="OnClick"/> 은 <b>그대로 발생한다</b> — 명령은
-    ///   <c>OnClick</c> 을 대신하는 것이 아니라 그 앞에 하나 더 놓이는 것이다.
-    ///   같은 일을 두 번 시키지 않으려면 한쪽만 채운다
-    ///   (자세한 계약은 <see cref="TRibbon.ExecuteItem"/> 참조).
+    ///   Warning: <see cref="OnClick"/> still occurs when a command is linked: the command does not replace
+    ///   <c>OnClick</c> but is one more thing placed before it. To avoid doing the same thing twice, fill only one
+    ///   (for the detailed contract see <see cref="TRibbon.ExecuteItem"/>).
     /// </remarks>
     property CommandName: string read FCommandName write SetCommandName;
-    /// <summary>실행하기 전에 치던 칸을 값으로 확정하는지. 값이 될 수 없으면 실행하지 않는다.</summary>
-    /// <remarks>치던 글을 다루거나 버리는 항목에서 끈다. 명령은 제 <c>FinishesEdit</c> 도 본다.</remarks>
+    /// <summary>Whether to commit the field being typed to its value before executing. If it cannot become a value,
+/// it does not execute.</summary>
+    /// <remarks>Turn it off for items that handle or discard the text being typed. A command also checks its own
+    /// <c>FinishesEdit</c>.</remarks>
     property FinishesEdit: Boolean read FFinishesEdit write FFinishesEdit default True;
-    /// <summary><c>rikControl</c> 일 때 얹을 컨트롤.</summary>
+    /// <summary>Control to host when <c>rikControl</c>.</summary>
     property Control: TControl read FControl write SetControl;
-    /// <summary><c>rikControl</c> 의 폭(96DPI 논리값). 0 이면 컨트롤의 현재 폭.</summary>
+    /// <summary>Width of <c>rikControl</c> (96 DPI logical value). If 0, the control's current width.</summary>
     property ControlWidth: Integer read FControlWidth write SetControlWidth default 0;
-    /// <summary><c>rikGallery</c> 의 한 칸 폭(96DPI 논리값). 0 이면 기본 폭.</summary>
-    /// <remarks>칸을 직접 그릴 때(<see cref="TRibbon.OnDrawGalleryCell"/>) 미리보기가 들어갈 만큼 넓힌다.</remarks>
+    /// <summary>Width of one <c>rikGallery</c> cell (96 DPI logical value). If 0, the default width.</summary>
+    /// <remarks>Widen it enough for the preview when drawing cells yourself
+    /// (<see cref="TRibbon.OnDrawGalleryCell"/>).</remarks>
     property CellWidth: Integer read FCellWidth write SetCellWidth default 0;
     /// <summary>
-    ///   <c>rikDropdown</c> / <c>rikSplit</c> 이 펼칠 메뉴.
+    ///   Menu that <c>rikDropdown</c> / <c>rikSplit</c> opens.
     /// </summary>
     /// <remarks>
-    ///   지정하지 않으면 <see cref="Choices"/> 로 메뉴를 만들고, 그것도 비어 있으면
-    ///   리본의 <c>OnItemDropdown</c> 이벤트만 발생한다. 셋 다 없으면 아무 일도 없다.
+    ///   If not set, a menu is built from <see cref="Choices"/>, and if that is empty too only the ribbon's
+    ///   <c>OnItemDropdown</c> event occurs. With none of the three, nothing happens.
     /// </remarks>
     property DropdownMenu: TPopupMenu read FDropdownMenu write SetDropdownMenu;
     /// <summary>
-    ///   큰 툴팁의 본문. 비우면 제목만 있는 한 줄짜리 툴팁이 뜬다.
+    ///   Body of the large tooltip. If empty, a one-line tooltip with only the title appears.
     /// </summary>
     /// <remarks>
-    ///   주의: Office 의 툴팁은 '제목 + 설명 + 단축키' 세 줄이다. 이름만 다시 보여 주는
-    ///   툴팁은 정보가 없다 — 무엇을 하는 명령인지가 설명에 들어가야 한다.
+    ///   Warning: an Office tooltip has three lines, 'title + description + shortcut'. A tooltip that only repeats
+    ///   the name carries no information; the description should say what the command does.
     /// </remarks>
     property Description: string read FDescription write SetDescription;
-    /// <summary>활성 여부. 명령이 비활성이면 이 값과 무관하게 비활성이다.</summary>
+    /// <summary>Whether enabled. If the command is disabled, it is disabled regardless of this value.</summary>
     property Enabled: Boolean read FEnabled write SetEnabled default True;
-    /// <summary>툴팁 제목으로 쓸 글. 비우면 캡션을 쓴다.</summary>
+    /// <summary>Text used as the tooltip title. If empty, the caption.</summary>
     property Hint: string read FHint write SetHint;
-    /// <summary>SVG 아이콘 이름(전역 레지스트리 키).</summary>
+    /// <summary>SVG icon name (global registry key).</summary>
     property IconName: string read FIconName write SetIconName;
-    /// <summary>리본의 <c>Images</c> 안 인덱스. 지정하면 <see cref="IconName"/> 보다 우선.</summary>
+    /// <summary>Index into the ribbon's <c>Images</c>. If set, takes precedence over <see cref="IconName"/>.</summary>
     property ImageIndex: Integer read FImageIndex write SetImageIndex default -1;
-    /// <summary>Alt 로 탐색할 때 이 아이템에 배지로 뜨는 글자.</summary>
+    /// <summary>Letters shown as a badge on this item when navigating with Alt.</summary>
     property KeyTip: string read FKeyTip write SetKeyTip;
-    /// <summary>아이템 종류.</summary>
+    /// <summary>Item kind.</summary>
     property Kind: TRibbonItemKind read FKind write SetKind default rikButton;
-    /// <summary>큰 툴팁 오른쪽에 적을 단축키 표기(예: <c>'Ctrl+V'</c>).</summary>
+    /// <summary>Shortcut notation written at the right of the large tooltip (e.g. <c>'Ctrl+V'</c>).</summary>
     property ShortcutText: string read FShortcutText write SetShortcutText;
-    /// <summary>원하는 크기. 폭이 모자라면 리본이 더 낮출 수 있다.</summary>
+    /// <summary>The wanted size. The ribbon may lower it if width is short.</summary>
     property Size: TRibbonItemSize read FSize write SetSize default risMedium;
-    /// <summary>보이기 여부.</summary>
+    /// <summary>Whether visible.</summary>
     property Visible: Boolean read FVisible write SetVisible default True;
 
-    /// <summary>눌렸을 때. 명령을 연결했으면 명령이 먼저 실행되고, 그다음 이것이 발생한다.</summary>
+    /// <summary>When pressed. If a command is linked, the command executes first, then this occurs.</summary>
     /// <remarks>
-    ///   주의: <see cref="CommandName"/> 이 있어도 <b>건너뛰지 않는다</b> — "공통 동작 +
-    ///   이 자리에서만 더 하는 일" 을 함께 쓸 수 있다
-    ///   (자세한 계약은 <see cref="TRibbon.ExecuteItem"/> 참조).
+    ///   Warning: it is not skipped even with a <see cref="CommandName"/>: "common action + something extra
+    ///   only here" can be used together (for the detailed contract see <see cref="TRibbon.ExecuteItem"/>).
     /// </remarks>
     property OnClick: TNotifyEvent read FOnClick write FOnClick;
   end;
 
-  /// <summary>그룹 안의 아이템 목록.</summary>
+  /// <summary>List of items in a group.</summary>
   TRibbonItems = class(TControlOwnedCollection)
   private
     function  GetItem(AIndex: Integer): TRibbonItem;
     procedure SetItem(AIndex: Integer; AValue: TRibbonItem);
   protected
-    /// <summary>이 컬렉션을 품은 리본. 없으면 <c>nil</c>.</summary>
+    /// <summary>The ribbon holding this collection. <c>nil</c> if none.</summary>
     /// <remarks>
-    ///   주의: 소유자를 직접 묻는다 — <c>Items[0].Ribbon</c> 처럼 <b>0번 항목을
-    ///   경유</b>하면 <c>Count &gt; 0</c> 가드가 필요해져
-    ///   <b>마지막 항목을 지울 때 화면이 갱신되지 않는다</b>. 컬렉션은 자기 소유자를
-    ///   알고 있으므로 항목 개수와 무관하게 리본을 찾을 수 있다.
+    ///   Warning: it asks the owner directly. Going through item 0, as in <c>Items[0].Ribbon</c>, would need
+    ///   a <c>Count &gt; 0</c> guard and the screen would not update when the last item is deleted. The
+    ///   collection knows its owner, so it can find the ribbon regardless of the item count.
     /// </remarks>
-    /// <returns>소유 리본. 아직 붙지 않았으면 <c>nil</c>.</returns>
+    /// <returns>The owning ribbon. <c>nil</c> if not attached yet.</returns>
     function  OwnerRibbon: TRibbon;
     procedure Notify(AItem: TCollectionItem; AAction: TCollectionNotification); override;
     procedure Update(AItem: TCollectionItem); override;
   public
     constructor Create(AOwner: TPersistent);
 
-    /// <summary>아이템을 하나 추가한다.</summary>
-    /// <returns>추가된 아이템.</returns>
+    /// <summary>Adds one item.</summary>
+    /// <returns>The added item.</returns>
     function Add: TRibbonItem;
-    /// <summary>캡션·아이콘·크기를 지정해 단추를 추가한다.</summary>
-    /// <param name="ACaption">캡션.</param>
-    /// <param name="AIconName">SVG 아이콘 이름.</param>
-    /// <param name="ASize">원하는 크기.</param>
-    /// <returns>추가된 아이템.</returns>
+    /// <summary>Adds a button with the given caption, icon and size.</summary>
+    /// <param name="ACaption">Caption.</param>
+    /// <param name="AIconName">SVG icon name.</param>
+    /// <param name="ASize">Wanted size.</param>
+    /// <returns>The added item.</returns>
     function AddButton(const ACaption, AIconName: string;
       ASize: TRibbonItemSize = risMedium): TRibbonItem;
-    /// <summary>구분선을 추가한다.</summary>
-    /// <returns>추가된 아이템.</returns>
+    /// <summary>Adds a separator.</summary>
+    /// <returns>The added item.</returns>
     function AddSeparator: TRibbonItem;
 
-    /// <summary>인덱스로 항목에 접근합니다.</summary>
+    /// <summary>Accesses an item by index.</summary>
     property Items[AIndex: Integer]: TRibbonItem read GetItem write SetItem; default;
   end;
 
-  /// <summary>탭 안의 명령 묶음. 캡션이 아래에 붙고, 폭이 모자라면 단계적으로 줄어든다.</summary>
+  /// <summary>A bundle of commands in a tab. The caption is below, and it shrinks in stages when width is
+/// short.</summary>
   TRibbonGroup = class(TCollectionItem)
   private
     FCaption: string;
@@ -335,7 +336,7 @@ type
 
     FOnLauncherClick: TNotifyEvent;
 
-    { 배치 결과. }
+    { Layout result. }
     FBounds: TRect;
     FLauncherRect: TRect;
     FState: TRibbonGroupState;
@@ -357,62 +358,63 @@ type
 
     procedure Assign(ASource: TPersistent); override;
 
-    /// <summary>이 그룹을 담은 탭.</summary>
+    /// <summary>The tab containing this group.</summary>
     property Tab: TRibbonTab read GetTab;
-    /// <summary>이 그룹이 속한 리본.</summary>
+    /// <summary>The ribbon this group belongs to.</summary>
     property Ribbon: TRibbon read GetRibbon;
-    /// <summary>마지막 배치에서 그룹이 차지한 사각형.</summary>
+    /// <summary>Rectangle the group occupied in the last layout.</summary>
     property Bounds: TRect read FBounds;
-    /// <summary>마지막 배치에서 정해진 축소 단계.</summary>
+    /// <summary>Reduction stage decided in the last layout.</summary>
     property State: TRibbonGroupState read FState;
   published
-    /// <summary>그룹 아래에 적히는 이름.</summary>
+    /// <summary>Name written below the group.</summary>
     property Caption: string read FCaption write SetCaption;
-    /// <summary>접혔을 때(<c>rgsCollapsed</c>) 대표로 보여 줄 아이콘.</summary>
+    /// <summary>Icon shown as representative when collapsed (<c>rgsCollapsed</c>).</summary>
     property IconName: string read FIconName write SetIconName;
-    /// <summary>하위 항목. 폼 디자이너의 컬렉션 편집기에서 편집합니다.</summary>
+    /// <summary>Sub-items. Edited in the form designer's collection editor.</summary>
     property Items: TRibbonItems read FItems write SetItems;
-    /// <summary>Alt 탐색용 배지 글자.</summary>
+    /// <summary>Badge letters for Alt navigation.</summary>
     property KeyTip: string read FKeyTip write SetKeyTip;
-    /// <summary>True 면 그룹 오른쪽 아래에 대화상자 런처(작은 화살표)를 그린다.</summary>
+    /// <summary>If True, a dialog launcher (small arrow) is drawn at the bottom right of the group.</summary>
     property ShowLauncher: Boolean read FShowLauncher write SetShowLauncher default False;
-    /// <summary>대화상자 런처의 키팁(Office 의 'FN', 'PG' 같은 것).</summary>
+    /// <summary>KeyTip of the dialog launcher (such as Office's 'FN', 'PG').</summary>
     property LauncherKeyTip: string read FLauncherKeyTip write FLauncherKeyTip;
     /// <summary>
-    ///   폭이 모자랄 때 줄어드는 차례. 값이 큰 그룹부터 줄고, 같으면 오른쪽 그룹부터 준다(Word 의 '단락이 스타일보다 먼저' 같은 차례를 낸다).
+    ///   Order of shrinking when width is short. Groups with larger values shrink first, and among equals the right
+    ///   one first (gives an order like Word's 'Paragraph before Styles').
     /// </summary>
     property ShrinkPriority: Integer read FShrinkPriority write SetShrinkPriority default 0;
-    /// <summary>보이기 여부.</summary>
+    /// <summary>Whether visible.</summary>
     property Visible: Boolean read FVisible write SetVisible default True;
 
-    /// <summary>대화상자 런처를 눌렀을 때.</summary>
+    /// <summary>When the dialog launcher is pressed.</summary>
     property OnLauncherClick: TNotifyEvent read FOnLauncherClick write FOnLauncherClick;
   end;
 
-  /// <summary>탭 안의 그룹 목록.</summary>
+  /// <summary>List of groups in a tab.</summary>
   TRibbonGroups = class(TControlOwnedCollection)
   private
     function  GetItem(AIndex: Integer): TRibbonGroup;
     procedure SetItem(AIndex: Integer; AValue: TRibbonGroup);
   protected
-    /// <summary>이 컬렉션을 품은 리본. 없으면 <c>nil</c>.</summary>
-    /// <returns>소유 리본. 아직 붙지 않았으면 <c>nil</c>.</returns>
+    /// <summary>The ribbon holding this collection. <c>nil</c> if none.</summary>
+    /// <returns>The owning ribbon. <c>nil</c> if not attached yet.</returns>
     function  OwnerRibbon: TRibbon;
     procedure Notify(AItem: TCollectionItem; AAction: TCollectionNotification); override;
     procedure Update(AItem: TCollectionItem); override;
   public
     constructor Create(AOwner: TPersistent);
 
-    /// <summary>그룹을 하나 추가한다.</summary>
-    /// <param name="ACaption">그룹 이름.</param>
-    /// <returns>추가된 그룹.</returns>
+    /// <summary>Adds one group.</summary>
+    /// <param name="ACaption">Group name.</param>
+    /// <returns>The added group.</returns>
     function Add(const ACaption: string = ''): TRibbonGroup;
 
-    /// <summary>인덱스로 항목에 접근합니다.</summary>
+    /// <summary>Accesses an item by index.</summary>
     property Items[AIndex: Integer]: TRibbonGroup read GetItem write SetItem; default;
   end;
 
-  /// <summary>리본의 탭 하나.</summary>
+  /// <summary>One tab of the ribbon.</summary>
   TRibbonTab = class(TCollectionItem)
   private
     FCaption: string;
@@ -422,7 +424,7 @@ type
     FKeyTip: string;
     FVisible: Boolean;
 
-    { 배치 결과. }
+    { Layout result. }
     FTabRect: TRect;
     procedure SetKeyTip(const AValue: string);
 
@@ -440,57 +442,58 @@ type
 
     procedure Assign(ASource: TPersistent); override;
 
-    /// <summary>이 탭이 속한 리본.</summary>
+    /// <summary>The ribbon this tab belongs to.</summary>
     property Ribbon: TRibbon read GetRibbon;
-    /// <summary>마지막 배치에서 탭 머리가 차지한 사각형.</summary>
+    /// <summary>Rectangle the tab header occupied in the last layout.</summary>
     property TabRect: TRect read FTabRect;
   published
-    /// <summary>탭 머리에 적히는 이름.</summary>
+    /// <summary>Name written on the tab header.</summary>
     property Caption: string read FCaption write SetCaption;
     /// <summary>
-    ///   컨텍스트 탭 묶음의 이름. 비어 있지 않으면 <b>컨텍스트 탭</b>이 되어
-    ///   탭 머리 위에 같은 이름끼리 묶인 색 띠가 얹힌다.
+    ///   Name of the contextual tab set. If not empty, it is a contextual tab and a colored band grouping
+    ///   those with the same name is laid above the tab headers.
     /// </summary>
     /// <remarks>
-    ///   표를 고르면 '표 도구'가 나타나는 식으로 쓴다 — 상황에 따라
-    ///   <see cref="Visible"/> 를 켜고 끄면 된다.
+    ///   Used like 'Table Tools' appearing when a table is selected: turn <see cref="Visible"/> on and off according
+    ///   to the situation.
     /// </remarks>
     property ContextName: string read FContextName write SetContextName;
-    /// <summary>컨텍스트 띠의 색. <c>clNone</c> 이면 테마 강조색.</summary>
+    /// <summary>Color of the contextual band. <c>clNone</c> means the theme accent color.</summary>
     property ContextColor: TColor read FContextColor write SetContextColor default clNone;
-    /// <summary>이 탭의 그룹들.</summary>
+    /// <summary>The groups of this tab.</summary>
     property Groups: TRibbonGroups read FGroups write SetGroups;
-    /// <summary>Alt 탐색용 배지 글자.</summary>
+    /// <summary>Badge letters for Alt navigation.</summary>
     property KeyTip: string read FKeyTip write SetKeyTip;
-    /// <summary>보이기 여부. 컨텍스트 탭은 이 값으로 나타났다 사라진다.</summary>
+    /// <summary>Whether visible. Contextual tabs appear and disappear by this value.</summary>
     property Visible: Boolean read FVisible write SetVisible default True;
   end;
 
-  /// <summary>리본의 탭 목록.</summary>
+  /// <summary>List of ribbon tabs.</summary>
   TRibbonTabs = class(TControlOwnedCollection)
   private
     function  GetItem(AIndex: Integer): TRibbonTab;
     procedure SetItem(AIndex: Integer; AValue: TRibbonTab);
   protected
-    /// <summary>이 컬렉션을 품은 리본. 없으면 <c>nil</c>.</summary>
-    /// <returns>소유 리본. 아직 붙지 않았으면 <c>nil</c>.</returns>
+    /// <summary>The ribbon holding this collection. <c>nil</c> if none.</summary>
+    /// <returns>The owning ribbon. <c>nil</c> if not attached yet.</returns>
     function  OwnerRibbon: TRibbon;
     procedure Notify(AItem: TCollectionItem; AAction: TCollectionNotification); override;
     procedure Update(AItem: TCollectionItem); override;
   public
     constructor Create(AOwner: TPersistent);
 
-    /// <summary>탭을 하나 추가한다.</summary>
-    /// <param name="ACaption">탭 이름.</param>
-    /// <returns>추가된 탭.</returns>
+    /// <summary>Adds one tab.</summary>
+    /// <param name="ACaption">Tab name.</param>
+    /// <returns>The added tab.</returns>
     function Add(const ACaption: string = ''): TRibbonTab;
 
-    /// <summary>인덱스로 항목에 접근합니다.</summary>
+    /// <summary>Accesses an item by index.</summary>
     property Items[AIndex: Integer]: TRibbonTab read GetItem write SetItem; default;
   end;
 
   /// <summary>
-  ///   리본 — 탭·그룹·아이템으로 명령을 늘어놓고, <b>폭이 줄면 그룹이 단계적으로 몸을 줄인다.</b>
+  ///   Ribbon: lays out commands as tabs, groups and items, and groups shrink in stages as width
+  ///   decreases.
   /// </summary>
   /// <remarks>
   ///   <code>
@@ -500,15 +503,16 @@ type
   ///   LGrp.Items.AddButton('잘라내기', 'scissors', risMedium);
   ///   LGrp.ShowLauncher := True;
   ///   </code>
-  ///   <para>주의: <c>Align</c> 은 <c>alTop</c> 으로 두고 높이는 리본이 정한다 —
-  ///   탭 줄·그룹 영역·컨텍스트 띠가 켜지고 꺼짐에 따라 필요한 높이가 달라진다.</para>
+  ///   <para>Warning: set <c>Align</c> to <c>alTop</c> and let the ribbon decide the height; the height needed
+  ///   varies as the tab row, group area and contextual band are turned on and off.</para>
   /// </remarks>
   [ComponentPlatforms(pfidWindows)]
   TRibbon = class(TCustomControl, IAccessibleControl)
   public
-    /// <summary>False — 값을 넣는 칸이 아니라 Enter 로 칸을 옮길 때 지나친다.</summary>
+    /// <summary>False: not a value entry field, so skipped when moving between fields with Enter.</summary>
     function TakesEntry: Boolean; override;
-    /// <summary>True — 표준 액션은 리본을 누르기 전에 포커스가 있던 컨트롤에 한다.</summary>
+    /// <summary>True: standard actions are applied to the control that had focus before the ribbon was
+/// pressed.</summary>
     function GivesCommands: Boolean; override;
   private
     FActiveTabIndex: Integer;
@@ -521,7 +525,7 @@ type
     FQuickAccess: TRibbonItems;
     FShowApplicationButton: Boolean;
     FShowQuickAccess: Boolean;
-    { 빠른 실행 도구 모음을 제목 표시줄에 올린다(Office). 올린 단추와 그 원래 아이템을 나란히 쥔다. }
+    { Puts the quick access toolbar on the title bar (Office). Holds the raised buttons and their original items side by side. }
     FQuickAccessInTitleBar: Boolean;
     FCaptionQatButtons: System.Classes.TList;   { TCaptionButtonItem }
     FCaptionQatItems: System.Classes.TList;     { TRibbonItem }
@@ -535,7 +539,7 @@ type
     FOnTabChange: TNotifyEvent;
     FOnDrawGalleryCell: TRibbonDrawGalleryCellEvent;
 
-    { 배치 결과 — 그리기·히트 테스트가 공유한다. }
+    { Layout result, shared by drawing and hit testing. }
     FAppRect: TRect;
     FContextBandRect: TRect;
     FGroupAreaRect: TRect;
@@ -545,71 +549,71 @@ type
     FQatRect: TRect;
     FTabStripRect: TRect;
 
-    { 상호작용 상태. }
+    { Interaction state. }
     FHotGroup: TRibbonGroup;
-    { 마우스가 런처 단추 위에 있는 그룹 }
+    { Group whose launcher button the mouse is over }
     FHotLauncher: TRibbonGroup;
-    { 탭을 누르기 전에 접혀 있었는지 — 첫 누름이 잠시 펼치므로 두 번 누르기는 이것으로 판단한다 }
+    { Whether it was minimized before the tab press: the first press expands temporarily, so double-click is judged by this }
     FTabPressMinimized: Boolean;
     FHotItem: TRibbonItem;
     FHotTab: Integer;
     FPressedItem: TRibbonItem;
-    { 주의: 키보드 포커스가 앉은 아이템. nil 이면 <b>탭 줄</b>에 있다(리본에 포커스가 있는 동안).
-      hot(마우스)과 <b>따로</b> 둔다 — 마우스가 지나가도 키보드 자리는 움직이지 않아야 한다. }
+    { Warning: item holding the keyboard focus. nil means it is on the tab row (while the ribbon has focus).
+      Kept apart from hot (mouse): the keyboard position must not move when the mouse passes. }
     FKeyItem: TRibbonItem;
-    { 이번에 그릴 색 — 테마의 'ribbon.*' 토큰 위에 스타일시트의 부분 색(::tab, ::card, ::item, ::group)을 얹은 것 }
+    { Colors to draw this time: the style sheet's part colors (::tab, ::card, ::item, ::group) laid over the theme's 'ribbon.*' tokens }
     FColors: array[TRibbonColor] of TColor;
     FColorsReady: Boolean;
-    { 키보드로 다루는 중인가 — 마우스로 누른 탭에는 포커스 사각을 그리지 않는다(Word 와 같다) }
+    { Whether operating by keyboard: no focus rectangle is drawn on a tab pressed with the mouse (like Word) }
     FKeyboardActive: Boolean;
-    { ExecuteItem 이 지금 돌리고 있는 항목. 콜백이 그 항목을 지우면 ItemRemoved 가 nil 로 내린다. }
+    { Item ExecuteItem is running now. If a callback deletes it, ItemRemoved sets this to nil. }
     FExecutingItem: TRibbonItem;
-    { 마지막 마우스 자리 — 갤러리 단추처럼 '아이템 안의 어느 조각'을 강조할 때 쓴다. }
+    { Last mouse position: used to highlight 'which piece within an item', such as gallery buttons. }
     FMouseX: Integer;
     FMouseY: Integer;
 
-    { Alt 를 단독으로 눌렀는지 — 다른 키가 끼면 취소된다(Alt+Tab 등에서 배지가 뜨지 않게). }
+    { Whether Alt was pressed alone: canceled if another key intervenes (so badges do not appear on Alt+Tab etc.). }
     FAltAlone: Boolean;
 
-    { 주의: 키팁 2단계 — Alt→탭 글자를 받으면 그 탭으로 '들어가서' 다음 글자를
-      아이템 키팁으로 해석한다. -1 이면 1단계(탭 선택 단계). }
+    { Warning: KeyTip stage 2: after Alt -> tab letter it 'enters' that tab and reads the next letters as item KeyTips.
+      -1 means stage 1 (tab selection). }
     FKeyTipTab: Integer;
     FKeyTipStage: TRibbonKeyTipStage;
-    { 접힌 리본에서 탭을 눌러 잠시만 펼친 상태. 실행하거나 밖을 누르면 도로 접힌다. }
+    { State in which a tab was pressed on a minimized ribbon and it is expanded only temporarily. Executing or pressing outside collapses it again. }
     FTempExpanded: Boolean;
-    { 잠시 펼치느라 Align 을 alNone 으로 바꿔 두었는지(되돌릴 때 필요). }
+    { Whether Align was changed to alNone for the temporary expansion (needed when reverting). }
     FFloatRestore: Boolean;
-    { 드롭다운 팝업이 떠 있는 동안 세는 깊이 — 그 사이의 클릭은 '바깥'이 아니다. }
+    { Depth counted while a drop-down popup is open: clicks during it are not 'outside'. }
     FPopupDepth: Integer;
 
-    { 접힌 그룹을 눌러 띄운 판(Office: 그룹 전체가 그대로 뜬다). 판은 이 클래스의 또 한 벌이고
-      그룹 하나만 그린다: 판 쪽에는 FPopupOwner(원래 리본)·FPopupGroup(보여 줄 그룹)이,
-      원래 리본에는 FGroupPopup(떠 있는 판)이 채워진다. 그룹과 아이템은 복사하지 않고 원래 것을 쓴다. }
+    { Panel shown by pressing a collapsed group (Office: the whole group appears as is). The panel is another instance of
+      this class drawing only one group: the panel has FPopupOwner (the original ribbon) and FPopupGroup (the group to
+      show) filled, and the original ribbon has FGroupPopup (the floating panel). Groups and items are not copied; the originals are used. }
     FPopupOwner: TRibbon;
     FPopupGroup: TRibbonGroup;
     FPopupBounds: TRect;
     FPopupLauncherRect: TRect;
     FGroupPopup: TRibbon;
     FGroupPopupWindow: TWinControl;
-    { 판에서 고른 아이템 — 판이 닫힌 뒤에 실행한다(처리기가 대화상자를 띄워도 판의 루프 안이 아니게). }
+    { Item chosen in the panel: executed after the panel closes (so a handler showing a dialog is not inside the panel's loop). }
     FPendingItem: TRibbonItem;
-    { 갤러리를 펼친 판(Office: 선택지 전부가 격자로 뜬다). 판은 이 클래스의 또 한 벌이고 격자만 그린다:
-      판 쪽에는 FPopupOwner·FPopupGallery(펼친 갤러리)·FGalleryHot(마우스·키보드가 있는 칸)이,
-      연 쪽에는 FGalleryWindow(떠 있는 판)·FPendingChoice(판에서 고른 칸)가 채워진다. }
+    { Expanded gallery panel (Office: all choices appear as a grid). The panel is another instance of this class drawing only the grid:
+      the panel has FPopupOwner, FPopupGallery (the expanded gallery) and FGalleryHot (cell with mouse or keyboard),
+      and the opener has FGalleryWindow (the floating panel) and FPendingChoice (cell chosen in the panel) filled. }
     FPopupGallery: TRibbonItem;
     FGalleryHot: Integer;
-    { 판이 넘길 때 맨 위에 보이는 줄 }
+    { Row shown at the top when the panel scrolls }
     FGalleryPanelTop: Integer;
-    { 주인 쪽: 지금 펼쳐 둔 갤러리 판(휠을 넘겨준다) }
+    { Owner side: the gallery panel currently open (wheel is passed to it) }
     FGalleryPanel: TRibbon;
     FGalleryWindow: TWinControl;
     FPendingChoice: Integer;
-    { 키팁으로 지금까지 친 글자(여러 글자 키팁: 'ZC', 'JT'). }
+    { Letters typed so far for KeyTips (multi-letter KeyTips: 'ZC', 'JT'). }
     FKeyTipTyped: string;
-    { 탭 줄의 키팁 — 판을 그린 뒤에 얹으려고 모아 둔다 }
+    { KeyTips of the tab row: collected to lay them on after the panel is drawn }
     FTabKeyTipRects: TArray<TRect>;
     FTabKeyTipTexts: TArray<string>;
-    { 접힌 리본은 탭 줄이 전부라 배지의 아래 절반이 놓일 자리가 없다. 그때만 폼 위에 얹는 층이 대신 그린다 }
+    { A minimized ribbon is only the tab row, so there is no room for the lower half of badges. Only then does a layer laid over the form draw them instead }
     FKeyTipLayer: TGraphicControl;
     FKeyTipLayerWanted: Boolean;
     FAlive: IAliveToken;
@@ -629,95 +633,98 @@ type
     procedure SetShowApplicationButton(AValue: Boolean);
     procedure SetShowQuickAccess(AValue: Boolean);
     procedure SetQuickAccessInTitleBar(AValue: Boolean);
-    /// <summary>캡션 단추를 그릴 수 있는 폼(TFramelessForm) — 디자인 중이거나 다른 폼이면 nil.</summary>
+    /// <summary>The form that can draw caption buttons (TFramelessForm); nil during design or for other
+/// forms.</summary>
     function  CaptionHost: TFramelessForm;
-    /// <summary>빠른 실행 도구 모음이 지금 제목 표시줄에 올라가 있는가.</summary>
+    /// <summary>Whether the quick access toolbar is on the title bar now.</summary>
     function  QuickAccessMerged: Boolean;
-    /// <summary>리본 안에 빠른 실행 도구 모음 줄이 있는가.</summary>
+    /// <summary>Whether there is a quick access toolbar row inside the ribbon.</summary>
     function  QuickAccessRowShown: Boolean;
-    /// <summary>제목 표시줄의 단추를 빠른 실행 도구 모음에 맞춘다(리본이 올린 것만 건드린다).</summary>
+    /// <summary>Matches the title bar buttons to the quick access toolbar (touches only those the ribbon
+/// added).</summary>
     procedure SyncCaptionQuickAccess;
     procedure RemoveCaptionQuickAccess;
     procedure CaptionQuickAccessClick(ASender: TObject);
     procedure CaptionCustomizeClick(ASender: TObject);
-    /// <summary>백스테이지가 열리거나 닫혔다 — 제목 표시줄은 남기고 그 위의 빠른 실행 단추는 가린다.</summary>
+    /// <summary>The backstage opened or closed: keeps the title bar and hides the quick access buttons on it.</summary>
     procedure BackstageOpenChange(ASender: TObject);
     procedure SetTabs(AValue: TRibbonTabs);
 
     function  ScF(AValue: Single): Single;
 
-    { --- 컬렉션이 알려 오는 삭제 --- }
-    /// <summary>아이템이 해제되기 직전에 컬렉션이 부른다 — 그것을 가리키던 상태를 끊는다.</summary>
+    { --- Deletions reported by the collections --- }
+    /// <summary>Called by the collection right before an item is freed; breaks the state pointing at it.</summary>
     /// <remarks>
-    ///   주의: <b>이 통보가 없어서 해제된 객체를 역참조했다.</b> <c>FHotItem</c> ·
-    ///   <c>FPressedItem</c> 은 마우스 경로에서만 지워졌는데, 마우스가 아이템 위에 있는
-    ///   채로 그것을 코드로 지우면(갤러리 항목 제거·명령에 따른 탭 재구성·
-    ///   <c>OnItemClick</c> 안에서의 자기 삭제) 다음 <c>MouseMove</c> 가
-    ///   <c>FHotItem.Kind</c> 를 읽었다. <c>Assigned</c> 는 해제된 포인터를 걸러내지 못한다.
+    ///   Warning: without this notification a freed object was dereferenced. <c>FHotItem</c> and
+    ///   <c>FPressedItem</c> were cleared only on the mouse path, but if the item under the mouse was deleted from
+    ///   code (removing a gallery entry, rebuilding tabs by a command, deleting itself inside
+    ///   <c>OnItemClick</c>), the next <c>MouseMove</c> read <c>FHotItem.Kind</c>. <c>Assigned</c> does not filter
+    ///   out a freed pointer.
     /// </remarks>
-    /// <param name="AItem">해제되는 아이템.</param>
+    /// <param name="AItem">The item being freed.</param>
     procedure ItemRemoved(AItem: TRibbonItem); virtual;
-    /// <summary>그룹이 해제되기 직전에 컬렉션이 부른다 — 그것을 가리키던 상태를 끊는다.</summary>
-    /// <param name="AGroup">해제되는 그룹.</param>
+    /// <summary>Called by the collection right before a group is freed; breaks the state pointing at it.</summary>
+    /// <param name="AGroup">The group being freed.</param>
     procedure GroupRemoved(AGroup: TRibbonGroup); virtual;
-    /// <summary>탭 목록이 바뀐 뒤 활성 탭 번호를 범위 안으로 되돌린다.</summary>
+    /// <summary>Brings the active tab number back into range after the tab list changed.</summary>
     /// <remarks>
-    ///   주의: 탭을 지우면 <c>FActiveTabIndex</c> 가 범위를 벗어난 채 남아
-    ///   <see cref="TRibbon.ActiveTab"/> 이 <c>nil</c> 이 됐다 — AV 는 나지 않지만
-    ///   <b>리본 본문이 통째로 비었다</b>. 세터는 clamp 하는데 삭제 경로가 세터를
-    ///   거치지 않는 것이 원인이었다.
+    ///   Warning: deleting a tab left <c>FActiveTabIndex</c> out of range and <see cref="TRibbon.ActiveTab"/>
+    ///   became <c>nil</c>: no AV, but the whole ribbon body was empty. The setter clamps, but the deletion
+    ///   path did not go through the setter.
     /// </remarks>
     procedure ValidateActiveTab; virtual;
 
-    { --- 배치 --- }
+    { --- Layout --- }
     procedure Relayout;
     procedure LayoutTabStrip;
     procedure LayoutGroups;
     /// <summary>
-    ///   지금 보이지 않는 탭(과 접힌 상태의 모든 탭)의 아이템 자리를 비우고,
-    ///   얹은 컨트롤을 숨긴다.
+    ///   Empties the item spots of tabs not visible now (and all tabs when minimized) and hides the hosted
+    ///   controls.
     /// </summary>
     procedure HideInactiveItems;
     function  MeasureGroup(AGroup: TRibbonGroup; AState: TRibbonGroupState): Integer;
     procedure PlaceGroupItems(AGroup: TRibbonGroup; const ARect: TRect);
     function  MeasureItem(AItem: TRibbonItem; ASize: TRibbonItemSize): Integer;
     function  HasContextTabs: Boolean;
-    /// <summary>탭이 나타나거나 사라져 필요한 높이가 달라졌으면 맞춘다(컨텍스트 띠).</summary>
+    /// <summary>Adjusts if a tab appearing or disappearing changed the needed height (contextual band).</summary>
     procedure AdjustHeight;
-    /// <summary>지금 그리고 누를 수 있는 그룹들 — 보이는 탭의 것, 접힌 그룹의 판에서는 그 그룹 하나.</summary>
+    /// <summary>Groups that can be drawn and pressed now: those of the visible tab, or that one group in a collapsed
+/// group's panel.</summary>
     function  ShownGroups: TArray<TRibbonGroup>;
     function  GroupBounds(AGroup: TRibbonGroup): TRect;
     function  GroupLauncher(AGroup: TRibbonGroup): TRect;
     function  GroupState(AGroup: TRibbonGroup): TRibbonGroupState;
-    /// <summary>그 축소 단계에서 아이템이 갖는 크기.</summary>
+    /// <summary>Size an item takes at that reduction stage.</summary>
     function  SizeInState(AItem: TRibbonItem; AState: TRibbonGroupState): TRibbonItemSize;
-    /// <summary>그룹의 대화상자 런처를 누른 것과 같다.</summary>
+    /// <summary>Same as pressing the group's dialog launcher.</summary>
     procedure LauncherClick(AGroup: TRibbonGroup);
-    /// <summary>이벤트를 가진 리본 — 접힌 그룹의 판에서는 원래 리본.</summary>
+    /// <summary>The ribbon that has the events: the original ribbon in a collapsed group's panel.</summary>
     function  EventRibbon: TRibbon;
     function  TabFontSize: Integer;
     function  GalleryCellWidth(AItem: TRibbonItem): Integer;
-    /// <summary>갤러리의 한 칸(문단 미리보기와 이름)을 그린다 — 리본 안의 칸과 펼친 판의 칸이 같다.</summary>
+    /// <summary>Draws one gallery cell (paragraph preview and name); cells in the ribbon and in the expanded panel
+/// are the same.</summary>
     procedure PaintGalleryCell(const ACell: TRect; AItem: TRibbonItem; AChoice: Integer; AHot: Boolean);
-    /// <summary>펼친 갤러리 판에서 그 칸의 자리.</summary>
+    /// <summary>Position of that cell in the expanded gallery panel.</summary>
     function  GalleryPanelCell(AChoice: Integer): TRect;
     function  GalleryPanelCellAt(AX, AY: Integer): Integer;
     procedure PaintGalleryPanel;
     function  GalleryPanelRows: Integer;
-    /// <summary>판을 넘겨 그 칸이 보이게 한다.</summary>
+    /// <summary>Scrolls the panel so that the cell is visible.</summary>
     procedure ShowGalleryPanelCell(AChoice: Integer);
-    /// <summary>펼친 갤러리 판에서 칸을 골랐다 — 판을 닫고 연 쪽이 실행한다.</summary>
+    /// <summary>A cell was chosen in the expanded gallery panel: closes the panel and the opener executes.</summary>
     procedure PickGalleryPanelCell(AChoice: Integer);
     /// <summary>
-    ///   창의 어디에 포커스가 있든 리본이 먼저 보는 키(Alt 단독 = 키팁, 키팁 글자, Ctrl+F1).
-    ///   True 면 그 키는 여기서 끝난다.
+    ///   Keys the ribbon sees first wherever the focus is in the window (Alt alone = KeyTips, KeyTip letters,
+    ///   Ctrl+F1). If True the key ends here.
     /// </summary>
     function  HookKey(AKey: Word; ADown, ARepeat: Boolean): Boolean;
-    /// <summary>떠 있는 접힌 그룹의 판을 닫는다(없으면 아무 일도 없다).</summary>
+    /// <summary>Closes the floating panel of a collapsed group (nothing happens if there is none).</summary>
     procedure CloseGroupPopup;
 
-    { --- 렌더 --- }
-    /// <summary>테마와 스타일시트에서 색을 다시 읽는다 — 그릴 때마다 한 번.</summary>
+    { --- Rendering --- }
+    /// <summary>Reads the colors again from the theme and style sheet, once per paint.</summary>
     procedure ResolveColors;
     function  ColorOf(AColor: TRibbonColor): TColor;
     procedure PaintTabStrip;
@@ -735,83 +742,83 @@ type
     procedure AddTabKeyTip(const ARect: TRect; const AText: string);
     procedure PaintTabKeyTips;
 
-    { --- 동작 --- }
+    { --- Actions --- }
     function  BuildItemHint(AItem: TRibbonItem): string;
-    /// <summary>화면 리더에 줄 보충 설명 — 큰 툴팁이 이름 말고 더 알려 줄 것(단축키·설명)이 있을 때만.</summary>
+    /// <summary>Supplementary description for screen readers: only when the large tooltip has more than the name
+/// (shortcut, description).</summary>
     function  UIAItemHelp(AItem: TRibbonItem): string;
     /// <summary>
-    ///   접힌 리본을 <b>본문 위에 떠 있는 판으로</b> 잠시 펼친다(Office 관례).
+    ///   Temporarily expands a minimized ribbon as a panel floating over the body (Office convention).
     /// </summary>
     procedure BeginTempExpand;
     procedure CollapseTemporary;
     /// <summary>
-    ///   전환 동안 부모의 <b>재도색을 아예 멈춘다</b>. 반드시 <see cref="EndLayoutFreeze"/>
-    ///   와 짝지어 쓴다.
+    ///   Stops the parent's repainting altogether during the transition. Always pair it with
+    ///   <see cref="EndLayoutFreeze"/>.
     /// </summary>
     /// <remarks>
-    ///   주의: 리본이 <b>줄어들 때만</b> 검게 번쩍인 이유는, 줄어드는 쪽에서만 '아무도 아직
-    ///   칠하지 않은 영역' 이 생기기 때문이다(커질 때는 리본이 그 자리를 직접 칠한다).
-    ///   전환이 끝난 뒤 다시 그리게 해서는 늦다 — 재배치 중의 <c>SetWindowPos</c> 가
-    ///   그 중간 상태를 이미 화면에 올린다. DWM 합성 타이밍에 따라 올라가기도 하고 아니기도
-    ///   해서 <b>어떤 때는 깜빡이고 어떤 때는 안 깜빡였다</b>.
-    ///   그래서 중간 프레임이 <b>생기지 않게</b> 막고, 끝난 뒤 한 번만 그린다
-    ///   (<c>TErdViewer</c>·<c>TPageControl</c> 이 쓰는 것과 같은 관용구).
+    ///   Warning: the reason the ribbon flashed black only when shrinking is that only shrinking creates
+    ///   'an area nobody has painted yet' (when growing, the ribbon paints that spot itself).
+    ///   Redrawing after the transition is too late: the <c>SetWindowPos</c> during rearrangement already puts that
+    ///   intermediate state on screen. Depending on DWM composition timing it may or may not show, so sometimes
+    ///   it flickered and sometimes not.
+    ///   So intermediate frames are prevented and it draws only once at the end
+    ///   (the same idiom <c>TErdViewer</c> and <c>TPageControl</c> use).
     /// </remarks>
     procedure BeginLayoutFreeze;
-    /// <summary>재도색을 다시 켜고 부모·형제를 한 번에 동기 재도색한다.</summary>
+    /// <summary>Turns repainting back on and synchronously repaints parent and siblings at once.</summary>
     procedure EndLayoutFreeze;
     /// <summary>
-    ///   떠 있는 리본 <b>바깥</b>을 눌렀으면 도로 접는다. 마우스 훅이 부른다.
+    ///   Collapses again if outside the floating ribbon was pressed. Called by the mouse hook.
     /// </summary>
-    /// <param name="AScreenPt">눌린 화면 좌표.</param>
+    /// <param name="AScreenPt">Screen coordinates of the press.</param>
     procedure CollapseIfOutside(const AScreenPt: TPoint);
-    /// <summary>아이템 하나를 실행한다 — 명령·아이템 이벤트·리본 이벤트를 <b>모두</b> 부른다.</summary>
+    /// <summary>Collects the items of the current tab that the keyboard can reach, in screen order.</summary>
     /// <remarks>
-    ///   <para>주의: <b>실행 통로는 셋이고 서로를 막지 않는다.</b> 순서는 아래와 같다.</para>
-    ///   <para>1. <see cref="TRibbonItem.CommandName"/> 이 가리키는 명령 —
-    ///   앱 전역에서 뜻이 같은 동작.<br/>
-    ///   2. <see cref="TRibbonItem.OnClick"/> — <b>이 아이템에만</b> 있는 처리.<br/>
-    ///   3. <see cref="TRibbon.OnItemClick"/> — 어느 아이템이 눌렸든 지나가는 자리
-    ///   (로깅·통계 등).</para>
-    ///   <para>주의: <b>명령이 붙어 있어도 <c>OnClick</c> 을 건너뛰지 않는다.</b> 건너뛰면
-    ///   <c>CommandName</c> 을 채우는 순간 <c>OnClick</c> 이 <b>조용히 죽은 코드</b>가 된다 —
-    ///   컴파일도 통과하고 화면도 멀쩡한데 하던 일만 사라지므로 알아채기가 대단히 어렵다.
-    ///   둘을 함께 채우는 것은 마이그레이션 중에 자연스럽고, "공통 동작 + 이 자리에서만
-    ///   더 하는 일" 이라는 조합 자체가 쓸모 있다. <b>같은 일을 두 번 시키고 싶지 않으면
-    ///   한쪽만 채운다</b> — 컨트롤은 그것을 대신 판단하지 않는다.</para>
-    ///   <para>토글(<c>rikToggle</c>)의 체크 상태는 명령이 있으면 <b>명령이 갖는다</b> —
-    ///   컨트롤이 먼저 뒤집으면 명령의 상태와 어긋난다.</para>
+    ///   Warning: filtered by the same conditions as drawing: items not laid out (empty <c>Bounds</c>),
+    ///   hidden or disabled, and separators are excluded. Hosted controls (<c>rikControl</c>) are excluded too:
+    ///   the control takes focus itself, so the ribbon holding it would make two layers.
+    ///   Focus on something not on screen leaves no way to know where it is.
     /// </remarks>
-    /// <param name="AItem">실행할 아이템. <c>nil</c> 이거나 비활성이면 아무 일도 하지 않는다.</param>
-    /// <summary>지금 탭에서 <b>키보드로 갈 수 있는</b> 아이템을 화면 순서대로 모은다.</summary>
-    /// <remarks>
-    ///   주의: <b>그릴 때와 같은 조건으로 거른다</b> — 배치되지 않았거나(<c>Bounds</c> 가 비었거나)
-    ///   숨겨졌거나 비활성인 것, 구분선은 뺀다. 얹은 컨트롤(<c>rikControl</c>)도 뺀다 —
-    ///   그 컨트롤이 스스로 포커스를 받으므로 리본이 대신 잡으면 두 겹이 된다.
-    ///   화면에 없는 것에 포커스가 가면 <b>어디에 있는지 알 수 없게 된다.</b>
-    /// </remarks>
-    /// <returns>화면 순서(그룹 → 아이템)대로 늘어놓은 배열. 없으면 빈 배열.</returns>
+    /// <returns>Array in screen order (group -> item). Empty if none.</returns>
     function  KeyItems: TArray<TRibbonItem>;
-    /// <summary>키보드 자리를 <paramref name="ADelta"/> 만큼 옮긴다.</summary>
-    /// <param name="ADelta">+1 다음, -1 이전.</param>
+    /// <summary>Moves the keyboard position by <paramref name="ADelta"/>.</summary>
+    /// <param name="ADelta">+1 next, -1 previous.</param>
     procedure MoveKeyItem(ADelta: Integer);
-    /// <summary>위·아래 줄의 아이템으로 옮긴다. 그 방향에 아이템이 없으면 False.</summary>
+    /// <summary>Moves to an item in the row above or below. False if there is no item in that direction.</summary>
     function  MoveKeyItemVertical(ADown: Boolean): Boolean;
-    /// <summary>애플리케이션 단추를 누른 것과 같다.</summary>
+    /// <summary>Same as pressing the application button.</summary>
     procedure ApplicationButtonClick;
     function  IsApplicationKeyTipStored: Boolean;
-    /// <summary>키보드 자리를 지정 아이템으로 옮기고 다시 그린다.</summary>
-    /// <param name="AItem">앉힐 아이템. <c>nil</c> 이면 탭 줄로 올라간다.</param>
+    /// <summary>Moves the keyboard position to the given item and redraws.</summary>
+    /// <param name="AItem">Item to seat. <c>nil</c> goes up to the tab row.</param>
     procedure SetKeyItem(AItem: TRibbonItem);
-    /// <summary>좌표 없이 아이템을 활성화한다 — 키보드·접근성이 쓰는 기본 동작.</summary>
+    /// <summary>Activates an item without coordinates: the default action used by keyboard and accessibility.</summary>
     /// <remarks>
-    ///   주의: 마우스는 <b>아이템 안 어디를</b> 눌렀는지까지 보고 갈라지지만(갤러리 칸,
-    ///   split 의 화살표) 키보드에는 그 좌표가 없다. 여기서는 <b>주 동작</b>을 고른다 —
-    ///   메뉴를 여는 것이 본업인 종류만 펼치고 나머지는 실행한다.
-    ///   펼침을 명시적으로 원하면 Alt+↓ 또는 F4 를 쓴다.
+    ///   Warning: the mouse branches by where in the item it pressed (gallery cell, split arrow), but the
+    ///   keyboard has no such coordinates. Here the primary action is chosen: only kinds whose main job is
+    ///   opening a menu are opened, the rest are executed.
+    ///   To open explicitly, use Alt+↓ or F4.
     /// </remarks>
-    /// <param name="AItem">활성화할 아이템. <c>nil</c> 이거나 비활성이면 아무 일도 없다.</param>
+    /// <param name="AItem">Item to activate. Nothing happens if <c>nil</c> or disabled.</param>
     procedure ActivateItem(AItem: TRibbonItem);
+    /// <summary>Executes one item, calling all of command, item event and ribbon event.</summary>
+    /// <remarks>
+    ///   <para>Warning: there are three execution paths and they do not block each other. The order:</para>
+    ///   <para>1. The command <see cref="TRibbonItem.CommandName"/> points to: an action meaning the same across
+    ///   the whole app.<br/>
+    ///   2. <see cref="TRibbonItem.OnClick"/>: handling that exists only for this item.<br/>
+    ///   3. <see cref="TRibbon.OnItemClick"/>: the place passed whichever item was pressed
+    ///   (logging, statistics etc.).</para>
+    ///   <para>Warning: <c>OnClick</c> is not skipped even with a command. Skipping it would make
+    ///   <c>OnClick</c> silently dead code the moment <c>CommandName</c> is filled: it compiles and the screen
+    ///   looks fine but only the work disappears, which is very hard to notice. Filling both is natural during a
+    ///   migration, and the combination "common action + something extra only here" is useful itself. If you do
+    ///   not want the same thing done twice, fill only one; the control does not judge that for you.</para>
+    ///   <para>The checked state of a toggle (<c>rikToggle</c>) belongs to the command if there is one;
+    ///   flipping it in the control first would disagree with the command's state.</para>
+    /// </remarks>
+    /// <param name="AItem">The item to execute. Does nothing if <c>nil</c> or disabled.</param>
     procedure ExecuteItem(AItem: TRibbonItem);
     { a menu item's handler for one item. Made in a routine, not in the loop that fills the menu: the loop's variables,
       inline ones too, are one for all its passes }
@@ -819,57 +826,57 @@ type
     function ToggleHandler(AItem: TRibbonItem): TNotifyProc;
     function  GalleryCellAt(AItem: TRibbonItem; AX: Integer): Integer;
     /// <summary>
-    ///   갤러리 오른쪽 단추 띠(▲▼⌄)가 차지하는 영역. 갤러리가 아니면 빈 사각형.
+    ///   Area taken by the button band (▲▼⌄) at the right of a gallery. Empty rectangle if not a gallery.
     /// </summary>
     function  GalleryButtonStrip(AItem: TRibbonItem): TRect;
     /// <summary>
-    ///   좌표가 갤러리의 어느 단추 위인지. 0=위로, 1=아래로, 2=펼침, -1=아님.
+    ///   Which gallery button the coordinates are on: 0=up, 1=down, 2=expand, -1=none.
     /// </summary>
     function  GalleryButtonAt(AItem: TRibbonItem; AX, AY: Integer): Integer;
-    /// <summary>갤러리를 좌우로 굴린다(칸 하나씩).</summary>
-    /// <param name="AItem">대상 갤러리 아이템.</param>
-    /// <param name="ADelta">-1=왼쪽, +1=오른쪽.</param>
+    /// <summary>Scrolls a gallery left and right (one cell at a time).</summary>
+    /// <param name="AItem">Target gallery item.</param>
+    /// <param name="ADelta">-1=left, +1=right.</param>
     procedure ScrollGallery(AItem: TRibbonItem; ADelta: Integer);
     procedure ShowGalleryDropdown(AItem: TRibbonItem);
     procedure ShowGroupDropdown(AGroup: TRibbonGroup; AKeyTips: Boolean = False);
-    /// <summary>QAT 오른쪽 끝 '사용자 지정' 메뉴를 펼친다.</summary>
+    /// <summary>Opens the 'customize' menu at the right end of the QAT.</summary>
     procedure ShowQuickAccessMenu;
     /// <summary>
-    ///   메뉴를 띄우되 그동안 <c>FPopupDepth</c> 를 올려 둔다 — 떠 있는 리본이
-    ///   메뉴 클릭을 '바깥 클릭' 으로 오해해 먼저 접히는 것을 막는다.
+    ///   Shows a menu while keeping <c>FPopupDepth</c> raised, so that a floating ribbon does not mistake a menu
+    ///   click for an 'outside click' and collapse first.
     /// </summary>
-    /// <param name="AMenu">띄울 메뉴.</param>
-    /// <param name="AX">화면 X.</param>
-    /// <param name="AY">화면 Y.</param>
+    /// <param name="AMenu">Menu to show.</param>
+    /// <param name="AX">Screen X.</param>
+    /// <param name="AY">Screen Y.</param>
     procedure PopupMenuAt(AMenu: TPopupMenu; AX, AY: Integer);
     /// <summary>
-    ///   아이템의 드롭다운을 펼친다. <c>DropdownMenu</c> → <c>Choices</c> →
-    ///   <c>OnItemDropdown</c> 순으로 찾아 첫 번째로 있는 것을 쓴다.
+    ///   Opens an item's drop-down. Looks in the order <c>DropdownMenu</c> → <c>Choices</c> →
+    ///   <c>OnItemDropdown</c> and uses the first one present.
     /// </summary>
     procedure ShowItemDropdown(AItem: TRibbonItem);
     /// <summary>
-    ///   split 단추에서 <b>화살표 쪽</b>이 차지하는 영역. split 이 아니면 빈 사각형.
+    ///   Area taken by the arrow side of a split button. Empty rectangle if not split.
     /// </summary>
     /// <remarks>
-    ///   주의: 큰 단추는 아래 띠, 작은/보통 단추는 오른쪽 띠다 — Office 와 같다.
-    ///   본문과 화살표가 서로 다른 동작을 하므로 두 영역은 반드시 나뉘어야 한다.
+    ///   Warning: a large button has a bottom band, a small or normal one a right band, like Office.
+    ///   Body and arrow do different things, so the two areas must be separate.
     /// </remarks>
     function  SplitArrowRect(AItem: TRibbonItem): TRect;
 
-    { --- UIA(접근성) 보조 --- }
-    /// <summary>UIA 요소 Id 로 아이템을 되찾는다. 못 찾으면 nil.</summary>
+    { --- UIA (accessibility) helpers --- }
+    /// <summary>Gets an item back by UIA element Id. nil if not found.</summary>
     function  UIAItemById(AId: Integer): TRibbonItem;
-    /// <summary>UIA 요소 Id 로 (접힌) 그룹을 되찾는다. 못 찾으면 nil.</summary>
+    /// <summary>Gets a (collapsed) group back by UIA element Id. nil if not found.</summary>
     function  UIAGroupById(AId: Integer): TRibbonGroup;
-    /// <summary>클라이언트 사각형을 화면 좌표로 옮긴다(UIA 는 화면 좌표를 쓴다).</summary>
+    /// <summary>Converts a client rectangle to screen coordinates (UIA uses screen coordinates).</summary>
     function  UIAScreenRect(const ARect: TRect): TRect;
     function  IsQuickAccessStored: Boolean;
     function  IsTabsStored: Boolean;
   protected
     function  FollowsFormFont: Boolean; override;
-    /// <summary>디자인 중 그 점의 탭·단추.</summary>
+    /// <summary>Tab or button at the point during design.</summary>
     function  DesignItemAt(AX, AY: Integer): TPersistent; override;
-    /// <summary>디자인 중 탭을 누르면 그것으로 넘긴다.</summary>
+    /// <summary>Clicking a tab during design switches to it.</summary>
     procedure DesignItemClick(AItem: TPersistent); override;
     procedure DblClick; override;
     function  DoMouseWheel(AShift: TShiftState; AWheelDelta: Integer;
@@ -881,108 +888,108 @@ type
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
     procedure Loaded; override;
     procedure Resize; override;
-    /// <summary>글꼴·배율이 바뀌어 <b>글자 폭이 달라졌을 때</b> 배치를 버린다.</summary>
+    /// <summary>Discards the layout when a font or scale change changed text widths.</summary>
     /// <remarks>
-    ///   주의: 리본은 항목·그룹 폭을 <c>MeasureItem</c>/<c>MeasureGroup</c> 으로 <b>재서
-    ///   들고 있다</b>(<c>FLayoutValid</c>). 조상의 기본 구현은 다시 그리기만 하므로,
-    ///   이 훅을 세우지 않으면 글꼴이 바뀌어도 <b>옛 글자 폭으로 잡은 폭</b>이 그대로 남아
-    ///   캡션이 잘린다 — 긴 항목에서만 드러나 원인을 배치가 아닌 곳에서 찾게 된다.
-    ///   주의: <c>ChangeScale</c> 도 이 훅을 거치므로 DPI 변경까지 함께 덮인다.
+    ///   Warning: the ribbon measures and keeps item and group widths with <c>MeasureItem</c>/
+    ///   <c>MeasureGroup</c> (<c>FLayoutValid</c>). The ancestor's default implementation only repaints, so without
+    ///   this hook widths computed with the old text widths remain after a font change and captions are cut:
+    ///   it shows only on long items, leading you to look for the cause outside layout.
+    ///   Warning: <c>ChangeScale</c> also goes through this hook, so DPI changes are covered too.
     /// </remarks>
     procedure MetricsChanged; override;
     function  KeepsFontOffsets: Boolean; override;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
     /// <summary>
-    ///   키보드로 리본을 훑고 실행한다 — ←/→ 이동, ↓ 진입, ↑·Esc 복귀, Enter/Space 실행.
+    ///   Traverses and executes the ribbon by keyboard: ←/→ move, ↓ enter, ↑/Esc go back, Enter/Space execute.
     /// </summary>
     /// <remarks>
-    ///   주의: <b>키보드로 리본에 들어올 수 있어야 한다</b> — <see cref="UIAElements"/> 가 빠른
-    ///   실행 도구 모음·탭·그룹·아이템을 내므로, 키 처리가 없으면 <b>스크린 리더에는 다 읽히는데
-    ///   조작할 방법이 없는</b> 상태가 된다(툴바와 같은 규칙).
-    ///   <para>자리는 두 층이다 — <b>탭 줄</b>과 <b>아이템</b>. ←/→ 는 그 층 안에서 옮기고,
-    ///   ↓ 로 탭 줄에서 아이템으로 내려가며 ↑ 로 돌아온다. 접혀 있으면 ↓ 가 먼저 펼친다
-    ///   (Office 관례).</para>
-    ///   <para>빠른 실행 도구 모음은 이 순회에 넣지 않았다 — 키팁(Alt)으로 닿는 자리이고,
-    ///   화살표 순회에 끼우면 탭과 아이템 사이에 세 번째 층이 생겨 어디 있는지 알기 어려워진다.</para>
+    ///   Warning: the ribbon must be reachable by keyboard: <see cref="UIAElements"/> exposes the quick
+    ///   access toolbar, tabs, groups and items, so without key handling screen readers read everything but there
+    ///   is no way to operate it (the same rule as the toolbar).
+    ///   <para>There are two layers of position, the tab row and the items. ←/→ move within the
+    ///   layer, ↓ goes from the tab row down to items and ↑ comes back. If minimized, ↓ expands first
+    ///   (Office convention).</para>
+    ///   <para>The quick access toolbar is not in this traversal: it is reached by KeyTips (Alt), and putting it in
+    ///   the arrow traversal would make a third layer between tabs and items, making it hard to know where you
+    ///   are.</para>
     /// </remarks>
-    /// <param name="AKey">눌린 가상 키 코드. 처리했으면 0 으로 지운다.</param>
-    /// <param name="AShift">보조 키 상태.</param>
+    /// <param name="AKey">The virtual key code pressed. Cleared to 0 if handled.</param>
+    /// <param name="AShift">Modifier key state.</param>
     procedure KeyDown(var AKey: Word; AShift: TShiftState); override;
-    /// <summary>키팁 배지가 떠 있는 동안 <b>Alt 없는 맨 글자</b>를 키팁으로 받는다.</summary>
+    /// <summary>While KeyTip badges are shown, takes plain letters without Alt as KeyTips.</summary>
     /// <remarks>
-    ///   Alt 를 누른 채 친 글자는 <c>CM_DIALOGCHAR</c> 로 따로 들어온다 — 여기 오는 것은
-    ///   Alt 를 뗀 뒤 이어 치는 글자다(Office 의 Alt→H→B 와 같은 흐름).
+    ///   Letters typed while holding Alt arrive separately by <c>CM_DIALOGCHAR</c>; what comes here are the letters
+    ///   typed after releasing Alt (the same flow as Office's Alt→H→B).
     /// </remarks>
-    /// <param name="AKey">눌린 문자. 처리했으면 <c>#0</c> 으로 지운다.</param>
+    /// <param name="AKey">The character pressed. Cleared to <c>#0</c> if handled.</param>
     procedure KeyPress(var AKey: Char); override;
-    /// <summary>Alt 를 <b>단독으로</b> 눌렀다 떼면 키팁 배지를 켜고 끈다.</summary>
+    /// <summary>Pressing and releasing Alt alone toggles the KeyTip badges.</summary>
     /// <remarks>
-    ///   주의: <b>일반 <c>TWinForm</c> 에 얹힌 리본도 배지를 띄운다</b> — 배지가 안 뜨면 키팁은
-    ///   <b>어떤 글자인지 이미 아는 사람만</b> 쓸 수 있고, 배울 방법이 없다.
-    ///   <para>리본이 포커스를 가지므로(<see cref="KeyDown"/>) 자기 포커스일 때는
-    ///   스스로 받는다. <b>포커스가 다른 컨트롤에 있을 때까지</b> 잡으려면
-    ///   여전히 <see cref="TRibbonForm"/> 이 필요하다 — Alt 는 포커스를 가진 창에만 간다.</para>
+    ///   Warning: a ribbon on an ordinary <c>TWinForm</c> shows badges too: without badges KeyTips are usable
+    ///   only by those who already know the letters and cannot be learned.
+    ///   <para>The ribbon takes focus (<see cref="KeyDown"/>), so when it has focus it handles this itself. To catch
+    ///   it even when focus is in another control, <see cref="TRibbonForm"/> is still needed: Alt goes only
+    ///   to the focused window.</para>
     /// </remarks>
-    /// <param name="AKey">떼어진 가상 키 코드.</param>
-    /// <param name="AShift">보조 키 상태.</param>
+    /// <param name="AKey">The released virtual key code.</param>
+    /// <param name="AShift">Modifier key state.</param>
     procedure KeyUp(var AKey: Word; AShift: TShiftState); override;
     procedure DoEnter; override;
     procedure DoExit; override;
     procedure WMGetDlgCode(var AMessage: TWMGetDlgCode); message WM_GETDLGCODE;
     /// <summary>
-    ///   얹은 컨트롤이 둥근 모서리 바깥을 메울 때 물어보는 '실제로 칠하는 색'.
+    ///   The 'color actually painted' that a hosted control asks for when filling outside its rounded corners.
     /// </summary>
-    /// <returns>그룹 영역의 배경색.</returns>
+    /// <returns>Background color of the group area.</returns>
     function  PaintedBgColor: TColor; override;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
-    /// <summary>현재 테마 색을 리본 전체에 다시 적용합니다.</summary>
+    /// <summary>Reapplies the current theme colors to the whole ribbon.</summary>
     procedure ApplyTheme; override;
 
-    /// <summary>배치를 다시 계산하게 한다(다음 그리기에서 반영).</summary>
+    /// <summary>Makes the layout be recalculated (reflected at the next paint).</summary>
     procedure InvalidateLayout;
 
-    /// <summary>리본이 필요로 하는 높이. <c>Align=alTop</c> 이면 이 값으로 맞춰진다.</summary>
-    /// <returns>픽셀 높이.</returns>
+    /// <summary>The height the ribbon needs. With <c>Align=alTop</c> it is set to this value.</summary>
+    /// <returns>Height in pixels.</returns>
     function CalcHeight: Integer;
 
-    /// <summary>좌표 위의 아이템을 찾는다.</summary>
-    /// <param name="AX">클라이언트 X.</param>
-    /// <param name="AY">클라이언트 Y.</param>
-    /// <returns>찾은 아이템. 없으면 nil.</returns>
+    /// <summary>Finds the item at the coordinates.</summary>
+    /// <param name="AX">Client X.</param>
+    /// <param name="AY">Client Y.</param>
+    /// <returns>The item found. nil if none.</returns>
     function ItemAt(AX, AY: Integer): TRibbonItem;
-    /// <summary>좌표 위의 탭 인덱스를 찾는다.</summary>
-    /// <param name="AX">클라이언트 X.</param>
-    /// <param name="AY">클라이언트 Y.</param>
-    /// <returns>탭 인덱스. 없으면 -1.</returns>
+    /// <summary>Finds the tab index at the coordinates.</summary>
+    /// <param name="AX">Client X.</param>
+    /// <param name="AY">Client Y.</param>
+    /// <returns>Tab index. -1 if none.</returns>
     function TabAt(AX, AY: Integer): Integer;
 
     /// <summary>
-    ///   키팁 1단계를 시작한다 — 탭 글자 배지만 보인다. 보통 호스트 폼이
-    ///   Alt 키를 뗀 순간 호출한다(<see cref="TRibbonForm"/> 이 이미 한다).
+    ///   Starts KeyTip stage 1: only the tab letter badges are shown. Usually the host form calls it the moment the
+    ///   Alt key is released (<see cref="TRibbonForm"/> already does).
     /// </summary>
     procedure BeginKeyTips;
-    /// <summary>키팁을 끝낸다(배지를 거둔다).</summary>
+    /// <summary>Ends KeyTips (removes the badges).</summary>
     procedure EndKeyTips;
 
     /// <summary>
-    ///   아이템을 빠른 실행 도구 모음에 넣는다. 같은 명령·같은 캡션이 이미 있으면
-    ///   아무 일도 하지 않는다.
+    ///   Puts an item on the quick access toolbar. Does nothing if the same command or caption is already there.
     /// </summary>
-    /// <param name="AItem">원본 아이템. 속성만 복사되며 원본은 그대로 둔다.</param>
-    /// <returns>새로 만든 QAT 아이템. 이미 있었으면 그 아이템.</returns>
+    /// <param name="AItem">Original item. Only properties are copied; the original stays.</param>
+    /// <returns>The new QAT item, or the existing one if already there.</returns>
     function AddToQuickAccess(AItem: TRibbonItem): TRibbonItem;
-    /// <summary>빠른 실행 도구 모음에서 아이템을 뺀다.</summary>
-    /// <param name="AItem">QAT 안의 아이템. 다른 곳의 아이템이면 무시한다.</param>
+    /// <summary>Removes an item from the quick access toolbar.</summary>
+    /// <param name="AItem">Item in the QAT. Items from elsewhere are ignored.</param>
     procedure RemoveFromQuickAccess(AItem: TRibbonItem);
-    /// <summary>이 아이템과 같은 것이 이미 QAT 에 있는지.</summary>
-    /// <param name="AItem">확인할 아이템.</param>
-    /// <returns>있으면 그 QAT 아이템, 없으면 nil.</returns>
+    /// <summary>Whether the same as this item is already on the QAT.</summary>
+    /// <param name="AItem">Item to check.</param>
+    /// <returns>That QAT item if present, else nil.</returns>
     function FindInQuickAccess(AItem: TRibbonItem): TRibbonItem;
 
-    { IAccessibleControl — 화면 리더·UI 자동화에 탭>그룹>아이템 3계층을 그대로 노출한다. }
+    { IAccessibleControl: exposes the three levels tab>group>item to screen readers and UI automation as they are. }
     function  UIARole: TUIARole;
     function  UIAName: string;
     function  UIAValue: string;
@@ -1007,76 +1014,80 @@ type
     procedure UIAExpandSelf(const AExpand: Boolean);
     function  UIACanSelectMultiple: Boolean;
     /// <summary>
-    ///   키팁 단계에서 글자 하나를 처리한다. 1단계면 탭을 고르고 2단계로 넘어가며,
-    ///   2단계면 그 탭의 아이템·그룹을 찾아 실행한다.
+    ///   Handles one letter at a KeyTip stage. In stage 1 it chooses a tab and goes to stage 2; in stage 2 it finds
+    ///   and executes an item or group of that tab.
     /// </summary>
-    /// <param name="AChar">눌린 글자(대소문자 무관).</param>
-    /// <returns>이 글자를 소비했으면 True.</returns>
+    /// <param name="AChar">The letter pressed (case-insensitive).</param>
+    /// <returns>True if the letter was consumed.</returns>
     function ProcessKeyTip(AChar: Char): Boolean;
 
-    /// <summary>지금 보이는 탭.</summary>
+    /// <summary>The tab visible now.</summary>
     property ActiveTab: TRibbonTab read GetActiveTab;
-    /// <summary>지금 키팁 단계.</summary>
+    /// <summary>The current KeyTip stage.</summary>
     property KeyTipStage: TRibbonKeyTipStage read FKeyTipStage;
   published
-    /// <summary>보이는 탭의 인덱스.</summary>
+    /// <summary>Index of the visible tab.</summary>
     property ActiveTabIndex: Integer read FActiveTabIndex write SetActiveTabIndex default 0;
-    /// <summary>애플리케이션 단추의 글자. 비우면(기본) 현재 언어의 번역을 쓴다.</summary>
+    /// <summary>Text of the application button. If empty (default), the translation of the current language is
+/// used.</summary>
     /// <remarks>
-    ///   주의: 값을 넣으면 <b>번역보다 앞선다</b> — 앱이 정한 이름(예: 제품명)을 쓰려는 것이므로
-    ///   언어를 바꿔도 그대로 둔다. 번역을 따르게 하려면 <b>비워 둔다</b>.
+    ///   Warning: a value here takes precedence over the translation: it is meant for a name the app chose
+    ///   (e.g. the product name), so it stays when the language changes. To follow the translation, leave it
+    ///   empty.
     /// </remarks>
     property ApplicationCaption: string read FApplicationCaption write SetApplicationCaption;
-    /// <summary>애플리케이션 단추의 키팁(Alt 뒤에 치는 글자). 기본은 Office 와 같은 F.</summary>
+    /// <summary>KeyTip of the application button (the letter typed after Alt). F by default, like Office.</summary>
     property ApplicationKeyTip: string read FApplicationKeyTip write FApplicationKeyTip stored IsApplicationKeyTipStored;
     /// <summary>
-    ///   파일 단추를 눌렀을 때 펼칠 백스테이지. 지정하지 않으면
-    ///   <see cref="OnApplicationClick"/> 만 발생한다.
+    ///   Backstage opened when the File button is pressed. If not set, only <see cref="OnApplicationClick"/>
+    ///   occurs.
     /// </summary>
     property Backstage: TBackstage read FBackstage write SetBackstage;
-    /// <summary>그룹 영역의 높이(96DPI 논리값). 기본 92.</summary>
+    /// <summary>Height of the group area (96 DPI logical value). Default 92.</summary>
     property GroupHeight: Integer read FGroupHeight write SetGroupHeight default 106;
-    /// <summary>아이템이 <c>ImageIndex</c> 로 참조할 이미지 목록.</summary>
+    /// <summary>Image list items refer to by <c>ImageIndex</c>.</summary>
     property Images: TImageList read FImages write SetImages;
-    /// <summary>True 면 탭 줄만 남기고 그룹 영역을 접는다.</summary>
+    /// <summary>If True, only the tab row remains and the group area is minimized.</summary>
     property Minimized: Boolean read FMinimized write SetMinimized default False;
-    /// <summary>빠른 실행 도구 모음에 놓을 아이템들.</summary>
+    /// <summary>Items placed on the quick access toolbar.</summary>
     property QuickAccess: TRibbonItems read FQuickAccess write SetQuickAccess stored IsQuickAccessStored;
-    /// <summary>True(기본)면 왼쪽 위에 애플리케이션 단추를 그린다.</summary>
+    /// <summary>If True (default), the application button is drawn at the top left.</summary>
     property ShowApplicationButton: Boolean read FShowApplicationButton
       write SetShowApplicationButton default True;
-    /// <summary>True(기본)면 빠른 실행 도구 모음을 그린다.</summary>
+    /// <summary>If True (default), the quick access toolbar is drawn.</summary>
     property ShowQuickAccess: Boolean read FShowQuickAccess write SetShowQuickAccess default True;
     /// <summary>
-    ///   빠른 실행 도구 모음을 제목 표시줄에 올린다(Office 의 기본 자리). 폼이 <c>TFramelessForm</c> 일 때만
-    ///   올라가고, 다른 폼에서는 리본 안의 줄에 남는다. 디자인 중에는 늘 리본 안에 보인다.
+    ///   Puts the quick access toolbar on the title bar (Office's default place). It goes there only when the form
+    ///   is a <c>TFramelessForm</c>; on other forms it stays in the row inside the ribbon. During design it is
+    ///   always shown inside the ribbon.
     /// </summary>
     property QuickAccessInTitleBar: Boolean read FQuickAccessInTitleBar write SetQuickAccessInTitleBar default False;
-    /// <summary>탭 목록.</summary>
+    /// <summary>List of tabs.</summary>
     property Tabs: TRibbonTabs read FTabs write SetTabs stored IsTabsStored;
 
-    /// <summary>애플리케이션 단추를 눌렀을 때(백스테이지를 여는 자리).</summary>
+    /// <summary>When the application button is pressed (the place to open the backstage).</summary>
     property OnApplicationClick: TNotifyEvent read FOnApplicationClick write FOnApplicationClick;
-    /// <summary>어느 그룹이든 대화상자 런처를 눌렀을 때.</summary>
+    /// <summary>When the dialog launcher of any group is pressed.</summary>
     property OnGroupLauncherClick: TRibbonGroupEvent read FOnGroupLauncherClick
       write FOnGroupLauncherClick;
-    /// <summary>어느 아이템이든 눌렸을 때 — 아이템의 명령·<c>OnClick</c> 이 <b>모두 끝난 뒤</b>.</summary>
+    /// <summary>When any item is pressed: after the item's command and <c>OnClick</c> have all
+/// finished.</summary>
     /// <remarks>
-    ///   주의: 아이템별 처리가 아니라 <b>지나가는 자리</b>다(로깅·통계·상태표시줄 갱신).
-    ///   아이템 하나에만 있는 동작은 <see cref="TRibbonItem.OnClick"/> 에 둔다.
+    ///   Warning: this is not per-item handling but a place passed through (logging, statistics, status bar
+    ///   updates). Put behavior specific to one item in <see cref="TRibbonItem.OnClick"/>.
     /// </remarks>
     property OnItemClick: TRibbonItemEvent read FOnItemClick write FOnItemClick;
     /// <summary>
-    ///   드롭다운/split 아이템의 화살표를 눌렀을 때. <c>DropdownMenu</c> 도
-    ///   <c>Choices</c> 도 없을 때만 발생하므로, 메뉴를 그때그때 만들어 띄우는 자리다.
+    ///   When the arrow of a drop-down/split item is pressed. Occurs only when there is neither <c>DropdownMenu</c>
+    ///   nor <c>Choices</c>, so it is the place to build and show a menu on the fly.
     /// </summary>
     property OnItemDropdown: TRibbonItemEvent read FOnItemDropdown write FOnItemDropdown;
-    /// <summary>갤러리의 칸을 직접 그린다(리본 안의 칸과 펼친 판의 칸 모두).</summary>
+    /// <summary>Draws a gallery cell yourself (both cells in the ribbon and in the expanded panel).</summary>
     property OnDrawGalleryCell: TRibbonDrawGalleryCellEvent read FOnDrawGalleryCell write FOnDrawGalleryCell;
-    /// <summary>보이는 탭이 바뀌었을 때.</summary>
+    /// <summary>When the visible tab changes.</summary>
     property OnTabChange: TNotifyEvent read FOnTabChange write FOnTabChange;
 
-    /// <summary>리본은 폼 위에 붙는 것이 기본이다.</summary>
+    /// <summary>A ribbon is attached at the top of the form by default.</summary>
     property Align default alTop;
     property Anchors;
     property Color;
@@ -1085,57 +1096,58 @@ type
     property PopupMenu;
     property ShowHint;
     property Visible;
-    /// <summary>리본은 촘촘한 밀도가 기본이다.</summary>
+    /// <summary>A ribbon is compact density by default.</summary>
     property Density default cdCompact;
   end;
 
   /// <summary>
-  ///   주의: <b>캡션 병합형</b> 리본 폼 — 빠른 실행 도구 모음이 <b>제목 표시줄 안</b>에
-  ///   들어간다(Office·DevExpress <c>TdxRibbonForm</c> 과 같은 모양).
+  ///   Warning: a caption-merged ribbon form: the quick access toolbar goes inside the title bar
+  ///   (the same look as Office and DevExpress <c>TdxRibbonForm</c>).
   /// </summary>
   /// <remarks>
-  ///   <para>OS 캡션을 지우고 클라이언트 영역에 캡션을 그리는 일은 이미
-  ///   <see cref="TFramelessForm"/> 이 하고 있다 — 여기서 다시 만들지 않는다.
-  ///   QAT 는 캡션바가 이미 제공하는 <b>호스트 버튼</b>(<c>CaptionButtons</c>)으로
-  ///   옮겨 그린다. 리본 자신의 QAT 줄은 꺼서 한 줄(약 26px)을 돌려받는다.</para>
-  ///   <para>주의: NC 영역에 D2D 캡션을 그리는 <see cref="TForm"/> 방식으로는 이 모양을
-  ///   낼 수 없다 — Win11 DWM 이 그 위를 덮는다. 그래서 조상을 프레임리스로 잡는다.</para>
+  ///   <para>Removing the OS caption and drawing the caption in the client area is already done by
+  ///   <see cref="TFramelessForm"/>; it is not rebuilt here. The QAT is moved to the host buttons
+  ///   (<c>CaptionButtons</c>) the caption bar already provides and drawn there. The ribbon's own QAT row is turned
+  ///   off, getting one row (about 26px) back.</para>
+  ///   <para>Warning: this look cannot be produced the <see cref="TForm"/> way of drawing a D2D caption in the NC
+  ///   area, since Win11 DWM covers it. So the ancestor is frameless.</para>
   /// </remarks>
   TRibbonCaptionForm = class(TFramelessForm)
   private
     FRibbon: TRibbon;
 
-    /// <summary>QAT 아이템을 캡션 호스트 버튼으로 옮겨 담는다.</summary>
+    /// <summary>Moves the QAT items into caption host buttons.</summary>
     procedure SyncQuickAccessToCaption;
-    /// <summary>캡션에 얹힌 QAT 버튼을 눌렀을 때 원래 리본 아이템을 실행한다.</summary>
+    /// <summary>Executes the original ribbon item when a QAT button on the caption is pressed.</summary>
     procedure CaptionQatClick(ASender: TObject);
   protected
     procedure InitializeNewForm; override;
     procedure KeyDown(var AKey: Word; AShift: TShiftState); override;
   public
     /// <summary>
-    ///   리본의 QAT 를 제목 표시줄로 옮겨 다시 그린다. <c>Ribbon.QuickAccess</c> 를
-    ///   코드로 바꾼 뒤 한 번 부르면 된다.
+    ///   Moves the ribbon's QAT to the title bar and redraws it. Call once after changing
+    ///   <c>Ribbon.QuickAccess</c> from code.
     /// </summary>
     procedure RefreshMergedCaption;
 
-    /// <summary>이 폼이 소유한 리본.</summary>
+    /// <summary>The ribbon this form owns.</summary>
     property Ribbon: TRibbon read FRibbon;
   end;
 
   /// <summary>
-  ///   리본을 캡션 자리까지 끌어올린 폼. 리본 탭이 제목 표시줄과 한 줄로 합쳐집니다.
+  ///   A form with the ribbon raised up into the caption spot. The ribbon tabs merge with the title bar into one
+  ///   row.
   /// </summary>
   TRibbonForm = class(TForm)
   private
     FRibbon: TRibbon;
   public
     /// <summary>
-    ///   <c>.dfm</c> 없이 폼을 만듭니다. 리본과 캡션 병합에 필요한 초기화를 함께 합니다.
+    ///   Creates the form without a form file, doing the initialization needed for the ribbon and caption merge.
     /// </summary>
     constructor CreateNew(AOwner: TComponent; ADummy: Integer = 0); override;
 
-    /// <summary>이 폼이 소유한 리본.</summary>
+    /// <summary>The ribbon this form owns.</summary>
     property Ribbon: TRibbon read FRibbon;
   end;
 

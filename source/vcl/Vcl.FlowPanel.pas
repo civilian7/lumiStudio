@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   자동 흐름 배치 컨테이너. VCL TFlowPanel 대응 SC D2D 버전.
+///   Automatic flow layout container. Platform D2D version of VCL TFlowPanel.
 /// </summary>
 unit Vcl.FlowPanel;
 
@@ -21,7 +21,7 @@ uses
 
 type
   /// <summary>
-  ///   흐름 방향.
+  ///   Flow direction.
   /// </summary>
   TFlowDirection = (
     fdLeftToRight,
@@ -29,9 +29,9 @@ type
   );
 
   /// <summary>
-  ///   자동 흐름 배치 컨테이너. VCL TFlowPanel 대응.
-  ///   자식 컨트롤을 행 또는 열 방향으로 자동 배치합니다.
-  ///   테두리(ShowBorder/BorderColor/CornerRadius/BorderEdges)는 base 에서 관리합니다.
+  ///   Automatic flow layout container. Counterpart of VCL TFlowPanel.
+  ///   Places child controls automatically in rows or columns.
+  ///   The border (ShowBorder/BorderColor/CornerRadius/BorderEdges) is managed by the base.
   /// </summary>
   TCustomFlowPanel = class(TCustomContainer)
   private
@@ -49,18 +49,18 @@ type
     procedure ReadZeroPaddingSides(AReader: TReader);
     procedure WriteZeroPaddingSides(AWriter: TWriter);
   protected
-    /// <summary>0 인 Padding 변을 <c>ZeroPaddingSides</c>(비트: 왼·위·오른·아래)로 적는다.</summary>
+    /// <summary>Records the Padding sides that are 0 in <c>ZeroPaddingSides</c> (bits: left, top, right, bottom).</summary>
     procedure DefineProperties(AFiler: TFiler); override;
     procedure AlignControls(AControl: TControl; var ARect: TRect); override;
   public
     constructor Create(AOwner: TComponent); override;
 
   published
-    { 주의: 상속 프로퍼티 재노출 — <b>published</b> 여야 한다. <b>public</b> 이면 코드로는
-      쓸 수 있어도 오브젝트 인스펙터에 안 보이고 .dfm 에도 저장되지 않는다(디자이너에서
-      Padding 을 줄 수 없다). 생성자 기본값은 (8,8,8,8) 이라 그대로면 Padding 을 쓰지 않는다.
-      주의: TPadding 의 각 변은 published default 가 0 이라 0 인 변은 .dfm 에 남지 않는다 —
-      읽으면 생성자의 8 이 되살아나므로 0 인 변은 ZeroPaddingSides 로 따로 적는다. }
+    { Warning: re-exposed inherited property - it must be published. As public it can be used in code but does not show
+      in the object inspector and is not saved in .dfm (Padding cannot be given in the designer). The constructor
+      default is (8,8,8,8), so leaving it means not using Padding.
+      Warning: the published default of each TPadding side is 0, so a side of 0 is not left in .dfm - reading would
+      bring back the constructor's 8, so sides of 0 are recorded separately in ZeroPaddingSides. }
     property Align;
     property AlignWithMargins;
     property Anchors;
@@ -85,19 +85,19 @@ type
     property OnMouseUp;
     property OnResize;
     /// <summary>
-    ///   흐름 방향 (기본 fdLeftToRight). 좌→우 행 우선 또는 상→하 열 우선.
+    ///   Flow direction (default fdLeftToRight). Left-to-right rows first or top-to-bottom columns first.
     /// </summary>
     property FlowStyle: TFlowDirection read FFlowStyle write SetFlowStyle default fdLeftToRight;
     /// <summary>
-    ///   자동 줄바꿈 여부 (기본 True). 자식이 경계를 넘으면 다음 행/열로 넘깁니다.
+    ///   Automatic wrapping (default True). A child that would cross the boundary goes to the next row or column.
     /// </summary>
     property AutoWrap: Boolean read FAutoWrap write SetAutoWrap default True;
     /// <summary>
-    ///   자식 간 수평 간격 (96DPI 논리값, 기본 6).
+    ///   Horizontal gap between children (96 DPI logical value, default 6).
     /// </summary>
     property HSpacing: Integer read FHSpacing write SetHSpacing default 6;
     /// <summary>
-    ///   자식 간 수직 간격 (96DPI 논리값, 기본 6).
+    ///   Vertical gap between children (96 DPI logical value, default 6).
     /// </summary>
     property VSpacing: Integer read FVSpacing write SetVSpacing default 6;
   end;

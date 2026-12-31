@@ -1,15 +1,15 @@
 ﻿{******************************************************************************}
 {                                                                              }
-{       JWT 추가 알고리즘 — PS256(RSA-PSS) + EdDSA(Ed25519)                     }
+{       Additional JWT algorithms: PS256(RSA-PSS) + EdDSA(Ed25519)                     }
 {                                                                              }
 {******************************************************************************}
 unit Net.JwtAlg;
 
 (*
-  - PS256: RSASSA-PSS + SHA-256(RFC 7518 §3.5). 키는 RSA(2048+).
-  - EdDSA(Ed25519): Edwards-curve DSA, hash 없음(키 자체가 prehash). 서명 64B.
+  - PS256: RSASSA-PSS + SHA-256 (RFC 7518 §3.5). The key is RSA (2048+).
+  - EdDSA (Ed25519): Edwards-curve DSA, no hash (the key itself is the prehash). 64B signature.
 
-  사용:
+  Usage:
     var Key := TOpenSSLCrypto.GenerateEd25519Key;
     try
       var Tok := EncodeEdDSA(Claims, Key, 3600);
@@ -34,20 +34,20 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>PS256·EdDSA JWT 모듈의 예외 타입.</summary>
+  /// <summary>Exception type of the PS256/EdDSA JWT module.</summary>
   EJwtAlg = class(Exception);
 
-/// <summary>PS256(RSA-PSS SHA-256) JWT 를 발급한다. AExpiresInSec 가 0보다 크면 exp 를 자동으로 붙인다.</summary>
+/// <summary>Issues a PS256 (RSA-PSS SHA-256) JWT. Adds exp automatically if AExpiresInSec is greater than 0.</summary>
 function EncodePS256(const AClaims: TJsonObject; const APKey: PEVP_PKEY;
   const AExpiresInSec: Integer = 0): string;
-/// <summary>PS256 JWT 의 서명과 exp(필수)·nbf 를 검증한다. 성공하면 클레임을 AClaims 로 돌려준다(호출자 소유).</summary>
+/// <summary>Verifies the signature and exp (required) and nbf of a PS256 JWT. On success returns the claims in AClaims (owned by the caller).</summary>
 function TryDecodePS256(const AToken: string; const APKey: PEVP_PKEY;
   out AClaims: TJsonObject): Boolean;
 
-/// <summary>Ed25519 기반 EdDSA JWT 를 발급한다. AExpiresInSec 가 0보다 크면 exp 를 자동으로 붙인다.</summary>
+/// <summary>Issues an Ed25519-based EdDSA JWT. Adds exp automatically if AExpiresInSec is greater than 0.</summary>
 function EncodeEdDSA(const AClaims: TJsonObject; const APKey: PEVP_PKEY;
   const AExpiresInSec: Integer = 0): string;
-/// <summary>EdDSA JWT 의 서명과 exp(필수)·nbf 를 검증한다. 성공하면 클레임을 AClaims 로 돌려준다(호출자 소유).</summary>
+/// <summary>Verifies the signature and exp (required) and nbf of an EdDSA JWT. On success returns the claims in AClaims (owned by the caller).</summary>
 function TryDecodeEdDSA(const AToken: string; const APKey: PEVP_PKEY;
   out AClaims: TJsonObject): Boolean;
 

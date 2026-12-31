@@ -1,20 +1,20 @@
 ﻿unit Net.HttpAuth;
 
 {
-  HTTP 인증 계층.
+  HTTP authentication layer.
 
-  - IAuthPrincipal: 인증된 주체(subject/claims/roles). 미들웨어가 요청의 보관함(THttpContext.Items)에
-    부착하고, 핸들러는 GetPrincipal(AContext) 로 읽는다.
-  - TJwt: JWT(HS256) 발급/검증(base64url + HMAC-SHA256 + exp). 로그인 엔드포인트에서
-    TJwt.Encode 로 토큰을 발급한다.
-  - THttpAuth: 인증/인가 미들웨어
-      Bearer(secret)        - Authorization: Bearer <jwt> 검증 → principal 부착
-      ApiKey(header, valid) - API 키 검증 → principal 부착
-      RequireAuthenticated  - 미인증 시 401
-      RequireRole(role)     - 미인증 401 / 역할 미달 403
+  - IAuthPrincipal: the authenticated principal (subject/claims/roles). Middleware attaches it to the request's
+    store (THttpContext.Items), and handlers read it with GetPrincipal(AContext).
+  - TJwt: issues and verifies JWT (HS256) (base64url + HMAC-SHA256 + exp). A login endpoint issues tokens with
+    TJwt.Encode.
+  - THttpAuth: authentication/authorization middleware
+      Bearer(secret)        - verifies Authorization: Bearer <jwt> → attaches principal
+      ApiKey(header, valid) - verifies an API key → attaches principal
+      RequireAuthenticated  - 401 if not authenticated
+      RequireRole(role)     - 401 if not authenticated / 403 if role is missing
 
-  사용 예:
-    Server.Router.Use(THttpAuth.Bearer('secret'));     // 전역: 토큰 있으면 주체 부착
+  Example:
+    Server.Router.Use(THttpAuth.Bearer('secret'));     // global: attaches the principal if there is a token
     Server.Router.Use('/admin', THttpAuth.RequireRole('admin'));
     Server.Router.Get('/me', procedure(AContext: THttpContext) begin
       var P := GetPrincipal(AContext); AContext.Reply.Text(P.Subject); end);
@@ -47,56 +47,56 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>인증 거부(401·403) 응답의 <b>본문</b>을 만드는 규칙.</summary>
-  /// <param name="AContext">요청. 상태 코드까지 이 프로시저가 보낸다.</param>
-  /// <param name="AStatus">401 또는 403.</param>
+  /// <summary>Rule that builds the body of an authentication rejection (401, 403) response.</summary>
+  /// <param name="AContext">The request. This procedure sends it, including the status code.</param>
+  /// <param name="AStatus">401 or 403.</param>
   /// <remarks>
-  ///   <para>주의: <b>왜 훅인가.</b> 이 유닛은 HTTP 계층이라 상위(REST)의 오류 표현
-  ///   (RFC 9457 <c>problem+json</c> 등)을 알 수 없다. 그렇다고 <c>SendStatus</c> 로
-  ///   <c>text/plain</c> 을 내면, 나머지 오류를 전부 한 모양으로 통일해 둔 앱에서
-  ///   <b>401·403 만 모양이 달라</b> 클라이언트가 그 하나 때문에 분기해야 한다.</para>
+  ///   <para>Warning: why a hook. This unit is the HTTP layer, so it cannot know the error representation of the
+  ///   layers above (REST) (RFC 9457 <c>problem+json</c> etc.). But sending <c>text/plain</c> with <c>SendStatus</c>
+  ///   would make only 401 and 403 look different in an app that has unified all other errors into one shape,
+  ///   and the client would have to branch for that alone.</para>
   ///
-  ///   <para>주의: <b>비어 있으면 지금까지와 똑같이 동작한다</b>(<c>SendStatus</c>) — 이 훅을
-  ///   모르는 앱은 아무 영향을 받지 않는다.</para>
+  ///   <para>Warning: if empty it behaves as before (<c>SendStatus</c>): apps that do not know this hook are not
+  ///   affected.</para>
   ///
-  ///   <para>주의: <b><c>WWW-Authenticate</c> 는 이 훅이 만들지 않는다.</b> 호출부가 이미
-  ///   헤더로 넣어 두었고, 그것이 없는 401 은 클라이언트가 <b>어떻게 재인증할지 모른다</b>
-  ///   (RFC 9110 §11.6.1). 훅은 <b>본문만</b> 책임진다.</para>
+  ///   <para>Warning: this hook does not create <c>WWW-Authenticate</c>. The caller has already put it in the
+  ///   headers, and without it a 401 leaves the client not knowing how to re-authenticate
+  ///   (RFC 9110 §11.6.1). The hook is responsible for the body only.</para>
   ///
-  ///   <para>주의: <b>여기서 예외를 던지지 않는다.</b> 응답을 보내는 경로다 — 던지면 거부해야
-  ///   할 요청이 <b>아무 응답도 못 받는다</b>.</para>
+  ///   <para>Warning: do not raise an exception here. This is the path that sends the response: if you raise, the
+  ///   request that should be rejected gets no response at all.</para>
   /// </remarks>
   TAuthDenyProc = reference to procedure(AContext: THttpContext;
     const AStatus: Integer);
 
-  /// <summary>HTTP 인증 시 사용자 비밀번호를 가져오는 콜백(Basic/Digest)</summary>
+  /// <summary>Callback that gets the user's password for HTTP authentication (Basic/Digest)</summary>
   TAuthGetPasswordProc = reference to procedure(AContext: THttpContext; const AUserName: string; var ACorrectPassword: string);
 
-  /// <summary>인증된 주체(클레임/역할).</summary>
+  /// <summary>An authenticated principal (claims/roles).</summary>
   IAuthPrincipal = interface
   ['{6E1B2A44-3C7D-4E9A-9B1F-2D8C5A0E7B33}']
-    /// <summary>주체 식별자 조회(Subject 속성의 구현).</summary>
+    /// <summary>Gets the principal identifier (implementation of the Subject property).</summary>
     function GetSubject: string;
-    /// <summary>클레임 값 조회. 없으면 빈 문자열.</summary>
+    /// <summary>Gets a claim value. Empty string if absent.</summary>
     function GetClaim(const AName: string): string;
-    /// <summary>인증 여부 조회. 기본 구현은 주체 객체가 있으면 항상 True.</summary>
+    /// <summary>Gets whether authenticated. The default implementation is always True if there is a principal object.</summary>
     function GetIsAuthenticated: Boolean;
-    /// <summary>역할 보유 여부(대소문자 무시).</summary>
+    /// <summary>Whether it has the role (case-insensitive).</summary>
     function HasRole(const ARole: string): Boolean;
-    /// <summary>클레임 존재 여부. 값이 빈 문자열이어도 존재하면 True.</summary>
+    /// <summary>Whether the claim exists. True if it exists even with an empty string value.</summary>
     function HasClaim(const AName: string): Boolean;
-    /// <summary>scope 보유 여부(대소문자 구분).</summary>
+    /// <summary>Whether it has the scope (case-sensitive).</summary>
     function HasScope(const AScope: string): Boolean;
 
-    /// <summary>주체 식별자(JWT sub)</summary>
+    /// <summary>Principal identifier (JWT sub)</summary>
     property Subject: string read GetSubject;
-    /// <summary>클레임 값(없으면 빈 문자열)</summary>
+    /// <summary>Claim value (empty string if absent)</summary>
     property Claims[const AName: string]: string read GetClaim; default;
-    /// <summary>인증 여부</summary>
+    /// <summary>Whether authenticated</summary>
     property IsAuthenticated: Boolean read GetIsAuthenticated;
   end;
 
-  /// <summary>IAuthPrincipal 기본 구현.</summary>
+  /// <summary>Default implementation of IAuthPrincipal.</summary>
   TAuthPrincipal = class(TInterfacedObject, IAuthPrincipal)
   private
     FSubject: string;
@@ -110,157 +110,160 @@ type
     constructor Create(const ASubject: string);
     destructor Destroy; override;
 
-    /// <summary>클레임 값을 설정(같은 이름이면 덮어쓴다).</summary>
+    /// <summary>Sets a claim value (overwrites one with the same name).</summary>
     procedure SetClaim(const AName, AValue: string);
-    /// <summary>역할 추가. 빈 문자열과 중복은 무시한다.</summary>
+    /// <summary>Adds a role. Empty strings and duplicates are ignored.</summary>
     procedure AddRole(const ARole: string);
-    /// <summary>scope 추가. 빈 문자열과 중복은 무시한다.</summary>
+    /// <summary>Adds a scope. Empty strings and duplicates are ignored.</summary>
     procedure AddScope(const AScope: string);
-    /// <summary>역할 보유 여부(대소문자 무시).</summary>
+    /// <summary>Whether it has the role (case-insensitive).</summary>
     function HasRole(const ARole: string): Boolean;
-    /// <summary>클레임 존재 여부. 값이 빈 문자열이어도 존재하면 True.</summary>
+    /// <summary>Whether the claim exists. True if it exists even with an empty string value.</summary>
     function HasClaim(const AName: string): Boolean;
-    /// <summary>scope 보유 여부(대소문자 구분).</summary>
+    /// <summary>Whether it has the scope (case-sensitive).</summary>
     function HasScope(const AScope: string): Boolean;
   end;
 
-  /// <summary>JWT(HS256) 발급/검증. exp/nbf 시계 오차는 Net.JwtRSA.JwtLeewaySec.</summary>
+  /// <summary>Issues and verifies JWT (HS256). The exp/nbf clock skew is Net.JwtRSA.JwtLeewaySec.</summary>
   TJwt = class
   public
     const
       /// <summary>
-      ///   <c>AExpiresInSec</c> 를 주지 않았을 때의 뜻 — 클레임에 <c>exp</c> 가 있으면 그대로, 없으면
-      ///   <see cref="DefaultExpiresInSec"/> 뒤 만료.
+      ///   Meaning when <c>AExpiresInSec</c> is not given: if the claims have <c>exp</c> it is used as is, otherwise it
+      ///   expires after <see cref="DefaultExpiresInSec"/>.
       /// </summary>
       ExpiresFromClaims = -1;
-      /// <summary>클레임에 <c>exp</c> 가 없을 때 붙이는 기본 수명(초).</summary>
+      /// <summary>Default lifetime (seconds) added when the claims have no <c>exp</c>.</summary>
       DefaultExpiresInSec = 3600;
 
-    /// <summary>클레임 객체로 토큰 발급.</summary>
+    /// <summary>Issues a token from a claims object.</summary>
     /// <param name="AExpiresInSec">
-    ///   0 보다 크면 지금부터 그만큼 뒤로 <c>exp</c> 를 정한다(클레임의 <c>exp</c> 를 덮는다).
-    ///   <see cref="ExpiresFromClaims"/>(기본)면 클레임의 <c>exp</c> 를 쓰고, 없으면 <see cref="DefaultExpiresInSec"/>.
-    ///   0 이면 클레임에 <c>exp</c> 가 꼭 있어야 한다.
+    ///   If greater than 0, sets <c>exp</c> that far from now (overrides the claims' <c>exp</c>).
+    ///   With <see cref="ExpiresFromClaims"/> (default) the claims' <c>exp</c> is used, or
+    ///   <see cref="DefaultExpiresInSec"/> if absent. With 0 the claims must have <c>exp</c>.
     /// </param>
-    /// <remarks>주의: <c>exp</c> 없는 토큰은 만들지 않는다 — <see cref="TryDecode"/> 가 그런 토큰을 거부하기 때문이다.</remarks>
-    /// <exception cref="EArgumentException">비밀이 비었거나, <c>AExpiresInSec</c> 가 0 인데 클레임에 <c>exp</c> 가 없다.</exception>
+    /// <remarks>Warning: tokens without <c>exp</c> are not made, because <see cref="TryDecode"/> rejects such tokens.</remarks>
+    /// <exception cref="EArgumentException">The secret is empty, or <c>AExpiresInSec</c> is 0 and the claims have no <c>exp</c>.</exception>
     class function Encode(const AClaims: TJsonObject; const ASecret: string;
       const AExpiresInSec: Integer = ExpiresFromClaims): string; overload; static;
-    /// <summary>subject 만으로 간단 발급. <c>AExpiresInSec</c> 를 주지 않으면 <see cref="DefaultExpiresInSec"/> 뒤 만료.</summary>
+    /// <summary>Simple issue with only a subject. Without <c>AExpiresInSec</c> it expires after <see cref="DefaultExpiresInSec"/>.</summary>
     class function Encode(const ASubject, ASecret: string;
       const AExpiresInSec: Integer = ExpiresFromClaims): string; overload; static;
-    /// <summary>토큰 검증(HS256 서명 + exp). 성공 시 클레임 반환(호출자가 Free).</summary>
+    /// <summary>Verifies a token (HS256 signature + exp). Returns the claims on success (the caller frees them).</summary>
     class function TryDecode(const AToken, ASecret: string; out AClaims: TJsonObject): Boolean; static;
   end;
 
-  /// <summary>인증/인가 미들웨어 네임스페이스.</summary>
+  /// <summary>Namespace of authentication/authorization middleware.</summary>
   THttpAuth = class
   public
-    /// <summary>HTTP Basic 인증. 성공 시 주체(subject=사용자명) 부착.</summary>
+    /// <summary>HTTP Basic authentication. Attaches the principal (subject=user name) on success.</summary>
     class function Basic(const AAuthGetPasswordProc: TAuthGetPasswordProc; const ARealm: string = ''): THttpHandler; static;
-    /// <summary>HTTP Digest 인증. 성공 시 주체(subject=사용자명) 부착.</summary>
+    /// <summary>HTTP Digest authentication. Attaches the principal (subject=user name) on success.</summary>
     /// <remarks>
-    ///   <para>nonce 마다 받은 <c>nc</c> 를 기억해 같거나 작은 값은 거부한다(재전송 차단). <c>qop</c> 없이 오는
-    ///   RFC 2069 클라이언트의 nonce 는 한 번만 쓸 수 있다. 기억은 nonce 유효 시간(5분)이 지나면 버린다.</para>
+    ///   <para>Remembers the <c>nc</c> received for each nonce and rejects equal or smaller values (replay blocking).
+    ///   The nonce of an RFC 2069 client that comes without <c>qop</c> can be used only once. The memory is discarded
+    ///   after the nonce lifetime (5 minutes).</para>
     /// </remarks>
     class function Digest(const AAuthGetPasswordProc: TAuthGetPasswordProc; const ARealm: string = ''): THttpHandler; static;
 
     /// <summary>
-    ///   JWT Bearer 인증. 성공 시 주체 부착. ARequired=False 면 토큰 없을 때 익명 통과.
-    ///   AIsRevoked(jti) 가 주어지면 폐기된 토큰(블랙리스트)을 거부(로그아웃/RevokeAccessToken 연계).
+    ///   JWT Bearer authentication. Attaches the principal on success. With ARequired=False, anonymous passes when there
+    ///   is no token. If AIsRevoked(jti) is given, revoked tokens (blacklist) are rejected (works with
+    ///   logout/RevokeAccessToken).
     /// </summary>
-    /// <exception cref="EArgumentException">비밀이 비었다 — 빈 키의 HMAC 은 누구나 만들 수 있다.</exception>
+    /// <exception cref="EArgumentException">The secret is empty: anyone can make an HMAC with an empty key.</exception>
     class function Bearer(const ASecret: string; const ARequired: Boolean = True;
       const AIsRevoked: TFunc<string, Boolean> = nil): THttpHandler; static;
 
     /// <summary>
-    ///   RS256 Bearer 인증(외부 IdP 토큰 수용). 토큰 헤더의 kid 로 JWKS 에서 공개키를 찾아
-    ///   RS256 서명 검증 + iss/aud 확인 → 주체 부착. AIssuer/AAudience 가 ''이면 해당 검증 생략.
+    ///   RS256 Bearer authentication (accepts tokens of an external IdP). Finds the public key in the JWKS by the kid of
+    ///   the token header, verifies the RS256 signature and checks iss/aud → attaches the principal. If AIssuer or
+    ///   AAudience is '', that check is skipped.
     /// </summary>
-    /// <param name="AJwks">IdP 공개키 집합(앱이 소유/갱신)</param>
-    /// <param name="AIssuer">기대 발급자(iss). ''이면 검증 안 함</param>
-    /// <param name="AAudience">기대 대상(aud). ''이면 검증 안 함</param>
-    /// <param name="ARequired">True 면 검증 실패 시 401, False 면 익명 통과</param>
-    /// <param name="AIsRevoked">jti 폐기 확인 콜백(주어지면 블랙리스트 토큰 거부)</param>
+    /// <param name="AJwks">Set of IdP public keys (owned and renewed by the app)</param>
+    /// <param name="AIssuer">Expected issuer (iss). Not checked if ''</param>
+    /// <param name="AAudience">Expected audience (aud). Not checked if ''</param>
+    /// <param name="ARequired">If True, 401 on verification failure; if False, passes as anonymous</param>
+    /// <param name="AIsRevoked">Callback checking jti revocation (if given, blacklisted tokens are rejected)</param>
     class function BearerRS256(const AJwks: TJwks; const AIssuer: string = '';
       const AAudience: string = ''; const ARequired: Boolean = True;
       const AIsRevoked: TFunc<string, Boolean> = nil): THttpHandler; static;
-    /// <summary>API 키 인증. AValidate(key)가 주체를 반환(nil=무효).</summary>
+    /// <summary>API key authentication. AValidate(key) returns the principal (nil=invalid).</summary>
     class function ApiKey(const AHeaderName: string; const AValidate: TFunc<string, IAuthPrincipal>;
       const ARequired: Boolean = True): THttpHandler; static;
-    /// <summary>인증 필수(미인증 401).</summary>
+    /// <summary>Authentication required (401 if not authenticated).</summary>
     class function RequireAuthenticated: THttpHandler; static;
-    /// <summary>역할 필수(미인증 401 / 역할 미달 403).</summary>
+    /// <summary>Role required (401 if not authenticated / 403 if the role is missing).</summary>
     class function RequireRole(const ARole: string): THttpHandler; static;
-    /// <summary>OAuth scope 필수(미인증 401 / scope 미달 403). 토큰의 scope/scp 클레임 기준.</summary>
+    /// <summary>OAuth scope required (401 if not authenticated / 403 if the scope is missing). Based on the token's scope/scp claim.</summary>
     class function RequireScope(const AScope: string): THttpHandler; static;
 
     /// <summary>
-    ///   쿠키 세션 인증 미들웨어. 쿠키(ACookieName)의 SID → 세션 조회 → principal 부착.
-    ///   세션이 없으면 익명 통과(RequireAuthenticated 와 조합). 세션 Values 의 'sub'/'roles'
-    ///   (콤마 구분)을 주체/역할로 매핑.
+    ///   Cookie session authentication middleware. SID of the cookie (ACookieName) → session lookup → attaches the
+    ///   principal. Passes as anonymous if there is no session (combine with RequireAuthenticated). Maps 'sub'/'roles'
+    ///   (comma separated) of the session Values to subject/roles.
     /// </summary>
     class function Session(const ASessions: ISessions; const ACookieName: string = 'SID'): THttpHandler; static;
 
     /// <summary>
-    ///   로그인: 세션 생성 + SID 쿠키(HttpOnly) 설정. 반환된 세션에 앱이 추가 정보(roles 등)를
-    ///   저장한다. AMaxAgeSec=0 이면 브라우저 세션 쿠키, ASecure 면 HTTPS 전용.
+    ///   Login: creates a session and sets the SID cookie (HttpOnly). The app stores extra information (roles etc.) in
+    ///   the returned session. AMaxAgeSec=0 makes a browser session cookie; ASecure makes it HTTPS only.
     /// </summary>
     class function CreateSession(AContext: THttpContext; const ASessions: ISessions;
       const ASubject: string; const ACookieName: string = 'SID';
       const AMaxAgeSec: Integer = 0; const ASecure: Boolean = False;
       const ASameSite: TCookieSameSite = csUnset): ISession; static;
 
-    /// <summary>로그아웃: SID 세션 삭제 + 쿠키 만료.</summary>
+    /// <summary>Logout: deletes the SID session and expires the cookie.</summary>
     class procedure DestroySession(AContext: THttpContext;
       const ASessions: ISessions; const ACookieName: string = 'SID'); static;
   end;
 
 var
-  /// <summary>인증 거부(401·403) 응답의 본문을 만드는 규칙. 비면 상태 코드만 보낸다.</summary>
+  /// <summary>Rule that builds the body of an authentication rejection (401, 403) response. If empty, only the status code is sent.</summary>
   /// <remarks>
-  ///   주의: <b>프로세스 전역이다.</b> 오류 표현은 앱 하나가 통째로 정하는 것이지 미들웨어마다
-  ///   다를 이유가 없다 — 다르면 그것이 정확히 이 훅으로 고치려는 문제다.
-  ///   주의: 기동 때 한 번 채우고 그 뒤 바꾸지 않는 것이 계약이다(그래서 잠금이 없다).
+  ///   Warning: it is process-wide. The error representation is decided by one app as a whole, so there is no
+  ///   reason for it to differ per middleware: a difference is exactly the problem this hook is meant to fix.
+  ///   Warning: the contract is to fill it once at startup and not change it afterwards (so there is no lock).
   /// </remarks>
   HttpAuthOnDeny: TAuthDenyProc = nil;
 
-/// <summary>요청에 인증 주체를 부착한다.</summary>
+/// <summary>Attaches an authentication principal to the request.</summary>
 procedure SetPrincipal(AContext: THttpContext; const APrincipal: IAuthPrincipal);
-/// <summary>요청에서 인증 주체를 읽는다(없으면 nil).</summary>
+/// <summary>Reads the authentication principal from the request (nil if none).</summary>
 function GetPrincipal(AContext: THttpContext): IAuthPrincipal;
-/// <summary>JWT 클레임으로 주체를 생성한다(sub/roles 자동 매핑).</summary>
+/// <summary>Creates a principal from JWT claims (sub/roles mapped automatically).</summary>
 function PrincipalFromClaims(const AClaims: TJsonObject): IAuthPrincipal;
 
 /// <summary>
-///   RFC 7616(및 그 앞의 RFC 2617) 의 Digest <c>response</c> 해시를 계산한다.
-///   알고리즘은 MD5 고정이다.
+///   Computes the Digest <c>response</c> hash of RFC 7616 (and RFC 2617 before it).
+///   The algorithm is fixed to MD5.
 /// </summary>
-/// <param name="AUser">사용자명.</param>
-/// <param name="ARealm">서버가 <c>WWW-Authenticate</c> 로 알린 realm.</param>
-/// <param name="APassword">그 사용자의 비밀번호(평문).</param>
-/// <param name="AMethod">요청 메서드(<c>GET</c> 등).</param>
-/// <param name="AUri">클라이언트가 보낸 <c>uri</c> 파라미터 값.</param>
-/// <param name="ANonce">클라이언트가 되보낸 <c>nonce</c>.</param>
+/// <param name="AUser">User name.</param>
+/// <param name="ARealm">The realm the server announced with <c>WWW-Authenticate</c>.</param>
+/// <param name="APassword">That user's password (plain text).</param>
+/// <param name="AMethod">Request method (<c>GET</c> etc.).</param>
+/// <param name="AUri">Value of the <c>uri</c> parameter the client sent.</param>
+/// <param name="ANonce">The <c>nonce</c> the client sent back.</param>
 /// <param name="ANonceCount">
-///   <c>nc</c>. <paramref name="AQop"/> 가 비면 쓰이지 않는다.
+///   <c>nc</c>. Not used if <paramref name="AQop"/> is empty.
 /// </param>
 /// <param name="ACnonce">
-///   <c>cnonce</c>. <paramref name="AQop"/> 가 비면 쓰이지 않는다.
+///   <c>cnonce</c>. Not used if <paramref name="AQop"/> is empty.
 /// </param>
 /// <param name="AQop">
-///   <c>qop</c>(보통 <c>auth</c>). <b>빈 문자열이면 RFC 2069 형식</b>
-///   (<c>MD5(HA1:nonce:HA2)</c>)으로 계산한다 — qop 없이 오는 옛 클라이언트용.
+///   <c>qop</c> (usually <c>auth</c>). If empty, computed in the RFC 2069 form
+///   (<c>MD5(HA1:nonce:HA2)</c>), for old clients that come without qop.
 /// </param>
-/// <returns>소문자 16진 32글자.</returns>
+/// <returns>32 lower-case hex characters.</returns>
 /// <remarks>
-///   주의: <b>16진은 반드시 소문자다.</b> 규격이 그렇게 정했고, 무엇보다 이 알고리즘은
-///   해시 결과를 <b>문자열로 이어 붙여 다시 해싱</b>하므로 <b>대소문자가 곧 다른 입력</b>이다.
-///   대문자로 내면 규격 클라이언트와 값이 영원히 달라져 <b>인증이 성립하지 않는다</b>.
-///   눈으로는 보이지 않고 <b>시험값으로만</b> 드러나므로 RFC 2617 §3.5 의 값으로 고정해 두었다
-///   (<c>tests\TestNet.HttpAuth.pas</c>).
-///   주의: <c>AQop</c> 에는 <b>클라이언트가 보낸 값</b>을 넘긴다. <c>auth</c> 로 박으면
-///   <c>qop</c> 없이 오는 RFC 2069 클라이언트와 값이 어긋난다.
+///   Warning: the hex must be lower case. The specification says so, and above all this algorithm
+///   concatenates hash results as strings and hashes them again, so a different case is a different input.
+///   With upper case the value would never match that of a conforming client and authentication would not
+///   succeed. It is invisible to the eye and shows up only with test values, so it is pinned with the values
+///   of RFC 2617 §3.5 (<c>tests\TestNet.HttpAuth.pas</c>).
+///   Warning: pass the value the client sent as <c>AQop</c>. Hard-coding <c>auth</c> gives a mismatch with
+///   RFC 2069 clients that come without <c>qop</c>.
 /// </remarks>
 function HttpDigestResponse(const AUser, ARealm, APassword, AMethod, AUri,
   ANonce, ANonceCount, ACnonce, AQop: string): string;

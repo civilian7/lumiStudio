@@ -1,29 +1,29 @@
 ﻿/// <summary>
-///   피벗 엔진 — 인메모리 큐브와 축 레이아웃.
+///   Pivot engine: in-memory cube and axis layout.
 /// </summary>
 /// <remarks>
-///   자료구조 전제 4가지:
-///   1) leaf 셀 = (행 leaf, 열 leaf) 조합. 원본 행 하나는 정확히 하나의 leaf 셀에 속한다.
-///   2) 슬롯은 희소 저장한다 — 첫 접촉 시에만 할당한다. 조합 폭발로 메모리가 터지는 것을 막는다.
-///   3) 누적기는 측정별 typed 병렬 배열이다. Variant 셀을 쓰지 않는다.
-///      측정 필드가 pfkCurrency 면 Currency, 그 외에는 Double 로 누적한다.
-///   4) 행 leaf 마다 자기 슬롯 목록을 갖는다. 셀 집계는 행 leaf 집합을 훑으며
-///      열 마스크로 거른다 — 전체 슬롯을 훑지 않는다.
+///   4 premises of the data structure:
+///   1) A leaf cell = a (row leaf, column leaf) combination. One source row belongs to exactly one leaf cell.
+///   2) Slots are stored sparsely: allocated only on first touch. This prevents memory blowup from combinatorial
+///      explosion.
+///   3) Accumulators are typed parallel arrays per measure. No Variant cells.
+///      Accumulated as Currency if the measure field is pfkCurrency, otherwise as Double.
+///   4) Each row leaf has its own slot list. Cell aggregation sweeps the set of row leaves and filters by a column
+///      mask: it does not sweep all slots.
 ///
-///   구현 메모: 누적기(TMeasureStore)와 슬롯 참조(TSlotRef)는 TPivotEngine 의
-///   nested private type(class 선언부의 private type 섹션)으로 둔다. Delphi 는
-///   interface 섹션에서 forward 선언(TFoo = class;) 하고 implementation 섹션에서
-///   완성하는 것을 허용하지 않는다(forward class 는 선언된 섹션 안에서만 완성
-///   가능) — 그래서 별도 top-level 타입으로 분리하면서 "엔진 밖으로 나가지 않는다"
-///   는 요구를 지키려면 nested private type 이 유일한 방법이다. 이 방식은 외부
-///   유닛에서 타입 이름 자체를 아예 참조할 수 없어(진짜 캡슐화) 배열 필드를
-///   그대로 노출해도 "프로퍼티 경유 접근" 규칙과 충돌하지 않는다.
+///   Implementation note: the accumulator (TMeasureStore) and slot reference (TSlotRef) are nested private types of
+///   TPivotEngine (the private type section of the class declaration). Delphi does not allow a forward declaration
+///   (TFoo = class;) in the interface section to be completed in the implementation section (a forward class can be
+///   completed only within the declaring section), so to split them into separate top-level types while keeping the
+///   requirement "do not leave the engine", nested private types are the only way. With this, external units cannot
+///   even refer to the type names (true encapsulation), so exposing the array fields as they are does not conflict
+///   with the "access through properties" rule.
 ///
-///   축 트리(TPivotAxisNode)는 반대로 뷰가 읽어야 하므로 유닛 최상위 public
-///   타입이다. 루트는 항상 Level = -1 인 보이지 않는 컨테이너이며, 평탄화 대상이
-///   아니다 — RowLine/ColLine 으로 나오는 줄은 leaf 노드·접힌 노드·소계·총합계
-///   뿐이다(자식을 펼쳐서 보여주는 중간 그룹 노드 자신은 줄이 되지 않고, 대신
-///   Span 으로 하위 leaf 줄 수를 알려줘 헤더 병합에 쓰인다).
+///   The axis tree (TPivotAxisNode), on the other hand, must be read by the view, so it is a top-level public type of
+///   the unit. The root is always an invisible container with Level = -1 and is not flattened: lines produced as
+///   RowLine/ColLine are only leaf nodes, collapsed nodes, subtotals and grand totals (an intermediate group node
+///   shown with expanded children does not itself become a line; instead Span tells the number of leaf lines below,
+///   used for header merging).
 /// </remarks>
 unit System.Pivot.Engine;
 
@@ -37,15 +37,15 @@ uses
 {$ENDREGION}
 
 resourcestring
-  /// <summary>축 값이 NULL(또는 빈 값)일 때 표시할 캡션. 번역을 받으려면 <c>SRes(@SPivotBlankCaption)</c> 로 읽는다.</summary>
+  /// <summary>Caption for a NULL (or empty) axis value. To have it translated, read it with <c>SRes(@SPivotBlankCaption)</c>.</summary>
   SPivotBlankCaption = '(비어 있음)';
 
 const
-  /// <summary>ProfileField 가 모으는 표본 값 최대 개수.</summary>
+  /// <summary>Largest number of sample values ProfileField collects.</summary>
   PIVOT_PROFILE_SAMPLE_LIMIT = 8;
 
 type
-  /// <summary>축 트리의 노드 하나. 소계·총합계도 정식 노드다.</summary>
+  /// <summary>One node of the axis tree. Subtotals and grand totals are proper nodes too.</summary>
   TPivotAxisNode = class
   private
     FCaption: string;
@@ -59,147 +59,148 @@ type
     FParent: TPivotAxisNode;
     FSpan: Integer;
   public
-    /// <summary>빈 노드를 만든다. Expanded 는 기본 True(전부 펼쳐짐), MeasureIndex 는 기본 -1(측정 레벨이 아님).</summary>
+    /// <summary>Creates an empty node. Expanded defaults to True (all expanded), MeasureIndex to -1 (not a measure level).</summary>
     constructor Create;
-    /// <summary>자식 노드 목록을 재귀적으로 해제한다.</summary>
+    /// <summary>Frees the child node list recursively.</summary>
     destructor Destroy; override;
-    /// <summary>표시 캡션. 축 값이 NULL 이면 SPivotBlankCaption.</summary>
+    /// <summary>Display caption. SPivotBlankCaption if the axis value is NULL.</summary>
     property Caption: string read FCaption write FCaption;
-    /// <summary>하위 노드 목록. 그룹핑된(첫 등장) 순서를 유지하며, 이 노드가 소유·해제한다.</summary>
+    /// <summary>Child node list. Keeps grouped (first appearance) order; owned and freed by this node.</summary>
     property Children: TObjectList<TPivotAxisNode> read FChildren;
-    /// <summary>펼쳐진 상태인지. False 면 평탄화에서 자식이 빠지고 이 노드 자신이 한 줄이 된다.</summary>
+    /// <summary>Whether expanded. If False, the children are left out of flattening and this node becomes one line.</summary>
     property Expanded: Boolean read FExpanded write FExpanded;
-    /// <summary>축 전체의 총합계 노드인지.</summary>
+    /// <summary>Whether it is the grand total node of the whole axis.</summary>
     property IsGrandTotal: Boolean read FIsGrandTotal write FIsGrandTotal;
-    /// <summary>소계 또는 총합계 노드인지.</summary>
+    /// <summary>Whether it is a subtotal or grand total node.</summary>
     property IsTotal: Boolean read FIsTotal write FIsTotal;
-    /// <summary>이 노드가 포함하는 leaf 인덱스. 집계 범위가 된다.</summary>
+    /// <summary>Leaf indexes this node includes. The aggregation range.</summary>
     property Leaves: TArray<Integer> read FLeaves write FLeaves;
-    /// <summary>축에서의 필드 레벨(0 부터). 소계 노드는 자신이 속한 형제들과 같은 레벨 값을 갖는다.</summary>
+    /// <summary>Field level on the axis (from 0). A subtotal node has the same level value as its siblings.</summary>
     property Level: Integer read FLevel write FLevel;
-    /// <summary>측정 레벨 노드면 측정 인덱스, 아니면 -1.</summary>
+    /// <summary>Measure index if a measure level node, otherwise -1.</summary>
     property MeasureIndex: Integer read FMeasureIndex write FMeasureIndex;
-    /// <summary>부모 노드. 최상위 노드의 부모는 평탄화 대상이 아닌 내부 루트(Level = -1)다.</summary>
+    /// <summary>Parent node. The parent of a top node is the internal root (Level = -1), which is not flattened.</summary>
     property Parent: TPivotAxisNode read FParent write FParent;
-    /// <summary>표시 중인 하위 leaf 라인 수. 헤더 병합 폭이 된다. RebuildLayout 이후에만 유효하다.</summary>
+    /// <summary>Number of visible leaf lines below. The header merge width. Valid only after RebuildLayout.</summary>
     property Span: Integer read FSpan write FSpan;
   end;
 
-  /// <summary>평탄화된 축 한 줄. 그리드에서 실제로 그릴 행/열 하나에 대응한다.</summary>
+  /// <summary>One flattened axis line. Corresponds to one row or column actually drawn in the grid.</summary>
   TPivotAxisLine = record
-    /// <summary>이 줄이 가리키는 축 노드.</summary>
+    /// <summary>Axis node this line points to.</summary>
     Node: TPivotAxisNode;
-    /// <summary>트리에서의 깊이(Node.Level 과 같다). 들여쓰기 등 표시에 쓴다.</summary>
+    /// <summary>Depth in the tree (same as Node.Level). Used for display such as indentation.</summary>
     Depth: Integer;
   end;
 
   /// <summary>
-  ///   RebuildCube 의 원본 순회 진행률을 알린다. 1% 단위로 호출된다.
-  ///   ACancel 을 True 로 설정하면 그 시점에서 순회를 멈추고 큐브를 빈 상태로 되돌린다
-  ///   (예외를 던지지 않는다 — 사용자 취소는 오류가 아니다).
+  ///   Reports progress of the source traversal of RebuildCube. Called in 1% steps.
+  ///   Setting ACancel to True stops the traversal there and returns the cube to empty
+  ///   (no exception: user cancellation is not an error).
   /// </summary>
-  /// <param name="ASender">이벤트를 발생시킨 TPivotEngine</param>
-  /// <param name="APercent">진행률(0~100)</param>
-  /// <param name="ACancel">True 로 설정하면 재구성을 취소한다</param>
+  /// <param name="ASender">The TPivotEngine raising the event</param>
+  /// <param name="APercent">Progress (0~100)</param>
+  /// <param name="ACancel">Set to True to cancel the rebuild</param>
   TPivotProgressEvent = procedure(ASender: TObject; APercent: Integer; var ACancel: Boolean) of object;
 
   /// <summary>
-  ///   피벗 엔진. 원본을 한 번 순회해 희소 큐브를 만들고(RebuildCube),
-  ///   임의의 행 leaf 집합·열 마스크에 대해 재집계한다(Aggregate). 그 위에
-  ///   축 트리를 구성하고 화면에 그릴 줄로 평탄화한다(RebuildLayout).
+  ///   Pivot engine. Traverses the source once to build a sparse cube (RebuildCube) and re-aggregates for any set of
+  ///   row leaves and column mask (Aggregate). On top of it, builds the axis trees and flattens them into lines to draw
+  ///   (RebuildLayout).
   /// </summary>
   TPivotEngine = class(TPersistent)
   private type
-    /// <summary>측정 하나의 누적기. 값 종류에 따라 Currency, Variant(십진수), Double 가운데 한 계열만 쓴다.</summary>
+    /// <summary>Accumulator of one measure. Uses only one of Currency, Variant (decimal), Double, by value kind.</summary>
     TMeasureStore = class
     private
       FKind: TPivotFieldKind;
     public
-      /// <summary>슬롯별 기여 개수(non-null 값 개수). 0 이면 그 슬롯은 아직 값이 없다.</summary>
+      /// <summary>Contribution count per slot (number of non-null values). 0 means the slot has no value yet.</summary>
       Counts: TArray<Integer>;
-      /// <summary>슬롯별 합계 — Double 계열.</summary>
+      /// <summary>Sum per slot: Double family.</summary>
       SumF: TArray<Double>;
-      /// <summary>슬롯별 최솟값 — Double 계열.</summary>
+      /// <summary>Minimum per slot: Double family.</summary>
       MinF: TArray<Double>;
-      /// <summary>슬롯별 최댓값 — Double 계열.</summary>
+      /// <summary>Maximum per slot: Double family.</summary>
       MaxF: TArray<Double>;
-      /// <summary>슬롯별 정수인 값의 개수와 그 합·최솟값·최댓값 — Double 계열. 값이 모두 정수면 이것이 끝자리까지 맞다.</summary>
+      /// <summary>Per slot, count of integer values and their sum, min and max: Double family. If all values are integers, these are exact to the last digit.</summary>
       WholeCounts: TArray<Integer>;
       SumI: TArray<Int64>;
       MinI: TArray<Int64>;
       MaxI: TArray<Int64>;
-      /// <summary>슬롯별 합계 — Currency 계열.</summary>
+      /// <summary>Sum per slot: Currency family.</summary>
       SumC: TArray<Currency>;
-      /// <summary>슬롯별 최솟값 — Currency 계열.</summary>
+      /// <summary>Minimum per slot: Currency family.</summary>
       MinC: TArray<Currency>;
-      /// <summary>슬롯별 최댓값 — Currency 계열.</summary>
+      /// <summary>Maximum per slot: Currency family.</summary>
       MaxC: TArray<Currency>;
-      /// <summary>슬롯별 합계 — 십진 계열. 십진 Variant 끼리의 계산은 정확하다.</summary>
+      /// <summary>Sum per slot: decimal family. Computation between decimal Variants is exact.</summary>
       SumD: TArray<Variant>;
-      /// <summary>슬롯별 최솟값 — 십진 계열.</summary>
+      /// <summary>Minimum per slot: decimal family.</summary>
       MinD: TArray<Variant>;
-      /// <summary>슬롯별 최댓값 — 십진 계열.</summary>
+      /// <summary>Maximum per slot: decimal family.</summary>
       MaxD: TArray<Variant>;
-      /// <summary>슬롯별 <b>숫자로 읽힌</b> 값의 개수 — 합계·평균·최솟값·최댓값은 이것을 기준으로 한다.</summary>
+      /// <summary>Per slot, count of values read as numbers: sum, average, min and max are based on this.</summary>
       NumCounts: TArray<Integer>;
-      /// <summary>측정 값 종류를 받아 빈 누적기를 만든다.</summary>
-      /// <param name="AKind">측정 필드의 값 종류. pfkCurrency 면 Currency 계열, pfkDecimal 이면 Variant 계열, 그 외는
-      ///   Double 계열로 누적한다</param>
+      /// <summary>Takes the measure value kind and creates an empty accumulator.</summary>
+      /// <param name="AKind">Value kind of the measure field. pfkCurrency accumulates in the Currency family, pfkDecimal
+      ///   in the Variant family, others in the Double family</param>
       constructor Create(AKind: TPivotFieldKind);
-      /// <summary>슬롯에 값 하나를 누적한다. NULL 은 호출 전에 걸러야 한다.</summary>
-      /// <param name="ASlot">누적 대상 슬롯 인덱스</param>
-      /// <param name="AValue">누적할 값(non-null 이어야 한다)</param>
+      /// <summary>Accumulates one value into a slot. NULL must be filtered out before the call.</summary>
+      /// <param name="ASlot">Target slot index</param>
+      /// <param name="AValue">Value to accumulate (must be non-null)</param>
       procedure Accumulate(ASlot: Integer; const AValue: Variant);
-      /// <summary>슬롯 수에 맞춰 배열을 늘린다. 새 슬롯은 0 으로 채운다.</summary>
-      /// <param name="ACount">늘릴 슬롯 총 개수</param>
+      /// <summary>Grows the arrays to the slot count. New slots are filled with 0.</summary>
+      /// <param name="ACount">Total number of slots to grow to</param>
       procedure Grow(ACount: Integer);
-      /// <summary>이 측정이 Currency 로 누적되는지.</summary>
-      /// <returns>Currency 계열이면 True, Double 계열이면 False</returns>
+      /// <summary>Whether this measure accumulates as Currency.</summary>
+      /// <returns>True for the Currency family, False for the Double family</returns>
       function  IsCurrency: Boolean;
-      /// <summary>이 측정이 십진 Variant 로 누적되는지.</summary>
+      /// <summary>Whether this measure accumulates as decimal Variant.</summary>
       function  IsDecimal: Boolean;
     end;
 
-    /// <summary>행 leaf 하나에 속한 (열 leaf, 슬롯) 쌍.</summary>
+    /// <summary>A (column leaf, slot) pair belonging to one row leaf.</summary>
     TSlotRef = record
-      /// <summary>이 슬롯이 속한 열 leaf 인덱스.</summary>
+      /// <summary>Column leaf index this slot belongs to.</summary>
       ColLeaf: Integer;
-      /// <summary>측정 누적기 병렬 배열에서의 슬롯 인덱스.</summary>
+      /// <summary>Slot index in the measure accumulators' parallel arrays.</summary>
       Slot: Integer;
     end;
 
     /// <summary>
-    ///   보고서 필터 하나를 큐브 재구성 동안 쓸 수 있게 미리 풀어 둔 것. 원본 필드 인덱스는
-    ///   한 번만 찾고, 캡션별 판정은 <c>Memo</c> 에 남겨 같은 캡션의 목록 검색을 되풀이하지 않는다.
+    ///   One report filter pre-resolved for use during a cube rebuild. The source field index is found only once, and
+    ///   the per-caption verdict is kept in <c>Memo</c> so the list search is not repeated for the same caption.
     /// </summary>
     TReportFilter = record
-      /// <summary>원본 필드 인덱스.</summary>
+      /// <summary>Source field index.</summary>
       FieldIndex: Integer;
-      /// <summary>허용 값 목록(필드의 FilterValues — 소유하지 않는다).</summary>
+      /// <summary>Allowed value list (the field's FilterValues, not owned).</summary>
       Values: TStringList;
-      /// <summary>캡션 → 허용 여부. 재구성이 끝나면 해제한다.</summary>
+      /// <summary>Caption → allowed. Freed when the rebuild ends.</summary>
       Memo: TDictionary<string, Boolean>;
     end;
 
     /// <summary>
-    ///   Top N 정렬용 항목. 집계값이 Null 이면 HasValue 를 False 로 두어 정렬에서 맨 뒤로
-    ///   보내고, 백분율/합 누적에는 0 으로 취급한다.
+    ///   Item for Top N sorting. If the aggregate is Null, HasValue is False so it sorts last and counts as 0 in
+    ///   percent/sum accumulation.
     /// </summary>
     TTopEntry = record
-      /// <summary>필터 대상 목록(형제 노드) 안에서의 원래 인덱스.</summary>
+      /// <summary>Original index within the list to filter (sibling nodes).</summary>
       Index: Integer;
-      /// <summary>집계값. HasValue 가 False 면 0.</summary>
+      /// <summary>Aggregate value. 0 if HasValue is False.</summary>
       Value: Double;
-      /// <summary>집계값 그대로. 정렬은 이것으로 한다.</summary>
+      /// <summary>Aggregate value as is. Sorting uses this.</summary>
       Raw: Variant;
-      /// <summary>집계값이 Null 이 아니었는지.</summary>
+      /// <summary>Whether the aggregate was not Null.</summary>
       HasValue: Boolean;
     end;
   private
     FCellCache: TDictionary<Int64, Variant>;
     FCollapsedColPaths: TStringList;
     FCollapsedRowPaths: TStringList;
-    { 사용자가 편 노드의 경로 — 기본이 접힘(DefaultExpanded = False)일 때 편 것을 기억한다. }
+    { Paths of nodes the user expanded: remembers what was expanded when the default is collapsed
+      (DefaultExpanded = False). }
     FExpandedColPaths: TStringList;
     FExpandedRowPaths: TStringList;
     FColLeafCount: Integer;
@@ -217,7 +218,8 @@ type
     FInRebuild: Boolean;
     FMaxAxisItems: Integer;
     FMeasureFields: TArray<TPivotField>;
-    { 큐브를 만들 때의 행·열 필드 — 그 뒤 필드 구성이 달라졌는지 가리는 데 쓴다(CubeMatchesFields). }
+    { Row and column fields at cube build time: used to tell whether the field configuration changed since
+  (CubeMatchesFields). }
     FCubeRowFields: TArray<TPivotField>;
     FCubeColFields: TArray<TPivotField>;
     FCubeBuilt: Boolean;
@@ -246,107 +248,108 @@ type
     FOnChanged: TNotifyEvent;
     FOnProgress: TPivotProgressEvent;
     /// <summary>
-    ///   축 트리를 새로 만든 뒤(RebuildLayout) 접힘 목록에 따라 각 노드의 Expanded 를
-    ///   되살린다. 목록에 없는 노드는 DefaultExpanded 값을 따른다.
+    ///   After rebuilding the axis trees (RebuildLayout), restores each node's Expanded from the collapsed list. Nodes
+    ///   not in the list follow DefaultExpanded.
     /// </summary>
-    /// <param name="ANode">재귀 대상 노드(자식부터 적용한다)</param>
-    /// <param name="ACollapsedPaths">이 축의 접힌 노드 경로 목록</param>
+    /// <param name="ANode">Node to recurse on (applied from children first)</param>
+    /// <param name="ACollapsedPaths">List of collapsed node paths of this axis</param>
     procedure ApplyCollapsedState(ANode: TPivotAxisNode; ACollapsedPaths, AExpandedPaths: TStringList);
     function  CubeMatchesFields: Boolean;
     procedure FieldRemoving(ASender: TObject);
-    /// <summary>레이블 필터 — 자식 노드의 Caption 이 조건을 통과하지 못하면 제거한다. Enabled=False 면 아무것도 하지 않는다.</summary>
-    /// <param name="AChildren">형제 노드 목록(필터링 대상, 이 자리에서 직접 제거한다)</param>
-    /// <param name="AFilter">필드의 레이블 필터 설정</param>
+    /// <summary>Label filter: removes child nodes whose Caption fails the condition. Does nothing if Enabled=False.</summary>
+    /// <param name="AChildren">Sibling node list (filtered, removed in place)</param>
+    /// <param name="AFilter">Label filter settings of the field</param>
     procedure ApplyLabelFilter(AChildren: TObjectList<TPivotAxisNode>; AFilter: TPivotLabelFilter);
     /// <summary>
-    ///   Top N 필터 — 집계값 기준으로 세운 뒤 상위/하위 N개(또는 백분율·합 누적 기준)만
-    ///   남기고 나머지 형제 노드를 제거한다. Kind=ptkNone 이거나 Measure 가 범위를 벗어나면
-    ///   아무것도 하지 않는다.
+    ///   Top N filter: orders by aggregate and keeps only the top or bottom N (or by percent or sum accumulation),
+    ///   removing the other sibling nodes. Does nothing if Kind=ptkNone or Measure is out of range.
     /// </summary>
-    /// <param name="AChildren">형제 노드 목록(필터링 대상, 이 자리에서 직접 제거한다)</param>
-    /// <param name="AFilter">필드의 Top N 필터 설정</param>
-    /// <param name="AIsRowAxis">행 축이면 True, 열 축이면 False — 집계 시 반대축을 무엇으로 채울지 결정한다</param>
+    /// <param name="AChildren">Sibling node list (filtered, removed in place)</param>
+    /// <param name="AFilter">Top N filter settings of the field</param>
+    /// <param name="AIsRowAxis">True for the row axis, False for columns: decides what fills the opposite axis in
+    /// aggregation</param>
     procedure ApplyTopFilter(AChildren: TObjectList<TPivotAxisNode>; AFilter: TPivotTopFilter; AIsRowAxis: Boolean);
-    /// <summary>값 필터 — 집계값이 조건을 통과하지 못하면 제거한다. Enabled=False 이거나 Measure 가 범위를 벗어나면 아무것도 하지 않는다.</summary>
-    /// <param name="AChildren">형제 노드 목록(필터링 대상, 이 자리에서 직접 제거한다)</param>
-    /// <param name="AFilter">필드의 값 필터 설정</param>
-    /// <param name="AIsRowAxis">행 축이면 True, 열 축이면 False — 집계 시 반대축을 무엇으로 채울지 결정한다</param>
+    /// <summary>Value filter: removes those whose aggregate fails. Does nothing if Enabled=False or Measure is out of range.</summary>
+    /// <param name="AChildren">Sibling node list (filtered, removed in place)</param>
+    /// <param name="AFilter">Value filter settings of the field</param>
+    /// <param name="AIsRowAxis">True for the row axis, False for columns: decides what fills the opposite axis in
+    /// aggregation</param>
     procedure ApplyValueFilter(AChildren: TObjectList<TPivotAxisNode>; AFilter: TPivotValueFilter; AIsRowAxis: Boolean);
-    /// <summary>열 축 트리의 leaf 노드마다 측정별 자식 노드를 붙인다(MeasureCount > 1 일 때만 호출).</summary>
-    /// <param name="ANode">재귀 대상 노드. 자식이 없으면 이 노드 아래에 측정 레벨을 붙인다</param>
+    /// <summary>Attaches per-measure child nodes to each leaf node of the column tree (only when MeasureCount > 1).</summary>
+    /// <param name="ANode">Node to recurse on. Without children, the measure level is attached below it</param>
     procedure AttachMeasureLevel(ANode: TPivotAxisNode);
     /// <summary>
-    ///   축 노드 하나의 측정값을 구한다. 값 필터·Top N 판정 기준이며, 그 노드의 Leaves 와
-    ///   전체 반대축(필터 적용 전)으로 Aggregate 한다.
+    ///   Gets the measure value of one axis node. It is the criterion for value filter and Top N, computed by Aggregate
+    ///   with the node's Leaves and the whole opposite axis (before filtering).
     /// </summary>
-    /// <param name="ANode">값을 구할 축 노드</param>
-    /// <param name="AMeasure">측정 인덱스</param>
-    /// <param name="AIsRowAxis">ANode 가 행 축 노드면 True, 열 축 노드면 False</param>
-    /// <returns>집계값. 기여한 값이 없으면 Null</returns>
+    /// <param name="ANode">Axis node to get the value of</param>
+    /// <param name="AMeasure">Measure index</param>
+    /// <param name="AIsRowAxis">True if ANode is a row axis node, False if a column axis node</param>
+    /// <returns>Aggregate. Null if nothing contributed</returns>
     function  AxisNodeMeasureValue(ANode: TPivotAxisNode; AMeasure: Integer; AIsRowAxis: Boolean): Variant;
     /// <summary>
-    ///   ALeaves 를 AFields[AParent.Level + 1] 값으로 그룹핑해 AParent 의 자식으로 만들고,
-    ///   재귀로 다음 레벨까지 채운다. 자식이 2개 이상이면 AParent 자신을 만든 필드의
-    ///   TotalPosition 에 따라 소계 노드도 삽입한다.
+    ///   Groups ALeaves by the value of AFields[AParent.Level + 1] into AParent's children and recurses to fill the
+    ///   next levels. With 2 or more children it also inserts a subtotal node according to the TotalPosition of the
+    ///   field that made AParent.
     /// </summary>
-    /// <param name="AParent">자식을 채울 노드. Leaves 도 이 호출에서 채워진다</param>
-    /// <param name="AFields">축에 배치된 필드(레벨 순)</param>
-    /// <param name="ALeafValues">leaf 인덱스별 필드값 배열(AFields 순서)</param>
-    /// <param name="ALeaves">AParent 범위의 leaf 인덱스 목록</param>
-    /// <param name="AIsRowAxis">행 축이면 True, 열 축이면 False — 값/Top N 필터의 반대축 판정에 쓴다</param>
+    /// <param name="AParent">Node whose children are filled. Leaves is filled in this call too</param>
+    /// <param name="AFields">Fields placed on the axis (in level order)</param>
+    /// <param name="ALeafValues">Field value arrays per leaf index (in AFields order)</param>
+    /// <param name="ALeaves">Leaf index list in AParent's range</param>
+    /// <param name="AIsRowAxis">True for rows, False for columns: used to decide the opposite axis of value/Top N
+    /// filters</param>
     procedure BuildAxisChildren(AParent: TPivotAxisNode; const AFields: TArray<TPivotField>;
       const ALeafValues: TArray<TArray<Variant>>; const ALeaves: TArray<Integer>; AIsRowAxis: Boolean);
     /// <summary>
-    ///   축 하나(행 또는 열)의 트리 전체를 만든다. 필드가 없으면 전체 leaf 를 담는 노드
-    ///   하나만 두고 끝낸다(이미 총합이므로 총합계 노드는 만들지 않는다). 필드가 있으면
-    ///   첫 필드의 TotalPosition 에 따라 루트 레벨에 총합계 노드를 추가한다. 레이블·값·Top N
-    ///   필터로 형제가 전부 걸러져 자식이 하나도 남지 않으면 총합계도 만들지 않는다.
+    ///   Builds the whole tree of one axis (row or column). With no fields, only one node holding all leaves is made
+    ///   (it is already the total, so no grand total node). With fields, a grand total node is added at root level
+    ///   according to the first field's TotalPosition. If label, value and Top N filters remove all siblings so no
+    ///   child remains, no grand total is made either.
     /// </summary>
-    /// <param name="ARoot">축의 내부 루트(Level = -1, 평탄화 대상 아님)</param>
-    /// <param name="AFields">축에 배치된 필드(레벨 순)</param>
-    /// <param name="ALeafValues">leaf 인덱스별 필드값 배열(AFields 순서)</param>
-    /// <param name="ALeafCount">이 축의 전체 leaf 개수</param>
-    /// <param name="AIsRowAxis">행 축이면 True, 열 축이면 False</param>
+    /// <param name="ARoot">Internal root of the axis (Level = -1, not flattened)</param>
+    /// <param name="AFields">Fields placed on the axis (in level order)</param>
+    /// <param name="ALeafValues">Field value arrays per leaf index (in AFields order)</param>
+    /// <param name="ALeafCount">Total number of leaves of this axis</param>
+    /// <param name="AIsRowAxis">True for the row axis, False for columns</param>
     procedure BuildAxisTree(ARoot: TPivotAxisNode; const AFields: TArray<TPivotField>;
       const ALeafValues: TArray<TArray<Variant>>; ALeafCount: Integer; AIsRowAxis: Boolean);
-    /// <summary>축 값 하나를 표시 캡션으로 바꾼다.</summary>
-    /// <param name="AValue">축 필드 값</param>
-    /// <returns>NULL/빈 값이면 SPivotBlankCaption, 아니면 VarToStr</returns>
+    /// <summary>Turns one axis value into a display caption.</summary>
+    /// <param name="AValue">Axis field value</param>
+    /// <returns>SPivotBlankCaption for NULL/empty, otherwise VarToStr</returns>
     function  CaptionOfValue(const AValue: Variant): string;
-    /// <summary>큐브·레이아웃 자료구조를 모두 비운다. Source 교체 시와 RebuildCube 시작 시 호출한다.</summary>
+    /// <summary>Empties all cube and layout data. Called when Source is replaced and at the start of RebuildCube.</summary>
     procedure ClearCube;
-    /// <summary>자식이 있는 노드의 경로를 전부 수집한다. CollapseAll 이 현재 트리를 훑는 데 쓴다.</summary>
-    /// <param name="ANode">재귀 대상 노드</param>
-    /// <param name="ACollapsedPaths">경로를 채워 넣을 목록</param>
+    /// <summary>Collects paths of all nodes with children. CollapseAll uses it to sweep the current tree.</summary>
+    /// <param name="ANode">Node to recurse on</param>
+    /// <param name="ACollapsedPaths">List to fill with paths</param>
     procedure CollectCollapsiblePaths(ANode: TPivotAxisNode; ACollapsedPaths: TStringList);
     /// <summary>
-    ///   지정한 열 라인의 총합 — 전체 행 leaf 와 그 열 라인의 마스크로 집계한다(그 열의 총합이지,
-    ///   부모 소계가 아니다). psPercentOfColumnTotal 의 분모로 쓴다. (AColLine, AMeasure) 키로
-    ///   FColTotalCache 에 캐시한다 — 넓은 행 구성에서 같은 열의 총합을 행마다 반복 집계하지
-    ///   않기 위함이다.
+    ///   Total of the given column line: aggregated with all row leaves and that column line's mask (that column's total,
+    ///   not the parent subtotal). Used as the denominator of psPercentOfColumnTotal. Cached in FColTotalCache by
+    ///   (AColLine, AMeasure), so a wide row layout does not re-aggregate the same column total on every row.
     /// </summary>
-    /// <param name="AColLine">열 라인 인덱스</param>
-    /// <param name="AMeasure">측정 인덱스</param>
-    /// <returns>집계값. 범위를 벗어나면 Null</returns>
+    /// <param name="AColLine">Column line index</param>
+    /// <param name="AMeasure">Measure index</param>
+    /// <returns>Aggregate. Null if out of range</returns>
     function  ColTotalValue(AColLine, AMeasure: Integer): Variant;
-    /// <summary>분자·분모를 나눈다. 분자가 Null 이거나 분모가 Null·0 이면 0 대신 Null 을 돌려준다.</summary>
-    /// <param name="ANumer">분자</param>
-    /// <param name="ADenom">분모</param>
-    /// <returns>ANumer / ADenom, 계산할 수 없으면 Null</returns>
+    /// <summary>Divides numerator by denominator. Null, not 0, if the numerator is Null or the denominator Null or 0.</summary>
+    /// <param name="ANumer">Numerator</param>
+    /// <param name="ADenom">Denominator</param>
+    /// <returns>ANumer / ADenom, Null if it cannot be computed</returns>
     function  DivideOrNull(const ANumer, ADenom: Variant): Variant;
-    /// <summary>지정한 맵에서 키에 대응하는 leaf 인덱스를 찾거나, 없으면 새로 만들어 돌려준다.</summary>
+    /// <summary>Finds the leaf index for the key in the given map, or creates a new one and returns it.</summary>
     function  EnsureLeaf(const AMap: TDictionary<string, Integer>; const AKey: string;
       var ACount: Integer): Integer;
-    /// <summary>축 트리를 전위 순회로 평탄화해 라인 배열을 만든다.</summary>
-    /// <param name="ARoot">축의 내부 루트. ARoot 자신은 줄이 되지 않고 자식부터 평탄화한다</param>
-    /// <param name="ALines">결과를 채워 넣을 배열</param>
+    /// <summary>Flattens the axis tree in preorder into a line array.</summary>
+    /// <param name="ARoot">Internal root of the axis. ARoot itself does not become a line; flattened from children</param>
+    /// <param name="ALines">Array to fill with the result</param>
     procedure FlattenAxis(ARoot: TPivotAxisNode; var ALines: TArray<TPivotAxisLine>);
     /// <summary>
-    ///   노드 하나를 평탄화한다. leaf 이거나 접혀 있으면 자신이 한 줄이 되고(Span := 1),
-    ///   그렇지 않으면 자식을 재귀로 펼친 뒤 실제로 나온 leaf 줄 수를 Span 에 채운다.
+    ///   Flattens one node. A leaf or collapsed node becomes one line itself (Span := 1); otherwise the children are
+    ///   expanded recursively and the number of leaf lines actually produced is put into Span.
     /// </summary>
-    /// <param name="ANode">평탄화할 노드</param>
-    /// <param name="AList">줄을 누적할 목록</param>
+    /// <param name="ANode">Node to flatten</param>
+    /// <param name="AList">List accumulating lines</param>
     procedure FlattenNode(ANode: TPivotAxisNode; AList: TList<TPivotAxisLine>);
     function  GetColLeafCount: Integer;
     function  GetColLineCount: Integer;
@@ -354,363 +357,355 @@ type
     function  GetRowLeafCount: Integer;
     function  GetRowLineCount: Integer;
     /// <summary>
-    ///   축 전체의 총합 — 전체 행 leaf 와 전체 열 마스크로 집계한다. psPercentOfGrandTotal 의
-    ///   분모로 쓴다. AMeasure 키로 FGrandTotalCache 에 캐시한다 — 값 하나가 셀마다 반복
-    ///   재집계되지 않게 한다.
+    ///   Grand total of the whole axis: aggregated with all row leaves and the full column mask. Used as the denominator
+    ///   of psPercentOfGrandTotal. Cached in FGrandTotalCache by AMeasure, so one value is not re-aggregated for every
+    ///   cell.
     /// </summary>
-    /// <param name="AMeasure">측정 인덱스</param>
-    /// <returns>집계값</returns>
+    /// <param name="AMeasure">Measure index</param>
+    /// <returns>Aggregate</returns>
     function  GrandTotalValue(AMeasure: Integer): Variant;
-    /// <summary>레이블 필터 연산자 하나를 캡션 문자열에 적용한다. 비교는 전부 대소문자 무시다.</summary>
-    /// <param name="ACaption">축 항목의 표시 캡션</param>
-    /// <param name="AFilter">레이블 필터 설정</param>
-    /// <returns>조건을 통과하면 True</returns>
+    /// <summary>Applies one label filter operator to a caption string. All comparisons are case-insensitive.</summary>
+    /// <param name="ACaption">Display caption of the axis item</param>
+    /// <param name="AFilter">Label filter settings</param>
+    /// <returns>True if the condition passes</returns>
     function  LabelFilterPasses(const ACaption: string; AFilter: TPivotLabelFilter): Boolean;
     function  LeafKeyOf(const AValues: TArray<Variant>): string;
     /// <summary>
-    ///   보고서 필터(pvaFilter 영역) 조건을 원본 행 하나에 적용한다. FilterValues 가 빈
-    ///   필드는 전체 허용으로 취급한다.
+    ///   Applies the report filter (pvaFilter area) conditions to one source row. A field with empty FilterValues is
+    ///   treated as allowing everything.
     /// </summary>
-    /// <param name="ARow">원본 행 인덱스</param>
-    /// <param name="AFilters">PrepareReportFilters 로 미리 풀어 둔 필터</param>
-    /// <returns>모든 보고서 필터 필드를 통과하면 True</returns>
+    /// <param name="ARow">Source row index</param>
+    /// <param name="AFilters">Filters pre-resolved by PrepareReportFilters</param>
+    /// <returns>True if all report filter fields pass</returns>
     function  PassesReportFilters(ARow: Integer; const AFilters: TArray<TReportFilter>): Boolean;
-    /// <summary>노드의 경로 문자열을 만든다. 레벨0 캡션부터 이 노드 캡션까지 #1 로 이어붙인다.</summary>
-    /// <param name="ANode">경로를 만들 노드</param>
-    /// <returns>접힘 목록의 키로 쓰는 경로 문자열. 루트(Level &lt; 0)면 빈 문자열</returns>
+    /// <summary>Makes a node's path string: captions from level 0 to this node joined with #1.</summary>
+    /// <param name="ANode">Node to make a path for</param>
+    /// <returns>Path string used as key of the collapsed list. Empty string for the root (Level &lt; 0)</returns>
     function  PathOfNode(ANode: TPivotAxisNode): string;
     /// <summary>
-    ///   보고서 필터 필드 중 FilterValues 가 있고 원본에 존재하는 것만 골라, 원본 필드 인덱스와
-    ///   판정 메모를 준비한다. 결과의 Memo 는 호출자가 <c>ReleaseReportFilters</c> 로 해제한다.
+    ///   Picks only report filter fields that have FilterValues and exist in the source, and prepares the source field
+    ///   index and verdict memo. The caller frees the result's Memo with <c>ReleaseReportFilters</c>.
     /// </summary>
-    /// <returns>행마다 적용할 필터 목록</returns>
+    /// <returns>List of filters to apply to each row</returns>
     function  PrepareReportFilters: TArray<TReportFilter>;
     /// <summary>
-    ///   psRank 값을 계산한다. 지정한 열의 leaf 행 라인 값을 내림차순으로 세워 1부터 순위를
-    ///   매긴다(동점은 같은 순위, 다음 순위는 건너뛴다). Null 값과 소계·총합계 라인은 Null.
-    ///   한 번 호출되면 그 열의 모든 행 라인 순위를 FShowAsCache 에 한꺼번에 채워 넣는다 —
-    ///   행마다 따로 부르면 O(N^2) 이 되는 것을 막는다.
+    ///   Computes psRank values. Orders the leaf row line values of the given column descending and ranks them from 1
+    ///   (ties get the same rank and the next rank is skipped). Null for Null values and subtotal and grand total lines.
+    ///   One call fills the ranks of all row lines of that column into FShowAsCache at once, preventing O(N^2) from
+    ///   separate calls per row.
     /// </summary>
-    /// <param name="ARowLine">행 라인 인덱스</param>
-    /// <param name="AColLine">열 라인 인덱스</param>
-    /// <returns>1부터 시작하는 순위. 대상이 아니면 Null</returns>
+    /// <param name="ARowLine">Row line index</param>
+    /// <param name="AColLine">Column line index</param>
+    /// <returns>Rank starting at 1. Null if not a target</returns>
     function  RankAt(ARowLine, AColLine: Integer): Variant;
     /// <summary>
-    ///   노드의 Leaves 를 살아남은 자식들의 합집합으로 다시 계산한다. 레이블·값·Top N 필터가
-    ///   자식을 제거한 뒤 반드시 호출해야 한다 — 그렇지 않으면 총합계·소계가 숨긴 항목까지
-    ///   포함한다. BuildAxisChildren 의 재귀가 돌아오면서 이 갱신이 루트까지 전파된다.
+    ///   Recomputes a node's Leaves as the union of the surviving children. Must be called after label, value and Top N
+    ///   filters removed children; otherwise grand totals and subtotals include hidden items. This update propagates to
+    ///   the root as the BuildAxisChildren recursion returns.
     /// </summary>
-    /// <param name="ANode">Leaves 를 다시 계산할 노드(그 시점의 Children 을 기준으로 삼는다)</param>
+    /// <param name="ANode">Node whose Leaves are recomputed (based on its Children at that time)</param>
     procedure RecomputeLeaves(ANode: TPivotAxisNode);
-    /// <summary>PrepareReportFilters 가 만든 메모 사전을 해제한다.</summary>
-    /// <param name="AFilters">해제할 필터 목록</param>
+    /// <summary>Frees the memo dictionaries made by PrepareReportFilters.</summary>
+    /// <param name="AFilters">Filter list to free</param>
     procedure ReleaseReportFilters(var AFilters: TArray<TReportFilter>);
-    /// <summary>필드마다 원본 필드 인덱스를 찾는다. 원본에 없는 필드는 -1.</summary>
-    /// <param name="AFields">찾을 필드</param>
-    /// <returns>AFields 와 같은 순서의 원본 인덱스</returns>
+    /// <summary>Finds each field's source field index. -1 for a field not in the source.</summary>
+    /// <param name="AFields">Fields to find</param>
+    /// <returns>Source indexes in the same order as AFields</returns>
     function  ResolveFieldIndexes(const AFields: TArray<TPivotField>): TArray<Integer>;
     /// <summary>
-    ///   지정한 행 라인의 총합 — 그 행 라인의 Leaves 와 전체 열 마스크로 집계한다(그 행의
-    ///   총합이지, 부모 소계가 아니다). psPercentOfRowTotal 의 분모로 쓴다. (ARowLine, AMeasure)
-    ///   키로 FRowTotalCache 에 캐시한다 — 소계·총합계처럼 Leaves 가 넓은 행 라인을 여러
-    ///   열에 걸쳐 그릴 때, 열 수만큼 같은 전체 집계를 반복하지 않기 위함이다.
+    ///   Total of the given row line: aggregated with that row line's Leaves and the full column mask (that row's total,
+    ///   not the parent subtotal). Used as the denominator of psPercentOfRowTotal. Cached in FRowTotalCache by
+    ///   (ARowLine, AMeasure), so drawing a row line with wide Leaves, such as a subtotal or grand total, across columns
+    ///   does not repeat the same whole aggregation once per column.
     /// </summary>
-    /// <param name="ARowLine">행 라인 인덱스</param>
-    /// <param name="AMeasure">측정 인덱스</param>
-    /// <returns>집계값. 범위를 벗어나면 Null</returns>
+    /// <param name="ARowLine">Row line index</param>
+    /// <param name="AMeasure">Measure index</param>
+    /// <returns>Aggregate. Null if out of range</returns>
     function  RowTotalValue(ARowLine, AMeasure: Integer): Variant;
     /// <summary>
-    ///   psRunningTotal 값을 계산한다. 지정한 열의 leaf 행 라인만 축 순서대로 훑어 현재
-    ///   라인까지 누적한다. 소계·총합계 라인은 누계 대상에서 빼고 원값을 그대로 둔다.
-    ///   한 번 호출되면 그 열의 모든 행 라인 누계를 FShowAsCache 에 한꺼번에 채워 넣는다 —
-    ///   행마다 따로 부르면 O(N^2) 이 되는 것을 막는다.
+    ///   Computes psRunningTotal values. Sweeps only the leaf row lines of the given column in axis order and
+    ///   accumulates up to the current line. Subtotal and grand total lines are excluded and keep their raw value.
+    ///   One call fills the running totals of all row lines of that column into FShowAsCache at once, preventing
+    ///   O(N^2) from separate calls per row.
     /// </summary>
-    /// <param name="ARowLine">행 라인 인덱스</param>
-    /// <param name="AColLine">열 라인 인덱스</param>
-    /// <returns>누계값(측정이 Currency 면 Currency, 아니면 Double). 대상이 아니면 Null</returns>
+    /// <param name="ARowLine">Row line index</param>
+    /// <param name="AColLine">Column line index</param>
+    /// <returns>Running total (Currency if the measure is Currency, otherwise Double). Null if not a target</returns>
     function  RunningTotalAt(ARowLine, AColLine: Integer): Variant;
-    /// <summary>지정한 축 라인의 토글 대상 노드를 찾아 Expanded 를 바꾸고 접힘 목록을 갱신한 뒤 RebuildLayout 한다.</summary>
-    /// <param name="ALines">대상 축의 평탄화된 라인 배열(FRowLines 또는 FColLines)</param>
-    /// <param name="ACollapsedPaths">대상 축의 접힘 경로 목록</param>
-    /// <param name="ALine">라인 인덱스. 범위를 벗어나면 무시한다</param>
-    /// <param name="AExpanded">True 면 펼치고, False 면 접는다</param>
+    /// <summary>Finds the toggle target node of the axis line, changes Expanded, updates the collapsed list and runs RebuildLayout.</summary>
+    /// <param name="ALines">Flattened line array of the axis (FRowLines or FColLines)</param>
+    /// <param name="ACollapsedPaths">Collapsed path list of the axis</param>
+    /// <param name="ALine">Line index. Ignored if out of range</param>
+    /// <param name="AExpanded">True expands, False collapses</param>
     procedure SetDrillThroughEnabled(const AValue: Boolean);
     procedure SetLineExpanded(const ALines: TArray<TPivotAxisLine>; ACollapsedPaths: TStringList;
       ALine: Integer; AExpanded: Boolean);
     procedure SetSource(const AValue: IPivotDataSource);
     function  SlotOf(ARowLeaf, AColLeaf: Integer): Integer;
     /// <summary>
-    ///   AField.SortKind 에 따라 형제 노드(AChildren)를 정렬한다. pskNone 이면 기존 등장
-    ///   순서를 그대로 유지한다. pskLabelAsc/pskLabelDesc 는 Caption 을 대소문자 무시로
-    ///   비교하고, pskValueAsc/pskValueDesc 는 AField.SortMeasure 기준 집계값으로 비교한다
-    ///   (SortMeasure 가 범위를 벗어나면 정렬을 무시한다). 집계값이 Null 인 항목은 오름차순·
-    ///   내림차순 관계없이 항상 맨 뒤로 보낸다. TList.Sort 는 안정 정렬이 아니므로 원래
-    ///   인덱스를 tie-breaker 로 써서 동점 항목의 순서가 호출마다 흔들리지 않게 한다.
+    ///   Sorts sibling nodes (AChildren) according to AField.SortKind. pskNone keeps the appearance order.
+    ///   pskLabelAsc/pskLabelDesc compare Caption case-insensitively; pskValueAsc/pskValueDesc compare the aggregate
+    ///   based on AField.SortMeasure (sorting is ignored if SortMeasure is out of range). Items with a Null aggregate
+    ///   always go last, ascending or descending. TList.Sort is not stable, so the original index is used as
+    ///   tie-breaker to keep the order of ties from shifting between calls.
     /// </summary>
-    /// <param name="AChildren">정렬할 형제 노드 목록(소계·총합계가 붙기 전이어야 한다)</param>
-    /// <param name="AField">이 레벨의 필드. SortKind/SortMeasure 를 읽는다</param>
-    /// <param name="AIsRowAxis">행 축이면 True, 열 축이면 False — 값 정렬의 집계 기준축 판정에 쓴다</param>
+    /// <param name="AChildren">Sibling nodes to sort (must be before subtotals and grand totals are attached)</param>
+    /// <param name="AField">Field of this level. Reads SortKind/SortMeasure</param>
+    /// <param name="AIsRowAxis">True for the row axis, False for columns: used to decide the base axis of value
+    /// sorting</param>
     procedure SortAxisChildren(AChildren: TObjectList<TPivotAxisNode>; AField: TPivotField; AIsRowAxis: Boolean);
-    /// <summary>토글 대상 노드를 찾는다. 자식이 없는 노드(leaf)는 부모로 한 단계 올라간다.</summary>
-    /// <param name="ANode">축 라인이 가리키는 노드</param>
-    /// <returns>접고 펼 수 있는 노드. 없으면(루트에 닿거나 자식이 없으면) nil</returns>
+    /// <summary>Finds the toggle target node. A node without children (leaf) goes up one level to its parent.</summary>
+    /// <param name="ANode">Node the axis line points to</param>
+    /// <returns>A node that can collapse and expand. nil if none (reaching the root or no children)</returns>
     function  ToggleTargetOf(ANode: TPivotAxisNode): TPivotAxisNode;
-    /// <summary>값 필터 연산자 하나를 집계값에 적용한다. 집계값이 Null 이면 항상 False.</summary>
-    /// <param name="AValue">노드의 집계값(AxisNodeMeasureValue 결과)</param>
-    /// <param name="AFilter">값 필터 설정</param>
-    /// <returns>조건을 통과하면 True</returns>
+    /// <summary>Applies one value filter operator to an aggregate. Always False if the aggregate is Null.</summary>
+    /// <param name="AValue">Node's aggregate (result of AxisNodeMeasureValue)</param>
+    /// <param name="AFilter">Value filter settings</param>
+    /// <returns>True if the condition passes</returns>
     function  ValueFilterPasses(const AValue: Variant; AFilter: TPivotValueFilter): Boolean;
-    /// <summary>원본 행 하나에서 지정한 필드들의 값을 꺼낸다. 인덱스가 음수면 Null.</summary>
-    /// <param name="ARow">원본 행 인덱스</param>
-    /// <param name="AFieldIndexes">ResolveFieldIndexes 로 미리 찾아 둔 원본 필드 인덱스</param>
-    /// <returns>필드 순서대로의 값</returns>
+    /// <summary>Takes the values of the given fields from one source row. Null if the index is negative.</summary>
+    /// <param name="ARow">Source row index</param>
+    /// <param name="AFieldIndexes">Source field indexes found beforehand with ResolveFieldIndexes</param>
+    /// <returns>Values in field order</returns>
     function  ValuesOf(ARow: Integer; const AFieldIndexes: TArray<Integer>): TArray<Variant>;
   protected
     /// <summary>
-    ///   OnChanged 이벤트를 발생시키는 보호된 가상 디스패처. RebuildCube/RebuildLayout 이
-    ///   실제로 재계산을 수행한 뒤(지연된 요청이 EndUpdate 에서 풀린 경우 포함) 한 번만 호출된다.
-    ///   EndUpdate 가 큐브+레이아웃을 연달아 수행하는 동안은 FSuppressChanged 로 개별 호출을
-    ///   억제하고, 두 단계가 모두 끝난 뒤 스스로 한 번만 호출한다.
+    ///   Protected virtual dispatcher raising the OnChanged event. Called only once after RebuildCube/RebuildLayout
+    ///   actually recomputed (including when a deferred request is released by EndUpdate). While EndUpdate runs cube
+    ///   and layout in a row, individual calls are suppressed with FSuppressChanged, and it calls itself once after
+    ///   both steps are done.
     /// </summary>
     procedure DoChanged; virtual;
     /// <summary>
-    ///   OnProgress 이벤트를 발생시키는 보호된 가상 디스패처. RebuildCube 의 원본 순회에서
-    ///   1% 단위로 호출된다. 핸들러가 없으면(Assigned 검사만 하고 곧바로 돌아오므로)
-    ///   아무 비용도 들지 않는다.
+    ///   Protected virtual dispatcher raising the OnProgress event. Called in 1% steps during the source traversal of
+    ///   RebuildCube. With no handler it costs nothing (it only checks Assigned and returns).
     /// </summary>
-    /// <param name="APercent">진행률(0~100)</param>
-    /// <returns>핸들러가 ACancel 을 True 로 설정했으면 True(재구성을 취소해야 한다)</returns>
+    /// <param name="APercent">Progress (0~100)</param>
+    /// <returns>True if the handler set ACancel to True (the rebuild must be cancelled)</returns>
     function  DoProgress(APercent: Integer): Boolean; virtual;
   public
-    /// <summary>엔진을 만든다. AOwner 는 Fields 컬렉션의 소유자로 그대로 전달된다.</summary>
-    /// <param name="AOwner">Fields 컬렉션 소유자. 없으면 nil 가능</param>
+    /// <summary>Creates the engine. AOwner is passed on as the owner of the Fields collection.</summary>
+    /// <param name="AOwner">Owner of the Fields collection. May be nil</param>
     constructor Create(AOwner: TPersistent);
-    /// <summary>Fields 컬렉션과 큐브·레이아웃 자료구조를 해제한다.</summary>
+    /// <summary>Frees the Fields collection and the cube and layout data.</summary>
     destructor Destroy; override;
     /// <summary>
-    ///   행 leaf 집합과 열 마스크에 해당하는 슬롯을 재집계한다.
-    ///   소계·총합계도 이 함수로 얻는다(하위 집계값을 다시 합치지 않는다).
+    ///   Re-aggregates the slots matching a set of row leaves and a column mask.
+    ///   Subtotals and grand totals are obtained with this too (lower aggregates are not re-summed).
     /// </summary>
-    /// <param name="AMeasure">측정 인덱스</param>
-    /// <param name="ARowLeaves">포함할 행 leaf 인덱스</param>
-    /// <param name="AColMask">열 leaf 포함 여부 마스크. 길이는 ColLeafCount</param>
-    /// <returns>집계값. 기여한 값이 하나도 없으면 Null</returns>
+    /// <param name="AMeasure">Measure index</param>
+    /// <param name="ARowLeaves">Row leaf indexes to include</param>
+    /// <param name="AColMask">Mask of column leaf inclusion. Length is ColLeafCount</param>
+    /// <returns>Aggregate. Null if no value contributed</returns>
     function  Aggregate(AMeasure: Integer; const ARowLeaves: TArray<Integer>;
       const AColMask: TArray<Boolean>): Variant;
     /// <summary>
-    ///   재계산을 미루기 시작한다. 중첩 호출을 허용하는 카운터이며, EndUpdate 가 카운터를
-    ///   0 으로 내릴 때만 밀린 요청을 수행한다.
+    ///   Starts deferring recalculation. A counter allowing nested calls; deferred requests run only when EndUpdate
+    ///   brings the counter to 0.
     /// </summary>
     procedure BeginUpdate;
     /// <summary>
-    ///   행·열 축 전체를 접는다. 자식이 있는 모든 노드(모든 레벨)를 접힘 목록에 넣은 뒤
-    ///   RebuildLayout 한다.
+    ///   Collapses both row and column axes. Puts every node with children (all levels) into the collapsed list, then
+    ///   RebuildLayout.
     /// </summary>
     procedure CollapseAll;
-    /// <summary>지정한 열 라인의 토글 대상 노드를 접는다. RebuildLayout 만 호출한다.</summary>
-    /// <param name="ALine">열 라인 인덱스. 범위를 벗어나거나 대상이 없으면 무시한다</param>
+    /// <summary>Collapses the toggle target node of the given column line. Calls only RebuildLayout.</summary>
+    /// <param name="ALine">Column line index. Ignored if out of range or there is no target</param>
     procedure CollapseCol(ALine: Integer);
-    /// <summary>지정한 행 라인의 토글 대상 노드를 접는다. RebuildLayout 만 호출한다.</summary>
-    /// <param name="ALine">행 라인 인덱스. 범위를 벗어나거나 대상이 없으면 무시한다</param>
+    /// <summary>Collapses the toggle target node of the given row line. Calls only RebuildLayout.</summary>
+    /// <param name="ALine">Row line index. Ignored if out of range or there is no target</param>
     procedure CollapseRow(ALine: Integer);
-    /// <summary>지정한 인덱스의 열 라인을 돌려준다. RebuildLayout 이후에만 유효하다.</summary>
-    /// <param name="AIndex">0 이상 ColLineCount 미만의 인덱스</param>
-    /// <returns>해당 열 라인</returns>
+    /// <summary>Returns the column line at the given index. Valid only after RebuildLayout.</summary>
+    /// <param name="AIndex">Index from 0 to less than ColLineCount</param>
+    /// <returns>That column line</returns>
     function  ColLine(AIndex: Integer): TPivotAxisLine;
     /// <summary>
-    ///   지정한 원본 행 인덱스들만 담은 새 소스를 만든다. 필드 구성(이름·캡션·종류)은
-    ///   Source 와 동일하게 맞추고, 지정한 행만 그 순서대로 값을 복사한다.
-    ///   DrillThrough 가 돌려준 행 인덱스를 그대로 넘겨 쓰는 용도다.
+    ///   Creates a new source holding only the given source row indexes. The field layout (names, captions, kinds) is
+    ///   the same as Source, and only the given rows are copied in that order. Meant for passing the row indexes
+    ///   returned by DrillThrough as they are.
     /// </summary>
-    /// <param name="ARowIndexes">복사할 원본 행 인덱스 목록. 순서대로 복사된다</param>
+    /// <param name="ARowIndexes">Source row indexes to copy, copied in order</param>
     /// <returns>
-    ///   필드 구성이 원본과 같은 새 소스. Source 가 nil 이거나 ARowIndexes 가 비어 있으면
-    ///   행이 0 개인 소스를 돌려준다(nil 이 아니다). ARowIndexes 에 범위를 벗어난 값이
-    ///   섞여 있으면 그 항목만 건너뛴다
+    ///   A new source with the same field layout. If Source is nil or ARowIndexes is empty, a source with 0 rows
+    ///   (not nil). Out-of-range values in ARowIndexes are skipped individually
     /// </returns>
     function  CreateDrillSource(const ARowIndexes: TArray<Integer>): IPivotDataSource;
     /// <summary>
-    ///   지정한 셀(행 라인·열 라인 교차점)에 기여한 원본 행 인덱스를 되짚는다. 소계·
-    ///   총합계 셀은 하위 leaf 들의 합집합이다. 행 라인의 Leaves 와 열 라인의 마스크로
-    ///   슬롯을 골라 슬롯별로 모아 둔 원본 행 인덱스를 합친다.
+    ///   Traces back the source row indexes that contributed to a cell (row line and column line intersection).
+    ///   Subtotal and grand total cells are the union of the leaves below. Picks slots by the row line's Leaves and the
+    ///   column line's mask and merges the source row indexes collected per slot.
     /// </summary>
-    /// <param name="ARowLine">행 라인 인덱스</param>
-    /// <param name="AColLine">열 라인 인덱스</param>
+    /// <param name="ARowLine">Row line index</param>
+    /// <param name="AColLine">Column line index</param>
     /// <returns>
-    ///   기여한 원본 행 인덱스(오름차순, 중복 없음). DrillThroughEnabled 가 False 이거나
-    ///   라인 인덱스가 범위를 벗어나면 빈 배열
+    ///   Contributing source row indexes (ascending, no duplicates). Empty array if DrillThroughEnabled is False or a
+    ///   line index is out of range
     /// </returns>
     function  DrillThrough(ARowLine, AColLine: Integer): TArray<Integer>;
     /// <summary>
-    ///   BeginUpdate 로 미룬 재계산을 끝낸다. 카운터가 0 이 되면 밀린 요청을 수행한다 —
-    ///   큐브 요청이 있으면 RebuildCube 에 이어 RebuildLayout 까지 순서대로 수행하고
-    ///   (큐브와 레이아웃은 대체 관계가 아니라 순차 단계이므로, 큐브만 다시 만들고
-    ///   라인을 만들지 않으면 축이 표시 불가능한 상태로 남는다), 레이아웃 요청만 있으면
-    ///   RebuildLayout 만 수행한다. 아무 요청도 없으면 아무 일도 하지 않는다. 재계산이
-    ///   실제로 일어난 경우에 한해 OnChanged 를 한 번만 발생시킨다. 카운터가 이미 0 이면
-    ///   아무 일도 하지 않는다(음수로 내려가지 않는다).
+    ///   Ends the recalculation deferred by BeginUpdate. When the counter reaches 0, deferred requests run: with a cube
+    ///   request, RebuildCube then RebuildLayout in order (cube and layout are sequential steps, not alternatives, so
+    ///   rebuilding only the cube without making lines would leave the axes undisplayable); with only a layout request,
+    ///   only RebuildLayout. With no request nothing happens. OnChanged is raised once, only if recalculation actually
+    ///   happened. If the counter is already 0 nothing happens (it does not go negative).
     /// </summary>
     procedure EndUpdate;
     /// <summary>
-    ///   행·열 축 전체를 펼친다. 접힘 목록을 모두 비운 뒤 RebuildLayout 한다.
+    ///   Expands both row and column axes. Clears the collapsed lists, then RebuildLayout.
     /// </summary>
     procedure ExpandAll;
-    /// <summary>지정한 열 라인의 토글 대상 노드를 펼친다. RebuildLayout 만 호출한다.</summary>
-    /// <param name="ALine">열 라인 인덱스. 범위를 벗어나거나 대상이 없으면 무시한다</param>
+    /// <summary>Expands the toggle target node of the given column line. Calls only RebuildLayout.</summary>
+    /// <param name="ALine">Column line index. Ignored if out of range or there is no target</param>
     procedure ExpandCol(ALine: Integer);
-    /// <summary>지정한 행 라인의 토글 대상 노드를 펼친다. RebuildLayout 만 호출한다.</summary>
-    /// <param name="ALine">행 라인 인덱스. 범위를 벗어나거나 대상이 없으면 무시한다</param>
+    /// <summary>Expands the toggle target node of the given row line. Calls only RebuildLayout.</summary>
+    /// <param name="ALine">Row line index. Ignored if out of range or there is no target</param>
     procedure ExpandRow(ALine: Integer);
     /// <summary>
-    ///   축 노드 하나를 접거나 편다. 줄 번호로 접는 <see cref="CollapseRow"/> 와 달리 <b>어느 단계의 그룹인지</b>
-    ///   를 정확히 가리킨다 — 한 줄에 여러 단계의 글리프가 나란히 있을 때 쓴다.
+    ///   Collapses or expands one axis node. Unlike <see cref="CollapseRow"/> which collapses by line number, it points
+    ///   exactly at which level of group: used when glyphs of several levels sit side by side on one line.
     /// </summary>
-    /// <param name="ANode">접거나 펼 노드(자식이 있어야 한다).</param>
-    /// <param name="AIsRowAxis">행 축의 노드면 True, 열 축이면 False.</param>
-    /// <param name="AExpanded">펼치면 True.</param>
+    /// <param name="ANode">Node to collapse or expand (must have children).</param>
+    /// <param name="AIsRowAxis">True for a row axis node, False for a column axis node.</param>
+    /// <param name="AExpanded">True to expand.</param>
     procedure SetNodeExpanded(ANode: TPivotAxisNode; AIsRowAxis, AExpanded: Boolean);
-    /// <summary>GetDisplayValue 의 별칭. 기존 호출부와의 호환을 위해 남겨 둔다.</summary>
-    /// <param name="ARowLine">행 라인 인덱스</param>
-    /// <param name="AColLine">열 라인 인덱스</param>
-    /// <returns>GetDisplayValue(ARowLine, AColLine) 과 같다</returns>
-    /// <remarks>새 코드는 GetDisplayValue 를 직접 쓴다. ShowAs 가 psNormal 이면 GetRawValue 와 값이 같다.</remarks>
+    /// <summary>Alias of GetDisplayValue. Kept for compatibility with existing callers.</summary>
+    /// <param name="ARowLine">Row line index</param>
+    /// <param name="AColLine">Column line index</param>
+    /// <returns>Same as GetDisplayValue(ARowLine, AColLine)</returns>
+    /// <remarks>New code uses GetDisplayValue directly. When ShowAs is psNormal the value equals GetRawValue.</remarks>
     function  GetCell(ARowLine, AColLine: Integer): Variant;
     /// <summary>
-    ///   지정한 행·열 라인이 만나는 셀의 표시값을 얻는다. 원값(GetRawValue)에 그 셀이 속한
-    ///   측정의 ShowAs 를 적용한다 — 백분율·누계·순위 등. 소계·총합계 셀에도 같은 규칙이
-    ///   그대로 적용된다(예: 총합계 셀의 psPercentOfGrandTotal 은 1.0).
+    ///   Gets the display value of the cell at the given row and column lines: applies the ShowAs of the measure the
+    ///   cell belongs to (percent, running total, rank etc.) to the raw value (GetRawValue). The same rules apply to
+    ///   subtotal and grand total cells (e.g. psPercentOfGrandTotal of the grand total cell is 1.0).
     /// </summary>
-    /// <param name="ARowLine">행 라인 인덱스</param>
-    /// <param name="AColLine">열 라인 인덱스</param>
-    /// <returns>ShowAs 가 적용된 값. 범위를 벗어나면 Null. ShowAs = psNormal 이면 GetRawValue 와 같다</returns>
+    /// <param name="ARowLine">Row line index</param>
+    /// <param name="AColLine">Column line index</param>
+    /// <returns>Value with ShowAs applied. Null if out of range. Same as GetRawValue if ShowAs = psNormal</returns>
     /// <remarks>
-    ///   결과는 FShowAsCache 에 캐시되며 RebuildCube/RebuildLayout 에서 비워진다. 내부에서
-    ///   집계·소계를 계산할 때는 이 함수가 아니라 GetRawValue 를 써야 한다 — 그렇지 않으면
-    ///   백분율이 백분율 위에 겹쳐 계산된다.
+    ///   Results are cached in FShowAsCache and cleared by RebuildCube/RebuildLayout. Internal computation of
+    ///   aggregates and subtotals must use GetRawValue, not this function: otherwise percentages would be computed on
+    ///   top of percentages.
     /// </remarks>
     function  GetDisplayValue(ARowLine, AColLine: Integer): Variant;
     /// <summary>
-    ///   지정한 행·열 라인이 만나는 셀의 원래 집계값을 얻는다(ShowAs 미적용). 측정 인덱스는
-    ///   열 라인에서 MeasureOfColLine 으로 얻는다. 결과는 다음 RebuildCube/RebuildLayout
-    ///   전까지 FCellCache 에 캐시된다.
+    ///   Gets the raw aggregate of the cell at the given row and column lines (ShowAs not applied). The measure index
+    ///   comes from the column line via MeasureOfColLine. Cached in FCellCache until the next
+    ///   RebuildCube/RebuildLayout.
     /// </summary>
-    /// <param name="ARowLine">행 라인 인덱스</param>
-    /// <param name="AColLine">열 라인 인덱스</param>
-    /// <returns>집계값. 범위를 벗어나거나 기여한 값이 없으면 Null</returns>
+    /// <param name="ARowLine">Row line index</param>
+    /// <param name="AColLine">Column line index</param>
+    /// <returns>Aggregate. Null if out of range or nothing contributed</returns>
     function  GetRawValue(ARowLine, AColLine: Integer): Variant;
     /// <summary>
-    ///   지정한 열 라인이 속한 측정 인덱스를 찾는다. 그 라인의 노드에서 시작해
-    ///   조상으로 거슬러 올라가며 MeasureIndex 가 0 이상인 노드를 찾는다.
+    ///   Finds the measure index the column line belongs to: starts at the line's node and climbs ancestors looking for
+    ///   a node with MeasureIndex of 0 or more.
     /// </summary>
-    /// <param name="AColLine">열 라인 인덱스</param>
-    /// <returns>측정 인덱스. 측정 레벨이 없으면 0</returns>
+    /// <param name="AColLine">Column line index</param>
+    /// <returns>Measure index. 0 if there is no measure level</returns>
     function  MeasureOfColLine(AColLine: Integer): Integer;
-    /// <summary>금액이나 십진 필드를 세는 측정인지. 그 평균은 <c>Double</c> 이어도 십진수로 서식한다.</summary>
-    /// <param name="AMeasure">측정 번호.</param>
+    /// <summary>Whether the measure counts a money or decimal field. Its average is formatted as decimal even if <c>Double</c>.</summary>
+    /// <param name="AMeasure">Measure number.</param>
     function IsExactMeasure(AMeasure: Integer): Boolean;
     /// <summary>
-    ///   지정한 원본 필드의 내용을 요약한다(고유값 수·NULL 수·표본 값). 필드 목록 UI 가
-    ///   행/열 배치를 판단하는 데 쓴다. 온디맨드로 계산하며 결과를 캐시한다 — 같은
-    ///   필드를 다시 물으면 재스캔하지 않는다. RebuildCube 를 무겁게 만들지 않으려고
-    ///   이 경로를 따로 뒀다(큐브 재구성에 자동으로 끼어들지 않는다).
+    ///   Summarizes the content of a source field (distinct count, NULL count, sample values). The field list UI uses
+    ///   it to decide row and column placement. Computed on demand and cached: asking the same field again does not
+    ///   rescan. A separate path so RebuildCube is not made heavy (it does not intervene in cube rebuilds
+    ///   automatically).
     /// </summary>
-    /// <param name="AFieldIndex">Source 의 필드 인덱스(0 이상 Source.FieldCount 미만)</param>
+    /// <param name="AFieldIndex">Source field index (0 to less than Source.FieldCount)</param>
     /// <returns>
-    ///   필드 프로파일. AFieldIndex 가 범위를 벗어나거나 Source 가 nil 이면 Valid=False 인
-    ///   빈 레코드(예외를 던지지 않는다). ProfileRowLimit·ProfileDistinctLimit 중 하나라도
-    ///   걸리면 Truncated=True 이고 DistinctCount 는 하한이다
+    ///   Field profile. If AFieldIndex is out of range or Source is nil, an empty record with Valid=False (no
+    ///   exception). If either ProfileRowLimit or ProfileDistinctLimit is hit, Truncated=True and DistinctCount is a
+    ///   lower bound
     /// </returns>
     function  ProfileField(AFieldIndex: Integer): TPivotFieldProfile;
     /// <summary>
-    ///   원본을 재순회해 큐브를 다시 만든다. 영역 변경·측정 변경·보고서 필터 변경에만 호출한다.
-    ///   BeginUpdate 구간 안에서는 실제 계산을 미루고 요청만 표시한다.
-    /// </summary>
-    /// <summary>
-    ///   원본을 훑어보고 <b>그럴듯한 피벗을 스스로 구성</b>합니다. 이미 배치된 필드가
-    ///   있으면 아무 일도 하지 않습니다.
+    ///   Looks through the source and configures a plausible pivot by itself. Does nothing if fields are already
+    ///   placed.
     /// </summary>
     /// <remarks>
-    ///   주의: <b>이것이 초보자의 출발선이다.</b> <c>select * from sales</c> 같은 원시
-    ///   결과셋을 물렸을 때 <b>빈 표</b>가 뜨면, 사용자가 필드 목록에서 무엇을
-    ///   어디에 넣어야 하는지 스스로 알아내야 한다. 피벗용 쿼리를 쓸 줄 아는 사람이면
-    ///   애초에 이 컨트롤이 덜 필요하다.
-    ///   <para>판단은 <see cref="ProfileField"/> 의 실제 내용을 본다 — 타입만 보면
-    ///   '연도'·'우편번호'·'사번' 같은 <b>숫자 코드가 합계로</b> 들어간다(2025+2025+…).</para>
-    ///   <para>규칙: ①고유값이 행 수에 가까우면 식별자로 보고 <b>빼 둔다</b>
-    ///   ②날짜는 열 ③숫자인데 고유값이 적으면 차원(코드)으로 보고 값에 넣지 않는다
-    ///   ④숫자이고 고유값이 많으면 값(합계) ⑤나머지는 고유값이 적은 순으로 행 → 열
-    ///   ⑥값이 하나도 없으면 첫 차원의 <b>개수</b>를 넣는다(빈 표보다 낫다).</para>
-    ///   <para>주의: 어디까지나 <b>출발점</b>이다. 사용자가 끌어 옮기면 그것이 이긴다.</para>
+    ///   Warning: this is the beginner's starting line. If a raw result set such as
+    ///   <c>select * from sales</c> is attached and an empty table appears, the user must figure out alone what
+    ///   to put where in the field list. Someone able to write a pivot query needs this control less to begin with.
+    ///   <para>The decision looks at the actual content of <see cref="ProfileField"/>: looking only at types,
+    ///   numeric codes go in as sums, like '연도', '우편번호', '사번' (2025+2025+…).</para>
+    ///   <para>Rules: ① if distinct values are close to the row count, treat as an identifier and leave out
+    ///   ② dates go to columns ③ a number with few distinct values is a dimension (code), not put in values
+    ///   ④ a number with many distinct values is a value (sum) ⑤ the rest go row → column in order of fewest
+    ///   distinct values ⑥ if there is no value at all, put the count of the first dimension (better than an
+    ///   empty table).</para>
+    ///   <para>Warning: it is only a starting point. If the user drags things elsewhere, that wins.</para>
     /// </remarks>
     procedure AutoLayout;
-    /// <summary>원본을 한 번 순회해 보고서 필터를 통과한 행의 측정값을 행·열 leaf 조합별로 누적한다.</summary>
-    /// <remarks>직접 호출한 뒤 화면에 그릴 축 라인이 필요하면 RebuildLayout 을 호출한다.</remarks>
+    /// <summary>Traverses the source once and accumulates measure values of rows passing the report filters, per row and column leaf combination.</summary>
+    /// <remarks>Call only on area, measure and report filter changes; within a BeginUpdate section the computation is
+    /// deferred. If you need axis lines to draw after calling directly, call RebuildLayout.</remarks>
     procedure RebuildCube;
     /// <summary>
-    ///   행/열 축 트리를 구성하고 화면에 그릴 줄로 평탄화한다. RebuildCube 가 만든
-    ///   leaf 자료구조만 읽으며 Source 는 절대 건드리지 않는다. 축 구성·소계 위치·
-    ///   펼침 상태가 바뀌면 호출한다. RebuildCube 안에서 자동으로 불리지 않는다.
-    ///   BeginUpdate 구간 안에서는 실제 계산을 미루고 요청만 표시한다.
+    ///   Builds the row and column axis trees and flattens them into lines to draw. Reads only the leaf data made by
+    ///   RebuildCube and never touches Source. Call when the axis layout, subtotal positions or expand state change.
+    ///   Not called automatically inside RebuildCube. Within a BeginUpdate section the computation is deferred and only
+    ///   the request is marked.
     /// </summary>
     procedure RebuildLayout;
-    /// <summary>지정한 인덱스의 행 라인을 돌려준다. RebuildLayout 이후에만 유효하다.</summary>
-    /// <param name="AIndex">0 이상 RowLineCount 미만의 인덱스</param>
-    /// <returns>해당 행 라인</returns>
+    /// <summary>Returns the row line at the given index. Valid only after RebuildLayout.</summary>
+    /// <param name="AIndex">Index from 0 to less than RowLineCount</param>
+    /// <returns>That row line</returns>
     function  RowLine(AIndex: Integer): TPivotAxisLine;
-    /// <summary>열 leaf 개수. RebuildCube 이후에만 유효하다.</summary>
+    /// <summary>Number of column leaves. Valid only after RebuildCube.</summary>
     property ColLeafCount: Integer read GetColLeafCount;
-    /// <summary>평탄화된 열 라인 개수. RebuildLayout 이후에만 유효하다.</summary>
+    /// <summary>Number of flattened column lines. Valid only after RebuildLayout.</summary>
     property ColLineCount: Integer read GetColLineCount;
     /// <summary>
-    ///   접힘 목록에 없는 노드의 초기 펼침 상태. 기본 True(전부 펼쳐짐). False 로 두면
-    ///   목록에 없는 노드가 접힌 채로 시작한다 — "전체 접힘 시작" 용도로만 쓴다.
+    ///   Initial expand state of nodes not in the collapsed list. Default True (all expanded). If False, nodes not in
+    ///   the list start collapsed: used only for "start all collapsed".
     /// </summary>
     property DefaultExpanded: Boolean read FDefaultExpanded write FDefaultExpanded;
     /// <summary>
-    ///   드릴스루용으로 슬롯별 원본 행 인덱스를 모을지 여부. 기본 True. 원본 행 하나는
-    ///   정확히 하나의 leaf 슬롯에 속하므로 전체 저장량은 원본 행 수만큼의 Integer 뿐이라
-    ///   기본으로 켜 둘 수 있다. False 로 바꾸면 그 자리에서 이미 모아 둔 인덱스를 즉시
-    ///   해제한다. 이 프로퍼티를 바꿔도 자동으로 RebuildCube 하지 않는다 — 호출부가
-    ///   명시적으로 불러야 한다.
+    ///   Whether to collect source row indexes per slot for drill-through. Default True. One source row belongs to
+    ///   exactly one leaf slot, so total storage is only as many Integers as source rows, so it can stay on by default.
+    ///   Setting False releases the collected indexes right away. Changing this property does not RebuildCube
+    ///   automatically: the caller must call it explicitly.
     /// </summary>
     property DrillThroughEnabled: Boolean read FDrillThroughEnabled write SetDrillThroughEnabled;
-    /// <summary>피벗에 배치된 필드 컬렉션. 디자인타임/런타임에 구성한다.</summary>
+    /// <summary>Collection of fields placed on the pivot. Configured at design time or run time.</summary>
     property Fields: TPivotFields read FFields;
     /// <summary>
-    ///   행 축·열 축 각각의 leaf 개수 상한(둘의 곱이 아니다). 기본 10000. RebuildCube 끝에서
-    ///   행 leaf 수 또는 열 leaf 수가 이 값을 넘으면 EPivotError 를 던진다 — 조용히 잘라내지
-    ///   않는다. 0 이하면 상한 없음으로 취급한다.
+    ///   Leaf count limit of each of the row and column axes (not their product). Default 10000. At the end of
+    ///   RebuildCube, if the row or column leaf count exceeds it, EPivotError is raised: nothing is silently cut off.
+    ///   0 or less means no limit.
     /// </summary>
     property MaxAxisItems: Integer read FMaxAxisItems write FMaxAxisItems;
-    /// <summary>값 영역에 배치된 측정 필드 개수. RebuildCube 이후에만 유효하다.</summary>
+    /// <summary>Number of measure fields in the values area. Valid only after RebuildCube.</summary>
     property MeasureCount: Integer read GetMeasureCount;
     /// <summary>
-    ///   ProfileField 가 모을 고유값 개수 상한. 기본 200. 모은 고유값이 이 값에 도달하면
-    ///   그 이상은 모으지 않고 Truncated := True 로 표시한다. 0 이하면 상한 없음으로 취급한다.
+    ///   Limit of distinct values ProfileField collects. Default 200. On reaching it, no more are collected and
+    ///   Truncated := True. 0 or less means no limit.
     /// </summary>
     property ProfileDistinctLimit: Integer read FProfileDistinctLimit write FProfileDistinctLimit;
     /// <summary>
-    ///   ProfileField 가 훑을 원본 행 수 상한. 기본 5000. 원본 행 수가 이보다 많으면
-    ///   앞에서부터 이 개수만 보고 Truncated := True 로 표시한다. 0 이하면 상한 없음으로 취급한다.
+    ///   Limit of source rows ProfileField looks through. Default 5000. With more rows, only this many from the start
+    ///   are seen and Truncated := True. 0 or less means no limit.
     /// </summary>
     property ProfileRowLimit: Integer read FProfileRowLimit write FProfileRowLimit;
-    /// <summary>RebuildCube 가 실행된 횟수. 재계산 범위 계약을 검증하는 데 쓴다.</summary>
+    /// <summary>Number of times RebuildCube ran. Used to verify the recalculation scope contract.</summary>
     property RebuildCubeCount: Integer read FRebuildCubeCount;
-    /// <summary>행 leaf 개수. RebuildCube 이후에만 유효하다.</summary>
+    /// <summary>Number of row leaves. Valid only after RebuildCube.</summary>
     property RowLeafCount: Integer read GetRowLeafCount;
-    /// <summary>평탄화된 행 라인 개수. RebuildLayout 이후에만 유효하다.</summary>
+    /// <summary>Number of flattened row lines. Valid only after RebuildLayout.</summary>
     property RowLineCount: Integer read GetRowLineCount;
     /// <summary>
-    ///   큐브가 읽을 원본. 값이 바뀌면 큐브를 무효화만 한다 — RebuildCube 를
-    ///   자동으로 부르지 않는다. 호출부가 명시적으로 RebuildCube 를 불러야 한다.
+    ///   Source the cube reads. Changing it only invalidates the cube: RebuildCube is not called automatically. The
+    ///   caller must call RebuildCube explicitly.
     /// </summary>
     property Source: IPivotDataSource read FSource write SetSource;
 
-    /// <summary>큐브·레이아웃 재계산이 실제로 일어난 뒤 한 번 발생한다.</summary>
+    /// <summary>Raised once after a cube or layout recalculation actually happened.</summary>
     property OnChanged: TNotifyEvent read FOnChanged write FOnChanged;
     /// <summary>
-    ///   RebuildCube 의 원본 순회 진행률을 1% 단위로 알린다. 핸들러에서 ACancel 을 True 로
-    ///   설정하면 큐브를 빈 상태로 되돌리고 조용히 빠져나온다(예외 없음).
+    ///   Reports the source traversal progress of RebuildCube in 1% steps. If the handler sets ACancel to True, the
+    ///   cube is returned to empty and it exits quietly (no exception).
     /// </summary>
     property OnProgress: TPivotProgressEvent read FOnProgress write FOnProgress;
   end;

@@ -1,20 +1,21 @@
-﻿{ TextEditor.SCSymbols — 넣을 만한 문자(이모지·기호)의 사전.
+﻿{ TextEditor.SCSymbols: dictionary of characters worth inserting (emoji, symbols).
 
-  주의: <b>목록은 <c>Symbols.json</c> 에 있다.</b> 코드에 박아 두면 글자 하나를 더하거나 검색어를
-  고칠 때마다 <b>패키지를 다시 빌드</b>해야 하고, 그 표를 사람이 훑어보기도 어렵다. 강조 정의
-  (<c>Highlighters\*.json</c>)를 파일로 두는 것과 같은 까닭이다 — 자료는 자료 파일에 둔다.
+  Warning: the list is in <c>Symbols.json</c>. Hard-coding it would mean rebuilding the package each
+  time a character is added or a search word fixed, and the table would be hard for a person to look over. The
+  reason is the same as for keeping the highlight definitions (<c>Highlighters\*.json</c>) in files: data goes in
+  data files.
 
-  주의: <b>이 유닛은 화면을 모른다.</b> 목록과 찾기만 준다 — 고르는 창(TextEditor.SCSymbolDialog)도,
-  자동 완성도, 앱의 메뉴도 모두 여기서 같은 목록을 읽는다. 목록을 두 벌로 두면 「창에는 있는데
-  자동 완성에는 없는」 문자가 반드시 생긴다.
+  Warning: this unit knows no screen. It gives only the list and the search: the picking window
+  (TextEditor.SCSymbolDialog), auto completion and the app's menus all read the same list from here. With two
+  copies of the list there are bound to be characters that are "in the window but not in completion".
 
-  주의: <b>파일을 못 찾아도 죽지 않는다.</b> 목록이 비면 창이 빈 채로 뜰 뿐이고 편집은 그대로 된다.
-  다만 <see cref="SymbolDataFile"/> 로 어디를 봤는지 물어볼 수 있게 해 두었다 — 「왜 비었나」를
-  코드를 뒤지지 않고 알 수 있어야 한다.
+  Warning: it does not die if the file is not found. With an empty list the window just opens empty and
+  editing works as before. But <see cref="SymbolDataFile"/> can be asked where it looked: one must be able to know
+  "why is it empty" without digging through the code.
 
-  주의: <b>최근 쓴 것을 스스로 저장하지 않는다.</b> 컴포넌트가 특정 앱의 설정 저장소를 알면 그 앱
-  바깥에서는 쓸 수 없다(TextEditor.SCMarkdownSource 와 같은 원칙). 앱이 RecentText 를 읽어다
-  제 설정에 넣고, 다음에 띄울 때 돌려준다. }
+  Warning: it does not save the recently used ones itself. A component that knew a particular app's settings
+  store could not be used outside that app (the same principle as TextEditor.SCMarkdownSource). The app reads
+  RecentText, puts it into its own settings and gives it back on the next launch. }
 unit Vcl.TextEditor.Symbols;
 
 {$I Vcl.TextEditor.Defines.inc}
@@ -28,21 +29,22 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>목록에 담긴 문자 하나.</summary>
+  /// <summary>One character in the list.</summary>
   TSymbolItem = record
-    /// <summary>실제로 문서에 넣을 글자. 대리쌍·변형 선택자·ZWJ 조합이라 <b>Length 가 1이 아닐 수 있다</b>.</summary>
+    /// <summary>The characters actually inserted into the document. Surrogate pairs, variation selectors and ZWJ
+///   combinations mean Length may not be 1.</summary>
     Text: string;
-    /// <summary>화면에 보일 이름(짧게).</summary>
+    /// <summary>Name shown on screen (short).</summary>
     Name: string;
-    /// <summary>찾을 때 쓰는 낱말들(공백으로 나뉜 소문자). 이름에 없는 말을 여기에 담는다.</summary>
+    /// <summary>Words used when searching (lowercase, separated by spaces). Put words not in the name here.</summary>
     Keys: string;
-    /// <summary>갈래 번호 — <see cref="SymbolGroupNames"/> 의 자리.</summary>
+    /// <summary>Category number: the position in <see cref="SymbolGroupNames"/>.</summary>
     Group: Integer;
   end;
 
   TSymbolItems = TArray<TSymbolItem>;
 
-  /// <summary>이어진 코드포인트 구간(양끝 포함).</summary>
+  /// <summary>A contiguous code point range (both ends included).</summary>
   TCodeRange = record
     First: Integer;
     Last: Integer;
@@ -50,63 +52,67 @@ type
 
   TCodeRanges = TArray<TCodeRange>;
 
-/// <summary>사전 파일의 경로. 비우면 다음에 읽을 때 <b>기본 자리에서 다시 찾는다</b>.</summary>
+/// <summary>Path of the dictionary file. If empty, the next read searches the default places again.</summary>
 /// <remarks>
-///   기본은 ①<c>&lt;exe&gt;\Symbols\Symbols.json</c> ②<c>&lt;exe&gt;\Symbols.json</c> 순으로 찾는다.
-///   주의: 읽기로 물으면 <b>실제로 읽은(또는 찾다 실패한) 경로</b>가 나온다 — 목록이 비었을 때
-///   어디를 봤는지 알 수 있어야 한다.
+///   By default it looks in the order (1) <c>&lt;exe&gt;\Symbols\Symbols.json</c>, (2)
+///   <c>&lt;exe&gt;\Symbols.json</c>.
+///   Warning: reading it gives the path actually read (or looked for and failed): when the list is empty
+///   one must be able to know where it looked.
 /// </remarks>
 function  SymbolDataFile: string;
 
 procedure SymbolSetDataFile(const AValue: string);
 
-/// <summary>갈래 이름들. 순서가 곧 갈래 번호다.</summary>
+/// <summary>Category names. The order is the category number.</summary>
 function SymbolGroupNames: TArray<string>;
 
-/// <summary>담긴 문자 전부(갈래 순서대로).</summary>
+/// <summary>All characters held (in category order).</summary>
 function SymbolAll: TSymbolItems;
 
-/// <summary>검색어와 갈래로 걸러낸 것.</summary>
-/// <param name="AFilter">공백으로 나눈 낱말 <b>전부</b>가 이름·검색어·글자 어딘가에 있어야 걸린다.
-///   순서는 보지 않으므로 「빨강 하트」와 「하트 빨강」이 같다. 비우면 거르지 않는다.</param>
-/// <param name="AGroup">갈래 번호. 음수면 모든 갈래.</param>
+/// <summary>Those filtered by search text and category.</summary>
+/// <param name="AFilter">All the space-separated words must be somewhere in the name, search words or
+///   character to match. Order is ignored, so "빨강 하트" and "하트 빨강" are the same. If empty, no
+///   filtering.</param>
+/// <param name="AGroup">Category number. Negative means all categories.</param>
 function SymbolMatch(const AFilter: string; AGroup: Integer = -1): TSymbolItems;
 
-/// <summary>글자로 목록에서 찾는다.</summary>
-/// <returns>목록에 없으면 False(그때 <paramref name="AItem"/> 은 비어 있다).</returns>
+/// <summary>Looks a character up in the list.</summary>
+/// <returns>False if it is not in the list (<paramref name="AItem"/> is then empty).</returns>
 function SymbolFind(const AText: string; out AItem: TSymbolItem): Boolean;
 
 const
-  /// <summary>이모지를 그릴 때 쓰는 글꼴. 윈도우에 늘 있는 것이라 없을 걱정은 하지 않는다.</summary>
+  /// <summary>Font used to draw emoji. It is always present on Windows, so there is no worry of it missing.</summary>
   EMOJI_FONT = 'Segoe UI Emoji';
 
-/// <summary>이 글자를 <b>이모지 글꼴로 직접</b> 그려야 하는가.</summary>
+/// <summary>Whether this character must be drawn directly with the emoji font.</summary>
 /// <remarks>
-///   주의: <b>대체 글꼴에 맡기면 깨지는 경우가 있다.</b> 키캡(<c>1️⃣</c> = <c>1</c> + FE0F + <b>U+20E3</b>)
-///   이 대표다 — 바탕 숫자 <c>1</c> 은 코드 글꼴에 <b>있으므로</b> 대체가 일어나지 않고, 둘러싸는
-///   키캡 부호(U+20E3)만 다른 글꼴로 가서 <b>「숫자 + 네모」</b>로 갈라진다(사용자 신고 2026-09-10).
-///   한 벌로 그리려면 <b>덩이 전체</b>를 이모지 글꼴에 줘야 한다.
-///   <para>주의: 변형 선택자(FE0F)도 같은 이유다: <c>⚠</c> 는 코드 글꼴에 있어 대체가 안 일어나고,
-///   그림으로 그리라는 표시만 무시된다.</para>
+///   Warning: leaving it to font fallback breaks some cases. Keycaps (<c>1️⃣</c> = <c>1</c> + FE0F +
+///   U+20E3) are the typical one: the base digit <c>1</c> is in the code font, so no fallback happens,
+///   and only the enclosing keycap mark (U+20E3) goes to another font, splitting into "digit + box". To
+///   draw them as one, the whole cluster must be given to the emoji font.
+///   <para>Warning: the variation selector (FE0F) is the same: <c>⚠</c> is in the code font, so no fallback happens,
+///   and only the mark saying to draw it as a picture is ignored.</para>
 /// </remarks>
 function SymbolNeedsEmojiFont(const AText: string): Boolean;
 
-/// <summary>모노스페이스 격자에서 <b>두 칸</b>을 차지하는 코드포인트 구간들.</summary>
+/// <summary>Code point ranges that take two cells in the monospace grid.</summary>
 /// <remarks>
-///   주의: 한글·한자 같은 전각과 이모지가 함께 들어 있다. <c>Vcl.TextEditor.Utils.IsWideChar</c> 가
-///   이것으로 조회표를 짓는다 — 폭 계산이 한 곳에서 나와야 그리기·캐럿·히트테스트가 어긋나지 않는다.
+///   Warning: full-width characters such as Hangul and Han characters and emoji are all in it.
+///   <c>Vcl.TextEditor.Utils.IsWideChar</c> builds its lookup table from this: width calculation must come from
+///   one place so that drawing, caret and hit test do not drift.
 /// </remarks>
 function SymbolWideRanges: TCodeRanges;
 
-/// <summary>이 글자를 방금 썼다고 알린다 — 최근 목록의 맨 앞으로 온다.</summary>
-/// <remarks>목록에 없는 글자는 무시한다.</remarks>
+/// <summary>Reports that this character was just used: it comes to the front of the recent list.</summary>
+/// <remarks>A character not in the list is ignored.</remarks>
 procedure SymbolTouch(const AText: string);
 
-/// <summary>최근 쓴 순서대로(가장 최근이 앞).</summary>
+/// <summary>In recently used order (most recent first).</summary>
 function SymbolRecent: TSymbolItems;
 
-/// <summary>최근 목록을 <b>한 문자열로</b> 꺼내고 되돌린다 — 앱이 제 설정에 저장하는 통로.</summary>
-/// <remarks>모양은 정하지 않은 것으로 다룬다. 사람이 읽거나 손으로 고칠 것이 아니다.</remarks>
+/// <summary>Takes out and puts back the recent list as one string: the path by which the app saves it in its
+///   own settings.</summary>
+/// <remarks>Treat the format as unspecified. It is not for people to read or edit by hand.</remarks>
 function SymbolRecentText: string;
 
 procedure SymbolSetRecentText(const AValue: string);

@@ -1,5 +1,6 @@
 ﻿/// <summary>
-///   코드로 컨트롤을 짓는 이어 쓰기 API — <see cref="TUI"/> 로 시작해 <see cref="TFluent{T}"/> 로 잇는다.
+///   Fluent API for building controls in code - starts with <see cref="TUI"/> and continues with
+///   <see cref="TFluent{T}"/>.
 /// </summary>
 /// <remarks>
 ///   <code>
@@ -8,15 +9,18 @@
 ///     .Bounds(0, 0, 96, 28)
 ///     .OnClick(procedure(Sender: TObject) begin ModalResult := mrOk; end);
 ///   </code>
-///   <para>모든 <c>TControl</c> 에 있는 멤버만 둔다. 타입에만 있는 프로퍼티는 <c>Apply</c> 안에서 원래 이름으로 쓰거나
-///   <c>Prop('Kind', 'bkOk')</c> 처럼 이름으로 쓴다. <c>Apply</c> 는 틀린 이름을 컴파일러가 잡고, 이름으로 쓰면 실행할 때 예외가 난다.</para>
-///   <para>화면에 보이지 않는 컴포넌트(타이머·데이터셋 …)는 <see cref="TUI.New"/> 로 시작한다. 이미 있는 컴포넌트는
-///   <see cref="TComponentAccess"/> 의 <c>SetProperty</c>·<c>GetProperty</c>·<c>SetEvent</c> 를 바로 쓴다.</para>
-///   <para>이벤트에 람다를 그대로 대입하는 것(<c>Button1.OnClick := procedure(Sender: TObject) begin … end;</c>)은 람다가
-///   <c>Self</c> 밖의 것을 붙잡지 않을 때 된다. 지역 변수를 붙잡는 람다는 여기의 <c>On…</c>·<c>SetEvent</c> 나
-///   <c>MapEvent</c> 로 건다 — 컴포넌트가 람다를 쥐고 있다가 함께 푼다.</para>
-///   <para>주의: 제네릭 메서드는 implementation 의 지역 심볼을 쓰지 못한다(E2506). 그래서 실제 일은
-///   <see cref="TFluentCore"/> 가 하고 제네릭 쪽은 넘기기만 한다.</para>
+///   <para>Only members that every <c>TControl</c> has are here. For type-specific properties use the original name
+///   inside <c>Apply</c>, or by name as <c>Prop('Kind', 'bkOk')</c>. With <c>Apply</c> the compiler catches a wrong
+///   name; by name an exception is raised at run time.</para>
+///   <para>Components not visible on screen (timers, datasets ...) start with <see cref="TUI.New"/>. For existing
+///   components use <c>SetProperty</c>, <c>GetProperty</c> and <c>SetEvent</c> of <see cref="TComponentAccess"/>
+///   directly.</para>
+///   <para>Assigning a lambda to an event directly (<c>Button1.OnClick := procedure(Sender: TObject) begin …
+///   end;</c>) works when the lambda captures nothing outside <c>Self</c>. A lambda that captures local variables is
+///   hooked with <c>On…</c> or <c>SetEvent</c> here or <c>MapEvent</c> - the component holds the lambda and releases
+///   it with itself.</para>
+///   <para>Warning: generic methods cannot use local symbols of the implementation (E2506). So the actual work is done
+///   by <see cref="TFluentCore"/> and the generic side only forwards.</para>
 /// </remarks>
 unit Vcl.Fluent;
 
@@ -34,64 +38,75 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>어떤 이벤트든 받는 람다. 인자는 순서대로 들어온다(첫째가 <c>Sender</c>).</summary>
-  /// <remarks><c>var</c> 인자는 <c>AArgs[I]</c> 에 새 값을 넣으면 이벤트를 부른 쪽에 돌아간다.</remarks>
+  /// <summary>Lambda that accepts any event. Arguments come in order (the first is <c>Sender</c>).</summary>
+  /// <remarks>For a <c>var</c> argument, putting a new value into <c>AArgs[I]</c> returns it to the caller of the
+  /// event.</remarks>
   TEventArgsProc = reference to procedure(const AArgs: TArray<TValue>);
 
-  /// <summary>모든 컴포넌트의 프로퍼티와 이벤트를 이름으로 다룬다. 이 유닛을 uses 에 넣으면 쓸 수 있다.</summary>
+  /// <summary>Handles the properties and events of every component by name. Available when this unit is in
+/// uses.</summary>
   /// <remarks>
-  ///   이름은 점으로 이어 안쪽까지 간다(<c>Font.Size</c>). 대소문자는 가리지 않는다. 없는 이름, 맞지 않는 값, 읽기 전용은
-  ///   <c>EPropertyError</c> — 조용히 지나가지 않는다.
-  ///   <para>이름은 실행할 때 확인된다. 이름을 미리 아는 자리에서는 <c>Button1.Caption := …</c> 가 낫다.</para>
+  ///   Names are joined with dots to go inside (<c>Font.Size</c>). Case is ignored. A missing name, an unsuitable
+  ///   value or a read-only one raises <c>EPropertyError</c> - nothing passes silently.
+  ///   <para>Names are checked at run time. Where the name is known in advance, <c>Button1.Caption := …</c> is
+  ///   better.</para>
   /// </remarks>
   TComponentAccess = class helper for TComponent
   public
-    /// <summary>프로퍼티에 값을 넣는다.</summary>
-    /// <param name="AName">프로퍼티 이름. <c>Font.Size</c> 처럼 이을 수 있다.</param>
+    /// <summary>Sets a value into a property.</summary>
+    /// <param name="AName">Property name. Can be joined like <c>Font.Size</c>.</param>
     /// <param name="AValue">
-    ///   값. 열거형은 이름(<c>'alTop'</c>), 집합은 <c>'[akLeft,akTop]'</c>, 색은 <c>'clRed'</c> 같은 글로도 된다. 목록(<c>TStrings</c>)에
-    ///   글을 주면 줄마다 한 항목이다. 정수를 글로, 글을 정수로 바꾸지는 않는다.
+    ///   Value. Enumerations may be given as names (<c>'alTop'</c>), sets as <c>'[akLeft,akTop]'</c>, colors as text
+    ///   such as <c>'clRed'</c>. Text given to a list (<c>TStrings</c>) is one item per line. Integers are not turned
+    ///   into text, nor text into integers.
     /// </param>
-    /// <returns>자기 자신 — 이어서 부른다.</returns>
-    /// <exception cref="EPropertyError">이름이 없거나, 값이 맞지 않거나, 읽기 전용일 때.</exception>
+    /// <returns>Itself - to chain calls.</returns>
+    /// <exception cref="EPropertyError">When the name does not exist, the value does not fit, or it is read
+    /// only.</exception>
     /// <example>
     ///   <code>
     ///   Edit1.SetProperty('Text', '서울').SetProperty('Font.Size', 11).SetProperty('Align', 'alTop');
     ///   </code>
     /// </example>
     function SetProperty(const AName: string; const AValue: TValue): TComponent; overload;
-    /// <summary>타입을 적어 넣는다: <c>SetProperty&lt;TAlign&gt;('Align', alTop)</c>.</summary>
+    /// <summary>Sets with the type stated: <c>SetProperty&lt;TAlign&gt;('Align', alTop)</c>.</summary>
     function SetProperty<V>(const AName: string; const AValue: V): TComponent; overload;
-    /// <summary>이름과 값을 번갈아 적어 한꺼번에 넣는다: <c>SetProperties(['Caption', '확인', 'Width', 96])</c>.</summary>
+    /// <summary>Sets several at once, alternating names and values:
+/// <c>SetProperties(['Caption', '확인', 'Width', 96])</c>.</summary>
     function SetProperties(const APairs: array of const): TComponent; overload;
-    /// <summary>JSON 객체로 한꺼번에 넣는다. 하나라도 틀리면 아무것도 바꾸지 않는다.</summary>
+    /// <summary>Sets several at once from a JSON object. If even one is wrong, nothing is changed.</summary>
     /// <param name="AJson">
-    ///   이름과 값의 JSON 객체. 안쪽 객체는 객체로 적거나 이름을 점으로 잇는다. 집합과 목록은 배열, 컬렉션(<c>Columns</c>)은
-    ///   객체의 배열 — 있던 항목을 지우고 새로 채운다.
+    ///   JSON object of names and values. Inner objects are written as objects or names joined with dots. Sets and
+    ///   lists are arrays; a collection (<c>Columns</c>) is an array of objects - existing items are deleted and
+    ///   refilled.
     /// </param>
-    /// <returns>자기 자신 — 이어서 부른다.</returns>
-    /// <exception cref="EPropertyError">이름이 없거나, 값이 맞지 않거나, 읽기 전용일 때.</exception>
-    /// <exception cref="EArgumentException">JSON 객체가 아닐 때.</exception>
-    /// <remarks>주의: 컬렉션 항목의 안쪽은 넣으면서 확인한다. 거기서 틀리면 앞의 것은 이미 바뀌어 있다. 이벤트는 넣을 수 없다.</remarks>
+    /// <returns>Itself - to chain calls.</returns>
+    /// <exception cref="EPropertyError">When the name does not exist, the value does not fit, or it is read
+    /// only.</exception>
+    /// <exception cref="EArgumentException">When it is not a JSON object.</exception>
+    /// <remarks>Warning: the inside of collection items is checked while being put in. If it is wrong there, the
+    /// preceding ones are already changed. Events cannot be set.</remarks>
     /// <example>
     ///   <code>
     ///   Edit1.SetProperties('{"Text": "서울", "Align": "alTop", "Font": {"Size": 12, "Style": ["fsBold"]}}');
     ///   </code>
     /// </example>
     function SetProperties(const AJson: string): TComponent; overload;
-    /// <summary>읽어 둔 JSON 객체로 한꺼번에 넣는다. 객체는 부른 쪽이 해제한다.</summary>
+    /// <summary>Sets several at once from an already read JSON object. The caller frees the object.</summary>
     function SetProperties(AJson: TJsonObject): TComponent; overload;
-    /// <summary>프로퍼티의 값.</summary>
-    /// <exception cref="EPropertyError">그런 이름이 없을 때.</exception>
+    /// <summary>Value of a property.</summary>
+    /// <exception cref="EPropertyError">When there is no such name.</exception>
     function GetProperty(const AName: string): TValue; overload;
-    /// <summary>타입을 적어 읽는다: <c>GetProperty&lt;Integer&gt;('Width')</c>.</summary>
-    /// <exception cref="EPropertyError">그런 이름이 없거나 타입이 맞지 않을 때.</exception>
+    /// <summary>Reads with the type stated: <c>GetProperty&lt;Integer&gt;('Width')</c>.</summary>
+    /// <exception cref="EPropertyError">When there is no such name or the type does not match.</exception>
     function GetProperty<V>(const AName: string): V; overload;
-    /// <summary>published 프로퍼티를 모두 JSON 으로 읽는다. 결과를 <c>SetProperties</c> 에 주면 같은 상태가 된다.</summary>
+    /// <summary>Reads all published properties as JSON. Giving the result to <c>SetProperties</c> yields the same
+/// state.</summary>
     /// <returns>
-    ///   이름과 값의 JSON 객체. 글꼴 같은 안쪽 객체는 객체로, 집합과 목록은 배열로, 컬렉션은 객체의 배열로. <c>Name</c>, 이벤트,
-    ///   다른 컴포넌트를 가리키는 것, 읽기 전용, 레코드는 빠진다. 부모나 스타일에서 물려받은 값(<c>ParentShowHint</c> 가 켜진
-    ///   컨트롤의 <c>ShowHint</c>)도 폼 파일처럼 빠진다 — 이름을 적으면 읽힌다.
+    ///   JSON object of names and values. Inner objects such as fonts are objects, sets and lists are arrays, and
+    ///   collections are arrays of objects. <c>Name</c>, events, references to other components, read-only ones and
+    ///   records are left out. Values inherited from the parent or style (<c>ShowHint</c> of a control with
+    ///   <c>ParentShowHint</c> on) are also left out, as in a form file - they are read if you name them.
     /// </returns>
     /// <example>
     ///   <code>
@@ -99,19 +114,24 @@ type
     ///   </code>
     /// </example>
     function GetProperties: string; overload;
-    /// <summary>적은 것만 읽는다: <c>GetProperties(['Text', 'Font.Size'])</c>. 읽기 전용도 된다.</summary>
-    /// <exception cref="EPropertyError">그런 이름이 없거나 JSON 으로 적을 수 없는 값(이벤트, 컴포넌트)일 때.</exception>
+    /// <summary>Reads only the ones listed: <c>GetProperties(['Text', 'Font.Size'])</c>. Read-only ones work
+/// too.</summary>
+    /// <exception cref="EPropertyError">When there is no such name or the value cannot be written as JSON (event,
+    /// component).</exception>
     function GetProperties(const ANames: array of string): string; overload;
-    /// <summary>published 프로퍼티를 모두 <c>AInto</c> 에 더한다. 객체는 부른 쪽의 것이다.</summary>
+    /// <summary>Adds all published properties to <c>AInto</c>. The object belongs to the caller.</summary>
     function GetProperties(AInto: TJsonObject): TComponent; overload;
-    /// <summary>그런 이름의 프로퍼티가 있는지.</summary>
+    /// <summary>Whether there is a property with that name.</summary>
     function HasProperty(const AName: string): Boolean;
-    /// <summary>이름으로 이벤트에 람다를 건다. 지역 변수를 붙잡아도 되고, 람다는 이 컴포넌트와 함께 풀린다.</summary>
-    /// <param name="AName">이벤트 이름(<c>'OnClick'</c>).</param>
-    /// <param name="AProc">부를 람다. 인자가 이벤트와 같아야 한다. <see cref="TEventArgsProc"/> 는 모든 이벤트에 맞는다.</param>
-    /// <returns>자기 자신 — 이어서 부른다.</returns>
-    /// <exception cref="EPropertyError">그런 이벤트가 없거나 람다의 인자가 다를 때.</exception>
-    /// <remarks>주의: 걸려 있던 처리기를 바꾼다. 계속 바꿔 걸 자리에는 쓰지 않는다(건 람다는 컴포넌트가 풀릴 때까지 남는다).</remarks>
+    /// <summary>Hooks a lambda to an event by name. It may capture local variables, and the lambda is released together
+/// with this component.</summary>
+    /// <param name="AName">Event name (<c>'OnClick'</c>).</param>
+    /// <param name="AProc">Lambda to call. Its arguments must match the event. <see cref="TEventArgsProc"/> fits all
+    /// events.</param>
+    /// <returns>Itself - to chain calls.</returns>
+    /// <exception cref="EPropertyError">When there is no such event or the lambda's arguments differ.</exception>
+    /// <remarks>Warning: replaces the handler already hooked. Do not use where it is rehooked over and over (the
+    /// hooked lambdas stay until the component is released).</remarks>
     function SetEvent(const AName: string; const AProc: TNotifyProc): TComponent; overload;
     function SetEvent(const AName: string; const AProc: TKeyEventProc): TComponent; overload;
     function SetEvent(const AName: string; const AProc: TKeyPressProc): TComponent; overload;
@@ -120,86 +140,91 @@ type
     function SetEvent(const AName: string; const AProc: TIndexProc): TComponent; overload;
     function SetEvent(const AName: string; const AProc: TD2DPaintProc): TComponent; overload;
     function SetEvent(const AName: string; const AProc: TEventArgsProc): TComponent; overload;
-    /// <summary>이벤트를 비운다.</summary>
+    /// <summary>Clears the event.</summary>
     function ClearEvent(const AName: string): TComponent;
   end;
 
   /// <summary>
-  ///   컨트롤 하나를 이어 쓰며 설정한다. 레코드라 해제할 것이 없다.
+  ///   Configures one control by chaining. It is a record, so there is nothing to free.
   /// </summary>
   /// <remarks>
-  ///   주의: <c>var X := TUI.Add&lt;TButton&gt;(…)…</c> 는 컨트롤이 아니라 <b>이 레코드</b>를 받는다 —
-  ///   타입을 적거나(<c>var X: TButton := …</c>) 필드에 대입하거나 <c>.Control</c> 로 끝낸다.
-  ///   타입이 정해진 자리에는 <c>Implicit</c> 가 컨트롤로 바꿔 준다.
+  ///   Warning: <c>var X := TUI.Add&lt;TButton&gt;(…)…</c> receives this record, not the control - state the type
+  ///   (<c>var X: TButton := …</c>), assign to a field, or end with <c>.Control</c>.
+  ///   Where the type is fixed, <c>Implicit</c> converts it to the control.
   /// </remarks>
   TFluent<T: TControl> = record
   private
     FControl: T;
   public
-    /// <summary>컨트롤 이름(UIA AutomationId). 같은 주인 아래 겹치면 예외.</summary>
+    /// <summary>Control name (UIA AutomationId). Raises an exception if it duplicates under the same owner.</summary>
     function Name(const AValue: string): TFluent<T>;
-    /// <summary>표시 글자. SC 컨트롤은 제자리(<c>Caption</c>·<c>Text</c>)를 컨트롤이 정하고, VCL 컨트롤은 <c>Text</c>.</summary>
-    /// <remarks>주의: 글자를 받지 않는 SC 컨트롤이면 예외다 — 조용히 비어 있지 않게.</remarks>
+    /// <summary>Displayed text. For platform controls the control decides the proper place (<c>Caption</c> or <c>Text</c>);
+/// for VCL controls it is <c>Text</c>.</summary>
+    /// <remarks>Warning: raises an exception for a platform control that takes no text - so it is not silently
+    /// empty.</remarks>
     function Text(const AValue: string): TFluent<T>;
-    /// <summary>풍선 도움말. <c>ShowHint</c> 도 켠다.</summary>
+    /// <summary>Balloon hint. Also turns on <c>ShowHint</c>.</summary>
     function Hint(const AValue: string): TFluent<T>;
-    /// <summary>정렬 방식. 같은 정렬의 형제끼리는 <b>부른 순서대로</b> 가장자리에서 안쪽으로 쌓인다.</summary>
+    /// <summary>Alignment. Siblings with the same alignment stack from the edge inward in the order called.</summary>
     /// <remarks>
-    ///   주의: VCL 은 같은 정렬끼리 지금 위치로 순서를 정하는데, 갓 만든 컨트롤은 (0, 0) 에 있어 맨 앞으로 끼어든다.
-    ///   그래서 정렬하기 전에 기존 형제 너머로 옮겨 둔다 — <c>alTop</c> 은 아래로, <c>alLeft</c> 는 오른쪽으로,
-    ///   <c>alBottom</c> 은 위로, <c>alRight</c> 는 왼쪽으로.
+    ///   Warning: the VCL orders same-aligned controls by current position, and a freshly created control is at (0, 0),
+    ///   so it cuts to the front. So before aligning it is moved past the existing siblings - downward for
+    ///   <c>alTop</c>, right for <c>alLeft</c>, up for <c>alBottom</c>, left for <c>alRight</c>.
     /// </remarks>
     function Align(AValue: TAlign): TFluent<T>;
-    /// <summary>위치와 크기 — 96DPI 논리값을 이 컨트롤의 DPI 로 키운다.</summary>
-    /// <remarks>주의: <c>Parent</c> 가 정해진 뒤에 부른다. 없으면 96DPI 로 계산된다.</remarks>
+    /// <summary>Position and size - scales 96 DPI logical values to this control's DPI.</summary>
+    /// <remarks>Warning: call after <c>Parent</c> is set. Without it, computed at 96 DPI.</remarks>
     function Bounds(AX, AY, AW, AH: Integer): TFluent<T>;
-    /// <summary>크기만 — 96DPI 논리값. 위치는 그대로 둔다.</summary>
+    /// <summary>Size only - 96 DPI logical values. The position is left as is.</summary>
     function Size(AW, AH: Integer): TFluent<T>;
-    /// <summary>바깥 여백 — 96DPI 논리값. <c>AlignWithMargins</c> 도 켠다.</summary>
+    /// <summary>Outer margins - 96 DPI logical values. Also turns on <c>AlignWithMargins</c>.</summary>
     function Margins(ALeft, ATop, ARight, ABottom: Integer): TFluent<T>;
-    /// <summary>켜짐.</summary>
+    /// <summary>Enabled.</summary>
     function Enabled(AValue: Boolean): TFluent<T>;
-    /// <summary>보임.</summary>
+    /// <summary>Visible.</summary>
     function Visible(AValue: Boolean): TFluent<T>;
 
-    /// <summary>클릭 람다 — 어댑터의 주인은 이 컨트롤이라 컨트롤과 함께 풀린다.</summary>
-    /// <remarks>주의: 슬롯을 차지한다. 두 번 걸면 나중 것만 남고 <c>.dfm</c> 처리기도 밀려난다.</remarks>
+    /// <summary>Click lambda - the adapter's owner is this control, so it is released with the control.</summary>
+    /// <remarks>Warning: occupies the slot. Hooking twice keeps only the later one, and a form file handler is
+    /// displaced too.</remarks>
     function OnClick(const AProc: TNotifyProc): TFluent<T>; overload;
-    /// <summary>클릭 처리기(메서드).</summary>
+    /// <summary>Click handler (method).</summary>
     function OnClick(const AEvent: TNotifyEvent): TFluent<T>; overload;
-    /// <summary>더블클릭 람다. <see cref="OnClick"/> 과 같은 규칙.</summary>
+    /// <summary>Double click lambda. Same rules as <see cref="OnClick"/>.</summary>
     function OnDblClick(const AProc: TNotifyProc): TFluent<T>; overload;
-    /// <summary>더블클릭 처리기(메서드).</summary>
+    /// <summary>Double click handler (method).</summary>
     function OnDblClick(const AEvent: TNotifyEvent): TFluent<T>; overload;
 
-    /// <summary>키를 누를 때.</summary>
+    /// <summary>When a key is pressed.</summary>
     function OnKeyDown(const AProc: TKeyEventProc): TFluent<T>;
-    /// <summary>키를 뗄 때.</summary>
+    /// <summary>When a key is released.</summary>
     function OnKeyUp(const AProc: TKeyEventProc): TFluent<T>;
-    /// <summary>글자가 들어올 때.</summary>
+    /// <summary>When a character comes in.</summary>
     function OnKeyPress(const AProc: TKeyPressProc): TFluent<T>;
-    /// <summary>마우스 버튼을 누를 때.</summary>
+    /// <summary>When a mouse button is pressed.</summary>
     function OnMouseDown(const AProc: TMouseProc): TFluent<T>;
-    /// <summary>마우스 버튼을 뗄 때.</summary>
+    /// <summary>When a mouse button is released.</summary>
     function OnMouseUp(const AProc: TMouseProc): TFluent<T>;
-    /// <summary>마우스가 움직일 때.</summary>
+    /// <summary>When the mouse moves.</summary>
     function OnMouseMove(const AProc: TMouseMoveProc): TFluent<T>;
-    /// <summary>포커스를 받을 때.</summary>
+    /// <summary>When focus is received.</summary>
     function OnEnter(const AProc: TNotifyProc): TFluent<T>;
-    /// <summary>포커스를 잃을 때.</summary>
+    /// <summary>When focus is lost.</summary>
     function OnExit(const AProc: TNotifyProc): TFluent<T>;
-    /// <summary>값이 바뀔 때. <c>OnChange</c> 가 없는 컨트롤이면 예외.</summary>
+    /// <summary>When the value changes. Raises an exception for a control without <c>OnChange</c>.</summary>
     function OnChange(const AProc: TNotifyProc): TFluent<T>;
 
-    /// <summary>프로퍼티에 이름으로 값을 넣는다. <see cref="TComponentAccess.SetProperty"/> 참조.</summary>
+    /// <summary>Sets a property value by name. See <see cref="TComponentAccess.SetProperty"/>.</summary>
     function Prop(const AName: string; const AValue: TValue): TFluent<T>; overload;
-    /// <summary>타입을 적어 넣는다 — 열거형·집합·레코드 값: <c>Prop&lt;TAlign&gt;('Align', alTop)</c>.</summary>
+    /// <summary>Sets with the type stated - enumeration, set or record value:
+/// <c>Prop&lt;TAlign&gt;('Align', alTop)</c>.</summary>
     function Prop<V>(const AName: string; const AValue: V): TFluent<T>; overload;
-    /// <summary>이름과 값을 번갈아 적어 한꺼번에: <c>Props(['Caption', '확인', 'Width', 96])</c>.</summary>
+    /// <summary>Several at once, alternating names and values: <c>Props(['Caption', '확인', 'Width', 96])</c>.</summary>
     function Props(const APairs: array of const): TFluent<T>; overload;
-    /// <summary>JSON 객체로 한꺼번에: <c>Props('{"Width": 96}')</c>. <see cref="TComponentAccess.SetProperties"/> 참조.</summary>
+    /// <summary>Several at once from a JSON object: <c>Props('{"Width": 96}')</c>. See
+/// <see cref="TComponentAccess.SetProperties"/>.</summary>
     function Props(const AJson: string): TFluent<T>; overload;
-    /// <summary>이름으로 이벤트에 람다를 건다. <see cref="TComponentAccess.SetEvent"/> 참조.</summary>
+    /// <summary>Hooks a lambda to an event by name. See <see cref="TComponentAccess.SetEvent"/>.</summary>
     function &On(const AName: string; const AProc: TNotifyProc): TFluent<T>; overload;
     function &On(const AName: string; const AProc: TKeyEventProc): TFluent<T>; overload;
     function &On(const AName: string; const AProc: TKeyPressProc): TFluent<T>; overload;
@@ -208,46 +233,49 @@ type
     function &On(const AName: string; const AProc: TIndexProc): TFluent<T>; overload;
     function &On(const AName: string; const AProc: TD2DPaintProc): TFluent<T>; overload;
     function &On(const AName: string; const AProc: TEventArgsProc): TFluent<T>; overload;
-    /// <summary>변수에 담아 두고 계속 잇는다.</summary>
+    /// <summary>Keeps it in a variable and continues chaining.</summary>
     function Keep(out AVariable: T): TFluent<T>;
 
-    /// <summary>나머지 전부 — 타입이 살아 있는 컨트롤을 람다에 넘긴다.</summary>
+    /// <summary>Everything else - passes the typed control to a lambda.</summary>
     function Apply(const AProc: TProc<T>): TFluent<T>;
 
-    /// <summary>자식을 지어 <b>자식</b>을 돌려준다.</summary>
-    /// <remarks>주의: 이 컨트롤이 <c>TWinControl</c> 이 아니면 <c>EInvalidCast</c>.</remarks>
+    /// <summary>Creates a child and returns the child.</summary>
+    /// <remarks>Warning: <c>EInvalidCast</c> if this control is not a <c>TWinControl</c>.</remarks>
     function Add<C: TControl>(const AName: string = ''): TFluent<C>; overload;
-    /// <summary>자식을 지어 설정 람다에 넘기고 <b>이 컨트롤</b>을 돌려준다 — 형제를 이어 단다.</summary>
+    /// <summary>Creates a child, passes it to a configuration lambda and returns this control - to add siblings in a
+/// chain.</summary>
     /// <remarks>
-    ///   람다는 컨트롤 자체를 받는다(레코드를 받는 콜백은 언어가 선언을 막는다 — E2086).
-    ///   안에서 이어 쓰려면 <c>TUI.Wrap&lt;TButton&gt;(C)</c>.
+    ///   The lambda receives the control itself (the language forbids declaring a callback that takes a record -
+    ///   E2086). To chain inside it, use <c>TUI.Wrap&lt;TButton&gt;(C)</c>.
     /// </remarks>
     function Add<C: TControl>(const AConfigure: TProc<C>): TFluent<T>; overload;
-    /// <summary>이름을 주고 자식을 지어 설정한다. 위 판과 같다.</summary>
+    /// <summary>Creates and configures a child with a name. Same as the version above.</summary>
     function Add<C: TControl>(const AName: string; const AConfigure: TProc<C>): TFluent<T>; overload;
 
-    /// <summary>타입이 정해진 자리에서 컨트롤로 바뀐다.</summary>
+    /// <summary>Converts to the control where the type is fixed.</summary>
     class operator Implicit(const AValue: TFluent<T>): T;
-    /// <summary>감싼 컨트롤.</summary>
+    /// <summary>The wrapped control.</summary>
     property Control: T read FControl;
   end;
 
-  /// <summary>화면에 보이지 않는 컴포넌트를 이어 쓰며 설정한다. <see cref="TUI.New"/> 로 시작한다.</summary>
+  /// <summary>Configures a component not visible on screen by chaining. Starts with <see cref="TUI.New"/>.</summary>
   TFluentPart<T: TComponent> = record
   private
     FPart: T;
   public
-    /// <summary>컴포넌트 이름.</summary>
+    /// <summary>Component name.</summary>
     function Name(const AValue: string): TFluentPart<T>;
-    /// <summary>프로퍼티에 이름으로 값을 넣는다. <see cref="TComponentAccess.SetProperty"/> 참조.</summary>
+    /// <summary>Sets a property value by name. See <see cref="TComponentAccess.SetProperty"/>.</summary>
     function Prop(const AName: string; const AValue: TValue): TFluentPart<T>; overload;
-    /// <summary>타입을 적어 넣는다 — 열거형·집합·레코드 값: <c>Prop&lt;TAlign&gt;('Align', alTop)</c>.</summary>
+    /// <summary>Sets with the type stated - enumeration, set or record value:
+/// <c>Prop&lt;TAlign&gt;('Align', alTop)</c>.</summary>
     function Prop<V>(const AName: string; const AValue: V): TFluentPart<T>; overload;
-    /// <summary>이름과 값을 번갈아 적어 한꺼번에: <c>Props(['Caption', '확인', 'Width', 96])</c>.</summary>
+    /// <summary>Several at once, alternating names and values: <c>Props(['Caption', '확인', 'Width', 96])</c>.</summary>
     function Props(const APairs: array of const): TFluentPart<T>; overload;
-    /// <summary>JSON 객체로 한꺼번에: <c>Props('{"Width": 96}')</c>. <see cref="TComponentAccess.SetProperties"/> 참조.</summary>
+    /// <summary>Several at once from a JSON object: <c>Props('{"Width": 96}')</c>. See
+/// <see cref="TComponentAccess.SetProperties"/>.</summary>
     function Props(const AJson: string): TFluentPart<T>; overload;
-    /// <summary>이름으로 이벤트에 람다를 건다. <see cref="TComponentAccess.SetEvent"/> 참조.</summary>
+    /// <summary>Hooks a lambda to an event by name. See <see cref="TComponentAccess.SetEvent"/>.</summary>
     function &On(const AName: string; const AProc: TNotifyProc): TFluentPart<T>; overload;
     function &On(const AName: string; const AProc: TKeyEventProc): TFluentPart<T>; overload;
     function &On(const AName: string; const AProc: TKeyPressProc): TFluentPart<T>; overload;
@@ -256,39 +284,42 @@ type
     function &On(const AName: string; const AProc: TIndexProc): TFluentPart<T>; overload;
     function &On(const AName: string; const AProc: TD2DPaintProc): TFluentPart<T>; overload;
     function &On(const AName: string; const AProc: TEventArgsProc): TFluentPart<T>; overload;
-    /// <summary>변수에 담아 두고 계속 잇는다.</summary>
+    /// <summary>Keeps it in a variable and continues chaining.</summary>
     function Keep(out AVariable: T): TFluentPart<T>;
-    /// <summary>타입이 살아 있는 컴포넌트를 람다에 넘긴다.</summary>
+    /// <summary>Passes the typed component to a lambda.</summary>
     function Apply(const AProc: TProc<T>): TFluentPart<T>;
-    /// <summary>타입이 정해진 자리에서 컴포넌트로 바뀐다.</summary>
+    /// <summary>Converts to the component where the type is fixed.</summary>
     class operator Implicit(const AValue: TFluentPart<T>): T;
-    /// <summary>감싼 컴포넌트.</summary>
+    /// <summary>The wrapped component.</summary>
     property Part: T read FPart;
   end;
 
-  /// <summary>이어 쓰기의 진입점.</summary>
+  /// <summary>Entry point of the fluent chaining.</summary>
   TUI = record
-    /// <summary>만들어 <c>AParent</c> 에 얹고 감싼다. 주인도 <c>AParent</c> 다(<c>AddControl</c> 과 같다).</summary>
-    /// <param name="AParent">부모이자 주인.</param>
-    /// <param name="AName">컨트롤 이름. 비우면 무명.</param>
+    /// <summary>Creates, puts on <c>AParent</c> and wraps. The owner is also <c>AParent</c> (same as
+/// <c>AddControl</c>).</summary>
+    /// <param name="AParent">Parent and owner.</param>
+    /// <param name="AName">Control name. Empty means unnamed.</param>
     class function Add<T: TControl>(AParent: TWinControl; const AName: string = ''): TFluent<T>; static;
-    /// <summary>화면에 보이지 않는 컴포넌트를 만들어 감싼다: <c>TUI.New&lt;TTimer&gt;(Self).Prop('Interval', 500)</c>.</summary>
-    /// <param name="AOwner">주인.</param>
-    /// <param name="AName">컴포넌트 이름. 비우면 무명.</param>
+    /// <summary>Creates and wraps a component not visible on screen:
+/// <c>TUI.New&lt;TTimer&gt;(Self).Prop('Interval', 500)</c>.</summary>
+    /// <param name="AOwner">Owner.</param>
+    /// <param name="AName">Component name. Empty means unnamed.</param>
     class function New<T: TComponent>(AOwner: TComponent; const AName: string = ''): TFluentPart<T>; static;
-    /// <summary>폼 파일 없이 폼을 만든다. 보이게 하는 것은 <c>Show</c>·<c>ShowModal</c>.</summary>
-    /// <param name="ACaption">제목.</param>
-    /// <param name="AWidth">안쪽 너비 — 96DPI 논리값.</param>
-    /// <param name="AHeight">안쪽 높이 — 96DPI 논리값.</param>
-    /// <param name="AOwner">주인. nil 이면 부른 쪽이 해제한다.</param>
+    /// <summary>Creates a form without a form file. <c>Show</c> or <c>ShowModal</c> makes it visible.</summary>
+    /// <param name="ACaption">Title.</param>
+    /// <param name="AWidth">Client width - 96 DPI logical value.</param>
+    /// <param name="AHeight">Client height - 96 DPI logical value.</param>
+    /// <param name="AOwner">Owner. If nil the caller frees it.</param>
     class function Form(const ACaption: string; AWidth, AHeight: Integer; AOwner: TComponent = nil): TFluent<TForm>; static;
-    /// <summary>폼 파일 없이 앱의 주 폼을 만든다. 처음 만든 폼이 주 폼이 된다. 이어서 <c>Application.Run</c>.</summary>
+    /// <summary>Creates the app's main form without a form file. The first form created becomes the main form. Then
+/// <c>Application.Run</c>.</summary>
     class function MainForm(const ACaption: string; AWidth, AHeight: Integer): TFluent<TForm>; static;
-    /// <summary>이미 있는 컨트롤을 감싼다: <c>TUI.Wrap&lt;TButton&gt;(Button1)</c>.</summary>
+    /// <summary>Wraps an existing control: <c>TUI.Wrap&lt;TButton&gt;(Button1)</c>.</summary>
     class function Wrap<T: TControl>(AControl: T): TFluent<T>; static;
   end;
 
-  /// <summary>내부용 — <see cref="TFluent{T}"/> 가 부른다. 직접 쓰지 않는다.</summary>
+  /// <summary>Internal - called by <see cref="TFluent{T}"/>. Do not use directly.</summary>
   TFluentCore = record
     class function CreateChild(AClass: TControlClass; AParent: TWinControl; const AName: string): TControl; static;
     class function AsParent(AControl: TControl): TWinControl; static;

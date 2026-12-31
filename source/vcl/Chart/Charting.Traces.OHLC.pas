@@ -1,5 +1,5 @@
-﻿/// <summary>ohlc 트레이스 — 각 X 에 고저 세로선(H~L) + 시가 좌측 틱 + 종가 우측 틱.
-/// 상승(C&gt;=O)/하락 색 구분. candlestick 의 막대-틱 대안 표현. 'ohlc' 자가 등록.</summary>
+﻿/// <summary>ohlc trace: at each X a high-low vertical line (H~L) + open tick on the left + close tick on the right.
+/// Rising (C&gt;=O)/falling colors differ. The bar-tick alternative to candlestick. Self-registers 'ohlc'.</summary>
 unit Charting.Traces.OHLC;
 
 interface
@@ -12,10 +12,10 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>ohlc 트레이스 렌더러 구현.</summary>
+  /// <summary>ohlc trace renderer implementation.</summary>
   TChartOHLCRenderer = class(TInterfacedObject, IChartTraceRenderer)
   public
-    /// <summary>X 마다 고저 세로선과 시가(좌)·종가(우) 틱을 그린다.</summary>
+    /// <summary>Draws, for each X, the high-low vertical line and the open (left) and close (right) ticks.</summary>
     procedure Render(const ATrace: TChartTrace; const ACtx: TChartRenderContext;
       const ACanvas: TCanvasBase);
   end;

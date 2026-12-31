@@ -19,10 +19,10 @@ type
   PEditorStringRecordItems = ^TTextEditorStringRecordItems;
   TTextEditorStringRecordItems = array [0 .. TEXT_EDITOR_MAX_STRING_COUNT - 1] of TTextEditorStringRecord;
 
-  /// <summary>편집기의 줄 저장소.</summary>
+  /// <summary>The line storage of the editor.</summary>
   /// <remarks>
-  ///   <c>TPersistent</c> 라 폼에 실린다 — 글은 <c>TMemo.Lines</c> 와 같은 꼴(<c>Lines.Strings = (...)</c>)로
-  ///   .dfm 에 쓰고 읽는다. 비어 있으면 쓰지 않는다.
+  ///   It is a <c>TPersistent</c>, so it is stored in forms: the text is written to and read from the form file in the
+  ///   same form as <c>TMemo.Lines</c> (<c>Lines.Strings = (...)</c>). Not written when empty.
   /// </remarks>
   TTextEditorLines = class(TPersistent)
   strict private
@@ -119,36 +119,39 @@ type
     function Add(const AValue: string): Integer;
     function DefaultLineBreak: string;
     /// <summary>
-    ///   가장 <b>긴</b> 줄의 길이를 탭을 펼친 <b>글자 수</b>로 돌려줍니다(전각 문자도 한 글자).
+    ///   Returns the length of the longest line as a character count with tabs expanded (a full-width
+    ///   character is one character too).
     /// </summary>
     /// <remarks>
-    ///   길이별 줄 수를 세어 두므로 편집 한 번에 그 줄 길이만큼만 든다. 전 줄을 세는 것은 싣거나 탭 폭을
-    ///   바꾼 뒤 처음 물을 때뿐이다. 표시 폭이 필요하면 <see cref="GetCellWidthOfLongestLine"/>.
+    ///   The number of lines per length is tracked, so one edit costs only the length of that line. All lines are
+    ///   counted only on the first query after loading or changing the tab width. For the display width use
+    ///   <see cref="GetCellWidthOfLongestLine"/>.
     /// </remarks>
     function GetLengthOfLongestLine: Integer;
     /// <summary>
-    ///   가장 <b>넓은</b> 줄의 폭을 <b>표시 셀 수</b>로 돌려줍니다(전각 문자는 2셀).
+    ///   Returns the width of the widest line as a number of display cells (a full-width character is 2
+    ///   cells).
     /// </summary>
     /// <remarks>
-    ///   주의: <see cref="GetLengthOfLongestLine"/> 은 <b>글자 수</b>다. 한글·한자·가나는
-    ///   모노스페이스 격자에서 <b>두 칸</b>을 차지하므로(렌더가 그렇게 그린다 —
-    ///   <c>FixedCellWidth</c>), 글자 수로 픽셀 폭을 재면 최대 <b>절반으로 과소평가</b>된다.
-    ///   그래서 한글 주석이 화면 밖으로 넘쳐도 가로 스크롤바가 나타나지 않았다.
-    ///
-    ///   가장 긴 줄과 가장 넓은 줄은 다를 수 있어(짧은 한글 줄 vs 긴 ASCII 줄) 별도로 센다.
+    ///   Warning: <see cref="GetLengthOfLongestLine"/> is a character count. Hangul, Han characters and kana
+    ///   take two cells in the monospace grid (the renderer draws them so: <c>FixedCellWidth</c>), so
+    ///   measuring the pixel width by character count underestimates by up to half. The longest line and the
+    ///   widest line can differ (a short Korean line against a long ASCII line), so it is counted separately.
     /// </remarks>
     function GetCellWidthOfLongestLine: Integer;
     function GetLineBreak(const AIndex: Integer): string;
     function GetTextLength: Integer;
     /// <summary>
-    ///   탭을 펼친 길이가 <paramref name="AMinLength"/> 이상인 줄의 번호를 앞에서부터 최대
-    ///   <paramref name="ALimit"/> 개 돌려줍니다.
+    ///   Returns, from the start, up to <paramref name="ALimit"/> numbers of lines whose tab-expanded length is
+    ///   <paramref name="AMinLength"/> or more.
     /// </summary>
-    /// <param name="AMinLength">펼친 길이의 하한(글자 수). 1 보다 작으면 1 로 본다 — 빈 줄은 돌려주지 않는다.</param>
-    /// <param name="ALimit">돌려줄 줄 수의 상한.</param>
-    /// <returns>오름차순 줄 번호. 없으면 빈 배열.</returns>
+    /// <param name="AMinLength">Lower bound of the expanded length (characters). Less than 1 is taken as 1: empty
+    ///   lines are not returned.</param>
+    /// <param name="ALimit">Upper limit of the number of lines returned.</param>
+    /// <returns>Line numbers in ascending order. An empty array if none.</returns>
     /// <remarks>
-    ///   줄 기록의 펼친 길이만 본다 — 줄마다 문자열을 만들지 않으므로, 후보가 드물어 끝까지 훑어도 싸다.
+    ///   Looks only at the expanded length in the line records: it does not build a string per line, so it is cheap
+    ///   even when candidates are rare and it scans to the end.
     /// </remarks>
     function IndexesOfLinesAtLeast(const AMinLength: Integer; const ALimit: Integer): TArray<Integer>;
     function InternationalCharacterFound(var AChar, ALine: Integer): Boolean;

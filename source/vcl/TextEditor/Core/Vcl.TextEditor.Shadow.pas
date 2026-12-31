@@ -9,10 +9,8 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>스크롤/미니맵 가장자리 그림자 설정의 <b>공통 구현</b>.
-  ///   예전에는 Vcl.TextEditor.Scroll.Shadow / Vcl.TextEditor.Minimap.Shadow 에 같은 클래스가
-  ///   각각 복제돼 있었고 차이는 <c>Visible</c> 기본값뿐이었다. 파생 클래스는 그 기본값만
-  ///   정하고 나머지는 이 클래스를 그대로 쓴다.</summary>
+  /// <summary>The common implementation of the scroll and minimap edge shadow settings.
+  ///   Descendant classes set only the default of <c>Visible</c> and use the rest of this class as is.</summary>
   TTextEditorShadow = class(TPersistent)
   strict private
     FAlphaBlending: Byte;
@@ -27,7 +25,7 @@ type
     procedure SetWidth(const AValue: Integer);
   strict protected
     procedure DoChange;
-    /// <summary><c>Visible</c> 초기값. 미니맵 그림자는 False 로 재정의한다.</summary>
+    /// <summary>Initial value of <c>Visible</c>. The minimap shadow redefines it as False.</summary>
     function  DefaultVisible: Boolean; virtual;
   public
     constructor Create;

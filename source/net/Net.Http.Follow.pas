@@ -12,23 +12,26 @@ uses
   Net.Http.Headers;
 {$ENDREGION}
 
-/// <summary>요청 대상을 보낼 모양으로: RFC 3986 의 경로·쿼리에 쓸 수 없는 바이트만 %XX 로. 이미 있는 %XX 는 둔다.</summary>
+/// <summary>Puts a request target in the form to send: only bytes not usable in the path and query of RFC 3986 become
+/// %XX. Existing %XX are left.</summary>
 function EncodeRequestTarget(const ATarget: string): string;
-/// <summary>ABase 에서 찾은 참조(Location)를 주소로 푼다. 프래그먼트는 버린다. http 와 https 가 아니면 거짓.</summary>
+/// <summary>Resolves a reference (Location) found in ABase into an address. The fragment is discarded. False if it is
+/// not http or https.</summary>
 function TryResolveReference(const ABase: TUrlParts; const AReference: string; out AParts: TUrlParts): Boolean;
-/// <summary>스킴, 호스트(대소문자 무시), 포트가 같은가.</summary>
+/// <summary>Whether scheme, host (case-insensitive) and port are the same.</summary>
 function IsSameOrigin(const ALeft, ARight: TUrlParts): Boolean;
-/// <summary>주소의 글. 기본 포트는 쓰지 않는다.</summary>
+/// <summary>Text of the address. The default port is not written.</summary>
 function UrlText(const AParts: TUrlParts): string;
 
-/// <summary>따라가는 상태인가: 301, 302, 303, 307, 308.</summary>
+/// <summary>Whether it is a status to follow: 301, 302, 303, 307, 308.</summary>
 function IsRedirectStatus(AStatusCode: Integer): Boolean;
-/// <summary>다음 요청의 메서드. AKeepsBody 가 거짓이면 본문을 버린다. 301·302 는 POST 만, 303 은 HEAD 를 뺀 모두가
-/// GET 이 된다(RFC 9110 15.4).</summary>
+/// <summary>Method of the next request. If AKeepsBody is False the body is dropped. For 301 and 302 only POST, and for
+/// 303 everything except HEAD, becomes GET (RFC 9110 15.4).</summary>
 function RedirectMethod(AStatusCode: Integer; const AMethod: string; out AKeepsBody: Boolean): string;
-/// <summary>다음 요청에 실을 헤더. 다른 출처면 Accept 무리와 User-Agent(본문이 있으면 Content-Type 도)만 남는다.</summary>
+/// <summary>Headers to carry on the next request. For another origin only the Accept group and User-Agent (also
+/// Content-Type if there is a body) remain.</summary>
 function RedirectHeaders(const AHeaders: THttpHeaders; ASameOrigin, AKeepsBody: Boolean): THttpHeaders;
-/// <summary>두 번 보내도 한 번 보낸 것과 같은 메서드인가(RFC 9110 9.2.2).</summary>
+/// <summary>Whether it is a method for which sending twice is the same as sending once (RFC 9110 9.2.2).</summary>
 function IsIdempotentMethod(const AMethod: string): Boolean;
 
 implementation

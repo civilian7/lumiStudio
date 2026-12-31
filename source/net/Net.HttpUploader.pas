@@ -2,16 +2,16 @@
 {                                                                              }
 {       Delphi network library                                                          }
 {                                                                              }
-{       Uploader — 단일 로컬 파일을 웹 서버로 업로드                             }
+{       Uploader: uploads a single local file to a web server                             }
 {                                                                              }
 {******************************************************************************}
 unit Net.HttpUploader;
 
 {
-  THttpClient 위에 올린 고수준 파일 업로더.
-  - Upload: multipart/form-data 로 파일 1개(+선택 폼 필드)를 POST.
-  - UploadRaw: 파일 바이트를 본문 그대로 PUT(또는 임의 메서드).
-  - 동기/비동기, 진행률 콜백, 추가 헤더/필드, Content-Type 자동 추론.
+  High-level file uploader on top of THttpClient.
+  - Upload: POSTs one file (+ optional form fields) as multipart/form-data.
+  - UploadRaw: PUTs the file bytes as the body (or any method).
+  - Synchronous/asynchronous, progress callback, extra headers/fields, automatic Content-Type inference.
 }
 
 interface
@@ -24,13 +24,13 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>업로드 진행률 콜백(전송 바이트, 전체 바이트).</summary>
+  /// <summary>Upload progress callback (bytes sent, total bytes).</summary>
   TUploadProgressProc = reference to procedure(const ASent, ATotal: Int64);
-  /// <summary>업로드 완료 콜백.</summary>
+  /// <summary>Upload completion callback.</summary>
   TUploadCompleteProc = reference to procedure(const AResponse: TClientReply);
 
   /// <summary>
-  ///   소스 스트림을 감싸 Read 시 진행률을 보고하는 읽기 전용 스트림.
+  ///   Read-only stream that wraps a source stream and reports progress on Read.
   /// </summary>
   TProgressReadStream = class(TStream)
   private
@@ -43,64 +43,64 @@ type
     constructor Create(const ASource: TStream; const AOwnsSource: Boolean;
       const AOnProgress: TUploadProgressProc);
     destructor Destroy; override;
-    /// <summary>원본에서 읽어 ABuffer 를 채우고 진행 콜백을 호출한다.</summary>
+    /// <summary>Reads from the source to fill ABuffer and calls the progress callback.</summary>
     function Read(var ABuffer; ACount: Longint): Longint; override;
-    /// <summary>읽기 전용 스트림이므로 항상 EStreamError 를 던진다.</summary>
+    /// <summary>Always raises EStreamError since it is a read-only stream.</summary>
     function Write(const ABuffer; ACount: Longint): Longint; override;
-    /// <summary>원본 위치를 옮기고 전송량을 그 위치로 맞춘다.</summary>
+    /// <summary>Moves the source position and sets the amount sent to that position.</summary>
     function Seek(const AOffset: Int64; AOrigin: TSeekOrigin): Int64; override;
   end;
 
   /// <summary>
-  ///   단일 로컬 파일을 웹 서버에 업로드한다.
+  ///   Uploads a single local file to a web server.
   /// </summary>
   THttpUploader = class
   private
     FClient: THttpClient;
     FOwnsClient: Boolean;
     FFieldName: string;
-    FFields: TStringList;     // 추가 multipart 폼 필드(name=value)
-    FHeaders: TStringList;    // 추가 요청 헤더(name=value)
+    FFields: TStringList;     // Extra multipart form fields (name=value)
+    FHeaders: TStringList;    // Extra request headers (name=value)
     FOnProgress: TUploadProgressProc;
     function MakeRequest(const AMethod, AUrl: string): TClientRequest;
     function MakeMultipart(const AUrl, AFilePath, AMethod: string): TClientRequest;
     function MakeRaw(const AUrl, AFilePath, AMethod: string): TClientRequest;
     function OpenSource(const AFilePath: string): TStream;
   public
-    /// <summary>업로더 생성.</summary>
-    /// <param name="AClient">사용할 HTTP 클라이언트. nil 이면 내부 생성/소유. 준 것은 만든 쪽이 해제한다.</param>
+    /// <summary>Creates an uploader.</summary>
+    /// <param name="AClient">HTTP client to use. If nil, one is created and owned internally. One you give is freed by its creator.</param>
     constructor Create(AClient: THttpClient = nil);
-    /// <summary>자기 클라이언트면 진행 중인 업로드를 취소한다(콜백은 실패로 한 번 온다).</summary>
+    /// <summary>For its own client, cancels uploads in progress (the callback comes once as a failure).</summary>
     destructor Destroy; override;
 
-    /// <summary>multipart 폼 필드 추가.</summary>
+    /// <summary>Adds a multipart form field.</summary>
     procedure AddField(const AName, AValue: string);
-    /// <summary>요청 헤더 추가.</summary>
+    /// <summary>Adds a request header.</summary>
     procedure AddHeader(const AName, AValue: string);
-    /// <summary>추가한 multipart 폼 필드를 모두 지운다.</summary>
+    /// <summary>Removes all added multipart form fields.</summary>
     procedure ClearFields;
-    /// <summary>추가한 요청 헤더를 모두 지운다.</summary>
+    /// <summary>Removes all added request headers.</summary>
     procedure ClearHeaders;
 
-    /// <summary>동기: multipart/form-data 로 파일 업로드(기본 POST).</summary>
+    /// <summary>Synchronous: uploads a file as multipart/form-data (POST by default).</summary>
     function Upload(const AUrl, AFilePath: string;
       const AMethod: string = 'POST'): TClientReply;
-    /// <summary>동기: 파일 바이트를 본문 그대로 업로드(기본 PUT).</summary>
+    /// <summary>Synchronous: uploads the file bytes as the body (PUT by default).</summary>
     function UploadRaw(const AUrl, AFilePath: string;
       const AMethod: string = 'PUT'): TClientReply;
 
-    /// <summary>비동기: multipart 업로드.</summary>
+    /// <summary>Asynchronous: multipart upload.</summary>
     procedure UploadAsync(const AUrl, AFilePath: string;
       const ACallback: TUploadCompleteProc; const AMethod: string = 'POST');
-    /// <summary>비동기: 원시 본문 업로드.</summary>
+    /// <summary>Asynchronous: raw body upload.</summary>
     procedure UploadRawAsync(const AUrl, AFilePath: string;
       const ACallback: TUploadCompleteProc; const AMethod: string = 'PUT');
 
-    /// <summary>내부 HTTP 클라이언트(설정 조정용).</summary>
+    /// <summary>The internal HTTP client (for adjusting settings).</summary>
     property Client: THttpClient read FClient;
-    /// <summary>multipart 파일 필드명(기본 'file').</summary>
+    /// <summary>Multipart file field name (default 'file').</summary>
     property FieldName: string read FFieldName write FFieldName;
-    /// <summary>진행률 콜백.</summary>
+    /// <summary>Progress callback.</summary>
     property OnProgress: TUploadProgressProc read FOnProgress write FOnProgress;
   end;
 

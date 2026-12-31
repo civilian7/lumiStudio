@@ -1,6 +1,6 @@
-﻿/// <summary>윈도우 없는 스크롤 헬퍼. 콘텐츠형 SC 컨트롤이 1:1 보유하여 스크롤 상태·계산·입력·
-///   오버레이 렌더를 위임한다. 오버레이 표시 정책: (포커스 보유) 또는 (스크롤바 트랙 영역 호버) 이면서
-///   오버플로 일 때 표시(AutoHide=False 면 오버플로만으로 항상 표시).</summary>
+﻿/// <summary>Windowless scroll helper. Content-type platform controls hold one each and delegate scroll state, computation,
+///   input and overlay rendering to it. Overlay display policy: shown when (focused) or (hovering over the scroll bar
+///   track area) and there is overflow (if AutoHide=False, overflow alone always shows it).</summary>
 unit Vcl.ScrollController;
 
 interface
@@ -20,17 +20,17 @@ uses
 
 type
   /// <summary>
-  ///   버튼을 누르고 있는 동안 일정 간격으로 콜백을 호출하는 <b>자동 반복 타이머</b>.
-  ///   스크롤바 화살표처럼 "누르고 있으면 계속"이 필요한 곳에서 공용으로 쓴다.
+  ///   Auto-repeat timer calling a callback at fixed intervals while a button is held. Shared wherever "keep
+  ///   going while held" is needed, such as scroll bar arrows.
   /// </summary>
   /// <remarks>
-  ///   TTimer 대신 소유 컨트롤 핸들에 건 Win32 타이머를 쓴다 — 이 객체는 VCL 컴포넌트가
-  ///   아니라 소유자가 없어 TTimer 를 안전하게 해제할 지점이 애매하기 때문이다.
+  ///   Uses a Win32 timer set on the owner control's handle instead of TTimer: this object is not a VCL component,
+  ///   so it has no owner and there is no clear point to free a TTimer safely.
   ///
-  ///   주의: <c>SetTimer</c> 의 <b>반환값을 타이머 ID 로 쓰면 안 된다</b>. hWnd 가 non-NULL 이면
-  ///   반환값은 "성공을 뜻하는 0 아닌 정수"일 뿐이고 실제 ID 는 넘긴 nIDEvent 다.
-  ///   반환값을 저장했더니 콜백의 ID 비교가 영원히 불일치해 반복이 한 번도 돌지 않았고,
-  ///   KillTimer 도 엉뚱한 ID 라 타이머가 죽지 않았다.
+  ///   Warning: do not use the return value of <c>SetTimer</c> as the timer ID. With a non-NULL hWnd the
+  ///   return value is only "a nonzero integer meaning success" and the real ID is the nIDEvent passed.
+  ///   Storing the return value made the ID comparison in the callback never match, so repetition never ran, and
+  ///   KillTimer got the wrong ID so the timer did not die.
   /// </remarks>
   TScrollRepeater = class
   private
@@ -40,68 +40,68 @@ type
 
     FOnRepeat: TNotifyEvent;
   public
-    /// <summary>소유 컨트롤(타이머를 걸 창)을 지정해 생성합니다.</summary>
-    /// <param name="AOwner">타이머를 걸 대상 컨트롤. 핸들이 있어야 시작할 수 있습니다.</param>
+    /// <summary>Creates with the owner control (the window to set the timer on).</summary>
+    /// <param name="AOwner">Control to set the timer on. It needs a handle to start.</param>
     constructor Create(AOwner: TWinControl);
     destructor Destroy; override;
 
     /// <summary>
-    ///   반복을 시작합니다. 첫 발화는 <c>REPEAT_DELAY</c> 뒤, 이후는
-    ///   <c>REPEAT_INTERVAL</c> 간격입니다. 이미 돌고 있으면 다시 시작합니다.
+    ///   Starts repeating. The first firing is after <c>REPEAT_DELAY</c>, then at <c>REPEAT_INTERVAL</c> intervals.
+    ///   Restarts if already running.
     /// </summary>
-    /// <returns>타이머를 걸었으면 True. 핸들이 없거나 실패하면 False.</returns>
+    /// <returns>True if the timer was set. False if there is no handle or it failed.</returns>
     function  Start: Boolean;
-    /// <summary>반복을 멈춥니다. 돌고 있지 않으면 아무 일도 하지 않습니다.</summary>
+    /// <summary>Stops repeating. Does nothing if not running.</summary>
     procedure Stop;
-    /// <summary>현재 반복 중인지.</summary>
+    /// <summary>Whether repeating now.</summary>
     function  Active: Boolean;
 
-    /// <summary>반복 시점마다 호출됩니다.</summary>
+    /// <summary>Called on every repeat.</summary>
     property OnRepeat: TNotifyEvent read FOnRepeat write FOnRepeat;
   end;
 
-  /// <summary>스크롤을 <b>무엇이 일으켰는지</b>. 이벤트 수신자가 원인별로 다르게 반응할 수 있게 한다.</summary>
+  /// <summary>What caused the scroll, so event receivers can respond differently by cause.</summary>
   TScrollCause = (
-    /// <summary>코드에서 오프셋을 직접 바꿈(ScrollTo* 포함).</summary>
+    /// <summary>Code changed the offset directly (including ScrollTo*).</summary>
     sccProgram,
-    /// <summary>마우스 휠.</summary>
+    /// <summary>Mouse wheel.</summary>
     sccWheel,
-    /// <summary>화살표 버튼(1스텝 또는 자동반복).</summary>
+    /// <summary>Arrow button (one step or auto-repeat).</summary>
     sccArrow,
-    /// <summary>트랙 빈 곳 클릭(페이지 이동).</summary>
+    /// <summary>Click in the empty track (page move).</summary>
     sccTrackPage,
-    /// <summary>썸 드래그.</summary>
+    /// <summary>Thumb drag.</summary>
     sccThumbDrag
   );
 
-  /// <summary>스크롤 이벤트가 전달하는 상태 묶음.</summary>
+  /// <summary>State bundle passed by scroll events.</summary>
   TScrollEventInfo = record
-    /// <summary>세로 축이면 True.</summary>
+    /// <summary>True if the vertical axis.</summary>
     Vertical: Boolean;
-    /// <summary>원인.</summary>
+    /// <summary>Cause.</summary>
     Cause: TScrollCause;
-    /// <summary>변경 후 오프셋.</summary>
+    /// <summary>Offset after the change.</summary>
     Offset: Integer;
-    /// <summary>가능한 최대 오프셋(= ContentSize - ViewSize, 최소 0).</summary>
+    /// <summary>Maximum possible offset (= ContentSize - ViewSize, at least 0).</summary>
     MaxOffset: Integer;
-    /// <summary>콘텐츠 전체 길이.</summary>
+    /// <summary>Total content length.</summary>
     ContentSize: Integer;
-    /// <summary>보이는 길이.</summary>
+    /// <summary>Visible length.</summary>
     ViewSize: Integer;
   end;
 
-  /// <summary>스크롤 발생 알림. 원인·위치를 함께 받는다.</summary>
+  /// <summary>Scroll notification, with cause and position.</summary>
   TScrollInfoEvent = procedure(ASender: TObject; const AInfo: TScrollEventInfo) of object;
 
   /// <summary>
-  ///   스크롤 위치에 대한 <b>힌트 텍스트</b>를 묻는다. 빈 문자열을 남기면 힌트를 띄우지 않는다.
+  ///   Asks for the hint text of a scroll position. Leaving an empty string shows no hint.
   /// </summary>
-  /// <param name="ASender">이벤트를 노출한 컨트롤.</param>
-  /// <param name="AInfo">현재 스크롤 상태.</param>
-  /// <param name="AText">표시할 텍스트(입력값은 빈 문자열).</param>
+  /// <param name="ASender">The control that exposed the event.</param>
+  /// <param name="AInfo">Current scroll state.</param>
+  /// <param name="AText">Text to show (the input value is an empty string).</param>
   TScrollHintEvent = procedure(ASender: TObject; const AInfo: TScrollEventInfo;
     var AText: string) of object;
-  /// <summary>스크롤바 표시 옵션</summary>
+  /// <summary>Scroll bar display options</summary>
   TScrollBarVisible = (
     sbvNone,
     sbvVertical,
@@ -109,17 +109,18 @@ type
     sbvBoth
   );
 
-  /// <summary>스크롤바 렌더 메트릭 — 실제 정의는 <see cref="Vcl.ScrollBarRenderer"/> 로 이동했다.
-  ///   기존 참조(TextEditor 등 외부 컨트롤 포함)가 깨지지 않도록 별칭으로 남긴다.
-  ///   새 코드는 <c>Vcl.ScrollBarRenderer.TScrollBarMetrics</c> 를 직접 쓰는 편이 낫다.</summary>
+  /// <summary>Scroll bar render metrics; the actual definition moved to <see cref="Vcl.ScrollBarRenderer"/>.
+  ///   Kept as an alias so existing references (including external controls such as TextEditor) do not break.
+  ///   New code should use <c>Vcl.ScrollBarRenderer.TScrollBarMetrics</c> directly.</summary>
   TScrollBarMetrics = Vcl.ScrollBarRenderer.TScrollBarMetrics;
 
-  /// <summary>윈도우 없는 스크롤 컨트롤러. owner 로부터 뷰포트 크기를 주입받고, 마우스/휠/페인트를
-  ///   위임받아 처리한다. 자체 핸들이 없으며 owner.Invalidate/MouseCapture 만 사용한다.</summary>
+  /// <summary>Windowless scroll controller. Receives the viewport size from the owner and handles delegated mouse,
+  ///   wheel and paint. It has no handle of its own and uses only owner.Invalidate/MouseCapture.</summary>
   TScrollController = class
   strict private
-    /// 모양·기하는 전부 TScrollBarRenderer(단일 출처)가 담당한다 — 여기서 상수를 복사하지 않는다.
-    /// 휠/화살표 스텝은 모양이 아니라 동작이므로 컨트롤러 고유값으로 유지(96DPI 논리값).
+    /// Shape and geometry are all handled by TScrollBarRenderer (the single source); constants are not copied here.
+    /// Wheel and arrow steps are behavior, not shape, so they stay as the controller's own values (96 DPI logical
+    /// values).
     const WHEEL_STEP = 40;
   strict private
     FPPI: Integer;
@@ -138,8 +139,8 @@ type
     FOffsetX: Integer;
     FOffsetY: Integer;
 
-    { 아직 한 칸을 못 채운 휠 델타. 주의: 고해상도 휠(정밀 터치패드 등)은 120 보다 작은
-      값을 잘게 보내므로, 버리지 않고 모아 두었다가 채워지면 움직인다. }
+    { Wheel delta not yet filling one notch. Warning: high resolution wheels (precision touchpads etc.) send small
+      values below 120, so they are not discarded but accumulated and moved when a notch fills. }
     FWheelRemX: Integer;
     FWheelRemY: Integer;
     FVAreaHover: Boolean;
@@ -168,7 +169,8 @@ type
     function  GetHThumbRect: TRect;
     function  GetVScrollBarRect: TRect;
     function  GetVThumbRect: TRect;
-    /// <summary>수직/수평 스크롤바의 현재 상태 스냅샷을 만든다(렌더러에 넘길 값).</summary>
+    /// <summary>Makes a snapshot of the current state of the vertical/horizontal scroll bar (values passed to the
+/// renderer).</summary>
     function  VState: TScrollBarState;
     function  HState: TScrollBarState;
     procedure SetHasFocus(AValue: Boolean);
@@ -176,13 +178,13 @@ type
     procedure SetOffsetX(AValue: Integer);
     procedure SetOffsetY(AValue: Integer);
   private
-    { 화살표 자동 반복 — 누르고 있는 동안 계속 스크롤한다(Windows 동작).
-      TTimer 대신 소유 컨트롤 핸들에 건 Win32 타이머를 쓴다. 컨트롤러는 VCL 컴포넌트가
-      아니라 소유자가 없어 TTimer 를 안전하게 해제할 지점이 애매하기 때문이다.
-      주의: strict private 가 아니라 private 여야 한다 — 유닛 레벨 타이머 콜백(전역 함수)이
-        이 멤버들을 읽는다(strict 는 같은 유닛에서도 막는다). }
-    FRepeatPart: TScrollBarPart;   // 반복 중인 화살표(sbpNone=반복 없음)
-    FRepeatVertical: Boolean;        // 눌린 화살표가 세로바의 것인지(축 판정)
+    { Arrow auto-repeat: keeps scrolling while held (Windows behavior).
+      Uses a Win32 timer on the owner control's handle instead of TTimer. The controller is not a VCL component,
+      so it has no owner and there is no clear point to free a TTimer safely.
+      Warning: must be private, not strict private: the unit-level timer callback (a global function)
+        reads these members (strict blocks even the same unit). }
+    FRepeatPart: TScrollBarPart;   // arrow being repeated (sbpNone = no repeat)
+    FRepeatVertical: Boolean;        // whether the pressed arrow belongs to the vertical bar (axis decision)
     FRepeater: TScrollRepeater;
 
     procedure ArrowStep(APart: TScrollBarPart);
@@ -193,107 +195,128 @@ type
     constructor Create(AOwner: TControl);
     destructor Destroy; override;
 
-    /// <summary>뷰포트 밖으로 넘친 부분을 포함한 콘텐츠 전체 높이(픽셀)를 반환한다.</summary>
+    /// <summary>Returns the total content height (pixels) including the part overflowing the viewport.</summary>
     function  ContentHeight: Integer;
-    /// <summary>뷰포트 밖으로 넘친 부분을 포함한 콘텐츠 전체 폭(픽셀)을 반환한다.</summary>
+    /// <summary>Returns the total content width (pixels) including the part overflowing the viewport.</summary>
     function  ContentWidth: Integer;
-    /// <summary>현재 PPI 기준으로 스케일된 스크롤바 폭(픽셀). owner 가 레이아웃 여백 예약에 사용한다.</summary>
+    /// <summary>Scroll bar width (pixels) scaled to the current PPI. The owner uses it to reserve layout
+/// margin.</summary>
     function  EffectiveScrollBarWidth: Integer;
-    /// <summary>가로 스크롤바가 허용되고 콘텐츠 폭이 뷰포트 폭보다 크면 True.</summary>
+    /// <summary>True if the horizontal scroll bar is allowed and the content width exceeds the viewport
+/// width.</summary>
     function  HasH: Boolean;
-    /// <summary>세로 스크롤바가 허용되고 콘텐츠 높이가 뷰포트 높이보다 크면 True.</summary>
+    /// <summary>True if the vertical scroll bar is allowed and the content height exceeds the viewport
+/// height.</summary>
     function  HasV: Boolean;
-    /// <summary>가로 또는 세로 스크롤바의 썸을 드래그 중이면 True.</summary>
+    /// <summary>True while the thumb of the horizontal or vertical scroll bar is being dragged.</summary>
     function  IsDragging: Boolean;
-    /// <summary>호스트 클라이언트 좌표가 어느 한 스크롤바의 입력 영역에 들어오는지 판정한다.</summary>
+    /// <summary>Determines whether host client coordinates fall in the input area of either scroll bar.</summary>
     function  IsScrollBarHit(AX, AY: Integer): Boolean;
-    /// <summary>콘텐츠 폭에서 뷰포트 폭을 뺀 값(최소 0)을 반환한다.</summary>
+    /// <summary>Returns content width minus viewport width (at least 0).</summary>
     function  MaxOffsetX: Integer;
-    /// <summary>콘텐츠 높이에서 뷰포트 높이를 뺀 값(최소 0)을 반환한다.</summary>
+    /// <summary>Returns content height minus viewport height (at least 0).</summary>
     function  MaxOffsetY: Integer;
-    /// <summary>스크롤바에서 왼쪽 버튼을 누르면 썸 드래그를 시작하거나 화살표·트랙 동작을 처리한다.</summary>
-    /// <returns>왼쪽 버튼 입력을 스크롤바에서 처리했으면 True.</returns>
+    /// <summary>On a left button press on a scroll bar, starts a thumb drag or handles the arrow or track
+/// action.</summary>
+    /// <returns>True if the left button input was handled by a scroll bar.</returns>
     function  MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer): Boolean;
-    /// <summary>호스트에 마우스가 들어오면 호버 상태를 켜고 다시 그리도록 요청한다.</summary>
+    /// <summary>When the mouse enters the host, turns on the hover state and requests a repaint.</summary>
     procedure MouseEnter;
-    /// <summary>호스트에서 마우스가 나가면 호스트와 스크롤바의 호버 상태를 지우고 다시 그리도록 요청한다.</summary>
+    /// <summary>When the mouse leaves the host, clears the hover state of host and scroll bars and requests a
+/// repaint.</summary>
     procedure MouseLeave;
-    /// <summary>마우스 위치에 맞춰 드래그 중인 썸을 옮기거나 스크롤바와 썸의 호버 상태를 갱신한다.</summary>
-    /// <returns>썸 드래그 중이면 True. 호버만 갱신할 때는 False.</returns>
+    /// <summary>Moves the dragged thumb to the mouse position, or updates the hover state of scroll bar and
+/// thumb.</summary>
+    /// <returns>True while dragging the thumb. False when only updating hover.</returns>
     function  MouseMove(AShift: TShiftState; AX, AY: Integer): Boolean;
-    /// <summary>버튼을 떼면 썸 드래그와 화살표 자동 반복을 끝낸다.</summary>
-    /// <returns>썸 드래그 또는 화살표 반복 상태였으면 True.</returns>
+    /// <summary>On button release, ends the thumb drag and arrow auto-repeat.</summary>
+    /// <returns>True if it was in thumb drag or arrow repeat state.</returns>
     function  MouseUp(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer): Boolean;
-    /// <summary>휠 델타를 한 칸씩 모아 세로로 스크롤한다. Shift 를 누르면 가로로 스크롤한다.</summary>
-    /// <returns>선택된 축에 스크롤바가 있으면 True. 델타가 한 칸을 채우기 전에도 입력을 소비한다.</returns>
+    /// <summary>Accumulates wheel delta by notches and scrolls vertically. With Shift, scrolls
+/// horizontally.</summary>
+    /// <returns>True if the chosen axis has a scroll bar. The input is consumed even before the delta fills a
+    /// notch.</returns>
     function  MouseWheel(AShift: TShiftState; AWheelDelta: Integer): Boolean;
-    /// <summary>자동 숨김 조건에 따라 스크롤바를 그린다. 호버 또는 드래그 중인 바는 확장해 그린다.</summary>
+    /// <summary>Draws the scroll bars according to the auto-hide conditions. A hovered or dragged bar is drawn
+/// expanded.</summary>
     procedure Paint(AD2D: TD2DCanvas);
-    /// <summary>현재 오프셋에 축별 이동량을 더해 범위 안으로 제한하고, 위치가 바뀌면 한 번 알린다.</summary>
+    /// <summary>Adds the per-axis movement to the current offset, limits it to the range, and notifies once if the
+/// position changed.</summary>
     procedure ScrollBy(ADX, ADY: Integer);
-    /// <summary>세로 바를 오른쪽에, 가로 바를 아래쪽에 배치할 기준 영역을 지정한다.</summary>
-    /// <remarks>주의: <c>SetViewport</c> 와 <c>SetViewportSize</c> 가 이 영역을 덮어쓰므로 뷰포트를 설정한 뒤 호출한다.</remarks>
+    /// <summary>Sets the reference area for placing the vertical bar at the right and the horizontal bar at the
+/// bottom.</summary>
+    /// <remarks>Warning: <c>SetViewport</c> and <c>SetViewportSize</c> overwrite this area, so call it after
+    /// setting the viewport.</remarks>
     procedure SetBarBounds(const ARect: TRect);
-    /// <summary>콘텐츠 전체 크기를 지정하고 스크롤 알림 없이 오프셋을 새 범위 안으로 제한한다.</summary>
+    /// <summary>Sets the total content size and limits the offset to the new range without scroll
+/// notification.</summary>
     procedure SetContentSize(AWidth, AHeight: Integer);
-    /// <summary>뷰포트의 위치와 크기를 지정하고, 스크롤바 배치 영역도 같은 사각형으로 맞춘다.</summary>
-    /// <remarks>오프셋은 스크롤 알림 없이 새 범위 안으로 제한한다.</remarks>
+    /// <summary>Sets the viewport position and size, and matches the scroll bar placement area to the same
+/// rectangle.</summary>
+    /// <remarks>The offset is limited to the new range without scroll notification.</remarks>
     procedure SetViewport(const ARect: TRect);
-    /// <summary>원점이 (0, 0) 인 뷰포트를 지정한다. 스크롤바 배치 영역과 오프셋도 <c>SetViewport</c> 와 같은 방식으로 갱신한다.</summary>
+    /// <summary>Sets a viewport with origin (0, 0). The scroll bar placement area and offset are updated the same way
+/// as <c>SetViewport</c>.</summary>
     procedure SetViewportSize(AWidth, AHeight: Integer);
-    /// <summary>현재 뷰포트 영역을 호스트 클라이언트 좌표로 반환한다.</summary>
+    /// <summary>Returns the current viewport area in host client coordinates.</summary>
     function  ViewportRect: TRect;
 
-    /// <summary>True(기본)면 (포커스 보유) 또는 (스크롤바 트랙 영역 호버) 일 때만 스크롤바를
-    /// 그린다(auto-hide 오버레이). False 면 내용이 넘칠 때 항상 표시(에디터/메모처럼 상시
-    /// 스크롤바가 필요한 경우).</summary>
+    /// <summary>If True (default), scroll bars are drawn only when (focused) or (hovering over the scroll bar track
+    /// area) (auto-hide overlay). If False, always shown when content overflows (for cases needing permanent
+    /// scroll bars, such as editors/memos).</summary>
     property AutoHide: Boolean read FAutoHide write FAutoHide;
-    /// <summary>owner 컨트롤이 포커스를 보유하고 있는지. True 면 AutoHide 여도 스크롤바를
-    /// 표시한다(포커스 보유 || 스크롤바 영역 호버). owner(TScrollControl)가 DoEnter/DoExit 에서
-    /// 갱신한다.</summary>
+    /// <summary>Whether the owner control has focus. If True, the scroll bar shows even with AutoHide (focused ||
+    /// hovering over the scroll bar area). Updated by the owner (TScrollControl) in DoEnter/DoExit.</summary>
     property HasFocus: Boolean read FHasFocus write SetHasFocus;
-    /// <summary>마우스가 호스트 컨트롤에 들어온 상태인지. <c>MouseEnter</c> 와 <c>MouseLeave</c> 에서 갱신한다.</summary>
+    /// <summary>Whether the mouse is inside the host control. Updated in <c>MouseEnter</c> and
+/// <c>MouseLeave</c>.</summary>
     property Hovered: Boolean read FHovered;
-    /// <summary>콘텐츠 왼쪽에서부터의 가로 스크롤 거리(픽셀). 대입값은 0 과 최대 가로 오프셋 사이로 제한한다.</summary>
+    /// <summary>Horizontal scroll distance from the content's left (pixels). Assigned values are limited between 0 and
+/// the maximum horizontal offset.</summary>
     property OffsetX: Integer read FOffsetX write SetOffsetX;
-    /// <summary>콘텐츠 위쪽에서부터의 세로 스크롤 거리(픽셀). 대입값은 0 과 최대 세로 오프셋 사이로 제한한다.</summary>
+    /// <summary>Vertical scroll distance from the content's top (pixels). Assigned values are limited between 0 and
+/// the maximum vertical offset.</summary>
     property OffsetY: Integer read FOffsetY write SetOffsetY;
-    /// <summary>현재 DPI(픽셀/인치). owner 가 paint/layout 진입 시 CurrentPPI 로 설정한다. 기본 96.</summary>
+    /// <summary>Current DPI (pixels/inch). The owner sets it to CurrentPPI on entering paint/layout. Default
+/// 96.</summary>
     property PPI: Integer read FPPI write FPPI;
-    /// <summary>스크롤바를 허용할 축을 지정한다. 해당 축의 콘텐츠가 뷰포트를 넘칠 때 바가 표시 대상이 된다.</summary>
+    /// <summary>Sets the axes on which scroll bars are allowed. A bar becomes a display candidate when that axis'
+/// content exceeds the viewport.</summary>
     property ScrollBarVisible: TScrollBarVisible read FVisible write FVisible;
 
-    /// <summary>스크롤 이동으로 오프셋이 바뀌면 호스트 컨트롤을 Sender 로 넘겨 호출한다.</summary>
+    /// <summary>Called with the host control as Sender when scrolling changes the offset.</summary>
     property OnScroll: TNotifyEvent read FOnScroll write FOnScroll;
-    /// <summary>스크롤 발생 알림(원인·위치 포함). <c>OnScroll</c> 직후에 호출된다.</summary>
+    /// <summary>Scroll notification (with cause and position). Called right after <c>OnScroll</c>.</summary>
     property OnScrollInfo: TScrollInfoEvent read FOnScrollInfo write FOnScrollInfo;
-    /// <summary>스크롤바 커스텀 드로잉 콜백. 렌더러에 그대로 전달된다.</summary>
+    /// <summary>Scroll bar custom drawing callback, passed to the renderer as is.</summary>
     property OnMarkDraw: TScrollMarkDrawEvent read FOnMarkDraw write FOnMarkDraw;
-    /// <summary>커스텀 드로잉·정보 이벤트의 Sender 로 넘길 객체(보통 호스트 컨트롤).</summary>
+    /// <summary>Object passed as Sender of custom drawing and info events (usually the host control).</summary>
     property MarkSender: TObject read FMarkSender write FMarkSender;
-    /// <summary>세로 스크롤바에 표시할 위치 마커.</summary>
+    /// <summary>Position markers shown on the vertical scroll bar.</summary>
     property VMarks: TScrollMarks read FVMarks write FVMarks;
-    /// <summary>가로 스크롤바에 표시할 위치 마커.</summary>
+    /// <summary>Position markers shown on the horizontal scroll bar.</summary>
     property HMarks: TScrollMarks read FHMarks write FHMarks;
-    /// <summary>현재 스크롤 상태 묶음을 만든다.</summary>
-    /// <param name="AVertical">세로 축이면 True.</param>
+    /// <summary>Makes the current scroll state bundle.</summary>
+    /// <param name="AVertical">True for the vertical axis.</param>
     function  ScrollInfo(AVertical: Boolean): TScrollEventInfo;
-    /// <summary>렌더러에 넘기는 것과 동일한 스크롤바 상태. 호스트가 좌표 계산에 쓴다.</summary>
-    /// <param name="AVertical">세로 축이면 True.</param>
+    /// <summary>The same scroll bar state passed to the renderer. The host uses it for coordinate
+/// computation.</summary>
+    /// <param name="AVertical">True for the vertical axis.</param>
     function  BarState(AVertical: Boolean): TScrollBarState;
-      /// <summary>스크롤바 <b>트랙</b>(썸도 화살표도 아닌 빈 자리)을 눌렀을 때.</summary>
-    /// <param name="AVertical">세로 스크롤바면 True.</param>
-    /// <param name="APos">누른 지점(세로면 Y, 가로면 X). 컨트롤 좌표.</param>
-    /// <param name="APage">True 면 한 화면 이동(옛 동작), False 면 그 자리로 점프.</param>
+      /// <summary>When the scroll bar track (empty area, neither thumb nor arrow) is pressed.</summary>
+    /// <param name="AVertical">True for the vertical scroll bar.</param>
+    /// <param name="APos">Pressed point (Y if vertical, X if horizontal). Control coordinates.</param>
+    /// <param name="APage">True to move one screen (old behavior), False to jump to that spot.</param>
     /// <remarks>
-    ///   주의: <b>기본은 점프</b>다 — 누른 곳이 썸의 <b>가운데</b>가 되게 옮긴다. 긴 목록에서
-    ///   한 화면씩 여러 번 누르는 대신 대략의 위치를 한 번에 짚을 수 있다.
-    ///   <para>한 화면씩 넘기던 옛 동작은 <c>Shift</c> 를 누른 채 클릭하면 나온다
-    ///   (<c>PageUp</c>·<c>PageDown</c> 키도 그대로다).</para>
+    ///   Warning: jumping is the default: it moves so the pressed point becomes the middle of the
+    ///   thumb. In long lists one press reaches an approximate position instead of pressing screen by screen many
+    ///   times.
+    ///   <para>The old behavior of one screen at a time comes with <c>Shift</c>-click
+    ///   (<c>PageUp</c>/<c>PageDown</c> keys are unchanged).</para>
     /// </remarks>
     procedure TrackClick(AVertical: Boolean; APos: Integer; APage: Boolean);
-    /// <summary>현재 썸 영역(호스트 클라이언트 좌표).</summary>
-    /// <param name="AVertical">세로 축이면 True.</param>
+    /// <summary>Current thumb area (host client coordinates).</summary>
+    /// <param name="AVertical">True for the vertical axis.</param>
     function  ThumbRect(AVertical: Boolean): TRect;
   end;
 

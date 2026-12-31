@@ -31,8 +31,8 @@ uses
 type
   TClosingBegin = function: Boolean;
 
-  /// <summary>라이브러리의 스레드. Execute 대신 Work 를 채운다: 기다렸다 깰 때마다 다른 일보다 먼저 MayGoOn 을 묻고, 거짓이면
-  /// 바로 돌아온다.</summary>
+  /// <summary>A thread of the library. Fill in Work instead of Execute: each time it wakes from waiting, ask MayGoOn before
+  /// anything else, and if False return at once.</summary>
   TNetThread = class abstract(TThread)
   strict private
     FFollowing: TNetThread;
@@ -50,42 +50,46 @@ type
     class procedure LetGo; static;
   protected
     procedure Work; virtual; abstract;
-    /// <summary>기다림에서 깨운다. 끝내는 스레드가 부르며, 잠그거나 기다리지 않는다.</summary>
+    /// <summary>Wakes from waiting. Called by the ending thread; does not lock or wait.</summary>
     procedure Rouse; virtual; abstract;
     procedure Execute; override;
   public
     constructor Create;
     destructor Destroy; override;
-    /// <summary>스택의 바닥에서, 깬 뒤마다. 프로그램이 끝나는 중이면 돌아오지 않는다(패키지를 내릴 때만 거짓으로 돌아온다).</summary>
+    /// <summary>At the bottom of the stack, after every wake. Does not return if the program is ending (returns False only when
+/// a package is unloaded).</summary>
     function MayGoOn: Boolean;
-    /// <summary>프로그램이 끝나는 중이다: 새 일을 받지 않는다. 있던 것은 취소로 끝나는 중이고 스레드는 아직 돌 수 있다.</summary>
+    /// <summary>The program is ending: no new work is accepted. Existing work is ending by cancellation and threads may still
+/// run.</summary>
     class function IsClosing: Boolean; static;
-    /// <summary>스레드가 멈추기 시작했다: 새 스레드를 만들지 않는다.</summary>
+    /// <summary>Threads have started stopping: no new threads are made.</summary>
     class function IsEnding: Boolean; static;
-    /// <summary>끝나기 시작했으므로 기다리는 호출은 시작하지 말고 바로 취소로 답한다.</summary>
+    /// <summary>Since it has started ending, do not start a waiting call but answer at once with cancel.</summary>
     class function Refuses: Boolean; static;
-    /// <summary>라이브러리의 다른 스레드가 켤 사건을 기다린다. 거짓이면 프로그램이 끝나는 중이라 오지 않는다: 그래도 라이브러리의 스레드가
-    /// 아직 돌고 있을 수 있으므로 함께 쓰는 것을 치우지 않는다. 라이브러리의 스레드가 기다리는 동안 끝이 오면 돌아오지 않는다.</summary>
+    /// <summary>Waits for an event another thread of the library will set. False means the program is ending so it will not
+    /// come: even then the library's threads may still be running, so shared things are not cleaned up. If the end comes
+    /// while a thread of the library is waiting, it does not return.</summary>
     class function WaitOn(AEvent: TEvent): Boolean; static;
-    /// <summary>같으나 거짓이면 라이브러리의 스레드가 모두 멈춘 뒤다: 함께 쓰던 것을 치워도 된다.</summary>
+    /// <summary>Same, but False means all threads of the library have stopped: shared things may be cleaned up.</summary>
     class function WaitOnOrStopped(AEvent: TEvent): Boolean; static;
-    /// <summary>끝나기 시작한 뒤에만 부른다. 모두 멈출 때까지 기다린다.</summary>
+    /// <summary>Call only after ending has started. Waits until all stop.</summary>
     class procedure WaitStopped; static;
-    /// <summary>그만두라고 한 스레드를 기다려 해제한다. 거짓이면 그 전에 프로그램이 끝나기 시작했고 스레드는 남는다. 돌아왔을 때는 모두
-    /// 멈췄다.</summary>
+    /// <summary>Waits for a thread told to stop and frees it. False means the program started ending before that and the
+    /// thread remains. On return all have stopped.</summary>
     class function TryFree(AThread: TNetThread): Boolean; static;
-    /// <summary>없어지지 않는 잠금을 알린다. 끝낼 때 이것을 쥔 스레드를 그 자리에 세우지 않는다.</summary>
+    /// <summary>Announces a lock that never goes away. A thread holding it is not suspended there when ending.</summary>
     class procedure Watch(ALock: TCriticalSection); static;
-    /// <summary>오래 막힐 수 있고 우리 힙을 건드리지 않는 OS 호출의 앞뒤.</summary>
+    /// <summary>Before and after an OS call that may block for long and does not touch our heap.</summary>
     class procedure BeginOutside; static;
     class procedure EndOutside; static;
-    /// <summary>끝낼 때 기다리는 시한(TDeadlineWheel.Now 의 시계). 처음 물은 때부터 1초이고 모두가 나눠 쓴다.</summary>
+    /// <summary>Time limit for waiting while ending (the TDeadlineWheel.Now clock). One second from the first time asked,
+/// shared by all.</summary>
     class function EndLimit: Int64; static;
-    /// <summary>있는 것을 모두 끝내는 두 걸음. ABegin 은 끝내기를 시작하고 남은 것이 있는지를 답한다. 남은 것이 없어지면 ClosingDone 을
-    /// 부른다.</summary>
+    /// <summary>Two steps that end everything that exists. ABegin starts ending and answers whether anything is left. When
+    /// nothing is left, call ClosingDone.</summary>
     class procedure WhenClosing(ABegin: TClosingBegin); static;
     class procedure ClosingDone; static;
-    /// <summary>모두 끝내고 멈춘다. 유닛의 finalization 이 부르고, 두 번 불러도 된다.</summary>
+    /// <summary>Ends everything and stops. Called by the unit's finalization; calling it twice is fine.</summary>
     class procedure EndAll; static;
   end;
 

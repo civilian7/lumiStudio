@@ -1,8 +1,8 @@
 ﻿/// <summary>
-///   전역 핫키 컴포넌트. 앱이 뒤에 있어도 정해 둔 키를 누르면 할 일을 실행합니다.
+///   Global hot key component. Runs a task when the set key is pressed even if the app is in the background.
 /// </summary>
 /// <remarks>
-///   <para>폼에 놓고 <c>Items</c> 에 항목을 더하거나, 코드에서 바로 씁니다:</para>
+///   <para>Put it on a form and add entries to <c>Items</c>, or use it right from code:</para>
 ///   <code>
 ///   if not GlobalHotKeys1.Add('show', 'Ctrl+Alt+S', procedure begin Show; end) then
 ///     ShowMessage(GlobalHotKeys1.Find('show').ErrorText);
@@ -10,11 +10,13 @@
 ///   TGlobalHotKeys.Instance.Add('show', MOD_ALT, VK_F2, procedure begin Show; end);
 ///   </code>
 ///
-///   <para><b>모달 창이 떠 있어도 실행한다.</b> 앱의 어느 창이 앞에 있는지와 상관없이 받는 것이 전역 핫키다.
-///   막아야 하면 컴포넌트의 <c>OnExecute</c> 에서 <c>AHandled := True</c> 로 둔다. 다만 한 항목이 할 일을 하는 동안
-///   (그 안에서 연 대화상자가 떠 있는 동안) 다시 누른 <b>같은</b> 항목은 버린다 — 대화상자가 겹겹이 쌓이지 않는다.</para>
-///   <para><b>디자인 때는 등록하지 않는다.</b> 디자이너가 도는 동안 IDE 가 그 키를 차지하지 않는다.</para>
-///   <para>주의: 등록과 실행은 처음 등록한 스레드에서 한다. 메인 스레드에서만 쓸 것.</para>
+///   <para><b>It runs even while a modal window is up.</b> A global hot key is received regardless of which window of
+///   the app is in front. To block it, set <c>AHandled := True</c> in the component's <c>OnExecute</c>. However, while
+///   one entry's task is running (while a dialog it opened is up), pressing the same entry again is discarded -
+///   dialogs do not pile up.</para>
+///   <para><b>Not registered at design time.</b> The IDE does not take the key while the designer is running.</para>
+///   <para>Warning: registration and execution happen on the thread that first registered. Use it from the main thread
+///   only.</para>
 /// </remarks>
 unit Vcl.GlobalHotKeys;
 
@@ -32,7 +34,7 @@ uses
 {$ENDREGION}
 
 const
-  { Add 의 수정자. Windows 의 MOD_* 와 값이 같다. }
+  { Modifiers of Add. Same values as Windows MOD_*. }
   MOD_NONE  = 0;
   MOD_ALT   = 1;
   MOD_CTRL  = 2;
@@ -43,35 +45,35 @@ type
   TGlobalHotKeys = class;
   TGlobalHotKeyItem = class;
 
-  /// <summary>항목의 등록 상태.</summary>
+  /// <summary>Registration state of an entry.</summary>
   TGlobalHotKeyStatus = (
-    /// <summary>등록하지 않았다 — 꺼져 있거나, 키가 없거나, 디자인 때다.</summary>
+    /// <summary>Not registered - it is off, has no key, or it is design time.</summary>
     ghNone,
-    /// <summary>등록됐다.</summary>
+    /// <summary>Registered.</summary>
     ghRegistered,
-    /// <summary>다른 프로그램이나 이 프로그램의 다른 항목이 이미 쓰는 키다.</summary>
+    /// <summary>The key is already used by another program or another entry of this program.</summary>
     ghInUse,
-    /// <summary>그 밖의 까닭으로 등록하지 못했다. <see cref="TGlobalHotKeyItem.ErrorText"/> 참조.</summary>
+    /// <summary>Could not be registered for another reason. See <see cref="TGlobalHotKeyItem.ErrorText"/>.</summary>
     ghFailed
   );
 
-  /// <summary>항목 하나를 알리는 이벤트.</summary>
+  /// <summary>Event that reports one entry.</summary>
   TGlobalHotKeyEvent = procedure(ASender: TObject; AItem: TGlobalHotKeyItem) of object;
 
-  /// <summary>핫키가 눌렸을 때의 공통 이벤트.</summary>
-  /// <param name="AHandled"><c>True</c> 로 바꾸면 항목이 할 일은 실행하지 않는다.</param>
+  /// <summary>Common event when a hot key is pressed.</summary>
+  /// <param name="AHandled">Set to <c>True</c> to not run the entry's task.</param>
   TGlobalHotKeyExecuteEvent = procedure(ASender: TObject; AItem: TGlobalHotKeyItem; var AHandled: Boolean) of object;
 
-  /// <summary>전역 핫키 하나.</summary>
+  /// <summary>One global hot key.</summary>
   /// <remarks>
-  ///   할 일은 하나만 실행한다 — 코드의 <c>Add</c> 로 준 프로시저, 없으면 <c>OnExecute</c>, 그것도 없으면
-  ///   <c>Action</c>. 연결한 액션이 꺼져 있으면(<c>Enabled = False</c>) 어느 것도 실행하지 않는다. 그동안에도 키는
-  ///   등록된 채다. 키를 다른 프로그램에 내주려면 항목의 <c>Enabled</c> 를 끈다.
+  ///   Runs only one task - the procedure given by the code's <c>Add</c>, else <c>OnExecute</c>, else
+  ///   <c>Action</c>. If the linked action is disabled (<c>Enabled = False</c>) none of them runs; the key stays
+  ///   registered meanwhile. To give the key to another program, turn off the entry's <c>Enabled</c>.
   /// </remarks>
   TGlobalHotKeyItem = class(TCollectionItem)
   private
     FActionLink: TItemActionLink;
-    { 마지막으로 등록해 본 조합(Wanted 의 값). 0 이면 해 본 적이 없다. }
+    { The combination last tried to register (value of Wanted). 0 means never tried. }
     FApplied: Cardinal;
     FEnabled: Boolean;
     FErrorCode: Cardinal;
@@ -82,9 +84,9 @@ type
     FRunning: Boolean;
     FShortCut: TShortCut;
     FStatus: TGlobalHotKeyStatus;
-    { KeyText 로 받았으나 풀지 못한 글 }
+    { Text received as KeyText that could not be parsed }
     FUnknownText: string;
-    { 등록을 받은 창. 0 이면 등록돼 있지 않다. }
+    { Window that received the registration. 0 means not registered. }
     FWindow: HWND;
     FWinKey: Boolean;
 
@@ -105,9 +107,10 @@ type
     procedure SetRepeats(AValue: Boolean);
     procedure SetShortCut(AValue: TShortCut);
     procedure SetWinKey(AValue: Boolean);
-    { 등록해 본다. 이 조합으로 처음 실패했으면 True. }
+    { Tries to register. True if it failed for the first time with this combination. }
     function  TryRegister(AHotKeys: TGlobalHotKeys): Boolean;
-    { 지금 등록돼 있어야 할 조합: 아래 16비트는 키, 위 16비트는 MOD_*. 등록할 것이 없으면 0. }
+    { The combination that should be registered now: low 16 bits the key, high 16 bits MOD_*. 0 if nothing to
+      register. }
     function  Wanted: Cardinal;
   protected
     function  GetDisplayName: string; override;
@@ -116,55 +119,59 @@ type
     destructor Destroy; override;
     procedure Assign(ASource: TPersistent); override;
 
-    /// <summary>입력 칸이 받은 단축키를 이 항목의 키로 쓰고, 등록된 결과를 입력 칸의 <c>Status</c> 에 돌려준다.</summary>
-    /// <returns>등록하지 못했으면 <c>False</c>. 컴포넌트나 항목이 꺼져 있어 등록하지 않았으면 <c>True</c> 이고 배지는 없다.</returns>
+    /// <summary>Uses the shortcut received by the input field as this entry's key and returns the registration result
+/// into the field's <c>Status</c>.</summary>
+    /// <returns><c>False</c> if it could not be registered. <c>True</c> with no badge if not registered because the
+    /// component or entry is off.</returns>
     function  ApplyFrom(AEdit: TKeyCaptureEdit): Boolean;
-    /// <summary>눌렸을 때와 똑같이 할 일을 실행한다.</summary>
+    /// <summary>Runs the task exactly as when pressed.</summary>
     procedure Execute;
-    /// <summary>이 항목의 키와 등록 상태를 입력 칸에 보인다.</summary>
+    /// <summary>Shows this entry's key and registration state in the input field.</summary>
     procedure ShowIn(AEdit: TKeyCaptureEdit);
 
-    /// <summary>등록에 실패한 Windows 오류 번호. 실패하지 않았으면 0.</summary>
+    /// <summary>Windows error number of the failed registration. 0 if it did not fail.</summary>
     property ErrorCode: Cardinal read FErrorCode;
-    /// <summary>등록하지 못한 까닭. 실패하지 않았으면 빈 문자열.</summary>
+    /// <summary>Why it could not be registered. Empty string if it did not fail.</summary>
     property ErrorText: string read GetErrorText;
-    /// <summary>코드에서 주는 할 일. 있으면 <c>OnExecute</c> 와 <c>Action</c> 대신 실행한다.</summary>
+    /// <summary>Task given in code. If present it runs instead of <c>OnExecute</c> and <c>Action</c>.</summary>
     property Handler: TProc read FHandler write FHandler;
-    /// <summary><c>WM_HOTKEY</c> 의 <c>wParam</c> 으로 오는 번호. 등록한 적이 없으면 0.</summary>
+    /// <summary>Number that arrives as the <c>wParam</c> of <c>WM_HOTKEY</c>. 0 if never registered.</summary>
     property HotKeyId: Integer read FHotKeyId;
     /// <summary>
-    ///   Win 키까지 담은 단축키 글(<c>'Win+Ctrl+Shift+K'</c>). <c>TKeyCaptureEdit.Shortcut</c> 의 글을 그대로 받는다.
+    ///   Shortcut text including the Win key (<c>'Win+Ctrl+Shift+K'</c>). Takes the text of
+    ///   <c>TKeyCaptureEdit.Shortcut</c> as is.
     /// </summary>
-    /// <remarks>풀지 못하는 글을 넣으면 예외 없이 <c>ghFailed</c> 가 된다.</remarks>
+    /// <remarks>Putting in text that cannot be parsed gives <c>ghFailed</c> without an exception.</remarks>
     property KeyText: string read GetKeyText write SetKeyText;
-    /// <summary>지금 등록돼 있는지.</summary>
+    /// <summary>Whether it is registered now.</summary>
     property Registered: Boolean read GetRegistered;
-    /// <summary>등록 상태.</summary>
+    /// <summary>Registration state.</summary>
     property Status: TGlobalHotKeyStatus read FStatus;
   published
-    /// <summary>눌렀을 때 실행할 액션.</summary>
+    /// <summary>Action to run when pressed.</summary>
     property Action: TBasicAction read GetAction write SetAction;
-    /// <summary>끄면 등록을 푼다.</summary>
+    /// <summary>Turning it off unregisters.</summary>
     property Enabled: Boolean read FEnabled write SetEnabled default True;
-    /// <summary>항목을 찾는 이름. 대소문자를 가리지 않는다.</summary>
+    /// <summary>Name for finding the entry. Case insensitive.</summary>
     property Name: string read FName write SetName;
-    /// <summary>누르고 있는 동안 되풀이할지. 끄면 한 번 누를 때 한 번만 실행한다(<c>MOD_NOREPEAT</c>).</summary>
+    /// <summary>Whether to repeat while held. If off it runs once per press (<c>MOD_NOREPEAT</c>).</summary>
     property Repeats: Boolean read FRepeats write SetRepeats default False;
-    /// <summary>단축키. Win 키는 여기에 담기지 않는다 — <see cref="WinKey"/>.</summary>
+    /// <summary>Shortcut. The Win key is not held here - <see cref="WinKey"/>.</summary>
     /// <remarks>
-    ///   주의: 수정자 없이 글자 키를 등록하면 <b>모든 프로그램에서 그 글자를 칠 수 없다</b>.
+    ///   Warning: registering a letter key without modifiers means that letter cannot be typed in any program.
     /// </remarks>
     property ShortCut: TShortCut read FShortCut write SetShortCut default 0;
-    /// <summary>Win 키를 함께 누르는 조합인지.</summary>
-    /// <remarks>주의: <c>Win+L</c> 처럼 Windows 가 쓰는 조합은 등록되지 않는다.</remarks>
+    /// <summary>Whether it is a combination pressed with the Win key.</summary>
+    /// <remarks>Warning: combinations used by Windows, such as <c>Win+L</c>, are not registered.</remarks>
     property WinKey: Boolean read FWinKey write SetWinKey default False;
 
-    /// <summary>눌렀을 때. 보낸 쪽은 이 항목이다.</summary>
+    /// <summary>When pressed. The sender is this entry.</summary>
     property OnExecute: TNotifyEvent read FOnExecute write FOnExecute;
   end;
 
-  /// <summary>전역 핫키 목록.</summary>
-  /// <remarks>여러 항목의 키를 한꺼번에 바꿀 때는 <c>BeginUpdate</c>·<c>EndUpdate</c> 로 묶는다. 서로 맞바꿔도 겹치지 않는다.</remarks>
+  /// <summary>Global hot key list.</summary>
+  /// <remarks>When changing the keys of several entries at once, wrap with <c>BeginUpdate</c> and
+  /// <c>EndUpdate</c>. Swapping keys does not collide.</remarks>
   TGlobalHotKeyItems = class(TOwnedCollection)
   private
     function  GetItem(AIndex: Integer): TGlobalHotKeyItem;
@@ -174,22 +181,22 @@ type
     procedure Update(AItem: TCollectionItem); override;
   public
     constructor Create(AOwner: TPersistent);
-    /// <summary>빈 항목을 끝에 더한다.</summary>
+    /// <summary>Adds an empty entry at the end.</summary>
     function  Add: TGlobalHotKeyItem;
-    /// <summary>이름으로 찾는다. 없거나 이름이 비었으면 <c>nil</c>.</summary>
+    /// <summary>Finds by name. <c>nil</c> if none or the name is empty.</summary>
     function  Find(const AName: string): TGlobalHotKeyItem;
     property Items[AIndex: Integer]: TGlobalHotKeyItem read GetItem write SetItem; default;
   end;
 
-  /// <summary>전역 핫키를 등록하고, 눌리면 할 일을 실행하는 컴포넌트.</summary>
+  /// <summary>Component that registers global hot keys and runs tasks when pressed.</summary>
   /// <remarks>
-  ///   실행 중인 처리기가 항목을 지우거나 이 컴포넌트를 없애도 된다. 처리기의 예외는
-  ///   <c>Application.HandleException</c> 으로 간다.
+  ///   A running handler may delete entries or destroy this component. Exceptions of handlers go to
+  ///   <c>Application.HandleException</c>.
   /// </remarks>
   TGlobalHotKeys = class(TComponent)
   private
     FActive: Boolean;
-    { 처리기가 이 컴포넌트를 없앴는지 돌아와서 확인한다 }
+    { Checks on return whether the handler destroyed this component }
     FAlive: IAliveToken;
     FHandle: HWND;
     FItems: TGlobalHotKeyItems;
@@ -208,56 +215,57 @@ type
     procedure RunItem(AItem: TGlobalHotKeyItem);
     procedure SetActive(AValue: Boolean);
     procedure SetItems(AValue: TGlobalHotKeyItems);
-    { 항목들이 바란 대로 등록을 맞춘다: 달라진 것을 모두 푼 뒤에 등록한다 }
+    { Fits the registration to what the entries want: registers after unregistering everything that changed }
     procedure Sync;
     procedure WndProc(var AMessage: TMessage);
   protected
     procedure Loaded; override;
-    /// <summary>항목이 등록되지 못했을 때.</summary>
+    /// <summary>When an entry could not be registered.</summary>
     procedure DoRegisterFailed(AItem: TGlobalHotKeyItem); virtual;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
-    /// <summary>핫키를 더하고 등록한다. 같은 이름이 있으면 그 항목의 키와 할 일을 바꾼다(옛 등록은 푼다).</summary>
-    /// <param name="AName">이름. 대소문자를 가리지 않는다.</param>
-    /// <param name="AShortCut">단축키(<c>TextToShortCut</c>, <c>Vcl.ShortCuts.ShortCut</c>).</param>
-    /// <param name="AHandler">눌렀을 때 할 일.</param>
+    /// <summary>Adds and registers a hot key. If the name exists, changes that entry's key and task (the old registration
+/// is removed).</summary>
+    /// <param name="AName">Name. Case insensitive.</param>
+    /// <param name="AShortCut">Shortcut (<c>TextToShortCut</c>, <c>Vcl.ShortCuts.ShortCut</c>).</param>
+    /// <param name="AHandler">Task to do when pressed.</param>
     /// <returns>
-    ///   등록하지 못했으면 <c>False</c>. 항목은 남아 있고 까닭은 <c>Find(AName).ErrorText</c> 에 있다.
-    ///   <c>Active</c> 가 꺼져 있으면 <c>True</c> 이고, 켤 때 등록한다.
+    ///   <c>False</c> if it could not be registered. The entry remains and the reason is in
+    ///   <c>Find(AName).ErrorText</c>. <c>True</c> if <c>Active</c> is off; it registers when turned on.
     /// </returns>
     function  Add(const AName: string; AShortCut: TShortCut; const AHandler: TProc): Boolean; overload;
-    /// <summary>단축키를 글로 준다(<c>'Win+Shift+K'</c>, <c>TKeyCaptureEdit.Shortcut</c>).</summary>
+    /// <summary>Gives the shortcut as text (<c>'Win+Shift+K'</c>, <c>TKeyCaptureEdit.Shortcut</c>).</summary>
     function  Add(const AName, AKeyText: string; const AHandler: TProc): Boolean; overload;
-    /// <summary>단축키를 Windows 의 값으로 준다(<c>MOD_ALT or MOD_CTRL</c>, <c>VK_F2</c>).</summary>
+    /// <summary>Gives the shortcut as Windows values (<c>MOD_ALT or MOD_CTRL</c>, <c>VK_F2</c>).</summary>
     function  Add(const AName: string; AModifiers, AKey: Cardinal; const AHandler: TProc): Boolean; overload;
-    /// <summary>모든 항목을 지우고 등록을 푼다.</summary>
+    /// <summary>Removes all entries and unregisters.</summary>
     procedure Clear;
-    /// <summary>이름으로 찾는다. 없으면 <c>nil</c>.</summary>
+    /// <summary>Finds by name. <c>nil</c> if none.</summary>
     function  Find(const AName: string): TGlobalHotKeyItem;
-    /// <summary>항목을 지우고 등록을 푼다.</summary>
-    /// <returns>그런 이름이 없으면 <c>False</c>.</returns>
+    /// <summary>Removes an entry and unregisters it.</summary>
+    /// <returns><c>False</c> if there is no such name.</returns>
     function  Remove(const AName: string): Boolean;
-    /// <summary>등록하지 못한 항목을 다시 등록해 본다. 키를 쓰던 프로그램이 끝난 뒤에 부른다.</summary>
-    /// <returns>등록하지 못한 항목이 남지 않았으면 <c>True</c>.</returns>
+    /// <summary>Tries again to register entries that failed. Call after the program using the key has ended.</summary>
+    /// <returns><c>True</c> if no unregistered entry remains.</returns>
     function  Retry: Boolean;
 
-    /// <summary>항목 수.</summary>
+    /// <summary>Number of items.</summary>
     property Count: Integer read GetCount;
-    /// <summary><c>WM_HOTKEY</c> 를 받는 숨은 창. 처음 물을 때 만들어진다.</summary>
+    /// <summary>Hidden window that receives <c>WM_HOTKEY</c>. Created when first asked.</summary>
     property Handle: HWND read GetHandle;
-    /// <summary>앱이 함께 쓰는 하나. 처음 쓸 때 만들어지고 프로그램이 끝날 때 없어진다.</summary>
+    /// <summary>The one shared by the app. Created at first use and destroyed when the program ends.</summary>
     class property Instance: TGlobalHotKeys read GetInstance;
   published
-    /// <summary>끄면 모든 항목의 등록을 풀고, 켜면 다시 등록한다.</summary>
+    /// <summary>Turning it off unregisters all entries; turning it on registers them again.</summary>
     property Active: Boolean read FActive write SetActive default True;
-    /// <summary>핫키 목록.</summary>
+    /// <summary>Hot key list.</summary>
     property Items: TGlobalHotKeyItems read FItems write SetItems;
 
-    /// <summary>어느 항목이든 눌렸을 때, 그 항목이 할 일을 하기 전에.</summary>
+    /// <summary>When any entry is pressed, before that entry does its task.</summary>
     property OnExecute: TGlobalHotKeyExecuteEvent read FOnExecute write FOnExecute;
-    /// <summary>항목을 등록하지 못했을 때. 같은 키로 다시 해 본 실패는 알리지 않는다.</summary>
+    /// <summary>When an entry could not be registered. Failures from retrying the same key are not reported.</summary>
     property OnRegisterFailed: TGlobalHotKeyEvent read FOnRegisterFailed write FOnRegisterFailed;
   end;
 

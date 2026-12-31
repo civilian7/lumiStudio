@@ -1,8 +1,8 @@
 ﻿/// <summary>
-///   CSS-like 스타일 시스템 — 해석된 스타일 모델 + 값 파서.
-///   TResolvedStyle 레코드로 컨트롤 상태별 시각 속성을 표현하고,
-///   ParseColorValue / MergeStyle 로 CSS 캐스케이드를 지원한다.
-///   TStyleSheet 로 CSS-like 텍스트를 파싱해 규칙 목록을 얻는다.
+///   CSS-like style system: resolved style model + value parser.
+///   The TResolvedStyle record expresses visual attributes per control state, and ParseColorValue / MergeStyle
+///   support the CSS cascade.
+///   TStyleSheet parses CSS-like text into a list of rules.
 /// </summary>
 unit Vcl.Style;
 
@@ -19,11 +19,11 @@ uses
 {$ENDREGION}
 
 const
-  /// <summary>명시적 transparent 센티넬(미설정 clNone 과 구분). 그리지 않음을 의미.</summary>
+  /// <summary>Sentinel for explicit transparent (distinct from unset clNone). Means do not draw.</summary>
   STYLE_TRANSPARENT = TColor($FE000001);
 
 type
-  /// <summary>컨트롤 상태 — 스타일 우선순위 결정에 사용.</summary>
+  /// <summary>Control state: used to decide style priority.</summary>
   TControlStyleState = (
     ssNormal,
     ssHover,
@@ -35,130 +35,130 @@ type
   );
 
   /// <summary>
-  ///   단일 상태에 대한 해석된 스타일 값 집합.
-  ///   각 필드의 '미설정' 센티넬: 색 = clNone, 정수/실수 = 음수(미설정), 문자열 = ''.
+  ///   Set of resolved style values for a single state.
+  ///   'Unset' sentinel of each field: color = clNone, integer/real = negative (unset), string = ''.
   /// </summary>
   TResolvedStyle = record
-    /// <summary>배경색. clNone = 미설정.</summary>
+    /// <summary>Background color. clNone = unset.</summary>
     Bg: TColor;
-    /// <summary>Bg 가 token(...) 으로 지정된 경우의 토큰 이름. '' = 미사용.</summary>
+    /// <summary>Token name when Bg is given as token(...). '' = unused.</summary>
     BgToken: string;
-    /// <summary>전경(텍스트)색. clNone = 미설정.</summary>
+    /// <summary>Foreground (text) color. clNone = unset.</summary>
     Fg: TColor;
-    /// <summary>Fg 가 token(...) 으로 지정된 경우의 토큰 이름. '' = 미사용.</summary>
+    /// <summary>Token name when Fg is given as token(...). '' = unused.</summary>
     FgToken: string;
-    /// <summary>테두리 색. clNone = 미설정.</summary>
+    /// <summary>Border color. clNone = unset.</summary>
     BorderColor: TColor;
-    /// <summary>BorderColor 가 token(...) 으로 지정된 경우의 토큰 이름. '' = 미사용.</summary>
+    /// <summary>Token name when BorderColor is given as token(...). '' = unused.</summary>
     BorderColorToken: string;
-    /// <summary>테두리 두께(픽셀). < 0 = 미설정.</summary>
+    /// <summary>Border thickness (pixels). < 0 = unset.</summary>
     BorderWidth: Single;
-    /// <summary>모서리 반지름(픽셀). < 0 = 미설정.</summary>
+    /// <summary>Corner radius (pixels). < 0 = unset.</summary>
     Radius: Integer;
-    /// <summary>폰트명. '' = 미설정.</summary>
+    /// <summary>Font name. '' = unset.</summary>
     FontName: string;
-    /// <summary>폰트 크기(pt). < 0 = 미설정.</summary>
+    /// <summary>Font size (pt). < 0 = unset.</summary>
     FontSize: Integer;
-    /// <summary>폰트 스타일(Bold/Italic 등).</summary>
+    /// <summary>Font style (Bold/Italic etc.).</summary>
     FontStyle: TFontStyles;
-    /// <summary>FontStyle 이 명시적으로 설정됐는지 여부.</summary>
+    /// <summary>Whether FontStyle was explicitly set.</summary>
     FontStyleSet: Boolean;
-    /// <summary>안쪽 여백 — 왼쪽. < 0 = 미설정.</summary>
+    /// <summary>Padding, left. < 0 = unset.</summary>
     PadLeft: Integer;
-    /// <summary>안쪽 여백 — 위쪽. < 0 = 미설정.</summary>
+    /// <summary>Padding, top. < 0 = unset.</summary>
     PadTop: Integer;
-    /// <summary>안쪽 여백 — 오른쪽. < 0 = 미설정.</summary>
+    /// <summary>Padding, right. < 0 = unset.</summary>
     PadRight: Integer;
-    /// <summary>안쪽 여백 — 아래쪽. < 0 = 미설정.</summary>
+    /// <summary>Padding, bottom. < 0 = unset.</summary>
     PadBottom: Integer;
-    /// <summary>text-align: 0 = start(left), 1 = center, 2 = end(right). < 0 = 미설정.</summary>
+    /// <summary>text-align: 0 = start(left), 1 = center, 2 = end(right). < 0 = unset.</summary>
     TextAlign: Integer;
-    /// <summary>opacity: 0.0 ~ 1.0. < 0 = 미설정.</summary>
+    /// <summary>opacity: 0.0 ~ 1.0. < 0 = unset.</summary>
     Opacity: Single;
-    /// <summary>caret-color. clNone = 미설정.</summary>
+    /// <summary>caret-color. clNone = unset.</summary>
     CaretColor: TColor;
-    /// <summary>cursor: CSS 이름(pointer, text, ...). '' = 미설정.</summary>
+    /// <summary>cursor: CSS name (pointer, text, ...). '' = unset.</summary>
     CursorName: string;
-    /// <summary>Bg 가 컨트롤 자신의 Style 이나 상태 규칙(<c>:disabled</c> 등)에서 왔다 — 코드가 정한 <c>Color</c> 보다 위다.</summary>
+    /// <summary>Bg came from the control's own Style or a state rule (<c>:disabled</c> etc.): it ranks above a
+/// <c>Color</c> set in code.</summary>
     BgOverChosen: Boolean;
-    /// <summary>Fg 가 그렇다 — 코드가 정한 <c>Font.Color</c> 보다 위다.</summary>
+    /// <summary>The same for Fg: it ranks above a <c>Font.Color</c> set in code.</summary>
     FgOverChosen: Boolean;
-    /// <summary>Bg 를 앱의 CSS 나 컨트롤의 Style 이 정했다 — 라이브러리의 시트에서 온 것이 아니다.</summary>
+    /// <summary>Bg was set by the app's CSS or the control's Style, not from the library's sheet.</summary>
     BgAuthored: Boolean;
-    /// <summary>Fg 가 그렇다.</summary>
+    /// <summary>The same for Fg.</summary>
     FgAuthored: Boolean;
   end;
 
-  /// <summary>단순 셀렉터 — 타입명·클래스·부분·상태의 조합.</summary>
+  /// <summary>Simple selector: a combination of type name, class, part and state.</summary>
   TSelector = record
-    /// <summary>컨트롤 타입명(예: 'TButton'). '' = 임의 타입.</summary>
+    /// <summary>Control type name (e.g. 'TButton'). '' = any type.</summary>
     TypeName: string;
-    /// <summary>스타일 클래스명(예: 'primary'). '' = 임의 클래스.</summary>
+    /// <summary>Style class name (e.g. 'primary'). '' = any class.</summary>
     StyleClass: string;
     /// <summary>
-    ///   부분(part) 이름. `TypeName::PartName` 형태로 CSS `::part()` 와 같은 개념이다
-    ///   (예: 'line'·'header'·'bar'). '' = 컨트롤 프레임 자체(부분 아님).
-    ///   부분 있는 규칙과 없는 규칙은 서로 적용 대상이 겹치지 않는다 — 정확히 일치할 때만 매칭된다.
+    ///   Part name. The same concept as CSS `::part()`, in the form `TypeName::PartName` (e.g. 'line', 'header',
+    ///   'bar'). '' = the control frame itself (not a part).
+    ///   Rules with a part and without one do not overlap in target: they match only on exact equality.
     /// </summary>
     PartName: string;
-    /// <summary>대상 상태.</summary>
+    /// <summary>Target state.</summary>
     State: TControlStyleState;
   end;
 
-  /// <summary>셀렉터 + 스타일 값 + 소스 순서를 담는 규칙.</summary>
+  /// <summary>Rule holding selector + style values + source order.</summary>
   TStyleRule = record
-    /// <summary>셀렉터.</summary>
+    /// <summary>Selector.</summary>
     Sel: TSelector;
-    /// <summary>파싱된 스타일 값.</summary>
+    /// <summary>Parsed style values.</summary>
     Style: TResolvedStyle;
-    /// <summary>소스 순서(동순위 tie-break용).</summary>
+    /// <summary>Source order (for tie-breaking equal priority).</summary>
     Order: Integer;
   end;
 
-  /// <summary>CSS-like 텍스트를 파싱해 TStyleRule 목록을 관리하는 클래스.</summary>
+  /// <summary>Class that parses CSS-like text and manages a list of TStyleRule.</summary>
   TStyleSheet = class
   private
     FRules: TList<TStyleRule>;
   public
     constructor Create;
     destructor Destroy; override;
-    /// <summary>CSS-like 텍스트를 파싱해 규칙 리스트를 채운다(기존 규칙 대체).</summary>
-    /// <param name="ACss">파싱할 CSS-like 텍스트.</param>
+    /// <summary>Parses CSS-like text and fills the rule list (replacing existing rules).</summary>
+    /// <param name="ACss">CSS-like text to parse.</param>
     procedure Parse(const ACss: string);
-    /// <summary>파싱된 스타일 규칙 목록.</summary>
+    /// <summary>List of parsed style rules.</summary>
     property Rules: TList<TStyleRule> read FRules;
   end;
 
   /// <summary>
-  ///   폼 단위 스타일 스코프 인터페이스. 폼이 보유한 폼-로컬 스타일시트와
-  ///   세대 카운터를 노출해 자식 컨트롤의 Resolve 가 전역 시트 위에 폼 시트를
-  ///   캐스케이드(폼 우선)할 수 있게 한다. 폼↔컨트롤 직접 참조를 피해 순환을 방지.
+  ///   Per-form style scope interface. Exposes the form-local style sheet held by the form and a generation counter,
+  ///   so that a child control's Resolve can cascade the form sheet over the global sheet (form wins). Avoids a
+  ///   direct form↔control reference to prevent cycles.
   /// </summary>
   IStyleScope = interface
     ['{3B1C8E5A-6D2F-4A7B-9C0E-5F8A1D2B3C4E}']
-    /// <summary>폼-로컬 스타일시트. 미설정이면 nil.</summary>
+    /// <summary>Form-local style sheet. nil if unset.</summary>
     function ScopeStyleSheet: TStyleSheet;
-    /// <summary>폼 시트 세대 카운터(변경 시 증가) — Resolve 캐시 키에 포함.</summary>
+    /// <summary>Form sheet generation counter (incremented on change): included in the Resolve cache key.</summary>
     function ScopeStyleGen: Integer;
   end;
 
   /// <summary>
-  ///   등록된 프리셋 하나의 항목 — 표시용 이름 + 원본 CSS 텍스트.
-  ///   CSS 를 등록 시점에 파싱하지 않고 원문 그대로 보관하는 이유는 ApplyPreset 이
-  ///   호출될 때(즉 실제로 선택됐을 때)만 FPresetSheet.Parse 를 태우기 위해서다 —
-  ///   등록만 해 두고 쓰지 않는 프리셋이 있어도 비용이 없다.
+  ///   One entry of a registered preset: display name + original CSS text.
+  ///   The CSS is kept as is, not parsed at registration, so that FPresetSheet.Parse runs only when ApplyPreset is
+  ///   called (i.e. when actually selected): presets registered but unused cost nothing.
   /// </summary>
   TPresetEntry = record
-    /// <summary>사람이 읽는 표시 이름(예: 'Windows 11'). 선택 UI 용.</summary>
+    /// <summary>Human-readable display name (e.g. 'Windows 11'). For selection UI.</summary>
     DisplayName: string;
-    /// <summary>프리셋의 원본 CSS-like 텍스트. ApplyPreset 이 FPresetSheet.Parse 에 그대로 넘긴다.</summary>
+    /// <summary>Original CSS-like text of the preset. ApplyPreset passes it as is to FPresetSheet.Parse.</summary>
     Css: string;
   end;
 
   /// <summary>
-  ///   CSS-like 스타일 캐스케이드 매니저. 싱글톤.
-  ///   TStyleSheet 를 내부에 보유하며 셀렉터 특이도(Specificity) + 소스 순서로
-  ///   병합된 TResolvedStyle 을 Resolve 하고 결과를 캐싱한다.
+  ///   CSS-like style cascade manager. Singleton.
+  ///   Holds a TStyleSheet, resolves a TResolvedStyle merged by selector specificity + source order, and caches the
+  ///   result.
   /// </summary>
   TStyleManager = class
   strict private
@@ -166,301 +166,310 @@ type
     class destructor Destroy;
   private
     /// <summary>
-    ///   내장 기본 시트(Vcl.StyleDefaults.DefaultStyleSheetCss). 생성 시 1회 로드되고
-    ///   이후 다시 채워지지 않는다 — FSheet(앱 전역 시트)와 별도 슬롯이라 앱이
-    ///   LoadFromText 로 FSheet 를 교체해도(TStyleSheet.Parse 는 FRules.Clear 로
-    ///   기존 내용을 지운다) 기본값이 함께 지워지지 않는다.
+    ///   Built-in default sheet (Vcl.StyleDefaults.DefaultStyleSheetCss). Loaded once at creation and not refilled
+    ///   afterwards: a slot separate from FSheet (the app global sheet), so even if the app replaces FSheet with
+    ///   LoadFromText (TStyleSheet.Parse erases existing contents with FRules.Clear), the defaults are not erased
+    ///   along.
     /// </summary>
     FBaseSheet: TStyleSheet;
     /// <summary>
-    ///   프리셋 시트 — ApplyPreset 이 선택된 프리셋의 CSS 를 Parse 해 채운다.
-    ///   Parse 는 FRules.Clear 로 시작하므로 ApplyPreset 을 다시 부르면(다른 프리셋으로
-    ///   전환하든 같은 프리셋을 다시 적용하든) 이전 내용이 항상 먼저 지워진다 —
-    ///   프리셋은 켜켜이 쌓이는 레이어가 아니라 서로 대체하는 대안이다.
+    ///   Preset sheet: ApplyPreset parses the selected preset's CSS into it.
+    ///   Parse begins with FRules.Clear, so calling ApplyPreset again (switching preset or reapplying the same one)
+    ///   always erases the previous contents first: presets are alternatives replacing each other, not layers
+    ///   stacking up.
     /// </summary>
     FPresetSheet: TStyleSheet;
     /// <summary>
-    ///   유틸리티 클래스 시트(Vcl.StyleUtility.inc, Tailwind 이름: bg-blue-600, rounded-lg ...).
-    ///   생성 시 1회 로드. 프리셋 위·앱 전역 시트 아래 — 프리셋이 타입 규칙으로 덮지 못하고,
-    ///   앱 시트의 규칙은 여전히 이긴다.
+    ///   Utility class sheet (Vcl.StyleUtility.inc, Tailwind names: bg-blue-600, rounded-lg ...). Loaded once at
+    ///   creation. Above the preset and below the app global sheet: a preset cannot override it with type rules, and
+    ///   the app sheet's rules still win.
     /// </summary>
     FUtilitySheet: TStyleSheet;
-    /// <summary>등록된 프리셋 레지스트리. 키 = 프리셋 이름. 내장·앱 프리셋을 구분하지 않는다.</summary>
+    /// <summary>Registry of registered presets. Key = preset name. Built-in and app presets are not
+/// distinguished.</summary>
     FPresets: TDictionary<string, TPresetEntry>;
-    /// <summary>현재 적용된 프리셋 이름(빈 문자열 = 없음). 선택 UI 가 표시에 쓴다.</summary>
+    /// <summary>Currently applied preset name (empty string = none). Selection UI uses it for display.</summary>
     FActivePreset: string;
     FSheet: TStyleSheet;
     FCache: TDictionary<string, TResolvedStyle>;
     /// <summary>
-    ///   ResolveCore 가 마지막으로 FCache 를 비웠을 때 관측한 ThemeGeneration.
-    ///   FCache 키에 ThemeGeneration 이 들어가 있어 테마를 바꿀 때마다 이전 세대 항목이
-    ///   더 이상 조회되지 않는데, LoadFromText/ApplyPreset(FSheetGen 변경) 때만 FCache 를
-    ///   비웠으므로 그 이전 세대 항목들이 도달 불가 상태로 계속 쌓였다(다크/라이트 토글이
-    ///   잦은 세션에서 단조 증가). ResolveCore 진입 시 이 값과 현재 ThemeGeneration 을
-    ///   비교해 다르면 FCache 를 통째로 비우고 갱신한다 — 다음 조회에서 새 세대 키로
-    ///   금방 다시 채워지므로 결과가 바뀌지는 않는다(순수 메모리 누수 수정).
+    ///   ThemeGeneration observed when ResolveCore last emptied FCache.
+    ///   The FCache key contains ThemeGeneration, so each theme change leaves previous generation entries no longer
+    ///   looked up; FCache was emptied only on LoadFromText/ApplyPreset (FSheetGen change), so those previous
+    ///   entries accumulated unreachable (monotonic growth in sessions with frequent dark/light toggling). On
+    ///   entering ResolveCore, this value is compared with the current ThemeGeneration, and if different FCache is
+    ///   emptied entirely and it is updated: the next lookup refills it quickly with new generation keys, so results
+    ///   do not change (a pure memory leak fix).
     /// </summary>
     FCacheThemeGen: Integer;
     FDesignLoaded: Boolean;
     /// <summary>
-    ///   시트 세대 카운터. LoadFromText(앱 전역 시트 FSheet 교체) 뿐 아니라 ApplyPreset
-    ///   (프리셋 시트 FPresetSheet 교체)에도 함께 증가한다 — 둘 다 "캐스케이드 구성이
-    ///   바뀌었다"는 같은 성격의 사건이라 별도 카운터를 두지 않고 재사용한다.
-    ///   컨트롤 측 캐시(TCustomControl.ResolvedStyle)가 이 값을 테마 세대·폼 스코프
-    ///   세대와 함께 비교해, 앱이 CSS 를 다시 로드하거나 프리셋을 전환했을 때 캐시가
-    ///   옛 결과를 계속 돌려주지 않도록 한다.
+    ///   Sheet generation counter. Incremented not only by LoadFromText (replacing the app global sheet FSheet) but
+    ///   also by ApplyPreset (replacing the preset sheet FPresetSheet): both are events of the same nature, "the
+    ///   cascade composition changed", so it is reused without a separate counter.
+    ///   The control-side cache (TCustomControl.ResolvedStyle) compares this value together with the theme generation
+    ///   and form scope generation, so that after the app reloads CSS or switches presets the cache does not keep
+    ///   returning old results.
     /// </summary>
     FSheetGen: Integer;
     /// <summary>
-    ///   셀렉터가 주어진 조상 타입명 배열·클래스 목록·부분 이름에 매칭되는지 판정하고 특이도 점수를 반환.
-    ///   ATypeNames 는 깊이 순(인덱스 0 = 실제 클래스, 이후 조상). 셀렉터 타입이 조상 어디에도
-    ///   없으면 -1. 부분(APart)이 셀렉터의 PartName 과 정확히 일치하지 않으면 -1 —
-    ///   부분 없는 규칙(PartName='')은 부분 조회(APart&lt;&gt;'')에 적용되지 않고, 그 역도 마찬가지다
-    ///   (프레임 색이 부분에 새거나 부분 색이 프레임에 새는 것을 막는 격리 게이트).
-    ///   점수 = 부분 +1500(클래스보다 강함) + 클래스 +1000 + 타입 +(100 - 매칭 깊이).
-    ///   부분은 "어느 요소인가"를 가리켜 타입에 가깝고 클래스보다 우선하도록 둔다.
-    ///   상태(State)는 이 점수에 관여하지 않는다 — MergeSheetInto 가 상태 규칙을 별도 단계로
-    ///   normal 규칙 위에 무조건 덮어써 상태가 부분/클래스/타입보다 항상 강하다(구조적 보장).
-    ///   더 파생된(깊이 작은) 타입이 우선.
+    ///   Determines whether a selector matches the given ancestor type name array, class list and part name, and
+    ///   returns a specificity score.
+    ///   ATypeNames is in depth order (index 0 = actual class, then ancestors). -1 if the selector type is in none of
+    ///   the ancestors. -1 if the part (APart) does not exactly equal the selector's PartName: a rule without a part
+    ///   (PartName='') does not apply to a part lookup (APart&lt;&gt;''), and vice versa (an isolation gate that
+    ///   keeps frame colors from leaking into parts and part colors from leaking into the frame).
+    ///   Score = part +1500 (stronger than class) + class +1000 + type +(100 - matched depth).
+    ///   A part points to "which element", so it is close to a type and ranks above a class.
+    ///   State does not take part in this score: MergeSheetInto unconditionally writes state rules over normal rules
+    ///   in a separate step, so state is always stronger than part/class/type (structurally guaranteed).
+    ///   A more derived (smaller depth) type wins.
     /// </summary>
     function Specificity(const ASel: TSelector; const ATypeNames: TArray<string>; const AClassList: TArray<string>; const APart: string): Integer;
     /// <summary>
-    ///   주어진 시트의 매칭 규칙(normal + 상태)을 특이도+Order 순으로 ABase 에 병합한다.
-    ///   전역 시트와 폼 스코프 시트 양쪽에서 재사용된다.
+    ///   Merges the matching rules (normal + state) of the given sheet into ABase in specificity+Order order.
+    ///   Reused for both the global sheet and the form scope sheet.
     /// </summary>
     procedure MergeSheetInto(var ABase: TResolvedStyle; ASheet: TStyleSheet; const ATypeNames: TArray<string>; const AClassList: TArray<string>; AState: TControlStyleState; const APart: string);
     /// <summary>
-    ///   Resolve 의 공통 코어. 조상 타입명 배열을 받아 전역+스코프 시트를 캐스케이드 병합한다.
-    ///   캐시 키는 타입명 배열을 '&gt;' 로 조인해 문자열 경로(단일명)와 충돌하지 않게 하고,
-    ///   부분 이름(APart)도 별도 구획으로 포함해 부분끼리·부분과 클래스 이름이 겹쳐도 충돌하지 않는다.
+    ///   Common core of Resolve. Takes the ancestor type name array and cascade-merges the global + scope sheets.
+    ///   The cache key joins the type name array with '&gt;' so it does not collide with the string path (single
+    ///   name), and includes the part name (APart) as a separate section so parts among themselves, and parts with
+    ///   class names, do not collide.
     /// </summary>
     function ResolveCore(const ATypeNames: TArray<string>; const AClasses: string; AState: TControlStyleState; AScopeSheet: TStyleSheet; AScopeGen: Integer; const APart: string): TResolvedStyle;
   public
     /// <summary>
-    ///   디자인타임 WYSIWYG 용 전역 스타일시트 경로(class var).
-    ///   설정되면 EnsureDesignLoaded 가 env/레지스트리보다 우선해 이 경로를 로드한다.
-    ///   주로 테스트에서 직접 지정한다.
+    ///   Global style sheet path for design-time WYSIWYG (class var).
+    ///   If set, EnsureDesignLoaded loads this path in preference to env/registry.
+    ///   Mainly set directly in tests.
     /// </summary>
     class var DesignStyleSheetPath: string;
     /// <summary>
-    ///   디자인 시점에 적용할 <b>테마 이름</b>(예: 'Windows 11 Dark'). 지정하면
-    ///   <see cref="EnsureDesignLoaded"/> 가 env/레지스트리보다 우선해 이 테마를 적용한다.
+    ///   Theme name to apply at design time (e.g. 'Windows 11 Dark'). If set,
+    ///   <see cref="EnsureDesignLoaded"/> applies this theme in preference to env/registry.
     /// </summary>
     /// <remarks>
-    ///   주의: 폼 디자이너는 앱 프로세스가 아니다 — 앱이 시작할 때 부르는 <c>SetThemeByName</c>/
-    ///   <c>ApplyPreset</c> 은 IDE 안에서 실행되지 않는다. 그래서 디자이너에서 실제 모양을 보려면
-    ///   IDE 쪽에도 같은 선택을 알려 줘야 한다. 이 값(또는 환경변수 <c>LUMI_DESIGN_THEME</c>,
-    ///   레지스트리 <c>HKCU\Software\SuperCom\Vcl.Style\DesignTheme</c>)이 그 통로다.
-    ///   테마가 모양 프리셋을 지목하므로(Vcl.Themes 참조) <b>색과 모양이 함께</b> 반영된다.
+    ///   Warning: the form designer is not the app process: <c>SetThemeByName</c>/<c>ApplyPreset</c> called at app
+    ///   startup do not run inside the IDE. So to see the real look in the designer, the IDE side must be told the
+    ///   same choice too. This value (or the environment variable <c>LUMI_DESIGN_THEME</c>, registry
+    ///   <c>HKCU\Software\SuperCom\Vcl.Style\DesignTheme</c>) is that channel.
+    ///   A theme names a shape preset (see Vcl.Themes), so colors and shape are reflected together.
     /// </remarks>
     class var DesignThemeName: string;
     /// <summary>
-    ///   디자인 시점에 적용할 <b>컨트롤 밀도</b> 이름('compact'/'normal'/'relaxed').
+    ///   Control density name to apply at design time ('compact'/'normal'/'relaxed').
     /// </summary>
     /// <remarks>
-    ///   주의: 밀도는 <b>배치하는 순간</b>의 크기를 정한다 — 컨트롤이 부모에 붙을 때
-    ///   <c>UpdateDensity(True)</c> 가 전역 <c>ControlDensity</c> 를 읽어 높이를 잡고,
-    ///   디자이너는 그 높이를 그대로 <c>.dfm</c> 에 저장한다. 그래서 IDE 쪽 전역값을 미리
-    ///   맞춰 두면 <b>새로 놓는 컨트롤이 처음부터 그 밀도로</b> 나온다.
+    ///   Warning: density decides the size at the moment of placing: when a control attaches to its parent,
+    ///   <c>UpdateDensity(True)</c> reads the global <c>ControlDensity</c> to set the height, and the designer saves
+    ///   that height as is into the form file. So setting the global value on the IDE side in advance makes newly
+    ///   placed controls appear in that density from the start.
     ///
-    ///   이미 놓인 컨트롤은 바뀌지 않는다 — <c>.dfm</c> 에 적힌 높이가 우선이다(무회귀 규칙).
-    ///   지정 경로는 테마와 같다: 이 값 → <c>LUMI_DESIGN_DENSITY</c> → 레지스트리 <c>DesignDensity</c>.
+    ///   Controls already placed do not change: the height written in the form file takes precedence (no regression
+    ///   rule). The setting path is the same as the theme's: this value → <c>LUMI_DESIGN_DENSITY</c> → registry
+    ///   <c>DesignDensity</c>.
     /// </remarks>
     class var DesignDensityName: string;
     constructor Create;
     destructor Destroy; override;
 
-    /// <summary>전역 싱글톤 인스턴스(lazy 생성).</summary>
+    /// <summary>Global singleton instance (lazily created).</summary>
     class function Instance: TStyleManager;
     /// <summary>
-    ///   디자인 시점에 전역 스타일시트를 1회 로드한다(이미 로드면 즉시 반환).
-    ///   경로 우선순위: DesignStyleSheetPath → 환경변수 LUMI_DESIGN_STYLESHEET →
-    ///   레지스트리 HKCU\Software\SuperCom\Vcl.Style\DesignStyleSheet.
-    ///   파일이 존재하면 LoadFromFile, 어떤 경우든 로드 시도 플래그를 세워 재시도를 막는다.
-    ///   런타임(csDesigning=False)에서는 호출되지 않아 회귀가 없다.
+    ///   Loads the global style sheet once at design time (returns at once if already loaded).
+    ///   Path priority: DesignStyleSheetPath → environment variable LUMI_DESIGN_STYLESHEET → registry
+    ///   HKCU\Software\SuperCom\Vcl.Style\DesignStyleSheet.
+    ///   If the file exists, LoadFromFile; in any case the load-attempted flag is set to prevent retries.
+    ///   Not called at runtime (csDesigning=False), so there is no regression.
     /// </summary>
     procedure EnsureDesignLoaded;
     /// <summary>
-    ///   디자인 로드 상태를 초기화한다(테스트용). 로드 플래그를 내리고 전역 시트를 클리어한다.
+    ///   Resets the design load state (for tests). Lowers the load flag and clears the global sheet.
     /// </summary>
     procedure ResetDesignLoaded;
-    /// <summary>CSS 텍스트 로드(현재 시트 교체 + 캐시 클리어).</summary>
-    /// <param name="ACss">파싱할 CSS-like 텍스트.</param>
+    /// <summary>Loads CSS text (replaces the current sheet + clears the cache).</summary>
+    /// <param name="ACss">CSS-like text to parse.</param>
     procedure LoadFromText(const ACss: string);
-    /// <summary>파일에서 CSS 로드. 파일이 없으면 무시.</summary>
-    /// <param name="APath">CSS 파일 경로.</param>
+    /// <summary>Loads CSS from a file. Ignored if the file is missing.</summary>
+    /// <param name="APath">CSS file path.</param>
     procedure LoadFromFile(const APath: string);
     /// <summary>
-    ///   시트 세대 카운터. LoadFromText(앱 전역 시트)와 ApplyPreset(프리셋 시트) 모두
-    ///   이 값을 증가시킨다. 컨트롤 측 결과 캐시가 무효화 시점을 판단하는 데 사용한다.
+    ///   Sheet generation counter. Both LoadFromText (app global sheet) and ApplyPreset (preset sheet) increment it.
+    ///   Control-side result caches use it to decide when to invalidate.
     /// </summary>
     property SheetGeneration: Integer read FSheetGen;
     /// <summary>
-    ///   타입명·클래스 목록(공백 구분)·상태로 캐스케이드 병합된 스타일을 반환.
-    ///   매칭 규칙이 없으면 EmptyStyle 반환.
+    ///   Returns the style cascade-merged by type name, class list (space separated) and state.
+    ///   Returns EmptyStyle if no rule matches.
     /// </summary>
-    /// <param name="ATypeName">컨트롤 타입명(예: 'TButton').</param>
-    /// <param name="AClasses">공백으로 구분된 스타일 클래스 목록(예: 'primary large').</param>
-    /// <param name="AState">대상 컨트롤 상태.</param>
-    /// <param name="AScopeSheet">폼-로컬 스타일시트(폼 우선 캐스케이드). nil 이면 전역만.</param>
-    /// <param name="AScopeGen">폼 시트 세대 카운터(캐시 키 분리용).</param>
-    /// <param name="APart">부분(part) 이름. '' 이면 컨트롤 프레임 자체(부분 없는 규칙만 매칭).</param>
-    /// <returns>캐스케이드 병합된 TResolvedStyle.</returns>
+    /// <param name="ATypeName">Control type name (e.g. 'TButton').</param>
+    /// <param name="AClasses">Space-separated style class list (e.g. 'primary large').</param>
+    /// <param name="AState">Target control state.</param>
+    /// <param name="AScopeSheet">Form-local style sheet (form-priority cascade). Global only if nil.</param>
+    /// <param name="AScopeGen">Form sheet generation counter (to separate cache keys).</param>
+    /// <param name="APart">Part name. If '', the control frame itself (only rules without a part match).</param>
+    /// <returns>Cascade-merged TResolvedStyle.</returns>
     function Resolve(const ATypeName, AClasses: string; AState: TControlStyleState; AScopeSheet: TStyleSheet = nil; AScopeGen: Integer = 0; const APart: string = ''): TResolvedStyle; overload;
     /// <summary>
-    ///   클래스 기반(is-a) 캐스케이드 병합 스타일을 반환. AClass 의 조상 체인 전체를
-    ///   타입 셀렉터 매칭에 사용해 부모 타입 셀렉터(예: TButton)가 서브클래스에도 적용된다.
-    ///   더 파생된 타입 셀렉터가 더 얕은 조상 셀렉터보다 우선한다.
+    ///   Returns the style cascade-merged by class (is-a). The whole ancestor chain of AClass is used for type
+    ///   selector matching, so a parent type selector (e.g. TButton) applies to subclasses too.
+    ///   A more derived type selector wins over a shallower ancestor selector.
     /// </summary>
-    /// <param name="AClass">대상 컨트롤의 클래스(ClassType).</param>
-    /// <param name="AClasses">공백으로 구분된 스타일 클래스 목록(예: 'primary large').</param>
-    /// <param name="AState">대상 컨트롤 상태.</param>
-    /// <param name="AScopeSheet">폼-로컬 스타일시트(폼 우선 캐스케이드). nil 이면 전역만.</param>
-    /// <param name="AScopeGen">폼 시트 세대 카운터(캐시 키 분리용).</param>
-    /// <param name="APart">부분(part) 이름. '' 이면 컨트롤 프레임 자체(부분 없는 규칙만 매칭).</param>
-    /// <returns>캐스케이드 병합된 TResolvedStyle.</returns>
+    /// <param name="AClass">Class of the target control (ClassType).</param>
+    /// <param name="AClasses">Space-separated style class list (e.g. 'primary large').</param>
+    /// <param name="AState">Target control state.</param>
+    /// <param name="AScopeSheet">Form-local style sheet (form-priority cascade). Global only if nil.</param>
+    /// <param name="AScopeGen">Form sheet generation counter (to separate cache keys).</param>
+    /// <param name="APart">Part name. If '', the control frame itself (only rules without a part match).</param>
+    /// <returns>Cascade-merged TResolvedStyle.</returns>
     function Resolve(AClass: TClass; const AClasses: string; AState: TControlStyleState; AScopeSheet: TStyleSheet = nil; AScopeGen: Integer = 0; const APart: string = ''): TResolvedStyle; overload;
 
     /// <summary>
-    ///   이름 붙은 룩앤필 프리셋을 등록한다. 앱이 자기 프리셋을 추가할 수 있다.
-    ///   같은 이름으로 다시 등록하면 기존 항목을 덮어쓴다(재등록 = 갱신).
+    ///   Registers a named look-and-feel preset. An app can add its own presets.
+    ///   Registering the same name again overwrites the existing entry (re-registration = update).
     /// </summary>
     /// <remarks>
-    ///   주의: 내장 프리셋('win11'·'flat')도 이 메서드로 등록된다(Instance 최초 생성 직후) —
-    ///   내장이 앱과 다른 특권 경로를 갖지 않는다.
+    ///   Warning: the built-in presets ('win11', 'flat') are also registered with this method (right after Instance
+    ///   is first created): built-ins have no privileged path different from apps.
     /// </remarks>
-    /// <param name="AName">프리셋 식별자(예: 'win11'). ApplyPreset/PresetNames 가 이 이름을 쓴다.</param>
-    /// <param name="ADisplayName">사람이 읽는 표시 이름(선택 UI 용).</param>
-    /// <param name="ACss">프리셋의 CSS-like 텍스트. ApplyPreset 이 선택될 때 파싱된다.</param>
+    /// <param name="AName">Preset identifier (e.g. 'win11'). ApplyPreset/PresetNames use this name.</param>
+    /// <param name="ADisplayName">Human-readable display name (for selection UI).</param>
+    /// <param name="ACss">CSS-like text of the preset. Parsed when ApplyPreset selects it.</param>
     class procedure RegisterPreset(const AName, ADisplayName, ACss: string);
     /// <summary>
-    ///   등록된 프리셋을 적용한다. 기본 시트(FBaseSheet) 위, 앱 전역 시트(FSheet) 아래에
-    ///   얹힌다. 등록되지 않은 이름이면 경고를 남기고 아무것도 바꾸지 않는다(예외를 던지지
-    ///   않는다 — 오타 하나로 앱이 죽지 않도록. Vcl.Style 파서의 다른 "알 수 없는 값" 처리와
-    ///   같은 방침).
+    ///   Applies a registered preset. It is laid above the default sheet (FBaseSheet) and below the app global sheet
+    ///   (FSheet). If the name is not registered, a warning is logged and nothing changes (no exception is raised, so
+    ///   that one typo does not kill the app; the same policy as other "unknown value" handling in the Vcl.Style
+    ///   parser).
     /// </summary>
     /// <remarks>
-    ///   주의: 이전에 적용한 프리셋은 자동으로 지워진다 — 프리셋은 서로 대체하는 대안이지
-    ///   쌓이는 레이어가 아니다(FPresetSheet.Parse 가 내부적으로 FRules.Clear 부터 한다).
-    ///   두 프리셋이 절반씩 섞인 상태는 추적할 수 없으므로 만들지 않는다.
+    ///   Warning: a previously applied preset is erased automatically: presets are alternatives replacing each other,
+    ///   not stacking layers (FPresetSheet.Parse starts with FRules.Clear internally).
+    ///   A state with two presets half mixed cannot be traced, so it is never made.
     /// </remarks>
-    /// <param name="AName">RegisterPreset 에 등록한 프리셋 식별자.</param>
+    /// <param name="AName">Preset identifier registered with RegisterPreset.</param>
     class procedure ApplyPreset(const AName: string);
-    /// <summary>등록된 프리셋 이름 목록(앱이 선택 UI 를 만들 수 있게). 등록 순서는 보장하지 않는다.</summary>
-    /// <returns>등록된 프리셋 이름 배열.</returns>
+    /// <summary>List of registered preset names (so an app can build a selection UI). Registration order is not
+/// guaranteed.</summary>
+    /// <returns>Array of registered preset names.</returns>
     class function  PresetNames: TArray<string>;
     /// <summary>
-    ///   프리셋의 표시 이름. 등록되지 않은 이름이면 이름 자체를 돌려준다.
+    ///   Display name of a preset. Returns the name itself if not registered.
     /// </summary>
-    /// <param name="AName">프리셋 식별자.</param>
-    /// <returns>사람이 읽는 표시 이름.</returns>
+    /// <param name="AName">Preset identifier.</param>
+    /// <returns>Human-readable display name.</returns>
     class function  PresetDisplayName(const AName: string): string;
     /// <summary>
-    ///   현재 적용된 프리셋 이름. 적용된 것이 없으면 빈 문자열.
+    ///   Currently applied preset name. Empty string if none.
     /// </summary>
     class function  ActivePreset: string;
     /// <summary>
-    ///   적용 중인 프리셋을 해제한다(내장 기본 시트만 남는다).
+    ///   Removes the applied preset (only the built-in default sheet remains).
     /// </summary>
     class procedure ClearPreset;
   end;
 
 /// <summary>
-///   주어진 컨트롤의 부모 폼이 IStyleScope 를 구현하면 그 스코프를 반환한다.
-///   가장 가까운 플랫폼 폼(Vcl.Base.Forms.TForm)을 찾고 Supports 로 질의. 실패 시 nil.
+///   Returns the scope if the parent form of the given control implements IStyleScope.
+///   Finds the nearest platform form (Vcl.Base.Forms.TForm) and queries it with Supports. nil on failure.
 /// </summary>
-/// <param name="AControl">스코프를 조회할 컨트롤.</param>
-/// <returns>부모 폼의 IStyleScope. 없으면 nil.</returns>
+/// <param name="AControl">Control whose scope is looked up.</param>
+/// <returns>IStyleScope of the parent form. nil if none.</returns>
 function OwningStyleForm(AControl: TControl): IStyleScope;
 
-/// <summary>모든 필드가 미설정인 빈 스타일을 반환한다.</summary>
+/// <summary>Returns an empty style with every field unset.</summary>
 function EmptyStyle: TResolvedStyle;
 
 var
-  /// <summary>애플리케이션 시트의 :root 글꼴. 컨트롤이 글꼴을 직접 정하지 않았을 때 쓴다. '' / -1 = 없음.</summary>
+  /// <summary>:root font of the application sheet. Used when a control does not set its font itself. '' / -1 =
+/// none.</summary>
   SheetRootFontName: string;
   SheetRootFontSize: Integer = -1;
 
-/// <summary>:root 의 font-family(목록 가능)와 font-size(px, pt)를 SheetRootFontName/Size 로 바꾼다.</summary>
+/// <summary>Converts the :root font-family (list allowed) and font-size (px, pt) into
+/// SheetRootFontName/Size.</summary>
 procedure SetRootFont(const AFamily, ASize: string);
 
 const
-  /// <summary>컨트롤 규칙에 쓸 수 있는 속성(<c>ParseDeclarations</c> 가 읽는 것). 빌드가 다른 이름을 LUMI2002 로 알린다.</summary>
-  /// <remarks>height 와 width 는 적을 수 있으나 듣지 않는다 — 실행할 때 로그로 알린다.</remarks>
+  /// <summary>Properties usable in control rules (those <c>ParseDeclarations</c> reads). The build reports other
+/// names with LUMI2002.</summary>
+  /// <remarks>height and width can be written but have no effect: reported by a log at run time.</remarks>
   StylePropertyNames: array[0..26] of string = ('background', 'background-color', 'bg', 'color', 'fg', 'border-color', 'border-width',
     'border-radius', 'font-family', 'font-size', 'font-weight', 'text-decoration', 'font-style', 'padding', 'padding-left',
     'padding-top', 'padding-right', 'padding-bottom', 'border', 'border-style', 'opacity', 'text-align', 'caret-color', 'cursor',
     'transition', 'height', 'width');
 
-/// <summary>컨트롤 규칙이 그 값을 읽는지. 빌드가 읽지 못하는 값을 LUMI2003 으로 알린다.</summary>
+/// <summary>Whether a control rule reads that value. The build reports unreadable values with LUMI2003.</summary>
 function StyleValueReads(const AName, AValue: string): Boolean;
 
 /// <summary>
-///   유틸리티 클래스 시트의 CSS 텍스트(Tailwind 이름·팔레트, SC 가 그리는 속성만).
-///   모든 앱에 들어 있다 — StyleClass := 'bg-blue-600 text-white rounded-lg'.
-///   IDE 의 StyleClass 목록이 여기서 클래스 이름을 읽는다.
+///   CSS text of the utility class sheet (Tailwind names and palette, only properties the platform draws).
+///   It is in every app: StyleClass := 'bg-blue-600 text-white rounded-lg'.
+///   The IDE's StyleClass list reads class names from here.
 /// </summary>
 function UtilityStyleSheetCss: string;
 
 /// <summary>
-///   범위 시트의 새 세대 번호(프로세스 안에서 유일). IStyleScope 를 구현하는 쪽이 시트를
-///   바꿀 때마다 받는다 — Resolve 캐시 키가 세대로 범위를 가르므로 범위끼리 겹치면 안 된다.
+///   New generation number of a scope sheet (unique within the process). The side implementing IStyleScope gets one
+///   each time it changes the sheet: the Resolve cache key separates scopes by generation, so scopes must not
+///   overlap.
 /// </summary>
 function NextScopeStyleGen: Integer;
 
-/// <summary>스타일 색이 설정됐으면 그것을, 아니면 기본(Theme)색을 반환.</summary>
-/// <param name="AStyle">스타일에서 읽은 색. clNone·clDefault 이면 미설정.</param>
-/// <param name="ADefault">스타일 미설정 시 사용할 기본색(보통 Theme 토큰 값).</param>
-/// <returns>AStyle 이 clNone·clDefault 가 아니면 AStyle, 그렇지 않으면 ADefault.</returns>
+/// <summary>Returns the style color if set, else the default (Theme) color.</summary>
+/// <param name="AStyle">Color read from the style. Unset if clNone or clDefault.</param>
+/// <param name="ADefault">Default color used when the style is unset (usually a Theme token value).</param>
+/// <returns>AStyle if it is not clNone or clDefault, otherwise ADefault.</returns>
 function PickColor(AStyle, ADefault: TColor): TColor;
 
-/// <summary>스타일 정수가 설정(>=0)됐으면 그것을, 아니면 기본을 반환.</summary>
-/// <param name="AStyle">스타일에서 읽은 정수. 음수이면 미설정.</param>
-/// <param name="ADefault">스타일 미설정 시 사용할 기본 정수.</param>
-/// <returns>AStyle >= 0 이면 AStyle, 그렇지 않으면 ADefault.</returns>
+/// <summary>Returns the style integer if set (>=0), else the default.</summary>
+/// <param name="AStyle">Integer read from the style. Unset if negative.</param>
+/// <param name="ADefault">Default integer used when the style is unset.</param>
+/// <returns>AStyle if AStyle >= 0, otherwise ADefault.</returns>
 function PickInt(AStyle, ADefault: Integer): Integer;
 
-/// <summary>스타일 실수가 설정(>=0)됐으면 그것을, 아니면 기본을 반환.</summary>
-/// <param name="AStyle">스타일에서 읽은 실수. 음수이면 미설정.</param>
-/// <param name="ADefault">스타일 미설정 시 사용할 기본 실수.</param>
-/// <returns>AStyle >= 0 이면 AStyle, 그렇지 않으면 ADefault.</returns>
+/// <summary>Returns the style real if set (>=0), else the default.</summary>
+/// <param name="AStyle">Real read from the style. Unset if negative.</param>
+/// <param name="ADefault">Default real used when the style is unset.</param>
+/// <returns>AStyle if AStyle >= 0, otherwise ADefault.</returns>
 function PickFloat(AStyle, ADefault: Single): Single;
 
-/// <summary>스타일 문자열이 '' 가 아니면 그 값, 아니면 ADefault.</summary>
-/// <param name="AStyle">스타일에서 읽은 문자열. '' 이면 미설정.</param>
-/// <param name="ADefault">스타일 미설정 시 사용할 기본 문자열.</param>
-/// <returns>AStyle 이 '' 가 아니면 AStyle, 그렇지 않으면 ADefault.</returns>
+/// <summary>The style string if not '', else ADefault.</summary>
+/// <param name="AStyle">String read from the style. Unset if ''.</param>
+/// <param name="ADefault">Default string used when the style is unset.</param>
+/// <returns>AStyle if it is not '', otherwise ADefault.</returns>
 function PickStr(const AStyle, ADefault: string): string;
 
 /// <summary>
-///   색 속성 해석 + 투명 처리. AStyle 이 STYLE_TRANSPARENT 면 False(그리지 말 것),
-///   아니면 PickColor 결과를 AOut 에 담고 True.
+///   Color property resolution + transparency handling. False if AStyle is STYLE_TRANSPARENT (do not draw),
+///   otherwise puts the PickColor result in AOut and returns True.
 /// </summary>
-/// <param name="AStyle">스타일에서 읽은 색. STYLE_TRANSPARENT 면 투명, clNone 이면 미설정.</param>
-/// <param name="ADefault">스타일 미설정 시 사용할 기본색(보통 Theme 토큰 값).</param>
-/// <param name="AOut">해석된 색. 투명이면 clNone.</param>
-/// <returns>그려야 하면 True, 투명이면 False.</returns>
+/// <param name="AStyle">Color read from the style. Transparent if STYLE_TRANSPARENT, unset if clNone.</param>
+/// <param name="ADefault">Default color used when the style is unset (usually a Theme token value).</param>
+/// <param name="AOut">Resolved color. clNone if transparent.</param>
+/// <returns>True if it should be drawn, False if transparent.</returns>
 function ResolveStyleColor(AStyle, ADefault: TColor; out AOut: TColor): Boolean;
 
 /// <summary>
-///   CSS 색 값 문자열을 TColor 로 해석한다.
-///   지원 형식:
-///   - #RRGGBB (16진수, 대소문자 무관)
-///   - transparent (clNone 반환)
-///   - var(--토큰명) (Theme 조회)
-///   - 토큰명 (영문/숫자/.-_ 만 허용, Theme 조회)
+///   Interprets a CSS color value string as a TColor.
+///   Supported formats:
+///   - #RRGGBB (hexadecimal, case-insensitive)
+///   - transparent (returns clNone)
+///   - var(--token name) (Theme lookup)
+///   - token name (only letters, digits and .-_ allowed; Theme lookup)
 /// </summary>
-/// <param name="AValue">파싱할 색 값 문자열.</param>
-/// <param name="AColor">파싱 성공 시 결과 TColor. 실패 시 미정의.</param>
-/// <returns>파싱에 성공하면 True, 실패하면 False.</returns>
+/// <param name="AValue">Color value string to parse.</param>
+/// <param name="AColor">Resulting TColor on success. Undefined on failure.</param>
+/// <returns>True if parsing succeeds, False if it fails.</returns>
 function ParseColorValue(const AValue: string; out AColor: TColor): Boolean;
 
 /// <summary>
-///   AOver 의 설정된 필드만 ABase 에 병합(캐스케이드).
-///   '설정됨' 판정: 색 &lt;&gt; clNone, 숫자 &gt;= 0, 문자열 &lt;&gt; '', FontStyleSet = True.
+///   Merges only the set fields of AOver into ABase (cascade).
+///   'Set' means: color &lt;&gt; clNone, number &gt;= 0, string &lt;&gt; '', FontStyleSet = True.
 /// </summary>
-/// <param name="ABase">기반 스타일(병합 대상). 인라인 수정됨.</param>
-/// <param name="AOver">덮어쓸 스타일.</param>
+/// <param name="ABase">Base style (merge target). Modified in place.</param>
+/// <param name="AOver">Style to write over.</param>
 procedure MergeStyle(var ABase: TResolvedStyle; const AOver: TResolvedStyle);
 
 resourcestring

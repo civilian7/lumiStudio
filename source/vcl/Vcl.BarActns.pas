@@ -1,4 +1,4 @@
-﻿/// <summary>툴바 사용자 지정 액션.</summary>
+﻿/// <summary>Toolbar customization action.</summary>
 unit Vcl.BarActns;
 
 interface
@@ -12,8 +12,8 @@ uses
 
 type
   /// <summary>
-  ///   툴바의 항목을 고르고 옮기는 창을 여는 액션(델파이의 <c>TCustomizeActionBars</c>). 대상은 툴바를 담은
-  ///   <c>TBarContainer</c> — 포커스가 거기 없으면 폼에 하나뿐인 것을 쓴다.
+  ///   Action that opens a window to pick and move toolbar items (Delphi's <c>TCustomizeActionBars</c>). The target is
+  ///   a <c>TBarContainer</c> holding toolbars: if focus is not there, the only one on the form is used.
   /// </summary>
   TBarCustomizeAction = class(TControlAction)
   protected

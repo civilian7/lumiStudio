@@ -1,6 +1,7 @@
 ﻿/// <summary>
-///   창·파일·탭·서식·인터넷 액션. 델파이의 <c>TWindowClose</c>, <c>TFileOpen</c>, <c>TNextTab</c>, <c>TRichEditBold</c>,
-///   <c>TBrowseURL</c> 들을 분야마다 한 클래스로 두고 <c>Command</c> 로 고른다.
+///   Window, file, tab, format and internet actions. Delphi's <c>TWindowClose</c>, <c>TFileOpen</c>,
+///   <c>TNextTab</c>, <c>TRichEditBold</c>, <c>TBrowseURL</c> and so on are one class per area, selected with
+///   <c>Command</c>.
 /// </summary>
 unit Vcl.ExtActns;
 
@@ -18,10 +19,11 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>MDI 창 명령. 폼 파일에 이름이 저장되므로 끝에만 더한다.</summary>
+  /// <summary>MDI window command. The name is saved in the form file, so only add at the end.</summary>
   TWindowCommand = (wnNone, wnClose, wnCascade, wnTileHorizontal, wnTileVertical, wnMinimizeAll, wnArrange, wnNext, wnPrior);
 
-  /// <summary>MDI 자식 창을 닫고 늘어놓고 옮겨 다니는 액션. 대상은 <c>FormStyle</c> 이 <c>fsMDIForm</c> 인 폼이다.</summary>
+  /// <summary>Action that closes, arranges and moves among MDI child windows. The target is a form whose
+/// <c>FormStyle</c> is <c>fsMDIForm</c>.</summary>
   TWindowAction = class(TControlAction)
   private
     FCommand: TWindowCommand;
@@ -30,26 +32,27 @@ type
   protected
     function TargetClass: TControlClass; override;
   public
-    /// <summary>False — 창만 옮긴다. 닫기는 그 창이 스스로 묻는다.</summary>
+    /// <summary>False - only moves windows. Closing is asked by the window itself.</summary>
     function FinishesEditFirst: Boolean; override;
     function HandlesTarget(Target: TObject): Boolean; override;
     procedure UpdateTarget(Target: TObject); override;
     procedure ExecuteTarget(Target: TObject); override;
-    /// <summary>명령의 기본 캡션.</summary>
+    /// <summary>Default caption of the command.</summary>
     class function CommandCaption(ACommand: TWindowCommand): string; static;
-    /// <summary>명령의 기본 아이콘.</summary>
+    /// <summary>Default icon of the command.</summary>
     class function CommandIcon(ACommand: TWindowCommand): string; static;
-    /// <summary>액션을 만들어 버튼·메뉴 항목에 잇는다.</summary>
+    /// <summary>Creates the action and links it to a button or menu item.</summary>
     class function Bind(AClient: TObject; AForm: TCustomForm; ACommand: TWindowCommand): TWindowAction; static;
   published
-    /// <summary>창 명령. 고르면 캡션·힌트·아이콘이 비어 있거나 기본값일 때 채워진다.</summary>
+    /// <summary>Window command. Choosing it fills in caption, hint and icon when they are empty or default.</summary>
     property Command: TWindowCommand read FCommand write SetCommand default wnNone;
   end;
 
-  /// <summary>탭 명령. 폼 파일에 이름이 저장되므로 끝에만 더한다.</summary>
+  /// <summary>Tab command. The name is saved in the form file, so only add at the end.</summary>
   TTabCommand = (tcNone, tcPrior, tcNext);
 
-  /// <summary>탭을 앞뒤로 옮기는 액션. 대상은 <c>TPageControl</c> 과 <c>TTabControl</c> 이고, 숨기거나 끈 탭은 건너뛴다.</summary>
+  /// <summary>Action that moves tabs back and forth. The targets are <c>TPageControl</c> and <c>TTabControl</c>, and
+/// hidden or disabled tabs are skipped.</summary>
   TTabAction = class(TControlAction)
   private
     FCommand: TTabCommand;
@@ -62,20 +65,21 @@ type
     function HandlesTarget(Target: TObject): Boolean; override;
     procedure UpdateTarget(Target: TObject); override;
     procedure ExecuteTarget(Target: TObject); override;
-    /// <summary>명령의 기본 캡션.</summary>
+    /// <summary>Default caption of the command.</summary>
     class function CommandCaption(ACommand: TTabCommand): string; static;
-    /// <summary>명령의 기본 아이콘.</summary>
+    /// <summary>Default icon of the command.</summary>
     class function CommandIcon(ACommand: TTabCommand): string; static;
-    /// <summary>액션을 만들어 버튼·메뉴 항목에 잇는다.</summary>
+    /// <summary>Creates the action and links it to a button or menu item.</summary>
     class function Bind(AClient: TObject; AControl: TControl; ACommand: TTabCommand): TTabAction; static;
   published
-    /// <summary>탭 명령. 고르면 캡션·힌트·아이콘이 비어 있거나 기본값일 때 채워진다.</summary>
+    /// <summary>Tab command. Choosing it fills in caption, hint and icon when they are empty or default.</summary>
     property Command: TTabCommand read FCommand write SetCommand default tcNone;
-    /// <summary>끝에서 반대편 끝으로 이어 간다. 끄면(기본) 끝에서 흐려진다.</summary>
+    /// <summary>Continues from one end to the other. When off (default) it grays out at the end.</summary>
     property Wrap: Boolean read FWrap write FWrap default False;
   end;
 
-  /// <summary>서식 액션 — 굵게·기울임·밑줄·취소선, 글머리표, 정렬. 대상은 <c>IFormatTarget</c>.</summary>
+  /// <summary>Format action - bold, italic, underline, strikeout, bullets, alignment. The target is
+/// <c>IFormatTarget</c>.</summary>
   TFormatAction = class(TTargetAction)
   private
     FCommand: TFormatCommand;
@@ -84,27 +88,27 @@ type
     function TargetIID: TGUID; override;
     function HasCommand: Boolean; override;
   public
-    /// <summary>False — 치는 중에도 서식을 건다.</summary>
+    /// <summary>False - applies formatting even while typing.</summary>
     function FinishesEditFirst: Boolean; override;
     procedure UpdateTarget(Target: TObject); override;
     procedure ExecuteTarget(Target: TObject); override;
-    /// <summary>명령의 기본 캡션.</summary>
+    /// <summary>Default caption of the command.</summary>
     class function CommandCaption(ACommand: TFormatCommand): string; static;
-    /// <summary>명령의 기본 아이콘.</summary>
+    /// <summary>Default icon of the command.</summary>
     class function CommandIcon(ACommand: TFormatCommand): string; static;
-    /// <summary>액션을 만들어 버튼·메뉴 항목에 잇는다.</summary>
+    /// <summary>Creates the action and links it to a button or menu item.</summary>
     class function Bind(AClient: TObject; AControl: TControl; ACommand: TFormatCommand): TFormatAction; static;
   published
-    /// <summary>서식 명령. 고르면 캡션·힌트·아이콘이 비어 있거나 기본값일 때 채워진다.</summary>
+    /// <summary>Format command. Choosing it fills in caption, hint and icon when they are empty or default.</summary>
     property Command: TFormatCommand read FCommand write SetCommand default fmNone;
   end;
 
-  /// <summary>파일 명령. 폼 파일에 이름이 저장되므로 끝에만 더한다.</summary>
+  /// <summary>File command. The name is saved in the form file, so only add at the end.</summary>
   TFileCommand = (flNone, flOpen, flSaveAs, flOpenWith, flRun, flBrowseFolder, flPrintSetup, flPageSetup, flExit);
 
   /// <summary>
-  ///   파일을 고르고 실행하는 액션. 고른 것은 <see cref="FileName"/>·<see cref="Folder"/> 에 들어가고 <c>OnAccept</c> 가 불린다 —
-  ///   열고 저장하는 일은 거기서 한다.
+  ///   Action that picks a file and runs. What was picked goes into <see cref="FileName"/> and <see cref="Folder"/>
+  ///   and <c>OnAccept</c> is called - opening and saving is done there.
   /// </summary>
   TFileAction = class(TProgramAction)
   private
@@ -128,49 +132,54 @@ type
     function Run: Boolean; override;
   public
     constructor Create(AOwner: TComponent); override;
-    /// <summary>실행·종료·인쇄 설정은 치던 것과 상관없다.</summary>
+    /// <summary>Run, exit and print setup are unrelated to what was being typed.</summary>
     function FinishesEditFirst: Boolean; override;
-    /// <summary>명령의 기본 캡션.</summary>
+    /// <summary>Default caption of the command.</summary>
     class function CommandCaption(ACommand: TFileCommand): string; static;
-    /// <summary>명령의 기본 아이콘.</summary>
+    /// <summary>Default icon of the command.</summary>
     class function CommandIcon(ACommand: TFileCommand): string; static;
-    /// <summary>액션을 만들어 버튼·메뉴 항목에 잇는다.</summary>
+    /// <summary>Creates the action and links it to a button or menu item.</summary>
     class function Bind(AClient: TObject; ACommand: TFileCommand): TFileAction; static;
-    /// <summary>고른 파일 모두(<see cref="MultiSelect"/>).</summary>
+    /// <summary>All selected files (<see cref="MultiSelect"/>).</summary>
     property Files: TArray<string> read FFiles;
-    /// <summary>페이지 설정에서 고른 여백(1/100 mm). 처음은 사방 12.7mm. 용지와 방향은 <c>Printer</c> 에 들어간다.</summary>
+    /// <summary>Margins chosen in page setup (1/100 mm). Initially 12.7mm on all sides. Paper and orientation go into
+/// <c>Printer</c>.</summary>
     property PageMargins: TRect read FPageMargins write FPageMargins;
-    /// <summary>인쇄 설정에서 고른 것. <c>Printer</c> 에도 들어간다.</summary>
+    /// <summary>What was chosen in print setup. Also goes into <c>Printer</c>.</summary>
     property PrinterSetup: TPrinterSetupResult read FPrinterSetup;
   published
-    /// <summary>파일 명령. 고르면 캡션·힌트·아이콘이 비어 있거나 기본값일 때 채워진다.</summary>
+    /// <summary>File command. Choosing it fills in caption, hint and icon when they are empty or default.</summary>
     property Command: TFileCommand read FCommand write SetCommand default flNone;
-    /// <summary>확장자를 치지 않았을 때 붙일 확장자.</summary>
+    /// <summary>Extension appended when none was typed.</summary>
     property DefaultExt: string read FDefaultExt write FDefaultExt;
-    /// <summary>대화상자의 처음 파일이자 고른 파일. 실행과 연결 프로그램은 이 파일을 열고, 비어 있으면 먼저 고르게 한다.</summary>
+    /// <summary>The dialog's initial file and the selected file. Run and Open With open this file, and if empty have you
+/// pick one first.</summary>
     property FileName: string read FFileName write FFileName;
-    /// <summary>파일 형식 — <c>문서 (*.txt)|*.txt|모든 파일 (*.*)|*.*</c>.</summary>
+    /// <summary>File types - <c>Documents (*.txt)|*.txt|All files (*.*)|*.*</c>.</summary>
     property Filter: string read FFilter write FFilter;
-    /// <summary>처음 형식이자 고른 형식(1부터).</summary>
+    /// <summary>Initial and selected file type (from 1).</summary>
     property FilterIndex: Integer read FFilterIndex write FFilterIndex default 1;
-    /// <summary>대화상자의 처음 폴더. 폴더 선택은 고른 폴더가 여기 들어가고, 실행은 작업 폴더로 쓴다.</summary>
+    /// <summary>The dialog's initial folder. Folder selection puts the chosen folder here, and Run uses it as the working
+/// folder.</summary>
     property Folder: string read FFolder write FFolder;
-    /// <summary>열기에서 여럿을 고를 수 있다.</summary>
+    /// <summary>Allows selecting several in Open.</summary>
     property MultiSelect: Boolean read FMultiSelect write FMultiSelect default False;
-    /// <summary>실행할 파일에 줄 인자.</summary>
+    /// <summary>Arguments given to the file to run.</summary>
     property Params: string read FParams write FParams;
-    /// <summary>대화상자의 제목. 비우면 윈도우의 것.</summary>
+    /// <summary>Dialog title. If empty, the one of Windows.</summary>
     property Title: string read FTitle write FTitle;
   end;
 
-  /// <summary>인터넷 명령. 폼 파일에 이름이 저장되므로 끝에만 더한다.</summary>
+  /// <summary>Internet command. The name is saved in the form file, so only add at the end.</summary>
   TInternetCommand = (iaNone, iaBrowseURL, iaSendMail);
 
-  /// <summary>주소를 열기 전에 불린다. AHandled 를 켜면 열지 않는다 — 프로그램이 제 창에 보일 때 쓴다.</summary>
+  /// <summary>Called before the address is opened. Set AHandled to not open it - used when the program shows it in its
+/// own window.</summary>
   TOpenAddressEvent = procedure(Sender: TObject; const AAddress: string; var AHandled: Boolean) of object;
 
-  /// <summary>웹 주소를 기본 브라우저로 열거나 메일 프로그램에 새 메일을 띄우는 액션.</summary>
-  /// <remarks>웹 주소는 http·https 만 연다 — 주소 자리에 들어온 파일 경로나 다른 프로그램의 주소는 실행하지 않는다.</remarks>
+  /// <summary>Action that opens a web address in the default browser or a new mail in the mail program.</summary>
+  /// <remarks>Only http and https web addresses are opened - a file path or another program's address put in the
+  /// address is not executed.</remarks>
   TInternetAction = class(TProgramAction)
   private
     FBody: string;
@@ -185,24 +194,25 @@ type
     function CanRun: Boolean; override;
     function Run: Boolean; override;
   public
-    /// <summary>열 주소 — <c>https://…</c> 나 <c>mailto:…</c>. 열 수 없는 주소면 빈 글.</summary>
+    /// <summary>The address to open - <c>https://…</c> or <c>mailto:…</c>. Empty string if the address cannot be
+/// opened.</summary>
     function Address: string;
-    /// <summary>명령의 기본 캡션.</summary>
+    /// <summary>Default caption of the command.</summary>
     class function CommandCaption(ACommand: TInternetCommand): string; static;
-    /// <summary>명령의 기본 아이콘.</summary>
+    /// <summary>Default icon of the command.</summary>
     class function CommandIcon(ACommand: TInternetCommand): string; static;
-    /// <summary>액션을 만들어 버튼·메뉴 항목에 잇는다.</summary>
+    /// <summary>Creates the action and links it to a button or menu item.</summary>
     class function Bind(AClient: TObject; ACommand: TInternetCommand): TInternetAction; static;
   published
-    /// <summary>인터넷 명령. 고르면 캡션·힌트·아이콘이 비어 있거나 기본값일 때 채워진다.</summary>
+    /// <summary>Internet command. Choosing it fills in caption, hint and icon when they are empty or default.</summary>
     property Command: TInternetCommand read FCommand write SetCommand default iaNone;
-    /// <summary>웹 주소. <c>https://</c> 는 없어도 된다.</summary>
+    /// <summary>Web address. <c>https://</c> may be omitted.</summary>
     property URL: string read FURL write FURL;
-    /// <summary>메일을 받을 사람. 여럿이면 쉼표로 잇는다.</summary>
+    /// <summary>Mail recipient. Several are joined with commas.</summary>
     property Recipient: string read FRecipient write FRecipient;
-    /// <summary>메일 제목.</summary>
+    /// <summary>Mail subject.</summary>
     property Subject: string read FSubject write FSubject;
-    /// <summary>메일 본문.</summary>
+    /// <summary>Mail body.</summary>
     property Body: string read FBody write FBody;
     property OnOpenAddress: TOpenAddressEvent read FOnOpenAddress write FOnOpenAddress;
   end;

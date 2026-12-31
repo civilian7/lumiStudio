@@ -1,5 +1,6 @@
 ﻿/// <summary>
-///   대화상자 액션 — 그림 열기·저장, 색, 글꼴, 인쇄. 고른 것은 액션의 속성에 들어가고 <c>OnAccept</c> 가 불린다.
+///   Dialog actions — open and save picture, color, font, print. What was chosen goes into the action's properties
+///   and <c>OnAccept</c> is called.
 /// </summary>
 unit Vcl.DialogActns;
 
@@ -14,10 +15,10 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>대화상자 명령. 폼 파일에 이름이 저장되므로 끝에만 더한다.</summary>
+  /// <summary>Dialog command. Its name is saved in form files, so add only at the end.</summary>
   TDialogCommand = (dgNone, dgOpenPicture, dgSavePicture, dgColor, dgFont, dgPrint);
 
-  /// <summary>대화상자를 띄우는 액션.</summary>
+  /// <summary>Action that shows a dialog.</summary>
   TDialogAction = class(TProgramAction)
   private
     FColor: TColor;
@@ -34,24 +35,24 @@ type
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
-    /// <summary>명령의 기본 캡션.</summary>
+    /// <summary>Default caption of the command.</summary>
     class function CommandCaption(ACommand: TDialogCommand): string; static;
-    /// <summary>명령의 기본 아이콘.</summary>
+    /// <summary>Default icon of the command.</summary>
     class function CommandIcon(ACommand: TDialogCommand): string; static;
-    /// <summary>액션을 만들어 버튼·메뉴 항목에 잇는다.</summary>
+    /// <summary>Creates the action and links it to a button or menu item.</summary>
     class function Bind(AClient: TObject; ACommand: TDialogCommand): TDialogAction; static;
-    /// <summary>인쇄 대화상자에서 고른 범위·매수. 고른 프린터는 <c>Printer</c> 에 들어간다. 인쇄는 <c>OnAccept</c> 에서 한다.</summary>
+    /// <summary>Range and copies chosen in the print dialog. The chosen printer goes into <c>Printer</c>. Printing is done in <c>OnAccept</c>.</summary>
     property PrintResult: TPrintResult read FPrintResult;
   published
-    /// <summary>대화상자 명령. 고르면 캡션·힌트·아이콘이 비어 있거나 기본값일 때 채워진다.</summary>
+    /// <summary>Dialog command. Choosing it fills in caption, hint and icon when they are empty or default.</summary>
     property Command: TDialogCommand read FCommand write SetCommand default dgNone;
-    /// <summary>처음 색이자 고른 색.</summary>
+    /// <summary>Initial color and chosen color.</summary>
     property Color: TColor read FColor write FColor default clBlack;
-    /// <summary>그림의 처음 파일이자 고른 파일.</summary>
+    /// <summary>Initial and chosen file of the picture.</summary>
     property FileName: string read FFileName write FFileName;
-    /// <summary>처음 글꼴이자 고른 글꼴.</summary>
+    /// <summary>Initial font and chosen font.</summary>
     property Font: TFont read FFont write SetFont;
-    /// <summary>인쇄할 문서의 쪽 수. 모르면 0.</summary>
+    /// <summary>Page count of the document to print. 0 if unknown.</summary>
     property MaxPage: Integer read FMaxPage write FMaxPage default 0;
   end;
 

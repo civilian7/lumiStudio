@@ -7,16 +7,18 @@ interface
 uses
   Winapi.Messages, Winapi.Windows, System.Classes, System.Types, System.UITypes, Vcl.WinControls, Vcl.WinForms, Vcl.Graphics,
   Vcl.TextEditor.PopupWindow,
-  Vcl.Direct2D;   { TD2DCanvas — 화면 그리기는 D2D 로 통일한다(GDI 걷어내기) }
+  Vcl.Direct2D;   { TD2DCanvas: screen drawing is unified on D2D (GDI removed) }
 
 type
   TTextEditorCodeFoldingHintForm = class(TTextEditorPopupWindow)
   strict private
     FBackgroundColor: TColor;
-    { 주의: <b>GDI 버퍼를 걷어낸 자리.</b> 예전에는 TBitmap 캔버스에 <c>ExtTextOut</c>·<c>Rectangle</c>·
-      <c>TextOut</c> 으로 그린 뒤 통째로 복사했다 — 같은 앱 안에서 이 힌트만 글자 모양이 달랐고,
-      코드 글꼴에 없는 글자(이모지 등)가 든 줄은 두부(□)로 나왔다.
-      주의: 재는 것도 이 캔버스로 한다 — 재기와 그리기가 갈리면 창 폭이 글자와 어긋난다. }
+    { Warning: where the GDI buffer was removed. It used to draw on a TBitmap canvas with <c>ExtTextOut</c>,
+      <c>Rectangle</c> and <c>TextOut</c> and copy the whole thing: within the same app only this hint had
+      different glyph shapes, and lines with characters missing from the code font (emoji and so on) came out as
+      tofu (□).
+      Warning: measuring is done with this canvas too: if measuring and drawing differ, the window width drifts
+      from the text. }
     FD2D: TD2DCanvas;
     FBorderColor: TColor;
     FEffectiveItemHeight: Integer;
@@ -42,7 +44,7 @@ type
     procedure KeyDown(var AKey: Word; AShift: TShiftState); override;
     procedure KeyPressW(var AKey: Char); virtual;
     procedure Paint; override;
-    { 힌트 글꼴을 D2D 캔버스에 옮긴다 — 재기와 그리기가 같은 값을 쓴다. }
+    { Moves the hint font to the D2D canvas: measuring and drawing use the same values. }
     procedure SyncFont;
   public
     constructor Create(AOwner: TComponent); overload; override;

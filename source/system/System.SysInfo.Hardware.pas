@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   <c>TSysInfo.UsbDevices</c> 와 <c>TSysInfo.AudioDevices</c> 의 구현. 앱은 <c>System.SysInfo</c> 를 씁니다.
+///   Implementation of <c>TSysInfo.UsbDevices</c> and <c>TSysInfo.AudioDevices</c>. Apps use <c>System.SysInfo</c>.
 /// </summary>
 unit System.SysInfo.Hardware;
 

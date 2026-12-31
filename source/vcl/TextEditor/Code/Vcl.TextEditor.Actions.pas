@@ -1,7 +1,8 @@
 ﻿unit Vcl.TextEditor.Actions;
 
-{ 코드 편집기 표준 액션 — 잘라내기·복사·붙여넣기·실행 취소·다시 실행·모두 고르기. 도구 모음 단추·메뉴에 걸면 포커스를 가진
-  코드 편집기(또는 Control 로 고정한 편집기)에 적용된다. 디자인 패키지의 「도구 모음 만들기」가 이것으로 단추를 잇는다. }
+{ Standard actions of the code editor: cut, copy, paste, undo, redo, select all. Attached to toolbar buttons or menus,
+  they apply to the code editor that has focus (or the editor fixed with Control). The design package's "도구 모음 만들기"
+  connects the buttons with these. }
 
 interface
 
@@ -14,36 +15,36 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>코드 편집기 액션의 베이스 — 대상은 <see cref="TCodeEditor"/>.</summary>
+  /// <summary>Base of code editor actions: the target is <see cref="TCodeEditor"/>.</summary>
   TCodeEditorAction = class(TControlAction)
   protected
     function TargetClass: TControlClass; override;
-    /// <summary>대상 편집기. 없으면 nil.</summary>
+    /// <summary>Target editor. nil if none.</summary>
     function Editor(ATarget: TObject): TCodeEditor;
   end;
 
-  /// <summary>잘라내기.</summary>
+  /// <summary>Cut.</summary>
   TCodeEditorCutAction = class(TCodeEditorAction)
   public
     constructor Create(AOwner: TComponent); override;
     procedure ExecuteTarget(Target: TObject); override;
   end;
 
-  /// <summary>복사.</summary>
+  /// <summary>Copy.</summary>
   TCodeEditorCopyAction = class(TCodeEditorAction)
   public
     constructor Create(AOwner: TComponent); override;
     procedure ExecuteTarget(Target: TObject); override;
   end;
 
-  /// <summary>붙여넣기.</summary>
+  /// <summary>Paste.</summary>
   TCodeEditorPasteAction = class(TCodeEditorAction)
   public
     constructor Create(AOwner: TComponent); override;
     procedure ExecuteTarget(Target: TObject); override;
   end;
 
-  /// <summary>실행 취소 — 되돌릴 것이 없으면 흐려진다.</summary>
+  /// <summary>Undo: grayed out if there is nothing to undo.</summary>
   TCodeEditorUndoAction = class(TCodeEditorAction)
   public
     constructor Create(AOwner: TComponent); override;
@@ -51,7 +52,7 @@ type
     procedure UpdateTarget(Target: TObject); override;
   end;
 
-  /// <summary>다시 실행 — 다시 할 것이 없으면 흐려진다.</summary>
+  /// <summary>Redo: grayed out if there is nothing to redo.</summary>
   TCodeEditorRedoAction = class(TCodeEditorAction)
   public
     constructor Create(AOwner: TComponent); override;
@@ -59,7 +60,7 @@ type
     procedure UpdateTarget(Target: TObject); override;
   end;
 
-  /// <summary>모두 고르기.</summary>
+  /// <summary>Select all.</summary>
   TCodeEditorSelectAllAction = class(TCodeEditorAction)
   public
     constructor Create(AOwner: TComponent); override;

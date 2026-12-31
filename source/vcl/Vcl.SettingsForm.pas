@@ -1,7 +1,8 @@
-﻿/// <summary>네이티브 설정 프레임워크 — 렌더링 컴포넌트.
-///   TSettingsSchema(선언적) + ISettingsStore(저장소) 를 받아 좌측 카테고리 네비 +
-///   섹션별 스크롤 폼 + 필드 위젯을 자동 생성한다. 앱은 스키마/저장소/커스텀 렌더러만 제공.
-///   범용 — 향후 COMPONENT(FBControls) 이관 예정.</summary>
+﻿/// <summary>Native settings framework: the rendering component.
+///   Takes a TSettingsSchema (declarative) and an ISettingsStore (storage) and builds the left category navigation,
+///   per-section scroll forms and field widgets automatically. The app supplies only schema, store and custom
+///   renderers.
+///   General purpose; to be moved to COMPONENT (FBControls) later.</summary>
 unit Vcl.SettingsForm;
 
 {$REGION 'uses'}
@@ -25,15 +26,16 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>D2D 커스텀 세로 스크롤 컨테이너. Win32 스크롤바를 쓰지 않아 휠 스크롤 시
-  ///   깜빡임이 없고(콘텐츠 패널 이동 방식), 콘텐츠가 넘치면 좁은 테마 스크롤바가 상시 표시된다.
-  ///   자식 컨트롤은 Content 에 배치하고, 배치 후 RecalcContent 를 호출한다.</summary>
+  /// <summary>Custom D2D vertical scroll container. It uses no Win32 scroll bar, so wheel scrolling does not flicker
+  ///   (the content panel is moved), and when content overflows a narrow themed scroll bar is always shown.
+  ///   Put child controls on Content and call RecalcContent after placing them.</summary>
   TVScrollBox = class(TCustomControl, IAccessibleControl)
   strict private
     const
-      { 주의: 두께·최소 썸 높이는 <b>렌더러</b>가 정한다(TScrollBarRenderer.BarThickness).
-        여기서 고정 픽셀을 박으면 DPI 스케일이 빠져 <b>고해상도에서 다른 컨트롤보다 가늘어진다</b>. }
-      /// 바퀴 한 칸·화살표 한 번에 움직이는 거리(96DPI 논리값).
+      { Warning: the thickness and minimum thumb height are decided by the renderer (TScrollBarRenderer.BarThickness).
+        Fixing pixels here would lose DPI scaling and make it thinner than other controls at high
+        resolution. }
+      /// Distance moved by one wheel notch or one arrow (96DPI logical value).
       CScrollStep = 50;
   strict private
     FContent: TWinControl;
@@ -54,7 +56,7 @@ type
     procedure ScrollToControl(ACtrl: TWinControl);
     procedure SetFillHeight(AValue: Boolean);
     procedure SetScrollPos(AValue: Integer);
-    { 렌더러에 넘길 상태를 만드는 <b>단일 지점</b> — 그리기·맞히기가 같은 값을 본다. }
+    { The single point making the state passed to the renderer: drawing and hit testing see the same values. }
     function  ScrollBarState: TScrollBarState;
     function  ThumbRect: TRect;
     procedure UpdateContentBounds;
@@ -67,7 +69,8 @@ type
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
     procedure Resize; override;
 
-    // IAccessibleControl — 설정폼 내부 스크롤 영역(urPane). 자식은 windowed host 로 자동 노출된다.
+    // IAccessibleControl: the scroll area inside the settings form (urPane). Children are exposed automatically as a
+// windowed host.
     function  UIARole: TUIARole;
     function  UIAName: string;
     function  UIAValue: string;
@@ -92,34 +95,36 @@ type
   public
     constructor Create(AOwner: TComponent); override;
 
-    /// <summary>자식 추가 후 호출 — 콘텐츠 높이 재계산 + 레이아웃 갱신.</summary>
+    /// <summary>Call after adding children: recomputes content height and updates layout.</summary>
     procedure RecalcContent;
-    /// <summary>자식 컨트롤을 배치할 내부 패널.</summary>
+    /// <summary>Inner panel on which to place child controls.</summary>
     property Content: TWinControl read FContent;
-    /// <summary>True 면 내용 패널의 높이를 <b>보이는 높이</b>에 묶는다 — 스크롤하지 않는다.</summary>
-    /// <remarks>주의: 안에 제 스크롤을 가진 표가 남은 높이를 채우는 섹션용이다. 바깥까지 스크롤하면
-    ///   바퀴 한 번이 어느 쪽을 굴릴지 모르게 된다. 자식은 <c>Align</c> 으로 크기를 따라가게 둔다.</remarks>
+    /// <summary>If True, ties the content panel's height to the visible height: it does not scroll.</summary>
+    /// <remarks>Warning: for sections where a table with its own scroll fills the remaining height. If the outside
+    ///   scrolled too, one could not tell which side a wheel notch would roll. Let children follow the size with
+    ///   <c>Align</c>.</remarks>
     property FillHeight: Boolean read FFillHeight write SetFillHeight;
   end;
 
-  /// <summary>커스텀 섹션 빌더 — 앱이 AParent(스크롤박스 콘텐츠) 에 자체 UI 구성.</summary>
+  /// <summary>Custom section builder: the app composes its own UI on AParent (the scroll box content).</summary>
   TSettingsCustomBuild = reference to procedure(AParent: TWinControl;
     const AStore: ISettingsStore);
-  /// <summary>커스텀 섹션 저장 — Apply 시 호출 (선택).</summary>
+  /// <summary>Custom section saving: called on Apply (optional).</summary>
   TSettingsCustomCollect = reference to procedure(const AStore: ISettingsStore);
 
-  /// <summary>손으로 그리는 섹션이 세로 자리를 쓰는 방식.</summary>
+  /// <summary>How a hand-drawn section uses vertical space.</summary>
   TSettingsCustomLayout = (
-    /// <summary>내용이 넘치면 섹션이 스크롤된다(기본).</summary>
+    /// <summary>The section scrolls when content overflows (default).</summary>
     sclScroll,
-    /// <summary>스크롤 없이 섹션 높이를 채운다 — 빌더는 자식을 <c>Align</c> 으로 놓는다.</summary>
+    /// <summary>Fills the section height without scrolling: the builder places children with <c>Align</c>.</summary>
     sclFill
   );
 
-  /// <summary>본문 배치에 쓰는 치수 한 벌 — <b>밀도와 DPI 가 이미 반영된</b> 값이다.</summary>
-  /// <remarks>주의: 값을 쓰는 자리마다 <c>Sc()</c> 를 다시 부르지 않는다. 어떤 줄은
-  ///   <c>Sc(CMargin)</c> 이고 어떤 줄은 <c>CMargin</c> 이면 고DPI 에서 <b>라벨과 입력칸의
-  ///   왼쪽 변이 어긋난다</b>. 한 곳에서 만들어 넘기면 그 갈림이 생길 자리가 없다.</remarks>
+  /// <summary>A set of measurements used to lay out the body: values with density and DPI already
+/// applied.</summary>
+  /// <remarks>Warning: do not call <c>Sc()</c> again at each place using a value. If one line is <c>Sc(CMargin)</c>
+  ///   and another <c>CMargin</c>, at high DPI the left edges of label and input cell misalign. Making them in
+  ///   one place and passing them leaves no room for that split.</remarks>
   TSettingsMetrics = record
     Margin: Integer;
     RowGap: Integer;
@@ -131,67 +136,71 @@ type
     RadioPad: Integer;
   end;
 
-  /// <summary>본문 한 줄의 가로 자리 — 라벨의 왼쪽 변·값 칸의 시작·오른쪽 끝.</summary>
-  /// <remarks>주의: 스키마 항목과 손으로 그리는 칸(<see cref="TSettingsForm.RegisterCustom"/>)이
-  ///   <b>모두 이것만</b> 쓴다. 칸마다 여백을 따로 셈하면 같은 창의 탭마다 오른쪽 끝이
-  ///   세 갈래(묶음 안 항목·묶음 밖 항목·손으로 그린 칸)로 갈린다.</remarks>
+  /// <summary>Horizontal position of one body row: label left edge, value cell start, right end.</summary>
+  /// <remarks>Warning: schema items and hand-drawn cells (<see cref="TSettingsForm.RegisterCustom"/>) all use
+  ///   only this. If each cell computed its margins separately, the right end of tabs in the same window would
+  ///   split three ways (items in groups, items outside groups, hand-drawn cells).</remarks>
   TSettingsColumns = record
-    /// <summary>라벨과 전폭 칸의 왼쪽 변.</summary>
+    /// <summary>Left edge of labels and full-width cells.</summary>
     Left: Integer;
-    /// <summary>왼쪽 변부터 오른쪽 끝까지의 폭.</summary>
+    /// <summary>Width from the left edge to the right end.</summary>
     Width: Integer;
-    /// <summary>한 줄 항목(라벨 + 값)의 라벨 폭.</summary>
+    /// <summary>Label width of a one-line item (label + value).</summary>
     LabelWidth: Integer;
-    /// <summary>한 줄 항목의 값 칸 왼쪽 변.</summary>
+    /// <summary>Left edge of a one-line item's value cell.</summary>
     ValueLeft: Integer;
-    /// <summary>오른쪽 끝 — 값 칸·스위치·전폭 칸·줄 끝 단추가 모두 이 선에 닿는다.</summary>
+    /// <summary>Right end: value cells, switches, full-width cells and row-end buttons all touch this line.</summary>
     function  Right: Integer;
-    /// <summary>값 칸의 폭(<c>Right - ValueLeft</c>).</summary>
+    /// <summary>Width of the value cell (<c>Right - ValueLeft</c>).</summary>
     function  ValueWidth: Integer;
   end;
 
-  /// <summary>설정 창의 배치 방식.</summary>
+  /// <summary>Layout style of the settings window.</summary>
   /// <remarks>
-  ///   주의: <b>기본은 <c>slClassic</c> 이다.</b> 이 창은 다섯 앱이 함께 쓰므로, 새 배치를
-  ///   기본으로 삼으면 <b>아무도 요청하지 않은 앱의 화면까지</b> 바뀐다. 켜는 쪽이 켠다.
+  ///   Warning: the default is <c>slClassic</c>. Five apps share this window, so making the new layout the
+  ///   default would change the screens of apps that never asked for it. Whoever wants it turns it on.
   /// </remarks>
   TSettingsLayout = (
-    /// <summary>왼쪽 목록에 그룹 머리를 낸다.</summary>
+    /// <summary>Shows group headers in the left list.</summary>
     slClassic,
-    /// <summary>왼쪽 목록을 <b>한 층</b>으로 낸다 — 그룹 머리를 내지 않는다.</summary>
+    /// <summary>Shows the left list as one level, with no group headers.</summary>
     /// <remarks>
-    ///   주의: 본문은 두 배치가 <b>같다</b>(한 열). 두 열 격자는 쓰지 않는다 —
-    ///   설명을 본문에 남기면 한 열이 좁아 설명이 서너 줄로 접히고, 그걸 피하려 창을 넓히면
-    ///   설정 창이 문서 창만 해진다.
+    ///   Warning: the body is the same in both layouts (one column). A two column grid is not used: leaving
+    ///   descriptions in the body makes a column narrow and descriptions wrap to three or four lines, and widening
+    ///   the window to avoid it makes the settings window as big as a document window.
     /// </remarks>
     slFlat
   );
 
   /// <summary>
-  ///   설정 창의 한 카테고리가 되는 프레임이 구현합니다(<c>TSettingsForm.AddCategory</c>).
-  ///   프레임이 처음 보일 때 <c>LoadSettings</c>, 「확인」에서 <c>SaveSettings</c> 가 불립니다(「취소」면 안 불림).
+  ///   Implemented by a frame that becomes one category of the settings window (<c>TSettingsForm.AddCategory</c>).
+  ///   <c>LoadSettings</c> is called when the frame is first shown, and <c>SaveSettings</c> on "OK" (not on
+  ///   "Cancel").
   /// </summary>
-  /// <remarks>한 번도 열어 보지 않은 카테고리는 만들어지지 않으므로 어느 것도 불리지 않습니다.</remarks>
+  /// <remarks>A category never opened is not created, so neither is called.</remarks>
   ISettingsPage = interface
     ['{B2D51C7E-4A0F-4E39-8C6D-5F1A93E0D7B4}']
     procedure LoadSettings;
     procedure SaveSettings;
   end;
 
-  /// <summary>선택: 「확인」에서 저장하기 전에 묻습니다. False 면 그 카테고리를 보이고 창을 닫지 않습니다.</summary>
-  /// <remarks>무엇이 틀렸는지 알리는 것(메시지·포커스)은 프레임이 합니다.</remarks>
+  /// <summary>Optional: asked before saving on "OK". If False, that category is shown and the window is not
+/// closed.</summary>
+  /// <remarks>Telling what is wrong (message, focus) is up to the frame.</remarks>
   ISettingsPageValidation = interface
     ['{7E94A3C1-0B5D-4F82-A6E7-1C3D58F2B9A0}']
     function ValidateSettings: Boolean;
   end;
 
-  /// <summary>선택: 「기본값」 단추(<c>TSettingsForm.DefaultsButton</c>)가 눌리면 보이는 카테고리에 불립니다.</summary>
+  /// <summary>Optional: called on the visible category when the "Defaults" button
+/// (<c>TSettingsForm.DefaultsButton</c>) is pressed.</summary>
   ISettingsPageDefaults = interface
     ['{3C6F8E25-D1A4-4B7C-9E02-8A5B4D7F1C36}']
     procedure ResetToDefaults;
   end;
 
-  /// <summary>스키마에 따라 설정 항목을 섹션별로 표시하고, 확인하면 입력값을 저장소에 쓴다.</summary>
+  /// <summary>Shows setting items by section according to the schema, and writes entered values to the store on
+/// OK.</summary>
   TSettingsForm = class(TReadyDialog)
   private
     type
@@ -201,9 +210,9 @@ type
       end;
 
       TCategory = record
-        Kind: string;                    // 섹션의 CustomRender 값
+        Kind: string;                    // the section's CustomRender value
         FrameClass: TCustomFrameClass;
-        Frame: TCustomFrame;             // 처음 보일 때 만든다
+        Frame: TCustomFrame;             // created when first shown
       end;
   private
     FApplied: Boolean;
@@ -230,19 +239,19 @@ type
     procedure DoNavSelect(ASender: TObject; AItem: TNavItem);
     procedure DoOkClick(ASender: TObject);
     function  GetCtrlValue(const AField: TSettingField; ACtrl: TComponent): string;
-    /// <summary>섹션 인덱스에 대응하는 내비 항목 키를 만든다(Id 우선, 없으면 순번).</summary>
+    /// <summary>Makes the navigation item key for a section index (Id first, else the ordinal).</summary>
     function  NavKeyOf(AIndex: Integer): string;
     procedure RenderField(AParent: TWinControl; const AField: TSettingField; var AY: Integer);
-    /// <summary>한 섹션의 본문을 짓는다 — 묶음은 <b>점선 상자</b>로 감싼다.</summary>
-    /// <param name="AParent">스크롤 상자의 내용 패널.</param>
-    /// <param name="AFields">그 섹션의 항목들(묶음 머리가 섞여 있다).</param>
+    /// <summary>Builds the body of one section: groups are wrapped in dotted boxes.</summary>
+    /// <param name="AParent">Content panel of the scroll box.</param>
+    /// <param name="AFields">Items of the section (group headers mixed in).</param>
     /// <remarks>
-    ///   주의: <b>상자 <u>안에</u> 넣는다 — 뒤에 깔지 않는다.</b> 항목을 패널에 그대로 놓고 그
-    ///   뒤에 사각형만 그리면, 상자와 항목이 <b>남남</b>이라 높이를 손으로 맞춰야 하고
-    ///   밀도가 바뀔 때마다 어긋난다. 자식으로 넣으면 상자가 제 안쪽 여백을 쓰고, 항목은
-    ///   상자의 폭을 기준으로 배치된다.
-    ///   주의: 묶음에 들지 않은 항목(머리 앞에 있는 것)은 패널에 바로 놓인다 —
-    ///   묶음을 쓰지 않는 앱의 화면이 달라지지 않는다.
+    ///   Warning: put them <u>inside</u> the box, do not lay it behind. Leaving items on the panel and drawing
+    ///   only a rectangle behind would make box and items strangers, needing heights matched by hand and
+    ///   misaligning whenever density changes. As children, the box uses its own inner padding and items are placed
+    ///   relative to the box width.
+    ///   Warning: items not in a group (before a header) are placed directly on the panel: screens of apps not using
+    ///   groups do not change.
     /// </remarks>
     procedure RenderFields(AParent: TWinControl; const AFields: TArray<TSettingField>);
     procedure SaveAll;
@@ -252,91 +261,98 @@ type
   protected
     procedure DoStartUp; override;
   public
-    /// <summary>지금 배치에 쓸 치수 — 밀도와 DPI 가 반영된 값이다.</summary>
-    /// <remarks>주의: 밀도는 <c>ResolveDensity</c> 로 푼다 — <c>Density</c> 를 그대로 읽으면
-    ///   <c>cdDefault</c>(기본값)에서 전역 설정을 무시하고 늘 normal 로 그린다.
-    ///   주의: <b>공개인 까닭</b>: <see cref="RegisterCustom"/> 으로 <b>손수 그리는 칸</b>이
-    ///   스키마가 그린 칸과 <b>같은 치수</b>를 써야 한다. 감추면 앱이 상수를 따로
-    ///   적고, 그 순간 같은 창에 <b>두 가지 서식</b>이 생긴다(라디오 그룹이 칸마다 높이가 달라진다).</remarks>
+    /// <summary>Measurements used for the current layout: values with density and DPI applied.</summary>
+    /// <remarks>Warning: density is resolved with <c>ResolveDensity</c>; reading <c>Density</c> as is, at
+    ///   <c>cdDefault</c> (the default value), would ignore the global setting and always draw as normal.
+    ///   Warning: why it is public: hand-drawn cells made with <see cref="RegisterCustom"/> must use
+    ///   the same measurements as cells drawn by the schema. If hidden, the app writes its own constants, and
+    ///   at that moment two styles appear in one window (radio group heights differ per cell).</remarks>
     function  Metrics: TSettingsMetrics;
 
-    /// <summary>본문 칸을 놓을 가로 자리를 돌려준다 — 모든 탭이 같은 세로선에 맞추는 기준.</summary>
-    /// <param name="AParent">칸을 놓을 부모. 섹션의 내용 패널(<c>RegisterCustom</c> 빌더가 받는
-    ///   것)이거나 스키마의 묶음 상자다.</param>
-    /// <returns>밀도·DPI 가 반영된 왼쪽 변·폭·라벨 폭·값 칸 시작.</returns>
+    /// <summary>Returns the horizontal position for body cells: the reference every tab aligns to on the same vertical
+/// line.</summary>
+    /// <param name="AParent">Parent to hold the cell: the section's content panel (which the <c>RegisterCustom</c>
+    ///   builder receives) or a schema group box.</param>
+    /// <returns>Left edge, width, label width and value cell start with density and DPI applied.</returns>
     /// <remarks>
-    ///   오른쪽 여백은 왼쪽과 같다 — 섹션 상자의 <b>바깥 변</b>에서 잰다. 내용 패널은 스크롤바
-    ///   띠만큼 좁으므로 그 띠(<c>TScrollBarRenderer.BarThickness</c>)를 여백 안에 넣는다.
-    ///   묶음 상자는 이미 이 자리에 놓이므로 그 안에서는 상자 폭을 그대로 쓴다.
+    ///   The right margin equals the left: measured from the section box's outer edge. The content panel is
+    ///   narrower by the scroll bar band, so that band (<c>TScrollBarRenderer.BarThickness</c>) goes into the
+    ///   margin. A group box is already placed in this position, so inside it the box width is used as is.
     /// </remarks>
     function  ContentColumns(AParent: TWinControl): TSettingsColumns;
 
-    /// <summary>스키마와 저장소를 연결하고 창의 크기와 제목을 초기화한다. 화면 구성은 <see cref="Execute"/> 에서 한다.</summary>
+    /// <summary>Connects the schema and store and initializes the window size and title. The screen is composed in <see
+/// cref="Execute"/>.</summary>
     constructor CreateForm(const ASchema: TSettingsSchema; const AStore: ISettingsStore); reintroduce;
     destructor Destroy; override;
 
-    /// <summary>커스텀 섹션 렌더러 등록 (CustomRender 키 기준).</summary>
-    /// <param name="AKind">스키마의 <c>CustomRender</c> 키.</param>
-    /// <param name="ABuild">섹션을 짓는 빌더 — 섹션의 내용 패널을 받는다.</param>
-    /// <param name="ACollect">「확인」에서 값을 거두는 콜백(선택). 「취소」면 불리지 않는다.</param>
-    /// <param name="ALayout">세로 자리를 쓰는 방식. <c>sclFill</c> 이면 섹션이 스크롤하지 않고
-    ///   내용 패널이 늘 보이는 높이와 같다 — 제 스크롤을 가진 표가 남은 높이를 채울 때 쓴다.</param>
+    /// <summary>Registers a custom section renderer (by CustomRender key).</summary>
+    /// <param name="AKind">The schema's <c>CustomRender</c> key.</param>
+    /// <param name="ABuild">Builder of the section; receives the section's content panel.</param>
+    /// <param name="ACollect">Callback collecting values on "OK" (optional). Not called on "Cancel".</param>
+    /// <param name="ALayout">How vertical space is used. With <c>sclFill</c> the section does not scroll and the
+    ///   content panel is always as high as what is visible: use it when a table with its own scroll fills the
+    ///   remaining height.</param>
     procedure RegisterCustom(const AKind: string;
       const ABuild: TSettingsCustomBuild;
       const ACollect: TSettingsCustomCollect = nil;
       ALayout: TSettingsCustomLayout = sclScroll);
 
-    /// <summary>항목에 <b>툴팁</b>을 단다 — 마우스를 올리면 제목(굵게)과 설명이 뜬다.</summary>
-    /// <param name="AControl">툴팁을 달 컨트롤. <c>ShowHint</c> 도 켠다. 자식 컨트롤은 제 힌트가
-    ///   비어 있으면 이 툴팁을 물려받는다(VCL 이 부모로 거슬러 올라가 찾는다).</param>
-    /// <param name="ATitle">툴팁 첫 줄 — 보통 항목 이름. 마크업은 걷어 낸다.</param>
-    /// <param name="AText">설명. 빈 글자면 툴팁을 뗀다. <c>&lt;b&gt;</c> 같은 마크업은 걷어 낸다
-    ///   (툴팁 문자열은 <c>HintText</c> 가 짓고 그것이 글자를 이스케이프한다).</param>
+    /// <summary>Attaches a tooltip to an item: hovering shows the title (bold) and description.</summary>
+    /// <param name="AControl">Control to get the tooltip. <c>ShowHint</c> is turned on too. A child control whose
+    ///   own hint is empty inherits this tooltip (VCL walks up to the parent).</param>
+    /// <param name="ATitle">First line of the tooltip, usually the item name. Markup is stripped.</param>
+    /// <param name="AText">Description. An empty string removes the tooltip. Markup such as <c>&lt;b&gt;</c> is
+    ///   stripped (the tooltip string is built by <c>HintText</c>, which escapes the text).</param>
     /// <remarks>
-    ///   주의: 스키마 항목은 <c>TSettingField.Hint</c> 로 저절로 달린다 — 이것은 <b>손으로 그리는
-    ///   섹션</b>(<see cref="RegisterCustom"/>)이 같은 모양의 툴팁을 달라고 있다.
-    ///   주의: 항목 아래에 설명 라벨을 따로 놓지 않는다 — 항목마다 설명이 붙으면 정작 고르려는
-    ///   이름이 묻힌다. 놓치면 안 되는 경고만 그 자리에 둔다.
+    ///   Warning: schema items get it automatically through <c>TSettingField.Hint</c>; this exists so that
+    ///   hand-drawn sections (<see cref="RegisterCustom"/>) can attach the same kind of tooltip.
+    ///   Warning: do not put a separate description label below the item: with a description on every item, the
+    ///   names one wants to choose get buried. Put only warnings that must not be missed on the spot.
     /// </remarks>
     procedure SetItemHint(AControl: TControl; const ATitle, AText: string);
 
-    /// <summary>프레임 하나를 카테고리로 더합니다 — 왼쪽 목록에서 고르면 오른쪽에 그 프레임이 나옵니다.</summary>
-    /// <param name="ACaption">목록에 보일 이름</param>
-    /// <param name="AFrameClass">.form 으로 디자인한 프레임의 클래스</param>
-    /// <param name="AGroup">목록의 그룹 머리(선택)</param>
-    /// <param name="AIconName">목록 항목의 아이콘(선택)</param>
+    /// <summary>Adds one frame as a category: choosing it in the left list shows the frame on the right.</summary>
+    /// <param name="ACaption">Name shown in the list</param>
+    /// <param name="AFrameClass">Class of a frame designed in .form</param>
+    /// <param name="AGroup">Group header in the list (optional)</param>
+    /// <param name="AIconName">Icon of the list item (optional)</param>
     /// <remarks>
-    ///   <c>Execute</c> 의 <c>ASetup</c> 안에서 부릅니다. 스키마 섹션과 한 창에 섞어 쓸 수 있고, 더한 차례대로
-    ///   스키마 뒤에 놓입니다. 프레임은 처음 고를 때 만들어지며 폭은 창을 따르고 높이는 디자인한 그대로입니다
-    ///   (넘치면 스크롤). 값 싣기·거두기는 프레임이 <see cref="ISettingsPage"/> 를 구현해 합니다.
+    ///   Call it inside <c>ASetup</c> of <c>Execute</c>. It can be mixed with schema sections in one window, and
+    ///   categories are placed after the schema in the order added. The frame is created when first chosen; its width
+    ///   follows the window and its height stays as designed (scrolls if it overflows). Loading and collecting values
+    ///   is done by the frame implementing <see cref="ISettingsPage"/>.
     /// </remarks>
     procedure AddCategory(const ACaption: string; AFrameClass: TCustomFrameClass;
       const AGroup: string = ''; const AIconName: string = ''); overload;
-    /// <summary>등록된 클래스 이름(<c>RegisterClass</c>)으로 카테고리를 더합니다.</summary>
+    /// <summary>Adds a category by a registered class name (<c>RegisterClass</c>).</summary>
     procedure AddCategory(const ACaption, AFrameClassName: string;
       const AGroup: string = ''; const AIconName: string = ''); overload;
 
-    /// <summary>모달 표시. True = 사용자가 적용(OK/Apply) 했음.</summary>
+    /// <summary>Shows modally. True = the user applied (OK/Apply).</summary>
     class function Execute(const ASchema: TSettingsSchema;
       const AStore: ISettingsStore; const AInitialSection: string = '';
       const ASetup: TProc<TSettingsForm> = nil): Boolean; overload; static;
-    /// <summary>스키마 없이 카테고리(프레임)만으로 된 설정 창을 띄웁니다.</summary>
-    /// <param name="ASetup">여기서 <c>AddCategory</c> 로 채우고, 필요하면 <c>SetTitle</c>·<c>Width</c>·<c>Height</c> 를 정합니다.</param>
+    /// <summary>Shows a settings window made only of categories (frames), without a schema.</summary>
+    /// <param name="ASetup">Fill here with <c>AddCategory</c>, and set <c>SetTitle</c>, <c>Width</c>, <c>Height</c>
+    /// if needed.</param>
     class function Execute(const ASetup: TProc<TSettingsForm>): Boolean; overload; static;
 
-    /// <summary>True 면 푸터 왼쪽에 「기본값」 단추를 둡니다(<c>ASetup</c> 안에서 정함). 기본 False.</summary>
-    /// <remarks>누르면 보이는 카테고리의 프레임에 <see cref="ISettingsPageDefaults"/> 가 불립니다.</remarks>
+    /// <summary>If True, puts a "Defaults" button on the left of the footer (set inside <c>ASetup</c>). Default
+/// False.</summary>
+    /// <remarks>Pressing it calls <see cref="ISettingsPageDefaults"/> on the frame of the visible
+    /// category.</remarks>
     property DefaultsButton: Boolean read FDefaultsButton write FDefaultsButton default False;
 
-    /// <summary>배치 방식. 기본 <c>slClassic</c>.</summary>
+    /// <summary>Layout style. Default <c>slClassic</c>.</summary>
     /// <remarks>
-    ///   주의: <b><c>Execute</c> 의 <c>ASetup</c> 안에서 준다.</b> 그 콜백은 <c>BuildNav</c>
-    ///   <b>앞</b>에 불리므로, 거기서 정한 값이 목록을 짓는 데 쓰인다. 다 지은 뒤에 바꾸면
-    ///   아무 일도 일어나지 않는다(다시 짓지 않는다).
+    ///   Warning: give it inside <c>ASetup</c> of <c>Execute</c>. That callback is called before
+    ///   <c>BuildNav</c>, so the value set there is used to build the list. Changing it after building does nothing
+    ///   (nothing is rebuilt).
     /// </remarks>
     property Layout: TSettingsLayout read FLayout write SetLayout default slClassic;
 
-    /// <summary>Apply/OK 로 저장된 직후 호출 (영속화 + 라이브 적용용).</summary>
+    /// <summary>Called right after saving by Apply/OK (for persisting and live application).</summary>
     property OnApplied: TProc read FOnApplied write FOnApplied;
   end;
 

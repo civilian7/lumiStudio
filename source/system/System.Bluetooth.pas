@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   이 PC 의 블루투스 라디오와 짝지은 장치를 읽습니다. 새 장치를 찾거나 짝짓지 않습니다.
+///   Reads the Bluetooth radios of this PC and the paired devices. Does not discover or pair new devices.
 /// </summary>
 /// <remarks>
 ///   <code>
@@ -8,10 +8,10 @@
 ///       Memo1.Lines.Add(Device.Name);
 ///   </code>
 ///
-///   <para><b>나오지 않는 것.</b> Windows 의 이 API 는 기본 블루투스(BR/EDR) 장치를 준다. 저전력(LE)만 쓰는 장치(많은 마우스와
-///   센서)는 나오지 않는다.</para>
-///   <para>관리자가 아니어도 된다. 라디오가 없거나 꺼져 있으면, 또는 블루투스를 지원하지 않는 Windows(Server)면 <c>Radios</c> 가
-///   비어 있다. 어느 스레드에서 불러도 된다.</para>
+///   <para>What does not appear. This Windows API gives classic Bluetooth (BR/EDR) devices. Devices that only use
+///   low energy (LE) (many mice and sensors) do not appear.</para>
+///   <para>Administrator rights are not needed. If there is no radio or it is off, or on Windows without Bluetooth
+///   support (Server), <c>Radios</c> is empty. May be called from any thread.</para>
 /// </remarks>
 unit System.Bluetooth;
 
@@ -23,34 +23,34 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>장치가 스스로 말한 종류.</summary>
+  /// <summary>The kind the device reports for itself.</summary>
   TBluetoothKind = (bkOther, bkComputer, bkPhone, bkNetwork, bkAudio, bkInput, bkImaging, bkWearable, bkToy, bkHealth);
 
-  /// <summary>이 PC 의 라디오.</summary>
+  /// <summary>A radio of this PC.</summary>
   TBluetoothRadio = record
-    /// <summary>주변에 보이는 이름. 보통 PC 의 이름.</summary>
+    /// <summary>Name visible to others nearby. Usually the PC's name.</summary>
     Name: string;
     /// <summary><c>A0:B1:C2:D3:E4:F5</c>.</summary>
     Address: string;
   end;
 
-  /// <summary>짝지은 장치.</summary>
+  /// <summary>A paired device.</summary>
   TBluetoothDevice = record
     Name: string;
     Address: string;
     Kind: TBluetoothKind;
-    /// <summary>지금 연결되어 있는지.</summary>
+    /// <summary>Whether it is connected now.</summary>
     Connected: Boolean;
-    /// <summary>인증하고 짝지었는지. False 면 이 PC 가 기억만 한다.</summary>
+    /// <summary>Whether it is authenticated and paired. If False this PC only remembers it.</summary>
     Paired: Boolean;
   end;
 
-  /// <summary>블루투스 조회.</summary>
+  /// <summary>Bluetooth query.</summary>
   TBluetooth = class
   public
-    /// <summary>켜져 있는 라디오. 없으면 빈 배열.</summary>
+    /// <summary>Radios that are on. Empty array if none.</summary>
     class function Radios: TArray<TBluetoothRadio>; static;
-    /// <summary>짝지었거나 기억하는 장치. 라디오가 없으면 예외(<c>EOSError</c>)가 난다: 짝지은 장치가 없는 것과 다르다.</summary>
+    /// <summary>Paired or remembered devices. Raises (<c>EOSError</c>) if there is no radio: different from having no paired devices.</summary>
     class function Devices: TArray<TBluetoothDevice>; static;
   end;
 

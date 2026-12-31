@@ -1,15 +1,15 @@
 ﻿/// <summary>
-///   선모양·선굵기를 <b>그림으로</b> 고르는 콤보 두 종.
+///   Two combos that choose line style and line width by picture.
 /// </summary>
 /// <remarks>
-///   선을 고르는 칸에 '파선'이라고 써 두면 고르는 사람이 글자를 읽고 머릿속에서 선을 그려야
-///   한다. 이 둘은 항목 자리에 <b>그 선을 실제로 그린다</b>.
-///   <para>바탕은 <see cref="Vcl.ComboBox.TComboBox"/> 의 <c>OwnerDraw</c> + <c>DrawComboItem</c>
-///   훅이다. 닫힌 칸과 드롭다운 목록에 같은 그리기 코드가 쓰이므로, 펼쳤을 때와 닫았을 때가
-///   달라 보이지 않는다.</para>
-///   <para>주의: 값과 <c>ItemIndex</c> 를 <b>따로 들지 않는다</b>. 값은 언제나 현재 인덱스에서
-///   읽는다 — 필드와 인덱스를 둘 다 들고 <c>Click</c> 마다 손으로 맞추면, 코드로 값을 바꿀 때
-///   둘이 어긋난다.</para>
+///   If a line selection cell says '파선', the chooser must read the word and draw the line in their head. These two
+///   actually draw the line in the item place.
+///   <para>Based on <c>OwnerDraw</c> + the <c>DrawComboItem</c> hook of <see cref="Vcl.ComboBox.TComboBox"/>. The same
+///   drawing code is used for the closed cell and the drop-down list, so they do not look different open and
+///   closed.</para>
+///   <para>Warning: the value and <c>ItemIndex</c> are not held separately. The value is always read from the
+///   current index — holding both a field and an index and syncing them by hand on each <c>Click</c> makes them
+///   diverge when the value is changed in code.</para>
 /// </remarks>
 unit Vcl.LineCombos;
 
@@ -28,32 +28,32 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>선모양.</summary>
+  /// <summary>Line style.</summary>
   /// <remarks>
-  ///   주의: <c>TPenStyle</c> 로는 모자란다 — GDI 펜에는 <b>이중선</b>이 없고, 도면·리포트
-  ///   테두리에서는 그것이 흔히 쓰인다. 그래서 자체 열거형을 둔다.
-  ///   주의: <b>순서를 바꾸거나 중간에 끼워 넣지 말 것</b> — 서수가 <c>.dfm</c> 과 문서에
-  ///   저장된다. 새 값은 <b>끝에만</b> 덧붙인다.
+  ///   Warning: <c>TPenStyle</c> is not enough — GDI pens have no double line, which is common in drawing and
+  ///   report borders. So it has its own enumeration.
+  ///   Warning: do not reorder or insert in the middle — ordinals are stored in the form file and documents.
+  ///   Append new values only at the end.
   /// </remarks>
   TLineStyleKind = (
-    /// <summary>실선.</summary>
+    /// <summary>Solid line.</summary>
     lskSolid,
-    /// <summary>파선.</summary>
+    /// <summary>Dashed line.</summary>
     lskDash,
-    /// <summary>점선.</summary>
+    /// <summary>Dotted line.</summary>
     lskDot,
-    /// <summary>일점쇄선.</summary>
+    /// <summary>Dash-dot line.</summary>
     lskDashDot,
-    /// <summary>이점쇄선.</summary>
+    /// <summary>Dash-dot-dot line.</summary>
     lskDashDotDot,
-    /// <summary>이중 실선. GDI 펜에는 없어 두 줄로 그린다.</summary>
+    /// <summary>Double solid line. Not in GDI pens, so drawn as two lines.</summary>
     lskDouble,
-    /// <summary>성긴 점선.</summary>
+    /// <summary>Sparse dotted line.</summary>
     lskAltDot
   );
 
   /// <summary>
-  ///   선모양 콤보 — 실선 / 파선 / 점선 / 일점쇄선 / 이점쇄선 / 이중선 / 성긴점선.
+  ///   Line style combo: solid / dashed / dotted / dash-dot / dash-dot-dot / double / sparse dotted.
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
   TLineStyleComboBox = class(TComboBox)
@@ -65,35 +65,35 @@ type
   protected
     procedure DrawComboItem(AD2D: TD2DCanvas; AIndex: Integer; const ARect: TRect;
       ASelected, AHover: Boolean; var AHandled: Boolean); override;
-    /// <summary>언제나 False — 목록은 생성자가 채우는 고정 목록이다(화면 문구라 <c>.dfm</c> 에 두지 않는다).</summary>
+    /// <summary>Always False: the list is a fixed list filled by the constructor (it is screen text, so it is not kept
+/// in the form file).</summary>
     /// <returns>False.</returns>
     function  IsItemsStored: Boolean; override;
-    /// <summary>언제나 False — 고른 값은 <c>Kind</c> 로 저장된다.</summary>
+    /// <summary>Always False: the chosen value is stored as <c>Kind</c>.</summary>
     /// <returns>False.</returns>
     function  IsItemIndexStored: Boolean; override;
-    /// <summary>언제나 False — 글자는 고른 항목의 이름이다.</summary>
+    /// <summary>Always False: the text is the name of the chosen item.</summary>
     /// <returns>False.</returns>
     function  IsTextStored: Boolean; override;
   public
     constructor Create(AOwner: TComponent); override;
   published
-    /// <summary>고른 선모양.</summary>
+    /// <summary>Chosen line style.</summary>
     property Kind: TLineStyleKind read GetKind write SetKind default lskSolid;
     /// <summary>
-    ///   고른 선모양을 GDI <c>TPenStyle</c> 로. 목록에 없는 값을 넣으면 실선으로 떨어집니다.
+    ///   The chosen line style as GDI <c>TPenStyle</c>. Assigning a value not in the list falls to solid.
     /// </summary>
     /// <remarks>
-    ///   주의: <c>TPenStyle</c> 로 표현할 수 없는 모양(<c>lskDouble</c>)은 <c>psSolid</c> 로
-    ///   읽힌다 — <b>값이 손실된다</b>. GDI 로 넘길 때만 쓰고, 저장·비교는
-    ///   <see cref="Kind"/> 로 하십시오.
+    ///   Warning: a style <c>TPenStyle</c> cannot express (<c>lskDouble</c>) reads as <c>psSolid</c> — the value is
+    ///   lost. Use it only when passing to GDI, and save and compare with <see cref="Kind"/>.
     /// </remarks>
     property LineStyle: TPenStyle read GetLineStyle write SetLineStyle stored False default psSolid;
-    /// <summary>항목을 선 견본으로 그린다. 기본 True.</summary>
+    /// <summary>Draws items as line samples. Default True.</summary>
     property OwnerDraw default True;
   end;
 
   /// <summary>
-  ///   선굵기 콤보 — 1 / 1.5 / 2 / 3 pt.
+  ///   Line width combo: 1 / 1.5 / 2 / 3 pt.
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
   TLineWidthComboBox = class(TComboBox)
@@ -104,42 +104,43 @@ type
   protected
     procedure DrawComboItem(AD2D: TD2DCanvas; AIndex: Integer; const ARect: TRect;
       ASelected, AHover: Boolean; var AHandled: Boolean); override;
-    /// <summary>언제나 False — 목록은 생성자가 채우는 고정 목록이다(화면 문구라 <c>.dfm</c> 에 두지 않는다).</summary>
+    /// <summary>Always False: the list is a fixed list filled by the constructor (it is screen text, so it is not kept
+/// in the form file).</summary>
     /// <returns>False.</returns>
     function  IsItemsStored: Boolean; override;
-    /// <summary>언제나 False — 고른 값은 <c>LineWidth</c> 로 저장된다.</summary>
+    /// <summary>Always False: the chosen value is stored as <c>LineWidth</c>.</summary>
     /// <returns>False.</returns>
     function  IsItemIndexStored: Boolean; override;
-    /// <summary>언제나 False — 글자는 고른 항목의 이름이다.</summary>
+    /// <summary>Always False: the text is the name of the chosen item.</summary>
     /// <returns>False.</returns>
     function  IsTextStored: Boolean; override;
   public
     constructor Create(AOwner: TComponent); override;
   published
     /// <summary>
-    ///   고른 선굵기(pt). 목록에 없는 값을 넣으면 <b>가장 가까운</b> 항목이 선택됩니다.
+    ///   Chosen line width (pt). Assigning a value not in the list selects the closest item.
     /// </summary>
     property LineWidth: Single read GetLineWidth write SetLineWidth stored IsLineWidthStored;
-    /// <summary>항목을 선 견본으로 그린다. 기본 True.</summary>
+    /// <summary>Draws items as line samples. Default True.</summary>
     property OwnerDraw default True;
   end;
 
-/// <summary>선모양의 표시 이름.</summary>
+/// <summary>Display name of a line style.</summary>
 function LineStyleName(AKind: TLineStyleKind): string;
 
 /// <summary>
-///   선모양 미리보기를 그린다 — 콤보 항목과 <b>똑같은 모습</b>이 필요한 곳에서 쓴다.
+///   Draws a line style preview: used where exactly the same look as the combo items is needed.
 /// </summary>
-/// <param name="AD2D">그릴 캔버스.</param>
-/// <param name="ARect">항목 영역. 선은 세로 가운데에 온다.</param>
-/// <param name="APPI">현재 DPI. 96 기준 논리 치수를 이 값으로 올린다.</param>
-/// <param name="AKind">선모양.</param>
-/// <param name="AWidth">선 굵기(pt).</param>
-/// <param name="ALabel">선 오른쪽에 적을 이름. 빈 문자열이면 선만.</param>
-/// <param name="AColor">선·글자 색.</param>
+/// <param name="AD2D">Canvas to draw on.</param>
+/// <param name="ARect">Item area. The line goes at the vertical center.</param>
+/// <param name="APPI">Current DPI. Logical dimensions at 96 are scaled up to this.</param>
+/// <param name="AKind">Line style.</param>
+/// <param name="AWidth">Line width (pt).</param>
+/// <param name="ALabel">Name written right of the line. Only the line if an empty string.</param>
+/// <param name="AColor">Line and text color.</param>
 /// <remarks>
-///   주의: <b>대시 규칙을 호출부가 다시 적지 않게</b> 내보낸다. 같은 모양을 두 곳에서
-///   따로 그리면 한쪽만 고쳐져 목록과 미리보기가 달라진다.
+///   Warning: exported so callers do not write the dash rules again. Drawing the same style separately in two
+///   places leads to only one being fixed, making list and preview differ.
 /// </remarks>
 procedure DrawLineStylePreview(AD2D: TD2DCanvas; const ARect: TRect; APPI: Integer;
   AKind: TLineStyleKind; AWidth: Single; const ALabel: string; AColor: TColor);

@@ -23,22 +23,22 @@ uses
 type
   TPoolEvent = procedure(AOwner: Pointer; const AEvent: TBackendEvent);
 
-  /// <summary>사건의 주인이 되는 것의 첫 필드.</summary>
+  /// <summary>The first field of what owns an event.</summary>
   PPoolTarget = ^TPoolTarget;
   TPoolTarget = record
     OnEvent: TPoolEvent;
   end;
 
-  /// <summary>풀 이름 하나. 낸 쪽은 붙잡지 않는다: 푸는 쪽이 해제한다.</summary>
+  /// <summary>One name to resolve. The issuer does not hold on to it: the resolving side frees it.</summary>
   TNameRequest = class abstract
   strict private
     FHost: string;
     FPort: Word;
   public
     constructor Create(const AHost: string; APort: Word);
-    /// <summary>거짓이면 풀지 않고 버린다.</summary>
+    /// <summary>If False, discard without resolving.</summary>
     function IsWanted: Boolean; virtual; abstract;
-    /// <summary>푸는 스레드에서 한 번. AFailure 는 OS 의 번호이고 0 이면 주소가 하나 이상 있다.</summary>
+    /// <summary>Once on the resolving thread. AFailure is the OS error number; if 0 there is at least one address.</summary>
     procedure Answer(const AAddresses: TArray<TNetAddress>; AFailure: Integer); virtual; abstract;
     property Host: string read FHost;
     property Port: Word read FPort;
@@ -59,25 +59,26 @@ type
     procedure RunLoop(AThread: TNetThread);
     procedure RouseOne;
   public
-    /// <param name="AThreads">0 이면 논리 CPU 수의 두 배와 하나.</param>
+    /// <param name="AThreads">If 0, twice the number of logical CPUs plus one.</param>
     constructor Create(AThreads: Integer = 0);
-    /// <summary>이 묶음을 쓰는 것이 모두 없어진 뒤에 부른다. 프로그램이 끝나는 중이면 아무것도 거두지 않는다.</summary>
+    /// <summary>Call after everything using this pool is gone. If the program is ending, nothing is collected.</summary>
     destructor Destroy; override;
-    /// <summary>프로세스가 나눠 쓰는 묶음. 처음 부를 때 만들고 프로세스가 끝날 때까지 둔다.</summary>
+    /// <summary>The pool the process shares. Created on the first call and kept until the process ends.</summary>
     class function Shared: TNetPool; static;
-    /// <summary>주인에게 bkPosted 사건을 보낸다. ACode 는 1 이상.</summary>
+    /// <summary>Sends a bkPosted event to the owner. ACode is 1 or more.</summary>
     function Post(AOwner: Pointer; ACode: Integer): Boolean;
-    /// <summary>이 묶음의 스레드가 묶음의 일이 끝나기를 기다리기 직전과 직후에 부른다. 기다리는 동안 대신할
-    /// 스레드가 모자라면 만든다. 묶음 밖의 스레드에서는 아무 일도 하지 않는다.</summary>
+    /// <summary>A thread of this pool calls these just before and just after waiting for the pool's work to finish. If there
+    /// are not enough threads to stand in while waiting, they are created. On a thread outside the pool nothing
+    /// happens.</summary>
     class procedure BeginBlocking; static;
     class procedure EndBlocking; static;
-    /// <summary>이름을 전용 스레드 둘에서 푼다. 부른 스레드는 기다리지 않는다. 두 스레드는 묶음이 아니라 프로세스의
-    /// 것이다: OS 의 이름 풀기는 멈출 수 없어서, 묶음을 없애는 쪽이 그것을 기다리면 안 된다.</summary>
+    /// <summary>Resolves names on two dedicated threads. The caller does not wait. The two threads belong to the process, not
+    /// to a pool: OS name resolution cannot be stopped, so whoever destroys a pool must not wait for it.</summary>
     class procedure Resolve(ARequest: TNameRequest); static;
     class property Current: TNetPool read GetCurrent;
     property Queue: TBackendQueue read FQueue;
     property Wheel: TDeadlineWheel read FWheel;
-    /// <summary>지금 일을 기다리는 스레드가 있는가. 물은 순간의 답이다.</summary>
+    /// <summary>Whether there is a thread waiting for work now. The answer at the moment of asking.</summary>
     property HasIdleThread: Boolean read GetHasIdleThread;
   end;
 

@@ -1,6 +1,6 @@
-﻿/// <summary>축/격자 렌더러 — 스케일이 산출한 틱을 격자선·축선·틱 마크·라벨·제목으로 그린다.
-/// 축별 스타일(TChartAxisSpec: 선·틱·격자·라벨 글꼴·제목)을 모두 반영. InnerTick 지원.
-/// 1px 선은 +0.5 crisp 오프셋으로 픽셀 정렬.</summary>
+﻿/// <summary>Axis/grid renderer: draws the ticks computed by the scale as grid lines, axis lines, tick marks, labels
+/// and titles. Reflects all per-axis styles (TChartAxisSpec: line, tick, grid, label font, title). Supports InnerTick.
+/// 1px lines are pixel-aligned with a +0.5 crisp offset.</summary>
 unit Charting.Axis;
 
 interface
@@ -14,26 +14,29 @@ uses
 {$ENDREGION}
 
 const
-  /// <summary>틱 마크와 라벨 사이 간격(px).</summary>
+  /// <summary>Gap between the tick mark and the label (px).</summary>
   LABEL_GAP = 2;
 
 type
-  /// <summary>축/격자 렌더러 — 상태 없음, 클래스 메서드.</summary>
+  /// <summary>Axis/grid renderer: stateless, class methods.</summary>
   TChartAxisRenderer = class
   public
-    /// <summary>plot 영역 내부 격자선 (트레이스보다 먼저 — 아래 깔림).</summary>
+    /// <summary>Grid lines inside the plot area (before the traces, so they lie underneath).</summary>
     class procedure DrawGrid(const ACtx: TChartRenderContext; const ACanvas: TCanvasBase;
       ALayout: TChartLayout);
-    /// <summary>축선 + 틱 마크 + 틱 라벨 + 제목 (트레이스 이후 — plot 바깥 영역).</summary>
+    /// <summary>Axis lines + tick marks + tick labels + titles (after the traces; the area outside the plot).</summary>
     class procedure DrawAxes(const ACtx: TChartRenderContext; const ACanvas: TCanvasBase;
       ALayout: TChartLayout);
-    /// <summary>X 축 라벨 행의 높이(px). 회전 라벨은 회전한 바운딩 높이이고, 라벨을 숨긴 축은 0.</summary>
+    /// <summary>Height of the X axis label row (px). For rotated labels it is the rotated bounding height, and 0 for an
+/// axis with hidden labels.</summary>
     class function LabelBandHeight(const ACanvas: TCanvasBase; AAxis: TChartAxisSpec;
       const ATicks: TArray<TChartTick>): Single;
-    /// <summary>Y 축 라벨 열의 폭(px) — 가장 넓은 라벨. 회전 라벨은 회전한 바운딩 폭이고, 라벨을 숨긴 축은 0.</summary>
+    /// <summary>Width of the Y axis label column (px): the widest label. For rotated labels it is the rotated bounding
+/// width, and 0 for an axis with hidden labels.</summary>
     class function LabelBandWidth(const ACanvas: TCanvasBase; AAxis: TChartAxisSpec;
       const ATicks: TArray<TChartTick>): Single;
-    /// <summary>범주 축에서 이웃한 두 라벨이 겹치지 않을 최소 간격(px). <c>AHorizontal</c> 은 X 축.</summary>
+    /// <summary>Minimum spacing (px) at which two adjacent labels on a category axis do not overlap. <c>AHorizontal</c>
+/// is the X axis.</summary>
     class function CategoryPitch(const ACanvas: TCanvasBase; AAxis: TChartAxisSpec; AHorizontal: Boolean): Single;
   end;
 

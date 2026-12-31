@@ -22,27 +22,27 @@ uses
 {$ENDREGION}
 
 const
-  /// <summary>RequestID 가 번호를 두는 자리(THttpContext.Items).</summary>
+  /// <summary>Where RequestID keeps the number (THttpContext.Items).</summary>
   RequestIdItem = 'request-id';
 
 type
-  /// <summary>다른 출처의 페이지에 무엇을 허락할지. Default 는 모든 출처, 쿠키 없음이다.</summary>
+  /// <summary>What to allow pages of other origins. Default is all origins, no cookies.</summary>
   TCorsRules = record
-    /// <summary>허락할 출처(<c>https://app.example.com</c>). 비면 모두.</summary>
+    /// <summary>Allowed origins (<c>https://app.example.com</c>). All if empty.</summary>
     Origins: TArray<string>;
     Methods: string;
-    /// <summary>허락할 요청 헤더. 비면 사전 요청이 물은 것을 그대로 허락한다.</summary>
+    /// <summary>Allowed request headers. If empty, what the preflight asks for is allowed as is.</summary>
     RequestHeaders: string;
-    /// <summary>페이지가 읽어도 되는 응답 헤더.</summary>
+    /// <summary>Response headers the page may read.</summary>
     ExposedHeaders: string;
-    /// <summary>쿠키와 인증 헤더를 허락한다. Origins 가 비어 있으면 예외다.</summary>
+    /// <summary>Allows cookies and authentication headers. Raises if Origins is empty.</summary>
     AllowCredentials: Boolean;
-    /// <summary>브라우저가 사전 요청의 답을 기억할 초. 0 이면 적지 않는다.</summary>
+    /// <summary>Seconds the browser remembers the preflight answer. Not written if 0.</summary>
     MaxAgeSec: Integer;
     class function Default: TCorsRules; static;
   end;
 
-  /// <summary>보안 헤더의 값. 빈 것은 내지 않는다.</summary>
+  /// <summary>Values of the security headers. Empty ones are not sent.</summary>
   TSecurityHeaderRules = record
     FrameOptions: string;
     ReferrerPolicy: string;
@@ -51,31 +51,32 @@ type
     class function Default: TSecurityHeaderRules; static;
   end;
 
-  /// <summary>라우트보다 먼저 도는 처리기들.</summary>
+  /// <summary>Handlers that run before routes.</summary>
   THttpFilters = class
   public
-    /// <summary>다른 출처의 페이지가 부를 수 있게 한다. 사전 요청(OPTIONS)에는 여기서 답한다.</summary>
+    /// <summary>Lets pages of other origins call. Preflight (OPTIONS) is answered here.</summary>
     class function Cors: THttpHandler; overload; static;
     class function Cors(const ARules: TCorsRules): THttpHandler; overload; static;
-    /// <summary>브라우저가 이 이름을 https 로만 열게 한다. https 로 온 요청의 답에만 붙는다(RFC 6797 7.2).</summary>
+    /// <summary>Makes the browser open this name only over https. Attached only to answers of requests that came over https
+/// (RFC 6797 7.2).</summary>
     class function Hsts(AMaxAgeSec: Integer = 31536000; AIncludeSubDomains: Boolean = True): THttpHandler; static;
-    /// <summary>답을 어디에도 남기지 않게 한다(Cache-Control: no-store).</summary>
+    /// <summary>Keeps the answer from being stored anywhere (Cache-Control: no-store).</summary>
     class function NoCache: THttpHandler; static;
     class function SecurityHeaders: THttpHandler; overload; static;
     class function SecurityHeaders(const ARules: TSecurityHeaderRules): THttpHandler; overload; static;
-    /// <summary>상대 주소마다 AWindowSec 초에 AMaxRequests 개까지. 넘으면 429 와 Retry-After 다. IPv6 은 앞 64비트를 한 상대로
-    ///   센다. 프록시 뒤에서는 모든 요청이 프록시의 것으로 세어진다.</summary>
+    /// <summary>Up to AMaxRequests per AWindowSec seconds for each peer address. Beyond it 429 with Retry-After. IPv6 counts
+    ///   the first 64 bits as one peer. Behind a proxy all requests are counted as the proxy's.</summary>
     class function RateLimit(AMaxRequests, AWindowSec: Integer): THttpHandler; static;
-    /// <summary>요청에 번호를 붙여 답에도 싣는다. 온 번호가 쓸 만하면(글자, 숫자, - _ . 로 64자까지) 그것을 쓴다. 처리기는
-    ///   RequestIdItem 으로 읽는다.</summary>
+    /// <summary>Gives the request a number and puts it in the answer too. If the incoming number is usable (up to 64 of
+    ///   letters, digits, - _ .) it is used. Handlers read it with RequestIdItem.</summary>
     class function RequestID(const AHeaderName: string = 'X-Request-ID'): THttpHandler; static;
-    /// <summary>요청을 다 받은 때부터 답의 머리가 나갈 때까지 걸린 시간(<c>12.3ms</c>).</summary>
+    /// <summary>Time from when the request was fully received until the answer's head goes out (<c>12.3ms</c>).</summary>
     class function ResponseTime(const AHeaderName: string = 'X-Response-Time'): THttpHandler; static;
-    /// <summary>메모리에 있는 200 답의 내용으로 ETag 를 만들고, 클라이언트가 이미 가진 것이면 304 로 바꾼다. 스트림과 파일은 건드리지
-    ///   않는다(파일의 태그는 Net.Http.Files 가 붙인다).</summary>
+    /// <summary>Makes an ETag from the content of a 200 answer in memory and turns it into 304 if the client already has it.
+    ///   Streams and files are not touched (Net.Http.Files attaches the tag for files).</summary>
     class function ETag: THttpHandler; static;
-    /// <summary>StaticFolder 와 같은 폴더에서, 클라이언트가 받는다면 옆에 있는 .br 이나 .gz 로 답한다. 없으면 넘어가므로 뒤에
-    ///   StaticFolder 를 둔다.</summary>
+    /// <summary>In the same folder as StaticFolder, answers with the adjacent .br or .gz if the client accepts it. Passes on
+    ///   if there is none, so put StaticFolder after it.</summary>
     class function PrecompressedStatic(const APrefix, AFolder: string): THttpHandler; static;
   end;
 

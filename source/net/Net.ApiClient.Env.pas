@@ -1,12 +1,14 @@
 ﻿/// <summary>
-///   lumi-api 환경과 변수 — <c>environments.json</c>(공유)·<c>environments.private.json</c>(비밀), <c>{{변수}}</c> 치환,
-///   비밀 경고.
+///   lumi-api environments and variables — <c>environments.json</c> (shared), <c>environments.private.json</c>
+///   (secret), <c>{{variable}}</c> substitution, secret warnings.
 /// </summary>
 /// <remarks>
-///   <para>값 찾는 순서: 동적 변수(<c>$guid</c> 등) → 응답에서 꺼낸 값(<c>TApiSession</c>) → 환경(비밀 파일이 공유 파일을
-///   덮음) → 컬렉션 변수.</para>
-///   <para>비밀 파일은 환경의 비밀 변수와, <c>*파일이름</c> 자리에 그 컬렉션의 비밀 값을 둔다.</para>
-///   <para>값이 <c>env:이름</c> 이면 그 환경 변수를 쓴다 — 비밀을 파일에 적지 않는 길이다.</para>
+///   <para>Value lookup order: dynamic variables (<c>$guid</c> etc.) → values taken from responses
+///   (<c>TApiSession</c>) → environment (the secret file overrides the shared file) → collection variables.</para>
+///   <para>The secret file holds the environment's secret variables, and the collection's secret values in the
+///   <c>*filename</c> place.</para>
+///   <para>If a value is <c>env:name</c>, that environment variable is used — a way to not write secrets in
+///   files.</para>
 /// </remarks>
 unit Net.ApiClient.Env;
 
@@ -19,21 +21,21 @@ uses
   Net.ApiClient.Model;
 
 const
-  /// <summary>공유 환경 파일 이름(git 에 넣는다).</summary>
+  /// <summary>Shared environment file name (goes into git).</summary>
   API_ENV_FILE = 'environments.json';
-  /// <summary>비밀 환경 파일 이름(git 에 넣지 않는다).</summary>
+  /// <summary>Secret environment file name (not put into git).</summary>
   API_ENV_PRIVATE_FILE = 'environments.private.json';
 
 type
-  /// <summary>환경 묶음 — 이름 → (변수 → 값).</summary>
+  /// <summary>Environment set — name → (variable → value).</summary>
   TApiEnvironments = class
   strict private
     type
       TEntry = class
         Name: string;
-        /// <summary>공유 파일의 값. 비밀 변수는 <c>env:</c> 로 이름만 남는다.</summary>
+        /// <summary>Values of the shared file. Secret variables remain only as names with <c>env:</c>.</summary>
         Shared: TApiKeyValues;
-        /// <summary>비밀 파일의 값.</summary>
+        /// <summary>Values of the secret file.</summary>
         Hidden: TApiKeyValues;
       end;
     var
@@ -48,43 +50,47 @@ type
     constructor Create;
     destructor Destroy; override;
     procedure Clear;
-    /// <summary>폴더의 두 파일을 읽는다(없으면 건너뜀).</summary>
+    /// <summary>Reads the two files of a folder (skips missing ones).</summary>
     procedure LoadFromFolder(const AFolder: string);
-    /// <summary>바뀐 파일만 쓴다.</summary>
+    /// <summary>Writes only the changed files.</summary>
     procedure SaveToFolder(const AFolder: string);
-    /// <summary>다른 폴더에 저장하기 전에 부른다. 그 폴더에 이미 있던 환경과 다른 컬렉션의 비밀 값을 합치고(같은 이름은
-    ///   이쪽 값), 여기 있던 컬렉션들의 비밀 값은 옮기지 않는다. 다음 <c>SaveToFolder</c> 가 모두 쓴다.</summary>
+    /// <summary>Call before saving to another folder. Merges the environments already in that folder and the secret
+    ///   values of other collections (for the same name, this side's value), and does not move the secret values of
+    ///   the collections that were here. The next <c>SaveToFolder</c> writes everything.</summary>
     procedure MoveToFolder(const AFolder: string);
-    /// <summary>읽은 뒤 바뀌었는가.</summary>
+    /// <summary>Whether it changed after reading.</summary>
     function Changed: Boolean;
-    /// <summary>같은 내용의 새 묶음(보내는 스레드에 넘긴다).</summary>
+    /// <summary>A new set with the same content (passed to the sending thread).</summary>
     function Clone: TApiEnvironments;
-    /// <summary>공유 값을 넣는다(시험·화면 편집).</summary>
+    /// <summary>Puts a shared value (tests, screen editing).</summary>
     procedure SetShared(const AEnv, AName, AValue: string);
-    /// <summary>비밀 값을 넣는다.</summary>
+    /// <summary>Puts a secret value.</summary>
     procedure SetPrivate(const AEnv, AName, AValue: string);
-    /// <summary>환경 이름들(파일에 나온 순서).</summary>
+    /// <summary>Environment names (in the order they appear in the file).</summary>
     function Names: TArray<string>;
     function Has(const AEnv: string): Boolean;
-    /// <summary>빈 환경을 더한다. 있는 이름이면 거짓.</summary>
+    /// <summary>Adds an empty environment. False if the name exists.</summary>
     function Add(const AEnv: string): Boolean;
     procedure Remove(const AEnv: string);
     function Rename(const AEnv, ANewName: string): Boolean;
-    /// <summary>한 환경의 변수들 — 비밀은 <c>Secret</c> 이고 값은 비밀 파일의 것이다.</summary>
+    /// <summary>Variables of one environment — secrets are <c>Secret</c> and their value is that of the secret
+/// file.</summary>
     function Variables(const AEnv: string): TApiKeyValues;
-    /// <summary>한 환경의 변수를 모두 바꾼다. <c>Secret</c> 인 것의 값은 비밀 파일로 간다.</summary>
+    /// <summary>Replaces all variables of one environment. The value of a <c>Secret</c> one goes to the secret
+/// file.</summary>
     procedure SetVariables(const AEnv: string; const AVariables: TApiKeyValues);
-    /// <summary>한 환경의 값 — 비밀이 공유를 덮고, <c>env:</c> 는 풀린다. 없으면 빈 값과 False.</summary>
+    /// <summary>A value of one environment — secret overrides shared, and <c>env:</c> is resolved. If absent, an
+/// empty value and False.</summary>
     function TryGet(const AEnv, AName: string; out AValue: string): Boolean;
-    /// <summary>공유 파일에 비밀처럼 보이는 값이 적혀 있으면 경고 문장들.</summary>
+    /// <summary>Warning sentences if a value that looks secret is written in the shared file.</summary>
     function SharedSecretWarnings: TArray<string>;
-    /// <summary>비밀 파일에 둔 이 컬렉션의 비밀 값을 빈 자리에 채운다.</summary>
+    /// <summary>Fills the empty places with this collection's secret values kept in the secret file.</summary>
     procedure RestoreSecrets(const ACollection: TApiCollection; const AFileName: string);
-    /// <summary>이 컬렉션의 비밀 값을 비밀 파일로 옮겨 적는다(<c>SaveToFolder</c> 가 쓴다).</summary>
+    /// <summary>Moves this collection's secret values into the secret file (<c>SaveToFolder</c> writes it).</summary>
     procedure KeepSecrets(const ACollection: TApiCollection; const AFileName: string);
   end;
 
-  /// <summary>응답에서 꺼낸 값들. 파일에 남지 않는다. 아무 스레드에서나 부른다.</summary>
+  /// <summary>Values taken from responses. Not kept in a file. Callable from any thread.</summary>
   TApiSession = class
   strict private
     FLock: TCriticalSection;
@@ -98,20 +104,20 @@ type
     procedure Clear;
   end;
 
-  /// <summary>치환 결과.</summary>
+  /// <summary>Substitution result.</summary>
   TApiExpandResult = record
     Text: string;
-    /// <summary>값을 찾지 못한 변수 이름(그대로 <c>{{이름}}</c> 로 남는다).</summary>
+    /// <summary>Names of variables whose values were not found (they remain as <c>{{name}}</c>).</summary>
     Missing: TArray<string>;
   end;
 
-  /// <summary>변수 값을 찾는 함수. 찾으면 True.</summary>
+  /// <summary>Function that finds a variable value. True if found.</summary>
   TApiLookup = reference to function(const AName: string; out AValue: string): Boolean;
 
-  /// <summary>변수의 값이 온 곳.</summary>
+  /// <summary>Where a variable's value came from.</summary>
   TApiOrigin = (aorNone, aorDynamic, aorCaptured, aorEnvironment, aorCollection);
 
-  /// <summary>요청이 쓰는 변수 하나.</summary>
+  /// <summary>One variable the request uses.</summary>
   TApiVariable = record
     Name: string;
     Value: string;
@@ -119,7 +125,8 @@ type
     Secret: Boolean;
   end;
 
-  /// <summary>보내는 동안 바뀌지 않는 것들의 사본 — 화면이 그 사이에 고쳐도 되게.</summary>
+  /// <summary>A copy of the things that do not change while sending — so that the screen may edit them
+/// meanwhile.</summary>
   TApiContext = class
   strict private
     FVariables: TApiKeyValues;
@@ -129,17 +136,17 @@ type
     FSession: TApiSession;
     FBaseFolder: string;
   public
-    /// <param name="ASession">사본을 만들지 않는다 — 이 객체보다 오래 있어야 한다. nil 이면 없음.</param>
-    /// <param name="ABaseFolder">상대 경로의 기준(컬렉션 파일의 폴더).</param>
+    /// <param name="ASession">No copy is made — it must live longer than this object. nil means none.</param>
+    /// <param name="ABaseFolder">Base of relative paths (the folder of the collection file).</param>
     constructor Create(const ACollection: TApiCollection; const AEnvs: TApiEnvironments; const AEnvName: string;
       ASession: TApiSession; const ABaseFolder: string);
     destructor Destroy; override;
     function Find(const AName: string; out AVariable: TApiVariable): Boolean;
     function Lookup: TApiLookup;
     function Expand(const AText: string): string;
-    /// <summary>이 자리에서 비밀인 값 모두(가리는 데 쓴다).</summary>
+    /// <summary>All values that are secret at this place (used to hide them).</summary>
     function Secrets: TArray<string>;
-    /// <summary>상대 경로를 컬렉션 파일의 폴더부터 푼다.</summary>
+    /// <summary>Resolves a relative path from the folder of the collection file.</summary>
     function FullPath(const AFileName: string): string;
     property Options: TApiOptions read FOptions;
     property Session: TApiSession read FSession;
@@ -147,31 +154,32 @@ type
   end;
 
 /// <summary>
-///   <c>{{이름}}</c> 를 값으로 바꾼다. 값 안의 <c>{{...}}</c> 도 다시 바꾼다(최대 5단).
-///   동적 변수: <c>$guid</c>, <c>$timestamp</c>(유닉스 초), <c>$isoTimestamp</c>, <c>$randomInt</c>.
+///   Replaces <c>{{name}}</c> with the value. <c>{{...}}</c> inside a value is replaced again (at most 5 levels).
+///   Dynamic variables: <c>$guid</c>, <c>$timestamp</c> (Unix seconds), <c>$isoTimestamp</c>, <c>$randomInt</c>.
 /// </summary>
 function ApiExpand(const AText: string; const ALookup: TApiLookup): TApiExpandResult;
 
-/// <summary>환경 + 컬렉션 변수로 찾는 함수를 만든다. <c>AEnv</c> 가 비면 컬렉션 변수만.</summary>
+/// <summary>Makes a function that looks up environment + collection variables. If <c>AEnv</c> is empty, only
+/// collection variables.</summary>
 function ApiLookupOf(const AEnvs: TApiEnvironments; const AEnv: string;
   const ACollection: TApiCollection): TApiLookup;
 
-/// <summary><c>env:이름</c> 이면 환경 변수 값, 아니면 그대로.</summary>
+/// <summary>The environment variable value if <c>env:name</c>, otherwise as is.</summary>
 function ApiResolveEnvRef(const AValue: string): string;
 
-/// <summary>이름이 비밀처럼 보이는가(password·secret·token·apikey…).</summary>
+/// <summary>Whether a name looks secret (password, secret, token, apikey…).</summary>
 function ApiLooksSecret(const AName: string): Boolean;
 
-/// <summary>컬렉션에 비밀이 그대로 적혀 있으면 경고 문장들(변수·인증).</summary>
+/// <summary>Warning sentences if secrets are written as is in the collection (variables, authentication).</summary>
 function ApiCollectionSecretWarnings(const ACollection: TApiCollection): TArray<string>;
 
-/// <summary>글 속의 비밀 값을 <c>***</c> 로 — URL 인코딩과 JSON 이스케이프 꼴까지.</summary>
+/// <summary>Secret values in text to <c>***</c> — including the URL-encoded and JSON-escaped forms.</summary>
 function ApiMask(const AText: string; const ASecrets: TArray<string>): string;
 
-/// <summary>요청이 쓰는 변수들(나온 순서, 한 번씩).</summary>
+/// <summary>Variables the request uses (in order of appearance, once each).</summary>
 function ApiVariablesOf(const AItem: TApiItem; const AContext: TApiContext): TArray<TApiVariable>;
 
-/// <summary>git 저장소 안인데 비밀 파일이 <c>.gitignore</c> 에 없는가.</summary>
+/// <summary>Whether it is inside a git repository and the secret file is not in <c>.gitignore</c>.</summary>
 function ApiPrivateFileExposed(const AFolder: string): Boolean;
 
 implementation

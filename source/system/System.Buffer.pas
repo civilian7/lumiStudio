@@ -1,7 +1,7 @@
 ﻿/// <summary>
-///   버퍼 프리미티브 — TByteBuffer(타입드 이진 writer/reader),
-///     TRingBuffer&lt;T&gt;(고정용량 순환 FIFO), TByteArrayPool(.NET 스타일 배열 풀).
-///     ByteBuffer/RingBuffer 는 단일스레드용, ArrayPool 은 스레드안전.
+///   Buffer primitives: TByteBuffer (typed binary writer/reader),
+///     TRingBuffer&lt;T&gt; (fixed-capacity circular FIFO), TByteArrayPool (.NET style array pool).
+///     ByteBuffer/RingBuffer are single-threaded, ArrayPool is thread-safe.
 /// </summary>
 unit System.Buffer;
 
@@ -20,17 +20,17 @@ resourcestring
   SRingBufferEmpty = 'TRingBuffer 비어있음';
 
 type
-  /// <summary>바이트 버퍼의 크기 한계·읽기 경계·커서 범위 위반과 순환 버퍼의 잘못된 용량·빈 상태 조회에 쓰는 예외.</summary>
+  /// <summary>Exception used for size limit, read boundary and cursor range violations of the byte buffer, and for an invalid capacity or querying an empty circular buffer.</summary>
   EBufferError = class(Exception);
 
   /// <summary>
-  ///   바이트 순서.
+  ///   Byte order.
   /// </summary>
   TByteOrder = (enLittle, enBig);
 
   /// <summary>
-  ///   성장형 타입드 이진 버퍼. 끝에 append(WriteXxx), 커서로 읽기(ReadXxx).
-  ///     엔디안 기본 LE(네이티브 x64), BE 명시 가능. 단일스레드용.
+  ///   Growable typed binary buffer. Appends at the end (WriteXxx), reads with a cursor (ReadXxx).
+  ///     Endianness defaults to LE (native x64), BE can be specified. Single-threaded.
   /// </summary>
   TByteBuffer = class
   strict private
@@ -46,66 +46,66 @@ type
   public
     constructor Create(ACapacity: Integer = 0);
 
-    /// <summary>저장 길이와 읽기 커서를 0 으로 되돌린다. 할당된 공간은 유지한다.</summary>
+    /// <summary>Resets the stored length and read cursor to 0. The allocated space is kept.</summary>
     procedure Clear;
-    /// <summary>현재 커서에서 부호 없는 8비트 정수를 읽고 커서를 1바이트 전진시킨다.</summary>
+    /// <summary>Reads an unsigned 8-bit integer at the current cursor and advances the cursor by 1 byte.</summary>
     function  ReadU8: Byte;
-    /// <summary>현재 커서에서 지정한 바이트 순서로 부호 없는 16비트 정수를 읽고 커서를 2바이트 전진시킨다.</summary>
+    /// <summary>Reads an unsigned 16-bit integer in the given byte order at the current cursor and advances the cursor by 2 bytes.</summary>
     function  ReadU16(AEndian: TByteOrder = enLittle): UInt16;
-    /// <summary>현재 커서에서 지정한 바이트 순서로 부호 없는 32비트 정수를 읽고 커서를 4바이트 전진시킨다.</summary>
+    /// <summary>Reads an unsigned 32-bit integer in the given byte order at the current cursor and advances the cursor by 4 bytes.</summary>
     function  ReadU32(AEndian: TByteOrder = enLittle): UInt32;
-    /// <summary>현재 커서에서 지정한 바이트 순서로 부호 없는 64비트 정수를 읽고 커서를 8바이트 전진시킨다.</summary>
+    /// <summary>Reads an unsigned 64-bit integer in the given byte order at the current cursor and advances the cursor by 8 bytes.</summary>
     function  ReadU64(AEndian: TByteOrder = enLittle): UInt64;
-    /// <summary>현재 커서에서 지정한 바이트 순서로 부호 있는 16비트 정수를 읽고 커서를 2바이트 전진시킨다.</summary>
+    /// <summary>Reads a signed 16-bit integer in the given byte order at the current cursor and advances the cursor by 2 bytes.</summary>
     function  ReadI16(AEndian: TByteOrder = enLittle): Int16;
-    /// <summary>현재 커서에서 지정한 바이트 순서로 부호 있는 32비트 정수를 읽고 커서를 4바이트 전진시킨다.</summary>
+    /// <summary>Reads a signed 32-bit integer in the given byte order at the current cursor and advances the cursor by 4 bytes.</summary>
     function  ReadI32(AEndian: TByteOrder = enLittle): Int32;
-    /// <summary>현재 커서에서 지정한 바이트 순서로 부호 있는 64비트 정수를 읽고 커서를 8바이트 전진시킨다.</summary>
+    /// <summary>Reads a signed 64-bit integer in the given byte order at the current cursor and advances the cursor by 8 bytes.</summary>
     function  ReadI64(AEndian: TByteOrder = enLittle): Int64;
-    /// <summary>현재 커서에서 지정한 바이트 순서로 단정밀도 실수를 읽고 커서를 4바이트 전진시킨다.</summary>
+    /// <summary>Reads a single-precision real in the given byte order at the current cursor and advances the cursor by 4 bytes.</summary>
     function  ReadSingle(AEndian: TByteOrder = enLittle): Single;
-    /// <summary>현재 커서에서 지정한 바이트 순서로 배정밀도 실수를 읽고 커서를 8바이트 전진시킨다.</summary>
+    /// <summary>Reads a double-precision real in the given byte order at the current cursor and advances the cursor by 8 bytes.</summary>
     function  ReadDouble(AEndian: TByteOrder = enLittle): Double;
-    /// <summary>현재 커서부터 ACount 바이트를 새 배열에 복사하고 커서를 그만큼 전진시킨다.</summary>
-    /// <remarks>ACount 가 0 이하이면 커서를 유지하고 nil 을 반환한다. 읽을 바이트가 부족하면 EBufferError.</remarks>
+    /// <summary>Copies ACount bytes from the current cursor into a new array and advances the cursor by that much.</summary>
+    /// <remarks>If ACount is 0 or less, keeps the cursor and returns nil. EBufferError if not enough bytes to read.</remarks>
     function  ReadBytes(ACount: Integer): TBytes;
-    /// <summary>읽기 커서부터 저장된 데이터의 끝까지 남은 바이트 수를 반환한다.</summary>
+    /// <summary>Returns the number of bytes remaining from the read cursor to the end of the stored data.</summary>
     function  Remaining: Integer;
-    /// <summary>읽기 커서 위치와 관계없이 저장된 전체 바이트를 새 배열에 복사해 반환한다.</summary>
+    /// <summary>Returns a new array copy of all stored bytes regardless of the read cursor position.</summary>
     function  ToBytes: TBytes;
-    /// <summary>배열의 바이트를 버퍼 끝에 덧붙인다.</summary>
+    /// <summary>Appends the bytes of an array to the end of the buffer.</summary>
     procedure WriteBytes(const ABytes: TBytes);
-    /// <summary>부호 없는 8비트 정수를 1바이트로 버퍼 끝에 덧붙인다.</summary>
+    /// <summary>Appends an unsigned 8-bit integer as 1 byte to the end of the buffer.</summary>
     procedure WriteU8(AValue: Byte);
-    /// <summary>부호 없는 16비트 정수를 지정한 바이트 순서로 버퍼 끝에 덧붙인다.</summary>
+    /// <summary>Appends an unsigned 16-bit integer in the given byte order to the end of the buffer.</summary>
     procedure WriteU16(AValue: UInt16; AEndian: TByteOrder = enLittle);
-    /// <summary>부호 없는 32비트 정수를 지정한 바이트 순서로 버퍼 끝에 덧붙인다.</summary>
+    /// <summary>Appends an unsigned 32-bit integer in the given byte order to the end of the buffer.</summary>
     procedure WriteU32(AValue: UInt32; AEndian: TByteOrder = enLittle);
-    /// <summary>부호 없는 64비트 정수를 지정한 바이트 순서로 버퍼 끝에 덧붙인다.</summary>
+    /// <summary>Appends an unsigned 64-bit integer in the given byte order to the end of the buffer.</summary>
     procedure WriteU64(AValue: UInt64; AEndian: TByteOrder = enLittle);
-    /// <summary>부호 있는 16비트 정수를 지정한 바이트 순서로 버퍼 끝에 덧붙인다.</summary>
+    /// <summary>Appends a signed 16-bit integer in the given byte order to the end of the buffer.</summary>
     procedure WriteI16(AValue: Int16; AEndian: TByteOrder = enLittle);
-    /// <summary>부호 있는 32비트 정수를 지정한 바이트 순서로 버퍼 끝에 덧붙인다.</summary>
+    /// <summary>Appends a signed 32-bit integer in the given byte order to the end of the buffer.</summary>
     procedure WriteI32(AValue: Int32; AEndian: TByteOrder = enLittle);
-    /// <summary>부호 있는 64비트 정수를 지정한 바이트 순서로 버퍼 끝에 덧붙인다.</summary>
+    /// <summary>Appends a signed 64-bit integer in the given byte order to the end of the buffer.</summary>
     procedure WriteI64(AValue: Int64; AEndian: TByteOrder = enLittle);
-    /// <summary>단정밀도 실수의 비트 패턴을 지정한 바이트 순서로 버퍼 끝에 덧붙인다.</summary>
+    /// <summary>Appends the bit pattern of a single-precision real in the given byte order to the end of the buffer.</summary>
     procedure WriteSingle(AValue: Single; AEndian: TByteOrder = enLittle);
-    /// <summary>배정밀도 실수의 비트 패턴을 지정한 바이트 순서로 버퍼 끝에 덧붙인다.</summary>
+    /// <summary>Appends the bit pattern of a double-precision real in the given byte order to the end of the buffer.</summary>
     procedure WriteDouble(AValue: Double; AEndian: TByteOrder = enLittle);
-    /// <summary>문자열을 지정한 인코딩(기본 UTF-8)의 바이트로 변환해 버퍼 끝에 덧붙인다.</summary>
-    /// <remarks>인코딩한 바이트만 기록한다. 길이 접두사, BOM, 종단 문자는 추가하지 않는다.</remarks>
+    /// <summary>Converts a string to bytes of the given encoding (default UTF-8) and appends them to the end of the buffer.</summary>
+    /// <remarks>Writes only the encoded bytes. No length prefix, BOM or terminator is added.</remarks>
     procedure WriteString(const AValue: string; AEncoding: TEncoding = nil);
 
-    /// <summary>버퍼에 저장된 전체 바이트 수.</summary>
+    /// <summary>Total number of bytes stored in the buffer.</summary>
     property Length: Integer read FLength;
-    /// <summary>다음에 읽을 바이트의 오프셋. 0 부터 Length 까지 설정할 수 있다.</summary>
+    /// <summary>Offset of the next byte to read. Can be set from 0 to Length.</summary>
     property Position: Integer read FReadPos write SetPosition;
   end;
 
   /// <summary>
-  ///   고정용량 순환 FIFO. Push 는 가득 시 가장 오래된 항목을 덮어쓰고,
-  ///     TryPush 는 가득 시 false 를 반환한다. 단일스레드용.
+  ///   Fixed-capacity circular FIFO. Push overwrites the oldest item when full,
+  ///     TryPush returns false when full. Single-threaded.
   /// </summary>
   TRingBuffer<T> = class
   strict private
@@ -116,44 +116,44 @@ type
   public
     constructor Create(ACapacity: Integer);
 
-    /// <summary>저장된 항목을 모두 제거하고 순환 버퍼를 비운다.</summary>
+    /// <summary>Removes all stored items and empties the circular buffer.</summary>
     procedure Clear;
-    /// <summary>저장된 항목이 없으면 true 를 반환한다.</summary>
+    /// <summary>Returns true if no item is stored.</summary>
     function  IsEmpty: Boolean;
-    /// <summary>저장된 항목 수가 용량에 도달하면 true 를 반환한다.</summary>
+    /// <summary>Returns true if the stored item count has reached capacity.</summary>
     function  IsFull: Boolean;
-    /// <summary>가장 오래된 항목을 그대로 두고 반환한다. 비면 EBufferError.</summary>
+    /// <summary>Returns the oldest item while leaving it in place. EBufferError if empty.</summary>
     function  Peek: T;
     /// <summary>
-    ///   가장 오래된 항목 제거+반환. 비면 EBufferError.
+    ///   Removes and returns the oldest item. EBufferError if empty.
     /// </summary>
     function  Pop: T;
     /// <summary>
-    ///   추가. 가득 차면 가장 오래된 항목을 덮어쓴다(항상 성공).
+    ///   Adds. If full, overwrites the oldest item (always succeeds).
     /// </summary>
     procedure Push(const AItem: T);
     /// <summary>
-    ///   oldest→newest 순서 배열.
+    ///   Array in oldest→newest order.
     /// </summary>
     function  ToArray: TArray<T>;
     /// <summary>
-    ///   가장 오래된 항목 제거+반환. 비면 false.
+    ///   Removes and returns the oldest item. false if empty.
     /// </summary>
     function  TryPop(out AItem: T): Boolean;
     /// <summary>
-    ///   추가. 가득 차면 false(덮어쓰지 않음).
+    ///   Adds. false if full (does not overwrite).
     /// </summary>
     function  TryPush(const AItem: T): Boolean;
 
-    /// <summary>순환 버퍼에 동시에 저장할 수 있는 최대 항목 수.</summary>
+    /// <summary>Maximum number of items that can be stored in the circular buffer at once.</summary>
     property Capacity: Integer read FCapacity;
-    /// <summary>순환 버퍼에 현재 저장된 항목 수.</summary>
+    /// <summary>Number of items currently stored in the circular buffer.</summary>
     property Count: Integer read FCount;
   end;
 
   /// <summary>
-  ///   .NET ArrayPool 스타일 byte 배열 풀. 2의 거듭제곱 버킷, 스레드안전.
-  ///     Rent(min) 은 min 이상(2의 거듭제곱 반올림) 배열을 반환 — 요청보다 클 수 있다.
+  ///   .NET ArrayPool style byte array pool. Power-of-2 buckets, thread-safe.
+  ///     Rent(min) returns an array of at least min (rounded up to a power of 2): it may be larger than requested.
   /// </summary>
   TByteArrayPool = class
   strict private
@@ -170,17 +170,17 @@ type
     destructor Destroy; override;
 
     /// <summary>
-    ///   AMinSize 이상 크기의 배열 임대(2의 거듭제곱 반올림).
+    ///   Rents an array of at least AMinSize (rounded up to a power of 2).
     /// </summary>
     function  Rent(AMinSize: Integer): TBytes;
     /// <summary>
-    ///   배열 반환. AClear=True 면 0 으로 초기화 후 보관.
-    ///     길이가 0/비-2의거듭제곱/풀 범위(16B~1MB) 밖이거나 버킷이 가득 차면 조용히 폐기된다.
+    ///   Returns an array. If AClear=True, zeroes it before keeping it.
+    ///     Silently discarded if the length is 0, not a power of 2, outside the pool range (16B to 1MB), or the bucket is full.
     /// </summary>
     procedure Return(const ABytes: TBytes; AClear: Boolean = False);
 
     /// <summary>
-    ///   프로세스 공용 싱글톤.
+    ///   Process-wide singleton.
     /// </summary>
     class property Shared: TByteArrayPool read GetShared;
   end;

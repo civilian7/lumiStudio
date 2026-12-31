@@ -1,17 +1,16 @@
 ﻿/// <summary>
-///   사용자 설명서 진입점 — <b>독립 뷰어(<c>SCHelpViewer.exe</c>)를 띄우는 런처</b>입니다.
+///   Entry point of the user manual: a <c>launcher that opens the standalone viewer (<c>SCHelpViewer.exe</c>)</c>.
 /// </summary>
 /// <remarks>
-///   주의: <b>앱 안에서 웹뷰로 열지 않는다</b>. 까닭 셋:
-///   <para>① 인프로세스로 열면 <c>ShowModal</c> 이라 <b>설명서를 여는 동안 앱이 멈춘다</b> —
-///   보면서 따라 할 수 없다. 별 프로세스는 자연히 비모달이다.</para>
-///   <para>② 인프로세스면 설명서를 품는 <b>모든 앱</b>이 <c>FBControls.Widgets</c> 와 WebView2
-///   런타임을 끌어와야 한다. 이 유닛은 문자열과 <c>CreateProcess</c> 뿐이다.</para>
-///   <para>③ 뷰어가 하나라 고치는 자리도 하나다. WebView2 가 죽어도 앱은 살아 있다.</para>
-/// </remarks>
-/// <remarks>
-///   조각 도움말(<c>Vcl.Help</c>)과 역할이 다릅니다 — 그쪽은 「이 칸이 무엇인가」,
-///   이쪽은 「이 일을 어떻게 하는가」입니다. <b>F1 이 이 창, Ctrl+F1 이 조각 도움말</b>입니다.
+///   Warning: <c>it is not opened in a web view inside the app</c>. Three reasons:
+///   <para>1. Opened in-process it is <c>ShowModal</c>, so <c>the app stops while the manual is open</c>: you cannot
+///   follow along while reading. A separate process is naturally non-modal.</para>
+///   <para>2. In-process, <c>every app</c> that carries a manual would have to pull in <c>FBControls.Widgets</c> and
+///   the WebView2 runtime. This unit is only strings and <c>CreateProcess</c>.</para>
+///   <para>3. There is one viewer, so there is one place to fix. If WebView2 dies, the app stays alive.</para>
+///
+///   Its role differs from fragment help (<c>Vcl.Help</c>): that one answers "what is this field", this one answers
+///   "how do I do this task". <c>F1 is this window, Ctrl+F1 is the fragment help</c>.
 /// </remarks>
 unit Vcl.Manual;
 
@@ -23,61 +22,64 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>뷰어에게 보내는 요청 한 건. 명령행과 프로세스 간 메시지가 <b>같은 이 표현</b>을 씁니다.</summary>
+  /// <summary>One request sent to the viewer. The command line and the interprocess message use <c>this same
+/// representation</c>.</summary>
   /// <remarks>
-  ///   주의: 런처(이 유닛)와 뷰어(<c>SCHelpViewer.exe</c>)가 같은 레코드를 쓰므로 <b>표현이
-  ///   갈릴 수 없습니다</b>. 한쪽만 고쳐 조용히 어긋나는 것이 이런 짜임의 전형적 결함입니다.
+  ///   Warning: the launcher (this unit) and the viewer (<c>SCHelpViewer.exe</c>) use the same record, so <c>the
+  ///   representations cannot diverge</c>. Fixing only one side and silently drifting apart is the typical defect of
+  ///   this kind of arrangement.
   /// </remarks>
   TManualRequest = record
   private
     class function Unescape(const AText: string): string; static;
     class function Escape(const AText: string): string; static;
   public
-    /// <summary>설명서 뿌리(<c>&lt;exe&gt;\data\manual</c>). 언어 폴더의 <b>부모</b>입니다.</summary>
+    /// <summary>Manual root (<c>&lt;exe&gt;\data\manual</c>). It is the <c>parent</c> of the language folders.</summary>
     Dir: string;
 
-    /// <summary>언어 폴더 이름. 기본 <c>'ko'</c>.</summary>
+    /// <summary>Language folder name. Default <c>'ko'</c>.</summary>
     Lang: string;
 
-    /// <summary>열 자리. <c>'03-내보내기#pdf'</c> 꼴. 비우면 첫 장.</summary>
+    /// <summary>Place to open. Of the form <c>'03-내보내기#pdf'</c>. If empty, the first page.</summary>
     Topic: string;
 
-    /// <summary>찾을 낱말. 있으면 <see cref="Topic"/> 보다 <b>먼저</b> 쓰입니다.</summary>
+    /// <summary>Word to search for. If present, it is used <c>before</c> <see cref="Topic"/>.</summary>
     Keyword: string;
 
-    /// <summary>테마 이름(<c>'light'</c>/<c>'dark'</c>). 창 테두리와 페이지 배색에 씁니다.</summary>
+    /// <summary>Theme name (<c>'light'</c>/<c>'dark'</c>). Used for the window border and page colors.</summary>
     Theme: string;
 
-    /// <summary>창 제목에 붙일 제품 이름. 비우면 «사용 설명서».</summary>
+    /// <summary>Product name to add to the window title. If empty, "사용 설명서".</summary>
     Title: string;
 
-    /// <summary>부른 창의 핸들 — 뷰어가 그 창 가운데에 자리를 잡습니다. 0 이면 화면 가운데.</summary>
+    /// <summary>Handle of the calling window: the viewer positions itself at the center of that window. If 0, the screen
+/// center.</summary>
     Owner: UInt64;
 
-    /// <summary>이 프로세스의 명령행에서 읽습니다.</summary>
+    /// <summary>Reads from the command line of this process.</summary>
     class function FromCommandLine: TManualRequest; static;
 
-    /// <summary>프로세스 간 메시지로 받은 문자열에서 읽습니다.</summary>
+    /// <summary>Reads from a string received as an interprocess message.</summary>
     class function FromPayload(const APayload: string): TManualRequest; static;
 
-    /// <summary>프로세스 간 메시지로 보낼 문자열로 만듭니다.</summary>
+    /// <summary>Makes the string to send as an interprocess message.</summary>
     function ToPayload: string;
 
-    /// <summary>뷰어에 넘길 명령행 인자를 만듭니다.</summary>
+    /// <summary>Makes the command line arguments to pass to the viewer.</summary>
     function ToCommandLine: string;
 
     /// <summary>
-    ///   이 요청이 가리키는 설명서의 <b>인스턴스 열쇠</b>. 뷰어는 이 열쇠로 창 클래스를
-    ///   만들어, 같은 설명서를 두 번 띄우지 않고 이미 뜬 창을 돌려 씁니다.
+    ///   The <c>instance key</c> of the manual this request points to. The viewer creates its window class from this
+    ///   key, so it does not open the same manual twice and reuses the window already open.
     /// </summary>
     /// <remarks>
-    ///   주의: 열쇠에 <b>설명서 뿌리</b>가 들어간다. 앱마다 설명서가 다른데 창 하나를 함께 쓰면,
-    ///   B 앱의 F1 이 A 앱의 설명서 창 내용을 <b>갈아 치운다</b>.
+    ///   Warning: the key includes the <c>manual root</c>. Apps have different manuals, and if they shared one
+    ///   window, F1 in app B would <c>replace</c> the content of app A's manual window.
     /// </remarks>
     function InstanceKey: string;
   end;
 
-  /// <summary>사용자 설명서 진입점.</summary>
+  /// <summary>Entry point of the user manual.</summary>
   TManual = class
   strict private
     class var FBaseDir: string;
@@ -89,63 +91,63 @@ type
     class function GetViewerPath: string; static;
     class procedure Send(const ARequest: TManualRequest); static;
   public
-    /// <summary>설명서를 엽니다.</summary>
+    /// <summary>Opens the manual.</summary>
     /// <param name="AAnchor">
-    ///   열 자리. <c>'03-내보내기#pdf'</c> 처럼 «파일이름#절제목». 비우면 첫 장을 엽니다.
+    ///   Place to open, as "file name#section title", like <c>'03-내보내기#pdf'</c>. If empty, opens the first page.
     /// </param>
     /// <remarks>
-    ///   가리키는 문서가 없으면 뷰어가 <b>조용히 첫 장을 엽니다</b> — 설명서가 아직 그 화면을
-    ///   다루지 않는 것이지 오류가 아닙니다. 링크가 깨진 것은 빌드 게이트가 잡습니다.
+    ///   If the document pointed to does not exist, the viewer <c>silently opens the first page</c>: the manual just
+    ///   does not cover that screen yet, which is not an error. A broken link is caught by the build gate.
     /// </remarks>
     class procedure Show(const AAnchor: string = '');
 
-    /// <summary>낱말로 찾아 가장 맞는 항목을 엽니다.</summary>
-    /// <param name="AKeyword">찾을 낱말(예: <c>'표 삽입'</c>).</param>
+    /// <summary>Searches by word and opens the best matching entry.</summary>
+    /// <param name="AKeyword">Word to search for (e.g. <c>'표 삽입'</c>).</param>
     /// <remarks>
-    ///   뷰어가 빌드된 검색 색인(<c>search/search_index.json</c>)에서 고릅니다 —
-    ///   제목 정확일치 → 제목 부분일치 → 본문 포함 순입니다.
-    ///   주의: 맞는 것이 없으면 <b>검색 결과 화면</b>을 엽니다. 「아무 일도 안 일어남」이
-    ///   가장 나쁜 결말이라서입니다.
+    ///   The viewer picks from the built search index (<c>search/search_index.json</c>), in the order exact title
+    ///   match, partial title match, then body contains.
+    ///   Warning: if nothing matches, it opens the <c>search results screen</c>, because "nothing happens" is the
+    ///   worst outcome.
     /// </remarks>
     class procedure ShowKeyword(const AKeyword: string);
 
-    /// <summary>현재 폼에 대응하는 절을 엽니다. F1 의 기본 동작입니다.</summary>
-    /// <param name="AForm">기준 폼. <c>nil</c> 이면 첫 장을 엽니다.</param>
+    /// <summary>Opens the section that corresponds to the current form. It is the default action of F1.</summary>
+    /// <param name="AForm">Reference form. If <c>nil</c>, opens the first page.</param>
     /// <remarks>
-    ///   대응표는 <c>&lt;BaseDir&gt;\&lt;Lang&gt;\_forms.json</c> 입니다
-    ///   (<c>{"TfrmMain": "02-문서-편집"}</c>). 주의: 그 파일은 <b>사람이 씁니다</b> —
-    ///   어느 절이 어느 화면을 다루는지는 기계가 알 수 없습니다.
+    ///   The mapping table is <c>&lt;BaseDir&gt;\&lt;Lang&gt;\_forms.json</c>
+    ///   (<c>{"TfrmMain": "02-문서-편집"}</c>). Warning: that file is <c>written by a person</c>: a machine cannot
+    ///   know which section covers which screen.
     /// </remarks>
     class procedure ShowForForm(AForm: TCustomWinForm);
 
-    /// <summary>설명서 원본 뿌리. 기본은 <c>&lt;exe&gt;\data\manual</c>.</summary>
+    /// <summary>Root of the manual sources. The default is <c>&lt;exe&gt;\data\manual</c>.</summary>
     class property BaseDir: string read GetBaseDir write FBaseDir;
 
-    /// <summary>표시 언어 폴더 이름. 기본 <c>'ko'</c>.</summary>
+    /// <summary>Display language folder name. Default <c>'ko'</c>.</summary>
     class property Lang: string read GetLang write FLang;
 
-    /// <summary>창 제목에 붙일 제품 이름. 비우면 «사용 설명서» 만 나옵니다.</summary>
+    /// <summary>Product name to add to the window title. If empty, only "사용 설명서" appears.</summary>
     class property ProductTitle: string read FProductTitle write FProductTitle;
 
     /// <summary>
-    ///   뷰어 실행 파일 경로. 비우면 <c>&lt;exe&gt;\LumiHelpViewer.exe</c> →
-    ///   <c>%FB_BIN%\LumiHelpViewer.exe</c> 순으로 찾습니다.
+    ///   Path of the viewer executable. If empty, searches <c>&lt;exe&gt;\LumiHelpViewer.exe</c>, then
+    ///   <c>%FB_BIN%\LumiHelpViewer.exe</c>.
     /// </summary>
     class property ViewerPath: string read GetViewerPath write FViewerPath;
   end;
 
 const
-  /// <summary>뷰어 실행 파일 이름.</summary>
+  /// <summary>Viewer executable file name.</summary>
   /// <remarks>
-  ///   주의: 제품 이름이 박힌 유일한 자리다. 다른 이름으로 배포하는 앱은
-  ///   <see cref="TManual.ViewerPath"/> 로 직접 지정하면 된다.
+  ///   Warning: the only place where the product name is hard-coded. An app distributed under another name can set
+  ///   it directly with <see cref="TManual.ViewerPath"/>.
   /// </remarks>
   MANUAL_VIEWER_EXE = 'LumiHelpViewer.exe';
 
-  /// <summary>인스턴스 열쇠로 만드는 창 클래스 이름의 앞머리.</summary>
+  /// <summary>Prefix of the window class name made from the instance key.</summary>
   /// <remarks>
-  ///   주의: 뷰어 exe 이름과 같이 둔다 — 창 클래스는 사용자에게 안 보이지만, Spy++ 로 창을
-  ///   뒤질 때 이름이 어긋나 있으면 <b>어느 프로세스의 창인지 헷갈린다</b>.
+  ///   Warning: keep it matching the viewer exe name. The window class is invisible to users, but if the names differ
+  ///   when searching windows with Spy++, <c>it is confusing which process a window belongs to</c>.
   /// </remarks>
   MANUAL_IPC_CLASS_PREFIX = 'LumiHelpViewerIPC_';
 

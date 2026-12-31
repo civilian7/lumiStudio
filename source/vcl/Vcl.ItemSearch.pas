@@ -1,4 +1,4 @@
-﻿/// <summary>항목을 글자로 찾기 — 목록·콤보·리스트 뷰가 같은 규칙을 쓴다(Win32 의 LB_FINDSTRING·CB_FINDSTRING).</summary>
+﻿/// <summary>Find items by text: lists, combos and list views use the same rule (Win32's LB_FINDSTRING and CB_FINDSTRING).</summary>
 unit Vcl.ItemSearch;
 
 interface
@@ -9,22 +9,23 @@ uses
 {$ENDREGION}
 
 /// <summary>
-///   <c>AStart</c> 다음 항목부터 한 바퀴 돌아 찾는다(-1 이면 처음부터). 대소문자를 가리지 않는다. 없으면 -1.
+///   Searches one full round starting after item <c>AStart</c> (-1 starts from the beginning). Case-insensitive. -1 if none.
 /// </summary>
-/// <param name="AExact">True 면 전체가 같아야 하고, False 면 그 글자로 시작하면 된다.</param>
+/// <param name="AExact">If True the whole text must be equal; if False it only needs to start with the text.</param>
 function FindItemText(ACount, AStart: Integer; const AText: string; AExact: Boolean;
   const AGetText: TFunc<Integer, string>): Integer;
 
 type
-  /// <summary>항목의 저장값을 준다. 값으로 고를 수 없는 줄(구분선·머리글)이면 False.</summary>
+  /// <summary>Gives the item's stored value. False for a line that cannot be chosen by value (separator, header).</summary>
   TItemValueFunc = reference to function(AIndex: Integer; out AValue: string): Boolean;
 
 /// <summary>
-///   필드의 값에 맞는 항목. 목록·콤보·라디오 그룹이 모두 이 규칙으로 찾는다. 없으면 -1.
+///   The item matching a field value. Lists, combos and radio groups all search by this rule. -1 if none.
 /// </summary>
 /// <remarks>
-///   똑같은 항목이 먼저이고, 없으면 끝의 빈칸만 다른 항목, 그것도 없으면 대소문자만 다른 항목이다 — 코드 <c>a</c> 와
-///   <c>A</c> 가 함께 있으면 서로 다른 항목이다. 같은 정도로 맞는 것이 여럿이면 앞의 것이다.
+///   An identical item comes first; failing that one differing only in trailing blanks; failing that one differing
+///   only in case — if codes <c>a</c> and <c>A</c> exist together, they are different items. Among several matching to
+///   the same degree, the earlier one wins.
 /// </remarks>
 function FindItemValue(ACount: Integer; const AValue: string; const AGetValue: TItemValueFunc): Integer;
 

@@ -1,15 +1,15 @@
 ﻿/// <summary>
-///   아코디언 컨트롤. 헤더로 접고 펴는 패널을 세로로 쌓습니다.
+///   Accordion control. Stacks vertically panels that collapse and expand by their headers.
 /// </summary>
 /// <remarks>
-/// 각 패널은 두 가지 방식으로 콘텐츠를 담을 수 있습니다.
-///  - Items: 문자열/아이콘 기반 데이터 아이템 목록 (아코디언이 직접 렌더링·클릭 처리)
-///  - Content: 윈도우드 컨테이너(TAccordionSection)에 임의의 VCL 컨트롤을 Parent로 배치
-/// 펼침 모드는 amSingle(한 번에 하나) / amMultiple(다중) 을 런타임에 전환합니다.
-/// AutoHeight=True 면 전체 패널 높이에 맞춰 컨트롤 높이를 자동 조정하므로,
-/// 스크롤이 필요하면 TScrollBox 등에 담아 사용합니다.
-/// TCustomContainer 기반: 테두리/radius/ChangeScale DPI 표준화.
-/// TAccordionSection: TContainerSection 기반(BgColor/FallbackBg 공통화).
+/// Each panel can hold content in two ways.
+///  - Items: list of data items based on strings/icons (the accordion renders and handles clicks itself)
+///  - Content: a windowed container (TAccordionSection) in which arbitrary VCL controls are placed by Parent
+/// The expand mode switches at run time between amSingle (one at a time) and amMultiple.
+/// With AutoHeight=True the control height is adjusted to fit all panel heights,
+/// so if scrolling is needed, put it in a TScrollBox or similar.
+/// Based on TCustomContainer: standardizes border/radius/ChangeScale DPI.
+/// TAccordionSection: based on TContainerSection (shares BgColor/FallbackBg).
 /// </remarks>
 unit Vcl.Accordion;
 
@@ -42,7 +42,8 @@ type
   TAccordionPanel = class;
 
   /// <summary>
-  ///   디자인 중 짜는 패널 정의 하나 — <see cref="TAccordion.PanelDefs"/> 의 항목. 정의가 있으면 아코디언이 이것으로 패널을 만든다.
+  ///   One panel definition authored at design time: an item of <see cref="TAccordion.PanelDefs"/>. If there are
+  ///   definitions, the accordion creates the panels from them.
   /// </summary>
   TAccordionPanelDef = class(TCollectionItem)
   private
@@ -64,29 +65,29 @@ type
     destructor Destroy; override;
     procedure Assign(ASource: TPersistent); override;
   published
-    /// <summary>머리글 제목.</summary>
+    /// <summary>Header title.</summary>
     property Title: string read FTitle write SetTitle;
-    /// <summary>머리글 아이콘(SC 아이콘 이름).</summary>
+    /// <summary>Header icon (platform icon name).</summary>
     property IconName: string read FIconName write SetIconName;
-    /// <summary>처음에 펼쳐 둘지.</summary>
+    /// <summary>Whether it starts expanded.</summary>
     property Expanded: Boolean read FExpanded write SetExpanded default False;
-    /// <summary>본문 높이(0 이면 항목 수로).</summary>
+    /// <summary>Body height (0 = by the number of items).</summary>
     property ContentHeight: Integer read FContentHeight write SetContentHeight default 0;
-    /// <summary>본문 항목 — 한 줄에 하나(글).</summary>
+    /// <summary>Body items: one per line (text).</summary>
     property Items: TStrings read FItems write SetItems;
   end;
 
-  /// <summary>패널 정의 목록 — 바뀌면 아코디언이 패널을 다시 만든다.</summary>
+  /// <summary>Panel definition list: when changed, the accordion recreates the panels.</summary>
   TAccordionPanelDefs = class(TOwnedCollection)
   protected
     procedure Update(AItem: TCollectionItem); override;
   public
-    /// <summary>빈 패널 정의를 끝에 더하고 돌려준다. 아코디언은 패널을 다시 만든다.</summary>
+    /// <summary>Adds an empty panel definition at the end and returns it. The accordion recreates the panels.</summary>
     function Add: TAccordionPanelDef;
   end;
 
   /// <summary>
-  ///   아코디언 펼침 모드
+  ///   Accordion expand mode
   /// </summary>
   TAccordionMode = (
     amSingle,
@@ -94,7 +95,7 @@ type
   );
 
   /// <summary>
-  ///   아코디언 패널에 표시되는 데이터 아이템.
+  ///   Data item displayed in an accordion panel.
   /// </summary>
   TAccordionItem = class
   private
@@ -107,42 +108,43 @@ type
     constructor Create;
 
     /// <summary>
-    ///   표시 텍스트
+    ///   Display text
     /// </summary>
     property Caption: string read FCaption write FCaption;
     /// <summary>
-    ///   활성 여부. False면 흐리게 표시되고 클릭이 무시됩니다.
+    ///   Whether enabled. If False, shown dimmed and clicks are ignored.
     /// </summary>
     property Enabled: Boolean read FEnabled write FEnabled;
     /// <summary>
-    ///   SVG 아이콘 이름 (빈 문자열이면 아이콘 없음). ImageIndex 가 유효하면 그쪽이 우선.
+    ///   SVG icon name (no icon if empty). A valid ImageIndex takes precedence.
     /// </summary>
     property IconName: string read FIconName write FIconName;
-    /// <summary>TAccordion.Images 의 아이콘 인덱스. -1(기본)이면 IconName 을 쓴다.</summary>
+    /// <summary>Icon index in TAccordion.Images. -1 (default) uses IconName.</summary>
     property ImageIndex: Integer read FImageIndex write FImageIndex;
     /// <summary>
-    ///   사용자 정의 태그
+    ///   User-defined tag
     /// </summary>
     property Tag: Integer read FTag write FTag;
   end;
 
   /// <summary>
-  ///   패널 본문에 임의의 자식 컨트롤을 호스팅하는 윈도우드 컨테이너.
-  ///   TContainerSection 기반: BgColor/FallbackBg/Paint 공통화.
+  ///   Windowed container hosting arbitrary child controls in a panel body.
+  ///   Based on TContainerSection: shares BgColor/FallbackBg/Paint.
   /// </summary>
   TAccordionSection = class(TContainerSection)
   private
-    { 소유 패널 역참조(비소유, weak 취지) — TAccordionPanel.Create 에서 같은 유닛 내 직접 대입.
-      UIAName/UIAExpanded/UIAExpandSelf 가 실제 패널 제목·펼침 상태를 조회/토글하는 데 사용한다. }
+    { Back reference to the owning panel (not owned, meant as weak): assigned directly in TAccordionPanel.Create within
+      the same unit. UIAName/UIAExpanded/UIAExpandSelf use it to query and toggle the actual panel title and expanded
+      state. }
     FPanel: TAccordionPanel;
   protected
     /// <summary>
-    ///   BgColor가 clNone일 때 반환할 폴백 색. 아코디언 테마 bg를 따릅니다.
+    ///   Fallback color to return when BgColor is clNone. Follows the accordion theme bg.
     /// </summary>
     function  FallbackBg: TColor; override;
 
-    // IAccessibleControl override — 패널 헤더 제목을 Name 으로, 펼침 상태를 ExpandCollapse 로 노출.
-    // 헤더 클릭에 의한 인라인 펼침/축소는 모달이 아니므로 UI 스레드에서 직접 토글해도 안전하다.
+    // IAccessibleControl override: exposes the panel header title as Name and the expanded state as ExpandCollapse.
+    // Inline expand/collapse by header click is not modal, so toggling directly on the UI thread is safe.
     function  UIAName: string; override;
     function  UIAPatterns: TUIAPatterns; override;
     function  UIAExpanded: Boolean; override;
@@ -152,7 +154,7 @@ type
   end;
 
   /// <summary>
-  ///   아코디언 패널. 헤더 + 아이템 목록 + 윈도우드 콘텐츠 영역.
+  ///   Accordion panel. Header + item list + windowed content area.
   /// </summary>
   TAccordionPanel = class
   private
@@ -164,7 +166,7 @@ type
     FItems: TObjectList<TAccordionItem>;
     FTag: Integer;
     FTitle: string;
-    FTop: Integer; { 레이아웃 캐시 — 헤더 상단 Y }
+    FTop: Integer; { Layout cache: header top Y }
 
     function  GetExpanded: Boolean;
     procedure SetContentHeight(AValue: Integer);
@@ -176,80 +178,80 @@ type
     destructor Destroy; override;
 
     /// <summary>
-    ///   데이터 아이템을 추가합니다.
+    ///   Adds a data item.
     /// </summary>
-    /// <param name="ACaption">표시 텍스트</param>
-    /// <param name="AIconName">SVG 아이콘 이름 (선택)</param>
-    /// <returns>추가된 아이템</returns>
+    /// <param name="ACaption">Display text</param>
+    /// <param name="AIconName">SVG icon name (optional)</param>
+    /// <returns>The added item</returns>
     function  AddItem(const ACaption: string; const AIconName: string = ''): TAccordionItem;
 
     /// <summary>
-    ///   이 패널의 모든 아이템을 제거합니다.
+    ///   Removes all items of this panel.
     /// </summary>
     procedure ClearItems;
 
     /// <summary>
-    ///   임의의 자식 컨트롤을 배치할 수 있는 윈도우드 콘텐츠 섹션.
-    ///   ContentHeight를 0보다 크게 설정해야 펼침 시 표시됩니다.
+    ///   Windowed content section where arbitrary child controls can be placed.
+    ///   ContentHeight must be set greater than 0 for it to show when expanded.
     /// </summary>
     property Content: TAccordionSection read FContent;
     /// <summary>
-    ///   콘텐츠 섹션 높이(픽셀). 0이면 콘텐츠 영역을 표시하지 않습니다.
+    ///   Content section height (pixels). 0 does not show the content area.
     /// </summary>
     property ContentHeight: Integer read FContentHeight write SetContentHeight;
     /// <summary>
-    ///   펼침 상태. amSingle 모드에서 True로 설정하면 다른 패널은 접힙니다.
+    ///   Expanded state. Setting True in amSingle mode collapses the other panels.
     /// </summary>
     property Expanded: Boolean read GetExpanded write SetExpanded;
     /// <summary>
-    ///   헤더 SVG 아이콘 이름
+    ///   Header SVG icon name
     /// </summary>
     property IconName: string read FIconName write SetIconName;
     /// <summary>
-    ///   데이터 아이템 목록
+    ///   Data item list
     /// </summary>
     property Items: TObjectList<TAccordionItem> read FItems;
     /// <summary>
-    ///   사용자 정의 태그
+    ///   User-defined tag
     /// </summary>
     property Tag: Integer read FTag write FTag;
     /// <summary>
-    ///   헤더 제목
+    ///   Header title
     /// </summary>
     property Title: string read FTitle write SetTitle;
   end;
 
   /// <summary>
-  ///   패널 펼침/접힘 이벤트
+  ///   Panel expand/collapse event
   /// </summary>
   TAccordionPanelEvent = procedure(ASender: TObject; APanel: TAccordionPanel) of object;
 
   /// <summary>
-  ///   아이템 클릭 이벤트
+  ///   Item click event
   /// </summary>
   TAccordionItemEvent = procedure(ASender: TObject; APanel: TAccordionPanel; AItem: TAccordionItem) of object;
 
   /// <summary>
-  ///   아코디언 컨트롤. 패널을 세로로 쌓아 접고 펼칩니다.
-  ///   TCustomContainer 기반으로 테두리/radius/DPI를 표준화합니다.
-  ///   FHeaderHeight/FItemHeight/FItemIndent 은 물리 픽셀로 보관하며
-  ///   Create에서 MulDiv로 초기화하고 ChangeScale에서 재계산합니다.
+  ///   Accordion control. Stacks panels vertically that collapse and expand.
+  ///   Based on TCustomContainer, standardizing border/radius/DPI.
+  ///   FHeaderHeight/FItemHeight/FItemIndent are stored as physical pixels,
+  ///   initialized with MulDiv in Create and recalculated in ChangeScale.
   /// </summary>
   /// <remarks>
-  ///   주의: <see cref="TContentPanel"/> 와의 구분(구조 검토 R2-1) — 이쪽은 <b>여러 섹션</b>이
-  ///   세로로 쌓이고 <b>동시에 여러 개를 펼 수 있다</b>. 헤더 하나에 본문 하나짜리 접이식이면
-  ///   <c>TContentPanel</c> 이다. 아코디언을 "하나만 펴기" 로 설정하면 화면이 비슷해 보이는데,
-  ///   그것은 <b>한쪽의 특수 설정</b>일 뿐 기능이 겹치는 것이 아니다.
+  ///   Warning: how it differs from <see cref="TContentPanel"/> (structure review R2-1): this one has several
+  ///   sections stacked vertically and several can be open at the same time. A collapsible with one header
+  ///   and one body is <c>TContentPanel</c>. Setting the accordion to "one open only" makes the screen look similar,
+  ///   but that is just a special setting of one side, not overlapping functionality.
   /// </remarks>
   [ComponentPlatforms(pfidWindows)]
   TAccordion = class(TCustomContainer)
   private
     FAnimateCollapse: Boolean;
-    FAnimPanel: TAccordionPanel;   { 현재 트윈 중인 패널(없으면 nil) — 비소유 참조 }
+    FAnimPanel: TAccordionPanel;   { Panel currently tweening (nil if none): non-owning reference }
     FAnimProgress: Single;
     FAnimTarget: Single;
     FAutoHeight: Boolean;
-    FFocusItem: Integer;    { 키보드 커서의 항목. -1 이면 커서가 헤더에 있다 }
+    FFocusItem: Integer;    { Item of the keyboard cursor. -1 means the cursor is on the header }
     FFocusPanel: Integer;
     FHeaderHeight: Integer;
     FHoverItem: Integer;
@@ -272,11 +274,11 @@ type
 
     function  CanAnimateCollapse: Boolean;
     procedure CMMouseLeave(var AMsg: TMessage); message CM_MOUSELEAVE;
-    /// <summary>(패널, 항목) 커서를 세로 목록의 몇 번째 자리인지로 바꾼다. 없으면 -1.</summary>
+    /// <summary>Converts a (panel, item) cursor into its position in the vertical list. -1 if none.</summary>
     function  FocusOrdinalOf(APanel: Integer; AItem: Integer): Integer;
-    /// <summary>커서가 설 수 있는 자리의 개수(헤더 + 펼친 패널의 항목).</summary>
+    /// <summary>Number of places the cursor can stand (headers + items of expanded panels).</summary>
     function  FocusSpotCount: Integer;
-    /// <summary>세로 목록의 AOrdinal 번째 자리를 (패널, 항목)으로 되돌린다.</summary>
+    /// <summary>Turns the AOrdinal-th place in the vertical list back into (panel, item).</summary>
     procedure FocusSpotAt(AOrdinal: Integer; out APanel: Integer; out AItem: Integer);
     function  GetImages: TImageList;
     procedure HitTest(AY: Integer; out APanel: Integer; out AItem: Integer);
@@ -290,22 +292,23 @@ type
     procedure SetMode(AValue: TAccordionMode);
     procedure SetShowDivider(AValue: Boolean);
     /// <summary>
-    ///   지정한 패널의 접힘↔펼침 콘텐츠 높이 트윈 애니메이션을 시작합니다
-    ///   (CanAnimateCollapse=True 일 때만 호출). 다른 패널이 이미 트윈 중이면 즉시 확정 후 전환합니다.
+    ///   Starts the content height tween animation for collapse↔expand of the given panel
+    ///   (called only when CanAnimateCollapse=True). If another panel is already tweening, it is settled at once
+    ///   first.
     /// </summary>
     procedure StartPanelAnim(APanel: TAccordionPanel);
   protected
-    /// <summary>스트리밍이 끝나면 패널 정의로 패널을 만든다.</summary>
+    /// <summary>Creates panels from the panel definitions when streaming ends.</summary>
     procedure Loaded; override;
-    /// <summary>디자인 중 머리글 → 그 패널 정의.</summary>
+    /// <summary>Header at design time → its panel definition.</summary>
     function  DesignItemAt(AX, AY: Integer): TPersistent; override;
-    /// <summary>디자인 중 머리글을 누르면 펼침을 바꾼다(정의의 Expanded — DFM 에 남는다).</summary>
+    /// <summary>Clicking a header at design time toggles expansion (the definition's Expanded: kept in the DFM).</summary>
     procedure DesignItemClick(AItem: TPersistent); override;
-    /// <summary>커서 자리 하나를 실행합니다 — 헤더면 펼침 토글, 항목이면 OnItemClick.</summary>
-    /// <param name="APanel">패널 인덱스. 범위 밖이면 아무 일도 하지 않습니다.</param>
-    /// <param name="AItem">항목 인덱스. -1 이면 헤더입니다.</param>
-    /// <remarks>마우스 클릭과 키보드 Enter 가 <b>같은 경로</b>를 타도록 여기 한 곳에 둔다 —
-    /// 경로가 갈리면 나중에 한쪽만 고쳐진다.</remarks>
+    /// <summary>Executes one cursor place: toggle expansion on a header, OnItemClick on an item.</summary>
+    /// <param name="APanel">Panel index. Nothing happens if out of range.</param>
+    /// <param name="AItem">Item index. -1 is the header.</param>
+    /// <remarks>Kept in this one place so mouse click and keyboard Enter go through the same path: if the paths
+    /// split, later only one side gets fixed.</remarks>
     procedure ActivateSpot(APanel: Integer; AItem: Integer); virtual;
     procedure ChangeScale(M, D: Integer; isDpiChange: Boolean); override;
     procedure DoEnter; override;
@@ -316,99 +319,101 @@ type
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
     procedure Resize; override;
     procedure ThemeChanged; override;
-    /// <summary>화살표 키를 직접 받는다. 주의: DLGC_WANTALLKEYS 는 쓰지 않는다 — Tab 까지
-    /// 삼켜 탭 이동이 막힌다.</summary>
+    /// <summary>Receives arrow keys directly. Warning: DLGC_WANTALLKEYS is not used: it would swallow Tab too
+    /// and block tab navigation.</summary>
     function  WantKeyDlgCode: Word; override;
   public
-    /// <summary>False — 값을 넣는 칸이 아니라 Enter 로 칸을 옮길 때 지나친다.</summary>
+    /// <summary>False: not a value entry field, so skipped when moving between fields with Enter.</summary>
     function TakesEntry: Boolean; override;
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
     /// <summary>
-    ///   새 패널을 추가합니다.
+    ///   Adds a new panel.
     /// </summary>
-    /// <param name="ATitle">헤더 제목</param>
-    /// <param name="AIconName">헤더 SVG 아이콘 이름 (선택)</param>
-    /// <returns>추가된 패널</returns>
+    /// <param name="ATitle">Header title</param>
+    /// <param name="AIconName">Header SVG icon name (optional)</param>
+    /// <returns>The added panel</returns>
     function  AddPanel(const ATitle: string; const AIconName: string = ''): TAccordionPanel;
 
     /// <summary>
-    ///   모든 패널을 제거합니다.
+    ///   Removes all panels.
     /// </summary>
     procedure Clear;
 
     /// <summary>
-    ///   지정한 패널의 펼침 상태를 설정합니다. amSingle 모드에서 펼치면
-    ///   다른 패널은 자동으로 접힙니다. 패널 이벤트(OnExpand/OnCollapse)를 발생시킵니다.
+    ///   Sets the expanded state of the given panel. Expanding in amSingle mode collapses the other panels
+    ///   automatically. Raises the panel events (OnExpand/OnCollapse).
     /// </summary>
-    /// <param name="APanel">대상 패널</param>
-    /// <param name="AExpanded">펼침 여부</param>
+    /// <param name="APanel">Target panel</param>
+    /// <param name="AExpanded">Whether expanded</param>
     procedure SetPanelExpanded(APanel: TAccordionPanel; AExpanded: Boolean);
 
     /// <summary>
-    ///   패널 추가/제거나 펼침 상태 변경 후 레이아웃을 다시 계산합니다.
-    ///   일반적으로 자동 호출되므로 직접 호출할 필요는 없습니다.
+    ///   Recalculates layout after panels are added or removed or the expanded state changes.
+    ///   Normally called automatically, so there is no need to call it directly.
     /// </summary>
     procedure UpdateLayout;
 
     /// <summary>
-    ///   패널 목록
+    ///   Panel list
     /// </summary>
     property Panels: TObjectList<TAccordionPanel> read FPanels;
     /// <summary>
-    ///   패널 정의로 패널을 다시 만든다 — 정의가 없으면 아무것도 하지 않는다(코드로 AddPanel 한 패널은 그대로).
+    ///   Recreates panels from the panel definitions: does nothing if there are none (panels added in code with
+    ///   AddPanel stay).
     /// </summary>
     procedure RebuildFromDefs;
   published
-    /// <summary>항목 ImageIndex 로 아이콘을 그릴 SVG 이미지 리스트. 비우면 항목의 IconName 을 쓴다.</summary>
+    /// <summary>SVG image list used to draw item icons by ImageIndex. If empty, the item's IconName is used.</summary>
     property Images: TImageList read GetImages write SetImages;
     /// <summary>
-    ///   디자인 중 짜는 패널(제목·아이콘·펼침·항목) — 정의가 있으면 이것으로 패널을 만든다. 코드로 짜려면 비워 두고 AddPanel.
+    ///   Panels authored at design time (title, icon, expanded, items): if there are definitions, panels are created
+    ///   from them. To build in code, leave empty and use AddPanel.
     /// </summary>
     property PanelDefs: TAccordionPanelDefs read FPanelDefs write SetPanelDefs stored IsPanelDefsStored;
-    /// <summary>헤더가 오너드로우라 키보드로 펼치려면 탭 정지점이어야 한다 — 기본 True.</summary>
+    /// <summary>The header is owner-drawn, so it must be a tab stop to be expanded by keyboard: default True.</summary>
     property TabStop default True;
     /// <summary>
-    ///   패널 접기/펼치기를 콘텐츠 높이 트윈 애니메이션으로 전환할지 여부 (기본 True).
-    ///   False 이거나, 로딩(DFM 스트리밍) 중이거나, 컨트롤 핸들이 아직 없으면 즉시 전환됩니다.
+    ///   Whether to switch panel collapse/expand with a content height tween animation (default True).
+    ///   Switches immediately if False, while loading (DFM streaming), or if the control has no handle yet.
     /// </summary>
     property AnimateCollapse: Boolean read FAnimateCollapse write SetAnimateCollapse default True;
     /// <summary>
-    ///   True면 전체 패널 높이에 맞춰 컨트롤 Height를 자동 조정합니다(기본 True).
+    ///   If True, the control Height is adjusted automatically to fit all panel heights (default True).
     /// </summary>
     property AutoHeight: Boolean read FAutoHeight write SetAutoHeight default True;
     /// <summary>
-    ///   헤더 높이 (96DPI 기준 기본 36, 최소 24). 물리 픽셀로 보관됩니다.
+    ///   Header height (default 36 at 96 DPI, minimum 24). Stored in physical pixels.
     /// </summary>
     property HeaderHeight: Integer read FHeaderHeight write SetHeaderHeight default PANEL_HEADER_HEIGHT;
     /// <summary>
-    ///   아이템 높이 (96DPI 기준 기본 28, 최소 16). 물리 픽셀로 보관됩니다.
+    ///   Item height (default 28 at 96 DPI, minimum 16). Stored in physical pixels.
     /// </summary>
     property ItemHeight: Integer read FItemHeight write SetItemHeight default 28;
     /// <summary>
-    ///   아이템 들여쓰기 (96DPI 기준 기본 24). 물리 픽셀로 보관됩니다.
+    ///   Item indent (default 24 at 96 DPI). Stored in physical pixels.
     /// </summary>
     property ItemIndent: Integer read FItemIndent write SetItemIndent default 24;
     /// <summary>
-    ///   펼침 모드 (단일/다중)
+    ///   Expand mode (single/multiple)
     /// </summary>
     property Mode: TAccordionMode read FMode write SetMode default amSingle;
     /// <summary>
-    ///   헤더/콘텐츠 구분선 표시 여부 (기본 True)
+    ///   Whether to show header/content divider lines (default True)
     /// </summary>
     property ShowDivider: Boolean read FShowDivider write SetShowDivider default True;
 
     /// <summary>
-    ///   패널이 접힐 때 발생
+    ///   Raised when a panel collapses
     /// </summary>
     property OnCollapse: TAccordionPanelEvent read FOnCollapse write FOnCollapse;
     /// <summary>
-    ///   패널이 펼쳐질 때 발생
+    ///   Raised when a panel expands
     /// </summary>
     property OnExpand: TAccordionPanelEvent read FOnExpand write FOnExpand;
     /// <summary>
-    ///   아이템 클릭 시 발생
+    ///   Raised when an item is clicked
     /// </summary>
     property OnItemClick: TAccordionItemEvent read FOnItemClick write FOnItemClick;
   end;
