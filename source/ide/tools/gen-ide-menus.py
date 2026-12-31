@@ -34,7 +34,7 @@ file|파일(&F)|&File|
       file.new.dialog.ok|확인/취소 대화상자(&O)|&OK/Cancel Dialog||folder
       file.new.dialog.login|로그인 대화상자(&L)|&Login Dialog||folder
       file.new.dialog.about|정보 상자(&A)|&About Box||folder
-      file.new.dialog.dualList|이중 목록 대화상자(&D)|Dual &List Dialog||folder
+      file.new.dialog.dualList|이중 목록 대화상자(&D)|&Dual List Dialog||folder
     file.new.document|문서(&M)...|Docu&ment...||project
     -
     file.new.other|기타(&O)...|&Other...|
@@ -507,7 +507,7 @@ align|designer.align.lefts:align-left|designer.align.centers:align-center-h|desi
 # the icons beside the menu items (a name of Vcl.Svg's registry; main() checks each): the tool bars' own buttons keep theirs
 MENU_ICONS = {
     'file.new.project': 'folder-new', 'file.new.document': 'file-new', 'file.new.vclApp': 'layout', 'file.new.consoleApp': 'terminal', 'file.new.library': 'project-library', 'file.new.activeX': 'project-activex', 'file.new.package': 'plugin', 'file.new.unit': 'file-new',
-    'file.new.form': 'file-template', 'file.new.frame': 'rect', 'file.new.dataModule': 'database', 'file.new.dialog': 'layout', 'file.new.other': 'file-new',
+    'file.new.form': 'file-template', 'file.new.frame': 'rect', 'file.new.dataModule': 'database', 'file.new.other': 'file-new',
     'file.openFromVersionControl': 'commit', 'file.openFavorite.properties': 'settings',
     'file.save': 'file-save', 'file.saveAs': 'file-saveas', 'file.saveProjectAs': 'file-saveas', 'file.saveAll': 'save-all',
     'file.close': 'close', 'file.closeAll': 'close-all', 'file.compare': 'diff', 'file.compareWith': 'diff',
