@@ -197,7 +197,7 @@ type
 const
   { what the compiler defines by itself for the programs lumi builds }
   WindowsSymbols: array of string = ['MSWINDOWS', 'WINDOWS', 'WIN64', 'CPUX64', 'CPUX86_64', 'CPUAMD64', 'CPU64'];
-  LinuxSymbols: array of string = ['LINUX', 'LINUX64', 'UNIX', 'POSIX', 'CPUX64', 'CPUX86_64', 'CPUAMD64', 'CPU64'];
+  LinuxSymbols: array of string = ['LINUX', 'UNIX', 'POSIX', 'CPUX64', 'CPUX86_64', 'CPUAMD64', 'CPU64'];
 
 { the expression of an $IF or $ELSEIF: DEFINED(X) with NOT, AND, OR and brackets. Anything else in it (a constant, a
   comparison, DECLARED) is unknown, and so is the whole when it hangs on that }
