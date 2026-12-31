@@ -14,7 +14,7 @@ uses
 
 resourcestring
   SFirebirdClientMissing = 'Firebird 클라이언트 라이브러리(%s)를 찾을 수 없습니다. 프로그램 폴더에 두거나 Params 의 client 에 경로를 적으세요. 찾아본 곳: %s';
-  SFirebirdClientUnfit = 'Firebird 클라이언트 라이브러리가 아니거나 너무 오래된 판입니다(%s 가 없습니다): %s';
+  SFirebirdClientUnfit = 'Firebird 클라이언트 라이브러리가 아니거나 너무 오래된 버전입니다(%s 가 없습니다): %s';
 
 /// <summary>A link that goes through the client library.</summary>
 /// <param name="ALibrary">
