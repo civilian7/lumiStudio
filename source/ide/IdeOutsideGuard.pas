@@ -58,6 +58,11 @@ begin
   else if MatchText(AId, ['plugin.load', 'packages.install']) or
     SameText(AId, 'packages.setEnabled') and not SameText(ArgText(AArgs, 'enabled'), 'false') then
     Result := SRes(@SOutsideInstall, [ArgText(AArgs, 'path')])
+  { they overwrite files, or drop what the user has not reviewed yet }
+  else if SameText(AId, 'review.revert') then
+    Result := SRes(@SOutsideReviewRevert, [ArgText(AArgs, 'path')])
+  else if SameText(AId, 'review.baseline') then
+    Result := SRes(@SOutsideReviewBaseline)
   else if MatchText(AId, ['desktop.delete', 'macros.delete', 'theme.delete']) then
     Result := SRes(@SOutsideDelete, [ArgText(AArgs, 'name')]);
   { (a long message must not push the question off the screen) }

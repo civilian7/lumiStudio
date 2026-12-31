@@ -166,6 +166,7 @@ view|보기(&V)|&View|
     view.terminal|터미널(&L)|Termina&l|
     -
     view.assistant|AI 도우미(&I)|A&I Assistant|
+    view.reviewChanges|변경 검토(&V)|Re&view Changes|
   view.debugWindows|디버그 창(&B)|De&bug Windows|
     view.debug.breakpoints|중단점(&B)|&Breakpoints|Ctrl+Alt+B
     view.debug.callStack|호출 스택(&C)|&Call Stack|Ctrl+Alt+S
@@ -527,7 +528,7 @@ MENU_ICONS = {
     'view.fileExplorer': 'folder-open', 'view.modelView': 'erd', 'view.flowchart': 'flowchart', 'view.unitDependencies': 'flowchart',
     'view.codeMetrics': 'chart', 'view.toDoList': 'check-outline', 'view.bookmarks': 'bookmark', 'view.findResults': 'search',
     'view.dataExplorer': 'database', 'view.testExplorer': 'check', 'view.macroLibrary': 'record', 'view.gitHistory': 'history',
-    'view.assistant': 'sparkles', 'view.debug.breakpoints': 'record', 'view.debug.callStack': 'sequence',
+    'view.assistant': 'sparkles', 'view.reviewChanges': 'diff', 'view.debug.breakpoints': 'record', 'view.debug.callStack': 'sequence',
     'view.debug.watches': 'eye', 'view.debug.localVariables': 'field-label', 'view.debug.threads': 'users',
     'view.debug.modules': 'plugin', 'view.debug.eventLog': 'history', 'view.debug.programLog': 'terminal',
     'view.debug.memoryLeaks': 'alert', 'view.debug.cpu': 'chart-outline', 'view.debug.diagnosticTools': 'chart',

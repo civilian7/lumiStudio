@@ -139,6 +139,7 @@ resourcestring
   SCmdViewGitHistory = 'Git 기록(&G)';
   SCmdViewTerminal = '터미널(&L)';
   SCmdViewAssistant = 'AI 도우미(&I)';
+  SCmdViewReviewChanges = '변경 검토(&V)';
   SCmdViewDebugWindows = '디버그 창(&B)';
   SCmdViewDebugBreakpoints = '중단점(&B)';
   SCmdViewDebugCallStack = '호출 스택(&C)';
@@ -392,7 +393,7 @@ type
   end;
 
 const
-  MenuEntries: array[0..415] of TMenuEntry = (
+  MenuEntries: array[0..416] of TMenuEntry = (
     (Level: 0; Id: 'file'; Title: @SCmdFile; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
     (Level: 1; Id: 'file.new'; Title: @SCmdFileNew; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
     (Level: 2; Id: 'file.new.project'; Title: @SCmdFileNewProject; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
@@ -542,6 +543,7 @@ const
     (Level: 2; Id: 'view.terminal'; Title: @SCmdViewTerminal; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 2; Id: '-'; Title: nil; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 2; Id: 'view.assistant'; Title: @SCmdViewAssistant; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
+    (Level: 2; Id: 'view.reviewChanges'; Title: @SCmdViewReviewChanges; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 1; Id: 'view.debugWindows'; Title: @SCmdViewDebugWindows; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
     (Level: 2; Id: 'view.debug.breakpoints'; Title: @SCmdViewDebugBreakpoints; Shortcut: 'Ctrl+Alt+B'; IsMenu: False; When: ''; Hidden: False),
     (Level: 2; Id: 'view.debug.callStack'; Title: @SCmdViewDebugCallStack; Shortcut: 'Ctrl+Alt+S'; IsMenu: False; When: ''; Hidden: False),
@@ -852,7 +854,7 @@ const
     (Bar: 'align'; Id: 'designer.align.spaceAcross'; Icon: 'align-distribute'),
     (Bar: 'align'; Id: 'designer.align.spaceDown'; Icon: 'align-distribute'));
 
-  MenuIcons: array[0..239] of TMenuIcon = (
+  MenuIcons: array[0..240] of TMenuIcon = (
     (Id: 'file.new.project'; Icon: 'folder-new'),
     (Id: 'file.new.document'; Icon: 'file-new'),
     (Id: 'file.new.vclApp'; Icon: 'layout'),
@@ -949,6 +951,7 @@ const
     (Id: 'view.macroLibrary'; Icon: 'record'),
     (Id: 'view.gitHistory'; Icon: 'history'),
     (Id: 'view.assistant'; Icon: 'sparkles'),
+    (Id: 'view.reviewChanges'; Icon: 'diff'),
     (Id: 'view.debug.breakpoints'; Icon: 'record'),
     (Id: 'view.debug.callStack'; Icon: 'sequence'),
     (Id: 'view.debug.watches'; Icon: 'eye'),
@@ -1319,7 +1322,7 @@ begin
 end;
 
 const
-  IdeMenuItems: array[0..351] of TResStringItem = (
+  IdeMenuItems: array[0..352] of TResStringItem = (
     (Res: @SCmdFile; Name: 'SCmdFile'),
     (Res: @SCmdFileNew; Name: 'SCmdFileNew'),
     (Res: @SCmdFileNewProject; Name: 'SCmdFileNewProject'),
@@ -1445,6 +1448,7 @@ const
     (Res: @SCmdViewGitHistory; Name: 'SCmdViewGitHistory'),
     (Res: @SCmdViewTerminal; Name: 'SCmdViewTerminal'),
     (Res: @SCmdViewAssistant; Name: 'SCmdViewAssistant'),
+    (Res: @SCmdViewReviewChanges; Name: 'SCmdViewReviewChanges'),
     (Res: @SCmdViewDebugWindows; Name: 'SCmdViewDebugWindows'),
     (Res: @SCmdViewDebugBreakpoints; Name: 'SCmdViewDebugBreakpoints'),
     (Res: @SCmdViewDebugCallStack; Name: 'SCmdViewDebugCallStack'),

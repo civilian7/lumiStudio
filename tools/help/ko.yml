@@ -18,6 +18,7 @@ nav:
       - "테마 편집기": theme-editor.md
       - "언어 편집기": language-editor.md
       - "용어 교정": terms.md
+      - "변경 검토": review-changes.md
       - "단위 테스트": unit-testing.md
   - "폼과 화면":
       - "폼 파일(.form) 문법 요약": form-syntax.md

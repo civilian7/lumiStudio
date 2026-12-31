@@ -16,6 +16,7 @@
 - [테마 편집기](theme-editor.md)
 - [언어 편집기](language-editor.md)
 - [용어 교정](terms.md)
+- [변경 검토](review-changes.md)
 - [단위 테스트](unit-testing.md)
 
 ## 폼과 화면

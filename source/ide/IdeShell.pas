@@ -15,7 +15,8 @@ uses
   Vcl.TextEditor.SharedEditors, Vcl.TextEditor.StickyScroll, Vcl.TextEditor.Minimap, Vcl.TextEditor.Types, Vcl.TextEditor.Utils, Vcl.StatusBar, Vcl.ImageBox,
   LumiPe, LumiAbi, Vcl.RadioGroup, Vcl.ActionTargets, Vcl.CheckControls, Insight.Docs, Insight.XmlDoc, Insight.Diagram, Vcl.Mermaid, IdeModelViewer,
   IdeFormSearch, IdeStructSearch, IdeSpell, IdeDiagTools, IdeHeapSnapshots, IdeToolPalette, IdeSplash, IdeFormPositioner, IdeMenus, IdeDelphiSettings, IdeTypes, IdeOptions,
-  IdeCommands, IdeDebugger, IdeProgramLog, IdeElevation, IdeTests, IdeNewProject, IdeLanguageEditor, IdeManual, IdeGit, IdeFileSync, IdeOutsideGuard, IdeDesktops, IdeMessages, IdeAssistant, IdeHelp, IdeRefactor, IdeCodeInsight, IdeXmlDoc,
+  IdeCommands, IdeDebugger, IdeProgramLog, IdeElevation, IdeTests, IdeNewProject, IdeLanguageEditor, IdeManual,
+  IdeGit, IdeFileSync, IdeReviewView, IdeOutsideGuard, IdeDesktops, IdeMessages, IdeAssistant, IdeHelp, IdeRefactor, IdeCodeInsight, IdeXmlDoc,
   IdeDiagnostics, IdeSettings, IdeProject, IdeRun, IdeFormDesigner, IdeStartPage, IdeApiClient, IdeServiceRoutes, IdeMacros, IdePackageEditor, IdeComponentWizards, IdeMinimapPreview,
   IdeModuleApi, IdeProjectApi, IdeDebugApi, IdeAreaApi, IdeAgentApi, IdeUiApi, IdeInsightApi, IdeExtensionApi, IdeDesignApi, IdeThemeEditor, IdeStatusLine,
   IdeRepository, IdePhrases, IdeMarkdown;
@@ -335,6 +336,7 @@ type
     { git: the changes panel (status, diff, commit), history, branches, pull and push, blame, the changed lines' marks }
     Git: TIdeGit;
     FileSync: TIdeFileSync;
+    Review: TIdeReviewView;
     { the project's tests (DUnitX-like test projects): the Test Insight panel, running and debugging them, code coverage }
     Testing: TIdeTests;
     { File > New > Project (the project templates, the new project's details, the default project folder) and
@@ -1910,6 +1912,8 @@ begin
   Desktops := TIdeDesktops.Create(Self);
   Git := TIdeGit.Create(Self);
   FileSync := TIdeFileSync.Create(Self);
+  Review := TIdeReviewView.Create(Self);
+  Review.RegisterCommands;
   Testing := TIdeTests.Create(Self);
   NewProjects := TIdeNewProject.Create(Self);
   LanguageEditor := TIdeLanguageEditor.Create(Self);
@@ -5479,6 +5483,7 @@ begin
     end);
 
   Router.Route('view.assistant', procedure begin Assistant.Start; end);
+  Router.Route('view.reviewChanges', procedure begin Review.Show; end);
 
   { Delphi's Install Packages: the list, each one on or off, Add, Remove (the package manager too) }
   Router.Route('component.installPackages', procedure begin InstallPackagesDialog; end);
@@ -7568,7 +7573,7 @@ procedure TIdeShell.UpdateChrome;
 begin
   if Assigned(EditorBar) then
     EditorBar.Visible := Assigned(Tabs.ActivePage) and (Tabs.ActivePage <> StartPage.WelcomeTab) and
-      not ApiClient.Owns(Tabs.ActivePage) and not ServiceRoutes.Owns(Tabs.ActivePage) and not (Assigned(ModelViewer) and ModelViewer.Owns(Tabs.ActivePage));
+      not ApiClient.Owns(Tabs.ActivePage) and not ServiceRoutes.Owns(Tabs.ActivePage) and not Review.Owns(Tabs.ActivePage) and not (Assigned(ModelViewer) and ModelViewer.Owns(Tabs.ActivePage));
   var HasProject := ProjectArea.HasProject;
   if HasProject then
     BottomDockAsked := False;

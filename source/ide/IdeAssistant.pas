@@ -56,7 +56,7 @@ implementation
 {$REGION 'uses'}
 uses
   System.Json, System.Lang, Winapi.Windows, Vcl.Shell, Vcl.Commands, Vcl.TextEditor.CodeEditor, Vcl.TextEditor.Types,
-  IdeShell, IdeStrings, IdeFiles, IdeToolPaths, IdeTypes, IdeOptions, IdeFormDesigner;
+  IdeShell, IdeStrings, IdeFiles, IdeToolPaths, IdeTypes, IdeOptions, IdeFormDesigner, IdeReviewView;
 {$ENDREGION}
 
 const
@@ -139,6 +139,9 @@ begin
     { through cmd: a CLI installed as a .cmd runs too; /s takes off the outer quotes and keeps the rest }
     Terminal.ShellArgs := '/s /c "' + Command + '"';
     Terminal.WorkingDir := Shell.FFolder;
+    { what the agent changes is reviewed against the files as they are now }
+    if Shell.FFolder <> '' then
+      Shell.Review.Review.TryTakeBaseline;
     Terminal.Start;
     FStartedAt := GetTickCount64;
     Result := True;

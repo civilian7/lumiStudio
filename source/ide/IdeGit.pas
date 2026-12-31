@@ -78,6 +78,9 @@ type
     procedure NewBranchClick(ASender: TObject);
   end;
 
+{ git run in AFolder, its output as bytes; AIndexFile: the index it works on instead of the repository's ('': the
+  repository's). Never asks on a terminal }
+function GitWithIndex(const AFolder, AIndexFile: string; const AArguments: array of string): TProcRawResult;
 { https://user:token@host: without the user and the token }
 function WithoutCredentials(const AText: string): string;
 
@@ -127,7 +130,7 @@ end;
 
 { git run in AFolder without ever asking on a terminal (its credential manager has its own window) }
 function RunGit(const AFolder: string; const AArguments: array of string; const AInput: TBytes;
-  const AIsCancelled: TProcCancelQuery = nil): TProcRawResult;
+  const AIsCancelled: TProcCancelQuery = nil; const AIndexFile: string = ''): TProcRawResult;
 begin
   var Options := TProcOptions.Create;
   Options.TimeoutMs := 0;
@@ -135,10 +138,17 @@ begin
   Options.PutEnv('GIT_TERMINAL_PROMPT', '0');
   Options.PutEnv('GIT_EDITOR', 'true');
   Options.PutEnv('LC_ALL', 'C.UTF-8');
+  if AIndexFile <> '' then
+    Options.PutEnv('GIT_INDEX_FILE', AIndexFile);
   var Arguments: TArray<string> := ['-c', 'core.quotepath=off'];
   for var Argument in AArguments do
     Arguments := Arguments + [Argument];
   Result := TProcess.ExecRaw('git', Arguments, Options, AInput, AIsCancelled);
+end;
+
+function GitWithIndex(const AFolder, AIndexFile: string; const AArguments: array of string): TProcRawResult;
+begin
+  Result := RunGit(AFolder, AArguments, nil, nil, AIndexFile);
 end;
 
 { what a run said: its output, and its errors when it failed or said nothing else (a switch reports there) }

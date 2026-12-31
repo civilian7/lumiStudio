@@ -28,7 +28,7 @@ type
 
 const
   { sorted by id }
-  Methods: array[0..715] of TApiMethod = (
+  Methods: array[0..720] of TApiMethod = (
     (Id: 'action.setEnabled'; Schema: '{"type":"object","properties":{"command":{"type":"string"},"enabled":{"type":"boolean"}},"required":' +
       '["command","enabled"]}'),
     (Id: 'action.setShortcut'; Schema: '{"type":"object","properties":{"command":{"type":"string"},"shortcut":{"type":"string","description"' +
@@ -836,6 +836,11 @@ const
     (Id: 'refactor.useUnit'; Schema: ''),
     (Id: 'repository.add'; Schema: '{"type":"object","properties":{"path":{"type":"string","description":"the form (its .form or its uni' +
       't)"},"title":{"type":"string"}},"required":["path","title"]}'),
+    (Id: 'review.baseline'; Schema: ''),
+    (Id: 'review.files'; Schema: ''),
+    (Id: 'review.revert'; Schema: '{"type":"object","properties":{"path":{"type":"string"},"hunk":{"type":"integer","description":"0-ba' +
+      'sed change of review.show; none: the whole file"}},"required":["path"]}'),
+    (Id: 'review.show'; Schema: '{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}'),
     (Id: 'run.addBreakpoint.address'; Schema: ''),
     (Id: 'run.addBreakpoint.data'; Schema: ''),
     (Id: 'run.addBreakpoint.module'; Schema: ''),
@@ -1092,6 +1097,7 @@ const
     (Id: 'view.objectInspector'; Schema: ''),
     (Id: 'view.parameterNames'; Schema: ''),
     (Id: 'view.projects'; Schema: ''),
+    (Id: 'view.reviewChanges'; Schema: ''),
     (Id: 'view.stickyScroll'; Schema: ''),
     (Id: 'view.structure'; Schema: ''),
     (Id: 'view.termMarks'; Schema: ''),

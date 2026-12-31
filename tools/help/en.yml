@@ -18,6 +18,7 @@ nav:
       - "Theme Editor": theme-editor.md
       - "Language Editor": language-editor.md
       - "Correct Terms": terms.md
+      - "Review Changes": review-changes.md
       - "Unit tests": unit-testing.md
   - "Forms and screens":
       - "Form file (.form) syntax (Korean)": form-syntax.md

@@ -690,6 +690,16 @@ Arguments: `name: type`, `?` when optional.
 | `refactor.syncEdit` | Sync Edit |  |  |
 | `refactor.useUnit` | Use Unit (Delphi's File > Use Unit: here among the refactorings, user 2026-12-10) |  |  |
 
+## review
+
+| Method | Description | Arguments | Result |
+|---|---|---|---|
+| `review.baseline` | Take the review's baseline now |  | git: boolean?, folder: string? |
+| `review.files` | Files changed since the baseline |  | baseline: boolean?, git: boolean?, files: array? |
+| `review.revert` | Put a file, or one change of it, back to the baseline | path: string, hunk: integer? | path: string?, files: integer? |
+| `review.show` | Open Review Changes on a file (takes a baseline when there is none) | path: string | path: string?, hunks: integer? |
+| `view.reviewChanges` | Review Changes |  |  |
+
 ## run
 
 | Method | Description | Arguments | Result |

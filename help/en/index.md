@@ -16,6 +16,7 @@ Choose a subject at the left, or type a word in the search box above.
 - [Theme Editor](theme-editor.md)
 - [Language Editor](language-editor.md)
 - [Correct Terms](terms.md)
+- [Review Changes](review-changes.md)
 - [Unit tests](unit-testing.md)
 
 ## Forms and screens

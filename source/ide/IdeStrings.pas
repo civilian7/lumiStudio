@@ -14,7 +14,33 @@ const
   ProductCodename = 'hanyang';
 
 resourcestring
+  SOutsideReviewRevert = '밖의 프로그램이 바뀐 내용을 되돌리려 합니다: %s';
+  SOutsideReviewBaseline = '밖의 프로그램이 변경 검토의 기준점을 새로 잡으려 합니다.';
   SModuleFindNone = '없음';
+  SReviewTitle = '변경 검토';
+  SReviewBaselineAt = '기준점 %s';
+  SReviewOpenOnly = '기준점 %s (git 저장소가 아니라 그때 열려 있던 파일만)';
+  SReviewNow = '지금';
+  SReviewNewBaseline = '기준점 새로 잡기';
+  SReviewRevertFile = '파일 되돌리기';
+  SReviewRevert = '되돌리기';
+  SReviewNoChanges = '변경 없음';
+  SReviewAdded = '새 파일';
+  SReviewDeleted = '삭제됨';
+  SReviewRenamed = '이전 이름 %s';
+  SReviewBinary = '바이너리';
+  SReviewAskRevert = '%s 파일을 기준점으로 되돌릴까요?';
+  SReviewAskRevertAdded = '%s 파일은 기준점에 없던 파일입니다. 휴지통으로 보낼까요?';
+  SReviewBlocked = '%s: 편집기에 저장하지 않은 변경이 있고 파일도 바뀌어 되돌릴 수 없습니다';
+  SReviewReadOnly = '%s: 읽기 전용이라 되돌릴 수 없습니다';
+  SReviewUnsaved = '%s: 저장하지 않은 변경이 있어 지우지 않습니다';
+  SReviewNotDeleted = '%s 파일을 휴지통으로 보내지 못했습니다';
+  SReviewNotKept = '%s: 기준점에 없어 되돌릴 수 없습니다';
+  SReviewChanged = '그사이 파일이 바뀌어 다시 비교했습니다';
+  SReviewReverted = '되돌림: %s';
+  SReviewNotSaved = '되돌림(저장하지 않음): %s';
+  SReviewNoFolder = '열린 프로젝트 폴더가 없습니다';
+  SReviewFailed = '기준점을 만들지 못했습니다: %s';
   SArrangeComponents = '컴포넌트 정리';
   SShellCaption = 'lumiStudio';
   SPanelProject = '프로젝트';
@@ -1426,7 +1452,9 @@ begin
 end;
 
 const
-  IdeStringItems: array[0..1389] of TResStringItem = (
+  IdeStringItems: array[0..1415] of TResStringItem = (
+    (Res: @SOutsideReviewRevert; Name: 'SOutsideReviewRevert'),
+    (Res: @SOutsideReviewBaseline; Name: 'SOutsideReviewBaseline'),
     (Res: @SRepositoryPlace; Name: 'SRepositoryPlace'),
     (Res: @SRepositoryShipped; Name: 'SRepositoryShipped'),
     (Res: @SRepositoryOwn; Name: 'SRepositoryOwn'),
@@ -2799,6 +2827,30 @@ const
     (Res: @SOptionsExported; Name: 'SOptionsExported'),
     (Res: @SOptionsImported; Name: 'SOptionsImported'),
     (Res: @SFileSetSave; Name: 'SFileSetSave'),
+    (Res: @SReviewTitle; Name: 'SReviewTitle'),
+    (Res: @SReviewBaselineAt; Name: 'SReviewBaselineAt'),
+    (Res: @SReviewOpenOnly; Name: 'SReviewOpenOnly'),
+    (Res: @SReviewNow; Name: 'SReviewNow'),
+    (Res: @SReviewNewBaseline; Name: 'SReviewNewBaseline'),
+    (Res: @SReviewRevertFile; Name: 'SReviewRevertFile'),
+    (Res: @SReviewRevert; Name: 'SReviewRevert'),
+    (Res: @SReviewNoChanges; Name: 'SReviewNoChanges'),
+    (Res: @SReviewAdded; Name: 'SReviewAdded'),
+    (Res: @SReviewDeleted; Name: 'SReviewDeleted'),
+    (Res: @SReviewRenamed; Name: 'SReviewRenamed'),
+    (Res: @SReviewBinary; Name: 'SReviewBinary'),
+    (Res: @SReviewAskRevert; Name: 'SReviewAskRevert'),
+    (Res: @SReviewAskRevertAdded; Name: 'SReviewAskRevertAdded'),
+    (Res: @SReviewBlocked; Name: 'SReviewBlocked'),
+    (Res: @SReviewReadOnly; Name: 'SReviewReadOnly'),
+    (Res: @SReviewUnsaved; Name: 'SReviewUnsaved'),
+    (Res: @SReviewNotDeleted; Name: 'SReviewNotDeleted'),
+    (Res: @SReviewNotKept; Name: 'SReviewNotKept'),
+    (Res: @SReviewChanged; Name: 'SReviewChanged'),
+    (Res: @SReviewReverted; Name: 'SReviewReverted'),
+    (Res: @SReviewNotSaved; Name: 'SReviewNotSaved'),
+    (Res: @SReviewNoFolder; Name: 'SReviewNoFolder'),
+    (Res: @SReviewFailed; Name: 'SReviewFailed'),
     (Res: @SFileSetOpen; Name: 'SFileSetOpen'),
     (Res: @SPromptFileSetName; Name: 'SPromptFileSetName'),
     (Res: @SProjectConfigurationsNode; Name: 'SProjectConfigurationsNode'),
