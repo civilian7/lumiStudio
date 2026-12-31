@@ -63,12 +63,12 @@ bin\lumi manual <project> [--lang=ko] [--form=TForm]
                                    --no-shots: no pictures of the forms);
                                    also manual facts|check|set|accept|rename|page
 bin\lumi test  <project> [--json]   build the app and its test server, run the self-test
-bin\lumi new <Name> [folder] [--kind=app|console|test | --template=id]
+bin\lumi new <Name> [folder] [--kind=app|console|test|library|activex|package | --template=id] [--with=tests,ci]
                                    a new project in folder\Name, with AGENTS.md for an AI agent; --title,
                                    --description, --company, --version and --lang=ko|en fill in its details
 bin\lumi add form|frame|datamodule|dialog|unit|test <Name> [project]
                                    into the project: the files and the program's uses clause (a data module is
-                                   made as the program starts, a form with --create). dialog:
+                                   made as the program starts, a form with --create); into a package's contains. dialog:
                                    --template=ok|login|about|duallist, the object repository's forms. test <Unit>: <Unit>Tests in
                                    tests\ (--tests=folder), its test marked not written
 bin\lumi doctor [project] [--json]   the toolchain, the libraries, the tools, native libraries, Inno Setup and the

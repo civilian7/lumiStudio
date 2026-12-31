@@ -1,0 +1,20 @@
+program $(Name);
+
+uses
+  System.SysUtils,
+  System.IOUtils,
+  Vcl.Forms,
+  Vcl.Themes,
+  StoreData,
+  MainUnit;
+
+begin
+  Application.Initialize;
+  Application.KeyEntry := True;
+  InitTheme;
+  Application.CreateForm(TStoreModule, StoreModule);
+  { the user's own data, not beside the program: an installed one may not write there }
+  StoreModule.OpenStore(TPath.Combine(TPath.Combine(TPath.GetHomePath, '$(Name)'), '$(Name).db'));
+  Application.CreateForm(TMainForm, MainForm);
+  Application.Run;
+end.

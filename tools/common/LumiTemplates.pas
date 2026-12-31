@@ -78,7 +78,7 @@ procedure CopyTemplateFiles(const ATemplate: TProjectTemplate; const AFolder: st
 { Puts the title, description and version information of ADetails in AFolder's project file. ALanguageId: the version
   information's Windows language (1042 Korean, 1033 English). Nothing when there is no project file }
 procedure WriteProjectDetails(const AFolder: string; const ADetails: TNewProjectDetails; ALanguageId: Integer);
-{ The AGENTS.md kind of a new project of AGenerator ('' none) in AFolder: 'app', 'console', 'test' or '' }
+{ The AGENTS.md kind of a new project of AGenerator ('' none) in AFolder: 'app', 'console', 'test', 'library', 'package' or '' }
 function TemplateProjectKind(const AFolder, AGenerator: string): string;
 
 implementation
@@ -285,6 +285,10 @@ begin
     Result := 'console'
   else if Generator = 'testproject' then
     Result := 'test'
+  else if (Generator = 'library') or (Generator = 'activex') then
+    Result := 'library'
+  else if Generator = 'package' then
+    Result := 'package'
   else if FileExists(TPath.Combine(AFolder, 'app.css')) or (Length(TDirectory.GetFiles(AFolder, '*.form')) > 0) then
     Result := 'app'
   else

@@ -223,7 +223,7 @@ implementation
 uses
   System.IOUtils, System.Math, System.UITypes, System.Generics.Collections, Vcl.Base.Dialogs, Vcl.Timers, Vcl.Buttons, Vcl.Labels,
   System.Lang, Vcl.ListBox, Vcl.InputDialog, Vcl.Commands, Vcl.PageControl, Vcl.Panel, Vcl.CheckControls, Vcl.RangeControls, Vcl.Jobs, Vcl.Divider, System.Process, Insight.Outline, Insight.Lexer, Insight.UnitGraph, IdeShell, IdeStrings,
-  IdeMenus, IdeFiles, IdePackageEditor, LumiLibraryApi, LumiProjectFile, LumiProjectPackages, IdeToolPaths, Vcl.ListView, LumiInstaller, IdeBuildView, IdeStatusLine, LumiNewProject, LumiClean;
+  IdeMenus, IdeFiles, IdePackageEditor, LumiPackageText, LumiLibraryApi, LumiProjectFile, LumiProjectPackages, IdeToolPaths, Vcl.ListView, LumiInstaller, IdeBuildView, IdeStatusLine, LumiNewProject, LumiClean;
 {$ENDREGION}
 
 type

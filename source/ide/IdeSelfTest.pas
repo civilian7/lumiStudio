@@ -30,7 +30,7 @@ uses
   Vcl.Image, Vcl.Image.Types, Vcl.Memo, Vcl.StatusBar, Vcl.Grid, Vcl.Splitter, Vcl.ValEdit, Vcl.ComboBox,
   Vcl.Panel, Vcl.ListView, Vcl.RadioGroup, Vcl.TabControl, Vcl.CheckControls, System.RipGrep,
   IdeToolPalette, IdeDesignArea, IdeStrings, IdeDebugger, IdeMenus, IdeDelphiSettings, IdeTypes, IdeOptions, IdeRun,
-  Vcl.Events, IdePackageEditor, IdeApiDefs, IdeFormSearch, IdeStructSearch, IdeSpell, IdeHeapSnapshots, IdeFormDesigner, System.Log, System.Log.Relay, System.ExceptionReport, System.Process,
+  Vcl.Events, IdePackageEditor, LumiPackageText, IdeApiDefs, IdeFormSearch, IdeStructSearch, IdeSpell, IdeHeapSnapshots, IdeFormDesigner, System.Log, System.Log.Relay, System.ExceptionReport, System.Process,
   System.Inspector.Attributes, Vcl.Inspector.Rtti, IdeElevation, IdeHelp, LumiProjectFile, System.FileAssoc, IdeSettings, IdeToolPaths, Vcl.Color, IdeThemes, IdeThemeEditor, IdeThemeStrings, IdeStatusLine, IdeRepository, IdePhrases, Insight.Terms, IdeTermFix, Insight.TermFix, IdeNewProject, System.Diagnostics, Insight.Tests, IdeTests, IdeStandardActions;
 {$ENDREGION}
 
@@ -1230,6 +1230,20 @@ begin
     end
     else
       Check('new project: the shell application', False, 'no template');
+
+    if Shell.NewProjects.FindTemplate('DbApp', Template) then
+    begin
+      Details.Name := 'DbUse';
+      Details.Title := Details.Name;
+      Project := Shell.NewProjects.CreateProject(Template, Details);
+      var DbDesign := Shell.FormDesigner.OpenDesign(TPath.Combine(Project, 'MainUnit.form'));
+      Problems := if DbDesign = nil then 'no design' else IntToStr(Length(DbDesign.Designed.Diagnostics));
+      Shell.ProjectArea.BuildProject;
+      Check('new project: the database application', (Problems = '0') and Shell.LastBuildOk,
+        Problems + ' ' + BoolToStr(Shell.LastBuildOk, True));
+    end
+    else
+      Check('new project: the database application', False, 'no template');
 
     { the user's: added, its details kept through a new name, in the lists before the IDE's }
     Shell.AddToRepository(TPath.Combine(Shell.RepositoryItemFolder('LoginDialog'), 'LoginDialogUnit.form'), 'Mine');
@@ -11393,7 +11407,7 @@ begin
 
       end.
       ''', TEncoding.UTF8);
-    var Entries := IdePackageEditor.PackageEntries(TFile.ReadAllText(EditedPackage), PackageContains);
+    var Entries := LumiPackageText.PackageEntries(TFile.ReadAllText(EditedPackage), PackageContains);
     var ReadOk := (Length(Entries) = 2) and (Entries[0] = 'First') and (Entries[1] = 'Second in ''Second.pas''');
     var RequiresOk := Shell.PackageEditor.AddRequires(EditedPackage, 'rtl') and
       (Pos('requires' + sLineBreak + '  rtl', TFile.ReadAllText(EditedPackage)) < Pos('contains', TFile.ReadAllText(EditedPackage)));
@@ -11403,7 +11417,7 @@ begin
     var InfoOk := (Pos('"Second in ''Second.pas''"', Info) > 0) and (Pos('"Third"', Info) > 0) and (Pos('"First"', Info) = 0) and
       (Pos('"rtl"', Info) > 0);
     var RemovedOk := Shell.PackageEditor.Remove(EditedPackage, PackageRequires, 'rtl') and
-      (Length(IdePackageEditor.PackageEntries(TFile.ReadAllText(EditedPackage), PackageRequires)) = 0) and
+      (Length(LumiPackageText.PackageEntries(TFile.ReadAllText(EditedPackage), PackageRequires)) = 0) and
       (Pos('rtl', TFile.ReadAllText(EditedPackage)) = 0);
     { a comment that names a section is not that section; an entry goes with its own comment, the others' stay }
     var CommentedPackage := 'package P;'#10'{ it contains, and requires; }'#10'contains'#10'  A, // a'#10'  B, // b'#10'  C;'#10'end.';

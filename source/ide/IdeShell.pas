@@ -17,7 +17,7 @@ uses
   IdeFormSearch, IdeStructSearch, IdeSpell, IdeDiagTools, IdeHeapSnapshots, IdeToolPalette, IdeSplash, IdeFormPositioner, IdeMenus, IdeDelphiSettings, IdeTypes, IdeOptions,
   IdeCommands, IdeDebugger, IdeProgramLog, IdeElevation, IdeTests, IdeNewProject, IdeLanguageEditor, IdeManual,
   IdeGit, IdeFileSync, IdeReviewView, IdeOutsideGuard, IdeDesktops, IdeMessages, IdeAssistant, IdeHelp, IdeRefactor, IdeCodeInsight, IdeXmlDoc,
-  IdeDiagnostics, IdeSettings, IdeProject, IdeRun, IdeFormDesigner, IdeStartPage, IdeApiClient, IdeServiceRoutes, IdeMacros, IdePackageEditor, IdeComponentWizards, IdeMinimapPreview,
+  IdeDiagnostics, IdeSettings, IdeProject, IdeRun, IdeFormDesigner, IdeStartPage, IdeApiClient, IdeServiceRoutes, IdeMacros, IdePackageEditor, LumiPackageText, IdeComponentWizards, IdeMinimapPreview,
   IdeModuleApi, IdeProjectApi, IdeDebugApi, IdeAreaApi, IdeAgentApi, IdeUiApi, IdeInsightApi, IdeExtensionApi, IdeDesignApi, IdeThemeEditor, IdeStatusLine,
   IdeRepository, IdePhrases, IdeMarkdown;
 {$ENDREGION}
@@ -15221,10 +15221,7 @@ begin
   ForceDirectories(AFolder);
   TFile.WriteAllText(NewProjectFileOf(AFolder, AName), ProjectArea.NewProjectSettings(AName + ProgramFileExtension) + sLineBreak, TEncoding.UTF8);
   Result := TPath.Combine(AFolder, AName + ProgramFileExtension);
-  WriteSourceFile(Result,
-    'library ' + AName + ';' + sLineBreak + sLineBreak +
-    'uses' + sLineBreak + '  SysUtils, Classes;' + sLineBreak + sLineBreak +
-    'begin' + sLineBreak + 'end.' + sLineBreak);
+  WriteSourceFile(Result, LibrarySource(AName));
 end;
 
 function TIdeShell.WriteActiveX(const AFolder, AName: string): string;
@@ -15232,24 +15229,9 @@ begin
   ForceDirectories(AFolder);
   TFile.WriteAllText(NewProjectFileOf(AFolder, AName), ProjectArea.NewProjectSettings(AName + ProgramFileExtension) + sLineBreak, TEncoding.UTF8);
   Result := TPath.Combine(AFolder, AName + ProgramFileExtension);
-  WriteSourceFile(Result,
-    'library ' + AName + ';' + sLineBreak + sLineBreak + '{$E ocx}' + sLineBreak + sLineBreak +
-    'uses' + sLineBreak + '  Vcl.Styles, System.Win.ComServ, Unit1;' + sLineBreak + sLineBreak +
-    'exports' + sLineBreak + '  DllGetClassObject, DllCanUnloadNow, DllRegisterServer, DllUnregisterServer, DllInstall;' +
-    sLineBreak + sLineBreak + 'begin' + sLineBreak + 'end.' + sLineBreak);
-  WriteSourceFile(TPath.Combine(AFolder, 'Unit1.pas'),
-    'unit Unit1;' + sLineBreak + sLineBreak +
-    'interface' + sLineBreak + sLineBreak +
-    UsesClause(['Classes', 'Vcl.Base.Forms', 'Vcl.AxCtrls', 'Vcl.Labels', 'Vcl.Edit', 'Vcl.Buttons']) + sLineBreak + sLineBreak +
-    'type' + sLineBreak + '  TForm1 = class(TForm)' + sLineBreak + '  published' + sLineBreak + '  end;' + sLineBreak + sLineBreak +
-    'implementation' + sLineBreak + sLineBreak +
-    '{$R *.form}' + sLineBreak + sLineBreak +
-    'initialization' + sLineBreak +
-    '  RegisterActiveForm(TForm1, ''' + GUIDToString(TGUID.NewGuid) + ''', ''' + AName + ''');' + sLineBreak + sLineBreak +
-    'end.' + sLineBreak);
-  TFile.WriteAllText(TPath.Combine(AFolder, 'Unit1.form'),
-    'format 1' + #10#10 + 'form Form1: TForm1 {' + #10 + '  Caption = "Form1"' + #10 +
-    '  Width = 480' + #10 + '  Height = 320' + #10 + '}' + #10, TEncoding.UTF8);
+  WriteSourceFile(Result, ActiveXSource(AName));
+  WriteSourceFile(TPath.Combine(AFolder, 'Unit1.pas'), ActiveXUnitSource(AName));
+  TFile.WriteAllText(TPath.Combine(AFolder, 'Unit1.form'), ActiveXFormText, TEncoding.UTF8);
 end;
 
 procedure TIdeShell.AddMainForm(const AProgram: string);
@@ -16718,13 +16700,10 @@ end;
 
 function TIdeShell.WritePackage(const AFolder, AName: string): string;
 begin
-  var Name := AName;
   ForceDirectories(AFolder);
-  TFile.WriteAllText(NewProjectFileOf(AFolder, Name), '{ "main": "' + Name + '.fpk" }' + sLineBreak, TEncoding.UTF8);
-  Result := TPath.Combine(AFolder, Name + PackageFileExtension);
-  TFile.WriteAllText(Result, 'package ' + Name + ';' + sLineBreak + sLineBreak + '{$I package.inc}' +
-    sLineBreak + sLineBreak + 'requires' + sLineBreak + '  rtl,' + sLineBreak + '  rtlwin,' + sLineBreak + '  vcl;' + sLineBreak +
-    sLineBreak + 'end.' + sLineBreak, TEncoding.UTF8);
+  TFile.WriteAllText(NewProjectFileOf(AFolder, AName), '{ "main": "' + AName + '.fpk" }' + sLineBreak, TEncoding.UTF8);
+  Result := TPath.Combine(AFolder, AName + PackageFileExtension);
+  TFile.WriteAllText(Result, PackageSource(AName), TEncoding.UTF8);
 end;
 
 function TIdeShell.ActivePackageFile: string;
