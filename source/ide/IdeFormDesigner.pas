@@ -3093,7 +3093,7 @@ begin
   Shell.WriteSourceFile(UnitFile,
     'unit ' + UnitName + ';' + sLineBreak + sLineBreak +
     'interface' + sLineBreak + sLineBreak +
-    UsesClause(['Classes', 'Vcl.Base.Forms', 'Vcl.Labels', 'Vcl.Edit', 'Vcl.Buttons']) + sLineBreak + sLineBreak +
+    UsesClause(['Classes', 'Vcl.Forms', 'Vcl.Labels', 'Vcl.Edit', 'Vcl.Buttons']) + sLineBreak + sLineBreak +
     'type' + sLineBreak + '  T' + Name + ' = class(TForm)' + sLineBreak + '  published' + sLineBreak + '  end;' + sLineBreak + sLineBreak +
     'var' + sLineBreak + '  ' + Name + ': T' + Name + ';' + sLineBreak + sLineBreak +
     'implementation' + sLineBreak + sLineBreak +

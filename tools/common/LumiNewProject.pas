@@ -83,7 +83,7 @@ end;
 function ApplicationSource(const AName: string): string;
 begin
   Result := 'program ' + AName + ';' + sLineBreak + sLineBreak + '{$APPTYPE GUI}' + sLineBreak + sLineBreak +
-    'uses' + sLineBreak + '  Vcl.Styles, Vcl.Base.Forms;' + sLineBreak + sLineBreak +
+    'uses' + sLineBreak + '  Vcl.Styles, Vcl.Forms;' + sLineBreak + sLineBreak +
     '{$embedstr AppStyle ''app.css''}' + sLineBreak + sLineBreak +
     'begin' + sLineBreak + '  Application.Initialize;' + sLineBreak +
     '  Application.KeyEntry := True;' + sLineBreak + '  RegisterAppStyle(AppStyle, ''app.css'');' + sLineBreak +
@@ -290,11 +290,11 @@ begin
   if Kind = 'app' then
   begin
     Source := ApplicationSource(AName)
-      .Replace('  Vcl.Styles, Vcl.Base.Forms;', '  Vcl.Styles, Vcl.Base.Forms,' + sLineBreak + '  MainUnit;')
+      .Replace('  Vcl.Styles, Vcl.Forms;', '  Vcl.Styles, Vcl.Forms,' + sLineBreak + '  MainUnit;')
       .Replace('  Application.Run;', '  Application.CreateForm(TMainForm, MainForm);' + sLineBreak + '  Application.Run;');
     TFile.WriteAllText(TPath.Combine(AFolder, 'MainUnit.pas'),
       'unit MainUnit;' + sLineBreak + sLineBreak + 'interface' + sLineBreak + sLineBreak +
-      'uses' + sLineBreak + '  Classes,' + sLineBreak + '  Vcl.Base.Forms,' + sLineBreak + '  Vcl.Labels,' + sLineBreak +
+      'uses' + sLineBreak + '  Classes,' + sLineBreak + '  Vcl.Forms,' + sLineBreak + '  Vcl.Labels,' + sLineBreak +
       '  Vcl.Edit,' + sLineBreak + '  Vcl.Buttons;' + sLineBreak + sLineBreak +
       'type' + sLineBreak + '  TMainForm = class(TForm)' + sLineBreak + '  published' + sLineBreak + '  end;' + sLineBreak +
       sLineBreak + 'var' + sLineBreak + '  MainForm: TMainForm;' + sLineBreak + sLineBreak + 'implementation' + sLineBreak +
