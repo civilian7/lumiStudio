@@ -61,7 +61,7 @@
 {$R lumi.res}
 
 uses
-  Windows, Winsock2, SysUtils, Classes, System.Math, System.Generics.Collections, System.IOUtils, System.AtomicFile, System.RegularExpressions, System.SyncObjs, Win32.UI.Shell, Win32.Foundation, System.Json, LumiUses, LumiPe, LumiDproj, LumiRun, LumiAbi, LumiArguments, LumiProjectFile, LumiProjectPackages, System.SqlMapper, LumiDeploy, LumiInstaller, LumiSetupPack, LumiAdded, LumiPlaces, Server.Releases, LumiDocs, LumiManual, LumiManualShot, LumiLint, LumiTerms, LumiOrigin, LumiUnitGraph, LumiFormat, LumiTestRun, LumiTestSet, LumiApiChanges, LumiApiClient, LumiLibraryApi, LumiCi, LumiCiRun, LumiDfm, LumiMigrate, LumiMigrateUnit, LumiMigrateExtension, LumiAdapters, LumiNewProject, LumiClean, LumiApi, LumiMcpTools, LumiCommentLint, Migrate.Cases, {$IFDEF LUMI_MIGRATE_EXTENSION}MigrateExtensionUnit,{$ENDIF} Insight.Inspections, Insight.UnitGraph, Insight.Terms, Insight.TermFix, Insight.Format;
+  Windows, Winsock2, SysUtils, Classes, System.Math, System.Generics.Collections, System.IOUtils, System.AtomicFile, System.RegularExpressions, System.SyncObjs, Win32.UI.Shell, Win32.Foundation, System.Json, LumiUses, LumiPe, LumiDproj, LumiRun, LumiAbi, LumiArguments, LumiProjectFile, LumiProjectPackages, System.SqlMapper, LumiDeploy, LumiInstaller, LumiSetupPack, LumiAdded, LumiPlaces, Server.Releases, LumiDocs, LumiManual, LumiManualShot, LumiLint, LumiTerms, LumiOrigin, LumiUnitGraph, LumiFormat, LumiTestRun, LumiTestSet, LumiApiChanges, LumiApiClient, LumiLibraryApi, LumiCi, LumiCiRun, LumiDfm, LumiMigrate, LumiMigrateUnit, LumiMigrateExtension, LumiAdapters, LumiNewProject, LumiTemplates, LumiClean, LumiApi, LumiMcpTools, LumiCommentLint, Migrate.Cases, {$IFDEF LUMI_MIGRATE_EXTENSION}MigrateExtensionUnit,{$ENDIF} Insight.Inspections, Insight.UnitGraph, Insight.Terms, Insight.TermFix, Insight.Format;
 
 type
   TDiag = record
@@ -9715,22 +9715,132 @@ begin
   Halt(if Length(Problems) > 0 then 1 else 0);
 end;
 
-{ lumi new <Name> [folder] [--kind=app|console|test]: the project in folder\Name (folder: the current one) }
+{ lumi new --list [--json]: the kinds and templates a project can be made from }
+procedure ListProjectKinds(const ALanguage: string; AJson: Boolean);
+const
+  About: array[0..2] of string = ('a Windows program with a form', 'a console program', 'a LumiTests unit test program');
+begin
+  var Ids: TArray<string> := nil;
+  var Titles: TArray<string> := nil;
+  var Descriptions: TArray<string> := nil;
+  var Sources: TArray<string> := nil;
+  for var I := 0 to High(NewProjectKinds) do
+  begin
+    Ids := Ids + [NewProjectKinds[I]];
+    Titles := Titles + [NewProjectKinds[I]];
+    Descriptions := Descriptions + [About[I]];
+    Sources := Sources + ['kind'];
+  end;
+  for var Template in ProjectTemplates(ExtractFilePath(ParamStr(0)), ALanguage) do
+  begin
+    Ids := Ids + [Template.Id];
+    Titles := Titles + [Template.Title];
+    Descriptions := Descriptions + [Template.Description];
+    Sources := Sources + [if SameText(ExtractFileDir(Template.Folder), UserTemplatesFolder) then 'user' else 'template'];
+  end;
+  if AJson then
+  begin
+    var Doc := autofree TJsonObject.Create;
+    for var I := 0 to High(Ids) do
+    begin
+      var Item := Doc.A['kinds'].AddObject;
+      Item.S['id'] := Ids[I];
+      Item.S['source'] := Sources[I];
+      Item.S['title'] := Titles[I];
+      Item.S['description'] := Descriptions[I];
+    end;
+    WriteLn(Doc.ToJSON(True));
+    Exit;
+  end;
+  for var I := 0 to High(Ids) do
+    WriteLn(Format('%-16s %-9s %s', [Ids[I], Sources[I], Descriptions[I]]));
+end;
+
+{ lumi new <Name> [folder] [--kind=app|console|test | --template=id]: the project in folder\Name (folder: the current
+  one) }
 procedure NewCommand;
 begin
   var Name := '';
   var Parent := '';
-  var Kind := 'app';
+  var Kind := '';
+  var TemplateId := '';
+  var List := False;
+  var Json := False;
+  { the language of a template's texts and the version information: Windows' }
+  var Language := if (GetUserDefaultUILanguage and $3FF) = $12 then 'ko' else 'en';
+  var Details := Default(TNewProjectDetails);
+  Details.Version := '';
   for var I := 2 to ParamCount do
-    if ParamStr(I).StartsWith('--kind=') then
-      Kind := Copy(ParamStr(I), 8, MaxInt)
+  begin
+    var Argument := ParamStr(I);
+    var Value := Copy(Argument, Pos('=', Argument) + 1, MaxInt);
+    if Argument.StartsWith('--kind=') then
+      Kind := Value
+    else if Argument.StartsWith('--template=') then
+      TemplateId := Value
+    else if Argument.StartsWith('--title=') then
+      Details.Title := Value
+    else if Argument.StartsWith('--description=') then
+      Details.Description := Value
+    else if Argument.StartsWith('--company=') then
+      Details.Company := Value
+    else if Argument.StartsWith('--version=') then
+      Details.Version := Value
+    else if Argument.StartsWith('--lang=') then
+      Language := LowerCase(Value)
+    else if Argument = '--list' then
+      List := True
+    else if Argument = '--json' then
+      Json := True
     else if Name = '' then
-      Name := ParamStr(I)
+      Name := Argument
     else
-      Parent := ParamStr(I);
+      Parent := Argument;
+  end;
   try
+    if List then
+    begin
+      ListProjectKinds(Language, Json);
+      Halt(0);
+    end;
+    if Name = '' then
+      raise Exception.Create('the project needs a name: lumi new <Name> (lumi new --list shows what it can be)');
+    if (Kind <> '') and (TemplateId <> '') then
+      raise Exception.Create('--kind or --template, not both');
     var Folder := ExpandFileName(TPath.Combine(if Parent = '' then GetCurrentDir else Parent, Name));
-    CreateNewProject(Folder, Name, Kind, ExtractFilePath(ParamStr(0)));
+    var Bin := ExtractFilePath(ParamStr(0));
+    var LanguageId := if Language = 'ko' then 1042 else 1033;
+    Details.Name := Name;
+    { a kind's name given as the template's is that kind }
+    for var Known in NewProjectKinds do
+      if SameText(Known, TemplateId) then
+      begin
+        Kind := Known;
+        TemplateId := '';
+      end;
+    if TemplateId <> '' then
+    begin
+      var Found := False;
+      for var Template in ProjectTemplates(Bin, Language) do
+        if SameText(Template.Id, TemplateId) then
+        begin
+          Found := True;
+          if Details.Title = '' then
+            Details.Title := Name;
+          if Details.Version = '' then
+            Details.Version := '1.0.0';
+          CreateFromTemplate(Folder, Template, Details, Bin, LanguageId);
+          Break;
+        end;
+      if not Found then
+        raise Exception.Create('no template ' + TemplateId + ' (lumi new --list)');
+    end
+    else
+    begin
+      CreateNewProject(Folder, Name, if Kind = '' then 'app' else Kind, Bin);
+      if (Details.Title <> '') or (Details.Description <> '') or (Details.Company <> '') or (Details.Version <> '') then
+        WriteProjectDetails(Folder, Details, LanguageId);
+    end;
     WriteLn('new: ', Folder);
     Halt(0);
   except

@@ -4,56 +4,19 @@ unit IdeNewProject;
   where it goes, and the folder made with the standard layout (README.md, .gitignore, docs\) or the template's;
   File > New > Document: a Markdown document of the project's. Moved out of TIdeShell like IdeTests.
 
-  A template is a folder with a template.json - data\projects\<id> beside the IDE, then the user's own in the settings
-  folder's projects\ (one of the same id takes the IDE's place; data\projects\README.md shows one):
-    "title", "description"  text, or one per language (an object of "ko", "en")
-    "icon"                  the list's icon (an IDE icon name)
-    "order"                 its place in the list
-    "generator"             the IDE's code for the sources: vclApp, consoleApp, library, activeX, package, testProject; none: the files
-                            only (a .lumiproj among them, or one made with the main file "main")
-    "main"                  without a generator: the program's file (its name may use the placeholders)
-    "folders"               the folders made in the project's
-    "files"                 an object of "target": "source" - a file copied from the template's folder ("../common/x" too),
-                            the placeholders replaced in its name and text
-  The placeholders: $(Name) $(Title) $(Description) $(Company) $(Version) $(Year) $(Date). }
+  The templates themselves (the template.json format, the placeholders) are LumiTemplates', shared with lumi new. }
 
 interface
 
 {$REGION 'uses'}
 uses
-  System.SysUtils, System.Json, Vcl.WinForms;
+  System.SysUtils, System.Json, Vcl.WinForms, LumiTemplates;
 {$ENDREGION}
 
 type
-  TProjectTemplate = record
-    Id: string;
-    Folder: string;
-    Title: string;
-    Description: string;
-    Icon: string;
-    Generator: string;
-    Main: string;
-    Order: Integer;
-    Folders: TArray<string>;
-    FileTargets: TArray<string>;
-    FileSources: TArray<string>;
-    { the template's own placeholders ("texts"), in the IDE's language }
-    TextNames: TArray<string>;
-    TextValues: TArray<string>;
-    { one of the IDE's project types (Kinds): the standard layout written by the IDE }
-    BuiltIn: Boolean;
-  end;
-
-  TNewProjectDetails = record
-    Name: string;
-    Title: string;
-    Description: string;
-    Company: string;
-    Version: string;
-    { the folder the project's folder goes in }
-    Location: string;
-    AddToGroup: Boolean;
-  end;
+  { the shared records, by their old names here }
+  TProjectTemplate = LumiTemplates.TProjectTemplate;
+  TNewProjectDetails = LumiTemplates.TNewProjectDetails;
 
   TIdeNewProject = class
   public
@@ -118,96 +81,12 @@ end;
 
 function LocalText(ADoc: TJsonObject; const AName: string): string;
 begin
-  Result := '';
-  if ADoc.Types[AName] = jdtString then
-    Exit(ADoc.S[AName]);
-  if ADoc.Types[AName] <> jdtObject then
-    Exit;
-  var Texts := ADoc.O[AName];
-  if Texts.Types[CurrentLangCode] = jdtString then
-    Exit(Texts.S[CurrentLangCode]);
-  if Texts.Types['en'] = jdtString then
-    Exit(Texts.S['en']);
-  if Texts.Count > 0 then
-    Result := Texts.Items[0]^.Value;
-end;
-
-function ReadTemplate(const AFolder: string; out ATemplate: TProjectTemplate): Boolean;
-begin
-  Result := False;
-  ATemplate := Default(TProjectTemplate);
-  var InfoFile := TPath.Combine(AFolder, 'template.json');
-  if not FileExists(InfoFile) then
-    Exit;
-  var Doc := ParseJsonObject(TFile.ReadAllText(InfoFile, TEncoding.UTF8));
-  if Doc = nil then
-    Exit;
-  try
-    ATemplate.Id := ExtractFileName(ExcludeTrailingPathDelimiter(AFolder));
-    ATemplate.Folder := AFolder;
-    ATemplate.Title := LocalText(Doc, 'title');
-    if ATemplate.Title = '' then
-      ATemplate.Title := ATemplate.Id;
-    ATemplate.Description := LocalText(Doc, 'description');
-    ATemplate.Icon := if Doc.Types['icon'] = jdtString then Doc.S['icon'] else 'project-app';
-    ATemplate.Generator := if Doc.Types['generator'] = jdtString then Doc.S['generator'] else '';
-    ATemplate.Main := if Doc.Types['main'] = jdtString then Doc.S['main'] else '';
-    ATemplate.Order := if Doc.Contains('order') then Doc.I['order'] else 1000;
-    if Doc.Types['folders'] = jdtArray then
-      for var I := 0 to Doc.A['folders'].Count - 1 do
-        ATemplate.Folders := ATemplate.Folders + [Doc.A['folders'].S[I]];
-    if Doc.Types['files'] = jdtObject then
-      for var I := 0 to Doc.O['files'].Count - 1 do
-      begin
-        ATemplate.FileTargets := ATemplate.FileTargets + [Doc.O['files'].Names[I]];
-        ATemplate.FileSources := ATemplate.FileSources + [Doc.O['files'].Items[I]^.Value];
-      end;
-    if Doc.Types['texts'] = jdtObject then
-      for var I := 0 to Doc.O['texts'].Count - 1 do
-      begin
-        var TextName := Doc.O['texts'].Names[I];
-        ATemplate.TextNames := ATemplate.TextNames + [TextName];
-        ATemplate.TextValues := ATemplate.TextValues + [LocalText(Doc.O['texts'], TextName)];
-      end;
-    Result := True;
-  finally
-    Doc.Free;
-  end;
+  Result := LumiTemplates.LocalText(ADoc, AName, CurrentLangCode);
 end;
 
 function TIdeNewProject.Templates: TArray<TProjectTemplate>;
 begin
-  Result := nil;
-  for var Library_ in [ExtractFilePath(ParamStr(0)) + 'data\projects', UserTemplatesFolder] do
-    if DirectoryExists(Library_) then
-      for var Folder in TDirectory.GetDirectories(Library_) do
-      begin
-        var Template: TProjectTemplate;
-        if not ReadTemplate(Folder, Template) then
-          Continue;
-        { the user's of the same id in the IDE's place }
-        var At := -1;
-        for var I := 0 to High(Result) do
-          if SameText(Result[I].Id, Template.Id) then
-            At := I;
-        if At >= 0 then
-          Result[At] := Template
-        else
-          Result := Result + [Template];
-      end;
-  { by order, then title }
-  for var I := 1 to High(Result) do
-  begin
-    var Moving := Result[I];
-    var J := I - 1;
-    while (J >= 0) and ((Result[J].Order > Moving.Order) or
-      ((Result[J].Order = Moving.Order) and (AnsiCompareText(Result[J].Title, Moving.Title) > 0))) do
-    begin
-      Result[J + 1] := Result[J];
-      Dec(J);
-    end;
-    Result[J + 1] := Moving;
-  end;
+  Result := FindTemplates([ExtractFilePath(ParamStr(0)) + 'data\projects', UserTemplatesFolder], CurrentLangCode);
 end;
 
 function TIdeNewProject.Kinds: TArray<TProjectTemplate>;
@@ -288,60 +167,6 @@ begin
     Exit(Format(SRes(@SNewProjectExists), [Folder]));
 end;
 
-function Placeheld(const AText: string; const ADetails: TNewProjectDetails): string;
-begin
-  Result := AText.Replace('$(Name)', ADetails.Name).Replace('$(Title)', ADetails.Title)
-    .Replace('$(Description)', ADetails.Description).Replace('$(Company)', ADetails.Company)
-    .Replace('$(LowerName)', LowerCase(ADetails.Name)).Replace('$(Version)', ADetails.Version).Replace('$(Year)', FormatDateTime('yyyy', Now))
-    .Replace('$(Date)', FormatDateTime('yyyy-mm-dd', Now));
-end;
-
-{ the details in the project's file: its title, description and version information (Project Options > Application,
-  Version Info) }
-procedure WriteDetails(const AFolder: string; const ADetails: TNewProjectDetails);
-begin
-  var ProjectFile := ProjectFileFor(AFolder);
-  if not FileExists(ProjectFile) then
-    Exit;
-  var Doc := ParseJsonObject(TFile.ReadAllText(ProjectFile, TEncoding.UTF8));
-  if Doc = nil then
-    Exit;
-  try
-    if (ADetails.Title <> '') and not SameText(ADetails.Title, ADetails.Name) then
-      Doc.S['title'] := ADetails.Title;
-    if ADetails.Description <> '' then
-      Doc.S['description'] := ADetails.Description;
-    if (ADetails.Version <> '') or (ADetails.Company <> '') then
-    begin
-      var Info := Doc.O['versionInfo'];
-      Info.S['version'] := if ADetails.Version <> '' then ADetails.Version else '1.0.0';
-      Info.I['language'] := if CurrentLangCode = 'ko' then 1042 else 1033;
-      var Strings := Info.O['strings'];
-      if ADetails.Company <> '' then
-      begin
-        Strings.S['CompanyName'] := ADetails.Company;
-        Strings.S['LegalCopyright'] := '© ' + FormatDateTime('yyyy', Now) + ' ' + ADetails.Company;
-      end;
-      Strings.S['ProductName'] := if ADetails.Title <> '' then ADetails.Title else ADetails.Name;
-      if ADetails.Description <> '' then
-        Strings.S['FileDescription'] := ADetails.Description;
-    end;
-    TFile.WriteAllText(ProjectFile, Doc.ToJSON(False) + sLineBreak, TEncoding.UTF8);
-  finally
-    Doc.Free;
-  end;
-end;
-
-{ a text file the template's placeholders may go in (not an icon, an image, a library) }
-function IsTextFile(const AFileName: string): Boolean;
-begin
-  var Bytes := TFile.ReadAllBytes(AFileName);
-  for var I := 0 to Min(High(Bytes), 8191) do
-    if Bytes[I] = 0 then
-      Exit(False);
-  Result := True;
-end;
-
 function TIdeNewProject.CreateProject(const ATemplate: TProjectTemplate; const ADetails: TNewProjectDetails): string;
 begin
   var Location := Trim(ADetails.Location);
@@ -386,28 +211,7 @@ begin
     ForceDirectories(TPath.Combine(Result, 'docs'));
   end;
 
-  { the template's folders and files }
-  for var Folder in ATemplate.Folders do
-    ForceDirectories(TPath.Combine(Result, Placeheld(Folder, ADetails)));
-  for var I := 0 to High(ATemplate.FileTargets) do
-  begin
-    var Source := ExpandFileName(TPath.Combine(ATemplate.Folder, ATemplate.FileSources[I].Replace('/', '\')));
-    if not FileExists(Source) then
-      Continue;
-    var Target := TPath.Combine(Result, Placeheld(ATemplate.FileTargets[I], ADetails).Replace('/', '\'));
-    if FileExists(Target) then
-      Continue;
-    ForceDirectories(ExtractFileDir(Target));
-    if IsTextFile(Source) then
-    begin
-      var Text := ReadSourceText(Source);
-      for var J := 0 to High(ATemplate.TextNames) do
-        Text := Text.Replace('$(' + ATemplate.TextNames[J] + ')', ATemplate.TextValues[J]);
-      TFile.WriteAllText(Target, Placeheld(Text, ADetails), TEncoding.UTF8);
-    end
-    else
-      TFile.Copy(Source, Target, False);
-  end;
+  CopyTemplateFiles(ATemplate, Result, ADetails);
   if (Main = '') and (ATemplate.Main <> '') then
     Main := TPath.Combine(Result, Placeheld(ATemplate.Main, ADetails));
   if not FileExists(ProjectFileFor(Result)) and (Main <> '') then
@@ -420,10 +224,8 @@ begin
     if (Icon = '') or not FileExists(TPath.Combine(Result, Icon.Replace('/', '\'))) then
       Shell.ProjectArea.AddDefaultIcon(Result, ADetails.Name);
   end;
-  WriteDetails(Result, ADetails);
-  WriteAgentsFile(Result, ADetails.Name, if Generator = 'vclapp' then 'app' else if Generator = 'consoleapp' then 'console'
-    else if Generator = 'testproject' then 'test' else if FileExists(TPath.Combine(Result, 'app.css')) or
-    (Length(TDirectory.GetFiles(Result, '*.form')) > 0) then 'app' else '');
+  WriteProjectDetails(Result, ADetails, if CurrentLangCode = 'ko' then 1042 else 1033);
+  WriteAgentsFile(Result, ADetails.Name, TemplateProjectKind(Result, Generator));
 
   { opened: in the group, or in the place of what was open }
   if InGroup then
@@ -714,7 +516,7 @@ begin
       var Placed := Relative;
       if SameText(Stem, Name) then
         Placed := TPath.Combine(ExtractFilePath(Relative), '$(Name)' + ExtractFileExt(Relative));
-      if IsTextFile(Source) then
+      if IsTemplateText(Source) then
         TFile.WriteAllText(Stored, ReplaceWord(ReadSourceText(Source), Name, '$(Name)'), TEncoding.UTF8)
       else
         TFile.Copy(Source, Stored, True);

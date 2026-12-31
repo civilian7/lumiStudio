@@ -63,8 +63,10 @@ bin\lumi manual <project> [--lang=ko] [--form=TForm]
                                    --no-shots: no pictures of the forms);
                                    also manual facts|check|set|accept|rename|page
 bin\lumi test  <project> [--json]   build the app and its test server, run the self-test
-bin\lumi new <Name> [folder] [--kind=app|console|test]
-                                   a new project in folder\Name, with AGENTS.md for an AI agent
+bin\lumi new <Name> [folder] [--kind=app|console|test | --template=id]
+                                   a new project in folder\Name, with AGENTS.md for an AI agent; --title,
+                                   --description, --company, --version and --lang=ko|en fill in its details
+bin\lumi new --list [--json]        the kinds and templates (the IDE's and your own) a project can be made from
 bin\lumi api <TType | TType.Member | Routine> [--examples=n] [--brief]
                                    the declaration, comment, ancestors, members and uses of it, as JSON (the IDE's
                                    api.lookup without the IDE; the current folder's project is searched too);

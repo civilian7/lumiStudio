@@ -66,9 +66,9 @@ const
     (Name: 'lumi_run_shot'; Description: 'Build and start the program off the screen, take a picture of each form and ' +
       'dialog it shows and end it. delay: milliseconds before the pictures (default 1500).';
       Properties: Folder + ',"delay":{"type":"integer"}'; Required: ''),
-    (Name: 'lumi_new'; Description: 'A new project in the folder. kind: app, console or test.';
-      Properties: Folder + ',"name":{"type":"string"},"kind":{"type":"string","enum":["app","console","test"]}';
-      Required: '"name"'),
+    (Name: 'lumi_new'; Description: 'A new project in the folder. kind: app, console or test; or template: an id that list: true gives.';
+      Properties: Folder + ',"name":{"type":"string"},"kind":{"type":"string","enum":["app","console","test"]},"template":{"type":"string"},"list":{"type":"boolean"}';
+      Required: ''),
     (Name: 'lumi_agents'; Description: 'Write AGENTS.md (how to work on the project) into a project that has none.';
       Properties: Folder; Required: ''),
     (Name: 'lumi_terms_find'; Description: 'How a term is written on a Korean screen (the glossary). Look a word up ' +
@@ -188,9 +188,16 @@ begin
       end;
       9:
       begin
-        Line := ['new', Plain(Text('name'))];
-        if Text('kind') <> '' then
-          Line := Line + ['--kind=' + Text('kind')];
+        if (Arguments <> nil) and (Arguments.Types['list'] = jdtBool) and Arguments.B['list'] then
+          Line := ['new', '--list', '--json']
+        else
+        begin
+          Line := ['new', Plain(Text('name'))];
+          if Text('kind') <> '' then
+            Line := Line + ['--kind=' + Text('kind')];
+          if Text('template') <> '' then
+            Line := Line + ['--template=' + Plain(Text('template'))];
+        end;
       end;
       10: Line := ['agents', '.'];
       11:

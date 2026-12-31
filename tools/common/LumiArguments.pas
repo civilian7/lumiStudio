@@ -154,8 +154,8 @@ const
       Usage: '[folder] [--commit=name] [--fetch] [--only-new] [--sign] [--out=folder] [--keep=runs] [--timeout=minutes] [--json]'),
     (Command: 'api'; Action: ''; Options: 'json examples= brief search'; Least: 1; Most: -1;
       Usage: '<TType | TType.Member | Routine> [--examples=n] [--brief] | --search <word> ...'),
-    (Command: 'new'; Action: ''; Options: 'kind='; Least: 1; Most: 2;
-      Usage: '<Name> [folder] [--kind=app|console|test]'),
+    (Command: 'new'; Action: ''; Options: 'kind= template= list json title= description= company= version= lang='; Least: 0; Most: 2;
+      Usage: '<Name> [folder] [--kind=app|console|test | --template=id] [--title=text] [--description=text] [--company=name] [--version=n] [--lang=ko|en] | --list [--json]'),
     (Command: 'clean'; Action: ''; Options: 'json all dry-run'; Least: 0; Most: 1;
       Usage: '[project dir|file.lumiproj] [--all] [--dry-run] [--json]'),
     (Command: 'agents'; Action: ''; Options: 'force'; Least: 0; Most: 1;
