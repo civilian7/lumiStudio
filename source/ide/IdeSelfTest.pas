@@ -1204,6 +1204,15 @@ begin
     Shell.ProjectArea.BuildProject;
     Check('repository: the IDE''s items build', (Problems = '') and Shell.LastBuildOk, Problems + ' ' + BoolToStr(Shell.LastBuildOk, True));
 
+    { File > New > Dialog: each command puts its form in the project }
+    var Forms := Length(TDirectory.GetFiles(Project, '*.form'));
+    for var Id in ['file.new.dialog.ok', 'file.new.dialog.login', 'file.new.dialog.about', 'file.new.dialog.dualList'] do
+      ExecuteCommand(Id);
+    var Added := Length(TDirectory.GetFiles(Project, '*.form')) - Forms;
+    Shell.ProjectArea.BuildProject;
+    Check('repository: File > New > Dialog', (Added = 4) and Shell.LastBuildOk,
+      IntToStr(Added) + ' ' + BoolToStr(Shell.LastBuildOk, True));
+
     { a template of the IDE's with its own texts: made, its form designed with no complaint, built }
     if Shell.NewProjects.FindTemplate('ShellApp', Template) then
     begin
@@ -6591,7 +6600,8 @@ begin
   { no folder open: the items grey, a call says why and writes nothing (it wrote Unit1.pas at the drive's root) }
   var AtRoot := FileExists('\Unit1.pas');
   var Grey := '';
-  for var Id in ['file.new.unit', 'file.new.form', 'file.new.frame', 'file.new.dataModule', 'file.saveProjectAs'] do
+  for var Id in ['file.new.unit', 'file.new.form', 'file.new.frame', 'file.new.dataModule', 'file.new.dialog.ok',
+    'file.saveProjectAs'] do
     if FindCommand(Id).IsAvailable then
       Grey := Grey + Id + ' ';
   var Refused := '';

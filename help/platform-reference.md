@@ -66,6 +66,13 @@ bin\lumi test  <project> [--json]   build the app and its test server, run the s
 bin\lumi new <Name> [folder] [--kind=app|console|test | --template=id]
                                    a new project in folder\Name, with AGENTS.md for an AI agent; --title,
                                    --description, --company, --version and --lang=ko|en fill in its details
+bin\lumi add form|frame|datamodule|dialog|unit|test <Name> [project]
+                                   into the project: the files and the program's uses clause (a data module is
+                                   made as the program starts, a form with --create). dialog:
+                                   --template=ok|login|about|duallist, the object repository's forms. test <Unit>: <Unit>Tests in
+                                   tests\ (--tests=folder), its test marked not written
+bin\lumi doctor [project] [--json]   the toolchain, the libraries, the tools, native libraries, Inno Setup and the
+                                   project file: what is missing or old
 bin\lumi new --list [--json]        the kinds and templates (the IDE's and your own) a project can be made from
 bin\lumi api <TType | TType.Member | Routine> [--examples=n] [--brief]
                                    the declaration, comment, ancestors, members and uses of it, as JSON (the IDE's

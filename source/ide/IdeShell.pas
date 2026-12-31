@@ -5496,6 +5496,10 @@ begin
   Router.Route('file.openFavorite.properties', procedure begin FavoritesDialog; end);
   Router.Route('file.new.frame', procedure begin NewFrame; end);
   Router.Route('file.new.dataModule', procedure begin NewDataModule; end);
+  Router.Route('file.new.dialog.ok', procedure begin UseRepositoryItem('StandardDialog'); end);
+  Router.Route('file.new.dialog.login', procedure begin UseRepositoryItem('LoginDialog'); end);
+  Router.Route('file.new.dialog.about', procedure begin UseRepositoryItem('AboutBox'); end);
+  Router.Route('file.new.dialog.dualList', procedure begin UseRepositoryItem('DualListDialog'); end);
 
   Router.Route('project.addToRepository', procedure
     begin

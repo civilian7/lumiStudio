@@ -175,6 +175,18 @@
     "file.new.project": {
       "description": "New Project: the templates, the project's name and details, its folder"
     },
+    "file.new.dialog.about": {
+      "description": "Dialog > About Box"
+    },
+    "file.new.dialog.dualList": {
+      "description": "Dialog > Dual List Dialog"
+    },
+    "file.new.dialog.login": {
+      "description": "Dialog > Login Dialog"
+    },
+    "file.new.dialog.ok": {
+      "description": "Dialog > OK/Cancel Dialog"
+    },
     "file.new.document": {
       "description": "New Document: a Markdown document of the project's, its kind and name asked"
     }

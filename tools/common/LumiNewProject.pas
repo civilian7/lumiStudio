@@ -131,6 +131,9 @@ begin
   else
     Lines.Add('- `lumi run` - build and start the program; `lumi run --shot` saves a picture of its windows and ends it.');
   Lines.Add('- `lumi lint` - code that compiles but is likely wrong.');
+  if AKind <> 'test' then
+    Lines.Add('- `lumi add form OrderForm` - a new form into the program (also `frame`, `datamodule`, `dialog`, `unit`, `test <Unit>`). Use it rather than writing the files and the `uses` by hand.');
+  Lines.Add('- `lumi doctor` - what is missing or old, when a build fails for no reason in the code.');
   Lines.Add('- `lumi api TButton.OnClick` - the declaration and comment of a type, a member or a routine. Look it up instead of guessing.');
   Lines.Add('  `--brief` shortens a type''s answer; `lumi api --search data folder` finds names by words.');
   if AKind = 'app' then
