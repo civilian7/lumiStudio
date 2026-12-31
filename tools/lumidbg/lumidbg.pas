@@ -172,8 +172,10 @@ var
   StepLine: Integer;
   StepFile: string;
   StepFrame: UInt64;
-  { the breakpoint stepped over (its int3 written back after one instruction) }
-  RearmAddress: UInt64;
+  { the thread that steps: the others run into breakpoints meanwhile }
+  StepThread: Cardinal;
+  { the breakpoint each thread steps over (its int3 written back after one instruction) }
+  RearmAddresses: TDictionary<Cardinal, UInt64>;
   Finished: Boolean;
   { lumidbg cover: the folders whose files are measured (lower case, with a trailing \), the lines with code
     ("file|line", the file as the line table names it) and the ones that ran }
@@ -712,6 +714,16 @@ begin
   end;
 end;
 
+{ a thread of the current process is still in the step over the breakpoint at AAddress: its int3 stays out. Another
+  process may have one at the same address }
+function IsSteppedOver(AAddress: UInt64): Boolean;
+begin
+  Result := False;
+  for var Pair in RearmAddresses do
+    if (Pair.Value = AAddress) and Threads.ContainsKey(Pair.Key) then
+      Exit(True);
+end;
+
 procedure AddLoaded(ABase: UInt64; const APath: string);
 begin
   LoadedBases.Add(ABase);
@@ -782,8 +794,9 @@ begin
   for var I := Breakpoints.Count - 1 downto 0 do
     if ModuleAt(Breakpoints[I].Address, ModuleName, Offset) and (Breakpoints[I].Address - Offset = ABase) then
       Breakpoints.Delete(I);
-  if ModuleAt(RearmAddress, ModuleName, Offset) and (RearmAddress - Offset = ABase) then
-    RearmAddress := 0;
+  for var Pair in RearmAddresses.ToArray do
+    if Threads.ContainsKey(Pair.Key) and ModuleAt(Pair.Value, ModuleName, Offset) and (Pair.Value - Offset = ABase) then
+      RearmAddresses.Remove(Pair.Key);
 
   UseSources(-1);
   for var I := ModuleLines.Count - 1 downto 0 do
@@ -982,13 +995,19 @@ begin
   Result := ARip <> 0;
 end;
 
+{ a stopped thread's registers in the CPU's order }
+function UnwindRegisters(AContext: PContext): TUnwindRegisters;
+begin
+  Result := [AContext^.Rax, AContext^.Rcx, AContext^.Rdx, AContext^.Rbx, AContext^.Rsp, AContext^.Rbp, AContext^.Rsi,
+    AContext^.Rdi, AContext^.R8, AContext^.R9, AContext^.R10, AContext^.R11, AContext^.R12, AContext^.R13, AContext^.R14,
+    AContext^.R15];
+end;
+
 procedure EmitStack;
 begin
   var Context := ThreadContext(ThreadOf(StopThread));
   var Frames := TJSONArray.Create;
-  var Registers: TUnwindRegisters := [Context^.Rax, Context^.Rcx, Context^.Rdx, Context^.Rbx, Context^.Rsp,
-    Context^.Rbp, Context^.Rsi, Context^.Rdi, Context^.R8, Context^.R9, Context^.R10, Context^.R11, Context^.R12,
-    Context^.R13, Context^.R14, Context^.R15];
+  var Registers := UnwindRegisters(Context);
   var Rip := Context^.Rip;
   for var Depth := 0 to 63 do
   begin
@@ -1071,6 +1090,7 @@ procedure StartStep(AMode: TStepMode);
 begin
   var Context := ThreadContext(ThreadOf(StopThread));
   StepMode := AMode;
+  StepThread := StopThread;
   LineAt(Context^.Rip, StepFile, StepLine);
   StepFrame := Context^.Rsp;
   StepOnce;
@@ -1087,7 +1107,8 @@ begin
   var Line: Integer;
   var Known := LineAt(AAddress, FileName, Line);
   var Context := ThreadContext(ThreadOf(StopThread));
-  if Known and ((Line <> StepLine) or not SameText(FileName, StepFile)) and not InsideStatement(AAddress) then
+  { line 0: code of the compiler's own, of no line }
+  if Known and (Line > 0) and ((Line <> StepLine) or not SameText(FileName, StepFile)) and not InsideStatement(AAddress) then
   begin
     StepMode := smNone;
     DropTemporaries;
@@ -1096,8 +1117,17 @@ begin
   end;
   if not Known then
   begin
-    { in code without lines (the RTL): out through the return address at the stack's top }
-    Arm(ReadQWord(Context^.Rsp), '', 0, True);
+    { in code without lines (the RTL): out to its caller, found as the call stack finds it - it may have come here by a
+      return, with anything on top of the stack. No caller (a thread's first routine): it runs on }
+    var Registers := UnwindRegisters(Context);
+    var Caller := AAddress;
+    if UnwindFrame(Caller, Registers) and (Registers[4] > Context^.Rsp) then
+      Arm(Caller, '', 0, True)
+    else
+    begin
+      StepMode := smNone;
+      DropTemporaries;
+    end;
     Exit;
   end;
   StepOnce;
@@ -1212,9 +1242,7 @@ begin
   end
   else
   begin
-    var Unwound: TUnwindRegisters := [Context^.Rax, Context^.Rcx, Context^.Rdx, Context^.Rbx, Rsp, Rbp, Context^.Rsi,
-      Context^.Rdi, Context^.R8, Context^.R9, Context^.R10, Context^.R11, Context^.R12, Context^.R13, Context^.R14,
-      Context^.R15];
+    var Unwound := UnwindRegisters(Context);
     for var Depth := 1 to AFrame do
     begin
       var Before := Unwound[4];
@@ -1261,7 +1289,7 @@ type
     WatchAddresses: array[0..3] of UInt64;
     WatchSizes: array[0..3] of Integer;
     WatchNames: array[0..3] of string;
-    RearmAddress: UInt64;
+    StepThread: Cardinal;
     StepMode: TStepMode;
     StepLine: Integer;
     StepFile: string;
@@ -1307,7 +1335,7 @@ begin
     Current.WatchSizes[Slot] := WatchSizes[Slot];
     Current.WatchNames[Slot] := WatchNames[Slot];
   end;
-  Current.RearmAddress := RearmAddress;
+  Current.StepThread := StepThread;
   Current.StepMode := StepMode;
   Current.StepLine := StepLine;
   Current.StepFile := StepFile;
@@ -1341,7 +1369,7 @@ begin
     WatchSizes[Slot] := AState.WatchSizes[Slot];
     WatchNames[Slot] := AState.WatchNames[Slot];
   end;
-  RearmAddress := AState.RearmAddress;
+  StepThread := AState.StepThread;
   StepMode := AState.StepMode;
   StepLine := AState.StepLine;
   StepFile := AState.StepFile;
@@ -1452,6 +1480,16 @@ begin
       Processes.Remove(State);
     end;
   LoadState(if Processes.IndexOf(Back) >= 0 then Back else Processes[0]);
+end;
+
+{ a child ended: told, its state gone, the program's the current one again }
+procedure ChildEnded(ACode: Integer; AStatus: Cardinal);
+begin
+  Emit(JsonObjectOf(['event', 'process', 'id', ProcessId, 'state', 'exited', 'code', ACode]));
+  Resume(StopThread, AStatus);
+  Processes.Remove(Current);
+  Current := nil;
+  LoadState(Processes[0]);
 end;
 
 procedure EnsureVariables;
@@ -1802,6 +1840,9 @@ var
   LateLanding: UInt64;
   LateContext: TContext;
   LateId: string;
+  { the program ended in a call: its end is told after the call's answer }
+  HasEndedInCall: Boolean;
+  EndedCode: Integer;
 
 function CallInProgram(const AId: string; AAddress: UInt64; const AArguments: TArray<UInt64>; ATimeout: Cardinal;
   out ARax: UInt64; out AXmm0: Double; out AError: string; const AFloats: TArray<Boolean> = nil): Boolean;
@@ -1924,6 +1965,11 @@ begin
         begin
           AError := 'the program ended';
           Ended := True;
+          HasEndedInCall := True;
+          EndedCode := Integer(Event.ExitProcess.dwExitCode);
+          { this event is the one to go on from }
+          PendingProcess := Event.dwProcessId;
+          PendingThread := Event.dwThreadId;
           Done := True;
         end;
       EXCEPTION_DEBUG_EVENT:
@@ -1952,6 +1998,21 @@ begin
             else
               AError := Format('exception $%x at $%x', [Code, Address]);
             Done := True;
+          end
+          { another thread's, on its way when the call began: a breakpoint it runs into again after, a step over one }
+          else if (Code = EXCEPTION_BREAKPOINT) and (BreakpointAt(Address) >= 0) then
+          begin
+            var Other := ThreadOf(Event.dwThreadId);
+            var Its := ThreadContext(Other);
+            Its^.Rip := Address;
+            SetContext(Other, Its);
+          end
+          else if (Code = EXCEPTION_SINGLE_STEP) and RearmAddresses.ContainsKey(Event.dwThreadId) then
+          begin
+            var Passed := RearmAddresses[Event.dwThreadId];
+            RearmAddresses.Remove(Event.dwThreadId);
+            if (BreakpointAt(Passed) >= 0) and not IsSteppedOver(Passed) then
+              Lifted := Lifted + [Passed];
           end
           else
             Status := DBG_EXCEPTION_NOT_HANDLED;
@@ -2436,7 +2497,7 @@ begin
         WriteProcessMemory(Process, Pointer(PtrUInt(Breakpoint.Address)), @Original, 1, Done);
       end;
       Breakpoints.Clear;
-      RearmAddress := 0;
+      RearmAddresses.Clear;
       { no single step left armed: without the debugger it would be an exception of its own }
       for var Thread in Threads.Values do
       begin
@@ -2660,6 +2721,22 @@ begin
   while not Finished do
   begin
     HandleCommands;
+    if HasEndedInCall then
+    begin
+      HasEndedInCall := False;
+      if Current <> Processes[0] then
+      begin
+        { a child: the program runs on }
+        Stopped := False;
+        ChildEnded(EndedCode, DBG_CONTINUE);
+        Continue;
+      end;
+      DetachChildren;
+      Resume(StopThread, DBG_CONTINUE);
+      WaitForSingleObject(Process, 5000);
+      Emit(JsonObjectOf(['event', 'exited', 'code', EndedCode]));
+      Break;
+    end;
     if Stopped then
     begin
       Sleep(5);
@@ -2720,6 +2797,7 @@ begin
       EXIT_THREAD_DEBUG_EVENT:
         begin
           Threads.Remove(Event.dwThreadId);
+          RearmAddresses.Remove(Event.dwThreadId);
           Emit(JsonObjectOf(['event', 'thread', 'id', Event.dwThreadId, 'state', 'exited',
             'code', Event.ExitThread.dwExitCode]));
         end;
@@ -2831,10 +2909,21 @@ begin
               ResumeStatus := $FFFFFFFF;
               Continue;
             end;
+            if (Index < 0) and (ReadByte(Address) <> $CC) then
+            begin
+              { a breakpoint taken out while this thread's stop waited for its turn: the instruction is there again }
+              var Thread := ThreadOf(Event.dwThreadId);
+              var Context := ThreadContext(Thread);
+              Context^.Rip := Address;
+              SetContext(Thread, Context);
+            end;
             if Index >= 0 then
             begin
               { back to the instruction, its byte restored; re-armed after one step unless it was a temporary one }
               var Breakpoint := Breakpoints[Index];
+              { a step's own breakpoint that another thread runs into: that one goes on }
+              var IsStep := (StepMode <> smNone) and (Event.dwThreadId = StepThread);
+              var IsPassing := (StepMode <> smNone) and not IsStep and Breakpoint.Temporary and not Breakpoint.RunTo;
               var Thread := ThreadOf(Event.dwThreadId);
               var Context := ThreadContext(Thread);
               Context^.Rip := Address;
@@ -2846,19 +2935,21 @@ begin
                 if CoverHits.IndexOf(Key) < 0 then
                   CoverHits.Add(Key);
               end;
-              if Breakpoint.Temporary then
+              if Breakpoint.Temporary and not IsPassing then
                 Breakpoints.Delete(Index)
               else
               begin
-                RearmAddress := Address;
+                RearmAddresses.AddOrSetValue(Event.dwThreadId, Address);
                 SingleStep(Thread);
               end;
-              if StepMode <> smNone then
+              if IsStep then
               begin
                 StepLanded(Address);
                 if Stopped then
                   Continue;
               end
+              else if IsPassing then
+                { nothing of its own }
               else if Breakpoint.RunTo and not (Breakpoint.NextLine and InsideStatement(Address)) then
               begin
                 DropTemporaries;
@@ -2881,6 +2972,12 @@ begin
                       EmitBreakpointLog(Breakpoint);
                     if not Breakpoint.NoBreak then
                     begin
+                      { another thread's step ends here }
+                      if StepMode <> smNone then
+                      begin
+                        StepMode := smNone;
+                        DropTemporaries;
+                      end;
                       EmitStopped('breakpoint', Address);
                       Continue;
                     end;
@@ -2907,14 +3004,16 @@ begin
               Continue;
             end;
             var Rearmed := False;
-            if RearmAddress <> 0 then
+            var RearmAddress: UInt64;
+            if RearmAddresses.TryGetValue(Event.dwThreadId, RearmAddress) then
             begin
-              if BreakpointAt(RearmAddress) >= 0 then
+              RearmAddresses.Remove(Event.dwThreadId);
+              { the last of the threads that step over it writes it back }
+              if (BreakpointAt(RearmAddress) >= 0) and not IsSteppedOver(RearmAddress) then
                 WriteByte(RearmAddress, $CC);
-              RearmAddress := 0;
               Rearmed := True;
             end;
-            if StepMode <> smNone then
+            if (StepMode <> smNone) and (Event.dwThreadId = StepThread) then
             begin
               StepLanded(Address);
               if Stopped then
@@ -2972,14 +3071,7 @@ begin
       EXIT_PROCESS_DEBUG_EVENT:
         if Current <> Processes[0] then
         begin
-          { a child ended: told, its state gone, the program's the current one again }
-          Emit(JsonObjectOf(['event', 'process', 'id', ProcessId, 'state', 'exited', 'code',
-            Integer(Event.ExitProcess.dwExitCode)]));
-          Resume(Event.dwThreadId, Status);
-          var Ended := Current;
-          Processes.Remove(Ended);
-          Current := nil;
-          LoadState(Processes[0]);
+          ChildEnded(Integer(Event.ExitProcess.dwExitCode), Status);
           Continue;
         end
         else
@@ -3243,6 +3335,7 @@ begin
   Threads := TDictionary<Cardinal, THandle>.Create;
   Processes := TList<TProcessState>.Create;
   RequestedBreaks := TStringList.Create;
+  RearmAddresses := TDictionary<Cardinal, UInt64>.Create;
   FollowChildren := GetEnvironmentVariable('LUMIDBG_CHILDREN') = '1';
   try
     if (ArgCount >= 2) and (Arg(1) = 'lines') then
