@@ -8,6 +8,7 @@ interface
 uses
   Winapi.Windows,
   Winapi.Messages,
+  Winapi.ShellAPI,
   System.SysUtils,
   System.Classes,
   fpcunit,
@@ -16,6 +17,9 @@ uses
   Vcl.Controls,
   Vcl.WinControls,
   Vcl.WinForms,
+  Vcl.Base.Forms,
+  Vcl.Bar,
+  Vcl.Bar.Popup,
   Vcl.TrayIcon;
 {$ENDREGION}
 
@@ -27,8 +31,15 @@ type
     FSeen: Integer;
     FKeeps: Boolean;
     FCloseAsked: Integer;
+    FTrayClicks: Integer;
+    FTrayMenu: TPopupMenu;
+    FFilled: Integer;
+    FMostItems: Integer;
+    FClickWhileFilling: Boolean;
     procedure Hook(var AMessage: TMessage);
     procedure CloseQueried(ASender: TObject; var ACanClose: Boolean);
+    procedure TrayClicked(ASender: TObject);
+    procedure TrayMenuFilled(ASender: TObject);
   protected
     procedure SetUp; override;
     procedure TearDown; override;
@@ -40,6 +51,9 @@ type
     procedure Tray_CloseHidesTheForm;
     procedure Tray_MinimizeHidesTheForm;
     procedure Tray_FreedGivesTheFormBack;
+    procedure Tray_AClickCountsOnce;
+    procedure Tray_MenuOpensOnce;
+    procedure Tray_MenuIsNotFilledTwice;
   end;
 
 implementation
@@ -155,6 +169,77 @@ begin
   Tray.Free;
   SendMessage(FForm.Handle, WM_CLOSE, 0, 0);
   Chk.AreEqual(1, FCloseAsked, 'the form''s own again');
+end;
+
+const
+  TrayMessage = WM_APP + $137;
+
+function SendTrayEvent(AWindow: HWND; AEvent: LPARAM): BOOL; stdcall;
+begin
+  SendMessage(AWindow, TrayMessage, 0, AEvent);
+  Result := True;
+end;
+
+{ the icon's window is its own: every window of the thread gets the event, the others do not know it }
+procedure TrayEvent(AEvent: LPARAM);
+begin
+  EnumThreadWindows(GetCurrentThreadId, @SendTrayEvent, AEvent);
+end;
+
+procedure TWindowProcTests.TrayClicked(ASender: TObject);
+begin
+  Inc(FTrayClicks);
+end;
+
+procedure TWindowProcTests.TrayMenuFilled(ASender: TObject);
+begin
+  Inc(FFilled);
+  FTrayMenu.Items.Clear;
+  for var I := 1 to 3 do
+  begin
+    FTrayMenu.AddItem(IntToStr(I), nil);
+    if FClickWhileFilling and (I = 2) and (FFilled = 1) then
+      TrayEvent(WM_CONTEXTMENU);
+  end;
+  FMostItems := FTrayMenu.Items.Count;
+  { closed as soon as it is up }
+  Vcl.Base.Forms.Queue(procedure begin CloseAllBarPopups; end);
+end;
+
+procedure TWindowProcTests.Tray_AClickCountsOnce;
+begin
+  var Tray := TTrayIcon.Create(FForm);
+  Tray.OnClick := TrayClicked;
+  Tray.Visible := True;
+  TrayEvent(WM_LBUTTONUP);
+  TrayEvent(NIN_SELECT);
+  { without version 4 the test sends an event more than Windows does }
+  Chk.AreEqual(if Tray.Version4 then 1 else 2, FTrayClicks, 'clicks');
+end;
+
+procedure TWindowProcTests.Tray_MenuOpensOnce;
+begin
+  var Tray := TTrayIcon.Create(FForm);
+  FTrayMenu := TPopupMenu.Create(FForm);
+  FTrayMenu.OnPopup := TrayMenuFilled;
+  Tray.PopupMenu := FTrayMenu;
+  Tray.Visible := True;
+  TrayEvent(WM_RBUTTONUP);
+  TrayEvent(WM_CONTEXTMENU);
+  Chk.AreEqual(if Tray.Version4 then 1 else 2, FFilled, 'opened');
+end;
+
+procedure TWindowProcTests.Tray_MenuIsNotFilledTwice;
+begin
+  FClickWhileFilling := True;
+  var Tray := TTrayIcon.Create(FForm);
+  FTrayMenu := TPopupMenu.Create(FForm);
+  FTrayMenu.OnPopup := TrayMenuFilled;
+  Tray.PopupMenu := FTrayMenu;
+  Tray.Visible := True;
+  TrayEvent(WM_CONTEXTMENU);
+  Chk.AreEqual(1, FFilled, 'a click inside OnPopup');
+  Chk.AreEqual(3, FMostItems, 'items');
 end;
 
 initialization

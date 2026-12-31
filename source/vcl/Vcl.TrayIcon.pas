@@ -2029,6 +2029,11 @@ begin
   Shell_NotifyIconW(NIM_MODIFY, @LData);
 end;
 
+var
+  { an icon's menu is being filled or is open: another click does not open it once more inside that. Not a field: a
+    command of the menu may free the icon }
+  TrayMenuOpen: Boolean;
+
 procedure TTrayIcon.TrayWndProc(var AMessage: TMessage);
 begin
   { 주의: 탐색기가 다시 뜨면 <b>모든 트레이 아이콘이 사라진다</b>. 이 메시지를 받아
@@ -2084,6 +2089,11 @@ begin
     GetCursorPos(LPos);
   end;
 
+  { From version 4 a click comes twice: as the button's release and as the event it means (NIN_SELECT, WM_CONTEXTMENU).
+    Only the second counts there; before version 4 there is only the first. }
+  if FVersion4 and ((LEvent = WM_LBUTTONUP) or (LEvent = WM_RBUTTONUP)) then
+    Exit;
+
   case LEvent of
     NIN_SELECT, WM_LBUTTONUP:
       DoClick;
@@ -2094,7 +2104,7 @@ begin
     WM_CONTEXTMENU, WM_RBUTTONUP:
       begin
         var LMenu := ActiveMenu;
-        if Assigned(LMenu) then
+        if Assigned(LMenu) and not TrayMenuOpen then
         begin
         { 주의: <b>메뉴를 띄우기 <u>전에</u> 이 창을 전경으로 올린다.</b> VCL <c>TTrayIcon</c>
           과 KB135788 이 하는 그대로다 — 트레이 아이콘을 누른 <b>직후에는</b> 셸이 그 아이콘의
@@ -2110,8 +2120,14 @@ begin
           주의: 뒤의 <c>WM_NULL</c> 도 KB135788 의 것이다 — 메뉴가 뜬 뒤 큐에 아무 메시지도
           없으면 바깥 클릭이 곧바로 처리되지 않아 <b>메뉴가 남아 있는</b> 경우가 있다. }
           SetForegroundWindow(FHandle);
-          LMenu.Popup(LPos.X, LPos.Y);
-          PostMessage(FHandle, WM_NULL, 0, 0);
+          var LWindow := FHandle;
+          TrayMenuOpen := True;
+          try
+            LMenu.Popup(LPos.X, LPos.Y);
+          finally
+            TrayMenuOpen := False;
+          end;
+          PostMessage(LWindow, WM_NULL, 0, 0);
         end;
       end;
 
