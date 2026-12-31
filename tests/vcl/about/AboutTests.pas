@@ -8,6 +8,7 @@ uses
   System.SysUtils,
   System.Classes,
   Winapi.Windows,
+  Winapi.Messages,
   fpcunit,
   testregistry,
   System.AppInfo,
@@ -157,8 +158,12 @@ begin
   CheckEquals(1, FAbout.Perform(CM_DIALOGKEY, VK_RETURN, 0));
   CheckEquals(1, Followed);
   CheckEquals(0, FAbout.ModalResult, 'the window stays');
-  FAbout.Perform(CM_DIALOGKEY, VK_ESCAPE, 0);
-  CheckTrue(FAbout.ModalResult <> 0, 'Esc closes it');
+  { shown with Show: Esc presses its close button, there is no modal result to see }
+  CheckTrue(FAbout.Visible, 'still there');
+  PostMessage(FAbout.Handle, WM_KEYDOWN, VK_ESCAPE, 0);
+  PostMessage(FAbout.Handle, WM_KEYUP, VK_ESCAPE, 0);
+  Application.ProcessMessages;
+  CheckFalse(FAbout.Visible, 'Esc closes it');
 end;
 
 procedure TAboutTests.InEnglishAndKorean;

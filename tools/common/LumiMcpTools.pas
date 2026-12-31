@@ -43,7 +43,7 @@ const
   Folder = '"folder":{"type":"string","description":"the project folder; default: where lumi mcp was started"}';
   Files = '"files":{"type":"array","items":{"type":"string"},"description":"form files, relative to the folder"}';
 
-  Tools: array[0..10] of TCliTool = (
+  Tools: array[0..12] of TCliTool = (
     (Name: 'lumi_build'; Description: 'Compile the project. fix: put the uses clauses right first.';
       Properties: Folder + ',"fix":{"type":"boolean"}'; Required: ''),
     (Name: 'lumi_lint'; Description: 'Code that compiles but is likely wrong.'; Properties: Folder; Required: ''),
@@ -70,7 +70,11 @@ const
       Properties: Folder + ',"name":{"type":"string"},"kind":{"type":"string","enum":["app","console","test"]}';
       Required: '"name"'),
     (Name: 'lumi_agents'; Description: 'Write AGENTS.md (how to work on the project) into a project that has none.';
-      Properties: Folder; Required: ''));
+      Properties: Folder; Required: ''),
+    (Name: 'lumi_terms_find'; Description: 'How a term is written on a Korean screen (the glossary). Look a word up ' +
+      'before writing a screen text.'; Properties: Folder + ',"word":{"type":"string"}'; Required: '"word"'),
+    (Name: 'lumi_terms_check'; Description: 'Korean screen texts that do not follow the glossary. changed: only the ' +
+      'lines changed since the last commit.'; Properties: Folder + ',"changed":{"type":"boolean"}'; Required: ''));
 
 function IndexOfTool(const AName: string): Integer;
 begin
@@ -189,6 +193,18 @@ begin
           Line := Line + ['--kind=' + Text('kind')];
       end;
       10: Line := ['agents', '.'];
+      11:
+      begin
+        Line := ['terms', 'find'];
+        for var Word in Text('word').Split([' '], TStringSplitOptions.ExcludeEmpty) do
+          Line := Line + [Plain(Word)];
+      end;
+      12:
+      begin
+        Line := ['terms', 'check', '.'];
+        if Flag('changed') then
+          Line := Line + ['--changed'];
+      end;
     else
       raise Exception.Create('no tool ' + AName);
     end;

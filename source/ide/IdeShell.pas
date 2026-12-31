@@ -15,7 +15,8 @@ uses
   Vcl.TextEditor.SharedEditors, Vcl.TextEditor.StickyScroll, Vcl.TextEditor.Minimap, Vcl.TextEditor.Types, Vcl.TextEditor.Utils, Vcl.StatusBar, Vcl.ImageBox,
   LumiPe, LumiAbi, Vcl.RadioGroup, Vcl.ActionTargets, Vcl.CheckControls, Insight.Docs, Insight.XmlDoc, Insight.Diagram, Vcl.Mermaid, IdeModelViewer,
   IdeFormSearch, IdeStructSearch, IdeSpell, IdeDiagTools, IdeHeapSnapshots, IdeToolPalette, IdeSplash, IdeFormPositioner, IdeMenus, IdeDelphiSettings, IdeTypes, IdeOptions,
-  IdeCommands, IdeDebugger, IdeProgramLog, IdeElevation, IdeTests, IdeNewProject, IdeLanguageEditor, IdeManual, IdeGit, IdeFileSync, IdeOutsideGuard, IdeDesktops, IdeMessages, IdeHelp, IdeRefactor, IdeCodeInsight, IdeXmlDoc,
+  IdeCommands, IdeDebugger, IdeProgramLog, IdeElevation, IdeTests, IdeNewProject, IdeLanguageEditor, IdeManual,
+  IdeGit, IdeFileSync, IdeReviewView, IdeOutsideGuard, IdeDesktops, IdeMessages, IdeAssistant, IdeHelp, IdeRefactor, IdeCodeInsight, IdeXmlDoc,
   IdeDiagnostics, IdeSettings, IdeProject, IdeRun, IdeFormDesigner, IdeStartPage, IdeApiClient, IdeServiceRoutes, IdeMacros, IdePackageEditor, IdeComponentWizards, IdeMinimapPreview,
   IdeModuleApi, IdeProjectApi, IdeDebugApi, IdeAreaApi, IdeAgentApi, IdeUiApi, IdeInsightApi, IdeExtensionApi, IdeDesignApi, IdeThemeEditor, IdeStatusLine,
   IdeRepository, IdePhrases, IdeMarkdown;
@@ -335,6 +336,7 @@ type
     { git: the changes panel (status, diff, commit), history, branches, pull and push, blame, the changed lines' marks }
     Git: TIdeGit;
     FileSync: TIdeFileSync;
+    Review: TIdeReviewView;
     { the project's tests (DUnitX-like test projects): the Test Insight panel, running and debugging them, code coverage }
     Testing: TIdeTests;
     { File > New > Project (the project templates, the new project's details, the default project folder) and
@@ -542,8 +544,8 @@ type
     ExpandHistory: TArray<TPoint>;
     ExpandEditor: TCodeEditor;
     ExpandLast: TPoint;
-    { View > AI Assistant: the claude CLI started in the terminal (it reaches the IDE through lumi mcp) }
-    AssistantStarted: Boolean;
+    { View > AI Assistant: the agent CLI in its panel (it reaches the IDE through lumi mcp) }
+    Assistant: TIdeAssistant;
     { View > Model View: the viewer's tab (IdeModelViewer) }
     ModelViewer: TIdeModelViewer;
     { View > Data Explorer: the project's REST data sets (their URLs and fields); a resource's rows below }
@@ -1078,8 +1080,6 @@ type
     procedure InspectorValueChanged(ASender: TObject);
     procedure InspectorEditorClass(ASender: TObject; AItem: TInspectorItem; var AClass: TInspectorEditorClass);
     procedure BuildPaletteMenu(APopup: TPopupMenu);
-    { View > AI Assistant: the claude CLI in the terminal, the IDE its MCP server (lumi mcp --pid) }
-    procedure StartAssistant;
     { Component > Install Packages (Delphi's): a package loaded - its units' initialization registers their
       components, its Register procedures run - and the palette made again; '' or the error }
     function InstallDesignPackage(const AFileName: string): string;
@@ -1297,6 +1297,8 @@ type
     { the page's file is AFileName from now on (Save As, Rename Unit) }
     procedure SetPageFile(APage: TPageTabSheet; const AFileName: string);
     function OpenFile(const AFileName: string): TCodeEditor;
+    /// The file opened for going to a line of it: as OpenFile, a form file as its text (OpenFile gives nil there).
+    function OpenForPlace(const AFileName: string): TCodeEditor;
     procedure OpenToType(const AFileName: string);
     function ActiveEditor: TCodeEditor;
     procedure SaveActive;
@@ -1912,6 +1914,8 @@ begin
   Desktops := TIdeDesktops.Create(Self);
   Git := TIdeGit.Create(Self);
   FileSync := TIdeFileSync.Create(Self);
+  Review := TIdeReviewView.Create(Self);
+  Review.RegisterCommands;
   Testing := TIdeTests.Create(Self);
   NewProjects := TIdeNewProject.Create(Self);
   LanguageEditor := TIdeLanguageEditor.Create(Self);
@@ -2145,6 +2149,9 @@ begin
     end);
   NewPanel('errors', MessageArea.Errors, BottomDock);
   NewPanel('terminal', Terminal, BottomDock);
+  Assistant := TIdeAssistant.Create(Self);
+  Assistant.RegisterCommands;
+  NewPanel('assistant', Assistant.Terminal, BottomDock);
   SearchResults := TListBox.Create(Self);
   SearchResults.OnDblClickItem := SearchResultDblClick;
   SearchResults.OnPaintItem := SearchResultDraw;
@@ -2573,6 +2580,7 @@ begin
   BottomDock.Docking.AddFirstPanel('output');
   BottomDock.Docking.DockPanel('output', daCenter, 'errors');
   BottomDock.Docking.DockPanel('output', daCenter, 'terminal');
+  BottomDock.Docking.DockPanel('output', daCenter, 'assistant');
   BottomDock.Docking.DockPanel('output', daCenter, 'search');
   BottomDock.Docking.DockPanel('output', daCenter, 'refactorings');
   BottomDock.Docking.DockPanel('output', daCenter, 'bookmarks');
@@ -4219,6 +4227,7 @@ begin
     else if Panel.PanelId = 'heapSnapshots' then Panel.Title := SRes(@SPanelHeapSnapshots)
     else if Panel.PanelId = 'dependencies' then Panel.Title := PlainCaption(SRes(@SCmdViewUnitDependencies))
     else if Panel.PanelId = 'terminal' then Panel.Title := SRes(@SPanelTerminal)
+    else if Panel.PanelId = 'assistant' then Panel.Title := SRes(@SPanelAssistant)
     else if Panel.PanelId = 'structure' then Panel.Title := SRes(@SPanelStructure)
     else if Panel.PanelId = 'palette' then Panel.Title := SRes(@SPanelPalette);
   BuildMenu;
@@ -5475,7 +5484,8 @@ begin
       AskAddToRepository(Self, FormFile);
     end);
 
-  Router.Route('view.assistant', procedure begin StartAssistant; end);
+  Router.Route('view.assistant', procedure begin Assistant.Start; end);
+  Router.Route('view.reviewChanges', procedure begin Review.Show; end);
 
   { Delphi's Install Packages: the list, each one on or off, Add, Remove (the package manager too) }
   Router.Route('component.installPackages', procedure begin InstallPackagesDialog; end);
@@ -7369,9 +7379,12 @@ begin
   if (Entry.FileName <> '') and FileExists(Entry.FileName) then
   begin
     RecordPlace;
-    var Opened := OpenFile(Entry.FileName);
-    Opened.TextPosition := GetPosition(Max(Entry.Column, 1), Max(Entry.Line, 1) - 1);
-    Opened.SetFocus;
+    var Opened := OpenForPlace(Entry.FileName);
+    if Assigned(Opened) then
+    begin
+      Opened.TextPosition := GetPosition(Max(Entry.Column, 1), Max(Entry.Line, 1) - 1);
+      Opened.SetFocus;
+    end;
   end
   else if Entry.Command <> '' then
     ExecuteCommand(Entry.Command);
@@ -7565,7 +7578,7 @@ procedure TIdeShell.UpdateChrome;
 begin
   if Assigned(EditorBar) then
     EditorBar.Visible := Assigned(Tabs.ActivePage) and (Tabs.ActivePage <> StartPage.WelcomeTab) and
-      not ApiClient.Owns(Tabs.ActivePage) and not ServiceRoutes.Owns(Tabs.ActivePage) and not (Assigned(ModelViewer) and ModelViewer.Owns(Tabs.ActivePage));
+      not ApiClient.Owns(Tabs.ActivePage) and not ServiceRoutes.Owns(Tabs.ActivePage) and not Review.Owns(Tabs.ActivePage) and not (Assigned(ModelViewer) and ModelViewer.Owns(Tabs.ActivePage));
   var HasProject := ProjectArea.HasProject;
   if HasProject then
     BottomDockAsked := False;
@@ -8049,6 +8062,7 @@ begin
   ManualArea.Free;
   Git.Free;
   FileSync.Free;
+  Assistant.Free;
   Desktops.Free;
   MessageArea.Free;
   HelpArea.Free;
@@ -9724,6 +9738,11 @@ begin
   EditorPopup := TPopupMenu.Create(Self);
   AddCommandItems(EditorPopup, EditorMenuLayout, EditorContextGate(ActiveEditor));
   if Assigned(ActiveEditor) then
+  begin
+    EditorPopup.AddSeparator;
+    EditorPopup.AddItem(SRes(@SSendToAssistant), procedure(ASender: TObject) begin Assistant.SendSelection; end);
+  end;
+  if Assigned(ActiveEditor) then
     UiApi.AddContextItems(EditorPopup, 'editor', ActiveEditor.Lines[ActiveEditor.TextPosition.Line],
       ModuleApi.PathOf(ActiveEditor),
       ActiveEditor.TextPosition.Line + 1)
@@ -10782,7 +10801,7 @@ begin
       ExecuteCommand('designer.select', '{"name":' + JsonQuote(FoundComponents[AIndex]) + '}');
     Exit;
   end;
-  var Editor := OpenFile(FoundAt[AIndex].FileName);
+  var Editor := OpenForPlace(FoundAt[AIndex].FileName);
   if Editor = nil then
     Exit;
   { the editor's columns count from 1, as Pos and the compiler's do }
@@ -12285,6 +12304,10 @@ begin
           GoToDiagnostic(MessageArea.Errors.SelectedIndex);
           ExecuteCommand('edit.quickFix');
         end).Enabled := MessageArea.Errors.SelectedIndex >= 0;
+      APopup.AddItem(SRes(@SSendToAssistant), procedure(ASender: TObject)
+        begin
+          Assistant.SendDiagnostic(MessageArea.Errors.SelectedIndex);
+        end).Enabled := MessageArea.Errors.SelectedIndex >= 0;
       ErrorsMenu(APopup);
       APopup.AddItem(SRes(@SClearAllMessages), procedure(ASender: TObject) begin MessageArea.ClearAllMessages; end);
     end);
@@ -12374,6 +12397,13 @@ begin
       APopup.AddSeparator;
       APopup.AddItem(SRes(@SMenuClearList), procedure(ASender: TObject) begin Terminal.ClearHistory; end);
     end);
+  SetPanelMenu('assistant', procedure(APopup: TPopupMenu)
+    begin
+      APopup.AddItem(SRes(@SMenuCopyItem), procedure(ASender: TObject) begin Assistant.Terminal.EditCopy; end);
+      APopup.AddItem(SRes(@SMenuPaste), procedure(ASender: TObject) begin Assistant.Terminal.EditPaste; end);
+      APopup.AddSeparator;
+      APopup.AddItem(SRes(@SMenuClearList), procedure(ASender: TObject) begin Assistant.Terminal.ClearHistory; end);
+    end);
   { To-Do List (d7studio's TodoPopup): Open, Add, Edit, Delete, Copy }
   SetPanelMenu('todo', procedure(APopup: TPopupMenu)
     begin
@@ -12461,6 +12491,8 @@ begin
           var Place := Debugging.CallStackPlaces[Debugging.CallStack.SelectedIndex];
           ExecuteCommand('debug.toggleBreakpoint', Format('{"path":%s,"line":%d}', [JsonValueText(Place.FileName), Place.Line]));
         end).Enabled := HasLine;
+      APopup.AddItem(SRes(@SSendToAssistant), procedure(ASender: TObject) begin Assistant.SendStopPlace; end).Enabled :=
+        Assistant.CanSendStopPlace;
       APopup.AddSeparator;
       if Assigned(StackMenu) then
         StackMenu(APopup);
@@ -12469,6 +12501,8 @@ begin
   SetPanelMenu('locals', procedure(APopup: TPopupMenu)
     begin
       AddCommandItems(APopup, ['run.inspect', 'run.evaluate']);
+      APopup.AddItem(SRes(@SSendToAssistant), procedure(ASender: TObject) begin Assistant.SendStopPlace; end).Enabled :=
+        Assistant.CanSendStopPlace;
       APopup.AddSeparator;
       var Node := Debugging.LocalVariables.SelectedNode;
       APopup.AddItem(PlainCaption(SRes(@SCmdRunAddWatch)), procedure(ASender: TObject)
@@ -14271,29 +14305,8 @@ begin
     'insight.references', 'refactor.renameAt', 'debug.setBreakpoint', 'debug.start', 'debug.continue', 'debug.step',
     'debug.stop', 'debug.locals', 'debug.callStack', 'test.list', 'test.run', 'test.runFailed', 'test.stop', 'test.create', 'form.components', 'form.add', 'form.setBounds',
     'form.createHandler'] do
-    RegisterMcpTool(Id, ReadOnlyCommand(Id), (Id = 'editor.setText') or (Id = 'git.commit'));
-end;
-
-procedure TIdeShell.StartAssistant;
-begin
-  var Running := AssistantStarted and Terminal.IsAlive;
-  ShowTerminal;
-  if Running then
-    Exit;
-  { lumi mcp bound to this IDE (its pid): the claude CLI's MCP server, written where the IDE keeps its own files }
-  var Lumi := LumiExePath;
-  var Config := JsonObjectOf(['mcpServers', JsonObjectOf(['lumi', JsonObjectOf(['command', Lumi,
-    'args', JsonArrayOf(['mcp', '--pid', IntToStr(GetCurrentProcessId)])])])]);
-  var ConfigFile := ExtractFilePath(RecentFile) + 'mcp.json';
-  try
-    WriteJsonFile(ConfigFile, Config);
-  finally
-    Config.Free;
-  end;
-  if not Terminal.IsAlive then
-    Exit;
-  Terminal.SendText('claude --mcp-config "' + ConfigFile + '"' + #13);
-  AssistantStarted := True;
+    { (a commit is asked for every time, also by a client set to allow the server's tools) }
+    RegisterMcpTool(Id, ReadOnlyCommand(Id), (Id = 'editor.setText') or (Id = 'git.commit'), '', Id = 'git.commit');
 end;
 
 { an event's parameters as its declaration has them - '(Sender: TObject; var Key: Word; Shift: TShiftState)' -
@@ -14428,6 +14441,14 @@ begin
   end;
   { one undo step: the form and the code written for it (redo puts the caret back in the body) }
   AddUnitUndoStep(Design, FormBefore, UnitBefore, UnitText(UnitFile));
+end;
+
+function TIdeShell.OpenForPlace(const AFileName: string): TCodeEditor;
+begin
+  if not SameText(ExtractFileExt(AFileName), '.form') then
+    Exit(OpenFile(AFileName));
+  AddRecentFile(AFileName);
+  Result := FormDesigner.OpenAsText(AFileName);
 end;
 
 function TIdeShell.OpenFile(const AFileName: string): TCodeEditor;
@@ -19643,7 +19664,9 @@ begin
   if not FileExists(Diagnostic.FileName) then
     Exit;
   RecordPlace;
-  var Editor := OpenFile(Diagnostic.FileName);
+  var Editor := OpenForPlace(Diagnostic.FileName);
+  if Editor = nil then
+    Exit;
   { diagnostics count lines from 1, the editor from 0; columns from 1 in both }
   Editor.TextPosition := GetPosition(Diagnostic.Column, Diagnostic.Line - 1);
   Editor.SetFocus;

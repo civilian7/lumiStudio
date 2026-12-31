@@ -49,6 +49,9 @@ type
     { before AEditor is written to AFileName: the file has nothing another program wrote since, or the user says to
       write over it. False in an unattended run }
     function MaySave(AEditor: TCodeEditor; const AFileName: string): Boolean;
+    { True when AFileName on disk holds neither what AEditor last read or wrote nor what it shows now: another
+      program wrote it, and the editor's changes are not on it }
+    function DiskDiffers(AEditor: TCodeEditor; const AFileName: string): Boolean;
     { the same for every changed editor and design: Abort when one may not be saved }
     procedure CheckSaveAll;
     { AFileName changed outside: written over? }
@@ -332,6 +335,19 @@ begin
     State.Stamp := Stamp;
     State.Text := OnDisk;
   end;
+end;
+
+function TIdeFileSync.DiskDiffers(AEditor: TCodeEditor; const AFileName: string): Boolean;
+begin
+  Result := False;
+  var State := StateOf(AEditor);
+  if not FileExists(AFileName) or not SameText(State.FileName, AFileName) then
+    Exit;
+  var Lines := autofree LinesOnDisk(AEditor, AFileName);
+  if Lines = nil then
+    Exit;
+  var OnDisk := TextOf(Lines);
+  Result := (OnDisk <> State.Text) and (OnDisk <> TextOf(AEditor.Lines));
 end;
 
 procedure TIdeFileSync.CheckSaveAll;

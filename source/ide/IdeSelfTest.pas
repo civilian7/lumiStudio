@@ -7229,14 +7229,14 @@ begin
       ExtractedText.Contains('procedure TCircle.Compute(var Area: Integer);' + sLineBreak + 'begin' + sLineBreak +
       '  Area := Area + FRadius * 3;' + sLineBreak + '  Show(Area);' + sLineBreak + 'end;') and
       ExtractedText.Contains('  Area := 0;' + sLineBreak + '  Compute(Area);' + sLineBreak + 'end;'), ExtractedText.Replace(sLineBreak, ' | '));
-    { extract resource string: the text at the caret into an implementation resourcestring }
+    { extract resource string: the text at the caret into an interface resourcestring }
     RenameEditor.Text := 'unit Shapes;' + sLineBreak + 'interface' + sLineBreak + 'implementation' + sLineBreak + sLineBreak +
       'uses' + sLineBreak + '  SysUtils;' + sLineBreak + sLineBreak + 'procedure Greet;' + sLineBreak + 'begin' + sLineBreak +
       '  Show(''Hello there'');' + sLineBreak + 'end;' + sLineBreak + 'end.';
     RenameEditor.TextPosition := GetPosition(12, 9);
     var Resourced := Shell.Refactoring.ExtractResourceString(RenameEditor, 'StrHelloThere');
     var ResourcedText := RenameEditor.Text;
-    Check('extract resource string', Resourced and ResourcedText.Contains('  SysUtils;' + sLineBreak + sLineBreak + 'resourcestring' +
+    Check('extract resource string', Resourced and ResourcedText.Contains('interface' + sLineBreak + sLineBreak + 'resourcestring' +
       sLineBreak + '  StrHelloThere = ''Hello there'';') and ResourcedText.Contains('  Show(StrHelloThere);'),
       ResourcedText.Replace(sLineBreak, ' | '));
     { extract constant: the selected number into an implementation const }

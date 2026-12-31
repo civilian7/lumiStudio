@@ -175,6 +175,9 @@ type
     function OpenDesignText(const AFileName, AText: string; const AStamp: TFileStamp): TDesign;
     { Alt+F12: the design as its form file text and back (Delphi's View as Text / View as Form) }
     procedure ToggleFormText;
+    /// Opens a form file in its designer with the text view in front and returns that editor, for going to a
+    /// line of the file (a build error, a search result). A form not edited yet shows the file's own lines.
+    function OpenAsText(const AFileName: string): TCodeEditor;
     { the design made again from AText on its tab, its undo and redo kept; the new design }
     function RemakeDesign(ADesign: TDesign; const AText: string): TDesign;
     { a design out of the designer (its components freed - a package of theirs can be unloaded), its unit's tab
@@ -597,6 +600,17 @@ begin
   Design.UndoTexts.Add(Design.SavedText);
   Design.RedoTexts.Clear;
   RemakeDesign(Design, Text).Modified := WasModified;
+end;
+
+function TIdeFormDesigner.OpenAsText(const AFileName: string): TCodeEditor;
+begin
+  var Design := OpenDesign(AFileName);
+  if Design = nil then
+    Exit(nil);
+  { (the designer writes the text anew: the line numbers are the file's only when it is the file's own text) }
+  if Design.TextEditor = nil then
+    ShowAsText(Design, if Design.Modified then Design.Designer.Save else TFile.ReadAllText(AFileName, TEncoding.UTF8));
+  Result := Design.TextEditor;
 end;
 
 function TIdeFormDesigner.FormText(ADesign: TDesign): string;
@@ -1501,6 +1515,8 @@ begin
   if Assigned(ActiveDesign) and (ActiveDesign.Designer.SelectionCount <= 1) then
     AddTermItems(Shell, Popup, DesignTermFixes(Shell, ActiveDesign, ActiveDesign.Designer.ComponentOf(ActiveDesign.Designer.Selected)));
   Shell.AddCommandItems(Popup, DesignMenuLayout);
+  Popup.AddSeparator;
+  Popup.AddItem(SRes(@SSendToAssistant), procedure(ASender: TObject) begin Shell.Assistant.SendDesignSelection; end);
   Shell.UiApi.AddContextItems(Popup, 'designer', if Assigned(ActiveDesign) and Assigned(ActiveDesign.Designer.Selected)
     then ActiveDesign.Designer.ComponentOf(ActiveDesign.Designer.Selected).Name else '');
   Popup.Popup(AScreenX, AScreenY);

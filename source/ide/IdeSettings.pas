@@ -1054,7 +1054,7 @@ end;
 
 const
   { the options that belong to this machine }
-  MachineOptions: array[0..2] of string = ('windowPlace', 'packages', OutsideRightsKey);
+  MachineOptions: array[0..3] of string = ('windowPlace', 'packages', OutsideRightsKey, AssistantCommandKey);
   { the user's files beside the options that go with them }
   SettingsFiles: array[0..1] of string = ('templates', 'tools');
 
@@ -2182,6 +2182,16 @@ begin
     OutsideBox.Items.Add(SRes(@SOutsideAllowChoice));
     OutsideBox.ItemIndex := if SameText(Shell.Options.OutsideRights, OutsideAllow) then 1 else 0;
     OutsideLabel.FocusControl := OutsideBox;
+    { View > AI Assistant: the command line its panel runs }
+    NewOptionsSection(Holder.Pages[28], SRes(@SPanelAssistant));
+    var AssistantLabel := TLabel.Create(Dialog);
+    AssistantLabel.Parent := Holder.Pages[28];
+    AssistantLabel.Caption := SRes(@SAssistantCommand);
+    var AssistantBox := TEdit.Create(Dialog);
+    AssistantBox.Parent := Holder.Pages[28];
+    AssistantBox.Width := 480;
+    AssistantBox.Text := Shell.Options.AssistantCommand;
+    AssistantLabel.FocusControl := AssistantBox;
     { Display (Delphi's): the right margin and View > Editor's toggles (the menu's captions) in two columns, the
       margin's column; the font, a sample in it }
     var DisplayColumns := TOptionColumns.Create(Dialog);
@@ -2709,6 +2719,8 @@ begin
     Shell.Options.AutoRecover := RecoverBox.Checked;
     Shell.Options.NotifyReloads := NotifyReloadsBox.Checked;
     Shell.Options.OutsideRights := if OutsideBox.ItemIndex = 1 then OutsideAllow else OutsideAsk;
+    Shell.Options.AssistantCommand := if Trim(AssistantBox.Text) <> '' then Trim(AssistantBox.Text)
+      else DefaultAssistantCommand;
     Shell.Options.AutoRecoverMinutes := Round(MinutesBox.Value);
     Shell.Options.EditorTabsToSpaces := TabsToSpacesBox.Checked;
     Shell.Options.EditorSmartTabs := SmartTabsBox.Checked;

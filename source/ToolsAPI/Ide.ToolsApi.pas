@@ -252,6 +252,24 @@ type
     function TypeText(const AText, AControl, ARef, AType, AWindow: WideString; APid: Integer): WideString; safecall;
   end;
 
+  IAssistantServices = interface
+    ['{8F3B2A61-4D57-4C0E-9A1B-6E2D7C945F30}']
+    { assistant.start: Brings the AI assistant's panel forward and starts its agent unless it is up }
+    function Start: WideString; safecall;
+    { assistant.state: Whether the AI assistant's agent runs and whether text waits for it }
+    function State: WideString; safecall;
+    { assistant.send: Puts text on one line into the AI assistant's input, without Enter. The user's: refused to another program }
+    procedure Send(const AText: WideString); safecall;
+    { assistant.sendSelection: Sends the active editor's selected lines, as @file#L1-2, to the AI assistant's input. The user's }
+    procedure SendSelection; safecall;
+    { assistant.sendMessage: Sends a row of the Messages list to the AI assistant's input. The user's }
+    procedure SendMessage(AIndex: Integer); safecall;
+    { assistant.sendDesign: Sends the form designer's selected components to the AI assistant's input. The user's }
+    procedure SendDesign; safecall;
+    { assistant.sendStop: Sends where the debugged program stands to the AI assistant's input. The user's }
+    procedure SendStop; safecall;
+  end;
+
   IDebuggerServices = interface
     ['{CC60E832-7D19-4F9B-8E90-4B3805E55052}']
     { debug.start: Start debugging: the project built for debugging, run under the debugger }
@@ -989,6 +1007,7 @@ type
     function Actions: IActionServices; safecall;
     function Api: IApiServices; safecall;
     function App: IAppServices; safecall;
+    function Assistant: IAssistantServices; safecall;
     function Debugger: IDebuggerServices; safecall;
     function FormEditor: IFormEditorServices; safecall;
     function Desktops: IDesktopServices; safecall;

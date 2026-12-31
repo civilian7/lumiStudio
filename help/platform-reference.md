@@ -41,7 +41,7 @@ bin\lumi clean [project] [--all] [--dry-run] [--json]
                                    them, *.ppu and *.o of a unit beside its source. --all: __history and __recovery
                                    too. --dry-run: only lists. Needs a project file in the folder
 bin\lumi agents [folder] [--force] AGENTS.md (how an agent works on the project) for a project that has none
-bin\lumi mcp                      an MCP server: build, lint, form and picture tools (lumi_*), and the
+bin\lumi mcp                      an MCP server: build, lint, form, picture and terms tools (lumi_*), and the
                                    running IDE's tools when it is open
 bin\lumi run   <project> [-- args]  build and start the application;
                                    what is behind -- goes to the application as it is
@@ -1709,6 +1709,7 @@ that give a whole answer; `lumi ide call verify.run` and the others reach them f
 | `app.windows`, `app.controls`, `app.capture` | The windows of the program this IDE started, a window's controls, its picture |
 | `app.click`, `app.type` | Presses a control, gives it a text - by its name in the form file, its caption or its `ref`. The mouse and the keyboard are not used |
 | `api.lookup` | A type (`TButton`), a member (`TButton.OnClick`) or a routine (`Format`): declarations, comments, what is inherited, places that use it |
+| `api.search` | The declarations that match some words, when the name is not known |
 
 `app.*` works on programs this IDE started, on no other. One that uses no UI Automation shows its window only.
 

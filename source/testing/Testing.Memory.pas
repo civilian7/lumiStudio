@@ -17,6 +17,11 @@ procedure ResumeBlocks;
 
 implementation
 
+{$REGION 'uses'}
+uses
+  Winapi.Windows;
+{$ENDREGION}
+
 var
   Inner, Counting: TMemoryManager;
   IsWrapped, IsCounting, IsPaused: Boolean;
@@ -81,14 +86,31 @@ begin
   SetMemoryManager(Counting);
 end;
 
+{ Windows' UI Automation holds the providers of controls that are gone for a while, when some program on the PC
+  listens (a screen reader, a file manager): disconnected, they are freed now and are not counted as the test's leak.
+  Before the count too, so that what an earlier test left there is not taken off this one's }
+procedure ReleaseAutomation;
+type
+  TDisconnectAll = function: HRESULT; stdcall;
+begin
+  var Module := GetModuleHandleW('uiautomationcore.dll');
+  if Module = 0 then
+    Exit;
+  var Disconnect := TDisconnectAll(GetProcAddress(Module, 'UiaDisconnectAllProviders'));
+  if Assigned(Disconnect) then
+    Disconnect();
+end;
+
 procedure BeginBlocks;
 begin
+  ReleaseAutomation;
   Blocks := 0;
   IsCounting := True;
 end;
 
 function EndBlocks: Integer;
 begin
+  ReleaseAutomation;
   IsCounting := False;
   Result := Blocks;
 end;

@@ -12,14 +12,17 @@
 ## IDE 사용
 
 - [lumiStudio 시작 페이지 바꾸기](welcome-page.md)
+- [AI 도우미](ai-assistant.md)
 - [테마 편집기](theme-editor.md)
 - [언어 편집기](language-editor.md)
 - [용어 교정](terms.md)
+- [변경 검토](review-changes.md)
 - [단위 테스트](unit-testing.md)
 
 ## 폼과 화면
 
 - [폼 파일(.form) 문법 요약](form-syntax.md)
+- [앱을 여러 언어로 만들기](app-languages.md)
 - [입력 화면](data-entry.md)
 - [입력 폼의 칸 배치](fields.md)
 - [저절로 닫히는 대화상자](dialogs.md)

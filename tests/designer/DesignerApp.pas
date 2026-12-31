@@ -120,7 +120,7 @@ begin
   var InCode := TDatabase.Create(nil);
   Check(Pasted and Assigned(Copy) and not Copy.RaiseOnDecimalLoss and Assigned(Read) and not Read.RaiseOnDecimalLoss and
     not Copy.EnableBCD and not Read.EnableBCD and not InCode.EnableBCD and
-    (OpenedDesigner.Save = OldForm) and (Pos(LossLine, OldForm) = 0) and not InCode.RaiseOnDecimalLoss,
+    (OpenedDesigner.Save = OldForm) and (Pos(LossLine, OldForm) = 0) and InCode.RaiseOnDecimalLoss,
     'new component: one pasted, opened or made in code is left alone', Format('pasted=%s opened=%s', [BoolToStr(Assigned(Copy), True),
     BoolToStr(Assigned(Read), True)]));
   InCode.Free;

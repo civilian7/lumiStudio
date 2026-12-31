@@ -196,6 +196,36 @@
           }
         }
       }
+    },
+    "api.search": {
+      "description": "Declarations of the platform and the project that match the words, when the name is not known; then api.lookup on the one that fits",
+      "args": {
+        "type": "object",
+        "properties": {
+          "words": {
+            "type": "string",
+            "description": "what is looked for: data folder, validate input"
+          }
+        },
+        "required": [
+          "words"
+        ]
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "found": {
+            "type": "integer"
+          },
+          "results": {
+            "type": "array",
+            "description": "a line each, the best first: name, declaration, unit, first words of the comment"
+          },
+          "note": {
+            "type": "string"
+          }
+        }
+      }
     }
   },
   "interface": {

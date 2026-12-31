@@ -1,0 +1,116 @@
+{
+  "service": "review",
+  "methods": {
+    "view.reviewChanges": {
+      "description": "Review Changes"
+    },
+    "review.baseline": {
+      "description": "Take the review's baseline now",
+      "result": {
+        "type": "object",
+        "properties": {
+          "git": {
+            "type": "boolean"
+          },
+          "folder": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "review.files": {
+      "description": "Files changed since the baseline",
+      "result": {
+        "type": "object",
+        "properties": {
+          "baseline": {
+            "type": "boolean"
+          },
+          "git": {
+            "type": "boolean"
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string"
+                },
+                "oldPath": {
+                  "type": "string"
+                },
+                "change": {
+                  "type": "string"
+                },
+                "added": {
+                  "type": "integer"
+                },
+                "removed": {
+                  "type": "integer"
+                },
+                "binary": {
+                  "type": "boolean"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "review.show": {
+      "description": "Open Review Changes on a file (takes a baseline when there is none)",
+      "args": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ]
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "hunks": {
+            "type": "integer"
+          }
+        }
+      }
+    },
+    "review.revert": {
+      "description": "Put a file, or one change of it, back to the baseline",
+      "args": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "hunk": {
+            "type": "integer",
+            "description": "0-based change of review.show; none: the whole file"
+          }
+        },
+        "required": [
+          "path"
+        ]
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "files": {
+            "type": "integer"
+          }
+        }
+      }
+    }
+  }
+}

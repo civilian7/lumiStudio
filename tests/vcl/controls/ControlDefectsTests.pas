@@ -30,6 +30,7 @@ uses
   Vcl.Edit,
   Vcl.Memo,
   Vcl.TextEditor,
+  Vcl.TextEditor.Lines,
   Vcl.Buttons,
   Vcl.DialogFooter,
   Vcl.InlineDialog,
@@ -78,6 +79,7 @@ type
     procedure MenuPopup_InputMethodKeysOfAHostedInput;
     procedure MenuPopup_KeysAreTheMenusUntilTheInputIsPressed;
     procedure Memo_TheLastWordStaysOnItsRow;
+    procedure EditorLines_ABareListLoadsAStream;
     procedure Editor_WithoutARuleSetHasNoBlackBox;
     procedure Animation_FinishWhileACallbackCancels;
     procedure Animation_ProgressThatIsNoNumber;
@@ -775,6 +777,24 @@ begin
     Chk.IsTrue(Bench.IsPanelShown('below'), 'below here too');
   finally
     Host.Free;
+  end;
+end;
+
+{ lines made without an editor have the read buffer set too: without one the load never ended }
+procedure TControlDefectsTests.EditorLines_ABareListLoadsAStream;
+begin
+  var Lines := TTextEditorLines.Create(nil);
+  var Stream := TStringStream.Create('one'#13#10'two', System.SysUtils.TEncoding.UTF8);
+  try
+    Chk.IsTrue(Lines.BufferSize > 0, 'a buffer of its own');
+    Lines.BufferSize := 0;
+    Chk.IsTrue(Lines.BufferSize > 0, 'none given: the default');
+    Lines.LoadFromStream(Stream);
+    Chk.AreEqual(2, Lines.Count);
+    Chk.AreEqual('two', Lines[1]);
+  finally
+    Stream.Free;
+    Lines.Free;
   end;
 end;
 

@@ -28,7 +28,7 @@ type
 
 const
   { sorted by id }
-  Methods: array[0..707] of TApiMethod = (
+  Methods: array[0..720] of TApiMethod = (
     (Id: 'action.setEnabled'; Schema: '{"type":"object","properties":{"command":{"type":"string"},"enabled":{"type":"boolean"}},"required":' +
       '["command","enabled"]}'),
     (Id: 'action.setShortcut'; Schema: '{"type":"object","properties":{"command":{"type":"string"},"shortcut":{"type":"string","description"' +
@@ -38,6 +38,8 @@ const
       'at"},"member":{"type":"string","description":"one member, wherever in its ancestors"},"examples":{"t' +
       'ype":"integer","description":"how many places that use it: 3 by default, 0 none"}},"required":["name' +
       '"]}'),
+    (Id: 'api.search'; Schema: '{"type":"object","properties":{"words":{"type":"string","description":"what is looked for: data fold' +
+      'er, validate input"}},"required":["words"]}'),
     (Id: 'app.capture'; Schema: '{"type":"object","properties":{"window":{"type":"string","description":"its handle; none: the progra' +
       'm''s front window that can be used"},"pid":{"type":"integer","description":"none: the program this ID' +
       'E started last"}}}'),
@@ -59,6 +61,13 @@ const
       '":"none: the program this IDE started last"}},"required":["text"]}'),
     (Id: 'app.windows'; Schema: '{"type":"object","properties":{"pid":{"type":"integer","description":"none: the program this IDE sta' +
       'rted last"}}}'),
+    (Id: 'assistant.send'; Schema: '{"type":"object","properties":{"text":{"type":"string"}},"required":["text"]}'),
+    (Id: 'assistant.sendDesign'; Schema: '{"type":"object","properties":{}}'),
+    (Id: 'assistant.sendMessage'; Schema: '{"type":"object","properties":{"index":{"type":"integer","description":"none: the row chosen"}}}'),
+    (Id: 'assistant.sendSelection'; Schema: '{"type":"object","properties":{}}'),
+    (Id: 'assistant.sendStop'; Schema: '{"type":"object","properties":{}}'),
+    (Id: 'assistant.start'; Schema: '{"type":"object","properties":{}}'),
+    (Id: 'assistant.state'; Schema: '{"type":"object","properties":{}}'),
     (Id: 'component.createTemplate'; Schema: ''),
     (Id: 'component.import'; Schema: ''),
     (Id: 'component.install'; Schema: ''),
@@ -827,6 +836,11 @@ const
     (Id: 'refactor.useUnit'; Schema: ''),
     (Id: 'repository.add'; Schema: '{"type":"object","properties":{"path":{"type":"string","description":"the form (its .form or its uni' +
       't)"},"title":{"type":"string"}},"required":["path","title"]}'),
+    (Id: 'review.baseline'; Schema: ''),
+    (Id: 'review.files'; Schema: ''),
+    (Id: 'review.revert'; Schema: '{"type":"object","properties":{"path":{"type":"string"},"hunk":{"type":"integer","description":"0-ba' +
+      'sed change of review.show; none: the whole file"}},"required":["path"]}'),
+    (Id: 'review.show'; Schema: '{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}'),
     (Id: 'run.addBreakpoint.address'; Schema: ''),
     (Id: 'run.addBreakpoint.data'; Schema: ''),
     (Id: 'run.addBreakpoint.module'; Schema: ''),
@@ -1083,6 +1097,7 @@ const
     (Id: 'view.objectInspector'; Schema: ''),
     (Id: 'view.parameterNames'; Schema: ''),
     (Id: 'view.projects'; Schema: ''),
+    (Id: 'view.reviewChanges'; Schema: ''),
     (Id: 'view.stickyScroll'; Schema: ''),
     (Id: 'view.structure'; Schema: ''),
     (Id: 'view.termMarks'; Schema: ''),

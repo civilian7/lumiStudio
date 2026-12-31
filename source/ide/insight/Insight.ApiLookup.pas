@@ -520,48 +520,88 @@ end;
 function TApiLookup.Search(const AWords: TArray<string>): TJsonObject;
 const
   Most = 30;
+  { words of a question that say nothing of what is looked for }
+  Filler: array[0..11] of string = ('a', 'an', 'the', 'of', 'to', 'in', 'on', 'for', 'with', 'how', 'do', 'is');
+  Endings: array[0..4] of string = ('ation', 'ing', 'ate', 'ion', 's');
 var
   Words: TArray<string>;
   { "rank|length|name" to sort by, with what is said of it }
   Found: TStringList;
 
-  { in a name a word may be any part of it (CamelCase); in a comment it has to begin a word: "lent" is not in
-    "equivalent" }
-  function HasAll(const AText: string; AAtStart: Boolean = False): Boolean;
+  { without the ending, four letters at least: "validate" and "validation" find "valid" }
+  function Stem(const AWord: string): string;
   begin
+    for var Ending in Endings do
+      if AWord.EndsWith(Ending) and (Length(AWord) - Length(Ending) >= 4) then
+        Exit(Copy(AWord, 1, Length(AWord) - Length(Ending)));
+    Result := AWord;
+  end;
+
+  { in a name (CamelCase) a word begins where a part of the name does: "valid" is in "TValidator", not in
+    "SInvalidFormat" }
+  function InName(const AWord, AName: string): Boolean;
+  begin
+    var Low := AName.ToLower;
+    var At := Pos(AWord, Low);
+    while At > 0 do
+    begin
+      { a part begins with a capital, or after the dot; the first letter and the one after T or I begin one too }
+      if (At <= 2) or (AName[At] <> Low[At]) or CharInSet(AName[At - 1], ['.', '_']) then
+        Exit(True);
+      At := Pos(AWord, Low, At + 1);
+    end;
+    Result := False;
+  end;
+
+  { how many of the words the name has, or (ACommented) the name or the comment: in a comment a word has to begin
+    one, "lent" is not in "equivalent" }
+  function Had(const AName: string; const ACommented: string = ''): Integer;
+  begin
+    Result := 0;
     for var Word in Words do
-      if not (if AAtStart then TRegEx.IsMatch(AText, '\b' + TRegEx.Escape(Word)) else AText.Contains(Word)) then
-        Exit(False);
-    Result := True;
+      if InName(Word, AName) or (ACommented <> '') and TRegEx.IsMatch(ACommented, '\b' + TRegEx.Escape(Word)) then
+        Inc(Result);
+  end;
+
+  function HasAll(const AName: string; const ACommented: string = ''): Boolean;
+  begin
+    Result := Had(AName, ACommented) = Length(Words);
   end;
 
   procedure Take(const AFullName, AShort, AUnit: string; const ALines: TArray<string>; ANode: TOutlineNode);
   begin
-    var Name := AShort.ToLower;
     var Comment := PlainComment(DeclarationComment(ALines, ANode.Line)).Replace(#13, '');
     var Blank := Pos(#10#10, Comment);
     if Blank > 0 then
       Comment := Copy(Comment, 1, Blank - 1);
     Comment := Comment.Replace(#10, ' ');
-    var Rank := if HasAll(Name) then 1 else if HasAll(AFullName.ToLower) then 2 else
-      if HasAll(AFullName.ToLower + ' ' + Comment.ToLower, True) then 3 else 0;
+    var Rank := if HasAll(AShort) then 1 else if HasAll(AFullName) then 2 else
+      if HasAll(AFullName, Comment.ToLower) then 3 else 0;
+    { a sentence seldom has every word in one declaration: of three words or more, half of them or more, after those
+      that have all. The more are missing, the later }
+    if (Rank = 0) and (Length(Words) > 2) then
+    begin
+      var Count := Had(AFullName, Comment.ToLower);
+      if Count * 2 >= Length(Words) then
+        Rank := 20 + Length(Words) - Count;
+    end;
     if Rank = 0 then
       Exit;
     { Windows' own declarations and the internal units are seldom what is looked for: after all the others }
     var Low := AUnit.ToLower;
     if Low.StartsWith('win32.') or Low.StartsWith('winapi.') or Low.Contains('.internal.') then
-      Inc(Rank, 5);
+      Inc(Rank, if Rank >= 20 then 30 else 5);
     var Line := AFullName + (if ANode.Detail = '' then '' else Declared('', ANode.Detail)) + '  (' + AUnit + ')';
     if Comment <> '' then
       Line := Line + ' - ' + (if Length(Comment) > 160 then Copy(Comment, 1, 160) + '...' else Comment);
-    Found.Add(Format('%d|%.4d|%s'#9'%s', [Rank, Length(AFullName), AFullName, Line]));
+    Found.Add(Format('%.2d|%.4d|%s'#9'%s', [Rank, Length(AFullName), AFullName, Line]));
   end;
 
 begin
   Words := nil;
   for var Word in AWords do
-    if Trim(Word) <> '' then
-      Words := Words + [Trim(Word).ToLower];
+    if (Trim(Word) <> '') and (IndexStr(Trim(Word).ToLower, Filler) < 0) then
+      Words := Words + [Stem(Trim(Word).ToLower)];
   if Words = nil then
     raise Exception.Create('search: a word or more');
   Found := autofree TStringList.Create;
@@ -576,7 +616,11 @@ begin
   begin
     var Text := UnitText(FileName);
     var Lower := Text.ToLower;
-    if not HasAll(Lower) then
+    var Present := 0;
+    for var Word in Words do
+      if Lower.Contains(Word) then
+        Inc(Present);
+    if (Present * 2 < Length(Words)) or (Present < Min(2, Length(Words))) then
       Continue;
     var Outline := FileOutline(FileName);
     if Outline = nil then

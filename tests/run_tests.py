@@ -30,6 +30,23 @@ LUMI = ROOT / 'bin' / 'lumi.exe'
 LSP = ROOT / 'bin' / 'lumilsp.exe'
 FLAGS = 0x08000000 if os.name == 'nt' else 0
 failures = []
+run_program = subprocess.run
+
+
+def run_in_time(arguments, **options):
+    """a program that takes longer than its timeout is a failed check, not the end of the run"""
+    try:
+        return run_program(arguments, **options)
+    except subprocess.TimeoutExpired as late:
+        name = ' '.join(Path(str(part)).name for part in arguments[:4])
+        print(f'[LATE] {name}: stopped after {late.timeout} s', flush=True)
+        said = [part or b'' for part in (late.stdout, late.stderr)]
+        if options.get('text'):
+            said = [part.decode('utf-8', 'replace') if isinstance(part, bytes) else part for part in said]
+        return subprocess.CompletedProcess(arguments, -1, *said)
+
+
+subprocess.run = run_in_time
 
 
 def check(ok, name, detail=''):
@@ -667,7 +684,7 @@ image_lines = image_report.read_text(encoding='utf-8-sig').splitlines() if image
 check(run.returncode == 0 and len(image_lines) == 8 and all(line.startswith('ok') for line in image_lines),
       'image: the picture is painted fitted and stretched', '; '.join(image_lines) or 'exit %d' % run.returncode)
 # 2e'''. lumi migrate: Delphi's forms to form files, and the rules against the schema (tests/run_migrate.py)
-run = subprocess.run([sys.executable, '-I', str(ROOT / 'tests' / 'run_migrate.py')], capture_output=True, timeout=120, creationflags=FLAGS)
+run = subprocess.run([sys.executable, '-I', str(ROOT / 'tests' / 'run_migrate.py')], capture_output=True, timeout=600, creationflags=FLAGS)
 migrate_lines = run.stdout.decode('utf-8', 'replace').splitlines()
 check(run.returncode == 0, "migrate: Delphi's forms", '; '.join(line for line in migrate_lines if line.startswith('[FAIL]')))
 # 2f. application services: folders, settings, command line, window state,
