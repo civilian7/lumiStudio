@@ -323,7 +323,9 @@ begin
       if (AVal.Typ = jdtNone) or ((AVal.Typ = jdtString) and (AVal.Value = '')) then
         Result := TValue.From<TDateTime>(0)
       else
-        Result := TValue.From<TDateTime>(ISO8601ToDate(AVal.Value, False));
+        { a date alone is that day wherever it is read, as in TJsonObject: taken for midnight UTC and moved to local
+          time it would be the day before west of Greenwich, and carry hours east of it }
+        Result := TValue.From<TDateTime>(ISO8601ToDate(AVal.Value, Pos('T', AVal.Value) = 0));
     end
     else if GetTypeData(ATypeInfo).FloatType = ftCurr then
       Result := TValue.From<Currency>(AVal.CurrencyValue)
