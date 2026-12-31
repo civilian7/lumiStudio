@@ -5484,7 +5484,8 @@ begin
       AskAddToRepository(Self, FormFile);
     end);
 
-  Router.Route('view.assistant', procedure begin Assistant.Start; end);
+  { the keyboard goes to the agent: left in the editor, what is typed to the agent went into the source }
+  Router.Route('view.assistant', procedure begin if Assistant.Start then ViewPanel('assistant'); end);
   Router.Route('view.reviewChanges', procedure begin Review.Show; end);
 
   { Delphi's Install Packages: the list, each one on or off, Add, Remove (the package manager too) }

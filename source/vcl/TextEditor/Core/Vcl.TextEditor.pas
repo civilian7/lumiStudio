@@ -24162,15 +24162,21 @@ var
       while LPText^ <> TControlCharacters.Null do
       begin
         if LPText^ = TControlCharacters.CarriageReturn then
-        begin
-          Include(FLines.Items^[LTextLine - 1].Flags, sfLineBreakCR);
           Inc(LPText);
-        end;
 
         if LPText^ = TControlCharacters.Linefeed then
-        begin
-          Include(FLines.Items^[LTextLine - 1].Flags, sfLineBreakLF);
           Inc(LPText);
+
+        { the document's line end, not the inserted text's: a paste into an LF file made its line ends mixed }
+        with FLines.Items^[LTextLine - 1] do
+        begin
+          Flags := Flags - [sfLineBreakCR, sfLineBreakLF];
+
+          if FLines.LineBreak in [lbCRLF, lbCR] then
+            Include(Flags, sfLineBreakCR);
+
+          if FLines.LineBreak in [lbCRLF, lbLF] then
+            Include(Flags, sfLineBreakLF);
         end;
 
         LPStart := LPText;

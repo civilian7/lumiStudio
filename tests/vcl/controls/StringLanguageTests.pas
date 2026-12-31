@@ -16,6 +16,8 @@ uses
   Vcl.Base.Controls,
   Vcl.Forms,
   Vcl.TextEditor.Types,
+  Vcl.TextEditor.KeyCommands,
+  Vcl.TextEditor.Utils,
   Vcl.TextEditor.CodeEditor;
 {$ENDREGION}
 
@@ -47,6 +49,8 @@ type
     procedure FiveQuotes;
     procedure Edits_AreFollowed;
     procedure Names_AreNotTheProgram_s;
+    procedure CommentToggle_IsPascals;
+    procedure InsertedLines_EndAsTheDocument_s;
   end;
 
 implementation
@@ -320,6 +324,30 @@ begin
     Chk.IsTrue(FEditor.Highlighter.TokenType = ttString, IntToStr(FEditor.Highlighter.TokenPosition));
     FEditor.Highlighter.Next;
   end;
+end;
+
+{ the -- of a string's SQL was one of Pascal's comment marks: // became -- instead of going }
+procedure TStringLanguageTests.CommentToggle_IsPascals;
+begin
+  Show(['unit A;', 'S := ''''''', '  SELECT 1 -- one', '  '''''';', 'end.']);
+  for var Expected in ['//unit A;', 'unit A;'] do
+  begin
+    FEditor.TextPosition := GetPosition(1, 0);
+    FEditor.ExecuteCommand(TKeyCommands.LineComment, #0, nil);
+    Chk.AreEqual(Expected, FEditor.Lines[0]);
+  end;
+end;
+
+procedure TStringLanguageTests.InsertedLines_EndAsTheDocument_s;
+begin
+  FEditor.Text := 'one'#10'two'#10'three';
+  FEditor.TextBetween[GetPosition(1, 1), GetPosition(4, 1)] := 'a'#13#10'b'#13#10'c';
+  Chk.AreEqual('one'#10'a'#10'b'#10'c'#10'three', FEditor.Text, 'into LF');
+  FEditor.DoUndo;
+  Chk.AreEqual('one'#10'two'#10'three', FEditor.Text, 'and back');
+  FEditor.Text := 'one'#13#10'two'#13#10'three';
+  FEditor.TextBetween[GetPosition(1, 1), GetPosition(4, 1)] := 'a'#10'b';
+  Chk.AreEqual('one'#13#10'a'#13#10'b'#13#10'three', FEditor.Text, 'into CRLF');
 end;
 
 initialization

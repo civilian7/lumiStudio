@@ -107,6 +107,7 @@ type
     function GetText: string;
     procedure InsertItem(const AIndex: Integer; const AValue: string);
     procedure SetBufferSize(const AValue: Integer);
+    procedure TakeLineBreak;
     procedure SetCapacity(AValue: Integer);
     procedure SetCommaText(const AValue: string);
     procedure SetEncoding(const AValue: System.SysUtils.TEncoding);
@@ -1430,6 +1431,24 @@ begin
   Result := AList.CompareStrings(AList[ALeft], AList[ARight]);
 end;
 
+{ new lines end as the text's first one does; a text of one line says nothing }
+procedure TTextEditorLines.TakeLineBreak;
+begin
+  if FCount = 0 then
+    Exit;
+
+  var LFlags := FItems^[0].Flags * [sfLineBreakCR, sfLineBreakLF];
+
+  if LFlags = [sfLineBreakCR, sfLineBreakLF] then
+    FLineBreak := lbCRLF
+  else
+  if LFlags = [sfLineBreakCR] then
+    FLineBreak := lbCR
+  else
+  if LFlags = [sfLineBreakLF] then
+    FLineBreak := lbLF;
+end;
+
 procedure TTextEditorLines.SetLineBreakFlags(const ALineBreak: TTextEditorLineBreak);
 begin
   for var LLine := 0 to Count - 1 do
@@ -1815,16 +1834,7 @@ begin
             Inc(FCount);
           end;
 
-          LFlags := FItems^[0].Flags;
-
-          if (sfLineBreakCR in LFlags) and (sfLineBreakLF in LFlags) then
-            LineBreak := lbCRLF
-          else
-          if sfLineBreakCR in LFlags then
-            LineBreak := lbCR
-          else
-          if sfLineBreakLF in LFlags then
-            LineBreak := lbLF;
+          TakeLineBreak;
         end;
       except
         on E: Exception do
@@ -2298,6 +2308,8 @@ begin
           end;
         end;
       end;
+
+      TakeLineBreak;
     end;
   finally
     EndUpdate;

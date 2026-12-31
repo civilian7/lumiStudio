@@ -152,6 +152,20 @@ end;
 
 { a case expression in brackets, "(case X of ... end)": the end is allowed there - True when it is written
   (the token before the closing bracket) }
+{ "match X of" and not a name called Match (for var Match in ..., Match.Groups, a function's call) }
+function IsMatchBlock(const ATokens: TArray<TToken>; AAt: Integer): Boolean;
+begin
+  Result := False;
+  for var Ahead := AAt + 1 to High(ATokens) do
+    if ATokens[Ahead].IsWord('of') then
+      { the subject between them: "for var Match in A do case B of" is none }
+      Exit(Ahead > AAt + 1)
+    else if (ATokens[Ahead].Kind = tkEnd) or ATokens[Ahead].IsWord(';') or ATokens[Ahead].IsWord('do') or
+      ATokens[Ahead].IsWord('then') or ATokens[Ahead].IsWord('begin') or ATokens[Ahead].IsWord('case') or
+      ATokens[Ahead].IsWord('else') or ATokens[Ahead].IsWord('until') then
+      Exit;
+end;
+
 function BracketedCaseHasEnd(const ATokens: TArray<TToken>; AAt: Integer): Boolean;
 begin
   var Depth := 1;
@@ -417,7 +431,7 @@ begin
       IsOpen := True
     else if Token.IsWord('try') then
       IsOpen := not InExpression or Before.IsWord('then') or Before.IsWord('else')
-    else if Token.IsWord('case') or Token.IsWord('match') then
+    else if Token.IsWord('case') or Token.IsWord('match') and IsMatchBlock(Tokens, Index) then
       { not a record's variant part, not a case expression }
       IsOpen := not ((Length(Opens) > 0) and Opens[High(Opens)].IsRecord) and
         (not InExpression or Before.IsWord('then') or Before.IsWord('else') or

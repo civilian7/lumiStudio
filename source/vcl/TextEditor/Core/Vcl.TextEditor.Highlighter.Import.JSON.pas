@@ -647,7 +647,8 @@ begin
             '--!' → '--?' → … 로 바뀌기만 한다(LumiQuery 실측). }
           { 주의: 미뤄 읽는 포함의 주석은 등록하지 않는다 — 문서에 어떤 코드 블록이 있느냐에 따라
             주석 토글 기호가 달라지면 안 된다(ImportDeferredIncludes 참조). }
-          if not FLoadingDeferred then
+          { nor one inside a string: it is another language's (the -- of SQL), and toggling a comment turned // into -- }
+          if not FLoadingDeferred and not (Assigned(AParentRange) and (AParentRange.TokenType = ttString)) then
           begin
             case ARange.TokenType of
               ttLineComment:
