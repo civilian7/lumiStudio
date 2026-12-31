@@ -2138,7 +2138,7 @@ end;
 {$ENDREGION}
 
 {$REGION 'TDatabaseSetupEditor'}
-{ off in the class, for the programs there are; a program begun now starts with them, in sight in the form file }
+{ a database put on a form reads its numbers without a loss, or says so: both in sight in the form file }
 procedure TDatabaseSetupEditor.InitNewComponent;
 begin
   var Database := Component as TDatabase;

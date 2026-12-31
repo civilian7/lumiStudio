@@ -292,12 +292,14 @@ begin
 end;
 
 { a number that was given although it is the one shown while none is (a grid column's MaxValue, 100): its stored
-  specifier tells the two apart, and without the line the limit would be gone. A component of an inherited form is
-  always asked to store, so that one tells nothing. }
+  specifier tells the two apart, and without the line the limit would be gone. A Boolean declared nodefault is the same
+  (TDatabase.RaiseOnDecimalLoss: the True that was given asks more than the one it starts with). A component of an
+  inherited form is always asked to store, so that one tells nothing. }
 function TFormWriter.GivenAnyway(AInstance, APrototype: TObject; AInfo: PPropInfo): Boolean;
 begin
   Result := False;
-  if (AInfo^.PropType^.Kind <> tkFloat) or not Assigned(APrototype) or
+  if not ((AInfo^.PropType^.Kind = tkFloat) or ((AInfo^.PropType^.Kind = tkBool) and (AInfo^.Default = Low(Integer)))) or
+    not Assigned(APrototype) or
     ((AInstance is TComponent) and (csAncestor in TComponent(AInstance).ComponentState)) then
     Exit;
   var PrototypeInfo := GetPropInfo(APrototype, string(AInfo^.Name));

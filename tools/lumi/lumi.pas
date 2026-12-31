@@ -9039,11 +9039,13 @@ begin
           Ours := Declared.ContainsKey(LowerCase(Name)) or (Resolver.Resolve(Name).Adapter <> '') or
             (Assigned(OwnUnitTypes) and OwnUnitTypes.ContainsKey(LowerCase(Name)));
         end;
-        { a library's class of the same name as one here: the design host knows that one alone }
+        { a class of a library or of a stand-in unit (DelphiDialogs) with the name of one here: the design host knows the
+          one here alone }
         if Fault.S['code'] = 'LUMI1002' then
         begin
           var Name := Fault.S['message'].Split([' '])[0];
-          Ours := Declared.ContainsKey(LowerCase(Name)) and Resolver.Resolve(Name).Own;
+          Ours := (Declared.ContainsKey(LowerCase(Name)) and Resolver.Resolve(Name).Own) or
+            (Assigned(OwnUnitTypes) and OwnUnitTypes.ContainsKey(LowerCase(Name)));
         end;
         { what a base form of the project's own adds, to this form or to one it comes from }
         if (Fault.S['code'] = 'LUMI1002') or (Fault.S['code'] = 'LUMI1003') then
