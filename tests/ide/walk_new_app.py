@@ -168,7 +168,7 @@ try:
     paused, since = wait_event(since, 'debug.paused', 90)
     state = result('debug.state')
     step('debug: stopped in FormCreate', paused is not None and state.get('line') == end_line, state)
-    value = result('debug.evaluate', {'expr': 'Edit1.Text'})
+    value = result('debug.evaluate', {'expr': 'Edit1.Text', 'calls': True})
     step('debug: Edit1.Text read there', 'hello' in str(value), value)
     stack = [f['text'] for f in result('debug.callStack')['frames']][:4]
     print('     stack:', stack)

@@ -39,7 +39,6 @@ type
     procedure Verify(ACall: TCommandCall);
 
     { ---- run.capture ---- }
-    procedure Settle;
     function StopDoc: TJsonObject;
     function LeaksDoc: TJsonArray;
     procedure Capture(ACall: TCommandCall);
@@ -411,18 +410,11 @@ end;
 
 { ---- run.capture ---- }
 
-{ what the debugger was asked before is answered: its answers come in the order of the questions }
-procedure TIdeAgentApi.Settle;
-begin
-  Shell.Debugging.DebugEvaluate('0');
-  Shell.Debugging.DebugTick(nil);
-end;
-
 { the program stands: why, the stack, the variables of the first routine that is the project's }
 function TIdeAgentApi.StopDoc: TJsonObject;
 begin
   var Debugger := Shell.Debugging;
-  Settle;
+  Debugger.Settle;
   Result := JsonObjectOf(['reason', Debugger.StopReason]);
   if Debugger.StopReason = 'exception' then
   begin
@@ -456,7 +448,7 @@ begin
   if Own > 0 then
   begin
     Debugger.CallStackSelect(nil, Own);
-    Settle;
+    Shell.Debugging.Settle;
   end;
   var Variables := Result.A['variables'];
   for var I := 0 to Debugger.LocalVariables.RootNodes.Count - 1 do

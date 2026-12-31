@@ -9,7 +9,7 @@ unit DwarfInfo;
 interface
 
 uses
-  SysUtils, Classes, Math, Generics.Collections, DwarfLines;
+  SysUtils, Classes, Math, TypInfo, Generics.Collections, DwarfLines;
 
 type
   TReadMemory = function(AAddress: UInt64; ABuffer: Pointer; ASize: Integer): Boolean;
@@ -132,9 +132,18 @@ type
       virtual one's from the object's VMT (its override), else its own range or the routine Class.Method (the
       RTL's debug information: lines, the routines without their parameters) }
     function MethodOf(AClass: Integer; const AName: string; AObject: UInt64; out AAddress: UInt64): Integer;
+    { a published property of the object's own class or of one it inherits from that is read by a routine, from the
+      class's RTTI in the program: the getter's code, its result's type, and its index argument. False: none of this
+      name, or one read from a field (the debug information has it). AClass is the class that declares it }
+    function GetterOf(AObject: UInt64; const AName: string; out AClass: string; out AAddress: UInt64; out AType: Integer;
+      out AIndexed: Boolean; out AIndex: Integer): Boolean;
+    { the debug information's type for a type's RTTI at this address; -1 it has none }
+    function TypeOfRtti(AInfo: UInt64): Integer;
     { a class's member that is a property read from a field: at the offset of a field before it or of an
       inherited one (the field lists show the field only) }
     function IsFieldProperty(AClass, AMember: Integer): Boolean;
+    { a plan's result: its type, its size and how the routine gives it }
+    procedure PlanResult(AType: Integer; var APlan: TCallPlan);
     { a routine's parameters the caller gives (not Self) }
     function ParametersOf(ARoutine: Integer): TArray<Integer>;
     { a location read through a pointer (DW_OP_deref last): a parameter passed by reference, a result through
@@ -1182,6 +1191,127 @@ begin
   end;
 end;
 
+function TDebugInfo.TypeOfRtti(AInfo: UInt64): Integer;
+
+  { an entry of this name that names a type }
+  function Named(const AName: string): Integer;
+  begin
+    Result := -1;
+    for var Index := 0 to FEntries.Count - 1 do
+      if (FEntries[Index].Tag in [TagTypedef, TagBase, TagEnumeration]) and SameText(FEntries[Index].Name, AName) then
+        Exit(Index);
+  end;
+
+begin
+  Result := -1;
+  var Header: array[0..1] of Byte;
+  if (AInfo = 0) or not FRead(AInfo, @Header, 2) then
+    Exit;
+
+  { a string by its kind: a type of its own (type string) is a bare pointer in the debug information }
+  case TTypeKind(Header[0]) of
+    tkUString:
+      Exit(Named('UNICODESTRING'));
+    tkWString:
+      Exit(Named('WIDESTRING'));
+    tkAString:
+      Exit(Named('ANSISTRING'));
+  end;
+
+  Result := Named(ReadText(AInfo + 2, 1, Header[1]));
+  if Result >= 0 then
+    Exit;
+
+  { not in the program's debug information: a base type of the same size }
+  var Detail: Byte := 0;
+  if not FRead(AInfo + 2 + Header[1] + 8, @Detail, 1) then
+    Exit;
+  case TTypeKind(Header[0]) of
+    tkInteger:
+      if TOrdType(Detail) = otSLong then
+        Result := Named('LONGINT');
+    tkInt64:
+      Result := Named('INT64');
+    tkBool:
+      if TOrdType(Detail) = otUByte then
+        Result := Named('BOOLEAN');
+    tkFloat:
+      if TFloatType(Detail) = ftSingle then
+        Result := Named('SINGLE')
+      else if TFloatType(Detail) = ftDouble then
+        Result := Named('DOUBLE');
+  end;
+end;
+
+function TDebugInfo.GetterOf(AObject: UInt64; const AName: string; out AClass: string; out AAddress: UInt64; out AType: Integer;
+  out AIndexed: Boolean; out AIndex: Integer): Boolean;
+const
+  VmtTypeInfoAt = 56;
+  { TTypeData of a class: the attribute table, ClassType, ParentInfoRef, PropCount, UnitName }
+  ParentAt = 16;
+  UnitNameAt = 26;
+  { TPropInfo: PropTypeRef, GetProc, SetProc, StoredProc, Index, Default, NameIndex, PropProcs, IsStatic, PropParams,
+    AttributeTable, Name }
+  GetProcAt = 8;
+  IndexAt = 32;
+  ProcsAt = 42;
+  NameAt = 60;
+begin
+  Result := False;
+  AClass := '';
+  AAddress := 0;
+  AType := -1;
+  AIndexed := False;
+  AIndex := 0;
+  var Vmt, Info: UInt64;
+  if (AObject = 0) or not ReadUnsigned(AObject, 8, Vmt) or not ReadUnsigned(Vmt + VmtTypeInfoAt, 8, Info) then
+    Exit;
+
+  var Depth := 0;
+  while (Info <> 0) and (Depth < 64) do
+  begin
+    Inc(Depth);
+    var Header: array[0..1] of Byte;
+    if not FRead(Info, @Header, 2) or (TTypeKind(Header[0]) <> tkClass) then
+      Exit;
+    var Data := Info + 2 + Header[1];
+    var UnitLength: Byte;
+    var Count: Word;
+    if not FRead(Data + UnitNameAt, @UnitLength, 1) then
+      Exit;
+    var At := Data + UnitNameAt + 1 + UnitLength;
+    if not FRead(At, @Count, 2) then
+      Exit;
+    Inc(At, 2);
+    for var Index := 1 to Count do
+    begin
+      var Fixed: array[0..NameAt] of Byte;
+      if not FRead(At, @Fixed, SizeOf(Fixed)) then
+        Exit;
+      if (Fixed[NameAt] = Length(AName)) and SameText(ReadText(At + NameAt + 1, 1, Fixed[NameAt]), AName) then
+      begin
+        var How := Fixed[ProcsAt] and 3;
+        Move(Fixed[GetProcAt], AAddress, 8);
+        if not (How in [ptStatic, ptVirtual]) or
+          (How = ptVirtual) and not ReadUnsigned(Vmt + AAddress, 8, AAddress) or (AAddress = 0) then
+          Exit;
+        AIndexed := Fixed[ProcsAt] and 64 <> 0;
+        Move(Fixed[IndexAt], AIndex, 4);
+        var TypeRef, TypeInfo_: UInt64;
+        Move(Fixed[0], TypeRef, 8);
+        if (TypeRef <> 0) and ReadUnsigned(TypeRef, 8, TypeInfo_) then
+          AType := TypeOfRtti(TypeInfo_);
+        AClass := ReadText(Info + 2, 1, Header[1]);
+        Exit(True);
+      end;
+      Inc(At, NameAt + 1 + Fixed[NameAt]);
+    end;
+    var ParentRef: UInt64;
+    if not ReadUnsigned(Data + ParentAt, 8, ParentRef) or (ParentRef = 0) or not ReadUnsigned(ParentRef, 8, Info) then
+      Exit;
+  end;
+end;
+
 function TDebugInfo.IsFieldProperty(AClass, AMember: Integer): Boolean;
 
   function HasFieldAt(AStructure: Integer; AOffset: Int64; AUntil: Integer): Boolean;
@@ -1358,6 +1488,31 @@ begin
           Own := Found;
       end;
       APlan.Routine := MethodOf(Own, Name, SelfValue, APlan.Address);
+      { a published property: its getter, whatever it is called and in whatever package its class is }
+      var Declarer: string;
+      var Getter: UInt64;
+      var GetterType, IndexValue: Integer;
+      var Indexed: Boolean;
+      if (APlan.Routine < 0) and (Parts = nil) and GetterOf(SelfValue, Name, Declarer, Getter, GetterType, Indexed, IndexValue) then
+      begin
+        if GetterType < 0 then
+        begin
+          AError := Format('the type of %s.%s is not in the debug information', [Declarer, Name]);
+          Exit;
+        end;
+        APlan.Address := Getter;
+        APlan.HasSelf := True;
+        var Argument := Default(TCallArgument);
+        Argument.Value := SelfValue;
+        APlan.Arguments := [Argument];
+        if Indexed then
+        begin
+          Argument.Value := UInt64(Int64(IndexValue));
+          APlan.Arguments := APlan.Arguments + [Argument];
+        end;
+        PlanResult(GetterType, APlan);
+        Exit(True);
+      end;
       if (APlan.Routine < 0) and (Parts = nil) then
       begin
         APlan.Routine := MethodOf(Own, 'Get' + Name, SelfValue, APlan.Address);
@@ -1545,13 +1700,19 @@ begin
 
   { the result: through a hidden pointer when the routine reads it so (strings, records over 8 bytes), a real in
     XMM0, the rest in RAX }
-  APlan.ResultType := TypeIndex(APlan.Routine);
+  PlanResult(TypeIndex(APlan.Routine), APlan);
+  Result := True;
+end;
+
+procedure TDebugInfo.PlanResult(AType: Integer; var APlan: TCallPlan);
+begin
+  APlan.ResultType := AType;
   var ResultBase := Resolved(APlan.ResultType);
   var ResultCharSize: Integer;
   APlan.ResultSize := 8;
   if (ResultBase >= 0) and (FEntries[ResultBase].ByteSize > 8) then
     APlan.ResultSize := FEntries[ResultBase].ByteSize;
-  var Variable := ResultVariable(APlan.Routine);
+  var Variable := if APlan.Routine >= 0 then ResultVariable(APlan.Routine) else -1;
   if APlan.ResultType < 0 then
     APlan.ResultKind := rkNone
   else if (Variable >= 0) and ByReference(Variable) then
@@ -1563,7 +1724,6 @@ begin
     APlan.ResultKind := rkFloat
   else
     APlan.ResultKind := rkRegister;
-  Result := True;
 end;
 
 function TDebugInfo.QualifiedName(ARoutine: Integer): string;
@@ -1762,6 +1922,7 @@ begin
         Inc(Position);
       end;
       var Kind := Resolved(Current);
+      var Object_: UInt64 := 0;
       { an object: through its pointer }
       if (Kind >= 0) and (FEntries[Kind].Tag in [TagPointer, TagReference]) then
       begin
@@ -1773,6 +1934,8 @@ begin
         end;
         At := Target;
         Kind := Resolved(TypeIndex(Kind));
+        if (Kind >= 0) and (FEntries[Kind].Tag = TagClass) then
+          Object_ := Target;
       end;
       { the field, in the type or its ancestors }
       var MemberIndex := -1;
@@ -1792,6 +1955,18 @@ begin
         end;
         At := At + UInt64(Base);
         Kind := Next;
+      end;
+      { a published property a routine reads, in the class of the member found or one below it: not that member, which
+        is an ancestor's property of the same name (TEdit.Text above TCustomWinControl.Text) }
+      var Declarer: string;
+      var Getter: UInt64;
+      var GetterType, IndexValue: Integer;
+      var Indexed: Boolean;
+      if (Object_ <> 0) and GetterOf(Object_, Field, Declarer, Getter, GetterType, Indexed, IndexValue) and
+        ((MemberIndex < 0) or InheritsFrom_(ClassNamed(Declarer), FEntries[Kind].Name)) then
+      begin
+        AError := Field + ' is read by a function: evaluate it with calls';
+        Exit;
       end;
       if MemberIndex < 0 then
       begin

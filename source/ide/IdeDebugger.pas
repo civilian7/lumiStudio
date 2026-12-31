@@ -175,6 +175,9 @@ type
     { "Name := value" (Delphi's Modify): the value read back, or the error; the panels refreshed }
     function DebugAssign(const AExpression, AValue: string): string;
     function DebugAnswer(const ACommand, AId: string; ATimeout: Integer = 10000): string;
+    { Waits until the debugger has answered everything it was asked and the panels show it: right after a stop the call
+      stack and the variables are still on their way. Its answers come in the order of the questions }
+    procedure Settle;
     procedure RefreshWatches;
     procedure AddWatch(const AExpression: string);
     procedure WatchDblClick(ASender: TObject; AIndex: Integer);
@@ -1071,6 +1074,12 @@ begin
   var Id := 'eval:' + IntToStr(DebugSerial);
   Result := DebugAnswer('{"cmd":"eval","expr":' + JsonQuote(AExpression) + ',"frame":' + IntToStr(DebugFrame) + ',"id":"' + Id + '"' +
     (if ACalls then ',"calls":true' else '') + '}', Id);
+end;
+
+procedure TIdeDebugger.Settle;
+begin
+  DebugEvaluate('0');
+  DebugTick(nil);
 end;
 
 function TIdeDebugger.DebugAssign(const AExpression, AValue: string): string;

@@ -227,6 +227,15 @@ wrong_calls = {k: (called.get(k), v) for k, v in expected.items() if called.get(
 check(not wrong_calls, 'debugger: Evaluate with function calls', wrong_calls or called)
 check(str(called.get('Box.Area(1, 2)')).startswith('error:') and 'takes 1' in called['Box.Area(1, 2)'] and
       'no method or property' in str(called.get('Box.Nope')), 'debugger: a call that does not fit is told', called)
+# published properties read by getters: from the RTTI, whatever the getter is called; without calls it is said, not
+# the value of an ancestor's property of the same name
+getters = {}
+for expr, calls in (('Shown.Text', True), ('Shown.Size', True), ('Shown.Second', True), ('Shown.Text', False)):
+    send({'cmd': 'eval', 'expr': expr, 'id': expr, 'calls': calls})
+    answer = wait('value')
+    getters[expr, calls] = answer and (answer.get('value') if answer.get('ok') else 'error:' + answer.get('error', ''))
+check(getters['Shown.Text', True] == "'<Label1>'" and getters['Shown.Size', True] == '5' and getters['Shown.Second', True] == '20' and
+      'read by a function' in str(getters['Shown.Text', False]), 'debugger: published properties read by getters', getters)
 # reals (XMM registers, a fifth on the stack, a Single, a variable to a real), records as results (in RAX, through
 # a hidden pointer) and as const arguments (by reference), a var argument (the variable changed, then put back)
 more = {}

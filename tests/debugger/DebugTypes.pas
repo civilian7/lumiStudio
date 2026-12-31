@@ -4,10 +4,35 @@ unit DebugTypes;
 
 interface
 
+uses
+  Classes;
+
 type
   TColorKind = (ckRed, ckGreen, ckBlue);
   TPoint2 = record
     X, Y: Integer;
+  end;
+  { published properties read by getters of other names (the RTTI's): one above an ancestor's of the same name that
+    is read from a field, a virtual getter's, one with an index }
+  TPlainLabel = class(TComponent)
+  private
+    FText: string;
+  protected
+    function ReadSize: Integer; virtual;
+  published
+    property Text: string read FText;
+    property Size: Integer read ReadSize;
+  end;
+  TShownText = type string;
+  TShownLabel = class(TPlainLabel)
+  private
+    function ShownText: TShownText;
+    function Part(AIndex: Integer): Integer;
+  protected
+    function ReadSize: Integer; override;
+  published
+    property Text: TShownText read ShownText;
+    property Second: Integer index 2 read Part;
   end;
   { a record over 8 bytes: returned through a hidden pointer }
   TTriple = record
@@ -59,7 +84,27 @@ procedure ComNotice;
 implementation
 
 uses
-  Classes, Variants, SysUtils, Windows;
+  Variants, SysUtils, Windows;
+
+function TPlainLabel.ReadSize: Integer;
+begin
+  Result := 1;
+end;
+
+function TShownLabel.ShownText: TShownText;
+begin
+  Result := '<' + Name + '>';
+end;
+
+function TShownLabel.Part(AIndex: Integer): Integer;
+begin
+  Result := AIndex * 10;
+end;
+
+function TShownLabel.ReadSize: Integer;
+begin
+  Result := 5;
+end;
 
 function TBox.GetDoubled: Integer;
 begin
@@ -183,6 +228,7 @@ var
   Strings: TStringList;
   Items: TList;
   Owner: TComponent;
+  Shown: TPlainLabel;
   Value, Text, Nothing_: Variant;
 begin
   TThread.NameThreadForDebugging('types');
@@ -193,6 +239,8 @@ begin
   Items.Add(nil);
   Owner := TComponent.Create(nil);
   Owner.Name := 'Main';
+  Shown := TShownLabel.Create(nil);
+  Shown.Name := 'Label1';
   Value := 42;
   Text := 'hi';
   Nothing_ := Null;
@@ -224,6 +272,7 @@ begin
   Strings.Free;
   Items.Free;
   Owner.Free;
+  Shown.Free;
   SortBack;
 end;
 
