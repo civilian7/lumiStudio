@@ -538,7 +538,9 @@ var
   _WerReportCloseHandle: TWerReportCloseHandle = nil;
 
   { Breadcrumb 링 버퍼 (lock-free: 단일 스레드 쓰기 가정, InterlockedIncrement로 인덱스) }
-  GBreadcrumbs: array[0..BREADCRUMB_SIZE - 1] of string;
+  { in place, ended by #0 (a longer one is cut): nothing is allocated for one, so there is no heap to read when the
+    process is broken, and what stays in the ring is not taken for a leak by a test }
+  GBreadcrumbs: array[0..BREADCRUMB_SIZE - 1] of array[0..255] of WideChar;
   GBreadcrumbTicks: array[0..BREADCRUMB_SIZE - 1] of UInt64;
   GBreadcrumbIdx: Integer = 0;
 
@@ -766,8 +768,18 @@ begin
     CR-3에서 CrashSnapshot이 MMF를 직접 읽도록 전환하면 제거 가능 }
   LIdx := InterlockedIncrement(GBreadcrumbIdx) - 1;
   LIdx := LIdx and (BREADCRUMB_SIZE - 1); { mod 128 }
-  GBreadcrumbs[LIdx] := AMsg;
+  var Count := Length(AMsg);
+  if Count > High(GBreadcrumbs[0]) then
+    Count := High(GBreadcrumbs[0]);
+  if Count > 0 then
+    Move(PWideChar(AMsg)^, GBreadcrumbs[LIdx][0], Count * SizeOf(WideChar));
+  GBreadcrumbs[LIdx][Count] := #0;
   GBreadcrumbTicks[LIdx] := GetTickCount64;
+end;
+
+function BreadcrumbText(AIndex: Integer): string;
+begin
+  Result := string(PWideChar(@GBreadcrumbs[AIndex][0]));
 end;
 
 procedure CollectBreadcrumbs(ALines: TList<string>);
@@ -783,10 +795,10 @@ begin
   for var I := 0 to BREADCRUMB_SIZE - 1 do
   begin
     LIdx := (LCurrent + I) and (BREADCRUMB_SIZE - 1);
-    if GBreadcrumbs[LIdx] <> '' then
+    if GBreadcrumbs[LIdx][0] <> #0 then
     begin
       LTick := GBreadcrumbTicks[LIdx];
-      ALines.Add(Format('  [-%dms] %s', [LNow - LTick, GBreadcrumbs[LIdx]]));
+      ALines.Add(Format('  [-%dms] %s', [LNow - LTick, BreadcrumbText(LIdx)]));
     end;
   end;
 end;
@@ -2931,7 +2943,7 @@ begin
     for var I := 0 to BREADCRUMB_SIZE - 1 do
     begin
       LIdx := (LCurrent + I) and (BREADCRUMB_SIZE - 1);
-      LBreadcrumb := GBreadcrumbs[LIdx];
+      LBreadcrumb := BreadcrumbText(LIdx);
 
       if LBreadcrumb <> '' then
       begin
@@ -3866,7 +3878,7 @@ begin
         for var BI := 0 to BREADCRUMB_SIZE - 1 do
         begin
           var LIdx := (GBreadcrumbIdx + BI) and (BREADCRUMB_SIZE - 1);
-          if GBreadcrumbs[LIdx] <> '' then
+          if GBreadcrumbs[LIdx][0] <> #0 then
           begin
             { Format 사용 금지 — Stack Overflow 상태에서 RTL 스택 소비로 이중 크래시 }
             var LBuf2: array[0..127] of AnsiChar;
@@ -3876,7 +3888,7 @@ begin
             HexToAnsi(LNow - GBreadcrumbTicks[LIdx], 8, LBuf2, LPos2);
             AppendAnsi('ms] ', LBuf2, LPos2);
             WriteFile(LFile, LBuf2, LPos2, LWritten, nil);
-            LAnsi := AnsiString(GBreadcrumbs[LIdx]);
+            LAnsi := AnsiString(BreadcrumbText(LIdx));
             if Length(LAnsi) > 0 then
               WriteFile(LFile, LAnsi[1], Length(LAnsi), LWritten, nil);
             WriteFile(LFile, LCRLF[1], 2, LWritten, nil);
@@ -4235,8 +4247,8 @@ begin
     for var I := 0 to BREADCRUMB_SIZE - 1 do
     begin
       LIdx := (LCurrent + I) and (BREADCRUMB_SIZE - 1);
-      if GBreadcrumbs[LIdx] <> '' then
-        LBuf.AppendLine(Format('[-%dms] %s', [LNow - GBreadcrumbTicks[LIdx], GBreadcrumbs[LIdx]]));
+      if GBreadcrumbs[LIdx][0] <> #0 then
+        LBuf.AppendLine(Format('[-%dms] %s', [LNow - GBreadcrumbTicks[LIdx], BreadcrumbText(LIdx)]));
     end;
 
     Result := LBuf.ToString.TrimRight;

@@ -542,6 +542,9 @@ type
 
 { TStringField }
 
+  /// The field of ftString and ftFixedChar (Size: the longest text). Its text is stored as bytes in a code page
+  /// (CodePage: by default the ANSI one, so a character outside it is lost): for text of any language in a new
+  /// schema use ftWideString (TWideStringField). TMemoryDataSet makes ftString ftWideString by itself.
   TStringField = class(TField)
   private
     FCodePage      : TSystemCodePage;
