@@ -585,7 +585,7 @@ type
     { the title bar's desktop box: the saved desktops and View > Desktops' commands }
     procedure DesktopsClick(Sender: TObject);
     procedure TitleSearchClick(Sender: TObject);
-    procedure LanguageToggleClick(Sender: TObject);
+    procedure LanguageButtonClick(Sender: TObject);
     procedure ThemeToggleClick(Sender: TObject);
   public
     DataRows: TMemo;
@@ -9585,7 +9585,7 @@ begin
   TitleSearch.Boxed := True;
   TitleNotices := ToolButton(32, #$EA8F, NoticesClick);
   TitleNotices.Name := 'TitleNotices';
-  TitleLanguage := ToolButton(32, '', LanguageToggleClick);
+  TitleLanguage := ToolButton(32, '', LanguageButtonClick);
   TitleLanguage.Name := 'TitleLanguage';
   TitleLanguage.Caption := '가A';
   TitleTheme := ToolButton(32, '', ThemeToggleClick);
@@ -9705,22 +9705,11 @@ begin
   ShowInsight;
 end;
 
-procedure TIdeShell.LanguageToggleClick(Sender: TObject);
+procedure TIdeShell.LanguageButtonClick(Sender: TObject);
 begin
-  { two languages: the other one; more: the list of them }
-  var Languages := IdeLanguages;
-  if Length(Languages) > 2 then
-  begin
-    var At := TitleLanguage.ClientToScreen(Point(0, Round(TitleLanguage.Height)));
-    LanguageEditor.ShowLanguageMenu(At.X, At.Y);
-    Exit;
-  end;
-  for var Info in Languages do
-    if not SameText(Info.Code, CurrentLangCode) then
-    begin
-      SetLanguage(Info.Code);
-      Exit;
-    end;
+  { a list under the button, also when there are only two languages }
+  var At := TitleLanguage.ClientToScreen(Point(0, Round(TitleLanguage.Height)));
+  LanguageEditor.ShowLanguageMenu(At.X, At.Y);
 end;
 
 procedure TIdeShell.ThemeToggleClick(Sender: TObject);

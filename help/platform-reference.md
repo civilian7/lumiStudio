@@ -74,6 +74,19 @@ bin\lumi add form|frame|datamodule|dialog|unit|test <Name> [project]
                                    made as the program starts, a form with --create); into a package's contains. dialog:
                                    --template=ok|login|about|duallist, the object repository's forms. test <Unit>: <Unit>Tests in
                                    tests\ (--tests=folder), its test marked not written
+bin\lumi remove <Unit|Form> [project] [--delete]
+                                   out of the project: the uses clause, CreateForm, a package's contains; the files
+                                   stay unless --delete. Units that still use it are named
+bin\lumi rename <Old> <New> [project] [--unit=name]
+                                   a unit, or a form with its class, variable and the unit named after it, in every
+                                   source of the project and its tests; comments and texts (a Caption) stay
+bin\lumi info [project] [--json]     name, kind, main file, configurations, version, output folder, units and forms
+bin\lumi debug [project] [--break=File.pas:line ...] [--eval=expr ...] [--hits=n] [--timeout=seconds] [-- arguments]
+                                   a debug build run under lumidbg: at each breakpoint and exception the call stack,
+                                   locals and values; ended after --hits breakpoint stops (1) or --timeout (60 s;
+                                   0: none)
+bin\lumi completion powershell       the script for Tab completion: lumi completion powershell | Out-String |
+                                   Invoke-Expression, in $PROFILE to keep it
 bin\lumi doctor [project] [--json]   the toolchain, the libraries, the tools, native libraries, Inno Setup and the
                                    project file: what is missing or old
 bin\lumi new --list [--json]        the kinds and templates (the IDE's and your own) a project can be made from

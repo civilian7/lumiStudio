@@ -11,7 +11,7 @@ unit LumiUses;
 interface
 
 uses
-  SysUtils, Classes;
+  SysUtils, Classes, Generics.Collections;
 
 type
   { one text edit: replace ALength characters at AStart (0-based, UTF-16
@@ -35,6 +35,9 @@ function AddUsesEdit(const ASource, AUnit: string; out AEdit: TTextEdit): Boolea
   clause when it was the only unit. }
 function RemoveUsesEdit(const ASource, AUnit: string; out AEdit: TTextEdit): Boolean;
 function ApplyEdit(const ASource: string; const AEdit: TTextEdit): string;
+{ The source with every identifier that ANames has replaced (names match without case; comments, strings and
+  members behind a dot stay), and the file of an "in 'path'" that AFiles has }
+function RenameIdentifiers(const ASource: string; const ANames, AFiles: TArray<TPair<string, string>>): string;
 { 0-based line and character of an offset }
 procedure OffsetToPos(const ASource: string; AOffset: Integer; out ALine, AChar: Integer);
 { A source file exactly as it is (UTF-8; its BOM and line endings kept). }
@@ -332,6 +335,48 @@ begin
   end;
 end;
 
+function RenameIdentifiers(const ASource: string; const ANames, AFiles: TArray<TPair<string, string>>): string;
+begin
+  var Lexer := TLexer.Create(ASource);
+  try
+    Result := '';
+    var Copied := 1;
+    var AfterDot := False;
+    repeat
+      var Token := Lexer.Next;
+      var NewText := '';
+      if (Token.Kind = tkIdent) and not AfterDot then
+      begin
+        for var Name in ANames do
+          if SameText(Name.Key, Token.Text) then
+            NewText := Name.Value;
+      end
+      else if Token.Kind = tkString then
+        for var FileName in AFiles do
+        begin
+          var Bare := Copy(Token.Text, 2, Length(Token.Text) - 2);
+          if SameText(ExtractFileName(Bare), FileName.Key) then
+            NewText := '''' + Copy(Bare, 1, Length(Bare) - Length(FileName.Key)) + FileName.Value + '''';
+        end;
+      if NewText <> '' then
+      begin
+        { a name written with & keeps it }
+        var Start := Token.Start;
+        if (Token.Kind = tkIdent) and (ASource[Start] = '&') then
+          Inc(Start);
+        Result := Result + Copy(ASource, Copied, Start - Copied) + NewText;
+        Copied := Token.Stop;
+      end;
+      AfterDot := Token.Text = '.';
+      if Token.Kind = tkEnd then
+        Break;
+    until False;
+    Result := Result + Copy(ASource, Copied, MaxInt);
+  finally
+    Lexer.Free;
+  end;
+end;
+
 function AddUsesEdit(const ASource, AUnit: string; out AEdit: TTextEdit): Boolean;
 var
   U, Semi: TTok;
@@ -394,10 +439,14 @@ begin
       else if T.Kind in [tkIdent, tkSymbol] then
       begin
         if Entry = '' then NameStart := T;
-        if T.Kind = tkIdent then Entry := Entry + T.Text
+        { "Name in 'path'": the name is what is before "in" }
+        if (T.Kind = tkIdent) and (T.Up = 'IN') and (Entry <> '') then
+        else if T.Kind = tkIdent then Entry := Entry + T.Text
         else if T.Text = '.' then Entry := Entry + '.';
         Last := T;
-      end;
+      end
+      else if T.Kind = tkString then
+        Last := T;
     until (T.Kind = tkEnd) or (T.Text = ';');
   finally
     L.Free;

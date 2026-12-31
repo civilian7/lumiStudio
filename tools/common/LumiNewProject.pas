@@ -35,6 +35,8 @@ procedure WriteAgentsFile(const AFolder, AName, AKind: string);
   LumiTests: tests; else a console program). One that is there stays unless AForce. What it did, in a line.
   Raises when AFolder holds no project }
 function AddAgentsFile(const AFolder: string; AForce: Boolean): string;
+{ the kind of the project in AFolder by what is there: app, console, test, library or package }
+function ProjectKindOf(const AFolder: string): string;
 
 { lumi new: the project of AKind in AFolder (made; it must not hold files). ABin: the platform's bin, with its
   separator: a new project's default.css and default.ico are there (the IDE's), else in source\ide\res.
@@ -178,6 +180,11 @@ begin
   Lines.Add('- `lumi lint` - code that compiles but is likely wrong.');
   if AKind <> 'test' then
     Lines.Add('- `lumi add form OrderForm` - a new form into the program (also `frame`, `datamodule`, `dialog`, `unit`, `test <Unit>`). Use it rather than writing the files and the `uses` by hand.');
+  if AKind <> 'test' then
+    Lines.Add('- `lumi rename OrderForm SalesForm`, `lumi remove SalesForm [--delete]` - a unit or a form named anew or taken out, in all sources.');
+  Lines.Add('- `lumi info --json` - kind, main file, configurations, units and forms.');
+  if (AKind <> 'library') and (AKind <> 'package') then
+    Lines.Add('- `lumi debug --break=MainUnit.pas:20 --eval=Total` - run under the debugger: call stack, locals and values at each stop; an exception''s class, message and place.');
   Lines.Add('- `lumi doctor` - what is missing or old, when a build fails for no reason in the code.');
   Lines.Add('- `lumi api TButton.OnClick` - the declaration and comment of a type, a member or a routine. Look it up instead of guessing.');
   Lines.Add('  `--brief` shortens a type''s answer; `lumi api --search data folder` finds names by words.');
@@ -297,14 +304,8 @@ begin
     TFile.WriteAllText(Target, AgentsText(AName, AKind), TEncoding.UTF8);
 end;
 
-function AddAgentsFile(const AFolder: string; AForce: Boolean): string;
+function ProjectKindOf(const AFolder: string): string;
 begin
-  var Projects := TDirectory.GetFiles(AFolder, '*.lumiproj');
-  if Length(Projects) = 0 then
-    raise Exception.Create('no project file (*.lumiproj) in ' + AFolder);
-  var Target := TPath.Combine(AFolder, 'AGENTS.md');
-  if FileExists(Target) and not AForce then
-    Exit('AGENTS.md is there already (--force writes it again): ' + Target);
   var Kind := 'console';
   var Build := IncludeTrailingPathDelimiter(AFolder) + 'out' + PathDelim;
   for var Form in TDirectory.GetFiles(AFolder, '*.form', TSearchOption.soAllDirectories) do
@@ -320,6 +321,18 @@ begin
   end;
   if Length(TDirectory.GetFiles(AFolder, '*' + PackageFileExtension)) > 0 then
     Kind := 'package';
+  Result := Kind;
+end;
+
+function AddAgentsFile(const AFolder: string; AForce: Boolean): string;
+begin
+  var Projects := TDirectory.GetFiles(AFolder, '*.lumiproj');
+  if Length(Projects) = 0 then
+    raise Exception.Create('no project file (*.lumiproj) in ' + AFolder);
+  var Target := TPath.Combine(AFolder, 'AGENTS.md');
+  if FileExists(Target) and not AForce then
+    Exit('AGENTS.md is there already (--force writes it again): ' + Target);
+  var Kind := ProjectKindOf(AFolder);
   TFile.WriteAllText(Target, AgentsText(ChangeFileExt(ExtractFileName(Projects[0]), ''), Kind), TEncoding.UTF8);
   Result := 'written (' + Kind + '): ' + Target;
 end;
