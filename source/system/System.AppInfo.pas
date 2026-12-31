@@ -11,6 +11,8 @@ unit System.AppInfo;
     Cache      Data\Cache, Logs  Data\Logs
     Machine    %PROGRAMDATA%\Company\App   for every user (administrators)
     Resources  <exe>\data                  what the application ships, read only (themes, highlighters, languages)
+  On Linux the folders are XDG's: ~/.config (XDG_CONFIG_HOME), ~/.local/share (XDG_DATA_HOME), ~/.cache for Cache,
+  /var/lib for Machine.
   A file named "portable" next to the executable keeps the writable ones in a "userdata" folder beside it (not in
   "data": that is Resources); LUMI_APP_ROOT does the same for any folder (tests).
 
@@ -205,17 +207,41 @@ const
 {$REGION 'TSettingsPlace'}
 function TSettingsPlace.FileOf(const AName: string): string;
 begin
-  Result := $'{Folder}\{Prefix}{AName}.json';
+  Result := $'{Folder}{PathDelim}{Prefix}{AName}.json';
 end;
 
 function TSettingsPlace.StateFile: string;
 begin
-  Result := $'{StateFolder}\{Prefix}state.json';
+  Result := $'{StateFolder}{PathDelim}{Prefix}state.json';
 end;
 {$ENDREGION}
 
+{ the folders the application's own are in: its settings', this machine's data }
+function ConfigBase: string;
+begin
+{$IFDEF MSWINDOWS}
+  Result := TPath.GetHomePath;
+{$ELSE}
+  Result := GetEnvironmentVariable('XDG_CONFIG_HOME');
+  if not Result.StartsWith('/') then
+    Result := TPath.Combine(TPath.GetHomePath, '.config');
+{$ENDIF}
+end;
+
+function DataBase: string;
+begin
+{$IFDEF MSWINDOWS}
+  Result := TPath.GetCachePath;
+{$ELSE}
+  Result := GetEnvironmentVariable('XDG_DATA_HOME');
+  if not Result.StartsWith('/') then
+    Result := TPath.Combine(TPath.GetHomePath, '.local/share');
+{$ENDIF}
+end;
+
 { a chosen folder in its one spelling, or why it cannot be one }
 function PlainFolder(const AFolder: string; out AResult, AProblem: string): Boolean;
+{$IFDEF MSWINDOWS}
 begin
   AResult := ExcludeTrailingPathDelimiter(AFolder.Replace('/', '\'));
   AProblem := '';
@@ -245,6 +271,21 @@ begin
   end;
   Result := AProblem = '';
 end;
+{$ELSE}
+begin
+  AResult := ExcludeTrailingPathDelimiter(AFolder);
+  AProblem := '';
+  if Length(AResult) > MaxFolderLength then
+    AProblem := $'the folder''s path is longer than {MaxFolderLength} characters'
+  else if not AResult.StartsWith('/') or (AResult = '/') then
+    AProblem := $'"{AFolder}" is not a full path (/folder)'
+  else
+    for var Part in Copy(AResult, 2, MaxInt).Split(['/']) do
+      if (Part = '') or (Part = '.') or (Part = '..') or (Part.IndexOfAny([#10, #13, #0]) >= 0) then
+        AProblem := $'"{AFolder}" is not a plain path';
+  Result := AProblem = '';
+end;
+{$ENDIF}
 
 { a small text file whole; another program may be replacing it at this moment }
 function ReadRecord(const AFileName: string): string;
@@ -331,8 +372,8 @@ begin
   case ALocation of
     slUser:
     begin
-      Result.Folder := TPath.Combine(TPath.GetHomePath, FFolder);
-      Result.StateFolder := TPath.Combine(TPath.GetCachePath, FFolder);
+      Result.Folder := TPath.Combine(ConfigBase, FFolder);
+      Result.StateFolder := TPath.Combine(DataBase, FFolder);
     end;
     slExe:
     begin
@@ -343,13 +384,13 @@ begin
       Result.Folder := FExeDir + 'config';
     slUserData:
     begin
-      Result.Folder := FExeDir + 'userdata\config';
-      Result.StateFolder := FExeDir + 'userdata\data';
+      Result.Folder := FExeDir + 'userdata' + PathDelim + 'config';
+      Result.StateFolder := FExeDir + 'userdata' + PathDelim + 'data';
     end;
     slAppRoot:
     begin
-      Result.Folder := FRoot + '\config';
-      Result.StateFolder := FRoot + '\data';
+      Result.Folder := FRoot + PathDelim + 'config';
+      Result.StateFolder := FRoot + PathDelim + 'data';
     end;
     slCustom:
     begin
@@ -359,7 +400,7 @@ begin
       for var Known in [slUser, slExe, slExeConfig, slUserData] do
       begin
         var KnownPlace := PlaceOf(Known, '');
-        if SameText(KnownPlace.Folder, Result.Folder) then
+        if {$IFDEF MSWINDOWS}SameText{$ELSE}SameStr{$ENDIF}(KnownPlace.Folder, Result.Folder) then
           Exit(KnownPlace);
       end;
       Result.Prefix := FilePrefix;
@@ -371,17 +412,17 @@ end;
 
 function TAppPaths.ExeRecordFile: string;
 begin
-  Result := PlaceOf(slExe, '').Folder + '\' + PlaceOf(slExe, '').Prefix + 'location';
+  Result := PlaceOf(slExe, '').Folder + PathDelim + PlaceOf(slExe, '').Prefix + 'location';
 end;
 
 function TAppPaths.CopyRecordFile: string;
 begin
-  Result := PlaceOf(slUser, '').StateFolder + $'\settings.{FolderHash(ExeDir)}.location';
+  Result := PlaceOf(slUser, '').StateFolder + $'{PathDelim}settings.{FolderHash(ExeDir)}.location';
 end;
 
 function TAppPaths.UserRecordFile: string;
 begin
-  Result := PlaceOf(slUser, '').StateFolder + '\settings.location';
+  Result := PlaceOf(slUser, '').StateFolder + PathDelim + 'settings.location';
 end;
 
 function TAppPaths.RecordText(const APlace: TSettingsPlace; AForThisCopy: Boolean): string;
@@ -413,7 +454,7 @@ procedure TAppPaths.ResolveSettings(out APlace: TSettingsPlace; out AProblem: st
         ChosenFolder := Value
       else if Key = 'exe' then
       begin
-        if not SameText(Value, ExeDir) then
+        if not {$IFDEF MSWINDOWS}SameText{$ELSE}SameStr{$ENDIF}(Value, ExeDir) then
           raise ESettingsLocation.Create($'it is for the program in {Value}');
       end
       else
@@ -522,17 +563,21 @@ end;
 
 function TAppPaths.Config: string;
 begin
-  Result := if FRoot <> '' then TPath.Combine(FRoot, 'config') else TPath.Combine(TPath.GetHomePath, FFolder);
+  Result := if FRoot <> '' then TPath.Combine(FRoot, 'config') else TPath.Combine(ConfigBase, FFolder);
 end;
 
 function TAppPaths.Data: string;
 begin
-  Result := if FRoot <> '' then TPath.Combine(FRoot, 'data') else TPath.Combine(TPath.GetCachePath, FFolder);
+  Result := if FRoot <> '' then TPath.Combine(FRoot, 'data') else TPath.Combine(DataBase, FFolder);
 end;
 
 function TAppPaths.Cache: string;
 begin
+{$IFDEF MSWINDOWS}
   Result := if FRoot <> '' then TPath.Combine(FRoot, 'cache') else TPath.Combine(Data, 'Cache');
+{$ELSE}
+  Result := if FRoot <> '' then TPath.Combine(FRoot, 'cache') else TPath.Combine(TPath.GetCachePath, FFolder);
+{$ENDIF}
 end;
 
 function TAppPaths.Logs: string;

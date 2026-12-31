@@ -1,6 +1,8 @@
 { Who a file is from. A place every user may write to (a folder of %PROGRAMDATA%) says nothing about who put a file
   there: any user can make a folder of an application that has none yet. TOwnedFile holds the file and the folders above
-  it open, so that what was asked about is what is read: nobody renames, replaces or changes them until it is freed. }
+  it open, so that what was asked about is what is read: nobody renames, replaces or changes them until it is freed.
+  On Linux nothing holds a file: there the files and folders, and AAbove itself, have to be such that nobody but root and
+  this process' user may write to them (AAbove may be one like /tmp). }
 unit System.FileOwner;
 
 interface
@@ -8,14 +10,16 @@ interface
 {$REGION 'uses'}
 uses
   System.SysUtils,
-  System.Classes,
-  Win32.Foundation;
+{$IFDEF MSWINDOWS}
+  Win32.Foundation,
+{$ENDIF}
+  System.Classes;
 {$ENDREGION}
 
 type
   TOwnedFile = class
   strict private
-    FHandles: TArray<HANDLE>;
+    FHandles: TArray<{$IFDEF MSWINDOWS}HANDLE{$ELSE}THandle{$ENDIF}>;
     FProblem: string;
     procedure Hold(const APath: string; AFolder: Boolean);
   public
@@ -26,18 +30,29 @@ type
     property Problem: string read FProblem;
   end;
 
-{ the owner (as 'S-1-5-...') is Administrators, SYSTEM, TrustedInstaller or the user this process runs as }
+{ the owner (as 'S-1-5-...') is Administrators, SYSTEM, TrustedInstaller or the user this process runs as; on Linux the
+  owner is the number of a user, and it is root's or this process' }
 function IsTrustedOwner(const ASid: string): Boolean;
 
 implementation
 
 {$REGION 'uses'}
 uses
+{$IFDEF MSWINDOWS}
   Win32.Security,
   Win32.Security.Authorization,
   Win32.Storage.FileSystem,
   Win32.System.Threading;
+{$ELSE}
+  BaseUnix,
+  Syscall,
+  System.Internal.LinuxIo;
+{$ENDIF}
 {$ENDREGION}
+
+{$IFNDEF MSWINDOWS}
+{$I System.FileOwner.Linux.inc}
+{$ELSE}
 
 const
   SID_ADMINISTRATORS = 'S-1-5-32-544';
@@ -149,4 +164,5 @@ begin
   end;
 end;
 
+{$ENDIF}
 end.

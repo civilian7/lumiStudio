@@ -212,8 +212,8 @@ type
   /// </summary>
   TOwnedValue = class(TValueObject, IValue)
   protected
-    function _AddRef: Integer; stdcall;
-    function _Release: Integer; stdcall;
+    function _AddRef: Integer; {$IFDEF MSWINDOWS}stdcall{$ELSE}cdecl{$ENDIF};
+    function _Release: Integer; {$IFDEF MSWINDOWS}stdcall{$ELSE}cdecl{$ENDIF};
   end;
 
   /// <summary>Interface that manages sets of values under case-insensitive group names.</summary>

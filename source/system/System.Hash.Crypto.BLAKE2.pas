@@ -96,7 +96,7 @@ type
 implementation
 
 type
-  TBlake2CompressProc = procedure(AState, AMsg, ACounterFlags, AIV: Pointer);
+  TBlake2CompressProc = procedure(AState, AMsg, ACounterFlags, AIV: Pointer); {$IFNDEF MSWINDOWS}ms_abi_default;{$ENDIF}
 
 const
   BLAKE2B_IV: array[0..7] of UInt64 = (
@@ -139,7 +139,7 @@ begin
   end;
 end;
 
-procedure Blake2bCompressScalar(AState, AMsg, ACounterFlags, AIV: Pointer);
+procedure Blake2bCompressScalar(AState, AMsg, ACounterFlags, AIV: Pointer); {$IFNDEF MSWINDOWS}ms_abi_default;{$ENDIF}
 var
   LS: PUInt64;
   LM: PUInt64;
@@ -974,7 +974,7 @@ begin
   LS[7] := LS[7] xor V7 xor V15;
 end;
 
-procedure Blake2sCompressScalar(AState, AMsg, ACounterFlags, AIV: Pointer);
+procedure Blake2sCompressScalar(AState, AMsg, ACounterFlags, AIV: Pointer); {$IFNDEF MSWINDOWS}ms_abi_default;{$ENDIF}
 var
   LS: PUInt32;
   LM: PUInt32;
@@ -1680,37 +1680,37 @@ begin
 end;
 
 {$IF Defined(CPUX64)}
-procedure Blake2bCompressSse2(AState, AMsg, ACounterFlags, AIV: Pointer);
+procedure Blake2bCompressSse2(AState, AMsg, ACounterFlags, AIV: Pointer); {$IFNDEF MSWINDOWS}ms_abi_default;{$ENDIF}
 {$I asm\System.Hash.BLAKE2b.Sse2.x64.inc}
 end;
 
-procedure Blake2bCompressSsse3K(AState, AMsg, ACounterFlags, AIV, AMasks: Pointer);
+procedure Blake2bCompressSsse3K(AState, AMsg, ACounterFlags, AIV, AMasks: Pointer); {$IFNDEF MSWINDOWS}ms_abi_default;{$ENDIF}
 {$I asm\System.Hash.BLAKE2b.Ssse3.x64.inc}
 end;
 
-procedure Blake2bCompressAvx2K(AState, AMsg, ACounterFlags, AIV, AMasks: Pointer);
+procedure Blake2bCompressAvx2K(AState, AMsg, ACounterFlags, AIV, AMasks: Pointer); {$IFNDEF MSWINDOWS}ms_abi_default;{$ENDIF}
 {$I asm\System.Hash.BLAKE2b.Avx2.x64.inc}
 end;
 
-procedure Blake2bCompressSsse3(AState, AMsg, ACounterFlags, AIV: Pointer);
+procedure Blake2bCompressSsse3(AState, AMsg, ACounterFlags, AIV: Pointer); {$IFNDEF MSWINDOWS}ms_abi_default;{$ENDIF}
 begin
   Blake2bCompressSsse3K(AState, AMsg, ACounterFlags, AIV, @BLAKE2B_ROT_MASKS);
 end;
 
-procedure Blake2bCompressAvx2(AState, AMsg, ACounterFlags, AIV: Pointer);
+procedure Blake2bCompressAvx2(AState, AMsg, ACounterFlags, AIV: Pointer); {$IFNDEF MSWINDOWS}ms_abi_default;{$ENDIF}
 begin
   Blake2bCompressAvx2K(AState, AMsg, ACounterFlags, AIV, @BLAKE2B_ROT_MASKS);
 end;
 
-procedure Blake2sCompressSse2(AState, AMsg, ACounterFlags, AIV: Pointer);
+procedure Blake2sCompressSse2(AState, AMsg, ACounterFlags, AIV: Pointer); {$IFNDEF MSWINDOWS}ms_abi_default;{$ENDIF}
 {$I asm\System.Hash.BLAKE2s.Sse2.x64.inc}
 end;
 
-procedure Blake2sCompressSsse3K(AState, AMsg, ACounterFlags, AIV, AMasks: Pointer);
+procedure Blake2sCompressSsse3K(AState, AMsg, ACounterFlags, AIV, AMasks: Pointer); {$IFNDEF MSWINDOWS}ms_abi_default;{$ENDIF}
 {$I asm\System.Hash.BLAKE2s.Ssse3.x64.inc}
 end;
 
-procedure Blake2sCompressSsse3(AState, AMsg, ACounterFlags, AIV: Pointer);
+procedure Blake2sCompressSsse3(AState, AMsg, ACounterFlags, AIV: Pointer); {$IFNDEF MSWINDOWS}ms_abi_default;{$ENDIF}
 begin
   Blake2sCompressSsse3K(AState, AMsg, ACounterFlags, AIV, @BLAKE2S_ROT_MASKS);
 end;

@@ -5,7 +5,9 @@ only the command server (HTTP). Starts a lumiStudio (its bin) on a small windowl
 - project.info (folder, configuration, files), project.option / setOption a key at a time (and null removes it),
   project.setConfiguration, project.addFile;
 - ide.build {command: check} then {wait: false} (a job: ide/job/wait), build.progress events;
-- run.start, run.state while it runs, run.terminate ends it, run.ended; run.setParameters / getParameters.
+- run.start, run.state while it runs, run.terminate ends it, run.ended; run.setParameters / getParameters;
+- project.setOption target linux64: built into out\linux64, not started, a compiler error with its place (skipped without
+  the library for Linux, lib\linux64).
 
   python api_project.py <bin folder>"""
 import json
@@ -119,6 +121,22 @@ try:
     checks['run.setParameters / getParameters'] = parameters == '20000'
     checks['run.start / state / terminate / run.ended'] = started['running'] and state['running'] and \
         state['pid'] > 0 and terminated is True and len(ended) == 1 and not after['running']
+
+    if (root / 'lib' / 'linux64' / 'symbols.txt').exists():
+        result('project.setOption', {'key': 'target', 'value': '"linux64"'})
+        target = result('project.info')['target']
+        built = result('ide.build')
+        program = work / 'out' / 'linux64' / 'Sleeper'
+        output = result('project.info')['output']
+        refused = [str(call(command).get('error')) for command in ('run.start', 'debug.start', 'run.capture')]
+        (work / 'Sleeper.pas').write_text('program Sleeper;\n\nbegin\n  Missing;\nend.\n', encoding='utf-8')
+        broken = result('ide.build')
+        result('project.setOption', {'key': 'target', 'value': 'null'})
+        print('linux:', target, built['ok'], output, refused, broken)
+        checks['a target of Linux'] = target == 'linux64' and built['ok'] and Path(output) == program and \
+            program.read_bytes()[:4] == b'\x7fELF' and all('built for Linux' in error for error in refused) and not broken['ok'] and \
+            any('Missing' in d['message'] and d['line'] == 4 for d in broken['diagnostics']) and \
+            result('project.info')['target'] == 'win64'
 
     for name, ok in checks.items():
         print('ok  ' if ok else 'FAIL', name)

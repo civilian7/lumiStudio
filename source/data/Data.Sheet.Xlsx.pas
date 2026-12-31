@@ -24,7 +24,7 @@ uses
   System.DateUtils,
   System.Generics.Collections,
   System.Zip,
-  Winapi.Windows,
+  System.AtomicFile,
   Data.Excel.Xlsx.Xml,
   Data.Excel.Xlsx.Book,
   Data.Excel.Xlsx.Widths,
@@ -1688,8 +1688,7 @@ begin
       Zip.Free;
     end;
     { the old file stays until the new one is whole }
-    if not MoveFileEx(PChar(Temporary), PChar(AFileName), MOVEFILE_REPLACE_EXISTING or MOVEFILE_WRITE_THROUGH) then
-      RaiseLastOSError;
+    TAtomicFile.ReplaceWith(Temporary, AFileName);
   except
     System.SysUtils.DeleteFile(Temporary);
     raise;

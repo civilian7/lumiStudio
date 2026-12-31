@@ -25,7 +25,7 @@
   in long mode, no uop) keep the third compare+jump pair off byte 32.  The encodings have the same
   lengths with either register pair. }
 {$push}{$codealign proc=64}      { layout: the entry on a 64-byte line }
-function StrComp(Str1, Str2: PAnsiChar): SizeInt;assembler;nostackframe;
+function StrComp(Str1, Str2: PAnsiChar): SizeInt;assembler;nostackframe; {$IFNDEF MSWINDOWS}ms_abi_default;{$ENDIF}
 asm
         subq   %rcx,%rdx
 .Lloop:                          { unrolled 4 times }

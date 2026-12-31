@@ -29,7 +29,9 @@ type
 
   TPdfCipher = class
   private
+    {$IFDEF MSWINDOWS}
     FAlgorithm: THandle;
+    {$ENDIF}
     FKey: TBytes;
     FEncryptEntry: string;
     FFileId: string;
@@ -53,9 +55,13 @@ implementation
 {$REGION 'uses'}
 uses
   System.Math,
+  {$IFDEF LINUX}
+  Reporting.OpenSsl,
+  {$ENDIF}
   System.Crypt;
 {$ENDREGION}
 
+{$IFDEF MSWINDOWS}
 const
   bcrypt = 'bcrypt.dll';
   BCRYPT_BLOCK_PADDING = 1;
@@ -77,6 +83,7 @@ begin
   if AStatus < 0 then
     raise EOSError.CreateFmt('bcrypt: 0x%.8x', [Cardinal(AStatus)]);
 end;
+{$ENDIF}
 
 function HexOf(const ABytes: TBytes): string;
 begin
@@ -125,9 +132,11 @@ constructor TPdfCipher.Create(const AProtection: TReportPdfProtection);
 
 begin
   inherited Create;
+  {$IFDEF MSWINDOWS}
   Require(BCryptOpenAlgorithmProvider(FAlgorithm, 'AES', nil, 0));
   const Mode: UnicodeString = 'ChainingModeCBC';
   Require(BCryptSetProperty(FAlgorithm, 'ChainingMode', PWideChar(Mode), (Length(Mode) + 1) * 2, 0));
+  {$ENDIF}
 
   FKey := TCrypt.RandomBytes(32);
   var Nothing: TBytes := nil;
@@ -171,13 +180,18 @@ end;
 
 destructor TPdfCipher.Destroy;
 begin
+  {$IFDEF MSWINDOWS}
   if FAlgorithm <> 0 then
     BCryptCloseAlgorithmProvider(FAlgorithm, 0);
+  {$ENDIF}
   inherited;
 end;
 
 function TPdfCipher.Cbc(const AKey, AVector, AData: TBytes; APadded: Boolean): TBytes;
 begin
+  {$IFDEF LINUX}
+  AesCbc(AKey, AVector, AData, True, APadded, Result);
+  {$ELSE}
   var KeyHandle: THandle;
   Require(BCryptGenerateSymmetricKey(FAlgorithm, KeyHandle, nil, 0, @AKey[0], Length(AKey), 0));
   try
@@ -195,6 +209,7 @@ begin
   finally
     BCryptDestroyKey(KeyHandle);
   end;
+  {$ENDIF}
 end;
 
 { ISO 32000-2, algorithm 2.B }

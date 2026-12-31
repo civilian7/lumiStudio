@@ -1,0 +1,31 @@
+package rtllinuxx;
+
+{ The part of the runtime above rtl on Linux, what rtlwinx is on Windows: the same units, where they are ported, under
+  the same names. A package says "requires rtlwin, rtlwinx" on every system: platform.cfg reads the two names as
+  rtllinux and rtllinuxx here. What rtlwinx has and this has not is Windows by what it is (the registry, COM, the shell,
+  DPAPI's prompt, WMI ...) or not ported yet (System.ThreadPoolExt, System.SerialPort, System.Services, the monitors ...): a unit that uses
+  one does not compile here. Run-only. }
+{$RUNONLY}
+{$I package.inc}
+
+requires
+  rtllinux,
+  rtl;
+
+contains
+  { descriptors, folders and locks for the units below }
+  System.Internal.LinuxIo,
+  System.TimerQueue,
+  System.Ipc.Pipe,
+  System.Log.Relay,
+  System.Process,
+  System.DllLoader,
+  System.CommandLine,
+  System.CrashReport,
+  System.Crypt,
+  System.FileOwner,
+  System.Settings,
+  System.ContextRegistry,
+  System.Resilience;
+
+end.

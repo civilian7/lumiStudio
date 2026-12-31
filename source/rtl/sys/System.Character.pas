@@ -366,7 +366,7 @@ implementation
 
 uses
   SysUtils,
-  RtlConsts;
+  RTLConsts;
 
 const
   { the property table's category numbers (the Unicode order) as TUnicodeCategory }

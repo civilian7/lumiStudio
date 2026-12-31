@@ -283,8 +283,10 @@ implementation
 uses
   System.StrUtils,
   System.IOUtils,
+{$IFDEF MSWINDOWS}
   Winapi.Windows,
   Winapi.ShellAPI,
+{$ENDIF}
   System.Variants,
   System.TypInfo,
   System.TypInfoExt,
@@ -577,6 +579,88 @@ begin
   inherited;
 end;
 
+{$IFNDEF MSWINDOWS}
+{ CommandLineToArgvW's rules. The first text is a program's path: up to the next quote when it begins with one, else up
+  to a blank, and a backslash is a backslash. In the others blanks separate outside quotes; before a quote two
+  backslashes are one, and an odd one makes the quote a character; the third quote in a row (the one that opened
+  counts) is a character and ends the quoting. }
+function SplitAsWindows(const ACommandLine: string): TArray<string>;
+
+  function IsBlank(ACharacter: Char): Boolean;
+  begin
+    Result := (ACharacter = ' ') or (ACharacter = #9);
+  end;
+
+begin
+  Result := nil;
+  var Text := ACommandLine + #0;
+  var Last := Length(ACommandLine);
+  var At := 1;
+  if Text[1] = '"' then
+  begin
+    At := 2;
+    while (At <= Last) and (Text[At] <> '"') do
+      Inc(At);
+    Result := [Copy(Text, 2, At - 2)];
+    Inc(At);
+  end
+  else
+  begin
+    while (At <= Last) and not IsBlank(Text[At]) do
+      Inc(At);
+    Result := [Copy(Text, 1, At - 1)];
+  end;
+
+  while True do
+  begin
+    while (At <= Last) and IsBlank(Text[At]) do
+      Inc(At);
+    if At > Last then
+      Exit;
+    var Piece := '';
+    var Quotes := 0;
+    while (At <= Last) and ((Quotes > 0) or not IsBlank(Text[At])) do
+    begin
+      var Slashes := 0;
+      while (At <= Last) and (Text[At] = '\') do
+      begin
+        Inc(Slashes);
+        Inc(At);
+      end;
+      if (At > Last) or (Text[At] <> '"') then
+      begin
+        Piece := Piece + StringOfChar('\', Slashes);
+        if (At <= Last) and (Slashes = 0) then
+        begin
+          Piece := Piece + Text[At];
+          Inc(At);
+        end;
+        Continue;
+      end;
+      Piece := Piece + StringOfChar('\', Slashes div 2);
+      if Odd(Slashes) then
+        Piece := Piece + '"'
+      else
+        Inc(Quotes);
+      Inc(At);
+      while (At <= Last) and (Text[At] = '"') do
+      begin
+        Inc(Quotes);
+        if Quotes = 3 then
+        begin
+          Piece := Piece + '"';
+          Quotes := 0;
+        end;
+        Inc(At);
+      end;
+      if Quotes = 2 then
+        Quotes := 0;
+    end;
+    Result := Result + [Piece];
+  end;
+end;
+{$ENDIF}
+
 class function TCommandLine.SplitArgs(const ACommandLine: string): TArray<string>;
 begin
   Result := nil;
@@ -586,6 +670,9 @@ begin
     Exit;
   end;
 
+{$IFNDEF MSWINDOWS}
+  Result := SplitAsWindows(ACommandLine);
+{$ELSE}
   var LCount := 0;
   var LArgv := CommandLineToArgvW(PChar(ACommandLine), LCount);
   if LArgv = nil then
@@ -604,12 +691,22 @@ begin
   finally
     LocalFree(HLOCAL(LArgv));
   end;
+{$ENDIF}
 end;
 
 class function TCommandLine.ProcessArgs: TArray<string>;
 begin
   { 첫 토큰은 실행 파일 — 첫 토큰만 따로 규칙(역슬래시를 특별히 보지 않음)이 있으므로 OS 가 나눈 그대로 버린다. }
+{$IFDEF MSWINDOWS}
   Result := Copy(SplitArgs(GetCommandLine), 1, MaxInt);
+{$ELSE}
+  { they came as separate texts: nothing to split }
+  Result := nil;
+  for var I := 1 to ParamCount do
+  begin
+    Result := Result + [ParamStr(I)];
+  end;
+{$ENDIF}
 end;
 
 { @파일 을 편다. 파일 안은 명령줄과 같은 규칙(줄바꿈도 구분자)이다. }

@@ -92,7 +92,12 @@ type
 implementation
 
 uses
+  {$IFDEF MSWINDOWS}
   Winapi.Windows,
+  {$ELSE}
+  BaseUnix,
+  Unix,
+  {$ENDIF}
   Net.OpenSSL.Crypto;
 
 function _MD4(const AData: TBytes): TBytes;
@@ -143,12 +148,20 @@ end;
 
 /// <summary>지금 시각의 UTC FILETIME(1601-01-01 부터 100ns 단위).</summary>
 function _UtcFileTimeNow: UInt64;
+{$IFDEF LINUX}
+begin
+  var Now: TTimeVal;
+  fpGetTimeOfDay(@Now, nil);
+  Result := (UInt64(Now.tv_sec) + 11644473600) * 10000000 + UInt64(Now.tv_usec) * 10;
+end;
+{$ELSE}
 var
   LFt: TFileTime;
 begin
   GetSystemTimeAsFileTime(LFt);
   Result := (UInt64(LFt.dwHighDateTime) shl 32) or LFt.dwLowDateTime;
 end;
+{$ENDIF}
 
 function _Utf16Le(const AStr: string): TBytes;
 begin

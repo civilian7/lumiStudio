@@ -6,6 +6,7 @@ The open-source software in lumiStudio and its licenses. The full texts are besi
 |---|---|---|---|---|
 | [MoonCompiler](https://github.com/civilian7/MoonCompiler) (the compiler) | toolchain | GPL-2.0-or-later | toolchain\bin\*.exe | toolchain\share\doc\mooncompiler\COMPILER-GPL-2.0.txt |
 | [Inno Setup](https://jrsoftware.org/isinfo.php) (the installer compiler) | 7.1.1 | Inno Setup License | tools\innosetup\* | tools\innosetup\license.txt |
+| [GNU Binutils](https://www.gnu.org/software/binutils/) (the linker, strip and objcopy for Linux programs) | 2.47 | GPL-3.0-or-later | toolchain\bin\x86_64-win64\x86_64-linux-*.exe | toolchain\share\doc\mooncompiler\BINUTILS-GPL3.txt |
 | [Microsoft Visual C++ Runtime](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist) (not open source, redistributable files) | 14.5x | Microsoft Software License Terms (Visual Studio) | vcruntime140.dll, vcruntime140_1.dll, msvcp140.dll | https://learn.microsoft.com/visualstudio/releases/2026/redistribution |
 | [Free Pascal Run-Time Library](https://www.freepascal.org) | MoonCompiler toolchain | LGPL-2.1 with the static linking exception | lumiStudio.exe, *.fpl | fpc-rtl.txt |
 | [Free Pascal Run-Time Library (LGPL text)](https://www.freepascal.org) |  | LGPL-2.1 | lumiStudio.exe, *.fpl | fpc-rtl-lgpl.txt |

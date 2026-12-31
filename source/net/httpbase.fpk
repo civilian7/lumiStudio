@@ -12,6 +12,7 @@ requires
   netbase;
 
 contains
+  {$IFDEF LINUX}{$I httpbase.linux.inc}{$ENDIF}
   Net.Http.Headers,
   Net.Http.Cookies,
   Net.Http.Wire,

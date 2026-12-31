@@ -52,7 +52,7 @@ interface
 
 
     uses
-       sysutils, types;
+       SysUtils, Types;
 
 {$IFDEF FPDOC_MATH}
 Type
@@ -109,14 +109,9 @@ Const
       const
          MinFloat = MinFloat128;
          MaxFloat = MaxFloat128;
-{$elseif defined(FPC_HAS_TYPE_EXTENDED)}
-      type
-         Float = extended;
-
-      const
-         MinFloat = MinExtended;
-         MaxFloat = MaxExtended;
-{$ELSE}
+{$else}
+      { a Double on every target, also where Extended has 80 bits: the unit's double-double arithmetic and its
+        results are Win64's }
       type
          Float = double;
 
@@ -198,10 +193,10 @@ function EnsureRange(const AValue, AMin, AMax: Double): Double;inline;  overload
 
 { Delphi's: unsigned, EIntOverflow when the quotient is past a Word }
 procedure DivMod(Dividend: Cardinal; Divisor: Word;  var Result, Remainder: Word);
-procedure DivMod(Dividend: LongInt; Divisor: Word; var Result, Remainder: SmallInt);
-procedure DivMod(Dividend: DWord; Divisor: DWord; var Result, Remainder: DWord);
+procedure DivMod(Dividend: LongInt; Divisor: Word; var Result, Remainder: SmallInt); {$IFNDEF MSWINDOWS}ms_abi_default;{$ENDIF}
+procedure DivMod(Dividend: DWord; Divisor: DWord; var Result, Remainder: DWord); {$IFNDEF MSWINDOWS}ms_abi_default;{$ENDIF}
 procedure DivMod(Dividend: QWord; Divisor: QWord; var Result, Remainder: QWord);
-procedure DivMod(Dividend: LongInt; Divisor: LongInt; var Result, Remainder: LongInt);
+procedure DivMod(Dividend: LongInt; Divisor: LongInt; var Result, Remainder: LongInt); {$IFNDEF MSWINDOWS}ms_abi_default;{$ENDIF}
 procedure DivMod(Dividend: Int64; Divisor: Int64; var Result, Remainder: Int64);
 
 { Floating point modulo}
@@ -273,11 +268,11 @@ type
 function RoundTo(const AValue: Double; const Digits: TRoundToRange; AMode: TDecimalRounding = drHalfUp): Double; overload;
 function RoundTo(const AValue: Single; const Digits: TRoundToRange; AMode: TDecimalRounding = drHalfUp): Single; overload;
 { the binary value rounded exactly, halves to even: RoundTo(1.005, -2) = 1 (1.005 is 1.00499.. in binary) }
-function RoundToExact(const AValue: Double; const Digits: TRoundToRange): Double; overload;
+function RoundToExact(const AValue: Double; const Digits: TRoundToRange): Double; overload; {$IFNDEF MSWINDOWS}ms_abi_default;{$ENDIF}
 {$ifdef FPC_HAS_TYPE_EXTENDED}
 function RoundToExact(const AVAlue: Extended; const Digits: TRoundToRange): Extended; overload;
 {$endif}
-function RoundToExact(const AValue: Single; const Digits: TRoundToRange): Single; overload;
+function RoundToExact(const AValue: Single; const Digits: TRoundToRange): Single; overload; {$IFNDEF MSWINDOWS}ms_abi_default;{$ENDIF}
 function SimpleRoundTo(const AValue: Single; const Digits: TRoundToRange = -2): Single;
 function SimpleRoundTo(const AValue: Double; const Digits: TRoundToRange = -2): Double;
 {$ifdef FPC_HAS_TYPE_EXTENDED}
@@ -807,7 +802,8 @@ function copysign(x,y: float): float; forward;    { returns abs(x)*sign(y) }
 
 {$ASMMODE GAS}
 
-{$ifdef FPC_HAS_TYPE_EXTENDED}
+{ x87 code for a Float of ten bytes; Float is a Double here on every target, so this is never compiled }
+{$if defined(FPC_HAS_TYPE_EXTENDED) and (sizeof(float)>8)}
 {$define FPC_MATH_HAS_ARCTAN2}
 function arctan2(y,x : float) : float;assembler;nostackframe;
   asm
@@ -854,8 +850,11 @@ procedure sincos(theta : extended;out sinus,cosinus : extended);assembler;
 asm
     fldt theta
     fsincos
-    fstpl (%r8)
-    fstpl (%rdx)
+    { an extended is ten bytes where it exists (not on Win64): cosine first, then sine }
+    movq cosinus,%rax
+    fstpt (%rax)
+    movq sinus,%rax
+    fstpt (%rax)
     fwait
   end;
 {$endif FPC_HAS_TYPE_EXTENDED}
@@ -875,7 +874,7 @@ begin
 end;
 
 
-procedure DivMod(Dividend: Integer; Divisor: Word; var Result, Remainder: SmallInt);assembler;nostackframe;
+procedure DivMod(Dividend: Integer; Divisor: Word; var Result, Remainder: SmallInt);assembler;nostackframe; {$IFNDEF MSWINDOWS}ms_abi_default;{$ENDIF}
 asm
   mov eax, ecx
   movzx ecx, dx
@@ -886,7 +885,7 @@ asm
 end;
 
 
-procedure DivMod(Dividend: DWord; Divisor: DWord; var Result, Remainder: DWord);assembler;nostackframe;
+procedure DivMod(Dividend: DWord; Divisor: DWord; var Result, Remainder: DWord);assembler;nostackframe; {$IFNDEF MSWINDOWS}ms_abi_default;{$ENDIF}
 asm
   mov eax, ecx
   mov ecx, edx
@@ -897,7 +896,7 @@ asm
 end;
 
 
-procedure DivMod(Dividend: Integer; Divisor: Integer; var Result, Remainder: Integer);assembler;nostackframe;
+procedure DivMod(Dividend: Integer; Divisor: Integer; var Result, Remainder: Integer);assembler;nostackframe; {$IFNDEF MSWINDOWS}ms_abi_default;{$ENDIF}
 asm
   mov eax, ecx
   mov ecx, edx
@@ -5304,9 +5303,7 @@ function copysign(x,y: float): float;
 begin
 {$if defined(FPC_HAS_TYPE_FLOAT128)}
   {$error copysign not yet implemented for float128}
-{$elseif defined(FPC_HAS_TYPE_EXTENDED)}
-  TSplitExtended(x).w:=(TSplitExtended(x).w and $7fff) or (TSplitExtended(y).w and $8000);
-{$ELSE}
+{$else}
   {$if defined(FPC_BIG_ENDIAN) or defined(FPC_DOUBLE_HILO_SWAPPED)}
   TSplitDouble(x).cards[0]:=(TSplitDouble(x).cards[0] and $7fffffff) or (TSplitDouble(y).cards[0] and longword($80000000));
   {$else}
@@ -5914,7 +5911,7 @@ begin
   TDoubleRec(Result).Data:=RoundRationalToDoubleBits(Numerator,Denominator,BinaryScale,SignBits);
 end;
 
-function ExactRoundToSingle(const AValue: Single; const Digits: TRoundToRange): Single;
+function ExactRoundToSingle(const AValue: Single; const Digits: TRoundToRange): Single; {$IFNDEF MSWINDOWS}ms_abi_default;{$ENDIF}
 var
   Bits,SignBits: DWord;
   Mantissa: QWord;
@@ -5987,14 +5984,14 @@ const
     2384185791015625,11920928955078125,59604644775390625,298023223876953125,
     1490116119384765625,7450580596923828125);
 
-function MulWide(A, B: QWord; out Hi: QWord): QWord; assembler; nostackframe;
+function MulWide(A, B: QWord; out Hi: QWord): QWord; assembler; nostackframe; {$IFNDEF MSWINDOWS}ms_abi_default;{$ENDIF}
 asm
   mov rax,rcx
   mul rdx
   mov [r8],rdx
 end;
 
-function DivWide(Lo, Hi, Den: QWord; out Rem: QWord): QWord; assembler; nostackframe;
+function DivWide(Lo, Hi, Den: QWord; out Rem: QWord): QWord; assembler; nostackframe; {$IFNDEF MSWINDOWS}ms_abi_default;{$ENDIF}
 asm
   mov rax,rcx
   div r8
@@ -6093,7 +6090,7 @@ begin
   Result := (QWord(Top+BinaryScale+1023) shl 52) or (Sig and QWord($fffffffffffff));
 end;
 
-function RoundToDoubleInteger(Value: Double; Digits: TRoundToRange): Double;
+function RoundToDoubleInteger(Value: Double; Digits: TRoundToRange): Double; {$IFNDEF MSWINDOWS}ms_abi_default;{$ENDIF}
 var
   Bits, Sign, M, P5, Lo, Hi, Q, Den: QWord;
   E, K, Shift, Top: Integer;
@@ -6221,7 +6218,7 @@ const
   (roundto-minus2: 15 -> 30 core cycles per call against the Pascal RoundTo of the 1.0 release;
   zeroing xmm3 in the caller alone gave 1.76x).  xorps xmm3,xmm3 is a zeroing idiom resolved at
   register rename; it breaks the chain before the conversion, the same fix GCC and LLVM emit. }
-function RoundToExact(const AValue: Double; const Digits: TRoundToRange): Double; assembler; nostackframe;
+function RoundToExact(const AValue: Double; const Digits: TRoundToRange): Double; assembler; nostackframe; {$IFNDEF MSWINDOWS}ms_abi_default;{$ENDIF}
 asm
   db $3E
   movsx edx,dl
@@ -6345,7 +6342,7 @@ const
 { Laid out by hand like the Double routine above.  The jump to the exact routine stands behind
   the two returns of the fast path, where every jump to it is a short one, and the two early
   "unchanged" exits take the nearest return. }
-function RoundToExact(const AValue: Single; const Digits: TRoundToRange): Single; assembler; nostackframe;
+function RoundToExact(const AValue: Single; const Digits: TRoundToRange): Single; assembler; nostackframe; {$IFNDEF MSWINDOWS}ms_abi_default;{$ENDIF}
 asm
   db $3E
   movsx edx,dl
@@ -6802,11 +6799,21 @@ asm
     its parameter on Win64, the red zone on SysV -, so the routine stays a
     leaf with nothing to tell the unwinder. }
   {$if sizeof(float)>8}
+  {$ifdef MSWINDOWS}
   fnstcw 8(%rsp)
   movzwl 8(%rsp),%eax
   {$else}
+  fnstcw -8(%rsp)
+  movzwl -8(%rsp),%eax
+  {$endif}
+  {$else}
+  {$ifdef MSWINDOWS}
   stmxcsr 8(%rsp)
   movl 8(%rsp),%eax
+  {$else}
+  stmxcsr -8(%rsp)
+  movl -8(%rsp),%eax
+  {$endif}
   shrl $7,%eax
   {$endif}
   notl %eax

@@ -200,7 +200,7 @@ type
     Table: TCrcTable;
   end;
 
-  TCrcFoldFunc = function(AData: PByte; ALength: UInt32; AState: Pointer; AConstants: Pointer): UInt64;
+  TCrcFoldFunc = function(AData: PByte; ALength: UInt32; AState: Pointer; AConstants: Pointer): UInt64; {$IFNDEF MSWINDOWS}ms_abi_default;{$ENDIF}
 
   TUInt128 = record
     Lo, Hi: UInt64;
@@ -704,19 +704,19 @@ end;
 
 {$REGION 'SIMD 커널'}
 {$IF Defined(CPUX64)}
-function FoldReflectedPclmul(AData: PByte; ALength: UInt32; AState: Pointer; AConstants: Pointer): UInt64;
+function FoldReflectedPclmul(AData: PByte; ALength: UInt32; AState: Pointer; AConstants: Pointer): UInt64; {$IFNDEF MSWINDOWS}ms_abi_default;{$ENDIF}
 {$I asm\System.Hash.CRC.FoldReflectedPclmul.x64.inc}
 end;
 
-function FoldReflectedVpclmul(AData: PByte; ALength: UInt32; AState: Pointer; AConstants: Pointer): UInt64;
+function FoldReflectedVpclmul(AData: PByte; ALength: UInt32; AState: Pointer; AConstants: Pointer): UInt64; {$IFNDEF MSWINDOWS}ms_abi_default;{$ENDIF}
 {$I asm\System.Hash.CRC.FoldReflectedVpclmul.x64.inc}
 end;
 
-function FoldForwardPclmul(AData: PByte; ALength: UInt32; AState: Pointer; AConstants: Pointer): UInt64;
+function FoldForwardPclmul(AData: PByte; ALength: UInt32; AState: Pointer; AConstants: Pointer): UInt64; {$IFNDEF MSWINDOWS}ms_abi_default;{$ENDIF}
 {$I asm\System.Hash.CRC.FoldForwardPclmul.x64.inc}
 end;
 
-function FoldForwardVpclmul(AData: PByte; ALength: UInt32; AState: Pointer; AConstants: Pointer): UInt64;
+function FoldForwardVpclmul(AData: PByte; ALength: UInt32; AState: Pointer; AConstants: Pointer): UInt64; {$IFNDEF MSWINDOWS}ms_abi_default;{$ENDIF}
 {$I asm\System.Hash.CRC.FoldForwardVpclmul.x64.inc}
 end;
 {$IFEND}

@@ -18,6 +18,7 @@ tools/win32gen/obj/
 *.dbg
 *.exe
 *.dll
+/third_party/linux64/
 *.res
 # ...except the ones SC links from its sources
 !source/**/*.res

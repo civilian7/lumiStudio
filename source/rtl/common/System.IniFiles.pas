@@ -53,7 +53,7 @@ unit System.IniFiles;
 
 interface
 
-uses classes, sysutils, contnrs;
+uses Classes, SysUtils, Contnrs;
 
 type
 
@@ -267,7 +267,7 @@ Const
 
 implementation
 
-uses typinfo;
+uses TypInfo;
 
 Resourcestring
   SErrCouldNotCreatePath = 'Could not create directory "%s"';

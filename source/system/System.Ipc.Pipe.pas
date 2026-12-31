@@ -23,13 +23,28 @@ unit System.Ipc.Pipe;
     LServer.Start;     // raises on failure, showing the reason
     ...
     LServer.Stop;
+
+  On Linux it is a socket in the file system (AF_UNIX). The contract is the same. What differs:
+    - Where the names are: a server of root in /run/lumi/, one of another user in $XDG_RUNTIME_DIR/lumi/ (else
+      /tmp/lumi-<uid>/). A client looks in the place of its own user first, then in /run/lumi. So for another user to reach a
+      service that does not run as root, give both the same folder in the variable LUMI_RUNTIME_DIR, or use a full path that
+      starts with '/' as the name. Neither side uses a folder that others can write.
+    - Names are case-sensitive, and a full path has at most 107 bytes.
+    - SecuritySddl becomes the mode of the socket file: 0666 with AU or WD, 0600 (the server's user and root) with only SY,
+      BA, OW or if empty. Single accounts and deny entries raise ENotImplemented. The integrity label of S: has no meaning.
+    - A send that times out or is stopped closes the connection if part of the message is already out.
+    - There are no remote names (\\host\pipe\...).
 *)
 
 interface
 
 {$REGION 'uses'}
 uses
+{$IFDEF MSWINDOWS}
   Winapi.Windows,
+{$ELSE}
+  UnixType,
+{$ENDIF}
   System.SysUtils,
   System.Classes,
   System.SyncObjs,
@@ -38,7 +53,12 @@ uses
 
 const
   /// <summary>Local prefix of named pipes.</summary>
+{$IFDEF MSWINDOWS}
   IPC_PIPE_PREFIX = '\\.\pipe\';
+{$ELSE}
+  /// <remarks>On Linux: the folder of the names of services run by root. Those of other users are in their own (<c>FullName</c>).</remarks>
+  IPC_PIPE_PREFIX = '/run/lumi/';
+{$ENDIF}
 
   /// <summary>Input and output buffer size of a pipe instance and the chunk size read at once (bytes).</summary>
   IPC_BUFFER_SIZE = 65536;
@@ -81,6 +101,10 @@ const
   IPC_SDDL_AUTH_USERS = 'D:(A;;GA;;;SY)(A;;GA;;;BA)(A;;GA;;;OW)(A;;0x0012019b;;;AU)';
 
 type
+{$IFNDEF MSWINDOWS}
+  DWORD = Cardinal;
+
+{$ENDIF}
   /// <summary>Raised if the server name is empty, already started, or descriptor or first instance creation fails.</summary>
   EIpcPipe = class(Exception);
 
@@ -161,9 +185,14 @@ type
     FPipeName: string;
     FReaderCount: Integer;
     FReadersDone: THandle;
+{$IFDEF MSWINDOWS}
     FSecAttrs: TSecurityAttributes;
     FSecAttrsPtr: PSecurityAttributes;
     FSecurityDescriptor: PSECURITY_DESCRIPTOR;
+{$ELSE}
+    FNameLock: THandle;
+    FSocketMode: TMode;
+{$ENDIF}
     FSecuritySddl: string;
     FSendTimeoutMs: Cardinal;
     FStopEvent: THandle;
@@ -172,7 +201,12 @@ type
     FOnDisconnect: TIpcConnectionProc;
     FOnError: TIpcErrorProc;
     FOnMessage: TIpcMessageProc;
+{$IFDEF MSWINDOWS}
     function  CreatePipeInstance(const AFirstInstance: Boolean; out AError: DWORD): THandle;
+{$ELSE}
+    procedure CloseListener;
+    function  OpenListener(out AError: DWORD): THandle;
+{$ENDIF}
     function  GetActive: Boolean;
     // Warning: naming it GetLastError would hide Winapi.Windows.GetLastError, and every call inside this class would
     //   bind to this method. So it is told apart by adding Text.
@@ -253,6 +287,13 @@ type
     /// </remarks>
     procedure Stop;
 
+{$IFNDEF MSWINDOWS}
+    /// <summary>Deletes the sockets and lock files that killed servers left in the folder of the names, of those that
+    /// start with <c>ANameStart</c>. Those of running servers stay. For programs whose servers have a name per
+    /// process.</summary>
+    class procedure RemoveLeftovers(const ANameStart: string);
+
+{$ENDIF}
     /// <summary>True while running.</summary>
     property Active: Boolean read GetActive;
     /// <summary>Full name with <c>\\.\pipe\</c> added.</summary>
@@ -300,6 +341,9 @@ type
   /// </summary>
   TIpcPipeClient = class
   private
+{$IFNDEF MSWINDOWS}
+    FConnectError: Integer;
+{$ENDIF}
     FErrorLock: TCriticalSection;
     FFullName: string;
     FHandle: THandle;
@@ -362,6 +406,12 @@ type
     /// <summary>Reason of the last failure. Becomes an empty string on success.</summary>
     /// <remarks>Warning: the read thread writes it, so both reads and writes are under the lock.</remarks>
     property LastError: string read GetLastErrorText;
+{$IFNDEF MSWINDOWS}
+    /// <summary>Why the last <c>Connect</c> failed (errno), 0 if it connected. <c>ENOENT</c>, <c>ECONNREFUSED</c>: no
+    /// server; <c>EACCES</c>: no permission; <c>EPERM</c>: the folder of the names belongs to another user than us or
+    /// root.</summary>
+    property ConnectError: Integer read FConnectError;
+{$ENDIF}
     /// <summary>Largest size accepted as one message (bytes).</summary>
     /// <remarks>Warning: it has meaning only before <c>Connect</c>: changed while running, when it applies is
     /// undefined.</remarks>
@@ -396,6 +446,16 @@ function IpcBytesToText(const AData: TBytes): string;
 
 implementation
 
+{$IFNDEF MSWINDOWS}
+{$REGION 'uses'}
+uses
+  BaseUnix,
+  Syscall,
+  System.SysConst,
+  System.Internal.LinuxIo;
+{$ENDREGION}
+
+{$ENDIF}
 const
   // 로컬 전용 파이프로 못 박는다 — Winapi.Windows 에 선언이 없어 여기서 적는다.
   PIPE_REJECT_REMOTE_CLIENTS = $00000008;
@@ -449,6 +509,7 @@ type
     constructor Create(const AClient: TIpcPipeClient);
   end;
 
+{$IFDEF MSWINDOWS}
 // 주의: RTL 의 ReadFile/WriteFile 은 lpNumberOfBytes… 가 var 라 nil 을 넘길 수 없다.
 //   그런데 overlapped 핸들에서 그 인자는 <b>쓰면 안 되는</b> 자리다(MSDN 이 NULL 을
 //   요구한다) — 값이 언제 채워질지 정해져 있지 않다. 그 값을 믿으면 0으로 채워진
@@ -468,6 +529,7 @@ function _WriteFileNoCount(hFile: THandle; const Buffer; nNumberOfBytesToWrite: 
 function ConvertStringSecurityDescriptorToSecurityDescriptorW(AStringSD: LPCWSTR; ASDRevision: DWORD;
   var ASD: PSECURITY_DESCRIPTOR; ASDSize: PULONG): BOOL; stdcall;
   external 'advapi32.dll' name 'ConvertStringSecurityDescriptorToSecurityDescriptorW';
+{$ENDIF}
 
 function IpcTextToBytes(const AText: string): TBytes;
 begin
@@ -484,6 +546,7 @@ begin
   Result := UTF8ArrayToString(AData);
 end;
 
+{$IFDEF MSWINDOWS}
 // 0 은 "무한" 을 뜻한다 — Win32 의 대기 값으로 옮긴다.
 function _WaitValue(const ATimeoutMs: Cardinal): DWORD;
 begin
@@ -781,6 +844,9 @@ begin
       [ASddl, LErr, SysErrorMessage(LErr)]);
   end;
 end;
+{$ELSE}
+{$I System.Ipc.Pipe.Linux.inc}
+{$ENDIF}
 
 {$REGION 'TIpcAcceptThread'}
 
@@ -927,7 +993,12 @@ begin
   end;
 
   FPipeName := APipeName;
+{$IFDEF MSWINDOWS}
   FFullName := IPC_PIPE_PREFIX + APipeName;
+{$ELSE}
+  CheckName(APipeName);
+  FFullName := if IsFullName(APipeName) then APipeName else OwnFolder + APipeName;
+{$ENDIF}
   FLock := TCriticalSection.Create;
   FConnections := TDictionary<UInt64, TIpcPipeConnection>.Create;
   FFirstPipe := INVALID_HANDLE_VALUE;
@@ -1000,6 +1071,7 @@ begin
   end;
 end;
 
+{$IFDEF MSWINDOWS}
 function TIpcPipeServer.CreatePipeInstance(const AFirstInstance: Boolean; out AError: DWORD): THandle;
 var
   LOpenMode: DWORD;
@@ -1020,6 +1092,7 @@ begin
     AError := GetLastError;
   end;
 end;
+{$ENDIF}
 
 procedure TIpcPipeServer.DisconnectClient(const AConnId: UInt64);
 var
@@ -1036,6 +1109,7 @@ begin
   end;
 end;
 
+{$IFDEF MSWINDOWS}
 procedure TIpcPipeServer.DoAcceptLoop;
 var
   LConnId: UInt64;
@@ -1240,6 +1314,7 @@ begin
     GIpcWorkerServer := nil;
   end;
 end;
+{$ENDIF}
 
 procedure TIpcPipeServer.DoReadLoop(const AConnection: TIpcPipeConnection);
 var
@@ -1353,6 +1428,7 @@ begin
   end;
 end;
 
+{$IFDEF MSWINDOWS}
 procedure TIpcPipeServer.ReleaseSecurity;
 begin
   FSecAttrsPtr := nil;
@@ -1362,6 +1438,7 @@ begin
     FSecurityDescriptor := nil;
   end;
 end;
+{$ENDIF}
 
 procedure TIpcPipeServer.RemoveConnection(const AConnId: UInt64; const ANotify: Boolean);
 var
@@ -1498,6 +1575,7 @@ begin
   end;
 end;
 
+{$IFDEF MSWINDOWS}
 procedure TIpcPipeServer.SetupSecurity;
 begin
   ReleaseSecurity;
@@ -1516,6 +1594,7 @@ begin
   FSecAttrs.bInheritHandle := False;
   FSecAttrsPtr := @FSecAttrs;
 end;
+{$ENDIF}
 
 procedure TIpcPipeServer.Start;
 var
@@ -1530,7 +1609,11 @@ begin
   try
     SetupSecurity;
 
+{$IFDEF MSWINDOWS}
     FFirstPipe := CreatePipeInstance(True, LErr);
+{$ELSE}
+    FFirstPipe := OpenListener(LErr);
+{$ENDIF}
     if (FFirstPipe = INVALID_HANDLE_VALUE) then
     begin
       var LText := Format('파이프 %s 생성 실패: %s (오류 %d)',
@@ -1550,11 +1633,15 @@ begin
   except
     AtomicExchange(FActive, 0);
     ReleaseSecurity;
+{$IFDEF MSWINDOWS}
     var LPipe := _ClaimHandle(FFirstPipe);
     if (LPipe <> INVALID_HANDLE_VALUE) then
     begin
       CloseHandle(LPipe);
     end;
+{$ELSE}
+    CloseListener;
+{$ENDIF}
 
     raise;
   end;
@@ -1610,11 +1697,15 @@ begin
     RemoveConnection(LId, False);
   end;
 
+{$IFDEF MSWINDOWS}
   var LPipe := _ClaimHandle(FFirstPipe);
   if (LPipe <> INVALID_HANDLE_VALUE) then
   begin
     CloseHandle(LPipe);
   end;
+{$ELSE}
+  CloseListener;
+{$ENDIF}
 
   ReleaseSecurity;
 end;
@@ -1628,6 +1719,7 @@ begin
   inherited Create;
 
   FPipeName := APipeName;
+{$IFDEF MSWINDOWS}
   if APipeName.StartsWith('\\') then
   begin
     FFullName := APipeName;
@@ -1636,6 +1728,11 @@ begin
   begin
     FFullName := IPC_PIPE_PREFIX + APipeName;
   end;
+{$ELSE}
+  CheckName(APipeName);
+  { Connect says where it was found }
+  FFullName := if IsFullName(APipeName) then APipeName else OwnFolder + APipeName;
+{$ENDIF}
 
   FErrorLock := TCriticalSection.Create;
   FHandle := INVALID_HANDLE_VALUE;
@@ -1669,9 +1766,11 @@ end;
 function TIpcPipeClient.Connect(const ATimeoutMs: Cardinal): Boolean;
 var
   LDeadline: UInt64;
+{$IFDEF MSWINDOWS}
   LErr: DWORD;
-  LHandle: THandle;
   LMode: DWORD;
+{$ENDIF}
+  LHandle: THandle;
 begin
   Result := False;
   SetLastErrorText('');
@@ -1693,25 +1792,36 @@ begin
   //   기다리면 붙는데도 그랬다.
   LDeadline := GetTickCount64 + ATimeoutMs;
   repeat
+{$IFDEF MSWINDOWS}
     WaitNamedPipeW(PWideChar(WideString(FFullName)), IPC_CONNECT_SLICE_MS);
 
     LHandle := CreateFileW(PWideChar(WideString(FFullName)), GENERIC_READ or GENERIC_WRITE,
       { 서버가 우리 신원을 볼 수는 있어도 우리 행세는 못 한다(기본은 SecurityImpersonation — 이름을 먼저 차지한
         서비스 계정의 프로세스가 높은 권한의 클라이언트로 행세할 수 있다) }
       0, nil, OPEN_EXISTING, FILE_FLAG_OVERLAPPED or SECURITY_SQOS_PRESENT or SECURITY_IDENTIFICATION, 0);
+{$ELSE}
+    var LReason: string;
+    LHandle := OpenClient(FPipeName, FFullName, LReason, FConnectError);
+{$ENDIF}
 
     if (LHandle <> INVALID_HANDLE_VALUE) then
     begin
       Break;
     end;
 
+{$IFDEF MSWINDOWS}
     LErr := GetLastError;
+{$ENDIF}
 
     // ATimeoutMs = 0 이면 여기서 끝난다 — 한 번만 시도한다.
     if (GetTickCount64 >= LDeadline) then
     begin
+{$IFDEF MSWINDOWS}
       SetLastErrorText(Format('파이프 %s 열기 실패: %s (오류 %d)',
         [FFullName, SysErrorMessage(LErr), LErr]));
+{$ELSE}
+      SetLastErrorText(LReason);
+{$ENDIF}
       Exit;
     end;
 
@@ -1719,11 +1829,13 @@ begin
   until False;
 
   FHandle := LHandle;
+{$IFDEF MSWINDOWS}
   LMode := PIPE_READMODE_MESSAGE;
   if not SetNamedPipeHandleState(FHandle, PNAMED_PIPE_MODE(@LMode)) then
   begin
     ReportError('SetNamedPipeHandleState', GetLastError);
   end;
+{$ENDIF}
 
   ResetEvent(FStopEvent);
   FReadThread := TIpcClientReadThread.Create(Self);
@@ -1731,6 +1843,7 @@ begin
   Result := True;
 end;
 
+{$IFDEF MSWINDOWS}
 function TIpcPipeClient.ServerIsSameUser: Boolean;
 
   { the user of a process' token, as bytes (the SID inside) }
@@ -1796,6 +1909,7 @@ begin
     CloseHandle(LServer);
   end;
 end;
+{$ENDIF}
 
 procedure TIpcPipeClient.Disconnect;
 var

@@ -143,6 +143,7 @@ resourcestring
   SCmdViewMacroLibrary = '매크로 라이브러리(&M)';
   SCmdViewGitHistory = 'Git 기록(&G)';
   SCmdViewTerminal = '터미널(&L)';
+  SCmdViewProgramRun = '실행(&R)';
   SCmdViewAssistant = 'AI 도우미(&I)';
   SCmdViewReviewChanges = '변경 검토(&V)';
   SCmdViewDebugWindows = '디버그 창(&B)';
@@ -398,7 +399,7 @@ type
   end;
 
 const
-  MenuEntries: array[0..421] of TMenuEntry = (
+  MenuEntries: array[0..422] of TMenuEntry = (
     (Level: 0; Id: 'file'; Title: @SCmdFile; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
     (Level: 1; Id: 'file.new'; Title: @SCmdFileNew; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
     (Level: 2; Id: 'file.new.project'; Title: @SCmdFileNewProject; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
@@ -551,6 +552,7 @@ const
     (Level: 2; Id: '-'; Title: nil; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 2; Id: 'view.gitHistory'; Title: @SCmdViewGitHistory; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 2; Id: 'view.terminal'; Title: @SCmdViewTerminal; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
+    (Level: 2; Id: 'view.programRun'; Title: @SCmdViewProgramRun; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 2; Id: '-'; Title: nil; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 2; Id: 'view.assistant'; Title: @SCmdViewAssistant; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 2; Id: 'view.reviewChanges'; Title: @SCmdViewReviewChanges; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
@@ -875,7 +877,6 @@ const
     (Id: 'file.new.unit'; Icon: 'file-new'),
     (Id: 'file.new.frame'; Icon: 'rect'),
     (Id: 'file.new.dataModule'; Icon: 'database'),
-    (Id: 'file.new.dialog'; Icon: 'layout'),
     (Id: 'file.openFromVersionControl'; Icon: 'commit'),
     (Id: 'file.openFavorite.properties'; Icon: 'settings'),
     (Id: 'file.saveAs'; Icon: 'file-saveas'),
@@ -961,6 +962,7 @@ const
     (Id: 'view.testExplorer'; Icon: 'check'),
     (Id: 'view.macroLibrary'; Icon: 'record'),
     (Id: 'view.gitHistory'; Icon: 'history'),
+    (Id: 'view.programRun'; Icon: 'play'),
     (Id: 'view.assistant'; Icon: 'sparkles'),
     (Id: 'view.reviewChanges'; Icon: 'diff'),
     (Id: 'view.debug.breakpoints'; Icon: 'record'),
@@ -1333,7 +1335,7 @@ begin
 end;
 
 const
-  IdeMenuItems: array[0..357] of TResStringItem = (
+  IdeMenuItems: array[0..358] of TResStringItem = (
     (Res: @SCmdFile; Name: 'SCmdFile'),
     (Res: @SCmdFileNew; Name: 'SCmdFileNew'),
     (Res: @SCmdFileNewProject; Name: 'SCmdFileNewProject'),
@@ -1463,6 +1465,7 @@ const
     (Res: @SCmdViewMacroLibrary; Name: 'SCmdViewMacroLibrary'),
     (Res: @SCmdViewGitHistory; Name: 'SCmdViewGitHistory'),
     (Res: @SCmdViewTerminal; Name: 'SCmdViewTerminal'),
+    (Res: @SCmdViewProgramRun; Name: 'SCmdViewProgramRun'),
     (Res: @SCmdViewAssistant; Name: 'SCmdViewAssistant'),
     (Res: @SCmdViewReviewChanges; Name: 'SCmdViewReviewChanges'),
     (Res: @SCmdViewDebugWindows; Name: 'SCmdViewDebugWindows'),

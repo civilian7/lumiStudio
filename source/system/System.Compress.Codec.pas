@@ -57,7 +57,9 @@ implementation
 
 {$REGION 'uses'}
 uses
+{$IFDEF MSWINDOWS}
   Winapi.Windows,
+{$ENDIF}
   System.DllLoader;
 {$ENDREGION}
 
@@ -91,7 +93,7 @@ var
 
 procedure LoadLibraryCodec;
 begin
-  LibraryHandle := TDllLoader.Load('lumicompress.dll');
+  LibraryHandle := TDllLoader.Load({$IFDEF MSWINDOWS}'lumicompress.dll'{$ELSE}'liblumicompress.so'{$ENDIF});
   if LibraryHandle = 0 then
     Exit;
   @LumiInflateInit := GetProcAddress(LibraryHandle, 'LumiInflateInit');

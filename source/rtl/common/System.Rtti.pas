@@ -43,7 +43,7 @@ uses
   Classes,
   SysUtils,
   Math,
-  typinfo;
+  TypInfo;
 
 Const
   { with the Delphi extended RTTI enabled the context serves public
@@ -942,9 +942,9 @@ type
 {$IFDEF USE_THUNK_CLASS}
     Procedure HandleThunkQueryInterface(iid : tguid;out Result : longint;out aIntf); virtual;
 {$ENDIF}
-    function QueryInterface(constref aIID: TGuid; out aObj): LongInt;stdcall; reintroduce; virtual;
-    function _AddRef : longint;stdcall; reintroduce; virtual;
-    function _Release : longint;stdcall; reintroduce; virtual;
+    function QueryInterface(constref aIID: TGuid; out aObj): LongInt;{$IFDEF MSWINDOWS}stdcall{$ELSE}cdecl{$ENDIF}; reintroduce; virtual;
+    function _AddRef : longint;{$IFDEF MSWINDOWS}stdcall{$ELSE}cdecl{$ENDIF}; reintroduce; virtual;
+    function _Release : longint;{$IFDEF MSWINDOWS}stdcall{$ELSE}cdecl{$ENDIF}; reintroduce; virtual;
 
     procedure HandleUserCallback(aUserData: Pointer; const aArgs: TValueArray; out aResult: TValue);
   public
@@ -1092,14 +1092,20 @@ resourcestring
 
 implementation
 
+{$IFDEF MSWINDOWS}
     {$define USE_WINDOWS_UNIT}
+{$ENDIF}
 
 uses
   Variants,
 {$ifdef USE_WINDOWS_UNIT}
   System.Internal.WinRtl,
 {$endif}
-  sysconst,
+{$IFDEF LINUX}
+  BaseUnix,
+  UnixType,
+{$ENDIF}
+  SysConst,
   System.Internal.Fgl;
 
 
@@ -1505,12 +1511,18 @@ var
 
 {$ifndef use_thunk_class}
 
+{$IFDEF LINUX}
+function mprotect(aPtr: Pointer; aSize: size_t; aProtection: cint): cint; cdecl; external 'c' name 'mprotect';
+{$ENDIF}
+
 function AllocateMemory(aSize: PtrUInt): Pointer;
 begin
 {$IF DEFINED(USE_WINDOWS_UNIT)}
   Result := VirtualAlloc(Nil, aSize, MEM_RESERVE or MEM_COMMIT, PAGE_READWRITE);
 {$ELSE}
-  Result := Nil;
+  Result := fpmmap(Nil, aSize, PROT_READ or PROT_WRITE, MAP_PRIVATE or MAP_ANONYMOUS, -1, 0);
+  if Result = MAP_FAILED then
+    RaiseLastOSError(fpgeterrno);
 {$ENDIF}
 end;
 
@@ -1526,7 +1538,14 @@ begin
   else
     Result := VirtualProtect(aPtr, aSize, PAGE_READWRITE, oldprot);
 {$ELSE}
-  Result := False;
+  { a system may forbid code made at run time (SELinux' execmem, systemd's MemoryDenyWriteExecute): say so here, not
+    by a signal at the first call }
+  if aExecutable then
+    Result := mprotect(aPtr, aSize, PROT_READ or PROT_EXEC) = 0
+  else
+    Result := mprotect(aPtr, aSize, PROT_READ or PROT_WRITE) = 0;
+  if not Result then
+    RaiseLastOSError(fpgeterrno);
 {$ENDIF}
 end;
 
@@ -1535,7 +1554,7 @@ begin
 {$IF DEFINED(USE_WINDOWS_UNIT)}
   VirtualFree(aPtr, 0, MEM_RELEASE);
 {$ELSE}
-  { nothing }
+  fpmunmap(aPtr, aSize);
 {$ENDIF}
 end;
 
@@ -1552,8 +1571,13 @@ type
 
 procedure RawThunk; assembler; nostackframe;
 asm
+{$IFDEF MSWINDOWS}
   { Self is always in register RCX }
   movq RawThunkPlaceholderContext, %rcx
+{$ELSE}
+  { and in RDI where calls are the System V ABI's }
+  movq RawThunkPlaceholderContext, %rdi
+{$ENDIF}
   movq RawThunkPlaceholderProc, %rax
   jmp %rax
 RawThunkEnd:
@@ -3866,6 +3890,12 @@ begin
     tkRecord   : result.FData.FValueData := TValueDataIntImpl.CreateCopy(ABuffer, Result.TypeData^.RecSize, ATypeInfo, IsManaged(ATypeInfo));
     tkVariant  : result.FData.FValueData := TValueDataIntImpl.CreateCopy(ABuffer, SizeOf(Variant), ATypeInfo, True);
     tkInterface: result.FData.FValueData := TValueDataIntImpl.CreateRef(ABuffer, ATypeInfo, True);
+{$IFNDEF MSWINDOWS}
+    { without a value too: Invoke makes the place of a result so. On Windows a set of more than 8 bytes as a result
+      still has none (an access violation in the routine called). }
+    tkSet      : if not Assigned(ABuffer) and (Result.TypeData^.SetSize > 8) then
+                   result.FData.FValueData := TValueDataIntImpl.CreateCopy(nil, Result.TypeData^.SetSize, ATypeInfo, False);
+{$ENDIF}
   else
     // Silence compiler warning
   end;
@@ -8579,7 +8609,7 @@ begin
   inherited Destroy;
 end;
 
-function TVirtualInterface.QueryInterface(constref aIID: TGuid; out aObj): LongInt;stdcall;
+function TVirtualInterface.QueryInterface(constref aIID: TGuid; out aObj): LongInt;{$IFDEF MSWINDOWS}stdcall{$ELSE}cdecl{$ENDIF};
 begin
 {$IFDEF USE_THUNK_CLASS}
    Result:=ITHUNK.QueryInterface(aIID,aObj);
@@ -8596,12 +8626,12 @@ begin
 {$ENDIF}
 end;
 
-function TVirtualInterface._AddRef : longint;stdcall;
+function TVirtualInterface._AddRef : longint;{$IFDEF MSWINDOWS}stdcall{$ELSE}cdecl{$ENDIF};
 begin
   Result:=Inherited _AddRef;
 end;
 
-function TVirtualInterface._Release : longint;stdcall;
+function TVirtualInterface._Release : longint;{$IFDEF MSWINDOWS}stdcall{$ELSE}cdecl{$ENDIF};
 begin
   Result:=Inherited _Release;
 end;
@@ -9003,7 +9033,11 @@ begin
 end;
 
 
-{$ifndef InLazIDE}
+{ The call manager below is written for Windows' x64 calls, System.Rtti.Linux.inc for the System V ABI's. }
+{$if not defined(InLazIDE) and defined(LINUX)}
+{$I System.Rtti.Linux.inc}
+{$endif}
+{$if not defined(InLazIDE) and defined(MSWINDOWS)}
 {
   This file is part of the Free Pascal run time library.
   Copyright (C) 2018 Sven Barth

@@ -97,7 +97,9 @@ type
     procedure SaveToFile(const AFileName: string);
   end;
 
-  { Passwords and tokens: the Windows Credential Manager, per application. }
+  { Passwords and tokens: the Windows Credential Manager, per application. On Linux files of the user's (0600) in
+    ~/.config/lumi/secrets, encrypted by TCrypt.ProtectData: its key is a file beside them, so this is weaker (see
+    System.Crypt); one that cannot be decrypted is in Problems, and Save leaves it. }
   TSecrets = class
   private
     FPrefix: string;
@@ -174,6 +176,9 @@ type
     FUserFile, FUserStamp: string;
     { it was there but could not be read: kept as .bad by the next save }
     FUserUnread: Boolean;
+{$IFNDEF MSWINDOWS}
+    FSecretsUnread: Boolean;
+{$ENDIF}
     FOnChanged: TNotifyEvent;
     function ReadLayer(const AFileName: string; ALayer: TFlatJson; out AMigrated: Boolean): Boolean;
     { Machine\name.json: not another user's }
@@ -306,8 +311,12 @@ implementation
 
 uses
   Variants, System.TypInfoExt, System.CommandLine, System.Json, System.AtomicFile, System.FileOwner, System.IOUtils,
+{$IFDEF MSWINDOWS}
   Win32.Foundation, Win32.UI.Shell, Win32.System.Com, Win32.Storage.FileSystem, Win32.Security.Credentials,
   Win32.System.Threading;
+{$ELSE}
+  BaseUnix, Syscall, System.Crypt, System.Internal.LinuxIo, System.Internal.OsApi;
+{$ENDIF}
 
 var
   Invariant: TFormatSettings;
@@ -316,6 +325,23 @@ var
 
 const
   JsonBool: array[Boolean] of string = ('false', 'true');
+
+{ two names of one file: on Linux A and a are two files }
+function SamePath(const AFirst, ASecond: string): Boolean;
+begin
+  Result := {$IFDEF MSWINDOWS}SameText(AFirst, ASecond){$ELSE}AFirst = ASecond{$ENDIF};
+end;
+
+{$IFDEF MSWINDOWS}
+{ over ATarget in one step }
+function ReplaceWith(const ASource, ATarget: string): Boolean;
+begin
+  Result := MoveFileExW(PWideChar(UnicodeString(ASource)), PWideChar(UnicodeString(ATarget)),
+    MOVEFILE_REPLACE_EXISTING or MOVEFILE_WRITE_THROUGH);
+end;
+{$ELSE}
+{$I System.Settings.Linux.inc}
+{$ENDIF}
 
 function JsonQuote(const AText: string): string;
 begin
@@ -530,13 +556,18 @@ begin
   var Bytes := TEncoding.UTF8.GetBytes(AText);
   begin
     { closed before it is moved }
+{$IFDEF MSWINDOWS}
     var Stream := autofree TFileStream.Create(TempName, fmCreate);
+{$ELSE}
+    { it gets the permissions of the one it replaces, and until then nobody else reads it }
+    DeleteFile(TempName);
+    var Stream := autofree TFileStream.Create(TempName, fmCreate, if FileExists(AFileName) then &600 else &666);
+{$ENDIF}
     if Length(Bytes) > 0 then
       Stream.WriteBuffer(Bytes[0], Length(Bytes));
-    FlushFileBuffers(HANDLE(Stream.Handle));
+    {$IFDEF MSWINDOWS}FlushFileBuffers(HANDLE(Stream.Handle)){$ELSE}OsFlushHandle(Stream.Handle){$ENDIF};
   end;
-  if not MoveFileExW(PWideChar(UnicodeString(TempName)), PWideChar(UnicodeString(AFileName)),
-    MOVEFILE_REPLACE_EXISTING or MOVEFILE_WRITE_THROUGH) then
+  if not ReplaceWith(TempName, AFileName) then
   begin
     DeleteFile(TempName);
     RaiseLastOSError;
@@ -761,6 +792,7 @@ begin
     end;
 end;
 
+{$IFDEF MSWINDOWS}
 { last write time and size: changes when anyone writes the file }
 function FileStamp(const AFileName: string): string;
 var
@@ -771,6 +803,7 @@ begin
     with Attributes do
       Result := $'{ftLastWriteTime.dwHighDateTime}.{ftLastWriteTime.dwLowDateTime}.{nFileSizeLow}';
 end;
+{$ENDIF}
 
 { the same bytes, or neither is there }
 function SameFiles(const AFirst, ASecond: string): Boolean;
@@ -783,6 +816,7 @@ begin
     ((Length(First) = 0) or CompareMem(@First[0], @Second[0], Length(First)));
 end;
 
+{$IFDEF MSWINDOWS}
 { One copy of the application at a time writes the settings or moves them: what one saves while another copies the
   files would stay behind in the old place. 0 when Windows does not let this process have the mutex (another copy
   runs as administrator): then as if it ran alone. }
@@ -808,6 +842,7 @@ begin
   ReleaseMutex(AMutex);
   CloseHandle(AMutex);
 end;
+{$ENDIF}
 
 { a file that could not be read is put aside before another takes its place }
 procedure KeepUnread(const AFileName, AError: string);
@@ -877,7 +912,7 @@ begin
   FPaths.RefreshSettings;
   var NewFile := UserFile;
   Result := False;
-  if SameText(NewFile, FUserFile) then
+  if SamePath(NewFile, FUserFile) then
     Exit;
   { saved without having been loaded: there is nothing it could lose sight of }
   if not AReload and (FUserFile = '') and (FUserStamp = '') then
@@ -1004,11 +1039,26 @@ procedure TSettingsStore.ReadSecrets;
 begin
   if not Assigned(FSecrets) then
     Exit;
+{$IFNDEF MSWINDOWS}
+  FSecretsUnread := False;
+{$ENDIF}
   VisitProps(FTarget, '',
     procedure(AOwner: TObject; AProp: PPropInfo; const APath: string; ARole: TPropRole)
     begin
+{$IFNDEF MSWINDOWS}
+      try
+{$ENDIF}
       if (ARole = prSecret) and FSecrets.Read($'{FName}.{APath}', var Secret) then
         SetTextProp(AOwner, AProp, Secret);
+{$IFNDEF MSWINDOWS}
+      except
+        on E: ECryptError do
+        begin
+          FSecretsUnread := True;
+          FProblems.Add($'{APath}: {E.Message}');
+        end;
+      end;
+{$ENDIF}
     end);
 end;
 
@@ -1024,7 +1074,8 @@ begin
       var Secret := GetTextProp(AOwner, AProp);
       if Secret <> '' then
         FSecrets.Write($'{FName}.{APath}', Secret)
-      else
+      { '' because it could not be read says nothing about what is there }
+      else {$IFNDEF MSWINDOWS}if not FSecretsUnread then{$ENDIF}
         FSecrets.Delete($'{FName}.{APath}');
     end);
 end;
@@ -1041,11 +1092,11 @@ begin
   ApplyLayer(FDefaults, 'defaults');
   { the shipped file, then the administrator's: together the base Save compares with }
   var Layer := autofree TFlatJson.Create;
-  var MachineFile := $'{FPaths.Machine}\{FName}.json';
-  for var LayerFile in [$'{FPaths.ExeDir}\{FName}.json', MachineFile] do
+  var MachineFile := $'{FPaths.Machine}{PathDelim}{FName}.json';
+  for var LayerFile in [$'{FPaths.ExeDir}{PathDelim}{FName}.json', MachineFile] do
     { the user's own file is not a layer below itself (LUMI_APP_ROOT above the executable's "config" folder): every
       saved value would equal the base, and the next save would leave it out }
-    if not SameText(ExpandFileName(LayerFile), ExpandFileName(FileToRead)) and
+    if not SamePath(ExpandFileName(LayerFile), ExpandFileName(FileToRead)) and
       (if LayerFile = MachineFile then ReadMachineLayer(LayerFile, Layer) else ReadLayer(LayerFile, Layer, _)) then
     begin
       ApplyLayer(Layer, LayerFile);
@@ -1126,6 +1177,7 @@ begin
   FPrefix := $'lumi:{AAppId}:';
 end;
 
+{$IFDEF MSWINDOWS}
 function TSecrets.Read(const AKey: string; out AValue: string): Boolean;
 var
   Credential: PCREDENTIALW;
@@ -1163,6 +1215,7 @@ procedure TSecrets.Delete(const AKey: string);
 begin
   CredDeleteW(PWideChar(UnicodeString(FPrefix + AKey)), CRED_TYPE_GENERIC, 0);
 end;
+{$ENDIF}
 
 { ---- TAppConfig ---- }
 
@@ -1265,7 +1318,7 @@ begin
     Exit;
   TAppInfo.Paths.RefreshSettings;
   var NewFile := TAppInfo.Paths.SettingsFile('config');
-  if SameText(NewFile, FFileName) then
+  if SamePath(NewFile, FFileName) then
     Exit;
   if (FileStamp(FFileName) = FStamp) and SameFiles(FFileName, NewFile) then
   begin
@@ -1534,6 +1587,7 @@ end;
 
 { ---- where the settings are ---- }
 
+{$IFDEF MSWINDOWS}
 { why files cannot be made in AFolder ('' when they can). Tried, not asked: the rights of a folder, a share and a
   write-protected disk are not told by one question. The folder itself is not made. }
 function FolderProblem(const AFolder: string): string;
@@ -1564,6 +1618,7 @@ begin
   CloseHandle(ProbeFile);
   Result := '';
 end;
+{$ENDIF}
 
 function PlaceProblem(const APlace: TSettingsPlace): string;
 begin
@@ -1574,8 +1629,8 @@ end;
 
 function SamePlace(const AFirst, ASecond: TSettingsPlace): Boolean;
 begin
-  Result := SameText(AFirst.FileOf('settings'), ASecond.FileOf('settings')) and
-    SameText(AFirst.StateFile, ASecond.StateFile);
+  Result := SamePath(AFirst.FileOf('settings'), ASecond.FileOf('settings')) and
+    SamePath(AFirst.StateFile, ASecond.StateFile);
 end;
 
 const
@@ -1609,7 +1664,7 @@ begin
     begin
       var FoundName := ChangeFileExt(ExtractFileName(Found), '').Substring(Length(Current.Prefix));
       { a short name lets "*.json" match longer extensions too }
-      if (FoundName = '') or not SameText(ExtractFileExt(Found), '.json') or (Names.IndexOf(FoundName) >= 0) or SameText(Found, Current.StateFile) then
+      if (FoundName = '') or not SameText(ExtractFileExt(Found), '.json') or (Names.IndexOf(FoundName) >= 0) or SamePath(Found, Current.StateFile) then
         Continue;
       if ReadUtf8File(Found, var Text) and (Pos('"$version"', Text) > 0) then
         Names.Add(FoundName);
@@ -1620,7 +1675,7 @@ begin
     var Item: TSettingsMove;
     Item.Source := Current.FileOf(Name);
     Item.Target := APlace.FileOf(Name);
-    if SameText(Item.Target, APlace.StateFile) then
+    if SamePath(Item.Target, APlace.StateFile) then
       raise ESettingsLocation.Create($'The settings called "{Name}" would be the same file as the windows'' places ' +
         $'({Item.Target})');
     Result := Result + [Item];
@@ -1739,8 +1794,7 @@ begin
     else if SameFiles(FBefore[I], FWritten[I]) then
       DeleteFile(FBefore[I])
     else
-      MoveFileExW(PWideChar(UnicodeString(FBefore[I])), PWideChar(UnicodeString(FWritten[I])),
-        MOVEFILE_REPLACE_EXISTING or MOVEFILE_WRITE_THROUGH);
+      ReplaceWith(FBefore[I], FWritten[I]);
   end;
 end;
 

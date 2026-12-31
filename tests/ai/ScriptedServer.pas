@@ -58,8 +58,14 @@ function EventText(const AData: string): string;
 implementation
 
 uses
-  System.Json,
-  Winapi.Winsock2;
+  {$IFDEF MSWINDOWS}
+  Winapi.Winsock2,
+  {$ENDIF}
+  System.Json;
+
+{$IFDEF LINUX}
+{$I ScriptedServer.Linux.inc}
+{$ENDIF}
 
 type
   TAcceptThread = class(TThread)
@@ -92,6 +98,9 @@ constructor TScriptedServer.Create;
 begin
   inherited Create;
   FLock := TCriticalSection.Create;
+  {$IFDEF LINUX}
+  FListener := ListenHere(FPort);
+  {$ELSE}
   var Data: WSADATA;
   WSAStartup($0202, Data);
 
@@ -105,6 +114,7 @@ begin
   var AddressSize: Integer := SizeOf(Address);
   getsockname(FListener, PSockAddr(@Address), @AddressSize);
   FPort := htons(Address.sin_port);
+  {$ENDIF}
 
   FThread := TAcceptThread.Create(
     procedure

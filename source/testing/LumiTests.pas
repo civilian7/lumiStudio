@@ -53,7 +53,7 @@ implementation
 
 {$REGION 'uses'}
 uses
-  Winapi.Windows, System.SysUtils, System.Classes, System.Generics.Collections, fpcunit, testregistry;
+  {$IFDEF MSWINDOWS}Winapi.Windows,{$ENDIF} System.SysUtils, System.Classes, System.Generics.Collections, fpcunit, testregistry;
 {$ENDREGION}
 
 function JsonText(const AText: string): string;
@@ -380,6 +380,15 @@ begin
     ATests.AddRange(Group);
   end;
 end;
+
+{$IFNDEF MSWINDOWS}
+function setenv(AName, AValue: PAnsiChar; AOverwrite: Integer): Integer; cdecl; external 'c';
+
+procedure SetEnvironmentVariable(const AName, AValue: string);
+begin
+  setenv(PAnsiChar(UTF8String(AName)), PAnsiChar(UTF8String(AValue)), 1);
+end;
+{$ENDIF}
 
 procedure RunTests;
 begin

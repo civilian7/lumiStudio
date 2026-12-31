@@ -14,13 +14,16 @@ uses
   PersistentFieldTests,
   DecimalLossTests,
   BcdVariantTests,
+  {$IFDEF MSWINDOWS}
+  { the visual controls }
   PivotDecimalTests,
-  EnableBcdTests,
   TreeCellTests,
   NumberFormatTests,
   DecimalTotalTests,
   CellValueTests,
-  UnknownDecimalsTests;
+  UnknownDecimalsTests,
+  {$ENDIF}
+  EnableBcdTests;
 {$ENDREGION}
 
 begin

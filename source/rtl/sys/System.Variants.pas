@@ -26,7 +26,7 @@ unit System.Variants;
 interface
 
   uses
-    sysutils,sysconst,rtlconsts,typinfo,types;
+    SysUtils,SysConst,RTLConsts,TypInfo,Types;
 
 type
   EVariantParamNotFoundError = class(EVariantError);
@@ -163,9 +163,9 @@ type
   private
     FVarType: TVarType;
   protected
-    function QueryInterface(constref IID: TGUID; out Obj): HResult; virtual; stdcall;
-    function _AddRef: Longint; stdcall;
-    function _Release: Longint; stdcall;
+    function QueryInterface(constref IID: TGUID; out Obj): HResult; virtual; {$IFDEF MSWINDOWS}stdcall{$ELSE}cdecl{$ENDIF};
+    function _AddRef: Longint; {$IFDEF MSWINDOWS}stdcall{$ELSE}cdecl{$ENDIF};
+    function _Release: Longint; {$IFDEF MSWINDOWS}stdcall{$ELSE}cdecl{$ENDIF};
     procedure SimplisticClear(var V: TVarData);
     procedure SimplisticCopy(var Dest: TVarData; const Source: TVarData; const Indirect: Boolean = False);
     procedure RaiseInvalidOp;
@@ -386,8 +386,10 @@ uses
   VarUtils;
 
     { i8086-win16 system define MSWINDOWS macro but does not support OLE strings }
+{$ifdef MSWINDOWS}
     procedure SysFreeString(bstr:pointer); stdcall; external 'oleaut32.dll' name 'SysFreeString';
     {$DEFINE USE_MSWINDOWS_OLE}
+{$endif}
 
 var
   customvarianttypes    : array of TCustomVariantType;
@@ -4213,7 +4215,7 @@ procedure VarDispInvokeError;
   ---------------------------------------------------------------------}
 
 { All TCustomVariantType descendants are singletons, they ignore automatic refcounting. }
-function TCustomVariantType.QueryInterface(constref IID: TGUID; out Obj): HResult;  stdcall;
+function TCustomVariantType.QueryInterface(constref IID: TGUID; out Obj): HResult;  {$IFDEF MSWINDOWS}stdcall{$ELSE}cdecl{$ENDIF};
   begin
     if GetInterface(IID, obj) then
       result := S_OK
@@ -4222,13 +4224,13 @@ function TCustomVariantType.QueryInterface(constref IID: TGUID; out Obj): HResul
   end;
 
 
-function TCustomVariantType._AddRef: Longint; stdcall;
+function TCustomVariantType._AddRef: Longint; {$IFDEF MSWINDOWS}stdcall{$ELSE}cdecl{$ENDIF};
   begin
     result := -1;
   end;
 
 
-function TCustomVariantType._Release: Longint; stdcall;
+function TCustomVariantType._Release: Longint; {$IFDEF MSWINDOWS}stdcall{$ELSE}cdecl{$ENDIF};
   begin
     result := -1;
   end;

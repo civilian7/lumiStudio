@@ -83,6 +83,8 @@ procedure OsDebugOutput(const AText: UnicodeString);
 function OsDisplayLanguage: UnicodeString;
 /// The typeface the system shows messages in. '' when the system does not say.
 function OsMessageFontName: UnicodeString;
+/// This computer's name, on Linux without the domain. '' when the system does not say.
+function OsComputerName: UnicodeString;
 /// The version the executable or library APath carries (on Windows its version resource's file version).
 /// False when it has none.
 function OsFileVersion(const APath: UnicodeString; out AMajor, AMinor, ARelease, ABuild: Word): Boolean;
@@ -120,6 +122,7 @@ function OsZoneLocalToUtc(const AId: UnicodeString; const ALocal: TSystemTime; o
 
 implementation
 
+{$IFDEF MSWINDOWS}
 uses
   Winapi.Windows;
 
@@ -270,6 +273,7 @@ function TryAcquireSRWLockExclusive(var ALock: Pointer): ByteBool; stdcall; exte
 procedure InitializeConditionVariable(var ACondition: Pointer); stdcall; external 'kernel32.dll';
 function SleepConditionVariableCS(var ACondition: Pointer; var ASection: TRTLCriticalSection;
   AMilliseconds: Cardinal): LongBool; stdcall; external 'kernel32.dll';
+function GetComputerNameW(AName: PWideChar; var ASize: Cardinal): LongBool; stdcall; external 'kernel32.dll';
 procedure WakeConditionVariable(var ACondition: Pointer); stdcall; external 'kernel32.dll';
 procedure WakeAllConditionVariable(var ACondition: Pointer); stdcall; external 'kernel32.dll';
 
@@ -367,6 +371,18 @@ begin
   Metrics.cbSize := SizeOf(Metrics);
   if SystemParametersInfoW(SPI_GETNONCLIENTMETRICS, SizeOf(Metrics), @Metrics, 0) then
     Result := PWideChar(@Metrics.lfMessageFont.lfFaceName[0]);
+end;
+
+function OsComputerName: UnicodeString;
+var
+  Name: array[0..255] of WideChar;
+  Size: Cardinal;
+begin
+  Size := Length(Name);
+  if GetComputerNameW(@Name[0], Size) then
+    SetString(Result, PWideChar(@Name[0]), Size)
+  else
+    Result := '';
 end;
 
 function OsFileVersion(const APath: UnicodeString; out AMajor, AMinor, ARelease, ABuild: Word): Boolean;
@@ -539,5 +555,9 @@ var
 begin
   Result := ZoneYear(AId, ALocal.wYear, Info) and TzSpecificLocalTimeToSystemTime(@Info, ALocal, AUtc);
 end;
+
+{$ELSE}
+{$I System.Internal.OsApi.Linux.inc}
+{$ENDIF}
 
 end.

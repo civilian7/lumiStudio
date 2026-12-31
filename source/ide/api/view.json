@@ -225,6 +225,9 @@
     "view.parameterNames": {
       "description": "Parameter Name Hints"
     },
+    "view.programRun": {
+      "description": "Run"
+    },
     "view.projects": {
       "description": "Projects"
     },

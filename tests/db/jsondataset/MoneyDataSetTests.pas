@@ -330,7 +330,8 @@ begin
     Table.Append;
     Table.FieldByName('Amount').AsFloat := 1234.56789;
     Table.Post;
-    AssertTrue('a Double is not cut', Table.FieldByName('Amount').AsFloat = 1234.56789);
+    { Double(): a bare constant has 80 bits where Extended has them }
+    AssertTrue('a Double is not cut', Table.FieldByName('Amount').AsFloat = Double(1234.56789));
     AssertTrue('type', Table.FieldByName('Amount').DataType = ftFloat);
     CheckMoney('1234.5679', Table.FieldByName('Amount').AsCurrency, 'rounded');
 

@@ -45,6 +45,7 @@ type
     procedure WorkClick(Sender: TObject);
     procedure ProjectClick(Sender: TObject);
     procedure ConfigurationClick(Sender: TObject);
+    procedure PlatformClick(Sender: TObject);
   public
     Bar: TStatusBar;
     constructor Create(AShell: Vcl.WinForms.TWinForm);
@@ -61,6 +62,8 @@ type
     function BranchMenu: TPopupMenu;
     function ProjectMenu: TPopupMenu;
     function ConfigurationMenu: TPopupMenu;
+    { the systems a project can be built for, its own checked }
+    function PlatformMenu: TPopupMenu;
   end;
 
 const
@@ -75,7 +78,7 @@ implementation
 
 {$REGION 'uses'}
 uses
-  System.Lang, System.IOUtils, Vcl.Themes, Vcl.TextEditor.Types, Vcl.TextEditor.Utils, LumiProjectFile, IdeShell, IdeStrings;
+  System.Lang, System.IOUtils, Vcl.Themes, Vcl.TextEditor.Types, Vcl.TextEditor.Utils, LumiProjectFile, LumiTarget, IdeShell, IdeProject, IdeStrings;
 {$ENDREGION}
 
 const
@@ -154,7 +157,8 @@ begin
   ProjectCell.DropDown := True;
   ConfigurationCell := NewCell('configuration', ConfigurationClick);
   ConfigurationCell.DropDown := True;
-  PlatformCell := NewCell('platform');
+  PlatformCell := NewCell('platform', PlatformClick);
+  PlatformCell.DropDown := True;
   for var Cell in [ProjectCell, ConfigurationCell, PlatformCell] do
     Cell.PanelAlign := spaRight;
 end;
@@ -261,7 +265,7 @@ begin
       Active := Shell.ProjectArea.ConfigurationNames(ProjectFolder)[0];
   end;
   Show(ConfigurationCell, Active);
-  Show(PlatformCell, if HasSettings then SRes(@SProjectPlatformWin64) else '');
+  Show(PlatformCell, if HasSettings then TargetCaption(Shell.ProjectArea.ProjectTarget(ProjectFolder)) else '');
 end;
 
 procedure TIdeStatusLine.ShowMessage(const AText: string; AKind: TIdeMessageKind);
@@ -368,6 +372,23 @@ begin
       end)).Checked := SameText(Name, ConfigurationCell.Text);
 end;
 
+function TIdeStatusLine.PlatformMenu: TPopupMenu;
+begin
+  Result := TPopupMenu.Create(ShellForm);
+  var Folder := Shell.FFolder;
+  for var Target := Low(TBuildTarget) to High(TBuildTarget) do
+    Result.AddItem(TargetCaption(Target), ClickWith(TargetNames[Target], procedure(AName: string)
+      begin
+        var Chosen: TBuildTarget;
+        if not TryTarget(AName, Chosen) then
+          Exit;
+        Shell.ProjectArea.SetProjectTarget(Folder, Chosen);
+        Shell.FillProjectTree;
+        ProjectReadAt := 0;
+        Update;
+      end)).Checked := TargetCaption(Target) = PlatformCell.Text;
+end;
+
 procedure TIdeStatusLine.BranchClick(Sender: TObject);
 begin
   FreeAndNil(Popup);
@@ -387,6 +408,13 @@ begin
   FreeAndNil(Popup);
   Popup := ConfigurationMenu;
   ShowPopup(ConfigurationCell);
+end;
+
+procedure TIdeStatusLine.PlatformClick(Sender: TObject);
+begin
+  FreeAndNil(Popup);
+  Popup := PlatformMenu;
+  ShowPopup(PlatformCell);
 end;
 
 procedure TIdeStatusLine.ProblemsClick(Sender: TObject);

@@ -53,7 +53,9 @@ uses
   System.Classes,
   System.SyncObjs,
   System.IOUtils,
+  {$IFDEF MSWINDOWS}
   Winapi.Windows,
+  {$ENDIF}
   Net.Http.Exchange,
   Net.Http.Client,
   Net.Http.Client.Tls,
@@ -222,6 +224,10 @@ begin
     Chk.AreEqual(1, Length(Files), 'the day''s file');
 
     { a reader that does not let the file be renamed; from now on every flush is over the size }
+{$IFDEF LINUX}
+    { an open file can be renamed there: a folder is in the way instead }
+    TDirectory.CreateDirectory(TPath.Combine(Files[0] + '.1', 'full'));
+{$ENDIF}
     var Reader := TFileStream.Create(Files[0], fmOpenRead or fmShareDenyNone);
     try
       Log.MaxFileSize := 1;

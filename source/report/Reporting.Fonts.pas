@@ -80,11 +80,15 @@ type
     function Bound(ASide: Integer): Integer;
   end;
 
-  { Where the tables of a face come from: Windows' fonts; a test's or a server's own }
+  { Where the tables of a face come from: Windows' fonts, on Linux the font files in the folders of the system, of the
+    user and beside the program (System.Internal.FontFiles); a test's or a server's own }
   TReportFontSource = class
   public
     { the tables by tag; nil: no such TrueType face (a CFF one has no glyf) }
     function LoadTables(const AFamily: string; ABold, AItalic: Boolean): TDictionary<string, TBytes>; virtual;
+    { the tables for a computer without ReportFallbackFamily, and in AFamily whose they are: Arial's; on Linux those of
+      a font with Hangul if there is one, else of any. nil: there is none }
+    function LoadSubstitute(ABold, AItalic: Boolean; out AFamily: string): TDictionary<string, TBytes>; virtual;
   end;
 
   TReportFonts = class
@@ -100,6 +104,8 @@ type
     function Face(const AFamily: string; ABold, AItalic: Boolean): TReportFace;
     { the face that has the character: the one given, else the fallback }
     function FaceFor(AFace: TReportFace; ACharacter: Cardinal): TReportFace;
+    { the family that stands in for a missing one: ReportFallbackFamily, or what a computer without it has }
+    function Fallback: string;
     { the families that were asked for and replaced }
     property Substituted: TStringList read FSubstituted;
   end;
@@ -112,9 +118,13 @@ implementation
 {$REGION 'uses'}
 uses
   System.Lang,
-  System.Math,
+  {$IFDEF MSWINDOWS}
   Winapi.Windows,
-  Win32.Graphics.DirectWrite;
+  Win32.Graphics.DirectWrite,
+  {$ELSE}
+  System.Internal.FontFiles,
+  {$ENDIF}
+  System.Math;
 {$ENDREGION}
 
 resourcestring
@@ -493,6 +503,7 @@ end;
 {$ENDREGION}
 
 {$REGION 'TReportFontSource'}
+{$IFDEF MSWINDOWS}
 { every name the family AFamily has, in any language (맑은 고딕, Malgun Gothic); nil: there is no such family }
 function NamesOfFamily(const AFamily: string): TArray<string>;
 begin
@@ -594,6 +605,48 @@ begin
     DeleteDC(Surface);
   end;
 end;
+
+function TReportFontSource.LoadSubstitute(ABold, AItalic: Boolean; out AFamily: string): TDictionary<string, TBytes>;
+begin
+  AFamily := 'Arial';
+  Result := LoadTables(AFamily, ABold, AItalic);
+end;
+{$ELSE}
+{ nil: without the tables a face is read from }
+function TablesOf(const AFace: TFontFileFace): TDictionary<string, TBytes>;
+begin
+  Result := ReadFontTables(AFace, ['head', 'hhea', 'hmtx', 'maxp', 'cmap', 'glyf', 'loca', 'OS/2', 'name', 'cvt ',
+    'fpgm', 'prep']);
+  if not TReportFace.HasOutlines(Result) then
+    FreeAndNil(Result);
+end;
+
+function TReportFontSource.LoadTables(const AFamily: string; ABold, AItalic: Boolean): TDictionary<string, TBytes>;
+begin
+  var Face: TFontFileFace;
+  Result := if FindFontFace(AFamily, ABold, AItalic, True, Face) then TablesOf(Face) else nil;
+end;
+
+function TReportFontSource.LoadSubstitute(ABold, AItalic: Boolean; out AFamily: string): TDictionary<string, TBytes>;
+begin
+  { the Korean ones that Linux distributions have with TrueType outlines, by their look nearest first }
+  for var Family in TArray<string>.Create('NanumGothic', '나눔고딕', 'Noto Sans KR', 'NanumBarunGothic', 'UnDotum', 'Baekmuk Gulim') do
+  begin
+    AFamily := Family;
+    Result := LoadTables(Family, ABold, AItalic);
+    if Result <> nil then
+      Exit;
+  end;
+
+  Result := nil;
+  var Face: TFontFileFace;
+  if FindFontFaceWith($AC00 {가}, ABold, AItalic, Face) or FindFontFaceWith(Ord('A'), ABold, AItalic, Face) then
+  begin
+    AFamily := Face.Family;
+    Result := TablesOf(Face);
+  end;
+end;
+{$ENDIF}
 {$ENDREGION}
 
 {$REGION 'TReportFonts'}
@@ -618,7 +671,7 @@ begin
   var Key := Format('%s|%d|%d', [LowerCase(AFamily), Ord(ABold), Ord(AItalic)]);
   if FFaces.TryGetValue(Key, Result) then
     Exit;
-  if FSubstituted.IndexOf(AFamily) >= 0 then
+  if (FSubstituted.IndexOf(AFamily) >= 0) and not SameText(AFamily, ReportFallbackFamily) then
     Exit(Face(ReportFallbackFamily, ABold, AItalic));
 
   var Tables := FSource.LoadTables(AFamily, ABold, AItalic);
@@ -626,12 +679,17 @@ begin
   begin
     if SameText(AFamily, ReportFallbackFamily) then
     begin
-      { a Windows without the Korean font: any TrueType one it has }
-      Tables := FSource.LoadTables('Arial', ABold, AItalic);
+      { a computer without the Korean font }
+      var Family: string;
+      Tables := FSource.LoadSubstitute(ABold, AItalic, Family);
       if Tables = nil then
         raise EReportFont.CreateFmt(SRes(@SReportNoFont), [AFamily]);
-      Result := TReportFace.Create('Arial', ABold, AItalic, Tables);
+      Result := TReportFace.Create(Family, ABold, AItalic, Tables);
       FFaces.Add(Key, Result);
+      {$IFDEF LINUX}
+      if FSubstituted.IndexOf(AFamily) < 0 then
+        FSubstituted.Add(AFamily);
+      {$ENDIF}
       Exit;
     end;
     FSubstituted.Add(AFamily);
@@ -642,12 +700,25 @@ begin
   FFaces.Add(Key, Result);
 end;
 
+function TReportFonts.Fallback: string;
+begin
+  Result := Face(ReportFallbackFamily, False, False).Family;
+end;
+
 function TReportFonts.FaceFor(AFace: TReportFace; ACharacter: Cardinal): TReportFace;
 begin
   if (ACharacter < 32) or (AFace.GlyphOf(ACharacter) <> 0) then
     Exit(AFace);
-  for var Family in TArray<string>.Create(ReportFallbackFamily, 'Segoe UI Symbol') do
+  for var Family in TArray<string>.Create(ReportFallbackFamily, 'Segoe UI Symbol'{$IFDEF LINUX}, 'DejaVu Sans',
+    'Noto Sans Symbols2', 'Noto Sans Symbols'{$ENDIF}) do
   begin
+    {$IFDEF LINUX}
+    { what nobody asked for is not told as replaced }
+    var Installed: TFontFileFace;
+    if (FSource.ClassType = TReportFontSource) and (Family <> ReportFallbackFamily) and
+      not FindFontFace(Family, AFace.Bold, AFace.Italic, True, Installed) then
+      Continue;
+    {$ENDIF}
     Result := Face(Family, AFace.Bold, AFace.Italic);
     if Result.GlyphOf(ACharacter) <> 0 then
       Exit;

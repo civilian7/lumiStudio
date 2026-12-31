@@ -1,6 +1,6 @@
 unit DwarfLines;
 
-{ The debugger's line table: a PE file's DWARF .debug_line (versions 2 to 5) read into rows of address, file
+{ The debugger's line table: a PE or an ELF file's DWARF .debug_line (versions 2 to 5) read into rows of address, file
   and line - for "where is file:line" (a breakpoint's addresses) and "what line is this address" (a stop, a
   call stack). Addresses are the image's preferred ones; a loaded module adds (its base - ImageBase). }
 
@@ -39,10 +39,11 @@ type
     FImageBase: UInt64;
     FSections: TDictionary<string, TBytes>;
     procedure ParseLines(const AData: TBytes; const ALineStrings: TBytes);
+    function LoadElf(const AFileName: string): Boolean;
   public
     constructor Create;
     destructor Destroy; override;
-    { the PE file's line table; False when it has none (no -gw) }
+    { the file's line table (a PE file's or an ELF file's); False when it has none (no -gw) }
     function LoadFromFile(const AFileName: string): Boolean;
     { the statement addresses of AFile's line ALine (file matched by name), lowest first; a line without code:
       the next line's that has some (up to 20 lines on) }
@@ -57,6 +58,9 @@ type
   end;
 
 implementation
+
+uses
+  ElfFile;
 
 function TReader.U8: Byte;
 begin
@@ -150,6 +154,23 @@ begin
   inherited Destroy;
 end;
 
+{ a Linux program's or package's; its ImageBase is the lowest address it is loaded at }
+function TLineTable.LoadElf(const AFileName: string): Boolean;
+begin
+  Result := False;
+  var Elf := autofree TElfFile.Create;
+  if not Elf.Open(AFileName) then
+    Exit;
+  FImageBase := Elf.LowAddress;
+  for var Name in Elf.SectionNames do
+    if Name.StartsWith('.debug_') then
+      FSections.AddOrSetValue(Name, Elf.Section(Name));
+  if Length(Section('.debug_line')) = 0 then
+    Exit;
+  ParseLines(Section('.debug_line'), Section('.debug_line_str'));
+  Result := FRows.Count > 0;
+end;
+
 function TLineTable.LoadFromFile(const AFileName: string): Boolean;
 begin
   Result := False;
@@ -159,6 +180,10 @@ begin
   var Image: TBytes;
   var Stream := TFileStream.Create(AFileName, fmOpenRead or fmShareDenyNone);
   try
+    var Mark: Cardinal := 0;
+    if (Stream.Read(Mark, 4) = 4) and (Mark = $464C457F) then
+      Exit(LoadElf(AFileName));
+    Stream.Position := 0;
     SetLength(Image, Stream.Size);
     if Length(Image) > 0 then
       Stream.ReadBuffer(Image[0], Length(Image));

@@ -1,7 +1,7 @@
 unit System.Compress.ZipCrypto;
 
 { The two encryptions of ZIP files: WinZip's AES (AE-1 and AE-2: AES in counter mode, HMAC-SHA1, keys by PBKDF2) over
-  Windows' CNG, for reading and writing; and the old ZipCrypto, broken long ago, for reading only. The caller lays out
+  Windows' CNG (OpenSSL's libcrypto on Linux), for reading and writing; and the old ZipCrypto, broken long ago, for reading only. The caller lays out
   salt, verifier and code around the data; System.Zip and System.Compress do not read encrypted files. }
 
 interface
@@ -19,6 +19,9 @@ type
   { a password is needed, or the one given is wrong }
   ECompressPasswordError = class(ECompressError);
 
+  { a key or a hash of CNG, a context of OpenSSL }
+  TCryptHandle = {$IFDEF MSWINDOWS}THandle{$ELSE}Pointer{$ENDIF};
+
   TZipCipher = class abstract
   public
     procedure Decrypt(AData: PByte; ACount: Integer); virtual; abstract;
@@ -27,8 +30,8 @@ type
   { AES strength as ZIP numbers it: 1 = 128, 2 = 192, 3 = 256 bits }
   TZipAes = class(TZipCipher)
   private
-    FKey: THandle;
-    FHmac: THandle;
+    FKey: TCryptHandle;
+    FHmac: TCryptHandle;
     FVerifier: array[0..1] of Byte;
     procedure Apply(AData: PByte; ACount: Integer);
     procedure Authenticate(AData: PByte; ACount: Integer);
@@ -66,19 +69,26 @@ implementation
 
 {$REGION 'uses'}
 uses
+{$IFNDEF MSWINDOWS}
+  dl,
+  System.Internal.OsApi,
+{$ENDIF}
   System.Lang;
 {$ENDREGION}
 
 const
+{$IFDEF MSWINDOWS}
   bcrypt = 'bcrypt.dll';
   { CNG's pseudo handles (Windows 10): no provider to open and close for every file }
   AlgorithmAesEcb = THandle($1B1);
   AlgorithmHmacSha1 = THandle($A1);
+{$ENDIF}
   UseSystemRandom = 2;
   PadBlocks = 4096;
   BlockSize = 16;
   Iterations = 1000;
 
+{$IFDEF MSWINDOWS}
 function BCryptGenRandom(AAlgorithm: THandle; ABuffer: PByte; ASize, AFlags: Cardinal): Integer; stdcall;
   external bcrypt;
 function BCryptDeriveKeyPBKDF2(APrf: THandle; APassword: PByte; APasswordSize: Cardinal; ASalt: PByte;
@@ -97,6 +107,9 @@ function BCryptHashData(AHash: THandle; AInput: PByte; AInputSize, AFlags: Cardi
 function BCryptFinishHash(AHash: THandle; AOutput: PByte; AOutputSize, AFlags: Cardinal): Integer; stdcall;
   external bcrypt;
 function BCryptDestroyHash(AHash: THandle): Integer; stdcall; external bcrypt;
+{$ELSE}
+{$I System.Compress.ZipCrypto.Linux.inc}
+{$ENDIF}
 
 procedure CheckStatus(AStatus: Integer);
 begin
@@ -148,9 +161,9 @@ end;
 
 destructor TZipAes.Destroy;
 begin
-  if FKey <> 0 then
+  if FKey <> {$IFDEF MSWINDOWS}0{$ELSE}nil{$ENDIF} then
     BCryptDestroyKey(FKey);
-  if FHmac <> 0 then
+  if FHmac <> {$IFDEF MSWINDOWS}0{$ELSE}nil{$ENDIF} then
     BCryptDestroyHash(FHmac);
   inherited;
 end;
@@ -280,5 +293,11 @@ end;
 
 initialization
   MakeCrcTable;
+{$IFNDEF MSWINDOWS}
+  InitCriticalSection(CryptoLock);
+
+finalization
+  DoneCriticalSection(CryptoLock);
+{$ENDIF}
 
 end.

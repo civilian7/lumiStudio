@@ -243,7 +243,9 @@ implementation
 
 {$REGION 'uses'}
 uses
+{$IFDEF MSWINDOWS}
   Winapi.Windows,
+{$ENDIF}
   System.IOUtils,
   System.TypInfo,
   System.DllLoader,
@@ -253,7 +255,7 @@ uses
 
 {$REGION 'lumicompress.dll 동적 바인딩'}
 const
-  CompressDll = 'lumicompress.dll';   // 32/64 동일명(32비트는 dll\win32 배포)
+  CompressDll = {$IFDEF MSWINDOWS}'lumicompress.dll'{$ELSE}'liblumicompress.so'{$ENDIF};   // the same name for 32/64 (32-bit is deployed in dll\win32)
 
   { libarchive 포맷 }
   FMT_7Z  = 1;

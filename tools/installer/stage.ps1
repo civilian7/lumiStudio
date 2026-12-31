@@ -3,7 +3,9 @@
 #   bin\        the IDE, lumi, the language server, the debugger, the packages and native libraries, the data
 #   lib\win64   compiled platform units (applications are built against these, never the sources)
 #   redist\win64 the run-time and design-time packages
-#   toolchain\  the compiler (MoonCompiler's toolchain) with the units it links
+#   lib\linux64, redist\linux64, bin\linux64  the same for programs for Linux, and the debugger that runs there
+#   toolchain\  the compiler (MoonCompiler's toolchain) with the units it links; for Linux its linker and the libraries
+#               to link against (sysroot) alone: the units a program for Linux is built with are in lib\linux64
 #   tools\innosetup  the Inno Setup compiler lumi package makes installers with (innosetup.lock's files)
 #   samples\    the samples of the workspace folder beside this repository (..\samples), without their build output
 #   help\       the documents Help > Contents lists
@@ -33,21 +35,29 @@ if (-not $Toolchain) {
 foreach ($Needed in @('bin\lumiStudio.exe', 'bin\lumi.exe', 'lib\win64', 'redist\win64')) {
   if (-not (Test-Path (Join-Path $Root $Needed))) { throw "missing ${Needed}: build first (build-tools.ps1, build-studio.ps1)" }
 }
+foreach ($Needed in @('lib\linux64\lib.key', 'bin\linux64\lumidbg', 'redist\linux64\liblumisqlite.so', 'redist\linux64\liblumipgsql.so')) {
+  if (-not (Test-Path (Join-Path $Root $Needed))) {
+    throw "missing ${Needed}: lumi lib --target=linux64 first (the database drivers: third_party\README.md)"
+  }
+}
 # bin and lib go in as they are: what another repository added (lumi lib add, a product of its own) must not
-$Added = Join-Path $Root 'lib\added.txt'
-if ((Test-Path $Added) -and (Get-Content $Added | Where-Object { $_.Trim() })) {
-  throw "the platform has added packages: lumi lib remove $((Get-Content $Added) -join ', ') first"
+foreach ($Added in 'lib\added.txt', 'lib\linux64\added.packages') {
+  $Added = Join-Path $Root $Added
+  if ((Test-Path $Added) -and (Get-Content $Added | Where-Object { $_.Trim() })) {
+    throw "the platform has added packages (${Added}): lumi lib remove $((Get-Content $Added) -join ', ') first"
+  }
 }
 # and what another repository puts into bin by itself: only the programs, the folders and the data this one makes (a new one is added here)
 $Programs = 'lumi.exe', 'lumiStudio.exe', 'lumidbg.exe', 'lumidesign.exe', 'lumilsp.exe', 'lumires.exe', 'lumiIcons.exe'
 # lumi's own Setup (build-tools.ps1): the installer is made of it, it is not in it
 $NotStaged = 'lumisetup.exe'
-$Folders = 'Highlighters', 'axpkg', 'data', 'help', 'licenses'
+$Folders = 'Highlighters', 'axpkg', 'data', 'help', 'licenses', 'linux64'
 $Data = 'compiler-messages.json', 'contributors.json', 'ide.css', 'lang', 'migrate', 'projects', 'repository',
   'tabler-icons.db', 'templates.json', 'terms', 'terms.ko.json', 'welcome.json', 'win32-docs.txt'
 $Foreign = @(Get-ChildItem (Join-Path $Root 'bin\*.exe') | Where-Object { $Programs + $NotStaged -notcontains $_.Name }) +
   @(Get-ChildItem (Join-Path $Root 'bin') -Directory | Where-Object { $Folders -notcontains $_.Name }) +
-  @(Get-ChildItem (Join-Path $Root 'bin\data') | Where-Object { $Data -notcontains $_.Name })
+  @(Get-ChildItem (Join-Path $Root 'bin\data') | Where-Object { $Data -notcontains $_.Name }) +
+  @(Get-ChildItem (Join-Path $Root 'bin\linux64') | Where-Object { $_.Name -ne 'lumidbg' })
 foreach ($Language in 'ko', 'en') {
   if (-not (Test-Path (Join-Path $Root "bin\help\$Language\index.html"))) { throw "bin has no $Language help: run build-help.ps1" }
 }
@@ -98,18 +108,21 @@ foreach ($Needed in 'lumiStudio.dbg', 'rtl.dbg', 'vcl.dbg') {
 }
 Copy-Tree (Join-Path $Root 'lib\win64') (Join-Path $Out 'lib\win64') @('*.dbg', 'lib.key') @('studio')
 Copy-Tree (Join-Path $Root 'redist\win64') (Join-Path $Out 'redist\win64') @('*.dbg')
+Copy-Tree (Join-Path $Root 'lib\linux64') (Join-Path $Out 'lib\linux64') @('*.dbg', 'lib.key')
+Copy-Tree (Join-Path $Root 'redist\linux64') (Join-Path $Out 'redist\linux64') @('*.dbg')
 
 # the compiler: its programs, messages, runtime objects and the units it links; not its IDE, docs or examples
 foreach ($Part in @('bin', 'msg', 'runtime', 'share', 'units', 'units-release')) {
-  if (Test-Path (Join-Path $Toolchain $Part)) { Copy-Tree (Join-Path $Toolchain $Part) (Join-Path $Out "toolchain\$Part") }
+  if (Test-Path (Join-Path $Toolchain $Part)) { Copy-Tree (Join-Path $Toolchain $Part) (Join-Path $Out "toolchain\$Part") @() @('x86_64-linux') }
 }
+Copy-Tree (Join-Path $Toolchain 'sysroot\x86_64-linux') (Join-Path $Out 'toolchain\sysroot\x86_64-linux')
 # of its programs those lumi and a build use: a toolchain that compiles itself also has Free Pascal's other utilities
 # (its text IDE, fppkg, pas2js, ...)
 $Compiler = Join-Path $Out 'toolchain\bin\x86_64-win64'
 $CompilerFiles = 'ar.exe', 'as.exe', 'chmcmd.exe', 'chmls.exe', 'fpc.cfg', 'fpc.exe', 'fpcjres.exe', 'fpcmkcfg.exe', 'fpcres.exe',
   'ld.exe', 'mccompact.exe', 'mccompact.o', 'mka64ins.exe', 'mkarmins.exe', 'mkx86inl.exe', 'mkx86ins.exe', 'mkz80ins.exe',
   'moon-base.cfg', 'moon-release-base.cfg', 'msg2inc.exe', 'nm.exe', 'objcopy.exe', 'objdump.exe', 'ppcx64.exe', 'ppudump.exe',
-  'ppufiles.exe', 'ppumove.exe', 'strip.exe', 'windres.exe'
+  'ppufiles.exe', 'ppumove.exe', 'strip.exe', 'windres.exe', 'x86_64-linux-ld.exe', 'x86_64-linux-objcopy.exe', 'x86_64-linux-strip.exe'
 foreach ($Needed in $CompilerFiles) {
   if (-not (Test-Path (Join-Path $Compiler $Needed))) { throw "the toolchain has no ${Needed}" }
 }
@@ -126,7 +139,12 @@ $CompilerCommit = $Lock['commit']
   "  branch: $CompilerBranch",
   "  commit: $CompilerCommit",
   '',
+  'x86_64-linux-ld.exe, x86_64-linux-strip.exe and x86_64-linux-objcopy.exe are GNU binutils 2.47, licensed under the',
+  'GNU GPL v3 or later (share\doc\mooncompiler\BINUTILS-GPL3.txt). Source: https://ftp.gnu.org/gnu/binutils/binutils-2.47.tar.xz,',
+  'changed and built by scripts\linux-target\build_binutils.sh of the repository above.',
+  '',
   'Upstream: https://github.com/Moonbot-Tech/MoonCompiler') | Set-Content (Join-Path $Out 'toolchain\SOURCE.txt') -Encoding UTF8
+if (-not (Test-Path (Join-Path $Out 'toolchain\share\doc\mooncompiler\BINUTILS-GPL3.txt'))) { throw 'the toolchain has no license text of the linker for Linux' }
 foreach ($File in @('profile.txt')) {
   if (Test-Path (Join-Path $Toolchain $File)) { Copy-Item (Join-Path $Toolchain $File) (Join-Path $Out "toolchain\$File") }
 }

@@ -17,6 +17,8 @@ type
   TDirectoryMoveTests = class(TTestCase)
   private
     FRoot: string;
+    { AName is written with \ and means the system's own separator }
+    function PathOf(const AName: string): string;
     procedure Put(const AName, AText: string);
     function Read(const AName: string): string;
     procedure Move(const AFrom, ATo: string);
@@ -48,22 +50,27 @@ begin
   TDirectory.Delete(FRoot, True);
 end;
 
+function TDirectoryMoveTests.PathOf(const AName: string): string;
+begin
+  Result := TPath.Combine(FRoot, AName.Replace('\', PathDelim));
+end;
+
 procedure TDirectoryMoveTests.Put(const AName, AText: string);
 begin
-  var Path := TPath.Combine(FRoot, AName);
+  var Path := PathOf(AName);
   ForceDirectories(ExtractFileDir(Path));
   TFile.WriteAllText(Path, AText);
 end;
 
 function TDirectoryMoveTests.Read(const AName: string): string;
 begin
-  var Path := TPath.Combine(FRoot, AName);
+  var Path := PathOf(AName);
   Result := if FileExists(Path) then TFile.ReadAllText(Path) else '(none)';
 end;
 
 procedure TDirectoryMoveTests.Move(const AFrom, ATo: string);
 begin
-  TDirectory.Move(TPath.Combine(FRoot, AFrom), TPath.Combine(FRoot, ATo));
+  TDirectory.Move(PathOf(AFrom), PathOf(ATo));
 end;
 
 procedure TDirectoryMoveTests.Folders_KeepTheirPlaces;

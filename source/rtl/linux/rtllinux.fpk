@@ -1,0 +1,33 @@
+package rtllinux;
+
+{ The system's part of the platform's runtime on Linux (x86-64), below the rtl package, as rtlwin is on Windows: System
+  (the bottom package holds it), the toolchain's units over the kernel and the C library, the types the RTL shares
+  (SharedTypes), and the system's services in terms the same on every system for the rtl's own units (OsApi).
+
+  A package's source names rtlwin and rtlwinx on every system; platform.cfg says that on Linux these are rtllinux and
+  rtllinuxx. So a package of the platform or of a user is one source for both.
+  Run-only. }
+{$RUNONLY}
+{$I package.inc}
+
+contains
+  unixtype,
+  unixutil,
+  baseunix,
+  syscall,
+  ctypes,
+  unix,
+  linux,
+  errors,
+  initc,
+  dl,
+  unixcp,
+  cwstring,
+  cthreads,
+  System.Internal.SharedTypes,
+  System.Internal.LinuxFiles,
+  System.Internal.LinuxZones,
+  { the system's services the rtl's own units ask for, the same interface on every system (OsApi) }
+  System.Internal.OsApi;
+
+end.

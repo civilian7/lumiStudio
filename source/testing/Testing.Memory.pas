@@ -17,10 +17,12 @@ procedure ResumeBlocks;
 
 implementation
 
+{$IFDEF MSWINDOWS}
 {$REGION 'uses'}
 uses
   Winapi.Windows;
 {$ENDREGION}
+{$ENDIF}
 
 var
   Inner, Counting: TMemoryManager;
@@ -90,6 +92,7 @@ end;
   listens (a screen reader, a file manager): disconnected, they are freed now and are not counted as the test's leak.
   Before the count too, so that what an earlier test left there is not taken off this one's }
 procedure ReleaseAutomation;
+{$IFDEF MSWINDOWS}
 type
   TDisconnectAll = function: HRESULT; stdcall;
 begin
@@ -100,6 +103,10 @@ begin
   if Assigned(Disconnect) then
     Disconnect();
 end;
+{$ELSE}
+begin
+end;
+{$ENDIF}
 
 procedure BeginBlocks;
 begin

@@ -350,7 +350,12 @@ function pcre2_jit_compile(Code: Ppcre2_code_16; Options: UInt32): Integer; cdec
 implementation
 uses SysUtils;
 {$linklib moonpcre2}
+{$IFDEF MSWINDOWS}
 {$linklib moonpcre_os}
+{$ELSE}
+{$linklib c}
+{$linklib pthread}
+{$ENDIF}
 
 function NativeMalloc(Size: SizeUInt): Pointer; cdecl; public name 'moon_pcre_malloc';
 begin

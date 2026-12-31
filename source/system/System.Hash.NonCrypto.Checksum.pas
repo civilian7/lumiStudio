@@ -28,7 +28,7 @@ function HashAdler32(const AData; ALen: NativeInt; AInit: UInt32 = 1): UInt32;
 implementation
 
 type
-  TAdlerBlocksProc = procedure(AData: PByte; ANumBlocks: UInt32; ASums, AConstants: Pointer);
+  TAdlerBlocksProc = procedure(AData: PByte; ANumBlocks: UInt32; ASums, AConstants: Pointer); {$IFNDEF MSWINDOWS}ms_abi_default;{$ENDIF}
 
 const
   ADLER_MOD = 65521;
@@ -47,7 +47,7 @@ var
   GBlocks: TAdlerBlocksProc;
 
 {$IF Defined(CPUX64)}
-procedure AdlerBlocksAvx2(AData: PByte; ANumBlocks: UInt32; ASums, AConstants: Pointer);
+procedure AdlerBlocksAvx2(AData: PByte; ANumBlocks: UInt32; ASums, AConstants: Pointer); {$IFNDEF MSWINDOWS}ms_abi_default;{$ENDIF}
 {$I asm\System.Hash.Adler32.BlocksAvx2.x64.inc}
 end;
 {$IFEND}

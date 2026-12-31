@@ -35,7 +35,7 @@ unit System.ZLib;
 interface
 
 uses
-  SysUtils, Classes, RtlConsts, System.Internal.ZLibRaw;
+  SysUtils, Classes, RTLConsts, System.Internal.ZLibRaw;
 
 type
   { uLong of the C library: 32 bits on Win64 (LLP64), 64 bits on Linux (LP64);

@@ -50,4 +50,5 @@
 
 - [앱을 패키지로 나누기](app-packages.md)
 - [DLL과 ActiveX 컨트롤 만들기](libraries.md)
+- [Linux 프로그램 빌드하기](linux-programs.md)
 - [GitHub Actions로 자동 빌드하기](github-actions.md)

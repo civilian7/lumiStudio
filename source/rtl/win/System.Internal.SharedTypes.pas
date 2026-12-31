@@ -293,7 +293,7 @@ implementation
   it), so before the rest of the RTL, and ended after it. Not in the platform's own tools (build-tools.ps1 builds
   their RTL with LUMI_TOOLS): they run with the environment the IDE set for the program it starts (LUMI_LEAKS),
   and lumidbg would write the program's report itself. }
-{$IFNDEF LUMI_TOOLS}
+{$IF not defined(LUMI_TOOLS) and defined(MSWINDOWS)}
 uses
   System.Internal.LeakTrack;
 {$ENDIF}

@@ -55,6 +55,7 @@ LUMI_API int __stdcall LumiPgsql_Close(HPgDB ADB);
 
 LUMI_API const wchar_t* __stdcall LumiPgsql_GetErrorMessage(HPgDB ADB);
 LUMI_API int __stdcall LumiPgsql_GetErrorCode(HPgDB ADB);
+LUMI_API const wchar_t* __stdcall LumiPgsql_GetSqlState(HPgDB ADB);
 LUMI_API int __stdcall LumiPgsql_Ping(HPgDB ADB);
 LUMI_API const wchar_t* __stdcall LumiPgsql_ServerVersion(HPgDB ADB);
 

@@ -2,12 +2,13 @@ unit LumiPe;
 
 { Imports and exports of PE files (executables, .fpl packages), to check at
   build time what Windows would otherwise find only when the program starts
-  (0xC0000139, entry point not found). }
+  (0xC0000139, entry point not found). Of ELF files (Linux' packages, lib<name>.so) the exports: ReadExports and
+  PackageUnitNames, on every system. }
 
 interface
 
 uses
-  SysUtils, Classes;
+  SysUtils, Classes, IOUtils;
 
 type
   TPeImport = record
@@ -19,10 +20,15 @@ type
     and the stack reserved for the main thread, in bytes }
   TPeSizes = record
     Code, Data, Debug, Stack: Int64;
+    { IMAGE_SUBSYSTEM_...: 2 windows, 3 a console }
+    Subsystem: Integer;
   end;
 
 { AFileName's sizes, its headers only read; False when it is not a 64-bit PE file or cannot be read }
 function ReadPeSizes(const AFileName: string; out ASizes: TPeSizes): Boolean;
+{ AFileName is a Windows program with a console (its subsystem); False for one with windows of its own, and when it is
+  not a 64-bit PE file or cannot be read }
+function IsConsoleProgram(const AFileName: string): Boolean;
 { by-name imports (ordinal imports are left out) }
 function ReadImports(const AFileName: string): TPeImports;
 { the modules it imports, each once: ordinal imports' too; ADelayed the ones it loads at the first call (the delay
@@ -32,7 +38,12 @@ function ReadExports(const AFileName: string): TStringList;
 { Imports of AFileName from packages (*.fpl) that the package (in the first of
   APackageDirs that has it) does not export: "module: name". }
 function MissingPackageImports(const AFileName: string; const APackageDirs: array of string): TStringArray;
-{ The units compiled into a package (.fpl), upper case, read from the names it exports (a package exports all its
+{ a file Linux runs or loads: by its first bytes }
+function IsElfFile(const AFileName: string): Boolean;
+{ The shared libraries an x86-64 ELF file is linked with (DT_NEEDED: librtl.so, libc.so.6), in the file's order; nil when it
+  is none, or needs none. }
+function ElfNeeded(const AFileName: string): TArray<string>;
+{ The units compiled into a package (.fpl, .so), upper case, read from the names it exports (a package exports all its
   symbols: UNIT_$$_NAME, RTTI_$UNIT_$$_NAME, INIT$_$UNIT ...) - the ones it contains and the ones the compiler put in
   without being told (note 13005: used, not in a required package). A unit that exports nothing (types and
   constants only) is not seen. }
@@ -55,6 +66,13 @@ type
     function U32(AOffset: Integer): Cardinal;
     function U64(AOffset: Integer): UInt64;
   end;
+
+function IsElfFile(const AFileName: string): Boolean;
+begin
+  var Stream := autofree TFileStream.Create(AFileName, fmOpenRead or fmShareDenyNone);
+  var Mark: Cardinal := 0;
+  Result := (Stream.Read(Mark, 4) = 4) and (Mark = $464C457F);
+end;
 
 function TPeImage.U16(AOffset: Integer): Word; begin Move(Bytes[AOffset], Result, 2); end;
 function TPeImage.U32(AOffset: Integer): Cardinal; begin Move(Bytes[AOffset], Result, 4); end;
@@ -130,6 +148,7 @@ begin
   ASizes.Code := Image.U32(Optional + 4);
   ASizes.Data := Int64(Image.U32(Optional + 8)) + Image.U32(Optional + 12);
   ASizes.Stack := Image.U64(Optional + 72);
+  ASizes.Subsystem := Image.U16(Optional + 68);
   for var Index := 0 to Image.U16(Header + 6) - 1 do
   begin
     var Entry := Optional + Image.U16(Header + 20) + Index * 40;
@@ -139,6 +158,12 @@ begin
       ASizes.Debug := ASizes.Debug + Image.U32(Entry + 16);
   end;
   Result := True;
+end;
+
+function IsConsoleProgram(const AFileName: string): Boolean;
+begin
+  var Sizes: TPeSizes;
+  Result := ReadPeSizes(AFileName, Sizes) and (Sizes.Subsystem = 3);
 end;
 
 function ReadImportModules(const AFileName: string; out ADelayed: TStringArray): TStringArray;
@@ -203,12 +228,94 @@ begin
   end;
 end;
 
+{ the names an x86-64 ELF file defines for others (.dynsym); AData: the whole file }
+procedure AddElfExports(const AData: TPeImage; ANames: TStringList);
+const
+  DynamicSymbols = 11;
+  SymbolSize = 24;
+begin
+  var Size := Length(AData.Bytes);
+  var Sections := Integer(AData.U64($28));
+  var EntrySize := AData.U16($3A);
+  var Count := AData.U16($3C);
+  if (Sections <= 0) or (EntrySize < 64) or (Int64(Sections) + Int64(Count) * EntrySize > Size) then
+    Exit;
+  for var Index := 0 to Count - 1 do
+  begin
+    var Section := Sections + Index * EntrySize;
+    if AData.U32(Section + 4) <> DynamicSymbols then
+      Continue;
+    var Symbols := AData.U64(Section + $18);
+    var Bytes := AData.U64(Section + $20);
+    var Link := AData.U32(Section + $28);
+    if (Link >= Count) or (Symbols > UInt64(Size)) or (Bytes > UInt64(Size) - Symbols) then
+      Exit;
+    var Texts := AData.U64(Sections + Integer(Link) * EntrySize + $18);
+    for var Symbol := 0 to Integer(Bytes div SymbolSize) - 1 do
+    begin
+      var Entry := Integer(Symbols) + Symbol * SymbolSize;
+      var Name := Texts + AData.U32(Entry);
+      { the section it is in; 0: another file's }
+      if (AData.U16(Entry + 6) <> 0) and (Name < UInt64(Size)) then
+        ANames.Add(AData.Text(Integer(Name)));
+    end;
+  end;
+end;
+
+function ElfNeeded(const AFileName: string): TArray<string>;
+const
+  DynamicSection = 6;
+  NeededTag = 1;
+  EntryBytes = 16;
+begin
+  Result := nil;
+  if not IsElfFile(AFileName) then
+    Exit;
+  var Data: TPeImage;
+  Data.Bytes := TFile.ReadAllBytes(AFileName);
+  var Size := Length(Data.Bytes);
+  if Size < 64 then
+    Exit;
+  var Sections := Integer(Data.U64($28));
+  var HeaderSize := Data.U16($3A);
+  var Count := Data.U16($3C);
+  if (Sections <= 0) or (HeaderSize < 64) or (Int64(Sections) + Int64(Count) * HeaderSize > Size) then
+    Exit;
+  for var I := 0 to Count - 1 do
+  begin
+    var Section := Sections + I * HeaderSize;
+    if Data.U32(Section + 4) <> DynamicSection then
+      Continue;
+    var Entries := Data.U64(Section + $18);
+    var Bytes := Data.U64(Section + $20);
+    var Link := Data.U32(Section + $28);
+    if (Link >= Count) or (Entries > UInt64(Size)) or (Bytes > UInt64(Size) - Entries) then
+      Exit;
+    var Texts := Data.U64(Sections + Integer(Link) * HeaderSize + $18);
+    for var K := 0 to Integer(Bytes div EntryBytes) - 1 do
+    begin
+      var Entry := Integer(Entries) + K * EntryBytes;
+      var Name := Texts + Data.U64(Entry + 8);
+      if (Data.U64(Entry) = NeededTag) and (Name < UInt64(Size)) then
+        Result := Result + [Data.Text(Integer(Name))];
+    end;
+  end;
+end;
+
 function ReadExports(const AFileName: string): TStringList;
 begin
   Result := TStringList.Create;
   Result.Sorted := True;
   Result.Duplicates := dupIgnore;
   Result.CaseSensitive := True;
+  if IsElfFile(AFileName) then
+  begin
+    var Whole: TPeImage;
+    Whole.Bytes := TFile.ReadAllBytes(AFileName);
+    if Length(Whole.Bytes) >= 64 then
+      AddElfExports(Whole, Result);
+    Exit;
+  end;
   var Image := LoadImage(AFileName);
   var Directory := Image.Offset(Image.U32(Image.DataDirectory));
   if Directory < 0 then

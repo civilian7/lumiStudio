@@ -159,7 +159,7 @@ type
     class procedure FarewellPosted(AOwner: Pointer; const AEvent: TBackendEvent); static;
   protected
     { the last reference may go in a handler of this very object }
-    function _Release: Integer; stdcall;
+    function _Release: Integer; {$IFDEF MSWINDOWS}stdcall{$ELSE}cdecl{$ENDIF};
   public
     constructor Create(const ATlsMode: TLineTlsMode = ltmNone); reintroduce;
     /// <summary>Disconnects and waits for running handlers to finish. If the last reference disappears inside its own

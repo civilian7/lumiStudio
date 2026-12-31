@@ -46,7 +46,7 @@ interface
     { a value <0 if str1<str2;        }
     {  0 when str1=str2               }
     { and a value >0 if str1>str2     }
-    function strcomp(str1,str2 : PAnsiChar) : SizeInt;
+    function strcomp(str1,str2 : PAnsiChar) : SizeInt; {$IFNDEF MSWINDOWS}ms_abi_default;{$ENDIF}
 
     { The same as strcomp, but at most l characters are compared  }
     function strlcomp(str1,str2 : PAnsiChar;l : SizeInt) : SizeInt;

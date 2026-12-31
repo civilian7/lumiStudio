@@ -157,8 +157,10 @@ implementation
 
 {$REGION 'uses'}
 uses
-  System.StrUtils,
-  Winapi.Windows;
+  {$IFDEF MSWINDOWS}
+  Winapi.Windows,
+  {$ENDIF}
+  System.StrUtils;
 {$ENDREGION}
 
 {$REGION 'numbers and messages'}

@@ -1,10 +1,12 @@
 """lumidbg attach on a running tests\\debugger\\Debuggee (--wait: it sleeps 3 s): attached, a breakpoint after
-the sleep hit, its value read, the end. Prints one line a check; exit code = failures."""
+the sleep hit, its value read, the end. Prints one line a check; exit code = failures.
+--wsl=<distribution>: the Linux program and debugger, in that distribution (session.py)."""
 import json, subprocess, sys, threading, queue, time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-EXE = ROOT / 'out' / 'tests' / 'debugger' / 'Debuggee.exe'
+WSL = next((a.split('=', 1)[1] for a in sys.argv[1:] if a.startswith('--wsl=')), '')
+EXE = ROOT / 'out' / 'tests' / 'debugger' / ('linux64/Debuggee' if WSL else 'Debuggee.exe')
 failures = 0
 
 
@@ -15,9 +17,19 @@ def check(ok, name, detail=''):
         failures += 1
 
 
-program = subprocess.Popen([str(EXE), '--wait'], stdout=subprocess.DEVNULL, cwd=str(EXE.parent))
+if WSL:
+    linux = lambda path: '/mnt/' + str(path)[0].lower() + str(path)[2:].replace('\\', '/')
+    # its process id first: the shell's own, which the program takes over
+    program = subprocess.Popen(['wsl', '-d', WSL, '--exec', 'sh', '-c', 'echo $$; exec "$0" --wait', linux(EXE)],
+                               stdout=subprocess.PIPE, text=True)
+    pid = program.stdout.readline().strip()
+    lumidbg = ['wsl', '-d', WSL, '--exec', linux(ROOT / 'bin' / 'linux64' / 'lumidbg')]
+else:
+    program = subprocess.Popen([str(EXE), '--wait'], stdout=subprocess.DEVNULL, cwd=str(EXE.parent))
+    pid = str(program.pid)
+    lumidbg = [str(ROOT / 'bin' / 'lumidbg.exe')]
 time.sleep(0.5)
-debugger = subprocess.Popen([str(ROOT / 'bin' / 'lumidbg.exe'), 'attach', str(program.pid)], stdin=subprocess.PIPE,
+debugger = subprocess.Popen([*lumidbg, 'attach', pid], stdin=subprocess.PIPE,
                             stdout=subprocess.PIPE, text=True, encoding='utf-8', bufsize=1)
 events = queue.Queue()
 

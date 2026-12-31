@@ -75,10 +75,16 @@ implementation
 
 {$REGION 'uses'}
 uses
+  {$IFDEF MSWINDOWS}
   System.Process,
   System.Win.Registry,
   Winapi.Windows;
+  {$ELSE}
+  System.SysConst;
+  {$ENDIF}
 {$ENDREGION}
+
+{$IFDEF MSWINDOWS}
 
 const
   DRIVERS_KEY = 'SOFTWARE\ODBC\ODBCINST.INI\ODBC Drivers';
@@ -116,6 +122,16 @@ begin
     LRegistry.Free;
   end;
 end;
+
+{$ELSE}
+
+{ 리눅스의 드라이버 목록(odbcinst.ini)은 아직 읽지 않는다. 빈 목록으로 답하면 "깔린 것이 없다"로 읽히므로 예외를 낸다. }
+class function TOdbcDrivers.Installed: TArray<string>;
+begin
+  raise ENotImplemented.CreateResFmt(@SNotOnThisSystem, ['TOdbcDrivers.Installed']);
+end;
+
+{$ENDIF}
 
 class function TOdbcDrivers.IsInstalled(const ADriverName: string): Boolean;
 begin
@@ -156,6 +172,7 @@ begin
   Result := IsInstalled(ODBC_SQLSERVER_18) or IsInstalled(ODBC_SQLSERVER_17);
 end;
 
+{$IFDEF MSWINDOWS}
 class function TOdbcDrivers.WingetAvailable: Boolean;
 begin
   var LOptions := TProcOptions.Create;
@@ -205,6 +222,21 @@ begin
     end;
   end;
 end;
+
+{$ELSE}
+
+{ winget 은 Windows 의 것 }
+class function TOdbcDrivers.WingetAvailable: Boolean;
+begin
+  Result := False;
+end;
+
+class function TOdbcDrivers.Install(const APackageId: string; out AMessage: string; ATimeoutMs: Cardinal): Boolean;
+begin
+  raise ENotImplemented.CreateResFmt(@SNotOnThisSystem, ['TOdbcDrivers.Install']);
+end;
+
+{$ENDIF}
 
 class function TOdbcDrivers.InstallSqlServerDriver(out AMessage: string; ATimeoutMs: Cardinal): Boolean;
 begin

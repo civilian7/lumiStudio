@@ -68,6 +68,9 @@ type
 
 implementation
 
+{$IFDEF LINUX}
+{$I Net.NetworkInterfaces.Linux.inc}
+{$ELSE}
 uses
   Winapi.Windows,
   Winapi.IpTypes,
@@ -247,6 +250,8 @@ begin
     FreeMem(LBuf);
   end;
 end;
+
+{$ENDIF}
 
 class function TNetworkInterfaces.GetLocalIPv4Addresses: TArray<string>;
 var

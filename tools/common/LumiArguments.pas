@@ -39,6 +39,9 @@ function CommandLineWords: TArray<string>;
 function CheckArguments(const AWords: TArray<string>; const ATakesOption: TOptionTest = nil;
   const AExtraUsage: string = ''): TArgumentsAnswer;
 
+{ the script that makes PowerShell complete lumi's commands, actions and options (lumi completion) }
+function CompletionScript: string;
+
 implementation
 
 {$REGION 'uses'}
@@ -62,22 +65,22 @@ type
 
 const
   { of everything that builds: what the IDE adds to its builds among them (--progress, --debug) }
-  BuildOptions = 'json fix format= config= debug progress ';
+  BuildOptions = 'json fix format= config= target= debug progress ';
   ReportOptions = 'json format= ';
 
   CommandUses: array of TCommandUse = [
-    (Command: 'lib'; Action: ''; Options: ReportOptions + 'all'; Least: 0; Most: 0;
-      Usage: '[--all] [--json]'),
+    (Command: 'lib'; Action: ''; Options: ReportOptions + 'all target='; Least: 0; Most: 0;
+      Usage: '[--all] [--target=win64|linux64] [--json]'),
     (Command: 'lib'; Action: 'list'; Options: ReportOptions; Least: 0; Most: 0;
       Usage: '[--json]'),
     (Command: 'lib'; Action: 'places'; Options: ReportOptions; Least: 0; Most: 0;
       Usage: ''),
-    (Command: 'lib'; Action: 'add'; Options: ReportOptions; Least: 1; Most: 1;
-      Usage: '<folder with packages.json> [--json]'),
+    (Command: 'lib'; Action: 'add'; Options: ReportOptions + 'target='; Least: 1; Most: 1;
+      Usage: '<folder with packages.json> [--target=win64|linux64] [--json]'),
     (Command: 'lib'; Action: 'remove'; Options: ReportOptions; Least: 1; Most: 1;
       Usage: '<folder with packages.json> [--json]'),
     (Command: 'build'; Action: ''; Options: BuildOptions + 'packages='; Least: 0; Most: 1;
-      Usage: '[project dir] [--config=name] [--debug] [--fix] [--json] [--format=msbuild|github|delphi]'),
+      Usage: '[project dir] [--config=name] [--target=win64|linux64] [--debug] [--fix] [--json] [--format=msbuild|github|delphi]'),
     (Command: 'rebuild'; Action: ''; Options: BuildOptions + 'packages='; Least: 0; Most: 1;
       Usage: '[project dir] [the options of build]'),
     (Command: 'check'; Action: ''; Options: BuildOptions; Least: 0; Most: 1;
@@ -158,6 +161,17 @@ const
       Usage: '<Name> [folder] [--kind=app|console|test|library|activex|package | --template=id] [--with=tests,ci] [--title=text] [--description=text] [--company=name] [--version=n] [--lang=ko|en] | --list [--json]'),
     (Command: 'add'; Action: ''; Options: 'unit= tests= template= lang= create json'; Least: 2; Most: 3;
       Usage: 'form|frame|datamodule|dialog|unit|test <Name> [project] [--unit=name] [--create] [--tests=folder] [--template=ok|login|about|duallist] [--lang=ko|en] [--json]'),
+    (Command: 'remove'; Action: ''; Options: 'delete json'; Least: 1; Most: 2;
+      Usage: '<Unit|Form> [project] [--delete] [--json]'),
+    (Command: 'rename'; Action: ''; Options: 'unit= json'; Least: 2; Most: 3;
+      Usage: '<OldName> <NewName> [project] [--unit=name] [--json]'),
+    (Command: 'info'; Action: ''; Options: 'json'; Least: 0; Most: 1;
+      Usage: '[project] [--json]'),
+    (Command: 'debug'; Action: ''; Options: BuildOptions + 'break= eval= hits= timeout= --'; Least: 0; Most: 1;
+      Usage: '[project dir] [--break=File.pas:line ...] [--eval=expr ...] [--hits=n] [--timeout=seconds] [--json] ' +
+        '[-- the program''s own arguments]'),
+    (Command: 'completion'; Action: ''; Options: ''; Least: 0; Most: 1;
+      Usage: '[powershell]'),
     (Command: 'doctor'; Action: ''; Options: 'json'; Least: 0; Most: 1;
       Usage: '[project] [--json]'),
     (Command: 'clean'; Action: ''; Options: 'json all dry-run'; Least: 0; Most: 1;
@@ -251,6 +265,93 @@ begin
   for var Use in CommandUses do
     if (Length(Result) = 0) or (Result[High(Result)] <> Use.Command) then
       Result := Result + [Use.Command];
+end;
+
+{ the choices a usage line writes as a|b|c, after AStart ("--name="); '' the first word of the line }
+function ChoicesOf(const AUsage, AStart: string): TArray<string>;
+begin
+  Result := nil;
+  var At := 1;
+  if AStart <> '' then
+  begin
+    At := Pos(AStart, AUsage);
+    if At = 0 then
+      Exit;
+    Inc(At, Length(AStart));
+  end;
+  var Stop := At;
+  while (Stop <= Length(AUsage)) and CharInSet(AUsage[Stop], ['a'..'z', '0'..'9', '|', '-']) do
+    Inc(Stop);
+  var Words := Copy(AUsage, At, Stop - At);
+  if Words.Contains('|') then
+    Result := Words.Split(['|']);
+end;
+
+function CompletionScript: string;
+
+  function Quoted(const AWords: TArray<string>): string;
+  begin
+    Result := '';
+    for var Word in AWords do
+      Result := Result + (if Result = '' then '' else ',') + '''' + Word + '''';
+    Result := '@(' + Result + ')';
+  end;
+
+begin
+  var Entries := '';
+  var Actions := '';
+  for var Command in CommandNames do
+  begin
+    var Words: TArray<string> := nil;
+    for var Use in CommandUses do
+      if Use.Command = Command then
+      begin
+        var Options: TArray<string> := nil;
+        for var Option in Use.Options.Split([' '], TStringSplitOptions.ExcludeEmpty) do
+          if Option <> '--' then
+          begin
+            var Name := Option.TrimRight(['=', '?', ':']);
+            var Choices := ChoicesOf(Use.Usage, '--' + Name + '=');
+            for var Choice in Choices do
+              Options := Options + ['--' + Name + '=' + Choice];
+            if Choices = nil then
+              Options := Options + ['--' + Name + (if Option.EndsWith('=') then '=' else '')];
+          end;
+        var Key := Command;
+        if Use.Action <> '' then
+        begin
+          Words := Words + [Use.Action];
+          Key := Command + ' ' + Use.Action;
+        end
+        else
+          Words := Words + ChoicesOf(Use.Usage, '');
+        Entries := Entries + '    ''' + Key + ''' = ' + Quoted(Options) + sLineBreak;
+      end;
+    if Words <> nil then
+      Actions := Actions + '    ''' + Command + ''' = ' + Quoted(Words) + sLineBreak;
+  end;
+  Result := string.Join(sLineBreak, [
+    '# lumi completion powershell | Out-String | Invoke-Expression   (in $PROFILE to keep it)',
+    'Register-ArgumentCompleter -Native -CommandName lumi, lumi.exe -ScriptBlock {',
+    '  param($wordToComplete, $commandAst, $cursorPosition)',
+    '  $commands = ' + Quoted(CommandNames + ['help']),
+    '  $actions = @{', Actions.TrimRight, '  }',
+    '  $options = @{', Entries.TrimRight, '  }',
+    '  $words = @($commandAst.CommandElements | ForEach-Object { $_.ToString() })',
+    '  $given = $words.Count - 1',
+    '  if ($wordToComplete) { $given-- }',
+    '  $list = @()',
+    '  if ($given -le 0) { $list = $commands }',
+    '  else {',
+    '    $command = $words[1]',
+    '    $key = $command',
+    '    if ($given -ge 2 -and $options.ContainsKey("$command $($words[2])")) { $key = "$command $($words[2])" }',
+    '    if ($wordToComplete.StartsWith(''-'')) { $list = $options[$key] }',
+    '    elseif ($given -eq 1) { if ($command -eq ''help'') { $list = $commands } else { $list = $actions[$command] } }',
+    '  }',
+    '  $list | Where-Object { $_ -and $_.StartsWith($wordToComplete) } |',
+    '    ForEach-Object { [System.Management.Automation.CompletionResult]::new($_) }',
+    '}']);
 end;
 
 function IsHelp(const AWord: string): Boolean;

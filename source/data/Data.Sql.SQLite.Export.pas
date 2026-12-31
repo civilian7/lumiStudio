@@ -48,11 +48,33 @@ implementation
 uses
   System.Lang,
   System.IOUtils,
+  {$IFDEF MSWINDOWS}
   Winapi.Windows,
+  {$ELSE}
+  BaseUnix,
+  Unix,
+  System.Internal.LinuxIo,
+  {$ENDIF}
   System.AppInfo,
   System.Log,
   System.Utils;
 {$ENDREGION}
+
+{$IFDEF LINUX}
+{ ATarget is ASource from here on, whole on the disk before it takes the name; False: errno }
+function ReplaceWithFile(const ASource, ATarget: string): Boolean;
+begin
+  var Descriptor := fpOpen(LinuxPath(ASource), O_RDONLY or O_CLOEXEC);
+  if Descriptor < 0 then
+    Exit(False);
+  Result := fpFSync(Descriptor) = 0;
+  var Error := fpgeterrno;
+  fpClose(Descriptor);
+  fpseterrno(Error);
+  if Result then
+    Result := fpRename(LinuxPath(ASource), LinuxPath(ATarget)) = 0;
+end;
+{$ENDIF}
 
 type
   /// <summary>SQLite 덤프 처리 중 발생하는 오류.</summary>
@@ -451,8 +473,12 @@ begin
 
     { 여기까지 왔으면 임시 파일이 온전하다 — MoveFileEx(MOVEFILE_REPLACE_EXISTING)
       로 원자적 교체(덮어쓰기). NTFS 에서 OS 가 단일 트랜잭션으로 처리한다. }
+{$IFDEF LINUX}
+    if not ReplaceWithFile(LTempFile, AFileName) then
+{$ELSE}
     if not MoveFileExW(PWideChar(LTempFile), PWideChar(AFileName),
          MOVEFILE_REPLACE_EXISTING or MOVEFILE_WRITE_THROUGH) then
+{$ENDIF}
     begin
       RaiseLastOSError;
     end;

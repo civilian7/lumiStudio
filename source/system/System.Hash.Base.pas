@@ -109,7 +109,7 @@ var
   GSelectorCount: Integer;
 
 {$IF Defined(CPUX64)}
-procedure CpuIdQuery(ALeaf, ASubLeaf: UInt32; out AResult: TCpuIdResult);
+procedure CpuIdQuery(ALeaf, ASubLeaf: UInt32; out AResult: TCpuIdResult); {$IFNDEF MSWINDOWS}ms_abi_default;{$ENDIF}
 asm
   .PUSHNV RBX
   mov eax, ecx
@@ -121,7 +121,7 @@ asm
   mov dword ptr [r8 + 12], edx
 end;
 
-procedure XGetBvQuery(out AResult: UInt64);
+procedure XGetBvQuery(out AResult: UInt64); {$IFNDEF MSWINDOWS}ms_abi_default;{$ENDIF}
 asm
   .noframe
   mov r8, rcx

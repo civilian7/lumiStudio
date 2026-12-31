@@ -1,7 +1,9 @@
 package netbase;
 
 { The ground of the network (source\net): failures and addresses, URLs and texts, connections as handles with
-  their two lanes, limits of time, threads, names, listening. One unit knows the system: Net.Backend.Windows. No TLS
+  their two lanes, limits of time, threads, names, listening. One unit knows the system: Net.Backend.Windows, or
+  Net.Backend.Linux (what a package contains on Linux only is in its .linux.inc: the tools that read packages do not
+  follow an include, and see what Windows has). No TLS
   and no HTTP. Over it: tlsbase (TLS), httpbase (HTTP), httptls (https for the client), httpserver. Run-only. }
 {$RUNONLY}
 {$I package.inc}
@@ -19,7 +21,8 @@ contains
   Net.Threads,
   Net.Deadlines,
   Net.Protocol,
-  Net.Backend.Windows,
+  {$IFDEF MSWINDOWS}Net.Backend.Windows,{$ENDIF}
+  {$IFDEF LINUX}{$I netbase.linux.inc}{$ENDIF}
   Net.Pool,
   Net.Links,
   Net.Listener;

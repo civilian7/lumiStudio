@@ -383,7 +383,7 @@ end;
 /// <summary><c>AP</c> 부터 <c>ASet</c> 의 글자가 처음 나오는 자리. 8글자씩 SSE2 로 비교한다.</summary>
 /// <remarks>주의: 멈출 글자에 #0 이 있어야 한다 — 끝 표시 없이 문자열 밖까지 읽는다. 16바이트 정렬 단위로
 ///   읽으므로 페이지를 넘지 않고, 시작 앞의 바이트는 비트를 밀어 버린다.</remarks>
-function ScanSet(AP: PChar; ASet: Pointer): PChar;
+function ScanSet(AP: PChar; ASet: Pointer): PChar; {$IFNDEF MSWINDOWS}ms_abi_default;{$ENDIF}
 asm
   mov      r10, rcx
   mov      r8, rcx

@@ -25,6 +25,11 @@ function ActiveBranches(const ATokens: TArray<TToken>): TArray<TToken>;
 { "(case X of ... end)": a case expression in brackets written with its end }
 function BracketedCaseHasEnd(const ATokens: TArray<TToken>; AAt: Integer): Boolean;
 
+var
+  { what ActiveBranches reads a text for: a program for Linux, else one for Windows. The IDE sets it as a project opens or
+    its target changes }
+  IsForLinux: Boolean = False;
+
 implementation
 
 function SyntaxError(ALine, AColumn: Integer; const AMessage: string): TSyntaxError;
@@ -204,8 +209,9 @@ type
   TAnswer = (anNo, anYes, anUnknown);
 
 const
-  { what the compiler defines by itself for the programs the IDE builds }
-  TargetSymbols: array of string = ['MSWINDOWS', 'WINDOWS', 'WIN64', 'CPUX64', 'CPUX86_64', 'CPUAMD64', 'CPU64'];
+  { what the compiler defines by itself for the programs lumi builds }
+  WindowsSymbols: array of string = ['MSWINDOWS', 'WINDOWS', 'WIN64', 'CPUX64', 'CPUX86_64', 'CPUAMD64', 'CPU64'];
+  LinuxSymbols: array of string = ['LINUX', 'UNIX', 'POSIX', 'CPUX64', 'CPUX86_64', 'CPUAMD64', 'CPU64'];
 
 { the expression of an $IF or $ELSEIF: DEFINED(X) with NOT, AND, OR and brackets. Anything else in it (a constant, a
   comparison, DECLARED) is unknown, and so is the whole when it hangs on that }
@@ -287,7 +293,7 @@ begin
   Result := Either;
 end;
 
-{ conditional compilation as one build sees it: a symbol is defined by the compiler (TargetSymbols) or by $DEFINE in the
+{ conditional compilation as one build sees it: a symbol is defined by the compiler for the target (IsForLinux) or by $DEFINE in the
   text, $IFDEF, $IFNDEF and $IF go by that; an $IF that hangs on something else takes its branch. One branch may hold the
   begin (or bracket) and another the end: the branches taken are the text }
 function ActiveBranches(const ATokens: TArray<TToken>): TArray<TToken>;
@@ -297,7 +303,7 @@ type
   end;
 begin
   Result := nil;
-  var Defined: TArray<string> := TargetSymbols;
+  var Defined: TArray<string> := if IsForLinux then LinuxSymbols else WindowsSymbols;
   var Branches: TArray<TBranch> := nil;
   var Outer := False;
   for var Token in ATokens do

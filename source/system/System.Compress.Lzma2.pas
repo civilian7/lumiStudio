@@ -68,7 +68,11 @@ implementation
 uses
   System.Math,
   System.Lang,
+{$IFDEF MSWINDOWS}
   Win32.System.SystemInformation,
+{$ELSE}
+  System.IOUtils,
+{$ENDIF}
   System.Compress,
   System.Compress.Codec;
 {$ENDREGION}
@@ -80,6 +84,7 @@ end;
 
 { bytes the program may take without making the computer slow }
 function MemoryLimit: Int64;
+{$IFDEF MSWINDOWS}
 begin
   var Status: MEMORYSTATUSEX;
   FillChar(Status, SizeOf(Status), 0);
@@ -88,6 +93,15 @@ begin
     Exit(Int64(1) shl 30);
   Result := Min(Int64(Status.ullAvailPhys), Int64(Status.ullAvailPageFile)) div 2;
 end;
+{$ELSE}
+begin
+  Result := Int64(1) shl 30;
+  { MemAvailable:   12345678 kB }
+  for var Line in TFile.ReadAllLines('/proc/meminfo') do
+    if Line.StartsWith('MemAvailable:') then
+      Exit(StrToInt64Def(Line.Substring(13).Replace('kB', '').Trim, Result div 512) * 512);
+end;
+{$ENDIF}
 
 { TLzma2Plan }
 

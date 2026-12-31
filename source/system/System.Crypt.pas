@@ -6,6 +6,22 @@
 ///     signatures and sealed boxes made by libsodium are read as they are. There is no external DLL.
 ///     All methods are thread-safe (no shared mutable state, per-call handles).
 /// </summary>
+/// <remarks>
+///   <para>On Linux AES-256-GCM is that of OpenSSL 3 (libcrypto.so.3; the format is the same, so each system reads what the
+///   other encrypted), random numbers come from the kernel's getrandom, and ProtectData uses a key file instead of DPAPI: 32
+///   random bytes, made by the first ProtectData (mode 0600).</para>
+///   <list type="bullet">
+///     <item><c>dsMachine</c>: <c>/etc/lumi/machine.key</c> (the variable <c>LUMI_MACHINE_KEY</c> names another).</item>
+///     <item><c>dsUser</c>: <c>$XDG_CONFIG_HOME/lumi/user.key</c>, else <c>~/.config/lumi/user.key</c>.</item>
+///   </list>
+///   <para>Warning: this is weaker than DPAPI. The key is a file, tied to no logon password or hardware, so whoever has both
+///   the key file and the protected data can read it (a removed disk, a backup with both, root). It guards against losing the
+///   data alone: keep the key file out of the backup or apart. Unlike on Windows, <c>dsMachine</c> is read not by every
+///   account of the computer but only by those that can read the key file (its owner and root).</para>
+///   <para>A key file that is a link, belongs to neither root nor us, or that others can read or write, or whose folder
+///   others can write, is not used: ECryptError. Without the key file the data is lost. Neither system reads what the other
+///   protected with ProtectData.</para>
+/// </remarks>
 unit System.Crypt;
 
 interface
@@ -211,7 +227,15 @@ implementation
 
 {$REGION 'uses'}
 uses
+{$IFDEF MSWINDOWS}
   Winapi.Windows,
+{$ELSE}
+  BaseUnix,
+  dl,
+  Syscall,
+  System.Internal.LinuxIo,
+  System.Internal.OsApi,
+{$ENDIF}
   System.NetEncoding,
   System.Base64,
   System.CrashReport,
@@ -225,6 +249,7 @@ uses
 {$ENDREGION}
 
 {$REGION 'CNG (bcrypt.dll) 바인딩'}
+{$IFDEF MSWINDOWS}
 const
   bcrypt = 'bcrypt.dll';
   BCRYPT_AES_ALGORITHM    = 'AES';
@@ -234,10 +259,14 @@ const
   BCRYPT_USE_SYSTEM_PREFERRED_RNG = $00000002;
   BCRYPT_AUTH_MODE_CHAIN_CALLS_FLAG = $00000001;
   BCRYPT_INIT_AUTH_MODE_INFO_VERSION = 1;
+{$ENDIF}
+
+const
   { 저장된 값(암호문 머리, 해시 문자열)이 말하는 PBKDF2 반복 횟수의 상한 — 그 값은 남이 만든 것일 수 있고, 태그·해시를
     확인하기 전에 그만큼 돈다($7FFFFFFF 이면 멈춘 것과 같다). }
   MaxStoredIterations = 10000000;
 
+{$IFDEF MSWINDOWS}
 type
   BCRYPT_AUTHENTICATED_CIPHER_MODE_INFO = record
     cbSize: ULONG;
@@ -355,6 +384,10 @@ begin
 end;
 {$ENDREGION}
 
+{$ELSE}
+{$I System.Crypt.Linux.inc}
+{$ENDIF}
+
 {$REGION 'TCrypt'}
 const
   CMagic: array[0..3] of Byte = (Ord('S'), Ord('C'), Ord('C'), Ord('1'));
@@ -386,7 +419,15 @@ class function TCrypt.RandomBytes(ALen: Integer): TBytes;
 begin
   SetLength(Result, ALen);
   if ALen > 0 then
+{$IFDEF MSWINDOWS}
     CheckNT(BCryptGenRandom(0, @Result[0], ALen, BCRYPT_USE_SYSTEM_PREFERRED_RNG), 'GenRandom');
+{$ELSE}
+  begin
+    var LStatus := OsRandomBytes(@Result[0], ALen);
+    if LStatus <> 0 then
+      raise ECryptError.Create(SysErrorMessage(LStatus));
+  end;
+{$ENDIF}
 end;
 
 class function TCrypt.PBKDF2(const APassword, ASalt: TBytes; AIterations, ADkLen: Integer; AAlgo: THashAlgo): TBytes;
@@ -514,6 +555,7 @@ begin
 end;
 
 class function TCrypt.ProtectData(const AData: TBytes; AScope: TDPAPIScope): TBytes;
+{$IFDEF MSWINDOWS}
 var
   LIn, LOut: DATA_BLOB;
   LFlags: DWORD;
@@ -537,8 +579,14 @@ begin
     LocalFree(HLOCAL(LOut.pbData));
   end;
 end;
+{$ELSE}
+begin
+  Result := ProtectWithKeyFile(AData, nil, AScope);
+end;
+{$ENDIF}
 
 class function TCrypt.UnprotectData(const AData: TBytes): TBytes;
+{$IFDEF MSWINDOWS}
 var
   LIn, LOut: DATA_BLOB;
 begin
@@ -555,8 +603,14 @@ begin
     LocalFree(HLOCAL(LOut.pbData));
   end;
 end;
+{$ELSE}
+begin
+  Result := UnprotectWithKeyFile(AData, nil);
+end;
+{$ENDIF}
 
 class function TCrypt.ProtectDataWithEntropy(const AData, AEntropy: TBytes; AScope: TDPAPIScope): TBytes;
+{$IFDEF MSWINDOWS}
 begin
   var LIn: DATA_BLOB;
   LIn.cbData := Length(AData);
@@ -591,8 +645,14 @@ begin
     LocalFree(HLOCAL(LOut.pbData));
   end;
 end;
+{$ELSE}
+begin
+  Result := ProtectWithKeyFile(AData, AEntropy, AScope);
+end;
+{$ENDIF}
 
 class function TCrypt.UnprotectDataWithEntropy(const AData, AEntropy: TBytes): TBytes;
+{$IFDEF MSWINDOWS}
 begin
   var LIn: DATA_BLOB;
   LIn.cbData := Length(AData);
@@ -620,6 +680,11 @@ begin
     LocalFree(HLOCAL(LOut.pbData));
   end;
 end;
+{$ELSE}
+begin
+  Result := UnprotectWithKeyFile(AData, AEntropy);
+end;
+{$ENDIF}
 
 { ── API 키 보호 (구 SCAICrypto 통합) ── }
 var
@@ -844,6 +909,9 @@ var
   CryptResStrings: array[0..13] of TResStringItem;
 
 initialization
+{$IFNDEF MSWINDOWS}
+  InitCriticalSection(CryptoLock);
+{$ENDIF}
   CryptResStrings[0].Res := @SNtStatusFailed; CryptResStrings[0].Name := 'SNtStatusFailed';
   CryptResStrings[1].Res := @SAes256KeyMustBe32Bytes; CryptResStrings[1].Name := 'SAes256KeyMustBe32Bytes';
   CryptResStrings[2].Res := @SAesGcmNonceMustBe12Bytes; CryptResStrings[2].Name := 'SAesGcmNonceMustBe12Bytes';
@@ -862,5 +930,8 @@ initialization
 
 finalization
   UnregisterLangStrings(CryptResStrings);
+{$IFNDEF MSWINDOWS}
+  DoneCriticalSection(CryptoLock);
+{$ENDIF}
 
 end.

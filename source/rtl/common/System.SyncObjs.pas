@@ -25,10 +25,10 @@ unit System.SyncObjs;
 interface
 
 uses
-  system.timespan,
+  System.TimeSpan,
   DateUtils,
   Classes, // TThread
-  sysutils, Types;
+  SysUtils, Types;
 
 type
   PSecurityAttributes = Pointer;
@@ -220,6 +220,10 @@ type
 
 {$IFNDEF NO_SEMAPHORE_SUPPORT}
   TSemaphore = class(THandleObject)
+{$IFNDEF MSWINDOWS}
+   private
+     FSemaphore: TLightweightSemaphore; // this process's own: named ones are not implemented
+{$ENDIF}
    public
      constructor Create(aUseCOMWait: boolean = false); overload;
      constructor Create(aAttributes: PSecurityAttributes; aInitial, aMaximum: Integer;const aName: string;aUseCOMWait: boolean = false); overload;
@@ -236,6 +240,9 @@ type
 {$IFNDEF NO_MUTEX_SUPPORT}
   TMutex = class(THandleObject)
   private
+{$IFNDEF MSWINDOWS}
+    FOwner: TObject; // its monitor is the mutex: recursive and owned by a thread, this process's own
+{$ENDIF}
   public
     constructor Create(aUseCOMWait: Boolean = False); overload;
     constructor Create(aAttributes: PSecurityAttributes; aInitialOwner: Boolean; const aName: string; aUseCOMWait: Boolean = False); overload;
@@ -336,7 +343,12 @@ Type
     EOSError. }
   TLightweightMREW = record
   private
+{$IFDEF MSWINDOWS}
     FLock: Pointer;
+{$ELSE}
+    FLock: array[0..6] of QWord; // glibc's pthread_rwlock_t on x86_64; all zero is its initialiser
+    procedure CheckResult(Code: Integer);
+{$ENDIF}
   public
     class operator Initialize(var Lock: TLightweightMREW);
     procedure BeginRead;
@@ -344,12 +356,20 @@ Type
     procedure EndRead;
     procedure BeginWrite;
     function TryBeginWrite: Boolean; overload;
+{$IFNDEF MSWINDOWS}
+    function TryBeginRead(Timeout: Cardinal): Boolean; overload;
+    function TryBeginWrite(Timeout: Cardinal): Boolean; overload;
+{$ENDIF}
     procedure EndWrite;
   end;
 
 implementation
 
-uses System.Internal.WinRtl; { the platform: winrtl, not FPC's windows unit }
+uses
+{$IFDEF MSWINDOWS}
+  System.Internal.WinRtl, { the platform: winrtl, not FPCs windows unit }
+{$ENDIF}
+  SysConst;
 
 
 Resourcestring
@@ -838,6 +858,7 @@ begin
 end;
 
 class function THandleObject.WaitForMultiple(const HandleObjs: THandleObjectArray; Timeout: Cardinal; AAll: Boolean; out SignaledObj: THandleObject; UseCOMWait: Boolean = False; Len: Integer = 0): TWaitResult;
+{$ifdef MSWINDOWS}
 const COWAIT_DEFAULT = 0;
       COWAIT_WAITALL = 1;
       RPC_S_CALLPENDING = HRESULT($80010115);
@@ -906,6 +927,13 @@ begin
       Result := wrError;
   end;
 end;
+{$else}
+{ waiting on several handles at once is Windows' own }
+begin
+  SignaledObj:=nil;
+  raise ENotImplemented.CreateResFmt(@SNotOnThisSystem, ['THandleObject.WaitForMultiple']);
+end;
+{$endif}
 
 destructor THandleObject.Destroy;
 begin
@@ -922,6 +950,10 @@ begin
   if Name<>'' then
     FHandle:=TEventHandle(CreateEventW(EventAttributes,AManualReset,InitialState,PWideChar(Name)))
   else
+  {$ELSEIF NOT DEFINED(MSWINDOWS)}
+  { a name other processes open the event by: without it the event would be this process's own, silently }
+  if Name<>'' then
+    raise ENotImplemented.CreateResFmt(@SNotOnThisSystem, ['TEventObject with a name']);
   {$ENDIF}
     FHandle := BasicEventCreate(EventAttributes, AManualReset, InitialState, Name);
   if (FHandle=Nil) then
@@ -1129,6 +1161,7 @@ begin
   Create(Nil,1,1,'',aUseComWait);
 end;
 
+{$IFDEF MSWINDOWS}
 constructor TSemaphore.Create(aAttributes: PSecurityAttributes; aInitial, aMaximum: Integer; const aName: string; aUseCOMWait: boolean = false);
 
 var
@@ -1202,6 +1235,49 @@ begin
   if not ReleaseSemaphore(PtrUint(FHandle),aCount,@Result) then
     RaiseLastOSError;
 end;
+{$ELSE}
+
+constructor TSemaphore.Create(aAttributes: PSecurityAttributes; aInitial, aMaximum: Integer; const aName: string; aUseCOMWait: boolean = false);
+begin
+  { a name other processes open it by: without it the semaphore would be this process's own, silently }
+  if aName<>'' then
+    raise ENotImplemented.CreateResFmt(@SNotOnThisSystem, ['TSemaphore with a name']);
+  FSemaphore:=TLightweightSemaphore.Create(aInitial,aMaximum);
+end;
+
+constructor TSemaphore.Create(aAccess: Cardinal; aInherit: Boolean; const aName: string; aUseCOMWait: Boolean = False);
+begin
+  raise ENotImplemented.CreateResFmt(@SNotOnThisSystem, ['opening a TSemaphore by name']);
+end;
+
+destructor TSemaphore.Destroy;
+begin
+  FSemaphore.Free;
+  inherited Destroy;
+end;
+
+function TSemaphore.WaitFor(aTimeout: Cardinal = INFINITE): TWaitResult;
+begin
+  Result:=FSemaphore.WaitFor(aTimeout);
+end;
+
+procedure TSemaphore.Acquire;
+begin
+  WaitFor(INFINITE);
+end;
+
+procedure TSemaphore.Release;
+begin
+  Release(1);
+end;
+
+function TSemaphore.Release(aCount: Integer): Integer;
+begin
+  if (aCount<1) then
+    raise ESyncObjectException.CreateFmt(SErrInvalidReleaseCount, [aCount]);
+  Result:=FSemaphore.Release(aCount);
+end;
+{$ENDIF}
 
 {$ENDIF NO_SEMAPHORE_SUPPORT}
 
@@ -1217,6 +1293,7 @@ begin
   Create(Nil,False,'',aUseComWait);
 end;
 
+{$IFDEF MSWINDOWS}
 constructor TMutex.Create(aAttributes: PSecurityAttributes; aInitialOwner: Boolean; const aName: string; aUseCOMWait: Boolean = False);
 
 var
@@ -1277,6 +1354,46 @@ begin
   if not ReleaseMutex(PtrUInt(FHandle)) then
     RaiseLastOSError;
 end;
+{$ELSE}
+
+constructor TMutex.Create(aAttributes: PSecurityAttributes; aInitialOwner: Boolean; const aName: string; aUseCOMWait: Boolean = False);
+begin
+  if aName<>'' then
+    raise ENotImplemented.CreateResFmt(@SNotOnThisSystem, ['TMutex with a name']);
+  FOwner:=TObject.Create;
+  if aInitialOwner then
+    TMonitor.Enter(FOwner);
+end;
+
+constructor TMutex.Create(aAccess: Cardinal; aInherit: Boolean; const aName: string; aUseCOMWait: Boolean = False);
+begin
+  raise ENotImplemented.CreateResFmt(@SNotOnThisSystem, ['opening a TMutex by name']);
+end;
+
+destructor TMutex.Destroy;
+begin
+  FOwner.Free;
+  Inherited;
+end;
+
+function TMutex.WaitFor(aTimeout: Cardinal): TWaitResult;
+begin
+  if TMonitor.Enter(FOwner,aTimeout) then
+    Result:=wrSignaled
+  else
+    Result:=wrTimeout;
+end;
+
+procedure TMutex.Acquire;
+begin
+  WaitFor(INFINITE);
+end;
+
+procedure TMutex.Release;
+begin
+  TMonitor.Exit(FOwner);
+end;
+{$ENDIF}
 {$ENDIF NO_MUTEX_SUPPORT}
 
 { TLockGuard }
@@ -1551,6 +1668,7 @@ begin
   FillChar(Lock.FLock,SizeOf(Lock.FLock),0);
 end;
 
+{$IFDEF MSWINDOWS}
 { Slim reader/writer locks, Windows Vista and later.  A zeroed pointer is
   SRWLOCK_INIT. }
 procedure AcquireSRWLockExclusive(var SRWLock: Pointer); stdcall; external 'kernel32' name 'AcquireSRWLockExclusive';
@@ -1589,6 +1707,116 @@ procedure TLightweightMREW.EndWrite;
 begin
   ReleaseSRWLockExclusive(FLock);
 end;
+{$ELSE}
+type
+  { struct timespec }
+  TLockDeadline = record
+    Seconds, Nanoseconds: Int64;
+  end;
+
+function pthread_rwlock_rdlock(lock: Pointer): Integer; cdecl; external 'pthread';
+function pthread_rwlock_wrlock(lock: Pointer): Integer; cdecl; external 'pthread';
+function pthread_rwlock_tryrdlock(lock: Pointer): Integer; cdecl; external 'pthread';
+function pthread_rwlock_trywrlock(lock: Pointer): Integer; cdecl; external 'pthread';
+function pthread_rwlock_timedrdlock(lock: Pointer; var deadline: TLockDeadline): Integer; cdecl; external 'pthread';
+function pthread_rwlock_timedwrlock(lock: Pointer; var deadline: TLockDeadline): Integer; cdecl; external 'pthread';
+function pthread_rwlock_unlock(lock: Pointer): Integer; cdecl; external 'pthread';
+function clock_gettime(clock: Integer; var time: TLockDeadline): Integer; cdecl; external 'c';
+
+function LockDeadline(Timeout: Cardinal): TLockDeadline;
+begin
+  { the timed locks count on the real-time clock (0) }
+  clock_gettime(0, Result);
+  Result.Nanoseconds := Result.Nanoseconds + Int64(Timeout mod 1000) * 1000000;
+  Result.Seconds := Result.Seconds + Timeout div 1000 + Result.Nanoseconds div 1000000000;
+  Result.Nanoseconds := Result.Nanoseconds mod 1000000000;
+end;
+
+procedure TLightweightMREW.CheckResult(Code: Integer);
+begin
+  if Code <> 0 then
+    RaiseLastOSError(Code);
+end;
+
+procedure TLightweightMREW.BeginRead;
+begin
+  CheckResult(pthread_rwlock_rdlock(@FLock));
+end;
+
+{ 16 = EBUSY, 110 = ETIMEDOUT }
+function TLightweightMREW.TryBeginRead: Boolean;
+var
+  Code: Integer;
+begin
+  Code := pthread_rwlock_tryrdlock(@FLock);
+  Result := Code = 0;
+  if Code <> 16 then
+    CheckResult(Code);
+end;
+
+function TLightweightMREW.TryBeginRead(Timeout: Cardinal): Boolean;
+var
+  Code: Integer;
+  Deadline: TLockDeadline;
+begin
+  if Timeout = 0 then
+    Exit(TryBeginRead);
+  if Timeout = INFINITE then
+  begin
+    BeginRead;
+    Exit(True);
+  end;
+  Deadline := LockDeadline(Timeout);
+  Code := pthread_rwlock_timedrdlock(@FLock, Deadline);
+  Result := Code = 0;
+  if Code <> 110 then
+    CheckResult(Code);
+end;
+
+procedure TLightweightMREW.EndRead;
+begin
+  CheckResult(pthread_rwlock_unlock(@FLock));
+end;
+
+procedure TLightweightMREW.BeginWrite;
+begin
+  CheckResult(pthread_rwlock_wrlock(@FLock));
+end;
+
+function TLightweightMREW.TryBeginWrite: Boolean;
+var
+  Code: Integer;
+begin
+  Code := pthread_rwlock_trywrlock(@FLock);
+  Result := Code = 0;
+  if Code <> 16 then
+    CheckResult(Code);
+end;
+
+function TLightweightMREW.TryBeginWrite(Timeout: Cardinal): Boolean;
+var
+  Code: Integer;
+  Deadline: TLockDeadline;
+begin
+  if Timeout = 0 then
+    Exit(TryBeginWrite);
+  if Timeout = INFINITE then
+  begin
+    BeginWrite;
+    Exit(True);
+  end;
+  Deadline := LockDeadline(Timeout);
+  Code := pthread_rwlock_timedwrlock(@FLock, Deadline);
+  Result := Code = 0;
+  if Code <> 110 then
+    CheckResult(Code);
+end;
+
+procedure TLightweightMREW.EndWrite;
+begin
+  CheckResult(pthread_rwlock_unlock(@FLock));
+end;
+{$ENDIF}
 
 
 end.

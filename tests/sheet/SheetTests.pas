@@ -118,7 +118,7 @@ implementation
 uses
   System.Zip,
   System.Math,
-  Winapi.Windows,
+  System.Internal.OsApi,
   Data.Sheet.Formulas,
   Data.Sheet.Tables,
   Data.Sheet.TableStyles,
@@ -909,7 +909,7 @@ begin
   Chk.AreEqual(88, FSheet.DefaultColWidth, 'no sheetFormatPr');
 
   { a font of the theme is the one for the language of the screen }
-  if GetUserDefaultUILanguage and $3FF = LANG_KOREAN then
+  if string(OsDisplayLanguage).StartsWith('ko') then
   begin
     ReadFile('<sz val="11"/><name val="Calibri"/><scheme val="minor"/>', '', Cols,
       '<a:latin typeface="Impact"/><a:ea typeface="Arial"/><a:font script="Jpan" typeface="Arial"/><a:font script="Hang" typeface="Verdana"/>');
@@ -1207,7 +1207,7 @@ end;
 
 procedure TSheetTests.ThemeFontsKept;
 begin
-  if GetUserDefaultUILanguage and $3FF <> LANG_KOREAN then
+  if not string(OsDisplayLanguage).StartsWith('ko') then
     Exit;
   ReadFile('<sz val="11"/><name val="Calibri"/>', '', '', '<a:latin typeface="Impact"/><a:ea typeface="Verdana"/>');
   var Style := FBook.StyleAt(0);

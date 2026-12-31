@@ -28,6 +28,7 @@ interface
 {$modeswitch typehelpers}
 {$modeswitch advancedrecords}
 
+{$IFDEF MSWINDOWS}
 uses
   System.Internal.WinRtl; { the platform: the Windows API from its Win32.* bindings, not FPCs windows unit }
 
@@ -56,6 +57,9 @@ const
 {$define SYSUTILS_HAS_ANSISTR_ENVVAR_IMPL}
 { OS has a unicodestring/two byte environment variable API }
 {$define SYSUTILS_HAS_UNICODESTR_ENVVAR_IMPL}
+{$ELSE}
+{$I System.SysUtils.LinuxH.inc}
+{$ENDIF}
 
 { Include platform independent interface part }
 {
@@ -664,7 +668,7 @@ function CompareStr(const S1, S2: string): Integer; overload;
 function CompareStr(const S1, S2: string; LocaleOptions: TLocaleOptions): Integer; overload;{$ifdef SYSUTILSINLINE}inline;{$endif}
 function CompareMemRange(P1, P2: Pointer; Length: PtrUInt): integer;{$ifdef SYSUTILSINLINE}inline;{$endif}
 function CompareMem(P1, P2: Pointer; Length: PtrUInt): Boolean;{$ifdef SYSUTILSINLINE}inline;{$endif}
-function CompareText(const S1, S2: string): Integer; overload;
+function CompareText(const S1, S2: string): Integer; overload; {$IFNDEF MSWINDOWS}ms_abi_default;{$ENDIF}
 function CompareText(const S1, S2: string; LocaleOptions: TLocaleOptions): Integer; overload;{$ifdef SYSUTILSINLINE}inline;{$endif}
 function SameText(const s1,s2:String):Boolean; overload;{$ifdef SYSUTILSINLINE}inline;{$endif}
 function SameText(const s1,s2:String; LocaleOptions: TLocaleOptions):Boolean; overload;{$ifdef SYSUTILSINLINE}inline;{$endif}
@@ -996,6 +1000,9 @@ type
 
    THandle = System.THandle;
 
+   { a module is System's pointer-sized one, not the API binding's (elsewhere than Windows a THandle is 32 bits) }
+   HMODULE = System.HMODULE;
+
    { Delphi's unit has the name, and code qualifies it (System.SysUtils.TBytes): System's type, not another one }
    TBytes = System.TBytes;
 
@@ -1092,11 +1099,13 @@ type
    EExternal = class(Exception)
    { OS-provided exception record is stored on stack and has very limited lifetime.
      Therefore store a complete copy. }
+{$IFDEF MSWINDOWS}
    private
      FExceptionRecord: TExceptionRecord;
      function GetExceptionRecord: PExceptionRecord;
    public
      property ExceptionRecord : PExceptionRecord read GetExceptionRecord;
+{$ENDIF}
    end;
 
    { integer math exceptions }
@@ -1294,7 +1303,7 @@ function StrLCopy(dest,source : PAnsiChar;maxlen : SizeInt) : PAnsiChar;overload
 function StrECopy(dest,source : PAnsiChar) : PAnsiChar;
 function StrEnd(p : PAnsiChar) : PAnsiChar;
 function StrCat(dest,source : PAnsiChar) : PAnsiChar;
-function StrComp(str1,str2 : PAnsiChar) : SizeInt;
+function StrComp(str1,str2 : PAnsiChar) : SizeInt; {$IFNDEF MSWINDOWS}ms_abi_default;{$ENDIF}
 function StrLComp(str1,str2 : PAnsiChar;l : SizeInt) : SizeInt;
 function StrIComp(str1,str2 : PAnsiChar) : SizeInt;
 function StrMove(dest,source : PAnsiChar;l : SizeInt) : PAnsiChar; overload;
@@ -1749,10 +1758,18 @@ Type
 
   // Some operating systems need FindHandle to be a Pointer
 
+{$IFDEF MSWINDOWS}
   // Some operating systems need extra find data.
     {$define SEARCHREC_USEFINDDATA}
     {$define SYMLINKREC_USEFINDDATA}
     TFindData = TWin32FindDataW;
+{$ELSE}
+  { Linux: a search is a pointer to the open folder; the times of TDateTimeInfoRec, in seconds since 1970 }
+    {$define FINDHANDLE_IS_POINTER}
+    TFindData = record
+      CreationTime, LastAccessTime, LastWriteTime: Int64;
+    end;
+{$ENDIF}
 {$ifdef netware_clib}
     TFindData = TNetwareFindData;
     {$define SEARCHREC_USEFINDDATA}
@@ -4147,7 +4164,11 @@ const
 {$ENDIF}
 
 type
+{$IFDEF MSWINDOWS}
   TSystemTime = System.Internal.WinRtl.TSystemTime;
+{$ELSE}
+  TSystemTime = System.Internal.SharedTypes.TSystemTime;
+{$ENDIF}
 
   EWin32Error = class(Exception)
   public
@@ -4169,9 +4190,11 @@ var
   EraNames: array [1..MaxEraCount] of String;
   EraYearOffsets: array [1..MaxEraCount] of Integer;
 
+{$IFDEF MSWINDOWS}
 var
   GetDiskFreeSpaceEx: function(Directory: PWideChar; var FreeAvailable, TotalSpace: TLargeInteger;
     TotalFree: PLargeInteger): BOOL; stdcall = @System.Internal.WinRtl.GetDiskFreeSpaceExW;
+{$ENDIF}
 { Compatibility with Delphi }
 function Win32Check(res:boolean):boolean;inline;
 function WinCheck(res:boolean):boolean;
@@ -4227,6 +4250,15 @@ function LoadPackage(const Name: string): HMODULE;
 procedure UnloadPackage(Module: HMODULE);
 { Delphi's: the module (the program or a package) whose image holds AClass - where its form file's resource is }
 function FindClassHInstance(AClass: TClass): HMODULE;
+{$IFNDEF MSWINDOWS}
+{ The module whose image holds Address (on Windows it is System's). Here the program is 0, as HInstance is, and so is
+  an address of no module }
+function FindHInstance(Address: Pointer): HMODULE;
+{ The handle of a library that is loaded already, by its file name or path; 0 when it is not }
+function GetModuleHandle(const ModuleName: string): HMODULE;
+{ For those told of a module's unloading: P lies in Module's image, or in none that is still there }
+function IsStaleModuleAddress(P: Pointer; Module: HMODULE): Boolean;
+{$ENDIF}
 { Delphi's: the module whose resources AInstance's are (a language's resource module there; here AInstance) }
 function FindResourceHInstance(AInstance: HMODULE): HMODULE;
 { The module the program's own resources and window classes belong to: the program, also in the code of a package - or
@@ -4259,11 +4291,18 @@ procedure EndExpectedMemoryLeaks;
 implementation
 
   uses
-    sysconst,
+    SysConst,
     System.Internal.FloatText,
+{$IFDEF MSWINDOWS}
     System.Internal.WinDirs,
     System.Internal.LeakTrack;
+{$ELSE}
+    { cthreads first: threads work in every program, as on Windows - what uses this unit need not name it.
+      cwstring: the string manager (iconv, the C library's collation) }
+    cthreads, baseunix, unix, unixtype, unixutil, unixcp, linux, errors, dl, cwstring, System.Internal.LinuxMonitor;
+{$ENDIF}
 
+{$IFDEF MSWINDOWS}
 function RegisterExpectedMemoryLeak(P: Pointer): Boolean;
 begin
   Result := ExpectLeak(P, True);
@@ -4283,11 +4322,16 @@ procedure EndExpectedMemoryLeaks;
 begin
   ExpectLeaks(False);
 end;
+{$ELSE}
+{$I System.SysUtils.LeakLinux.inc}
+{$ENDIF}
 
 
+{$IFDEF MSWINDOWS}
 var
   FindExInfoDefaults : TFINDEX_INFO_LEVELS = FindExInfoStandard;
   FindFirstAdditionalFlags : DWord = 0;
+{$ENDIF}
 
 function WinCheck(res:boolean):boolean;
   begin
@@ -4356,6 +4400,7 @@ procedure RemoveModuleUnloadProc(Proc: TModuleUnloadProc);
   end;
 
 
+{$IFDEF MSWINDOWS}
 function GetPkgInitFinalTable(Module: HMODULE): PPkgInitFinalTable;
   begin
     Result:=PPkgInitFinalTable(GetProcAddress(Module,'INITFINAL'));
@@ -4424,6 +4469,9 @@ procedure RegisterModuleThreadvars(Module: HMODULE);
   begin
   end;
 {$endif}
+{$ELSE}
+{$I System.SysUtils.ModuleImageLinux.inc}
+{$ENDIF}
 
 
 { The string constants of Module's units, before the units are initialized: the values of the WideString ones, which
@@ -4433,7 +4481,10 @@ procedure RegisterModuleThreadvars(Module: HMODULE);
 procedure InitializeModuleStrings(Module: HMODULE);
 {$if declared(RegisterResourceStringTables)}
   begin
+    { only where a WideString is COM's, whose constants have no value until set }
+{$if declared(InitializeWideConstants)}
     InitializeWideConstants(GetProcAddress(Module,'FPC_WIDEINITTABLES'));
+{$endif}
     RegisterResourceStringTables(GetProcAddress(Module,'FPC_RESOURCESTRINGTABLES'),
       GetProcAddress(Module,'FPC_RESSTRINITTABLES'));
   end;
@@ -4455,6 +4506,7 @@ procedure ReleaseModuleStrings(Module: HMODULE);
 {$endif}
 
 
+{$IFDEF MSWINDOWS}
 { The exit procedures a going module added (AddExitProc) run now, as its end, and leave the list: left there, the
   program's end called into an image that was gone (a console host that loaded and unloaded a package requiring
   vcl: an access violation as it ended). }
@@ -4471,6 +4523,7 @@ procedure RunModuleExitProcs(Module: HMODULE);
   begin
   end;
 {$endif}
+{$ENDIF}
 
 
 procedure InitializePackage(Module: HMODULE);
@@ -4558,6 +4611,7 @@ procedure AddModule(var List: TModuleList; Module: HMODULE);
   end;
 
 
+{$IFDEF MSWINDOWS}
 { the files a module's import table names }
 function ImportedNames(Module: HMODULE): TStringArray;
   var
@@ -4773,6 +4827,32 @@ function MissingProcedure(const FileName: string; var Seen: string): string;
       FreeLibrary(mapped);
     end;
   end;
+{$ELSE}
+{ the loaded libraries a module's dynamic section names; 0 is the program }
+function ImportedModules(Module: HMODULE): TModuleList;
+  var
+    tables : TElfTables;
+    entry : PElfDyn;
+    imported : Pointer;
+  begin
+    Result:=nil;
+    tables:=ReadElfTables(Module);
+    entry:=PElfDyn(tables.Map^.l_ld);
+    while entry^.Tag<>ELF_DT_NULL do
+      begin
+        if entry^.Tag=ELF_DT_NEEDED then
+          begin
+            imported:=dlopen(tables.Strings+entry^.Value,RTLD_NOW or RTLD_NOLOAD);
+            if imported<>nil then
+              begin
+                dlclose(imported);
+                AddModule(Result,HMODULE(imported));
+              end;
+          end;
+        Inc(entry);
+      end;
+  end;
+{$ENDIF}
 
 
 type
@@ -4922,6 +5002,7 @@ procedure ReleaseRequired(User: HMODULE);
   end;
 
 
+{$IFDEF MSWINDOWS}
 procedure WriteExitNote(const Text: string);
   begin
     try
@@ -5008,9 +5089,13 @@ function LoadPackage(const Name: string): HMODULE;
       raise;
     end;
   end;
+{$ELSE}
+{$I System.SysUtils.PackageLinux.inc}
+{$ENDIF}
 
 
 function FindClassHInstance(AClass: TClass): HMODULE;
+{$ifdef MSWINDOWS}
   var
     Module: HMODULE;
   begin
@@ -5019,6 +5104,11 @@ function FindClassHInstance(AClass: TClass): HMODULE;
       GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,PWideChar(Pointer(AClass)),Module) then
       Result:=Module;
   end;
+{$else}
+  begin
+    Result:=FindHInstance(Pointer(AClass));
+  end;
+{$endif}
 
 
 function FindResourceHInstance(AInstance: HMODULE): HMODULE;
@@ -5111,6 +5201,7 @@ procedure UnloadPackage(Module: HMODULE);
   end;
 
 
+{$IFDEF MSWINDOWS}
 function CheckWin32Version(Major : Integer): Boolean;
   begin
     Result:=CheckWin32Version(Major,0)
@@ -5165,14 +5256,20 @@ function GetFileVersion(const AFileName:UnicodeString):Cardinal;
     if bufp<>@buf then
       freemem(bufp);
   end;
+{$ENDIF}
 
 {$define HASCREATEGUID}
 {$define HASEXPANDUNCFILENAME}
 
 {$DEFINE FPC_NOGENERICANSIROUTINES}
 
+{$IFDEF MSWINDOWS}
 {$DEFINE FPC_FEXPAND_UNC} (* UNC paths are supported *)
 {$DEFINE FPC_FEXPAND_DRIVES} (* Full paths begin with drive specification *)
+{$ELSE}
+{$DEFINE FPC_FEXPAND_TILDE} (* ~ is the home folder *)
+{$DEFINE OS_FILEISREADONLY} (* by the access rights, not an attribute *)
+{$ENDIF}
 
 function ConvertEraYearString(Count ,Year,Month,Day : integer) : string; forward;
 function ConvertEraString(Count ,Year,Month,Day : integer) : string; forward;
@@ -6650,6 +6747,7 @@ begin
 end;
 
 
+{$IFDEF MSWINDOWS}
 function FindDataTimeToDateTime(constref aFileTime: FILETIME; out aResult: TDateTime): Boolean;
 var
   st, lt: TSystemTime;
@@ -6689,7 +6787,9 @@ function TDateTimeInfoRec.GetTimeStamp: TDateTime;
 begin
     FindDataTimeToDateTime(Data.ftLastWriteTime,Result)
 end;
-
+{$ELSE}
+{$I System.SysUtils.TimeInfoLinux.inc}
+{$ENDIF}
 
 { TUnicodeSearchRec }
 
@@ -8275,7 +8375,7 @@ end;
     S1 = S2  = 0     }
 
 {$push}{$asmmode intel}
-function CompareText(const S1, S2: string): Integer; overload; assembler; nostackframe;
+function CompareText(const S1, S2: string): Integer; overload; assembler; nostackframe; {$IFNDEF MSWINDOWS}ms_abi_default;{$ENDIF}
 asm
   cmp rcx,rdx
   je @@TextSame
@@ -8422,7 +8522,7 @@ end;
 {$push}{$asmmode intel}
 { The inline caller checks equal lengths and identity. This equality-only
   leaf receives the count once and needs no string headers or ordering. }
-function SameTextContents(A, B: Pointer; Count: SizeInt): Boolean; assembler; nostackframe;
+function SameTextContents(A, B: Pointer; Count: SizeInt): Boolean; assembler; nostackframe; {$IFNDEF MSWINDOWS}ms_abi_default;{$ENDIF}
 asm
   test r8,r8
   jz @@SameTrue
@@ -10063,6 +10163,12 @@ begin
 end;
 
 
+{$ifdef FPC_HAS_TYPE_EXTENDED}
+{ where Currency is a float for the compiler, Val reads one as an Extended: an amount beyond the ends was the lowest one
+  and no error, and a half went to the even neighbour. This is the routine it calls elsewhere }
+function ValCurrency(const S: ShortString; out Code: ValSInt): Currency; external name 'FPC_VAL_CURRENCY_SHORTSTR';
+{$endif}
+
 { The number in S: the ends trimmed, the decimal separator (the first one) as its point.  Nothing is allocated on the
   way - the trim is a pair of bounds.  The separator is not whitespace, whatever it is otherwise, so the trim stops there.
 
@@ -10077,6 +10183,10 @@ Var
   DS,TS,Point : Char;
   Buf : ShortString;
   I : Integer;
+{$ifdef FPC_HAS_TYPE_EXTENDED}
+  Number : Double;
+  Code : ValSInt;
+{$endif}
 
 Begin
   L:=Length(S);
@@ -10108,7 +10218,18 @@ Begin
     Point:='.';
 
   case ValueType of
+{$ifdef FPC_HAS_TYPE_EXTENDED}
+    { an Extended of 80 bits (not the Double it is on Win64): the Double that is read, widened }
+    fvExtended:
+      begin
+        Number:=0;
+        Result:=TextToDouble(PChar(Pointer(S))+(Lo-1),L,Point,0,Number);
+        Extended(Value):=Number;
+      end;
+    fvDouble,fvReal:
+{$else}
     fvDouble,fvExtended,fvReal:
+{$endif}
       Result:=TextToDouble(PChar(Pointer(S))+(Lo-1),L,Point,0,Double(Value));
     fvSingle:
       Result:=TextToSingle(PChar(Pointer(S))+(Lo-1),L,Point,0,Single(Value));
@@ -10129,7 +10250,14 @@ Begin
       Buf[P-Lo+1]:='.';
     Buf[0]:=AnsiChar(L);
     if ValueType=fvCurrency then
+{$ifdef FPC_HAS_TYPE_EXTENDED}
+      begin
+        Currency(Value):=ValCurrency(Buf,Code);
+        E:=Code;
+      end
+{$else}
       Val(Buf,Currency(Value),E)
+{$endif}
     else
       Val(Buf,Comp(Value),E);
     Result:=(E=0);
@@ -10244,11 +10372,8 @@ End;
 
 
 const
-{$ifdef FPC_HAS_TYPE_EXTENDED}
-  maxdigits = 17;
-{$else}
+  { Delphi's default, also where Extended has 80 bits }
   maxdigits = 15;
-{$endif}
   { what a Double needs to read back as the same value; Delphi gives as many
     when asked: Format('%.17g', [1/3]) is 0.33333333333333331 }
   maxdoubledigits = 17;
@@ -10490,7 +10615,12 @@ Begin
   DS:=FormatSettings.DecimalSeparator;
   { Nan and the infinities are the same text in every format }
   if (ValueType<>fvCurrency) and
+{$ifdef FPC_HAS_TYPE_EXTENDED}
+     { every caller passes an Extended, here one of 80 bits }
+     (TExtended80Rec(Value).Exp = $7FFF) then
+{$else}
      (PQWord(@Value)^ and $7FF0000000000000=$7FF0000000000000) then
+{$endif}
     begin
     FixedText(Extended(Aligned(Value)),False,0,GeneralText);
     SetAsciiResult(GeneralText);
@@ -11240,6 +11370,10 @@ begin
       { a Double or a Single: what is shown of it is ruled in System.Internal.FloatText, as for FloatToStrF }
       if ValueType = fvSingle then
         Number := Single(Value)
+{$ifdef FPC_HAS_TYPE_EXTENDED}
+      else if ValueType = fvExtended then
+        Number := Extended(Value)
+{$endif}
       else
         Number := Double(Value);
       Result.Digits[0] := #0;
@@ -13397,10 +13531,11 @@ var
   eastasiainited : boolean;
 
   procedure InitEastAsia;
-  var     ALCID : LCID;
+  var  {$IFDEF MSWINDOWS}   ALCID : LCID;{$ENDIF}
          PriLangID , SubLangID : Word;
 
   begin
+{$IFDEF MSWINDOWS}
     ALCID := GetThreadLocale;
     PriLangID := ALCID and $3FF;
     if (PriLangID>0) then
@@ -13410,6 +13545,10 @@ var
           PriLangID := SysLocale.PriLangID;
           SubLangID := SysLocale.SubLangID;
         end;
+{$ELSE}
+    PriLangID := SysLocale.PriLangID;
+    SubLangID := SysLocale.SubLangID;
+{$ENDIF}
     isEnable_E_Format := (PriLangID = LANG_JAPANESE)
                   or
                   (PriLangID = LANG_KOREAN)
@@ -13749,6 +13888,7 @@ begin
 end ;
 
 
+{$IFDEF MSWINDOWS}
 Function DateTimeToFileDate(DateTime : TDateTime) : Int64;
 
 Var YY,MM,DD,H,m,s,msec : Word;
@@ -13769,6 +13909,9 @@ Function UniversalToFileDate(DateTime : TDateTime) : int64;
 begin
   Result := DateTimeToFileDate(UniversalTimeToLocal(DateTime));
 end;
+{$ELSE}
+{$I System.SysUtils.FileDateLinux.inc}
+{$ENDIF}
 
 function CurrentYear: Word;
 var
@@ -13778,6 +13921,7 @@ begin
   Result := SysTime.Year;
 end;
 
+{$IFDEF MSWINDOWS}
 Function FileDateToDateTime (Filedate : Int64) : TDateTime;
 
 Var Date,Time : Word;
@@ -13794,6 +13938,7 @@ Function FileDateToUniversal (Filedate : Int64) : TDateTime;
 begin
   Result := LocalTimeToUniversal(FileDateToDateTime(Filedate));
 end;
+{$ENDIF}
 
 function TryStrToDate(const S: ShortString; out Value: TDateTime): Boolean;
 begin
@@ -16451,11 +16596,14 @@ end;
 { TMBCSEncoding }
 
 procedure TMBCSEncoding.ConvertToBytes(Chars: PUnicodeChar; CharCount: Integer; out Value: RawByteString);
+{$IFDEF MSWINDOWS}
 var
   I: Integer;
+{$ENDIF}
 begin
   if FWCharToMBFlags<>0 then
     begin
+{$IFDEF MSWINDOWS}
     Value:='';
     if CharCount=0 then
       Exit;
@@ -16466,16 +16614,22 @@ begin
     if WideCharToMultiByte(CodePage,FWCharToMBFlags,Chars,CharCount,PAnsiChar(Value),I,nil,nil)=0 then
       raise EEncodingError.Create('Character conversion failed');
     Exit;
+{$ELSE}
+    raise ENotImplemented.CreateResFmt(@SNotOnThisSystem, ['TMBCSEncoding with conversion flags']);
+{$ENDIF}
     end;
   widestringmanager.Unicode2AnsiMoveProc(Chars,Value,CodePage,CharCount);
 end;
 
 procedure TMBCSEncoding.ConvertToChars(Bytes: PByte; ByteCount: Integer; out Value: UnicodeString);
+{$IFDEF MSWINDOWS}
 var
   I: Integer;
+{$ENDIF}
 begin
   if FMBToWCharFlags<>0 then
     begin
+{$IFDEF MSWINDOWS}
     Value:='';
     if ByteCount=0 then
       Exit;
@@ -16486,6 +16640,9 @@ begin
     if MultiByteToWideChar(CodePage,FMBToWCharFlags,PAnsiChar(Bytes),ByteCount,PWideChar(Value),I)=0 then
       raise EEncodingError.Create('Byte conversion failed');
     Exit;
+{$ELSE}
+    raise ENotImplemented.CreateResFmt(@SNotOnThisSystem, ['TMBCSEncoding with conversion flags']);
+{$ENDIF}
     end;
   widestringmanager.Ansi2UnicodeMoveProc(PAnsiChar(Bytes),CodePage,Value,ByteCount);
 end;
@@ -18016,17 +18173,21 @@ begin
   inherited CreateFmt(fmt,args);
 end;
 
+{$IFDEF MSWINDOWS}
 function EExternal.GetExceptionRecord: PExceptionRecord;
 begin
   result:=@FExceptionRecord;
 end;
+{$ENDIF}
 
 function ExceptionLineAddress(ExceptObject: TObject; ExceptAddr: CodePointer): CodePointer;
 begin
   Result:=ExceptAddr;
+{$IFDEF MSWINDOWS}
   if (ExceptAddr<>nil) and (ExceptObject is EExternal) and
      (CodePointer(EExternal(ExceptObject).FExceptionRecord.ExceptionAddress)=ExceptAddr) then
     Result:=CodePointer(PtrUInt(ExceptAddr)+1);
+{$ENDIF}
 end;
 
 
@@ -18507,6 +18668,7 @@ begin
 end;
 
 
+{$IFDEF MSWINDOWS}
 function SafeLoadLibrary(const FileName: AnsiString; ErrorMode: DWord = SEM_NOOPENFILEERRORBOX): HMODULE;
 
 var
@@ -18551,6 +18713,9 @@ begin
   SetLength(Buffer, ResultLength);
   Result := Buffer;
 end;
+{$ELSE}
+{$I System.SysUtils.ModuleLinux.inc}
+{$ENDIF}
 
 { Beep support }
 
@@ -18772,7 +18937,7 @@ Function GetCompiledPlatform : TOSVersion.TPlatform;
 
 begin
   Result:=pfOther;
-  Result:=pfWindows;
+  Result:={$IFDEF MSWINDOWS}pfWindows{$ELSE}pfLinux{$ENDIF};
   {$IFDEF Netware}
   Result:=pfNetware;
   {$ENDIF}
@@ -18876,6 +19041,7 @@ begin
     end;
 end;
 
+{$IFDEF MSWINDOWS}
 { UUID generation. }
 
 function CoCreateGuid(out guid: TGUID): HResult; stdcall; external 'ole32.dll' name 'CoCreateGuid';
@@ -20779,4 +20945,8 @@ Finalization
   DoneExceptions;
   if Assigned(ExitLastProc) then
     ExitLastProc();
+{$ELSE}
+{$I System.SysUtils.Linux.inc}
+{$ENDIF}
+
 end.

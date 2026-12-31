@@ -688,7 +688,7 @@ var
 function ReportImageSize(const ABytes: TBytes; out AWidth, AHeight: Integer): Boolean;
 
 { the warning of a report whose font is not on this machine }
-function ReportFontReplaced(const AFamily: string): string;
+function ReportFontReplaced(AFonts: TReportFonts; const AFamily: string): string;
 
 implementation
 
@@ -749,9 +749,9 @@ const
   TotalKinds: array[TReportTotalKind] of TReportAggregate = (raSum, raAvg, raMin, raMax, raCount);
 
 {$REGION 'helpers'}
-function ReportFontReplaced(const AFamily: string): string;
+function ReportFontReplaced(AFonts: TReportFonts; const AFamily: string): string;
 begin
-  Result := SRes(@SReportFontReplaced, [AFamily, ReportFallbackFamily]);
+  Result := SRes(@SReportFontReplaced, [AFamily, AFonts.Fallback]);
 end;
 
 function ReportImageSize(const ABytes: TBytes; out AWidth, AHeight: Integer): Boolean;
@@ -7852,7 +7852,7 @@ begin
     end;
 
     for var Family in FPages.Fonts.Substituted do
-      FPages.Warnings.Add(ReportFontReplaced(Family));
+      FPages.Warnings.Add(ReportFontReplaced(FPages.Fonts, Family));
     Result := FPages;
     ForgetLinks;
     SendLog;

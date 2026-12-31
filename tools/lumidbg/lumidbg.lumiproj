@@ -1,0 +1,6 @@
+{
+  "main": "lumidbg.pas",
+  "target": "linux64",
+  "paths": ["."],
+  "outputDir": "$(LUMI)/bin"
+}

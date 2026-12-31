@@ -153,10 +153,14 @@ uses
   System.DateUtils,
   System.Hash,
   System.Lang,
-  System.ZLib,
+  {$IFDEF MSWINDOWS}
   Winapi.Windows,
   Winapi.ActiveX,
-  Winapi.Wincodec;
+  Winapi.Wincodec,
+  {$ELSE}
+  Reporting.PictureFiles,
+  {$ENDIF}
+  System.ZLib;
 {$ENDREGION}
 
 resourcestring
@@ -210,6 +214,7 @@ begin
 end;
 
 {$REGION 'pictures'}
+{$IFDEF MSWINDOWS}
 { the interfaces live here: gone before COM is closed }
 function ReadPicture(const ABytes: TBytes; out AWidth, AHeight: Integer; out AColors, AAlphas: TBytes): Boolean;
 begin
@@ -267,6 +272,26 @@ begin
       CoUninitialize;
   end;
 end;
+{$ELSE}
+{ of a JPEG only the size }
+function DecodePicture(const ABytes: TBytes; out AWidth, AHeight: Integer; out AColors, AAlphas: TBytes): Boolean;
+begin
+  Result := ReadPictureFile(ABytes, AWidth, AHeight, AColors, AAlphas);
+end;
+
+{ is it Adobe's (Photoshop)? Its JPEG of four colours holds them the other way round, 255 is no ink }
+function IsAdobeJpeg(const ABytes: TBytes): Boolean;
+begin
+  Result := False;
+  var Place := 2;
+  while (Place + 9 < Length(ABytes)) and (ABytes[Place] = $FF) and (ABytes[Place + 1] <> $DA) do
+  begin
+    if (ABytes[Place + 1] = $EE) and (TEncoding.ANSI.GetString(ABytes, Place + 4, 5) = 'Adobe') then
+      Exit(True);
+    Inc(Place, 2 + (ABytes[Place + 2] shl 8) + ABytes[Place + 3]);
+  end;
+end;
+{$ENDIF}
 
 { a JPEG's colours: 1 or 3 go into the PDF as they are }
 function JpegChannels(const ABytes: TBytes): Integer;
@@ -718,6 +743,23 @@ begin
       '/Filter/DCTDecode', [Width, Height, if Channels = 1 then 'DeviceGray' else 'DeviceRGB']), ABytes, False);
     Exit;
   end;
+
+  {$IFNDEF MSWINDOWS}
+  { ink colours: Windows makes them red, green and blue, here whatever shows the PDF does it }
+  if Channels = 4 then
+  begin
+    PutStream(ANumber, Format('/Type/XObject/Subtype/Image/Width %d/Height %d/ColorSpace/DeviceCMYK/BitsPerComponent 8' +
+      '%s/Filter/DCTDecode', [Width, Height, if IsAdobeJpeg(ABytes) then '/Decode[1 0 1 0 1 0 1 0]' else '']), ABytes, False);
+    Exit;
+  end;
+  { a JPEG of a kind that no PDF has, with two colours }
+  if Colors = nil then
+  begin
+    Width := 1;
+    Height := 1;
+    Colors := [255, 255, 255];
+  end;
+  {$ENDIF}
 
   var MaskEntry := '';
   if Alphas <> nil then

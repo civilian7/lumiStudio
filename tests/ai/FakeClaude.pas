@@ -20,19 +20,24 @@ uses
   System.SysUtils,
   System.Classes,
   System.IOUtils,
+  {$IFDEF MSWINDOWS}
   Winapi.Windows;
+  {$ELSE}
+  System.Process;
+  {$ENDIF}
 
+{$IFDEF MSWINDOWS}
 type
   TArguments = array[0..255] of PWideChar;
   PArguments = ^TArguments;
 
 function CommandLineToArgvW(ACommandLine: PWideChar; var ACount: Integer): PArguments; stdcall; external 'shell32.dll';
+{$ENDIF}
 
 procedure Say(const ALine: string);
 begin
   var Bytes := TEncoding.UTF8.GetBytes(ALine + #10);
-  var Written: DWORD;
-  WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), Bytes[0], Length(Bytes), Written, nil);
+  FileWrite(StdOutputHandle, Bytes[0], Length(Bytes));
 end;
 
 procedure SayError(const AFields, AResultFields: string);
@@ -63,16 +68,25 @@ begin
   var Input := autofree TMemoryStream.Create;
   var Buffer: TBytes;
   SetLength(Buffer, 65536);
-  var Count: DWORD := 0;
-  while ReadFile(GetStdHandle(STD_INPUT_HANDLE), Buffer[0], Length(Buffer), Count, nil) and (Count > 0) do
+  repeat
+    var Count := FileRead(StdInputHandle, Buffer[0], Length(Buffer));
+    if Count <= 0 then
+      Break;
     Input.WriteBuffer(Buffer[0], Count);
+  until False;
 
   var Called := autofree TStringList.Create;
+  Called.LineBreak := #13#10;
+  {$IFDEF MSWINDOWS}
   { by the C runtime's rules, as claude.exe reads them; ParamStr does not know \" }
   var ArgumentCount: Integer := 0;
   var Arguments := CommandLineToArgvW(GetCommandLineW, ArgumentCount);
   for var I := 1 to ArgumentCount - 1 do
     Called.Add('arg=' + string(Arguments[I]));
+  {$ELSE}
+  for var I := 1 to ParamCount do
+    Called.Add('arg=' + ParamStr(I));
+  {$ENDIF}
   for var Name in ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDECODE', 'CLAUDE_CONFIG_DIR',
     'CLAUDE_CODE_MAX_OUTPUT_TOKENS'] do
     Called.Add('env ' + Name + '=' + GetEnvironmentVariable(Name));
@@ -94,6 +108,7 @@ begin
   end
   else if Script = 'silent' then
   begin
+    {$IFDEF MSWINDOWS}
     SetEnvironmentVariableW(ScriptVariable, 'child');
     var Startup := Default(TStartupInfoW);
     Startup.cb := SizeOf(Startup);
@@ -101,10 +116,18 @@ begin
     var CommandLine := '"' + ParamStr(0) + '"';
     UniqueString(CommandLine);
     CreateProcessW(nil, PWideChar(CommandLine), nil, nil, False, 0, nil, nil, Startup, Child);
+    var ChildId := Child.dwProcessId;
+    {$ELSE}
+    var Options := TProcOptions.Create;
+    Options.PutEnv(ScriptVariable, 'child');
+    var Child := autofree TProcess.Create(ParamStr(0), [], Options);
+    Child.Start;
+    var ChildId := Child.Pid;
+    {$ENDIF}
     { the test reads the same file over and over: no writing while it is open there }
     for var I := 1 to 200 do
       try
-        TFile.WriteAllText(GetEnvironmentVariable(RecordVariable), IntToStr(Child.dwProcessId));
+        TFile.WriteAllText(GetEnvironmentVariable(RecordVariable), IntToStr(ChildId));
         Break;
       except
         on EStreamError do

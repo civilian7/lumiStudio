@@ -380,7 +380,8 @@ begin
   Result.Big := 9007199254740993;
   Result.Huge := 12345678901234567890;
   Result.Small := 200;
-  Result.Ratio := 0.1 + 0.2;
+  { 0.1 + 0.2 in Doubles: the sum of the constants has 80 bits where Extended has them }
+  Result.Ratio := 0.30000000000000004;
   Result.Thin := 0.1;
   Result.Price := 1234.5678;
   Result.Enabled := False;
@@ -572,8 +573,8 @@ begin
   { what is no amount stays the Double it was }
   var Other := autofree ParseJsonObject('{"a":1500,"b":0.1,"c":123456789012345.123456,"d":1e300,"e":922337203685478}');
   Chk.IsTrue(Other.Types['a'] = jdtInt, 'a whole number');
-  Chk.IsTrue(Other.F['c'] = 123456789012345.123456, 'more than four decimals');
-  Chk.IsTrue(Other.F['d'] = 1e300, 'a large number');
+  Chk.IsTrue(Other.F['c'] = Double(123456789012345.123456), 'more than four decimals');
+  Chk.IsTrue(Other.F['d'] = Double(1e300), 'a large number');
   for var Key in ['d', 'e'] do
   begin
     var Raised := False;

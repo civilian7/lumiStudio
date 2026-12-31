@@ -29,18 +29,23 @@ unit System.Classes;
 interface
 
 uses
-  rtlconsts,
-  sysutils,
-  types,
+  RTLConsts,
+  SysUtils,
+  Types,
   System.Internal.SortBase,
 {$ifdef FPC_TESTGENERICS}
   System.Internal.Fgl,
 {$endif}
-  typinfo,
+  TypInfo
 {$ifdef FPC_USE_INTRINSICS}
-  intrinsics,
+  , intrinsics
 {$endif}
-  System.Internal.WinRtl;
+{$IFDEF MSWINDOWS}
+  , System.Internal.WinRtl
+{$ELSE}
+  , System.Internal.SharedTypes { TMessage }
+{$ENDIF}
+  ;
 
 { Also set FPC_USE_INTRINSICS for i386 and x86_64,
   but only after _USES clause as there
@@ -52,6 +57,12 @@ uses
 type
   TWndMethod = procedure(var msg : TMessage) of object;
 
+{$IFNDEF MSWINDOWS}
+type
+  { a window's handle; there are no windows: AllocateHWnd raises }
+  HWND = NativeUInt;
+
+{$ENDIF}
 function MakeObjectInstance(Method: TWndMethod): Pointer;
 procedure FreeObjectInstance(ObjectInstance: Pointer);
 
@@ -805,10 +816,10 @@ type
     FOwnerInterface: IInterface;
   protected
     { IInterface }
-    function _AddRef: Longint; stdcall;
-    function _Release: Longint; stdcall;
+    function _AddRef: Longint; {$IFDEF MSWINDOWS}stdcall{$ELSE}cdecl{$ENDIF};
+    function _Release: Longint; {$IFDEF MSWINDOWS}stdcall{$ELSE}cdecl{$ENDIF};
   public
-    function QueryInterface(constref IID: TGUID; out Obj): HResult; virtual; stdcall;
+    function QueryInterface(constref IID: TGUID; out Obj): HResult; virtual; {$IFDEF MSWINDOWS}stdcall{$ELSE}cdecl{$ENDIF};
     procedure AfterConstruction; override;
   end;
 
@@ -2414,6 +2425,12 @@ type
     property Terminated: Boolean read FTerminated;
   private
     FInitialSuspended: boolean;
+{$IFNDEF MSWINDOWS}
+    // see System.Classes.Linux.inc, ThreadFunc and TThread.Resume
+    FSuspendEvent: PRtlEvent;
+    FSuspendedInternal: LongBool;
+    FThreadReaped: Boolean;
+{$ENDIF}
   public
     constructor Create; overload;
     constructor Create(CreateSuspended: Boolean;
@@ -2596,9 +2613,9 @@ type
     procedure ValidateContainer(AComponent: TComponent); dynamic;
     procedure ValidateInsert(AComponent: TComponent); dynamic;
     { IUnknown }
-    function QueryInterface(constref IID: TGUID; out Obj): Hresult; virtual; stdcall;
-    function _AddRef: Longint; stdcall;
-    function _Release: Longint; stdcall;
+    function QueryInterface(constref IID: TGUID; out Obj): Hresult; virtual; {$IFDEF MSWINDOWS}stdcall{$ELSE}cdecl{$ENDIF};
+    function _AddRef: Longint; {$IFDEF MSWINDOWS}stdcall{$ELSE}cdecl{$ENDIF};
+    function _Release: Longint; {$IFDEF MSWINDOWS}stdcall{$ELSE}cdecl{$ENDIF};
     function iicrGetComponent: TComponent;
     { IDispatch }
     function GetTypeInfoCount(out Count: Integer): HResult; stdcall;
@@ -3311,7 +3328,10 @@ type
 implementation
 
 uses
-  sysconst,
+  SysConst,
+{$IFNDEF MSWINDOWS}
+  baseunix, ctypes,
+{$ENDIF}
   System.Internal.FloatText;
 
 const
@@ -3319,6 +3339,7 @@ const
     (Name: 'ssCommand'; Value: Ord(ssCommand))
   );
 
+{$IFDEF MSWINDOWS}
 {$DEFINE HAS_TTHREAD_GETSYSTEMTIMES}
 function WinGetSystemTimes(IdleTime, KernelTime, UserTime: PQWord): LongBool; stdcall;
   external 'kernel32' name 'GetSystemTimes';
@@ -3329,6 +3350,10 @@ begin
   aSystemTimes:=Default(TSystemTimes);
   Result:=WinGetSystemTimes(@aSystemTimes.IdleTime,@aSystemTimes.KernelTime,@aSystemTimes.UserTime);
 end;
+{$ELSE}
+{$DEFINE HAS_TTHREAD_GETSYSTEMTIMES}
+{$I System.Classes.LinuxTimes.inc}
+{$ENDIF}
 
 { OS - independent class implementations are in /inc directory. }
 {
@@ -10917,8 +10942,12 @@ begin
             the rest through the locale }
           Equal:=UnicodeSameTextBuffer(ItemChars,NameChars,NameLength)
         else
+{$IFDEF MSWINDOWS}
           Equal:=CompareStringW(LOCALE_USER_DEFAULT,0,ItemChars,NameLength,
             NameChars,NameLength)=CSTR_EQUAL;
+{$ELSE}
+          Equal:=UnicodeCompareStr(Copy(Item^.FString,1,NameLength),Copy(Name,1,NameLength))=0;
+{$ENDIF}
         end
       else
         begin
@@ -12154,9 +12183,11 @@ begin
   { the parameter is unimportant if FExternalThread is True }
   inherited Create(False);
   { A pseudo handle would refer to the caller when this wrapper is used by another thread. }
+{$IFDEF MSWINDOWS}
   If not DuplicateHandle(GetCurrentProcess, System.Internal.WinRtl.GetCurrentThread, GetCurrentProcess,
     @FHandle, 0, False, DUPLICATE_SAME_ACCESS) then
     raise EThread.CreateFmt(SThreadCreateError, [SysErrorMessage(GetLastError)]);
+{$ENDIF}
   with ExternalThreads.LockList do
     try
       Add(Self);
@@ -12168,8 +12199,10 @@ end;
 
 destructor TExternalThread.Destroy;
 begin
+{$IFDEF MSWINDOWS}
   If FHandle <> TThreadID(0) then
     CloseThread(FHandle);
+{$ENDIF}
   inherited;
   if not ExternalThreadsCleanup then
     with ExternalThreads.LockList do
@@ -12181,6 +12214,7 @@ begin
 end;
 
 
+{$IFDEF MSWINDOWS}
 function ThreadProc(ThreadObjPtr: Pointer): PtrInt;
   var
     FreeThread: Boolean;
@@ -12343,7 +12377,9 @@ begin
     WaitForSingleObject(ulong(FHandle), INFINITE);
   GetExitCodeThread(FHandle, DWord(Result));
 end;
-
+{$ELSE}
+{$I System.Classes.Linux.inc}
+{$ENDIF}
 
 constructor TThread.Create;
 begin
@@ -12415,12 +12451,20 @@ var
   Code: DWord;
   NativeError: LongInt;
 begin
+{$IFNDEF MSWINDOWS}
+  { a joined pthread is gone: a second join would wait for whoever got its id since }
+  if FThreadReaped then
+    Exit(True);
+{$ENDIF}
   if FExternalThread or FFreeOnTerminate or (FThreadID=GetCurrentThreadID) then
     raise EThread.Create('A bounded wait requires an owned, non-self thread with FreeOnTerminate=False');
   case WaitForThreadTerminateEx(FHandle,TimeoutMs,Code,NativeError) of
     twrSignaled:
       begin
         FReturnValue:=LongInt(Code);
+{$IFNDEF MSWINDOWS}
+        FThreadReaped:=True;
+{$ENDIF}
         Result:=true;
       end;
     twrTimeout: Result:=false;
@@ -13416,7 +13460,7 @@ begin
 end;
 
 
-function TInterfacedPersistent._AddRef: Longint;stdcall;
+function TInterfacedPersistent._AddRef: Longint;{$IFDEF MSWINDOWS}stdcall{$ELSE}cdecl{$ENDIF};
 begin
   if assigned(FOwnerInterface) then
     Result:=FOwnerInterface._AddRef
@@ -13425,7 +13469,7 @@ begin
 end;
 
 
-function TInterfacedPersistent._Release: Longint;stdcall;
+function TInterfacedPersistent._Release: Longint;{$IFDEF MSWINDOWS}stdcall{$ELSE}cdecl{$ENDIF};
 begin
   if assigned(FOwnerInterface) then
     Result:=FOwnerInterface._Release
@@ -13434,7 +13478,7 @@ begin
 end;
 
 
-function TInterfacedPersistent.QueryInterface(constref IID: TGUID; out Obj): HResult;stdcall;
+function TInterfacedPersistent.QueryInterface(constref IID: TGUID; out Obj): HResult;{$IFDEF MSWINDOWS}stdcall{$ELSE}cdecl{$ENDIF};
 begin
   if GetInterface(IID, Obj) then
     Result:=0
@@ -14817,7 +14861,7 @@ begin
     Result := False;
 end;
 
-function TComponent.QueryInterface(constref IID: TGUID; out Obj): HResult;stdcall;
+function TComponent.QueryInterface(constref IID: TGUID; out Obj): HResult;{$IFDEF MSWINDOWS}stdcall{$ELSE}cdecl{$ENDIF};
 begin
   if Assigned(VCLComObject) then
     Result := IVCLComObject(VCLComObject).QueryInterface(IID, Obj)
@@ -14828,7 +14872,7 @@ begin
     Result := E_NOINTERFACE;
 end;
 
-function TComponent._AddRef: Longint;stdcall;
+function TComponent._AddRef: Longint;{$IFDEF MSWINDOWS}stdcall{$ELSE}cdecl{$ENDIF};
 begin
   if Assigned(VCLComObject) then
     Result := IVCLComObject(VCLComObject)._AddRef
@@ -14836,7 +14880,7 @@ begin
     Result := -1;
 end;
 
-function TComponent._Release: Longint;stdcall;
+function TComponent._Release: Longint;{$IFDEF MSWINDOWS}stdcall{$ELSE}cdecl{$ENDIF};
 begin
   if Assigned(VCLComObject) then
     Result := IVCLComObject(VCLComObject)._Release
@@ -15415,6 +15459,7 @@ begin
 end;
 
 
+{$IFDEF MSWINDOWS}
 function StaleRegistryEntry(P: Pointer; Module: HMODULE): Boolean;
 var
   info : TMemoryBasicInformation;
@@ -15452,6 +15497,12 @@ begin
     module recorded per entry, which this list has never carried. }
   Result:=(HMODULE(info.AllocationBase)=Module) or (info.State<>MEM_COMMIT);
 end;
+{$ELSE}
+function StaleRegistryEntry(P: Pointer; Module: HMODULE): Boolean;
+begin
+  Result:=IsStaleModuleAddress(P,Module);
+end;
+{$ENDIF}
 
 procedure UnRegisterModuleClasses(Module: HMODULE);
 var
@@ -22437,6 +22488,7 @@ begin
   Reset;
 end;
 
+{$IFDEF MSWINDOWS}
 type
   PWndMethod = ^TWndMethod;
   PObjectWindowThunk = ^TObjectWindowThunk;
@@ -22499,7 +22551,20 @@ begin
   if (ObjectInstance<>nil) and not VirtualFree(ObjectInstance,0,MEM_RELEASE) then
     RaiseLastOSError;
 end;
+{$ELSE}
+{ a window procedure for a method is Windows' own }
+function MakeObjectInstance(Method: TWndMethod): Pointer;
+begin
+  raise ENotImplemented.CreateResFmt(@SNotOnThisSystem, ['MakeObjectInstance']);
+end;
 
+procedure FreeObjectInstance(ObjectInstance: Pointer);
+begin
+  raise ENotImplemented.CreateResFmt(@SNotOnThisSystem, ['FreeObjectInstance']);
+end;
+{$ENDIF}
+
+{$ifdef MSWINDOWS}
 function AllocateHWnd(Method: TWndMethod): HWND;
 const
   WindowClassName = WideString('MoonCompiler.Classes.HiddenWindow');
@@ -22546,6 +22611,18 @@ begin
     RaiseLastOSError;
   FreeObjectInstance(Instance);
 end;
+{$else}
+{ windows and their messages are Windows' }
+function AllocateHWnd(Method: TWndMethod): HWND;
+begin
+  raise ENotImplemented.CreateResFmt(@SNotOnThisSystem, ['AllocateHWnd']);
+end;
+
+procedure DeallocateHWnd(Wnd: HWND);
+begin
+  raise ENotImplemented.CreateResFmt(@SNotOnThisSystem, ['DeallocateHWnd']);
+end;
+{$endif}
 
 
 initialization

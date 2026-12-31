@@ -139,13 +139,20 @@ implementation
 
 {$REGION 'uses'}
 uses
+{$IFDEF MSWINDOWS}
   Winapi.Windows,
+  Winapi.Winsock2,
+{$ELSE}
+  BaseUnix,
+  Syscall,
+  UnixType,
+  System.Internal.LinuxIo,
+{$ENDIF}
   System.Classes,
   System.SyncObjs,
   System.DateUtils,
   System.Generics.Collections,
   System.Math,
-  Winapi.Winsock2,
   System.Json,
   System.Ipc.Pipe;
 {$ENDREGION}
@@ -244,9 +251,14 @@ type
   strict private
     FHost: string;
     FPort: Word;
+{$IFDEF MSWINDOWS}
     FSocket: TSocket;
     FAddr: TSockAddrIn;
     FStarted: Boolean;
+{$ELSE}
+    FSocket: THandle;
+    FAddr: array[0..15] of Byte;
+{$ENDIF}
   public
     constructor Create(const AHost: string; APort: Word);
     destructor Destroy; override;
@@ -302,6 +314,7 @@ begin
   Result := LOG_RELAY_BATCH_CHARS;
 end;
 
+{$IFDEF MSWINDOWS}
 constructor TUdpTransport.Create(const AHost: string; APort: Word);
 begin
   inherited Create;
@@ -381,6 +394,9 @@ begin
     FSocket := INVALID_SOCKET;
   end;
 end;
+{$ELSE}
+{$I System.Log.Relay.Linux.inc}
+{$ENDIF}
 
 function TUdpTransport.MaxChars: Integer;
 begin

@@ -55,6 +55,14 @@ BOOL APIENTRY DllMain(HMODULE, DWORD AReason, LPVOID AReserved)
     return TRUE;
 }
 
+#ifndef _WIN32
+/* dlclose 때 하는 일은 없다: 프로세스가 끝나는 것과 구별할 수 없다. */
+__attribute__((constructor)) static void AttachLibrary()
+{
+    DllMain(nullptr, DLL_PROCESS_ATTACH, nullptr);
+}
+#endif
+
 /* ══════════════════════════════════════════════════════════════════
    Helper: open a single sqlite3 connection
    ══════════════════════════════════════════════════════════════════ */
@@ -219,7 +227,9 @@ static void RegisterConnectionExtensions(sqlite3* ADB)
     if (!ADB)
         return;
 
+#ifndef LUMI_NO_ICU
     sqlite3_fts5icu_init(ADB, nullptr, nullptr);
+#endif
 #ifndef LUMI_NO_MECAB
     sqlite3_fts5mecab_init(ADB, nullptr, nullptr);
 #endif
@@ -1591,6 +1601,45 @@ static int CopyAllPages(sqlite3_backup* ABackup)
     return LRC;
 }
 
+#ifdef __linux__
+/* 다른 연결이 쉬지 않고 쓰면 파일은 커밋과 커밋 사이의 몇 밀리초만 읽을 수 있고, fsync 가 느린 기계에서는 그 사이가
+   더 드물다. SQLite 의 busy timeout 은 100 ms 까지 간격을 벌리며 물어 그 틈을 거듭 놓친다("database is locked").
+   복사하는 동안은 1 ms 마다 묻는다. 프로그램이 정한 콜백이 있으면 그것을 둔다. */
+class EagerWait
+{
+public:
+    explicit EagerWait(SQLiteDB* ADB) : FDB(ADB->busyCb ? nullptr : ADB->primary)
+    {
+        if (!FDB)
+            return;
+        sqlite3_exec(FDB, "PRAGMA busy_timeout", ReadTimeout, &FTimeoutMs, nullptr);
+        FUntil = GetTickCount64() + (FTimeoutMs > BUSY_TIMEOUT_MS ? FTimeoutMs : BUSY_TIMEOUT_MS);
+        sqlite3_busy_handler(FDB, Wait, this);
+    }
+    ~EagerWait()
+    {
+        if (FDB)
+            sqlite3_busy_timeout(FDB, FTimeoutMs);
+    }
+private:
+    static int ReadTimeout(void* ATarget, int, char** AValues, char**)
+    {
+        *static_cast<int*>(ATarget) = AValues[0] ? atoi(AValues[0]) : 0;
+        return 0;
+    }
+    static int Wait(void* ASelf, int)
+    {
+        if (GetTickCount64() >= static_cast<EagerWait*>(ASelf)->FUntil)
+            return 0;
+        Sleep(1);
+        return 1;
+    }
+    sqlite3* FDB;
+    int FTimeoutMs = 0;
+    ULONGLONG FUntil = 0;
+};
+#endif
+
 HSQLiteBackup __stdcall LumiSqlite_BackupInit(HSQLiteDB ADB, const wchar_t* ADestPath)
 {
     if (!ADB || !ADestPath)
@@ -1692,6 +1741,9 @@ int __stdcall LumiSqlite_BackupToFile(HSQLiteDB ADB, const wchar_t* ADestPath)
 
     auto* LBk = static_cast<SQLiteBackup*>(LHandle);
     auto* LDB = LBk->srcDB;
+#ifdef __linux__
+    EagerWait LWait(LDB);
+#endif
     int LRC = CopyAllPages(LBk->backup);
     LBk->done = LRC == SQLITE_DONE;
     int LFinal = LumiSqlite_BackupFinish(LHandle);

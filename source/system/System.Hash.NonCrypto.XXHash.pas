@@ -141,7 +141,7 @@ type
   /// <summary>64바이트 스트라이프 ANbStripes 개를 누산기 8개에 더한다(스트라이프마다 비밀을 8바이트씩 민다).</summary>
   TXXH3AccumulateProc = procedure(AAcc: PUInt64; AInput, ASecret: PByte; ANbStripes: NativeInt);
   /// <summary>누산기를 비밀 64바이트로 뒤섞는다.</summary>
-  TXXH3ScrambleProc = procedure(AAcc: PUInt64; ASecret: PByte);
+  TXXH3ScrambleProc = procedure(AAcc: PUInt64; ASecret: PByte); {$IFNDEF MSWINDOWS}ms_abi_default;{$ENDIF}
 
 var
   GAccumulate: TXXH3AccumulateProc;
@@ -491,7 +491,7 @@ end;
 {$REGION 'XXH3 기본 연산'}
 {$IF Defined(CPUX64)}
 // 64x64→128 곱의 위·아래를 xor 한다. MUL 한 번이면 된다(Pascal 로는 32비트 곱 넷).
-function Mul128Fold64(ALhs, ARhs: UInt64): UInt64;
+function Mul128Fold64(ALhs, ARhs: UInt64): UInt64; {$IFNDEF MSWINDOWS}ms_abi_default;{$ENDIF}
 asm
   .noframe
   mov rax, rcx
@@ -499,7 +499,7 @@ asm
   xor rax, rdx
 end;
 {$ELSE}
-function Mul128Fold64(ALhs, ARhs: UInt64): UInt64;
+function Mul128Fold64(ALhs, ARhs: UInt64): UInt64; {$IFNDEF MSWINDOWS}ms_abi_default;{$ENDIF}
 var
   LLoLo, LHiLo, LLoHi, LHiHi, LCross: UInt64;
 begin
@@ -570,7 +570,7 @@ begin
   end;
 end;
 
-procedure XXH3ScrambleScalar(AAcc: PUInt64; ASecret: PByte);
+procedure XXH3ScrambleScalar(AAcc: PUInt64; ASecret: PByte); {$IFNDEF MSWINDOWS}ms_abi_default;{$ENDIF}
 var
   I: Integer;
   LAcc: UInt64;
@@ -585,19 +585,19 @@ begin
 end;
 
 {$IF Defined(CPUX64)}
-procedure XXH3Acc512Avx2(AAcc: PUInt64; AInput, ASecret: PByte);
+procedure XXH3Acc512Avx2(AAcc: PUInt64; AInput, ASecret: PByte); {$IFNDEF MSWINDOWS}ms_abi_default;{$ENDIF}
 {$I asm\System.Hash.XXH3.Acc512Avx2.x64.inc}
 end;
 
-procedure XXH3Acc512Sse2(AAcc: PUInt64; AInput, ASecret: PByte);
+procedure XXH3Acc512Sse2(AAcc: PUInt64; AInput, ASecret: PByte); {$IFNDEF MSWINDOWS}ms_abi_default;{$ENDIF}
 {$I asm\System.Hash.XXH3.Acc512Sse2.x64.inc}
 end;
 
-procedure XXH3ScrambleAvx2(AAcc: PUInt64; ASecret: PByte);
+procedure XXH3ScrambleAvx2(AAcc: PUInt64; ASecret: PByte); {$IFNDEF MSWINDOWS}ms_abi_default;{$ENDIF}
 {$I asm\System.Hash.XXH3.ScrambleAvx2.x64.inc}
 end;
 
-procedure XXH3ScrambleSse2(AAcc: PUInt64; ASecret: PByte);
+procedure XXH3ScrambleSse2(AAcc: PUInt64; ASecret: PByte); {$IFNDEF MSWINDOWS}ms_abi_default;{$ENDIF}
 {$I asm\System.Hash.XXH3.ScrambleSse2.x64.inc}
 end;
 

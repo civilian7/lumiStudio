@@ -141,9 +141,14 @@ implementation
 
 {$REGION 'uses'}
 uses
+  {$IFDEF MSWINDOWS}
   Win32.Foundation,
   Win32.Storage.FileSystem,
   Win32.System.Console,
+  {$ELSE}
+  BaseUnix,
+  System.Internal.LinuxIo,
+  {$ENDIF}
   System.Base64;
 {$ENDREGION}
 
@@ -446,6 +451,10 @@ begin
   end;
 end;
 
+{$IFDEF LINUX}
+{$I Net.McpServer.Linux.inc}
+{$ENDIF}
+
 { all of ABytes; False when the other end is gone }
 function WriteAll(AOutput: THandle; const ABytes: TBytes): Boolean;
 begin
@@ -466,10 +475,16 @@ const
 begin
   var InputHandle := GetStdHandle(STD_INPUT_HANDLE);
   var OutputHandle := GetStdHandle(STD_OUTPUT_HANDLE);
-  if (InputHandle = 0) or (InputHandle = INVALID_HANDLE_VALUE) or (OutputHandle = 0) or (OutputHandle = INVALID_HANDLE_VALUE) then
+  if {$IFDEF MSWINDOWS}(InputHandle = 0) or (OutputHandle = 0) or{$ENDIF}
+    (InputHandle = INVALID_HANDLE_VALUE) or (OutputHandle = INVALID_HANDLE_VALUE) then
     raise EMcpError.Create('no standard input and output: an MCP client starts this program with pipes');
 
   { only the protocol in the output: what the program (or one it starts) writes goes to standard error }
+{$IFDEF LINUX}
+  { the number 1 itself is standard error from here, for the programs started too; the protocol has a number of its own }
+  var Aside := AsideOutput;
+  OutputHandle := Aside;
+{$ELSE}
   var Nowhere := INVALID_HANDLE_VALUE;
   var Errors := GetStdHandle(STD_ERROR_HANDLE);
   if (Errors = 0) or (Errors = INVALID_HANDLE_VALUE) then
@@ -478,6 +493,7 @@ begin
     Errors := Nowhere;
   end;
   SetStdHandle(STD_OUTPUT_HANDLE, Errors);
+{$ENDIF}
   { a program without a console has no Output: WriteLn would raise "File not open" }
   var Opened := TTextRec(Output).Mode <> fmOutput;
   if Opened then
@@ -485,8 +501,10 @@ begin
     AssignFile(Output, '');
     Rewrite(Output);
   end;
+{$IFDEF MSWINDOWS}
   var OldTextHandle := TTextRec(Output).Handle;
   TTextRec(Output).Handle := Errors;
+{$ENDIF}
   try
     var Pending: TBytes := nil;
     var Used := 0;
@@ -520,12 +538,18 @@ begin
     end;
   finally
     Flush(Output);
+{$IFDEF MSWINDOWS}
     TTextRec(Output).Handle := OldTextHandle;
+{$ENDIF}
     if Opened then
       TTextRec(Output).Mode := fmClosed;
+{$IFDEF MSWINDOWS}
     SetStdHandle(STD_OUTPUT_HANDLE, OutputHandle);
     if Nowhere <> INVALID_HANDLE_VALUE then
       CloseHandle(Nowhere);
+{$ELSE}
+    RestoreOutput(Aside);
+{$ENDIF}
   end;
 end;
 {$ENDREGION}

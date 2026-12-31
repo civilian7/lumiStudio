@@ -76,7 +76,7 @@ begin
   var ProjectFile := ProjectFileOf(AFolder);
   if ProjectFile = '' then
     Exit;
-  var Project := autofree ParseJsonObject(TFile.ReadAllText(ProjectFile, TEncoding.UTF8));
+  var Project := autofree ParseJsonObject(ReadProjectText(ProjectFile));
   if Project = nil then
     Exit;
 

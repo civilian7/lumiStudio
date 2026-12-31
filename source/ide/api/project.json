@@ -259,6 +259,10 @@
           "configurations": {
             "type": "array"
           },
+          "target": {
+            "type": "string",
+            "description": "the system it is built for: win64 or linux64 (project.setOption, key target)"
+          },
           "output": {
             "type": "string",
             "description": "the program last built"
@@ -333,7 +337,7 @@
       }
     },
     "project.setOption": {
-      "description": "Set a project option (a .lumiproj key); with configuration, that configuration's own value - the project's value or null makes it inherit again",
+      "description": "Set a project option (a .lumiproj key, as target: \"linux64\" for a console or server program that runs on Linux); with configuration, that configuration's own value - the project's value or null makes it inherit again",
       "args": {
         "type": "object",
         "properties": {

@@ -106,7 +106,7 @@ function SimpleChecksumHash(AKey: Pointer; ALength: SizeInt): UInt32;
 // https://code.google.com/p/hedgewars/source/browse/hedgewars/adler32.pas
 function Adler32(AKey: Pointer; ALength: SizeInt): UInt32;
 function sdbm(AKey: Pointer; ALength: SizeInt): UInt32;
-function xxHash32(crc: cardinal; P: Pointer; len: integer): cardinal;{$IFNDEF CPUINTEL}inline;{$ENDIF}
+function xxHash32(crc: cardinal; P: Pointer; len: integer): cardinal;{$IFNDEF CPUINTEL}inline;{$ENDIF} {$IFNDEF MSWINDOWS}ms_abi_default;{$ENDIF}
 // pure pascal implementation of xxHash32
 function xxHash32Pascal(crc: cardinal; P: Pointer; len: integer): cardinal;
 
@@ -1373,7 +1373,7 @@ type ToByte = byte;
     back-edge of that loop lay across byte 32; both stand on bytes 3..7 and
     32..36 of the fifth line now, the loop inside it. }
 {$push}{$codealign proc=64} // layout: the entry on a 64-byte line
-function xxHash32(crc: cardinal; P: Pointer; len: integer): cardinal;
+function xxHash32(crc: cardinal; P: Pointer; len: integer): cardinal; {$IFNDEF MSWINDOWS}ms_abi_default;{$ENDIF}
 asm
 // crc=r8 P=rcx len=rdx
         mov     r10, r8
@@ -1489,7 +1489,7 @@ asm
 end;
 {$pop}
 {$else not CPUINTEL}
-function xxHash32(crc: cardinal; P: Pointer; len: integer): cardinal;
+function xxHash32(crc: cardinal; P: Pointer; len: integer): cardinal; {$IFNDEF MSWINDOWS}ms_abi_default;{$ENDIF}
 begin
   result := xxHash32Pascal(crc, P, len);
 end;
@@ -1754,18 +1754,18 @@ end;
 
 begin
   // SSE4.2 assembly doesn't yet work on Darwin
-  {$ifdef CPUINTEL}
+  {$IF defined(CPUINTEL) and defined(MSWINDOWS)} // the asm hashers are not THashers elsewhere
   if SSE42Support then
   begin
     crc32c := @crc32csse42;
     mORMotHasher := @crc32csse42;
   end
   else
-  {$endif CPUINTEL}
+  {$endif}
   begin
     InitializeCrc32ctab;
     crc32c := @crc32cfast;
-    mORMotHasher := @{$IFDEF CPUINTEL}xxHash32{$ELSE}xxHash32Pascal{$ENDIF};
+    mORMotHasher := @{$IF defined(CPUINTEL) and defined(MSWINDOWS)}xxHash32{$ELSE}xxHash32Pascal{$ENDIF};
   end;
 end.
 

@@ -110,14 +110,70 @@ type
     class property Handle: THandle read FHandle;
   end;
 
+{$ELSE}
+
+{ 리눅스: 스케줄러 스레드 하나가 때를 재고, 콜백은 스레드 풀에서 돈다. 계약은 Windows 판과 같다. }
+uses
+  System.Classes,
+  System.SysUtils,
+  System.SyncObjs,
+  System.Generics.Collections;
+
+type
+  TTimerProc = reference to procedure;
+  TTimerMethod = procedure of object;
+
+  PTimer = ^TQueuedTimer;
+  TQueuedTimer = record
+    Id: Int64;
+    Interval: Cardinal;
+    Proc: TTimerProc;
+    Method: TTimerMethod;
+    Due: UInt64;          { GetTickCount64 of the next firing }
+    Refs: Integer;        { the list, each callback on its way, a waiting Remove: the last one frees }
+    Running: Integer;
+    Removed: Boolean;
+  end;
+
+  TTimerQueue = class
+  strict private
+    class var
+      FLock: TCriticalSection;
+      FTimers: TList<PTimer>;
+      FWake: TEvent;
+      FScheduler: TThread;
+      FStopping: Boolean;
+      FNextId: Int64;
+
+    class constructor Create;
+    class destructor Destroy;
+
+    class function  Add(AInterval: Cardinal; AProc: TTimerProc; AMethod: TTimerMethod; ADueTime: Cardinal): PTimer;
+    class procedure Fire(ATimer: PTimer);
+    class procedure Post(ATimer: PTimer);
+    class procedure Release(ATimer: PTimer);
+    class procedure Schedule;
+  public
+    class function New(AInterval: Cardinal; AProc: TTimerProc; ADueTime: Cardinal = 0): PTimer; overload;
+    class function New(AInterval: Cardinal; AMethod: TTimerMethod; ADueTime: Cardinal = 0): PTimer; overload;
+    class function Once(ADelay: Cardinal; AProc: TTimerProc): PTimer;
+    class function Count: Integer;
+    class procedure Remove(var ATimer: PTimer);
+    class procedure SetInterval(ATimer: PTimer; AInterval: Cardinal);
+  end;
+
 {$ENDIF}
 
 implementation
 
 {$REGION 'uses'}
 uses
+{$IFDEF MSWINDOWS}
   System.Async,
   System.Utils;
+{$ELSE}
+  System.Threading;
+{$ENDIF}
 {$ENDREGION}
 
 {$IFDEF MSWINDOWS}
@@ -429,6 +485,245 @@ begin
   finally
     FLock.Leave;
   end;
+end;
+
+{$ELSE}
+
+{ System.Utils' ODS needs Windows units: its trace, in debug builds only as there, on stderr }
+procedure ODS(const AFmt: string; const AArgs: array of const);
+begin
+{$IFDEF DEBUG}
+  WriteLn(ErrOutput, Format(AFmt, AArgs));
+{$ENDIF}
+end;
+
+{ the timer whose callback this thread is in: its Remove must not wait for itself }
+threadvar
+  CurrentTimer: Pointer;
+
+{$REGION 'TTimerQueue'}
+
+class constructor TTimerQueue.Create;
+begin
+  FLock := TCriticalSection.Create;
+  FTimers := TList<PTimer>.Create;
+  FWake := TEvent.Create(nil, False, False, '');
+end;
+
+class destructor TTimerQueue.Destroy;
+begin
+  if Assigned(FScheduler) then
+  begin
+    FStopping := True;
+    FWake.SetEvent;
+    FScheduler.WaitFor;
+    FreeAndNil(FScheduler);
+  end;
+  while Count > 0 do
+  begin
+    var LTimer := FTimers[0];
+    Remove(LTimer);
+  end;
+  FreeAndNil(FTimers);
+  FreeAndNil(FWake);
+  FreeAndNil(FLock);
+end;
+
+class function TTimerQueue.Add(AInterval: Cardinal; AProc: TTimerProc; AMethod: TTimerMethod; ADueTime: Cardinal): PTimer;
+begin
+  System.New(Result);
+  Result.Interval := AInterval;
+  Result.Proc := AProc;
+  Result.Method := AMethod;
+  Result.Due := GetTickCount64 + ADueTime;
+  Result.Refs := 1;
+  Result.Running := 0;
+  Result.Removed := False;
+  FLock.Enter;
+  try
+    Inc(FNextId);
+    Result.Id := FNextId;
+    FTimers.Add(Result);
+    if FScheduler = nil then
+    begin
+      FScheduler := TThread.CreateAnonymousThread(procedure begin Schedule; end);
+      FScheduler.FreeOnTerminate := False;
+      FScheduler.Start;
+    end;
+  finally
+    FLock.Leave;
+  end;
+  FWake.SetEvent;
+end;
+
+class procedure TTimerQueue.Schedule;
+begin
+  while not FStopping do
+  begin
+    var LWait: Cardinal := INFINITE;
+    FLock.Enter;
+    try
+      var LNow := GetTickCount64;
+      for var I := FTimers.Count - 1 downto 0 do
+      begin
+        var LTimer := FTimers[I];
+        { a one-shot that fired stays in the list until its callback is done }
+        if LTimer.Due = High(UInt64) then
+          Continue;
+        if LTimer.Due <= LNow then
+        begin
+          Inc(LTimer.Refs);
+          Post(LTimer);
+          if LTimer.Interval = 0 then
+            LTimer.Due := High(UInt64)
+          else
+            LTimer.Due := LNow + LTimer.Interval;
+        end;
+        if (LTimer.Due <> High(UInt64)) and (LTimer.Due - LNow < LWait) then
+          LWait := LTimer.Due - LNow;
+      end;
+    finally
+      FLock.Leave;
+    end;
+    FWake.WaitFor(LWait);
+  end;
+end;
+
+class procedure TTimerQueue.Post(ATimer: PTimer);
+begin
+  { a method of its own: each callback captures its own timer, not the loop's variable }
+  TTask.Run(procedure begin Fire(ATimer); end);
+end;
+
+class procedure TTimerQueue.Fire(ATimer: PTimer);
+begin
+  var LRun: Boolean;
+  FLock.Enter;
+  try
+    LRun := not ATimer.Removed;
+    if LRun then
+      Inc(ATimer.Running);
+  finally
+    FLock.Leave;
+  end;
+
+  if LRun then
+  begin
+    var LOuter := CurrentTimer;
+    CurrentTimer := ATimer;
+    try
+      try
+        if Assigned(ATimer.Proc) then
+          ATimer.Proc()
+        else if Assigned(ATimer.Method) then
+          ATimer.Method();
+      except
+        on E: Exception do
+          ODS('[TimerQueue] timer proc error: %s', [E.Message]);
+      end;
+    finally
+      CurrentTimer := LOuter;
+    end;
+  end;
+
+  FLock.Enter;
+  try
+    if LRun then
+      Dec(ATimer.Running);
+    { a one-shot is gone once it has fired }
+    if (ATimer.Interval = 0) and not ATimer.Removed then
+    begin
+      ATimer.Removed := True;
+      FTimers.Remove(ATimer);
+      Release(ATimer);
+    end;
+    Release(ATimer);
+  finally
+    FLock.Leave;
+  end;
+end;
+
+{ under FLock }
+class procedure TTimerQueue.Release(ATimer: PTimer);
+begin
+  Dec(ATimer.Refs);
+  if ATimer.Refs = 0 then
+    Dispose(ATimer);
+end;
+
+class function TTimerQueue.New(AInterval: Cardinal; AProc: TTimerProc; ADueTime: Cardinal): PTimer;
+begin
+  Result := Add(AInterval, AProc, nil, ADueTime);
+end;
+
+class function TTimerQueue.New(AInterval: Cardinal; AMethod: TTimerMethod; ADueTime: Cardinal): PTimer;
+begin
+  Result := Add(AInterval, nil, AMethod, ADueTime);
+end;
+
+class function TTimerQueue.Once(ADelay: Cardinal; AProc: TTimerProc): PTimer;
+begin
+  Result := Add(0, AProc, nil, ADelay);
+end;
+
+class function TTimerQueue.Count: Integer;
+begin
+  Result := 0;
+  if FLock = nil then
+    Exit;
+  FLock.Enter;
+  try
+    Result := FTimers.Count;
+  finally
+    FLock.Leave;
+  end;
+end;
+
+class procedure TTimerQueue.Remove(var ATimer: PTimer);
+begin
+  var LTimer := ATimer;
+  ATimer := nil;
+  if (LTimer = nil) or (FLock = nil) then
+    Exit;
+  FLock.Enter;
+  try
+    { gone already (a one-shot that fired): the pointer is not read }
+    if not FTimers.Contains(LTimer) then
+      Exit;
+    FTimers.Remove(LTimer);
+    LTimer.Removed := True;
+    { the list's reference is now this caller's }
+  finally
+    FLock.Leave;
+  end;
+
+  if CurrentTimer <> LTimer then
+    while TInterlocked.CompareExchange(LTimer.Running, 0, 0) > 0 do
+      Sleep(1);
+
+  FLock.Enter;
+  try
+    Release(LTimer);
+  finally
+    FLock.Leave;
+  end;
+end;
+
+class procedure TTimerQueue.SetInterval(ATimer: PTimer; AInterval: Cardinal);
+begin
+  if (ATimer = nil) or (FLock = nil) then
+    Exit;
+  FLock.Enter;
+  try
+    if FTimers.Contains(ATimer) then
+    begin
+      ATimer.Interval := AInterval;
+      ATimer.Due := GetTickCount64;
+    end;
+  finally
+    FLock.Leave;
+  end;
+  FWake.SetEvent;
 end;
 
 {$ENDIF}

@@ -68,6 +68,7 @@ type
     Seconds: Word;
   end;
 
+{$IFDEF MSWINDOWS}
 function t_startup(AVersion: Word; AData: Pointer): Integer; stdcall; external 'ws2_32.dll' name 'WSAStartup';
 function t_socket(AFamily, AKind, AProtocol: Integer): NativeUInt; stdcall; external 'ws2_32.dll' name 'socket';
 function t_connect(ASocket: NativeUInt; AName: Pointer; ASize: Integer): Integer; stdcall;
@@ -90,6 +91,9 @@ function t_accept(ASocket: NativeUInt; AName, ASize: Pointer): NativeUInt; stdca
 function t_name(ASocket: NativeUInt; AName: Pointer; var ASize: Integer): Integer; stdcall;
   external 'ws2_32.dll' name 'getsockname';
 function t_error: Integer; stdcall; external 'ws2_32.dll' name 'WSAGetLastError';
+{$ELSE}
+{$I TestSocket.Linux.inc}
+{$ENDIF}
 
 const
   NoSocket = NativeUInt(-1);
@@ -288,10 +292,12 @@ begin
   FSocket := NoSocket;
 end;
 
+{$IFDEF MSWINDOWS}
 var
   StartData: array[0..511] of Byte;
 
 initialization
   t_startup($0202, @StartData[0]);
+{$ENDIF}
 
 end.

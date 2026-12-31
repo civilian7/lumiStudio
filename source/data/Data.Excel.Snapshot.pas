@@ -63,7 +63,6 @@ uses
   System.Types,
   System.DateUtils,
   System.Generics.Defaults,
-  Winapi.Windows,
   System.AppInfo,
   System.Json;
 {$ENDREGION}

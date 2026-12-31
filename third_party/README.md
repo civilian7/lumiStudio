@@ -38,6 +38,11 @@ a failed removal of the key the connection has its write cipher again, and a fai
 "PRAGMA rekey = ''" on a file another connection was using failed, and the next write destroyed the file. Keep it when
 the amalgamation is updated (tests\dbsql checks it).
 
+For Linux there are SQLite's and PostgreSQL's, third_party\linux64\liblumisqlite.so and liblumipgsql.so (not in Git, like
+the DLLs; `lumi lib --target=linux64` copies them from there). They are built inside a Linux distribution (WSL) with gcc, by
+third_party/src/db/linux/build.sh -o <checkout>/third_party/linux64, whose first lines say what it needs, and load with
+glibc 2.34 or later. liblumipgsql.so opens the distribution's libpq.so.5, which is not shipped.
+
 Prerequisites:
 
 - Visual Studio 2022 or 2026 with "Desktop development with C++" (its bundled CMake is used; found with vswhere).

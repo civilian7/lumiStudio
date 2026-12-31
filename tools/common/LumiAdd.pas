@@ -31,6 +31,11 @@ function AddDialog(const AFolder, AName, AUnit, ATemplate, ALanguage: string;
   something else }
 function AddTestProject(const AFolder, ATests: string; ASample: Boolean): TArray<string>;
 
+{ the program or package file of the project in AFolder; raises when it holds neither }
+function MainOf(const AFolder: string): string;
+{ the unit "lumi add" gives a form, frame or data module: OrderForm -> OrderUnit }
+function DefaultUnitFor(const AName: string): string;
+
 implementation
 
 {$REGION 'uses'}
@@ -38,7 +43,6 @@ uses
   System.Classes, System.IOUtils, System.Json, System.RegularExpressions, LumiProjectFile, LumiNewProject, LumiPackageText, LumiTemplates, LumiUses;
 {$ENDREGION}
 
-{ the project's program or package file; raises when AFolder holds neither }
 function MainOf(const AFolder: string): string;
 begin
   if not HasProjectFile(AFolder) then
@@ -131,23 +135,24 @@ begin
   Result := Lines.Text;
 end;
 
+function DefaultUnitFor(const AName: string): string;
+begin
+  { as the new program's MainForm is in MainUnit }
+  var Stem := AName;
+  for var Suffix in ['DataModule', 'Form', 'Frame'] do
+    if (Length(Stem) > Length(Suffix)) and Stem.EndsWith(Suffix, True) then
+    begin
+      Stem := Copy(Stem, 1, Length(Stem) - Length(Suffix));
+      Break;
+    end;
+  Result := Stem + 'Unit';
+end;
+
 function AddFormUnit(const AFolder, AKind, AName, AUnit: string; ACreate: Boolean): TArray<string>;
 begin
   var Main := MainOf(AFolder);
   CheckName(AName);
-  var UnitName := AUnit;
-  if UnitName = '' then
-  begin
-    { OrderForm -> OrderUnit, as the new program's MainForm is in MainUnit }
-    var Stem := AName;
-    for var Suffix in ['Form', 'Frame', 'DataModule'] do
-      if (Length(Stem) > Length(Suffix)) and Stem.EndsWith(Suffix, True) then
-      begin
-        Stem := Copy(Stem, 1, Length(Stem) - Length(Suffix));
-        Break;
-      end;
-    UnitName := Stem + 'Unit';
-  end;
+  var UnitName := if AUnit <> '' then AUnit else DefaultUnitFor(AName);
   CheckName(UnitName);
   if SameText(UnitName, AName) then
     raise Exception.Create('the form and its unit need different names: ' + AName);

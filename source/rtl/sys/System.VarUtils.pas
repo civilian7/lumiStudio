@@ -19,19 +19,21 @@
 {$smartlink on}
 {$endif}
 
+{$ifdef MSWINDOWS}
 {$define USE_WINDOWS_OLE_FUNCTIONS}
+{$endif}
 
 Unit System.VarUtils;
 
 Interface
 
 uses
-  sysutils,
+  SysUtils,
   System.Internal.FloatText,
 {$ifdef USE_WINDOWS_OLE_FUNCTIONS}
   Types;
 {$else}
-  variants;
+  System.Variants;
 {$endif}
 // Read definitions.
 
@@ -913,6 +915,35 @@ end;
 
 {--- Date ---}
 
+{ the text of a date, as the language writes it. Windows reads a date that starts with its year (2026-01-31, 2026/1/31)
+  whatever the language is; without it that is done here }
+function TextToDate(const AText: string; out AValue: TDateTime): Boolean;
+{$IFNDEF USE_WINDOWS_OLE_FUNCTIONS}
+var
+  Trimmed: string;
+  Settings: TFormatSettings;
+  I: Integer;
+{$ENDIF}
+begin
+  Result := TryStrToDateTime(AText, AValue);
+{$IFNDEF USE_WINDOWS_OLE_FUNCTIONS}
+  if Result then
+    Exit;
+  Trimmed := Trim(AText);
+  if Length(Trimmed) < 8 then
+    Exit;
+  for I := 1 to 4 do
+    if not CharInSet(Trimmed[I], ['0'..'9']) then
+      Exit;
+  if not CharInSet(Trimmed[5], ['-', '/', '.']) then
+    Exit;
+  Settings := FormatSettings;
+  Settings.ShortDateFormat := 'yyyy-mm-dd';
+  Settings.DateSeparator := Trimmed[5];
+  Settings.TimeSeparator := ':';
+  Result := TryStrToDateTime(Trimmed, AValue, Settings);
+{$ENDIF}
+end;
 
 Function WStrToDate(p: Pointer) : TDateTime;
 var
@@ -920,19 +951,19 @@ var
 begin
   s := WideString(p);
 
-  if not TryStrToDateTime(s, Result) then
+  if not TextToDate(s, Result) then
     VariantTypeMismatch(varOleStr, varDate);
 end;
 
 Function LStrToDate(p: Pointer) : TDateTime;
 begin
-  if not TryStrToDateTime(AnsiString(p), Result) then
+  if not TextToDate(AnsiString(p), Result) then
     VariantTypeMismatch(varString, varDate);
 end;
 
 Function UStrToDate(p: Pointer) : TDateTime;
 begin
-  if not TryStrToDateTime(UnicodeString(p), Result) then
+  if not TextToDate(UnicodeString(p), Result) then
     VariantTypeMismatch(varUString, varDate);
 end;
 
@@ -1697,7 +1728,7 @@ function VarDateFromStr(const strIn: POleStr; alcid: DWORD; dwFlags: Longint; ou
 {$else}
 // Code common to other platforms.
 
-{$i varutils.inc}
+{$i System.VarUtils.Linux.inc}
 {$endif}
 
 end.

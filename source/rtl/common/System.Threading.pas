@@ -36,7 +36,7 @@ interface
 {$DEFINE THREAD64BIT}
 
 uses
-  Contnrs, SysUtils, Classes, System.Timespan, System.Generics.Collections, SyncObjs, System.Internal.ThreadPool;
+  Contnrs, SysUtils, Classes, System.TimeSpan, System.Generics.Collections, SyncObjs, System.Internal.ThreadPool;
 
 type
   
@@ -982,7 +982,7 @@ procedure ThreadLog(const Method,Fmt: string; Args: array of const); overload;
 
 implementation
 
-uses system.diagnostics;
+uses System.Diagnostics;
 
 { An exception that escaped a callback no caller waits for (a completion event, a bare work item):
   shown by the application's handler on the main thread, as an unhandled exception would be, or
@@ -2045,6 +2045,11 @@ begin
     {$IFDEF MSWINDOWS}
     if not GWorkAbandoned then
       GuardAbandoned;
+    {$ELSE}
+    { no guard here yet (Windows' is above): the threads left run on while the units are finalized. No raising from a
+      destructor at the program's end - it is said instead }
+    if not GWorkAbandoned then
+      WriteExitNote('The threads left running are not guarded on this system: the program''s end may fail');
     {$ENDIF}
     GWorkAbandoned:=True;
     Exit;

@@ -194,6 +194,7 @@ const
   { 127.0.0.1 in network byte order }
   LoopbackAddress = $0100007F;
 
+{$IFDEF MSWINDOWS}
 function WSAStartup(AVersion: Word; var AData: TSocketStartup): Integer; stdcall; external Winsock;
 function socket(AFamily, AKind, AProtocol: Integer): TSocketHandle; stdcall; external Winsock;
 function bind(ASocket: TSocketHandle; var AAddress: TSocketAddress; ALength: Integer): Integer; stdcall; external Winsock;
@@ -206,6 +207,10 @@ function closesocket(ASocket: TSocketHandle): Integer; stdcall; external Winsock
 function shutdown(ASocket: TSocketHandle; AHow: Integer): Integer; stdcall; external Winsock;
 function ntohs(AValue: Word): Word; stdcall; external Winsock;
 function ioctlsocket(ASocket: TSocketHandle; ACommand: Integer; var AValue: Cardinal): Integer; stdcall; external Winsock;
+{$ELSE}
+{ tests/common, which the build names (-Fi) }
+{$I ServerSocket.Linux.inc}
+{$ENDIF}
 {$ENDREGION}
 
 {$REGION 'TServerSession'}
@@ -2342,6 +2347,8 @@ var
   Startup: TSocketStartup;
 
 initialization
+{$IFDEF MSWINDOWS}
   WSAStartup($0202, Startup);
+{$ENDIF}
 
 end.

@@ -10,7 +10,7 @@ user reports gets a path here first, seen failing, then the fix.
 The keys are posted to the IDE's window with the keyboard state of its thread, so nothing is typed on the user's screen. Run
 it on a desktop of its own (no path uses the clipboard: the desktops share it).
   python -I user_paths.py <bin folder> [path name ...]"""
-import ctypes, json, os, re, shutil, subprocess, sys, time, urllib.request
+import ctypes, json, os, re, shutil, subprocess, sys, threading, time, urllib.request
 from ctypes import wintypes as w
 
 user32, kernel32 = ctypes.WinDLL('user32'), ctypes.WinDLL('kernel32')
@@ -929,7 +929,218 @@ def assistant_again(ide):
     return wrong('@Form1.pas' not in before, 'it was sent without Enter')
 
 
-PATHS = [first_program, review_reverts_a_file, review_reverts_one_change, review_keeps_unsaved_text,
+def target_platform(ide):
+    """Linux chosen in the status bar, the program built and run there; Windows again from the project tree. Then a
+    program with windows, which Linux refuses. Without a toolchain for Linux or WSL: the choice alone"""
+    def chosen():
+        with open(os.path.join(project, 'Project1.lumiproj'), encoding='utf-8-sig') as f:
+            return json.load(f).get('target', '')
+
+    def cell():
+        """the status bar's cell: the lowest of what says a platform"""
+        names = ('Windows 64비트', 'Linux 64비트')
+        return max((r for r in ide.look() if r['name'] in names and r['type'] != 'MenuItem'), key=lambda r: r['y'], default=None)
+
+    def built(name, head):
+        path = os.path.join(project, 'out', name)
+        return until(lambda: os.path.exists(path) and open(path, 'rb').read(len(head)) == head, 60)
+
+    def messages():
+        return json.dumps(ide.call('messages.list'), ensure_ascii=False)
+
+    # says where it runs in a file beside itself
+    program = '''program Project1;
+
+uses
+  SysUtils;
+
+var
+  Said: TextFile;
+
+begin
+  AssignFile(Said, ExtractFilePath(ParamStr(0)) + 'ran.txt');
+  Rewrite(Said);
+  Write(Said, {$IFDEF LINUX}'Linux'{$ELSE}'Windows'{$ENDIF});
+  CloseFile(Said);
+end.
+'''
+    forms = disk(os.path.join(project, 'Project1.fpr'))
+    main = os.path.join(project, 'Project1.fpr')
+
+    def put(text):
+        ide.call('ide.openFile', path=main)
+        ide.call('editor.setText', path=main, text=text)
+        ide.press('Ctrl+S')
+
+    put(program)
+    if cell()['name'] != 'Windows 64비트':
+        return 'the status bar does not start with Windows: %s' % cell()['name']
+    ide.click(cell())
+    ide.click('Linux 64비트', 'MenuItem')
+    if not until(lambda: chosen() == 'linux64'):
+        return 'Linux chosen in the status bar is not in the project file: "%s"' % chosen()
+    if not until(lambda: cell()['name'] == 'Linux 64비트'):
+        return 'the status bar still says %s' % cell()['name']
+    ide.press('Ctrl+F9')
+    if not built('linux64\\Project1', b'\x7fELF'):
+        return 'no Linux program is built: ' + messages()[:600]
+    time.sleep(3)
+    ide.press('F9')
+    said = lambda folder: os.path.join(project, 'out', folder, 'ran.txt')
+    if not until(lambda: os.path.exists(said('linux64')) and disk(said('linux64')) == 'Linux', 40):
+        return 'the Linux program is not run: %s, %s' % (ide.question(), ide.call('debug.log'))
+    until(lambda: not ide.call('debug.state').get('running'), 10)
+    ide.click(next(r for r in ide.look() if r['type'] == 'TreeItem' and r['name'].startswith('대상 플랫폼')))
+    ide.press('Right')
+    row = [r for r in ide.look() if r['name'] == 'Windows 64비트' and r['type'] == 'TreeItem']
+    if not row:
+        return 'the project tree has no Windows below the platforms'
+    ide.click(row[0], double=True)
+    if not until(lambda: chosen() == '' and cell()['name'] == 'Windows 64비트'):
+        return 'Windows chosen in the project tree does not come back: "%s", %s' % (chosen(), cell()['name'])
+    ide.press('Ctrl+F9')
+    if not built('Project1.exe', b'MZ'):
+        return 'no Windows program is built after the change: ' + messages()[:600]
+    time.sleep(3)
+    ide.press('F9')
+    if not until(lambda: os.path.exists(said('')) and disk(said('')) == 'Windows', 40):
+        return 'the Windows program is not run: %s' % ide.question()
+    until(lambda: not ide.call('debug.state').get('running'), 10)
+    put(forms)
+    ide.click(cell())
+    ide.click('Linux 64비트', 'MenuItem')
+    until(lambda: chosen() == 'linux64')
+    ide.press('Ctrl+F9')
+    return wrong(until(lambda: 'is not built for Linux' in messages(), 40), 'a program with windows is not refused: ' + messages()[:600])
+
+
+def talk_in_the_run_panel(ide, target=''):
+    """a program that asks: answered in the Run panel, under the debugger (with a stop on the way) and without it; one that
+    goes on for ever ended by Ctrl+C there, and by Ctrl+F2; the exit code on the panel's tab"""
+    program = '''program Project1;
+
+{$APPTYPE CONSOLE}
+
+uses
+  SysUtils;
+
+var
+  Said: TextFile;
+  Name: string;
+
+begin
+  Write('이름? ');
+  ReadLn(Name);
+  if GetEnvironmentVariable('PATH') = '' then
+    Name := 'no environment';
+  AssignFile(Said, ExtractFilePath(ParamStr(0)) + 'said.txt');
+  Rewrite(Said);
+  Write(Said, Name);
+  CloseFile(Said);
+  WriteLn('안녕하세요, ', Name);
+  if Name = 'loop' then
+    while True do
+      Sleep(20);
+  Halt(7);
+end.
+'''
+    main = os.path.join(project, 'Project1.fpr')
+    said = os.path.join(project, 'out', target, 'said.txt')
+    ide.call('ide.openFile', path=main)
+    ide.call('editor.setText', path=main, text=program)
+    ide.press('Ctrl+S')
+    if target:
+        with open(os.path.join(project, 'Project1.lumiproj'), 'w', encoding='utf-8') as f:
+            f.write('{ "main": "Project1.fpr", "paths": ["."], "target": "%s" }\n' % target)
+        ide.call('ide.openFolder', path=project)
+        ide.call('ide.openFile', path=main)
+    ide.click(ide.editor(), at=(160, 200))
+
+    def going():
+        return ide.call('debug.state').get('running') or ide.call('run.state').get('running')
+
+    def tab():
+        """the panel's tab and its caption"""
+        return {r['name'] for r in ide.look() if r['name'].startswith('실행 - ')}
+
+    def talk(start, name, seconds=60):
+        """starts it and answers; what is wrong"""
+        if os.path.exists(said):
+            os.remove(said)
+        ide.press(start)
+        if not until(going, seconds):
+            return '%s does not start it: %s, %s' % (start, ide.question(), json.dumps(ide.call('messages.list'), ensure_ascii=False)[:400])
+        time.sleep(4 if target else 1.5)
+        ide.type(name)
+        ide.press('Enter')
+        if not until(lambda: os.path.exists(said) and disk(said) == name, 10):
+            return 'typed after %s, the answer does not reach the program' % start
+
+    def ended(code):
+        if not until(lambda: not going(), 10):
+            return 'it does not end'
+        if not until(lambda: tab() == {'실행 - 종료 코드 %d' % code}):
+            return 'its exit code %d is not on the tab: %s' % (code, tab())
+
+    fault = talk('Shift+Ctrl+F9', 'kim') or ended(7)
+    if fault:
+        return 'without the debugger: ' + fault
+    line = line_of(program, "WriteLn('안녕")
+    ide.call('debug.setBreakpoint', path=main, line=line)
+    fault = talk('F9', 'lee')
+    if fault:
+        return fault
+    if not until(lambda: ide.call('debug.state').get('paused'), 10):
+        return 'it does not stop at the breakpoint'
+    ide.press('F9')
+    fault = ended(7)
+    if fault:
+        return 'after the stop: ' + fault
+    ide.call('debug.removeBreakpoint', path=main, line=line)
+    for start in 'F9', 'Shift+Ctrl+F9':
+        for stop in 'Ctrl+C', 'Ctrl+F2':
+            fault = talk(start, 'loop')
+            if fault:
+                return fault
+            ide.press(stop)
+            if not until(lambda: not going(), 10):
+                return '%s does not end what %s started: %s' % (stop, start, ide.call('debug.state'))
+            # (WSL gives the signal's number as the exit code, as a program that ended with 2 would)
+            told = '종료 코드 2' if target and start != 'F9' else 'Ctrl+C로 끝남'
+            if stop == 'Ctrl+C' and not until(lambda: tab() == {'실행 - ' + told}):
+                return 'ended by Ctrl+C after %s, the tab says %s' % (start, tab())
+    # let go by the debugger while it waits: it still has its panel
+    os.remove(said)
+    ide.press('F9')
+    until(going, 60)
+    time.sleep(4 if target else 1.5)
+    ide.call('run.detach')
+    if not until(lambda: not going(), 10):
+        return 'Detach does not end the session'
+    ide.type('park')
+    ide.press('Enter')
+    return wrong(until(lambda: os.path.exists(said) and disk(said) == 'park', 10), 'let go by the debugger, it gets no answer')
+
+
+def talk_in_the_run_panel_linux(ide):
+    return talk_in_the_run_panel(ide, 'linux64')
+
+
+def project_file_being_written(ide):
+    """another program holds the project file for a moment (Git, an editor) while the IDE reads it: no error window"""
+    path = os.path.join(project, 'Project1.lumiproj')
+    kernel32.CreateFileW.restype = w.HANDLE
+    for _ in range(4):
+        held = kernel32.CreateFileW(path, 0x40000000, 0, None, 3, 0, None)
+        released = threading.Timer(0.4, lambda: kernel32.CloseHandle(w.HANDLE(held)))
+        released.start()
+        info = ide.rpc('project.info', {})
+        released.join()
+        if 'error' in info or ide.question():
+            return 'the IDE does not wait for it: %s %s' % (ide.question(), str(info)[:200])
+
+
+PATHS = [project_file_being_written, first_program, target_platform, talk_in_the_run_panel, talk_in_the_run_panel_linux, review_reverts_a_file, review_reverts_one_change, review_keeps_unsaved_text,
          review_added_and_deleted, assistant_again, windows_by_key, rename_in_the_code, sql_id_by_key, debugging, menu_designer, keys_with_nothing_to_do, leave_a_property_with_f12, save_typed_code, save_after_undo, save_form_from_its_code, save_code_from_its_form, save_all_files,
          save_leaves_other_files, save_in_second_window, typing_on_the_form, typing_after_a_tab_change,
          save_while_typing_a_property, delete_key_while_typing_a_property, save_from_the_project_tree, find_and_find_again,
@@ -950,7 +1161,9 @@ def main():
                 fault = path(ide)
             except Exception as error:
                 fault = '%s: %s' % (type(error).__name__, error)
-            fault = fault or (ide.question() and 'a dialog is left: ' + ide.question()[:200])
+            # asked again: a window may be closing just now
+            left = not fault and until(lambda: not ide.question(), 2) is False and ide.question()
+            fault = fault or (left and 'a dialog is left: ' + left[:200])
             failed += bool(fault)
             print('%s %s (%.1f s)%s' % ('FAIL' if fault else 'ok  ', path.__name__, time.time() - start,
                                         ': ' + fault if fault else ''), flush=True)

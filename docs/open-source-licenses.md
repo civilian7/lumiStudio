@@ -6,6 +6,7 @@ lumiStudio 에 들어 있는 오픈소스와 그 라이선스입니다. 라이�
 |---|---|---|---|---|
 | [MoonCompiler](https://github.com/civilian7/MoonCompiler) (컴파일러) | toolchain | GPL-2.0-or-later | toolchain\bin\*.exe | toolchain\share\doc\mooncompiler\COMPILER-GPL-2.0.txt |
 | [Inno Setup](https://jrsoftware.org/isinfo.php) (설치 프로그램 컴파일러) | 7.1.1 | Inno Setup License | tools\innosetup\* | tools\innosetup\license.txt |
+| [GNU Binutils](https://www.gnu.org/software/binutils/) (Linux 프로그램의 링커, strip, objcopy) | 2.47 | GPL-3.0-or-later | toolchain\bin\x86_64-win64\x86_64-linux-*.exe | toolchain\share\doc\mooncompiler\BINUTILS-GPL3.txt |
 | [Microsoft Visual C++ Runtime](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist) (오픈소스 아님, 재배포 가능 파일) | 14.5x | Microsoft Software License Terms (Visual Studio) | vcruntime140.dll, vcruntime140_1.dll, msvcp140.dll | https://learn.microsoft.com/visualstudio/releases/2026/redistribution |
 | [Free Pascal Run-Time Library](https://www.freepascal.org) | MoonCompiler toolchain | LGPL-2.1 with the static linking exception | lumiStudio.exe, *.fpl | fpc-rtl.txt |
 | [Free Pascal Run-Time Library (LGPL text)](https://www.freepascal.org) |  | LGPL-2.1 | lumiStudio.exe, *.fpl | fpc-rtl-lgpl.txt |

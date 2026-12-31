@@ -1,7 +1,7 @@
 """Net.McpServer over standard input and output, as an MCP client uses it.
 
   bin\\lumi.exe build tests\\net\\mcp
-  python -I tests\\net\\mcp\\test_mcp.py
+  python -I tests\\net\\mcp\\test_mcp.py [the program, when it is somewhere else]
 """
 import base64
 import json
@@ -10,7 +10,8 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
-APP = ROOT / 'out' / 'tests' / 'net' / 'mcp' / 'McpApp.exe'
+APP = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / 'out' / 'tests' / 'net' / 'mcp' / 'McpApp.exe'
+NO_WINDOW = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
 failures = 0
 
 
@@ -22,7 +23,7 @@ def check(ok, what, detail=''):
 
 def talk(data):
     """the program's answers to the bytes data, and how it ended"""
-    run = subprocess.run([str(APP)], input=data, capture_output=True, timeout=30, creationflags=subprocess.CREATE_NO_WINDOW)
+    run = subprocess.run([str(APP)], input=data, capture_output=True, timeout=30, creationflags=NO_WINDOW)
     return [json.loads(line) for line in run.stdout.decode('utf-8').splitlines()], run
 
 
@@ -81,7 +82,7 @@ check(answers[0]['result']['protocolVersion'] == '2025-11-25', 'an unknown versi
 
 # a question at a time: each is answered before the next is asked
 program = subprocess.Popen([str(APP)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                           creationflags=subprocess.CREATE_NO_WINDOW)
+                           creationflags=NO_WINDOW)
 try:
     got = []
     for number in range(3):

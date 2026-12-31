@@ -7,7 +7,7 @@ interface
 {$REGION 'uses'}
 uses
   System.SysUtils, System.Classes, System.Json, Winapi.Windows, Vcl.WinForms, Vcl.WinControls, Vcl.Base.Forms, Vcl.TreeView, Vcl.Bar,
-  Vcl.TextEditor.CodeEditor, Vcl.TextEditor.StickyScroll, Vcl.TextEditor.Types, Vcl.TextEditor.Utils, LumiPe, LumiDeploy,
+  Vcl.TextEditor.CodeEditor, Vcl.TextEditor.StickyScroll, Vcl.TextEditor.Types, Vcl.TextEditor.Utils, LumiPe, LumiDeploy, LumiTarget,
   IdeTypes;
 {$ENDREGION}
 
@@ -57,6 +57,11 @@ type
     function ActiveConfiguration(const AFolder: string): string;
     { the active one set (Debug and Release made first when the project has none) }
     procedure SetActiveConfiguration(const AFolder, AName: string);
+    { the system lumi build builds the project for: "target" of the active configuration, else the project's; Windows when
+      neither says one }
+    function ProjectTarget(const AFolder: string): TBuildTarget;
+    { written where it is read from: the active configuration when that has a target of its own, else the project }
+    procedure SetProjectTarget(const AFolder: string; ATarget: TBuildTarget);
     { Delphi's Debug and Release made from the project's own when it has no build configuration }
     procedure EnsureConfigurations(const AFolder: string);
     { Project > Build Configuration > Build All Configurations: the project built in each configuration (stops at
@@ -216,6 +221,9 @@ type
     procedure ReadDiagnostics(AList: TJsonArray);
     procedure MarkDiagnostics;
   end;
+
+{ a target platform as the project manager, the status bar and the messages name it }
+function TargetCaption(ATarget: TBuildTarget): string;
 
 implementation
 
@@ -525,7 +533,7 @@ begin
   var ProjectFile := ProjectFileFor(Shell.FFolder);
   if not FileExists(ProjectFile) then
     Exit;
-  var Doc := ParseJsonObject(TFile.ReadAllText(ProjectFile, TEncoding.UTF8));
+  var Doc := ParseJsonObject(ReadProjectText(ProjectFile));
   if Doc = nil then
     Exit;
   try
@@ -933,7 +941,7 @@ begin
   var ProjectFile := ProjectFileFor(AFolder);
   if not FileExists(ProjectFile) then
     Exit;
-  var Doc := ParseJsonObject(TFile.ReadAllText(ProjectFile, TEncoding.UTF8));
+  var Doc := ParseJsonObject(ReadProjectText(ProjectFile));
   if Doc = nil then
     Exit;
   try
@@ -1121,7 +1129,7 @@ begin
   var ProjectFile := ProjectFileFor(AFolder);
   if not FileExists(ProjectFile) then
     Exit;
-  var Doc := ParseJsonObject(TFile.ReadAllText(ProjectFile, TEncoding.UTF8));
+  var Doc := ParseJsonObject(ReadProjectText(ProjectFile));
   if Doc = nil then
     Exit;
   try
@@ -1235,7 +1243,7 @@ begin
   var ProjectFile := ProjectFileFor(AFolder);
   if not FileExists(ProjectFile) then
     Exit;
-  var Doc := ParseJsonObject(TFile.ReadAllText(ProjectFile, TEncoding.UTF8));
+  var Doc := ParseJsonObject(ReadProjectText(ProjectFile));
   if Doc = nil then
     Exit;
   try
@@ -1288,7 +1296,7 @@ begin
   var ProjectFile := ProjectFileFor(AFolder);
   if not FileExists(ProjectFile) then
     Exit;
-  var Doc := ParseJsonObject(TFile.ReadAllText(ProjectFile, TEncoding.UTF8));
+  var Doc := ParseJsonObject(ReadProjectText(ProjectFile));
   if Doc = nil then
     Exit;
   try
@@ -1439,7 +1447,7 @@ begin
   end;
 
   var ProjectFile := ProjectFileFor(AFolder);
-  var Doc := ParseJsonObject(TFile.ReadAllText(ProjectFile, TEncoding.UTF8));
+  var Doc := ParseJsonObject(ReadProjectText(ProjectFile));
   if Doc = nil then
     Exit;
   try
@@ -1472,7 +1480,7 @@ begin
   var ProjectFile := ProjectFileFor(AFolder);
   if not FileExists(ProjectFile) then
     Exit;
-  var Root := ParseJsonObject(TFile.ReadAllText(ProjectFile, TEncoding.UTF8));
+  var Root := ParseJsonObject(ReadProjectText(ProjectFile));
   if Root = nil then
     Exit;
   try
@@ -1555,7 +1563,7 @@ begin
   var ProjectFile := ProjectFileFor(AFolder);
   if not FileExists(ProjectFile) then
     Exit;
-  var Root := ParseJsonObject(TFile.ReadAllText(ProjectFile, TEncoding.UTF8));
+  var Root := ParseJsonObject(ReadProjectText(ProjectFile));
   if Root = nil then
     Exit;
   try
@@ -1585,7 +1593,7 @@ begin
   if not FileExists(ProjectFile) then
     Exit;
   EnsureConfigurations(AFolder);
-  var Doc := ParseJsonObject(TFile.ReadAllText(ProjectFile, TEncoding.UTF8));
+  var Doc := ParseJsonObject(ReadProjectText(ProjectFile));
   if Doc = nil then
     Exit;
   try
@@ -1595,6 +1603,64 @@ begin
     Doc.Free;
   end;
   Shell.Log(SRes(@SLogConfiguration, [AName]));
+end;
+
+function TargetCaption(ATarget: TBuildTarget): string;
+begin
+  Result := if ATarget = btLinux64 then SRes(@SProjectPlatformLinux64) else SRes(@SProjectPlatformWin64);
+end;
+
+{ the part of a project file its target is in: the active configuration when it says one, else the project }
+function TargetHolder(ARoot: TJsonObject): TJsonObject;
+begin
+  Result := ARoot;
+  var Active := ARoot.S['configuration'];
+  if (Active = '') or (ARoot.Types['configurations'] <> jdtObject) then
+    Exit;
+  var All := ARoot.O['configurations'];
+  if (All.Types[Active] = jdtObject) and All.O[Active].Contains(TargetKey) then
+    Result := All.O[Active];
+end;
+
+function TIdeProject.ProjectTarget(const AFolder: string): TBuildTarget;
+begin
+  Result := btWin64;
+  var ProjectFile := ProjectFileFor(AFolder);
+  if not FileExists(ProjectFile) then
+    Exit;
+  var Root := ParseJsonObject(ReadProjectText(ProjectFile));
+  if Root = nil then
+    Exit;
+  try
+    TryTarget(TargetHolder(Root).S[TargetKey], Result);
+  finally
+    Root.Free;
+  end;
+end;
+
+procedure TIdeProject.SetProjectTarget(const AFolder: string; ATarget: TBuildTarget);
+begin
+  var ProjectFile := ProjectFileFor(AFolder);
+  if not FileExists(ProjectFile) then
+    Exit;
+  var Root := ParseJsonObject(ReadProjectText(ProjectFile));
+  if Root = nil then
+    Exit;
+  try
+    var Holder := TargetHolder(Root);
+    { Windows is what a project without the key is for }
+    if (ATarget = btWin64) and (Holder = Root) then
+    begin
+      if Root.Contains(TargetKey) then
+        Root.Remove(TargetKey);
+    end
+    else
+      Holder.S[TargetKey] := TargetNames[ATarget];
+    WriteJsonFile(ProjectFile, Root);
+  finally
+    Root.Free;
+  end;
+  Shell.Log(SRes(@SLogTarget, [TargetCaption(ATarget)]));
 end;
 
 procedure TIdeProject.EnsureConfigurations(const AFolder: string);
@@ -1757,11 +1823,12 @@ begin
   AOutput := '';
   AWarnings := 0;
   AHints := 0;
-  { a debug build keeps its units, and its record, apart: the later of the two }
+  { a debug build keeps its units, and its record, apart: the later of the two. Each target has its own folder }
   var RecordFile := '';
+  var Below := if ProjectTarget(Shell.FFolder) = btLinux64 then 'out\' + TargetNames[btLinux64] + '\' else 'out\';
   for var Units in ['dcu', 'dcu-debug'] do
   begin
-    var FileName := TPath.Combine(Shell.FFolder, 'out\' + Units + '\uptodate.json');
+    var FileName := TPath.Combine(Shell.FFolder, Below + Units + '\uptodate.json');
     if FileExists(FileName) and
       ((RecordFile = '') or (TFile.GetLastWriteTime(FileName) > TFile.GetLastWriteTime(RecordFile))) then
       RecordFile := FileName;
@@ -1883,6 +1950,7 @@ begin
   { none chosen yet: Debug, as the project tree shows it }
   var Configuration := ActiveConfiguration(Shell.FFolder);
   Add(SRes(@SInfoConfiguration), if Configuration = '' then 'Debug' else Configuration);
+  Add(SRes(@SProjectPlatformsNode), TargetCaption(ProjectTarget(Shell.FFolder)));
 
   Lines := Lines + [SRes(@SInfoSectionSource)];
   var Units := Shell.SearchFiles('*.pas;*.fpr;*.dpr;*.fpk', Shell.FFolder);
@@ -2023,7 +2091,7 @@ begin
   var ProjectFile := ProjectFileFor(Shell.FFolder);
   if FileExists(ProjectFile) then
   begin
-    var Doc := ParseJsonObject(TFile.ReadAllText(ProjectFile, TEncoding.UTF8));
+    var Doc := ParseJsonObject(ReadProjectText(ProjectFile));
     if Assigned(Doc) then
     try
       if (Doc.Types['package'] = jdtObject) and (Doc.O['package'].Types['loads'] = jdtArray) then
@@ -2486,7 +2554,7 @@ begin
   if (Shell.FFolder = '') or not FileExists(ProjectFile) then
     Exit;
   { a damaged one: no main file }
-  var Project := ParseJsonObject(TFile.ReadAllText(ProjectFile, TEncoding.UTF8));
+  var Project := ParseJsonObject(ReadProjectText(ProjectFile));
   if Project = nil then
     Exit('');
   try
@@ -2528,19 +2596,23 @@ begin
   { the units of a build with debug information are apart; the record of the last build is with them }
   if AUnitsOnly then
   begin
-    var DebugUnits := TPath.Combine(Shell.FFolder, 'out\dcu-debug');
-    if DirectoryExists(DebugUnits) then
+    var IsCleaned := False;
+    for var Below in ['out\dcu-debug', 'out\linux64\dcu', 'out\linux64\dcu-debug'] do
     begin
+      var OtherUnits := TPath.Combine(Shell.FFolder, Below);
+      if not DirectoryExists(OtherUnits) then
+        Continue;
+      IsCleaned := True;
       try
-        TDirectory.Delete(DebugUnits, True);
-        Shell.Log(SRes(@SProjectCleaned, [DebugUnits]));
+        TDirectory.Delete(OtherUnits, True);
+        Shell.Log(SRes(@SProjectCleaned, [OtherUnits]));
       except
         on E: Exception do
-          Shell.Log(SRes(@SProjectCleanFailed, [DebugUnits, E.Message]));
+          Shell.Log(SRes(@SProjectCleanFailed, [OtherUnits, E.Message]));
       end;
-      if not DirectoryExists(TPath.Combine(Shell.FFolder, 'out\dcu')) then
-        Exit;
     end;
+    if IsCleaned and not DirectoryExists(TPath.Combine(Shell.FFolder, 'out\dcu')) then
+      Exit;
   end;
   if not AUnitsOnly then
   begin

@@ -24,6 +24,9 @@ bin\lumi lib list [--json]          the added folders, their packages and image 
 bin\lumi lib places                 where each package is loaded (its image base), and a free place for a new one
 bin\lumi build <project> [--json] [--fix]   mode check, compile, form check (--fix: apply uses fixes)
 bin\lumi check <project> [--json]   the same as build (diagnostics only)
+bin\lumi lib --target=linux64       the library for Linux programs -> lib\linux64 and redist\linux64
+bin\lumi lib add <folder> --target=linux64   the packages of another repository into it (packages.json: "targets")
+bin\lumi build <project> --target=linux64   a program for Linux, built here (Programs for Linux below)
 bin\lumi lint <project|folder|file> [--json]   code that compiles but is likely wrong (nothing is built)
 bin\lumi uses <project|folder> [--why=Unit] [--check] [--dot [--out=file]] [--json]
                                    what the units use of each other, and which do so in a circle (Unit dependencies below)
@@ -71,6 +74,19 @@ bin\lumi add form|frame|datamodule|dialog|unit|test <Name> [project]
                                    made as the program starts, a form with --create); into a package's contains. dialog:
                                    --template=ok|login|about|duallist, the object repository's forms. test <Unit>: <Unit>Tests in
                                    tests\ (--tests=folder), its test marked not written
+bin\lumi remove <Unit|Form> [project] [--delete]
+                                   out of the project: the uses clause, CreateForm, a package's contains; the files
+                                   stay unless --delete. Units that still use it are named
+bin\lumi rename <Old> <New> [project] [--unit=name]
+                                   a unit, or a form with its class, variable and the unit named after it, in every
+                                   source of the project and its tests; comments and texts (a Caption) stay
+bin\lumi info [project] [--json]     name, kind, main file, configurations, version, output folder, units and forms
+bin\lumi debug [project] [--break=File.pas:line ...] [--eval=expr ...] [--hits=n] [--timeout=seconds] [-- arguments]
+                                   a debug build run under lumidbg: at each breakpoint and exception the call stack,
+                                   locals and values; ended after --hits breakpoint stops (1) or --timeout (60 s;
+                                   0: none)
+bin\lumi completion powershell       the script for Tab completion: lumi completion powershell | Out-String |
+                                   Invoke-Expression, in $PROFILE to keep it
 bin\lumi doctor [project] [--json]   the toolchain, the libraries, the tools, native libraries, Inno Setup and the
                                    project file: what is missing or old
 bin\lumi new --list [--json]        the kinds and templates (the IDE's and your own) a project can be made from
@@ -177,6 +193,19 @@ loads while it runs. `lumi build` builds them first, in the order of their `requ
 only what changed; the `.fpl` go beside the program, their units under its `dcu\packages\`.
 `help\en\app-packages.md` is the guide. `lumi lib add` is for components that every project
 uses: it adds packages to the platform itself.
+
+### Programs for Linux
+
+`"target": "linux64"` in a `.lumiproj` (or in one of its configurations), or `--target=linux64`, builds a console or server
+program, a library or a package for x86-64 Linux, into `out\linux64`: `Shop`, `libShop.so`. `lumi lib --target=linux64`
+builds the platform's packages for it first. There is no `Vcl.*` and no Windows API there: a unit that uses them stops the
+build with `LUMI0102`, which names the unit; leave the code out with `{$IFDEF MSWINDOWS}`. Reports (`report`, `reportdata`), Excel
+(`dataexport`, `dataexcel`, `sheet`) and `ai` are there; a report needs a TrueType font with Hangul on the server, or in
+`fonts` beside the program. `lumi build`, `rebuild`, `check` and
+`run` take the target. `lumi run <project> --target=linux64 -- <arguments>` runs it in WSL (the distribution in `LUMI_WSL`, else the
+default one) and shows its output; lumiStudio runs and debugs it there as well (`run.start`, `debug.start`). A service project is packed for Linux as well: `lumi lib add
+<lumiServer> --target=linux64` once, then `lumi package --target=linux64` writes a `.tar.gz` with the server in it.
+`help\en\linux-programs.md` is the guide.
 
 ## Styles (CSS)
 
@@ -1304,6 +1333,8 @@ file (`application/octet-stream`) is a `TBytes`, as the body that is sent and as
 | The server is not in this platform | `LUMI0084` |
 | `lumi lib`, `lumi lib add`: two packages have the same place in memory (`imageBase`); the message has a free one | `LUMI0085` |
 | `lumi lib add`, or `lumi lib` after it: the folder's packages or programs do not build | `LUMI0086` |
+| `--target=linux64`: the toolchain has no units or linker for Linux | `LUMI0101` |
+| `--target=linux64`: a screen or the Windows API, which are not built for Linux | `LUMI0102` |
 | `lumi lib` in an installed lumiStudio: its library is built already, and its `source` folder is there to read only | `LUMI0100` |
 
 ## Formatting

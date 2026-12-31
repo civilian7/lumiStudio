@@ -22,7 +22,9 @@ interface
 
 {$REGION 'uses'}
 uses
+  {$IFDEF MSWINDOWS}
   Winapi.Windows,
+  {$ENDIF}
   System.SysUtils,
   System.Classes,
   System.DateUtils,
@@ -232,6 +234,9 @@ const
   OSSL_PARAM_OCTET_PTR         = 7;
 
 type
+  { C's long }
+  TCLong = {$IFDEF MSWINDOWS}LongInt{$ELSE}Int64{$ENDIF};
+
   Tfn_EVP_PKEY_free = procedure(pkey: PEVP_PKEY); cdecl;
   Tfn_EVP_sha256 = function: Pointer; cdecl;
   Tfn_EVP_DigestSignInit = function(ctx, ppctx, atype, e: Pointer; pkey: PEVP_PKEY): Integer; cdecl;
@@ -243,7 +248,7 @@ type
   Tfn_BIO_free = function(b: PBIO): Integer; cdecl;
   Tfn_PEM_read_bio_PrivateKey = function(bp: PBIO; x, cb, u: Pointer): PEVP_PKEY; cdecl;
   Tfn_BN_free = procedure(a: Pointer); cdecl;
-  Tfn_d2i_X509 = function(a: Pointer; var ppin: PByte; length: LongInt): PX509; cdecl;
+  Tfn_d2i_X509 = function(a: Pointer; var ppin: PByte; length: TCLong): PX509; cdecl;
   Tfn_X509_free = procedure(a: PX509); cdecl;
 
   Tfn_EVP_PKEY_CTX_new_id  = function(id: Integer; e: Pointer): Pointer; cdecl;
@@ -301,14 +306,14 @@ type
 
   // X509 빌더 (ALPN-01 self-signed cert)
   Tfn_X509_new             = function: PX509; cdecl;
-  Tfn_X509_set_version     = function(x: PX509; ver: LongInt): Integer; cdecl;
+  Tfn_X509_set_version     = function(x: PX509; ver: TCLong): Integer; cdecl;
   Tfn_X509_set_subject_name = function(x: PX509; name: Pointer): Integer; cdecl;
   Tfn_X509_set_issuer_name = function(x: PX509; name: Pointer): Integer; cdecl;
   Tfn_X509_set_serialNumber = function(x: PX509; serial: Pointer): Integer; cdecl;
   Tfn_X509_set_pubkey      = function(x: PX509; pkey: PEVP_PKEY): Integer; cdecl;
   Tfn_X509_getm_notBefore  = function(x: PX509): Pointer; cdecl;
   Tfn_X509_getm_notAfter   = function(x: PX509): Pointer; cdecl;
-  Tfn_X509_gmtime_adj      = function(asn1_time: Pointer; offset: LongInt): Pointer; cdecl;
+  Tfn_X509_gmtime_adj      = function(asn1_time: Pointer; offset: TCLong): Pointer; cdecl;
   Tfn_X509_add_ext         = function(x: PX509; ext: Pointer; loc: Integer): Integer; cdecl;
   Tfn_X509_sign            = function(x: PX509; pkey: PEVP_PKEY; md: Pointer): Integer; cdecl;
   Tfn_i2d_X509             = function(x: PX509; var pp: PByte): Integer; cdecl;
@@ -316,7 +321,7 @@ type
 
   Tfn_ASN1_INTEGER_new     = function: Pointer; cdecl;
   Tfn_ASN1_INTEGER_free    = procedure(a: Pointer); cdecl;
-  Tfn_ASN1_INTEGER_set     = function(a: Pointer; v: LongInt): Integer; cdecl;
+  Tfn_ASN1_INTEGER_set     = function(a: Pointer; v: TCLong): Integer; cdecl;
   Tfn_ASN1_OCTET_STRING_new = function: Pointer; cdecl;
   Tfn_ASN1_OCTET_STRING_free = procedure(a: Pointer); cdecl;
   Tfn_ASN1_OCTET_STRING_set = function(a: Pointer; data: Pointer; len: Integer): Integer; cdecl;
@@ -511,6 +516,29 @@ var
   pf_EVP_PKEY_CTX_set_rsa_mgf1_md: Tfn_EVP_PKEY_CTX_set_rsa_mgf1_md;
   pf_EVP_PKEY_CTX_new:     Tfn_EVP_PKEY_CTX_new;
 {$ENDREGION}
+
+{$IFDEF LINUX}
+{ what the routine below calls on Windows, for a library TOpenSslLibrary has loaded }
+type
+  HMODULE = NativeUInt;
+
+const
+  RTLD_NOW = 2;
+  RTLD_NOLOAD = 4;
+
+function dlopen(AName: PAnsiChar; AFlags: Integer): Pointer; cdecl; external 'c';
+function dlsym(AModule: Pointer; AName: PAnsiChar): Pointer; cdecl; external 'c';
+
+function GetModuleHandle(const AName: string): HMODULE;
+begin
+  Result := HMODULE(dlopen(PAnsiChar(UTF8Encode(AName)), RTLD_NOW or RTLD_NOLOAD));
+end;
+
+function GetProcAddress(AModule: HMODULE; const AName: string): Pointer;
+begin
+  Result := dlsym(Pointer(AModule), PAnsiChar(UTF8Encode(AName)));
+end;
+{$ENDIF}
 
 class procedure TOpenSSLCrypto.EnsureLoaded;
 var

@@ -55,8 +55,13 @@ uses
   System.Classes,
   System.SyncObjs,
   System.IOUtils,
+{$IFDEF MSWINDOWS}
   Winapi.Windows,
   Winapi.Winsock2,
+{$ELSE}
+  Sockets,
+  PosixNames,
+{$ENDIF}
   System.NetEncoding,
   System.Json,
   System.Log,
@@ -83,7 +88,7 @@ begin
   var Folder := ExcludeTrailingPathDelimiter(ExtractFilePath(ParamStr(0)));
   while Folder <> '' do
   begin
-    Result := TPath.Combine(Folder, 'tests\rtl\logrelay\mask-cases.tsv');
+    Result := TPath.Combine(Folder, 'tests/rtl/logrelay/mask-cases.tsv');
     if TFile.Exists(Result) then
       Exit;
 
@@ -481,29 +486,83 @@ begin
   AssertTrue('its stars are: ' + Copy(Sent[0].Detail, Length(Sent[0].Detail) - 20, 21), Sent[0].Detail.EndsWith(' **** end'));
 end;
 
-{ the texts a UDP viewer on this PC gets, until one is ALast }
-function RelayedByUdp(AMask: Boolean; const ALast: string; const AWrite: TProc): TArray<string>;
+{$IFDEF MSWINDOWS}
+type
+  TViewer = TSocket;
+
+{ a viewer on this PC, on a free port; it waits 200 ms for a datagram }
+function OpenViewer(out APort: Word): TViewer;
 var
   Data: TWSAData;
   Address: TSockAddrIn;
 begin
-  Result := nil;
   WSAStartup($0202, Data);
-  var Viewer := socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
-  try
-    FillChar(Address, SizeOf(Address), 0);
-    Address.sin_family := AF_INET;
-    Address.sin_addr.S_addr := htonl(INADDR_LOOPBACK);
-    if bind(Viewer, PSockAddr(@Address)^, SizeOf(Address)) <> 0 then
-      raise Exception.Create('no port to listen on');
-    var Size: Integer := SizeOf(Address);
-    getsockname(Viewer, PSockAddr(@Address)^, Size);
-    var Wait: Cardinal := 200;
-    setsockopt(Viewer, SOL_SOCKET, SO_RCVTIMEO, PAnsiChar(@Wait), SizeOf(Wait));
+  Result := socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+  FillChar(Address, SizeOf(Address), 0);
+  Address.sin_family := AF_INET;
+  Address.sin_addr.S_addr := htonl(INADDR_LOOPBACK);
+  if bind(Result, PSockAddr(@Address)^, SizeOf(Address)) <> 0 then
+    raise Exception.Create('no port to listen on');
+  var Size: Integer := SizeOf(Address);
+  getsockname(Result, PSockAddr(@Address)^, Size);
+  APort := ntohs(Address.sin_port);
+  var Wait: Cardinal := 200;
+  setsockopt(Result, SOL_SOCKET, SO_RCVTIMEO, PAnsiChar(@Wait), SizeOf(Wait));
+end;
 
+function Receive(AViewer: TViewer; const ABytes: TBytes): Integer;
+begin
+  Result := recv(AViewer, PAnsiChar(@ABytes[0]), Length(ABytes), 0);
+end;
+
+procedure CloseViewer(AViewer: TViewer);
+begin
+  closesocket(AViewer);
+  WSACleanup;
+end;
+{$ELSE}
+type
+  TViewer = Integer;
+
+function OpenViewer(out APort: Word): TViewer;
+var
+  Address: TInetSockAddr;
+begin
+  Result := fpSocket(AF_INET, SOCK_DGRAM, 0);
+  FillChar(Address, SizeOf(Address), 0);
+  Address.sin_family := AF_INET;
+  Address.sin_addr.s_addr := htonl($7F000001);
+  if fpBind(Result, @Address, SizeOf(Address)) <> 0 then
+    raise Exception.Create('no port to listen on');
+  var Size: TSockLen := SizeOf(Address);
+  fpGetSockName(Result, @Address, @Size);
+  APort := ntohs(Address.sin_port);
+  var Wait: array[0..1] of Int64 := [0, 200000];
+  fpSetSockOpt(Result, SOL_SOCKET, SO_RCVTIMEO, @Wait, SizeOf(Wait));
+end;
+
+function Receive(AViewer: TViewer; const ABytes: TBytes): Integer;
+begin
+  Result := fpRecv(AViewer, @ABytes[0], Length(ABytes), 0);
+end;
+
+procedure CloseViewer(AViewer: TViewer);
+begin
+  CloseSocket(AViewer);
+end;
+{$ENDIF}
+
+{ the texts a UDP viewer on this PC gets, until one is ALast }
+function RelayedByUdp(AMask: Boolean; const ALast: string; const AWrite: TProc): TArray<string>;
+var
+  Port: Word;
+begin
+  Result := nil;
+  var Viewer := OpenViewer(Port);
+  try
     var Options := TLogRelayOptions.Default;
     Options.Transport := lrtUdp;
-    Options.UdpPort := ntohs(Address.sin_port);
+    Options.UdpPort := Port;
     Options.Mask := AMask;
     TLogRelay.Install('LogRelayTest', Options);
     try
@@ -513,7 +572,7 @@ begin
       begin
         var Bytes: TBytes;
         SetLength(Bytes, 65536);
-        var Got := recv(Viewer, PAnsiChar(@Bytes[0]), Length(Bytes), 0);
+        var Got := Receive(Viewer, Bytes);
         if Got <= 0 then
           Continue;
 
@@ -537,8 +596,7 @@ begin
       TLogRelay.Uninstall;
     end;
   finally
-    closesocket(Viewer);
-    WSACleanup;
+    CloseViewer(Viewer);
   end;
 end;
 

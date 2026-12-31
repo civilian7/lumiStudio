@@ -599,7 +599,7 @@ function HashString(const a: ansistring): LongWord; inline;
 implementation
 
 uses
-  RtlConsts;
+  RTLConsts;
 
 ResourceString
   DuplicateMsg   = 'An item with key %0:s already exists';

@@ -4,6 +4,9 @@
 #include "lumipgsql.h"
 #include "lumipgsql_internal.h"
 #include <windows.h>
+#ifndef _WIN32
+#include <poll.h>
+#endif
 
 /* ---- URL decode helper ---- */
 
@@ -261,6 +264,18 @@ static int WaitSocket(PgDB* ADB, PGconn* AConn, bool AForWrite)
     int LSock = PQsocket(AConn);
     if (LSock < 0) return -1;
 
+#ifndef _WIN32
+    /* select() 는 1024 번이 넘는 소켓을 다루지 못한다(접속이 많은 서버). */
+    pollfd LPoll = { LSock, (short)(AForWrite ? POLLIN | POLLOUT : POLLIN), 0 };
+    ULONGLONG LUntil = GetTickCount64() + ADB->commandTimeoutMs;
+    for (;;)
+    {
+        ULONGLONG LNow = GetTickCount64();
+        int LDone = poll(&LPoll, 1, LNow >= LUntil ? 0 : (int)(LUntil - LNow));
+        if (LDone < 0 && errno == EINTR) continue;
+        return LDone == 0 ? 0 : LDone > 0 ? 1 : -1;
+    }
+#else
     fd_set LRead, LWrite, LExcept;
     FD_ZERO(&LRead);
     FD_ZERO(&LWrite);
@@ -276,6 +291,7 @@ static int WaitSocket(PgDB* ADB, PGconn* AConn, bool AForWrite)
     int LCount = select(0, &LRead, AForWrite ? &LWrite : nullptr, &LExcept, &LWait);
     if (LCount == 0) return 0;
     return (LCount > 0) ? 1 : -1;
+#endif
 }
 
 static void MarkBroken(PgDB* ADB, PGconn* AConn)

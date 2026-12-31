@@ -1,0 +1,7 @@
+# the RTL units lumi lib builds for Windows only, beside units.txt's
+System.Win.ComConst
+System.Win.ComObj
+System.Win.ComServ
+System.Win.StdVCL
+System.Win.Registry
+System.Win.WinRT

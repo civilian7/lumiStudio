@@ -46,7 +46,7 @@ type
     function CheckKey(const AOnDone: TAiAttemptProc): IAiSending;
     function DefaultModel: string;
 
-    { claude.exe on PATH, or where its installer puts it; '' when there is none }
+    { claude.exe (on Linux claude) on PATH, or where its installer puts it; '' when there is none }
     class function FindExecutable: string; static;
 
     { '' (the default): FindExecutable, with every question }
@@ -61,7 +61,9 @@ uses
   System.SyncObjs,
   System.IOUtils,
 
+  {$IFDEF MSWINDOWS}
   Winapi.Windows,
+  {$ENDIF}
 
   System.Json,
   System.Base64,
@@ -127,6 +129,7 @@ type
 function EnvironmentForClaude: TArray<string>;
 begin
   Result := nil;
+  {$IFDEF MSWINDOWS}
   var Block := GetEnvironmentStringsW;
   if Block = nil then
     Exit;
@@ -148,6 +151,17 @@ begin
   finally
     FreeEnvironmentStringsW(Block);
   end;
+  {$ELSE}
+  for var I := 1 to GetEnvironmentVariableCount do
+  begin
+    var Line := GetEnvironmentString(I);
+    var IsLeftOut := Line = '';
+    for var Name in LeftOutVariables do
+      IsLeftOut := IsLeftOut or Line.StartsWith(Name + '=');
+    if not IsLeftOut then
+      Result := Result + [Line];
+  end;
+  {$ENDIF}
 end;
 
 { an empty folder to run in: the program tells the model of the folder it is in }
@@ -415,15 +429,18 @@ end;
 { the folders of PATH only, not the current one: a claude.exe lying beside a document is not the user's. A claude.cmd
   is not taken: cmd reads the arguments its own way }
 class function TClaudeCodeProvider.FindExecutable: string;
+const
+  ProgramName = {$IFDEF MSWINDOWS}'claude.exe'{$ELSE}'claude'{$ENDIF};
 begin
-  for var Folder in GetEnvironmentVariable('PATH').Split([';']) do
+  for var Folder in GetEnvironmentVariable('PATH').Split([TPath.PathSeparator]) do
   begin
     var Name := Trim(Folder).Trim(['"']);
-    if (Name <> '') and not TPath.IsRelativePath(Name) and FileExists(TPath.Combine(Name, 'claude.exe')) then
-      Exit(TPath.Combine(Name, 'claude.exe'));
+    if (Name <> '') and not TPath.IsRelativePath(Name) and FileExists(TPath.Combine(Name, ProgramName)) then
+      Exit(TPath.Combine(Name, ProgramName));
   end;
 
-  Result := TPath.Combine(GetEnvironmentVariable('USERPROFILE'), '.local\bin\claude.exe');
+  Result := TPath.Combine(GetEnvironmentVariable({$IFDEF MSWINDOWS}'USERPROFILE'{$ELSE}'HOME'{$ENDIF}),
+    TPath.Combine('.local', TPath.Combine('bin', ProgramName)));
   if not FileExists(Result) then
     Result := '';
 end;

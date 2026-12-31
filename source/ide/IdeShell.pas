@@ -1497,7 +1497,7 @@ uses
   Vcl.Themes, Vcl.Color, Vcl.InputDialog, Vcl.Inspector.Dialogs, Vcl.ActionList, Vcl.ShortCuts, Insight.Format, LumiFormat,
   Vcl.MarkdownViewer, Vcl.LogViewer, System.Process, Vcl.Svg, Vcl.Glyphs, Vcl.FormFile.Design,
   System.Async, System.AtomicFile, System.Hash, Net.Http.Proxy, Net.Http.Client, Net.HttpRequest, Vcl.Shell.DragFiles, Vcl.TextEditor.KeyCommands, Insight.Syntax, Insight.Inspections, Vcl.TextEditor.CodeFolding.Ranges, IdeThemes, IdeStrings, IdeLanguageTexts,
-  IdeDesignArea, IdeFiles, LumiProjectFile, LumiInstaller, LumiDocs, Vcl.Bevel, IdeToolPaths, System.Generics.Defaults, System.RipGrep, System.Hangul, IdeTermFix, Insight.TermFix, IdeStandardActions, LumiNewProject;
+  IdeDesignArea, IdeFiles, LumiProjectFile, LumiTarget, LumiInstaller, LumiDocs, Vcl.Bevel, IdeToolPaths, System.Generics.Defaults, System.RipGrep, System.Hangul, IdeTermFix, Insight.TermFix, IdeStandardActions, LumiNewProject;
 {$ENDREGION}
 
 type
@@ -2151,6 +2151,7 @@ begin
     end);
   NewPanel('errors', MessageArea.Errors, BottomDock);
   NewPanel('terminal', Terminal, BottomDock);
+  NewPanel('programRun', Runner.Terminal, BottomDock);
   Assistant := TIdeAssistant.Create(Self);
   Assistant.RegisterCommands;
   NewPanel('assistant', Assistant.Terminal, BottomDock);
@@ -2601,6 +2602,7 @@ begin
   BottomDock.Docking.AddFirstPanel('output');
   BottomDock.Docking.DockPanel('output', daCenter, 'errors');
   BottomDock.Docking.DockPanel('output', daCenter, 'terminal');
+  BottomDock.Docking.DockPanel('output', daCenter, 'programRun');
   BottomDock.Docking.DockPanel('output', daCenter, 'assistant');
   BottomDock.Docking.DockPanel('output', daCenter, 'search');
   BottomDock.Docking.DockPanel('output', daCenter, 'refactorings');
@@ -4248,6 +4250,7 @@ begin
     else if Panel.PanelId = 'heapSnapshots' then Panel.Title := SRes(@SPanelHeapSnapshots)
     else if Panel.PanelId = 'dependencies' then Panel.Title := PlainCaption(SRes(@SCmdViewUnitDependencies))
     else if Panel.PanelId = 'terminal' then Panel.Title := SRes(@SPanelTerminal)
+    else if Panel.PanelId = 'programRun' then Runner.ShowTerminalTitle
     else if Panel.PanelId = 'assistant' then Panel.Title := SRes(@SPanelAssistant)
     else if Panel.PanelId = 'structure' then Panel.Title := SRes(@SPanelStructure)
     else if Panel.PanelId = 'palette' then Panel.Title := SRes(@SPanelPalette);
@@ -5510,6 +5513,7 @@ begin
     end);
 
   { the keyboard goes to the agent: left in the editor, what is typed to the agent went into the source }
+  Router.Route('view.programRun', procedure begin ViewPanel('programRun'); end);
   Router.Route('view.assistant', procedure begin if Assistant.Start then ViewPanel('assistant'); end);
   Router.Route('view.reviewChanges', procedure begin Review.Show; end);
 
@@ -7775,7 +7779,7 @@ begin
   var ProjectFile := ProjectFileFor(AFolder);
   if not FileExists(ProjectFile) then
     Exit;
-  var Doc := ParseJsonObject(TFile.ReadAllText(ProjectFile, TEncoding.UTF8));
+  var Doc := ParseJsonObject(ReadProjectText(ProjectFile));
   if Doc = nil then
     Exit;
   try
@@ -7908,7 +7912,7 @@ procedure TIdeShell.FillProjectTree;
   end;
 
   { Delphi's first two nodes of a project: its build configurations (the active one bold, a double click makes one
-    active) and its target platforms (Windows 64-bit, the only one a client is built for) }
+    active) and its target platforms (the same) }
   procedure AddProjectSettings(ANode: TTreeNode; const AFolder: string);
   begin
     if not FileExists(ProjectFileFor(AFolder)) then
@@ -7930,13 +7934,17 @@ procedure TIdeShell.FillProjectTree;
     end;
     Configurations.Expanded := False;
 
-    var Platforms := ANode.AddChild(SRes(@SProjectPlatformsNode) + ' (' + SRes(@SProjectPlatformWin64) + ')');
+    var ActiveTarget := ProjectArea.ProjectTarget(AFolder);
+    var Platforms := ANode.AddChild(SRes(@SProjectPlatformsNode) + ' (' + TargetCaption(ActiveTarget) + ')');
     Platforms.Tag := ProjectNodePlatforms;
     Platforms.IconName := 'project-platforms';
-    var PlatformNode := Platforms.AddChild(SRes(@SProjectPlatformWin64));
-    PlatformNode.Tag := ProjectNodePlatform;
-    PlatformNode.IconName := 'project-platform';
-    PlatformNode.Bold := True;
+    for var Target := Low(TBuildTarget) to High(TBuildTarget) do
+    begin
+      var PlatformNode := Platforms.AddChild(TargetCaption(Target));
+      PlatformNode.Tag := ProjectNodePlatform;
+      PlatformNode.IconName := 'project-platform';
+      PlatformNode.Bold := Target = ActiveTarget;
+    end;
     Platforms.Expanded := False;
   end;
 
@@ -7944,6 +7952,8 @@ begin
   Tree.RootNodes.Clear;
   DocFolders := nil;
   ProjectTreeSources := ProjectSourcesNow;
+  { the branches of $IFDEF the code insight reads }
+  Insight.Syntax.IsForLinux := (FFolder <> '') and (ProjectArea.ProjectTarget(FFolder) = btLinux64);
   if ProjectArea.GroupFile = '' then
   begin
     if FFolder = '' then
@@ -8004,8 +8014,8 @@ function TIdeShell.CanActivateNode(ANode: TTreeNode): Boolean;
 begin
   if ANode = nil then
     Exit(False);
-  { the active configuration is the bold one }
-  if ANode.Tag = ProjectNodeConfiguration then
+  { the active configuration, and platform, is the bold one }
+  if (ANode.Tag = ProjectNodeConfiguration) or (ANode.Tag = ProjectNodePlatform) then
     Exit(not ANode.Bold);
   Result := (ProjectArea.GroupFile <> '') and DirectoryExists(ANode.Hint) and
     not SameText(ExcludeTrailingPathDelimiter(ANode.Hint), ExcludeTrailingPathDelimiter(FFolder));
@@ -11453,7 +11463,7 @@ begin
   var ProjectFile := ProjectFileFor(AFolder);
   if not FileExists(ProjectFile) then
     Exit;
-  var Doc := ParseJsonObject(TFile.ReadAllText(ProjectFile, TEncoding.UTF8));
+  var Doc := ParseJsonObject(ReadProjectText(ProjectFile));
   if Doc = nil then
     Exit;
   try
@@ -12407,6 +12417,13 @@ begin
       APopup.AddItem(SRes(@SMenuPaste), procedure(ASender: TObject) begin Terminal.EditPaste; end);
       APopup.AddSeparator;
       APopup.AddItem(SRes(@SMenuClearList), procedure(ASender: TObject) begin Terminal.ClearHistory; end);
+    end);
+  SetPanelMenu('programRun', procedure(APopup: TPopupMenu)
+    begin
+      APopup.AddItem(SRes(@SMenuCopyItem), procedure(ASender: TObject) begin Runner.Terminal.EditCopy; end);
+      APopup.AddItem(SRes(@SMenuPaste), procedure(ASender: TObject) begin Runner.Terminal.EditPaste; end);
+      APopup.AddSeparator;
+      APopup.AddItem(SRes(@SMenuClearList), procedure(ASender: TObject) begin Runner.Terminal.ClearHistory; end);
     end);
   SetPanelMenu('assistant', procedure(APopup: TPopupMenu)
     begin
@@ -16720,7 +16737,7 @@ begin
   var ProjectFile := ProjectFileFor(PackageDir);
   if not SameText(UnitDir, PackageDir) and FileExists(ProjectFile) then
   begin
-    var Doc := ParseJsonObject(TFile.ReadAllText(ProjectFile, TEncoding.UTF8));
+    var Doc := ParseJsonObject(ReadProjectText(ProjectFile));
     if Assigned(Doc) then
       try
         var Relative := ExcludeTrailingPathDelimiter(ExtractRelativePath(PackageDir, UnitDir));
@@ -19664,14 +19681,19 @@ end;
 
 procedure TIdeShell.TreeNodeDblClick(ANode: TTreeNode);
 begin
-  { a build configuration: the active one of its project (Delphi's Activate) }
-  if Assigned(ANode) and (ANode.Tag = ProjectNodeConfiguration) then
+  { a build configuration or a target platform: the active one of its project (Delphi's Activate) }
+  if Assigned(ANode) and ((ANode.Tag = ProjectNodeConfiguration) or (ANode.Tag = ProjectNodePlatform)) then
   begin
     var Folder := FFolder;
     var ProjectNode := ANode.Parent.Parent;
     if Assigned(ProjectNode) and DirectoryExists(ProjectNode.Hint) then
       Folder := ProjectNode.Hint;
-    ProjectArea.SetActiveConfiguration(Folder, ANode.Text);
+    if ANode.Tag = ProjectNodeConfiguration then
+      ProjectArea.SetActiveConfiguration(Folder, ANode.Text)
+    else
+      for var Target := Low(TBuildTarget) to High(TBuildTarget) do
+        if TargetCaption(Target) = ANode.Text then
+          ProjectArea.SetProjectTarget(Folder, Target);
     FillProjectTree;
     Exit;
   end;

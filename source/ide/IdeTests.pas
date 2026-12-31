@@ -308,7 +308,7 @@ begin
   Result := False;
   if (AFolder = '') or not FileExists(ProjectFileFor(AFolder)) then
     Exit;
-  var Config := autofree ParseJsonObject(TFile.ReadAllText(ProjectFileFor(AFolder), TEncoding.UTF8));
+  var Config := autofree ParseJsonObject(ReadProjectText(ProjectFileFor(AFolder)));
   if (Config = nil) or (Config.S['main'] = '') then
     Exit;
   var Main := TPath.Combine(AFolder, Config.S['main']);
@@ -372,7 +372,7 @@ begin
     var Tested: TArray<string> := [ExcludeTrailingPathDelimiter(ATested)];
     if FileExists(ProjectFileFor(ATested)) then
     begin
-      var Config := autofree ParseJsonObject(TFile.ReadAllText(ProjectFileFor(ATested), TEncoding.UTF8));
+      var Config := autofree ParseJsonObject(ReadProjectText(ProjectFileFor(ATested)));
       if Assigned(Config) and Config.Contains('paths') then
         for var I := 0 to Config.A['paths'].Count - 1 do
         begin
@@ -392,7 +392,7 @@ end;
 
 procedure TIdeTests.AddToTestProgram(const ATestFolder, ATestUnit: string);
 begin
-  var Config := autofree ParseJsonObject(TFile.ReadAllText(ProjectFileFor(ATestFolder), TEncoding.UTF8));
+  var Config := autofree ParseJsonObject(ReadProjectText(ProjectFileFor(ATestFolder)));
   if Config = nil then
     Exit;
   var Main := TPath.Combine(ATestFolder, Config.S['main']);
@@ -635,7 +635,7 @@ begin
     Job.IsQuiet := AIsQuiet;
     Job.Generation := FGeneration;
     Job.Roots := Folders;
-    var Config := autofree ParseJsonObject(TFile.ReadAllText(ProjectFileFor(Job.Project), TEncoding.UTF8));
+    var Config := autofree ParseJsonObject(ReadProjectText(ProjectFileFor(Job.Project)));
     Job.IsAlone := Assigned(Config) and (HasProjectPackages(Config) or ((Config.Types['parallel'] = jdtBool) and not Config.B['parallel']));
     if not AIsList then
       EmitEvent('test.started', ['project', Job.Project, 'only', Job.Only]);

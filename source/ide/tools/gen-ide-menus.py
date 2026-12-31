@@ -30,6 +30,11 @@ file|파일(&F)|&File|
     file.new.form|폼(&F)|&Form||folder
     file.new.frame|프레임(&R)|F&rame||folder
     file.new.dataModule|데이터 모듈(&D)|&Data Module||folder
+    file.new.dialog|대화상자(&G)|Dialo&g|
+      file.new.dialog.ok|확인/취소 대화상자(&O)|&OK/Cancel Dialog||folder
+      file.new.dialog.login|로그인 대화상자(&L)|&Login Dialog||folder
+      file.new.dialog.about|정보 상자(&A)|&About Box||folder
+      file.new.dialog.dualList|이중 목록 대화상자(&D)|&Dual List Dialog||folder
     file.new.document|문서(&M)...|Docu&ment...||project
     -
     file.new.other|기타(&O)...|&Other...|
@@ -164,6 +169,7 @@ view|보기(&V)|&View|
     -
     view.gitHistory|Git 기록(&G)|&Git History|
     view.terminal|터미널(&L)|Termina&l|
+    view.programRun|실행(&R)|&Run|
     -
     view.assistant|AI 도우미(&I)|A&I Assistant|
     view.reviewChanges|변경 검토(&V)|Re&view Changes|
@@ -528,7 +534,7 @@ MENU_ICONS = {
     'view.fileExplorer': 'folder-open', 'view.modelView': 'erd', 'view.flowchart': 'flowchart', 'view.unitDependencies': 'flowchart',
     'view.codeMetrics': 'chart', 'view.toDoList': 'check-outline', 'view.bookmarks': 'bookmark', 'view.findResults': 'search',
     'view.dataExplorer': 'database', 'view.testExplorer': 'check', 'view.macroLibrary': 'record', 'view.gitHistory': 'history',
-    'view.assistant': 'sparkles', 'view.reviewChanges': 'diff', 'view.debug.breakpoints': 'record', 'view.debug.callStack': 'sequence',
+    'view.programRun': 'play', 'view.assistant': 'sparkles', 'view.reviewChanges': 'diff', 'view.debug.breakpoints': 'record', 'view.debug.callStack': 'sequence',
     'view.debug.watches': 'eye', 'view.debug.localVariables': 'field-label', 'view.debug.threads': 'users',
     'view.debug.modules': 'plugin', 'view.debug.eventLog': 'history', 'view.debug.programLog': 'terminal',
     'view.debug.memoryLeaks': 'alert', 'view.debug.cpu': 'chart-outline', 'view.debug.diagnosticTools': 'chart',

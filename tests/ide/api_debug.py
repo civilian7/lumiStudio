@@ -5,7 +5,10 @@ r"""The open API's stage 3 from outside (ToolsAPI v2): the debugger - no keyboar
 - debug.state, debug.evaluate, debug.locals, debug.step into: the call stack has the called routine;
 - debug.step out, debug.removeBreakpoint, debug.continue: debug.resumed, then debug.ended with the exit code.
 
-  python api_debug.py <bin folder>"""
+--wsl=<distribution>: the program is built for Linux and debugged there (needs lumi lib --target=linux64); also run.start and
+run.terminate, and no Linux program left behind.
+
+  python api_debug.py <bin folder> [--wsl=<distribution>]"""
 import json
 import os
 import shutil
@@ -16,11 +19,13 @@ import urllib.request
 from pathlib import Path
 
 bindir = Path(sys.argv[1])
+WSL = next((a.split('=', 1)[1] for a in sys.argv[2:] if a.startswith('--wsl=')), '')
 root = bindir.parent
-work = root / 'out' / 'debugapi'
+work = root / 'out' / ('debugapi 한글' if WSL else 'debugapi')
 shutil.rmtree(work, ignore_errors=True)
 work.mkdir(parents=True)
-(work / 'Work.lumiproj').write_text('{ "main": "Target.pas", "paths": ["."], "debugInfo": true }\n', encoding='utf-8')
+(work / 'Work.lumiproj').write_text('{ "main": "Target.pas", "paths": ["."], "debugInfo": true%s }\n' %
+                                    (', "target": "linux64", "runParameters": "\\"a b\\" 한글"' if WSL else ''), encoding='utf-8')
 TARGET = '''program Target;
 
 uses
@@ -38,6 +43,9 @@ begin
   Total := 1;
   Total := Twice(Total);
   Total := Total + 5;
+  WriteLn('said ', ParamStr(1), ' ', ParamStr(2));
+  if ParamStr(1) = 'wait' then
+    Sleep(60000);
   ExitCode := Total;
 end.
 '''
@@ -47,6 +55,8 @@ TWICE_LINE = lines.index('  Result := AValue * 2;') + 1
 CALL_LINE = lines.index('  Total := Twice(Total);') + 1
 
 env = dict(os.environ)
+if WSL:
+    env['LUMI_WSL'] = WSL
 env['PATH'] = str(bindir) + ';' + env['PATH']
 proc = subprocess.Popen([str(bindir / 'lumiStudio.exe')], cwd=str(root), env=env)
 
@@ -134,6 +144,29 @@ try:
     print('ended:', ended and ended['data'])
     checks['debug.removeBreakpoint / continue: resumed, ended'] = removed is True and resumed is not None and \
         ended is not None and not result('debug.state')['running']
+
+    if WSL:
+        def left():
+            return subprocess.run(['wsl', '-d', WSL, '--exec', 'pgrep', '-x', 'Target|lumidbg'], capture_output=True, text=True).stdout.split()
+
+        said = [e['data'].get('text', '') for e in rpc('ide/events', {'since': 0, 'events': ['debug.output'], 'timeout': 1})['result']['events']]
+        print('output:', said)
+        checks['linux: its output and its arguments'] = 'said a b 한글' in ''.join(said)
+        checks['linux: its exit code'] = ended['data'].get('code') == 7
+        checks['linux: nothing left after debugging'] = left() == []
+        since = last()
+        state = result('run.start')
+        done, _ = wait_event(since, 'run.ended')
+        print('run:', state, done and done['data'])
+        checks['linux: run.start, run.ended'] = done is not None and done['data']['exitCode'] == 7
+        project = work / 'Work.lumiproj'
+        result('run.setParameters', {'parameters': 'wait'})
+        result('run.start')
+        time.sleep(2)
+        running = left()
+        result('run.terminate')
+        time.sleep(1)
+        checks['linux: run.terminate ends it in Linux too'] = len(running) == 1 and left() == []
 
     for name, ok in checks.items():
         print('ok  ' if ok else 'FAIL', name)

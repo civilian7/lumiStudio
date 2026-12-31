@@ -210,6 +210,9 @@ resourcestring
   SEvaluateButton = '평가(&E)';
   SEvaluateModify = '수정(&M)';
   SDebugDetached = '%s 에서 분리했습니다. 프로그램은 계속 실행됩니다.';
+  SRunNoWsl = 'Linux 프로그램을 실행하려면 WSL이 필요합니다. 터미널에서 wsl --install을 실행해 배포판을 설치하세요.';
+  SRunWslFailed = 'WSL에서 실행하지 못했습니다: %s';
+  SDebugNoLinuxDebugger = 'Linux용 디버거가 없습니다. 터미널에서 lumi lib --target=linux64를 실행하세요.';
   SRunNeedsHost = '%s 파일은 직접 실행할 수 없습니다. 프로젝트 옵션의 디버거 페이지에서 호스트 애플리케이션을 지정하세요.';
   SLanguageAddTitle = '언어 추가';
   SLanguageRemoveTitle = '언어 제거';
@@ -339,6 +342,8 @@ resourcestring
   SOptionsSectionRunning = '실행';
   SOptionsShowCommandLine = '명령줄 표시(&S)';
   SOptionsMinimizeOnRun = '실행할 때 최소화(&M)';
+  SOptionsLinuxDistribution = 'Linux용 WSL 배포판(&W)';
+  SOptionsDefaultDistribution = 'WSL 기본 배포판';
   SOptionsSectionSystemVariables = '시스템 변수(&S)';
   SOptionsSystemVariables = '시스템 변수';
   SEnvColumnVariable = '변수';
@@ -1033,6 +1038,7 @@ resourcestring
   SProjectTarget = '대상';
   SProjectTargetDefaults = '새 프로젝트 기본값';
   SLogConfiguration = '빌드 구성: %s';
+  SLogTarget = '대상 플랫폼: %s';
   SConfigActive = '활성 구성';
   SConfigMakeActive = '활성으로(&A)';
   SConfigNew = '새로 만들기(&N)...';
@@ -1303,6 +1309,9 @@ resourcestring
   SFormatImport = '가져오기(&I)...';
   SFormatExport = '내보내기(&E)...';
   SPanelTerminal = '터미널';
+  SPanelProgramRun = '실행';
+  SRunPanelEnded = '종료 코드 %d';
+  SRunPanelStopped = 'Ctrl+C로 끝남';
   SPanelAssistant = 'AI 도우미';
   SSendToAssistant = 'AI 도우미로 보내기';
   SAssistantCommand = '명령:';
@@ -1400,6 +1409,7 @@ resourcestring
   SProjectConfigurationsNode = '빌드 구성';
   SProjectPlatformsNode = '대상 플랫폼';
   SProjectPlatformWin64 = 'Windows 64비트';
+  SProjectPlatformLinux64 = 'Linux 64비트';
   SFileTypeProject = 'lumiStudio 프로젝트';
   SFileTypeGroup = 'lumiStudio 프로젝트 그룹';
   SFileTypeProgram = '프로그램 소스';
@@ -1445,7 +1455,7 @@ uses
 {$ENDREGION}
 
 const
-  IdeStringItems: array[0..1416] of TResStringItem = (
+  IdeStringItems: array[0..1426] of TResStringItem = (
     (Res: @SOutsideReviewRevert; Name: 'SOutsideReviewRevert'),
     (Res: @SOutsideReviewBaseline; Name: 'SOutsideReviewBaseline'),
     (Res: @SRepositoryPlace; Name: 'SRepositoryPlace'),
@@ -1522,6 +1532,9 @@ const
     (Res: @SEvaluateButton; Name: 'SEvaluateButton'),
     (Res: @SEvaluateModify; Name: 'SEvaluateModify'),
     (Res: @SDebugDetached; Name: 'SDebugDetached'),
+    (Res: @SRunNoWsl; Name: 'SRunNoWsl'),
+    (Res: @SRunWslFailed; Name: 'SRunWslFailed'),
+    (Res: @SDebugNoLinuxDebugger; Name: 'SDebugNoLinuxDebugger'),
     (Res: @SRunNeedsHost; Name: 'SRunNeedsHost'),
     (Res: @SLanguageAddTitle; Name: 'SLanguageAddTitle'),
     (Res: @SLanguageRemoveTitle; Name: 'SLanguageRemoveTitle'),
@@ -1773,6 +1786,8 @@ const
     (Res: @SOptionsSectionRunning; Name: 'SOptionsSectionRunning'),
     (Res: @SOptionsShowCommandLine; Name: 'SOptionsShowCommandLine'),
     (Res: @SOptionsMinimizeOnRun; Name: 'SOptionsMinimizeOnRun'),
+    (Res: @SOptionsLinuxDistribution; Name: 'SOptionsLinuxDistribution'),
+    (Res: @SOptionsDefaultDistribution; Name: 'SOptionsDefaultDistribution'),
     (Res: @SOptionsSectionSystemVariables; Name: 'SOptionsSectionSystemVariables'),
     (Res: @SOptionsSystemVariables; Name: 'SOptionsSystemVariables'),
     (Res: @SEnvColumnVariable; Name: 'SEnvColumnVariable'),
@@ -2477,6 +2492,7 @@ const
     (Res: @SProjectTarget; Name: 'SProjectTarget'),
     (Res: @SProjectTargetDefaults; Name: 'SProjectTargetDefaults'),
     (Res: @SLogConfiguration; Name: 'SLogConfiguration'),
+    (Res: @SLogTarget; Name: 'SLogTarget'),
     (Res: @SRepositoryAskDelete; Name: 'SRepositoryAskDelete'),
     (Res: @SMenuLineEnding; Name: 'SMenuLineEnding'),
     (Res: @SOptionsLineEndings; Name: 'SOptionsLineEndings'),
@@ -2729,6 +2745,9 @@ const
     (Res: @SFormatImport; Name: 'SFormatImport'),
     (Res: @SFormatExport; Name: 'SFormatExport'),
     (Res: @SPanelTerminal; Name: 'SPanelTerminal'),
+    (Res: @SPanelProgramRun; Name: 'SPanelProgramRun'),
+    (Res: @SRunPanelEnded; Name: 'SRunPanelEnded'),
+    (Res: @SRunPanelStopped; Name: 'SRunPanelStopped'),
     (Res: @SPanelAssistant; Name: 'SPanelAssistant'),
     (Res: @SSendToAssistant; Name: 'SSendToAssistant'),
     (Res: @SAssistantCommand; Name: 'SAssistantCommand'),
@@ -2850,6 +2869,7 @@ const
     (Res: @SProjectConfigurationsNode; Name: 'SProjectConfigurationsNode'),
     (Res: @SProjectPlatformsNode; Name: 'SProjectPlatformsNode'),
     (Res: @SProjectPlatformWin64; Name: 'SProjectPlatformWin64'),
+    (Res: @SProjectPlatformLinux64; Name: 'SProjectPlatformLinux64'),
     (Res: @SFileTypeProject; Name: 'SFileTypeProject'),
     (Res: @SFileTypeGroup; Name: 'SFileTypeGroup'),
     (Res: @SFileTypeProgram; Name: 'SFileTypeProgram'),

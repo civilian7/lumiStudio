@@ -809,6 +809,7 @@ end;
 
 { the names an Excel link is written with, and those the server keeps: one that made them without quotes (Oracle in
   capitals) takes none but its own }
+{$IFDEF MSWINDOWS}
 procedure CheckNames(AServer: TTransactionServer; const AAddress: string);
 
   function Picked(const AName: string; const AKnown: TArray<string>): string;
@@ -1008,8 +1009,10 @@ begin
     AServer.Missing := '';
   end;
 end;
+{$ENDIF}
 
 { an Excel link into a real table: the columns that tell where a row came from, and the rows kept aside }
+{$IFDEF MSWINDOWS}
 procedure CheckKeptAside;
 begin
   var Database := Connect(dbSQLite, ':memory:');
@@ -1033,6 +1036,7 @@ begin
     Database.Free;
   end;
 end;
+{$ENDIF}
 
 { a pooled connection of PostgreSQL or MySQL that is lent again: what the one before left in the session is gone, at the
   price told, and one that left nothing costs nothing. ATidy: the session after the login. }
@@ -1857,7 +1861,9 @@ begin
 
     CheckPooled(Server, dbPostgreSQL, Format('postgresql://tester:x@127.0.0.1:%d/standin?sslmode=disable', [Server.Port]),
       'PostgreSQL');
+{$IFDEF MSWINDOWS}
     CheckNames(Server, Format('postgresql://tester:x@127.0.0.1:%d/standin?sslmode=disable', [Server.Port]));
+{$ENDIF}
     CheckSessionRenewed(Server, 'PostgreSQL', 'postgresql',
       Format('postgresql://tester:x@127.0.0.1:%d/standin?sslmode=disable', [Server.Port]), '', '', 1);
   finally
@@ -2030,7 +2036,9 @@ begin
       Check(Run(Database, 'ROLLBACK') = '', 'MySQL: ROLLBACK sent as a statement is let through');
       Database.Rollback;
 
+{$IFDEF MSWINDOWS}
       CheckExcel(Server, Database, 'MySQL', 'deadlock');
+{$ENDIF}
       CheckUnread(Server, Database, 'MySQL', 'update broken', 'Incorrect integer');
       CheckLateError(Database, 'MySQL', 'select spilling 0', 'table is full');
       CheckLateError(Database, 'MySQL', 'select spilling 3', 'table is full');
@@ -2555,6 +2563,7 @@ begin
   Told := string.Join(',', Provider.GetRowKeyNames('my_table'));
   Check(Told = 'shelf,box', AName + ': the key of a row is not that of another schema''s table', Told);
 
+{$IFDEF MSWINDOWS}
   Told := '';
   for var Table in TDBSchemaExtractor.Extract(Provider, 'copy', '').Tables do
   begin
@@ -2564,6 +2573,7 @@ begin
     Told := Told + ';';
   end;
   Check(Told = 'dbo_my_table name shelf box;myXtable other;sales_my_table code;', AName + ': the template has the tables of every schema', Told);
+{$ENDIF}
 
   { a server of no known kind gives no text }
   if ADatabase.Driver = dbSQLServer then
@@ -2876,7 +2886,9 @@ begin
 
       if ADriver = dbSQLServer then
       begin
+{$IFDEF MSWINDOWS}
         CheckExcel(Server, Database, AName, 'conversion');
+{$ENDIF}
 
         Server.Forget;
         Database.StartTransaction;
@@ -3069,8 +3081,11 @@ begin
     CheckExcelSqlite;
     CheckSessionTouches;
     CheckOnlyReading;
+{$IFDEF MSWINDOWS}
     CheckKeptAside;
+{$ENDIF}
     CheckPostgres;
+{$IFDEF MSWINDOWS}
     CheckMySql;
     if not TOdbcDrivers.HasModernSqlServerDriver then
       WriteLn('ok SQL Server: skipped, no ODBC driver for it on this machine')
@@ -3084,6 +3099,7 @@ begin
       CheckOldDriver
     else
       WriteLn('ok SQL Server with the old driver: skipped, it is not on this machine');
+{$ENDIF}
   except
     on E: Exception do
     begin

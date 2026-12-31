@@ -159,7 +159,9 @@ implementation
 
 {$REGION 'uses'}
 uses
+  {$IFDEF MSWINDOWS}
   Winapi.Windows,
+  {$ENDIF}
   Data.Sql.Numbers,
   Data.Sql.Trace,
   System.Lang,
@@ -277,7 +279,7 @@ begin
 
   { a DLL from before this function does not have it }
   var Ask: TDBMSName;
-  @Ask := GetProcAddress(GetModuleHandle(PChar(OdbcDll)), 'LumiOdbc_DbmsName');
+  @Ask := {$IFDEF MSWINDOWS}GetProcAddress(GetModuleHandle(PChar(OdbcDll)), 'LumiOdbc_DbmsName'){$ELSE}nil{$ENDIF};
   if Assigned(Ask) then
     Result := Ask(FDatabase.Handle);
 end;

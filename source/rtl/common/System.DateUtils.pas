@@ -632,11 +632,14 @@ type
 
 implementation
 
+{$IFDEF MSWINDOWS}
     {$define USE_WINDOWS_UNIT}
+{$ENDIF}
 
 uses
   {$IFDEF USE_WINDOWS_UNIT} Winapi.Windows, {$ENDIF} { the platform's (Win32.*), not FPC's windows }
-  sysconst,
+  {$IFNDEF MSWINDOWS} baseunix, {$ENDIF}
+  SysConst,
   System.Internal.FloatText;
 
 const
@@ -3811,6 +3814,16 @@ var
 {$ENDIF}
 begin
   Result:='';
+{$IFNDEF MSWINDOWS}
+  { the zone's name (Asia/Seoul): TZ, else where /etc/localtime leads }
+  Result:=GetEnvironmentVariable('TZ');
+  if (Result<>'') and (Result[1]=':') then
+    Delete(Result,1,1);
+  if Result='' then
+    Result:=UTF8ToString(RawByteString(fpReadLink(RawByteString('/etc/localtime'))));
+  if Pos('zoneinfo/',Result)>0 then
+    Delete(Result,1,Pos('zoneinfo/',Result)+Length('zoneinfo/')-1);
+{$ENDIF}
   {$IFDEF USE_WINDOWS_UNIT}
   lInfo:=Default(TTimeZoneInformation);
   GetTimeZoneInformation(lInfo);

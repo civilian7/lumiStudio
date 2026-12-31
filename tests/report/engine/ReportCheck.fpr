@@ -901,11 +901,17 @@ begin
     '''data'':''' + Tiff + '''},{''type'':''image'',''left'':100,''width'':40,''height'':20,''data'':''' + Tiff + '''},{''type'':''image'',''name'':''drawing'',''left'':50,''width'':40,''height'':20,''data'':''' + Photoshop + '''}]}'), '{}');
   try
     var Name := Format('%d pages, %d pictures, %s', [Pages.Count, Pages.Images.Count, Pages.Warnings.CommaText]);
+    {$IFDEF MSWINDOWS}
     Check('a picture of another kind', (Pages.Pages[0].Marks.Count = 2) and (Pages.Images.Count = 1) and (ImageFileKindOf(Pages.Images[0]) = ikPng), Name);
     if Pages.Images.Count = 1 then
       Check('its shape', SameValue(Pages.Pages[0].Marks[0].Bounds.Width, 40, 0.01) and
         SameValue(Pages.Pages[0].Marks[0].Bounds.Height, 20, 0.01), Name);
     Check('one that cannot be read', (Pages.Warnings.Count = 1) and Pages.Warnings[0].Contains('drawing (PSD)'), Name);
+    {$ELSE}
+    { no TIFF is read here }
+    Check('pictures that cannot be read', (Pages.Images.Count = 0) and Pages.Warnings.Text.Contains('logo (TIF)') and
+      Pages.Warnings.Text.Contains('drawing (PSD)'), Name);
+    {$ENDIF}
   finally
     Pages.Free;
   end;

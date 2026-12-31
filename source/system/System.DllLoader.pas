@@ -13,6 +13,10 @@
   PATH cannot fix this: PATH cannot distinguish bitness, so putting the 32-bit folder first would make
   64-bit processes die for the same reason.
   So after the lookup by name fails, we locate it again by absolute path.
+
+  On Linux it is dlopen. The name is the file's own ('libsales.so.2'), looked for in the program's folder, then by the
+  system, then in FB_DLL. PATH is not used. InstallFallback does nothing: delayed imports have no hook there (and do not
+  look at FB_DLL), and there is no copy of another bitness to pick up.
 }
 
 interface
@@ -77,7 +81,7 @@ type
     /// </remarks>
     /// <param name="ADllName">DLL file name (e.g. <c>lumimath.dll</c>).</param>
     /// <returns>Module handle. 0 if it cannot be loaded.</returns>
-    class function  Load(const ADllName: string): HMODULE; static;
+    class function  Load(const ADllName: string): System.HMODULE; static;
     /// <summary>Finds the absolute path of the given DLL matching the bitness.</summary>
     /// <remarks>
     ///   The search order is the environment variable <c>FB_DLL</c> → each entry of <c>PATH</c>, and in each candidate
@@ -125,10 +129,19 @@ implementation
   적지 않아도 그 인터페이스 심볼은 그대로 보인다. }
 {$REGION 'uses'}
 uses
+{$IFDEF MSWINDOWS}
   System.IOUtils,
   System.StrUtils,
   Winapi.Windows;
+{$ELSE}
+  BaseUnix,
+  dl;
+{$ENDIF}
 {$ENDREGION}
+
+{$IFNDEF MSWINDOWS}
+{$I System.DllLoader.Linux.inc}
+{$ELSE}
 
 { SysInit's delay-load types, which Delphi makes visible implicitly }
 type
@@ -345,7 +358,7 @@ begin
     SetDllDirectory(PChar(LEnvDir));
 end;
 
-class function TDllLoader.Load(const ADllName: string): HMODULE;
+class function TDllLoader.Load(const ADllName: string): System.HMODULE;
 begin
   { 주의: 이름만으로 찾을 때 <b>현재 폴더</b>는 보지 않는다 — 파일 대화상자로 연 폴더 같은 곳에 같은 이름의 DLL 이
     있으면 그것이 올라온다. 따로 정한 DLL 폴더가 없을 때만 건드린다(있으면 이미 현재 폴더가 빠져 있다);
@@ -485,5 +498,6 @@ initialization
 finalization
   TDllLoader.UninstallFallback;
   DeleteCriticalSection(GSlotLock);
+{$ENDIF}
 
 end.

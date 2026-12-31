@@ -316,7 +316,7 @@ Function SplitCommandLine(S : UnicodeString) : TUnicodeStringArray;
 
 implementation
 
-uses sysconst; // HexDigits
+uses SysConst; // HexDigits
 
 type
   // Shared between case-sensitive and case-insensitive versions.
