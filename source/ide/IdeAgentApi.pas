@@ -50,6 +50,8 @@ type
     function WindowsDoc(AProgram: Cardinal): TJsonArray;
 
     { ---- api.lookup ---- }
+    function Finder: TApiLookup;
+    function Search(ACall: TCommandCall): TJsonObject;
     function Lookup(ACall: TCommandCall): TJsonObject;
   public
     { the IDE's main window (a TIdeShell: Shell, in this unit's implementation) }
@@ -717,7 +719,7 @@ begin
     ChangeFileExt(ExtractFileName(FShell.ModuleApi.PathOf(FShell.ActiveEditor)), '') else '';
 end;
 
-function TIdeAgentApi.Lookup(ACall: TCommandCall): TJsonObject;
+function TIdeAgentApi.Finder: TApiLookup;
 begin
   if FLookup = nil then
   begin
@@ -725,7 +727,17 @@ begin
     Host.FShell := Shell;
     FLookup := Host;
   end;
-  Result := FLookup.Lookup(ACall.ArgText('name'), ACall.ArgText('member'), ACall.ArgInt('examples', 3));
+  Result := FLookup;
+end;
+
+function TIdeAgentApi.Search(ACall: TCommandCall): TJsonObject;
+begin
+  Result := Finder.Search(ACall.ArgText('words').Split([' '], TStringSplitOptions.ExcludeEmpty));
+end;
+
+function TIdeAgentApi.Lookup(ACall: TCommandCall): TJsonObject;
+begin
+  Result := Finder.Lookup(ACall.ArgText('name'), ACall.ArgText('member'), ACall.ArgInt('examples', 3));
 end;
 
 { ---- the commands ---- }
@@ -740,6 +752,8 @@ begin
     procedure(ACall: TCommandCall) begin Capture(ACall); end, 'run', '', '', '', Shell);
   RegisterCommand('api.lookup', function: string begin Result := 'Look up a type, a member or a routine'; end,
     procedure(ACall: TCommandCall) begin ACall.ResultDoc := Lookup(ACall); end, 'help', '', '', '', Shell);
+  RegisterCommand('api.search', function: string begin Result := 'Find declarations by words'; end,
+    procedure(ACall: TCommandCall) begin ACall.ResultDoc := Search(ACall); end, 'help', '', '', '', Shell);
 
   { what the program shows after it was pressed or written to: a dialog may have opened }
   var After := procedure(AProgram: Cardinal; ADoc: TJsonObject)

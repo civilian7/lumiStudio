@@ -23,6 +23,7 @@ Arguments: `name: type`, `?` when optional.
 | Method | Description | Arguments | Result |
 |---|---|---|---|
 | `api.lookup` | A type of the platform or the project (its properties, events and methods with their comments, what it inherits), one member of it, or a routine; with places that use it. Use it before writing code with a class you are not sure of | name: string, member: string?, examples: integer? | name: string?, kind: string?, unit: string?, file: string?, line: integer?, declaration: string?, comment: string?, ancestors: array?, properties: array?, events: array?, methods: array?, fields: array?, values: array?, inherited: array?, members: array?, declarations: array?, examples: array? |
+| `api.search` | Declarations of the platform and the project that match the words, when the name is not known; then api.lookup on the one that fits | words: string | found: integer?, results: array?, note: string? |
 
 ## app
 

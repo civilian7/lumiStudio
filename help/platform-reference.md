@@ -1694,6 +1694,7 @@ that give a whole answer; `lumi ide call verify.run` and the others reach them f
 | `app.windows`, `app.controls`, `app.capture` | The windows of the program this IDE started, a window's controls, its picture |
 | `app.click`, `app.type` | Presses a control, gives it a text - by its name in the form file, its caption or its `ref`. The mouse and the keyboard are not used |
 | `api.lookup` | A type (`TButton`), a member (`TButton.OnClick`) or a routine (`Format`): declarations, comments, what is inherited, places that use it |
+| `api.search` | The declarations that match some words, when the name is not known |
 
 `app.*` works on programs this IDE started, on no other. One that uses no UI Automation shows its window only.
 

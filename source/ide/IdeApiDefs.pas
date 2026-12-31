@@ -28,7 +28,7 @@ type
 
 const
   { sorted by id }
-  Methods: array[0..707] of TApiMethod = (
+  Methods: array[0..708] of TApiMethod = (
     (Id: 'action.setEnabled'; Schema: '{"type":"object","properties":{"command":{"type":"string"},"enabled":{"type":"boolean"}},"required":' +
       '["command","enabled"]}'),
     (Id: 'action.setShortcut'; Schema: '{"type":"object","properties":{"command":{"type":"string"},"shortcut":{"type":"string","description"' +
@@ -38,6 +38,8 @@ const
       'at"},"member":{"type":"string","description":"one member, wherever in its ancestors"},"examples":{"t' +
       'ype":"integer","description":"how many places that use it: 3 by default, 0 none"}},"required":["name' +
       '"]}'),
+    (Id: 'api.search'; Schema: '{"type":"object","properties":{"words":{"type":"string","description":"what is looked for: data fold' +
+      'er, validate input"}},"required":["words"]}'),
     (Id: 'app.capture'; Schema: '{"type":"object","properties":{"window":{"type":"string","description":"its handle; none: the progra' +
       'm''s front window that can be used"},"pid":{"type":"integer","description":"none: the program this ID' +
       'E started last"}}}'),
