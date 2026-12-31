@@ -2780,12 +2780,13 @@ begin
   end;
 end;
 
-{ the native libraries of the platform for Linux (third_party\src\db\linux makes them there): SQLite's and PostgreSQL's }
-function LinuxNatives: TStringArray;
+{ the native libraries for Linux in AFolder, names only: SQLite's and PostgreSQL's drivers. third_party\linux64 is where
+  third_party\src\db\linux makes them; an installed lumi has no such folder, only their copies in redist\linux64. }
+function LinuxNatives(const AFolder: string): TStringArray;
 begin
   Result := nil;
   var Found: TSearchRec;
-  if FindFirst(PlatformDir + 'third_party\linux64\*.so', faAnyFile, Found) = 0 then
+  if FindFirst(AFolder + 'liblumi*.so', faAnyFile, Found) = 0 then
   try
     repeat
       Result := Result + [Found.Name];
@@ -2797,9 +2798,10 @@ end;
 
 procedure CopyLinuxNatives;
 begin
-  var Natives := LinuxNatives;
+  var Source := PlatformDir + 'third_party\linux64\';
+  var Natives := LinuxNatives(Source);
   for var Native in Natives do
-    CopyFile(PChar(PlatformDir + 'third_party\linux64\' + Native), PChar(RedistDir + Native), False);
+    CopyFile(PChar(Source + Native), PChar(RedistDir + Native), False);
   if Length(Natives) = 0 then
     Say('  no database drivers for Linux: third_party\linux64 is empty (third_party\README.md says how they are built)');
 end;
@@ -2898,7 +2900,7 @@ end;
 function LinuxModules(const AModules: TArray<string>): TStringArray;
 begin
   Result := nil;
-  var Natives := LinuxNatives;
+  var Natives := LinuxNatives(RedistDir);
   var Pending := AModules;
   while Length(Pending) > 0 do
   begin
