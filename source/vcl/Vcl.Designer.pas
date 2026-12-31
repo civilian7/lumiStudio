@@ -47,6 +47,8 @@ type
 
   TFormDesigner = class;
   TComponentTile = class;
+  { a class the user has put on the form with a click (PlaceClass) }
+  TDesignPlacedEvent = procedure(Sender: TObject; AClass: TClass) of object;
   { the data links between non-visual components: none, always, or the ones of the query or table selected }
   TLinkMode = (lmNone, lmAlways, lmSelected);
   TLinkVisit = reference to procedure(AFrom, ATo: TComponentTile; AKind: Integer);
@@ -201,6 +203,7 @@ type
     FItemOwner: TControl;
     FPlaceClass: TComponentClass;
     FOnPlaceClassChange: TNotifyEvent;
+    FOnPlaced: TDesignPlacedEvent;
     FTiles: TList;
     FShowNonVisual: Boolean;
     { the selection beyond FSelected (Shift+click, a band): moved and deleted with it }
@@ -408,6 +411,8 @@ type
     property PlaceClass: TComponentClass read FPlaceClass write SetPlaceClass;
     { PlaceClass changed, by the host or by the designer itself. }
     property OnPlaceClassChange: TNotifyEvent read FOnPlaceClassChange write FOnPlaceClassChange;
+    { A click has put PlaceClass on the form. Not called by AddControl and AddComponent. }
+    property OnPlaced: TDesignPlacedEvent read FOnPlaced write FOnPlaced;
   end;
 
 { the properties Quick Edit shows for AClass and its descendants (the closest registration), instead of the
@@ -2129,6 +2134,8 @@ begin
         begin
           { a non-visual component: a tile where it was clicked, on the form }
           AddComponent(Placed, if X < FDragX then X else FDragX, if Y < FDragY then Y else FDragY);
+          if Assigned(FOnPlaced) then
+            FOnPlaced(Self, Placed);
           Exit;
         end;
         var Added := AddControlAt(TControlClass(Placed), Into, Left, Top);
@@ -2137,6 +2144,8 @@ begin
           Added.SetBounds(Added.Left, Added.Top, Snap(Abs(X - FDragX)), Snap(Abs(Y - FDragY)));
           NotifyChange;
         end;
+        if Assigned(FOnPlaced) then
+          FOnPlaced(Self, Placed);
       end
       else if FDrag = ddBand then
       begin
