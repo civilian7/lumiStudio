@@ -1,6 +1,6 @@
 # Linux 프로그램 빌드하기
 
-콘솔 프로그램, 서버 프로그램, 라이브러리, 패키지는 Windows에서 Linux용(x86-64)으로 빌드할 수 있습니다. 화면이 있는 앱은 Windows용으로만 빌드됩니다.
+콘솔 프로그램, 서버 프로그램, 서비스, 라이브러리, 패키지는 Windows에서 Linux용(x86-64)으로 빌드할 수 있습니다. 화면이 있는 앱은 Windows용으로만 빌드됩니다.
 
 ## 대상 고르기
 
@@ -45,7 +45,42 @@ chmod +x Shop
 
 glibc 2.34 이상인 배포판(Rocky Linux 9, Ubuntu 22.04 이후)이 필요합니다.
 
-IDE는 Linux 프로그램을 실행하거나 디버깅하지 않습니다. `lumi run`, `lumi tests`, `lumi package`도 Windows용만 됩니다.
+IDE는 Linux 프로그램을 실행하거나 디버깅하지 않습니다. `lumi run`과 `lumi tests`도 Windows용만 됩니다. `lumi package`는 서비스 프로젝트만 Linux용으로 만듭니다.
+
+## 데이터베이스
+
+`dbsql`을 쓰는 프로그램 옆에는 SQLite와 PostgreSQL 드라이버(`liblumisqlite.so`, `liblumipgsql.so`)도 놓입니다. PostgreSQL에 접속하려면 Linux에 배포판의 `libpq` 패키지(Ubuntu는 `libpq5`)를 설치하세요. 다른 데이터베이스는 아직 Linux에서 쓸 수 없습니다.
+
+## 서비스 프로젝트
+
+lumiServer의 서비스도 Windows에서 빌드해 Linux에 올릴 수 있습니다. 서버를 Linux용 라이브러리에 한 번 추가합니다.
+
+```text
+lumi lib add <lumiServer 폴더> --target=linux64
+```
+
+그다음 서비스 프로젝트의 폴더에서 패키지를 만듭니다.
+
+```text
+lumi package --target=linux64
+```
+
+`out\linux64\Orders-1.0.0-linux64.tar.gz`에 서버, 서비스, 필요한 패키지와 드라이버, 설정이 모두 들어 있습니다. 실행 권한도 담겨 있어서 `chmod`가 필요 없습니다. Linux에서 풀어 실행합니다.
+
+```sh
+mkdir -p /opt/lumi
+tar -C /opt/lumi -xzf Orders-1.0.0-linux64.tar.gz
+/opt/lumi/releases/1.0.0/lumiserver supervise /opt/lumi/config/server.json --installation /opt/lumi
+```
+
+새 버전은 프로젝트의 `versionInfo.version`을 올려 만들고, 설정과 `current.txt`를 빼고 풉니다. 이어서 `release use`를 실행하면 서버가 처리 중인 요청을 마치고 새 버전으로 바뀝니다.
+
+```sh
+tar -C /opt/lumi -xzf Orders-1.1.0-linux64.tar.gz --exclude=config --exclude=current.txt
+/opt/lumi/releases/1.0.0/lumiserverctl release use 1.1.0 --config /opt/lumi/config/server.json
+```
+
+systemd로 운영하는 방법은 lumiServer의 `templates/systemd/README.md`에 있습니다. 서비스의 경로 검사와 `openapi.json` 비교는 Windows용으로 빌드할 때 합니다.
 
 ## 두 시스템에서 쓰는 소스
 
@@ -71,6 +106,7 @@ end;
 
 | 코드 | 뜻 |
 |---|---|
+| `LUMI0084` | Linux용 라이브러리에 서버가 없습니다. `lumi lib add <lumiServer 폴더> --target=linux64`로 추가하세요. |
 | `LUMI0101` | 툴체인에 Linux용 유닛이나 링커가 없습니다. |
-| `LUMI0102` | Linux용으로 빌드할 수 없습니다. 화면이 있는 앱이거나, Windows API를 쓰는 유닛이 있거나, 서비스 프로젝트입니다. 메시지에 유닛 이름이 나옵니다. |
+| `LUMI0102` | Linux용으로 빌드할 수 없습니다. 화면이 있는 앱이거나, Windows API를 쓰는 유닛이 있습니다. 메시지에 유닛 이름이 나옵니다. |
 | `LUMI0002` `link: undefined reference to ...` | 링커가 외부 함수를 찾지 못했습니다. |

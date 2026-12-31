@@ -25,6 +25,7 @@ bin\lumi lib places                 where each package is loaded (its image base
 bin\lumi build <project> [--json] [--fix]   mode check, compile, form check (--fix: apply uses fixes)
 bin\lumi check <project> [--json]   the same as build (diagnostics only)
 bin\lumi lib --target=linux64       the library for Linux programs -> lib\linux64 and redist\linux64
+bin\lumi lib add <folder> --target=linux64   the packages of another repository into it (packages.json: "targets")
 bin\lumi build <project> --target=linux64   a program for Linux, built here (Programs for Linux below)
 bin\lumi lint <project|folder|file> [--json]   code that compiles but is likely wrong (nothing is built)
 bin\lumi uses <project|folder> [--why=Unit] [--check] [--dot [--out=file]] [--json]
@@ -177,7 +178,9 @@ uses: it adds packages to the platform itself.
 program, a library or a package for x86-64 Linux, into `out\linux64`: `Shop`, `libShop.so`. `lumi lib --target=linux64`
 builds the platform's packages for it first. There is no `Vcl.*` and no Windows API there: a unit that uses them stops the
 build with `LUMI0102`, which names the unit; leave the code out with `{$IFDEF MSWINDOWS}`. Only `lumi build`, `rebuild` and
-`check` take the target: the program runs on Linux, not here. `help\en\linux-programs.md` is the guide.
+`check` take the target: the program runs on Linux, not here. A service project is packed for Linux as well: `lumi lib add
+<lumiServer> --target=linux64` once, then `lumi package --target=linux64` writes a `.tar.gz` with the server in it.
+`help\en\linux-programs.md` is the guide.
 
 ## Styles (CSS)
 
@@ -1273,7 +1276,7 @@ file (`application/octet-stream`) is a `TBytes`, as the body that is sent and as
 | `lumi lib`, `lumi lib add`: two packages have the same place in memory (`imageBase`); the message has a free one | `LUMI0085` |
 | `lumi lib add`, or `lumi lib` after it: the folder's packages or programs do not build | `LUMI0086` |
 | `--target=linux64`: the toolchain has no units or linker for Linux | `LUMI0101` |
-| `--target=linux64`: a screen, the Windows API or a service, which are not built for Linux | `LUMI0102` |
+| `--target=linux64`: a screen or the Windows API, which are not built for Linux | `LUMI0102` |
 | `lumi lib` in an installed lumiStudio: its library is built already, and its `source` folder is there to read only | `LUMI0100` |
 
 ## Formatting

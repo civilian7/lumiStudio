@@ -72,8 +72,8 @@ const
       Usage: '[--json]'),
     (Command: 'lib'; Action: 'places'; Options: ReportOptions; Least: 0; Most: 0;
       Usage: ''),
-    (Command: 'lib'; Action: 'add'; Options: ReportOptions; Least: 1; Most: 1;
-      Usage: '<folder with packages.json> [--json]'),
+    (Command: 'lib'; Action: 'add'; Options: ReportOptions + 'target='; Least: 1; Most: 1;
+      Usage: '<folder with packages.json> [--target=win64|linux64] [--json]'),
     (Command: 'lib'; Action: 'remove'; Options: ReportOptions; Least: 1; Most: 1;
       Usage: '<folder with packages.json> [--json]'),
     (Command: 'build'; Action: ''; Options: BuildOptions + 'packages='; Least: 0; Most: 1;

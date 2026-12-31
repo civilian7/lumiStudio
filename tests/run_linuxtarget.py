@@ -1,5 +1,5 @@
 """Programs for Linux built on Windows ("target": "linux64", lumi build --target=linux64): a console program, one on
-packages of its own, a library; what is refused, and that the same projects are still built for Windows.
+packages of its own, a library, one with a database, a service (when lumiServer is in the library); what is refused, and that the same projects are still built for Windows.
 
 python -I tests\\run_linuxtarget.py [--wsl=<distribution>]
 Builds the platform's library for Linux first when it is not as the sources are (about a minute). With --wsl the programs
@@ -7,12 +7,14 @@ are run there too; without it their files are looked at. A toolchain that does n
 Prints LINUX TARGET OK, exit code 0, when every check passes."""
 
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 import json
 import os
 from pathlib import Path
 import shutil
 import subprocess
 import sys
+import tarfile
 
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 ROOT = Path(__file__).resolve().parent.parent
@@ -23,6 +25,10 @@ WSL = next((a.split('=', 1)[1] for a in sys.argv[1:] if a.startswith('--wsl=')),
 # a program on the platform's packages finds them here
 ENVIRONMENT = {**os.environ, 'PATH': f"{ROOT / 'redist' / 'win64'};{os.environ['PATH']}"}
 failures = []
+# lumiServer added to the library for Linux (lumi lib add): services can be built
+HAS_SERVER = (ROOT / 'bin' / 'linux64' / 'lumiserver').is_file()
+# not in the repository: third_party\README.md says how they are made
+HAS_DRIVERS = (ROOT / 'third_party' / 'linux64' / 'liblumisqlite.so').is_file()
 
 
 def check(ok, name, detail=''):
@@ -112,6 +118,18 @@ def make():
           'end;\n\nexports\n  Add;\n\nbegin\nend.\n')
     project('adder', main='Adder.fpr')
 
+    # SQLite's driver is opened when the database is, not linked with
+    write('store/Store.fpr', "program Store;\n\nuses\n  System.SysUtils, Data.DB, Data.Sql.Components, Data.Sql.Connection.Common;\n\n"
+          'begin\n  var Database := autofree TDatabase.Create(nil);\n  Database.Driver := dbSQLite;\n'
+          "  Database.DatabaseName := ':memory:';\n  var Query := autofree TQuery.Create(nil);\n  Query.Database := Database;\n"
+          "  Query.SQL.Text := 'select 40 + 2 as answer';\n  Query.Open;\n  Writeln(Query.Fields[0].AsInteger);\nend.\n")
+    project('store', main='Store.fpr', runtimePackages=True)
+    write('orders/OrdersUnit.pas', 'unit OrdersUnit;\n\ninterface\n\nimplementation\n\nend.\n')
+    write('orders/orders.fpk', 'package orders;\n\n{$RUNONLY}\n\nrequires\n  rtlwin,\n  rtl' +
+          (',\n  server' if HAS_SERVER else '') + ';\n\ncontains\n  OrdersUnit;\n\nend.\n')
+    write('orders/config/server.json', '{}')
+    project('orders', main='orders.fpk', runtimePackages=True, server='config/server.json')
+
     # what cannot be built
     write('screen/Screen.fpr', 'program Screen;\n\nuses\n  Vcl.Forms;\n\nbegin\n  Application.Initialize;\nend.\n')
     project('screen', main='Screen.fpr')
@@ -145,6 +163,8 @@ builds = {
     'hello': ['build', WORK / 'hello'],
     'shop': ['build', WORK / 'shop', '--config=Linux'],
     'adder': ['build', WORK / 'adder', LINUX],
+    'store': ['build', WORK / 'store', LINUX],
+    'orders': ['package', WORK / 'orders', LINUX],
     'screen': ['build', WORK / 'screen', LINUX],
     'box': ['build', WORK / 'box', LINUX],
     'nowhere': ['build', WORK / 'nowhere', LINUX],
@@ -168,6 +188,29 @@ on_linux('a program on its own packages', shop / 'Shop', ['linux 42'])
 
 code, answer = answers['adder']
 check(code == 0 and is_elf(WORK / 'adder' / 'out' / 'linux64' / 'libAdder.so'), 'a library', said(answer))
+
+store = WORK / 'store' / 'out' / 'linux64'
+code, answer = answers['store']
+check(code == 0 and is_elf(store / 'Store'), 'a program with a database', said(answer))
+if HAS_DRIVERS:
+    check(is_elf(store / 'liblumisqlite.so'), 'the database driver beside it')
+    check(not (shop / 'liblumisqlite.so').exists(), 'and not beside a program without a database')
+    on_linux('a program with a database', store / 'Store', ['42'])
+else:
+    print('skipped: the database drivers (third_party\\linux64 is empty)')
+
+code, answer = answers['orders']
+if HAS_SERVER:
+    with tarfile.open(answer['package']['installer']) if code == 0 else nullcontext([]) as archive:
+        modes = {member.name: member.mode for member in archive}
+    below = 'releases/1.0.0/'
+    check(code == 0 and modes.get(below + 'lumiserver') == 0o755 and modes.get(below + 'services/liborders.so') == 0o644
+          and all(name in modes for name in ('current.txt', 'config/server.json', below + 'libserver.so', below + 'manifest.json')),
+          'a service, as an archive to unpack on Linux', [said(answer), modes])
+    # what a package requires is loaded before it, linked with or not
+    check(all(below + f'lib{name}.so' in modes for name in ('nethttp', 'serverconsole')), 'the packages its server loads', modes)
+else:
+    check(code != 0 and refused(answer, 'LUMI0084', 'lumi lib add'), 'a service without its server says what to do', said(answer))
 
 for name, wanted, text, what in [
         ('screen', 'LUMI0102', 'an application with a screen', 'an application with a screen is refused'),

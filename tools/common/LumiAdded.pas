@@ -9,10 +9,17 @@ unit LumiAdded;
       "templates": [ "templates/service" ] }
 
   A package is built as the platform's own are, against the library alone (and units in paths; $(LUMI) is the
-  platform's folder); a program is a project folder, built after
-  the packages; a template is a folder for the IDE's File > New > Project (bin\data\projects). The folders are kept in lib\added.txt, which lumi lib does not empty: it builds them again at its end. *)
+  platform's folder); "targets": ["win64", "linux64"] says for which systems all of it is
+  built (without: Windows); a program is a project folder, built after the packages; a template is a folder for the IDE's
+  File > New > Project (bin\data\projects). The folders are kept in lib\added.txt, which lumi lib does not empty: it builds
+  them again at its end. *)
 
 interface
+
+{$REGION 'uses'}
+uses
+  LumiTarget;
+{$ENDREGION}
 
 type
   TAddedPackage = record
@@ -23,6 +30,8 @@ type
     Folder: string;
     Packages: TArray<TAddedPackage>;
     Paths, Programs, Templates: TArray<string>;
+    { what it is built for ("targets"); Windows when the file does not say }
+    Targets: set of TBuildTarget;
   end;
 
 { raises when packages.json is not there or not as above }
@@ -55,6 +64,19 @@ begin
   var Root := autofree ParseJsonObject(TFile.ReadAllText(FileName, TEncoding.UTF8));
   if Root = nil then
     raise Exception.Create(FileName + ' is not a JSON object');
+
+  Result.Targets := [btWin64];
+  if Root.Types['targets'] = jdtArray then
+  begin
+    Result.Targets := [];
+    for var I := 0 to Root.A['targets'].Count - 1 do
+    begin
+      var Target: TBuildTarget;
+      if not TryTarget(Root.A['targets'].S[I], Target) then
+        raise Exception.CreateFmt('%s: there is no target "%s"', [FileName, Root.A['targets'].S[I]]);
+      Include(Result.Targets, Target);
+    end;
+  end;
 
   for var I := 0 to Root.A['packages'].Count - 1 do
   begin
