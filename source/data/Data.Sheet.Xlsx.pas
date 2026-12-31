@@ -65,6 +65,9 @@ type
     FLosses: TList<string>;
     { pixels a digit is wide in the usual font, the unit of the widths in the file }
     FDigitWidth: Integer;
+    { the usual height of a row: what the font of cells without a style gives it. 0: the font is not here, the file's
+      own number counts }
+    FRowPixels: Integer;
     FNeedsAll: Boolean;
     { the named styles of the file; Style is the place of its look }
     FNamed: TArray<TNamedStyle>;
@@ -1005,7 +1008,8 @@ begin
     begin
       var Size: Double;
       if TryPlainNumber(Xml.Attr('defaultRowHeight'), Size) and (Size > 0) then
-        ASheet.DefaultRowHeight := Round(Size * 96 / 72);
+        ASheet.DefaultRowHeight := if (FRowPixels > 0) and not IsOn(Xml, 'customHeight', False) then FRowPixels
+          else Round(Size * 96 / 72);
       if TryPlainNumber(Xml.Attr('defaultColWidth'), Size) and (Size > 0) then
         ASheet.DefaultColWidth := XlsxWidthToPixels(Size, FDigitWidth)
       else
@@ -1095,7 +1099,12 @@ procedure TXlsxReader.Read;
 begin
   ReadTheme;
   ReadStyles;
-  FDigitWidth := XlsxDigitWidth(XlsxDefaultFont(FFile));
+  var UsualFont := XlsxDefaultFont(FFile);
+  FDigitWidth := XlsxDigitWidth(UsualFont);
+  FRowPixels := XlsxRowPixels(UsualFont);
+  var Plain := FBook.StyleAt(FStyles[0]);
+  if FRowPixels > 0 then
+    FRowPixels := Max(FRowPixels, XlsxRowPixels(TXlsxFont.Create(Plain.FontName, Plain.FontSize)));
   var Sheets: TArray<TSheet> := nil;
   for var I := 0 to FFile.SheetCount - 1 do
     if FFile.Sheet(I).IsWorksheet then

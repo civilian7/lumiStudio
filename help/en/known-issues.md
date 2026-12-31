@@ -30,12 +30,6 @@ What was deliberately made different from Delphi is not listed. If you run into 
 | Tables of other schemas are not listed | Reading the list with `GetTables` in PostgreSQL, Oracle and MySQL | Open the table directly, with the schema in its name |
 | Filtering, sorting and totals do not work on a calculated field | `fkCalculated` and `fkLookup` fields of a memory dataset | Make it an `fkInternalCalc` field |
 
-## Screens and controls
-
-| Symptom | When | What to do |
-|---|---|---|
-| Row heights differ from Excel | `TSpreadsheet` with a file that has rows without a height of their own | Set the row heights in Excel and save |
-
 ## Compiler
 
 ### Compiles, but the result can differ
