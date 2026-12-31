@@ -26,13 +26,16 @@ uses
   Data.Sql.Firebird.Statement,
   Data.Sql.Firebird.Database,
   Data.Sql.Firebird.Dialect,
-  Data.Sql.Firebird.Provider,
+  { the import of Excel files is for Windows }
+  {$IFDEF WINDOWS}
   Data.Excel.Xlsx.Api,
   Data.Excel.Analyzer,
   Data.Excel.SchemaInferrer,
   Data.Excel.ImportRunner,
   Data.Excel.LinkRegistry,
-  Data.Excel.LinkRunner;
+  Data.Excel.LinkRunner,
+  {$ENDIF}
+  Data.Sql.Firebird.Provider;
 {$ENDREGION}
 
 const
@@ -123,7 +126,7 @@ begin
   var Message := ErrorOf(
     procedure
     begin
-      NewClientLink('C:\no\such\fbclient.dll');
+      NewClientLink('/no/such/fbclient');
     end);
   Check(Message.StartsWith('EFirebirdError') and Message.Contains('client'), 'a missing client library is told', Message);
 end;
@@ -525,6 +528,7 @@ begin
   end;
 end;
 
+{$IFDEF WINDOWS}
 function NewColumn(const AName, AType: string; ALength: Integer = 0): TInferredColumn;
 begin
   Result := Default(TInferredColumn);
@@ -606,6 +610,8 @@ begin
     SysUtils.DeleteFile(Plan.SourceWorkbook.FilePath);
   end;
 end;
+
+{$ENDIF}
 
 procedure CheckCharsets;
 const
@@ -716,7 +722,9 @@ begin
       CheckLimits(Database);
       CheckDictionary(FileName);
       CheckComponents(Database);
+      {$IFDEF WINDOWS}
       CheckExcel(Database);
+      {$ENDIF}
       CheckLostConnection(FileName);
     finally
       Database.Free;
