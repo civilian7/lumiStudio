@@ -6130,9 +6130,24 @@ end;
 procedure TJsonObject.SetValue(const Name: string; const Value: TJsonDataValueHelper);
 var
   Item: PJsonDataValue;
+  Copied: TJsonDataValue;
 begin
+  { a name that is not there is made when it is asked for: after this one, as before }
+  if (Value.FData.FIntern = nil) and (Value.FData.FNameResolver <> nil) then
+  begin
+    RequireItem(Name);
+    Value.ResolveName;
+  end;
+  if (Value.FData.FIntern = nil) or FindItem(Name, Item) then
+  begin
+    TJsonDataValueHelper.SetInternValue(RequireItem(Name), Value);
+    Exit;
+  end;
+
+  { a new name moves the items when there is no room for it, and the value may be one of them: first the copy }
+  InternInitAndAssignItem(@Copied, Value.FData.FIntern);
   Item := RequireItem(Name);
-  TJsonDataValueHelper.SetInternValue(Item, Value);
+  Item^ := Copied;
 end;
 
 procedure TJsonObject.InternAdd(var AName: string; const AValue: TJsonArray);
@@ -6666,10 +6681,28 @@ end;
 procedure TJsonObject.SetPath(const NamePath: string; const Value: TJsonDataValueHelper);
 var
   PathValue: TJsonDataValueHelper;
+  Copied: TJsonDataValue;
 begin
-  PathValue := Path[NamePath];
-  PathValue.ResolveName;
-  TJsonDataValueHelper.SetInternValue(PathValue.FData.FIntern, Value);
+  Value.ResolveName;
+  if Value.FData.FIntern = nil then
+  begin
+    PathValue := Path[NamePath];
+    PathValue.ResolveName;
+    TJsonDataValueHelper.SetInternValue(PathValue.FData.FIntern, Value);
+    Exit;
+  end;
+
+  { the names the path makes may move the value: first the copy }
+  InternInitAndAssignItem(@Copied, Value.FData.FIntern);
+  try
+    PathValue := Path[NamePath];
+    PathValue.ResolveName;
+  except
+    Copied.Clear;
+    raise;
+  end;
+  PathValue.FData.FIntern.Clear;
+  PathValue.FData.FIntern^ := Copied;
 end;
 
 { TStringIntern }
@@ -9275,7 +9308,16 @@ class procedure TJsonDataValueHelper.SetInternValue(Item: PJsonDataValue;
 begin
   Value.ResolveName;
   if Value.FData.FIntern <> nil then
-    Item.Assign(Value.FData.FIntern) // clones arrays and objects
+  begin
+    if Value.FData.FIntern <> Item then
+    begin
+      { clones arrays and objects. First the copy: the value may be a part of what Item holds, and goes with it }
+      var Copied: TJsonDataValue;
+      TJsonBaseObject.InternInitAndAssignItem(@Copied, Value.FData.FIntern);
+      Item.Clear;
+      Item^ := Copied;
+    end;
+  end
   else
   begin
     case Value.FData.FTyp of
