@@ -399,6 +399,31 @@ begin
   end;
 end;
 
+{ --brief: each property as one line, "name: kind" with what it takes, without its description }
+procedure Shorten(ADefinition: TJsonObject);
+begin
+  var Lines := TJsonArray.Create;
+  var Props := ADefinition.A['props'];
+  for var I := 0 to Props.Count - 1 do
+  begin
+    var Prop := Props.O[I];
+    var Line := Prop.S['name'] + ': ' + Prop.S['kind'];
+    if Prop.Contains('values') then
+    begin
+      var Values := '';
+      for var J := 0 to Prop.A['values'].Count - 1 do
+        Values := Values + (if Values = '' then '' else '|') + Prop.A['values'].S[J];
+      Line := Line + ' ' + Values;
+    end;
+    if Prop.Contains('item') then
+      Line := Line + ' of ' + Prop.S['item']
+    else if Prop.Contains('class') then
+      Line := Line + ' ' + Prop.S['class'];
+    Lines.Add(Line);
+  end;
+  ADefinition.A['props'] := Lines;
+end;
+
 function Schema: Boolean;
 begin
   var Loaded := InstallAll;
@@ -412,7 +437,8 @@ begin
       WriteLn(Whole);
       Exit(True);
     end;
-    { only the classes named (properties include the inherited ones) }
+    { only the classes named (properties include the inherited ones); Class.Property: that one alone }
+    var Brief := HasOption('--brief');
     var Document := ParseJsonObject(Whole);
     try
       var All := Document.O['classes'];
@@ -421,16 +447,37 @@ begin
       try
         Result := True;
         for var Name in Wanted do
-          if All.Contains(Name) then
-          begin
-            Picked.O[Name] := TJsonObject(All.O[Name].Clone);
-            Describe(Picked.O[Name], Name, Docs);
-          end
-          else
+        begin
+          var Dot := Pos('.', Name);
+          var ClassPart := if Dot > 0 then Copy(Name, 1, Dot - 1) else Name;
+          var Member := if Dot > 0 then Copy(Name, Dot + 1, MaxInt) else '';
+          if not All.Contains(ClassPart) then
           begin
             Picked.S[Name] := 'no such class in the form files'' schema';
             Result := False;
+            Continue;
           end;
+          var Definition := TJsonObject(All.O[ClassPart].Clone);
+          Picked.O[Name] := Definition;
+          if Member <> '' then
+          begin
+            var Props := Definition.A['props'];
+            for var I := Props.Count - 1 downto 0 do
+              if not SameText(Props.O[I].S['name'], Member) then
+                Props.Delete(I);
+            if Props.Count = 0 then
+            begin
+              Picked.S[Name] := ClassPart + ' has no property ' + Member + ' in a form file';
+              Result := False;
+              Continue;
+            end;
+          end;
+          Describe(Definition, ClassPart, Docs);
+          if Member <> '' then
+            Definition.Remove('description');
+          if Brief then
+            Shorten(Definition);
+        end;
         WriteLn(JsonText(JsonObjectOf(['format', 1, 'classes', Picked.Clone])));
       finally
         Picked.Free;

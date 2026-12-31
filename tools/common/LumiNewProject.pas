@@ -123,12 +123,13 @@ begin
     Lines.Add('- `lumi run` - build and start the program; `lumi run --shot` saves a picture of its windows and ends it.');
   Lines.Add('- `lumi lint` - code that compiles but is likely wrong.');
   Lines.Add('- `lumi api TButton.OnClick` - the declaration and comment of a type, a member or a routine. Look it up instead of guessing.');
+  Lines.Add('  `--brief` shortens a type''s answer; `lumi api --search data folder` finds names by words.');
   if AKind = 'app' then
   begin
     Lines.Add('- `lumi form check *.form` - classes, properties and values of the form files.');
     Lines.Add('- `lumi form layout *.form` - texts that do not fit, controls outside their parent or over each other, and wrong CSS.');
     Lines.Add('- `lumi form shot MainUnit.form --out=out\shots` - pictures of a form, every page, without running the program.');
-    Lines.Add('- `lumi form schema TButton` - the properties and events a form file may set.');
+    Lines.Add('- `lumi form schema TButton` - the properties and events a form file may set (`--brief`, `TButton.Default`).');
   end;
   Lines.Add('');
   Lines.Add('`lumi mcp` offers these as tools (`lumi_build`, `lumi_run_shot`, ...); with the IDE open, also `verify.run`, `run.capture` and `app.*`.');
@@ -165,12 +166,14 @@ begin
     Lines.Add('    Bounds = (8, 8, 90, 28)');
     Lines.Add('    Anchors = [akLeft, akTop]');
     Lines.Add('    Caption = "Save"');
+    Lines.Add('    Default = true');
     Lines.Add('    OnClick = SaveButtonClick');
     Lines.Add('  }');
     Lines.Add('}');
     Lines.Add('```');
     Lines.Add('');
-    Lines.Add('One property a line, except in a collection item. `lumi form fmt File.form --write` puts a file in order.');
+    Lines.Add('One property a line, except in a collection item. `true` and `false` are written in lower case.');
+    Lines.Add('`lumi form fmt File.form --write` puts a file in order.');
     Lines.Add('');
     Lines.Add('## Tests');
     Lines.Add('');

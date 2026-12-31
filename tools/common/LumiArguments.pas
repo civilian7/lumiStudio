@@ -138,8 +138,8 @@ const
       Usage: '[project dir] <TForm.Old> <TForm.New>'),
     (Command: 'manual'; Action: 'page'; Options: ReportOptions + 'lang='; Least: 1; Most: 2;
       Usage: '[project dir] <TForm> [--lang=ko]'),
-    (Command: 'form'; Action: 'schema'; Options: 'json'; Least: 0; Most: -1;
-      Usage: '[Class ...]'),
+    (Command: 'form'; Action: 'schema'; Options: 'json brief'; Least: 0; Most: -1;
+      Usage: '[Class[.Property] ...] [--brief]'),
     (Command: 'form'; Action: 'check'; Options: 'json'; Least: 1; Most: -1;
       Usage: 'File.form ... [--json]'),
     (Command: 'form'; Action: 'layout'; Options: 'json'; Least: 1; Most: -1;
@@ -152,8 +152,8 @@ const
       Usage: '[folder] [--force] [--json]'),
     (Command: 'ci'; Action: 'run'; Options: ReportOptions + 'commit= fetch only-new sign out= keep= timeout='; Least: 0; Most: 1;
       Usage: '[folder] [--commit=name] [--fetch] [--only-new] [--sign] [--out=folder] [--keep=runs] [--timeout=minutes] [--json]'),
-    (Command: 'api'; Action: ''; Options: 'json examples='; Least: 1; Most: 1;
-      Usage: '<TType | TType.Member | Routine> [--examples=n]'),
+    (Command: 'api'; Action: ''; Options: 'json examples= brief search'; Least: 1; Most: -1;
+      Usage: '<TType | TType.Member | Routine> [--examples=n] [--brief] | --search <word> ...'),
     (Command: 'new'; Action: ''; Options: 'kind='; Least: 1; Most: 2;
       Usage: '<Name> [folder] [--kind=app|console|test]'),
     (Command: 'clean'; Action: ''; Options: 'json all dry-run'; Least: 0; Most: 1;

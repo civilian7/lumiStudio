@@ -7,7 +7,10 @@ interface
 
 { the answer for AName (TButton, TButton.OnClick, Format) as JSON text; ARoot: the platform's folder; AProject: the
   project's folder ('' none). Raises when there is nothing of the name }
-function LookupApi(const ARoot, AProject, AName: string; AExamples: Integer): string;
+function LookupApi(const ARoot, AProject, AName: string; AExamples: Integer; ABrief: Boolean = False): string;
+
+{ the answer of a search by words (lumi api --search) as JSON text }
+function SearchApi(const ARoot, AProject: string; const AWords: TArray<string>): string;
 
 implementation
 
@@ -143,10 +146,22 @@ begin
   Result := FProject;
 end;
 
-function LookupApi(const ARoot, AProject, AName: string; AExamples: Integer): string;
+function LookupApi(const ARoot, AProject, AName: string; AExamples: Integer; ABrief: Boolean): string;
 begin
   var Lookup := autofree TCliApiLookup.Create(ARoot, AProject);
-  var Answer := autofree Lookup.Lookup(AName, '', AExamples);
+  var Answer := autofree Lookup.Lookup(AName, '', if ABrief then 0 else AExamples);
+  if ABrief then
+  begin
+    Answer.Remove('inherited');
+    Answer.Remove('examples');
+  end;
+  Result := Answer.ToJSON(False);
+end;
+
+function SearchApi(const ARoot, AProject: string; const AWords: TArray<string>): string;
+begin
+  var Lookup := autofree TCliApiLookup.Create(ARoot, AProject);
+  var Answer := autofree Lookup.Search(AWords);
   Result := Answer.ToJSON(False);
 end;
 

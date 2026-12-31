@@ -50,9 +50,13 @@ const
     (Name: 'lumi_tests'; Description: 'Build and run a test project. only: one class or method.';
       Properties: Folder + ',"only":{"type":"string"}'; Required: ''),
     (Name: 'lumi_api'; Description: 'The declaration and comment of a type, member or routine (TButton.OnClick). ' +
-      'Look it up instead of guessing.'; Properties: Folder + ',"name":{"type":"string"}'; Required: '"name"'),
-    (Name: 'lumi_form_schema'; Description: 'The properties and events a form file may set, by class.';
-      Properties: Folder + ',"classes":{"type":"array","items":{"type":"string"}}'; Required: '"classes"'),
+      'Look it up instead of guessing. Name not known: give search (words) instead of name. brief: without inherited ' +
+      'names and examples.'; Properties: Folder + ',"name":{"type":"string"},"search":{"type":"string"},"brief":{"type":"boolean"}';
+      Required: ''),
+    (Name: 'lumi_form_schema'; Description: 'The properties and events a form file may set, by class (or ' +
+      'Class.Property). brief: one line a property, without descriptions.';
+      Properties: Folder + ',"classes":{"type":"array","items":{"type":"string"}},"brief":{"type":"boolean"}';
+      Required: '"classes"'),
     (Name: 'lumi_form_check'; Description: 'Classes, properties and values of form files.';
       Properties: Folder + ',' + Files; Required: '"files"'),
     (Name: 'lumi_form_layout'; Description: 'Texts that do not fit, controls outside their parent or over each ' +
@@ -110,6 +114,11 @@ var
     Result := if (Arguments <> nil) and (Arguments.Types[AProperty] = jdtString) then Arguments.S[AProperty] else '';
   end;
 
+  function Flag(const AProperty: string): Boolean;
+  begin
+    Result := (Arguments <> nil) and (Arguments.Types[AProperty] = jdtBool) and Arguments.B[AProperty];
+  end;
+
   function List(const AProperty: string): TArray<string>;
   begin
     Result := nil;
@@ -145,8 +154,25 @@ begin
         if Text('only') <> '' then
           Line := Line + ['--only=' + Text('only')];
       end;
-      3: Line := ['api', Plain(Text('name'))];
-      4: Line := ['form', 'schema'] + List('classes');
+      3:
+      begin
+        if Text('search') <> '' then
+        begin
+          Line := ['api', '--search'];
+          for var Word in Text('search').Split([' '], TStringSplitOptions.ExcludeEmpty) do
+            Line := Line + [Plain(Word)];
+        end
+        else
+          Line := ['api', Plain(Text('name'))];
+        if Flag('brief') then
+          Line := Line + ['--brief'];
+      end;
+      4:
+      begin
+        Line := ['form', 'schema'] + List('classes');
+        if Flag('brief') then
+          Line := Line + ['--brief'];
+      end;
       5: Line := ['form', 'check'] + List('files');
       6: Line := ['form', 'layout'] + List('files');
       7: Line := ['form', 'shot'] + List('files') + ['--out=' + Shots];

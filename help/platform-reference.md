@@ -65,9 +65,13 @@ bin\lumi manual <project> [--lang=ko] [--form=TForm]
 bin\lumi test  <project> [--json]   build the app and its test server, run the self-test
 bin\lumi new <Name> [folder] [--kind=app|console|test]
                                    a new project in folder\Name, with AGENTS.md for an AI agent
-bin\lumi api <TType | TType.Member | Routine> [--examples=n]
+bin\lumi api <TType | TType.Member | Routine> [--examples=n] [--brief]
                                    the declaration, comment, ancestors, members and uses of it, as JSON (the IDE's
-                                   api.lookup without the IDE; the current folder's project is searched too)
+                                   api.lookup without the IDE; the current folder's project is searched too);
+                                   --brief: without inherited names and examples
+bin\lumi api --search <word> ...   the types, members and routines whose name or comment has the words
+bin\lumi form schema [Class[.Property] ...] [--brief]
+                                   what a form file may set (collection items' classes too)
 bin\lumi form shot <File.form ...> [--out=folder] [--size=WxH] [--dark]
                                    a PNG of each form (of each page of its page controls), with its style sheets, without
                                    running the program; reports what lumi form layout does

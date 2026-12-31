@@ -9818,16 +9818,30 @@ end;
 { lumi api <Name> [--examples=n]: a type, a member or a routine, as JSON; the current folder's project is searched too }
 procedure ApiCommand;
 begin
-  var Name := '';
+  var Words: TArray<string> := nil;
   var Examples := 3;
+  var Brief := False;
+  var Search := False;
   for var I := 2 to ParamCount do
     if ParamStr(I).StartsWith('--examples=') then
       Examples := StrToIntDef(Copy(ParamStr(I), 12, MaxInt), 3)
+    else if ParamStr(I) = '--brief' then
+      Brief := True
+    else if ParamStr(I) = '--search' then
+      Search := True
     else if not ParamStr(I).StartsWith('--') then
-      Name := ParamStr(I);
+      Words := Words + [ParamStr(I)];
   try
     var Project := if ProjectFileOf(GetCurrentDir) <> '' then GetCurrentDir else '';
-    WriteLn(LookupApi(ExpandFileName(ExtractFilePath(ParamStr(0)) + '..\'), Project, Name, Examples));
+    var Root := ExpandFileName(ExtractFilePath(ParamStr(0)) + '..\');
+    if Search then
+      WriteLn(SearchApi(Root, Project, Words))
+    else
+    begin
+      if Length(Words) <> 1 then
+        raise Exception.Create('one name (several words: --search)');
+      WriteLn(LookupApi(Root, Project, Words[0], Examples, Brief));
+    end;
     Halt(0);
   except
     on E: Exception do
@@ -9850,7 +9864,7 @@ begin
   if (HostCommand <> 'schema') and (HostCommand <> 'formcheck') and (HostCommand <> 'formlayout') and
     (HostCommand <> 'formshot') and (HostCommand <> 'fmt') then
   begin
-    WriteLn('usage: lumi form schema [Class ...] | lumi form check File.form ... [--json] | ' +
+    WriteLn('usage: lumi form schema [Class[.Property] ...] [--brief] | lumi form check File.form ... [--json] | ' +
       'lumi form layout File.form|File.css ... [--json] | lumi form shot File.form ... [--out=folder] | lumi form fmt File.form ... [--write | --check]');
     Halt(2);
   end;

@@ -217,6 +217,10 @@ function FormChildParent(AContainer: TComponent): TComponent;
 { the component of ARoot whose block in the form file AComponent is in: the other way of FormChildParent }
 function FormParentOf(AComponent, ARoot: TComponent): TComponent;
 
+{ the item class of a component's collection property: from a component made for it and freed (nil: none, or
+  the class is no component) }
+function CollectionItemClass(AClass: TClass; AInfo: PPropInfo): TCollectionItemClass;
+
 implementation
 
 uses
@@ -852,8 +856,6 @@ begin
   end;
 end;
 
-{ the item class of a component's collection property: from a component made for it and freed (nil: none, or
-  the class is no component) }
 function CollectionItemClass(AClass: TClass; AInfo: PPropInfo): TCollectionItemClass;
 begin
   Result := nil;
