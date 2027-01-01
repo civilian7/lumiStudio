@@ -2319,7 +2319,21 @@ begin
   var ExitBold := TFontStyle.fsBold in FlowStyles;
   FlowStyles := [];
   Shell.EditorTokenColor(AEditor, 'Exited', 0, 1, FlowColor, FlowBack, FlowStyles, FlowUnderline, FlowUnderlineColor);
-  Check('editor: flow control words marked', ExitBold and not (TFontStyle.fsBold in FlowStyles), '');
+  var ExitedBold := TFontStyle.fsBold in FlowStyles;
+  { yield as a keyword and as a name }
+  var WordsBefore := AEditor.Text;
+  var KeywordSeen := '';
+  for var Line in ['yield 1;', 'Regex.Match(S);'] do
+  begin
+    AEditor.Text := Line;
+    FlowColor := System.UITypes.TColor($123456);
+    var Word := if Line.StartsWith('yield') then 'yield' else 'Match';
+    Shell.EditorTokenColor(AEditor, Word, 0, Pos(Word, Line), FlowColor, FlowBack, FlowStyles, FlowUnderline, FlowUnderlineColor);
+    KeywordSeen := KeywordSeen + Ord(FlowColor = AEditor.Colors.EditorReservedWordForeground).ToString;
+  end;
+  AEditor.Text := WordsBefore;
+  Check('editor: yield and match in the color of keywords', KeywordSeen = '10', KeywordSeen);
+  Check('editor: flow control words marked', ExitBold and not ExitedBold, '');
   { a keystroke macro: "ab" recorded, played once more at the line's start - "abab" }
   var MacroBefore := AEditor.Text;
   AEditor.TextPosition := GetPosition(1, 0);

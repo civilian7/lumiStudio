@@ -124,4 +124,4 @@ The name of the calling routine and its line are filled in where the routine is 
 
 - `A = B` compares records field by field. A record with a variant part needs an operator of its own.
 - `Draw('a', Height := 5)` names the parameter an argument is for.
-- If something in `with (...)` or in the brackets raises an exception, the new object is not freed, as with the same code in several statements.
+- If something in `T.Create(...) with (...)` or in the brackets raises an exception, the object created there is freed and the exception goes on. An object that existed before is not freed.

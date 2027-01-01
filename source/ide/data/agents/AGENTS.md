@@ -58,6 +58,7 @@ try Load except on EFileNotFoundException, EPathNotFoundException do UseDefaults
 function TOrder.Total: Currency => Price * Qty;                 // the class declares it as always
 ```
 
+- An exception in `T.Create(...) with (...)` or in `[...]` frees the object created there; no `try` is needed for it.
 - `yield Value;` in a function that returns `IEnumerable<T>` gives the elements one by one; its body runs while a `for ... in` reads.
 - `A = B` compares two records field by field.
 - `procedure Log(const Msg: string; const Who: string = CallerMemberName)`: also `CallerFileName`, `CallerLineNumber`.

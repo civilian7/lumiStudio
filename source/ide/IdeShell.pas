@@ -6402,6 +6402,16 @@ begin
     AStyles := AStyles + [TFontStyle.fsBold];
     Exit;
   end;
+  { a word that may also be a name, where it is a keyword: as the other keywords }
+  var Editor := TCodeEditor(ASender);
+  if IsContextWord(AText) and (ALine >= 0) and (ALine < Editor.Lines.Count) and
+    not (Editor.Highlighter.TokenType in [ttBlockComment, ttLineComment, ttString]) and
+    IsContextKeyword(Editor.Lines[ALine], AChar) then
+  begin
+    AForegroundColor := Editor.Colors.EditorReservedWordForeground;
+    AStyles := Editor.FontStyles.ReservedWord;
+    Exit;
+  end;
   { a routine's own parameter or local: purple (over a field of the same name) }
   if CodeInsight.IsLocalName(TCodeEditor(ASender), ALine, AText) then
   begin

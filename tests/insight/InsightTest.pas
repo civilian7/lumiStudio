@@ -179,6 +179,16 @@ begin
   var Words := '';
   for var Token in Tokenize('A?.B ?? C?[1]; D ??= E') do
     Words := Words + Token.Text + ' ';
+  { | marks the word; the lines before the empty one use it as a keyword }
+  var IsKeyword := True;
+  for var Marked in ['  |yield X;', '|yield (A + B) * 2;', '|yield [1, 2];', 'X := |match A of', 'return |match Shape of', 'var L := |autofree [1];',
+    'var L := |autofree TFoo.Create;', '|defer Close;', 'on E: EFoo |when E.Code = 1 do', '|lock Foo do', 'X := |match ''a'' of', '',
+    'Regex.|Match(S);', '|Match := 1;', 'if |Match then', '|Yield;', 'A := |Match + 1;', 'var |When: TDateTime;', 'X := |Match(A);', 'while |Lock and B do',
+    '// |match the name', 'S := ''|yield 1'';', 'FList.|Lock;', 'procedure |Yield;'] do
+    if Marked = '' then
+      IsKeyword := False
+    else
+      Check('keyword or name: ' + Marked, IsContextKeyword(Marked.Replace('|', ''), Pos('|', Marked)) = IsKeyword);
   Check('null operators', Trim(Words) = 'A ? . B ?? C ? [ 1 ] ; D ??= E', Words);
   var Lines: TArray<string> := ['procedure Q(A: TObject);', 'begin', '  if A is Vcl.Buttons.TButton var B then', '    B.Click;',
     '  match A of', '    TList<Integer> var L: L.Clear;', '  end;', '  var N := 1;', '  Read(var M);', 'end;'];

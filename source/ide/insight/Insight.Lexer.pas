@@ -70,6 +70,11 @@ function LambdaArrow(const ATokens: TArray<TToken>; AAt: Integer): Integer;
 function LambdaStart(const ATokens: TArray<TToken>; AArrow: Integer): Integer;
 { the last token of the body after the "=>" at AArrow, a lambda's or a routine's: the end of its begin, or of its expression }
 function LambdaEnd(const ATokens: TArray<TToken>; AArrow: Integer): Integer;
+{ True for the keywords that may also be names, without regard to where AWord stands: see IsContextKeyword }
+function IsContextWord(const AWord: string): Boolean;
+{ True if the word at AAt (1-based) of the line ALine is used as one of the keywords that may also be names: yield, match,
+  autofree, defer, when, lock, trylock. "yield X" is one, "Regex.Match(S)" and "Match := 1" are not }
+function IsContextKeyword(const ALine: string; AAt: Integer): Boolean;
 { how many ' there are from AAt on (1-based) }
 function QuoteRun(const AText: string; AAt: Integer): Integer;
 
@@ -324,6 +329,36 @@ begin
 end;
 
 { the "?" of "A ? B : C", not that of "A?.B", "A?[1]" or a type }
+function IsContextWord(const AWord: string): Boolean;
+begin
+  Result := (AWord.Length in [4..8]) and '|yield|match|autofree|defer|when|lock|trylock|'.Contains('|' + AWord.ToLower + '|');
+end;
+
+function IsContextKeyword(const ALine: string; AAt: Integer): Boolean;
+const
+  { what goes on behind a name, and so not behind a keyword }
+  Followers = '|and|or|xor|not|div|mod|shl|shr|in|is|as|then|do|of|to|downto|else|end|until|except|finally|';
+begin
+  var Tokens := Tokenize(ALine);
+  for var I := 0 to High(Tokens) - 1 do
+  begin
+    if Tokens[I].Offset <> AAt - 1 then
+      Continue;
+    if (Tokens[I].Kind <> tkIdentifier) or not IsContextWord(Tokens[I].Text) or
+      (I > 0) and (Tokens[I - 1].IsWord('.') or Tokens[I - 1].IsWord('&')) then
+      Exit(False);
+    var Next := Tokens[I + 1];
+    if Next.Kind = tkIdentifier then
+      Exit(not Followers.Contains('|' + Next.Lower + '|') or Next.IsWord('not') or Tokens[I].IsWord('lock') and Next.IsWord('do'));
+    if Next.Kind in [tkNumber, tkString] then
+      Exit(True);
+    { "yield (A + B) * 2", "yield [1, 2]", "autofree [1, 2]" }
+    Exit(Tokens[I].IsWord('yield') and (Next.IsWord('(') or Next.IsWord('[') or Next.IsWord('-')) or
+      Tokens[I].IsWord('autofree') and Next.IsWord('['));
+  end;
+  Result := False;
+end;
+
 function IsQuestion(const ATokens: TArray<TToken>; AAt: Integer): Boolean;
 begin
   Result := False;
