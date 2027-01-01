@@ -1568,6 +1568,25 @@ def working_folder_that_is_no_path(ide):
     return wrong('x|y*' in ide.rpc('run.run', {}).get('error', {}).get('message', ''), 'running it does not name the folder')
 
 
+def package_file_that_is_damaged(ide):
+    """A package file cut off or not one: why it does not load is told (the same is read at each start of the IDE)"""
+    whole = open(os.path.join(bindir, 'vcl.fpl'), 'rb').read()
+    for name, data in ('empty.fpl', b''), ('other.fpl', b'MZ' + b'y' * 900), ('cut.fpl', whole[:len(whole) // 2]):
+        path = os.path.join(work, name)
+        with open(path, 'wb') as file:
+            file.write(data)
+        answers = []
+        asked = threading.Thread(target=lambda: answers.append(ide.rpc('packages.install', {'path': path})), daemon=True)
+        asked.start()
+        if not until(lambda: name in (ide.question() or '')):
+            return 'the user is not asked before %s is installed' % name
+        ide.click('예(Y)', 'Button')
+        asked.join(10)
+        said = answers[0].get('error', {}).get('message', '') if answers else 'no answer'
+        if 'Could not load package' not in said:
+            return '%s: %r' % (name, said)
+
+
 def project_file_with_wrong_values(ide):
     """a project file written by hand with a list or an object where a text belongs: it opens without that value, and
     the IDE goes on (an exception at every look at the state ended it)"""
@@ -1586,7 +1605,7 @@ def project_file_with_wrong_values(ide):
     ide.call('ide.openFolder', path=project)
 
 
-PATHS = [new_dialog_with_a_name, project_file_being_written, project_file_with_wrong_values, own_style_sheet_after_two_looks, screen_of_a_query, working_folder_that_is_no_path, rename_the_open_project_folder, first_program, status_of_what_is_in_front, api_client_expert, target_platform, talk_in_the_run_panel, program_of_another_project, talk_in_the_run_panel_linux, review_reverts_a_file, review_reverts_one_change, review_keeps_unsaved_text,
+PATHS = [new_dialog_with_a_name, project_file_being_written, project_file_with_wrong_values, own_style_sheet_after_two_looks, screen_of_a_query, working_folder_that_is_no_path, package_file_that_is_damaged, rename_the_open_project_folder, first_program, status_of_what_is_in_front, api_client_expert, target_platform, talk_in_the_run_panel, program_of_another_project, talk_in_the_run_panel_linux, review_reverts_a_file, review_reverts_one_change, review_keeps_unsaved_text,
          review_added_and_deleted, review_brings_line_breaks_back,
          page_control_keeps_its_look, unit_of_a_new_component, close_a_changed_form, assistant_again, windows_by_key, rename_in_the_code, property_words, sql_id_by_key, debugging, menu_designer, keys_with_nothing_to_do, leave_a_property_with_f12, save_typed_code, save_after_undo, save_form_from_its_code, save_code_from_its_form, save_all_files,
          save_leaves_other_files, save_in_second_window, typing_on_the_form, typing_after_a_tab_change,

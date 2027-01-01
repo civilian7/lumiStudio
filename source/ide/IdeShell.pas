@@ -14021,7 +14021,15 @@ begin
     Exit(Format(SRes(@SPackageAbiMismatch), [ChangeFileExt(ExtractFileName(AFileName), ''), Mismatch]));
   { the IDE's core packages are protected: no second copy of one of their units }
   { (the IDE's own experts are made with it: not looked through at each start) }
-  var Conflict := if IsExpertFile(AFileName) then '' else CorePackageConflicts(AFileName);
+  var Conflict := '';
+  if not IsExpertFile(AFileName) then
+    try
+      Conflict := CorePackageConflicts(AFileName);
+    except
+      { a damaged file: LoadPackage says what Windows says of it }
+      on E: EStreamError do
+        Conflict := '';
+    end;
   if Conflict <> '' then
     Exit(Format(SRes(@SPackageCoreConflict), [ChangeFileExt(ExtractFileName(AFileName), ''), Conflict]));
   var Package := Default(TInstalledPackage);

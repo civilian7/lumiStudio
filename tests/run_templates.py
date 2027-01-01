@@ -63,6 +63,9 @@ kinds = json.loads(out)['kinds'] if code == 0 else []
 check(code == 0 and {'app', 'console', 'test', 'ShellApp', 'hello'} <= {k['id'] for k in kinds}, 'new --list', out[:600])
 check(any(k['id'] == 'hello' and k['source'] == 'user' for k in kinds), "new --list: the user's template is marked")
 
+# a title goes into the form's file, where it stands in quotes, and names a folder of the program's settings
+made('Quoted', 'ShellApp with quotes in its title', '--template=ShellApp', '--title=A "B" \\ C', '--company=D "E"')
+
 for number, kind in enumerate(kinds):
     if kind['id'] == 'hello':
         continue

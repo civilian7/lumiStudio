@@ -87,7 +87,7 @@ implementation
 
 {$REGION 'uses'}
 uses
-  System.Classes, System.IOUtils, System.Math, LumiProjectFile;
+  System.Classes, System.IOUtils, System.Math, System.StrUtils, LumiProjectFile;
 {$ENDREGION}
 
 function LocalText(ADoc: TJsonObject; const AName, ALanguage: string): string;
@@ -219,6 +219,22 @@ begin
   end;
 end;
 
+{ ADetails for a file whose texts are in double quotes with \ before a quote (a form, JSON) }
+function InQuotes(const ADetails: TNewProjectDetails): TNewProjectDetails;
+
+  function Escaped(const AText: string): string;
+  begin
+    Result := AText.Replace('\', '\\').Replace('"', '\"').Replace(#13, '\r').Replace(#10, '\n').Replace(#9, '\t');
+  end;
+
+begin
+  Result := ADetails;
+  Result.Title := Escaped(ADetails.Title);
+  Result.Description := Escaped(ADetails.Description);
+  Result.Company := Escaped(ADetails.Company);
+  Result.Version := Escaped(ADetails.Version);
+end;
+
 procedure CopyTemplateFiles(const ATemplate: TProjectTemplate; const AFolder: string; const ADetails: TNewProjectDetails);
 begin
   for var Folder in ATemplate.Folders do
@@ -237,7 +253,8 @@ begin
       var Text := TemplateText(Source);
       for var J := 0 to High(ATemplate.TextNames) do
         Text := Text.Replace('$(' + ATemplate.TextNames[J] + ')', ATemplate.TextValues[J]);
-      TFile.WriteAllText(Target, Placeheld(Text, ADetails), TEncoding.UTF8);
+      var Quoted := MatchText(ExtractFileExt(Target), ['.form', '.json', ProjectFileExtension]);
+      TFile.WriteAllText(Target, Placeheld(Text, if Quoted then InQuotes(ADetails) else ADetails), TEncoding.UTF8);
     end
     else
       TFile.Copy(Source, Target, False);
