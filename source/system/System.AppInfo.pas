@@ -347,11 +347,34 @@ begin
   inherited Destroy;
 end;
 
+{ AName, a title or a company, as a folder's name: what Windows does not take in one (a colon, a quotation mark) is an
+  underscore, and the dots and blanks it would drop at the end are gone. A path separator stays one: "A\B" is a folder in
+  another }
+function FolderName(const AName: string): string;
+begin
+{$IFDEF MSWINDOWS}
+  var Parts := AName.Split(['\', '/']);
+  for var I := 0 to High(Parts) do
+  begin
+    for var J := 1 to Length(Parts[I]) do
+      if (Parts[I][J] < ' ') or CharInSet(Parts[I][J], [':', '*', '?', '"', '<', '>', '|']) then
+        Parts[I][J] := '_';
+    var Plain := Parts[I].TrimRight(['.', ' ']);
+    if (Plain = '') and (Parts[I] <> '') then
+      Plain := '_';
+    Parts[I] := Plain;
+  end;
+  Result := string.Join('\', Parts);
+{$ELSE}
+  Result := AName.Replace(#0, '_');
+{$ENDIF}
+end;
+
 procedure TAppPaths.Rename(const ACompany, AName: string);
 begin
   EnterCriticalSection(FLock);
   try
-    FFolder := if ACompany <> '' then TPath.Combine(ACompany, AName) else AName;
+    FFolder := if ACompany <> '' then TPath.Combine(FolderName(ACompany), FolderName(AName)) else FolderName(AName);
     { the files that name the settings' place are called after the application }
     FPlaceKnown := False;
   finally
