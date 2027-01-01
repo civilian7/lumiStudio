@@ -1393,7 +1393,7 @@ begin
   Result.FileName := AFileName;
   Result.Line := ALocal.Line;
   case ALocal.Kind of
-    lkParameter:
+    lkParameter, lkLambda:
       Result.Head := ALocal.Name;
     lkConst:
       Result.Head := 'const ' + ALocal.Name;
@@ -1404,6 +1404,8 @@ begin
   if ALocal.TypeText <> '' then
     Result.Head := Result.Head + ': ' + ALocal.TypeText;
 
+  if ALocal.Kind = lkLambda then
+    Exit;
   if ALocal.Kind <> lkParameter then
   begin
     Result.Comment := AInsight.Shell.CommentAt(AFileName, ALocal.Line);
@@ -1952,6 +1954,8 @@ begin
         if (Local.Line = Declared.Line) and (Local.Column = Declared.Column) then
           ALocal := Local;
     end;
+    if ALocal.Kind = lkLambda then
+      ALocal.TypeText := Shell.TypeNameOf(AEditor, ALocal.Name, CaretLine);
 
     ATargetFile := FileOf(Own);
     ALine := ALocal.Line;

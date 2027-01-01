@@ -53,6 +53,7 @@ type
     procedure ReadRoutine(var AAt: Integer; const ARoutine: string);
     procedure ReadBlock(var AAt: Integer);
     procedure ReadStatement(var AAt: Integer);
+    procedure ReadLambda(var AAt: Integer; AArrow: Integer);
     procedure ReadStep(var AAt: Integer);
   end;
 
@@ -318,10 +319,30 @@ begin
   end;
 end;
 
+{ at the parameters of a lambda ("X => ...", "(A, B) => ..."); past its body, where they hold }
+procedure TScopeReader.ReadLambda(var AAt: Integer; AArrow: Integer);
+begin
+  var Mark := FCount;
+  while AAt < AArrow do
+  begin
+    if FTokens[AAt].Kind = tkIdentifier then
+      AddName(AAt, True);
+    Inc(AAt);
+  end;
+  var Last := Min(LambdaEnd(FTokens, AArrow), FStop - 1);
+  Inc(AAt);
+  while AAt <= Last do
+    ReadStep(AAt);
+  Close(Mark, AAt - 1);
+end;
+
 { what is at AAt inside a body: a token, or the whole of a block, a loop, an anonymous method }
 procedure TScopeReader.ReadStep(var AAt: Integer);
 begin
-  if IsAny(AAt - 1, ['.']) then
+  var Arrow := LambdaArrow(FTokens, AAt);
+  if Arrow > 0 then
+    ReadLambda(AAt, Arrow)
+  else if IsAny(AAt - 1, ['.']) then
     Inc(AAt)
   else if IsAny(AAt, ['begin', 'try', 'repeat', 'asm']) or ChoiceHasEnd(FTokens, AAt) then
     ReadBlock(AAt)
@@ -486,6 +507,9 @@ function ScopeAt(const AScopes: TArray<TNameScope>; const ATokens: TArray<TToken
 begin
   Result := -1;
   if (AIndex < 0) or (ATokens[AIndex].Kind <> tkIdentifier) or ((AIndex > 0) and ATokens[AIndex - 1].IsWord('.')) then
+    Exit;
+  { a named argument: the parameter of what is called }
+  if IsArgumentName(ATokens, AIndex) then
     Exit;
   for var Index := 0 to High(AScopes) do
     if (AScopes[Index].First <= AIndex) and (AIndex <= AScopes[Index].Last) and SameText(AScopes[Index].Name, ATokens[AIndex].Text) and

@@ -1047,7 +1047,7 @@ begin
         if (Hiding >= 0) and (Text.Scopes[Hiding].First > Own.First) then
           Exit(Told(Text.Scopes[Hiding].NameAt));
       end
-      else if Text.Tokens[At].IsWord(ANewName) and not Text.Tokens[At - 1].IsWord('.') then
+      else if Text.Tokens[At].IsWord(ANewName) and not Text.Tokens[At - 1].IsWord('.') and not IsArgumentName(Text.Tokens, At) then
       begin
         var Used := ScopeAt(Text.Scopes, Text.Tokens, At);
         if (Used < 0) or (Text.Scopes[Used].First < Own.First) then
@@ -1202,8 +1202,8 @@ begin
         Locals := NameScopes(Tokens, Own);
         ScopesKnown := True;
       end;
-      { a routine's own name hides it }
-      if not AfterDot and (ScopeAt(Locals, Tokens, Index) >= 0) then
+      { a routine's own name hides it; a named argument is a parameter }
+      if not AfterDot and ((ScopeAt(Locals, Tokens, Index) >= 0) or IsArgumentName(Tokens, Index)) then
         Continue;
       var Take := False;
       if Owner = nil then

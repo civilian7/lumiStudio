@@ -18,6 +18,7 @@ type
   private
     FActions: TArray<TProc>;
     FLock: TCriticalSection;
+    FKey: TProc<Integer>;
     procedure Add(const AAction: TProc);
     procedure Run(const AAction: TProc);
     function Handler(AValue: Integer): TProc;
@@ -107,6 +108,8 @@ begin
 end;
 
 procedure TGood.Loops;
+var
+  K: Integer;
 begin
   var Total := 0;
   for var I := 1 to 3 do
@@ -121,16 +124,25 @@ begin
     var Show: TProc := procedure begin WriteLn(I); end;
     Show();
     TThread.Synchronize(nil, procedure begin WriteLn(I); end);
-    { meant }
-    Add(procedure begin WriteLn(I); end); // lumi:ignore LUMI4012 the last one is wanted
-    // lumi:ignore loopCapture the last one is wanted
+    { an inline variable is another in each pass }
     Add(procedure begin WriteLn(I); end);
+    var Name := IntToStr(I);
+    Add(() => WriteLn(Name));
   end;
-  for var J := 1 to 3 do
-    if J = 2 then
+  for K := 1 to 3 do
+  begin
+    { its own name }
+    FKey := K => WriteLn(K);
+    { meant }
+    Add(procedure begin WriteLn(K); end); // lumi:ignore LUMI4012 the last one is wanted
+    // lumi:ignore loopCapture the last one is wanted
+    Add(() => WriteLn(K));
+  end;
+  for K := 1 to 3 do
+    if K = 2 then
     begin
       { the loop ends here }
-      Add(procedure begin WriteLn(J); end);
+      Add(procedure begin WriteLn(K); end);
       Break;
     end;
 end;

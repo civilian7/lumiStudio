@@ -1382,7 +1382,7 @@ ones marked *style*.
 | `Format` with more or fewer arguments than its text has places, or one of another type: `%d` of a text, `%f` of an integer (`EConvertError` when it runs) | `format` | `LUMI4009` |
 | A function that never sets its `Result` | `result` | `LUMI4010` |
 | `Destroy` or `Loaded` without `inherited` | `inherited` | `LUMI4011` |
-| An anonymous method kept from a loop (`Add`, `Queue`, assigned) that uses a variable of the loop: there is one for all passes, inline ones too, so each sees the last value | `loopCapture` | `LUMI4012` |
+| An anonymous method or lambda kept from a loop (`Add`, `Queue`, assigned) that uses the variable of a `for` declared before it: there is one for all passes, so each sees the last value. The inline variables of a loop (`for var I`, `var` in its body) are others in each pass | `loopCapture` | `LUMI4012` |
 | An `else if` with a condition an `if` before it had | `sameCondition` | `LUMI4013` |
 | The same code in `then` and `else` | `sameBranches` | `LUMI4014` |
 | An exception created and not raised | `notRaised` | `LUMI4015` |

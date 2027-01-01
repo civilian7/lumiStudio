@@ -79,26 +79,27 @@ begin
 end;
 
 procedure TKept.Loops;
+var
+  I: Integer;
 begin
-  for var I := 1 to 3 do
+  for I := 1 to 3 do
   begin
-    var Name := IntToStr(I);
-    Add(procedure begin WriteLn(Name); end); // expect LUMI4012
+    Add(procedure begin WriteLn(I); end); // expect LUMI4012
+    Add(() => WriteLn(I)); // expect LUMI4012
+    Add(AAction := () => WriteLn(I)); // expect LUMI4012
     FActions := FActions + [procedure begin WriteLn(I); end]; // expect LUMI4012
   end;
-  var Count := 0;
-  while Count < 3 do
+  for I := 1 to 3 do
   begin
-    var Copied := Count;
-    FAction := procedure begin WriteLn(Copied); end; // expect LUMI4012
-    Inc(Count);
+    var Count := 0;
+    while Count < I do
+    begin
+      FAction := procedure begin WriteLn(I); end; // expect LUMI4012
+      Inc(Count);
+    end;
+    if I > 1 then
+      TThread.Queue(nil, procedure begin WriteLn(I); end); // expect LUMI4012
   end;
-  repeat
-    var Step := Count;
-    Dec(Count);
-    if Step > 1 then
-      TThread.Queue(nil, procedure begin WriteLn(Step); end); // expect LUMI4012
-  until Count = 0;
 end;
 
 procedure TKept.Locks;
