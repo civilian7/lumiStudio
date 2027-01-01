@@ -233,6 +233,15 @@ var
   StepThread: Cardinal;
   { the breakpoint each thread steps over (its int3 written back after one instruction) }
   RearmAddresses: TDictionary<Cardinal, UInt64>;
+  { the threads whose trap flag was set here: their next single step event is the debugger's own, even when the step it was
+    for has been given up meanwhile. Given to the program it would end it }
+  TrappedThreads: TDictionary<Cardinal, Boolean>;
+  { Windows: the threads held while another one steps over a breakpoint, whose int3 is out for that one instruction; they
+    would run through it unnoticed. See HoldOthers }
+  HeldThreads: TDictionary<Cardinal, THandle>;
+  HeldSince: UInt64;
+  { the threads whose step over a breakpoint did not end soon: nobody is held for them }
+  SlowThreads: TDictionary<Cardinal, Boolean>;
   Finished: Boolean;
   { lumidbg cover: the folders whose files are measured (lower case, with a trailing \), the lines with code
     ("file|line", the file as the line table names it) and the ones that ran }
@@ -1350,23 +1359,74 @@ begin
   end;
 end;
 
-procedure SingleStep(AThread: THandle);
+procedure SingleStep(AThreadId: Cardinal);
 begin
-  var Context := ThreadContext(AThread);
+  var Thread := ThreadOf(AThreadId);
+  var Context := ThreadContext(Thread);
   Context^.EFlags := Context^.EFlags or $100;
-  SetContext(AThread, Context);
+  SetContext(Thread, Context);
+  TrappedThreads.AddOrSetValue(AThreadId, True);
+end;
+
+{ the step of a thread over a breakpoint has ended: its int3 is written back, by the last of the threads that step over it.
+  Nothing for a thread in no such step }
+procedure EndRearm(AThreadId: Cardinal);
+begin
+  var Address: UInt64;
+  if not RearmAddresses.TryGetValue(AThreadId, Address) then
+    Exit;
+  RearmAddresses.Remove(AThreadId);
+  SlowThreads.Remove(AThreadId);
+  if (BreakpointAt(Address) >= 0) and not IsSteppedOver(Address) then
+    WriteByte(Address, $CC);
+end;
+
+procedure ReleaseThread(AThreadId: Cardinal);
+begin
+  var Thread: THandle;
+  if not HeldThreads.TryGetValue(AThreadId, Thread) then
+    Exit;
+  HeldThreads.Remove(AThreadId);
+  ResumeThread(Thread);
+end;
+
+{ all of them, of every process }
+procedure ReleaseHeld;
+begin
+  for var Id in HeldThreads.Keys.ToArray do
+    ReleaseThread(Id);
+end;
+
+{ nothing of the debugger's is left in the current process's threads: no step over a breakpoint, no trap flag, which without
+  a debugger would be an exception of the program's own }
+procedure EndSteps;
+begin
+  for var Pair in Threads do
+  begin
+    ReleaseThread(Pair.Key);
+    RearmAddresses.Remove(Pair.Key);
+    SlowThreads.Remove(Pair.Key);
+    if not TrappedThreads.ContainsKey(Pair.Key) then
+      Continue;
+    TrappedThreads.Remove(Pair.Key);
+    var Context := ThreadContext(Pair.Value);
+    if (Context^.EFlags and $100) <> 0 then
+    begin
+      Context^.EFlags := Context^.EFlags and not Cardinal($100);
+      SetContext(Pair.Value, Context);
+    end;
+  end;
 end;
 
 { one step of a "next" / "step": over a call (a breakpoint after it), else one instruction }
 procedure StepOnce;
 begin
-  var Thread := ThreadOf(StopThread);
-  var Context := ThreadContext(Thread);
+  var Context := ThreadContext(ThreadOf(StopThread));
   var Length_ := if StepMode = smOver then CallLength(Context^.Rip) else 0;
   if Length_ > 0 then
     Arm(Context^.Rip + UInt64(Length_), '', 0, True)
   else
-    SingleStep(Thread);
+    SingleStep(StopThread);
 end;
 
 procedure StartStep(AMode: TStepMode);
@@ -1418,15 +1478,56 @@ end;
 
 { ---- the debug loop ---- }
 
+{ the pending event continued, the threads left as they are held }
+procedure ContinueEvent(AThreadId: Cardinal; AStatus: Cardinal);
+begin
+  if PendingThread <> 0 then
+    ContinueDebugEvent(PendingProcess, PendingThread, AStatus)
+  else
+    ContinueDebugEvent(ProcessId, AThreadId, AStatus);
+end;
+
+{$IFDEF MSWINDOWS}
+{ before the current process runs on: while a thread of it steps over a breakpoint, only such threads run; once none does,
+  the others go on. It is one instruction, run by the processor alone, so no lock a held thread has is waited for. Should it
+  call the system or be suspended by the program, ReleaseSlow lets the others go }
+procedure HoldOthers;
+begin
+  var IsStepping := False;
+  for var Id in RearmAddresses.Keys do
+    IsStepping := IsStepping or Threads.ContainsKey(Id) and not SlowThreads.ContainsKey(Id);
+
+  for var Pair in Threads do
+    if not IsStepping or RearmAddresses.ContainsKey(Pair.Key) and not SlowThreads.ContainsKey(Pair.Key) then
+      ReleaseThread(Pair.Key)
+    else if not HeldThreads.ContainsKey(Pair.Key) and (SuspendThread(Pair.Value) <> Cardinal(-1)) then
+      HeldThreads.Add(Pair.Key, Pair.Value);
+  HeldSince := GetTickCount64;
+end;
+
+{ no event came: a step over a breakpoint that has not ended by now waits for something, maybe for a held thread }
+procedure ReleaseSlow;
+const
+  LongStep = 50;
+begin
+  if (HeldThreads.Count = 0) or (GetTickCount64 - HeldSince < LongStep) then
+    Exit;
+  for var Id in RearmAddresses.Keys do
+    SlowThreads.AddOrSetValue(Id, True);
+  ReleaseHeld;
+end;
+{$ENDIF}
+
 procedure Resume(AThreadId: Cardinal; AStatus: Cardinal);
 begin
   { $FFFFFFFF: resumed already (a pause) }
   if AStatus = $FFFFFFFF then
     Exit;
-  if PendingThread <> 0 then
-    ContinueDebugEvent(PendingProcess, PendingThread, AStatus)
-  else
-    ContinueDebugEvent(ProcessId, AThreadId, AStatus);
+  { Linux: the one that steps goes on alone as it is (GoOn of LinuxTarget) }
+  {$IFDEF MSWINDOWS}
+  HoldOthers;
+  {$ENDIF}
+  ContinueEvent(AThreadId, AStatus);
 end;
 
 var
@@ -1758,6 +1859,7 @@ begin
         WriteProcessMemory(Process, Pointer(PtrUInt(Breakpoint.Address)), @Original, 1, Done);
       end;
       Breakpoints.Clear;
+      EndSteps;
       DebugActiveProcessStop(State.Id);
       Emit(JsonObjectOf(['event', 'process', 'id', State.Id, 'state', 'detached']));
       Processes.Remove(State);
@@ -1770,6 +1872,14 @@ procedure ChildEnded(ACode: Integer; AStatus: Cardinal);
 begin
   Emit(JsonObjectOf(['event', 'process', 'id', ProcessId, 'state', 'exited', 'code', ACode]));
   Resume(StopThread, AStatus);
+  { their numbers may be given out again }
+  for var Id in Threads.Keys do
+  begin
+    HeldThreads.Remove(Id);
+    RearmAddresses.Remove(Id);
+    SlowThreads.Remove(Id);
+    TrappedThreads.Remove(Id);
+  end;
   Processes.Remove(Current);
   Current := nil;
   LoadState(Processes[0]);
@@ -2018,6 +2128,8 @@ end;
 procedure TakeHeapSnapshot(const AId: string);
 begin
   var Error := '';
+  { the snapshot's thread is not to be held }
+  ReleaseHeld;
   var Request := OpenEvent(EVENT_MODIFY_STATE, False, PChar('Local\lumi-heap-' + IntToStr(ProcessId)));
   var Done := OpenEvent(SYNCHRONIZE, False, PChar('Local\lumi-heap-done-' + IntToStr(ProcessId)));
   try
@@ -2055,7 +2167,7 @@ begin
       begin
         SetEvent(Request);
         { the stop's own event goes on as "continue" would have taken it; the program's other threads stay still }
-        Resume(StopThread, ResumeStatus);
+        ContinueEvent(StopThread, ResumeStatus);
         var Answered := False;
         var BrokeIn := False;
         var Until_ := GetTickCount64 + 10000;
@@ -2278,12 +2390,14 @@ begin
       WriteByte(Breakpoint.Address, Breakpoint.Original);
       Lifted := Lifted + [Breakpoint.Address];
     end;
+  { its own hold of the others }
+  ReleaseHeld;
   var Suspended: TArray<THandle> := nil;
   for var Pair in Threads do
     if (Pair.Key <> StopThread) and (SuspendThread(Pair.Value) <> Cardinal(-1)) then
       Suspended := Suspended + [Pair.Value];
 
-  Resume(StopThread, DBG_CONTINUE);
+  ContinueEvent(StopThread, DBG_CONTINUE);
   var Done := False;
   var TimedOut := False;
   var Ended := False;
@@ -2370,12 +2484,17 @@ begin
             Its^.Rip := Address;
             SetContext(Other, Its);
           end
-          else if (Code = EXCEPTION_SINGLE_STEP) and RearmAddresses.ContainsKey(Event.dwThreadId) then
+          else if (Code = EXCEPTION_SINGLE_STEP) and TrappedThreads.ContainsKey(Event.dwThreadId) then
           begin
-            var Passed := RearmAddresses[Event.dwThreadId];
-            RearmAddresses.Remove(Event.dwThreadId);
-            if (BreakpointAt(Passed) >= 0) and not IsSteppedOver(Passed) then
-              Lifted := Lifted + [Passed];
+            TrappedThreads.Remove(Event.dwThreadId);
+            var Passed: UInt64;
+            if RearmAddresses.TryGetValue(Event.dwThreadId, Passed) then
+            begin
+              RearmAddresses.Remove(Event.dwThreadId);
+              SlowThreads.Remove(Event.dwThreadId);
+              if (BreakpointAt(Passed) >= 0) and not IsSteppedOver(Passed) then
+                Lifted := Lifted + [Passed];
+            end;
           end
           else
             Status := DBG_EXCEPTION_NOT_HANDLED;
@@ -2882,17 +3001,7 @@ begin
         WriteProcessMemory(Process, Pointer(PtrUInt(Breakpoint.Address)), @Original, 1, Done);
       end;
       Breakpoints.Clear;
-      RearmAddresses.Clear;
-      { no single step left armed: without the debugger it would be an exception of its own }
-      for var Thread in Threads.Values do
-      begin
-        var Context := ThreadContext(Thread);
-        if (Context^.EFlags and $100) <> 0 then
-        begin
-          Context^.EFlags := Context^.EFlags and not Cardinal($100);
-          SetContext(Thread, Context);
-        end;
-      end;
+      EndSteps;
       if Stopped then
       begin
         Stopped := False;
@@ -3139,8 +3248,13 @@ begin
     begin
       if Profiling and not Processes[0].LoaderBreak then
         SampleProfile;
+      {$IFDEF MSWINDOWS}
+      ReleaseSlow;
+      {$ENDIF}
       Continue;
     end;
+    { a thread with an event to tell may be called in, or step next }
+    ReleaseThread(Event.dwThreadId);
     { a child starting: its state; any other event: its process's }
     if (Event.dwDebugEventCode = CREATE_PROCESS_DEBUG_EVENT) and (Event.dwProcessId <> Processes[0].Id) then
     begin
@@ -3194,7 +3308,8 @@ begin
       EXIT_THREAD_DEBUG_EVENT:
         begin
           Threads.Remove(Event.dwThreadId);
-          RearmAddresses.Remove(Event.dwThreadId);
+          TrappedThreads.Remove(Event.dwThreadId);
+          EndRearm(Event.dwThreadId);
           Emit(JsonObjectOf(['event', 'thread', 'id', Event.dwThreadId, 'state', 'exited',
             'code', Event.ExitThread.dwExitCode]));
         end;
@@ -3273,6 +3388,10 @@ begin
             Resume(Event.dwThreadId, DBG_CONTINUE);
             Continue;
           end;
+          { the instruction under a breakpoint raised it: that step does not end, and the handler may need the held threads.
+            A thread in a late call has its step still before it }
+          if (Code <> EXCEPTION_SINGLE_STEP) and ((LateLanding = 0) or (Event.dwThreadId <> LateThread)) then
+            EndRearm(Event.dwThreadId);
           if Code = EXCEPTION_BREAKPOINT then
           begin
             var Index := BreakpointAt(Address);
@@ -3304,7 +3423,8 @@ begin
             begin
               { the break-in thread DebugBreakProcess made: the program stops; its main thread is the one shown }
               PauseAsked := False;
-              Resume(Event.dwThreadId, DBG_CONTINUE);
+              ReleaseHeld;
+              ContinueEvent(Event.dwThreadId, DBG_CONTINUE);
               StopThread := MainThreadId;
               var Context := ThreadContext(ThreadOf(MainThreadId));
               EmitStopped('pause', Context^.Rip);
@@ -3343,7 +3463,7 @@ begin
               else
               begin
                 RearmAddresses.AddOrSetValue(Event.dwThreadId, Address);
-                SingleStep(Thread);
+                SingleStep(Event.dwThreadId);
               end;
               if IsStep then
               begin
@@ -3391,6 +3511,9 @@ begin
           end
           else if Code = EXCEPTION_SINGLE_STEP then
           begin
+            var IsOwn := TrappedThreads.ContainsKey(Event.dwThreadId);
+            TrappedThreads.Remove(Event.dwThreadId);
+            EndRearm(Event.dwThreadId);
             { a data breakpoint: DR6 says which (the write is done, the program after it) }
             var Hit := -1;
             var WatchContext := ThreadContext(ThreadOf(Event.dwThreadId));
@@ -3406,23 +3529,13 @@ begin
               EmitStopped('watch', Address);
               Continue;
             end;
-            var Rearmed := False;
-            var RearmAddress: UInt64;
-            if RearmAddresses.TryGetValue(Event.dwThreadId, RearmAddress) then
-            begin
-              RearmAddresses.Remove(Event.dwThreadId);
-              { the last of the threads that step over it writes it back }
-              if (BreakpointAt(RearmAddress) >= 0) and not IsSteppedOver(RearmAddress) then
-                WriteByte(RearmAddress, $CC);
-              Rearmed := True;
-            end;
             if (StepMode <> smNone) and (Event.dwThreadId = StepThread) then
             begin
               StepLanded(Address);
               if Stopped then
                 Continue;
             end
-            else if not Rearmed then
+            else if not IsOwn then
               Status := DBG_EXCEPTION_NOT_HANDLED;
           end
           else
@@ -3826,6 +3939,9 @@ begin
   Processes := TList<TProcessState>.Create;
   RequestedBreaks := TStringList.Create;
   RearmAddresses := TDictionary<Cardinal, UInt64>.Create;
+  TrappedThreads := TDictionary<Cardinal, Boolean>.Create;
+  HeldThreads := TDictionary<Cardinal, THandle>.Create;
+  SlowThreads := TDictionary<Cardinal, Boolean>.Create;
   FollowChildren := GetEnvironmentVariable('LUMIDBG_CHILDREN') = '1';
   try
     if (ArgCount >= 2) and (Arg(1) = 'lines') then

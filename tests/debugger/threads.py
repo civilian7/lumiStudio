@@ -115,6 +115,51 @@ check('total 1200' in output and 'EAccessViolation' in output and ('from a child
 check(any(('librtl.so' if WSL else 'rtl.fpl') in e.get('path', '') for e in session.log if e['event'] == 'module'), 'threads: the packages it loads')
 check(session.end(), 'threads: the debugger ends with the program')
 
+
+def stops_of(stop, session):
+    """The stops of a run, continued after each, until the program ends."""
+    count = 0
+    while stop.get('event') == 'stopped' and count < 2000:
+        count += stop.get('reason') == 'breakpoint'
+        stop = session.ask('continue', 'stopped')
+    return count, stop
+
+
+# six threads go through the breakpoint at once: while one steps over it, its int3 is out, and no other may pass
+session = Session('run', str(EXE))
+session.wait('ready')
+session.ask('break', 'breakpoint', file='Threaded.pas', line=every, condition='Number = 3')
+session.ask('break', 'breakpoint', file='Threaded.pas', line=nil)
+count, stop = 0, session.ask('continue', 'stopped')
+while stop.get('line') == every and count < 2000:
+    count += 1
+    stop = session.ask('continue', 'stopped')
+check(count == 200, 'threads: no thread passes a breakpoint while another steps over it', count)
+session.send('stop')
+session.end()
+
+# a step that another thread's breakpoint ends leaves nothing behind for the program
+session = Session('run', str(EXE))
+session.wait('ready')
+session.ask('break', 'breakpoint', file='Threaded.pas', line=every)
+stop = session.ask('continue', 'stopped')
+steps = 0
+while stop.get('event') == 'stopped' and steps < 400:
+    steps += 1
+    stop = session.ask('next', 'stopped')
+session.ask('clear', 'breakpoint', file='Threaded.pas', line=every)
+end = stops_of(stop, session)[1]
+odd = [e['code'] for e in session.log if e['event'] == 'exception' and e['code'] != '$C0000005']
+check(steps == 400 and not odd and end.get('code') == 5 and 'total 1200' in session.output(),
+      'threads: steps of many threads, and the program ends as ever', [steps, odd[:3], end, session.output()])
+
+# let go while threads step over a breakpoint: the program runs to its end
+session = Session('run', str(EXE))
+session.wait('ready')
+session.ask('break', 'breakpoint', file='Threaded.pas', line=every, condition='Number = 7')
+session.send('continue')
+check(session.ask('detach', 'exited').get('detached') is True and session.end(), 'threads: let go of in the middle', session.log[-2:])
+
 # stopped by the debugger in the middle; its pipe closed: nothing is left running
 for how in ('stop', 'closed'):
     session = Session('run', str(EXE))
