@@ -6513,14 +6513,18 @@ begin
     end;
   end;
   try
+    if Root.Contains('tools') and (Root.Types['tools'] <> jdtArray) then
+      Exit;
     var List := Root.A['tools'];
     for var Index := 0 to List.Count - 1 do
     begin
+      if List.Types[Index] <> jdtObject then
+        Continue;
       var Tool: TExternalTool;
-      Tool.Title := List.O[Index].S['title'];
-      Tool.Program_ := List.O[Index].S['program'];
-      Tool.Folder := List.O[Index].S['folder'];
-      Tool.Parameters := List.O[Index].S['parameters'];
+      Tool.Title := PlainText(List.O[Index], 'title');
+      Tool.Program_ := PlainText(List.O[Index], 'program');
+      Tool.Folder := PlainText(List.O[Index], 'folder');
+      Tool.Parameters := PlainText(List.O[Index], 'parameters');
       if (Tool.Title <> '') and (Tool.Program_ <> '') then
         ExternalTools := ExternalTools + [Tool];
     end;
@@ -7965,7 +7969,7 @@ begin
   if Doc = nil then
     Exit;
   try
-    if IsPackageFileName(Doc.S['main']) or Doc.Contains('package') then
+    if IsPackageFileName(PlainText(Doc, 'main')) or Doc.Contains('package') then
       Result := 'project-package';
   finally
     Doc.Free;
@@ -15441,7 +15445,7 @@ begin
   var Project := ReadJsonFile(ProjectFile);
   var MainFile := '';
   try
-    MainFile := IncludeTrailingPathDelimiter(FFolder) + Project.S['main'];
+    MainFile := IncludeTrailingPathDelimiter(FFolder) + PlainText(Project, 'main');
   finally
     Project.Free;
   end;

@@ -954,10 +954,11 @@ begin
     begin
       var Items := Doc.A[AName];
       for var Index := 0 to Items.Count - 1 do
-        Result := Result + (if Index > 0 then ';' else '') + Items.S[Index];
+        if not (Items.Types[Index] in [jdtArray, jdtObject]) then
+          Result := Result + (if Result <> '' then ';' else '') + Items.S[Index];
     end
     else
-      Result := Doc.S[AName];
+      Result := PlainText(Doc, AName);
   finally
     Doc.Free;
   end;
@@ -1283,7 +1284,7 @@ begin
     { the defaults are left out }
     if AOptimize then Doc.B['optimize'] := True else if Doc.Contains('optimize') then Doc.Remove('optimize');
     var StripSymbols := Doc.Contains('stripSymbols') and Doc.B['stripSymbols'];
-    if ADebugInfo <> DefaultDebugInfo(Doc.S['main'], StripSymbols) then
+    if ADebugInfo <> DefaultDebugInfo(PlainText(Doc, 'main'), StripSymbols) then
       Doc.B['debugInfo'] := ADebugInfo
     else if Doc.Contains('debugInfo') then
       Doc.Remove('debugInfo');
@@ -1489,7 +1490,7 @@ begin
   try
     { a configuration's keys over the project's: the lookups go to it first }
     var Config: TJsonObject := nil;
-    if (AConfig <> '') and Root.Contains('configurations') and Root.O['configurations'].Contains(AConfig) then
+    if (AConfig <> '') and (Root.Types['configurations'] = jdtObject) and Root.O['configurations'].Contains(AConfig) then
       Config := Root.O['configurations'].O[AConfig];
     var Has := function(const AName: string): Boolean
       begin
@@ -1512,7 +1513,7 @@ begin
         Result.Defines := Result.Defines + (if Index > 0 then ';' else '') + Items.S[Index];
     end;
     Result.DebugInfo := if Has('debugInfo') then Flag('debugInfo') else
-      DefaultDebugInfo(Root.S['main'], Flag('stripSymbols'));
+      DefaultDebugInfo(PlainText(Root, 'main'), Flag('stripSymbols'));
     Result.Optimization := if Has('optimization') then EnsureRange(Doc('optimization').I['optimization'], 0, 4)
       else if Flag('optimize') then 2 else 0;
     Result.RangeChecks := Flag('rangeChecks');
@@ -1571,7 +1572,7 @@ begin
   if Root = nil then
     Exit;
   try
-    if Root.Contains('configurations') then
+    if Root.Types['configurations'] = jdtObject then
       for var Index := 0 to Root.O['configurations'].Count - 1 do
         Result := Result + [Root.O['configurations'].Names[Index]];
   finally
@@ -1618,7 +1619,7 @@ end;
 function TargetHolder(ARoot: TJsonObject): TJsonObject;
 begin
   Result := ARoot;
-  var Active := ARoot.S['configuration'];
+  var Active := PlainText(ARoot, 'configuration');
   if (Active = '') or (ARoot.Types['configurations'] <> jdtObject) then
     Exit;
   var All := ARoot.O['configurations'];
@@ -1636,7 +1637,7 @@ begin
   if Root = nil then
     Exit;
   try
-    TryTarget(TargetHolder(Root).S[TargetKey], Result);
+    TryTarget(PlainText(TargetHolder(Root), TargetKey), Result);
   finally
     Root.Free;
   end;
@@ -1847,7 +1848,7 @@ begin
     SetItems('defines', ListOf(ADetails.Defines), Explicit and (Trim(ADetails.Defines) = ''));
     { on unless the file says otherwise: the project's false is written, a configuration's differing value too }
     var DebugInfoIsKnown := if Explicit then ADetails.DebugInfo = Base.DebugInfo else
-      ADetails.DebugInfo = DefaultDebugInfo(Root.S['main'], ADetails.StripSymbols);
+      ADetails.DebugInfo = DefaultDebugInfo(PlainText(Root, 'main'), ADetails.StripSymbols);
     if not DebugInfoIsKnown then
       Doc.B['debugInfo'] := ADetails.DebugInfo
     else if Doc.Contains('debugInfo') then
@@ -2629,7 +2630,7 @@ begin
   if Project = nil then
     Exit('');
   try
-    Result := IncludeTrailingPathDelimiter(Shell.FFolder) + Project.S['main'];
+    Result := IncludeTrailingPathDelimiter(Shell.FFolder) + PlainText(Project, 'main');
   finally
     Project.Free;
   end;

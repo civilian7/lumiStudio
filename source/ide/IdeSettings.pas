@@ -128,7 +128,9 @@ begin
         Continue;
       var Keymap: TKeymap;
       Keymap.Id := ChangeFileExt(ExtractFileName(FileName), '');
-      Keymap.Title := if Doc.S['title'] <> '' then Doc.S['title'] else Keymap.Id;
+      Keymap.Title := PlainText(Doc, 'title');
+      if Keymap.Title = '' then
+        Keymap.Title := Keymap.Id;
       Keymap.FileName := FileName;
       var At := 0;
       while (At < Length(Result)) and not SameText(Result[At].Id, Keymap.Id) do
@@ -3779,7 +3781,8 @@ begin
     begin
       var Id := Shortcuts.Names[I];
       var Command := FindCommand(Id);
-      if Command = nil then
+      { a list or an object is no key: the command keeps its own }
+      if (Command = nil) or (Shortcuts.Types[Id] in [jdtArray, jdtObject]) then
         Continue;
       { added as "id=" even without a key: assigning '' to Values would drop the entry }
       if GDelphiShortcuts.IndexOfName(Id) < 0 then

@@ -1488,7 +1488,43 @@ def project_file_being_written(ide):
             return 'the IDE does not wait for it: %s %s' % (ide.question(), str(info)[:200])
 
 
-PATHS = [new_dialog_with_a_name, project_file_being_written, rename_the_open_project_folder, first_program, status_of_what_is_in_front, api_client_expert, target_platform, talk_in_the_run_panel, program_of_another_project, talk_in_the_run_panel_linux, review_reverts_a_file, review_reverts_one_change, review_keeps_unsaved_text,
+def own_style_sheet_after_two_looks(ide):
+    """Project > Style twice: the project's own sheet is still in app.css.bak"""
+    sheet, own = os.path.join(project, 'app.css'), '/* the project\'s own */\n.a { color: red }\n'
+    write(sheet, own)
+    for steps in 1, 2:
+        threading.Thread(target=lambda: ide.rpc('project.style', {}), daemon=True).start()
+        if not until(ide.question):
+            return 'no list of looks'
+        before = disk(sheet)
+        for _ in range(steps):
+            ide.press('Down')
+        ide.press('Enter')
+        if not until(lambda: disk(sheet) != before):
+            return 'look %d is not applied' % steps
+        until(lambda: not ide.question())
+    return wrong(disk(sheet + '.bak') == own, 'app.css.bak is not the sheet of the project')
+
+
+def project_file_with_wrong_values(ide):
+    """a project file written by hand with a list or an object where a text belongs: it opens without that value, and
+    the IDE goes on (an exception at every look at the state ended it)"""
+    for number, text in enumerate(('{ "main": ["Project1.fpr"], "paths": ["."] }', '{ "main": {}, "paths": [{}, "."] }',
+                                   '{ "main": "Project1.fpr", "target": ["linux64"] }',
+                                   '{ "main": "Project1.fpr", "configurations": [1], "configuration": [2] }')):
+        folder = os.path.join(project, 'Wrong%d' % number)
+        os.makedirs(folder)
+        write(os.path.join(folder, 'Wrong.lumiproj'), text)
+        ide.rpc('ide.openFolder', {'path': folder})
+        time.sleep(1.5)
+        if ide.process.poll() is not None:
+            return 'the IDE ended (%d) with %s' % (ide.process.poll(), text)
+        if ide.question():
+            return 'an error window for %s: %s' % (text, ide.question()[:200])
+    ide.call('ide.openFolder', path=project)
+
+
+PATHS = [new_dialog_with_a_name, project_file_being_written, project_file_with_wrong_values, own_style_sheet_after_two_looks, rename_the_open_project_folder, first_program, status_of_what_is_in_front, api_client_expert, target_platform, talk_in_the_run_panel, program_of_another_project, talk_in_the_run_panel_linux, review_reverts_a_file, review_reverts_one_change, review_keeps_unsaved_text,
          review_added_and_deleted, review_brings_line_breaks_back,
          page_control_keeps_its_look, unit_of_a_new_component, close_a_changed_form, assistant_again, windows_by_key, rename_in_the_code, property_words, sql_id_by_key, debugging, menu_designer, keys_with_nothing_to_do, leave_a_property_with_f12, save_typed_code, save_after_undo, save_form_from_its_code, save_code_from_its_form, save_all_files,
          save_leaves_other_files, save_in_second_window, typing_on_the_form, typing_after_a_tab_change,
