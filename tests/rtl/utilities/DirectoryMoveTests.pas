@@ -32,6 +32,9 @@ type
     procedure CaseOnly_Renames;
     procedure IntoItself_Raises;
     procedure Missing_Raises;
+{$IFDEF MSWINDOWS}
+    procedure FileInUse_MovesNothing;
+{$ENDIF}
   end;
 
 implementation
@@ -122,6 +125,22 @@ begin
   Chk.WillRaise(procedure begin Move('nothing', 'to'); end, EDirectoryNotFoundException);
   Chk.IsFalse(DirectoryExists(TPath.Combine(FRoot, 'to')));
 end;
+
+{$IFDEF MSWINDOWS}
+procedure TDirectoryMoveTests.FileInUse_MovesNothing;
+begin
+  var InUse := TFileStream.Create(PathOf('from\b\one.txt'), fmOpenRead or fmShareExclusive);
+  try
+    Chk.WillRaise(procedure begin Move('from', 'to'); end, EInOutError);
+  finally
+    InUse.Free;
+  end;
+  Chk.AreEqual('top', Read('from\top.txt'));
+  Chk.AreEqual('a one', Read('from\a\one.txt'));
+  Chk.AreEqual('b one', Read('from\b\one.txt'));
+  Chk.IsFalse(DirectoryExists(PathOf('to')));
+end;
+{$ENDIF}
 
 initialization
   RegisterTest(TDirectoryMoveTests);

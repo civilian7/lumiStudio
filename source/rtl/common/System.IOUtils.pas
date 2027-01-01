@@ -3452,7 +3452,9 @@ class procedure TDirectory.Move(const SourceDirName, DestDirName: string);
       begin
       if RenameFile(ASource,ADest) then
         Exit;
-      { another drive }
+      { a folder that is in use, or denied, stays whole: only to another drive is it moved file by file }
+      if GetLastOSError<>ERROR_NOT_SAME_DEVICE then
+        RaisePathError(ASource,GetLastOSError);
       CreateDirectory(ADest);
       end;
     for Rec in EntriesOf(ASource) do
