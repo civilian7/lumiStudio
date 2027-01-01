@@ -28,7 +28,7 @@ type
 
 const
   { sorted by id }
-  Methods: array[0..718] of TApiMethod = (
+  Methods: array[0..719] of TApiMethod = (
     (Id: 'action.setEnabled'; Schema: '{"type":"object","properties":{"command":{"type":"string"},"enabled":{"type":"boolean"}},"required":' +
       '["command","enabled"]}'),
     (Id: 'action.setShortcut'; Schema: '{"type":"object","properties":{"command":{"type":"string"},"shortcut":{"type":"string","description"' +
@@ -436,6 +436,7 @@ const
     (Id: 'file.new.activeX'; Schema: ''),
     (Id: 'file.new.consoleApp'; Schema: ''),
     (Id: 'file.new.dataModule'; Schema: ''),
+    (Id: 'file.new.dialog'; Schema: ''),
     (Id: 'file.new.dialog.about'; Schema: ''),
     (Id: 'file.new.dialog.dualList'; Schema: ''),
     (Id: 'file.new.dialog.login'; Schema: ''),

@@ -1,0 +1,26 @@
+{
+  "title": {
+    "ko": "예/아니요 대화상자",
+    "en": "Yes/No Dialog"
+  },
+  "description": {
+    "ko": "예와 아니요 버튼이 있는 빈 대화상자",
+    "en": "An empty dialog with Yes and No"
+  },
+  "name": "Dialog",
+  "order": 30,
+  "texts": {
+    "caption": {
+      "ko": "대화상자",
+      "en": "Dialog"
+    },
+    "yes": {
+      "ko": "예",
+      "en": "Yes"
+    },
+    "no": {
+      "ko": "아니요",
+      "en": "No"
+    }
+  }
+}

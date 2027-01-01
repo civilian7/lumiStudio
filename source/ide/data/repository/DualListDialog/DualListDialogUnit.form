@@ -51,6 +51,7 @@ form DualListDialog: TDualListDialog {
   }
   OkButton: TButton {
     Bounds = (324, 320, 84, 28)
+    Anchors = [akRight, akBottom]
     Caption = "$(ok)"
     Default = true
     ModalResult = 1
@@ -58,6 +59,7 @@ form DualListDialog: TDualListDialog {
   }
   CancelButton: TButton {
     Bounds = (416, 320, 84, 28)
+    Anchors = [akRight, akBottom]
     Caption = "$(cancel)"
     Cancel = true
     ModalResult = 2

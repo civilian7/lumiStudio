@@ -1,0 +1,19 @@
+format 1
+
+form CloseDialog: TCloseDialog {
+  Caption = "$(caption)"
+  Width = 400
+  Height = 200
+  BorderStyle = bsDialog
+  StartPosition = spScreenCenter
+
+  CloseButton: TButton {
+    Bounds = (300, 156, 84, 28)
+    Anchors = [akRight, akBottom]
+    Caption = "$(close)"
+    Default = true
+    Cancel = true
+    ModalResult = 8
+    TabOrder = 0
+  }
+}

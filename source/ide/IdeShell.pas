@@ -19,7 +19,7 @@ uses
   IdeGit, IdeFileSync, IdeReviewView, IdeOutsideGuard, IdeDesktops, IdeMessages, IdeAssistant, IdeHelp, IdeRefactor, IdeCodeInsight, IdeXmlDoc,
   IdeDiagnostics, IdeSettings, IdeProject, IdeRun, IdeFormDesigner, IdeStartPage, IdeServiceRoutes, IdeMacros, IdePackageEditor, LumiPackageText, IdeComponentWizards, IdeMinimapPreview,
   IdeModuleApi, IdeProjectApi, IdeDebugApi, IdeAreaApi, IdeAgentApi, IdeUiApi, IdeInsightApi, IdeExtensionApi, IdeDesignApi, IdeThemeEditor, IdeStatusLine,
-  IdeRepository, IdePhrases, IdeMarkdown;
+  IdeRepository, IdeNewDialog, IdePhrases, IdeMarkdown;
 {$ENDREGION}
 
 function MenuTemplateToJson(AItems: TMenuItems): string;
@@ -774,6 +774,8 @@ type
     { a form's, a data module's or a frame's name (Delphi: Form2 in Unit3.pas): the first APrefix<n> no form file
       in the folder names and no unit is called }
     function FreeFormName(const APrefix: string): string;
+    { whether the project has a form, or a unit beside new files, of the name }
+    function FormNameTaken(const AName: string): Boolean;
     { Delphi adds a new form to the project: the program's uses }
     { ACreate: "TDataModule1, DataModule1" - made by the program too, before Application.Run }
     procedure AddToProgram(const AUnitName: string; const ACreate: string = '');
@@ -1148,8 +1150,12 @@ type
     function NewEditWindow(AEditor: TCodeEditor): TEditWindow;
     function EditWindowsOf(AEditor: TCodeEditor): TArray<TEditWindow>;
     { a repository item copied into the project under a free name (its unit, class and form renamed), added
-      to the program and opened in the designer; nil when there is no such item or no project }
-    function UseRepositoryItem(const ATitle: string): TDesign;
+      to the program and opened in the designer; nil when there is no such item or no project. AName, AUnitName: the
+      form's and the unit's names ('' free ones); ACaption: the form's title ('' the item's) }
+    function UseRepositoryItem(const ATitle: string; const AName: string = ''; const AUnitName: string = '';
+      const ACaption: string = ''): TDesign;
+    { a new unit with its form, in the project's folder and the program, the form opened in the designer }
+    function AddFormFiles(const AUnitName, AUnitText, AFormText: string): TDesign;
     { Delphi's Configure Palette: every component with a box, the unchecked ones off the palette; AShow False
       (a test) returns the dialog without showing it }
     function ConfigurePalette(AShow: Boolean = True): Vcl.WinForms.TWinForm;
@@ -1464,6 +1470,8 @@ const
     ('.form', 'Lumi Form'));
 
 function HighlighterFor(const AFileName: string): string;
+{ the name a form file gives its form ("form Form1: TForm1 {"); '' without one }
+function NameInFormFile(const AFileName: string): string;
 procedure InsertText(AEditor: TCodeEditor; const APosition: TTextEditorTextPosition; const AText: string);
 function LanguageTabsOf(const AList, ALanguage: string; out AWidth: Integer; out AUseTabs: Boolean): Boolean;
 function LineEndText(ABreak: TTextEditorLineBreak): string;
@@ -4671,6 +4679,8 @@ begin
     Result := SRes(@SNewAboutTestProject)
   else if AId = 'file.new.form' then
     Result := SRes(@SNewAboutForm)
+  else if AId = 'file.new.dialog' then
+    Result := SRes(@SNewAboutDialog)
   else if AId = 'file.new.unit' then
     Result := SRes(@SNewAboutUnit)
   else if AId = 'file.new.frame' then
@@ -5517,6 +5527,7 @@ begin
   Router.Route('file.openFavorite.properties', procedure begin FavoritesDialog; end);
   Router.Route('file.new.frame', procedure begin NewFrame; end);
   Router.Route('file.new.dataModule', procedure begin NewDataModule; end);
+  Router.Route('file.new.dialog', procedure begin AskNewDialog(Self); end);
   Router.Route('file.new.dialog.ok', procedure begin UseRepositoryItem('StandardDialog'); end);
   Router.Route('file.new.dialog.login', procedure begin UseRepositoryItem('LoginDialog'); end);
   Router.Route('file.new.dialog.about', procedure begin UseRepositoryItem('AboutBox'); end);
@@ -13496,7 +13507,20 @@ begin
   if (Trim(ATitle) = '') or not FileExists(AFormFile) or not FileExists(UnitFile) then
     Exit;
   var Target := TPath.Combine(RepositoryFolder, Trim(ATitle));
+  { the item's own file, opened from there }
+  if SameText(ExpandFileName(Target), ExtractFileDir(ExpandFileName(AFormFile))) then
+    Exit(True);
+  { an item this one replaces: how it is listed stays, in the user's repository as in the IDE's or a library's }
+  var Info := TPath.Combine(Target, 'item.json');
+  var Replaced := RepositoryItemFolder(Trim(ATitle));
   ForceDirectories(Target);
+  if (Replaced <> '') and not FileExists(Info) and FileExists(TPath.Combine(Replaced, 'item.json')) then
+    TFile.Copy(TPath.Combine(Replaced, 'item.json'), Info);
+  for var Old in TDirectory.GetFiles(Target, '*.form') do
+  begin
+    DeleteFile(Old);
+    DeleteFile(ChangeFileExt(Old, '.pas'));
+  end;
   TFile.Copy(UnitFile, TPath.Combine(Target, ExtractFileName(UnitFile)), True);
   TFile.Copy(AFormFile, TPath.Combine(Target, ExtractFileName(AFormFile)), True);
   Result := True;
@@ -13653,7 +13677,29 @@ begin
       Result := Result + [TEditWindow(AEditor.Components[I])];
 end;
 
-function TIdeShell.UseRepositoryItem(const ATitle: string): TDesign;
+function NameInFormFile(const AFileName: string): string;
+begin
+  Result := '';
+  for var Line in TFile.ReadAllLines(AFileName, TEncoding.UTF8) do
+  begin
+    var Head := Trim(Line);
+    if Head.StartsWith('form ') and (Pos(':', Head) > 0) then
+      Exit(Trim(Copy(Head, 6, Pos(':', Head) - 6)));
+  end;
+end;
+
+function TIdeShell.AddFormFiles(const AUnitName, AUnitText, AFormText: string): TDesign;
+begin
+  var Folder := ProjectArea.NewFileFolder;
+  TFile.WriteAllText(Folder + AUnitName + '.pas', AUnitText, TEncoding.UTF8);
+  TFile.WriteAllText(Folder + AUnitName + '.form', AFormText, TEncoding.UTF8);
+  AddToProgram(AUnitName);
+  OpenFolder(FFolder);
+  OpenToType(Folder + AUnitName + '.pas');
+  Result := FormDesigner.OpenDesign(Folder + AUnitName + '.form');
+end;
+
+function TIdeShell.UseRepositoryItem(const ATitle, AName, AUnitName, ACaption: string): TDesign;
 begin
   Result := nil;
   var Source := RepositoryItemFolder(ATitle);
@@ -13667,21 +13713,14 @@ begin
   if not FileExists(OldUnit) then
     Exit;
   { the form's name in its file ("form Form1: TForm1 {"); the unit's own (Unit1, Delphi's) may be another }
-  var OldName := OldUnitName;
-  for var Line in TFile.ReadAllLines(Forms[0], TEncoding.UTF8) do
-    if Trim(Line).StartsWith('form ') and (Pos(':', Line) > 0) then
-    begin
-      OldName := Trim(Copy(Trim(Line), 6, Pos(':', Trim(Line)) - 6));
-      Break;
-    end;
-  { the form's name without the number ("Form1" -> "Form"), the project's next free one; the unit the next UnitN }
-  var Prefix := OldName;
-  while (Prefix <> '') and CharInSet(Prefix[Length(Prefix)], ['0'..'9']) do
-    Delete(Prefix, Length(Prefix), 1);
-  if Prefix = '' then
-    Prefix := 'Form';
-  var NewName := FreeFormName(Prefix);
-  var NewUnitName := FreeName('Unit', '.pas', '.form');
+  var OldName := NameInFormFile(Forms[0]);
+  if OldName = '' then
+    OldName := OldUnitName;
+  { the name the item asks for, the project's next free one; the unit the next UnitN }
+  var Item: TRepositoryItem;
+  ReadRepositoryItem(Source, Item);
+  var NewName := if AName <> '' then AName else FreeFormName(Item.FormPrefix);
+  var NewUnitName := if AUnitName <> '' then AUnitName else FreeName('Unit', '.pas', '.form');
   { the class, the form and what is named after them (Form1Def): renamed as a word and as the start of one; then
     the unit's name (unit Unit1; 'Unit1.form') }
   var Renamer := TRegEx.Create('\b(T?)' + OldName + '([^0-9]|$)');
@@ -13694,13 +13733,15 @@ begin
   if SameText(OldUnitName, OldName) then
     UnitText := UnitText.Replace('''' + NewName + '.form''', '''' + NewUnitName + '.form''').Replace('unit ' + NewName + ';',
       'unit ' + NewUnitName + ';');
-  var Folder := ProjectArea.NewFileFolder;
-  TFile.WriteAllText(Folder + NewUnitName + '.pas', UnitText, TEncoding.UTF8);
-  TFile.WriteAllText(Folder + NewUnitName + '.form', FormText, TEncoding.UTF8);
-  AddToProgram(NewUnitName);
-  OpenFolder(FFolder);
-  OpenToType(Folder + NewUnitName + '.pas');
-  Result := FormDesigner.OpenDesign(Folder + NewUnitName + '.form');
+  if ACaption <> '' then
+  begin
+    { the form's own Caption: two spaces in, before its controls }
+    var Found := TRegEx.Match(FormText, '(?m)^  Caption = .*$');
+    if Found.Success then
+      FormText := Copy(FormText, 1, Found.Index - 1) + '  Caption = ' + JsonQuote(ACaption) +
+        (if Found.Value.EndsWith(#13) then #13 else '') + Copy(FormText, Found.Index + Found.Length, MaxInt);
+  end;
+  Result := AddFormFiles(NewUnitName, UnitText, FormText);
 end;
 
 { a Register procedure's RegisterComponents: onto the palette's list, on that page }
@@ -15173,32 +15214,23 @@ begin
     ((APairedExtension = '') or not FileExists(Folder + Result + APairedExtension));
 end;
 
+function TIdeShell.FormNameTaken(const AName: string): Boolean;
+begin
+  { a unit of the name too (Form1.pas, made before): its name and the variable's would clash }
+  var Folder := ProjectArea.NewFileFolder;
+  Result := FileExists(Folder + AName + '.pas');
+  if not Result and DirectoryExists(Folder) then
+    for var FormFile in TDirectory.GetFiles(Folder, '*.form') do
+      if SameText(NameInFormFile(FormFile), AName) then
+        Exit(True);
+end;
+
 function TIdeShell.FreeFormName(const APrefix: string): string;
 begin
-  var Folder := ProjectArea.NewFileFolder;
-  { the names the folder's form files give their forms ("form Form1: TForm1 {") }
-  var Taken := TStringList.Create;
-  try
-    Taken.CaseSensitive := False;
-    if DirectoryExists(Folder) then
-      for var FormFile in TDirectory.GetFiles(Folder, '*.form') do
-        for var Line in TFile.ReadAllLines(FormFile, TEncoding.UTF8) do
-        begin
-          var Trimmed := Trim(Line);
-          if Trimmed.StartsWith('form ') and (Pos(':', Trimmed) > 0) then
-          begin
-            Taken.Add(Trim(Copy(Trimmed, 6, Pos(':', Trimmed) - 6)));
-            Break;
-          end;
-        end;
-    var Number := 1;
-    { a unit of the name too (Form1.pas, made before): its name and the variable's would clash }
-    while (Taken.IndexOf(APrefix + IntToStr(Number)) >= 0) or FileExists(Folder + APrefix + IntToStr(Number) + '.pas') do
-      Inc(Number);
-    Result := APrefix + IntToStr(Number);
-  finally
-    Taken.Free;
-  end;
+  var Number := 1;
+  while FormNameTaken(APrefix + IntToStr(Number)) do
+    Inc(Number);
+  Result := APrefix + IntToStr(Number);
 end;
 
 procedure TIdeShell.NewUnit;
@@ -15217,7 +15249,7 @@ begin
   Result := nil;
   { the projects, then the files }
   for var Id in ['file.new.vclApp', 'file.new.consoleApp', 'file.new.library', 'file.new.activeX', 'file.new.package',
-    'file.new.testProject', 'file.new.form', 'file.new.unit', 'file.new.frame', 'file.new.dataModule', 'file.new.testCase'] do
+    'file.new.testProject', 'file.new.form', 'file.new.dialog', 'file.new.unit', 'file.new.frame', 'file.new.dataModule', 'file.new.testCase'] do
     if Assigned(FindCommand(Id)) then
       Result := Result + [Id];
 end;

@@ -24,6 +24,10 @@ type
     Folder: string;
     Title: string;
     Description: string;
+    { a new one's name without its number: item.json's "name", or the one its form has }
+    FormPrefix: string;
+    { its place where the items are listed for making a dialog, the lowest first: item.json's "order" }
+    Order: Integer;
     { in the user's repository: to edit and delete }
     Own: Boolean;
   end;
@@ -53,6 +57,8 @@ uses
 {$ENDREGION}
 
 const
+  { the order of an item that gives none: after the IDE's }
+  LAST_ORDER = 1000;
   InfoName = 'item.json';
   Side = 16;
 
@@ -73,11 +79,20 @@ begin
   AItem.Folder := ExcludeTrailingPathDelimiter(AFolder);
   AItem.Name := ExtractFileName(AItem.Folder);
   AItem.Title := AItem.Name;
+  AItem.Order := LAST_ORDER;
+  AItem.FormPrefix := NameInFormFile(TDirectory.GetFiles(AFolder, '*.form')[0]).TrimRight(['0', '1', '2', '3', '4', '5', '6',
+    '7', '8', '9']);
+  if AItem.FormPrefix = '' then
+    AItem.FormPrefix := 'Form';
   var Info := ItemInfo(AFolder);
   if Info = nil then
     Exit;
   try
     AItem.Description := LocalText(Info, 'description');
+    if Info.Contains('order') then
+      AItem.Order := Info.I['order'];
+    if IsValidIdent(Info.S['name']) then
+      AItem.FormPrefix := Info.S['name'];
     var Title := LocalText(Info, 'title');
     if Title <> '' then
       AItem.Title := Title;
@@ -88,8 +103,17 @@ end;
 
 procedure WriteRepositoryItem(const AItem: TRepositoryItem);
 begin
-  var Info := autofree JsonObjectOf(['description', AItem.Description]);
-  WriteJsonFile(TPath.Combine(AItem.Folder, InfoName), Info);
+  { what else the file says stays: the title, the texts of several languages }
+  var Info := ItemInfo(AItem.Folder);
+  if Info = nil then
+    Info := TJsonObject.Create;
+  try
+    if LocalText(Info, 'description') <> AItem.Description then
+      Info.S['description'] := AItem.Description;
+    WriteJsonFile(TPath.Combine(AItem.Folder, InfoName), Info);
+  finally
+    Info.Free;
+  end;
 end;
 
 function RepositoryItemText(const AFolder, AText: string): string;
@@ -140,8 +164,10 @@ begin
     (AName.IndexOfAny(['\', '/', ':', '*', '?', '"', '<', '>', '|']) < 0);
 end;
 
-{ the item's name (ANewName the one suggested) and description asked until the name is one it can have }
-function EditItem(AShell: TIdeShell; const ACaption: string; var AItem: TRepositoryItem; var ANewName: string): Boolean;
+{ the item's name (ANewName the one suggested) and description asked until the name is one it can have. AReplace: another
+  item's name may be taken, when the user says so }
+function EditItem(AShell: TIdeShell; const ACaption: string; var AItem: TRepositoryItem; var ANewName: string;
+  AReplace: Boolean = False): Boolean;
 begin
   Result := False;
   var Dialog := AShell.ModalDialog(ACaption, dsSmall);
@@ -168,8 +194,12 @@ begin
       var Name := Trim(Boxes[0].Text);
       if not IsItemName(Name) then
         Vcl.Base.Dialogs.ShowMessageBox(SRes(@SRepositoryNameInvalid, [Name]), mkError)
-      else if not SameText(Name, AItem.Name) and IsListed(Name, AShell.RepositoryItems) then
-        Vcl.Base.Dialogs.ShowMessageBox(SRes(@SRepositoryNameUsed, [Name]), mkError)
+      else if not SameText(Name, AItem.Name) and IsListed(Name, AShell.RepositoryItems) and not (AReplace and
+        (ShowMessageBox(SRes(@SRepositoryReplace, [Name]), mkConfirmation, [mbnYes, mbnNo]) = IDYES)) then
+      begin
+        if not AReplace then
+          Vcl.Base.Dialogs.ShowMessageBox(SRes(@SRepositoryNameUsed, [Name]), mkError);
+      end
       else
       begin
         ANewName := Name;
@@ -193,11 +223,15 @@ begin
   end;
   var Item := Default(TRepositoryItem);
   var Name := ChangeFileExt(ExtractFileName(AFormFile), '');
-  if not EditItem(Shell, DialogCaption(SRes(@SCmdProjectAddToRepository)), Item, Name) or
+  if not EditItem(Shell, DialogCaption(SRes(@SCmdProjectAddToRepository)), Item, Name, True) or
     not Shell.AddToRepository(AFormFile, Name) then
     Exit;
   Item.Name := Name;
   Item.Folder := TPath.Combine(Shell.RepositoryFolder, Name);
+  { no description given: the replaced item's stays }
+  var Added: TRepositoryItem;
+  if (Item.Description = '') and ReadRepositoryItem(Item.Folder, Added) then
+    Item.Description := Added.Description;
   WriteRepositoryItem(Item);
   Result := Item.Name;
 end;

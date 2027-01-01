@@ -197,6 +197,14 @@ resourcestring
   SToolIncomplete = '%s 의 제목과 프로그램을 입력하세요.';
   SToolFailed = '%s 을(를) 실행하지 못했습니다: %s';
   SRepositoryNameInvalid = '저장소 항목의 이름으로 쓸 수 없습니다: %s';
+  SNewAboutDialog = '템플릿을 골라 만드는 대화상자';
+  SNewDialogCaption = '새 대화상자';
+  SNewDialogUnit = '유닛(&U)';
+  SNewDialogTitle = '제목(&T)';
+  SNewDialogNameInvalid = '폼 이름이 올바르지 않습니다: %s';
+  SNewDialogNameUsed = '이미 있는 이름입니다: %s';
+  SNewDialogSameNames = '폼과 유닛의 이름이 같습니다.';
+  SRepositoryReplace = '저장소에 같은 이름의 항목이 있습니다: %s. 이 폼으로 바꾸시겠습니까?';
   SRepositoryNameUsed = '저장소에 같은 이름의 항목이 있습니다: %s';
   SOptionsImportFailed = 'lumiStudio 설정 파일이 아닙니다: %s';
   SImportNoneChosen = '가져올 타입 라이브러리를 고르세요.';
@@ -1454,7 +1462,7 @@ uses
 {$ENDREGION}
 
 const
-  IdeStringItems: array[0..1425] of TResStringItem = (
+  IdeStringItems: array[0..1433] of TResStringItem = (
     (Res: @SOutsideReviewRevert; Name: 'SOutsideReviewRevert'),
     (Res: @SOutsideReviewBaseline; Name: 'SOutsideReviewBaseline'),
     (Res: @SRepositoryPlace; Name: 'SRepositoryPlace'),
@@ -1516,6 +1524,14 @@ const
     (Res: @SToolFailed; Name: 'SToolFailed'),
     (Res: @SRepositoryNameInvalid; Name: 'SRepositoryNameInvalid'),
     (Res: @SRepositoryNameUsed; Name: 'SRepositoryNameUsed'),
+    (Res: @SRepositoryReplace; Name: 'SRepositoryReplace'),
+    (Res: @SNewAboutDialog; Name: 'SNewAboutDialog'),
+    (Res: @SNewDialogCaption; Name: 'SNewDialogCaption'),
+    (Res: @SNewDialogUnit; Name: 'SNewDialogUnit'),
+    (Res: @SNewDialogTitle; Name: 'SNewDialogTitle'),
+    (Res: @SNewDialogNameInvalid; Name: 'SNewDialogNameInvalid'),
+    (Res: @SNewDialogNameUsed; Name: 'SNewDialogNameUsed'),
+    (Res: @SNewDialogSameNames; Name: 'SNewDialogSameNames'),
     (Res: @SOptionsImportFailed; Name: 'SOptionsImportFailed'),
     (Res: @SImportNoneChosen; Name: 'SImportNoneChosen'),
     (Res: @SUnitNameInvalid; Name: 'SUnitNameInvalid'),

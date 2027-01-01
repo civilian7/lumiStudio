@@ -7,6 +7,7 @@
     "ko": "프로그램 이름, 버전, 회사를 보여 준다",
     "en": "Shows the program's name, version and company"
   },
+  "order": 70,
   "texts": {
     "caption": {
       "ko": "정보",

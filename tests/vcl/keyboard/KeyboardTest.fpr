@@ -28,6 +28,7 @@ uses
   GridKeyTests,
   DataFieldKeyTests,
   PopupKeyTests,
+  MenuShortcutTests,
   FormEventTests;
 {$ENDREGION}
 
