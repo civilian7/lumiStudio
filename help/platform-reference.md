@@ -72,9 +72,16 @@ bin\lumi manual <project> [--lang=ko] [--form=TForm]
                                    --no-shots: no pictures of the forms);
                                    also manual facts|check|set|accept|rename|page
 bin\lumi selftest <project> [--json]  build the app and its test server, run the self-test (also: lumi test)
-bin\lumi new <Name> [folder] [--kind=app|console|test|library|activex|package | --template=id] [--with=tests,ci]
+bin\lumi new <Name> [folder] [--kind=app|console|test|library|activex|package | --template=id] [--style=id] [--with=tests,ci]
                                    a new project in folder\Name, with AGENTS.md for an AI agent; --title,
-                                   --description, --company, --version and --lang=ko|en fill in its details
+                                   --description, --company, --version and --lang=ko|en fill in its details. Screen layouts are
+                                   templates: ShellApp (menu, tool bar, navigation, screen tabs), SidebarApp,
+                                   RibbonApp, MdiApp, DashboardApp, DbApp (new --list). --style: the look
+                                   AGENTS.md comes from data\agents\AGENTS.md; one at
+                                   %LOCALAPPDATA%\Lumi\lumiStudio\AGENTS.md is used instead of it
+bin\lumi style list [--json]        the looks a program can take (default, rounded, flat, compact, contrast, ocean)
+bin\lumi style apply <id> [project]
+                                   the project's app.css replaced with the look's; what was there: app.css.bak
 bin\lumi add form|frame|datamodule|dialog|unit|test <Name> [project]
                                    into the project: the files and the program's uses clause (a data module is
                                    made as the program starts, a form with --create); into a package's contains. dialog:
@@ -222,7 +229,12 @@ default one) and shows its output; lumiStudio runs and debugs it there as well (
 
 ## Styles (CSS)
 
-How controls look is CSS, not properties. The cascade, later winning:
+How controls look is CSS, not properties. A program made by `lumi new` or File > New has its sheet in
+`app.css`. Ready-made ones are chosen in the New Project window or with `--style=id`, and put on an existing
+project with Project > Style or `lumi style apply` (the sheet that was there is kept as `app.css.bak`).
+They are in `data/styles`.
+
+The cascade, later winning:
 
 1. the platform's default sheet (in `Vcl.Styles`)
 2. the application's sheets: `{$embedstr AppStyle 'app.css'}` + `RegisterAppStyle(AppStyle, 'app.css')`
@@ -1523,6 +1535,9 @@ name goes. `TSystemIcons.Names` (`Vcl.SystemIcons`) has them all.
 `lumi package` (the IDE's Project > Deployment) builds the program, gathers
 what it runs on into `out\dist`, signs it when the project says how, and
 makes its installer with Inno Setup: `out\installer\<name>-setup-<version>.exe`.
+The script comes from the template `data\installer\installer.iss`; one at
+`%LOCALAPPDATA%\Lumi\lumiStudio\installer.iss` is used instead of it, for all
+your projects (a single project keeps its own with `lumi package --eject`).
 
 - **dist**: the program's folder (its forms and data, not `dcu\` or `.dbg`),
   the packages and libraries it imports from `bin`, theirs after them, every

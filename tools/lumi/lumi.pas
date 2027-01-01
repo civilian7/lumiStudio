@@ -74,7 +74,7 @@ uses
   LumiApiChanges, LumiApiClient, LumiLibraryApi, LumiTarball, LumiCi, LumiCiRun, LumiDfm, LumiMigrate,
   LumiMigrateUnit, LumiMigrateExtension, LumiAdapters, LumiNewProject, LumiClean, LumiApi, LumiMcpTools,
   LumiCommentLint, System.Process, Migrate.Cases, {$IFDEF LUMI_MIGRATE_EXTENSION}MigrateExtensionUnit, {$ENDIF} Insight.Inspections,
-  Insight.UnitGraph, Insight.Terms, Insight.TermFix, Insight.Format, LumiTemplates, LumiAdd, LumiProjectEdit, LumiDebug, LumiDoctor;
+  Insight.UnitGraph, Insight.Terms, Insight.TermFix, Insight.Format, LumiTemplates, LumiStyles, LumiAdvice, LumiAdd, LumiProjectEdit, LumiDebug, LumiDoctor;
 
 type
   TDiag = record
@@ -7589,6 +7589,8 @@ begin
           E.O['fix'] := JsonObjectOf(['addField', D.FixField, 'type', D.FixType, 'unit', D.FixUnit, 'class', D.FixClass])
         else if D.FixRenameKey <> '' then
           E.O['fix'] := JsonObjectOf(['renameKey', D.FixRenameKey, 'key', D.FixOldKey]);
+        if not E.Contains('fix') and (AdviceFor(D.Code) <> '') then
+          E.S['advice'] := AdviceFor(D.Code);
         if Length(D.Candidates) > 0 then
           for var Candidate in D.Candidates do
             E.A['candidates'].Add(Candidate);
@@ -10759,6 +10761,7 @@ begin
   var Parent := '';
   var Kind := '';
   var TemplateId := '';
+  var StyleId := '';
   var WithParts := '';
   var List := False;
   var Json := False;
@@ -10774,6 +10777,8 @@ begin
       Kind := Value
     else if Argument.StartsWith('--template=') then
       TemplateId := Value
+    else if Argument.StartsWith('--style=') then
+      StyleId := Value
     else if Argument.StartsWith('--with=') then
       WithParts := WithParts + ',' + LowerCase(Value)
     else if Argument.StartsWith('--title=') then
@@ -10812,6 +10817,12 @@ begin
     var Bin := ExtractFilePath(ParamStr(0));
     var LanguageId := if Language = 'ko' then 1042 else 1033;
     Details.Name := Name;
+    { looked up before anything is made }
+    var Style := Default(TAppStyle);
+    if StyleId <> '' then
+      Style := FindAppStyle(Bin, Language, StyleId);
+    if (StyleId <> '') and (Kind <> '') and (Kind <> 'app') then
+      raise Exception.Create('--style is for a program with forms, not for --kind=' + Kind);
     { a kind's name given as the template's is that kind }
     for var Known in NewProjectKinds do
       if SameText(Known, TemplateId) then
@@ -10838,10 +10849,12 @@ begin
     end
     else
     begin
-      CreateNewProject(Folder, Name, if Kind = '' then 'app' else Kind, Bin);
+      CreateNewProject(Folder, Name, if Kind = '' then 'app' else Kind, Bin, Details.Title, Details.Description);
       if (Details.Title <> '') or (Details.Description <> '') or (Details.Company <> '') or (Details.Version <> '') then
         WriteProjectDetails(Folder, Details, LanguageId);
     end;
+    if StyleId <> '' then
+      ApplyAppStyle(Folder, Style, False);
     var Made := autofree TStringList.Create;
     FindFilesBelow(Folder, '*.form', Made);
     TidyNewForms(Made.ToStringArray);
@@ -10933,6 +10946,63 @@ begin
     on E: Exception do
     begin
       WriteLn('add: ', E.Message);
+      Halt(1);
+    end;
+  end;
+end;
+
+{ lumi style list | apply <id> [project]: the looks an application can take (LumiStyles) }
+procedure StyleCommand;
+begin
+  var Language := if (GetUserDefaultUILanguage and $3FF) = $12 then 'ko' else 'en';
+  var Words: TArray<string> := nil;
+  var Json := False;
+  for var I := 2 to ParamCount do
+  begin
+    var Argument := ParamStr(I);
+    if Argument = '--json' then
+      Json := True
+    else if Argument.StartsWith('--lang=') then
+      Language := LowerCase(Copy(Argument, Length('--lang=') + 1, MaxInt))
+    else
+      Words := Words + [Argument];
+  end;
+  var Bin := ExtractFilePath(ParamStr(0));
+  try
+    if SameText(Words[0], 'list') then
+    begin
+      var Doc := autofree TJsonObject.Create;
+      Doc.B['ok'] := True;
+      for var Style in AppStyles(Bin, Language) do
+        if Json then
+          Doc.A['styles'].Add(JsonObjectOf(['id', Style.Id, 'title', Style.Title, 'description', Style.Description,
+            'file', Style.FileName]))
+        else
+          WriteLn(Style.Id.PadRight(12), Style.Title, ' - ', Style.Description);
+      if Json then
+        WriteLn(Doc.ToJSON(True));
+    end
+    else
+    begin
+      var Style := FindAppStyle(Bin, Language, Words[1]);
+      var Word := if Length(Words) > 2 then Words[2] else '';
+      var Folder := ExpandFileName(if Word = '' then GetCurrentDir else Word);
+      if IsProjectFileName(Folder) and FileExists(Folder) then
+        Folder := ExtractFileDir(Folder);
+      var Sheet := ApplyAppStyle(Folder, Style, True);
+      if Json then
+      begin
+        var Doc := autofree JsonObjectOf(['ok', True, 'style', Style.Id, 'file', Sheet]);
+        WriteLn(Doc.ToJSON(True));
+      end
+      else
+        WriteLn('style: ', Style.Id, ' -> ', Sheet, ' (what was there: app.css.bak)');
+    end;
+    Halt(0);
+  except
+    on E: Exception do
+    begin
+      WriteLn('style: ', E.Message);
       Halt(1);
     end;
   end;
@@ -11653,6 +11723,8 @@ begin
     ApiCommand;
   if Command = 'add' then
     AddCommand;
+  if Command = 'style' then
+    StyleCommand;
   if (Command = 'remove') or (Command = 'rename') then
     ChangeCommand(Command);
   if Command = 'info' then

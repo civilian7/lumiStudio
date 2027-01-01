@@ -2186,7 +2186,7 @@ begin
           AForm.SaveScreenshot(ExtractFilePath(ExpandFileName(ParamStr(1))) + 'newitems-' + IntToStr(Index) + '.bmp');
         end;
       end);
-    Check('new items: categories, icons and descriptions, OK and Cancel', (Seen = Format('%s 6, %s 5, %s 4, ',
+    Check('new items: categories, icons and descriptions, OK and Cancel', (Seen = Format('%s 6, %s 6, %s 7, ',
       [SRes(@SPanelProject), SRes(@SInsightFile), SRes(@SNewProjectUserTemplates)])) and (Bare = '') and (Buttons = 2), Seen + Bare);
   finally
     Shell.CloseProject;

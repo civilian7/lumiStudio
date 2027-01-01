@@ -1,0 +1,51 @@
+{
+  "title": {
+    "ko": "MDI 앱",
+    "en": "MDI Application"
+  },
+  "description": {
+    "ko": "창 하나 안에 문서 창을 여러 개 띄우는 델파이식 앱",
+    "en": "Several document windows inside one main window, as Delphi's MDI"
+  },
+  "icon": "project-app",
+  "order": 18,
+  "main": "$(Name).fpr",
+  "files": {
+    "$(Name).fpr": "Program.fpr",
+    "MainUnit.pas": "MainUnit.pas",
+    "MainUnit.form": "MainUnit.form",
+    "ChildUnit.pas": "ChildUnit.pas",
+    "ChildUnit.form": "ChildUnit.form",
+    "app.css": "app.css"
+  },
+  "texts": {
+    "file": {
+      "ko": "파일",
+      "en": "File"
+    },
+    "new": {
+      "ko": "새 문서",
+      "en": "New document"
+    },
+    "exit": {
+      "ko": "끝내기",
+      "en": "Exit"
+    },
+    "window": {
+      "ko": "창",
+      "en": "Window"
+    },
+    "cascade": {
+      "ko": "계단식",
+      "en": "Cascade"
+    },
+    "tile": {
+      "ko": "바둑판식",
+      "en": "Tile"
+    },
+    "document": {
+      "ko": "문서",
+      "en": "Document"
+    }
+  }
+}

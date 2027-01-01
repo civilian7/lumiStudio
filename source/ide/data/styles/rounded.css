@@ -1,0 +1,19 @@
+/* Rounded: soft corners and a light surface, close to Windows 11. Colors follow the light or dark scheme. */
+
+:root {
+  --accent: light-dark(#005fb8, #60a5e8);
+  --border: light-dark(#e3e3e3, #454545);
+  --face: light-dark(#f3f3f3, #202020);
+  --sc-radius-sm: 6px;
+  --sc-radius-md: 8px;
+  --sc-radius-lg: 12px;
+}
+
+Button { border-radius: 8px; }
+Edit { border-radius: 8px; padding: 8px; }
+CheckBox::box { border-radius: 5px; }
+GroupBox { border-radius: 10px; }
+Panel { border-radius: 8px; }
+Grid { border-radius: 8px; }
+Grid::header { background-color: light-dark(#fafafa, #2a2a2a); font-weight: 600; }
+Grid::row-selected { background-color: light-dark(#e8f1fb, #123a5c); }

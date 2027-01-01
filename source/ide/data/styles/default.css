@@ -1,0 +1,21 @@
+/* The application's look, over the platform's default sheet: every form of the application gets it. Colors follow the
+   light or dark scheme (the default sheet uses light-dark(), and rules can be given per scheme). */
+
+:root {
+  --accent: rgb(0 103 192);
+}
+
+/* on a dark background the accent is lighter, to keep its contrast */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --accent: rgb(76 160 224);
+  }
+}
+
+Button {
+  border-radius: 6px;
+}
+
+Edit {
+  border-radius: 6px;
+}

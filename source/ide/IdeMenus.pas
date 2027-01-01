@@ -257,6 +257,7 @@ resourcestring
   SCmdProjectManualEdit = '현재 폼의 설명 편집(&E)';
   SCmdProjectAddToRepository = '저장소에 추가(&E)...';
   SCmdProjectSaveAsTemplate = '프로젝트 템플릿 만들기(&K)...';
+  SCmdProjectStyle = '스타일(&Q)...';
   SCmdProjectOptions = '옵션(&O)...';
   SCmdRun = '실행(&R)';
   SCmdRunRun = '실행(&R)';
@@ -391,7 +392,7 @@ type
   end;
 
 const
-  MenuEntries: array[0..412] of TMenuEntry = (
+  MenuEntries: array[0..413] of TMenuEntry = (
     (Level: 0; Id: 'file'; Title: @SCmdFile; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
     (Level: 1; Id: 'file.new'; Title: @SCmdFileNew; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
     (Level: 2; Id: 'file.new.project'; Title: @SCmdFileNewProject; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
@@ -679,6 +680,7 @@ const
     (Level: 1; Id: 'project.addToRepository'; Title: @SCmdProjectAddToRepository; Shortcut: ''; IsMenu: False; When: 'formShown'; Hidden: False),
     (Level: 1; Id: 'project.saveAsTemplate'; Title: @SCmdProjectSaveAsTemplate; Shortcut: ''; IsMenu: False; When: 'project'; Hidden: False),
     (Level: 1; Id: '-'; Title: nil; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
+    (Level: 1; Id: 'project.style'; Title: @SCmdProjectStyle; Shortcut: ''; IsMenu: False; When: 'project'; Hidden: False),
     (Level: 1; Id: 'project.options'; Title: @SCmdProjectOptions; Shortcut: 'Shift+Ctrl+F11'; IsMenu: False; When: 'project'; Hidden: False),
     (Level: 0; Id: 'run'; Title: @SCmdRun; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
     (Level: 1; Id: 'run.run'; Title: @SCmdRunRun; Shortcut: 'F9'; IsMenu: False; When: 'runnable'; Hidden: False),
@@ -1314,7 +1316,7 @@ begin
 end;
 
 const
-  IdeMenuItems: array[0..350] of TResStringItem = (
+  IdeMenuItems: array[0..351] of TResStringItem = (
     (Res: @SCmdFile; Name: 'SCmdFile'),
     (Res: @SCmdFileNew; Name: 'SCmdFileNew'),
     (Res: @SCmdFileNewProject; Name: 'SCmdFileNewProject'),
@@ -1558,6 +1560,7 @@ const
     (Res: @SCmdProjectManualEdit; Name: 'SCmdProjectManualEdit'),
     (Res: @SCmdProjectAddToRepository; Name: 'SCmdProjectAddToRepository'),
     (Res: @SCmdProjectSaveAsTemplate; Name: 'SCmdProjectSaveAsTemplate'),
+    (Res: @SCmdProjectStyle; Name: 'SCmdProjectStyle'),
     (Res: @SCmdProjectOptions; Name: 'SCmdProjectOptions'),
     (Res: @SCmdRun; Name: 'SCmdRun'),
     (Res: @SCmdRunRun; Name: 'SCmdRunRun'),

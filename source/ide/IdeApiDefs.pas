@@ -28,7 +28,7 @@ type
 
 const
   { sorted by id }
-  Methods: array[0..719] of TApiMethod = (
+  Methods: array[0..720] of TApiMethod = (
     (Id: 'action.setEnabled'; Schema: '{"type":"object","properties":{"command":{"type":"string"},"enabled":{"type":"boolean"}},"required":' +
       '["command","enabled"]}'),
     (Id: 'action.setShortcut'; Schema: '{"type":"object","properties":{"command":{"type":"string"},"shortcut":{"type":"string","description"' +
@@ -790,6 +790,7 @@ const
     (Id: 'project.setOption'; Schema: '{"type":"object","properties":{"key":{"type":"string"},"value":{"type":"string","description":"the v' +
       'alue as JSON text; null takes the key away"},"configuration":{"type":"string","description":"a build' +
       ' configuration (Debug, Release)"}},"required":["key","value"]}'),
+    (Id: 'project.style'; Schema: ''),
     (Id: 'project.syntaxCheck'; Schema: ''),
     (Id: 'project.viewSource'; Schema: ''),
     (Id: 'refactor.changeParams'; Schema: ''),

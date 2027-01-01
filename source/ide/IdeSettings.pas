@@ -100,8 +100,47 @@ uses
   Vcl.ListBox, Vcl.PageControl, Vcl.Panel, Vcl.Bevel, Vcl.ComboBox, Vcl.Edit, Vcl.ButtonEdit, Vcl.CheckControls, Vcl.TextEditor.FindDialog, Vcl.Controls, Vcl.Dock.Types,
   Vcl.Inspector, Vcl.Inspector.Types, Vcl.Inspector.Manual, Vcl.Inspector.Rtti, Vcl.TextEditor.KeyCommands, Vcl.Direct2D, Insight.Syntax, Insight.Inspections,
   System.Generics.Collections, System.Generics.Defaults, Vcl.Glyphs, Vcl.Divider, Vcl.ListView, Win32.System.Environment, IdeShell, IdeThemes, IdeStrings, IdeToolPalette, IdeMenus, IdeTypes, IdeRun,
-  IdeOptions, IdeFiles, IdeOutsideGuard, IdeLanguageTexts, LumiProjectFile, LumiFormat, LumiWsl, Vcl.Designer, System.Hangul;
+  IdeOptions, IdeFiles, IdeOutsideGuard, IdeLanguageTexts, LumiProjectFile, LumiFormat, LumiWsl, Vcl.Designer, System.Hangul, LumiData, LumiTemplates;
 {$ENDREGION}
+
+type
+  TKeymap = record
+    { the file's name, what the option 'keymap' holds }
+    Id: string;
+    Title: string;
+    FileName: string;
+  end;
+
+{ The keymaps: data\keymaps\*.json, and the user's in Lumi\lumiStudio\keymaps (one of the same name takes the
+  shipped one's place). A file: its "title" and "shortcuts" (command id -> key, '' for none) }
+function Keymaps: TArray<TKeymap>;
+begin
+  Result := nil;
+  var Shipped := ExtractFilePath(LumiDataFile('keymaps\visualStudio.json'));
+  for var Folder in [Shipped, ExtractFilePath(UserTemplatesFolder) + 'keymaps'] do
+  begin
+    if (Folder = '') or not DirectoryExists(Folder) then
+      Continue;
+    for var FileName in TDirectory.GetFiles(Folder, '*.json') do
+    begin
+      var Doc := autofree ParseJsonObject(TFile.ReadAllText(FileName, TEncoding.UTF8));
+      if Doc = nil then
+        Continue;
+      var Keymap: TKeymap;
+      Keymap.Id := ChangeFileExt(ExtractFileName(FileName), '');
+      Keymap.Title := if Doc.S['title'] <> '' then Doc.S['title'] else Keymap.Id;
+      Keymap.FileName := FileName;
+      var At := 0;
+      while (At < Length(Result)) and not SameText(Result[At].Id, Keymap.Id) do
+        Inc(At);
+      if At = Length(Result) then
+        Result := Result + [Keymap]
+      else
+        Result[At] := Keymap;
+    end;
+  end;
+end;
+
 
 function TabSideOf(const AName: string): TTabPosition;
 begin
@@ -2260,11 +2299,19 @@ begin
     FontBox.OnChange := ToolButtonHandler(SampleFont);
     SizeBox.OnChange := ToolButtonHandler(SampleFont);
     { Key Mappings (Delphi's: one keymap chosen; the menu's Tools > Keymap the same) }
-    var KeymapChoice := RadioGroupOf(Dialog, SRes(@SOptionsKeyMappings),
-      [PlainCaption(FindCommand('tools.keymap.default').Caption), PlainCaption(FindCommand('tools.keymap.visualStudio').Caption)],
-      16, 220);
+    var KeymapIds: TArray<string> := [''];
+    var KeymapTitles: TArray<string> := [PlainCaption(FindCommand('tools.keymap.default').Caption)];
+    for var Keymap in Keymaps do
+    begin
+      KeymapIds := KeymapIds + [Keymap.Id];
+      KeymapTitles := KeymapTitles + [Keymap.Title];
+    end;
+    var KeymapChoice := RadioGroupOf(Dialog, SRes(@SOptionsKeyMappings), KeymapTitles, 16, 220);
     KeymapChoice.Parent := Holder.Pages[12];
-    KeymapChoice.ItemIndex := if Shell.Options.Keymap = 'visualStudio' then 1 else 0;
+    KeymapChoice.ItemIndex := 0;
+    for var I := 1 to High(KeymapIds) do
+      if SameText(KeymapIds[I], Shell.Options.Keymap) then
+        KeymapChoice.ItemIndex := I;
     { Welcome Page (Delphi's) }
     var WelcomeBox := TCheckBox.Create(Dialog);
     WelcomeBox.Parent := Holder.Pages[26];
@@ -2873,7 +2920,7 @@ begin
     Shell.Options.StringsVisualizer := VisualizerBox.Checked;
     Shell.Options.LoadAllSymbols := AllSymbolsBox.Checked;
     Shell.Options.SymbolPath := Trim(SymbolPathBox.Text);
-    var WantedKeymap := if KeymapChoice.ItemIndex = 1 then 'visualStudio' else '';
+    var WantedKeymap := if KeymapChoice.ItemIndex > 0 then KeymapIds[KeymapChoice.ItemIndex] else '';
     if WantedKeymap <> Shell.Options.Keymap then
     begin
       Shell.Options.Keymap := WantedKeymap;
@@ -3704,39 +3751,36 @@ begin
 end;
 
 procedure TIdeSettings.ApplyKeymap(const AKeymap: string);
-const
-  { Visual Studio's keys for the commands (id=shortcut; empty: no key - a Delphi key Visual Studio gives to another) }
-  VisualStudio: array[0..17] of string = ('run.run=F5', 'run.withoutDebugging=Ctrl+F5', 'run.reset=Shift+F5',
-    'run.stepOver=F10', 'run.traceInto=F11', 'run.untilReturn=Shift+F11', 'run.toggleBreakpoint=F9',
-    'run.toCursor=Ctrl+F10', 'project.build=Shift+Ctrl+B', 'editor.findDeclaration=F12',
-    'search.findReferences=Shift+F12', 'view.toggleFormUnit=Shift+F7', 'project.add=Shift+Alt+A', 'run.addWatch=',
-    'view.objectInspector=F4', 'view.forms=', 'run.traceToNextLine=', 'run.addBreakpoint.source=');
 begin
   if GDelphiShortcuts = nil then
-  begin
     GDelphiShortcuts := TStringList.Create;
-    for var Entry in VisualStudio do
-    begin
-      var Id := Copy(Entry, 1, Pos('=', Entry) - 1);
-      var Command := FindCommand(Id);
-      if Assigned(Command) then
-        GDelphiShortcuts.Values[Id] := Command.Shortcut;
-    end;
-  end;
-  { Delphi's first, then the keymap's over them }
-  for var Index := 0 to GDelphiShortcuts.Count - 1 do
+  { Delphi's first: what a keymap before this one changed }
+  for var I := 0 to GDelphiShortcuts.Count - 1 do
   begin
-    var Command := FindCommand(GDelphiShortcuts.Names[Index]);
+    var Command := FindCommand(GDelphiShortcuts.Names[I]);
     if Assigned(Command) then
-      Command.Shortcut := GDelphiShortcuts.ValueFromIndex[Index];
+      Command.Shortcut := GDelphiShortcuts.ValueFromIndex[I];
   end;
-  if AKeymap = 'visualStudio' then
-    for var Entry in VisualStudio do
+  for var Keymap in Keymaps do
+  begin
+    if not SameText(Keymap.Id, AKeymap) then
+      Continue;
+    var Doc := autofree ParseJsonObject(TFile.ReadAllText(Keymap.FileName, TEncoding.UTF8));
+    if (Doc = nil) or (Doc.Types['shortcuts'] <> jdtObject) then
+      Continue;
+    var Shortcuts := Doc.O['shortcuts'];
+    for var I := 0 to Shortcuts.Count - 1 do
     begin
-      var Command := FindCommand(Copy(Entry, 1, Pos('=', Entry) - 1));
-      if Assigned(Command) then
-        Command.Shortcut := Copy(Entry, Pos('=', Entry) + 1, MaxInt);
+      var Id := Shortcuts.Names[I];
+      var Command := FindCommand(Id);
+      if Command = nil then
+        Continue;
+      { added as "id=" even without a key: assigning '' to Values would drop the entry }
+      if GDelphiShortcuts.IndexOfName(Id) < 0 then
+        GDelphiShortcuts.Add(Id + '=' + Command.Shortcut);
+      Command.Shortcut := Shortcuts.S[Id];
     end;
+  end;
   { the menus show the keys }
   Shell.BuildMenu;
 end;

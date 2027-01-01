@@ -1,0 +1,33 @@
+{
+  "title": {
+    "ko": "사이드바 앱",
+    "en": "Sidebar Application"
+  },
+  "description": {
+    "ko": "왼쪽 탐색 막대에서 화면을 고르는 앱",
+    "en": "An application whose screens are chosen in a navigation bar on the left"
+  },
+  "icon": "project-app",
+  "order": 16,
+  "main": "$(Name).fpr",
+  "files": {
+    "$(Name).fpr": "Program.fpr",
+    "MainUnit.pas": "MainUnit.pas",
+    "MainUnit.form": "MainUnit.form",
+    "app.css": "app.css"
+  },
+  "texts": {
+    "home": {
+      "ko": "홈",
+      "en": "Home"
+    },
+    "customers": {
+      "ko": "거래처",
+      "en": "Customers"
+    },
+    "settings": {
+      "ko": "설정",
+      "en": "Settings"
+    }
+  }
+}

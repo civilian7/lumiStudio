@@ -1,0 +1,97 @@
+# $(Name)
+
+A lumiStudio project: Delphi's Object Pascal and VCL names, built with the `lumi` command.
+
+## Commands
+
+Run them in this folder. Add `--json` to read a result.
+
+- `lumi build` - compile; `lumi build --fix` also puts the `uses` clauses right.
+<!-- only: test -->
+- `lumi tests .` - build and run the tests.
+<!-- end -->
+<!-- not: test library package -->
+- `lumi run` - build and start the program; `lumi run --shot` saves a picture of its windows and ends it.
+<!-- end -->
+- `lumi lint` - code that compiles but is likely wrong.
+<!-- not: test -->
+- `lumi add form OrderForm` - a new form into the program (also `frame`, `datamodule`, `dialog`, `unit`, `test <Unit>`). Use it rather than writing the files and the `uses` by hand.
+- `lumi rename OrderForm SalesForm`, `lumi remove SalesForm [--delete]` - a unit or a form named anew or taken out, in all sources.
+<!-- end -->
+- `lumi info --json` - kind, main file, configurations, units and forms.
+<!-- not: library package -->
+- `lumi debug --break=MainUnit.pas:20 --eval=Total` - run under the debugger: call stack, locals and values at each stop; an exception's class, message and place.
+<!-- end -->
+- `lumi doctor` - what is missing or old, when a build fails for no reason in the code.
+- `lumi api TButton.OnClick` - the declaration and comment of a type, a member or a routine. Look it up instead of guessing.
+  `--brief` shortens a type's answer; `lumi api --search data folder` finds names by words.
+<!-- only: app -->
+- `lumi form check *.form` - classes, properties and values of the form files.
+- `lumi form layout *.form` - texts that do not fit, controls outside their parent or over each other, and wrong CSS.
+- `lumi form shot MainUnit.form --out=out\shots` - pictures of a form, every page, without running the program.
+- `lumi form schema TButton` - the properties and events a form file may set (`--brief`, `TButton.Default`).
+<!-- end -->
+
+`lumi mcp` offers these as tools (`lumi_build`, `lumi_run_shot`, ...); with the IDE open, also `verify.run`, `run.capture` and `app.*`.
+
+## Rules
+
+- Sources are UTF-8. No `{$MODE}` directive.
+<!-- only: app -->
+- A form is a `.form` file beside its unit (`{$R *.form}`), not a `.dfm`. Its controls are published fields of the form class.
+- Looks come from `app.css` and form style sheets, not from color properties in code.
+- A form is one window: a control has no window handle to send messages to.
+- After changing a form or a style sheet, run `lumi form layout` and look at the pictures.
+<!-- end -->
+- After a change, `lumi build` and `lumi lint` must pass.
+<!-- only: app -->
+- `Application.KeyEntry` is on: in a form Enter goes to the next field, not to the default button.
+
+## Form files
+
+```
+format 1
+
+form MainForm: TMainForm {
+  Caption = "Orders"
+  ClientSize = (720, 480)
+  Grid: TListView {
+    Align = alClient
+    ViewStyle = vsReport
+    Columns = [ { Caption = "Name"  Width = 200 } { Caption = "Phone" } ]
+  }
+  SaveButton: TButton {
+    Bounds = (8, 8, 90, 28)
+    Anchors = [akLeft, akTop]
+    Caption = "Save"
+    Default = true
+    OnClick = SaveButtonClick
+  }
+}
+```
+
+One property a line, except in a collection item. `true` and `false` are written in lower case.
+`lumi form fmt File.form --write` puts a file in order.
+
+## Tests
+
+Logic that needs no screen goes in its own unit, with a test project: `lumi new $(Name)Tests --kind=test`
+beside this folder, and add this folder to `paths` in its `.lumiproj`.
+<!-- end -->
+<!-- only: test -->
+
+## Writing tests
+
+`SampleTests.pas` shows the form: a class marked `[Tests]`, its public methods marked `[Test]`, registered with
+`RegisterTests` in `initialization`, and the unit named in the program's `uses`. `uses LumiTests` alone gives the
+attributes (`[Test]`, `[TestData(...)]`, `[Setup]`, `[TearDown]`) and `Check.Equal`, `Check.IsTrue`, `Check.Raises<E>`.
+`lumi tests . --only=TClass.Method` runs one.
+
+## Testing forms
+
+A test can drive the real forms of an application (its folder in `paths`): set `Application.Unattended := True`,
+create the form, `Show` it, call `Button.Click` and read the controls. A click that opens a modal dialog does
+not return until the dialog closes: before it, start a `TTimer` (`Vcl.ExtCtrls`) whose `OnTimer` finds the open
+dialog, fills it and clicks its OK or Cancel button. A test that hangs is stopped after `testTimeout` seconds
+(`.lumiproj`, or `--timeout=`), and the message names the windows that were open.
+<!-- end -->

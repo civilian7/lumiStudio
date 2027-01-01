@@ -65,6 +65,11 @@ function IssQuoted(const AValue: string): string;
 
 implementation
 
+{$REGION 'uses'}
+uses
+  LumiData, LumiTemplates;
+{$ENDREGION}
+
 function IssQuoted(const AValue: string): string;
 begin
   Result := '"' + AValue.Replace('"', '""', [rfReplaceAll]) + '"';
@@ -76,108 +81,108 @@ begin
   Result := AValue.Replace('{', '{{', [rfReplaceAll]);
 end;
 
-function InstallerScript(const AInfo: TInstallerInfo; AEjected: Boolean): string;
+{ AText with each $(name) that AValues ("name=value") has replaced, once: a value with $( in it stays as it is }
+function Filled(const AText: string; AValues: TStrings): string;
 begin
-  var Lines := TStringList.Create;
-  try
-    var Add := procedure(const ALine: string)
-      begin
-        Lines.Add(ALine);
-      end;
-    var Name := IssText(AInfo.AppName);
-    var Exe := '{app}\' + AInfo.ExeName;
-    if AEjected then
+  Result := '';
+  var At := 1;
+  while True do
+  begin
+    var Start := Pos('$(', AText, At);
+    var Stop := if Start > 0 then Pos(')', AText, Start) else 0;
+    if Stop = 0 then
+      Break;
+    var Index := AValues.IndexOfName(Copy(AText, Start + 2, Stop - Start - 2));
+    if Index < 0 then
     begin
-      Add('; ' + OwnScriptName + ': made by lumi package --eject, compiled by lumi package as it is. Edit it freely;');
-      Add('; the build gives AppVersion, DistDir (what lumi package gathered), OutputDir and SignTool (when the');
-      Add('; project signs) as defines.');
+      Result := Result + Copy(AText, At, Start + 2 - At);
+      At := Start + 2;
     end
     else
     begin
-      Add('; Made by lumi package from the project file: not kept. ' + CustomScriptName + ' beside the project');
-      Add('; file is added at the end; lumi package --eject makes ' + OwnScriptName + ' of this to edit as a whole.');
+      Result := Result + Copy(AText, At, Start - At) + AValues.ValueFromIndex[Index];
+      At := Stop + 1;
     end;
-    Add('');
-    Add('#ifndef AppVersion');
-    Add('  #define AppVersion "1.0.0"');
-    Add('#endif');
-    Add('#ifndef DistDir');
-    Add('  #define DistDir "out\dist"');
-    Add('#endif');
-    Add('#ifndef OutputDir');
-    Add('  #define OutputDir "out\installer"');
-    Add('#endif');
-    Add('');
-    Add('[Setup]');
-    Add('AppId=' + IssText(AInfo.AppId));
-    Add('AppName=' + Name);
-    Add('AppVersion={#AppVersion}');
-    Add('AppVerName=' + Name + ' {#AppVersion}');
-    if AInfo.Publisher <> '' then
-      Add('AppPublisher=' + IssText(AInfo.Publisher));
-    if AInfo.Url <> '' then
-      Add('AppPublisherURL=' + IssText(AInfo.Url));
-    Add('DefaultDirName={autopf}\' + Name);
-    Add('DefaultGroupName=' + Name);
-    Add('DisableProgramGroupPage=yes');
-    Add('OutputDir={#OutputDir}');
-    Add('OutputBaseFilename=' + IssText(AInfo.OutputBase) + '-setup-{#AppVersion}');
-    Add('Compression=lzma2');
-    Add('SolidCompression=yes');
-    { Setup itself too: a 64-bit program }
-    Add('SetupArchitecture=x64');
-    Add('ArchitecturesAllowed=x64compatible');
-    Add('ArchitecturesInstallIn64BitMode=x64compatible');
-    Add('MinVersion=10.0');
-    Add('PrivilegesRequired=' + (if AInfo.PerMachine then 'admin' else 'lowest'));
-    Add('PrivilegesRequiredOverridesAllowed=dialog');
-    Add('UninstallDisplayIcon=' + Exe);
-    if AInfo.IconFile <> '' then
-      Add('SetupIconFile=' + AInfo.IconFile);
-    Add('WizardStyle=modern');
-    Add('#ifdef SignTool');
-    Add('SignTool={#SignTool}');
-    Add('#endif');
-    Add('');
-    Add('[Languages]');
-    for var Language in AInfo.Languages do
-      if SameText(Language, 'ko') then
-        Add('Name: "korean"; MessagesFile: "compiler:Languages\Korean.isl"')
-      else if SameText(Language, 'en') then
-        Add('Name: "english"; MessagesFile: "compiler:Default.isl"');
-    if AInfo.DesktopIcon then
-    begin
-      Add('');
-      Add('[Tasks]');
-      Add('Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked');
-    end;
-    Add('');
-    Add('[Files]');
-    Add('Source: "{#DistDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs');
-    if AInfo.StartMenu or AInfo.DesktopIcon then
-    begin
-      Add('');
-      Add('[Icons]');
-      if AInfo.StartMenu then
-        Add('Name: "{group}\' + AInfo.AppName.Replace('"', '""', [rfReplaceAll]) + '"; Filename: "' + Exe + '"');
-      if AInfo.DesktopIcon then
-        Add('Name: "{autodesktop}\' + AInfo.AppName.Replace('"', '""', [rfReplaceAll]) + '"; Filename: "' + Exe +
-          '"; Tasks: desktopicon');
-    end;
-    Add('');
-    Add('[Run]');
-    Add('Filename: "' + Exe + '"; Description: "{cm:LaunchProgram,' +
-      AInfo.AppName.Replace('"', '""', [rfReplaceAll]).Replace(',', '%2c', [rfReplaceAll]) +
-      '}"; Flags: nowait postinstall skipifsilent');
-    if AInfo.CustomInclude <> '' then
-    begin
-      Add('');
-      Add('#include ' + IssQuoted(AInfo.CustomInclude));
-    end;
-    Result := Lines.Text;
-  finally
-    Lines.Free;
   end;
+  Result := Result + Copy(AText, At, MaxInt);
+end;
+
+{ The script's template: the user's own (%LOCALAPPDATA%\Lumi\lumiStudio\installer.iss), else
+  data\installer\installer.iss }
+function ScriptTemplate: string;
+begin
+  Result := ExtractFilePath(UserTemplatesFolder) + 'installer.iss';
+  if not FileExists(Result) then
+    Result := LumiDataFile('installer\installer.iss');
+  if Result = '' then
+    raise Exception.Create('no installer script template: data\installer\installer.iss beside the program');
+end;
+
+function InstallerScript(const AInfo: TInstallerInfo; AEjected: Boolean): string;
+begin
+  var Shortcut := AInfo.AppName.Replace('"', '""', [rfReplaceAll]);
+  var Korean := False;
+  var English := False;
+  for var Language in AInfo.Languages do
+  begin
+    Korean := Korean or SameText(Language, 'ko');
+    English := English or SameText(Language, 'en');
+  end;
+
+  { a value that is there also turns its ";? name" lines on }
+  var Values := autofree TStringList.Create;
+  var Conditions := autofree TStringList.Create;
+  var Value := procedure(const AName, AValue: string)
+    begin
+      if AValue = '' then
+        Exit;
+      Values.Add(AName + '=' + AValue);
+      Conditions.Add(AName);
+    end;
+  var Condition := procedure(const AName: string; AHolds: Boolean)
+    begin
+      if AHolds then
+        Conditions.Add(AName);
+    end;
+  Value('id', IssText(AInfo.AppId));
+  Value('app', IssText(AInfo.AppName));
+  Value('publisher', IssText(AInfo.Publisher));
+  Value('url', IssText(AInfo.Url));
+  Value('exe', AInfo.ExeName);
+  Value('output', IssText(AInfo.OutputBase));
+  Value('icon', AInfo.IconFile);
+  Value('shortcut', Shortcut);
+  Value('launch', Shortcut.Replace(',', '%2c', [rfReplaceAll]));
+  Value('custom', if AInfo.CustomInclude <> '' then IssQuoted(AInfo.CustomInclude) else '');
+  Condition('ejected', AEjected);
+  Condition('perMachine', AInfo.PerMachine);
+  Condition('korean', Korean);
+  Condition('english', English);
+  Condition('desktopIcon', AInfo.DesktopIcon);
+  Condition('startMenu', AInfo.StartMenu);
+  Condition('icons', AInfo.StartMenu or AInfo.DesktopIcon);
+
+  var Source := autofree TStringList.Create;
+  Source.LoadFromFile(ScriptTemplate, TEncoding.UTF8);
+  var Lines := autofree TStringList.Create;
+  var Skipping := False;
+  { the template's own first lines say how it is written: up to its first ";? " }
+  var Started := False;
+  for var Line in Source do
+    if Line.StartsWith(';? ') then
+    begin
+      Started := True;
+      var Name := Trim(Copy(Line, 4, MaxInt));
+      if Name = 'end' then
+        Skipping := False
+      else if Name.StartsWith('not ') then
+        Skipping := Conditions.IndexOf(Trim(Copy(Name, 5, MaxInt))) >= 0
+      else
+        Skipping := Conditions.IndexOf(Name) < 0;
+    end
+    else if Started and not Skipping then
+      Lines.Add(Filled(Line, Values));
+  Result := Lines.Text;
 end;
 
 function FindIscc(const ALumiBin: string): string;

@@ -1,0 +1,75 @@
+format 1
+
+form MainForm: TMainForm {
+  Width = 1000
+  Height = 640
+  Caption = "$(Title)"
+  Ribbon: TRibbon {
+    Align = alTop
+    ShowApplicationButton = false
+    ShowQuickAccess = false
+    Tabs = [
+      {
+        Caption = "$(home)"
+        Groups = [
+          {
+            Caption = "$(fileGroup)"
+            Items = [
+              {
+                Caption = "$(new)"
+                IconName = "file"
+                Size = risLarge
+              }
+              {
+                Caption = "$(save)"
+                IconName = "file-save"
+                Size = risLarge
+              }
+            ]
+          }
+          {
+            Caption = "$(editGroup)"
+            Items = [
+              {
+                Caption = "$(paste)"
+                IconName = "edit-paste"
+                Size = risLarge
+              }
+              {
+                Caption = "$(cut)"
+                IconName = "edit-cut"
+              }
+              {
+                Caption = "$(copy)"
+                IconName = "edit-copy"
+              }
+            ]
+          }
+        ]
+      }
+      {
+        Caption = "$(view)"
+        Groups = [
+          {
+            Caption = "$(windowGroup)"
+            Items = [
+              {
+                Caption = "$(wrap)"
+                IconName = "format"
+                Kind = rikToggle
+                Checked = true
+              }
+            ]
+          }
+        ]
+      }
+    ]
+    OnItemClick = RibbonItemClick
+  }
+  Editor: TMemo {
+    Align = alClient
+  }
+  StatusBar: TStatusBar {
+    Height = 24
+  }
+}

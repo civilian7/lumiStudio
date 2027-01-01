@@ -56,6 +56,8 @@ type
     { the folder the project's folder goes in (the IDE's dialog) }
     Location: string;
     AddToGroup: Boolean;
+    { the id of the look the program takes (LumiStyles); '' the template's own }
+    Style: string;
   end;
 
 { The text AName of ADoc: the string itself, or ALanguage's of an object of languages (English, then the first, when it

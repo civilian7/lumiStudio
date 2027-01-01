@@ -1,0 +1,14 @@
+[
+  { "id": "default", "title": { "ko": "기본", "en": "Default" },
+    "description": { "ko": "파란 강조색과 살짝 둥근 버튼·입력칸", "en": "Blue accent, slightly rounded buttons and edits" } },
+  { "id": "rounded", "title": { "ko": "둥근 모서리", "en": "Rounded" },
+    "description": { "ko": "Windows 11 에 가까운 둥근 모서리와 여유 있는 입력칸", "en": "Soft corners and roomier edits, close to Windows 11" } },
+  { "id": "flat", "title": { "ko": "플랫", "en": "Flat" },
+    "description": { "ko": "각진 모서리와 청록 강조색의 업무용", "en": "Square corners and a teal accent, for business programs" } },
+  { "id": "compact", "title": { "ko": "조밀", "en": "Compact" },
+    "description": { "ko": "작은 글꼴과 좁은 여백. 입력 화면과 긴 목록용", "en": "Smaller text and tighter boxes, for entry screens and long lists" } },
+  { "id": "contrast", "title": { "ko": "고대비", "en": "High contrast" },
+    "description": { "ko": "진한 선과 큰 글꼴", "en": "Strong lines and larger text" } },
+  { "id": "ocean", "title": { "ko": "오션", "en": "Ocean" },
+    "description": { "ko": "파란 캡션바와 옅은 파란 바탕", "en": "Blue caption bar on a pale blue surface" } }
+]

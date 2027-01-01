@@ -31,7 +31,7 @@ implementation
 uses
   System.TypInfo, System.Variants, System.Math, System.IOUtils, System.StrUtils, System.Generics.Collections, System.Generics.Defaults,
   Vcl.Base.Controls, Vcl.FormFile, Vcl.Designer, System.Json, Vcl.Commands, Vcl.Events, Vcl.IdeServices, Vcl.PageControl, System.Lang,
-  IdeTypes, IdeStrings, IdeShell, IdeFormDesigner;
+  IdeTypes, IdeStrings, IdeShell, IdeFormDesigner, LumiData;
 {$ENDREGION}
 
 type
@@ -179,17 +179,19 @@ begin
   end;
 end;
 
-const
-  { the prefixes a project's .lumi\naming.json starts from (its "prefixes" put over them): class -> prefix; a class
-    not here takes its nearest ancestor's }
-  DefaultNamePrefixes: array[0..40] of string = (
-    'TButton=btn', 'TBitBtn=btn', 'TSpeedButton=sbtn', 'TEdit=edt', 'TMaskEdit=edt', 'TMemo=mmo', 'TRichEdit=red',
-    'TLabel=lbl', 'TCheckBox=chk', 'TRadioButton=rb', 'TRadioGroup=rg', 'TCheckGroup=cg', 'TComboBox=cbo', 'TListBox=lst',
-    'TListView=lv', 'TTreeView=tv', 'TPanel=pnl', 'TGroupBox=grp', 'TPageControl=pgc', 'TTabSheet=ts',
-    'TPageTabSheet=ts', 'TImage=img', 'TTimer=tmr', 'TStringGrid=grd', 'TDBGrid=grd', 'TDataSource=ds',
-    'TMainMenu=mm', 'TPopupMenu=pm', 'TMenuItem=mi', 'TActionList=al', 'TAction=act', 'TStatusBar=sb',
-    'TToolBar=tb', 'TSplitter=spl', 'TScrollBox=sbx', 'TDateTimePicker=dtp', 'TOpenDialog=dlg', 'TSaveDialog=dlg',
-    'TProgressBar=pb', 'TTrackBar=trk', 'TImageList=il');
+{ AFile's "prefixes" (class -> prefix) put into ARules; a file that is not there or has none adds nothing }
+procedure AddNamePrefixes(ARules: TStringList; const AFile: string);
+begin
+  if not FileExists(AFile) then
+    Exit;
+  var Doc := autofree ParseJsonObject(TFile.ReadAllText(AFile, TEncoding.UTF8));
+  if Assigned(Doc) and (Doc.Types['prefixes'] = jdtObject) then
+    for var I := 0 to Doc.O['prefixes'].Count - 1 do
+    begin
+      var Prefixes := Doc.O['prefixes'];
+      ARules.Values[Prefixes.Names[I]] := Prefixes.S[Prefixes.Names[I]];
+    end;
+end;
 
 { a project's naming rules (class=prefix), nil when it has no .lumi\naming.json (the rules are off) }
 function NamingRulesOf(const AProjectFolder: string): TStringList;
@@ -201,20 +203,9 @@ begin
 
   Result := TStringList.Create;
   Result.CaseSensitive := False;
-  for var Rule in DefaultNamePrefixes do
-    Result.Add(Rule);
-
-  var Doc := ParseJsonObject(TFile.ReadAllText(RulesFile, TEncoding.UTF8));
-  try
-    if Assigned(Doc) and (Doc.Types['prefixes'] = jdtObject) then
-      for var Index := 0 to Doc.O['prefixes'].Count - 1 do
-      begin
-        var Prefixes := Doc.O['prefixes'];
-        Result.Values[Prefixes.Names[Index]] := Prefixes.S[Prefixes.Names[Index]];
-      end;
-  finally
-    Doc.Free;
-  end;
+  { the shipped ones (data\naming.json; a class not there takes its nearest ancestor's), the project's over them }
+  AddNamePrefixes(Result, LumiDataFile('naming.json'));
+  AddNamePrefixes(Result, RulesFile);
 end;
 
 { the prefix a component's class takes ('' none): its own class's, else its nearest ancestor's }
