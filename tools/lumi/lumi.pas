@@ -1897,8 +1897,8 @@ end;
   platform's code writes }
 procedure IndexRtl(AOut: TStrings);
 const
-  Names: array[0..26] of string = ('SysUtils', 'Classes', 'Types', 'TypInfo', 'Rtti', 'Generics.Defaults',
-    'Generics.Collections', 'Math', 'SyncObjs', 'System.Threading', 'Contnrs', 'Variants',
+  Names: array[0..27] of string = ('SysUtils', 'Classes', 'Types', 'TypInfo', 'Rtti', 'Generics.Defaults',
+    'Generics.Collections', 'System.Generics.Concurrent', 'Math', 'SyncObjs', 'System.Threading', 'Contnrs', 'Variants',
     'System.IniFiles', 'System.DateUtils', 'System.StrUtils', 'System.IOUtils', 'System.Diagnostics', 'System.TimeSpan',
     'System.RegularExpressions', 'System.Masks', 'System.MaskUtils', 'System.Zip', 'System.ZLib', 'System.Character', 'System.AnsiStrings',
     'System.Win.Registry', 'System.Win.ComObj');

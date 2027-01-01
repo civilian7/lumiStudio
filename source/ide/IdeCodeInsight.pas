@@ -2250,7 +2250,7 @@ begin
     var Outline := Known[Index];
     if (Outline.UnitKind <> 'unit') or (Outline.UnitName = '') then
       Continue;
-    var Declares := Assigned(Outline.FindType(AName));
+    var Declares := Assigned(Outline.FindDeclared(AName));
     for var Node := 0 to Outline.Root.Count - 1 do
       if not Declares and (Outline.Root[Node].Kind in [okRoutine, okVar, okConst, okResourceString]) and
         not Outline.Root[Node].InImplementation and SameText(Outline.Root[Node].Name, AName) then

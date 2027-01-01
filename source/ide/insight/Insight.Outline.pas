@@ -62,6 +62,9 @@ type
     destructor Destroy; override;
     { the type declared in this outline named AName (class, record, interface, enum, alias), or nil }
     function FindType(const AName: string): TOutlineNode;
+    { as FindType, and a generic type by its name alone or with other names for its parameters: TList finds TList<T>
+      when there is no TList, TPair<K, V> finds TPair<TKey,TValue> }
+    function FindDeclared(const AName: string): TOutlineNode;
     { every type in the outline, nested ones too }
     function Types: TArray<TOutlineNode>;
     { the used units, interface then implementation }
@@ -121,6 +124,11 @@ type
     { how many times a text was parsed (tests: the incremental part) }
     var Parses: Integer;
   end;
+
+{ the name of a generic type without its parameters: TList of TList<T>; any other name as it is }
+function GenericBase(const AName: string): string;
+{ how many parameters it has: 2 of TPair<K, V>, 0 when it is not generic }
+function GenericCount(const AName: string): Integer;
 
 implementation
 
@@ -214,12 +222,47 @@ begin
   Result := Found;
 end;
 
+function GenericBase(const AName: string): string;
+begin
+  var Open := Pos('<', AName);
+  Result := if Open = 0 then Trim(AName) else Trim(Copy(AName, 1, Open - 1));
+end;
+
+function GenericCount(const AName: string): Integer;
+begin
+  Result := 0;
+  var Depth := 0;
+  for var Letter in AName do
+    case Letter of
+      '<':
+        begin
+          Inc(Depth);
+          if Depth = 1 then
+            Inc(Result);
+        end;
+      '>': Dec(Depth);
+      ',', ';': if Depth = 1 then Inc(Result);
+    end;
+end;
+
 function TOutline.FindType(const AName: string): TOutlineNode;
 begin
   for var Node in Types do
     if SameText(Node.Name, AName) then
       Exit(Node);
   Result := nil;
+end;
+
+function TOutline.FindDeclared(const AName: string): TOutlineNode;
+begin
+  Result := FindType(AName.Replace(' ', ''));
+  if Assigned(Result) then
+    Exit;
+  var Count := GenericCount(AName);
+  for var Node in Types do
+    if Node.Name.Contains('<') and SameText(GenericBase(Node.Name), GenericBase(AName)) and
+      ((Count = 0) or (Count = GenericCount(Node.Name))) then
+      Exit(Node);
 end;
 
 function TOutline.UsedUnits: TArray<string>;

@@ -105,6 +105,19 @@ begin
   Result := '';
 end;
 
+{ the last dot that is not between < and >: TList<System.Byte>.Add }
+function LastDot(const AName: string): Integer;
+begin
+  Result := 0;
+  var Depth := 0;
+  for var I := 1 to Length(AName) do
+    case AName[I] of
+      '<': Inc(Depth);
+      '>': Dec(Depth);
+      '.': if Depth = 0 then Result := I;
+    end;
+end;
+
 { the source file of a unit of the project or the platform; '' when there is none }
 function TApiLookup.UnitSource(const AUnit: string): string;
 begin
@@ -135,14 +148,14 @@ end;
 function TApiLookup.FindType(const AName: string; const ANear: string; out AFound: TFoundType): Boolean;
 begin
   AFound := Default(TFoundType);
-  var Dot := LastDelimiter('.', AName);
+  var Dot := LastDot(AName);
   var Name := Copy(AName, Dot + 1, MaxInt);
   var Units: TArray<string> := nil;
   if Dot > 0 then
     Units := [Copy(AName, 1, Dot - 1)]
   else
   begin
-    Units := Declaring(Name);
+    Units := Declaring(GenericBase(Name));
     { which leaves out the editor's own }
     if (ANear = '') and (CurrentUnit <> '') then
       Units := Units + [CurrentUnit];
@@ -166,15 +179,17 @@ begin
     if FileName = '' then
       Continue;
     var Outline := FileOutline(FileName);
-    var Node := if Assigned(Outline) then Outline.FindType(Name) else nil;
+    var Node := if Assigned(Outline) then Outline.FindDeclared(Name) else nil;
     if Node = nil then
       Continue;
     { a class rather than another name for one; what the asking unit has or uses rather than a namesake }
     var Worth := 1 + (if IsStructured(Node) then 2 else 0) + (if SameText(FileName, ANear) then 8 else
       if Used.Contains('|' + Name_.ToLower + '|') then 4 else 0);
+    { TList is the one without parameters, where there are both }
+    Worth := Worth * 2 + Ord(Node.Name.Contains('<') = Name.Contains('<'));
     { asked for by name alone: the project's own before the platform's namesake }
     if (ANear = '') and (ProjectFolder <> '') and FileName.StartsWith(IncludeTrailingPathDelimiter(ProjectFolder), True) then
-      Inc(Worth, 4);
+      Inc(Worth, 8);
     if Worth <= Best then
       Continue;
     Best := Worth;
@@ -193,8 +208,13 @@ begin
   if not IsStructured(ANode) or (Open = 0) then
     Exit;
   Result := Copy(ANode.Detail, Open + 1, MaxInt);
+  var Depth := 0;
   for var I := 1 to Length(Result) do
-    if CharInSet(Result[I], [',', ')', '<', ' ']) then
+    if Result[I] = '<' then
+      Inc(Depth)
+    else if Result[I] = '>' then
+      Dec(Depth)
+    else if (Depth = 0) and CharInSet(Result[I], [',', ')', ' ']) then
       Exit(Copy(Result, 1, I - 1));
 end;
 
@@ -213,13 +233,14 @@ end;
 function TApiLookup.Namesakes(const AFound: TFoundType): TArray<string>;
 begin
   Result := nil;
-  for var Unit_ in UnitsDeclaring(AFound.Node.Name) do
+  var Name := GenericBase(AFound.Node.Name);
+  for var Unit_ in UnitsDeclaring(Name) do
   begin
     var FileName := UnitSource(Unit_);
     if (FileName = '') or SameText(FileName, AFound.FileName) then
       Continue;
     var Outline := FileOutline(FileName);
-    var Node := if Assigned(Outline) then Outline.FindType(AFound.Node.Name) else nil;
+    var Node := if Assigned(Outline) then Outline.FindDeclared(Name) else nil;
     if Assigned(Node) and (Node.Kind <> okTypeAlias) then
       Result := Result + [Outline.UnitName + '.' + Node.Name];
   end;
@@ -274,7 +295,7 @@ const
   WordChars = ['A'..'Z', 'a'..'z', '0'..'9', '_'];
 begin
   Result := ((AAt = 1) or not CharInSet(ALine[AAt - 1], WordChars) or not CharInSet(AWord[1], WordChars)) and
-    ((AAt + Length(AWord) > Length(ALine)) or not CharInSet(ALine[AAt + Length(AWord)], WordChars));
+    (not CharInSet(AWord[Length(AWord)], WordChars) or (AAt + Length(AWord) > Length(ALine)) or not CharInSet(ALine[AAt + Length(AWord)], WordChars));
 end;
 
 { places that use the type (its member): the project's, the samples', the platform's own code. The files that name the type
@@ -283,8 +304,8 @@ end;
 function NamesOfType(const AText, AType: string): TArray<string>;
 begin
   Result := nil;
-  var Name := TRegEx.Escape(AType);
-  for var Match in TRegEx.Matches(AText, '\b(\w+(?:\s*,\s*\w+)*)\s*:\s*' + Name + '\b\s*(?=[;)=]|$)', [roIgnoreCase, roMultiLine]) do
+  var Name := TRegEx.Escape(AType) + '(?:<[^;=()]*>)?';
+  for var Match in TRegEx.Matches(AText, '\b(\w+(?:\s*,\s*\w+)*)\s*:\s*' + Name + '(?!\w)\s*(?=[;)=]|$)', [roIgnoreCase, roMultiLine]) do
     for var Each in Match.Groups[1].Value.Split([',']) do
       Result := Result + [Trim(Each)];
   for var Match in TRegEx.Matches(AText, '\b(\w+)\s*:=\s*' + Name + '\.Create', [roIgnoreCase]) do
@@ -308,7 +329,9 @@ begin
   var Samples := GetEnvironmentVariable('LUMI_SAMPLES');
   if Samples = '' then
     Samples := ExpandFileName(Root + '..\samples');
-  var Wanted := if AMember <> '' then '.' + AMember else AType + (if AType.StartsWith('T') then '.Create' else '');
+  var IsGeneric := AType.Contains('<');
+  var Base := GenericBase(AType);
+  var Wanted := if AMember <> '' then '.' + AMember else Base + (if IsGeneric then '<' else if Base.StartsWith('T') then '.Create' else '');
   var Until_ := GetTickCount64 + 4000;
   for var Folder in [ProjectFolder, Samples, Root + 'source'] do
   begin
@@ -322,14 +345,17 @@ begin
       if FileName.ToLower.Contains('\source\ide\') then
         Continue;
       var Text := UnitText(FileName);
-      if not Text.Contains(Wanted) or not Text.Contains(AType) or Text.Contains('  ' + AType + ' = class') then
+      if not Text.Contains(Wanted) or not Text.Contains(Base) or Text.Replace(' ', '').Contains(#10 + AType + '=class') then
         Continue;
       var Lines := Text.Replace(#13#10, #10).Split([#10]);
       { a member: of an object of this type, not another's of the same name }
-      var Receivers := if AMember <> '' then NamesOfType(Text, AType) else nil;
+      var Receivers := if AMember <> '' then NamesOfType(Text, Base) else nil;
       for var I := 0 to High(Lines) do
       begin
         if (AMember <> '') and not UsesMember(Lines[I], Receivers, AMember) then
+          Continue;
+        { a declaration or a Create, not a comment that names it }
+        if IsGeneric and (AMember = '') and not TRegEx.IsMatch(Lines[I], '[:=(]\s*' + Base + '<', [roIgnoreCase]) then
           Continue;
         var At := Pos(Wanted, Lines[I]);
         if (At = 0) or not IsWordAt(Lines[I], Wanted, At) or Trim(Lines[I]).StartsWith('//') or Trim(Lines[I]).StartsWith('{') then
@@ -398,7 +424,7 @@ begin
   var IsFound := FindType(Name, '', Found);
   if not IsFound and (Member = '') and Name.Contains('.') then
   begin
-    var Dot := LastDelimiter('.', Name);
+    var Dot := LastDot(Name);
     Member := Copy(Name, Dot + 1, MaxInt);
     Name := Copy(Name, 1, Dot - 1);
     IsFound := FindType(Name, '', Found);

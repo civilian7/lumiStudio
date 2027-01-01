@@ -882,6 +882,8 @@ begin
     var Store := Outline.FindType('IStore');
     Check('interface', Assigned(Store) and (Store.Kind = okInterface) and (KindsOf(Store) = 'Count'), '');
     var List := Outline.FindType('TList<T>');
+    Check('generic by its name', (Outline.FindDeclared('TList') = List) and (Outline.FindDeclared('tlist<Integer>') = List) and
+      (Outline.FindDeclared('TList<K, V>') = nil) and (Outline.FindType('TList') = nil), 'FindDeclared');
     Check('generic class', Assigned(List) and (KindsOf(List) = 'Add'), '');
     var Declarations := '';
     var Routines := '';
