@@ -2175,7 +2175,8 @@ begin
   var ShowCode := (Current = nil) and not FormTextShowing and
     (Assigned(Shell.ActiveEditor) or Shell.ModelViewer.Owns(Shell.Tabs.ActivePage));
   Shell.CodeTools.Visible := ShowCode;
-  var ShowTools := Assigned(Current) or ShowCode;
+  { the form file's text has no tools of its own: the row is there for Code / Design }
+  var ShowTools := Assigned(Current) or ShowCode or FormTextShowing;
   var ToolPage := if ShowTools then Shell.Tabs.ActivePage else nil;
   { alTop reserves its row while the page's editor stays at Controls[0]. }
   if Shell.ContextTools.Parent <> ToolPage then
