@@ -124,6 +124,7 @@ IdeStrings.SOptionsProjectsFolder=Default project folder
 IdeStrings.SOptionsWorkingFolder=Default working folder (a project's own working folder wins; relative to the project folder)
 IdeStrings.SNewProjectStyle=Style
 IdeStrings.SStyleApplied=Style applied: %s (%s; the sheet that was there is app.css.bak)
+IdeStrings.SStyleAppliedOnly=Style applied: %s (%s)
 IdeStrings.SNewProjectCaption=New Project
 IdeStrings.SOptionsDefaultFolders=Default Folders
 IdeStrings.SOptionsFileAssociationPage=File Association

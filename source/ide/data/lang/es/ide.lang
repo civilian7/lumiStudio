@@ -124,6 +124,7 @@ IdeStrings.SOptionsProjectsFolder=Carpeta de proyectos predeterminada
 IdeStrings.SOptionsWorkingFolder=Carpeta de trabajo predeterminada (prevalece la del proyecto; relativa a la carpeta del proyecto)
 IdeStrings.SNewProjectStyle=Estilo
 IdeStrings.SStyleApplied=Estilo aplicado: %s (%s; la hoja anterior es app.css.bak)
+IdeStrings.SStyleAppliedOnly=Estilo aplicado: %s (%s)
 IdeStrings.SNewProjectCaption=Nuevo proyecto
 IdeStrings.SOptionsDefaultFolders=Carpetas predeterminadas
 IdeStrings.SOptionsFileAssociationPage=Asociación de archivos

@@ -4352,6 +4352,21 @@ begin
           Continue;
         Done.Add(LowerCase(D.FixClass + '.' + D.FixField));
         Text := ReadSource(UnitPath, Bom);
+{ a source with a fix in it written; False, said why, when its encoding cannot hold the new text or it cannot be written }
+function WriteFixed(const AFile, AText: string; ABom: Boolean): Boolean;
+begin
+  try
+    WriteSource(AFile, AText, ABom);
+    Result := True;
+  except
+    on E: Exception do
+    begin
+      Say('  not fixed: ' + E.Message);
+      Result := False;
+    end;
+  end;
+end;
+
         if not AddFieldEdit(Text, D.FixClass, D.FixField, D.FixType) then
           Continue;
         What := 'added the field ' + D.FixField + ': ' + D.FixType + ' to ' + D.FixClass;
@@ -4360,7 +4375,8 @@ begin
           Text := ApplyEdit(Text, E);
           What := What + ', ' + D.FixUnit + ' to uses';
         end;
-        WriteSource(UnitPath, Text, Bom);
+        if not WriteFixed(UnitPath, Text, Bom) then
+          Continue;
         { compiled again for sure: within the same second as its .ppu the compiler would keep it }
         DeleteFile(DcuDir + ChangeFileExt(ExtractFileName(UnitPath), '.ppu'));
         Applied.Add(ExtractFileName(UnitPath) + ': ' + What);
@@ -4389,7 +4405,8 @@ begin
         end;
         if not Ok then
           Continue;
-        WriteSource(Target, ApplyEdit(Text, E), Bom);
+        if not WriteFixed(Target, ApplyEdit(Text, E), Bom) then
+          Continue;
         DeleteFile(DcuDir + ChangeFileExt(ExtractFileName(Target), '.ppu'));
         Applied.Add(ExtractFileName(Target) + ': ' + What);
         Say('  fix ' + ExtractFileName(Target) + ': ' + What);
@@ -11022,6 +11039,19 @@ begin
           if Details.Version = '' then
             Details.Version := '1.0.0';
           CreateFromTemplate(Folder, Template, Details, Bin, LanguageId);
+{ ends a command that could not do what it was asked: exit 1 and why, with --json as a diagnostic }
+procedure FailCommand(const ACommand, AProblem: string);
+begin
+  if JsonOut then
+  begin
+    AddDiag('', 0, 0, 'error', 'LUMI0014', AProblem);
+    Report(ACommand, False);
+  end
+  else
+    WriteLn(ACommand, ': ', AProblem);
+  Halt(1);
+end;
+
           Break;
         end;
       if not Found then
@@ -11034,7 +11064,7 @@ begin
         WriteProjectDetails(Folder, Details, LanguageId);
     end;
     if StyleId <> '' then
-      ApplyAppStyle(Folder, Style, False);
+      ApplyAppStyle(Folder, Style, False, var Kept);
     var Made := autofree TStringList.Create;
     FindFilesBelow(Folder, '*.form', Made);
     TidyNewForms(Made.ToStringArray);
@@ -11052,10 +11082,7 @@ begin
     Halt(0);
   except
     on E: Exception do
-    begin
-      WriteLn('new: ', E.Message);
-      Halt(1);
-    end;
+      FailCommand('new', E.Message);
   end;
 end;
 
@@ -11086,7 +11113,10 @@ begin
     else if Argument = '--create' then
       Create := True
     else if Argument = '--json' then
-      Json := True
+    begin
+      Json := True;
+      JsonOut := True;
+    end
     else if Kind = '' then
       Kind := Argument
     else if Name = '' then
@@ -11124,10 +11154,7 @@ begin
     Halt(0);
   except
     on E: Exception do
-    begin
-      WriteLn('add: ', E.Message);
-      Halt(1);
-    end;
+      FailCommand('add', E.Message);
   end;
 end;
 
@@ -11141,7 +11168,10 @@ begin
   begin
     var Argument := ParamStr(I);
     if Argument = '--json' then
-      Json := True
+    begin
+      Json := True;
+      JsonOut := True;
+    end
     else if Argument.StartsWith('--lang=') then
       Language := LowerCase(Copy(Argument, Length('--lang=') + 1, MaxInt))
     else
@@ -11169,22 +11199,20 @@ begin
       var Folder := ExpandFileName(if Word = '' then GetCurrentDir else Word);
       if IsProjectFileName(Folder) and FileExists(Folder) then
         Folder := ExtractFileDir(Folder);
-      var Sheet := ApplyAppStyle(Folder, Style, True);
+      var Kept: string;
+      var Sheet := ApplyAppStyle(Folder, Style, True, Kept);
       if Json then
       begin
         var Doc := autofree JsonObjectOf(['ok', True, 'style', Style.Id, 'file', Sheet]);
         WriteLn(Doc.ToJSON(True));
       end
       else
-        WriteLn('style: ', Style.Id, ' -> ', Sheet, ' (what was there: app.css.bak)');
+        WriteLn('style: ', Style.Id, ' -> ', Sheet, if Kept <> '' then ' (what was there: app.css.bak)' else '');
     end;
     Halt(0);
   except
     on E: Exception do
-    begin
-      WriteLn('style: ', E.Message);
-      Halt(1);
-    end;
+      FailCommand('style', E.Message);
   end;
 end;
 
@@ -11251,10 +11279,7 @@ begin
     Halt(0);
   except
     on E: Exception do
-    begin
-      WriteLn(ACommand, ': ', E.Message);
-      Halt(1);
-    end;
+      FailCommand(ACommand, E.Message);
   end;
 end;
 
@@ -11290,10 +11315,7 @@ begin
     Halt(0);
   except
     on E: Exception do
-    begin
-      WriteLn('info: ', E.Message);
-      Halt(1);
-    end;
+      FailCommand('info', E.Message);
   end;
 end;
 
@@ -11316,7 +11338,10 @@ begin
   var Json := False;
   for var I := 2 to ParamCount do
     if ParamStr(I) = '--json' then
-      Json := True
+    begin
+      Json := True;
+      JsonOut := True;
+    end
     else
       Project := ExpandFileName(ParamStr(I));
   if IsProjectFileName(Project) and FileExists(Project) then

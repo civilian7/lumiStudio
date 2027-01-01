@@ -124,6 +124,7 @@ IdeStrings.SOptionsProjectsFolder=Varsayılan proje klasörü
 IdeStrings.SOptionsWorkingFolder=Varsayılan çalışma klasörü (projenin klasörü önceliklidir; proje klasörüne göre)
 IdeStrings.SNewProjectStyle=Stil
 IdeStrings.SStyleApplied=Stil uygulandı: %s (%s; önceki sayfa app.css.bak)
+IdeStrings.SStyleAppliedOnly=Stil uygulandı: %s (%s)
 IdeStrings.SNewProjectCaption=Yeni Proje
 IdeStrings.SOptionsDefaultFolders=Varsayılan Klasörler
 IdeStrings.SOptionsFileAssociationPage=Dosya İlişkilendirme

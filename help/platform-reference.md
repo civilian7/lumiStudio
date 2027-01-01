@@ -83,18 +83,24 @@ bin\lumi new <Name> [folder] [--kind=app|console|test|library|activex|package | 
                                    %LOCALAPPDATA%\Lumi\lumiStudio\AGENTS.md is used instead of it
 bin\lumi style list [--json]        the looks a program can take (default, rounded, flat, compact, contrast, ocean)
 bin\lumi style apply <id> [project]
-                                   the project's app.css replaced with the look's; what was there: app.css.bak
+                                   the project's app.css replaced with the look's; a sheet of your own that was there:
+                                   app.css.bak (an older one of those: app.css.bak1, ...)
 bin\lumi add form|frame|datamodule|dialog|unit|test <Name> [project]
                                    into the project: the files and the program's uses clause (a data module is
                                    made as the program starts, a form with --create); into a package's contains. dialog:
                                    --template=ok|login|about|duallist, the object repository's forms. test <Unit>: <Unit>Tests in
-                                   tests\ (--tests=folder), its test marked not written
+                                   tests\ (--tests=folder), its test marked not written. A name that cannot be one is
+                                   refused (new and rename too): a reserved word, the program's own, a unit of the
+                                   platform (SysUtils)
 bin\lumi remove <Unit|Form> [project] [--delete]
                                    out of the project: the uses clause, CreateForm, a package's contains; the files
-                                   stay unless --delete. Units that still use it are named
+                                   stay unless --delete, which takes the project's own files only and refuses while a
+                                   test uses the unit. Units that still use it are named
 bin\lumi rename <Old> <New> [project] [--unit=name]
                                    a unit, or a form with its class, variable and the unit named after it, in every
-                                   source of the project and its tests; comments and texts (a Caption) stay
+                                   source of the project, its tests and its packages; comments and texts (a Caption)
+                                   stay, and so does a member of a class called the same. add, remove and rename do
+                                   all of it or nothing, and keep a source in the encoding it is in
 bin\lumi info [project] [--json]     name, kind, main file, configurations, version, output folder, units and forms
 bin\lumi debug [project] [--break=File.pas:line ...] [--eval=expr ...] [--hits=n] [--timeout=seconds] [-- arguments]
                                    a debug build run under lumidbg: at each breakpoint and exception the call stack,
@@ -233,7 +239,7 @@ default one) and shows its output; lumiStudio runs and debugs it there as well (
 
 How controls look is CSS, not properties. A program made by `lumi new` or File > New has its sheet in
 `app.css`. Ready-made ones are chosen in the New Project window or with `--style=id`, and put on an existing
-project with Project > Style or `lumi style apply` (the sheet that was there is kept as `app.css.bak`).
+project with Project > Style or `lumi style apply` (a sheet of your own that was there is kept as `app.css.bak`).
 They are in `data/styles`.
 
 The cascade, later winning:

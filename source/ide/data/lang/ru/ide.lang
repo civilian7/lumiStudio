@@ -124,6 +124,7 @@ IdeStrings.SOptionsProjectsFolder=Папка проектов по умолча�
 IdeStrings.SOptionsWorkingFolder=Рабочая папка по умолчанию (папка проекта имеет приоритет; относительно папки проекта)
 IdeStrings.SNewProjectStyle=Стиль
 IdeStrings.SStyleApplied=Стиль применён: %s (%s; прежняя таблица — app.css.bak)
+IdeStrings.SStyleAppliedOnly=Стиль применён: %s (%s)
 IdeStrings.SNewProjectCaption=Новый проект
 IdeStrings.SOptionsDefaultFolders=Папки по умолчанию
 IdeStrings.SOptionsFileAssociationPage=Сопоставление файлов

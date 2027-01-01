@@ -62,7 +62,7 @@ implementation
 
 {$REGION 'uses'}
 uses
-  System.Classes, System.IOUtils, System.Json, LumiProjectFile, LumiNewUnit, LumiData;
+  System.Classes, System.IOUtils, System.Json, LumiProjectFile, LumiNewUnit, LumiData, LumiNames;
 {$ENDREGION}
 
 const
@@ -282,11 +282,12 @@ begin
     Result := '';
 end;
 
-{ AFolder made for a new project called AName; raises when it can not be one }
-procedure MakeProjectFolder(const AFolder, AName: string);
+{ AFolder made for a new project called AName, whose units and forms will be ATaken; raises when it can not be one }
+procedure MakeProjectFolder(const AFolder, AName: string; const ATaken: TArray<string>);
 begin
-  if not IsValidIdent(AName) then
-    raise Exception.Create(AName + ' is not a name a program can have');
+  CheckNewName(AName);
+  if MatchText(AName, ATaken) then
+    raise Exception.Create('the program cannot be called ' + AName + ': the new project has a unit or a form of that name');
   if FileExists(AFolder) or (DirectoryExists(AFolder) and
     (Length(TDirectory.GetFileSystemEntries(AFolder)) > 0)) then
     raise Exception.Create(AFolder + ' is there already and is not empty');
@@ -300,6 +301,15 @@ begin
   if not DirectoryExists(Shipped) then
     Shipped := ExpandFileName(ABin + '..\source\ide\data\projects');
   Result := FindTemplates([Shipped, UserTemplatesFolder], ALanguage);
+end;
+
+{ the names of the units ATemplate brings }
+function TemplateNames(const ATemplate: TProjectTemplate; const ADetails: TNewProjectDetails): TArray<string>;
+begin
+  Result := nil;
+  for var Target in ATemplate.FileTargets do
+    if SameText(ExtractFileExt(Target), '.pas') then
+      Result := Result + [ChangeFileExt(ExtractFileName(PlaceheldName(Target, ADetails).Replace('/', '\')), '')];
 end;
 
 procedure CreateFromTemplate(const AFolder: string; const ATemplate: TProjectTemplate; const ADetails: TNewProjectDetails;
@@ -318,17 +328,19 @@ begin
   else if Generator <> '' then
     raise Exception.Create('the template ' + ATemplate.Id + ' has an unknown generator: ' + ATemplate.Generator);
 
+  if (Kind <> '') and MatchText(ADetails.Name, TemplateNames(ATemplate, ADetails)) then
+    raise Exception.Create('the program cannot be called ' + ADetails.Name + ': the template has a unit of that name');
   if Kind <> '' then
     CreateNewProject(AFolder, ADetails.Name, Kind, ABin, ADetails.Title, ADetails.Description)
   else
-    MakeProjectFolder(AFolder, ADetails.Name);
+    MakeProjectFolder(AFolder, ADetails.Name, TemplateNames(ATemplate, ADetails));
   CopyTemplateFiles(ATemplate, AFolder, ADetails);
 
   if not HasProjectFile(AFolder) then
   begin
     if ATemplate.Main = '' then
       raise Exception.Create('the template ' + ATemplate.Id + ' has no "main" and no project file');
-    var Main := ExtractFileName(Placeheld(ATemplate.Main, ADetails).Replace('/', '\'));
+    var Main := ExtractFileName(PlaceheldName(ATemplate.Main, ADetails).Replace('/', '\'));
     TFile.WriteAllText(NewProjectFileOf(AFolder, ADetails.Name), NewProjectSettingsText(Main, '') + sLineBreak, TEncoding.UTF8);
   end;
 
@@ -394,7 +406,14 @@ begin
   var Kind := LowerCase(AKind);
   if not MatchStr(Kind, NewProjectKinds) then
     raise Exception.Create('kind: ' + string.Join(', ', NewProjectKinds));
-  MakeProjectFolder(AFolder, AName);
+  var Taken: TArray<string> := nil;
+  match Kind of
+    'app': Taken := ['MainUnit', 'MainForm'];
+    'activex': Taken := ['Unit1', 'Form1'];
+    'test': Taken := ['SampleTests'];
+    _: ;
+  end;
+  MakeProjectFolder(AFolder, AName, Taken);
 
   var Main := AName + (if Kind = 'package' then PackageFileExtension else ProgramFileExtension);
   var Settings := NewProjectSettingsText(Main, '');

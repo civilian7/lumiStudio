@@ -124,6 +124,7 @@ IdeStrings.SOptionsProjectsFolder=既定のプロジェクトフォルダー
 IdeStrings.SOptionsWorkingFolder=既定の作業フォルダー (プロジェクトの指定が優先。相対パスはプロジェクトフォルダー基準)
 IdeStrings.SNewProjectStyle=スタイル
 IdeStrings.SStyleApplied=スタイルを適用しました: %s (%s、以前のシートは app.css.bak)
+IdeStrings.SStyleAppliedOnly=スタイルを適用しました: %s (%s)
 IdeStrings.SNewProjectCaption=プロジェクトの新規作成
 IdeStrings.SOptionsDefaultFolders=既定のフォルダー
 IdeStrings.SOptionsFileAssociationPage=ファイルの関連付け

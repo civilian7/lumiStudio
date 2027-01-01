@@ -165,6 +165,7 @@ resourcestring
   SOptionsProjectsFolder = '기본 프로젝트 폴더';
   SNewProjectStyle = '스타일';
   SStyleApplied = '스타일을 적용했습니다: %s (%s, 전에 있던 것은 app.css.bak)';
+  SStyleAppliedOnly = '스타일을 적용했습니다: %s (%s)';
   SOptionsWorkingFolder = '기본 작업 폴더 (프로젝트의 작업 폴더가 있으면 그 값, 상대 경로는 프로젝트 폴더 기준)';
   SNewProjectCaption = '새 프로젝트';
   SRepositoryPlace = '위치';
@@ -1497,7 +1498,7 @@ uses
 {$ENDREGION}
 
 const
-  IdeStringItems: array[0..1468] of TResStringItem = (
+  IdeStringItems: array[0..1469] of TResStringItem = (
     (Res: @SOutsideReviewRevert; Name: 'SOutsideReviewRevert'),
     (Res: @SOutsideReviewBaseline; Name: 'SOutsideReviewBaseline'),
     (Res: @SRepositoryPlace; Name: 'SRepositoryPlace'),
@@ -1830,6 +1831,7 @@ const
     (Res: @SOptionsWorkingFolder; Name: 'SOptionsWorkingFolder'),
     (Res: @SNewProjectStyle; Name: 'SNewProjectStyle'),
     (Res: @SStyleApplied; Name: 'SStyleApplied'),
+    (Res: @SStyleAppliedOnly; Name: 'SStyleAppliedOnly'),
     (Res: @SNewProjectCaption; Name: 'SNewProjectCaption'),
     (Res: @SOptionsDefaultFolders; Name: 'SOptionsDefaultFolders'),
     (Res: @SOptionsFileAssociationPage; Name: 'SOptionsFileAssociationPage'),

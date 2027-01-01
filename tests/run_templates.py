@@ -81,6 +81,33 @@ if folder:
     check(settings.get('title') == 'The Greeter' and settings.get('versionInfo', {}).get('version') == '2.1.0',
           'user template: the details in the project file', str(settings))
 
+# details with the characters the files they go in give a meaning: quotes, backslashes, and what a folder cannot have
+TITLE = 'Stock: "A" \\ it\'s?'
+odd = WORK / 'appdata' / 'Lumi' / 'lumiStudio' / 'projects' / 'quoted'
+odd.mkdir()
+(odd / 'template.json').write_text(json.dumps({
+    'title': 'Quoted', 'main': '$(Name).fpr',
+    'files': {'$(Name).fpr': 'Program.fpr', 'data.json': 'data.json', '$(Title).txt': 'title.txt'}}), encoding='utf-8')
+(odd / 'Program.fpr').write_text("program $(Name);\n\n{$APPTYPE CONSOLE}\n\n{ $(Company) }\nuses\n  System.AppInfo;\n\nbegin\n"
+                                 "  WriteLn('$(Title)');\n  TAppInfo.Company := 'b: c ';\n  TAppInfo.Title := 'x: \"y\"?.';\n"
+                                 "  WriteLn(TAppInfo.Paths.SettingsFile('a') <> '');\n  WriteLn(TAppInfo.Paths.Data);\nend.\n", encoding='utf-8')
+(odd / 'data.json').write_text('{"title": "$(Title)"}\n', encoding='utf-8')
+(odd / 'title.txt').write_text('$(Title)\n', encoding='utf-8')
+folder = made('Quoted', 'details with quotes', '--template=quoted', '--title=' + TITLE, '--company=C {a} \\n', '--lang=en')
+if folder:
+    run = subprocess.run([str(folder / 'out' / 'Quoted.exe')], capture_output=True, timeout=60,
+                         env=dict(ENV, PATH=str(ROOT / 'bin') + ';' + ENV['PATH']))
+    lines = run.stdout.decode('utf-8', errors='replace').splitlines()
+    check(run.returncode == 0 and lines[:2] == [TITLE, 'TRUE'], 'quotes: a text of the program', str(lines))
+    check(len(lines) == 3 and not set(':*?"<>|/') & set(lines[2][2:]), 'a title that is no folder name: the folders are', str(lines))
+    check(json.loads((folder / 'data.json').read_text(encoding='utf-8-sig'))['title'] == TITLE, 'quotes: a JSON file')
+    check((folder / 'Stock_ _A_ _ it\'s_.txt').read_text(encoding='utf-8-sig').strip() == TITLE, 'quotes: a file name',
+          str(list(folder.iterdir())))
+for template in ('DbApp', 'SidebarApp'):
+    folder = made('Odd' + template, template + ' with an odd title', '--template=' + template, '--title=' + TITLE, '--lang=en')
+    check(folder and 'Caption = "Stock: \\"A\\" \\\\ it\'s?"' in (folder / 'MainUnit.form').read_text(encoding='utf-8-sig'),
+          template + ': the title in its form')
+
 code, out = lumi('new', 'Nothing', '--template=nosuch')
 check(code == 1 and not (WORK / 'Nothing').exists(), 'new: an unknown template makes nothing', out)
 code, out = lumi('new', 'Both', '--kind=app', '--template=ShellApp')
