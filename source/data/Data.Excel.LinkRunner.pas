@@ -82,8 +82,9 @@ type
     class function RunSheet(AProvider: IDatabaseProvider; const ALink: TExcelLink; const ASheet: TExcelLinkSheet; const AData: TArray<TArray<string>>): TExcelLinkResult; static;
 
     /// <summary>
-    ///   Loads an Excel file by streaming row by row. Memory = one row + 1000-row transaction batch.
-    ///   No memory burden even with over a million rows of data. AProgress(curr) progress callback.
+    ///   Loads an Excel file by streaming row by row, and commits every 1000 rows: an error leaves the rows committed
+    ///   before it. A replacement (elpReplace) is one transaction instead: an error, one raised by AProgress too, leaves
+    ///   the table as it was. AProgress gets the number of rows inserted so far, every 1000 rows and at the end.
     /// </summary>
     class function RunSheetStreaming(AProvider: IDatabaseProvider; const ALink: TExcelLink; const ASheet: TExcelLinkSheet; const AProgress: TProc<Integer>): TExcelLinkResult; static;
 
@@ -97,6 +98,7 @@ implementation
 
 {$REGION 'uses'}
 uses
+  System.Csv,
   System.DateUtils,
   System.Math,
   System.Log,
@@ -358,127 +360,43 @@ begin
 end;
 
 class function TExcelLinkRunner.ReadCsvData(const AFilePath: string; AHeaderRow: Integer; out AHeaders: TArray<string>): TArray<TArray<string>>;
-var
-  LText: string;
-  LLines: TArray<string>;
-  LIsTab: Boolean;
-  LDelim: Char;
-  LRowList: TList<TArray<string>>;
-
-  function ParseCsvLine(const ALine: string): TArray<string>;
-  var
-    LBuf: TStringBuilder;
-    LSL: TStringList;
-    LInQuote: Boolean;
-    K: Integer;
-  begin
-    LSL := TStringList.Create;
-    LBuf := TStringBuilder.Create;
-    try
-      LInQuote := False;
-      K := 1;
-      while K <= Length(ALine) do
-      begin
-        if LInQuote then
-        begin
-          if (ALine[K] = '"') and (K < Length(ALine)) and (ALine[K+1] = '"') then
-          begin
-            LBuf.Append('"');
-            Inc(K, 2);
-          end
-          else
-          if ALine[K] = '"' then
-          begin
-            LInQuote := False;
-            Inc(K);
-          end
-          else
-          begin
-            LBuf.Append(ALine[K]);
-            Inc(K);
-          end;
-        end
-        else
-        begin
-          if ALine[K] = '"' then
-          begin
-            LInQuote := True;
-            Inc(K);
-          end
-          else
-          if ALine[K] = LDelim then
-          begin
-            LSL.Add(LBuf.ToString);
-            LBuf.Clear;
-            Inc(K);
-          end
-          else
-          begin
-            LBuf.Append(ALine[K]);
-            Inc(K);
-          end;
-        end;
-      end;
-
-      LSL.Add(LBuf.ToString);
-      Result := LSL.ToStringArray;
-    finally
-      LSL.Free;
-      LBuf.Free;
-    end;
-  end;
-
 begin
   Result := nil;
   AHeaders := nil;
   if not FileExists(AFilePath) then
     Exit;
 
-  { TFile.ReadAllText 가 BOM 자동 처리 }
-  LText := TFile.ReadAllText(AFilePath, TEncoding.UTF8);
-  if LText = '' then
-    Exit;
-
-  LIsTab := SameText(ExtractFileExt(AFilePath), '.tsv');
-  if LIsTab then
-    LDelim := #9
-  else
-    LDelim := ',';
-
-  LLines := LText.Replace(#13#10, #10).Replace(#13, #10).Split([#10]);
-  while (Length(LLines) > 0) and (LLines[High(LLines)] = '') do
-    SetLength(LLines, Length(LLines) - 1);
-
   if AHeaderRow <= 0 then
     AHeaderRow := 1;
 
-  if AHeaderRow > Length(LLines) then
-    Exit;
+  var LOptions := if SameText(ExtractFileExt(AFilePath), '.tsv') then TCsvOptions.Tsv else TCsvOptions.Default;
 
-  AHeaders := ParseCsvLine(LLines[AHeaderRow - 1]);
+  { without an encoding: by the byte order mark, else UTF-8 when the bytes are that, else the ANSI code page, in which
+    Excel saves "CSV" }
+  var LReader := autofree TCsvReader.FromString(TFile.ReadAllText(AFilePath), LOptions);
+  var LRows := autofree TList<TArray<string>>.Create;
+  var LRecord := 0;
+  while LReader.Next do
+  begin
+    Inc(LRecord);
+    if LRecord < AHeaderRow then
+      Continue;
 
-  LRowList := TList<TArray<string>>.Create;
-  try
-    for var I := AHeaderRow to High(LLines) do
+    if LRecord = AHeaderRow then
     begin
-      var LRow := ParseCsvLine(LLines[I]);
-      var LHas := False;
-      for var J := 0 to High(LRow) do
-      begin
-        if LRow[J] <> '' then
-        begin
-          LHas := True;
-          Break;
-        end;
-      end;
-
-      if LHas then
-        LRowList.Add(LRow);
+      AHeaders := LReader.Current;
+      Continue;
     end;
-    Result := LRowList.ToArray;
-  finally
-    LRowList.Free;
+
+    for var LField in LReader.Current do
+      if LField <> '' then
+      begin
+        LRows.Add(LReader.Current);
+        Break;
+      end;
   end;
+
+  Result := LRows.ToArray;
 end;
 
 class function TExcelLinkRunner.ReadFileData(const AFilePath, ASheetName: string; AHeaderRow: Integer; out AHeaders: TArray<string>): TArray<TArray<string>>;
@@ -1088,19 +1006,23 @@ begin
           LValues.Free;
         end;
 
-        { 1000행마다 commit + 다음 트랜잭션 시작 — 메모리 + WAL 부담 줄임 }
+        { a replacement stays one transaction: committed in parts, an error further down would leave the first rows of
+          the new table and none of the old one }
+        if (ALink.Policy = elpReplace) and (LBatchCount >= CBatchSize) then
+        begin
+          LBatchCount := 0;
+          if Assigned(AProgress) then
+            AProgress(Result.RowsInserted);
+          Continue;
+        end;
+
+        { otherwise every 1000 rows are committed, which keeps the log of the server small }
         if LBatchCount >= CBatchSize then
         begin
           for var LReason in LSaving.Replay do
           begin
             Dec(Result.RowsInserted);
             Reject(Result, 'INSERT 실패: ' + LReason);
-          end;
-          { a replacement goes on until there is a row to put in the place of the old ones }
-          if (Result.RowsInserted = 0) and (ALink.Policy = elpReplace) then
-          begin
-            LBatchCount := 0;
-            Continue;
           end;
           LSaving.Commit;
           LCommitted := Result.RowsInserted;

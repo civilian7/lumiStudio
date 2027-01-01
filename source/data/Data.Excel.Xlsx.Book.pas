@@ -61,6 +61,10 @@ type
     R1, C1, R2, C2: Integer;
   end;
 
+  /// <summary>What a number format shows of a serial number: no date or time, a day (with or without a time), a time of
+  /// day alone, or hours, minutes or seconds that count on past the day, as [h]:mm.</summary>
+  TXlsxTimeStyle = (xtsNone, xtsDate, xtsClock, xtsElapsed);
+
   TXlsxBook = class;
 
   /// <summary>One row — cells laid out in column order.</summary>
@@ -187,6 +191,8 @@ type
     function SharedString(AIndex: Int64): string;
     /// <summary>Whether this cell format is a date/time display format.</summary>
     function IsDateStyle(AStyle: Integer): Boolean;
+    /// <summary>What a cell format shows of a serial number: see <see cref="TXlsxTimeStyle"/>.</summary>
+    function TimeStyle(AStyle: Integer): TXlsxTimeStyle;
 
     /// <exception cref="EXlsxError">When it is an opened workbook or the name violates Excel's rules.</exception>
     procedure AddSheet(const AName: string);
@@ -233,6 +239,10 @@ function XlsxFormatG15(AValue: Double): string;
 function XlsxFormatRoundTrip(AValue: Double): string;
 /// <summary>Whether a user display format is a date/time.</summary>
 function XlsxIsDateFormatCode(const ACode: string): Boolean;
+/// <summary>Tells of a user display format which date letters (d m y h s, in lower case) its first section has, and
+/// whether one of them counts on past the day: [h]:mm shows 26:30.</summary>
+/// <returns>False if it is no date/time format.</returns>
+function XlsxReadDateFormat(const ACode: string; out ALetters: string; out AIsElapsed: Boolean): Boolean;
 /// <summary>Whether a built-in format number is a date/time.</summary>
 function XlsxIsBuiltinDateFormat(AId: Integer): Boolean;
 /// <summary>Reads decimal real text (xsd:double — sign, decimal point, exponent) with correct rounding. False if
@@ -740,7 +750,17 @@ end;
 
 function XlsxIsDateFormatCode(const ACode: string): Boolean;
 begin
-  // 따옴표 글자·[색]·\x·_x·*x 를 건너뛰고 첫 구역에서 d m y h s 를 찾는다.
+  var LLetters: string;
+  var LIsElapsed: Boolean;
+  Result := XlsxReadDateFormat(ACode, LLetters, LIsElapsed);
+end;
+
+function XlsxReadDateFormat(const ACode: string; out ALetters: string; out AIsElapsed: Boolean): Boolean;
+begin
+  ALetters := '';
+  AIsElapsed := False;
+
+  // d m y h s of the first section, past "text", [Color], \x, _x and *x
   var I := 1;
   var LLen := Length(ACode);
   while I <= LLen do
@@ -787,12 +807,13 @@ begin
         Break;
       end;
 
-      // [h]·[mm]·[ss] 는 경과 시간 — 시각으로 본다. [Red]·[$-412] 는 건너뛴다.
-      // 글자 하나가 되풀이될 때만이다: [Magenta] 는 색이다.
+      // [h], [mm] and [ss] are elapsed time; [Red] and [$-412] are skipped. Only one letter repeated counts:
+      // [Magenta] is a color.
       var LInside := LowerCase(Copy(ACode, I + 1, J - I - 1));
       if (LInside <> '') and CharInSet(LInside[1], ['h', 'm', 's']) and (LInside = StringOfChar(LInside[1], Length(LInside))) then
       begin
-        Exit(True);
+        AIsElapsed := True;
+        ALetters := ALetters + LInside;
       end;
 
       I := J + 1;
@@ -801,13 +822,13 @@ begin
 
     if CharInSet(LCh, ['d', 'D', 'm', 'M', 'y', 'Y', 'h', 'H', 's', 'S']) then
     begin
-      Exit(True);
+      ALetters := ALetters + LowerCase(LCh);
     end;
 
     Inc(I);
   end;
 
-  Result := False;
+  Result := ALetters <> '';
 end;
 
 // 엑셀 시트 이름 규칙 — 1~31자, []:*?/\ 없음, 따옴표로 시작·끝나지 않음.
@@ -2027,6 +2048,47 @@ begin
   else
   begin
     Result := '';
+  end;
+end;
+
+function TXlsxBook.TimeStyle(AStyle: Integer): TXlsxTimeStyle;
+begin
+  Result := xtsNone;
+  if not IsDateStyle(AStyle) then
+  begin
+    Exit;
+  end;
+
+  var LFmtId := FXfNumFmt[AStyle];
+  var LCode: string;
+  if not FNumFmts.TryGetValue(LFmtId, LCode) then
+  begin
+    { built in: h:mm and its like, [h]:mm:ss, and mm:ss with and without tenths }
+    case LFmtId of
+      18..21, 32, 33, 45, 47: Result := xtsClock;
+      46: Result := xtsElapsed;
+    else
+      Result := xtsDate;
+    end;
+    Exit;
+  end;
+
+  var LLetters: string;
+  var LIsElapsed: Boolean;
+  XlsxReadDateFormat(LCode, LLetters, LIsElapsed);
+  if LIsElapsed then
+  begin
+    Result := xtsElapsed;
+  end
+  else
+  { an m is a month, unless there are hours or seconds beside it }
+  if LLetters.Contains('y') or LLetters.Contains('d') or not (LLetters.Contains('h') or LLetters.Contains('s')) then
+  begin
+    Result := xtsDate;
+  end
+  else
+  begin
+    Result := xtsClock;
   end;
 end;
 

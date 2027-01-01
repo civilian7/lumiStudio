@@ -135,6 +135,10 @@ function XLSX_GetCellAsFloat(ASheet: HXlsxSheet; ARow, ACol: Integer): Double;
 /// (serial below 60) and for the 1904 system.</summary>
 /// <remarks>Warning: the date format is not checked. Returns 0.0 if the value is 0 or cannot be read.</remarks>
 function XLSX_GetCellAsDate(ASheet: HXlsxSheet; ARow, ACol: Integer): Double;
+/// <summary>Returns a date cell that holds a time and no day as text: hh:nn:ss, to the nearest second. In an elapsed
+/// format such as [h]:mm the hours go on past 24 (26:30:00). Returns '' for any other cell.</summary>
+/// <remarks>A time of day is a serial below 1, which <c>XLSX_GetCellAsDate</c> gives as a day of 1899 or 1904.</remarks>
+function XLSX_GetCellAsTimeText(ASheet: HXlsxSheet; ARow, ACol: Integer): string;
 /// <summary>Returns 1 if the cell value is empty, 0 if there is a value.</summary>
 /// <remarks>Warning: returns 1 even for a wrong sheet handle or coordinates out of range.</remarks>
 function XLSX_IsCellEmpty(ASheet: HXlsxSheet; ARow, ACol: Integer): Integer;
@@ -854,6 +858,40 @@ begin
   end;
 
   Result := LSerial;
+end;
+
+function XLSX_GetCellAsTimeText(ASheet: HXlsxSheet; ARow, ACol: Integer): string;
+const
+  LAST_SECOND = 86399;
+begin
+  Result := '';
+  var LHandle: TSheetHandle;
+  var LCell := CellOf(ASheet, ARow, ACol, LHandle);
+  if (LCell = nil) or not (LCell.Kind in [xckInt, xckFloat]) then
+  begin
+    Exit;
+  end;
+
+  var LSerial := XLSX_GetCellAsFloat(ASheet, ARow, ACol);
+  var LStyle := LHandle.Book.TimeStyle(LCell.Style);
+  if (LStyle = xtsNone) or (LSerial < 0) or (LSerial >= 1) and (LStyle <> xtsElapsed) then
+  begin
+    Exit;
+  end;
+
+  { a format with a day shows one: 0 is no value yet, and in the 1904 system the first day is below 1 }
+  if (LStyle = xtsDate) and ((LSerial = 0) or LHandle.Book.Date1904) then
+  begin
+    Exit;
+  end;
+
+  var LSeconds: Int64 := Round(LSerial * 86400);
+  if (LStyle <> xtsElapsed) and (LSeconds > LAST_SECOND) then
+  begin
+    LSeconds := LAST_SECOND;
+  end;
+
+  Result := Format('%.2d:%.2d:%.2d', [LSeconds div 3600, LSeconds div 60 mod 60, LSeconds mod 60]);
 end;
 
 function XLSX_IsCellEmpty(ASheet: HXlsxSheet; ARow, ACol: Integer): Integer;

@@ -77,7 +77,8 @@ type
     /// <summary>
     ///   Reads one cell value as a string (usable from outside).
     /// </summary>
-    /// <remarks>Warning: a long cell (over 4095 characters) is read again with a larger buffer — returning an
+    /// <remarks>A date cell is yyyy-mm-dd, with hh:nn:ss when it has a time. A time without a day is hh:nn:ss, and in an
+    /// elapsed format such as [h]:mm its hours go on past 24. Warning: a long cell (over 4095 characters) is read again with a larger buffer — returning an
     /// empty value would count it as NULL and make MaxLen too small.</remarks>
     class function ReadCellAsString(ASheet: HXlsxSheet; ARow, ACol: Integer): string; static;
     /// <summary>
@@ -121,6 +122,11 @@ begin
   { 주의: 날짜 셀은 저장된 값이 일련번호다 — 그대로 읽으면 46021.5 가 날짜 열에 들어간다. }
   if XLSX_GetCellType(ASheet, ARow, ACol) = XLSX_CELL_DATE then
   begin
+    { a time without a day: the serial below 1 would be given the first day of the calendar }
+    var LTime := XLSX_GetCellAsTimeText(ASheet, ARow, ACol);
+    if LTime <> '' then
+      Exit(LTime);
+
     var LSerial := XLSX_GetCellAsDate(ASheet, ARow, ACol);
     if LSerial >= 1 then
     begin
@@ -266,7 +272,11 @@ begin
         XLSX_CELL_BOOLEAN:
           Inc(ACol.TypeStats.BoolCount);
         XLSX_CELL_DATE:
-          Inc(ACol.TypeStats.DateCount);
+          { a time alone does not go into a date column }
+          if XLSX_GetCellAsTimeText(ASheet, LRow, AColIdx + 1) <> '' then
+            Inc(ACol.TypeStats.TextCount)
+          else
+            Inc(ACol.TypeStats.DateCount);
         XLSX_CELL_STRING, XLSX_CELL_FORMULA:
           begin
             { 텍스트 셀이지만 숫자/Bool/날짜 패턴인지 추가 검사 }

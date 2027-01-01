@@ -155,9 +155,15 @@ begin
     Exit;
   end;
 
-  { 주의: 날짜만 값으로 푼다. 직렬 숫자를 그대로 내면 '45678' 이 되어 사람이 읽을 수 없다. }
+  { only a date is decoded: its serial number, 45678, tells a reader nothing. A time without a day is a time }
   if LKind = XLSX_CELL_DATE then
   begin
+    Result := XLSX_GetCellAsTimeText(ASheet, ARow, ACol);
+    if Result <> '' then
+    begin
+      Exit;
+    end;
+
     var LSerial := XLSX_GetCellAsDate(ASheet, ARow, ACol);
     if LSerial > 0 then
     begin

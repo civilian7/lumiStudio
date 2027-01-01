@@ -14,6 +14,7 @@ uses
   System.SysUtils,
   System.Classes,
   System.Diagnostics,
+  System.Zip,
   Data.DB,
   Data.MemoryDataSet,
   Data.Sql.Provider,
@@ -2994,6 +2995,153 @@ begin
   end;
 end;
 
+{ A workbook as Excel writes one: a column "name" of numbers, each in a format. NewBook cannot give a cell a format }
+function FormattedBook(const AValues, AFormats: TArray<string>; ADate1904: Boolean): string;
+const
+  Main = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+  Rels = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+  Package = 'http://schemas.openxmlformats.org/package/2006/';
+begin
+  Result := ExtractFilePath(ParamStr(0)) + 'formats.xlsx';
+  DeleteFile(Result);
+  var Formats := '';
+  var Styles := '';
+  var Rows := '<row r="1"><c r="A1" t="str"><v>name</v></c></row>';
+  for var I := 0 to High(AValues) do
+  begin
+    Formats := Formats + Format('<numFmt numFmtId="%d" formatCode="%s"/>', [200 + I, AFormats[I]]);
+    Styles := Styles + Format('<xf numFmtId="%d" fontId="0" fillId="0" borderId="0" applyNumberFormat="1"/>', [200 + I]);
+    Rows := Rows + Format('<row r="%d"><c r="A%d" s="%d"><v>%s</v></c></row>', [I + 2, I + 2, I + 1, AValues[I]]);
+  end;
+  var Zip := autofree TZipFile.Create;
+  Zip.Open(Result, zmWrite);
+  Zip.Add(TEncoding.UTF8.GetBytes('<Types xmlns="' + Package + 'content-types"><Default Extension="rels" ContentType="application/' +
+    'vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>' +
+    '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>' +
+    '</Types>'), '[Content_Types].xml');
+  Zip.Add(TEncoding.UTF8.GetBytes('<Relationships xmlns="' + Package + 'relationships"><Relationship Id="rId1" Type="' + Rels +
+    '/officeDocument" Target="xl/workbook.xml"/></Relationships>'), '_rels/.rels');
+  Zip.Add(TEncoding.UTF8.GetBytes('<Relationships xmlns="' + Package + 'relationships"><Relationship Id="rId1" Type="' + Rels +
+    '/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="' + Rels +
+    '/styles" Target="styles.xml"/></Relationships>'), 'xl/_rels/workbook.xml.rels');
+  Zip.Add(TEncoding.UTF8.GetBytes('<workbook xmlns="' + Main + '" xmlns:r="' + Rels + '"><workbookPr date1904="' +
+    (if ADate1904 then '1' else '0') + '"/><sheets><sheet name="Sheet1" sheetId="1" r:id="rId1"/></sheets></workbook>'),
+    'xl/workbook.xml');
+  Zip.Add(TEncoding.UTF8.GetBytes('<styleSheet xmlns="' + Main + '"><numFmts>' + Formats + '</numFmts><cellXfs><xf numFmtId="0"/>' +
+    Styles + '</cellXfs></styleSheet>'), 'xl/styles.xml');
+  Zip.Add(TEncoding.UTF8.GetBytes('<worksheet xmlns="' + Main + '"><sheetData>' + Rows + '</sheetData></worksheet>'),
+    'xl/worksheets/sheet1.xml');
+  Zip.Close;
+end;
+
+{ a time of day has no day, and the hours of [h]:mm go on past 24 }
+procedure CheckExcelTimes;
+
+  function Imported(const AValues, AFormats: TArray<string>; ADate1904: Boolean): string;
+  begin
+    var FileName := FormattedBook(AValues, AFormats, ADate1904);
+    var Headers: TArray<string>;
+    Result := '';
+    for var Row in TExcelLinkRunner.ReadFileData(FileName, 'Sheet1', 1, Headers) do
+      Result := Result + (if Result = '' then '' else '|') + Row[0];
+    DeleteFile(FileName);
+  end;
+
+begin
+  var Found := Imported(['0.354166666666667', '1.10416666666667', '0.5', '0', '0.999999', '46021.8785532407', '46021', '1'],
+    ['hh:mm:ss', '[h]:mm:ss', 'h:mm AM/PM', 'h:mm', 'h:mm', 'yyyy-mm-dd hh:mm', 'yyyy-mm-dd', 'yyyy-mm-dd'], False);
+  Check(Found = '08:30:00|26:30:00|12:00:00|00:00:00|23:59:59|2025-12-30 21:05:07|2025-12-30|1900-01-01',
+    'Excel: times and dates', Found);
+  Found := Imported(['0.354166666666667', '1.10416666666667', '0.5', '1'], ['h:mm', '[h]:mm', 'yyyy-mm-dd hh:mm', 'yyyy-mm-dd'],
+    True);
+  Check(Found = '08:30:00|26:30:00|1904-01-01 12:00:00|1904-01-02', 'Excel: times and dates of a 1904 workbook', Found);
+
+  var FileName := FormattedBook(['0.25', '0.5'], ['h:mm', 'h:mm'], False);
+  var Stats := TExcelAnalyzer.Analyze(FileName).Sheets[0].Columns[0].TypeStats;
+  Check((Stats.DateCount = 0) and (Stats.TextCount = 2), 'Excel: a column of times is not one of dates');
+  DeleteFile(FileName);
+end;
+
+{ a quoted field may hold line breaks, and Excel saves CSV in the ANSI code page }
+procedure CheckCsv;
+
+  function Read(const ABytes: TBytes; const AExt: string; AHeaderRow: Integer): string;
+  begin
+    var FileName := ExtractFilePath(ParamStr(0)) + 'rows' + AExt;
+    var Stream := TFileStream.Create(FileName, fmCreate);
+    try
+      Stream.WriteBuffer(ABytes[0], Length(ABytes));
+    finally
+      Stream.Free;
+    end;
+    var Headers: TArray<string>;
+    var Rows := TExcelLinkRunner.ReadFileData(FileName, '', AHeaderRow, Headers);
+    Result := string.Join('^', Headers);
+    for var Row in Rows do
+      Result := Result + '|' + string.Join('^', Row).Replace(#10, '$');
+    DeleteFile(FileName);
+  end;
+
+begin
+  var Found := Read(TEncoding.UTF8.GetBytes('name,memo'#13#10'A,"line1'#13#10'line2"'#13#10#13#10',,'#13#10'B,"x, ""y"""'#13#10),
+    '.csv', 1);
+  Check(Found = 'name^memo|A^line1$line2|B^x, "y"', 'CSV: a line break in a quoted field', Found);
+  Found := Read(TEncoding.UTF8.GetPreamble + TEncoding.UTF8.GetBytes('title'#10'name'#9'memo'#10'가'#9'5" pipe'#10), '.tsv', 2);
+  Check(Found = 'name^memo|가^5" pipe', 'TSV: a byte order mark, and the header in the second row', Found);
+  Found := Read(TEncoding.ANSI.GetBytes('caf'#$E9',b'#13#10'1,2'), '.csv', 1);
+  Check(Found = TEncoding.ANSI.GetString(TEncoding.ANSI.GetBytes('caf'#$E9)) + '^b|1^2', 'CSV: the ANSI code page', Found);
+  { these bytes are no UTF-8 in any code page }
+  Found := Read(TBytes.Create($B0, $A1, Ord(','), Ord('b')), '.csv', 1);
+  Check(not Found.Contains(#$FFFD), 'CSV: bytes that are no UTF-8', Found);
+end;
+
+{ what is replaced stays until all of the new rows are in }
+procedure CheckReplaceStreaming;
+begin
+  var Database := Connect(dbSQLite, ':memory:');
+  try
+    Run(Database, 'create table goods(name text)');
+    Run(Database, 'insert into goods values(''old'')');
+    var Names: TArray<string> := nil;
+    for var I := 1 to 2500 do
+      Names := Names + ['n' + IntToStr(I)];
+    var FileName := NewBook(Names);
+    var Link := ExcelLink(FileName, elpReplace);
+    var Told := 0;
+    var Outcome := TExcelLinkRunner.RunSheetStreaming(Database.Lease.Provider, Link, Link.Sheets[0],
+      procedure(ACount: Integer)
+      begin
+        Inc(Told);
+        if ACount = 2000 then
+          raise Exception.Create('stopped');
+      end);
+    Check(not Outcome.Success and (Outcome.RowsInserted = 0) and
+      (Database.Connection.QueryStr('select group_concat(name) from goods') = 'old'),
+      'SQLite, Excel: a replacement that stops leaves the table as it was',
+      Outcome.ErrorMessage + ' ' + Database.Connection.QueryStr('select count(*) from goods'));
+    Outcome := TExcelLinkRunner.RunSheetStreaming(Database.Lease.Provider, Link, Link.Sheets[0], nil);
+    Check(Outcome.Success and (Outcome.RowsInserted = 2500) and (Database.Connection.QueryInt('select count(*) from goods') = 2500) and
+      (Told = 3), 'SQLite, Excel: a replacement of many rows', Outcome.ErrorMessage);
+
+    { rows that are added are committed a thousand at a time }
+    Run(Database, 'delete from goods');
+    Link.Policy := elpAppend;
+    Told := 0;
+    Outcome := TExcelLinkRunner.RunSheetStreaming(Database.Lease.Provider, Link, Link.Sheets[0],
+      procedure(ACount: Integer)
+      begin
+        Inc(Told);
+        if Told = 2 then
+          raise Exception.Create('stopped');
+      end);
+    Check((Outcome.RowsInserted = 2000) and (Database.Connection.QueryInt('select count(*) from goods') = 2000),
+      'SQLite, Excel: the rows committed before an error stay', IntToStr(Outcome.RowsInserted));
+    DeleteFile(FileName);
+  finally
+    Database.Free;
+  end;
+end;
+
 procedure CheckSqlite;
 
   function Rows(ADatabase: TDatabase): Integer;
@@ -3079,6 +3227,9 @@ begin
   try
     CheckSqlite;
     CheckExcelSqlite;
+    CheckExcelTimes;
+    CheckCsv;
+    CheckReplaceStreaming;
     CheckSessionTouches;
     CheckOnlyReading;
 {$IFDEF MSWINDOWS}
