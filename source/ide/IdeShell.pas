@@ -4263,6 +4263,14 @@ begin
     else if Panel.PanelId = 'palette' then Panel.Title := SRes(@SPanelPalette);
   BuildMenu;
   BuildToolBar;
+  { the tabs under the editor (Code, Design, Model), and the structure's own nodes }
+  if Assigned(ViewTabs) and Assigned(Tabs) then
+    ArrangeViewTabs;
+  if StructureIsCode then
+  begin
+    StructureSignature := '';
+    RefreshCodeStructure;
+  end;
 end;
 
 { Delphi 13's main menu (IdeMenus), in the current language, the language

@@ -1661,22 +1661,22 @@ begin
   var ThemeBefore := Shell.Options.Theme;
   var CaptionBefore := Shell.Menu.Items[0].Caption;
   { (the user may have a language of that code) }
-  var CommandBefore := Assigned(FindCommand('tools.language.ja'));
+  var CommandBefore := Assigned(FindCommand('tools.language.eo'));
   UseLanguageFolder(Work);
   try
     { a language: made once, under a code that is one }
-    Answer('translation.create', '{"code":"ja","name":"日本語"}');
-    var Refused := (Failure('translation.create', '{"code":"ja"}') <> '') and (Failure('translation.create', '{"code":"a b"}') <> '') and
+    Answer('translation.create', '{"code":"eo","name":"Esperanto"}');
+    var Refused := (Failure('translation.create', '{"code":"eo"}') <> '') and (Failure('translation.create', '{"code":"a b"}') <> '') and
       (Failure('translation.create', '{"code":"con"}') <> '') and (Failure('translation.texts', '{"language":"fr"}') <> '');
     var Listed := Answer('translation.languages', '{}');
-    Check('language editor: create', Refused and FileExists(LanguageFileOf('ja')) and Listed.Contains('日本語') and
-      Listed.Contains('"ko"') and Listed.Contains('"en"') and Assigned(FindCommand('tools.language.ja')), Listed);
+    Check('language editor: create', Refused and FileExists(LanguageFileOf('eo')) and Listed.Contains('Esperanto') and
+      Listed.Contains('"ko"') and Listed.Contains('"en"') and Assigned(FindCommand('tools.language.eo')), Listed);
     var Chosen := string.Join(' ', [LanguageForLocale('ko-KR'), LanguageForLocale('tr-TR'), LanguageForLocale('pt-PT'),
-      LanguageForLocale('es-MX'), LanguageForLocale('ja-JP'), LanguageForLocale('kok-IN'), LanguageForLocale('')]);
-    Check('language: for the Windows language', Chosen = 'ko tr pt-br es ja en en', Chosen);
+      LanguageForLocale('es-MX'), LanguageForLocale('ja-JP'), LanguageForLocale('pl-PL'), LanguageForLocale('ru-RU'), LanguageForLocale('kok-IN'), LanguageForLocale('')]);
+    Check('language: for the Windows language', Chosen = 'ko tr pt-br es ja pl ru en en', Chosen);
 
     { the untranslated texts in batches, with their originals }
-    var Batch := ParseJsonObject(Answer('translation.texts', '{"language":"ja","part":"menus","limit":5}'));
+    var Batch := ParseJsonObject(Answer('translation.texts', '{"language":"eo","part":"menus","limit":5}'));
     try
       var First := Batch.A['texts'].O[0];
       Check('language editor: untranslated', (Batch.A['texts'].Count = 5) and (Batch.I['count'] > 300) and (First.S['korean'] <> '') and
@@ -1697,10 +1697,10 @@ begin
     Check('language editor: checks', ChecksOk, Problems);
 
     { set by the API: kept at once, the wrong placeholder told }
-    var Told := Answer('translation.setTexts', '{"language":"ja","texts":{"' + MenuKey + '":"ファイル(&F)","' + FormatKey +
+    var Told := Answer('translation.setTexts', '{"language":"eo","texts":{"' + MenuKey + '":"ファイル(&F)","' + FormatKey +
       '":"%d を保存しますか?","No.Such":"x"}}');
     Check('language editor: a wrong placeholder', Told.Contains('"placeholders"') and Told.Contains('"No.Such"') and
-      Answer('translation.check', '{"language":"ja"}').Contains(FormatKey), Told);
+      Answer('translation.check', '{"language":"eo"}').Contains(FormatKey), Told);
 
     { the glossary: a word asked for, a text and the IDE's own Korean checked }
     Told := Answer('terms.find', '{"word":"type"}');
@@ -1822,14 +1822,14 @@ begin
     Check('glossary: the project''s words', Told = 'True 거래처: 1바꿈 0 데이터셋/dataset, data set//데이터 집합, 데이터 세트, 자료 집합////0 1 0', Told);
 
     { two items of one menu with one access key }
-    Told := Answer('translation.setTexts', '{"language":"ja","texts":{"IdeMenus.SCmdEdit":"編集(&F)"}}');
+    Told := Answer('translation.setTexts', '{"language":"eo","texts":{"IdeMenus.SCmdEdit":"編集(&F)"}}');
     Check('language editor: an access key twice', Told.Contains('"accessKeyTwice"'), Told);
-    Answer('translation.setTexts', '{"language":"ja","texts":{"IdeMenus.SCmdEdit":"編集(&E)"}}');
+    Answer('translation.setTexts', '{"language":"eo","texts":{"IdeMenus.SCmdEdit":"編集(&E)"}}');
 
     { the running IDE in it: the translated, else the English - for the wrong one too }
-    Answer('translation.apply', '{"language":"ja"}');
+    Answer('translation.apply', '{"language":"eo"}');
     Pump;
-    Check('language editor: applied', (CurrentLangCode = 'ja') and Shell.Menu.Items[0].Caption.Contains('ファイル') and
+    Check('language editor: applied', (CurrentLangCode = 'eo') and Shell.Menu.Items[0].Caption.Contains('ファイル') and
       (SRes(@SAskSave, ['X']) = 'Save changes to X?') and (SRes(@SOptionsLanguage) = 'Language'),
       Shell.Menu.Items[0].Caption + ' | ' + SRes(@SAskSave, ['X']) + ' | ' + SRes(@SOptionsLanguage));
 
@@ -1837,7 +1837,7 @@ begin
     ExecuteCommand('tools.languageEditor');
     Pump;
     var Editor := Shell.LanguageEditor;
-    var Opened := Assigned(Editor.Window) and Editor.Window.Visible and (Editor.Texts.Code = 'ja') and
+    var Opened := Assigned(Editor.Window) and Editor.Window.Visible and (Editor.Texts.Code = 'eo') and
       (Length(Editor.Shown) = Editor.Texts.Count) and (Editor.Grid.RowCount = Editor.Texts.Count);
     var Started := GetTickCount64;
     for var Search in ['s', 'sa', 'sav', ''] do
@@ -1867,17 +1867,17 @@ begin
     Editor.SearchFor(LeftKey);
     Editor.TypeTranslation('言語');
     var Typed := Editor.Texts.Modified and (Editor.Texts[Editor.Shown[0]].Text = '言語');
-    ExecuteCommand('translation.setTexts', '{"language":"ja","texts":{"IdeMenus.SCmdView":"表示(&V)"}}');
+    ExecuteCommand('translation.setTexts', '{"language":"eo","texts":{"IdeMenus.SCmdView":"表示(&V)"}}');
     var Followed := Editor.Texts.Modified and (Editor.Texts[Editor.Texts.IndexOf('IdeMenus.SCmdView')].Text = '表示(&V)');
     Editor.Save;
     Check('language editor: window', Opened and Typed and Followed and not Editor.Texts.Modified, Format('%s %s %s, %d rows, 4 searches %d ms',
       [BoolToStr(Opened, True), BoolToStr(Typed, True), BoolToStr(Followed, True), Editor.Grid.RowCount, SearchTime]));
 
     { read again: what was kept, the wrong one with it }
-    var Again := TLanguageTexts.Create('ja');
+    var Again := TLanguageTexts.Create('eo');
     try
       Check('language editor: kept', (Again[Again.IndexOf(LeftKey)].Text = '言語') and (Again[Again.IndexOf('IdeMenus.SCmdView')].Text = '表示(&V)') and
-        (Again[Again.IndexOf(FormatKey)].Text = '%d を保存しますか?') and (Again.Title = '日本語') and (Again.Translated = 5),
+        (Again[Again.IndexOf(FormatKey)].Text = '%d を保存しますか?') and (Again.Title = 'Esperanto') and (Again.Translated = 5),
         IntToStr(Again.Translated) + ' ' + Again.Title);
     finally
       Again.Free;
@@ -1885,15 +1885,31 @@ begin
 
     { given to a file and taken into another language }
     var Exported := TPath.Combine(Work, 'given.lang');
-    Answer('translation.export', '{"language":"ja","path":"' + Exported.Replace('\', '/') + '"}');
+    Answer('translation.export', '{"language":"eo","path":"' + Exported.Replace('\', '/') + '"}');
     TFile.AppendAllText(Exported, 'IdeStrings.SGoneLongAgo=x' + sLineBreak, TEncoding.UTF8);
-    Answer('translation.create', '{"code":"ja-jp","name":"日本語 2"}');
-    var Taken := Answer('translation.import', '{"language":"ja-jp","path":"' + Exported.Replace('\', '/') + '"}');
+    Answer('translation.create', '{"code":"eo-xx","name":"Esperanto 2"}');
+    var Taken := Answer('translation.import', '{"language":"eo-xx","path":"' + Exported.Replace('\', '/') + '"}');
     Check('language editor: export and import', Taken.Contains('"taken":6') and
-      Answer('translation.check', '{"language":"ja-jp"}').Contains('"unknownKey"'), Taken);
+      Answer('translation.check', '{"language":"eo-xx"}').Contains('"unknownKey"'), Taken);
+
+    { the languages the IDE comes with: every text there, none with a problem }
+    for var Shipped in ['ja', 'es', 'pt-br', 'tr', 'pl', 'ru'] do
+    begin
+      var Found := Answer('translation.check', '{"language":"' + Shipped + '"}');
+      var Left := Answer('translation.texts', '{"language":"' + Shipped + '","limit":9999}');
+      { (a few texts have no English yet: nothing to translate from) }
+      var NoEnglish := Length(Left.Split(['"english":"",'])) - 1;
+      var LeftDoc := ParseJsonObject(Left);
+      try
+        Check('language: ' + Shipped, Found.Contains('"problems":[]') and (LeftDoc.I['count'] = NoEnglish),
+          Format('%d left, %d without English %s', [LeftDoc.I['count'], NoEnglish, Copy(Found, 1, 400)]));
+      finally
+        LeftDoc.Free;
+      end;
+    end;
 
     { its look, in both themes and languages }
-    for var Look in ['ko light', 'en dark'] do
+    for var Look in ['ja light', 'pl light', 'ru dark', 'ko light', 'en dark'] do
     begin
       Shell.Options.Theme := Look.Split([' '])[1];
       Shell.ApplyColorScheme;
@@ -1907,7 +1923,12 @@ begin
         end;
       Pump;
       Editor.Window.SaveScreenshot(ExtractFilePath(ExpandFileName(ParamStr(1))) + 'languageEditor-' + Look.Replace(' ', '-') + '.bmp');
+      Shell.SaveScreenshot(ExtractFilePath(ExpandFileName(ParamStr(1))) + 'language-' + Look.Replace(' ', '-') + '.bmp');
     end;
+    var ViewCaptions := '';
+    for var I := 0 to Shell.ViewTabs.Items.Count - 1 do
+      ViewCaptions := ViewCaptions + Shell.ViewTabs.Items[I].Caption + ' ';
+    Check('language: the editor''s tabs', ViewCaptions.Contains('Code'), ViewCaptions);
     Check('language editor: back', (Shell.Menu.Items[0].Caption = 'File') or Shell.Menu.Items[0].Caption.Contains('File'),
       Shell.Menu.Items[0].Caption);
     Editor.Window.Close;
@@ -1925,7 +1946,7 @@ begin
     Pump;
     RemoveTree(Work);
   end;
-  Check('language editor: as before', (Shell.Menu.Items[0].Caption = CaptionBefore) and (Assigned(FindCommand('tools.language.ja')) = CommandBefore) and
+  Check('language editor: as before', (Shell.Menu.Items[0].Caption = CaptionBefore) and (Assigned(FindCommand('tools.language.eo')) = CommandBefore) and
     (CurrentLangCode = CodeBefore), Shell.Menu.Items[0].Caption);
 end;
 

@@ -329,7 +329,7 @@ begin
   var TextFormat: IDWriteTextFormat;
   var Layout: IDWriteTextLayout;
   if Failed(Factory.CreateTextFormat(PWideChar(Face.Family), nil, Face.Weight, Face.Style, Face.Stretch, AFont.Size,
-    'ko-kr', TextFormat)) then
+    PWideChar(TextLocale), TextFormat)) then
     Exit;
   TextFormat.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
   if Failed(Factory.CreateTextLayout(PWideChar(AText), Length(AText), TextFormat, 0, 0, Layout)) then
