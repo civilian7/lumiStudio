@@ -1,7 +1,7 @@
 program proctest;
 { System.Process on Linux: what it starts, how it ends it, what a process gets of ours }
 uses
-  cthreads, cwstring, BaseUnix, System.SysUtils, System.Classes, System.CommandLine, System.Process;
+  cthreads, cwstring, BaseUnix, System.SysUtils, System.Math, System.Classes, System.CommandLine, System.Process;
 var
   Failures: Integer;
 procedure Check(ACondition: Boolean; const AName: string);
@@ -84,6 +84,17 @@ begin
   O.ReplaceEnv := True;
   R := TProcess.Exec('/usr/bin/env', [], O); Check(R.StdOut.Trim.Replace(#10, ',') = 'LUMI_A=값,lumi_a=b', 'environment alone: ' + R.StdOut.Trim.Replace(#10, ','));
 end;
+{ The open files of this program: the fewest of several looks, because those of a program that has just ended are closed
+  a moment later. }
+function Descriptors: Integer;
+begin
+  Result := MaxInt;
+  for var I := 1 to 15 do
+  begin
+    Result := Min(Result, Sh('ls /proc/' + fpGetPid.ToString + '/fd | wc -l').StdOut.Trim.ToInteger);
+    Sleep(30);
+  end;
+end;
 procedure Large;
 begin
   var Data: TBytes; SetLength(Data, 5000000);
@@ -158,9 +169,10 @@ begin
   Sleep(500);
   TProcess.Run('/bin/true', []); Sleep(300);
   Check(Sh('ps -o stat= --ppid ' + fpGetPid.ToString + ' | grep -c Z').StdOut.Trim.ToInteger <= 1, 'no dead processes left behind');
-  var Before := Sh('ls /proc/' + fpGetPid.ToString + '/fd | wc -l').StdOut.Trim;
+  var Before := Descriptors;
   for var I := 1 to 50 do Sh('true');
-  Check(Before = Sh('ls /proc/' + fpGetPid.ToString + '/fd | wc -l').StdOut.Trim, 'no descriptors left behind');
+  var After := Descriptors;
+  Check(Before = After, 'no descriptors left behind: ' + Before.ToString + ', ' + After.ToString);
   Child;
   Sh(ParamStr(0) + ' killed; true'); WaitGone('killed parent: its child ends', '7717');
   Sh(ParamStr(0) + ' exit'); WaitGone('parent ends: the tree ends', '7718');
