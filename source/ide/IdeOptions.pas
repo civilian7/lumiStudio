@@ -107,6 +107,9 @@ type
     { Delphi's Default Project directory: where File > New puts a project ('': Documents\lumiStudio\Projects); the
       company the last new project was made for (the New Project dialog's) }
     ProjectsFolder: string;
+    { where a project without its own "runFolder" works (Tools > Options): its program, the file dialogs and relative
+      paths at design time; relative to the project's folder, '' the IDE's usual places }
+    WorkingFolder: string;
     NewProjectCompany: string;
     { Delphi's autosave of the project desktop: the views' layout kept with the project, put back when it opens }
     ProjectDesktop: Boolean;
@@ -324,7 +327,7 @@ begin
     'editorUndoAfterSave', EditorUndoAfterSave, 'editorBracePairs', EditorBracePairs, 'editorKeepTrailingBlanks',
     EditorKeepTrailingBlanks, 'editorShowSpaces', EditorShowSpaces, 'editorMinimap', EditorMinimap, 'editorMinimapLarge',
     EditorMinimapLarge, 'editorMinimapShade', EditorMinimapShade, 'editorMinimapMarks', EditorMinimapMarks, 'editorWordWrap', EditorWordWrap, 'editorStickyScroll', EditorStickyScroll, 'editorParameterNames',
-    EditorParameterNames, 'editorCodeLens', EditorCodeLens, 'welcomeAtStart', WelcomeAtStart, 'autoCheckUpdates', AutoCheckUpdates, 'lastUpdateCheck', LastUpdateCheck, 'projectsFolder', ProjectsFolder, 'newProjectCompany', NewProjectCompany, 'projectDesktop', ProjectDesktop, 'recentCount',
+    EditorParameterNames, 'editorCodeLens', EditorCodeLens, 'welcomeAtStart', WelcomeAtStart, 'autoCheckUpdates', AutoCheckUpdates, 'lastUpdateCheck', LastUpdateCheck, 'projectsFolder', ProjectsFolder, 'workingFolder', WorkingFolder, 'newProjectCompany', NewProjectCompany, 'projectDesktop', ProjectDesktop, 'recentCount',
     RecentCount, 'recentFileCount', RecentFileCount, 'welcomeCloseOnNew', WelcomeCloseOnNew, 'reopenLastProject', ReopenLastProject, 'openMainForm', OpenMainForm, 'newLineEnding', NewLineEnding, 'unifyLineEndings', UnifyLineEndings, 'languageTabs', LanguageTabs,
     'searchCase', SearchCase, 'searchWholeWords', SearchWholeWords, 'searchWrap', SearchWrap, 'searchHighlight',
     SearchHighlight, 'hiddenStatusParts', HiddenStatusParts, 'showFileFormat', ShowFileFormat, 'zenHideMenu', ZenHideMenu, 'zenHideTools', ZenHideTools,
@@ -509,6 +512,8 @@ begin
       Result.LastUpdateCheck := Doc.S['lastUpdateCheck'];
     if Doc.Contains('projectsFolder') then
       Result.ProjectsFolder := Doc.S['projectsFolder'];
+    if Doc.Contains('workingFolder') then
+      Result.WorkingFolder := Doc.S['workingFolder'];
     if Doc.Contains('newProjectCompany') then
       Result.NewProjectCompany := Doc.S['newProjectCompany'];
     if Doc.Contains('projectDesktop') then

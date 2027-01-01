@@ -1629,7 +1629,9 @@ begin
   Result.Designer.OnItemAt := DesignItemAt;
   Result.Designer.OnItemRect := DesignItemRect;
   { relative file names of the design (a database's): from the project, else the form's folder }
-  Result.Designer.BaseFolder := if Shell.FFolder <> '' then Shell.FFolder else ExtractFilePath(AFileName);
+  Result.Designer.BaseFolder := Shell.WorkingFolder;
+  if Result.Designer.BaseFolder = '' then
+    Result.Designer.BaseFolder := if Shell.FFolder <> '' then Shell.FFolder else ExtractFilePath(AFileName);
   Result.Backdrop.Designer := Result.Designer;
   Result.UndoTexts := TStringList.Create;
   Result.RedoTexts := TStringList.Create;

@@ -135,6 +135,12 @@ code 1: the command did its work and found errors.
 
 `--json` prints one object: `{"ok", "command", "output", "diagnostics":[{file,line,column,severity,code,message}], "checks":[...]}`.
 
+### The working folder
+
+A project's own working folder is `"runFolder"` of its `.lumiproj` (Run > Parameters), relative to the project folder. `lumi run` starts the program there; without it, in the output folder.
+
+In the IDE a default for every project is set in Tools > Options (the page with the default project folder); a project's `runFolder` wins over it. The folder is where the program starts under the IDE (without either: the program's own folder, a service project's configuration folder), where File > Open begins, and where relative paths of components are found at design time.
+
 ## Build layout
 
 Like Delphi's `lib\*.dcu`, applications are built against compiled output

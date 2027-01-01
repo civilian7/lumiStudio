@@ -255,6 +255,8 @@ var
   ProjectWarningsAsErrors: TStringArray;
   ProjectMapFile, ProjectStripSymbols: Boolean;
   ProjectStackSize: Integer;
+  { "runFolder" of the project: where lumi run starts the program; '' the output folder }
+  ProjectRunFolder: string;
   { Delphi's Compiling > Writable typed constants off ("constantsReadOnly": -Sj-); Linking > Image base ("imageBase",
     hexadecimal: -WB) and the application's type ("appType": console -WC, gui -WG; none: the program's own $APPTYPE,
     a console one without it - the compiler's, not Delphi's GUI) }
@@ -3966,6 +3968,7 @@ begin
   ProjectMapFile := JFlag(Project, 'mapFile', False);
   ProjectStripSymbols := JFlag(Project, 'stripSymbols', False);
   ProjectStackSize := JNumber(Project, 'stackSize', 0);
+  ProjectRunFolder := JStr(Project, 'runFolder');
   ProjectRuntimePackages := JFlag(Project, 'runtimePackages', False);
   { Delphi's output directory: where the program (and the files it reads beside it) goes - out\ when not set; the
     units stay in out\dcu. $(CONFIG) is the build configuration (Delphi's .\$(Platform)\$(Config)) }
@@ -11317,6 +11320,12 @@ end;
 { what is behind "--": the program's that lumi run starts }
 function ProgramArguments: TArray<string>; forward;
 
+{ where lumi run starts the program }
+function RunDirectory(const AOutput: string): string;
+begin
+  Result := if ProjectRunFolder <> '' then ProjectPath(ProjectRunFolder) else AOutput;
+end;
+
 { lumi run --shot[=folder] [--shot-delay=ms]: the built program started off the screen, its open forms saved as
   pictures (the runtime's --lumi-shot), and it ends. False: not asked for }
 function ShotFolderAsked(out AFolder: string; out ADelay: Integer): Boolean;
@@ -11971,7 +11980,7 @@ begin
         else if Target = btLinux64 then
         begin
           { a console program: what it says is what it was run for }
-          var Arguments := WslArguments(LinuxDistribution, OutDir, OutputExe, ProgramArguments);
+          var Arguments := WslArguments(LinuxDistribution, RunDirectory(OutDir), OutputExe, ProgramArguments);
           Flush(Output);
           var Code := if JsonOut then Cardinal(RunTool(WslExe, Arguments, OutDir, ProgramSaid))
             else RunAttached(WslExe, Arguments, OutDir);
@@ -11984,11 +11993,11 @@ begin
           { a console program has lumi's own input and output; what is read instead (JSON, a windowed program) is
             passed on afterwards }
           if not JsonOut and IsConsoleProgram(OutputExe) then
-            ProgramExitCode := RunAttached(OutputExe, ProgramArguments, OutDir)
+            ProgramExitCode := RunAttached(OutputExe, ProgramArguments, RunDirectory(OutDir))
           else
           begin
             var Raw: RawByteString;
-            ProgramExitCode := RunCapture(OutputExe, ProgramArguments, OutDir, True, nil, Raw);
+            ProgramExitCode := RunCapture(OutputExe, ProgramArguments, RunDirectory(OutDir), True, nil, Raw);
             ProgramSaid := ProgramText(Raw);
             if not JsonOut then
               Write(ProgramSaid);
