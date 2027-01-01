@@ -1362,13 +1362,15 @@ begin
   end;
 end;
 
-{ 'ja-JP' is 'ja'; the platform's only Portuguese is Brazil's }
+{ 'ja-JP' is 'ja'; the platform's only Portuguese is Brazil's, its only Chinese the simplified }
 function DisplayLanguageCode: string;
 begin
   var Name := LowerCase(OsDisplayLanguage) + '-';
   Result := Copy(Name, 1, Pos('-', Name) - 1);
   if Result = 'pt' then
     Result := 'pt-br'
+  else if Result = 'zh' then
+    Result := 'zh-cn'
   else if Result = '' then
     Result := 'en';
 end;

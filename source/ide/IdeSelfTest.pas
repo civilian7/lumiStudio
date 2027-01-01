@@ -1757,8 +1757,9 @@ begin
     Check('language editor: create', Refused and FileExists(LanguageFileOf('eo')) and Listed.Contains('Esperanto') and
       Listed.Contains('"ko"') and Listed.Contains('"en"') and Assigned(FindCommand('tools.language.eo')), Listed);
     var Chosen := string.Join(' ', [LanguageForLocale('ko-KR'), LanguageForLocale('tr-TR'), LanguageForLocale('pt-PT'),
-      LanguageForLocale('es-MX'), LanguageForLocale('ja-JP'), LanguageForLocale('pl-PL'), LanguageForLocale('ru-RU'), LanguageForLocale('kok-IN'), LanguageForLocale('')]);
-    Check('language: for the Windows language', Chosen = 'ko tr pt-br es ja pl ru en en', Chosen);
+      LanguageForLocale('es-MX'), LanguageForLocale('ja-JP'), LanguageForLocale('pl-PL'), LanguageForLocale('ru-RU'), LanguageForLocale('zh-CN'),
+      LanguageForLocale('zh-TW'), LanguageForLocale('kok-IN'), LanguageForLocale('')]);
+    Check('language: for the Windows language', Chosen = 'ko tr pt-br es ja pl ru zh-cn zh-cn en en', Chosen);
 
     { the untranslated texts in batches, with their originals }
     var Batch := ParseJsonObject(Answer('translation.texts', '{"language":"eo","part":"menus","limit":5}'));
@@ -1978,7 +1979,7 @@ begin
       Answer('translation.check', '{"language":"eo-xx"}').Contains('"unknownKey"'), Taken);
 
     { the languages the IDE comes with: every text there, none with a problem }
-    for var Shipped in ['ja', 'es', 'pt-br', 'tr', 'pl', 'ru'] do
+    for var Shipped in ['ja', 'zh-cn', 'es', 'pt-br', 'tr', 'pl', 'ru'] do
     begin
       var Found := Answer('translation.check', '{"language":"' + Shipped + '"}');
       var Left := Answer('translation.texts', '{"language":"' + Shipped + '","limit":9999}');
@@ -1994,7 +1995,7 @@ begin
     end;
 
     { its look, in both themes and languages }
-    for var Look in ['ja light', 'pl light', 'ru dark', 'ko light', 'en dark'] do
+    for var Look in ['ja light', 'zh-cn light', 'pl light', 'ru dark', 'ko light', 'en dark'] do
     begin
       Shell.Options.Theme := Look.Split([' '])[1];
       Shell.ApplyColorScheme;
