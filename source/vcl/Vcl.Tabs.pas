@@ -41,6 +41,11 @@ const
 type
   TTabSetChangeEvent = procedure(Sender: TObject; ANewIndex: Integer; var AAllow: Boolean) of object;
 
+  /// <summary>Before a tab is closed. Set <c>AAllow</c> to <c>False</c> to keep it.</summary>
+  TTabSetBeforeCloseEvent = procedure(Sender: TObject; ATabIndex: Integer; var AAllow: Boolean) of object;
+  /// <summary>A tab is being closed; it is still in <c>Items</c> at <c>ATabIndex</c>.</summary>
+  TTabSetCloseEvent = procedure(Sender: TObject; ATabIndex: Integer) of object;
+
   /// <summary>Which edge the tab strip is attached to.</summary>
   TTabSetAlign = (
     tsaLeft,
@@ -55,6 +60,10 @@ type
   private
     FActiveTabColor: TColor;
     FBaseLine: Boolean;
+    FCloseStyle: TTabCloseStyle;
+    { the tab whose close button the mouse is over, and the one it went down on; -1 none }
+    FHotClose: Integer;
+    FPressedClose: Integer;
     FHotBtn: Integer; { -1=none, 0=left, 1=right }
     FHotIndex: Integer;
     FInactiveTabColor: TColor;
@@ -75,7 +84,9 @@ type
     FTabWidths: TArray<Integer>;
     FTotalWidth: Integer;
 
+    FOnBeforeTabClose: TTabSetBeforeCloseEvent;
     FOnChange: TTabSetChangeEvent;
+    FOnTabClose: TTabSetCloseEvent;
     FOnTabClick: TNotifyEvent;
 
     procedure CalcTabWidths;
@@ -86,6 +97,14 @@ type
     ///   Layout calculation is also called before drawing, so it does not pass through the guard of
     ///   <c>BeginD2DPaint</c>.</remarks>
     function AvailWidth: Integer;
+    { what the close button's place adds to the width of a tab (device px); 0 without close buttons }
+    function CloseReserve: Integer;
+    { the close button of a tab, in client coordinates; empty when it is not shown or is cut off by the scroll buttons }
+    function CloseRect(AIndex: Integer): TRect;
+    function HitTestClose(AX, AY: Integer): Integer;
+    function ShowsClose(AIndex: Integer): Boolean;
+    procedure SetTabCloseStyle(AValue: TTabCloseStyle);
+    procedure UpdateHot(AX, AY: Integer);
     function GetBtnSize: Integer;
     function GetContentLeft: Integer;
     function GetContentRight: Integer;
@@ -161,6 +180,7 @@ type
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
     procedure MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     procedure MouseMove(AShift: TShiftState; AX, AY: Integer); override;
+    procedure MouseUp(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     function  DoMouseWheel(AShift: TShiftState; AWheelDelta: Integer; AMousePos: TPoint): Boolean; override;
     procedure Resize; override;
   public
@@ -168,6 +188,16 @@ type
     function TakesEntry: Boolean; override;
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
+
+    /// <summary>Closes the tab at <c>AIndex</c>: asks <see cref="OnBeforeTabClose"/>, tells
+    ///   <see cref="OnTabClose"/>, then deletes the item. An index out of range does nothing.</summary>
+    /// <remarks>
+    ///   Works with any <see cref="TabCloseStyle"/>. Closing the selected tab selects the one before it, and
+    ///   <see cref="OnChange"/> tells of it (-1 when no tab is left); its <c>AAllow</c> is ignored for -1.
+    ///   Closing another tab keeps the selected one selected without <c>OnChange</c>; only its index may change.
+    ///   Unlike <c>CloseTab</c>, <c>Items.Delete</c> asks nothing and leaves <see cref="TabIndex"/> as it is.
+    /// </remarks>
+    procedure CloseTab(AIndex: Integer);
 
     /// <summary>Width of all the tabs measured with the current font (px, current scale). The scroll buttons and
     ///   <see cref="TabIndent"/> are not included.</summary>
@@ -250,6 +280,14 @@ type
     ///   then the scroll buttons appear, so the alignment loses its meaning.
     /// </remarks>
     property TabAlign: TTabSetAlign read FTabAlign write SetTabAlign default tsaLeft;
+    /// <summary>When tabs show a close (x) button. Default <c>tcsNone</c>: tabs cannot be closed by the user.</summary>
+    /// <remarks>
+    ///   With another value a tab is also closed by a middle click, and the selected one by Delete while this
+    ///   control has the focus. All of them go through <see cref="CloseTab"/>. A disabled tab has no button.
+    ///   Unlike <c>TPageControl</c>, <c>tsCompact</c> shows the button too.
+    ///   Unlike Delphi: its <c>TTabSet</c> has no close button.
+    /// </remarks>
+    property TabCloseStyle: TTabCloseStyle read FCloseStyle write SetTabCloseStyle default tcsNone;
     /// <summary>Space left empty at the outer edge of the tab row (px). Default 0.</summary>
     /// <remarks>
     ///   Warning: <see cref="TabAlign"/> decides which edge — with <c>tsaLeft</c> it is before the first tab, with
@@ -289,6 +327,11 @@ type
     property ShowHint;
     property Visible;
 
+    /// <summary>Occurs before a tab is closed. Set <c>AAllow</c> to <c>False</c> to keep it (unsaved changes).</summary>
+    property OnBeforeTabClose: TTabSetBeforeCloseEvent read FOnBeforeTabClose write FOnBeforeTabClose;
+    /// <summary>Occurs when a tab is closed, just before its item is deleted: free what belongs to it here.</summary>
+    /// <remarks>Warning: do not delete the item here; the control does, and moves the selection with it.</remarks>
+    property OnTabClose: TTabSetCloseEvent read FOnTabClose write FOnTabClose;
     /// <summary>Occurs when the selected tab changes. The new index is passed as an argument.</summary>
     property OnChange: TTabSetChangeEvent read FOnChange write FOnChange;
     /// <summary>Occurs when a tab is clicked. It also fires when the already selected tab is clicked again.</summary>
@@ -298,11 +341,17 @@ type
 implementation
 
 uses
+  System.Lang,
   Vcl.WinForms,   { Application.CancelHint — 탭 사이를 옮길 때 힌트를 새로 띄운다 }
   Vcl.Style;
 
 const
   CNavBtnWidth = 18;
+  { the close button, 96 DPI: its size, the gap after the text, the margin to the tab's edge (as TPageControl) }
+  CCloseSize = 16;
+  CCloseGap = 4;
+  CCloseMargin = 8;
+  CCloseIdBase = 1000000; { UI Automation ids of the close buttons }
 
 {$REGION 'TTabSet'}
 function TTabSet.IsItemsStored: Boolean;
@@ -328,6 +377,8 @@ begin
   FTabStyle := tsCompact;   { 공간 절약형 — 리뷰 233 }
   FHotIndex := -1;
   FHotBtn := -1;
+  FHotClose := -1;
+  FPressedClose := -1;
   FTabPadding := CDefaultTabPadding;
   FMaxTabWidth := CDefaultMaxTabWidth;
   Height := 22;
@@ -375,7 +426,7 @@ begin
   for var I := 0 to FItems.Count - 1 do
   begin
     { 주의: TabPadding 은 96DPI 논리값이다 — 글자 폭(px)과 더하려면 올려야 한다. }
-    var LW := MeasureTextWidth(FItems[I].Caption) + Sc(FTabPadding) * 2;
+    var LW := MeasureTextWidth(FItems[I].Caption) + Sc(FTabPadding) * 2 + CloseReserve;
 
     if (LMax > 0) and (LW > LMax) then
     begin
@@ -512,6 +563,118 @@ begin
     if (AX >= Max(LX, LLeft)) and (AX < Min(LTabRight, LRight)) then
       Exit(I);
     LX := LTabRight;
+  end;
+end;
+
+function TTabSet.CloseReserve: Integer;
+begin
+  Result := 0;
+  if FCloseStyle <> tcsNone then
+    Result := Max(0, Sc(CCloseGap) + Sc(CCloseSize) + Sc(CCloseMargin) - Sc(FTabPadding));
+end;
+
+function TTabSet.ShowsClose(AIndex: Integer): Boolean;
+begin
+  if (AIndex < 0) or (AIndex >= FItems.Count) or not FItems[AIndex].Enabled then
+    Exit(False);
+  Result := case FCloseStyle of
+    tcsAll: True;
+    tcsActive: AIndex = FTabIndex;
+    tcsActiveOrHover: (AIndex = FTabIndex) or (AIndex = FHotIndex);
+    tcsHover: AIndex = FHotIndex;
+  else
+    False;
+end;
+
+function TTabSet.CloseRect(AIndex: Integer): TRect;
+begin
+  Result := TRect.Empty;
+  if not ShowsClose(AIndex) then
+    Exit;
+  var Tab := TabClientRect(AIndex);
+  var Size := Min(Sc(CCloseSize), ClientHeight);
+  var Place := Bounds(Tab.Right - Sc(CCloseMargin) - Size, (ClientHeight - Size) div 2, Size, Size);
+  if (Place.Left >= GetContentLeft) and (Place.Right <= GetContentRight) then
+    Result := Place;
+end;
+
+function TTabSet.HitTestClose(AX, AY: Integer): Integer;
+begin
+  Result := HitTest(AX, AY);
+  if (Result >= 0) and not CloseRect(Result).Contains(Point(AX, AY)) then
+    Result := -1;
+end;
+
+procedure TTabSet.SetTabCloseStyle(AValue: TTabCloseStyle);
+begin
+  if FCloseStyle = AValue then
+    Exit;
+  FCloseStyle := AValue;
+  FHotClose := -1;
+  FPressedClose := -1;
+  CalcTabWidths;
+  ClampScroll;
+  Invalidate;
+end;
+
+procedure TTabSet.CloseTab(AIndex: Integer);
+begin
+  if (AIndex < 0) or (AIndex >= FItems.Count) then
+    Exit;
+
+  { the handlers may add, move or delete tabs (a question lets messages through): the item is what is closed }
+  var Item := FItems[AIndex];
+  var Find := function: Integer
+    begin
+      Result := FItems.Count - 1;
+      while (Result >= 0) and (FItems[Result] <> Item) do
+        Dec(Result);
+    end;
+
+  if Assigned(FOnBeforeTabClose) then
+  begin
+    var Allow := True;
+    FOnBeforeTabClose(Self, AIndex, Allow);
+    if not Allow then
+      Exit;
+    AIndex := Find();
+    if AIndex < 0 then
+      Exit;
+  end;
+  if Assigned(FOnTabClose) then
+  begin
+    FOnTabClose(Self, AIndex);
+    AIndex := Find();
+    if AIndex < 0 then
+      Exit;
+  end;
+
+  var WasSelected := AIndex = FTabIndex;
+  if WasSelected then
+    FTabIndex := -1
+  else if AIndex < FTabIndex then
+    Dec(FTabIndex);
+  FHotIndex := -1;
+  FHotClose := -1;
+  FPressedClose := -1;
+  ChangeHotPart(NO_PART);
+  FItems.Delete(AIndex);
+  ClampScroll;
+  CalcTabWidths;
+  UpdateHotHint;
+  Invalidate;
+
+  if not WasSelected then
+    Exit;
+  if FItems.Count > 0 then
+  begin
+    TabIndex := Max(0, AIndex - 1);
+    EnsureTabVisible(FTabIndex);
+  end
+  else if Assigned(FOnChange) then
+  begin
+    var Allow := True;
+    FOnChange(Self, -1, Allow);
   end;
 end;
 
@@ -652,6 +815,16 @@ begin
     VK_END:
       begin
         LNew := FItems.Count - 1;
+      end;
+
+    VK_DELETE:
+      begin
+        if (FCloseStyle = tcsNone) or (Shift * [ssShift, ssCtrl, ssAlt] <> []) or (FTabIndex < 0)
+          or not FItems[FTabIndex].Enabled then
+          Exit;
+        Key := 0;
+        CloseTab(FTabIndex);
+        Exit;
       end;
   else
     Exit;
@@ -852,6 +1025,7 @@ begin
   if (FHotIndex >= 0) or (FHotBtn >= 0) then
   begin
     FHotIndex := -1;
+    FHotClose := -1;
     FHotBtn := -1;
     ChangeHotPart(NO_PART);
     { 주의: 나가면 힌트도 거둔다 — 남겨 두면 다른 컨트롤 위에서 옛 탭 이름이 뜬다. }
@@ -861,6 +1035,15 @@ begin
 end;
 
 procedure TTabSet.DoPaintD2D(ACanvas: TD2DCanvas);
+
+  procedure PaintClose(AIndex: Integer; AColor: TColor);
+  begin
+    var Place := CloseRect(AIndex);
+    if not Place.IsEmpty then
+      D2D.DrawCloseButton((Place.Left + Place.Right) div 2, (Place.Top + Place.Bottom) div 2, Place.Width, Sc(6),
+        AIndex = FHotClose, AColor);
+  end;
+
 begin
   CalcTabWidths;
 
@@ -945,6 +1128,8 @@ begin
     if (LTabRight > LContentLeft) and (LTabLeft < LContentRight) then
     begin
       var LRect := Rect(Max(LTabLeft, LContentLeft), 0, Min(LTabRight, LContentRight), ClientHeight);
+      var LTextRect := LRect;
+      LTextRect.Right := Max(LTextRect.Left, Min(LTextRect.Right, LTabRight - CloseReserve));
 
       if I = FTabIndex then
       begin
@@ -961,7 +1146,8 @@ begin
           ResolveStyleColor(HotPartStyle('tab', I, True).Bg, Theme('accent'), LPill);
           LSelFg := TextColorOn(LPill);
         end;
-        D2D.DrawTextRect(LRect, FItems[I].Caption, taCenter, LSelFg, 1.0, 0, True);
+        D2D.DrawTextRect(LTextRect, FItems[I].Caption, taCenter, LSelFg, 1.0, 0, True);
+        PaintClose(I, LSelFg);
 
         { 활성 표시 — 플랫/도크는 바, 밑줄형은 밑줄. 배경으로 활성을 나타내는 스타일에서는
           렌더러가 아무것도 그리지 않으므로 여기서 분기하지 않는다.
@@ -988,7 +1174,8 @@ begin
         begin
           LNormFg := Theme('text.secondary');
         end;
-        D2D.DrawTextRect(LRect, FItems[I].Caption, taCenter, LNormFg, 1.0, 0, True);
+        D2D.DrawTextRect(LTextRect, FItems[I].Caption, taCenter, LNormFg, 1.0, 0, True);
+        PaintClose(I, LNormFg);
       end;
     end;
 
@@ -1115,6 +1302,17 @@ end;
 procedure TTabSet.MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer);
 begin
   inherited;
+  FPressedClose := -1;
+  if (AButton = mbMiddle) and (FCloseStyle <> tcsNone) then
+  begin
+    var Index := HitTest(AX, AY);
+    if (Index >= 0) and FItems[Index].Enabled then
+    begin
+      CloseTab(Index);
+      UpdateHot(AX, AY);
+    end;
+    Exit;
+  end;
   if AButton <> mbLeft then
     Exit;
 
@@ -1131,6 +1329,11 @@ begin
     Exit;
   end;
 
+  { the close button closes when the mouse comes up on it: pressing it does not select the tab }
+  FPressedClose := HitTestClose(AX, AY);
+  if FPressedClose >= 0 then
+    Exit;
+
   { 탭 클릭 }
   var LIdx := HitTest(AX, AY);
   if (LIdx >= 0) and FItems[LIdx].Enabled then
@@ -1140,7 +1343,25 @@ end;
 procedure TTabSet.MouseMove(AShift: TShiftState; AX, AY: Integer);
 begin
   inherited;
+  UpdateHot(AX, AY);
+end;
 
+procedure TTabSet.MouseUp(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer);
+begin
+  inherited;
+  if AButton <> mbLeft then
+    Exit;
+  var Pressed := FPressedClose;
+  FPressedClose := -1;
+  if (Pressed >= 0) and (HitTestClose(AX, AY) = Pressed) then
+  begin
+    CloseTab(Pressed);
+    UpdateHot(AX, AY);
+  end;
+end;
+
+procedure TTabSet.UpdateHot(AX, AY: Integer);
+begin
   var LNewHot := HitTest(AX, AY);
   var LNewBtn := -1;
 
@@ -1158,6 +1379,14 @@ begin
     UpdateHotHint;
     Invalidate;
   end;
+
+  { after the tab: a button shown only under the mouse is there once its tab is the hot one }
+  var NewClose := HitTestClose(AX, AY);
+  if NewClose <> FHotClose then
+  begin
+    FHotClose := NewClose;
+    Invalidate;
+  end;
 end;
 
 procedure TTabSet.UpdateHotHint;
@@ -1173,7 +1402,7 @@ begin
     and (FHotIndex <= High(FTabWidths)) then
   begin
     var LCaption := FItems[FHotIndex].Caption;
-    if MeasureTextWidth(LCaption) + Sc(FTabPadding) * 2 > FTabWidths[FHotIndex] then
+    if MeasureTextWidth(LCaption) + Sc(FTabPadding) * 2 + CloseReserve > FTabWidths[FHotIndex] then
     begin
       LHint := LCaption;
     end;
@@ -1325,6 +1554,24 @@ begin
       LElement.ParentId := -1;
 
       LList.Add(LElement);
+
+      { a shown close button is a button inside its tab, as in TPageControl }
+      var Place := CloseRect(I);
+      if not Place.IsEmpty then
+      begin
+        var Button := Default(TUIAElement);
+        Button.Id := CCloseIdBase + I;
+        Button.Role := urButton;
+        Button.Name := SLangDef('tab.close', '닫기');
+        Button.Bounds := TRect.Create(ClientToScreen(Place.TopLeft), ClientToScreen(Place.BottomRight));
+        Button.Patterns := [upInvoke];
+        Button.Row := -1;
+        Button.Col := -1;
+        Button.Enabled := True;
+        Button.Level := -1;
+        Button.ParentId := I;
+        LList.Add(Button);
+      end;
     end;
 
     Result := LList.ToArray;
@@ -1335,6 +1582,13 @@ end;
 
 procedure TTabSet.UIAElementInvoke(const AId: Integer);
 begin
+  if AId >= CCloseIdBase then
+  begin
+    if ShowsClose(AId - CCloseIdBase) then
+      CloseTab(AId - CCloseIdBase);
+    Exit;
+  end;
+
   // 탭 활성화: 선택과 동일(탭은 클릭 즉시 전환).
   if (AId < 0) or (AId >= FItems.Count) or not FItems[AId].Enabled then
   begin

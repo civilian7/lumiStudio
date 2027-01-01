@@ -451,14 +451,14 @@ begin
   RegisterCommand('status.get', function: string begin Result := 'A status bar cell''s text'; end,
     procedure(ACall: TCommandCall)
     begin
-      var Cell := Shell.StatusBar.Panels.Find(ACall.ArgText('id', 'message'));
-      ACall.Result := if Assigned(Cell) then Cell.Text else '';
+      ACall.Result := Shell.StatusLine.CellText(ACall.ArgText('id', 'message'));
     end, 'view', '', '', '', Shell);
   RegisterCommand('status.notify', function: string begin Result := 'Show a notice'; end,
     procedure(ACall: TCommandCall)
     begin
       Shell.Notify(ACall.ArgText('text'));
       Shell.Log(ACall.ArgText('text'));
+      Shell.StatusLine.ShowMessage(ACall.ArgText('text'));
     end, 'view', '', '', '', Shell);
 
   { commands: their key, whether they can run }

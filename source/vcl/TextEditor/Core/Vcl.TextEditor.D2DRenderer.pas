@@ -136,7 +136,8 @@ implementation
 {$REGION 'uses'}
 uses
   System.Math,
-  System.UITypes; // [SC] TColors.SysNone
+  System.UITypes,
+  Vcl.Direct2D; // [SC] TColors.SysNone
 {$ENDREGION}
 
 const
@@ -238,7 +239,7 @@ begin
   if fsItalic in FFontStyle then
     LStyle := DWRITE_FONT_STYLE_ITALIC;
   FDWrite.CreateTextFormat(PWideChar(FFontName), nil, LWeight, LStyle,
-    DWRITE_FONT_STRETCH_NORMAL, FFontSizeDip, 'en-us', FFormat);
+    DWRITE_FONT_STRETCH_NORMAL, FFontSizeDip, PWideChar(TextLocale), FFormat);
 end;
 
 function TTextEditorD2DRenderer.ComputeBaseline: Single;

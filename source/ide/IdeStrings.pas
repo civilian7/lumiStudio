@@ -82,6 +82,8 @@ resourcestring
   SStatusDebugging = '디버그 중';
   SStatusDebugPaused = '디버그 중지됨';
   SStatusSelected = '%d개 선택';
+  SStatusSelectedText = '%d자 선택';
+  SStatusSelectedLines = '%d줄, %d자 선택';
   SInsightSetting = '설정';
   SFindDeclaration = '선언 찾기';
   SPeekDefinition = '정의 엿보기';
@@ -1067,6 +1069,7 @@ resourcestring
   SStatusPartPosition = '위치';
   SStatusPartErrors = '오류 수';
   SStatusPartZoom = '배율';
+  SStatusPartFormat = '인코딩과 줄 끝을 항상 표시';
   SOptionsZenMode = 'Zen 모드';
   SOptionsZenHideMenu = '메뉴 감추기';
   SOptionsZenHideTools = '도구 막대 감추기';
@@ -1353,7 +1356,6 @@ resourcestring
   SFileSetUnknown = '그런 워크스페이스가 없습니다: %s';
   SLogFileSetNone = '저장한 워크스페이스가 없습니다';
   SLogFileSetSaved = '워크스페이스 %s: 파일 %d개를 저장했습니다 (저장하지 않은 새 파일은 빼고)';
-  SStatusModified = '수정됨';
   SStatusInsert = '삽입';
   SStatusOverwrite = '덮어쓰기';
   SStructureUses = '사용 유닛';
@@ -1455,7 +1457,7 @@ uses
 {$ENDREGION}
 
 const
-  IdeStringItems: array[0..1426] of TResStringItem = (
+  IdeStringItems: array[0..1428] of TResStringItem = (
     (Res: @SOutsideReviewRevert; Name: 'SOutsideReviewRevert'),
     (Res: @SOutsideReviewBaseline; Name: 'SOutsideReviewBaseline'),
     (Res: @SRepositoryPlace; Name: 'SRepositoryPlace'),
@@ -1696,6 +1698,8 @@ const
     (Res: @SStatusDebugging; Name: 'SStatusDebugging'),
     (Res: @SStatusDebugPaused; Name: 'SStatusDebugPaused'),
     (Res: @SStatusSelected; Name: 'SStatusSelected'),
+    (Res: @SStatusSelectedText; Name: 'SStatusSelectedText'),
+    (Res: @SStatusSelectedLines; Name: 'SStatusSelectedLines'),
     (Res: @SInsightSetting; Name: 'SInsightSetting'),
     (Res: @SFindDeclaration; Name: 'SFindDeclaration'),
     (Res: @SPeekDefinition; Name: 'SPeekDefinition'),
@@ -2506,6 +2510,7 @@ const
     (Res: @SStatusPartPosition; Name: 'SStatusPartPosition'),
     (Res: @SStatusPartErrors; Name: 'SStatusPartErrors'),
     (Res: @SStatusPartZoom; Name: 'SStatusPartZoom'),
+    (Res: @SStatusPartFormat; Name: 'SStatusPartFormat'),
     (Res: @SOptionsZenMode; Name: 'SOptionsZenMode'),
     (Res: @SOptionsZenHideMenu; Name: 'SOptionsZenHideMenu'),
     (Res: @SOptionsZenHideTools; Name: 'SOptionsZenHideTools'),
@@ -2801,7 +2806,6 @@ const
     (Res: @SFileSetUnknown; Name: 'SFileSetUnknown'),
     (Res: @SLogFileSetNone; Name: 'SLogFileSetNone'),
     (Res: @SLogFileSetSaved; Name: 'SLogFileSetSaved'),
-    (Res: @SStatusModified; Name: 'SStatusModified'),
     (Res: @SStatusInsert; Name: 'SStatusInsert'),
     (Res: @SStatusOverwrite; Name: 'SStatusOverwrite'),
     (Res: @SStructureUses; Name: 'SStructureUses'),

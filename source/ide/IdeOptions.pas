@@ -123,6 +123,8 @@ type
     SearchCase, SearchWholeWords, SearchWrap, SearchHighlight: Boolean;
     { Tools > Options > Status Bar: the editor's status bar parts left out (their names, ',' around each: ',zoom,') }
     HiddenStatusParts: string;
+    { the status bar tells a file's encoding and line ends also when they are the usual ones }
+    ShowFileFormat: Boolean;
     { Tools > Options > Zen Mode (Delphi's): what View > Zen Mode hides besides the panels, the window maximized }
     ZenHideMenu, ZenHideTools, ZenHideStatus, ZenMaximize: Boolean;
     { Tools > Options > IDE Insight: the kinds left out (',files,'), the ones chosen last first, those last ('|') }
@@ -325,7 +327,7 @@ begin
     EditorParameterNames, 'editorCodeLens', EditorCodeLens, 'welcomeAtStart', WelcomeAtStart, 'autoCheckUpdates', AutoCheckUpdates, 'lastUpdateCheck', LastUpdateCheck, 'projectsFolder', ProjectsFolder, 'newProjectCompany', NewProjectCompany, 'projectDesktop', ProjectDesktop, 'recentCount',
     RecentCount, 'recentFileCount', RecentFileCount, 'welcomeCloseOnNew', WelcomeCloseOnNew, 'reopenLastProject', ReopenLastProject, 'openMainForm', OpenMainForm, 'newLineEnding', NewLineEnding, 'unifyLineEndings', UnifyLineEndings, 'languageTabs', LanguageTabs,
     'searchCase', SearchCase, 'searchWholeWords', SearchWholeWords, 'searchWrap', SearchWrap, 'searchHighlight',
-    SearchHighlight, 'hiddenStatusParts', HiddenStatusParts, 'zenHideMenu', ZenHideMenu, 'zenHideTools', ZenHideTools,
+    SearchHighlight, 'hiddenStatusParts', HiddenStatusParts, 'showFileFormat', ShowFileFormat, 'zenHideMenu', ZenHideMenu, 'zenHideTools', ZenHideTools,
     'zenHideStatus', ZenHideStatus, 'zenMaximize', ZenMaximize, 'hiddenInsight', HiddenInsight, 'insightRecentFirst',
     InsightRecentFirst, 'insightRecent', InsightRecent, 'eventClearOnRun', EventClearOnRun, 'eventLength', EventLength,
     'hiddenEvents', HiddenEvents, 'stringsVisualizer', StringsVisualizer, 'loadAllSymbols', LoadAllSymbols, 'symbolPath',
@@ -537,6 +539,8 @@ begin
       Result.SearchHighlight := Doc.B['searchHighlight'];
     if Doc.Contains('hiddenStatusParts') then
       Result.HiddenStatusParts := Doc.S['hiddenStatusParts'];
+    if Doc.Contains('showFileFormat') then
+      Result.ShowFileFormat := Doc.B['showFileFormat'];
     if Doc.Contains('zenHideMenu') then
       Result.ZenHideMenu := Doc.B['zenHideMenu'];
     if Doc.Contains('zenHideTools') then

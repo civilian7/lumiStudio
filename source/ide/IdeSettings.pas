@@ -116,7 +116,7 @@ end;
 
 const
   { the editor's status bar parts Options > Status Bar can leave out (the panels' names) }
-  StatusPartNames: array[0..6] of string = ('position', 'insert', 'modified', 'errors', 'encoding', 'lineEnding', 'zoom');
+  StatusPartNames: array[0..2] of string = ('errors', 'position', 'zoom');
 
 var
   { Delphi's shortcuts of the commands a keymap changes, kept the first time one does }
@@ -1189,12 +1189,7 @@ end;
 
 procedure TIdeSettings.ApplyStatusParts;
 begin
-  for var Name in StatusPartNames do
-  begin
-    var Panel := Shell.EditorStatus.Panels.Find(Name);
-    if Assigned(Panel) then
-      Panel.Visible := Pos(',' + Name + ',', ',' + Shell.Options.HiddenStatusParts + ',') = 0;
-  end;
+  Shell.StatusLine.Update;
 end;
 
 { the editor's keys as Delphi's (its default keymap): the text editor's own defaults are a general editor's, some on
@@ -1316,10 +1311,9 @@ begin
     end
     else
     begin
-      { the editor area's first and lowest: at its bottom, the editor bar over it }
+      { the editor area's first and lowest: at its bottom }
       Shell.BottomDock.SendToBack;
       Shell.BottomDock.Top := Shell.EditorArea.ClientHeight;
-      Shell.EditorBar.Top := Shell.BottomDock.Top - 1;
     end;
     { at once (the next paint would too, later) }
     Shell.Realign;
@@ -2505,11 +2499,9 @@ begin
       Box.SetBounds(16, 16 + Index * 32, 400, 24);
       SearchBoxes := SearchBoxes + [Box];
     end;
-    { Status Bar: the editor's parts (the menus' and the status bar's own words) }
+    { Status Bar: the parts that can be left out, and the file's format said also when it is the usual one }
     var PartBoxes: TArray<TCheckBox> := nil;
-    var PartCaptions := [SRes(@SStatusPartPosition), SRes(@SStatusInsert) + ' / ' + SRes(@SStatusOverwrite),
-      SRes(@SStatusModified), SRes(@SStatusPartErrors), PlainCaption(SRes(@SMenuEncoding)),
-      PlainCaption(SRes(@SMenuLineEnding)), SRes(@SStatusPartZoom)];
+    var PartCaptions := [SRes(@SStatusPartErrors), SRes(@SStatusPartPosition), SRes(@SStatusPartZoom)];
     for var Index := 0 to High(StatusPartNames) do
     begin
       var Box := TCheckBox.Create(Dialog);
@@ -2519,6 +2511,11 @@ begin
       Box.SetBounds(16, 16 + Index * 32, 400, 24);
       PartBoxes := PartBoxes + [Box];
     end;
+    var FormatBox := TCheckBox.Create(Dialog);
+    FormatBox.Parent := Holder.Pages[17];
+    FormatBox.Caption := SRes(@SStatusPartFormat);
+    FormatBox.Checked := Shell.Options.ShowFileFormat;
+    FormatBox.SetBounds(16, 16 + Length(StatusPartNames) * 32, 400, 24);
     { Zen Mode }
     var ZenBoxes: TArray<TCheckBox> := nil;
     var ZenCaptions := [SRes(@SOptionsZenHideMenu), SRes(@SOptionsZenHideTools), SRes(@SOptionsZenHideStatus),
@@ -2835,6 +2832,7 @@ begin
       if not PartBoxes[Index].Checked then
         HiddenParts := HiddenParts + (if HiddenParts <> '' then ',' else '') + StatusPartNames[Index];
     Shell.Options.HiddenStatusParts := HiddenParts;
+    Shell.Options.ShowFileFormat := FormatBox.Checked;
     ApplyStatusParts;
     Shell.Options.ZenHideMenu := ZenBoxes[0].Checked;
     Shell.Options.ZenHideTools := ZenBoxes[1].Checked;
