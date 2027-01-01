@@ -33,11 +33,16 @@ function FindFormBases(const AFormFile, AText: string; const AOpenProject: strin
 { the folders a class of AFormFile may come from: its own, then its projects' (as above); each with its last \ }
 function FormFoldersOf(const AFormFile: string; const AOpenProject: string = ''): TArray<string>;
 
+{ True if AClass is declared by a unit of the project: AFormFile's own, or one that its unit uses and that is in one of
+  FormFoldersOf. For who reads a form without its program: such a class (a frame, a control of the project's) is not
+  registered there, and the program knows it }
+function IsClassOfProject(const AFormFile, AClass: string; const AOpenProject: string = ''): Boolean;
+
 implementation
 
 {$REGION 'uses'}
 uses
-  System.IOUtils, System.Json, LumiProjectFile, LumiProjectPackages;
+  System.IOUtils, System.RegularExpressions, System.Json, LumiProjectFile, LumiProjectPackages;
 {$ENDREGION}
 
 type
@@ -87,7 +92,7 @@ begin
     for var I := 0 to Project.A['paths'].Count - 1 do
       AddFolder(AFolders, PathOfProject(Project.A['paths'].S[I], ProjectFolder, PlatformFolder));
   if Project.Types['main'] = jdtString then
-    for var UnitFile in NamedUnitFiles(ProjectFolder + Project.S['main'], AFolders) do
+    for var UnitFile in NamedUnitFiles(ProjectFolder + PlainText(Project, 'main'), AFolders) do
       AddFolder(AFolders, ExtractFilePath(UnitFile));
   if not HasProjectPackages(Project) then
     Exit;
@@ -186,6 +191,27 @@ begin
     Result := Others[0]
   else
     AReason := 'more than one form file is of that class: ' + string.Join(', ', Others);
+end;
+
+function DeclaresClass(const AUnitFile, AClass: string): Boolean;
+begin
+  var Code := TRegEx.Replace(TFile.ReadAllText(AUnitFile, TEncoding.UTF8), '\{[^}]*\}|\(\*.*?\*\)|//[^\r\n]*', ' ', [roSingleLine]);
+  Result := TRegEx.IsMatch(Code, '\b' + TRegEx.Escape(AClass) + '\s*=\s*class\b(?!\s*of\b)', [roIgnoreCase]);
+end;
+
+function IsClassOfProject(const AFormFile, AClass, AOpenProject: string): Boolean;
+begin
+  var HasUnit: Boolean;
+  var Units := UsedUnits(AFormFile, HasUnit);
+  if not HasUnit then
+    Exit(False);
+  if DeclaresClass(ChangeFileExt(AFormFile, '.pas'), AClass) then
+    Exit(True);
+  for var Folder in FormFoldersOf(AFormFile, AOpenProject) do
+    for var Name in Units do
+      if FileExists(Folder + Name + '.pas') and DeclaresClass(Folder + Name + '.pas', AClass) then
+        Exit(True);
+  Result := False;
 end;
 
 function FindFormBases(const AFormFile, AText, AOpenProject: string): TFormBases;

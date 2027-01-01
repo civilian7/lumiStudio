@@ -213,8 +213,8 @@ begin
     begin
       var Running := Assigned(Shell.Runner.Running) and Shell.Runner.Running.Running;
       { the last build may have been another project's }
-      var IsOwn := Running or SameText(Shell.ProjectArea.LastBuildFolder, ExcludeTrailingPathDelimiter(Shell.FFolder));
-      Result := JsonObjectOf(['program', if IsOwn then Shell.LastOutput else Shell.ProjectArea.ProjectOutput, 'running', Running, 'pid',
+      var IsOwn := SameText(Shell.ProjectArea.LastBuildFolder, ExcludeTrailingPathDelimiter(Shell.FFolder));
+      Result := JsonObjectOf(['program', if Running then Shell.Runner.RunningOutput else if IsOwn then Shell.LastOutput else Shell.ProjectArea.ProjectOutput, 'running', Running, 'pid',
         if Running then Integer(Shell.Runner.Running.ProcessID) else 0, 'exitCode', Shell.Runner.LastRunExitCode,
         'parameters', Shell.Runner.RunParameters]);
     end;

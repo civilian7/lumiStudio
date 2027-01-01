@@ -45,9 +45,17 @@ type
 
   TFieldSpecs = TArray<TFieldSpec>;
 
-{ The fields of the data set: its fields when it has them, else its field definitions, else - a closed query that
-  reads only - those it has when opened for a moment. Empty when there are none; FieldsError says why when opening
-  failed }
+type
+  { what a statement does, as far as its words tell }
+  TSqlUse = (suReads, suEmpty, suManyStatements, suNotSelect, suWrites);
+
+{ What ASql does: suReads for one SELECT (or WITH) without a word that changes anything, the only kind run at design
+  time. AWord: the word that changes something, in lower case, for suWrites ('with x as (...) delete ...') }
+function SqlUseOf(const ASql: string; out AWord: string): TSqlUse;
+
+{ The fields of the data set: its fields when it has them, else - a closed query that reads only - those it has when
+  opened for a moment, else its field definitions, which a query keeps from the statement it ran last. Empty when there
+  are none; FieldsError says why when opening failed }
 function FieldSpecsOf(ADataSet: TDataSet): TFieldSpecs;
 
 var
@@ -190,32 +198,92 @@ begin
   end;
 end;
 
-{ Opening ADataSet changes nothing: it has no SQL of its own, or its first word reads }
-function OpensReadOnly(ADataSet: TDataSet): Boolean;
+function SqlUseOf(const ASql: string; out AWord: string): TSqlUse;
+const
+  Forbidden: array[0..18] of string = ('insert', 'update', 'delete', 'merge', 'upsert', 'drop', 'create', 'alter',
+    'truncate', 'attach', 'detach', 'pragma', 'grant', 'revoke', 'exec', 'execute', 'call', 'into', 'vacuum');
 begin
-  Result := True;
+  AWord := '';
+  var Words: TArray<string> := nil;
+  var Ended := False;
+  var At := 1;
+  while At <= Length(ASql) do
+  begin
+    var Current := ASql[At];
+    var Next := if At < Length(ASql) then ASql[At + 1] else #0;
+    if (Current = '-') and (Next = '-') then
+    begin
+      while (At <= Length(ASql)) and (ASql[At] <> #10) do
+        Inc(At);
+    end
+    else if (Current = '/') and (Next = '*') then
+    begin
+      Inc(At, 2);
+      while (At < Length(ASql)) and not ((ASql[At] = '*') and (ASql[At + 1] = '/')) do
+        Inc(At);
+      Inc(At, 2);
+    end
+    else if Current <= ' ' then
+      Inc(At)
+    else if Current = ';' then
+    begin
+      Ended := True;
+      Inc(At);
+    end
+    else
+    begin
+      if Ended then
+        Exit(suManyStatements);
+      { a string or a quoted name: its words are not the statement's }
+      if CharInSet(Current, ['''', '"', '`', '[']) then
+      begin
+        var Closing: Char := if Current = '[' then ']' else Current;
+        Inc(At);
+        while (At <= Length(ASql)) and (ASql[At] <> Closing) do
+          Inc(At);
+        Inc(At);
+      end
+      else if CharInSet(Current, ['A'..'Z', 'a'..'z', '_']) or (Current > #127) then
+      begin
+        var Start := At;
+        while (At <= Length(ASql)) and (CharInSet(ASql[At], ['A'..'Z', 'a'..'z', '0'..'9', '_']) or (ASql[At] > #127)) do
+          Inc(At);
+        Words := Words + [LowerCase(Copy(ASql, Start, At - Start))];
+      end
+      else
+        Inc(At);
+    end;
+  end;
+
+  if Length(Words) = 0 then
+    Exit(suEmpty);
+  if (Words[0] <> 'select') and (Words[0] <> 'with') then
+    Exit(suNotSelect);
+  for var Word_ in Words do
+    for var Bad in Forbidden do
+      if Word_ = Bad then
+      begin
+        AWord := Bad;
+        Exit(suWrites);
+      end;
+  Result := suReads;
+end;
+
+{ ADataSet has a statement of its own, and running it changes nothing }
+function HasReadingSql(ADataSet: TDataSet): Boolean;
+begin
+  Result := False;
   if not IsPublishedProp(ADataSet, 'SQL') then
     Exit;
   var Value := GetObjectProp(ADataSet, 'SQL');
-  if not (Value is TStrings) then
-    Exit;
-  for var Line in TStrings(Value) do
-  begin
-    var Text := LowerCase(Trim(Line));
-    if (Text <> '') and not Text.StartsWith('--') then
-      Exit(Text.StartsWith('select') or Text.StartsWith('with'));
-  end;
-  Result := False;
+  var Word_: string;
+  Result := (Value is TStrings) and (SqlUseOf(TStrings(Value).Text, Word_) = suReads);
 end;
 
-function FieldSpecsOf(ADataSet: TDataSet): TFieldSpecs;
+{ the field definitions of a closed data set; FieldsError when they cannot be had }
+function SpecsOfDefinitions(ADataSet: TDataSet; ALabels: TStrings): TFieldSpecs;
 begin
   Result := nil;
-  FieldsError := '';
-  var Labels := LabelsOf(ADataSet);
-  if ADataSet.FieldCount > 0 then
-    Exit(SpecsOfFields(ADataSet, Labels));
-
   try
     ADataSet.FieldDefs.Update;
   except
@@ -231,12 +299,25 @@ begin
     Spec.Size := Definition.Size;
     Spec.ReadOnly := Data.DB.faReadonly in Definition.Attributes;
     Spec.Caption := '';
-    if Assigned(Labels) then
-      Spec.Caption := Labels.Values[Spec.Name];
+    if Assigned(ALabels) then
+      Spec.Caption := ALabels.Values[Spec.Name];
     Result := Result + [Spec];
   end;
+end;
 
-  if (Length(Result) = 0) and not ADataSet.Active and OpensReadOnly(ADataSet) then
+function FieldSpecsOf(ADataSet: TDataSet): TFieldSpecs;
+begin
+  Result := nil;
+  FieldsError := '';
+  var Labels := LabelsOf(ADataSet);
+  if ADataSet.FieldCount > 0 then
+    Exit(SpecsOfFields(ADataSet, Labels));
+
+  { the definitions are the design of a set without a statement; a query's are those of the statement it ran last }
+  var HasSql := IsPublishedProp(ADataSet, 'SQL');
+  if not HasSql then
+    Result := SpecsOfDefinitions(ADataSet, Labels);
+  if (Length(Result) = 0) and not ADataSet.Active and (not HasSql or HasReadingSql(ADataSet)) then
     try
       ADataSet.Open;
       try
@@ -249,6 +330,8 @@ begin
       on E: Exception do
         FieldsError := E.Message;
     end;
+  if HasSql and (Length(Result) = 0) then
+    Result := SpecsOfDefinitions(ADataSet, Labels);
 end;
 
 { the display names into the data set: FieldLabels where it keeps them, the fields' DisplayLabel where it has fields;
@@ -274,6 +357,19 @@ begin
   end;
 end;
 
+{ AMake's changes to the form as one change: one step to undo, where each component put on would be one }
+procedure AsOneChange(ADesigner: TFormDesigner; const AMake: TProc);
+begin
+  var Told := ADesigner.OnChange;
+  ADesigner.OnChange := nil;
+  try
+    AMake();
+  finally
+    ADesigner.OnChange := Told;
+    ADesigner.Modified;
+  end;
+end;
+
 { a component name not yet on the form: Base, else Base2, Base3 ... }
 function FreeName(ADesigner: TFormDesigner; const ABase: string): string;
 begin
@@ -295,6 +391,12 @@ begin
   Result.Top := ATop;
   Result.Width := AWidth;
   Result.Height := AHeight;
+end;
+
+{ the text of a field's label: an & in the field's own name is no access key }
+function LabelText(const ASpec: TFieldSpec): string;
+begin
+  Result := if ASpec.Caption <> '' then ASpec.Caption else ASpec.Name.Replace('&', '&&');
 end;
 
 { a label and an input for each field, one column or more; the bottom Y }
@@ -323,7 +425,7 @@ begin
     if not Info.CaptionIsLabel then
     begin
       Caption := NewControl(ADesigner, TLabel, AParent, 'lbl' + Ident, X, Y + 3, LABEL_W, 17) as TLabel;
-      Caption.Caption := Spec.DisplayName;
+      Caption.Caption := LabelText(Spec);
     end;
 
     var Input := NewControl(ADesigner, Info.ControlClass, AParent, 'fld' + Ident, X + LABEL_W + FIELD_GAP, Y,
@@ -340,12 +442,11 @@ begin
     end;
     BindFieldControl(Input, ASource, Spec.Name);
     if Info.CaptionIsLabel and IsPublishedProp(Input, 'Caption') then
-      SetStrProp(Input, 'Caption', AnsiString(Spec.DisplayName));
+      SetUnicodeStrProp(Input, 'Caption', LabelText(Spec));
     if Info.Height > RowHeight then
       RowHeight := Info.Height;
   end;
   Result := Y + RowHeight;
-  ADesigner.Modified;
 end;
 
 function TypeName(AType: TFieldType): string;
@@ -576,10 +677,13 @@ begin
   var Specs := CheckedSpecs;
   if Length(Specs) = 0 then
     Exit;
-  var Box := NewControl(FDesigner, TScrollBox, FDesigner.Form, 'sb' + FieldIdent(FDataSetName), 0, 0,
-    FDesigner.Form.ClientWidth, 300) as TScrollBox;
-  Box.Align := alClient;
-  PlaceFields(FDesigner, Box, FSource, Specs, 16, 16, 1);
+  AsOneChange(FDesigner, procedure
+    begin
+      var Box := NewControl(FDesigner, TScrollBox, FDesigner.Form, 'sb' + FieldIdent(FDataSetName), 0, 0,
+        FDesigner.Form.ClientWidth, 300) as TScrollBox;
+      Box.Align := alClient;
+      PlaceFields(FDesigner, Box, FSource, Specs, 16, 16, 1);
+    end);
   ShowMessage(SRes(@SPlaced, [Length(Specs)]));
 end;
 {$ENDREGION}
@@ -630,8 +734,11 @@ begin
       Exit;
     var Specs := Dialog.Checked;
     if Length(Specs) > 0 then
-      MakeScreen(ADesigner, ASource, Dialog.Template, ADataSetName, Specs, Dialog.FNavigator.Checked,
-        Dialog.FColumns.ItemIndex + 1);
+      AsOneChange(ADesigner, procedure
+        begin
+          MakeScreen(ADesigner, ASource, Dialog.Template, ADataSetName, Specs, Dialog.FNavigator.Checked,
+            Dialog.FColumns.ItemIndex + 1);
+        end);
   finally
     Dialog.Free;
   end;

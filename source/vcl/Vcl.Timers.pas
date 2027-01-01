@@ -18,6 +18,11 @@ type
     FEnabled: Boolean;
     FOnTimer: TNotifyEvent;
     FWindow: HWND;
+    { its exception is being told (an error window may be open): it does not run again until then }
+    FTelling: Boolean;
+    { where Fire notes that the timer was freed by its own event }
+    FFreed: PBoolean;
+    procedure Fire;
     procedure SetEnabled(AValue: Boolean);
     procedure SetInterval(AValue: Cardinal);
     procedure SetOnTimer(AValue: TNotifyEvent);
@@ -34,7 +39,8 @@ type
     property Enabled: Boolean read FEnabled write SetEnabled default True;
     { milliseconds between two OnTimer; 0: it does not run }
     property Interval: Cardinal read FInterval write SetInterval default 1000;
-    { Interval has passed; runs on the thread that started the timer }
+    { Interval has passed; runs on the thread that started the timer. What it raises on the main thread goes to
+      Application.HandleException, whoever's message loop runs, and the timer does not fire again until that is done }
     property OnTimer: TNotifyEvent read FOnTimer write SetOnTimer;
   end;
 
@@ -60,7 +66,7 @@ begin
     { (messages still come while the program ends - UI Automation's shutdown waits with them: the application's
       objects are gone by then) }
     if Assigned(Vcl.Base.Forms.Application) then
-      TTimer(Pointer(AWParam)).Timer;
+      TTimer(Pointer(AWParam)).Fire;
     Result := 0;
   end
   else
@@ -96,7 +102,47 @@ end;
 destructor TTimer.Destroy;
 begin
   Stop;
+  if Assigned(FFreed) then
+    FFreed^ := True;
   inherited;
+end;
+
+procedure TTimer.Fire;
+begin
+  if FTelling then
+    Exit;
+
+  { handled here and not by who dispatches the message: that may be a loop of Windows' own (a message box, the error
+    window itself, a menu), and an exception through it ends the program. Another thread's loop is its owner's }
+  if GetCurrentThreadId <> MainThreadID then
+  begin
+    Timer;
+    Exit;
+  end;
+
+  var Freed := False;
+  var Outer := FFreed;
+  FFreed := @Freed;
+  try
+    try
+      Timer;
+    except
+      on E: Exception do
+      begin
+        if not Freed then
+          FTelling := True;
+        Vcl.Base.Forms.Application.HandleException(E);
+      end;
+    end;
+  finally
+    if not Freed then
+    begin
+      FTelling := False;
+      FFreed := Outer;
+    end
+    else if Assigned(Outer) then
+      Outer^ := True;
+  end;
 end;
 
 procedure TTimer.Start;

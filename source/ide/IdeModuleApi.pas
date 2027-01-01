@@ -241,8 +241,10 @@ begin
           Continue;
         var Editor := if (Page.ControlCount > 0) and (Page.Controls[0] is TCodeEditor) then
           TCodeEditor(Page.Controls[0]) else nil;
+        var Design := Shell.FormDesigner.DesignOnPage(Page);
         Modules.Add(JsonObjectOf(['path', Page.Hint, 'kind', if Assigned(Editor) then 'text' else 'other',
-          'modified', Assigned(Editor) and Editor.Modified, 'active', SameText(Page.Hint, Active)]));
+          'modified', (Assigned(Editor) and Editor.Modified) or (Assigned(Design) and Design.Modified),
+          'active', SameText(Page.Hint, Active)]));
       end;
       ACall.ResultDoc := JsonObjectOf(['modules', Modules]);
     end, 'file', '', '', '', Shell);
@@ -264,12 +266,16 @@ begin
     procedure(ACall: TCommandCall)
     begin
       var Editor := Api.EditorOf(ACall.ArgText('path'));
-      { no question asked: changes kept unless discard }
-      if Editor.Modified then
+      { no question asked: changes kept unless discard; the form on the unit's tab closes with it }
+      Shell.FinishInspectorEdit;
+      var Design := Shell.FormDesigner.DesignOnPage(Editor.Parent as TPageTabSheet);
+      if Editor.Modified or (Assigned(Design) and Design.Modified) then
       begin
         if not SameText(ACall.ArgText('discard', 'false'), 'true') then
           raise Exception.Create('the file has changes: save it first, or pass discard');
         Editor.Modified := False;
+        if Assigned(Design) then
+          Design.Modified := False;
       end;
       Shell.Tabs.ActivePage := Editor.Parent as TPageTabSheet;
       ACall.Result := Shell.CloseActive;

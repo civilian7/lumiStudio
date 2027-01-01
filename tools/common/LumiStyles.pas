@@ -78,13 +78,13 @@ begin
   raise Exception.Create('no style ' + AId + ': ' + Known);
 end;
 
-{ whether AFileName has the text of one of the styles in AStyles, a folder }
+{ whether AFileName has the text of one of the styles in AStyles, a folder; its line breaks may be others (Git's) }
 function IsShippedSheet(const AFileName, AStyles: string): Boolean;
 begin
   Result := False;
-  var Text := TFile.ReadAllText(AFileName, TEncoding.UTF8);
+  var Text := TFile.ReadAllText(AFileName, TEncoding.UTF8).Replace(#13#10, #10);
   for var Sheet in TDirectory.GetFiles(AStyles, '*.css') do
-    if TFile.ReadAllText(Sheet, TEncoding.UTF8) = Text then
+    if TFile.ReadAllText(Sheet, TEncoding.UTF8).Replace(#13#10, #10) = Text then
       Exit(True);
 end;
 

@@ -309,9 +309,9 @@ begin
   if (AFolder = '') or not FileExists(ProjectFileFor(AFolder)) then
     Exit;
   var Config := autofree ParseJsonObject(ReadProjectText(ProjectFileFor(AFolder)));
-  if (Config = nil) or (Config.S['main'] = '') then
+  if (Config = nil) or (PlainText(Config, 'main') = '') then
     Exit;
-  var Main := TPath.Combine(AFolder, Config.S['main']);
+  var Main := TPath.Combine(AFolder, PlainText(Config, 'main'));
   Result := FileExists(Main) and TFile.ReadAllText(Main).ToLower.Contains('lumitests');
 end;
 
@@ -384,7 +384,7 @@ begin
   var Config := autofree ParseJsonObject(ReadProjectText(ProjectFileFor(ATestFolder)));
   if Config = nil then
     Exit;
-  var Main := TPath.Combine(ATestFolder, Config.S['main']);
+  var Main := TPath.Combine(ATestFolder, PlainText(Config, 'main'));
   if not FileExists(Main) then
     Exit;
   var MainEditor := Shell.OpenFile(Main);

@@ -3989,6 +3989,9 @@ begin
   for var Index := 0 to AParent.ControlCount - 1 do
   begin
     var Child := AParent.Controls[Index];
+    { what is on a form being designed is the user's: its values go into the form file }
+    if csDesigning in Child.ComponentState then
+      Continue;
     if Child is TPageControl then
     begin
       var Pages := TPageControl(Child);
@@ -6510,14 +6513,18 @@ begin
     end;
   end;
   try
+    if Root.Contains('tools') and (Root.Types['tools'] <> jdtArray) then
+      Exit;
     var List := Root.A['tools'];
     for var Index := 0 to List.Count - 1 do
     begin
+      if List.Types[Index] <> jdtObject then
+        Continue;
       var Tool: TExternalTool;
-      Tool.Title := List.O[Index].S['title'];
-      Tool.Program_ := List.O[Index].S['program'];
-      Tool.Folder := List.O[Index].S['folder'];
-      Tool.Parameters := List.O[Index].S['parameters'];
+      Tool.Title := PlainText(List.O[Index], 'title');
+      Tool.Program_ := PlainText(List.O[Index], 'program');
+      Tool.Folder := PlainText(List.O[Index], 'folder');
+      Tool.Parameters := PlainText(List.O[Index], 'parameters');
       if (Tool.Title <> '') and (Tool.Program_ <> '') then
         ExternalTools := ExternalTools + [Tool];
     end;
@@ -7470,14 +7477,21 @@ begin
   end;
 end;
 
-function TIdeShell.DefaultWorkingFolder: string;
+{ AFolder, from AProject when it is relative; '' when it is not there, or is no path at all (typed by hand) }
+function FolderThere(const AProject, AFolder: string): string;
 begin
-  Result := Trim(Options.WorkingFolder);
-  if (Result = '') or (not TPath.IsPathRooted(Result) and (FFolder = '')) then
+  if (AFolder = '') or not TPath.HasValidPathChars(AFolder) then
     Exit('');
-  Result := ExpandFileName(TPath.Combine(FFolder, Result));
+  if (AProject = '') and not TPath.IsPathRooted(AFolder) then
+    Exit('');
+  Result := ExpandFileName(TPath.Combine(AProject, AFolder));
   if not DirectoryExists(Result) then
     Result := '';
+end;
+
+function TIdeShell.DefaultWorkingFolder: string;
+begin
+  Result := FolderThere(FFolder, Trim(Options.WorkingFolder));
 end;
 
 function TIdeShell.WorkingFolder: string;
@@ -7485,9 +7499,7 @@ begin
   var Own := if FFolder <> '' then Runner.ReadRunSettings(FFolder).Folder else '';
   if Own = '' then
     Exit(DefaultWorkingFolder);
-  Result := ExpandFileName(TPath.Combine(FFolder, Own));
-  if not DirectoryExists(Result) then
-    Result := '';
+  Result := FolderThere(FFolder, Own);
 end;
 
 procedure TIdeShell.ApplyWorkingFolder;
@@ -7963,7 +7975,7 @@ begin
   if Doc = nil then
     Exit;
   try
-    if IsPackageFileName(Doc.S['main']) or Doc.Contains('package') then
+    if IsPackageFileName(PlainText(Doc, 'main')) or Doc.Contains('package') then
       Result := 'project-package';
   finally
     Doc.Free;
@@ -14015,7 +14027,15 @@ begin
     Exit(Format(SRes(@SPackageAbiMismatch), [ChangeFileExt(ExtractFileName(AFileName), ''), Mismatch]));
   { the IDE's core packages are protected: no second copy of one of their units }
   { (the IDE's own experts are made with it: not looked through at each start) }
-  var Conflict := if IsExpertFile(AFileName) then '' else CorePackageConflicts(AFileName);
+  var Conflict := '';
+  if not IsExpertFile(AFileName) then
+    try
+      Conflict := CorePackageConflicts(AFileName);
+    except
+      { a damaged file: LoadPackage says what Windows says of it }
+      on E: EStreamError do
+        Conflict := '';
+    end;
   if Conflict <> '' then
     Exit(Format(SRes(@SPackageCoreConflict), [ChangeFileExt(ExtractFileName(AFileName), ''), Conflict]));
   var Package := Default(TInstalledPackage);
@@ -15437,7 +15457,7 @@ begin
   var Project := ReadJsonFile(ProjectFile);
   var MainFile := '';
   try
-    MainFile := IncludeTrailingPathDelimiter(FFolder) + Project.S['main'];
+    MainFile := IncludeTrailingPathDelimiter(FFolder) + PlainText(Project, 'main');
   finally
     Project.Free;
   end;

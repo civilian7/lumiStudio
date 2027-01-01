@@ -183,70 +183,14 @@ end;
 
 {$REGION 'the statement'}
 function SqlPreviewRefusal(const ASql: string): string;
-const
-  Forbidden: array[0..18] of string = ('insert', 'update', 'delete', 'merge', 'upsert', 'drop', 'create', 'alter',
-    'truncate', 'attach', 'detach', 'pragma', 'grant', 'revoke', 'exec', 'execute', 'call', 'into', 'vacuum');
 begin
-  var Words: TArray<string> := nil;
-  var Ended := False;
-  var At := 1;
-  while At <= Length(ASql) do
-  begin
-    var Current := ASql[At];
-    var Next := if At < Length(ASql) then ASql[At + 1] else #0;
-    if (Current = '-') and (Next = '-') then
-    begin
-      while (At <= Length(ASql)) and (ASql[At] <> #10) do
-        Inc(At);
-    end
-    else if (Current = '/') and (Next = '*') then
-    begin
-      Inc(At, 2);
-      while (At < Length(ASql)) and not ((ASql[At] = '*') and (ASql[At + 1] = '/')) do
-        Inc(At);
-      Inc(At, 2);
-    end
-    else if Current <= ' ' then
-      Inc(At)
-    else if Current = ';' then
-    begin
-      Ended := True;
-      Inc(At);
-    end
-    else
-    begin
-      if Ended then
-        Exit(SRes(@SPreviewOneStatement));
-      { a string or a quoted name: its words are not the statement's }
-      if CharInSet(Current, ['''', '"', '`', '[']) then
-      begin
-        var Closing: Char := if Current = '[' then ']' else Current;
-        Inc(At);
-        while (At <= Length(ASql)) and (ASql[At] <> Closing) do
-          Inc(At);
-        Inc(At);
-      end
-      else if CharInSet(Current, ['A'..'Z', 'a'..'z', '_']) or (Current > #127) then
-      begin
-        var Start := At;
-        while (At <= Length(ASql)) and (CharInSet(ASql[At], ['A'..'Z', 'a'..'z', '0'..'9', '_']) or (ASql[At] > #127)) do
-          Inc(At);
-        Words := Words + [LowerCase(Copy(ASql, Start, At - Start))];
-      end
-      else
-        Inc(At);
-    end;
-  end;
-
-  if Length(Words) = 0 then
-    Exit(SRes(@SPreviewEmptyStatement));
-  if (Words[0] <> 'select') and (Words[0] <> 'with') then
-    Exit(SRes(@SPreviewNotSelect));
-  for var Word_ in Words do
-    for var Bad in Forbidden do
-      if Word_ = Bad then
-        Exit(SRes(@SPreviewForbiddenWord, [UpperCase(Bad)]));
-  Result := '';
+  var Word_: string;
+  Result := case SqlUseOf(ASql, Word_) of
+    suEmpty: SRes(@SPreviewEmptyStatement);
+    suManyStatements: SRes(@SPreviewOneStatement);
+    suNotSelect: SRes(@SPreviewNotSelect);
+    suWrites: SRes(@SPreviewForbiddenWord, [UpperCase(Word_)]);
+    else '';
 end;
 {$ENDREGION}
 

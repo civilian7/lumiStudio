@@ -74,9 +74,30 @@ begin
   Result := (Stream.Read(Mark, 4) = 4) and (Mark = $464C457F);
 end;
 
-function TPeImage.U16(AOffset: Integer): Word; begin Move(Bytes[AOffset], Result, 2); end;
-function TPeImage.U32(AOffset: Integer): Cardinal; begin Move(Bytes[AOffset], Result, 4); end;
-function TPeImage.U64(AOffset: Integer): UInt64; begin Move(Bytes[AOffset], Result, 8); end;
+{ a damaged file's offsets point anywhere }
+procedure CheckInside(const ABytes: TBytes; AOffset, ASize: Integer);
+begin
+  if (AOffset < 0) or (Int64(AOffset) + ASize > Length(ABytes)) then
+    raise EStreamError.Create('not a whole program or package file');
+end;
+
+function TPeImage.U16(AOffset: Integer): Word;
+begin
+  CheckInside(Bytes, AOffset, 2);
+  Move(Bytes[AOffset], Result, 2);
+end;
+
+function TPeImage.U32(AOffset: Integer): Cardinal;
+begin
+  CheckInside(Bytes, AOffset, 4);
+  Move(Bytes[AOffset], Result, 4);
+end;
+
+function TPeImage.U64(AOffset: Integer): UInt64;
+begin
+  CheckInside(Bytes, AOffset, 8);
+  Move(Bytes[AOffset], Result, 8);
+end;
 
 function TPeImage.Offset(ARva: Cardinal): Integer;
 begin
@@ -88,6 +109,7 @@ end;
 
 function TPeImage.Text(AOffset: Integer): string;
 begin
+  CheckInside(Bytes, AOffset, 0);
   var Stop := AOffset;
   while (Stop < Length(Bytes)) and (Bytes[Stop] <> 0) do
     Stop += 1;
@@ -104,6 +126,8 @@ begin
       Stream.ReadBuffer(Result.Bytes[0], Stream.Size);
   end;
   var Header := Integer(Result.U32($3C));
+  if (Result.U16(0) <> $5A4D) or (Result.U32(Header) <> $4550) then
+    raise EStreamError.Create(AFileName + ' is not a program or package file');
   var SectionCount := Result.U16(Header + 6);
   var OptionalSize := Result.U16(Header + 20);
   { PE32+: the data directories follow 112 bytes of the optional header }

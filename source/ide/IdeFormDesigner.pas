@@ -332,7 +332,7 @@ implementation
 uses
   System.IOUtils, System.StrUtils, System.UITypes, System.TypInfo, System.Async, Vcl.Base.ExtCtrls, Vcl.IdeServices, Vcl.Buttons, System.Lang,
   Vcl.Commands, Vcl.ComboBox, System.RegularExpressions, System.Json, System.AtomicFile, IdeRefactor, IdeShell, IdeStrings, IdeFiles,
-  IdeMenus, IdeDesignApi, IdeFormSearch, Vcl.Controls, Vcl.BarBase, System.Math, Insight.Lexer, LumiFormBases, IdeTermFix, LumiNewUnit, Vcl.FormFigma, Vcl.Base.Dialogs, LumiFigma;
+  IdeMenus, IdeDesignApi, IdeFormSearch, Vcl.Controls, Vcl.BarBase, System.Math, Insight.Lexer, LumiFormBases, IdeTermFix, LumiNewUnit, Vcl.FormFigma, Vcl.Base.Dialogs, LumiFigma, LumiUses;
 {$ENDREGION}
 
 procedure SortByPosition(var AControls: TArray<Vcl.Base.Controls.TControl>);
@@ -2952,20 +2952,14 @@ begin
       end;
       { the units of those classes: into the first uses clause }
       if UsesNeeded.Count > 0 then
-        for var Index := 0 to Lines.Count - 1 do
-          if LowerCase(Trim(Lines[Index])).StartsWith('uses') then
-          begin
-            for var Inner := Index to Lines.Count - 1 do
-              if Pos(';', Lines[Inner]) > 0 then
-              begin
-                var At := Pos(';', Lines[Inner]);
-                Lines[Inner] := Copy(Lines[Inner], 1, At - 1) + ', ' + string.Join(', ', UsesNeeded.ToStringArray) +
-                  Copy(Lines[Inner], At, MaxInt);
-                Changed := True;
-                Break;
-              end;
-            Break;
-          end;
+      begin
+        var Edit: TTextEdit;
+        if AddUsesEdit(Lines.Text, string.Join(', ', UsesNeeded.ToStringArray), Edit) then
+        begin
+          Lines.Text := ApplyEdit(Lines.Text, Edit);
+          Changed := True;
+        end;
+      end;
     finally
       UsesNeeded.Free;
       FieldTypes.Free;
