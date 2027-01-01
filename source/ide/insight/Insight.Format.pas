@@ -50,33 +50,53 @@ begin
 end;
 
 type
-  TCommentState = (csCode, csBrace, csParen, csBacktick, csQuotes);
+  TCommentState = (csCode, csBrace, csParen, csBacktick, csQuotes, csValues);
 
-{ one line's code parts spaced: AState carries a comment, or a string of several lines, across lines (AQuotes: how
-  many ' close it) }
-function SpaceLine(const ALine: string; var AState: TCommentState; var AQuotes: Integer; const AOptions: TFormatOptions): string;
+  { what goes on from line to line: a comment, or a string of several lines }
+  TLineState = record
+    State: TCommentState;
+    { csQuotes: how many ' close the string }
+    Quotes: Integer;
+    { the text's interpolated strings as the lexer reads them, and the next one's number }
+    Strings: TArray<string>;
+    NextString: Integer;
+    { csValues: the lines of the interpolated string that are still to come }
+    Rest: TArray<string>;
+  end;
+
+{ one line's code parts spaced }
+function SpaceLine(const ALine: string; var AState: TLineState; const AOptions: TFormatOptions): string;
 begin
   Result := '';
   var At := 1;
-  if AState = csQuotes then
+  if AState.State = csValues then
+  begin
+    Result := AState.Rest[0];
+    At := Length(Result) + 1;
+    Delete(AState.Rest, 0, 1);
+    if AState.Rest <> nil then
+      Exit;
+    AState.State := csCode;
+  end;
+  if AState.State = csQuotes then
   begin
     { the closing quotes are first on their line }
     var Lead := Length(ALine) - Length(ALine.TrimLeft([' ', #9]));
-    if QuoteRun(ALine, Lead + 1) <> AQuotes then
+    if QuoteRun(ALine, Lead + 1) <> AState.Quotes then
       Exit(ALine);
-    AState := csCode;
-    At := Lead + AQuotes + 1;
+    AState.State := csCode;
+    At := Lead + AState.Quotes + 1;
     Result := Copy(ALine, 1, At - 1);
   end;
   while At <= Length(ALine) do
   begin
     var Ch := ALine[At];
-    case AState of
+    case AState.State of
       csBrace:
         begin
           Result := Result + Ch;
           if Ch = '}' then
-            AState := csCode;
+            AState.State := csCode;
           Inc(At);
           Continue;
         end;
@@ -87,7 +107,7 @@ begin
           begin
             Result := Result + ')';
             Inc(At);
-            AState := csCode;
+            AState.State := csCode;
           end;
           Inc(At);
           Continue;
@@ -98,7 +118,7 @@ begin
           var Doubled := (Ch = '`') and (At < Length(ALine)) and (ALine[At + 1] = '`');
           Result := Result + (if Doubled then '``' else Ch);
           if (Ch = '`') and not Doubled then
-            AState := csCode;
+            AState.State := csCode;
           Inc(At, if Doubled then 2 else 1);
           Continue;
         end;
@@ -106,16 +126,29 @@ begin
     { code }
     if Ch = '`' then
     begin
-      AState := csBacktick;
+      AState.State := csBacktick;
       Result := Result + Ch;
       Inc(At);
       Continue;
     end;
     if (Ch = '''') and (QuoteRun(ALine, At) >= 3) and Odd(QuoteRun(ALine, At)) and (At + QuoteRun(ALine, At) > Length(ALine)) then
     begin
-      AQuotes := QuoteRun(ALine, At);
-      AState := csQuotes;
+      AState.Quotes := QuoteRun(ALine, At);
+      AState.State := csQuotes;
       Exit(Result + Copy(ALine, At, MaxInt));
+    end;
+    // $'a {Value}': as it is, the code in it too
+    if (Ch = '$') and (At < Length(ALine)) and (ALine[At + 1] = '''') and (AState.NextString <= High(AState.Strings)) then
+    begin
+      var Parts := AState.Strings[AState.NextString].Split([#10]);
+      Inc(AState.NextString);
+      Result := Result + Parts[0];
+      Inc(At, Length(Parts[0]));
+      if Length(Parts) = 1 then
+        Continue;
+      AState.State := csValues;
+      AState.Rest := Copy(Parts, 1);
+      Exit;
     end;
     if Ch = '''' then
     begin
@@ -145,14 +178,14 @@ begin
     end;
     if (Ch = '{') and not IsBodyBrace(ALine, At) then
     begin
-      AState := csBrace;
+      AState.State := csBrace;
       Result := Result + Ch;
       Inc(At);
       Continue;
     end;
     if (Ch = '(') and (At < Length(ALine)) and (ALine[At + 1] = '*') then
     begin
-      AState := csParen;
+      AState.State := csParen;
       Result := Result + '(*';
       Inc(At, 2);
       Continue;
@@ -229,32 +262,6 @@ begin
   Result := AFrames[Top].Shift;
 end;
 
-{ a type with a body from the token at AAt (class, object, interface after "=" or "packed"): not "class of",
-  not a forward "class;" or "class(TBase);" }
-function TypeHasBody(const ATokens: TArray<TToken>; AAt: Integer): Boolean;
-begin
-  var Ahead := AAt + 1;
-  if (Ahead <= High(ATokens)) and ATokens[Ahead].IsWord('(') then
-  begin
-    var Depth := 0;
-    while Ahead <= High(ATokens) do
-    begin
-      if ATokens[Ahead].IsWord('(') then
-        Inc(Depth)
-      else if ATokens[Ahead].IsWord(')') then
-      begin
-        Dec(Depth);
-        if Depth = 0 then
-          Break;
-      end;
-      Inc(Ahead);
-    end;
-    Inc(Ahead);
-  end;
-  Result := (Ahead <= High(ATokens)) and (ATokens[Ahead].Kind <> tkEnd) and not ATokens[Ahead].IsWord(';') and
-    not ATokens[Ahead].IsWord('of');
-end;
-
 { the statement blocks' bodies two spaces in from their opening line, their closing words under it }
 function Reindent(const ALines: TArray<string>; AStep: Integer): TArray<string>;
 begin
@@ -319,36 +326,19 @@ begin
     begin
       var Token := Tokens[TokenAt];
       var Before := if TokenAt > 0 then Tokens[TokenAt - 1] else Default(TToken);
-      var Opens := False;
       var Frame := Default(TFrame);
       Frame.Kind := fkStatement;
       Frame.OpenIndent := NewIndent;
       Frame.WrittenIndent := WrittenIndent;
-      if Token.IsWord('begin') or TryHasEnd(Tokens, TokenAt) or Token.IsWord('repeat') or Token.IsWord('asm') then
-        Opens := True
-      else if Token.IsWord('case') or Token.IsWord('match') then
-        { a record's variant part has no end of its own }
-      begin
-        { nor a case expression (X := case ... of ... else ...;) }
-        Opens := not ((Length(Frames) > 0) and Frames[High(Frames)].IsRecord) and ChoiceHasEnd(Tokens, TokenAt);
-        Frame.IsCase := True;
-      end
-      else if Token.IsWord('record') then
-      begin
-        Opens := True;
+      var Block := BlockAt(Tokens, TokenAt, (Length(Frames) > 0) and Frames[High(Frames)].IsRecord);
+      Frame.IsCase := Block = bkChoice;
+      Frame.IsRecord := Block = bkRecord;
+      if Block in [bkRecord, bkType] then
         Frame.Kind := fkDeclaration;
-        Frame.IsRecord := True;
-      end
-      else if (Token.IsWord('class') or Token.IsWord('object') or Token.IsWord('interface') or
-        Token.IsWord('dispinterface')) and (Before.IsWord('=') or Before.IsWord('packed')) then
-      begin
-        Opens := TypeHasBody(Tokens, TokenAt);
-        Frame.Kind := fkDeclaration;
-      end
-      else if (Token.IsWord('end') or Token.IsWord('until')) and (Length(Frames) > 0) then
+      if Block <> bkNone then
+        Frames := Frames + [Frame]
+      else if (Token.IsWord('end') or Token.IsWord('until')) and not Before.IsWord('.') and (Length(Frames) > 0) then
         SetLength(Frames, Length(Frames) - 1);
-      if Opens then
-        Frames := Frames + [Frame];
       Inc(TokenAt);
     end;
   end;
@@ -400,8 +390,10 @@ begin
   var Step := EnsureRange(AOptions.IndentSize, 1, 8);
   var Lines := AText.Replace(#13#10, #10).Replace(#13, #10).Split([#10]);
   var Output: TArray<string> := nil;
-  var State := csCode;
-  var Quotes := 0;
+  var State := Default(TLineState);
+  for var Token in Tokenize(string.Join(#10, Lines)) do
+    if (Token.Kind = tkString) and Token.Text.StartsWith('$') then
+      State.Strings := State.Strings + [Token.Text];
   var BlankRun := 0;
   for var Line in Lines do
   begin
@@ -409,7 +401,7 @@ begin
     var Indent := 0;
     var Text := Line;
     var Lead := 1;
-    if State = csCode then
+    if State.State = csCode then
     begin
       while (Lead <= Length(Text)) and CharInSet(Text[Lead], [' ', #9]) do
       begin
@@ -418,9 +410,9 @@ begin
       end;
       Text := StringOfChar(' ', Indent) + Copy(Text, Lead, MaxInt);
     end;
-    Text := SpaceLine(Text, State, Quotes, AOptions);
+    Text := SpaceLine(Text, State, AOptions);
     { the line's end is inside a string: its blanks and an empty line are the string's }
-    if State in [csBacktick, csQuotes] then
+    if State.State in [csBacktick, csQuotes, csValues] then
     begin
       BlankRun := 0;
       Output := Output + [Text];

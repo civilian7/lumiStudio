@@ -26,17 +26,34 @@ type
     function IsOperator: Boolean;
   end;
 
+  { bkRecord: a union too; bkType: class, object, interface, type helper }
+  TBlockKind = (bkNone, bkStatement, bkChoice, bkRepeat, bkRecord, bkType);
+
 { the brace at AAt (1-based) of AText is the begin of a lambda's body and no comment: it follows the => on
   its line }
 function IsBodyBrace(const AText: string; AAt: Integer): Boolean;
 { AText's tokens; the last one is tkEnd at the end of the text. The braces of a lambda's body are symbols that IsWord takes
-  for begin and end }
-function Tokenize(const AText: string): TArray<TToken>;
+  for begin and end. An interpolated $'...' is one tkString, or with AIntoStrings its parts: a tkString for each piece of
+  text (and for a value's format), and the code of each value between a "(" and a ")" that stand for its braces }
+function Tokenize(const AText: string; AIntoStrings: Boolean = False): TArray<TToken>;
+{ True if the string AText (a tkString's Text) has its closing quote, False for one cut by the line's end }
+function IsStringClosed(const AText: string): Boolean;
+{ True if a comment of AText is not closed by the text's end. AComment: its opening bracket and where it is }
+function FindOpenComment(const AText: string; out AComment: TToken): Boolean;
 { the case or match at AAt is a block its own end closes: a statement, or an expression without an else ("X := case A of
   1: B; else C;" has no end, "X := match A of 1: B; _: C; end;" has). False for a name called Match }
 function ChoiceHasEnd(const ATokens: TArray<TToken>; AAt: Integer): Boolean;
 { True if the try at AAt is a statement, which its own end closes. "X := try A except B;" has no end }
 function TryHasEnd(const ATokens: TArray<TToken>; AAt: Integer): Boolean;
+{ True if the class, object or interface at AAt has members and an end: not "class of", a forward "class;" or "class(TBase);" }
+function TypeHasBody(const ATokens: TArray<TToken>; AAt: Integer): Boolean;
+{ True if the record at AAt has members and an end, False for the constraint of a type parameter: "<T: record>" }
+function RecordHasBody(const ATokens: TArray<TToken>; AAt: Integer): Boolean;
+{ True if the word at AAt opens a "union ... end" of a record, False for a name called Union }
+function IsUnion(const ATokens: TArray<TToken>; AAt: Integer): Boolean;
+{ the block the token at AAt opens, which an end (an until for bkRepeat) closes; bkNone when it opens none.
+  AInRecord: the innermost open block is a bkRecord, whose variant part (case) has no end of its own }
+function BlockAt(const ATokens: TArray<TToken>; AAt: Integer; AInRecord: Boolean): TBlockKind;
 { the type before the var at AVar of a type pattern ("X is TFoo var Foo", "TFoo var Foo:" in match); '' when it declares
   something else }
 function PatternType(const ATokens: TArray<TToken>; AVar: Integer): string;
@@ -82,6 +99,11 @@ implementation
 
 function IsMatchWord(const ATokens: TArray<TToken>; AAt: Integer): Boolean; forward;
 function IsConditionColon(const ATokens: TArray<TToken>; AColon: Integer): Boolean; forward;
+function IsValuePlace(const ATokens: TArray<TToken>; AAt: Integer): Boolean; forward;
+
+const
+  { what goes on behind a name, and so not behind a keyword }
+  Followers = '|and|or|xor|not|div|mod|shl|shr|in|is|as|then|do|of|to|downto|else|end|until|except|finally|';
 
 function OpenBracket(const ATokens: TArray<TToken>; AAt: Integer): Integer;
 begin
@@ -302,11 +324,56 @@ function TryHasEnd(const ATokens: TArray<TToken>; AAt: Integer): Boolean;
 begin
   if not ATokens[AAt].IsWord('try') then
     Exit(False);
-  if (AAt = 0) or IsStatementBody(ATokens, AAt) then
-    Exit(True);
-  var Before := ATokens[AAt - 1];
-  Result := not (Before.IsWord('.') or Before.IsOperator or Before.IsWord('(') or Before.IsWord(',') or Before.IsWord('exit') or
-    Before.IsWord('yield') or Before.IsWord('?') or Before.IsWord(':') and IsConditionColon(ATokens, AAt - 1));
+  Result := (AAt = 0) or not ATokens[AAt - 1].IsWord('.') and not IsValuePlace(ATokens, AAt);
+end;
+
+function TypeHasBody(const ATokens: TArray<TToken>; AAt: Integer): Boolean;
+begin
+  var Ahead := AAt + 1;
+  if (Ahead <= High(ATokens)) and (ATokens[Ahead].IsWord('abstract') or ATokens[Ahead].IsWord('sealed')) then
+    Inc(Ahead);
+  if (Ahead <= High(ATokens)) and ATokens[Ahead].IsWord('(') then
+    Ahead := CloseBracket(ATokens, Ahead) + 1;
+  Result := (Ahead <= High(ATokens)) and (ATokens[Ahead].Kind <> tkEnd) and not ATokens[Ahead].IsWord(';') and
+    not ATokens[Ahead].IsWord('of');
+end;
+
+function RecordHasBody(const ATokens: TArray<TToken>; AAt: Integer): Boolean;
+begin
+  Result := ATokens[AAt].IsWord('record');
+  if Result and (AAt < High(ATokens)) then
+    for var Word in ['>', ',', ';'] do
+      if ATokens[AAt + 1].IsWord(Word) then
+        Exit(False);
+end;
+
+function IsUnion(const ATokens: TArray<TToken>; AAt: Integer): Boolean;
+begin
+  Result := ATokens[AAt].IsWord('union') and (AAt > 0) and not ATokens[AAt - 1].IsWord('.') and (AAt < High(ATokens)) and
+    (ATokens[AAt + 1].Kind = tkIdentifier) and not Followers.Contains('|' + ATokens[AAt + 1].Lower + '|');
+end;
+
+function BlockAt(const ATokens: TArray<TToken>; AAt: Integer; AInRecord: Boolean): TBlockKind;
+begin
+  var Token := ATokens[AAt];
+  var Before := if AAt > 0 then ATokens[AAt - 1] else Default(TToken);
+  Result := bkNone;
+  if Before.IsWord('.') then
+    Exit;
+  if Token.IsWord('begin') or Token.IsWord('asm') or TryHasEnd(ATokens, AAt) then
+    Result := bkStatement
+  else if Token.IsWord('repeat') then
+    Result := bkRepeat
+  else if not AInRecord and ChoiceHasEnd(ATokens, AAt) then
+    Result := bkChoice
+  else if RecordHasBody(ATokens, AAt) or AInRecord and IsUnion(ATokens, AAt) then
+    Result := bkRecord
+  else if (Token.IsWord('class') or Token.IsWord('object') or Token.IsWord('interface') or Token.IsWord('dispinterface')) and
+    (Before.IsWord('=') or Before.IsWord('packed')) and TypeHasBody(ATokens, AAt) then
+    Result := bkType
+  { class and record helpers open at class and record }
+  else if Token.IsWord('helper') and Before.IsWord('type') then
+    Result := bkType;
 end;
 
 function TToken.Lower: string;
@@ -335,9 +402,6 @@ begin
 end;
 
 function IsContextKeyword(const ALine: string; AAt: Integer): Boolean;
-const
-  { what goes on behind a name, and so not behind a keyword }
-  Followers = '|and|or|xor|not|div|mod|shl|shr|in|is|as|then|do|of|to|downto|else|end|until|except|finally|';
 begin
   var Tokens := Tokenize(ALine);
   for var I := 0 to High(Tokens) - 1 do
@@ -492,6 +556,80 @@ begin
   end;
 end;
 
+{ the if, case, match or try that the "then", "else", "except" or label's ":" at AAt belongs to, -1 when none is found
+  without going over a block: that is a statement's, as an expression has none outside brackets }
+function ExpressionOwner(const ATokens: TArray<TToken>; AAt: Integer): Integer;
+begin
+  Result := -1;
+  var Part := ATokens[AAt];
+  var Depth := 0;
+  { the if, case or try to pass or find }
+  var Waiting := 1;
+  for var I := AAt - 1 downto 0 do
+  begin
+    var Token := ATokens[I];
+    if Token.IsWord(')') or Token.IsWord(']') then
+      Inc(Depth)
+    else if Token.IsWord('(') or Token.IsWord('[') then
+    begin
+      if Depth = 0 then
+        Exit;
+      Dec(Depth);
+    end
+    else if (Depth > 0) or (I > 0) and ATokens[I - 1].IsWord('.') then
+      Continue
+    else if Token.IsWord('end') or Token.IsWord('begin') or Token.IsWord('do') or Token.IsWord('until') or Token.IsWord('repeat') or
+      Token.IsWord('finally') or Token.IsWord(';') and (Part.IsWord('then') or Part.IsWord('except')) then
+      Exit
+    else if Part.IsWord('except') then
+    begin
+      if Token.IsWord('except') then
+        Inc(Waiting)
+      else if Token.IsWord('try') then
+        Dec(Waiting);
+    end
+    else if Part.IsWord('then') then
+    begin
+      if Token.IsWord('then') then
+        Inc(Waiting)
+      else if Token.IsWord('if') then
+        Dec(Waiting);
+    end
+    else if Token.IsWord('else') then
+      Inc(Waiting)
+    else if Token.IsWord('if') or Token.IsWord('case') or Token.IsWord('match') and IsMatchWord(ATokens, I) then
+      Dec(Waiting);
+    if Waiting = 0 then
+      Exit(I);
+  end;
+end;
+
+{ a value has to follow where AAt is, so what stands there is an expression: after an operator, a bracket or a comma, and in
+  a branch of an if, case, match or try that is an expression itself }
+function IsValuePlace(const ATokens: TArray<TToken>; AAt: Integer): Boolean;
+begin
+  while AAt > 0 do
+  begin
+    if IsStatementBody(ATokens, AAt) then
+      Exit(False);
+    var Before := ATokens[AAt - 1];
+    if Before.IsOperator then
+      Exit(True);
+    for var Word in ['(', ',', 'exit', 'yield', '?', 'to', 'downto', 'if', 'while', 'until', 'case', 'match', 'when'] do
+      if Before.IsWord(Word) then
+        Exit(True);
+    if Before.IsWord(':') and IsConditionColon(ATokens, AAt - 1) then
+      Exit(True);
+    if Before.IsWord('try') then
+      Dec(AAt)
+    else if Before.IsWord('then') or Before.IsWord('else') or Before.IsWord('except') or Before.IsWord(':') then
+      AAt := ExpressionOwner(ATokens, AAt - 1)
+    else
+      Exit(False);
+  end;
+  Result := False;
+end;
+
 function ChoiceHasEnd(const ATokens: TArray<TToken>; AAt: Integer): Boolean;
 begin
   if not ATokens[AAt].IsWord('case') and not (ATokens[AAt].IsWord('match') and IsMatchWord(ATokens, AAt)) then
@@ -501,13 +639,7 @@ begin
   var Before := ATokens[AAt - 1];
   if Before.IsWord('.') then
     Exit(False);
-  if IsStatementBody(ATokens, AAt) then
-    Exit(True);
-  var InExpression := Before.IsOperator or Before.IsWord('(') or Before.IsWord(',') or Before.IsWord('exit') or Before.IsWord('yield') or
-    Before.IsWord('?') or Before.IsWord(':') and IsConditionColon(ATokens, AAt - 1);
-  for var Word in ['to', 'downto', 'if', 'while', 'until', 'case', 'match', 'when'] do
-    InExpression := InExpression or Before.IsWord(Word);
-  if not InExpression then
+  if not IsValuePlace(ATokens, AAt) then
     Exit(True);
   AfterChoice(ATokens, AAt, Result);
   { "(case X of 1: B; else C; end)": the end is allowed in brackets }
@@ -678,12 +810,26 @@ begin
   Result := (AAt > 1) and (AText[AAt] = '>') and (AText[AAt - 1] = '=');
 end;
 
-function Tokenize(const AText: string): TArray<TToken>;
+type
+  { what was not closed: IsStringOpen an interpolated string, Comment a comment (tkEnd when none) }
+  TUnclosed = record
+    IsStringOpen: Boolean;
+    Comment: TToken;
+  end;
+
+{ the tokens of AText and what was not closed in it; Tokenize, IsStringClosed and FindOpenComment are made from it }
+function ReadTokens(const AText: string; AIntoStrings: Boolean; out AUnclosed: TUnclosed): TArray<TToken>;
 var
   Tokens: TArray<TToken>;
   Count: Integer;
   Position: Integer;   { 1-based index into AText }
   Line, LineStart: Integer;
+  { the interpolated strings Position is in }
+  Nesting: Integer;
+  { the interpolated string being read has no end; its values may go over lines (not once one of them had no end: what is
+    behind it is code again) }
+  IsCut, OverLines: Boolean;
+  Unclosed: TUnclosed;
 
   procedure Add(AKind: TTokenKind; AStart, AStop: Integer; ALine, AColumn: Integer);
   begin
@@ -771,13 +917,33 @@ var
     end;
   end;
 
-begin
-  Tokens := nil;
-  Count := 0;
-  Position := 1;
-  Line := 1;
-  LineStart := 1;
-  while Position <= Length(AText) do
+  { a word at AAt that starts a type, and no value }
+  function IsTypeWordAt(AAt: Integer): Boolean;
+  begin
+    while (AAt <= Length(AText)) and CharInSet(AText[AAt], [' ', #9]) do
+      Inc(AAt);
+    var Stop := AAt;
+    while (Stop <= Length(AText)) and IsIdentPart(AText[Stop]) do
+      Inc(Stop);
+    Result := '|class|record|interface|dispinterface|object|packed|array|set|procedure|function|reference|type|'.Contains(
+      '|' + LowerCase(Copy(AText, AAt, Stop - AAt)) + '|') and (Stop > AAt);
+  end;
+
+  procedure ReadInterpolated; forward;
+
+  { one token on, or the white space or comment at Position }
+  procedure ReadToken;
+
+    { the comment that starts where the token does is not closed }
+    procedure NoteComment(const AOpening: string; AStart, ALine, AColumn: Integer);
+    begin
+      Unclosed.Comment.Kind := tkSymbol;
+      Unclosed.Comment.Text := AOpening;
+      Unclosed.Comment.Line := ALine;
+      Unclosed.Comment.Column := AColumn;
+      Unclosed.Comment.Offset := AStart - 1;
+    end;
+
   begin
     var Ch := Current;
     var Start := Position;
@@ -787,14 +953,14 @@ begin
     if CharInSet(Ch, [' ', #9, #10, #13, #12]) or (Ch = #$FEFF) then
     begin
       Step;
-      Continue;
+      Exit;
     end;
     { // comment }
     if (Ch = '/') and (Next = '/') then
     begin
       while (Position <= Length(AText)) and not CharInSet(Current, [#10, #13]) do
         Step;
-      Continue;
+      Exit;
     end;
     // a brace comment, or a directive in braces
     if (Ch = '{') and not IsBodyBrace(AText, Position) then
@@ -802,10 +968,12 @@ begin
       var IsDirective := Next = '$';
       while (Position <= Length(AText)) and (Current <> '}') do
         Step;
+      if Position > Length(AText) then
+        NoteComment('{', Start, StartLine, StartColumn);
       Step;
       if IsDirective then
         Add(tkDirective, Start, Position, StartLine, StartColumn);
-      Continue;
+      Exit;
     end;
     { (* comment *) or (*$directive*) }
     if (Ch = '(') and (Next = '*') then
@@ -815,11 +983,13 @@ begin
       Step;
       while (Position <= Length(AText)) and not ((Current = '*') and (Next = ')')) do
         Step;
+      if Position > Length(AText) then
+        NoteComment('(*', Start, StartLine, StartColumn);
       Step;
       Step;
       if IsDirective then
         Add(tkDirective, Start, Position, StartLine, StartColumn);
-      Continue;
+      Exit;
     end;
     { ''' multi-line string ''' (the closing quotes first on their line; ''''' and so on: as many close it) }
     var Quotes := QuoteRun(AText, Position);
@@ -840,7 +1010,7 @@ begin
         Step;
       end;
       Add(tkString, Start, Position, StartLine, StartColumn);
-      Continue;
+      Exit;
     end;
     { `a string, over lines too` (`` inside it is a `) }
     if Ch = '`' then
@@ -858,22 +1028,20 @@ begin
       end;
       Step;
       Add(tkString, Start, Position, StartLine, StartColumn);
-      Continue;
+      Exit;
     end;
-    { $'interpolated' - a string; the expressions in it are not looked into }
+    // $'text {Value}'
     if (Ch = '$') and (Next = '''') then
     begin
-      Step;
-      QuotedTail;
-      Add(tkString, Start, Position, StartLine, StartColumn);
-      Continue;
+      ReadInterpolated;
+      Exit;
     end;
     { 'string', #13, #$0D and their joins }
     if (Ch = '''') or ((Ch = '#') and CharInSet(Next, ['0'..'9', '$'])) then
     begin
       QuotedTail;
       Add(tkString, Start, Position, StartLine, StartColumn);
-      Continue;
+      Exit;
     end;
     { &keyword as an identifier }
     if (Ch = '&') and IsIdentStart(Next) then
@@ -882,14 +1050,14 @@ begin
       while IsIdentPart(Current) do
         Step;
       Add(tkIdentifier, Start + 1, Position, StartLine, StartColumn);
-      Continue;
+      Exit;
     end;
     if IsIdentStart(Ch) then
     begin
       while IsIdentPart(Current) do
         Step;
       Add(tkIdentifier, Start, Position, StartLine, StartColumn);
-      Continue;
+      Exit;
     end;
     { numbers: 12, 1.5e-3, $FF, %1010, &17, 1_000 }
     if CharInSet(Ch, ['0'..'9']) or ((Ch = '$') and CharInSet(Next, ['0'..'9', 'A'..'F', 'a'..'f'])) or
@@ -916,7 +1084,7 @@ begin
           Step;
       end;
       Add(tkNumber, Start, Position, StartLine, StartColumn);
-      Continue;
+      Exit;
     end;
     { symbols: the longer ones first. "?." and "?[" are a "?" before the dot or the bracket }
     if (Ch = '?') and (Next = '?') and (Next(2) = '=') then
@@ -925,9 +1093,12 @@ begin
       Step;
       Step;
       Add(tkSymbol, Start, Position, StartLine, StartColumn);
-      Continue;
+      Exit;
     end;
     var Pair := Ch + Next;
+    { "TPair<A>=class": the end of the type parameters }
+    if (Pair = '>=') and IsTypeWordAt(Position + 2) then
+      Pair := '';
     if (Pair = ':=') or (Pair = '..') or (Pair = '<=') or (Pair = '>=') or (Pair = '<>') or (Pair = '+=') or
       (Pair = '-=') or (Pair = '*=') or (Pair = '/=') or (Pair = '**') or (Pair = '(.') or (Pair = '.)') or (Pair = '??') or
       (Pair = '=>') then
@@ -935,14 +1106,274 @@ begin
       Step;
       Step;
       Add(tkSymbol, Start, Position, StartLine, StartColumn);
-      Continue;
+      Exit;
     end;
     Step;
     Add(tkSymbol, Start, Position, StartLine, StartColumn);
   end;
+
+  { the code of a value from Position on, to the brace that closes it or the ":" of its format; IsCut when neither comes.
+    As the compiler reads it: a comment, a string or a lambda's body in it has braces of its own, and the ":" of a case's
+    label, of "A ? B : C" or of "on E: T" is the expression's }
+  procedure ReadValue;
+  var
+    { what waits for its other part: ( a bracket, the brace of a lambda's body, b a begin, c a case or match, i an if, t a try, o an
+      "on E: T", ? a condition }
+    Waiting: string;
+
+    function Last: Char;
+    begin
+      Result := if Waiting = '' then #0 else Waiting[Length(Waiting)];
+    end;
+
+    procedure Drop;
+    begin
+      SetLength(Waiting, Length(Waiting) - 1);
+    end;
+
+    { at a closing bracket or brace: what was left open in it goes too }
+    procedure CloseTo(AOpening: Char);
+    begin
+      if Waiting.Contains(AOpening) then
+        Waiting := Copy(Waiting, 1, Waiting.LastIndexOf(AOpening));
+    end;
+
+    { the first character from Position on that is no blank }
+    function Ahead: Char;
+    begin
+      var At := Position;
+      while (At <= Length(AText)) and CharInSet(AText[At], [' ', #9, #10, #13]) do
+        Inc(At);
+      Result := if At <= Length(AText) then AText[At] else #0;
+    end;
+
+  begin
+    Waiting := '';
+    var FirstLine := Line;
+    var First := Count;
+
+    while not IsCut do
+    begin
+      if (Position > Length(AText)) or not OverLines and (Line > FirstLine) then
+      begin
+        IsCut := True;
+        Exit;
+      end;
+      if (Current = '}') and not Waiting.Contains('{') then
+        Exit;
+      var IsOutside := not (Waiting.Contains('(') or Waiting.Contains('{') or Waiting.Contains('b'));
+      if IsOutside and (Current = ':') and (Next <> '=') then
+      begin
+        if not CharInSet(Last, ['?', 'o', 'c']) then
+          Exit;
+        if Last <> 'c' then
+          Drop;
+      end
+      else if IsOutside and (Current = ';') then
+      begin
+        { an expression has one after a branch only }
+        if not Waiting.Contains('c') and not Waiting.Contains('t') then
+        begin
+          IsCut := True;
+          Exit;
+        end;
+        while not CharInSet(Last, ['c', 't']) do
+          Drop;
+      end;
+
+      var Before := Count;
+      var Start := Position;
+      ReadToken;
+      if IsCut or (Count <> Before + 1) then
+        Continue;
+      var Token := Tokens[Before];
+      if Token.Kind = tkSymbol then
+      begin
+        if (Token.Text = '(') or (Token.Text = '[') then
+          Waiting := Waiting + '('
+        else if (Token.Text = ')') or (Token.Text = ']') then
+          CloseTo('(')
+        else if Token.Text = '{' then
+          Waiting := Waiting + '{'
+        else if Token.Text = '}' then
+          CloseTo('{')
+        { not "A?.B", "A?[1]" or a type's }
+        else if (Token.Text = '?') and not CharInSet(Current, ['.', '[', '(']) and
+          not CharInSet(Ahead, [')', ']', '}', '>', ',', ';', '=', ':']) then
+          Waiting := Waiting + '?';
+        Continue;
+      end;
+      if (Token.Kind <> tkIdentifier) or (AText[Start] = '&') or (Before > First) and Tokens[Before - 1].IsWord('.') then
+        Continue;
+      if Token.IsWord('case') then
+        Waiting := Waiting + 'c'
+      { not a name or a call }
+      else if Token.IsWord('match') then
+      begin
+        if not CharInSet(Ahead, ['.', ')', ']', '}', ':', ',', ';', '=', '[', #0]) and (Current <> '(') then
+          Waiting := Waiting + 'c';
+      end
+      else if Token.IsWord('if') then
+        Waiting := Waiting + 'i'
+      else if Token.IsWord('begin') then
+        Waiting := Waiting + 'b'
+      else if Token.IsWord('try') then
+        Waiting := Waiting + 't'
+      else if Token.IsWord('on') and (Last = 't') then
+        Waiting := Waiting + 'o'
+      else if Token.IsWord('do') and (Last = 'o') then
+        Drop
+      else if Token.IsWord('else') and CharInSet(Last, ['i', 'c']) then
+        Drop
+      else if Token.IsWord('end') and CharInSet(Last, ['b', 'c', 't']) then
+        Drop;
+    end;
+  end;
+
+  { an interpolated string from its "$" at Position to its closing quote. One without an end goes to the next quote, or to
+    the end of the line, as any other string }
+  procedure ReadInterpolated;
+  var
+    { the piece of text being read starts there }
+    Piece: Integer;
+
+    { the piece up to Position }
+    procedure AddPiece;
+    begin
+      if Position > Piece then
+        Add(tkString, Piece, Position, Line, Piece - LineStart + 1);
+    end;
+
+    { the brace at Position, as the bracket ABracket }
+    procedure AddBrace(const ABracket: string);
+    begin
+      AddPiece;
+      Add(tkSymbol, Position, Position + 1, Line, Position - LineStart + 1);
+      Tokens[Count - 1].Text := ABracket;
+      Step;
+      Piece := Position;
+    end;
+
+  begin
+    var First := Count;
+    var Start := Position;
+    var StartLine := Line;
+    var StartOfLine := LineStart;
+    var Comment := Unclosed.Comment;
+    Piece := Start;
+    Inc(Nesting);
+    { no program's: the reader calls itself for each }
+    if Nesting > 50 then
+      IsCut := True;
+    Step;
+    Step;
+    while not IsCut do
+    begin
+      if (Position > Length(AText)) or CharInSet(Current, [#10, #13]) then
+        IsCut := True
+      else if (Next = Current) and CharInSet(Current, ['''', '{', '}']) then
+      begin
+        Step;
+        Step;
+      end
+      else if Current = '''' then
+      begin
+        Step;
+        Break;
+      end
+      else if Current = '{' then
+      begin
+        AddBrace('(');
+        ReadValue;
+        if IsCut then
+          Break;
+        { the format: all up to the brace }
+        Piece := Position;
+        while (Position <= Length(AText)) and not CharInSet(Current, ['}', #10, #13]) do
+          Step;
+        if Current = '}' then
+          AddBrace(')')
+        else
+          IsCut := True;
+      end
+      else
+        Step;
+    end;
+    Dec(Nesting);
+
+    if IsCut and (Nesting > 0) then
+      Exit;
+    if IsCut then
+    begin
+      IsCut := False;
+      OverLines := False;
+      Unclosed.IsStringOpen := True;
+      Unclosed.Comment := Comment;
+      Count := First;
+      Position := Start + 1;
+      Line := StartLine;
+      LineStart := StartOfLine;
+      QuotedTail;
+      Add(tkString, Start, Position, StartLine, Start - LineStart + 1);
+    end
+    else if AIntoStrings then
+      AddPiece
+    else
+    begin
+      Count := First;
+      Add(tkString, Start, Position, StartLine, Start - StartOfLine + 1);
+    end;
+  end;
+
+begin
+  Tokens := nil;
+  Count := 0;
+  Position := 1;
+  Line := 1;
+  LineStart := 1;
+  Nesting := 0;
+  IsCut := False;
+  OverLines := True;
+  Unclosed := Default(TUnclosed);
+  Unclosed.Comment.Kind := tkEnd;
+  while Position <= Length(AText) do
+    ReadToken;
   Add(tkEnd, Position, Position, Line, Position - LineStart + 1);
   SetLength(Tokens, Count);
+  AUnclosed := Unclosed;
   Result := Tokens;
+end;
+
+function Tokenize(const AText: string; AIntoStrings: Boolean): TArray<TToken>;
+begin
+  var Unclosed: TUnclosed;
+  Result := ReadTokens(AText, AIntoStrings, Unclosed);
+end;
+
+function IsStringClosed(const AText: string): Boolean;
+begin
+  if AText.StartsWith('$') then
+  begin
+    var Unclosed: TUnclosed;
+    ReadTokens(AText, False, Unclosed);
+    Exit(not Unclosed.IsStringOpen);
+  end;
+  { a multi-line string has its own end }
+  var Quotes := QuoteRun(AText, 1);
+  if (Quotes >= 3) and Odd(Quotes) and (Quotes < Length(AText)) and CharInSet(AText[Quotes + 1], [#10, #13]) then
+    Exit(True);
+  Result := True;
+  for var Ch in AText do
+    if Ch = '''' then
+      Result := not Result;
+end;
+
+function FindOpenComment(const AText: string; out AComment: TToken): Boolean;
+begin
+  var Unclosed: TUnclosed;
+  ReadTokens(AText, False, Unclosed);
+  AComment := Unclosed.Comment;
+  Result := AComment.Kind <> tkEnd;
 end;
 
 end.
