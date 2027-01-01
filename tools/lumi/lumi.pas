@@ -73,7 +73,7 @@ uses
   LumiManual, LumiManualShot, LumiLint, LumiTerms, LumiOrigin, LumiUnitGraph, LumiFormat, LumiTestRun, LumiTestSet,
   LumiApiChanges, LumiApiClient, LumiLibraryApi, LumiTarball, LumiCi, LumiCiRun, LumiDfm, LumiMigrate,
   LumiMigrateUnit, LumiMigrateExtension, LumiAdapters, LumiNewProject, LumiClean, LumiApi, LumiMcpTools,
-  LumiCommentLint, Migrate.Cases, {$IFDEF LUMI_MIGRATE_EXTENSION}MigrateExtensionUnit, {$ENDIF} Insight.Inspections,
+  LumiCommentLint, System.Process, Migrate.Cases, {$IFDEF LUMI_MIGRATE_EXTENSION}MigrateExtensionUnit, {$ENDIF} Insight.Inspections,
   Insight.UnitGraph, Insight.Terms, Insight.TermFix, Insight.Format, LumiTemplates, LumiAdd, LumiProjectEdit, LumiDebug, LumiDoctor;
 
 type
@@ -208,6 +208,8 @@ var
   StreamCompiler: Boolean;
   { lumi check: Delphi's Syntax Check - the program compiled, not linked }
   SyntaxOnly: Boolean;
+  { --stop-running: the program being built is ended when it runs }
+  StopRunning: Boolean;
   OutputExe: string;
   { "NAME<TAB>Unit" lines, sorted: which unit declares a name }
   Symbols: TStringList;
@@ -798,6 +800,10 @@ function SourcePaths: TStringArray; forward;
 function IsPassedOver(const AFolder, AFileName: string): Boolean; forward;
 function SourceFileOf(const AFileName: string): string; forward;
 function ProjectSources: TArray<string>; forward;
+procedure CheckStatically; forward;
+function FormsToFormat(const AForms: TStringArray; AWrite: Boolean): TStringArray; forward;
+function RunningFrom(const AFile: string): TArray<Cardinal>; forward;
+procedure WaitForProcess(AId: Cardinal); forward;
 function JsonList(const AWords: TArray<string>): TJsonArray; forward;
 function ReadJsonFile(const AFileName: string): TJsonObject; forward;
 procedure Report(const ACommand: string; AOk: Boolean); forward;
@@ -5946,6 +5952,13 @@ begin
         Exit(False);
     end;
   end;
+  if StopRunning and not SyntaxOnly then
+    for var Id in RunningFrom(OutputExe) do
+      if TProcess.Kill(Id) then
+      begin
+        Say('  stopped ' + ExtractFileName(OutputExe) + ' (process ' + IntToStr(Id) + ')');
+        WaitForProcess(Id);
+      end;
   Say('  compile ' + ExtractFileName(Main));
   var Compiled: Boolean;
   StreamCompiler := ProgressMode;
@@ -6013,7 +6026,11 @@ begin
   end;
   Phase('compile');
   if not Compiled then
+  begin
+    if not SyntaxOnly and (RunningFrom(OutputExe) <> nil) then
+      AddDiag(Main, 0, 0, 'error', 'LUMI0002', OutputExe + ' is not replaced: it is running (lumi build --stop-running ends it first)');
     Exit(False);
+  end;
   { a warning the project makes an error (warningsAsErrors): the compiler built, the build fails }
   if ErrorCount > 0 then
     Exit(False);
@@ -10001,6 +10018,140 @@ end;
 
 { ---- lumi format: the sources' white space (Insight.Format, .formatter.json) ---- }
 
+{ the processes whose program is AFile }
+function RunningFrom(const AFile: string): TArray<Cardinal>;
+begin
+  Result := nil;
+  for var Found in TProcess.ListByName(ExtractFileName(AFile)) do
+  begin
+    var Info: TProcInfo;
+    if TProcess.Find(Found.Pid, Info) and SameText(Info.Path, ExpandFileName(AFile)) then
+      Result := Result + [Found.Pid];
+  end;
+end;
+
+{ until the process is gone and its file free, ten seconds at most }
+procedure WaitForProcess(AId: Cardinal);
+begin
+  var Started := GetTickCount64;
+  var Info: TProcInfo;
+  while TProcess.Find(AId, Info) and (GetTickCount64 - Started < 10000) do
+    Sleep(50);
+end;
+
+{ what the design host says of the files AArguments name, as diagnostics }
+procedure DesignHostCheck(const ACommand: string; const AFiles: TStringArray);
+begin
+  if AFiles = nil then
+    Exit;
+  var Args: array of string := [ACommand];
+  for var Name in AFiles do
+    Args := Args + [Name];
+  Args := Args + ['--json'];
+  var Said: string;
+  RunTool(ExtractFilePath(ParamStr(0)) + 'lumidesign.exe', Args, ProjectDir, Said);
+  var IsRead := False;
+  for var Line in Said.Split([#10]) do
+    if Line.TrimLeft.StartsWith('{') then
+    begin
+      var Doc := autofree ParseJsonObject(Line.Trim);
+      if Doc = nil then
+        Continue;
+      IsRead := True;
+      var List := Doc.A['diagnostics'];
+      for var I := 0 to List.Count - 1 do
+      begin
+        var Item := List.O[I];
+        AddDiag(ExpandFileName(Item.S['file']), Item.I['line'], Item.I['column'], Item.S['severity'], Item.S['code'],
+          Item.S['message']);
+      end;
+    end;
+  if not IsRead then
+    AddDiag(ProjectDir, 0, 0, 'warning', 'LUMI0000', 'the ' + ACommand + ' of the design host gave no answer: ' + Said.Trim);
+end;
+
+{ lumi check: what lumi format --check (of the Pascal sources), uses --check, terms check, form check and report check
+  say of the project, beside the compiler and the inspections. The layout of .form files is not looked at: the designer's
+  way depends on measured sizes, and a form written by hand is rarely it. What is a matter of form is a warning here: the check fails for
+  what is wrong, not for how it is written }
+procedure CheckStatically;
+begin
+  var Top := ExcludeTrailingPathDelimiter(ProjectDir);
+  var Sources := ProjectSources;
+
+  for var Name in Sources do
+  begin
+    var Options := TFormatOptions.Default;
+    var Settings := FormatterFileFor(Name, Top);
+    var Line: Integer;
+    if ((Settings = '') or FormatOptionsFromFile(Settings, Options)) and
+      (FormatSourceFile(Name, Options, False, Line) = foFormatted) then
+      AddDiag(Name, Line, 1, 'warning', 'LUMI0070', 'not formatted: lumi format does it');
+  end;
+
+  var Graph := UnitGraphOfFiles(Sources);
+  for var I := 0 to High(Graph.Groups) do
+  begin
+    var Cycle := Graph.ShortestCycle(I);
+    var Use: TUnitUse;
+    Graph.FindUse(Cycle[0], Cycle[1], Use);
+    AddDiag(Graph.Units[Cycle[0]].FileName, Use.Line, Use.Column, 'warning', 'LUMI0051',
+      'units use each other in a circle: ' + CycleText(Graph, Cycle));
+  end;
+
+  var Files := autofree TStringList.Create;
+  FindSources(Top, True, Files);
+  FindFilesBelow(Top, '*.lang', Files);
+  FindFilesBelow(Top, '*.form', Files);
+  Files.Sort;
+  LumiGlossaryFile := ShippedGlossary;
+  var Texts := 0;
+  var Glossaries: TArray<TGlossary>;
+  for var Hit in CheckTerms(Files.ToStringArray, Top, ShippedGlossary, False, nil, Texts, Glossaries) do
+    AddDiag(Hit.FileName, Hit.Line, Hit.Column, 'warning', 'LUMI4100',
+      Hit.Finding.Message + (if Hit.Place <> '' then ' [' + Hit.Place + ']' else ''));
+
+  var Forms := autofree TStringList.Create;
+  FindFilesBelow(Top, '*.form', Forms);
+  if (Forms.Count > 0) and (Target = btWin64) then
+  begin
+    DesignHostCheck('formcheck', Forms.ToStringArray);
+  end;
+  var Reports := autofree TStringList.Create;
+  FindFilesBelow(Top, '*.lumireport', Reports);
+  if Target = btWin64 then
+    DesignHostCheck('reportcheck', Reports.ToStringArray);
+end;
+
+{ the .form files among AForms that are not in the way the designer writes them; AWrite: written so. A form with errors
+  is left as it is (lumi form check says what is wrong) }
+function FormsToFormat(const AForms: TStringArray; AWrite: Boolean): TStringArray;
+const
+  Marker = ': not in the one way';
+begin
+  Result := nil;
+  if AForms = nil then
+    Exit;
+  var Host := ExtractFilePath(ParamStr(0)) + 'lumidesign.exe';
+  var Args: array of string := ['fmt'];
+  for var Name in AForms do
+    Args := Args + [Name];
+  Args := Args + ['--check'];
+  var Said: string;
+  RunTool(Host, Args, GetCurrentDir, Said);
+  for var Line in Said.Split([#10]) do
+    if Pos(Marker, Line) > 0 then
+      Result := Result + [Copy(Line, 1, Pos(Marker, Line) - 1).Trim];
+  if AWrite and (Result <> nil) then
+  begin
+    Args := ['fmt'];
+    for var Name in Result do
+      Args := Args + [Name];
+    Args := Args + ['--write'];
+    RunTool(Host, Args, GetCurrentDir, Said);
+  end;
+end;
+
 { lumi format [project folder | folder | file]: the IDE's Format Project Sources; --check writes nothing, a source not
   formatted is an error }
 function FormatCommand: Boolean;
@@ -10040,7 +10191,36 @@ begin
     end;
   end;
 
+  var Forms: TStringArray := nil;
+  if FileExists(Target) then
+  begin
+    if SameText(ExtractFileExt(Target), '.form') then
+    begin
+      Forms := [Target];
+      Sources := nil;
+    end;
+  end
+  else
+  begin
+    var Found := autofree TStringList.Create;
+    FindFilesBelow(Target, '*.form', Found);
+    Found.Sort;
+    Forms := Found.ToStringArray;
+  end;
+
   var Counts: array[TFormatOutcome] of Integer := [0, 0, 0, 0];
+  for var Name in FormsToFormat(Forms, not PackageCheck) do
+  begin
+    Inc(Counts[foFormatted]);
+    { a warning: the designer's way depends on measured sizes, and a form written by hand is rarely it - a CI's
+      format --check does not fail for it }
+    if PackageCheck then
+      AddDiag(Name, 1, 1, 'warning', 'LUMI0070', 'not as the designer writes it: lumi format does it')
+    else if JsonOut then
+      Applied.Add(Name)
+    else
+      WriteLn('  formatted ', Name);
+  end;
   for var Name in Sources do
   begin
     var Options := TFormatOptions.Default;
@@ -11427,6 +11607,9 @@ begin
   Command := LowerCase(ParamStr(1));
   if Command = '--version' then
     Command := 'version';
+  { the name it had }
+  if Command = 'selftest' then
+    Command := 'test';
   { rebuild: a build of everything again, the units thrown away (Delphi's Build; build is its Compile) }
   Rebuild := Command = 'rebuild';
   if Rebuild then
@@ -11564,6 +11747,7 @@ begin
       IsPartOfApplication := True;
     end
     { read by LintFile }
+    else if Arg = '--stop-running' then StopRunning := True
     else if (Command = 'lint') and (Arg = '--comments') then
     { read by ShotFolderAsked }
     else if (Command = 'run') and ((Arg = '--shot') or Arg.StartsWith('--shot=') or Arg.StartsWith('--shot-delay=')) then
@@ -11967,7 +12151,11 @@ begin
     { code that does not compile is not looked at: half a statement looks like many things }
     { (that its tests fail is no reason to be silent about the ones that do not run) }
     if Ok and ((ErrorCount = 0) or TestsFailed) then
-      LintProject(False);
+    begin
+      LintProject(Command = 'check');
+      if Command = 'check' then
+        CheckStatically;
+    end;
     if Ok and (ErrorCount = 0) and not Skipped and IsServiceProject and (Target = btLinux64) then
       Say('  the service''s routes are looked at when it is built for Windows');
     if Ok and (ErrorCount = 0) and not Skipped and IsServiceProject and (Target = btWin64) then

@@ -68,6 +68,154 @@ const
   BuildOptions = 'json fix format= config= target= debug progress ';
   ReportOptions = 'json format= ';
 
+  CommandGroups: array of string = [
+    'Projects|new add remove rename import migrate info agents',
+    'Build and run|build rebuild run debug clean lib',
+    'Check and test|check selftest tests lint format uses terms phrases form report',
+    'Ship|package setup imports client header ci',
+    'Look up|api manual doctor version completion',
+    'IDE and agents|ide mcp',
+    'Other|sqlmapper dbg'];
+
+  CommandSummaries: array of string = [
+    'lib|build the platform library, and add or remove other package folders',
+    'build|compile a project and check its forms',
+    'rebuild|build again from nothing',
+    'check|look at a project without building it: compile, inspections, source format, unit circles, terms, forms, reports',
+    'run|build and start the program',
+    'selftest|build an application and its test server, and run its self-test (also: lumi test)',
+    'tests|build and run the unit tests, of one project or of a folder of them',
+    'package|make the installer or the files to hand out',
+    'imports|what the programs in a folder need that a clean Windows does not have',
+    'setup|make an installer from a JSON description',
+    'client|write the unit that calls a service',
+    'header|write the declarations the callers of a DLL need',
+    'lint|find code that compiles but is likely wrong',
+    'format|format Pascal and .form files',
+    'uses|what the units use of each other, and their circles',
+    'terms|check and fix the words of screen texts against the glossary',
+    'phrases|find and check the fixed sentences of messages',
+    'manual|write the manual of a program from its forms',
+    'form|look at, check, draw and format .form files',
+    'report|check a report template and draw its pages',
+    'ci|set up and run continuous integration',
+    'api|what a type or routine of the platform declares',
+    'new|make a new project',
+    'add|add a form, unit, test and so on to a project',
+    'remove|take a unit or form out of a project',
+    'rename|rename a unit or form with what refers to it',
+    'info|what a project is made of',
+    'debug|run under the debugger and show where it stops',
+    'completion|the script that completes lumi commands in PowerShell',
+    'version|the versions of the platform and the compiler',
+    'doctor|find what is missing or wrong in the installation and a project',
+    'clean|delete what builds and editors left',
+    'agents|write AGENTS.md for AI agents',
+    'import|make a .lumiproj from a Delphi .dproj',
+    'migrate|convert a Delphi project',
+    'sqlmapper|the SQL mapper XML of a folder of .sql files',
+    'ide|list and call the commands of the running IDE',
+    'mcp|an MCP server for an AI agent',
+    'dbg|make debug information files smaller'];
+
+  { command|option|what it does; the command * stands for any command that takes the option }
+  OptionNotes: array of string = [
+    '*|json|the result as one JSON object',
+    '*|config|the build configuration (Debug, Release, ...)',
+    '*|target|win64 (default) or linux64',
+    '*|debug|with line information for the debugger',
+    '*|fix|apply the uses fixes the diagnostics offer',
+    '*|format|how diagnostics are written: msbuild, github or delphi',
+    '*|progress|the compiler''s lines as they come',
+    '*|packages|the packages of the application this is part of',
+    '*|stop-running|end the program being built when it is running',
+    '*|lang|the language',
+    '*|out|where to write',
+    '*|force|write over what is there',
+    '*|changed|only what changed since the last commit (tests: --changed=commit)',
+    '*|check|report only, change nothing',
+    '*|kind|which kind',
+    'run|shot|save the forms the program opens as pictures and end it',
+    'run|shot-delay|milliseconds to wait before the pictures',
+    'run|--|what follows goes to the program',
+    'debug|--|what follows goes to the program',
+    'debug|break|stop at File.pas:line',
+    'debug|eval|an expression to show where it stops',
+    'debug|hits|how many stops',
+    'debug|timeout|seconds to wait',
+    'lib|all|the design packages too',
+    'tests|failed|the tests that failed last time',
+    'tests|watch|again when a file changes',
+    'tests|jobs|how many projects at once',
+    'tests|only|these classes or methods',
+    'tests|shuffle|in a random order (a seed to repeat it)',
+    'tests|hidden|windows on a desktop that is not shown',
+    'tests|timeout|seconds one test may take',
+    'tests|coverage|which lines ran',
+    'tests|junit|the results as a JUnit file',
+    'tests|cobertura|the coverage as a Cobertura file',
+    'package|eject|write the installer script only',
+    'package|dist|the files to hand out only, no installer',
+    'setup|parts|the folder of the installer''s parts',
+    'setup|make-parts|make that folder',
+    'setup|pack|pack the installer from it',
+    'header|lang|pascal, c, csharp',
+    'lint|comments|the comments of declarations too',
+    'uses|why|what leads the project to this unit',
+    'uses|dot|the graph in Graphviz form',
+    'terms|reference|compare with the imported reference list',
+    'terms|unused|ignored words that are never met',
+    'terms|dry-run|show the changes only',
+    'terms|in|only within this phrase',
+    'terms|remove|take the entry away',
+    'terms|en|the English words it stands for',
+    'terms|also|other forms of the word',
+    'terms|avoid|words not to use for it',
+    'terms|note|a note',
+    'phrases|domain|of this domain',
+    'phrases|tone|of this tone',
+    'phrases|code|as Pascal code',
+    'manual|form|these forms only',
+    'manual|no-html|no HTML pages',
+    'manual|no-shots|no pictures of the forms',
+    'manual|missing|the texts still to write',
+    'manual|file|the texts, as JSON',
+    'form|brief|names only',
+    'form|size|the size of the picture',
+    'form|dark|the dark theme',
+    'form|write|write the file back',
+    'ci|commit|this commit',
+    'ci|fetch|fetch first',
+    'ci|only-new|nothing when it ran already',
+    'ci|sign|sign what is made',
+    'ci|keep|how many runs to keep',
+    'ci|timeout|minutes the run may take',
+    'api|examples|how many examples of use',
+    'api|brief|names only',
+    'api|search|the declarations with these words',
+    'new|kind|app, console, test, library, activex or package',
+    'new|template|a template of the IDE (--list)',
+    'new|with|what to add: tests, ci',
+    'new|list|the templates',
+    'new|title|the title',
+    'new|description|the description',
+    'new|company|the company',
+    'new|version|the version',
+    'add|unit|the unit''s name',
+    'add|create|the form is created at start',
+    'add|tests|the test project''s folder',
+    'add|template|ok, login, about or duallist',
+    'remove|delete|delete the files too',
+    'rename|unit|the unit''s new name',
+    'clean|all|what the editors left too',
+    'clean|dry-run|show what would go',
+    'migrate|check|report only, write nothing',
+    'migrate|adapters|adapter units for what has none',
+    'migrate|codepage|the code page of the old files',
+    'migrate|list|what has a counterpart',
+    'ide|kind|which kind of IDE',
+    'mcp|pid|the IDE with this process id'];
+
   CommandUses: array of TCommandUse = [
     (Command: 'lib'; Action: ''; Options: ReportOptions + 'all target='; Least: 0; Most: 0;
       Usage: '[--all] [--target=win64|linux64] [--json]'),
@@ -79,15 +227,15 @@ const
       Usage: '<folder with packages.json> [--target=win64|linux64] [--json]'),
     (Command: 'lib'; Action: 'remove'; Options: ReportOptions; Least: 1; Most: 1;
       Usage: '<folder with packages.json> [--json]'),
-    (Command: 'build'; Action: ''; Options: BuildOptions + 'packages='; Least: 0; Most: 1;
-      Usage: '[project dir] [--config=name] [--target=win64|linux64] [--debug] [--fix] [--json] [--format=msbuild|github|delphi]'),
-    (Command: 'rebuild'; Action: ''; Options: BuildOptions + 'packages='; Least: 0; Most: 1;
+    (Command: 'build'; Action: ''; Options: BuildOptions + 'packages= stop-running'; Least: 0; Most: 1;
+      Usage: '[project dir] [--config=name] [--target=win64|linux64] [--debug] [--fix] [--stop-running] [--json] [--format=msbuild|github|delphi]'),
+    (Command: 'rebuild'; Action: ''; Options: BuildOptions + 'packages= stop-running'; Least: 0; Most: 1;
       Usage: '[project dir] [the options of build]'),
     (Command: 'check'; Action: ''; Options: BuildOptions; Least: 0; Most: 1;
-      Usage: '[project dir] [--json]'),
-    (Command: 'run'; Action: ''; Options: BuildOptions + 'shot? shot-delay= --'; Least: 0; Most: 1;
+      Usage: '[project dir] [--config=name] [--target=win64|linux64] [--json]'),
+    (Command: 'run'; Action: ''; Options: BuildOptions + 'stop-running shot? shot-delay= --'; Least: 0; Most: 1;
       Usage: '[project dir] [--shot[=folder]] [--shot-delay=ms] [the options of build] [-- the program''s own arguments]'),
-    (Command: 'test'; Action: ''; Options: BuildOptions; Least: 0; Most: 1;
+    (Command: 'selftest'; Action: ''; Options: BuildOptions; Least: 0; Most: 1;
       Usage: '[project dir] [--json]'),
     (Command: 'tests'; Action: ''; Options: BuildOptions + 'changed? failed watch jobs= only= shuffle? hidden timeout= coverage junit= cobertura=';
       Least: 0; Most: 1;
@@ -171,7 +319,7 @@ const
       Usage: '<OldName> <NewName> [project] [--unit=name] [--json]'),
     (Command: 'info'; Action: ''; Options: 'json'; Least: 0; Most: 1;
       Usage: '[project] [--json]'),
-    (Command: 'debug'; Action: ''; Options: BuildOptions + 'break= eval= hits= timeout= --'; Least: 0; Most: 1;
+    (Command: 'debug'; Action: ''; Options: BuildOptions + 'stop-running break= eval= hits= timeout= --'; Least: 0; Most: 1;
       Usage: '[project dir] [--break=File.pas:line ...] [--eval=expr ...] [--hits=n] [--timeout=seconds] [--json] ' +
         '[-- the program''s own arguments]'),
     (Command: 'completion'; Action: ''; Options: ''; Least: 0; Most: 1;
@@ -254,15 +402,71 @@ begin
     (if AUse.Usage <> '' then ' ' + AUse.Usage else '') + (if AUse.Command = 'migrate' then AExtra else '') + sLineBreak;
 end;
 
-{ ACommand '': of all of them }
-function UsageOf(const ACommand, AExtra: string): string;
+function SummaryOf(const ACommand: string): string;
 begin
+  Result := '';
+  for var Line in CommandSummaries do
+    if Line.StartsWith(ACommand + '|') then
+      Exit(Copy(Line, Length(ACommand) + 2, MaxInt));
+end;
+
+{ every command with what it is for, by what one wants to do }
+function Overview: string;
+begin
+  Result := 'usage: lumi <command> [...]' + sLineBreak;
+  for var Group in CommandGroups do
+  begin
+    var Bar := Pos('|', Group);
+    Result := Result + sLineBreak + Copy(Group, 1, Bar - 1) + ':' + sLineBreak;
+    for var Command in Copy(Group, Bar + 1, MaxInt).Split([' ']) do
+      Result := Result + '  ' + Command.PadRight(12) + SummaryOf(Command) + sLineBreak;
+  end;
+  Result := Result + sLineBreak + 'lumi help <command>: how a command is used and what its options do' + sLineBreak;
+end;
+
+{ the options of a command that have a note, one line each }
+function NotesOf(const ACommand: string): string;
+begin
+  var Taken: TArray<string> := nil;
+  for var Use in CommandUses do
+    if Use.Command = ACommand then
+      for var Option in Use.Options.Split([' '], TStringSplitOptions.ExcludeEmpty) do
+      begin
+        var Name := if Option = '--' then Option else Option.TrimRight(['=', '?', ':']);
+        var IsThere := False;
+        for var Other in Taken do
+          IsThere := IsThere or (Other = Name);
+        if not IsThere then
+          Taken := Taken + [Name];
+      end;
+  Result := '';
+  for var Name in Taken do
+  begin
+    var Said := '';
+    for var Line in OptionNotes do
+    begin
+      var Parts := Line.Split(['|']);
+      if (Parts[1] = Name) and ((Parts[0] = ACommand) or ((Parts[0] = '*') and (Said = ''))) then
+        Said := Parts[2];
+    end;
+    if Said <> '' then
+      Result := Result + '  ' + (if Name = '--' then Name else '--' + Name).PadRight(16) + Said + sLineBreak;
+  end;
+  if Result <> '' then
+    Result := 'options:' + sLineBreak + Result;
+end;
+
+{ ACommand '': of all of them. AWithNotes: asked for as help, with what the command and its options do }
+function UsageOf(const ACommand, AExtra: string; AWithNotes: Boolean): string;
+begin
+  if ACommand = '' then
+    Exit(Overview);
   Result := 'usage:' + sLineBreak;
   for var Use in CommandUses do
-    if (ACommand = '') or (Use.Command = ACommand) then
+    if Use.Command = ACommand then
       Result := Result + UsageLine(Use, AExtra);
-  if ACommand = '' then
-    Result := Result + '  lumi help [command]' + sLineBreak;
+  if AWithNotes then
+    Result := 'lumi ' + ACommand + ' - ' + SummaryOf(ACommand) + sLineBreak + sLineBreak + Result + NotesOf(ACommand);
 end;
 
 function CommandNames: TArray<string>;
@@ -404,7 +608,7 @@ function CheckArguments(const AWords: TArray<string>; const ATakesOption: TOptio
   begin
     Result.Outcome := AOutcome;
     Result.Problem := AProblem;
-    Result.Usage := if AOutcome = aoRight then '' else UsageOf(ACommand, AExtraUsage);
+    Result.Usage := if AOutcome = aoRight then '' else UsageOf(ACommand, AExtraUsage, AOutcome = aoHelp);
   end;
 
 begin
@@ -416,12 +620,16 @@ begin
   var Command := LowerCase(AWords[0]);
   if Command = '--version' then
     Command := 'version';
+  if Command = 'test' then
+    Command := 'selftest';
   var IsAsking := (Command = 'help') or IsHelp(Command);
   if IsAsking then
   begin
     if Length(AWords) = 1 then
       Exit(Answer(aoHelp, '', ''));
     Command := LowerCase(AWords[1]);
+    if Command = 'test' then
+      Command := 'selftest';
   end;
   var IsCommand := False;
   for var Name in Names do

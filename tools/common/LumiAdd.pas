@@ -265,6 +265,9 @@ begin
     Code := Code.Replace('unit ' + AName + ';', 'unit ' + UnitName + ';');
 
   var Changed := IntoProgram(Main, UnitName, '');
+  { (one blank line at most, as lumi format keeps it) }
+  while Code.Contains(#13#10#13#10#13#10) do
+    Code := Code.Replace(#13#10#13#10#13#10, #13#10#13#10);
   TFile.WriteAllText(UnitFile, Code, TEncoding.UTF8);
   TFile.WriteAllText(FormFile, Form, TEncoding.UTF8);
   Result := [UnitFile, FormFile];

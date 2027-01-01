@@ -443,7 +443,8 @@ begin
       sLineBreak + 'var' + sLineBreak + '  MainForm: TMainForm;' + sLineBreak + sLineBreak + 'implementation' + sLineBreak +
       sLineBreak + '{$R *.form}' + sLineBreak + sLineBreak + 'end.' + sLineBreak, TEncoding.UTF8);
     TFile.WriteAllText(TPath.Combine(AFolder, 'MainUnit.form'),
-      'format 1'#10#10'form MainForm: TMainForm {'#10'  Caption = "' + AName + '"'#10'  Width = 640'#10'  Height = 480'#10'}'#10,
+      { as the designer writes it (a width of 640 is the default), so that lumi check has nothing to say of it }
+      'format 1'#10#10'form MainForm: TMainForm {'#10'  Height = 480'#10'  Caption = "' + AName + '"'#10'}'#10,
       TEncoding.UTF8);
     var Style := DefaultFile(ABin, '.css');
     if Style <> '' then

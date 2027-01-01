@@ -23,11 +23,16 @@ bin\lumi lib add <folder>           the packages of another repository into the 
 bin\lumi lib list [--json]          the added folders, their packages and image bases (nothing is built)
 bin\lumi lib places                 where each package is loaded (its image base), and a free place for a new one
 bin\lumi build <project> [--json] [--fix]   mode check, compile, form check (--fix: apply uses fixes)
-bin\lumi check <project> [--json]   the same as build (diagnostics only)
+                                   --stop-running: the program being built is ended first when it runs (build,
+                                   rebuild, run, debug); lumi help and lumi help <command> say what there is
+bin\lumi check <project> [--json]   looks without building: the compiler, the inspections, the layout of the sources,
+                                   units that use each other in a circle, terms, form and report files (what is a
+                                   matter of writing is a warning: the check fails for what is wrong)
 bin\lumi lib --target=linux64       the library for Linux programs -> lib\linux64 and redist\linux64
 bin\lumi lib add <folder> --target=linux64   the packages of another repository into it (packages.json: "targets")
 bin\lumi build <project> --target=linux64   a program for Linux, built here (Programs for Linux below)
 bin\lumi lint <project|folder|file> [--json]   code that compiles but is likely wrong (nothing is built)
+bin\lumi format <project|folder|file> [--check]   the layout of .pas and .form files
 bin\lumi uses <project|folder> [--why=Unit] [--check] [--dot [--out=file]] [--json]
                                    what the units use of each other, and which do so in a circle (Unit dependencies below)
 bin\lumi format <project|folder|file> [--check] [--json]   the sources' white space put in order
@@ -66,7 +71,7 @@ bin\lumi manual <project> [--lang=ko] [--form=TForm]
                                    out\manual (The user's manual below; --no-html: the Markdown alone;
                                    --no-shots: no pictures of the forms);
                                    also manual facts|check|set|accept|rename|page
-bin\lumi test  <project> [--json]   build the app and its test server, run the self-test
+bin\lumi selftest <project> [--json]  build the app and its test server, run the self-test (also: lumi test)
 bin\lumi new <Name> [folder] [--kind=app|console|test|library|activex|package | --template=id] [--with=tests,ci]
                                    a new project in folder\Name, with AGENTS.md for an AI agent; --title,
                                    --description, --company, --version and --lang=ko|en fill in its details

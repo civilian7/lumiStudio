@@ -58,7 +58,7 @@ for words, says in [
         (['build', '.', 'other'], ['too much: other']),
         (['build', '.', '--', 'x'], ['nothing goes behind --']),
         (['run', '.', 'other'], ['too much: other']),
-        (['test', '--fxi'], ['no option --fxi']),
+        (['selftest', '--fxi'], ['no option --fxi']),
         (['tests', '--shufle'], ['no option --shufle', 'did you mean --shuffle?']),
         (['package', '--dists'], ['no option --dists', 'did you mean --dist?']),
         (['imprts', '.'], ['no command imprts', 'did you mean imports?']),
@@ -93,7 +93,9 @@ check(code == 2 and not result['ok'] and [d['code'] for d in result['diagnostics
 
 # ---- help ----
 code, everything = lumi('help')
-check(code == 0 and 'lumi lib list' in everything and 'lumi tests' in everything, 'lumi help', everything)
+check(code == 0 and 'Check and test:' in everything and '  tests ' in everything, 'lumi help', everything)
+code, text = lumi('help', 'lib')
+check(code == 0 and 'lumi lib list' in text and '--all' in text, 'lumi help lib: its actions and options', text)
 code, text = lumi()
 check(code == 2 and text == everything, 'lumi alone: the same, an error', code)
 for words in (['help', 'lib'], ['lib', '--help'], ['lib', 'help'], ['lib', 'add', '-h'], ['lib', '--all', '/?']):
@@ -101,7 +103,7 @@ for words in (['help', 'lib'], ['lib', '--help'], ['lib', 'help'], ['lib', 'add'
     check(code == 0 and 'lumi lib list' in text and 'lumi build' not in text, 'lumi ' + ' '.join(words), (code, text))
 
 code, text = lumi('help', 'imports')
-check(code == 0 and text.splitlines()[1:] == ['  lumi imports <folder>'], 'lumi help imports', (code, text))
+check(code == 0 and text.splitlines()[-1] == '  lumi imports <folder>', 'lumi help imports', (code, text))
 code, text = lumi('imports', 'gone')
 check(code == 2 and 'no folder gone' in text, 'lumi imports: a folder that is not there', (code, text))
 
