@@ -74,7 +74,7 @@ uses
   LumiApiChanges, LumiApiClient, LumiLibraryApi, LumiTarball, LumiCi, LumiCiRun, LumiDfm, LumiMigrate,
   LumiMigrateUnit, LumiMigrateExtension, LumiAdapters, LumiNewProject, LumiClean, LumiApi, LumiMcpTools,
   LumiCommentLint, System.Process, Migrate.Cases, {$IFDEF LUMI_MIGRATE_EXTENSION}MigrateExtensionUnit, {$ENDIF} Insight.Inspections,
-  Insight.UnitGraph, Insight.Terms, Insight.TermFix, Insight.Format, LumiTemplates, LumiFigma, LumiStyles, LumiAdvice, LumiAdd, LumiProjectEdit, LumiDebug, LumiDoctor;
+  Insight.UnitGraph, Insight.Terms, Insight.TermFix, Insight.Format, LumiTemplates, LumiFigma, LumiStyles, LumiAdvice, LumiAdd, LumiProjectEdit, LumiDebug, LumiDoctor, LumiSourceFiles;
 
 type
   TDiag = record
@@ -1623,9 +1623,12 @@ begin
     DeleteFile(Temp);
 end;
 
-{ what the linker made, smaller: its .dbg, or the debug information inside of it, without what nothing reads }
+{ what the linker made, smaller: its .dbg, or the debug information inside of it, without what nothing reads. A .dbg of an
+  earlier build goes when this one makes none: it would be another program's }
 procedure SlimBuilt(const AProgram: string);
 begin
+  if not ProjectDebugFile then
+    DeleteFile(ChangeFileExt(AProgram, '.dbg'));
   if Target = btLinux64 then
   begin
     if not SlimElf(AProgram, if ProjectDebugFile then ChangeFileExt(AProgram, '.dbg') else '') then
@@ -3838,6 +3841,22 @@ begin
   end;
 end;
 
+var
+  TakenFiles: TSourceFiles;
+  TakenFilesCache: string;
+
+{ what the project's sources take in beside units, remembered with the compiled units }
+function SourceFiles: TSourceFiles;
+begin
+  if TakenFilesCache <> DcuDir then
+  begin
+    TakenFiles.Free;
+    TakenFiles := TSourceFiles.Create(DcuDir + 'sources.txt');
+    TakenFilesCache := DcuDir;
+  end;
+  Result := TakenFiles;
+end;
+
 procedure PrepareDcu(const ASourceDirs: array of string);
 var
   StampFile, Old, D, F, Embedded, Ppu: string;
@@ -3887,6 +3906,9 @@ begin
       finally
         FindClose(SR);
       end;
+    var Folders: TArray<string> := nil;
+    for D in ASourceDirs do
+      Folders := Folders + [D];
     for D in ASourceDirs do
       if FindFirst(IncludeTrailingPathDelimiter(D) + '*.pas', faAnyFile, SR) = 0 then
       try
@@ -3900,14 +3922,14 @@ begin
             DeleteFile(Ppu);
             Continue;
           end;
-          L.LoadFromFile(F, TEncoding.UTF8);
-          for Embedded in UnitFiles(F, L) do
+          for Embedded in SourceFiles.FilesOf(F, Folders) do
             if FileExists(Embedded) and (FileTime(Embedded) > FileTime(Ppu)) then
               DeleteFile(Ppu);
         until FindNext(SR) <> 0;
       finally
         FindClose(SR);
       end;
+    SourceFiles.Save;
   finally
     L.Free;
   end;
@@ -4330,6 +4352,21 @@ begin
   end;
 end;
 
+{ a source with a fix in it written; False, said why, when its encoding cannot hold the new text or it cannot be written }
+function WriteFixed(const AFile, AText: string; ABom: Boolean): Boolean;
+begin
+  try
+    WriteSource(AFile, AText, ABom);
+    Result := True;
+  except
+    on E: Exception do
+    begin
+      Say('  not fixed: ' + E.Message);
+      Result := False;
+    end;
+  end;
+end;
+
 { Apply the fixes the last build reported (add or remove a uses entry).  Returns how many were applied. }
 function ApplyFixes: Integer;
 var
@@ -4360,7 +4397,8 @@ begin
           Text := ApplyEdit(Text, E);
           What := What + ', ' + D.FixUnit + ' to uses';
         end;
-        WriteSource(UnitPath, Text, Bom);
+        if not WriteFixed(UnitPath, Text, Bom) then
+          Continue;
         { compiled again for sure: within the same second as its .ppu the compiler would keep it }
         DeleteFile(DcuDir + ChangeFileExt(ExtractFileName(UnitPath), '.ppu'));
         Applied.Add(ExtractFileName(UnitPath) + ': ' + What);
@@ -4389,7 +4427,8 @@ begin
         end;
         if not Ok then
           Continue;
-        WriteSource(Target, ApplyEdit(Text, E), Bom);
+        if not WriteFixed(Target, ApplyEdit(Text, E), Bom) then
+          Continue;
         DeleteFile(DcuDir + ChangeFileExt(ExtractFileName(Target), '.ppu'));
         Applied.Add(ExtractFileName(Target) + ': ' + What);
         Say('  fix ' + ExtractFileName(Target) + ': ' + What);
@@ -5304,23 +5343,13 @@ end;
 { A build whose inputs have not changed since the last one that succeeded is not run again (Delphi's Compile: the
   compiler would still compile the program and link it - 2 s on a 200-unit project, docs\bench-delphi-2026-12-07.md).
   The inputs: lumi, the compiler and the platform library (LibStamp), the configuration files, the project's options
-  and configuration, every file in the project's folders, the folders of the main file and of the units named with a file among them. The output
+  and configuration, every file in the project's folders, the folders of the main file and of the units named with a file among them,
+  and the files the sources there include, embed or link from any other folder (LumiSourceFiles). The output
   too: another configuration's build (debug, release) writes the same file. "lumi rebuild" builds everything again.
   Recorded in the units' folder (uptodate.json) with the build's diagnostics, which a skipped build reports again. }
 
 const
   UpToDateFile = 'uptodate.json';
-
-function FileStamp(const AFile: string): string;
-begin
-  var Attributes: TWin32FileAttributeData;
-  if not GetFileAttributesExW(PWideChar(UnicodeString(AFile)), GetFileExInfoStandard, @Attributes) then
-    Exit(AFile + '|-');
-
-  var Size := Int64(Attributes.nFileSizeHigh) shl 32 or Attributes.nFileSizeLow;
-  var Written := Int64(Attributes.ftLastWriteTime.dwHighDateTime) shl 32 or Attributes.ftLastWriteTime.dwLowDateTime;
-  Result := AFile + '|' + IntToStr(Size) + '|' + IntToStr(Written);
-end;
 
 { "versionInfo" as this build has it: its configuration's, else the project's; nil there is none }
 function VersionInfoIn(ARoot: TJsonObject): TJsonObject;
@@ -5443,6 +5472,12 @@ begin
       if Folders.IndexOf(MainFolder) < 0 then
         Folders.Add(MainFolder);
 
+      { what the sources take in from elsewhere, each once }
+      var Taken := autofree TStringList.Create;
+      Taken.CaseSensitive := False;
+      Taken.Sorted := True;
+      Taken.Duplicates := dupIgnore;
+      var Paths: TArray<string> := Folders.ToStringArray;
       for var Folder in Folders do
       begin
         var Found: TSearchRec;
@@ -5451,12 +5486,22 @@ begin
           repeat
             if ((Found.Attr and faDirectory) = 0) and ((CountedFile = '') or
               not SameText(ExpandFileName(IncludeTrailingPathDelimiter(Folder) + Found.Name), CountedFile)) then
-              Files.Add(FileStamp(IncludeTrailingPathDelimiter(Folder) + Found.Name));
+            begin
+              var FileName := IncludeTrailingPathDelimiter(Folder) + Found.Name;
+              Files.Add(FileStamp(FileName));
+              if IsPascalSource(FileName) then
+                for var Named in SourceFiles.FilesOf(FileName, Paths) do
+                  if Folders.IndexOf(ExtractFileDir(Named)) < 0 then
+                    Taken.Add(Named);
+            end;
           until FindNext(Found) <> 0;
         finally
           FindClose(Found);
         end;
       end;
+
+      for var Named in Taken do
+        Files.Add(FileStamp(Named));
 
       { "resources" may be from any folder }
       if Project.Types['resources'] = jdtArray then
@@ -5494,9 +5539,15 @@ begin
       'fixFile', Diagnostic.FixFile, 'candidates', string.Join(',', Diagnostic.Candidates)]));
 end;
 
+{ the .dbg beside the program this build makes; '' when it makes none }
+function DebugFileStamp(const AProgram: string): string;
+begin
+  Result := if ProjectDebugFile then FileStamp(ChangeFileExt(AProgram, '.dbg')) else '';
+end;
+
 procedure SaveUpToDate(const AInputs: string);
 begin
-  var Record_ := JsonObjectOf(['inputs', AInputs, 'output', FileStamp(OutputExe)]);
+  var Record_ := JsonObjectOf(['inputs', AInputs, 'output', FileStamp(OutputExe), 'debugFile', DebugFileStamp(OutputExe)]);
   try
     Record_.A['diagnostics'] := DiagnosticsJson;
     ForceDirectories(DcuDir);
@@ -5534,7 +5585,7 @@ begin
     if Bar = 0 then
       Exit;
     var SavedExe := Copy(Output, 1, Bar - 1);
-    if FileStamp(SavedExe) <> Output then
+    if (FileStamp(SavedExe) <> Output) or (Saved.S['debugFile'] <> DebugFileStamp(SavedExe)) then
       Exit;
 
     OutputExe := SavedExe;
@@ -5983,10 +6034,59 @@ begin
   end;
 end;
 
+var
+  { the file that says this process builds into BuildDir; 0 when it does not }
+  BuildMark: THandle = 0;
+
+{ Waits until no other lumi builds into BuildDir, and keeps others out until LeaveBuild or the end of this process: two at
+  once would take each other's half-written files. Nothing when this process is in already. Where the folder cannot hold
+  the mark the build goes on, and says what is wrong. Raises when the other does not end }
+procedure EnterBuild;
+const
+  LongestWait = 30 * 60 * 1000;
+begin
+  if BuildMark <> 0 then
+    Exit;
+  ForceDirectories(BuildDir);
+  var Started: UInt64 := 0;
+  repeat
+    { not inherited by what is started, and gone with this process however it ends }
+    var Mark := CreateFileW(PWideChar(UnicodeString(BuildDir + 'build.lock')), GENERIC_WRITE, 0, nil, CREATE_ALWAYS,
+      FILE_ATTRIBUTE_TEMPORARY or FILE_FLAG_DELETE_ON_CLOSE, 0);
+    if Mark <> INVALID_HANDLE_VALUE then
+    begin
+      BuildMark := Mark;
+      Exit;
+    end;
+    var Reason := GetLastError;
+    { a mark that is just going is refused as "access denied" }
+    if (Reason <> ERROR_SHARING_VIOLATION) and ((Reason <> ERROR_ACCESS_DENIED) or ((Started <> 0) and
+      (GetTickCount64 - Started > 5000))) then
+      Exit;
+    if Started = 0 then
+    begin
+      Started := GetTickCount64;
+      if Reason = ERROR_SHARING_VIOLATION then
+        Say('  another build of this project runs: waiting for it');
+    end
+    else if GetTickCount64 - Started > LongestWait then
+      raise Exception.Create('another build of this project runs and does not end: ' + BuildDir);
+    Sleep(50);
+  until False;
+end;
+
+procedure LeaveBuild;
+begin
+  if BuildMark <> 0 then
+    CloseHandle(BuildMark);
+  BuildMark := 0;
+end;
+
 function Build: Boolean;
 var
   Main, P: string;
 begin
+  EnterBuild;
   Main := ProjectDir + JStr(Project, 'main');
   OutputExe := OutDir + ChangeFileExt(ExtractFileName(Main), if Target = btLinux64 then '' else '.exe');
   { a library (an IDE plugin, say) makes a .dll; a package (a .fpk: components for the IDE) a .fpl }
@@ -6322,6 +6422,8 @@ var
   O: TJsonObject;
 begin
   Result := Build;
+  { a test may take long, and may build this project itself }
+  LeaveBuild;
   if not Result then
     Exit;
   ServerSrc := JStr(Project, 'testServer');
@@ -6589,6 +6691,8 @@ begin
   var RanNames: TArray<string> := nil;
 
   Result := Build;
+  { a test may take long, and may build this project itself }
+  LeaveBuild;
   if not Result then
     Exit;
   var Timeout := if TestTimeout >= 0 then TestTimeout else TestTimeoutOf(ProjectDir);
@@ -10935,6 +11039,19 @@ begin
   WriteLn('new: ', Workflow);
 end;
 
+{ ends a command that could not do what it was asked: exit 1 and why, with --json as a diagnostic }
+procedure FailCommand(const ACommand, AProblem: string);
+begin
+  if JsonOut then
+  begin
+    AddDiag('', 0, 0, 'error', 'LUMI0014', AProblem);
+    Report(ACommand, False);
+  end
+  else
+    WriteLn(ACommand, ': ', AProblem);
+  Halt(1);
+end;
+
 procedure NewCommand;
 begin
   var Name := '';
@@ -10974,7 +11091,10 @@ begin
     else if Argument = '--list' then
       List := True
     else if Argument = '--json' then
-      Json := True
+    begin
+      Json := True;
+      JsonOut := True;
+    end
     else if Name = '' then
       Name := Argument
     else
@@ -11034,7 +11154,7 @@ begin
         WriteProjectDetails(Folder, Details, LanguageId);
     end;
     if StyleId <> '' then
-      ApplyAppStyle(Folder, Style, False);
+      ApplyAppStyle(Folder, Style, False, var Kept);
     var Made := autofree TStringList.Create;
     FindFilesBelow(Folder, '*.form', Made);
     TidyNewForms(Made.ToStringArray);
@@ -11052,10 +11172,7 @@ begin
     Halt(0);
   except
     on E: Exception do
-    begin
-      WriteLn('new: ', E.Message);
-      Halt(1);
-    end;
+      FailCommand('new', E.Message);
   end;
 end;
 
@@ -11086,7 +11203,10 @@ begin
     else if Argument = '--create' then
       Create := True
     else if Argument = '--json' then
-      Json := True
+    begin
+      Json := True;
+      JsonOut := True;
+    end
     else if Kind = '' then
       Kind := Argument
     else if Name = '' then
@@ -11124,10 +11244,7 @@ begin
     Halt(0);
   except
     on E: Exception do
-    begin
-      WriteLn('add: ', E.Message);
-      Halt(1);
-    end;
+      FailCommand('add', E.Message);
   end;
 end;
 
@@ -11141,7 +11258,10 @@ begin
   begin
     var Argument := ParamStr(I);
     if Argument = '--json' then
-      Json := True
+    begin
+      Json := True;
+      JsonOut := True;
+    end
     else if Argument.StartsWith('--lang=') then
       Language := LowerCase(Copy(Argument, Length('--lang=') + 1, MaxInt))
     else
@@ -11169,22 +11289,20 @@ begin
       var Folder := ExpandFileName(if Word = '' then GetCurrentDir else Word);
       if IsProjectFileName(Folder) and FileExists(Folder) then
         Folder := ExtractFileDir(Folder);
-      var Sheet := ApplyAppStyle(Folder, Style, True);
+      var Kept: string;
+      var Sheet := ApplyAppStyle(Folder, Style, True, Kept);
       if Json then
       begin
         var Doc := autofree JsonObjectOf(['ok', True, 'style', Style.Id, 'file', Sheet]);
         WriteLn(Doc.ToJSON(True));
       end
       else
-        WriteLn('style: ', Style.Id, ' -> ', Sheet, ' (what was there: app.css.bak)');
+        WriteLn('style: ', Style.Id, ' -> ', Sheet, if Kept <> '' then ' (what was there: app.css.bak)' else '');
     end;
     Halt(0);
   except
     on E: Exception do
-    begin
-      WriteLn('style: ', E.Message);
-      Halt(1);
-    end;
+      FailCommand('style', E.Message);
   end;
 end;
 
@@ -11251,10 +11369,7 @@ begin
     Halt(0);
   except
     on E: Exception do
-    begin
-      WriteLn(ACommand, ': ', E.Message);
-      Halt(1);
-    end;
+      FailCommand(ACommand, E.Message);
   end;
 end;
 
@@ -11290,10 +11405,7 @@ begin
     Halt(0);
   except
     on E: Exception do
-    begin
-      WriteLn('info: ', E.Message);
-      Halt(1);
-    end;
+      FailCommand('info', E.Message);
   end;
 end;
 
@@ -12416,6 +12528,7 @@ begin
     end;
 
     { nothing changed since the last build that succeeded: not built again }
+    EnterBuild;
     Phase('');
     FindOrigin(Command);
     Phase('origin');
@@ -12487,9 +12600,13 @@ begin
         end;
 
       if MaySkip and Ok and (ErrorCount = 0) then
+      begin
+        EnterBuild;
         SaveUpToDate(Inputs);
+      end;
       Phase('done');
     end;
+    LeaveBuild;
 
     { after the build: its rounds start with no diagnostics }
     Diags := PackageDiags + Diags;

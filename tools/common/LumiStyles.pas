@@ -20,10 +20,12 @@ type
 function AppStyles(const ABin, ALanguage: string): TArray<TAppStyle>;
 /// <summary>The style called AId; raises with the ids there are when there is none.</summary>
 function FindAppStyle(const ABin, ALanguage, AId: string): TAppStyle;
-/// <summary>The project of AFolder takes AStyle: its app.css is replaced. The sheet that was there is kept as
-/// app.css.bak when AKeepOld and it differs. Returns the file written. Raises when the project has no app.css (it is
-/// not a program with forms).</summary>
-function ApplyAppStyle(const AFolder: string; const AStyle: TAppStyle; AKeepOld: Boolean): string;
+/// <summary>The project of AFolder takes AStyle: its app.css is replaced. Returns the file written. Raises when the
+/// project has no app.css (it is not a program with forms).</summary>
+/// <param name="AKeepOld">A sheet somebody wrote, one that is none of the shipped styles, is kept as app.css.bak. One that
+/// was kept there before is not lost either: it is renamed to app.css.bak1, or the next number that is free.</param>
+/// <param name="AKept">app.css.bak when the sheet that was there has been kept in it, else ''.</param>
+function ApplyAppStyle(const AFolder: string; const AStyle: TAppStyle; AKeepOld: Boolean; out AKept: string): string;
 
 implementation
 
@@ -76,8 +78,19 @@ begin
   raise Exception.Create('no style ' + AId + ': ' + Known);
 end;
 
-function ApplyAppStyle(const AFolder: string; const AStyle: TAppStyle; AKeepOld: Boolean): string;
+{ whether AFileName has the text of one of the styles in AStyles, a folder }
+function IsShippedSheet(const AFileName, AStyles: string): Boolean;
 begin
+  Result := False;
+  var Text := TFile.ReadAllText(AFileName, TEncoding.UTF8);
+  for var Sheet in TDirectory.GetFiles(AStyles, '*.css') do
+    if TFile.ReadAllText(Sheet, TEncoding.UTF8) = Text then
+      Exit(True);
+end;
+
+function ApplyAppStyle(const AFolder: string; const AStyle: TAppStyle; AKeepOld: Boolean; out AKept: string): string;
+begin
+  AKept := '';
   Result := TPath.Combine(AFolder, 'app.css');
   if not FileExists(Result) then
     raise Exception.Create('no app.css in ' + AFolder + ': a style is for a program with forms');
@@ -85,8 +98,19 @@ begin
   var Old := TFile.ReadAllText(Result, TEncoding.UTF8);
   if Old = Sheet then
     Exit;
-  if AKeepOld then
-    TFile.Copy(Result, Result + '.bak', True);
+  var Styles := ExtractFileDir(AStyle.FileName);
+  if AKeepOld and not IsShippedSheet(Result, Styles) then
+  begin
+    AKept := Result + '.bak';
+    if FileExists(AKept) and not IsShippedSheet(AKept, Styles) and (TFile.ReadAllText(AKept, TEncoding.UTF8) <> Old) then
+    begin
+      var Number := 1;
+      while FileExists(AKept + IntToStr(Number)) do
+        Inc(Number);
+      TFile.Move(AKept, AKept + IntToStr(Number));
+    end;
+    TFile.Copy(Result, AKept, True);
+  end;
   TFile.WriteAllText(Result, Sheet, TEncoding.UTF8);
 end;
 

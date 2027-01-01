@@ -7,7 +7,7 @@ interface
 
 {$REGION 'uses'}
 uses
-  System.SysUtils;
+  System.SysUtils, LumiFileChange;
 {$ENDREGION}
 
 const
@@ -22,7 +22,8 @@ const
   "dialog": AName is the form's name (OrderDialog in OrderDialogUnit), made from the repository item ATemplate:
   ok (StandardDialog, the one when ''), login, about, duallist, or an item's own name; ARepositories are searched
   in turn; its texts are in ALanguage ('ko', 'en').
-  Raises, having written nothing, when there is no program or package project, a name is no identifier or a file is there }
+  Raises, having written nothing, when there is no program or package project, a name cannot be one (LumiNames, or the
+  program's own), a file is there, or one of them cannot be written }
 function AddToProject(const AFolder, AKind, AName, AUnit, ATests: string; ACreate: Boolean): TArray<string>;
 function AddDialog(const AFolder, AName, AUnit, ATemplate, ALanguage: string;
   const ARepositories: TArray<string>): TArray<string>;
@@ -33,6 +34,9 @@ function AddTestProject(const AFolder, ATests: string; ASample: Boolean): TArray
 
 { the program or package file of the project in AFolder; raises when it holds neither }
 function MainOf(const AFolder: string): string;
+{ raises when AName cannot be the name of a new unit, or a new form, of the program AMain: LumiNames' reasons, and the
+  program's own name. ADotted: a unit's name may have dots }
+procedure CheckNameIn(const AMain, AName: string; ADotted: Boolean = False);
 { the unit "lumi add" gives a form, frame or data module: OrderForm -> OrderUnit }
 function DefaultUnitFor(const AName: string): string;
 
@@ -40,7 +44,7 @@ implementation
 
 {$REGION 'uses'}
 uses
-  System.Classes, System.IOUtils, System.Json, System.RegularExpressions, LumiProjectFile, LumiNewProject, LumiPackageText, LumiTemplates, LumiUses, LumiNewUnit;
+  System.Classes, System.IOUtils, System.Json, System.RegularExpressions, LumiProjectFile, LumiNewProject, LumiPackageText, LumiTemplates, LumiUses, LumiNewUnit, LumiNames;
 {$ENDREGION}
 
 function MainOf(const AFolder: string): string;
@@ -61,10 +65,11 @@ begin
     raise Exception.Create(ExtractFileName(Result) + ' is neither a program nor a package');
 end;
 
-procedure CheckName(const AName: string);
+procedure CheckNameIn(const AMain, AName: string; ADotted: Boolean);
 begin
-  if not IsValidIdent(AName) then
-    raise Exception.Create(AName + ' is not a name a unit or a form can have');
+  CheckNewName(AName, ADotted);
+  if SameText(AName, ChangeFileExt(ExtractFileName(AMain), '')) then
+    raise Exception.Create(AName + ' is the name of the program');
 end;
 
 procedure CheckNew(const AFile: string);
@@ -73,9 +78,9 @@ begin
     raise Exception.Create(AFile + ' is there already');
 end;
 
-{ AUnit in the program's uses clause (a package's contains), and ACreate (class, variable) made before
-  Application.Run; True when the text changed }
-function IntoProgram(const AProgram, AUnit, ACreate: string): Boolean;
+{ Puts into AChange: AUnit in the program's uses clause (a package's contains), and ACreate (class, variable) made before
+  Application.Run. True when the program's text changes }
+function IntoProgram(AChange: TFileChange; const AProgram, AUnit, ACreate: string): Boolean;
 begin
   var Bom: Boolean;
   var Source := ReadSource(AProgram, Bom);
@@ -89,21 +94,28 @@ begin
     for var Entry in PackageEntries(Source, PackageContains) do
       Listed := Listed or SameText(PackageEntryName(Entry), AUnit);
     if not Listed then
+    begin
       Source := WithPackageEntry(Source, PackageContains, AUnit);
+      if not Before.Contains(#13) then
+        Source := Source.Replace(#13#10, #10);
+    end;
   end
-  else if AddUsesEdit(Source, AUnit, Edit) then
+  else if not UsesUnit(Source, AUnit) then
+  begin
+    if not AddUsesEdit(Source, AUnit, Edit) then
+      raise Exception.Create(ExtractFileName(AProgram) + ' has its uses clause under a condition: add ' + AUnit +
+        ' to it by hand, then this again');
     Source := ApplyEdit(Source, Edit);
+  end;
   if ACreate <> '' then
   begin
-    var Run := TRegEx.Match(Source, '(?im)^([ \t]*)Application\.Run\b');
-    if not Run.Success then
+    if not InsertBeforeRunEdit(Source, 'Application.CreateForm(' + ACreate + ');', Edit) then
       raise Exception.Create(ExtractFileName(AProgram) + ' has no Application.Run to make ' + ACreate + ' before');
-    var Break := if Source.Contains(#13#10) then #13#10 else #10;
-    Source := Source.Insert(Run.Index - 1, Run.Groups[1].Value + 'Application.CreateForm(' + ACreate + ');' + Break);
+    Source := ApplyEdit(Source, Edit);
   end;
   Result := Source <> Before;
   if Result then
-    WriteSource(AProgram, Source, Bom);
+    AChange.Write(AProgram, SourceBytes(AProgram, Source, Bom));
 end;
 
 function DefaultUnitFor(const AName: string): string;
@@ -122,9 +134,9 @@ end;
 function AddFormUnit(const AFolder, AKind, AName, AUnit: string; ACreate: Boolean): TArray<string>;
 begin
   var Main := MainOf(AFolder);
-  CheckName(AName);
+  CheckNameIn(Main, AName);
   var UnitName := if AUnit <> '' then AUnit else DefaultUnitFor(AName);
-  CheckName(UnitName);
+  CheckNameIn(Main, UnitName);
   if SameText(UnitName, AName) then
     raise Exception.Create('the form and its unit need different names: ' + AName);
   var UnitFile := TPath.Combine(AFolder, UnitName + '.pas');
@@ -137,10 +149,11 @@ begin
   { a program makes its data modules as it starts; a package has nothing to start }
   var Create := if ((AKind = 'datamodule') and not IsPackageFileName(Main)) or (ACreate and (AKind <> 'frame')) then
     NewModuleCreateArguments(AName) else '';
-  { the program first: what is wrong with it is told before a file is written }
-  var Changed := IntoProgram(Main, UnitName, Create);
-  TFile.WriteAllText(UnitFile, NewModuleUnitText(Kind, UnitName, AName), TEncoding.UTF8);
-  TFile.WriteAllText(FormFile, NewModuleFormText(Kind, AName), TEncoding.UTF8);
+  var Change := autofree TFileChange.Create;
+  Change.WriteText(UnitFile, NewModuleUnitText(Kind, UnitName, AName));
+  Change.WriteText(FormFile, NewModuleFormText(Kind, AName));
+  var Changed := IntoProgram(Change, Main, UnitName, Create);
+  Change.Apply;
   Result := [UnitFile, FormFile];
   if Changed then
     Result := Result + [Main];
@@ -172,9 +185,9 @@ function AddDialog(const AFolder, AName, AUnit, ATemplate, ALanguage: string;
 begin
   var Folder := ExcludeTrailingPathDelimiter(ExpandFileName(AFolder));
   var Main := MainOf(Folder);
-  CheckName(AName);
+  CheckNameIn(Main, AName);
   var UnitName := if AUnit <> '' then AUnit else AName + 'Unit';
-  CheckName(UnitName);
+  CheckNameIn(Main, UnitName);
   if SameText(UnitName, AName) then
     raise Exception.Create('the form and its unit need different names: ' + AName);
   var Item := RepositoryItem(ATemplate, ARepositories);
@@ -221,12 +234,14 @@ begin
   if SameText(OldUnit, OldName) then
     Code := Code.Replace('unit ' + AName + ';', 'unit ' + UnitName + ';');
 
-  var Changed := IntoProgram(Main, UnitName, '');
   { (one blank line at most, as lumi format keeps it) }
   while Code.Contains(#13#10#13#10#13#10) do
     Code := Code.Replace(#13#10#13#10#13#10, #13#10#13#10);
-  TFile.WriteAllText(UnitFile, Code, TEncoding.UTF8);
-  TFile.WriteAllText(FormFile, Form, TEncoding.UTF8);
+  var Change := autofree TFileChange.Create;
+  Change.WriteText(UnitFile, Code);
+  Change.WriteText(FormFile, Form);
+  var Changed := IntoProgram(Change, Main, UnitName, '');
+  Change.Apply;
   Result := [UnitFile, FormFile];
   if Changed then
     Result := Result + [Main];
@@ -259,7 +274,8 @@ end;
 function AddTest(const AFolder, AName, ATests: string): TArray<string>;
 begin
   MainOf(AFolder);
-  CheckName(AName);
+  if not IsValidIdent(AName) then
+    raise Exception.Create(AName + ' is not a name a unit can have');
   var Tested := TPath.Combine(AFolder, AName + '.pas');
   if not FileExists(Tested) then
     raise Exception.Create('no unit ' + AName + '.pas in ' + AFolder);
@@ -297,11 +313,14 @@ begin
   Lines.Add('initialization');
   Lines.Add('  RegisterTests([T' + TestUnit + ']);');
   Lines.Add('end.');
-  TFile.WriteAllText(TestFile, Lines.Text, TEncoding.UTF8);
   Result := Result + [TestFile];
 
   var TestProgram := MainOf(Tests);
-  if IntoProgram(TestProgram, TestUnit, '') and (Length(Result) < 3) then
+  var Change := autofree TFileChange.Create;
+  Change.WriteText(TestFile, Lines.Text);
+  var Changed := IntoProgram(Change, TestProgram, TestUnit, '');
+  Change.Apply;
+  if Changed and (Length(Result) < 3) then
     Result := Result + [TestProgram];
 end;
 
@@ -314,11 +333,13 @@ begin
   else if Kind = 'unit' then
   begin
     var Main := MainOf(Folder);
-    CheckName(AName);
+    CheckNameIn(Main, AName);
     var UnitFile := TPath.Combine(Folder, AName + '.pas');
     CheckNew(UnitFile);
-    var Changed := IntoProgram(Main, AName, '');
-    TFile.WriteAllText(UnitFile, NewPlainUnitText(AName), TEncoding.UTF8);
+    var Change := autofree TFileChange.Create;
+    Change.WriteText(UnitFile, NewPlainUnitText(AName));
+    var Changed := IntoProgram(Change, Main, AName, '');
+    Change.Apply;
     Result := [UnitFile];
     if Changed then
       Result := Result + [Main];

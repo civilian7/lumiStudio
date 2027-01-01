@@ -209,9 +209,9 @@ begin
   CopyTemplateFiles(ATemplate, Result, ADetails);
   { the look chosen in the dialog, where the program has a sheet of its own }
   if (ADetails.Style <> '') and FileExists(TPath.Combine(Result, 'app.css')) then
-    ApplyAppStyle(Result, FindAppStyle(ExtractFilePath(ParamStr(0)), CurrentLangCode, ADetails.Style), False);
+    ApplyAppStyle(Result, FindAppStyle(ExtractFilePath(ParamStr(0)), CurrentLangCode, ADetails.Style), False, var Kept);
   if (Main = '') and (ATemplate.Main <> '') then
-    Main := TPath.Combine(Result, Placeheld(ATemplate.Main, ADetails));
+    Main := TPath.Combine(Result, PlaceheldName(ATemplate.Main, ADetails));
   if not FileExists(ProjectFileFor(Result)) and (Main <> '') then
     TFile.WriteAllText(NewProjectFileOf(Result, ADetails.Name), Shell.ProjectArea.NewProjectSettings(ExtractFileName(Main)) +
       sLineBreak, TEncoding.UTF8);

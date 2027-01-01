@@ -124,6 +124,7 @@ IdeStrings.SOptionsProjectsFolder=Domyślny folder projektów
 IdeStrings.SOptionsWorkingFolder=Domyślny folder roboczy (folder projektu ma pierwszeństwo; względem folderu projektu)
 IdeStrings.SNewProjectStyle=Styl
 IdeStrings.SStyleApplied=Zastosowano styl: %s (%s; poprzedni arkusz to app.css.bak)
+IdeStrings.SStyleAppliedOnly=Zastosowano styl: %s (%s)
 IdeStrings.SNewProjectCaption=Nowy projekt
 IdeStrings.SOptionsDefaultFolders=Foldery domyślne
 IdeStrings.SOptionsFileAssociationPage=Skojarzenia plików

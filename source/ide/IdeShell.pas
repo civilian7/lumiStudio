@@ -7522,8 +7522,9 @@ begin
   { what is typed in an open app.css goes into app.css.bak, not lost }
   SaveAll;
   try
-    var Sheet := ApplyAppStyle(ExcludeTrailingPathDelimiter(FFolder), Styles[Chosen], True);
-    Log(Format(SRes(@SStyleApplied), [Styles[Chosen].Title, Sheet]));
+    var Kept: string;
+    var Sheet := ApplyAppStyle(ExcludeTrailingPathDelimiter(FFolder), Styles[Chosen], True, Kept);
+    Log(Format(if Kept <> '' then SRes(@SStyleApplied) else SRes(@SStyleAppliedOnly), [Styles[Chosen].Title, Sheet]));
   except
     on E: Exception do
       ShowMessageBox(E.Message, mkError);

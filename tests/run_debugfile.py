@@ -126,6 +126,17 @@ check(code == 1 and 'another build' in lines and 'of Crash.fpr' not in lines, 'a
 none = build('none', stripSymbols=True, reportExceptions=False)
 check(not [s for s in sections(none)[0] if 'debug_line' in s] and not none.with_suffix('.dbg').exists(), '"stripSymbols": none at all')
 
+# ---- the .dbg and its program belong together ----
+debug.unlink()
+code, text = lumi('build', WORK / 'beside')
+check(code == 0 and debug.exists() and 'up to date' not in text, 'a .dbg that was deleted is made again', text)
+code, text = lumi('build', WORK / 'beside')
+check('up to date' in text, 'then up to date', text)
+settings = WORK / 'beside' / 'Crash.lumiproj'
+settings.write_text(settings.read_text(encoding='utf-8').replace('"debugFile": true', '"debugFile": false'), encoding='utf-8')
+code, text = lumi('build', WORK / 'beside')
+check(code == 0 and not debug.exists(), 'without "debugFile": the old .dbg does not stay beside another program', text)
+
 # ---- a program for Linux ----
 WSL = os.environ.get('LUMI_WSL', '')
 
