@@ -1,4 +1,4 @@
-"""lumi info, rename, remove, debug and completion: a project renamed and cut down still builds and its tests run, the
+"""lumi info, rename, remove, debug, run, version and completion: a project renamed and cut down still builds and its tests run, the
 debugger stops where asked and tells an exception, and PowerShell completes the commands."""
 import json
 import shutil
@@ -122,6 +122,39 @@ check('한글 출력' in debug['output'] and 'Exception: 가격이 없음' in de
 code, out = lumi('debug', calc, '--break=Calc.fpr:999', '--json')
 check(json.loads(out)['debug']['breakpoints'][0] == {'file': 'Calc.fpr', 'line': 999, 'verified': False},
       'debug: a line without code', out[-900:])
+
+# lumi run: what a console program says and how it ends
+talk = WORK / 'Talk'
+code, out = lumi('new', 'Talk', '--kind=console')
+(talk / 'Talk.fpr').write_text('''program Talk;
+
+{$APPTYPE CONSOLE}
+
+uses
+  System.SysUtils;
+
+begin
+  var Line := '';
+  ReadLn(Line);
+  WriteLn('받음 ', Line);
+  WriteLn(ErrOutput, '오류 출력');
+  Halt(7);
+end.
+''', encoding='utf-8-sig')
+run = subprocess.run([str(LUMI), 'run', str(talk)], input=b'hello\r\n', capture_output=True, timeout=600, cwd=WORK)
+said = (run.stdout + run.stderr).decode('utf-8', errors='replace')
+check(run.returncode == 7 and '받음 hello' in said and '오류 출력' in said and 'the program ended with 7' in said,
+      'run: input, output and exit code of a console program', f'{run.returncode} {said[-900:]}')
+run = subprocess.run([str(LUMI), 'run', str(talk), '--json'], input=b'hello\r\n', capture_output=True, timeout=600,
+                     cwd=WORK)
+answer = json.loads(run.stdout.decode('utf-8'))
+program = answer.get('program', {})
+check(run.returncode == 7 and program.get('exitCode') == 7 and '오류 출력' in program.get('output', ''),
+      'run --json: the output and exit code in the answer', f'{run.returncode} {answer}')
+code, out = lumi('--version')
+check(code == 0 and out.startswith('lumi ') and 'compiler:  3.' in out, 'the version', out)
+code, out = lumi('version', '--json')
+check(code == 0 and json.loads(out)['toolchain'], 'the version as JSON', out)
 
 script = WORK / 'complete.ps1'
 script.write_text('''& '%s' completion powershell | Out-String | Invoke-Expression

@@ -255,7 +255,7 @@ if WSL:
     run = subprocess.run([str(LUMI), 'run', str(WORK / '인자 하나'), '--', *words], capture_output=True, timeout=120,
                          env={**os.environ, 'LUMI_WSL': WSL}, creationflags=FLAGS)
     out = run.stdout.decode('utf-8', 'replace').replace('\r', '')
-    check(run.returncode == 0 and '\n'.join([*words, 'linux64', '  the program ended with 6']) in out, 'lumi run runs it in WSL', out)
+    check(run.returncode == 6 and '\n'.join([*words, 'linux64', '  the program ended with 6']) in out, 'lumi run runs it in WSL', out)
 wrong = subprocess.run([str(LUMI), 'build', str(WORK / 'hello'), '--target=mac'], capture_output=True, creationflags=FLAGS)
 check(wrong.returncode == 2 and b'win64 or linux64' in wrong.stdout, 'a target there is none of', wrong.stdout)
 

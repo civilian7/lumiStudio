@@ -172,6 +172,8 @@ const
         '[-- the program''s own arguments]'),
     (Command: 'completion'; Action: ''; Options: ''; Least: 0; Most: 1;
       Usage: '[powershell]'),
+    (Command: 'version'; Action: ''; Options: 'json'; Least: 0; Most: 0;
+      Usage: '[--json]'),
     (Command: 'doctor'; Action: ''; Options: 'json'; Least: 0; Most: 1;
       Usage: '[project] [--json]'),
     (Command: 'clean'; Action: ''; Options: 'json all dry-run'; Least: 0; Most: 1;
@@ -408,6 +410,8 @@ begin
   { the command }
   var Names := CommandNames;
   var Command := LowerCase(AWords[0]);
+  if Command = '--version' then
+    Command := 'version';
   var IsAsking := (Command = 'help') or IsHelp(Command);
   if IsAsking then
   begin

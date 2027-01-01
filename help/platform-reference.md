@@ -44,7 +44,8 @@ bin\lumi agents [folder] [--force] AGENTS.md (how an agent works on the project)
 bin\lumi mcp                      an MCP server: build, lint, form, picture and terms tools (lumi_*), and the
                                    running IDE's tools when it is open
 bin\lumi run   <project> [-- args]  build and start the application;
-                                   what is behind -- goes to the application as it is
+                                   what is behind -- goes to the application as it is; a console program's output
+                                   is shown and lumi ends with its exit code (--json: both in "program")
                                    --shot[=folder] [--shot-delay=ms]: the program runs off the screen, each form
                                    and dialog shown is saved as <name>.png (default out\...\shots) and it ends
 bin\lumi client <service project | openapi.json> [--out=file] [--json]
@@ -85,6 +86,7 @@ bin\lumi debug [project] [--break=File.pas:line ...] [--eval=expr ...] [--hits=n
                                    a debug build run under lumidbg: at each breakpoint and exception the call stack,
                                    locals and values; ended after --hits breakpoint stops (1) or --timeout (60 s;
                                    0: none)
+bin\lumi version [--json]           this lumi, its folder, the toolchain and the compiler (--version too)
 bin\lumi completion powershell       the script for Tab completion: lumi completion powershell | Out-String |
                                    Invoke-Expression, in $PROFILE to keep it
 bin\lumi doctor [project] [--json]   the toolchain, the libraries, the tools, native libraries, Inno Setup and the
