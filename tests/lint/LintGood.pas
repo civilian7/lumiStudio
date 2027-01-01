@@ -427,6 +427,8 @@ begin
     Total := (Total ?? 0) + I;
   if AFlag = True then
     Exit(Total);
+  if ((AFlag and (ACount > 1)) = False) or (False <> (not AFlag)) then
+    Exit(0);
   if ACount.HasValue then
     Result := ACount.Value > 9 ? 9 : ACount.Value + 1;
 end;
