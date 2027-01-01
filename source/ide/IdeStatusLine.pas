@@ -1,16 +1,17 @@
 ﻿unit IdeStatusLine;
 
-{ The main window's status bar: at the left the git branch, the last build's errors and warnings, what the IDE is
-  doing (building, running, debugging, the build's result) and the message; at the right the project, its build
-  configuration and platform. A cell with nothing to say is not there; one that can be clicked has its menu or goes
-  to what it tells. }
+{ The main window's status bar, the only one: at the left the git branch, the errors and warnings of the code as it is
+  now, what the IDE is doing (building, running, debugging, the build's result) and the message; at the right what is
+  in front (the caret and the selection, or the chosen control), what its file has that is not usual (overwriting, the
+  encoding, the line ends), the zoom, and the project with its configuration and platform. A cell with nothing to say
+  is not there; one that can be clicked has its menu or goes to what it tells. }
 
 interface
 
 {$REGION 'uses'}
 uses
   System.SysUtils, System.Classes, System.Types, System.UITypes, Winapi.Windows, Vcl.WinForms, Vcl.WinControls,
-  Vcl.Graphics, Vcl.StatusBar, Vcl.Bar, IdeTypes;
+  Vcl.Graphics, Vcl.StatusBar, Vcl.Bar, Vcl.TextEditor.Types, Vcl.TextEditor.CodeEditor, IdeTypes;
 {$ENDREGION}
 
 type
@@ -20,14 +21,15 @@ type
   TIdeStatusLine = class
   private
     ShellForm: Vcl.WinForms.TWinForm;
-    BranchCell, ErrorsCell, WarningsCell, WorkCell, ProgressCell, MessageCell, ProjectCell, ConfigurationCell, PlatformCell: TStatusPanel;
+    BranchCell, ErrorsCell, WarningsCell, WorkCell, ProgressCell, MessageCell, PositionCell, InsertCell, EncodingCell, LineEndingCell, ZoomCell,
+      ProjectCell: TStatusPanel;
     Popup: TPopupMenu;
     { when the message and a good build's result go: 0 they stay }
     MessageUntil, ResultUntil: UInt64;
     { the last build's result, when there is one to show: its time, or its errors }
     HasResult, ResultOk: Boolean;
     ResultSeconds: Double;
-    ResultErrors: Integer;
+    ResultErrors, ResultWarnings: Integer;
     { a build going on: the unit compiled, how many of how many }
     Building: Boolean;
     BuildUnit: string;
@@ -36,16 +38,29 @@ type
     { the project file is read every second or so, or when another project is opened }
     ProjectFolder: string;
     ProjectReadAt: UInt64;
+    { the project cell's parts }
+    Configuration, Platform: string;
+    { the selection measured last, and its text for the position cell }
+    SelectionFrom, SelectionTo: TTextEditorTextPosition;
+    SelectionText: string;
     procedure Show(APanel: TStatusPanel; const AText: string; const AIcon: string = ''; const AIconToken: string = '');
     procedure ShowPopup(APanel: TStatusPanel);
     procedure UpdateWork;
     procedure UpdateProject;
+    { the cells of what is in front }
+    procedure UpdateFront;
+    function SelectionOf(AEditor: TCodeEditor): string;
+    function IsPartShown(const AName: string): Boolean;
+    procedure AddZoom(AMenu: TPopupMenu; APercent: Integer);
     procedure BranchClick(Sender: TObject);
     procedure ProblemsClick(Sender: TObject);
     procedure WorkClick(Sender: TObject);
     procedure ProjectClick(Sender: TObject);
-    procedure ConfigurationClick(Sender: TObject);
-    procedure PlatformClick(Sender: TObject);
+    procedure PositionClick(Sender: TObject);
+    procedure InsertClick(Sender: TObject);
+    procedure EncodingClick(Sender: TObject);
+    procedure LineEndingClick(Sender: TObject);
+    procedure ZoomClick(Sender: TObject);
   public
     Bar: TStatusBar;
     constructor Create(AShell: Vcl.WinForms.TWinForm);
@@ -58,18 +73,21 @@ type
     procedure BuildStarting;
     procedure BuildProgress(const AUnit: string; ADone, ATotal: Integer);
     procedure BuildFinished(AOk, ACancelled: Boolean);
+    { a cell's text; also of 'configuration' and 'platform', which the project's cell shows }
+    function CellText(const AName: string): string;
+    { whether the place is on a cell of the editor in front (its menu is the editor's) }
+    function IsEditorCellAt(AX, AY: Integer): Boolean;
     { the menus behind the cells }
     function BranchMenu: TPopupMenu;
+    { the configurations and the systems a project can be built for, its own checked; the recent projects }
     function ProjectMenu: TPopupMenu;
-    function ConfigurationMenu: TPopupMenu;
-    { the systems a project can be built for, its own checked }
-    function PlatformMenu: TPopupMenu;
+    function ZoomMenu: TPopupMenu;
   end;
 
 const
   { the IDE's own cells: the open API's status.set makes others }
-  StatusCellNames: array[0..8] of string = ('branch', 'errors', 'warnings', 'work', 'progress', 'message', 'project',
-    'configuration', 'platform');
+  StatusCellNames: array[0..13] of string = ('branch', 'errors', 'warnings', 'work', 'progress', 'message', 'position',
+    'insert', 'encoding', 'lineEnding', 'zoom', 'project', 'configuration', 'platform');
 
 { how many of each a build reported }
 procedure CountDiagnostics(const ADiagnostics: TArray<TDiagnostic>; out AErrors, AWarnings, AHints: Integer);
@@ -78,13 +96,14 @@ implementation
 
 {$REGION 'uses'}
 uses
-  System.Lang, System.IOUtils, Vcl.Themes, Vcl.TextEditor.Types, Vcl.TextEditor.Utils, LumiProjectFile, LumiTarget, IdeShell, IdeProject, IdeStrings;
+  System.Lang, System.IOUtils, Vcl.Commands, Vcl.Themes, Vcl.TextEditor.Utils, LumiProjectFile, LumiTarget, IdeMenus, IdeShell, IdeProject, IdeStrings;
 {$ENDREGION}
 
 const
   { how long a notice and a good build's result are shown }
   NoticeTime = 8000;
   ProjectReadInterval = 1500;
+  ZoomSteps: array[0..5] of Integer = (50, 75, 100, 125, 150, 200);
 
 type
   { the main window as what it is (the interface cannot name TIdeShell: IdeShell uses this unit there) }
@@ -133,6 +152,9 @@ begin
   Bar.Name := 'MainStatus';
   Bar.Parent := AShell;
   Bar.Align := alBottom;
+  Bar.Height := 24;
+  { the window is sized by its edges }
+  Bar.SizeGrip := False;
   Bar.LeftPadding := 4;
   { nothing to say: nothing }
   Bar.IdleText := ' ';
@@ -153,13 +175,14 @@ begin
   MessageCell.AutoWidth := True;
   MessageCell.Visible := True;
 
+  PositionCell := NewCell('position', PositionClick);
+  InsertCell := NewCell('insert', InsertClick);
+  EncodingCell := NewCell('encoding', EncodingClick);
+  LineEndingCell := NewCell('lineEnding', LineEndingClick);
+  ZoomCell := NewCell('zoom', ZoomClick);
   ProjectCell := NewCell('project', ProjectClick);
   ProjectCell.DropDown := True;
-  ConfigurationCell := NewCell('configuration', ConfigurationClick);
-  ConfigurationCell.DropDown := True;
-  PlatformCell := NewCell('platform', PlatformClick);
-  PlatformCell.DropDown := True;
-  for var Cell in [ProjectCell, ConfigurationCell, PlatformCell] do
+  for var Cell in [PositionCell, InsertCell, EncodingCell, LineEndingCell, ZoomCell, ProjectCell] do
     Cell.PanelAlign := spaRight;
 end;
 
@@ -181,13 +204,12 @@ procedure TIdeStatusLine.Update;
 begin
   Show(BranchCell, if Shell.Git.GitRoot = '' then '' else Shell.Git.GitBranch, 'git-branch');
 
-  { the last build's, of the project that is open }
-  var ErrorCount, WarningCount, HintCount: Integer;
-  CountDiagnostics(Shell.FDiagnostics, ErrorCount, WarningCount, HintCount);
-  var Built := (Shell.FFolder <> '') and
-    SameText(Shell.ProjectArea.LastBuildFolder, ExcludeTrailingPathDelimiter(Shell.FFolder));
-  Show(ErrorsCell, if Built then IntToStr(ErrorCount) else '', 'msg-error', if ErrorCount > 0 then 'status.danger' else 'text.secondary');
-  Show(WarningsCell, if Built then IntToStr(WarningCount) else '', 'msg-warning',
+  { the code's as it is now: what the editors mark }
+  var ErrorCount := Shell.Diagnostics.InsightErrors;
+  var WarningCount := Shell.Diagnostics.InsightWarnings;
+  var Counted := (Shell.FFolder <> '') and IsPartShown('errors');
+  Show(ErrorsCell, if Counted then IntToStr(ErrorCount) else '', 'msg-error', if ErrorCount > 0 then 'status.danger' else 'text.secondary');
+  Show(WarningsCell, if Counted then IntToStr(WarningCount) else '', 'msg-warning',
     if WarningCount > 0 then 'status.warning' else 'text.secondary');
   ErrorsCell.Hint := SRes(@SStatusErrors, [ErrorCount]);
   WarningsCell.Hint := SRes(@SStatusWarnings, [WarningCount]);
@@ -195,7 +217,84 @@ begin
   if (MessageUntil <> 0) and (GetTickCount64 >= MessageUntil) then
     ShowMessage('');
   UpdateWork;
+  UpdateFront;
   UpdateProject;
+end;
+
+{ a part the options leave out (Tools > Options > Status Bar) }
+function TIdeStatusLine.IsPartShown(const AName: string): Boolean;
+begin
+  Result := Pos(',' + AName + ',', ',' + Shell.Options.HiddenStatusParts + ',') = 0;
+end;
+
+{ measured again only when it is another one: this runs several times a second }
+function TIdeStatusLine.SelectionOf(AEditor: TCodeEditor): string;
+begin
+  if not AEditor.SelectionAvailable then
+    Exit('');
+  var From := AEditor.SelectionStartPosition;
+  var Till := AEditor.SelectionEndPosition;
+  if (SelectionText = '') or (From.Line <> SelectionFrom.Line) or (From.Char <> SelectionFrom.Char) or
+    (Till.Line <> SelectionTo.Line) or (Till.Char <> SelectionTo.Char) then
+  begin
+    SelectionFrom := From;
+    SelectionTo := Till;
+    var LineCount := Abs(Till.Line - From.Line) + 1;
+    SelectionText := if LineCount > 1 then SRes(@SStatusSelectedLines, [LineCount, AEditor.SelectionLength]) else
+      SRes(@SStatusSelectedText, [AEditor.SelectionLength]);
+  end;
+  Result := SelectionText;
+end;
+
+procedure TIdeStatusLine.UpdateFront;
+begin
+  var Where := '';
+  var Zoom := 0;
+  var Encoding := '';
+  var LineEnding := '';
+  var Overwriting := False;
+  var Design := Shell.FormDesigner.ActiveDesign;
+  { a file's model or preview over its text: no caret to tell of }
+  var Editor := if Assigned(Design) or not Shell.IsTextInFront then nil else Shell.ActiveEditor;
+  if Assigned(Design) then
+  begin
+    Where := Shell.DesignSelectionStatus;
+    Zoom := Round(Design.Surface.Zoom * 100);
+  end
+  else if Shell.FormDesigner.FormTextShowing then
+  begin
+    { the form file's text: the unit's editor is under it }
+    var Text := Shell.FormDesigner.DesignOnPage(Shell.Tabs.ActivePage).TextEditor;
+    Where := Format('%d:%d', [Text.TextPosition.Line + 1, Text.TextPosition.Char]);
+  end
+  else if Assigned(Editor) then
+  begin
+    Where := Format('%d:%d', [Editor.TextPosition.Line + 1, Editor.TextPosition.Char]);
+    var Selected := SelectionOf(Editor);
+    if Selected <> '' then
+      Where := Where + ' (' + Selected + ')';
+    Zoom := Editor.ZoomPercentage;
+    Overwriting := Editor.OvertypeMode = omOverwrite;
+    { what nearly every file is goes without saying, unless the options want it said }
+    Encoding := EncodingName(Editor.Lines.Encoding);
+    if (Encoding = 'UTF-8') and not Shell.Options.ShowFileFormat then
+      Encoding := '';
+    var Mixed, Any: Boolean;
+    var Ending := LineEndingOf(Editor, Mixed, Any);
+    LineEnding := LineEndingName(Ending) + (if Mixed then '*' else '');
+    if not Mixed and not Shell.Options.ShowFileFormat and
+      (LineEnding = (if Shell.Options.NewLineEnding = 'lf' then 'LF' else 'CRLF')) then
+      LineEnding := '';
+  end;
+  Show(PositionCell, if IsPartShown('position') then Where else '');
+  PositionCell.OnClick := if Shell.FormDesigner.FormTextShowing then nil else PositionClick;
+  Show(InsertCell, if Overwriting then SRes(@SStatusOverwrite) else '');
+  Show(EncodingCell, Encoding);
+  EncodingCell.Hint := PlainCaption(SRes(@SMenuEncoding));
+  Show(LineEndingCell, LineEnding);
+  LineEndingCell.Hint := PlainCaption(SRes(@SMenuLineEnding));
+  Show(ZoomCell, if (Zoom > 0) and IsPartShown('zoom') then IntToStr(Zoom) + '%' else '');
+  ZoomCell.Hint := SRes(@SStatusPartZoom);
 end;
 
 procedure TIdeStatusLine.UpdateWork;
@@ -235,9 +334,11 @@ begin
     Show(WorkCell, SRes(@SStatusRunning), 'play', 'status.success')
   else if HasResult then
   begin
-    Show(WorkCell, if ResultOk then SRes(@SStatusBuildOk, [FormatFloat('0.0', ResultSeconds)]) else
-      SRes(@SStatusBuildFailed, [ResultErrors]), if ResultOk then 'check' else 'msg-error', if ResultOk then 'status.success' else 'status.danger');
-    if not ResultOk then
+    var Good := SRes(@SStatusBuildOk, [FormatFloat('0.0', ResultSeconds)]);
+    if ResultWarnings > 0 then
+      Good := Good + ' · ' + SRes(@SStatusWarnings, [ResultWarnings]);
+    Show(WorkCell, if ResultOk then Good else SRes(@SStatusBuildFailed, [ResultErrors]), if ResultOk then 'check' else 'msg-error', if ResultOk then 'status.success' else 'status.danger');
+    if not ResultOk or (ResultWarnings > 0) then
       WorkCell.OnClick := ProblemsClick;
   end
   else
@@ -254,18 +355,41 @@ begin
   ProjectFolder := Shell.FFolder;
   ProjectReadAt := GetTickCount64 + ProjectReadInterval;
 
-  Show(ProjectCell, if ProjectFolder = '' then '' else ExtractFileName(ExcludeTrailingPathDelimiter(ProjectFolder)));
-  ProjectCell.Hint := ProjectFolder;
   var HasSettings := (ProjectFolder <> '') and FileExists(ProjectFileFor(ProjectFolder));
-  var Active := '';
+  Configuration := '';
+  Platform := '';
+  var Parts: TArray<string> := nil;
+  if ProjectFolder <> '' then
+    Parts := [ExtractFileName(ExcludeTrailingPathDelimiter(ProjectFolder))];
   if HasSettings then
   begin
-    Active := Shell.ProjectArea.ActiveConfiguration(ProjectFolder);
-    if Active = '' then
-      Active := Shell.ProjectArea.ConfigurationNames(ProjectFolder)[0];
+    Configuration := Shell.ProjectArea.ActiveConfiguration(ProjectFolder);
+    if Configuration = '' then
+      Configuration := Shell.ProjectArea.ConfigurationNames(ProjectFolder)[0];
+    var Target := Shell.ProjectArea.ProjectTarget(ProjectFolder);
+    Platform := TargetCaption(Target);
+    Parts := Parts + [Configuration, TargetPlatforms[Target]];
   end;
-  Show(ConfigurationCell, Active);
-  Show(PlatformCell, if HasSettings then TargetCaption(Shell.ProjectArea.ProjectTarget(ProjectFolder)) else '');
+  Show(ProjectCell, string.Join(' · ', Parts));
+  ProjectCell.Hint := ProjectFolder;
+end;
+
+function TIdeStatusLine.CellText(const AName: string): string;
+begin
+  if SameText(AName, 'configuration') then
+    Exit(Configuration);
+  if SameText(AName, 'platform') then
+    Exit(Platform);
+  var Cell := Bar.Panels.Find(AName);
+  Result := if Assigned(Cell) then Cell.Text else '';
+end;
+
+function TIdeStatusLine.IsEditorCellAt(AX, AY: Integer): Boolean;
+begin
+  Result := False;
+  for var Cell in [PositionCell, InsertCell, EncodingCell, LineEndingCell, ZoomCell] do
+    if Cell.Visible and Cell.Bounds.Contains(Point(AX, AY)) then
+      Exit(Assigned(Shell.ActiveEditor) and (Shell.FormDesigner.ActiveDesign = nil));
 end;
 
 procedure TIdeStatusLine.ShowMessage(const AText: string; AKind: TIdeMessageKind);
@@ -316,15 +440,12 @@ begin
   ResultOk := AOk;
   HasResult := not ACancelled;
   ResultUntil := 0;
+  var HintCount: Integer;
+  CountDiagnostics(Shell.FDiagnostics, ResultErrors, ResultWarnings, HintCount);
   if AOk then
   begin
     ResultSeconds := (GetTickCount64 - BuildStarted) / 1000;
     ResultUntil := GetTickCount64 + NoticeTime;
-  end
-  else
-  begin
-    var WarningCount, HintCount: Integer;
-    CountDiagnostics(Shell.FDiagnostics, ResultErrors, WarningCount, HintCount);
   end;
   { the log's line of the result says the same again }
   if not ACancelled then
@@ -347,46 +468,81 @@ end;
 function TIdeStatusLine.ProjectMenu: TPopupMenu;
 begin
   Result := TPopupMenu.Create(ShellForm);
-  for var Folder in Shell.ProjectArea.RecentProjects do
-    Result.AddItem(StringReplace(Folder, '&', '&&', [rfReplaceAll]), ClickWith(Folder, procedure(AFolder: string)
-      begin
-        if DirectoryExists(AFolder) or FileExists(AFolder) then
-          Shell.OpenProject(AFolder);
-      end)).Checked := SameText(ExcludeTrailingPathDelimiter(Folder), ExcludeTrailingPathDelimiter(Shell.FFolder));
-  if Result.Items.Count > 0 then
+  var Folder := Shell.FFolder;
+  if Configuration <> '' then
+  begin
+    for var Name in Shell.ProjectArea.ConfigurationNames(Folder) do
+    begin
+      var Item := Result.AddItem(StringReplace(Name, '&', '&&', [rfReplaceAll]), ClickWith(Name, procedure(AName: string)
+        begin
+          Shell.ProjectArea.SetActiveConfiguration(Folder, AName);
+          Shell.FillProjectTree;
+          ProjectReadAt := 0;
+          Update;
+        end));
+      Item.RadioItem := True;
+      Item.Checked := SameText(Name, Configuration);
+    end;
     Result.AddSeparator;
+    for var Target in Shell.ProjectArea.ProjectTargets(Folder) do
+    begin
+      var Item := Result.AddItem(TargetCaption(Target), ClickWith(TargetNames[Target], procedure(AName: string)
+        begin
+          var Chosen: TBuildTarget;
+          if not TryTarget(AName, Chosen) then
+            Exit;
+          Shell.ProjectArea.SetProjectTarget(Folder, Chosen);
+          Shell.FillProjectTree;
+          ProjectReadAt := 0;
+          Update;
+        end));
+      { a choice of its own beside the configurations': one group would leave one check for both }
+      Item.GroupIndex := 2;
+      Item.Checked := TargetCaption(Target) = Platform;
+    end;
+    Result.AddSeparator;
+  end;
+  if Length(Shell.ProjectArea.RecentProjects) > 0 then
+  begin
+    var Recent := Result.AddSubmenu(SRes(@SWelcomeRecent));
+    for var Project in Shell.ProjectArea.RecentProjects do
+      Recent.AddItem(StringReplace(Project, '&', '&&', [rfReplaceAll]), ClickWith(Project, procedure(AFolder: string)
+        begin
+          if DirectoryExists(AFolder) or FileExists(AFolder) then
+            Shell.OpenProject(AFolder);
+        end)).Checked := SameText(ExcludeTrailingPathDelimiter(Project), ExcludeTrailingPathDelimiter(Folder));
+  end;
   Shell.AddCommandItems(Result, ['file.openProject', '-', 'project.options']);
 end;
 
-function TIdeStatusLine.ConfigurationMenu: TPopupMenu;
+{ one step of the zoom menu (made here, not in its loop: each its own percentage) }
+procedure TIdeStatusLine.AddZoom(AMenu: TPopupMenu; APercent: Integer);
 begin
-  Result := TPopupMenu.Create(ShellForm);
-  var Folder := Shell.FFolder;
-  for var Name in Shell.ProjectArea.ConfigurationNames(Folder) do
-    Result.AddItem(StringReplace(Name, '&', '&&', [rfReplaceAll]), ClickWith(Name, procedure(AName: string)
+  var Item := AMenu.AddItem(IntToStr(APercent) + '%', procedure(ASender: TObject)
+    begin
+      var Design := Shell.FormDesigner.ActiveDesign;
+      if Assigned(Design) then
       begin
-        Shell.ProjectArea.SetActiveConfiguration(Folder, AName);
-        Shell.FillProjectTree;
-        ProjectReadAt := 0;
-        Update;
-      end)).Checked := SameText(Name, ConfigurationCell.Text);
+        Design.Surface.Zoom := APercent / 100;
+        Shell.FormDesigner.PlaceDesigns;
+      end
+      else if Assigned(Shell.ActiveEditor) then
+        Shell.ActiveEditor.Zoom(APercent);
+      Update;
+    end);
+  Item.RadioItem := True;
+  Item.Checked := ZoomCell.Text = IntToStr(APercent) + '%';
 end;
 
-function TIdeStatusLine.PlatformMenu: TPopupMenu;
+function TIdeStatusLine.ZoomMenu: TPopupMenu;
 begin
   Result := TPopupMenu.Create(ShellForm);
-  var Folder := Shell.FFolder;
-  for var Target := Low(TBuildTarget) to High(TBuildTarget) do
-    Result.AddItem(TargetCaption(Target), ClickWith(TargetNames[Target], procedure(AName: string)
-      begin
-        var Chosen: TBuildTarget;
-        if not TryTarget(AName, Chosen) then
-          Exit;
-        Shell.ProjectArea.SetProjectTarget(Folder, Chosen);
-        Shell.FillProjectTree;
-        ProjectReadAt := 0;
-        Update;
-      end)).Checked := TargetCaption(Target) = PlatformCell.Text;
+  for var Percent in ZoomSteps do
+    AddZoom(Result, Percent);
+  Result.AddSeparator;
+  Shell.AddCommandItems(Result, ['view.zoomIn', 'view.zoomOut']);
+  if Assigned(Shell.FormDesigner.ActiveDesign) then
+    Shell.AddCommandItems(Result, ['view.zoomFit']);
 end;
 
 procedure TIdeStatusLine.BranchClick(Sender: TObject);
@@ -403,18 +559,44 @@ begin
   ShowPopup(ProjectCell);
 end;
 
-procedure TIdeStatusLine.ConfigurationClick(Sender: TObject);
+{ the code: to a line by its number; a form: the chosen control's properties }
+procedure TIdeStatusLine.PositionClick(Sender: TObject);
 begin
-  FreeAndNil(Popup);
-  Popup := ConfigurationMenu;
-  ShowPopup(ConfigurationCell);
+  if Assigned(Shell.FormDesigner.ActiveDesign) then
+    Shell.ViewPanel('inspector')
+  else
+    ExecuteCommand('search.goToLine');
 end;
 
-procedure TIdeStatusLine.PlatformClick(Sender: TObject);
+procedure TIdeStatusLine.InsertClick(Sender: TObject);
+begin
+  if Assigned(Shell.ActiveEditor) then
+    Shell.ActiveEditor.OvertypeMode := omInsert;
+  Update;
+end;
+
+procedure TIdeStatusLine.EncodingClick(Sender: TObject);
 begin
   FreeAndNil(Popup);
-  Popup := PlatformMenu;
-  ShowPopup(PlatformCell);
+  Popup := TPopupMenu.Create(ShellForm);
+  Shell.AddCommandItems(Popup, ['editor.encoding.utf8', 'editor.encoding.utf8bom', '-', 'editor.encoding.utf16le',
+    'editor.encoding.utf16be', '-', 'editor.encoding.ansi']);
+  ShowPopup(EncodingCell);
+end;
+
+procedure TIdeStatusLine.LineEndingClick(Sender: TObject);
+begin
+  FreeAndNil(Popup);
+  Popup := TPopupMenu.Create(ShellForm);
+  Shell.AddCommandItems(Popup, ['editor.lineEnding.crlf', 'editor.lineEnding.lf']);
+  ShowPopup(LineEndingCell);
+end;
+
+procedure TIdeStatusLine.ZoomClick(Sender: TObject);
+begin
+  FreeAndNil(Popup);
+  Popup := ZoomMenu;
+  ShowPopup(ZoomCell);
 end;
 
 procedure TIdeStatusLine.ProblemsClick(Sender: TObject);

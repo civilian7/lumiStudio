@@ -35,6 +35,7 @@ uses
   ControlDefectsTests,
   DownscaleTests,
   FontNameTests,
+  TabSetCloseTests,
   TextOutTests,
   TextContrastTests,
   ScrollBoxTests,

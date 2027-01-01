@@ -914,7 +914,8 @@ const
     (Id: 'search.structuralSearch'; Schema: ''),
     (Id: 'search.typeHierarchy'; Schema: ''),
     (Id: 'status.get'; Schema: '{"type":"object","properties":{"id":{"type":"string","description":"branch, errors, warnings, work, ' +
-      'progress, message (the default), project, configuration, platform, or one''s own"}}}'),
+      'progress, message (the default), position, insert, encoding, lineEnding, zoom, project, configuratio' +
+      'n, platform, or one''s own"}}}'),
     (Id: 'status.notify'; Schema: '{"type":"object","properties":{"text":{"type":"string"}},"required":["text"]}'),
     (Id: 'status.set'; Schema: '{"type":"object","properties":{"id":{"type":"string"},"text":{"type":"string"}},"required":["id"]}'),
     (Id: 'terms.check'; Schema: '{"type":"object","properties":{"text":{"type":"string","description":"a text"},"english":{"type":"st' +

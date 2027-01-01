@@ -4,7 +4,7 @@ Tools > Language Editor translates the IDE's texts into another language. The ID
 
 ## Make a language
 
-1. Click **New Language** and enter a language code (`ja`, `fr`, `pt-br` and so on) and the language's name.
+1. Click **New Language** and enter a language code (`fr`, `de`, `zh-tw` and so on) and the language's name.
 2. Select a text in the list and type the translation in the box below. You can also double-click the translation cell and type there.
 3. **Save** writes the file. **Apply** saves and then switches the IDE to the language.
 
@@ -28,6 +28,8 @@ You can change the Korean and English texts in the same way. Clearing a translat
 Translations are kept in `%LOCALAPPDATA%\Lumi\lumiStudio\lang\<code>\<code>.lang`. Use **Export** and **Import** to share them.
 
 ## Switch languages
+
+The IDE comes in Korean, English, Japanese, Spanish, Portuguese (Brazil), Turkish, Polish and Russian. Except for Korean and English most of it is machine translation, so some texts may read oddly: the language editor corrects them on the spot.
 
 At the first start the IDE takes the Windows display language, or English when it has no such language. Choose another in Tools > Options, or use the language button in the title bar.
 

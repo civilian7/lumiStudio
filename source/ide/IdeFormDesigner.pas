@@ -2174,8 +2174,8 @@ begin
   { the bar over a code editor, and over the Model View tab (its buttons) }
   var ShowCode := (Current = nil) and not FormTextShowing and
     (Assigned(Shell.ActiveEditor) or Shell.ModelViewer.Owns(Shell.Tabs.ActivePage));
-  Shell.CodeTools.Visible := ShowCode;
-  var ShowTools := Assigned(Current) or ShowCode;
+  Shell.CodeTools.Visible := ShowCode or FormTextShowing;
+  var ShowTools := Assigned(Current) or ShowCode or FormTextShowing;
   var ToolPage := if ShowTools then Shell.Tabs.ActivePage else nil;
   { alTop reserves its row while the page's editor stays at Controls[0]. }
   if Shell.ContextTools.Parent <> ToolPage then

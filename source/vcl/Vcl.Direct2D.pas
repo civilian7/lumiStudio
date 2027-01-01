@@ -1823,8 +1823,9 @@ type
     /// <summary>Makes a layout from text and default formatting. Width and height start unlimited, so if wrapping is
     /// needed call SetMaxSize + SetWordWrap afterwards.</summary>
     /// <param name="AWeight">DWrite font weight (100~950). 400=Normal, 700=Bold.</param>
+    /// <param name="ALocale">A locale name ('ja-JP'); empty is <see cref="TextLocale"/>.</param>
     constructor Create(const AText, AFamily: string; ASizePt: Single;
-      AWeight: Integer = 400; AItalic: Boolean = False; const ALocale: string = 'ko-KR');
+      AWeight: Integer = 400; AItalic: Boolean = False; const ALocale: string = '');
     /// <summary>Draws the layout on a canvas. Run colors (SetRunColor) are applied at this point.</summary>
     procedure DrawTo(ACanvas: TD2DCanvas; AX, AY: Single; const AColor: TColorArgb); overload;
     /// <summary>
@@ -2312,6 +2313,9 @@ function ChooseFace(const AFamily: string; AWeight: Integer; AItalic: Boolean): 
 function ReducedSize(const ATarget: ID2D1RenderTarget; AWidth, AHeight: Integer; ADrawnWidth, ADrawnHeight: Single;
   AByHalves: Boolean; out ANewWidth, ANewHeight: Integer): Boolean;
 
+{ The locale DirectWrite is given for text: the Windows user's ('ja-JP'), 'en-US' when there is none. It decides the font
+  a character gets that the chosen font has not got, and with that the shape of a Chinese character. }
+function TextLocale: string;
 
 type
   { Text that does not fit the rectangle it was given: cut to an ellipsis on one line, or wrapped higher than the
@@ -2365,6 +2369,8 @@ var
   GD2DTargetGeneration: Integer;
   // EndDraw 실패를 이미 한 번 남겼는가(TD2DCanvas.EndDraw).
   GD2DEndDrawFailLogged: Boolean;
+  { TextLocale's answer: read once at the start }
+  UserTextLocale: string;
 
 const
   /// <summary>
@@ -3416,6 +3422,11 @@ begin
     Result := LPixels;
 end;
 
+function TextLocale: string;
+begin
+  Result := UserTextLocale;
+end;
+
 function ReducedSize(const ATarget: ID2D1RenderTarget; AWidth, AHeight: Integer; ADrawnWidth, ADrawnHeight: Single;
   AByHalves: Boolean; out ANewWidth, ANewHeight: Integer): Boolean;
 begin
@@ -3707,7 +3718,7 @@ begin
   var LFace := ChosenFace;
   GDWriteFactory.CreateTextFormat(PWideChar(LFace.Family), nil,
     LFace.Weight, LFace.Style, LFace.Stretch,
-    FontPx, 'ko-KR', Result);
+    FontPx, PWideChar(TextLocale), Result);
 
   { 주의: <b>실패를 캐시하지 않는다.</b> 만들지 못하면 nil 인데, 그것을 슬롯에 넣으면 같은
     폰트키로 오는 <b>이후 모든 요청이 캐시 히트로 nil 을 돌려받는다</b> — 한 번의 실패가
@@ -10786,7 +10797,7 @@ begin
   var LFormat: IDWriteTextFormat := nil;
   TD2DCanvas.GDWriteFactory.CreateTextFormat(PWideChar(LFace.Family), nil,
     LFace.Weight, LFace.Style, LFace.Stretch,
-    ASizePt * 96 / 72, PWideChar(ALocale), LFormat);
+    ASizePt * 96 / 72, PWideChar(if ALocale <> '' then ALocale else TextLocale), LFormat);
   if LFormat = nil then
   begin
     TLog.Instance.Warn(SRes(@SDirect2DTextLayoutCreateFormatFailedFormat, [AFamily, ASizePt]), 'D2D');
@@ -11569,6 +11580,8 @@ var
   Direct2DResStrings: array[0..54] of TResStringItem;
 
 initialization
+  var LocaleBuffer: array[0..LOCALE_NAME_MAX_LENGTH - 1] of Char;
+  UserTextLocale := if GetUserDefaultLocaleName(LocaleBuffer, Length(LocaleBuffer)) > 1 then string(PChar(@LocaleBuffer[0])) else 'en-US';
   SvgTextOutline := OutlineSvgText;
   Direct2DResStrings[0].Res := @SBitmapCanvasSizeInvalid; Direct2DResStrings[0].Name := 'SBitmapCanvasSizeInvalid';
   Direct2DResStrings[1].Res := @SWicFactoryCreateFailed; Direct2DResStrings[1].Name := 'SWicFactoryCreateFailed';

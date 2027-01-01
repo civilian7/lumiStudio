@@ -570,7 +570,7 @@ begin
       Exit(GFormats[I].Format);
   { weight 0 (a style made with Default(TStyle)): DirectWrite takes 1..999 only - the normal one }
   var Face := InstalledFace(S.FontFamily, if S.FontWeight <= 0 then 400 else S.FontWeight);
-  if Failed(DWriteFactory.CreateTextFormat(PWideChar(Face.Family), nil, Face.Weight, Face.Style, Face.Stretch, S.FontSize, 'ko-kr', Result)) then
+  if Failed(DWriteFactory.CreateTextFormat(PWideChar(Face.Family), nil, Face.Weight, Face.Style, Face.Stretch, S.FontSize, PWideChar(TextLocale), Result)) then
     raise Exception.Create('CreateTextFormat failed for ' + S.FontFamily);
   Result.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
   I := Length(GFormats);

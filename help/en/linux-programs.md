@@ -4,7 +4,7 @@ Console programs, server programs, services, libraries and packages can be built
 
 ## Choosing the target
 
-In the IDE, click the platform in the status bar and choose `Linux 64-bit`, or double-click it under Target Platforms in the project manager. The choice is kept in the project file.
+In the IDE, click the project at the right end of the status bar (`Project1 · Debug · Win64`) and choose `Linux 64-bit`, or double-click it under Target Platforms in the project manager. The choice is kept in the project file. A project with a screen, such as a VCL application, does not offer `Linux 64-bit`.
 
 ```json
 { "main": "OrderServer.fpr", "target": "linux64" }

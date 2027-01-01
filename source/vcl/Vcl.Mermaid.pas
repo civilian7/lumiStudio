@@ -242,7 +242,7 @@ begin
 
     // CSS px 는 96DPI 의 DIP 와 같다 — 그대로 넘긴다(배율은 래스터화가 곱한다).
     if not Assigned(LFactory) or Failed(LFactory.CreateTextFormat(PWideChar(FirstFontFamily(LFamily)), nil, LWeight,
-      LStyle, DWRITE_FONT_STRETCH_NORMAL, ASizePx, 'ko-kr', LFormat)) then
+      LStyle, DWRITE_FONT_STRETCH_NORMAL, ASizePx, PWideChar(TextLocale), LFormat)) then
     begin
       Exit;
     end;
