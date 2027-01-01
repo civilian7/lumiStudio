@@ -10726,6 +10726,18 @@ end;
 
 { lumi new <Name> [folder] [--kind=app|console|test | --template=id]: the project in folder\Name (folder: the current
   one) }
+{ the forms lumi new and add have made, written as the designer writes them: a template's label sizes are of its
+  placeholders, not of the texts put in. Left as made where there is no design host }
+procedure TidyNewForms(const AForms: TStringArray);
+begin
+  try
+    FormsToFormat(AForms, True);
+  except
+    on E: Exception do
+      ;
+  end;
+end;
+
 { lumi new --with=ci: the workflow of the repository the new project is in; one there is the user's and stays }
 procedure WriteCiWorkflow(const AFolder: string);
 begin
@@ -10830,6 +10842,9 @@ begin
       if (Details.Title <> '') or (Details.Description <> '') or (Details.Company <> '') or (Details.Version <> '') then
         WriteProjectDetails(Folder, Details, LanguageId);
     end;
+    var Made := autofree TStringList.Create;
+    FindFilesBelow(Folder, '*.form', Made);
+    TidyNewForms(Made.ToStringArray);
     WriteLn('new: ', Folder);
     var Parts := WithParts.Split([','], TStringSplitOptions.ExcludeEmpty);
     { a test project has its tests already }
@@ -10897,6 +10912,11 @@ begin
     var Files := if SameText(Kind, 'dialog') then AddDialog(Folder, Name, UnitName, Template, Language,
         [TPath.Combine(ExtractFileDir(UserTemplatesFolder), 'repository'), ExtractFilePath(ParamStr(0)) + 'data\repository'])
       else AddToProject(Folder, Kind, Name, UnitName, Tests, Create);
+    var Forms: TStringArray := nil;
+    for var FileName in Files do
+      if SameText(ExtractFileExt(FileName), '.form') then
+        Forms := Forms + [ExpandFileName(TPath.Combine(Folder, FileName))];
+    TidyNewForms(Forms);
     if Json then
     begin
       var Doc := autofree TJsonObject.Create;
