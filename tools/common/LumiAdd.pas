@@ -40,7 +40,7 @@ implementation
 
 {$REGION 'uses'}
 uses
-  System.Classes, System.IOUtils, System.Json, System.RegularExpressions, LumiProjectFile, LumiNewProject, LumiPackageText, LumiTemplates, LumiUses;
+  System.Classes, System.IOUtils, System.Json, System.RegularExpressions, LumiProjectFile, LumiNewProject, LumiPackageText, LumiTemplates, LumiUses, LumiNewUnit;
 {$ENDREGION}
 
 function MainOf(const AFolder: string): string;
@@ -106,35 +106,6 @@ begin
     WriteSource(AProgram, Source, Bom);
 end;
 
-function UnitText(const AUnit, AUses, ATypes: string): string;
-begin
-  var Lines := autofree TStringList.Create;
-  Lines.Add('unit ' + AUnit + ';');
-  Lines.Add('');
-  Lines.Add('interface');
-  Lines.Add('');
-  if AUses <> '' then
-  begin
-    Lines.Add('uses');
-    Lines.Add('  ' + AUses + ';');
-    Lines.Add('');
-  end;
-  if ATypes <> '' then
-  begin
-    Lines.Add(ATypes);
-    Lines.Add('');
-  end;
-  Lines.Add('implementation');
-  Lines.Add('');
-  if ATypes <> '' then
-  begin
-    Lines.Add('{$R *.form}');
-    Lines.Add('');
-  end;
-  Lines.Add('end.');
-  Result := Lines.Text;
-end;
-
 function DefaultUnitFor(const AName: string): string;
 begin
   { as the new program's MainForm is in MainUnit }
@@ -161,29 +132,15 @@ begin
   CheckNew(UnitFile);
   CheckNew(FormFile);
 
-  var Ancestor := if AKind = 'form' then 'TForm' else if AKind = 'frame' then 'TFrame' else 'TDataModule';
-  var Used := if AKind = 'form' then 'Classes, Vcl.Forms, Vcl.Labels, Vcl.Edit, Vcl.Buttons'
-    else if AKind = 'frame' then 'Classes, Vcl.Base.ExtCtrls, Vcl.Labels, Vcl.Edit, Vcl.Buttons'
-    else 'Classes, Vcl.Base.ExtCtrls';
-  var Types := 'type' + sLineBreak + '  T' + AName + ' = class(' + Ancestor + ')' + sLineBreak + '  published' + sLineBreak +
-    '  end;';
-  { a frame is placed on forms: it has no variable of its own }
-  if AKind <> 'frame' then
-    Types := Types + sLineBreak + sLineBreak + 'var' + sLineBreak + '  ' + AName + ': T' + AName + ';';
-
-  var Form := 'format 1'#10#10'form ' + AName + ': T' + AName + ' {'#10;
-  if AKind = 'form' then
-    Form := Form + '  Caption = "' + AName + '"'#10'  Width = 640'#10'  Height = 480'#10
-  else
-    Form := Form + '  Width = 320'#10'  Height = 240'#10;
+  var Kind := if AKind = 'form' then nmForm else if AKind = 'frame' then nmFrame else nmDataModule;
 
   { a program makes its data modules as it starts; a package has nothing to start }
   var Create := if ((AKind = 'datamodule') and not IsPackageFileName(Main)) or (ACreate and (AKind <> 'frame')) then
-    'T' + AName + ', ' + AName else '';
+    NewModuleCreateArguments(AName) else '';
   { the program first: what is wrong with it is told before a file is written }
   var Changed := IntoProgram(Main, UnitName, Create);
-  TFile.WriteAllText(UnitFile, UnitText(UnitName, Used, Types), TEncoding.UTF8);
-  TFile.WriteAllText(FormFile, Form + '}'#10, TEncoding.UTF8);
+  TFile.WriteAllText(UnitFile, NewModuleUnitText(Kind, UnitName, AName), TEncoding.UTF8);
+  TFile.WriteAllText(FormFile, NewModuleFormText(Kind, AName), TEncoding.UTF8);
   Result := [UnitFile, FormFile];
   if Changed then
     Result := Result + [Main];
@@ -368,7 +325,7 @@ begin
     var UnitFile := TPath.Combine(Folder, AName + '.pas');
     CheckNew(UnitFile);
     var Changed := IntoProgram(Main, AName, '');
-    TFile.WriteAllText(UnitFile, UnitText(AName, '', ''), TEncoding.UTF8);
+    TFile.WriteAllText(UnitFile, NewPlainUnitText(AName), TEncoding.UTF8);
     Result := [UnitFile];
     if Changed then
       Result := Result + [Main];

@@ -28,7 +28,7 @@ type
 
 const
   { sorted by id }
-  Methods: array[0..719] of TApiMethod = (
+  Methods: array[0..720] of TApiMethod = (
     (Id: 'action.setEnabled'; Schema: '{"type":"object","properties":{"command":{"type":"string"},"enabled":{"type":"boolean"}},"required":' +
       '["command","enabled"]}'),
     (Id: 'action.setShortcut'; Schema: '{"type":"object","properties":{"command":{"type":"string"},"shortcut":{"type":"string","description"' +

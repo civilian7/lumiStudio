@@ -323,7 +323,7 @@ implementation
 uses
   System.IOUtils, System.StrUtils, System.UITypes, System.TypInfo, System.Async, Vcl.Base.ExtCtrls, Vcl.IdeServices, Vcl.Buttons, System.Lang,
   Vcl.Commands, Vcl.ComboBox, System.RegularExpressions, System.Json, System.AtomicFile, IdeRefactor, IdeShell, IdeStrings, IdeFiles,
-  IdeMenus, IdeDesignApi, IdeFormSearch, Vcl.Controls, Vcl.BarBase, System.Math, Insight.Lexer, LumiFormBases, IdeTermFix;
+  IdeMenus, IdeDesignApi, IdeFormSearch, Vcl.Controls, Vcl.BarBase, System.Math, Insight.Lexer, LumiFormBases, IdeTermFix, LumiNewUnit;
 {$ENDREGION}
 
 procedure SortByPosition(var AControls: TArray<Vcl.Base.Controls.TControl>);
@@ -3166,18 +3166,8 @@ begin
   Result := Name;
   var UnitFile := Shell.ProjectArea.NewFileFolder + UnitName + '.pas';
   var FormFile := ChangeFileExt(UnitFile, '.form');
-  Shell.WriteSourceFile(UnitFile,
-    'unit ' + UnitName + ';' + sLineBreak + sLineBreak +
-    'interface' + sLineBreak + sLineBreak +
-    UsesClause(['Classes', 'Vcl.Forms', 'Vcl.Labels', 'Vcl.Edit', 'Vcl.Buttons']) + sLineBreak + sLineBreak +
-    'type' + sLineBreak + '  T' + Name + ' = class(TForm)' + sLineBreak + '  published' + sLineBreak + '  end;' + sLineBreak + sLineBreak +
-    'var' + sLineBreak + '  ' + Name + ': T' + Name + ';' + sLineBreak + sLineBreak +
-    'implementation' + sLineBreak + sLineBreak +
-    '{$R *.form}' + sLineBreak + sLineBreak +
-    'end.' + sLineBreak);
-  TFile.WriteAllText(FormFile,
-    'format 1' + #10#10 + 'form ' + Name + ': T' + Name + ' {' + #10 + '  Caption = "' + Name + '"' + #10 +
-    '  Width = 640' + #10 + '  Height = 480' + #10 + '}' + #10, TEncoding.UTF8);
+  Shell.WriteSourceFile(UnitFile, NewModuleUnitText(nmForm, UnitName, Name));
+  TFile.WriteAllText(FormFile, NewModuleFormText(nmForm, Name), TEncoding.UTF8);
   Shell.AddToProgram(UnitName);
   if Shell.ProjectArea.AddFilesToProject([UnitFile]) = 0 then
     Shell.OpenFolder(Shell.FFolder);

@@ -1525,7 +1525,7 @@ uses
   Vcl.Themes, Vcl.Color, Vcl.InputDialog, Vcl.Inspector.Dialogs, Vcl.ActionList, Vcl.ShortCuts, Insight.Format, LumiFormat,
   Vcl.MarkdownViewer, Vcl.LogViewer, System.Process, Vcl.Svg, Vcl.Glyphs, Vcl.FormFile.Design,
   System.Async, System.AtomicFile, System.Hash, Net.Http.Proxy, Net.Http.Client, Net.HttpRequest, Vcl.Shell.DragFiles, Vcl.TextEditor.KeyCommands, Insight.Syntax, Insight.Inspections, Vcl.TextEditor.CodeFolding.Ranges, IdeThemes, IdeStrings, IdeLanguageTexts,
-  IdeDesignArea, IdeFiles, LumiProjectFile, LumiTarget, LumiInstaller, LumiDocs, Vcl.Bevel, IdeToolPaths, System.Generics.Defaults, System.RipGrep, System.Hangul, IdeTermFix, Insight.TermFix, IdeStandardActions, LumiNewProject, LumiStyles;
+  IdeDesignArea, IdeFiles, LumiProjectFile, LumiTarget, LumiInstaller, LumiDocs, Vcl.Bevel, IdeToolPaths, System.Generics.Defaults, System.RipGrep, System.Hangul, IdeTermFix, Insight.TermFix, IdeStandardActions, LumiNewProject, LumiStyles, LumiNewUnit;
 {$ENDREGION}
 
 type
@@ -15269,8 +15269,7 @@ begin
   NeedFolder;
   var Name := FreeName('Unit', '.pas');
   var Path := ProjectArea.NewFileFolder + Name + '.pas';
-  WriteSourceFile(Path, 'unit ' + Name + ';' + sLineBreak + sLineBreak + 'interface' + sLineBreak + sLineBreak +
-    'implementation' + sLineBreak + sLineBreak + 'end.' + sLineBreak);
+  WriteSourceFile(Path, NewPlainUnitText(Name));
   OpenFolder(FFolder);
   OpenFile(Path);
 end;
@@ -15473,20 +15472,10 @@ begin
   var Name := FreeFormName('DataModule');
   var UnitName := FreeName('Unit', '.pas', '.form');
   var Folder := ProjectArea.NewFileFolder;
-  WriteSourceFile(Folder + UnitName + '.pas',
-    'unit ' + UnitName + ';' + sLineBreak + sLineBreak +
-    'interface' + sLineBreak + sLineBreak +
-    UsesClause(['Classes', 'Vcl.Base.ExtCtrls']) + sLineBreak + sLineBreak +
-    'type' + sLineBreak + '  T' + Name + ' = class(TDataModule)' + sLineBreak + '  published' + sLineBreak + '  end;' + sLineBreak + sLineBreak +
-    'var' + sLineBreak + '  ' + Name + ': T' + Name + ';' + sLineBreak + sLineBreak +
-    'implementation' + sLineBreak + sLineBreak +
-    '{$R *.form}' + sLineBreak + sLineBreak +
-    'end.' + sLineBreak);
-  TFile.WriteAllText(Folder + UnitName + '.form',
-    'format 1' + #10#10 + 'form ' + Name + ': T' + Name + ' {' + #10 +
-    '  Width = 320' + #10 + '  Height = 240' + #10 + '}' + #10, TEncoding.UTF8);
+  WriteSourceFile(Folder + UnitName + '.pas', NewModuleUnitText(nmDataModule, UnitName, Name));
+  TFile.WriteAllText(Folder + UnitName + '.form', NewModuleFormText(nmDataModule, Name), TEncoding.UTF8);
   { made as the program starts, as Delphi's auto-created one: a form's DataModule1.DataSource1 needs it }
-  AddToProgram(UnitName, 'T' + Name + ', ' + Name);
+  AddToProgram(UnitName, NewModuleCreateArguments(Name));
   OpenFolder(FFolder);
   OpenFile(Folder + UnitName + '.pas');
   FormDesigner.OpenDesign(Folder + UnitName + '.form');
@@ -15499,17 +15488,8 @@ begin
   var Name := FreeFormName('Frame');
   var UnitName := FreeName('Unit', '.pas', '.form');
   var Folder := ProjectArea.NewFileFolder;
-  WriteSourceFile(Folder + UnitName + '.pas',
-    'unit ' + UnitName + ';' + sLineBreak + sLineBreak +
-    'interface' + sLineBreak + sLineBreak +
-    UsesClause(['Classes', 'Vcl.Base.ExtCtrls', 'Vcl.Labels', 'Vcl.Edit', 'Vcl.Buttons']) + sLineBreak + sLineBreak +
-    'type' + sLineBreak + '  T' + Name + ' = class(TFrame)' + sLineBreak + '  published' + sLineBreak + '  end;' + sLineBreak + sLineBreak +
-    'implementation' + sLineBreak + sLineBreak +
-    '{$R *.form}' + sLineBreak + sLineBreak +
-    'end.' + sLineBreak);
-  TFile.WriteAllText(Folder + UnitName + '.form',
-    'format 1' + #10#10 + 'form ' + Name + ': T' + Name + ' {' + #10 +
-    '  Width = 320' + #10 + '  Height = 240' + #10 + '}' + #10, TEncoding.UTF8);
+  WriteSourceFile(Folder + UnitName + '.pas', NewModuleUnitText(nmFrame, UnitName, Name));
+  TFile.WriteAllText(Folder + UnitName + '.form', NewModuleFormText(nmFrame, Name), TEncoding.UTF8);
   AddToProgram(UnitName);
   OpenFolder(FFolder);
   OpenFile(Folder + UnitName + '.pas');
