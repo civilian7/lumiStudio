@@ -6839,6 +6839,17 @@ begin
       (OfNull = OfChain), ChainBefore(NullChain, Length(NullChain)) + ' / ' + OfNull);
     { a lambda's parameter: its type from the event or the parameter it goes to }
     var BeforeLambda := CompletionEditor.Text;
+    { another unit's private members are not offered (TStringList.ExchangeItemsInt); what autofree holds has its type }
+    CompletionEditor.Text := BeforeLambda.Replace('  Main: TCircle;', '  Main: TCircle;' + sLineBreak + '  Names: TStringList;').Replace(
+      'implementation', 'implementation' + sLineBreak + 'uses System.Classes;').Replace('  Ring.Radius;',
+      '  Ring.Radius;' + sLineBreak + '  var Held := autofree TCircle.Create;' + sLineBreak + '  Held.Draw;');
+    var OfNames := string.Join(',', Shell.CodeInsight.MemberCompletions(CompletionEditor, 'Names', 3));
+    var HeldType := '';
+    for var Index := 0 to CompletionEditor.Lines.Count - 1 do
+      if CompletionEditor.Lines[Index] = '  Held.Draw;' then
+        HeldType := Shell.TypeNameOf(CompletionEditor, 'Held', Index + 1);
+    Check('member completion: private members, autofree', OfNames.Contains('AddObject|') and
+      not OfNames.Contains('ExchangeItemsInt|') and (HeldType = 'TCircle'), HeldType + ' / ' + OfNames);
     { nullable types: their own members after ".", those of the value after "?." and after Value }
     CompletionEditor.Text := BeforeLambda.Replace('  Main: TCircle;', '  Main: TCircle;' + sLineBreak + '  Spot: TShape?;').Replace(
       '  Ring.Radius;', '  Ring.Radius;' + sLineBreak + '  var Size := Spot ?? Ring;');
@@ -7479,6 +7490,19 @@ begin
     Check('clean uses', Cleaned and (Length(Unused) = 1) and SameText(Unused[0], 'Math') and
       RenameEditor.Text.Contains('uses' + sLineBreak + '  SysUtils;' + sLineBreak + 'implementation'),
       string.Join(',', Unused) + ' / ' + RenameEditor.Text.Replace(sLineBreak, ' | '));
+    { used by a type alone, by a name in an interpolated string, or by an operator: none
+      can go }
+    RenameEditor.Text := string.Join(sLineBreak, ['unit Shapes;', 'interface', 'uses',
+      '  System.Classes, System.Math, System.Types, System.Generics.Collections;', 'type', '  TNames = class',
+      '    List: TStringList;', '    Spots: TList<TPoint>;', '  end;', 'implementation',
+      'function Largest(A: Integer): string;', 'begin', '  Result := $''most {Max(A, 2)}'';', 'end;', 'end.']);
+    var UnusedOfTypes := string.Join(',', Shell.CodeInsight.UnusedUnits(RenameEditor));
+    RenameEditor.Text := RenameEditor.Text.Replace('{Max(A, 2)}', '{A}');
+    var UnusedWithoutMax := string.Join(',', Shell.CodeInsight.UnusedUnits(RenameEditor));
+    RenameEditor.Text := RenameEditor.Text.Replace('{A}', '{2.0 ** A}');
+    var UnusedWithPower := string.Join(',', Shell.CodeInsight.UnusedUnits(RenameEditor));
+    Check('clean uses: types, interpolated strings, operators', (UnusedOfTypes = '') and (UnusedWithoutMax = 'System.Math') and
+      (UnusedWithPower = ''), Format('[%s] [%s] [%s]', [UnusedOfTypes, UnusedWithoutMax, UnusedWithPower]));
     { units out of a uses clause: the directives and the other comments stay, a conditional one's comma moves }
     var Clause := 'uses'#10'  {$IFDEF X} A, {$ENDIF} B, // b'#10'  C {FormC}, D in ''D.pas'';'#10;
     var Cut := Shell.WithoutUsesUnits(Clause, ['C']) + '|' + Shell.WithoutUsesUnits(Clause, ['D', 'C']) + '|' +
@@ -7564,6 +7588,25 @@ begin
     Check('introduce and inline variable', Introduced and IntroducedText.Contains('  var Twice := Width * 2;' + sLineBreak +
       '  Show(Twice + 1);') and Inlined and InlinedText.Contains('begin' + sLineBreak + '  Show((Width * 2) + 1);'),
       IntroducedText.Replace(sLineBreak, ' | ') + ' // ' + InlinedText.Replace(sLineBreak, ' | '));
+    { a value of an interpolated string is a use like any other: renamed, inlined, and what it calls is not deleted }
+    RenameEditor.Text := string.Join(sLineBreak, ['unit Shapes;', 'interface', 'implementation', 'function Size: Integer;',
+      'begin', '  Result := 1;', 'end;', 'procedure Draw(Width: Integer);', 'begin',
+      '  var Twice := Width * 2;', '  Show($''{Twice:0} of {Size}, Twice'');', 'end;', 'end.']);
+    var NamedText := RenameEditor.Text;
+    RenameEditor.TextPosition := GetPosition(11, 3);
+    var KeptCalled := not Shell.Refactoring.SafeDelete(RenameEditor) and (RenameEditor.Text = NamedText);
+    var TwiceName: string;
+    var TwiceIsHandler: Boolean;
+    var TwiceSpots := Shell.Refactoring.RenameSpots(RenameEditor, GetPosition(8, 9), TwiceName, TwiceIsHandler);
+    Shell.ApplyRename(TwiceSpots, TwiceName, 'Doubled', TwiceIsHandler);
+    var RenamedValue := RenameEditor.Lines[10];
+    RenameEditor.Text := NamedText;
+    RenameEditor.TextPosition := GetPosition(8, 9);
+    Shell.Refactoring.InlineVariable(RenameEditor);
+    Check('interpolated strings: rename, inline, safe delete', KeptCalled and
+      (RenamedValue = '  Show($''{Doubled:0} of {Size}, Twice'');') and
+      RenameEditor.Text.Contains('  Show($''{Width * 2:0} of {Size}, Twice'');') and not RenameEditor.Text.Contains('var Twice'),
+      Format('%s [%s] %s', [BoolToStr(KeptCalled, True), RenamedValue, RenameEditor.Text.Replace(sLineBreak, ' | ')]));
     { introduce field: Radius * 2 into FDiameter (Integer), declared in TCircle's private part }
     RenameEditor.Text := 'unit Shapes;' + sLineBreak + 'interface' + sLineBreak + 'type' + sLineBreak +
       '  TCircle = class' + sLineBreak + '  private' + sLineBreak + '    Radius: Integer;' + sLineBreak + '  public' + sLineBreak +
@@ -7942,6 +7985,21 @@ begin
       not RecordCompleted and InnerCompleted and (Trim(TemplateEditor.Lines[7]) = 'end;'),
       Format('class %s record %s inner %s [%s]', [BoolToStr(ClassCompleted, True), BoolToStr(RecordCompleted, True),
       BoolToStr(InnerCompleted, True), TemplateEditor.Lines[7]]));
+    { the blocks of the unit that have no end of their own do not count as open }
+    var ClosedOnes: TArray<string> := ['type'#10'  EMine = class(Exception);', 'type'#10'  TBox<T: record> = class'#10'  end;',
+      'function F(A: Integer): Integer;'#10'begin'#10'  Result := if A > 1 then case A of 2: 3; else 4; else 5;'#10'end;',
+      'function G: Integer;'#10'begin'#10'  Result := try StrToInt(''1'') except 3;'#10'end;',
+      'type'#10'  TBits = record'#10'    union'#10'      A: Integer;'#10'      B: Single;'#10'    end;'#10'  end;'];
+    var WronglyOpen := '';
+    for var ClosedOne in ClosedOnes do
+    begin
+      TemplateEditor.Text := ('unit Calc;'#10'interface'#10'implementation'#10 + ClosedOne +
+        #10'procedure P;'#10'begin'#10'  if True then'#10'  begin'#10'    '#10'    Run;'#10'  end;'#10'end;'#10'end.').Replace(#10, sLineBreak);
+      TemplateEditor.TextPosition := GetPosition(5, TemplateEditor.Lines.Count - 5);
+      if Shell.CodeInsight.CompleteBlockEnd(TemplateEditor) then
+        WronglyOpen := WronglyOpen + ClosedOne.Replace(#10, ' | ') + ' // ';
+    end;
+    Check('block completion: no end for what has none', WronglyOpen = '', WronglyOpen);
     { a caret on a later line: begin ... end, the caret indented in the middle }
     TemplateEditor.Text := 'begin' + sLineBreak + TextBefore;
     TemplateEditor.TextPosition := GetPosition(6, 0);
@@ -10249,6 +10307,16 @@ begin
       'DataCol: Integer; Column: TColumn; State: TGridDrawState);') and
     HandlersText.Contains('procedure TForm1.' + Bar.Name + 'Scroll(Sender: TObject; ScrollCode: TScrollCode; ' +
       'var ScrollPos: Integer);'), HandlersText);
+  { lines of a string that read like the unit's end or the handler itself: the body goes before the real end }
+  Shell.SetUnitText(HandlerFile, BeforeHandlers.Replace('implementation', 'implementation' + sLineBreak + sLineBreak + 'const' +
+    sLineBreak + '  Sample = ''''''' + sLineBreak + '    initialization' + sLineBreak + '    procedure TForm1.' + Bar.Name +
+    'Change(Sender: TObject);' + sLineBreak + '    end.' + sLineBreak + '    '''''';'), False);
+  Shell.CreateEventHandler(NewDesign, Bar, 'OnChange');
+  var InStringText := Shell.UnitText(HandlerFile).Replace(#13, '');
+  Check('events: a handler beside a string of code lines', InStringText.Contains('  Sample = '''''''#10'    initialization'#10 +
+    '    procedure TForm1.' + Bar.Name + 'Change(Sender: TObject);'#10'    end.'#10'    '''''';'#10) and
+    (InStringText.IndexOf(#10'procedure TForm1.' + Bar.Name + 'Change(Sender: TObject);'#10'begin'#10) > InStringText.IndexOf('    '''''';')),
+    InStringText);
   for var Made in [DataGrid, Bar] do
   begin
     NewDesign.Designer.Select(Made as Vcl.Base.Controls.TControl);

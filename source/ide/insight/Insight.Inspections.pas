@@ -40,7 +40,7 @@ unit Insight.Inspections;
 interface
 
 uses
-  SysUtils, System.Generics.Collections, System.Hangul, Insight.Lexer, Insight.Syntax;
+  SysUtils, System.Generics.Collections, System.Hangul, Insight.Lexer, Insight.Syntax, Insight.Format;
 
 type
   TInspection = record
@@ -200,7 +200,9 @@ end;
 function TInspector.IsTypeStart(AIndex: Integer): Boolean;
 begin
   var Token := At(AIndex);
-  if Token.IsWord('record') or Token.IsWord('object') then
+  if Token.IsWord('record') then
+    Exit(RecordHasBody(FTokens, AIndex));
+  if Token.IsWord('object') then
     Exit(True);
   if Token.IsWord('class') or Token.IsWord('interface') or Token.IsWord('dispinterface') then
   begin
@@ -281,7 +283,7 @@ begin
   var Before := At(AIndex - 1);
   if Before.IsWord('.') then
     Exit(False);
-  if Token.IsWord('begin') or Token.IsWord('asm') or Token.IsWord('record') then
+  if Token.IsWord('begin') or Token.IsWord('asm') or RecordHasBody(FTokens, AIndex) then
     Exit(True);
   if Token.IsWord('case') or Token.IsWord('match') then
     Exit(ChoiceHasEnd(FTokens, AIndex));
@@ -1351,10 +1353,30 @@ begin
     Result := At(Place + 1).Lower;
 end;
 
-{ the value that ends or starts at AIndex is a name this file declares as a Boolean?: "= True" is no more than it says there }
+{ the value that ends or starts at AIndex is a name this file declares as a Boolean?, or an expression in brackets with
+  one, "(F and True)": "= True" is no more than it says there }
 function TInspector.IsNullableFlag(AIndex: Integer): Boolean;
 begin
   Result := False;
+  var Open := -1;
+  if Word(AIndex, '(') then
+    Open := AIndex
+  else if Word(AIndex, ')') then
+    Open := OpenBracket(FTokens, AIndex);
+  { behind a name it is a call's: its result's type counts, not its arguments' }
+  if (Open >= 0) and ((At(Open - 1).Kind <> tkIdentifier) or At(Open - 1).IsOperator or IsReservedWord(At(Open - 1).Text)) then
+  begin
+    var Inside := Open + 1;
+    while (Inside < High(FTokens)) and not Word(Inside, ')') do
+    begin
+      if IsNullableFlag(Inside) then
+        Exit(True);
+      if Word(Inside, '(') or Word(Inside, '[') then
+        Inside := CloseBracket(FTokens, Inside);
+      Inc(Inside);
+    end;
+    Exit;
+  end;
   { a call's or an element's name }
   if Word(AIndex, ')') or Word(AIndex, ']') then
   begin

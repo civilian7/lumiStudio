@@ -3291,11 +3291,11 @@ begin
   { the words of the program, and of the files it takes in as text: a unit named there is used }
   var Words := autofree TDictionary<string, Boolean>.Create;
   var ProgramWords := autofree TDictionary<string, Boolean>.Create;
-  for var Token in Tokenize(Shell.UnitText(Main)) do
+  for var Token in Tokenize(Shell.UnitText(Main), True) do
     if Token.Kind = tkIdentifier then
       ProgramWords.AddOrSetValue(Token.Lower, True);
   for var FileName in Shell.SearchFiles('*.inc', Shell.FFolder) do
-    for var Token in Tokenize(Shell.UnitText(FileName)) do
+    for var Token in Tokenize(Shell.UnitText(FileName), True) do
       if Token.Kind = tkIdentifier then
         Words.AddOrSetValue(Token.Lower, True);
 

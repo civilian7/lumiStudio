@@ -150,13 +150,13 @@ begin
   var OperatorSet := TDictionary<string, Byte>.Create;
   var OperandSet := TDictionary<string, Byte>.Create;
   try
-    for var Token in Tokens do
+    for var I := 0 to High(Tokens) do
     begin
+      var Token := Tokens[I];
       if Token.IsWord('if') or Token.IsWord('case') or Token.IsWord('while') or Token.IsWord('for') or
         Token.IsWord('repeat') or Token.IsWord('and') or Token.IsWord('or') or Token.IsWord('on') then
         Inc(Result.Complexity);
-      if Token.IsWord('begin') or Token.IsWord('try') or Token.IsWord('case') or Token.IsWord('repeat') or
-        Token.IsWord('record') or Token.IsWord('asm') then
+      if BlockAt(Tokens, I, False) in [bkStatement, bkChoice, bkRepeat, bkRecord] then
       begin
         Inc(Depth);
         Deepest := Max(Deepest, Depth);

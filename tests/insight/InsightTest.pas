@@ -668,6 +668,143 @@ begin
   Check('one within a branch not taken', Taken('{$IFDEF LINUX}{$IF DEFINED(WINDOWS)} a {$ELSE} b {$ENDIF} c {$ELSE} d {$ENDIF}') = 'd');
 end;
 
+{ the strings with values in braces: where they end, what is in them, and that the formatter leaves them as they are }
+procedure TestInterpolated;
+const
+  { each is one string of a program that compiles }
+  Strings: array[0..23] of string = ('$''a {B} c''', '$''{F(''a,b'')}''', '$''{F(''k:=v'',A,B)}''', '$''{F(''{'')}''',
+    '$''{Url.Replace(''http://'','''')}''', '$''It''''s {''it''''s''} {{ }} ''''{A}''''''', '$''in {$''in {A:000} {''q}''} }}''} out''',
+    '$''{Now:yyyy''-''mm}''', '$''{Now:"it''s" yyyy}''', '$''{A > 3 ? ''x:y'' : ''z}''}''', '$''{A > 3 ? A : B:000}''',
+    '$''{case A of 5: ''five''; else ''other''}''', '$''{(case A of 5: 7; else 8):000}''', '$''{Run(() => { Result := 3; })}''',
+    '$''{if A > 3 then ''p'' else ''q''}''', '$''{match A of 5: ''m''; else ''n''}''', '$''{A { a comment with '' } + B (* '' *)}''',
+    '$''{A // '' }'#10'    + B} b''', '$''{A'#10'    + F(1,2)}''', '$''{A}{B}''', '$''''', '$''{F(Name:=''a,b'')}''',
+    '$''{try F except on E: Exception do ''x,y''}''', '$''{A?.B}, {C ?? D:000}''');
+begin
+  for var Text in Strings do
+  begin
+    var Name := Text.Replace(#10, '|');
+    var Tokens := Tokenize('X := ' + Text + '; // '' }');
+    Check('interpolated: one token ' + Name, (Length(Tokens) = 5) and (Tokens[2].Text = Text) and (Tokens[2].Kind = tkString),
+      if Length(Tokens) > 2 then Tokens[2].Text else '');
+    var Source := 'program P;'#10#10'begin'#10'  X := ' + Text + ';'#10'  Y(1, 2);'#10'end.'#10;
+    var Errors := QuickSyntaxErrors(Source);
+    Check('interpolated: no syntax error ' + Name, Errors = nil, if Errors <> nil then Errors[0].Message else '');
+    var Formatted := FormatPascal(Source.Replace('Y(1, 2)', 'Y(1,2)')).Replace(#13#10, #10);
+    Check('interpolated: formatted ' + Name, Formatted = Source, Formatted);
+  end;
+  Check('a changed string is changed code', not SameTokens('X := $''{F(''a,b'')}'';', 'X := $''{F(''a, b'')}'';'));
+
+  { one being typed takes no more than another string without its end }
+  var Typed := ParseOutline('unit U;'#10'interface'#10'implementation'#10'procedure A;'#10'begin'#10'  X := $''a {'#10'end;'#10 +
+    'procedure B;'#10'begin'#10'  Y := $''b {C}''; { } }'#10'end;'#10'end.');
+  try
+    Check('interpolated: without its end', KindsOf(Typed.Root) = 'A B', KindsOf(Typed.Root));
+  finally
+    Typed.Free;
+  end;
+  var Errors := QuickSyntaxErrors('program P;'#10'begin'#10'  X := $''a {B'';'#10'end.');
+  Check('interpolated: not closed', (Length(Errors) = 1) and (Errors[0].Line = 3) and Errors[0].Message.StartsWith('string'),
+    Length(Errors).ToString);
+  { endless nesting ends }
+  var Deep := '';
+  for var I := 1 to 20000 do
+    Deep := Deep + '$''{';
+  Check('interpolated: nested without an end', Tokenize(Deep) <> nil);
+{$IFNDEF OLDREADER}
+  { the parts, each at its place }
+  const Whole = 'X := $''a {Name} {{ {F(''}'', $''{Inner:0.0}'')}''; Y';
+  var Parts := '';
+  var InPlace := True;
+  for var Token in Tokenize(Whole, True) do
+  begin
+    if Token.Kind = tkEnd then
+      Break;
+    Parts := Parts + Token.Text + '|';
+    var There := Copy(Whole, Token.Offset + 1, Length(Token.Text));
+    InPlace := InPlace and (Token.Column = Token.Offset + 1) and ((There = Token.Text) or (There = '{') and (Token.Text = '(') or
+      (There = '}') and (Token.Text = ')'));
+  end;
+  Check('interpolated: its parts', Parts = 'X|:=|$''a |(|Name|)| {{ |(|F|(|''}''|,|$''|(|Inner|:0.0|)|''|)|)|''|;|Y|', Parts);
+  Check('interpolated: the places of its parts', InPlace);
+  var Lines := Tokenize('X := $''{A'#10'  + B} c'' + D', True);
+  Check('interpolated: parts over lines', (Lines[6].Text = 'B') and (Lines[6].Line = 2) and (Lines[6].Column = 5) and
+    (Lines[10].Text = 'D') and (Lines[10].Line = 2) and (Lines[10].Column = 13), Lines[6].Text + Lines[10].Text);
+
+  Check('blocks closed', BlocksClosed('unit U;'#10'interface'#10'type'#10'  EOne = class(Exception);'#10'  TBox<T: record> = class'#10 +
+    '  end;'#10'implementation'#10'function F: Integer;'#10'begin'#10'  Result := if A then B else try C except 1;'#10 +
+    '  Result := case A of 1: 2; else 3;'#10'end;'#10'end.'));
+  Check('blocks closed: one is not', not BlocksClosed('unit U;'#10'interface'#10'implementation'#10'procedure P;'#10'begin'#10 +
+    '  if A then'#10'  begin'#10'end;'#10'end.'));
+  Check('blocks closed: an end too many leaves none open', BlocksClosed('program P;'#10'begin'#10'end;'#10'end;'#10'end.'));
+{$ENDIF}
+end;
+
+{ sources that compile and were once told as mistakes: expressions with no end in a branch, types }
+procedure TestBlocks;
+begin
+  var InBody := procedure(const AStatements: string)
+    begin
+      var Source := 'program P;'#10'begin'#10'  ' + AStatements + #10'end.';
+      var Errors := QuickSyntaxErrors(Source);
+      Check('blocks: ' + AStatements, Errors = nil, if Errors <> nil then Format('%d %s', [Errors[0].Line, Errors[0].Message]) else '');
+    end;
+  InBody('X := if A then B else case C of 1: 2; else 3;');
+  InBody('X := if A then case C of 1: 2; else 3 else 4;');
+  InBody('X := if A then B else if D then 1 else case C of 1: 2; else 3;');
+  InBody('X := if A then B else try C except D;');
+  InBody('X := if A then try C except D else 1;');
+  InBody('X := case A of 1: case B of 1: 2; else 3; else 4;');
+  InBody('X := case A of 1: 2; else case B of 1: 2; else 3;');
+  InBody('X := try A except case B of 1: 2; else 3;');
+  InBody('F(if A then B else case C of 1: 2; else 3);');
+  { statements with their own end, in the same places }
+  InBody('if A then B else case C of 1: D; else E; end;');
+  InBody('if A then case C of 1: D; end else if B then case C of 1: D; end else case C of 1: D; else E; end;');
+  InBody('if A then X := 1 else try B; finally C; end;');
+  InBody('case A of 1: case B of 1: C; end; 2: try D; except E; end; else case B of 1: C; end; end;');
+  InBody('if A then X := case C of 1: 2; else 3 else case C of 1: D; end;');
+  InBody('try case A of 1: B; end; finally C; end;');
+  InBody('X := 1; Union := 2; if Union = 3 then Union.Go;');
+  for var Heading in ['program $(Name);', 'program A.B;', 'program P(Input, Output);', '{$APPTYPE GUI}'#10'program A.B;', 'Typed program P;', 'type'#10'  TA = class'#10'  end;'#10'var'#10'  A: TA;'] do
+  begin
+    var Errors := QuickSyntaxErrors(Heading + #10'begin'#10'  Go;'#10'end.');
+    Check('blocks: ' + Heading, Errors = nil, if Errors <> nil then Errors[0].Message else '');
+  end;
+
+  const Types = 'unit U;'#10#10'interface'#10#10'type'#10'  TBox<T: record> = class'#10'    Value: T;'#10'  end;'#10#10 +
+    '  TTwo<T: record; U: class> = class'#10'  end;'#10#10'  TPair<A>=class'#10'    Left: A;'#10'  end;'#10#10 +
+    '  TSealed = class sealed(TObject)'#10'  end;'#10#10'  TMixed = record'#10'    Kind: Integer;'#10'    union'#10 +
+    '      Whole: Cardinal;'#10'      record'#10'        Low, High: Word;'#10'      end;'#10'    end;'#10'    Last: Byte;'#10'  end;'#10#10 +
+    'implementation'#10#10'procedure Go;'#10'begin'#10'  A;'#10'end;'#10#10'end.'#10;
+  var Errors := QuickSyntaxErrors(Types);
+  Check('blocks: types', Errors = nil, if Errors <> nil then Format('%d %s', [Errors[0].Line, Errors[0].Message]) else '');
+  var Formatted := FormatPascal(Types).Replace(#13#10, #10);
+  Check('blocks: types formatted', Formatted = Types, Formatted);
+  var Outline := ParseOutline(Types);
+  try
+    var Found := '';
+    for var Node in Outline.Types do
+      Found := Found + Node.Name + '(' + KindsOf(Node) + ')';
+    Check('outline: type parameters, union', Found = 'TBox<T:record>(Value)TTwo<T:record;U:class>()TPair<A>(Left)TSealed()TMixed(Kind Whole Low High Last)', Found);
+  finally
+    Outline.Free;
+  end;
+  { the last field without its semicolon }
+  Outline := ParseOutline('unit U; interface type TOne = record A: Integer; B: Integer end; TTwo = record C: Integer; end; ' +
+    'TThree = record case Integer of 0: (D: Byte) end; TFour = class E: Byte end; implementation end.');
+  try
+    var Found := '';
+    for var Node in Outline.Types do
+      Found := Found + Node.Name + '(' + KindsOf(Node) + ')';
+    Check('outline: a last field without a semicolon', Found = 'TOne(A B)TTwo(C)TThree(D)TFour(E)', Found);
+  finally
+    Outline.Free;
+  end;
+  { a comparison stays one }
+  var Tokens := Tokenize('if A>=B then');
+  Check('lexer: >=', Tokens[2].Text = '>=', Tokens[2].Text);
+end;
+
 begin
   TestActiveBranches;
   if (ParamCount = 2) and (ParamStr(1) = '--scopes') then
@@ -821,6 +958,8 @@ begin
     Big.Free;
   end;
   CheckNewSyntax;
+  TestInterpolated;
+  TestBlocks;
   CheckPropertyWords;
   CheckScopes;
   CheckJsonTypes;

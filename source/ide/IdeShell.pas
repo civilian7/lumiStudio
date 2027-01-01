@@ -9381,7 +9381,7 @@ begin
   if IsPascal and (Word <> '') and (Length(Text) < 2000000) then
   begin
     var Lower := LowerCase(Word);
-    for var Token in Tokenize(Text) do
+    for var Token in Tokenize(Text, True) do
     begin
       if Token.Kind = tkEnd then
         Break;
@@ -11935,6 +11935,21 @@ begin
   Result := AFirst >= 0;
 end;
 
+{ the line (from 0) of the heading over the body of AFormClass's method AMethod, -1: none (a line of a string that reads
+  like one is not it) }
+function MethodBodyLine(ALines: TStrings; const AFormClass, AMethod: string): Integer;
+begin
+  Result := -1;
+  var Outline := ParseOutline(ALines.Text);
+  try
+    for var Index := 0 to Outline.Root.Count - 1 do
+      if (Outline.Root[Index].Kind = okRoutine) and SameText(Outline.Root[Index].Name, AFormClass + '.' + AMethod) then
+        Result := Outline.Root[Index].Line - 1;
+  finally
+    Outline.Free;
+  end;
+end;
+
 { the line (from 0) that declares AFormClass's method AMethod, -1: another class's of that name is not it }
 function MethodDeclarationLine(ALines: TStrings; const AFormClass, AMethod: string): Integer;
 begin
@@ -11957,11 +11972,7 @@ begin
     Lines.Text := AText;
     for var Handler in AHandlers do
     begin
-      var Head := LowerCase('procedure ' + AFormClass + '.' + Handler + '(');
-      var BodyAt := -1;
-      for var Index := 0 to Lines.Count - 1 do
-        if LowerCase(Trim(Lines[Index])).StartsWith(Head) then
-          BodyAt := Index;
+      var BodyAt := MethodBodyLine(Lines, AFormClass, Handler);
       { procedure ...; begin; (blank lines); end; }
       if (BodyAt < 0) or (BodyAt + 2 >= Lines.Count) or not SameText(Trim(Lines[BodyAt + 1]), 'begin') then
         Continue;
@@ -13472,14 +13483,8 @@ function FormClassSlots(ALines: TStrings; const AFormClass: string; out AFieldAt
 begin
   AFieldAt := -1;
   AMethodAt := -1;
-  var ClassLine := -1;
-  for var Index := 0 to ALines.Count - 1 do
-    if LowerCase(StringReplace(Trim(ALines[Index]), ' ', '', [rfReplaceAll])).StartsWith(LowerCase(AFormClass) + '=class(') then
-    begin
-      ClassLine := Index;
-      Break;
-    end;
-  if ClassLine < 0 then
+  var ClassLine, LastLine: Integer;
+  if not FormClassLines(ALines, AFormClass, ClassLine, LastLine) then
     Exit(False);
   { the section: after "published" (or the class line) to the next visibility word or the end }
   var SectionStart := ClassLine + 1;
@@ -14757,20 +14762,13 @@ begin
     if (MethodDeclarationLine(Lines, FormClass, MethodName) < 0) and FormClassSlots(Lines, FormClass, FieldAt, MethodAt) then
       Lines.Insert(MethodAt, '    procedure ' + MethodName + Params + ';');
     { the body: there already, or new before initialization (or the unit's end) }
-    for var Index := 0 to Lines.Count - 1 do
-      if LowerCase(Trim(Lines[Index])).StartsWith(LowerCase('procedure ' + FormClass + '.' + MethodName + '(')) then
-        BodyLine := Index;
+    BodyLine := MethodBodyLine(Lines, FormClass, MethodName);
     if BodyLine < 0 then
     begin
-      var InsertAt := Lines.Count - 1;
-      for var Index := Lines.Count - 1 downto 0 do
-      begin
-        var Trimmed := LowerCase(Trim(Lines[Index]));
-        if (Trimmed = 'initialization') or (Trimmed = 'end.') then
-          InsertAt := Index;
-        if Trimmed = 'initialization' then
-          Break;
-      end;
+      var ImplementationAt: Integer;
+      var InsertAt := BodiesEnd(Lines.Text, ImplementationAt);
+      if InsertAt < 0 then
+        InsertAt := Lines.Count - 1;
       Lines.Insert(InsertAt, 'procedure ' + FormClass + '.' + MethodName + Params + ';');
       Lines.Insert(InsertAt + 1, 'begin');
       { the body's indent: the caret goes there (an empty line put it at the first column) }
@@ -15650,7 +15648,7 @@ function TIdeShell.LambdaParameterType(const AContext: TCodeContext; const ALoca
 begin
   Result := '';
   var Text := string.Join(#10, AContext.Lines);
-  var Tokens := Tokenize(Text);
+  var Tokens := Tokenize(Text, True);
   var Name := TokenIndexAt(Tokens, ALocal.Line, ALocal.Column);
   if Name < 1 then
     Exit;
@@ -15845,7 +15843,7 @@ begin
     { "X is TFoo (Size: var Size)": the member's type }
     if (Local.Kind = lkInlineVar) and not Trim(Copy(AContext.Lines[Local.Line - 1], Local.Column + Length(Local.Name), MaxInt)).StartsWith(':=') then
     begin
-      var Tokens := Tokenize(string.Join(#10, AContext.Lines));
+      var Tokens := Tokenize(string.Join(#10, AContext.Lines), True);
       var At := TokenIndexAt(Tokens, Local.Line, Local.Column);
       if (At > 3) and IsPatternVar(Tokens, At - 1) and Tokens[At - 2].IsWord(':') and (Tokens[At - 3].Kind = tkIdentifier) then
       begin
@@ -15861,6 +15859,8 @@ begin
       Exit;
     { the value's: a chain's (the lines before this one), a literal's; := T.Create(...) / := T(...) of a type not known }
     var Value := Trim(Copy(Rest, 3, MaxInt)).TrimRight([';', ' ']);
+    if Value.StartsWith('autofree ', True) then
+      Value := TrimLeft(Copy(Value, Length('autofree ') + 1, MaxInt));
     Result := ValueTypeIn(AContext, Value, Local.Line - 1);
     if Result <> '' then
       Exit;
@@ -16706,7 +16706,7 @@ end;
 function RenameUnitInText(const AText, AOld, ANew: string): string;
 begin
   Result := AText;
-  var Tokens := Tokenize(AText);
+  var Tokens := Tokenize(AText, True);
   { the old name's tokens (a dotted one's parts and the dots), the end's not counted }
   var OldTokens := Tokenize(AOld);
   var OldCount := High(OldTokens);
@@ -19750,10 +19750,7 @@ begin
     if Token.Kind = tkIdentifier then
     begin
       var Word := Token.Lower;
-      var Opens := (Word = 'begin') or (Word = 'try') or (Word = 'case') or (Word = 'asm') or (Word = 'record') or
-        (Word = 'repeat') or ((Word = 'class') and (Index > 0) and (Tokens[Index - 1].Text = '=') and
-        (Tokens[Index + 1].Text <> ';') and not SameText(Tokens[Index + 1].Text, 'of'));
-      if Opens then
+      if BlockAt(Tokens, Index, (Blocks <> nil) and RecordHasBody(Tokens, Blocks[High(Blocks)])) <> bkNone then
         Blocks := Blocks + [Index]
       else if ((Word = 'end') or (Word = 'until')) and (Blocks <> nil) then
       begin

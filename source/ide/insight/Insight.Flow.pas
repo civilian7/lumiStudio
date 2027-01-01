@@ -320,6 +320,15 @@ begin
     for var Index := AFrom to ATo do
     begin
       var Token := ATokens[Index];
+      { the values in an interpolated string are read }
+      if (Token.Kind = tkString) and Token.Text.StartsWith('$') then
+      begin
+        var Parts := Tokenize(Token.Text, True);
+        for var Part := 1 to High(Parts) do
+          if (Parts[Part].Kind = tkIdentifier) and not Parts[Part - 1].IsWord('.') then
+            Note(Reads, Parts[Part].Text);
+        Continue;
+      end;
       if (Token.Kind <> tkIdentifier) or QualifiedAfter(Index) then
         Continue;
       if (Assign >= 0) and (Index < Assign) then
@@ -371,8 +380,8 @@ begin
     var Token := Peek;
     if Token.Kind = tkIdentifier then
     begin
-      if Token.IsWord('begin') or Token.IsWord('try') or Token.IsWord('asm') or Token.IsWord('record') or
-        (Token.IsWord('case') and (Depth > 0)) then
+      if (Token.IsWord('begin') or TryHasEnd(FTokens, FPos) or Token.IsWord('asm') or RecordHasBody(FTokens, FPos)) or
+        (Depth > 0) and ChoiceHasEnd(FTokens, FPos) then
         Inc(Depth)
       else if Token.IsWord('end') then
       begin

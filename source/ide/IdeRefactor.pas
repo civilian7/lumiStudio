@@ -786,7 +786,7 @@ begin
     for var Token in Tokenize(string.Join(#10, Copy(ALines, Body.Line - 1, HeadingEnd - Body.Line + 2))) do
       if Token.Kind = tkIdentifier then
         Hidden := Hidden + LowerCase(Token.Text) + ' ';
-    var Tokens := Tokenize(string.Join(#10, Copy(ALines, HeadingEnd + 1, Body.EndLine - HeadingEnd - 1)));
+    var Tokens := Tokenize(string.Join(#10, Copy(ALines, HeadingEnd + 1, Body.EndLine - HeadingEnd - 1)), True);
     for var At := 0 to High(Tokens) - 1 do
       if (Tokens[At].Kind = tkIdentifier) and ((Tokens[At + 1].Text = ':') or ((At > 0) and Tokens[At - 1].IsWord('var'))) then
         Hidden := Hidden + LowerCase(Tokens[At].Text) + ' ';
@@ -913,7 +913,7 @@ type
 
 function ScopedText(const AContext: TCodeContext): TScopedText;
 begin
-  Result.Tokens := Tokenize(string.Join(#10, AContext.Lines));
+  Result.Tokens := Tokenize(string.Join(#10, AContext.Lines), True);
   Result.Scopes := NameScopes(Result.Tokens, AContext.Known[0]);
 end;
 
@@ -1165,7 +1165,7 @@ begin
   begin
     var Context := Shell.ContextOfFile(FileName);
     var Own := Context.Known[0];
-    var Tokens := Tokenize(string.Join(#10, Context.Lines));
+    var Tokens := Tokenize(string.Join(#10, Context.Lines), True);
     var InOwnedDeclaration := function(AOutline: TOutline; ALine: Integer): Boolean
       begin
         Result := False;
@@ -1372,7 +1372,7 @@ begin
   for var Spot in ASpots do
   begin
     var Text := Shell.UnitText(Spot.FileName);
-    var Tokens := Tokenize(Text);
+    var Tokens := Tokenize(Text, True);
     var At := TokenIndexAt(Tokens, Spot.Line, Spot.Column);
     if (At < 0) or not IsHeadingName(Tokens, At) then
       Continue;
@@ -1741,7 +1741,7 @@ begin
       var Selected := '';
       for var LineIndex := First to Last do
         Selected := Selected + Lines[LineIndex] + #10;
-      var Used := Tokenize(Selected);
+      var Used := Tokenize(Selected, True);
       var Parameters := TStringList.Create;
       var Assigned_ := TStringList.Create;
       try
@@ -2294,7 +2294,7 @@ begin
     var Body := '';
     for var LineIndex := Declaration + 1 to Min(Routine.EndLine - 1, High(Lines)) do
       Body := Body + Lines[LineIndex] + #10;
-    var Tokens := Tokenize(Body);
+    var Tokens := Tokenize(Body, True);
     var Complex := Length(Tokenize(Expression)) > 2;
     { replaced from the last use back, so the earlier columns hold }
     for var Index := High(Tokens) downto 0 do
@@ -2749,7 +2749,7 @@ begin
       var Spot := Spots[Index];
       if not SameText(Spot.FileName, FileName) then
         Continue;
-      var Tokens := Tokenize(Text);
+      var Tokens := Tokenize(Text, True);
       var At := TokenIndexAt(Tokens, Spot.Line, Spot.Column);
       if At < 0 then
         Exit;
@@ -2842,16 +2842,8 @@ begin
     Exit;
   { where it goes: the declaration before the target's implementation, the body before its initialization or end }
   var TargetText := Shell.UnitText(ATargetFile).Replace(#13#10, #10).Split([#10]);
-  var ImplementationAt := -1;
-  var EndAt := -1;
-  for var Index := 0 to High(TargetText) do
-  begin
-    var Code := LowerCase(Trim(TargetText[Index]));
-    if (Code = 'implementation') and (ImplementationAt < 0) then
-      ImplementationAt := Index
-    else if ((Code = 'initialization') or (Code = 'finalization') or (Code = 'end.')) and (EndAt < 0) and (ImplementationAt >= 0) then
-      EndAt := Index;
-  end;
+  var ImplementationAt: Integer;
+  var EndAt := BodiesEnd(string.Join(#10, TargetText), ImplementationAt);
   if (ImplementationAt < 0) or (EndAt < 0) then
     Exit;
   var Lines := AEditor.Text.Replace(#13#10, #10).Split([#10]);
