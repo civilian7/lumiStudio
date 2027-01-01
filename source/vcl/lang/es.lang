@@ -2420,6 +2420,7 @@ Reporting.Model.SReportNoLink=Todas las filas de %s quedan bajo cada fila de %s.
 Reporting.Model.SReportUnknownMaster=Consulta desconocida: %s
 Reporting.Model.SReportMasterCircle=Los master llevan de vuelta a la propia consulta: %s
 Reporting.Model.SReportMasterNoLink=Una consulta con master necesita un link
+Reporting.Model.SReportColumnsDown=Solo una banda de datos de nivel superior puede tener columnOrder down
 Reporting.Model.SReportLinkColumn=Una columna que no está en los datos: %s
 Reporting.Model.SReportTableGroup=Los grupos de la tabla no tienen el número %d
 Reporting.Model.SReportBadBorder=No tiene la forma "lado:estilo ancho color": %s

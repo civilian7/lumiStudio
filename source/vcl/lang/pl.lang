@@ -2415,6 +2415,7 @@ Reporting.Model.SReportNoLink=Każdy wiersz %s pojawia się pod każdym wierszem
 Reporting.Model.SReportUnknownMaster=Nieznane zapytanie: %s
 Reporting.Model.SReportMasterCircle=Powiązania master prowadzą z powrotem do tego samego zapytania: %s
 Reporting.Model.SReportMasterNoLink=Zapytanie z master wymaga link
+Reporting.Model.SReportColumnsDown=Tylko pasmo data najwyższego poziomu może mieć columnOrder ustawione na down
 Reporting.Model.SReportLinkColumn=Kolumna, której nie ma w danych: %s
 Reporting.Model.SReportTableGroup=Grupy tabeli (groups) nie zawierają numeru %d
 Reporting.Model.SReportBadBorder=To nie jest zapis "bok:styl grubość kolor": %s

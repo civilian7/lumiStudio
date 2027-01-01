@@ -2436,6 +2436,7 @@ Reporting.Model.SReportNoLink=%s'nin her satırı %s'nin her satırının altın
 Reporting.Model.SReportUnknownMaster=Bilinmeyen sorgu: %s
 Reporting.Model.SReportMasterCircle=Ana kaynaklar sorgunun kendisine geri dönüyor: %s
 Reporting.Model.SReportMasterNoLink=Ana kaynağı olan bir sorgunun bağlantıya ihtiyacı var
+Reporting.Model.SReportColumnsDown=Yalnızca en üst düzey data bandında columnOrder down olabilir
 Reporting.Model.SReportLinkColumn=Veride olmayan bir sütun: %s
 Reporting.Model.SReportTableGroup=Tablonun gruplarında %d numarası yok
 Reporting.Model.SReportBadBorder="side:style width color" biçiminde değil: %s

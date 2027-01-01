@@ -2415,6 +2415,7 @@ Reporting.Model.SReportNoLink=%sのすべての行が%sの各行の下に出力�
 Reporting.Model.SReportUnknownMaster=不明なクエリです: %s
 Reporting.Model.SReportMasterCircle=masterが循環してクエリ自身に戻っています: %s
 Reporting.Model.SReportMasterNoLink=masterを持つクエリにはlinkが必要です
+Reporting.Model.SReportColumnsDown=columnOrder を down にできるのは最上位の data バンドだけです
 Reporting.Model.SReportLinkColumn=データに存在しない列です: %s
 Reporting.Model.SReportTableGroup=表のgroupsに%d番目のグループがありません
 Reporting.Model.SReportBadBorder="辺:スタイル 太さ 色"の形式ではありません: %s

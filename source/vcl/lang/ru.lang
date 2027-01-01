@@ -2415,6 +2415,7 @@ Reporting.Model.SReportNoLink=Все строки %s выводятся под �
 Reporting.Model.SReportUnknownMaster=Неизвестный запрос: %s
 Reporting.Model.SReportMasterCircle=Цепочка master возвращается к самому запросу: %s
 Reporting.Model.SReportMasterNoLink=Для запроса с master требуется link
+Reporting.Model.SReportColumnsDown=Значение down для columnOrder допустимо только у полосы данных верхнего уровня
 Reporting.Model.SReportLinkColumn=Столбец отсутствует в данных: %s
 Reporting.Model.SReportTableGroup=В groups таблицы нет группы с номером %d
 Reporting.Model.SReportBadBorder=Не соответствует формату "сторона:стиль толщина цвет": %s
