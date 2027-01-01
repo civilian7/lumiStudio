@@ -26,7 +26,7 @@ uses
   IdeLanguageTexts, IdeModelViewer, Insight.Format, LumiFormat, Insight.Metrics, Insight.Outline, Insight.Flow, Vcl.Inspector, Vcl.Inspector.Types, Vcl.Inspector.Editors, Vcl.Inspector.Dialogs, System.Lang, Vcl.Themes, Vcl.Bar, Vcl.ToolButton, Vcl.ActionList, Vcl.DataControls, Vcl.MemTable, Vcl.TextEditor.CodeEditor, Vcl.TextEditor.DiffViewer,
   Vcl.TextEditor.StickyScroll, Vcl.TextEditor.Types, Vcl.TextEditor.Utils, Vcl.TextEditor.KeyCommands,
   Vcl.TextEditor.SQL, Vcl.TextEditor.SQL.Editor, Vcl.InputDialog, Vcl.Bar.Popup,
-  Vcl.PopupControl, Vcl.ButtonEdit, Insight.Syntax, Insight.Inspections, Insight.Docs, Insight.XmlDoc, LumiPe, LumiAbi, LumiTarget, LumiWsl, Vcl.Mermaid, Insight.Diagram,
+  Vcl.PopupControl, Vcl.ButtonEdit, Insight.Syntax, Insight.Inspections, Insight.Docs, Insight.XmlDoc, LumiPe, LumiAbi, LumiTarget, LumiWsl, IdeProject, Vcl.Mermaid, Insight.Diagram,
   Vcl.Image, Vcl.Image.Types, Vcl.Memo, Vcl.StatusBar, Vcl.Grid, Vcl.Splitter, Vcl.ValEdit, Vcl.ComboBox,
   Vcl.Panel, Vcl.ListView, Vcl.RadioGroup, Vcl.TabControl, Vcl.CheckControls, System.RipGrep,
   IdeToolPalette, IdeDesignArea, IdeStrings, IdeDebugger, IdeMenus, IdeDelphiSettings, IdeTypes, IdeOptions, IdeRun,
@@ -1337,10 +1337,10 @@ procedure TestStatusLine;
 begin
   var Line := Shell.StatusLine;
   Line.Update;
-  Check('status bar: the project, its configuration and platform', Cell('project').Visible and Cell('configuration').Visible and
-    Cell('platform').Visible and SameText(Cell('project').Text, ExtractFileName(ExcludeTrailingPathDelimiter(Shell.FFolder))) and
-    (Cell('project').PanelAlign = spaRight),
-    Cell('project').Text + '|' + Cell('configuration').Text + '|' + Cell('platform').Text);
+  Check('status bar: the project, its configuration and platform', Cell('project').Visible and
+    Cell('project').Text.StartsWith(ExtractFileName(ExcludeTrailingPathDelimiter(Shell.FFolder)) + ' · ' + Line.CellText('configuration')) and
+    Cell('project').Text.EndsWith(' · Win64') and (Line.CellText('platform') <> '') and (Cell('project').PanelAlign = spaRight),
+    Cell('project').Text + '|' + Line.CellText('configuration') + '|' + Line.CellText('platform'));
 
   { a build: its progress, then the result - a good one with its time, a failed one that stays }
   Line.BuildStarting;
@@ -1365,12 +1365,15 @@ begin
   var ProjectFile := ProjectFileFor(Shell.FFolder);
   var Kept := TFile.ReadAllBytes(ProjectFile);
   try
-    var Before := Cell('configuration').Text;
-    var Menu := Line.ConfigurationMenu;
+    var Before := Line.CellText('configuration');
+    var Menu := Line.ProjectMenu;
     var Listed := '';
     var Other: TMenuItem := nil;
+    { the configurations come first, up to the line }
     for var I := 0 to Menu.Items.Count - 1 do
     begin
+      if Menu.Items[I].Caption = '-' then
+        Break;
       Listed := Listed + Menu.Items[I].Caption + (if Menu.Items[I].Checked then '* ' else ' ');
       if not Menu.Items[I].Checked and (Other = nil) then
         Other := Menu.Items[I];
@@ -1381,18 +1384,27 @@ begin
       Chosen := Other.Caption;
       Other.DoClick(nil);
     end;
-    var After := Cell('configuration').Text;
+    var After := Line.CellText('configuration');
     Menu.Free;
     Check('status bar: another configuration', Listed.Contains(Before + '*') and (Chosen <> '') and (After = Chosen),
       Listed + '-> ' + After);
 
     { the target platform: Linux from the menu - kept in the project file, bold in the tree, run in WSL when there is one, its branches
       of $IFDEF read -, and Windows again by a double click in the tree }
-    var Platforms := Line.PlatformMenu;
-    var IsWindowsChecked := (Platforms.Items.Count = 2) and Platforms.Items[0].Checked and not Platforms.Items[1].Checked;
-    Platforms.Items[1].DoClick(nil);
+    var Platforms := Line.ProjectMenu;
+    var OfWindows: TMenuItem := nil;
+    var OfLinux: TMenuItem := nil;
+    for var I := 0 to Platforms.Items.Count - 1 do
+      if Platforms.Items[I].Caption = IdeProject.TargetCaption(btWin64) then
+        OfWindows := Platforms.Items[I]
+      else if Platforms.Items[I].Caption = IdeProject.TargetCaption(btLinux64) then
+        OfLinux := Platforms.Items[I];
+    var IsWindowsChecked := Assigned(OfWindows) and Assigned(OfLinux) and OfWindows.Checked and not OfLinux.Checked;
+    if Assigned(OfLinux) then
+      OfLinux.DoClick(nil);
     Platforms.Free;
-    var OnLinux := Cell('platform').Text;
+    var OnLinux := Cell('project').Text;
+    IsWindowsChecked := IsWindowsChecked and OnLinux.EndsWith(' · Linux64');
     var IsKept := TFile.ReadAllText(ProjectFile).Contains('linux64');
     var IsInWsl := Shell.Runner.IsForLinux and (Shell.Runner.RunsHere = (WslDistributions <> nil));
     var IsRead := Length(QuickSyntaxErrors('{$IFDEF LINUX} begin end; {$ELSE} begin {$ENDIF}')) = 0;
@@ -1418,8 +1430,7 @@ begin
   var Folder := Shell.FFolder;
   Shell.FFolder := '';
   Line.Update;
-  var Gone := not Cell('project').Visible and not Cell('configuration').Visible and not Cell('platform').Visible and
-    not Cell('errors').Visible;
+  var Gone := not Cell('project').Visible and (Line.CellText('configuration') = '') and not Cell('errors').Visible;
   Shell.FFolder := Folder;
   Line.Update;
   Check('status bar: without a project', Gone and Cell('project').Visible, '');
@@ -4065,7 +4076,8 @@ begin
     for var I := 0 to Design.Actions.Items.Count - 1 do
     begin
       var Button := Design.Actions.Items[I];
-      if Button.ItemType <> tisButton then
+      { those a narrow window folds into the bar's own menu have no place on it }
+      if (Button.ItemType <> tisButton) or Button.Overflowed then
         Continue;
       var Tip := Default(THintInfo);
       Tip.CursorPos := Point(Button.Bounds.Left + Button.Bounds.Width div 2, Button.Bounds.Top + Button.Bounds.Height div 2);
@@ -8191,15 +8203,22 @@ begin
     not SearchEditor.FindController.WrapAround and SearchEditor.FindController.HighlightResults;
   ExecuteCommand('file.close');
   System.SysUtils.DeleteFile(SearchFile);
-  Shell.Options.HiddenStatusParts := 'zoom,encoding';
+  { the zoom left out; the line ends said only when asked for, CRLF being the usual one }
+  var Cells := Shell.StatusBar.Panels;
+  Shell.OpenFile(MainFile);
+  Shell.Options.HiddenStatusParts := 'zoom';
+  Shell.Options.ShowFileFormat := False;
   Shell.Settings.ApplyStatusParts;
-  var PartsHidden := not Shell.EditorStatus.Panels.Find('zoom').Visible and not Shell.EditorStatus.Panels.Find('encoding').Visible and
-    Shell.EditorStatus.Panels.Find('position').Visible;
+  var PartsHidden := not Cells.Find('zoom').Visible and not Cells.Find('lineEnding').Visible and Cells.Find('position').Visible;
+  Shell.Options.ShowFileFormat := True;
+  Shell.Settings.ApplyStatusParts;
+  PartsHidden := PartsHidden and Cells.Find('encoding').Visible and Cells.Find('lineEnding').Visible;
   Shell.Options := KeptOptionsForSearch;
   Shell.Settings.ApplyStatusParts;
-  var PartsBack := Shell.EditorStatus.Panels.Find('zoom').Visible;
+  var PartsBack := Cells.Find('zoom').Visible;
   Check('search and status bar options', SearchTook and PartsHidden and PartsBack,
-    Format('search %s hidden %s back %s', [BoolToStr(SearchTook, True), BoolToStr(PartsHidden, True), BoolToStr(PartsBack, True)]));
+    Format('search %s hidden %s back %s: %s, %s', [BoolToStr(SearchTook, True), BoolToStr(PartsHidden, True), BoolToStr(PartsBack, True),
+    Shell.StatusLine.CellText('position'), Shell.StatusLine.CellText('encoding')]));
 end;
 
 procedure TestFindReferences(AEditor: TCodeEditor);
@@ -8820,8 +8839,8 @@ begin
   Pump;
   Check('dock: full width and tab side', FullWidthNow and TabsBottom and (Shell.BottomDock.Parent = Shell.EditorArea) and
     (Shell.BottomDock.Width = EditorWidth) and (Shell.BottomDock.Docking.TabPosition = tpTop) and
-    (Shell.EditorBar.Top < Shell.BottomDock.Top), Format('%s %s %d %d', [BoolToStr(FullWidthNow, True),
-    BoolToStr(TabsBottom, True), EditorWidth, Shell.BottomDock.Width]) + ' ' + FullWidthInfo + Format(' after: in area %s tabs %d bar %d dock %d', [BoolToStr(Shell.BottomDock.Parent = Shell.EditorArea, True), Ord(Shell.BottomDock.Docking.TabPosition), Shell.EditorBar.Top, Shell.BottomDock.Top]));
+    (Shell.Tabs.Top < Shell.BottomDock.Top), Format('%s %s %d %d', [BoolToStr(FullWidthNow, True),
+    BoolToStr(TabsBottom, True), EditorWidth, Shell.BottomDock.Width]) + ' ' + FullWidthInfo + Format(' after: in area %s tabs %d bar %d dock %d', [BoolToStr(Shell.BottomDock.Parent = Shell.EditorArea, True), Ord(Shell.BottomDock.Docking.TabPosition), Shell.Tabs.Top, Shell.BottomDock.Top]));
   { the focused panel's caption in the accent colour: the file tree focused, then the error list }
   Shell.ShowDockPanel('files');
   Pump;
@@ -13693,18 +13712,18 @@ begin
     TestComponentEditors;
     NewDesign := NewFormDesign;
     TestMoveDockPanel;
-    { the Welcome Page: no Code/Design line; a project: the bottom dock }
+    { the Welcome Page: no Code / Design tabs; a project: the bottom dock }
     var PageBefore := Shell.Tabs.ActivePage;
     Shell.StartPage.ShowWelcome;
-    var BarOnWelcome := Shell.EditorBar.Visible;
+    Shell.EditorTabChanged(Shell.Tabs, 0);
+    var BarOnWelcome := Shell.ContextTools.Visible;
     Shell.Tabs.ActivePage := PageBefore;
     Shell.EditorTabChanged(Shell.Tabs, 0);
-    Check('welcome page chrome', not BarOnWelcome and Shell.EditorBar.Visible and Shell.BottomDock.Visible and Assigned(Shell.FormDesigner.ActiveDesign),
+    Check('welcome page chrome', not BarOnWelcome and Shell.ContextTools.Visible and Shell.BottomDock.Visible and Assigned(Shell.FormDesigner.ActiveDesign),
       BoolToStr(BarOnWelcome, True));
     { the status bar: the unit's encoding and zoom }
     Check('status: encoding, zoom', EncodingName(TEncoding.UTF8).StartsWith('UTF-8') and (EncodingName(TEncoding.Unicode) = 'UTF-16 LE') and
-      Assigned(Shell.EditorForFile(MainFile)) and (Shell.EditorForFile(MainFile).ZoomPercentage = 100) and
-      (Shell.EditorStatus.Panels.Count >= 6), EncodingName(TEncoding.UTF8));
+      Assigned(Shell.EditorForFile(MainFile)) and (Shell.EditorForFile(MainFile).ZoomPercentage = 100), EncodingName(TEncoding.UTF8));
     TestCompletion;
     var CompletionEditor := Shell.EditorForFile(ExtractFilePath(MainFile) + 'Shapes.pas');
     if Assigned(CompletionEditor) then

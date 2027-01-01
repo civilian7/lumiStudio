@@ -67,7 +67,7 @@ form Form1: TForm1 {
     'Other.pas': 'unit Other;\n\ninterface\n\nimplementation\n\nend.\n'}
 SHIFT, CTRL, ALT = 0x10, 0x11, 0x12
 KEYS = {'F2': 0x71, 'F3': 0x72, 'F4': 0x73, 'F9': 0x78, 'F12': 0x7B, 'Del': 0x2E, 'Enter': 13, 'Esc': 27, 'Home': 0x24,
-        'End': 0x23, 'Down': 0x28, 'Right': 0x27,
+        'End': 0x23, 'Down': 0x28, 'Right': 0x27, 'Up': 0x26,
         'Back': 8, 'F5': 0x74, 'F7': 0x76, 'F8': 0x77, 'F11': 0x7A}
 
 
@@ -1030,6 +1030,33 @@ def assistant_again(ide):
     return wrong('@Form1.pas' not in before, 'it was sent without Enter')
 
 
+def status_of_what_is_in_front(ide):
+    """the one status bar tells of the form while it is in front, of the code after F12; the tabs over the editor
+    change the two; a selection is counted; a zoom is chosen from its cell"""
+    bar = lambda id: ide.call('status.get', id=id)
+    ide.show('form')
+    ide.click(next(r for r in ide.look() if r['type'] == 'TreeItem' and r['name'] == 'Panel1'))
+    if not until(lambda: bar('position').startswith('Panel1') and '×' in bar('position')):
+        return 'a control is chosen, the status bar says "%s"' % bar('position')
+    for key, name in (('Up', 'Form1'), ('Down', 'Panel1')):
+        ide.press(key)
+        if not until(lambda: bar('position').startswith(name)):
+            return '%s in the structure does not choose %s: "%s"' % (key, name, bar('position'))
+    for name, side in (('코드', 'code'), ('디자인', 'form'), ('코드', 'code')):
+        ide.click(next(r for r in ide.look() if r['name'] == name and r['type'] == 'TabItem'))
+        if not until(lambda: ide.front() == side):
+            return 'the tab %s does not bring the %s' % (name, side)
+    if not until(lambda: re.match(r'\d+:\d+$', bar('position'))):
+        return 'the code is in front, the status bar says "%s"' % bar('position')
+    ide.press('Ctrl+A')
+    if not until(lambda: '자 선택' in bar('position')):
+        return 'all is selected, the status bar says "%s"' % bar('position')
+    ide.click('100%')
+    ide.click('150%', 'MenuItem')
+    if not until(lambda: bar('zoom') == '150%'):
+        return '150%% chosen, the status bar says "%s"' % bar('zoom')
+
+
 def target_platform(ide):
     """Linux chosen in the status bar, the program built and run there; Windows again from the project tree. Then a
     program with windows, which Linux refuses. Without a toolchain for Linux or WSL: the choice alone"""
@@ -1038,9 +1065,8 @@ def target_platform(ide):
             return json.load(f).get('target', '')
 
     def cell():
-        """the status bar's cell: the lowest of what says a platform"""
-        names = ('Windows 64비트', 'Linux 64비트')
-        return max((r for r in ide.look() if r['name'] in names and r['type'] != 'MenuItem'), key=lambda r: r['y'], default=None)
+        """the status bar's cell of the project: its name, configuration and platform"""
+        return next((r for r in ide.look() if r['name'].endswith((' · Win64', ' · Linux64')) and r['type'] != 'MenuItem'), None)
 
     def built(name, head):
         path = os.path.join(project, 'out', name)
@@ -1074,13 +1100,13 @@ end.
         ide.press('Ctrl+S')
 
     put(program)
-    if cell()['name'] != 'Windows 64비트':
+    if not cell()['name'].endswith('Win64'):
         return 'the status bar does not start with Windows: %s' % cell()['name']
     ide.click(cell())
     ide.click('Linux 64비트', 'MenuItem')
     if not until(lambda: chosen() == 'linux64'):
         return 'Linux chosen in the status bar is not in the project file: "%s"' % chosen()
-    if not until(lambda: cell()['name'] == 'Linux 64비트'):
+    if not until(lambda: cell()['name'].endswith('Linux64')):
         return 'the status bar still says %s' % cell()['name']
     ide.press('Ctrl+F9')
     if not built('linux64\\Project1', b'\x7fELF'):
@@ -1097,7 +1123,7 @@ end.
     if not row:
         return 'the project tree has no Windows below the platforms'
     ide.click(row[0], double=True)
-    if not until(lambda: chosen() == '' and cell()['name'] == 'Windows 64비트'):
+    if not until(lambda: chosen() == '' and cell()['name'].endswith('Win64')):
         return 'Windows chosen in the project tree does not come back: "%s", %s' % (chosen(), cell()['name'])
     ide.press('Ctrl+F9')
     if not built('Project1.exe', b'MZ'):
@@ -1241,7 +1267,7 @@ def project_file_being_written(ide):
             return 'the IDE does not wait for it: %s %s' % (ide.question(), str(info)[:200])
 
 
-PATHS = [project_file_being_written, first_program, target_platform, talk_in_the_run_panel, talk_in_the_run_panel_linux, review_reverts_a_file, review_reverts_one_change, review_keeps_unsaved_text,
+PATHS = [project_file_being_written, first_program, status_of_what_is_in_front, target_platform, talk_in_the_run_panel, talk_in_the_run_panel_linux, review_reverts_a_file, review_reverts_one_change, review_keeps_unsaved_text,
          review_added_and_deleted, assistant_again, windows_by_key, rename_in_the_code, sql_id_by_key, debugging, menu_designer, keys_with_nothing_to_do, leave_a_property_with_f12, save_typed_code, save_after_undo, save_form_from_its_code, save_code_from_its_form, save_all_files,
          save_leaves_other_files, save_in_second_window, typing_on_the_form, typing_after_a_tab_change,
          save_while_typing_a_property, delete_key_while_typing_a_property, save_from_the_project_tree, find_and_find_again,

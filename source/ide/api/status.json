@@ -25,7 +25,7 @@
         "properties": {
           "id": {
             "type": "string",
-            "description": "branch, errors, warnings, work, progress, message (the default), project, configuration, platform, or one's own"
+            "description": "branch, errors, warnings, work, progress, message (the default), position, insert, encoding, lineEnding, zoom, project, configuration, platform, or one's own"
           }
         }
       },

@@ -53,6 +53,11 @@ const
   tsLine      = Vcl.TabStyleRenderer.tsLine;
   tsCompact   = Vcl.TabStyleRenderer.tsCompact;
   tsDock      = Vcl.TabStyleRenderer.tsDock;
+  tcsNone          = Vcl.TabStyleRenderer.tcsNone;
+  tcsAll           = Vcl.TabStyleRenderer.tcsAll;
+  tcsActive        = Vcl.TabStyleRenderer.tcsActive;
+  tcsActiveOrHover = Vcl.TabStyleRenderer.tcsActiveOrHover;
+  tcsHover         = Vcl.TabStyleRenderer.tcsHover;
 
   tpTop       = Vcl.TabStyleRenderer.tpTop;
   tpBottom    = Vcl.TabStyleRenderer.tpBottom;
@@ -106,19 +111,7 @@ type
     tipRight
   );
 
-  /// <summary>When the tab close (x) button is shown.</summary>
-  TTabCloseStyle = (
-    tcsNone,           /// No close button
-    tcsAll,            /// Always (shown on all tabs)
-    tcsActive,         /// Shown only on the active tab
-    tcsActiveOrHover,  /// Shown on the active tab or the mouse-hovered tab
-    /// <summary>Shown only on the tab under the mouse (even the active tab hides it before hover).</summary>
-    /// <remarks>
-    ///   Warning: <c>put it at the very end</c>: inserting it in the middle shifts existing ordinals, and integer values
-    ///   in saved settings and the form file are <c>silently read as another style</c>.
-    /// </remarks>
-    tcsHover
-  );
+  TTabCloseStyle = Vcl.TabStyleRenderer.TTabCloseStyle;
 
   /// <summary>
   ///   Tab rendering style

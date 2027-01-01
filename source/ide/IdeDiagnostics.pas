@@ -484,8 +484,16 @@ begin
   end;
   var AFrom := '';
   var ATo := '';
+  { what the status bar counts: also of files that are not open }
   InsightErrors := 0;
   InsightWarnings := 0;
+  for var Diagnostic in ADiagnostics do
+    if Diagnostic.Message.StartsWith('(10026)') then
+      Continue
+    else if SameText(Diagnostic.Severity, 'error') or SameText(Diagnostic.Severity, 'fatal') then
+      Inc(InsightErrors)
+    else if SameText(Diagnostic.Severity, 'warning') then
+      Inc(InsightWarnings);
   for var Index := 0 to Shell.Tabs.PageCount - 1 do
   begin
     var Page := Shell.Tabs.Pages[Index];
@@ -508,10 +516,6 @@ begin
       var IsHint := SameText(Diagnostic.Severity, 'hint');
       if not IsError and not IsHint and not SameText(Diagnostic.Severity, 'warning') then
         Continue;
-      if IsError then
-        Inc(InsightErrors)
-      else if not IsHint then
-        Inc(InsightWarnings);
       { the identifier at the column (columns from 0 here), at least one character }
       var Line0 := Diagnostic.Line - 1;
       if Line0 >= Editor.Lines.Count then

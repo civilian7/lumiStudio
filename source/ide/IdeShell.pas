@@ -471,18 +471,17 @@ type
     ProjectTreeDue: UInt64;
     { the Tools menu's programs (%LOCALAPPDATA%\Lumi\lumiStudio\tools.json) }
     ExternalTools: TArray<TExternalTool>;
-    EditorArea, EditorBar: TPanel;
-    EditorStatus: TStatusBar;
+    EditorArea: TPanel;
     ViewTabs: TTabSet;
     SyncingViewTabs: Boolean;
     { the page the bar over the editor was filled for }
     CodeToolsPage: TPageTabSheet;
     { the bar was made for a unit with a form (the form / unit button) }
     CodeToolsForm: Boolean;
-    { the bottom tabs are a Markdown file's (Source, Preview) rather than Code, Design, Model }
+    { the view tabs are a Markdown file's (Source, Preview) rather than Code, Design, Model }
     ViewTabsMarkdown: Boolean;
     { what the bar over the editor shows: 0 a source's buttons, 1 a file's Model tab, 2 the Model View tab, 4 a source
-      with its flowchart, 5 a Markdown file's text, 6 its preview, 7 another text }
+      with its flowchart, 5 a Markdown file's text, 6 its preview, 7 another text, 8 a form file's text }
     CodeToolsMode: Integer;
     { the object inspector's instance list on top (Delphi): the design's form and components }
     InspectorHost: TPanel;
@@ -848,6 +847,8 @@ type
     procedure BuildToolBar;
     procedure FillCodeTools(AMode: Integer);
     function CodeToolsModeNow: Integer;
+    { False while a model or a Markdown preview covers the file's text }
+    function IsTextInFront: Boolean;
     procedure SyncCodeTools(AForce: Boolean = False);
     procedure ChooseFolder;
     procedure ChooseFile;
@@ -1255,7 +1256,7 @@ type
     PanelPopupFor: string;
     { the design's components, nested as their parents }
     procedure RefreshStructure;
-    procedure StructureSelected(Sender: TObject);
+    procedure StructureSelected(ANode: TTreeNode);
   public
     { the structure shows code (the active unit's uses, types, routines) or a design }
     StructureIsCode: Boolean;
@@ -1818,6 +1819,7 @@ begin
       ViewTabs.Items.Add(SRes(@SViewSource));
       ViewTabs.Items.Add(SRes(@SViewPreview));
       ViewTabs.TabIndex := if MarkdownPreview.Visible then 1 else 0;
+      ViewTabs.Width := ViewTabs.TotalWidth;
       Exit;
     end;
     if Options.DesignTabFirst then
@@ -1836,6 +1838,7 @@ begin
   finally
     SyncingViewTabs := False;
   end;
+  ViewTabs.Width := ViewTabs.TotalWidth;
   ViewTabs.Invalidate;
 end;
 
@@ -2028,42 +2031,12 @@ begin
   BottomDock.Docking.CompactTabs := True;
   BottomDock.Align := alBottom;
   BottomDock.Height := 160;
-  { the editor window's own line, over the messages }
-  EditorBar := TPanel.Create(Self);
-  EditorBar.Name := 'EditorBar';
-  EditorBar.Parent := EditorArea;
-  EditorBar.Align := alBottom;
-  EditorBar.Height := 24;
-  EditorBar.Top := BottomDock.Top - 1;
+  { Code / Design at the right end of the tools over the editor }
   ViewTabs := TTabSet.Create(Self);
   ViewTabs.Name := 'ViewTabs';
-  ViewTabs.Parent := EditorBar;
-  { Code / Design at the right edge, the editor's state filling the rest (its line runs the bar's width) }
+  ViewTabs.Parent := ContextTools;
   ViewTabs.Align := alRight;
-  ViewTabs.Width := 176;
-  EditorStatus := TStatusBar.Create(Self);
-  EditorStatus.Name := 'EditorStatus';
-  EditorStatus.Parent := EditorBar;
-  EditorStatus.Align := alClient;
-  EditorStatus.SizeGrip := False;
-  EditorStatus.OnContextPopup := StatusContextPopup;
-  var PositionPanel := EditorStatus.Panels.Add('position');
-  PositionPanel.MinWidth := 90;
-  PositionPanel.AutoWidth := True;
-  var InsertPanel := EditorStatus.Panels.Add('insert');
-  InsertPanel.MinWidth := 70;
-  var ModifiedPanel := EditorStatus.Panels.Add('modified');
-  ModifiedPanel.MinWidth := 70;
-  var ErrorsPanel := EditorStatus.Panels.Add('errors');
-  ErrorsPanel.MinWidth := 70;
-  ErrorsPanel.AutoWidth := True;
-  var EncodingPanel := EditorStatus.Panels.Add('encoding');
-  EncodingPanel.MinWidth := 80;
-  var LineEndingPanel := EditorStatus.Panels.Add('lineEnding');
-  LineEndingPanel.MinWidth := 70;
-  var ZoomPanel := EditorStatus.Panels.Add('zoom');
-  ZoomPanel.MinWidth := 50;
-  ViewTabs.Position := tbpBottom;
+  ViewTabs.BaseLine := False;
   ArrangeViewTabs;
   ViewTabs.OnChange := ViewTabChange;
 
@@ -2571,7 +2544,7 @@ begin
   Inspector.OnEventDblClick := InspectorEventDblClick;
   Inspector.OnGetEditorClass := InspectorEditorClass;
   Inspector.OnValueChanged := InspectorValueChanged;
-  Structure.OnSelectionChange := StructureSelected;
+  Structure.OnNodeSelected := StructureSelected;
   LoadPlatformDesignPackages;
   StartupStep(SRes(@SSplashPalette));
   FormDesigner.FillPalette;
@@ -4089,15 +4062,17 @@ function TIdeShell.DesignSelectionStatus: string;
 begin
   Result := '';
   var Design := FormDesigner.ActiveDesign;
-  if (Design = nil) or (Design.Designer.SelectionCount = 0) then
+  if Design = nil then
     Exit;
   if Design.Designer.SelectionCount > 1 then
     Exit(Format(SRes(@SStatusSelected), [Design.Designer.SelectionCount]));
-  var Component := Design.Designer.ComponentOf(Design.Designer.Selection[0]);
-  if Component = nil then
-    Exit;
+  { nothing chosen: the form itself }
+  var Component := if Design.Designer.SelectionCount = 0 then nil else Design.Designer.ComponentOf(Design.Designer.Selection[0]);
+  if (Component = nil) or (Component = Design.Surface) then
+    Exit(if Design.IsDataModule then Design.Surface.Name else
+      Format('%s  %d × %d', [Design.Surface.Name, Round(Design.Surface.Width), Round(Design.Surface.Height)]));
   Result := Component.Name;
-  if (Component is TControl) and (Component <> Design.Surface) then
+  if Component is TControl then
     Result := Format('%s  %d, %d  %d × %d', [Component.Name, TControl(Component).Left, TControl(Component).Top,
       TControl(Component).Width, TControl(Component).Height]);
 end;
@@ -4144,34 +4119,6 @@ begin
   var Editor := ActiveEditor;
   if Assigned(Editor) and Assigned(NavBarOf(Editor)) then
     UpdateNavBar(NavBarOf(Editor));
-  if Assigned(Editor) then
-  begin
-    EditorStatus.Panels[0].Text := Format('%d: %d', [Editor.TextPosition.Line + 1, Editor.TextPosition.Char]);
-    EditorStatus.Panels[1].Text := if Editor.OvertypeMode = omOverwrite then SRes(@SStatusOverwrite) else SRes(@SStatusInsert);
-    EditorStatus.Panels[2].Text := if Editor.Modified then SRes(@SStatusModified) else '';
-    var Problems: TArray<string> := nil;
-    if Diagnostics.InsightErrors > 0 then
-      Problems := Problems + [Format(SRes(@SStatusErrors), [Diagnostics.InsightErrors])];
-    if Diagnostics.InsightWarnings > 0 then
-      Problems := Problems + [Format(SRes(@SStatusWarnings), [Diagnostics.InsightWarnings])];
-    EditorStatus.Panels[3].Text := string.Join(' · ', Problems);
-    EditorStatus.Panels[4].Text := EncodingName(Editor.Lines.Encoding);
-    var Mixed, Any: Boolean;
-    var Ending := LineEndingOf(Editor, Mixed, Any);
-    EditorStatus.Panels[5].Text := if Mixed then LineEndingName(Ending) + '*' else LineEndingName(Ending);
-    EditorStatus.Panels[6].Text := IntToStr(Editor.ZoomPercentage) + '%';
-  end
-  else
-  begin
-    EditorStatus.Panels[0].Text := DesignSelectionStatus;
-    EditorStatus.Panels[1].Text := '';
-    EditorStatus.Panels[2].Text := if Assigned(FormDesigner.ActiveDesign) and FormDesigner.ActiveDesign.Modified then SRes(@SStatusModified) else '';
-    EditorStatus.Panels[3].Text := '';
-    EditorStatus.Panels[4].Text := '';
-    EditorStatus.Panels[5].Text := '';
-    EditorStatus.Panels[6].Text := if Assigned(FormDesigner.ActiveDesign) then
-      IntToStr(Round(FormDesigner.ActiveDesign.Surface.Zoom * 100)) + '%' else '';
-  end;
   StatusLine.Update;
   { each tab's modified mark: its unit or its form }
   for var Index := 0 to Tabs.PageCount - 1 do
@@ -4363,6 +4310,12 @@ begin
     AddCodeTool('file.print', 'printer');
     Exit;
   end;
+  { a form as text: the way back to the form }
+  if AMode = 8 then
+  begin
+    AddCodeTool('designer.viewAsText', 'code', True);
+    Exit;
+  end;
   AddCodeTool('edit.undo', 'undo');
   AddCodeTool('edit.redo', 'redo');
   CodeTools.AddSeparator;
@@ -4434,12 +4387,19 @@ begin
   CodeToolsPage := Tabs.ActivePage;
 end;
 
+function TIdeShell.IsTextInFront: Boolean;
+begin
+  Result := not (CodeToolsModeNow in [1, 2, 6]);
+end;
+
 function TIdeShell.CodeToolsModeNow: Integer;
 begin
   if ModelViewer.Owns(Tabs.ActivePage) then
     Result := 2
   else if ModelViewer.PageShowing(Tabs.ActivePage) then
     Result := 1
+  else if Assigned(FormDesigner) and FormDesigner.FormTextShowing then
+    Result := 8
   else if ModelViewer.FlowShowing(Tabs.ActivePage) then
     Result := 4
   else if Assigned(MarkdownPreviewOf(Tabs.ActivePage)) then
@@ -7437,7 +7397,8 @@ end;
 
 procedure TIdeShell.LogEntry(const AText: string; AKind: TOutputKind; AEntry: TOutputEntry);
 begin
-  if Assigned(StatusLine) then
+  { a plain line is told once: in the output when that is to be seen, else in the status bar }
+  if Assigned(StatusLine) and ((AKind in [okError, okWarning]) or (AText = '') or (Output = nil) or not Output.Showing) then
     StatusLine.ShowMessage(AText, case AKind of okError: imError; okWarning: imWarning; else imPlain);
   if (Output = nil) or (AText = '') then
   begin
@@ -7621,9 +7582,6 @@ end;
 
 procedure TIdeShell.UpdateChrome;
 begin
-  if Assigned(EditorBar) then
-    EditorBar.Visible := Assigned(Tabs.ActivePage) and (Tabs.ActivePage <> StartPage.WelcomeTab) and
-      not ApiClient.Owns(Tabs.ActivePage) and not ServiceRoutes.Owns(Tabs.ActivePage) and not Review.Owns(Tabs.ActivePage) and not (Assigned(ModelViewer) and ModelViewer.Owns(Tabs.ActivePage));
   var HasProject := ProjectArea.HasProject;
   if HasProject then
     BottomDockAsked := False;
@@ -7631,7 +7589,7 @@ begin
   if Assigned(BottomDock) and not Desktops.ZenOn and (BottomDock.Visible <> ShowBottom) then
   begin
     BottomDock.Visible := ShowBottom;
-    { back under the editor's line }
+    { back at the bottom }
     if BottomDock.Visible then
       BottomDock.Top := EditorArea.ClientHeight;
   end;
@@ -9809,7 +9767,7 @@ begin
   if (MousePos.X = -1) and (MousePos.Y = -1) and (Sender is TControl) then
     At := TControl(Sender).ClientToScreen(Point(8, 8));
   FreeAndNil(StatusPopup);
-  StatusPopup := if Sender = EditorStatus then EditorStatusMenu else MainStatusMenu;
+  StatusPopup := if StatusLine.IsEditorCellAt(MousePos.X, MousePos.Y) then EditorStatusMenu else MainStatusMenu;
   StatusPopup.Popup(At.X, At.Y);
 end;
 
@@ -13268,18 +13226,16 @@ begin
   end;
 end;
 
-procedure TIdeShell.StructureSelected(Sender: TObject);
+{ a form's component chosen in the designer too; the code's nodes go to their line by a double click }
+procedure TIdeShell.StructureSelected(ANode: TTreeNode);
 begin
-  var Node := Structure.SelectedNode;
-  { code: to the line }
-  if StructureIsCode then
-  begin
-    GoToStructureNode(Node);
+  if StructureIsCode or (FormDesigner.LastDesign = nil) or (ANode = nil) then
     Exit;
-  end;
-  if (FormDesigner.LastDesign = nil) or (Node = nil) or (Node.Hint = '') then
-    Exit;
-  FormDesigner.LastDesign.Designer.SelectComponent(FormDesigner.LastDesign.Surface.FindComponent(Node.Hint));
+  var Designer := FormDesigner.LastDesign.Designer;
+  if ANode.Parent = nil then
+    Designer.Select(nil)
+  else if ANode.Hint <> '' then
+    Designer.SelectComponent(FormDesigner.LastDesign.Surface.FindComponent(ANode.Hint));
 end;
 
 { where a form class's published section takes a field (before its first method) and a method
