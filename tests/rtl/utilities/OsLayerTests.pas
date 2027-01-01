@@ -21,7 +21,9 @@ uses
   System.Log,
   System.Random,
   System.Lang,
+{$IFDEF MSWINDOWS}
   Winapi.Windows,
+{$ENDIF}
   System.Utils,
   System.Internal.SharedTypes;
 {$ENDREGION}
@@ -40,7 +42,9 @@ type
     procedure Condition_TimesOut;
     procedure Random_AutoSeedsDiffer;
     procedure Language_IsKoreanOrEnglish;
+{$IFDEF MSWINDOWS}
     procedure Language_FollowsLumiStudio;
+{$ENDIF}
     procedure AppVersion_HasFourParts;
   end;
 
@@ -138,6 +142,7 @@ begin
   Chk.IsTrue(First.NextUInt64 <> Second.NextUInt64, 'two automatic seeds give two sequences');
 end;
 
+{$IFDEF MSWINDOWS}
 procedure TOsLayerTests.Language_FollowsLumiStudio;
 begin
   var Folder := TPath.Combine(FDir, 'Lumi\lumiStudio');
@@ -166,6 +171,7 @@ begin
     ChangeLanguage('ko');
   end;
 end;
+{$ENDIF}
 
 procedure TOsLayerTests.Language_IsKoreanOrEnglish;
 begin
