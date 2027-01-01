@@ -850,20 +850,7 @@ begin
     else
     begin
       { record ... end; = class ... end, but not class of T, class; or class(TBase); }
-      var OpensType := Token.IsWord('record');
-      if (Token.IsWord('class') or Token.IsWord('interface')) and ATokens[Index - 1].IsWord('=') and
-        not ATokens[Index + 1].IsWord('of') and not ATokens[Index + 1].IsWord(';') then
-      begin
-        OpensType := True;
-        if ATokens[Index + 1].IsWord('(') then
-        begin
-          var Close := Index + 1;
-          while (ATokens[Close].Kind <> tkEnd) and not ATokens[Close].IsWord(')') do
-            Inc(Close);
-          if ATokens[Close + 1].IsWord(';') then
-            OpensType := False;
-        end;
-      end;
+      var OpensType := RecordHasBody(ATokens, Index) or ATokens[Index - 1].IsWord('=') and TypeHasBody(ATokens, Index);
 
       if OpensType then
         Inc(TypeDepth)
@@ -884,8 +871,7 @@ begin
   while ATokens[Index].Kind <> tkEnd do
   begin
     var Token := ATokens[Index];
-    if Token.IsWord('begin') or ChoiceHasEnd(ATokens, Index) or Token.IsWord('try') or Token.IsWord('asm') or
-      Token.IsWord('record') then
+    if BlockAt(ATokens, Index, False) in [bkStatement, bkChoice, bkRecord] then
       Inc(Depth)
     else
     if Token.IsWord('end') then
