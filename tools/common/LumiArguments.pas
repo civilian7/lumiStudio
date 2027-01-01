@@ -151,6 +151,10 @@ const
       Usage: 'File.form ... [--out=folder] [--size=WxH] [--dark] [--json]'),
     (Command: 'form'; Action: 'fmt'; Options: 'json write check'; Least: 1; Most: -1;
       Usage: 'File.form ... [--write | --check]'),
+    (Command: 'report'; Action: 'check'; Options: 'json'; Least: 1; Most: -1;
+      Usage: 'File.lumireport ... [--json]'),
+    (Command: 'report'; Action: 'shot'; Options: 'json out='; Least: 1; Most: -1;
+      Usage: 'File.lumireport ... [--out=folder] [--json]'),
     (Command: 'ci'; Action: 'init'; Options: ReportOptions + 'force'; Least: 0; Most: 1;
       Usage: '[folder] [--force] [--json]'),
     (Command: 'ci'; Action: 'run'; Options: ReportOptions + 'commit= fetch only-new sign out= keep= timeout='; Least: 0; Most: 1;

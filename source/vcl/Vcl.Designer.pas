@@ -104,6 +104,9 @@ type
     { the component was just put on the form (from the palette, by a command, by a design tool): the values a new one
       starts with. It has its name and its place. Not called for one read from a form file, pasted, or made in code }
     procedure InitNewComponent; virtual;
+    { Adds to AUnits the units the program needs for what this component holds, beside its class's own: the IDE puts
+      them into the form unit's uses (Delphi: ISelectionEditor.RequiresUnits) }
+    procedure RequiresUnits(AUnits: TStrings); virtual;
     property Component: TComponent read FComponent;
     property Designer: TFormDesigner read FDesigner;
   end;
@@ -443,6 +446,10 @@ var
   { who previews data (a design package, while it is loaded) and for which components }
   DataPreviewProvider: TDataPreviewProc;
   DataPreviewClass: TComponentClass;
+  { A report template checked, and drawn with its sample rows, for "lumi report" (dclvclreport sets it while it is
+    loaded). Adds to AFindings a line "error: place: text", "warning: place: text" or "page: file" each.
+    APicturesFolder '': no pictures. False: the template has errors }
+  DesignReportTool: function(const AFileName, APicturesFolder: string; AFindings: TStrings): Boolean;
 
 implementation
 
@@ -3174,6 +3181,10 @@ begin
 end;
 
 procedure TComponentEditor.InitNewComponent;
+begin
+end;
+
+procedure TComponentEditor.RequiresUnits(AUnits: TStrings);
 begin
 end;
 

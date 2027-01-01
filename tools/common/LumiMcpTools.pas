@@ -43,7 +43,7 @@ const
   Folder = '"folder":{"type":"string","description":"the project folder; default: where lumi mcp was started"}';
   Files = '"files":{"type":"array","items":{"type":"string"},"description":"form files, relative to the folder"}';
 
-  Tools: array[0..18] of TCliTool = (
+  Tools: array[0..20] of TCliTool = (
     (Name: 'lumi_build'; Description: 'Compile the project. fix: put the uses clauses right first.';
       Properties: Folder + ',"fix":{"type":"boolean"}'; Required: ''),
     (Name: 'lumi_lint'; Description: 'Code that compiles but is likely wrong.'; Properties: Folder; Required: ''),
@@ -93,7 +93,12 @@ const
       'the call stack, locals and the values of evals, and an exception its class and message. hits: breakpoint stops ' +
       'before it is ended (default 1). timeout: seconds (default 60).';
       Properties: Folder + ',"breaks":{"type":"array","items":{"type":"string"}},"evals":{"type":"array","items":{"type":"string"}},"hits":{"type":"integer"},"timeout":{"type":"integer"}';
-      Required: ''));
+      Required: ''),
+    (Name: 'lumi_report_check'; Description: 'Errors and warnings of report templates (.lumireport).';
+      Properties: Folder + ',"files":{"type":"array","items":{"type":"string"}}'; Required: '"files"'),
+    (Name: 'lumi_report_shot'; Description: 'Pictures of the pages of report templates, with their sampleData. ' +
+      'Queries are not run.'; Properties: Folder + ',"files":{"type":"array","items":{"type":"string"}}';
+      Required: '"files"'));
 
 function IndexOfTool(const AName: string): Integer;
 begin
@@ -271,6 +276,8 @@ begin
           if (Arguments <> nil) and (Arguments.Types[Name] in [jdtInt, jdtLong]) then
             Line := Line + ['--' + Name + '=' + IntToStr(Arguments.I[Name])];
       end;
+      19: Line := ['report', 'check'] + List('files');
+      20: Line := ['report', 'shot'] + List('files') + ['--out=' + Shots];
     else
       raise Exception.Create('no tool ' + AName);
     end;

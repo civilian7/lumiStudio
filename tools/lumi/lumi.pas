@@ -11040,6 +11040,26 @@ begin
   Halt(Code);
 end;
 
+{ lumi report check|shot File.lumireport ...: a report template checked, and its pages as pictures, by the design
+  host as "lumi form" is }
+procedure ReportCommand;
+var
+  Output: string;
+begin
+  var Sub := LowerCase(ParamStr(2));
+  if (Sub <> 'check') and (Sub <> 'shot') then
+  begin
+    WriteLn('usage: lumi report check File.lumireport ... [--json] | lumi report shot File.lumireport ... [--out=folder]');
+    Halt(2);
+  end;
+  var Args: array of string := ['report' + Sub];
+  for var I := 3 to ParamCount do
+    Args := Args + [ParamStr(I)];
+  var Code := RunTool(ExtractFilePath(ParamStr(0)) + 'lumidesign.exe', Args, GetCurrentDir, Output);
+  Write(Output);
+  Halt(Code);
+end;
+
 { lumi mcp [--pid N] [--kind K]: an MCP server on standard input and output (one JSON-RPC message a line) for an
   agent such as the claude CLI (claude mcp add lumi -- lumi mcp). Each request goes to the running IDE's pipe,
   which answers MCP itself (Vcl.CommandServer); a notification goes nowhere. The lumi_ tools (LumiMcpTools) are
@@ -11413,6 +11433,8 @@ begin
     DbgCommand;
   if Command = 'form' then
     FormCommand;
+  if Command = 'report' then
+    ReportCommand;
   if Command = 'new' then
     NewCommand;
   if Command = 'api' then

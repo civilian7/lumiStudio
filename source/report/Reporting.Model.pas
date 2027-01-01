@@ -68,6 +68,9 @@ type
   TReportTotalKind = (tkSum, tkAvg, tkMin, tkMax, tkCount);
   TReportBandKind = (rbTitle, rbPageHeader, rbPageFooter, rbData, rbDataHeader, rbDataFooter, rbGroupHeader,
     rbGroupFooter, rbSummary, rbBackground);
+  { how the rows of a data band with columns fill them: coAcross, beside each other and then the next line; coDown,
+    down one column to the end of the page and then the next one }
+  TReportColumnOrder = (coAcross, coDown);
 
   { What a template is made of: streamed by its published properties }
   TReportElement = class(TPersistent)
@@ -998,6 +1001,7 @@ type
     FPrintIfEmpty: Boolean;
     FColumnCount: Integer;
     FColumnGap: Double;
+    FColumnOrder: TReportColumnOrder;
     FItems: TObjectList<TReportItem>;
     FBands: TObjectList<TReportBand>;
     FParent: TReportBand;
@@ -1058,9 +1062,12 @@ type
     { empty rows up to this many }
     property MinRows: Integer read FMinRows write FMinRows default 0;
     property PrintIfEmpty: Boolean read FPrintIfEmpty write FPrintIfEmpty default False;
-    { labels: this many beside each other }
+    { a data band's columns on the page, such as labels: this many }
     property ColumnCount: Integer read FColumnCount write FColumnCount default 1;
     property ColumnGap: Double read FColumnGap write FColumnGap;
+    { coDown: a top-level data band's only. Its headers, groups, footers and rows below go in the columns too, each
+      column as wide as a row; the last page is not balanced, and the summary is under the longest column }
+    property ColumnOrder: TReportColumnOrder read FColumnOrder write FColumnOrder default coAcross;
   end;
 
   { a form's text by its name, for templates that are not files; False: read from the folder }
@@ -1374,6 +1381,7 @@ resourcestring
   SReportNoTable = 'data 밴드에 table 이 없습니다';
   SReportNoExpression = 'groupHeader 밴드에 expression 이 없습니다';
   SReportNoGroup = '짝이 되는 groupHeader 가 없습니다';
+  SReportColumnsDown = 'columnOrder 의 down 은 맨 위 data 밴드에만 쓸 수 있습니다';
   SReportBandPlace = '%s 밴드는 이 자리에 둘 수 없습니다';
   SReportDuplicate = '이름이 겹칩니다: %s';
   SReportUnknownTag = '모르는 태그입니다: <%s>';
@@ -4672,6 +4680,8 @@ begin
         AIssues.Report(Place + '.group', SRes(@SReportNoGroup));
     end;
     CheckLink(Band.Link, Band.Table, Place);
+    if (Band.ColumnOrder = coDown) and ((Band.Kind <> rbData) or Inside) then
+      AIssues.Report(Place + '.columnOrder', SRes(@SReportColumnsDown));
     { every row under every row: hardly ever what is wanted. Without the data only a query is known not to be nested }
     if (Band.Kind = rbData) and Inside and ((FindQuery(Band.Table) <> nil) or
       (AData <> nil) and (AData.FindTable(Band.Table) <> nil)) and (Trim(Band.Link) = '') and (Trim(Band.Filter) = '') then
@@ -5082,7 +5092,7 @@ end;
 {$ENDREGION}
 
 var
-  ReportingModelResStrings: array[0..52] of TResStringItem;
+  ReportingModelResStrings: array[0..53] of TResStringItem;
 
 initialization
   ReportingModelResStrings[0].Res := @SReportUnknownProperty; ReportingModelResStrings[0].Name := 'SReportUnknownProperty';
@@ -5138,6 +5148,7 @@ initialization
   ReportingModelResStrings[50].Res := @SReportRepeatApart; ReportingModelResStrings[50].Name := 'SReportRepeatApart';
   ReportingModelResStrings[51].Res := @SReportNoSerialNumber; ReportingModelResStrings[51].Name := 'SReportNoSerialNumber';
   ReportingModelResStrings[52].Res := @SReportNoFiles; ReportingModelResStrings[52].Name := 'SReportNoFiles';
+  ReportingModelResStrings[53].Res := @SReportColumnsDown; ReportingModelResStrings[53].Name := 'SReportColumnsDown';
   RegisterLangStrings('Reporting.Model', ReportingModelResStrings);
 
 finalization
