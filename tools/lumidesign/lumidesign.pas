@@ -516,6 +516,10 @@ begin
           try
             for var Diagnostic in Bases.Problems + Designed.Diagnostics + Designed.Warnings do
             begin
+              { a frame or a control of the project's own: the build, which has the class, checks it }
+              if (Diagnostic.Code = 'LUMI1001') and (Pos('"', Diagnostic.Message) > 0) and
+                IsClassOfProject(FileName, string(Diagnostic.Message).Split(['"'])[1]) then
+                Continue;
               Result := Result and Diagnostic.Warning;
               if JsonOut then
                 Items.Add(ParseJsonObject(Diagnostic.ToJson))
