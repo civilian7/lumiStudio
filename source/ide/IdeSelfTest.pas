@@ -13161,7 +13161,7 @@ begin
       (Chip.Left >= CaptionBar.IconRect.Right) and (Chip.Left + Chip.Width < Shell.TitleDesktop.Left) and
       (CaptionBar.HitTest(Chip.Left + 10, 16) = HTCLIENT) and (ProgramMenu.Items.Count = 6) and
       (ProgramMenu.Items[5].Caption = FindCommand('help.about').Caption),
-      Format('%s %g..%g, icon to %g, %d items', [Chip.Caption, Chip.Left, Chip.Left + Chip.Width, CaptionBar.IconRect.Right, ProgramMenu.Items.Count]));
+      Format('%s %d..%d, icon to %g, %d items', [Chip.Caption, Chip.Left, Chip.Left + Chip.Width, CaptionBar.IconRect.Right, ProgramMenu.Items.Count]));
     ProgramMenu.Free;
     Shell.Notices := nil;
     Shell.UnreadNotices := 0;
