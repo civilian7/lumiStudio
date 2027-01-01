@@ -539,6 +539,9 @@ Query.FieldByName('tax').AsDecimal := (Amount * Rate).Round(2);   // the code sa
 
 - Checked are writes to a field and what `ApplyUpdates` stores. A fraction in a whole number column raises too.
 - Zeros at the end do not count: 12.500 has one decimal. A `Double` counts with 15 digits: `0.1 + 0.2` is 0.3.
+- The error of computing with a `Double` or `Single` does not raise: 0.1 added a thousand times, 99.9999999999986, goes into a
+  `numeric(12,2)` column as 100. A third decimal larger than that error raises. A `TDecimal`, a `Currency` and a text are taken as
+  written.
 - A column whose decimals are not known is not checked: a real number, a `NUMERIC` without a size, an expression such as
   `amount * 1.1`. `Field.ColumnDecimals` tells what the column keeps (-1: not known). It is 3 for `cast(amount as number(12,3))`
   of Oracle: an expression, but the server tells its decimals.

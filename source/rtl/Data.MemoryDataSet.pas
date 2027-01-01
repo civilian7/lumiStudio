@@ -3890,7 +3890,7 @@ type
   begin
     if Abs(AFloat) < 922337203685477.0 then
     begin
-      var LNear := FloatToCurr(AFloat);
+      var LNear := FloatToAmount(AFloat);
       Result := CompareValue(PInt64(@AAmount)^, PInt64(@LNear)^);
       if Result <> 0 then
       begin
@@ -3981,7 +3981,7 @@ class function TFilterValue.OfFloat(const AValue: Double): TFilterValue;
 begin
   if Abs(AValue) < 900000000000000.0 then
   begin
-    var LAmount := FloatToCurr(AValue);
+    var LAmount := FloatToAmount(AValue);
     if CurrToFloat(LAmount) = AValue then
     begin
       Exit(OfAmount(LAmount));
@@ -9043,7 +9043,7 @@ begin
           V := PCurrency(@Buffer[0])^
         else
           // TCurrencyField 는 TFloatField 파생 — IO 버퍼는 Double. 셀은 varCurrency 로 보존한다.
-          V := FloatToCurr(PDouble(@Buffer[0])^);
+          V := FloatToAmount(PDouble(@Buffer[0])^);
       tcDateTime:
         case FSchema[LIdx].DataType of
           ftDate:
@@ -11941,7 +11941,7 @@ function TCustomMemoryDataSet.CompareSortCells(const AL, AR: TSortCell; ATypeCla
     Result := ACell.Whole;
     if (Result = 0) and (Abs(ACell.Num) < 922337203685477.0) then
     begin
-      var LAmount := FloatToCurr(ACell.Num);
+      var LAmount := FloatToAmount(ACell.Num);
       Result := PInt64(@LAmount)^;
     end;
   end;
@@ -12770,7 +12770,7 @@ function KeyValueText(const AValue: Variant; ATypeClass: TTypeClass; ACaseInsens
     // 금액으로 옮겨도 같은 수면 금액으로 — 0.1 과 금액 0.1 은 같은 값이다.
     if Abs(AFloat) < 900000000000000.0 then
     begin
-      var LAmount := FloatToCurr(AFloat);
+      var LAmount := FloatToAmount(AFloat);
       if CurrToFloat(LAmount) = AFloat then
       begin
         Exit(AmountText(LAmount));
@@ -15296,7 +15296,7 @@ begin
         begin
           // v2/v3: Currency 가 Double 라벨로 임시 인코딩됨 — Double 로 읽어 복원(정밀 손실 가능)
           AStream.ReadBuffer(LD, SizeOf(LD));
-          AValue := FloatToCurr(LD);
+          AValue := FloatToAmount(LD);
         end;
       end;
     tcDateTime:
@@ -15483,7 +15483,7 @@ begin
         begin
           // v2/v3: Currency 가 Double 라벨로 임시 인코딩됨 — Double 로 읽어 복원(정밀 손실 가능)
           AStream.ReadBuffer(LD, SizeOf(LD));
-          AStore.SetCurrency(ARowIdx, AFieldIdx, FloatToCurr(LD));
+          AStore.SetCurrency(ARowIdx, AFieldIdx, FloatToAmount(LD));
         end;
       end;
     tcDateTime:

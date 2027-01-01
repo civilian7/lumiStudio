@@ -1557,7 +1557,7 @@ IMPLEMENTATION
       if ( Abs ( aValue ) <= LastWhole ) and ( Frac ( aValue ) = 0 ) then
         BCD := StrToBCD ( IntToStr ( Trunc ( aValue ) ), TFormatSettings.Invariant )
       else if ( Abs ( aValue ) < 922337203685477.0 ) and TryFloatToCurr ( aValue, Amount ) and ( CurrToFloat ( Amount ) = aValue ) then
-        BCD := StrToBCD ( CurrToStr ( Amount, TFormatSettings.Invariant ), TFormatSettings.Invariant )
+        BCD := StrToBCD ( CurrToStr ( FloatToAmount ( aValue ), TFormatSettings.Invariant ), TFormatSettings.Invariant )
       else
         BCD := StrToBCD ( FloatToStrF ( aValue, ffGeneral, 15, 0, TFormatSettings.Invariant ), TFormatSettings.Invariant );
      end;
@@ -4082,7 +4082,7 @@ begin
   if (Abs(AValue) <= LastWhole) and (Frac(AValue) = 0) then
     Exit(StrToBCD(IntToStr(Trunc(AValue)), TFormatSettings.Invariant));
   if TryFloatToCurr(AValue, Amount) and (CurrToFloat(Amount) = AValue) then
-    Exit(StrToBCD(CurrToStr(Amount, TFormatSettings.Invariant), TFormatSettings.Invariant));
+    Exit(StrToBCD(CurrToStr(FloatToAmount(AValue), TFormatSettings.Invariant), TFormatSettings.Invariant));
   Result := StrToBCD(TDecimal.FromDouble(AValue).ToString, TFormatSettings.Invariant);
 end;
 

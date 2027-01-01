@@ -822,10 +822,15 @@ Function FloatToDateTime (Const Value : Extended) : TDateTime;
   to a Currency multiplies as a Double first: 100000000000001 becomes 100000000000000.9984. }
 Function FloatToCurr (Const Value : Extended) : Currency;
 function TryFloatToCurr(const Value: Extended; var AResult: Currency): Boolean;
-{ The Double nearest to an amount. FloatToCurr gives the amount back when it is whole or below 549755813888 (2^39);
-  above that a Double has no room for four decimals and may give another. }
+{ The Double nearest to an amount. FloatToAmount gives the amount back when it is whole or below 549755813888 (2^39);
+  above that a Double has no room for four decimals and may give another (CurrFitsFloat). }
 function CurrToFloat(const Value: Currency): Double;
-{ Whether FloatToCurr(CurrToFloat(Value)) is Value }
+{ The amount a Double stands for: the one with the fewest digits, 15 or more, that is written as this Double. Above
+  549755813888 (2^39) several amounts are the same Double, and FloatToCurr gives the one nearest to its binary value:
+  8069863259336.4004 for 8069863259336.4. Below it, and for a Double that is no amount, the result is that of
+  FloatToCurr; an EConvertError when Value is out of range. }
+function FloatToAmount(const Value: Double): Currency;
+{ Whether FloatToAmount(CurrToFloat(Value)) is Value }
 function CurrFitsFloat(const Value: Currency): Boolean;
 { For a decimal text S that has also been read as the Double Value: True, and the amount, only when S is an amount (at
   most four decimals, within a Currency) that Value does not give back. Answers from Value alone for nearly all. }
@@ -11101,13 +11106,38 @@ begin
     Result := -Result;
 end;
 
+function FloatToAmount(const Value: Double): Currency;
+
+var
+  Digits : Integer;
+  Near : Currency;
+
+begin
+  Result := FloatToCurr(Value);
+  if (Abs(Value) < 549755813888.0) or (Frac(Value) = 0.0) or (CurrToFloat(Result) <> Value) then
+    Exit;
+  for Digits := 15 to 17 do
+    if TryStrToCurr(FloatToStrF(Value, ffGeneral, Digits, 0, TFormatSettings.Invariant), Near, TFormatSettings.Invariant) and
+      (CurrToFloat(Near) = Value) then
+      Exit(Near);
+end;
+
 function CurrFitsFloat(const Value: Currency): Boolean;
 
 var
+  Number : Double;
   Back : Currency;
 
 begin
-  Result := TryFloatToCurr(CurrToFloat(Value), Back) and (PInt64(@Back)^ = PInt64(@Value)^);
+  Number := CurrToFloat(Value);
+  { the largest amounts round up to a Double beyond a Currency }
+  Result := TryFloatToCurr(Number, Back);
+  if Result then
+    begin
+      if Abs(Number) >= 549755813888.0 then
+        Back := FloatToAmount(Number);
+      Result := PInt64(@Back)^ = PInt64(@Value)^;
+    end;
 end;
 
 function TryCurrBeyondFloat(const S: string; const Value: Double; out AResult: Currency;
@@ -11131,8 +11161,12 @@ begin
     end;
   if not TryStrToCurr(S, AResult, FormatSettings) then
     Exit;
-  if TryFloatToCurr(Value, Near) and (PInt64(@Near)^ = PInt64(@AResult)^) then
-    Exit;
+  if TryFloatToCurr(Value, Near) then
+    begin
+      Near := FloatToAmount(Value);
+      if PInt64(@Near)^ = PInt64(@AResult)^ then
+        Exit;
+    end;
   { digits past the fourth decimal belong to the Double, not to an amount }
   Position := Pos(FormatSettings.DecimalSeparator, S);
   if Position = 0 then

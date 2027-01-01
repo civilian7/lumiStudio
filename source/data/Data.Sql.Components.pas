@@ -948,9 +948,10 @@ type
     function  ExecuteSQLToResult(AWantsRows: Boolean = True): TQueryResult;
     procedure ApplyColumnDecimals;
     // RaiseOnDecimalLoss: after field values to save (delta) and ExecSQL parameters are sent, the server rounds them
-    // silently.
-    procedure CheckSavedNumber(const AFieldName: string; const AValue: Variant);
-    procedure CheckSentNumbers(const AParams: TArray<TParamValue>);
+    // silently. An EDecimalLoss for one it would round. A Double that misses a number of the column only by the error of
+    // its arithmetic becomes that number (FloatToColumn).
+    procedure CheckSavedNumber(const AFieldName: string; var AValue: Variant);
+    procedure CheckSentNumbers(var AParams: TArray<TParamValue>);
     // When FetchAll=False, queries only the first batch with QueryResultPaged -> TQueryResult (the caller frees).
     //   Raises if there are binding parameters from Params/Macros (the provider's QueryResultPaged does not take
     //   parameter binding — SCDatabaseProvider.pas:460).
@@ -3750,7 +3751,10 @@ begin
       var LBefore: Variant;
       if not ValueOf(LName, ADelta.OriginalValues, LBefore) or not SameFieldValue(LBefore, LValue) then
         CheckSavedNumber(LName, LValue);
-    end;
+      Bind(LName, LValue, FieldTypeOf(LName));
+      LKnown := True;
+    end
+    else
     if LName.StartsWith('OLD_', True) then
     begin
       var LField := LName.Substring(4);
@@ -4451,7 +4455,7 @@ begin
   Result := inherited ChecksDecimalLoss or ((FConnection <> nil) and FConnection.RaiseOnDecimalLoss);
 end;
 
-procedure TCustomQuery.CheckSavedNumber(const AFieldName: string; const AValue: Variant);
+procedure TCustomQuery.CheckSavedNumber(const AFieldName: string; var AValue: Variant);
 begin
   if VarIsNull(AValue) or VarIsEmpty(AValue) or not ChecksDecimalLoss then
     Exit;
@@ -4460,34 +4464,57 @@ begin
   if not (LField is TNumericField) or (LField.DecimalLimit < 0) then
     Exit;
 
+  if VarType(AValue) in [varDouble, varSingle] then
+  begin
+    var LFloat: Double := AValue;
+    var LRounded := FloatToColumn(LFloat, LField.DecimalLimit, VarType(AValue) = varSingle);
+    CheckDecimalLoss(LField.DisplayName, LRounded, LField.DecimalLimit, LField.ColumnRoundedDigits);
+    if LRounded.TryToDouble(LFloat) then
+      AValue := LFloat;
+    Exit;
+  end;
+
   var LNumber := VarToDecimal(AValue);
   CheckDecimalLoss(LField.DisplayName, LNumber, LField.DecimalLimit, LField.ColumnRoundedDigits);
   if (FConnection <> nil) and (FConnection.Driver = dbSQLite) then
     CheckSqliteDigits(LField.DisplayName, LNumber);
 end;
 
-procedure TCustomQuery.CheckSentNumbers(const AParams: TArray<TParamValue>);
+procedure TCustomQuery.CheckSentNumbers(var AParams: TArray<TParamValue>);
 begin
   if not ChecksDecimalLoss then
     Exit;
 
-  for var LValue in AParams do
+  for var I := 0 to High(AParams) do
   begin
+    var LValue := AParams[I];
     if LValue.Kind <> pkFloat then
       Continue;
 
-    var LNumber: TDecimal;
+    // The column of a parameter is not known: only one the program gave digits is checked. numeric(10,0) has a Precision
+    // alone.
+    var LParam := FParams.FindParam(LValue.Name);
+    var LHasScale := (LParam <> nil) and ((LParam.Precision > 0) or (LParam.NumericScale > 0));
     if not LValue.IsDecimal then
-      LNumber := FloatToDecimal(LValue.FloatValue)
-    else
+    begin
+      if LHasScale then
+      begin
+        var LRounded := FloatToColumn(LValue.FloatValue, LParam.NumericScale);
+        CheckDecimalLoss(LValue.Name, LRounded, LParam.NumericScale);
+        var LFloat: Double;
+        if LRounded.TryToDouble(LFloat) and (LFloat <> LValue.FloatValue) then
+          AParams[I] := TParamValue.FromFloat(LValue.Name, LFloat);
+      end;
+      Continue;
+    end;
+
+    var LNumber: TDecimal;
     if not TDecimal.TryParse(LValue.Value, LNumber) then
       Continue;
 
-    // 열을 모르는 파라미터는 프로그램이 자릿수를 정한 것만 본다. numeric(10,0) 은 Precision 만 정한 것이다.
-    var LParam := FParams.FindParam(LValue.Name);
-    if (LParam <> nil) and ((LParam.Precision > 0) or (LParam.NumericScale > 0)) then
+    if LHasScale then
       CheckDecimalLoss(LValue.Name, LNumber, LParam.NumericScale);
-    if LValue.IsDecimal and (FConnection.Driver = dbSQLite) then
+    if FConnection.Driver = dbSQLite then
       CheckSqliteDigits(LValue.Name, LNumber);
   end;
 end;
@@ -5668,9 +5695,10 @@ begin
               LVals := LVals + ', ';
             end;
 
-            CheckSavedNumber(LName, ADelta.CurrentValues[I]);
+            var LSaved := ADelta.CurrentValues[I];
+            CheckSavedNumber(LName, LSaved);
             LCols := LCols + SavedColumn(AConn, ADialect, LName);
-            LVals := LVals + AddParam(ADelta.CurrentValues[I], FieldTypeOf(LName));
+            LVals := LVals + AddParam(LSaved, FieldTypeOf(LName));
           end;
 
           LSQL := 'INSERT INTO ' + SavedTable(AConn, ADialect) +
@@ -5785,9 +5813,10 @@ begin
               LSetPart := LSetPart + ', ';
             end;
 
-            CheckSavedNumber(LName, ADelta.CurrentValues[I]);
+            var LSaved := ADelta.CurrentValues[I];
+            CheckSavedNumber(LName, LSaved);
             LSetPart := LSetPart + SavedColumn(AConn, ADialect, LName)
-              + ' = ' + AddParam(ADelta.CurrentValues[I], FieldTypeOf(LName));
+              + ' = ' + AddParam(LSaved, FieldTypeOf(LName));
           end;
 
           for var I := 0 to High(ADelta.FieldNames) do

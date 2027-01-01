@@ -574,6 +574,8 @@ Query.FieldByName('tax').AsDecimal := (Amount * Rate).Round(2);   // 반올림�
 
 - 필드에 넣을 때와 `ApplyUpdates` 가 저장할 때 본다. 정수 열에 소수를 넣어도 예외다.
 - 12.500 처럼 끝이 0 인 자리는 세지 않는다. `Double` 은 유효 숫자 15자리로 본다. `0.1 + 0.2` 는 0.3 이다.
+- `Double`·`Single` 셈의 오차는 예외가 아니다. 0.1 을 천 번 더한 99.9999999999986 은 `numeric(12,2)` 열에 100 으로 들어간다. 오차보다 큰
+  소수 셋째 자리는 예외다. `TDecimal`, `Currency`, 글자로 준 값은 적힌 그대로 본다.
 - 소수 자리를 알 수 없는 열은 보지 않는다. 실수 열, 자릿수 없는 `NUMERIC`, `amount * 1.1` 같은 식의 결과가 그렇다. 열이 지키는
   자리는 `Field.ColumnDecimals` 로 본다(-1 은 모름). Oracle 의 `cast(amount as number(12,3))` 는 식이어도 서버가 자릿수를 알려 주어
   3 이다.

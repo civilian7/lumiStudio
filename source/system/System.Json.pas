@@ -1711,8 +1711,12 @@ begin
   LRaw := Int64(AMant);
   if ANegative then
     LRaw := -LRaw;
-  if TryFloatToCurr(AValue, LNear) and (PInt64(@LNear)^ = LRaw) then
-    Exit;
+  if TryFloatToCurr(AValue, LNear) then
+  begin
+    LNear := FloatToAmount(AValue);
+    if PInt64(@LNear)^ = LRaw then
+      Exit;
+  end;
   PInt64(@AMoney)^ := LRaw;
   Result := True;
 end;
@@ -3272,7 +3276,7 @@ end;
 // The string is kept out of here: this runs for every amount that is read.
 function FloatToMoney(const AValue: Double): Currency;
 begin
-  Result := FloatToCurr(AValue);
+  Result := FloatToAmount(AValue);
   if CurrToFloat(Result) <> AValue then
     Result := ShortestTextToMoney(AValue);
 end;
