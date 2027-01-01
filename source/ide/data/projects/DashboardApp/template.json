@@ -1,0 +1,53 @@
+{
+  "title": {
+    "ko": "대시보드 앱",
+    "en": "Dashboard Application"
+  },
+  "description": {
+    "ko": "요약 카드, 차트, 최근 목록을 한 화면에 보여 주는 앱",
+    "en": "Summary cards, a chart and a list of recent items on one screen"
+  },
+  "icon": "project-app",
+  "order": 19,
+  "main": "$(Name).fpr",
+  "files": {
+    "$(Name).fpr": "Program.fpr",
+    "MainUnit.pas": "MainUnit.pas",
+    "MainUnit.form": "MainUnit.form",
+    "app.css": "app.css"
+  },
+  "texts": {
+    "sales": {
+      "ko": "이번 달 매출",
+      "en": "Sales this month"
+    },
+    "orders": {
+      "ko": "주문",
+      "en": "Orders"
+    },
+    "customers": {
+      "ko": "거래처",
+      "en": "Customers"
+    },
+    "stock": {
+      "ko": "재고 부족",
+      "en": "Low stock"
+    },
+    "monthly": {
+      "ko": "월별 매출",
+      "en": "Sales by month"
+    },
+    "date": {
+      "ko": "날짜",
+      "en": "Date"
+    },
+    "customer": {
+      "ko": "거래처",
+      "en": "Customer"
+    },
+    "amount": {
+      "ko": "금액",
+      "en": "Amount"
+    }
+  }
+}

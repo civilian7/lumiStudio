@@ -646,6 +646,7 @@ Arguments: `name: type`, `?` when optional.
 | `project.saveAsTemplate` | Make Project Template: the open project's files copied into a template of the user's (settings folder\projects), its name made $(Name) |  |  |
 | `project.setConfiguration` | Set the build configuration | name: string |  |
 | `project.setOption` | Set a project option (a .lumiproj key, as target: "linux64" for a console or server program that runs on Linux); with configuration, that configuration's own value - the project's value or null makes it inherit again | key: string, value: string, configuration: string? |  |
+| `project.style` | Style: the project's app.css replaced with one of the shipped looks, chosen in a list; what was there is kept as app.css.bak |  |  |
 | `project.syntaxCheck` | Syntax Check |  |  |
 | `project.viewSource` | View Source |  |  |
 

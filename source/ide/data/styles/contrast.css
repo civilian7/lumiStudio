@@ -1,0 +1,22 @@
+/* High contrast: strong lines and text, for bright rooms, projectors and readers who need it. */
+
+:root {
+  --accent: light-dark(#0032a0, #ffd400);
+  --text: light-dark(#000000, #ffffff);
+  --muted: light-dark(#595959, #b8b8b8);
+  --border: light-dark(#333333, #d0d0d0);
+  --window: light-dark(#ffffff, #000000);
+  --face: light-dark(#ffffff, #000000);
+  --control: light-dark(#ffffff, #0d0d0d);
+  font-size: 14px;
+}
+
+Button { border: 2px solid var(--border); border-radius: 4px; font-weight: bold; }
+Button:focus { border-color: var(--accent); }
+Edit { border: 2px solid var(--border); border-radius: 4px; }
+Edit:focus { border-color: var(--accent); }
+CheckBox::box { border: 2px solid var(--border); }
+Grid { border: 2px solid var(--border); }
+Grid::header { font-weight: bold; }
+Grid::gridline { border-color: light-dark(#8a8a8a, #6a6a6a); }
+Grid::row-selected { background-color: light-dark(#cfe0ff, #5c4b00); }

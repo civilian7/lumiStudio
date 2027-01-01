@@ -308,6 +308,7 @@ project|프로젝트(&P)|&Project|
   project.addToRepository|저장소에 추가(&E)...|Add to R&epository...||formShown
   project.saveAsTemplate|프로젝트 템플릿 만들기(&K)...|Ma&ke Project Template...||project
   -
+  project.style|스타일(&Q)...|Style (&Q)...||project
   project.options|옵션(&O)...|&Options...|Shift+Ctrl+F11|project
 run|실행(&R)|&Run|
   run.run|실행(&R)|&Run|F9|runnable

@@ -1,0 +1,15 @@
+/* Ocean: a blue caption bar and a pale blue surface. */
+
+:root {
+  --accent: light-dark(#0a5a8a, #4fb3e8);
+  --face: light-dark(#eef4f8, #16222b);
+  --border: light-dark(#c3d5e2, #385064);
+  --control-hover: light-dark(#e0edf5, #24384a);
+}
+
+TitleBar { background-color: light-dark(#0a5a8a, #0e3a57); color: #ffffff; }
+
+Button { border-radius: 4px; }
+Edit { border-radius: 4px; }
+Grid::header { background-color: light-dark(#dcebf5, #1d3141); font-weight: bold; }
+Grid::row-selected { background-color: light-dark(#cde6f7, #164866); }

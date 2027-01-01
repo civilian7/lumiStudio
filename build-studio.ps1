@@ -221,6 +221,8 @@ function Install-RuntimeData([string]$Dir) {
   Copy-Changed (Join-Path $Root 'source\ide\data\projects') (Join-Path $Dir 'data\projects')
   # the object repository's items (a folder each, its item.json)
   Copy-Changed (Join-Path $Root 'source\ide\data\repository') (Join-Path $Dir 'data\repository')
+  # the looks an application can take (lumi style, File > New)
+  Copy-Changed (Join-Path $Root 'source\ide\data\styles') (Join-Path $Dir 'data\styles')
   # lumi migrate's rules
   Copy-Changed (Join-Path $Root 'source\ide\data\migrate') (Join-Path $Dir 'data\migrate')
   # the words of the Korean screens (lumi terms, the language editor)

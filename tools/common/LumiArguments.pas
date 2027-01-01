@@ -69,7 +69,7 @@ const
   ReportOptions = 'json format= ';
 
   CommandGroups: array of string = [
-    'Projects|new add remove rename import migrate info agents',
+    'Projects|new add remove rename style import migrate info agents',
     'Build and run|build rebuild run debug clean lib',
     'Check and test|check selftest tests lint format uses terms phrases form report',
     'Ship|package setup imports client header ci',
@@ -103,6 +103,7 @@ const
     'new|make a new project',
     'add|add a form, unit, test and so on to a project',
     'remove|take a unit or form out of a project',
+    'style|the looks an application can take (app.css), and put one on a project',
     'rename|rename a unit or form with what refers to it',
     'info|what a project is made of',
     'debug|run under the debugger and show where it stops',
@@ -197,6 +198,7 @@ const
     'new|template|a template of the IDE (--list)',
     'new|with|what to add: tests, ci',
     'new|list|the templates',
+    'new|style|the look of the program (lumi style list)',
     'new|title|the title',
     'new|description|the description',
     'new|company|the company',
@@ -309,10 +311,14 @@ const
       Usage: '[folder] [--commit=name] [--fetch] [--only-new] [--sign] [--out=folder] [--keep=runs] [--timeout=minutes] [--json]'),
     (Command: 'api'; Action: ''; Options: 'json examples= brief search'; Least: 1; Most: -1;
       Usage: '<TType | TType.Member | Routine> [--examples=n] [--brief] | --search <word> ...'),
-    (Command: 'new'; Action: ''; Options: 'with= kind= template= list json title= description= company= version= lang='; Least: 0; Most: 2;
-      Usage: '<Name> [folder] [--kind=app|console|test|library|activex|package | --template=id] [--with=tests,ci] [--title=text] [--description=text] [--company=name] [--version=n] [--lang=ko|en] | --list [--json]'),
+    (Command: 'new'; Action: ''; Options: 'with= kind= template= style= list json title= description= company= version= lang='; Least: 0; Most: 2;
+      Usage: '<Name> [folder] [--kind=app|console|test|library|activex|package | --template=id] [--with=tests,ci] [--style=id] [--title=text] [--description=text] [--company=name] [--version=n] [--lang=ko|en] | --list [--json]'),
     (Command: 'add'; Action: ''; Options: 'unit= tests= template= lang= create json'; Least: 2; Most: 3;
       Usage: 'form|frame|datamodule|dialog|unit|test <Name> [project] [--unit=name] [--create] [--tests=folder] [--template=ok|login|about|duallist] [--lang=ko|en] [--json]'),
+    (Command: 'style'; Action: 'list'; Options: 'json lang='; Least: 0; Most: 0;
+      Usage: '[--lang=ko|en] [--json]'),
+    (Command: 'style'; Action: 'apply'; Options: 'json'; Least: 1; Most: 2;
+      Usage: '<id> [project] [--json]'),
     (Command: 'remove'; Action: ''; Options: 'delete json'; Least: 1; Most: 2;
       Usage: '<Unit|Form> [project] [--delete] [--json]'),
     (Command: 'rename'; Action: ''; Options: 'unit= json'; Least: 2; Most: 3;

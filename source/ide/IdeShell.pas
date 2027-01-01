@@ -1338,6 +1338,8 @@ type
     { the open designs' base folder follows WorkingFolder, else the project's: a relative path of a component at design
       time is found there }
     procedure ApplyWorkingFolder;
+    { Project > Style: a shipped look chosen in a list takes the place of the project's app.css }
+    procedure ChooseProjectStyle;
     { the design windows go first: they call back into the shell }
     destructor Destroy; override;
   end;
@@ -1514,7 +1516,7 @@ uses
   Vcl.Themes, Vcl.Color, Vcl.InputDialog, Vcl.Inspector.Dialogs, Vcl.ActionList, Vcl.ShortCuts, Insight.Format, LumiFormat,
   Vcl.MarkdownViewer, Vcl.LogViewer, System.Process, Vcl.Svg, Vcl.Glyphs, Vcl.FormFile.Design,
   System.Async, System.AtomicFile, System.Hash, Net.Http.Proxy, Net.Http.Client, Net.HttpRequest, Vcl.Shell.DragFiles, Vcl.TextEditor.KeyCommands, Insight.Syntax, Insight.Inspections, Vcl.TextEditor.CodeFolding.Ranges, IdeThemes, IdeStrings, IdeLanguageTexts,
-  IdeDesignArea, IdeFiles, LumiProjectFile, LumiTarget, LumiInstaller, LumiDocs, Vcl.Bevel, IdeToolPaths, System.Generics.Defaults, System.RipGrep, System.Hangul, IdeTermFix, Insight.TermFix, IdeStandardActions, LumiNewProject;
+  IdeDesignArea, IdeFiles, LumiProjectFile, LumiTarget, LumiInstaller, LumiDocs, Vcl.Bevel, IdeToolPaths, System.Generics.Defaults, System.RipGrep, System.Hangul, IdeTermFix, Insight.TermFix, IdeStandardActions, LumiNewProject, LumiStyles;
 {$ENDREGION}
 
 type
@@ -5703,6 +5705,7 @@ begin
 
   Router.Route('view.toggleFormUnit', procedure begin FormDesigner.ToggleFormUnit; end);
   Router.Route('project.options', procedure begin Settings.ProjectOptionsDialog; end);
+  Router.Route('project.style', procedure begin ChooseProjectStyle; end);
 
   { the build configurations (Delphi's Configuration Manager) and the new projects' defaults are in the Project
     Options window (its target and configuration boxes); these two stay commands without a menu item (IDE Insight,
@@ -7397,6 +7400,34 @@ begin
   { not the process's current folder: Windows would not let the project's folder be renamed or deleted while it is open }
   for var Design in FormDesigner.Designs do
     Design.Designer.BaseFolder := Folder;
+end;
+
+procedure TIdeShell.ChooseProjectStyle;
+begin
+  if FFolder = '' then
+    Exit;
+  var Styles := AppStyles(ExtractFilePath(ParamStr(0)), CurrentLangCode);
+  var Titles, Icons, Details: TArray<string>;
+  for var Style in Styles do
+  begin
+    Titles := Titles + [Style.Title];
+    Icons := Icons + ['file'];
+    Details := Details + [Style.Description];
+  end;
+  if Styles = nil then
+    Exit;
+  var Chosen: Integer := ChooseOfFew(PlainCaption(SRes(@SCmdProjectStyle)), Titles, Icons, Details);
+  if Chosen < 0 then
+    Exit;
+  { what is typed in an open app.css goes into app.css.bak, not lost }
+  SaveAll;
+  try
+    var Sheet := ApplyAppStyle(ExcludeTrailingPathDelimiter(FFolder), Styles[Chosen], True);
+    Log(Format(SRes(@SStyleApplied), [Styles[Chosen].Title, Sheet]));
+  except
+    on E: Exception do
+      ShowMessageBox(E.Message, mkError);
+  end;
 end;
 
 procedure TIdeShell.SetLanguage(const ACode: string);

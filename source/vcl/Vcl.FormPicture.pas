@@ -281,7 +281,9 @@ begin
     var Forms := autofree TList.Create;
     { the application's own first, in the order they were made: a form shown inside another has no window to find }
     for var I := 0 to Application.ComponentCount - 1 do
-      if (Application.Components[I] is TForm) and TForm(Application.Components[I]).Visible then
+      { an MDI child has no window of its own: it is in the picture of the main window }
+      if (Application.Components[I] is TForm) and TForm(Application.Components[I]).Visible and
+        (TForm(Application.Components[I]).FormStyle <> fsMDIChild) then
         Forms.Add(Application.Components[I]);
     var Windows := autofree TList.Create;
     EnumThreadWindows(GetCurrentThreadId, @AddShownForm, LPARAM(Pointer(Windows)));

@@ -1,0 +1,19 @@
+/* Flat: square corners, thin lines and plain surfaces, for a business program with much on the screen. */
+
+:root {
+  --accent: light-dark(#0b6a6f, #3fb6bc);
+  --border: light-dark(#c4c4c4, #4a4a4a);
+  --face: light-dark(#eeeeee, #1c1c1c);
+  --sc-radius-sm: 0;
+  --sc-radius-md: 0;
+  --sc-radius-lg: 0;
+}
+
+Button { border-radius: 0; }
+Edit { border-radius: 0; }
+CheckBox::box { border-radius: 0; }
+GroupBox { border-radius: 0; }
+Panel { border-radius: 0; }
+Grid { border-radius: 0; }
+Grid::header { background-color: light-dark(#e2e2e2, #2c2c2c); font-weight: bold; }
+Grid::row-selected { background-color: light-dark(#d5ecee, #10393c); }
