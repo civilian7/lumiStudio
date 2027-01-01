@@ -1,0 +1,32 @@
+{
+  "highlighters": {
+    ".pas": "Object Pascal",
+    ".fpr": "Object Pascal",
+    ".fpk": "Object Pascal",
+    ".dpr": "Object Pascal",
+    ".dpk": "Object Pascal",
+    ".inc": "Object Pascal",
+    ".lpr": "Object Pascal",
+    ".pp": "Object Pascal",
+    ".dfm": "Delphi Form Module",
+    ".css": "CSS",
+    ".iss": "Inno Setup",
+    ".json": "JSON",
+    ".md": "Markdown",
+    ".diff": "Diff",
+    ".patch": "Diff",
+    ".xml": "XML",
+    ".dproj": "XML",
+    ".html": "HTML with Scripts",
+    ".htm": "HTML with Scripts",
+    ".ini": "INI",
+    ".bat": "Batch",
+    ".cmd": "Batch",
+    ".ps1": "PowerShell",
+    ".py": "Python",
+    ".js": "JavaScript",
+    ".sql": "SQL - Standard",
+    ".yaml": "YAML",
+    ".form": "Lumi Form"
+  }
+}

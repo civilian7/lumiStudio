@@ -1459,19 +1459,10 @@ function WithoutEmptyHandlers(const AText, AFormClass: string; const AHandlers: 
   out ARemoved: TArray<string>): string;
 function EncodingName(AEncoding: TEncoding): string;
 
-const
-  { the editor's highlighters by extension (a name in Highlighters, without .json) }
-  HighlighterKinds: array[0..27] of array[0..1] of string = (
-    ('.pas', 'Object Pascal'), ('.fpr', 'Object Pascal'), ('.fpk', 'Object Pascal'), ('.dpr', 'Object Pascal'),
-    ('.dpk', 'Object Pascal'), ('.inc', 'Object Pascal'),
-    ('.lpr', 'Object Pascal'), ('.pp', 'Object Pascal'), ('.dfm', 'Delphi Form Module'), ('.css', 'CSS'), ('.iss', 'Inno Setup'),
-    ('.json', 'JSON'), ('.md', 'Markdown'), ('.diff', 'Diff'), ('.patch', 'Diff'), ('.xml', 'XML'),
-    ('.dproj', 'XML'), ('.html', 'HTML with Scripts'), ('.htm', 'HTML with Scripts'), ('.ini', 'INI'),
-    ('.bat', 'Batch'), ('.cmd', 'Batch'), ('.ps1', 'PowerShell'), ('.py', 'Python'), ('.js', 'JavaScript'),
-    ('.sql', 'SQL - Standard'), ('.yaml', 'YAML'),
-    ('.form', 'Lumi Form'));
-
 function HighlighterFor(const AFileName: string): string;
+{ The editor's highlighters by extension ("ext=name", a name in Highlighters without .json): data\filetypes.json's
+  "highlighters", the ones of the user's Lumi\lumiStudio\filetypes.json over them ('' takes an extension's away) }
+function HighlighterKinds: TStrings;
 { the name a form file gives its form ("form Form1: TForm1 {"); '' without one }
 function NameInFormFile(const AFileName: string): string;
 procedure InsertText(AEditor: TCodeEditor; const APosition: TTextEditorTextPosition; const AText: string);
@@ -1525,7 +1516,7 @@ uses
   Vcl.Themes, Vcl.Color, Vcl.InputDialog, Vcl.Inspector.Dialogs, Vcl.ActionList, Vcl.ShortCuts, Insight.Format, LumiFormat,
   Vcl.MarkdownViewer, Vcl.LogViewer, System.Process, Vcl.Svg, Vcl.Glyphs, Vcl.FormFile.Design,
   System.Async, System.AtomicFile, System.Hash, Net.Http.Proxy, Net.Http.Client, Net.HttpRequest, Vcl.Shell.DragFiles, Vcl.TextEditor.KeyCommands, Insight.Syntax, Insight.Inspections, Vcl.TextEditor.CodeFolding.Ranges, IdeThemes, IdeStrings, IdeLanguageTexts,
-  IdeDesignArea, IdeFiles, LumiProjectFile, LumiTarget, LumiInstaller, LumiDocs, Vcl.Bevel, IdeToolPaths, System.Generics.Defaults, System.RipGrep, System.Hangul, IdeTermFix, Insight.TermFix, IdeStandardActions, LumiNewProject, LumiStyles, LumiNewUnit, LumiData;
+  IdeDesignArea, IdeFiles, LumiProjectFile, LumiTarget, LumiInstaller, LumiDocs, Vcl.Bevel, IdeToolPaths, System.Generics.Defaults, System.RipGrep, System.Hangul, IdeTermFix, Insight.TermFix, IdeStandardActions, LumiNewProject, LumiStyles, LumiNewUnit, LumiData, LumiTemplates;
 {$ENDREGION}
 
 type
@@ -9996,6 +9987,30 @@ begin
     end;
 end;
 
+var
+  GHighlighterKinds: TStringList;
+
+function HighlighterKinds: TStrings;
+begin
+  if GHighlighterKinds = nil then
+  begin
+    GHighlighterKinds := TStringList.Create;
+    GHighlighterKinds.CaseSensitive := False;
+    for var FileName in [LumiDataFile('filetypes.json'), ExtractFilePath(UserTemplatesFolder) + 'filetypes.json'] do
+    begin
+      if (FileName = '') or not FileExists(FileName) then
+        Continue;
+      var Doc := autofree ParseJsonObject(TFile.ReadAllText(FileName, TEncoding.UTF8));
+      if (Doc = nil) or (Doc.Types['highlighters'] <> jdtObject) then
+        Continue;
+      var Map := Doc.O['highlighters'];
+      for var I := 0 to Map.Count - 1 do
+        GHighlighterKinds.Values[LowerCase(Map.Names[I])] := Map.S[Map.Names[I]];
+    end;
+  end;
+  Result := GHighlighterKinds;
+end;
+
 { the editor's syntax highlighter for a file (a name in Highlighters, without .json), '' for plain text }
 function HighlighterFor(const AFileName: string): string;
 begin
@@ -10003,10 +10018,7 @@ begin
   Result := RegisteredLanguageFor(AFileName);
   if Result <> '' then
     Exit;
-  var Extension := LowerCase(ExtractFileExt(AFileName));
-  for var Kind in HighlighterKinds do
-    if Kind[0] = Extension then
-      Exit(Kind[1]);
+  Result := HighlighterKinds.Values[LowerCase(ExtractFileExt(AFileName))];
 end;
 
 { where AText (a pattern when ARegex) is in ALine: 1-based, 0 when it is not }
@@ -20162,6 +20174,7 @@ initialization
 
 finalization
   FreeAndNil(GCommandWhen);
+  FreeAndNil(GHighlighterKinds);
   FreeAndNil(CoreUnits);
 
 end.
