@@ -217,6 +217,26 @@ begin
     Found := Found + Format('%s:%d,%d ', [Local.Name, Local.Line, Local.Column]);
   Check('locals of lambdas', Found = 'F:3,7 P:4,11 X:4,26 _:4,29 ', Found);
   Check('blocks: a match without its end', Body('match A of 1: B;') <> '');
+
+  { fields with an initial value and the properties named after them }
+  var ClassText := 'unit A;'#10'interface'#10'type'#10'  TA = class'#10'  private'#10'    FAge: Integer := 0;'#10'    FA, FB: string = ''x = y'';'#10 +
+    '    FList: TList<Integer>;'#10'  public'#10'    property Age;'#10'    property B write SetB;'#10'    property List; readonly;'#10 +
+    '    property Align;'#10'    property Port: Integer = 80;'#10'  end;'#10'implementation'#10'end.';
+  var Members := '';
+  var Outline := ParseOutline(ClassText);
+  try
+    for var Node in Outline.Types do
+      for var I := 0 to Node.Count - 1 do
+        Members := Members + Node[I].Name + ':' + Node[I].Detail + ' ';
+  finally
+    Outline.Free;
+  end;
+  Check('short properties', Members =
+    'FAge:Integer FA:string FB:string FList:TList<Integer> Age:Integer B:string List:TList<Integer> Align: Port:Integer ', Members);
+  var Errors := '';
+  for var Each in QuickSyntaxErrors(ClassText) do
+    Errors := Errors + Each.Message + ' ';
+  Check('short properties: no syntax errors', Errors = '', Errors);
 end;
 
 procedure CheckScopes;

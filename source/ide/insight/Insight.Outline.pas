@@ -624,6 +624,16 @@ begin
   Result.EndLine := Tokens[Max(0, Position - 1)].Line;
 end;
 
+{ a field's or a property's type without the value it starts with: Integer := 0, String = 'x' }
+function WithoutInitialValue(const AType: string): string;
+begin
+  var Equals := Pos('=', AType);
+  Result := AType;
+  if Equals > 0 then
+    Result := Copy(AType, 1, Equals - 1).TrimRight([':', ' ', #9, #13, #10]);
+  Result := Trim(Result);
+end;
+
 procedure TOutlineParser.ParseStructureBody(ANode: TOutlineNode; AIsInterface: Boolean);
 begin
   { members until the end that closes ANode }
@@ -702,8 +712,13 @@ begin
         for var Stop in [' read', ' write', ' index', ' default', ' stored', ' implements', ' nodefault', ';'] do
           if Pos(Stop, TypeText) > 0 then
             TypeText := Trim(Copy(TypeText, 1, Pos(Stop, TypeText) - 1));
-        Prop.Detail := TypeText;
-      end;
+        Prop.Detail := WithoutInitialValue(TypeText);
+      end
+      { property Age; the one of the field FAge, when the type has it }
+      else if not Head.StartsWith('[') then
+        for var I := 0 to ANode.Count - 1 do
+          if (ANode[I].Kind = okField) and SameText(ANode[I].Name, 'F' + Prop.Name) then
+            Prop.Detail := ANode[I].Detail;
       { default; after an array property }
       if IsWord('default') and Peek.IsWord(';') then
       begin
@@ -767,7 +782,7 @@ begin
         for var Field in Names do
         begin
           var Node := ANode.Add(okField, Field.Text, Field.Line, Field.Column);
-          Node.Detail := Trim(TypeText);
+          Node.Detail := WithoutInitialValue(TypeText);
           Node.Visibility := Visibility;
           Node.IsClassMember := IsClassMember;
         end;
