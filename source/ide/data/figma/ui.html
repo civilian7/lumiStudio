@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html>
+<body style="font: 13px sans-serif; margin: 12px">
+  <p>lumiStudio: form designer &gt; right click &gt; Export to Figma</p>
+  <input type="file" id="file" accept=".json" multiple>
+  <p>Changed here? Save them, then: lumi form apply, or Import from Figma in the designer.</p>
+  <button id="export">Export changes</button>
+  <script>
+    document.getElementById('export').onclick = () => parent.postMessage({ pluginMessage: { command: 'export' } }, '*');
+    onmessage = (event) => {
+      const message = event.data.pluginMessage;
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(new Blob([message.text], { type: 'application/json' }));
+      link.download = message.name;
+      link.click();
+    };
+    document.getElementById('file').onchange = async (event) => {
+      for (const file of event.target.files)
+        parent.postMessage({ pluginMessage: { name: file.name, text: await file.text() } }, '*');
+    };
+  </script>
+</body>
+</html>

@@ -23,6 +23,7 @@
 
 - [폼 파일(.form) 문법 요약](form-syntax.md)
 - [앱을 여러 언어로 만들기](app-languages.md)
+- [폼 디자이너에서 배치하기](form-designer.md)
 - [입력 화면](data-entry.md)
 - [입력 폼의 칸 배치](fields.md)
 - [저절로 닫히는 대화상자](dialogs.md)

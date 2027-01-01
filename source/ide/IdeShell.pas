@@ -1516,7 +1516,7 @@ uses
   Vcl.Themes, Vcl.Color, Vcl.InputDialog, Vcl.Inspector.Dialogs, Vcl.ActionList, Vcl.ShortCuts, Insight.Format, LumiFormat,
   Vcl.MarkdownViewer, Vcl.LogViewer, System.Process, Vcl.Svg, Vcl.Glyphs, Vcl.FormFile.Design,
   System.Async, System.AtomicFile, System.Hash, Net.Http.Proxy, Net.Http.Client, Net.HttpRequest, Vcl.Shell.DragFiles, Vcl.TextEditor.KeyCommands, Insight.Syntax, Insight.Inspections, Vcl.TextEditor.CodeFolding.Ranges, IdeThemes, IdeStrings, IdeLanguageTexts,
-  IdeDesignArea, IdeFiles, LumiProjectFile, LumiTarget, LumiInstaller, LumiDocs, Vcl.Bevel, IdeToolPaths, System.Generics.Defaults, System.RipGrep, System.Hangul, IdeTermFix, Insight.TermFix, IdeStandardActions, LumiNewProject, LumiStyles, LumiNewUnit, LumiData, LumiTemplates;
+  IdeDesignArea, IdeFiles, LumiProjectFile, LumiTarget, LumiInstaller, LumiDocs, Vcl.Bevel, IdeToolPaths, System.Generics.Defaults, System.RipGrep, System.Hangul, IdeTermFix, Insight.TermFix, IdeStandardActions, LumiNewProject, LumiStyles, LumiNewUnit, LumiData, LumiTemplates, Vcl.Designer.Layout;
 {$ENDREGION}
 
 type
@@ -3663,6 +3663,86 @@ begin
     procedure(ACall: TCommandCall) begin StartPage.FillWelcome; end, 'view', '', '', '', Self);
   RegisterCommand('designer.replaceClass', function: string begin Result := SRes(@SReplaceClassMenu); end,
     procedure(ACall: TCommandCall) begin FormDesigner.ReplaceClassDialog; end, 'designer', '', '', '', Self);
+  { CnPack's and GExperts' arranging (Vcl.Designer.Layout) }
+  RegisterCommand('designer.space.acrossMore', function: string begin Result := SRes(@SLayoutAcrossMore); end,
+    procedure(ACall: TCommandCall) begin if Assigned(FormDesigner.ActiveDesign) then SpaceSelection(FormDesigner.ActiveDesign.Designer, True, dgMore, Options.GridSize); end,
+    'designer', '', '', '', Self);
+  RegisterCommand('designer.space.acrossLess', function: string begin Result := SRes(@SLayoutAcrossLess); end,
+    procedure(ACall: TCommandCall) begin if Assigned(FormDesigner.ActiveDesign) then SpaceSelection(FormDesigner.ActiveDesign.Designer, True, dgLess, Options.GridSize); end,
+    'designer', '', '', '', Self);
+  RegisterCommand('designer.space.acrossNone', function: string begin Result := SRes(@SLayoutAcrossNone); end,
+    procedure(ACall: TCommandCall) begin if Assigned(FormDesigner.ActiveDesign) then SpaceSelection(FormDesigner.ActiveDesign.Designer, True, dgNone, 0); end,
+    'designer', '', '', '', Self);
+  RegisterCommand('designer.space.downMore', function: string begin Result := SRes(@SLayoutDownMore); end,
+    procedure(ACall: TCommandCall) begin if Assigned(FormDesigner.ActiveDesign) then SpaceSelection(FormDesigner.ActiveDesign.Designer, False, dgMore, Options.GridSize); end,
+    'designer', '', '', '', Self);
+  RegisterCommand('designer.space.downLess', function: string begin Result := SRes(@SLayoutDownLess); end,
+    procedure(ACall: TCommandCall) begin if Assigned(FormDesigner.ActiveDesign) then SpaceSelection(FormDesigner.ActiveDesign.Designer, False, dgLess, Options.GridSize); end,
+    'designer', '', '', '', Self);
+  RegisterCommand('designer.space.downNone', function: string begin Result := SRes(@SLayoutDownNone); end,
+    procedure(ACall: TCommandCall) begin if Assigned(FormDesigner.ActiveDesign) then SpaceSelection(FormDesigner.ActiveDesign.Designer, False, dgNone, 0); end,
+    'designer', '', '', '', Self);
+  RegisterCommand('designer.size.sameWidth', function: string begin Result := SRes(@SLayoutSameWidth); end,
+    procedure(ACall: TCommandCall) begin if Assigned(FormDesigner.ActiveDesign) then SameSizeAsFirst(FormDesigner.ActiveDesign.Designer, True); end,
+    'designer', '', '', '', Self);
+  RegisterCommand('designer.size.sameHeight', function: string begin Result := SRes(@SLayoutSameHeight); end,
+    procedure(ACall: TCommandCall) begin if Assigned(FormDesigner.ActiveDesign) then SameSizeAsFirst(FormDesigner.ActiveDesign.Designer, False); end,
+    'designer', '', '', '', Self);
+  RegisterCommand('designer.select.sameClass', function: string begin Result := SRes(@SLayoutSameClass); end,
+    procedure(ACall: TCommandCall) begin if Assigned(FormDesigner.ActiveDesign) then PickControls(FormDesigner.ActiveDesign.Designer, dpSameClass); end,
+    'designer', '', '', '', Self);
+  RegisterCommand('designer.select.siblings', function: string begin Result := SRes(@SLayoutSiblings); end,
+    procedure(ACall: TCommandCall) begin if Assigned(FormDesigner.ActiveDesign) then PickControls(FormDesigner.ActiveDesign.Designer, dpSiblings); end,
+    'designer', '', '', '', Self);
+  RegisterCommand('designer.select.children', function: string begin Result := SRes(@SLayoutChildren); end,
+    procedure(ACall: TCommandCall) begin if Assigned(FormDesigner.ActiveDesign) then PickControls(FormDesigner.ActiveDesign.Designer, dpChildren); end,
+    'designer', '', '', '', Self);
+  RegisterCommand('designer.attachLabels', function: string begin Result := SRes(@SLayoutAttachLabels); end,
+    procedure(ACall: TCommandCall) begin if Assigned(FormDesigner.ActiveDesign) then AttachLabels(FormDesigner.ActiveDesign.Designer); end,
+    'designer', '', '', '', Self);
+  RegisterCommand('designer.tabOrderByPlace', function: string begin Result := SRes(@SLayoutTabOrder); end,
+    procedure(ACall: TCommandCall) begin if Assigned(FormDesigner.ActiveDesign) then TabOrderByPlace(FormDesigner.ActiveDesign.Designer); end,
+    'designer', '', '', '', Self);
+  RegisterCommand('designer.wrapPanel', function: string begin Result := SRes(@SLayoutWrapPanel); end,
+    procedure(ACall: TCommandCall) begin if Assigned(FormDesigner.ActiveDesign) then WrapSelection(FormDesigner.ActiveDesign.Designer, 'TPanel'); end,
+    'designer', '', '', '', Self);
+  RegisterCommand('designer.wrapGroupBox', function: string begin Result := SRes(@SLayoutWrapGroupBox); end,
+    procedure(ACall: TCommandCall) begin if Assigned(FormDesigner.ActiveDesign) then WrapSelection(FormDesigner.ActiveDesign.Designer, 'TGroupBox'); end,
+    'designer', '', '', '', Self);
+  RegisterCommand('designer.fitToContents', function: string begin Result := SRes(@SLayoutFit); end,
+    procedure(ACall: TCommandCall) begin if Assigned(FormDesigner.ActiveDesign) then FitToContents(FormDesigner.ActiveDesign.Designer); end,
+    'designer', '', '', '', Self);
+  RegisterCommand('designer.bounds.copy', function: string begin Result := SRes(@SLayoutCopyBounds); end,
+    procedure(ACall: TCommandCall) begin if Assigned(FormDesigner.ActiveDesign) then CopyControlBounds(FormDesigner.ActiveDesign.Designer); end,
+    'designer', '', '', '', Self);
+  RegisterCommand('designer.bounds.pasteSize', function: string begin Result := SRes(@SLayoutPasteSize); end,
+    procedure(ACall: TCommandCall) begin if Assigned(FormDesigner.ActiveDesign) then PasteControlSize(FormDesigner.ActiveDesign.Designer); end,
+    'designer', '', '', '', Self);
+  RegisterCommand('designer.bounds.pastePosition', function: string begin Result := SRes(@SLayoutPastePosition); end,
+    procedure(ACall: TCommandCall) begin if Assigned(FormDesigner.ActiveDesign) then PasteControlPosition(FormDesigner.ActiveDesign.Designer); end,
+    'designer', '', '', '', Self);
+  RegisterCommand('designer.anchor.stretchAcross', function: string begin Result := SRes(@SLayoutAnchorAcross); end,
+    procedure(ACall: TCommandCall) begin if Assigned(FormDesigner.ActiveDesign) then AnchorSelection(FormDesigner.ActiveDesign.Designer, daStretchAcross); end,
+    'designer', '', '', '', Self);
+  RegisterCommand('designer.anchor.stretchBoth', function: string begin Result := SRes(@SLayoutAnchorBoth); end,
+    procedure(ACall: TCommandCall) begin if Assigned(FormDesigner.ActiveDesign) then AnchorSelection(FormDesigner.ActiveDesign.Designer, daStretchBoth); end,
+    'designer', '', '', '', Self);
+  RegisterCommand('designer.anchor.followRight', function: string begin Result := SRes(@SLayoutAnchorRight); end,
+    procedure(ACall: TCommandCall) begin if Assigned(FormDesigner.ActiveDesign) then AnchorSelection(FormDesigner.ActiveDesign.Designer, daFollowRight); end,
+    'designer', '', '', '', Self);
+  RegisterCommand('designer.anchor.followBottom', function: string begin Result := SRes(@SLayoutAnchorBottom); end,
+    procedure(ACall: TCommandCall) begin if Assigned(FormDesigner.ActiveDesign) then AnchorSelection(FormDesigner.ActiveDesign.Designer, daFollowBottom); end,
+    'designer', '', '', '', Self);
+  RegisterCommand('designer.anchor.reset', function: string begin Result := SRes(@SLayoutAnchorReset); end,
+    procedure(ACall: TCommandCall) begin if Assigned(FormDesigner.ActiveDesign) then AnchorSelection(FormDesigner.ActiveDesign.Designer, daTopLeft); end,
+    'designer', '', '', '', Self);
+  { the form as JSON for the Figma plugin in data\figma (Vcl.Designer.Figma) }
+  RegisterCommand('designer.exportFigma', function: string begin Result := SRes(@SExportFigma); end,
+    procedure(ACall: TCommandCall) begin FormDesigner.ExportFigma(ACall.ArgText('file')); ACall.Result := FormDesigner.ExportedFigma; end,
+    'designer', '', '', '', Self);
+  RegisterCommand('designer.importFigma', function: string begin Result := SRes(@SImportFigma); end,
+    procedure(ACall: TCommandCall) begin ACall.Result := FormDesigner.ImportFigma(ACall.ArgText('file')); end,
+    'designer', '', '', '', Self);
   { GExperts' Copy Component Names, CnPack's Find Component References, GExperts' Components to Code }
   RegisterCommand('designer.copyNames', function: string begin Result := SRes(@SDesignerCopyNames); end,
     procedure(ACall: TCommandCall)
