@@ -3989,6 +3989,9 @@ begin
   for var Index := 0 to AParent.ControlCount - 1 do
   begin
     var Child := AParent.Controls[Index];
+    { what is on a form being designed is the user's: its values go into the form file }
+    if csDesigning in Child.ComponentState then
+      Continue;
     if Child is TPageControl then
     begin
       var Pages := TPageControl(Child);

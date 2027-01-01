@@ -1041,6 +1041,77 @@ def review_added_and_deleted(ide):
     return wrong(until(lambda: os.path.exists(OTHER) and disk(OTHER) == FILES['Other.pas']), 'the deleted file is not back')
 
 
+def review_brings_line_breaks_back(ide):
+    """a program rewrote units (one of them not open) and a form with other line breaks, the text the same: Revert File
+    writes the old ones"""
+    open_review(ide)
+    before = {name: open(name, 'rb').read() for name in (OTHER, UNIT, FORM)}
+    for name, content in before.items():
+        with open(name, 'wb') as f:
+            f.write(content.replace(b'\r\n', b'\n'))
+    for name, content in before.items():
+        short = os.path.basename(name)
+        if listed(ide).get(short) != 'modified':
+            return short + ' is not listed'
+        answer_revert(ide, short, '예')
+        if not until(lambda: open(name, 'rb').read() == content):
+            return short + ' is not as at the baseline'
+    return wrong(not listed(ide), 'still listed: %s' % listed(ide))
+
+
+def page_control_keeps_its_look(ide):
+    """the IDE gives its own tab groups their look: a page control on a form being designed keeps what the form says"""
+    write(UNIT, FILES['Form1.pas'].replace('Vcl.Panel;', 'Vcl.Panel, Vcl.PageControl;').replace(
+        'Panel1: TPanel;', 'Panel1: TPanel;\n    Pages: TPageControl;\n    Plain: TPageControl;'))
+    write(FORM, FILES['Form1.form'][:-2] + '''  Pages: TPageControl {
+    Bounds = (40, 390, 200, 60)
+    TabStyle = tsPill
+    TabBarHeight = 36
+  }
+  Plain: TPageControl {
+    Bounds = (260, 390, 200, 60)
+  }
+}
+''')
+    ide.call('ide.openFile', path=FORM)
+    ide.show('form')
+    time.sleep(1.5)
+    ide.move_panel()
+    ide.press('Ctrl+S')
+    if not until(moved):
+        return 'the form is not written'
+    text = disk(FORM)
+    if 'TabStyle = tsPill' not in text or 'TabBarHeight = 36' not in text:
+        return 'the look of the page control is not the form\'s: ' + text
+    return wrong(text.count('TabBarHeight') == 1, 'the page control without a look of its own is given one')
+
+
+def unit_of_a_new_component(ide):
+    """a component from another unit: its unit goes to the end of the uses clause, past a comment with a semicolon, once"""
+    write(UNIT, FILES['Form1.pas'].replace('Classes, ', 'Classes { not; this }, '))
+    if not until(lambda: 'not; this' in ide.call('editor.text', path=UNIT)['text']):
+        return 'the unit written outside is not read'
+    ide.call('form.add', path=FORM, name='Clock', x=300, y=20, **{'class': 'TTimer'})
+    ide.move_panel()
+    clause = ide.call('editor.text', path=UNIT)['text'].replace('\r\n', '\n').split('uses\n')[1].split('\n\ntype')[0]
+    return wrong(clause == '  Classes { not; this }, Vcl.Forms, Vcl.Panel, Vcl.Timers;', 'the clause: ' + clause)
+
+
+def close_a_changed_form(ide):
+    """module.close, the form changed and its code not: an error, or with discard closed without a question"""
+    ide.move_panel()
+    listed_as = next(m for m in ide.call('module.list')['modules'] if m['path'].lower() == UNIT.lower())
+    if not listed_as['modified']:
+        return 'module.list does not say that the form has changes'
+    refused = ide.rpc('module.close', {'path': UNIT})
+    if 'error' not in refused:
+        return 'closed without discard'
+    ide.call('module.close', path=UNIT, discard=True)
+    if any(m['path'].lower() == UNIT.lower() for m in ide.call('module.list')['modules']):
+        return 'still open'
+    return wrong(not moved(), 'the change given up is written')
+
+
 def assistant_again(ide):
     """View > Tool Windows > AI Assistant with a command of the test's (no agent, nothing is sent anywhere): it starts
     again after it has ended, and the selection goes into its input without Enter"""
@@ -1389,7 +1460,8 @@ def project_file_being_written(ide):
 
 
 PATHS = [new_dialog_with_a_name, project_file_being_written, rename_the_open_project_folder, first_program, status_of_what_is_in_front, api_client_expert, target_platform, talk_in_the_run_panel, talk_in_the_run_panel_linux, review_reverts_a_file, review_reverts_one_change, review_keeps_unsaved_text,
-         review_added_and_deleted, assistant_again, windows_by_key, rename_in_the_code, property_words, sql_id_by_key, debugging, menu_designer, keys_with_nothing_to_do, leave_a_property_with_f12, save_typed_code, save_after_undo, save_form_from_its_code, save_code_from_its_form, save_all_files,
+         review_added_and_deleted, review_brings_line_breaks_back,
+         page_control_keeps_its_look, unit_of_a_new_component, close_a_changed_form, assistant_again, windows_by_key, rename_in_the_code, property_words, sql_id_by_key, debugging, menu_designer, keys_with_nothing_to_do, leave_a_property_with_f12, save_typed_code, save_after_undo, save_form_from_its_code, save_code_from_its_form, save_all_files,
          save_leaves_other_files, save_in_second_window, typing_on_the_form, typing_after_a_tab_change,
          save_while_typing_a_property, delete_key_while_typing_a_property, save_from_the_project_tree, find_and_find_again,
          undo_and_redo_on_the_form, palette_back_to_selecting, palette_clicks,
