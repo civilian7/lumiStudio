@@ -20376,6 +20376,16 @@ begin
     Exit;
   end;
 
+  { the key of Help > Help (F1): help on the name at the caret first, the help documents without one. The menu item
+    itself always opens the documents }
+  var HelpCommand := CommandForShortcut(Text);
+  if Assigned(HelpCommand) and SameText(HelpCommand.Name, 'help.documents') then
+  begin
+    ExecuteCommand('help.contents');
+    Handled := True;
+    Exit;
+  end;
+
   { an Alt+ key is no key down the window previews (ShellKeyDown): its command here, whatever is focused (user:
     Alt+F12 in a form's text did not go back to the form - the code editor had it). The form designer runs its
     own Alt+ keys }

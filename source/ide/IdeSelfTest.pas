@@ -1927,6 +1927,10 @@ begin
     TFile.WriteAllText(HelpFolder + 'eo\index.html', '');
     Check('help: the language', (HelpWithout = 'en') and (HelpLanguage(HelpFolder) = 'eo'), HelpWithout + ' ' + HelpLanguage(HelpFolder));
 
+    var HelpCommand := CommandForShortcut('F1');
+    Check('help: F1 on the menu item', Assigned(HelpCommand) and (HelpCommand.Name = 'help.documents'),
+      if Assigned(HelpCommand) then HelpCommand.Name else '');
+
     { the window: the same texts, a translation typed in the box, saved }
     ExecuteCommand('tools.languageEditor');
     Pump;

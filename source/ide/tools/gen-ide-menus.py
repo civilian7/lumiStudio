@@ -389,7 +389,7 @@ window|창(&W)|&Window|
   window.next|다음 창(&N)|&Next Window|Alt+End|windows
   window.list|창 목록(&L)...|Window &List...|Alt+0|pages
 help|도움말(&H)|&Help|
-  help.documents|도움말(&H)|lumiStudio &Help|
+  help.documents|도움말(&H)|lumiStudio &Help|F1
   -
   help.whatsNew|새 기능(&W)|&What's New|
   -
@@ -418,7 +418,7 @@ view.minimapLarge|큰 미니맵|Large Minimap|
 view.stickyScroll|고정 스크롤|Sticky Scroll|
 view.codeLens|코드 렌즈|Code Lens|
 view.parameterNames|매개변수 이름 힌트|Parameter Name Hints|
-help.contents|커서 위치 도움말|Help at the Caret|F1
+help.contents|커서 위치 도움말|Help at the Caret|
 help.bugReport|버그 보고서 만들기|Create Bug Report|
 view.markdownPreview|Markdown 미리 보기|Markdown Preview||markdown
 markdown.bold|굵게|Bold|Ctrl+B|markdownSource
