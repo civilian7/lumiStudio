@@ -74,7 +74,7 @@ uses
   LumiApiChanges, LumiApiClient, LumiLibraryApi, LumiTarball, LumiCi, LumiCiRun, LumiDfm, LumiMigrate,
   LumiMigrateUnit, LumiMigrateExtension, LumiAdapters, LumiNewProject, LumiClean, LumiApi, LumiMcpTools,
   LumiCommentLint, System.Process, Migrate.Cases, {$IFDEF LUMI_MIGRATE_EXTENSION}MigrateExtensionUnit, {$ENDIF} Insight.Inspections,
-  Insight.UnitGraph, Insight.Terms, Insight.TermFix, Insight.Format, LumiTemplates, LumiStyles, LumiAdvice, LumiAdd, LumiProjectEdit, LumiDebug, LumiDoctor;
+  Insight.UnitGraph, Insight.Terms, Insight.TermFix, Insight.Format, LumiTemplates, LumiFigma, LumiStyles, LumiAdvice, LumiAdd, LumiProjectEdit, LumiDebug, LumiDoctor;
 
 type
   TDiag = record
@@ -11472,17 +11472,78 @@ end;
 { lumi form schema [Class ...] | check File.form ... [--json] | fmt File.form ... [--write | --check]:
   the form files without a program built or run - the design host (bin\lumidesign) loads the design packages
   and answers (help/form-syntax.md) }
+{ lumi form apply changes.json: what was changed in Figma (the plugin's Export changes) put into the form file,
+  which is then checked; --check only says what would change }
+procedure ApplyFormChanges;
+begin
+  var ChangesFile := '';
+  var FormFile := '';
+  var Check := False;
+  for var I := 3 to ParamCount do
+    if ParamStr(I).StartsWith('--form=') then
+      FormFile := ExpandFileName(Copy(ParamStr(I), Length('--form=') + 1, MaxInt))
+    else if ParamStr(I) = '--check' then
+      Check := True
+    else if not ParamStr(I).StartsWith('--') then
+      ChangesFile := ExpandFileName(ParamStr(I));
+  if ChangesFile = '' then
+  begin
+    WriteLn('usage: lumi form apply <changes.lumifigma-changes.json> [--form=File.form] [--check]');
+    Halt(2);
+  end;
+  var Changes := TFile.ReadAllText(ChangesFile, TEncoding.UTF8);
+  var Name := FigmaChangesForm(Changes);
+  if FormFile = '' then
+  begin
+    var Found: TArray<string> := nil;
+    for var Candidate in TDirectory.GetFiles(GetCurrentDir, '*.form', TSearchOption.soAllDirectories) do
+      { what is built, under this folder's own out, is not a source }
+      if not (PathDelim + ExtractRelativePath(IncludeTrailingPathDelimiter(GetCurrentDir), Candidate).ToLower)
+        .Contains(PathDelim + 'out' + PathDelim) and
+        TRegEx.IsMatch(TFile.ReadAllText(Candidate, TEncoding.UTF8), '(?m)^form\s+' + Name + '\s*:') then
+        Found := Found + [Candidate];
+    if Length(Found) <> 1 then
+    begin
+      WriteLn(if Found = nil then 'no form file here declares the form ' + Name + ': name it with --form=File.form'
+        else 'several form files declare the form ' + Name + ', name one with --form=: ' + string.Join(', ', Found));
+      Halt(1);
+    end;
+    FormFile := Found[0];
+  end;
+  var Before := TFile.ReadAllText(FormFile, TEncoding.UTF8);
+  var Report: TArray<string>;
+  var After := ApplyFigmaChanges(Before, Changes, Report);
+  WriteLn(FormFile);
+  for var Line in Report do
+    WriteLn('  ', Line);
+  if After = Before then
+  begin
+    WriteLn('nothing to change');
+    Halt(0);
+  end;
+  if Check then
+    Halt(0);
+  TFile.WriteAllText(FormFile, After, TEncoding.UTF8);
+  var Output: string;
+  var Code := RunTool(ExtractFilePath(ParamStr(0)) + 'lumidesign.exe', ['formcheck', FormFile], GetCurrentDir, Output);
+  Write(Output);
+  Halt(Code);
+end;
+
 procedure FormCommand;
 var
   Output: string;
 begin
   var Sub := LowerCase(ParamStr(2));
+  if Sub = 'apply' then
+    ApplyFormChanges;
   var HostCommand := if Sub = 'check' then 'formcheck' else if Sub = 'layout' then 'formlayout' else if Sub = 'shot' then 'formshot' else Sub;
   if (HostCommand <> 'schema') and (HostCommand <> 'formcheck') and (HostCommand <> 'formlayout') and
     (HostCommand <> 'formshot') and (HostCommand <> 'fmt') then
   begin
     WriteLn('usage: lumi form schema [Class[.Property] ...] [--brief] | lumi form check File.form ... [--json] | ' +
-      'lumi form layout File.form|File.css ... [--json] | lumi form shot File.form ... [--out=folder] | lumi form fmt File.form ... [--write | --check]');
+      'lumi form layout File.form|File.css ... [--json] | lumi form shot File.form ... [--out=folder] | lumi form fmt File.form ... [--write | --check] | ' +
+      'lumi form apply <changes.json> [--form=File.form] [--check]');
     Halt(2);
   end;
   var Args: array of string := [HostCommand];
@@ -11777,12 +11838,14 @@ begin
 end;
 
 { lumi run --shot[=folder] [--shot-delay=ms]: the built program started off the screen, its open forms saved as
-  pictures (the runtime's --lumi-shot), and it ends. False: not asked for }
-function ShotFolderAsked(out AFolder: string; out ADelay: Integer): Boolean;
+  pictures (the runtime's --lumi-shot), and it ends; --figma[=folder] instead: as files for the Figma plugin in
+  data\figma. False: not asked for }
+function ShotFolderAsked(out AFolder: string; out ADelay: Integer; out AFigma: Boolean): Boolean;
 begin
   Result := False;
   AFolder := '';
   ADelay := 1500;
+  AFigma := False;
   for var I := 2 to ParamCount do
   begin
     var Arg := ParamStr(I);
@@ -11793,27 +11856,37 @@ begin
       Result := True;
       AFolder := Copy(Arg, Length('--shot=') + 1, MaxInt);
     end
+    else if (Arg = '--figma') or Arg.StartsWith('--figma=') then
+    begin
+      Result := True;
+      AFigma := True;
+      AFolder := Copy(Arg, Length('--figma=') + 1, MaxInt);
+    end
     else if Arg.StartsWith('--shot-delay=') then
       ADelay := StrToIntDef(Copy(Arg, Length('--shot-delay=') + 1, MaxInt), ADelay);
   end;
 end;
 
-procedure TakeRunShots(const AExe, ADir, AFolder: string; ADelay: Integer);
+procedure TakeRunShots(const AExe, ADir, AFolder: string; ADelay: Integer; AFigma: Boolean);
 begin
-  var Folder := ExpandFileName(if AFolder <> '' then AFolder else BuildDir + 'shots');
+  var Folder := ExpandFileName(if AFolder <> '' then AFolder else BuildDir + (if AFigma then 'figma' else 'shots'));
   ForceDirectories(Folder);
   { only the pictures of the run before: the folder may hold the user's own }
   var List := IncludeTrailingPathDelimiter(Folder) + 'shot-list.txt';
   if FileExists(List) then
     for var Old in TFile.ReadAllLines(List) do
-      if (Old <> '') and (ExtractFileName(Old) = Old) and SameText(ExtractFileExt(Old), '.png') then
+      if (Old <> '') and (ExtractFileName(Old) = Old) and
+        (SameText(ExtractFileExt(Old), '.png') or Old.ToLower.EndsWith('.lumifigma.json')) then
         DeleteFile(IncludeTrailingPathDelimiter(Folder) + Old);
   DeleteFile(List);
   DeleteFile(IncludeTrailingPathDelimiter(Folder) + 'shot-error.txt');
   var Output: RawByteString;
   var Stopped := False;
   { the program says nothing: the silence allowed is the whole run }
-  RunCapture(AExe, ['--lumi-shot=' + Folder, '--lumi-shot-delay=' + IntToStr(ADelay)] + ProgramArguments, ADir, True, nil,
+  var Arguments: TArray<string> := ['--lumi-shot=' + Folder, '--lumi-shot-delay=' + IntToStr(ADelay)];
+  if AFigma then
+    Arguments := Arguments + ['--lumi-figma'];
+  RunCapture(AExe, Arguments + ProgramArguments, ADir, True, nil,
     Output, ADelay + 30000, @Stopped);
   if Stopped then
     raise Exception.Create('no picture: the program did not come to its message loop');
@@ -11824,7 +11897,10 @@ begin
     raise Exception.Create('no picture: the program ended without a form shown');
   for var Picture in TFile.ReadAllLines(List) do
     if Picture <> '' then
-      Say('  picture: ' + IncludeTrailingPathDelimiter(Folder) + Picture);
+      Say((if AFigma then '  figma: ' else '  picture: ') + IncludeTrailingPathDelimiter(Folder) + Picture);
+  if AFigma then
+    Say('  in Figma desktop: Plugins > Development > Import plugin from manifest, ' +
+      ExtractFilePath(ParamStr(0)) + 'data\figma\manifest.json');
 end;
 
 { lumi version [--json]: this lumi, where it is, and the compiler it builds with }
@@ -12022,7 +12098,8 @@ begin
     else if Arg = '--stop-running' then StopRunning := True
     else if (Command = 'lint') and (Arg = '--comments') then
     { read by ShotFolderAsked }
-    else if (Command = 'run') and ((Arg = '--shot') or Arg.StartsWith('--shot=') or Arg.StartsWith('--shot-delay=')) then
+    else if (Command = 'run') and ((Arg = '--shot') or Arg.StartsWith('--shot=') or Arg.StartsWith('--shot-delay=') or
+      (Arg = '--figma') or Arg.StartsWith('--figma=')) then
     else if Arg = '--eject' then PackageEject := True
     else if (Command = 'ci') and (Arg = '--force') then CiForce := True
     else if (Command = 'ci') and Arg.StartsWith('--commit=') then CiOptions.Commit := Copy(Arg, Length('--commit=') + 1, MaxInt)
@@ -12282,10 +12359,11 @@ begin
     begin
       var ShotFolder: string;
       var ShotDelay: Integer;
+      var ShotFigma: Boolean;
       if (Command <> 'build') and (Command <> 'check') and (Command <> 'run') and
         not ((Command = 'package') and IsServiceProject) then
         raise ENotForTarget.Create('a project for Linux is for lumi build, check and run, not for lumi ' + Command);
-      if (Command = 'run') and ShotFolderAsked(ShotFolder, ShotDelay) then
+      if (Command = 'run') and ShotFolderAsked(ShotFolder, ShotDelay, ShotFigma) then
         raise ENotForTarget.Create('a program for Linux has no screen to take a picture of: lumi run without --shot');
       if (Command = 'run') and (WslDistribution('') = '') then
         raise ENotForTarget.Create('a program for Linux runs in WSL here, and there is no Linux distribution: wsl --install');
@@ -12435,8 +12513,9 @@ begin
       begin
         var ShotFolder: string;
         var ShotDelay: Integer;
-        if ShotFolderAsked(ShotFolder, ShotDelay) then
-          TakeRunShots(OutputExe, OutDir, ShotFolder, ShotDelay)
+        var ShotFigma: Boolean;
+        if ShotFolderAsked(ShotFolder, ShotDelay, ShotFigma) then
+          TakeRunShots(OutputExe, OutDir, ShotFolder, ShotDelay, ShotFigma)
         else if Target = btLinux64 then
         begin
           { a console program: what it says is what it was run for }

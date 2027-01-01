@@ -2377,11 +2377,20 @@ Vcl.Db.Design.SCancel=Cancelar
 Vcl.Db.Design.STemplate=Diseño de pantalla
 Vcl.Db.Design.STplGrid=Lista
 Vcl.Db.Design.STplForm=Formulario de entrada
-Vcl.Db.Design.STplMasterDetail=Maestro-detalle
+Vcl.Db.Design.STplListAbove=Lista arriba, campos abajo
 Vcl.Db.Design.SNavigator=Navegador de datos arriba
-Vcl.Db.Design.STwoColumns=Dos columnas de entradas
+Vcl.Db.Design.SInputColumns=Columnas de campos
 Vcl.Db.Design.SNoCaptionStore=Este dataset no tiene dónde guardar nombres (no tiene FieldLabels ni campos definidos).
 Vcl.Db.Design.SPlaced=Se colocaron %d campos en el formulario.
+Vcl.Db.Design.STplListBeside=Lista a la izquierda, campos a la derecha
+Vcl.Db.Design.STplTabs=Pestañas (lista / detalle)
+Vcl.Db.Design.SUp=Subir
+Vcl.Db.Design.SDown=Bajar
+Vcl.Db.Design.STabList=Lista
+Vcl.Db.Design.STabDetail=Detalle
+Vcl.Db.Design.SPartInput=Campos
+Vcl.Db.Design.SPartNavigator=Navegador
+Vcl.Db.Design.SModuleCaptions=El conjunto de datos está en un módulo de datos, así que los nombres no se guardan allí. Los controles puestos en el formulario los usan.
 
 Vcl.OleControl.Design.SOleProperties=Páginas de propiedades...
 

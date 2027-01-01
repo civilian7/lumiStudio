@@ -678,6 +678,38 @@ resourcestring
   SAlignBarCenters = '가로 가운데 맞춤';
   SAlignBarCenterAcross = '창에서 가로 가운데';
   SAlignBarSpaceAcross = '가로 같은 간격';
+  SImportFigma = 'Figma에서 가져오기...';
+  SImportFigmaNothing = '바꿀 것이 없습니다.';
+  SExportFigma = 'Figma로 내보내기...';
+  SExportFigmaDone = 'Figma용 파일을 저장했습니다: %s. Figma 데스크톱에서 Plugins > Development > Import plugin from manifest 로 %s 를 한 번 등록한 뒤, 플러그인에서 이 파일을 여세요.';
+  SLayoutAcrossMore = '가로 간격 늘리기';
+  SLayoutAcrossLess = '가로 간격 줄이기';
+  SLayoutAcrossNone = '가로 간격 없애기';
+  SLayoutDownMore = '세로 간격 늘리기';
+  SLayoutDownLess = '세로 간격 줄이기';
+  SLayoutDownNone = '세로 간격 없애기';
+  SLayoutSameWidth = '첫 선택과 같은 폭';
+  SLayoutSameHeight = '첫 선택과 같은 높이';
+  SLayoutSameClass = '같은 클래스 모두 선택';
+  SLayoutSiblings = '형제 모두 선택';
+  SLayoutChildren = '자식 모두 선택';
+  SLayoutAttachLabels = '라벨을 입력 칸에 연결';
+  SLayoutTabOrder = '위치순으로 탭 순서';
+  SLayoutWrapPanel = 'Panel로 감싸기';
+  SLayoutWrapGroupBox = 'GroupBox로 감싸기';
+  SLayoutFit = '내용에 맞춰 크기 조절';
+  SLayoutCopyBounds = '위치·크기 복사';
+  SLayoutPasteSize = '크기 붙여넣기';
+  SLayoutPastePosition = '위치 붙여넣기';
+  SLayoutAnchorAcross = '폭 따라 늘이기';
+  SLayoutAnchorBoth = '사방 따라 늘이기';
+  SLayoutAnchorRight = '오른쪽 따라가기';
+  SLayoutAnchorBottom = '아래 따라가기';
+  SLayoutAnchorReset = '앵커 기본값';
+  SLayoutMenuSpacing = '간격';
+  SLayoutMenuSelect = '선택';
+  SLayoutMenuAnchor = '앵커';
+  SLayoutMenuArrange = '정리';
   SAlignBarRights = '오른쪽 가장자리 맞춤';
   SAlignBarTops = '위쪽 가장자리 맞춤';
   SAlignBarMiddles = '세로 가운데 맞춤';
@@ -1465,7 +1497,7 @@ uses
 {$ENDREGION}
 
 const
-  IdeStringItems: array[0..1436] of TResStringItem = (
+  IdeStringItems: array[0..1468] of TResStringItem = (
     (Res: @SOutsideReviewRevert; Name: 'SOutsideReviewRevert'),
     (Res: @SOutsideReviewBaseline; Name: 'SOutsideReviewBaseline'),
     (Res: @SRepositoryPlace; Name: 'SRepositoryPlace'),
@@ -2131,6 +2163,38 @@ const
     (Res: @SAlignBarCenters; Name: 'SAlignBarCenters'),
     (Res: @SAlignBarCenterAcross; Name: 'SAlignBarCenterAcross'),
     (Res: @SAlignBarSpaceAcross; Name: 'SAlignBarSpaceAcross'),
+    (Res: @SImportFigma; Name: 'SImportFigma'),
+    (Res: @SImportFigmaNothing; Name: 'SImportFigmaNothing'),
+    (Res: @SExportFigma; Name: 'SExportFigma'),
+    (Res: @SExportFigmaDone; Name: 'SExportFigmaDone'),
+    (Res: @SLayoutAcrossMore; Name: 'SLayoutAcrossMore'),
+    (Res: @SLayoutAcrossLess; Name: 'SLayoutAcrossLess'),
+    (Res: @SLayoutAcrossNone; Name: 'SLayoutAcrossNone'),
+    (Res: @SLayoutDownMore; Name: 'SLayoutDownMore'),
+    (Res: @SLayoutDownLess; Name: 'SLayoutDownLess'),
+    (Res: @SLayoutDownNone; Name: 'SLayoutDownNone'),
+    (Res: @SLayoutSameWidth; Name: 'SLayoutSameWidth'),
+    (Res: @SLayoutSameHeight; Name: 'SLayoutSameHeight'),
+    (Res: @SLayoutSameClass; Name: 'SLayoutSameClass'),
+    (Res: @SLayoutSiblings; Name: 'SLayoutSiblings'),
+    (Res: @SLayoutChildren; Name: 'SLayoutChildren'),
+    (Res: @SLayoutAttachLabels; Name: 'SLayoutAttachLabels'),
+    (Res: @SLayoutTabOrder; Name: 'SLayoutTabOrder'),
+    (Res: @SLayoutWrapPanel; Name: 'SLayoutWrapPanel'),
+    (Res: @SLayoutWrapGroupBox; Name: 'SLayoutWrapGroupBox'),
+    (Res: @SLayoutFit; Name: 'SLayoutFit'),
+    (Res: @SLayoutCopyBounds; Name: 'SLayoutCopyBounds'),
+    (Res: @SLayoutPasteSize; Name: 'SLayoutPasteSize'),
+    (Res: @SLayoutPastePosition; Name: 'SLayoutPastePosition'),
+    (Res: @SLayoutAnchorAcross; Name: 'SLayoutAnchorAcross'),
+    (Res: @SLayoutAnchorBoth; Name: 'SLayoutAnchorBoth'),
+    (Res: @SLayoutAnchorRight; Name: 'SLayoutAnchorRight'),
+    (Res: @SLayoutAnchorBottom; Name: 'SLayoutAnchorBottom'),
+    (Res: @SLayoutAnchorReset; Name: 'SLayoutAnchorReset'),
+    (Res: @SLayoutMenuSpacing; Name: 'SLayoutMenuSpacing'),
+    (Res: @SLayoutMenuSelect; Name: 'SLayoutMenuSelect'),
+    (Res: @SLayoutMenuAnchor; Name: 'SLayoutMenuAnchor'),
+    (Res: @SLayoutMenuArrange; Name: 'SLayoutMenuArrange'),
     (Res: @SAlignBarRights; Name: 'SAlignBarRights'),
     (Res: @SAlignBarTops; Name: 'SAlignBarTops'),
     (Res: @SAlignBarMiddles; Name: 'SAlignBarMiddles'),

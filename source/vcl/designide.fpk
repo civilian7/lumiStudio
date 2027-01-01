@@ -18,6 +18,7 @@ contains
   Vcl.FormFile.Design,
   Vcl.FormFile.Surface,
   Vcl.Designer,
+  Vcl.Designer.Layout,
   Vcl.Designer.Editors;
 
 end.

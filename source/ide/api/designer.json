@@ -25,6 +25,110 @@
         "description": "the new components name"
       }
     },
+    "designer.space.acrossMore": {
+      "description": "Increase horizontal spacing"
+    },
+    "designer.space.acrossLess": {
+      "description": "Decrease horizontal spacing"
+    },
+    "designer.space.acrossNone": {
+      "description": "Remove horizontal spacing"
+    },
+    "designer.space.downMore": {
+      "description": "Increase vertical spacing"
+    },
+    "designer.space.downLess": {
+      "description": "Decrease vertical spacing"
+    },
+    "designer.space.downNone": {
+      "description": "Remove vertical spacing"
+    },
+    "designer.size.sameWidth": {
+      "description": "Same width as first selected"
+    },
+    "designer.size.sameHeight": {
+      "description": "Same height as first selected"
+    },
+    "designer.select.sameClass": {
+      "description": "Select all of this class"
+    },
+    "designer.select.siblings": {
+      "description": "Select siblings"
+    },
+    "designer.select.children": {
+      "description": "Select children"
+    },
+    "designer.attachLabels": {
+      "description": "Attach labels to inputs"
+    },
+    "designer.tabOrderByPlace": {
+      "description": "Tab order by position"
+    },
+    "designer.wrapPanel": {
+      "description": "Wrap in Panel"
+    },
+    "designer.wrapGroupBox": {
+      "description": "Wrap in GroupBox"
+    },
+    "designer.fitToContents": {
+      "description": "Size to contents"
+    },
+    "designer.bounds.copy": {
+      "description": "Copy position and size"
+    },
+    "designer.bounds.pasteSize": {
+      "description": "Paste size"
+    },
+    "designer.bounds.pastePosition": {
+      "description": "Paste position"
+    },
+    "designer.anchor.stretchAcross": {
+      "description": "Stretch with width"
+    },
+    "designer.anchor.stretchBoth": {
+      "description": "Stretch both ways"
+    },
+    "designer.anchor.followRight": {
+      "description": "Follow the right edge"
+    },
+    "designer.anchor.followBottom": {
+      "description": "Follow the bottom edge"
+    },
+    "designer.anchor.reset": {
+      "description": "Reset anchors"
+    },
+    "designer.exportFigma": {
+      "description": "Export the form for Figma: a .lumifigma.json the plugin in data\\figma opens",
+      "args": {
+        "type": "object",
+        "properties": {
+          "file": {
+            "type": "string",
+            "description": "the file to write (none: a dialog asks)"
+          }
+        }
+      },
+      "result": {
+        "type": "string",
+        "description": "the file written ('' cancelled)"
+      }
+    },
+    "designer.importFigma": {
+      "description": "Put the changes the Figma plugin exported (.lumifigma-changes.json) into the form, one undo step",
+      "args": {
+        "type": "object",
+        "properties": {
+          "file": {
+            "type": "string",
+            "description": "the changes file (none: a dialog asks)"
+          }
+        }
+      },
+      "result": {
+        "type": "string",
+        "description": "what was changed and what was not taken, a line each ('' cancelled)"
+      }
+    },
     "designer.align.bottoms": {
       "description": "Align bottom edges"
     },

@@ -53,6 +53,8 @@ bin\lumi run   <project> [-- args]  build and start the application;
                                    is shown and lumi ends with its exit code (--json: both in "program")
                                    --shot[=folder] [--shot-delay=ms]: the program runs off the screen, each form
                                    and dialog shown is saved as <name>.png (default out\...\shots) and it ends
+                                   --figma[=folder]: the same, each form as <name>.lumifigma.json for the Figma
+                                   plugin in bin\data\figma (default out\...\figma)
 bin\lumi client <service project | openapi.json> [--out=file] [--json]
                                    the unit that calls a service (Service projects below)
 bin\lumi header <library project> [--lang=pascal,c,csharp] [--out=dir] [--json]

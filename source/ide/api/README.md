@@ -111,22 +111,48 @@ Arguments: `name: type`, `?` when optional.
 | `designer.align.spaceAcross` | Space equally horizontally |  |  |
 | `designer.align.spaceDown` | Space equally vertically |  |  |
 | `designer.align.tops` | Align top edges |  |  |
+| `designer.anchor.followBottom` | Follow the bottom edge |  |  |
+| `designer.anchor.followRight` | Follow the right edge |  |  |
+| `designer.anchor.reset` | Reset anchors |  |  |
+| `designer.anchor.stretchAcross` | Stretch with width |  |  |
+| `designer.anchor.stretchBoth` | Stretch both ways |  |  |
 | `designer.arrangeModule` | Arrange the data module's components: each dataset with its data source beside it |  | moved: integer? |
+| `designer.attachLabels` | Attach labels to inputs |  |  |
+| `designer.bounds.copy` | Copy position and size |  |  |
+| `designer.bounds.pastePosition` | Paste position |  |  |
+| `designer.bounds.pasteSize` | Paste size |  |  |
 | `designer.copyAsCode` | Copy the selected components as the code that makes them at run time (form.toCode) to the clipboard |  |  |
 | `designer.copyNames` | Copy the selected components' names (one a line) to the clipboard; the result the same text |  |  |
+| `designer.exportFigma` | Export the form for Figma: a .lumifigma.json the plugin in data\figma opens | file: string? |  |
 | `designer.find` | Find components by name or description | text: string |  |
 | `designer.findReferences` | Find the selected component's name in the project's code and forms (Search Results); result {name, count} |  |  |
+| `designer.fitToContents` | Size to contents |  |  |
 | `designer.formText` | Form file text |  |  |
 | `designer.hideNonVisual` | Hide Non-Visual Components |  |  |
+| `designer.importFigma` | Put the changes the Figma plugin exported (.lumifigma-changes.json) into the form, one undo step | file: string? |  |
 | `designer.previewData` | Preview a query's data | component: string, params: string?, rows: integer? |  |
 | `designer.replaceClass` | Replace Class: the selected components' new class, chosen in a dialog (form.replaceClass) |  |  |
 | `designer.revertToInherited` | Revert to Inherited |  |  |
 | `designer.runVerb` | Run a component's verb, by its text | path: string?, component: string?, verb: string |  |
 | `designer.select` | Select a component | name: string |  |
+| `designer.select.children` | Select children |  |  |
+| `designer.select.sameClass` | Select all of this class |  |  |
+| `designer.select.siblings` | Select siblings |  |  |
 | `designer.setProperty` | Set a property | component: string?, property: string, value: string |  |
+| `designer.size.sameHeight` | Same height as first selected |  |  |
+| `designer.size.sameWidth` | Same width as first selected |  |  |
+| `designer.space.acrossLess` | Decrease horizontal spacing |  |  |
+| `designer.space.acrossMore` | Increase horizontal spacing |  |  |
+| `designer.space.acrossNone` | Remove horizontal spacing |  |  |
+| `designer.space.downLess` | Decrease vertical spacing |  |  |
+| `designer.space.downMore` | Increase vertical spacing |  |  |
+| `designer.space.downNone` | Remove vertical spacing |  |  |
 | `designer.state` | Designer state |  |  |
+| `designer.tabOrderByPlace` | Tab order by position |  |  |
 | `designer.verbs` | A component's verbs: its own (a component editor's), then the plugins' | path: string?, component: string? | component: string?, verbs: array? |
 | `designer.viewAsText` | View as Text |  |  |
+| `designer.wrapGroupBox` | Wrap in GroupBox |  |  |
+| `designer.wrapPanel` | Wrap in Panel |  |  |
 | `inspector.valueRect` | Inspector value cell | name: string, page: string? |  |
 
 ## desktop

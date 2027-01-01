@@ -96,7 +96,7 @@ const
     'terms|check and fix the words of screen texts against the glossary',
     'phrases|find and check the fixed sentences of messages',
     'manual|write the manual of a program from its forms',
-    'form|look at, check, draw and format .form files',
+    'form|look at, check, draw, format and change .form files',
     'report|check a report template and draw its pages',
     'ci|set up and run continuous integration',
     'api|what a type or routine of the platform declares',
@@ -138,6 +138,7 @@ const
     '*|kind|which kind',
     'run|shot|save the forms the program opens as pictures and end it',
     'run|shot-delay|milliseconds to wait before the pictures',
+    'run|figma|save the forms the program opens as files for the Figma plugin and end it',
     'run|--|what follows goes to the program',
     'debug|--|what follows goes to the program',
     'debug|break|stop at File.pas:line',
@@ -185,6 +186,7 @@ const
     'form|size|the size of the picture',
     'form|dark|the dark theme',
     'form|write|write the file back',
+    'form|form|the form file the changes go into (without: the one here declaring their form)',
     'ci|commit|this commit',
     'ci|fetch|fetch first',
     'ci|only-new|nothing when it ran already',
@@ -235,8 +237,8 @@ const
       Usage: '[project dir] [the options of build]'),
     (Command: 'check'; Action: ''; Options: BuildOptions; Least: 0; Most: 1;
       Usage: '[project dir] [--config=name] [--target=win64|linux64] [--json]'),
-    (Command: 'run'; Action: ''; Options: BuildOptions + 'stop-running shot? shot-delay= --'; Least: 0; Most: 1;
-      Usage: '[project dir] [--shot[=folder]] [--shot-delay=ms] [the options of build] [-- the program''s own arguments]'),
+    (Command: 'run'; Action: ''; Options: BuildOptions + 'stop-running shot? figma? shot-delay= --'; Least: 0; Most: 1;
+      Usage: '[project dir] [--shot[=folder]] [--figma[=folder]] [--shot-delay=ms] [the options of build] [-- the program''s own arguments]'),
     (Command: 'selftest'; Action: ''; Options: BuildOptions; Least: 0; Most: 1;
       Usage: '[project dir] [--json]'),
     (Command: 'tests'; Action: ''; Options: BuildOptions + 'changed? failed watch jobs= only= shuffle? hidden timeout= coverage junit= cobertura=';
@@ -301,6 +303,8 @@ const
       Usage: 'File.form ... [--out=folder] [--size=WxH] [--dark] [--json]'),
     (Command: 'form'; Action: 'fmt'; Options: 'json write check'; Least: 1; Most: -1;
       Usage: 'File.form ... [--write | --check]'),
+    (Command: 'form'; Action: 'apply'; Options: 'form= check'; Least: 1; Most: 1;
+      Usage: '<changes.lumifigma-changes.json> [--form=File.form] [--check]'),
     (Command: 'report'; Action: 'check'; Options: 'json'; Least: 1; Most: -1;
       Usage: 'File.lumireport ... [--json]'),
     (Command: 'report'; Action: 'shot'; Options: 'json out='; Least: 1; Most: -1;

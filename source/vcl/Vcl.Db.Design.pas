@@ -1,9 +1,10 @@
 unit Vcl.Db.Design;
 
-{ A data source's design-time screen tools, in the design package dcldbvcl: the field list (each field's display
-  name, the fields put on the form as labelled inputs) and the screen wizard (a grid, an input form or both, made
-  from a data set's fields). Both work on the data set the data source names; the controls they make are the
-  platform's data controls (Vcl.DbFieldControls picks the one a field type wants).
+{ A data source's design-time screen tools, in the design package dclvcldb: the field list (each field's display
+  name, the fields put on the form as labelled inputs) and the screen wizard (a list, an input form or both in one
+  of several layouts, made from a data set's fields). Both work on the data set the data source names, also one of a
+  data module (DataSet = ShopModule.Customers: the module is read while its fields are); the controls they make are
+  the platform's data controls (Vcl.DbFieldControls picks the one a field type wants).
 
   The display name is the field's DisplayLabel; a data set that keeps FieldLabels (the memory data sets, so a name
   survives the fields being made again each time the set opens) gets it there too. }
@@ -13,12 +14,15 @@ interface
 {$REGION 'uses'}
 uses
   System.Classes,
+  System.SysUtils,
   Data.DB,
+  Vcl.DBGrids,
   Vcl.Designer;
 {$ENDREGION}
 
 type
-  TScreenTemplate = (stGrid, stForm, stMasterDetail);
+  { the layouts the screen wizard makes: a list, inputs, the list above or left of the inputs, or each on a tab }
+  TScreenTemplate = (stGrid, stForm, stListAbove, stListBeside, stTabs);
 
   TDataSourceEditor = class(TComponentEditor)
   public
@@ -41,8 +45,14 @@ type
 
   TFieldSpecs = TArray<TFieldSpec>;
 
-{ the fields of the data set: its fields when it has them, else its field definitions }
+{ The fields of the data set: its fields when it has them, else its field definitions, else - a closed query that
+  reads only - those it has when opened for a moment. Empty when there are none; FieldsError says why when opening
+  failed }
 function FieldSpecsOf(ADataSet: TDataSet): TFieldSpecs;
+
+var
+  { what the last FieldSpecsOf could not open the data set for ('' nothing) }
+  FieldsError: string;
 
 const
   DataSetVerbCount = 2;
@@ -51,18 +61,28 @@ const
 function DataSetVerbName(AIndex: Integer): string;
 function DataSetVerbIcon(AIndex: Integer): string;
 procedure ExecuteDataSetVerb(ADesigner: TFormDesigner; ADataSet: TDataSet; AIndex: Integer);
+{ the same two verbs on a data source, whose data set may be a data module's }
+procedure ExecuteSourceVerb(ADesigner: TFormDesigner; ASource: TDataSource; AIndex: Integer);
 
-{ the screen the wizard makes: AFieldNames the fields of the inputs (none: all), ANavigator a data navigator on
-  top, AColumns the columns of inputs }
+{ Runs AUse with ASource's data set: its own, or the one of a data module it names, which is loaded for the time
+  of the call (AInModule). False: the source names none }
+function UseDataSetOf(ADesigner: TFormDesigner; ASource: TDataSource;
+  const AUse: TProc<TDataSet, Boolean>): Boolean;
+
+{ a grid column for each field the grid has none for yet; how many were added }
+function AddFieldColumns(AGrid: TCustomDBGrid; const ASpecs: TFieldSpecs): Integer;
+
+{ The screen the wizard makes on ADesigner's form, which is widened when the layout needs it: ASpecs the fields, in
+  the order they are shown; ADataSetName the base of the components' names; ANavigator a data navigator on top;
+  AColumns the columns of inputs }
 procedure MakeScreen(ADesigner: TFormDesigner; ASource: TDataSource; ATemplate: TScreenTemplate;
-  const AFieldNames: TArray<string>; ANavigator: Boolean; AColumns: Integer);
+  const ADataSetName: string; const ASpecs: TFieldSpecs; ANavigator: Boolean; AColumns: Integer);
 
 implementation
 
 {$REGION 'uses'}
 uses
-  System.SysUtils,
-  System.StrUtils,
+  System.Math,
   System.TypInfo,
   System.Lang,
   Vcl.Controls,
@@ -75,7 +95,12 @@ uses
   Vcl.ListView,
   Vcl.ScrollBox,
   Vcl.Splitter,
-  Vcl.DBGrids,
+  Vcl.Grid,
+  Vcl.DbMapping,
+  Vcl.PageControl,
+  Vcl.FormFile,
+  Vcl.Base.ExtCtrls,
+  Vcl.Panel,
   Vcl.DbNavigator,
   Vcl.DbFieldControls,
   Vcl.Base.Dialogs,
@@ -102,14 +127,23 @@ resourcestring
   STemplate = '화면 틀';
   STplGrid = '목록';
   STplForm = '입력 폼';
-  STplMasterDetail = '마스터-디테일';
-  SNavigator = '맨 위에 데이터 탐색 줄';
-  STwoColumns = '입력 칸 2열';
+  STplListAbove = '목록 위, 입력 아래';
+  SNavigator = '맨 위에 데이터 내비게이터';
+  SInputColumns = '입력 칸 열 수';
+  STplListBeside = '목록 왼쪽, 입력 오른쪽';
+  STplTabs = '탭(목록 / 상세)';
+  SUp = '위로';
+  SDown = '아래로';
+  STabList = '목록';
+  STabDetail = '상세';
+  SPartInput = '입력';
+  SPartNavigator = '내비게이터';
+  SModuleCaptions = '데이터셋이 데이터모듈에 있어 이름은 저장되지 않습니다. 폼에 놓는 컨트롤에는 쓰입니다.';
   SNoCaptionStore = '이 데이터셋에는 이름을 저장할 곳이 없습니다(FieldLabels 도, 정의된 필드도 없습니다).';
   SPlaced = '%d개 필드를 폼에 놓았습니다.';
 
 var
-  Strings_: array[0..22] of TResStringItem;
+  Strings_: array[0..31] of TResStringItem;
 
 const
   LABEL_W = 96;
@@ -135,35 +169,58 @@ begin
   end;
 end;
 
-{ the fields of the data set: its fields when it has them, else its field definitions }
+{ the fields as the data set has them now }
+function SpecsOfFields(ADataSet: TDataSet; ALabels: TStrings): TFieldSpecs;
+begin
+  Result := nil;
+  for var I := 0 to ADataSet.FieldCount - 1 do
+  begin
+    var Field := ADataSet.Fields[I];
+    var Spec: TFieldSpec;
+    Spec.Name := Field.FieldName;
+    Spec.DataType := Field.DataType;
+    Spec.Size := Field.Size;
+    Spec.ReadOnly := Field.ReadOnly;
+    Spec.Caption := '';
+    if not SameText(Field.DisplayLabel, Field.FieldName) then
+      Spec.Caption := Field.DisplayLabel;
+    if Assigned(ALabels) and (ALabels.Values[Spec.Name] <> '') then
+      Spec.Caption := ALabels.Values[Spec.Name];
+    Result := Result + [Spec];
+  end;
+end;
+
+{ Opening ADataSet changes nothing: it has no SQL of its own, or its first word reads }
+function OpensReadOnly(ADataSet: TDataSet): Boolean;
+begin
+  Result := True;
+  if not IsPublishedProp(ADataSet, 'SQL') then
+    Exit;
+  var Value := GetObjectProp(ADataSet, 'SQL');
+  if not (Value is TStrings) then
+    Exit;
+  for var Line in TStrings(Value) do
+  begin
+    var Text := LowerCase(Trim(Line));
+    if (Text <> '') and not Text.StartsWith('--') then
+      Exit(Text.StartsWith('select') or Text.StartsWith('with'));
+  end;
+  Result := False;
+end;
+
 function FieldSpecsOf(ADataSet: TDataSet): TFieldSpecs;
 begin
   Result := nil;
+  FieldsError := '';
   var Labels := LabelsOf(ADataSet);
   if ADataSet.FieldCount > 0 then
-  begin
-    for var I := 0 to ADataSet.FieldCount - 1 do
-    begin
-      var Field := ADataSet.Fields[I];
-      var Spec: TFieldSpec;
-      Spec.Name := Field.FieldName;
-      Spec.DataType := Field.DataType;
-      Spec.Size := Field.Size;
-      Spec.ReadOnly := Field.ReadOnly;
-      Spec.Caption := '';
-      if not SameText(Field.DisplayLabel, Field.FieldName) then
-        Spec.Caption := Field.DisplayLabel;
-      if Assigned(Labels) and (Labels.Values[Spec.Name] <> '') then
-        Spec.Caption := Labels.Values[Spec.Name];
-      Result := Result + [Spec];
-    end;
-    Exit;
-  end;
+    Exit(SpecsOfFields(ADataSet, Labels));
 
   try
     ADataSet.FieldDefs.Update;
   except
-    Exit;
+    on E: Exception do
+      FieldsError := E.Message;
   end;
   for var I := 0 to ADataSet.FieldDefs.Count - 1 do
   begin
@@ -178,6 +235,20 @@ begin
       Spec.Caption := Labels.Values[Spec.Name];
     Result := Result + [Spec];
   end;
+
+  if (Length(Result) = 0) and not ADataSet.Active and OpensReadOnly(ADataSet) then
+    try
+      ADataSet.Open;
+      try
+        Result := SpecsOfFields(ADataSet, Labels);
+        FieldsError := '';
+      finally
+        ADataSet.Close;
+      end;
+    except
+      on E: Exception do
+        FieldsError := E.Message;
+    end;
 end;
 
 { the display names into the data set: FieldLabels where it keeps them, the fields' DisplayLabel where it has fields;
@@ -259,7 +330,14 @@ begin
       Info.Width, Info.Height);
     { the label to its input: the access key goes to it, a screen reader reads the label as its name }
     if Assigned(Caption) and (Input is TWinControl) then
+    begin
       Caption.FocusControl := TWinControl(Input);
+      { the label stays by its input when that is moved; its width kept so that the captions line up }
+      Caption.AutoSize := False;
+      Caption.Width := LABEL_W;
+      Caption.LabelSpacing := FIELD_GAP;
+      Caption.LabelPosition := lpLeft;
+    end;
     BindFieldControl(Input, ASource, Spec.Name);
     if Info.CaptionIsLabel and IsPublishedProp(Input, 'Caption') then
       SetStrProp(Input, 'Caption', AnsiString(Spec.DisplayName));
@@ -277,6 +355,76 @@ begin
     Result := Result.Substring(2);
 end;
 
+function UseDataSetOf(ADesigner: TFormDesigner; ASource: TDataSource;
+  const AUse: TProc<TDataSet, Boolean>): Boolean;
+begin
+  if Assigned(ASource.DataSet) then
+  begin
+    AUse(ASource.DataSet, False);
+    Exit(True);
+  end;
+  { another module's is kept as its name only }
+  var Reference := FormExternalRefs.Value(ASource, 'DataSet');
+  var Dot := Pos('.', Reference);
+  var Found := False;
+  if (Dot > 0) and Assigned(FormModuleUse) then
+  begin
+    var Use := AUse;
+    var Name := Copy(Reference, Dot + 1, MaxInt);
+    FormModuleUse(ADesigner.Form, Copy(Reference, 1, Dot - 1), procedure(AModule: TComponent)
+      begin
+        var Component := AModule.FindComponent(Name);
+        if Component is TDataSet then
+        begin
+          Use(TDataSet(Component), True);
+          Found := True;
+        end;
+      end);
+  end;
+  Result := Found;
+end;
+
+{ a column's width in pixels for a field: its characters, a long text field cut at 24 characters }
+function ColumnWidthFor(const ASpec: TFieldSpec): Integer;
+begin
+  var Chars := case ASpec.DataType of
+    ftString, ftWideString, ftFixedChar, ftFixedWideChar, ftGuid: Min(Max(ASpec.Size, 6), 24);
+    ftBoolean: 6;
+    ftDate, ftTime: 12;
+    ftDateTime, ftTimeStamp: 18;
+    ftMemo, ftWideMemo: 24;
+    else 12;
+  Result := Chars * 8 + 16;
+end;
+
+function AddFieldColumns(AGrid: TCustomDBGrid; const ASpecs: TFieldSpecs): Integer;
+begin
+  Result := 0;
+  AGrid.Columns.BeginUpdate;
+  try
+    for var Spec in ASpecs do
+    begin
+      var Exists := False;
+      for var I := 0 to AGrid.Columns.Count - 1 do
+        if SameText(AGrid.Columns[I].DataField, Spec.Name) then
+          Exists := True;
+      if Exists then
+        Continue;
+      var Column := AGrid.Columns.AddColumn(Spec.DisplayName, ColumnWidthFor(Spec));
+      Column.DataField := Spec.Name;
+      Column.ReadOnly := Spec.ReadOnly;
+      var ColumnType: TColumnType;
+      var EditorKind: TEditorKind;
+      MapFieldTypeToEditor(Spec.DataType, ColumnType, EditorKind);
+      Column.ColumnType := ColumnType;
+      Column.EditorKind := EditorKind;
+      Inc(Result);
+    end;
+  finally
+    AGrid.Columns.EndUpdate;
+  end;
+end;
+
 {$REGION 'the field list'}
 type
   TFieldListDialog = class(TForm)
@@ -284,6 +432,8 @@ type
     FDesigner: TFormDesigner;
     FSource: TDataSource;
     FSpecs: TFieldSpecs;
+    FDataSetName: string;
+    FInModule: Boolean;
     FList: TListView;
     FCaptionEdit: TEdit;
     FLoading: Boolean;
@@ -295,16 +445,21 @@ type
     procedure PlaceClick(ASender: TObject);
     function CheckedSpecs: TFieldSpecs;
   public
-    class procedure Execute(ADesigner: TFormDesigner; ASource: TDataSource);
+    class procedure Execute(ADesigner: TFormDesigner; ASource: TDataSource; const ADataSetName: string;
+      const ASpecs: TFieldSpecs; AInModule: Boolean);
   end;
 
-class procedure TFieldListDialog.Execute(ADesigner: TFormDesigner; ASource: TDataSource);
+class procedure TFieldListDialog.Execute(ADesigner: TFormDesigner; ASource: TDataSource; const ADataSetName: string;
+  const ASpecs: TFieldSpecs; AInModule: Boolean);
 begin
   var Dialog := TFieldListDialog.CreateNew(nil);
   try
     Dialog.ScaleForCurrentDPI;
     Dialog.FDesigner := ADesigner;
     Dialog.FSource := ASource;
+    Dialog.FDataSetName := ADataSetName;
+    Dialog.FSpecs := ASpecs;
+    Dialog.FInModule := AInModule;
     Dialog.Build;
     Dialog.ShowModal;
   finally
@@ -314,7 +469,7 @@ end;
 
 procedure TFieldListDialog.Build;
 begin
-  Caption := SRes(@SFieldListTitle, [FSource.DataSet.Name]);
+  Caption := SRes(@SFieldListTitle, [FDataSetName]);
   Width := ScaleValue(560);
   Height := ScaleValue(460);
   BorderStyle := bsDialog;
@@ -364,7 +519,6 @@ end;
 
 procedure TFieldListDialog.Reload;
 begin
-  FSpecs := FieldSpecsOf(FSource.DataSet);
   FList.Items.Clear;
   for var Spec in FSpecs do
   begin
@@ -400,7 +554,10 @@ end;
 
 procedure TFieldListDialog.ApplyClick(ASender: TObject);
 begin
-  if WriteCaptions(FSource.DataSet, FSpecs) then
+  { a module's data set is gone again: nowhere to keep them }
+  if FInModule then
+    ShowMessage(SRes(@SModuleCaptions))
+  else if WriteCaptions(FSource.DataSet, FSpecs) then
     FDesigner.Modified
   else
     ShowMessage(SRes(@SNoCaptionStore));
@@ -419,7 +576,7 @@ begin
   var Specs := CheckedSpecs;
   if Length(Specs) = 0 then
     Exit;
-  var Box := NewControl(FDesigner, TScrollBox, FDesigner.Form, 'sb' + FieldIdent(FSource.DataSet.Name), 0, 0,
+  var Box := NewControl(FDesigner, TScrollBox, FDesigner.Form, 'sb' + FieldIdent(FDataSetName), 0, 0,
     FDesigner.Form.ClientWidth, 300) as TScrollBox;
   Box.Align := alClient;
   PlaceFields(FDesigner, Box, FSource, Specs, 16, 16, 1);
@@ -431,57 +588,88 @@ end;
 type
   TScreenWizardDialog = class(TForm)
   private
-    FDesigner: TFormDesigner;
-    FSource: TDataSource;
     FSpecs: TFieldSpecs;
-    FTemplate: TComboBox;
+    FTemplates: array[TScreenTemplate] of TRadioButton;
+    FPreview: TPanel;
     FList: TListView;
+    FCaptionEdit: TEdit;
     FNavigator: TCheckBox;
-    FTwoColumns: TCheckBox;
-    procedure Build;
-    function CheckedSpecs: TFieldSpecs;
-    procedure Generate;
+    FColumns: TComboBox;
+    FLoading: Boolean;
+    procedure Build(const ADataSetName: string);
+    procedure FillList(ASelected: Integer);
+    procedure KeepChecks;
+    procedure MoveField(AStep: Integer);
+    procedure ListSelect(ASender: TObject);
+    procedure CaptionChange(ASender: TObject);
+    procedure UpClick(ASender: TObject);
+    procedure DownClick(ASender: TObject);
+    procedure LayoutChange(ASender: TObject);
+    procedure DrawPreview;
+    function Template: TScreenTemplate;
+    function Checked: TFieldSpecs;
+  private
+    FChecked: TArray<Boolean>;
   public
-    class function Execute(ADesigner: TFormDesigner; ASource: TDataSource): Boolean;
+    class procedure Execute(ADesigner: TFormDesigner; ASource: TDataSource; const ADataSetName: string;
+      const ASpecs: TFieldSpecs);
   end;
 
-class function TScreenWizardDialog.Execute(ADesigner: TFormDesigner; ASource: TDataSource): Boolean;
+class procedure TScreenWizardDialog.Execute(ADesigner: TFormDesigner; ASource: TDataSource;
+  const ADataSetName: string; const ASpecs: TFieldSpecs);
 begin
   var Dialog := TScreenWizardDialog.CreateNew(nil);
   try
     Dialog.ScaleForCurrentDPI;
-    Dialog.FDesigner := ADesigner;
-    Dialog.FSource := ASource;
-    Dialog.FSpecs := FieldSpecsOf(ASource.DataSet);
-    Dialog.Build;
-    Result := Dialog.ShowModal = mrOk;
-    if Result then
-      Dialog.Generate;
+    Dialog.FSpecs := Copy(ASpecs);
+    SetLength(Dialog.FChecked, Length(ASpecs));
+    for var I := 0 to High(Dialog.FChecked) do
+      Dialog.FChecked[I] := True;
+    Dialog.Build(ADataSetName);
+    if Dialog.ShowModal <> mrOk then
+      Exit;
+    var Specs := Dialog.Checked;
+    if Length(Specs) > 0 then
+      MakeScreen(ADesigner, ASource, Dialog.Template, ADataSetName, Specs, Dialog.FNavigator.Checked,
+        Dialog.FColumns.ItemIndex + 1);
   finally
     Dialog.Free;
   end;
 end;
 
-procedure TScreenWizardDialog.Build;
+procedure TScreenWizardDialog.Build(const ADataSetName: string);
 begin
-  Caption := SRes(@SWizardTitle, [FSource.DataSet.Name]);
-  Width := ScaleValue(480);
-  Height := ScaleValue(520);
+  Caption := SRes(@SWizardTitle, [ADataSetName]);
+  Width := ScaleValue(720);
+  Height := ScaleValue(580);
   BorderStyle := bsDialog;
   Position := poScreenCenter;
 
   var TemplateLabel := TLabel.Create(Self);
   TemplateLabel.Parent := Self;
   TemplateLabel.Caption := SRes(@STemplate);
-  TemplateLabel.SetBounds(ScaleValue(12), ScaleValue(12), ScaleValue(200), ScaleValue(19));
+  TemplateLabel.SetBounds(ScaleValue(12), ScaleValue(12), ScaleValue(220), ScaleValue(19));
 
-  FTemplate := TComboBox.Create(Self);
-  FTemplate.Parent := Self;
-  FTemplate.Items.Add(SRes(@STplGrid));
-  FTemplate.Items.Add(SRes(@STplForm));
-  FTemplate.Items.Add(SRes(@STplMasterDetail));
-  FTemplate.ItemIndex := 0;
-  FTemplate.SetBounds(ScaleValue(12), ScaleValue(32), ClientWidth - ScaleValue(24), ScaleValue(26));
+  var Names: array[TScreenTemplate] of string;
+  Names[stGrid] := SRes(@STplGrid);
+  Names[stForm] := SRes(@STplForm);
+  Names[stListAbove] := SRes(@STplListAbove);
+  Names[stListBeside] := SRes(@STplListBeside);
+  Names[stTabs] := SRes(@STplTabs);
+  for var Kind := Low(TScreenTemplate) to High(TScreenTemplate) do
+  begin
+    var Radio := TRadioButton.Create(Self);
+    Radio.Parent := Self;
+    Radio.Caption := Names[Kind];
+    Radio.SetBounds(ScaleValue(12), ScaleValue(36 + Ord(Kind) * 28), ScaleValue(220), ScaleValue(24));
+    Radio.Checked := Kind = stGrid;
+    Radio.OnClick := LayoutChange;
+    FTemplates[Kind] := Radio;
+  end;
+
+  FPreview := TPanel.Create(Self);
+  FPreview.Parent := Self;
+  FPreview.SetBounds(ScaleValue(12), ScaleValue(188), ScaleValue(220), ScaleValue(160));
 
   FList := TListView.Create(Self);
   FList.Parent := Self;
@@ -490,25 +678,49 @@ begin
   FList.Columns.Add(SRes(@SColField), 160);
   FList.Columns.Add(SRes(@SColType), 90);
   FList.Columns.Add(SRes(@SColCaption), 160);
-  FList.SetBounds(ScaleValue(12), ScaleValue(70), ClientWidth - ScaleValue(24), ScaleValue(300));
-  for var Spec in FSpecs do
-  begin
-    var Item := FList.Items.Add(Spec.Name);
-    Item.SubItems.Add(TypeName(Spec.DataType));
-    Item.SubItems.Add(Spec.Caption);
-    Item.Checked := True;
-  end;
+  FList.SetBounds(ScaleValue(248), ScaleValue(12), ClientWidth - ScaleValue(260), ScaleValue(336));
+  FList.OnSelect := ListSelect;
+
+  var EditLabel := TLabel.Create(Self);
+  EditLabel.Parent := Self;
+  EditLabel.Caption := SRes(@SCaptionLabel);
+  EditLabel.SetBounds(ScaleValue(248), ScaleValue(358), ScaleValue(260), ScaleValue(19));
+
+  FCaptionEdit := TEdit.Create(Self);
+  FCaptionEdit.Parent := Self;
+  FCaptionEdit.SetBounds(ScaleValue(248), ScaleValue(380), ClientWidth - ScaleValue(448), ScaleValue(26));
+  FCaptionEdit.OnChange := CaptionChange;
+
+  var UpButton := TButton.Create(Self);
+  UpButton.Parent := Self;
+  UpButton.Caption := SRes(@SUp);
+  UpButton.SetBounds(ClientWidth - ScaleValue(188), ScaleValue(378), ScaleValue(84), ScaleValue(30));
+  UpButton.OnClick := UpClick;
+
+  var DownButton := TButton.Create(Self);
+  DownButton.Parent := Self;
+  DownButton.Caption := SRes(@SDown);
+  DownButton.SetBounds(ClientWidth - ScaleValue(96), ScaleValue(378), ScaleValue(84), ScaleValue(30));
+  DownButton.OnClick := DownClick;
 
   FNavigator := TCheckBox.Create(Self);
   FNavigator.Parent := Self;
   FNavigator.Caption := SRes(@SNavigator);
   FNavigator.Checked := True;
-  FNavigator.SetBounds(ScaleValue(12), ScaleValue(380), ClientWidth - ScaleValue(24), ScaleValue(24));
+  FNavigator.SetBounds(ScaleValue(12), ScaleValue(424), ScaleValue(300), ScaleValue(24));
+  FNavigator.OnClick := LayoutChange;
 
-  FTwoColumns := TCheckBox.Create(Self);
-  FTwoColumns.Parent := Self;
-  FTwoColumns.Caption := SRes(@STwoColumns);
-  FTwoColumns.SetBounds(ScaleValue(12), ScaleValue(408), ClientWidth - ScaleValue(24), ScaleValue(24));
+  var ColumnsLabel := TLabel.Create(Self);
+  ColumnsLabel.Parent := Self;
+  ColumnsLabel.Caption := SRes(@SInputColumns);
+  ColumnsLabel.SetBounds(ScaleValue(12), ScaleValue(459), ScaleValue(110), ScaleValue(19));
+
+  FColumns := TComboBox.Create(Self);
+  FColumns.Parent := Self;
+  for var I := 1 to 3 do
+    FColumns.Items.Add(IntToStr(I));
+  FColumns.ItemIndex := 0;
+  FColumns.SetBounds(ScaleValue(128), ScaleValue(456), ScaleValue(72), ScaleValue(26));
 
   var CancelButton := TButton.Create(Self);
   CancelButton.Parent := Self;
@@ -523,9 +735,141 @@ begin
   OkButton.Default := True;
   OkButton.ModalResult := mrOk;
   OkButton.SetBounds(ClientWidth - ScaleValue(212), ClientHeight - ScaleValue(42), ScaleValue(96), ScaleValue(30));
+
+  FillList(0);
+  DrawPreview;
 end;
 
-function TScreenWizardDialog.CheckedSpecs: TFieldSpecs;
+procedure TScreenWizardDialog.FillList(ASelected: Integer);
+begin
+  FList.Items.Clear;
+  for var I := 0 to High(FSpecs) do
+  begin
+    var Item := FList.Items.Add(FSpecs[I].Name);
+    Item.SubItems.Add(TypeName(FSpecs[I].DataType));
+    Item.SubItems.Add(FSpecs[I].Caption);
+    Item.Checked := FChecked[I];
+  end;
+  if (ASelected >= 0) and (ASelected < FList.Items.Count) then
+    FList.Selected := FList.Items[ASelected];
+end;
+
+procedure TScreenWizardDialog.KeepChecks;
+begin
+  for var I := 0 to High(FChecked) do
+    FChecked[I] := FList.Items[I].Checked;
+end;
+
+procedure TScreenWizardDialog.MoveField(AStep: Integer);
+begin
+  var Item := FList.Selected;
+  if Item = nil then
+    Exit;
+  var From := Item.Index;
+  var Dest := From + AStep;
+  if (Dest < 0) or (Dest > High(FSpecs)) then
+    Exit;
+  KeepChecks;
+  var Spec := FSpecs[From];
+  FSpecs[From] := FSpecs[Dest];
+  FSpecs[Dest] := Spec;
+  var Check := FChecked[From];
+  FChecked[From] := FChecked[Dest];
+  FChecked[Dest] := Check;
+  FillList(Dest);
+end;
+
+procedure TScreenWizardDialog.UpClick(ASender: TObject);
+begin
+  MoveField(-1);
+end;
+
+procedure TScreenWizardDialog.DownClick(ASender: TObject);
+begin
+  MoveField(1);
+end;
+
+procedure TScreenWizardDialog.ListSelect(ASender: TObject);
+begin
+  FLoading := True;
+  try
+    var Item := FList.Selected;
+    FCaptionEdit.Text := if Assigned(Item) then FSpecs[Item.Index].Caption else '';
+  finally
+    FLoading := False;
+  end;
+end;
+
+procedure TScreenWizardDialog.CaptionChange(ASender: TObject);
+begin
+  var Item := FList.Selected;
+  if FLoading or (Item = nil) then
+    Exit;
+  FSpecs[Item.Index].Caption := FCaptionEdit.Text;
+  Item.SubItems[1] := FCaptionEdit.Text;
+end;
+
+procedure TScreenWizardDialog.LayoutChange(ASender: TObject);
+begin
+  DrawPreview;
+end;
+
+function TScreenWizardDialog.Template: TScreenTemplate;
+begin
+  Result := stGrid;
+  for var Kind := Low(TScreenTemplate) to High(TScreenTemplate) do
+    if FTemplates[Kind].Checked then
+      Result := Kind;
+end;
+
+{ the chosen layout as boxes with their names }
+procedure TScreenWizardDialog.DrawPreview;
+
+  procedure Part(const ACaption: string; ALeft, ATop, AWidth, AHeight: Integer);
+  begin
+    var Box := TPanel.Create(FPreview);
+    Box.Parent := FPreview;
+    Box.Caption := ACaption;
+    Box.BevelOuter := bvLowered;
+    Box.SetBounds(ScaleValue(ALeft), ScaleValue(ATop), ScaleValue(AWidth), ScaleValue(AHeight));
+  end;
+
+begin
+  { made while the dialog is built, before the options below it }
+  if FPreview = nil then
+    Exit;
+  while FPreview.ControlCount > 0 do
+    FPreview.Controls[0].Free;
+  var Top := 8;
+  if Assigned(FNavigator) and FNavigator.Checked then
+  begin
+    Part(SRes(@SPartNavigator), 8, 8, 204, 22);
+    Top := 34;
+  end;
+  var Room := 152 - Top;
+  case Template of
+    stGrid: Part(SRes(@STabList), 8, Top, 204, Room);
+    stForm: Part(SRes(@SPartInput), 8, Top, 204, Room);
+    stListAbove:
+      begin
+        Part(SRes(@STabList), 8, Top, 204, Room div 2 - 2);
+        Part(SRes(@SPartInput), 8, Top + Room div 2 + 2, 204, Room - Room div 2 - 2);
+      end;
+    stListBeside:
+      begin
+        Part(SRes(@STabList), 8, Top, 90, Room);
+        Part(SRes(@SPartInput), 102, Top, 110, Room);
+      end;
+    stTabs:
+      begin
+        Part(SRes(@STabList), 8, Top, 60, 22);
+        Part(SRes(@STabDetail), 70, Top, 60, 22);
+        Part(SRes(@STabList), 8, Top + 24, 204, Room - 24);
+      end;
+  end;
+end;
+
+function TScreenWizardDialog.Checked: TFieldSpecs;
 begin
   Result := nil;
   for var I := 0 to High(FSpecs) do
@@ -533,57 +877,92 @@ begin
       Result := Result + [FSpecs[I]];
 end;
 
-procedure TScreenWizardDialog.Generate;
-begin
-  var Names: TArray<string> := nil;
-  for var Spec in CheckedSpecs do
-    Names := Names + [Spec.Name];
-  MakeScreen(FDesigner, FSource, TScreenTemplate(FTemplate.ItemIndex), Names, FNavigator.Checked,
-    if FTwoColumns.Checked then 2 else 1);
-end;
-
 procedure MakeScreen(ADesigner: TFormDesigner; ASource: TDataSource; ATemplate: TScreenTemplate;
-  const AFieldNames: TArray<string>; ANavigator: Boolean; AColumns: Integer);
+  const ADataSetName: string; const ASpecs: TFieldSpecs; ANavigator: Boolean; AColumns: Integer);
+const
+  NAVIGATOR_H = 32;
+  LIST_BESIDE_W = 360;
 begin
   var Form := ADesigner.Form;
-  var Ident := FieldIdent(ASource.DataSet.Name);
-  var Top := 0;
-  var Specs: TFieldSpecs := nil;
-  for var Spec in FieldSpecsOf(ASource.DataSet) do
-    if (Length(AFieldNames) = 0) or (IndexText(Spec.Name, AFieldNames) >= 0) then
-      Specs := Specs + [Spec];
+  var Ident := FieldIdent(ADataSetName);
+  var Specs := ASpecs;
 
+  { wide enough for the inputs' columns (and the list beside them) }
+  var Inputs := 32 + Max(AColumns, 1) * COLUMN_W;
+  var Wanted := case ATemplate of
+    stGrid: 0;
+    stListBeside: LIST_BESIDE_W + 5 + Inputs;
+    else Inputs;
+  if Form.ClientWidth < Wanted then
+    Form.Width := Form.Width + Wanted - Form.ClientWidth;
+  { tall enough that the inputs under a list are not cut off, up to a screen's worth }
+  if ATemplate = stListAbove then
+  begin
+    var Rows := (Length(Specs) + Max(AColumns, 1) - 1) div Max(AColumns, 1);
+    var Tall := Min(NAVIGATOR_H + 245 + 32 + Rows * 32, 720);
+    if Form.ClientHeight < Tall then
+      Form.Height := Form.Height + Tall - Form.ClientHeight;
+  end;
+
+  var Top := 0;
   if ANavigator then
   begin
-    var Navigator := NewControl(ADesigner, TDBNavigator, Form, 'nav' + Ident, 0, 0, Form.ClientWidth, 32) as TDBNavigator;
+    var Navigator := NewControl(ADesigner, TDBNavigator, Form, 'nav' + Ident, 0, 0, Form.ClientWidth,
+      NAVIGATOR_H) as TDBNavigator;
     Navigator.Align := alTop;
+    Navigator.Caption := '';
     Navigator.DataSource := ASource;
-    Inc(Top, 32);
+    Top := NAVIGATOR_H;
   end;
+
+  var Grid := function(AParent: TControl; ATop, AWidth, AHeight: Integer; AAlign: TAlign): TDBGrid
+    begin
+      Result := NewControl(ADesigner, TDBGrid, AParent, 'grd' + Ident, 0, ATop, AWidth, AHeight) as TDBGrid;
+      Result.Align := AAlign;
+      Result.DataSource := ASource;
+      AddFieldColumns(Result, Specs);
+    end;
+  var Inputs_ := procedure(AParent: TControl; ALeft, ATop, AWidth, AHeight: Integer)
+    begin
+      var Box := NewControl(ADesigner, TScrollBox, AParent, 'sb' + Ident, ALeft, ATop, AWidth, AHeight) as TScrollBox;
+      Box.Align := alClient;
+      PlaceFields(ADesigner, Box, ASource, Specs, 16, 16, AColumns);
+    end;
 
   case ATemplate of
     stGrid:
-      begin
-        var Grid := NewControl(ADesigner, TDBGrid, Form, 'grd' + Ident, 0, Top, Form.ClientWidth, 300) as TDBGrid;
-        Grid.Align := alClient;
-        Grid.DataSource := ASource;
-      end;
+      Grid(Form, Top, Form.ClientWidth, 300, alClient);
     stForm:
+      Inputs_(Form, 0, Top, Form.ClientWidth, 300);
+    stListAbove:
       begin
-        var Box := NewControl(ADesigner, TScrollBox, Form, 'sb' + Ident, 0, Top, Form.ClientWidth, 300) as TScrollBox;
-        Box.Align := alClient;
-        PlaceFields(ADesigner, Box, ASource, Specs, 16, 16, AColumns);
-      end;
-    stMasterDetail:
-      begin
-        var Grid := NewControl(ADesigner, TDBGrid, Form, 'grd' + Ident, 0, Top, Form.ClientWidth, 240) as TDBGrid;
-        Grid.Align := alTop;
-        Grid.DataSource := ASource;
+        Grid(Form, Top, Form.ClientWidth, 240, alTop);
         var Divider := NewControl(ADesigner, TSplitter, Form, 'spl' + Ident, 0, Top + 240, Form.ClientWidth, 5);
         Divider.Align := alTop;
-        var Box := NewControl(ADesigner, TScrollBox, Form, 'sb' + Ident, 0, Top + 245, Form.ClientWidth, 200) as TScrollBox;
-        Box.Align := alClient;
-        PlaceFields(ADesigner, Box, ASource, Specs, 16, 16, AColumns);
+        Inputs_(Form, 0, Top + 245, Form.ClientWidth, 200);
+      end;
+    stListBeside:
+      begin
+        Grid(Form, Top, LIST_BESIDE_W, 300, alLeft);
+        var Divider := NewControl(ADesigner, TSplitter, Form, 'spl' + Ident, LIST_BESIDE_W, Top, 5, 300);
+        Divider.Align := alLeft;
+        Inputs_(Form, LIST_BESIDE_W + 5, Top, Form.ClientWidth - LIST_BESIDE_W - 5, 300);
+      end;
+    stTabs:
+      begin
+        var Pages := NewControl(ADesigner, TPageControl, Form, 'pc' + Ident, 0, Top, Form.ClientWidth, 300) as TPageControl;
+        Pages.Align := alClient;
+        var Sheet := function(const AName, ACaption: string): TPageTabSheet
+          begin
+            Result := TPageTabSheet.Create(Form);
+            Result.Name := FreeName(ADesigner, AName);
+            Pages.AddTabSheet(Result, ACaption);
+          end;
+        var List := Sheet('ts' + Ident + 'List', SRes(@STabList));
+        var Detail := Sheet('ts' + Ident + 'Detail', SRes(@STabDetail));
+        Grid(List, 0, Form.ClientWidth, 300, alClient);
+        Inputs_(Detail, 0, 0, Form.ClientWidth, 300);
+        Pages.ActivePage := List;
       end;
   end;
   ADesigner.Modified;
@@ -608,20 +987,29 @@ end;
 
 procedure ExecuteSourceVerb(ADesigner: TFormDesigner; ASource: TDataSource; AIndex: Integer);
 begin
-  if ASource.DataSet = nil then
+  { the fields first, then the dialog: a module's data set is there only while it is asked }
+  var Specs: TFieldSpecs := nil;
+  var DataSetName := '';
+  var InModule := False;
+  if not UseDataSetOf(ADesigner, ASource, procedure(ADataSet: TDataSet; AFromModule: Boolean)
+    begin
+      Specs := FieldSpecsOf(ADataSet);
+      DataSetName := ADataSet.Name;
+      InModule := AFromModule;
+    end) then
   begin
     ShowMessage(SRes(@SNoDataSet));
     Exit;
   end;
-  if Length(FieldSpecsOf(ASource.DataSet)) = 0 then
+  if Length(Specs) = 0 then
   begin
-    ShowMessage(SRes(@SNoFields));
+    ShowMessage(Trim(SRes(@SNoFields) + sLineBreak + FieldsError));
     Exit;
   end;
   if AIndex = 0 then
-    TScreenWizardDialog.Execute(ADesigner, ASource)
+    TScreenWizardDialog.Execute(ADesigner, ASource, DataSetName, Specs)
   else
-    TFieldListDialog.Execute(ADesigner, ASource);
+    TFieldListDialog.Execute(ADesigner, ASource, DataSetName, Specs, InModule);
 end;
 
 procedure ExecuteDataSetVerb(ADesigner: TFormDesigner; ADataSet: TDataSet; AIndex: Integer);
@@ -687,11 +1075,20 @@ initialization
   Strings_[15].Res := @STemplate; Strings_[15].Name := 'STemplate';
   Strings_[16].Res := @STplGrid; Strings_[16].Name := 'STplGrid';
   Strings_[17].Res := @STplForm; Strings_[17].Name := 'STplForm';
-  Strings_[18].Res := @STplMasterDetail; Strings_[18].Name := 'STplMasterDetail';
+  Strings_[18].Res := @STplListAbove; Strings_[18].Name := 'STplListAbove';
   Strings_[19].Res := @SNavigator; Strings_[19].Name := 'SNavigator';
-  Strings_[20].Res := @STwoColumns; Strings_[20].Name := 'STwoColumns';
+  Strings_[20].Res := @SInputColumns; Strings_[20].Name := 'SInputColumns';
   Strings_[21].Res := @SNoCaptionStore; Strings_[21].Name := 'SNoCaptionStore';
   Strings_[22].Res := @SPlaced; Strings_[22].Name := 'SPlaced';
+  Strings_[23].Res := @STplListBeside; Strings_[23].Name := 'STplListBeside';
+  Strings_[24].Res := @STplTabs; Strings_[24].Name := 'STplTabs';
+  Strings_[25].Res := @SUp; Strings_[25].Name := 'SUp';
+  Strings_[26].Res := @SDown; Strings_[26].Name := 'SDown';
+  Strings_[27].Res := @STabList; Strings_[27].Name := 'STabList';
+  Strings_[28].Res := @STabDetail; Strings_[28].Name := 'STabDetail';
+  Strings_[29].Res := @SPartInput; Strings_[29].Name := 'SPartInput';
+  Strings_[30].Res := @SPartNavigator; Strings_[30].Name := 'SPartNavigator';
+  Strings_[31].Res := @SModuleCaptions; Strings_[31].Name := 'SModuleCaptions';
   RegisterLangStrings('Vcl.Db.Design', Strings_);
 
 finalization
