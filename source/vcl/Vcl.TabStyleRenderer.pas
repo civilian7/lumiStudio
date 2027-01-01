@@ -64,6 +64,20 @@ type
     tpRight
   );
 
+  /// <summary>When the tab close (x) button is shown. Shared by <c>TPageControl</c> and <c>TTabSet</c>.</summary>
+  TTabCloseStyle = (
+    tcsNone,           /// No close button
+    tcsAll,            /// Always (shown on all tabs)
+    tcsActive,         /// Shown only on the active tab
+    tcsActiveOrHover,  /// Shown on the active tab or the mouse-hovered tab
+    /// <summary>Shown only on the tab under the mouse (even the active tab hides it before hover).</summary>
+    /// <remarks>
+    ///   Warning: <c>put it at the very end</c>: inserting it in the middle shifts existing ordinals, and integer values
+    ///   in saved settings and the form file are <c>silently read as another style</c>.
+    /// </remarks>
+    tcsHover
+  );
+
   /// <summary>Just before the user moves to another tab. Set <c>AAllowChange</c> to <c>False</c> to stay.</summary>
   TTabChangingEvent = procedure(ASender: TObject; var AAllowChange: Boolean) of object;
 
