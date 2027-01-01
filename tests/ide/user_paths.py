@@ -730,6 +730,49 @@ def go_to(ide, line, right=0):
         ide.press('Right')
 
 
+def enter_after_a_closed_begin(ide):
+    """Enter after a begin that has its end: a line, and no second end, whatever else the unit declares"""
+    text = ('unit Form1;\n\ninterface\n\nuses\n  SysUtils;\n\ntype\n  EMine = class(Exception);\n  TBox<T: record> = class\n  end;\n\n'
+            'implementation\n\nprocedure Work(ACount: Integer);\nbegin\n  var Kind := case ACount of 1: 2; else 3;\n'
+            '  if Kind > 1 then\n  begin\n    WriteLn(ACount);\n  end;\nend;\n\nend.\n')
+    ide.call('editor.setText', text=text)
+    go_to(ide, line_of(text, 'if Kind') + 1)
+    ide.press('End')
+    ide.press('Enter')
+    if not until(lambda: ide.text() != text):
+        return 'Enter does nothing'
+    return wrong(ide.text().count('end;') == text.count('end;'), 'an end more: ' + ide.text())
+
+
+def clean_uses(ide):
+    """Refactor > Clean Uses from the code's menu: what a type or an interpolated string needs is not listed, what
+    nothing needs goes, and the unit still compiles"""
+    text = ('unit Form1;\n\ninterface\n\nuses\n  System.Classes, System.Math, Other, Vcl.Forms, Vcl.Panel;\n\ntype\n  TForm1 = class(TForm)\n'
+            '    Panel1: TPanel;\n  private\n    FNames: TStringList;\n  end;\n\nvar\n  Form1Instance: TForm1;\n\nimplementation\n\n{$R *.form}\n\n'
+            "procedure Show(A: Integer);\nbegin\n  OutputDebugString(PChar($'most {Max(A, 2)}'));\nend;\n\nend.\n")
+    text = text.replace('System.Math, ', 'System.Math, Winapi.Windows, ')
+    ide.call('editor.setText', text=text)
+    ide.click(ide.editor(), at=(160, 200), right=True)
+    ide.click('리팩터링', 'MenuItem')
+    ide.click('uses 정리', 'MenuItem')
+    window = until(lambda: next((h for h, name in ide.windows() if name == 'uses 정리'), None))
+    if not window:
+        return 'no dialog: %s' % ide.question()
+    listed = [row['name'] for row in ide.look(window) if row['type'] in ('ListItem', 'CheckBox')]
+    if listed != ['Other']:
+        ide.press('Esc')
+        return 'to take out: %s' % listed
+    ide.press('Enter')
+    # the preview of what changes
+    until(lambda: any(name == '리팩터링 미리 보기' for _, name in ide.windows()))
+    ide.press('Enter')
+    if not until(lambda: 'Other' not in ide.text()):
+        return 'Other is still used'
+    ide.press('Ctrl+F9')
+    errors = until(lambda: ide.call('messages.list'), 25)
+    return wrong('"error"' not in json.dumps(errors), 'it does not compile: %s' % json.dumps(errors)[:400])
+
+
 def rename_to(ide, name):
     ide.press('Shift+Ctrl+E')
     if not until(ide.question):
@@ -1389,7 +1432,7 @@ def project_file_being_written(ide):
 
 
 PATHS = [new_dialog_with_a_name, project_file_being_written, rename_the_open_project_folder, first_program, status_of_what_is_in_front, api_client_expert, target_platform, talk_in_the_run_panel, talk_in_the_run_panel_linux, review_reverts_a_file, review_reverts_one_change, review_keeps_unsaved_text,
-         review_added_and_deleted, assistant_again, windows_by_key, rename_in_the_code, property_words, sql_id_by_key, debugging, menu_designer, keys_with_nothing_to_do, leave_a_property_with_f12, save_typed_code, save_after_undo, save_form_from_its_code, save_code_from_its_form, save_all_files,
+         review_added_and_deleted, assistant_again, windows_by_key, rename_in_the_code, enter_after_a_closed_begin, clean_uses, property_words, sql_id_by_key, debugging, menu_designer, keys_with_nothing_to_do, leave_a_property_with_f12, save_typed_code, save_after_undo, save_form_from_its_code, save_code_from_its_form, save_all_files,
          save_leaves_other_files, save_in_second_window, typing_on_the_form, typing_after_a_tab_change,
          save_while_typing_a_property, delete_key_while_typing_a_property, save_from_the_project_tree, find_and_find_again,
          undo_and_redo_on_the_form, palette_back_to_selecting, palette_clicks,
