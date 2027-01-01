@@ -46,4 +46,9 @@ begin
   end;
 end;
 
+initialization
+
+finalization
+  FreeAndNil(GChecks);
+
 end.

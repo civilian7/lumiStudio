@@ -5261,25 +5261,50 @@ begin
   Result := LLow;
 end;
 
-{ 한글 낱말이 음절 사이에서 갈리지 않게 붙임표(U+2060, 폭 없음)를 끼운다 — 이 플랫폼의 다른 글(TD2DCanvas.DrawTextRect)과
-  같은 규칙이다. 폭보다 긴 낱말은 그래도 글자에서 갈린다. AAt 는 글자마다 옮겨 간 자리(끝 포함), 끼운 것이 없으면 nil. }
-function JoinHangulWords(const AText: string; out AAt: TArray<Integer>): string;
+{ AText with word joiners (U+2060, no width) between the syllables of Korean words, so that a line does not break inside
+  one: the rule of the platform's other text (TD2DCanvas.DrawTextRect). A word of more than AWidest syllables gets none:
+  no line holds it, it breaks between syllables either way, and laying out that many joiners takes seconds. AAt: where
+  each character went (the end too); nil when nothing was put in. }
+function JoinHangulWords(const AText: string; AWidest: Integer; out AAt: TArray<Integer>): string;
+var
+  LJoined: TArray<Boolean>;
+
+  function IsHangul(AIndex: Integer): Boolean;
+  begin
+    Result := (AText[AIndex] >= #$AC00) and (AText[AIndex] <= #$D7A3);
+  end;
 
   function IsJoined(AIndex: Integer): Boolean;
   begin
-    Result := (AText[AIndex - 1] >= #$AC00) and (AText[AIndex - 1] <= #$D7A3)
-      and (AText[AIndex] >= #$AC00) and (AText[AIndex] <= #$D7A3);
+    Result := LJoined[AIndex];
   end;
 
 begin
   AAt := nil;
+  SetLength(LJoined, Length(AText) + 1);
   var LCount := 0;
-  for var I := 2 to Length(AText) do
+  var LFirst := 1;
+  while LFirst <= Length(AText) do
   begin
-    if IsJoined(I) then
+    var LNext := LFirst + 1;
+    if IsHangul(LFirst) then
     begin
-      Inc(LCount);
+      while (LNext <= Length(AText)) and IsHangul(LNext) do
+      begin
+        Inc(LNext);
+      end;
+
+      if LNext - LFirst <= AWidest then
+      begin
+        for var I := LFirst + 1 to LNext - 1 do
+        begin
+          LJoined[I] := True;
+          Inc(LCount);
+        end;
+      end;
     end;
+
+    LFirst := LNext;
   end;
 
   if LCount = 0 then
@@ -5425,7 +5450,8 @@ begin
     Exit;
   end;
 
-  Result := TD2DTextLayout.Create(JoinHangulWords(ABlock.Text, ABlock.LaidAt), Font.Name,
+  { a syllable is wider than one pixel: a word of more syllables than that fits in no line }
+  Result := TD2DTextLayout.Create(JoinHangulWords(ABlock.Text, FWrapWidth, ABlock.LaidAt), Font.Name,
     Font.Size * 0.9 * CurrentPPI / 96);
   ABlock.Layouts[AIsPlain] := Result;
   Result.SetMaxSize(FWrapWidth, 1000000);
