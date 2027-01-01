@@ -1,6 +1,6 @@
 unit IdeApiClientStrings;
 
-{ The texts of the API client (Tools > API Client). English is in source\ide\data\lang\en\ide.lang }
+{ The texts of the API client (Tools > API Client) in Korean; the other languages are in lang\<code>.lang beside it. }
 
 interface
 
@@ -146,6 +146,18 @@ resourcestring
   SApiViewRunResults = '실행 결과';
   SApiViewMethod = '메서드';
   SApiViewGraphQLVariables = 'GraphQL 변수(JSON)';
+  SApiWindowTitle = 'API 클라이언트';
+  SApiWindowNew = '새 컬렉션';
+  SApiWindowOpen = '컬렉션 열기';
+  SApiWindowSave = '저장';
+  SApiWindowSaveAs = '다른 이름으로 저장';
+  SApiWindowImportFile = 'Postman·OpenAPI 파일 가져오기';
+  SApiWindowImportCurl = '클립보드의 curl 가져오기';
+  SApiWindowFilter = 'API 컬렉션 (*.lumiapi)|*.lumiapi';
+  SApiWindowImportFilter = 'Postman, OpenAPI (*.json;*.yaml;*.yml)|*.json;*.yaml;*.yml';
+  SApiWindowNotImported = 'Postman 이나 OpenAPI 3 파일로 읽지 못했습니다: %s';
+  SApiWindowNoCurl = '클립보드에 curl 명령이 없습니다';
+  SApiWindowAskSave = '%s 의 바뀐 내용을 저장할까요?';
 
 implementation
 
@@ -155,7 +167,7 @@ uses
 {$ENDREGION}
 
 var
-  ApiViewStringItems: array[0..140] of TResStringItem = (
+  ApiViewStringItems: array[0..152] of TResStringItem = (
     (Res: @SApiViewEnv; Name: 'SApiViewEnv'),
     (Res: @SApiViewNoEnv; Name: 'SApiViewNoEnv'),
     (Res: @SApiViewCollections; Name: 'SApiViewCollections'),
@@ -296,7 +308,19 @@ var
     (Res: @SApiViewMoveTo; Name: 'SApiViewMoveTo'),
     (Res: @SApiViewRunResults; Name: 'SApiViewRunResults'),
     (Res: @SApiViewMethod; Name: 'SApiViewMethod'),
-    (Res: @SApiViewGraphQLVariables; Name: 'SApiViewGraphQLVariables')
+    (Res: @SApiViewGraphQLVariables; Name: 'SApiViewGraphQLVariables'),
+    (Res: @SApiWindowTitle; Name: 'SApiWindowTitle'),
+    (Res: @SApiWindowNew; Name: 'SApiWindowNew'),
+    (Res: @SApiWindowOpen; Name: 'SApiWindowOpen'),
+    (Res: @SApiWindowSave; Name: 'SApiWindowSave'),
+    (Res: @SApiWindowSaveAs; Name: 'SApiWindowSaveAs'),
+    (Res: @SApiWindowImportFile; Name: 'SApiWindowImportFile'),
+    (Res: @SApiWindowImportCurl; Name: 'SApiWindowImportCurl'),
+    (Res: @SApiWindowFilter; Name: 'SApiWindowFilter'),
+    (Res: @SApiWindowImportFilter; Name: 'SApiWindowImportFilter'),
+    (Res: @SApiWindowNotImported; Name: 'SApiWindowNotImported'),
+    (Res: @SApiWindowNoCurl; Name: 'SApiWindowNoCurl'),
+    (Res: @SApiWindowAskSave; Name: 'SApiWindowAskSave')
   );
 
 initialization

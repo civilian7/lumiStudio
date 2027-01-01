@@ -1057,6 +1057,76 @@ def status_of_what_is_in_front(ide):
         return '150%% chosen, the status bar says "%s"' % bar('zoom')
 
 
+def api_client_expert(ide):
+    """Tools > API Client, an expert in a window of its own: a click in its list opens what is clicked, its Ctrl+S is its
+    own, what is not saved is asked about; turned off and on again in the packages' list it goes and comes back"""
+    def window():
+        return next((h for h, text in ide.windows() if 'API 클라이언트' in text and h != ide.window), None)
+
+    def tabs():
+        return {r['name'] for r in ide.look(window()) if r['type'] == 'TabItem'}
+
+    def in_menu():
+        return sum(i.get('command') == 'tools.apiClient.show' for i in ide.call('menu.items', menu='tools')['items'] if isinstance(i, dict))
+
+    def in_window(name, type=None):
+        return next((r for r in ide.look(window()) if r['name'] == name and type in (None, r['type'])), None)
+
+    ide.type('x')
+    ide.menu('도구', 'API 클라이언트')
+    if not until(window, 10):
+        return 'its window does not open'
+    if user32.GetWindow(window(), 4):
+        return 'its window belongs to the IDE\'s: it always stays over it'
+    ide.click(in_window('새 컬렉션', 'TreeItem'))
+    if not until(lambda: '새 컬렉션' in tabs(), 2):
+        return 'a click on the collection does not open it: %s' % tabs()
+    ide.click(in_window('새 요청 추가') or in_window('새 요청', 'Button'))
+    ide.press('Enter')
+    ide.press('Ctrl+S')
+    asked = until(lambda: next((h for h, _ in ide.windows() if user32.GetWindow(h, 4) == window()), None))
+    if not asked:
+        return 'Ctrl+S there does not ask for a file'
+    user32.PostMessageW(asked, 0x111, 2, 0)
+    until(lambda: not user32.IsWindow(asked))
+    if 'x' in disk(UNIT).split('\n')[0]:
+        return 'Ctrl+S there saves the unit of the IDE'
+    first = window()
+    user32.PostMessageW(first, 0x10, 0, 0)
+    if not until(lambda: ide.find('취소', 'Button')):
+        return 'closed with a changed collection, nothing is asked'
+    ide.click('취소', 'Button')
+    if until(lambda: not user32.IsWindow(first), 1):
+        return 'Cancel closes it'
+    user32.PostMessageW(first, 0x10, 0, 0)
+    ide.click('아니요', 'Button')
+    if not until(lambda: not user32.IsWindow(first)):
+        return 'No does not close it'
+    if in_menu() != 1:
+        return 'the menu has it %d times' % in_menu()
+
+    def switch():
+        """its check box in Component > Install Packages"""
+        ide.menu('컴포넌트', '패키지 설치')
+        row = ide.see('API 클라이언트: HTTP 요청 보내기와 검사')
+        ide.click(row, at=(12, row['height'] // 2))
+        ide.click('확인', 'Button')
+        until(lambda: not ide.question(), 2)
+
+    ide.call('tools.apiClient.show')
+    first = window()
+    for _ in range(2):
+        switch()
+        if user32.IsWindow(first) or in_menu() or 'error' not in ide.rpc('tools.apiClient.show', {}):
+            return 'turned off, it is still there'
+        switch()
+        ide.call('tools.apiClient.show')
+        first = window()
+        if not first or in_menu() != 1:
+            return 'turned on again, it is not there once: %d' % in_menu()
+    user32.PostMessageW(first, 0x10, 0, 0)
+
+
 def target_platform(ide):
     """Linux chosen in the status bar, the program built and run there; Windows again from the project tree. Then a
     program with windows, which Linux refuses. Without a toolchain for Linux or WSL: the choice alone"""
@@ -1267,7 +1337,7 @@ def project_file_being_written(ide):
             return 'the IDE does not wait for it: %s %s' % (ide.question(), str(info)[:200])
 
 
-PATHS = [project_file_being_written, first_program, status_of_what_is_in_front, target_platform, talk_in_the_run_panel, talk_in_the_run_panel_linux, review_reverts_a_file, review_reverts_one_change, review_keeps_unsaved_text,
+PATHS = [project_file_being_written, first_program, status_of_what_is_in_front, api_client_expert, target_platform, talk_in_the_run_panel, talk_in_the_run_panel_linux, review_reverts_a_file, review_reverts_one_change, review_keeps_unsaved_text,
          review_added_and_deleted, assistant_again, windows_by_key, rename_in_the_code, sql_id_by_key, debugging, menu_designer, keys_with_nothing_to_do, leave_a_property_with_f12, save_typed_code, save_after_undo, save_form_from_its_code, save_code_from_its_form, save_all_files,
          save_leaves_other_files, save_in_second_window, typing_on_the_form, typing_after_a_tab_change,
          save_while_typing_a_property, delete_key_while_typing_a_property, save_from_the_project_tree, find_and_find_again,

@@ -319,6 +319,26 @@ if ($Studio) {
   }
   Copy-Item (Join-Path $Root 'tools\lumiicons\out\lumiIcons.exe') $Bin -Force
   Install-RuntimeData $Bin
+  # the experts (source\Experts\README.md): each folder there with a project of its own name, into bin\experts\<name>,
+  # its texts beside it. One more folder is one more expert
+  if ($Packages) {
+    $expertsOut = Join-Path $Bin 'experts'
+    $experts = @(Get-ChildItem (Join-Path $Root 'source\Experts') -Directory | Where-Object { Test-Path (Join-Path $_.FullName "$($_.Name).lumiproj") })
+    $failed = @($experts | ForEach-Object -ThrottleLimit 4 -Parallel {
+      $log = & (Join-Path $using:Root 'bin\lumi.exe') build (Join-Path $_.FullName "$($_.Name).lumiproj") 2>&1 | ForEach-Object { "$_" }
+      if ($LASTEXITCODE -ne 0) { "$($_.Name):"; $log | Select-String 'error|fatal' | Select-Object -First 10 | ForEach-Object { "  $_" } }
+    })
+    if ($failed) { $failed; throw 'an expert did not build' }
+    foreach ($expert in $experts) {
+      $to = Join-Path $expertsOut $expert.Name
+      New-Item -ItemType Directory -Force $to | Out-Null
+      Copy-Item (Join-Path $Root "out\experts\$($expert.Name)\$($expert.Name).fpl") $to -Force
+      if (Test-Path (Join-Path $expert.FullName 'lang')) { Copy-Changed (Join-Path $expert.FullName 'lang') (Join-Path $to 'lang') }
+    }
+    # one that is not made here: someone's own, or its source is gone. The IDE loads it all the same
+    Get-ChildItem $expertsOut -Directory -ErrorAction Ignore | Where-Object { $experts.Name -notcontains $_.Name } |
+      ForEach-Object { "experts: bin\experts\$($_.Name) is not made by this build" }
+  }
   # the help's pages (Help Documents). They need a connection the first time: without one the IDE is built all the same
   try { & (Join-Path $Root 'build-help.ps1') } catch { "help: not made - $_" }
   "built: $StudioExe"

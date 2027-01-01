@@ -27,14 +27,19 @@ appdata = work / 'appdata'
 appdata.mkdir(parents=True)
 project = work / 'Project1'
 project.mkdir()
-sample = root.parent / 'samples' / 'Project1'
-for name in ('Project1.lumiproj', 'Project1.fpr', 'Form1.pas', 'Form1.form'):
+sample = Path(os.environ.get('LUMI_SAMPLES') or root.parent / 'samples') / 'Project1'
+for name in ('Form1.pas', 'Form1.form'):
     shutil.copy(sample / name, project / name)
+(project / 'Project1.lumiproj').write_text('{ "main": "Project1.fpr", "paths": ["."] }\n', encoding='utf-8')
+(project / 'Project1.fpr').write_text('program Project1;\n\nuses\n  Vcl.Forms,\n  Form1 in \'Form1.pas\';\n\nbegin\n'
+                                      '  Application.Initialize;\n  Application.Run;\nend.\n', encoding='utf-8')
 package = root / 'out' / 'designpkg' / 'checkpkg.fpl'
 
 env = dict(os.environ)
 env['PATH'] = str(bindir) + ';' + env['PATH']
 env['LOCALAPPDATA'] = str(appdata)
+# packages.install without the question
+env['LUMI_ALLOW_OUTSIDE'] = '1'
 proc = subprocess.Popen([str(bindir / 'lumiStudio.exe')], cwd=str(root), env=env)
 
 

@@ -374,16 +374,6 @@ tools|도구(&T)|&Tools|
   tools.compareFiles|파일 비교(&F)|Compare &Files|
     file.compare|디스크 파일과 비교(&K)|Compare with Dis&k||code
     file.compareWith|다른 파일과 비교(&W)...|Compare &With...||file
-  tools.apiClient|API 클라이언트(&I)|AP&I Client|
-    tools.apiClient.show|열기(&S)|&Show|
-    -
-    tools.apiClient.new|새 컬렉션(&N)|&New Collection|
-    tools.apiClient.open|컬렉션 열기(&O)...|&Open Collection...|
-    tools.apiClient.importFile|Postman·OpenAPI 파일 가져오기(&P)...|Import &Postman or OpenAPI File...|
-    tools.apiClient.importCurl|클립보드의 curl 가져오기(&C)|Import &curl from Clipboard|
-    -
-    tools.apiClient.environments|환경 편집(&E)|Edit &Environments|
-    tools.apiClient.run|선택한 폴더 실행(&R)|&Run Selected Folder|
   tools.serviceRoutes|서비스 경로(&V)|Ser&vice Routes||folder
   -
   tools.settings|설정 옮기기(&S)|&Settings Transfer|
@@ -455,7 +445,7 @@ CONDITIONS = {
     'fileSets': 'the project has file sets saved',
     'pagesOrProject': 'a tab or a project open',
     'file': 'a unit or a form in front',
-    'saveable': 'a unit, a form or the API client in front',
+    'saveable': 'a unit or a form in front',
     'folder': 'a project (or a folder) open',
     'modified': 'the file in front changed',
     'code': 'a code editor in front (not its form)',
@@ -568,7 +558,7 @@ MENU_ICONS = {
     'component.installPackages': 'plugin', 'component.packageEditor': 'plugin',
     'tools.options': 'settings', 'tools.repository': 'database', 'tools.templateLibraries': 'file-template', 'tools.themeEditor': 'theme-dark', 'tools.iconExplorer': 'grid',
     'tools.importDelphiSettings': 'file-open', 'options.export': 'export', 'options.import': 'file-open',
-    'tools.configureTools': 'settings', 'tools.apiClient.show': 'globe', 'tools.apiClient.new': 'file-new', 'tools.apiClient.open': 'file-open', 'tools.apiClient.importCurl': 'terminal', 'tools.apiClient.importFile': 'file-open', 'tools.apiClient.environments': 'settings', 'tools.apiClient.run': 'play', 'tools.serviceRoutes': 'list-bullet', 'tools.restartElevated': 'shield', 'tools.languageEditor': 'globe-outline', 'tools.dictionary': 'list-bullet', 'tools.terms.file': 'check', 'tools.terms.project': 'check', 'tools.terms.group': 'check',
+    'tools.configureTools': 'settings', 'tools.serviceRoutes': 'list-bullet', 'tools.restartElevated': 'shield', 'tools.languageEditor': 'globe-outline', 'tools.dictionary': 'list-bullet', 'tools.terms.file': 'check', 'tools.terms.project': 'check', 'tools.terms.group': 'check',
     'view.newEditWindow': 'file-new', 'window.next': 'tab-next', 'window.list': 'list-bullet', 'window.saveFileSet': 'file-save',
     'window.openFileSet': 'folder-open', 'window.deleteFileSet': 'trash',
     'help.contents': 'help', 'help.documents': 'book', 'help.whatsNew': 'sparkles', 'help.bugReport': 'bug',
@@ -728,6 +718,9 @@ begin
   for var Menu in MenuIcons do
     if Menu.Id = AId then
       Exit(Menu.Icon);
+  { a plugin's or an expert's command has its own }
+  if Assigned(FindCommand(AId)) then
+    Result := FindCommand(AId).IconName;
 end;
 
 procedure BuildIdeMenu(AMenu: TMenuBar);

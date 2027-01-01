@@ -1,0 +1,26 @@
+package APIClient;
+
+{ The API client (Tools > API Client): an expert of the IDE. }
+
+{$DESIGNONLY}
+{$R APIClient.rc}
+
+requires
+  rtlwin,
+  rtl,
+  netapiclient,
+  vcl,
+  vclctrls,
+  vcleditorcode,
+  vclgrid,
+  designide;
+
+contains
+  IdeApiClientStrings,
+  IdeApiClientGrids,
+  IdeApiClientPages,
+  IdeApiClientView,
+  IdeApiClientWindow,
+  IdeApiClientExpert;
+
+end.
