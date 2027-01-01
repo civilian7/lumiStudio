@@ -431,6 +431,7 @@ Reporting.Model.SReportBadCondition=Not of the form "condition => property:value
 Reporting.Model.SReportBadLink=Not of the form "column=column of the row above": %s
 Reporting.Model.SReportBadValue=Not a valid value: %s
 Reporting.Model.SReportBandPlace=A %s band cannot be here
+Reporting.Model.SReportColumnsDown=Only a top-level data band can have columnOrder down
 Reporting.Model.SReportDuplicate=The name is used twice: %s
 Reporting.Model.SReportFormBadValue=Not in the form "name=expression": %s
 Reporting.Model.SReportFormNoBand=The form %s has no band named %s

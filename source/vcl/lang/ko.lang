@@ -431,6 +431,7 @@ Reporting.Model.SReportBadCondition="조건 => 속성:값" 모양이 아닙니�
 Reporting.Model.SReportBadLink="열=위 행의 열" 모양이 아닙니다: %s
 Reporting.Model.SReportBadValue=값이 맞지 않습니다: %s
 Reporting.Model.SReportBandPlace=%s 밴드는 이 자리에 둘 수 없습니다
+Reporting.Model.SReportColumnsDown=columnOrder 의 down 은 맨 위 data 밴드에만 쓸 수 있습니다
 Reporting.Model.SReportDuplicate=이름이 겹칩니다: %s
 Reporting.Model.SReportFormBadValue="이름=식" 모양이 아닙니다: %s
 Reporting.Model.SReportFormNoBand=템플릿 %s 에 없는 밴드입니다: %s

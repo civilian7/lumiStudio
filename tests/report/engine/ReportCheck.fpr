@@ -3970,7 +3970,7 @@ const
   end;
 
   { the row and total of a kind are small enough to be together }
-  function MadeUp(out ARowHeight: Integer): string;
+  function MadeUp(ADown: Boolean; out ARowHeight: Integer): string;
   begin
     ARowHeight := 4 + Random(9);
     var Inside := '';
@@ -3990,7 +3990,9 @@ const
     if Chance(50) then
       Inside := Inside + ',' + Band('dataFooter', 'T', 4 + Random(8)) + '}';
     var More := '''table'':''t'',';
-    if not HasDetail and Chance(25) then
+    if ADown then
+      More := More + '''columnOrder'':''down'',''columnCount'':' + (2 + Random(2)).ToString + ','
+    else if not HasDetail and Chance(25) then
       More := More + '''columnCount'':3,';
     if Chance(15) then
       More := More + '''fillPage'':true,';
@@ -4008,8 +4010,10 @@ const
 begin
   RandSeed := 20261227;
   var Wrong := 0;
-  for var Time := 1 to 400 do
+  { the second 400 fill columns downwards }
+  for var Time := 1 to 800 do
   begin
+    var IsDown := Time > 400;
     var RowCount := 1 + Random(14);
     var Rows := '';
     var Details := '{''m'':0,''k'':0}';
@@ -4026,7 +4030,7 @@ begin
       end;
     end;
     var RowHeight: Integer;
-    var Bands := MadeUp(RowHeight);
+    var Bands := MadeUp(IsDown, RowHeight);
     var Problem := '';
     try
       var Pages := autofree Run(Paper(PageHeight div 10, Bands), '{''t'':[' + Rows + '],''d'':[' + Details + ']}');
@@ -4056,6 +4060,26 @@ begin
           Problem := Format('page %d ends with a header', [I + 1])
         else if (I > 0) and IsFree and not Bands.Contains('dataHeader') and (Texts[0].StartsWith('T') or (Texts[0] = 'S')) then
           Problem := Format('page %d begins with a total', [I + 1]);
+        if not IsDown then
+          Continue;
+        { each column by itself: no two things on each other, no header at its bottom }
+        for var Mark in Pages[I].Marks do
+        begin
+          if (Mark.Kind <> rmText) or (Mark.Role in [mrPageHeader, mrPageFooter]) or (Mark.Text = 'A') or
+            (Mark.Text = 'S') then
+            Continue;
+          var IsBelow := False;
+          for var Other in Pages[I].Marks do
+            if (Other.Kind = rmText) and not (Other.Role in [mrPageHeader, mrPageFooter]) and (Other.Text <> 'A') and
+              (Other.Text <> 'S') and (Abs(Other.Bounds.Left - Mark.Bounds.Left) < 1) then
+            begin
+              IsBelow := IsBelow or (Other.Bounds.Top > Mark.Bounds.Top + 1);
+              if (Abs(Other.Bounds.Top - Mark.Bounds.Top) < 1) and (Other.Text <> Mark.Text) then
+                Problem := Format('page %d has %s on %s', [I + 1, Other.Text, Mark.Text]);
+            end;
+          if Mark.Text.StartsWith('H') and not IsBelow then
+            Problem := Format('page %d: a column ends with a header', [I + 1]);
+        end;
       end;
       if Said <> Expected then
         Problem := 'rows: ' + Said;
@@ -4074,8 +4098,108 @@ begin
         Check(Format('report %d', [Time]), False, Problem + ' // ' + Bands);
     end;
   end;
-  Check('of 400 reports', Wrong = 0, Format('%d are wrong', [Wrong]));
+  Check('of 800 reports', Wrong = 0, Format('%d are wrong', [Wrong]));
 end;
+
+{$REGION 'columns filled downwards'}
+{ the text marks of a page as "column:line=text", in print order; columns 35 mm apart, lines of 10 mm }
+function Places(APage: TReportPage): string;
+begin
+  Result := '';
+  for var Mark in APage.Marks do
+    if Mark.Kind = rmText then
+      Result := Result + Format('%d:%d=%s ', [Round((Mark.Bounds.Left - 10) / 35), Round((Mark.Bounds.Top - 10) / 10),
+        Mark.Text]);
+  Result := Trim(Result);
+end;
+
+procedure CheckColumnsDown;
+const
+  Down = '''table'':''t'',''height'':10,''columnCount'':3,''columnGap'':5,''columnOrder'':''down'',';
+
+  function Items(const AText: string): string;
+  begin
+    Result := '''items'':[{''type'':''text'',''width'':20,''height'':10,''text'':''' + AText + '''}]';
+  end;
+
+  function Rows(ACount: Integer; APerGroup: Integer = 100): string;
+  begin
+    Result := '';
+    for var I := 1 to ACount do
+      Result := Result + (if I = 1 then '' else ',') + Format('{''n'':%d,''g'':%d}', [I, (I - 1) div APerGroup + 1]);
+    Result := '{''t'':[' + Result + ']}';
+  end;
+
+  procedure Look(const ACaption: string; ALines: Integer; const ABands, AData: string; const APages: array of string);
+  begin
+    var Pages := autofree Run(Paper(ALines, ABands), AData);
+    var Said := '';
+    for var Page in Pages.Pages do
+      Said := Said + (if Said = '' then '' else ' | ') + Places(Page);
+    CheckText(ACaption, Said, string.Join(' | ', APages));
+  end;
+
+begin
+  Look('down, then the next column, then the next page', 3, '{''type'':''data'',' + Down + Items('[n]') + '}', Rows(11),
+    ['0:0=1 0:1=2 0:2=3 1:0=4 1:1=5 1:2=6 2:0=7 2:1=8 2:2=9', '0:0=10 0:1=11']);
+
+  Look('the last page is not balanced; the summary is under the longest column', 5,
+    '{''type'':''data'',' + Down + Items('[n]') + '},{''type'':''summary'',''height'':10,' + Items('S') + '}', Rows(4),
+    ['0:0=1 0:1=2 0:2=3 0:3=4 0:4=S']);
+  Look('summary under columns', 4, '{''type'':''data'',' + Down + Items('[n]') + '},{''type'':''summary'',' +
+    '''height'':10,' + Items('S') + '}', Rows(11),
+    ['0:0=1 0:1=2 0:2=3 0:3=4 1:0=5 1:1=6 1:2=7 1:3=8 2:0=9 2:1=10', '0:0=11 0:1=S']);
+
+  Look('headers in every column, a group header never at its bottom', 4,
+    '{''type'':''data'',' + Down + Items('[n]') + ',''bands'':[' +
+    '{''type'':''dataHeader'',''repeatOnPage'':true,''height'':10,' + Items('H') + '},' +
+    '{''type'':''groupHeader'',''expression'':''g'',''height'':10,' + Items('G[g]') + '},' +
+    '{''type'':''groupFooter'',''height'':10,' + Items('F') + '}]}', Rows(4, 2),
+    ['0:0=H 0:1=G1 0:2=1 1:0=H 1:1=2 1:2=F 2:0=H 2:1=G2 2:2=3', '0:0=H 0:1=4 0:2=F']);
+
+  Look('a header repeated at the top of each column', 3,
+    '{''type'':''data'',' + Down + Items('[n]') + ',''bands'':[' +
+    '{''type'':''groupHeader'',''expression'':''g'',''repeatOnPage'':true,''height'':10,' + Items('G') + '}]}', Rows(5),
+    ['0:0=G 0:1=1 0:2=2 1:0=G 1:1=3 1:2=4 2:0=G 2:1=5']);
+
+  Look('a footer of the data with its last row in the next column', 3,
+    '{''type'':''data'',' + Down + Items('[n]') + ',''bands'':[{''type'':''dataFooter'',''height'':10,' + Items('T') +
+    '}]}', Rows(3), ['0:0=1 0:1=2 1:0=3 1:1=T']);
+
+  Look('what follows is under the columns', 5, '{''type'':''title'',''height'':10,' + Items('A') + '},' +
+    '{''type'':''data'',' + Down + Items('[n]') + '},{''type'':''data'',''table'':''t'',''height'':10,' +
+    '''filter'':''n = 1'',' + Items('x') + '}', Rows(6),
+    ['0:0=A 0:1=1 0:2=2 0:3=3 0:4=4 1:1=5 1:2=6', '0:0=x']);
+
+  { a form: rows to the bottom of every column }
+  var Pages := autofree Run(Paper(3, '{''type'':''data'',' + Down + '''fillPage'':true,''items'':[{''type'':''shape'',' +
+    '''width'':20,''height'':10}]}'), Rows(4));
+  var Lines := 0;
+  for var Mark in Pages.Pages[0].Marks do
+    if Mark.Kind = rmLine then
+      Inc(Lines);
+  Check('every column filled', (Pages.Count = 1) and (Lines = 36), Format('%d pages, %d lines', [Pages.Count, Lines]));
+
+  { kept in both forms of the file and in the schema }
+  var Document := autofree TReportDocument.Create;
+  Document.LoadFromText(Paper(5, '{''type'':''data'',' + Down + Items('[n]') + '}').Replace('''', '"'));
+  var Written := Document.ToXml;
+  Check('the order in XML', Written.Contains('columnOrder="down"'), Written);
+  var Again := autofree TReportDocument.Create;
+  Again.LoadFromText(Written);
+  Check('and back', (Again.Bands[0].ColumnOrder = coDown) and Again.ToText.Contains('"columnOrder":'), Again.ToText);
+  Check('and in the schema', ReportXmlSchema.Contains('name="columnOrder" type="columnOrder"') and
+    ReportXmlSchema.Contains('<xs:enumeration value="across"/>'));
+  Document.Bands[0].ColumnOrder := coAcross;
+  Check('across is not written', not Document.ToText.Contains('columnOrder'), Document.ToText);
+
+  var Bad := autofree TReportDocument.Create;
+  Bad.LoadFromText('{"report":1,"bands":[{"type":"summary","columnOrder":"down"}]}');
+  var Issues := autofree TReportIssues.Create;
+  Bad.Validate(Issues);
+  Check('down on another band named', Issues.ToText.Contains('columnOrder'), Issues.ToText);
+end;
+{$ENDREGION}
 
 { a font by the name it has in either language, whatever the language of this Windows }
 procedure CheckFontNames;
@@ -4436,6 +4560,7 @@ begin
   Section('page ends', CheckPageEnds);
   Section('line ends', CheckLineEnds);
   Section('any page ends', CheckAnyPageEnds);
+  Section('columns down', CheckColumnsDown);
   Section('template', CheckTemplate);
   Section('random', CheckRandom);
   Section('pdf', CheckPdf);

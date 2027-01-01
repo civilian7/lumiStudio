@@ -86,6 +86,28 @@ A template (`.lumireport`) is an XML file. lumiStudio has no designer to draw on
 
 Headers, footers, groups and detail `data` bands go into a `data` band's `bands`. A detail band is joined to the row above it by `link` (`"OrderNo=No"`).
 
+### Columns
+
+A `data` band with a `columnCount` of 2 or more places its rows in columns. `columnGap` is the space between them in mm, and the places of the items are measured within one column. `columnOrder` says how they fill:
+
+| `columnOrder` | Order |
+|---|---|
+| `across` (default) | Left to right, then the next line. For forms that only repeat a row, such as labels |
+| `down` | Down one column to the end of the page, then the next column, and after the last one the next page. For lists read from top to bottom, such as directories and price lists |
+
+```xml
+<band type="data" table="members" height="7" columnCount="3" columnGap="5" columnOrder="down">
+```
+
+`down` is for a top-level `data` band. What is in its `bands` (`dataHeader`, `dataFooter`, group headers and footers, detail `data` bands) is printed in the columns too, as wide as a column.
+
+- A header with `repeatOnPage` comes again at the top of each column. Make column titles with a `dataHeader` that has it.
+- The rules of [where pages end](#where-pages-end) hold at the end of a column too: no header is left there alone, and a footer is in the column of the last row.
+- A group header's `newPage` starts a new page, not a new column.
+- The columns of the last page are not balanced; they fill from the first one.
+- The `summary` band and what follows are printed across the page under the longest column. A `summary` with no room there goes to the next page with the last row.
+- `fillPage` fills the remaining columns with empty rows as well.
+
 ### Master and detail
 
 To print orders under each customer and items under each order, the rows below have to be tied to the row above. There are three ways, and with any of them a row above has only its own rows under it.

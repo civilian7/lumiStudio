@@ -403,6 +403,13 @@ type
     FFooterHeight: Double;
     FColumn: Integer;
     FColumnHeight: Double;
+    { A data band whose columns are filled downwards, while it prints; nil: none. Then the column at hand, where the
+      columns begin on this page, the lowest that those before it came to, where the column's rows begin under the
+      repeated headers, and FTop as it is for the first column }
+    FDown: TReportBand;
+    FDownColumn: Integer;
+    FDownTop, FDownBottom, FDownStart, FDownPageTop: Double;
+    FDownHasRow: Boolean;
     FPrinting: TReportBand;
     FRepeated: TDictionary<TReportItem, string>;
     FTotalPages: Integer;
@@ -550,6 +557,22 @@ type
     { pages }
     function ContentWidth: Double;
     function ColumnWidth(ABand: TReportBand): Double;
+    { where content begins across the page, and how wide it is: a column while columns are filled downwards }
+    function FlowLeft: Double;
+    function FlowWidth: Double;
+    function IsAcross(ABand: TReportBand): Boolean;
+    procedure BeginColumns;
+    procedure OpenColumns;
+    { to the next column; from the last one, or from one that has nothing yet, to the next page }
+    procedure MoveOn;
+    procedure NextColumn;
+    procedure EndColumns;
+    function SummaryHeight: Double;
+    { Moves on when ANeeded has no room here and has it after. AIsLast: the rows end with what is needed, so the
+      summary has to have room under the columns too }
+    procedure MakeRoom(ANeeded: Double; AIsLast: Boolean);
+    { columns filled downwards, and no rows come after those of AContext up to ALast: here or above }
+    function EndsColumns(AContext: TRowContext; ALast: Integer): Boolean;
     procedure StartPage;
     procedure EndPage;
     procedure NewPage;
@@ -569,6 +592,8 @@ type
     procedure KeepRow(AContext: TRowContext);
     procedure FlushColumns;
     function AtTop: Boolean;
+    { AtTop, and no column of this page is before this one }
+    function AtPageTop: Boolean;
     procedure Emit(AImage: TBandImage; ALeft, ATop: Double);
     { a table's rows for a page that has its records AFirst..ALast; put into AInto at ATop }
     procedure AddTableRows(AInto: TBandImage; const ASection: TBandSection; AKind: TReportRowKind; AFirst, ALast: Integer;
@@ -5417,14 +5442,146 @@ end;
 
 function TReportEngine.ColumnWidth(ABand: TReportBand): Double;
 begin
-  Result := ContentWidth;
+  { the band of the columns is measured before they are open too; the summary is under them, as wide as the page }
+  if (ABand = FDown) and (FDown <> nil) or (ABand.Kind = rbSummary) then
+    Result := ContentWidth
+  else
+    Result := FlowWidth;
   if (ABand.Kind = rbData) and (ABand.ColumnCount > 1) then
     Result := (Result - (ABand.ColumnCount - 1) * ABand.ColumnGap) / ABand.ColumnCount;
+end;
+
+function TReportEngine.FlowWidth: Double;
+begin
+  Result := if FDown = nil then ContentWidth else
+    (ContentWidth - (FDown.ColumnCount - 1) * FDown.ColumnGap) / FDown.ColumnCount;
+end;
+
+function TReportEngine.FlowLeft: Double;
+begin
+  Result := FDocument.MarginLeft;
+  if FDown <> nil then
+    Result := Result + FDownColumn * (FlowWidth + FDown.ColumnGap);
+end;
+
+function TReportEngine.IsAcross(ABand: TReportBand): Boolean;
+begin
+  Result := (ABand.ColumnCount > 1) and (ABand <> FDown);
+end;
+
+procedure TReportEngine.OpenColumns;
+begin
+  FDownColumn := 0;
+  FDownTop := FRow;
+  FDownBottom := FRow;
+  FDownStart := FRow;
+  FDownHasRow := False;
+end;
+
+procedure TReportEngine.BeginColumns;
+begin
+  OpenColumns;
+  FDownPageTop := FTop;
+end;
+
+procedure TReportEngine.NextColumn;
+begin
+  FlushColumns;
+  FDownBottom := Max(FDownBottom, FRow);
+  Inc(FDownColumn);
+  FRow := FDownTop;
+  FRepeated.Clear;
+  RepeatHeaders;
+  FDownStart := FRow;
+  FDownHasRow := False;
+  { a column that begins lower than the page does is not the top of a page: what is higher than it goes on }
+  FTop := FRow - (FDownTop - FPageTop);
+end;
+
+procedure TReportEngine.MoveOn;
+begin
+  { a column without a row is as short as those after it }
+  if (FDown <> nil) and (FDownColumn < FDown.ColumnCount - 1) and (FRow > FDownStart + Tolerance) then
+    NextColumn
+  else
+    NewPage;
+end;
+
+procedure TReportEngine.EndColumns;
+begin
+  if FDown = nil then
+    Exit;
+  FlushColumns;
+  FRow := Max(FRow, FDownBottom);
+  FTop := FDownPageTop;
+  FDown := nil;
+end;
+
+function TReportEngine.SummaryHeight: Double;
+begin
+  Result := 0;
+  var Before := FContexts;
+  FContexts := nil;
+  try
+    for var Band in FDocument.Bands do
+    begin
+      if Band.Kind <> rbSummary then
+        Continue;
+      if Band.NewPage then
+        Break;
+      Result := Result + BandHeight(Band);
+    end;
+  finally
+    FContexts := Before;
+  end;
+end;
+
+function TReportEngine.EndsColumns(AContext: TRowContext; ALast: Integer): Boolean;
+begin
+  Result := (FDown <> nil) and (ALast >= High(AContext.Rows));
+  for var Context in FContexts do
+    if (Context <> AContext) and (Context.Band <> nil) then
+      Result := Result and (Context.Current >= High(Context.Rows));
+end;
+
+procedure TReportEngine.MakeRoom(ANeeded: Double; AIsLast: Boolean);
+begin
+  { columns begun low on the page, under a title: what no column there holds and a new page does }
+  if (FDown <> nil) and FDownHasRow and (FDownColumn < FDown.ColumnCount - 1) and
+    (ANeeded > FBottom - FRow + Tolerance) and (ANeeded <= FNextRoom + Tolerance) and
+    (ANeeded > FNextRoom - (FDownTop - FPageTop) + Tolerance) then
+  begin
+    NewPage;
+    Exit;
+  end;
+
+  { not where a column has a header and no row yet: it is not left for a total's sake }
+  if (FDown <> nil) and AIsLast and (FDownHasRow or (FRow <= FDownTop + Tolerance)) then
+  begin
+    var Summary := SummaryHeight;
+    if (Summary > 0) and (Max(FDownBottom, FRow + ANeeded) + Summary > FBottom + Tolerance) and
+      (ANeeded + Summary <= FBottom - FPageTop + Tolerance) then
+    begin
+      { no column helps where those before this one are already too long }
+      if Max(FDownBottom, FRow) + Summary > FBottom + Tolerance then
+        NewPage
+      else
+        MoveOn;
+      Exit;
+    end;
+  end;
+  if (ANeeded > FBottom - FRow + Tolerance) and (ANeeded <= FNextRoom + Tolerance) then
+    MoveOn;
 end;
 
 function TReportEngine.AtTop: Boolean;
 begin
   Result := FRow <= FTop + Tolerance;
+end;
+
+function TReportEngine.AtPageTop: Boolean;
+begin
+  Result := AtTop and ((FDown = nil) or (FDownColumn = 0));
 end;
 
 { The lines of a table's cells: where two cells touch one line is drawn, the thicker, and of two as thick the lower or
@@ -6005,9 +6162,9 @@ begin
       for var Band in Context.Band.Bands do
         if (Band.Kind = rbDataHeader) and Band.RepeatOnPage and Allowed(Band) then
         begin
-          var Image := BuildBand(Band, ContentWidth);
+          var Image := BuildBand(Band, FlowWidth);
           try
-            Emit(Image, FDocument.MarginLeft, FRow);
+            Emit(Image, FlowLeft, FRow);
             AfterPrint(Band, True);
             FRow := FRow + Image.Height;
           finally
@@ -6017,9 +6174,9 @@ begin
     for var I := 0 to Context.OpenGroups - 1 do
       if Context.Groups[I].Header.RepeatOnPage and Allowed(Context.Groups[I].Header) then
       begin
-        var Image := BuildBand(Context.Groups[I].Header, ContentWidth);
+        var Image := BuildBand(Context.Groups[I].Header, FlowWidth);
         try
-          Emit(Image, FDocument.MarginLeft, FRow);
+          Emit(Image, FlowLeft, FRow);
           AfterPrint(Context.Groups[I].Header, True);
           FRow := FRow + Image.Height;
         finally
@@ -6037,7 +6194,14 @@ procedure TReportEngine.NewPage;
 begin
   EndPage;
   StartPage;
+  if FDown <> nil then
+    OpenColumns;
   RepeatHeaders;
+  if FDown <> nil then
+  begin
+    FDownStart := FRow;
+    FDownPageTop := FTop;
+  end;
 end;
 
 procedure TReportEngine.FlushColumns;
@@ -6622,7 +6786,8 @@ begin
   FlushColumns;
 
   var IsNoted := False;
-  var Image := BuildBand(ABand, ContentWidth);
+  { the summary is printed when the columns are done, as wide as the page }
+  var Image := BuildBand(ABand, FlowWidth);
   try
     if (Image.Height > FBottom - FRow + Tolerance) and not AtTop and not ABand.CanSplit then
     begin
@@ -6632,10 +6797,10 @@ begin
         ((Image.Sections[0].Breaks = nil) or (FBottom - FRow >= Image.Sections[0].Breaks[0]));
       if not Tabular then
       begin
-        NewPage;
+        MoveOn;
         { again: the page's number, a value that was hidden as repeated }
         FreeAndNil(Image);
-        Image := BuildBand(ABand, ContentWidth);
+        Image := BuildBand(ABand, FlowWidth);
       end;
     end;
 
@@ -6646,7 +6811,7 @@ begin
         Rest := Cut(Image, FBottom - FRow);
       if Rest = nil then
       begin
-        NewPage;
+        MoveOn;
         Continue;
       end;
       if IsVoid(Rest) then
@@ -6657,12 +6822,12 @@ begin
       try
         if not IsNoted then
           NoteOutline(ABand);
-        Emit(Image, FDocument.MarginLeft, FRow);
+        Emit(Image, FlowLeft, FRow);
         if not IsNoted then
           AfterPrint(ABand);
         IsNoted := True;
         FRow := FBottom;
-        NewPage;
+        MoveOn;
       except
         Rest.Free;
         raise;
@@ -6674,7 +6839,7 @@ begin
 
     if not IsNoted then
       NoteOutline(ABand);
-    Emit(Image, FDocument.MarginLeft, FRow);
+    Emit(Image, FlowLeft, FRow);
     if not IsNoted then
       AfterPrint(ABand);
     FRow := FRow + Image.Height;
@@ -6834,9 +6999,11 @@ begin
     end;
 
     FContexts := nil;
-    for var Band in FDocument.Bands do
-      if (Band.Kind = rbSummary) and (Band.NewPage or not Take(Band)) then
-        Break;
+    { under columns the summary is not in the column of the last row: see MakeRoom }
+    if FDown = nil then
+      for var Band in FDocument.Bands do
+        if (Band.Kind = rbSummary) and (Band.NewPage or not Take(Band)) then
+          Break;
     Result := Total;
   finally
     FContexts := Before;
@@ -6859,7 +7026,7 @@ end;
 { the current row with the first of the rows below it, or with the totals it ends }
 function TReportEngine.RowNeed(AContext: TRowContext; ABefore: Double): Double;
 begin
-  if AContext.Band.ColumnCount > 1 then
+  if IsAcross(AContext.Band) then
   begin
     { those beside each other; the last of them with the totals }
     var Inner := High(AContext.Groups);
@@ -6967,10 +7134,12 @@ end;
 function TReportEngine.IsPlaced(AContext: TRowContext): Boolean;
 begin
   var Inner := High(AContext.Groups);
-  Result := AContext.Blank or AtTop or
+  Result := AContext.Blank or AtPageTop or
     (AContext.Current = (if Inner >= 0 then AContext.Groups[Inner].First else 0)) or
     not AContext.Band.CanSplit and HasFixedHeight(AContext.Band) and
-    (AContext.Band.Height > FBottom - FRow + Tolerance);
+    (AContext.Band.Height > FBottom - FRow + Tolerance) and
+    { the column after it may be too short for what comes after the row }
+    ((FDown = nil) or (FDownColumn = FDown.ColumnCount - 1));
   for var Context in FContexts do
     for var Group in Context.Groups do
       Result := Result or Group.IsWhole;
@@ -6998,7 +7167,8 @@ begin
       Total := Total + Band.Height;
       Result := Result and HasFixedHeight(Band);
     end;
-  Result := Result and (Total <= FBottom - FRow + Tolerance);
+  Result := Result and (Total <= FBottom - FRow + Tolerance) and
+    ((FDown = nil) or (FDownBottom + Total <= FBottom + Tolerance));
 end;
 
 { A row that would be the last on the page while what belongs to it is on the next goes there with it }
@@ -7015,17 +7185,21 @@ begin
   if not IsAsked and not HasBelow or SurelyFits(AContext) then
     Exit;
   LookAhead;
-  if not HasBelow and (ClosingHeight(0, Inner, False) = 0) then
+  { rows below this one come after it: the summary is theirs to keep }
+  var IsLast := EndsColumns(AContext, AContext.Current);
+  if IsLast and HasBelow then
+    for var Child in AContext.Band.Bands do
+      if Child.Kind = rbData then
+        IsLast := IsLast and (DataNeed(Child, 0) < 0);
+  if not HasBelow and (ClosingHeight(0, Inner, False) = 0) and not (IsLast and (SummaryHeight > 0)) then
     Exit;
-  var Needed := RowNeed(AContext, 0);
-  if (Needed > FBottom - FRow + Tolerance) and (Needed <= FNextRoom + Tolerance) then
-    NewPage;
+  MakeRoom(RowNeed(AContext, 0), IsLast);
 end;
 
 procedure TReportEngine.PrintRow(AContext: TRowContext);
 begin
   var Band := AContext.Band;
-  if Band.ColumnCount > 1 then
+  if IsAcross(Band) then
   begin
     if Allowed(Band) then
     begin
@@ -7040,7 +7214,7 @@ begin
           LookAhead;
           var Needed := RowNeed(AContext, 0);
           if (Needed > FBottom - FRow + Tolerance) and (Needed <= FNextRoom + Tolerance) then
-            NewPage;
+            MoveOn;
         end;
       end;
 
@@ -7050,7 +7224,7 @@ begin
         begin
           if FColumn > 0 then
             FlushColumns;
-          NewPage;
+          MoveOn;
           FreeAndNil(Image);
           Image := BuildBand(Band, Width);
         end;
@@ -7066,12 +7240,12 @@ begin
             Break;
           end;
           try
-            Emit(Image, FDocument.MarginLeft, FRow);
+            Emit(Image, FlowLeft, FRow);
             if not IsNoted then
               AfterPrint(Band);
             IsNoted := True;
             FRow := FBottom;
-            NewPage;
+            MoveOn;
           except
             Rest.Free;
             raise;
@@ -7079,7 +7253,7 @@ begin
           Image.Free;
           Image := Rest;
         end;
-        Emit(Image, FDocument.MarginLeft + FColumn * (Width + Band.ColumnGap), FRow);
+        Emit(Image, FlowLeft + FColumn * (Width + Band.ColumnGap), FRow);
         if not IsNoted then
           AfterPrint(Band);
         FColumnHeight := Max(FColumnHeight, Image.Height);
@@ -7097,6 +7271,7 @@ begin
     PrintBand(Band);
   end;
 
+  FDownHasRow := True;
   if AContext.Blank then
     Exit;
   if AContext.PageFirst < 0 then
@@ -7144,7 +7319,7 @@ begin
     begin
       AContext.Current := I;
       var RowHeight := BandHeight(AContext.Band);
-      if (AContext.Band.ColumnCount <= 1) or ((I - AFirst) mod AContext.Band.ColumnCount = 0) then
+      if not IsAcross(AContext.Band) or ((I - AFirst) mod AContext.Band.ColumnCount = 0) then
         Result := Result + RowHeight;
       for var Child in AContext.Band.Bands do
         if Child.Kind = rbData then
@@ -7205,10 +7380,11 @@ begin
 
     if Header.NewPage and (First > 0) and not AtTop then
       NewPage
-    else if not AtTop then
+    else if not AtPageTop then
     begin
       { the whole group on one page when asked; its header with the first row always }
       var Needed: Double := 0;
+      var IsLast := EndsColumns(AContext, Last);
       if AContext.Groups[ALevel].IsWhole then
       begin
         { and with the totals that come after it }
@@ -7232,11 +7408,14 @@ begin
         AContext.OpenGroups := Length(AContext.Groups);
         Needed := Needed + RowNeed(AContext, Needed);
         AContext.OpenGroups := ALevel;
+        IsLast := EndsColumns(AContext, First);
         { no page holds both: the header where it is }
         if Needed > FNextRoom + Tolerance then
           Needed := BandHeight(Header);
       end;
-      if Needed > FBottom - FRow + Tolerance then
+      if FDown <> nil then
+        MakeRoom(Needed, IsLast)
+      else if Needed > FBottom - FRow + Tolerance then
         NewPage;
     end;
 
@@ -7270,13 +7449,12 @@ begin
     while Missing > 0 do
     begin
       { the last one with the totals }
-      if (Missing = 1) and not Band.FillPage and (Band.ColumnCount <= 1) and not AtTop then
+      if (Missing = 1) and not Band.FillPage and not IsAcross(Band) and not AtTop then
       begin
         LookAhead;
         var Needed := BandHeight(Band);
         Needed := Needed + ClosingHeight(Needed, -1, True);
-        if (Needed > FBottom - FRow + Tolerance) and (Needed <= FNextRoom + Tolerance) then
-          NewPage;
+        MakeRoom(Needed, FDown = Band);
       end;
       PrintRow(AContext);
       AContext.Current := AContext.Current + 1;
@@ -7289,10 +7467,20 @@ begin
       { room for all that comes after them: not a page for a total alone }
       LookAhead;
       var FooterHeight := ClosingHeight(RowHeight, -1, True);
-      while FRow + RowHeight + FooterHeight <= FBottom + Tolerance do
+      { columns filled downwards: each of those left, the totals under the last one and the summary under all }
+      var Summary := if FDown = Band then SummaryHeight else 0;
+      while True do
       begin
-        PrintRow(AContext);
-        AContext.Current := AContext.Current + 1;
+        var IsLastColumn := (FDown <> Band) or (FDownColumn = Band.ColumnCount - 1);
+        var Under := Summary + (if IsLastColumn then FooterHeight else 0);
+        while FRow + RowHeight + Under <= FBottom + Tolerance do
+        begin
+          PrintRow(AContext);
+          AContext.Current := AContext.Current + 1;
+        end;
+        if IsLastColumn then
+          Break;
+        NextColumn;
       end;
     end;
   finally
@@ -7328,13 +7516,24 @@ begin
       NewPage;
 
     Push(Context);
+    var IsDown := IsRoot and (ABand.ColumnCount > 1) and (ABand.ColumnOrder = coDown);
     { the headers with the first row }
     if not AtTop and (Context.Rows <> nil) then
     begin
+      { the room of a new page, not of a second column; what is measured is a column wide }
       LookAhead;
+      if IsDown then
+        FDown := ABand;
       var Needed := StartNeed(Context, 0);
-      if (Needed > FBottom - FRow + Tolerance) and (Needed <= FNextRoom + Tolerance) then
-        NewPage;
+      if IsDown then
+        FDown := nil;
+      { a next column for rows below a row; the columns themselves begin on a page }
+      MakeRoom(Needed, not IsRoot and EndsColumns(Context, 0));
+    end;
+    if IsDown then
+    begin
+      FDown := ABand;
+      BeginColumns;
     end;
     for var Child in ABand.Bands do
       if Child.Kind = rbDataHeader then
@@ -7349,7 +7548,11 @@ begin
     for var Child in ABand.Bands do
       if Child.Kind = rbDataFooter then
         PrintBand(Child);
+    if IsRoot then
+      EndColumns;
   finally
+    if IsRoot then
+      FDown := nil;
     Context.HeaderShown := False;
     FContexts := Before;
     if not IsRoot then
@@ -7360,6 +7563,7 @@ end;
 procedure TReportEngine.Walk;
 begin
   FContexts := nil;
+  FDown := nil;
   FRoots.Clear;
   FTotals.Clear;
   FPrinting := nil;
