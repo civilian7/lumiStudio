@@ -1036,6 +1036,7 @@ IdeStrings.SProjectShowWarnings=警告を出力
 IdeStrings.SProjectDisabledMessages=無効にするメッセージ番号
 IdeStrings.SProjectMapFile=マップファイル
 IdeStrings.SProjectStripSymbols=シンボルを削除
+IdeStrings.SProjectDebugFile=デバッグ情報を別ファイル (.dbg) にする
 IdeStrings.SProjectRuntimePackages=実行時パッケージを使用してリンク
 IdeStrings.SPackageAbiMismatch=パッケージ%sは、現在と異なる%sパッケージに対してビルドされています。もう一度ビルドしてください。
 IdeStrings.SPackageNotLoaded=パッケージ%sを読み込めませんでした: %s

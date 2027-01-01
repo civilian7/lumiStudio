@@ -11,6 +11,7 @@ uses
 type
   TElfSection = record
     Name: string;
+    IsPacked: Boolean;
     Kind, Link: Cardinal;
     Address, Offset, Size: UInt64;
   end;
@@ -43,6 +44,9 @@ type
   end;
 
 implementation
+
+uses
+  System.ZLib;
 
 type
   THeader = packed record
@@ -129,6 +133,8 @@ begin
     for var I := 0 to High(Table) do
     begin
       FSections[I].Kind := Table[I].Kind;
+      { SHF_COMPRESSED }
+      FSections[I].IsPacked := Table[I].Flags and $800 <> 0;
       FSections[I].Link := Table[I].Link;
       FSections[I].Address := Table[I].Address;
       FSections[I].Offset := Table[I].Offset;
@@ -144,6 +150,22 @@ begin
   end;
 end;
 
+{ what a compressed section holds: Elf64_Chdr (the kind, 4 bytes of nothing, the size, the alignment), a zlib stream.
+  Empty when it is another kind (zstd) or damaged }
+function Unpacked(const ABytes: TBytes): TBytes;
+begin
+  Result := nil;
+  if (Length(ABytes) <= 24) or (PCardinal(@ABytes[0])^ <> 1) then
+    Exit;
+  var Size := PUInt64(@ABytes[8])^;
+  if (Size = 0) or (Size > UInt64(Length(ABytes)) * 1032) then
+    Exit;
+  SetLength(Result, Size);
+  var Written: LongWord := Size;
+  if (uncompress(@Result[0], Written, @ABytes[24], Length(ABytes) - 24) <> Z_OK) or (Written <> Size) then
+    Result := nil;
+end;
+
 function TElfFile.Bytes(AIndex: Integer): TBytes;
 begin
   Result := nil;
@@ -155,6 +177,8 @@ begin
   SetLength(Result, FSections[AIndex].Size);
   FStream.Position := FSections[AIndex].Offset;
   FStream.ReadBuffer(Result[0], Length(Result));
+  if FSections[AIndex].IsPacked then
+    Result := Unpacked(Result);
 end;
 
 function TElfFile.Find(const AName: string): Integer;

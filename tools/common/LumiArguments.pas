@@ -117,7 +117,7 @@ const
     'sqlmapper|the SQL mapper XML of a folder of .sql files',
     'ide|list and call the commands of the running IDE',
     'mcp|an MCP server for an AI agent',
-    'dbg|make debug information files smaller'];
+    'dbg|make debug information smaller, find the lines of an exception report'];
 
   { command|option|what it does; the command * stands for any command that takes the option }
   OptionNotes: array of string = [
@@ -351,7 +351,9 @@ const
     (Command: 'mcp'; Action: ''; Options: 'pid: kind:'; Least: 0; Most: 0;
       Usage: '[--pid N] [--kind K]'),
     (Command: 'dbg'; Action: 'slim'; Options: ''; Least: 1; Most: -1;
-      Usage: '<file.dbg> ...')];
+      Usage: '<file.dbg|program> ...'),
+    (Command: 'dbg'; Action: 'lines'; Options: ''; Least: 2; Most: -1;
+      Usage: '<report.txt> <file.dbg> ...')];
 
 function CommandLineWords: TArray<string>;
 begin

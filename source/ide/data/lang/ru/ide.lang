@@ -1036,6 +1036,7 @@ IdeStrings.SProjectShowWarnings=Выводить предупреждения
 IdeStrings.SProjectDisabledMessages=Номера отключённых сообщений
 IdeStrings.SProjectMapFile=Файл карты
 IdeStrings.SProjectStripSymbols=Удалять символы
+IdeStrings.SProjectDebugFile=Отладочная информация в отдельном файле (.dbg)
 IdeStrings.SProjectRuntimePackages=Компоновать с пакетами времени выполнения
 IdeStrings.SPackageAbiMismatch=Пакет %s собран с другой версией пакета %s; соберите его заново.
 IdeStrings.SPackageNotLoaded=Пакет %s не загружен: %s

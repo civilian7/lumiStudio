@@ -180,7 +180,7 @@ type
 implementation
 
 uses
-  System.Internal.ExeInfo;
+  System.Internal.ExeInfo, System.Internal.ZLibRaw;
 
 { Current issues:
 
@@ -471,7 +471,15 @@ begin
   S.Size:=PackedSize;
   if Unpacked>=0 then
     begin
-      exit;
+      S.Data:=GetMem(Unpacked);
+      if S.Data=nil then exit;
+      System.Seek(e.f,S.Offset);
+      if not InflateFile(e.f,PackedSize,S.Data,Unpacked) then
+        begin
+          ReleaseSection(S);
+          exit;
+        end;
+      S.Size:=Unpacked;
     end;
   Offset:=S.Offset;
   Size:=S.Size;

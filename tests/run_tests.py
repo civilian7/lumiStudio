@@ -866,9 +866,7 @@ if code == 0:
     bad = [line for line in run.stdout.splitlines() if line.startswith('FAIL')]
     check(run.returncode == 0 and not bad, 'debugger: threads', '; '.join(bad) or run.stdout[-300:] + run.stderr[-300:])
 
-# line information through the packages' separate debug files (-Xg): an RTL frame (StrToInt) with its file and
-# line from rtl.dbg beside rtl.fpl (bin, where programs run while developed); without the .dbg, the package's
-# frame has none (the shipped size)
+# line information compressed inside the packages (lumi dbg slim): an RTL frame (StrToInt) with its file and line
 # the leak report's walk up the frames ends at the stack's end (an access violation in a sound program, 2026-12-22)
 code, result = lumi('build', ROOT / 'tests' / 'leaks')
 check(code == 0, 'leak report: builds', str(result)[:200])
@@ -910,15 +908,8 @@ check(code == 0, 'line info: builds', str(result)[:200])
 if code == 0:
     exe = TEST_OUT / 'lineinfo' / 'LineInfo.exe'
     with_dbg = subprocess.run([str(exe)], capture_output=True, text=True, timeout=60, creationflags=FLAGS).stdout
-    dbg = ROOT / 'bin' / 'rtl.dbg'
-    aside = dbg.with_suffix('.dbg.off')
-    dbg.replace(aside)
-    try:
-        without = subprocess.run([str(exe)], capture_output=True, text=True, timeout=60, creationflags=FLAGS).stdout
-    finally:
-        aside.replace(dbg)
-    check('StrToInt,  line' in with_dbg and 'LineInfo.pas' in with_dbg and 'sysstr.inc' not in without and 'LineInfo.pas' in without,
-          'line info: the RTL package from its .dbg, the program from itself', with_dbg[:300] + ' // ' + without[:200])
+    check('StrToInt,  line' in with_dbg and 'LineInfo.pas' in with_dbg and not (ROOT / 'bin' / 'rtl.dbg').exists(),
+          'line info: the RTL package and the program, each from itself', with_dbg[:300])
     source = (ROOT / 'tests' / 'lineinfo' / 'LineInfo.pas').read_text(encoding='utf-8').splitlines()
     for kind in ('raise', 'fault'):
         line = next(i for i, text in enumerate(source, 1) if kind.upper() + ' LINE' in text)

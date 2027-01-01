@@ -1539,6 +1539,13 @@ The script comes from the template `data\installer\installer.iss`; one at
 `%LOCALAPPDATA%\Lumi\lumiStudio\installer.iss` is used instead of it, for all
 your projects (a single project keeps its own with `lumi package --eject`).
 
+- **debug information**: a program has its routines and lines inside, compressed (about a tenth of its size), for the error
+  window and the exception report; `"debugInfo": true` (Debug) adds the variables for the debugger. `"debugFile": true`
+  puts all of it in `<name>.dbg` beside the program, which is not handed on: keep the one of each released version. An
+  exception report (`"reportExceptions": true`) of a program without its `.dbg` has addresses;
+  `lumi dbg lines <report.txt> <name.dbg>` writes it with the routines and lines, and refuses a `.dbg` of another build.
+  `"stripSymbols": true` leaves the information out altogether. The same on Linux, where
+  the lines are in the stack an unhandled exception prints.
 - **dist**: the program's folder (its forms and data, not `dcu\` or `.dbg`),
   the packages and libraries it imports from `bin`, theirs after them, every
   package those name in `requires` (imported or not: a server that loads a

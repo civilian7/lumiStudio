@@ -11814,7 +11814,7 @@ begin
     (A.HideWarnings = B.HideWarnings) and (A.DisabledMessages = B.DisabledMessages) and
     (A.WarningsAsErrors = B.WarningsAsErrors) and (A.ConstantsReadOnly = B.ConstantsReadOnly) and
     (A.ImageBase = B.ImageBase) and (A.AppType = B.AppType) and (A.MapFile = B.MapFile) and (A.ReportExceptions = B.ReportExceptions) and
-    (A.StripSymbols = B.StripSymbols) and (A.StackSize = B.StackSize) and
+    (A.StripSymbols = B.StripSymbols) and (A.DebugFile = B.DebugFile) and (A.StackSize = B.StackSize) and
     (A.RuntimePackages = B.RuntimePackages) and (A.PreBuild = B.PreBuild) and (A.PostBuild = B.PostBuild);
 end;
 

@@ -107,6 +107,47 @@ begin
       Result := Result + [ExtractFileName(FileName)];
 end;
 
+{ "Name.dbg 1A2B3C4D": the program's debug file and its check (.gnu_debuglink), '' when it has none }
+function DebugFileOf(const AProgram: string): string;
+begin
+  Result := '';
+  try
+    var Stream := autofree TFileStream.Create(AProgram, fmOpenRead or fmShareDenyNone);
+    var Header := Default(IMAGE_DOS_HEADER);
+    Stream.ReadBuffer(Header, SizeOf(Header));
+    Stream.Position := Header.e_lfanew;
+    var Image := Default(IMAGE_NT_HEADERS64);
+    Stream.ReadBuffer(Image, SizeOf(Image));
+    Stream.Position := Header.e_lfanew + 24 + Image.FileHeader.SizeOfOptionalHeader;
+    for var I := 1 to Image.FileHeader.NumberOfSections do
+    begin
+      var Section := Default(IMAGE_SECTION_HEADER);
+      Stream.ReadBuffer(Section, SizeOf(Section));
+      var Next := Stream.Position;
+      { a small one: its name, zeros to a multiple of 4, the check. Its own name is in the string table ("/123") }
+      if (Section.Name[0] = Ord('/')) and (Section.SizeOfRawData > 0) and (Section.SizeOfRawData <= 4096) then
+      begin
+        var Data: TBytes;
+        SetLength(Data, Section.SizeOfRawData);
+        Stream.Position := Section.PointerToRawData;
+        Stream.ReadBuffer(Data[0], Length(Data));
+        var Count := 0;
+        while (Count < Length(Data)) and (Data[Count] <> 0) do
+          Inc(Count);
+        var CheckAt := (Count + 4) and not 3;
+        var Name := TEncoding.UTF8.GetString(Data, 0, Count);
+        if Name.EndsWith('.dbg', True) and (CheckAt + 4 <= Length(Data)) then
+          Exit(Format('%s %.8x', [Name, PCardinal(@Data[CheckAt])^]));
+      end;
+      Stream.Position := Next;
+    end;
+  except
+    { the report is written without it }
+    on E: EStreamError do
+      Result := '';
+  end;
+end;
+
 { a raise remembered once (a system that tells both RaiseProc and ExceptionContextProc: the same object twice) }
 procedure Remember(AObject: TObject; AAddress: CodePointer);
 begin
@@ -283,6 +324,10 @@ begin
     { which sources the lines below are of }
     if TAppInfo.Build.Commit <> '' then
       Lines.Add('Build: ' + TAppInfo.Build.ToString);
+    { lumi dbg lines finds the lines in it, when it is of this build }
+    var DebugFile := DebugFileOf(ParamStr(0));
+    if DebugFile <> '' then
+      Lines.Add('Debug file: ' + DebugFile);
     Lines.Add('');
     if Assigned(AObject) then
     begin
@@ -301,7 +346,10 @@ begin
       Addresses := Addresses + [AFrames[Index]];
     end;
     for var FileName in ModulesWithoutLines(Addresses) do
-      Lines.Add('  (' + FileName + ' was built without debug information: no lines)');
+      if (DebugFile <> '') and SameText(FileName, ExtractFileName(ParamStr(0))) then
+        Lines.Add('  (' + FileName + ': its lines are in its .dbg - lumi dbg lines <this report> <the .dbg>)')
+      else
+        Lines.Add('  (' + FileName + ' was built without debug information: no lines)');
     AddOtherThreads(Lines);
     { the raises before it, the latest last (this one left out) }
     Lines.Add('');
