@@ -68,7 +68,7 @@ form Form1: TForm1 {
 SHIFT, CTRL, ALT = 0x10, 0x11, 0x12
 KEYS = {'F2': 0x71, 'F3': 0x72, 'F4': 0x73, 'F9': 0x78, 'F12': 0x7B, 'Del': 0x2E, 'Enter': 13, 'Esc': 27, 'Home': 0x24,
         'End': 0x23, 'Down': 0x28, 'Right': 0x27, 'Up': 0x26,
-        'Back': 8, 'F5': 0x74, 'F7': 0x76, 'F8': 0x77, 'F11': 0x7A}
+        'Back': 8, 'Tab': 9, 'F5': 0x74, 'F7': 0x76, 'F8': 0x77, 'F11': 0x7A}
 
 
 def write_files(name):
@@ -445,6 +445,30 @@ def keys_with_nothing_to_do(ide):
             while ide.question():
                 ide.press('Esc')
     return None
+
+
+def new_dialog_with_a_name(ide):
+    """File > New > Dialog: the template chosen with the keyboard, the name and the title typed"""
+    ide.menu('파일', '새로 만들기', '대화상자')
+    if not until(ide.question):
+        return 'no window for the new dialog'
+    ide.click('예/아니요 대화상자')
+    ide.press('Tab')
+    ide.press('Ctrl+A')
+    ide.type('AskDialog')
+    ide.press('Tab')
+    ide.press('Tab')
+    ide.type('Sure')
+    ide.press('Enter')
+    unit, form = os.path.join(project, 'AskDialogUnit.pas'), os.path.join(project, 'AskDialogUnit.form')
+    if not until(lambda: os.path.exists(form) and not ide.question()):
+        return 'the dialog is not made: %s' % ide.question()
+    if not until(lambda: ide.front() == 'form'):
+        return 'its form is not in front'
+    made = disk(form)
+    if 'Caption = "Sure"' not in made or 'YesButton' not in made or 'NoButton' not in made:
+        return 'not what was chosen: ' + made[:300]
+    return wrong('AskDialogUnit' in disk(os.path.join(project, 'Project1.fpr')) and 'function Execute' in disk(unit), 'the unit is not in the program')
 
 
 def first_program(ide):
@@ -1347,7 +1371,7 @@ def project_file_being_written(ide):
             return 'the IDE does not wait for it: %s %s' % (ide.question(), str(info)[:200])
 
 
-PATHS = [project_file_being_written, rename_the_open_project_folder, first_program, status_of_what_is_in_front, api_client_expert, target_platform, talk_in_the_run_panel, talk_in_the_run_panel_linux, review_reverts_a_file, review_reverts_one_change, review_keeps_unsaved_text,
+PATHS = [new_dialog_with_a_name, project_file_being_written, rename_the_open_project_folder, first_program, status_of_what_is_in_front, api_client_expert, target_platform, talk_in_the_run_panel, talk_in_the_run_panel_linux, review_reverts_a_file, review_reverts_one_change, review_keeps_unsaved_text,
          review_added_and_deleted, assistant_again, windows_by_key, rename_in_the_code, sql_id_by_key, debugging, menu_designer, keys_with_nothing_to_do, leave_a_property_with_f12, save_typed_code, save_after_undo, save_form_from_its_code, save_code_from_its_form, save_all_files,
          save_leaves_other_files, save_in_second_window, typing_on_the_form, typing_after_a_tab_change,
          save_while_typing_a_property, delete_key_while_typing_a_property, save_from_the_project_tree, find_and_find_again,

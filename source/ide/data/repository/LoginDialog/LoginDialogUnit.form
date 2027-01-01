@@ -30,6 +30,7 @@ form LoginDialog: TLoginDialog {
   }
   OkButton: TButton {
     Bounds = (164, 128, 84, 28)
+    Anchors = [akRight, akBottom]
     Caption = "$(ok)"
     Default = true
     ModalResult = 1
@@ -37,6 +38,7 @@ form LoginDialog: TLoginDialog {
   }
   CancelButton: TButton {
     Bounds = (256, 128, 84, 28)
+    Anchors = [akRight, akBottom]
     Caption = "$(cancel)"
     Cancel = true
     ModalResult = 2

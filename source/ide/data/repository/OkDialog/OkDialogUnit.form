@@ -1,0 +1,19 @@
+format 1
+
+form OkDialog: TOkDialog {
+  Caption = "$(caption)"
+  Width = 400
+  Height = 200
+  BorderStyle = bsDialog
+  StartPosition = spScreenCenter
+
+  OkButton: TButton {
+    Bounds = (300, 156, 84, 28)
+    Anchors = [akRight, akBottom]
+    Caption = "$(ok)"
+    Default = true
+    Cancel = true
+    ModalResult = 1
+    TabOrder = 0
+  }
+}

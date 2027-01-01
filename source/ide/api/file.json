@@ -175,6 +175,9 @@
     "file.new.project": {
       "description": "New Project: the templates, the project's name and details, its folder"
     },
+    "file.new.dialog": {
+      "description": "Dialog (a window asks for its template, name and title; file.new.dialog.ok and the others make one without asking)"
+    },
     "file.new.dialog.about": {
       "description": "Dialog > About Box"
     },

@@ -31,7 +31,7 @@ uses
   Vcl.Panel, Vcl.ListView, Vcl.RadioGroup, Vcl.TabControl, Vcl.CheckControls, System.RipGrep,
   IdeToolPalette, IdeDesignArea, IdeStrings, IdeDebugger, IdeMenus, IdeDelphiSettings, IdeTypes, IdeOptions, IdeRun,
   Vcl.Events, IdePackageEditor, LumiPackageText, IdeApiDefs, IdeFormSearch, IdeStructSearch, IdeSpell, IdeHeapSnapshots, IdeFormDesigner, System.Log, System.Log.Relay, System.ExceptionReport, System.Process,
-  System.Inspector.Attributes, Vcl.Inspector.Rtti, IdeElevation, IdeHelp, LumiProjectFile, System.FileAssoc, IdeSettings, IdeToolPaths, Vcl.Color, IdeThemes, IdeThemeEditor, IdeThemeStrings, IdeStatusLine, IdeRepository, IdePhrases, Insight.Terms, IdeTermFix, Insight.TermFix, IdeNewProject, System.Diagnostics, Insight.Tests, IdeTests, IdeStandardActions;
+  System.Inspector.Attributes, Vcl.Inspector.Rtti, IdeElevation, IdeHelp, LumiProjectFile, System.FileAssoc, IdeSettings, IdeToolPaths, Vcl.Color, IdeThemes, IdeThemeEditor, IdeThemeStrings, IdeStatusLine, IdeRepository, IdeNewDialog, IdePhrases, Insight.Terms, IdeTermFix, Insight.TermFix, IdeNewProject, System.Diagnostics, Insight.Tests, IdeTests, IdeStandardActions;
 {$ENDREGION}
 
 type
@@ -1181,7 +1181,7 @@ begin
     for var Item in Shipped do
       if Item.Own or (Item.Description = '') then
         Problems := Problems + ' ' + Item.Name;
-    Check('repository: the IDE''s items', (Length(Shipped) = 4) and (Problems = ''), IntToStr(Length(Shipped)) + Problems);
+    Check('repository: the IDE''s items', (Length(Shipped) = 7) and (Problems = ''), IntToStr(Length(Shipped)) + Problems);
 
     { every one of them in a project of its own, which builds }
     var Template: TProjectTemplate;
@@ -1212,6 +1212,41 @@ begin
     Shell.ProjectArea.BuildProject;
     Check('repository: File > New > Dialog', (Added = 4) and Shell.LastBuildOk,
       IntToStr(Added) + ' ' + BoolToStr(Shell.LastBuildOk, True));
+
+    { the new dialog window's: a template under the names and the title given }
+    var Login: TNewDialogDetails;
+    Login.Item := 'LoginDialog';
+    Login.Name := 'SignIn';
+    Login.UnitName := 'SignInUnit';
+    Login.Title := 'The "one"';
+    Problems := NewDialogProblem(Shell, Login);
+    var LoginMade := Shell.UseRepositoryItem(Login.Item, Login.Name, Login.UnitName, Login.Title);
+    if (LoginMade = nil) or not LoginMade.Designer.Save.Contains('Caption = "The \"one\""') then
+      Problems := Problems + ' title';
+    if NewDialogProblem(Shell, Login) = '' then
+      Problems := Problems + ' twice';
+    Login.Name := 'begin';
+    if NewDialogProblem(Shell, Login) = '' then
+      Problems := Problems + ' reserved';
+
+    { a template of the user's in place of the IDE's: the same command makes the other dialog, listed as before }
+    Shell.AddToRepository(TPath.Combine(Project, 'SignInUnit.form'), 'StandardDialog');
+    var Replaced: TRepositoryItem;
+    ReadRepositoryItem(Shell.RepositoryItemFolder('StandardDialog'), Replaced);
+    Replaced.Description := 'ours';
+    WriteRepositoryItem(Replaced);
+    ReadRepositoryItem(Shell.RepositoryItemFolder('StandardDialog'), Replaced);
+    if (Replaced.Order <> 10) or (Replaced.FormPrefix <> 'Dialog') or (Replaced.Description <> 'ours') or
+      (Replaced.Title = 'StandardDialog') then
+      Problems := Problems + ' listed';
+    ExecuteCommand('file.new.dialog.ok');
+    var Newest := Shell.FormDesigner.ActiveDesign;
+    if (Newest = nil) or not Newest.Designer.Save.Contains('PasswordEdit') then
+      Problems := Problems + ' replaced';
+    Shell.ApplyRepositoryChanges(['StandardDialog'], ['']);
+    Shell.ProjectArea.BuildProject;
+    Check('new dialog: names, title and a template of the user''s own', (Problems = '') and Shell.LastBuildOk,
+      Problems + ' ' + BoolToStr(Shell.LastBuildOk, True));
 
     { a template of the IDE's with its own texts: made, its form designed with no complaint, built }
     if Shell.NewProjects.FindTemplate('ShellApp', Template) then
@@ -1253,7 +1288,7 @@ begin
     WriteRepositoryItem(Own);
     Shell.ApplyRepositoryChanges(['Mine'], ['Ours']);
     var Listed := AllRepositoryItems(Shell);
-    Check('repository: the user''s item', (Length(Listed) = 5) and Listed[0].Own and (Listed[0].Name = 'Ours') and
+    Check('repository: the user''s item', (Length(Listed) = 8) and Listed[0].Own and (Listed[0].Name = 'Ours') and
       (Listed[0].Description = 'described'), Listed[0].Name + ' ' + Listed[0].Description);
 
     Shell.TemplateLibraries := [TPath.Combine(Work, 'no-such-folder')];
@@ -1271,7 +1306,7 @@ begin
             Report := Report + IntToStr(TListView(AForm.Components[I]).Items.Count) + ' ';
       end);
     { five items; three libraries (the user's, the team's, the IDE's) }
-    Check('repository: the windows', Report = '5 3 ', Report);
+    Check('repository: the windows', Report = '8 3 ', Report);
     Shell.CloseAll;
     Shell.OpenFolder(Folder);
   finally

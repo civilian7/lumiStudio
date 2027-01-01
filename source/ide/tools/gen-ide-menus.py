@@ -30,11 +30,7 @@ file|파일(&F)|&File|
     file.new.form|폼(&F)|&Form||folder
     file.new.frame|프레임(&R)|F&rame||folder
     file.new.dataModule|데이터 모듈(&D)|&Data Module||folder
-    file.new.dialog|대화상자(&G)|Dialo&g|
-      file.new.dialog.ok|확인/취소 대화상자(&O)|&OK/Cancel Dialog||folder
-      file.new.dialog.login|로그인 대화상자(&L)|&Login Dialog||folder
-      file.new.dialog.about|정보 상자(&A)|&About Box||folder
-      file.new.dialog.dualList|이중 목록 대화상자(&D)|&Dual List Dialog||folder
+    file.new.dialog|대화상자(&G)...|Dialo&g...||folder
     file.new.document|문서(&M)...|Docu&ment...||project
     -
     file.new.other|기타(&O)...|&Other...|
@@ -404,6 +400,10 @@ help|도움말(&H)|&Help|
 # They stay commands - a key can run them, the open API reaches them; the Options pages take their captions. Same
 # line format, no indent.
 COMMANDS = r"""
+file.new.dialog.ok|확인/취소 대화상자(&O)|&OK/Cancel Dialog||folder
+file.new.dialog.login|로그인 대화상자(&L)|&Login Dialog||folder
+file.new.dialog.about|정보 상자(&A)|&About Box||folder
+file.new.dialog.dualList|이중 목록 대화상자(&D)|&Dual List Dialog||folder
 tools.editorOptions|편집기 옵션...|Editor Options...|
 tools.debuggerOptions|디버거 옵션...|Debugger Options...|
 tools.formatterOptions|포맷터 옵션...|Formatter Options...|
@@ -498,7 +498,7 @@ align|designer.align.lefts:align-left|designer.align.centers:align-center-h|desi
 # the icons beside the menu items (a name of Vcl.Svg's registry; main() checks each): the tool bars' own buttons keep theirs
 MENU_ICONS = {
     'file.new.project': 'folder-new', 'file.new.document': 'file-new', 'file.new.vclApp': 'layout', 'file.new.consoleApp': 'terminal', 'file.new.library': 'project-library', 'file.new.activeX': 'project-activex', 'file.new.package': 'plugin', 'file.new.unit': 'file-new',
-    'file.new.form': 'file-template', 'file.new.frame': 'rect', 'file.new.dataModule': 'database', 'file.new.other': 'file-new',
+    'file.new.form': 'file-template', 'file.new.dialog': 'message', 'file.new.frame': 'rect', 'file.new.dataModule': 'database', 'file.new.other': 'file-new',
     'file.openFromVersionControl': 'commit', 'file.openFavorite.properties': 'settings',
     'file.save': 'file-save', 'file.saveAs': 'file-saveas', 'file.saveProjectAs': 'file-saveas', 'file.saveAll': 'save-all',
     'file.close': 'close', 'file.closeAll': 'close-all', 'file.compare': 'diff', 'file.compareWith': 'diff',

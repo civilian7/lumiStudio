@@ -436,6 +436,7 @@ const
     (Id: 'file.new.activeX'; Schema: ''),
     (Id: 'file.new.consoleApp'; Schema: ''),
     (Id: 'file.new.dataModule'; Schema: ''),
+    (Id: 'file.new.dialog'; Schema: ''),
     (Id: 'file.new.dialog.about'; Schema: ''),
     (Id: 'file.new.dialog.dualList'; Schema: ''),
     (Id: 'file.new.dialog.login'; Schema: ''),

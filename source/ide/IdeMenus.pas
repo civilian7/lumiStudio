@@ -26,11 +26,7 @@ resourcestring
   SCmdFileNewForm = '폼(&F)';
   SCmdFileNewFrame = '프레임(&R)';
   SCmdFileNewDataModule = '데이터 모듈(&D)';
-  SCmdFileNewDialog = '대화상자(&G)';
-  SCmdFileNewDialogOk = '확인/취소 대화상자(&O)';
-  SCmdFileNewDialogLogin = '로그인 대화상자(&L)';
-  SCmdFileNewDialogAbout = '정보 상자(&A)';
-  SCmdFileNewDialogDualList = '이중 목록 대화상자(&D)';
+  SCmdFileNewDialog = '대화상자(&G)...';
   SCmdFileNewDocument = '문서(&M)...';
   SCmdFileNewOther = '기타(&O)...';
   SCmdFileOpen = '열기(&O)...';
@@ -333,6 +329,10 @@ resourcestring
   SCmdHelpWhatsNew = '새 기능(&W)';
   SCmdHelpCheckUpdates = '업데이트 확인(&U)...';
   SCmdHelpAbout = '정보(&A)...';
+  SCmdFileNewDialogOk = '확인/취소 대화상자(&O)';
+  SCmdFileNewDialogLogin = '로그인 대화상자(&L)';
+  SCmdFileNewDialogAbout = '정보 상자(&A)';
+  SCmdFileNewDialogDualList = '이중 목록 대화상자(&D)';
   SCmdToolsEditorOptions = '편집기 옵션...';
   SCmdToolsDebuggerOptions = '디버거 옵션...';
   SCmdToolsFormatterOptions = '포맷터 옵션...';
@@ -406,11 +406,7 @@ const
     (Level: 2; Id: 'file.new.form'; Title: @SCmdFileNewForm; Shortcut: ''; IsMenu: False; When: 'folder'; Hidden: False),
     (Level: 2; Id: 'file.new.frame'; Title: @SCmdFileNewFrame; Shortcut: ''; IsMenu: False; When: 'folder'; Hidden: False),
     (Level: 2; Id: 'file.new.dataModule'; Title: @SCmdFileNewDataModule; Shortcut: ''; IsMenu: False; When: 'folder'; Hidden: False),
-    (Level: 2; Id: 'file.new.dialog'; Title: @SCmdFileNewDialog; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
-    (Level: 3; Id: 'file.new.dialog.ok'; Title: @SCmdFileNewDialogOk; Shortcut: ''; IsMenu: False; When: 'folder'; Hidden: False),
-    (Level: 3; Id: 'file.new.dialog.login'; Title: @SCmdFileNewDialogLogin; Shortcut: ''; IsMenu: False; When: 'folder'; Hidden: False),
-    (Level: 3; Id: 'file.new.dialog.about'; Title: @SCmdFileNewDialogAbout; Shortcut: ''; IsMenu: False; When: 'folder'; Hidden: False),
-    (Level: 3; Id: 'file.new.dialog.dualList'; Title: @SCmdFileNewDialogDualList; Shortcut: ''; IsMenu: False; When: 'folder'; Hidden: False),
+    (Level: 2; Id: 'file.new.dialog'; Title: @SCmdFileNewDialog; Shortcut: ''; IsMenu: False; When: 'folder'; Hidden: False),
     (Level: 2; Id: 'file.new.document'; Title: @SCmdFileNewDocument; Shortcut: ''; IsMenu: False; When: 'project'; Hidden: False),
     (Level: 2; Id: '-'; Title: nil; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 2; Id: 'file.new.other'; Title: @SCmdFileNewOther; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
@@ -774,6 +770,10 @@ const
     (Level: 1; Id: '-'; Title: nil; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 1; Id: 'help.checkUpdates'; Title: @SCmdHelpCheckUpdates; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 1; Id: 'help.about'; Title: @SCmdHelpAbout; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
+    (Level: 1; Id: 'file.new.dialog.ok'; Title: @SCmdFileNewDialogOk; Shortcut: ''; IsMenu: False; When: 'folder'; Hidden: True),
+    (Level: 1; Id: 'file.new.dialog.login'; Title: @SCmdFileNewDialogLogin; Shortcut: ''; IsMenu: False; When: 'folder'; Hidden: True),
+    (Level: 1; Id: 'file.new.dialog.about'; Title: @SCmdFileNewDialogAbout; Shortcut: ''; IsMenu: False; When: 'folder'; Hidden: True),
+    (Level: 1; Id: 'file.new.dialog.dualList'; Title: @SCmdFileNewDialogDualList; Shortcut: ''; IsMenu: False; When: 'folder'; Hidden: True),
     (Level: 1; Id: 'tools.editorOptions'; Title: @SCmdToolsEditorOptions; Shortcut: ''; IsMenu: False; When: ''; Hidden: True),
     (Level: 1; Id: 'tools.debuggerOptions'; Title: @SCmdToolsDebuggerOptions; Shortcut: ''; IsMenu: False; When: ''; Hidden: True),
     (Level: 1; Id: 'tools.formatterOptions'; Title: @SCmdToolsFormatterOptions; Shortcut: ''; IsMenu: False; When: ''; Hidden: True),
@@ -850,7 +850,7 @@ const
     (Bar: 'align'; Id: 'designer.align.spaceAcross'; Icon: 'align-distribute'),
     (Bar: 'align'; Id: 'designer.align.spaceDown'; Icon: 'align-distribute'));
 
-  MenuIcons: array[0..234] of TMenuIcon = (
+  MenuIcons: array[0..235] of TMenuIcon = (
     (Id: 'file.new.project'; Icon: 'folder-new'),
     (Id: 'file.new.document'; Icon: 'file-new'),
     (Id: 'file.new.vclApp'; Icon: 'layout'),
@@ -859,6 +859,7 @@ const
     (Id: 'file.new.activeX'; Icon: 'project-activex'),
     (Id: 'file.new.package'; Icon: 'plugin'),
     (Id: 'file.new.unit'; Icon: 'file-new'),
+    (Id: 'file.new.dialog'; Icon: 'message'),
     (Id: 'file.new.frame'; Icon: 'rect'),
     (Id: 'file.new.dataModule'; Icon: 'database'),
     (Id: 'file.openFromVersionControl'; Icon: 'commit'),
@@ -1329,10 +1330,6 @@ const
     (Res: @SCmdFileNewFrame; Name: 'SCmdFileNewFrame'),
     (Res: @SCmdFileNewDataModule; Name: 'SCmdFileNewDataModule'),
     (Res: @SCmdFileNewDialog; Name: 'SCmdFileNewDialog'),
-    (Res: @SCmdFileNewDialogOk; Name: 'SCmdFileNewDialogOk'),
-    (Res: @SCmdFileNewDialogLogin; Name: 'SCmdFileNewDialogLogin'),
-    (Res: @SCmdFileNewDialogAbout; Name: 'SCmdFileNewDialogAbout'),
-    (Res: @SCmdFileNewDialogDualList; Name: 'SCmdFileNewDialogDualList'),
     (Res: @SCmdFileNewDocument; Name: 'SCmdFileNewDocument'),
     (Res: @SCmdFileNewOther; Name: 'SCmdFileNewOther'),
     (Res: @SCmdFileOpen; Name: 'SCmdFileOpen'),
@@ -1635,6 +1632,10 @@ const
     (Res: @SCmdHelpWhatsNew; Name: 'SCmdHelpWhatsNew'),
     (Res: @SCmdHelpCheckUpdates; Name: 'SCmdHelpCheckUpdates'),
     (Res: @SCmdHelpAbout; Name: 'SCmdHelpAbout'),
+    (Res: @SCmdFileNewDialogOk; Name: 'SCmdFileNewDialogOk'),
+    (Res: @SCmdFileNewDialogLogin; Name: 'SCmdFileNewDialogLogin'),
+    (Res: @SCmdFileNewDialogAbout; Name: 'SCmdFileNewDialogAbout'),
+    (Res: @SCmdFileNewDialogDualList; Name: 'SCmdFileNewDialogDualList'),
     (Res: @SCmdToolsEditorOptions; Name: 'SCmdToolsEditorOptions'),
     (Res: @SCmdToolsDebuggerOptions; Name: 'SCmdToolsDebuggerOptions'),
     (Res: @SCmdToolsFormatterOptions; Name: 'SCmdToolsFormatterOptions'),

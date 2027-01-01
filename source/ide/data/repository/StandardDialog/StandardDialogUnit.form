@@ -2,20 +2,22 @@ format 1
 
 form StandardDialog: TStandardDialog {
   Caption = "$(caption)"
-  Width = 420
-  Height = 260
+  Width = 400
+  Height = 200
   BorderStyle = bsDialog
   StartPosition = spScreenCenter
 
   OkButton: TButton {
-    Bounds = (224, 216, 84, 28)
+    Bounds = (208, 156, 84, 28)
+    Anchors = [akRight, akBottom]
     Caption = "$(ok)"
     Default = true
     ModalResult = 1
     TabOrder = 0
   }
   CancelButton: TButton {
-    Bounds = (316, 216, 84, 28)
+    Bounds = (300, 156, 84, 28)
+    Anchors = [akRight, akBottom]
     Caption = "$(cancel)"
     Cancel = true
     ModalResult = 2

@@ -7,6 +7,7 @@
     "ko": "왼쪽 목록에서 골라 오른쪽 목록으로 옮긴다",
     "en": "Moves items between two lists"
   },
+  "order": 60,
   "texts": {
     "caption": {
       "ko": "항목 선택",

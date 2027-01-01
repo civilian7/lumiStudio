@@ -1,0 +1,22 @@
+{
+  "title": {
+    "ko": "닫기 대화상자",
+    "en": "Close Dialog"
+  },
+  "description": {
+    "ko": "닫기 버튼만 있는 빈 대화상자",
+    "en": "An empty dialog with Close only"
+  },
+  "name": "Dialog",
+  "order": 40,
+  "texts": {
+    "caption": {
+      "ko": "대화상자",
+      "en": "Dialog"
+    },
+    "close": {
+      "ko": "닫기",
+      "en": "Close"
+    }
+  }
+}

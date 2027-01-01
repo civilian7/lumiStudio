@@ -1,0 +1,26 @@
+format 1
+
+form YesNoDialog: TYesNoDialog {
+  Caption = "$(caption)"
+  Width = 400
+  Height = 200
+  BorderStyle = bsDialog
+  StartPosition = spScreenCenter
+
+  YesButton: TButton {
+    Bounds = (208, 156, 84, 28)
+    Anchors = [akRight, akBottom]
+    Caption = "$(yes)"
+    Default = true
+    ModalResult = 6
+    TabOrder = 0
+  }
+  NoButton: TButton {
+    Bounds = (300, 156, 84, 28)
+    Anchors = [akRight, akBottom]
+    Caption = "$(no)"
+    Cancel = true
+    ModalResult = 7
+    TabOrder = 1
+  }
+}

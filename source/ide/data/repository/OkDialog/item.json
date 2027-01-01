@@ -1,0 +1,22 @@
+{
+  "title": {
+    "ko": "확인 대화상자",
+    "en": "OK Dialog"
+  },
+  "description": {
+    "ko": "확인 버튼만 있는 빈 대화상자",
+    "en": "An empty dialog with OK only"
+  },
+  "name": "Dialog",
+  "order": 20,
+  "texts": {
+    "caption": {
+      "ko": "대화상자",
+      "en": "Dialog"
+    },
+    "ok": {
+      "ko": "확인",
+      "en": "OK"
+    }
+  }
+}

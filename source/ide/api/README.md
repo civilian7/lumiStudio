@@ -309,6 +309,7 @@ Arguments: `name: type`, `?` when optional.
 | `file.new.activeX` | ActiveX Control: a form as an .ocx (the New Project dialog, its template chosen) |  |  |
 | `file.new.consoleApp` | Console Application (the New Project dialog, its template chosen) |  |  |
 | `file.new.dataModule` | Data Module |  |  |
+| `file.new.dialog` | Dialog (a window asks for its template, name and title; file.new.dialog.ok and the others make one without asking) |  |  |
 | `file.new.dialog.about` | Dialog > About Box |  |  |
 | `file.new.dialog.dualList` | Dialog > Dual List Dialog |  |  |
 | `file.new.dialog.login` | Dialog > Login Dialog |  |  |
