@@ -59,11 +59,15 @@ type
     FOnMenu: TIdePaletteMenuEvent;
     { a drag out of the palette: the row pressed, where, and whether it moved far enough to be one }
     FPressedRow: Integer;
+    { the last left press was on a component or a template, not on a page, the scroll bar or below the rows }
+    FPressedItem: Boolean;
     FPressX, FPressY: Integer;
     FDragging: Boolean;
     FOnDrop: TIdePaletteDropEvent;
     FRows: TArray<TRow>;
     FSelected: Integer;
+    { the marked component while its page is folded or the filter leaves it out: marked again when it is back }
+    FOutOfSight: TClass;
     FFilter: string;
     FFilterLine: Boolean;
     FNonVisualOnly: Boolean;
@@ -95,6 +99,8 @@ type
     function Matches(AClass: TClass; out APrefix: Boolean): Boolean;
     procedure Rebuild;
     procedure SelectRow(AIndex: Integer);
+    { marks a row that does not wait to be placed; the one that did is given up }
+    procedure MarkRow(AIndex: Integer);
     procedure RevealRow(AIndex: Integer);
     function GetSelectedClass: TClass;
     function GetSelectedTemplate: string;
@@ -179,6 +185,8 @@ type
     property OnPointer: TNotifyEvent read FOnPointer write FOnPointer;
     { No row is the chosen one. }
     procedure ClearSelection;
+    { marks the row of a component chosen elsewhere (the palette bar, IDE Insight); OnPick is not called }
+    procedure ShowChosen(AClass: TClass);
     property OnPlace: TIdePaletteClassEvent read FOnPlace write FOnPlace;
     { a right click: the palette's own menu (its sort), at the click in screen coordinates }
     property OnMenu: TIdePaletteMenuEvent read FOnMenu write FOnMenu;
@@ -479,6 +487,8 @@ procedure TIdeToolPalette.Rebuild;
 
 begin
   var Keep := GetSelectedClass;
+  if Keep = nil then
+    Keep := FOutOfSight;
   FRows := nil;
   if FFilter <> '' then
   begin
@@ -546,6 +556,7 @@ begin
     end;
   if (FSelected < 0) and (FFilter <> '') and (Length(FRows) > 0) then
     FSelected := 0;
+  FOutOfSight := if FSelected < 0 then Keep else nil;
   SetContentSize(ClientWidth, FilterHeight + Length(FRows) * RowHeight);
   Invalidate;
 end;
@@ -751,7 +762,15 @@ begin
   if FFilter = AValue then
     Exit;
   FFilter := AValue;
+  var Before := if FOutOfSight <> nil then FOutOfSight else GetSelectedClass;
   Rebuild;
+  { the filter marks its first match: the component chosen by a click before is given up }
+  if (Before <> nil) and (FSelected >= 0) and (GetSelectedClass <> Before) then
+  begin
+    var First := FSelected;
+    FSelected := -1;
+    MarkRow(First);
+  end;
   RevealRow(FSelected);
   if Assigned(FOnFilterChange) then
     FOnFilterChange(Self);
@@ -831,14 +850,42 @@ procedure TIdeToolPalette.SelectRow(AIndex: Integer);
 begin
   if (AIndex < 0) or (AIndex > High(FRows)) then
     Exit;
-  FSelected := AIndex;
+  MarkRow(AIndex);
   RevealRow(AIndex);
+end;
+
+procedure TIdeToolPalette.MarkRow(AIndex: Integer);
+begin
+  { the row marked by a click is the one the form's next click places: a mark elsewhere ends that. OnPointer takes the
+    mark away, so it comes first }
+  if (AIndex <> FSelected) and Assigned(FOnPointer) then
+    FOnPointer(Self);
+  FSelected := AIndex;
+  FOutOfSight := nil;
+  Invalidate;
+end;
+
+procedure TIdeToolPalette.ShowChosen(AClass: TClass);
+begin
+  if GetSelectedClass = AClass then
+    Exit;
+  FSelected := -1;
+  FOutOfSight := AClass;
+  for var Index := 0 to High(FRows) do
+    if (AClass <> nil) and (FRows[Index].ItemClass = AClass) then
+    begin
+      FSelected := Index;
+      FOutOfSight := nil;
+      RevealRow(Index);
+      Break;
+    end;
   Invalidate;
 end;
 
 procedure TIdeToolPalette.ClearSelection;
 begin
   FSelected := -1;
+  FOutOfSight := nil;
   Invalidate;
 end;
 
@@ -850,6 +897,7 @@ end;
 procedure TIdeToolPalette.MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer);
 begin
   inherited;
+  FPressedItem := False;
   if IsScrollBarHit(AX, AY) then
     Exit;
   { the right button: the row is chosen (the list's own MouseDown); the menu opens on its release (the context
@@ -858,10 +906,7 @@ begin
   begin
     var RightRow := RowAt(AY);
     if (RightRow >= 0) and not FRows[RightRow].IsPage then
-    begin
-      FSelected := RightRow;
-      Invalidate;
-    end;
+      MarkRow(RightRow);
     Exit;
   end;
   if CanFocus and not Focused then
@@ -869,18 +914,23 @@ begin
   var Index := RowAt(AY);
   if Index < 0 then
     Exit;
-  FSelected := Index;
+  FPressedItem := not FRows[Index].IsPage;
   FPressedRow := if FRows[Index].IsPage or (FRows[Index].Template <> '') then -1 else Index;
   FPressX := AX;
   FPressY := AY;
   FDragging := False;
   if FRows[Index].IsPage then
-    { a page row: fold or unfold it }
+    { a page row: fold or unfold it; the component chosen before stays chosen }
     FoldPage(FRows[Index].Page, FFolded.IndexOf(FRows[Index].Page) < 0)
+  else if FRows[Index].ItemClass = nil then
+    { a template is not placed by a click on the form }
+    MarkRow(Index)
   else
   begin
+    FSelected := Index;
+    FOutOfSight := nil;
     Invalidate;
-    if Assigned(FOnPick) and (FRows[Index].ItemClass <> nil) then
+    if Assigned(FOnPick) then
       FOnPick(Self, FRows[Index].ItemClass);
   end;
 end;
@@ -916,6 +966,9 @@ end;
 procedure TIdeToolPalette.DblClick;
 begin
   inherited;
+  { on the scroll bar, a page or the room below the rows: not the marked component's }
+  if not FPressedItem then
+    Exit;
   var Picked := GetSelectedClass;
   if Assigned(Picked) and Assigned(FOnPlace) then
   begin

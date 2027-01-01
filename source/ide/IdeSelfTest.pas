@@ -8983,6 +8983,230 @@ begin
   Pump;
 end;
 
+type
+  { the mouse in an open menu, from a thread of its own (the menu's loop has the main one): rests on every item that has
+    items of its own, and sees that they open by themselves and close when it goes on (where they open: tests/ide/
+    user_paths.py, an unattended window is not on the screen) }
+  TMenuVisitor = class(TThread)
+  private
+    FMenuName: string;
+    procedure Visit(ALevel: Integer; const APath: string);
+    procedure MoveTo(ALevel, AIndex: Integer);
+    function LevelIsOpen(ALevel: Integer; AOpen: Boolean): Boolean;
+    function OpensUnderMouse(ALevel, AIndex: Integer): Boolean;
+  protected
+    procedure Execute; override;
+  public
+    Opened, Grey, Moves: Integer;
+    Faults, GreyNames: string;
+    constructor Create(const AMenuName: string);
+  end;
+
+constructor TMenuVisitor.Create(const AMenuName: string);
+begin
+  FMenuName := AMenuName;
+  inherited Create(False);
+end;
+
+procedure TMenuVisitor.MoveTo(ALevel, AIndex: Integer);
+begin
+  Synchronize(procedure
+    begin
+      var Items := TMenuItems(OpenPopupItems(ALevel));
+      if (Items = nil) or (AIndex >= Items.Count) then
+        Exit;
+      var Middle := Items[AIndex].Bounds.CenterPoint;
+      { a hand is never quite still }
+      Inc(Moves);
+      PostMessage(OpenPopupWindow(ALevel), WM_MOUSEMOVE, 0, MakeLParam(Word(Middle.X + Moves mod 2), Word(Middle.Y)));
+    end);
+end;
+
+{ the mouse stays on the item, trembling, until the item's own submenu is the one that is open }
+function TMenuVisitor.OpensUnderMouse(ALevel, AIndex: Integer): Boolean;
+begin
+  Result := False;
+  for var Wait := 1 to 200 do
+  begin
+    MoveTo(ALevel, AIndex);
+    var Now := False;
+    Synchronize(procedure
+      begin
+        var Items := TMenuItems(OpenPopupItems(ALevel));
+        Now := Assigned(Items) and (AIndex < Items.Count) and (OpenPopupItems(ALevel + 1) = TObject(Items[AIndex].Items));
+      end);
+    if Now then
+      Exit(True);
+    Sleep(8);
+  end;
+end;
+
+function TMenuVisitor.LevelIsOpen(ALevel: Integer; AOpen: Boolean): Boolean;
+begin
+  Result := False;
+  for var Wait := 1 to 100 do
+  begin
+    var Now := False;
+    Synchronize(procedure begin Now := OpenPopupWindow(ALevel) <> 0; end);
+    if Now = AOpen then
+      Exit(True);
+    Sleep(15);
+  end;
+end;
+
+procedure TMenuVisitor.Visit(ALevel: Integer; const APath: string);
+begin
+  var Count := 0;
+  Synchronize(procedure
+    begin
+      var Items := TMenuItems(OpenPopupItems(ALevel));
+      if Assigned(Items) then
+        Count := Items.Count;
+    end);
+  for var Index := 0 to Count - 1 do
+  begin
+    var Name := '';
+    var Opens := False;
+    Synchronize(procedure
+      begin
+        var Items := TMenuItems(OpenPopupItems(ALevel));
+        if (Items = nil) or (Index >= Items.Count) or not Items[Index].Visible or not Items[Index].HasChildren then
+          Exit;
+        Name := APath + ' > ' + PlainCaption(Items[Index].Caption);
+        Opens := Items[Index].Enabled;
+      end);
+    if Name = '' then
+      Continue;
+    if not Opens then
+    begin
+      Inc(Grey);
+      GreyNames := GreyNames + Name + '; ';
+      Continue;
+    end;
+    if not OpensUnderMouse(ALevel, Index) then
+    begin
+      Faults := Faults + Name + ' does not open; ';
+      Continue;
+    end;
+    Inc(Opened);
+    Visit(ALevel + 1, Name);
+    { the next one that has items is entered straight from this one; after the last, an item without: the submenu closes }
+    var More := False;
+    Synchronize(procedure
+      begin
+        var Items := TMenuItems(OpenPopupItems(ALevel));
+        if Assigned(Items) then
+          for var Other := Index + 1 to Items.Count - 1 do
+            More := More or (Items[Other].Visible and Items[Other].Enabled and Items[Other].HasChildren);
+      end);
+    if More then
+      Continue;
+    var Plain := -1;
+    Synchronize(procedure
+      begin
+        var Items := TMenuItems(OpenPopupItems(ALevel));
+        if Assigned(Items) then
+          for var Other := 0 to Items.Count - 1 do
+            if Items[Other].Visible and Items[Other].Enabled and not Items[Other].HasChildren and
+              not Items[Other].IsSeparator and not Items[Other].IsControl then
+              Plain := Other;
+      end);
+    if Plain < 0 then
+      Continue;
+    MoveTo(ALevel, Plain);
+    if not LevelIsOpen(ALevel + 1, False) then
+      Faults := Faults + Name + ' stays open; ';
+  end;
+end;
+
+procedure TMenuVisitor.Execute;
+begin
+  if LevelIsOpen(0, True) then
+    Visit(0, FMenuName)
+  else
+    Faults := FMenuName + ' is not open';
+  Synchronize(procedure begin CloseAllBarPopups; end);
+end;
+
+{ as the button does it: the window gets the press and the release }
+procedure RightClickAt(const APlace: TPoint);
+begin
+  var Place := APlace;
+  Winapi.Windows.ScreenToClient(Shell.Handle, Place);
+  var Param := MakeLParam(Word(Place.X), Word(Place.Y));
+  SendMessage(Shell.Handle, WM_RBUTTONDOWN, MK_RBUTTON, Param);
+  SendMessage(Shell.Handle, WM_RBUTTONUP, 0, Param);
+end;
+
+{ every menu of the IDE under the mouse: the menu bar's, the designer's, the editor's, the panels', the caption bar's }
+procedure TestMenus;
+var
+  Opened, Grey: Integer;
+  Faults, GreyNames: string;
+
+  procedure VisitMenu(const AName: string; const AOpen: TProc);
+  begin
+    var Visitor := autofree TMenuVisitor.Create(AName);
+    AOpen();
+    Visitor.WaitFor;
+    Opened := Opened + Visitor.Opened;
+    Grey := Grey + Visitor.Grey;
+    Faults := Faults + Visitor.Faults;
+    GreyNames := GreyNames + Visitor.GreyNames;
+    Pump;
+  end;
+
+  procedure Judge(const AName: string);
+  begin
+    Check('menus: submenus open under the mouse, ' + AName, (Faults = '') and (Opened > 0),
+      Format('%d opened, %d grey (%s) %s', [Opened, Grey, GreyNames, Faults]));
+    Opened := 0;
+    Grey := 0;
+    Faults := '';
+    GreyNames := '';
+  end;
+
+  procedure VisitBar;
+  begin
+    for var Index := 0 to Shell.Menu.Items.Count - 1 do
+      VisitMenu(PlainCaption(Shell.Menu.Items[Index].Caption), procedure begin Shell.Menu.DropDown(Index); end);
+  end;
+
+begin
+  Opened := 0;
+  Grey := 0;
+  HelloEditor;
+  VisitBar;
+  Judge('the menu bar over code');
+  var Handled := False;
+  VisitMenu('editor', procedure begin Shell.EditorContextPopup(Shell.ActiveEditor, Point(-1, -1), Handled); end);
+  Judge('the editor');
+  var Design := MainFormDesign;
+  Shell.Tabs.ActivePage := Design.Page;
+  Shell.FormDesigner.PlaceDesigns;
+  Pump;
+  VisitBar;
+  Judge('the menu bar over a form');
+  Design.Designer.Select(Design.Surface);
+  var At := Design.Surface.PixelsToScreen(Point(60, 60));
+  VisitMenu('form', procedure begin RightClickAt(At); end);
+  Judge('the designer on the form');
+  for var Index := 0 to Design.Surface.ChildCount - 1 do
+    if Design.Surface.Children[Index].Owner = Design.Surface then
+    begin
+      Design.Designer.Select(Design.Surface.Children[Index]);
+      VisitMenu(Design.Surface.Children[Index].Name, procedure
+        begin
+          var Control := Design.Surface.Children[Index];
+          RightClickAt(Design.Surface.PixelsToScreen(Point(Round(Control.Left) + 4, Round(Control.Top) + 4)));
+        end);
+    end;
+  Judge('the designer on a control');
+  for var Panel in Shell.Panels do
+    VisitMenu(Panel.PanelId, procedure begin Shell.ShowPanelMenu(Panel, At); end);
+  Judge('the panels');
+end;
+
 { the docks, the desktops and the tool bars alone (LUMI_SELFTEST_ONLY=docking) }
 procedure TestDocking;
 begin
@@ -10548,6 +10772,8 @@ begin
     TestInsertedRowsPainted(AEditor)
   else if SameText(AName, 'onePopup') then
     TestOnePopup
+  else if SameText(AName, 'menus') then
+    TestMenus
   else if SameText(AName, 'stringsDialog') then
     TestStringsDialog
   else if SameText(AName, 'flowchart') then
@@ -12929,6 +13155,14 @@ begin
       (Shell.TitleTheme.Left + Shell.TitleTheme.Width <= CaptionBar.Button(cbMinimize).Left);
     var BarHits := Assigned(CaptionBar) and (CaptionBar.HitTest(Shell.TitleSearch.Left + 10, 16) = HTCLIENT) and
       (CaptionBar.HitTest(Shell.TitleDesktop.Left + 10, 16) = HTCLIENT) and (CaptionBar.HitTest(Shell.TitleDesktop.Left - 20, 16) = HTCAPTION);
+    var Chip := Shell.TitleChip;
+    var ProgramMenu := Shell.ProgramMenu;
+    Check('caption bar: the program''s name and version, with its menu', Chip.Visible and Chip.Caption.StartsWith(ProductName + ' v' + IdeVersion) and
+      (Chip.Left >= CaptionBar.IconRect.Right) and (Chip.Left + Chip.Width < Shell.TitleDesktop.Left) and
+      (CaptionBar.HitTest(Chip.Left + 10, 16) = HTCLIENT) and (ProgramMenu.Items.Count = 6) and
+      (ProgramMenu.Items[5].Caption = FindCommand('help.about').Caption),
+      Format('%s %d..%d, icon to %g, %d items', [Chip.Caption, Chip.Left, Chip.Left + Chip.Width, CaptionBar.IconRect.Right, ProgramMenu.Items.Count]));
+    ProgramMenu.Free;
     Shell.Notices := nil;
     Shell.UnreadNotices := 0;
     Shell.Notify('self-test');

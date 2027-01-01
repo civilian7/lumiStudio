@@ -3890,12 +3890,9 @@ begin
     tkRecord   : result.FData.FValueData := TValueDataIntImpl.CreateCopy(ABuffer, Result.TypeData^.RecSize, ATypeInfo, IsManaged(ATypeInfo));
     tkVariant  : result.FData.FValueData := TValueDataIntImpl.CreateCopy(ABuffer, SizeOf(Variant), ATypeInfo, True);
     tkInterface: result.FData.FValueData := TValueDataIntImpl.CreateRef(ABuffer, ATypeInfo, True);
-{$IFNDEF MSWINDOWS}
-    { without a value too: Invoke makes the place of a result so. On Windows a set of more than 8 bytes as a result
-      still has none (an access violation in the routine called). }
+    { without a value too: Invoke makes the place of a result so }
     tkSet      : if not Assigned(ABuffer) and (Result.TypeData^.SetSize > 8) then
                    result.FData.FValueData := TValueDataIntImpl.CreateCopy(nil, Result.TypeData^.SetSize, ATypeInfo, False);
-{$ENDIF}
   else
     // Silence compiler warning
   end;
@@ -9034,6 +9031,41 @@ end;
 
 
 { The call manager below is written for Windows' x64 calls, System.Rtti.Linux.inc for the System V ABI's. }
+resourcestring
+  SErrCallNotSupported = 'A call with %s';
+
+procedure RaiseCallNotSupported(const aWhat: String);
+begin
+  raise ENotImplemented.CreateResFmt(@SNotOnThisSystem, [Format(SErrCallNotSupported, [aWhat])]);
+end;
+
+{ whether values of the record are copied by its operator Assign (the compiler's is_delphi_assign_record) }
+function HasAssignOperator(aType: PTypeInfo): Boolean;
+type
+  TOperators = array[0..3] of CodePointer; { Initialize, Finalize, AddRef, Copy }
+var
+  td: PTypeData;
+  ops: ^TOperators;
+  field: PManagedField;
+  i: SizeInt;
+begin
+  Result := False;
+  td := GetTypeData(aType);
+  if aType^.Kind = tkArray then
+    Result := HasAssignOperator(td^.ArrayData.ElType)
+  else if (aType^.Kind = tkRecord) and Assigned(td^.RecInitInfo) then begin
+    ops := td^.RecInitData^.ManagementOp;
+    if Assigned(ops) and Assigned(ops^[3]) and not Assigned(ops^[2]) then
+      Exit(True);
+    field := PManagedField(PByte(@td^.TotalFieldCount) + SizeOf(td^.TotalFieldCount));
+    for i := 1 to td^.TotalFieldCount do begin
+      if HasAssignOperator(field^.TypeRef) then
+        Exit(True);
+      Inc(field);
+    end;
+  end;
+end;
+
 {$if not defined(InLazIDE) and defined(LINUX)}
 {$I System.Rtti.Linux.inc}
 {$endif}
@@ -9142,24 +9174,26 @@ begin
         Result := True;
       tkArray: begin
         td := GetTypeData(aType);
-        Result := not (td^.ArrayData.Size in [1, 2, 4, 8]);
+        Result := not (td^.ArrayData.Size in [1, 2, 4, 8]) or IsManaged(aType);
       end;
       tkRecord: begin
         td := GetTypeData(aType);
-        Result := not (td^.RecSize in [1, 2, 4, 8]);
+        Result := not (td^.RecSize in [1, 2, 4, 8]) or IsManaged(aType);
       end;
-      tkSet: begin
-        td := GetTypeData(aType);
-        case td^.OrdType of
-          otUByte:
-            Result := not (td^.SetSize in [1, 2, 4, 8]);
-          otUWord,
-          otULong:
-            Result := False;
-        end;
-      end;
+      { as the compiler's is_smallset }
+      tkSet:
+        Result := not (GetTypeData(aType)^.SetSize in [1, 2, 4]);
     end;
   end;
+end;
+
+{ True: a record that its operator Assign copies, or an array of such, goes by address whatever its size. By value the
+  routine takes over a copy that is made with a word behind it: that is not done here, and said so by ENotImplemented. }
+function PassesAssignRecord(const aInfo: TFunctionCallParameterInfo): Boolean;
+begin
+  Result := HasAssignOperator(aInfo.ParamType);
+  if Result and not (pfConst in aInfo.ParamFlags) then
+    RaiseCallNotSupported('a record with an operator Assign by value (' + aInfo.ParamType^.Name + ')');
 end;
 
 procedure SystemInvoke(aCodeAddress: CodePointer; const aArgs: TFunctionCallParameterArray; aCallConv: TCallConv;
@@ -9208,12 +9242,16 @@ begin
         tkMethod:
           val := PtrUInt(aArgs[i].ValueRef);
         tkArray:
-          if td^.ArrayData.Size in [1, 2, 4, 8] then
+          if PassesAssignRecord(aArgs[i].Info) then
+            val := PtrUInt(aArgs[i].ValueRef)
+          else if td^.ArrayData.Size in [1, 2, 4, 8] then
             val := PPtrUInt(aArgs[i].ValueRef)^
           else
             val := PtrUInt(aArgs[i].ValueRef);
         tkRecord:
-          if td^.RecSize in [1, 2, 4, 8] then { a const one too, as the compiler passes it }
+          if PassesAssignRecord(aArgs[i].Info) then
+            val := PtrUInt(aArgs[i].ValueRef)
+          else if td^.RecSize in [1, 2, 4, 8] then { a const one too, as the compiler passes it }
             val := PPtrUInt(aArgs[i].ValueRef)^
           else
             val := PtrUInt(aArgs[i].ValueRef);
@@ -9233,32 +9271,14 @@ begin
         tkInt64,
         tkQWord:
           val := PInt64(aArgs[i].ValueRef)^;
-        tkSet: begin
-          case td^.OrdType of
-            otUByte: begin
-              case td^.SetSize of
-                0, 1:
-                  val := PByte(aArgs[i].ValueRef)^;
-                2:
-                  val := PWord(aArgs[i].ValueRef)^;
-                3:
-                  val := PtrUInt(aArgs[i].ValueRef);
-                4:
-                  val := PLongWord(aArgs[i].ValueRef)^;
-                5..7:
-                  val := PtrUInt(aArgs[i].ValueRef);
-                8:
-                  val := Int64(PQWord(aArgs[i].ValueRef)^);
-                else
-                  val := PtrUInt(aArgs[i].ValueRef);
-              end;
-            end;
-            otUWord:
-              val := PWord(aArgs[i].ValueRef)^;
-            otULong:
-              val := PLongWord(aArgs[i].ValueRef)^;
+        tkSet:
+          case td^.SetSize of
+            1: val := PByte(aArgs[i].ValueRef)^;
+            2: val := PWord(aArgs[i].ValueRef)^;
+            4: val := PLongWord(aArgs[i].ValueRef)^;
+          else
+            val := PtrUInt(aArgs[i].ValueRef);
           end;
-        end;
         tkChar:
           val := PByte(aArgs[i].ValueRef)^;
         tkWChar:
@@ -9328,6 +9348,22 @@ begin
   end;
 end;
 
+type
+  PRuntimeFunction = ^TRuntimeFunction;
+  TRuntimeFunction = record
+    BeginAddress, EndAddress, UnwindInfo: LongWord; { from the base address }
+  end;
+
+  { the head of the system's UNWIND_INFO; CodeCount words follow }
+  PUnwindHead = ^TUnwindHead;
+  TUnwindHead = record
+    VersionAndFlags, PrologSize, CodeCount, Frame: Byte;
+  end;
+
+function RtlLookupFunctionEntry(aAddress: QWord; out aBase: QWord; aHistory: Pointer): PRuntimeFunction; stdcall; external 'kernel32.dll';
+function RtlAddFunctionTable(aTable: PRuntimeFunction; aCount: LongWord; aBase: QWord): ByteBool; stdcall; external 'kernel32.dll';
+function RtlDeleteFunctionTable(aTable: PRuntimeFunction): ByteBool; stdcall; external 'kernel32.dll';
+
 const
   PlaceholderContext = QWord($1234567812345678);
   PlaceholderAddress = QWord($8765432187654321);
@@ -9349,13 +9385,9 @@ asm
   { store integer registers }
 
   movq %rcx, 8(%rsp)
-.seh_savereg %rcx, 8
   movq %rdx, 16(%rsp)
-.seh_savereg %rdx, 16
   movq %r8,  24(%rsp)
-.seh_savereg %r8, 24
   movq %r9,  32(%rsp)
-.seh_savereg %r9, 32
 
   { establish frame }
   pushq %rbp
@@ -9417,6 +9449,7 @@ type
   private
     fData: Pointer;
     fSize: PtrUInt;
+    fUnwind: PRuntimeFunction;
     fFlags: TFunctionCallFlags;
     fContext: Pointer;
     fArgs: specialize TArray<TFunctionCallParameterInfo>;
@@ -9522,16 +9555,32 @@ procedure TSystemFunctionCallback.CreateCallback;
 
 var
   src: Pointer;
-  ofs, size: PtrUInt;
+  ofs, size, codesize, infoofs, infosize: PtrUInt;
   method: TMethod;
+  base: QWord;
+  original: PRuntimeFunction;
+  info: PUnwindHead;
 begin
-  fSize := PtrUInt(CallbackEndPtr) - PtrUInt(@Callback) + 1;
+  { the code, then its unwind information: without that an exception raised by the handler finds no way past the copy }
+  original := RtlLookupFunctionEntry(PtrUInt(@Callback), base, Nil);
+  if not Assigned(original) then
+    raise Exception.Create(SErrMethodImplCreateFailed);
+  info := PUnwindHead(base + original^.UnwindInfo);
+  infosize := SizeOf(TUnwindHead) + (PtrUInt(info^.CodeCount) + 1) div 2 * 4;
+  codesize := PtrUInt(CallbackEndPtr) - PtrUInt(@Callback) + 1;
+  infoofs := Align(codesize, 4);
+  fSize := infoofs + infosize + SizeOf(TRuntimeFunction);
   fData := AllocateMemory(fSize);
   if not Assigned(fData) then
     raise Exception.Create(SErrMethodImplCreateFailed);
 
   src := @Callback;
-  Move(src^, fData^, fSize);
+  Move(src^, fData^, codesize);
+  Move(info^, (PByte(fData) + infoofs)^, infosize);
+  fUnwind := PRuntimeFunction(PByte(fData) + infoofs + infosize);
+  fUnwind^.BeginAddress := 0;
+  fUnwind^.EndAddress := original^.EndAddress - original^.BeginAddress;
+  fUnwind^.UnwindInfo := infoofs;
 
   ofs := PtrUInt(CallbackContextPtr) - PtrUInt(@Callback);
   size := PtrUInt(CallbackAddressPtr) - PtrUInt(CallbackContextPtr);
@@ -9547,6 +9596,10 @@ begin
 
   if not ProtectMemory(fData, fSize, True) then
     raise Exception.Create(SErrMethodImplCreateFailed);
+  if not RtlAddFunctionTable(fUnwind, 1, PtrUInt(fData)) then begin
+    fUnwind := Nil;
+    raise Exception.Create(SErrMethodImplCreateFailed);
+  end;
 end;
 
 procedure TSystemFunctionCallback.CreateArgInfos;
@@ -9597,10 +9650,10 @@ begin
         tkMethod:
           fArgInfos[argidx].Deref := True;
         tkArray:
-          if not (td^.ArrayData.Size in [1, 2, 4, 8]) then
+          if PassesAssignRecord(fArgs[i]) or not (td^.ArrayData.Size in [1, 2, 4, 8]) then
             fArgInfos[argidx].Deref := True;
         tkRecord:
-          if not (td^.RecSize in [1, 2, 4, 8]) then
+          if PassesAssignRecord(fArgs[i]) or not (td^.RecSize in [1, 2, 4, 8]) then
             fArgInfos[argidx].Deref := True;
         { ToDo: handle object like record? }
         tkObject,
@@ -9618,21 +9671,11 @@ begin
         tkInt64,
         tkQWord:
           ;
-        tkSet: begin
-          case td^.OrdType of
-            otUByte: begin
-              case td^.SetSize of
-                0, 1, 2, 4, 8:
-                  ;
-                else
-                  fArgInfos[argidx].Deref := True;
-              end;
-            end;
-            otUWord,
-            otULong:
-              ;
-          end;
-        end;
+        tkSet:
+          if not (td^.SetSize in [1, 2, 4]) then
+            fArgInfos[argidx].Deref := True;
+        tkChar,
+        tkWChar,
         tkEnumeration,
         tkInteger,
         tkBool:
@@ -9684,8 +9727,11 @@ end;
 
 destructor TSystemFunctionCallback.Destroy;
 begin
-  if Assigned(fData) then
+  if Assigned(fData) then begin
+    if Assigned(fUnwind) then
+      RtlDeleteFunctionTable(fUnwind);
     FreeMemory(fData, fSize);
+  end;
 end;
 
 constructor TSystemFunctionCallbackProc.Create(aHandler: TFunctionCallProc; aContext: Pointer; aCallConv: TCallConv; constref aArgs: array of TFunctionCallParameterInfo; aResultType: PTypeInfo; aFlags: TFunctionCallFlags);

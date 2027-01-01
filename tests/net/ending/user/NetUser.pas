@@ -9,7 +9,8 @@ implementation
 {$REGION 'uses'}
 uses
   System.SysUtils,
-  Net.Http.Client;
+  Net.Http.Client,
+  Net.HttpRequest;
 {$ENDREGION}
 
 var
@@ -17,6 +18,9 @@ var
 
 initialization
   var Url := 'http://127.0.0.1:' + GetEnvironmentVariable('ENDING_PORT') + '/hello';
+  { Net.HttpRequest fills THttpClient.DefaultTlsFactory, which is of a package below its own }
+  if THttpRequest.New('GET', Url).Send.GetBody <> 'hello' then
+    ExitCode := 3;
   Client := THttpClient.Create;
   for var I := 1 to 3 do
     if Client.Get(Url).Text <> 'hello' then

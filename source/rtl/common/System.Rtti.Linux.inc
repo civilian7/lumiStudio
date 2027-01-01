@@ -13,7 +13,6 @@
 
 resourcestring
   SErrFailedToConvertArg = 'Failed to convert argument %d of type %s';
-  SErrCallNotSupported = 'A call with %s';
 
 {$define SYSTEM_HAS_INVOKE}
 
@@ -58,11 +57,6 @@ type
     procedure TakeAddress(out aPlace: TSysVPlace);
     procedure TakeArgument(out aPlace: TSysVPlace; const aInfo: TFunctionCallParameterInfo; aCallConv: TCallConv; aIndex: SizeInt);
   end;
-
-procedure RaiseCallNotSupported(const aWhat: String);
-begin
-  raise ENotImplemented.CreateResFmt(@SNotOnThisSystem, [Format(SErrCallNotSupported, [aWhat])]);
-end;
 
 function SysVTypeSize(aType: PTypeInfo): SizeInt;
 var
@@ -228,33 +222,6 @@ begin
      or ((aClasses[0] = scX87) <> (aClasses[1] = scX87Up)) then begin
     aClasses[0] := scMemory;
     aClasses[1] := scNone;
-  end;
-end;
-
-{ whether values of the record are copied by its operator Assign (the compiler's is_delphi_assign_record) }
-function HasAssignOperator(aType: PTypeInfo): Boolean;
-type
-  TOperators = array[0..3] of CodePointer; { Initialize, Finalize, AddRef, Copy }
-var
-  td: PTypeData;
-  ops: ^TOperators;
-  field: PManagedField;
-  i: SizeInt;
-begin
-  Result := False;
-  td := GetTypeData(aType);
-  if aType^.Kind = tkArray then
-    Result := HasAssignOperator(td^.ArrayData.ElType)
-  else if (aType^.Kind = tkRecord) and Assigned(td^.RecInitInfo) then begin
-    ops := td^.RecInitData^.ManagementOp;
-    if Assigned(ops) and Assigned(ops^[3]) and not Assigned(ops^[2]) then
-      Exit(True);
-    field := PManagedField(PByte(@td^.TotalFieldCount) + SizeOf(td^.TotalFieldCount));
-    for i := 1 to td^.TotalFieldCount do begin
-      if HasAssignOperator(field^.TypeRef) then
-        Exit(True);
-      Inc(field);
-    end;
   end;
 end;
 

@@ -330,8 +330,8 @@ begin
         { a record's variant part has no end of its own }
       begin
         { nor a case expression (X := case ... of ... else ...;) }
-        Opens := not ((Length(Frames) > 0) and Frames[High(Frames)].IsRecord) and not (Before.IsWord(':=') or
-          Before.IsWord('(') or Before.IsWord(',') or Before.IsWord('=') or Before.IsWord('exit'));
+        Opens := not ((Length(Frames) > 0) and Frames[High(Frames)].IsRecord) and not (Before.IsOperator or
+          Before.IsWord('(') or Before.IsWord(',') or Before.IsWord('exit'));
         Frame.IsCase := True;
       end
       else if Token.IsWord('record') then

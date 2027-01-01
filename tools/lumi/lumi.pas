@@ -282,6 +282,11 @@ var
   ImplicitUnits: TStringArray;
   { nothing had changed: not built again }
   BuildSkipped: Boolean;
+  { lumi run: the program that was run, how it ended, and what it said when that was not written straight to
+    lumi's own output }
+  ProgramRan: Boolean;
+  ProgramExitCode: Cardinal;
+  ProgramSaid: string;
 
 { the compiler's number of a message ("(5024) Parameter ..."; LUMI0010 is its 5023, a unit not used) }
 function MessageNumber(const ACode, AMessage: string): string;
@@ -5114,7 +5119,7 @@ end;
 { A build whose inputs have not changed since the last one that succeeded is not run again (Delphi's Compile: the
   compiler would still compile the program and link it - 2 s on a 200-unit project, docs\bench-delphi-2026-12-07.md).
   The inputs: lumi, the compiler and the platform library (LibStamp), the configuration files, the project's options
-  and configuration, every file in the project's folders, the folders of the units named with a file among them. The output
+  and configuration, every file in the project's folders, the folders of the main file and of the units named with a file among them. The output
   too: another configuration's build (debug, release) writes the same file. "lumi rebuild" builds everything again.
   Recorded in the units' folder (uptodate.json) with the build's diagnostics, which a skipped build reports again. }
 
@@ -5248,6 +5253,10 @@ begin
       for var Folder in SourcePaths do
         if Folders.IndexOf(ExcludeTrailingPathDelimiter(Folder)) < 0 then
           Folders.Add(ExcludeTrailingPathDelimiter(Folder));
+      { "main" may be from any folder, with the files it includes and the units it finds beside it }
+      var MainFolder := ExtractFileDir(ExpandFileName(AMain));
+      if Folders.IndexOf(MainFolder) < 0 then
+        Folders.Add(MainFolder);
 
       for var Folder in Folders do
       begin
@@ -7543,6 +7552,8 @@ begin
         O.O['tests'] := TestsOutput.Clone;
       if Assigned(DebugOutput) then
         O.O['debug'] := DebugOutput.Clone;
+      if ProgramRan then
+        O.O['program'] := JsonObjectOf(['exitCode', Int64(ProgramExitCode), 'output', ProgramSaid]);
       if Assigned(ManualResults) then
         O.A['results'] := ManualResults.Clone;
       A := O.A['diagnostics'];
@@ -11337,6 +11348,36 @@ begin
       Say('  picture: ' + IncludeTrailingPathDelimiter(Folder) + Picture);
 end;
 
+{ lumi version [--json]: this lumi, where it is, and the compiler it builds with }
+procedure VersionCommand;
+begin
+  var PpcRelease := '';
+  var PpcDay := '';
+  if FileExists(Compiler) then
+  begin
+    if RunTool(Compiler, ['-iV'], '', PpcRelease) <> 0 then
+      PpcRelease := '';
+    if RunTool(Compiler, ['-iD'], '', PpcDay) <> 0 then
+      PpcDay := '';
+  end;
+  if JsonOut then
+  begin
+    var Said := autofree JsonObjectOf(['ok', True, 'command', 'version', 'version', LumiVersion,
+      'folder', ExcludeTrailingPathDelimiter(PlatformDir), 'toolchain', ExcludeTrailingPathDelimiter(ToolchainDir),
+      'compiler', PpcRelease.Trim, 'compilerDate', PpcDay.Trim]);
+    WriteLn(Said.ToJSON);
+  end
+  else
+  begin
+    WriteLn('lumi ', LumiVersion);
+    WriteLn('  folder:    ', ExcludeTrailingPathDelimiter(PlatformDir));
+    WriteLn('  toolchain: ', ExcludeTrailingPathDelimiter(ToolchainDir));
+    WriteLn('  compiler:  ', if PpcRelease <> '' then PpcRelease.Trim + ' (' + PpcDay.Trim + ')'
+      else 'not found');
+  end;
+  Halt(0);
+end;
+
 function ProgramArguments: TArray<string>;
 begin
   Result := nil;
@@ -11355,6 +11396,8 @@ begin
   Applied := TStringList.Create;
   CheckCommandLine;
   Command := LowerCase(ParamStr(1));
+  if Command = '--version' then
+    Command := 'version';
   { rebuild: a build of everything again, the units thrown away (Delphi's Build; build is its Compile) }
   Rebuild := Command = 'rebuild';
   if Rebuild then
@@ -11538,6 +11581,8 @@ begin
       ToolchainDir := ExpandFileName(PlatformDir + '..\MoonCompiler\toolchain');
   end;
   RuntimeDir := PlatformDir + 'bin\';
+  if Command = 'version' then
+    VersionCommand;
   UseTarget(Target);
   { a program built here runs on bin's packages and native libraries: nothing is copied beside it (that is
     for a distribution). bin first on the path of every program lumi starts }
@@ -11906,13 +11951,30 @@ begin
           { a console program: what it says is what it was run for }
           var Arguments := WslArguments(LinuxDistribution, OutDir, OutputExe, ProgramArguments);
           Flush(Output);
-          var Code := if JsonOut then Cardinal(RunTool(WslExe, Arguments, OutDir, ToolOutput))
+          var Code := if JsonOut then Cardinal(RunTool(WslExe, Arguments, OutDir, ProgramSaid))
             else RunAttached(WslExe, Arguments, OutDir);
-          if Code <> 0 then
-            Say(Format('  the program ended with %d', [Code]));
+          ProgramRan := True;
+          ProgramExitCode := Code;
         end
         else
-          RunTool(OutputExe, ProgramArguments, OutDir, ToolOutput);
+        begin
+          Flush(Output);
+          { a console program has lumi's own input and output; what is read instead (JSON, a windowed program) is
+            passed on afterwards }
+          if not JsonOut and IsConsoleProgram(OutputExe) then
+            ProgramExitCode := RunAttached(OutputExe, ProgramArguments, OutDir)
+          else
+          begin
+            var Raw: RawByteString;
+            ProgramExitCode := RunCapture(OutputExe, ProgramArguments, OutDir, True, nil, Raw);
+            ProgramSaid := ProgramText(Raw);
+            if not JsonOut then
+              Write(ProgramSaid);
+          end;
+          ProgramRan := True;
+        end;
+        if ProgramExitCode <> 0 then
+          Say(Format('  the program ended with %d', [ProgramExitCode]));
       end;
     if Ok and (ErrorCount = 0) and (Command = 'debug') then
     begin
@@ -11945,5 +12007,8 @@ begin
   Report(Command, Ok and (ErrorCount = 0));
   { a build server tells a failed test from a failed build }
   if Ok and TestsFailed then Halt(3);
+  { lumi run ends as the program did }
+  if Ok and (ErrorCount = 0) and ProgramRan and (ProgramExitCode <> 0) then
+    Halt(Integer(ProgramExitCode));
   if Ok and (ErrorCount = 0) then Halt(0) else Halt(1);
 end.

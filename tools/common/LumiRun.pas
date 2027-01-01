@@ -48,6 +48,14 @@ function StartProcess(const AExe: string; const AArgs: array of string): THandle
   Ctrl+C is the started one's to answer. Its exit code; EOSError when it cannot start. }
 function RunAttached(const AExe: string; const AArgs: array of string; const ADir: string): Cardinal;
 
+{ True when the program AExe is built for the console (its PE subsystem says so); False for a windowed one and for a
+  file that cannot be read. }
+function IsConsoleProgram(const AExe: string): Boolean;
+
+{ What a program wrote, as text: UTF-8 when every byte of it is that, else the OEM code page (what a console program
+  started without a console of its parent's writes in: 949 on a Korean Windows). }
+function ProgramText(const ARaw: RawByteString): string;
+
 { the process ended (when it still runs) and its handle closed; 0 afterwards }
 procedure StopProcess(var AProcess: THandle);
 
@@ -329,6 +337,51 @@ begin
   finally
     SetConsoleCtrlHandler(@LeaveToTheOther, False);
   end;
+end;
+
+function IsConsoleProgram(const AExe: string): Boolean;
+const
+  { from the PE signature: the signature (4), the file header (20), then Subsystem at 68 of the optional header }
+  SubsystemAt = 92;
+  ConsoleSubsystem = 3;
+begin
+  Result := False;
+  var Handle := CreateFileW(PWideChar(AExe), GENERIC_READ, FILE_SHARE_READ, nil, OPEN_EXISTING, 0, 0);
+  if Handle = INVALID_HANDLE_VALUE then
+    Exit;
+  try
+    var Read: DWORD := 0;
+    var HeaderAt: DWORD := 0;
+    var Subsystem: Word := 0;
+    SetFilePointer(Handle, $3C, nil, FILE_BEGIN);
+    if not ReadFile(Handle, HeaderAt, SizeOf(HeaderAt), Read, nil) or (Read <> SizeOf(HeaderAt)) then
+      Exit;
+    SetFilePointer(Handle, HeaderAt + SubsystemAt, nil, FILE_BEGIN);
+    Result := ReadFile(Handle, Subsystem, SizeOf(Subsystem), Read, nil) and (Read = SizeOf(Subsystem)) and
+      (Subsystem = ConsoleSubsystem);
+  finally
+    CloseHandle(Handle);
+  end;
+end;
+
+function ProgramText(const ARaw: RawByteString): string;
+const
+  RefuseInvalid = 8;   // MB_ERR_INVALID_CHARS
+begin
+  Result := '';
+  if ARaw = '' then
+    Exit;
+  var CodePage: Cardinal := CP_UTF8;
+  var Flags: DWORD := RefuseInvalid;
+  var Count := MultiByteToWideChar(CodePage, Flags, PAnsiChar(ARaw), Length(ARaw), nil, 0);
+  if Count = 0 then
+  begin
+    CodePage := GetOEMCP;
+    Flags := 0;
+    Count := MultiByteToWideChar(CodePage, Flags, PAnsiChar(ARaw), Length(ARaw), nil, 0);
+  end;
+  SetLength(Result, Count);
+  MultiByteToWideChar(CodePage, Flags, PAnsiChar(ARaw), Length(ARaw), PWideChar(Result), Count);
 end;
 
 procedure StopProcess(var AProcess: THandle);

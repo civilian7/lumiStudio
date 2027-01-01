@@ -424,9 +424,8 @@ begin
       Before.IsWord('procedure') or Before.IsWord('property')) then
       Continue;
     { where an expression starts: a case, match or try there is an expression (no end) }
-    var InExpression := Before.IsWord(':=') or Before.IsWord('(') or Before.IsWord(',') or Before.IsWord('=') or
-      Before.IsWord('exit') or Before.IsWord('not') or Before.IsWord('then') or Before.IsWord('else') or
-      Before.IsWord('and') or Before.IsWord('or');
+    var InExpression := Before.IsOperator or Before.IsWord('(') or Before.IsWord(',') or Before.IsWord('exit') or
+      Before.IsWord('then') or Before.IsWord('else');
     if Token.IsWord('begin') or Token.IsWord('repeat') or Token.IsWord('asm') then
       IsOpen := True
     else if Token.IsWord('try') then

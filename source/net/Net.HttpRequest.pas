@@ -1450,10 +1450,27 @@ end;
 
 {$ENDREGION}
 
+var
+  OwnTls: TTlsProtocolFactory;
+
+{ The function object put into DefaultTlsFactory is made in this unit: when the package is unloaded, its code goes while
+  Net.Http.Client, in a package below, stays. }
+procedure TakeBackTls;
+begin
+  var Current := THttpClient.DefaultTlsFactory;
+  if PPointer(@Current)^ = PPointer(@OwnTls)^ then
+  begin
+    THttpClient.DefaultTlsFactory := nil;
+  end;
+  Current := nil;
+  OwnTls := nil;
+end;
+
 initialization
   if not Assigned(THttpClient.DefaultTlsFactory) then
   begin
-    THttpClient.DefaultTlsFactory := OpenSslTls;
+    OwnTls := OpenSslTls;
+    THttpClient.DefaultTlsFactory := OwnTls;
   end;
 
 finalization
@@ -1462,6 +1479,11 @@ finalization
   begin
     Shared.FreeLater;
     Shared := nil;
+    { its connections hold the same function. It goes in milliseconds, unless a callback does not return }
+    var GiveUpAt := GetTickCount64 + 1000;
+    while (THttpClient.LeavingCount > 0) and (GetTickCount64 < GiveUpAt) do
+      Sleep(1);
   end;
+  TakeBackTls;
 
 end.

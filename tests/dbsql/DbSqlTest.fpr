@@ -880,6 +880,15 @@ begin
     LDatabase.URI := 'mysql://root@localhost/shop';
     Check((LDatabase.ConnectionURI = 'mysql://root@localhost/shop') and (LDatabase.Dialect = 'mysql'),
       'database: URI wins over the properties');
+    Check(LDatabase.Driver = dbMySQL, 'database: Driver is what the URI names');
+    LDatabase.URI := '';
+    Check(LDatabase.Driver = dbPostgreSQL, 'database: without the URI, Driver is what was set');
+    var Pool := autofree TDBPool.Create(nil);
+    Pool.URI := 'oracle://scott@localhost/xe';
+    Pool.Dialect := 'oracle';
+    LDatabase.Pool := Pool;
+    Check((LDatabase.Driver = dbOracle) and (LDatabase.Dialect = 'oracle'), 'database: Driver is what the pool names');
+    LDatabase.Pool := nil;
   finally
     LDatabase.Free;
   end;
