@@ -7,7 +7,7 @@ interface
 {$REGION 'uses'}
 uses
   System.SysUtils, System.Classes, System.Generics.Collections, Winapi.Windows, Vcl.WinForms, Vcl.WinControls, Vcl.Base.Forms, Vcl.TreeView, Vcl.ListBox, Vcl.Direct2D, Vcl.HintWindow, System.Types, System.UITypes,
-  Insight.Outline, Insight.Interfaces, Vcl.TextEditor.CodeEditor, Vcl.TextEditor.StickyScroll, Vcl.TextEditor.Types, Vcl.TextEditor.Utils, LumiPe,
+  Insight.Outline, Insight.PropertyWords, Insight.Interfaces, Vcl.TextEditor.CodeEditor, Vcl.TextEditor.StickyScroll, Vcl.TextEditor.Types, Vcl.TextEditor.Utils, LumiPe,
   IdeTypes;
 {$ENDREGION}
 
@@ -2906,6 +2906,34 @@ begin
       'Ignore', 'MayLeak'] do
       AddItem(Name, '');
     Exit;
+  end;
+  { inside a property's declaration: read, stored, default ..., and what those two can be given }
+  if Assigned(Editor) then
+  begin
+    var Place: TPropertyWordsPlace;
+    var PropertyType: string;
+    var Words := PropertyWords(Editor.Text, Editor.TextPosition.Line, Editor.TextPosition.Char - 1, Place, PropertyType);
+    if (Place = pwValues) and (Words = nil) then
+      for var Outline in KnownOutlines(Editor) do
+      begin
+        var TypeNode := Outline.FindType(PropertyType);
+        if (TypeNode = nil) or (TypeNode.Kind <> okEnum) then
+          Continue;
+        for var I := 0 to TypeNode.Count - 1 do
+          Words := Words + [TypeNode[I].Name + '|' + TypeNode.Name];
+        Break;
+      end;
+    if Words <> nil then
+    begin
+      AParams.Options.ParseItemsFromText := False;
+      AParams.Options.AddHighlighterKeywords := False;
+      AParams.Options.AddSnippets := False;
+      AParams.Options.SortByKeyword := False;
+      AParams.Items.Clear;
+      for var Each in Words do
+        AddItem(Each.Split(['|'])[0], Each.Split(['|'])[1]);
+      Exit;
+    end;
   end;
   { after "X." (and the start of a name): X's members only }
   if Assigned(Editor) then

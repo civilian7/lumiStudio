@@ -5,7 +5,7 @@ program InsightTest;
 
 uses
   SysUtils, Classes, System.IOUtils, System.Generics.Collections, Insight.Lexer, Insight.Outline, Insight.Scopes, Insight.Syntax,
-  System.JsonMapper, Insight.JsonTypes, Insight.SqlId, JsonSample;
+  System.JsonMapper, Insight.JsonTypes, Insight.SqlId, Insight.PropertyWords, JsonSample;
 
 var
   Failures: Integer = 0;
@@ -221,7 +221,7 @@ begin
   { fields with an initial value and the properties named after them }
   var ClassText := 'unit A;'#10'interface'#10'type'#10'  TA = class'#10'  private'#10'    FAge: Integer := 0;'#10'    FA, FB: string = ''x = y'';'#10 +
     '    FList: TList<Integer>;'#10'  public'#10'    property Age;'#10'    property B write SetB;'#10'    property List; readonly;'#10 +
-    '    property Align;'#10'    property Port: Integer = 80;'#10'  end;'#10'implementation'#10'end.';
+    '    property Align;'#10'    property A; override;'#10'    property Port: Integer = 80;'#10'  end;'#10'implementation'#10'end.';
   var Members := '';
   var Outline := ParseOutline(ClassText);
   try
@@ -232,11 +232,46 @@ begin
     Outline.Free;
   end;
   Check('short properties', Members =
-    'FAge:Integer FA:string FB:string FList:TList<Integer> Age:Integer B:string List:TList<Integer> Align: Port:Integer ', Members);
+    'FAge:Integer FA:string FB:string FList:TList<Integer> Age:Integer B:string List:TList<Integer> Align: A: Port:Integer ', Members);
   var Errors := '';
   for var Each in QuickSyntaxErrors(ClassText) do
     Errors := Errors + Each.Message + ' ';
   Check('short properties: no syntax errors', Errors = '', Errors);
+end;
+
+{ the words offered inside a property's declaration, the caret at the | }
+procedure CheckPropertyWords;
+const
+  Head = 'unit A;'#10'interface'#10'type'#10'  TA = class'#10'  private'#10'    FAge: Integer := 0;'#10'    FOpen: Boolean;'#10 +
+    '    function IsAgeStored: Boolean;'#10'    function Has(A: Integer): Boolean;'#10'  public'#10'    property Other: Integer;'#10;
+  Tail = #10'    procedure P;'#10'  end;'#10'implementation'#10'end.';
+
+  function Offered(const ALine: string): string;
+  begin
+    var Place: TPropertyWordsPlace;
+    var TypeName: string;
+    Result := '';
+    for var Each in PropertyWords(Head + ALine.Replace('|', '') + Tail, 11, Pos('|', ALine) - 1, Place, TypeName) do
+      Result := Result + Each.Split(['|'])[0] + ' ';
+    if Place = pwValues then
+      Result := Result + '<' + TypeName + '>';
+  end;
+
+begin
+  for var Each in [
+    'property Age |=read write stored default nodefault ', 'property Age d|=read write stored default nodefault ',
+    'property Age: Integer |=read write stored default nodefault ', 'property Age: TList<Integer> |=read write stored default nodefault ',
+    'property Age: Integer read FAge |=write stored default nodefault ', 'property Age: Integer read FAge write FAge st|=stored default nodefault ',
+    'property Age stored IsAgeStored |=default nodefault ', 'property Age default 5 |=',
+    'property Age stored |=IsAgeStored FOpen False True ', 'property Open stored I|=FOpen IsAgeStored False True ',
+    'property Age default |=<Integer>', 'property Open default |=True False <Boolean>', 'property Kind: TKind default k|=<TKind>',
+    'property Age; |=readonly writeonly override ', 'property Age: Integer; |=readonly writeonly ', 'property Age read GetAge; o|=override ', 'property Age: Integer read FAge; |=', 'property Items[I: Integer]: T read Get; |=default ',
+    'property Items[I: Integer]: T |=read write stored ', 'property |=', 'property A|=', 'property Age: |=', 'property Age: Integer read |=',
+    'property Items[I: Integer; |=', 'property Age: Sys.|=', 'procedure Q; |=', '|='] do
+  begin
+    var Parts := Each.Split(['=']);
+    Check('property words: ' + Parts[0], Offered('    ' + Parts[0]) = Parts[1], Offered('    ' + Parts[0]));
+  end;
 end;
 
 procedure CheckScopes;
@@ -695,6 +730,7 @@ begin
     Big.Free;
   end;
   CheckNewSyntax;
+  CheckPropertyWords;
   CheckScopes;
   CheckJsonTypes;
   CheckSqlId;

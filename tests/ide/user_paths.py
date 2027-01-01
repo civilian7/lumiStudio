@@ -68,7 +68,7 @@ form Form1: TForm1 {
 SHIFT, CTRL, ALT = 0x10, 0x11, 0x12
 KEYS = {'F2': 0x71, 'F3': 0x72, 'F4': 0x73, 'F9': 0x78, 'F12': 0x7B, 'Del': 0x2E, 'Enter': 13, 'Esc': 27, 'Home': 0x24,
         'End': 0x23, 'Down': 0x28, 'Right': 0x27, 'Up': 0x26,
-        'Back': 8, 'Tab': 9, 'F5': 0x74, 'F7': 0x76, 'F8': 0x77, 'F11': 0x7A}
+        'Back': 8, 'Tab': 9, 'Space': 32, 'F5': 0x74, 'F7': 0x76, 'F8': 0x77, 'F11': 0x7A}
 
 
 def write_files(name):
@@ -780,6 +780,23 @@ def rename_in_the_code(ide):
     return wrong('TMain = class' in unit and unit.count('Side') == 1 and 'Panel1' not in unit, 'the unit: ' + unit)
 
 
+def property_words(ide):
+    """Ctrl+Space in a property: stored and default, and what each can be given"""
+    ide.show('code')
+    go_to(ide, line_of(ide.text(), 'Panel1: TPanel'))
+    ide.press('End')
+    ide.press('Enter')
+    for typed, expected in (('property Checked: Boolean sto', 'Checked: Boolean stored'), (' Fa', 'stored False'),
+                            (' def', 'False default'), (' ', 'default True')):
+        ide.type(typed)
+        ide.press('Ctrl+Space')
+        if not until(lambda: expected in ide.text(), 1):
+            ide.press('Enter')
+        if not until(lambda: expected in ide.text()):
+            return 'no "%s": %s' % (expected, ide.text())
+    return ''
+
+
 def sql_id_by_key(ide):
     """Ctrl+Shift+G: a statement in a string gets its id, taken back in one step; elsewhere a GUID"""
     ide.show('code')
@@ -1372,7 +1389,7 @@ def project_file_being_written(ide):
 
 
 PATHS = [new_dialog_with_a_name, project_file_being_written, rename_the_open_project_folder, first_program, status_of_what_is_in_front, api_client_expert, target_platform, talk_in_the_run_panel, talk_in_the_run_panel_linux, review_reverts_a_file, review_reverts_one_change, review_keeps_unsaved_text,
-         review_added_and_deleted, assistant_again, windows_by_key, rename_in_the_code, sql_id_by_key, debugging, menu_designer, keys_with_nothing_to_do, leave_a_property_with_f12, save_typed_code, save_after_undo, save_form_from_its_code, save_code_from_its_form, save_all_files,
+         review_added_and_deleted, assistant_again, windows_by_key, rename_in_the_code, property_words, sql_id_by_key, debugging, menu_designer, keys_with_nothing_to_do, leave_a_property_with_f12, save_typed_code, save_after_undo, save_form_from_its_code, save_code_from_its_form, save_all_files,
          save_leaves_other_files, save_in_second_window, typing_on_the_form, typing_after_a_tab_change,
          save_while_typing_a_property, delete_key_while_typing_a_property, save_from_the_project_tree, find_and_find_again,
          undo_and_redo_on_the_form, palette_back_to_selecting, palette_clicks,

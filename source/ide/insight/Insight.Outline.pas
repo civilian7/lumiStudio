@@ -714,8 +714,8 @@ begin
             TypeText := Trim(Copy(TypeText, 1, Pos(Stop, TypeText) - 1));
         Prop.Detail := WithoutInitialValue(TypeText);
       end
-      { property Age; the one of the field FAge, when the type has it }
-      else if not Head.StartsWith('[') then
+      { property Age; the one of the field FAge, when the type has it; with override; the inherited one }
+      else if not Head.StartsWith('[') and not IsWord('override') then
         for var I := 0 to ANode.Count - 1 do
           if (ANode[I].Kind = okField) and SameText(ANode[I].Name, 'F' + Prop.Name) then
             Prop.Detail := ANode[I].Detail;
