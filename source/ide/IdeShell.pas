@@ -4359,6 +4359,8 @@ begin
     StructureSignature := '';
     RefreshCodeStructure;
   end;
+  if Assigned(HelpArea) then
+    HelpArea.FollowLanguage;
 end;
 
 { Delphi 13's main menu (IdeMenus), in the current language, the language

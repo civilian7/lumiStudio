@@ -1919,6 +1919,14 @@ begin
       (SRes(@SAskSave, ['X']) = 'Save changes to X?') and (SRes(@SOptionsLanguage) = 'Language'),
       Shell.Menu.Items[0].Caption + ' | ' + SRes(@SAskSave, ['X']) + ' | ' + SRes(@SOptionsLanguage));
 
+    { the help: in the IDE's language, in English when it has none of it }
+    var HelpFolder := TPath.Combine(Work, 'site') + '\';
+    ForceDirectories(HelpFolder + 'en');
+    ForceDirectories(HelpFolder + 'eo');
+    var HelpWithout := HelpLanguage(HelpFolder);
+    TFile.WriteAllText(HelpFolder + 'eo\index.html', '');
+    Check('help: the language', (HelpWithout = 'en') and (HelpLanguage(HelpFolder) = 'eo'), HelpWithout + ' ' + HelpLanguage(HelpFolder));
+
     { the window: the same texts, a translation typed in the box, saved }
     ExecuteCommand('tools.languageEditor');
     Pump;

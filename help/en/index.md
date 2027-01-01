@@ -11,7 +11,7 @@ Choose a subject at the left, or type a word in the search box above.
 
 ## Using the IDE
 
-- [Changing the start page (Korean)](welcome-page.md)
+- [Changing the start page](welcome-page.md)
 - [AI Assistant](ai-assistant.md)
 - [Theme Editor](theme-editor.md)
 - [Language Editor](language-editor.md)
@@ -22,7 +22,7 @@ Choose a subject at the left, or type a word in the search box above.
 
 ## Forms and screens
 
-- [Form file (.form) syntax (Korean)](form-syntax.md)
+- [Form file (.form) syntax](form-syntax.md)
 - [Applications in several languages](app-languages.md)
 - [Entry screens](data-entry.md)
 - [Laying out the fields of a form](fields.md)

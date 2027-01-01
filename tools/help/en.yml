@@ -13,7 +13,7 @@ nav:
       - "Delphi components and lumi components": delphi-components.md
       - "Platform reference": platform-reference.md
   - "Using the IDE":
-      - "Changing the start page (Korean)": welcome-page.md
+      - "Changing the start page": welcome-page.md
       - "AI Assistant": ai-assistant.md
       - "Theme Editor": theme-editor.md
       - "Language Editor": language-editor.md
@@ -22,7 +22,7 @@ nav:
       - "Unit tests": unit-testing.md
       - "Shorter syntax": language.md
   - "Forms and screens":
-      - "Form file (.form) syntax (Korean)": form-syntax.md
+      - "Form file (.form) syntax": form-syntax.md
       - "Entry screens": data-entry.md
       - "Laying out the fields of a form": fields.md
       - "Dialogs that close by themselves": dialogs.md
