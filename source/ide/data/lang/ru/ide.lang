@@ -121,6 +121,7 @@ IdeStrings.SLogManualMade=Руководство: %s (элементов без 
 IdeStrings.SLogManualFailed=Руководство не создано
 IdeStrings.SLogManualChecked=Проверка руководства, сообщений: %d
 IdeStrings.SOptionsProjectsFolder=Папка проектов по умолчанию
+IdeStrings.SOptionsWorkingFolder=Рабочая папка по умолчанию (папка проекта имеет приоритет; относительно папки проекта)
 IdeStrings.SNewProjectCaption=Новый проект
 IdeStrings.SOptionsDefaultFolders=Папки по умолчанию
 IdeStrings.SOptionsFileAssociationPage=Сопоставление файлов

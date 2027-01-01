@@ -1331,6 +1331,13 @@ type
     { the screen text in the current language (and again on each change) }
     procedure ApplyLanguage;
     procedure SetLanguage(const ACode: string);
+    { Tools > Options' working folder for the open project, when it is there; else '' }
+    function DefaultWorkingFolder: string;
+    { the open project's own ("runFolder"), else DefaultWorkingFolder; '' when neither says }
+    function WorkingFolder: string;
+    { the IDE's current folder and the open designs' base folder follow WorkingFolder, else the project's: a relative
+      path of a component at design time is found there }
+    procedure ApplyWorkingFolder;
     { the design windows go first: they call back into the shell }
     destructor Destroy; override;
   end;
@@ -6086,7 +6093,9 @@ procedure TIdeShell.ChooseFile;
 begin
   var FileDialog := Vcl.Base.Dialogs.TFileOpenDialog.Create(nil);
   try
-    FileDialog.InitialDir := FFolder;
+    FileDialog.InitialDir := WorkingFolder;
+    if FileDialog.InitialDir = '' then
+      FileDialog.InitialDir := FFolder;
     { several at once; a project's file opens the project, as in Delphi }
     FileDialog.Options := FileDialog.Options + [fdoAllowMultiSelect];
     var Projects := '*' + ProjectFileExtension + ';*.lumigroup';
@@ -7358,6 +7367,38 @@ begin
   end;
 end;
 
+function TIdeShell.DefaultWorkingFolder: string;
+begin
+  Result := Trim(Options.WorkingFolder);
+  if (Result = '') or (not TPath.IsPathRooted(Result) and (FFolder = '')) then
+    Exit('');
+  Result := ExpandFileName(TPath.Combine(FFolder, Result));
+  if not DirectoryExists(Result) then
+    Result := '';
+end;
+
+function TIdeShell.WorkingFolder: string;
+begin
+  var Own := if FFolder <> '' then Runner.ReadRunSettings(FFolder).Folder else '';
+  if Own = '' then
+    Exit(DefaultWorkingFolder);
+  Result := ExpandFileName(TPath.Combine(FFolder, Own));
+  if not DirectoryExists(Result) then
+    Result := '';
+end;
+
+procedure TIdeShell.ApplyWorkingFolder;
+begin
+  var Folder := WorkingFolder;
+  if Folder = '' then
+    Folder := FFolder;
+  if Folder = '' then
+    Exit;
+  SetCurrentDir(Folder);
+  for var Design in FormDesigner.Designs do
+    Design.Designer.BaseFolder := Folder;
+end;
+
 procedure TIdeShell.SetLanguage(const ACode: string);
 begin
   ChangeLanguage(ACode);
@@ -7685,6 +7726,7 @@ begin
     Desktops.SaveProjectDesktop;
   FFolder := Folder;
   AddRecent(FFolder);
+  ApplyWorkingFolder;
   Desktops.LoadProjectDesktop;
   FillProjectTree;
   Git.GitRefresh;

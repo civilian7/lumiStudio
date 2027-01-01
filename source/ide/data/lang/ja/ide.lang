@@ -121,6 +121,7 @@ IdeStrings.SLogManualMade=マニュアル: %s (説明のない項目%d個)
 IdeStrings.SLogManualFailed=マニュアルを作成できませんでした
 IdeStrings.SLogManualChecked=マニュアルの検査: メッセージ%d件
 IdeStrings.SOptionsProjectsFolder=既定のプロジェクトフォルダー
+IdeStrings.SOptionsWorkingFolder=既定の作業フォルダー (プロジェクトの指定が優先。相対パスはプロジェクトフォルダー基準)
 IdeStrings.SNewProjectCaption=プロジェクトの新規作成
 IdeStrings.SOptionsDefaultFolders=既定のフォルダー
 IdeStrings.SOptionsFileAssociationPage=ファイルの関連付け

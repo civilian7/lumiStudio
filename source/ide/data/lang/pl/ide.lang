@@ -121,6 +121,7 @@ IdeStrings.SLogManualMade=Podręcznik: %s (elementy bez opisu: %d)
 IdeStrings.SLogManualFailed=Nie utworzono podręcznika
 IdeStrings.SLogManualChecked=Sprawdzenie podręcznika, komunikaty: %d
 IdeStrings.SOptionsProjectsFolder=Domyślny folder projektów
+IdeStrings.SOptionsWorkingFolder=Domyślny folder roboczy (folder projektu ma pierwszeństwo; względem folderu projektu)
 IdeStrings.SNewProjectCaption=Nowy projekt
 IdeStrings.SOptionsDefaultFolders=Foldery domyślne
 IdeStrings.SOptionsFileAssociationPage=Skojarzenia plików

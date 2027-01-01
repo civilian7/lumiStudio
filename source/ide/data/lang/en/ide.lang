@@ -121,6 +121,7 @@ IdeStrings.SLogManualMade=Manual: %s (%d item(s) without a text)
 IdeStrings.SLogManualFailed=The manual was not made
 IdeStrings.SLogManualChecked=Manual check: %d message(s)
 IdeStrings.SOptionsProjectsFolder=Default project folder
+IdeStrings.SOptionsWorkingFolder=Default working folder (a project's own working folder wins; relative to the project folder)
 IdeStrings.SNewProjectCaption=New Project
 IdeStrings.SOptionsDefaultFolders=Default Folders
 IdeStrings.SOptionsFileAssociationPage=File Association

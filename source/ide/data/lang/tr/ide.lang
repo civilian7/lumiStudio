@@ -121,6 +121,7 @@ IdeStrings.SLogManualMade=Kılavuz: %s (metinsiz %d öğe)
 IdeStrings.SLogManualFailed=Kılavuz oluşturulamadı
 IdeStrings.SLogManualChecked=Kılavuz denetimi: %d ileti
 IdeStrings.SOptionsProjectsFolder=Varsayılan proje klasörü
+IdeStrings.SOptionsWorkingFolder=Varsayılan çalışma klasörü (projenin klasörü önceliklidir; proje klasörüne göre)
 IdeStrings.SNewProjectCaption=Yeni Proje
 IdeStrings.SOptionsDefaultFolders=Varsayılan Klasörler
 IdeStrings.SOptionsFileAssociationPage=Dosya İlişkilendirme

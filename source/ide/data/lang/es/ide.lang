@@ -121,6 +121,7 @@ IdeStrings.SLogManualMade=Manual: %s (%d elemento(s) sin texto)
 IdeStrings.SLogManualFailed=No se generó el manual
 IdeStrings.SLogManualChecked=Revisión del manual: %d mensaje(s)
 IdeStrings.SOptionsProjectsFolder=Carpeta de proyectos predeterminada
+IdeStrings.SOptionsWorkingFolder=Carpeta de trabajo predeterminada (prevalece la del proyecto; relativa a la carpeta del proyecto)
 IdeStrings.SNewProjectCaption=Nuevo proyecto
 IdeStrings.SOptionsDefaultFolders=Carpetas predeterminadas
 IdeStrings.SOptionsFileAssociationPage=Asociación de archivos

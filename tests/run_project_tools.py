@@ -164,7 +164,7 @@ foreach ($line in 'lumi re', 'lumi add d', 'lumi terms f') {
 ''' % LUMI, encoding='utf-8-sig')
 run = subprocess.run(['pwsh', '-NoProfile', '-File', str(script)], capture_output=True, timeout=120)
 said = run.stdout.decode('utf-8', errors='replace').split('\n')
-check([l.strip() for l in said[:3]] == ['rebuild remove rename', 'datamodule dialog', 'find fix'], 'completion', str(said))
+check([l.strip() for l in said[:3]] == ['rebuild report remove rename', 'datamodule dialog', 'find fix'], 'completion', str(said))
 
 print('PROJECT TOOLS ' + ('OK' if not failures else f'FAIL failures={len(failures)}'))
 sys.exit(1 if failures else 0)

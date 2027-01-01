@@ -2357,6 +2357,23 @@ begin
         end;
       end);
     ProjectsLabel.FocusControl := ProjectsBox;
+    { where projects without their own run folder work (Delphi has this only per project) }
+    var WorkingLabel := TLabel.Create(Dialog);
+    WorkingLabel.Parent := Holder.Pages[23];
+    WorkingLabel.Caption := SRes(@SOptionsWorkingFolder);
+    var WorkingBox: TButtonEdit := nil;
+    WorkingBox := NewBrowseEdit(Dialog, Holder.Pages[23], Shell.Options.WorkingFolder, procedure
+      begin
+        var FolderDialog := Vcl.Base.Dialogs.TFileOpenDialog.Create(nil);
+        try
+          FolderDialog.Options := [fdoPickFolders];
+          if FolderDialog.Execute(Dialog.Handle) then
+            WorkingBox.Text := FolderDialog.FileName;
+        finally
+          FolderDialog.Free;
+        end;
+      end);
+    WorkingLabel.FocusControl := WorkingBox;
     { Reopen Menu (Delphi's): the capacity, projects' and files'; the items File > Reopen lists, deleted here }
     NewOptionsSection(Holder.Pages[27], SRes(@SOptionsSectionCapacity));
     var RecentLabel := TLabel.Create(Dialog);
@@ -2800,6 +2817,8 @@ begin
     if SameText(ExcludeTrailingPathDelimiter(Shell.Options.ProjectsFolder),
       TPath.Combine(TPath.GetDocumentsPath, 'lumiStudio\Projects')) then
       Shell.Options.ProjectsFolder := '';
+    Shell.Options.WorkingFolder := Trim(WorkingBox.Text);
+    Shell.ApplyWorkingFolder;
     Shell.Options.NewLineEnding := if EndingBox.ItemIndex = 1 then 'lf' else 'crlf';
     Shell.Options.UnifyLineEndings := UnifyBox.Checked;
     { a language its own when it was set before or was changed now }

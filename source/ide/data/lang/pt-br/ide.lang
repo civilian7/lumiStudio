@@ -121,6 +121,7 @@ IdeStrings.SLogManualMade=Manual: %s (%d item(ns) sem texto)
 IdeStrings.SLogManualFailed=O manual não foi gerado
 IdeStrings.SLogManualChecked=Verificação do manual: %d mensagem(ns)
 IdeStrings.SOptionsProjectsFolder=Pasta padrão de projetos
+IdeStrings.SOptionsWorkingFolder=Pasta de trabalho padrão (a do projeto tem prioridade; relativa à pasta do projeto)
 IdeStrings.SNewProjectCaption=Novo projeto
 IdeStrings.SOptionsDefaultFolders=Pastas padrão
 IdeStrings.SOptionsFileAssociationPage=Associação de arquivos

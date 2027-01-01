@@ -459,6 +459,9 @@ begin
   finally
     Doc.Free;
   end;
+  { "runFolder" is the project's working folder: design time and the dialogs follow it at once }
+  if SameText(AFolder, Shell.FFolder) then
+    Shell.ApplyWorkingFolder;
 end;
 
 function TIdeRun.RunParameters: string;
@@ -574,7 +577,11 @@ begin
   else if ServerConfig <> '' then
     Result := ExtractFilePath(ServerConfig)
   else
-    Result := ExtractFilePath(RunTarget);
+  begin
+    Result := Shell.DefaultWorkingFolder;
+    if Result = '' then
+      Result := ExtractFilePath(RunTarget);
+  end;
 end;
 
 function TIdeRun.RunEnvironment: TArray<string>;
