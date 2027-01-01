@@ -168,107 +168,36 @@ begin
     'end.' + sLineBreak;
 end;
 
+{ AGENTS.md's template: the user's own (%LOCALAPPDATA%\Lumi\lumiStudio\AGENTS.md), else the shipped
+  data\agents\AGENTS.md beside the program, else the one of the sources }
+function AgentsTemplate: string;
+begin
+  var Bin := ExtractFilePath(ParamStr(0));
+  for var Name in [ExtractFilePath(UserTemplatesFolder) + 'AGENTS.md', Bin + 'data\agents\AGENTS.md',
+    ExpandFileName(Bin + '..\source\ide\data\agents\AGENTS.md')] do
+    if FileExists(Name) then
+      Exit(Name);
+  raise Exception.Create('no AGENTS.md template: data\agents\AGENTS.md beside the program');
+end;
+
+{ The template for a project of AKind: $(Name) is the project's name; the lines between "<!-- only: app -->" (or
+  "<!-- not: test library -->") and "<!-- end -->" are for those kinds (for the others) }
 function AgentsText(const AName, AKind: string): string;
 begin
   var Lines := autofree TStringList.Create;
-  Lines.Add('# ' + AName);
-  Lines.Add('');
-  Lines.Add('A lumiStudio project: Delphi''s Object Pascal and VCL names, built with the `lumi` command.');
-  Lines.Add('');
-  Lines.Add('## Commands');
-  Lines.Add('');
-  Lines.Add('Run them in this folder. Add `--json` to read a result.');
-  Lines.Add('');
-  Lines.Add('- `lumi build` - compile; `lumi build --fix` also puts the `uses` clauses right.');
-  if AKind = 'test' then
-    Lines.Add('- `lumi tests .` - build and run the tests.')
-  else if (AKind <> 'library') and (AKind <> 'package') then
-    Lines.Add('- `lumi run` - build and start the program; `lumi run --shot` saves a picture of its windows and ends it.');
-  Lines.Add('- `lumi lint` - code that compiles but is likely wrong.');
-  if AKind <> 'test' then
-    Lines.Add('- `lumi add form OrderForm` - a new form into the program (also `frame`, `datamodule`, `dialog`, `unit`, `test <Unit>`). Use it rather than writing the files and the `uses` by hand.');
-  if AKind <> 'test' then
-    Lines.Add('- `lumi rename OrderForm SalesForm`, `lumi remove SalesForm [--delete]` - a unit or a form named anew or taken out, in all sources.');
-  Lines.Add('- `lumi info --json` - kind, main file, configurations, units and forms.');
-  if (AKind <> 'library') and (AKind <> 'package') then
-    Lines.Add('- `lumi debug --break=MainUnit.pas:20 --eval=Total` - run under the debugger: call stack, locals and values at each stop; an exception''s class, message and place.');
-  Lines.Add('- `lumi doctor` - what is missing or old, when a build fails for no reason in the code.');
-  Lines.Add('- `lumi api TButton.OnClick` - the declaration and comment of a type, a member or a routine. Look it up instead of guessing.');
-  Lines.Add('  `--brief` shortens a type''s answer; `lumi api --search data folder` finds names by words.');
-  if AKind = 'app' then
-  begin
-    Lines.Add('- `lumi form check *.form` - classes, properties and values of the form files.');
-    Lines.Add('- `lumi form layout *.form` - texts that do not fit, controls outside their parent or over each other, and wrong CSS.');
-    Lines.Add('- `lumi form shot MainUnit.form --out=out\shots` - pictures of a form, every page, without running the program.');
-    Lines.Add('- `lumi form schema TButton` - the properties and events a form file may set (`--brief`, `TButton.Default`).');
-  end;
-  Lines.Add('');
-  Lines.Add('`lumi mcp` offers these as tools (`lumi_build`, `lumi_run_shot`, ...); with the IDE open, also `verify.run`, `run.capture` and `app.*`.');
-  Lines.Add('');
-  Lines.Add('## Rules');
-  Lines.Add('');
-  Lines.Add('- Sources are UTF-8. No `{$MODE}` directive.');
-  if AKind = 'app' then
-  begin
-    Lines.Add('- A form is a `.form` file beside its unit (`{$R *.form}`), not a `.dfm`. Its controls are published fields of the form class.');
-    Lines.Add('- Looks come from `app.css` and form style sheets, not from color properties in code.');
-    Lines.Add('- A form is one window: a control has no window handle to send messages to.');
-    Lines.Add('- After changing a form or a style sheet, run `lumi form layout` and look at the pictures.');
-  end;
-  Lines.Add('- After a change, `lumi build` and `lumi lint` must pass.');
-  if AKind = 'app' then
-  begin
-    Lines.Add('- `Application.KeyEntry` is on: in a form Enter goes to the next field, not to the default button.');
-    Lines.Add('');
-    Lines.Add('## Form files');
-    Lines.Add('');
-    Lines.Add('```');
-    Lines.Add('format 1');
-    Lines.Add('');
-    Lines.Add('form MainForm: TMainForm {');
-    Lines.Add('  Caption = "Orders"');
-    Lines.Add('  ClientSize = (720, 480)');
-    Lines.Add('  Grid: TListView {');
-    Lines.Add('    Align = alClient');
-    Lines.Add('    ViewStyle = vsReport');
-    Lines.Add('    Columns = [ { Caption = "Name"  Width = 200 } { Caption = "Phone" } ]');
-    Lines.Add('  }');
-    Lines.Add('  SaveButton: TButton {');
-    Lines.Add('    Bounds = (8, 8, 90, 28)');
-    Lines.Add('    Anchors = [akLeft, akTop]');
-    Lines.Add('    Caption = "Save"');
-    Lines.Add('    Default = true');
-    Lines.Add('    OnClick = SaveButtonClick');
-    Lines.Add('  }');
-    Lines.Add('}');
-    Lines.Add('```');
-    Lines.Add('');
-    Lines.Add('One property a line, except in a collection item. `true` and `false` are written in lower case.');
-    Lines.Add('`lumi form fmt File.form --write` puts a file in order.');
-    Lines.Add('');
-    Lines.Add('## Tests');
-    Lines.Add('');
-    Lines.Add('Logic that needs no screen goes in its own unit, with a test project: `lumi new ' + AName + 'Tests --kind=test`');
-    Lines.Add('beside this folder, and add this folder to `paths` in its `.lumiproj`.');
-  end;
-  if AKind = 'test' then
-  begin
-    Lines.Add('');
-    Lines.Add('## Writing tests');
-    Lines.Add('');
-    Lines.Add('`SampleTests.pas` shows the form: a class marked `[Tests]`, its public methods marked `[Test]`, registered with');
-    Lines.Add('`RegisterTests` in `initialization`, and the unit named in the program''s `uses`. `uses LumiTests` alone gives the');
-    Lines.Add('attributes (`[Test]`, `[TestData(...)]`, `[Setup]`, `[TearDown]`) and `Check.Equal`, `Check.IsTrue`, `Check.Raises<E>`.');
-    Lines.Add('`lumi tests . --only=TClass.Method` runs one.');
-    Lines.Add('');
-    Lines.Add('## Testing forms');
-    Lines.Add('');
-    Lines.Add('A test can drive the real forms of an application (its folder in `paths`): set `Application.Unattended := True`,');
-    Lines.Add('create the form, `Show` it, call `Button.Click` and read the controls. A click that opens a modal dialog does');
-    Lines.Add('not return until the dialog closes: before it, start a `TTimer` (`Vcl.ExtCtrls`) whose `OnTimer` finds the open');
-    Lines.Add('dialog, fills it and clicks its OK or Cancel button. A test that hangs is stopped after `testTimeout` seconds');
-    Lines.Add('(`.lumiproj`, or `--timeout=`), and the message names the windows that were open.');
-  end;
+  var Source := autofree TStringList.Create;
+  Source.LoadFromFile(AgentsTemplate, TEncoding.UTF8);
+  var Skipping := False;
+  for var Line in Source do
+    if Line.StartsWith('<!-- only:') or Line.StartsWith('<!-- not:') then
+    begin
+      var Words := Line.Substring(Line.IndexOf(':') + 1).Replace('-->', '').Trim.Split([' ']);
+      Skipping := MatchText(AKind, Words) <> Line.StartsWith('<!-- only:');
+    end
+    else if Line = '<!-- end -->' then
+      Skipping := False
+    else if not Skipping then
+      Lines.Add(Line.Replace('$(Name)', AName));
   Result := Lines.Text;
 end;
 

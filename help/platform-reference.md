@@ -77,6 +77,8 @@ bin\lumi new <Name> [folder] [--kind=app|console|test|library|activex|package | 
                                    --description, --company, --version and --lang=ko|en fill in its details. Screen layouts are
                                    templates: ShellApp (menu, tool bar, navigation, screen tabs), SidebarApp,
                                    RibbonApp, MdiApp, DashboardApp, DbApp (new --list). --style: the look
+                                   AGENTS.md comes from data\agents\AGENTS.md; one at
+                                   %LOCALAPPDATA%\Lumi\lumiStudio\AGENTS.md is used instead of it
 bin\lumi style list [--json]        the looks a program can take (default, rounded, flat, compact, contrast, ocean)
 bin\lumi style apply <id> [project]
                                    the project's app.css replaced with the look's; what was there: app.css.bak

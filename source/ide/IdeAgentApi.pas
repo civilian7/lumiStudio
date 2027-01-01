@@ -66,7 +66,7 @@ implementation
 {$REGION 'uses'}
 uses
   System.Math, System.StrUtils, System.IOUtils, System.DateUtils, Winapi.Windows, Vcl.Base.Forms, Vcl.Events, IdeTypes, IdeToolPaths,
-  IdeProject, IdeShell;
+  IdeProject, IdeShell, LumiAdvice;
 {$ENDREGION}
 
 const
@@ -81,49 +81,6 @@ type
   TIdeAgentApiShell = class helper for TIdeAgentApi
     function Shell: TIdeShell; inline;
   end;
-
-  TAdvice = record
-    Code, Text: string;
-  end;
-
-const
-  { what to do about a problem that carries no fix of its own }
-  Advices: array of TAdvice = [
-    (Code: 'LUMI4000'; Text: 'Remove the // lumi:ignore comment.'),
-    (Code: 'LUMI4001'; Text: 'Name the object in each statement instead of with.'),
-    (Code: 'LUMI4002'; Text: 'Handle the exception, let it pass, or say in a comment why it is dropped.'),
-    (Code: 'LUMI4003'; Text: 'Move Exit out of the finally block: there it swallows the exception.'),
-    (Code: 'LUMI4004'; Text: 'Call Free: it is safe for nil.'),
-    (Code: 'LUMI4005'; Text: 'Use the Boolean itself, or not.'),
-    (Code: 'LUMI4006'; Text: 'Assign what was meant: a field and a parameter may have the same name (Self.X := X).'),
-    (Code: 'LUMI4007'; Text: 'Remove the ; after then, do or else: the statement below does not belong to it.'),
-    (Code: 'LUMI4008'; Text: 'Create the exception: raise EError.Create(...).'),
-    (Code: 'LUMI4009'; Text: 'Give Format one argument for each place, of its type: %d integer, %s string, %f floating point.'),
-    (Code: 'LUMI4010'; Text: 'Set Result on every way through the function.'),
-    (Code: 'LUMI4011'; Text: 'Call inherited (last in Destroy, first in Loaded).'),
-    (Code: 'LUMI4012'; Text: 'Declare the variable in the loop (for var I := ...): each pass has its own.'),
-    (Code: 'LUMI4013'; Text: 'Correct the condition: this branch never runs.'),
-    (Code: 'LUMI4014'; Text: 'Correct one of the branches, or drop the if.'),
-    (Code: 'LUMI4015'; Text: 'Put raise before the exception.'),
-    (Code: 'LUMI4016'; Text: 'Write raise alone: raise E frees the exception twice.'),
-    (Code: 'LUMI4017'; Text: 'Release the lock in a finally block.'),
-    (Code: 'LUMI4018'; Text: 'Free the object after its last use.'),
-    (Code: 'LUMI4019'; Text: 'Remove the statement, or put it before the one that leaves.'),
-    (Code: 'LUMI4020'; Text: 'Use JosaFormat: it picks the particle for the value.'),
-    (Code: 'LUMI4021'; Text: 'Register the test class, make the method public or give it [Test].'),
-    (Code: 'LUMI4022'; Text: 'Give [TestData] one value for each parameter, of its type.'),
-    (Code: 'LUMI4023'; Text: 'End the loop at Count - 1 (High of an array); the characters of a string count from 1.'),
-    (Code: 'LUMI4024'; Text: 'Go downwards (downto 0) when deleting, or change the list after the loop.'),
-    (Code: 'LUMI4025'; Text: 'Create the object before the try.'),
-    (Code: 'LUMI4026'; Text: 'Use the field (FName) in the getter and the setter.'),
-    (Code: 'LUMI4027'; Text: 'Correct the name, or add it to the SQL.'),
-    (Code: 'LUMI4028'; Text: 'Free it in a finally block, or declare it with autofree.'),
-    (Code: 'LUMI1101'; Text: 'Make the control wider or higher, or its text shorter.'),
-    (Code: 'LUMI1102'; Text: 'Move it inside its parent, or make the parent larger.'),
-    (Code: 'LUMI1103'; Text: 'Move one of the two, unless only one of them is shown at a time.'),
-    (Code: 'LUMI1104'; Text: 'Give the two edges the same position.'),
-    (Code: 'LUMI1105'; Text: 'Write the size it is shown at into Bounds, and see that it covers nothing.'),
-    (Code: 'LUMI0097'; Text: 'Check something in the test.')];
 
 function TIdeAgentApiShell.Shell: TIdeShell;
 begin
@@ -213,9 +170,7 @@ begin
     if Fix.S['renameKey'] <> '' then
       Exit('Name it ' + Fix.S['renameKey'] + '.');
   end;
-  for var Advice in Advices do
-    if Advice.Code = AItem.S['code'] then
-      Exit(Advice.Text);
+  Result := AdviceFor(AItem.S['code']);
 end;
 
 procedure TIdeAgentApi.AddProblems(AProblems: TJsonArray; const AStage: string; AReport: TJsonObject);

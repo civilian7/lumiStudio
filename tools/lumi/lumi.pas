@@ -74,7 +74,7 @@ uses
   LumiApiChanges, LumiApiClient, LumiLibraryApi, LumiTarball, LumiCi, LumiCiRun, LumiDfm, LumiMigrate,
   LumiMigrateUnit, LumiMigrateExtension, LumiAdapters, LumiNewProject, LumiClean, LumiApi, LumiMcpTools,
   LumiCommentLint, System.Process, Migrate.Cases, {$IFDEF LUMI_MIGRATE_EXTENSION}MigrateExtensionUnit, {$ENDIF} Insight.Inspections,
-  Insight.UnitGraph, Insight.Terms, Insight.TermFix, Insight.Format, LumiTemplates, LumiStyles, LumiAdd, LumiProjectEdit, LumiDebug, LumiDoctor;
+  Insight.UnitGraph, Insight.Terms, Insight.TermFix, Insight.Format, LumiTemplates, LumiStyles, LumiAdvice, LumiAdd, LumiProjectEdit, LumiDebug, LumiDoctor;
 
 type
   TDiag = record
@@ -7589,6 +7589,8 @@ begin
           E.O['fix'] := JsonObjectOf(['addField', D.FixField, 'type', D.FixType, 'unit', D.FixUnit, 'class', D.FixClass])
         else if D.FixRenameKey <> '' then
           E.O['fix'] := JsonObjectOf(['renameKey', D.FixRenameKey, 'key', D.FixOldKey]);
+        if not E.Contains('fix') and (AdviceFor(D.Code) <> '') then
+          E.S['advice'] := AdviceFor(D.Code);
         if Length(D.Candidates) > 0 then
           for var Candidate in D.Candidates do
             E.A['candidates'].Add(Candidate);
