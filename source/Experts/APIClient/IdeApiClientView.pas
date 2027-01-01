@@ -1,7 +1,7 @@
 ﻿/// <summary>
 ///   lumi-api screen — the collection tree and history on the left, tabs for request, folder, collection,
 ///   environment and run results on the right.
-///   The standalone executable (<c>TOOLS\ApiClient</c>) and the IDE docking window host the same panel.
+///   IdeApiClientWindow is its window.
 /// </summary>
 /// <remarks>
 ///   <para>What is picked in the tree opens in a temporary tab — until you edit, send or double-click it, the next
@@ -66,6 +66,7 @@ type
     FOnChooseFile: TApiChooseFileEvent;
     FOnModifiedChange: TNotifyEvent;
 
+    FTop: TPanel;
     FNoVerify: TLabel;
     FEnvCombo: TComboBox;
     FLeftTabs: TPageControl;
@@ -83,7 +84,7 @@ type
     procedure RebuildHistory;
     procedure RebuildEnvironments(const ACurrent: string);
     function CurrentEnvironment: string;
-    procedure TreeSelectionChange(ASender: TObject);
+    procedure TreeSelected(ANode: TTreeNode);
     procedure TreeKeyDown(ASender: TObject; var AKey: Word; AShift: TShiftState);
     procedure TreeDblClick(ANode: TTreeNode);
     procedure TreeEdited(ANode: TTreeNode);
@@ -173,6 +174,8 @@ type
     property Modified: Boolean read FModified;
     /// <summary>Last response of the current tab (nil if none).</summary>
     property LastResponse: TApiResponse read GetLastResponse;
+    /// <summary>The line above, with the environment at its right: the host's buttons go to its left.</summary>
+    property TopPanel: TPanel read FTop;
     property Tree: TTreeView read FTree;
     property HistoryTree: TTreeView read FHistoryTree;
     property LeftTabs: TPageControl read FLeftTabs;
@@ -227,6 +230,7 @@ begin
   LTop.Height := ScaleValue(36);
   LTop.Padding.SetBounds(ScaleValue(8), ScaleValue(4), ScaleValue(8), ScaleValue(4));
   LTop.TabOrder := 0;
+  FTop := LTop;
 
   var LEdit := TButton.Create(Self);
   LEdit.Parent := LTop;
@@ -289,7 +293,7 @@ begin
   FTree.ShowSearch := True;
   FTree.AllowNodeEdit := True;
   FTree.AllowDragReorder := True;
-  FTree.OnSelectionChange := TreeSelectionChange;
+  FTree.OnNodeSelected := TreeSelected;
   FTree.OnKeyDown := TreeKeyDown;
   FTree.OnNodeDblClick := TreeDblClick;
   FTree.OnNodeEdited := TreeEdited;
@@ -806,7 +810,7 @@ begin
   OpenPage(LClass, AItem, AKeep);
 end;
 
-procedure TApiClientView.TreeSelectionChange(ASender: TObject);
+procedure TApiClientView.TreeSelected(ANode: TTreeNode);
 begin
   var LItem := SelectedItem;
   if not FBuilding and not FIsClosing and (LItem <> nil) then

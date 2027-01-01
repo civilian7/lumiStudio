@@ -11589,7 +11589,8 @@ begin
   SetEnvironmentVariable('PATH', PChar(RuntimeDir + ';' + GetEnvironmentVariable('PATH')));
   ApplyEnvironmentOverrides;
   { what a build makes: out\ in the project's folder. A project of the platform's own tests builds under the
-    platform's out\tests\<its folder> instead, so that tests\ holds sources only; one of an added folder's likewise }
+    platform's out\tests\<its folder> instead, so that tests\ holds sources only; one of an added folder's likewise. An expert of
+    the IDE (source\Experts\<name>): out\experts\<name> }
   BuildDir := ProjectDir + 'out\';
   for var Folder in [PlatformDir] + KnownLines(AddedListFile) do
   begin
@@ -11597,6 +11598,9 @@ begin
     if (Length(ProjectDir) > Length(TestsDir)) and SameText(Copy(ProjectDir, 1, Length(TestsDir)), TestsDir) then
       BuildDir := Folder + 'out\tests\' + Copy(ProjectDir, Length(TestsDir) + 1, MaxInt);
   end;
+  var ExpertsDir := PlatformDir + 'source\Experts\';
+  if SameText(Copy(ProjectDir, 1, Length(ExpertsDir)), ExpertsDir) then
+    BuildDir := PlatformDir + 'out\experts\' + Copy(ProjectDir, Length(ExpertsDir) + 1, MaxInt);
   OutDir := BuildDir;
   DcuDir := OutDir + 'dcu\';
   if Command = 'doctor' then

@@ -316,14 +316,6 @@ resourcestring
   SCmdToolsCompareFiles = '파일 비교(&F)';
   SCmdFileCompare = '디스크 파일과 비교(&K)';
   SCmdFileCompareWith = '다른 파일과 비교(&W)...';
-  SCmdToolsApiClient = 'API 클라이언트(&I)';
-  SCmdToolsApiClientShow = '열기(&S)';
-  SCmdToolsApiClientNew = '새 컬렉션(&N)';
-  SCmdToolsApiClientOpen = '컬렉션 열기(&O)...';
-  SCmdToolsApiClientImportFile = 'Postman·OpenAPI 파일 가져오기(&P)...';
-  SCmdToolsApiClientImportCurl = '클립보드의 curl 가져오기(&C)';
-  SCmdToolsApiClientEnvironments = '환경 편집(&E)';
-  SCmdToolsApiClientRun = '선택한 폴더 실행(&R)';
   SCmdToolsServiceRoutes = '서비스 경로(&V)';
   SCmdToolsSettings = '설정 옮기기(&S)';
   SCmdToolsImportDelphiSettings = '델파이 설정 가져오기(&D)...';
@@ -399,7 +391,7 @@ type
   end;
 
 const
-  MenuEntries: array[0..422] of TMenuEntry = (
+  MenuEntries: array[0..412] of TMenuEntry = (
     (Level: 0; Id: 'file'; Title: @SCmdFile; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
     (Level: 1; Id: 'file.new'; Title: @SCmdFileNew; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
     (Level: 2; Id: 'file.new.project'; Title: @SCmdFileNewProject; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
@@ -757,16 +749,6 @@ const
     (Level: 1; Id: 'tools.compareFiles'; Title: @SCmdToolsCompareFiles; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
     (Level: 2; Id: 'file.compare'; Title: @SCmdFileCompare; Shortcut: ''; IsMenu: False; When: 'code'; Hidden: False),
     (Level: 2; Id: 'file.compareWith'; Title: @SCmdFileCompareWith; Shortcut: ''; IsMenu: False; When: 'file'; Hidden: False),
-    (Level: 1; Id: 'tools.apiClient'; Title: @SCmdToolsApiClient; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
-    (Level: 2; Id: 'tools.apiClient.show'; Title: @SCmdToolsApiClientShow; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
-    (Level: 2; Id: '-'; Title: nil; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
-    (Level: 2; Id: 'tools.apiClient.new'; Title: @SCmdToolsApiClientNew; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
-    (Level: 2; Id: 'tools.apiClient.open'; Title: @SCmdToolsApiClientOpen; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
-    (Level: 2; Id: 'tools.apiClient.importFile'; Title: @SCmdToolsApiClientImportFile; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
-    (Level: 2; Id: 'tools.apiClient.importCurl'; Title: @SCmdToolsApiClientImportCurl; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
-    (Level: 2; Id: '-'; Title: nil; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
-    (Level: 2; Id: 'tools.apiClient.environments'; Title: @SCmdToolsApiClientEnvironments; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
-    (Level: 2; Id: 'tools.apiClient.run'; Title: @SCmdToolsApiClientRun; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 1; Id: 'tools.serviceRoutes'; Title: @SCmdToolsServiceRoutes; Shortcut: ''; IsMenu: False; When: 'folder'; Hidden: False),
     (Level: 1; Id: '-'; Title: nil; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 1; Id: 'tools.settings'; Title: @SCmdToolsSettings; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
@@ -866,7 +848,7 @@ const
     (Bar: 'align'; Id: 'designer.align.spaceAcross'; Icon: 'align-distribute'),
     (Bar: 'align'; Id: 'designer.align.spaceDown'; Icon: 'align-distribute'));
 
-  MenuIcons: array[0..241] of TMenuIcon = (
+  MenuIcons: array[0..234] of TMenuIcon = (
     (Id: 'file.new.project'; Icon: 'folder-new'),
     (Id: 'file.new.document'; Icon: 'file-new'),
     (Id: 'file.new.vclApp'; Icon: 'layout'),
@@ -1083,13 +1065,6 @@ const
     (Id: 'options.export'; Icon: 'export'),
     (Id: 'options.import'; Icon: 'file-open'),
     (Id: 'tools.configureTools'; Icon: 'settings'),
-    (Id: 'tools.apiClient.show'; Icon: 'globe'),
-    (Id: 'tools.apiClient.new'; Icon: 'file-new'),
-    (Id: 'tools.apiClient.open'; Icon: 'file-open'),
-    (Id: 'tools.apiClient.importCurl'; Icon: 'terminal'),
-    (Id: 'tools.apiClient.importFile'; Icon: 'file-open'),
-    (Id: 'tools.apiClient.environments'; Icon: 'settings'),
-    (Id: 'tools.apiClient.run'; Icon: 'play'),
     (Id: 'tools.serviceRoutes'; Icon: 'list-bullet'),
     (Id: 'tools.restartElevated'; Icon: 'shield'),
     (Id: 'tools.languageEditor'; Icon: 'globe-outline'),
@@ -1217,6 +1192,9 @@ begin
   for var Menu in MenuIcons do
     if Menu.Id = AId then
       Exit(Menu.Icon);
+  { a plugin's or an expert's command has its own }
+  if Assigned(FindCommand(AId)) then
+    Result := FindCommand(AId).IconName;
 end;
 
 procedure BuildIdeMenu(AMenu: TMenuBar);
@@ -1335,7 +1313,7 @@ begin
 end;
 
 const
-  IdeMenuItems: array[0..358] of TResStringItem = (
+  IdeMenuItems: array[0..350] of TResStringItem = (
     (Res: @SCmdFile; Name: 'SCmdFile'),
     (Res: @SCmdFileNew; Name: 'SCmdFileNew'),
     (Res: @SCmdFileNewProject; Name: 'SCmdFileNewProject'),
@@ -1638,14 +1616,6 @@ const
     (Res: @SCmdToolsCompareFiles; Name: 'SCmdToolsCompareFiles'),
     (Res: @SCmdFileCompare; Name: 'SCmdFileCompare'),
     (Res: @SCmdFileCompareWith; Name: 'SCmdFileCompareWith'),
-    (Res: @SCmdToolsApiClient; Name: 'SCmdToolsApiClient'),
-    (Res: @SCmdToolsApiClientShow; Name: 'SCmdToolsApiClientShow'),
-    (Res: @SCmdToolsApiClientNew; Name: 'SCmdToolsApiClientNew'),
-    (Res: @SCmdToolsApiClientOpen; Name: 'SCmdToolsApiClientOpen'),
-    (Res: @SCmdToolsApiClientImportFile; Name: 'SCmdToolsApiClientImportFile'),
-    (Res: @SCmdToolsApiClientImportCurl; Name: 'SCmdToolsApiClientImportCurl'),
-    (Res: @SCmdToolsApiClientEnvironments; Name: 'SCmdToolsApiClientEnvironments'),
-    (Res: @SCmdToolsApiClientRun; Name: 'SCmdToolsApiClientRun'),
     (Res: @SCmdToolsServiceRoutes; Name: 'SCmdToolsServiceRoutes'),
     (Res: @SCmdToolsSettings; Name: 'SCmdToolsSettings'),
     (Res: @SCmdToolsImportDelphiSettings; Name: 'SCmdToolsImportDelphiSettings'),

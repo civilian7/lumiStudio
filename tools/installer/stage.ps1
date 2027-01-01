@@ -51,7 +51,7 @@ foreach ($Added in 'lib\added.txt', 'lib\linux64\added.packages') {
 $Programs = 'lumi.exe', 'lumiStudio.exe', 'lumidbg.exe', 'lumidesign.exe', 'lumilsp.exe', 'lumires.exe', 'lumiIcons.exe'
 # lumi's own Setup (build-tools.ps1): the installer is made of it, it is not in it
 $NotStaged = 'lumisetup.exe'
-$Folders = 'Highlighters', 'axpkg', 'data', 'help', 'licenses', 'linux64'
+$Folders = 'Highlighters', 'axpkg', 'data', 'experts', 'help', 'licenses', 'linux64'
 $Data = 'compiler-messages.json', 'contributors.json', 'ide.css', 'lang', 'migrate', 'projects', 'repository',
   'tabler-icons.db', 'templates.json', 'terms', 'terms.ko.json', 'welcome.json', 'win32-docs.txt'
 $Foreign = @(Get-ChildItem (Join-Path $Root 'bin\*.exe') | Where-Object { $Programs + $NotStaged -notcontains $_.Name }) +

@@ -1331,11 +1331,6 @@ resourcestring
   SLogNoMessageToGo = '이동할 메시지가 없습니다';
   SLogNoTargetHere = '갈 곳을 찾지 못했습니다';
   SLogXmlDocNoDeclaration = '설명을 달 선언 위에서 실행하세요';
-  SApiClientTab = 'API 클라이언트';
-  SApiClientFilter = 'API 컬렉션 (*.lumiapi)|*.lumiapi';
-  SApiClientImportFilter = 'Postman, OpenAPI (*.json;*.yaml;*.yml)|*.json;*.yaml;*.yml';
-  SApiClientNotImported = 'Postman 이나 OpenAPI 3 파일로 읽지 못했습니다: %s';
-  SApiClientNoCurl = '클립보드에 curl 명령이 없습니다';
   SServiceRoutesTab = '서비스 경로';
   SServiceRoutesSource = '소스로 이동';
   SServiceRoutesClient = 'API 클라이언트로 열기';
@@ -1346,6 +1341,7 @@ resourcestring
   SServiceRoutesRoles = '역할';
   SServiceRoutesDescription = '설명';
   SServiceRoutesAnyone = '누구나';
+  SServiceRoutesNoClient = 'API 클라이언트가 꺼져 있습니다. 컴포넌트 > 패키지 설치에서 켤 수 있습니다';
   SServiceRoutesNotFound = '%s 을(를) 등록한 곳을 찾지 못했습니다';
   SServiceRoutesNoService = '서비스 프로젝트가 아닙니다(프로젝트 파일에 "server" 가 없습니다)';
   SProjectCleanFailed = '%s 을(를) 지우지 못했습니다: %s';
@@ -1457,7 +1453,7 @@ uses
 {$ENDREGION}
 
 const
-  IdeStringItems: array[0..1428] of TResStringItem = (
+  IdeStringItems: array[0..1424] of TResStringItem = (
     (Res: @SOutsideReviewRevert; Name: 'SOutsideReviewRevert'),
     (Res: @SOutsideReviewBaseline; Name: 'SOutsideReviewBaseline'),
     (Res: @SRepositoryPlace; Name: 'SRepositoryPlace'),
@@ -2781,11 +2777,6 @@ const
     (Res: @SLogNoMessageToGo; Name: 'SLogNoMessageToGo'),
     (Res: @SLogNoTargetHere; Name: 'SLogNoTargetHere'),
     (Res: @SLogXmlDocNoDeclaration; Name: 'SLogXmlDocNoDeclaration'),
-    (Res: @SApiClientTab; Name: 'SApiClientTab'),
-    (Res: @SApiClientFilter; Name: 'SApiClientFilter'),
-    (Res: @SApiClientImportFilter; Name: 'SApiClientImportFilter'),
-    (Res: @SApiClientNotImported; Name: 'SApiClientNotImported'),
-    (Res: @SApiClientNoCurl; Name: 'SApiClientNoCurl'),
     (Res: @SServiceRoutesTab; Name: 'SServiceRoutesTab'),
     (Res: @SServiceRoutesSource; Name: 'SServiceRoutesSource'),
     (Res: @SServiceRoutesClient; Name: 'SServiceRoutesClient'),
@@ -2796,6 +2787,7 @@ const
     (Res: @SServiceRoutesRoles; Name: 'SServiceRoutesRoles'),
     (Res: @SServiceRoutesDescription; Name: 'SServiceRoutesDescription'),
     (Res: @SServiceRoutesAnyone; Name: 'SServiceRoutesAnyone'),
+    (Res: @SServiceRoutesNoClient; Name: 'SServiceRoutesNoClient'),
     (Res: @SServiceRoutesNotFound; Name: 'SServiceRoutesNotFound'),
     (Res: @SServiceRoutesNoService; Name: 'SServiceRoutesNoService'),
     (Res: @SProjectCleanFailed; Name: 'SProjectCleanFailed'),
