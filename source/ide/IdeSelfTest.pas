@@ -6977,6 +6977,11 @@ begin
     var OfCall := string.Join(',', Shell.CodeInsight.MemberCompletions(CompletionEditor, 'Main.Parent(1).Owner', 3));
     Check('member completion: chains', OfChain.Contains('Draw|') and not OfChain.Contains('Radius|') and
       OfCall.Contains('Color|'), OfChain + ' / ' + OfCall);
+    { null operators: what is before the last dot, and its members }
+    var NullChain := '  Name := Main?.Parent(1)?[2]?.Owner?.';
+    var OfNull := string.Join(',', Shell.CodeInsight.MemberCompletions(CompletionEditor, 'Main?.Owner?', 3));
+    Check('member completion: null operators', (ChainBefore(NullChain, Length(NullChain)) = 'Main?.Parent(1)?[2]?.Owner?') and
+      (OfNull = OfChain), ChainBefore(NullChain, Length(NullChain)) + ' / ' + OfNull);
     Check('member completion', OfVar.Contains('Radius|property: Integer') and OfVar.Contains('Draw|procedure') and
       OfVar.Contains('Color|var: Integer') and OfParam.Contains('Draw|') and not OfParam.Contains('Radius') and
       OfInline.Contains('Radius|'), OfVar + ' / ' + OfParam + ' / ' + OfInline);

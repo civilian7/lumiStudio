@@ -116,15 +116,7 @@ implementation
 
 function IsCaseExpression(const ATokens: TArray<TToken>; AAt: Integer): Boolean;
 begin
-  Result := False;
-  if (AAt < 1) or not ATokens[AAt].IsWord('case') then
-    Exit;
-  var Before := ATokens[AAt - 1];
-  if Before.Kind = tkSymbol then
-    Exit((Before.Text <> ';') and (Before.Text <> ':'));
-  for var Word in ['and', 'or', 'xor', 'not', 'div', 'mod', 'shl', 'shr', 'in', 'to', 'downto', 'if', 'while', 'until', 'case'] do
-    if Before.IsWord(Word) then
-      Exit(True);
+  Result := (AAt > 0) and ATokens[AAt].IsWord('case') and not ChoiceHasEnd(ATokens, AAt);
 end;
 
 { ---- TOutlineNode ---- }
@@ -507,7 +499,7 @@ begin
         var Depth := 0;
         while not AtEnd do
         begin
-          if IsAnyWord(['begin', 'case', 'try', 'asm']) and not IsCaseExpression(Tokens, Position) then
+          if IsAnyWord(['begin', 'try', 'asm']) or ChoiceHasEnd(Tokens, Position) then
             Inc(Depth)
           else if IsWord('end') then
           begin
@@ -1148,7 +1140,14 @@ begin
 
   var After := ATokens[Result];
   var TypeText := '';
-  if After.Text = ':' then
+  var Pattern := if AAt > 0 then PatternType(ATokens, AAt - 1) else '';
+  if Pattern <> '' then
+  begin
+    SetLength(Names, 1);
+    TypeText := Pattern;
+    Result := AAt + 1;
+  end
+  else if After.Text = ':' then
   begin
     var Stop := TypeEnd(ATokens, Result);
     TypeText := TextBetween(AText, After, ATokens[Stop]);
@@ -1223,7 +1222,7 @@ begin
     var Token := Tokens[At];
     var Previous := if At > 0 then Tokens[At - 1] else Token;
     if Token.IsWord('begin') or Token.IsWord('try') or Token.IsWord('asm') or Token.IsWord('record') or
-      (Token.IsWord('case') and not IsCaseExpression(Tokens, At)) then
+      ChoiceHasEnd(Tokens, At) then
     begin
       Inc(Depth);
       InSection := False;

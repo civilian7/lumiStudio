@@ -28,6 +28,12 @@ type
 
 { AText's tokens; the last one is tkEnd at the end of the text }
 function Tokenize(const AText: string): TArray<TToken>;
+{ the case or match at AAt is a block its own end closes: a statement, or an expression without an else ("X := case A of
+  1: B; else C;" has no end, "X := match A of 1: B; _: C; end;" has). False for a name called Match }
+function ChoiceHasEnd(const ATokens: TArray<TToken>; AAt: Integer): Boolean;
+{ the type before the var at AVar of a type pattern ("X is TFoo var Foo", "TFoo var Foo:" in match); '' when it declares
+  something else }
+function PatternType(const ATokens: TArray<TToken>; AVar: Integer): string;
 { how many ' there are from AAt on (1-based) }
 function QuoteRun(const AText: string; AAt: Integer): Integer;
 
@@ -42,13 +48,155 @@ end;
 function TToken.IsOperator: Boolean;
 begin
   if Kind = tkSymbol then
-    Exit((Text <> '') and ('|+|-|*|/|**|=|<|>|<=|>=|<>|:=|+=|-=|*=|/=|[|').Contains('|' + Text + '|'));
+    Exit((Text <> '') and ('|+|-|*|/|**|=|<|>|<=|>=|<>|:=|+=|-=|*=|/=|[|??|??=|').Contains('|' + Text + '|'));
   Result := (Kind = tkIdentifier) and ('|and|or|xor|not|in|div|mod|shl|shr|').Contains('|' + LowerCase(Text) + '|');
 end;
 
 function TToken.IsWord(const AWord: string): Boolean;
 begin
   Result := ((Kind = tkIdentifier) and SameText(Text, AWord)) or ((Kind = tkSymbol) and (Text = AWord));
+end;
+
+{ "match X of", "match A > 1: ...": not a name called Match (for var Match in ..., Match.Groups, a function's call) }
+function IsMatchWord(const ATokens: TArray<TToken>; AAt: Integer): Boolean;
+begin
+  Result := False;
+  var Depth := 0;
+  for var Ahead := AAt + 1 to High(ATokens) do
+  begin
+    var Token := ATokens[Ahead];
+    if Token.IsWord('(') or Token.IsWord('[') then
+      Inc(Depth)
+    else if Token.IsWord(')') or Token.IsWord(']') then
+    begin
+      Dec(Depth);
+      if Depth < 0 then
+        Exit;
+    end
+    else if (Depth = 0) and (Token.IsWord('of') or Token.IsWord(':')) then
+      { the subject or the condition between them }
+      Exit((Ahead > AAt + 1) and not ATokens[AAt + 1].IsWord('.'))
+    else if (Token.Kind = tkEnd) or Token.IsWord(';') or Token.IsWord(':=') or (Depth = 0) and (Token.IsWord('do') or
+      Token.IsWord('then') or Token.IsWord('begin') or Token.IsWord('case') or Token.IsWord('else') or Token.IsWord('until')) then
+      Exit;
+  end;
+end;
+
+{ past the case or match expression at AAt: after its end, or at what follows the value of its else }
+function AfterChoice(const ATokens: TArray<TToken>; AAt: Integer; out AHasEnd: Boolean): Integer;
+begin
+  AHasEnd := False;
+  var Depth := 0;
+  var Ifs := 0;
+  var InElse := False;
+  Result := AAt + 1;
+  while (Result < High(ATokens)) do
+  begin
+    var Token := ATokens[Result];
+    if ATokens[Result - 1].IsWord('.') then
+      Inc(Result)
+    else if (Token.IsWord('case') or Token.IsWord('match') and IsMatchWord(ATokens, Result)) then
+    begin
+      var InnerEnds: Boolean;
+      Result := AfterChoice(ATokens, Result, InnerEnds);
+    end
+    else
+    begin
+      if Token.IsWord('(') or Token.IsWord('[') or Token.IsWord('begin') or Token.IsWord('try') or Token.IsWord('asm') or
+        Token.IsWord('record') then
+        Inc(Depth)
+      else if Token.IsWord('end') and (Depth = 0) then
+      begin
+        { after an else the end is the block's around it }
+        if InElse then
+          Exit;
+        AHasEnd := True;
+        Exit(Result + 1);
+      end
+      else if Token.IsWord(')') or Token.IsWord(']') or Token.IsWord('end') then
+      begin
+        if Depth = 0 then
+          Exit;
+        Dec(Depth);
+      end
+      else if Depth = 0 then
+      begin
+        if InElse and (Token.IsWord(';') or Token.IsWord(',')) then
+          Exit;
+        if Token.IsWord('if') then
+          Inc(Ifs)
+        else if Token.IsWord('otherwise') or Token.IsWord('else') then
+        begin
+          if Ifs > 0 then
+            Dec(Ifs)
+          else if InElse then
+            Exit
+          else
+            InElse := True;
+        end;
+      end;
+      Inc(Result);
+    end;
+  end;
+end;
+
+function ChoiceHasEnd(const ATokens: TArray<TToken>; AAt: Integer): Boolean;
+begin
+  if not ATokens[AAt].IsWord('case') and not (ATokens[AAt].IsWord('match') and IsMatchWord(ATokens, AAt)) then
+    Exit(False);
+  if AAt = 0 then
+    Exit(True);
+  var Before := ATokens[AAt - 1];
+  if Before.IsWord('.') then
+    Exit(False);
+  var InExpression := Before.IsOperator or Before.IsWord('(') or Before.IsWord(',') or Before.IsWord('exit');
+  for var Word in ['to', 'downto', 'if', 'while', 'until', 'case', 'match', 'when'] do
+    InExpression := InExpression or Before.IsWord(Word);
+  if not InExpression then
+    Exit(True);
+  AfterChoice(ATokens, AAt, Result);
+  { "(case X of 1: B; else C; end)": the end is allowed in brackets }
+  if not Result and Before.IsWord('(') then
+  begin
+    var Depth := 1;
+    var Ahead := AAt;
+    while (Ahead < High(ATokens)) and (Depth > 0) do
+    begin
+      if ATokens[Ahead].IsWord('(') then
+        Inc(Depth)
+      else if ATokens[Ahead].IsWord(')') then
+        Dec(Depth);
+      Inc(Ahead);
+    end;
+    Result := (Depth = 0) and ATokens[Ahead - 2].IsWord('end');
+  end;
+end;
+
+function PatternType(const ATokens: TArray<TToken>; AVar: Integer): string;
+begin
+  Result := '';
+  if (AVar < 2) or (AVar + 1 > High(ATokens)) or not ATokens[AVar].IsWord('var') or (ATokens[AVar + 1].Kind <> tkIdentifier) then
+    Exit;
+  var First := AVar - 1;
+  { the arguments of a generic type }
+  if ATokens[First].IsWord('>') then
+  begin
+    while (First > 0) and not ATokens[First].IsWord('<') do
+      Dec(First);
+    Dec(First);
+  end;
+  if (First < 1) or (ATokens[First].Kind <> tkIdentifier) then
+    Exit;
+  while (First > 2) and ATokens[First - 1].IsWord('.') and (ATokens[First - 2].Kind = tkIdentifier) do
+    Dec(First, 2);
+  var Before := ATokens[First - 1];
+  { a match's branch: the name and its ":" or its guard }
+  var After := ATokens[AVar + 2];
+  if not Before.IsWord('is') and not ((Before.IsWord('of') or Before.IsWord(';') or Before.IsWord(',') or Before.IsWord('end')) and
+    (After.IsWord(':') or After.IsWord('when') or After.IsWord(','))) then
+    Exit;
+  for var Index := First to AVar - 1 do
+    Result := Result + ATokens[Index].Text;
 end;
 
 function QuoteRun(const AText: string; AAt: Integer): Integer;
@@ -298,10 +446,18 @@ begin
       Add(tkNumber, Start, Position, StartLine, StartColumn);
       Continue;
     end;
-    { symbols: the two-character ones first }
+    { symbols: the longer ones first. "?." and "?[" are a "?" before the dot or the bracket }
+    if (Ch = '?') and (Next = '?') and (Next(2) = '=') then
+    begin
+      Step;
+      Step;
+      Step;
+      Add(tkSymbol, Start, Position, StartLine, StartColumn);
+      Continue;
+    end;
     var Pair := Ch + Next;
     if (Pair = ':=') or (Pair = '..') or (Pair = '<=') or (Pair = '>=') or (Pair = '<>') or (Pair = '+=') or
-      (Pair = '-=') or (Pair = '*=') or (Pair = '/=') or (Pair = '**') or (Pair = '(.') or (Pair = '.)') then
+      (Pair = '-=') or (Pair = '*=') or (Pair = '/=') or (Pair = '**') or (Pair = '(.') or (Pair = '.)') or (Pair = '??') then
     begin
       Step;
       Step;

@@ -457,7 +457,7 @@ begin
   begin
     var Token := ATokens[Result];
     if Token.IsWord('begin') or Token.IsWord('try') or Token.IsWord('repeat') or Token.IsWord('asm') or Token.IsWord('(') or
-      Token.IsWord('[') or (Token.IsWord('case') and not IsCaseExpression(ATokens, Result)) then
+      Token.IsWord('[') or ChoiceHasEnd(ATokens, Result) then
       Inc(Blocks)
     else if Token.IsWord('end') or Token.IsWord('until') or Token.IsWord(')') or Token.IsWord(']') then
     begin
@@ -883,7 +883,7 @@ begin
     Inc(At);
     while At < High(ATokens) do
     begin
-      if ATokens[At].IsWord('begin') or ATokens[At].IsWord('case') or ATokens[At].IsWord('try') or ATokens[At].IsWord('repeat') then
+      if ATokens[At].IsWord('begin') or ChoiceHasEnd(ATokens, At) or ATokens[At].IsWord('try') or ATokens[At].IsWord('repeat') then
         Inc(Blocks)
       else if ATokens[At].IsWord('end') or ATokens[At].IsWord('until') then
         Dec(Blocks);
@@ -954,8 +954,13 @@ function QualifierBefore(const ATokens: TArray<TToken>; AIndex: Integer): string
 begin
   Result := '';
   var At := AIndex - 2;
-  while (At >= 0) and ATokens[At + 1].IsWord('.') and (ATokens[At].Kind = tkIdentifier) do
+  while (At >= 0) and ATokens[At + 1].IsWord('.') do
   begin
+    { "Order?.Total" }
+    if (At > 0) and ATokens[At].IsWord('?') then
+      Dec(At);
+    if ATokens[At].Kind <> tkIdentifier then
+      Break;
     Result := ATokens[At].Text + (if Result = '' then '' else '.' + Result);
     Dec(At, 2);
   end;

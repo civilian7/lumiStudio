@@ -279,12 +279,13 @@ begin
     Exit(False);
   if Token.IsWord('begin') or Token.IsWord('asm') or Token.IsWord('record') then
     Exit(True);
-  if not (Token.IsWord('try') or Token.IsWord('case') or Token.IsWord('match')) then
+  if Token.IsWord('case') or Token.IsWord('match') then
+    Exit(ChoiceHasEnd(FTokens, AIndex));
+  if not Token.IsWord('try') then
     Exit(False);
   var InExpression := Before.IsOperator or Before.IsWord('(') or Before.IsWord(',') or Before.IsWord('exit') or
     Before.IsWord('then') or Before.IsWord('else');
-  Result := not InExpression or Before.IsWord('then') or Before.IsWord('else') or
-    (Before.IsWord('(') and not Token.IsWord('try') and BracketedCaseHasEnd(FTokens, AIndex));
+  Result := not InExpression or Before.IsWord('then') or Before.IsWord('else');
 end;
 
 { the end of the block that begins at AIndex (begin, try, case, asm, record) }

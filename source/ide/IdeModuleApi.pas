@@ -884,7 +884,7 @@ begin
   while ATokens[Index].Kind <> tkEnd do
   begin
     var Token := ATokens[Index];
-    if Token.IsWord('begin') or Token.IsWord('case') or Token.IsWord('try') or Token.IsWord('asm') or
+    if Token.IsWord('begin') or ChoiceHasEnd(ATokens, Index) or Token.IsWord('try') or Token.IsWord('asm') or
       Token.IsWord('record') then
       Inc(Depth)
     else

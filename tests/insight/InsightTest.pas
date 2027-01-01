@@ -173,6 +173,33 @@ begin
   end;
 end;
 
+{ the words of the null operators, the types of pattern variables, and which match closes with an end }
+procedure CheckNewSyntax;
+begin
+  var Words := '';
+  for var Token in Tokenize('A?.B ?? C?[1]; D ??= E') do
+    Words := Words + Token.Text + ' ';
+  Check('null operators', Trim(Words) = 'A ? . B ?? C ? [ 1 ] ; D ??= E', Words);
+  var Lines: TArray<string> := ['procedure Q(A: TObject);', 'begin', '  if A is Vcl.Buttons.TButton var B then', '    B.Click;',
+    '  match A of', '    TList<Integer> var L: L.Clear;', '  end;', '  var N := 1;', '  Read(var M);', 'end;'];
+  var Found := '';
+  for var Local in RoutineLocals(Lines, 1, Length(Lines)) do
+    Found := Found + Local.Name + ':' + Local.TypeText + ' ';
+  Check('locals of type patterns', Trim(Found) = 'A:TObject B:Vcl.Buttons.TButton L:TList<Integer> N:', Found);
+  var Body := function(const AText: string): string
+    begin
+      Result := '';
+      for var Each in QuickSyntaxErrors('program A;'#10'begin'#10 + AText + #10'end.') do
+        Result := Result + Each.Message + ' ';
+    end;
+  for var Text in ['X := match A of 1: 2; _: 3; end;', 'X := match A of 1: 2; else 3;', 'X := Y + match A of clRed: 1; clBlue: if B then 1 else 2; end;',
+    'match A > 1: B; _: begin end; end;', 'match A of >= 1: B; TFoo var F when F.Ok: begin end; else C; end;', 'Match(1); if Match(A) then B;',
+    'for var Match in A do case B of 1: C; end;', 'F(match A of 1: 2; _: 3; end, 4);', 'F((case A of 1: 2; else 3; end));',
+    'X := A?.B ?? match C of 1: 2; _: D?[1]; end;'] do
+    Check('blocks: ' + Text, Body(Text) = '', Body(Text));
+  Check('blocks: a match without its end', Body('match A of 1: B;') <> '');
+end;
+
 procedure CheckScopes;
 const
   Head = 'unit S;'#10'interface'#10'var X: Integer;'#10'procedure P(X: Integer);'#10'implementation'#10;
@@ -205,6 +232,11 @@ begin
     'var'#10'  R: record case Integer of 0: (L: X); end;'#10'begin'#10'  B(X(R));'#10'end;', '8>8 10>8 12>8 14>8');
   Expect('initialization', 'procedure Q; forward;'#10'procedure Q;'#10'begin'#10'end;'#10'initialization'#10'  var X := 1;'#10'  B(X);'#10 +
     'finalization'#10'  B(X);', '11>11 12>11 14>0');
+  Expect('type patterns', 'procedure Q;'#10'begin'#10'  if A is TB var X then'#10'    B(X)'#10'  else if A is TC var X then'#10'    B(X)'#10 +
+    '  else'#10'    B(X);'#10'  B(X);'#10'  match A of'#10'    TB var X when X.Ok: B(X);'#10'    TC var X: B(X);'#10'    _: B(X);'#10'  end;'#10 +
+    '  B(X);'#10'end;', '8>8 9>8 10>10 11>10 13>10 14>0 16>16 16>16 16>16 17>17 17>17 18>0 20>0');
+  Expect('match with an end', 'procedure Q;'#10'begin'#10'  var X := match A of'#10'    1: 2;'#10'    _: 3;'#10'  end;'#10'  B(X);'#10 +
+    '  Y := match A of 1: X; else X;'#10'  B(X);'#10'end;', '8>8 12>8 13>8 13>8 14>8');
 
   var Tokens := Tokenize(Head + 'procedure P(X: Integer);'#10'begin'#10'  B(X);'#10'end;'#10'end.');
   var Outline := ParseOutline(Head + 'procedure P(X: Integer);'#10'begin'#10'  B(X);'#10'end;'#10'end.');
@@ -618,6 +650,7 @@ begin
   finally
     Big.Free;
   end;
+  CheckNewSyntax;
   CheckScopes;
   CheckJsonTypes;
   CheckSqlId;

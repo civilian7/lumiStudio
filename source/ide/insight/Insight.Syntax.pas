@@ -22,9 +22,6 @@ function QuickSyntaxErrors(const AText: string): TArray<TSyntaxError>;
 { the tokens one build compiles: the branches of $IFDEF and the like it takes (no directives) }
 function ActiveBranches(const ATokens: TArray<TToken>): TArray<TToken>;
 
-{ "(case X of ... end)": a case expression in brackets written with its end }
-function BracketedCaseHasEnd(const ATokens: TArray<TToken>; AAt: Integer): Boolean;
-
 var
   { what ActiveBranches reads a text for: a program for Linux, else one for Windows. The IDE sets it as a project opens or
     its target changes }
@@ -148,41 +145,6 @@ begin
   end;
   Result := (Ahead <= High(ATokens)) and (ATokens[Ahead].Kind <> tkEnd) and not ATokens[Ahead].IsWord(';') and
     not ATokens[Ahead].IsWord('of');
-end;
-
-{ a case expression in brackets, "(case X of ... end)": the end is allowed there - True when it is written
-  (the token before the closing bracket) }
-{ "match X of" and not a name called Match (for var Match in ..., Match.Groups, a function's call) }
-function IsMatchBlock(const ATokens: TArray<TToken>; AAt: Integer): Boolean;
-begin
-  Result := False;
-  for var Ahead := AAt + 1 to High(ATokens) do
-    if ATokens[Ahead].IsWord('of') then
-      { the subject between them: "for var Match in A do case B of" is none }
-      Exit(Ahead > AAt + 1)
-    else if (ATokens[Ahead].Kind = tkEnd) or ATokens[Ahead].IsWord(';') or ATokens[Ahead].IsWord('do') or
-      ATokens[Ahead].IsWord('then') or ATokens[Ahead].IsWord('begin') or ATokens[Ahead].IsWord('case') or
-      ATokens[Ahead].IsWord('else') or ATokens[Ahead].IsWord('until') then
-      Exit;
-end;
-
-function BracketedCaseHasEnd(const ATokens: TArray<TToken>; AAt: Integer): Boolean;
-begin
-  var Depth := 1;
-  var Ahead := AAt;
-  while (Ahead <= High(ATokens)) and (ATokens[Ahead].Kind <> tkEnd) do
-  begin
-    if ATokens[Ahead].IsWord('(') then
-      Inc(Depth)
-    else if ATokens[Ahead].IsWord(')') then
-    begin
-      Dec(Depth);
-      if Depth = 0 then
-        Exit(ATokens[Ahead - 1].IsWord('end'));
-    end;
-    Inc(Ahead);
-  end;
-  Result := False;
 end;
 
 { a directive's name, lower case: $IFDEF X -> ifdef }
@@ -430,11 +392,9 @@ begin
       IsOpen := True
     else if Token.IsWord('try') then
       IsOpen := not InExpression or Before.IsWord('then') or Before.IsWord('else')
-    else if Token.IsWord('case') or Token.IsWord('match') and IsMatchBlock(Tokens, Index) then
-      { not a record's variant part, not a case expression }
-      IsOpen := not ((Length(Opens) > 0) and Opens[High(Opens)].IsRecord) and
-        (not InExpression or Before.IsWord('then') or Before.IsWord('else') or
-        (Before.IsWord('(') and BracketedCaseHasEnd(Tokens, Index)))
+    else if Token.IsWord('case') or Token.IsWord('match') then
+      { not a record's variant part, not an expression with an else }
+      IsOpen := not ((Length(Opens) > 0) and Opens[High(Opens)].IsRecord) and ChoiceHasEnd(Tokens, Index)
     else if Token.IsWord('record') then
     begin
       IsOpen := True;

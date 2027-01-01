@@ -15473,7 +15473,7 @@ begin
       Inc(Depth)
     else if CharInSet(Ch, [')', ']']) then
       Dec(Depth)
-    else if Depth = 0 then
+    else if (Depth = 0) and (Ch <> '?') then
       Plain := Plain + Ch;
   var Names := Plain.Split(['.'], TStringSplitOptions.ExcludeEmpty);
   if Length(Names) = 0 then
@@ -15495,6 +15495,8 @@ begin
   begin
     var Ch := ALine[At];
     if CharInSet(Ch, ['A'..'Z', 'a'..'z', '0'..'9', '_', '.']) then
+      Dec(At)
+    else if (Ch = '?') and CharInSet(ALine[At + 1], ['.', '[']) then
       Dec(At)
     else if CharInSet(Ch, [')', ']']) then
     begin

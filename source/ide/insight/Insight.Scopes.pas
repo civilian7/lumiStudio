@@ -18,6 +18,8 @@ type
     { the routine whose heading has it (its name and parameters): the same in the declaration and in the body }
     Heading: string;
     TypeText: string;
+    { the variable of a type pattern ("X is TFoo var Foo"): it holds in its if, while or branch of match }
+    IsPattern: Boolean;
   end;
 
 { the scopes of every routine of a file: its tokens and its outline }
@@ -42,6 +44,7 @@ type
     function IsAny(AAt: Integer; const AWords: array of string): Boolean;
     function IsProceduralType(AAt: Integer): Boolean;
     procedure AddName(AAt: Integer; AIsParameter: Boolean);
+    procedure ClosePatterns(AMark, ALast: Integer);
     procedure Close(AMark, ALast: Integer);
     procedure ReadParameters(var AAt: Integer; const ARoutine: string);
     procedure ReadProceduralType(var AAt: Integer);
@@ -83,7 +86,13 @@ begin
   var After := AAt + 1;
   while (After < FStop - 1) and IsAny(After, [',']) do
     Inc(After, 2);
-  if IsAny(After, [':']) then
+  var Pattern := if AAt > 0 then PatternType(FTokens, AAt - 1) else '';
+  if Pattern <> '' then
+  begin
+    Scope.TypeText := Pattern;
+    Scope.IsPattern := True;
+  end
+  else if IsAny(After, [':']) then
   begin
     Inc(After);
     var Depth := 0;
@@ -103,6 +112,14 @@ begin
   end;
   FScopes[FCount] := Scope;
   Inc(FCount);
+end;
+
+{ the variables of type patterns declared since AMark hold up to ALast }
+procedure TScopeReader.ClosePatterns(AMark, ALast: Integer);
+begin
+  for var Index := AMark to FCount - 1 do
+    if FScopes[Index].IsPattern and (FScopes[Index].Last < 0) then
+      FScopes[Index].Last := ALast;
 end;
 
 { the names declared since AMark hold up to ALast }
@@ -292,17 +309,11 @@ end;
 { to the end of the statement AAt is in (its ";", else or the end of the block around it), not past it }
 procedure TScopeReader.ReadStatement(var AAt: Integer);
 begin
-  var Conditions := 0;
   while (AAt < FStop) and not IsAny(AAt, [';', 'end', 'until', 'except', 'finally', 'finalization']) do
   begin
-    if IsAny(AAt, ['if']) then
-      Inc(Conditions)
-    else if IsAny(AAt, ['else']) then
-    begin
-      if Conditions = 0 then
-        Break;
-      Dec(Conditions);
-    end;
+    { an if reads its own else }
+    if IsAny(AAt, ['else']) then
+      Break;
     ReadStep(AAt);
   end;
 end;
@@ -310,9 +321,9 @@ end;
 { what is at AAt inside a body: a token, or the whole of a block, a loop, an anonymous method }
 procedure TScopeReader.ReadStep(var AAt: Integer);
 begin
-  if IsAny(AAt - 1, ['.']) or IsCaseExpression(FTokens, AAt) then
+  if IsAny(AAt - 1, ['.']) then
     Inc(AAt)
-  else if IsAny(AAt, ['begin', 'try', 'case', 'repeat', 'asm']) then
+  else if IsAny(AAt, ['begin', 'try', 'repeat', 'asm']) or ChoiceHasEnd(FTokens, AAt) then
     ReadBlock(AAt)
   else if IsAny(AAt, ['procedure', 'function']) then
   begin
@@ -320,6 +331,19 @@ begin
       ReadProceduralType(AAt)
     else
       ReadRoutine(AAt, '');
+  end
+  else if IsAny(AAt, ['if', 'while']) then
+  begin
+    var Mark := FCount;
+    var HasElse := IsAny(AAt, ['if']);
+    Inc(AAt);
+    ReadStatement(AAt);
+    if HasElse and IsAny(AAt, ['else']) then
+    begin
+      Inc(AAt);
+      ReadStatement(AAt);
+    end;
+    ClosePatterns(Mark, AAt - 1);
   end
   else if (IsAny(AAt, ['for']) and IsAny(AAt + 1, ['var'])) or (IsAny(AAt, ['on']) and IsAny(AAt + 2, [':'])) then
   begin
@@ -330,6 +354,20 @@ begin
     Inc(AAt);
     ReadStatement(AAt);
     Close(Mark, AAt - 1);
+  end
+  else if PatternType(FTokens, AAt) <> '' then
+  begin
+    { in a branch of match: to the end of the branch }
+    var IsBranch := not IsAny(AAt + 2, ['then', 'do', 'and', 'or', ')', ';', 'else']);
+    var Mark := FCount;
+    Inc(AAt);
+    AddName(AAt, False);
+    Inc(AAt);
+    if IsBranch then
+    begin
+      ReadStatement(AAt);
+      ClosePatterns(Mark, AAt - 1);
+    end;
   end
   else if IsAny(AAt, ['var', 'const']) and (FTokens[AAt + 1].Kind = tkIdentifier) then
   begin
