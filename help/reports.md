@@ -8,6 +8,16 @@
 2. `DataSets`에 항목을 더하고 `DataSet`과 `TableName`을 정합니다. `TableName`은 템플릿에서 쓰는 표 이름이며, 비우면 데이터셋의 이름을 씁니다.
 3. 템플릿 파일을 `FileName`에 적습니다. 컴포넌트를 두 번 누르면 미리보기가 열립니다.
 
+### IDE에서 템플릿 가져오기
+
+디자이너에서 만든 템플릿은 폼의 `TReport`를 오른쪽 클릭하고 **템플릿 가져오기**를 골라 넣습니다. 템플릿이 아직 없는 `TReport`는 두 번 눌러도 됩니다.
+
+- 템플릿은 폼 파일의 `Template`에 담깁니다. 디자이너에서 고친 뒤에는 다시 가져옵니다.
+- 밴드가 읽는 표마다 `DataSets` 항목이 생깁니다. 폼에 같은 이름의 데이터셋이 있으면 바로 이어집니다. 템플릿의 쿼리가 주는 표는 항목을 만들지 않습니다.
+- 템플릿에 스크립트가 있으면 폼 유닛의 uses에 `Reporting.Script`가, 쿼리가 있으면 `Reporting.Sources`가 더해집니다.
+- 디자인타임 미리보기는 데이터셋이 없는 표를 템플릿의 샘플 데이터(`sampleData`)로 보여 줍니다. 실행 중에는 샘플 데이터를 쓰지 않습니다.
+- 템플릿이 그림이나 공통 템플릿 파일을 읽으면 가져올 때 알려 줍니다. 그 파일은 실행 파일 폴더에 두어야 합니다.
+
 ```pascal
 Report1.Parameters['from'] := EncodeDate(2026, 12, 1);
 Report1.Preview;
@@ -1000,6 +1010,15 @@ if AskReportParameters(Questions, nil, Server.Values) then
 - 줄의 처음에 닫는 괄호나 마침표가, 줄의 끝에 여는 괄호나 `₩`이 오지 않습니다. 숫자는 한 줄에 들어가면 나누지 않습니다.
 
 함께 두려는 것이 한 쪽보다 높으면 들어가는 데까지만 함께 둡니다. 그룹 전체를 한 쪽에 두려면 그룹 머리글의 `keepTogether`를 켭니다. 쪽을 새로 시작하게 하는 `newPage`는 이 규칙보다 앞섭니다.
+
+## 템플릿 확인하기
+
+```
+lumi report check ledger.lumireport [--json]
+lumi report shot ledger.lumireport --out=shots
+```
+
+`check`는 템플릿의 오류와 경고를 알립니다. `shot`은 쪽마다 PNG 그림을 만듭니다. 둘 다 프로그램을 짓지 않고, 데이터 모듈의 쿼리를 돌리지 않으며, 표에는 `sampleData`의 행을 씁니다. AI 에이전트는 `lumi mcp`의 `lumi_report_check`, `lumi_report_shot`으로 같은 일을 합니다.
 
 ## 제약
 

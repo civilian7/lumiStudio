@@ -944,8 +944,8 @@ PROPERTY_EDITORS = {
 # Vcl.Db.Design (the screen wizard and field list verbs of every data set) is dclvcldb's
 EDITOR_REQUIRES = {'vcldb': ['dclvclgrid'],
                    'vclboards': ['vclctrls', 'dclvclctrls'],
-                   # the designer's preview runs a template's script
-                   'vclreport': ['script', 'reportscript'],
+                   # the designer's preview runs a template's script and its queries
+                   'vclreport': ['script', 'reportscript', 'reportdata'],
                    'dbrest': ['vclx', 'vcldb', 'dclvcldb'],
                    'dbsql': ['vclctrls', 'vclgrid', 'vcleditorsql', 'vclx', 'vclinspector', 'vcldb', 'dclvcldb']}
 
