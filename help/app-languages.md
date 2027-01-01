@@ -65,6 +65,19 @@ MainUnit.SGreeting=안녕하세요, %s
 
 `ResolveLanguage('auto')`는 Windows 표시 언어가 한국어면 `ko`, 아니면 `en`을 돌려줍니다. 다른 언어는 `ChangeLanguage('ja')`처럼 코드를 직접 넘깁니다. `AvailableLanguages`는 언어 파일이 있는 언어를 알려 줍니다.
 
+## lumiStudio의 언어를 따르기
+
+lumiStudio와 함께 쓰는 도구(디자이너, 뷰어 같은 것)는 IDE에서 고른 언어로 보이게 합니다. 폼을 만들기 전에 한 번 부릅니다.
+
+```pascal
+FollowStudioLanguage(GetEnvironmentVariable('MYTOOL_LANG'));
+```
+
+- 언어는 넘긴 값, 환경 변수 `LUMI_LANG`, lumiStudio에서 고른 언어, Windows 표시 언어 순으로 먼저 있는 것입니다.
+- 도구에 그 언어의 문구가 없으면 영어로 보입니다.
+- lumiStudio에서 언어를 바꾸면 도구를 다시 시작할 때 따라갑니다.
+- `StudioLanguage`는 lumiStudio에서 고른 언어 코드만 돌려줍니다. 고른 적이 없으면 빈 글입니다.
+
 ## 주의할 점
 
 - 폼 파일(`.form`)에 적은 `Caption` 같은 문구는 저절로 번역되지 않습니다. 위의 `ApplyTexts`처럼 코드에서 넣습니다.

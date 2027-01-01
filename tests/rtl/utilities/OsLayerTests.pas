@@ -21,6 +21,7 @@ uses
   System.Log,
   System.Random,
   System.Lang,
+  Winapi.Windows,
   System.Utils,
   System.Internal.SharedTypes;
 {$ENDREGION}
@@ -39,6 +40,7 @@ type
     procedure Condition_TimesOut;
     procedure Random_AutoSeedsDiffer;
     procedure Language_IsKoreanOrEnglish;
+    procedure Language_FollowsLumiStudio;
     procedure AppVersion_HasFourParts;
   end;
 
@@ -134,6 +136,35 @@ begin
   var First := TRandom.CreateAutoSeed;
   var Second := TRandom.CreateAutoSeed;
   Chk.IsTrue(First.NextUInt64 <> Second.NextUInt64, 'two automatic seeds give two sequences');
+end;
+
+procedure TOsLayerTests.Language_FollowsLumiStudio;
+begin
+  var Folder := TPath.Combine(FDir, 'Lumi\lumiStudio');
+  ForceDirectories(Folder);
+  var Before := GetEnvironmentVariable('LOCALAPPDATA');
+  var Fallbacks := TLang.Instance.Fallbacks;
+  RegisterLangText('ko', 'OsLayer.Word=단어');
+  RegisterLangText('en', 'OsLayer.Word=word');
+  SetEnvironmentVariableW('LOCALAPPDATA', PWideChar(WideString(FDir)));
+  try
+    Chk.AreEqual('', StudioLanguage, 'no settings file');
+    TFile.WriteAllText(TPath.Combine(Folder, 'options.json'), '{"language":"EN"}', TEncoding.UTF8);
+    Chk.AreEqual('en', StudioLanguage);
+    FollowStudioLanguage;
+    Chk.AreEqual('en', CurrentLangCode);
+    FollowStudioLanguage('ko');
+    Chk.AreEqual('ko', CurrentLangCode, 'the value passed wins');
+    TFile.WriteAllText(TPath.Combine(Folder, 'options.json'), '{"language":"zz"}', TEncoding.UTF8);
+    FollowStudioLanguage;
+    Chk.AreEqual('en', CurrentLangCode, 'no texts of it here');
+    TFile.WriteAllText(TPath.Combine(Folder, 'options.json'), '{"langu', TEncoding.UTF8);
+    Chk.AreEqual('', StudioLanguage, 'a damaged file');
+  finally
+    SetEnvironmentVariableW('LOCALAPPDATA', PWideChar(WideString(Before)));
+    TLang.Instance.Fallbacks := Fallbacks;
+    ChangeLanguage('ko');
+  end;
 end;
 
 procedure TOsLayerTests.Language_IsKoreanOrEnglish;
