@@ -7477,14 +7477,21 @@ begin
   end;
 end;
 
-function TIdeShell.DefaultWorkingFolder: string;
+{ AFolder, from AProject when it is relative; '' when it is not there, or is no path at all (typed by hand) }
+function FolderThere(const AProject, AFolder: string): string;
 begin
-  Result := Trim(Options.WorkingFolder);
-  if (Result = '') or (not TPath.IsPathRooted(Result) and (FFolder = '')) then
+  if (AFolder = '') or not TPath.HasValidPathChars(AFolder) then
     Exit('');
-  Result := ExpandFileName(TPath.Combine(FFolder, Result));
+  if (AProject = '') and not TPath.IsPathRooted(AFolder) then
+    Exit('');
+  Result := ExpandFileName(TPath.Combine(AProject, AFolder));
   if not DirectoryExists(Result) then
     Result := '';
+end;
+
+function TIdeShell.DefaultWorkingFolder: string;
+begin
+  Result := FolderThere(FFolder, Trim(Options.WorkingFolder));
 end;
 
 function TIdeShell.WorkingFolder: string;
@@ -7492,9 +7499,7 @@ begin
   var Own := if FFolder <> '' then Runner.ReadRunSettings(FFolder).Folder else '';
   if Own = '' then
     Exit(DefaultWorkingFolder);
-  Result := ExpandFileName(TPath.Combine(FFolder, Own));
-  if not DirectoryExists(Result) then
-    Result := '';
+  Result := FolderThere(FFolder, Own);
 end;
 
 procedure TIdeShell.ApplyWorkingFolder;

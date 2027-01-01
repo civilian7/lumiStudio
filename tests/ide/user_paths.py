@@ -10,7 +10,7 @@ user reports gets a path here first, seen failing, then the fix.
 The keys are posted to the IDE's window with the keyboard state of its thread, so nothing is typed on the user's screen. Run
 it on a desktop of its own (no path uses the clipboard: the desktops share it).
   python -I user_paths.py <bin folder> [path name ...]"""
-import ctypes, json, os, re, shutil, subprocess, sys, threading, time, urllib.request
+import contextlib, ctypes, json, os, re, shutil, subprocess, sys, threading, time, urllib.request
 from ctypes import wintypes as w
 
 user32, kernel32 = ctypes.WinDLL('user32'), ctypes.WinDLL('kernel32')
@@ -1506,6 +1506,68 @@ def own_style_sheet_after_two_looks(ide):
     return wrong(disk(sheet + '.bak') == own, 'app.css.bak is not the sheet of the project')
 
 
+def screen_of_a_query(ide):
+    """A data source's Make Screen: the fields of the query's statement as it is now, one step to undo, and a statement
+    that deletes is not run"""
+    import sqlite3
+    data = os.path.join(project, 'shop.db')
+    with contextlib.closing(sqlite3.connect(data)) as db:
+        db.executescript('create table goods(id integer primary key, "R&D" varchar(20)); insert into goods(id) values(1), (2);'
+                         'create table people(no integer primary key, "u\u017cyj \u00e9" boolean);')
+    ide.call('ide.openFile', path=FORM)
+    for kind in 'TDatabase', 'TQuery', 'TDataSource':
+        ide.call('form.add', path=FORM, x=620, y=20, **{'class': kind})
+    put = lambda component, name, value: ide.call('designer.setProperty', component=component, property=name, value=value)
+    put('Database1', 'DatabaseName', 'shop.db')
+    put('Query1', 'Database', 'Database1')
+    put('DataSource1', 'DataSet', 'Query1')
+
+    def wizard(sql):
+        put('Query1', 'SQL', sql)
+        threading.Thread(target=lambda: ide.rpc('designer.runVerb', {'component': 'DataSource1', 'verb': '화면 만들기...'}),
+                         daemon=True).start()
+        until(ide.question)
+        return ide.question() or ''
+
+    def make():
+        ide.click('입력 폼', 'RadioButton')
+        ide.click('만들기', 'Button')
+        until(lambda: not ide.question())
+        return ide.call('designer.formText')
+
+    if 'R&D' not in wizard('select * from goods'):
+        return 'the fields of goods are not offered: ' + ide.question()
+    text = make()
+    if 'Caption = "R&&D"' not in text:
+        return 'the & of a field name is an access key'
+    ide.call('edit.undo')
+    if 'fldId' in ide.call('designer.formText'):
+        return 'one undo does not take the screen away'
+    wizard('with x as (select 1 as id) delete from goods where id in (select id from x) returning id')
+    with contextlib.closing(sqlite3.connect(data)) as db:
+        left = db.execute('select count(*) from goods').fetchone()[0]
+    if left != 2:
+        return 'the statement that deletes was run'
+    ide.press('Esc')
+    until(lambda: not ide.question())
+    if 'R&D' in wizard('select * from people'):
+        return 'the fields of the statement before are offered'
+    return wrong('Caption = "u\u017cyj \u00e9"' in make(), 'the check box lost letters of its caption')
+
+
+def working_folder_that_is_no_path(ide):
+    """A project whose working folder is not a path opens, and its form too; running it says why it does not start"""
+    file = os.path.join(project, 'Project1.lumiproj')
+    settings = json.loads(disk(file))
+    settings['runFolder'] = 'x|y*'
+    write(file, json.dumps(settings))
+    for command, path in ('ide.openFolder', project), ('ide.openFile', FORM):
+        answer = ide.rpc(command, {'path': path})
+        if 'error' in answer:
+            return '%s: %s' % (command, answer['error']['message'])
+    return wrong('x|y*' in ide.rpc('run.run', {}).get('error', {}).get('message', ''), 'running it does not name the folder')
+
+
 def project_file_with_wrong_values(ide):
     """a project file written by hand with a list or an object where a text belongs: it opens without that value, and
     the IDE goes on (an exception at every look at the state ended it)"""
@@ -1524,7 +1586,7 @@ def project_file_with_wrong_values(ide):
     ide.call('ide.openFolder', path=project)
 
 
-PATHS = [new_dialog_with_a_name, project_file_being_written, project_file_with_wrong_values, own_style_sheet_after_two_looks, rename_the_open_project_folder, first_program, status_of_what_is_in_front, api_client_expert, target_platform, talk_in_the_run_panel, program_of_another_project, talk_in_the_run_panel_linux, review_reverts_a_file, review_reverts_one_change, review_keeps_unsaved_text,
+PATHS = [new_dialog_with_a_name, project_file_being_written, project_file_with_wrong_values, own_style_sheet_after_two_looks, screen_of_a_query, working_folder_that_is_no_path, rename_the_open_project_folder, first_program, status_of_what_is_in_front, api_client_expert, target_platform, talk_in_the_run_panel, program_of_another_project, talk_in_the_run_panel_linux, review_reverts_a_file, review_reverts_one_change, review_keeps_unsaved_text,
          review_added_and_deleted, review_brings_line_breaks_back,
          page_control_keeps_its_look, unit_of_a_new_component, close_a_changed_form, assistant_again, windows_by_key, rename_in_the_code, property_words, sql_id_by_key, debugging, menu_designer, keys_with_nothing_to_do, leave_a_property_with_f12, save_typed_code, save_after_undo, save_form_from_its_code, save_code_from_its_form, save_all_files,
          save_leaves_other_files, save_in_second_window, typing_on_the_form, typing_after_a_tab_change,
