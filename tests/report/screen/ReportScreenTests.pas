@@ -57,7 +57,8 @@ uses
   Vcl.ReportViewer,
   Reporting.PdfCrypt,
   Reporting.Excel,
-  Reporting.Script;
+  Reporting.Script,
+  Vcl.Report.Design;
 {$ENDREGION}
 
 type
@@ -97,6 +98,7 @@ type
     procedure Barcodes_FitThePrintersDots;
     procedure Barcode_ThatCannotBe_SaysSo;
     procedure Report_PrintsItsDataSet;
+    procedure Design_ImportBindsDataSetsAndNamesUnits;
     procedure Report_LeavesTheDataSetAsItWas;
     procedure Report_ForgetsAFreedDataSet;
     procedure Report_EventsNameTheComponent;
@@ -286,6 +288,48 @@ begin
   Picture := ACanvas.CreateImage(1, 1, @Dots[4], 4, scpfPBgra32);
   ACanvas.DrawImage(Picture, RectF(80, 0, 100, 20));
   ACanvas.ReleaseImage(Picture);
+end;
+
+procedure TReportScreenTests.Design_ImportBindsDataSetsAndNamesUnits;
+begin
+  var FileName := TPath.Combine(TPath.GetTempPath, 'lumi-import-test.lumireport');
+  TFile.WriteAllText(FileName, '{"report":1,"script":"function one() { return 1; }",' +
+    '"sampleData":{"rates":[{"rate":1}]},"bands":[' +
+    '{"type":"data","table":"sales","height":8,"items":[{"type":"text","left":0,"top":0,"width":60,"height":8,' +
+    '"text":"[product]"}]},' +
+    '{"type":"data","table":"rates","height":8,"items":[]},' +
+    '{"type":"data","table":"people","height":8,"items":[]}]}', TEncoding.UTF8);
+  var Host := TComponent.Create(nil);
+  var Notes := TStringList.Create;
+  try
+    var Sales := TMemoryDataSet.Create(Host);
+    Sales.Name := 'sales';
+    var Report := TReport.Create(Host);
+    ImportReportTemplate(Report, FileName, Notes);
+    CheckEquals(3, Report.DataSets.Count, 'an item for each table');
+    CheckTrue(Report.DataSets[0].DataSet = Sales, 'bound by name');
+    CheckEquals('rates', Report.DataSets[1].TableName);
+    CheckNull(Report.DataSets[1].DataSet);
+    CheckEquals(2, Notes.Count, 'one for each unbound table: ' + Notes.Text);
+    CheckTrue(Report.Template.Count > 0, 'the template is in the component');
+
+    ImportReportTemplate(Report, FileName, Notes);
+    CheckEquals(3, Report.DataSets.Count, 'importing again adds nothing');
+
+    var Editor := TReportComponentEditor.Create(Report, nil);
+    var Units := TStringList.Create;
+    try
+      Editor.RequiresUnits(Units);
+      CheckEquals('Reporting.Script', Trim(Units.Text));
+    finally
+      Units.Free;
+      Editor.Free;
+    end;
+  finally
+    Notes.Free;
+    Host.Free;
+    TFile.Delete(FileName);
+  end;
 end;
 
 procedure TReportScreenTests.InkLevel_LightensAndDarkensThePaper;

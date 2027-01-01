@@ -22,7 +22,8 @@ requires
   vclreport,
   designide,
   script,
-  reportscript;
+  reportscript,
+  reportdata;
 
 contains
   Vcl.Report.Design,

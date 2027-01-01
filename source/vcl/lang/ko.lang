@@ -431,6 +431,7 @@ Reporting.Model.SReportBadCondition="조건 => 속성:값" 모양이 아닙니�
 Reporting.Model.SReportBadLink="열=위 행의 열" 모양이 아닙니다: %s
 Reporting.Model.SReportBadValue=값이 맞지 않습니다: %s
 Reporting.Model.SReportBandPlace=%s 밴드는 이 자리에 둘 수 없습니다
+Reporting.Model.SReportColumnsDown=columnOrder 의 down 은 맨 위 data 밴드에만 쓸 수 있습니다
 Reporting.Model.SReportDuplicate=이름이 겹칩니다: %s
 Reporting.Model.SReportFormBadValue="이름=식" 모양이 아닙니다: %s
 Reporting.Model.SReportFormNoBand=템플릿 %s 에 없는 밴드입니다: %s
@@ -2532,6 +2533,12 @@ Data.Sql.Oracle.Connection.SOracleCommitFailedNoConnection=Oracle 커밋 실패:
 Data.Sql.Oracle.Connection.SOracleRollbackFailedNoConnection=Oracle 롤백 실패: 연결이 없습니다.
 Data.Sql.Oracle.Connection.SOracleTransactionStartFailedNoConnection=Oracle 트랜잭션 시작 실패: 연결이 없습니다.
 Vcl.Report.Design.SReportPreviewVerb=미리보기(&P)...
+Vcl.Report.Design.SReportImportVerb=템플릿 가져오기(&I)...
+Vcl.Report.Design.SReportTemplateFilter=리포트 템플릿 (*.lumireport)|*.lumireport|모든 파일 (*.*)|*.*
+Vcl.Report.Design.SReportImportDone=템플릿을 가져왔습니다.
+Vcl.Report.Design.SReportNoDataSet=%s: 같은 이름의 데이터셋이 없습니다. DataSets 에서 정하세요.
+Vcl.Report.Design.SReportSampleShown=%s: 같은 이름의 데이터셋이 없습니다. 미리보기는 샘플 데이터를 씁니다.
+Vcl.Report.Design.SReportFileBeside=%s: 템플릿이 읽는 파일입니다. 프로그램을 배포할 때 실행 파일 폴더에 두세요.
 Vcl.Report.SReportExcelCaption=Excel 통합 문서
 Vcl.Report.SReportExcelFilter=Excel 통합 문서 (*.xlsx)|*.xlsx
 Reporting.Pdf.SPdfArchiveNoPassword=PDF/A 문서에는 암호나 권한 제한을 걸 수 없습니다

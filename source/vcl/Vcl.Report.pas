@@ -1176,8 +1176,13 @@ begin
       Result.BaseFolder := FormFolder;
     end
     else if FFileName <> '' then
-      { beside the program, unless it says where }
-      Result.LoadFromFile(TPath.Combine(ExtractFilePath(ParamStr(0)), FFileName))
+    begin
+      { beside the program; not there, in FormFolder (a design host's project folder) }
+      var Source := TPath.Combine(ExtractFilePath(ParamStr(0)), FFileName);
+      if not FileExists(Source) and (FFormFolder <> '') then
+        Source := TPath.Combine(FFormFolder, FFileName);
+      Result.LoadFromFile(Source);
+    end
     else
       raise EReportTemplate.CreateFmt(SRes(@SReportNoTemplate), [Name]);
   except

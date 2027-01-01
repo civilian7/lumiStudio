@@ -1049,7 +1049,7 @@ type
   TIdePluginUnregister = procedure; stdcall;
 
 const
-  IdeApiVersion = 9;
+  IdeApiVersion = 10;
   IdePluginApiVersionName = 'IdePluginApiVersion';
   IdePluginRegisterName = 'IdePluginRegister';
   IdePluginUnregisterName = 'IdePluginUnregister';

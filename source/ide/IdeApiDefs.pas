@@ -28,7 +28,7 @@ type
 
 const
   { sorted by id }
-  Methods: array[0..725] of TApiMethod = (
+  Methods: array[0..718] of TApiMethod = (
     (Id: 'action.setEnabled'; Schema: '{"type":"object","properties":{"command":{"type":"string"},"enabled":{"type":"boolean"}},"required":' +
       '["command","enabled"]}'),
     (Id: 'action.setShortcut'; Schema: '{"type":"object","properties":{"command":{"type":"string"},"shortcut":{"type":"string","description"' +
@@ -960,13 +960,6 @@ const
     (Id: 'toolbar.addButton'; Schema: '{"type":"object","properties":{"command":{"type":"string"},"icon":{"type":"string","description":"an' +
       ' icon name; none: the command''s"}},"required":["command"]}'),
     (Id: 'toolbar.buttons'; Schema: ''),
-    (Id: 'tools.apiClient.environments'; Schema: ''),
-    (Id: 'tools.apiClient.importCurl'; Schema: ''),
-    (Id: 'tools.apiClient.importFile'; Schema: ''),
-    (Id: 'tools.apiClient.new'; Schema: ''),
-    (Id: 'tools.apiClient.open'; Schema: ''),
-    (Id: 'tools.apiClient.run'; Schema: ''),
-    (Id: 'tools.apiClient.show'; Schema: ''),
     (Id: 'tools.configureTools'; Schema: ''),
     (Id: 'tools.debuggerOptions'; Schema: ''),
     (Id: 'tools.dictionary'; Schema: ''),

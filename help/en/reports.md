@@ -8,6 +8,16 @@
 2. Add an item to `DataSets` and set its `DataSet` and `TableName`. `TableName` is the table's name in the template; when empty, the dataset's name is used.
 3. Put the template file into `FileName`. Double-click the component for a preview.
 
+### Importing a template in the IDE
+
+To put a template made in the designer on a form, right-click the `TReport` and choose **Import template**. A `TReport` that has no template yet can also be double-clicked.
+
+- The template is kept in the form file, in `Template`. Import it again after changing it in the designer.
+- A `DataSets` item is added for each table the bands read. A dataset of the same name on the form is connected at once. No item is added for a table one of the template's own queries gives.
+- A template with a script adds `Reporting.Script` to the form unit's uses, one with queries adds `Reporting.Sources`.
+- The preview at design time shows the template's sample data (`sampleData`) for a table that has no dataset. The running program does not use the sample data.
+- If the template reads picture files or shared templates, the import says so. Put those files beside the program.
+
 ```pascal
 Report1.Parameters['from'] := EncodeDate(2026, 12, 1);
 Report1.Preview;
@@ -75,6 +85,28 @@ A template (`.lumireport`) is an XML file. lumiStudio has no designer to draw on
 | `background` | On each page, behind the rest |
 
 Headers, footers, groups and detail `data` bands go into a `data` band's `bands`. A detail band is joined to the row above it by `link` (`"OrderNo=No"`).
+
+### Columns
+
+A `data` band with a `columnCount` of 2 or more places its rows in columns. `columnGap` is the space between them in mm, and the places of the items are measured within one column. `columnOrder` says how they fill:
+
+| `columnOrder` | Order |
+|---|---|
+| `across` (default) | Left to right, then the next line. For forms that only repeat a row, such as labels |
+| `down` | Down one column to the end of the page, then the next column, and after the last one the next page. For lists read from top to bottom, such as directories and price lists |
+
+```xml
+<band type="data" table="members" height="7" columnCount="3" columnGap="5" columnOrder="down">
+```
+
+`down` is for a top-level `data` band. What is in its `bands` (`dataHeader`, `dataFooter`, group headers and footers, detail `data` bands) is printed in the columns too, as wide as a column.
+
+- A header with `repeatOnPage` comes again at the top of each column. Make column titles with a `dataHeader` that has it.
+- The rules of [where pages end](#where-pages-end) hold at the end of a column too: no header is left there alone, and a footer is in the column of the last row.
+- A group header's `newPage` starts a new page, not a new column.
+- The columns of the last page are not balanced; they fill from the first one.
+- The `summary` band and what follows are printed across the page under the longest column. A `summary` with no room there goes to the next page with the last row.
+- `fillPage` fills the remaining columns with empty rows as well.
 
 ### Master and detail
 
@@ -942,6 +974,15 @@ These are not parted at the end of a page, without anything to set:
 - No line begins with a closing bracket or a full stop, or ends with an opening bracket or a currency sign. A number that fits on a line is not divided.
 
 What does not fit on one page together is kept together as far as it does. To keep a whole group on one page turn on its header's `keepTogether`. `newPage` comes before these rules.
+
+## Checking a template
+
+```
+lumi report check ledger.lumireport [--json]
+lumi report shot ledger.lumireport --out=shots
+```
+
+`check` tells the errors and warnings of a template. `shot` writes a PNG picture of each page. Neither builds a program or runs the queries of the data module; the tables have the rows of `sampleData`. An AI agent does the same with `lumi_report_check` and `lumi_report_shot` of `lumi mcp`.
 
 ## Limits
 

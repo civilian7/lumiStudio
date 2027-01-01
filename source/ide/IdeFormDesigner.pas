@@ -2802,8 +2802,19 @@ begin
           Inc(InsertAt);
           Changed := True;
         end;
-        if (UsesNeeded.IndexOf(Component.UnitName) < 0) and not HasUnit(Lines.Text, Component.UnitName) then
-          UsesNeeded.Add(Component.UnitName);
+        var Units := TStringList.Create;
+        var Editor := GetComponentEditor(Component, ADesign.Designer);
+        try
+          Units.Add(Component.UnitName);
+          if Editor <> nil then
+            Editor.RequiresUnits(Units);
+          for var UnitName in Units do
+            if (UsesNeeded.IndexOf(UnitName) < 0) and not HasUnit(Lines.Text, UnitName) then
+              UsesNeeded.Add(UnitName);
+        finally
+          Editor.Free;
+          Units.Free;
+        end;
       end;
       { the units of those classes: into the first uses clause }
       if UsesNeeded.Count > 0 then

@@ -22,7 +22,7 @@ uses
   System.SysUtils, System.Classes, System.IOUtils, System.Math, System.TypInfo, System.StrUtils, System.UITypes, System.Async,
   Winapi.Windows, Winapi.Imm, Winapi.ActiveX, Winapi.ShellAPI, Win32.System.Threading, Win32.UI.WindowsAndMessaging, Winapi.Messages, Vcl.WinForms, Vcl.WinControls,
   Vcl.Graphics, Vcl.Direct2D, Vcl.Commands, Vcl.Jobs, Vcl.Styles, Vcl.Base.Graphics, Vcl.Base.Forms, Vcl.Base.StdCtrls, Vcl.Base.ExtCtrls, Vcl.FormFile, Vcl.FormFile.Design, Vcl.Designer, Vcl.Timers, Vcl.CommandServer,
-  System.Json, Net.Http.Proxy, Net.Http.Server, Net.Http.Exchange, Net.HttpRequest, Net.ApiClient.Model, IdeApiClientPages, Vcl.Shell.DragFiles, Vcl.MarkdownViewer, Vcl.TreeView, Vcl.ListBox, Vcl.PageControl, Vcl.Dock.TabControl, Vcl.Dock.Panel, Vcl.Dock.Splitter, Vcl.Dock.Host, Vcl.Dock.Types, Vcl.Dock.AutoHide, Vcl.GridPanel, Vcl.Edit, Vcl.Buttons, Vcl.Labels, Vcl.HintWindow,
+  System.Json, Net.Http.Proxy, Net.Http.Server, Net.Http.Exchange, Net.HttpRequest, Vcl.Shell.DragFiles, Vcl.MarkdownViewer, Vcl.TreeView, Vcl.ListBox, Vcl.PageControl, Vcl.Dock.TabControl, Vcl.Dock.Panel, Vcl.Dock.Splitter, Vcl.Dock.Host, Vcl.Dock.Types, Vcl.Dock.AutoHide, Vcl.GridPanel, Vcl.Edit, Vcl.Buttons, Vcl.Labels, Vcl.HintWindow,
   IdeLanguageTexts, IdeModelViewer, Insight.Format, LumiFormat, Insight.Metrics, Insight.Outline, Insight.Flow, Vcl.Inspector, Vcl.Inspector.Types, Vcl.Inspector.Editors, Vcl.Inspector.Dialogs, System.Lang, Vcl.Themes, Vcl.Bar, Vcl.ToolButton, Vcl.ActionList, Vcl.DataControls, Vcl.MemTable, Vcl.TextEditor.CodeEditor, Vcl.TextEditor.DiffViewer,
   Vcl.TextEditor.StickyScroll, Vcl.TextEditor.Types, Vcl.TextEditor.Utils, Vcl.TextEditor.KeyCommands,
   Vcl.TextEditor.SQL, Vcl.TextEditor.SQL.Editor, Vcl.InputDialog, Vcl.Bar.Popup,
@@ -2140,220 +2140,6 @@ begin
     if FolderBefore <> '' then
       Shell.OpenFolder(FolderBefore);
   end;
-end;
-
-{ Tools > API Client: its tab (one new request), the same command again keeping that tab, a saved collection read back,
-  the tab closed (unattended: no question). AFolder takes the files it makes }
-{ the API client against a server inside this process: a folder with everything a request can have, sent, run and
-  changed by the view's own commands }
-procedure TestApiClient(const AFolder: string);
-
-  procedure Picture(const AName: string);
-  begin
-    Pump;
-    Shell.SaveScreenshot(ExtractFilePath(ExpandFileName(ParamStr(1))) + 'apiclient' + AName + '.bmp');
-  end;
-
-  { the page's request came back, or five seconds went by }
-  function Answered(APage: TApiPage): Boolean;
-  begin
-    var Watch := TStopwatch.StartNew;
-    while APage.IsSending and (Watch.ElapsedMilliseconds < 5000) do
-    begin
-      CheckSynchronize(10);
-      Application.ProcessMessages;
-    end;
-    Pump;
-    Result := not APage.IsSending;
-  end;
-
-begin
-  ExecuteCommand('tools.apiClient.show');
-  Pump;
-  var Tab := Shell.ApiClient.Tab;
-  var Shown := Assigned(Tab) and (Shell.Tabs.ActivePage = Tab) and Assigned(Shell.ApiClient.View) and
-    (Shell.ApiClient.View.Collection.Items.Count = 1);
-  ExecuteCommand('tools.apiClient.show');
-  Pump;
-  var View := Shell.ApiClient.View;
-  Check('api client', Shown and (Shell.ApiClient.Tab = Tab) and (View.PageCount = 1), 'shown=' + BoolToStr(Shown, True));
-  if not Shown then
-    Exit;
-  Picture('');
-
-  { not the user's history }
-  View.History.FileName := TPath.Combine(AFolder, 'api-history.jsonl');
-  var Server := autofree THttpServer.Create;
-  Server.Router.Add('*', '/items', procedure(AContext: THttpContext)
-    begin
-      AContext.Reply.Headers['Set-Cookie'] := 'sid=s1; Path=/';
-      AContext.Reply.Json('{"id":42,"token":"t-1","items":[{"name":"first","price":1.10},{"name":"second","price":20}]}');
-    end);
-  Server.Router.Get('/items/42', procedure(AContext: THttpContext)
-    begin
-      AContext.Reply.Json('{"name":"first","auth":"' + AContext.Request.Header('Authorization') + '"}');
-    end);
-  Server.Router.Get('/slow', procedure(AContext: THttpContext)
-    begin
-      Sleep(1500);
-      AContext.Reply.Json('{}');
-    end);
-  if not Server.Start('127.0.0.1', 0).Ok then
-  begin
-    Check('api client: the test server', False, '');
-    Exit;
-  end;
-
-  var Items := TApiCollection.Create;
-  Items.Name := 'Shop';
-  Items.Variables := [TApiKeyValue.Create('base', 'http://127.0.0.1:' + IntToStr(Server.Port))];
-  Items.Auth.Kind := aakBearer;
-  Items.Auth.Token := 'literal-token';
-  var Orders := Items.Root.AddFolder('Orders');
-  var First := Orders.AddRequest('Create', 'POST', '{{base}}/items');
-  First.Headers := [TApiKeyValue.Create('Accept', 'application/json'), TApiKeyValue.Create('X-Off', '1', False)];
-  First.Body.Kind := abkJson;
-  First.Body.Text := '{"name":"first","price":{{price}}}';
-  First.Checks := [TApiCheck.Create(acsStatus, '', actEqual, '200'), TApiCheck.Create(acsJson, 'items[0].name', actEqual, 'first'),
-    TApiCheck.Create(acsJson, 'items[1].price', actAtMost, '10')];
-  var Capture := Default(TApiCapture);
-  Capture.Enabled := True;
-  Capture.Name := 'id';
-  Capture.Path := 'id';
-  First.Captures := [Capture];
-  var Second := Orders.AddRequest('Read', 'GET', '{{base}}/items/{{id}}');
-  View.TakeCollection(Items);
-  Pump;
-
-  View.SelectItem(First, True);
-  var Page := View.ActivePage as TApiRequestPage;
-  View.SendOrCancel;
-  var Came := Answered(Page) and (View.LastResponse <> nil) and (View.LastResponse.StatusCode = 200) and
-    (Page.Outcome.FailureCount = 1) and Page.Response.Body.Text.Contains('"price": 1.10');
-  Check('api client: a request sent', Came, Page.Response.StatusLabel.Caption);
-  Picture('-response');
-  Page.Response.Tabs.TabIndex := 4;
-  Page.RequestTabs.TabIndex := 2;
-  Picture('-checks');
-  Page.RequestTabs.TabIndex := 4;
-  Picture('-checktable');
-  Page.RequestTabs.TabIndex := 6;
-  Picture('-variables');
-
-  { the selection takes the tab over until it is put to use; the answer of the first stays }
-  View.SelectItem(Second);
-  View.SelectItem(Items.Root);
-  View.SelectItem(Second);
-  View.SendOrCancel;
-  Answered(View.ActivePage);
-  Check('api client: a value taken out of an answer', (View.LastResponse <> nil) and
-    (View.LastResponse.BodyText = '{"name":"first","auth":"Bearer literal-token"}') and (Page.Outcome <> nil),
-    'tabs=' + IntToStr(View.PageCount));
-
-  View.SelectItem(Orders);
-  View.RunSelected;
-  var RunPage := View.ActivePage as TApiRunPage;
-  Answered(RunPage);
-  Check('api client: a folder run', (RunPage.Outcomes.Count = 2) and not RunPage.Outcomes[0].Passed and
-    RunPage.Outcomes[1].Passed, IntToStr(RunPage.Outcomes.Count));
-  Picture('-run');
-
-  { the tree: copied, moved, renamed by its editor's event, deleted }
-  View.SelectItem(First);
-  View.DuplicateSelected;
-  var Copied := (Orders.Items.Count = 3) and (Orders.Items[1].Method = 'POST') and (Orders.Items[1] <> First);
-  View.MoveSelected(True);
-  var Moved := Orders.Items[1] = Second;
-  View.Tree.SelectedNode.Text := 'Renamed';
-  View.Tree.OnNodeEdited(View.Tree.SelectedNode);
-  var Renamed := Orders.Items[2].Name = 'Renamed';
-  View.DeleteSelected;
-  Check('api client: the tree', Copied and Moved and Renamed and (Orders.Items.Count = 2) and (First.Parent = Orders),
-    Format('copied=%s moved=%s renamed=%s', [BoolToStr(Copied, True), BoolToStr(Moved, True), BoolToStr(Renamed, True)]));
-
-  { by the keys: a row typed into the table, Enter in the address, Esc while it is sent }
-  View.SelectItem(Second);
-  Page := View.ActivePage as TApiRequestPage;
-  Page.RequestTabs.TabIndex := 0;
-  Page.Query.Grid.SetFocus;
-  Page.Query.Grid.Col := 1;
-  Pump;
-  { the letter that opens the cell's editor is posted to it: the next one waits for it, as at a keyboard }
-  TypeKeys('p');
-  Pump;
-  TypeKeys('age');
-  SendMessage(Shell.Handle, WM_KEYDOWN, VK_TAB, 1);
-  TypeKeys('2');
-  Pump;
-  var Typed := Page.Query.Pairs;
-  var RowTyped := (Length(Typed) = 1) and (Typed[0].Name = 'page') and (Typed[0].Value = '2') and Typed[0].Enabled and
-    (Page.Query.Grid.RowCount = 2);
-  Page.UrlEdit.SetFocus;
-  Page.UrlEdit.Text := '{{base}}/slow?from=a%20b';
-  SendMessage(Shell.Handle, WM_KEYDOWN, VK_RETURN, 1);
-  var Entered := Page.IsSending and (Page.UrlEdit.Text = '{{base}}/slow') and (Length(Second.Query) = 2) and
-    (Second.Query[1].Value = 'a b');
-  SendMessage(Shell.Handle, WM_KEYDOWN, VK_ESCAPE, 1);
-  Answered(Page);
-  Check('api client: the keys', RowTyped and Entered and (Page.Outcome <> nil) and (Page.Outcome.Response.Error <> '') and
-    (Page.Outcome.Response.ElapsedMs < 1400), Format('row=%s (%d) entered=%s %s', [BoolToStr(RowTyped, True), Length(Typed),
-    BoolToStr(Entered, True), Page.Response.StatusLabel.Caption]));
-  Picture('-cancelled');
-
-  View.SelectItem(Items.Root, True);
-  Picture('-collection');
-  (View.ActivePage as TApiCollectionPage).Tabs.TabIndex := 1;
-  Picture('-auth');
-  (View.ActivePage as TApiCollectionPage).Tabs.TabIndex := 2;
-  Picture('-options');
-  View.Envs.Add('dev');
-  View.Envs.SetVariables('dev', [TApiKeyValue.Create('price', '5'), TApiKeyValue.Create('pw', 'env-secret')]);
-  View.EnvironmentsChanged('dev');
-  ExecuteCommand('tools.apiClient.environments');
-  Picture('-environments');
-
-  View.ImportCurl('curl -X PUT "' + Items.Variables[0].Value + '/items?a=1" -H "Accept: text/plain" -d x=1');
-  Check('api client: curl', (View.ActivePage.Item.Method = 'PUT') and (Length(View.ActivePage.Item.Query) = 1) and
-    (View.ActivePage.Item.Parent = Items.Root), View.ActivePage.Item.Url);
-
-  var FileName := TPath.Combine(AFolder, 'api-check' + API_EXT);
-  View.SaveFile(FileName);
-  var Saved := TFile.Exists(FileName) and not View.Modified and not TFile.ReadAllText(FileName).Contains('literal-token');
-  View.OpenFile(FileName);
-  Check('api client: saved and opened', Saved and (View.Collection.Auth.Token = 'literal-token') and
-    (Length(View.Collection.AllRequests) = 3) and View.Envs.Has('dev') and not View.Modified, FileName);
-
-  View.LeftTabs.TabIndex := 1;
-  Picture('-history');
-  var Kept := View.HistoryTree.RootNodes.Count;
-  var Hidden := not TFile.ReadAllText(View.History.FileName).Contains('literal-token');
-  if Kept > 0 then
-    View.HistoryTree.OnNodeDblClick(View.HistoryTree.RootNodes[0]);
-  { a run is not kept, the three sent alone are }
-  Check('api client: the history', (Kept = 3) and Hidden and (Length(View.Collection.AllRequests) = 4),
-    Format('%d entries, hidden=%s', [Kept, BoolToStr(Hidden, True)]));
-  View.LeftTabs.TabIndex := 0;
-
-  var Postman := TPath.Combine(AFolder, 'postman.json');
-  TFile.WriteAllText(Postman, '{"info":{"name":"Imported","schema":"https://schema.getpostman.com/json/collection/v2.1.0/collection.json"},' +
-    '"item":[{"name":"F","item":[{"name":"R","request":{"method":"DELETE","url":{"raw":"{{base}}/x?y=1"}}}]}]}');
-  var Imported := View.ImportFile(Postman) and (View.Collection.Name = 'Imported') and (View.PageCount = 1) and
-    (View.ActivePage.Item.Method = 'DELETE') and View.Modified and (View.FileName = '');
-  TFile.WriteAllText(Postman, '{"some":"thing"}');
-  Check('api client: a file imported', Imported and not View.ImportFile(Postman) and (View.Collection.Name = 'Imported'),
-    View.Collection.Name);
-
-  { closed while a request is under way: its thread ends with the view }
-  View.ImportCurl('curl http://127.0.0.1:' + IntToStr(Server.Port) + '/slow');
-  View.SendOrCancel;
-  var Sending := View.ActivePage.IsSending;
-  var Watch := TStopwatch.StartNew;
-  ExecuteCommand('file.close');
-  Check('api client closed', Sending and (Shell.ApiClient.Tab = nil) and (Shell.ApiClient.View = nil) and
-    (Watch.ElapsedMilliseconds < 1400), IntToStr(Watch.ElapsedMilliseconds) + ' ms');
-  CheckSynchronize;
-  Pump;
-  Server.Stop;
 end;
 
 procedure TestProjectMenu;
@@ -10607,13 +10393,14 @@ begin
     Check('service: where a route is registered', Places.Contains('ARoutes.Table<TItem>') and Places.Contains('''/find'''), Places);
 
     ExecuteCommand('tools.serviceRoutes');
+    { the API client is an expert of its own: what it is handed }
+    var Handed: string := '';
+    RegisterCommand('tools.apiClient.new', function: string begin Result := 'New'; end,
+      procedure(ACall: TCommandCall) begin Handed := ACall.Args.ToJSON(True); end);
     Shell.ServiceRoutes.OpenInApiClient;
-    var Requests := Shell.ApiClient.View.Collection.AllRequests;
-    var Added := '';
-    for var Request in Requests do
-      Added := Added + Request.Name + ' ' + Request.Url + ' ' + Request.Body.Text + '; ';
-    Check('service: its requests', (Length(Requests) = 6) and Added.Contains('{{base}}/stock/{{id}}') and
-      Added.Contains('"Quantity": 0'), Added);
+    UnregisterCommand('tools.apiClient.new');
+    Check('service: its requests', Handed.StartsWith('{"collection":{') and Handed.Contains('{{base}}/stock/{{id}}') and
+      Handed.Contains('Quantity'), Handed);
 
     { any free port: the server says which }
     var Config := TPath.Combine(Project, 'config\server.json');
@@ -10850,8 +10637,6 @@ begin
     TestRefactorings(AEditor)
   else if SameText(AName, 'projectFolders') then
     TestProjectFolders
-  else if SameText(AName, 'apiClient') then
-    TestApiClient(Shell.FFolder)
   else if SameText(AName, 'projectMenu') then
     TestProjectMenu
   else if SameText(AName, 'componentMenu') then
@@ -11132,7 +10917,6 @@ begin
       (Pos('file.new.form', WelcomeLinks) > 0) and (Pos('file.openProject', WelcomeLinks) > 0) and
       (Shell.StartPage.Welcome.Title = 'lumiStudio'), WelcomeLinks);
     ExecuteCommand('file.close');
-    TestApiClient(Project);
     Check('korean', (Shell.Panels[0].Title = '프로젝트') and (Pos('언어: ko', Shell.Output.MessageText) > 0),
       'project panel="' + Shell.Panels[0].Title + '"');
     Shell.SetLanguage('en');

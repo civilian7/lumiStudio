@@ -11040,6 +11040,26 @@ begin
   Halt(Code);
 end;
 
+{ lumi report check|shot File.lumireport ...: a report template checked, and its pages as pictures, by the design
+  host as "lumi form" is }
+procedure ReportCommand;
+var
+  Output: string;
+begin
+  var Sub := LowerCase(ParamStr(2));
+  if (Sub <> 'check') and (Sub <> 'shot') then
+  begin
+    WriteLn('usage: lumi report check File.lumireport ... [--json] | lumi report shot File.lumireport ... [--out=folder]');
+    Halt(2);
+  end;
+  var Args: array of string := ['report' + Sub];
+  for var I := 3 to ParamCount do
+    Args := Args + [ParamStr(I)];
+  var Code := RunTool(ExtractFilePath(ParamStr(0)) + 'lumidesign.exe', Args, GetCurrentDir, Output);
+  Write(Output);
+  Halt(Code);
+end;
+
 { lumi mcp [--pid N] [--kind K]: an MCP server on standard input and output (one JSON-RPC message a line) for an
   agent such as the claude CLI (claude mcp add lumi -- lumi mcp). Each request goes to the running IDE's pipe,
   which answers MCP itself (Vcl.CommandServer); a notification goes nowhere. The lumi_ tools (LumiMcpTools) are
@@ -11413,6 +11433,8 @@ begin
     DbgCommand;
   if Command = 'form' then
     FormCommand;
+  if Command = 'report' then
+    ReportCommand;
   if Command = 'new' then
     NewCommand;
   if Command = 'api' then
@@ -11589,7 +11611,8 @@ begin
   SetEnvironmentVariable('PATH', PChar(RuntimeDir + ';' + GetEnvironmentVariable('PATH')));
   ApplyEnvironmentOverrides;
   { what a build makes: out\ in the project's folder. A project of the platform's own tests builds under the
-    platform's out\tests\<its folder> instead, so that tests\ holds sources only; one of an added folder's likewise }
+    platform's out\tests\<its folder> instead, so that tests\ holds sources only; one of an added folder's likewise. An expert of
+    the IDE (source\Experts\<name>): out\experts\<name> }
   BuildDir := ProjectDir + 'out\';
   for var Folder in [PlatformDir] + KnownLines(AddedListFile) do
   begin
@@ -11597,6 +11620,9 @@ begin
     if (Length(ProjectDir) > Length(TestsDir)) and SameText(Copy(ProjectDir, 1, Length(TestsDir)), TestsDir) then
       BuildDir := Folder + 'out\tests\' + Copy(ProjectDir, Length(TestsDir) + 1, MaxInt);
   end;
+  var ExpertsDir := PlatformDir + 'source\Experts\';
+  if SameText(Copy(ProjectDir, 1, Length(ExpertsDir)), ExpertsDir) then
+    BuildDir := PlatformDir + 'out\experts\' + Copy(ProjectDir, Length(ExpertsDir) + 1, MaxInt);
   OutDir := BuildDir;
   DcuDir := OutDir + 'dcu\';
   if Command = 'doctor' then

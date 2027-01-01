@@ -217,6 +217,10 @@ begin
       Entry.Place := LowerCase(ACall.ArgText('menu'));
       Entry.Command := NeedCommand(ACall);
       Entry.After := ACall.ArgText('after');
+      { again after its plugin was unloaded and loaded: one item }
+      for var Index := High(Api.MenuEntries) downto 0 do
+        if SameText(Api.MenuEntries[Index].Place, Entry.Place) and SameText(Api.MenuEntries[Index].Command, Entry.Command) then
+          Delete(Api.MenuEntries, Index, 1);
       Api.MenuEntries := Api.MenuEntries + [Entry];
       Shell.BuildMenu;
     end, 'tools', '', '', '', Shell);
@@ -227,6 +231,9 @@ begin
       Entry.Place := ACall.ArgText('context');
       Entry.Command := NeedCommand(ACall);
       Entry.After := '';
+      for var Index := High(Api.ContextEntries) downto 0 do
+        if SameText(Api.ContextEntries[Index].Place, Entry.Place) and SameText(Api.ContextEntries[Index].Command, Entry.Command) then
+          Delete(Api.ContextEntries, Index, 1);
       Api.ContextEntries := Api.ContextEntries + [Entry];
     end, 'tools', '', '', '', Shell);
   RegisterCommand('menu.removeItem', function: string begin Result := 'Take a command off the menus and the bar'; end,
@@ -313,7 +320,8 @@ begin
       var Id := NeedCommand(ACall);
       if ACall.ArgText('icon') <> '' then
         FindCommand(Id).IconName := ACall.ArgText('icon');
-      Api.ToolButtons := Api.ToolButtons + [Id];
+      if not MatchText(Id, Api.ToolButtons) then
+        Api.ToolButtons := Api.ToolButtons + [Id];
       Shell.BuildToolBar;
     end, 'tools', '', '', '', Shell);
 

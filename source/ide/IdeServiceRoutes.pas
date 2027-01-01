@@ -60,7 +60,7 @@ implementation
 {$REGION 'uses'}
 uses
   System.IOUtils, System.RegularExpressions, System.Lang, Vcl.Base.Forms, Vcl.Base.Dialogs, Vcl.Controls, Vcl.Buttons,
-  Vcl.Panel, LumiProjectFile, IdeShell, IdeStrings, IdeTypes;
+  Vcl.Panel, LumiProjectFile, Vcl.Commands, IdeShell, IdeStrings, IdeTypes;
 {$ENDREGION}
 
 const
@@ -389,6 +389,8 @@ begin
 end;
 
 procedure TIdeServiceRoutes.OpenInApiClient;
+const
+  NewCollectionCommand = 'tools.apiClient.new';
 begin
   var Document := LoadDocument;
   if Document = nil then
@@ -405,7 +407,14 @@ begin
     finally
       Config.Free;
     end;
-    Shell.ApiClient.ShowCollection(RouteCollection(Document, 'http://127.0.0.1:' + IntToStr(Port)));
+    { the client is an expert: turned off, it is not there }
+    if FindCommand(NewCollectionCommand) = nil then
+    begin
+      Shell.Notify(SRes(@SServiceRoutesNoClient));
+      Exit;
+    end;
+    var Requests := autofree RouteCollection(Document, 'http://127.0.0.1:' + IntToStr(Port));
+    ExecuteCommand(NewCollectionCommand, '{"collection":' + Requests.ToJson + '}');
   finally
     Document.Free;
   end;

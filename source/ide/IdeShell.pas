@@ -17,7 +17,7 @@ uses
   IdeFormSearch, IdeStructSearch, IdeSpell, IdeDiagTools, IdeHeapSnapshots, IdeToolPalette, IdeSplash, IdeFormPositioner, IdeMenus, IdeDelphiSettings, IdeTypes, IdeOptions,
   IdeCommands, IdeDebugger, IdeProgramLog, IdeElevation, IdeTests, IdeNewProject, IdeLanguageEditor, IdeManual,
   IdeGit, IdeFileSync, IdeReviewView, IdeOutsideGuard, IdeDesktops, IdeMessages, IdeAssistant, IdeHelp, IdeRefactor, IdeCodeInsight, IdeXmlDoc,
-  IdeDiagnostics, IdeSettings, IdeProject, IdeRun, IdeFormDesigner, IdeStartPage, IdeApiClient, IdeServiceRoutes, IdeMacros, IdePackageEditor, LumiPackageText, IdeComponentWizards, IdeMinimapPreview,
+  IdeDiagnostics, IdeSettings, IdeProject, IdeRun, IdeFormDesigner, IdeStartPage, IdeServiceRoutes, IdeMacros, IdePackageEditor, LumiPackageText, IdeComponentWizards, IdeMinimapPreview,
   IdeModuleApi, IdeProjectApi, IdeDebugApi, IdeAreaApi, IdeAgentApi, IdeUiApi, IdeInsightApi, IdeExtensionApi, IdeDesignApi, IdeThemeEditor, IdeStatusLine,
   IdeRepository, IdePhrases, IdeMarkdown;
 {$ENDREGION}
@@ -292,7 +292,6 @@ type
     { the welcome page: its tab shown, its items filled from the specification and the user's own file, customized }
     StartPage: TIdeStartPage;
     { Tools > API Client: its tab, its collection opened and saved }
-    ApiClient: TIdeApiClient;
     ServiceRoutes: TIdeServiceRoutes;
     { View > Tool Windows > Macro Library }
     MacroLibrary: TIdeMacros;
@@ -841,8 +840,10 @@ type
     procedure RegisterLineEndingCommand(AIndex: Integer);
     { a file the IDE makes (a new unit, form, program): its text with Options' line ending }
     procedure WriteSourceFile(const AFileName, AText: string);
-    { plugins: <exe>\plugins\*.dll (Ide.ToolsApi), and their menu items in the menus }
+    { what adds to the IDE: the experts, then the plugins of <exe>\plugins\*.dll (Ide.ToolsApi) }
     procedure LoadPlugins;
+    { the IDE's experts on disk: each <exe>\experts\<name>\*.fpl, loaded or not. A folder put there is one more }
+    function ExpertFiles: TArray<string>;
     procedure BuildMenu;
     procedure BuildToolBar;
     procedure FillCodeTools(AMode: Integer);
@@ -1099,6 +1100,7 @@ type
     { a package taken out again: its components off the palette, the package unloaded; False while an open
       form uses one of them (Delphi refuses then too) }
     function UninstallDesignPackage(const AFileName: string): Boolean;
+    procedure UnloadWithExperts(const APackage: TInstalledPackage);
     { the open designs with a component of the package loaded at AHandle }
     function DesignsUsingPackage(AHandle: HMODULE): TArray<TDesign>;
     { a build of the active project: the installed packages it makes (under its folder) unloaded before - the
@@ -1894,7 +1896,6 @@ begin
       TObjectInspector(AInspector).OnGetEditorClass := DesignShell.InspectorEditorClass;
     end;
   StartPage := TIdeStartPage.Create(Self);
-  ApiClient := TIdeApiClient.Create(Self);
   ServiceRoutes := TIdeServiceRoutes.Create(Self);
   ModelViewer := TIdeModelViewer.Create(Self);
   { files dropped from Explorer open }
@@ -2641,9 +2642,50 @@ begin
   Result := procedure(ASender: TObject) begin RunCommandFromScreen(AId); end;
 end;
 
+{ a file in a ';' list of files (Options.DisabledPackages) }
+function PackageListed(const AList, AFileName: string): Boolean;
+begin
+  Result := False;
+  for var Listed in AList.Split([';']) do
+    if SameText(Listed, AFileName) then
+      Exit(True);
+end;
+
+function ExpertsFolder: string;
+begin
+  Result := ExtractFilePath(ParamStr(0)) + 'experts\';
+end;
+
+{ one of the IDE's experts: on the packages' list always, turned off but not removed }
+function IsExpertFile(const AFileName: string): Boolean;
+begin
+  Result := AFileName.StartsWith(ExpertsFolder, True);
+end;
+
+function TIdeShell.ExpertFiles: TArray<string>;
+begin
+  Result := nil;
+  if not DirectoryExists(ExpertsFolder) then
+    Exit;
+  for var Folder in TDirectory.GetDirectories(ExpertsFolder) do
+    Result := Result + TDirectory.GetFiles(Folder, '*.fpl');
+  TArray.Sort<string>(Result);
+end;
+
 procedure TIdeShell.LoadPlugins;
 begin
   IdeLanguage := function: string begin Result := CurrentLangCode; end;
+  for var Expert in ExpertFiles do
+    if not PackageListed(Options.DisabledPackages, Expert) then
+    begin
+      var Failure := InstallDesignPackage(Expert);
+      if Failure <> '' then
+      begin
+        Log(ExtractFileName(Expert) + ': ' + Failure, okError);
+        { in Component > Install Packages, with the reason }
+        KeepWaiting(Expert, Failure);
+      end;
+    end;
   var Folder := ExtractFilePath(ParamStr(0)) + 'plugins';
   if not DirectoryExists(Folder) then
     Exit;
@@ -3929,7 +3971,7 @@ begin
   else if AWhen = 'folder' then
     Result := FFolder <> ''
   else if AWhen = 'saveable' then
-    Result := Assigned(Design) or Assigned(Code) or ApiClient.Owns(Tabs.ActivePage)
+    Result := Assigned(Design) or Assigned(Code)
   else if AWhen = 'file' then
     Result := Assigned(Design) or Assigned(Code)
   else if AWhen = 'modified' then
@@ -3938,7 +3980,7 @@ begin
     var PageDesign := FormDesigner.DesignOnPage(Tabs.ActivePage);
     var PageCode := ActiveEditor;
     Result := (Assigned(PageDesign) and PageDesign.Modified) or (Assigned(PageCode) and PageCode.Modified) or
-      (ApiClient.Owns(Tabs.ActivePage) and ApiClient.Modified) or (Assigned(PageDesign) and Inspector.EditChanged);
+      (Assigned(PageDesign) and Inspector.EditChanged);
   end
   else if AWhen = 'code' then
     Result := Assigned(Code)
@@ -5113,13 +5155,6 @@ begin
 
   Router.Route('tools.templateLibraries', procedure begin ShowTemplateLibraries(Self); end);
   Router.Route('tools.repository', procedure begin ShowRepository(Self); end);
-  Router.Route('tools.apiClient.show', procedure begin ApiClient.Show; end);
-  Router.Route('tools.apiClient.new', procedure begin ApiClient.NewCollection; end);
-  Router.Route('tools.apiClient.open', procedure begin ApiClient.OpenCollection; end);
-  Router.Route('tools.apiClient.importFile', procedure begin ApiClient.ImportFile; end);
-  Router.Route('tools.apiClient.environments', procedure begin ApiClient.EditEnvironments; end);
-  Router.Route('tools.apiClient.run', procedure begin ApiClient.Run; end);
-  Router.Route('tools.apiClient.importCurl', procedure begin ApiClient.ImportCurl; end);
   Router.Route('tools.serviceRoutes', procedure begin ServiceRoutes.Show; end);
   Router.Route('view.dataExplorer', procedure begin RefreshDataExplorer; ViewPanel('dataExplorer'); end);
   Router.Route('view.testExplorer', procedure begin ViewPanel('tests'); if (Testing.Entries.Count = 0) and not Testing.IsBusy then Testing.RefreshTests; end);
@@ -6193,8 +6228,6 @@ begin
   for var Open in FormDesigner.Designs do
     if Open.Modified then
       FormDesigner.SaveDesign(Open);
-  if ApiClient.Modified then
-    ApiClient.Save;
   Git.GitRefresh;
 end;
 
@@ -7980,7 +8013,7 @@ begin
   for var Open in FormDesigner.Designs do
     if Open.Modified then
       Exit(True);
-  Result := ApiClient.Modified;
+  Result := False;
 end;
 
 function TIdeShell.CanActivateNode(ANode: TTreeNode): Boolean;
@@ -8047,6 +8080,8 @@ end;
 
 destructor TIdeShell.Destroy;
 begin
+  { while the IDE's services are all there }
+  ReleaseExpertsOf;
   SetOutsideGuard(nil);
   SetCommandRunObserver(nil);
   SetCommandContext(nil);
@@ -8078,7 +8113,6 @@ begin
   FormDesigner.Free;
   StartPage.Free;
   FreeAndNil(StatusLine);
-  ApiClient.Free;
   ServiceRoutes.Free;
   FreeAndNil(ModelViewer);
   MacroLibrary.Free;
@@ -13641,6 +13675,23 @@ begin
   end;
 end;
 
+{ the texts beside a package (lang\<code>.lang), read now and with every change of the language }
+function PackageTexts(const AFileName: string): string;
+begin
+  Result := ExtractFilePath(AFileName) + 'lang';
+end;
+
+procedure AddPackageTexts(const AFileName: string);
+begin
+  var Folder := PackageTexts(AFileName);
+  if not DirectoryExists(Folder) then
+    Exit;
+  TLang.Instance.AddFolder(Folder);
+  var Current := TPath.Combine(Folder, CurrentLangCode + '.lang');
+  if FileExists(Current) then
+    LoadLangFile(Current);
+end;
+
 { a design package's Register procedures (its REGPROCS table), RegisterComponents onto the palette; the classes they
   registered }
 function RunRegisterProcs(AHandle: HMODULE): TArray<TClass>;
@@ -13653,9 +13704,13 @@ begin
   Classes.RegisterComponentsProc := IdeRegisterComponents;
   GRegistered := nil;
   try
-    for var Index := 1 to Table^.Count do
-      if Assigned(Table^.Procs[Index].Proc) then
-        Table^.Procs[Index].Proc();
+    { what they add to the IDE itself (RegisterIdeExpert) is the package's }
+    RegisterExpertsOf(AHandle, procedure
+      begin
+        for var Index := 1 to Table^.Count do
+          if Assigned(Table^.Procs[Index].Proc) then
+            Table^.Procs[Index].Proc();
+      end);
   finally
     Classes.RegisterComponentsProc := Before;
     Result := GRegistered;
@@ -13729,7 +13784,8 @@ begin
   if Mismatch <> '' then
     Exit(Format(SRes(@SPackageAbiMismatch), [ChangeFileExt(ExtractFileName(AFileName), ''), Mismatch]));
   { the IDE's core packages are protected: no second copy of one of their units }
-  var Conflict := CorePackageConflicts(AFileName);
+  { (the IDE's own experts are made with it: not looked through at each start) }
+  var Conflict := if IsExpertFile(AFileName) then '' else CorePackageConflicts(AFileName);
   if Conflict <> '' then
     Exit(Format(SRes(@SPackageCoreConflict), [ChangeFileExt(ExtractFileName(AFileName), ''), Conflict]));
   var Package := Default(TInstalledPackage);
@@ -13741,7 +13797,23 @@ begin
     on E: Exception do
       Exit(E.Message);
   end;
-  Package.Components := RunRegisterProcs(Package.Handle);
+  AddPackageTexts(AFileName);
+  try
+    Package.Components := RunRegisterProcs(Package.Handle);
+  except
+    { half an expert is none }
+    on E: Exception do
+    begin
+      Result := E.Message;
+      ReleaseExpertsOf(Package.Handle);
+      TLang.Instance.RemoveFolder(PackageTexts(AFileName));
+    end;
+  end;
+  if Result <> '' then
+  begin
+    UnloadPackage(Package.Handle);
+    Exit;
+  end;
   InstalledPackages := InstalledPackages + [Package];
   KeepWaiting(AFileName, '');
   FormDesigner.FillPalette;
@@ -13797,15 +13869,6 @@ begin
     Exit;
   for var Source in Sources do
     BuildAndInstallPackage(Source);
-end;
-
-{ a file in a ';' list of files (Options.DisabledPackages) }
-function PackageListed(const AList, AFileName: string): Boolean;
-begin
-  Result := False;
-  for var Listed in AList.Split([';']) do
-    if SameText(Listed, AFileName) then
-      Exit(True);
 end;
 
 function TIdeShell.PlatformDesignFiles: TArray<string>;
@@ -13873,6 +13936,20 @@ begin
       end;
 end;
 
+{ the package unloaded, what its experts added to the IDE before it }
+procedure TIdeShell.UnloadWithExperts(const APackage: TInstalledPackage);
+begin
+  var HadExperts := HasExperts(APackage.Handle);
+  ReleaseExpertsOf(APackage.Handle);
+  TLang.Instance.RemoveFolder(PackageTexts(APackage.FileName));
+  UnloadPackage(APackage.Handle);
+  if HadExperts then
+  begin
+    BuildMenu;
+    BuildToolBar;
+  end;
+end;
+
 function TIdeShell.TakeOutProjectPackages: TArray<TTakenPackage>;
 begin
   Result := nil;
@@ -13891,7 +13968,7 @@ begin
     Palette.SetClasses(nil, nil, nil);
     if Inspector.Component <> nil then
       Inspector.Component := nil;
-    UnloadPackage(Installed.Handle);
+    UnloadWithExperts(Installed);
     Delete(InstalledPackages, Index, 1);
     Result := Result + [Taken];
   end;
@@ -13941,10 +14018,13 @@ begin
     if Length(DesignsUsingPackage(PackageHandle)) > 0 then
       Exit;
   end;
+  { unsaved work in an expert's window }
+  if not ExpertsCanClose(PackageHandle) then
+    Exit;
   Palette.SetClasses(nil, nil, nil);
   if Inspector.Component <> nil then
     Inspector.Component := nil;
-  UnloadPackage(PackageHandle);
+  UnloadWithExperts(InstalledPackages[At]);
   Delete(InstalledPackages, At, 1);
   FormDesigner.FillPalette;
   Result := True;
@@ -14044,7 +14124,7 @@ begin
           PathLabel.Caption := WaitingReason(Rows[At].FileName);
         if Assigned(Remove) then
         begin
-          Remove.Enabled := (At >= 0) and not Rows[At].Platform_;
+          Remove.Enabled := (At >= 0) and not Rows[At].Platform_ and not IsExpertFile(Rows[At].FileName);
           Tools.Invalidate;
         end;
       end;
@@ -14091,7 +14171,7 @@ begin
     Remove := AddListTool(Tools, 'trash', SRes(@SPackagesRemove), procedure
       begin
         var At := Chosen();
-        if (At < 0) or Rows[At].Platform_ then
+        if (At < 0) or Rows[At].Platform_ or IsExpertFile(Rows[At].FileName) then
           Exit;
         Delete(Rows, At, 1);
         List.DeleteAndSelectNext;
@@ -14135,7 +14215,7 @@ begin
       List.SelectedIndex := 0;
       ShowChosen();
     end;
-    Remove.Enabled := (Rows <> nil) and not Rows[0].Platform_;
+    ShowChosen();
     if Dialog.ShowModal <> mrOk then
       Exit;
     var Paths: TArray<string> := nil;
@@ -14318,10 +14398,13 @@ end;
 procedure TIdeShell.SaveInstalledPackages;
 begin
   var Files: TArray<string> := nil;
+  { the experts are found where they are }
   for var Installed in InstalledPackages do
-    Files := Files + [Installed.FileName];
+    if not IsExpertFile(Installed.FileName) then
+      Files := Files + [Installed.FileName];
   for var Waiting in WaitingPackages do
-    Files := Files + [Waiting.FileName];
+    if not IsExpertFile(Waiting.FileName) then
+      Files := Files + [Waiting.FileName];
   Options.Packages := string.Join(';', Files);
   Settings.SaveOptions;
 end;
@@ -14656,11 +14739,6 @@ end;
 
 procedure TIdeShell.SavePage(APage: TPageTabSheet);
 begin
-  if ApiClient.Owns(APage) then
-  begin
-    ApiClient.Save;
-    Exit;
-  end;
   { the unit and its form together, as Delphi saves them }
   var Design := FormDesigner.DesignOnPage(APage);
   var Editor := EditorOnPage(APage);
@@ -14776,8 +14854,6 @@ begin
   if SavesAsked then
     Exit;
   FinishInspectorEdit;
-  if ApiClient.Owns(APage) then
-    Exit(ApiClient.ConfirmSave);
   if Vcl.Base.Forms.Application.Unattended then
     Exit;
   var Design := FormDesigner.DesignOnPage(APage);
@@ -14801,6 +14877,8 @@ begin
     if not ConfirmSavePage(Tabs.Pages[Index]) then
       Exit;
   if not LanguageEditor.ConfirmSave then
+    Exit;
+  if not ExpertsCanClose then
     Exit;
   ACanClose := True;
 end;
@@ -14840,8 +14918,6 @@ begin
     StartPage.WelcomeTab := nil;
     StartPage.Welcome := nil;
   end;
-  if ApiClient.Owns(Page) then
-    ApiClient.Closed;
   if ServiceRoutes.Owns(Page) then
     ServiceRoutes.Closed;
   var BackPage: TPageTabSheet := nil;
@@ -14910,11 +14986,6 @@ end;
 
 procedure TIdeShell.SaveActiveAs;
 begin
-  if ApiClient.Owns(Tabs.ActivePage) then
-  begin
-    ApiClient.SaveAs;
-    Exit;
-  end;
   var Page := Tabs.ActivePage;
   var Editor := EditorOnPage(Page);
   if (Editor = nil) and (FormDesigner.DesignOnPage(Page) = nil) then

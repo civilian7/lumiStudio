@@ -51,6 +51,7 @@ DESCRIPTIONS = {
     'vclphonelink': ('같은 네트워크의 휴대폰과 주고받기: 주소의 QR 코드와 상태', 'A phone in the same network: the QR code of its address and its state'),
     'vcllauncher': ('앱 업데이트: 런처, 새 버전 알림, 제목 표시줄의 프로그램 칩과 언어·테마 버튼', "An application's updates: the launcher, the notice of a new version, the title bar's program chip, language and theme buttons"),
     'designide': ('폼 디자이너', 'The form designer'),
+    'APIClient': ('API 클라이언트: HTTP 요청 보내기와 검사', 'The API client: HTTP requests sent and checked'),
     'idectrls': ('IDE 전용 컨트롤: 도구 팔레트, 폼 디자인 영역', 'The IDE\'s own controls: the tool palette, the form design area'),
 }
 # the IDE's own packages (not a dcl): where their .fpk is
@@ -111,6 +112,11 @@ def main():
         packages[fpk.stem] = (fpk.parent, DESCRIPTIONS[runtime])
     for name, folder in IDE_PACKAGES.items():
         packages[name] = (ROOT / folder, DESCRIPTIONS[name])
+
+    # the IDE's experts: a folder each
+    for fpk in sorted((ROOT / 'source' / 'Experts').glob('*/*.fpk')):
+        assert fpk.stem in DESCRIPTIONS, 'no description: ' + fpk.stem
+        packages[fpk.stem] = (fpk.parent, DESCRIPTIONS[fpk.stem])
 
     for name, (folder, (korean, english)) in packages.items():
         fpk = (folder / (name + '.fpk')).read_text(encoding='utf-8-sig')
