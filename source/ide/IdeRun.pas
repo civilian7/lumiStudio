@@ -43,6 +43,8 @@ type
     ProfileEvents: TStringList;
     ProfiledProgram: string;
     Running: TStartedProgram;
+    { the build output Running was started for: another project may have been built since }
+    RunningOutput: string;
     LastRunExitCode: Integer;
     MinimizedForRun: Boolean;
     { the Run panel: a console program and one for Linux run here, their output and exit code stay until the next one;
@@ -654,7 +656,7 @@ procedure TIdeRun.RunProgram;
 begin
   if Assigned(Running) and Running.Running then
   begin
-    Shell.Log(SRes(@SLogRunBusy, [ExtractFileName(Shell.LastOutput)]), okWarning);
+    Shell.Log(SRes(@SLogRunBusy, [ExtractFileName(RunningOutput)]), okWarning);
     Exit;
   end;
   FreeAndNil(Running);
@@ -727,6 +729,7 @@ begin
   finally
     StopLeakReport;
   end;
+  RunningOutput := Shell.LastOutput;
   LastRunExitCode := -1;
   Shell.Log(SRes(@SLogRun, [ExtractFileName(Shell.LastOutput)]));
   EmitEvent('run.started', ['program', Shell.LastOutput, 'pid', Integer(Running.ProcessID)]);
@@ -757,7 +760,7 @@ begin
   if Assigned(Running) and Running.Running then
   begin
     Running.Terminate(1);
-    Shell.Log(SRes(@SLogReset, [ExtractFileName(Shell.LastOutput)]));
+    Shell.Log(SRes(@SLogReset, [ExtractFileName(RunningOutput)]));
   end;
 end;
 
@@ -767,9 +770,9 @@ begin
   if Assigned(Running) and not Running.Running then
   begin
     LastRunExitCode := Running.ExitCode;
-    Shell.Log(SRes(@SLogRunEnded, [ExtractFileName(Shell.LastOutput), LastRunExitCode]),
+    Shell.Log(SRes(@SLogRunEnded, [ExtractFileName(RunningOutput), LastRunExitCode]),
       if LastRunExitCode = 0 then okInfo else okError);
-    EmitEvent('run.ended', ['program', Shell.LastOutput, 'exitCode', LastRunExitCode]);
+    EmitEvent('run.ended', ['program', RunningOutput, 'exitCode', LastRunExitCode]);
     if IsInTerminal then
       TerminalEnded(LastRunExitCode);
     FreeAndNil(Running);

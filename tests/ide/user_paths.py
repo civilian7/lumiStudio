@@ -1431,6 +1431,35 @@ end.
     return wrong(until(lambda: os.path.exists(said) and disk(said) == 'park', 10), 'let go by the debugger, it gets no answer')
 
 
+def program_of_another_project(ide):
+    """a program runs on while another project is opened and built: it keeps its name until it ends"""
+    def project_of(name, text):
+        folder = os.path.join(project, name)
+        os.makedirs(folder)
+        write(os.path.join(folder, name + '.lumiproj'), '{ "main": "%s.fpr", "paths": ["."] }\n' % name)
+        write(os.path.join(folder, name + '.fpr'), "program %s;\n\n{$APPTYPE CONSOLE}\n\nbegin\n  %s;\nend.\n" % (name, text))
+        return folder
+
+    def running():
+        state = ide.call('run.state')
+        return os.path.basename(state['program']) if state['running'] else ''
+
+    ide.call('ide.openFolder', path=project_of('First', 'ReadLn'))
+    ide.call('run.withoutDebugging')
+    if not until(lambda: running() == 'First.exe', 60):
+        return 'it does not start: %s' % json.dumps(ide.call('messages.list'), ensure_ascii=False)[:400]
+    time.sleep(1.5)
+    ide.type('a')
+    ide.call('ide.openFolder', path=project_of('Second', "WriteLn('b')"))
+    ide.call('ide.build')
+    if running() != 'First.exe':
+        return 'the program that runs is said to be ' + running()
+    ide.press('Ctrl+F2')
+    if not until(lambda: not running(), 10):
+        return 'Ctrl+F2 does not end it'
+    return wrong(until(lambda: any('First.exe 끝남' in r['name'] for r in ide.look())), 'its end is not told under its name')
+
+
 def talk_in_the_run_panel_linux(ide):
     return talk_in_the_run_panel(ide, 'linux64')
 
@@ -1459,7 +1488,7 @@ def project_file_being_written(ide):
             return 'the IDE does not wait for it: %s %s' % (ide.question(), str(info)[:200])
 
 
-PATHS = [new_dialog_with_a_name, project_file_being_written, rename_the_open_project_folder, first_program, status_of_what_is_in_front, api_client_expert, target_platform, talk_in_the_run_panel, talk_in_the_run_panel_linux, review_reverts_a_file, review_reverts_one_change, review_keeps_unsaved_text,
+PATHS = [new_dialog_with_a_name, project_file_being_written, rename_the_open_project_folder, first_program, status_of_what_is_in_front, api_client_expert, target_platform, talk_in_the_run_panel, program_of_another_project, talk_in_the_run_panel_linux, review_reverts_a_file, review_reverts_one_change, review_keeps_unsaved_text,
          review_added_and_deleted, review_brings_line_breaks_back,
          page_control_keeps_its_look, unit_of_a_new_component, close_a_changed_form, assistant_again, windows_by_key, rename_in_the_code, property_words, sql_id_by_key, debugging, menu_designer, keys_with_nothing_to_do, leave_a_property_with_f12, save_typed_code, save_after_undo, save_form_from_its_code, save_code_from_its_form, save_all_files,
          save_leaves_other_files, save_in_second_window, typing_on_the_form, typing_after_a_tab_change,
