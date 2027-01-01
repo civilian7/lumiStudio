@@ -117,6 +117,11 @@ begin
   Result := False;
   AFirst := -1;
   ALast := -1;
+  { a component of this form before an 'inherited' entry of the same name (a frame's control set on the form) }
+  var Own := False;
+  for var I := 0 to Lines.Count - 1 do
+    if not Inside[I] and (Lines[I].Trim.StartsWith(AName + ':', True)) then
+      Own := True;
   for var I := 0 to Lines.Count - 1 do
   begin
     var Line := Lines[I].Trim;
@@ -126,7 +131,11 @@ begin
     if Line.StartsWith('form ') then
       Line := Copy(Line, 6, MaxInt)
     else if Line.StartsWith('inherited ') then
+    begin
+      if Own then
+        Continue;
       Line := Copy(Line, 11, MaxInt);
+    end;
     var Name := Copy(Line, 1, Length(Line) - 1).Trim;
     var Colon := Pos(':', Name);
     if Colon > 0 then
@@ -451,7 +460,11 @@ begin
     var Target := Change.S['name'];
     if Change.Contains('parent') then
       Report.Add(Target + ': moved into another container, not applied');
-    Apply(Form, Change, SameText(Target, Name), Target, Report);
+    { a frame's own control (Frame1.Edit1): its place and texts are in the frame's form file }
+    if Pos('.', Target) > 0 then
+      Report.Add(Target + ': a control of a frame, change it in the frame''s own form')
+    else
+      Apply(Form, Change, SameText(Target, Name), Target, Report);
   end;
   for var I := 0 to Doc.A['removed'].Count - 1 do
     Report.Add(Doc.A['removed'].S[I] + ': deleted in Figma, left in the form (delete it in the designer)');

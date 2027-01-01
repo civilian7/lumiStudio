@@ -11,7 +11,7 @@ uses
   Vcl.Base.Controls;
 {$ENDREGION}
 
-{ AForm and the named controls it owns (a frame's too) as JSON; non-visual components are left out }
+{ AForm and the named controls it owns, and a frame's as Frame1.Edit1, as JSON; non-visual components are left out }
 function FormAsFigmaJson(AForm: TControl): string;
 
 implementation
@@ -48,17 +48,22 @@ begin
   Result := 'box';
 end;
 
-{ by name: a unit that knows frames would tie this one into the forms' own units }
-function IsFrame(AComponent: TComponent): Boolean;
+{ The name AControl has in the export: its own for a control of AForm, 'Frame1.Edit1' for one a frame on the form
+  declares; '' for what a control makes inside itself and for a designer's tile }
+function NameIn(AForm, AControl: TControl): string;
 begin
-  var Current: TClass := if Assigned(AComponent) then AComponent.ClassType else nil;
-  while Assigned(Current) do
+  Result := AControl.Name;
+  var Owner := AControl.Owner;
+  if (Result = '') or (Owner = AForm) then
+    Exit;
+  { a frame's control is a published field of the frame }
+  if (Owner is TControl) and (Owner.FieldAddress(Result) <> nil) then
   begin
-    if SameText(string(Current.ClassName), 'TCustomFrame') then
-      Exit(True);
-    Current := Current.ClassParent;
+    var Outer := NameIn(AForm, TControl(Owner));
+    if Outer <> '' then
+      Exit(Outer + '.' + Result);
   end;
-  Result := False;
+  Result := '';
 end;
 
 function TextProperty(AInstance: TObject; const AName: string): string;
@@ -123,7 +128,7 @@ procedure AddChildren(AForm: TControl; AInto: TJsonArray; AParent: TControl; AX,
 function NodeOf(AForm, AControl: TControl; AX, AY: Single): TJsonObject;
 begin
   Result := TJsonObject.Create;
-  Result.S['name'] := AControl.Name;
+  Result.S['name'] := NameIn(AForm, AControl);
   Result.S['class'] := string(AControl.ClassName);
   Result.S['kind'] := KindOf(AControl);
   Result.I['x'] := Round(AControl.Left + AX);
@@ -171,8 +176,7 @@ begin
   for var I := 0 to AParent.ChildCount - 1 do
   begin
     var Child := AParent.Children[I];
-    { a designer's tile for a non-visual component has no name }
-    if (Child.Name <> '') and ((Child.Owner = AForm) or IsFrame(Child.Owner)) then
+    if NameIn(AForm, Child) <> '' then
       AInto.Add(NodeOf(AForm, Child, AX, AY))
     else
       AddChildren(AForm, AInto, Child, AX + Child.Left, AY + Child.Top);

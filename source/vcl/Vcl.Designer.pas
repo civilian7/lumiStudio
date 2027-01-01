@@ -190,6 +190,8 @@ type
     FOnContextMenu: TDesignContextEvent;
     FStartLeft, FStartTop, FStartWidth, FStartHeight: Single;
     FInherited: TStringList;
+    FBatch: Integer;
+    FBatchChanged: Boolean;
     FGrid: Single;
     FOnChange: TNotifyEvent;
     FDesigned: TDesignedForm;
@@ -285,6 +287,11 @@ type
     { a dotted frame }
     procedure PaintDesignFrame(AControl: TControl; ACanvas: TCanvas); override;
     procedure Modified; override;
+    { Holds back the change notice until the matching EndChange, so that a command made of several edits is one step
+      of Undo. Calls may be nested }
+    procedure BeginChange;
+    { ends BeginChange; the last one gives the notice if anything changed }
+    procedure EndChange;
     function GetRoot: TComponent; override;
     function IsInheritedComponent(AComponent: TComponent): Boolean; override;
     function Dragging: Boolean; override;
@@ -1822,8 +1829,28 @@ begin
   Result := FOnItemRect(Self, FItemOwner, FSelectedItem, ItemLeft, ItemTop, ItemWidth, ItemHeight);
 end;
 
+procedure TFormDesigner.BeginChange;
+begin
+  Inc(FBatch);
+end;
+
+procedure TFormDesigner.EndChange;
+begin
+  Dec(FBatch);
+  if (FBatch = 0) and FBatchChanged then
+  begin
+    FBatchChanged := False;
+    NotifyChange;
+  end;
+end;
+
 procedure TFormDesigner.NotifyChange;
 begin
+  if FBatch > 0 then
+  begin
+    FBatchChanged := True;
+    Exit;
+  end;
   FollowRenames;
   KeepInCells;
   if Assigned(FSelectedItem) and not ItemSelectedStillThere then

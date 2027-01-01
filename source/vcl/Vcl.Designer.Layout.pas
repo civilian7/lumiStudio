@@ -29,9 +29,11 @@ procedure PickControls(ADesigner: TFormDesigner; APick: TDesignPick);
 function AttachLabels(ADesigner: TFormDesigner): Integer;
 { tab order down and across, in the selected container (else the form) and the containers in it }
 procedure TabOrderByPlace(ADesigner: TFormDesigner);
-{ a new AClassName (TPanel, TGroupBox) around the selected controls of one parent, which move into it }
+{ a new AClassName (TPanel, TGroupBox) around the selected controls of one parent, which move into it. Inherited
+  controls and tab sheets stay where they are: a form file cannot say a new parent for the first, and a sheet is a
+  page of its page control. One step of Undo }
 procedure WrapSelection(ADesigner: TFormDesigner; const AClassName: string);
-{ the selected container (else the form) just large enough for what is in it }
+{ the selected container (else the form) just large enough for what is in it; an empty selected container: nothing }
 procedure FitToContents(ADesigner: TFormDesigner);
 { the first selected control's place and size, kept for the two below }
 procedure CopyControlBounds(ADesigner: TFormDesigner);
@@ -51,6 +53,10 @@ uses
   Vcl.Controls,
   Vcl.Labels,
   Vcl.FormFile,
+  Vcl.PageControl,
+  Vcl.Panel,
+  Vcl.CheckControls,
+  Vcl.ScrollBox,
   Vcl.Base.Controls,
   Vcl.WinControls;
 {$ENDREGION}
@@ -66,6 +72,13 @@ function HolderOf(AContainer: TControl): TControl;
 begin
   var Holder := FormChildParent(AContainer);
   Result := if Holder is TControl then TControl(Holder) else AContainer;
+end;
+
+{ Whether AControl is one to put others in. TControl.AcceptsControls does not say it: it is True for an edit too }
+function IsBox(AControl: TControl): Boolean;
+begin
+  Result := (AControl is TCustomPanel) or (AControl is TCustomGroupBox) or (AControl is TScrollBox) or
+    (AControl is TPageControl) or (AControl is TPageTabSheet);
 end;
 
 { the selected controls: not the form, not a non-visual component's tile }
@@ -225,8 +238,8 @@ begin
         Continue;
       if Assigned(Own) and (Other <> Own) then
         Continue;
-      { an input: one that takes the focus }
-      if not TWinControl(Other).TabStop then
+      { an input: one that takes the focus and is not a container of others }
+      if not TWinControl(Other).TabStop or IsBox(Other) then
         Continue;
       var Across := (Caption.Top < Other.Top + Other.Height) and (Caption.Top + Caption.Height > Other.Top);
       var Down := (Caption.Left < Other.Left + Other.Width) and (Caption.Left + Caption.Width > Other.Left);
@@ -279,7 +292,7 @@ end;
 function Container(ADesigner: TFormDesigner): TControl;
 begin
   Result := ADesigner.Selected;
-  if (Result = nil) or (Result is TComponentTile) or (Length(DesignedChildren(ADesigner, Result)) = 0) then
+  if (Result = nil) or (Result is TComponentTile) or (Length(DesignedChildren(ADesigner, HolderOf(Result))) = 0) then
     Result := ADesigner.Form;
 end;
 
@@ -323,7 +336,10 @@ const
   MARGIN = 8;
   CAPTION_ROOM = 20;
 begin
-  var All := Picked(ADesigner);
+  var All: TArray<TControl> := nil;
+  for var Control in Picked(ADesigner) do
+    if not ADesigner.IsInherited(Control) and not (Control is TPageTabSheet) then
+      All := All + [Control];
   if ADesigner.Locked or (Length(All) = 0) then
     Exit;
   var BoxClass := GetClass(AClassName);
@@ -345,6 +361,8 @@ begin
       Bottom := Max(Bottom, Control.Top + Control.Height);
     end;
   var Above := if SameText(AClassName, 'TGroupBox') then CAPTION_ROOM else MARGIN;
+  ADesigner.BeginChange;
+  defer ADesigner.EndChange;
   var Box := ADesigner.AddControl(TControlClass(BoxClass), if Parent = ADesigner.Form then nil else Parent,
     Left - MARGIN, Top - Above);
   Box.SetBounds(Left - MARGIN, Top - Above, Right - Left + 2 * MARGIN, Bottom - Top + Above + MARGIN);
@@ -371,7 +389,11 @@ const
 begin
   if ADesigner.Locked then
     Exit;
+  var Selected := ADesigner.Selected;
   var Box := Container(ADesigner);
+  { an empty container chosen: not the form in its place }
+  if Assigned(Selected) and (Selected <> Box) and IsBox(Selected) then
+    Exit;
   var Holder := HolderOf(Box);
   var Right: Single := 0;
   var Bottom: Single := 0;
