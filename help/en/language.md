@@ -125,3 +125,26 @@ The name of the calling routine and its line are filled in where the routine is 
 - `A = B` compares records field by field. A record with a variant part needs an operator of its own.
 - `Draw('a', Height := 5)` names the parameter an argument is for.
 - If something in `T.Create(...) with (...)` or in the brackets raises an exception, the object created there is freed and the exception goes on. An object that existed before is not freed.
+
+## Handing over a new object
+
+Give a new object to something that keeps and frees it, such as a `TObjectList`, after the `with (...)`.
+
+```pascal
+var Foo := TFoo.Create with (Name := 'a', Size := 3);
+Items.Add(Foo);
+```
+
+If a method in the brackets puts the object into a list, as in `with (Register(Items), Size := 3)`, and a later entry raises an exception, the object is freed and the list still has it. The compiler does not report this.
+
+## Not possible yet
+
+Each of these is a compile error.
+
+| Not possible | Instead |
+|---|---|
+| `[1, 2] with (Add(3))` | Put the list into a variable, then `L.Add(3)` |
+| `GetList()[^1]` | `var A := GetList;`, then `A[^1]` |
+| `yield` inside `try..except`, a `finally` part, a lambda or a nested routine | Put the value into a variable and `yield` it outside the block. The `try` part of `try..finally` is fine. |
+| `=` for records with a variant part | Declare `operator =` |
+| Naming a parameter of a generic routine without its type: `Twice(Value := 5)` | `Twice<Integer>(Value := 5)` |

@@ -59,6 +59,8 @@ function TOrder.Total: Currency => Price * Qty;                 // the class dec
 ```
 
 - An exception in `T.Create(...) with (...)` or in `[...]` frees the object created there; no `try` is needed for it.
+- Hand a new object to an owner (`Items.Add(Foo)`) after its `with (...)`, not inside it: if a later entry raises, the owner keeps a freed object.
+- Compile errors, with what to write instead: `[1, 2] with (...)` and `GetList()[^1]` (use a variable first); `yield` in `try..except`, `finally`, a lambda or a nested routine (yield behind the block); `=` for a record with a variant part (declare `operator =`); `Twice(Value := 5)` of a generic routine (`Twice<Integer>(Value := 5)`).
 - `yield Value;` in a function that returns `IEnumerable<T>` gives the elements one by one; its body runs while a `for ... in` reads.
 - `A = B` compares two records field by field.
 - `procedure Log(const Msg: string; const Who: string = CallerMemberName)`: also `CallerFileName`, `CallerLineNumber`.

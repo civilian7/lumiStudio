@@ -125,3 +125,26 @@ procedure Log(const Msg: string; const Who: string = CallerMemberName;
 - `A = B`로 레코드를 필드마다 비교합니다. 가변부가 있는 레코드는 연산자를 선언해야 합니다.
 - `Draw('a', Height := 5)`처럼 매개변수 이름을 적어 넘길 수 있습니다.
 - `T.Create(...) with (...)`나 대괄호 안에서 예외가 나면 그때 만든 객체를 해제하고 예외를 그대로 전달합니다. 전부터 있던 객체는 해제하지 않습니다.
+
+## 새 객체를 넘길 때
+
+새로 만든 객체를 가지고 있다가 해제할 곳(`TObjectList` 등)에는 `with (...)`가 끝난 뒤에 넘기십시오.
+
+```pascal
+var Foo := TFoo.Create with (Name := 'a', Size := 3);
+Items.Add(Foo);
+```
+
+`with (Register(Items), Size := 3)`처럼 괄호 안의 메서드가 객체를 목록에 넣고 그다음 항목에서 예외가 나면, 객체는 해제되고 목록에는 해제된 객체가 남습니다. 컴파일러는 이것을 알려 주지 않습니다.
+
+## 아직 안 되는 것
+
+아래는 모두 컴파일 오류가 납니다.
+
+| 안 되는 것 | 대신 쓰는 방법 |
+|---|---|
+| `[1, 2] with (Add(3))` | 목록을 변수에 받은 뒤 `L.Add(3)` |
+| `GetList()[^1]` | `var A := GetList;` 다음에 `A[^1]` |
+| `try..except`, `finally` 부분, 람다, 중첩 루틴 안의 `yield` | 값을 변수에 담고 블록 밖에서 `yield`. `try..finally`의 `try` 부분에서는 됩니다. |
+| 가변부가 있는 레코드의 `=` | `operator =`를 선언 |
+| `Twice(Value := 5)`처럼 제네릭 루틴의 타입을 생략하고 매개변수 이름 적기 | `Twice<Integer>(Value := 5)` |
