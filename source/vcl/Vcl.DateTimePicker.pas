@@ -104,6 +104,8 @@ type
     FBeforeDateTime: TDateTime;
     FBeforeEmpty: Boolean;
     FBeforeShowsLastValue: Boolean;
+    { FDateTime came from ShowStored: MinDate and MaxDate leave it alone. And so it was when KeepEdit kept it }
+    FIsStored, FBeforeIsStored: Boolean;
     { The form file turned Checked off — a date read afterwards does not turn it on again. }
     FIsUncheckedInFile: Boolean;
     FShowCheckbox: Boolean;
@@ -240,6 +242,9 @@ type
     /// <summary>Empties the value and sets the date to start from when picking again (no OnChange).</summary>
     /// <param name="AStart">Value to start from when the field is filled again.</param>
     procedure ClearTo(AStart: TDateTime);
+    { Shows a value that comes from a record, exactly as it is (no OnChange): also one outside MinDate and MaxDate,
+      which hold for what is typed, picked or assigned to DateTime. It stays so until another value takes its place. }
+    procedure ShowStored(AValue: TDateTime);
     /// <summary>Rectangle of the check box. Empty rectangle if none.</summary>
     function  CheckBoxRect: TRect;
     // IAccessibleControl — UIA exposure (DateTimePicker: Value + calendar drop-down ExpandCollapse).
@@ -291,6 +296,8 @@ type
     ///   If AUser=True, additionally calls DoChange.
     /// </summary>
     procedure ApplyDateTime(AValue: TDateTime; AUser: Boolean);
+    { ApplyDateTime without the range }
+    procedure PutDateTime(AValue: TDateTime; AUser: Boolean);
     procedure KeepInRange;
     procedure SetMaxDate(AValue: TDate);
     procedure SetMinDate(AValue: TDate);
@@ -852,7 +859,22 @@ procedure TDateTimePicker.ClearTo(AStart: TDateTime);
 begin
   DropTyped;
   FDateTime := ClampDateTime(AStart);
+  FIsStored := False;
   ClearValue(False);
+  KeepEdit;
+end;
+
+procedure TDateTimePicker.ShowStored(AValue: TDateTime);
+begin
+  FDateTimeAssigned := True;
+  { the digits typed so far belong to the value before }
+  if AValue <> FDateTime then
+  begin
+    DropTyped;
+  end;
+
+  FIsStored := True;
+  PutDateTime(AValue, False);
   KeepEdit;
 end;
 
@@ -1085,10 +1107,11 @@ begin
   end;
 end;
 
-{ 범위를 좁히면 지금 날짜도 그 안으로 온다. 비운 칸은 빈 채로, 폼을 읽는 동안은 파일의 날짜를 둔다 }
+{ A narrower range brings the date into it. An empty field stays empty, the date of a form file stays while the form is
+  read, and what a record holds is not changed by showing it. }
 procedure TDateTimePicker.KeepInRange;
 begin
-  if not (csLoading in ComponentState) and Checked and (ClampDateTime(FDateTime) <> FDateTime) then
+  if not (csLoading in ComponentState) and Checked and not FIsStored and (ClampDateTime(FDateTime) <> FDateTime) then
     ApplyDateTime(FDateTime, False);
 end;
 
@@ -1111,15 +1134,21 @@ end;
 
 procedure TDateTimePicker.ApplyDateTime(AValue: TDateTime; AUser: Boolean);
 begin
+  FIsStored := False;
+  PutDateTime(ClampDateTime(AValue), AUser);
+end;
+
+procedure TDateTimePicker.PutDateTime(AValue: TDateTime; AUser: Boolean);
+begin
   var LSystemTime: TSystemTime;
-  DateTimeToSystemTime(ClampDateTime(AValue), LSystemTime);
+  DateTimeToSystemTime(AValue, LSystemTime);
   if not MsgSetDateTime(LSystemTime) then
   begin
     Exit;
   end;
 
   var LWasChecked := Checked;
-  FDateTime := ClampDateTime(AValue);
+  FDateTime := AValue;
   if not (FIsUncheckedInFile and (csLoading in ComponentState)) then
   begin
     FIsEmpty := False;
@@ -1660,6 +1689,7 @@ begin
   FBeforeDateTime := FDateTime;
   FBeforeEmpty := FIsEmpty;
   FBeforeShowsLastValue := FShowsLastValue;
+  FBeforeIsStored := FIsStored;
 end;
 
 function TDateTimePicker.UndoEdit: Boolean;
@@ -1678,6 +1708,12 @@ begin
   begin
     FDateTime := FBeforeDateTime;
     ClearValue(True, FBeforeShowsLastValue);
+  end
+  else
+  if FBeforeIsStored then
+  begin
+    FIsStored := True;
+    PutDateTime(FBeforeDateTime, True);
   end
   else
   begin

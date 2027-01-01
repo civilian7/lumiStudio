@@ -41,6 +41,7 @@ type
     procedure Mask_ChangedKeepsTheValue;
     procedure Required_EmptyIsNotFilled;
     procedure Typed_AndDeleted;
+    procedure Undo_BringsTheSelectedTextBack;
     procedure Deleted_FromTheMenu;
     procedure Cleared_TypesAgain;
     procedure Field_SavesNoUnderlines;
@@ -50,7 +51,7 @@ implementation
 
 procedure TMaskEditTests.RunBare;
 const
-  INPUT_TESTS = 'Typed_AndDeleted,Deleted_FromTheMenu,Cleared_TypesAgain,Field_SavesNoUnderlines';
+  INPUT_TESTS = 'Typed_AndDeleted,Undo_BringsTheSelectedTextBack,Deleted_FromTheMenu,Cleared_TypesAgain,Field_SavesNoUnderlines';
 begin
   if not RanOnOwnDesktop(Self, INPUT_TESTS) then
     inherited RunBare;
@@ -157,6 +158,21 @@ begin
   Chk.AreEqual('923-45  ', FEdit.Text);
   FEdit.Undo;
   Chk.AreEqual(' 23-45  ', FEdit.Text);
+end;
+
+{ the step was joined with the letter typed before it }
+procedure TMaskEditTests.Undo_BringsTheSelectedTextBack;
+begin
+  for var Replaced in TArray<string>([#8, '9']) do
+  begin
+    FEdit.Text := '';
+    Say('1234567');
+    FEdit.SelectAll;
+    Say(Replaced);
+    Chk.AreEqual(if Replaced = '9' then '9  -    ' else '', FEdit.Text);
+    FEdit.Undo;
+    Chk.AreEqual('123-4567', FEdit.Text, 'undone');
+  end;
 end;
 
 procedure TMaskEditTests.Deleted_FromTheMenu;
