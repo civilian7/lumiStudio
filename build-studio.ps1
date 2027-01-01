@@ -227,6 +227,8 @@ function Install-RuntimeData([string]$Dir) {
   # the project tree's icons and the component name prefixes
   Copy-Item (Join-Path $Root 'source\ide\data\icons.json') (Join-Path $Dir 'data\icons.json') -Force
   Copy-Item (Join-Path $Root 'source\ide\data\naming.json') (Join-Path $Dir 'data\naming.json') -Force
+  # the keymaps Tools > Options offers beside Delphi's
+  Copy-Changed (Join-Path $Root 'source\ide\data\keymaps') (Join-Path $Dir 'data\keymaps')
   # the looks an application can take (lumi style, File > New)
   Copy-Changed (Join-Path $Root 'source\ide\data\styles') (Join-Path $Dir 'data\styles')
   # lumi migrate's rules
