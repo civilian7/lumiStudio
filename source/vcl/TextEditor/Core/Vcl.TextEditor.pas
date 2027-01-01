@@ -1470,6 +1470,8 @@ type
       for it (CursorHandleAt): the editor's Handle is a message-only window, its WM_SETCURSOR never comes }
     function MouseCursorHandle: HCURSOR;
   public
+    function TakesComposedText: Boolean; override;
+    procedure EndComposition(AKeeps: Boolean); override;
     { the pointer over APoint (client coordinates) }
     function MouseCursorHandleAt(const APoint: TPoint): HCURSOR;
     function CursorHandleAt(X, Y: Single): HCURSOR; override;
@@ -15263,6 +15265,23 @@ begin
   FImeComposing := False;
   ImeCancel(Handle);
   PutImeText(LText);
+end;
+
+function TCustomTextEditor.TakesComposedText: Boolean;
+begin
+  Result := ImeMode <> imDisable;
+end;
+
+procedure TCustomTextEditor.EndComposition(AKeeps: Boolean);
+begin
+  if AKeeps then
+    CompleteImeComposition
+  else if FImeComposing then
+  begin
+    DeleteImeComposition;
+    FImeComposing := False;
+    ImeCancel(Handle);
+  end;
 end;
 
 procedure TCustomTextEditor.AskCharacter(var AKey: Char);

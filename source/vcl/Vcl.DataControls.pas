@@ -56,11 +56,11 @@ type
   protected
     procedure DoChange; override;
     procedure KeyPress(var Key: Char); override;
-    function TakesComposedText: Boolean; override;
     procedure AskCharacter(var AKey: Char); override;
     procedure DoExit; override;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
+    function TakesComposedText: Boolean; override;
     /// <summary>Commits what was being typed as a value (without OnExit). See
 /// <see cref="TControl.FinishEdit"/>.</summary>
     function FinishEdit: Boolean; override;
@@ -173,11 +173,11 @@ type
   protected
     procedure DoChange; override;
     procedure KeyPress(var Key: Char); override;
-    function TakesComposedText: Boolean; override;
     procedure AskCharacter(var AKey: Char); override;
     procedure DoExit; override;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
+    function TakesComposedText: Boolean; override;
     /// <summary>Commits what was being typed as a value (without OnExit). See
 /// <see cref="TControl.FinishEdit"/>.</summary>
     function FinishEdit: Boolean; override;

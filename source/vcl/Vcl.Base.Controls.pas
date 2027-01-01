@@ -1135,6 +1135,8 @@ type
     procedure SetIme(AWindow: HWND); overload; virtual;
     procedure ResetIme; overload;
     procedure ResetIme(AWindow: HWND); overload; virtual;
+    { the one SetIme makes: ImeMode, or imDisable where a control takes no composed text }
+    function WantedImeMode: TImeMode; virtual;
     { the input method's state while this control has the focus (imDontCare: as the user left it), and its name
       (data: the input method stays the user's) }
     property ImeMode: TImeMode read FImeMode write SetImeMode default imDontCare;
@@ -1399,6 +1401,13 @@ type
     { a text an input method has finished: each of its characters asked of the forms with KeyPreview and of this control,
       as one typed. Returns what is left of it; '' also when a handler freed this control }
     function AskedText(const AText: string): string;
+  public
+    { Whether an input method may compose text in this control now: False for a control without text, a password, a
+      number. }
+    function TakesComposedText: Boolean; virtual;
+    { Ends what an input method is composing in this control: put into the text when AKeeps, else dropped. Call it before
+      the text is read for good; a composed syllable is not in Text yet. Nothing composed: does nothing. }
+    procedure EndComposition(AKeeps: Boolean); virtual;
   end;
 
   { A control with a window: paints its windowless children with Direct2D and
@@ -3846,6 +3855,15 @@ begin
   Result := Key = #0;
 end;
 
+function TSurfaceControl.TakesComposedText: Boolean;
+begin
+  Result := False;
+end;
+
+procedure TSurfaceControl.EndComposition(AKeeps: Boolean);
+begin
+end;
+
 procedure TSurfaceControl.AskCharacter(var AKey: Char);
 begin
   if Assigned(FOnKeyPress) then
@@ -4228,9 +4246,15 @@ begin
     Result := PointFromScreen(CursorPlace);
 end;
 
+function TSurfaceControl.WantedImeMode: TImeMode;
+begin
+  Result := FImeMode;
+end;
+
 procedure TSurfaceControl.SetIme(AWindow: HWND);
 begin
-  if FImeMode = imDontCare then
+  var Mode := WantedImeMode;
+  if Mode = imDontCare then
     Exit;
   var Unused := Point(0, 0);
   var KeyWindow := KeyWindowOf(AWindow, Unused);
@@ -4238,7 +4262,7 @@ begin
     RestoreIme;
   FImeWindow := KeyWindow;
   var Context := HIMC(FImeContext);
-  ImeApply(KeyWindow, FImeMode, Context);
+  ImeApply(KeyWindow, Mode, Context);
   FImeContext := THandle(Context);
 end;
 

@@ -384,6 +384,10 @@ type
     { IErrorState - the setters already exist, so only the getters are added. }
     function  GetErrorText: string;
   public
+    /// <summary>False for a password, <c>NumbersOnly</c> and <c>imDisable</c>; the input method is off while such a
+    /// field has the focus.</summary>
+    function TakesComposedText: Boolean; override;
+    procedure EndComposition(AKeeps: Boolean); override;
     procedure DefaultHandler(var AMessage); override;
     /// <summary>Commits what was being typed as a value (without OnExit). See
 /// <see cref="TControl.FinishEdit"/>.</summary>
@@ -589,9 +593,6 @@ type
     { Trims leading and trailing spaces according to TrimMode }
     procedure TrimText;
     procedure ApplyImeMode;
-    /// <summary>Whether an input method may compose text here. The base says no for a password and for
-    /// <c>NumbersOnly</c>; the input method is off while such a field has the focus.</summary>
-    function TakesComposedText: Boolean; virtual;
     procedure SetImeMode(AValue: TImeMode);
     procedure SetIme(AWindow: HWND); overload; override;
     procedure ResetIme(AWindow: HWND); overload; override;
@@ -3452,7 +3453,15 @@ end;
 {$REGION 'IME'}
 function TCustomEdit.TakesComposedText: Boolean;
 begin
-  Result := (FPasswordChar = #0) and not FNumbersOnly;
+  Result := (FPasswordChar = #0) and not FNumbersOnly and (FImeMode <> imDisable);
+end;
+
+procedure TCustomEdit.EndComposition(AKeeps: Boolean);
+begin
+  if AKeeps then
+    CommitVisibleComposition;
+  if FImeComp <> '' then
+    CancelComposition;
 end;
 
 procedure TCustomEdit.ApplyImeMode;
@@ -3611,7 +3620,9 @@ begin
     Exit;
   var Composition := FImeComp;
   CancelComposition;
-  InsertText(AskedText(Composition));
+  Composition := AskedText(Composition);
+  if Composition <> '' then
+    InsertText(Composition);
 end;
 
 procedure TCustomEdit.CancelComposition;
@@ -3675,7 +3686,10 @@ begin
         Exit;
       end;
 
-      InsertText(LS);
+      if LS <> '' then
+      begin
+        InsertText(LS);
+      end;
     end;
   end;
 

@@ -251,6 +251,8 @@ The user can still switch with the language key. Use `imDisable` for a box that 
 
 With a Japanese input method `imHira`, `imKata`, `imSKata` and `imAlpha` are hiragana, full and half width katakana and full width letters, and `imClose` turns it off.
 
+In a grid that can be edited it follows the cell. In a text cell Korean, Japanese and Chinese start the edit from their first letter. On a cell of numbers, a date or a check the input method is off, so that the digits and Space come as they are, and it is back as it was on the next text cell.
+
 Text typed with an input method goes through `OnKeyPress` and the form's `KeyPreview` a character at a time when it is finished. Set `Key` to `#0` to refuse one.
 
 ### Finding in a combo box

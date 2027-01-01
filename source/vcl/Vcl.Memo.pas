@@ -451,6 +451,8 @@ type
 /// deletes the selection.</summary>
     procedure DeleteWord(AForward: Boolean);
   public
+    function TakesComposedText: Boolean; override;
+    procedure EndComposition(AKeeps: Boolean); override;
     procedure DefaultHandler(var AMessage); override;
     /// <summary>Reverts what was edited since arriving at this field to how it was before. See
 /// <see cref="TControl.UndoEdit"/>.</summary>
@@ -4035,7 +4037,10 @@ begin
         Exit;
       end;
 
-      InsertText(LS);
+      if LS <> '' then
+      begin
+        InsertText(LS);
+      end;
     end;
   end;
 
@@ -4067,6 +4072,30 @@ begin
   AMsg.Result := 0;
 end;
 
+function TCustomMemo.TakesComposedText: Boolean;
+begin
+  Result := FImeMode <> imDisable;
+end;
+
+procedure TCustomMemo.EndComposition(AKeeps: Boolean);
+begin
+  if AKeeps then
+  begin
+    CommitVisibleComposition;
+  end;
+
+  if FImeComp <> '' then
+  begin
+    FImeComp := '';
+    if HandleAllocated then
+    begin
+      ImeCancel(Handle);
+    end;
+
+    Invalidate;
+  end;
+end;
+
 procedure TCustomMemo.CommitVisibleComposition;
 begin
   if FImeComp = '' then
@@ -4081,7 +4110,12 @@ begin
     ImeCancel(Handle);
   end;
 
-  InsertText(AskedText(LText));
+  LText := AskedText(LText);
+  if LText <> '' then
+  begin
+    InsertText(LText);
+  end;
+
   Invalidate;
 end;
 

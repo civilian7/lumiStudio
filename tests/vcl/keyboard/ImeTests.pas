@@ -27,6 +27,8 @@ uses
   Vcl.TextEditor,
   Vcl.Ime,
   Vcl.SheetGrid,
+  Vcl.DBGrids,
+  Vcl.VerticalGrid,
   Data.Sheet.Book,
   Vcl.DataControls,
   Data.DB,
@@ -62,6 +64,9 @@ type
     function  Each: TArray<TTyped>;
     procedure OpenMode(out AIsOpen: Boolean; out AConversion: DWORD);
     procedure Listen(AControl: TWinControl);
+    { a grid of 3 rows, its columns of these kinds, with the focus in its first cell }
+    function  MakeGrid(const AKinds: array of TEditorKind): TGrid;
+    procedure RefuseAll(Sender: TObject; var Key: Char);
     function  HasContext: Boolean;
     procedure SetMode(AIsOpen: Boolean; AConversion: DWORD);
   published
@@ -84,6 +89,18 @@ type
     procedure Sheet_FirstSyllableOpensTheCell;
     procedure NumberField_TakesNoKorean;
     procedure Editor_AllCarets;
+    procedure Grid_ArrowsAndTabKeepTheSyllable;
+    procedure Grid_MemoCellOpensByTyping;
+    procedure Grid_DateCellOpensByTyping;
+    procedure Grid_PlainCellsHaveNoInputMethod;
+    procedure Grid_KeysOfTheInputMethodAreItsOwn;
+    procedure Grid_EscapeKeepsTheCell;
+    procedure Grid_RefusedLettersKeepTheCell;
+    procedure Grid_WideSpaceChecksTheRow;
+    procedure Grid_ChineseWord;
+    procedure Grid_ProgramEndsTheEdit;
+    procedure DBGrid_TextAndNumber;
+    procedure Vertical_EndKeepsTheSyllable;
   end;
 
 implementation
@@ -616,6 +633,256 @@ begin
   Done('한');
   Ends;
   Chk.AreEqual('한a'#13#10'한b', Editor.Text.TrimRight([#13, #10]));
+end;
+
+function TImeTests.MakeGrid(const AKinds: array of TEditorKind): TGrid;
+begin
+  Result := TGrid.Create(Form);
+  Result.Parent := Form;
+  Result.SetBounds(0, 0, 480, 240);
+  for var Kind in AKinds do
+  begin
+    var Column := Result.Columns.Add;
+    Column.Width := 90;
+    Column.EditorKind := Kind;
+  end;
+  Result.Options := Result.Options - [goReadOnly];
+  Result.RowCount := 3;
+  Form.Show;
+  Result.SetFocus;
+  Result.Col := 0;
+  Result.Row := 0;
+end;
+
+procedure TImeTests.RefuseAll(Sender: TObject; var Key: Char);
+begin
+  Key := #0;
+end;
+
+procedure TImeTests.Grid_ArrowsAndTabKeepTheSyllable;
+begin
+  var Cells := MakeGrid([ekText, ekText]);
+  Starts;
+  Composes('한');
+  Press(VK_DOWN);
+  Ends;
+  Chk.AreEqual('한', Cells.Cells[0, 0], 'down');
+  Chk.AreEqual(1, Cells.Row);
+  Starts;
+  Composes('글');
+  Press(VK_UP);
+  Ends;
+  Chk.AreEqual('글', Cells.Cells[0, 1], 'up');
+  Chk.AreEqual('한', Cells.Cells[0, 0]);
+  Chk.AreEqual(0, Cells.Row);
+  Starts;
+  Composes('첫');
+  Press(VK_TAB);
+  Ends;
+  Chk.AreEqual('첫', Cells.Cells[0, 0], 'Tab');
+  Starts;
+  Composes('둘');
+  Press(VK_RETURN);
+  Ends;
+  Chk.AreEqual('둘', Cells.Cells[1, 0], 'the next cell');
+end;
+
+procedure TImeTests.Grid_MemoCellOpensByTyping;
+begin
+  var Cells := MakeGrid([ekMemo]);
+  Cells.Cells[0, 0] := 'old';
+  Cells.Cells[0, 1] := 'old';
+  Starts;
+  Composes('한');
+  Done('한', 'ㄱ');
+  Composes('글');
+  Cells.Row := 1;
+  Ends;
+  Chk.AreEqual('한글', Cells.Cells[0, 0]);
+  Say('x');
+  Cells.Row := 2;
+  Chk.AreEqual('x', Cells.Cells[0, 1], 'a letter');
+end;
+
+procedure TImeTests.Grid_DateCellOpensByTyping;
+begin
+  var Cells := MakeGrid([ekDate]);
+  Cells.Cells[0, 0] := '2026-05-15';
+  Say('20270811');
+  Press(VK_RETURN);
+  Chk.AreEqual('2027-08-11', Cells.Cells[0, 0]);
+end;
+
+procedure TImeTests.Grid_PlainCellsHaveNoInputMethod;
+begin
+  var Cells := MakeGrid([ekText, ekSpin, ekDate, ekCheckBox, ekText, ekCombo]);
+  Cells.Columns[4].ColumnType := ctNumber;
+  Chk.IsTrue(HasContext, 'text');
+  Press(VK_RIGHT);
+  Chk.IsFalse(HasContext, 'spin');
+  Press(VK_RIGHT);
+  Chk.IsFalse(HasContext, 'date');
+  Press(VK_RIGHT);
+  Chk.IsFalse(HasContext, 'check');
+  Press(VK_RIGHT);
+  Chk.IsFalse(HasContext, 'number');
+  Say('1');
+  Say('2');
+  Chk.IsFalse(HasContext, 'its editor');
+  Press(VK_RETURN);
+  Chk.AreEqual('12', Cells.Cells[4, 0]);
+  Chk.IsFalse(HasContext, 'after it');
+  Cells.Col := 5;
+  Chk.IsTrue(HasContext, 'combo');
+  Cells.Col := 3;
+  Chk.IsFalse(HasContext, 'set by the program');
+  Ok.SetFocus;
+  Chk.IsTrue(HasContext, 'a button after it');
+  Cells.SetFocus;
+  Chk.IsFalse(HasContext, 'back');
+  Cells.Col := 0;
+  Chk.IsTrue(HasContext, 'text again');
+end;
+
+procedure TImeTests.Grid_KeysOfTheInputMethodAreItsOwn;
+begin
+  { Enter, Esc, the arrows and Space choose what is composed: they come as VK_PROCESSKEY }
+  var Cells := MakeGrid([ekText]);
+  Press(VK_PROCESSKEY);
+  Chk.IsFalse(Cells.EditorMode);
+  Starts;
+  Composes('にほんご');
+  Press(VK_PROCESSKEY);
+  Chk.IsTrue(Cells.EditorMode);
+  Composes('日本語', 0, 0, 3);
+  Press(VK_PROCESSKEY);
+  Done('日本語');
+  Ends;
+  Chk.IsTrue(Cells.EditorMode, 'the Enter that ends the composition stays in the cell');
+  Chk.AreEqual(0, Cells.Row);
+  Press(VK_RETURN);
+  Chk.AreEqual('日本語', Cells.Cells[0, 0]);
+  Chk.IsFalse(Cells.EditorMode);
+  Chk.AreEqual(1, Cells.Row);
+end;
+
+procedure TImeTests.Grid_EscapeKeepsTheCell;
+begin
+  var Cells := MakeGrid([ekText]);
+  Cells.Cells[0, 0] := 'old';
+  Starts;
+  Composes('한');
+  Press(VK_ESCAPE);
+  Ends;
+  Chk.AreEqual('old', Cells.Cells[0, 0]);
+  Chk.IsFalse(Cells.EditorMode);
+  Starts;
+  Composes('글');
+  Press(VK_RETURN);
+  Ends;
+  Chk.AreEqual('글', Cells.Cells[0, 0], 'nothing is left of the one given up');
+end;
+
+procedure TImeTests.Grid_RefusedLettersKeepTheCell;
+begin
+  var Cells := MakeGrid([ekText]);
+  Cells.Cells[0, 0] := 'old';
+  Cells.OnKeyPress := RefuseAll;
+  Starts;
+  Composes('한');
+  Done('한');
+  Ends;
+  Press(VK_RETURN);
+  Chk.AreEqual('old', Cells.Cells[0, 0]);
+end;
+
+procedure TImeTests.Grid_WideSpaceChecksTheRow;
+begin
+  { the space of a Japanese input method }
+  var Cells := MakeGrid([ekText, ekCheckBox]);
+  Cells.Columns[1].CheckOnSpace := True;
+  Say(#$3000);
+  Chk.IsFalse(Cells.EditorMode);
+  Chk.AreNotEqual('', Cells.Cells[1, 0]);
+end;
+
+procedure TImeTests.Grid_ChineseWord;
+begin
+  var Cells := MakeGrid([ekText]);
+  Starts;
+  Composes('ni''hao');
+  Press(VK_PROCESSKEY);
+  Done('你好𠮷');
+  Ends;
+  Press(VK_DOWN);
+  Chk.AreEqual('你好𠮷', Cells.Cells[0, 0]);
+  Chk.AreEqual(1, Cells.Row);
+end;
+
+procedure TImeTests.Grid_ProgramEndsTheEdit;
+begin
+  var Cells := MakeGrid([ekText]);
+  Starts;
+  Composes('한');
+  Ok.SetFocus;
+  Pump;
+  Chk.AreEqual('한', Cells.Cells[0, 0]);
+end;
+
+procedure TImeTests.DBGrid_TextAndNumber;
+begin
+  var Table := TMemTable.Create(Form);
+  Table.FieldDefs.Add('Name', ftWideString, 20);
+  Table.FieldDefs.Add('Amount', ftInteger);
+  Table.CreateDataSet;
+  Table.AppendRecord(['one', 1]);
+  Table.AppendRecord(['two', 2]);
+  Table.First;
+  var Source := TDataSource.Create(Form);
+  Source.DataSet := Table;
+  var Rows := TDBGrid.Create(Form);
+  Rows.Parent := Form;
+  Rows.SetBounds(0, 0, 480, 240);
+  Rows.DataSource := Source;
+  Form.Show;
+  Rows.SetFocus;
+  Pump;
+  Chk.IsTrue(HasContext, 'text');
+  Starts;
+  Composes('한');
+  Done('한', 'ㄱ');
+  Composes('글');
+  Press(VK_RETURN);
+  Ends;
+  Table.CheckBrowseMode;
+  Table.First;
+  Chk.AreEqual('한글', Table.FieldByName('Name').AsString);
+  Rows.Row := 0;
+  Rows.Col := 1;
+  Chk.IsFalse(HasContext, 'a number');
+  Say('7');
+  Press(VK_RETURN);
+  Table.CheckBrowseMode;
+  Table.First;
+  Chk.AreEqual('7', Table.FieldByName('Amount').AsString);
+end;
+
+procedure TImeTests.Vertical_EndKeepsTheSyllable;
+begin
+  var Rows := TVerticalGrid.Create(Form);
+  Rows.Parent := Form;
+  Rows.SetBounds(0, 0, 480, 240);
+  Rows.Rows.Add.Title := 'a';
+  Rows.Rows.Add.Title := 'b';
+  Form.Show;
+  Rows.SetFocus;
+  Chk.IsTrue(Rows.BeginEdit(0, 0));
+  Starts;
+  Composes('한');
+  { a click on another row does this }
+  Rows.BeginEdit(1, 0);
+  Ends;
+  Chk.AreEqual('한', Rows.Cells[0, 0]);
 end;
 
 initialization

@@ -1892,6 +1892,10 @@ type
     FEditStartedByTyping: Boolean;
     { OnKeyPress already saw the character that started the edit. Not reported again when it reaches the editor }
     FToldChar: Char;
+    { the text of the cell that what is being typed replaces; '' once a letter was taken }
+    FTypedOver: string;
+    { the input method is off for the cell with the focus: a check, a date, a number }
+    FIsImeOff: Boolean;
     FEditSession: Cardinal;  { Increases at every edit start - HideEditor uses it to detect that a new edit began during commit }
     FInplaceEditors: array[TEditorKind] of IGridInplaceEditor;
     { Instances of user editors registered by name, for this grid only. Created with the factory at first use and cached
@@ -2725,6 +2729,11 @@ type
     procedure WMIMEEndComposition(var Message: TMessage); message WM_IME_ENDCOMPOSITION;
     procedure WMIMEChar(var Message: TMessage); message WM_IME_CHAR;
     function  CompositionEditor: TWinControl;
+    procedure TypeOverEditor;
+    { an input method would take the digits and the space for a composition, which these cells have no use for }
+    function  CellTakesComposedText: Boolean;
+    { after another cell got the focus, or its column changed }
+    procedure FollowImeOfCell;
     function  ForwardImeToEditor(var AMessage: TMessage): Boolean;
     procedure SettleEditorComposition(const AEditor: IGridInplaceEditor; AAccept: Boolean);
   protected
@@ -3277,6 +3286,7 @@ type
     ///   <para>Gathering the firing in one place also makes missed spots easy to find.</para>
     /// </remarks>
     procedure DoSelectionChanged; virtual;
+    function WantedImeMode: TImeMode; override;
     /// <summary>
     ///   Called after the top row changes (after vertical scrolling). By default does nothing - descendants override
     ///   it (the Delphi grid's <c>TopLeftChanged</c> hooks here).
@@ -12285,8 +12295,18 @@ begin
   TellEditorChar(Sender, Key);
   if Key = #0 then
   begin
+    { the letter that opened the editor is refused: the cell keeps what it had }
+    if (FTypedOver <> '') and (Sender is TCustomEdit) and (TCustomEdit(Sender).Text = '') then
+    begin
+      TCustomEdit(Sender).Text := FTypedOver;
+      TCustomEdit(Sender).SelectAll;
+    end;
+
+    FTypedOver := '';
     Exit;
   end;
+
+  FTypedOver := '';
 
   { 숫자 컬럼: 숫자/부호/소수점만 허용 }
   if (FEditCol >= 0) and (FEditCol < FColumns.Count) then
@@ -18442,6 +18462,8 @@ end;
 
 procedure TCustomGrid.DoSelectionChanged;
 begin
+  FollowImeOfCell;
+
   { 주의: 선택이 바뀐 것을 보조기술에 알린다 — 올리지 않으면 이전 항목을 계속 읽는다. }
   NotifyUIAEvent(UIA_SelectionItem_ElementSelectedEventId);
 
@@ -24624,6 +24646,7 @@ begin
 
     FCol := AValue;
     SyncSelectionToCurrent;
+    FollowImeOfCell;
 
     // 옮겨 간 칸이 보이게 가로로 굴린다(키보드 이동과 같다).
     if (FSelectionMode <> smRow) and (FCol >= 0) and (FCol < FColumns.Count) and IsColumnDisplayed(FCol) then
@@ -24707,6 +24730,7 @@ begin
   if FOptions <> AValue then
   begin
     FOptions := AValue;
+    FollowImeOfCell;
     UpdateMetrics;
     { Handle 가 아직 없는 경우 (Parent 설정 전 생성자 단계 등) ClientWidth
       접근 시 'has no parent window' 발생 — 핸들 가용 시에만 갱신 }
@@ -25223,6 +25247,7 @@ begin
 
   FEditing := True;
   Inc(FEditSession);
+  FTypedOver := '';
   FEditCol := FCol;
   FEditRow := FRow;
   FEditDataRow := LDataRow;   { 편집 대상 데이터 행을 고정 — 커밋 시 라이브 매핑 재조회로 오행에 쓰지 않게 }
@@ -25244,6 +25269,12 @@ begin
   end;
 
   FActiveEditor := LEditor;
+  { one editor for all the text columns: a column of numbers refuses what is composed }
+  if (LEditor as TObject) is TGridTextEdit then
+  begin
+    TGridTextEdit(LEditor as TObject).ImeMode := if CellTakesComposedText then imDontCare else imDisable;
+  end;
+
   FActiveEditor.Activate(LRect, EditContext(FCol), LEditorText);
 
   var LInitialAccepted := False;
@@ -25518,7 +25549,8 @@ begin
   end;
 
   { 다른 열에 있어도 Space 로 그 행을 고르는 체크 열(TGridColumn.CheckOnSpace) — 앞의 것이 받는다. }
-  if (LCh = ' ') and not FEditing then
+  { a Japanese input method types the wide one }
+  if ((LCh = ' ') or (LCh = #$3000)) and not FEditing then
   begin
     for var I := 0 to FColumns.Count - 1 do
     begin
@@ -25561,19 +25593,22 @@ begin
 
     { 첫 입력 문자로 기존 값을 대체하도록 지우고 그대로 전달. 고르기 전용 콤보는 그 글자로 시작하는 항목을 고르므로
       지금 값을 지우지 않는다. }
-    if FEditing and (FActiveEditor <> nil) and
-       (GetEffectiveEditorKind(FEditCol) in [ekText, ekSpin, ekCombo, ekDropDown]) and
-       ((FActiveEditor as TObject) is TCustomEdit) then
+    var LObject: TObject := if FEditing and (FActiveEditor <> nil) then FActiveEditor as TObject else nil;
+    if (LObject is TCustomEdit) or (LObject is TCustomMemo) then
     begin
-      var LActiveCtrl := FActiveEditor as TCustomEdit;
       if GetEffectiveEditorKind(FEditCol) <> ekDropDown then
       begin
-        LActiveCtrl.Text := '';
-        LActiveCtrl.SelStart := 0;
+        TypeOverEditor;
       end;
 
       FToldChar := LCh;
-      PostMessage(LActiveCtrl.Handle, WM_CHAR, Message.CharCode, Message.KeyData);
+      PostMessage(TWinControl(LObject).Handle, WM_CHAR, Message.CharCode, Message.KeyData);
+    end
+    else
+    { a date: its first digit }
+    if (LObject is TDateTimePicker) and CharInSet(LCh, ['0'..'9']) then
+    begin
+      PostMessage(TWinControl(LObject).Handle, WM_CHAR, Message.CharCode, Message.KeyData);
     end;
   end
   else
@@ -26266,33 +26301,77 @@ end;
 function TCustomGrid.CompositionEditor: TWinControl;
 begin
   Result := nil;
-
-  if (not FEditing) or (FActiveEditor = nil) then
+  if FEditing and (FActiveEditor <> nil) and ((FActiveEditor as TObject) is TCustomWinControl) and
+    TCustomWinControl(FActiveEditor as TObject).TakesComposedText then
   begin
-    Exit;
+    Result := TWinControl(FActiveEditor as TObject);
   end;
+end;
 
+{ Empties the editor for the text whose first letter opened it. What it held comes back when that is refused
+  (EditorKeyPress). }
+procedure TCustomGrid.TypeOverEditor;
+begin
   var LObject := FActiveEditor as TObject;
-  if not (LObject is TCustomEdit) then
+  if LObject is TCustomEdit then
+  begin
+    FTypedOver := TCustomEdit(LObject).Text;
+    TCustomEdit(LObject).Text := '';
+    TCustomEdit(LObject).SelStart := 0;
+  end
+  else
+  if LObject is TCustomMemo then
+  begin
+    FTypedOver := TCustomMemo(LObject).Text;
+    TCustomMemo(LObject).Text := '';
+  end;
+end;
+
+function TCustomGrid.CellTakesComposedText: Boolean;
+begin
+  Result := True;
+  if (goIncrementalSearch in FOptions) or (FCol < 0) or (FCol >= FColumns.Count) then
   begin
     Exit;
   end;
 
-  var LEdit := TCustomEdit(LObject);
-  if not LEdit.HandleAllocated then
+  if GetEffectiveEditorKind(FCol) = ekCheckBox then
+  begin
+    Exit(False);
+  end;
+
+  { not edited here: the letters are the program's (OnKeyPress) }
+  if (goReadOnly in FOptions) or FColumns[FCol].ReadOnly then
   begin
     Exit;
   end;
 
-  // 입력기를 뗀 편집기(숫자 전용 칸)는 조합 글자를 읽지 못한다 — 받을 수 없는 것으로 친다.
-  var LContext := ImmGetContext(LEdit.Handle);
-  if LContext = 0 then
+  if FColumns[FCol].EditorName <> '' then
   begin
-    Exit;
+    var LEditor := ResolveInplaceEditor(FCol);
+    if (LEditor <> nil) and ((LEditor as TObject) is TCustomWinControl) then
+    begin
+      Exit(TCustomWinControl(LEditor as TObject).TakesComposedText);
+    end;
   end;
 
-  ImmReleaseContext(LEdit.Handle, LContext);
-  Result := LEdit;
+  Result := not (GetEffectiveEditorKind(FCol) in [ekSpin, ekDate, ekProgress, ekButton, ekImage]) and
+    (FColumns[FCol].ColumnType <> ctNumber);
+end;
+
+function TCustomGrid.WantedImeMode: TImeMode;
+begin
+  FIsImeOff := not CellTakesComposedText;
+  Result := if FIsImeOff then imDisable else inherited WantedImeMode;
+end;
+
+procedure TCustomGrid.FollowImeOfCell;
+begin
+  if HandleAllocated and Focused and not (csDestroying in ComponentState) and (FIsImeOff = CellTakesComposedText) then
+  begin
+    ResetIme;
+    SetIme;
+  end;
 end;
 
 function TCustomGrid.ForwardImeToEditor(var AMessage: TMessage): Boolean;
@@ -26350,10 +26429,9 @@ begin
   end;
 
   { IME 조합 시작 시 기존 값을 지워 대체 입력 준비 }
-  if GetEffectiveEditorKind(FEditCol) in [ekText, ekSpin, ekCombo] then
+  if GetEffectiveEditorKind(FEditCol) in [ekText, ekSpin, ekCombo, ekMemo] then
   begin
-    TCustomEdit(LEdit).Text := '';
-    TCustomEdit(LEdit).SelStart := 0;
+    TypeOverEditor;
   end;
 
   Message.Result := SendMessage(LEdit.Handle, Message.Msg, Message.WParam, Message.LParam);
@@ -26385,33 +26463,10 @@ end;
 
 procedure TCustomGrid.SettleEditorComposition(const AEditor: IGridInplaceEditor; AAccept: Boolean);
 begin
-  if AEditor = nil then
+  if (AEditor <> nil) and ((AEditor as TObject) is TCustomWinControl) then
   begin
-    Exit;
+    TCustomWinControl(AEditor as TObject).EndComposition(AAccept);
   end;
-
-  var LObject := AEditor as TObject;
-  if not (LObject is TCustomEdit) then
-  begin
-    Exit;
-  end;
-
-  var LEdit := TCustomEdit(LObject);
-  if (not LEdit.HandleAllocated) or (not LEdit.ImeComposing) then
-  begin
-    Exit;
-  end;
-
-  { 주의: 조합 중인 글자는 아직 편집기의 Text 에 없다. 받아들이는 길에서는 먼저 확정시켜 본문에 넣는다 —
-    그러지 않으면 마지막 글자를 조합하던 채로 다른 칸을 누를 때 그 글자가 빠진 값이 저장된다.
-    확정 문자열은 동기로 돌아온다. 버리는 길에서는 조합만 거둔다.
-    어느 쪽이든 조합 문자열을 비운다 — 편집기는 재사용되므로 남기면 다음 편집에 잔상으로 그려진다. }
-  if AAccept then
-  begin
-    ImeComplete(LEdit.Handle);
-  end;
-
-  LEdit.CancelComposition;
 end;
 
 { Protected scroll state accessors }
