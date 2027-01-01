@@ -56,6 +56,7 @@ type
     procedure UpDown_HasNoCalendar;
     procedure Form_KeepsTheBoxOff;
     procedure Field_NullIsOff;
+    procedure Field_OutsideTheRange_IsShownAsItIs;
     procedure Uia_TellsAndToggles;
     procedure Clipboard_TakesAPointer;
   end;
@@ -68,7 +69,8 @@ const
 
 procedure TPickerCheckTests.RunBare;
 const
-  INPUT_TESTS = 'Box_ClickedAndSpace,Off_KeysChangeNothing,ReadOnly_BoxStays,Calendar_TurnsTheBoxOn,UpDown_HasNoCalendar,Field_NullIsOff';
+  INPUT_TESTS = 'Box_ClickedAndSpace,Off_KeysChangeNothing,ReadOnly_BoxStays,Calendar_TurnsTheBoxOn,UpDown_HasNoCalendar,Field_NullIsOff,' +
+    'Field_OutsideTheRange_IsShownAsItIs';
 begin
   if not RanOnOwnDesktop(Self, INPUT_TESTS) then
     inherited RunBare;
@@ -324,6 +326,56 @@ begin
   Table.Post;
   Chk.IsTrue(Table.FieldByName('Due').IsNull, 'off is NULL');
   Chk.IsFalse(Bound.Checked);
+end;
+
+{ the record's date, not the nearest one MinDate allows: that one was taken for the record's }
+procedure TPickerCheckTests.Field_OutsideTheRange_IsShownAsItIs;
+begin
+  var Table := TMemoryDataSet.Create(FHost);
+  Table.AddField('Made', ftDateTime);
+  Table.AddField('Note', ftString, 20);
+  Table.Open;
+  var Old := EncodeDate(2020, 1, 2) + EncodeTime(13, 45, 10, 123);
+  Table.AppendRecord([Old, 'a']);
+  Table.AppendRecord([EncodeDate(2026, 5, 6), 'b']);
+  Table.First;
+  var Source := TDataSource.Create(FHost);
+  Source.DataSet := Table;
+  var Bound := TDBDateTimePicker.Create(FHost);
+  Show(Bound);
+  Bound.MinDate := EncodeDate(2025, 1, 1);
+  Bound.DataSource := Source;
+  Bound.DataField := 'Made';
+  Application.ProcessMessages;
+  Chk.AreEqual('on 2020-01-02 0', State, 'loaded');
+
+  Bound.MaxDate := EncodeDate(2030, 1, 1);
+  Chk.AreEqual('on 2020-01-02 0', State, 'the range set while it is shown');
+  Table.Next;
+  Chk.AreEqual('on 2026-05-06 0', State);
+  Table.First;
+  Chk.AreEqual('on 2020-01-02 0', State, 'back on it');
+
+  { another field changed, the date only walked through }
+  Table.Edit;
+  Table.FieldByName('Note').AsString := 'c';
+  Press(VK_RIGHT);
+  Press(VK_RIGHT);
+  FHost.ActiveControl := nil;
+  if Table.State = dsEdit then
+    Table.Post;
+  Chk.IsTrue(Table.FieldByName('Made').AsDateTime = Old, 'saved as it was, to the millisecond');
+  Chk.AreEqual('c', Table.FieldByName('Note').AsString);
+
+  { what the user enters is held to the range, and giving the edit up shows the record's date again }
+  Bound.SetFocus;
+  Press(VK_UP);
+  Chk.AreEqual('on 2025-01-01 1', State, 'stepped');
+  Bound.UndoEdit;
+  Chk.AreEqual('on 2020-01-02 1', State, 'undone');
+  Table.Cancel;
+  Bound.DateTime := EncodeDate(2021, 1, 1);
+  Chk.AreEqual('on 2025-01-01 0', State, 'set by the program');
 end;
 
 procedure TPickerCheckTests.Uia_TellsAndToggles;

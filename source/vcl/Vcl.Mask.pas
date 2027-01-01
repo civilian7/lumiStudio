@@ -1516,7 +1516,8 @@ begin
 
   if LAny then
   begin
-    PushUndo(1);
+    { a step of its own: joined with the letter typed before it, undo would not bring the selected text back }
+    PushUndo(0);
     FText := LFull;
   end;
 
@@ -1672,7 +1673,8 @@ begin
 
     if LAnyBlanked then
     begin
-      PushUndo(1);
+      { a step of its own, as in TCustomEdit.InsertStr }
+      PushUndo(0);
       FText := LBlanked;
       LChanged := True;
     end;
@@ -1703,8 +1705,9 @@ begin
       Break;
     end;
 
-    // 슬롯 overwrite 전 Undo 스냅샷 저장 — 마스크 모드 Ctrl+Z 동작 보장
-    PushUndo(1);
+    { one step for all of it: what was selected and what came in its place, or a pasted text }
+    if not LChanged then
+      PushUndo(Length(AStr));
     LFull[LSlot + 1] := LCh;
     FText := LFull;
     LChanged := True;

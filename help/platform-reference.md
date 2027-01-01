@@ -499,7 +499,11 @@ Application.RunElevated('install-service', [Path]);       // UAC, then the task 
   user's changes, atomically, with `$version`; older files go through the
   migration given to `LoadSettings`. Wrong keys and values are listed in
   `Problems`. A file changed outside is read again when the application is
-  activated (`OnChanged`). `ObjectToJson` / `JsonToObject` use the same rules.
+  activated (`OnChanged`). Several running copies may save the same file: a
+  save keeps what another copy wrote, and changes only the settings changed
+  here. `Application.Config` does the same, name by name; a name there is a
+  value or a group of values, so writing `A.B` while `A` has a value raises
+  `EArgumentException`. `ObjectToJson` / `JsonToObject` use the same rules.
   The values themselves are read and written by `System.ObjectJson`, which
   does the same for any object's published properties (a control's options,
   a saved layout): `help\object-json.md`.

@@ -66,6 +66,10 @@ type
     procedure Entered_FreesItself;
     procedure Freed_MakesNoWindow;
     procedure Freed_WithTheFocus;
+    procedure TakenOut_HasNoFocus;
+    procedure TakenOutForAMoment_KeepsTheFocus;
+    procedure TakenOut_IntoAnotherWindow;
+    procedure ParentFreed_ItsChildHasNoFocus;
     procedure Cleared_LeavesAll;
     procedure NoTabStop_TakesTheFocus;
     procedure Hidden_HasNoFocus;
@@ -486,6 +490,70 @@ begin
   FreeAndNil(FDeep);
   FFar.SetFocus;
   Chk.AreEqual('-B -A +D +E4', Heard);
+end;
+
+{ out of the window with the focus in it: what is typed then does not go to a control nobody sees }
+procedure TFocusEnterTests.TakenOut_HasNoFocus;
+begin
+  FDeep.SetFocus;
+  Heard;
+  FInner.Parent := nil;
+  Chk.IsNull(FForm.ActiveControl, 'nothing has it');
+  SendMessage(FForm.Handle, WM_CHAR, Ord('a'), 1);
+  Chk.AreEqual('', FDeep.Text, 'nothing typed into it');
+  FFar.SetFocus;
+  Chk.AreEqual('-A +D +E4', Heard, 'no OnExit of what is out');
+  FInner.Parent := FOuter;
+  Chk.IsTrue(FFar.Focused, 'back: the focus stays where it went');
+  FDeep.SetFocus;
+  Chk.AreEqual('-E4 -D +A +B +E3', Heard);
+end;
+
+{ taken out and put back by a layout: it has the focus still, and no event tells of it }
+procedure TFocusEnterTests.TakenOutForAMoment_KeepsTheFocus;
+begin
+  FDeep.SetFocus;
+  Heard;
+  FInner.Parent := nil;
+  FInner.Parent := FOuter;
+  Chk.IsTrue(FDeep.Focused);
+  Chk.AreEqual('', Heard);
+  SendMessage(FForm.Handle, WM_CHAR, Ord('a'), 1);
+  Chk.AreEqual('a', FDeep.Text);
+  FFar.SetFocus;
+  Chk.AreEqual('-E3 -B -A +D +E4', Heard);
+end;
+
+procedure TFocusEnterTests.TakenOut_IntoAnotherWindow;
+begin
+  var Other := TForm.CreateNew(nil);
+  try
+    Other.SetBounds(0, 0, 200, 100);
+    Other.Show;
+    FDeep.SetFocus;
+    Heard;
+    FInner.Parent := nil;
+    FInner.Parent := Other;
+    Chk.IsNull(FForm.ActiveControl, 'not the old window''s any more');
+    FreeAndNil(FDeep);
+    FFar.SetFocus;
+    Chk.AreEqual('-A +D +E4', Heard);
+  finally
+    Other.Free;
+  end;
+end;
+
+{ the edit is the form's, not the panel's: it lives on without a parent }
+procedure TFocusEnterTests.ParentFreed_ItsChildHasNoFocus;
+begin
+  FDeep.SetFocus;
+  Heard;
+  FreeAndNil(FInner);
+  Chk.IsNull(FForm.ActiveControl);
+  SendMessage(FForm.Handle, WM_CHAR, Ord('a'), 1);
+  Chk.AreEqual('', FDeep.Text);
+  FFar.SetFocus;
+  Chk.AreEqual('-A +D +E4', Heard);
 end;
 
 procedure TFocusEnterTests.Cleared_LeavesAll;

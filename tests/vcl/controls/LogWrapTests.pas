@@ -58,6 +58,7 @@ type
   published
     procedure Off_RowsAreAsBefore;
     procedure LongMessage_MakesTheRowTaller;
+    procedure VeryLongWord_IsLaidOutInTime;
     procedure LineBreaks_AreLines;
     procedure Click_OnTheSecondLineSelectsItsRow;
     procedure SelectionBand_CoversEveryLine;
@@ -252,6 +253,16 @@ begin
   Chk.IsTrue(HeightOf(2) >= One + 2 * 10, 'Korean');
   Chk.IsTrue(HeightOf(3) >= One + 2 * 10, 'one word longer than the column');
   Chk.AreEqual(One, HeightOf(4), 'a short one is a row as before');
+end;
+
+{ Korean without a space: keeping words together cost a layout of seconds, for a word no line can hold }
+procedure TLogWrapTests.VeryLongWord_IsLaidOutInTime;
+begin
+  FViewer.Log(StringOfChar(#$AC00, 200000));
+  var Start := GetTickCount64;
+  Painted;
+  Chk.IsTrue(GetTickCount64 - Start < 1200, IntToStr(GetTickCount64 - Start) + ' ms');
+  Chk.IsTrue(HeightOf(0) > 100, 'it takes many lines');
 end;
 
 procedure TLogWrapTests.LineBreaks_AreLines;

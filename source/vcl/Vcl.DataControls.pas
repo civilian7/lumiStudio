@@ -1829,7 +1829,9 @@ begin
     end
     else
     begin
-      DateTime := FLink.Binding.GetAsDateTime;
+      { a date outside MinDate and MaxDate is the record's all the same: shown as another one, the user would take that
+        for it, and editing would save it }
+      ShowStored(FLink.Binding.GetAsDateTime);
     end;
   end;
 

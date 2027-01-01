@@ -194,6 +194,8 @@ type
   TTrayIcon = class(TComponent)
   private
     FAdded: Boolean;
+    { the icon is asked for: FVisible is False too when the notification area did not take it }
+    FAsked: Boolean;
     FBalloonTimeout: Integer;
     FCloseToTray: Boolean;
     FGuid: TGUID;
@@ -321,8 +323,8 @@ type
     ///   is no reason to spend time on a picture nobody sees.
     /// </param>
     /// <remarks>
-    ///   Warning: <c>Visible</c> is turned on first — hiding only the window without an icon leaves no way to bring
-    ///   it back, and it has to be killed from the task manager.
+    ///   <c>Visible</c> is turned on first. Without an icon (no task bar, or it did not take it) the window is not
+    ///   hidden: nothing would bring it back. <c>Visible</c> is False then.
     /// </remarks>
     procedure HideApp(AAnimate: Boolean = True);
     /// <summary>Shows the hidden window again.</summary>
@@ -379,7 +381,8 @@ type
     /// <summary>Suggested display time (ms) when showing a balloon notification. The system clips it to its lower and
 /// upper limits.</summary>
     property BalloonTimeout: Integer read FBalloonTimeout write FBalloonTimeout default 10000;
-    /// <summary>Whether closing the window hides it to the tray instead of exiting.</summary>
+    /// <summary>Whether closing the window hides it to the tray instead of exiting. Without an icon there the window
+    /// closes.</summary>
     /// <remarks>
     ///   Warning: always leave a way to exit — without "Exit" in the tray menu the user has no way to end the app.
     ///   Turning on only this switch without making a menu is the most common mistake.
@@ -471,7 +474,8 @@ type
     ///   (this path is often taken when rebuilding during development).
     /// </remarks>
     property UseGuid: Boolean read FUseGuid write FUseGuid default True;
-    /// <summary>Whether to put the icon in the tray.</summary>
+    /// <summary>Whether the icon is in the tray. Unlike Delphi: False after setting True when the notification area did
+    /// not take it (no task bar yet, at sign-in); it is put there by itself when the task bar comes.</summary>
     property Visible: Boolean read FVisible write SetVisible default False;
 
     /// <summary>When a balloon notification was clicked (<c>True</c>) or just disappeared (<c>False</c>).</summary>
@@ -1449,9 +1453,13 @@ end;
 
 procedure TTrayIcon.HideApp(AAnimate: Boolean);
 begin
-  { 주의: 아이콘 <b>먼저</b> — 창만 감추면 되살릴 길이 없어진다.
-    주의: <b>애니메이션보다도 먼저다</b> — 아이콘이 없으면 빨려 들어갈 자리가 없다. }
+  { The icon comes first, before the animation too: that goes to where the icon is. Without one nothing would bring the
+    window back. }
   Visible := True;
+  if not FVisible then
+  begin
+    Exit;
+  end;
 
   var LForm := ResolveHostForm;
   if Assigned(LForm) then
@@ -1504,18 +1512,26 @@ begin
       if FMinimizeToTray and ((AMessage.WParam and $FFF0) = SC_MINIMIZE) then
       begin
         HideApp;
-        AMessage.Result := 0;
 
-        Exit;
+        if FVisible then
+        begin
+          AMessage.Result := 0;
+
+          Exit;
+        end;
       end;
 
     WM_CLOSE:
       if FCloseToTray and not Application.Terminated then
       begin
         HideApp;
-        AMessage.Result := 0;
 
-        Exit;
+        if FVisible then
+        begin
+          AMessage.Result := 0;
+
+          Exit;
+        end;
       end;
 
     WM_SHOWWINDOW:
@@ -1920,6 +1936,8 @@ end;
 
 procedure TTrayIcon.SetVisible(const AValue: Boolean);
 begin
+  FAsked := AValue;
+
   if FVisible = AValue then
   begin
     Exit;
@@ -2036,11 +2054,11 @@ var
 
 procedure TTrayIcon.TrayWndProc(var AMessage: TMessage);
 begin
-  { 주의: 탐색기가 다시 뜨면 <b>모든 트레이 아이콘이 사라진다</b>. 이 메시지를 받아
-    다시 올리지 않으면 앱은 살아 있는데 트레이에서만 없어진다. }
+  { A new task bar (Explorer started again, or only now at sign-in) has no icons: put it there. Also when an earlier
+    try failed because there was no task bar yet. }
   if (FTaskbarCreated <> 0) and (AMessage.Msg = FTaskbarCreated) then
   begin
-    if FVisible then
+    if FAsked then
     begin
       FAdded := False;
       FVisible := False;

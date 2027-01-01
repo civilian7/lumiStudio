@@ -1716,6 +1716,14 @@ begin
     FadeInPopupRun(Self);
   end;
 
+  { the window the menu belongs to: closed or hidden by the program (a timer, a background job), it takes the menu with it }
+  var LOwnerForm := Vcl.Base.Forms.FormOfWindow(GetForegroundWindow);
+  var LOwnerWindow: HWND := if ShownInside then WindowControl.Handle
+    else if Assigned(LOwnerForm) then LOwnerForm.Handle
+    else GetActiveWindow;
+  if not IsWindowVisible(LOwnerWindow) then
+    LOwnerWindow := 0;
+
   var LMouseReleased := False;
   { 우리가 앞일 때만 '다른 프로그램이 앞으로 왔다'를 본다 — 처음부터 뒤인 프로세스(무인 실행·API 로 연 메뉴)는
     열자마자 닫혔다 }
@@ -1805,6 +1813,12 @@ begin
 
       if Application.Terminated then
         Break;
+
+      if (LOwnerWindow <> 0) and not IsWindowVisible(LOwnerWindow) then
+      begin
+        CloseAllBarPopups;
+        Break;
+      end;
 
       { 다른 프로그램이 앞으로 오면 닫는다(윈도우 메뉴와 같다). 주의: 팝업이 활성 창이 아니므로 WA_INACTIVE 로는
         알 수 없다 — 전경 창의 프로세스를 본다. 같은 프로세스의 창(얹은 컨트롤의 드롭다운 등)은 둔다. }

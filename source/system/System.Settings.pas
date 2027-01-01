@@ -191,6 +191,9 @@ type
     { the settings are in another place now (TSettingsLocations.Change, here or in another copy of the application):
       go on there. When what is there is not what was read here, True and AReload reads it; else it raises }
     function Follow(AReload: Boolean): Boolean;
+    { another copy of the application has saved since: the settings that were not changed here become its, in the target
+      too. True when the target changed }
+    function TakeOthers: Boolean;
   public
     { the file's name and version come from the target class's
       [Persistent(...)]; AEnvPrefix names the environment variables (APPTEST:
@@ -200,6 +203,8 @@ type
       const AMigration: TSettingsMigration = nil);
     destructor Destroy; override;
     procedure Reload;
+    { Writes the target's settings to the user's file. What another running copy saved meanwhile is kept where the target
+      was not changed: those settings come into the target, and OnChanged runs. }
     procedure Save;
     { the user's file changed outside (another instance, an editor): read it
       again and run OnChanged. True if it had changed. }
@@ -219,7 +224,10 @@ type
         Port := Application.Config.ReadInteger('Server.Port', 8080);
       A dotted name is a group in the file. Reading never fails: a missing key, or a value of another type, gives the
       default. Every Write* saves at once unless AutoSave is off (then Save). A damaged file is not raised: LoadError
-      says why, and it is replaced by the next save. }
+      says why, and it is replaced by the next save.
+      Several running copies may write the same file: a save takes in what the others wrote and changes only the names
+      that were written or deleted here. A name is a value or a group: writing 'A.B' while 'A' has a value raises
+      EArgumentException, as writing 'A' does while there is an 'A.B'. }
   TAppConfig = class
   private
     FFileName: string;
@@ -229,11 +237,17 @@ type
     { Default: the file is where the settings are, wherever that is }
     FFollows: Boolean;
     FStamp: string;
+    { the values as the file has them: what differs in FValues was changed here and is not saved yet }
+    FFileValues: TFlatJson;
     { every thread may use it (Default is the whole program's): the values and the file under one lock }
     FLock: TCriticalSection;
     { under the lock: before a change, and before the file is written }
     procedure Follow(AReload: Boolean);
     procedure BeforeChange;
+    { what another running copy has written since comes in; what was changed here and not saved yet stays }
+    procedure TakeOthers;
+    { raises when AName cannot have a place in the file }
+    procedure CheckName(const AName: string);
     procedure ReadFile;
     procedure Changed;
     function TryGet(const AName: string; out AJson: string): Boolean;
@@ -793,15 +807,23 @@ begin
 end;
 
 {$IFDEF MSWINDOWS}
-{ last write time and size: changes when anyone writes the file }
+{ Last write time, size and which file it is: another one after anyone has written the file. The time alone is not
+  enough: two writes one right after the other have the same. }
 function FileStamp(const AFileName: string): string;
 var
-  Attributes: WIN32_FILE_ATTRIBUTE_DATA;
+  Info: BY_HANDLE_FILE_INFORMATION;
 begin
   Result := '-';
-  if GetFileAttributesExW(PWideChar(UnicodeString(AFileName)), GetFileExInfoStandard, @Attributes) then
-    with Attributes do
-      Result := $'{ftLastWriteTime.dwHighDateTime}.{ftLastWriteTime.dwLowDateTime}.{nFileSizeLow}';
+  { asks for nothing but the attributes: nobody is kept from the file, and nobody keeps it from being looked at }
+  var Opened := CreateFileW(PWideChar(UnicodeString(AFileName)), 0,
+    FILE_SHARE_MODE(FILE_SHARE_READ or FILE_SHARE_WRITE or FILE_SHARE_DELETE), nil, OPEN_EXISTING, 0, 0);
+  if Opened = INVALID_HANDLE_VALUE then
+    Exit;
+  defer CloseHandle(Opened);
+  if GetFileInformationByHandle(Opened, Info) then
+    with Info do
+      Result := $'{ftLastWriteTime.dwHighDateTime}.{ftLastWriteTime.dwLowDateTime}.{nFileSizeLow}.' +
+        $'{nFileIndexHigh}.{nFileIndexLow}';
 end;
 {$ENDIF}
 
@@ -1121,6 +1143,7 @@ begin
   var Mutex := EnterSettings;
   defer LeaveSettings(Mutex);
   Follow(False);
+  var Taken := TakeOthers;
   var Current := autofree TFlatJson.Create;
   var ToWrite := autofree TFlatJson.Create;
   ReadObject(FTarget, Current);
@@ -1151,6 +1174,41 @@ begin
   FUser.Assign(ToWrite);
   FUserStamp := FileStamp(FUserFile);
   WriteSecrets;
+  if Taken and Assigned(FOnChanged) then
+    FOnChanged(Self);
+end;
+
+function TSettingsStore.TakeOthers: Boolean;
+begin
+  Result := False;
+  var Stamp := FileStamp(FUserFile);
+  { never read here, as it was, or taken away: what is here is written }
+  if (FUserStamp = '') or (Stamp = FUserStamp) or (Stamp = '-') then
+    Exit;
+  var Theirs := autofree TFlatJson.Create;
+  if not ReadLayer(FUserFile, Theirs, _) then
+  begin
+    FUserUnread := FileExists(FUserFile);
+    Exit;
+  end;
+  var Current := autofree TFlatJson.Create;
+  ReadObject(FTarget, Current);
+  for var I := 0 to Current.Count - 1 do
+  begin
+    var SettingPath := Current.Path(I);
+    { the one an override hides is kept by Save }
+    if FOverrides.TryGet(SettingPath, var OverrideJson) and (OverrideJson = Current.Json(I)) then
+      Continue;
+    if not FUser.TryGet(SettingPath, var Known) and not FBase.TryGet(SettingPath, Known) then
+      Continue;
+    if not Theirs.TryGet(SettingPath, var Their) and not FBase.TryGet(SettingPath, Their) then
+      Continue;
+    if (Current.Json(I) = Known) and (Their <> Known) and WriteValue(FTarget, SettingPath, Their, _) then
+      Result := True;
+  end;
+  FUser.Assign(Theirs);
+  FUserStamp := Stamp;
+  FUserUnread := False;
 end;
 
 function TSettingsStore.CheckForChanges: Boolean;
@@ -1248,12 +1306,14 @@ begin
   FFileName := AFileName;
   FAutoSave := True;
   FValues := TFlatJson.Create;
+  FFileValues := TFlatJson.Create;
   FLock := TCriticalSection.Create;
   Reload;
 end;
 
 destructor TAppConfig.Destroy;
 begin
+  FFileValues.Free;
   FValues.Free;
   FLock.Free;
   inherited Destroy;
@@ -1272,13 +1332,79 @@ end;
 procedure TAppConfig.Put(const AName, AJson: string);
 begin
   FLock.Enter;
-  try
-    BeforeChange;
-    FValues.Put(AName, AJson);
-    Changed;
-  finally
-    FLock.Leave;
+  defer FLock.Leave;
+  { no other copy of the application writes between the reading and the saving }
+  var Mutex: HANDLE := if FAutoSave then EnterSettings else 0;
+  defer LeaveSettings(Mutex);
+  BeforeChange;
+  CheckName(AName);
+  FValues.Put(AName, AJson);
+  Changed;
+end;
+
+{ the value or the group AName cannot be there together with ('' when there is none) }
+function InTheWay(AValues: TFlatJson; const AName: string): string;
+begin
+  for var I := 0 to AValues.Count - 1 do
+  begin
+    var Path := AValues.Path(I);
+    if AName.StartsWith(Path + '.', True) or Path.StartsWith(AName + '.', True) then
+      Exit(Path);
   end;
+  Result := '';
+end;
+
+procedure TAppConfig.CheckName(const AName: string);
+begin
+  var Other := InTheWay(FValues, AName);
+  if Other <> '' then
+    raise EArgumentException.Create($'"{AName}" cannot be written: there is "{Other}", and a name is either a value or ' +
+      'a group of values. Use another name, or Delete the one that is there');
+end;
+
+procedure TAppConfig.TakeOthers;
+begin
+  var Stamp := FileStamp(FFileName);
+  { the file was taken away: what is here is written again }
+  if (Stamp = FStamp) or (Stamp = '-') then
+    Exit;
+  var Theirs := autofree TFlatJson.Create;
+  try
+    Theirs.LoadFromFile(FFileName);
+  except
+    { it cannot be opened now: the caller hears of it, and nothing is changed }
+    on EStreamError do
+      raise;
+    on E: Exception do
+    begin
+      { damaged meanwhile: what is here is whole, and the save puts the damaged one aside }
+      FLoadError := E.Message;
+      FStamp := Stamp;
+      Exit;
+    end;
+  end;
+  var Merged := autofree TFlatJson.Create;
+  Merged.Assign(Theirs);
+  for var I := 0 to FFileValues.Count - 1 do
+    if FValues.IndexOf(FFileValues.Path(I)) < 0 then
+      Merged.Remove(FFileValues.Path(I));
+  for var I := 0 to FValues.Count - 1 do
+  begin
+    var Path := FValues.Path(I);
+    if FFileValues.TryGet(Path, var Known) and (Known = FValues.Json(I)) then
+      Continue;
+    var Other := InTheWay(Merged, Path);
+    while Other <> '' do
+    begin
+      Merged.Remove(Other);
+      Other := InTheWay(Merged, Path);
+    end;
+    Merged.Put(Path, FValues.Json(I));
+  end;
+  FValues.Assign(Merged);
+  FFileValues.Assign(Theirs);
+  FLoadError := '';
+  FStamp := Stamp;
 end;
 
 procedure TAppConfig.ReadFile;
@@ -1294,6 +1420,7 @@ begin
       FLoadError := E.Message;
     end;
   end;
+  FFileValues.Assign(FValues);
 end;
 
 procedure TAppConfig.Reload;
@@ -1337,17 +1464,20 @@ end;
   are not the file's, and Save is where it matters }
 procedure TAppConfig.BeforeChange;
 begin
-  if FAutoSave then
-    Follow(True);
+  if not FAutoSave then
+    Exit;
+  Follow(True);
+  TakeOthers;
 end;
 
 procedure TAppConfig.Save;
 begin
   FLock.Enter;
   try
-    var Mutex: HANDLE := if FFollows then EnterSettings else 0;
+    var Mutex := EnterSettings;
     defer LeaveSettings(Mutex);
     Follow(False);
+    TakeOthers;
     { a file that could not be read is kept beside the new one (.bad): the store started empty, and saving it over
       the file took every setting the user had for one damaged character }
     if FLoadError <> '' then
@@ -1356,6 +1486,7 @@ begin
       FLoadError := '';
     end;
     FValues.SaveToFile(FFileName);
+    FFileValues.Assign(FValues);
     FStamp := FileStamp(FFileName);
   finally
     FLock.Leave;
@@ -1453,6 +1584,8 @@ procedure TAppConfig.Delete(const AName: string);
 begin
   FLock.Enter;
   defer FLock.Leave;
+  var Mutex: HANDLE := if FAutoSave then EnterSettings else 0;
+  defer LeaveSettings(Mutex);
   BeforeChange;
   var Prefix := AName + '.';
   var Removed := False;
@@ -1505,7 +1638,13 @@ begin
   var Group := if AGroup = '' then DefaultGroupOf(ASource) else AGroup;
   FLock.Enter;
   defer FLock.Leave;
+  var Mutex: HANDLE := if FAutoSave then EnterSettings else 0;
+  defer LeaveSettings(Mutex);
   BeforeChange;
+  { a value the group would be in ('A' for 'A.B') }
+  for var I := 0 to FValues.Count - 1 do
+    if Group.StartsWith(FValues.Path(I) + '.', True) then
+      CheckName(Group);
   { the group is written whole: what the object no longer has is not left behind }
   var Saved := FAutoSave;
   FAutoSave := False;

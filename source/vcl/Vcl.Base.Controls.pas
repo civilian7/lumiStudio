@@ -631,6 +631,9 @@ type
     { it was hidden with the focus in it: that goes to the control around it that is a tab stop, else to none (Delphi's
       RemoveFocus) - a hidden control took what was typed }
     procedure FocusLeavesHidden;
+    { It was taken out of its window with the focus in it, and is put into a window now: that is its own again, where
+      nothing else has taken the focus meanwhile - without OnEnter, as it had no OnExit. }
+    procedure FocusComesBack;
     { a window: shown }
     function WindowShown: Boolean; virtual;
     { After something it depends on changed: it and what is inside it are told. ASilent: only noted }
@@ -1942,14 +1945,16 @@ begin
           OldWindow.FHover := nil;
         if Inside(OldWindow.FCapture) then
           OldWindow.FCapture := nil;
-        { focus only when it goes to another window: taken out for a moment (a relayout: Parent := nil, then back)
-          it keeps the focus - clearing it there left the code editor without its caret (2026-12-07) }
-        if Assigned(NewWindow) then
-        begin
-          if Inside(OldWindow.FFocused) then
-            OldWindow.FFocused := nil;
-          OldWindow.ForgetEntered(Self, FParent);
-        end;
+        { What is out of its window has no focus: keys went to a control nobody sees. It hears no OnExit. FKeyTold still
+          names it when it goes nowhere else: taken out only for a moment (a relayout: Parent := nil, then back) it has
+          the focus again with its place (FocusComesBack), and the code editor its caret. }
+        if Inside(OldWindow.FFocused) then
+          OldWindow.FFocused := nil;
+        var Told := OldWindow.FKeyTold;
+        OldWindow.ForgetEntered(Self, FParent);
+        OldWindow.FKeyTold := if not Inside(Told) then Told
+          else if Assigned(NewWindow) or (csDestroying in ComponentState) then nil
+          else Told;
       end;
     end;
     { an overlay leaves the layer (it was never a child) }
@@ -1965,6 +1970,8 @@ begin
       Left_ := FParent;
     end;
     FParent := AValue;
+    if Placed then
+      FocusComesBack;
     if Assigned(FParent) then
     begin
       FParent.FChildren.Add(Self);
@@ -2156,6 +2163,26 @@ begin
   if not AValue then
     FocusLeavesHidden;
   TellFollowers;
+end;
+
+procedure TControl.FocusComesBack;
+begin
+  if not Assigned(GWinControls) then
+    Exit;
+  var Window := WindowControl;
+  for var I := 0 to GWinControls.Count - 1 do
+  begin
+    var Other := TWinControl(GWinControls[I]);
+    if (Other = Self) or not Assigned(Other.FKeyTold) or not HoldsControl(Other.FKeyTold) or Assigned(Other.FFocused) then
+      Continue;
+    if Other = Window then
+    begin
+      Other.FFocused := Other.FKeyTold;
+      Other.FEntered := Other.FKeyTold;
+    end
+    else if Assigned(Window) then
+      Other.FKeyTold := nil;
+  end;
 end;
 
 procedure TControl.FocusLeavesHidden;
@@ -6269,7 +6296,8 @@ begin
     TControl(GGivenUp[Place]).KeepBackTyped(True);
   { a move inside another's handler keeps the first one's }
   var Outermost := FLeaving = nil;
-  if Outermost then
+  { not one that was taken out of the window: an exception in an exit would give it the focus }
+  if Outermost and Assigned(FKeyTold) and (FKeyTold.WindowControl = Self) then
     FLeaving := FKeyTold;
   try
     TellFocusSteps;
