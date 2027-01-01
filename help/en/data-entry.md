@@ -231,6 +231,28 @@ A date box on a form with `KeyEntry` on takes these, when its format starts with
 
 A date that does not exist beeps and the value before comes back.
 
+### Boxes that start in Korean or in English
+
+`ImeMode` sets the input method's state when a box gets the focus: a name can start in Korean and a code in English. Every control that takes text has it, such as `TEdit`, `TMemo`, `TComboBox` and `TTextEditor`.
+
+| Value | On getting the focus |
+|---|---|
+| `imDontCare` | left as it is (the default) |
+| `imHanguel` | Korean |
+| `imAlpha` | English letters |
+| `imDisable` | the input method is off, its language key too |
+
+```pascal
+EditName.ImeMode := imHanguel;
+EditCode.ImeMode := imAlpha;
+```
+
+The user can still switch with the language key. Use `imDisable` for a box that must take English only. The state is not put back when the box is left. A password box (`PasswordChar`), one with `NumbersOnly` and one on a field of numbers have the input method off without being told.
+
+With a Japanese input method `imHira`, `imKata`, `imSKata` and `imAlpha` are hiragana, full and half width katakana and full width letters, and `imClose` turns it off.
+
+Text typed with an input method goes through `OnKeyPress` and the form's `KeyPreview` a character at a time when it is finished. Set `Key` to `#0` to refuse one.
+
 ### Finding in a combo box
 
 The list of a combo box you type into is also filtered by Korean initials. One that only picks goes to an item by the letters typed and by the initials. `FindByValue` finds by the stored value (the code) too: type the whole code, leave with Enter or Tab, and the item is picked. An item with that very name comes first, and when two items have the code, the text stays as typed.

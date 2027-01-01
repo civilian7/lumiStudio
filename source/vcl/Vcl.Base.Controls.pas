@@ -548,7 +548,7 @@ type
     procedure FormKey(AStage: TKeyStage; var AKey: Word; AShift: TShiftState; APreview: Boolean); virtual;
     { Esc that neither the program nor any control used: a modal form ends }
     procedure UnusedEscape; virtual;
-    { an input method message (WM_IME_STARTCOMPOSITION, _COMPOSITION, _ENDCOMPOSITION) for a control
+    { an input method message (WM_IME_STARTCOMPOSITION, _COMPOSITION, _ENDCOMPOSITION, _REQUEST) for a control
       that composes in place itself: True when it took it (AResult its answer); the base takes none - the
       window's default composition window shows it }
     function ImeMessage(AMsg: Cardinal; AWParam: WPARAM; ALParam: LPARAM; out AResult: LRESULT): Boolean; virtual;
@@ -1394,6 +1394,11 @@ type
     function CanFocus: Boolean; virtual;
     { VCL: the character message to OnKeyPress; True when it took the key (#0) }
     function DoKeyPress(var Message: TWMKey): Boolean;
+    { a character an input method has finished, before it goes into the text: OnKeyPress is asked. #0: not taken }
+    procedure AskCharacter(var AKey: Char); virtual;
+    { a text an input method has finished: each of its characters asked of the forms with KeyPreview and of this control,
+      as one typed. Returns what is left of it; '' also when a handler freed this control }
+    function AskedText(const AText: string): string;
   end;
 
   { A control with a window: paints its windowless children with Direct2D and
@@ -3839,6 +3844,35 @@ begin
   KeyPress(Key);
   Message.CharCode := Ord(Key);
   Result := Key = #0;
+end;
+
+procedure TSurfaceControl.AskCharacter(var AKey: Char);
+begin
+  if Assigned(FOnKeyPress) then
+    FOnKeyPress(Self, AKey);
+end;
+
+function TSurfaceControl.AskedText(const AText: string): string;
+begin
+  Result := '';
+  HoldForEvent;
+  try
+    var Window := WindowControl;
+    for var Typed in AText do
+    begin
+      var Character := Word(Typed);
+      if Assigned(Window) and (Window.FFocused = Self) and not Window.KeyPreviewed(Self, ksPress, Character, []) then
+        Continue;
+      var Key := Char(Character);
+      AskCharacter(Key);
+      if FreedInEvent then
+        Exit('');
+      if Key <> #0 then
+        Result := Result + Key;
+    end;
+  finally
+    EventDone;
+  end;
 end;
 
 procedure TSurfaceControl.DragCanceled;
@@ -7088,7 +7122,7 @@ begin
     end;
     WM_SYSKEYDOWN, WM_SYSKEYUP, WM_KEYUP, WM_CHAR:
       KeyCame;
-    WM_IME_STARTCOMPOSITION, WM_IME_COMPOSITION, WM_IME_ENDCOMPOSITION:
+    WM_IME_STARTCOMPOSITION, WM_IME_COMPOSITION, WM_IME_ENDCOMPOSITION, WM_IME_REQUEST:
       { the focused control without a window of its own composes in place (SC's edits, the code editor):
         else Windows' composition window at the window's corner. Not WM_IME_CHAR: a control that composes
         takes the result itself (no WM_IME_CHAR follows); one sent alone (an on-screen keyboard) becomes

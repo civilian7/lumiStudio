@@ -430,8 +430,8 @@ type
   /// <summary>Base of controls that can take the keyboard focus and hold child controls.</summary>
   TCustomWinControl = class(Vcl.Base.Controls.TSurfaceControl)
   private
-    { a message Perform sent reached DefaultHandler: no handler of the control's took it (ImeMessage) }
-    FDefaultReached: Boolean;
+    { the last message that reached DefaultHandler: no handler of the control's took it (ImeMessage) }
+    FDefaultReached: Cardinal;
     { Font is the one the form, or a frame, was given; what it was before }
     FTookFormFont: Boolean;
     { its constructors are done, and Font was set after them }
@@ -2471,9 +2471,16 @@ end;
 
 function TCustomWinControl.ImeMessage(AMsg: Cardinal; AWParam: NativeUInt; ALParam: NativeInt; out AResult: NativeInt): Boolean;
 begin
-  FDefaultReached := False;
-  AResult := Perform(AMsg, AWParam, ALParam);
-  Result := not FDefaultReached;
+  { a handler of OnKeyPress or OnChange may free this }
+  HoldForEvent;
+  try
+    FDefaultReached := 0;
+    AResult := Perform(AMsg, AWParam, ALParam);
+    { others may have come there meanwhile: a size, a focus }
+    Result := FDefaultReached <> AMsg;
+  finally
+    EventDone;
+  end;
 end;
 
 procedure TCustomWinControl.WMKeyDown(var Message: TWMKeyDown);
@@ -2718,7 +2725,7 @@ end;
 procedure TCustomWinControl.DefaultHandler(var Message);
 begin
   { no handler of the control's took it (ImeMessage asks) }
-  FDefaultReached := True;
+  FDefaultReached := TMessage(Message).Msg;
   TellUnanswered(Self, TMessage(Message).Msg);
   with TMessage(Message) do
     if (FUtilityWindow <> 0) and (Msg < CM_BASE) then

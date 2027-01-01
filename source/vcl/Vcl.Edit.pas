@@ -191,6 +191,10 @@ type
     FOEMConvert: Boolean;     // Delphi compatibility - value only stored
     FMouseSel: Boolean;       // selecting by mouse drag
     FImeComp: string;         // string being composed (GCS_COMPSTR)
+    { in FImeComp: the input method's cursor, and the part being converted }
+    FImeCursor: Integer;
+    FImeTarget: Integer;
+    FImeTargetLength: Integer;
     FLangKey: string;         // localization key (when set, Placeholder is filled with SLang)
     FLeftMargin: Integer;     // extra margin left of the text (96 DPI logical value)
     FModified: Boolean;       // whether a user edit happened
@@ -450,6 +454,7 @@ type
     procedure WMImeComposition(var AMsg: TMessage); message WM_IME_COMPOSITION;
     procedure WMImeEndComposition(var AMsg: TMessage); message WM_IME_ENDCOMPOSITION;
     procedure WMImeChar(var AMsg: TMessage); message WM_IME_CHAR;
+    procedure WMImeRequest(var AMsg: TMessage); message WM_IME_REQUEST;
     procedure WMContextMenu(var AMsg: TWMContextMenu); message WM_CONTEXTMENU;
 
     /// <summary>Whether the user can edit the content now - the single source of the edit prohibition check.</summary>
@@ -584,6 +589,9 @@ type
     { Trims leading and trailing spaces according to TrimMode }
     procedure TrimText;
     procedure ApplyImeMode;
+    /// <summary>Whether an input method may compose text here. The base says no for a password and for
+    /// <c>NumbersOnly</c>; the input method is off while such a field has the focus.</summary>
+    function TakesComposedText: Boolean; virtual;
     procedure SetImeMode(AValue: TImeMode);
     procedure SetIme(AWindow: HWND); overload; override;
     procedure ResetIme(AWindow: HWND); overload; override;
@@ -1602,13 +1610,14 @@ begin
   end
   else
   begin
-    Result := Copy(LShown, 1, FCaret) + FImeComp + Copy(LShown, FCaret + 1, MaxInt);
+    var LComposed := if FPasswordChar <> #0 then StringOfChar(FPasswordChar, Length(FImeComp)) else FImeComp;
+    Result := Copy(LShown, 1, FCaret) + LComposed + Copy(LShown, FCaret + 1, MaxInt);
   end;
 end;
 
 function TCustomEdit.DisplayCaret: Integer;
 begin
-  Result := FCaret + (if IsReadOnly then 0 else Length(FImeComp));
+  Result := FCaret + (if IsReadOnly or (FImeComp = '') then 0 else FImeCursor);
 end;
 
 function TCustomEdit.MeasureUpTo(const AStr: string; ACount: Integer): Single;
@@ -3273,7 +3282,13 @@ begin
     begin
       var LU1 := Round(TextLeft + MeasureUpTo(LDisp, FCaret));
       var LU2 := Round(TextLeft + MeasureUpTo(LDisp, FCaret + Length(FImeComp)));
-      D2D.FillRect(Rect(LU1, LTextY, LU2, LTextY + LTextH), LSelectionColor, 0.40);
+      D2D.FillRect(Rect(LU1, LTextY, LU2, LTextY + LTextH), LSelectionColor, if FImeTargetLength > 0 then 0.15 else 0.40);
+      if FImeTargetLength > 0 then
+      begin
+        var LT1 := Round(TextLeft + MeasureUpTo(LDisp, FCaret + FImeTarget));
+        var LT2 := Round(TextLeft + MeasureUpTo(LDisp, FCaret + FImeTarget + FImeTargetLength));
+        D2D.FillRect(Rect(LT1, LTextY, LT2, LTextY + LTextH), LSelectionColor, 0.40);
+      end;
     end;
 
     { 텍스트 색 — transparent 면 텍스트/캐럿 미출력 }
@@ -3435,14 +3450,20 @@ begin
 end;
 
 {$REGION 'IME'}
+function TCustomEdit.TakesComposedText: Boolean;
+begin
+  Result := (FPasswordChar = #0) and not FNumbersOnly;
+end;
+
 procedure TCustomEdit.ApplyImeMode;
 begin
-  if not HandleAllocated or (FImeMode = imDontCare) then
+  var LMode := if TakesComposedText then FImeMode else imDisable;
+  if not HandleAllocated or (LMode = imDontCare) then
   begin
     Exit;
   end;
 
-  ImeApply(Handle, FImeMode, FImeSavedContext);
+  ImeApply(Handle, LMode, FImeSavedContext);
 end;
 
 procedure TCustomEdit.SetIme(AWindow: HWND);
@@ -3552,8 +3573,11 @@ begin
     세로 위치가 어긋나고, 그 차이가 곧 "글자가 튄다"로 보인다. }
   var LLineH := TextLineHeight;
 
-  var LCx := Round(TextLeft + MeasureUpTo(ShownText, FCaret));
-  ImeSetCompositionPos(Handle, Point(LCx, (Height - LLineH) div 2), LLineH, ClientRect);
+  var LDisp := DisplayText;
+  var LTop := (Height - LLineH) div 2;
+  var LCx := Round(TextLeft + MeasureUpTo(LDisp, FCaret));
+  var LTarget := Round(TextLeft + MeasureUpTo(LDisp, FCaret + (if FImeComp = '' then 0 else FImeTarget)));
+  ImeSetCompositionPos(Handle, Point(LCx, LTop), Point(LTarget, LTop), LLineH, ClientRect);
 end;
 
 function TCustomEdit.GetImeComposing: Boolean;
@@ -3587,7 +3611,7 @@ begin
     Exit;
   var Composition := FImeComp;
   CancelComposition;
-  InsertText(Composition);
+  InsertText(AskedText(Composition));
 end;
 
 procedure TCustomEdit.CancelComposition;
@@ -3635,6 +3659,8 @@ begin
   if (AMsg.LParam and GCS_COMPSTR) <> 0 then
   begin
     LComposing := GetImeStr(GCS_COMPSTR);
+    FImeCursor := ImeCursor(Handle, Length(LComposing));
+    ImeTarget(Handle, FImeTarget, FImeTargetLength);
   end;
 
   if (AMsg.LParam and GCS_RESULTSTR) <> 0 then   // 확정 문자열 삽입
@@ -3643,6 +3669,12 @@ begin
     FImeComp := LComposing;
     if LS <> '' then
     begin
+      LS := AskedText(LS);
+      if FreedInEvent then
+      begin
+        Exit;
+      end;
+
       InsertText(LS);
     end;
   end;
@@ -3686,6 +3718,23 @@ begin
   DoCompositionChange;
 
   AMsg.Result := 0;
+end;
+
+procedure TCustomEdit.WMImeRequest(var AMsg: TMessage);
+begin
+  if (FPasswordChar <> #0) or IsReadOnly then
+  begin
+    AMsg.Result := 0;
+    Exit;
+  end;
+
+  var LStart := SelStart;
+  var LLength := SelLength;
+  if ImeReconverts(AMsg, FText, LStart, LLength) then
+  begin
+    SelStart := LStart;
+    SelLength := LLength;
+  end;
 end;
 
 procedure TCustomEdit.WMImeChar(var AMsg: TMessage);
@@ -3763,6 +3812,12 @@ begin
   if FPasswordChar <> AValue then
   begin
     FPasswordChar := AValue;
+    if Focused then
+    begin
+      ImeRestore(Handle, FImeSavedContext);
+      ApplyImeMode;
+    end;
+
     Invalidate;
   end;
 end;

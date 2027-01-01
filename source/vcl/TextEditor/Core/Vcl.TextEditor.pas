@@ -614,6 +614,8 @@ type
     FImeComposing: Boolean;
     FImeCompStart: TTextEditorTextPosition;
     FImeCompLength: Integer;
+    { in the composition: where the part being converted starts }
+    FImeTarget: Integer;
     FState: TTextEditorState;
     FSyncEdit: TTextEditorSyncEdit;
     FSystemMetrics: TTextEditorSystemMetrics;
@@ -1026,6 +1028,9 @@ type
     procedure DeleteImeComposition;
     procedure CompleteImeComposition;
     procedure WMIMENotify(var AMessage: TMessage); message WM_IME_NOTIFY;
+    procedure WMIMERequest(var AMessage: TMessage); message WM_IME_REQUEST;
+    { the finished text, asked of OnKeyPress, goes in as one command }
+    procedure PutImeText(const AText: string);
     procedure WMKillFocus(var AMessage: TWMKillFocus); message WM_KILLFOCUS;
     procedure WMNCCalcSize(var AMessage: TWMNCCalcSize); message WM_NCCALCSIZE;
 
@@ -1133,6 +1138,8 @@ type
     procedure DoCopyToClipboard(const AText: string);
     procedure DoGetGestureOptions(var Gestures: TInteractiveGestures; var Options: TInteractiveGestureOptions); override;
     procedure DoKeyPressW(var AMessage: TWMKey);
+    procedure BeginImeComposition;
+    procedure PlaceImeCandidates;
     { The turn for asking for completion candidates: by default fires <c>OnCompletionProposalExecute</c>.
 
       Warning: the event slot is <u>one</u> and cannot be shared. If an app uses it and the library adds a
@@ -1270,6 +1277,7 @@ type
     procedure HideCaret;
     procedure KeyDown(var AKey: Word; AShift: TShiftState); override;
     procedure KeyPressW(var AKey: Char);
+    procedure AskCharacter(var AKey: Char); override;
     procedure KeyUp(var AKey: Word; AShift: TShiftState); override;
     procedure Loaded; override;
     procedure MarkListChange(ASender: TObject);
@@ -15147,9 +15155,7 @@ begin
     if AComposition = '' then
       Exit; // 빈 조합으로 새 조합을 시작하지 않음(RESULTSTR+빈 COMPSTR 동시 메시지 방지)
 
-    FImeComposing := True;
-    FImeCompStart := TextPosition;
-    FImeCompLength := 0;
+    BeginImeComposition;
   end;
 
   LockUndo;
@@ -15174,35 +15180,133 @@ begin
     if AComposition <> '' then
       SelectedText := AComposition;
 
-    // 조합 범위를 블럭(선택)으로 표시
+    { the composition is shown as the selection: the part being converted when the input method has one (Japanese) }
     if FImeCompLength > 0 then
     begin
-      LEnd := FImeCompStart;
-      Inc(LEnd.Char, FImeCompLength);
-      SelectionStartPosition := FImeCompStart;
+      var LTarget, LTargetLength: Integer;
+      ImeTarget(Handle, LTarget, LTargetLength);
+      if (LTargetLength = 0) or (LTarget + LTargetLength > FImeCompLength) then
+      begin
+        LTarget := 0;
+        LTargetLength := FImeCompLength;
+      end;
+
+      FImeTarget := LTarget;
+      var LFrom := FImeCompStart;
+      Inc(LFrom.Char, LTarget);
+      LEnd := LFrom;
+      Inc(LEnd.Char, LTargetLength);
+      SelectionStartPosition := LFrom;
       SelectionEndPosition := LEnd;
     end;
   finally
     EndUpdate;
     UnlockUndo;
   end;
+
+  PlaceImeCandidates;
 end;
 
+procedure TCustomTextEditor.BeginImeComposition;
+begin
+  { what is composed takes the selection's place, as a typed letter does; undone as an edit of its own }
+  if GetSelectionAvailable then
+  begin
+    SelectedText := '';
+    DoChange;
+  end;
+
+  FImeComposing := True;
+  FImeCompStart := TextPosition;
+  FImeCompLength := 0;
+  FImeTarget := 0;
+end;
+
+procedure TCustomTextEditor.PlaceImeCandidates;
+begin
+  if FImeCompLength = 0 then
+    Exit;
+
+  var LFrom := ViewPositionToPixels(TextToViewPosition(FImeCompStart));
+  var LTargetPosition := FImeCompStart;
+  Inc(LTargetPosition.Char, FImeTarget);
+  ImeSetCompositionPos(Handle, LFrom, ViewPositionToPixels(TextToViewPosition(LTargetPosition)), CaretRowHeight, ClientRect);
+end;
+
+procedure TCustomTextEditor.PutImeText(const AText: string);
+begin
+  var LText := AskedText(AText);
+  if FreedInEvent or (LText = '') then
+    Exit;
+
+  { several carets: each takes it, as a typed letter }
+  if Assigned(FMultiEdit.Carets) and (FMultiEdit.Carets.Count > 0) then
+  begin
+    for var LChar in LText do
+      CommandProcessor(TKeyCommands.Char, LChar, nil);
+  end
+  else
+    CommandProcessor(TKeyCommands.ImeStr, TControlCharacters.Null, PChar(LText));
+end;
+
+{ What is being composed goes into the text now, before a click or the loss of the focus. The input method is not asked
+  for it: once the focus has moved it would send the text to the next control. }
 procedure TCustomTextEditor.CompleteImeComposition;
 begin
-  // 진행 중 조합을 강제 확정. IME 가 WM_IME_COMPOSITION(GCS_RESULTSTR) 를 동기로 발생시켜
-  // 우리 핸들러가 temp 를 제자리에 커밋함. 마우스 클릭/포커스 이동 전에 호출해 조합 상태를 정리.
   if not FImeComposing then
     Exit;
 
-  ImeComplete(Handle);
+  var LText := '';
+  if FImeCompLength > 0 then
+    LText := Copy(FLines[FImeCompStart.Line], FImeCompStart.Char, FImeCompLength);
+  DeleteImeComposition;
+  FImeComposing := False;
+  ImeCancel(Handle);
+  PutImeText(LText);
+end;
+
+procedure TCustomTextEditor.AskCharacter(var AKey: Char);
+begin
+  if Assigned(FEvents.OnKeyPressW) then
+    FEvents.OnKeyPressW(Self, AKey);
+end;
+
+{ the Hanja key on a word, and a Japanese input method converting a finished one again }
+procedure TCustomTextEditor.WMIMERequest(var AMessage: TMessage);
+begin
+  AMessage.Result := 0;
+  if ReadOnly or (FLines.Count = 0) then
+    Exit;
+
+  var LFrom := TextPosition;
+  var LLength := 0;
+  if GetSelectionAvailable then
+  begin
+    LFrom := SelectionStartPosition;
+    LLength := if SelectionEndPosition.Line = LFrom.Line then SelectionEndPosition.Char - LFrom.Char else MaxInt;
+  end;
+  var LStart := LFrom.Char - 1;
+  if ImeReconverts(AMessage, FLines[LFrom.Line], LStart, LLength) then
+  begin
+    LFrom.Char := LStart + 1;
+    var LTo := LFrom;
+    Inc(LTo.Char, LLength);
+    TextPosition := LTo;
+    SelectionStartPosition := LFrom;
+    SelectionEndPosition := LTo;
+  end;
 end;
 
 procedure TCustomTextEditor.WMIMEStartComposition(var AMessage: TMessage);
 begin
-  FImeComposing := True;
-  FImeCompStart := TextPosition;
-  FImeCompLength := 0;
+  { nothing is composed into a text that only shows }
+  if ReadOnly then
+  begin
+    AMessage.Result := 0;
+    Exit;
+  end;
+
+  BeginImeComposition;
   HideCaret; // 조합 시작 즉시 캐럿 숨김(균형 메서드 — 표시 중일 때만 1회 숨김)
   inherited;
 end;
@@ -15222,6 +15326,12 @@ end;
 
 procedure TCustomTextEditor.WMIMEComposition(var AMessage: TMessage);
 begin
+  if ReadOnly then
+  begin
+    AMessage.Result := 0;
+    Exit;
+  end;
+
   // 결과 확정 — 임시 조합 제거 후 결과 문자열 커밋.
   // (RESULTSTR 와 COMPSTR 가 한 메시지에 함께 올 수 있어 Exit 하지 않고 아래에서 새 조합 처리)
   if (AMessage.LParam and GCS_RESULTSTR) <> 0 then
@@ -15230,7 +15340,9 @@ begin
     FImeComposing := False;
     var LResult := GetImeCompositionString(GCS_RESULTSTR);
     if LResult <> '' then
-      CommandProcessor(TKeyCommands.ImeStr, TControlCharacters.Null, PChar(LResult));
+      PutImeText(LResult);
+    if FreedInEvent then
+      Exit;
   end;
 
   // 조합 중 — 조합 문자열을 인라인 삽입 + 블럭 선택
