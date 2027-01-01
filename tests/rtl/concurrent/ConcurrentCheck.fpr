@@ -1,0 +1,356 @@
+program ConcurrentCheck;
+
+{ System.Generics.Concurrent from many threads at once: nothing is lost or taken twice, a factory runs once, a for-in
+  loop sees a whole copy, and threads that wait are woken. "ok <name>" or "FAIL <name>: <why>" a check; the exit code is
+  1 when one failed. "ConcurrentCheck speed" measures the locks instead. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  System.SysUtils,
+  System.Classes,
+  System.SyncObjs,
+  System.Generics.Collections,
+  System.Generics.Concurrent;
+{$ENDREGION}
+
+const
+  THREADS = 8;
+  EACH_THREAD = 20000;
+
+type
+  TWork = reference to procedure(AThread: Integer);
+
+  { counts how many are alive: what a collection keeps and lets go }
+  ICounted = interface
+    ['{3E1C7C52-5B0A-4E0B-9C38-0C1C2C0F5A11}']
+  end;
+
+  TCounted = class(TInterfacedObject, ICounted)
+  public
+    class var Alive: Integer;
+    constructor Create;
+    destructor Destroy; override;
+  end;
+
+var
+  Failed: Integer;
+
+constructor TCounted.Create;
+begin
+  inherited Create;
+  TInterlocked.Increment(Alive);
+end;
+
+destructor TCounted.Destroy;
+begin
+  TInterlocked.Decrement(Alive);
+  inherited;
+end;
+
+procedure Check(const AName: string; ACondition: Boolean; const ADetail: string = '');
+begin
+  if ACondition then
+    Writeln('ok ', AName)
+  else
+  begin
+    Inc(Failed);
+    Writeln('FAIL ', AName, ': ', ADetail);
+  end;
+end;
+
+function NewThread(const AWork: TWork; AIndex: Integer): TThread;
+begin
+  Result := TThread.CreateAnonymousThread(procedure begin AWork(AIndex); end);
+  Result.FreeOnTerminate := False;
+  Result.Start;
+end;
+
+{ runs AWork in ACount threads; what one raised is raised here }
+procedure InThreads(ACount: Integer; const AWork: TWork);
+begin
+  var All: TArray<TThread> := nil;
+  for var I := 0 to ACount - 1 do
+    All := All + [NewThread(AWork, I)];
+  var Why := '';
+  for var One in All do
+  begin
+    One.WaitFor;
+    if One.FatalException is Exception then
+      Why := Exception(One.FatalException).Message;
+    One.Free;
+  end;
+  if Why <> '' then
+    raise Exception.Create(Why);
+end;
+
+procedure CheckDictionary;
+begin
+  var Map := autofree TConcurrentDictionary<Integer, Integer>.Create;
+  var Made := 0;
+  InThreads(THREADS, procedure(AThread: Integer)
+    begin
+      for var I := 1 to EACH_THREAD do
+      begin
+        Map.GetOrAdd(I mod 100, function(const AKey: Integer): Integer
+          begin
+            TInterlocked.Increment(Made);
+            Result := 0;
+          end);
+        Map.AddOrUpdate(I mod 100, 1, function(const AKey, AOld: Integer): Integer begin Result := AOld + 1; end);
+      end;
+    end);
+  var Sum := 0;
+  for var Pair in Map do
+    Inc(Sum, Pair.Value);
+  Check('dictionary: a factory runs once a key', Made = 100, IntToStr(Made));
+  Check('dictionary: no update is lost', Sum = THREADS * EACH_THREAD, IntToStr(Sum));
+  Check('dictionary: TryUpdate only from the value expected', not Map.TryUpdate(1, 5, -1) and Map.TryUpdate(1, 5, Map[1]) and (Map[1] = 5));
+  var Was: Integer;
+  Check('dictionary: TryRemove', Map.TryRemove(1, Was) and (Was = 5) and not Map.TryRemove(1) and (Map.Count = 99));
+end;
+
+procedure CheckListAndSet;
+begin
+  var List := autofree TConcurrentList<Integer>.Create;
+  var Known := autofree TConcurrentSet<Integer>.Create;
+  var News := 0;
+  InThreads(THREADS, procedure(AThread: Integer)
+    begin
+      for var I := 1 to EACH_THREAD div 10 do
+      begin
+        List.Add(I);
+        if Known.Add(I) then
+          TInterlocked.Increment(News);
+        if I mod 200 = 0 then
+          for var Each in List do
+            if Each <= 0 then
+              raise Exception.Create('an item that was never added');
+      end;
+    end);
+  Check('list: nothing is lost', List.Count = THREADS * (EACH_THREAD div 10), IntToStr(List.Count));
+  Check('set: a value is new once', (News = EACH_THREAD div 10) and (Known.Count = News), IntToStr(News));
+end;
+
+procedure CheckQueueOrder;
+begin
+  var Queue := autofree TConcurrentQueue<string>.Create;
+  var Item: string;
+  Check('queue: empty', not Queue.TryDequeue(Item) and not Queue.TryPeek(Item) and (Item = '') and (Queue.Count = 0));
+  for var I := 1 to 40 do
+    Queue.Enqueue(IntToStr(I));
+  for var I := 1 to 30 do
+    Queue.TryDequeue(Item);
+  for var I := 41 to 70 do
+    Queue.Enqueue(IntToStr(I));
+  var Left := '';
+  for var Each in Queue do
+    Left := Left + Each + ' ';
+  Check('queue: a copy in order', Left.StartsWith('31 32 ') and Left.EndsWith(' 69 70 ') and (Length(Queue.ToArray) = 40), Left);
+  Check('queue: the first in comes first', Queue.TryPeek(Item) and (Item = '31') and Queue.TryDequeue(Item) and (Item = '31') and
+    Queue.Take(Item) and (Item = '32') and (Queue.Count = 38), Item);
+  Queue.Clear;
+  Check('queue: cleared', Queue.Count = 0);
+end;
+
+procedure CheckQueueThreads;
+begin
+  { every item is taken once, and those of one producer in their order }
+  var Queue := autofree TConcurrentQueue<Integer>.Create;
+  var Seen: TArray<Integer> := nil;
+  SetLength(Seen, THREADS * EACH_THREAD);
+  var OutOfOrder := 0;
+  var Workers: TArray<TThread> := nil;
+  for var I := 1 to THREADS do
+    Workers := Workers + [NewThread(procedure(AThread: Integer)
+      begin
+        var Last: array[0..THREADS - 1] of Integer;
+        for var J := 0 to High(Last) do
+          Last[J] := -1;
+        var Item: Integer;
+        while Queue.Take(Item) do
+        begin
+          TInterlocked.Increment(Seen[Item]);
+          if Item <= Last[Item div EACH_THREAD] then
+            TInterlocked.Increment(OutOfOrder);
+          Last[Item div EACH_THREAD] := Item;
+        end;
+      end, I)];
+  InThreads(THREADS, procedure(AThread: Integer)
+    begin
+      for var I := 0 to EACH_THREAD - 1 do
+        Queue.Enqueue(AThread * EACH_THREAD + I);
+    end);
+  Queue.Close;
+  for var One in Workers do
+  begin
+    One.WaitFor;
+    One.Free;
+  end;
+  var Wrong := 0;
+  for var Count in Seen do
+    if Count <> 1 then
+      Inc(Wrong);
+  Check('queue: each item is taken once', Wrong = 0, IntToStr(Wrong));
+  Check('queue: a producer''s items stay in order', OutOfOrder = 0, IntToStr(OutOfOrder));
+  Check('queue: empty when the workers end', Queue.Count = 0);
+end;
+
+procedure CheckQueueWaiting;
+begin
+  var Queue := autofree TConcurrentQueue<Integer>.Create;
+  var Item: Integer;
+  var Started := GetTickCount64;
+  Check('queue: a wait ends in time', not Queue.Take(Item, 60) and (GetTickCount64 - Started >= 45));
+  Check('queue: no wait', not Queue.Take(Item, 0));
+  { as many wait as there are items, all put in at once }
+  var Got := 0;
+  var Waiting: TArray<TThread> := nil;
+  for var I := 1 to THREADS do
+    Waiting := Waiting + [NewThread(procedure(AThread: Integer)
+      begin
+        var Mine: Integer;
+        if Queue.Take(Mine, 10000) then
+          TInterlocked.Increment(Got);
+      end, I)];
+  Sleep(50);
+  for var I := 1 to THREADS do
+    Queue.Enqueue(I);
+  for var One in Waiting do
+  begin
+    One.WaitFor;
+    One.Free;
+  end;
+  Check('queue: all who wait are woken', Got = THREADS, IntToStr(Got));
+  { Close wakes them all, and what is left is still given out }
+  var Ended := 0;
+  Waiting := nil;
+  for var I := 1 to THREADS do
+    Waiting := Waiting + [NewThread(procedure(AThread: Integer)
+      begin
+        var Mine: Integer;
+        if not Queue.Take(Mine) then
+          TInterlocked.Increment(Ended);
+      end, I)];
+  Sleep(50);
+  Queue.Close;
+  for var One in Waiting do
+  begin
+    One.WaitFor;
+    One.Free;
+  end;
+  Check('queue: Close ends every wait', Ended = THREADS, IntToStr(Ended));
+  var Refused := False;
+  try
+    Queue.Enqueue(1);
+  except
+    on EInvalidOperation do
+      Refused := True;
+  end;
+  Check('queue: closed takes no more', Refused and Queue.IsClosed);
+  var Rest := autofree TConcurrentQueue<Integer>.Create;
+  Rest.Enqueue(7);
+  Rest.Close;
+  Check('queue: closed gives out the rest', Rest.Take(Item) and (Item = 7) and not Rest.Take(Item) and (Item = 0));
+end;
+
+procedure CheckStack;
+begin
+  var Stack := autofree TConcurrentStack<Integer>.Create;
+  var Item: Integer;
+  Check('stack: empty', not Stack.TryPop(Item) and not Stack.TryPeek(Item) and (Item = 0));
+  for var I := 1 to 3 do
+    Stack.Push(I);
+  var Order := '';
+  for var Each in Stack do
+    Order := Order + IntToStr(Each);
+  Check('stack: the last in comes first', (Order = '321') and Stack.TryPeek(Item) and (Item = 3) and Stack.TryPop(Item) and (Item = 3) and
+    (Stack.Count = 2), Order);
+  Stack.Clear;
+  var Sum: Int64 := 0;
+  var Popped := 0;
+  InThreads(THREADS, procedure(AThread: Integer)
+    begin
+      var Mine: Integer;
+      for var I := 1 to EACH_THREAD do
+      begin
+        Stack.Push(I);
+        if Stack.TryPop(Mine) then
+        begin
+          TInterlocked.Add(Sum, Int64(Mine));
+          TInterlocked.Increment(Popped);
+        end;
+      end;
+    end);
+  Check('stack: nothing is lost or popped twice', (Popped = THREADS * EACH_THREAD) and (Stack.Count = 0) and
+    (Sum = Int64(THREADS) * EACH_THREAD * (EACH_THREAD + 1) div 2), IntToStr(Popped));
+end;
+
+procedure CheckLetsGo;
+begin
+  var Queue := TConcurrentQueue<ICounted>.Create;
+  var Stack := TConcurrentStack<ICounted>.Create;
+  for var I := 1 to 10 do
+  begin
+    Queue.Enqueue(TCounted.Create);
+    Stack.Push(TCounted.Create);
+  end;
+  var Item: ICounted;
+  Queue.TryDequeue(Item);
+  Item := nil;
+  Stack.TryPop(Item);
+  Item := nil;
+  Check('what is taken is let go', TCounted.Alive = 18, IntToStr(TCounted.Alive));
+  Queue.Clear;
+  Queue.Free;
+  Stack.Free;
+  Check('what is left is let go', TCounted.Alive = 0, IntToStr(TCounted.Alive));
+end;
+
+{ nanoseconds an operation, all threads together: does one lock hold a dictionary back? }
+procedure Measure;
+const
+  ROUNDS = 1000000;
+begin
+  for var Count in [1, 2, 4, 8, 16] do
+    for var Writes in [0, 10, 100] do
+    begin
+      var Map := autofree TConcurrentDictionary<Integer, Integer>.Create;
+      for var I := 0 to 9999 do
+        Map.TryAdd(I, I);
+      var Started := GetTickCount64;
+      InThreads(Count, procedure(AThread: Integer)
+        begin
+          var Value: Integer;
+          for var I := 1 to ROUNDS do
+            if I mod 100 < Writes then
+              Map.AddOrSetValue((I * 7 + AThread) mod 10000, I)
+            else
+              Map.TryGetValue((I * 7 + AThread) mod 10000, Value);
+        end);
+      Writeln(Format('%2d threads, %3d%% writes: %6.1f ns an operation', [Count, Writes,
+        (GetTickCount64 - Started) * 1000000.0 / (Int64(ROUNDS) * Count)]));
+    end;
+end;
+
+begin
+  if ParamStr(1) = 'speed' then
+  begin
+    Measure;
+    Exit;
+  end;
+  try
+    CheckDictionary;
+    CheckListAndSet;
+    CheckQueueOrder;
+    CheckQueueThreads;
+    CheckQueueWaiting;
+    CheckStack;
+    CheckLetsGo;
+  except
+    on E: Exception do
+      Check('no exception', False, E.ClassName + ' ' + E.Message);
+  end;
+  ExitCode := Ord(Failed > 0);
+end.

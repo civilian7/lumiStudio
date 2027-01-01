@@ -347,6 +347,7 @@ for native_dir, native_exe, native_name in [('rtl/hash', 'HashCheck.exe', 'hash'
                                             ('rtl/audio', 'AudioCheck.exe', 'audio'),
                                             ('rtl/json', 'JsonCheck.exe', 'json'),
                                             ('rtl/threading', 'ThreadingCheck.exe', 'threading'),
+                                            ('rtl/concurrent', 'ConcurrentCheck.exe', 'concurrent collections'),
                                             ('rtl/inifiles', 'IniCheck.exe', 'inifiles'),
                                             ('rtl/timezones', 'TimeZoneCheck.exe', 'timezones'),
                                             ('rtl/xlsx/engine', 'XlsxEngineCheck.exe', 'xlsx engine'),
