@@ -428,8 +428,13 @@ procedure RegisterComponentEditor(AClass: TComponentClass; AEditor: TComponentEd
 { the editor of the closest registered class, or nil; the caller frees it }
 function GetComponentEditor(AComponent: TComponent; ADesigner: TFormDesigner): TComponentEditor;
 
-{ where the files of the design AComponent is on are (the designer it belongs to): '' when it is on none }
+{ where the files of the design AComponent is on are (the designer it belongs to); DesignLoadingFolder when it is on
+  none }
 function DesignBaseFolderOf(AComponent: TComponent): string;
+
+var
+  { set by the IDE while a design is being read: its components have no designer yet }
+  DesignLoadingFolder: string;
 
 type
   { a window for one property of a class, the editor verb's "edit this property" (EditProperty) opens: True when it
@@ -510,7 +515,7 @@ end;
 
 function DesignBaseFolderOf(AComponent: TComponent): string;
 begin
-  Result := '';
+  Result := DesignLoadingFolder;
   if GDesigners = nil then
     Exit;
   for var I := 0 to GDesigners.Count - 1 do

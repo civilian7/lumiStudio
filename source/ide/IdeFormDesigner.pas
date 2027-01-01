@@ -1597,7 +1597,17 @@ begin
   { the sheet before the form's controls are made: they are drawn with it from the start }
   ApplyDesignStyles(Result);
   { its full name: file("...") values are read beside it }
-  Result.Designed := TDesignedForm.Create(Result.Surface, Text, AFileName, Bases.Texts, Bases.Files);
+  { relative file names of the design (a database's): the working folder, else the project, else the form's folder;
+    known while the form is read, as its components may open them then }
+  var BaseFolder := Shell.WorkingFolder;
+  if BaseFolder = '' then
+    BaseFolder := if Shell.FFolder <> '' then Shell.FFolder else ExtractFilePath(AFileName);
+  DesignLoadingFolder := BaseFolder;
+  try
+    Result.Designed := TDesignedForm.Create(Result.Surface, Text, AFileName, Bases.Texts, Bases.Files);
+  finally
+    DesignLoadingFolder := '';
+  end;
   Result.IsDataModule := IsDataModuleUnit(UnitFile);
   { it is no window: no title bar, no caption buttons }
   Result.Backdrop.NoCaption := Result.IsDataModule;
@@ -1628,10 +1638,7 @@ begin
   Result.Designer.OnPlaced := DesignPlaced;
   Result.Designer.OnItemAt := DesignItemAt;
   Result.Designer.OnItemRect := DesignItemRect;
-  { relative file names of the design (a database's): from the project, else the form's folder }
-  Result.Designer.BaseFolder := Shell.WorkingFolder;
-  if Result.Designer.BaseFolder = '' then
-    Result.Designer.BaseFolder := if Shell.FFolder <> '' then Shell.FFolder else ExtractFilePath(AFileName);
+  Result.Designer.BaseFolder := BaseFolder;
   Result.Backdrop.Designer := Result.Designer;
   Result.UndoTexts := TStringList.Create;
   Result.RedoTexts := TStringList.Create;

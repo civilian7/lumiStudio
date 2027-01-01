@@ -1690,6 +1690,11 @@ type
     property OnUpdateRecord;
   end;
 
+var
+  /// <summary>Set by the SQL design package: the folder a design's relative file names start from, '' unknown.
+  ///   A SQLite database opened at design time is looked for there, not in the IDE's current folder.</summary>
+  DesignDatabaseFolder: function(AComponent: TComponent): string;
+
 implementation
 
 {$REGION 'uses'}
@@ -2417,7 +2422,17 @@ begin
     Exit(FURI);
 
   if FDriver = dbSQLite then
-    Exit(SQLitePathWithOptions(FDatabaseName, FParams));
+  begin
+    var Name := FDatabaseName;
+    if (csDesigning in ComponentState) and Assigned(DesignDatabaseFolder) and (Name <> '') and (Name[1] <> ':') and
+      not Name.StartsWith('file:', True) and TPath.IsRelativePath(Name) then
+    begin
+      var Folder := DesignDatabaseFolder(Self);
+      if Folder <> '' then
+        Name := ExpandFileName(TPath.Combine(Folder, Name.Replace('/', '\')));
+    end;
+    Exit(SQLitePathWithOptions(Name, FParams));
+  end;
 
   if (FServer = '') and (FDatabaseName = '') then
     Exit('');

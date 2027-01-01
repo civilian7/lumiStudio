@@ -2191,6 +2191,7 @@ var
   Strings_: array[0..49] of TResStringItem;
 
 initialization
+  DesignDatabaseFolder := DesignBaseFolderOf;
   Strings_[0].Res := @SVerbDataPreview; Strings_[0].Name := 'SVerbDataPreview';
   Strings_[1].Res := @SPreviewTitle; Strings_[1].Name := 'SPreviewTitle';
   Strings_[2].Res := @SPreviewRun; Strings_[2].Name := 'SPreviewRun';
@@ -2248,6 +2249,7 @@ initialization
   RegisterPropertyDialog(TDatabase, 'Params', EditDatabaseProperty);
 
 finalization
+  DesignDatabaseFolder := nil;
   { the code and the strings live in this package: off the registries before it is unloaded }
   DataPreviewProvider := nil;
   DataPreviewClass := nil;
