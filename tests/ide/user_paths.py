@@ -1323,6 +1323,16 @@ def talk_in_the_run_panel_linux(ide):
     return talk_in_the_run_panel(ide, 'linux64')
 
 
+def rename_the_open_project_folder(ide):
+    """the folder of the project that is open is renamed in the Explorer, and back: the IDE does not hold it"""
+    other = project + ' (2)'
+    try:
+        os.rename(project, other)
+    except OSError as error:
+        return 'the open project\'s folder cannot be renamed: %s' % error
+    os.rename(other, project)
+
+
 def project_file_being_written(ide):
     """another program holds the project file for a moment (Git, an editor) while the IDE reads it: no error window"""
     path = os.path.join(project, 'Project1.lumiproj')
@@ -1337,7 +1347,7 @@ def project_file_being_written(ide):
             return 'the IDE does not wait for it: %s %s' % (ide.question(), str(info)[:200])
 
 
-PATHS = [project_file_being_written, first_program, status_of_what_is_in_front, api_client_expert, target_platform, talk_in_the_run_panel, talk_in_the_run_panel_linux, review_reverts_a_file, review_reverts_one_change, review_keeps_unsaved_text,
+PATHS = [project_file_being_written, rename_the_open_project_folder, first_program, status_of_what_is_in_front, api_client_expert, target_platform, talk_in_the_run_panel, talk_in_the_run_panel_linux, review_reverts_a_file, review_reverts_one_change, review_keeps_unsaved_text,
          review_added_and_deleted, assistant_again, windows_by_key, rename_in_the_code, sql_id_by_key, debugging, menu_designer, keys_with_nothing_to_do, leave_a_property_with_f12, save_typed_code, save_after_undo, save_form_from_its_code, save_code_from_its_form, save_all_files,
          save_leaves_other_files, save_in_second_window, typing_on_the_form, typing_after_a_tab_change,
          save_while_typing_a_property, delete_key_while_typing_a_property, save_from_the_project_tree, find_and_find_again,

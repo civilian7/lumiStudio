@@ -1335,8 +1335,8 @@ type
     function DefaultWorkingFolder: string;
     { the open project's own ("runFolder"), else DefaultWorkingFolder; '' when neither says }
     function WorkingFolder: string;
-    { the IDE's current folder and the open designs' base folder follow WorkingFolder, else the project's: a relative
-      path of a component at design time is found there }
+    { the open designs' base folder follows WorkingFolder, else the project's: a relative path of a component at design
+      time is found there }
     procedure ApplyWorkingFolder;
     { the design windows go first: they call back into the shell }
     destructor Destroy; override;
@@ -7394,7 +7394,7 @@ begin
     Folder := FFolder;
   if Folder = '' then
     Exit;
-  SetCurrentDir(Folder);
+  { not the process's current folder: Windows would not let the project's folder be renamed or deleted while it is open }
   for var Design in FormDesigner.Designs do
     Design.Designer.BaseFolder := Folder;
 end;
