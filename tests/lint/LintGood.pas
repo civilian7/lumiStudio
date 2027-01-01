@@ -25,6 +25,10 @@ type
     procedure Locks;
   end;
 
+  TSummed = class
+    destructor Destroy; override;
+  end;
+
   TQueryLike = class
   private
     FSql: TStringList;
@@ -376,6 +380,26 @@ end;
 
 procedure TElsewhere.Adds;
 begin
+end;
+
+{ a case expression after an operator has no end either }
+function CaseInSum(AValue: Integer): Integer;
+begin
+  Result := 0;
+  for var I := 0 to 2 do
+  begin
+    Result := Result + case AValue of
+      1: 2;
+      3: 4;
+      else I;
+    Result := Result * 2;
+  end;
+end;
+
+destructor TSummed.Destroy;
+begin
+  CaseInSum(1);
+  inherited;
 end;
 
 procedure RunGood;

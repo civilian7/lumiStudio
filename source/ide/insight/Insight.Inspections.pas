@@ -281,9 +281,8 @@ begin
     Exit(True);
   if not (Token.IsWord('try') or Token.IsWord('case') or Token.IsWord('match')) then
     Exit(False);
-  var InExpression := Before.IsWord(':=') or Before.IsWord('(') or Before.IsWord(',') or Before.IsWord('=') or
-    Before.IsWord('exit') or Before.IsWord('not') or Before.IsWord('then') or Before.IsWord('else') or
-    Before.IsWord('and') or Before.IsWord('or');
+  var InExpression := Before.IsOperator or Before.IsWord('(') or Before.IsWord(',') or Before.IsWord('exit') or
+    Before.IsWord('then') or Before.IsWord('else');
   Result := not InExpression or Before.IsWord('then') or Before.IsWord('else') or
     (Before.IsWord('(') and not Token.IsWord('try') and BracketedCaseHasEnd(FTokens, AIndex));
 end;

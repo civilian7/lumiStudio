@@ -22,6 +22,8 @@ type
     { lower case of an identifier (keywords and directives are compared on it) }
     function Lower: string;
     function IsWord(const AWord: string): Boolean;
+    { whether an operand has to follow (+, <>, in, mod, [ ...): a case, match or try after it is an expression, without an end }
+    function IsOperator: Boolean;
   end;
 
 { AText's tokens; the last one is tkEnd at the end of the text }
@@ -37,6 +39,13 @@ begin
 end;
 
 { an identifier or a symbol is AWord (identifiers without regard to case) }
+function TToken.IsOperator: Boolean;
+begin
+  if Kind = tkSymbol then
+    Exit((Text <> '') and ('|+|-|*|/|**|=|<|>|<=|>=|<>|:=|+=|-=|*=|/=|[|').Contains('|' + Text + '|'));
+  Result := (Kind = tkIdentifier) and ('|and|or|xor|not|in|div|mod|shl|shr|').Contains('|' + LowerCase(Text) + '|');
+end;
+
 function TToken.IsWord(const AWord: string): Boolean;
 begin
   Result := ((Kind = tkIdentifier) and SameText(Text, AWord)) or ((Kind = tkSymbol) and (Text = AWord));
