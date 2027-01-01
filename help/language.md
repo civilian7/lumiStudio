@@ -44,7 +44,7 @@ procedure TOrder.Add(N: Integer) => Inc(Qty, N);
 ## 람다
 
 ```pascal
-List.Sort((A, B) => A.Age - B.Age);
+List.Sort(TComparer<TPerson>.Construct((A, B) => A.Age - B.Age));
 Button.OnClick := () => {
   Save;
   Close;

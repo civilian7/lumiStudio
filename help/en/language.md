@@ -44,7 +44,7 @@ Only in the implementation. The class declares `function Total: Currency;` as al
 ## Lambdas
 
 ```pascal
-List.Sort((A, B) => A.Age - B.Age);
+List.Sort(TComparer<TPerson>.Construct((A, B) => A.Age - B.Age));
 Button.OnClick := () => {
   Save;
   Close;
