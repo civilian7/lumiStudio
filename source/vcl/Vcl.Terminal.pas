@@ -1949,8 +1949,10 @@ begin
     Exit;
   end;
   // Ctrl+Shift+V — 클립보드 붙여넣기 (시스템 텍스트 → send_text).
-  if (AMessage.CharCode = Ord('V')) and
-     (LMods and RATA_MOD_CTRL <> 0) and (LMods and RATA_MOD_SHIFT <> 0) then
+  // Shift+Insert too, as in every terminal: an input program that pastes what it made (UniKey) sends it
+  if ((AMessage.CharCode = Ord('V')) and
+      (LMods and RATA_MOD_CTRL <> 0) and (LMods and RATA_MOD_SHIFT <> 0)) or
+     ((AMessage.CharCode = VK_INSERT) and (LMods = RATA_MOD_SHIFT)) then
   begin
     var LText := Vcl.Clipbrd.Clipboard.AsText;
     if LText <> '' then

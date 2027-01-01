@@ -4,6 +4,7 @@ interface
 
 {$REGION 'uses'}
 uses
+  Vcl.TypeAhead,
   Vcl.Bar,
   Vcl.ControlCommands,
   Vcl.ActionTargets,
@@ -1936,8 +1937,7 @@ type
     FNamedEditors: TDictionary<string, IGridInplaceEditor>;
     { goIncrementalSearch - the collected characters and the time of the last input. The buffer is discarded after the
       time passes. }
-    FIncSearch: string;
-    FIncSearchTick: Cardinal;
+    FIncSearch: TTypeAhead;
     FRowPreviewHeight: Integer;               // preview band height (96 DPI logical px). 0=off
     FOnGetRowPreview: TGetRowPreviewEvent;  // the app supplies the text for the band
     { Touch pan (drag to scroll) - the previous contact point and the remaining pixels of vertical movement.
@@ -25686,9 +25686,6 @@ begin
 end;
 
 procedure TCustomGrid.IncrementalSearchChar(AChar: Char);
-const
-  { 이 시간(ms) 이 지나면 모아 둔 글자를 버린다 — 윈도우 목록·탐색기의 관용값. }
-  INCSEARCH_RESET_MS = 1000;
 begin
   var LRowCount := GetRowCount;
   if (LRowCount = 0) or (FCol < 0) or (FCol >= FColumns.Count) then
@@ -25696,20 +25693,13 @@ begin
     Exit;
   end;
 
-  var LNow := Winapi.Windows.GetTickCount;
-  if (FIncSearch <> '') and (LNow - FIncSearchTick > INCSEARCH_RESET_MS) then
-  begin
-    FIncSearch := '';
-  end;
-
-  FIncSearchTick := LNow;
-
-  var LPrefix := FIncSearch + AChar;
+  var LKept := FIncSearch.Current;
+  var LPrefix := LKept + AChar;
   var LStart := FRow;
 
   { 주의: 같은 글자를 거듭 누르면 다음 후보로 넘어간다 — 그러지 않으면 첫 후보에 갇혀
     나머지에 닿을 방법이 없다. 글자가 늘어나는 경우에는 현재 행부터 다시 본다. }
-  if (Length(FIncSearch) = 1) and SameText(FIncSearch, string(AChar)) then
+  if (Length(LKept) = 1) and SameText(LKept, string(AChar)) then
   begin
     LPrefix := string(AChar);
     LStart := FRow + 1;
@@ -25735,12 +25725,12 @@ begin
   end;
 
   { 맞는 행이 없으면 버퍼를 늘리지 않는다 — 오타 한 글자로 이후 타이핑이 전부 빗나가지 않게. }
+  FIncSearch.Typed(if LFound < 0 then LKept else LPrefix);
   if LFound < 0 then
   begin
     Exit;
   end;
 
-  FIncSearch := LPrefix;
   Row := LFound;
 end;
 
@@ -25796,6 +25786,11 @@ begin
   end;
 
   { 증분 검색이 켜져 있으면 타이핑은 <b>행 이동</b>이다 — 편집 시작보다 먼저 본다. }
+  if (goIncrementalSearch in FOptions) and not FEditing and (LCh = #8) and FIncSearch.TakeBack then
+  begin
+    Exit;
+  end;
+
   if (goIncrementalSearch in FOptions) and not FEditing and (LCh >= #32) then
   begin
     IncrementalSearchChar(LCh);

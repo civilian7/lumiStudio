@@ -22,6 +22,8 @@ uses
   Vcl.Edit,
   Vcl.Memo,
   Vcl.ComboBox,
+  Vcl.ListBox,
+  Vcl.ListView,
   Vcl.Mask,
   Vcl.Grid,
   Vcl.TextEditor,
@@ -58,6 +60,7 @@ type
     procedure Keep(const AComposition, ADone: string; ACursor: Integer = -1; ATargetAt: Integer = 0; ATargetLength: Integer = 0);
     procedure Send(AMessage: Cardinal; AData: LPARAM = 0);
     procedure Starts;
+    procedure Viet(const AKeys: string);
     procedure Composes(const AText: string; ACursor: Integer = -1; ATargetAt: Integer = 0; ATargetLength: Integer = 0);
     procedure Done(const AText: string; const ANext: string = '');
     procedure Ends;
@@ -101,6 +104,16 @@ type
     procedure Grid_ProgramEndsTheEdit;
     procedure DBGrid_TextAndNumber;
     procedure Vertical_EndKeepsTheSyllable;
+    procedure Vietnamese_Edits;
+    procedure Vietnamese_Selection;
+    procedure Vietnamese_PickCombo;
+    procedure Vietnamese_GridSearch;
+    procedure Vietnamese_ListView;
+    procedure Vietnamese_ListBox;
+    procedure Vietnamese_CompoundMarks;
+    procedure Vietnamese_EmptyCharacter;
+    procedure Vietnamese_ToneAfterTheWord;
+    procedure Backspace_TakesWholeCharacters;
   end;
 
 implementation
@@ -883,6 +896,176 @@ begin
   Rows.BeginEdit(1, 0);
   Ends;
   Chk.AreEqual('한', Rows.Cells[0, 0]);
+end;
+
+{ UniKey and OpenKey. '<': the Backspace the program sends; other than ASCII comes as VK_PACKET }
+procedure TImeTests.Viet(const AKeys: string);
+begin
+  for var Key in AKeys do
+    if Key = '<' then
+      Press(VK_BACK)
+    else
+    begin
+      SendMessage(Form.Handle, WM_KEYDOWN, if Key < #128 then Ord(UpCase(Key)) else VK_PACKET, 1);
+      PostMessage(Form.Handle, WM_CHAR, Ord(Key), 1);
+      Pump;
+      SendMessage(Form.Handle, WM_KEYUP, if Key < #128 then Ord(UpCase(Key)) else VK_PACKET, LPARAM($C0000001));
+    end;
+end;
+
+procedure TImeTests.Vietnamese_Edits;
+begin
+  for var One in Each do
+  begin
+    One.Control.SetFocus;
+    Viet('Vie<êt<<ệt Nam');
+    Chk.AreEqual('Việt Nam', One.Read(), One.Name);
+  end;
+end;
+
+procedure TImeTests.Vietnamese_Selection;
+begin
+  for var One in Each do
+  begin
+    One.Write('old text');
+    One.Control.SetFocus;
+    One.SelectAll();
+    Viet('a<â<ấ');
+    Chk.AreEqual('ấ', One.Read(), One.Name);
+  end;
+end;
+
+procedure TImeTests.Vietnamese_PickCombo;
+begin
+  var Combo := TComboBox.Create(Form);
+  Place(Combo, 0);
+  Combo.Style := cbsDropDownList;
+  Combo.Items.Add('an');
+  Combo.Items.Add('đen');
+  Combo.Items.Add('âm nhạc');
+  Form.Show;
+  Combo.SetFocus;
+  Viet('a<âm');
+  Chk.AreEqual('âm nhạc', Combo.Text);
+end;
+
+procedure TImeTests.Vietnamese_GridSearch;
+begin
+  var Cells := MakeGrid([ekText]);
+  Cells.Options := Cells.Options + [goIncrementalSearch];
+  Cells.Cells[0, 0] := 'x';
+  Cells.Cells[0, 1] := 'an';
+  Cells.Cells[0, 2] := 'âm';
+  Viet('a<âm');
+  Chk.AreEqual(2, Cells.Row);
+end;
+
+procedure TImeTests.Vietnamese_ListView;
+begin
+  var List := TListView.Create(Form);
+  List.Parent := Form;
+  List.SetBounds(0, 0, 300, 200);
+  for var Name in TArray<string>(['x', 'an', 'âm']) do
+    List.Items.Add.Caption := Name;
+  Form.Show;
+  List.SetFocus;
+  Viet('a<âm');
+  Chk.IsTrue(List.Selected <> nil, 'one is chosen');
+  Chk.AreEqual('âm', List.Selected.Caption);
+end;
+
+procedure TImeTests.Vietnamese_ListBox;
+begin
+  var List := TListBox.Create(Form);
+  List.Parent := Form;
+  List.SetBounds(0, 0, 300, 200);
+  for var Name in TArray<string>(['x', 'an', 'âm']) do
+    List.Items.Add(Name);
+  Form.Show;
+  List.SetFocus;
+  Viet('a<âm');
+  Chk.AreEqual(2, List.ItemIndex);
+end;
+
+procedure TImeTests.Vietnamese_CompoundMarks;
+begin
+  for var One in Each do
+  begin
+    One.Control.SetFocus;
+    Viet('xa<a'#$0301'<<a'#$0300'n');
+    Chk.AreEqual('xa'#$0300'n', One.Read(), One.Name);
+  end;
+end;
+
+procedure TImeTests.Vietnamese_EmptyCharacter;
+begin
+  for var One in Each do
+  begin
+    One.Control.SetFocus;
+    Viet('xa'#$202F'<<â');
+    Chk.AreEqual('xâ', One.Read(), One.Name);
+  end;
+end;
+
+procedure TImeTests.Vietnamese_ToneAfterTheWord;
+begin
+  { the letters that found nothing are taken back too }
+  var Names: TArray<string> := ['x', 'an', 'thuế', 'nhà', 'tiếng'];
+  var Combo := TComboBox.Create(Form);
+  Place(Combo, 0);
+  Combo.Style := cbsDropDownList;
+  var List := TListBox.Create(Form);
+  List.Parent := Form;
+  List.SetBounds(0, 60, 200, 120);
+  var View := TListView.Create(Form);
+  View.Parent := Form;
+  View.SetBounds(210, 60, 200, 120);
+  for var Name in Names do
+  begin
+    Combo.Items.Add(Name);
+    List.Items.Add(Name);
+    View.Items.Add.Caption := Name;
+  end;
+  var Cells := MakeGrid([ekText]);
+  Cells.Options := Cells.Options + [goIncrementalSearch];
+  Cells.RowCount := Length(Names);
+  for var I := 0 to High(Names) do
+    Cells.Cells[0, I] := Names[I];
+  Combo.SetFocus;
+  Viet('tieng<<<ếng');
+  Chk.AreEqual('tiếng', Combo.Text, 'combo');
+  List.SetFocus;
+  Viet('tieng<<<ếng');
+  Chk.AreEqual(4, List.ItemIndex, 'list box');
+  View.SetFocus;
+  Viet('tieng<<<ếng');
+  Chk.IsTrue(Assigned(View.Selected), 'list view');
+  Chk.AreEqual('tiếng', View.Selected.Caption, 'list view');
+  Cells.SetFocus;
+  Viet('tieng<<<ếng');
+  Chk.AreEqual(4, Cells.Row, 'grid');
+end;
+
+procedure TImeTests.Backspace_TakesWholeCharacters;
+begin
+  for var One in Each do
+  begin
+    if One.Name = 'TTextEditor' then
+      Continue;
+    { a flag with its variation selector, a pair, Hangul in parts, a Thai vowel over its letter }
+    for var Text in TArray<string>([#$D83C#$DFF3#$FE0F, #$D83D#$DE00, #$1112#$1161#$11AB]) do
+    begin
+      One.Write('x' + Text);
+      One.Control.SetFocus;
+      One.CaretTo(1 + Length(Text));
+      Press(VK_BACK);
+      Chk.AreEqual('x', One.Read(), One.Name + ' ' + IntToStr(Length(Text)));
+    end;
+    One.Write(#$0E01#$0E35);
+    One.CaretTo(2);
+    Press(VK_BACK);
+    Chk.AreEqual(#$0E01, One.Read(), One.Name + ' Thai');
+  end;
 end;
 
 initialization

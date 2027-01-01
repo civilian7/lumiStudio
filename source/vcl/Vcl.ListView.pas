@@ -8,6 +8,7 @@ interface
 
 {$REGION 'uses'}
 uses
+  Vcl.TypeAhead,
   Vcl.ControlCommands,
   Vcl.ActionTargets,
   System.UITypes,
@@ -324,8 +325,7 @@ type
     FAnchorIndex: Integer;   { anchor of the Shift range selection }
     FMultiSelect: Boolean;
     FSelectedIndex: Integer;
-    FTypeAhead: string;         { prefix being typed to search }
-    FTypeAheadTick: Cardinal;   { time the last character was typed (ms) }
+    FTypeAhead: TTypeAhead;     { prefix being typed to search }
     FShowCheckBoxes: Boolean;
     { Delphi compatibility: only stores the value (see the declaration comments) }
     FFlatScrollBars: Boolean;
@@ -2083,8 +2083,6 @@ begin
 end;
 
 procedure TCustomListView.KeyPress(var AKey: Char);
-const
-  TYPEAHEAD_RESET_MS = 1000;
 begin
   inherited;
 
@@ -2093,28 +2091,28 @@ begin
     Exit;
   end;
 
+  if (AKey = #8) and FTypeAhead.TakeBack then
+  begin
+    AKey := #0;
+    Exit;
+  end;
+
   if (AKey < ' ') or (FItems.Count = 0) then
   begin
     Exit;
   end;
 
-  var LNow := Winapi.Windows.GetTickCount;
-  if (FTypeAhead <> '') and (LNow - FTypeAheadTick > TYPEAHEAD_RESET_MS) then
-  begin
-    FTypeAhead := '';
-  end;
-
-  FTypeAheadTick := LNow;
+  var LKept := FTypeAhead.Current;
 
   { 같은 글자를 거듭 치면 그 글자로 시작하는 항목을 차례로 돈다(탐색기와 같다) }
-  var LPrefix := FTypeAhead + AKey;
+  var LPrefix := LKept + AKey;
   var LStart := FSelectedIndex + 1;
-  if (Length(FTypeAhead) = 1) and SameText(FTypeAhead, string(AKey)) then
+  if (Length(LKept) = 1) and SameText(LKept, string(AKey)) then
   begin
     LPrefix := string(AKey);
   end
   else
-  if FTypeAhead <> '' then
+  if LKept <> '' then
   begin
     LStart := Max(FSelectedIndex, 0);
   end;
@@ -2124,7 +2122,7 @@ begin
     var LIdx := (LStart + I) mod FItems.Count;
     if SameText(Copy(FItems[LIdx].Caption, 1, Length(LPrefix)), LPrefix) then
     begin
-      FTypeAhead := LPrefix;
+      FTypeAhead.Typed(LPrefix);
       SetSelectedIndex(LIdx);
       AKey := #0;
 
@@ -2132,10 +2130,7 @@ begin
     end;
   end;
 
-  if Length(LPrefix) > 1 then
-  begin
-    FTypeAhead := '';
-  end;
+  FTypeAhead.Typed('');
 end;
 
 procedure TCustomListView.KeyDown(var AKey: Word; AShift: TShiftState);

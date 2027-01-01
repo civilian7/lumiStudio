@@ -3466,7 +3466,7 @@ begin
     // 주의: 코드 유닛 하나가 아니라 <b>글자 묶음</b>을 지운다. 이모지는 UTF-16 2유닛이라
     //   하나만 지우면 반쪽이 남아 깨진 문자가 된다.
     LLo.Line := FCaret.Line;
-    LLo.Col := PrevTextPos(LineStr(FCaret.Line), FCaret.Col);
+    LLo.Col := BackspaceTextPos(LineStr(FCaret.Line), FCaret.Col);
     LHi := FCaret;
     LDelText := Copy(LineStr(FCaret.Line), LLo.Col + 1, FCaret.Col - LLo.Col);
   end

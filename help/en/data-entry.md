@@ -266,7 +266,7 @@ Text typed with an input method goes through `OnKeyPress` and the form's `KeyPre
 
 ### Finding in a combo box
 
-The list of a combo box you type into is also filtered by Korean initials. One that only picks goes to an item by the letters typed and by the initials. `FindByValue` finds by the stored value (the code) too: type the whole code, leave with Enter or Tab, and the item is picked. An item with that very name comes first, and when two items have the code, the text stays as typed.
+The list of a combo box you type into is also filtered by Korean initials. One that only picks goes to an item by the letters typed and by the initials. Backspace takes back a letter typed wrong. `FindByValue` finds by the stored value (the code) too: type the whole code, leave with Enter or Tab, and the item is picked. An item with that very name comes first, and when two items have the code, the text stays as typed.
 
 ### On when full
 

@@ -33,6 +33,7 @@ contains
   Vcl.CardView,
   Vcl.CheckControls,
   Vcl.ColorButton,
+  Vcl.TypeAhead,
   Vcl.ComboBox,
   Vcl.CommandManager,
   Vcl.CommonDialogs,

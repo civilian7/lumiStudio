@@ -2752,7 +2752,7 @@ begin
         PushUndo(0);
         { 왼쪽 글자 묶음을 통째로 지운다 — <c>Delete(FText, FCaret, 1)</c> + <c>Dec(FCaret)</c> 은
           이모지(UTF-16 2유닛)의 <b>반쪽만</b> 지워 깨진 문자를 남겼다. }
-        var LNewPos := PrevCaretPos(FCaret);
+        var LNewPos := BackspaceTextPos(FText, FCaret);
         Delete(FText, LNewPos + 1, FCaret - LNewPos);
         FCaret := LNewPos;
       end
