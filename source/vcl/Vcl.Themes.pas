@@ -3166,8 +3166,16 @@ type
     Own, Put: TColor;
   end;
 
+  { the same for a metric }
+  TPlatformMetric = record
+    ThemeName, Key: string;
+    Had: Boolean;
+    Own, Put: string;
+  end;
+
 var
   GPlatformColors: TArray<TPlatformColor>;
+  GPlatformMetrics: TArray<TPlatformMetric>;
 
 { The themes' own colors back where the sheets had put theirs: a variable the sheets no longer set leaves nothing behind.
   A color changed since (SetThemeColor) stays. }
@@ -3186,6 +3194,35 @@ begin
       Data.Colors.Remove(Entry.Token);
   end;
   GPlatformColors := nil;
+end;
+
+{ TakeBackPlatformColors for the metrics: a --sc-radius-* the sheets no longer set gives the theme's own corners back. }
+procedure TakeBackPlatformMetrics(AManager: TThemeManager);
+begin
+  for var Entry in GPlatformMetrics do
+  begin
+    var Data: TThemeData;
+    var Now_: string;
+    if not AManager.FThemes.TryGetValue(Entry.ThemeName, Data) or not Data.Metrics.TryGetValue(Entry.Key, Now_) or
+      (Now_ <> Entry.Put) then
+      Continue;
+    if Entry.Had then
+      Data.Metrics.AddOrSetValue(Entry.Key, Entry.Own)
+    else
+      Data.Metrics.Remove(Entry.Key);
+  end;
+  GPlatformMetrics := nil;
+end;
+
+procedure PutPlatformMetric(AData: TThemeData; const AThemeName, AKey, AValue: string);
+begin
+  var Entry := Default(TPlatformMetric);
+  Entry.ThemeName := AThemeName;
+  Entry.Key := AKey;
+  Entry.Had := AData.Metrics.TryGetValue(AKey, Entry.Own);
+  Entry.Put := AValue;
+  GPlatformMetrics := GPlatformMetrics + [Entry];
+  AData.Metrics.AddOrSetValue(AKey, AValue);
 end;
 
 procedure PutPlatformColor(AData: TThemeData; const AThemeName, AToken: string; AColor: TColor);
@@ -3297,10 +3334,11 @@ begin
       Exit;
     end;
     TakeBackPlatformColors(Manager);
+    TakeBackPlatformMetrics(Manager);
     for var Index := 0 to Values.Count - 1 do
       PutPlatformColor(Current, Manager.GetCurrentName, Values.Names[Index], TColor(StrToInt(Values.ValueFromIndex[Index])));
     for var Index := 0 to Metrics.Count - 1 do
-      Current.Metrics.AddOrSetValue(Metrics.Names[Index], Metrics.ValueFromIndex[Index]);
+      PutPlatformMetric(Current, Manager.GetCurrentName, Metrics.Names[Index], Metrics.ValueFromIndex[Index]);
     { a flat look (the controls' radius 0): every rounded rectangle SC draws gets square corners, also the ones
       with their own numbers }
     GD2DSquareCorners := Metrics.Values['radius.md'] = '0';

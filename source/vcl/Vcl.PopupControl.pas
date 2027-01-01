@@ -44,11 +44,17 @@ type
     { The window shown as an overlay, and the control that had the focus in that window before it appeared }
     FHost: Vcl.Base.Controls.TWinControl;
     FFocusBefore: Vcl.Base.Controls.TControl;
+    { The opening control was on the screen when the popup appeared (without one: its window was) }
+    FOpenedFromShown: Boolean;
     /// <summary>Returns the focus to the opening control if the focus is inside this popup or nowhere.</summary>
     procedure GiveFocusBack;
     /// <summary>Whether the focus of the opening window went somewhere other than the popup or the opening control;
 /// if so, the popup closes and leaves the focus there.</summary>
     function  FocusWentOn: Boolean;
+    /// <summary>Whether the opening control, or its window, is freed, hidden or closed since the popup appeared: nothing
+    /// is left that what is picked could go to, so the popup closes.</summary>
+    function  OpenerIsGone: Boolean;
+    function  OpenerIsShown: Boolean;
     procedure SetOpener(AValue: TControl);
     /// <summary>Records where the focus is in the opening window. Lets go when that control goes away.</summary>
     procedure KeepFocusBefore(AHost: Vcl.Base.Controls.TWinControl);
@@ -435,6 +441,19 @@ begin
   begin
     FFocusBefore.FreeNotification(Self);
   end;
+
+  FOpenedFromShown := OpenerIsShown;
+end;
+
+function TPopupControl.OpenerIsShown: Boolean;
+begin
+  Result := if Assigned(FOpener) then FOpener.Showing
+    else Assigned(FHost) and (FHost.Handle <> 0) and IsWindowVisible(FHost.Handle);
+end;
+
+function TPopupControl.OpenerIsGone: Boolean;
+begin
+  Result := FOpenedFromShown and not OpenerIsShown;
 end;
 
 procedure TPopupControl.Notification(AComponent: TComponent; AOperation: TOperation);
@@ -456,6 +475,7 @@ begin
     if AComponent = FOpener then
     begin
       FOpener := nil;
+      ClosePopup;
     end;
   end;
 end;
@@ -701,7 +721,7 @@ begin
       if ClosesForWindow then
         Break;
       Application.HandleMessage;
-      if Application.Terminated or FocusWentOn then
+      if Application.Terminated or FocusWentOn or OpenerIsGone then
         Break;
     end;
   finally
@@ -794,7 +814,7 @@ begin
       if ClosesForWindow then
         Break;
       Application.HandleMessage;
-      if Application.Terminated or FocusWentOn then
+      if Application.Terminated or FocusWentOn or OpenerIsGone then
         Break;
     end;
   finally
@@ -830,7 +850,8 @@ end;
   꼴이 된다. }
 procedure TPopupControl.RestoreForeground(APrevWnd: HWND);
 begin
-  if (APrevWnd = 0) or not IsWindow(APrevWnd) then
+  { closed while the popup was open: a hidden window is not activated }
+  if (APrevWnd = 0) or not IsWindowVisible(APrevWnd) then
   begin
     Exit;
   end;
