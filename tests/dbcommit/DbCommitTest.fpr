@@ -3112,7 +3112,7 @@ begin
       procedure(ACount: Integer)
       begin
         Inc(Told);
-        if ACount = 2000 then
+        if Told = 2 then
           raise Exception.Create('stopped');
       end);
     Check(not Outcome.Success and (Outcome.RowsInserted = 0) and
