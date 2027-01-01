@@ -478,10 +478,10 @@ type
     CodeToolsPage: TPageTabSheet;
     { the bar was made for a unit with a form (the form / unit button) }
     CodeToolsForm: Boolean;
-    { the bottom tabs are a Markdown file's (Source, Preview) rather than Code, Design, Model }
+    { the view tabs are a Markdown file's (Source, Preview) rather than Code, Design, Model }
     ViewTabsMarkdown: Boolean;
     { what the bar over the editor shows: 0 a source's buttons, 1 a file's Model tab, 2 the Model View tab, 4 a source
-      with its flowchart, 5 a Markdown file's text, 6 its preview, 7 another text }
+      with its flowchart, 5 a Markdown file's text, 6 its preview, 7 another text, 8 a form file's text }
     CodeToolsMode: Integer;
     { the object inspector's instance list on top (Delphi): the design's form and components }
     InspectorHost: TPanel;
@@ -4302,6 +4302,12 @@ begin
     AddCodeTool('file.print', 'printer');
     Exit;
   end;
+  { a form as text: the way back to the form }
+  if AMode = 8 then
+  begin
+    AddCodeTool('designer.viewAsText', 'code', True);
+    Exit;
+  end;
   AddCodeTool('edit.undo', 'undo');
   AddCodeTool('edit.redo', 'redo');
   CodeTools.AddSeparator;
@@ -4384,6 +4390,8 @@ begin
     Result := 2
   else if ModelViewer.PageShowing(Tabs.ActivePage) then
     Result := 1
+  else if Assigned(FormDesigner) and FormDesigner.FormTextShowing then
+    Result := 8
   else if ModelViewer.FlowShowing(Tabs.ActivePage) then
     Result := 4
   else if Assigned(MarkdownPreviewOf(Tabs.ActivePage)) then
