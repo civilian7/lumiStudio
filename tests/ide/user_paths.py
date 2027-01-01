@@ -576,6 +576,107 @@ def palette_back_to_selecting(ide):
     return wrong(count() == before + 1, 'a second click places another one')
 
 
+def palette_clicks(ide):
+    """what a click on the palette leaves behind: only the marked row, chosen with the left button, waits to be placed"""
+    ide.show('form')
+    count = lambda: len(ide.call('designer.state')['components'])
+    form = ide.editor()
+    palette = next(r for r in ide.look() if r['cls'] == 'TIdeToolPalette')
+    row = lambda number: (60, 24 * number + 12)
+    faults = []
+
+    def then_the_form(what, added):
+        """the components `what` has added, and none by a click on the form after it"""
+        nonlocal before
+        until(lambda: count() == before + added, 1.5)
+        if count() != before + added:
+            faults.append('%s: %d added, not %d' % (what, count() - before, added))
+        there = count()
+        ide.click(form, at=(130, 130))
+        time.sleep(0.3)
+        if count() != there:
+            faults.append('%s: a click on the form then places a component' % what)
+        ide.press('Esc')
+        before = count()
+
+    before = count()
+    ide.click(palette, at=row(3), double=True)
+    then_the_form('a double click on a component', 1)
+    ide.click(palette, at=row(3))
+    ide.press('Down')
+    then_the_form('a component chosen, then the next row by the key', 0)
+    ide.click(palette, at=row(3))
+    ide.click(palette, at=row(1), right=True)
+    ide.press('Esc')
+    then_the_form('a component chosen, then the menu of another', 0)
+    ide.click(palette, at=row(3))
+    ide.click(palette, at=row(0))
+    ide.click(palette, at=row(0))
+    ide.click(form, at=(130, 130))
+    if not until(lambda: count() == before + 1):
+        faults.append('a component chosen, then its page folded and unfolded: a click on the form does not place it')
+    before = count()
+    ide.click(palette, at=row(3))
+    ide.click(palette, at=(palette['width'] - 4, palette['height'] - 6), double=True)
+    time.sleep(0.3)
+    if count() != before:
+        faults.append('a double click on the scroll bar places the chosen component')
+    return '; '.join(faults)
+
+
+def submenus_under_the_mouse(ide):
+    """the form's menu and the menu bar's: the mouse goes down every item, and the submenus open by themselves beside
+    it, at the right edge of the screen too"""
+    ide.show('form')
+    user32.GetWindowRect.argtypes = [w.HWND, ctypes.POINTER(w.RECT)]
+    before = {window for window, _ in ide.windows(titled=False)}
+    popups = lambda: [window for window, _ in ide.windows(titled=False) if window not in before]
+    faults = []
+
+    def rect(window):
+        found = w.RECT()
+        user32.GetWindowRect(window, ctypes.byref(found))
+        return found
+
+    def walk(what, wanted):
+        if not until(popups, 2):
+            faults.append(what + ': no menu')
+            return
+        menu = popups()[0]
+        opened = []
+        for row in [r for r in ide.look(only=menu) if r['type'] == 'MenuItem' and r['enabled'] and r['name']]:
+            at = w.POINT(row['x'] + row['width'] // 2, row['y'] + row['height'] // 2)
+            place = w.POINT(at.x, at.y)
+            user32.ScreenToClient(menu, ctypes.byref(place))
+            user32.PostMessageW(menu, 0x200, 0, place.y << 16 | (place.x & 0xFFFF))
+            time.sleep(0.1)
+            if until(lambda: len(popups()) > 1, 0.6):
+                opened.append(row['name'])
+                below = rect(next(window for window in popups() if window != menu))
+                if below.left <= at.x < below.right and below.top <= at.y < below.bottom:
+                    faults.append('%s > %s opens over itself' % (what, row['name']))
+        if len(opened) < wanted:
+            faults.append('%s: only %s open' % (what, ', '.join(opened) or 'none'))
+        for _ in range(3):
+            if popups():
+                ide.press('Esc')
+        until(lambda: not popups(), 2)
+
+    ide.click(ide.editor(), at=(130, 130), right=True)
+    walk('the form', 2)
+    ide.click('보기', 'MenuItem')
+    walk('View', 2)
+    user32.ShowWindow(ide.window, 9)
+    form, width = ide.editor(), user32.GetSystemMetrics(0)
+    window = rect(ide.window)
+    user32.SetWindowPos(ide.window, 0, window.left + width - 60 - (form['x'] + 130), window.top, 0, 0, 0x15)
+    time.sleep(0.5)
+    ide.click(ide.editor(), at=(130, 130), right=True)
+    walk('the form at the right edge', 2)
+    user32.SetWindowPos(ide.window, 0, window.left, window.top, 0, 0, 0x15)
+    return '; '.join(faults)
+
+
 def delete_component(ide):
     ide.show('form')
     ide.call('designer.select', name='Panel1')
@@ -1144,7 +1245,8 @@ PATHS = [project_file_being_written, first_program, target_platform, talk_in_the
          review_added_and_deleted, assistant_again, windows_by_key, rename_in_the_code, sql_id_by_key, debugging, menu_designer, keys_with_nothing_to_do, leave_a_property_with_f12, save_typed_code, save_after_undo, save_form_from_its_code, save_code_from_its_form, save_all_files,
          save_leaves_other_files, save_in_second_window, typing_on_the_form, typing_after_a_tab_change,
          save_while_typing_a_property, delete_key_while_typing_a_property, save_from_the_project_tree, find_and_find_again,
-         undo_and_redo_on_the_form, palette_back_to_selecting, delete_component,
+         undo_and_redo_on_the_form, palette_back_to_selecting, palette_clicks,
+         submenus_under_the_mouse, delete_component,
          compile_what_is_typed, closing_asks_about_what_is_not_saved]
 
 

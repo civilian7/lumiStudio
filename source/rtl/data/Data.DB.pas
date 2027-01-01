@@ -6631,6 +6631,11 @@ begin
         AsUnicodeString := UnicodeString(VUnicodeString);
       vtWideString:
         AsWideString := WideString(VWideString);
+      { a literal of one letter in an array of const }
+      vtWideChar:
+        AsUnicodeString := VWideChar;
+      vtPWideChar:
+        AsUnicodeString := VPWideChar;
       vtInt64:
         AsLargeInt := VInt64^;
     else

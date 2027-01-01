@@ -329,6 +329,7 @@ type
     procedure ApplyCommandTimeout;
     procedure ApplyPendingClientName;
     function  GetCommandTimeoutMs: Integer;
+    function  GetDriver: TDatabaseDriver;
     function  LeaseBroken: Boolean;
     function  PoolConfig: TConnectionPoolConfig;
     procedure ReplaceBrokenLease;
@@ -467,8 +468,9 @@ type
     ///   Database. A file path for SQLite, a service name for Oracle, a database name for the rest.
     /// </summary>
     property DatabaseName: string read FDatabaseName write FDatabaseName;
-    /// <summary>The DBMS to open.</summary>
-    property Driver: TDatabaseDriver read FDriver write FDriver default dbSQLite;
+    /// <summary>The DBMS to open. With a <see cref="Pool"/> or a <see cref="URI"/> it reads as the DBMS that one names,
+    /// whatever was set here.</summary>
+    property Driver: TDatabaseDriver read GetDriver write FDriver default dbSQLite;
     /// <summary>
     ///   Other settings passed to the driver, one <c>name=value</c> per line. E.g. PostgreSQL, MySQL
     ///   <c>sslmode=require</c>; SQL Server, ODBC <c>driver=ODBC Driver 18 for SQL Server</c>,
@@ -2387,9 +2389,23 @@ const
   DriverDialects: array[TDatabaseDriver] of string = (TDialects.SQLite, TDialects.PostgreSQL, TDialects.MySQL,
     TDialects.Oracle, TDialects.MSSQL, TDialects.ODBC);
 
+function TDatabase.GetDriver: TDatabaseDriver;
+begin
+  if (FPool <> nil) or (FURI <> '') then
+  begin
+    var LDialect := Dialect;
+    for var I := Low(TDatabaseDriver) to High(TDatabaseDriver) do
+      if SameText(DriverDialects[I], LDialect) then
+        Exit(I);
+  end;
+  Result := FDriver;
+end;
+
 function TDatabase.Dialect: string;
 begin
-  if FURI <> '' then
+  if FPool <> nil then
+    Result := FPool.Dialect
+  else if FURI <> '' then
     Result := TDialects.FromURI(FURI)
   else
     Result := DriverDialects[FDriver];

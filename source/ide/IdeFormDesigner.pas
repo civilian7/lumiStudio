@@ -159,6 +159,7 @@ type
     procedure ShowQuickEdit(ADesigner: TFormDesigner);
     procedure DesignQuickEdit(Sender: TObject);
     procedure DesignPlaceClassChanged(Sender: TObject);
+    procedure DesignPlaced(Sender: TObject; AClass: TClass);
     procedure QuickEditClick(Sender: TObject);
     { a value set in the object inspector: the design changed }
     procedure InspectorValueChanged(Sender: TObject);
@@ -1624,6 +1625,7 @@ begin
   Result.Designer.OnDroppedReferences := DesignDroppedReferences;
   Result.Designer.OnQuickEdit := DesignQuickEdit;
   Result.Designer.OnPlaceClassChange := DesignPlaceClassChanged;
+  Result.Designer.OnPlaced := DesignPlaced;
   Result.Designer.OnItemAt := DesignItemAt;
   Result.Designer.OnItemRect := DesignItemRect;
   { relative file names of the design (a database's): from the project, else the form's folder }
@@ -3068,8 +3070,19 @@ procedure TIdeFormDesigner.PalettePick(ASender: TObject; AClass: TClass);
 begin
   var Design := ActiveDesign;
   if not CanPlaceComponent(Design, AClass) then
+  begin
+    { the one chosen before is not the marked one any more }
+    if Assigned(Design) then
+      Design.Designer.PlaceClass := nil;
     Exit;
+  end;
   Design.Designer.PlaceClass := TComponentClass(AClass);
+  Shell.Palette.ShowChosen(AClass);
+end;
+
+procedure TIdeFormDesigner.DesignPlaced(Sender: TObject; AClass: TClass);
+begin
+  { counted once it is on the form, not when it is chosen: a list sorted by use would move under the mouse }
   Shell.Palette.Used(AClass);
 end;
 

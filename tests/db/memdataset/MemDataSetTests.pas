@@ -36,6 +36,7 @@ type
     procedure SeeId(DataSet: TDataSet);
   published
     procedure AfterPost_ReadsTheNewRow;
+    procedure AppendRecord_OneLetter;
     procedure AutoInc_DeletedNumberIsNotReused;
     procedure Locate_LargeNumbers;
     procedure Required_IgnoresAutoInc;
@@ -258,6 +259,17 @@ begin
 end;
 
 { TMemEditTests }
+
+procedure TMemEditTests.AppendRecord_OneLetter;
+begin
+  FTable.AppendRecord([1, '가', 10, 0]);
+  Chk.AreEqual('가', FTable.FieldByName('Name').AsString);
+  var Letter: PWideChar := 'pw';
+  FTable.AppendRecord([2, Letter, 10, 0]);
+  Chk.AreEqual('pw', FTable.FieldByName('Name').AsString);
+  FTable.AppendRecord([3, Letter[1], 10, 0]);
+  Chk.AreEqual('w', FTable.FieldByName('Name').AsString);
+end;
 
 procedure TMemEditTests.Edit_Post_Keeps;
 begin

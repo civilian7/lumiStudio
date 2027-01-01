@@ -256,6 +256,8 @@ type
   public
     { left to right }
     Tools: TArray<Vcl.Base.Controls.TControl>;
+    { the program's name and version after its icon, where the caption is on other windows }
+    Chip: Vcl.Base.Controls.TControl;
   end;
 
   { a button of the caption bar (the platform's, styled by CSS: Button.title-tool in data\ide.css): an icon of
@@ -265,6 +267,8 @@ type
     procedure Paint(ACanvas: Vcl.Base.Graphics.TCanvas); override;
   public
     Glyph: string;
+    { the size of the icon in DIPs; 0: that of the text }
+    GlyphSize: Single;
     { a box with a border (the desktop, the search): further from its neighbour than the plain buttons }
     Boxed: Boolean;
   end;
@@ -564,8 +568,8 @@ type
     MarkdownHoverAt: TPoint;
     { the caption bar and its buttons }
     TitleBar: TIdeTitleBar;
-    TitleDesktop, TitleSearch, TitleNotices, TitleLanguage, TitleTheme: TIdeTitleTool;
-    NoticePopup, DesktopPopup, SearchPopup: TPopupMenu;
+    TitleChip, TitleDesktop, TitleSearch, TitleNotices, TitleLanguage, TitleTheme: TIdeTitleTool;
+    NoticePopup, DesktopPopup, SearchPopup, ProgramPopup: TPopupMenu;
     { what the IDE told (a build's, the tests' end), the newest last: 'hh:nn  text'; how many are not seen yet }
     Notices: TArray<string>;
     UnreadNotices: Integer;
@@ -582,6 +586,9 @@ type
     { the notices, the newest first (one shows the messages), and Clear All }
     function NoticeMenu: TPopupMenu;
     procedure NoticesClick(Sender: TObject);
+    { the menu under the program's name in the caption bar }
+    function ProgramMenu: TPopupMenu;
+    procedure TitleChipClick(Sender: TObject);
     { the title bar's desktop box: the saved desktops and View > Desktops' commands }
     procedure DesktopsClick(Sender: TObject);
     procedure TitleSearchClick(Sender: TObject);
@@ -9510,6 +9517,14 @@ begin
     Tool.SetBounds(X, Round((Height - Tool.Height) / 2), Tool.Width, Tool.Height);
     X := X - (if (Tool is TIdeTitleTool) and TIdeTitleTool(Tool).Boxed then 8 else 2);
   end;
+  if Chip = nil then
+    Exit;
+  { after the icon; a narrow window has no room for it before the tools }
+  var Start := ComputedStyle('caption').Padding;
+  if IconRect.Right > 0 then
+    Start := IconRect.Right + 8;
+  Chip.SetBounds(Start, Round((Height - Chip.Height) / 2), Chip.Width, Chip.Height);
+  Chip.Visible := (Length(Tools) = 0) or (Start + Chip.Width + 8 <= Tools[0].Left);
 end;
 
 procedure TIdeTitleBar.Paint(ACanvas: Vcl.Base.Graphics.TCanvas);
@@ -9519,8 +9534,16 @@ begin
   var Form := Vcl.Base.Forms.GetParentForm(Self);
   if Form = nil then
     Exit;
-  { the program's icon, then the caption up to the tools }
+  { the program's icon, then the chip or the caption up to the tools }
+  var HadIcon := IconRect.Right > 0;
   var CaptionLeft := PaintIcon(ACanvas);
+  if Assigned(Chip) then
+  begin
+    { the icon is loaded by the first paint: the chip moves after it }
+    if not HadIcon and (IconRect.Right > 0) then
+      LayoutChildren;
+    Exit;
+  end;
   var CaptionStyle := ComputedStyle('caption');
   var Right := if Length(Tools) > 0 then Tools[0].Left else Button(cbMinimize).Left;
   var TextWidth := Right - CaptionLeft - CaptionStyle.Padding;
@@ -9537,6 +9560,8 @@ begin
   var GlyphStyle := TextStyle;
   GlyphStyle.FontFamily := 'Segoe Fluent Icons, Segoe MDL2 Assets';
   GlyphStyle.TextAlign := txCenter;
+  if GlyphSize > 0 then
+    GlyphStyle.FontSize := GlyphSize;
   if Glyph = '' then
   begin
     TextStyle.TextAlign := txCenter;
@@ -9572,6 +9597,14 @@ begin
   TitleBar := TIdeTitleBar.Create(Self);
   TitleBar.Name := 'TitleBar';
   TitleBar.Parent := Self;
+  { the program's name and version, its menu on a click; not one of the tools at the right }
+  TitleChip := ToolButton(120, #$E70D, TitleChipClick);
+  TitleChip.Name := 'TitleChip';
+  TitleChip.StyleClass := 'title-tool title-chip';
+  TitleChip.GlyphSize := 8;
+  TitleChip.Height := 24;
+  TitleBar.Tools := nil;
+  TitleBar.Chip := TitleChip;
   { Delphi's desktop box before the search: the layout's name, its menu on a click }
   TitleDesktop := ToolButton(170, #$E70D, DesktopsClick);
   TitleDesktop.Name := 'TitleDesktop';
@@ -9618,6 +9651,18 @@ begin
   { its buttons' colours too (the variables they use) }
   TitleBar.Style := 'background-color: ' + Back + '; color: ' + Fore + '; --face: ' + Back + '; --text: ' + Fore +
     '; --border: ' + Css(Vcl.Themes.Theme('border'));
+  { an elevated IDE says so here too: the window's caption is not drawn }
+  TitleChip.Caption := ProductName + ' v' + IdeVersion + (if IdeIsElevated then SRes(@SShellCaptionAdmin) else '');
+  var ChipStyle := TitleChip.ComputedStyle;
+  var Measure := TD2DCanvas.Create;
+  try
+    Measure.PPI := 96;
+    Measure.SetFont(ChipStyle.FontFamily, 9, False);
+    { its text, the chevron (16) and the room at both ends }
+    TitleChip.Width := Measure.TextWidth(TitleChip.Caption) + 4 + 16 + Round(2 * ChipStyle.Padding);
+  finally
+    Measure.Free;
+  end;
   TitleDesktop.Caption := if Assigned(Desktops) then Desktops.CurrentTitle else PlainCaption(SRes(@SCmdViewDesktopsDefault));
   TitleSearch.Caption := SRes(@STitleSearch) + '   Ctrl+.';
   TitleSearch.Hint := PlainCaption(SRes(@SInsightTitle)) + ' (Ctrl+.)';
@@ -9671,6 +9716,20 @@ begin
   UpdateTitleBar;
   var At := TitleNotices.ClientToScreen(Point(0, Round(TitleNotices.Height)));
   NoticePopup.Popup(At.X, At.Y);
+end;
+
+function TIdeShell.ProgramMenu: TPopupMenu;
+begin
+  Result := TPopupMenu.Create(Self);
+  AddCommandItems(Result, ['help.documents', 'help.whatsNew', '-', 'help.checkUpdates', '-', 'help.about']);
+end;
+
+procedure TIdeShell.TitleChipClick(Sender: TObject);
+begin
+  FreeAndNil(ProgramPopup);
+  ProgramPopup := ProgramMenu;
+  var At := TitleChip.ClientToScreen(Point(0, Round(TitleChip.Height)));
+  ProgramPopup.Popup(At.X, At.Y);
 end;
 
 { a saved desktop's item: it loaded (made here, not in the loop: each its own name) }

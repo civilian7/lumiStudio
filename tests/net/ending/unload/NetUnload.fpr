@@ -2,6 +2,7 @@
 
 { Loads the layer, lets it work, and unloads it, again and again:
     NetUnload package <netlayeruser.fpl> <rounds>      the port comes in ENDING_PORT
+    NetUnload each <folder of the packages> <rounds>   the packages one by one, those above first out
     NetUnload library <NetEndingLibrary.dll> <rounds> <port> <0, 1 or 2: UseLayer>
   Writes milliseconds of the longest unloading, and the threads that are left. The exit code is 0 when all is well. }
 
@@ -58,12 +59,27 @@ begin
   Result := Int64(GetTickCount64) - Result;
 end;
 
+{ each package is gone before the one below it is finalized; RunPackage's all go at once }
+function RunEach(const AFolder: string): Int64;
+const
+  Names: array[0..8] of string = ('netbase', 'tlsbase', 'httpbase', 'httptls', 'httpserver', 'net', 'nettls', 'compress', 'nethttp');
+begin
+  var Modules: array[0..High(Names)] of HMODULE;
+  for var I := 0 to High(Names) do
+    Modules[I] := LoadPackage(AFolder + '\' + Names[I] + '.fpl');
+  Result := Int64(GetTickCount64);
+  for var I := High(Names) downto 0 do
+    UnloadPackage(Modules[I]);
+  Result := Int64(GetTickCount64) - Result;
+end;
+
 begin
   StartCrashTrace;
   var Longest: Int64 := 0;
   for var I := 1 to StrToInt(ParamStr(3)) do
   begin
     var Took := if ParamStr(1) = 'package' then RunPackage(ParamStr(2))
+      else if ParamStr(1) = 'each' then RunEach(ParamStr(2))
       else RunLibrary(ParamStr(2), StrToInt(ParamStr(4)), StrToInt(ParamStr(5)));
     if Took > Longest then
       Longest := Took;

@@ -58,10 +58,7 @@ type
     procedure Exceptions;
     procedure InterfaceMethod;
     procedure VirtualInterface;
-    { on Windows an exception does not pass the code made at run time (an access violation in its place) }
-    {$IFNDEF MSWINDOWS}
     procedure VirtualInterface_Exception;
-    {$ENDIF}
     procedure MethodInterceptor;
   end;
 
@@ -307,9 +304,7 @@ begin
   FTwo := ATwo;
   try
     Invoked;
-    { on Windows an implementation takes no letter by itself }
-    if {$IFDEF MSWINDOWS}not (PTypeInfo(TypeInfo(T))^.Kind in [tkChar, tkWChar]){$ELSE}True{$ENDIF} then
-      Implementations;
+    Implementations;
   except
     on E: Exception do
     begin
@@ -462,12 +457,8 @@ begin
   TCalls<TSet1>.Run(Self, [1, 7], [0]);
   TCalls<TSet2>.Run(Self, [1, 15], [8]);
   TCalls<TSet4>.Run(Self, [1, 31], [16]);
-{$IFNDEF MSWINDOWS}
-  { on Windows Invoke fails with an access violation at a set of 5 to 8 bytes, and TValue.Make has no place for a larger
-    one as a result }
   TCalls<TSet8>.Run(Self, [1, 63], [40]);
   TCalls<TSet32>.Run(Self, [1, 255], [40, 128]);
-{$ENDIF}
 end;
 
 procedure TRttiCallTests.StringsAndArrays;
@@ -623,8 +614,6 @@ begin
   var Guarded: TGuarded;
   Guarded.Value := 40;
   var ByConst: TGuardedByConst := GuardedByConst;
-{$IFNDEF MSWINDOWS}
-  { on Windows the routine gets the bytes of a record of 1, 2, 4 or 8 bytes where it wants its address }
   AssertEquals(42, (Context.GetType(TypeInfo(TGuardedByConst)) as TRttiInvokableType).Invoke(TValue.From<TGuardedByConst>(ByConst),
     [TValue.From<TGuarded>(Guarded), 2]).AsInteger);
   { by value the routine takes over a copy made its own way: said, not done wrong }
@@ -636,7 +625,6 @@ begin
   except
     on E: ENotImplemented do;
   end;
-{$ENDIF}
 end;
 
 procedure TRttiCallTests.StaticArrays;
@@ -1061,7 +1049,6 @@ begin
   Shop := nil;
 end;
 
-{$IFNDEF MSWINDOWS}
 procedure TRttiMemberTests.VirtualInterface_Exception;
 begin
   var Stub := TShopStub.Create;
@@ -1077,7 +1064,6 @@ begin
   end;
   Shop := nil;
 end;
-{$ENDIF}
 
 procedure TRttiMemberTests.AfterWhole(AInstance: TObject; AMethod: TRttiMethod; const AArguments: TValueArray; var AResult: TValue);
 begin

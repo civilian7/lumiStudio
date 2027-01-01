@@ -177,9 +177,9 @@ begin
   ACanvas.FillRect(0, 0, Width, Height, TrackColor);
   var Color := if Hot or Dragging then ThumbHotColor else ThumbColor;
   if Vertical then
-    ACanvas.FillRect(3, ThumbStart + 2, Width - 6, ThumbLength - 4, Color, 3)
+    ACanvas.FillRect(3, ThumbStart + 2, Width - 6, ThumbLength - 4, Color)
   else
-    ACanvas.FillRect(ThumbStart + 2, 3, ThumbLength - 4, Height - 6, Color, 3);
+    ACanvas.FillRect(ThumbStart + 2, 3, ThumbLength - 4, Height - 6, Color);
 end;
 
 procedure TDesignScrollBar.MouseDown(X, Y: Single; AShift: TShiftState);
@@ -265,10 +265,10 @@ begin
   var Background := CssColor('Canvas');
   var Outline := CssColor('CanvasText');
   var Accent := CssColor('AccentColor');
-  ACanvas.FillRect(0, 0, Width, Height, Background, 4);
+  ACanvas.FillRect(0, 0, Width, Height, Background);
   var Muted := Outline;
   Muted.A := 0.3;
-  ACanvas.FrameRect(0.5, 0.5, Width - 1, Height - 1, Muted, 1, 4);
+  ACanvas.FrameRect(0.5, 0.5, Width - 1, Height - 1, Muted);
   ACanvas.DrawLine(Width - 13, 6, Width - 6, 13, Outline);
   ACanvas.DrawLine(Width - 13, 13, Width - 6, 6, Outline);
 

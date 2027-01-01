@@ -102,6 +102,14 @@ function ActivePopupScreenRect: TRect;
 /// <summary>Number of open top-level popups: expanded submenus are not counted (for tests and diagnosis).</summary>
 function ActivePopupCount: Integer;
 
+/// <summary>The items (TMenuItems) of the open popup at a level: 0 the first opened, 1 its submenu, and so on. nil when
+///   none is open there (for tests and diagnosis).</summary>
+function OpenPopupItems(ALevel: Integer): TObject;
+
+/// <summary>The window of the open popup at a level (OpenPopupItems); 0 when none is open there (for tests and
+///   diagnosis).</summary>
+function OpenPopupWindow(ALevel: Integer): HWND;
+
 /// <summary>Whether the window is the popup window of a menu or dropdown menu.</summary>
 function IsBarPopup(AForm: TObject): Boolean;
 
@@ -186,6 +194,10 @@ type
       부분 전환(ChangeHotPart/PartHoverAlpha)을 물려받지 못해 상태를 직접 든다. }
     FHotTrans: TPartTransition;
     FOpeningSubmenu: Boolean;
+    { a submenu: the left edge of the item that opened it (screen). It opens to the left of there when the monitor has no
+      room at the right, as Windows' menus do }
+    FBeside: Boolean;
+    FBesideLeft: Integer;
     FSubWindow: TPopupWindow;
     /// <summary>
     ///   하위 메뉴를 열 때(GetTickCount64). 0 이면 없음. 주의: <b>WM_TIMER 에 기대지 않는다</b> — 다른 창의
@@ -431,6 +443,18 @@ begin
       if not LOpened then
         Inc(Result);
     end;
+end;
+
+function OpenPopupItems(ALevel: Integer): TObject;
+begin
+  Result := if (GActivePopups <> nil) and (ALevel >= 0) and (ALevel < GActivePopups.Count) then
+    TObject(GActivePopups[ALevel].FItems) else nil;
+end;
+
+function OpenPopupWindow(ALevel: Integer): HWND;
+begin
+  Result := if (GActivePopups <> nil) and (ALevel >= 0) and (ALevel < GActivePopups.Count) and
+    not GActivePopups[ALevel].ShownInside then GActivePopups[ALevel].Handle else 0;
 end;
 
 function ActivePopupsShownInside: Boolean;
@@ -1593,7 +1617,8 @@ begin
     end;
 
     if AX + Width > LMonitor.WorkareaRect.Right then
-      AX := LMonitor.WorkareaRect.Right - Width;
+      AX := if FBeside and (FBesideLeft - Width >= LMonitor.WorkareaRect.Left) then FBesideLeft - Width
+        else LMonitor.WorkareaRect.Right - Width;
 
     if AY + Height > LMonitor.WorkareaRect.Bottom then
       AY := LMonitor.WorkareaRect.Bottom - Height;
@@ -1923,6 +1948,8 @@ begin
     { 서브메뉴를 아이템 상단보다 약간 위에 배치 — 마우스가 대각선으로
       이동할 때 서브메뉴 영역 밖으로 벗어나는 것을 방지 }
     LPt := ClientToScreen(Point(LItem.Bounds.Right, LItem.Bounds.Top - 6));
+    LSub.FBeside := True;
+    LSub.FBesideLeft := ClientToScreen(Point(LItem.Bounds.Left, 0)).X;
     LSub.ShowAt(LPt.X, LPt.Y);
   finally
     FOpeningSubmenu := False;
@@ -2143,10 +2170,11 @@ var
 begin
   inherited;
 
-  { 마우스가 물리적으로 이동했을 때만 hover 처리. 팝업이 새로 떠 마우스 아래로
-    펼쳐지거나 키보드 네비로 위치가 바뀌면 WM_MOUSEMOVE 가 합성되는데, 현재 커서가
-    앵커와 동일하면(=실제 이동 아님) hover/스크롤을 무시해 키보드 선택을 보존한다. }
-  var LCursor := Mouse.CursorPos;
+  { Only a mouse that really moved hovers: a popup that opens under it, or a choice by the keyboard, makes Windows send a
+    WM_MOUSEMOVE at the place where it already was (the anchor). The message's own place is compared, not the cursor's
+    now: a fast mouse is already further on when a move is handled, its last move then looked like none, and the item it
+    came to rest on was not chosen. }
+  var LCursor := ClientToScreen(Point(AX, AY));
   if (LCursor.X = GMenuMouseAnchor.X) and (LCursor.Y = GMenuMouseAnchor.Y) then
   begin
     Exit;

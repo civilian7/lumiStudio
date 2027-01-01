@@ -14,9 +14,10 @@ traces = new_traces('unloadtraces')
 host = os.path.join(OUT, 'unload', 'NetUnload.exe')
 package = os.path.join(OUT, 'user', 'netlayeruser.fpl')
 library = os.path.join(OUT, 'library', 'NetEndingLibrary.dll')
+PACKAGES = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(here))), 'redist', 'win64')
 faults = []
 with server(EXE, traces, faults) as ports:
-    for name, words, keep in (('package', ['package', package, rounds], ''), ('package, client kept', ['package', package, rounds], '1'),
+    for name, words, keep in (('package', ['package', package, rounds], ''), ('each package', ['each', PACKAGES, rounds], ''), ('package, client kept', ['package', package, rounds], '1'),
                               *((f'library, way {way}', ['library', library, rounds, ports[0], way], '') for way in '012')):
         env = dict(environment(traces), ENDING_PORT=ports[0], ENDING_KEEP=keep)
         env['PATH'] = os.path.dirname(package) + os.pathsep + env['PATH']
