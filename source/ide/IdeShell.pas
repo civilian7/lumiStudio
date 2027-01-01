@@ -7911,7 +7911,7 @@ procedure TIdeShell.FillProjectTree;
     var Platforms := ANode.AddChild(SRes(@SProjectPlatformsNode) + ' (' + TargetCaption(ActiveTarget) + ')');
     Platforms.Tag := ProjectNodePlatforms;
     Platforms.IconName := 'project-platforms';
-    for var Target := Low(TBuildTarget) to High(TBuildTarget) do
+    for var Target in ProjectArea.ProjectTargets(AFolder) do
     begin
       var PlatformNode := Platforms.AddChild(TargetCaption(Target));
       PlatformNode.Tag := ProjectNodePlatform;

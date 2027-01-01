@@ -1389,6 +1389,27 @@ begin
     Check('status bar: another configuration', Listed.Contains(Before + '*') and (Chosen <> '') and (After = Chosen),
       Listed + '-> ' + After);
 
+    { what can be chosen: no Linux for a program or package with a screen, unless the project file says it already }
+    var TargetsFolder := TPath.Combine(ExtractFilePath(ExpandFileName(ParamStr(1))), 'targets');
+    var TargetsOf := function(const AMain, AText, ATarget: string): string
+      begin
+        TDirectory.CreateDirectory(TargetsFolder);
+        TFile.WriteAllText(TPath.Combine(TargetsFolder, AMain), AText);
+        TFile.WriteAllText(TPath.Combine(TargetsFolder, 'targets.lumiproj'), '{"main":"' + AMain + '"' + ATarget + '}');
+        Result := '';
+        for var Target in Shell.ProjectArea.ProjectTargets(TargetsFolder) do
+          Result := Result + TargetNames[Target] + ' ';
+      end;
+    var Choices := [TargetsOf('a.fpr', 'program a; uses System.SysUtils, Vcl.Forms; begin end.', ''),
+      TargetsOf('a.fpr', 'program a; uses Forms, Unit1; begin end.', ''),
+      TargetsOf('a.fpk', 'package a; requires rtl, vclgrid; contains Unit1; end.', ''),
+      TargetsOf('a.fpr', 'program a; uses System.SysUtils, Net.Http; begin { Vcl.Forms } end.', ''),
+      TargetsOf('a.fpr', 'program a; uses {$IFDEF MSWINDOWS} Vcl.Forms, {$ENDIF} System.SysUtils; begin end.', ''),
+      TargetsOf('a.fpr', 'program a; uses Vcl.Forms; begin end.', ',"target":"linux64"')];
+    TDirectory.Delete(TargetsFolder, True);
+    Check('target platforms to choose', string.Join('|', Choices) =
+      'win64 |win64 |win64 |win64 linux64 |win64 linux64 |win64 linux64 ', string.Join('|', Choices));
+
     { the target platform: Linux from the menu - kept in the project file, bold in the tree, run in WSL when there is one, its branches
       of $IFDEF read -, and Windows again by a double click in the tree }
     var Platforms := Line.ProjectMenu;

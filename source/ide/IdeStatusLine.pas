@@ -484,7 +484,7 @@ begin
       Item.Checked := SameText(Name, Configuration);
     end;
     Result.AddSeparator;
-    for var Target := Low(TBuildTarget) to High(TBuildTarget) do
+    for var Target in Shell.ProjectArea.ProjectTargets(Folder) do
     begin
       var Item := Result.AddItem(TargetCaption(Target), ClickWith(TargetNames[Target], procedure(AName: string)
         begin

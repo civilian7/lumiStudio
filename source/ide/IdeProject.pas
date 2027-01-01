@@ -60,6 +60,9 @@ type
     { the system lumi build builds the project for: "target" of the active configuration, else the project's; Windows when
       neither says one }
     function ProjectTarget(const AFolder: string): TBuildTarget;
+    { the systems the project can be built for, to choose from: Windows alone for one with a screen (its main file uses the
+      visual library). A target the project file has all the same is among them, so that it can be seen and left }
+    function ProjectTargets(const AFolder: string): TArray<TBuildTarget>;
     { written where it is read from: the active configuration when that has a target of its own, else the project }
     procedure SetProjectTarget(const AFolder: string; ATarget: TBuildTarget);
     { Delphi's Debug and Release made from the project's own when it has no build configuration }
@@ -230,7 +233,7 @@ implementation
 {$REGION 'uses'}
 uses
   System.IOUtils, System.Math, System.UITypes, System.Generics.Collections, Vcl.Base.Dialogs, Vcl.Timers, Vcl.Buttons, Vcl.Labels,
-  System.Lang, Vcl.ListBox, Vcl.InputDialog, Vcl.Commands, Vcl.PageControl, Vcl.Panel, Vcl.CheckControls, Vcl.RangeControls, Vcl.Jobs, Vcl.Divider, System.Process, Insight.Outline, Insight.Lexer, Insight.UnitGraph, IdeShell, IdeStrings,
+  System.Lang, Vcl.ListBox, Vcl.InputDialog, Vcl.Commands, Vcl.PageControl, Vcl.Panel, Vcl.CheckControls, Vcl.RangeControls, Vcl.Jobs, Vcl.Divider, System.Process, Insight.Outline, Insight.Lexer, Insight.Syntax, Insight.UnitGraph, IdeShell, IdeStrings,
   IdeMenus, IdeFiles, IdePackageEditor, LumiPackageText, LumiLibraryApi, LumiProjectFile, LumiProjectPackages, IdeToolPaths, Vcl.ListView, LumiInstaller, IdeBuildView, IdeStatusLine, LumiNewProject, LumiClean;
 {$ENDREGION}
 
@@ -1636,6 +1639,72 @@ begin
   finally
     Root.Free;
   end;
+end;
+
+{ whether a program, library or package needs the visual library, which is for Windows: a unit Vcl.* (or Forms, Controls
+  ... by its short name) in uses or contains, a package vcl... or appshell in requires - as a build for Linux reads the text }
+function NeedsScreen(const AText: string): Boolean;
+const
+  ShortNames = '|forms|controls|dialogs|stdctrls|extctrls|comctrls|';
+begin
+  Result := False;
+  var WasForLinux := Insight.Syntax.IsForLinux;
+  Insight.Syntax.IsForLinux := True;
+  var Tokens: TArray<TToken>;
+  try
+    Tokens := ActiveBranches(Tokenize(AText));
+  finally
+    Insight.Syntax.IsForLinux := WasForLinux;
+  end;
+  var InUnits := False;
+  var InPackages := False;
+  for var I := 0 to High(Tokens) do
+  begin
+    var Token := Tokens[I];
+    if Token.IsWord('begin') then
+      Exit;
+    if Token.IsWord(';') then
+    begin
+      InUnits := False;
+      InPackages := False;
+    end
+    else if Token.IsWord('uses') or Token.IsWord('contains') then
+      InUnits := True
+    else if Token.IsWord('requires') then
+      InPackages := True
+    else if (Token.Kind = tkIdentifier) and (I > 0) and not Tokens[I - 1].IsWord('.') then
+    begin
+      var IsDotted := (I < High(Tokens)) and Tokens[I + 1].IsWord('.');
+      if InUnits and (if IsDotted then Token.IsWord('vcl') else ShortNames.Contains('|' + Token.Lower + '|')) then
+        Exit(True);
+      if InPackages and (Token.Lower.StartsWith('vcl') or Token.IsWord('appshell')) then
+        Exit(True);
+    end;
+  end;
+end;
+
+function TIdeProject.ProjectTargets(const AFolder: string): TArray<TBuildTarget>;
+begin
+  var HasScreen := False;
+  var Main := ReadProjectSetting(AFolder, 'main');
+  if Main <> '' then
+  begin
+    Main := TPath.Combine(AFolder, Main);
+    try
+      HasScreen := FileExists(Main) and NeedsScreen(TFile.ReadAllText(Main));
+    except
+      { a file another program holds: every target stays }
+      on EInOutError do
+        HasScreen := False;
+      on EStreamError do
+        HasScreen := False;
+    end;
+  end;
+  Result := nil;
+  var Chosen := ProjectTarget(AFolder);
+  for var Target := Low(TBuildTarget) to High(TBuildTarget) do
+    if (Target = btWin64) or (Target = Chosen) or not HasScreen then
+      Result := Result + [Target];
 end;
 
 procedure TIdeProject.SetProjectTarget(const AFolder: string; ATarget: TBuildTarget);
