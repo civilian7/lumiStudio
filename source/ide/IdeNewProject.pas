@@ -204,13 +204,7 @@ begin
 
   { the standard layout: what the project is (README), what git leaves out (the build's out\), its documents }
   if ATemplate.BuiltIn then
-  begin
-    TFile.WriteAllText(TPath.Combine(Result, 'README.md'), '# ' + ADetails.Title + sLineBreak +
-      (if ADetails.Description <> '' then sLineBreak + ADetails.Description + sLineBreak else ''), TEncoding.UTF8);
-    TFile.WriteAllText(TPath.Combine(Result, '.gitignore'), '# the build (lumi build, lumi package)' + sLineBreak + 'out/' +
-      sLineBreak, TEncoding.UTF8);
-    ForceDirectories(TPath.Combine(Result, 'docs'));
-  end;
+    WriteProjectLayout(Result, ADetails.Title, ADetails.Description);
 
   CopyTemplateFiles(ATemplate, Result, ADetails);
   { the look chosen in the dialog, where the program has a sheet of its own }

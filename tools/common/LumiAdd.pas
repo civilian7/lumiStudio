@@ -248,15 +248,8 @@ begin
     TFile.WriteAllText(TPath.Combine(Tests, 'SampleTests.pas'), SampleTestSource, TEncoding.UTF8);
   end;
   TFile.WriteAllText(Main, Source, TEncoding.UTF8);
-  var Path := ExcludeTrailingPathDelimiter(ExtractRelativePath(IncludeTrailingPathDelimiter(Tests),
-    IncludeTrailingPathDelimiter(Folder))).Replace('\', '/');
-  var Doc := ParseJsonObject(NewProjectSettingsText(ProjectName + ProgramFileExtension, ''));
-  try
-    Doc.A['paths'].Add(if Path = '' then '.' else Path);
-    TFile.WriteAllText(NewProjectFileOf(Tests, ProjectName), Doc.ToJSON(False) + sLineBreak, TEncoding.UTF8);
-  finally
-    Doc.Free;
-  end;
+  TFile.WriteAllText(NewProjectFileOf(Tests, ProjectName),
+    WithTestedPaths(NewProjectSettingsText(ProjectName + ProgramFileExtension, ''), Tests, Folder) + sLineBreak, TEncoding.UTF8);
   WriteAgentsFile(Tests, ProjectName, 'test');
   Result := [NewProjectFileOf(Tests, ProjectName), Main];
   if ASample then

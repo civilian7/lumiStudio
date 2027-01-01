@@ -41,7 +41,14 @@ function ProjectKindOf(const AFolder: string): string;
 { lumi new: the project of AKind in AFolder (made; it must not hold files). ABin: the platform's bin, with its
   separator: a new project's default.css and default.ico are there (the IDE's), else in source\ide\res.
   Raises with what is wrong }
-procedure CreateNewProject(const AFolder, AName, AKind, ABin: string);
+procedure CreateNewProject(const AFolder, AName, AKind, ABin: string; const ATitle: string = '';
+  const ADescription: string = '');
+{ What a new project holds beside its sources, for the IDE and lumi new alike: README.md (ATitle, then
+  ADescription when there is one), .gitignore for the build's out\ and an empty docs\. Files there are replaced }
+procedure WriteProjectLayout(const AFolder, ATitle, ADescription: string);
+{ ASettings (a test project's .lumiproj text) with the tested project added to "paths": ATestedFolder and the folders
+  its own project file lists, each relative to ATestFolder }
+function WithTestedPaths(const ASettings, ATestFolder, ATestedFolder: string): string;
 
 { The templates lumi new can use, in ALanguage: the shipped ones (ABin's data\projects, else source\ide\data\projects)
   and the user's, which take the place of a shipped one with the same id }
@@ -55,7 +62,7 @@ implementation
 
 {$REGION 'uses'}
 uses
-  System.Classes, System.IOUtils, System.Json, LumiProjectFile;
+  System.Classes, System.IOUtils, System.Json, LumiProjectFile, LumiNewUnit;
 {$ENDREGION}
 
 const
@@ -384,7 +391,7 @@ begin
     raise Exception.Create('the template ' + ATemplate.Id + ' has an unknown generator: ' + ATemplate.Generator);
 
   if Kind <> '' then
-    CreateNewProject(AFolder, ADetails.Name, Kind, ABin)
+    CreateNewProject(AFolder, ADetails.Name, Kind, ABin, ADetails.Title, ADetails.Description)
   else
     MakeProjectFolder(AFolder, ADetails.Name);
   CopyTemplateFiles(ATemplate, AFolder, ADetails);
@@ -420,7 +427,41 @@ begin
   WriteAgentsFile(AFolder, ADetails.Name, TemplateProjectKind(AFolder, ATemplate.Generator));
 end;
 
-procedure CreateNewProject(const AFolder, AName, AKind, ABin: string);
+procedure WriteProjectLayout(const AFolder, ATitle, ADescription: string);
+begin
+  TFile.WriteAllText(TPath.Combine(AFolder, 'README.md'), '# ' + ATitle + sLineBreak +
+    (if ADescription <> '' then sLineBreak + ADescription + sLineBreak else ''), TEncoding.UTF8);
+  TFile.WriteAllText(TPath.Combine(AFolder, '.gitignore'), '# the build (lumi build, lumi package)' + sLineBreak + 'out/' +
+    sLineBreak, TEncoding.UTF8);
+  ForceDirectories(TPath.Combine(AFolder, 'docs'));
+end;
+
+function WithTestedPaths(const ASettings, ATestFolder, ATestedFolder: string): string;
+begin
+  var Tested := ExcludeTrailingPathDelimiter(ExpandFileName(ATestedFolder));
+  var Folders: TArray<string> := [Tested];
+  if HasProjectFile(Tested) then
+  begin
+    var Config := autofree ParseJsonObject(ReadProjectText(ProjectFileFor(Tested)));
+    if Assigned(Config) and (Config.Types['paths'] = jdtArray) then
+      for var I := 0 to Config.A['paths'].Count - 1 do
+      begin
+        var Path := ExcludeTrailingPathDelimiter(ExpandFileName(TPath.Combine(Tested, Config.A['paths'].S[I].Replace('/', '\'))));
+        if DirectoryExists(Path) and not MatchText(Path, Folders) then
+          Folders := Folders + [Path];
+      end;
+  end;
+  var Doc := autofree ParseJsonObject(ASettings);
+  var From := IncludeTrailingPathDelimiter(ExpandFileName(ATestFolder));
+  for var Folder in Folders do
+  begin
+    var Path := ExcludeTrailingPathDelimiter(ExtractRelativePath(From, IncludeTrailingPathDelimiter(Folder))).Replace('\', '/');
+    Doc.A['paths'].Add(if Path = '' then '.' else Path);
+  end;
+  Result := Doc.ToJSON(False);
+end;
+
+procedure CreateNewProject(const AFolder, AName, AKind, ABin, ATitle, ADescription: string);
 begin
   var Kind := LowerCase(AKind);
   if not MatchStr(Kind, NewProjectKinds) then
@@ -435,13 +476,7 @@ begin
     Source := ApplicationSource(AName)
       .Replace('  Vcl.Styles, Vcl.Forms;', '  Vcl.Styles, Vcl.Forms,' + sLineBreak + '  MainUnit;')
       .Replace('  Application.Run;', '  Application.CreateForm(TMainForm, MainForm);' + sLineBreak + '  Application.Run;');
-    TFile.WriteAllText(TPath.Combine(AFolder, 'MainUnit.pas'),
-      'unit MainUnit;' + sLineBreak + sLineBreak + 'interface' + sLineBreak + sLineBreak +
-      'uses' + sLineBreak + '  Classes,' + sLineBreak + '  Vcl.Forms,' + sLineBreak + '  Vcl.Labels,' + sLineBreak +
-      '  Vcl.Edit,' + sLineBreak + '  Vcl.Buttons;' + sLineBreak + sLineBreak +
-      'type' + sLineBreak + '  TMainForm = class(TForm)' + sLineBreak + '  published' + sLineBreak + '  end;' + sLineBreak +
-      sLineBreak + 'var' + sLineBreak + '  MainForm: TMainForm;' + sLineBreak + sLineBreak + 'implementation' + sLineBreak +
-      sLineBreak + '{$R *.form}' + sLineBreak + sLineBreak + 'end.' + sLineBreak, TEncoding.UTF8);
+    TFile.WriteAllText(TPath.Combine(AFolder, 'MainUnit.pas'), NewModuleUnitText(nmForm, 'MainUnit', 'MainForm'), TEncoding.UTF8);
     TFile.WriteAllText(TPath.Combine(AFolder, 'MainUnit.form'),
       { as the designer writes it (a width of 640 is the default), so that lumi check has nothing to say of it }
       'format 1'#10#10'form MainForm: TMainForm {'#10'  Height = 480'#10'  Caption = "' + AName + '"'#10'}'#10,
@@ -480,9 +515,7 @@ begin
     Settings := Doc.ToJSON(False);
   end;
   TFile.WriteAllText(NewProjectFileOf(AFolder, AName), Settings + sLineBreak, TEncoding.UTF8);
-  TFile.WriteAllText(TPath.Combine(AFolder, '.gitignore'), '# the build (lumi build, lumi package)' + sLineBreak + 'out/' +
-    sLineBreak, TEncoding.UTF8);
-  TFile.WriteAllText(TPath.Combine(AFolder, 'README.md'), '# ' + AName + sLineBreak, TEncoding.UTF8);
+  WriteProjectLayout(AFolder, if ATitle <> '' then ATitle else AName, ADescription);
   WriteAgentsFile(AFolder, AName, Kind);
 end;
 

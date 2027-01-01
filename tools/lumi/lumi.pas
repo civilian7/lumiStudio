@@ -10847,7 +10847,7 @@ begin
     end
     else
     begin
-      CreateNewProject(Folder, Name, if Kind = '' then 'app' else Kind, Bin);
+      CreateNewProject(Folder, Name, if Kind = '' then 'app' else Kind, Bin, Details.Title, Details.Description);
       if (Details.Title <> '') or (Details.Description <> '') or (Details.Company <> '') or (Details.Version <> '') then
         WriteProjectDetails(Folder, Details, LanguageId);
     end;

@@ -17020,9 +17020,10 @@ end;
 function TIdeShell.WritePackage(const AFolder, AName: string): string;
 begin
   ForceDirectories(AFolder);
-  TFile.WriteAllText(NewProjectFileOf(AFolder, AName), '{ "main": "' + AName + '.fpk" }' + sLineBreak, TEncoding.UTF8);
+  TFile.WriteAllText(NewProjectFileOf(AFolder, AName), ProjectArea.NewProjectSettings(AName + PackageFileExtension) + sLineBreak,
+    TEncoding.UTF8);
   Result := TPath.Combine(AFolder, AName + PackageFileExtension);
-  TFile.WriteAllText(Result, PackageSource(AName), TEncoding.UTF8);
+  WriteSourceFile(Result, PackageSource(AName));
 end;
 
 function TIdeShell.ActivePackageFile: string;
