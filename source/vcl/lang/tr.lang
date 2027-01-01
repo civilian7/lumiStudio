@@ -2393,11 +2393,20 @@ Vcl.Db.Design.SCancel=İptal
 Vcl.Db.Design.STemplate=Ekran düzeni
 Vcl.Db.Design.STplGrid=Liste
 Vcl.Db.Design.STplForm=Giriş formu
-Vcl.Db.Design.STplMasterDetail=Ana-detay
+Vcl.Db.Design.STplListAbove=Üstte liste, altta alanlar
 Vcl.Db.Design.SNavigator=Üstte veri gezgini
-Vcl.Db.Design.STwoColumns=İki sütunlu giriş alanları
+Vcl.Db.Design.SInputColumns=Giriş sütunları
 Vcl.Db.Design.SNoCaptionStore=Bu veri kümesinde adların saklanacağı yer yok (FieldLabels yok, tanımlı alan yok).
 Vcl.Db.Design.SPlaced=Forma %d alan yerleştirildi.
+Vcl.Db.Design.STplListBeside=Solda liste, sağda alanlar
+Vcl.Db.Design.STplTabs=Sekmeler (liste / ayrıntı)
+Vcl.Db.Design.SUp=Yukarı Taşı
+Vcl.Db.Design.SDown=Aşağı Taşı
+Vcl.Db.Design.STabList=Liste
+Vcl.Db.Design.STabDetail=Ayrıntı
+Vcl.Db.Design.SPartInput=Alanlar
+Vcl.Db.Design.SPartNavigator=Gezgin
+Vcl.Db.Design.SModuleCaptions=Veri kümesi bir veri modülünde olduğu için adlar orada saklanmaz. Forma konan denetimler onları kullanır.
 
 Vcl.OleControl.Design.SOleProperties=Özellik sayfaları...
 

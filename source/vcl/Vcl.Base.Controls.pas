@@ -607,6 +607,8 @@ type
     procedure SizeAsked(var AWidth, AHeight: Single); virtual;
     { SetBounds changed the place or the size: a form moves or sizes its window }
     procedure BoundsChanged(AMoved, AResized: Boolean); virtual;
+    { a control this one follows (AddFollower) moved, was resized, shown, hidden, enabled or disabled }
+    procedure FollowedChanged(ASource: TControl); virtual;
     { Delphi's: a control overrides it to follow Enabled (EnabledChanged comes after the change) }
     procedure SetEnabled(AValue: Boolean); virtual;
     { After Enabled / Visible changed. }
@@ -635,6 +637,14 @@ type
     procedure UpdateShown(ASilent: Boolean = False);
     { Tell automation clients that the value (AutomationValue) changed. }
     procedure AutomationValueChanged;
+  private
+    FFollowers: TArray<TControl>;
+    procedure TellFollowers;
+  public
+    { AFollower is told (FollowedChanged) when this control's place, size, visibility or enabling changes: a label
+      that places itself by it. RemoveFollower before AFollower is freed }
+    procedure AddFollower(AFollower: TControl);
+    procedure RemoveFollower(AFollower: TControl);
   public
     { a key the focused control edits its text with (characters, Del, Ctrl+C ...): it goes to the control before the
       shortcuts of the form's actions and menu bar }
@@ -2023,6 +2033,31 @@ begin
   SetBounds(Left, Top, Width, AValue);
 end;
 
+procedure TControl.AddFollower(AFollower: TControl);
+begin
+  for var Control in FFollowers do
+    if Control = AFollower then
+      Exit;
+  FFollowers := FFollowers + [AFollower];
+end;
+
+procedure TControl.RemoveFollower(AFollower: TControl);
+begin
+  for var I := High(FFollowers) downto 0 do
+    if FFollowers[I] = AFollower then
+      Delete(FFollowers, I, 1);
+end;
+
+procedure TControl.FollowedChanged(ASource: TControl);
+begin
+end;
+
+procedure TControl.TellFollowers;
+begin
+  for var I := High(FFollowers) downto 0 do
+    FFollowers[I].FollowedChanged(Self);
+end;
+
 procedure TControl.SetBounds(ALeft, ATop, AWidth, AHeight: Single);
 begin
   var Resized := (AWidth <> FWidth) or (AHeight <> FHeight);
@@ -2064,6 +2099,7 @@ begin
       FParent.FContentScroll.ChildMoved(FParent, Self);
     { only then: a parent that places its children while it paints would be asked to paint again for ever }
     Changed;
+    TellFollowers;
   end;
 end;
 
@@ -2119,6 +2155,7 @@ begin
   UpdateShown;
   if not AValue then
     FocusLeavesHidden;
+  TellFollowers;
 end;
 
 procedure TControl.FocusLeavesHidden;
@@ -2150,6 +2187,7 @@ begin
   UILock; try FEnabled := AValue; finally UIUnlock; end;
   EnabledChanged;
   Changed;
+  TellFollowers;
 end;
 
 procedure TControl.SetAlign(AValue: TAlign);

@@ -167,6 +167,11 @@ var
   { set by a designer: the components of other modules AEdited may refer to }
   FormModuleMembers: function(AEdited: TComponent): TArray<TFormModuleMember>;
 
+  { Set by a designer: the module AModuleName that AEdited may refer to, loaded for the time of AUse and freed after
+    it (its components designing: a data set reads its fields, a relative database file is found). AUse is not called
+    when there is no such module. The module's own form file is not changed }
+  FormModuleUse: procedure(AEdited: TComponent; const AModuleName: string; AUse: TProc<TComponent>);
+
 { the root's name in a form file's text and its components as name=type }
 procedure ParseFormMembers(const AText: string; out ARootName: string; AList: TStringList);
 
