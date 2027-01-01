@@ -13,6 +13,7 @@ names the menu, not a command. Captions mark their access key with & -
 Korean ones as (&F) after the word, as Windows' Korean menus do.
 '''
 
+import json
 import re
 from pathlib import Path
 
@@ -965,9 +966,10 @@ def main():
     out.append(',\n'.join(f"    (Bar: {pascal_string(bar)}; Id: {pascal_string(command_id)}; Icon: {pascal_string(icon)})"
                           for bar, command_id, icon in tools) + ');')
     svg = (here.parent / 'vcl' / 'Vcl.Svg.pas').read_text(encoding='utf-8-sig')
-    # the IDE's own icons too (RegisterProjectIcons)
+    # the IDE's own icons too (data\icons.json, and the ones IdeShell adds itself)
     svg += (here / 'IdeShell.pas').read_text(encoding='utf-8-sig')
     known = set(re.findall(r"TSvgIconRegistry\.Add\('([a-z0-9-]+)'", svg))
+    known |= set(json.loads((here / 'data' / 'icons.json').read_text(encoding='utf-8-sig')))
     tooled = {c for _b, c, _i in tools}
     for command_id, icon in MENU_ICONS.items():
         assert command_id in commands, f'MENU_ICONS {command_id}: not a menu command'

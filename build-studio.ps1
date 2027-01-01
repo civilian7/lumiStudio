@@ -224,6 +224,9 @@ function Install-RuntimeData([string]$Dir) {
   # what AGENTS.md of a new project says, and what to do about each diagnostic
   Copy-Changed (Join-Path $Root 'source\ide\data\agents') (Join-Path $Dir 'data\agents')
   Copy-Item (Join-Path $Root 'source\ide\data\advice.json') (Join-Path $Dir 'data\advice.json') -Force
+  # the project tree's icons and the component name prefixes
+  Copy-Item (Join-Path $Root 'source\ide\data\icons.json') (Join-Path $Dir 'data\icons.json') -Force
+  Copy-Item (Join-Path $Root 'source\ide\data\naming.json') (Join-Path $Dir 'data\naming.json') -Force
   # the looks an application can take (lumi style, File > New)
   Copy-Changed (Join-Path $Root 'source\ide\data\styles') (Join-Path $Dir 'data\styles')
   # lumi migrate's rules

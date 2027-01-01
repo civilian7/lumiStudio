@@ -1525,7 +1525,7 @@ uses
   Vcl.Themes, Vcl.Color, Vcl.InputDialog, Vcl.Inspector.Dialogs, Vcl.ActionList, Vcl.ShortCuts, Insight.Format, LumiFormat,
   Vcl.MarkdownViewer, Vcl.LogViewer, System.Process, Vcl.Svg, Vcl.Glyphs, Vcl.FormFile.Design,
   System.Async, System.AtomicFile, System.Hash, Net.Http.Proxy, Net.Http.Client, Net.HttpRequest, Vcl.Shell.DragFiles, Vcl.TextEditor.KeyCommands, Insight.Syntax, Insight.Inspections, Vcl.TextEditor.CodeFolding.Ranges, IdeThemes, IdeStrings, IdeLanguageTexts,
-  IdeDesignArea, IdeFiles, LumiProjectFile, LumiTarget, LumiInstaller, LumiDocs, Vcl.Bevel, IdeToolPaths, System.Generics.Defaults, System.RipGrep, System.Hangul, IdeTermFix, Insight.TermFix, IdeStandardActions, LumiNewProject, LumiStyles, LumiNewUnit;
+  IdeDesignArea, IdeFiles, LumiProjectFile, LumiTarget, LumiInstaller, LumiDocs, Vcl.Bevel, IdeToolPaths, System.Generics.Defaults, System.RipGrep, System.Hangul, IdeTermFix, Insight.TermFix, IdeStandardActions, LumiNewProject, LumiStyles, LumiNewUnit, LumiData;
 {$ENDREGION}
 
 type
@@ -20144,50 +20144,16 @@ begin
 end;
 { the project manager's node kinds (Delphi's: a group, a project, a package, a unit, a form, an include file, a
   style sheet), drawn with lines like the platform's other icons }
+{ the IDE's own icons (the project tree's): data\icons.json, each a name and the path of a 24x24 line drawing }
 procedure RegisterProjectIcons;
 begin
-  TSvgIconRegistry.Add('project-group',
-    'M8 3h13v11h-2 M8 7h13 M3 8h13v13H3z M3 12h13', 24, 24, SVG_ICON_STROKE);
-  TSvgIconRegistry.Add('project-app',
-    'M3 4h18v16H3z M3 8h18 M6 6h1 M9 6h1', 24, 24, SVG_ICON_STROKE);
-  TSvgIconRegistry.Add('project-package',
-    'M12 2.5l8.5 4.75v9.5L12 21.5l-8.5-4.75v-9.5z M3.5 7.25L12 12l8.5-4.75 M12 12v9.5 M7.75 4.9l8.5 4.75',
-    24, 24, SVG_ICON_STROKE);
-  TSvgIconRegistry.Add('project-unit',
-    'M14 3H5v18h14V8z M14 3v5h5 M10 11.5l-2.5 2.75 2.5 2.75 M14 11.5l2.5 2.75-2.5 2.75', 24, 24,
-    SVG_ICON_STROKE);
-  TSvgIconRegistry.Add('project-form',
-    'M3 4h18v16H3z M3 8h18 M6 11h5v3H6z M13 11.5h5 M13 13.5h5 M6 17h12', 24, 24, SVG_ICON_STROKE);
-  TSvgIconRegistry.Add('project-include',
-    'M14 3H5v18h14V8z M14 3v5h5 M12 11v7 M9 13h6', 24, 24, SVG_ICON_STROKE);
-  TSvgIconRegistry.Add('project-configurations',
-    'M4 6h16 M4 12h16 M4 18h16 M8 4v4 M15 10v4 M10 16v4', 24, 24, SVG_ICON_STROKE);
-  TSvgIconRegistry.Add('project-configuration',
-    'M4 12h16 M10 9v6', 24, 24, SVG_ICON_STROKE);
-  TSvgIconRegistry.Add('project-platforms',
-    'M3 4h18v12H3z M8 20h8 M12 16v4', 24, 24, SVG_ICON_STROKE);
-  TSvgIconRegistry.Add('project-platform',
-    'M4 5.5l7-1v7H4z M13 4.2l7-1.2v8.5h-7z M4 13h7v7l-7-1z M13 13h7v8l-7-1.2z', 24, 24, SVG_ICON_STROKE);
-  TSvgIconRegistry.Add('project-style',
-    'M14 3H5v18h14V8z M14 3v5h5 M10 11c-1.5 0-1.5 1-1.5 2s-.5 1.25-1.25 1.25c.75 0 1.25.25 1.25 1.25s0 2 1.5 2'
-    + ' M14 11c1.5 0 1.5 1 1.5 2s.5 1.25 1.25 1.25c-.75 0-1.25.25-1.25 1.25s0 2-1.5 2', 24, 24, SVG_ICON_STROKE);
-  { an installer script: a box and the arrow into it }
-  TSvgIconRegistry.Add('project-installer',
-    'M4 10l8-4 8 4v9l-8 3-8-3z M4 10l8 3 8-3 M12 13v9 M12 2v6 M9.5 5.5L12 8l2.5-2.5', 24, 24, SVG_ICON_STROKE);
-  { a Markdown document (a page with M), the Documents node and its folders (a book) }
-  TSvgIconRegistry.Add('project-document',
-    'M6 3h8l4 4v14H6z M14 3v4h4 M8.5 17v-6l2 3 2-3v6 M15.5 11v6 M14 15.5l1.5 1.5 1.5-1.5', 24, 24, SVG_ICON_STROKE);
-  { a DLL (a block), an ActiveX control (a control in a window), tests (a list ticked off) }
-  TSvgIconRegistry.Add('project-library',
-    'M12 3l8 4.5v9L12 21l-8-4.5v-9z M4 7.5l8 4.5 8-4.5 M12 12v9', 24, 24, SVG_ICON_STROKE);
-  TSvgIconRegistry.Add('project-activex',
-    'M3 5h18v14H3z M3 9h18 M8 12h8v4H8z', 24, 24, SVG_ICON_STROKE);
-  TSvgIconRegistry.Add('project-tests',
-    'M4 6l1.5 1.5L8 5 M4 12l1.5 1.5L8 11 M4 18l1.5 1.5L8 17 M11 6h9 M11 12h9 M11 18h9', 24, 24, SVG_ICON_STROKE);
-  TSvgIconRegistry.Add('project-code',
-    'M8 6l-6 6 6 6 M16 6l6 6-6 6 M14 4l-4 16', 24, 24, SVG_ICON_STROKE);
-  TSvgIconRegistry.Add('project-documents',
-    'M4 5a2 2 0 0 1 2-2h13v15H6a2 2 0 0 0-2 2z M4 20a2 2 0 0 0 2 2h13v-4 M8 7h7 M8 10h5', 24, 24, SVG_ICON_STROKE);
+  var FileName := LumiDataFile('icons.json');
+  if FileName = '' then
+    Exit;
+  var Doc := autofree ParseJsonObject(TFile.ReadAllText(FileName, TEncoding.UTF8));
+  if Assigned(Doc) then
+    for var I := 0 to Doc.Count - 1 do
+      TSvgIconRegistry.Add(Doc.Names[I], Doc.S[Doc.Names[I]], 24, 24, SVG_ICON_STROKE);
 end;
 
 initialization

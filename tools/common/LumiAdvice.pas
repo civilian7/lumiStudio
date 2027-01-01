@@ -12,7 +12,7 @@ implementation
 
 {$REGION 'uses'}
 uses
-  System.SysUtils, System.IOUtils, System.Json;
+  System.SysUtils, System.IOUtils, System.Json, LumiData;
 {$ENDREGION}
 
 var
@@ -22,11 +22,8 @@ var
 procedure Load;
 begin
   Loaded := True;
-  var Bin := ExtractFilePath(ParamStr(0));
-  var FileName := Bin + 'data\advice.json';
-  if not FileExists(FileName) then
-    FileName := ExpandFileName(Bin + '..\source\ide\data\advice.json');
-  if FileExists(FileName) then
+  var FileName := LumiDataFile('advice.json');
+  if FileName <> '' then
     Advices := ParseJsonObject(TFile.ReadAllText(FileName, TEncoding.UTF8));
 end;
 

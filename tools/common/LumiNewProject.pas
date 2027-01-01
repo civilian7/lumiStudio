@@ -62,7 +62,7 @@ implementation
 
 {$REGION 'uses'}
 uses
-  System.Classes, System.IOUtils, System.Json, LumiProjectFile, LumiNewUnit;
+  System.Classes, System.IOUtils, System.Json, LumiProjectFile, LumiNewUnit, LumiData;
 {$ENDREGION}
 
 const
@@ -172,12 +172,11 @@ end;
   data\agents\AGENTS.md beside the program, else the one of the sources }
 function AgentsTemplate: string;
 begin
-  var Bin := ExtractFilePath(ParamStr(0));
-  for var Name in [ExtractFilePath(UserTemplatesFolder) + 'AGENTS.md', Bin + 'data\agents\AGENTS.md',
-    ExpandFileName(Bin + '..\source\ide\data\agents\AGENTS.md')] do
-    if FileExists(Name) then
-      Exit(Name);
-  raise Exception.Create('no AGENTS.md template: data\agents\AGENTS.md beside the program');
+  Result := ExtractFilePath(UserTemplatesFolder) + 'AGENTS.md';
+  if not FileExists(Result) then
+    Result := LumiDataFile('agents\AGENTS.md');
+  if Result = '' then
+    raise Exception.Create('no AGENTS.md template: data\agents\AGENTS.md beside the program');
 end;
 
 { The template for a project of AKind: $(Name) is the project's name; the lines between "<!-- only: app -->" (or
