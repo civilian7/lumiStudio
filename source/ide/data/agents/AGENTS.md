@@ -34,6 +34,36 @@ Run them in this folder. Add `--json` to read a result.
 
 `lumi mcp` offers these as tools (`lumi_build`, `lumi_run_shot`, ...); with the IDE open, also `verify.run`, `run.capture` and `app.*`.
 
+## Language
+
+Delphi's Object Pascal, and these shorter forms. Prefer them: less to write, the same machine code.
+
+```pascal
+var Names: TList<string> := autofree ['Kim', 'Lee'];            // a list, freed at the end of the block
+var Ports: TDictionary<string, Integer> := ['http': 80];        // the variable owns it: Free it
+var All: TArray<Integer> := [0, ..First, ..Second];             // .. puts all elements in
+var Last := Names[^1];                                          // from the end
+var Middle := Values[1..3];                                     // a copy; both ends belong to it
+var Save := TButton.Create(Self) with (Parent := Panel, Caption := 'Save', OnClick := Sender => Store);
+var Moved := Point with (X := 5);                               // a changed copy of a record
+var Text := Count > 1 ? $'{Count} items' : 'one item';
+var Age: Integer? := nil;                                       // Age ?? 0, Age.HasValue, Age.Value
+Result := Order?.Customer?.Name ?? 'none';
+Items.Sort((A, B) => A.Age - B.Age);
+Button.OnClick := () => { Save; Close; };
+Draw(Title, Height := 5);                                       // a named argument
+if Sender is TEdit (Text: '', ReadOnly: False) var Edit then Edit.SetFocus;
+var Kind := match Shape of TCircle (Radius: > 100): 'big'; TCircle: 'circle'; nil: 'none'; else 'other';
+try Load except on EFileNotFoundException, EPathNotFoundException do UseDefaults; on E: EDatabaseError when E.Code = 1205 do Retry; end;
+function TOrder.Total: Currency => Price * Qty;                 // the class declares it as always
+```
+
+- `yield Value;` in a function that returns `IEnumerable<T>` gives the elements one by one; its body runs while a `for ... in` reads.
+- `A = B` compares two records field by field.
+- `procedure Log(const Msg: string; const Who: string = CallerMemberName)`: also `CallerFileName`, `CallerLineNumber`.
+- `{` right behind `=>` is a `begin`; everywhere else `{ }` is a comment.
+- Each pass of a loop has its own inline variables, also for lambdas that outlive the loop.
+
 ## Rules
 
 - Sources are UTF-8. No `{$MODE}` directive.

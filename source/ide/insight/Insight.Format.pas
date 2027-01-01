@@ -324,7 +324,7 @@ begin
       Frame.Kind := fkStatement;
       Frame.OpenIndent := NewIndent;
       Frame.WrittenIndent := WrittenIndent;
-      if Token.IsWord('begin') or Token.IsWord('try') or Token.IsWord('repeat') or Token.IsWord('asm') then
+      if Token.IsWord('begin') or TryHasEnd(Tokens, TokenAt) or Token.IsWord('repeat') or Token.IsWord('asm') then
         Opens := True
       else if Token.IsWord('case') or Token.IsWord('match') then
         { a record's variant part has no end of its own }

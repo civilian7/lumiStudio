@@ -431,8 +431,50 @@ begin
     Result := ACount.Value > 9 ? 9 : ACount.Value + 1;
 end;
 
+type
+  TSpot = record
+    X, Y: Integer;
+    function Sum: Integer;
+    procedure Grow(ABy: Integer);
+  end;
+
+{ a body without begin and end sets its result }
+function TSpot.Sum: Integer => X + Y;
+procedure TSpot.Grow(ABy: Integer) => Inc(X, ABy);
+function Parsed(const AText: string): Integer => try StrToInt(AText) except on EConvertError, ERangeError do 0; else -1;
+
+{ so does yield }
+function Spots(ACount: Integer): IEnumerable<TSpot>;
+begin
+  for var I := 1 to ACount do
+  begin
+    var Spot: TSpot;
+    Spot.X := I;
+    Spot.Y := 1;
+    yield Spot with (Y := 2);
+  end;
+end;
+
+{ "with" behind a value is no with statement; what it creates is freed }
+procedure Shortened(AObject: TObject);
+begin
+  var Names := TStringList.Create with (Sorted := True, CommaText := 'b,a');
+  try
+    var Kept: TList<Integer> := autofree [1, 2, 3];
+    for var Spot in Spots(Kept[^1]) do
+      Names.Add(Spot.Sum.ToString);
+    if AObject is TStringList (Count: > 1, Sorted: True) var List then
+      WriteLn(List[List.Count - 1]);
+    Names.AddStrings(['c', 'd']);
+  finally
+    Names.Free;
+  end;
+  WriteLn(Parsed('x'));
+end;
+
 procedure RunGood;
 begin
+  Shortened(nil);
   Nullables(nil, True);
   Particles('a');
   Conditions(1, 'b');

@@ -253,7 +253,10 @@ begin
     else if Word(Index, ')') or Word(Index, ']') then
       Dec(Parens)
     else if (Parens = 0) and Word(Index, ';') then
-      Break;
+      Break
+    { "function F: T => Value;" }
+    else if (Parens = 0) and Word(Index, '=>') and IsBodyArrow(FTokens, Index) then
+      Exit(Index);
     Inc(Index);
   end;
   Inc(Index);
@@ -282,11 +285,7 @@ begin
     Exit(True);
   if Token.IsWord('case') or Token.IsWord('match') then
     Exit(ChoiceHasEnd(FTokens, AIndex));
-  if not Token.IsWord('try') then
-    Exit(False);
-  var InExpression := Before.IsOperator or Before.IsWord('(') or Before.IsWord(',') or Before.IsWord('exit') or
-    Before.IsWord('then') or Before.IsWord('else');
-  Result := not InExpression or Before.IsWord('then') or Before.IsWord('else');
+  Result := TryHasEnd(FTokens, AIndex);
 end;
 
 { the end of the block that begins at AIndex (begin, try, case, asm, record) }
@@ -333,6 +332,28 @@ begin
       External := True;
   if External then
     Exit(Header);
+  { "function F: T => Value;" sets its result; its body is checked as a statement }
+  if Word(Header, '=>') then
+  begin
+    var Last := LambdaEnd(FTokens, Header);
+    FRoutine := AIndex;
+    FHeader := Header;
+    FLast := Last;
+    var First := if Word(Header + 1, 'begin') then Header + 2 else Header + 1;
+    var Stop := if Word(Header + 1, 'begin') then Last - 1 else Last;
+    Body(First, Stop);
+    CheckNotFreed(First, Stop);
+    FRoutine := -1;
+    if (Kind = 'destructor') and SameText(Name, 'Destroy') then
+    begin
+      var Inherits := False;
+      for var Scan := First to Stop do
+        Inherits := Inherits or Word(Scan, 'inherited');
+      if not Inherits then
+        Add(AIndex, 'inherited', Format('%s without inherited', [Name]));
+    end;
+    Exit(Last + 1);
+  end;
   { its declarations: nested routines, types with an end; then the body }
   Index := Header;
   while Index < Length(FTokens) do
@@ -369,7 +390,7 @@ begin
           Sets := Sets or Word(Scan, 'result');
         for var Scan := Index + 1 to Last - 1 do
         begin
-          if Word(Scan, 'result') or Word(Scan, 'raise') or (Word(Scan, 'exit') and Word(Scan + 1, '(')) or
+          if Word(Scan, 'result') or Word(Scan, 'raise') or Word(Scan, 'yield') or (Word(Scan, 'exit') and Word(Scan + 1, '(')) or
             (Word(Scan, Name) and (Word(Scan + 1, ':=') or Word(Scan + 1, '.') or Word(Scan + 1, '['))) or
             Word(Scan, 'asm') then
             Sets := True;
@@ -602,7 +623,7 @@ begin
       if (Length(Opens) > 0) and (Opens[High(Opens)].Word = 'try') then
         Opens[High(Opens)].InFinally := True;
     end
-    else if Token.IsWord('with') then
+    else if Token.IsWord('with') and not IsWithBracket(FTokens, Index + 1) then
       Add(Index, 'with', 'with statement: what its names qualify is not plain')
     else if Token.IsWord('except') and Word(Index + 1, 'end') then
     begin
@@ -1084,6 +1105,9 @@ begin
     begin
       if Depth = 0 then
       begin
+        { "X with (OnClick := ...)": the object keeps it }
+        if IsWithBracket(FTokens, Index) then
+          Exit(True);
         var Callee := '|' + At(Index - 1).Lower + '|';
         if At(Index - 1).Kind <> tkIdentifier then
           Exit(False);
@@ -1278,7 +1302,7 @@ begin
   for var I := FRoutine to FLast do
   begin
     { a lambda's names: their types are not known here }
-    if Word(I, '=>') then
+    if Word(I, '=>') and not IsBodyArrow(FTokens, I) then
       for var Name := LambdaStart(FTokens, I) to I - 1 do
         if At(Name).Kind = tkIdentifier then
           FLocals.AddOrSetValue(At(Name).Lower, -1);
@@ -1286,7 +1310,7 @@ begin
     if (FTokens[I].Kind <> tkSymbol) or not (Word(I, ':') or (Word(I, ':=') and Word(I - 2, 'var'))) then
       Continue;
     var First := I - 1;
-    if At(First).Kind <> tkIdentifier then
+    if (At(First).Kind <> tkIdentifier) or IsMemberName(FTokens, First) then
       Continue;
     while Word(First - 1, ',') and (At(First - 2).Kind = tkIdentifier) do
       Dec(First, 2);
@@ -1588,11 +1612,21 @@ const
 begin
   for var I := AFirst to ALast do
   begin
-    if not IsVariable(I) or not Word(I + 1, ':=') then
+    if not IsVariable(I) or not (Word(I + 1, ':=') or Word(I + 1, ':') and Word(I - 1, 'var')) then
       Continue;
-    { TName.Create, TName<..>.Create, with nothing or nil: no owner }
-    var Index := I + 2;
-    var TypeName := At(Index).Text;
+    { where its type is declared, and its value }
+    var Declared := LocalAt(At(I).Text);
+    while (Declared >= 0) and (Declared < ALast) and not Word(Declared, ':') and not Word(Declared, ':=') do
+      Inc(Declared);
+    var Index := I + 1;
+    while (Index < ALast) and not Word(Index, ':=') and not Word(Index, ';') and not Word(Index, 'in') do
+      Inc(Index);
+    if not Word(Index, ':=') then
+      Continue;
+    Inc(Index);
+    { TName.Create, TName<..>.Create, with nothing or nil: no owner; [1, 2] for a TList<Integer> creates one too }
+    var IsCollection := Word(Index, '[') and (Declared >= 0) and Word(Declared, ':');
+    var TypeName := At(if IsCollection then Declared + 1 else Index).Text;
     if (Length(TypeName) < 2) or (TypeName[1] <> 'T') or not CharInSet(TypeName[2], ['A'..'Z']) then
       Continue;
     if not Classes.Contains('|' + LowerCase(TypeName) + '|') then
@@ -1604,17 +1638,24 @@ begin
       if not IsClass then
         Continue;
     end;
-    Inc(Index);
-    if Word(Index, '<') then
+    if IsCollection then
+      Index := CloseBracket(FTokens, Index) + 1
+    else
     begin
-      while (Index < ALast) and not Word(Index, ';') and not Word(Index, '.') do
-        Inc(Index);
+      Inc(Index);
+      if Word(Index, '<') then
+      begin
+        while (Index < ALast) and not Word(Index, ';') and not Word(Index, '.') do
+          Inc(Index);
+      end;
+      if not Word(Index, '.') or not Word(Index + 1, 'create') then
+        Continue;
+      Inc(Index, 2);
+      if Word(Index, '(') then
+        Index := if Word(Index + 1, ')') then Index + 2 else if Word(Index + 1, 'nil') and Word(Index + 2, ')') then Index + 3 else -1;
+      if (Index > 0) and Word(Index, 'with') and IsWithBracket(FTokens, Index + 1) then
+        Index := CloseBracket(FTokens, Index + 1) + 1;
     end;
-    if not Word(Index, '.') or not Word(Index + 1, 'create') then
-      Continue;
-    Inc(Index, 2);
-    if Word(Index, '(') then
-      Index := if Word(Index + 1, ')') then Index + 2 else if Word(Index + 1, 'nil') and Word(Index + 2, ')') then Index + 3 else -1;
     if (Index < 0) or not Word(Index, ';') then
       Continue;
     var Name := At(I).Text;
@@ -1630,7 +1671,7 @@ begin
       if not At(Colon + 1).Text.StartsWith('T') then
         Continue;
     end
-    else if Word(I + 1, ':') then
+    else if Word(I + 1, ':') and not At(I + 2).Text.StartsWith('T') then
       Continue;
     var IsKept := True;
     for var Scan := FRoutine to FLast do

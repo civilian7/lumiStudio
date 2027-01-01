@@ -385,13 +385,10 @@ begin
       (After.IsWord(':') or After.IsWord(',') or After.IsWord(':=') or Before.IsWord('function') or
       Before.IsWord('procedure') or Before.IsWord('property')) then
       Continue;
-    { where an expression starts: a case, match or try there is an expression (no end) }
-    var InExpression := Before.IsOperator or Before.IsWord('(') or Before.IsWord(',') or Before.IsWord('exit') or
-      Before.IsWord('then') or Before.IsWord('else');
     if Token.IsWord('begin') or Token.IsWord('repeat') or Token.IsWord('asm') then
       IsOpen := True
     else if Token.IsWord('try') then
-      IsOpen := not InExpression or Before.IsWord('then') or Before.IsWord('else')
+      IsOpen := TryHasEnd(Tokens, Index)
     else if Token.IsWord('case') or Token.IsWord('match') then
       { not a record's variant part, not an expression with an else }
       IsOpen := not ((Length(Opens) > 0) and Opens[High(Opens)].IsRecord) and ChoiceHasEnd(Tokens, Index)

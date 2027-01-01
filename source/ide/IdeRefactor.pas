@@ -534,7 +534,7 @@ begin
   var Last := 0;
   for var Index := 0 to High(Tokens) do
   begin
-    if not Tokens[Index].IsWord('with') or (Tokens[Index].Line > CaretLine) then
+    if not Tokens[Index].IsWord('with') or (Tokens[Index].Line > CaretLine) or IsWithBracket(Tokens, Index + 1) then
       Continue;
     var Start := Index + 1;
     while (Start < High(Tokens)) and not Tokens[Start].IsWord('do') and not Tokens[Start].IsWord(';') do
@@ -857,7 +857,7 @@ begin
   Result := nil;
   for var Index := 0 to High(ATokens) do
   begin
-    if not ATokens[Index].IsWord('with') then
+    if not ATokens[Index].IsWord('with') or IsWithBracket(ATokens, Index + 1) then
       Continue;
     { its subjects: X, Y.Z do }
     var Subjects: TArray<string> := [''];
@@ -883,7 +883,7 @@ begin
     Inc(At);
     while At < High(ATokens) do
     begin
-      if ATokens[At].IsWord('begin') or ChoiceHasEnd(ATokens, At) or ATokens[At].IsWord('try') or ATokens[At].IsWord('repeat') then
+      if ATokens[At].IsWord('begin') or ChoiceHasEnd(ATokens, At) or TryHasEnd(ATokens, At) or ATokens[At].IsWord('repeat') then
         Inc(Blocks)
       else if ATokens[At].IsWord('end') or ATokens[At].IsWord('until') then
         Dec(Blocks);
@@ -1047,7 +1047,8 @@ begin
         if (Hiding >= 0) and (Text.Scopes[Hiding].First > Own.First) then
           Exit(Told(Text.Scopes[Hiding].NameAt));
       end
-      else if Text.Tokens[At].IsWord(ANewName) and not Text.Tokens[At - 1].IsWord('.') and not IsArgumentName(Text.Tokens, At) then
+      else if Text.Tokens[At].IsWord(ANewName) and not Text.Tokens[At - 1].IsWord('.') and not IsArgumentName(Text.Tokens, At) and
+        not IsMemberName(Text.Tokens, At) then
       begin
         var Used := ScopeAt(Text.Scopes, Text.Tokens, At);
         if (Used < 0) or (Text.Scopes[Used].First < Own.First) then
@@ -1201,6 +1202,21 @@ begin
         Scopes := WithScopes(Shell, Context, Tokens);
         Locals := NameScopes(Tokens, Own);
         ScopesKnown := True;
+      end;
+      { a member set or tested in brackets: "X with (Name := 1)", "X is TFoo (Name: 1)" }
+      var OfBracket := Shell.MemberQualifierIn(Context, Tokens, Index);
+      if OfBracket <> '' then
+      begin
+        if Assigned(Owner) and OwnedBy(Context, Shell.ChainTypeIn(Context, OfBracket, Token.Line)) then
+        begin
+          var Member: TRenameSpot;
+          Member.FileName := FileName;
+          Member.Line := Token.Line;
+          Member.Column := Token.Column;
+          Member.Text := Trim(Context.Lines[Token.Line - 1]);
+          Result := Result + [Member];
+        end;
+        Continue;
       end;
       { a routine's own name hides it; a named argument is a parameter }
       if not AfterDot and ((ScopeAt(Locals, Tokens, Index) >= 0) or IsArgumentName(Tokens, Index)) then

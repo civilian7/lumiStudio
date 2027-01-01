@@ -19,7 +19,7 @@ uses
   IdeGit, IdeFileSync, IdeReviewView, IdeOutsideGuard, IdeDesktops, IdeMessages, IdeAssistant, IdeHelp, IdeRefactor, IdeCodeInsight, IdeXmlDoc,
   IdeDiagnostics, IdeSettings, IdeProject, IdeRun, IdeFormDesigner, IdeStartPage, IdeServiceRoutes, IdeMacros, IdePackageEditor, LumiPackageText, IdeComponentWizards, IdeMinimapPreview,
   IdeModuleApi, IdeProjectApi, IdeDebugApi, IdeAreaApi, IdeAgentApi, IdeUiApi, IdeInsightApi, IdeExtensionApi, IdeDesignApi, IdeThemeEditor, IdeStatusLine,
-  IdeRepository, IdeNewDialog, IdePhrases, IdeMarkdown;
+  IdeRepository, IdeNewDialog, IdePhrases, IdeMarkdown, Insight.Lexer;
 {$ENDREGION}
 
 function MenuTemplateToJson(AItems: TMenuItems): string;
@@ -648,6 +648,13 @@ type
     function ContextOf(AEditor: TCodeEditor): TCodeContext;
     function ContextOfFile(const AFileName: string): TCodeContext;
     function LambdaParameterType(const AContext: TCodeContext; const ALocal: TLocalDeclaration): string;
+    { what stands before the member at token AAt in "Value with (Font.Size := 1)" or "X is TFoo (Size: 1)", as a chain that
+      begins with the type: TFoo.Font for Size. '' when the token is no such member, or the type is not known }
+    function MemberQualifierIn(const AContext: TCodeContext; const ATokens: TArray<TToken>; AAt: Integer): string;
+    { the type of the value whose members the bracket at AOpen has }
+    function BracketTypeIn(const AContext: TCodeContext; const ATokens: TArray<TToken>; AOpen: Integer): string;
+    { MemberQualifierIn for the word that begins at ALine, AColumn (from 1) of AEditor, written already or not }
+    function MemberQualifierAt(AEditor: TCodeEditor; ALine, AColumn: Integer): string;
     function TypeNameIn(const AContext: TCodeContext; const AName: string; ALine: Integer): string;
     { an expression's type, as far as its first name, a literal or a comparison tells it; '' not known }
     function ValueTypeIn(const AContext: TCodeContext; const AValue: string; ALine: Integer): string;
@@ -1512,7 +1519,7 @@ uses
   Vcl.Divider,
   System.IOUtils, System.Math, System.TypInfo, System.Masks, System.Generics.Collections, Win32.System.Threading, Win32.System.Memory,
   Win32.UI.Shell, Win32.System.Ole, Vcl.Base.Dialogs, Vcl.Commands, Vcl.Styles, Vcl.IdeServices, Vcl.Clipbrd, Vcl.FormFile, Vcl.CommandServer, Vcl.Events,
-  Vcl.TabStyleRenderer, Vcl.TextEditor.Diff, Vcl.Controls, Vcl.Dock.Types, Vcl.Samples.Spin, Insight.Lexer, Insight.Scopes, Vcl.Inspector.Rtti, System.Lang,
+  Vcl.TabStyleRenderer, Vcl.TextEditor.Diff, Vcl.Controls, Vcl.Dock.Types, Vcl.Samples.Spin, Insight.Scopes, Vcl.Inspector.Rtti, System.Lang,
   Vcl.Themes, Vcl.Color, Vcl.InputDialog, Vcl.Inspector.Dialogs, Vcl.ActionList, Vcl.ShortCuts, Insight.Format, LumiFormat,
   Vcl.MarkdownViewer, Vcl.LogViewer, System.Process, Vcl.Svg, Vcl.Glyphs, Vcl.FormFile.Design,
   System.Async, System.AtomicFile, System.Hash, Net.Http.Proxy, Net.Http.Client, Net.HttpRequest, Vcl.Shell.DragFiles, Vcl.TextEditor.KeyCommands, Insight.Syntax, Insight.Inspections, Vcl.TextEditor.CodeFolding.Ranges, IdeThemes, IdeStrings, IdeLanguageTexts,
@@ -15567,7 +15574,7 @@ begin
       Inc(Number);
   end;
   var Target := '';
-  if Tokens[Start - 1].IsWord(':=') and not IsArgumentName(Tokens, Start - 2) then
+  if Tokens[Start - 1].IsWord(':=') and not IsArgumentName(Tokens, Start - 2) and (MemberQualifierIn(AContext, Tokens, Start - 2) = '') then
     Target := ChainTypeIn(AContext, ChainBefore(Text.Substring(0, Tokens[Start - 1].Offset).TrimRight + ' ', Text.Substring(0, Tokens[Start - 1].Offset).TrimRight.Length + 1), ALocal.Line - 1)
   else
   begin
@@ -15604,13 +15611,15 @@ begin
         for var I := 0 to Outline.Root.Count - 1 do
           if (Member = nil) and (Outline.Root[I].Kind = okRoutine) and SameText(Outline.Root[I].Name, Chain) then
             Member := Outline.Root[I];
-    if Member = nil then
+    if (Member = nil) and not IsWithBracket(Tokens, Open) then
       Exit;
-    if Named <> '' then
+    if IsWithBracket(Tokens, Open) then
+      Target := ChainTypeIn(AContext, MemberQualifierIn(AContext, Tokens, Start - 2) + '.' + Named, ALocal.Line - 1)
+    else if Named <> '' then
       for var Parameter in RoutineLocals(['procedure X' + Member.Detail + ';'], 1, 1) do
         if SameText(Parameter.Name, Named) then
           Target := Parameter.TypeText;
-    if Target = '' then
+    if (Target = '') and Assigned(Member) then
       Target := ParameterTypeAt(Member.Detail, Argument);
   end;
   Target := Trim(Target);
@@ -15637,6 +15646,67 @@ begin
   { TNotifyEvent is in a unit that is not read for every project }
   if SameText(Target, 'TNotifyEvent') and (Number = 0) then
     Result := 'TObject';
+end;
+
+function TIdeShell.BracketTypeIn(const AContext: TCodeContext; const ATokens: TArray<TToken>; AOpen: Integer): string;
+begin
+  Result := '';
+  if AOpen < 1 then
+    Exit;
+  var Line := ATokens[AOpen].Line;
+  if IsWithBracket(ATokens, AOpen) then
+  begin
+    var Text := string.Join(#10, AContext.Lines).Substring(0, ATokens[AOpen - 1].Offset).TrimRight;
+    Exit(ValueTypeIn(AContext, ChainBefore(Text, Length(Text) + 1), Line));
+  end;
+  if not IsPatternBracket(ATokens, AOpen) then
+    Exit;
+  Result := PatternBracketType(ATokens, AOpen);
+  if Result <> '' then
+    Exit;
+  { "Owner: (Name: 'a')": the type of Owner }
+  if ATokens[AOpen - 1].IsWord(':') and (AOpen > 1) then
+  begin
+    var Owner := MemberQualifierIn(AContext, ATokens, AOpen - 2);
+    Exit(if Owner = '' then '' else ChainTypeIn(AContext, Owner + '.' + ATokens[AOpen - 2].Text, Line));
+  end;
+  { "match Point of (X: 0): ..." }
+  var Last: Integer;
+  var First := MatchSubject(ATokens, AOpen, Last);
+  if First < 0 then
+    Exit;
+  var Subject := '';
+  for var I := First to Last do
+    Subject := Subject + ATokens[I].Text;
+  Result := ValueTypeIn(AContext, Subject, Line);
+end;
+
+function TIdeShell.MemberQualifierIn(const AContext: TCodeContext; const ATokens: TArray<TToken>; AAt: Integer): string;
+begin
+  Result := '';
+  var First := AAt;
+  while (First > 2) and ATokens[First - 1].IsWord('.') and (ATokens[First - 2].Kind = tkIdentifier) do
+    Dec(First, 2);
+  if (First < 1) or not IsMemberName(ATokens, First) then
+    Exit;
+  Result := BracketTypeIn(AContext, ATokens, OpenBracket(ATokens, First));
+  if Result <> '' then
+    while First < AAt do
+    begin
+      Result := Result + '.' + ATokens[First].Text;
+      Inc(First, 2);
+    end;
+end;
+
+function TIdeShell.MemberQualifierAt(AEditor: TCodeEditor; ALine, AColumn: Integer): string;
+begin
+  var Context := ContextOf(AEditor);
+  if (ALine < 1) or (ALine > Length(Context.Lines)) then
+    Exit('');
+  { the text up to the word, and a name there }
+  var Before := string.Join(#10, Copy(Context.Lines, 0, ALine - 1) + [Copy(Context.Lines[ALine - 1], 1, AColumn - 1)]);
+  var Tokens := Tokenize(Before + 'X: 0');
+  Result := if Length(Tokens) < 5 then '' else MemberQualifierIn(Context, Tokens, High(Tokens) - 3);
 end;
 
 function TIdeShell.TypeNameIn(const AContext: TCodeContext; const AName: string; ALine: Integer): string;
@@ -15682,6 +15752,19 @@ begin
       Exit(Local.TypeText);
     if Local.Kind = lkLambda then
       Exit(LambdaParameterType(AContext, Local));
+    { "X is TFoo (Size: var Size)": the member's type }
+    if (Local.Kind = lkInlineVar) and not Trim(Copy(AContext.Lines[Local.Line - 1], Local.Column + Length(Local.Name), MaxInt)).StartsWith(':=') then
+    begin
+      var Tokens := Tokenize(string.Join(#10, AContext.Lines));
+      var At := TokenIndexAt(Tokens, Local.Line, Local.Column);
+      if (At > 3) and IsPatternVar(Tokens, At - 1) and Tokens[At - 2].IsWord(':') and (Tokens[At - 3].Kind = tkIdentifier) then
+      begin
+        var Owner := MemberQualifierIn(AContext, Tokens, At - 3);
+        if Owner <> '' then
+          Result := ChainTypeIn(AContext, Owner + '.' + Tokens[At - 3].Text, ALine);
+      end;
+      Exit;
+    end;
     var Rest := Trim(Copy(AContext.Lines[Local.Line - 1], Local.Column + Length(Local.Name), MaxInt));
     { its own declaration's line: nothing before it tells more }
     if not Rest.StartsWith(':=') then
@@ -16001,7 +16084,7 @@ begin
           Name := Name + '.' + Tokens[At + 2].Text;
           Inc(At, 2);
         end;
-        if (At + 2 < High(Tokens)) and Tokens[At + 1].IsWord('in') and (Tokens[At + 2].Kind = tkString) then
+        if (At + 2 < High(Tokens)) and Tokens[At + 1].IsWord('in') and (Tokens[At + 2].Kind = Insight.Lexer.tkString) then
           Inc(At, 2);
         Lasts := Lasts + [At];
         if SameText(Name, AUnit) then
@@ -16563,7 +16646,7 @@ begin
     begin
       if Token.IsWord(';') then
         InUses := False
-      else if (Token.Kind = tkString) and Tokens[Index - 1].IsWord('in') then
+      else if (Token.Kind = Insight.Lexer.tkString) and Tokens[Index - 1].IsWord('in') then
       begin
         { in '..\AOld.pas' }
         var Path := Copy(Token.Text, 2, Length(Token.Text) - 2);

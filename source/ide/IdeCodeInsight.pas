@@ -1909,6 +1909,10 @@ begin
   var Qualifier := '';
   if (WordStart > 2) and (LineText[WordStart - 1] = '.') then
     Qualifier := ChainBefore(LineText, WordStart - 1);
+  { a member set or tested in brackets: "X with (Name := 1)" }
+  var OfBracket := Shell.MemberQualifierAt(AEditor, Caret.Line + 1, WordStart);
+  if OfBracket <> '' then
+    Qualifier := OfBracket;
   var Known := KnownOutlines(AEditor);
   { X.Member: in X's type, then its ancestors }
   if Qualifier <> '' then
@@ -2110,6 +2114,10 @@ begin
   var Qualifier := '';
   if (NameStart > 1) and (Text[NameStart] = '.') then
     Qualifier := ChainBefore(Text, NameStart);
+  { a method called in brackets: "X with (SetBounds(" }
+  var OfBracket := Shell.MemberQualifierAt(AEditor, OpenLine + 1, NameStart + 1);
+  if OfBracket <> '' then
+    Qualifier := OfBracket;
   var Known := KnownOutlines(AEditor);
   var Detail := '';
   if Qualifier <> '' then
@@ -2953,10 +2961,13 @@ begin
     var At := Length(Before);
     while (At > 0) and CharInSet(Before[At], ['A'..'Z', 'a'..'z', '0'..'9', '_']) do
       Dec(At);
-    if (At > 0) and (Before[At] = '.') then
+    { a member to set or to test: "X with (|", "X is TFoo (|" }
+    var Qualifier := Shell.MemberQualifierAt(Editor, Caret.Line + 1, At + 1);
+    if (Qualifier <> '') or (At > 0) and (Before[At] = '.') then
     begin
       { the whole chain before the dot: A.B[1].C. }
-      var Qualifier := ChainBefore(Before, At);
+      if Qualifier = '' then
+        Qualifier := ChainBefore(Before, At);
       if Qualifier <> '' then
       begin
         var Members := MemberCompletions(Editor, Qualifier, Caret.Line + 1);

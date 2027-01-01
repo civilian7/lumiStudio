@@ -257,6 +257,45 @@ begin
   end;
   Check('blocks: a match without its end', Body('match A of 1: B;') <> '');
 
+  { members of a value, members of a pattern, expression bodies, iterators }
+  for var Text in ['A := TFoo.Create(Self) with (B := 1, C.D := 2, E(3), F := () => { G; });', 'X := if A is TFoo (B: > 1, C: var D) var E then D else 0;',
+    'match A of TFoo (B: 1..3): C; (D: 1, E: 2) when F: G; else H; end;', 'try A; except on B, C do D; on E: F, G do H; end;',
+    'X := try A except on B, C do 1; on E: F do 2; else 3; Y;', 'X := try A except B; Y;', 'L := [0, ..A, 9]; M := A[1..^2] + A[^1];', 'D := [''a'': 1];',
+    'yield match A of 1: B; else C; D;', 'yield case A of 1: B; else C; D;'] do
+    Check('blocks: ' + Text, Body(Text) = '', Body(Text));
+  for var Text in ['X => try A except 0|, 1', 'X => A with (B := X, C := 2)|, 1', 'X => X is TFoo (B: 1, C: 2)|) + 1'] do
+  begin
+    var Bar := Pos('|', Text);
+    var Tokens := Tokenize(Text.Replace('|', ' '));
+    var Last := LambdaEnd(Tokens, LambdaArrow(Tokens, 0));
+    Check('lambda: ' + Text, Tokens[Last].Offset + Length(Tokens[Last].Text) = Bar - 1, IntToStr(Last));
+  end;
+  var Source := 'unit U;'#10'interface'#10'function A: Integer;'#10'implementation'#10'function A: Integer => 1;'#10 +
+    'function TFoo.B(X: Integer): TFunc<Integer, Integer> => Y => X + Y;'#10'procedure C(const S: string) => try D(S); finally E; end;'#10 +
+    'constructor TFoo.Create => FItems := TList.Create;'#10'procedure F(X: Integer) => case X of 1: D; else E; end;'#10 +
+    'function G: Integer => try D except on E1, E2 do 1; on E: E3 do 2; else 3;'#10'operator =(const A, B: TFoo): Boolean => A.X = B.X;'#10 +
+    'function H: Integer;'#10'  function I: Integer => 2;'#10'begin'#10'  Result := try I except 0;'#10'end;'#10'procedure J => { D; E; };'#10'function K: Integer => 5;'#10'end.';
+  Check('blocks: expression bodies', Length(QuickSyntaxErrors(Source)) = 0, if Length(QuickSyntaxErrors(Source)) > 0 then QuickSyntaxErrors(Source)[0].Message else '');
+  var Bodies := ParseOutline(Source);
+  try
+    Found := '';
+    for var I := 0 to Bodies.Root.Count - 1 do
+      if Bodies.Root[I].Kind = okRoutine then
+        Found := Found + Format('%s%s:%d-%d ', [Bodies.Root[I].Name, Bodies.Root[I].Detail, Bodies.Root[I].Line, Bodies.Root[I].EndLine]);
+    Check('outline of expression bodies', Trim(Found) = 'A: Integer:3-3 A: Integer:5-5 TFoo.B(X: Integer): TFunc<Integer, Integer>:6-6 ' +
+      'C(const S: string):7-7 TFoo.Create:8-8 F(X: Integer):9-9 G: Integer:10-10 (const A, B: TFoo): Boolean:11-11 H: Integer:12-16 J:17-17 K: Integer:18-18', Found);
+  finally
+    Bodies.Free;
+  end;
+  Lines := ['function Q(A: TObject): Integer => match A of', '  TFoo (N: var X, M: 1) var F: X;', '  (L: var Z) when Z > 1: Z;', '  else B(Y => Y + 1);'];
+  Found := '';
+  for var Local in RoutineLocals(Lines, 1, Length(Lines)) do
+    Found := Found + Local.Name + ':' + Local.TypeText + ' ';
+  Check('locals of patterns', Trim(Found) = 'A:TObject X: F:TFoo Z: Y:', Found);
+  var Plain := 'function A: Integer => try B except C;'#13#10#13#10'procedure D =>'#13#10'  try'#13#10'    E;'#13#10'  finally'#13#10'    F;'#13#10'  end;'#13#10#13#10 +
+    'procedure G;'#13#10'begin'#13#10'  X := try B except C;'#13#10'  P with (Q := 1, R := 2);'#13#10'  L := [0, ..A];'#13#10'  yield A[^1];'#13#10'end;'#13#10;
+  Check('format of expression bodies', FormatPascal(Plain) = Plain, FormatPascal(Plain));
+
   { fields with an initial value and the properties named after them }
   var ClassText := 'unit A;'#10'interface'#10'type'#10'  TA = class'#10'  private'#10'    FAge: Integer := 0;'#10'    FA, FB: string = ''x = y'';'#10 +
     '    FList: TList<Integer>;'#10'  public'#10'    property Age;'#10'    property B write SetB;'#10'    property List; readonly;'#10 +
@@ -329,6 +368,9 @@ begin
     '  begin'#10'    var X := 2;'#10'    B(X);'#10'  end;'#10'  B(X);'#10'end;', '10>10 11>10 15>15 16>15 18>0');
   Expect('for', 'procedure Q;'#10'begin'#10'  for var X := 0 to 3 do'#10'    if A then B(X) else C(X);'#10'  B(X);'#10 +
     '  if A then'#10'    for var X in L do B(X)'#10'  else'#10'    B(X);'#10'end;', '8>8 9>8 9>8 10>0 12>12 12>12 14>0');
+  Expect('expression body', 'procedure P(X: Integer) => B(X);'#10'function Q: T => X;'#10'procedure R(X: T) => C(X, Y => X);', '6>6 6>6 7>0 8>8 8>8 8>8');
+  Expect('members', 'procedure Q;'#10'var'#10'  X: Integer;'#10'begin'#10'  P with (X := X, X.Y := 1, X(2));'#10'  if A is TFoo (X: 1, B: var X) then'#10 +
+    '    C(X);'#10'  C(X);'#10'end;', '8>8 10>0 10>8 10>0 10>0 11>0 11>11 12>11 13>8');
   Expect('nested routine', 'procedure Q;'#10'var X: Integer;'#10'  procedure N(X: string);'#10'  begin'#10'    B(X);'#10'  end;'#10 +
     '  function M: Integer;'#10'  begin'#10'    Result := X;'#10'  end;'#10'begin'#10'  B(X);'#10'end;', '7>7 8>8 10>8 14>7 17>7');
   Expect('anonymous method', 'procedure Q;'#10'begin'#10'  var X := 1;'#10'  Run(procedure(X: Integer)'#10'    begin'#10'      B(X);'#10 +

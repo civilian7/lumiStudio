@@ -244,6 +244,10 @@ begin
   var Lost := TStringList.Create; // expect LUMI4028
   Lost.Add('a');
   var Numbers := TList<Integer>.Create; // expect LUMI4028
+  var Listed: TList<Integer> := [1, 2, 3]; // expect LUMI4028
+  Listed.Add(4);
+  var Filled := TStringList.Create with (Sorted := True); // expect LUMI4028
+  Filled.Add('a');
   Numbers.Add(1);
   var Gone := TStringList.Create;
   FreeAndNil(Gone);

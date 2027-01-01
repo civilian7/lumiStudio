@@ -18,6 +18,7 @@
 - [용어 교정](terms.md)
 - [변경 검토](review-changes.md)
 - [단위 테스트](unit-testing.md)
+- [짧게 쓰는 문법](language.md)
 
 ## 폼과 화면
 

@@ -53,7 +53,7 @@ uses
 {$ENDREGION}
 
 const
-  ReservedWords: array[0..108] of string = ('and', 'array', 'as', 'asm', 'begin', 'case', 'class', 'const',
+  ReservedWords: array[0..109] of string = ('and', 'array', 'as', 'asm', 'begin', 'case', 'class', 'const',
     'constructor', 'destructor', 'dispinterface', 'div', 'do', 'downto', 'else', 'end', 'except', 'exports', 'file',
     'finalization', 'finally', 'for', 'function', 'goto', 'if', 'implementation', 'in', 'inherited', 'initialization',
     'inline', 'interface', 'is', 'label', 'library', 'mod', 'nil', 'not', 'object', 'of', 'or', 'out', 'packed',
@@ -61,7 +61,7 @@ const
     'then', 'threadvar', 'to', 'try', 'type', 'unit', 'until', 'uses', 'var', 'while', 'with', 'xor', 'result', 'self',
     'operator', 'absolute', 'specialize', 'generic', 'dispid', 'readonly', 'writeonly',
     { the platform compiler's own }
-    'lock', 'trylock', 'defer', 'match', 'autofree', 'cppclass',
+    'lock', 'trylock', 'defer', 'match', 'yield', 'autofree', 'cppclass',
     { the language's types: a type or member of that name would hide them }
     'byte', 'word', 'integer', 'cardinal', 'int64', 'uint64', 'single', 'double', 'currency', 'boolean', 'char',
     'shortint', 'smallint', 'longint', 'longword', 'pointer', 'widestring', 'olevariant', 'variant', 'tdatetime',

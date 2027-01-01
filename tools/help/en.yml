@@ -20,6 +20,7 @@ nav:
       - "Correct Terms": terms.md
       - "Review Changes": review-changes.md
       - "Unit tests": unit-testing.md
+      - "Shorter syntax": language.md
   - "Forms and screens":
       - "Form file (.form) syntax (Korean)": form-syntax.md
       - "Entry screens": data-entry.md

@@ -18,6 +18,7 @@ Choose a subject at the left, or type a word in the search box above.
 - [Correct Terms](terms.md)
 - [Review Changes](review-changes.md)
 - [Unit tests](unit-testing.md)
+- [Shorter syntax](language.md)
 
 ## Forms and screens
 

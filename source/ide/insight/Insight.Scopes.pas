@@ -87,10 +87,9 @@ begin
   var After := AAt + 1;
   while (After < FStop - 1) and IsAny(After, [',']) do
     Inc(After, 2);
-  var Pattern := if AAt > 0 then PatternType(FTokens, AAt - 1) else '';
-  if Pattern <> '' then
+  if (AAt > 0) and IsPatternVar(FTokens, AAt - 1) then
   begin
-    Scope.TypeText := Pattern;
+    Scope.TypeText := PatternType(FTokens, AAt - 1);
     Scope.IsPattern := True;
   end
   else if IsAny(After, [':']) then
@@ -237,7 +236,7 @@ procedure TScopeReader.ReadRoutine(var AAt: Integer; const ARoutine: string);
 begin
   var Mark := FCount;
   Inc(AAt);
-  while (AAt < FStop) and not IsAny(AAt, ['(', ';', ':', '=', 'begin', 'var', 'const', 'type', 'asm']) do
+  while (AAt < FStop) and not IsAny(AAt, ['(', ';', ':', '=', '=>', 'begin', 'var', 'const', 'type', 'asm']) do
     Inc(AAt);
   if IsAny(AAt, ['(']) then
     ReadParameters(AAt, ARoutine);
@@ -247,6 +246,15 @@ begin
     if IsAny(AAt, ['begin', 'asm']) then
     begin
       ReadBlock(AAt);
+      Break;
+    end
+    { "function F: T => Value;" }
+    else if IsAny(AAt, ['=>']) and IsBodyArrow(FTokens, AAt) then
+    begin
+      var Last := Min(LambdaEnd(FTokens, AAt), FStop - 1);
+      Inc(AAt);
+      while AAt <= Last do
+        ReadStep(AAt);
       Break;
     end
     else if IsAny(AAt, ['var', 'const', 'type', 'threadvar']) then
@@ -344,8 +352,17 @@ begin
     ReadLambda(AAt, Arrow)
   else if IsAny(AAt - 1, ['.']) then
     Inc(AAt)
-  else if IsAny(AAt, ['begin', 'try', 'repeat', 'asm']) or ChoiceHasEnd(FTokens, AAt) then
+  else if IsAny(AAt, ['begin', 'repeat', 'asm']) or TryHasEnd(FTokens, AAt) or ChoiceHasEnd(FTokens, AAt) then
     ReadBlock(AAt)
+  { "try A except B": its except is no block's }
+  else if IsAny(AAt, ['try']) then
+  begin
+    Inc(AAt);
+    while (AAt < FStop) and not IsAny(AAt, ['except', ';', 'end']) do
+      ReadStep(AAt);
+    if IsAny(AAt, ['except']) then
+      Inc(AAt);
+  end
   else if IsAny(AAt, ['procedure', 'function']) then
   begin
     if IsProceduralType(AAt) then
@@ -376,10 +393,19 @@ begin
     ReadStatement(AAt);
     Close(Mark, AAt - 1);
   end
-  else if PatternType(FTokens, AAt) <> '' then
+  else if IsPatternVar(FTokens, AAt) then
   begin
     { in a branch of match: to the end of the branch }
-    var IsBranch := not IsAny(AAt + 2, ['then', 'do', 'and', 'or', ')', ';', 'else']);
+    var After := AAt + 2;
+    var Open := OpenBracket(FTokens, AAt);
+    while IsPatternBracket(FTokens, Open) do
+    begin
+      After := CloseBracket(FTokens, Open) + 1;
+      if IsAny(After, ['var']) then
+        Inc(After, 2);
+      Open := OpenBracket(FTokens, Open);
+    end;
+    var IsBranch := not IsAny(After, ['then', 'do', 'and', 'or', ')', ';', 'else']);
     var Mark := FCount;
     Inc(AAt);
     AddName(AAt, False);
@@ -436,7 +462,7 @@ begin
         if At < 0 then
           Exit;
         Reader.FStop := TextEnd;
-        while (At < TextEnd) and not Reader.IsAny(At, ['(', ';', ':']) do
+        while (At < TextEnd) and not Reader.IsAny(At, ['(', ';', ':', '=>']) do
           Inc(At);
         if not Reader.IsAny(At, ['(']) then
           Exit;
@@ -508,8 +534,8 @@ begin
   Result := -1;
   if (AIndex < 0) or (ATokens[AIndex].Kind <> tkIdentifier) or ((AIndex > 0) and ATokens[AIndex - 1].IsWord('.')) then
     Exit;
-  { a named argument: the parameter of what is called }
-  if IsArgumentName(ATokens, AIndex) then
+  { a named argument: the parameter of what is called; a member set or tested in brackets }
+  if IsArgumentName(ATokens, AIndex) or IsMemberName(ATokens, AIndex) then
     Exit;
   for var Index := 0 to High(AScopes) do
     if (AScopes[Index].First <= AIndex) and (AIndex <= AScopes[Index].Last) and SameText(AScopes[Index].Name, ATokens[AIndex].Text) and

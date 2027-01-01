@@ -116,7 +116,7 @@ begin
     end;
   { parameters: the names in the header's brackets (before its first ';' outside them) }
   var Index := 0;
-  while (Index < High(Tokens)) and not Tokens[Index].IsWord('(') and not Tokens[Index].IsWord(';') do
+  while (Index < High(Tokens)) and not Tokens[Index].IsWord('(') and not Tokens[Index].IsWord(';') and not Tokens[Index].IsWord('=>') do
     Inc(Index);
   if (Index < High(Tokens)) and Tokens[Index].IsWord('(') then
   begin

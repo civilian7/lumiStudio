@@ -499,7 +499,7 @@ begin
         var Depth := 0;
         while not AtEnd do
         begin
-          if IsAnyWord(['begin', 'try', 'asm']) or ChoiceHasEnd(Tokens, Position) then
+          if IsAnyWord(['begin', 'asm']) or TryHasEnd(Tokens, Position) or ChoiceHasEnd(Tokens, Position) then
             Inc(Depth)
           else if IsWord('end') then
           begin
@@ -597,7 +597,7 @@ begin
   begin
     if IsWord('(') then Inc(Depth)
     else if IsWord(')') then Dec(Depth)
-    else if IsWord(';') and (Depth <= 0) then
+    else if (IsWord(';') or IsWord('=>')) and (Depth <= 0) then
       Break
     else if (Depth <= 0) and IsSectionWord and not IsAnyWord(['const', 'var']) then
       Break
@@ -608,6 +608,15 @@ begin
     Advance;
   end;
   Result.Detail := TextFrom(Signature);
+  { "function F: T => Value;": the body is there }
+  if IsWord('=>') then
+  begin
+    Position := Min(LambdaEnd(Tokens, Position) + 1, High(Tokens));
+    if IsWord(';') then
+      Advance;
+    Result.EndLine := Tokens[Position - 1].Line;
+    Exit;
+  end;
   if IsWord(';') then
     Advance;
   var External := False;
@@ -1155,11 +1164,10 @@ begin
 
   var After := ATokens[Result];
   var TypeText := '';
-  var Pattern := if AAt > 0 then PatternType(ATokens, AAt - 1) else '';
-  if Pattern <> '' then
+  if (AAt > 0) and IsPatternVar(ATokens, AAt - 1) then
   begin
     SetLength(Names, 1);
-    TypeText := Pattern;
+    TypeText := PatternType(ATokens, AAt - 1);
     Result := AAt + 1;
   end
   else if After.Text = ':' then
@@ -1200,7 +1208,7 @@ begin
 
   { the heading's parameters: (A: T; const B, C: U = 1; var D) }
   var At := 0;
-  while (At < Last) and (Tokens[At].Text <> '(') and (Tokens[At].Text <> ';') do
+  while (At < Last) and (Tokens[At].Text <> '(') and (Tokens[At].Text <> ';') and (Tokens[At].Text <> '=>') do
   begin
     Inc(At);
   end;
@@ -1232,11 +1240,20 @@ begin
   var Depth := 0;
   var InSection := False;
   var SectionKind := lkVar;
+  { the last token of a body without a begin: "function F: T => Value;" }
+  var ShortEnd := -1;
   while At < Last do
   begin
     var Token := Tokens[At];
+    var InBody := (Depth > 0) or (At <= ShortEnd);
     var Previous := if At > 0 then Tokens[At - 1] else Token;
-    if Token.IsWord('begin') or Token.IsWord('try') or Token.IsWord('asm') or Token.IsWord('record') or
+    if not InBody and Token.IsWord('=>') and IsBodyArrow(Tokens, At) then
+    begin
+      ShortEnd := LambdaEnd(Tokens, At);
+      InSection := False;
+      Inc(At);
+    end
+    else if Token.IsWord('begin') or TryHasEnd(Tokens, At) or Token.IsWord('asm') or Token.IsWord('record') or
       ChoiceHasEnd(Tokens, At) then
     begin
       Inc(Depth);
@@ -1252,7 +1269,7 @@ begin
 
       Inc(At);
     end
-    else if (Depth > 0) and (LambdaArrow(Tokens, At) > 0) then
+    else if InBody and (LambdaArrow(Tokens, At) > 0) then
     begin
       { a lambda's names: their types are those of what it goes to }
       for var Name := At to LambdaArrow(Tokens, At) do
@@ -1267,7 +1284,7 @@ begin
         end;
       At := LambdaArrow(Tokens, At) + 1;
     end
-    else if (Depth > 0) and (Token.IsWord('var') or Token.IsWord('const')) and (Tokens[At + 1].Kind = tkIdentifier) then
+    else if InBody and (Token.IsWord('var') or Token.IsWord('const')) and (Tokens[At + 1].Kind = tkIdentifier) then
     begin
       At := ReadLocalNames(Text, Tokens, At + 1, if Token.IsWord('var') then lkInlineVar else lkConst, FirstLine, Result);
     end

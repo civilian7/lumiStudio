@@ -6870,6 +6870,33 @@ begin
     for var Name in ['N', 'S', 'C', 'D', 'E'] do
       LambdaTypes := LambdaTypes + Name + ':' + Shell.TypeNameOf(CompletionEditor, Name, 26) + ' ';
     Check('member completion: lambdas', LambdaTypes = 'N:string S:TShape C:TCircle D:TShape E:TCircle ', LambdaTypes);
+    { the members of a value set in brackets and those a pattern tests }
+    CompletionEditor.Text := BeforeLambda.Replace('    function Parent(AIndex: Integer): TCircle;', '    function Parent(AIndex: Integer): TCircle;' +
+      sLineBreak + '    OnShape: procedure(AName: string; AShape: TShape) of object;').Replace('  Ring.Radius;',
+      '  TCircle.Create with (Radius := 1, Owner.Color := 2, OnShape := (N, S) => S.Draw);' + sLineBreak +
+      '  if AShape is TCircle (Radius: > 1, Owner: var O) var Whole then' + sLineBreak + '    Whole.Radius;' + sLineBreak +
+      '  match Ring of' + sLineBreak + '    (Owner: (Color: var K)): K;' + sLineBreak + '  end;' + sLineBreak + '  Ring.Radius;');
+    var Places := '';
+    for var Index := 0 to CompletionEditor.Lines.Count - 1 do
+      for var Word in ['Radius := 1', 'Owner.Color', 'Color := 2', 'Radius: >', 'Owner: var', 'Color: var'] do
+        if CompletionEditor.Lines[Index].Contains(Word) then
+          Places := Places + Shell.MemberQualifierAt(CompletionEditor, Index + 1, Pos(Word, CompletionEditor.Lines[Index])) + ' ';
+    Check('members in brackets', Places = 'TCircle TCircle TCircle.Owner TCircle TCircle TShape ', Places);
+    Places := Shell.MemberQualifierAt(CompletionEditor, CompletionEditor.Lines.Count, 1);
+    for var Call in ['  Ring.Radius; Show(', '  Show(1, Draw(', '  match Ring of nil: Show('] do
+    begin
+      var Lines := CompletionEditor.Text;
+      CompletionEditor.Text := Lines.Replace('  match Ring of', Call + sLineBreak + '  match Ring of');
+      for var Index := 0 to CompletionEditor.Lines.Count - 1 do
+        if CompletionEditor.Lines[Index] = Call then
+          Places := Places + Shell.MemberQualifierAt(CompletionEditor, Index + 1, Length(Call) + 1);
+      CompletionEditor.Text := Lines;
+    end;
+    Check('no members in the brackets of a call', Places = '', Places);
+    Places := '';
+    for var Name in ['S', 'O', 'Whole', 'K'] do
+      Places := Places + Name + ':' + Shell.TypeNameOf(CompletionEditor, Name, 26) + ' ';
+    Check('types of names in patterns', Places = 'S:TShape O:TShape Whole:TCircle K:Integer ', Places);
     CompletionEditor.Text := BeforeLambda;
     Check('member completion', OfVar.Contains('Radius|property: Integer') and OfVar.Contains('Draw|procedure') and
       OfVar.Contains('Color|var: Integer') and OfParam.Contains('Draw|') and not OfParam.Contains('Radius') and
