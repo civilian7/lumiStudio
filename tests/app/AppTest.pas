@@ -156,6 +156,11 @@ begin
   { a new name: the folders follow it }
   TAppInfo.Title := 'Renamed';
   Put('renamed', TAppInfo.Paths.Config);
+  { a title as people write it: a folder Windows can make, and the settings' place found }
+  TAppInfo.Title := 'Order "A": 1/2?';
+  Put('odd-title', TAppInfo.Paths.Config);
+  Put('odd-title-problem', TAppInfo.Paths.SettingsProblem);
+  TAppInfo.Title := 'Renamed';
   { once settings live in those folders, Application refuses a new name (only in a test folder: the user's
     own AppData is never written) }
   if TAppInfo.Paths.Root <> '' then

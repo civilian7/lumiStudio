@@ -347,11 +347,23 @@ begin
   inherited Destroy;
 end;
 
+{ AName as a folder's: a title or a company may have a character that Windows allows in no file name, '_' in its place.
+  A slash stays: such a name has always been a folder in a folder, and the settings are there }
+function FolderNameOf(const AName: string): string;
+begin
+  Result := AName;
+{$IFDEF MSWINDOWS}
+  for var I := 1 to Length(Result) do
+    if (Result[I] < ' ') or CharInSet(Result[I], [':', '*', '?', '"', '<', '>', '|']) then
+      Result[I] := '_';
+{$ENDIF}
+end;
+
 procedure TAppPaths.Rename(const ACompany, AName: string);
 begin
   EnterCriticalSection(FLock);
   try
-    FFolder := if ACompany <> '' then TPath.Combine(ACompany, AName) else AName;
+    FFolder := if ACompany <> '' then TPath.Combine(FolderNameOf(ACompany), FolderNameOf(AName)) else FolderNameOf(AName);
     { the files that name the settings' place are called after the application }
     FPlaceKnown := False;
   finally
