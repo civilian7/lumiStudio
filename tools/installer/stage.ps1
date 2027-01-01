@@ -96,16 +96,13 @@ function Copy-Tree([string]$From, [string]$To, [string[]]$ExcludeFiles = @(), [s
   if ($LASTEXITCODE -ge 8) { throw "robocopy failed (${LASTEXITCODE}): ${From}" }
 }
 
-# bin's debug files go with it: the lines of an error report and of a call stack (the packages' are line tables alone;
-# all of them 10 MB in the installer). bin's packages are the ones that run here; redist's, for the programs a user
-# hands on, stay without. lib.key is of a checkout that builds its library
+# the IDE's debug file goes with it: the lines of an error report and of a call stack (the packages have theirs inside).
+# lib.key is of a checkout that builds its library
 Copy-Tree (Join-Path $Root 'bin') (Join-Path $Out 'bin') (@('*.pdb', '*.lnk') + $NotStaged)
 foreach ($Debug in Get-ChildItem (Join-Path $Out 'bin\*.dbg')) {
-  if (-not (Test-Path ([IO.Path]::ChangeExtension($Debug.FullName, '.fpl'))) -and $Debug.Name -ne 'lumiStudio.dbg') { Remove-Item $Debug.FullName }
+  if ($Debug.Name -ne 'lumiStudio.dbg') { Remove-Item $Debug.FullName }
 }
-foreach ($Needed in 'lumiStudio.dbg', 'rtl.dbg', 'vcl.dbg') {
-  if (-not (Test-Path (Join-Path $Out "bin\$Needed"))) { throw "bin has no ${Needed}: an error report would have no lines" }
-}
+if (-not (Test-Path (Join-Path $Out 'bin\lumiStudio.dbg'))) { throw 'bin has no lumiStudio.dbg: an error report would have no lines' }
 Copy-Tree (Join-Path $Root 'lib\win64') (Join-Path $Out 'lib\win64') @('*.dbg', 'lib.key') @('studio')
 Copy-Tree (Join-Path $Root 'redist\win64') (Join-Path $Out 'redist\win64') @('*.dbg')
 Copy-Tree (Join-Path $Root 'lib\linux64') (Join-Path $Out 'lib\linux64') @('*.dbg', 'lib.key')

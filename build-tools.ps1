@@ -108,13 +108,19 @@ foreach ($tool in 'lumi', 'lumilsp', 'lumidbg') {
   $log = & (Join-Path $Bin 'ppcx64.exe') -n "@$toolsCfg" "@$(Join-Path $Root 'platform.cfg')" `
     -B "-FU$Out" "-FE$(Join-Path $Root 'bin')" "-Fu$(Join-Path $Root 'tools\common')" "-Fu$(Join-Path $Root 'tools\common\migrate')" `
     "-Fu$(Join-Path $Root 'source\net')" "-Fu$(Join-Path $Root 'source\system')" `
-    "-Fu$(Join-Path $Root 'source\ide\insight')" "-Fu$setupSource" $src 2>&1 | ForEach-Object { "$_" }
+    "-Fu$(Join-Path $Root 'source\ide\insight')" "-Fu$setupSource" "-Fu$(Join-Path $Root 'tools\lumidbg')" $src 2>&1 | ForEach-Object { "$_" }
   if ($LASTEXITCODE -ne 0) {
     $log | Select-String 'Error|Fatal' | ForEach-Object { "  $_" }
     throw "$tool did not compile"
   }
   Write-Host "  [OK] bin\$tool.exe"
 }
+
+# without the symbol table and .debug_frame, which nothing reads: a copy does it, a running lumi.exe can not replace itself
+$slimmer = Join-Path $Out 'slimmer.exe'
+Copy-Item (Join-Path $Root 'bin\lumi.exe') $slimmer -Force
+& $slimmer dbg slim @('lumi', 'lumilsp', 'lumidbg' | ForEach-Object { Join-Path $Root "bin\$_.exe" }) | Out-Null
+if ($LASTEXITCODE -ne 0) { throw 'the tools'' debug information was not made smaller' }
 
 if ($SkipLib) { return }
 

@@ -66,9 +66,9 @@
 {$R lumi.res}
 
 uses
-  Windows, Winsock2, SysUtils, System.StrUtils, Classes, System.Math, System.Generics.Collections, System.IOUtils, System.AtomicFile,
+  Windows, Winsock2, SysUtils, System.StrUtils, Classes, System.Math, System.Generics.Collections, System.IOUtils, System.ZLib, System.AtomicFile,
   System.RegularExpressions, System.SyncObjs, Win32.UI.Shell, Win32.Foundation, System.Json, LumiUses, LumiPe,
-  LumiDproj, LumiRun, LumiAbi, LumiArguments, LumiProjectFile, LumiProjectPackages, LumiTarget, LumiWsl,
+  LumiDproj, LumiRun, LumiAbi, LumiArguments, LumiReportLines, LumiProjectFile, LumiProjectPackages, LumiTarget, LumiWsl,
   System.SqlMapper, LumiDeploy, LumiInstaller, LumiSetupPack, LumiAdded, LumiPlaces, Server.Releases, LumiDocs,
   LumiManual, LumiManualShot, LumiLint, LumiTerms, LumiOrigin, LumiUnitGraph, LumiFormat, LumiTestRun, LumiTestSet,
   LumiApiChanges, LumiApiClient, LumiLibraryApi, LumiTarball, LumiCi, LumiCiRun, LumiDfm, LumiMigrate,
@@ -256,6 +256,9 @@ var
     one message, so lumi makes such a warning or hint an error as it takes it, and the build fails) }
   ProjectWarningsAsErrors: TStringArray;
   ProjectMapFile, ProjectStripSymbols: Boolean;
+  { "debugFile": the program's debug information in <program>.dbg beside it, not in the program: what is handed on
+    tells nothing, and lumi dbg lines finds a report's lines in the .dbg }
+  ProjectDebugFile: Boolean;
   ProjectStackSize: Integer;
   { "runFolder" of the project: where lumi run starts the program; '' the output folder }
   ProjectRunFolder: string;
@@ -1142,9 +1145,19 @@ begin
       { --progress: "Compiling <unit>" and the closing "N lines compiled" }
       if ProgressMode then
         Args.Add('-vi');
-      if ProjectDebugInfo or ProjectReportExceptions then
+      { for Linux it is taken out after the link (SlimElf) }
+      if ProjectDebugFile and (Target = btWin64) then
+        Args.Add('-Xg');
+      if not ProjectStripSymbols or ProjectReportExceptions then
       begin
-        Args.Add('-gw');
+        { "debugInfo" off (Release): the routines and lines alone, for the error window and the exception report }
+        if ProjectDebugInfo then
+          Args.Add('-gw')
+        else
+        begin
+          Args.Add('-gw3');
+          Args.Add('-goDWARFLINETABLESONLY');
+        end;
         { line information: a stack's addresses as file and line (the error window and the exception report show them) }
         Args.Add('-gl');
       end;
@@ -1190,7 +1203,11 @@ begin
   end;
 end;
 
-{ ---- lumi dbg slim: a debug file (-Xg's .dbg) without what nothing reads ----
+{ ---- lumi dbg slim: a debug file (-Xg's .dbg), or a program or package with its debug information inside, without what
+  nothing reads and the rest compressed ----
+
+  .debug_line becomes .zdebug_line: 'ZLIB', the size in 8 bytes, the highest first, and a zlib stream (GNU's form). A
+  quarter of the size; the readers (lnfodwrf, lumidbg) take it out when a line is asked for.
 
   The COFF symbol table (more than half of a .dbg: lumidbg, the error window's lines (lnfodwrf) and the call
   stack read DWARF - the routines' names are DW_TAG_subprogram's) and .debug_frame (the stack is unwound with
@@ -1198,6 +1215,24 @@ end;
   is a name of more than 8 characters: '/<offset>' into it). The file is rewritten in place. }
 
 procedure RelinkDebugFile(const AFile: string); forward;
+
+var
+  { zlib's level; 1 for a build that is made again and again }
+  PackLevel: Integer = 6;
+
+{ ASize bytes of ABytes as the contents of a .zdebug_ section }
+function PackedSection(const ABytes: TBytes; AFrom, ASize: Int64): TBytes;
+begin
+  var Packed_: LongWord := compressBound(ASize);
+  SetLength(Result, 12 + Packed_);
+  if compress2(@Result[12], Packed_, @ABytes[AFrom], ASize, PackLevel) <> Z_OK then
+    raise Exception.Create('the debug information was not compressed');
+  SetLength(Result, 12 + Packed_);
+  for var I := 0 to 3 do
+    Result[I] := Ord('ZLIB'[I + 1]);
+  for var I := 0 to 7 do
+    Result[4 + I] := (ASize shr ((7 - I) * 8)) and $FF;
+end;
 
 function SlimDebugFile(const AFile: string; out ABefore, AAfter: Int64): Boolean;
 var
@@ -1295,13 +1330,25 @@ begin
     if (U32(Entry + 16) > 0) and (U32(Entry + 20) > 0) and (U32(Entry + 20) < FirstData) then
       FirstData := U32(Entry + 20);
   end;
+  { the debug information after everything else: it can move and shrink. Windows loads a program only when its sections
+    follow each other without a gap; elsewhere .debug_frame stays, empty, and nothing is compressed }
+  var FirstDebug := Count;
+  while (FirstDebug > 0) and (Names[FirstDebug - 1].StartsWith('.debug_') or Names[FirstDebug - 1].StartsWith('.zdebug_')) do
+    Dec(FirstDebug);
+  var CanMove := True;
+  for var Index := 0 to FirstDebug - 1 do
+    if Names[Index].StartsWith('.debug_') then
+      CanMove := False;
   { already slim: nothing to do }
-  var HasFrame := False;
-  for var Name in Names do
-    if Name = '.debug_frame' then
-      HasFrame := True;
-  if (SymbolCount = 0) and not HasFrame then
+  var IsFat := SymbolCount > 0;
+  for var Index := 0 to Count - 1 do
+    if (U32(Table + Index * 40 + 16) > 0) and
+      ((Names[Index] = '.debug_frame') or CanMove and Names[Index].StartsWith('.debug_')) then
+      IsFat := True;
+  if not IsFat then
     Exit(True);
+  var SectionAlign: Int64 := U32(PE + 24 + 32);
+  var NextAddress: Int64 := 0;
   { the header and the section table, as they are; the sections' data after them, aligned }
   Output := nil;
   Append(Output, Image, 0, if FirstData < Length(Image) then FirstData else Length(Image));
@@ -1310,12 +1357,25 @@ begin
   var Kept := 0;
   for var Index := 0 to Count - 1 do
   begin
-    if Names[Index] = '.debug_frame' then
+    var IsFrame := Names[Index] = '.debug_frame';
+    if IsFrame and CanMove then
       Continue;
     var Entry := Table + Index * 40;
     var NewEntry := Table + Kept * 40;
     Move(Image[Entry], Output[NewEntry], 40);
-    if Length(Names[Index]) > 8 then
+    var Size: Int64 := U32(Entry + 16);
+    var Data: Int64 := U32(Entry + 20);
+    var Packed_: TBytes := nil;
+    if CanMove and Names[Index].StartsWith('.debug_') and (Size > 0) and (Data + Size <= Length(Image)) then
+    begin
+      Packed_ := PackedSection(Image, Data, Min(Size, Int64(U32(Entry + 8))));
+      Names[Index] := '.z' + Copy(Names[Index], 2, MaxInt);
+      Put32(Output, NewEntry + 8, Length(Packed_));
+      Put32(Output, NewEntry + 16, ((Length(Packed_) + Align - 1) div Align) * Align);
+    end;
+    if CanMove and (Index >= FirstDebug) and (NextAddress > 0) then
+      Put32(Output, NewEntry + 12, NextAddress);
+    if (Length(Names[Index]) > 8) or Names[Index].StartsWith('.zdebug_') then
     begin
       var Short := '/' + IntToStr(Length(Strings));
       for var At := 0 to 7 do
@@ -1328,8 +1388,15 @@ begin
       SetLength(Strings, Length(Strings) + 1);
       Strings[High(Strings)] := 0;
     end;
-    var Size: Int64 := U32(Entry + 16);
-    var Data: Int64 := U32(Entry + 20);
+    if IsFrame then
+    begin
+      Put32(Output, NewEntry + 16, 0);
+      Put32(Output, NewEntry + 20, 0);
+      Inc(Kept);
+      Continue;
+    end;
+    NextAddress := Int64(PCardinal(@Output[NewEntry + 12])^) +
+      ((Int64(PCardinal(@Output[NewEntry + 8])^) + SectionAlign - 1) div SectionAlign) * SectionAlign;
     if (Size > 0) and (Data > 0) and (Data + Size <= Length(Image)) then
     begin
       while Length(Output) mod Align <> 0 do
@@ -1338,7 +1405,10 @@ begin
         Output[High(Output)] := 0;
       end;
       Put32(Output, NewEntry + 20, Length(Output));
-      Append(Output, Image, Data, Size);
+      if Packed_ <> nil then
+        Append(Output, Packed_, 0, Length(Packed_))
+      else
+        Append(Output, Image, Data, Size);
     end;
     Inc(Kept);
   end;
@@ -1346,6 +1416,13 @@ begin
   for var Index := Kept to Count - 1 do
     FillChar(Output[Table + Index * 40], 40, 0);
   Put16(Output, PE + 6, Kept);
+  if CanMove then
+    Put32(Output, PE + 24 + 56, NextAddress);
+  while Length(Output) mod Align <> 0 do
+  begin
+    SetLength(Output, Length(Output) + 1);
+    Output[High(Output)] := 0;
+  end;
   { no symbols: the string table where the symbols were }
   Put32(Strings, 0, Length(Strings));
   Put32(Output, PE + 12, Length(Output));
@@ -1364,7 +1441,8 @@ begin
     Exit;
   end;
   AAfter := Length(Output);
-  RelinkDebugFile(AFile);
+  if SameText(ExtractFileExt(AFile), '.dbg') then
+    RelinkDebugFile(AFile);
   Result := True;
 end;
 
@@ -1503,19 +1581,111 @@ begin
   end;
 end;
 
+{ the toolchain's folder: LUMI_TOOLCHAIN, else the one of an installation, else the MoonCompiler checkout beside the
+  platform's folder }
+function FindToolchain: string;
+begin
+  Result := GetEnvironmentVariable('LUMI_TOOLCHAIN');
+  if Result <> '' then
+    Exit;
+  var Platform_ := IncludeTrailingPathDelimiter(ExpandFileName(ExtractFileDir(ParamStr(0)) + '\..'));
+  Result := ExpandFileName(Platform_ + 'toolchain');
+  if not DirectoryExists(Result) then
+    Result := ExpandFileName(Platform_ + '..\MoonCompiler\toolchain');
+end;
+
+{ the same for a program or a package of Linux, by the toolchain's objcopy: the debug sections compressed (SHF_COMPRESSED,
+  zlib), of the symbols those alone the linker and lumidbg look up. ADebugFile <> '': the debug information goes into that
+  file, and the program gets its name and CRC (.gnu_debuglink). False when objcopy fails; the file is then as it was }
+function SlimElf(const AFile: string; const ADebugFile: string = ''): Boolean;
+begin
+  var ObjCopy := IncludeTrailingPathDelimiter(FindToolchain) + 'bin\x86_64-win64\x86_64-linux-objcopy.exe';
+  if not FileExists(ObjCopy) then
+    Exit(False);
+  { lumidbg's LinuxTarget.pas: a raise, and the variables of a thread }
+  var Symbols: TArray<string> := ['--wildcard', '--strip-unneeded', '--keep-symbol=fpc_raiseexception',
+    '--keep-symbol=*THREADVARLIST_*', '--keep-symbol=FPC_THREADVAR_RELOCATE', '--keep-symbol=U_$CTHREADS_$$_TLSKEY'];
+  var Temp := AFile + '.slim';
+  var Output := '';
+  if ADebugFile = '' then
+    Result := RunTool(ObjCopy, Symbols + ['--keep-section=.debug_*', '--compress-debug-sections=zlib', AFile, Temp],
+      ExtractFileDir(AFile), Output) = 0
+  else
+  begin
+    Result := (RunTool(ObjCopy, ['--only-keep-debug', '--compress-debug-sections=zlib', AFile, ADebugFile],
+      ExtractFileDir(AFile), Output) = 0) and
+      (RunTool(ObjCopy, Symbols + ['--add-gnu-debuglink=' + ADebugFile, AFile, Temp], ExtractFileDir(AFile), Output) = 0);
+    if not Result then
+      DeleteFile(ADebugFile);
+  end;
+  Result := Result and MoveFileEx(PChar(Temp), PChar(AFile), MOVEFILE_REPLACE_EXISTING);
+  if not Result then
+    DeleteFile(Temp);
+end;
+
+{ what the linker made, smaller: its .dbg, or the debug information inside of it, without what nothing reads }
+procedure SlimBuilt(const AProgram: string);
+begin
+  if Target = btLinux64 then
+  begin
+    if not SlimElf(AProgram, if ProjectDebugFile then ChangeFileExt(AProgram, '.dbg') else '') then
+      AddDiag(AProgram, 0, 0, 'warning', 'LUMI0007', 'its debug information was not made smaller');
+    Exit;
+  end;
+  var Before, After: Int64;
+  PackLevel := if ProjectDebugInfo then 1 else 6;
+  var Name := if ProjectDebugFile then ChangeFileExt(AProgram, '.dbg') else AProgram;
+  if FileExists(Name) then
+    SlimDebugFile(Name, Before, After);
+end;
+
+{ lumi dbg lines <report> <file.dbg> ...: the report with its routines and lines }
+procedure WriteReportLines;
+begin
+  var Files: TArray<string> := nil;
+  for var Index := 3 to ParamCount do
+    if not FileExists(ParamStr(Index)) then
+    begin
+      WriteLn(ErrOutput, ParamStr(Index), ': no such file');
+      Halt(2);
+    end
+    else if Index > 3 then
+      Files := Files + [ParamStr(Index)];
+  var Found: Integer;
+  var Problems: TArray<string>;
+  Write(ReportWithLines(TFile.ReadAllText(ParamStr(3), TEncoding.UTF8), Files, Found, Problems));
+  Flush(Output);
+  for var Problem in Problems do
+    WriteLn(ErrOutput, Problem);
+  if Found = 0 then
+    WriteLn(ErrOutput, 'no line found');
+  Halt(if (Found = 0) or (Problems <> nil) then 1 else 0);
+end;
+
 { lumi dbg slim <file> ...: each debug file slimmed, its size before and after }
 procedure DbgCommand;
 begin
+  if (LowerCase(ParamStr(2)) = 'lines') and (ParamCount > 3) then
+    WriteReportLines;
   if (LowerCase(ParamStr(2)) <> 'slim') or (ParamCount < 3) then
   begin
-    WriteLn('usage: lumi dbg slim <file.dbg> ...');
+    WriteLn('usage: lumi dbg slim <file.dbg|program> ... | lumi dbg lines <report.txt> <file.dbg> ...');
     Halt(2);
   end;
   var Failed := False;
   for var Index := 3 to ParamCount do
   begin
     var Before, After: Int64;
-    if SlimDebugFile(ParamStr(Index), Before, After) then
+    var IsSlim := False;
+    if IsElfFile(ParamStr(Index)) then
+    begin
+      Before := TFile.GetSize(ParamStr(Index));
+      IsSlim := SlimElf(ExpandFileName(ParamStr(Index)));
+      After := TFile.GetSize(ParamStr(Index));
+    end
+    else
+      IsSlim := SlimDebugFile(ParamStr(Index), Before, After);
+    if IsSlim then
       WriteLn(Format('%s: %d -> %d', [ParamStr(Index), Before, After]))
     else
     begin
@@ -2032,7 +2202,7 @@ function BuildControls: Boolean;
 begin
   { line tables only, in a file of its own (as rtl.cfg for the RTL): the error window's file and line. Full DWARF
     does not link a package holding a threadvar (docs\compiler-backlog.md, FPC_THREADVAR_RELOCATE) }
-  var Profile: TStringArray := ['@' + PlatformDir + 'source\net\net.cfg', '-gw3', '-goDWARFLINETABLESONLY', '-Xg'];
+  var Profile: TStringArray := ['@' + PlatformDir + 'source\net\net.cfg', '-gw3', '-goDWARFLINETABLESONLY'];
   var Lines := TStringList.Create;
   try
     Lines.LoadFromFile(PlatformDir + 'source\vcl\vcl.cfg');
@@ -2096,7 +2266,7 @@ end;
   knows by their interfaces), and a package is linked again when a unit of its own was compiled or a package it
   requires was linked. Another key, or lumi lib --all: everything from nothing, as before. }
 const
-  LibBuildVersion = '1';   { raise when lumi lib builds another way }
+  LibBuildVersion = '2';   { raise when lumi lib builds another way }
   LibKeyFile = 'lib.key';
 
 var
@@ -2289,7 +2459,7 @@ begin
   end;
   Result := Compile(Driver, AOptions, LibDir, LibDir, APaths, False);
   if Result and PackageStale(AFpk) then
-    Result := Compile(AFpk, ['-WB' + ABase, '-Xg'] + AOptions, LibDir, LibDir, APaths, False);
+    Result := Compile(AFpk, ['-WB' + ABase] + AOptions, LibDir, LibDir, APaths, False);
   DeleteFile(Driver);
 end;
 
@@ -2343,7 +2513,7 @@ begin
     Delphi-named wrapper (Winapi.Windows, source\rtl\win) }
   { Winapi.Windows (and the other Winapi.* units FPC's units use in place of its windows unit) were built with
     the RTL above, in lib\win64\rtl: built again here they would be a second unit of the same name }
-  Result := Compile(RtlDir + '\rtlwin.fpk', ['-WB' + PackageBase('rtlwin'), '-Xg'], LibDir, LibDir, [LibDir, RtlDir], False);
+  Result := Compile(RtlDir + '\rtlwin.fpk', ['-WB' + PackageBase('rtlwin')], LibDir, LibDir, [LibDir, RtlDir], False);
   if not Result then
     Exit;
   { order: contained units without -FP, then the package, then the next one }
@@ -2366,7 +2536,7 @@ begin
           Break;
         end;
   if Result then
-    Result := Compile(RtlDir + '\rtl.fpk', ['-WB' + PackageBase('rtl'), '-Xg', '@' + NetDir + '\net.cfg'],
+    Result := Compile(RtlDir + '\rtl.fpk', ['-WB' + PackageBase('rtl'), '@' + NetDir + '\net.cfg'],
       LibDir, LibDir, [LibDir, NetDir, PlatformDir + 'source\system', RtlDir], False);
   { the Windows-only units over rtl (registry, COM, the shell's interfaces): built with the RTL above, but for the
     platform's own beside them (source\system), first, as rtl.fpk's }
@@ -2376,7 +2546,7 @@ begin
         Result := Compile(PlatformDir + 'source\system\' + U + '.pas', ['@' + NetDir + '\net.cfg'], LibDir, LibDir,
           [NetDir, PlatformDir + 'source\system', RtlDir, LibDir], False);
   if Result then
-    Result := Compile(RtlDir + '\rtlwinx.fpk', ['-WB' + PackageBase('rtlwinx'), '-Xg'], LibDir, LibDir, [LibDir, RtlDir], False);
+    Result := Compile(RtlDir + '\rtlwinx.fpk', ['-WB' + PackageBase('rtlwinx')], LibDir, LibDir, [LibDir, RtlDir], False);
   { the database runtime (Delphi's dbrtl): the Data.* units of source\rtl\data, built with the RTL above }
   { (the platform's own units beside dbrtl.fpk, Data.JsonDataSet: built first as the rtl.fpk's are, with SC's
     naming of the RTL - net.cfg - a unit first built inside the package's compile ends in an internal error) }
@@ -2393,7 +2563,7 @@ begin
         Result := Compile(RtlDir + '\' + U + '.pas', ['@' + NetDir + '\net.cfg'], LibDir, LibDir,
           [NetDir, PlatformDir + 'source\system', RtlDir, RtlDir + '\data', LibDir], False);
   if Result then
-    Result := Compile(RtlDir + '\dbrtl.fpk', ['-WB' + PackageBase('dbrtl'), '-Xg'], LibDir, LibDir, [LibDir, RtlDir, RtlDir + '\data'],
+    Result := Compile(RtlDir + '\dbrtl.fpk', ['-WB' + PackageBase('dbrtl')], LibDir, LibDir, [LibDir, RtlDir, RtlDir + '\data'],
       False);
   end;   { not LibIncremental: the RTL, rtlwin, rtl, rtlwinx, dbrtl }
   { the database components (source\data's Data.Sql.*, SC's) }
@@ -2425,7 +2595,7 @@ begin
     Result := Compile(PlatformDir + 'source\system\System.RipGrep.pas', [], LibDir, LibDir,
       [LibDir, PlatformDir + 'source\system', RtlDir], False);
   if Result then
-    Result := Compile(RtlDir + '\ripgrep.fpk', ['-WB' + PackageBase('ripgrep'), '-Xg'], LibDir, LibDir,
+    Result := Compile(RtlDir + '\ripgrep.fpk', ['-WB' + PackageBase('ripgrep')], LibDir, LibDir,
       [LibDir, PlatformDir + 'source\system', RtlDir], False);
   end;   { not LibIncremental: compress, ripgrep }
   { recording and playing speech (System.Audio over lumiaudio.dll) }
@@ -2477,7 +2647,7 @@ begin
       Result := Compile(TestingDir + '\' + U + IfThen(FileExists(TestingDir + '\' + U + '.pp'), '.pp', '.pas'), [],
         LibDir, LibDir, [TestingDir, LibDir], False);
   if Result then
-    Result := Compile(TestingDir + '\testing.fpk', ['-WB' + PackageBase('testing'), '-Xg'], LibDir, LibDir, [TestingDir, LibDir], False);
+    Result := Compile(TestingDir + '\testing.fpk', ['-WB' + PackageBase('testing')], LibDir, LibDir, [TestingDir, LibDir], False);
   end;
   { design time: each run-time package's registration for a design host's palette, its units then the package
     (image bases from 180000000 up, 16 MB apart) }
@@ -2494,8 +2664,7 @@ begin
         Result := Compile(DesignDir + '\' + U + '.pas', ['-gw3', '-goDWARFLINETABLESONLY'], LibDir, LibDir,
           [LibDir, DesignDir], False);
     if Result then
-      Result := Compile(DesignDir + '\' + P + '.fpk', ['-WB' + IntToHex(DesignBase, 9), '-gw3', '-goDWARFLINETABLESONLY',
-        '-Xg'], LibDir, LibDir, [LibDir, DesignDir], False);
+      Result := Compile(DesignDir + '\' + P + '.fpk', ['-WB' + IntToHex(DesignBase, 9), '-gw3', '-goDWARFLINETABLESONLY'], LibDir, LibDir, [LibDir, DesignDir], False);
     Inc(DesignBase, PLACE_STEP);
   end;
   if not Result then
@@ -2579,14 +2748,12 @@ begin
       AddDiag(LibDir + FplName(P), 0, 0, 'error', 'LUMI0007', 'cannot move the package to ' + RedistDir);
       Exit(False);
     end;
-    { its debug information (-Xg: a file of its own, linked from the package - the error window's file and
-      line); beside it, and in bin (the installer takes bin's) }
-    if FileExists(LibDir + ChangeFileExt(FplName(P), '.dbg')) then
+    { its debug information is in it, compressed: the error window's file and line (lumi dbg slim) }
+    var Before, After: Int64;
+    if not SlimDebugFile(RedistDir + FplName(P), Before, After) then
     begin
-      RenameFile(LibDir + ChangeFileExt(FplName(P), '.dbg'), RedistDir + ChangeFileExt(FplName(P), '.dbg'));
-      { without the symbol table and .debug_frame nothing reads (lumi dbg slim) }
-      var Before, After: Int64;
-      SlimDebugFile(RedistDir + ChangeFileExt(FplName(P), '.dbg'), Before, After);
+      AddDiag(RedistDir + FplName(P), 0, 0, 'error', 'LUMI0007', 'its debug information was not made smaller');
+      Exit(False);
     end;
   end;
   if LibIncremental then
@@ -2623,8 +2790,8 @@ begin
       WriteLn(ErrOutput, 'lib: ', RuntimeDir + FplName(P), ' not replaced (in use - close the program running on bin)');
       Result := False;
     end;
-    if FileExists(RedistDir + ChangeFileExt(FplName(P), '.dbg')) then
-      CopyFile(PChar(RedistDir + ChangeFileExt(FplName(P), '.dbg')), PChar(RuntimeDir + ChangeFileExt(FplName(P), '.dbg')), False);
+    { one of an earlier library, whose packages had theirs apart: lumidbg would read it instead of the package }
+    DeleteFile(RuntimeDir + ChangeFileExt(FplName(P), '.dbg'));
   end;
   CopyNativeLibraries(RuntimeDir);
   if Result and not LibIncremental then
@@ -2885,6 +3052,12 @@ begin
     if not RenameFile(LibDir + FplName(Package), RedistDir + FplName(Package)) then
     begin
       AddDiag(LibDir + FplName(Package), 0, 0, 'error', 'LUMI0007', 'cannot move the package to ' + RedistDir);
+      Exit(False);
+    end
+    { before its stamp: objcopy leaves that out }
+    else if not SlimElf(RedistDir + FplName(Package)) then
+    begin
+      AddDiag(RedistDir + FplName(Package), 0, 0, 'error', 'LUMI0007', 'its debug information was not made smaller');
       Exit(False);
     end;
   if not StampPlatformPackages(TargetPackages, TargetPackages) or not CheckDuplicateUnits(TargetPackages) or not CheckNoWindowsUnits(TargetPackages) then
@@ -3187,6 +3360,8 @@ begin
       Result := False;
     end;
   end;
+  for var Name in Names do
+    Result := Result and SlimElf(RedistDir + FplName(Name));
   var All := TargetPackages;
   for var Package in AddedPackages do
     All := All + [Package.Name];
@@ -3244,7 +3419,7 @@ begin
     if not BuildPackage(Package.Source, Package.ImageBase, ['@' + PlatformDir + 'source\net\net.cfg'],
       TStringArray([LibDir, ExcludeTrailingPathDelimiter(ExtractFilePath(Package.Source))]) + TStringArray(Added.Paths)) then
       Exit(False);
-    for var Extension in ['.fpl', '.dbg'] do
+    for var Extension in ['.fpl'] do
     begin
       var FileName := ChangeFileExt(FplName(Package.Name), Extension);
       if FileExists(LibDir + FileName) and not RenameFile(LibDir + FileName, RedistDir + FileName) then
@@ -3254,9 +3429,7 @@ begin
       end;
     end;
     var Before, After: Int64;
-    var DebugFile := RedistDir + ChangeFileExt(FplName(Package.Name), '.dbg');
-    if FileExists(DebugFile) then
-      SlimDebugFile(DebugFile, Before, After);
+    SlimDebugFile(RedistDir + FplName(Package.Name), Before, After);
     Names := Names + [Package.Name];
   end;
   for var Package in AddedPackages do
@@ -3275,7 +3448,7 @@ begin
   for var Package in Added.Packages do
   begin
     Result := CheckPackageImports(RedistDir + FplName(Package.Name), [RedistDir]) and Result;
-    for var Extension in ['.fpl', '.dbg'] do
+    for var Extension in ['.fpl'] do
     begin
       var FileName := ChangeFileExt(FplName(Package.Name), Extension);
       if FileExists(RedistDir + FileName) and
@@ -3576,7 +3749,7 @@ begin
     ' scopes=' + string.Join(',', UnitScopes) + ' O=' + IntToStr(ProjectOptimization) +
     ' checks=' + BoolToStr(ProjectRangeChecks, True) + BoolToStr(ProjectOverflowChecks, True) +
     BoolToStr(ProjectIOChecks, True) + BoolToStr(ProjectStackChecks, True) + BoolToStr(ProjectAssertions, True) +
-    ' debug=' + BoolToStr(ProjectDebugInfo or ProjectReportExceptions, True) +
+    ' debug=' + BoolToStr(ProjectDebugInfo, True) + BoolToStr(ProjectStripSymbols and not ProjectReportExceptions, True) +
     ' packages=' + BoolToStr(ProjectRuntimePackages, True);
   { the interface of the packages of its own }
   for var Package in UsedPackages do
@@ -3973,6 +4146,9 @@ begin
   ProjectImageBase := Trim(JStr(Project, 'imageBase')).Replace('$', '').Replace('0x', '', [rfIgnoreCase]);
   ProjectMapFile := JFlag(Project, 'mapFile', False);
   ProjectStripSymbols := JFlag(Project, 'stripSymbols', False);
+  { a package's units come without the platform's, and the IDE loads it as it is }
+  ProjectDebugFile := not ProjectStripSymbols and not IsPackageFileName(JStr(Project, 'main')) and
+    JFlag(Project, 'debugFile', False);
   ProjectStackSize := JNumber(Project, 'stackSize', 0);
   ProjectRunFolder := JStr(Project, 'runFolder');
   ProjectRuntimePackages := JFlag(Project, 'runtimePackages', False);
@@ -5225,7 +5401,7 @@ begin
     Lines.Add(FileStamp(PlatformDir + 'platform.cfg'));
     Lines.Add('target=' + TargetNames[Target]);
     Lines.Add(FileStamp(IncludeTrailingPathDelimiter(GetEnvironmentVariable('LOCALAPPDATA')) + 'Lumi\lumiStudio\options.json'));
-    Lines.Add('config=' + ConfigName + ' debug=' + BoolToStr(ProjectDebugInfo, True));
+    Lines.Add('config=' + ConfigName + ' debug=' + BoolToStr(ProjectDebugInfo, True) + ' file=' + BoolToStr(ProjectDebugFile, True));
     { the packages of its own: as they are now (they are built before) }
     for var Package in if IsPackageFileName(AMain) then UsedPackages else OwnPackages do
       Lines.Add(Format('%s linked=%s %s', [FileStamp(OutDir + FplName(Package.Name)), BoolToStr(Package.Linked, True),
@@ -5988,6 +6164,8 @@ begin
           AddDiag(Main, 0, 0, 'error', 'LUMI0002', if FileExists(OutputExe) then OutputExe +
             ' is not replaced: a running program has it open' else 'no ' + DcuDir + ExtractFileName(OutputExe));
       end;
+      if Compiled then
+        SlimBuilt(OutputExe);
       { its binary interface and the one of each package it was built against (bin's): the IDE loads it only on
         the same ones (LumiAbi) }
       if Compiled then
@@ -6012,6 +6190,8 @@ begin
       if OwnExtension <> '' then
         FormsArgs := FormsArgs + ['-vm2042'];
       Compiled := Compile(Main, (if FileExists(DcuDir + 'LumiResources.pas') then ['-Fu' + DcuDir] else []) + FormsArgs, OutDir, DcuDir, SourcePaths, True) and CheckLoadedUnits(Main);
+      if Compiled then
+        SlimBuilt(CompiledFile);
     end;
     if Compiled and not SyntaxOnly and not SameText(CompiledFile, OutputExe) then
     begin
@@ -11879,14 +12059,7 @@ begin
   if ProjectDir = '' then ProjectDir := GetCurrentDir;
   ProjectDir := IncludeTrailingPathDelimiter(ExpandFileName(ProjectDir));
   PlatformDir := IncludeTrailingPathDelimiter(ExpandFileName(ExtractFileDir(ParamStr(0)) + '\..'));
-  ToolchainDir := GetEnvironmentVariable('LUMI_TOOLCHAIN');
-  { else the toolchain folder of an installation, else the MoonCompiler checkout beside the platform's folder }
-  if ToolchainDir = '' then
-  begin
-    ToolchainDir := ExpandFileName(PlatformDir + 'toolchain');
-    if not DirectoryExists(ToolchainDir) then
-      ToolchainDir := ExpandFileName(PlatformDir + '..\MoonCompiler\toolchain');
-  end;
+  ToolchainDir := FindToolchain;
   RuntimeDir := PlatformDir + 'bin\';
   if Command = 'version' then
     VersionCommand;
@@ -12130,7 +12303,10 @@ begin
     end;
     ConvertSqlMappers;
     if DebugBuild then
+    begin
       ProjectDebugInfo := True;
+      ProjectDebugFile := False;
+    end;
     { units with line information apart: a debug build (coverage, the debugger) never takes a release build's
       units, which have none }
     if ProjectDebugInfo then

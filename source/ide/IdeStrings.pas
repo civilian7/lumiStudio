@@ -1037,6 +1037,7 @@ resourcestring
   SProjectDisabledMessages = '끌 메시지 번호';
   SProjectMapFile = '맵 파일';
   SProjectStripSymbols = '기호 제거';
+  SProjectDebugFile = '디버그 정보를 별도 파일(.dbg)로';
   SProjectRuntimePackages = '런타임 패키지로 링크';
   SPackageAbiMismatch = '%s 패키지는 지금과 다른 %s 패키지에 맞춰 빌드되었습니다. 다시 빌드하세요.';
   SPackageNotLoaded = '%s 패키지를 불러오지 못했습니다: %s';
@@ -1464,7 +1465,7 @@ uses
 {$ENDREGION}
 
 const
-  IdeStringItems: array[0..1435] of TResStringItem = (
+  IdeStringItems: array[0..1436] of TResStringItem = (
     (Res: @SOutsideReviewRevert; Name: 'SOutsideReviewRevert'),
     (Res: @SOutsideReviewBaseline; Name: 'SOutsideReviewBaseline'),
     (Res: @SRepositoryPlace; Name: 'SRepositoryPlace'),
@@ -2500,6 +2501,7 @@ const
     (Res: @SProjectDisabledMessages; Name: 'SProjectDisabledMessages'),
     (Res: @SProjectMapFile; Name: 'SProjectMapFile'),
     (Res: @SProjectStripSymbols; Name: 'SProjectStripSymbols'),
+    (Res: @SProjectDebugFile; Name: 'SProjectDebugFile'),
     (Res: @SProjectRuntimePackages; Name: 'SProjectRuntimePackages'),
     (Res: @SPackageAbiMismatch; Name: 'SPackageAbiMismatch'),
     (Res: @SPackageNotLoaded; Name: 'SPackageNotLoaded'),

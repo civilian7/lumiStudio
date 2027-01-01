@@ -82,7 +82,8 @@ for words, says in [
         (['sqlmapper', 'a', 'b', 'c'], ['too much: c']),
         (['ide', 'cal'], ['no action cal', 'did you mean call?']),
         (['mcp', '--pi', '1'], ['no option --pi', 'did you mean --pid?']),
-        (['dbg', 'slm', 'a.dbg'], ['no action slm', 'did you mean slim?'])]:
+        (['dbg', 'slm', 'a.dbg'], ['no action slm', 'did you mean slim?']),
+        (['dbg', 'lines', 'report.txt'], ['something is missing'])]:
     refused(words, says)
 check(not any(WORK.iterdir()), 'nothing was written', list(WORK.iterdir()))
 

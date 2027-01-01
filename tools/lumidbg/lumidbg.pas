@@ -925,7 +925,8 @@ begin
         Break;
       end;
   {$IFDEF MSWINDOWS}
-  { the platform's packages have theirs beside them, a project's in it (a system DLL has none) }
+  { a package has its own in it (a system DLL has none). The platform's are those beside this tool: their size stays 0,
+    a step does not stop in them }
   var Size: Cardinal := 0;
   if not FileExists(Source) then
   begin
@@ -934,7 +935,9 @@ begin
     Source := APath;
     { the image's size, from its header }
     var Header: Cardinal := 0;
-    if not ReadMemory(ABase + $3C, @Header, 4) or not ReadMemory(ABase + Header + 24 + 56, @Size, 4) then
+    if FileExists(ExtractFilePath(ParamStr(0)) + ExtractFileName(APath)) then
+      Size := 0
+    else if not ReadMemory(ABase + $3C, @Header, 4) or not ReadMemory(ABase + Header + 24 + 56, @Size, 4) then
       Size := 0;
   end;
   {$ELSE}

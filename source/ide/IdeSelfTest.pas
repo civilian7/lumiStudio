@@ -4982,6 +4982,7 @@ begin
   WantedDetails.DisabledMessages := '5025;5027';
   WantedDetails.MapFile := True;
   WantedDetails.ReportExceptions := True;
+  WantedDetails.DebugFile := True;
   WantedDetails.StackSize := 2097152;
   Shell.ProjectArea.WriteProjectDetails(DetailsFolder, WantedDetails);
   var DetailsText := TFile.ReadAllText(ProjectFileFor(DetailsFolder), TEncoding.UTF8).Replace(' ', '')
@@ -4996,6 +4997,7 @@ begin
     DetailsText.Contains('"optimization":3') and DetailsText.Contains('"rangeChecks":true') and
     DetailsText.Contains('"disabledMessages":["5025","5027"]') and DetailsText.Contains('"stackSize":2097152') and
     DetailsText.Contains('"reportExceptions":true') and DetailsBack.ReportExceptions and
+    DetailsText.Contains('"debugFile":true') and DetailsBack.DebugFile and OldStyle.DebugInfo and not OldStyle.DebugFile and
     not DetailsText.Contains('overflowChecks') and (DetailsBack.Optimization = 3) and DetailsBack.IOChecks and
     DetailsBack.HideHints and (DetailsBack.DisabledMessages = '5025;5027') and DetailsBack.MapFile and
     not Cleared.Contains('optimization') and not Cleared.Contains('"optimize"') and not Cleared.Contains('rangeChecks'),

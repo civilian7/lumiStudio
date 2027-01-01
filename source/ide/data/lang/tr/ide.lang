@@ -1036,6 +1036,7 @@ IdeStrings.SProjectShowWarnings=Uyarıları göster
 IdeStrings.SProjectDisabledMessages=Devre dışı ileti numaraları
 IdeStrings.SProjectMapFile=Eşleme dosyası
 IdeStrings.SProjectStripSymbols=Sembolleri temizle
+IdeStrings.SProjectDebugFile=Hata ayıklama bilgisi ayrı dosyada (.dbg)
 IdeStrings.SProjectRuntimePackages=Çalışma zamanı paketleriyle bağla
 IdeStrings.SPackageAbiMismatch=%s paketi farklı bir %s paketine göre derlendi; yeniden derleyin.
 IdeStrings.SPackageNotLoaded=%s paketi yüklenmedi: %s

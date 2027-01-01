@@ -176,7 +176,7 @@ type
     Shown: Integer;
     Grids: TArray<TObjectInspector>;
     Defines, Level, DebugInfo, Assertions, Writable, RangeChecks, OverflowChecks, IOChecks, StackChecks, ShowHints,
-      ShowWarnings, MapFile, StripSymbols, StackSize, RuntimePackages, ReportExceptions, ImageBase, AppType: TInspectorItem;
+      ShowWarnings, MapFile, StripSymbols, DebugFile, StackSize, RuntimePackages, ReportExceptions, ImageBase, AppType: TInspectorItem;
     { the compiler's messages (data\compiler-messages.json beside the IDE), each one's row: 0 default, 1 off, 2 an
       error (Delphi's True, False, Error) }
     MessageIds: TArray<Integer>;
@@ -263,6 +263,7 @@ begin
   SetRowChecked(ShowWarnings, not ADetails.HideWarnings);
   SetRowChecked(MapFile, ADetails.MapFile);
   SetRowChecked(StripSymbols, ADetails.StripSymbols);
+  SetRowChecked(DebugFile, ADetails.DebugFile);
   SetRowText(StackSize, IntToStr(ADetails.StackSize div 1024));
   SetRowChecked(RuntimePackages, ADetails.RuntimePackages);
   SetRowChecked(ReportExceptions, ADetails.ReportExceptions);
@@ -295,6 +296,7 @@ begin
   Result.HideWarnings := not RowChecked(ShowWarnings);
   Result.MapFile := RowChecked(MapFile);
   Result.StripSymbols := RowChecked(StripSymbols);
+  Result.DebugFile := RowChecked(DebugFile);
   Result.StackSize := Max(0, StrToIntDef(Trim(RowText(StackSize)), 0)) * 1024;
   Result.RuntimePackages := RowChecked(RuntimePackages);
   Result.ReportExceptions := RowChecked(ReportExceptions);
@@ -371,6 +373,8 @@ begin
     Result.MapFile := Now.MapFile;
   if Typed.StripSymbols = Synced_.StripSymbols then
     Result.StripSymbols := Now.StripSymbols;
+  if Typed.DebugFile = Synced_.DebugFile then
+    Result.DebugFile := Now.DebugFile;
   if Typed.RuntimePackages = Synced_.RuntimePackages then
     Result.RuntimePackages := Now.RuntimePackages;
   if Typed.ReportExceptions = Synced_.ReportExceptions then
@@ -405,6 +409,7 @@ begin
   Mark(ShowWarnings, Own.HideWarnings <> Base.HideWarnings);
   Mark(MapFile, Own.MapFile <> Base.MapFile);
   Mark(StripSymbols, Own.StripSymbols <> Base.StripSymbols);
+  Mark(DebugFile, Own.DebugFile <> Base.DebugFile);
   Mark(StackSize, Own.StackSize <> Base.StackSize);
   Mark(RuntimePackages, Own.RuntimePackages <> Base.RuntimePackages);
   Mark(ReportExceptions, Own.ReportExceptions <> Base.ReportExceptions);
@@ -3276,6 +3281,7 @@ begin
     Group := LinkerRows.AddCategory('linking', SRes(@SProjectPageLinker));
     State.MapFile := LinkerRows.AddProperty(Group, PlainCaption(SRes(@SProjectMapFile)), mpkBoolean);
     State.StripSymbols := LinkerRows.AddProperty(Group, PlainCaption(SRes(@SProjectStripSymbols)), mpkBoolean);
+    State.DebugFile := LinkerRows.AddProperty(Group, PlainCaption(SRes(@SProjectDebugFile)), mpkBoolean);
     State.StackSize := LinkerRows.AddProperty(Group, PlainCaption(SRes(@SProjectStackSize)), mpkInteger);
     State.ImageBase := LinkerRows.AddProperty(Group, PlainCaption(SRes(@SProjectImageBase)), mpkString);
     State.AppType := LinkerRows.AddProperty(Group, PlainCaption(SRes(@SProjectAppType)), mpkEnum);
