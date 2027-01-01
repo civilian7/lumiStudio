@@ -1535,6 +1535,9 @@ name goes. `TSystemIcons.Names` (`Vcl.SystemIcons`) has them all.
 `lumi package` (the IDE's Project > Deployment) builds the program, gathers
 what it runs on into `out\dist`, signs it when the project says how, and
 makes its installer with Inno Setup: `out\installer\<name>-setup-<version>.exe`.
+The script comes from the template `data\installer\installer.iss`; one at
+`%LOCALAPPDATA%\Lumi\lumiStudio\installer.iss` is used instead of it, for all
+your projects (a single project keeps its own with `lumi package --eject`).
 
 - **dist**: the program's folder (its forms and data, not `dcu\` or `.dbg`),
   the packages and libraries it imports from `bin`, theirs after them, every

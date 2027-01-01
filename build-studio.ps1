@@ -229,6 +229,8 @@ function Install-RuntimeData([string]$Dir) {
   Copy-Item (Join-Path $Root 'source\ide\data\naming.json') (Join-Path $Dir 'data\naming.json') -Force
   # which highlighter a file's extension gets
   Copy-Item (Join-Path $Root 'source\ide\data\filetypes.json') (Join-Path $Dir 'data\filetypes.json') -Force
+  # the installer script lumi package fills in
+  Copy-Changed (Join-Path $Root 'source\ide\data\installer') (Join-Path $Dir 'data\installer')
   # the keymaps Tools > Options offers beside Delphi's
   Copy-Changed (Join-Path $Root 'source\ide\data\keymaps') (Join-Path $Dir 'data\keymaps')
   # the looks an application can take (lumi style, File > New)
