@@ -101,7 +101,7 @@ const
     (Code: 'LUMI4009'; Text: 'Give Format one argument for each place, of its type: %d integer, %s string, %f floating point.'),
     (Code: 'LUMI4010'; Text: 'Set Result on every way through the function.'),
     (Code: 'LUMI4011'; Text: 'Call inherited (last in Destroy, first in Loaded).'),
-    (Code: 'LUMI4012'; Text: 'Make the anonymous method in a routine that takes the value as a parameter.'),
+    (Code: 'LUMI4012'; Text: 'Declare the variable in the loop (for var I := ...): each pass has its own.'),
     (Code: 'LUMI4013'; Text: 'Correct the condition: this branch never runs.'),
     (Code: 'LUMI4014'; Text: 'Correct one of the branches, or drop the if.'),
     (Code: 'LUMI4015'; Text: 'Put raise before the exception.'),

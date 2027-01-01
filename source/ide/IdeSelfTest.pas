@@ -3241,7 +3241,7 @@ begin
         if not Button.IsEmpty then
         begin
           var Shot := ExtractFilePath(ExpandFileName(ParamStr(1))) + 'propedit-' + ProbeProperty + '.bmp';
-          Vcl.Base.Forms.Queue(procedure // lumi:ignore LUMI4012 it runs before the loop goes on
+          Vcl.Base.Forms.Queue(procedure
             begin
               var Window: Vcl.Base.Controls.TControl := Vcl.Base.Controls.TWinControl(Shell).FocusedControl;
               if DesignWindowOf(CollectionTarget) is TInspectorCollectionDialog then
@@ -6768,6 +6768,18 @@ begin
     var OfNull := string.Join(',', Shell.CodeInsight.MemberCompletions(CompletionEditor, 'Main?.Owner?', 3));
     Check('member completion: null operators', (ChainBefore(NullChain, Length(NullChain)) = 'Main?.Parent(1)?[2]?.Owner?') and
       (OfNull = OfChain), ChainBefore(NullChain, Length(NullChain)) + ' / ' + OfNull);
+    { a lambda's parameter: its type from the event or the parameter it goes to }
+    var BeforeLambda := CompletionEditor.Text;
+    CompletionEditor.Text := BeforeLambda.Replace('    function Parent(AIndex: Integer): TCircle;', '    function Parent(AIndex: Integer): TCircle;' +
+      sLineBreak + '    OnShape: procedure(AName: string; AShape: TShape) of object;' + sLineBreak +
+      '    procedure Each(ACount: Integer; const ADone: TFunc<TCircle, TShape, Boolean>);').Replace('  Ring.Radius;',
+      '  Main.OnShape := (N, S) =>' + sLineBreak + '    S.Draw;' + sLineBreak + '  Ring.Each(1, (C, D) =>' + sLineBreak +
+      '    C.Radius > D.Color);' + sLineBreak + '  Ring.Each(ADone := (E, _) => E.Radius > 1, ACount := 2);' + sLineBreak + '  Ring.Radius;');
+    var LambdaTypes := '';
+    for var Name in ['N', 'S', 'C', 'D', 'E'] do
+      LambdaTypes := LambdaTypes + Name + ':' + Shell.TypeNameOf(CompletionEditor, Name, 26) + ' ';
+    Check('member completion: lambdas', LambdaTypes = 'N:string S:TShape C:TCircle D:TShape E:TCircle ', LambdaTypes);
+    CompletionEditor.Text := BeforeLambda;
     Check('member completion', OfVar.Contains('Radius|property: Integer') and OfVar.Contains('Draw|procedure') and
       OfVar.Contains('Color|var: Integer') and OfParam.Contains('Draw|') and not OfParam.Contains('Radius') and
       OfInline.Contains('Radius|'), OfVar + ' / ' + OfParam + ' / ' + OfInline);

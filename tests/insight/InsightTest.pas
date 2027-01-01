@@ -197,6 +197,25 @@ begin
     'for var Match in A do case B of 1: C; end;', 'F(match A of 1: 2; _: 3; end, 4);', 'F((case A of 1: 2; else 3; end));',
     'X := A?.B ?? match C of 1: 2; _: D?[1]; end;'] do
     Check('blocks: ' + Text, Body(Text) = '', Body(Text));
+  for var Text in ['F(X => X + 1);', 'F((A, B) => begin A := B; end, 1);', 'F := X => case X of 1: 2; else 3;', 'F(X => match X of 1: 2; _: 3; end);',
+    'F(() => try A except B);', 'try A; except on E: TA when E.Code in [1, 2] do B; on E: TB do begin end; end;', 'F(B := 1, A := X => X);'] do
+    Check('blocks: ' + Text, Body(Text) = '', Body(Text));
+  { where a lambda ends }
+  for var Text in ['X => X + 1|, 2', '(A, B) => F(A, B)|) + 1', 'X => begin if A then B; end|, 1', 'X => if A then B else C|; D', '() => X|',
+    'X => case X of 1: 2; else 3|) + 1', 'X => match X of 1: 2; _: 3; end|; A', 'X => Y => X + Y|; Z', 'X => X > 1| then', 'X => A[X, 1]|]'] do
+  begin
+    var Bar := Pos('|', Text);
+    var Tokens := Tokenize(Text.Replace('|', ' '));
+    var Arrow := LambdaArrow(Tokens, 0);
+    var Last := if Arrow > 0 then LambdaEnd(Tokens, Arrow) else 0;
+    Check('lambda: ' + Text, (Arrow > 0) and (LambdaStart(Tokens, Arrow) = 0) and (Tokens[Last].Offset + Length(Tokens[Last].Text) = Bar - 1),
+      Format('%d %d', [Arrow, Last]));
+  end;
+  Lines := ['procedure Q;', 'begin', '  var F := 1;', '  A.Where(P => P.B).Map((X, _) => X);', '  F(P, (1));', 'end;'];
+  Found := '';
+  for var Local in RoutineLocals(Lines, 1, Length(Lines)) do
+    Found := Found + Format('%s:%d,%d ', [Local.Name, Local.Line, Local.Column]);
+  Check('locals of lambdas', Found = 'F:3,7 P:4,11 X:4,26 _:4,29 ', Found);
   Check('blocks: a match without its end', Body('match A of 1: B;') <> '');
 end;
 
@@ -235,6 +254,11 @@ begin
   Expect('type patterns', 'procedure Q;'#10'begin'#10'  if A is TB var X then'#10'    B(X)'#10'  else if A is TC var X then'#10'    B(X)'#10 +
     '  else'#10'    B(X);'#10'  B(X);'#10'  match A of'#10'    TB var X when X.Ok: B(X);'#10'    TC var X: B(X);'#10'    _: B(X);'#10'  end;'#10 +
     '  B(X);'#10'end;', '8>8 9>8 10>10 11>10 13>10 14>0 16>16 16>16 16>16 17>17 17>17 18>0 20>0');
+  Expect('lambdas', 'procedure Q;'#10'begin'#10'  var X := 1;'#10'  F(X => X + 1, X);'#10'  F((A, X) =>'#10'    begin'#10'      B(X);'#10 +
+    '    end, X);'#10'  F(A => X,'#10'    X => G(X => X,'#10'      X));'#10'end;', '8>8 9>9 9>9 9>8 10>10 12>10 13>8 14>8 15>15 15>15 15>15 16>15');
+  Expect('named arguments, when', 'procedure Q(X: Integer);'#10'begin'#10'  F(X := 1, Y := X);'#10'  X := 2;'#10'  try'#10'  except'#10 +
+    '    on X: TA when X.Code = 1 do B(X);'#10'    on E: TB do B(X);'#10'  end;'#10'end;',
+    '6>6 8>0 8>6 9>6 12>12 12>12 12>12 13>6');
   Expect('match with an end', 'procedure Q;'#10'begin'#10'  var X := match A of'#10'    1: 2;'#10'    _: 3;'#10'  end;'#10'  B(X);'#10 +
     '  Y := match A of 1: X; else X;'#10'  B(X);'#10'end;', '8>8 12>8 13>8 13>8 14>8');
 

@@ -647,6 +647,7 @@ type
     { the resolver on a context: an editor's (its text and the outlines it sees), a file's (open or not) }
     function ContextOf(AEditor: TCodeEditor): TCodeContext;
     function ContextOfFile(const AFileName: string): TCodeContext;
+    function LambdaParameterType(const AContext: TCodeContext; const ALocal: TLocalDeclaration): string;
     function TypeNameIn(const AContext: TCodeContext; const AName: string; ALine: Integer): string;
     { an expression's type, as far as its first name, a literal or a comparison tells it; '' not known }
     function ValueTypeIn(const AContext: TCodeContext; const AValue: string; ALine: Integer): string;
@@ -1510,7 +1511,7 @@ uses
   Vcl.Divider,
   System.IOUtils, System.Math, System.TypInfo, System.Masks, System.Generics.Collections, Win32.System.Threading, Win32.System.Memory,
   Win32.UI.Shell, Win32.System.Ole, Vcl.Base.Dialogs, Vcl.Commands, Vcl.Styles, Vcl.IdeServices, Vcl.Clipbrd, Vcl.FormFile, Vcl.CommandServer, Vcl.Events,
-  Vcl.TabStyleRenderer, Vcl.TextEditor.Diff, Vcl.Controls, Vcl.Dock.Types, Vcl.Samples.Spin, Insight.Lexer, Vcl.Inspector.Rtti, System.Lang,
+  Vcl.TabStyleRenderer, Vcl.TextEditor.Diff, Vcl.Controls, Vcl.Dock.Types, Vcl.Samples.Spin, Insight.Lexer, Insight.Scopes, Vcl.Inspector.Rtti, System.Lang,
   Vcl.Themes, Vcl.Color, Vcl.InputDialog, Vcl.Inspector.Dialogs, Vcl.ActionList, Vcl.ShortCuts, Insight.Format, LumiFormat,
   Vcl.MarkdownViewer, Vcl.LogViewer, System.Process, Vcl.Svg, Vcl.Glyphs, Vcl.FormFile.Design,
   System.Async, System.AtomicFile, System.Hash, Net.Http.Proxy, Net.Http.Client, Net.HttpRequest, Vcl.Shell.DragFiles, Vcl.TextEditor.KeyCommands, Insight.Syntax, Insight.Inspections, Vcl.TextEditor.CodeFolding.Ranges, IdeThemes, IdeStrings, IdeLanguageTexts,
@@ -15454,6 +15455,135 @@ end;
 
 function MemberType(AMember: TOutlineNode): string; forward;
 
+{ the type of the parameter numbered ANumber (from 0) in "(A, B: T; const C: U = 1)..."; '' when there is none }
+function ParameterTypeAt(const ADetail: string; ANumber: Integer): string;
+begin
+  Result := '';
+  var Open := Pos('(', ADetail);
+  if Open = 0 then
+    Exit;
+  var Locals := RoutineLocals(['procedure X' + Copy(ADetail, Open, MaxInt) + ';'], 1, 1);
+  if ANumber < Length(Locals) then
+    Result := Locals[ANumber].TypeText;
+end;
+
+{ the arguments of "TFunc<A, TList<B>, C>" }
+function TypeArguments(const AType: string): TArray<string>;
+begin
+  Result := nil;
+  var Depth := 0;
+  var Argument := '';
+  for var I := Pos('<', AType) + 1 to Length(AType) do
+  begin
+    var Ch := AType[I];
+    if (Depth = 0) and CharInSet(Ch, [',', '>']) then
+    begin
+      Result := Result + [Trim(Argument)];
+      Argument := '';
+      if Ch = '>' then
+        Exit;
+      Continue;
+    end;
+    if Ch = '<' then
+      Inc(Depth)
+    else if Ch = '>' then
+      Dec(Depth);
+    Argument := Argument + Ch;
+  end;
+end;
+
+{ the type of a lambda's parameter, from what the lambda goes to: an event or a variable it is assigned to, or the
+  parameter of the routine it is an argument of. '' when that is not known (the type parameters of a generic class) }
+function TIdeShell.LambdaParameterType(const AContext: TCodeContext; const ALocal: TLocalDeclaration): string;
+begin
+  Result := '';
+  var Text := string.Join(#10, AContext.Lines);
+  var Tokens := Tokenize(Text);
+  var Name := TokenIndexAt(Tokens, ALocal.Line, ALocal.Column);
+  if Name < 1 then
+    Exit;
+  { the lambda's first token, and which of its names this is }
+  var Start := Name;
+  var Number := 0;
+  while (Start > 1) and (LambdaArrow(Tokens, Start) < 0) do
+  begin
+    Dec(Start);
+    if Tokens[Start].IsWord(',') then
+      Inc(Number);
+  end;
+  var Target := '';
+  if Tokens[Start - 1].IsWord(':=') and not IsArgumentName(Tokens, Start - 2) then
+    Target := ChainTypeIn(AContext, ChainBefore(Text.Substring(0, Tokens[Start - 1].Offset).TrimRight + ' ', Text.Substring(0, Tokens[Start - 1].Offset).TrimRight.Length + 1), ALocal.Line - 1)
+  else
+  begin
+    { the call around it, the argument's number or name }
+    var Argument := 0;
+    var Named := if Tokens[Start - 1].IsWord(':=') then Tokens[Start - 2].Text else '';
+    var Depth := 0;
+    var Open := Start - 1;
+    while Open > 0 do
+    begin
+      if Tokens[Open].IsWord(')') or Tokens[Open].IsWord(']') then
+        Inc(Depth)
+      else if Tokens[Open].IsWord('(') or Tokens[Open].IsWord('[') then
+      begin
+        if Depth = 0 then
+          Break;
+        Dec(Depth);
+      end
+      else if (Depth = 0) and Tokens[Open].IsWord(',') then
+        Inc(Argument)
+      else if (Depth = 0) and Tokens[Open].IsWord(';') then
+        Exit;
+      Dec(Open);
+    end;
+    if (Open < 1) or not Tokens[Open].IsWord('(') then
+      Exit;
+    var Chain := ChainBefore(Text, Tokens[Open].Offset + 1);
+    var Dot := Chain.LastIndexOf('.');
+    var Member: TOutlineNode := nil;
+    if Dot > 0 then
+      Member := MemberOfIn(AContext, ChainTypeIn(AContext, Copy(Chain, 1, Dot), ALocal.Line - 1), Copy(Chain, Dot + 2, MaxInt))
+    else
+      for var Outline in AContext.Known do
+        for var I := 0 to Outline.Root.Count - 1 do
+          if (Member = nil) and (Outline.Root[I].Kind = okRoutine) and SameText(Outline.Root[I].Name, Chain) then
+            Member := Outline.Root[I];
+    if Member = nil then
+      Exit;
+    if Named <> '' then
+      for var Parameter in RoutineLocals(['procedure X' + Member.Detail + ';'], 1, 1) do
+        if SameText(Parameter.Name, Named) then
+          Target := Parameter.TypeText;
+    if Target = '' then
+      Target := ParameterTypeAt(Member.Detail, Argument);
+  end;
+  Target := Trim(Target);
+  { TFunc<A, B, TResult>, TProc<A>, TPredicate<A>, TComparison<A>: the arguments in their order }
+  var Less := Pos('<', Target);
+  if Less > 0 then
+  begin
+    var Arguments := TypeArguments(Target);
+    if Arguments = nil then
+      Exit;
+    if SameText(Copy(Target, 1, Less - 1), 'TComparison') then
+      Number := 0;
+    Exit(if Number < Length(Arguments) then Arguments[Number] else '');
+  end;
+  { the heading of a procedural type, here or by its name }
+  if Target.ToLower.Contains('procedure') or Target.ToLower.Contains('function') then
+    Exit(ParameterTypeAt(Target, Number));
+  for var Outline in AContext.Known do
+  begin
+    var Found := Outline.FindType(Target);
+    if Assigned(Found) then
+      Exit(ParameterTypeAt(Found.Detail, Number));
+  end;
+  { TNotifyEvent is in a unit that is not read for every project }
+  if SameText(Target, 'TNotifyEvent') and (Number = 0) then
+    Result := 'TObject';
+end;
+
 function TIdeShell.TypeNameIn(const AContext: TCodeContext; const AName: string; ALine: Integer): string;
 begin
   Result := '';
@@ -15495,6 +15625,8 @@ begin
       Continue;
     if Local.TypeText <> '' then
       Exit(Local.TypeText);
+    if Local.Kind = lkLambda then
+      Exit(LambdaParameterType(AContext, Local));
     var Rest := Trim(Copy(AContext.Lines[Local.Line - 1], Local.Column + Length(Local.Name), MaxInt));
     { its own declaration's line: nothing before it tells more }
     if not Rest.StartsWith(':=') then

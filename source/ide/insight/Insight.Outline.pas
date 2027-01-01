@@ -72,10 +72,10 @@ function ParseOutline(const AText: string): TOutline;
 function IsCaseExpression(const ATokens: TArray<TToken>; AAt: Integer): Boolean;
 
 type
-  TLocalKind = (lkParameter, lkVar, lkConst, lkInlineVar);
+  TLocalKind = (lkParameter, lkVar, lkConst, lkInlineVar, lkLambda);
 
   { a parameter or local of a routine: its name, where it is declared (line and column from 1), its kind and its
-    type as written ('' when an inline var takes it from its value) }
+    type as written ('' when an inline var takes it from its value, and for a lambda's parameter) }
   TLocalDeclaration = record
     Name: string;
     Line, Column: Integer;
@@ -85,7 +85,7 @@ type
 
 { the parameters and locals of the routine whose text is lines AFirst..ALast of ALines (from 1): its heading's
   parameters, the var and const sections before its begin (a nested routine's too), the inline vars and consts of
-  its body; in the order they are declared }
+  its body, the parameters of its lambdas; in the order they are declared }
 function RoutineLocals(const ALines: TArray<string>; AFirst, ALast: Integer): TArray<TLocalDeclaration>;
 
 type
@@ -1236,6 +1236,21 @@ begin
       end;
 
       Inc(At);
+    end
+    else if (Depth > 0) and (LambdaArrow(Tokens, At) > 0) then
+    begin
+      { a lambda's names: their types are those of what it goes to }
+      for var Name := At to LambdaArrow(Tokens, At) do
+        if Tokens[Name].Kind = tkIdentifier then
+        begin
+          var Local := Default(TLocalDeclaration);
+          Local.Name := Tokens[Name].Text;
+          Local.Line := FirstLine + Tokens[Name].Line - 1;
+          Local.Column := Tokens[Name].Column;
+          Local.Kind := lkLambda;
+          Result := Result + [Local];
+        end;
+      At := LambdaArrow(Tokens, At) + 1;
     end
     else if (Depth > 0) and (Token.IsWord('var') or Token.IsWord('const')) and (Tokens[At + 1].Kind = tkIdentifier) then
     begin
