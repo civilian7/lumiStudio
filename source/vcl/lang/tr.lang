@@ -1367,6 +1367,7 @@ Data.Sql.Connection.Common.SNotBlobColumn=Bu bir BLOB sütunu değil: %s. Normal
 Data.Sql.Firebird.Client.SFirebirdClientMissing=Firebird istemci kitaplığı (%s) bulunamadı. Programın klasörüne koyun ya da yolunu Params'ın client seçeneğine yazın. Bakılan yerler: %s
 Data.Sql.Firebird.Client.SFirebirdClientUnfit=Bu bir Firebird istemci kitaplığı değil ya da çok eski (%s yok): %s
 Data.Sql.Firebird.Database.SFirebirdBadAddress=Bir Firebird adresi değil ya da veritabanının adı yok: %s
+Data.Sql.Firebird.Database.SFirebirdEncryptionDirect=encryption=required yalnızca program istemci kitaplığı olmadan sunucuya doğrudan bağlandığında çalışır. Params'tan client'ı silin ve Server'ı yazın
 Data.Sql.Firebird.Database.SFirebirdNotOpen=Firebird veritabanı açık değil
 Data.Sql.Firebird.Statement.SFirebirdArrayParam=%s parametresi bir dizidir ve değer almaz
 Data.Sql.Firebird.Statement.SFirebirdComparedDecimals=%s parametresinin değeri %s, %s ile karşılaştırılıyor: sunucu onu bu ondalıklara yuvarlar ve başka bir değerle karşılaştırır. Önce yuvarlayın ya da cast(:%0:s as numeric(18,%3:d)) yazın
@@ -1376,6 +1377,12 @@ Data.Sql.Firebird.Statement.SFirebirdParamCount=İfade %d parametre alıyor, anc
 Data.Sql.Firebird.Statement.SFirebirdParamTooLong=%s parametresinin değeri çok uzun: %d bayt. BLOB olmayan yerlere %d bayt gönderilebilir
 Data.Sql.Firebird.Statement.SFirebirdTimeout=İfade süre sınırı (%d ms) içinde bitmedi ve durduruldu
 Data.Sql.Firebird.Statement.SFirebirdTransactionSql=Bu ifade bir işlem başlatır ya da bitirir. BeginTransaction, Commit ve Rollback kullanın
+Data.Sql.Firebird.Wire.SFirebirdClosed=sunucu bağlantıyı kapattı
+Data.Sql.Firebird.Wire.SFirebirdConnectFailed=%s Firebird sunucusuna (bağlantı noktası %d) bağlanılamıyor: %s
+Data.Sql.Firebird.Wire.SFirebirdLoginPlugin=Sunucu, desteklenmeyen %s oturum açma yöntemini istiyor
+Data.Sql.Firebird.Wire.SFirebirdLost=Firebird sunucusuyla bağlantı koptu: %s
+Data.Sql.Firebird.Wire.SFirebirdNoEncryption=Sunucuyla şifreli bağlantı kurulamadığı için bağlanılmadı: Params'ta encryption=required var
+Data.Sql.Firebird.Wire.SFirebirdProtocol=Firebird sunucusunun yanıtı anlaşılamadı (%d)
 Data.Sql.ModifySql.SModifyNoTable=SELECT tek bir tabloyu okumalıdır
 Data.Sql.ModifySql.SModifyNoColumns=Sütun adları bilinmiyor - önce çalıştırın
 Data.Sql.ModifySql.SModifyNoKey=UPDATE ve DELETE yapılmadı: SELECT'te tek bir satırı tanımlayan sütun yok (birincil anahtar veya NOT NULL sütunlardan oluşan benzersiz dizin). Bunları KeyFields'e yazın

@@ -1353,6 +1353,7 @@ Data.Sql.Connection.Common.SNotBlobColumn=Esta não é uma coluna BLOB: %s. Leia
 Data.Sql.Firebird.Client.SFirebirdClientMissing=A biblioteca cliente do Firebird (%s) não foi encontrada. Coloque-a na pasta do programa ou informe o caminho na opção client de Params. Locais pesquisados: %s
 Data.Sql.Firebird.Client.SFirebirdClientUnfit=Não é uma biblioteca cliente do Firebird ou é antiga demais (não tem %s): %s
 Data.Sql.Firebird.Database.SFirebirdBadAddress=Não é um endereço do Firebird ou não informa o banco de dados: %s
+Data.Sql.Firebird.Database.SFirebirdEncryptionDirect=encryption=required só funciona quando o programa se conecta diretamente ao servidor, sem a biblioteca cliente. Remova client de Params e informe Server
 Data.Sql.Firebird.Database.SFirebirdNotOpen=O banco de dados Firebird não está aberto
 Data.Sql.Firebird.Statement.SFirebirdArrayParam=O parâmetro %s é um array e não aceita valor
 Data.Sql.Firebird.Statement.SFirebirdComparedDecimals=O valor do parâmetro %s, %s, é comparado com %s: o servidor o arredondaria para essas casas decimais e compararia outro valor. Arredonde-o antes ou escreva cast(:%0:s as numeric(18,%3:d))
@@ -1362,6 +1363,12 @@ Data.Sql.Firebird.Statement.SFirebirdParamCount=O comando tem %d parâmetros, ma
 Data.Sql.Firebird.Statement.SFirebirdParamTooLong=O valor do parâmetro %s é longo demais: %d bytes. Onde não há um BLOB podem ser enviados %d bytes
 Data.Sql.Firebird.Statement.SFirebirdTimeout=O comando não terminou dentro do tempo limite (%d ms) e foi interrompido
 Data.Sql.Firebird.Statement.SFirebirdTransactionSql=Este comando inicia ou encerra uma transação. Use BeginTransaction, Commit e Rollback
+Data.Sql.Firebird.Wire.SFirebirdClosed=o servidor fechou a conexão
+Data.Sql.Firebird.Wire.SFirebirdConnectFailed=Não foi possível conectar ao servidor Firebird %s (porta %d): %s
+Data.Sql.Firebird.Wire.SFirebirdLoginPlugin=O servidor exige o método de login %s, que não é suportado
+Data.Sql.Firebird.Wire.SFirebirdLost=A conexão com o servidor Firebird foi perdida: %s
+Data.Sql.Firebird.Wire.SFirebirdNoEncryption=Não é possível uma conexão criptografada com o servidor, por isso nenhuma foi feita: Params tem encryption=required
+Data.Sql.Firebird.Wire.SFirebirdProtocol=A resposta do servidor Firebird não pôde ser entendida (%d)
 Data.Sql.ModifySql.SModifyNoTable=O SELECT deve ler uma única tabela
 Data.Sql.ModifySql.SModifyNoColumns=Os nomes das colunas não são conhecidos - execute-o primeiro
 Data.Sql.ModifySql.SModifyNoKey=UPDATE e DELETE não foram gerados: o SELECT não tem colunas que identifiquem uma única linha (chave primária ou índice único de colunas NOT NULL). Informe-as em KeyFields

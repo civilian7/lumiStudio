@@ -1357,7 +1357,8 @@ begin
       begin
         AddOption('charset', 'UTF8;WIN1252;WIN1254;ISO8859_1;KSC_5601;NONE');
         AddOption('role');
-        AddOption('client');
+        AddOption('client', 'library');
+        AddOption('encryption', 'required');
         AddOption('isolation', 'read committed;snapshot');
         AddOption('locktimeout');
       end;

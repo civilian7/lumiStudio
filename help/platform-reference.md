@@ -801,19 +801,27 @@ by one, a call to the server for each.
 
 ## Firebird
 
-`Driver = dbFirebird` opens Firebird 2.5 and later through its client library, which must be of the same
-bitness as the program: a 64-bit `fbclient.dll` on Windows, `libfbclient.so.2` on Linux. It is not part of the
-platform. It is looked for beside the program, then in the Firebird installed on the PC, then where the system
-looks; the option `client` gives a path instead. A server of 3.0 or later wants a client of 3.0 or later.
+`Driver = dbFirebird` opens Firebird 2.5 and later. The program talks to the server itself: no client library is
+needed, on Windows nor on Linux.
 
 `Server` and `Port` (3050) say where the server is, `DatabaseName` the path of the file on that server or an
-alias. Without a server the client library opens the file itself.
+alias.
+
+The connection is encrypted when the server can, which is from 3.0 on. Such a server never sees the password.
+2.5 gets a weak hash of it and encrypts nothing: use it only in a network you trust. `encryption=required`
+refuses a server that does not encrypt, before anything of the password is sent.
+
+The client library (`fbclient.dll`, on Linux `libfbclient.so.2`) is used in two cases: when there is no server,
+since the library then opens the file itself, and when `client` asks for it. It is not part of the platform, must
+be a 64-bit one, and should be as new as the server. `client=library` looks for it beside the program, then in the
+Firebird installed on the PC, then where the system looks; any other value is its path.
 
 | Line of `Params` | |
 |---|---|
 | `charset` | the character set of the connection, `UTF8` by default |
 | `role` | the SQL role |
-| `client` | the path of the client library |
+| `client` | `library` or the path of the client library: goes through it |
+| `encryption` | `required`: only an encrypted connection |
 | `isolation` | `snapshot`: a transaction sees what was there when it began. Read committed otherwise |
 | `locktimeout` | seconds a statement waits for a row of another transaction; 0 until that one ends, -1 not at all |
 
@@ -828,7 +836,8 @@ Brazilian program, say, write `charset=WIN1252`.
 - Unlike the server, the driver does not round a parameter without a word: a fraction for a whole number, or a
   decimal compared with a column of fewer decimals, is an error.
 - 2.5 has no `BOOLEAN` and no numbered columns: write a trigger, or give the key yourself.
-- Events, arrays and services (backup, users) are not supported.
+- Events, arrays and services (backup, users) are not supported, nor the compression of the wire.
+- Without the client library the words of an error are the driver's own. Go by `SqlState`, not by the words.
 
 `TFirebirdDatabase.CreateNew` (unit `Data.Sql.Firebird.Database`) makes a new database file.
 

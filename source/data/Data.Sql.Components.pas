@@ -475,7 +475,7 @@ type
     ///   Other settings passed to the driver, one <c>name=value</c> per line. E.g. PostgreSQL, MySQL
     ///   <c>sslmode=require</c>; SQL Server, ODBC <c>driver=ODBC Driver 18 for SQL Server</c>,
     ///   <c>trusted_connection=yes</c>; Firebird <c>charset=WIN1252</c>, <c>role=NAME</c>,
-    ///   <c>client=C:\Firebird\fbclient.dll</c>, <c>isolation=snapshot</c>.
+    ///   <c>encryption=required</c>, <c>isolation=snapshot</c>.
     /// </summary>
     property Params: TStrings read FParams write SetParams;
     /// <summary>

@@ -3,6 +3,7 @@
 { The Firebird driver against a real server. Without arguments only what needs neither server nor client library is
   checked. With arguments the rest is, in a new database it makes and drops:
     DbFirebirdTest <client library> <host> <port> <folder on the server> <user> <password>
+  <client library> is a path, "library" for the one that is found, or "direct" for none.
   An empty host ("") opens the file with the engine in the client library (embedded).
   Prints one "ok ..." or "FAIL ..." line per check. }
 
@@ -14,6 +15,7 @@ uses
   System.Classes,
   System.Diagnostics,
   System.Variants,
+  System.Crypt,
   Data.DB,
   Data.FmtBcd,
   Data.Sql.Provider,
@@ -22,7 +24,12 @@ uses
   Data.Sql.ActualNames,
   Data.Sql.Manager,
   Data.Sql.Firebird.Types,
+  Data.Sql.Firebird.Link,
   Data.Sql.Firebird.Client,
+  Data.Sql.Firebird.Wire,
+  Data.Sql.Firebird.Socket,
+  Data.Sql.Firebird.Crypto,
+  Data.Sql.Firebird.Errors,
   Data.Sql.Firebird.Statement,
   Data.Sql.Firebird.Database,
   Data.Sql.Firebird.Dialect,
@@ -121,6 +128,20 @@ begin
   Same(TActualNames.Fold('Order_1', 'firebird'), 'ORDER_1', 'a name without quotes is in capitals');
 end;
 
+{ what the direct connection has of its own, against known answers }
+procedure CheckCrypto;
+begin
+  Same(FirebirdLegacyHash('masterkey') + FirebirdLegacyHash('masterke'), 'QP3LMZ/MJh.QP3LMZ/MJh.', 'the password of 2.5');
+  var Cipher := autofree TFirebirdArc4.Create(TEncoding.ASCII.GetBytes('Key'));
+  var Bytes := TEncoding.ASCII.GetBytes('Plaintext');
+  Cipher.Process(PByte(Bytes), 4);
+  Cipher.Process(PByte(Bytes) + 4, 5);
+  Same(TCrypt.HexEncode(Bytes).ToUpper, 'BBF316E8D940AF0AD3', 'Arc4');
+  Same(FirebirdErrorText(335544580, nil) + '|' + FirebirdSqlState(335544580) + '|' + FirebirdErrorText(335544665, ['K@2', 'T']),
+    'table unknown|42S02|violation of PRIMARY or UNIQUE KEY constraint "K@2" on table "T"', 'the words of an error');
+  Same(FirebirdErrorText(1, ['a', 'b']) + FirebirdSqlState(1), 'Firebird error 1: a, bHY000', 'and of one nobody knows');
+end;
+
 procedure CheckMissingClient;
 begin
   var Message := ErrorOf(
@@ -136,8 +157,8 @@ end;
 function Address(const AFile, AOptions: string): string;
 begin
   Result := 'firebird://' + User + '@' + (if Host = '' then '' else Host + ':' + IntToStr(Port)) + '/' +
-    (Folder + AFile).Replace(':', '%3A').Replace('\', '%5C').Replace(' ', '%20') + '?client=' + ClientPath.Replace('\', '%5C').Replace(':', '%3A') +
-    (if AOptions = '' then '' else '&' + AOptions);
+    (Folder + AFile).Replace(':', '%3A').Replace('\', '%5C').Replace(' ', '%20') + '?' +
+    (if ClientPath = '' then '' else 'client=' + ClientPath.Replace('\', '%5C').Replace(':', '%3A') + '&') + AOptions;
 end;
 
 function Connect(const AFile: string; const AOptions: string = ''): TDatabase;
@@ -151,7 +172,8 @@ begin
     Result.DatabaseName := Folder + AFile;
     Result.UserName := User;
     Result.Password := Password;
-    Result.Params.Add('client=' + ClientPath);
+    if ClientPath <> '' then
+      Result.Params.Add('client=' + ClientPath);
     if AOptions <> '' then
       Result.Params.Add(AOptions);
     Result.Pooling.Enabled := False;
@@ -658,7 +680,7 @@ begin
     var Params: TFirebirdConnectionParams;
     ParseFirebirdURI(Address(FileName, ''), Params);
     Params.Password := Password;
-    TFirebirdSession.Create(NewClientLink(ClientPath), Params, False, [dpbSetDialect, 1, 1]).Free;
+    TFirebirdSession.Create(if ClientPath = '' then NewDirectLink else NewClientLink(ClientPath), Params, False, [dpbSetDialect, 1, 1]).Free;
 
     var Database := Connect(FileName);
     try
@@ -687,6 +709,83 @@ begin
   finally
     DropDatabase(FileName);
   end;
+end;
+
+{ the direct connection: its login and encryption, rows that are asked for while others are still coming, big BLOBs }
+procedure CheckDirect(const AFile: string);
+begin
+  if Major >= 3 then
+  begin
+    var Secure := Connect(AFile, 'encryption=required');
+    try
+      var About := Secure.Connection.QueryStr('select mon$auth_method from mon$attachments where mon$attachment_id = current_connection');
+      if Major >= 4 then
+        About := About + ' ' + Secure.Connection.QueryStr('select rdb$get_context(''SYSTEM'', ''WIRE_CRYPT_PLUGIN'') from rdb$database');
+      WriteLn('   ', About);
+      Check(About.StartsWith('Srp') and ((Major < 4) or About.Contains('ChaCha') or About.Contains('Arc4')), 'the login and the encryption', About);
+      Same(Secure.Connection.QueryStr('select rdb$get_context(''SYSTEM'', ''WIRE_ENCRYPTED'') from rdb$database'), 'TRUE', 'the connection is encrypted');
+    finally
+      Secure.Free;
+    end;
+  end
+  else
+    Check(ErrorOf(procedure begin Connect(AFile, 'encryption=required').Free; end).Contains('encryption=required'), 'a server that cannot encrypt is refused');
+
+  var Params: TFirebirdConnectionParams;
+  ParseFirebirdURI(Address(AFile, ''), Params);
+  Params.Password := Password;
+  var Session := TFirebirdSession.Create(NewDirectLink, Params, False, nil);
+  try
+    var Transaction := Session.StartTransaction([3, 9, 15, 17, 6]);
+    var First := TFirebirdStatement.Create(Session, Transaction, 'select id, name from many order by id');
+    var Second := TFirebirdStatement.Create(Session, Transaction, 'select id from many order by id desc');
+    First.Execute(nil);
+    Second.Execute(nil);
+    var Good := 0;
+    for var I := 0 to 4999 do
+      if First.Next and Second.Next and (First.Text(0) = IntToStr(I)) and (First.Text(1) = 'row ' + IntToStr(I)) and
+        (Second.Text(0) = IntToStr(49999 - I)) then
+        Inc(Good);
+    Check(Good = 5000, 'two statements by turns', IntToStr(Good));
+    { the rest of the rows is thrown away }
+    First.Free;
+    Second.Free;
+
+    { the second row divides by zero: the first is good, and the error is that statement's }
+    First := TFirebirdStatement.Create(Session, Transaction, 'select 10 / (1 - id) from many where id < 3 order by id');
+    First.Execute(nil);
+    Check(First.Next and (First.Text(0) = '10'), 'a row before an error');
+    Second := TFirebirdStatement.Create(Session, Transaction, 'select 1 from rdb$database');
+    Second.Execute(nil);
+    Check(Second.Next, 'another statement is not hurt by it');
+    Second.Free;
+    Check(ErrorOf(procedure begin First.Next; end).Contains('division by zero'), 'the error comes with its row');
+    First.Free;
+
+    var Big: TBytes;
+    SetLength(Big, 5000000);
+    for var I := 0 to High(Big) do
+      Big[I] := Byte(I * 31 + I shr 11);
+    var Watch := TStopwatch.StartNew;
+    var Id := Session.WriteBlob(Transaction, Big);
+    var Back := Session.ReadBlob(Transaction, Id, 0, -1);
+    WriteLn('   ', Watch.ElapsedMilliseconds, ' ms for a BLOB of 5 MB there and back');
+    Check((Length(Back) = Length(Big)) and CompareMem(PByte(Back), PByte(Big), Length(Big)), 'a BLOB of 5 MB');
+    Check(Session.ReadBlob(Transaction, Session.WriteBlob(Transaction, nil), 0, -1) = nil, 'an empty BLOB');
+    Session.EndTransaction(Transaction, True);
+  finally
+    Session.Free;
+  end;
+
+  var Watch := TStopwatch.StartNew;
+  for var I := 1 to 10 do
+    Connect(AFile).Free;
+  WriteLn('   ', Watch.ElapsedMilliseconds div 10, ' ms for a login');
+  var KeptPort := Port;
+  Port := 1;
+  var Message := ErrorOf(procedure begin Connect(AFile).Free; end);
+  Port := KeptPort;
+  Check(Message.Contains(Host), 'no server there', Message);
 end;
 
 { the server ends the connection: the program is told, and can connect again }
@@ -731,6 +830,8 @@ begin
       {$IFDEF WINDOWS}
       CheckExcel(Database);
       {$ENDIF}
+      if (ClientPath = '') and (Host <> '') then
+        CheckDirect(FileName);
       CheckLostConnection(FileName);
     finally
       Database.Free;
@@ -771,10 +872,11 @@ begin
   try
     CheckAddresses;
     CheckDialect;
+    CheckCrypto;
     CheckMissingClient;
     if ParamCount >= 6 then
     begin
-      ClientPath := ParamStr(1);
+      ClientPath := if ParamStr(1) = 'direct' then '' else ParamStr(1);
       Host := ParamStr(2);
       Port := StrToInt(ParamStr(3));
       Folder := IncludeTrailingPathDelimiter(ParamStr(4));

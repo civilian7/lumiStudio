@@ -1,6 +1,6 @@
 ﻿/// <summary>
 ///   What the Firebird driver asks of the way to the server, whatever that way is: attach, transactions, statements, blobs.
-///   <c>Data.Sql.Firebird.Client</c> goes through the client library.
+///   <c>Data.Sql.Firebird.Wire</c> talks to the server itself, <c>Data.Sql.Firebird.Client</c> goes through the client library.
 /// </summary>
 unit Data.Sql.Firebird.Link;
 

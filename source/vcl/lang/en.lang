@@ -2509,6 +2509,7 @@ Data.Sql.Connection.Common.SNotBlobColumn=This is no BLOB column: %s. Read a tex
 Data.Sql.Firebird.Client.SFirebirdClientMissing=The Firebird client library (%s) was not found. Put it in the folder of the program, or its path in the option client of Params. Looked in: %s
 Data.Sql.Firebird.Client.SFirebirdClientUnfit=This is not a Firebird client library, or it is too old (it has no %s): %s
 Data.Sql.Firebird.Database.SFirebirdBadAddress=Not a Firebird address, or it names no database: %s
+Data.Sql.Firebird.Database.SFirebirdEncryptionDirect=encryption=required works only when the program talks to the server itself, without the client library. Delete client from Params and set Server
 Data.Sql.Firebird.Database.SFirebirdNotOpen=The Firebird database is not open
 Data.Sql.Firebird.Statement.SFirebirdArrayParam=Parameter %s is an array and takes no value
 Data.Sql.Firebird.Statement.SFirebirdComparedDecimals=The value of parameter %s, %s, is compared with %s: the server would round it to those decimals and compare another value. Round it first, or write cast(:%0:s as numeric(18,%3:d))
@@ -2518,6 +2519,12 @@ Data.Sql.Firebird.Statement.SFirebirdParamCount=The statement takes %d parameter
 Data.Sql.Firebird.Statement.SFirebirdParamTooLong=The value of parameter %s is too long: %d bytes. Where there is no BLOB, %d bytes can be sent
 Data.Sql.Firebird.Statement.SFirebirdTimeout=The statement did not end within its time limit (%d ms) and was stopped
 Data.Sql.Firebird.Statement.SFirebirdTransactionSql=This statement begins or ends a transaction. Use BeginTransaction, Commit and Rollback
+Data.Sql.Firebird.Wire.SFirebirdClosed=the server closed the connection
+Data.Sql.Firebird.Wire.SFirebirdConnectFailed=Cannot connect to the Firebird server %s (port %d): %s
+Data.Sql.Firebird.Wire.SFirebirdLoginPlugin=The server asks for the login method %s, which is not supported
+Data.Sql.Firebird.Wire.SFirebirdLost=The connection to the Firebird server was lost: %s
+Data.Sql.Firebird.Wire.SFirebirdNoEncryption=No encrypted connection to the server is possible, so none was made: Params has encryption=required
+Data.Sql.Firebird.Wire.SFirebirdProtocol=The answer of the Firebird server cannot be understood (%d)
 Data.Sql.ModifySql.SModifyNoTable=The SELECT must read a single table
 Data.Sql.ModifySql.SModifyNoColumns=The column names are not known - run it first
 Data.Sql.ModifySql.SModifyNoKey=UPDATE and DELETE were not made: the SELECT has no columns that name one row (a primary key, or a unique index of NOT NULL columns). Write them in KeyFields

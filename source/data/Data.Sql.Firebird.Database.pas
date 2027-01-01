@@ -18,6 +18,7 @@ uses
 
 resourcestring
   SFirebirdNotOpen = 'Firebird 데이터베이스가 열려 있지 않습니다';
+  SFirebirdEncryptionDirect = 'encryption=required 는 클라이언트 라이브러리 없이 서버에 직접 연결할 때만 쓸 수 있습니다. Params 에서 client 를 지우고 Server 를 적으세요';
   SFirebirdBadAddress = 'Firebird 주소가 아니거나 데이터베이스 이름이 없습니다: %s';
 
 type
@@ -30,6 +31,7 @@ type
     FTimeoutMs: Integer;
     { Interrupt comes from another thread, while Close may free the session }
     FLock: TObject;
+    function NewLink: IFirebirdLink;
     procedure OpenSession(const AURI, APassword: string; ACreate: Boolean; const ACreateDpb: TBytes);
     function GetConnected: Boolean;
     function GetBroken: Boolean;
@@ -97,6 +99,7 @@ uses
   Data.Sql.Connection.Common,
   Data.Sql.DialectVersion,
   Data.Sql.Redact,
+  Data.Sql.Firebird.Wire,
   Data.Sql.Firebird.Client;
 {$ENDREGION}
 
@@ -131,6 +134,16 @@ begin
   Result := if FParams.Database = '' then '' else BuildFirebirdURI(FParams);
 end;
 
+function TFirebirdDatabase.NewLink: IFirebirdLink;
+begin
+  if (FParams.Host <> '') and (FParams.ClientLibrary = '') then
+    Exit(NewDirectLink(FParams.RequireEncryption));
+  { whether the library encrypts is its own matter, and an old one cannot be told to }
+  if FParams.RequireEncryption then
+    raise EFirebirdError.Create(0, '', SRes(@SFirebirdEncryptionDirect));
+  Result := NewClientLink(if SameText(FParams.ClientLibrary, 'library') then '' else FParams.ClientLibrary);
+end;
+
 procedure TFirebirdDatabase.OpenSession(const AURI, APassword: string; ACreate: Boolean; const ACreateDpb: TBytes);
 begin
   Close;
@@ -141,7 +154,7 @@ begin
 
   var Opened: TFirebirdSession;
   try
-    Opened := TFirebirdSession.Create(NewClientLink(FParams.ClientLibrary), FParams, ACreate, ACreateDpb);
+    Opened := TFirebirdSession.Create(NewLink, FParams, ACreate, ACreateDpb);
   except
     on E: EFirebirdError do
     begin
@@ -780,7 +793,7 @@ end;
 {$ENDREGION}
 
 var
-  DatabaseTexts: array[0..1] of TResStringItem;
+  DatabaseTexts: array[0..2] of TResStringItem;
 
 initialization
   DatabaseTexts[0].Res := @SFirebirdNotOpen; DatabaseTexts[0].Name := 'SFirebirdNotOpen';

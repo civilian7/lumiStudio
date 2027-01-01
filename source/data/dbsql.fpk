@@ -1,9 +1,9 @@
-package dbsql;
+﻿package dbsql;
 
 { The database components (SC's, Data.Sql.*): TDatabase opens SQLite, PostgreSQL, MySQL/MariaDB, Oracle, SQL Server,
   ODBC and Firebird by its Driver property; TQuery and TTable work the same on each. The memory dataset under them, the
   connection pool, transactions. Each driver is a native library of the platform's (third_party\src\db), loaded
-  at its first call, but Firebird's, which is its own client library: a program that never opens Oracle needs no Oracle client. Run-only. }
+  at its first call, but Firebird's, which speaks to the server without one (or through Firebird's own client library): a program that never opens Oracle needs no Oracle client. Run-only. }
 {$RUNONLY}
 {$I package.inc}
 
@@ -69,6 +69,10 @@ contains
   Data.Sql.Odbc.Provider,
   Data.Sql.Firebird.Types,
   Data.Sql.Firebird.Link,
+  Data.Sql.Firebird.Errors,
+  Data.Sql.Firebird.Socket,
+  Data.Sql.Firebird.Crypto,
+  Data.Sql.Firebird.Wire,
   Data.Sql.Firebird.Client,
   Data.Sql.Firebird.Statement,
   Data.Sql.Firebird.Database,

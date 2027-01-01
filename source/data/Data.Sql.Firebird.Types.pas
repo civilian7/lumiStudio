@@ -14,7 +14,7 @@ const
   FirebirdDefaultPort = 3050;
 
 type
-  /// <summary>An error the Firebird server or its client library told.</summary>
+  /// <summary>An error of the Firebird server, or of the way to it.</summary>
   EFirebirdError = class(Exception)
   private
     FGdsCode: Integer;
@@ -30,8 +30,8 @@ type
 
   /// <summary>The parts of <c>firebird://user:password@host:port/database?name=value</c>.</summary>
   /// <remarks>
-  ///   Without a host the client library opens the file itself (embedded) or finds the server of this PC. The database is
-  ///   a path as the server sees it, or an alias.
+  ///   With a host the driver talks to the server itself, unless <c>client</c> is given. Without one the client library
+  ///   opens the file (embedded) or finds the server of this PC. The database is a path as the server sees it, or an alias.
   /// </remarks>
   TFirebirdConnectionParams = record
     Host: string;
@@ -44,8 +44,12 @@ type
     /// <summary><c>charset</c>: the character set of the session, UTF8 when it is not given. It is also how text of a
     ///   column with the character set NONE is read and written; without it such text is taken as this PC's ANSI.</summary>
     Charset: string;
-    /// <summary><c>client</c>: the path of the client library.</summary>
+    /// <summary><c>client</c>: the path of a client library to go through; <c>library</c>: the one that is found. Empty:
+    ///   no library when there is a host.</summary>
     ClientLibrary: string;
+    /// <summary><c>encryption=required</c>: refuses a server that does not encrypt the connection. Only without a client
+    ///   library.</summary>
+    RequireEncryption: Boolean;
     /// <summary><c>isolation=snapshot</c>; read committed otherwise.</summary>
     Snapshot: Boolean;
     /// <summary><c>locktimeout</c>: how many seconds a statement waits for a row another transaction holds. 0: until that
@@ -53,7 +57,7 @@ type
     LockTimeout: Integer;
     /// <summary><c>application_name</c>: the name the server lists for the program (MON$REMOTE_PROCESS).</summary>
     ApplicationName: string;
-    /// <summary>The attachment string of the client library: <c>host/port:database</c>.</summary>
+    /// <summary>What a link attaches to: <c>host/port:database</c>.</summary>
     function AttachName: string;
   end;
 
@@ -182,6 +186,7 @@ begin
       'role': AParams.Role := Value;
       'charset': AParams.Charset := UpperCase(Value.Trim);
       'client': AParams.ClientLibrary := Value;
+      'encryption': AParams.RequireEncryption := SameText(Value.Trim, 'required');
       'isolation': AParams.Snapshot := SameText(Value.Trim, 'snapshot');
       'locktimeout': AParams.LockTimeout := StrToIntDef(Value.Trim, 0);
       'application_name': AParams.ApplicationName := Value;
