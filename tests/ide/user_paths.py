@@ -1284,7 +1284,7 @@ def api_client_expert(ide):
 
 def target_platform(ide):
     """Linux chosen in the status bar, the program built and run there; Windows again from the project tree. Then a
-    program with windows, which Linux refuses. Without a toolchain for Linux or WSL: the choice alone"""
+    program with windows: Linux is not offered, and refused where it was chosen before. Without a toolchain for Linux or WSL: the choice alone"""
     def chosen():
         with open(os.path.join(project, 'Project1.lumiproj'), encoding='utf-8-sig') as f:
             return json.load(f).get('target', '')
@@ -1360,8 +1360,17 @@ end.
     until(lambda: not ide.call('debug.state').get('running'), 10)
     put(forms)
     ide.click(cell())
+    offered = lambda: [r['name'] for r in ide.look() if r['type'] == 'MenuItem' and r['name'].endswith('64비트')]
+    if not until(offered) or 'Linux 64비트' in offered():
+        return 'the platforms offered for a program with windows: %s' % offered()
+    ide.press('Esc')
+    until(lambda: not offered())
+    # chosen while the program had none
+    put(program)
+    ide.click(cell())
     ide.click('Linux 64비트', 'MenuItem')
     until(lambda: chosen() == 'linux64')
+    put(forms)
     ide.press('Ctrl+F9')
     return wrong(until(lambda: 'is not built for Linux' in messages(), 40), 'a program with windows is not refused: ' + messages()[:600])
 
