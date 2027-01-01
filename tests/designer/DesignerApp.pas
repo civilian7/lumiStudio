@@ -398,7 +398,7 @@ begin
   Check((Table.FieldDefs.Find('FullName') <> nil) and (Table.FieldDefs.Find('FullName').Description = 'Full legal name') and
     (Table.FieldByName('FullName').Description = 'Full legal name') and (Table.FieldByName('Active').Description = ''),
     'field def: the description is kept', Table.FieldByName('FullName').Description);
-  Vcl.Db.Design.MakeScreen(Designer, Source, stMasterDetail, ['FullName', 'Active'], True, 1);
+  Vcl.Db.Design.MakeScreen(Designer, Source, stListAbove, ['FullName', 'Active'], True, 1);
   var WizardGrid := Designer.Form.FindComponent('grdCustomers') as TDBGrid;
   var WizardNavigator := Designer.Form.FindComponent('navCustomers') as TDBNavigator;
   var NameInput := Designer.Form.FindComponent('fldFullName') as TControl;
