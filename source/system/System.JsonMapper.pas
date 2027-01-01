@@ -348,7 +348,12 @@ begin
       else
         { a date alone is that day wherever it is read, as in TJsonObject: taken for midnight UTC and moved to local
           time it would be the day before west of Greenwich, and carry hours east of it }
-        Result := TValue.From<TDateTime>(ISO8601ToDate(AVal.Value, Pos('T', AVal.Value) = 0));
+      begin
+        var LText := AVal.Value;
+        { "2026-01-02 10:00:00" has a time too }
+        var LIsDateAlone := (Pos('T', LText) = 0) and (Pos(':', LText) = 0);
+        Result := TValue.From<TDateTime>(ISO8601ToDate(LText, LIsDateAlone));
+      end;
     end
     else if GetTypeData(ATypeInfo).FloatType = ftCurr then
       Result := TValue.From<Currency>(AVal.CurrencyValue)

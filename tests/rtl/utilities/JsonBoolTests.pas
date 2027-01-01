@@ -16,6 +16,7 @@ type
     procedure Mapper_ReadsAndWrites;
     procedure SimpleObject_ReadsAndWrites;
     procedure Mapper_NullIsNoValue;
+    procedure Mapper_DatesAsTJsonObject;
     procedure Mapper_ArraysOfArrays;
   end;
 
@@ -65,6 +66,19 @@ type
   TGrid = record
     Rows: TArray<TArray<Integer>>;
   end;
+
+{ a space for the T changes nothing, and a date alone is that day }
+procedure TJsonBoolTests.Mapper_DatesAsTJsonObject;
+begin
+  for var Text in ['2026-01-02T09:00:00+09:00', '2026-01-02 09:00:00+09:00', '2026-01-02T00:00:00Z', '2026-01-02 00:00:00Z',
+    '2026-01-02T10:00:00', '2026-01-02 10:00:00', '2026-01-02'] do
+  begin
+    var Json := autofree TJsonObject.Parse('{"At":"' + Text + '"}') as TJsonObject;
+    CheckEquals(FormatDateTime('yyyy-mm-dd hh:nn:ss', Json.D['At']),
+      FormatDateTime('yyyy-mm-dd hh:nn:ss', TJsonMapper.FromJson<TNulls>(Json).At), Text);
+  end;
+  CheckTrue(TJsonMapper.FromJson<TNulls>('{"At":"2026-01-02"}').At = EncodeDate(2026, 1, 2), 'a date alone');
+end;
 
 { null in any field is the type's empty value; it was a cast exception, in a record field a nil object }
 procedure TJsonBoolTests.Mapper_NullIsNoValue;
