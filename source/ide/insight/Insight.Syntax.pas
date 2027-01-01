@@ -100,7 +100,7 @@ begin
         Inc(At);
       Continue;
     end;
-    if (Ch = '{') or ((Ch = '(') and (At < Length(AText)) and (AText[At + 1] = '*')) then
+    if (Ch = '{') and not IsBodyBrace(AText, At) or ((Ch = '(') and (At < Length(AText)) and (AText[At + 1] = '*')) then
     begin
       var Opened := SyntaxError(Line, At - LineStart + 1, if Ch = '{' then 'comment not closed (})' else 'comment not closed (*))');
       var Close := if Ch = '{' then Pos('}', AText, At + 1) else Pos('*)', AText, At + 2);

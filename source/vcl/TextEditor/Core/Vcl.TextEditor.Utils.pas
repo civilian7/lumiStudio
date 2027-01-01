@@ -41,6 +41,9 @@ function IsWideChar(const AChar: Char): Boolean;
 ///   <para>Warning: these are not the full grapheme cluster rules: the editor's caret and selection move by
 ///   code unit, and changing that too would be a much bigger job. Here only drawing is matched.</para>
 /// </remarks>
+{ the text before AAt, in the line that starts at ALineStart, ends with AText; blanks between them do not count.
+  False for an empty AText }
+function FollowsText(const ALineStart, AAt: PChar; const AText: string): Boolean;
 function GlyphClusterLength(const AText: string; const AIndex: Integer): Integer;
 function IsSamePosition(const APosition1, APosition2: TTextEditorTextPosition): Boolean; inline;
 /// <summary>Returns the work area of the monitor (excluding the taskbar) that contains the given screen
@@ -167,6 +170,16 @@ type
 
 var
   CF_HTML: TClipFormat = 0;
+
+function FollowsText(const ALineStart, AAt: PChar; const AText: string): Boolean;
+begin
+  if AText = '' then
+    Exit(False);
+  var LEnd := AAt;
+  while (LEnd > ALineStart) and CharInSet((LEnd - 1)^, [' ', #9]) do
+    Dec(LEnd);
+  Result := (LEnd - ALineStart >= Length(AText)) and (StrLComp(LEnd - Length(AText), PChar(AText), Length(AText)) = 0);
+end;
 
 function AutoCursor(const ACursor: TCursor = crHourGlass): IAutoCursor;
 begin

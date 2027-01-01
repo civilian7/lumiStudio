@@ -319,7 +319,7 @@ begin
     var Token := Tokens[Index];
     if Token.Kind = tkDirective then
       Continue;
-    var Glue := (Result = '') or (Token.Kind = tkSymbol) and CharInSet(Token.Text[1], [')', ']', ';', ',', ':', '.', '>', '<', '(', '[']) or
+    var Glue := (Result = '') or (Token.Kind = tkSymbol) and CharInSet(Token.Text[1], [')', ']', ';', ',', ':', '.', '>', '<', '(', '[', '?']) or
       (Result <> '') and CharInSet(Result[Length(Result)], ['(', '[', '.', '<', '^', '@']);
     { ( and [ after an operator or a keyword's space stay apart: "of (", "= (" }
     if (Token.Kind = tkSymbol) and CharInSet(Token.Text[1], ['(', '[']) and (Result <> '') and
@@ -1099,7 +1099,7 @@ begin
 
       Dec(Depth);
     end
-    else if (Depth = 0) and ((Token.Text = ';') or (Token.Text = '=') or (Token.Text = ':=')) then
+    else if (Depth = 0) and ((Token.Text = ';') or (Token.Text = '=') or (Token.Text = ':=') or Token.IsWord('in')) then
     begin
       Exit;
     end;

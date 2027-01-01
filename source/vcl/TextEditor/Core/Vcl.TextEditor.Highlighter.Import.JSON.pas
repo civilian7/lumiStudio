@@ -599,6 +599,7 @@ begin
             CloseParent := LPropertiesObject.B['CloseParent'];
             CloseRequired := LPropertiesObject.B['CloseRequired'];
             HereDocument := LPropertiesObject.B['HereDocument'];
+            NotAfter := LPropertiesObject['NotAfter'].Value;
             OpenBeginningOfLine := LPropertiesObject.B['OpenBeginningOfLine'];
             OpenEndOfLine := LPropertiesObject.B['OpenEndOfLine'];
             SampleComment := LPropertiesObject.B['SampleComment'];
@@ -997,6 +998,7 @@ begin
         begin
           RegionType := LSkipRegionType;
           SkipEmptyChars := LJSONDataValue.ObjectValue.B['SkipEmptyChars'];
+          NotAfter := LJSONDataValue.ObjectValue['NotAfter'].Value;
           SkipIfNextCharIsNot := TControlCharacters.Null;
 
           if LJSONDataValue.ObjectValue.Contains('NextCharIsNot') then
@@ -1084,6 +1086,8 @@ begin
         if SharedClose then
           FHighlighter.IsSharedCloseFound := True;
 
+        After := LMemberObject['After'].Value;
+        NextCharIsNot := LMemberObject['NextCharIsNot'].Value;
         OpenIsClose := LMemberObject.B['OpenIsClose'];
         OpenTokenCanBeFollowedBy := LMemberObject['OpenTokenCanBeFollowedBy'].Value;
         TokenEndIsPreviousLine := LMemberObject.B['TokenEndIsPreviousLine'];

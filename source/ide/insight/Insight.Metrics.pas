@@ -92,6 +92,8 @@ begin
   if Result then
     Exit;
   var At := ALine.IndexOf('{');
+  while (At >= 0) and IsBodyBrace(ALine, At + 1) do
+    At := ALine.IndexOf('{', At + 1);
   Result := (At >= 0) and ((At + 1 >= ALine.Length) or (ALine.Chars[At + 1] <> '$'));
 end;
 

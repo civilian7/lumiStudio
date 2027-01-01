@@ -1097,6 +1097,15 @@ type
 function BobJenkinsHash(const AData; ALength, AInitData: Integer): Integer; // same result as HashLittle_Delphi, just different interface
 function BinaryCompare(const ALeft, ARight: Pointer; ASize: PtrUInt): Integer; inline;
 
+{ Compares two values of the nullable type ATypeInfo (Integer?): nil comes before every value, values compare like
+  their own type. }
+function NullableCompare(ATypeInfo: PTypeInfo; ALeft, ARight: PByte): Integer;
+{ True if both are nil or both have the same value. }
+function NullableEquals(ATypeInfo: PTypeInfo; ALeft, ARight: PByte): Boolean;
+{ Returns the bytes that stand for a value of the nullable type ATypeInfo in a hash, and their number; 0 bytes for nil.
+  ABuffer holds them where the value itself cannot be used. }
+function NullableKey(ATypeInfo: PTypeInfo; AValue: PByte; out ABuffer: Double; out ASize: SizeInt): Pointer;
+
 function _LookupVtableInfo(AGInterface: TDefaultGenericInterface; ATypeInfo: PTypeInfo; ASize: SizeInt): Pointer; inline;
 function _LookupVtableInfoEx(AGInterface: TDefaultGenericInterface; ATypeInfo: PTypeInfo; ASize: SizeInt;
   AFactory: THashFactoryClass): Pointer;
@@ -3394,6 +3403,8 @@ end;
 
 function TBinaryComparer<T>.Compare(const ALeft, ARight: T): Integer;
 begin
+  if IsNullableType(T) then
+    Exit(NullableCompare(TypeInfo(T), @ALeft, @ARight));
   Result := BinaryCompare(@ALeft, @ARight, SizeOf(T));
 end;
 
@@ -3409,11 +3420,22 @@ end;
 
 function TBinaryEqualityComparer<T>.Equals(const ALeft, ARight: T): Boolean;
 begin
+  if IsNullableType(T) then
+    Exit(NullableEquals(TypeInfo(T), @ALeft, @ARight));
   Result := CompareMem(@ALeft, @ARight, SizeOf(T));
 end;
 
 function TBinaryEqualityComparer<T>.GetHashCode(const AValue: T): Integer;
+var
+  LBuffer: Double;
+  LSize: SizeInt;
+  LKey: Pointer;
 begin
+  if IsNullableType(T) then
+  begin
+    LKey := NullableKey(TypeInfo(T), @AValue, LBuffer, LSize);
+    Exit(FHashFactory.GetHashCode(LKey, LSize, 0));
+  end;
   Result := FHashFactory.GetHashCode(@AValue, SizeOf(T), 0);
 end;
 
@@ -3429,7 +3451,17 @@ begin
 end;
 
 procedure TBinaryExtendedEqualityComparer<T>.GetHashList(const AValue: T; AHashList: PUInt32);
+var
+  LBuffer: Double;
+  LSize: SizeInt;
+  LKey: Pointer;
 begin
+  if IsNullableType(T) then
+  begin
+    LKey := NullableKey(TypeInfo(T), @AValue, LBuffer, LSize);
+    FExtendedHashFactory.GetHashList(LKey, LSize, AHashList, []);
+    Exit;
+  end;
   FExtendedHashFactory.GetHashList(@AValue, SizeOf(T), AHashList, []);
 end;
 
@@ -3939,6 +3971,154 @@ end;
 function BinaryCompare(const ALeft, ARight: Pointer; ASize: PtrUInt): Integer;
 begin
   Result := CompareMemRange(ALeft, ARight, ASize);
+end;
+
+function NullableValueSize(AType: PTypeInfo; ARest: SizeInt): SizeInt;
+begin
+  case AType^.Kind of
+    tkInteger, tkChar, tkWChar, tkUChar, tkEnumeration, tkBool:
+      case GetTypeData(AType)^.OrdType of
+        otSByte, otUByte: Result := 1;
+        otSWord, otUWord: Result := 2;
+        otSLong, otULong: Result := 4;
+      else
+        Result := 8;
+      end;
+    tkSet: Result := GetTypeData(AType)^.SetSize;
+    tkRecord: Result := GetTypeData(AType)^.RecSize;
+    tkArray: Result := GetTypeData(AType)^.ArrayData.Size;
+  else
+    Result := ARest;
+  end;
+end;
+
+function NullableCompare(ATypeInfo: PTypeInfo; ALeft, ARight: PByte): Integer;
+var
+  LType: PTypeInfo;
+  LOffset: SizeInt;
+  LLeft, LRight: Int64;
+begin
+  if not GetNullableInfo(ATypeInfo, LType, LOffset) then
+    System.Error(reInvalidCast);
+  if not PBoolean(ALeft)^ or not PBoolean(ARight)^ then
+    Exit(Ord(PBoolean(ALeft)^) - Ord(PBoolean(ARight)^));
+  Inc(ALeft, LOffset);
+  Inc(ARight, LOffset);
+  case LType^.Kind of
+    tkInteger, tkChar, tkWChar, tkUChar, tkEnumeration, tkBool, tkInt64:
+      begin
+        case GetTypeData(LType)^.OrdType of
+          otSByte: begin LLeft := PShortInt(ALeft)^; LRight := PShortInt(ARight)^; end;
+          otUByte: begin LLeft := ALeft^; LRight := ARight^; end;
+          otSWord: begin LLeft := PSmallInt(ALeft)^; LRight := PSmallInt(ARight)^; end;
+          otUWord: begin LLeft := PWord(ALeft)^; LRight := PWord(ARight)^; end;
+          otSLong: begin LLeft := PLongInt(ALeft)^; LRight := PLongInt(ARight)^; end;
+          otULong: begin LLeft := PLongWord(ALeft)^; LRight := PLongWord(ARight)^; end;
+        else
+          LLeft := PInt64(ALeft)^;
+          LRight := PInt64(ARight)^;
+        end;
+        Result := Ord(LLeft > LRight) - Ord(LLeft < LRight);
+      end;
+    tkQWord:
+      Result := Ord(PQWord(ALeft)^ > PQWord(ARight)^) - Ord(PQWord(ALeft)^ < PQWord(ARight)^);
+    tkFloat:
+      case GetTypeData(LType)^.FloatType of
+        ftSingle: Result := Ord(PSingle(ALeft)^ > PSingle(ARight)^) - Ord(PSingle(ALeft)^ < PSingle(ARight)^);
+        ftDouble: Result := Ord(PDouble(ALeft)^ > PDouble(ARight)^) - Ord(PDouble(ALeft)^ < PDouble(ARight)^);
+        ftExtended: Result := Ord(PExtended(ALeft)^ > PExtended(ARight)^) - Ord(PExtended(ALeft)^ < PExtended(ARight)^);
+      else
+        Result := Ord(PInt64(ALeft)^ > PInt64(ARight)^) - Ord(PInt64(ALeft)^ < PInt64(ARight)^);
+      end;
+    tkUString:
+      Result := UnicodeCompareStr(PUnicodeString(ALeft)^, PUnicodeString(ARight)^);
+    tkWString:
+      Result := WideCompareStr(PWideString(ALeft)^, PWideString(ARight)^);
+    tkAString, tkLString:
+      Result := TCompare.AnsiString(PAnsiString(ALeft)^, PAnsiString(ARight)^);
+    tkSString:
+      Result := Ord(PShortString(ALeft)^ > PShortString(ARight)^) - Ord(PShortString(ALeft)^ < PShortString(ARight)^);
+  else
+    Result := CompareMemRange(ALeft, ARight, NullableValueSize(LType, GetTypeData(ATypeInfo)^.RecSize - LOffset));
+  end;
+end;
+
+function NullableEquals(ATypeInfo: PTypeInfo; ALeft, ARight: PByte): Boolean;
+var
+  LType: PTypeInfo;
+  LOffset: SizeInt;
+begin
+  if not GetNullableInfo(ATypeInfo, LType, LOffset) then
+    System.Error(reInvalidCast);
+  if not PBoolean(ALeft)^ or not PBoolean(ARight)^ then
+    Exit(PBoolean(ALeft)^ = PBoolean(ARight)^);
+  { strings by content, without the rules of a language }
+  case LType^.Kind of
+    tkUString: Result := PUnicodeString(ALeft + LOffset)^ = PUnicodeString(ARight + LOffset)^;
+    tkWString: Result := PWideString(ALeft + LOffset)^ = PWideString(ARight + LOffset)^;
+    tkFloat:
+      case GetTypeData(LType)^.FloatType of
+        ftSingle: Result := PSingle(ALeft + LOffset)^ = PSingle(ARight + LOffset)^;
+        ftDouble: Result := PDouble(ALeft + LOffset)^ = PDouble(ARight + LOffset)^;
+        ftExtended: Result := PExtended(ALeft + LOffset)^ = PExtended(ARight + LOffset)^;
+      else
+        Result := PInt64(ALeft + LOffset)^ = PInt64(ARight + LOffset)^;
+      end;
+  else
+    Result := NullableCompare(ATypeInfo, ALeft, ARight) = 0;
+  end;
+end;
+
+function NullableKey(ATypeInfo: PTypeInfo; AValue: PByte; out ABuffer: Double; out ASize: SizeInt): Pointer;
+var
+  LType: PTypeInfo;
+  LOffset: SizeInt;
+begin
+  if not GetNullableInfo(ATypeInfo, LType, LOffset) then
+    System.Error(reInvalidCast);
+  ASize := 0;
+  ABuffer := 0;
+  Result := @ABuffer;
+  if not PBoolean(AValue)^ then
+    Exit;
+  Result := AValue + LOffset;
+  ASize := NullableValueSize(LType, GetTypeData(ATypeInfo)^.RecSize - LOffset);
+  case LType^.Kind of
+    tkUString:
+      begin
+        ASize := Length(PUnicodeString(Result)^) * SizeOf(WideChar);
+        Result := PPointer(Result)^;
+      end;
+    tkWString:
+      begin
+        ASize := Length(PWideString(Result)^) * SizeOf(WideChar);
+        Result := PPointer(Result)^;
+      end;
+    tkAString, tkLString:
+      begin
+        ASize := Length(PAnsiString(Result)^);
+        Result := PPointer(Result)^;
+      end;
+    tkSString:
+      ASize := Length(PShortString(Result)^) + 1;
+    tkFloat:
+      if GetTypeData(LType)^.FloatType in [ftSingle, ftDouble, ftExtended] then
+      begin
+        case GetTypeData(LType)^.FloatType of
+          ftSingle: ABuffer := PSingle(Result)^;
+          ftDouble: ABuffer := PDouble(Result)^;
+        else
+          ABuffer := PExtended(Result)^;
+        end;
+        { -0.0 equals 0.0 }
+        if ABuffer = 0 then
+          ABuffer := 0;
+        Result := @ABuffer;
+        ASize := SizeOf(ABuffer);
+      end;
+  end;
+  if Result = nil then
+    Result := @ABuffer;
 end;
 
 function _LookupVtableInfo(AGInterface: TDefaultGenericInterface; ATypeInfo: PTypeInfo; ASize: SizeInt): Pointer;

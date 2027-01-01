@@ -1284,6 +1284,15 @@ begin
   if TypeName = '' then
     Exit;
   var Known := KnownOutlines(AEditor);
+  { Integer?: its own members after ".", those of its value after "?." }
+  if TypeName.EndsWith('?') then
+  begin
+    TypeName := TypeName.TrimRight(['?']);
+    if not AQualifier.EndsWith('?') then
+      Exit(['HasValue|property: Boolean|True if it is not nil.',
+        'Value|property: ' + TypeName + '|The value. Raises EInvalidOpException if it is nil.',
+        'GetValueOrDefault|function(' + TypeName + '): ' + TypeName + '|The value, or the argument (without one: the zero value) if it is nil.']);
+  end;
   var Seen := TStringList.Create;
   try
     Seen.CaseSensitive := False;
@@ -1904,7 +1913,7 @@ begin
   { X.Member: in X's type, then its ancestors }
   if Qualifier <> '' then
   begin
-    var TypeName := Shell.ChainTypeOf(AEditor, Qualifier, Caret.Line + 1);
+    var TypeName := Shell.ChainTypeOf(AEditor, Qualifier, Caret.Line + 1).TrimRight(['?']);
     var Search := Known;
     var Steps := 0;
     while (TypeName <> '') and (Steps < 20) do
@@ -2105,7 +2114,7 @@ begin
   var Detail := '';
   if Qualifier <> '' then
   begin
-    var TypeName := Shell.ChainTypeOf(AEditor, Qualifier, Caret.Line + 1);
+    var TypeName := Shell.ChainTypeOf(AEditor, Qualifier, Caret.Line + 1).TrimRight(['?']);
     var Steps := 0;
     while (Detail = '') and (TypeName <> '') and (Steps < 20) do
     begin
@@ -2307,7 +2316,7 @@ begin
             if Copy(Code, At, 2) = '*)' then begin InParen := False; Inc(At); end;
             Inc(At);
           end
-          else if Code[At] = '{' then
+          else if (Code[At] = '{') and not IsBodyBrace(Code, At) then
           begin
             InBrace := True;
             Inc(At);
@@ -2993,7 +3002,7 @@ begin
   while Index <= TextLength do
   begin
     var Ch := AText[Index];
-    if Ch = '{' then
+    if (Ch = '{') and not IsBodyBrace(AText, Index) then
     begin
       while (Index <= TextLength) and (AText[Index] <> '}') do
         Inc(Index);

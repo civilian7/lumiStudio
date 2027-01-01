@@ -144,6 +144,24 @@ begin
     'begin' + #10 + '  Result := 1;' + #10 + 'end;' + #10#10 + 'end.' + #10;
 end;
 
+{ AEditor colors the character AChar (1-based) of the line ALine (0-based) as a block comment }
+function IsCommentAt(AEditor: TCodeEditor; ALine, AChar: Integer): Boolean;
+begin
+  Result := False;
+  var Highlighter := AEditor.Highlighter;
+  Highlighter.ResetRange;
+  for var I := 0 to ALine do
+  begin
+    Highlighter.SetLine(AEditor.Lines[I]);
+    while not Highlighter.EndOfLine do
+    begin
+      if (I = ALine) and (Highlighter.TokenPosition < AChar) then
+        Result := Highlighter.TokenType = ttBlockComment;
+      Highlighter.Next;
+    end;
+  end;
+end;
+
 { the messages waiting, and a paint: some places are only known once a control is painted (a bar's buttons, a table's
   cells, the boxes of a diagram), and a window nobody sees - the run on a desktop of its own - paints seldom }
 procedure Pump;
@@ -6805,6 +6823,42 @@ begin
       (OfNull = OfChain), ChainBefore(NullChain, Length(NullChain)) + ' / ' + OfNull);
     { a lambda's parameter: its type from the event or the parameter it goes to }
     var BeforeLambda := CompletionEditor.Text;
+    { nullable types: their own members after ".", those of the value after "?." and after Value }
+    CompletionEditor.Text := BeforeLambda.Replace('  Main: TCircle;', '  Main: TCircle;' + sLineBreak + '  Spot: TShape?;').Replace(
+      '  Ring.Radius;', '  Ring.Radius;' + sLineBreak + '  var Size := Spot ?? Ring;');
+    var OfNullable := string.Join(',', Shell.CodeInsight.MemberCompletions(CompletionEditor, 'Spot', 3));
+    var OfValue := string.Join(',', Shell.CodeInsight.MemberCompletions(CompletionEditor, 'Spot.Value', 3));
+    var OfChained := string.Join(',', Shell.CodeInsight.MemberCompletions(CompletionEditor, 'Spot?', 3));
+    Check('member completion: nullable types', OfNullable.Contains('HasValue|') and OfNullable.Contains('GetValueOrDefault|') and
+      not OfNullable.Contains('Draw|') and OfValue.Contains('Draw|') and not OfValue.Contains('HasValue|') and (OfChained = OfValue),
+      OfNullable + ' / ' + OfValue + ' / ' + OfChained);
+    var SizeLine := 0;
+    for var Index := 0 to CompletionEditor.Lines.Count - 1 do
+      if CompletionEditor.Lines[Index].Contains('var Size :=') then
+        SizeLine := Index + 2;
+    var SizeType := Shell.TypeNameOf(CompletionEditor, 'Size', SizeLine);
+    Check('the type of a value or another', SizeType = 'TShape', Format('%s, %d', [SizeType, SizeLine]));
+    CompletionEditor.Text := CompletionEditor.Text.Replace('Spot ?? Ring;', 'Spot = nil ? Ring : Main;');
+    SizeType := Shell.TypeNameOf(CompletionEditor, 'Size', SizeLine);
+    Check('the type of A ? B : C', SizeType = 'TCircle', SizeType);
+    { the braces of a lambda's body fold, and a directive's brace in it closes nothing; its text has no color of a comment }
+    var BraceText := 'unit Folds;' + sLineBreak + 'interface' + sLineBreak + 'implementation' + sLineBreak + 'procedure A;' + sLineBreak +
+      'begin' + sLineBreak + '  Run(() => {' + sLineBreak + '    {$R+} { note }' + sLineBreak + '    Save;' + sLineBreak + '  });' + sLineBreak +
+      'end;' + sLineBreak + 'end.';
+    CompletionEditor.Text := BraceText.Replace('=> {', '=> begin').Replace('  });', '  end);');
+    Pump;
+    var WordFolds := '';
+    for var Index := 0 to CompletionEditor.AllCodeFoldingRanges.AllCount - 1 do
+      WordFolds += Format('%d-%d ', [CompletionEditor.AllCodeFoldingRanges[Index].FromLine, CompletionEditor.AllCodeFoldingRanges[Index].ToLine]);
+    CompletionEditor.Text := BraceText;
+    Pump;
+    var BraceFolds := '';
+    for var Index := 0 to CompletionEditor.AllCodeFoldingRanges.AllCount - 1 do
+      BraceFolds += Format('%d-%d ', [CompletionEditor.AllCodeFoldingRanges[Index].FromLine, CompletionEditor.AllCodeFoldingRanges[Index].ToLine]);
+    Check('folding: the braces of a lambda', (BraceFolds = WordFolds) and BraceFolds.Contains('6-9 '), WordFolds + '/ ' + BraceFolds);
+    Check('coloring: the braces of a lambda', not IsCommentAt(CompletionEditor, 7, 5) and not IsCommentAt(CompletionEditor, 8, 3) and
+      IsCommentAt(CompletionEditor, 6, 13), '');
+    CompletionEditor.Text := BeforeLambda;
     CompletionEditor.Text := BeforeLambda.Replace('    function Parent(AIndex: Integer): TCircle;', '    function Parent(AIndex: Integer): TCircle;' +
       sLineBreak + '    OnShape: procedure(AName: string; AShape: TShape) of object;' + sLineBreak +
       '    procedure Each(ACount: Integer; const ADone: TFunc<TCircle, TShape, Boolean>);').Replace('  Ring.Radius;',

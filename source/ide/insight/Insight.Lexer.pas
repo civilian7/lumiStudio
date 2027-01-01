@@ -19,14 +19,18 @@ type
     Line: Integer;
     Column: Integer;
     Offset: Integer;
-    { lower case of an identifier (keywords and directives are compared on it) }
+    { lower case of an identifier (keywords and directives are compared on it); begin and end for the braces of a lambda's body }
     function Lower: string;
     function IsWord(const AWord: string): Boolean;
     { whether an operand has to follow (+, <>, in, mod, [ ...): a case, match or try after it is an expression, without an end }
     function IsOperator: Boolean;
   end;
 
-{ AText's tokens; the last one is tkEnd at the end of the text }
+{ the brace at AAt (1-based) of AText is the begin of a lambda's body and no comment: it follows the => on
+  its line }
+function IsBodyBrace(const AText: string; AAt: Integer): Boolean;
+{ AText's tokens; the last one is tkEnd at the end of the text. The braces of a lambda's body are symbols that IsWord takes
+  for begin and end }
 function Tokenize(const AText: string): TArray<TToken>;
 { the case or match at AAt is a block its own end closes: a statement, or an expression without an else ("X := case A of
   1: B; else C;" has no end, "X := match A of 1: B; _: C; end;" has). False for a name called Match }
@@ -34,6 +38,8 @@ function ChoiceHasEnd(const ATokens: TArray<TToken>; AAt: Integer): Boolean;
 { the type before the var at AVar of a type pattern ("X is TFoo var Foo", "TFoo var Foo:" in match); '' when it declares
   something else }
 function PatternType(const ATokens: TArray<TToken>; AVar: Integer): string;
+{ the token at AAt is the "?" of "A ? B : C", not that of "A?.B", "A?[1]" or of a type (Integer?) }
+function IsQuestion(const ATokens: TArray<TToken>; AAt: Integer): Boolean;
 { the name at AAt is the one of a named argument: "Draw('a', Height := 5)" }
 function IsArgumentName(const ATokens: TArray<TToken>; AAt: Integer): Boolean;
 { the "=>" of the lambda whose parameters start at AAt ("X => ...", "(A, B) => ...", "() => ..."), -1 when none starts there }
@@ -49,7 +55,7 @@ implementation
 
 function TToken.Lower: string;
 begin
-  Result := LowerCase(Text);
+  Result := if (Kind = tkSymbol) and (Text = '{') then 'begin' else if (Kind = tkSymbol) and (Text = '}') then 'end' else LowerCase(Text);
 end;
 
 { an identifier or a symbol is AWord (identifiers without regard to case) }
@@ -62,7 +68,23 @@ end;
 
 function TToken.IsWord(const AWord: string): Boolean;
 begin
-  Result := ((Kind = tkIdentifier) and SameText(Text, AWord)) or ((Kind = tkSymbol) and (Text = AWord));
+  Result := ((Kind = tkIdentifier) and SameText(Text, AWord)) or ((Kind = tkSymbol) and ((Text = AWord) or
+    (Text = '{') and (AWord = 'begin') or (Text = '}') and (AWord = 'end')));
+end;
+
+{ the "?" of "A ? B : C", not that of "A?.B", "A?[1]" or a type }
+function IsQuestion(const ATokens: TArray<TToken>; AAt: Integer): Boolean;
+begin
+  Result := False;
+  if not ATokens[AAt].IsWord('?') or (AAt = High(ATokens)) then
+    Exit;
+  var After := ATokens[AAt + 1];
+  if After.IsWord('.') or (After.IsWord('[') or After.IsWord('(')) and (After.Offset = ATokens[AAt].Offset + 1) then
+    Exit;
+  for var Word in [')', ']', '>', ',', ';', '=', ':='] do
+    if After.IsWord(Word) then
+      Exit;
+  Result := True;
 end;
 
 { "match X of", "match A > 1: ...": not a name called Match (for var Match in ..., Match.Groups, a function's call) }
@@ -96,6 +118,7 @@ begin
   AHasEnd := False;
   var Depth := 0;
   var Ifs := 0;
+  var Questions := 0;
   var InElse := False;
   Result := AAt + 1;
   while (Result < High(ATokens)) do
@@ -131,6 +154,15 @@ begin
       begin
         if InElse and (Token.IsWord(';') or Token.IsWord(',')) then
           Exit;
+        { "A ? case X of 1: 2; else 3 : 4" }
+        if InElse and IsQuestion(ATokens, Result) then
+          Inc(Questions)
+        else if InElse and Token.IsWord(':') then
+        begin
+          if Questions = 0 then
+            Exit;
+          Dec(Questions);
+        end;
         if Token.IsWord('if') then
           Inc(Ifs)
         else if Token.IsWord('otherwise') or Token.IsWord('else') then
@@ -148,6 +180,32 @@ begin
   end;
 end;
 
+{ the ":" at AColon is the one of "A ? B : C" }
+function IsConditionColon(const ATokens: TArray<TToken>; AColon: Integer): Boolean;
+begin
+  Result := False;
+  var Depth := 0;
+  for var I := AColon - 1 downto 0 do
+  begin
+    var Token := ATokens[I];
+    if Token.IsWord(')') or Token.IsWord(']') then
+      Inc(Depth)
+    else if Token.IsWord('(') or Token.IsWord('[') then
+    begin
+      if Depth = 0 then
+        Exit;
+      Dec(Depth);
+    end
+    else if Depth = 0 then
+    begin
+      if Token.IsWord(';') or Token.IsWord(':') or Token.IsWord('of') or Token.IsWord('begin') or Token.IsWord('then') or Token.IsWord('do') then
+        Exit;
+      if IsQuestion(ATokens, I) then
+        Exit(True);
+    end;
+  end;
+end;
+
 function ChoiceHasEnd(const ATokens: TArray<TToken>; AAt: Integer): Boolean;
 begin
   if not ATokens[AAt].IsWord('case') and not (ATokens[AAt].IsWord('match') and IsMatchWord(ATokens, AAt)) then
@@ -157,7 +215,8 @@ begin
   var Before := ATokens[AAt - 1];
   if Before.IsWord('.') then
     Exit(False);
-  var InExpression := Before.IsOperator or Before.IsWord('(') or Before.IsWord(',') or Before.IsWord('exit');
+  var InExpression := Before.IsOperator or Before.IsWord('(') or Before.IsWord(',') or Before.IsWord('exit') or
+    Before.IsWord('?') or Before.IsWord(':') and IsConditionColon(ATokens, AAt - 1);
   for var Word in ['to', 'downto', 'if', 'while', 'until', 'case', 'match', 'when'] do
     InExpression := InExpression or Before.IsWord(Word);
   if not InExpression then
@@ -194,6 +253,11 @@ begin
     Dec(First);
   end;
   if (First < 1) or (ATokens[First].Kind <> tkIdentifier) then
+    Exit;
+  { a declaration: "; begin var A: T", "; for var A: T in" }
+  if ATokens[First].IsWord('begin') or ATokens[First].IsWord('for') or ATokens[First].IsWord('try') or ATokens[First].IsWord('repeat') or
+    ATokens[First].IsWord('else') or ATokens[First].IsWord('finally') or ATokens[First].IsWord('except') or ATokens[First].IsWord('initialization') or
+    ATokens[First].IsWord('finalization') then
     Exit;
   while (First > 2) and ATokens[First - 1].IsWord('.') and (ATokens[First - 2].Kind = tkIdentifier) do
     Dec(First, 2);
@@ -300,6 +364,16 @@ begin
   Result := 0;
   while (AAt + Result <= Length(AText)) and (AText[AAt + Result] = '''') do
     Inc(Result);
+end;
+
+function IsBodyBrace(const AText: string; AAt: Integer): Boolean;
+begin
+  if (Copy(AText, AAt, 1) <> '{') or (Copy(AText, AAt + 1, 1) = '$') then
+    Exit(False);
+  Dec(AAt);
+  while (AAt > 0) and CharInSet(AText[AAt], [' ', #9]) do
+    Dec(AAt);
+  Result := (AAt > 1) and (AText[AAt] = '>') and (AText[AAt - 1] = '=');
 end;
 
 function Tokenize(const AText: string): TArray<TToken>;
@@ -421,7 +495,7 @@ begin
       Continue;
     end;
     // a brace comment, or a directive in braces
-    if Ch = '{' then
+    if (Ch = '{') and not IsBodyBrace(AText, Position) then
     begin
       var IsDirective := Next = '$';
       while (Position <= Length(AText)) and (Current <> '}') do

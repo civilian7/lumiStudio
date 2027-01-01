@@ -518,7 +518,7 @@ begin
     if (Ch = '/') and (Copy(ALine, Index, 2) = '//') then
       Exit;
 
-    if Ch = '{' then
+    if (Ch = '{') and not IsBodyBrace(ALine, Index) then
     begin
       while (Index <= Length(ALine)) and (ALine[Index] <> '}') do
         Inc(Index);
@@ -652,7 +652,7 @@ begin
       while (Index <= Length(ALine)) and (ALine[Index] <> '''') do
         Inc(Index);
     end
-    else if ((Ch = '/') and (Copy(ALine, Index, 2) = '//')) or ((Ch = '{') and (Copy(ALine, Index, 2) <> '{$')) then
+    else if ((Ch = '/') and (Copy(ALine, Index, 2) = '//')) or ((Ch = '{') and (Copy(ALine, Index, 2) <> '{$') and not IsBodyBrace(ALine, Index)) then
       Break;
     Inc(Index);
   end;
@@ -1129,7 +1129,7 @@ begin
         Inc(Index);
       Continue;
     end;
-    if Ch = '{' then
+    if (Ch = '{') and not IsBodyBrace(ACode, Index) then
     begin
       while (Index <= Count) and (ACode[Index] <> '}') do
         Inc(Index);

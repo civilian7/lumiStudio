@@ -4,7 +4,7 @@ program InsightTest;
   "ok   <name>" or "FAIL <name>: <detail>"; the exit code is the number of failures. }
 
 uses
-  SysUtils, Classes, System.IOUtils, System.Generics.Collections, Insight.Lexer, Insight.Outline, Insight.Scopes, Insight.Syntax,
+  SysUtils, Classes, System.IOUtils, System.Generics.Collections, Insight.Format, Insight.Lexer, Insight.Outline, Insight.Scopes, Insight.Syntax,
   System.JsonMapper, Insight.JsonTypes, Insight.SqlId, JsonSample;
 
 var
@@ -201,8 +201,14 @@ begin
     'F(() => try A except B);', 'try A; except on E: TA when E.Code in [1, 2] do B; on E: TB do begin end; end;', 'F(B := 1, A := X => X);'] do
     Check('blocks: ' + Text, Body(Text) = '', Body(Text));
   { where a lambda ends }
-  for var Text in ['X => X + 1|, 2', '(A, B) => F(A, B)|) + 1', 'X => begin if A then B; end|, 1', 'X => if A then B else C|; D', '() => X|',
-    'X => case X of 1: 2; else 3|) + 1', 'X => match X of 1: 2; _: 3; end|; A', 'X => Y => X + Y|; Z', 'X => X > 1| then', 'X => A[X, 1]|]'] do
+  for var Text in ['X := A > 1 ? B : C;', 'case A of 1: B := C ? 1 : 2; 3: D; end;', 'match A of 1: B ? C : D; _: E; end;',
+    'F(X => X > 1 ? case X of 2: 1; else 3 : 4, 5);', 'X := A ? 1 : case X of 1: 2; else 3;', 'case A of 1: case B of 2: C; end; end;', 'if A is TFoo ? B : C then D;',
+    'F(() => { A; });', 'F(X => { if X then begin A; end; { } note } B; }, 1);'.Replace('{ } note }', '{ note }'), 'F := () => {};',
+    'F(X => { case X of 1: A; end; G(() => { B; }); });', 'F(X => begin G(() => { B; }); end);'] do
+    Check('blocks: ' + Text, Body(Text) = '', Body(Text));
+  for var Text in ['X => X > 1 ? A : B|, 1', 'X => X + 1|, 2', '(A, B) => F(A, B)|) + 1', 'X => begin if A then B; end|, 1', 'X => if A then B else C|; D', '() => X|',
+    'X => case X of 1: 2; else 3|) + 1', 'X => match X of 1: 2; _: 3; end|; A', 'X => Y => X + Y|; Z', 'X => X > 1| then', 'X => A[X, 1]|]',
+    'X => { A; B }|, 1', '() => { if A then begin B; end; F(Y => { C; }); }|) + 1', 'X => { case X of 1: A; end; }|; D'] do
   begin
     var Bar := Pos('|', Text);
     var Tokens := Tokenize(Text.Replace('|', ' '));
@@ -211,11 +217,44 @@ begin
     Check('lambda: ' + Text, (Arrow > 0) and (LambdaStart(Tokens, Arrow) = 0) and (Tokens[Last].Offset + Length(Tokens[Last].Text) = Bar - 1),
       Format('%d %d', [Arrow, Last]));
   end;
+  { a brace is the body on the line of its arrow only, and never a directive }
+  Check('body brace', (Length(Tokenize('X => { A }')) = 6) and (Length(Tokenize('X =>'#10'{ A } B')) = 4) and
+    (Length(Tokenize('X => {$R+} B')) = 5) and (Length(Tokenize('{ A } B')) = 2), '');
+  Check('unclosed body', Body('F(() => { A; );') <> '', '');
+  { the braces are spaced and set in as begin and end are, the comments between them stay }
+  var Braces := FormatPascal('procedure Q;'#10'begin'#10'F(() => {'#10'A:=1; { a,b }'#10'if A then'#10'begin'#10'B(1,2);'#10'end;'#10'});'#10'C;'#10'end;');
+  Check('format braces', Trim(Braces.Replace(#13, '')) = 'procedure Q;'#10'begin'#10'  F(() => {'#10'    A := 1; { a,b }'#10'    if A then'#10'    begin'#10'      B(1, 2);'#10'    end;'#10'  });'#10'  C;'#10'end;', Braces);
+  Lines := ['procedure Q;', 'begin', '  F((A, B) => {', '    var C := A;', '  });', '  var D := 1;', 'end;'];
+  Found := '';
+  for var Local in RoutineLocals(Lines, 1, Length(Lines)) do
+    Found := Found + Local.Name + ' ';
+  Check('locals of braces', Found.Contains('A ') and Found.Contains('C ') and Found.Contains('D '), Found);
   Lines := ['procedure Q;', 'begin', '  var F := 1;', '  A.Where(P => P.B).Map((X, _) => X);', '  F(P, (1));', 'end;'];
   Found := '';
   for var Local in RoutineLocals(Lines, 1, Length(Lines)) do
     Found := Found + Format('%s:%d,%d ', [Local.Name, Local.Line, Local.Column]);
   Check('locals of lambdas', Found = 'F:3,7 P:4,11 X:4,26 _:4,29 ', Found);
+  { nullable types }
+  Lines := ['function Q(const A: Integer?; B: TList<string?> = nil; C: Integer? = 5): TPoint?;', 'var', '  D, E: System.Integer?;',
+    'begin', '  var F: TArray<Integer?> := nil;', '  var G: string?;', '  for var H: Integer? in F do;', 'end;'];
+  Found := '';
+  for var Local in RoutineLocals(Lines, 1, Length(Lines)) do
+    Found := Found + Local.Name + ':' + Local.TypeText + ' ';
+  Check('locals of nullable types', Trim(Found) =
+    'A:Integer? B:TList<string?> C:Integer? D:System.Integer? E:System.Integer? F:TArray<Integer?> G:string? H:Integer?', Found);
+  for var Text in ['var A: Integer? := nil; A := Integer?(5);', 'var A: TArray<Integer?> := [1, nil];', 'if A.Value > B ?? 0 then C;',
+    'F(A => A ?? 0);', 'X := if A then nil else 5;'] do
+    Check('blocks: ' + Text, Body(Text) = '', Body(Text));
+  var Nullables := ParseOutline('unit U;'#10'interface'#10'type'#10'  TA = record'#10'    X: Integer?;'#10'    function G(A: Integer?): TPoint?;'#10 +
+      '    property Y: Integer? read X;'#10'  end;'#10'  TB = string?;'#10'var'#10'  V: TA?;'#10'implementation'#10'end.');
+  try
+    var Node := Nullables.FindType('TA');
+    Check('outline of nullable types', Assigned(Node) and (Node.Count = 3) and (Node[0].Detail = 'Integer?') and
+      (Node[1].Detail = '(A: Integer?): TPoint?') and (Node[2].Detail = 'Integer?') and Assigned(Nullables.FindType('TB')),
+      if Assigned(Node) and (Node.Count = 3) then Node[0].Detail + ' / ' + Node[1].Detail + ' / ' + Node[2].Detail else '');
+  finally
+    Nullables.Free;
+  end;
   Check('blocks: a match without its end', Body('match A of 1: B;') <> '');
 end;
 

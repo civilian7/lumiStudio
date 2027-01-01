@@ -143,7 +143,7 @@ begin
       Result := Result + Copy(ALine, At, MaxInt);
       Break;
     end;
-    if Ch = '{' then
+    if (Ch = '{') and not IsBodyBrace(ALine, At) then
     begin
       AState := csBrace;
       Result := Result + Ch;

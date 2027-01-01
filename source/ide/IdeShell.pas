@@ -10404,7 +10404,7 @@ begin
       Continue;
     end;
 
-    if (Ch = '{') and not ((Index < Count) and (AText[Index + 1] = '$')) then
+    if (Ch = '{') and not ((Index < Count) and (AText[Index + 1] = '$')) and not IsBodyBrace(AText, Index) then
     begin
       var Stop := Pos('}', AText, Index + 1);
       if Stop = 0 then
@@ -15700,7 +15700,8 @@ function TIdeShell.MemberOfIn(const AContext: TCodeContext; const ATypeName, ANa
 begin
   Result := nil;
   var Known := AContext.Known;
-  var TypeName := ATypeName;
+  { TPoint?: the members of its value }
+  var TypeName := ATypeName.TrimRight(['?']);
   var Steps := 0;
   while (TypeName <> '') and (Steps < 20) do
   begin
@@ -15760,7 +15761,14 @@ begin
   begin
     if Result = '' then
       Exit;
-    Result := MemberType(MemberOfIn(AContext, Result, Trim(Names[Index])));
+    var Name := Trim(Names[Index]);
+    { Integer?: its own members, then those of its value (after "?.") }
+    if Result.EndsWith('?') and SameText(Name, 'HasValue') then
+      Result := 'Boolean'
+    else if Result.EndsWith('?') and (SameText(Name, 'Value') or SameText(Name, 'GetValueOrDefault')) then
+      Result := Result.TrimRight(['?'])
+    else
+      Result := MemberType(MemberOfIn(AContext, Result, Name));
   end;
 end;
 
@@ -16308,6 +16316,35 @@ begin
   var Depth := 0;
   var Divided := False;
   var Tokens := Tokenize(AValue);
+  { A ? B : C is the type of B, or of C beside nil }
+  for var Index := 0 to High(Tokens) do
+  begin
+    if Tokens[Index].IsWord('(') or Tokens[Index].IsWord('[') then
+      Inc(Depth)
+    else if Tokens[Index].IsWord(')') or Tokens[Index].IsWord(']') then
+      Dec(Depth)
+    else if (Depth = 0) and IsQuestion(Tokens, Index) then
+    begin
+      var Waiting := 1;
+      var Colon := Index + 1;
+      while (Colon < High(Tokens)) and (Waiting > 0) do
+      begin
+        if IsQuestion(Tokens, Colon) then
+          Inc(Waiting)
+        else if Tokens[Colon].IsWord(':') then
+          Dec(Waiting);
+        Inc(Colon);
+      end;
+      if Waiting > 0 then
+        Exit;
+      var First := Trim(Copy(AValue, Tokens[Index].Offset + 2, Tokens[Colon - 1].Offset - Tokens[Index].Offset - 1));
+      if not SameText(First, 'nil') then
+        Result := ValueTypeIn(AContext, First, ALine);
+      if Result = '' then
+        Result := ValueTypeIn(AContext, Trim(Copy(AValue, Tokens[Colon - 1].Offset + 2, MaxInt)), ALine);
+      Exit;
+    end;
+  end;
   for var Token in Tokens do
     if Token.IsWord('(') or Token.IsWord('[') then
       Inc(Depth)
@@ -16335,10 +16372,14 @@ begin
     Exit(Copy(AValue, 1, Dot - 1));
   { a name or a chain: its type }
   var Stop := 1;
-  while (Stop <= Length(AValue)) and CharInSet(AValue[Stop], ['A'..'Z', 'a'..'z', '0'..'9', '_', '.', '(', ')', '[', ']']) do
+  while (Stop <= Length(AValue)) and (CharInSet(AValue[Stop], ['A'..'Z', 'a'..'z', '0'..'9', '_', '.', '(', ')', '[', ']']) or
+    ((AValue[Stop] = '?') and (Stop < Length(AValue)) and CharInSet(AValue[Stop + 1], ['.', '[']))) do
     Inc(Stop);
   if Stop > 1 then
     Result := ChainTypeIn(AContext, Copy(AValue, 1, Stop - 1), ALine);
+  { A ?? B is the value }
+  if Copy(AValue, Stop, MaxInt).TrimLeft.StartsWith('??') then
+    Result := Result.TrimRight(['?']);
 end;
 
 function TIdeShell.SurroundWith(AEditor: TCodeEditor; const AKind: string): Boolean;

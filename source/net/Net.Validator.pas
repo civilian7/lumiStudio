@@ -197,12 +197,15 @@ end;
 
 class procedure TValidator.CheckField(const AField: TRttiField; const AValue: TValue;
   var AResult: TValidationResult);
+var
+  LValue: TValue;
+  LKind: TTypeKind;
 
   function _Num: Double;
   begin
-    case AField.FieldType.TypeKind of
-      tkInteger, tkInt64: Result := AValue.AsInt64;
-      tkFloat: Result := AValue.AsExtended;
+    case LKind of
+      tkInteger, tkInt64: Result := LValue.AsInt64;
+      tkFloat: Result := LValue.AsExtended;
     else
       Result := 0;
     end;
@@ -210,8 +213,8 @@ class procedure TValidator.CheckField(const AField: TRttiField; const AValue: TV
 
   function _Str: string;
   begin
-    if (AField.FieldType.TypeKind in [tkString, tkUString, tkLString, tkWString]) then
-      Result := AValue.AsString
+    if (LKind in [tkString, tkUString, tkLString, tkWString]) then
+      Result := LValue.AsString
     else
       Result := '';
   end;
@@ -223,16 +226,26 @@ var
   LNum: Double;
 begin
   LName := AField.Name;
+  { the rules are about the value of an Integer?; nil has none, and only breaks [VRequired] }
+  LValue := AValue.NullableValue;
+  LKind := if LValue.IsEmpty then AField.FieldType.TypeKind else LValue.Kind;
+  if AValue.IsNullable and LValue.IsEmpty then
+  begin
+    if AField.GetAttribute<VRequiredAttribute> <> nil then
+      AddError(AResult, LName, 'required', LName + ' is required');
+    Exit;
+  end;
 
   for LAttr in AField.GetAttributes do
   begin
     if (LAttr is VRequiredAttribute) then
     begin
       LStr := _Str;
-      if (AField.FieldType.TypeKind in [tkString, tkUString, tkLString, tkWString])
+      if (LKind in [tkString, tkUString, tkLString, tkWString])
          and (Trim(LStr) = '') then
         AddError(AResult, LName, 'required', LName + ' is required')
-      else if (AField.FieldType.TypeKind in [tkInteger, tkInt64]) and (AValue.AsInt64 = 0) then
+      { a 0 in an Integer? is a value that was given }
+      else if not AValue.IsNullable and (LKind in [tkInteger, tkInt64]) and (LValue.AsInt64 = 0) then
         AddError(AResult, LName, 'required', LName + ' is required');
     end
     else if (LAttr is VMinAttribute) then

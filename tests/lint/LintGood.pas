@@ -128,6 +128,10 @@ begin
     Add(procedure begin WriteLn(I); end);
     var Name := IntToStr(I);
     Add(() => WriteLn(Name));
+    Add(() => {
+      var Length := Name.Length; { as in begin and end }
+      WriteLn(Length > 3 ? 'long' : 'short');
+    });
   end;
   for K := 1 to 3 do
   begin
@@ -414,8 +418,22 @@ begin
   inherited;
 end;
 
+{ nullable types: a start value of their own, True is not any value of a Boolean? }
+function Nullables(const ACount: Integer?; AFlag: Boolean?): Integer?;
+var
+  Total: Integer?;
+begin
+  for var I := 1 to 2 do
+    Total := (Total ?? 0) + I;
+  if AFlag = True then
+    Exit(Total);
+  if ACount.HasValue then
+    Result := ACount.Value > 9 ? 9 : ACount.Value + 1;
+end;
+
 procedure RunGood;
 begin
+  Nullables(nil, True);
   Particles('a');
   Conditions(1, 'b');
   Exceptions;

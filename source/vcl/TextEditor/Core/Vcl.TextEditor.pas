@@ -11625,7 +11625,7 @@ const
   end;
 
   var
-    LPText, LPKeyWord, LPBookmarkText: PChar;
+    LPText, LPKeyWord, LPBookmarkText, LPLineStart: PChar;
     LOpenTokenSkipFoldRangeList: TList;
 
   function SkipRegionsClose: Boolean;
@@ -11679,7 +11679,8 @@ const
         LSkipRegionItem := LCurrentCodeFoldingRegion.SkipRegions[LIndex];
 
         if (LPText^ = PChar(LSkipRegionItem.OpenToken)^) and not OddCountOfStringEscapeChars(LPText) and
-          not IsNextSkipChar(LPText + LSkipRegionItem.OpenToken.Length, LSkipRegionItem) then
+          not IsNextSkipChar(LPText + LSkipRegionItem.OpenToken.Length, LSkipRegionItem) and
+          not FollowsText(LPLineStart, LPText, LSkipRegionItem.NotAfter) then
         begin
           LPKeyWord := PChar(LSkipRegionItem.OpenToken);
           LPBookmarkText := LPText;
@@ -11755,9 +11756,24 @@ const
     LIndex: Integer;
     LCodeFoldingRange, LCodeFoldingRangeLast: TTextEditorCodeFoldingRange;
 
+    { the closing brace at LPText ends a directive: the text of one is scanned for $REGION and $IFDEF }
+    function IsDirectiveEnd: Boolean;
+    begin
+      var LBack := LPText;
+      while (LBack > LPLineStart) and not CharInSet((LBack - 1)^, ['{', '}']) do
+        Dec(LBack);
+      Result := (LBack > LPLineStart) and ((LBack - 1)^ = '{') and (LBack^ = '$');
+    end;
+
     function CheckCloseRegion(const ACloseToken: string): Boolean;
     begin
       Result := False;
+
+      if (ACloseToken = '}') and (LCodeFoldingRange.RegionItem.OpenToken = '{') and IsDirectiveEnd then
+      begin
+        LPBookmarkText := LPText;
+        Exit;
+      end;
 
       LPKeyWord := PChar(ACloseToken);
       LPBookmarkText := LPText;
@@ -11921,7 +11937,9 @@ const
           end;
 
           { First word after newline }
-          if CaseUpper(LPText^) = PChar(LRegionItem.OpenToken)^ then { If first character match }
+          if (CaseUpper(LPText^) = PChar(LRegionItem.OpenToken)^) and { If first character match }
+            ((LRegionItem.After = '') or FollowsText(LPLineStart, LPText, LRegionItem.After)) and
+            ((LRegionItem.NextCharIsNot = '') or ((LPText + LRegionItem.OpenToken.Length)^ <> LRegionItem.NextCharIsNot[1])) then
           begin
             LPKeyWord := PChar(LRegionItem.OpenToken);
             LPBookmarkText := LPText;
@@ -12462,6 +12480,7 @@ const
         if LPreviousLine <> LLine then
         begin
           LPText := PChar(FLines[LLine - 1]); { 0-based }
+          LPLineStart := LPText;
           LBeginningOfLine := True;
 
           while LPText^ <> TControlCharacters.Null do
@@ -12541,6 +12560,7 @@ const
       if LLine >= 0 then
       begin
         LPText := PChar(FLines[LLine]);
+        LPLineStart := LPText;
 
         while LOpenTokenFoldRangeList.Count > 0 do
         begin
@@ -25481,7 +25501,8 @@ begin
         begin
           LSkipRegionItem := FHighlighter.CompletionProposalSkipRegions[LIndex];
 
-          if LPText^ = PChar(LSkipRegionItem.OpenToken)^ then { If the first character is a match }
+          if (LPText^ = PChar(LSkipRegionItem.OpenToken)^) and { If the first character is a match }
+            not FollowsText(PChar(FLines.TextLines[Line]), LPText, LSkipRegionItem.NotAfter) then
           begin
             LPKeyWord := PChar(LSkipRegionItem.OpenToken);
             LPBookmarkText := LPText;

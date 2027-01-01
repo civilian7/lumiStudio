@@ -1119,6 +1119,9 @@ unit System.TypInfo;
       tkProperties = tkAny-tkMethods-[tkUnknown];
 
 // general property handling
+{ True if TypeInfo is a nullable type (Integer?); ValueType is the type of its value then and ValueOffset the place of it.
+  The Boolean at offset 0 is HasValue. }
+function GetNullableInfo(TypeInfo: PTypeInfo; out ValueType: PTypeInfo; out ValueOffset: SizeInt): Boolean;
 Function GetTypeData(TypeInfo : PTypeInfo) : PTypeData;
 Function GetTypeName(aTypeInfo : PTypeInfo) : String;
 Function AlignTypeData(p : Pointer) : Pointer; inline;
@@ -1822,6 +1825,30 @@ begin
   end;
 end;
 
+
+function GetNullableInfo(TypeInfo: PTypeInfo; out ValueType: PTypeInfo; out ValueOffset: SizeInt): Boolean;
+var
+  Data: PTypeData;
+  Name: PShortString;
+begin
+  ValueType:=nil;
+  ValueOffset:=0;
+  if (TypeInfo=nil) or (TypeInfo^.Kind<>tkRecord) then
+    exit(false);
+  { no other type has a name that ends with ? }
+  Name:=PShortString(@TypeInfo^.Name);
+  if (Length(Name^)=0) or (Name^[Length(Name^)]<>'?') then
+    exit(false);
+  Data:=GetTypeData(TypeInfo);
+  if Data^.TotalFieldCount<>2 then
+    exit(false);
+  with PManagedField(PByte(@Data^.TotalFieldCount)+SizeOf(Longint)+SizeOf(TManagedField))^ do
+    begin
+      ValueType:=TypeRef;
+      ValueOffset:=FldOffset;
+    end;
+  Result:=ValueType<>nil;
+end;
 
 Function GetTypeData(TypeInfo : PTypeInfo) : PTypeData;
 begin

@@ -103,7 +103,7 @@ begin
         Inc(Depth)
       else if IsAny(After, [')', ']', '>']) and (Depth > 0) then
         Dec(Depth)
-      else if (Depth = 0) and IsAny(After, [';', ')', '=', ':=', 'do']) then
+      else if (Depth = 0) and IsAny(After, [';', ')', '=', ':=', 'in', 'do']) then
         Break;
       if (Scope.TypeText <> '') and (FTokens[After].Offset > FTokens[After - 1].Offset + Length(FTokens[After - 1].Text)) then
         Scope.TypeText := Scope.TypeText + ' ';

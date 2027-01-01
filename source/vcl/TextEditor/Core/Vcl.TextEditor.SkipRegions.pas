@@ -11,11 +11,14 @@ type
   TTextEditorSkipRegionItem = class(TCollectionItem)
   strict private
     FCloseToken: string;
+    FNotAfter: string;
     FOpenToken: string;
     FRegionType: TTextEditorSkipRegionItemType;
     FSkipEmptyChars: Boolean;
     FSkipIfNextCharIsNot: Char;
   public
+    { text the opening token does not open the region behind, blanks between them apart }
+    property NotAfter: string read FNotAfter write FNotAfter;
     property OpenToken: string read FOpenToken write FOpenToken;
     property CloseToken: string read FCloseToken write FCloseToken;
     property RegionType: TTextEditorSkipRegionItemType read FRegionType write FRegionType;

@@ -1,0 +1,13 @@
+program NullableTest;
+
+{ Integer? and the like in the library: lists, dictionaries, TValue, JSON, validation, test checks, Variant }
+
+{$APPTYPE CONSOLE}
+
+uses
+  LumiTests,
+  NullableTests;
+
+begin
+  RunTests;
+end.

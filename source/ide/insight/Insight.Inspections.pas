@@ -123,6 +123,7 @@ type
     procedure ReadLocals;
     function LocalAt(const AName: string): Integer;
     function LocalType(const AName: string): string;
+    function IsNullableFlag(AIndex: Integer): Boolean;
     function ValueKind(AFirst, ALast: Integer): Char;
     function LeavesAfter(AIndex, ALast: Integer): Boolean;
     function IsDeferred(AFirst, AIndex: Integer): Boolean;
@@ -621,10 +622,11 @@ begin
     end
     else if Token.IsWord('.') and Word(Index + 1, 'destroy') and (Word(Index + 2, ';') or Word(Index + 2, 'end')) then
       Add(Index + 1, 'destroy', 'Destroy called: Free it')
-    else if (Token.IsWord('=') or Token.IsWord('<>')) and (Word(Index + 1, 'true') or Word(Index + 1, 'false')) then
+    else if (Token.IsWord('=') or Token.IsWord('<>')) and (Word(Index + 1, 'true') or Word(Index + 1, 'false')) and
+      not IsNullableFlag(Index - 1) then
       Add(Index, 'boolean', Format('a Boolean compared with %s', [At(Index + 1).Text]))
     else if (Token.IsWord('true') or Token.IsWord('false')) and (Word(Index + 1, '=') or Word(Index + 1, '<>')) and
-      not Word(Index - 1, ':') then
+      not Word(Index - 1, ':') and not IsNullableFlag(Index + 2) then
       Add(Index, 'boolean', Format('a Boolean compared with %s', [Token.Text]))
     else if (Token.IsWord('then') or Token.IsWord('do') or Token.IsWord('else')) and Word(Index + 1, ';') and
       not WaitsAt(Index) then
@@ -1323,6 +1325,49 @@ begin
   if Word(Place, ':') and (Word(Place + 2, ';') or Word(Place + 2, ')') or Word(Place + 2, '=') or Word(Place + 2, ':=') or
     Word(Place + 1, 'array') or Word(Place + 1, 'tarray')) then
     Result := At(Place + 1).Lower;
+end;
+
+{ the value that ends or starts at AIndex is a name this file declares as a Boolean?: "= True" is no more than it says there }
+function TInspector.IsNullableFlag(AIndex: Integer): Boolean;
+begin
+  Result := False;
+  { a call's or an element's name }
+  if Word(AIndex, ')') or Word(AIndex, ']') then
+  begin
+    var Depth := 0;
+    repeat
+      if Word(AIndex, ')') or Word(AIndex, ']') then
+        Inc(Depth)
+      else if Word(AIndex, '(') or Word(AIndex, '[') then
+        Dec(Depth);
+      Dec(AIndex);
+    until (Depth = 0) or (AIndex < 0);
+  end;
+  while Word(AIndex + 1, '.') and (At(AIndex + 2).Kind = tkIdentifier) do
+    Inc(AIndex, 2);
+  if At(AIndex).Kind <> tkIdentifier then
+    Exit;
+  var Name := At(AIndex).Text;
+  for var I := 3 to High(FTokens) do
+  begin
+    if not (Word(I, '?') and Word(I - 1, 'boolean') and Word(I - 2, ':')) then
+      Continue;
+    { the names before the ":", or the routine's before its parameters }
+    var Place := I - 3;
+    if Word(Place, ')') then
+      while (Place > 0) and not Word(Place, '(') do
+        Dec(Place);
+    if Word(Place, '(') then
+      Dec(Place);
+    while At(Place).Kind = tkIdentifier do
+    begin
+      if SameText(At(Place).Text, Name) then
+        Exit(True);
+      if not Word(Place - 1, ',') then
+        Break;
+      Dec(Place, 2);
+    end;
+  end;
 end;
 
 { a value as Format sees it: i an integer, f a floating-point number, s a text, b a Boolean, ? not known }
