@@ -58,6 +58,7 @@ contains
   Vcl.AboutDialog,
   Vcl.InputDialog,
   Vcl.PinDialog,
+  Vcl.CellEditClasses,
   Vcl.GridPanel,
   Vcl.GroupTitleRenderer,
   Vcl.HexViewer,

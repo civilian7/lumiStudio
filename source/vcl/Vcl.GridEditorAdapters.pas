@@ -2,29 +2,19 @@
 ///   Collection of adapters that let existing platform edit controls be used as grid cell editors.
 /// </summary>
 /// <remarks>
-///   Warning: just putting this unit in <c>uses</c> registers the names below in <see cref="TGridEditors"/>
-///   (registration happens in <c>initialization</c>). After that, writing only the name in a column, as in
-///   <c>Columns[N].EditorName := 'color'</c>, is enough.
-///
-///   <para>Registered names</para>
+///   The grid uses this unit itself: put the control's class name in a column, as in
+///   <c>Columns[N].EditorName := 'TNumberEdit'</c>.
 ///   <list>
-///     <item><c>color</c> - <c>TColorButton</c>. The cell value is in <c>ColorToString</c> format
-///       (<c>clRed</c> or <c>$00RRGGBB</c>)</item>
-///     <item><c>font</c> - <c>TFontComboBox</c>. The cell value is the font name</item>
-///     <item><c>fontsize</c> - <c>TFontSizeComboBox</c>. The cell value is the size (number)</item>
-///     <item><c>number</c> - <c>TNumberEdit</c>. The cell value is locale independent number text
+///     <item><c>TColorButton</c> (or <c>color</c>) - the cell value is in <c>ColorToString</c> format</item>
+///     <item><c>TFontComboBox</c> (or <c>font</c>) - the cell value is the font name</item>
+///     <item><c>TFontSizeComboBox</c> (or <c>fontsize</c>) - the cell value is the size</item>
+///     <item><c>TNumberEdit</c> (or <c>number</c>) - the cell value is locale independent number text
 ///       (<c>1234.5</c>)</item>
+///     <item>any other control - <see cref="TGridControlInplaceEdit"/></item>
 ///   </list>
-///
-///   <para>Warning: to make a new editor yourself, make a control implementing <see cref="IGridInplaceEditor"/> and
-///   add it with <c>TGridEditors.Register</c>. The adapters of this unit are the models - each is around 40 lines.
-///   To tell the grid about ending the edit (Enter, Esc, focus leaving), also implement
-///   <see cref="IGridEditorHostAware"/> (without it, it closes only when another cell is pressed).</para>
-///
-///   <para>Warning: not here: file and folder selection (keeping the edit state while showing a modal dialog needs
-///   separate handling) and star rating and tags (each is in the <c>FBControls.Widgets</c> package and cannot be
-///   referenced from <c>FBControls.Grid</c> where this unit is). If needed, register them on the app side the same
-///   way.</para>
+///   <para>To make an editor of your own, register the control's class with <c>RegisterClass</c>. Where that is not
+///   enough, implement <see cref="IGridInplaceEditor"/> and <see cref="IGridEditorHostAware"/> and add it with
+///   <c>TGridEditors.Register</c>; the adapters here are the models.</para>
 /// </remarks>
 unit Vcl.GridEditorAdapters;
 
@@ -40,6 +30,7 @@ uses
   Vcl.ComboBox,
   Vcl.FontComboBox,
   Vcl.Grid,
+  Vcl.Controls,
   Vcl.NumberEdit,
   Vcl.Color;
 {$ENDREGION}
@@ -163,6 +154,23 @@ type
     function  IsModalActive: Boolean;
   end;
 
+  /// <summary>Edits cells with a control of any class; the grid makes one for a class name in <c>EditorName</c>.</summary>
+  /// <remarks>The cell's text goes in and out as <c>WriteCellEditor</c> and <c>ReadCellEditor</c> do it.</remarks>
+  TGridControlInplaceEdit = class(TComponent, IGridInplaceEditor, IGridEditorControl)
+  private
+    FControl: TControl;
+  public
+    /// <summary>Makes the control; AGrid owns it and the editor.</summary>
+    constructor CreateFor(AGrid: TWinControl; AClass: TComponentClass);
+    function  EditorControl: TControl;
+    procedure Activate(const ACellRect: TRect; const AContext: TInplaceEditContext; const AText: string);
+    procedure PostActivate;
+    function  GetValue(out AAccepted: Boolean): string;
+    procedure Deactivate;
+    /// <summary>True while a list of its own or a dialog it opened (<c>TFileEdit</c>) is up.</summary>
+    function  IsModalActive: Boolean;
+  end;
+
 implementation
 
 {$REGION 'uses'}
@@ -170,9 +178,13 @@ uses
   System.SysUtils,
   System.Math,
   System.Decimals,
+  System.TypInfo,
   Winapi.Windows,
-  Vcl.Controls,
-  Vcl.Edit;
+  Vcl.ButtonEdit,
+  Vcl.CellEditClasses,
+  Vcl.CheckControls,
+  Vcl.Edit,
+  Vcl.PopupControl;
 {$ENDREGION}
 
 { 셀 문자열을 색으로 읽는다. 읽을 수 없으면 ADefault.
@@ -643,29 +655,91 @@ end;
 
 {$ENDREGION}
 
+{$REGION 'TGridControlInplaceEdit'}
+
+type
+  TAnyControl = class(TCustomControl);
+
+constructor TGridControlInplaceEdit.CreateFor(AGrid: TWinControl; AClass: TComponentClass);
+begin
+  inherited Create(AGrid);
+  FControl := AClass.Create(AGrid) as TControl;
+end;
+
+function TGridControlInplaceEdit.EditorControl: TControl;
+begin
+  Result := FControl;
+end;
+
+procedure TGridControlInplaceEdit.Activate(const ACellRect: TRect; const AContext: TInplaceEditContext;
+  const AText: string);
+begin
+  if FControl.Parent is TCustomControl then
+    TAnyControl(FControl).Font.Assign(TAnyControl(FControl.Parent).Font);
+  if IsPublishedProp(FControl, 'Alignment') and not (FControl is TCheckBox) then
+    SetOrdProp(FControl, 'Alignment', Ord(AContext.Alignment));
+  WriteCellEditor(FControl, AText, AContext.PickList);
+  FControl.SetBounds(ACellRect.Left, ACellRect.Top, ACellRect.Width + 1, ACellRect.Height + 1);
+  if FControl is TCustomEdit then
+    TCustomEdit(FControl).SelectAll;
+  FControl.Visible := True;
+  TAnyControl(FControl).SetFocus;
+end;
+
+procedure TGridControlInplaceEdit.PostActivate;
+begin
+end;
+
+function TGridControlInplaceEdit.GetValue(out AAccepted: Boolean): string;
+begin
+  AAccepted := True;
+  Result := ReadCellEditor(FControl);
+end;
+
+procedure TGridControlInplaceEdit.Deactivate;
+begin
+  FControl.Visible := False;
+end;
+
+function TGridControlInplaceEdit.IsModalActive: Boolean;
+begin
+  if (FControl is TDropdownEdit) and TDropdownEdit(FControl).DroppedDown then
+    Exit(True);
+  { a dialog disables the window it was opened from before it takes the focus }
+  var Window := GetAncestor(TAnyControl(FControl).Handle, GA_ROOT);
+  Result := FControl.Visible and (HasActivePopupControl or ((Window <> 0) and not IsWindowEnabled(Window)));
+end;
+
+{$ENDREGION}
+
+function NewColorEdit(AOwner: TWinControl): IGridInplaceEditor;
+begin
+  Result := TGridColorInplaceEdit.Create(AOwner);
+end;
+
+function NewFontEdit(AOwner: TWinControl): IGridInplaceEditor;
+begin
+  Result := TGridFontInplaceEdit.Create(AOwner);
+end;
+
+function NewFontSizeEdit(AOwner: TWinControl): IGridInplaceEditor;
+begin
+  Result := TGridFontSizeInplaceEdit.Create(AOwner);
+end;
+
+function NewNumberEdit(AOwner: TWinControl): IGridInplaceEditor;
+begin
+  Result := TGridNumberInplaceEdit.Create(AOwner);
+end;
+
 initialization
-  TGridEditors.Register('color',
-    function(AOwner: TWinControl): IGridInplaceEditor
-    begin
-      Result := TGridColorInplaceEdit.Create(AOwner);
-    end);
-
-  TGridEditors.Register('font',
-    function(AOwner: TWinControl): IGridInplaceEditor
-    begin
-      Result := TGridFontInplaceEdit.Create(AOwner);
-    end);
-
-  TGridEditors.Register('fontsize',
-    function(AOwner: TWinControl): IGridInplaceEditor
-    begin
-      Result := TGridFontSizeInplaceEdit.Create(AOwner);
-    end);
-
-  TGridEditors.Register('number',
-    function(AOwner: TWinControl): IGridInplaceEditor
-    begin
-      Result := TGridNumberInplaceEdit.Create(AOwner);
-    end);
+  TGridEditors.Register('color', NewColorEdit);
+  TGridEditors.Register('TColorButton', NewColorEdit);
+  TGridEditors.Register('font', NewFontEdit);
+  TGridEditors.Register('TFontComboBox', NewFontEdit);
+  TGridEditors.Register('fontsize', NewFontSizeEdit);
+  TGridEditors.Register('TFontSizeComboBox', NewFontSizeEdit);
+  TGridEditors.Register('number', NewNumberEdit);
+  TGridEditors.Register('TNumberEdit', NewNumberEdit);
 
 end.

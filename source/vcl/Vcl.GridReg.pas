@@ -18,6 +18,8 @@ uses
   Vcl.FormFile,
   Vcl.FormFile.Design,
   Vcl.Designer,
+  System.TypInfo,
+  Vcl.Inspector.Editors,
   Vcl.Grid,
   Vcl.BandGrid,
   Vcl.TreeList,
@@ -72,6 +74,8 @@ begin
     Vcl.VerticalGridActions.TVerticalGridAction]);
 
   RegisterComponentEditor(Vcl.Grid.TGrid, Vcl.Grid.Design.TGridEditor);
+
+  RegisterPropertyEditor(TypeInfo(string), Vcl.Grid.TGridColumn, 'EditorName', Vcl.Grid.Design.TEditorNameEditor);
 
   RegisterComponentDescription(Vcl.Grid.TGrid, @SGridDescription);
   RegisterComponentDescription(Vcl.BandGrid.TBandGrid, @SBandGridDescription);

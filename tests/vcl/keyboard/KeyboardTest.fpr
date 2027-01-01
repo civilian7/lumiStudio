@@ -23,6 +23,7 @@ uses
   KeyHintTests,
   KeyPreviewTests,
   ImeTests,
+  ColumnEditorTests,
   DialogKeyTests,
   UnreadInputTests,
   InnerEditorFinishTests,

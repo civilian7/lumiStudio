@@ -253,6 +253,15 @@ With a Japanese input method `imHira`, `imKata`, `imSKata` and `imAlpha` are hir
 
 In a grid that can be edited it follows the cell. In a text cell Korean, Japanese and Chinese start the edit from their first letter. On a cell of numbers, a date or a check the input method is off, so that the digits and Space come as they are, and it is back as it was on the next text cell.
 
+A grid sets it for each column. To start names in Korean and codes in English:
+
+```pascal
+Grid1.Columns[0].ImeMode := imHanguel;
+Grid1.Columns[1].ImeMode := imSAlpha;
+```
+
+A column that does not say (`imDontCare`) follows the `ImeMode` of a `TDBGrid`. A column that cannot be edited leaves the state alone. What the user switches to with the language key stays while that cell is edited.
+
 Text typed with an input method goes through `OnKeyPress` and the form's `KeyPreview` a character at a time when it is finished. Set `Key` to `#0` to refuse one.
 
 ### Finding in a combo box
@@ -345,12 +354,37 @@ Grid1.Columns[2].CommitOnPick := True;
 
 Stepping through the values with the arrow keys while the list is closed does not commit.
 
-## Number cells of a grid
+## The control that edits a column
 
-With `EditorName` of a column set to `'number'` and `Vcl.GridEditorAdapters` in the `uses` clause, the column is edited with a `TNumberEdit`: separators appear while you type, an expression such as `=1200*3` is accepted, and F4 opens the calculator. Enter, Tab, Esc and the arrows do what they do in a text cell.
+Put the class name of a control in `EditorName` of a column and the cells are edited with it. In the designer pick it from the list in the property window.
 
 ```pascal
-Grid1.Columns[3].EditorName := 'number';
+Grid1.Columns[0].EditorName := 'TComboBox';     // its list is PickList
+Grid1.Columns[1].EditorName := 'TCheckBox';
+Grid1.Columns[2].EditorName := 'TFileEdit';
+Grid1.Columns[3].ReadOnly := True;              // a column that cannot be edited
+```
+
+- Names that work as they are: `TEdit`, `TMaskEdit`, `TMemo`, `TComboBox`, `TCheckBox`, `TSpinEdit`, `TNumberEdit`, `TDateTimePicker`, `TButtonEdit`, `TFileEdit`, `TDirectoryEdit`, `TIPEdit`, `TColorButton`, `TFontComboBox`, `TFontSizeComboBox`. `GridEditorNames` gives the list in code.
+- A control of your own works after `RegisterClass`. For an unknown name `EditorKind` is used.
+- Set the control up in the grid's `OnPrepareEditor`, called each time an editor opens. Columns with the same control share one.
+
+```pascal
+procedure TForm1.Grid1PrepareEditor(Sender: TObject; ACol, ARow: Integer; AEditor: TControl);
+begin
+  if AEditor is TFileEdit then
+    TFileEdit(AEditor).Filter := 'PDF|*.pdf';
+end;
+```
+
+`Columns[I].Editable` tells whether the column can be edited now. It is False when the grid or the column is read-only. In a `TDBGrid` it is False for a read-only, a calculated and a lookup field too, and no editor opens in such a cell.
+
+## Number cells of a grid
+
+With `EditorName` of a column set to `'TNumberEdit'` the column is edited with a `TNumberEdit`: separators appear while you type, an expression such as `=1200*3` is accepted, and F4 opens the calculator. Enter, Tab, Esc and the arrows do what they do in a text cell.
+
+```pascal
+Grid1.Columns[3].EditorName := 'TNumberEdit';
 Grid1.Columns[3].DisplayFormat := '#,##0.00';   // up to two decimals
 ```
 

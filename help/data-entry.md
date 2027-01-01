@@ -254,6 +254,15 @@ EditCode.ImeMode := imAlpha;
 
 편집할 수 있는 그리드에서는 칸에 맞춰 바뀝니다. 글자 칸에서는 한글이나 일본어, 중국어를 치면 첫 글자부터 편집이 시작되고, 숫자와 날짜, 체크 칸으로 옮기면 입력기가 꺼져 숫자와 Space가 그대로 들어갑니다. 글자 칸으로 돌아오면 앞의 입력 상태로 돌아갑니다.
 
+그리드에서는 열마다 정합니다. 이름 열은 한글로, 코드 열은 영문으로 시작하게 하려면 이렇게 둡니다.
+
+```pascal
+Grid1.Columns[0].ImeMode := imHanguel;
+Grid1.Columns[1].ImeMode := imSAlpha;
+```
+
+열에 정하지 않으면(`imDontCare`) `TDBGrid`는 그리드의 `ImeMode`를 따릅니다. 고칠 수 없는 열에서는 입력 상태를 바꾸지 않습니다. 칸에서 한/영 키로 바꾼 상태는 그 칸을 편집하는 동안 그대로입니다.
+
 입력기로 친 글자도 확정될 때 한 글자씩 `OnKeyPress`와 폼의 `KeyPreview`를 거칩니다. `Key`를 `#0`으로 바꾸면 들어가지 않습니다.
 
 ### 콤보에서 찾기
@@ -384,12 +393,37 @@ Grid1.Columns[2].CommitOnPick := True;
 
 목록이 닫힌 채 방향키로 값을 넘기는 것은 확정이 아닙니다.
 
-## 그리드의 숫자 칸
+## 열을 편집하는 컨트롤
 
-컬럼의 `EditorName`을 `'number'`로 두고 `Vcl.GridEditorAdapters`를 `uses`에 넣으면 그 열을 `TNumberEdit`로 고칩니다. 치는 동안 쉼표가 붙고 `=1200*3` 같은 식을 받으며 F4가 계산기를 엽니다. Enter, Tab, Esc, 화살표는 글자 칸과 같습니다.
+컬럼의 `EditorName`에 컨트롤의 클래스 이름을 적으면 그 컨트롤로 고칩니다. 디자이너에서는 속성 창의 목록에서 고릅니다.
 
 ```pascal
-Grid1.Columns[3].EditorName := 'number';
+Grid1.Columns[0].EditorName := 'TComboBox';     // 목록은 PickList
+Grid1.Columns[1].EditorName := 'TCheckBox';
+Grid1.Columns[2].EditorName := 'TFileEdit';
+Grid1.Columns[3].ReadOnly := True;              // 고칠 수 없는 열
+```
+
+- 바로 쓸 수 있는 이름: `TEdit`, `TMaskEdit`, `TMemo`, `TComboBox`, `TCheckBox`, `TSpinEdit`, `TNumberEdit`, `TDateTimePicker`, `TButtonEdit`, `TFileEdit`, `TDirectoryEdit`, `TIPEdit`, `TColorButton`, `TFontComboBox`, `TFontSizeComboBox`. 코드에서는 `GridEditorNames`가 목록을 줍니다.
+- 직접 만든 컨트롤은 `RegisterClass`로 등록하면 쓸 수 있습니다. 모르는 이름이면 `EditorKind`를 따릅니다.
+- 컨트롤을 꾸미는 것은 그리드의 `OnPrepareEditor`에서 합니다. 편집기가 열릴 때마다 불립니다. 같은 컨트롤을 쓰는 열들은 컨트롤 하나를 같이 씁니다.
+
+```pascal
+procedure TForm1.Grid1PrepareEditor(Sender: TObject; ACol, ARow: Integer; AEditor: TControl);
+begin
+  if AEditor is TFileEdit then
+    TFileEdit(AEditor).Filter := 'PDF|*.pdf';
+end;
+```
+
+열을 지금 고칠 수 있는지는 `Columns[I].Editable`로 봅니다. 그리드나 열이 읽기 전용이면 False입니다. `TDBGrid`에서는 필드가 읽기 전용이거나 계산, 조회 필드일 때도 False이고, 그런 칸에는 편집기가 열리지 않습니다.
+
+## 그리드의 숫자 칸
+
+컬럼의 `EditorName`을 `'TNumberEdit'`로 두면 그 열을 `TNumberEdit`로 고칩니다. 치는 동안 쉼표가 붙고 `=1200*3` 같은 식을 받으며 F4가 계산기를 엽니다. Enter, Tab, Esc, 화살표는 글자 칸과 같습니다.
+
+```pascal
+Grid1.Columns[3].EditorName := 'TNumberEdit';
 Grid1.Columns[3].DisplayFormat := '#,##0.00';   // 소수는 두 자리까지
 ```
 
