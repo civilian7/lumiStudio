@@ -11605,11 +11605,14 @@ begin
         'function Twice(AValue: Integer): Integer;' + sLineBreak + 'var' + sLineBreak + '  Half: Integer;' + sLineBreak + 'begin' + sLineBreak +
         '  var Total := AValue;' + sLineBreak + '  Result := Total * 2;' + sLineBreak + 'end;' + sLineBreak + 'end.';
       Shell.EditorChanged(KindEditor);
+      { as if the typing had paused }
+      Shell.CodeInsight.NamesTick(nil);
       var LocalsOk := Shell.CodeInsight.IsLocalName(KindEditor, 8, 'AValue') and Shell.CodeInsight.IsLocalName(KindEditor, 8, 'Half') and
         Shell.CodeInsight.IsLocalName(KindEditor, 8, 'Total') and not Shell.CodeInsight.IsLocalName(KindEditor, 1, 'AValue') and
         not Shell.CodeInsight.IsLocalName(KindEditor, 8, 'Integer');
       KindEditor.Text := KindBefore;
       Shell.EditorChanged(KindEditor);
+      Shell.CodeInsight.NamesTick(nil);
       Check('locals by kind', LocalsOk, '');
     end;
     TestMarkdownTools;

@@ -19965,8 +19965,8 @@ begin
     if Preview is TMarkdownViewer then
       TMarkdownViewer(Preview).Markdown := TCodeEditor(Sender).Text;
   end;
-  { the names' kinds are made again at the next paint }
-  CodeInsight.NameKindsEditor := nil;
+  { the names' kinds are made again when the typing pauses }
+  CodeInsight.NamesChanged;
   { typing: the check waits until it stops }
   if Assigned(Diagnostics.InsightTimer) and (Sender is TCodeEditor) then
   begin

@@ -6,7 +6,7 @@ interface
 
 {$REGION 'uses'}
 uses
-  System.SysUtils, System.Classes, System.Generics.Collections, Winapi.Windows, Vcl.WinForms, Vcl.WinControls, Vcl.Base.Forms, Vcl.TreeView, Vcl.ListBox, Vcl.Direct2D, Vcl.HintWindow, System.Types, System.UITypes,
+  System.SysUtils, System.Classes, System.Generics.Collections, Winapi.Windows, Vcl.WinForms, Vcl.WinControls, Vcl.Base.Forms, Vcl.Timers, Vcl.TreeView, Vcl.ListBox, Vcl.Direct2D, Vcl.HintWindow, System.Types, System.UITypes,
   Insight.Outline, Insight.PropertyWords, Insight.Interfaces, Vcl.TextEditor.CodeEditor, Vcl.TextEditor.StickyScroll, Vcl.TextEditor.Types, Vcl.TextEditor.Utils, LumiPe,
   IdeTypes;
 {$ENDREGION}
@@ -66,6 +66,10 @@ type
     { upper case name -> 'f', 'r' or 't' }
     NameKinds: TDictionary<string, Char>;
     NameKindsEditor: TObject;
+    { the editor's lines when they were gathered: what was typed since has moved the routines below the caret }
+    NameKindsLines: Integer;
+    { runs while an editor is typed in: at its end the names are gathered again }
+    NamesTimer: Vcl.Timers.TTimer;
     { the routines of that editor's unit: their lines (1-based) and their parameters and locals (upper case) }
     LocalStarts, LocalStops: TArray<Integer>;
     LocalNames: TArray<TStringList>;
@@ -200,6 +204,10 @@ type
     function CodeRuns(AEditor: TCodeEditor; const ACode: string): TArray<TCodeRun>;
     { a parameter or local of the routine around this line (0-based) }
     function IsLocalName(AEditor: TCodeEditor; ALine: Integer; const AName: string): Boolean;
+    { An editor's text changed: NameKind and IsLocalName answer from the names known until the typing pauses, then the
+      active editor is painted with the new ones. Gathering them at each key held the typing up. }
+    procedure NamesChanged;
+    procedure NamesTick(ASender: TObject);
     { the routines that call AName and those that call them, or (ACallees) the ones it calls and they call }
     procedure ShowCallHierarchy(const AName: string; ACallees: Boolean = False);
     { AName's ancestors down to it, then the types derived from it (the project's classes and interfaces) }
@@ -246,7 +254,7 @@ begin
   Result := #0;
   if AEditor = nil then
     Exit;
-  { made again for another editor, or after a change (EditorChanged lets it go) }
+  { made again for another editor, or once the typing pauses (NamesTick lets it go) }
   if (NameKindsEditor <> AEditor) or (NameKinds = nil) then
   begin
     if NameKinds = nil then
@@ -307,6 +315,7 @@ begin
       Own.Free;
     end;
     NameKindsEditor := AEditor;
+    NameKindsLines := AEditor.Lines.Count;
   end;
   { asked for every word of every paint: looked up, not searched for }
   if not NameKinds.TryGetValue(UpperCase(AName), Result) then
@@ -317,13 +326,41 @@ function TIdeCodeInsight.IsLocalName(AEditor: TCodeEditor; ALine: Integer; const
 begin
   Result := False;
   NameKind(AEditor, AName);
+  { where the line was when the names were gathered }
+  var Line := ALine + 1;
+  if ALine > AEditor.TextPosition.Line then
+    Line := Line - (AEditor.Lines.Count - NameKindsLines);
   { the innermost routine around the line }
   var Best := -1;
   for var Index := 0 to High(LocalStarts) do
-    if (LocalStarts[Index] <= ALine + 1) and (LocalStops[Index] >= ALine + 1) and
+    if (LocalStarts[Index] <= Line) and (LocalStops[Index] >= Line) and
       ((Best < 0) or (LocalStops[Index] - LocalStarts[Index] < LocalStops[Best] - LocalStarts[Best])) then
       Best := Index;
   Result := (Best >= 0) and (LocalNames[Best].IndexOf(UpperCase(AName)) >= 0);
+end;
+
+procedure TIdeCodeInsight.NamesChanged;
+const
+  TypingPause = 400; { ms }
+begin
+  if NamesTimer = nil then
+  begin
+    NamesTimer := Vcl.Timers.TTimer.Create(ShellForm);
+    NamesTimer.Enabled := False;
+    NamesTimer.Interval := TypingPause;
+    NamesTimer.OnTimer := NamesTick;
+  end;
+  NamesTimer.Enabled := False;
+  NamesTimer.Enabled := True;
+end;
+
+procedure TIdeCodeInsight.NamesTick(ASender: TObject);
+begin
+  NamesTimer.Enabled := False;
+  NameKindsEditor := nil;
+  var Editor := Shell.ActiveEditor;
+  if Assigned(Editor) then
+    Editor.Invalidate;
 end;
 
 procedure TIdeCodeInsight.RefreshMetrics;
