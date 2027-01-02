@@ -40,7 +40,7 @@ plugins = {}
 for name in ('TodoPanel', 'WordCheck', 'ClassWizard'):
     build = subprocess.run([str(FPC), '@' + str(root / 'platform.cfg'), '-Fu' + str(root / 'source' / 'vcl'),
                             '-Fu' + str(root / 'source' / 'ToolsAPI'), '-FE' + str(work), '-FU' + str(work),
-                            str(root.parent / 'samples' / 'plugins' / name / (name + '.pas'))], capture_output=True, timeout=600)
+                            str(root.parent / 'samples' / 'ide' / 'plugins' / name / (name + '.pas'))], capture_output=True, timeout=600)
     plugins[name] = work / (name + '.dll')
     if build.returncode != 0 or not plugins[name].exists():
         print(build.stdout.decode('utf-8', 'replace')[-1500:])
@@ -124,7 +124,7 @@ try:
 finally:
     proc.kill()
 
-example = subprocess.run([sys.executable, '-I', str(root.parent / 'samples' / 'mcp' / 'open_fix_build_debug.py'), '--start',
+example = subprocess.run([sys.executable, '-I', str(root.parent / 'samples' / 'ide' / 'mcp' / 'open_fix_build_debug.py'), '--start',
                           str(bindir), '--work', str(work / 'mcp')], capture_output=True, timeout=900)
 output = example.stdout.decode('utf-8', 'replace')
 print(output.strip())

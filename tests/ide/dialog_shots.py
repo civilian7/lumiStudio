@@ -52,7 +52,7 @@ outdir = root / 'out' / 'dialogshots'
 work = outdir / 'work'
 shutil.rmtree(outdir, ignore_errors=True)
 outdir.mkdir(parents=True)
-shutil.copytree(root.parent / 'samples' / 'customers', work, ignore=shutil.ignore_patterns('out', 'Unit1.pas'))
+shutil.copytree(root.parent / 'samples' / 'database' / 'customers', work, ignore=shutil.ignore_patterns('out', 'Unit1.pas'))
 env = dict(os.environ)
 env['PATH'] = str(bindir) + ';' + env['PATH']
 # the user's recent lists, put back at the end (the sample opened here is not theirs)

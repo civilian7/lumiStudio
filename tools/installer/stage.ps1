@@ -196,7 +196,7 @@ foreach ($Line in $InnoLines) {
 # the samples a user opens first: they live beside the repository (LUMI_SAMPLES: a worktree has
 # none there), so the working copy goes out, without build output
 $Samples = if ($env:LUMI_SAMPLES) { $env:LUMI_SAMPLES } else { Join-Path (Split-Path $Root -Parent) 'samples' }
-foreach ($Sample in @('desktop\notepad', 'desktop\paint', 'customers', 'customers-server', 'datamodule', 'mcp', 'plugins')) {
+foreach ($Sample in @('desktop\notepad', 'desktop\paint', 'database\customers', 'database\datamodule', 'ide\mcp', 'ide\plugins')) {
   if (-not (Test-Path (Join-Path $Samples $Sample))) { throw "sample not found: $Sample in $Samples" }
   & robocopy (Join-Path $Samples $Sample) (Join-Path $Out "samples\$Sample") /E /XD out bin output /NFL /NDL /NJH /NJS | Out-Null
   if ($LASTEXITCODE -ge 8) { throw "copying the sample $Sample failed" }

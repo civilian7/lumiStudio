@@ -69,7 +69,7 @@ def codes_at(result):
 # 1. sample (not in the default run: it starts a REST server and drives a window; LUMI_TEST_CUSTOMERS=1 runs it)
 RUN_CUSTOMERS = os.environ.get('LUMI_TEST_CUSTOMERS') == '1'
 if RUN_CUSTOMERS:
-    code, result = lumi('test', ROOT.parent / 'samples' / 'customers')
+    code, result = lumi('test', ROOT.parent / 'samples' / 'database' / 'customers')
     checks = result.get('checks', [])
     check(code == 0 and result.get('ok'), 'customers: lumi test', f'{sum(c["pass"] for c in checks)}/{len(checks)} self-test checks')
 
