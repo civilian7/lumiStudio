@@ -5,6 +5,8 @@
     DbFirebirdTest <client library> <host> <port> <folder on the server> <user> <password>
   <client library> is a path, "library" for the one that is found, or "direct" for none.
   An empty host ("") opens the file with the engine in the client library (embedded).
+  On Windows a folder that starts with "/" is one of a Linux server: the files "lumi test.fdb", "lumi_none.fdb" and
+  "lumi_old.fdb" stay there, for the caller to delete.
   Prints one "ok ..." or "FAIL ..." line per check. }
 
 {$APPTYPE CONSOLE}
@@ -195,8 +197,17 @@ begin
   end;
 end;
 
+{ True: the folder is on a Linux server and this is Windows, so its files are out of reach }
+function IsRemoteFolder: Boolean;
+begin
+  Result := {$IFDEF WINDOWS}Folder.StartsWith('/'){$ELSE}False{$ENDIF};
+end;
+
 procedure DropDatabase(const AFile: string);
 begin
+  if IsRemoteFolder then
+    Exit;
+
   { the server lets go of the file a moment after the last connection }
   for var I := 1 to 30 do
   begin
@@ -879,7 +890,8 @@ begin
       ClientPath := if ParamStr(1) = 'direct' then '' else ParamStr(1);
       Host := ParamStr(2);
       Port := StrToInt(ParamStr(3));
-      Folder := IncludeTrailingPathDelimiter(ParamStr(4));
+      Folder := ParamStr(4);
+      Folder := if IsRemoteFolder then Folder.TrimRight(['/']) + '/' else IncludeTrailingPathDelimiter(Folder);
       User := ParamStr(5);
       Password := ParamStr(6);
       CheckServer;
