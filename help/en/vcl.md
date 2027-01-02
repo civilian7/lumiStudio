@@ -2,6 +2,8 @@
 
 ## Controls
 
+Use `TMemo` for multiline text. Setting `Enabled` to `False` dims the control just as it does for `TEdit`.
+
 TForm.Caption sets the window title. TEdit.Text holds the current input. TButton.OnClick points to an event handler. TLabel.Caption displays instructions or a result. Use the Name in the Object Inspector to identify each instance.
 
 ```pascal
@@ -22,6 +24,8 @@ TButton.Create(Self) makes the form its owner when Self is a form. Parent determ
 See [event binding](button-event.md), [data-aware grids](database.md), [Canvas](canvas-painting.md) and [styles](platform-reference.md#styles-css).
 
 ## TMenuItem check state and Click
+
+Hovering over an item opens its submenu after the menu delay set in Windows. Clicking the item opens it immediately.
 
 In `Vcl.Bar`, `TMenuItem.AutoCheck` defaults to `False`. To toggle an ordinary menu item named `ShowGrid` without a linked action or command, use the following code.
 

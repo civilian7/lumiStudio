@@ -1585,6 +1585,10 @@ your projects (a single project keeps its own with `lumi package --eject`).
   `lumi dbg lines <report.txt> <name.dbg>` to recover routine names and line numbers. The command
   rejects a `.dbg` from another build. **None** (`"stripSymbols": true`) omits the debug map.
   On Linux the same settings control line information in stack traces for unhandled exceptions.
+- **Build events**. In **Project Options > Build Events**, each configuration has a separate **Enable**
+  checkbox for each command list. Set `preBuildDisabled` to `true` to skip all `preBuild` commands or
+  `postBuildDisabled` to `true` to skip all `postBuild` commands. The IDE retains the commands and writes
+  only flags set to `true`. Both the IDE and `lumi build` run the list by default when its flag is absent.
 - **Executable compression**. Under **Project Options > Linking > Compress executable (UPX)**,
   choose Fast, Normal or Maximum. In the `.lumiproj`, set `compressProgram` to `"fast"`, `"normal"`
   or `"best"` per configuration. Omit the key for the default, Off. After all build checks and

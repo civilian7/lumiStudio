@@ -17,6 +17,18 @@ On the first build after upgrading, lumi checks for the previous build stamp and
 
 Separate commands still generate `out\dist`, `out\installer`, `out\manual` and `out\sdk` directly under `out`. [Linux distribution archives](linux-programs.md) stay in `out\linux64`.
 
+## Enable build events by configuration
+
+To run a deployment script only after a Release build in a project with Debug and Release configurations:
+
+1. Open **Project Options > Build Events** and select **Debug**.
+2. Clear **Enable** for **Post-build commands**. The commands stay in the project.
+3. Select **Release**, enter the deployment script under **Post-build commands**, and select **Enable**.
+
+Both the IDE and `lumi build` use the selected configuration. **Pre-build commands** and **Post-build commands** have separate switches. Each switch controls the entire list.
+
+When you clear **Enable**, the IDE writes `"preBuildDisabled": true` or `"postBuildDisabled": true` to the `.lumiproj` file. Enabling the event removes the key and restores the saved commands for the next build.
+
 ## Configure the linker
 
 Press **Ctrl+Shift+F11** to open **Project Options**. Select **Linking** and check the active configuration.

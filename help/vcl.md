@@ -2,12 +2,13 @@
 
 [폼 디자이너](palette.md)에서 컨트롤을 배치한 뒤 코드를 작성할 때, 객체 인스펙터의 **Name**으로 대상을 찾고 해당 대상의 속성을 읽거나 변경합니다.
 
-## TForm, TEdit, TButton, TLabel
+## TForm, TEdit, TMemo, TButton, TLabel
 
 | 대상 | 멤버 | 언제 쓰나 |
 |---|---|---|
 | TForm | Caption, Close | 창 제목을 변경하거나 닫기를 요청합니다. |
 | TEdit | Text, ReadOnly, SetFocus | 현재 문자열을 읽고 편집을 제한하거나 입력 위치를 옮깁니다. |
+| TMemo | Text, Enabled | 여러 줄의 텍스트를 표시합니다. Enabled를 False로 설정하면 TEdit처럼 흐린 색으로 표시됩니다. |
 | TButton | Caption, OnClick, Click | 버튼 문구를 지정하고 클릭 동작을 연결하거나 코드에서 호출합니다. |
 | TLabel | Caption, FocusControl | 안내 문구나 계산 결과를 표시하고 입력 칸을 연결합니다. |
 
@@ -39,6 +40,8 @@ end;
 - 폼의 색과 창 제목 영역은 [스타일](platform-reference.md#styles-css) 및 [제목 표시줄](platform-reference.md#title-bar)에서 확인합니다.
 
 ## TMenuItem의 체크 상태와 Click
+
+하위 메뉴가 있는 항목에 마우스 포인터를 올리면 Windows에 설정된 메뉴 표시 지연 시간이 지난 뒤 하위 메뉴가 열립니다. 항목을 클릭하면 바로 열립니다.
 
 `Vcl.Bar`의 `TMenuItem`에서 `AutoCheck`의 기본값은 `False`입니다. 예를 들어 액션이나 명령에 연결되지 않은 메뉴 항목 `ShowGrid`의 체크 상태를 코드에서 전환하려면 다음과 같이 호출합니다.
 
