@@ -12,7 +12,8 @@ uses
   OwnerDrawListTests,
   ListColumnsTests,
   CalendarColorsTests,
-  MenuFunctionTests;
+  MenuFunctionTests,
+  MenuMouseTests;
 {$ENDREGION}
 
 begin

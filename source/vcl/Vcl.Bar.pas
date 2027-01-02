@@ -1944,6 +1944,8 @@ type
 ///   popup.</summary>
     FReturnToBar: Boolean;
     FKeyboardMode: Boolean;
+    { keyboard mode come to with the mouse, from an open menu: a menu under it opens by itself }
+    FOpensByHover: Boolean;
 
     procedure DoItemLayout;
     procedure SetImages(AValue: TImageList);
@@ -2934,14 +2936,8 @@ const
 ///   메뉴바 추적 콜백. 마우스가 다른 메뉴 항목 위에 있으면 True를 반환합니다.
 /// </summary>
 /// <remarks>
-///   주의: <b>커서가 앵커와 같으면(=실제로 움직이지 않았으면) 전환하지 않는다.</b>
-///   이 가드가 없어서 <b>드롭다운이 열린 상태에서 ←/→ 가 동작하지 않았다</b> —
-///   눌린 것은 처리돼 이웃 메뉴가 열리는데, 새 팝업의 추적 루프가 곧바로 이 콜백을
-///   부르고 <b>마우스는 아직 처음 누른 항목 위에 있으므로</b> 그리로 되돌려 버린다.
-///   한 프레임 만에 원위치라 사용자 눈에는 "아무 일도 없다"로 보인다.
-///   <para>팝업 <b>안</b>의 hover 는 <c>GMenuMouseAnchor</c> 로 이미 같은 보호를
-///   받고 있었다 — 메뉴바 쪽만 그 앵커를 보지 않았다.</para>
-///   <para>마우스를 실제로 움직이면 앵커와 달라지므로 hover 전환은 그대로 산다.</para>
+///   Nothing while a key has chosen since the mouse last moved: the mouse still rests on the menu it opened, and that one
+///   came back at once, so that Left and Right seemed to do nothing.
 /// </remarks>
 function MenuBarTrackFunc: Boolean;
 var
@@ -2953,10 +2949,10 @@ begin
   if GActiveMenuBar = nil then
     Exit;
 
-  GetCursorPos(LPt);
-
-  { 키보드로 옮긴 직후에는 커서가 앵커와 같다 — 그때 hover 로 되돌리면 안 된다. }
-  if (LPt.X = GMenuMouseAnchor.X) and (LPt.Y = GMenuMouseAnchor.Y) then
+  { the place of the last move the popup's loop handled. Nothing when a key chose since, or on the popup itself, which
+    may lie over the bar }
+  LPt := GMenuMouseAnchor;
+  if not GMenuByMouse or IsOnActivePopup(LPt) then
     Exit;
 
   LClientPt := GActiveMenuBar.ScreenToClient(LPt);
@@ -8522,6 +8518,8 @@ begin
   LSavedTrackFunc := GPopupTrackFunc;
   GActiveMenuBar := Self;
   FTrackingMenu := True;
+  MenuMouseStart;
+  var LStepped := False;
 
   try
     while True do
@@ -8532,7 +8530,10 @@ begin
         AIndex := TrackBarKeys(AIndex);
         if AIndex < 0 then
           Break;
-        GMenuOpenedByKey := True;
+        GMenuOpenedByKey := not FOpensByHover;
+        FOpensByHover := False;
+        LStepped := False;
+        MenuMouseStart;
       end;
 
       if (AIndex < 0) or (AIndex >= FItems.Count) then
@@ -8541,7 +8542,14 @@ begin
       FReturnToBar := False;
       LItem := FItems[AIndex];
       if not LItem.HasChildren then
-        Break;
+      begin
+        if not LStepped then
+          Break;
+        { stepped onto from an open menu: lit, and the next one with a menu opens as the mouse comes to it }
+        ABarMode := True;
+        FOpensByHover := True;
+        Continue;
+      end;
 
       FOpenIndex := AIndex;
       FNextOpenIndex := -1;
@@ -8573,6 +8581,7 @@ begin
 
       var LClosed := FOpenIndex;
       AIndex := FNextOpenIndex;
+      LStepped := AIndex >= 0;
       if (AIndex < 0) and FReturnToBar then
       begin
         { 맨 위 팝업에서 Esc — 닫은 메뉴 자리를 강조한 채 메뉴바 키보드 모드로 }
@@ -8587,6 +8596,7 @@ begin
     FOpenIndex := -1;
     FTrackingMenu := False;
     FReturnToBar := False;
+    FOpensByHover := False;
     for var I := 0 to FItems.Count - 1 do
       FItems[I].State := [];
 
@@ -8979,8 +8989,14 @@ begin
     begin
       TranslateMessage(LMsg);
       DispatchMessage(LMsg);
+      if FOpensByHover and (LMsg.message = WM_MOUSEMOVE) and (FHotIndex >= 0) and FItems[FHotIndex].HasChildren then
+        Exit(FHotIndex);
       Continue;
     end;
+
+    { a key from here on: what opens next has its first item chosen }
+    if (LMsg.message = WM_KEYDOWN) or (LMsg.message = WM_SYSKEYDOWN) then
+      FOpensByHover := False;
 
     if (LMsg.message <> WM_KEYDOWN) and (LMsg.message <> WM_SYSKEYDOWN) then
       Continue;

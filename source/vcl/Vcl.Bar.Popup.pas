@@ -122,14 +122,20 @@ var
   /// </summary>
   GPopupTrackFunc: function: Boolean;
 
-  /// <summary>
-  ///   Menu hover anchor (screen coordinates): the previous cursor position, to apply hover-select only when the mouse
-  ///   physically moved. When a popup spreads under the mouse or keyboard navigation changes the item, WM_MOUSEMOVE is
-  ///   synthesized, and if the current cursor then equals the anchor (= no real movement), hover is ignored to keep
-  ///   the keyboard selection. Shared by the menu bar (Vcl.Bar) and popup (Vcl.Bar.Popup), so it is an interface
-  ///   global.
-  /// </summary>
+  /// <summary>The place (screen pixels) of the last mouse message a menu handled. Windows sends a move to a popup that
+  /// opens under a resting mouse: one at this place is none.</summary>
+  /// <remarks>Of the messages, not of the cursor now: while a menu opened, a fast mouse was already on the next item,
+  /// that item's move then looked like none, and its menu did not open.</remarks>
   GMenuMouseAnchor: TPoint;
+
+  /// <summary>Whether the mouse moved after the menu opened or a key chose in it: only then it chooses.</summary>
+  GMenuByMouse: Boolean;
+
+/// <summary>Starts a menu: the mouse is where the message being handled had it, and has not moved.</summary>
+procedure MenuMouseStart;
+
+/// <summary>Whether that place of the screen is on an open popup.</summary>
+function IsOnActivePopup(const APoint: TPoint): Boolean;
 
 implementation
 
@@ -199,13 +205,10 @@ type
     FBeside: Boolean;
     FBesideLeft: Integer;
     FSubWindow: TPopupWindow;
-    /// <summary>
-    ///   하위 메뉴를 열 때(GetTickCount64). 0 이면 없음. 주의: <b>WM_TIMER 에 기대지 않는다</b> — 다른 창의
-    ///   빠른 타이머(애니메이션 틱, 10~16ms)가 늘 먼저 만료돼 있으면 Windows 는 그것부터 WM_TIMER 로 만들고, 이
-    ///   타이머는 굶어서 끝내 오지 않았다(하위 메뉴가 저절로 펼쳐지지 않음). 메뉴 루프가 시각을 직접 본다.
-    /// </summary>
+    FSubIndex: Integer;       // the item FSubWindow is of
+    { when the submenu of FPendingSubmenuIndex takes the open one's place (GetTickCount64); 0: nothing waits. Not a
+      WM_TIMER: Windows makes those last, and a faster timer of another window kept it from ever coming. The loop looks. }
     FSubmenuDue: UInt64;
-    FSubMenuTimer: NativeUInt;
     FPendingSubmenuIndex: Integer;
     FClosing: Boolean;
     FFocusBefore: HWND;   // 얹은 컨트롤이 키보드를 가져오기 전의 포커스 창 — 닫힐 때 돌려준다
@@ -280,6 +283,15 @@ type
     procedure OpenSubmenu(AIndex: Integer);
     function IsSubmenu: Boolean;
     procedure CloseSubmenu;
+    function HasOpenSubmenu: Boolean;
+    { the chosen item changed: after ADelay its submenu opens and the open one closes, as in Windows' menus }
+    procedure AskSubmenu(AIndex: Integer; ADelay: Cardinal);
+    { the mouse is in a submenu: the menus it came from choose the items that opened them, and nothing waits in them }
+    procedure KeepTheWayHere;
+    { closes what a menu above has waited long enough to close - this one too, then }
+    procedure CloseWhenDueAbove;
+    { the mouse is on no menu: the last one chooses nothing }
+    procedure MouseIsGone;
     procedure WMMouseLeave(var AMsg: TMessage); message WM_MOUSELEAVE;
     procedure WMTimer(var AMsg: TWMTimer); message WM_TIMER;
     /// <summary>연 폼 안에 오버레이로 띄운다(들어가면). 못 띄우면 False — 제 창으로 띄운다.</summary>
@@ -324,6 +336,7 @@ type
     function  DoMouseWheel(AShift: TShiftState; AWheelDelta: Integer; AMousePos: TPoint): Boolean; override;
     procedure Paint; override;
     procedure MouseMove(AShift: TShiftState; AX, AY: Integer); override;
+    procedure MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     procedure MouseUp(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     procedure KeyDown(var AKey: Word; AShift: TShiftState); override;
   public
@@ -359,6 +372,44 @@ var
     이어지도록 전역으로 둔다(GMenuPolledKeyDown 과 동일 수명). }
   GMenuKeyNextRepeat: array[Byte] of Cardinal;
 
+var
+  { the mouse message being handled is a real move }
+  GMenuMoved: Boolean;
+  { and of the hand's mouse: a posted one (a test, automation) leaves the cursor elsewhere, which Windows would tell as
+    the mouse having left }
+  GMenuMovedByHand: Boolean;
+
+procedure MenuMouseStart;
+begin
+  var LPos := GetMessagePos;
+  GMenuMouseAnchor := Point(SmallInt(LPos and $FFFF), SmallInt(LPos shr 16));
+  GMenuByMouse := False;
+  GMenuMoved := False;
+end;
+
+function IsOnActivePopup(const APoint: TPoint): Boolean;
+begin
+  if GActivePopups <> nil then
+    for var LPopup in GActivePopups do
+      if PtInRect(LPopup.ScreenRect, APoint) then
+        Exit(True);
+  Result := False;
+end;
+
+{ where a mouse message happened (screen pixels); False for another message }
+function MouseMessagePlace(const AMsg: TMsg; out APlace: TPoint): Boolean;
+begin
+  APlace := Point(SmallInt(AMsg.lParam and $FFFF), SmallInt((AMsg.lParam shr 16) and $FFFF));
+  case AMsg.message of
+    WM_MOUSEMOVE, WM_LBUTTONDOWN, WM_RBUTTONDOWN, WM_MBUTTONDOWN:
+      Result := Winapi.Windows.ClientToScreen(AMsg.hwnd, APlace);
+    WM_NCMOUSEMOVE, WM_NCLBUTTONDOWN, WM_NCRBUTTONDOWN, WM_NCMBUTTONDOWN:
+      Result := True;
+  else
+    Result := False;
+  end;
+end;
+
 procedure ShowBarPopup(AMenu: TObject; AX, AY: Integer; AZoom: Single);
 var
   LMenu: TPopupMenu;
@@ -374,6 +425,8 @@ begin
     떠 있는 동안 다른 곳을 오른쪽 클릭하면 그 문맥 메뉴가 <b>안쪽 루프로</b> 열려 둘이 겹쳐 남았다(프로젝트
     관리자, 2026-12-10). 닫힌 바깥 팝업의 루프는 안쪽 것이 끝나면 FClosing 을 보고 빠진다. }
   CloseAllBarPopups;
+  if GActiveMenuBar = nil then
+    MenuMouseStart;
 
   var LWnd := TPopupWindow.CreatePopup(LMenu.Items, AZoom);
   try
@@ -414,6 +467,8 @@ begin
     떠 있는 동안 다른 곳을 오른쪽 클릭하면 그 문맥 메뉴가 <b>안쪽 루프로</b> 열려 둘이 겹쳐 남았다(프로젝트
     관리자, 2026-12-10). 닫힌 바깥 팝업의 루프는 안쪽 것이 끝나면 FClosing 을 보고 빠진다. }
   CloseAllBarPopups;
+  if GActiveMenuBar = nil then
+    MenuMouseStart;
 
   var LWnd := TPopupWindow.CreatePopup(LItems, AZoom);
   try
@@ -1623,11 +1678,6 @@ begin
 
   DoLayout;
 
-  { 팝업이 열리는 순간의 커서를 앵커로 고정 — 팝업이 마우스 아래로 펼쳐지며 오는
-    합성 WM_MOUSEMOVE 가 첫 항목을 hover 로 잡아 키보드 네비를 방해하지 않게 한다.
-    사용자가 마우스를 실제로 움직이기 전까지는 키보드로만 항목을 고른다. }
-  GMenuMouseAnchor := Mouse.CursorPos;
-
   LMonitor := LTarget;   { 위에서 이미 찾았다 }
   if LMonitor <> nil then
   begin
@@ -1770,6 +1820,26 @@ begin
 
         Vcl.Base.Forms.NoticeUserInput(LMsg);
 
+        { a move and a press are judged where the message has them, as Windows' menu loop does, not by the cursor and the
+          buttons now: a fast mouse is further on, and a short click already over }
+        var LPlace: TPoint;
+        var LPressed := False;
+        GMenuMoved := False;
+        if MouseMessagePlace(LMsg, LPlace) then
+        begin
+          if (LMsg.message <> WM_MOUSEMOVE) and (LMsg.message <> WM_NCMOUSEMOVE) then
+            LPressed := not IsOnActivePopup(LPlace)
+          else if (LPlace.X <> GMenuMouseAnchor.X) or (LPlace.Y <> GMenuMouseAnchor.Y) then
+          begin
+            GMenuMoved := True;
+            GMenuMovedByHand := (LMsg.pt.x = LPlace.X) and (LMsg.pt.y = LPlace.Y);
+            GMenuByMouse := True;
+            if not IsOnActivePopup(LPlace) then
+              MouseIsGone;
+          end;
+          GMenuMouseAnchor := LPlace;
+        end;
+
         { 키 메시지(WM_KEYFIRST~WM_KEYLAST)는 위 PollMenuKey 폴링과 ESC 폴링이
           전담한다. SW_SHOW 로 팝업이 포커스를 가지면 WM_KEYDOWN 도 생성되는데,
           이를 DispatchMessage 하면 폴링과 합쳐 KeyDown 이 한 번 입력에 두 번
@@ -1780,6 +1850,11 @@ begin
         begin
           TranslateMessage(LMsg);
           DispatchMessage(LMsg);
+          if LPressed then
+          begin
+            CloseAllBarPopups;
+            Break;
+          end;
         end
         else
         if LKeysAsMessages and MenuKeyMessage(LMsg) then
@@ -1835,6 +1910,7 @@ begin
         LMouseReleased := False;
 
       { 하위 메뉴 지연 — 위 FSubmenuDue 의 주의 }
+      CloseWhenDueAbove;
       OpenSubmenuWhenDue;
       if not Visible or FClosing then
         Break;
@@ -1877,6 +1953,9 @@ begin
         if (GetAsyncKeyState(VK_LBUTTON) >= 0) and (GetAsyncKeyState(VK_RBUTTON) >= 0) then
           LMouseReleased := True;
       end
+      else
+      if HiWord(GetQueueStatus(QS_MOUSEBUTTON)) <> 0 then
+        { a press of ours that waits in the queue: read there }
       else
       if (GetAsyncKeyState(VK_LBUTTON) < 0) or (GetAsyncKeyState(VK_RBUTTON) < 0) then
       begin
@@ -1929,12 +2008,7 @@ begin
 
   FClosing := True;
 
-  if FSubMenuTimer <> 0 then
-  begin
-    KillTimer(MessageHandle, FSubMenuTimer);
-    FSubMenuTimer := 0;
-    FSubmenuDue := 0;
-  end;
+  FSubmenuDue := 0;
   if FScrollTimer <> 0 then
   begin
     KillTimer(MessageHandle, FScrollTimer);
@@ -2005,6 +2079,7 @@ begin
 
     LSub := TPopupWindow.CreatePopup(LItem.Items, FZoom);
     FSubWindow := LSub;
+    FSubIndex := AIndex;
     { 서브메뉴를 아이템 상단보다 약간 위에 배치 — 마우스가 대각선으로
       이동할 때 서브메뉴 영역 밖으로 벗어나는 것을 방지 }
     LPt := ClientToScreen(Point(LItem.Bounds.Right, LItem.Bounds.Top - 6));
@@ -2022,6 +2097,61 @@ begin
       LSub.Free;
     end;
   end;
+end;
+
+function TPopupWindow.HasOpenSubmenu: Boolean;
+begin
+  Result := (FSubWindow <> nil) and not FSubWindow.FClosing;
+end;
+
+procedure TPopupWindow.AskSubmenu(AIndex: Integer; ADelay: Cardinal);
+begin
+  FSubmenuDue := 0;
+  var LHasOne := (AIndex >= 0) and FItems[AIndex].HasChildren and FItems[AIndex].Enabled;
+  if HasOpenSubmenu and (AIndex = FSubIndex) or not (HasOpenSubmenu or LHasOne) then
+    Exit;
+  FPendingSubmenuIndex := if LHasOne then AIndex else -1;
+  FSubmenuDue := GetTickCount64 + ADelay;
+end;
+
+procedure TPopupWindow.KeepTheWayHere;
+begin
+  if GActivePopups <> nil then
+    for var I := 0 to GActivePopups.IndexOf(Self) - 1 do
+    begin
+      var LAbove := GActivePopups[I];
+      LAbove.FSubmenuDue := 0;
+      if LAbove.HasOpenSubmenu and (LAbove.FHotIndex <> LAbove.FSubIndex) then
+      begin
+        LAbove.SetHotIndex(LAbove.FSubIndex);
+        LAbove.Invalidate;
+      end;
+    end;
+end;
+
+procedure TPopupWindow.CloseWhenDueAbove;
+begin
+  if GActivePopups = nil then
+    Exit;
+  for var I := 0 to GActivePopups.IndexOf(Self) - 1 do
+  begin
+    var LAbove := GActivePopups[I];
+    if (LAbove.FSubmenuDue <> 0) and (GetTickCount64 >= LAbove.FSubmenuDue) then
+    begin
+      { its own loop, next, opens what waits }
+      LAbove.CloseSubmenu;
+      Exit;
+    end;
+  end;
+end;
+
+procedure TPopupWindow.MouseIsGone;
+begin
+  if (FHotIndex < 0) and (FSubmenuDue = 0) then
+    Exit;
+  SetHotIndex(-1);
+  AskSubmenu(-1, 0);
+  Invalidate;
 end;
 
 procedure TPopupWindow.CloseSubmenu;
@@ -2226,17 +2356,13 @@ begin
   end;
 end;
 
-{ How long the mouse is on an item before its submenu opens (milliseconds). Shorter than Windows' usual 400: a mouse on
-  its way to the submenu is off the item's right edge before that, so the submenu seemed to wait for it to leave. Not 0:
-  a mouse passing over the items would open each one's. A shorter time set in Windows is kept. }
+{ How long the mouse is on an item before its submenu opens and the open one closes: Windows' own time, for its menus }
 function SubmenuDelay: Cardinal;
 const
-  SUBMENU_MILLISECONDS = 100;
+  USUAL_MILLISECONDS = 400;
 begin
-  Result := SUBMENU_MILLISECONDS;
   var LSystem: DWORD := 0;
-  if SystemParametersInfo(SPI_GETMENUSHOWDELAY, 0, @LSystem, 0) and (LSystem < Result) then
-    Result := LSystem;
+  Result := if SystemParametersInfo(SPI_GETMENUSHOWDELAY, 0, @LSystem, 0) then LSystem else USUAL_MILLISECONDS;
 end;
 
 procedure TPopupWindow.MouseMove(AShift: TShiftState; AX, AY: Integer);
@@ -2245,17 +2371,22 @@ var
 begin
   inherited;
 
-  { Only a mouse that really moved hovers: a popup that opens under it, or a choice by the keyboard, makes Windows send a
-    WM_MOUSEMOVE at the place where it already was (the anchor). The message's own place is compared, not the cursor's
-    now: a fast mouse is already further on when a move is handled, its last move then looked like none, and the item it
-    came to rest on was not chosen. }
-  var LCursor := ClientToScreen(Point(AX, AY));
-  if (LCursor.X = GMenuMouseAnchor.X) and (LCursor.Y = GMenuMouseAnchor.Y) then
-  begin
+  { only a mouse that really moved chooses: GMenuMouseAnchor }
+  if not GMenuMoved then
     Exit;
-  end;
 
-  GMenuMouseAnchor := LCursor;
+  KeepTheWayHere;
+
+  { to hear when it leaves (MouseIsGone) }
+  if GMenuMovedByHand and not ShownInside then
+  begin
+    var LLeave: TTrackMouseEvent;
+    LLeave.cbSize := SizeOf(LLeave);
+    LLeave.dwFlags := TME_LEAVE;
+    LLeave.hwndTrack := Handle;
+    LLeave.dwHoverTime := 0;
+    TrackMouseEvent(LLeave);
+  end;
 
   { 툴바 줄 호버 — 메뉴 항목 hover 와 배타적이다. 둘 다 켜지면 두 곳이 동시에 밝아진다. }
   var LNewToolHot := FindToolItemAt(AX, AY);
@@ -2282,6 +2413,7 @@ begin
     if FHotIndex <> -1 then
     begin
       SetHotIndex(-1);
+      AskSubmenu(-1, SubmenuDelay);
       Invalidate;
     end;
 
@@ -2341,28 +2473,8 @@ begin
   begin
     SetHotIndex(LNewHot);
     Invalidate;
-
-    { 서브메뉴 타이머 취소 }
-    if FSubMenuTimer <> 0 then
-    begin
-      KillTimer(MessageHandle, FSubMenuTimer);
-      FSubMenuTimer := 0;
-      FSubmenuDue := 0;
-    end;
-
-    { 새 항목으로 호버가 이동하면 기존 서브메뉴는 즉시 닫음.
-      새 항목도 서브메뉴를 가지고 있으면 SubmenuDelay 뒤에 열림. 두 서브메뉴가 동시에
-      보이는 구간 제거. }
-    CloseSubmenu;
-
-    { the submenu a little later; a disabled item opens none }
-    if (FHotIndex >= 0) and FItems[FHotIndex].HasChildren and FItems[FHotIndex].Enabled then
-    begin
-      FPendingSubmenuIndex := FHotIndex;
-      var LDelay := SubmenuDelay;
-      FSubMenuTimer := SetTimer(MessageHandle, 1, LDelay, nil);
-      FSubmenuDue := GetTickCount64 + LDelay;
-    end;
+    { the open submenu stays until the delay is over: on the way to it the mouse passes other items }
+    AskSubmenu(LNewHot, SubmenuDelay);
   end;
 
   { 주의: <b>SetHotIndex 뒤에 알린다.</b> 그것도 롱힌트를 쏘는데(키보드 이동을 위해)
@@ -2370,6 +2482,22 @@ begin
     들어가는 순간 그 -1 이 <b>덮어써서 설명이 사라진다</b>. 위에서 걸러내기 전 줄을
     LHintIndex 에 떠 두고 여기서 쏘면 두 경로가 다투지 않는다. }
   NotifyLongHint(LHintIndex);
+end;
+
+procedure TPopupWindow.MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer);
+begin
+  inherited;
+  if (AButton <> mbLeft) or (FindToolItemAt(AX, AY) >= 0) then
+    Exit;
+  { pressed, a submenu opens without the delay }
+  var LIndex := FindItemAt(AX, AY);
+  if (LIndex >= 0) and FItems[LIndex].HasChildren and FItems[LIndex].Enabled then
+  begin
+    KeepTheWayHere;
+    SetHotIndex(LIndex);
+    Invalidate;
+    AskSubmenu(LIndex, 0);
+  end;
 end;
 
 procedure TPopupWindow.MouseUp(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer);
@@ -2419,8 +2547,8 @@ begin
 
     if LItem.HasChildren then
     begin
-      GMenuOpenedByKey := False;
-      OpenSubmenu(LIndex);
+      SetHotIndex(LIndex);
+      AskSubmenu(LIndex, 0);
       Exit;
     end;
 
@@ -2462,10 +2590,9 @@ var
 begin
   inherited;
 
-  { 키보드 입력이 발생하면 현재 커서를 앵커로 고정 → 키 처리 직후 합성되는
-    WM_MOUSEMOVE 가 hover 로 선택을 되돌리지 못하게 한다(마우스를 실제로 움직이기
-    전까지 키보드 선택 유지). }
-  GMenuMouseAnchor := Mouse.CursorPos;
+  { the key chooses from here, until the mouse really moves }
+  GMenuByMouse := False;
+  FSubmenuDue := 0;
 
   case AKey of
   VK_ESCAPE:
@@ -2792,8 +2919,7 @@ end;
 
 { 주의: 마우스가 창 밖으로 나가면 툴바 호버를 끈다 — 호버는 MouseMove 에서만 갱신되므로,
   창을 벗어나면 마지막으로 지나간 버튼이 계속 밝은 채로 남는다(그 자리를 누르면 뭔가
-  될 것처럼 보인다). 메뉴 항목 hot 은 서브메뉴가 열려 있는 동안 유지돼야 하므로 건드리지
-  않는다. }
+  될 것처럼 보인다). }
 procedure TPopupWindow.WMMouseLeave(var AMsg: TMessage);
 begin
   inherited;
@@ -2803,6 +2929,10 @@ begin
     FToolHotIndex := -1;
     Invalidate;
   end;
+
+  { on another menu, or on the submenu just opened over the mouse, this is not the last one any more }
+  if GMenuByMouse and (GActivePopups <> nil) and (GActivePopups.Count > 0) and (GActivePopups.Last = Self) then
+    MouseIsGone;
 end;
 
 function TPopupWindow.ShowInsideOpener(AX, AY: Integer): Boolean;
@@ -2877,12 +3007,6 @@ begin
   if (FSubmenuDue = 0) or (GetTickCount64 < FSubmenuDue) or FClosing then
     Exit;
   FSubmenuDue := 0;
-  if FSubMenuTimer <> 0 then
-  begin
-    KillTimer(MessageHandle, FSubMenuTimer);
-    FSubMenuTimer := 0;
-    FSubmenuDue := 0;
-  end;
   if (FPendingSubmenuIndex >= 0) and (FPendingSubmenuIndex = FHotIndex) then
   begin
     GMenuOpenedByKey := False;
@@ -2892,19 +3016,6 @@ end;
 
 procedure TPopupWindow.WMTimer(var AMsg: TWMTimer);
 begin
-  if AMsg.TimerID = 1 then
-  begin
-    FSubmenuDue := 0;
-    KillTimer(MessageHandle, FSubMenuTimer);
-    FSubMenuTimer := 0;
-    FSubmenuDue := 0;
-    if (FPendingSubmenuIndex >= 0) and (FPendingSubmenuIndex = FHotIndex) then
-    begin
-      GMenuOpenedByKey := False;
-      OpenSubmenu(FPendingSubmenuIndex);
-    end;
-  end
-  else
   if AMsg.TimerID = 2 then
   begin
     { 위로 스크롤 }
@@ -3033,7 +3144,10 @@ begin
     Exit;
   end;
 
-  OpenSubmenu(LId);
+  { the loop opens it, in the place of another one }
+  SetHotIndex(LId);
+  Invalidate;
+  AskSubmenu(LId, 0);
 end;
 
 { ---- IAccessibleControl — 팝업 메뉴(urMenu). 항목은 urMenuItem 으로 노출하고 Invoke 로

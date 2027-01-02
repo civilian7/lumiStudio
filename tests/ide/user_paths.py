@@ -656,6 +656,8 @@ def submenus_under_the_mouse(ide):
     before = {window for window, _ in ide.windows(titled=False)}
     popups = lambda: [window for window, _ in ide.windows(titled=False) if window not in before]
     faults = []
+    delay = w.DWORD(400)
+    user32.SystemParametersInfoW(0x6A, 0, ctypes.byref(delay), 0)  # SPI_GETMENUSHOWDELAY
 
     def rect(window):
         found = w.RECT()
@@ -673,8 +675,9 @@ def submenus_under_the_mouse(ide):
             place = w.POINT(at.x, at.y)
             user32.ScreenToClient(menu, ctypes.byref(place))
             user32.PostMessageW(menu, 0x200, 0, place.y << 16 | (place.x & 0xFFFF))
-            time.sleep(0.1)
-            if until(lambda: len(popups()) > 1, 0.6):
+            # the submenu that was open stays for Windows' delay; only then is this item's there, or none
+            time.sleep(delay.value / 1000 + 0.07)
+            if len(popups()) > 1:
                 opened.append(row['name'])
                 below = rect(next(window for window in popups() if window != menu))
                 if below.left <= at.x < below.right and below.top <= at.y < below.bottom:
@@ -690,6 +693,25 @@ def submenus_under_the_mouse(ide):
     walk('the form', 2)
     ide.click('보기', 'MenuItem')
     walk('View', 2)
+
+    # a submenu open, the mouse goes along the menu bar: each menu opens at once
+    ide.click('보기', 'MenuItem')
+    until(popups, 2)
+    tops = [r for r in ide.look(only=ide.window) if r['type'] == 'MenuItem' and r['name'] in ('파일', '편집', '프로젝트', '도구')]
+    tops = [r for r in tops if r['y'] == min(t['y'] for t in tops)]  # not the project tree's
+    for top in tops + tops[:1]:
+        last = popups()
+        at = w.POINT(top['x'] + top['width'] // 2, top['y'] + top['height'] // 2)
+        user32.ScreenToClient(ide.window, ctypes.byref(at))
+        user32.PostMessageW(ide.window, 0x200, 0, at.y << 16 | (at.x & 0xFFFF))
+        if not until(lambda: popups() and popups() != last, 0.3):
+            faults.append('the mouse comes to %s: its menu does not open' % top['name'])
+    if len(tops) != 4:
+        faults.append('the menu bar: of its menus %s found' % [(r['name'], r['x'], r['y']) for r in tops])
+    for _ in range(3):
+        if popups():
+            ide.press('Esc')
+    until(lambda: not popups(), 2)
     user32.ShowWindow(ide.window, 9)
     form, width = ide.editor(), user32.GetSystemMetrics(0)
     window = rect(ide.window)
