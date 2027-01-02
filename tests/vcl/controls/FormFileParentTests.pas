@@ -42,6 +42,13 @@ type
     Cell1: TEdit;
   end;
 
+  TLabelTestForm = class(TForm)
+  published
+    Fixed: TLabel;
+    Fitted: TLabel;
+    AtRight: TLabel;
+  end;
+
   TFormFileParentTests = class(TTestCase)
   private
     FForm: TParentTestForm;
@@ -56,6 +63,7 @@ type
     procedure TearDown; override;
   published
     procedure Read_IntoTheContent;
+    procedure Read_LabelSizeWhateverTheOrder;
     procedure HeaderContent_IsWrittenOnce;
     procedure Read_AnchoredToTheRight;
     procedure Read_IntoTheGridOfABox;
@@ -151,6 +159,33 @@ begin
   Mouse(WM_MOUSEMOVE, (Left + X) / 2 + 4, (Top + Y) / 2 + 4);
   Mouse(WM_MOUSEMOVE, X + 4, Y + 4);
   Mouse(WM_LBUTTONUP, X + 4, Y + 4);
+end;
+
+{ AutoSize = false behind the caption: the label keeps the size of the file }
+procedure TFormFileParentTests.Read_LabelSizeWhateverTheOrder;
+begin
+  var Form := autofree TLabelTestForm.CreateNew(nil);
+  Form.Name := 'Form2';
+  LoadFormText(Form, 'format 1'#10'form Form2: TLabelTestForm {'#10 +
+    'Fixed: TLabel {'#10'Bounds = (10, 10, 300, 24)'#10'Alignment = taRightJustify'#10'Caption = "Total"'#10'AutoSize = false'#10'}'#10 +
+    'Fitted: TLabel {'#10'Bounds = (10, 50, 300, 24)'#10'Caption = "Total"'#10'}'#10 +
+    'AtRight: TLabel {'#10'Bounds = (10, 90, 300, 24)'#10'Alignment = taRightJustify'#10'Caption = "Total"'#10'}'#10'}'#10, 'Form2.form');
+  var Fixed := Form.Fixed;
+  var Fitted := Form.Fitted;
+  var AtRight := Form.AtRight;
+  Chk.AreEqual(300, Fixed.Width, 'the width of the file');
+  Chk.AreEqual(24, Fixed.Height, 'its height');
+  Chk.IsTrue(Fitted.Width < 100, 'AutoSize still fits the text');
+  Chk.AreEqual(10, Fitted.Left, 'from the left');
+  Chk.AreEqual(Fitted.Width, AtRight.Width, 'fitted too');
+  Chk.AreEqual(310, AtRight.Left + AtRight.Width, 'at the right edge of the file');
+  AtRight.Caption := 'A longer total';
+  Chk.IsTrue(AtRight.Width > Fitted.Width, 'grown');
+  Chk.AreEqual(310, AtRight.Left + AtRight.Width, 'the right edge stays');
+  AtRight.BiDiMode := bdRightToLeft;
+  var Start := AtRight.Left;
+  AtRight.Caption := 'Total';
+  Chk.AreEqual(Start, AtRight.Left, 'right to left: the left edge stays');
 end;
 
 procedure TFormFileParentTests.Read_IntoTheContent;
