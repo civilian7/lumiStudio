@@ -202,7 +202,7 @@ type
     /// <summary>
     ///   하위 메뉴를 열 때(GetTickCount64). 0 이면 없음. 주의: <b>WM_TIMER 에 기대지 않는다</b> — 다른 창의
     ///   빠른 타이머(애니메이션 틱, 10~16ms)가 늘 먼저 만료돼 있으면 Windows 는 그것부터 WM_TIMER 로 만들고, 이
-    ///   400ms 타이머는 굶어서 끝내 오지 않았다(하위 메뉴가 저절로 펼쳐지지 않음). 메뉴 루프가 시각을 직접 본다.
+    ///   타이머는 굶어서 끝내 오지 않았다(하위 메뉴가 저절로 펼쳐지지 않음). 메뉴 루프가 시각을 직접 본다.
     /// </summary>
     FSubmenuDue: UInt64;
     FSubMenuTimer: NativeUInt;
@@ -2226,6 +2226,19 @@ begin
   end;
 end;
 
+{ How long the mouse is on an item before its submenu opens (milliseconds). Shorter than Windows' usual 400: a mouse on
+  its way to the submenu is off the item's right edge before that, so the submenu seemed to wait for it to leave. Not 0:
+  a mouse passing over the items would open each one's. A shorter time set in Windows is kept. }
+function SubmenuDelay: Cardinal;
+const
+  SUBMENU_MILLISECONDS = 100;
+begin
+  Result := SUBMENU_MILLISECONDS;
+  var LSystem: DWORD := 0;
+  if SystemParametersInfo(SPI_GETMENUSHOWDELAY, 0, @LSystem, 0) and (LSystem < Result) then
+    Result := LSystem;
+end;
+
 procedure TPopupWindow.MouseMove(AShift: TShiftState; AX, AY: Integer);
 var
   LNewHot: Integer;
@@ -2338,16 +2351,17 @@ begin
     end;
 
     { 새 항목으로 호버가 이동하면 기존 서브메뉴는 즉시 닫음.
-      새 항목도 서브메뉴를 가지고 있으면 400ms 후 열림. 두 서브메뉴가 동시에
+      새 항목도 서브메뉴를 가지고 있으면 SubmenuDelay 뒤에 열림. 두 서브메뉴가 동시에
       보이는 구간 제거. }
     CloseSubmenu;
 
-    { 서브메뉴 지연 열기 (400ms) — disabled 항목은 열지 않음 }
+    { the submenu a little later; a disabled item opens none }
     if (FHotIndex >= 0) and FItems[FHotIndex].HasChildren and FItems[FHotIndex].Enabled then
     begin
       FPendingSubmenuIndex := FHotIndex;
-      FSubMenuTimer := SetTimer(MessageHandle, 1, 400, nil);
-      FSubmenuDue := GetTickCount64 + 400;
+      var LDelay := SubmenuDelay;
+      FSubMenuTimer := SetTimer(MessageHandle, 1, LDelay, nil);
+      FSubmenuDue := GetTickCount64 + LDelay;
     end;
   end;
 
