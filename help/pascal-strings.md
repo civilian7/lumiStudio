@@ -69,4 +69,47 @@ FROM goods
 
 보간은 표시용 텍스트를 만들 때 사용합니다. 사용자 입력으로 SQL을 만들 때는 쿼리 매개변수로 값을 전달하세요. 날짜나 금액에 정해진 표시 형식이 필요하면 먼저 형식을 지정한 뒤 삽입합니다.
 
+## Variant 값과 Null 출력하기
+
+`X`가 `Variant`이면 `$'{X}'`는 `X`에 들어 있는 값을 표시합니다. `Null`이면 아무 문자도 넣지 않습니다. 아래 예제에서는 빈 결과를 확인할 수 있도록 값 양쪽에 대괄호를 붙입니다.
+
+**델파이 호환 문법**
+
+```pascal
+program ShowValue;
+uses System.Variants;
+var
+  X: Variant;
+begin
+  X := 5;
+  WriteLn('[', VarToStr(X), ']');
+  X := Null;
+  WriteLn('[', VarToStr(X), ']');
+end.
+```
+
+**lumiPascal**
+
+```pascal
+program ShowValue;
+uses System.Variants;
+var
+  X: Variant;
+begin
+  X := 5;
+  WriteLn($'[{X}]');
+  X := Null;
+  WriteLn($'[{X}]');
+end.
+```
+
+**두 프로그램의 실행 결과**
+
+```text
+[5]
+[]
+```
+
+문자열 보간을 쓰면 `VarToStr`를 따로 호출하지 않아도 됩니다. `X`가 `Null`일 때 `WriteLn(X)`로 직접 출력하면 델파이에서는 예외가 발생하고 lumiPascal에서는 줄만 바뀝니다.
+
 **관련 문서**　[목록, 사전, 배열과 문자열 자르기](pascal-sequences.md) · [lumiPascal 전체 목차](lumipascal.md)

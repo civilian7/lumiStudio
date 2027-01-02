@@ -69,4 +69,47 @@ The closing delimiter sets the indentation baseline. Add two spaces before FROM 
 
 Use interpolation for display text. Pass user input to SQL through query parameters. Format dates and amounts explicitly before inserting them when the output requires a particular format.
 
+## Displaying a Variant and Null
+
+When `X` is a `Variant`, `$'{X}'` inserts the value it holds. If `X` is `Null`, it inserts no characters. The brackets below make the empty result visible.
+
+**Delphi-compatible syntax**
+
+```pascal
+program ShowValue;
+uses System.Variants;
+var
+  X: Variant;
+begin
+  X := 5;
+  WriteLn('[', VarToStr(X), ']');
+  X := Null;
+  WriteLn('[', VarToStr(X), ']');
+end.
+```
+
+**lumiPascal**
+
+```pascal
+program ShowValue;
+uses System.Variants;
+var
+  X: Variant;
+begin
+  X := 5;
+  WriteLn($'[{X}]');
+  X := Null;
+  WriteLn($'[{X}]');
+end.
+```
+
+**Output from both programs**
+
+```text
+[5]
+[]
+```
+
+Interpolation handles both values without an explicit `VarToStr` call. Direct output also differs between compilers. When `X` holds `Null`, Delphi raises an exception for `WriteLn(X)`. In lumiPascal, `WriteLn(X)` writes only a line break.
+
 **Related topics**　[Lists, dictionaries and slices](pascal-sequences.md) · [lumiPascal contents](lumipascal.md)
