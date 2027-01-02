@@ -1877,7 +1877,7 @@ schtasks /create /tn "Nightly build" /sc daily /st 02:00 /tr "C:\lumi\bin\lumi.e
 ## A project
 
 ```text
-samples/customers/
+samples/database/customers/
   CustomersApp.lumiproj  { "main": "CustomersApp.pas", "paths": ["."], "testServer": "..." }
   CustomersApp.pas      program: Application.Initialize, CreateForm, Run
   CustomerForm.pas      the form class: published fields and event handlers only
