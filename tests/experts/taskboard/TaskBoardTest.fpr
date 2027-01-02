@@ -1,0 +1,14 @@
+program TaskBoardTest;
+
+{ The IDE's task board expert: its files and its view. }
+
+{$APPTYPE CONSOLE}
+
+uses
+  LumiTests,
+  TaskFileTests,
+  TaskWindowTests;
+
+begin
+  RunTests;
+end.

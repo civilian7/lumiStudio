@@ -1,0 +1,24 @@
+package TaskBoard;
+
+{ The task board (Project > Task Board): an expert of the IDE. }
+
+{$DESIGNONLY}
+{$R TaskBoard.rc}
+
+requires
+  rtlwin,
+  rtl,
+  vcl,
+  vclctrls,
+  vclboards,
+  designide;
+
+contains
+  IdeTaskStrings,
+  IdeTaskFiles,
+  IdeTaskEdit,
+  IdeTaskView,
+  IdeTaskWindow,
+  IdeTaskExpert;
+
+end.

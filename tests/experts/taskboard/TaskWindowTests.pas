@@ -1,0 +1,323 @@
+unit TaskWindowTests;
+
+{ The task board and its dialog (source\Experts\TaskBoard) on files of a folder made for the test. }
+
+interface
+
+uses
+  System.SysUtils, System.Classes, fpcunit, testregistry, Vcl.Controls, Vcl.Forms, Vcl.Kanban, IdeTaskFiles, IdeTaskEdit, IdeTaskView;
+
+type
+  TTaskWindowTests = class(TTestCase)
+  strict private
+    FFolder: string;
+    FForm: TForm;
+    FWindow: TTaskBoardView;
+    procedure Pump;
+  protected
+    procedure SetUp; override;
+    procedure TearDown; override;
+  published
+    procedure CardsAreTheFiles;
+    procedure AMoveIsWritten;
+    procedure OpenChecksKeepATaskFromTheLastColumn;
+    procedure AChangeFromOutsideIsShown;
+    procedure AMoveOverAnotherProgramsChangeGoesBack;
+    procedure AnUnknownStatusHasItsColumn;
+    procedure TheBoardFollowsTheProject;
+    procedure AProjectOpenedDuringWorkWaits;
+    procedure ItsKeys;
+    procedure EnterInTheDialogSaves;
+    procedure ARefusedTaskKeepsTheDialogOpen;
+    procedure ShownAgainItReadsWhatChanged;
+    procedure TheDialogWritesWhatItShows;
+  end;
+
+implementation
+
+uses
+  Winapi.Windows, Winapi.Messages, System.IOUtils, System.UITypes, Vcl.ExtCtrls, Vcl.Base.Forms;
+
+type
+  TControlKeys = class(TWinControl);
+
+procedure TTaskWindowTests.Pump;
+begin
+  for var Round := 1 to 3 do
+    Application.ProcessMessages;
+end;
+
+procedure TTaskWindowTests.SetUp;
+begin
+  FFolder := TPath.Combine(TPath.GetTempPath, 'lumi-board-' + TGUID.NewGuid.ToString);
+  ForceDirectories(FFolder);
+  var Store := autofree TTaskStore.Create(FFolder);
+  for var Title in ['one', 'two', 'three'] do
+    Store.Save(Store.Add(Title));
+  Store.Need('2').Checks[tsCriteria] := [TaskCheck('open')];
+  Store.SetDependencies(Store.Need('3'), ['1']);
+  for var Task in Store.Tasks do
+    Store.Save(Task);
+  FForm := TForm.CreateNew(nil);
+  FForm.SetBounds(0, 0, 1100, 720);
+  FWindow := TTaskBoardView.Create(FForm);
+  FWindow.Parent := FForm;
+  FWindow.Align := alClient;
+  FWindow.OpenFolder(FFolder);
+  FForm.Show;
+  Pump;
+end;
+
+procedure TTaskWindowTests.TearDown;
+begin
+  FForm.Free;
+  TDirectory.Delete(FFolder, True);
+end;
+
+procedure TTaskWindowTests.CardsAreTheFiles;
+begin
+  AssertEquals(5, FWindow.Board.Columns.Count);
+  AssertEquals(3, FWindow.Board.Columns[1].Cards.Count);
+  AssertEquals('TASK-1 one', FWindow.Board.Columns[1].Cards[0].Caption);
+  AssertEquals('0/1', FWindow.Board.FindCard('TASK-2').Text);
+  AssertTrue(FWindow.Board.FindCard('TASK-3').Text, FWindow.Board.FindCard('TASK-3').Text.Contains('TASK-1'));
+  FWindow.Search.Text := 'TWO';
+  Pump;
+  AssertEquals(1, FWindow.Board.Columns[1].Cards.Count);
+  AssertEquals('TASK-2', FWindow.Board.Columns[1].Cards[0].Key);
+end;
+
+procedure TTaskWindowTests.AMoveIsWritten;
+begin
+  var Board := FWindow.Board;
+  AssertTrue(Board.MoveCard(Board.FindCard('TASK-1'), Board.Columns[2]));
+  AssertTrue(Board.MoveCard(Board.FindCard('TASK-3'), Board.Columns[1], '', 0));
+  Pump;
+  var Store := autofree TTaskStore.Create(FFolder);
+  AssertEquals('In Progress', Store.Need('1').Status);
+  AssertEquals('TASK-3', Store.InStatus('To Do')[0].Id);
+end;
+
+procedure TTaskWindowTests.OpenChecksKeepATaskFromTheLastColumn;
+begin
+  var Board := FWindow.Board;
+  AssertFalse(Board.MoveCard(Board.FindCard('TASK-2'), Board.Columns[4]));
+  AssertTrue(Board.MoveCard(Board.FindCard('TASK-1'), Board.Columns[4]));
+  Pump;
+  var Store := autofree TTaskStore.Create(FFolder);
+  AssertEquals('To Do', Store.Need('2').Status);
+  AssertEquals('Done', Store.Need('1').Status);
+end;
+
+procedure TTaskWindowTests.AChangeFromOutsideIsShown;
+begin
+  FWindow.Board.SelectKey('TASK-2');
+  var Store := autofree TTaskStore.Create(FFolder);
+  Store.Save(Store.Add('four'));
+  FWindow.ReloadChanged;
+  AssertTrue(FWindow.Board.FindCard('TASK-4') <> nil);
+  AssertEquals('TASK-2', FWindow.Board.SelectedCard.Key);
+end;
+
+procedure TTaskWindowTests.AMoveOverAnotherProgramsChangeGoesBack;
+begin
+  var Store := autofree TTaskStore.Create(FFolder);
+  Store.Need('1').Priority := 'high';
+  Store.Save(Store.Need('1'));
+  var Board := FWindow.Board;
+  Board.MoveCard(Board.FindCard('TASK-1'), Board.Columns[2]);
+  Pump;
+  AssertEquals('To Do', Board.FindCard('TASK-1').Column.Key);
+  var Again := autofree TTaskStore.Create(FFolder);
+  AssertEquals('high', Again.Need('1').Priority);
+  AssertEquals('To Do', Again.Need('1').Status);
+end;
+
+procedure TTaskWindowTests.AnUnknownStatusHasItsColumn;
+begin
+  var Store := autofree TTaskStore.Create(FFolder);
+  Store.Need('1').SetStatus('Blocked', False);
+  Store.Save(Store.Need('1'));
+  FWindow.Reload;
+  var Board := FWindow.Board;
+  AssertEquals(6, Board.Columns.Count);
+  AssertEquals('Blocked', Board.FindCard('TASK-1').Column.Key);
+  AssertFalse('no others into it', Board.MoveCard(Board.FindCard('TASK-3'), Board.Columns[5]));
+end;
+
+procedure TTaskWindowTests.TheBoardFollowsTheProject;
+begin
+  var Other := FFolder + '\other';
+  ForceDirectories(Other);
+  var Current := FFolder;
+  FWindow.OnProjectFolder := function: string begin Result := Current; end;
+  FWindow.FollowProject;
+  AssertEquals(3, FWindow.Store.Tasks.Count);
+  Current := Other;
+  FWindow.FollowProject;
+  AssertEquals(0, FWindow.Store.Tasks.Count);
+  Current := '';
+  FWindow.FollowProject;
+  AssertTrue(FWindow.Store = nil);
+end;
+
+procedure TTaskWindowTests.AProjectOpenedDuringWorkWaits;
+begin
+  var Other := FFolder + '\other';
+  ForceDirectories(Other);
+  var Current := FFolder;
+  var During := -1;
+  FWindow.OnProjectFolder := function: string begin Result := Current; end;
+  FWindow.OnFinish := procedure(AId: string)
+    begin
+      AssertTrue(FWindow.IsBusy);
+      Current := Other;
+      FWindow.FollowProject;
+      During := FWindow.Store.Tasks.Count;
+    end;
+  FWindow.Board.SelectKey('TASK-1');
+  FWindow.FinishSelected;
+  AssertEquals('the tasks it works with are kept', 3, During);
+  AssertFalse(FWindow.IsBusy);
+  AssertEquals('then the other project', 0, FWindow.Store.Tasks.Count);
+end;
+
+procedure TTaskWindowTests.ItsKeys;
+
+  function Used(AControl: TControl; AKey: Word; AShift: TShiftState): Boolean;
+  begin
+    var Key := AKey;
+    TControlKeys(AControl).KeyDown(Key, AShift);
+    Result := Key = 0;
+  end;
+
+begin
+  var Opened := '';
+  FWindow.OnOpenFile := procedure(AFileName: string) begin Opened := ExtractFileName(AFileName); end;
+  FWindow.Board.SelectKey('TASK-2');
+  AssertTrue(Used(FWindow.Board, 13, [ssCtrl]));
+  AssertTrue(Opened, Opened.StartsWith('task-2 '));
+  AssertTrue(Used(FWindow.Board, Ord('F'), [ssCtrl]));
+  AssertTrue(FWindow.Search.Focused);
+  AssertFalse('Open File of the IDE', Used(FWindow.Board, Ord('O'), [ssCtrl]));
+  var Store := autofree TTaskStore.Create(FFolder);
+  Store.Save(Store.Add('four'));
+  AssertTrue('also in the search', Used(FWindow.Search, 116, []));
+  AssertTrue(FWindow.Board.FindCard('TASK-4') <> nil);
+end;
+
+type
+  { what the user does ADelay ms after the dialog of the next NewTask or edit is shown }
+  TInDialog = class(TTimer)
+  strict private
+    FWork: TProc<TTaskEditDialog>;
+    FDialog: TTaskEditDialog;
+    FDelay: Integer;
+    procedure Tick(ASender: TObject);
+  public
+    constructor CreateFor(AOwner: TComponent; ADelay: Integer; const AWork: TProc<TTaskEditDialog>);
+  end;
+
+constructor TInDialog.CreateFor(AOwner: TComponent; ADelay: Integer; const AWork: TProc<TTaskEditDialog>);
+begin
+  inherited Create(AOwner);
+  FDelay := ADelay;
+  FWork := AWork;
+  Interval := 50;
+  OnTimer := Tick;
+  Enabled := True;
+end;
+
+procedure TInDialog.Tick(ASender: TObject);
+begin
+  if (FDialog = nil) and not (InnermostModalForm is TTaskEditDialog) then
+    Exit;
+  Enabled := False;
+  if FDialog <> nil then
+  begin
+    FWork(FDialog);
+    Exit;
+  end;
+  FDialog := TTaskEditDialog(InnermostModalForm);
+  Interval := FDelay;
+  Enabled := True;
+end;
+
+procedure TTaskWindowTests.EnterInTheDialogSaves;
+begin
+  TInDialog.CreateFor(FForm, 300, procedure(ADialog: TTaskEditDialog)
+    begin
+      ADialog.TitleEdit.Text := 'typed';
+      PostMessage(ADialog.Handle, WM_KEYDOWN, VK_RETURN, 1);
+    end);
+  FWindow.NewTask;
+  AssertTrue(FWindow.Board.FindCard('TASK-4') <> nil);
+  AssertEquals('typed', FWindow.Store.Need('4').Title);
+end;
+
+procedure TTaskWindowTests.ARefusedTaskKeepsTheDialogOpen;
+begin
+  var StaysOpen := False;
+  TInDialog.CreateFor(FForm, 300, procedure(ADialog: TTaskEditDialog)
+    begin
+      { done with open checks: refused }
+      ADialog.Status.ItemIndex := 4;
+      PostMessage(ADialog.Handle, WM_KEYDOWN, VK_RETURN, 1);
+    end);
+  { the message that says why }
+  TInDialog.CreateFor(FForm, 900, procedure(ADialog: TTaskEditDialog)
+    begin
+      if InnermostModalForm <> ADialog then
+        InnermostModalForm.ModalResult := mrOk;
+    end);
+  TInDialog.CreateFor(FForm, 1500, procedure(ADialog: TTaskEditDialog)
+    begin
+      StaysOpen := ADialog.Visible;
+      ADialog.ModalResult := mrCancel;
+    end);
+  FWindow.Board.SelectKey('TASK-2');
+  FWindow.EditSelected;
+  AssertTrue(StaysOpen);
+end;
+
+procedure TTaskWindowTests.ShownAgainItReadsWhatChanged;
+begin
+  FWindow.Visible := False;
+  Pump;
+  var Store := autofree TTaskStore.Create(FFolder);
+  Store.Save(Store.Add('four'));
+  AssertTrue(FWindow.Board.FindCard('TASK-4') = nil);
+  FWindow.Visible := True;
+  Pump;
+  AssertTrue(FWindow.Board.FindCard('TASK-4') <> nil);
+end;
+
+procedure TTaskWindowTests.TheDialogWritesWhatItShows;
+begin
+  var Store := autofree TTaskStore.Create(FFolder);
+  var Dialog := autofree TTaskEditDialog.Create(nil, Store, Store.Need('2'));
+  Dialog.Show;
+  Pump;
+  var Before := TFile.ReadAllText(Store.Need('2').FileName);
+  Dialog.Apply;
+  AssertEquals('OK without a change', Before, TFile.ReadAllText(Store.Need('2').FileName));
+  Dialog.TitleEdit.Text := 'zwei';
+  Dialog.Status.ItemIndex := 4;
+  try
+    Dialog.Apply;
+    Fail('open checks');
+  except
+    on E: ETaskError do
+      AssertTrue(E.Message, E.Message.Contains('TASK-2'));
+  end;
+  Dialog.Status.ItemIndex := 2;
+  Dialog.Apply;
+  var Again := autofree TTaskStore.Create(FFolder);
+  AssertEquals('zwei', Again.Need('2').Title);
+  AssertEquals('In Progress', Again.Need('2').Status);
+end;
+
+initialization
+  RegisterTest(TTaskWindowTests);
+
+end.
