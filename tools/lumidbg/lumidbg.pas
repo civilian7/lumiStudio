@@ -895,6 +895,14 @@ begin
       Exit(True);
 end;
 
+{$IFDEF LINUX}
+{ the thread is in the step over a breakpoint }
+function IsInRearm(AThread: Cardinal): Boolean;
+begin
+  Result := RearmAddresses.ContainsKey(AThread);
+end;
+{$ENDIF}
+
 procedure AddLoaded(ABase: UInt64; const APath: string);
 begin
   {$IFDEF LINUX}
@@ -3939,6 +3947,9 @@ begin
   Processes := TList<TProcessState>.Create;
   RequestedBreaks := TStringList.Create;
   RearmAddresses := TDictionary<Cardinal, UInt64>.Create;
+  {$IFDEF LINUX}
+  IsOverBreakpoint := IsInRearm;
+  {$ENDIF}
   TrappedThreads := TDictionary<Cardinal, Boolean>.Create;
   HeldThreads := TDictionary<Cardinal, THandle>.Create;
   SlowThreads := TDictionary<Cardinal, Boolean>.Create;

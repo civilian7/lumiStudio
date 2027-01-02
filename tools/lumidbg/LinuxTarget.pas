@@ -141,6 +141,10 @@ function ThreadVariable(AThread: THandle; AAddress: UInt64): UInt64;
   \ becomes / in any other }
 function LocalPath(const APath: string): string;
 
+var
+  { Set by the debugger: whether a thread's step is the one over a breakpoint, whose int3 is out until it ends. }
+  IsOverBreakpoint: function(AThread: Cardinal): Boolean;
+
 implementation
 
 uses
@@ -979,22 +983,34 @@ begin
   Result := True;
 end;
 
-{ the threads go on: one that steps, alone - a breakpoint is out of its place while it is stepped over. All of them when it
-  is about to call the system (it may wait for another thread), and now and then: it may spin for one }
+{ The threads go on: one that steps, alone - a breakpoint is out of its place while it is stepped over. All of them when it
+  is about to call the system (it may wait for another thread). A step through the program lets the others run now and then
+  too, for it may spin for one; a step over a breakpoint never does: they would all pass the place meanwhile. }
 procedure GoOn;
 begin
   Held := False;
   Told := 0;
   Alone := nil;
+  var Stepper: TTracee := nil;
+  var IsOver := False;
   for var Tracee in Tracees.Values do
     if Tracee.Stepping and Tracee.Stopped and not Tracee.HasStatus and (Tracee.Suspensions = 0) then
     begin
-      Inc(LoneSteps);
-      var Registers: TKernelRegisters;
-      if (LoneSteps mod 64 <> 0) and GetRegisters(Tracee.Id, Registers) and (Peek(Registers.Rip) and $FFFF <> $050F) then
-        Alone := Tracee;
-      Break;
+      IsOver := Assigned(IsOverBreakpoint) and IsOverBreakpoint(Tracee.Id);
+      if IsOver or (Stepper = nil) then
+        Stepper := Tracee;
+      if IsOver then
+        Break;
     end;
+  if Stepper <> nil then
+  begin
+    if not IsOver then
+      Inc(LoneSteps);
+    var Registers: TKernelRegisters;
+    if (IsOver or (LoneSteps mod 64 <> 0)) and GetRegisters(Stepper.Id, Registers)
+      and (Peek(Registers.Rip) and $FFFF <> $050F) then
+      Alone := Stepper;
+  end;
   if Alone <> nil then
     Release(Alone)
   else
