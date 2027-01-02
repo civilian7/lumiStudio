@@ -3631,7 +3631,7 @@ begin
     end;
   { a control that takes input (an edit, a button) gets the mouse; the bar
     itself, labels and the empty part of a tab row drag the window }
-  if C = Self then
+  if (C = nil) or (C = Self) then
     Exit(HTCAPTION);
   var Above := C;
   while Assigned(Above) and (Above <> Self) do
