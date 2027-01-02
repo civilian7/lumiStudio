@@ -74,7 +74,7 @@ def run_all(check, exe: Path):
         check(proc.returncode == 0 and lines.get('renamed') == os.path.join(appdata, 'Lumi Tests', 'Renamed')
               and 'refused' not in lines,
               'app: the folders follow a new Title', str(lines))
-        check(proc.returncode == 0 and lines.get('odd-title') == os.path.join(appdata, 'Lumi Tests', 'Order _A__ 1/2_')
+        check(proc.returncode == 0 and lines.get('odd-title') == os.path.join(appdata, 'Lumi Tests', 'Order _A__ 1', '2_')
               and lines.get('odd-title-problem') == '',
               'app: a title with characters no file name has names a folder Windows can make', str(lines))
         marker = exe_dir_plain / 'portable'

@@ -768,7 +768,7 @@ begin
   for var Heading in ['program $(Name);', 'program A.B;', 'program P(Input, Output);', '{$APPTYPE GUI}'#10'program A.B;', 'Typed program P;', 'type'#10'  TA = class'#10'  end;'#10'var'#10'  A: TA;'] do
   begin
     var Errors := QuickSyntaxErrors(Heading + #10'begin'#10'  Go;'#10'end.');
-    Check('blocks: ' + Heading, Errors = nil, if Errors <> nil then Errors[0].Message else '');
+    Check('blocks: ' + Heading.Replace(#10, ' '), Errors = nil, if Errors <> nil then Errors[0].Message else '');
   end;
 
   const Types = 'unit U;'#10#10'interface'#10#10'type'#10'  TBox<T: record> = class'#10'    Value: T;'#10'  end;'#10#10 +
