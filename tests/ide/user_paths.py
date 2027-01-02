@@ -1642,6 +1642,59 @@ def working_folder_that_is_no_path(ide):
     return wrong('x|y*' in ide.rpc('run.run', {}).get('error', {}).get('message', ''), 'running it does not name the folder')
 
 
+def build_events_switched(ide):
+    """Project Options > Build Events: no commands - not used, its box not to type in; used, a command typed, saved
+    and run; not used any more - the command is kept and not run"""
+    file = os.path.join(project, 'Project1.lumiproj')
+    made = os.path.join(project, 'made.txt')
+
+    def options():
+        """the page, opened beside (the command answers when the dialog is closed)"""
+        threading.Thread(target=lambda: ide.rpc('project.optionsPage', {'page': 5}), daemon=True).start()
+        window = until(lambda: next((h for h, _ in ide.windows() if h != ide.window and user32.GetWindow(h, 4)), None), 8)
+        if not window:
+            raise RuntimeError('no options window')
+        rows = until(lambda: sorted((r for r in ide.look(window) if r['type'] == 'CheckBox' and r['name'] == '사용'), key=lambda r: r['y']))
+        boxes = [r for r in ide.last if r['type'] in ('Edit', 'Document') and r['width'] > 300 and r['height'] > 60]
+        if not rows or not boxes:
+            raise RuntimeError('not on the page: %s' % [(r['type'], r['name']) for r in ide.last])
+        return window, rows[0], min(boxes, key=lambda r: r['y'])
+
+    def done(window):
+        ide.click(next(r for r in ide.look(window) if r['type'] == 'Button' and r['name'].startswith('확인')))
+        if not until(lambda: window not in [h for h, _ in ide.windows()]):
+            raise RuntimeError('OK does not close it: %s' % ide.question())
+
+    def build():
+        ide.press('Shift+F9')
+        program = os.path.join(project, 'out', 'debug', 'Project1.exe')
+        since = time.time()
+        return until(lambda: os.path.exists(program) and os.path.getmtime(program) > since - 1, 40) and \
+            until(lambda: not ide.question(), 10)  # its progress window closes by itself
+
+    window, use, box = options()
+    if box['enabled']:
+        return 'not used, and its box takes text'
+    ide.click(use, at=(10, use['height'] // 2))
+    ide.type('echo 1 > made.txt')
+    done(window)
+    saved = json.loads(disk(file))
+    if saved.get('preBuild') != ['echo 1 > made.txt'] or 'preBuildDisabled' in saved:
+        return 'used: %s' % saved
+    if not build() or not until(lambda: os.path.exists(made), 10):
+        return 'the command is not run'
+    os.remove(made)
+    window, use, box = options()
+    if not box['enabled']:
+        return 'used, and its box is off'
+    ide.click(use, at=(10, use['height'] // 2))
+    done(window)
+    saved = json.loads(disk(file))
+    if saved.get('preBuild') != ['echo 1 > made.txt'] or saved.get('preBuildDisabled') is not True:
+        return 'not used any more: %s' % saved
+    return wrong(build() and not os.path.exists(made), 'turned off, it is run (or nothing built)')
+
+
 def package_file_that_is_damaged(ide):
     """A package file cut off or not one: why it does not load is told (the same is read at each start of the IDE)"""
     whole = open(os.path.join(bindir, 'vcl.fpl'), 'rb').read()
@@ -1679,7 +1732,7 @@ def project_file_with_wrong_values(ide):
     ide.call('ide.openFolder', path=project)
 
 
-PATHS = [new_dialog_with_a_name, project_file_being_written, project_file_with_wrong_values, own_style_sheet_after_two_looks, screen_of_a_query, working_folder_that_is_no_path, package_file_that_is_damaged, rename_the_open_project_folder, first_program, status_of_what_is_in_front, api_client_expert, target_platform, talk_in_the_run_panel, program_of_another_project, talk_in_the_run_panel_linux, review_reverts_a_file, review_reverts_one_change, review_keeps_unsaved_text,
+PATHS = [new_dialog_with_a_name, project_file_being_written, project_file_with_wrong_values, own_style_sheet_after_two_looks, screen_of_a_query, build_events_switched, working_folder_that_is_no_path, package_file_that_is_damaged, rename_the_open_project_folder, first_program, status_of_what_is_in_front, api_client_expert, target_platform, talk_in_the_run_panel, program_of_another_project, talk_in_the_run_panel_linux, review_reverts_a_file, review_reverts_one_change, review_keeps_unsaved_text,
          review_added_and_deleted, review_brings_line_breaks_back,
          page_control_keeps_its_look, unit_of_a_new_component, close_a_changed_form, assistant_again, windows_by_key, rename_in_the_code, enter_after_a_closed_begin, clean_uses, property_words, sql_id_by_key, debugging, menu_designer, keys_with_nothing_to_do, leave_a_property_with_f12, save_typed_code, save_after_undo, save_form_from_its_code, save_code_from_its_form, save_all_files,
          save_leaves_other_files, save_in_second_window, typing_on_the_form, typing_after_a_tab_change,

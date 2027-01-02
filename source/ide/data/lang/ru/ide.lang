@@ -1056,6 +1056,7 @@ IdeStrings.SProjectAutoCreateForms=Автоматически создаваем
 IdeStrings.SProjectPageBuildEvents=События сборки
 IdeStrings.SProjectPreBuild=Команды перед сборкой
 IdeStrings.SProjectPostBuild=Команды после сборки
+IdeStrings.SProjectBuildEventUse=Включить
 IdeStrings.SProjectBuildMacros=Макросы
 IdeStrings.SProjectOptimizationLevel=Уровень оптимизации
 IdeStrings.SProjectOptimizationOff=Выкл.

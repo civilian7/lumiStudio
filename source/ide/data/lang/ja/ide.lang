@@ -1056,6 +1056,7 @@ IdeStrings.SProjectAutoCreateForms=自動作成するフォーム
 IdeStrings.SProjectPageBuildEvents=ビルドイベント
 IdeStrings.SProjectPreBuild=ビルド前のコマンド
 IdeStrings.SProjectPostBuild=ビルド後のコマンド
+IdeStrings.SProjectBuildEventUse=有効にする
 IdeStrings.SProjectBuildMacros=マクロ
 IdeStrings.SProjectOptimizationLevel=最適化レベル
 IdeStrings.SProjectOptimizationOff=オフ

@@ -186,6 +186,9 @@ type
     { the numbers of the configuration shown as they were, those of messages not in the list kept }
     FilledOff, FilledErrors: string;
     PreBuild, PostBuild: TMemo;
+    { whether the commands are run; the box below is for typing only then }
+    PreBuildUse, PostBuildUse: TCheckBox;
+    procedure UseClick(ASender: TObject);
     procedure Fill(const ADetails: TProjectDetails);
     function Harvest: TProjectDetails;
     { the configuration AIndex shown (what was typed in the one shown kept) }
@@ -280,8 +283,21 @@ begin
 
   PreBuild.Text := ADetails.PreBuild.Replace(#10, sLineBreak);
   PostBuild.Text := ADetails.PostBuild.Replace(#10, sLineBreak);
+  PreBuildUse.Checked := (ADetails.PreBuild <> '') and not ADetails.PreBuildOff;
+  PostBuildUse.Checked := (ADetails.PostBuild <> '') and not ADetails.PostBuildOff;
+  UseClick(nil);
   for var Grid in Grids do
     Grid.Invalidate;
+end;
+
+procedure TProjectOptionsState.UseClick(ASender: TObject);
+begin
+  PreBuild.Enabled := PreBuildUse.Checked;
+  PostBuild.Enabled := PostBuildUse.Checked;
+  if PreBuildUse.Focused and PreBuildUse.Checked and (ASender = PreBuildUse) then
+    PreBuild.SetFocus
+  else if PostBuildUse.Focused and PostBuildUse.Checked and (ASender = PostBuildUse) then
+    PostBuild.SetFocus;
 end;
 
 function TProjectOptionsState.Harvest: TProjectDetails;
@@ -335,6 +351,9 @@ begin
 
   Result.PreBuild := Trim(PreBuild.Text.Replace(#13, ''));
   Result.PostBuild := Trim(PostBuild.Text.Replace(#13, ''));
+  { no commands: nothing to turn off }
+  Result.PreBuildOff := (Result.PreBuild <> '') and not PreBuildUse.Checked;
+  Result.PostBuildOff := (Result.PostBuild <> '') and not PostBuildUse.Checked;
 end;
 
 function TProjectOptionsState.Inherited_(AIndex: Integer): TProjectDetails;
@@ -394,6 +413,10 @@ begin
     Result.PreBuild := Now.PreBuild;
   if Typed.PostBuild = Synced_.PostBuild then
     Result.PostBuild := Now.PostBuild;
+  if Typed.PreBuildOff = Synced_.PreBuildOff then
+    Result.PreBuildOff := Now.PreBuildOff;
+  if Typed.PostBuildOff = Synced_.PostBuildOff then
+    Result.PostBuildOff := Now.PostBuildOff;
 end;
 
 procedure TProjectOptionsState.MarkOwn;
@@ -437,6 +460,8 @@ begin
     end;
   MarkMemo(PreBuild, Own.PreBuild <> Base.PreBuild);
   MarkMemo(PostBuild, Own.PostBuild <> Base.PostBuild);
+  PreBuildUse.Font.Style := if Shows and (Own.PreBuildOff <> Base.PreBuildOff) then [fsBold] else [];
+  PostBuildUse.Font.Style := if Shows and (Own.PostBuildOff <> Base.PostBuildOff) then [fsBold] else [];
   for var Grid in Grids do
     Grid.Invalidate;
 end;
@@ -3315,6 +3340,16 @@ begin
     { Build Events: the commands before and after the build (lumi build runs them, cmd in the project's folder) }
     var PreBuildBox := MemoRow(Holder.Pages[5], SRes(@SProjectPreBuild), '', 0, 4);
     var PostBuildBox := MemoRow(Holder.Pages[5], SRes(@SProjectPostBuild), '', 4, 4);
+    var UseBox := function(ARow: Integer): TCheckBox
+      begin
+        Result := TCheckBox.Create(Dialog);
+        Result.Parent := Holder.Pages[5];
+        Result.Caption := SRes(@SProjectBuildEventUse);
+        Result.SetBounds(FieldLeft, RowTop(ARow) - 2, FieldWidth, 24);
+        Result.OnClick := State.UseClick;
+      end;
+    State.PreBuildUse := UseBox(0);
+    State.PostBuildUse := UseBox(4);
     var Macros := TLabel.Create(Dialog);
     Macros.Parent := Holder.Pages[5];
     Macros.WordWrap := True;

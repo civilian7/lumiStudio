@@ -5286,13 +5286,20 @@ begin
   end;
 end;
 
+{ the commands of AKey ("preBuild" or "postBuild") to run: none when the project turned them off ("preBuildDisabled",
+  "postBuildDisabled") }
+function BuildEventCommands(const AKey: string): TStringArray;
+begin
+  Result := if JBool(Project, AKey + 'Disabled') then nil else JStrings(Project, AKey);
+end;
+
 { the project file's AKey ("preBuild" or "postBuild", a build configuration's over the project's): each command in the
   project's folder through cmd, its output to the build's progress and the report; one that fails (exit code not
   0) fails the build, the ones after it not run }
 function RunBuildEvents(const AKey, AMain: string): Boolean;
 begin
   Result := True;
-  var Commands := JStrings(Project, AKey);
+  var Commands := BuildEventCommands(AKey);
   if Length(Commands) = 0 then
     Exit;
   var Shell := GetEnvironmentVariable('ComSpec');
@@ -5540,7 +5547,7 @@ end;
 function MaySkipBuild(const ACommand: string): Boolean;
 begin
   Result := ((ACommand = 'build') or (ACommand = 'run')) and not FixMode and not CoverageMode and
-    (Length(JStrings(Project, 'preBuild')) = 0) and (Length(JStrings(Project, 'postBuild')) = 0);
+    (Length(BuildEventCommands('preBuild')) = 0) and (Length(BuildEventCommands('postBuild')) = 0);
 end;
 
 function DiagnosticsJson: TJsonArray;

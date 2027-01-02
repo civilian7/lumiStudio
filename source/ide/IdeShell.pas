@@ -11927,7 +11927,8 @@ begin
     (A.WarningsAsErrors = B.WarningsAsErrors) and (A.ConstantsReadOnly = B.ConstantsReadOnly) and
     (A.ImageBase = B.ImageBase) and (A.AppType = B.AppType) and (A.MapFile = B.MapFile) and (A.ReportExceptions = B.ReportExceptions) and
     (A.StripSymbols = B.StripSymbols) and (A.DebugFile = B.DebugFile) and (A.Compression = B.Compression) and (A.NoRtti = B.NoRtti) and (A.StackSize = B.StackSize) and
-    (A.RuntimePackages = B.RuntimePackages) and (A.PreBuild = B.PreBuild) and (A.PostBuild = B.PostBuild);
+    (A.RuntimePackages = B.RuntimePackages) and (A.PreBuild = B.PreBuild) and (A.PostBuild = B.PostBuild) and
+    (A.PreBuildOff = B.PreBuildOff) and (A.PostBuildOff = B.PostBuildOff);
 end;
 
 { the lines (from 0) of AFormClass's declaration; False: ALines has none }

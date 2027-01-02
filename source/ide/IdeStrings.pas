@@ -1057,6 +1057,7 @@ resourcestring
   SProjectPageBuildEvents = '빌드 이벤트';
   SProjectPreBuild = '빌드 전 명령';
   SProjectPostBuild = '빌드 후 명령';
+  SProjectBuildEventUse = '사용';
   SProjectBuildMacros = '매크로';
   SProjectOptimizationLevel = '최적화 수준';
   SProjectOptimizationOff = '끔';
@@ -1509,7 +1510,7 @@ uses
 {$ENDREGION}
 
 const
-  IdeStringItems: array[0..1480] of TResStringItem = (
+  IdeStringItems: array[0..1481] of TResStringItem = (
     (Res: @SOutsideReviewRevert; Name: 'SOutsideReviewRevert'),
     (Res: @SOutsideReviewBaseline; Name: 'SOutsideReviewBaseline'),
     (Res: @SRepositoryPlace; Name: 'SRepositoryPlace'),
@@ -2565,6 +2566,7 @@ const
     (Res: @SProjectPageBuildEvents; Name: 'SProjectPageBuildEvents'),
     (Res: @SProjectPreBuild; Name: 'SProjectPreBuild'),
     (Res: @SProjectPostBuild; Name: 'SProjectPostBuild'),
+    (Res: @SProjectBuildEventUse; Name: 'SProjectBuildEventUse'),
     (Res: @SProjectBuildMacros; Name: 'SProjectBuildMacros'),
     (Res: @SProjectOptimizationLevel; Name: 'SProjectOptimizationLevel'),
     (Res: @SProjectOptimizationOff; Name: 'SProjectOptimizationOff'),

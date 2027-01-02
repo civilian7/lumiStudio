@@ -140,6 +140,15 @@ folder = project('events', compressProgram='fast', postBuild=['copy /y "$(OUTPUT
 code, text = lumi('build', folder)
 check(code == 0 and packed(folder / 'copied.exe'), 'postBuild gets the packed program', text)
 
+# ---- the events turned off, their commands kept; a configuration's own over the project's ----
+folder = project('eventsoff', preBuild=['echo 1 > pre.txt'], postBuild=['echo 1 > post.txt'], preBuildDisabled=True,
+                 configurations={'Debug': {}, 'Release': {'preBuildDisabled': False, 'postBuildDisabled': True}})
+code, text = lumi('build', folder, '--config=Debug')
+check(code == 0 and not (folder / 'pre.txt').exists() and (folder / 'post.txt').exists(), 'preBuildDisabled: postBuild alone runs', text)
+(folder / 'post.txt').unlink(missing_ok=True)
+code, text = lumi('build', folder, '--config=Release')
+check(code == 0 and (folder / 'pre.txt').exists() and not (folder / 'post.txt').exists(), 'a configuration turns one on and the other off', text)
+
 # ---- a configuration's own ----
 folder = project('configured', configurations={'Debug': {}, 'Release': {'compressProgram': 'fast', 'stripSymbols': True, 'reportExceptions': False}})
 code, text = lumi('build', folder, '--config=Release')

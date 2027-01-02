@@ -1056,6 +1056,7 @@ IdeStrings.SProjectAutoCreateForms=自动创建的窗体
 IdeStrings.SProjectPageBuildEvents=生成事件
 IdeStrings.SProjectPreBuild=生成前命令
 IdeStrings.SProjectPostBuild=生成后命令
+IdeStrings.SProjectBuildEventUse=启用
 IdeStrings.SProjectBuildMacros=宏
 IdeStrings.SProjectOptimizationLevel=优化级别
 IdeStrings.SProjectOptimizationOff=关闭

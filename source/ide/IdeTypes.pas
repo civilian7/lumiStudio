@@ -78,6 +78,8 @@ type
     StackSize: Integer;
     { the build events (.lumiproj "preBuild", "postBuild"): the commands, one a line (#10 between them) }
     PreBuild, PostBuild: string;
+    { the commands kept but not run (.lumiproj "preBuildDisabled", "postBuildDisabled") }
+    PreBuildOff, PostBuildOff: Boolean;
   end;
 
   { a form (or data module) of the project Project Options > Forms can create at the start: its unit, its class,

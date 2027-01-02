@@ -5069,6 +5069,8 @@ begin
   NoRange.RangeChecks := False;
   { Project > Options > Build Events: a command a line, a configuration's own }
   NoRange.PostBuild := 'copy "$(OUTPUTPATH)" deploy' + #10 + 'echo done';
+  { the project's commands turned off in this configuration alone, kept }
+  NoRange.PreBuildOff := True;
   Shell.ProjectArea.WriteProjectDetails(ConfigFolder, NoRange, 'Release');
   var ReleaseAfter := Shell.ProjectArea.ReadProjectDetails(ConfigFolder, 'Release');
   var BaseAfter := Shell.ProjectArea.ReadProjectDetails(ConfigFolder);
@@ -5079,6 +5081,7 @@ begin
     (ReleaseDetails.Defines = 'RELEASE') and DebugDetails.DebugInfo and (DebugDetails.Optimization = 0) and
     DebugDetails.Assertions and not ReleaseAfter.RangeChecks and BaseAfter.RangeChecks and (BaseAfter.Defines = 'BASE') and
     (BaseAfter.PreBuild = 'echo "a b" > x.txt') and (ReleaseAfter.PreBuild = BaseAfter.PreBuild) and
+    ReleaseAfter.PreBuildOff and not BaseAfter.PreBuildOff and not ReleaseAfter.PostBuildOff and
     (ReleaseAfter.PostBuild = 'copy "$(OUTPUTPATH)" deploy' + #10 + 'echo done') and (BaseAfter.PostBuild = ''),
     MadeConfigs + ' ' + ActiveAfter + ' ' + ReleaseDetails.Defines + ' [' + ReleaseAfter.PreBuild + '|' + ReleaseAfter.PostBuild + ']');
 end;

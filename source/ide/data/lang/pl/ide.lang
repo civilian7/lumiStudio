@@ -1056,6 +1056,7 @@ IdeStrings.SProjectAutoCreateForms=Formularze tworzone automatycznie
 IdeStrings.SProjectPageBuildEvents=Zdarzenia kompilacji
 IdeStrings.SProjectPreBuild=Polecenia przed kompilacją
 IdeStrings.SProjectPostBuild=Polecenia po kompilacji
+IdeStrings.SProjectBuildEventUse=Włącz
 IdeStrings.SProjectBuildMacros=Makra
 IdeStrings.SProjectOptimizationLevel=Poziom optymalizacji
 IdeStrings.SProjectOptimizationOff=Wyłączone

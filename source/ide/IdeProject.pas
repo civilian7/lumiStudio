@@ -1560,6 +1560,8 @@ begin
       end;
     Result.PreBuild := Commands('preBuild');
     Result.PostBuild := Commands('postBuild');
+    Result.PreBuildOff := Flag('preBuildDisabled');
+    Result.PostBuildOff := Flag('postBuildDisabled');
   finally
     Root.Free;
   end;
@@ -1888,6 +1890,8 @@ begin
       end;
     SetItems('preBuild', CommandsOf(ADetails.PreBuild), ADetails.PreBuild.Replace(#13, '') = Base.PreBuild.Replace(#13, ''));
     SetItems('postBuild', CommandsOf(ADetails.PostBuild), ADetails.PostBuild.Replace(#13, '') = Base.PostBuild.Replace(#13, ''));
+    SetFlag('preBuildDisabled', ADetails.PreBuildOff, ADetails.PreBuildOff = Base.PreBuildOff);
+    SetFlag('postBuildDisabled', ADetails.PostBuildOff, ADetails.PostBuildOff = Base.PostBuildOff);
     WriteJsonFile(ProjectFile, Root);
   finally
     Root.Free;
