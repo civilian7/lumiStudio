@@ -1135,6 +1135,29 @@ def shadowed_unit_checks():
     check(code == 0, 'a unit of two files: the program builds', result['diagnostics'])
 
 
+# a program that names files further up than its own folder: Delphi's projects often share their base forms that way
+@side_by_side
+def files_further_up_checks():
+    top = source('further', {
+        'shared/Base.dfm': form('BaseForm', '  object Shut: TButton\n    Left = 10\n    Top = 10\n    Width = 75\n    Height = 25\n  end\n'),
+        'shared/Base.pas': 'unit Base; interface uses Classes, Controls, Forms, StdCtrls; type TBaseForm = class(TForm) Shut: TButton; end; implementation {$R *.dfm} end.',
+        'shared/Other.pas': 'unit Other; interface implementation nonsense end.',
+        'apps/one/One.dpr': "program One; uses Forms, Main in 'Main.pas' {MainForm}, Base in '..\\..\\shared\\Base.pas' {BaseForm}; "
+                            'begin Application.Initialize; Application.CreateForm(TMainForm, MainForm); Application.Run; end.',
+        'apps/one/Main.dfm': form('MainForm', "  inherited Shut: TButton\n    Caption = 'Close'\n  end\n", 'inherited'),
+        'apps/one/Main.pas': 'unit Main; interface uses Base; type TMainForm = class(TBaseForm) end; var MainForm: TMainForm; implementation {$R *.dfm} end.'})
+    out = WORK / 'further-out'
+    for arguments in (['--check'], [f'--out={out}']):
+        code, result = lumi('migrate', top / 'apps/one', *arguments)
+        check(code == 0 and not subjects(result, 'todo') and result['migrate']['forms'] == 2, f'files further up: the base form is read {arguments[0][:7]}', result)
+    made = sorted(str(f.relative_to(out)).replace('\\', '/') for f in out.rglob('*') if f.suffix in ('.pas', '.form', '.fpr', '.lumiproj'))
+    check(made == ['apps/one/Main.form', 'apps/one/Main.pas', 'apps/one/One.fpr', 'apps/one/One.lumiproj', 'shared/Base.form', 'shared/Base.pas'],
+          'files further up: the folders are as they were, with the files it names alone', made)
+    check('apps\\one' in next((note['text'] for note in result['migrate']['notes'] if note['subject'] == 'folders'), ''), 'files further up: where the project is now is told', result)
+    code, result = lumi('build', out / 'apps/one')
+    check(code == 0, 'files further up: the program builds', result['diagnostics'])
+
+
 # the title of a grid's column is a text
 @side_by_side
 def column_title_checks():

@@ -9738,10 +9738,41 @@ begin
   end;
 end;
 
+{ the units APrograms name ("in '..\..\Base.pas'") that are not below ASource, without those of ALibrary: to AFound, or
+  to AApart when they are on another drive, where no folder holds them and the program }
+procedure FindFurtherUp(const ASource: string; APrograms, ALibrary, AFound, AApart: TStrings);
+begin
+  var Top := IncludeTrailingPathDelimiter(ASource);
+  for var FileName in APrograms do
+    for var Place in UnitFilesIn(ReadSourceText(FileName, MigrateCodePage)) do
+    begin
+      var Full := ExpandFileName(if ExtractFileDrive(Place) <> '' then Place else ExtractFilePath(FileName) + Place);
+      if SameText(Copy(Full, 1, Length(Top)), Top) or not FileExists(Full) or (ALibrary.IndexOf(Full) >= 0) then
+        Continue;
+      var List := if SameText(ExtractFileDrive(Full), ExtractFileDrive(Top)) then AFound else AApart;
+      if List.IndexOf(Full) < 0 then
+        List.Add(Full);
+    end;
+end;
+
+{ the folder that holds AFolder and all of AFiles }
+function FolderOfAll(const AFolder: string; AFiles: TStrings): string;
+begin
+  Result := ExcludeTrailingPathDelimiter(AFolder);
+  for var FileName in AFiles do
+    while not SameText(Copy(FileName, 1, Length(IncludeTrailingPathDelimiter(Result))), IncludeTrailingPathDelimiter(Result)) do
+    begin
+      var Up := ExcludeTrailingPathDelimiter(ExtractFilePath(ExcludeTrailingPathDelimiter(Result)));
+      if Up = Result then
+        Exit;
+      Result := Up;
+    end;
+end;
+
 function MigrateCommand(out ATodo: Boolean): Boolean;
 begin
   ATodo := False;
-  var Source := ExcludeTrailingPathDelimiter(ProjectDir);
+  var Source := ExcludeTrailingPathDelimiter(ExpandFileName(ProjectDir));
   var Files := autofree TStringList.Create;
   { one form alone: its unit stays where it is }
   var IsProject := not SameText(ExtractFileExt(Source), '.dfm') or DirectoryExists(Source);
@@ -9815,6 +9846,22 @@ begin
   var LibraryUnits := autofree TStringList.Create;
   if Assigned(MigrateExtension) then
     MigrateExtension.FindUnits(LibraryUnits);
+  { what its programs name further up is converted too; the result has the folders from the one that holds it all, so
+    that the places in the uses clauses stay right }
+  var FurtherUp := autofree TStringList.Create;
+  var Apart := autofree TStringList.Create;
+  var Given := Source;
+  if IsProject then
+  begin
+    FindFurtherUp(Source, Projects, LibraryUnits, FurtherUp, Apart);
+    Source := FolderOfAll(Source, FurtherUp);
+    for var FileName in FurtherUp do
+    begin
+      Units.Add(FileName);
+      if FileExists(ChangeFileExt(FileName, '.dfm')) then
+        Files.Add(ChangeFileExt(FileName, '.dfm'));
+    end;
+  end;
   { those a table gives another unit for: neither converted nor brought along }
   var Instead := Rules.O['units'].O['instead'];
   for var List in [Units, LibraryUnits] do
@@ -10050,6 +10097,26 @@ begin
     Left.Source := FileName;
     Left.Subject := ChangeFileExt(ExtractFileName(FileName), '');
     Left.Text := 'the programs name another file of this unit ("in ..."): this one is left out';
+    Notes.Add(Left);
+  end;
+  if FurtherUp.Count > 0 then
+  begin
+    var Left := Default(TMigrateNote);
+    Left.Grade := mgCheck;
+    Left.Source := Given;
+    Left.Subject := 'folders';
+    Left.Text := Format('the programs name %d units outside of this folder: converted too, with the folders as they are in %s. The project is in %s',
+      [FurtherUp.Count, IncludeTrailingPathDelimiter(Source),
+      ExcludeTrailingPathDelimiter(ExtractRelativePath(IncludeTrailingPathDelimiter(Source), IncludeTrailingPathDelimiter(Given)))]);
+    Notes.Add(Left);
+  end;
+  for var FileName in Apart do
+  begin
+    var Left := Default(TMigrateNote);
+    Left.Grade := mgTodo;
+    Left.Source := FileName;
+    Left.Subject := ChangeFileExt(ExtractFileName(FileName), '');
+    Left.Text := 'a program names this unit on another drive: bring it along';
     Notes.Add(Left);
   end;
   { what the units have to know of the forms }
