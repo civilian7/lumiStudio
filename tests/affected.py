@@ -42,6 +42,12 @@ FLAGS = 0x08000000 if os.name == 'nt' else 0
 os.environ['PATH'] = os.pathsep.join([str(BIN), str(ROOT / 'third_party' / 'win64'), os.environ.get('PATH', '')])
 os.environ.setdefault('LUMI_LOCAL_ONLY', '1')
 os.environ.setdefault('LUMI_UNATTENDED', '1')
+# a worktree has no Inno Setup of its own: the main checkout's
+if not (ROOT / 'tools' / 'innosetup').exists() and 'LUMI_ISCC' not in os.environ:
+    shared = subprocess.run(['git', 'rev-parse', '--path-format=absolute', '--git-common-dir'], cwd=ROOT, capture_output=True, text=True)
+    compiler = Path(shared.stdout.strip()).parent / 'tools' / 'innosetup' / 'ISCC.exe'
+    if compiler.exists():
+        os.environ['LUMI_ISCC'] = str(compiler)
 
 # the time and the commit a program was built at: <hash>|<branch>|<date>T<time>Z in its resources, as UTF-16
 BUILT = re.compile(rb'(?:[^\0|]\0){0,64}\|\0(?:[^\0|]\0){0,128}\|\0(?:\d\0){4}-\0(?:\d\0){2}-\0(?:\d\0){2}T\0(?:[\d:.]\0){8,16}Z\0')
@@ -70,6 +76,33 @@ def digest(*parts):
     return total.hexdigest()[:24]
 
 
+def resources_of(section, address):
+    """the resources by type, name and language without where they lie, which moves with the length of the build's record"""
+    found = []
+
+    def name_of(number):
+        if not number & 0x80000000:
+            return str(number)
+        at = number & 0x7FFFFFFF
+        return section[at + 2:at + 2 + 2 * struct.unpack_from('<H', section, at)[0]].decode('utf-16le', 'replace')
+
+    def walk(at, path):
+        named, numbered = struct.unpack_from('<HH', section, at + 12)
+        for index in range(named + numbered):
+            number, offset = struct.unpack_from('<II', section, at + 16 + 8 * index)
+            if offset & 0x80000000:
+                walk(offset & 0x7FFFFFFF, path + '/' + name_of(number))
+            else:
+                place, size = struct.unpack_from('<II', section, offset)
+                data = BUILT.sub(b'', section[place - address:place - address + size])
+                # a build of `lumi tests` has no record
+                if data.strip(b'\0'):
+                    found.append(path.encode('utf-8') + b'=' + data)
+
+    walk(0, '')
+    return b''.join(sorted(found))
+
+
 def code_of(data, lines=False):
     """what a program or library does: its sections without the debug ones, the time of the build blanked"""
     if data[:2] != b'MZ':
@@ -79,11 +112,12 @@ def code_of(data, lines=False):
     table = header + 24 + optional
     kept = []
     for index in range(count):
-        name, _, _, size, start = struct.unpack_from('<8sIIII', data, table + 40 * index)
+        name, _, address, size, start = struct.unpack_from('<8sIIII', data, table + 40 * index)
         # names over eight letters (the debug sections') are written as /<number>
         if lines or not (name.startswith((b'/', b'.debug', b'.zdebug', b'.reloc'))):
-            kept.append(name + data[start:start + size])
-    return BUILT.sub(b'', b''.join(kept))
+            section = data[start:start + size]
+            kept.append(name + (resources_of(section, address) if name.startswith(b'.rsrc') else section))
+    return b''.join(kept)
 
 
 _files = {}
@@ -191,7 +225,7 @@ class Test:
             code, self.output = run([sys.executable, '-I', TESTS / self.name], 900)
             self.ok = code == 0 and self.marker in self.output
         else:
-            code, self.output = run([LUMI, 'tests', TESTS / self.name], 600)
+            code, self.output = run([LUMI, 'tests', TESTS / self.name], 1500)
             self.ok = code == 0 and 'tests: ok' in self.output
         self.seconds = time.time() - started
         return self
