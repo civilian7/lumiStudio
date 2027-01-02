@@ -104,7 +104,7 @@ def link(unit, anchor, label):
     return f'<a href="u-{unit}.html#{anchor}">{esc(label)}</a>'
 
 
-def render(unit, units, names, index):
+def render(unit, units, names, index, bases):
     title, path, groups = units[unit]
     body = [f'<p>{esc(path)}</p>']
     def section(owner, level):
@@ -120,7 +120,7 @@ def render(unit, units, names, index):
         for anchor, rows in sorted(entries.items()):
             item = rows[-1]
             label = full(item)
-            index.append((title + "." + label, f"u-{unit}.html#{anchor}"))
+            index[owner].append((item["name"], anchor, item["kind"]))
             tag = min(level, 6)
             body.append(f'<h{tag} id="{anchor}">{esc(label)}</h{tag}>')
             for row in rows:
@@ -131,6 +131,8 @@ def render(unit, units, names, index):
             if item["kind"] in TYPES:
                 inherited = list(parents(unit, item, units, names))
                 if inherited:
+                    base_unit, base_id, base_row, _ = inherited[0]
+                    bases[anchor] = (base_unit, base_id, base_row["name"])
                     body.append('<p>상속 계층　' + ' → '.join(
                         link(u, a, r["name"]) for u, a, r, _ in reversed(inherited))
                         + ' → ' + esc(item["name"]) + '</p>')
@@ -149,25 +151,40 @@ def page(title, body):
     return ('<!doctype html><html lang="ko"><meta charset="utf-8">'
             '<meta name="viewport" content="width=device-width,initial-scale=1">'
             f'<title>{esc(title)}</title><link rel="stylesheet" href="reference.css">'
-            '<header><a href="index.html">RTL/VCL 레퍼런스</a>　<a href="#top">맨 위로</a></header>'
-            f'<main id="top"><h1>{esc(title)}</h1>{body}</main></html>\n')
+            '<header><button id="toggle" aria-controls="sidebar">☰ 목차</button>'
+            '<a href="index.html">RTL/VCL 레퍼런스</a><a href="#top">맨 위로 ↑</a></header>'
+            '<aside id="sidebar" aria-label="API 목차">'
+            '<input id="query" type="search" placeholder="유닛, 타입, 멤버 검색" aria-label="API 검색">'
+            '<div id="tree"></div><div id="results" hidden></div></aside>'
+            f'<main id="top"><h1>{esc(title)}</h1>{body}</main>'
+            '<script src="symbols.js"></script><script src="search.js"></script></html>\n')
 
 
 def documents(units, names):
     if not units:
         raise ValueError("No units found")
-    index = []
-    links = []
+    index = {}
+    namespaces = defaultdict(list)
     for unit in sorted(units):
         title = units[unit][0]
-        links.append(link(unit, "top", title))
-        yield f"u-{unit}.html", render(unit, units, names, index)
-    yield "index.html", page("유닛 인덱스",
-        '<p>소스 선언 요약과 원문 주석을 표시합니다. 조건부 컴파일에 따라 설치 버전과 다를 수 있습니다.</p>'
-        '<input id="query" type="search" placeholder="유닛, 타입, 멤버 검색" aria-label="API 검색">'
-        '<nav id="results"></nav><nav id="units">' + "".join(links) +
-        '</nav><script src="symbols.js"></script><script src="search.js"></script>')
-    yield "symbols.js", "const symbols = " + json.dumps(index, ensure_ascii=False) + ";\n"
+        namespace = title.split(".")[0] if "." in title else "기타"
+        namespaces[namespace].append(unit)
+        entries = defaultdict(list)
+        bases = {}
+        index[unit] = (title, namespace, entries, bases)
+        yield f"u-{unit}.html", render(unit, units, names, entries, bases)
+    order = sorted(namespaces, key=lambda n: ({"System": 0, "Vcl": 1, "Data": 2}.get(n, 3), n))
+    home = ['<p>목차에서 네임스페이스를 펼치거나 검색창에 이름을 입력하세요.</p>']
+    for ns in order:
+        members = namespaces[ns]
+        home.append(f'<details><summary>{esc(ns)} · {len(members)}개 유닛</summary><nav>')
+        home.extend(link(u, "top", units[u][0]) for u in members)
+        home.append('</nav></details>')
+    home.append('<p><small>소스 선언 요약과 원문 주석을 표시합니다. 조건부 컴파일에 따라 설치 버전과 다를 수 있습니다.</small></p>')
+    yield "index.html", page("유닛 인덱스", "".join(home))
+    ordered = {u: index[u] for ns in order for u in namespaces[ns]}
+    yield "symbols.js", "const [namespaces, units, labels] = " + json.dumps(
+        [order, ordered, LABELS], ensure_ascii=False, separators=(",", ":")) + ";\n"
     for asset in ("reference.css", "search.js"):
         yield asset, (HERE / asset).read_text(encoding="utf-8")
 
