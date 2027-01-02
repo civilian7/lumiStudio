@@ -37,7 +37,7 @@ type
   end;
 
 const
-  ItemProperties: array[0..11] of string = ('Action', 'Caption', 'Checked', 'Default', 'Enabled', 'GroupIndex', 'Hint', 'ImageIndex', 'RadioItem',
+  ItemProperties: array[0..12] of string = ('Action', 'Caption', 'Checked', 'Default', 'Enabled', 'GroupIndex', 'Hint', 'ImageIndex', 'RadioItem', 'AutoCheck',
     'Tag', 'Visible', 'OnClick');
 
 { Delphi's TShortCut: a virtual key in the low byte, Shift $2000, Ctrl $4000, Alt $8000 }

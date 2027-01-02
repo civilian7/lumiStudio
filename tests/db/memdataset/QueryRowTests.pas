@@ -45,6 +45,11 @@ type
     procedure Refresh_WithoutCachedUpdates;
     procedure Refresh_FromTheErrorEvent;
     procedure Close_AsksNothing;
+    procedure Database_ExecSQL;
+    procedure Database_ExecSQLIgnoringErrors;
+    procedure Database_ExecSQLWithValues;
+    procedure Database_ExecSQLScalar;
+    procedure Query_OpenAStatement;
   end;
 
 type
@@ -420,6 +425,64 @@ procedure TQueryRowTests.TearDown;
 begin
   FreeAndNil(FQuery);
   FreeAndNil(FDatabase);
+end;
+
+procedure TQueryRowTests.Database_ExecSQL;
+begin
+  FDatabase.Connected := False;
+  Chk.IsTrue(FDatabase.ExecSQL('create table part (id integer, name text)') <= 0);
+  Chk.IsTrue(FDatabase.Connected, 'it opens the connection');
+  Chk.AreEqual(Int64(2), FDatabase.ExecSQL('insert into part values (1, ''a''), (2, ''b'')'));
+  Chk.AreEqual(Int64(2), FDatabase.ExecSQL('delete from part'));
+end;
+
+procedure TQueryRowTests.Database_ExecSQLIgnoringErrors;
+begin
+  Chk.AreEqual(Int64(0), FDatabase.ExecSQL('drop table nowhere', True));
+  var Refused := False;
+  try
+    FDatabase.ExecSQL('drop table nowhere');
+  except
+    on EDatabaseError do
+      Refused := True;
+  end;
+  Chk.IsTrue(Refused, 'without it the error is raised');
+end;
+
+procedure TQueryRowTests.Database_ExecSQLWithValues;
+begin
+  Chk.AreEqual(Int64(1), FDatabase.ExecSQL('insert into goods (name, kind) values (:name, :name || :kind)', ['tea', 'leaf']), 'a name used twice takes one value');
+  Chk.AreEqual('tealeaf', string(FDatabase.ExecSQLScalar('select kind from goods where name = :name', ['tea'])));
+  Chk.AreEqual(Int64(1), FDatabase.ExecSQL('update goods set kind = ''x:y'' where id = :id', [1]));
+  Chk.AreEqual('x:y', string(FDatabase.ExecSQLScalar('select kind from goods where id = 1')));
+  var Refused := False;
+  try
+    FDatabase.ExecSQL('delete from goods where id = :id', [1, 2]);
+  except
+    on EDatabaseError do
+      Refused := True;
+  end;
+  Chk.IsTrue(Refused, 'one value too many');
+  Chk.AreEqual(2, Integer(FDatabase.ExecSQLScalar('select count(*) from goods')), 'nothing was deleted');
+end;
+
+procedure TQueryRowTests.Database_ExecSQLScalar;
+begin
+  Chk.AreEqual(1, Integer(FDatabase.ExecSQLScalar('select count(*) from goods')));
+  Chk.IsTrue(VarIsNull(FDatabase.ExecSQLScalar('select null')), 'a NULL');
+  Chk.IsTrue(VarIsEmpty(FDatabase.ExecSQLScalar('select id from goods where id = :id', [99])), 'no row');
+end;
+
+procedure TQueryRowTests.Query_OpenAStatement;
+begin
+  FQuery.Open('select id, name from goods where name = :name', ['first']);
+  Chk.AreEqual(1, FQuery.RecordCount);
+  FQuery.Open('select id, name from goods where name = :name', ['none']);
+  Chk.AreEqual(0, FQuery.RecordCount, 'open, with another value');
+  FQuery.Open('select name from goods');
+  Chk.AreEqual(1, FQuery.FieldCount);
+  Chk.AreEqual(Int64(1), FQuery.ExecSQL('update goods set kind = :kind', ['k']));
+  Chk.IsFalse(FQuery.Active);
 end;
 
 procedure TQueryRowTests.CancelRow(ASender: TObject; const ADelta: TDeltaRecord; const AError: string;

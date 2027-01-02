@@ -17,6 +17,7 @@ import tempfile
 
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 ROOT = Path(__file__).resolve().parent.parent
+LEFT_BEFORE = set(Path(tempfile.gettempdir()).glob('lumi-migrate-*'))
 ARGUMENTS = [argument for argument in sys.argv[1:] if not argument.startswith('--')]
 BIN = Path(ARGUMENTS[0]).resolve() if ARGUMENTS else ROOT / 'bin'
 SAMPLES = ROOT / 'tests' / 'migrate'
@@ -1354,6 +1355,77 @@ def client_data_checks():
         check(subprocess.run([next((WORK / 'client-data-out').rglob('Goods.exe'))], timeout=30, env={**os.environ, 'PATH': str(ROOT / 'bin') + os.pathsep + os.environ['PATH']}).returncode == 42, 'client data set: a change is saved and read again')
 
 
+# what a connection was told, in the form and in code: each value is a property here, the password stays out of the form
+@side_by_side
+def connection_checks():
+    parts = lambda *lines: ''.join(f"\n      '{line}'" for line in lines) + ')'
+    code, result = lumi('migrate', source('connection', {
+        'Conn.dpr': "program Conn; uses Forms, Main in 'Main.pas' {MainForm}; begin Application.Initialize; Application.CreateForm(TMainForm, MainForm); Halt(MainForm.Value); end.",
+        'Main.dfm': form('MainForm', '  object Base: TFDConnection\n    Params.Strings = (' + parts('Database=shop', 'User_Name=sales', 'Password=s3cret', 'Server=db1', 'Port=5433', 'DriverID=PG', 'MetaDefSchema=x') + '\n    LoginPrompt = False\n  end\n'
+                         "  object Ado: TADOConnection\n    ConnectionString = 'Provider=SQLOLEDB.1;Integrated Security=SSPI;Persist Security Info=False;Initial Catalog=\"a;b\";Data Source=pc\\\\one'\n    Provider = 'SQLOLEDB.1'\n  end\n".replace('\\\\', '\\')
+                         + '  object Other: TFDConnection\n    Params.Strings = (' + parts('DriverID=IB', 'Database=a.gdb') + '\n  end\n  object Named: TFDConnection\n    Params.Strings = (' + parts('ConnectionDef=Shop') + '\n  end\n  object Mem: TFDConnection\n  end\n'
+                         "  object Rows: TFDQuery\n    Connection = Mem\n    MasterFields = 'ID'\n    SQL.Strings = (\n      'select id, name from goods where id = :id and name = :name')\n    ParamData = <\n      item\n        Name = 'ID'\n        DataType = ftInteger\n        ParamType = ptInput\n        Value = 2\n      end\n      item\n        Position = 2\n        Name = 'NAME'\n        DataType = ftString\n        ParamType = ptInput\n        Size = 20\n      end>\n  end\n"
+                         "  object Detail: TFDQuery\n    Connection = Mem\n    MasterFields = 'id'\n    SQL.Strings = (\n      'select id from goods where idx = :idx')\n  end\n"),
+        'Main.pas': 'unit Main;\ninterface\nuses Classes, SysUtils, Variants, Controls, Forms, DB, ADODB, FireDAC.Comp.Client;\ntype\n  TMainForm = class(TForm)\n    Base: TFDConnection;\n    Ado: TADOConnection;\n    Other: TFDConnection;\n    Named: TFDConnection;\n    Mem: TFDConnection;\n    Rows: TFDQuery;\n    Detail: TFDQuery;\n  public\n    function Value: Integer;\n  end;\nvar MainForm: TMainForm;\nimplementation\n{$R *.dfm}\n'
+                    "function TMainForm.Value: Integer;\nvar Place: string;\nbegin\n  Place := 'memory:';\n  Mem.Params.Clear;\n  Mem.Params.Add('DriverID=SQLite');\n  Mem.Params.Add('Database=:' + Place);\n  Mem.Params.Values['User_Name'] := 'nobody';\n  Mem.Params.UserName := '';\n  Mem.DriverName := 'SQLite';\n  Mem.Open;\n"
+                    "  Mem.ExecSQL('drop table goods', True);\n  Mem.ExecSQL('create table goods (id integer primary key, name varchar(20))');\n  Mem.ExecSQL('insert into goods values (:id, :name)', [2, 'two']);\n  Rows.ParamByName('id').AsInteger := 2;\n  Rows.ParamByName('name').AsString := 'two';\n  Rows.Open;\n"
+                    "  if (Rows.RecordCount = 1) and (Mem.ExecSQLScalar('select count(*) from goods') = 1) then Result := 42 else Result := Rows.RecordCount;\nend;\nend.\n"}),
+        f'--out={WORK / "connection-out"}')
+    written = (WORK / 'connection-out/Main.form').read_text('utf-8-sig')
+    unit = (WORK / 'connection-out/Main.pas').read_text('utf-8-sig')
+    base, _, rest = written[written.index('Base: TDatabase'):].partition('Ado: TDatabase')
+    ado, _, rest = rest.partition('Other: TDatabase')
+    other = rest.partition('Mem: TDatabase')[0]
+    check(all(line in base for line in ("Driver = dbPostgreSQL", 'Server = "db1"', 'DatabaseName = "shop"', 'UserName = "sales"', 'Port = 5433')), 'a connection: its values are properties', written)
+    check('s3cret' not in written and 's3cret' not in json.dumps(result), 'a connection: the password is in no file and not told', written)
+    check(all(line in ado for line in ('Driver = dbSQLServer', '"a;b"', '"pc\\\\one"', 'trusted_connection=yes')), 'an ADO text: its values are properties', ado)
+    check('Driver' not in other and 'a.gdb' not in other, 'a driver there is none of: nothing is written', other)
+    told = {(note['component'], note['subject']) for note in result['migrate']['notes'] if note['grade'] == 'todo'}
+    check(told == {('Base', 'TFDConnection.Password'), ('Other', 'TFDConnection.Params'), ('Named', 'TFDConnection.Params'), ('Detail', 'TFDQuery.MasterFields'), ('Rows', 'TFDQuery.ParamData[].Value')}, 'a connection: what is left to do', (told, unit))
+    code, result = lumi('build', WORK / 'connection-out')
+    check(code == 0, 'a connection: the project builds', (result['diagnostics'], unit))
+    if code == 0:
+        check(subprocess.run([next((WORK / 'connection-out').rglob('Conn.exe'))], timeout=30, env={**os.environ, 'PATH': str(ROOT / 'bin') + os.pathsep + os.environ['PATH']}).returncode == 42, 'a connection: the statements run', unit)
+
+
+# a form whose connection and query are open in the form file: looking at it opens nothing, and nothing to open is no error
+@side_by_side
+def open_connection_checks():
+    code, result = lumi('migrate', source('open-connection', {
+        'Open.dpr': "program Open; uses Forms, Main in 'Main.pas' {MainForm}; begin Application.Initialize; Application.CreateForm(TMainForm, MainForm); Application.Run; end.",
+        'Main.dfm': form('MainForm', "  object Base: TFDConnection\n    Params.Strings = (\n      'DriverID=SQLite'\n      'Database=MadeByACheck')\n    Connected = True\n  end\n  object Nothing: TFDConnection\n    Connected = True\n  end\n"
+                         "  object Rows: TFDQuery\n    Active = True\n    Connection = Base\n    SQL.Strings = (\n      'select 1')\n  end\n"),
+        'Main.pas': 'unit Main; interface uses Classes, Controls, Forms, DB, FireDAC.Comp.Client; type TMainForm = class(TForm) Base: TFDConnection; Nothing: TFDConnection; Rows: TFDQuery; end; var MainForm: TMainForm; implementation {$R *.dfm} end.'}),
+        f'--out={WORK / "open-connection-out"}')
+    check(code == 0 and result['migrate']['loadable'] == 1, 'an open connection: the form is looked at', result)
+    made = [path for folder in (Path.cwd(), ROOT, WORK / 'open-connection', WORK / 'open-connection-out') for path in folder.glob('MadeByACheck*')]
+    check(not made, 'an open connection: looking at the form opens no data base', made)
+
+
+# small members of Delphi's that a form and its code have
+@side_by_side
+def small_member_checks():
+    code, result = lumi('migrate', source('members', {
+        'Small.dpr': "program Small; uses Forms, Main in 'Main.pas' {MainForm}; begin Application.Initialize; Application.CreateForm(TMainForm, MainForm); Halt(MainForm.Value); end.",
+        'Main.dfm': form('MainForm', "  object Notes: TMemo\n    Left = 1\n    Top = 1\n    Width = 90\n    Height = 30\n    Align = alCustom\n  end\n  object Cards: TCardPanel\n    Left = 1\n    Top = 40\n    Width = 90\n    Height = 30\n    ActiveCard = One\n"
+                         "    object One: TCard\n      Caption = 'One'\n    end\n    object Two: TCard\n      Caption = 'Two'\n    end\n  end\n  object Bar: TToolBar\n    Left = 0\n    Top = 0\n    Width = 90\n    Height = 20\n    Caption = 'Bar'\n  end\n"
+                         "  object Grid: TDBGrid\n    Left = 1\n    Top = 80\n    Width = 90\n    Height = 40\n    DataSource = Source\n    ReadOnly = True\n    Columns = <\n      item\n        FieldName = 'name'\n        ImeMode = imSAlpha\n      end>\n  end\n  object Source: TDataSource\n    DataSet = Table\n  end\n"
+                         "  object Table: TFDMemTable\n    CachedUpdates = True\n    FieldDefs = <\n      item\n        Name = 'name'\n        DataType = ftString\n        Size = 20\n      end>\n  end\n  object Pop: TPopupMenu\n    object Lines: TMenuItem\n      AutoCheck = True\n      Caption = 'Lines'\n    end\n  end\n"),
+        'Main.pas': 'unit Main;\ninterface\nuses Classes, Controls, Forms, StdCtrls, ComCtrls, WinXPanels, Menus, DB, DBGrids, FireDAC.Comp.Client;\ntype\n  TMainForm = class(TForm)\n    Notes: TMemo;\n    Cards: TCardPanel;\n    One: TCard;\n    Two: TCard;\n    Bar: TToolBar;\n    Grid: TDBGrid;\n    Source: TDataSource;\n    Table: TFDMemTable;\n    Pop: TPopupMenu;\n    Lines: TMenuItem;\n  public\n    function Value: Integer;\n  end;\nvar MainForm: TMainForm;\nimplementation\n{$R *.dfm}\n'
+                    "function TMainForm.Value: Integer;\nbegin\n  Result := 1;\n  Table.CachedUpdates := True;\n  Table.CreateDataSet;\n  Table.AppendRecord(['a']);\n  if Table.ChangeCount <> 1 then Exit;\n  Table.CommitUpdates;\n  if Table.ChangeCount <> 0 then Exit(2);\n  Grid.SelectedField := Table.FieldByName('name');\n  if Grid.SelectedField <> Table.Fields[0] then Exit(3);\n  if not Grid.ReadOnly then Exit(4);\n"
+                    "  Cards.NextCard;\n  if Cards.ActiveCard <> Two then Exit(5);\n  Cards.PreviousCard;\n  if Cards.ActiveCard <> One then Exit(6);\n  Lines.Click;\n  if not Lines.Checked then Exit(7);\n  Result := 42;\nend;\nend.\n"}),
+        f'--out={WORK / "members-out"}')
+    written = (WORK / 'members-out/Main.form').read_text('utf-8-sig')
+    unit = (WORK / 'members-out/Main.pas').read_text('utf-8-sig')
+    check(result['migrate']['todo'] == 0, 'small members: nothing is left to do', result['migrate'])
+    check('ImeMode = imSAlpha' in written and 'AutoCheck = true' in written, 'small members: the form has them', written)
+    code, result = lumi('build', WORK / 'members-out')
+    check(code == 0, 'small members: the project builds', (result['diagnostics'], unit))
+    if code == 0:
+        got = subprocess.run([next((WORK / 'members-out').rglob('Small.exe'))], timeout=30).returncode
+        check(got == 42, 'small members: they do what they did', (got, unit))
+
+
 # DataSnap is told, not converted; a client data set of the same program is
 @side_by_side
 def datasnap_checks():
@@ -1680,7 +1752,7 @@ check(code == 1 and '--out' in result['diagnostics'][0]['message'], 'no --out: s
 code, result = broken_run.result()
 check(code == 3 and result['migrate']['read'] == 1 and result['diagnostics'][0]['code'] == 'LUMI0095' and
       'line 3' in result['diagnostics'][0]['message'], 'a cut file is told, the others are done', result)
-check(len(list(broken.iterdir())) == 2 and not list(Path(tempfile.gettempdir()).glob('lumi-migrate-*')), '--check leaves nothing')
+check(len(list(broken.iterdir())) == 2 and not set(Path(tempfile.gettempdir()).glob('lumi-migrate-*')) - LEFT_BEFORE, '--check leaves nothing')
 
 # 9. the rules: every class and property they lead to exists
 rules = json.loads((ROOT / 'source' / 'ide' / 'data' / 'migrate' / 'vcl.json').read_text('utf-8'))
@@ -1721,6 +1793,9 @@ for name, items in rules['props'].items():
             continue
         if rule.get('code'):
             # a member only code has: not in the schema, the project above builds with it
+            continue
+        if rule.get('form') == '' and rule.get('dropIf'):
+            # a form has it with these values alone: it writes nothing
             continue
         if 'form' in rule:
             # the form writes another than the code, which has a member of its own

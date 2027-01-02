@@ -470,6 +470,7 @@ Data.Sql.Components.SCachedUpdatesToggleBlockedByPendingChanges=Нельзя п�
 Data.Sql.Components.SDbConnectionProviderFactoryNotRegistered=TDatabase: для диалекта не зарегистрирована фабрика поставщиков: %s
 Data.Sql.Components.SExecSqlConnectionNotSpecified=TQuery.ExecSQL: не указано Connection
 Data.Sql.Components.SExecSqlFailed=TQuery.ExecSQL: ошибка выполнения: %s
+Data.Sql.Components.SParamCountDiffers=Параметров в SQL: %d, а значений передано: %d
 Data.Sql.Components.SExecSqlNoResult=TQuery.ExecSQL: нет результата выполнения
 Data.Sql.Components.SFetchMoreConnectionNotSpecified=TQuery.FetchMore: не указано Connection
 Data.Sql.Components.SQueryBlobNotRead=TQuery: не удалось прочитать байты BLOB столбца %s %s

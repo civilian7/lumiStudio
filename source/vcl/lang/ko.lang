@@ -906,6 +906,7 @@ Data.Sql.Components.SCachedUpdatesToggleBlockedByPendingChanges=미적용 변경
 Data.Sql.Components.SDbConnectionProviderFactoryNotRegistered=TDatabase: dialect 에 등록된 provider factory 없음: %s
 Data.Sql.Components.SExecSqlConnectionNotSpecified=TQuery.ExecSQL: Connection 이 지정되지 않았습니다
 Data.Sql.Components.SExecSqlFailed=TQuery.ExecSQL: 실행 실패: %s
+Data.Sql.Components.SParamCountDiffers=SQL 의 파라미터는 %d개인데 값은 %d개입니다
 Data.Sql.Components.SExecSqlNoResult=TQuery.ExecSQL: 실행 결과가 없습니다
 Data.Sql.Components.SFetchMoreConnectionNotSpecified=TQuery.FetchMore: Connection 이 지정되지 않았습니다
 Data.Sql.Components.SQueryBlobNotRead=TQuery: %s 컬럼의 BLOB 바이트를 읽지 못했습니다 %s

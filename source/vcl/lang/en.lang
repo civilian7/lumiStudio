@@ -906,6 +906,7 @@ Data.Sql.Components.SCachedUpdatesToggleBlockedByPendingChanges=Cannot toggle Ca
 Data.Sql.Components.SDbConnectionProviderFactoryNotRegistered=TDatabase: no provider factory registered for dialect: %s
 Data.Sql.Components.SExecSqlConnectionNotSpecified=TQuery.ExecSQL: Connection is not specified
 Data.Sql.Components.SExecSqlFailed=TQuery.ExecSQL: execution failed: %s
+Data.Sql.Components.SParamCountDiffers=The SQL has %d parameters, but %d values were given
 Data.Sql.Components.SExecSqlNoResult=TQuery.ExecSQL: no execution result
 Data.Sql.Components.SFetchMoreConnectionNotSpecified=TQuery.FetchMore: Connection is not specified
 Data.Sql.Components.SQueryBlobNotRead=TQuery: the BLOB bytes of column %s could not be read %s

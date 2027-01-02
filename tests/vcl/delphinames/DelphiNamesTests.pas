@@ -67,6 +67,8 @@ type
 
   TDelphiMenuTests = class(TTestCase)
   published
+    procedure AutoCheck_TurnsTheMark;
+    procedure AutoCheck_ItemGoneBeforeTheClick;
     procedure MenuItem_CountAddInsertRemove;
     procedure MenuItems_AddTakesAnItem;
     procedure AutoHotkeys_IsKept;
@@ -548,6 +550,35 @@ begin
 end;
 
 { ---- menus and image lists ---- }
+
+procedure TDelphiMenuTests.AutoCheck_TurnsTheMark;
+begin
+  var Menu := autofree TPopupMenu.Create(nil);
+  var Item := Menu.Items.Root.AddItem('Grid');
+  Chk.IsFalse(Assigned(Item.ClickHandler), 'nothing to run');
+  Item.AutoCheck := True;
+  Item.DoClick(Item);
+  Chk.IsTrue(Item.Checked);
+  { the way of a menu that closes first }
+  var Click := Item.ClickHandler;
+  Click(Item);
+  Chk.IsFalse(Item.Checked);
+  Item.GroupIndex := 1;
+  Item.DoClick(Item);
+  Item.DoClick(Item);
+  Chk.IsTrue(Item.Checked, 'one of a group stays on');
+end;
+
+procedure TDelphiMenuTests.AutoCheck_ItemGoneBeforeTheClick;
+begin
+  var Menu := autofree TPopupMenu.Create(nil);
+  var Item := Menu.Items.Root.AddItem('Grid');
+  Item.AutoCheck := True;
+  var Click := Item.ClickHandler;
+  Menu.Items.Clear;
+  Click(nil);
+  Chk.AreEqual(0, Menu.Items.Count);
+end;
 
 procedure TDelphiMenuTests.MenuItem_CountAddInsertRemove;
 begin

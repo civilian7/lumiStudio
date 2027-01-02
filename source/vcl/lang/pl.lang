@@ -470,6 +470,7 @@ Data.Sql.Components.SCachedUpdatesToggleBlockedByPendingChanges=Nie można prze�
 Data.Sql.Components.SDbConnectionProviderFactoryNotRegistered=TDatabase: nie zarejestrowano fabryki dostawców dla dialektu: %s
 Data.Sql.Components.SExecSqlConnectionNotSpecified=TQuery.ExecSQL: nie określono Connection
 Data.Sql.Components.SExecSqlFailed=TQuery.ExecSQL: wykonanie nie powiodło się: %s
+Data.Sql.Components.SParamCountDiffers=SQL ma parametrów: %d, a podano wartości: %d
 Data.Sql.Components.SExecSqlNoResult=TQuery.ExecSQL: brak wyniku wykonania
 Data.Sql.Components.SFetchMoreConnectionNotSpecified=TQuery.FetchMore: nie określono Connection
 Data.Sql.Components.SQueryBlobNotRead=TQuery: nie można odczytać bajtów BLOB kolumny %s %s

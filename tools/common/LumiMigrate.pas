@@ -20,6 +20,10 @@ unit LumiMigrate;
     { "readAs": "G" }         in code, alone: read as G(X.P), written as it is
     { "setAs": "F", "readAs": "G" }  in code: the property has a value of another type here, X.P := F(value), G(X.P)
     { "check": "text" }       kept and told: it may work differently
+    { "parts": true }         a connection's values, name=value, lines or one text: each goes to the property "connection"
+                              names for it, when the driver is one there is; else as "report" says
+    { "part": "driverid" }    the value of this one property is that part
+    { "inSql": true }         nothing to tell when the SQL has a parameter of each name in the value
     { "report": "text" }      left out and told, unless a value above took it
 
   "Columns[].Title.Caption" is a property of a collection's items. A class may have "like", another class whose rules it
@@ -204,6 +208,8 @@ type
     FOwn: Boolean;
     { the adapter whose properties are being written; nil: none }
     FAdapter: TAdapterClass;
+    { a connection's settings of its own, which are no rule's any more; nil: none }
+    FSettings: TDfmValue;
     { every component on the form }
     FComponents: TStringList;
     { the class of the project's a form comes from, '' none }
@@ -233,6 +239,8 @@ type
     function HasRule(const AClass, AName: string): Boolean;
     function FindRule(const AName: string; out AClass, AKey: string): Boolean;
     procedure Normalize(AObject: TDfmObject; ASchema: TJsonObject);
+    procedure TakeConnection(AObject: TDfmObject);
+    function HasParameters(AObject: TDfmObject; const ANames: string): Boolean;
     procedure NormalizeItems(AObject: TDfmObject; AProperty: TDfmProperty);
     procedure SplitFlags(AObject: TDfmObject; AIndex: Integer; ARule: TJsonObject);
     function Scaled(const AName: string; AValue: TDfmValue): string;
@@ -1375,6 +1383,144 @@ begin
   end;
 end;
 
+{ the SQL has :Name for each of the names "A;B" }
+function TFormMigration.HasParameters(AObject: TDfmObject; const ANames: string): Boolean;
+begin
+  var Text := '';
+  for var Name in ['SQL.Strings', 'SQL', 'CommandText'] do
+  begin
+    var Value := AObject.Find(Name);
+    if Value = nil then
+      Continue;
+    Text := Text + ' ' + Value.Text;
+    for var Line in Value.Items do
+      Text := Text + #10 + Line.Text;
+  end;
+  Result := Trim(ANames) <> '';
+  for var Name in ANames.Split([';']) do
+  begin
+    var Found := False;
+    var At := Pos(':' + LowerCase(Trim(Name)), LowerCase(Text));
+    while (At > 0) and not Found do
+    begin
+      var Next := At + 1 + Length(Trim(Name));
+      Found := (Next > Length(Text)) or not (CharInSet(Text[Next], ['A'..'Z', 'a'..'z', '0'..'9', '_']) or (Text[Next] > #127));
+      At := Pos(':' + LowerCase(Trim(Name)), LowerCase(Text), Next);
+    end;
+    Result := Result and Found;
+  end;
+end;
+
+{ "parts" and "part": a connection's values into the properties they are here. All or nothing: without a driver that there
+  is, the other values would open something else }
+procedure TFormMigration.TakeConnection(AObject: TDfmObject);
+
+  procedure Split(const AText: string; AInto: TStrings);
+  begin
+    { name="a;b" and name='a;b' of an ADO text }
+    var Part := '';
+    var Quote := #0;
+    for var Letter in AText + ';' do
+      if Quote <> #0 then
+      begin
+        if Letter = Quote then
+          Quote := #0
+        else
+          Part := Part + Letter;
+      end
+      else if CharInSet(Letter, ['"', #39]) and Part.EndsWith('=') then
+        Quote := Letter
+      else if Letter = ';' then
+      begin
+        if Pos('=', Part) > 0 then
+          AInto.Add(Trim(Part));
+        Part := '';
+      end
+      else
+        Part := Part + Letter;
+  end;
+
+begin
+  FSettings := nil;
+  var Parts := FRules.O['connection'].O['parts'];
+  var Drivers := FRules.O['connection'].O['drivers'];
+  var Lines := autofree TStringList.Create;
+  var Taken: TArray<TDfmProperty> := nil;
+  for var Item in AObject.Properties do
+  begin
+    var RuleClass, Key: string;
+    if not FindRule(Item.Name, RuleClass, Key) or (FRules.O['props'].O[RuleClass].Types[Key] <> jdtObject) then
+      Continue;
+    var Rule := FRules.O['props'].O[RuleClass].O[Key];
+    if Rule.S['part'] <> '' then
+      Lines.Add(Rule.S['part'] + '=' + Item.Value.Text)
+    else if not Rule.B['parts'] then
+      Continue
+    else if Item.Value.Kind = dvList then
+      for var Line in Item.Value.Items do
+        Lines.Add(Line.Text)
+    else
+      Split(Item.Value.Text, Lines);
+    Taken := Taken + [Item];
+  end;
+  if Taken = nil then
+    Exit;
+
+  var Driver := '';
+  for var Line in Lines do
+    if Parts.S[LowerCase(Trim(Copy(Line, 1, Pos('=', Line) - 1)))] = 'Driver' then
+      Driver := Drivers.S[LowerCase(Trim(Copy(Line, Pos('=', Line) + 1, MaxInt)))];
+  if Driver = '' then
+    Exit;
+
+  var Names := autofree TStringList.Create;
+  var Values := autofree TObjectList<TDfmValue>.Create(False);
+  var Left := '';
+  for var Line in Lines do
+  begin
+    var Name := Trim(Copy(Line, 1, Pos('=', Line) - 1));
+    var Value := Trim(Copy(Line, Pos('=', Line) + 1, MaxInt));
+    if (Name = '') or (Value = '') then
+      Continue;
+    if not Parts.Contains(LowerCase(Name)) then
+    begin
+      Left := Left + (if Left <> '' then ', ' else '') + Name;
+      Continue;
+    end;
+    var Target := Parts.S[LowerCase(Name)];
+    if Target = 'Password' then
+      Note(mgTodo, Taken[0].Line, AObject.TypeName + '.Password', 'the form had the password as plain text, it is not written: set Password in code, from where the program keeps it')
+    else if Target = 'trusted_connection' then
+    begin
+      if not IsIn(Value, ['yes', 'true', 'sspi']) or (FSettings <> nil) then
+        Continue;
+      FSettings := TDfmValue.Create(dvList);
+      FSettings.Items.Add(TDfmValue.Create(dvText, 'trusted_connection=yes'));
+      Names.Add('Params.Strings');
+      Values.Add(FSettings);
+    end
+    else if (Target <> '') and (Names.IndexOf(Target) < 0) then
+    begin
+      var Number: Integer;
+      if (Target = 'Port') and not TryStrToInt(Value, Number) then
+        Continue;
+      Names.Add(Target);
+      Values.Add(if Target = 'Driver' then TDfmValue.Create(dvName, Driver) else TDfmValue.Create(if Target = 'Port' then dvNumber else dvText, Value));
+    end;
+  end;
+  var Line := Taken[0].Line;
+  for var Item in Taken do
+    AObject.Properties.Remove(Item);
+  { in front: Connected, if there, comes after them }
+  for var I := Names.Count - 1 downto 0 do
+    if AObject.Find(Names[I]) = nil then
+      AObject.Properties.Insert(0, TDfmProperty.Create(Names[I], Values[I], Line))
+    else
+      Values[I].Free;
+  if Left <> '' then
+    Note(mgCheck, Line, AObject.TypeName + '.Params', 'of the connection, left out: ' + Left);
+end;
+
 { what is another kind of value here, before the properties are written: lines that are items, a set that is several }
 procedure TFormMigration.Normalize(AObject: TDfmObject; ASchema: TJsonObject);
 
@@ -1396,6 +1542,7 @@ procedure TFormMigration.Normalize(AObject: TDfmObject; ASchema: TJsonObject);
 begin
   if not FOwn then
     ConvertObject(omObject, AObject, Self);
+  TakeConnection(AObject);
   for var I := AObject.Properties.Count - 1 downto 0 do
   begin
     var Item := AObject.Properties[I];
@@ -1897,6 +2044,9 @@ begin
           RuleName := Key;
         end;
 
+    { the driver's settings, as TakeConnection wrote them }
+    if (FSettings <> nil) and (Item.Value = FSettings) then
+      RuleClass := '';
     var Written := Name;
     if RuleClass <> '' then
     begin
@@ -1911,7 +2061,7 @@ begin
       if (Item.Value.Kind in [dvText, dvNumber, dvName]) and (Rule.Types['dropIf'] = jdtArray) then
         for var I := 0 to Rule.A['dropIf'].Count - 1 do
           Taken := Taken or SameText(Rule.A['dropIf'].S[I], Plain);
-      if Taken then
+      if Taken or Rule.B['inSql'] and HasParameters(AObject, Plain) then
       begin
         Inc(Dropped);
         Continue;

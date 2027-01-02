@@ -132,6 +132,7 @@ type
     function TakeValueOut(const AName: string): Boolean;
     procedure Bring(const AName: string);
     procedure PutValue(AToken: Integer; const AValue: string);
+    function TakePart(const AUse: TUse; ARule: TJsonObject): Boolean;
     procedure ApplyUse(const AUse: TUse);
     procedure LearnMember(const AUse: TUse; const AFound: TCounterpart);
     function TypeOfTokens(AFirst, ALast: Integer; out AEnum: string): TShapeKind;
@@ -1500,6 +1501,94 @@ begin
   Bring(AValue);
 end;
 
+{ a connection's value by its name: Params.Values['Database'], Params.Add('Database=' + X), Params.Database, DriverName;
+  False: nothing is changed }
+function TUnitMigration.TakePart(const AUse: TUse; ARule: TJsonObject): Boolean;
+
+  { a literal without its quotes; '' it is none }
+  function Plain(AToken: Integer): string;
+  begin
+    Result := '';
+    if AToken <= High(FTokens) then
+      Result := FTokens[AToken].Text;
+    Result := if (Length(Result) > 2) and (Result[1] = #39) and (Pos(#39, Copy(Result, 2, Length(Result) - 2)) = 0) then Copy(Result, 2, Length(Result) - 2) else '';
+  end;
+
+begin
+  Result := False;
+  var Table := FContext.Resolver.Rules.O['connection'];
+  var At := AUse.Member;
+  var Name := ARule.S['part'];
+  var Value := '';
+  var Call := 0;
+  if (Name = '') and FTokens[At + 1].IsWord('.') and (At + 2 <= High(FTokens)) then
+  begin
+    Inc(At, 2);
+    Name := FTokens[At].Lower;
+    { a list as it is here too }
+    if Among(Name, ['clear', 'beginupdate', 'endupdate']) then
+      Exit(True);
+    if (Name = 'values') and FTokens[At + 1].IsWord('[') and (Matching(At + 1) = At + 3) then
+    begin
+      Name := Plain(At + 2);
+      Inc(At, 3);
+    end
+    else if (Name = 'add') and FTokens[At + 1].IsWord('(') and IsStatement(AUse.First) and (Pos('=', Plain(At + 2)) > 0) and
+      (Matching(At + 1) = EndOfStatement(At)) then
+    begin
+      Call := Matching(At + 1);
+      Value := Plain(At + 2);
+      Name := Copy(Value, 1, Pos('=', Value) - 1);
+      Value := Copy(Value, Length(Name) + 2, MaxInt);
+      Inc(At, 2);
+    end;
+  end;
+  var Target := Table.O['parts'].S[LowerCase(Trim(Name))];
+  if (Target = '') or (Target = 'trusted_connection') then
+    Exit;
+  if Call > 0 then
+  begin
+    var IsWhole := Call = At + 1;
+    if not IsWhole and not FTokens[At + 1].IsWord('+') then
+      Exit;
+    if Among(Target, ['driver', 'port']) then
+    begin
+      Value := if not IsWhole then '' else if Target = 'Driver' then Table.O['drivers'].S[LowerCase(Trim(Value))] else Trim(Value);
+      var Number: Integer;
+      if (Value = '') or (Target = 'Port') and not TryStrToInt(Value, Number) then
+        Exit;
+      Edit(AUse.Member, Call, Target + ' := ' + Value);
+      if Target = 'Driver' then
+        Bring(Value);
+      Exit(True);
+    end;
+    if Value <> '' then
+      Edit(AUse.Member, At, Target + ' := ' + #39 + Value + #39)
+    else if IsWhole then
+      Edit(AUse.Member, At, Target + ' := ' + #39#39)
+    else
+      Edit(AUse.Member, At + 1, Target + ' :=');
+    TakeOut(Call, Call);
+    Exit(True);
+  end;
+  if Among(Target, ['driver', 'port']) then
+  begin
+    { another type: only a value that is written there }
+    if not After(At).IsWord(':=') or (EndOfStatement(At) <> At + 2) then
+      Exit;
+    Value := if Target = 'Driver' then Table.O['drivers'].S[LowerCase(Plain(At + 2))] else Plain(At + 2);
+    var Number: Integer;
+    if (Value = '') or (Target = 'Port') and not TryStrToInt(Value, Number) then
+      Exit;
+    Edit(AUse.Member, At + 2, Target + ' := ' + Value);
+    if Target = 'Driver' then
+      Bring(Value);
+    Exit(True);
+  end;
+  Edit(AUse.Member, At, Target);
+  Result := True;
+end;
+
 procedure TUnitMigration.ApplyUse(const AUse: TUse);
 begin
   var Found := FContext.Resolver.Resolve(AUse.ClassName);
@@ -1528,6 +1617,9 @@ begin
       Exit;
     end;
   end;
+  if FContext.Resolver.RuleOf(Found.Chain, Member, Rule, IsDropped) and Assigned(Rule) and (Rule.B['parts'] or (Rule.S['part'] <> '')) and
+    (AUse.Member < High(FTokens)) and TakePart(AUse, Rule) then
+    Exit;
   { "valueAs": the property itself, not a member of it: a menu's Items is an item in Delphi and a list here }
   if (AUse.Member < High(FTokens)) and FContext.Resolver.RuleOf(Found.Chain, Member, Rule, IsDropped) and Assigned(Rule) and
     (Rule.S['valueAs'] <> '') then

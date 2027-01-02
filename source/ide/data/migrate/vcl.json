@@ -374,8 +374,13 @@
   },
   "ownPaint": ["TFontDialog", "TColorDialog", "TPageSetupDialog"],
   "form": ["Name", "Tag", "Left", "Top", "Width", "Height", "Visible", "Enabled", "Hint", "Cursor", "StyleClass", "Style", "Caption", "Constraints", "BorderStyle", "BorderIcons", "KeyPreview", "AutoScroll", "HorzScrollBar", "VertScrollBar", "PrintScale", "AlphaBlend", "AlphaBlendValue", "TransparentColor", "TransparentColorValue", "BorderWidth", "DefaultMonitor", "ShowHint", "WindowState", "FormStyle", "WindowMenuName", "StartPosition", "OnClick", "OnDblClick", "OnMouseDown", "OnMouseUp", "OnMouseMove", "OnMouseEnter", "OnMouseLeave", "OnMouseWheel", "OnKeyDown", "OnKeyUp", "OnKeyPress", "OnResize", "OnContextPopup", "OnCreate", "OnShow", "OnClose", "OnCloseQuery", "OnDestroy", "OnHide", "OnActivate", "OnDeactivate"],
+  "connection": {
+    "drivers": {"sqlite": "dbSQLite", "sqlite3": "dbSQLite", "sqlite-3": "dbSQLite", "pg": "dbPostgreSQL", "postgresql": "dbPostgreSQL", "mysql": "dbMySQL", "mariadb": "dbMySQL", "ora": "dbOracle", "oracle": "dbOracle", "oraoledb.oracle": "dbOracle", "msdaora": "dbOracle", "msdaora.1": "dbOracle", "mssql": "dbSQLServer", "sql server": "dbSQLServer", "sqloledb": "dbSQLServer", "sqloledb.1": "dbSQLServer", "sqlncli": "dbSQLServer", "sqlncli.1": "dbSQLServer", "sqlncli10": "dbSQLServer", "sqlncli10.1": "dbSQLServer", "sqlncli11": "dbSQLServer", "sqlncli11.1": "dbSQLServer", "msoledbsql": "dbSQLServer", "msoledbsql.1": "dbSQLServer"},
+    "parts": {"driverid": "Driver", "provider": "Driver", "provider name": "Driver", "drivername": "Driver", "server": "Server", "hostname": "Server", "data source": "Server", "database": "DatabaseName", "initial catalog": "DatabaseName", "user_name": "UserName", "username": "UserName", "user name": "UserName", "user id": "UserName", "uid": "UserName", "port": "Port", "password": "Password", "pwd": "Password", "osauthent": "trusted_connection", "os authentication": "trusted_connection", "integrated security": "trusted_connection", "trusted_connection": "trusted_connection", "persist security info": "", "pooled": "", "loginprompt": "", "login prompt": "", "pooling": "", "applicationname": "", "application name": "", "workstation": "", "workstation id": "", "auto translate": "", "packet size": "", "use procedure for prepare": "", "use encryption for data": "", "tag with column collation when possible": "", "characterset": "", "monitorby": ""}
+  },
   "props": {
     "*": {
+      "Align": {"dropIf": ["alCustom"]},
       "Ctl3D": "drop",
       "ParentCtl3D": "drop",
       "ParentColor": "drop",
@@ -517,6 +522,7 @@
       "Spacing": "drop"
     },
     "TToolBar": {
+      "Caption": "drop",
       "Images": "drop",
       "ButtonHeight": "drop",
       "ButtonWidth": "drop",
@@ -573,6 +579,7 @@
       "ActivePageIndex": {"to": "ActiveTabIndex"}
     },
     "TStatusBar": {
+      "BorderWidth": "drop",
       "UseSystemFont": "drop",
       "Panels[].Text": {"to": "Caption"},
       "Panels[].Bevel": "drop",
@@ -688,6 +695,8 @@
       "ShowText": "drop"
     },
     "TCardPanel": {
+      "PreviousCard": {"code": true, "to": "SelectNextPage(False)"},
+      "NextCard": {"code": true, "to": "SelectNextPage(True)"},
       "ActiveCard": {"to": "ActivePage"},
       "like": "TPanel",
       "OnCardChange": {"report": "OnTabChange"}
@@ -744,7 +753,6 @@
       "Columns[].Title": "drop",
       "Columns[].Expanded": "drop",
       "Columns[].ImeName": "drop",
-      "Columns[].ImeMode": "drop",
       "Columns[].DropDownRows": "drop",
       "Columns[].PopupMenu": {"report": "the grid's own PopupMenu"},
       "Columns[].Color": {"dropIf": ["clWindow"], "report": "a column's color: ConditionalFormats, or OnDrawColumnCell"},
@@ -781,7 +789,17 @@
     },
     "TFDQuery": {
       "Connection": {"to": "Database"},
-      "ParamData": {"report": "parameters are read from the SQL: their types and values in Params"},
+      "ParamData": {"to": "Params"},
+      "ParamData[].Position": "drop",
+      "ParamData[].Value": {"dropIf": ["", "Null"], "report": "a value in the form: ParamByName('Name').Value := .. in code"},
+      "ParamData[].FDDataType": "drop",
+      "ParamData[].DataTypeName": "drop",
+      "ParamData[].StreamMode": "drop",
+      "ParamData[].IsCaseSensitive": "drop",
+      "ParamData[].ArraySize": {"dropIf": ["1"], "report": "one statement for many values: a loop in a transaction"},
+      "ParamData[].ArrayType": {"dropIf": ["atScalar"], "report": "one statement for many values: a loop in a transaction"},
+      "CommitUpdates": {"code": true, "to": "MergeChangeLog"},
+      "MergeDataSet": {"report": "AppendRowsFrom adds the rows of another data set, ApplyDelta its changes"},
       "Parameters": {"report": "parameters are read from the SQL: their types and values in Params"},
       "UpdateOptions": "drop",
       "FetchOptions": "drop",
@@ -794,7 +812,7 @@
       "ExecuteOptions": "drop",
       "MaxBlobSize": "drop",
       "IndexFieldNames": {"report": "ORDER BY in the SQL"},
-      "MasterFields": {"report": "a parameter in the SQL named as the master field"},
+      "MasterFields": {"inSql": true, "report": "a parameter in the SQL named as the master field"},
       "DetailFields": "drop",
       "Active": {"dropIf": ["False"]},
       "UpdateObject": {"report": "SQLInsert, SQLUpdate, SQLDelete of the query itself"},
@@ -842,16 +860,17 @@
       "like": "TFDQuery"
     },
     "TFDConnection": {
-      "Params": {"report": "the connection: Driver, Server, DatabaseName, UserName"},
-      "ConnectionString": {"report": "the connection: Driver, Server, DatabaseName, UserName"},
-      "DriverName": {"report": "the connection: Driver, Server, DatabaseName, UserName"},
-      "ProviderName": {"report": "the connection: Driver, Server, DatabaseName, UserName"},
-      "Provider": {"report": "the connection: Driver, Server, DatabaseName, UserName"},
-      "Protocol": {"report": "the connection: Driver, Server, DatabaseName, UserName"},
+      "Params": {"parts": true, "report": "the connection: Driver, Server, DatabaseName, UserName"},
+      "ConnectionString": {"parts": true, "report": "the connection: Driver, Server, DatabaseName, UserName"},
+      "DriverName": {"part": "driverid", "report": "the connection: Driver, Server, DatabaseName, UserName"},
+      "ProviderName": {"part": "driverid", "report": "the connection: Driver, Server, DatabaseName, UserName"},
+      "Provider": {"part": "driverid", "report": "the connection: Driver, Server, DatabaseName, UserName"},
+      "Protocol": {"part": "driverid", "report": "the connection: Driver, Server, DatabaseName, UserName"},
       "HostName": {"to": "Server"},
       "Database": {"to": "DatabaseName"},
       "Username": {"to": "UserName"},
       "LoginPrompt": "drop",
+      "LoginDialog": "drop",
       "ConnectionDefName": {"report": "the connection: Driver, Server, DatabaseName, UserName"},
       "ConnectionName": {"report": "the connection: Driver, Server, DatabaseName, UserName"},
       "Connected": {"dropIf": ["False"]},
@@ -898,6 +917,10 @@
       "IndexFieldNames": {"check": "a field that goes down has DESC behind it"}
     },
     "TFDMemTable": {
+      "CommitUpdates": {"code": true, "to": "MergeChangeLog"},
+      "CachedUpdates": {"dropIf": ["True"], "to": "LogChanges", "form": ""},
+      "MergeDataSet": {"report": "AppendRowsFrom adds the rows of another data set, ApplyDelta its changes"},
+      "Adapter": {"report": "UpdateDataSet: the TQuery that saves the changes"},
       "like": "TClientDataSet"
     },
     "TStringGrid": {

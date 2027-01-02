@@ -470,6 +470,7 @@ Data.Sql.Components.SCachedUpdatesToggleBlockedByPendingChanges=未適用の変�
 Data.Sql.Components.SDbConnectionProviderFactoryNotRegistered=TDatabase: SQL方言に対応するプロバイダーファクトリが登録されていません: %s
 Data.Sql.Components.SExecSqlConnectionNotSpecified=TQuery.ExecSQL: Connectionが指定されていません
 Data.Sql.Components.SExecSqlFailed=TQuery.ExecSQL: 実行に失敗しました: %s
+Data.Sql.Components.SParamCountDiffers=SQL のパラメーターは %d 個ですが、値は %d 個です
 Data.Sql.Components.SExecSqlNoResult=TQuery.ExecSQL: 実行結果がありません
 Data.Sql.Components.SFetchMoreConnectionNotSpecified=TQuery.FetchMore: Connectionが指定されていません
 Data.Sql.Components.SQueryBlobNotRead=TQuery: 列%sのBLOBバイトを読み取れませんでした %s

@@ -470,6 +470,7 @@ Data.Sql.Components.SCachedUpdatesToggleBlockedByPendingChanges=存在未应用�
 Data.Sql.Components.SDbConnectionProviderFactoryNotRegistered=TDatabase：没有为该方言注册提供程序工厂：%s
 Data.Sql.Components.SExecSqlConnectionNotSpecified=TQuery.ExecSQL：未指定 Connection
 Data.Sql.Components.SExecSqlFailed=TQuery.ExecSQL：执行失败：%s
+Data.Sql.Components.SParamCountDiffers=SQL 有 %d 个参数，但提供了 %d 个值
 Data.Sql.Components.SExecSqlNoResult=TQuery.ExecSQL：没有执行结果
 Data.Sql.Components.SFetchMoreConnectionNotSpecified=TQuery.FetchMore：未指定 Connection
 Data.Sql.Components.SQueryBlobNotRead=TQuery：无法读取列 %s 的 BLOB 字节 %s

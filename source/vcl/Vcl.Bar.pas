@@ -1112,12 +1112,21 @@ type
 ///   has.</summary>
   TMenuAutoFlag = maAutomatic..maManual;
 
+  { what a click that runs after the menu closed asks for the item: it may be gone by then }
+  IMenuItemLife = interface
+    ['{0B0C2E5D-8C0B-4B53-9C6E-2B7D1E5A94F3}']
+    procedure Click;
+    procedure ItemGone;
+  end;
+
   /// <summary>
   ///   Menu item. Shared by popup menus and the menu bar. A tree node that can have child items.
   /// </summary>
   TMenuItem = class(TCollectionItem)
   private
     FAction: TBasicAction;
+    FAutoCheck: Boolean;
+    FLife: IMenuItemLife;
     FCaption: string;
     FChecked: Boolean;
     FColor: TColor;
@@ -1216,6 +1225,9 @@ type
     procedure SetBitmap(AValue: TBitmap);
     function IsBitmapStored: Boolean;
     procedure BitmapChanged(ASender: TObject);
+    { AutoCheck's part of a click }
+    procedure CheckByClick;
+    function ChecksItself: Boolean;
     procedure SetItems(AValue: TMenuItems);
     /// <summary>Writes <c>Items</c> to the form file only when there are sub-items.</summary>
     function IsItemsStored: Boolean;
@@ -1237,6 +1249,9 @@ type
     procedure Assign(ASource: TPersistent); override;
     /// <summary>Raises the click callback (action → <c>OnClick</c> → the lambda <c>AddItem</c> received).</summary>
     procedure DoClick(ASender: TObject);
+    /// <summary>Does what pressing the item does, with the item as <c>Sender</c>. Nothing if it is not
+    /// <c>Enabled</c>.</summary>
+    procedure Click;
     /// <summary>Owner of <c>MapEvent</c> released together with this item. Made at the first request.</summary>
     /// <remarks>
     ///   Use it when hooking <c>OnClick</c> or <c>OnUpdate</c> in code on items of rebuilt menus (server menus,
@@ -1441,6 +1456,10 @@ type
     ///   missing: a toggle command put on a menu got no check mark (the same hole as in the toolbar).
     /// </remarks>
     property Checked: Boolean read GetChecked write SetChecked stored IsCheckedStored;
+    /// <summary>Whether a click turns <c>Checked</c> over, before <c>OnClick</c>. One of a group
+    /// (<c>GroupIndex</c>) is only turned on.</summary>
+    /// <remarks>Nothing with an action or a command: their own state is what the item shows.</remarks>
+    property AutoCheck: Boolean read FAutoCheck write FAutoCheck default False;
     /// <summary>
     ///   Radio group number. 0 (default) is an ordinary toggle (check mark), 1 or more selects exclusively
     ///   among the same number and draws a center dot: the usual notation of Windows menus.
@@ -4304,8 +4323,48 @@ begin
   FIsRoot := True;
 end;
 
+type
+  TMenuItemLife = class(TInterfacedObject, IMenuItemLife)
+  private
+    FItem: TMenuItem;
+    procedure Click;
+    procedure ItemGone;
+  public
+    constructor Create(AItem: TMenuItem);
+  end;
+
+constructor TMenuItemLife.Create(AItem: TMenuItem);
+begin
+  inherited Create;
+  FItem := AItem;
+end;
+
+procedure TMenuItemLife.Click;
+begin
+  if Assigned(FItem) then
+    FItem.CheckByClick;
+end;
+
+procedure TMenuItemLife.ItemGone;
+begin
+  FItem := nil;
+end;
+
+function TMenuItem.ChecksItself: Boolean;
+begin
+  Result := FAutoCheck and (FAction = nil) and (FCommand = nil) and (FCommandName = '');
+end;
+
+procedure TMenuItem.CheckByClick;
+begin
+  if ChecksItself then
+    Checked := (FGroupIndex > 0) or not Checked;
+end;
+
 destructor TMenuItem.Destroy;
 begin
+  if Assigned(FLife) then
+    FLife.ItemGone;
   { 뿌리의 목록은 메뉴의 것이다 — 놓기만 한다. }
   if FIsRoot then
   begin
@@ -4351,6 +4410,7 @@ var
   LCommand: TObject;
   LEvent: TNotifyEvent;
   LFinishes: Boolean;
+  LLife: IMenuItemLife;
   LProc: TMenuClickEvent;
 begin
   { 주의: <b>액션도 함께 떠 둔다.</b> 팝업은 <see cref="DoClick"/> 을 부르지 않고 이 함수가
@@ -4367,7 +4427,15 @@ begin
   LEvent := FOnClick;
   LProc := FClickProc;
 
-  if (LAction = nil) and (not Assigned(LEvent)) and (not Assigned(LProc)) then
+  LLife := nil;
+  if ChecksItself then
+  begin
+    if FLife = nil then
+      FLife := TMenuItemLife.Create(Self);
+    LLife := FLife;
+  end;
+
+  if (LAction = nil) and (not Assigned(LEvent)) and (not Assigned(LProc)) and (LLife = nil) then
   begin
     Exit(nil);
   end;
@@ -4383,6 +4451,9 @@ begin
       begin
         Exit;
       end;
+
+      if Assigned(LLife) then
+        LLife.Click;
 
       if LAction <> nil then
       begin
@@ -4437,6 +4508,8 @@ begin
     FAction.Execute;
   end;
 
+  CheckByClick;
+
   if Assigned(FOnClick) then
   begin
     FOnClick(ASender);
@@ -4455,6 +4528,12 @@ begin
     var LId := FMenuId;
     TMenuManager.Instance.Click(LId, Self);
   end;
+end;
+
+procedure TMenuItem.Click;
+begin
+  if Enabled then
+    DoClick(Self);
 end;
 
 procedure TMenuItem.DoPopup;
@@ -5390,7 +5469,7 @@ begin
     회색으로 죽는다(TToolItem.HasExecutableTarget 은 처음부터 세고 있었다). }
   { OnPopup 은 펼치는 순간 자식을 만든다 — 지금 자식이 없다고 죽은 항목이 아니다. }
   Result := Assigned(LCmd) or Assigned(FAction) or Assigned(FOnClick) or Assigned(FClickProc) or
-    (FItems.Count > 0) or Assigned(FOnPopup) or (FMenuId <> '');
+    (FItems.Count > 0) or Assigned(FOnPopup) or (FMenuId <> '') or FAutoCheck;
 end;
 
 function TMenuItem.GetHint: string;

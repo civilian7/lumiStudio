@@ -221,6 +221,10 @@ type
     function  GetDataSource: TDataSource;
     function  GetDbOptions: TDBGridOptions;
     procedure SetDataSource(AValue: TDataSource);
+    function GetReadOnly: Boolean;
+    procedure SetReadOnly(AValue: Boolean);
+    function GetSelectedField: TField;
+    procedure SetSelectedField(AValue: TField);
     procedure SetDbOptions(AValue: TDBGridOptions);
   protected
     procedure TakeGridKey(var Key: Word; Shift: TShiftState); override;
@@ -290,9 +294,16 @@ type
     /// <param name="State">State the handler received.</param>
     procedure DefaultDrawColumnCell(const Rect: TRect; DataCol: Integer; Column: TColumn; State: TGridDrawState);
 
+    /// <summary>The field of the focused cell. Nil: no cell is focused, or its column has no field. Setting it moves
+    /// the focus to that field's column in the same row.</summary>
+    /// <remarks>A field that no visible column shows leaves the focus where it is.</remarks>
+    property SelectedField: TField read GetSelectedField write SetSelectedField;
     /// <summary>Data wiring. Use it when you need details such as cursor access.</summary>
     property Binder: TGridDataBinder read FBinder;
   published
+    /// <summary>Whether no cell can be edited. The same as <c>goReadOnly</c> in <c>Options</c>, and the form file
+    /// has it there.</summary>
+    property ReadOnly: Boolean read GetReadOnly write SetReadOnly stored False default False;
     /// <summary>TDataSource to bind. When set, the dataset's records appear in the grid.</summary>
     property DataSource: TDataSource read GetDataSource write SetDataSource;
     /// <summary>Data-aware behavior options. (Named DbOptions to avoid clashing with the inherited TGrid.Options
@@ -1221,6 +1232,33 @@ begin
   finally
     FBinder.EndPaintScan(LWasReading);
   end;
+end;
+
+function TCustomDBGrid.GetReadOnly: Boolean;
+begin
+  Result := goReadOnly in Options;
+end;
+
+procedure TCustomDBGrid.SetReadOnly(AValue: Boolean);
+begin
+  Options := if AValue then Options + [goReadOnly] else Options - [goReadOnly];
+end;
+
+function TCustomDBGrid.GetSelectedField: TField;
+begin
+  Result := if (Col >= 0) and (Col < Columns.Count) and (Columns[Col] is TColumn) then TColumn(Columns[Col]).Field else nil;
+end;
+
+procedure TCustomDBGrid.SetSelectedField(AValue: TField);
+begin
+  if AValue = nil then
+    Exit;
+  for var I := 0 to Columns.Count - 1 do
+    if Columns[I].Visible and (Columns[I] is TColumn) and (TColumn(Columns[I]).Field = AValue) then
+    begin
+      Col := I;
+      Exit;
+    end;
 end;
 
 procedure TCustomDBGrid.SetDataSource(AValue: TDataSource);

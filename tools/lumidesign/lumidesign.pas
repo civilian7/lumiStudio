@@ -58,7 +58,7 @@ uses
   Windows, SysUtils, Classes, TypInfo,
   Win32.Foundation, Win32.UI.WindowsAndMessaging, Win32.Macros,
   Vcl.Styles, Vcl.Base.Graphics, Vcl.Base.Controls, Vcl.Base.Forms, Vcl.Base.StdCtrls, Vcl.FormFile, Vcl.FormFile.Design, Vcl.Designer, Vcl.FormFile.Surface, Vcl.FormFile.Check,
-  Vcl.Buttons, DesignShot, DesignDocs, DesignLayout, LumiFormBases;
+  Vcl.Buttons, Data.Sql.Components, DesignShot, DesignDocs, DesignLayout, LumiFormBases;
 
 type
   { the REGPROCS export of a package (doc\DYNAMIC_PACKAGES.md) }
@@ -537,9 +537,12 @@ begin
         WriteLn(JsonText(JsonObjectOf(['ok', Result, 'command', 'formcheck', 'diagnostics', Items.Clone])))
       else if Result then
         WriteLn('FORMCHECK OK files=', Length(FileArguments));
-    finally
-      Items.Free;
+    except
+      { said by a class that is here: one of a package's is gone with its package }
+      on E: Exception do
+        raise Exception.Create(E.ClassName + ': ' + E.Message);
     end;
+    Items.Free;
   finally
     UninstallAll(Loaded);
   end;
@@ -879,6 +882,8 @@ begin
       JsonOut := True;
   Checks := TJsonArray.Create;
   Application.Initialize;
+  { a check reads the form, not the data its connections lead to }
+  DesignOpensData := False;
   try
     if Command = 'palette' then
       Ok := Palette

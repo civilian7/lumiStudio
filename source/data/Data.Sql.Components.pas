@@ -62,6 +62,7 @@ resourcestring
     'provider QueryResultPaged 가 파라미터 바인딩을 받지 않습니다';
   SMapperStatementIsSelectUseOpen = '매퍼 statement 가 SELECT 입니다 — Open 을 사용하세요';
   SExecSqlConnectionNotSpecified = 'TQuery.ExecSQL: Connection 이 지정되지 않았습니다';
+  SParamCountDiffers = 'SQL 의 파라미터는 %d개인데 값은 %d개입니다';
   SExecSqlNoResult = 'TQuery.ExecSQL: 실행 결과가 없습니다';
   SExecSqlFailed = 'TQuery.ExecSQL: 실행 실패: %s';
   SMapperStatementNotSelectUseExecSql = '매퍼 statement 가 SELECT 가 아닙니다 — ExecSQL 을 사용하세요';
@@ -388,6 +389,34 @@ type
     ///     savepoints with <c>IDatabaseConnection.BeginSavepoint</c>.
     /// </exception>
     procedure StartTransaction;
+
+    /// <summary>Runs one statement that returns no rows and returns the number of rows it changed, opening the
+    /// connection if it is closed.</summary>
+    /// <param name="ASQL">As in <c>TQuery.SQL</c>: <c>:name</c> is a parameter.</param>
+    /// <param name="AIgnoreErrors">
+    ///   True: a statement the server refuses raises nothing, and 0 is returned. For <c>drop table</c> of a table
+    ///   that may not be there. A connection that cannot be opened still raises.
+    /// </param>
+    /// <remarks>
+    ///   Warning: inside a transaction PostgreSQL refuses everything after a failed statement until
+    ///   <c>Rollback</c>, whether the error was ignored or not.
+    ///   <code>Database1.ExecSQL('update goods set price = :p where id = :id', [1200, 7]);</code>
+    /// </remarks>
+    /// <exception cref="EDatabaseError">The server refused the statement.</exception>
+    function ExecSQL(const ASQL: string; AIgnoreErrors: Boolean = False): Int64; overload;
+    /// <summary>Runs one statement with the values of its parameters in the order their names first appear, and
+    /// returns the number of rows it changed.</summary>
+    /// <param name="AParams">One value for each name: a name that is used twice takes one. <c>Null</c> for NULL.</param>
+    /// <exception cref="EDatabaseError">The number of values is not that of the names, or the server refused the
+    /// statement.</exception>
+    function ExecSQL(const ASQL: string; const AParams: array of Variant): Int64; overload;
+    /// <summary>Returns the first column of the first row of a SELECT. <c>Null</c> if the value is NULL,
+    /// <c>Unassigned</c> if there is no row (<c>VarIsEmpty</c>).</summary>
+    /// <remarks><code>var Count: Integer := Database1.ExecSQLScalar('select count(*) from goods');</code></remarks>
+    /// <exception cref="EDatabaseError">The server refused the statement.</exception>
+    function ExecSQLScalar(const ASQL: string): Variant; overload;
+    /// <summary>The same with the values of the parameters, in the order their names first appear.</summary>
+    function ExecSQLScalar(const ASQL: string; const AParams: array of Variant): Variant; overload;
 
     /// <summary>Commits the active transaction and releases the pin.</summary>
     /// <remarks>
@@ -904,6 +933,8 @@ type
     procedure SetConnection(AValue: TDatabase);
     procedure SetSQL(AValue: TStrings);
     procedure SetMasterSource(AValue: TDataSource);
+    { SQL and the values of its parameters, closed }
+    procedure TakeStatement(const ASQL: string; const AParams: array of Variant);
     procedure SetSQLInsert(AValue: TStrings);
     procedure SetSQLUpdate(AValue: TStrings);
     procedure SetSQLDelete(AValue: TStrings);
@@ -1140,6 +1171,7 @@ type
     /// parameter value is not set</exception>
     function  BuildExecutionSQL(out AParams: TArray<TParamValue>): string; virtual;
     procedure InternalClose; override;
+    procedure SetActive(AValue: Boolean); override;
     procedure InternalOpen; override;
     procedure InternalRefresh; override;
     procedure LoadFromQueryResult(AQR: TQueryResult);
@@ -1245,7 +1277,21 @@ type
     ///   fill it with <c>insert into #t select ... where x = :a</c>.
     /// </remarks>
     /// <exception cref="EDatabaseError">Raised when Connection is not set or SQL execution fails</exception>
-    procedure ExecSQL;
+    procedure ExecSQL; overload;
+    /// <summary>Puts the statement into <c>SQL</c>, runs it and returns <c>RowsAffected</c>.</summary>
+    function ExecSQL(const ASQL: string): Int64; overload;
+    /// <summary>The same with the values of the parameters, in the order their names first appear.</summary>
+    /// <exception cref="EDatabaseError">The number of values is not that of the names, or the server refused the
+    /// statement.</exception>
+    function ExecSQL(const ASQL: string; const AParams: array of Variant): Int64; overload;
+    /// <summary>Opens the SELECT in <c>SQL</c>.</summary>
+    procedure Open; overload;
+    /// <summary>Puts the SELECT into <c>SQL</c> and opens it, closing what was open.</summary>
+    procedure Open(const ASQL: string); overload;
+    /// <summary>The same with the values of the parameters, in the order their names first appear.</summary>
+    /// <exception cref="EDatabaseError">The number of values is not that of the names, or the server refused the
+    /// statement.</exception>
+    procedure Open(const ASQL: string; const AParams: array of Variant); overload;
 
     /// <summary>
     ///   Visits loaded records from First to Eof with data controls disabled. On success the cursor returns
@@ -1695,6 +1741,9 @@ var
   /// <summary>Set by the SQL design package: the folder a design's relative file names start from, '' unknown.
   ///   A SQLite database opened at design time is looked for there, not in the IDE's current folder.</summary>
   DesignDatabaseFolder: function(AComponent: TComponent): string;
+  /// <summary>False in a design host that only checks or draws form files (lumidesign): no connection and no query of a
+  /// form opens there, whatever the form file says. True in the IDE, which shows the data.</summary>
+  DesignOpensData: Boolean = True;
 
 implementation
 
@@ -2558,7 +2607,17 @@ begin
   if FStreamedActive then
   begin
     FStreamedActive := False;
-    SetActive(True);
+    if not DesignOpensData then
+      Exit;
+    try
+      SetActive(True);
+    except
+      { a server that is not there keeps the form from nothing but its data, as TDataSet.Loaded has it }
+      if (csDesigning in ComponentState) and Assigned(ApplicationHandleException) then
+        ApplicationHandleException(Self)
+      else
+        raise;
+    end;
   end;
 end;
 
@@ -2892,6 +2951,41 @@ begin
     FTxLease := nil;
     ApplyPendingClientName;
   end;
+end;
+
+function TDatabase.ExecSQL(const ASQL: string; AIgnoreErrors: Boolean): Int64;
+begin
+  var Query := autofree TQuery.Create(nil);
+  Query.Database := Self;
+  if not AIgnoreErrors then
+    Exit(Query.ExecSQL(ASQL));
+  Open;
+  try
+    Result := Query.ExecSQL(ASQL);
+  except
+    on EDatabaseError do
+      Result := 0;
+  end;
+end;
+
+function TDatabase.ExecSQL(const ASQL: string; const AParams: array of Variant): Int64;
+begin
+  var Query := autofree TQuery.Create(nil);
+  Query.Database := Self;
+  Result := Query.ExecSQL(ASQL, AParams);
+end;
+
+function TDatabase.ExecSQLScalar(const ASQL: string): Variant;
+begin
+  Result := ExecSQLScalar(ASQL, []);
+end;
+
+function TDatabase.ExecSQLScalar(const ASQL: string; const AParams: array of Variant): Variant;
+begin
+  var Query := autofree TQuery.Create(nil);
+  Query.Database := Self;
+  Query.Open(ASQL, AParams);
+  Result := if Query.IsEmpty then Unassigned else Query.Fields[0].Value;
 end;
 
 function TDatabase.InTransaction: Boolean;
@@ -4626,6 +4720,50 @@ begin
   end;
 end;
 
+procedure TCustomQuery.TakeStatement(const ASQL: string; const AParams: array of Variant);
+begin
+  Close;
+  SQL.Text := ASQL;
+  var Names := ExtractSqlNames(ApplyMacros(ASQL), ':');
+  if Length(Names) <> Length(AParams) then
+    raise EDatabaseError.Create(SRes(@SParamCountDiffers, [Length(Names), Length(AParams)]));
+  for var I := 0 to High(AParams) do
+    ParamByName(Names[I]).Value := AParams[I];
+end;
+
+function TCustomQuery.ExecSQL(const ASQL: string): Int64;
+begin
+  Close;
+  SQL.Text := ASQL;
+  Self.ExecSQL;
+  Result := FRowsAffected;
+end;
+
+function TCustomQuery.ExecSQL(const ASQL: string; const AParams: array of Variant): Int64;
+begin
+  TakeStatement(ASQL, AParams);
+  Self.ExecSQL;
+  Result := FRowsAffected;
+end;
+
+procedure TCustomQuery.Open;
+begin
+  inherited Open;
+end;
+
+procedure TCustomQuery.Open(const ASQL: string);
+begin
+  Close;
+  SQL.Text := ASQL;
+  Open;
+end;
+
+procedure TCustomQuery.Open(const ASQL: string; const AParams: array of Variant);
+begin
+  TakeStatement(ASQL, AParams);
+  Open;
+end;
+
 procedure TCustomQuery.ExecSQL;
 var
   LQR: TQueryResult;
@@ -4749,6 +4887,13 @@ begin
   { 이미 실행된 문장이다 — ExecSQL 이 남겼을 것을 남긴다 }
   FRowsAffected := AQR.Changes;
   raise ENoResultSet.Create(SRes(@SQueryNoResultSet, [AQR.Changes]));
+end;
+
+procedure TCustomQuery.SetActive(AValue: Boolean);
+begin
+  if AValue and not DesignOpensData and not (csLoading in ComponentState) and (FConnection <> nil) then
+    Exit;
+  inherited;
 end;
 
 procedure TCustomQuery.InternalOpen;
@@ -7904,7 +8049,7 @@ end;
 {$ENDREGION}
 
 var
-  ComponentsTexts: array[0..56] of TResStringItem;
+  ComponentsTexts: array[0..57] of TResStringItem;
 
 initialization
   ComponentsTexts[0].Res := @SDbConnectionProviderFactoryNotRegistered; ComponentsTexts[0].Name := 'SDbConnectionProviderFactoryNotRegistered';
@@ -7964,6 +8109,7 @@ initialization
   ComponentsTexts[54].Res := @SRowBatchTransactionHeld; ComponentsTexts[54].Name := 'SRowBatchTransactionHeld';
   ComponentsTexts[55].Res := @SRowBatchConnectionClosed; ComponentsTexts[55].Name := 'SRowBatchConnectionClosed';
   ComponentsTexts[56].Res := @SRowBatchReloadFailed; ComponentsTexts[56].Name := 'SRowBatchReloadFailed';
+  ComponentsTexts[57].Res := @SParamCountDiffers; ComponentsTexts[57].Name := 'SParamCountDiffers';
   RegisterLangStrings('Data.Sql.Components', ComponentsTexts);
   RegisterObjectPropertyCheck(TMapper, CheckMapperValues);
 

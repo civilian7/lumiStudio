@@ -474,6 +474,7 @@ Data.Sql.Components.SCachedUpdatesToggleBlockedByPendingChanges=Bekleyen değiş
 Data.Sql.Components.SDbConnectionProviderFactoryNotRegistered=TDatabase: lehçe için sağlayıcı fabrikası kayıtlı değil: %s
 Data.Sql.Components.SExecSqlConnectionNotSpecified=TQuery.ExecSQL: Connection belirtilmemiş
 Data.Sql.Components.SExecSqlFailed=TQuery.ExecSQL: yürütme başarısız: %s
+Data.Sql.Components.SParamCountDiffers=SQL %d parametre içeriyor, ancak %d değer verildi
 Data.Sql.Components.SExecSqlNoResult=TQuery.ExecSQL: yürütme sonucu yok
 Data.Sql.Components.SFetchMoreConnectionNotSpecified=TQuery.FetchMore: Connection belirtilmemiş
 Data.Sql.Components.SQueryBlobNotRead=TQuery: %s sütununun BLOB baytları okunamadı %s

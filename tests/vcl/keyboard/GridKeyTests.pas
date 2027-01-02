@@ -66,6 +66,8 @@ type
     procedure Data_ReadOnly;
     procedure Data_ReadInParts;
     procedure Data_ReadAllAtOnce;
+    procedure Data_SelectedField;
+    procedure Data_ReadOnlyGrid;
     procedure Vertical_Same;
     procedure Pivot_Same;
     procedure Sheet_Once;
@@ -382,6 +384,46 @@ begin
   FetchAllRows(Table);
   Chk.AreEqual(90, Table.RecordCount);
   Chk.AreEqual(1, Table.RecNo);
+end;
+
+procedure TGridKeyTests.Data_SelectedField;
+begin
+  FData := TMemoryDataSet.Create(nil);
+  FData.AddField('Item', ftString, 20);
+  FData.AddField('Price', ftInteger);
+  FData.AddField('Note', ftString, 20);
+  FData.Open;
+  FData.AppendRecord(['tea', 3, 'n']);
+  FSource := TDataSource.Create(nil);
+  FSource.DataSet := FData;
+  var Grid := TDBGrid.Create(Form);
+  FGrid := Grid;
+  Grid.Parent := Form;
+  Chk.IsTrue(Grid.SelectedField = nil, 'no data');
+  Grid.DataSource := FSource;
+  Form.Show;
+  Pump;
+  Grid.SelectedField := FData.FieldByName('Price');
+  Chk.AreEqual('Price', Grid.SelectedField.FieldName);
+  Press(VK_RIGHT);
+  Grid.SelectedField := nil;
+  Chk.IsTrue(Grid.SelectedField <> nil, 'nil moves nothing');
+end;
+
+procedure TGridKeyTests.Data_ReadOnlyGrid;
+begin
+  OpenData;
+  var Grid := TDBGrid(FGrid);
+  Chk.IsFalse(Grid.ReadOnly);
+  Grid.ReadOnly := True;
+  Chk.IsTrue(goReadOnly in Grid.Options);
+  Press(VK_F2);
+  Chk.IsFalse(TGridAccess(FGrid).EditorMode, 'no editor');
+  Grid.Options := Grid.Options - [goReadOnly];
+  Chk.IsFalse(Grid.ReadOnly);
+  Press(VK_F2);
+  Chk.IsTrue(TGridAccess(FGrid).EditorMode);
+  Press(VK_ESCAPE);
 end;
 
 procedure TGridKeyTests.Vertical_Same;
