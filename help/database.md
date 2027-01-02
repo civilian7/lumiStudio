@@ -67,6 +67,43 @@ end.
 
 *Load 버튼으로 조회한 결과입니다. id 순서로 Pen과 Book이 한 행씩 표시됩니다.*
 
+## 처음 열 때 SQLite 파일과 테이블 만들기
+
+프로그램을 종료한 뒤에도 상품을 보관하려면 앞의 폼 예제에서 메모리 데이터베이스를 파일로 바꿉니다. **DB 앱** 템플릿(`DbApp`)도 이 방식으로 데이터베이스를 초기화합니다.
+
+실행 중에 `TDatabase`가 SQLite 연결을 열 때 다음 세 조건을 모두 충족하면 필요한 폴더와 파일을 만들고 테이블을 초기화합니다.
+
+- `Params`에 `CreateDatabase=true`를 지정했습니다. 기본값은 `false`이며 연결 창의 옵션 목록에서도 설정할 수 있습니다.
+- `Schema`(`TStrings`)에 SQL 스크립트가 있습니다. SQL 문은 세미콜론으로 구분합니다.
+- `DatabaseName`이 가리키는 파일이 없습니다.
+
+폼 유닛의 `uses`에 `System.IOUtils`를 추가합니다. 버튼의 클릭 이벤트에서 `if not StoreDb.Connected then` 블록만 다음 코드로 바꾸고 `Goods.Close;`부터는 그대로 둡니다.
+
+```pascal
+  if not StoreDb.Connected then
+  begin
+    StoreDb.Driver := dbSQLite;
+    StoreDb.DatabaseName := TPath.Combine(TPath.GetHomePath, 'Shop\shop.db');
+    StoreDb.Params.Values['CreateDatabase'] := 'true';
+    StoreDb.Schema.Text :=
+      'CREATE TABLE goods (id INTEGER PRIMARY KEY, name TEXT NOT NULL);';
+    StoreDb.Open;
+  end;
+```
+
+객체 인스펙터에서 `StoreDb`의 `OnCreateDatabase` 이벤트 핸들러를 만들고 다음 코드를 넣습니다. 이제 버튼을 누르면 테이블을 만든 직후에 초기 상품을 한 번만 등록합니다.
+
+```pascal
+  StoreDb.ExecSQL('INSERT INTO goods VALUES (1, ''Pen''), (2, ''Book'')');
+```
+
+프로그램을 다시 실행하고 버튼을 눌러도 기존 상품 두 건만 표시됩니다. **빈 파일이라도 이미 있으면** 스크립트와 이벤트를 모두 건너뜁니다. 기존 테이블의 구조는 프로그램에서 별도로 변경해야 합니다.
+
+- **경로**. 상대 경로의 기준은 현재 작업 폴더입니다. 바로 가기로 실행하면 작업 폴더가 달라질 수 있으므로 예제처럼 연결을 열기 전에 전체 경로를 지정하세요.
+- **초기화 실패**. 스크립트나 이벤트에서 예외가 발생하면 `Open`이 실패하며 새 파일은 남지 않습니다. 이벤트에서 연 데이터셋은 핸들러를 끝내기 전에 닫고, 직접 시작한 트랜잭션도 종료하세요.
+- **옵션이나 스크립트가 없는 경우**. SQLite가 새 파일을 만들더라도 테이블은 생성되지 않습니다.
+- **폼 디자이너와 메모리 데이터베이스**. 폼 디자이너에서는 파일을 만들지 않습니다. `:memory:`에 위 옵션과 스크립트를 지정하면 연결을 열 때마다 새 데이터베이스에서 스크립트와 이벤트가 실행됩니다.
+
 ## SQL 실행과 결과 읽기
 
 콘솔 예제에서 `Q.Database := Db;` 다음의 `Q.SQL.Text`와 `Q.Open;` 두 줄을 아래 코드로 교체하세요. 기존 `while` 루프는 그대로 둡니다.

@@ -56,6 +56,43 @@ Click to display two rows. Check the open query, DataSet and DataSource in that 
 
 *The Load button displays Pen and Book in id order.*
 
+## Create a SQLite file and tables on first open
+
+To keep the products after the application exits, switch the form example from an in-memory database to a file. The DB app template (`DbApp`) uses the same initialization process.
+
+At run time, opening a SQLite connection with `TDatabase` creates the file and any missing parent folders and initializes the tables when all three conditions hold:
+
+- `Params` contains `CreateDatabase=true`. The default is `false`. You can also set it in the connection dialog's options list.
+- `Schema` (`TStrings`) contains a SQL script. Separate statements with semicolons.
+- The file specified by `DatabaseName` does not exist.
+
+Add `System.IOUtils` to the form unit's `uses` clause. In the button handler, replace only the `if not StoreDb.Connected then` block. Keep the code starting at `Goods.Close;`.
+
+```pascal
+  if not StoreDb.Connected then
+  begin
+    StoreDb.Driver := dbSQLite;
+    StoreDb.DatabaseName := TPath.Combine(TPath.GetHomePath, 'Shop\shop.db');
+    StoreDb.Params.Values['CreateDatabase'] := 'true';
+    StoreDb.Schema.Text :=
+      'CREATE TABLE goods (id INTEGER PRIMARY KEY, name TEXT NOT NULL);';
+    StoreDb.Open;
+  end;
+```
+
+In the Object Inspector, create an `OnCreateDatabase` handler for `StoreDb` and add the following code to its body. The handler runs once after the script creates the table and inserts the initial products.
+
+```pascal
+  StoreDb.ExecSQL('INSERT INTO goods VALUES (1, ''Pen''), (2, ''Book'')');
+```
+
+Restart the application and click the button again. The grid still shows just the two original products. **An existing file, even an empty one,** skips both the script and the event. Your application must handle changes to existing tables separately.
+
+- **Paths**. Relative paths start in the current working directory, which can change when launching from a shortcut. Set the full path before opening the connection as shown above.
+- **Initialization errors**. If the script or event handler raises an exception, `Open` fails and leaves no new file. Before returning from the handler, close any datasets you opened and end any transactions you started there.
+- **Missing option or script**. SQLite may still create a file, but it will contain no tables.
+- **Form designer and in-memory databases**. The form designer creates no file. With the option and script set, `:memory:` runs the script and event on a fresh database every time you open the connection.
+
 ## Execute SQL and read results
 
 In the console example, replace the two lines setting `Q.SQL.Text` and calling `Q.Open;` after `Q.Database := Db;` with the following. Keep the existing `while` loop.
