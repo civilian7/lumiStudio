@@ -165,6 +165,89 @@ Tests that descend from `TTestCase` run in the same program as they are. Inside 
 
 To make the warnings errors, name the codes in the project file: `"warningsAsErrors": ["LUMI0097", "LUMI0099"]`, and for `LUMI4021` `"lint": {"errors": ["testNotRun"]}`. A project that hides its hints and warnings still shows these four. For a class that another unit registers, put `// lumi:ignore LUMI4021 reason` on its line.
 
+## Test a form with JavaScript
+
+Use a `*.test.js` file to enter a quantity, click a button and check the total. When only a script changes, the next run reuses the compiled test program.
+
+1. In the LumiTests project's `.lumiproj` file, include the folder containing the form unit in `paths`.
+2. Run `lumi add testscript OrderForm` in the test project folder. This creates and registers `OrderForm.test.js`.
+3. Open the file under **Test Scripts** in the IDE project tree. You can also open a test's script from the Test Explorer.
+4. Adapt the form class and component names below to your form. Save the file and run `lumi tests .` in the test project folder.
+
+```javascript
+useForm('TOrderForm');
+
+test('order total', () => {
+  edtQty.Text = '3';
+  btnAdd.click();
+  Check.Equal('3,000', lblSum.Caption);
+});
+
+test('save order', () => {
+  btnSave.click();
+  Eventually(() => lblState.Caption === 'saved');
+});
+
+test('cancel order');
+```
+
+Pass the form class name to `useForm`. Each test gets a newly created, visible form and a fresh copy of the script. Neither input values nor variables carry over. Access the form and its components only inside the test function.
+
+- `Check.Equal` takes the expected value first and the actual value second. The number `3` differs from the string `'3'`.
+- If the save status takes time to appear, use `Eventually`. It processes messages while checking the condition for up to five seconds by default. The second argument sets the timeout in milliseconds. Tests declared with `async` are unsupported.
+- A declaration without a body such as `test('cancel order')` marks a test as unwritten. The runner reports it as ignored.
+
+### Register existing scripts
+
+List files or folders in the test project's `.lumiproj` file, for example `"testScripts": ["OrderForm.test.js", "more"]`. Use a pattern such as `"testScripts": ["*.test.js"]` to include all matching scripts in the folder.
+
+| Message | What to check |
+|---|---|
+| `LUMI0103` error | Check that the registered file exists and that the project declaring `testScripts` is a test project. |
+| `LUMI0104` warning | An unregistered script was found. Add it to `testScripts` if it should run. |
+
+## Answer modal windows automatically
+
+Register each answer **before clicking the button that opens the window**. In a separate file, `Desk.test.js`, these tests confirm a deletion and fill in a customer dialog.
+
+```javascript
+useForm('TDeskForm');
+
+test('delete order', () => {
+  Modal.Answer('Delete the order?', 'yes');
+  btnDelete.click();
+  Check.Equal('deleted', lblState.Caption);
+});
+
+test('enter customer', () => {
+  Modal.Answer('TCustomerDialog', dialog => {
+    dialog.edtName.Text = 'Kim';
+    dialog.btnOk.click();
+  });
+  btnCustomer.click();
+  Check.Equal('Kim', lblState.Caption);
+});
+```
+
+`Modal.Answer` matches a form class name, an entire window caption or part of the text displayed in the window. Each answer applies once to the first matching window. Register answers for nested windows in advance too. For a file picker, use `Modal.AnswerFile('C:\\orders\\1.csv')`.
+
+### Use Testing.Modal in Pascal
+
+Add `Testing.Modal` to the test unit's `uses` clause and run on the main thread. This example confirms a deletion and selects a file for import.
+
+```pascal
+Modal.Answer('Delete the order?', mrYes);
+Form.btnDelete.Click;
+Modal.AnswerFile(['C:\orders\1.csv']);
+Form.btnImport.Click;
+```
+
+Use `Modal.AnswerFile([])` to cancel file selection. In Pascal, monitoring starts with the first answer and lasts until the test ends. Call `Modal.Watch` first if no window should open.
+
+**The test fails** if a window has no matching answer, a window remains open five seconds after its answer, or an answer remains unused at the end of the test. Legacy `TTestCase` tests do not report unused answers.
+
+Supported dialogs include `ShowModal`, `MessageDlg`, `ShowMessage`, `InputQuery`, `Application.MessageBox`, `TInlineDialog` and file dialogs. Direct Windows API calls such as `MessageBoxW` bypass this mechanism.
+
 ## Tests that open windows
 
 An exception that a form's event does not handle opens no error window: it is an error of the running test. Modal forms close and the next test runs. If the test has set `Application.OnException`, that event is called. To test the error window itself, call `Test.ExpectErrorWindow` first.
