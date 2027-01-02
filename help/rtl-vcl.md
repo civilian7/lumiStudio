@@ -34,6 +34,22 @@ lumi api TButton.OnClick
 lumi api --search TryStrToInt
 ```
 
+### 상속 관계와 메서드 재정의 확인하기
+
+프로젝트 폴더에서 다음 명령을 실행하면 현재 프로젝트와 플랫폼의 타입을 함께 검색합니다.
+
+```powershell
+lumi hierarchy TButton --depth=1
+lumi hierarchy TControl.Paint
+lumi hierarchy TButton --depth=1 --json
+```
+
+- 첫 번째 명령은 `TButton`의 상위 타입과 `TCalculatorKey`처럼 바로 아래 단계의 하위 타입을 보여 줍니다. 인터페이스 이름을 지정하면 이를 구현한 클래스를 트리로 볼 수 있습니다.
+- 두 번째 명령은 타입별로 `Paint`의 선언 위치, 공개 범위, `virtual`·`override`·`reintroduce` 등의 지시어와 `inherited` 호출 여부를 보여 줍니다. 예를 들어 `TControl.Paint`는 `protected` 범위의 가상 메서드입니다. `TCaptionButton.Paint`는 이 메서드를 재정의하고 `inherited`를 호출하지 않습니다.
+- 세 번째 명령은 첫 번째 결과를 JSON으로 출력합니다. MCP 도구 이름은 `lumi_hierarchy`입니다.
+
+`--depth`를 생략하면 하위 타입이 총 150개를 넘지 않는 단계까지만 표시합니다. 더 깊이 보려면 `--depth=n`으로 하위 단계 수를 지정하세요. 유닛 내부에서만 쓰는 빈 클래스는 개수만 표시합니다.
+
 이 편은 주요 API와 예제를 묶은 안내입니다. 전체 선언은 설치 버전의 lumi api로 확인하세요. [폼에 놓는 방법](palette.md)과 [코드에서 쓰는 문법](lumipascal.md)도 함께 볼 수 있습니다.
 
 ## RTL 기본 라이브러리

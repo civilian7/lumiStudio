@@ -34,6 +34,22 @@ lumi api TButton.OnClick
 lumi api --search TryStrToInt
 ```
 
+### Trace inheritance and overrides
+
+Run these commands in the project folder to include both project and platform types.
+
+```powershell
+lumi hierarchy TButton --depth=1
+lumi hierarchy TControl.Paint
+lumi hierarchy TButton --depth=1 --json
+```
+
+- The first command lists the ancestors of `TButton` and one level of descendants, including `TCalculatorKey`. For an interface, the tree shows implementing classes.
+- The second shows where each type declares `Paint`, its visibility, directives such as `virtual`, `override` or `reintroduce`, and whether it calls `inherited`. For example, `TControl.Paint` is a protected virtual method. `TCaptionButton.Paint` overrides it without calling `inherited`.
+- The third returns the first result as JSON. The MCP tool is `lumi_hierarchy`.
+
+Without `--depth`, the tree includes complete levels up to a total of 150 descendants. Specify `--depth=n` to see the first n levels. Empty classes private to a unit appear only as a count.
+
 This guide covers selected APIs. Use lumi api for declarations in your build. See [form design](palette.md) and [language syntax](lumipascal.md).
 
 ## RTL essentials
