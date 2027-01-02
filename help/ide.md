@@ -28,6 +28,7 @@ lumiStudio IDE에서 프로젝트 생성부터 실행, 테스트와 배포까지
 ## 프로젝트와 코드 편집
 
 - [프로젝트 저장, 다시 열기와 그룹 관리](projects.md)
+- [작업 보드로 프로젝트 관리하기](task-board.md)
 - [빌드 구성과 유닛 경로 설정하기](project-settings.md)
 - [코드 완성, 검색, 바꾸기와 리팩터링](editing.md)
 - [AI 도우미](ai-assistant.md)

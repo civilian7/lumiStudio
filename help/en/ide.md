@@ -28,6 +28,7 @@ See [VCL components](vcl.md) for button properties and events.
 ## Projects and editing
 
 - [Save, reopen and group projects](projects.md)
+- [Manage a project with the Task Board](task-board.md)
 - [Configure builds and unit paths](project-settings.md)
 - [Complete, find and refactor code](editing.md)
 - [AI Assistant](ai-assistant.md)
