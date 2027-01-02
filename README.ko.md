@@ -205,7 +205,7 @@ Free Pascal 기반의 델파이 호환 컴파일러인 [MoonCompiler](https://gi
 .\build-tools.ps1                 lumi, 언어 서버, 플랫폼 라이브러리, 디자인 호스트를 빌드
 .\bin\lumi.exe lib                소스를 고친 뒤 플랫폼 패키지를 다시 빌드
 .\build-studio.ps1                lumiStudio 를 빌드하고 실행
-.\bin\lumi.exe run ..\samples\notepad
+.\bin\lumi.exe run ..\samples\desktop\notepad
 python -I tests\run_tests.py      회귀 테스트 실행
 ```
 

@@ -201,7 +201,7 @@ You need the [MoonCompiler](https://github.com/civilian7/MoonCompiler) toolchain
 .\build-tools.ps1                 builds lumi, the language server, the platform library and the design host
 .\bin\lumi.exe lib                rebuilds the platform packages after you change the sources
 .\build-studio.ps1                builds and starts lumiStudio
-.\bin\lumi.exe run ..\samples\notepad
+.\bin\lumi.exe run ..\samples\desktop\notepad
 python -I tests\run_tests.py      runs the regression suite
 ```
 
