@@ -19,6 +19,33 @@ type
   TTitleBar = class;
   TCaptionButton = class;
 
+  { A dialog of Windows' that is about to open, for TModalTester.Ask }
+  TModalRequest = record
+    { what it is: 'MessageBox', 'a file dialog', 'PageSetup', 'PrinterProperties' }
+    Kind: string;
+    Caption, Text: string;
+    { a message box: the IDxxx of its buttons. Empty: a dialog of another kind }
+    Buttons: TArray<Integer>;
+    { asks for the name of a file or a folder }
+    WantsFile: Boolean;
+    { what it ends with (IDCANCEL: cancelled), and the files it chose }
+    Result: Integer;
+    FileNames: TArray<string>;
+  end;
+
+  { Takes the place of the user in front of a modal window: of a test (Testing.Modal), so that no test waits for
+    somebody. Only the main thread's windows. What the methods raise comes out of ShowModal, which takes the window
+    down first }
+  TModalTester = class abstract
+  public
+    { AForm (a TForm or a TInlineDialog) is shown, and its loop begins }
+    procedure Opened(AForm: TControl); virtual; abstract;
+    { in the place of waiting for the next message, for as long as AForm is open: it has to handle the messages }
+    procedure Wait(AForm: TControl); virtual; abstract;
+    { a dialog of Windows', which does not open: ARequest's Result is its answer }
+    procedure Ask(var ARequest: TModalRequest); virtual; abstract;
+  end;
+
   { the window frame: none (a popup), fixed, sizeable, a dialog's, a tool window's }
   TFormBorderStyle = (bsNone, bsSingle, bsSizeable, bsDialog, bsToolWindow, bsSizeToolWin);
   { fsMDIForm: the main form, whose client area holds the fsMDIChild forms (Delphi's MDI; Vcl.Mdi). The two came
@@ -121,6 +148,7 @@ type
     procedure HideWindow;
     { ShowModal between OnModalBegin and OnModalEnd; AActiveBefore: the window that is active again afterwards }
     function RunModal(AActiveBefore: HWND): Integer;
+    procedure ModalLoop;
     procedure GiveOwnerBack;
     { whether a modal loop ends: closed, or ModalResult set and the question answered with yes (else it is 0 again and
       the form stays, as in Delphi) }
@@ -873,6 +901,16 @@ var
 procedure SetRefusalHint(E: TObject; const AHint: string);
 function RefusalHint(E: TObject): string;
 
+var
+  { nil: the user answers }
+  ModalTester: TModalTester = nil;
+
+{ ModalTester, or nil in a thread that is not the main one }
+function CurrentModalTester: TModalTester;
+{ A message box of Windows' goes to ModalTester: True, with the IDxxx in AResult. False: there is none, the box is to
+  open. AStyle: MB_xxx }
+function TesterAnswersBox(const AText, ACaption: string; AStyle: Cardinal; out AResult: Integer): Boolean;
+
 { Unattended runs: what happened to the foreground (for self-test reports). }
 function UnattendedDiagnostics: string;
 
@@ -1281,6 +1319,37 @@ begin
   finally
     UIUnlock;
   end;
+end;
+
+function CurrentModalTester: TModalTester;
+begin
+  Result := if GetCurrentThreadId = MainThreadID then ModalTester else nil;
+end;
+
+function TesterAnswersBox(const AText, ACaption: string; AStyle: Cardinal; out AResult: Integer): Boolean;
+begin
+  AResult := 0;
+  var Tester := CurrentModalTester;
+  if Tester = nil then
+    Exit(False);
+  var Request := Default(TModalRequest);
+  Request.Kind := 'MessageBox';
+  Request.Caption := ACaption;
+  Request.Text := AText;
+  case AStyle and $F of
+    1: Request.Buttons := [IDOK, IDCANCEL];
+    2: Request.Buttons := [IDABORT, IDRETRY, IDIGNORE];
+    3: Request.Buttons := [IDYES, IDNO, IDCANCEL];
+    4: Request.Buttons := [IDYES, IDNO];
+    5: Request.Buttons := [IDRETRY, IDCANCEL];
+    6: Request.Buttons := [IDCANCEL, IDTRYAGAIN, IDCONTINUE];
+  else
+    Request.Buttons := [IDOK];
+  end;
+  Request.Result := IDCANCEL;
+  Tester.Ask(Request);
+  AResult := Request.Result;
+  Result := True;
 end;
 
 { every modal loop ends, whatever its form would say to it }
@@ -2681,6 +2750,19 @@ begin
   Result := False;
 end;
 
+{ until the form is closed or the application ends }
+procedure TForm.ModalLoop;
+begin
+  var Tester := CurrentModalTester;
+  if Assigned(Tester) then
+    Tester.Opened(Self);
+  while Assigned(Application) and not Application.Terminated and not ModalEnded do
+    if Assigned(Tester) and (Tester = ModalTester) then
+      Tester.Wait(Self)
+    else
+      Application.HandleMessage;
+end;
+
 function TForm.ShowModalInside(AHost: TWinControl): Integer;
 begin
   var Client: TRect;
@@ -2713,8 +2795,7 @@ begin
     LayoutChildren;
     DoShow;
     AHost.FocusNext(False);
-    while Assigned(Application) and not Application.Terminated and not ModalEnded do
-      Application.HandleMessage;
+    ModalLoop;
     DropTypedWhenCancelled;
   finally
     FModal := False;
@@ -2858,8 +2939,7 @@ begin
     try
       Show;
       StandOverOwner;
-      while Assigned(Application) and not Application.Terminated and not ModalEnded do
-        Application.HandleMessage;
+      ModalLoop;
       DropTypedWhenCancelled;
     finally
       inherited SetVisible(WasVisible);

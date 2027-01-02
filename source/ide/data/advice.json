@@ -34,5 +34,6 @@
   "LUMI1104": "Give the two edges the same position.",
   "LUMI1105": "Write the size it is shown at into Bounds, and see that it covers nothing.",
   "LUMI1106": "Write AutoSize = false, so that the label keeps its width; or leave Alignment out.",
-  "LUMI0097": "Check something in the test."
+  "LUMI0097": "Check something in the test.",
+  "LUMI0104": "Add it to \"testScripts\" in the test project's .lumiproj."
 }

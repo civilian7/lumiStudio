@@ -1437,6 +1437,7 @@ Vcl.Script.SFormScriptContextFailed=JavaScriptコンテキストを作成でき�
 Vcl.Script.SFormScriptNoFunction=スクリプトに関数%sがありません。
 Vcl.Script.SFormScriptRuntimeFailed=JavaScriptランタイムを作成できませんでした(lumiquickjs.dllを確認してください)。
 Vcl.Script.SFormScriptUnknownError=スクリプトの実行中に不明なエラーが発生しました。
+Vcl.Script.SFormScriptIsRunning=スクリプトの実行中は追加できません: %s
 Vcl.PaintBox.SPaintBoxOffscreenRenderFailed=PaintBoxのオフスクリーン描画に失敗しました(D2Dレンダーターゲットがありません)
 Vcl.PaintBox.SPaintBoxPixelReadFailed=PaintBoxのピクセルの読み取りに失敗しました(ID2D1DeviceContextがありません)
 Vcl.PinDialog.SPinDialogTitle=PINの入力

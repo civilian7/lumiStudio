@@ -1200,6 +1200,15 @@ function TPrinter.PropertiesDlg(AOwner: HWND): Boolean;
 var
   PrinterHandle: THandle;
 begin
+  var Tester := Vcl.Base.Forms.CurrentModalTester;
+  if Assigned(Tester) then
+  begin
+    var Request := Default(Vcl.Base.Forms.TModalRequest);
+    Request.Kind := 'PrinterProperties';
+    Request.Result := IDCANCEL;
+    Tester.Ask(Request);
+    Exit(Request.Result = IDOK);
+  end;
   var Device := GetDeviceName;
   if not OpenPrinterW(PWideChar(Device), @PrinterHandle, nil) then
     Exit(False);

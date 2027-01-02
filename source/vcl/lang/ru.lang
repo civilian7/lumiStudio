@@ -1437,6 +1437,7 @@ Vcl.Script.SFormScriptContextFailed=Не удалось создать конт�
 Vcl.Script.SFormScriptNoFunction=В скрипте нет функции %s.
 Vcl.Script.SFormScriptRuntimeFailed=Не удалось создать среду выполнения JavaScript (проверьте lumiquickjs.dll).
 Vcl.Script.SFormScriptUnknownError=Неизвестная ошибка при выполнении скрипта.
+Vcl.Script.SFormScriptIsRunning=Нельзя добавить %s: скрипт выполняется
 Vcl.PaintBox.SPaintBoxOffscreenRenderFailed=Не удалось выполнить внеэкранную отрисовку PaintBox (нет цели отрисовки D2D)
 Vcl.PaintBox.SPaintBoxPixelReadFailed=Не удалось прочитать пиксели PaintBox (нет ID2D1DeviceContext)
 Vcl.PinDialog.SPinDialogTitle=Ввод PIN-кода

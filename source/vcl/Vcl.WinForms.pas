@@ -2329,6 +2329,8 @@ end;
 
 function TApplicationHelper.MessageBox(Text, Caption: PChar; Flags: Longint): Integer;
 begin
+  if TesterAnswersBox(Text, Caption, Cardinal(Flags), Result) then
+    Exit;
   var Owner := DialogOwnerWindow;
   ModalStarted;
   try

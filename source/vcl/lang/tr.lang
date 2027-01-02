@@ -1451,6 +1451,7 @@ Vcl.Script.SFormScriptContextFailed=JavaScript bağlamı oluşturulamadı.
 Vcl.Script.SFormScriptNoFunction=Betikte %s fonksiyonu yok.
 Vcl.Script.SFormScriptRuntimeFailed=JavaScript çalışma zamanı oluşturulamadı (lumiquickjs.dll dosyasını kontrol edin).
 Vcl.Script.SFormScriptUnknownError=Betik çalıştırılırken bilinmeyen hata oluştu.
+Vcl.Script.SFormScriptIsRunning=%s eklenemiyor: betik çalışıyor
 Vcl.PaintBox.SPaintBoxOffscreenRenderFailed=PaintBox ekran dışı çizimi başarısız (D2D çizim hedefi yok)
 Vcl.PaintBox.SPaintBoxPixelReadFailed=PaintBox pikselleri okunamadı (ID2D1DeviceContext yok)
 Vcl.PinDialog.SPinDialogTitle=PIN Girin

@@ -258,6 +258,9 @@ end;
 { Korean without a space: keeping words together cost a layout of seconds, for a word no line can hold }
 procedure TLogWrapTests.VeryLongWord_IsLaidOutInTime;
 begin
+  { shown before it is timed: on a desktop of its own (lumi tests --hidden) Windows takes two seconds to activate a
+    window, which is no layout }
+  Painted;
   FViewer.Log(StringOfChar(#$AC00, 200000));
   var Start := GetTickCount64;
   Painted;

@@ -127,6 +127,11 @@ try:
           'lib list: a folder that is gone is an error', result)
     code, text = lumi('lib', 'list')
     check(str(folder) in text and '7E0000000' in text and 'extrapack' in text, 'lib list: the same to read', text)
+    code, text = lumi('lib', 'remove', WORK / 'gone')
+    check(code == 0 and ADDED.read_text('utf-8-sig').split() == [f'{folder}\\'],
+          'lib remove: a folder that is gone is forgotten, the others stay', (code, text))
+    code, text = lumi('lib', 'remove', WORK / 'never')
+    check(code == 1 and 'LUMI0086' in text, 'lib remove: a folder that was not added is an error', (code, text))
     ADDED.write_text('', 'utf-8')
     code, text = lumi('lib', 'list')
     check(code == 0 and 'nothing is added' in text, 'lib list: nothing added', text)

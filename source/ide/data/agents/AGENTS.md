@@ -18,7 +18,7 @@ Run them in this folder. Add `--json` to read a result.
 <!-- end -->
 - `lumi lint` - code that compiles but is likely wrong.
 <!-- not: test -->
-- `lumi add form OrderForm` - a new form into the program (also `frame`, `datamodule`, `dialog`, `unit`, `test <Unit>`). Use it rather than writing the files and the `uses` by hand.
+- `lumi add form OrderForm` - a new form into the program (also `frame`, `datamodule`, `dialog`, `unit`, `test <Unit>`, `testscript <Form>`). Use it rather than writing the files and the `uses` by hand.
 - `lumi rename OrderForm SalesForm`, `lumi remove SalesForm [--delete]` - a unit or a form named anew or taken out, in all sources.
 <!-- end -->
 - `lumi info --json` - kind, main file, configurations, units and forms.
@@ -123,11 +123,38 @@ Otherwise: `lumi new $(Name)Tests --kind=test` beside this folder, and add this 
 attributes (`[Test]`, `[TestData(...)]`, `[Setup]`, `[TearDown]`) and `Check.Equal`, `Check.IsTrue`, `Check.Raises<E>`.
 `lumi tests . --only=TClass.Method` runs one.
 
+A form can be tested in JavaScript, which needs no build when the script changes: `OrderForm.test.js`, listed in the
+test project's `"testScripts"` (`lumi add testscript OrderForm` writes both).
+
+```javascript
+useForm('TOrderForm');
+
+test('a line is added up', () => {
+  edtQty.Text = '3';
+  btnAdd.click();
+  Check.Equal('3,000', lblSum.Caption);       // expected first; also IsTrue, IsFalse, Near, Contains, Raises
+  Eventually(() => lblState.Caption === 'saved');
+});
+```
+
 ## Testing forms
 
 A test can drive the real forms of an application (its folder in `paths`): set `Application.Unattended := True`,
-create the form, `Show` it, call `Button.Click` and read the controls. A click that opens a modal dialog does
-not return until the dialog closes: before it, start a `TTimer` (`Vcl.ExtCtrls`) whose `OnTimer` finds the open
-dialog, fills it and clicks its OK or Cancel button. A test that hangs is stopped after `testTimeout` seconds
-(`.lumiproj`, or `--timeout=`), and the message names the windows that were open.
+create the form, `Show` it, call `Button.Click` and read the controls. `ShowModal` and message boxes wait for somebody:
+say the answer before the click (`uses Testing.Modal`; a script has the same `Modal`). Do not use a timer for it.
+
+```pascal
+Modal.Answer('Delete the order?', mrYes);                // a part of its text, its caption or its class name
+Modal.Answer<TCustomerDialog>(D => { D.edtName.Text := 'Kim'; D.btnOk.Click; });
+Modal.AnswerFile(['C:\orders\1.csv']);                   // file dialogs; [] cancels
+Form.btnImport.Click;
+```
+
+```javascript
+Modal.Answer('Delete the order?', 'yes');
+Modal.Answer('TCustomerDialog', dialog => { dialog.edtName.Text = 'Kim'; dialog.btnOk.click(); });
+```
+
+From then on a window without an answer, and an answer no window came for, fail the test. Any other test that hangs is
+stopped after `testTimeout` seconds (`.lumiproj`, or `--timeout=`), and the message names the windows that were open.
 <!-- end -->

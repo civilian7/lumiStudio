@@ -23,6 +23,8 @@ type
     { '' and 0: the program could not tell }
     UnitName: string;
     Line: Integer;
+    { the file, when it is no unit (a script) }
+    FileName: string;
     { the line as it was when it failed: where it is now is found by it }
     LineText: string;
     Expected, Actual: string;
@@ -32,6 +34,9 @@ type
   TTestEntry = class
   public
     Project, UnitName, TestClass, Method: string;
+    { a test a script describes: its file and its line there; '' the unit's }
+    FileName: string;
+    Line: Integer;
     { the method without the row; the row, from 1 (0: none) }
     Base: string;
     Row: Integer;
@@ -829,6 +834,7 @@ begin
   Result.UnitName := UnitName;
   Result.TestClass := TestClass;
   Result.Method := Method;
+  Result.FileName := AEvent.S['file'];
   if After >= 0 then
     FEntries.Insert(After + 1, Result)
   else
@@ -844,6 +850,7 @@ procedure TIdeTests.TakeEvent(AJob: TTestJob; const ALine: string);
     Result.Message := AItem.S['message'];
     Result.UnitName := AItem.S['unit'];
     Result.Line := AItem.I['line'];
+    Result.FileName := AItem.S['file'];
     Result.HasValues := AItem.Contains('actual');
     Result.Expected := AItem.S['expected'];
     Result.Actual := AItem.S['actual'];
@@ -851,7 +858,7 @@ procedure TIdeTests.TakeEvent(AJob: TTestJob; const ALine: string);
     { its line as the program was built from: not when the file has been written since }
     if Result.Line = 0 then
       Exit;
-    var FileName := UnitFile(AJob.Project, Result.UnitName);
+    var FileName := if Result.FileName <> '' then Result.FileName else UnitFile(AJob.Project, Result.UnitName);
     if (FileName = '') or (TFile.GetLastWriteTime(FileName) > AJob.Started) then
       Exit;
     var Lines := autofree TStringList.Create;
@@ -892,6 +899,7 @@ begin
   AJob.Told.AddOrSetValue(Entry.FullName.ToLower, True);
   Entry.Base := if Event.Contains('base') then Event.S['base'] else Entry.Method;
   Entry.Row := Event.I['row'];
+  Entry.Line := Event.I['fileLine'];
   if Entry.Title <> Event.S['title'] then
   begin
     Entry.Title := Event.S['title'];
@@ -1438,6 +1446,13 @@ begin
       Entry := Item;
   if Entry = nil then
     Exit;
+  if Entry.FileName <> '' then
+  begin
+    var Script := Shell.OpenFile(Entry.FileName);
+    if Assigned(Script) then
+      GoToLine(Script, if ANode.Data = nil then 1 else Entry.Line);
+    Exit;
+  end;
   var FileName := UnitFile(Entry.Project, Entry.UnitName);
   if FileName = '' then
     Exit;
@@ -1470,7 +1485,8 @@ begin
       'notWritten', Entry.IsNotWritten]);
     if Length(Entry.Failures) > 0 then
     begin
-      Item.S['file'] := UnitFile(Entry.Project, Entry.Failures[0].UnitName);
+      Item.S['file'] := if Entry.Failures[0].FileName <> '' then Entry.Failures[0].FileName else
+        UnitFile(Entry.Project, Entry.Failures[0].UnitName);
       Item.I['line'] := Entry.Failures[0].Line;
       if Entry.Failures[0].HasValues then
       begin

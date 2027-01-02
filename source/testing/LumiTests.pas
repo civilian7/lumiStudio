@@ -25,6 +25,8 @@ unit LumiTests;
     "Discounts[2]", its base "Discounts").
   of one that failed: "failures":[{"message","line","unit","expected","actual","error","step","raisedIn"}], all of them
     ("text":true: the values are texts as they are).
+  of a test a file describes (a script: Testing.Scripts): "file", its whole name, and "fileLine", the line it is at; a
+    failure in such a file has "file" too, its "line" is there.
   of an ignored one whose expected value is ToDo: "notWritten":{"actual","text","line","unit"}.
   "steps":[{"name","status","ms","asserts"}]: its parts (Test.Run); each is told as it begins, {"event":"step","name"}.
   {"event":"leak","class","method","unit","blocks"}: after all of them, a test that leaves memory each time it runs. The
@@ -91,12 +93,14 @@ end;
 
 function ClassOf(ATest: TTest): string;
 begin
-  Result := if ATest is TMethodTest then TMethodTest(ATest).Fixture.ClassTitle else string(ATest.ClassName);
+  Result := if ATest is TMethodTest then TMethodTest(ATest).Fixture.ClassTitle
+    else if ATest is TSourceTest then TSourceTest(ATest).ClassTitle else string(ATest.ClassName);
 end;
 
 function UnitOf(ATest: TTest): string;
 begin
-  Result := if ATest is TMethodTest then TMethodTest(ATest).Fixture.UnitTitle else string(ATest.UnitName);
+  Result := if ATest is TMethodTest then TMethodTest(ATest).Fixture.UnitTitle
+    else if ATest is TSourceTest then TSourceTest(ATest).UnitTitle else string(ATest.UnitName);
 end;
 
 { the method, without the row }
@@ -115,6 +119,8 @@ end;
 function DetailsOf(ATest: TTest): string;
 begin
   Result := '';
+  if ATest is TSourceTest then
+    Exit(',"file":' + JsonText(TSourceTest(ATest).SourceFile) + ',"fileLine":' + IntToStr(TSourceTest(ATest).SourceLine));
   if not (ATest is TMethodTest) then
     Exit;
   var Item := TMethodTest(ATest);
@@ -198,6 +204,8 @@ begin
     Result := Result + (if Result <> '' then ',' else '') + '{"message":' + JsonText(Failure.Text);
     if Failure.Line > 0 then
       Result := Result + ',"line":' + IntToStr(Failure.Line) + ',"unit":' + JsonText(Failure.UnitName);
+    if Failure.FileName <> '' then
+      Result := Result + ',"file":' + JsonText(Failure.FileName);
     if Failure.HasValues then
       Result := Result + ',"expected":' + JsonText(Failure.Expected) + ',"actual":' + JsonText(Failure.Actual);
     if Failure.IsText then
@@ -345,6 +353,37 @@ begin
       AUnknown := AUnknown + (if AUnknown <> '' then ', ' else '') + AOnly[I];
 end;
 
+{ the names in --only=. A script's test may have spaces and commas in its name: parts that are a test's name together are
+  one name }
+procedure ReadNames(const AText: string; ATests: TList<TTest>; AOnly: TStrings);
+begin
+  var Known := autofree TDictionary<string, Boolean>.Create;
+  for var Item in ATests do
+    if (Item is TSourceTest) and Item.TestName.Contains(',') then
+      Known.AddOrSetValue((ClassOf(Item) + '.' + Item.TestName).ToLower, True);
+  var Parts := AText.Split([',']);
+  var At := 0;
+  while At <= High(Parts) do
+  begin
+    var Last := At;
+    var Whole := Parts[At];
+    var Together := Whole;
+    if Known.Count > 0 then
+      for var I := At + 1 to High(Parts) do
+      begin
+        Together := Together + ',' + Parts[I];
+        if Known.ContainsKey(Trim(Together).ToLower) then
+        begin
+          Whole := Together;
+          Last := I;
+        end;
+      end;
+    if Trim(Whole) <> '' then
+      AOnly.Add(Trim(Whole));
+    At := Last + 1;
+  end;
+end;
+
 { a sequence of its own (Knuth's), the same for the same seed; Random is the tests' }
 function Next(var AState: Cardinal; ABelow: Integer): Integer;
 begin
@@ -407,11 +446,12 @@ begin
   var Results := autofree TTestResult.Create;
   Only.CaseSensitive := False;
   var ListOnly := False;
+  var Asked := '';
   var IsShuffled := False;
   var Seed: Cardinal := 0;
   for var Index := 1 to ParamCount do
     if ParamStr(Index).StartsWith('--only=') then
-      Only.CommaText := Copy(ParamStr(Index), 8, MaxInt)
+      Asked := Copy(ParamStr(Index), 8, MaxInt)
     else if ParamStr(Index) = '--list' then
       ListOnly := True
     else if ParamStr(Index) = '--shuffle' then
@@ -429,6 +469,8 @@ begin
   for var Fixture in Fixtures do
     for var Item in Fixture.Tests do
       Tests.Add(Item);
+  for var Item in SourceTests do
+    Tests.Add(Item);
   if ListOnly then
   begin
     for var Item in Tests do
@@ -438,6 +480,9 @@ begin
   end;
 
   var Unknown: string;
+  ReadNames(Asked, Tests, Only);
+  if (Asked <> '') and (Only.Count = 0) then
+    Only.Add(Asked);
   KeepNamed(Tests, Only, Unknown);
   if IsShuffled then
   begin

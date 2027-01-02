@@ -85,6 +85,7 @@ bin\lumi style list [--json]        the looks a program can take (default, round
 bin\lumi style apply <id> [project]
                                    the project's app.css replaced with the look's; a sheet of your own that was there:
                                    app.css.bak (an older one of those: app.css.bak1, ...)
+bin\lumi add testscript OrderForm   create OrderForm.test.js and register it in the test project
 bin\lumi add form|frame|datamodule|dialog|unit|test <Name> [project]
                                    into the project: the files and the program's uses clause (a data module is
                                    made as the program starts, a form with --create); into a package's contains. dialog:
@@ -1363,6 +1364,8 @@ file (`application/octet-stream`) is a `TBytes`, as the body that is sent and as
 | `lumi lib add`, or `lumi lib` after it: the folder's packages or programs do not build | `LUMI0086` |
 | `--target=linux64`: the toolchain has no units or linker for Linux | `LUMI0101` |
 | `--target=linux64`: a screen or the Windows API, which are not built for Linux | `LUMI0102` |
+| Error: a registered script is missing or the project using `testScripts` is not a test project | `LUMI0103` |
+| Warning: a test script is not registered. Add it to `testScripts` to run it | `LUMI0104` |
 | `lumi lib` in an installed lumiStudio: its library is built already, and its `source` folder is there to read only | `LUMI0100` |
 
 ## Formatting
@@ -1874,10 +1877,23 @@ schtasks /create /tn "Nightly build" /sc daily /st 02:00 /tr "C:\lumi\bin\lumi.e
 - Git asks nobody for a password: the account needs its own access to the repository. Submodules are not supported.
 - A task that runs with nobody logged on has no desktop: a test that shows windows may fail there.
 
+## Form test scripts and modal dialogs
+
+Only LumiTests projects accept `testScripts` in `.lumiproj`. Entries can be files, folders or patterns
+such as `"testScripts": ["*.test.js"]`. Include the form units' folders in `paths`. Run `lumi tests .`
+from the test project folder. Script-only changes require no rebuild. Each test gets a fresh form and
+script variables. Use `Eventually` for delayed results. An empty declaration such as `test('save')`
+is ignored, and async tests are unsupported.
+
+Register `Modal.Answer` or `Modal.AnswerFile` before opening a dialog. Pascal tests use `Testing.Modal`.
+An unexpected window, an unused answer in a `[Tests]` fixture or a window still open five seconds after
+its answer fails the test. Direct calls to Windows dialogs such as `MessageBoxW` bypass the handler.
+See [form test examples and diagnostics](unit-testing.md).
+
 ## A project
 
 ```text
-samples/customers/
+samples/database/customers/
   CustomersApp.lumiproj  { "main": "CustomersApp.pas", "paths": ["."], "testServer": "..." }
   CustomersApp.pas      program: Application.Initialize, CreateForm, Run
   CustomerForm.pas      the form class: published fields and event handlers only

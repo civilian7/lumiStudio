@@ -1,0 +1,13 @@
+format 1
+
+form GreetingForm: TGreetingForm {
+  Width = 240
+  Height = 120
+  Caption = "Greeting"
+  OnClose = FormClose
+
+  lblName: TLabel {
+    Bounds = (16, 16, 160, 20)
+    Caption = ""
+  }
+}

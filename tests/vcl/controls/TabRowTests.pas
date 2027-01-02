@@ -12,6 +12,7 @@ uses
   Winapi.Windows,
   Winapi.Messages,
   fpcunit,
+  OwnDesktop,
   testregistry,
   Vcl.Base.Forms,
   Vcl.Bar,
@@ -64,6 +65,7 @@ type
     procedure Pump(AMilliseconds: Integer);
   protected
     procedure SetUp; override;
+    procedure RunBare; override;
     procedure TearDown; override;
   published
     procedure Off_IsAsBefore;
@@ -105,6 +107,31 @@ const
   MenuOthers = 1;
   MenuRight = 2;
   MenuAll = 4;
+
+{ a menu closes when another program's window comes to the front, and a key held down changes a click }
+procedure TTabRowTests.RunBare;
+const
+  INPUT_TESTS =
+    'Off_MouseDoesNothingNew,' +
+    'Drag_Moves,' +
+    'Drag_PassesHiddenTabs,' +
+    'Drag_SmallMoveSelects,' +
+    'Drag_AtEveryEdge,' +
+    'Scroll_SelectedIsShown,' +
+    'Scroll_FollowsTheKeys,' +
+    'Scroll_ButtonsAndWheel,' +
+    'Scroll_HeldAtTheEndOfADrag,' +
+    'Add_Button,' +
+    'Close_EveryWayAsks,' +
+    'Close_OthersRightAll,' +
+    'Close_HandlerKeepsTabs,' +
+    'Close_HandlerFreesTheControl,' +
+    'Menu_States,' +
+    'Menu_Key';
+begin
+  if not RanOnOwnDesktop(Self, INPUT_TESTS) then
+    inherited RunBare;
+end;
 
 procedure TTabRowTests.SetUp;
 begin

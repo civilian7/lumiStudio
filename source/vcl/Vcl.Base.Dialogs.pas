@@ -339,6 +339,8 @@ function ModalMessageBox(const AText, ACaption: UnicodeString; AStyle: MESSAGEBO
 begin
   { lumi build's form check: nobody is there to answer }
   AnswerFormCheck;
+  if TesterAnswersBox(AText, ACaption, Cardinal(AStyle), Result) then
+    Exit;
   if Assigned(Application) then
     Application.ModalStarted;
   try
@@ -433,6 +435,24 @@ var
   Folder: IShellItem;
   Flags: FILEOPENDIALOGOPTIONS;
 begin
+  var Tester := CurrentModalTester;
+  if Assigned(Tester) then
+  begin
+    var Request := Default(TModalRequest);
+    Request.Kind := 'a file dialog';
+    Request.Caption := FTitle;
+    Request.WantsFile := True;
+    Request.Result := IDCANCEL;
+    Tester.Ask(Request);
+    Result := (Request.Result <> IDCANCEL) and (Request.FileNames <> nil);
+    if not Result then
+      Exit;
+    Files.Clear;
+    for var Name in Request.FileNames do
+      Files.Add(Name);
+    FFileName := Files[0];
+    Exit;
+  end;
   var Dialog := CreateDialog;
   if not Assigned(Dialog) then
     Exit(False);

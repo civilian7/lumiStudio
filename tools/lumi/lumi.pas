@@ -69,7 +69,7 @@ uses
   Windows, Winsock2, SysUtils, System.StrUtils, Classes, System.Math, System.Generics.Collections, System.IOUtils, System.ZLib, System.AtomicFile,
   System.RegularExpressions, System.SyncObjs, Win32.UI.Shell, Win32.Foundation, System.Json, LumiUses, LumiPe,
   LumiDproj, LumiRun, LumiAbi, LumiArguments, LumiReportLines, LumiProjectFile, LumiProjectPackages, LumiTarget, LumiWsl,
-  System.SqlMapper, LumiDeploy, LumiUpx, LumiInstaller, LumiSetupPack, LumiAdded, LumiPlaces, Server.Releases, LumiDocs,
+  System.SqlMapper, LumiDeploy, LumiUpx, LumiInstaller, LumiSetupPack, LumiAdded, LumiPlaces, Server.Releases, LumiDocs, LumiTestScripts,
   LumiManual, LumiManualShot, LumiLint, LumiTerms, LumiOrigin, LumiUnitGraph, LumiFormat, LumiTestRun, LumiTestSet,
   LumiApiChanges, LumiApiClient, LumiLibraryApi, LumiTarball, LumiCi, LumiCiRun, LumiDfm, LumiMigrate,
   LumiMigrateUnit, LumiMigrateExtension, LumiAdapters, LumiNewProject, LumiClean, LumiApi, LumiMcpTools,
@@ -100,7 +100,8 @@ type
 
 const
   { the platform's run-time packages, in dependency order }
-  { testing: unit tests (fpcunit and the platform's runner) - only a test program loads it }
+  { testing: unit tests (fpcunit and the platform's runner) - only a test program loads it; scripttesting tests of forms
+    written in JavaScript (over it and vclscript) }
   { vcl, vclctrls: the components an application's forms are made of; vcleditor* the text editor by what it does
     (an application's too); vcllottie Lottie (lumithorvg.dll); vclwebview web pages (lumiwebview.dll); vclterminal the terminal (lumishell.dll); vclmermaid
     diagrams (lumimermaid.dll); vclscript the paint box a script draws (over script); vclchartbase what charts are drawn with (the figure, the axes, panes), vclchart the chart;
@@ -114,10 +115,10 @@ const
     clients (requests, REST, upload, lines), netserver what servers share (modules, authentication, filters), phonelink a phone in the same network without the screen (over netserver), netapiclient the API client tool's, scriptnet a script's WebSocket
     (over script and httptls); ai asking an AI service (over nethttp), aitesting the pretended one for tests; rtlwinx the Windows-only units
     over rtl (registry, COM, shell interfaces, WinRT) }
-  PlatformPackages: array[0..65] of string = ('rtlwin', 'rtl', 'rtlwinx', 'dbrtl', 'dbsql', 'dataexport', 'dataexcel', 'sheet', 'report', 'compress', 'ripgrep', 'audio', 'script', 'reportscript', 'barcode', 'reportbarcode', 'netbase', 'tlsbase', 'httpbase', 'httptls', 'httpserver', 'net', 'nettls', 'nethttp', 'netserver', 'phonelink', 'netapiclient', 'scriptnet', 'ai', 'aitesting', 'dbrest', 'reportdata', 'vcl', 'vclctrls', 'vclgrid', 'vcldb',
+  PlatformPackages: array[0..66] of string = ('rtlwin', 'rtl', 'rtlwinx', 'dbrtl', 'dbsql', 'dataexport', 'dataexcel', 'sheet', 'report', 'compress', 'ripgrep', 'audio', 'script', 'reportscript', 'barcode', 'reportbarcode', 'netbase', 'tlsbase', 'httpbase', 'httptls', 'httpserver', 'net', 'nettls', 'nethttp', 'netserver', 'phonelink', 'netapiclient', 'scriptnet', 'ai', 'aitesting', 'dbrest', 'reportdata', 'vcl', 'vclctrls', 'vclgrid', 'vcldb',
     'vclpivot', 'vclbarcode', 'vclboards', 'vcldock', 'vcleditor',
     'vcleditorcode', 'vcleditordiff', 'vcleditorsql', 'vcleditormd', 'vcleditordb', 'vcllottie', 'vclwebview', 'vclterminal', 'vclmermaid', 'vclscript', 'vclchartbase', 'vclchart', 'vclx', 'vclsheet',
-    'vclinspector', 'vclreport', 'vclapp', 'appshell', 'vclshell', 'vclxweb', 'vclai', 'vclphonelink', 'vcllauncher', 'designide', 'testing');
+    'vclinspector', 'vclreport', 'vclapp', 'appshell', 'vclshell', 'vclxweb', 'vclai', 'vclphonelink', 'vcllauncher', 'designide', 'testing', 'scripttesting');
 
 type
   TControlPackage = record
@@ -160,7 +161,7 @@ const
   { the places of the other packages (their image bases, with NetPackages' and ControlPackages'); a new package takes
     one that "lumi lib places" gives as free. The design-time packages are from 180000000 up. The last two are
     build-studio.ps1's }
-  OtherPackages: array[0..22] of TControlPackage = ((Name: 'rtlwin'; Base: '104000000'), (Name: 'rtl'; Base: '110000000'),
+  OtherPackages: array[0..23] of TControlPackage = ((Name: 'rtlwin'; Base: '104000000'), (Name: 'rtl'; Base: '110000000'),
     (Name: 'rtlwinx'; Base: '114000000'), (Name: 'dbrtl'; Base: '118000000'), (Name: 'dbsql'; Base: '13C000000'),
     (Name: 'dataexport'; Base: '11A000000'), (Name: 'dataexcel'; Base: '140000000'), (Name: 'sheet'; Base: '126000000'), (Name: 'report'; Base: '176000000'),
     (Name: 'compress'; Base: '11E000000'), (Name: 'ripgrep'; Base: '11F000000'), (Name: 'audio'; Base: '174000000'),
@@ -168,7 +169,7 @@ const
     (Name: 'barcode'; Base: '122000000'), (Name: 'reportbarcode'; Base: '123000000'),
     (Name: 'reportdata'; Base: '124000000'),
     (Name: 'dbrest'; Base: '11D000000'), (Name: 'ai'; Base: '149000000'),
-    (Name: 'aitesting'; Base: '149800000'), (Name: 'testing'; Base: '138000000'),
+    (Name: 'aitesting'; Base: '149800000'), (Name: 'testing'; Base: '138000000'), (Name: 'scripttesting'; Base: '12F000000'),
     (Name: 'idectrls'; Base: '17C000000'), (Name: 'axpkg'; Base: '171000000'));
 
   { the platform's packages for Linux, in build order, each with its source: the system's part (rtllinux, rtllinuxx for
@@ -299,6 +300,8 @@ var
   ImplicitUnits: TStringArray;
   { nothing had changed: not built again }
   BuildSkipped: Boolean;
+  { --rebuild }
+  BuildsAnew: Boolean;
   { lumi run: the program that was run, how it ended, and what it said when that was not written straight to
     lumi's own output }
   ProgramRan: Boolean;
@@ -2667,6 +2670,9 @@ begin
   if Result then
     Result := Compile(TestingDir + '\testing.fpk', ['-WB' + PackageBase('testing')], LibDir, LibDir, [TestingDir, LibDir], False);
   end;
+  { tests of forms written in JavaScript: over testing and vclscript }
+  if Result then
+    Result := BuildPackage(TestingDir + '\scripttesting.fpk', PackageBase('scripttesting'), [], [LibDir, TestingDir]);
   { design time: each run-time package's registration for a design host's palette, its units then the package
     (image bases from 180000000 up, 16 MB apart) }
   var DesignBase: Int64 := DESIGN_PLACE;
@@ -2723,7 +2729,7 @@ begin
     var LibraryUnits: TStringArray := nil;
     for var LibraryPackage in PlatformPackages do
       if (LibraryPackage <> 'rtl') and (LibraryPackage <> 'rtlwin') and (LibraryPackage <> 'designide') and
-        (LibraryPackage <> 'testing') then
+        (LibraryPackage <> 'testing') and (LibraryPackage <> 'scripttesting') then
         for var PackageDir in ['rtl', 'data', 'net', 'report', 'ai'] do
           if FileExists(PlatformDir + 'source\' + PackageDir + '\' + LibraryPackage + '.fpk') then
             LibraryUnits := LibraryUnits + PackageUnits(PlatformDir + 'source\' + PackageDir + '\' + LibraryPackage + '.fpk');
@@ -3565,6 +3571,22 @@ function RemoveFolder(const AFolder: string): Boolean;
 begin
   Result := True;
   try
+    var Gone := IncludeTrailingPathDelimiter(ExpandFileName(AFolder));
+    if not FileExists(Gone + 'packages.json') then
+    begin
+      { moved or deleted: what it had is not known any more, and lumi lib would stop at it each time }
+      var Known := autofree TStringList.Create;
+      Known.AddStrings(KnownLines(AddedListFile));
+      var Place := Known.IndexOf(Gone);
+      if Place >= 0 then
+      begin
+        Known.Delete(Place);
+        WriteUtf8(AddedListFile, Known.Text);
+        Say('  forgotten: ' + Gone + ' is not there any more. What was built from it stays until the folder is added from ' +
+          'its new place or lumi lib --all');
+        Exit;
+      end;
+    end;
     var Added := ReadAddedFolder(AFolder, PlatformDir);
     var Names := autofree TStringList.Create;
     Names.AddStrings(KnownLines(LibDir + AddedNamesFile));
@@ -4737,6 +4759,14 @@ end;
 
 { Does the project register form files or style sheets? Only then is there
   anything for --formcheck (and only then is the program run for it). }
+{ a test project's program: it uses LumiTests }
+function IsTestProgramFile(const AMain: string): Boolean;
+begin
+  var Lines := autofree TStringList.Create;
+  Lines.LoadFromFile(AMain, TEncoding.UTF8);
+  Result := Pos('lumitests', LowerCase(Lines.Text)) > 0;
+end;
+
 { the language files (data\lang\<code>\*.lang, the IDE's Project > Languages) beside the program, where System.Lang
   reads them; with each, the platform's own texts in that language (data\lang\<code>.lang, read first, so the
   project's win). Called when the build is skipped too: a .lang file is none of its inputs }
@@ -4770,6 +4800,36 @@ begin
   finally
     FindClose(Folder);
   end;
+end;
+
+{ The project's scripts of tests (.lumiproj "testScripts") are listed beside the program, which reads them each time it
+  runs: a script that changed needs no build. Called when the build is skipped too. False: one that is listed is not
+  there, or the project has no tests to run them with }
+function ListTestScripts(const AMain: string): Boolean;
+begin
+  var ListName := ChangeFileExt(OutputExe, '.testscripts');
+  if Length(JStrings(Project, TestScriptsKey)) = 0 then
+  begin
+    if FileExists(ListName) then
+      DeleteFile(ListName);
+    Exit(True);
+  end;
+  Result := IsTestProgramFile(AMain);
+  if not Result then
+    AddDiag(ProjectFileFor(ProjectDir), 0, 0, 'error', 'LUMI0103',
+      '"testScripts" is for a test project, whose program uses LumiTests: this one has none to run them');
+  for var Missing in MissingTestScripts(ProjectDir) do
+  begin
+    AddDiag(ProjectFileFor(ProjectDir), 0, 0, 'error', 'LUMI0103', '"testScripts" lists a script that is not there: ' + Missing);
+    Result := False;
+  end;
+  if not Result then
+    Exit;
+  var Lines := autofree TStringList.Create;
+  for var FileName in ProjectTestScripts(ProjectDir) do
+    Lines.Add(FileName);
+  Lines.WriteBOM := False;
+  Lines.SaveToFile(ListName, TEncoding.UTF8);
 end;
 
 { The files a form file names with file("...") go beside the program, at the
@@ -5505,6 +5565,8 @@ begin
       Taken.Sorted := True;
       Taken.Duplicates := dupIgnore;
       var Paths: TArray<string> := Folders.ToStringArray;
+      { the scripts of tests are read by the program as it runs: one that changed is nothing to build for }
+      var Scripts := ProjectTestScripts(ProjectDir);
       for var Folder in Folders do
       begin
         var Found: TSearchRec;
@@ -5515,6 +5577,8 @@ begin
               not SameText(ExpandFileName(IncludeTrailingPathDelimiter(Folder) + Found.Name), CountedFile)) then
             begin
               var FileName := IncludeTrailingPathDelimiter(Folder) + Found.Name;
+              if NameIn(ExpandFileName(FileName), Scripts) then
+                Continue;
               Files.Add(FileStamp(FileName));
               if IsPascalSource(FileName) then
                 for var Named in SourceFiles.FilesOf(FileName, Paths) do
@@ -5549,9 +5613,11 @@ begin
 end;
 
 { a build that may be skipped: build or run, nothing done around it (--fix, coverage, build events) }
+{ (lumi tests: of a project with scripts, which change without the program) }
 function MaySkipBuild(const ACommand: string): Boolean;
 begin
-  Result := ((ACommand = 'build') or (ACommand = 'run')) and not FixMode and not CoverageMode and
+  Result := ((ACommand = 'build') or (ACommand = 'run') or
+    (ACommand = 'tests') and (Length(JStrings(Project, TestScriptsKey)) > 0)) and not FixMode and not CoverageMode and
     (Length(BuildEventCommands('preBuild')) = 0) and (Length(BuildEventCommands('postBuild')) = 0);
 end;
 
@@ -6271,6 +6337,9 @@ begin
   var HasForms := not SyntaxOnly and (Target = btWin64);
   if HasForms and not FormsHaveTheirClasses then
     Exit(False);
+  { a test program of scripts is linked with what runs them: nothing to remember in its uses }
+  if HasForms and not IsPackage and not IsLibrary and (Length(JStrings(Project, TestScriptsKey)) > 0) and IsTestProgramFile(Main) then
+    PackageForms := PackageForms + ['Testing.Scripts'];
   if HasForms then
     PrepareFormsUnit(Main, if IsPackage then PackageUnits(Main) else nil, PackageForms);
   var FormsArgs: TArray<string> := nil;
@@ -6424,14 +6493,9 @@ begin
   Phase('form files');
   { a test program (LumiTests.RunTests) is not an application: an application's units on its path do not make it
     answer --formcheck }
-  var MainSourceLines := TStringList.Create;
-  var IsTestProgram := False;
-  try
-    MainSourceLines.LoadFromFile(Main);
-    IsTestProgram := Pos('lumitests', LowerCase(MainSourceLines.Text)) > 0;
-  finally
-    MainSourceLines.Free;
-  end;
+  var IsTestProgram := IsTestProgramFile(Main);
+  if not ListTestScripts(Main) then
+    Exit(False);
   if ProjectHasForms and not IsTestProgram then
   begin
     { a library does not run, and keeps its classes to itself: only an ActiveX one is asked for its forms }
@@ -6760,6 +6824,27 @@ begin
   WriteUtf8(OutDir + FailedTestsFile, Known.ToJSON);
 end;
 
+{ the test program, built unless nothing it is made of changed since }
+function BuildTests: Boolean;
+begin
+  if not MaySkipBuild('tests') then
+    Exit(Build);
+  EnterBuild;
+  var Main := ProjectDir + JStr(Project, 'main');
+  var Inputs := InputsFingerprint(Main);
+  if not BuildsAnew and TakeUpToDate(Inputs) then
+  begin
+    Say('  up to date');
+    CopyLanguageFiles;
+    BuildSkipped := True;
+    Exit(ListTestScripts(Main));
+  end;
+  DeleteFile(DcuDir + UpToDateFile);
+  Result := Build;
+  if Result and (ErrorCount = 0) then
+    SaveUpToDate(Inputs);
+end;
+
 function UnitTests: Boolean;
 var
   Output: string;
@@ -6790,7 +6875,7 @@ begin
   SaveFailedTests(FailedNow);
   var RanNames: TArray<string> := nil;
 
-  Result := Build;
+  Result := BuildTests;
   { a test may take long, and may build this project itself }
   LeaveBuild;
   if not Result then
@@ -6886,7 +6971,13 @@ begin
           FailedNow.Names := FailedNow.Names + [Name];
         var UnitFile := UnitFileOf(Event.S['unit']);
         var TestLine := 0;
-        if UnitFile = '' then
+        { a test a script describes }
+        if Event.S['file'] <> '' then
+        begin
+          UnitFile := Event.S['file'];
+          TestLine := Event.I['fileLine'];
+        end
+        else if UnitFile = '' then
           UnitFile := ProjectDir
         else if (Status <> 'pass') or (Event.Contains('asserts') and (Event.I['asserts'] = 0)) or
           Event.Contains('steps') then
@@ -6899,9 +6990,9 @@ begin
             Inc(Errors);
           Item := Item + Format('<%s message="%s"/>', [if Status = 'fail' then 'failure' else 'error', XmlText(Event.S['message'])]);
           { each of its failures at its line: the one the program gives, else the test method's own }
-          var Tell := procedure(const AMessage, AUnit, ARaisedIn: string; ALine: Integer; AIsError: Boolean)
+          var Tell := procedure(const AMessage, AUnit, AFile, ARaisedIn: string; ALine: Integer; AIsError: Boolean)
             begin
-              var FileName := if AUnit <> '' then UnitFileOf(AUnit) else '';
+              var FileName := if AFile <> '' then AFile else if AUnit <> '' then UnitFileOf(AUnit) else '';
               var IsKnown := (FileName <> '') and (ALine > 0);
               if not IsKnown then
                 FileName := UnitFile;
@@ -6919,11 +7010,11 @@ begin
             for var I := 0 to Event.A['failures'].Count - 1 do
             begin
               var Failure := Event.A['failures'].O[I];
-              Tell((if Failure.S['step'] <> '' then Failure.S['step'] + ': ' else '') + Failure.S['message'], Failure.S['unit'],
+              Tell((if Failure.S['step'] <> '' then Failure.S['step'] + ': ' else '') + Failure.S['message'], Failure.S['unit'], Failure.S['file'],
                 Failure.S['raisedIn'], Failure.I['line'], Failure.B['error']);
             end
           else
-            Tell(Event.S['message'], if Event.S['lineUnit'] <> '' then Event.S['lineUnit'] else Event.S['unit'], '', Event.I['line'],
+            Tell(Event.S['message'], if Event.S['lineUnit'] <> '' then Event.S['lineUnit'] else Event.S['unit'], '', '', Event.I['line'],
               Status = 'error');
         end
         else if Status = 'ignored' then
@@ -6949,6 +7040,9 @@ begin
     else if Run = 0 then
       AddDiag(OutputExe, 0, 0, 'error', 'LUMI0012', 'no tests ran (is this a test project? its program uses LumiTests)');
     CheckForgottenTestUnits;
+    for var FileName in UnlistedTestScripts(ProjectDir) do
+      AddDiag(FileName, 1, 1, 'warning', 'LUMI0104', Format('the tests of %s do not run: the project does not list it in "testScripts"',
+        [ExtractFileName(FileName)]));
     TestsFailed := (Failed + Errors > 0) or (Run = 0) or (Unfinished <> '');
     TestsOutput := JsonObjectOf(['run', Run, 'failed', Failed, 'errors', Errors, 'ignored', Skipped]);
     if Unfinished <> '' then
@@ -11350,7 +11444,7 @@ begin
   end;
 end;
 
-{ lumi add form|frame|datamodule|dialog|unit|test <Name> [project] : into the project that is there }
+{ lumi add form|frame|datamodule|dialog|unit|test|testscript <Name> [project] : into the project that is there }
 procedure AddCommand;
 begin
   var Kind := '';
@@ -11392,7 +11486,7 @@ begin
     Folder := ExtractFilePath(ExpandFileName(Folder));
   try
     if Name = '' then
-      raise Exception.Create('lumi add form|frame|datamodule|dialog|unit|test <Name> [project]');
+      raise Exception.Create('lumi add form|frame|datamodule|dialog|unit|test|testscript <Name> [project]');
     if Folder = '' then
       Folder := GetCurrentDir;
     { a dialog from the object repository: the user's items, then the shipped ones }
@@ -12762,7 +12856,9 @@ begin
     Phase('');
     FindOrigin(Command);
     Phase('origin');
-    var MaySkip := MaySkipBuild(Command);
+    BuildsAnew := Rebuild;
+    { lumi tests looks at it itself (BuildTests): its tests run all the same }
+    var MaySkip := (Command <> 'tests') and MaySkipBuild(Command);
     var Inputs := if MaySkip then InputsFingerprint(ProjectDir + JStr(Project, 'main')) else '';
     Phase('inputs');
     var Skipped := MaySkip and not Rebuild and TakeUpToDate(Inputs);
@@ -12771,12 +12867,13 @@ begin
       Say('  up to date');
       CopyLanguageFiles;
       BuildSkipped := True;
-      Ok := True;
+      Ok := ListTestScripts(ProjectDir + JStr(Project, 'main'));
     end
     else
     begin
       { a build that fails, or one of another kind, leaves no record: the next one builds }
-      DeleteFile(DcuDir + UpToDateFile);
+      if (Command <> 'tests') or not MaySkipBuild(Command) then
+        DeleteFile(DcuDir + UpToDateFile);
       { the symbol index: read again when a diagnostic asks (DeclaringUnits) - the project's files may have changed }
       FreeAndNil(Symbols);
 

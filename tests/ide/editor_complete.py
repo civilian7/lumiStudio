@@ -1,5 +1,5 @@
 r"""Code completion with real keys (user 2026-12-07: implement the editor's completion; accepting with Enter hung,
-an item made with Default had snippet 0). On a copy of ..\samples\customers: "Customers." lists TRestDataSet's members,
+an item made with Default had snippet 0). On a copy of ..\samples\database\customers: "Customers." lists TRestDataSet's members,
 "OpenA" + Ctrl+Space then Enter writes "Customers.OpenAsync". The IDE in front before every key, else stop.
   python -I editor_complete.py <bin folder> <out folder>"""
 import ctypes, json, os, shutil, subprocess, sys, time
@@ -12,7 +12,7 @@ root = os.path.dirname(bindir)
 os.makedirs(outdir, exist_ok=True)
 project = os.path.join(outdir, 'customers')
 shutil.rmtree(project, ignore_errors=True)
-shutil.copytree(os.path.join(os.path.dirname(root), 'samples', 'customers'), project, ignore=shutil.ignore_patterns('out'))
+shutil.copytree(os.path.join(os.path.dirname(root), 'samples', 'database', 'customers'), project, ignore=shutil.ignore_patterns('out'))
 unit = os.path.join(project, 'CustomerForm.pas')
 env = dict(os.environ)
 env['PATH'] = bindir + ';' + env['PATH']

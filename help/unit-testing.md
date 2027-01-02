@@ -165,6 +165,89 @@ for var Name in ['a.xml', 'b.xml'] do
 
 경고를 오류로 바꾸려면 프로젝트 파일에 `"warningsAsErrors": ["LUMI0097", "LUMI0099"]`처럼 코드를 적습니다. `LUMI4021`은 `"lint": {"errors": ["testNotRun"]}`로 적습니다. 힌트와 경고를 숨긴 프로젝트에서도 이 네 경고는 보입니다. 다른 유닛에서 등록하는 클래스는 그 줄에 `// lumi:ignore LUMI4021 이유`를 답니다.
 
+## JavaScript로 폼 테스트하기
+
+폼에서 수량을 입력하고 버튼을 누른 뒤 합계가 맞는지 확인하는 과정을 `*.test.js` 파일에 작성할 수 있습니다. 스크립트만 수정하면 다음 실행 때 테스트 프로그램을 다시 빌드하지 않습니다.
+
+1. LumiTests 테스트 프로젝트의 `.lumiproj`에서 `paths`에 테스트할 폼 유닛이 있는 폴더를 포함합니다.
+2. 테스트 프로젝트 폴더에서 `lumi add testscript OrderForm`을 실행합니다. `OrderForm.test.js`가 생성되고 프로젝트에 등록됩니다.
+3. IDE 프로젝트 트리의 **테스트 스크립트**에서 파일을 엽니다. 테스트 패널에서도 해당 테스트의 스크립트를 열 수 있습니다.
+4. 아래 예제의 폼 클래스와 컴포넌트 이름을 실제 폼에 맞게 바꾸고 저장합니다. 테스트 프로젝트 폴더에서 `lumi tests .`을 실행합니다.
+
+```javascript
+useForm('TOrderForm');
+
+test('order total', () => {
+  edtQty.Text = '3';
+  btnAdd.click();
+  Check.Equal('3,000', lblSum.Caption);
+});
+
+test('save order', () => {
+  btnSave.click();
+  Eventually(() => lblState.Caption === 'saved');
+});
+
+test('cancel order');
+```
+
+`useForm`에는 폼의 클래스 이름을 지정합니다. 테스트마다 폼을 새로 만들어 표시하고 스크립트도 다시 읽으므로 앞 테스트의 입력값과 변수는 남지 않습니다. 폼과 컴포넌트는 `test` 함수 안에서만 사용할 수 있습니다.
+
+- `Check.Equal`은 기댓값, 실제 값 순으로 비교합니다. 숫자 `3`과 문자열 `'3'`은 다릅니다.
+- 저장 결과가 늦게 표시되면 `Eventually`로 기다립니다. 화면 이벤트를 처리하면서 조건이 참이 되는지 기본 5초 동안 확인합니다. 두 번째 인수는 제한 시간(밀리초)입니다. `async` 테스트는 지원하지 않습니다.
+- 본문이 없는 `test('cancel order')`는 아직 작성하지 않은 테스트로 표시되고 실행에서 제외됩니다.
+
+### 기존 스크립트 등록하기
+
+테스트 프로젝트의 `.lumiproj`에 `"testScripts": ["OrderForm.test.js", "more"]`처럼 파일이나 폴더를 등록합니다. 같은 폴더의 스크립트를 모두 등록하려면 `"testScripts": ["*.test.js"]` 패턴을 사용할 수 있습니다.
+
+| 메시지 | 확인할 내용 |
+|---|---|
+| `LUMI0103` 오류 | 등록한 파일이 있는지, `testScripts`를 테스트 프로젝트에 지정했는지 확인합니다. |
+| `LUMI0104` 경고 | 등록하지 않은 스크립트가 있습니다. 실행할 파일을 `testScripts`에 추가합니다. |
+
+## 모달 창에 자동으로 답하기
+
+**창을 여는 버튼을 클릭하기 전에** 응답을 등록합니다. 다음은 별도 파일 `Desk.test.js`에서 삭제를 승인하고 고객 입력 폼에 이름을 입력하는 두 가지 테스트입니다.
+
+```javascript
+useForm('TDeskForm');
+
+test('delete order', () => {
+  Modal.Answer('Delete the order?', 'yes');
+  btnDelete.click();
+  Check.Equal('deleted', lblState.Caption);
+});
+
+test('enter customer', () => {
+  Modal.Answer('TCustomerDialog', dialog => {
+    dialog.edtName.Text = 'Kim';
+    dialog.btnOk.click();
+  });
+  btnCustomer.click();
+  Check.Equal('Kim', lblState.Caption);
+});
+```
+
+`Modal.Answer`는 폼 클래스 이름, 창 제목 전체 또는 창에 표시된 문구의 일부로 대상을 찾습니다. 응답은 조건에 맞는 첫 번째 창에 한 번만 사용합니다. 창 안에서 다른 창이 열리면 그 창의 응답도 미리 등록하세요. 파일 선택에는 `Modal.AnswerFile('C:\\orders\\1.csv')`를 사용합니다.
+
+### Pascal에서 Testing.Modal 사용하기
+
+테스트 유닛의 `uses`에 `Testing.Modal`을 추가하고 메인 스레드에서 실행하세요. 다음은 삭제 확인 창과 파일 선택 창에 차례로 답하는 예입니다.
+
+```pascal
+Modal.Answer('Delete the order?', mrYes);
+Form.btnDelete.Click;
+Modal.AnswerFile(['C:\orders\1.csv']);
+Form.btnImport.Click;
+```
+
+`Modal.AnswerFile([])`은 파일 선택을 취소합니다. Pascal에서는 첫 응답을 등록할 때부터 테스트가 끝날 때까지 창을 감시합니다. 창이 열리지 않아야 하는 테스트에서는 `Modal.Watch`를 먼저 호출하세요.
+
+**실패 조건**은 응답을 준비하지 않은 창이 열리거나, 응답 후 5초가 지나도 창이 닫히지 않거나, 테스트 종료 시 사용하지 않은 응답이 남는 경우입니다. 기존 `TTestCase`에서는 남은 응답을 보고하지 않습니다.
+
+`ShowModal`, `MessageDlg`, `ShowMessage`, `InputQuery`, `Application.MessageBox`, `TInlineDialog`와 파일 대화상자를 지원합니다. 프로그램이 Windows API의 `MessageBoxW` 등을 직접 호출하면 자동으로 응답할 수 없습니다.
+
 ## 창을 여는 테스트
 
 폼의 이벤트에서 처리하지 않은 예외가 나면 오류 창을 띄우지 않고 실행 중인 테스트의 오류로 기록합니다. 모달 폼이 떠 있으면 닫고 다음 테스트로 넘어갑니다. 테스트가 `Application.OnException`을 지정했으면 그 이벤트를 부르고, 오류 창 자체를 테스트할 때는 `Test.ExpectErrorWindow`를 먼저 부릅니다.

@@ -1,0 +1,4 @@
+{
+  "main": "ModalTest.fpr",
+  "paths": ["../scripts/app"]
+}
