@@ -118,6 +118,13 @@ bin\lumi api <TType | TType.Member | Routine> [--examples=n] [--brief]
                                    api.lookup without the IDE; the current folder's project is searched too);
                                    --brief: without inherited names and examples
 bin\lumi api --search <word> ...   the types, members and routines whose name or comment has the words
+bin\lumi hierarchy <TType | TType.Member> [--depth=n] [--json]
+                                   show ancestors and a tree of descendants in the current project and platform.
+                                   For an interface, find implementing classes. For a member, inspect each declaration,
+                                   its visibility, directives (virtual, override, reintroduce) and calls to inherited.
+                                   --depth=n shows n levels below the type. By default, include complete levels up to
+                                   150 descendants. Empty classes private to a unit are counted separately by number.
+                                   --json returns one JSON object. The corresponding MCP tool is lumi_hierarchy.
 bin\lumi form schema [Class[.Property] ...] [--brief]
                                    what a form file may set (collection items' classes too)
 bin\lumi form shot <File.form ...> [--out=folder] [--size=WxH] [--dark]
