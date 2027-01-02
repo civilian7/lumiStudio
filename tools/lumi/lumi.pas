@@ -251,8 +251,8 @@ var
   { Delphi's Project Options in .lumiproj: "optimization" 0..4 (-O1..-O4; else "optimize" is -O2), the run-time
     checks "rangeChecks" (-Cr), "overflowChecks" (-Co), "ioChecks" (-Ci), "stackChecks" (-Ct), "assertions" (-Sa);
     "hideHints", "hideWarnings" (left out of the report), "disabledMessages" (-vm: their numbers); the linker's
-    "mapFile" (-Xm), "stripSymbols" (-Xs), "stackSize" (-Cs, bytes; 0 the default). No smart linking: -CX made
-    the library's units compile again in the project (Delphi has no such option: it always links smartly) }
+    "mapFile" (-Xm), "stripSymbols" (-Xs), "stackSize" (-Cs, bytes; 0 the default). There is no option for smart
+    linking: routines nothing uses are always left out }
   ProjectOptimization: Integer;
   ProjectRangeChecks, ProjectOverflowChecks, ProjectIOChecks, ProjectStackChecks, ProjectAssertions: Boolean;
   ProjectHideHints, ProjectHideWarnings: Boolean;
@@ -261,6 +261,8 @@ var
     one message, so lumi makes such a warning or hint an error as it takes it, and the build fails) }
   ProjectWarningsAsErrors: TStringArray;
   ProjectMapFile, ProjectStripSymbols: Boolean;
+  { "publishedRttiOnly" (-XN): no RTTI of public, protected and private methods, whatever the program reads }
+  ProjectPublishedRttiOnly: Boolean;
   { "debugFile": the program's debug information in <program>.dbg beside it, not in the program: what is handed on
     tells nothing, and lumi dbg lines finds a report's lines in the .dbg }
   ProjectDebugFile: Boolean;
@@ -1143,6 +1145,8 @@ begin
       end;
       if ProjectMapFile then
         Args.Add('-Xm');
+      if ProjectPublishedRttiOnly then
+        Args.Add('-XN');
       if ProjectStripSymbols then
         Args.Add('-Xs');
       if ProjectStackSize > 0 then
@@ -4170,6 +4174,7 @@ begin
   ProjectAppType := LowerCase(Trim(JStr(Project, 'appType')));
   ProjectImageBase := Trim(JStr(Project, 'imageBase')).Replace('$', '').Replace('0x', '', [rfIgnoreCase]);
   ProjectMapFile := JFlag(Project, 'mapFile', False);
+  ProjectPublishedRttiOnly := JFlag(Project, 'publishedRttiOnly', False);
   ProjectStripSymbols := JFlag(Project, 'stripSymbols', False);
   { a package's units come without the platform's, and the IDE loads it as it is }
   ProjectDebugFile := not ProjectStripSymbols and not IsPackageFileName(JStr(Project, 'main')) and

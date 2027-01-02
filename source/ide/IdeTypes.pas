@@ -68,6 +68,8 @@ type
     MapFile, StripSymbols, RuntimePackages: Boolean;
     { the debug information in <program>.dbg beside the program (.lumiproj "debugFile") }
     DebugFile: Boolean;
+    { RTTI of published members only (.lumiproj "publishedRttiOnly") }
+    NoRtti: Boolean;
     { d7studio's exception report: <program>.crash.txt on an unhandled exception (System.ExceptionReport) }
     ReportExceptions: Boolean;
     StackSize: Integer;

@@ -504,6 +504,8 @@ unit System.TypInfo;
       record
       private
         Function GetMethod(Index: Word): PVmtMethodExEntry;
+        { GetMethod without MethodRttiUsed }
+        Function EntryAt(Index: Word): PVmtMethodExEntry;
       public
         // LegacyCount,Count1: Word;
         Count: Word;
@@ -657,6 +659,8 @@ unit System.TypInfo;
       record
       private
         Function GetMethod(Index: Word): PRecMethodExEntry;
+        { GetMethod without MethodRttiUsed }
+        Function EntryAt(Index: Word): PRecMethodExEntry;
       public
         // LegacyCount,Count1: Word;
         Count: Word;
@@ -1181,6 +1185,21 @@ Function GetMethodList(TypeInfo: PTypeInfo; out MethodList: PRecordMethodInfoTab
 Function GetMethodList(TypeInfo: PTypeInfo; out MethodList: PRecordMethodInfoTable; Visibilities : TVisibilityClasses = []): longint;
 Function GetRecordMethodList(aRecord: PRecordData; Out MethodList: PRecordMethodInfoTable; Visibilities : TVisibilityClasses = []) : Integer;
 
+
+{ The published methods of AClass, inherited ones too, into a list for FreeMem; their number. Unlike GetMethodList it
+  does not make the linker keep the RTTI of public methods in the program. }
+Function GetPublishedMethodList(AClass: TClass; out MethodList: PExtendedMethodInfoTable): Integer;
+
+{ For System.Rtti: GetMethodList without telling the linker that the program reads the RTTI of methods. Whoever calls
+  these sets MethodRttiUsed on the way, in a routine that is in the program only when it is called. }
+Function ReadMethodList(TypeInfo: PTypeInfo; out MethodList: PExtendedMethodInfoTable): Integer;
+Function ReadMethodList(TypeInfo: PTypeInfo; out MethodList: PRecordMethodInfoTable): Integer;
+
+var
+  { Set wherever the RTTI of methods is read. The linker looks at whether the program has code that sets it: without
+    such code it takes the entries of methods that are not published out of the RTTI, and a method nothing calls out
+    of the program. "publishedRttiOnly": true of a project (-XN) takes them out in any case. }
+  MethodRttiUsed: Boolean; public name 'FPC_METHOD_RTTI_USED';
 
 // Property information routines.
 Function IsReadableProp(PropInfo : PPropInfo) : Boolean;
@@ -2390,7 +2409,7 @@ begin
   Result:=GetRecordMethodInfos(aRecord,MethodList,Visibilities)
 end;
 
-Function GetClassMethodInfos(aClassData: PClassData; MethodList: PExtendedMethodInfoTable; Visibilities: TVisibilityClasses; IncludeInherited : Boolean): Integer;
+Function ReadClassMethodInfos(aClassData: PClassData; MethodList: PExtendedMethodInfoTable; Visibilities: TVisibilityClasses; IncludeInherited : Boolean): Integer;
 
 
 var
@@ -2408,7 +2427,7 @@ begin
       begin
       For I:=0 to MethodTable^.Count-1 do
         begin
-        MethodEntry:=MethodTable^.Method[i];
+        MethodEntry:=MethodTable^.EntryAt(i);
         if ([]=Visibilities) or (MethodEntry^.MethodVisibility in Visibilities) then
           begin
           if Assigned(MethodList) then
@@ -2424,6 +2443,35 @@ begin
       aClassData:=PClassData(GetTypeData(aClassData^.Parent^)); ;
     end;
 
+end;
+
+Function GetClassMethodInfos(aClassData: PClassData; MethodList: PExtendedMethodInfoTable; Visibilities: TVisibilityClasses; IncludeInherited : Boolean): Integer;
+
+begin
+  MethodRttiUsed:=True;
+  Result:=ReadClassMethodInfos(aClassData,MethodList,Visibilities,IncludeInherited);
+end;
+
+Function GetPublishedMethodList(AClass: TClass; out MethodList: PExtendedMethodInfoTable): Integer;
+
+Var
+  aData : PClassData;
+
+begin
+  aData:=PClassData(GetTypeData(PTypeInfo(AClass.ClassInfo)));
+  MethodList:=GetMem(ReadClassMethodInfos(aData,Nil,[vcPublished],True)*SizeOf(Pointer));
+  Result:=ReadClassMethodInfos(aData,MethodList,[vcPublished],True);
+end;
+
+Function ReadMethodList(TypeInfo: PTypeInfo; out MethodList: PExtendedMethodInfoTable): Integer;
+
+Var
+  aData : PClassData;
+
+begin
+  aData:=PClassData(GetTypeData(TypeInfo));
+  MethodList:=GetMem(ReadClassMethodInfos(aData,Nil,[],False)*SizeOf(Pointer));
+  Result:=ReadClassMethodInfos(aData,MethodList,[],False);
 end;
 
 Function GetMethodInfos(aClass: TClass; MethodList: PExtendedMethodInfoTable; Visibilities: TVisibilityClasses; IncludeInherited : Boolean = True): Integer;
@@ -2572,7 +2620,7 @@ begin
 end;
 
 
-Function GetRecordMethodInfos(aRecordData: PRecordData; MethodList: PRecordMethodInfoTable; Visibilities: TVisibilityClasses): Integer;
+Function ReadRecordMethodInfos(aRecordData: PRecordData; MethodList: PRecordMethodInfoTable; Visibilities: TVisibilityClasses): Integer;
 
 
 var
@@ -2589,7 +2637,7 @@ begin
     Exit;
   For I:=0 to MethodTable^.Count-1 do
     begin
-    MethodEntry:=MethodTable^.Method[i];
+    MethodEntry:=MethodTable^.EntryAt(i);
     if ([]=Visibilities) or (MethodEntry^.MethodVisibility in Visibilities) then
       begin
       if Assigned(MethodList) then
@@ -2597,6 +2645,24 @@ begin
       Inc(Result);
       end;
     end;
+end;
+
+Function GetRecordMethodInfos(aRecordData: PRecordData; MethodList: PRecordMethodInfoTable; Visibilities: TVisibilityClasses): Integer;
+
+begin
+  MethodRttiUsed:=True;
+  Result:=ReadRecordMethodInfos(aRecordData,MethodList,Visibilities);
+end;
+
+Function ReadMethodList(TypeInfo: PTypeInfo; out MethodList: PRecordMethodInfoTable): Integer;
+
+Var
+  aData : PRecordData;
+
+begin
+  aData:=PRecordData(GetTypeData(TypeInfo));
+  MethodList:=GetMem(ReadRecordMethodInfos(aData,Nil,[])*SizeOf(Pointer));
+  Result:=ReadRecordMethodInfos(aData,MethodList,[]);
 end;
 
 Function GetRecordMethodList(aRecord: PRecordData; out MethodList: PRecordMethodInfoTable; Visibilities: TVisibilityClasses
@@ -4321,6 +4387,12 @@ end;
 { TVmtMethodExTable }
 
 function TVmtMethodExTable.GetMethod(Index: Word): PVmtMethodExEntry;
+begin
+  MethodRttiUsed := True;
+  Result := EntryAt(Index);
+end;
+
+function TVmtMethodExTable.EntryAt(Index: Word): PVmtMethodExEntry;
 
 var
   Arr : PVmtMethodExEntryArray;
@@ -4344,6 +4416,12 @@ end;
 { TRecMethodExTable }
 
 function TRecMethodExTable.GetMethod(Index: Word): PRecMethodExEntry;
+begin
+  MethodRttiUsed := True;
+  Result := EntryAt(Index);
+end;
+
+function TRecMethodExTable.EntryAt(Index: Word): PRecMethodExEntry;
 
 begin
   if (Index >= Count) then
@@ -4372,7 +4450,7 @@ begin
   if MT^.Count=0 then
     Result:=PPropDataEx(aligntoptr(PByte(@(MT^.Count))+SizeOf(Word)))
   else
-    Result:=PPropDataEx(MT^.Method[MT^.Count-1]^.Tail);
+    Result:=PPropDataEx(MT^.EntryAt(MT^.Count-1)^.Tail);
 end;
 
 function TRecordData.GetExtendedFieldCount: Longint;

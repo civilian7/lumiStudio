@@ -391,6 +391,10 @@ type
     function GetTypeKind: TTypeKind; virtual;
     function GetTypeSize: integer; virtual;
     function GetBaseType: TRttiType; virtual;
+    { What GetDeclaredMethods and GetMethods return. They are virtual, so in every program with a TRttiType; the
+      public ones are not, and tell the linker that the RTTI of methods is read (MethodRttiUsed). }
+    function DoGetDeclaredMethods: TRttiMethodArray; virtual;
+    function DoGetMethods: TRttiMethodArray; virtual;
   public
     constructor Create(ATypeInfo : PTypeInfo);
     constructor Create(ATypeInfo : PTypeInfo; aUsePublishedOnly : Boolean);
@@ -398,7 +402,7 @@ type
     function GetAttributes: TCustomAttributeArray; override;
     function GetFields: TRttiFieldArray; virtual;
     function GetField(const aName: String): TRttiField; virtual;
-    function GetDeclaredMethods: TRttiMethodArray; virtual;
+    function GetDeclaredMethods: TRttiMethodArray;
     function GetDeclaredFields: TRttiFieldArray; virtual;
     function GetDeclaredProperties: TRttiPropertyArray; virtual;
     function GetDeclaredIndexedProperties: TRttiIndexedPropertyArray; virtual;
@@ -406,10 +410,13 @@ type
     function GetProperties: TRttiPropertyArray; virtual;
     function GetIndexedProperty(const AName: string): TRttiIndexedProperty; virtual;
     function GetIndexedProperties: TRttiIndexedPropertyArray; virtual;
-    function GetMethods: TRttiMethodArray; virtual; overload;
-    function GetMethods(const aName: string): TRttiMethodArray; overload; virtual;
-    function GetMethod(const aName: String): TRttiMethod; virtual;
-    function GetMethod(aCodeAddress: CodePointer): TRttiMethod; overload; virtual;
+    { The methods with RTTI, inherited ones after the type's own. A program that calls this, GetMethod or
+      GetDeclaredMethods keeps every public method of every class it uses, so it is larger than one that does not.
+      Unlike Delphi: a project with "publishedRttiOnly": true finds published methods only. }
+    function GetMethods: TRttiMethodArray; overload;
+    function GetMethods(const aName: string): TRttiMethodArray; overload;
+    function GetMethod(const aName: String): TRttiMethod; overload;
+    function GetMethod(aCodeAddress: CodePointer): TRttiMethod; overload;
     function ToString : RTLString; override;
     property IsInstance: boolean read GetIsInstance;
     property IsManaged: boolean read GetIsManaged;
@@ -780,6 +787,9 @@ type
     function CreateImplementation(aUserData: Pointer; aCallback: TMethodImplementationCallback): TMethodImplementation;
   end;
 
+  { no RTTI of its own: that of ReadMethod would keep GetMethod, and so the RTTI of methods, in every program }
+  {$PUSH}
+  {$RTTI EXPLICIT METHODS([]) PROPERTIES([]) FIELDS([])}
   TRttiIndexedProperty = class(TRttiMember)
   private
     FPropInfo: PPropInfo;
@@ -796,8 +806,9 @@ type
     function GetPropertyType: TRttiType; virtual;
     function GetIsReadable: Boolean; virtual;
     function GetIsWritable: Boolean; virtual;
-    function GetReadMethod: TRttiMethod; virtual;
-    function GetWriteMethod: TRttiMethod; virtual;
+    { not virtual: in the VMT they would keep GetMethod too }
+    function GetReadMethod: TRttiMethod;
+    function GetWriteMethod: TRttiMethod;
     function GetReadProc: CodePointer; virtual;
     function GetWriteProc: CodePointer; virtual;
     procedure ResolveIndexParams;
@@ -824,6 +835,7 @@ type
     property ReadProc: CodePointer read GetReadProc;
     property WriteProc: CodePointer read GetWriteProc;
   end;
+  {$POP}
 
   TRttiStructuredType = class(TRttiType)
 
@@ -854,7 +866,7 @@ type
     property GUIDStr: String read GetGUIDStr;
     property IntfFlags: TIntfFlags read GetIntfFlags;
     property IntfType: TInterfaceType read GetIntfType;
-    function GetDeclaredMethods: TRttiMethodArray; override;
+    function DoGetDeclaredMethods: TRttiMethodArray; override;
   end;
 
   { TRttiInstanceType }
@@ -882,7 +894,7 @@ type
     function GetBaseType: TRttiType; override;
   public
     function GetDeclaredFields: TRttiFieldArray; override;
-    function GetDeclaredMethods: TRttiMethodArray; override;
+    function DoGetDeclaredMethods: TRttiMethodArray; override;
     function GetDeclaredProperties: TRttiPropertyArray; override;
     function GetDeclaredIndexedProperties: TRttiIndexedPropertyArray; override;
     property MetaClassType: TClass read GetMetaClassType;
@@ -912,10 +924,10 @@ type
     function GetTypeSize: Integer; override;
   public
     function GetFields : TRttiFieldArray; override;
-    function GetMethods: TRttiMethodArray; override;
+    function DoGetMethods: TRttiMethodArray; override;
     function GetProperties: TRttiPropertyArray; override;
     function GetDeclaredFields: TRttiFieldArray; override;
-    function GetDeclaredMethods: TRttiMethodArray; override;
+    function DoGetDeclaredMethods: TRttiMethodArray; override;
     function GetDeclaredProperties: TRttiPropertyArray; override;
     function GetDeclaredIndexedProperties: TRttiIndexedPropertyArray; override;
     function GetAttributes: TCustomAttributeArray; override;
@@ -6577,7 +6589,7 @@ begin
   Result := GUIDToString(GUID);
 end;
 
-function TRttiInterfaceType.GetDeclaredMethods: specialize TArray<TRttiMethod>;
+function TRttiInterfaceType.DoGetDeclaredMethods: specialize TArray<TRttiMethod>;
 var
   methtable: PIntfMethodTable;
   count, index: Word;
@@ -6853,7 +6865,7 @@ begin
   tbl:=Nil;
   Ctx:=TRttiContext.Create(FUsePublishedOnly);
   try
-    Len:=GetMethodList(FTypeInfo,Tbl,[],False);
+    Len:=ReadMethodList(FTypeInfo,Tbl);
     if not FUsePublishedOnly then
       aCount:=Len
     else
@@ -6902,7 +6914,7 @@ begin
   Result:=FDeclaredFields;
 end;
 
-function TRttiInstanceType.GetDeclaredMethods: TRttiMethodArray;
+function TRttiInstanceType.DoGetDeclaredMethods: TRttiMethodArray;
 begin
   if not FMethodsResolved then
   begin
@@ -6923,9 +6935,9 @@ end;
 
 { TRttiRecordType }
 
-function TRttiRecordType.GetMethods: TRttiMethodArray;
+function TRttiRecordType.DoGetMethods: TRttiMethodArray;
 begin
-  Result:=GetDeclaredMethods;
+  Result:=DoGetDeclaredMethods;
 end;
 
 function TRttiRecordType.GetIsRecord: boolean;
@@ -6981,7 +6993,7 @@ begin
     FMethodsResolved:=True;
     exit;
   end;
-  aCount:=GetMethodList(FTypeInfo,Tbl,[]);
+  aCount:=ReadMethodList(FTypeInfo,Tbl);
   try
     if aCount=0 then
     begin
@@ -7135,7 +7147,7 @@ begin
   Result:=FDeclaredFields;
 end;
 
-function TRttiRecordType.GetDeclaredMethods: TRttiMethodArray;
+function TRttiRecordType.DoGetDeclaredMethods: TRttiMethodArray;
 begin
   If not FMethodsResolved then
   begin
@@ -8122,6 +8134,12 @@ begin
 end;
 
 function TRttiType.GetMethods: TRttiMethodArray;
+begin
+  MethodRttiUsed := True;
+  Result := DoGetMethods;
+end;
+
+function TRttiType.DoGetMethods: TRttiMethodArray;
 var
   parentmethods, selfmethods: TRttiMethodArray;
   parent: TRttiType;
@@ -8129,11 +8147,11 @@ begin
   if Assigned(fMethods) then
     Exit(fMethods);
 
-  selfmethods := GetDeclaredMethods;
+  selfmethods := DoGetDeclaredMethods;
 
   parent := GetBaseType;
   if Assigned(parent) then begin
-    parentmethods := parent.GetMethods;
+    parentmethods := parent.DoGetMethods;
   end;
 
   fMethods := Concat(selfmethods, parentmethods);
@@ -8190,6 +8208,12 @@ begin
 end;
 
 function TRttiType.GetDeclaredMethods: TRttiMethodArray;
+begin
+  MethodRttiUsed := True;
+  Result := DoGetDeclaredMethods;
+end;
+
+function TRttiType.DoGetDeclaredMethods: TRttiMethodArray;
 begin
   Result := Nil;
 end;
@@ -8437,7 +8461,7 @@ var
 begin
   I:=0;
   M:=Nil;
-  Methods:=FIntfRTTI.GetMethods;
+  Methods:=FIntfRTTI.DoGetMethods;
   len:=Length(Methods);
   // Find our method.
   // Quick check
@@ -8597,7 +8621,7 @@ begin
 
   SetLength(fImpls, count);
 
-  methods := t.GetMethods;
+  methods := t.DoGetMethods;
   for m in methods do begin
     if m.VirtualIndex > High(fImpls) + Length(fThunks) then
       raise ERtti.CreateFmt(SErrVirtIntfInvalidVirtIdx, [aPIID^.Name, m.Name, m.VirtualIndex]);

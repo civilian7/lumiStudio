@@ -276,7 +276,7 @@ begin
   AWanted := '';
   AGiven := '';
   var Methods: PExtendedMethodInfoTable := nil;
-  var MethodCount := GetMethodList(AClass, Methods, [vcPublished], True);
+  var MethodCount := GetPublishedMethodList(AClass, Methods);
   if MethodCount <= 0 then
     Exit;
   try

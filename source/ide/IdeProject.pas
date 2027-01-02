@@ -1543,6 +1543,7 @@ begin
     Result.MapFile := Flag('mapFile');
     Result.StripSymbols := Flag('stripSymbols');
     Result.DebugFile := Flag('debugFile');
+    Result.NoRtti := Flag('publishedRttiOnly');
     Result.ReportExceptions := Flag('reportExceptions');
     Result.RuntimePackages := Flag('runtimePackages');
     Result.StackSize := if Has('stackSize') then Max(0, Doc('stackSize').I['stackSize']) else 0;
@@ -1873,6 +1874,7 @@ begin
     SetFlag('mapFile', ADetails.MapFile, ADetails.MapFile = Base.MapFile);
     SetFlag('stripSymbols', ADetails.StripSymbols, ADetails.StripSymbols = Base.StripSymbols);
     SetFlag('debugFile', ADetails.DebugFile, ADetails.DebugFile = Base.DebugFile);
+    SetFlag('publishedRttiOnly', ADetails.NoRtti, ADetails.NoRtti = Base.NoRtti);
     SetFlag('reportExceptions', ADetails.ReportExceptions, ADetails.ReportExceptions = Base.ReportExceptions);
     SetFlag('runtimePackages', ADetails.RuntimePackages, ADetails.RuntimePackages = Base.RuntimePackages);
     SetNumber('stackSize', ADetails.StackSize, ADetails.StackSize = Base.StackSize);
