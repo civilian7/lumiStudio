@@ -104,6 +104,7 @@ type
   private
     FCloseHoverIndex: Integer;
     FHoverIndex: Integer;
+    FShowActiveAccent: Boolean;
     FShowCloseButton: Boolean;
     FShowFocusRect: Boolean;
     FTabHeight: Integer;
@@ -125,6 +126,7 @@ type
     FOnChanging: TTabChangingEvent;
     FOnCloseTab: TTabCloseEvent;
     procedure SetShowCloseButton(AValue: Boolean);
+    procedure SetShowActiveAccent(AValue: Boolean);
     procedure SetShowFocusRect(AValue: Boolean);
     procedure SetTabHeight(AValue: Integer);
     procedure SetTabWidth(AValue: Integer);
@@ -322,6 +324,10 @@ type
     ///   (tab shape the same as Vcl.PageControl). Default <c>tsLine</c>.
     /// </summary>
     property TabStyle: TTabStyle read FTabStyle write SetTabStyle default tsLine;
+    /// <summary>Whether to draw the accent line of the selected tab, on its side next to the page. Default True.</summary>
+    /// <remarks>Even off, the selected tab keeps its background and text color. The same as
+    ///   <c>TPageControl.ShowActiveAccent</c>.</remarks>
+    property ShowActiveAccent: Boolean read FShowActiveAccent write SetShowActiveAccent default True;
 
     /// <summary>Whether to draw a dotted border on the selected tab when this control has focus. Default
 /// <c>False</c>.</summary>
@@ -367,6 +373,7 @@ type
     property TabIndex;
     property TabPosition;
     property TabStyle;
+    property ShowActiveAccent;
     /// <summary>Draws a close (×) glyph on the right of each tab (off by default).</summary>
     /// <remarks>
     ///   Warning: turning it on widens tabs by the glyph: width, drawing and hit testing all see the same
@@ -626,6 +633,14 @@ begin
   Invalidate;
 end;
 
+procedure TCustomTabControl.SetShowActiveAccent(AValue: Boolean);
+begin
+  if FShowActiveAccent = AValue then
+    Exit;
+  FShowActiveAccent := AValue;
+  Invalidate;
+end;
+
 procedure TCustomTabControl.SetShowFocusRect(AValue: Boolean);
 begin
   if FShowFocusRect = AValue then
@@ -694,6 +709,7 @@ begin
   FTabIndex := -1;
   FTabPosition := tpTop;
   FTabHeight := TAB_HEIGHT;
+  FShowActiveAccent := True;
   FTabStyle := tsLine;   { Vcl.PageControl 기본과 동일 — 리뷰 236 }
   FHoverIndex := -1;
   FCloseHoverIndex := -1;
@@ -1185,8 +1201,8 @@ begin
         MulDiv(LClose.Width, 2, 3), LCloseFg, LAlpha);
     end;
 
-    { 활성 탭 악센트 라인(글리프 — 기존 유지). 내용과 맞닿는 변에 붙는다 — 아래쪽 탭 줄이면 윗변. }
-    if LActive then
+    { the accent line of the selected tab, on the side next to the page: the top one of tabs at the bottom }
+    if LActive and FShowActiveAccent then
     begin
       if LAtBottom then
       begin

@@ -61,6 +61,7 @@ type
   published
     procedure TextColorOn_IsReadable;
     procedure PillTab_IsReadable;
+    procedure ActiveTab_AccentCanBeTurnedOff;
     procedure StateButtons_AreReadable;
     procedure SelectedSegment_IsReadable;
     procedure GridOfTheOtherTheme_IsReadable;
@@ -196,6 +197,47 @@ end;
 procedure TTextContrastTests.PillTab_IsReadable;
 begin
   InBothThemes(Pills);
+end;
+
+procedure TTextContrastTests.ActiveTab_AccentCanBeTurnedOff;
+
+  function Accents(AControl: TControl): Integer;
+  begin
+    Result := 0;
+    var Whole := autofree FForm.GetFormImage;
+    for var Y := AControl.Top to AControl.Top + AControl.Height - 1 do
+      for var X := AControl.Left to AControl.Left + AControl.Width - 1 do
+        if Whole.Canvas.Pixels[X, Y] = Theme('accent') then
+          Inc(Result);
+  end;
+
+begin
+  var Tabs := autofree TTabControl.Create(nil);
+  Tabs.Parent := FForm;
+  Tabs.SetBounds(0, 0, 300, 150);
+  Tabs.Tabs.Add('First tab');
+  Tabs.Tabs.Add('Second tab');
+  Tabs.TabIndex := 0;
+  Chk.IsTrue(Tabs.ShowActiveAccent, 'on by default');
+  for var Position := Low(TTabPosition) to High(TTabPosition) do
+  begin
+    Tabs.TabPosition := Position;
+    Tabs.ShowActiveAccent := True;
+    Chk.IsTrue(Accents(Tabs) > 20, $'on, {Ord(Position)}');
+    Tabs.ShowActiveAccent := False;
+    Chk.AreEqual(0, Accents(Tabs), $'off, {Ord(Position)}');
+  end;
+
+  var Pages := autofree TPageControl.Create(nil);
+  Pages.Parent := FForm;
+  Pages.SetBounds(0, 160, 300, 100);
+  Pages.TabOptions.Style := tsFlat;
+  Pages.AddTab('First tab');
+  Pages.AddTab('Second tab');
+  Pages.ActiveTabIndex := 0;
+  Chk.IsTrue(Accents(Pages) > 20, 'pages on');
+  Pages.ShowActiveAccent := False;
+  Chk.AreEqual(0, Accents(Pages), 'pages off');
 end;
 
 procedure TTextContrastTests.Buttons;
