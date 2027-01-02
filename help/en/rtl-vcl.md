@@ -14,12 +14,15 @@ The RTL provides conversion routines, collections and other runtime facilities. 
 | `TForm` | `Vcl.Forms` | [VCL components and events](vcl.md) |
 | `TEdit` | `Vcl.Edit` | [VCL components and events](vcl.md) |
 | `TButton` | `Vcl.Buttons` | [VCL components and events](vcl.md) |
+| `TMenuItem.AutoCheck`, `Click` | `Vcl.Bar` | [Menu item check state](vcl.md#tmenuitem-check-state-and-click) |
 | `TLabel` | `Vcl.Labels` | [VCL components and events](vcl.md) |
 | `TCanvas` | `Vcl.Graphics` | [Drawing on Canvas in Paint](canvas-painting.md) |
 | `TDatabase, TQuery` | `Data.Sql.Components` | [Query SQLite and bind a grid](database.md) |
+| `ExecSQL`, `ExecSQLScalar`, `Open` | `Data.Sql.Components` | [Execute SQL and read results](database.md#execute-sql-and-read-results) |
 | `TMemoryDataSet` | `Data.MemoryDataSet` | [Memory tables and saving changes](memory-tables.md) |
 | `TDataSource` | `Data.DB` | [Query SQLite and bind a grid](database.md) |
 | `TDBGrid` | `Vcl.DBGrids` | [Query SQLite and bind a grid](database.md) |
+| `TDBGrid.SelectedField`, `ReadOnly` | `Vcl.DBGrids` | [Grid focus and editing](database.md#grid-focus-and-editing) |
 
 ## Inspect your installed version
 

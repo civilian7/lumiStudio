@@ -14,12 +14,15 @@
 | `TForm` | `Vcl.Forms` | [VCL 주요 컴포넌트와 이벤트](vcl.md) |
 | `TEdit` | `Vcl.Edit` | [VCL 주요 컴포넌트와 이벤트](vcl.md) |
 | `TButton` | `Vcl.Buttons` | [VCL 주요 컴포넌트와 이벤트](vcl.md) |
+| `TMenuItem.AutoCheck`, `Click` | `Vcl.Bar` | [메뉴 항목의 체크 상태](vcl.md#tmenuitem의-체크-상태와-click) |
 | `TLabel` | `Vcl.Labels` | [VCL 주요 컴포넌트와 이벤트](vcl.md) |
 | `TCanvas` | `Vcl.Graphics` | [Paint에서 Canvas로 그리기](canvas-painting.md) |
 | `TDatabase, TQuery` | `Data.Sql.Components` | [SQLite 조회와 그리드 연결하기](database.md) |
+| `ExecSQL`, `ExecSQLScalar`, `Open` | `Data.Sql.Components` | [SQL 실행과 결과 읽기](database.md#sql-실행과-결과-읽기) |
 | `TMemoryDataSet` | `Data.MemoryDataSet` | [메모리 테이블과 변경 저장](memory-tables.md) |
 | `TDataSource` | `Data.DB` | [SQLite 조회와 그리드 연결하기](database.md) |
 | `TDBGrid` | `Vcl.DBGrids` | [SQLite 조회와 그리드 연결하기](database.md) |
+| `TDBGrid.SelectedField`, `ReadOnly` | `Vcl.DBGrids` | [그리드의 포커스와 편집 제한](database.md#그리드의-포커스와-편집-제한) |
 
 ## 설치된 버전에서 선언 확인하기
 

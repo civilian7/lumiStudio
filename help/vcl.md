@@ -38,4 +38,15 @@ end;
 - 다시 그릴 때 필요한 내용은 [Paint에서 Canvas로 그리기](canvas-painting.md)를 참고하세요.
 - 폼의 색과 창 제목 영역은 [스타일](platform-reference.md#styles-css) 및 [제목 표시줄](platform-reference.md#title-bar)에서 확인합니다.
 
+## TMenuItem의 체크 상태와 Click
+
+`Vcl.Bar`의 `TMenuItem`에서 `AutoCheck`의 기본값은 `False`입니다. 예를 들어 액션이나 명령에 연결되지 않은 메뉴 항목 `ShowGrid`의 체크 상태를 코드에서 전환하려면 다음과 같이 호출합니다.
+
+```pascal
+ShowGrid.AutoCheck := True;
+ShowGrid.Click;
+```
+
+`Click`은 항목이 활성화되어 있을 때만 동작합니다. `GroupIndex`가 0이면 `OnClick`이 실행되기 전에 `Checked`가 바뀝니다. 이벤트 핸들러에서 다시 반전하지 마세요. 같은 양수 `GroupIndex`로 묶은 항목은 하나만 선택되며 선택한 항목을 다시 클릭해도 해제되지 않습니다. 액션이나 명령을 연결했다면 해당 액션이나 명령에서 체크 상태를 관리하세요.
+
 [RTL/VCL 레퍼런스](rtl-vcl.md)

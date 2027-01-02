@@ -15,3 +15,18 @@
 새 유닛은 **파일 > 새로 만들기 > 유닛**, 기존 파일은 **프로젝트 > 프로젝트에 추가**(Shift+F11)를 사용합니다. **프로젝트 > 옵션**(Ctrl+Shift+F11)을 바꾸기 전 프로젝트 이름과 기존 설정을 기록합니다. 변경 후 [빌드](build-run.md)해 영향을 확인합니다.
 
 앱과 라이브러리를 함께 다루려면 **프로젝트 > 프로젝트 그룹 > 기존 프로젝트 추가**에서 두 번째 프로젝트를 선택합니다. 프로젝트 트리에서 실행할 프로젝트를 선택하고 같은 하위 메뉴의 **활성화**를 누릅니다. **종속성**에서 먼저 필요한 프로젝트를 지정한 뒤 **모든 프로젝트 빌드**를 실행합니다. 다른 앱이 실행되면 활성 프로젝트부터 확인합니다.
+
+## 델파이 프로젝트 마이그레이션
+
+먼저 `--check`로 변환 범위를 확인한 뒤 새 폴더나 빈 폴더를 출력 경로로 지정하세요.
+
+```text
+lumi migrate Orders.dproj --check
+lumi migrate Orders.dproj --out=OrdersLumi
+```
+
+프로젝트가 폴더 밖에 있는 유닛을 명시적으로 참조하면 해당 유닛과 연결된 폼도 함께 변환됩니다. 예를 들어 `apps\one`에서 `..\..\shared\Base.pas`를 참조하면 출력 폴더에도 `apps\one`과 `shared`가 유지됩니다. 변환된 `.lumiproj`의 위치는 마이그레이션 보고서의 `folders` 항목에서 확인하세요.
+
+지원하는 FireDAC 드라이버를 인식하면 `TFDConnection.Params`의 `DriverID`, `Server`, `Port`, `Database`, `User_Name`이 각각 `TDatabase`의 `Driver`, `Server`, `Port`, `DatabaseName`, `UserName`으로 변환됩니다.
+
+**비밀번호는 변환된 폼에 저장되지 않습니다.** `migrate-report.md`에서 `Password` 관련 `todo`를 확인하고, 연결을 열기 전에 앱의 보안 저장소에서 비밀번호를 읽어 코드로 설정하세요. [폼 검사](form-syntax.md)는 DB 연결을 열지 않으므로 변환 후 별도로 접속을 테스트하세요.
