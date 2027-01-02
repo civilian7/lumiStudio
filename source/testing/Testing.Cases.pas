@@ -865,6 +865,8 @@ begin
         Call(FFixture.FSetups[I], FFixture.FSetupCodes[I], Item, []);
       FLastStep := stRunTest;
       Call(FMethod, FCode, Item, FArguments);
+      if Assigned(TTestNotes.Watch) then
+        TTestNotes.Watch(True);
       IsFailing := False;
     finally
       for var I := 0 to High(FFixture.FTearDowns) do

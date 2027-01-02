@@ -65,6 +65,7 @@ type
     procedure SetScopeModalResult(AValue: TModalResult);
     procedure DoOpen;
     function TryFinish: Boolean;
+    procedure CloseAnyway;
     procedure Recenter;
     procedure BackdropResized(Sender: TObject);
     procedure CMDialogKey(var Message: TCMDialogKey); message CM_DIALOGKEY;
@@ -101,6 +102,7 @@ implementation
 
 {$REGION 'uses'}
 uses
+  Vcl.Base.Forms,
   Vcl.Forms;
 {$ENDREGION}
 
@@ -479,6 +481,19 @@ begin
   Result := True;
 end;
 
+{ cancelled without OnCloseQuery: an exception goes through ShowModal, and the backdrop is not to stay }
+procedure TInlineDialog.CloseAnyway;
+begin
+  var LAsk := FOnCloseQuery;
+  FOnCloseQuery := nil;
+  try
+    FModalResult := mrCancel;
+    TryFinish;
+  finally
+    FOnCloseQuery := LAsk;
+  end;
+end;
+
 function TInlineDialog.ShowModal: TModalResult;
 begin
   if FOpen then
@@ -490,9 +505,29 @@ begin
   DoOpen;
   var LAlive := True;
   FAlive := @LAlive;
+  var LTester := CurrentModalTester;
   try
+    { OnOpen may have closed it }
+    if Assigned(LTester) and (FModalResult = mrNone) then
+      try
+        LTester.Opened(Self);
+      except
+        CloseAnyway;
+        raise;
+      end;
+
     repeat
-      Application.HandleMessage;
+      if Assigned(LTester) and LAlive and (LTester = ModalTester) then
+        try
+          LTester.Wait(Self);
+        except
+          if LAlive then
+            CloseAnyway;
+          raise;
+        end
+      else if LAlive then
+        Application.HandleMessage;
+
       { 이 대화상자(또는 폼)가 사라졌다 — 필드를 읽지 않는다. }
       if not LAlive then
       begin

@@ -15,6 +15,7 @@ requires
   testing;
 
 contains
+  Testing.Modal,
   Testing.Scripts;
 
 end.

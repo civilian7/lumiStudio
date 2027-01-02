@@ -140,8 +140,21 @@ test('a line is added up', () => {
 ## Testing forms
 
 A test can drive the real forms of an application (its folder in `paths`): set `Application.Unattended := True`,
-create the form, `Show` it, call `Button.Click` and read the controls. A click that opens a modal dialog does
-not return until the dialog closes: before it, start a `TTimer` (`Vcl.ExtCtrls`) whose `OnTimer` finds the open
-dialog, fills it and clicks its OK or Cancel button. A test that hangs is stopped after `testTimeout` seconds
-(`.lumiproj`, or `--timeout=`), and the message names the windows that were open.
+create the form, `Show` it, call `Button.Click` and read the controls. `ShowModal` and message boxes wait for somebody:
+say the answer before the click (`uses Testing.Modal`; a script has the same `Modal`). Do not use a timer for it.
+
+```pascal
+Modal.Answer('Delete the order?', mrYes);                // a part of its text, its caption or its class name
+Modal.Answer<TCustomerDialog>(D => { D.edtName.Text := 'Kim'; D.btnOk.Click; });
+Modal.AnswerFile(['C:\orders\1.csv']);                   // file dialogs; [] cancels
+Form.btnImport.Click;
+```
+
+```javascript
+Modal.Answer('Delete the order?', 'yes');
+Modal.Answer('TCustomerDialog', dialog => { dialog.edtName.Text = 'Kim'; dialog.btnOk.click(); });
+```
+
+From then on a window without an answer, and an answer no window came for, fail the test. Any other test that hangs is
+stopped after `testTimeout` seconds (`.lumiproj`, or `--timeout=`), and the message names the windows that were open.
 <!-- end -->

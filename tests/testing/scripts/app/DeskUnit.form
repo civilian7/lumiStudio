@@ -1,0 +1,76 @@
+format 1
+
+form DeskForm: TDeskForm {
+  Width = 420
+  Height = 320
+  Caption = "Desk"
+
+  btnDelete: TButton {
+    Bounds = (16, 16, 92, 28)
+    Caption = "Delete"
+    OnClick = btnDeleteClick
+  }
+
+  btnCustomer: TButton {
+    Bounds = (116, 16, 92, 28)
+    Caption = "Customer"
+    OnClick = btnCustomerClick
+  }
+
+  btnInside: TButton {
+    Bounds = (216, 16, 92, 28)
+    Caption = "Inside"
+    OnClick = btnCustomerClick
+  }
+
+  btnName: TButton {
+    Bounds = (316, 16, 92, 28)
+    Caption = "Name"
+    OnClick = btnNameClick
+  }
+
+  btnOpen: TButton {
+    Bounds = (16, 52, 92, 28)
+    Caption = "Open"
+    OnClick = btnOpenClick
+  }
+
+  btnBox: TButton {
+    Bounds = (116, 52, 92, 28)
+    Caption = "Box"
+    OnClick = btnBoxClick
+  }
+
+  btnInline: TButton {
+    Bounds = (216, 52, 92, 28)
+    Caption = "Inline"
+    OnClick = btnInlineClick
+  }
+
+  btnLate: TButton {
+    Bounds = (316, 52, 92, 28)
+    Caption = "Late"
+    OnClick = btnLateClick
+  }
+
+  lblState: TLabel {
+    Bounds = (16, 96, 300, 20)
+    Caption = ""
+  }
+
+  dlgPart: TInlineDialog {
+    Bounds = (40, 120, 200, 80)
+
+    btnPart: TButton {
+      Bounds = (16, 16, 80, 28)
+      Caption = "Fine"
+      ModalResult = 1
+    }
+  }
+
+  tmrLate: TTimer {
+    Enabled = false
+    Interval = 30
+    OnTimer = tmrLateTimer
+  }
+}

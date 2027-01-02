@@ -1,5 +1,5 @@
 {
   "main": "ScriptTest.fpr",
   "paths": ["app"],
-  "testScripts": ["OrderForm.test.js", "more"]
+  "testScripts": ["OrderForm.test.js", "Desk.test.js", "more"]
 }

@@ -438,13 +438,15 @@ function TFormScript.Evaluate(const ACode, AFileName: string): string;
 begin
   var Utf8 := UTF8String(ACode);
   var Utf8File := UTF8String(AFileName);
-  if FTimeLimit > 0 then
+  { one inside another has what is left of the outer one's time }
+  var Outer := FDeadline;
+  if (Outer = 0) and (FTimeLimit > 0) then
     FDeadline := TThread.GetTickCount64 + FTimeLimit;
   try
     Result := Finish(JS_Eval(FContext, PAnsiChar(Utf8), NativeUInt(Length(Utf8)), PAnsiChar(Utf8File),
       JS_EVAL_TYPE_GLOBAL));
   finally
-    FDeadline := 0;
+    FDeadline := Outer;
   end;
 end;
 
@@ -486,7 +488,8 @@ begin
         for var I := 0 to High(AArgs) do
           Args[I] := TQuickJSBridge.DelphiToJS(FContext, AArgs[I]);
         try
-          if FTimeLimit > 0 then
+          var Outer := FDeadline;
+          if (Outer = 0) and (FTimeLimit > 0) then
             FDeadline := TThread.GetTickCount64 + FTimeLimit;
           try
             if Length(Args) = 0 then
@@ -494,7 +497,7 @@ begin
             else
               Result := Finish(JS_Call(FContext, Func, Global, Length(Args), @Args[0]));
           finally
-            FDeadline := 0;
+            FDeadline := Outer;
           end;
         finally
           for var Arg in Args do

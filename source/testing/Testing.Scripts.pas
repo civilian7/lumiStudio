@@ -19,8 +19,14 @@
   and Fail (the expected value first; a number is not a text: 3 is not '3'), Eventually(function, milliseconds = 5000,
   message) - true by then, while the application handles its messages - and console.log.
 
-  Warning: a modal form opened by a click holds the script until it is closed; lumi tests stops such a test after its
-  time ("testTimeout"). *)
+  A modal window is answered before the click that opens it (Testing.Modal says more):
+
+    Modal.Answer('Delete the order?', 'yes');
+    Modal.Answer('TCustomerDialog', dialog => { dialog.edtName.Text = 'Kim'; dialog.btnOk.click(); });
+    Modal.AnswerFile('C:\\orders\\1.csv');
+    btnImport.click();
+
+  A window without an answer fails the test at once. *)
 unit Testing.Scripts;
 
 interface
@@ -46,10 +52,12 @@ uses
   System.Classes,
   System.Generics.Collections,
   Winapi.Windows,
+  Vcl.Base.Controls,
   Vcl.Script,
   fpcunit,
   Testing.Cases,
-  Testing.Checks;
+  Testing.Checks,
+  Testing.Modal;
 {$ENDREGION}
 
 const
@@ -125,8 +133,39 @@ const
     '    while (!condition()) {'#10 +
     '      if (__side.ticks() >= end) fail("not within " + milliseconds + " ms: " + condition, message);'#10 +
     '      __side.pump();'#10 +
+    '      if (__side.modalFailed()) throw new Failure("a window");'#10 +
     '    }'#10 +
     '  };'#10 +
+    '  function part(form) {'#10 +
+    '    return new Proxy(form, {'#10 +
+    '      get(target, name) {'#10 +
+    '        const found = typeof name === "string" ? __side.part(target, name) : null;'#10 +
+    '        if (found) return found;'#10 +
+    '        if (!(name in target)) {'#10 +
+    '          if (typeof name === "symbol" || name === "then" || name === "toJSON") return undefined;'#10 +
+    '          throw new ReferenceError(name + " is not on the window");'#10 +
+    '        }'#10 +
+    '        const value = target[name];'#10 +
+    '        return typeof value === "function" ? value.bind(target) : value;'#10 +
+    '      },'#10 +
+    '      set(target, name, value) {'#10 +
+    '        if (!(name in target)) throw new ReferenceError(name + " is not on the window");'#10 +
+    '        target[name] = value; return true;'#10 +
+    '      }'#10 +
+    '    });'#10 +
+    '  }'#10 +
+    '  const answers = [];'#10 +
+    '  g.Modal = Object.freeze({'#10 +
+    '    Answer(which, how) {'#10 +
+    '      if (typeof how === "function") __side.answerBy(String(which), answers.push(how) - 1, here());'#10 +
+    '      else if (!__side.answer(String(which), String(how), here()))'#10 +
+    '        throw new TypeError("Modal.Answer: " + show(how) + " is no button: ok, cancel, yes, no, retry, abort, ignore, close, all, a number or a function");'#10 +
+    '    },'#10 +
+    '    AnswerFile(files) { __side.answerFile([].concat(files || []).join("\n"), here()); }'#10 +
+    '  });'#10 +
+    '  const told = e => { if (!(e instanceof Failure) && !__side.modalFailed()) __side.raised(String(e), lineOf(e && e.stack)); };'#10 +
+    '  g.__answer = function (index, form) { try { answers[index](part(form)); } catch (e) { told(e); } };'#10 +
+    '  g.__here = here;'#10 +
     '  g.useForm = function (name) { __side.useForm(String(name)); };'#10 +
     '  g.test = function (name, body) {'#10 +
     '    if (body !== undefined && typeof body !== "function") throw new TypeError("test(name, function): that is no function");'#10 +
@@ -134,7 +173,6 @@ const
     '    __side.found(String(name), here(), body === undefined);'#10 +
     '  };'#10 +
     '  g.__run = function (index) {'#10 +
-    '    const told = e => { if (!(e instanceof Failure)) __side.raised(String(e), lineOf(e && e.stack)); };'#10 +
     '    try {'#10 +
     '      const result = tests[index]();'#10 +
     '      if (result && typeof result.then === "function")'#10 +
@@ -164,6 +202,12 @@ type
     FFile: TScriptFile;
     { the tests are looked for, not run }
     FIsListing: Boolean;
+    FScript: TFormScript;
+    { a window had no answer, or a wrong one: told already, and what comes of it is not told again }
+    FModalFailed: Boolean;
+    { the line of the script's last answer }
+    FAnswerLine: Integer;
+    procedure TellModal(const AText: string);
     procedure Add(AFailure: TFailure; const AMessage: string; ALine: Integer);
   public
     constructor Create(AFile: TScriptFile; AIsListing: Boolean);
@@ -176,6 +220,14 @@ type
     procedure Raised(const AText: string; ALine: Integer);
     function Ticks: Double;
     procedure Pump;
+    { Modal's }
+    function Answer(const AWhich, AResult: string; ALine: Integer): Boolean;
+    procedure AnswerBy(const AWhich: string; AIndex, ALine: Integer);
+    { one in a line; '' cancels }
+    procedure AnswerFile(const AFiles: string; ALine: Integer);
+    function ModalFailed: Boolean;
+    { the component of AForm with exactly this name; nil none }
+    function Part(AForm: TObject; const AName: string): TObject;
   end;
   {$RTTI INHERIT}
 
@@ -291,6 +343,63 @@ begin
   Sleep(10);
 end;
 
+procedure TScriptSide.TellModal(const AText: string);
+begin
+  FModalFailed := True;
+  { the line that opened the window; when a timer did, or at the end of the test, the last answer's }
+  var Line := StrToIntDef(FScript.Call('__here', []), 0);
+  Failed(AText, '', if Line > 0 then Line else FAnswerLine);
+end;
+
+function TScriptSide.Answer(const AWhich, AResult: string; ALine: Integer): Boolean;
+begin
+  var Code: Integer;
+  Result := ModalResultOfName(AResult, Code);
+  if not Result then
+    Exit;
+  FAnswerLine := ALine;
+  Modal.Answer(AWhich, Code);
+end;
+
+procedure TScriptSide.AnswerBy(const AWhich: string; AIndex, ALine: Integer);
+begin
+  FAnswerLine := ALine;
+  Modal.Answer(AWhich,
+    procedure(AForm: TControl)
+    begin
+      var Before := TTestNotes.Mark;
+      FScript.Call('__answer', [AIndex, TObject(AForm)]);
+      if TTestNotes.Mark > Before then
+      begin
+        { out of ShowModal: the window goes, and the script ends }
+        FModalFailed := True;
+        raise ECheckFailed.Create('the answer to a window failed');
+      end;
+    end);
+end;
+
+procedure TScriptSide.AnswerFile(const AFiles: string; ALine: Integer);
+begin
+  FAnswerLine := ALine;
+  Modal.AnswerFile(if AFiles = '' then nil else AFiles.Split([#10]));
+end;
+
+function TScriptSide.ModalFailed: Boolean;
+begin
+  Result := FModalFailed;
+end;
+
+function TScriptSide.Part(AForm: TObject; const AName: string): TObject;
+begin
+  Result := nil;
+  if AForm is TComponent then
+  begin
+    Result := TComponent(AForm).FindComponent(AName);
+    if Assigned(Result) and (TComponent(Result).Name <> AName) then
+      Result := nil;
+  end;
+end;
+
 { TScriptFile }
 
 constructor TScriptFile.Create(const APath: string);
@@ -374,13 +483,20 @@ begin
   Watch.InsertComponent(Form);
   var Side := autofree TScriptSide.Create(Self, False);
   var Script := autofree TFormScript.Create(nil);
+  Side.FScript := Script;
+  Modal.Watch;
+  Modal.OnFailure := Side.TellModal;
   try
     Form.Show;
     Application.ProcessMessages;
     Script.Target := Form;
     Load(Script, Side);
     Script.Call('__run', [AIndex]);
+    { an answer that no window came for; not after a failure, which may be why }
+    if Assigned(TTestNotes.Watch) and (Length(TTestNotes.Failures) = 0) then
+      TTestNotes.Watch(True);
   finally
+    Modal.OnFailure := nil;
     { the events it set go back while the form is there }
     Script.Reset;
     Watch.DestroyComponents;

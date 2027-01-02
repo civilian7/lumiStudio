@@ -102,6 +102,57 @@ check(len(found_at(found, 'an async test is not waited for')) == 1, 'an async te
 check(isinstance(result, dict) and result.get('tests', {}) == {'run': 10, 'failed': 4, 'errors': 3, 'ignored': 1}, 'the counts; a test without a function is ignored',
       result)
 
+# --- modal windows: nothing waits for somebody ---
+script("""useForm('TDeskForm');
+test('nobody', () => {
+  btnDelete.click();
+  Check.Fail('not reached');
+});
+test('left over', () => {
+  Modal.Answer('Delete the order?', 'yes');
+  Check.IsTrue(true);
+});
+test('no button', () => {
+  Modal.Answer('Delete the order?', 'retry');
+  btnDelete.click();
+});
+test('in the answer', () => {
+  Modal.Answer('TCustomerDialog', dialog => {
+    Check.Equal('Kim', dialog.edtName.Text);
+  });
+  btnCustomer.click();
+});
+test('no such part', () => {
+  Modal.Answer('TCustomerDialog', dialog => {
+    dialog.btnOkay.click();
+  });
+  btnCustomer.click();
+});
+test('a timer', () => {
+  btnLate.click();
+  Eventually(() => lblState.Caption === 'deleted');
+});
+test('no such answer', () => {
+  Modal.Answer('x', 'perhaps');
+});
+test('fine after all', () => {
+  Modal.Answer('', 'no');
+  btnDelete.click();
+  Check.Equal('kept', lblState.Caption);
+});
+""")
+code, found, result = lumi('--hidden')
+check([f[:3] for f in found_at(found, 'Order.nobody')] == [('Order.test.js', 3, 'error')] and
+      len(found_at(found, 'a window nobody answers: TTaskDialog')) == 2 and len(found_at(found, 'Delete the order? (no, yes)')) >= 2,
+      'a window without an answer: which, at the line that opened it', found)
+check([f[:2] for f in found_at(found, 'no window came for the answer to "Delete the order?"')] == [('Order.test.js', 7)], 'an answer that is left over', found)
+check([f[:2] for f in found_at(found, 'no button "retry"')] == [('Order.test.js', 12)], 'a button that is not there', found)
+check([f[:2] for f in found_at(found, 'Order.in the answer')] == [('Order.test.js', 16)], 'a check in an answer: its line, told once', found)
+check([f[:2] for f in found_at(found, 'btnOkay is not on the window')] == [('Order.test.js', 22)], 'a component that is not there', found)
+check(len(found_at(found, 'Order.a timer')) == 1 and not found_at(found, 'not within'), 'one that a timer opened ends the waiting', found)
+check([f[:2] for f in found_at(found, '"perhaps" is no button')] == [('Order.test.js', 31)], 'an answer that is no button', found)
+check(isinstance(result, dict) and result.get('tests', {}).get('run') == 8 and not found_at(found, 'fine after all'), 'the next test is not hurt', result)
+
 # --- a script that changed needs no build ---
 program = WORK / 'out' / 'debug' / 'Some.exe'
 built = program.stat().st_mtime_ns
