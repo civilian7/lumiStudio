@@ -2795,8 +2795,10 @@ begin
   ForceDirectories(RuntimeDir);
   for P in All do
   begin
-    { one not linked in this run is in bin already }
-    if LibIncremental and not NameIn(P, Linked) and FileExists(RuntimeDir + FplName(P)) then
+    { one not linked in this run is in bin already, unless an earlier run could not replace it there (in use): a copy
+      has the time of its original }
+    if LibIncremental and not NameIn(P, Linked) and FileExists(RuntimeDir + FplName(P))
+      and (FileTime(RuntimeDir + FplName(P)) = FileTime(RedistDir + FplName(P))) then
       Continue;
     { a package a running program holds (the IDE open on bin) is not replaced: said, and the build fails - else
       bin keeps the old library while the build reports ok and a fix seems not to work }
