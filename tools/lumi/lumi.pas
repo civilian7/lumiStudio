@@ -496,11 +496,14 @@ begin
         Exit;
       { whole lines out at once, as they come }
       Pending := Pending + AChunk;
-      while Pos(#10, Pending) > 0 do
+      { AnsiChar: with a plain #10 the answer of Pos may count the characters of the converted text, not bytes }
+      var LineEnd := Pos(AnsiChar(#10), Pending);
+      while LineEnd > 0 do
       begin
-        WriteLn('progress: ', CompilerLineText(TrimRight(Copy(Pending, 1, Pos(#10, Pending) - 1))));
+        WriteLn('progress: ', CompilerLineText(TrimRight(Copy(Pending, 1, LineEnd - 1))));
         Flush(Output);
-        Delete(Pending, 1, Pos(#10, Pending));
+        Delete(Pending, 1, LineEnd);
+        LineEnd := Pos(AnsiChar(#10), Pending);
       end;
     end, Raw));
   AOutput := UTF8Decode(Raw);
@@ -2795,8 +2798,10 @@ begin
   ForceDirectories(RuntimeDir);
   for P in All do
   begin
-    { one not linked in this run is in bin already }
-    if LibIncremental and not NameIn(P, Linked) and FileExists(RuntimeDir + FplName(P)) then
+    { one not linked in this run is in bin already, unless an earlier run could not replace it there (in use): a copy
+      has the time of its original }
+    if LibIncremental and not NameIn(P, Linked) and FileExists(RuntimeDir + FplName(P))
+      and (FileTime(RuntimeDir + FplName(P)) = FileTime(RedistDir + FplName(P))) then
       Continue;
     { a package a running program holds (the IDE open on bin) is not replaced: said, and the build fails - else
       bin keeps the old library while the build reports ok and a fix seems not to work }
@@ -8007,7 +8012,7 @@ end;
 
 { ---- lumi ide: a running IDE's commands (Vcl.CommandServer) ----
 
-  lumi ide commands [--kind K]            the commands, as JSON
+  lumi ide commands [text] [--kind K]     the commands with text in the id or the title, as JSON
   lumi ide call <command> [name=value ...|JSON] [--kind K]
                                           run one (arguments as name=value -
                                           numbers and true/false as such - or
@@ -11855,6 +11860,48 @@ begin
   Halt(Code);
 end;
 
+{ The next line of standard input without its end, its bytes as they came: ReadLn converts them to a code page, and a
+  character that one does not have is lost. APending keeps what was read past the line. False at the end of the input. }
+function ReadInputLine(var APending: RawByteString; out ALine: RawByteString): Boolean;
+begin
+  var Searched := 1;
+  repeat
+    for var I := Searched to Length(APending) do
+      if APending[I] = #10 then
+      begin
+        ALine := Copy(APending, 1, I - 1);
+        Delete(APending, 1, I);
+        Exit(True);
+      end;
+    Searched := Length(APending) + 1;
+    var Buffer: array[0..65535] of AnsiChar;
+    var Count: DWORD := 0;
+    if not ReadFile(GetStdHandle(STD_INPUT_HANDLE), Buffer, SizeOf(Buffer), Count, nil) or (Count = 0) then
+      Break;
+    var Chunk: RawByteString;
+    SetString(Chunk, PAnsiChar(@Buffer[0]), Count);
+    APending := APending + Chunk;
+  until False;
+  ALine := APending;
+  APending := '';
+  Result := ALine <> '';
+end;
+
+{ A line on standard output as UTF-8. Write goes through the code page of a concatenated AnsiString, and a character that one
+  does not have is lost. }
+procedure WriteOutputLine(const AText: string);
+begin
+  var Bytes := TEncoding.UTF8.GetBytes(AText + #10);
+  var Done := 0;
+  while Done < Length(Bytes) do
+  begin
+    var Count: DWORD := 0;
+    if not WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), Bytes[Done], Length(Bytes) - Done, Count, nil) or (Count = 0) then
+      Exit;
+    Inc(Done, Count);
+  end;
+end;
+
 { lumi mcp [--pid N] [--kind K]: an MCP server on standard input and output (one JSON-RPC message a line) for an
   agent such as the claude CLI (claude mcp add lumi -- lumi mcp). Each request goes to the running IDE's pipe,
   which answers MCP itself (Vcl.CommandServer); a notification goes nowhere. The lumi_ tools (LumiMcpTools) are
@@ -11885,12 +11932,9 @@ begin
     end;
     Inc(I);
   end;
-  SetTextCodePage(Input, CP_UTF8);
-  while not EOF(Input) do
+  var Pending: RawByteString := '';
+  while ReadInputLine(Pending, Line) do
   begin
-    ReadLn(Input, Line);
-    { the bytes as they came: UTF-8 both ways, no code page conversion }
-    SetCodePage(Line, CP_UTF8, False);
     if Trim(Line) = '' then
       Continue;
     Message := ParseJsonObject(UTF8Decode(Line));
@@ -11907,11 +11951,10 @@ begin
       begin
         var Args: TJsonObject := if Params.Types['arguments'] = jdtObject then Params.O['arguments'] else nil;
         var Outcome := autofree CallCliTool(JStr(Params, 'name'), Args, ParamStr(0));
-        Write(Output, '{"jsonrpc":"2.0","id":' + Id + ',"result":' + UTF8Encode(Outcome.ToJSON) + '}' + #10);
+        WriteOutputLine('{"jsonrpc":"2.0","id":' + Id + ',"result":' + Outcome.ToJSON + '}');
       end
       else if InstancePipe(Kind, Pipe, Pid) and PipeRequest(Pipe, Line + #10, Answer) then
       begin
-        SetCodePage(Answer, CP_UTF8, False);
         var Listed: TJsonObject := nil;
         if Own and (Method = 'tools/list') then
           Listed := ParseJsonObject(UTF8Decode(Answer));
@@ -11919,29 +11962,28 @@ begin
         if (Holder <> nil) and (Holder.Types['result'] = jdtObject) and (Holder.O['result'].Types['tools'] = jdtArray) then
         begin
           AddCliTools(Holder.O['result'].A['tools']);
-          Write(Output, UTF8Encode(Holder.ToJSON) + #10);
+          WriteOutputLine(Holder.ToJSON);
         end
         else
-          Write(Output, TrimRight(Answer) + #10);
+          WriteOutputLine(UTF8Decode(Answer).TrimRight);
       end
       else if Method = 'initialize' then
-        Write(Output, '{"jsonrpc":"2.0","id":' + Id + ',"result":{"protocolVersion":"2025-06-18","capabilities":{"tools":{}},' +
-          '"serverInfo":{"name":"lumi","version":"' + LumiVersion + '"}}}' + #10)
+        WriteOutputLine('{"jsonrpc":"2.0","id":' + Id + ',"result":{"protocolVersion":"2025-06-18","capabilities":{"tools":{}},' +
+          '"serverInfo":{"name":"lumi","version":"' + LumiVersion + '"}}}')
       else if Method = 'ping' then
-        Write(Output, '{"jsonrpc":"2.0","id":' + Id + ',"result":{}}' + #10)
+        WriteOutputLine('{"jsonrpc":"2.0","id":' + Id + ',"result":{}}')
       else if Method = 'tools/list' then
       begin
         var List := autofree TJsonArray.Create;
         if Own then
           AddCliTools(List);
-        Write(Output, '{"jsonrpc":"2.0","id":' + Id + ',"result":{"tools":' + UTF8Encode(List.ToJSON) + '}}' + #10);
+        WriteOutputLine('{"jsonrpc":"2.0","id":' + Id + ',"result":{"tools":' + List.ToJSON + '}}');
       end
       else if Method = 'tools/call' then
-        Write(Output, '{"jsonrpc":"2.0","id":' + Id + ',"result":{"content":[{"type":"text","text":"no running ' + Kind +
-          '"}],"isError":true}}' + #10)
+        WriteOutputLine('{"jsonrpc":"2.0","id":' + Id + ',"result":{"content":[{"type":"text","text":"no running ' + Kind +
+          '"}],"isError":true}}')
       else
-        Write(Output, '{"jsonrpc":"2.0","id":' + Id + ',"error":{"code":-32601,"message":"no running ' + Kind + '"}}' + #10);
-      Flush(Output);
+        WriteOutputLine('{"jsonrpc":"2.0","id":' + Id + ',"error":{"code":-32601,"message":"no running ' + Kind + '"}}');
     finally
       Message.Free;
     end;
@@ -11993,7 +12035,7 @@ begin
   end;
   if not ((Action = 'commands') or ((Action = 'call') and (Target <> ''))) then
   begin
-    WriteLn('usage: lumi ide commands | lumi ide call <command> [args JSON] [--kind K]');
+    WriteLn('usage: lumi ide commands [text] | lumi ide call <command> [args JSON] [--kind K]');
     Halt(2);
   end;
   if not InstancePipe(Kind, Pipe) then
@@ -12020,6 +12062,13 @@ begin
     begin
       WriteLn(ErrOutput, JStr(Data.O['error'], 'message'));
       Halt(1);
+    end;
+    if (Action = 'commands') and (Target <> '') and (Data <> nil) and (Data.Types['result'] = jdtArray) then
+    begin
+      var All := Data.A['result'];
+      for var Index := All.Count - 1 downto 0 do
+        if not ContainsText(All.O[Index].S['id'], Target) and not ContainsText(All.O[Index].S['title'], Target) then
+          All.Delete(Index);
     end;
     if Data <> nil then
       WriteLn(JText(Data, 'result'))

@@ -375,7 +375,7 @@ begin
       ACall.ResultDoc := JsonObjectOf(['goal', Store.Goal, 'file', Store.GoalFile]);
       Written;
     end, '{"type":"object","properties":{"text":{"type":"string","description":"the whole goal, Markdown: what the program is for, ' +
-      'who uses it, what it will not do. Only from what the user said"}},"required":["text"]}');
+      'who uses it, and what it will not do if the user said so. Only from what the user said"}},"required":["text"]}');
 
   AddCommand('tasks.addFeature', 'Tasks: Add Feature', '작업: 기능 추가', '',
     procedure(ACall: TCommandCall)

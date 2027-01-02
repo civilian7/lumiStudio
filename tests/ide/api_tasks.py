@@ -7,6 +7,7 @@ import ctypes
 import json
 import os
 import shutil
+import subprocess
 import sys
 import time
 import urllib.request
@@ -141,6 +142,16 @@ def result(command, args=None):
     return answer['result']
 
 
+def piped(command, args):
+    request = json.dumps({'jsonrpc': '2.0', 'id': 1, 'method': 'ide/call', 'params': {'command': command, 'args': args}}, ensure_ascii=False)
+    with open(instance()['pipe'], 'r+b', 0) as pipe:
+        pipe.write(request.encode('utf-8') + b'\n')
+        answer = b''
+        while not answer.endswith(b'\n'):
+            answer += pipe.read(65536)
+    return json.loads(answer.decode('utf-8'))
+
+
 def refused(command, args=None):
     answer = rpc('ide/call', {'command': command, 'args': args or {}})
     return answer.get('error', {}).get('message', '')
@@ -243,6 +254,16 @@ def work_through():
     said = refused('tasks.finish', {'id': '2'})
     check('tasks.finish: it waits for another', 'waits for TASK-1' in said, said)
 
+    named = piped('tasks.list', {'feature': '가나다 é'})
+    check('the pipe takes UTF-8', '가나다 é' in named.get('error', {}).get('message', ''), named)
+    spoken = subprocess.run([str(bindir / 'lumi.exe'), 'mcp', '--pid', str(ide.pid)], capture_output=True, timeout=60,
+                            input=json.dumps({'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call', 'params': {
+                                'name': 'call', 'arguments': {'command': 'tasks.list', 'args': {'feature': '가é😀'}}}},
+                                ensure_ascii=False).encode('utf-8') + b'\n').stdout.decode('utf-8', 'replace')
+    check('lumi mcp takes UTF-8', 'no feature 가é😀' in spoken, spoken)
+    called = subprocess.run([str(bindir / 'lumi.exe'), 'ide', 'call', 'tasks.list', 'feature=가é😀'], capture_output=True, timeout=60,
+                            env=dict(os.environ)).stderr.decode('utf-8', 'replace')
+    check('lumi ide call takes UTF-8', 'no feature 가é😀' in called, called)
     asked = result('tasks.ask', {'id': '1', 'question': 'Negative numbers too?', 'author': '@agent'})
     seen = result('tasks.overview')
     check('tasks.ask: it waits for the user', asked['number'] == 1 and seen['inProgress'] == [{'id': 'TASK-1', 'title': 'Sum adds', 'openQuestion': True}]

@@ -545,7 +545,8 @@ begin
     var Chunk: RawByteString;
     SetString(Chunk, PAnsiChar(@Buffer[0]), Count);
     Pending := Pending + Chunk;
-    var LineEnd := Pos(#10, Pending);
+    { AnsiChar: with a plain #10 the answer of Pos may count the characters of the converted text, not bytes }
+    var LineEnd := Pos(AnsiChar(#10), Pending);
     while LineEnd > 0 do
     begin
       var Line := Copy(Pending, 1, LineEnd - 1);
@@ -559,7 +560,7 @@ begin
         if (Reply <> '') and not Connection.WriteLine(Reply) then
           Exit;
       end;
-      LineEnd := Pos(#10, Pending);
+      LineEnd := Pos(AnsiChar(#10), Pending);
     end;
   end;
   finally
