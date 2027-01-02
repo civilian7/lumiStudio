@@ -9923,8 +9923,9 @@ begin
             DatabaseTested := True;
         if DatabaseControls then
         begin
-          DriverDefaults := (Options.Items.Count = 2) and (Options.Items[0].Key = 'mode') and
-            (Options.Items[0].Value = 'rwc') and (Options.Items[1].Key = 'cache');
+          DriverDefaults := (Options.Items.Count = 3) and (Options.Items[0].Key = 'mode') and
+            (Options.Items[0].Value = 'rwc') and (Options.Items[1].Key = 'cache') and
+            (Options.Items[2].Key = 'CreateDatabase') and (Options.Items[2].Value = 'false');
           Driver.ItemIndex := Driver.Items.IndexOf('PostgreSQL');
           Driver.OnChange(Driver);
           DriverDefaults := DriverDefaults and (Options.Items.Count = 6) and
