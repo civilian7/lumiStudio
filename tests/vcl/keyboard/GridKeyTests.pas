@@ -25,6 +25,8 @@ uses
   Vcl.PivotGrid,
   Vcl.SheetGrid,
   Vcl.GridDataBinder,
+  Vcl.DataSetBinding,
+  System.DataBinding,
   Vcl.DBGrids,
   Vcl.Forms;
 {$ENDREGION}
@@ -62,6 +64,8 @@ type
     procedure Data_OnceAndFirst;
     procedure Data_Taken;
     procedure Data_ReadOnly;
+    procedure Data_ReadInParts;
+    procedure Data_ReadAllAtOnce;
     procedure Vertical_Same;
     procedure Pivot_Same;
     procedure Sheet_Once;
@@ -71,6 +75,48 @@ implementation
 
 type
   TGridAccess = class(TCustomGrid);
+
+  { 90 rows, 30 at a time }
+  TPartDataSet = class(TMemoryDataSet, IRowFetcher)
+  private
+    FParts: Integer;
+    procedure AddPart;
+  public
+    function  SourceEOF: Boolean;
+    procedure FetchNext;
+    procedure FetchAll;
+  end;
+
+procedure TPartDataSet.AddPart;
+begin
+  DisableControls;
+  try
+    var Row := RecNo;
+    for var I := 1 to 30 do
+      AppendRecord([FParts * 30 + I]);
+    Inc(FParts);
+    if Row > 0 then
+      RecNo := Row;
+  finally
+    EnableControls;
+  end;
+end;
+
+function TPartDataSet.SourceEOF: Boolean;
+begin
+  Result := FParts = 3;
+end;
+
+procedure TPartDataSet.FetchNext;
+begin
+  AddPart;
+end;
+
+procedure TPartDataSet.FetchAll;
+begin
+  while not SourceEOF do
+    AddPart;
+end;
 
 procedure TGridKeyTests.TearDown;
 begin
@@ -296,6 +342,46 @@ begin
   OpenData(True);
   Chk.AreEqual('13@0', LogOf(VK_RETURN));
   Chk.IsFalse(TGridAccess(FGrid).EditorMode);
+end;
+
+procedure TGridKeyTests.Data_ReadInParts;
+begin
+  var Table := TPartDataSet.Create(nil);
+  FData := Table;
+  Table.FieldDefs.Add('ID', ftInteger);
+  Table.CreateDataSet;
+  Table.AddPart;
+  Table.First;
+  FSource := TDataSource.Create(nil);
+  FSource.DataSet := Table;
+  var Grid := TDBGrid.Create(Form);
+  Grid.Parent := Form;
+  Grid.SetBounds(10, 10, 400, 200);
+  Grid.DataSource := FSource;
+  Grid.DbOptions := Grid.DbOptions - [dgEditing];  // no row for a new record
+  Form.Show;
+  Pump;
+  Chk.AreEqual(30, Table.RecordCount, 'the end is not near');
+  for var I := 1 to 20 do
+  begin
+    Table.Last;
+    Pump;
+  end;
+  Chk.AreEqual(90, Table.RecordCount, 'every part was read');
+  Chk.AreEqual(90, Grid.RowCount);
+end;
+
+procedure TGridKeyTests.Data_ReadAllAtOnce;
+begin
+  var Table := TPartDataSet.Create(nil);
+  FData := Table;
+  Table.FieldDefs.Add('ID', ftInteger);
+  Table.CreateDataSet;
+  Table.AddPart;
+  Table.First;
+  FetchAllRows(Table);
+  Chk.AreEqual(90, Table.RecordCount);
+  Chk.AreEqual(1, Table.RecNo);
 end;
 
 procedure TGridKeyTests.Vertical_Same;

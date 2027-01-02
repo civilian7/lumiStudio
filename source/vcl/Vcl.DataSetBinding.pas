@@ -17,7 +17,6 @@ uses
   System.Classes,
   System.Variants,
   System.DateUtils,
-  System.Rtti,
   System.Hash,
   Data.DB,
   Vcl.DBCtrls,
@@ -439,26 +438,11 @@ begin
     Exit;
   end;
 
-  { 데이터셋 종류에 묶이지 않으려고 이름으로 찾는다 — SourceEOF(원본을 다 읽었는가)와 FetchAll 을 가진
-    데이터셋(FireDAC)이면 남은 행을 마저 가져온다. 그런 멤버가 없으면 이미 전부 든 데이터셋이다. }
-  var LContext := TRttiContext.Create;
-  var LType := LContext.GetType(ADataSet.ClassType);
-  if LType = nil then
+  // A dataset without the interface has all its rows already.
+  var LFetcher: IRowFetcher;
+  if Supports(ADataSet, IRowFetcher, LFetcher) and not LFetcher.SourceEOF then
   begin
-    Exit;
-  end;
-
-  var LEof := LType.GetProperty('SourceEOF');
-  var LFetch := LType.GetMethod('FetchAll');
-  if (LEof = nil) or (LFetch = nil) or (LEof.PropertyType = nil) or
-     (LEof.PropertyType.Handle <> TypeInfo(Boolean)) or (Length(LFetch.GetParameters) <> 0) then
-  begin
-    Exit;
-  end;
-
-  if not LEof.GetValue(ADataSet).AsBoolean then
-  begin
-    LFetch.Invoke(ADataSet, []);
+    LFetcher.FetchAll;
   end;
 end;
 

@@ -240,6 +240,34 @@ type
   end;
 
   /// <summary>
+  ///   Implemented by a dataset that reads its rows in parts. A data grid asks it for the next part when the user
+  ///   scrolls near the last row read; a list or board that shows every row asks for the rest at once.
+  /// </summary>
+  /// <remarks>
+  ///   <para>A dataset that has every row after <c>Open</c> does not need it. Unlike Delphi: the grid looks for this
+  ///   interface, not for members named <c>SourceEOF</c>, <c>FetchNext</c> and <c>FetchAll</c>; a dataset that only has
+  ///   such members shows its first part and no more.</para>
+  ///   <para>The calls come on the main thread, never while the dataset is in an edit or insert state.</para>
+  ///   <code>
+  ///   type
+  ///     TOrderDataSet = class(TMemTable, IRowFetcher)
+  ///       function SourceEOF: Boolean;
+  ///       procedure FetchNext;
+  ///       procedure FetchAll;
+  ///     end;
+  ///   </code>
+  /// </remarks>
+  IRowFetcher = interface
+    ['{2B6E5C0B-6B0B-4B0E-9C53-7D0F4B1E8A92}']
+    /// <summary>True when the source has no more rows to read.</summary>
+    function SourceEOF: Boolean;
+    /// <summary>Reads the next part and adds its rows after the last one. The current record must stay the same.</summary>
+    procedure FetchNext;
+    /// <summary>Reads all the rows that are left. The current record must stay the same.</summary>
+    procedure FetchAll;
+  end;
+
+  /// <summary>
   ///   Cursor over a set of records, used by controls that handle many records, such as grids.
   /// </summary>
   /// <remarks>

@@ -17,7 +17,6 @@ interface
 uses
   System.Classes,
   System.SysUtils,
-  System.Rtti,
   System.Generics.Collections,
   Winapi.Windows,
   Data.DB,
@@ -95,11 +94,7 @@ type
     FPaintDepth: Integer;
     FPaintScanOpen: Boolean;
     FPaintPrevReading: Boolean;
-    { Dataset that fetches in parts (see FetchMoreRows) - members found once per class, and the deferred fetch. }
-    FRtti: TRttiContext;
-    FFetchClass: TClass;
-    FFetchEofProp: TRttiProperty;
-    FFetchNextMethod: TRttiMethod;
+    { A FetchMoreRows call is waiting in the message loop. }
     FFetchQueued: Boolean;
     FAlive: IAliveToken;
     /// <summary>
@@ -796,9 +791,7 @@ end;
 
 function TGridDataBinder.FetchMoreRows: Boolean;
 begin
-  { 주의: 나눠 가져오는 데이터셋(FireDAC 의 기본 설정)은 RecordCount 가 「지금까지 가져온 행 수」다. 그것만 믿으면
-    그리드는 첫 묶음(50행)에서 끝나고 나머지는 영영 보이지 않는다. 데이터셋 종류에 묶이지 않으려고 이름으로 찾는다 —
-    SourceEOF(원본을 다 읽었는가)와 FetchNext(다음 묶음)를 가진 데이터셋이면 그것을 쓴다. }
+  // The RecordCount of a dataset that reads in parts is the rows read so far, so the grid has to ask for the next part.
   Result := False;
 
   var LDs := FDataLink.DataSet;
@@ -807,33 +800,14 @@ begin
     Exit;
   end;
 
-  if FFetchClass <> LDs.ClassType then
-  begin
-    FFetchClass := LDs.ClassType;
-    FFetchEofProp := nil;
-    FFetchNextMethod := nil;
-
-    var LType := FRtti.GetType(LDs.ClassType);
-    if LType <> nil then
-    begin
-      var LProp := LType.GetProperty('SourceEOF');
-      var LMethod := LType.GetMethod('FetchNext');
-      if (LProp <> nil) and (LMethod <> nil) and (LProp.PropertyType <> nil) and
-         (LProp.PropertyType.Handle = TypeInfo(Boolean)) and (Length(LMethod.GetParameters) = 0) then
-      begin
-        FFetchEofProp := LProp;
-        FFetchNextMethod := LMethod;
-      end;
-    end;
-  end;
-
-  if (FFetchEofProp = nil) or FFetchEofProp.GetValue(LDs).AsBoolean then
+  var LFetcher: IRowFetcher;
+  if not Supports(LDs, IRowFetcher, LFetcher) or LFetcher.SourceEOF then
   begin
     Exit;
   end;
 
   var LBefore := LDs.RecordCount;
-  FFetchNextMethod.Invoke(LDs, []);
+  LFetcher.FetchNext;
   Result := LDs.RecordCount > LBefore;
 
   if Result then
@@ -850,15 +824,16 @@ begin
     Exit;
   end;
 
-  // 찾아 본 적이 있고 나눠 가져오는 데이터셋이 아니면 할 일이 없다 — 그릴 때마다 드는 값은 이 비교 하나다.
-  if (FFetchClass = FDataLink.DataSet.ClassType) and (FFetchEofProp = nil) then
+  // 화면의 마지막 줄이 가져온 행의 끝(한 화면 앞)까지 왔는가.
+  var LLastShown := FGrid.TopRow + 2 * FGrid.VisibleRowCount;
+  if LLastShown < FDataLink.DataSet.RecordCount then
   begin
     Exit;
   end;
 
-  // 화면의 마지막 줄이 가져온 행의 끝(한 화면 앞)까지 왔는가.
-  var LLastShown := FGrid.TopRow + 2 * FGrid.VisibleRowCount;
-  if LLastShown < FDataLink.DataSet.RecordCount then
+  // Without this a dataset that has all its rows would queue a call at every paint near its end.
+  var LFetcher: IRowFetcher;
+  if not Supports(FDataLink.DataSet, IRowFetcher, LFetcher) or LFetcher.SourceEOF then
   begin
     Exit;
   end;
