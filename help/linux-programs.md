@@ -28,7 +28,7 @@ lumi lib --target=linux64
 
 ## 결과 파일
 
-결과는 `out\linux64`에 나옵니다. `outputDir`를 정했으면 그 폴더 아래의 `linux64`입니다. Windows용 결과와 섞이지 않습니다.
+Linux 빌드 결과는 `out\<구성>\linux64`에 저장됩니다. Debug 구성은 `out\debug\linux64`, Release 구성은 `out\release\linux64`를 사용합니다. 구성이 없으면 Debug와 같은 경로를 사용합니다. 프로젝트에 `outputDir`을 지정하면 해당 폴더 아래의 `linux64`에 실행 파일과 라이브러리가 저장됩니다.
 
 | 프로젝트 | Windows | Linux |
 |---|---|---|
@@ -36,7 +36,7 @@ lumi lib --target=linux64
 | 라이브러리 | `Adder.dll` | `libAdder.so` |
 | 패키지 | `core.fpl` | `libcore.so` |
 
-`"runtimePackages": true`이면 필요한 플랫폼 패키지(`.so`)가 프로그램 옆에 놓입니다. `out\linux64`의 파일을 `dcu` 폴더만 빼고 한 폴더에 담아 옮기세요. Windows에서 복사한 파일에는 실행 권한이 없을 수 있습니다.
+`"runtimePackages": true`이면 필요한 플랫폼 패키지(`.so`)도 실행 파일과 같은 폴더에 저장됩니다. Linux 빌드 폴더에서 실행 파일과 필요한 라이브러리, 데이터 파일을 한 폴더로 복사하세요. 중간 파일이 있는 `dcu`와 `dcu-debug`는 제외합니다. Windows에서 복사한 파일에는 실행 권한이 없을 수 있습니다.
 
 ```sh
 chmod +x Shop
