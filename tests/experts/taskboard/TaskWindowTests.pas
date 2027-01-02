@@ -14,6 +14,7 @@ type
     FForm: TForm;
     FWindow: TTaskBoardView;
     procedure Pump;
+    procedure CloseFeatureDialog(ASender: TObject);
   protected
     procedure SetUp; override;
     procedure TearDown; override;
@@ -31,6 +32,9 @@ type
     procedure ARefusedTaskKeepsTheDialogOpen;
     procedure ShownAgainItReadsWhatChanged;
     procedure TheDialogWritesWhatItShows;
+    procedure AFeatureShowsItsTasks;
+    procedure TheFeatureDialogMakesOne;
+    procedure AMilestoneWithoutAFileBecomesAFeature;
   end;
 
 implementation
@@ -315,6 +319,107 @@ begin
   var Again := autofree TTaskStore.Create(FFolder);
   AssertEquals('zwei', Again.Need('2').Title);
   AssertEquals('In Progress', Again.Need('2').Status);
+end;
+
+procedure TTaskWindowTests.AFeatureShowsItsTasks;
+begin
+  AssertEquals('the whole project, those without', 2, FWindow.Features.Items.Count);
+  var Store := autofree TTaskStore.Create(FFolder);
+  Store.Save(Store.AddFeature('Sign in'));
+  for var Id in ['1', '2'] do
+  begin
+    Store.SetFeature(Store.Need(Id), 'm-1');
+    Store.Save(Store.Need(Id));
+  end;
+  FWindow.Reload;
+  var List := FWindow.Features;
+  AssertEquals(3, List.Items.Count);
+  AssertEquals('Sign in', List.Items[1].Caption);
+  AssertEquals('0/2', List.Items[1].SubItems[0]);
+  AssertTrue('a card says its feature', FWindow.Board.FindCard('TASK-1').Text.Contains('Sign in'));
+
+  { as a click does }
+  List.ItemIndex := 1;
+  Pump;
+  AssertEquals(2, FWindow.Board.Columns[1].Cards.Count);
+  AssertTrue(FWindow.Board.FindCard('TASK-3') = nil);
+  FWindow.Board.MoveCard(FWindow.Board.FindCard('TASK-1'), FWindow.Board.Columns[4]);
+  Pump;
+  AssertEquals('1/2', List.Items[1].SubItems[0]);
+  AssertEquals('1/3', List.Items[0].SubItems[0]);
+  AssertEquals('stays selected', 1, List.ItemIndex);
+
+  { a new task belongs to what is shown }
+  TInDialog.CreateFor(FForm, 300, procedure(ADialog: TTaskEditDialog)
+    begin
+      ADialog.TitleEdit.Text := 'typed';
+      PostMessage(ADialog.Handle, WM_KEYDOWN, VK_RETURN, 1);
+    end);
+  FWindow.NewTask;
+  AssertEquals('m-1', FWindow.Store.Need('4').Milestone);
+
+  List.ItemIndex := 2;
+  Pump;
+  AssertEquals(1, FWindow.Board.Columns[1].Cards.Count);
+  AssertEquals('TASK-3', FWindow.Board.Columns[1].Cards[0].Key);
+  List.ItemIndex := 0;
+  Pump;
+  AssertEquals(3, FWindow.Board.Columns[1].Cards.Count);
+end;
+
+procedure TTaskWindowTests.TheFeatureDialogMakesOne;
+begin
+  var Store := autofree TTaskStore.Create(FFolder);
+  var Dialog := autofree TFeatureEditDialog.Create(nil, Store, nil);
+  Dialog.Show;
+  Pump;
+  try
+    Dialog.Apply;
+    Fail('no title');
+  except
+    on E: ETaskError do
+      AssertEquals(0, Store.Features.Count);
+  end;
+  AssertTrue('room for the description', Dialog.Description.Height > 100);
+  Dialog.TitleEdit.Text := 'Sign in';
+  Dialog.Description.Text := 'one'#13#10'two';
+  Dialog.Apply;
+  var Again := autofree TTaskStore.Create(FFolder);
+  AssertEquals('one'#10'two', Again.NeedFeature('Sign in').Description);
+
+  { and the task's dialog lets choose it }
+  var TaskDialog := autofree TTaskEditDialog.Create(nil, Again, Again.Need('1'));
+  TaskDialog.Show;
+  Pump;
+  AssertEquals(2, TaskDialog.Feature.Items.Count);
+  TaskDialog.Feature.ItemIndex := 1;
+  TaskDialog.Apply;
+  AssertEquals('m-1', Again.Need('1').Milestone);
+end;
+
+procedure TTaskWindowTests.AMilestoneWithoutAFileBecomesAFeature;
+begin
+  var Store := autofree TTaskStore.Create(FFolder);
+  Store.Need('1').Milestone := 'by hand';
+  Store.Save(Store.Need('1'));
+  FWindow.Reload;
+  FWindow.ShowFeature('by hand');
+  var Timer := TTimer.Create(FForm);
+  Timer.Interval := 100;
+  Timer.OnTimer := CloseFeatureDialog;
+  FWindow.EditSelectedFeature;
+  Timer.Enabled := False;
+  AssertEquals('by hand', FWindow.Store.NeedFeature('m-1').Title);
+  AssertEquals('m-1', FWindow.Store.Need('1').Milestone);
+  AssertEquals(1, FWindow.Features.ItemIndex);
+end;
+
+procedure TTaskWindowTests.CloseFeatureDialog(ASender: TObject);
+begin
+  if not (InnermostModalForm is TFeatureEditDialog) then
+    Exit;
+  TTimer(ASender).Enabled := False;
+  PostMessage(InnermostModalForm.Handle, WM_KEYDOWN, VK_RETURN, 1);
 end;
 
 initialization

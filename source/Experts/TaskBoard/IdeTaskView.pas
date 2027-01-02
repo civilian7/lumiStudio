@@ -1,12 +1,14 @@
 unit IdeTaskView;
 
-{ The task board: the tasks of the open project as cards in a column for each status. }
+{ The task board: the tasks of the open project as cards in a column for each status, beside the list of its features with
+  how far each is. }
 
 interface
 
 {$REGION 'uses'}
 uses
-  System.SysUtils, System.Classes, Vcl.Controls, Vcl.Forms, Vcl.Panel, Vcl.StatusBar, Vcl.Edit, Vcl.Kanban, Vcl.AppEvnts,
+  System.SysUtils, System.Classes, Vcl.Controls, Vcl.Forms, Vcl.Panel, Vcl.StatusBar, Vcl.Edit, Vcl.Kanban, Vcl.ListView,
+  Vcl.Direct2D, Vcl.Graphics, Vcl.AppEvnts,
   IdeTaskFiles;
 {$ENDREGION}
 
@@ -34,12 +36,25 @@ type
     FFolder: string;
     FBoard: TTaskKanban;
     FSearch: TEdit;
+    FFeatures: TListView;
+    { the lines of FFeatures: the whole project first }
+    FProgress: TArray<TFeatureProgress>;
+    { the TFeatureProgress.Key whose tasks are shown; AllTasks: everyone's }
+    FFeatureKey: string;
     FStatus: TStatusBar;
     FFilling: Boolean;
     FOnOpenFile: TProc<string>;
     FOnFinish: TProc<string>;
     FOnProjectFolder: TFunc<string>;
+    procedure MakeFeatureList;
     procedure Fill;
+    { the features as the store has them, the one that was shown selected, else the whole project }
+    procedure FillFeatures;
+    procedure FeatureSelected(ASender: TObject);
+    procedure DrawProgress(ASender: TObject; AD2D: TD2DCanvas; ARow, AColumn: Integer; const ARect: TRect; const AText: string;
+      AAlignment: TAlignment; AColor: TColor; var AHandled: Boolean);
+    procedure FeatureKeyDown(ASender: TObject; var AKey: Word; AShift: TShiftState);
+    procedure FeatureDblClick(ASender: TObject);
     { AWork once the board's own work is over; not at all when the board is gone by then }
     procedure Later(const AWork: TProc);
     { AWork asks the user or takes long: the tasks it holds stay, and another project waits until it is over }
@@ -77,11 +92,21 @@ type
     procedure EditSelected;
     { Verifies the project and finishes the selected task (OnFinish). }
     procedure FinishSelected;
+    procedure NewFeature;
+    { Edits the selected feature; a milestone that only tasks name becomes one. Nothing on the other lines. }
+    procedure EditSelectedFeature;
+    { Puts the selected feature away to archive\; refused while it has unfinished tasks. }
+    procedure ArchiveSelectedFeature;
+    { Shows only the tasks of the feature with this key (TTaskStore.Progress); '' those without one. }
+    procedure ShowFeature(const AKey: string);
+    procedure ShowAllFeatures;
     procedure Say(const AText: string);
     { A task is being edited or verified: the board must not be freed. }
     function IsBusy: Boolean;
     property Board: TTaskKanban read FBoard;
     property Search: TEdit read FSearch;
+    { The whole project, then the lines of TTaskStore.Progress; the second column says 'done/all'. }
+    property Features: TListView read FFeatures;
     property Store: TTaskStore read FStore;
     { opens a file in the IDE's editor }
     property OnOpenFile: TProc<string> read FOnOpenFile write FOnOpenFile;
@@ -95,8 +120,12 @@ implementation
 
 {$REGION 'uses'}
 uses
-  Winapi.Windows, System.StrUtils, System.Lang, Vcl.InputDialog, Vcl.Bar, IdeTaskStrings, IdeTaskEdit;
+  Winapi.Windows, System.Types, System.StrUtils, System.Math, System.Lang, Vcl.Themes, Vcl.InputDialog, Vcl.Bar, Vcl.Splitter, IdeTaskStrings, IdeTaskEdit;
 {$ENDREGION}
+
+const
+  { no milestone text: one cannot begin with a tab }
+  AllTasks = #9;
 
 type
   TTaskAlive = class(TInterfacedObject, ITaskAlive)
@@ -174,11 +203,13 @@ begin
   FStatus.Align := alBottom;
   FStatus.SimplePanel := True;
 
+  MakeFeatureList;
+
   FBoard := TTaskKanban.Create(Self);
   FBoard.Name := 'TaskBoard';
   FBoard.Parent := Self;
   FBoard.Align := alClient;
-  FBoard.ColumnWidth := 280;
+  FBoard.ColumnWidth := 220;
   FBoard.CardHeight := 72;
   FBoard.AllowCardDelete := False;
   FBoard.CardButtons := [kcbEdit];
@@ -188,6 +219,44 @@ begin
   FBoard.OnEditRequest := EditRequested;
   FBoard.OnAddRequest := AddRequested;
   FBoard.OnKeyDown := BoardKey;
+end;
+
+procedure TTaskBoardView.MakeFeatureList;
+begin
+  FFeatureKey := AllTasks;
+  var Side := TPanel.Create(Self);
+  Side.Parent := Self;
+  Side.Align := alLeft;
+  Side.BevelOuter := bvNone;
+  Side.Caption := '';
+  Side.Width := ScaleValue(270);
+
+  var Tools := TToolBar.Create(Self);
+  Tools.Name := 'FeatureTools';
+  Tools.Parent := Side;
+  Tools.Align := alTop;
+  Tools.AddButton('add', procedure begin NewFeature; end).Hint := SRes(@SBoardFeatureNew) + ' (Ins)';
+  Tools.AddButton('pen', procedure begin EditSelectedFeature; end).Hint := SRes(@SBoardFeatureEdit) + ' (Enter)';
+  Tools.AddButton('trash', procedure begin ArchiveSelectedFeature; end).Hint := SRes(@SBoardFeatureArchive) + ' (Del)';
+
+  FFeatures := TListView.Create(Self);
+  FFeatures.Name := 'FeatureList';
+  FFeatures.Parent := Side;
+  FFeatures.Align := alClient;
+  FFeatures.HeaderSort := False;
+  FFeatures.Columns.Add.Caption := SRes(@SBoardFeature);
+  FFeatures.Columns[0].Width := ScaleValue(150);
+  FFeatures.Columns.Add.Caption := SRes(@SBoardProgress);
+  FFeatures.Columns[1].Width := ScaleValue(112);
+  FFeatures.OnDrawCell := DrawProgress;
+  FFeatures.OnSelect := FeatureSelected;
+  FFeatures.OnDblClick := FeatureDblClick;
+  FFeatures.OnKeyDown := FeatureKeyDown;
+
+  var Splitter := TSplitter.Create(Self);
+  Splitter.Parent := Self;
+  Splitter.Left := Side.Width + 1;
+  Splitter.Align := alLeft;
 end;
 
 destructor TTaskBoardView.Destroy;
@@ -216,6 +285,7 @@ begin
   end;
   FreeAndNil(FStore);
   FFolder := AFolder;
+  FFeatureKey := AllTasks;
   if AFolder <> '' then
     FStore := TTaskStore.Create(AFolder);
   Fill;
@@ -253,7 +323,7 @@ end;
 
 function TTaskBoardView.Matches(ATask: TTask): Boolean;
 begin
-  Result := True;
+  Result := (FFeatureKey = AllTasks) or SameText(FStore.FeatureKey(ATask), FFeatureKey);
   for var Word in Trim(FSearch.Text).Split([' ']) do
     Result := Result and ((Word = '') or ContainsText(ATask.Text, Word));
 end;
@@ -264,6 +334,7 @@ begin
   FFilling := True;
   try
     FBoard.Columns.Clear;
+    FillFeatures;
     if FStore = nil then
     begin
       Say(SRes(@SBoardNoProject));
@@ -294,6 +365,11 @@ begin
           Parts := Parts + [string.Join(', ', Task.Assignees)];
         if Task.Labels <> nil then
           Parts := Parts + [string.Join(', ', Task.Labels)];
+        if (FFeatureKey = AllTasks) and (Task.Milestone <> '') then
+        begin
+          var Feature := FStore.FindFeature(Task.Milestone);
+          Parts := Parts + [if Feature <> nil then Feature.Title else Task.Milestone];
+        end;
         var Open := if SameText(Status, FStore.FinishedStatus) then nil else FStore.OpenDependencies(Task);
         if Open <> nil then
           Parts := Parts + [SRes(@SBoardWaits, [string.Join(', ', Open)])];
@@ -306,6 +382,168 @@ begin
   finally
     FFilling := WasFilling;
   end;
+end;
+
+procedure TTaskBoardView.FillFeatures;
+begin
+  FFeatures.Items.BeginUpdate;
+  try
+    FFeatures.Items.Clear;
+    FProgress := nil;
+    if FStore = nil then
+      Exit;
+    var Whole := Default(TFeatureProgress);
+    Whole.Key := AllTasks;
+    Whole.Title := SRes(@SBoardAllTasks);
+    var Parts := FStore.Progress;
+    for var Part in Parts do
+    begin
+      Inc(Whole.Done, Part.Done);
+      Inc(Whole.All, Part.All);
+    end;
+    FProgress := [Whole] + Parts;
+    var Selected := 0;
+    for var I := 0 to High(FProgress) do
+    begin
+      var Item := FFeatures.Items.Add;
+      Item.Caption := if FProgress[I].Key = '' then SRes(@SBoardNoFeature) else FProgress[I].Title;
+      Item.SubItems.Add(Format('%d/%d', [FProgress[I].Done, FProgress[I].All]));
+      if SameText(FProgress[I].Key, FFeatureKey) then
+        Selected := I;
+    end;
+    FFeatureKey := FProgress[Selected].Key;
+    FFeatures.ItemIndex := Selected;
+  finally
+    FFeatures.Items.EndUpdate;
+  end;
+end;
+
+procedure TTaskBoardView.FeatureSelected(ASender: TObject);
+begin
+  var At := FFeatures.ItemIndex;
+  if FFilling or (At < 0) or (At > High(FProgress)) or (FProgress[At].Key = FFeatureKey) then
+    Exit;
+  FFeatureKey := FProgress[At].Key;
+  { not from inside the list's own event: Fill makes its lines again }
+  Later(Fill);
+end;
+
+procedure TTaskBoardView.ShowFeature(const AKey: string);
+begin
+  FFeatureKey := AKey;
+  Fill;
+end;
+
+procedure TTaskBoardView.ShowAllFeatures;
+begin
+  ShowFeature(AllTasks);
+end;
+
+{ a bar, and the numbers beside it }
+procedure TTaskBoardView.DrawProgress(ASender: TObject; AD2D: TD2DCanvas; ARow, AColumn: Integer; const ARect: TRect;
+  const AText: string; AAlignment: TAlignment; AColor: TColor; var AHandled: Boolean);
+begin
+  if (AColumn <> 1) or (ARow < 0) or (ARow > High(FProgress)) then
+    Exit;
+  AHandled := True;
+  var Bar := ARect;
+  Bar.Right := ARect.Right - ScaleValue(44);
+  Bar.Top := (ARect.Top + ARect.Bottom) div 2 - ScaleValue(3);
+  Bar.Bottom := Bar.Top + ScaleValue(6);
+  AD2D.FillRoundRect(Bar, ScaleValue(3), AColor, 0.18);
+  if FProgress[ARow].Done > 0 then
+  begin
+    Bar.Right := Bar.Left + Max(ScaleValue(6), MulDiv(Bar.Width, FProgress[ARow].Done, FProgress[ARow].All));
+    AD2D.FillRoundRect(Bar, ScaleValue(3), ThemeColors.Accent);
+  end;
+  AD2D.DrawTextRect(Rect(ARect.Right - ScaleValue(42), ARect.Top, ARect.Right, ARect.Bottom), AText, taRightJustify, AColor);
+end;
+
+procedure TTaskBoardView.NewFeature;
+begin
+  if FStore = nil then
+    Exit;
+  ReloadChanged;
+  Hold(procedure
+    begin
+      var Id := EditFeature(FStore, nil);
+      if Id <> '' then
+        FFeatureKey := Id;
+      Reload;
+    end);
+end;
+
+procedure TTaskBoardView.EditSelectedFeature;
+begin
+  if (FStore = nil) or (FFeatureKey = AllTasks) or (FFeatureKey = '') then
+    Exit;
+  ReloadChanged;
+  var Key := FFeatureKey;
+  Hold(procedure
+    begin
+      var Feature := FStore.FindFeature(Key);
+      try
+        var Id := EditFeature(FStore, Feature, Key);
+        if Id <> '' then
+          FFeatureKey := Id;
+        if (Feature = nil) and (Id <> '') then
+          for var Task in FStore.Tasks do
+            if SameText(Trim(Task.Milestone), Key) then
+            begin
+              Task.Milestone := Id;
+              FStore.Save(Task);
+            end;
+        Reload;
+      except
+        on E: ETaskError do
+        begin
+          Reload;
+          Say(ProblemText(E));
+        end;
+      end;
+    end);
+end;
+
+procedure TTaskBoardView.ArchiveSelectedFeature;
+begin
+  if FStore = nil then
+    Exit;
+  ReloadChanged;
+  var Feature := if FFeatureKey = AllTasks then nil else FStore.FindFeature(FFeatureKey);
+  if Feature = nil then
+    Exit;
+  try
+    FStore.ArchiveFeature(Feature);
+    FFeatureKey := AllTasks;
+    Reload;
+  except
+    on E: ETaskError do
+      Say(ProblemText(E));
+  end;
+end;
+
+procedure TTaskBoardView.FeatureDblClick(ASender: TObject);
+begin
+  Later(EditSelectedFeature);
+end;
+
+procedure TTaskBoardView.FeatureKeyDown(ASender: TObject; var AKey: Word; AShift: TShiftState);
+begin
+  if AShift = [] then
+    case AKey of
+      VK_INSERT: Later(NewFeature);
+      VK_RETURN: Later(EditSelectedFeature);
+      VK_DELETE: Later(ArchiveSelectedFeature);
+    else
+      BoardKey(ASender, AKey, AShift);
+      Exit;
+    end
+  else
+  begin
+    BoardKey(ASender, AKey, AShift);
+    Exit;
+  end;
+  AKey := 0;
 end;
 
 procedure TTaskBoardView.ShowCounts;
@@ -351,6 +589,8 @@ begin
     begin
       var Task := FStore.Add(SRes(@SBoardNew), AStatus);
       var Id := Task.Id;
+      if (FFeatureKey <> AllTasks) and (FFeatureKey <> '') then
+        Task.Milestone := FFeatureKey;
       if not EditTask(FStore, Task) then
         FStore.Forget(Task);
       Reload;
@@ -447,6 +687,12 @@ begin
   end;
   try
     FStore.Place(Task, AInfo.ToColumn.Key, At);
+    FFilling := True;
+    try
+      FillFeatures;
+    finally
+      FFilling := False;
+    end;
     ShowCounts;
   except
     { not from inside the board's own move }

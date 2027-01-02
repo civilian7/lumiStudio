@@ -43,7 +43,7 @@ const
   TextKeys: array[TTaskSection] of string = ('description', 'criteria', 'definitionOfDone', 'plan', 'notes', 'summary');
   FieldsSchema = '"description":{"type":"string","description":"why and what, Markdown"},' +
     '"priority":{"type":"string","description":"high, medium or low"},' +
-    '"milestone":{"type":"string"},' +
+    '"feature":{"type":"string","description":"the id (m-2) or title of a feature of tasks.overview; empty for none"},' +
     '"labels":{"type":"array","items":{"type":"string"}},' +
     '"assignees":{"type":"array","items":{"type":"string"},"description":"an agent writes its own name with @, as @claude"},' +
     '"dependencies":{"type":"array","items":{"type":"string"},"description":"ids of the tasks to be finished first"},' +
@@ -75,11 +75,10 @@ begin
   var Done, All: Integer;
   ATask.CountChecks(Done, All);
   Result := JsonObjectOf(['id', ATask.Id, 'title', ATask.Title, 'status', ATask.Status, 'priority', ATask.Priority,
-    'labels', JsonTexts(ATask.Labels), 'assignees', JsonTexts(ATask.Assignees), 'checksDone', Done, 'checks', All,
+    'feature', AStore.FeatureKey(ATask), 'labels', JsonTexts(ATask.Labels), 'assignees', JsonTexts(ATask.Assignees), 'checksDone', Done, 'checks', All,
     'waitsFor', JsonTexts(AStore.OpenDependencies(ATask)), 'file', ATask.FileName]);
   if not AWhole then
     Exit;
-  Result.S['milestone'] := ATask.Milestone;
   Result.A['dependencies'] := JsonTexts(ATask.Dependencies);
   for var Section := Low(TTaskSection) to High(TTaskSection) do
     if Section in [tsCriteria, tsDoneDefinition] then
@@ -97,8 +96,8 @@ procedure TakeFields(ACall: TCommandCall; AStore: TTaskStore; ATask: TTask);
 begin
   if ACall.HasArg('priority') then
     ATask.Priority := ACall.ArgText('priority');
-  if ACall.HasArg('milestone') then
-    ATask.Milestone := ACall.ArgText('milestone');
+  if ACall.HasArg('feature') then
+    AStore.SetFeature(ATask, ACall.ArgText('feature'));
   if ACall.HasArg('labels') then
     ATask.Labels := ArgList(ACall, 'labels');
   if ACall.HasArg('assignees') then
@@ -116,6 +115,27 @@ begin
       Checks := Checks + [TaskCheck(Text)];
     ATask.Checks[tsCriteria] := Checks;
   end;
+end;
+
+function ProgressDoc(const AProgress: TFeatureProgress): TJsonObject;
+begin
+  Result := JsonObjectOf(['done', AProgress.Done, 'all', AProgress.All, 'inReview', AProgress.InReview, 'drafts', AProgress.Drafts]);
+end;
+
+{ a feature with how far it is }
+function FeatureDoc(AStore: TTaskStore; AFeature: TFeature): TJsonObject;
+begin
+  for var Part in AStore.Progress do
+    if Part.Feature = AFeature then
+    begin
+      Result := ProgressDoc(Part);
+      Result.S['id'] := AFeature.Id;
+      Result.S['title'] := AFeature.Title;
+      Result.S['description'] := AFeature.Description;
+      Result.S['file'] := AFeature.FileName;
+      Exit;
+    end;
+  Result := nil;
 end;
 
 { the checks with the numbers of the argument set or cleared; raises for a number that is not there }
@@ -298,6 +318,67 @@ begin
       Result := (Information = nil) or Information.IsAvailable;
     end;
 
+  AddCommand('tasks.overview', 'Tasks: Overview', '작업: 개요', '',
+    procedure(ACall: TCommandCall)
+    begin
+      var Store := autofree OpenStore;
+      var Features := TJsonArray.Create;
+      var Waiting := TJsonArray.Create;
+      var Answer := JsonObjectOf(['folder', Store.Folder, 'features', Features, 'waitingForAPerson', Waiting,
+        'problems', JsonTexts(Store.Problems.ToStringArray)]);
+      ACall.ResultDoc := Answer;
+      var Whole := Default(TFeatureProgress);
+      for var Part in Store.Progress do
+      begin
+        Inc(Whole.Done, Part.Done);
+        Inc(Whole.All, Part.All);
+        Inc(Whole.InReview, Part.InReview);
+        Inc(Whole.Drafts, Part.Drafts);
+        if Part.Feature <> nil then
+          Features.Add(FeatureDoc(Store, Part.Feature))
+        else if Part.Key = '' then
+          Answer.O['withoutFeature'] := ProgressDoc(Part)
+        else
+        begin
+          { a milestone the tasks name and no file describes }
+          var Loose := ProgressDoc(Part);
+          Loose.S['id'] := '';
+          Loose.S['title'] := Part.Title;
+          Features.Add(Loose);
+        end;
+      end;
+      Answer.O['whole'] := ProgressDoc(Whole);
+      for var Task in Store.Tasks do
+        if (Task.Status <> '') and MatchText(Task.Status, [Store.DraftStatus, Store.ReviewStatus]) then
+          Waiting.Add(JsonObjectOf(['id', Task.Id, 'title', Task.Title, 'status', Task.Status]));
+    end, '{"type":"object","properties":{}}');
+
+  AddCommand('tasks.addFeature', 'Tasks: Add Feature', '작업: 기능 추가', '',
+    procedure(ACall: TCommandCall)
+    begin
+      var Store := autofree OpenStore;
+      var Feature := Store.AddFeature(ACall.ArgText('title'), ACall.ArgText('description'));
+      Store.Save(Feature);
+      ACall.ResultDoc := FeatureDoc(Store, Feature);
+      Written;
+    end, '{"type":"object","properties":{"title":{"type":"string","description":"what the user can do with it, short"},' +
+      '"description":{"type":"string","description":"what it is for and what belongs to it, Markdown"}},"required":["title"]}');
+
+  AddCommand('tasks.updateFeature', 'Tasks: Update Feature', '작업: 기능 변경', '',
+    procedure(ACall: TCommandCall)
+    begin
+      var Store := autofree OpenStore;
+      var Feature := Store.NeedFeature(ACall.ArgText('id'));
+      if ACall.HasArg('title') then
+        Store.RenameFeature(Feature, ACall.ArgText('title'));
+      if ACall.HasArg('description') then
+        Feature.Description := ACall.ArgText('description');
+      Store.Save(Feature);
+      ACall.ResultDoc := FeatureDoc(Store, Feature);
+      Written;
+    end, '{"type":"object","properties":{"id":{"type":"string","description":"m-2, or the title"},' +
+      '"title":{"type":"string"},"description":{"type":"string","description":"replaces it"}},"required":["id"]}');
+
   AddCommand('tasks.list', 'Tasks: List', '작업: 목록', '',
     procedure(ACall: TCommandCall)
     begin
@@ -308,6 +389,9 @@ begin
       var Tasks := TJsonArray.Create;
       ACall.ResultDoc := JsonObjectOf(['folder', Store.Folder, 'statuses', JsonTexts(Store.Statuses), 'tasks', Tasks,
         'problems', JsonTexts(Store.Problems.ToStringArray)]);
+      var Key := #0;
+      if ACall.HasArg('feature') then
+        Key := if ACall.ArgText('feature') = '' then '' else Store.NeedFeature(ACall.ArgText('feature')).Id;
       if ACall.ArgText('ready', 'false') = 'true' then
       begin
         { what can be begun, the most urgent first, then as on the board }
@@ -315,7 +399,8 @@ begin
           for var Status in Store.Statuses do
             if not MatchStr(Status, [Store.DraftStatus, Store.WorkStatus, Store.ReviewStatus, Store.FinishedStatus]) then
               for var Task in Store.InStatus(Status) do
-                if SameText(Task.Priority, Priority) and (Store.OpenDependencies(Task) = nil) then
+                if SameText(Task.Priority, Priority) and (Store.OpenDependencies(Task) = nil)
+                  and ((Key = #0) or SameText(Store.FeatureKey(Task), Key)) then
                   Tasks.Add(TaskDoc(Store, Task, False));
         Exit;
       end;
@@ -327,8 +412,10 @@ begin
       for var Status in Statuses do
         if (Wanted = '') or (Status = Wanted) then
           for var Task in Store.InStatus(Status) do
-            Tasks.Add(TaskDoc(Store, Task, False));
+            if (Key = #0) or SameText(Store.FeatureKey(Task), Key) then
+              Tasks.Add(TaskDoc(Store, Task, False));
     end, '{"type":"object","properties":{"status":{"type":"string","description":"only those in this status"},' +
+      '"feature":{"type":"string","description":"only those of this feature: its id or title; empty: those without one"},' +
       '"ready":{"type":"boolean","description":"only those that can be begun now, the most urgent first"}}}');
 
   AddCommand('tasks.get', 'Tasks: Get', '작업: 읽기', '',

@@ -1,6 +1,6 @@
 unit IdeTaskEdit;
 
-{ The dialog that edits one task of the task board. }
+{ The dialogs that edit one task and one feature of the task board. }
 
 interface
 
@@ -33,8 +33,10 @@ type
   strict private
     FStore: TTaskStore;
     FTask: TTask;
-    FTitle, FAssignees, FLabels, FMilestone, FDependencies: TEdit;
-    FStatus, FPriority: TComboBox;
+    FTitle, FAssignees, FLabels, FDependencies: TEdit;
+    FStatus, FPriority, FFeature: TComboBox;
+    { what each line of FFeature stands for (TTaskStore.FeatureKey) }
+    FFeatureKeys: TArray<string>;
     FPages: TPageControl;
     FTexts: array[TTaskSection] of TMemo;
     FChecks: array[TTaskSection] of TTaskCheckList;
@@ -46,11 +48,33 @@ type
     procedure Apply;
     property TitleEdit: TEdit read FTitle;
     property Status: TComboBox read FStatus;
+    property Feature: TComboBox read FFeature;
     property Pages: TPageControl read FPages;
+  end;
+
+  { Shows a feature of a store and writes it when OK is pressed; a refused one keeps the dialog open. }
+  TFeatureEditDialog = class(TForm)
+  strict private
+    FStore: TTaskStore;
+    FFeature: TFeature;
+    FTitle: TEdit;
+    FDescription: TMemo;
+    procedure FooterClick(AButton: TDialogButton);
+  public
+    constructor Create(AOwner: TComponent; AStore: TTaskStore; AFeature: TFeature); reintroduce;
+    { Writes what the dialog shows; nil at Create made a new feature. Raises ETaskError when that is not possible. }
+    procedure Apply;
+    property TitleEdit: TEdit read FTitle;
+    property Description: TMemo read FDescription;
+    { the one it shows, or has made }
+    property Feature: TFeature read FFeature;
   end;
 
 { Lets the user edit ATask (one of AStore's). True: written. }
 function EditTask(AStore: TTaskStore; ATask: TTask): Boolean;
+{ Lets the user edit AFeature (one of AStore's) or, when it is nil, make one; the dialog suggests ATitle for it. The id of the written
+  one, '' after Cancel. }
+function EditFeature(AStore: TTaskStore; AFeature: TFeature; const ATitle: string = ''): string;
 { Why a change was refused, in the user's language. }
 function ProblemText(AError: ETaskError): string;
 { The parts of 'a, b' without the blanks. }
@@ -60,7 +84,7 @@ implementation
 
 {$REGION 'uses'}
 uses
-  Winapi.Windows, System.Lang, Vcl.Dialogs, Vcl.Bar, IdeTaskStrings;
+  Winapi.Windows, System.StrUtils, System.Lang, Vcl.Dialogs, Vcl.Bar, IdeTaskStrings;
 {$ENDREGION}
 
 const
@@ -85,6 +109,9 @@ begin
     tpChangedOutside: Result := SRes(@SProblemChangedOutside, [AError.Id]);
     tpUnknownTask: Result := SRes(@SProblemUnknownTask, [AError.Detail]);
     tpCircle: Result := SRes(@SProblemCircle, [AError.Id, AError.Detail]);
+    tpUnknownFeature: Result := SRes(@SProblemUnknownFeature, [AError.Detail]);
+    tpFeatureThere: Result := SRes(@SProblemFeatureThere, [AError.Detail]);
+    tpFeatureInUse: Result := SRes(@SProblemFeatureInUse, [AError.Id, AError.Detail]);
   else
     Result := AError.Message;
   end;
@@ -94,6 +121,14 @@ function EditTask(AStore: TTaskStore; ATask: TTask): Boolean;
 begin
   var Dialog := autofree TTaskEditDialog.Create(nil, AStore, ATask);
   Result := Dialog.ShowModal = mrOk;
+end;
+
+function EditFeature(AStore: TTaskStore; AFeature: TFeature; const ATitle: string): string;
+begin
+  var Dialog := autofree TFeatureEditDialog.Create(nil, AStore, AFeature);
+  if AFeature = nil then
+    Dialog.TitleEdit.Text := ATitle;
+  Result := if Dialog.ShowModal = mrOk then Dialog.Feature.Id else '';
 end;
 
 {$REGION 'TTaskCheckList'}
@@ -246,7 +281,21 @@ begin
   FPriority := NewCombo(NewBox(Fields, SRes(@STaskPriority)), 'PriorityCombo', Priorities, ATask.Priority);
   FAssignees := NewEdit(NewBox(Fields, SRes(@STaskAssignees)), 'AssigneesEdit', string.Join(', ', ATask.Assignees));
   FLabels := NewEdit(NewBox(Fields, SRes(@STaskLabels)), 'LabelsEdit', string.Join(', ', ATask.Labels));
-  FMilestone := NewEdit(NewBox(Fields, SRes(@STaskMilestone)), 'MilestoneEdit', ATask.Milestone);
+  var Titles := [''];
+  FFeatureKeys := [''];
+  for var Feature in AStore.Features do
+  begin
+    Titles := Titles + [Feature.Title];
+    FFeatureKeys := FFeatureKeys + [Feature.Id];
+  end;
+  var Key := AStore.FeatureKey(ATask);
+  { a milestone no file is there for is kept }
+  if IndexText(Key, FFeatureKeys) < 0 then
+  begin
+    Titles := Titles + [Key];
+    FFeatureKeys := FFeatureKeys + [Key];
+  end;
+  FFeature := NewCombo(NewBox(Fields, SRes(@SBoardFeature)), 'FeatureCombo', Titles, Titles[IndexText(Key, FFeatureKeys)]);
   FDependencies := NewEdit(NewBox(Fields, SRes(@STaskDependencies)), 'DependenciesEdit', string.Join(', ', ATask.Dependencies));
 
   FPages := TPageControl.Create(Self);
@@ -288,7 +337,9 @@ begin
   FTask.Priority := FPriority.Text;
   FTask.Assignees := SplitNames(FAssignees.Text);
   FTask.Labels := SplitNames(FLabels.Text);
-  FTask.Milestone := Trim(FMilestone.Text);
+  { one named by its title stays as the file has it }
+  if not SameText(FFeatureKeys[FFeature.ItemIndex], FStore.FeatureKey(FTask)) then
+    FTask.Milestone := FFeatureKeys[FFeature.ItemIndex];
   FStore.SetDependencies(FTask, SplitNames(FDependencies.Text));
   for var Section := Low(TTaskSection) to High(TTaskSection) do
     if Section in TextSections then
@@ -313,6 +364,91 @@ begin
       ModalResult := mrOk;
     except
       { refused: the dialog stays with what was typed, the button has set mrOk already }
+      on E: ETaskError do
+      begin
+        ModalResult := mrNone;
+        ShowMessage(ProblemText(E));
+      end;
+    end
+  else
+    ModalResult := mrCancel;
+end;
+{$ENDREGION}
+
+{$REGION 'TFeatureEditDialog'}
+constructor TFeatureEditDialog.Create(AOwner: TComponent; AStore: TTaskStore; AFeature: TFeature);
+
+  function NewBox(APanel: TFieldPanel; const ACaption: string): TFieldBox;
+  begin
+    Result := TFieldBox.Create(Self);
+    Result.Parent := APanel;
+    Result.Caption := ACaption;
+    Result.Size := fsFull;
+  end;
+
+begin
+  inherited CreateNew(AOwner);
+  FStore := AStore;
+  FFeature := AFeature;
+  BorderStyle := bsSizeable;
+  BorderIcons := [biSystemMenu];
+  Position := poOwnerFormCenter;
+  Caption := if AFeature = nil then SRes(@SBoardFeatureNew) else SRes(@SBoardFeatureEdit);
+  ClientWidth := ScaleValue(560);
+  ClientHeight := ScaleValue(360);
+
+  var Footer := TDialogFooter.Create(Self, [dbOK, dbCancel]);
+  Footer.OnClick := FooterClick;
+  Footer.BtnOK.Default := True;
+
+  var Fields := TFieldPanel.Create(Self);
+  Fields.Parent := Self;
+  Fields.Align := alClient;
+  FTitle := TEdit.Create(Self);
+  FTitle.Name := 'FeatureTitleEdit';
+  FTitle.Parent := NewBox(Fields, SRes(@STaskTitle));
+  FTitle.Required := True;
+  var Box := NewBox(Fields, SRes(@STaskDescription));
+  Box.FillHeight := True;
+  FDescription := TMemo.Create(Self);
+  FDescription.Name := 'FeatureDescriptionMemo';
+  FDescription.Parent := Box;
+  FDescription.WordWrap := True;
+  if AFeature <> nil then
+  begin
+    FTitle.Text := AFeature.Title;
+    FDescription.Text := AFeature.Description.Replace(#10, #13#10);
+  end;
+  ActiveControl := FTitle;
+end;
+
+procedure TFeatureEditDialog.Apply;
+begin
+  if FFeature = nil then
+  begin
+    var Made := FStore.AddFeature(FTitle.Text, FDescription.Text);
+    try
+      FStore.Save(Made);
+    except
+      FStore.Forget(Made);
+      raise;
+    end;
+    FFeature := Made;
+    Exit;
+  end;
+  FStore.RenameFeature(FFeature, FTitle.Text);
+  FFeature.Description := FDescription.Text;
+  FStore.Save(FFeature);
+end;
+
+procedure TFeatureEditDialog.FooterClick(AButton: TDialogButton);
+begin
+  if AButton = dbOK then
+    try
+      Apply;
+      ModalResult := mrOk;
+    except
+      { as in the task's dialog }
       on E: ETaskError do
       begin
         ModalResult := mrNone;

@@ -2,7 +2,8 @@ unit IdeTaskFiles;
 
 { The task files of a project: one Markdown file with a YAML header for each task, in backlog\tasks of the project's folder. The
   format is the one of Backlog.md 2 (github.com/MrLesk/Backlog.md, MIT), so both tools work on the same files; no code of it
-  is here. No UI. }
+  is here. What the board calls a feature is a milestone there: a file in backlog\milestones, and its id in the task's
+  milestone field. No UI. }
 
 interface
 
@@ -13,7 +14,8 @@ uses
 
 type
   { Why a task cannot be changed as asked. }
-  TTaskProblem = (tpOther, tpNeedsTitle, tpNeedsSpec, tpWaits, tpOpenChecks, tpChangedOutside, tpUnknownTask, tpCircle);
+  TTaskProblem = (tpOther, tpNeedsTitle, tpNeedsSpec, tpWaits, tpOpenChecks, tpChangedOutside, tpUnknownTask, tpCircle,
+    tpUnknownFeature, tpFeatureThere, tpFeatureInUse);
 
   { The message is English, for an agent; a window says it in the user's language, from Problem, Id and Detail. }
   ETaskError = class(Exception)
@@ -56,7 +58,6 @@ type
     { the headings of level two outside code blocks and marked sections: their line numbers }
     function Headings: TArray<Integer>;
     procedure PutSection(ASection: TTaskSection; const ABody: TArray<string>);
-    procedure Touch(const AFieldGroup: string);
     procedure AddHistory(const AFrom, ATo: string; AFinished: Boolean);
     function CheckNumbers(ASection: TTaskSection): string;
     function GetId: string;
@@ -81,6 +82,11 @@ type
     procedure SetChecks(ASection: TTaskSection; const AValue: TArray<TTaskCheck>);
     procedure SetField(const AKey, AValue, AFieldGroup: string);
     procedure SetList(const AKey: string; const AValue: TArray<string>; const AFieldGroup: string);
+  strict protected
+    { Notes the time of a change in the header. }
+    procedure Touch(const AFieldGroup: string); virtual;
+    { Whether the file has its sections between marker lines. }
+    function UsesMarks: Boolean; virtual;
   private
     { the file's text as it was read, to see a change from outside }
     property LoadedText: string read FLoadedText write FLoadedText;
@@ -121,6 +127,30 @@ type
     property Checks[ASection: TTaskSection]: TArray<TTaskCheck> read GetChecks write SetChecks;
   end;
 
+  { A feature of the project: a milestone file of Backlog.md, which has an id, a title and a description. It keeps no times
+    and has no marker lines; a heading of level two in its description is written as one of level three. }
+  TFeature = class(TTask)
+  strict private
+    function GetDescription: string;
+    procedure SetDescription(const AValue: string);
+  strict protected
+    procedure Touch(const AFieldGroup: string); override;
+    function UsesMarks: Boolean; override;
+  public
+    property Description: string read GetDescription write SetDescription;
+  end;
+
+  { How far a feature is. Drafts are not in All: nobody has decided yet that they will be done. }
+  TFeatureProgress = record
+    { What a task's milestone field is compared by: the feature's id, the text of the field when no feature has it, '' for the
+      tasks without a feature. }
+    Key: string;
+    Title: string;
+    { nil when there is no file for it }
+    Feature: TFeature;
+    Done, All, Drafts, InReview: Integer;
+  end;
+
   { Who wants a change: the user at the IDE's screen, or a program outside it, which is an AI agent. }
   TTaskActor = (taPerson, taAgent);
 
@@ -129,6 +159,11 @@ type
   strict private
     FRoot, FFolder: string;
     FTasks: TObjectList<TTask>;
+    FFeatures: TObjectList<TFeature>;
+    { the milestone fields of the tasks put away to completed\ }
+    FCompleted: TArray<string>;
+    { the ids of the features put away }
+    FArchived: TArray<string>;
     FProblems: TStringList;
     FStatuses, FDoneDefinition: TArray<string>;
     FPrefix, FDefaultStatus: string;
@@ -136,10 +171,16 @@ type
     FSignature: string;
     function ConfigFile: string;
     procedure ReadConfig;
+    { the Markdown files of a folder in Folder, none when it is not there }
+    function FilesIn(const ASub: string): TArray<string>;
     function ReadSignature: string;
+    { the highest number of the files in these folders, their names beginning with APrefix and a hyphen; 0 when none }
+    function HighestNumber(const APrefix: string; const AFolders: TArray<string>): Integer;
     function NextNumber: Integer;
     function IsFinishedId(const AId: string): Boolean;
-    function FileNameFor(const AId, ATitle: string): string;
+    function FileNameFor(ATask: TTask): string;
+    { raises when another feature goes by this title }
+    procedure CheckFeatureTitle(AFeature: TFeature; const ATitle: string);
   public
     { The tasks of the project in AProjectFolder, in its own backlog\ folder: those of a folder above or of another project
       in the same repository are not looked at. Without that folder there are no tasks; the first Save makes it. }
@@ -176,6 +217,23 @@ type
     function WorkStatus: string;
     { The last status: work there is finished. }
     function FinishedStatus: string;
+    { The feature with this id ('m-2' or '2') or title, nil when there is none. }
+    function FindFeature(const AName: string): TFeature;
+    { As FindFeature, but raises ETaskError. }
+    function NeedFeature(const AName: string): TFeature;
+    { Makes a feature with the next id. It is in Features; write it with Save. Raises ETaskError when the title is taken. }
+    function AddFeature(const ATitle: string; const ADescription: string = ''): TFeature;
+    { Gives a feature another title, which Save writes. Raises ETaskError when the title is taken. }
+    procedure RenameFeature(AFeature: TFeature; const ATitle: string);
+    { Moves the feature's file to archive\milestones and frees AFeature. Raises ETaskError while it has unfinished tasks. }
+    procedure ArchiveFeature(AFeature: TFeature);
+    { Puts ATask into the feature with this id or title, '' into none. Raises ETaskError when there is no such feature. }
+    procedure SetFeature(ATask: TTask; const AName: string);
+    { What TFeatureProgress.Key is for ATask. }
+    function FeatureKey(ATask: TTask): string;
+    { Every feature with its tasks counted, in the order of the ids; then milestone texts without a file; last, when there are
+      any, the tasks without a feature. Tasks put away to completed\ count as done. }
+    function Progress: TArray<TFeatureProgress>;
     { The ids ATask depends on that are not finished. One that is nowhere counts as not finished. }
     function OpenDependencies(ATask: TTask): TArray<string>;
     { ATask's dependencies set: each must be a task, and none may lead back to ATask. Raises ETaskError. }
@@ -191,6 +249,7 @@ type
     { the folder with tasks\ and config.yml }
     property Folder: string read FFolder;
     property Tasks: TObjectList<TTask> read FTasks;
+    property Features: TObjectList<TFeature> read FFeatures;
     property Problems: TStringList read FProblems;
     property Statuses: TArray<string> read FStatuses;
   end;
@@ -378,6 +437,11 @@ begin
   end
   else if Node.Scalar <> '' then
     Result := [Node.Scalar];
+end;
+
+function TTask.UsesMarks: Boolean;
+begin
+  Result := True;
 end;
 
 { the times the file keeps: a file without them gets none, except updated_date }
@@ -593,6 +657,12 @@ begin
 end;
 
 procedure TTask.PutSection(ASection: TTaskSection; const ABody: TArray<string>);
+
+  function InMarks: TArray<string>;
+  begin
+    Result := if UsesMarks then [BeginMark(ASection)] + ABody + [EndMark(ASection)] else ABody;
+  end;
+
 begin
   var First, Last: Integer;
   var IsMarked: Boolean;
@@ -602,7 +672,7 @@ begin
     if IsMarked then
       FLines.InsertRange(First, ABody)
     else
-      FLines.InsertRange(First, ['', BeginMark(ASection)] + ABody + [EndMark(ASection), '']);
+      FLines.InsertRange(First, [''] + InMarks + ['']);
     Exit;
   end;
 
@@ -619,7 +689,7 @@ begin
     FLines.Add('');
     Before := FLines.Count;
   end;
-  FLines.InsertRange(Before, ['## ' + SectionTitles[ASection], '', BeginMark(ASection)] + ABody + [EndMark(ASection), '']);
+  FLines.InsertRange(Before, ['## ' + SectionTitles[ASection], ''] + InMarks + ['']);
 end;
 
 function TTask.GetSectionText(ASection: TTaskSection): string;
@@ -753,6 +823,32 @@ begin
 end;
 {$ENDREGION}
 
+{$REGION 'TFeature'}
+procedure TFeature.Touch(const AFieldGroup: string);
+begin
+end;
+
+function TFeature.UsesMarks: Boolean;
+begin
+  Result := False;
+end;
+
+function TFeature.GetDescription: string;
+begin
+  Result := Section[tsDescription];
+end;
+
+procedure TFeature.SetDescription(const AValue: string);
+begin
+  { '## ' would end the section }
+  var Lines := AValue.Replace(#13#10, #10).Split([#10]);
+  for var I := 0 to High(Lines) do
+    if Lines[I].StartsWith('## ') then
+      Lines[I] := '#' + Lines[I];
+  Section[tsDescription] := string.Join(#10, Lines);
+end;
+{$ENDREGION}
+
 {$REGION 'TTaskStore'}
 function ReadYaml(const AFileName: string): TYamlDoc;
 begin
@@ -789,6 +885,7 @@ constructor TTaskStore.Create(const AProjectFolder: string);
 begin
   inherited Create;
   FTasks := TObjectList<TTask>.Create(True);
+  FFeatures := TObjectList<TFeature>.Create(True);
   FProblems := TStringList.Create;
 
   FRoot := ExcludeTrailingPathDelimiter(ExpandFileName(AProjectFolder));
@@ -801,6 +898,7 @@ end;
 destructor TTaskStore.Destroy;
 begin
   FProblems.Free;
+  FFeatures.Free;
   FTasks.Free;
   inherited Destroy;
 end;
@@ -836,12 +934,18 @@ begin
   FIdDigits := Doc.Root.GetInt('zero_padded_ids', 0);
 end;
 
+function TTaskStore.FilesIn(const ASub: string): TArray<string>;
+begin
+  var Folder := TPath.Combine(FFolder, ASub);
+  Result := if DirectoryExists(Folder) then TDirectory.GetFiles(Folder, '*.md') else nil;
+end;
+
 function TTaskStore.ReadSignature: string;
 begin
   Result := '';
   var Files := [ConfigFile];
-  if DirectoryExists(FFolder + '\tasks') then
-    Files := Files + TDirectory.GetFiles(FFolder + '\tasks', '*.md');
+  for var Sub in ['tasks', 'milestones', 'completed'] do
+    Files := Files + FilesIn(Sub);
   for var Name in Files do
     if FileExists(Name) then
       Result := Result + Name + '|' + FloatToStr(TFile.GetLastWriteTimeUtc(Name), TFormatSettings.Invariant) + '|'
@@ -855,9 +959,37 @@ begin
   { before the files: one written while they are read makes the store stale }
   FSignature := ReadSignature;
   ReadConfig;
-  if not DirectoryExists(FFolder + '\tasks') then
-    Exit;
-  for var Name in TDirectory.GetFiles(FFolder + '\tasks', '*.md') do
+
+  FFeatures.Clear;
+  for var Name in FilesIn('milestones') do
+    if ExtractFileName(Name).StartsWith('m-', True) then
+      try
+        var Feature := TFeature.Create(Name, TEncoding.UTF8.GetString(TFile.ReadAllBytes(Name)));
+        { by number }
+        var At := FFeatures.Count;
+        while (At > 0) and (IdNumber(FFeatures[At - 1].Id) > IdNumber(Feature.Id)) do
+          Dec(At);
+        FFeatures.Insert(At, Feature);
+      except
+        on E: Exception do
+          FProblems.Add(if E is ETaskError then E.Message else ExtractFileName(Name) + ': ' + E.Message);
+      end;
+
+  FArchived := nil;
+  for var Name in FilesIn('archive\milestones') do
+    FArchived := FArchived + [ExtractFileName(Name).Split([' '])[0]];
+
+  FCompleted := nil;
+  for var Name in FilesIn('completed') do
+    try
+      var Task := autofree TTask.Create(Name, TEncoding.UTF8.GetString(TFile.ReadAllBytes(Name)));
+      FCompleted := FCompleted + [Task.Milestone];
+    except
+      on E: Exception do
+        FProblems.Add(if E is ETaskError then E.Message else ExtractFileName(Name) + ': ' + E.Message);
+    end;
+
+  for var Name in FilesIn('tasks') do
   begin
     { a folder's own text is no task }
     if SameText(ExtractFileName(Name), 'readme.md') then
@@ -920,35 +1052,41 @@ begin
         Exit(True);
 end;
 
-function TTaskStore.NextNumber: Integer;
+function TTaskStore.HighestNumber(const APrefix: string; const AFolders: TArray<string>): Integer;
 begin
   Result := 0;
+  for var Sub in AFolders do
+    for var Name in FilesIn(Sub) do
+      if LowerCase(ExtractFileName(Name)).StartsWith(LowerCase(APrefix) + '-') then
+        Result := Max(Result, IdNumber(ChangeFileExt(ExtractFileName(Name), '').Split([' '])[0]));
+end;
+
+function TTaskStore.NextNumber: Integer;
+begin
+  { an id is never given twice: also those of files that could not be read and of tasks put away }
+  Result := HighestNumber(FPrefix, ['tasks', 'completed', 'archive\tasks']);
   for var Task in FTasks do
     Result := Max(Result, IdNumber(Task.Id));
-  { an id is never given twice: also those of files that could not be read and of tasks put away }
-  for var Sub in ['tasks', 'completed', 'archive\tasks'] do
-    if DirectoryExists(TPath.Combine(FFolder, Sub)) then
-      for var Name in TDirectory.GetFiles(TPath.Combine(FFolder, Sub), '*.md') do
-        if LowerCase(ExtractFileName(Name)).StartsWith(LowerCase(FPrefix) + '-') then
-          Result := Max(Result, IdNumber(ChangeFileExt(ExtractFileName(Name), '').Split([' '])[0]));
   Inc(Result);
 end;
 
-function TTaskStore.FileNameFor(const AId, ATitle: string): string;
+function TTaskStore.FileNameFor(ATask: TTask): string;
 begin
   var Name := '';
-  for var Ch in ATitle do
+  for var Ch in ATask.Title do
     if CharInSet(Ch, [' ', '/', '\', ':', #9]) then
       Name := Name + '-'
     else if (Ord(Ch) >= 32) and not CharInSet(Ch, ['*', '?', '"', '<', '>', '|', '''', '`']) then
       Name := Name + Ch;
   while Name.Contains('--') do
     Name := Name.Replace('--', '-');
-  Name := Copy(Name, 1, 90);
+  { as Backlog.md names them }
+  Name := if ATask is TFeature then LowerCase(Copy(Name, 1, 50)) else Copy(Name, 1, 90);
   { not half of a surrogate pair }
   if (Name <> '') and TCharacter.IsHighSurrogate(Name[Length(Name)]) then
     SetLength(Name, Length(Name) - 1);
-  Result := TPath.Combine(FFolder, 'tasks\' + LowerCase(AId) + ' - ' + Name.Trim(['-', '.']) + '.md');
+  Result := TPath.Combine(FFolder, (if ATask is TFeature then 'milestones\' else 'tasks\') + LowerCase(ATask.Id) + ' - '
+    + Name.Trim(['-', '.']) + '.md');
 end;
 
 function TTaskStore.Add(const ATitle, AStatus: string): TTask;
@@ -961,13 +1099,14 @@ begin
   for var Task in InStatus(Status) do
     Last := Max(Last, Task.Ordinal);
   var Stamp := UtcText(False);
-  Result := TTask.Create(FileNameFor(Id, Trim(ATitle)), string.Join(#10, ['---', 'id: ' + Id,
+  Result := TTask.Create('', string.Join(#10, ['---', 'id: ' + Id,
     'title: ' + YamlText(ATitle), 'status: ' + YamlText(Status), 'assignee: []', 'created_date: ''' + Stamp + '''',
     'updated_date: ''' + Stamp + '''', 'labels: []', 'dependencies: []',
     'ordinal: ' + FloatToStr(Last + OrdinalStep, TFormatSettings.Invariant), 'workflow_history:', '  - at: ''' + Stamp + '''',
     '    status: ' + YamlText(Status), '---', '', '## Description', '', BeginMark(tsDescription), EndMark(tsDescription), '']));
   { not in a file yet }
   Result.LoadedText := '';
+  Result.FileName := FileNameFor(Result);
   FTasks.Add(Result);
   var Checks: TArray<TTaskCheck> := nil;
   for var Text in FDoneDefinition do
@@ -977,7 +1116,11 @@ end;
 
 procedure TTaskStore.Forget(ATask: TTask);
 begin
-  if ATask.LoadedText = '' then
+  if ATask.LoadedText <> '' then
+    Exit;
+  if ATask is TFeature then
+    FFeatures.Remove(TFeature(ATask))
+  else
     FTasks.Remove(ATask);
 end;
 
@@ -991,6 +1134,8 @@ begin
   begin
     if FileExists(ATask.FileName) then
       raise ETaskError.CreateFmt('%s is there already', [ATask.FileName]);
+    ForceDirectories(ExtractFilePath(ATask.FileName));
+    { what makes the folder one of tasks }
     ForceDirectories(FFolder + '\tasks');
     if not FileExists(ConfigFile) then
     begin
@@ -1008,7 +1153,7 @@ begin
       ATask.Id + ' was changed by another program since it was read: read it again and repeat the change');
 
   { the name follows the title, unless it never did }
-  var Wanted := FileNameFor(ATask.Id, ATask.Title);
+  var Wanted := FileNameFor(ATask);
   if not IsNew and not SameText(Wanted, ATask.FileName) then
   begin
     var Before := autofree TTask.Create(ATask.FileName, ATask.LoadedText);
@@ -1120,6 +1265,167 @@ begin
     raise ETaskError.Create('a rejection needs its reason');
   ATask.Append(tsNotes, 'Rejected: ' + Trim(AReason));
   Place(ATask, WorkStatus, 0);
+end;
+
+function TTaskStore.FindFeature(const AName: string): TFeature;
+begin
+  Result := nil;
+  var Name := Trim(AName);
+  if Name = '' then
+    Exit;
+  { an id goes before a title }
+  var Number := if Name.StartsWith('m-', True) then Copy(Name, 3, MaxInt) else Name;
+  for var Feature in FFeatures do
+    if SameText(Feature.Id, Name) or ((StrToIntDef(Number, -1) >= 0) and (StrToInt(Number) = IdNumber(Feature.Id))) then
+      Exit(Feature);
+  for var Feature in FFeatures do
+    if SameText(Trim(Feature.Title), Name) then
+      Exit(Feature);
+end;
+
+function TTaskStore.NeedFeature(const AName: string): TFeature;
+begin
+  Result := FindFeature(AName);
+  if Result <> nil then
+    Exit;
+  var Names: TArray<string> := nil;
+  for var Feature in FFeatures do
+    Names := Names + [Feature.Id + ' ' + Feature.Title];
+  raise ETaskError.CreateProblem(tpUnknownFeature, '', AName, Format('no feature %s: the project has %s', [AName,
+    if Names = nil then 'none' else string.Join(', ', Names)]));
+end;
+
+procedure TTaskStore.CheckFeatureTitle(AFeature: TFeature; const ATitle: string);
+begin
+  if Trim(ATitle) = '' then
+    raise ETaskError.CreateProblem(tpNeedsTitle, '', '', 'a feature needs a title');
+  var Twin := FindFeature(ATitle);
+  if (Twin <> nil) and (Twin <> AFeature) then
+    raise ETaskError.CreateProblem(tpFeatureThere, '', Trim(ATitle), Format('%s already goes by %s', [Twin.Id, Trim(ATitle)]));
+end;
+
+function TTaskStore.AddFeature(const ATitle, ADescription: string): TFeature;
+begin
+  CheckFeatureTitle(nil, ATitle);
+  var Number := HighestNumber('m', ['milestones', 'archive\milestones']);
+  for var Feature in FFeatures do
+    Number := Max(Number, IdNumber(Feature.Id));
+  Result := TFeature.Create('', string.Join(#10, ['---', 'id: m-' + (Number + 1).ToString, 'title: ' + YamlText(ATitle), '---',
+    '', '## Description', '', '']));
+  Result.LoadedText := '';
+  Result.Description := ADescription;
+  Result.FileName := FileNameFor(Result);
+  FFeatures.Add(Result);
+end;
+
+procedure TTaskStore.RenameFeature(AFeature: TFeature; const ATitle: string);
+begin
+  CheckFeatureTitle(AFeature, ATitle);
+  { tasks another tool wrote with the title instead of the id would lose it }
+  var Old := AFeature.Title;
+  if Old = Trim(ATitle) then
+    Exit;
+  for var Task in FTasks do
+    if SameText(Trim(Task.Milestone), Trim(Old)) then
+    begin
+      Task.Milestone := AFeature.Id;
+      Save(Task);
+    end;
+  AFeature.Title := ATitle;
+end;
+
+procedure TTaskStore.ArchiveFeature(AFeature: TFeature);
+begin
+  var Open: TArray<string> := nil;
+  for var Task in FTasks do
+    if (FindFeature(Task.Milestone) = AFeature) and not SameText(Task.Status, FinishedStatus) then
+      Open := Open + [Task.Id];
+  if Open <> nil then
+    raise ETaskError.CreateProblem(tpFeatureInUse, AFeature.Id, string.Join(', ', Open),
+      Format('%s has unfinished tasks: %s', [AFeature.Id, string.Join(', ', Open)]));
+  var WasStale := IsStale;
+  ForceDirectories(FFolder + '\archive\milestones');
+  TFile.Move(AFeature.FileName, TPath.Combine(FFolder + '\archive\milestones', ExtractFileName(AFeature.FileName)));
+  FFeatures.Remove(AFeature);
+  if not WasStale then
+    FSignature := ReadSignature;
+end;
+
+procedure TTaskStore.SetFeature(ATask: TTask; const AName: string);
+begin
+  ATask.Milestone := if Trim(AName) = '' then '' else NeedFeature(AName).Id;
+end;
+
+function TTaskStore.FeatureKey(ATask: TTask): string;
+begin
+  var Feature := FindFeature(ATask.Milestone);
+  Result := if Feature <> nil then Feature.Id else Trim(ATask.Milestone);
+end;
+
+function TTaskStore.Progress: TArray<TFeatureProgress>;
+var
+  Found: TArray<TFeatureProgress>;
+
+  function PlaceOf(const AKey, ATitle: string; AFeature: TFeature): Integer;
+  begin
+    for var I := 0 to High(Found) do
+      if SameText(Found[I].Key, AKey) then
+        Exit(I);
+    var New := Default(TFeatureProgress);
+    New.Key := AKey;
+    New.Title := ATitle;
+    New.Feature := AFeature;
+    Found := Found + [New];
+    Result := High(Found);
+  end;
+
+begin
+  Found := nil;
+  for var Feature in FFeatures do
+    PlaceOf(Feature.Id, Feature.Title, Feature);
+  var Loose := Default(TFeatureProgress);
+  for var Task in FTasks do
+  begin
+    var Key := FeatureKey(Task);
+    { one of a feature put away is history }
+    if MatchText(Key, FArchived) then
+      Continue;
+    var Count := if Key = '' then Loose else Found[PlaceOf(Key, Key, nil)];
+    if SameText(Task.Status, DraftStatus) then
+      Inc(Count.Drafts)
+    else
+    begin
+      Inc(Count.All);
+      if SameText(Task.Status, FinishedStatus) then
+        Inc(Count.Done)
+      else if SameText(Task.Status, ReviewStatus) then
+        Inc(Count.InReview);
+    end;
+    if Key = '' then
+      Loose := Count
+    else
+      Found[PlaceOf(Key, Key, nil)] := Count;
+  end;
+  for var Name in FCompleted do
+  begin
+    var Feature := FindFeature(Name);
+    if (Feature = nil) and (Trim(Name) <> '') then
+      Continue;
+    if Feature = nil then
+    begin
+      Inc(Loose.All);
+      Inc(Loose.Done);
+    end
+    else
+    begin
+      var At := PlaceOf(Feature.Id, Feature.Title, Feature);
+      Inc(Found[At].All);
+      Inc(Found[At].Done);
+    end;
+  end;
+  if Loose.All + Loose.Drafts > 0 then
+    Found := Found + [Loose];
+  Result := Found;
 end;
 
 function TTaskStore.OpenDependencies(ATask: TTask): TArray<string>;

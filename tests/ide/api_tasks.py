@@ -219,6 +219,16 @@ def work_through():
     release('1', '2')
     check('tasks.list: what can be started', tasks_of() == ['TASK-1', 'TASK-2'] and tasks_of(ready=True) == ['TASK-1'], tasks_of(ready=True))
 
+    feature = result('tasks.addFeature', {'title': 'Adding', 'description': 'Sums of two.'})
+    check('tasks.addFeature', feature['id'] == 'm-1' and Path(feature['file']).parent == sums / 'backlog' / 'milestones', feature)
+    said = refused('tasks.update', {'id': '1', 'feature': 'Nothing'})
+    check('a feature that is not there', 'no feature Nothing: the project has m-1 Adding' in said, said)
+    result('tasks.update', {'id': '1', 'feature': 'adding'})
+    check('tasks.list of a feature', tasks_of(feature='m-1') == ['TASK-1'] and tasks_of(feature='') == ['TASK-2'], tasks_of(feature='m-1'))
+    renamed = result('tasks.updateFeature', {'id': 'Adding', 'title': 'Sums'})
+    check('tasks.updateFeature', renamed['title'] == 'Sums' and renamed['description'] == 'Sums of two.' and
+          Path(renamed['file']).name == 'm-1 - sums.md', renamed)
+
     changed = result('tasks.update', {'id': '1', 'status': 'in progress', 'assignees': ['@agent'], 'plan': 'Plus, not minus.',
                                       'appendNotes': 'found it', 'check': [1], 'evidence': 'SumTests.TestSum'})
     check('tasks.update', changed['status'] == 'In Progress' and changed['plan'] == 'Plus, not minus.' and changed['notes'] == 'found it\n\nAC #1: SumTests.TestSum' and
@@ -240,7 +250,11 @@ def work_through():
     check('tasks.finish: verified, waits for a person', good['ok'] and good['task']['status'] == 'Review' and 'status: Review' in text and
           'It adds.' in text and 'tests ok (1 run)' in text, (good, text))
     check('an agent does not approve', 'only a person' in refused('tasks.update', {'id': '1', 'status': 'Done'}))
+    seen = result('tasks.overview')
+    check('tasks.overview', seen['features'][0]['all'] == 1 and seen['features'][0]['inReview'] == 1 and seen['whole']['all'] == 2 and
+          seen['withoutFeature']['all'] == 1 and [t['id'] for t in seen['waitingForAPerson']] == ['TASK-1'], seen)
     path.write_bytes(text.replace('status: Review\n', 'status: Done\n', 1).encode('utf-8'))
+    check('the feature is done', result('tasks.overview')['features'][0]['done'] == 1)
     check('the next can be started', tasks_of(ready=True) == ['TASK-2'])
 
     before = windows()

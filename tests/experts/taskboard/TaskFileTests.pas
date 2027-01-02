@@ -38,6 +38,10 @@ type
     procedure AnAgentDoesNotPassItsOwnWork;
     procedure APersonApprovesAndSendsBack;
     procedure AProjectWithoutAReviewNeedsNone;
+    procedure FeaturesAreMilestoneFiles;
+    procedure FeaturesAreFoundByIdAndTitle;
+    procedure ProgressCountsTheTasksOfEachFeature;
+    procedure AFeatureWithUnfinishedTasksStays;
   end;
 
 implementation
@@ -61,7 +65,8 @@ const
 procedure TTaskFileTests.SetUp;
 begin
   FFolder := TPath.Combine(TPath.GetTempPath, 'lumi-tasks-' + TGUID.NewGuid.ToString);
-  ForceDirectories(FFolder + '\backlog\tasks');
+  for var Sub in ['tasks', 'milestones', 'completed'] do
+    ForceDirectories(FFolder + '\backlog\' + Sub);
 end;
 
 procedure TTaskFileTests.TearDown;
@@ -417,6 +422,112 @@ begin
   var Task := Store.Add('a');
   ExpectError('tasks.finish sets Done', procedure begin Store.CheckMove(Task, 'Done', taAgent); end);
   Store.CheckMove(Task, 'Done', taAgent, True);
+end;
+
+procedure TTaskFileTests.FeaturesAreMilestoneFiles;
+begin
+  { as Backlog.md writes one }
+  Put('..\milestones\m-3 - sign-in', '---'#10'id: m-3'#10'title: "Sign in"'#10'due_date: "2027-03-01"'#10'---'#10#10 +
+    '## Description'#10#10'Milestone: Sign in'#10);
+  var Store := autofree TTaskStore.Create(FFolder);
+  var Feature := Store.NeedFeature('m-3');
+  AssertEquals('Sign in', Feature.Title);
+  AssertEquals('Milestone: Sign in', Feature.Description);
+  Feature.Description := 'With a password.'#13#10'## Later'#13#10'a key';
+  Store.Save(Feature);
+  AssertEquals('---'#10'id: m-3'#10'title: "Sign in"'#10'due_date: "2027-03-01"'#10'---'#10#10'## Description'#10#10 +
+    'With a password.'#10'### Later'#10'a key'#10, TFile.ReadAllText(Feature.FileName).TrimRight + #10);
+
+  Store.RenameFeature(Feature, 'Log in');
+  Store.Save(Feature);
+  AssertEquals('m-3 - log-in.md', ExtractFileName(Feature.FileName));
+  var Made := Store.AddFeature('보고서', '월별 합계');
+  Store.Save(Made);
+  AssertFalse('our own writing', Store.IsStale);
+  var Again := autofree TTaskStore.Create(FFolder);
+  AssertEquals(0, Again.Problems.Count);
+  AssertEquals(2, Again.Features.Count);
+  AssertEquals('m-4', Again.Features[1].Id);
+  AssertEquals('보고서', Again.Features[1].Title);
+  AssertEquals('월별 합계', Again.Features[1].Description);
+  AssertEquals('Log in', Again.Features[0].Title);
+end;
+
+procedure TTaskFileTests.FeaturesAreFoundByIdAndTitle;
+begin
+  var Store := autofree TTaskStore.Create(FFolder);
+  Store.Save(Store.AddFeature('Sign in'));
+  var Task := Store.Add('one');
+  Store.SetFeature(Task, 'sign IN');
+  AssertEquals('m-1', Task.Milestone);
+  Store.SetFeature(Task, '1');
+  AssertEquals('m-1', Task.Milestone);
+  ExpectError('no feature Other: the project has m-1 Sign in', procedure begin Store.SetFeature(Task, 'Other'); end);
+  ExpectError('already goes by', procedure begin Store.AddFeature('SIGN in'); end);
+  ExpectError('already goes by', procedure begin Store.AddFeature('m-1'); end);
+  ExpectError('needs a title', procedure begin Store.AddFeature(' '); end);
+  Store.SetFeature(Task, '');
+  AssertEquals('', Task.Milestone);
+
+  { another tool may write the title: renamed, the task stays with it }
+  Task.Milestone := 'Sign in';
+  Store.Save(Task);
+  var Feature := Store.NeedFeature('1');
+  Store.RenameFeature(Feature, 'Log in');
+  Store.Save(Feature);
+  AssertEquals('m-1', Task.Milestone);
+end;
+
+procedure TTaskFileTests.ProgressCountsTheTasksOfEachFeature;
+
+  procedure AddTask(AStore: TTaskStore; const AStatus, AMilestone: string);
+  begin
+    var Task := AStore.Add('a task', AStatus);
+    Task.Milestone := AMilestone;
+    AStore.Save(Task);
+  end;
+
+begin
+  var Store := autofree TTaskStore.Create(FFolder);
+  Store.Save(Store.AddFeature('Sign in'));
+  Store.Save(Store.AddFeature('Reports'));
+  AddTask(Store, 'Done', 'm-1');
+  AddTask(Store, 'Review', 'Sign in');
+  AddTask(Store, 'To Do', '1');
+  AddTask(Store, 'Draft', 'm-1');
+  AddTask(Store, 'To Do', 'by hand');
+  Put('..\completed\task-90 - old', '---'#10'id: TASK-90'#10'title: old'#10'status: Done'#10'milestone: m-1'#10'---'#10);
+  Store.Load;
+  var Parts := Store.Progress;
+  AssertEquals(3, Length(Parts));
+  AssertEquals('m-1', Parts[0].Key);
+  AssertEquals('2 of 4', Format('%d of %d', [Parts[0].Done, Parts[0].All]));
+  AssertEquals(1, Parts[0].InReview);
+  AssertEquals(1, Parts[0].Drafts);
+  AssertEquals('none yet', 0, Parts[1].All);
+  AssertEquals('by hand', Parts[2].Key);
+  AssertTrue(Parts[2].Feature = nil);
+
+  AddTask(Store, 'Done', '');
+  Parts := Store.Progress;
+  AssertEquals('', Parts[3].Key);
+  AssertEquals(1, Parts[3].Done);
+end;
+
+procedure TTaskFileTests.AFeatureWithUnfinishedTasksStays;
+begin
+  var Store := autofree TTaskStore.Create(FFolder);
+  Store.Save(Store.AddFeature('Sign in'));
+  var Task := Store.Add('one');
+  Store.SetFeature(Task, '1');
+  Store.Save(Task);
+  ExpectError('m-1 has unfinished tasks: TASK-1', procedure begin Store.ArchiveFeature(Store.NeedFeature('1')); end);
+  Store.Place(Task, 'Done', -1);
+  Store.ArchiveFeature(Store.NeedFeature('1'));
+  AssertTrue(FileExists(FFolder + '\backlog\archive\milestones\m-1 - sign-in.md'));
+  Store.Load;
+  AssertEquals('its tasks are history', 0, Length(Store.Progress));
+  AssertEquals('no id twice', 'm-2', Store.AddFeature('Sign in').Id);
 end;
 
 initialization

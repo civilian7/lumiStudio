@@ -22,6 +22,13 @@ resourcestring
   SBoardApprove = '승인';
   SBoardReject = '반려';
   SBoardReason = '고칠 점:';
+  SBoardFeature = '기능';
+  SBoardProgress = '진척';
+  SBoardAllTasks = '전체';
+  SBoardNoFeature = '기능 없음';
+  SBoardFeatureNew = '새 기능';
+  SBoardFeatureEdit = '기능 편집';
+  SBoardFeatureArchive = '기능 보관';
   SProblemNeedsTitle = '제목을 적으십시오.';
   SProblemNeedsSpec = '%s: 설명과 완료 조건을 먼저 적으십시오.';
   SProblemWaits = '%s: 먼저 끝나야 하는 작업이 있습니다: %s';
@@ -29,12 +36,14 @@ resourcestring
   SProblemChangedOutside = '%s: 다른 프로그램이 파일을 바꿨습니다. 새로 고치고 다시 하십시오.';
   SProblemUnknownTask = '%s 작업이 없습니다.';
   SProblemCircle = '%s: %s 작업이 이 작업을 기다리므로 선행 작업으로 지정할 수 없습니다.';
+  SProblemUnknownFeature = '%s 기능이 없습니다.';
+  SProblemFeatureThere = '%s: 같은 이름의 기능이 있습니다.';
+  SProblemFeatureInUse = '%s: 끝나지 않은 작업이 있어 보관할 수 없습니다: %s';
   STaskTitle = '제목';
   STaskStatus = '상태';
   STaskPriority = '우선순위';
   STaskAssignees = '담당';
   STaskLabels = '레이블';
-  STaskMilestone = '마일스톤';
   STaskDependencies = '선행 작업';
   STaskDescription = '설명';
   STaskCriteria = '완료 조건';
@@ -54,7 +63,7 @@ uses
 {$ENDREGION}
 
 var
-  TaskStringItems: array[0..39] of TResStringItem = (
+  TaskStringItems: array[0..48] of TResStringItem = (
     (Res: @SBoardTitle; Name: 'SBoardTitle'),
     (Res: @SBoardNew; Name: 'SBoardNew'),
     (Res: @SBoardEdit; Name: 'SBoardEdit'),
@@ -72,6 +81,13 @@ var
     (Res: @SBoardApprove; Name: 'SBoardApprove'),
     (Res: @SBoardReject; Name: 'SBoardReject'),
     (Res: @SBoardReason; Name: 'SBoardReason'),
+    (Res: @SBoardFeature; Name: 'SBoardFeature'),
+    (Res: @SBoardProgress; Name: 'SBoardProgress'),
+    (Res: @SBoardAllTasks; Name: 'SBoardAllTasks'),
+    (Res: @SBoardNoFeature; Name: 'SBoardNoFeature'),
+    (Res: @SBoardFeatureNew; Name: 'SBoardFeatureNew'),
+    (Res: @SBoardFeatureEdit; Name: 'SBoardFeatureEdit'),
+    (Res: @SBoardFeatureArchive; Name: 'SBoardFeatureArchive'),
     (Res: @SProblemNeedsTitle; Name: 'SProblemNeedsTitle'),
     (Res: @SProblemNeedsSpec; Name: 'SProblemNeedsSpec'),
     (Res: @SProblemWaits; Name: 'SProblemWaits'),
@@ -79,12 +95,14 @@ var
     (Res: @SProblemChangedOutside; Name: 'SProblemChangedOutside'),
     (Res: @SProblemUnknownTask; Name: 'SProblemUnknownTask'),
     (Res: @SProblemCircle; Name: 'SProblemCircle'),
+    (Res: @SProblemUnknownFeature; Name: 'SProblemUnknownFeature'),
+    (Res: @SProblemFeatureThere; Name: 'SProblemFeatureThere'),
+    (Res: @SProblemFeatureInUse; Name: 'SProblemFeatureInUse'),
     (Res: @STaskTitle; Name: 'STaskTitle'),
     (Res: @STaskStatus; Name: 'STaskStatus'),
     (Res: @STaskPriority; Name: 'STaskPriority'),
     (Res: @STaskAssignees; Name: 'STaskAssignees'),
     (Res: @STaskLabels; Name: 'STaskLabels'),
-    (Res: @STaskMilestone; Name: 'STaskMilestone'),
     (Res: @STaskDependencies; Name: 'STaskDependencies'),
     (Res: @STaskDescription; Name: 'STaskDescription'),
     (Res: @STaskCriteria; Name: 'STaskCriteria'),

@@ -30,7 +30,7 @@ implementation
 
 {$REGION 'uses'}
 uses
-  System.Lang, Vcl.Controls, IdeTaskStrings;
+  System.Math, System.Lang, Vcl.Controls, IdeTaskStrings;
 {$ENDREGION}
 
 constructor TTaskBoardWindow.Create(AOwner: TComponent);
@@ -39,7 +39,8 @@ begin
   Caption := SRes(@SBoardTitle);
   BorderStyle := bsSizeable;
   Position := poScreenCenter;
-  Width := ScaleValue(1100);
+  { the features and the five usual columns }
+  Width := Min(ScaleValue(1450), Screen.WorkAreaWidth);
   Height := ScaleValue(720);
   OnActivate := Activated;
   OnClose := Closing;
