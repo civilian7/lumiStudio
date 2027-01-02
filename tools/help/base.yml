@@ -2,8 +2,14 @@
 # Help Documents window shows. One of ko.yml / en.yml is built on this one.
 # Pages are files (svg.html, not svg/), and nothing is fetched from the web: the help is read without a connection.
 use_directory_urls: false
+hooks:
+  - ../../tools/help/lumipascal.py
 theme:
   name: material
+  logo: assets/lumiStudio.ico
+  favicon: assets/lumiStudio.ico
+  # Both tools/help and the staged configuration in out/help are two levels deep.
+  custom_dir: ../../tools/help/overrides
   font: false
   features:
     - navigation.sections
@@ -16,10 +22,12 @@ theme:
   palette:
     - media: "(prefers-color-scheme: light)"
       scheme: default
-      primary: indigo
+      primary: custom
+      accent: custom
     - media: "(prefers-color-scheme: dark)"
       scheme: slate
-      primary: indigo
+      primary: custom
+      accent: custom
 extra_css:
   - assets/help.css
 extra_javascript:

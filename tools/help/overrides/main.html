@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+
+{# Keep page navigation in the reading column, outside the article. #}
+{% block container %}
+  <div class="md-content" data-md-component="content">
+    {% if "navigation.path" in features %}
+      {% include "partials/path.html" %}
+    {% endif %}
+    <article class="md-content__inner md-typeset">
+      {{ self.content() }}
+    </article>
+    {% include "partials/footer.html" %}
+    {% set ko = config.theme.language == "ko" %}
+    <dialog class="help-picture" aria-labelledby="help-caption">
+      <div class="help-picture__bar">
+        <span id="help-caption"></span>
+        <button type="button" data-zoom data-fit="{{ '화면에 맞추기' if ko else 'Fit' }}">{{ "확대" if ko else "Zoom" }}</button>
+        <button type="button" data-close autofocus>{{ "닫기" if ko else "Close" }} ×</button>
+      </div>
+      <div class="help-picture__view" tabindex="0"><img alt=""></div>
+    </dialog>
+  </div>
+{% endblock %}
+{% block footer %}{% endblock %}

@@ -34,3 +34,7 @@ Use **Export** and **Import** to move a theme to another computer. Tools > Expor
 ## Command line and plugins
 
 The `theme.*` methods do the same things. `theme.tokens` lists the color names.
+
+[![Choose a color on the left and check the preview on the right.](assets/theme.png)](assets/theme.png)
+
+*Choose a color on the left and check the preview on the right.*

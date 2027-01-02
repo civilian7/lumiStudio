@@ -36,3 +36,7 @@ At the first start the IDE takes the Windows display language, or English when i
 ## Command line and plugins
 
 The `translation.*` methods do the same things. `translation.texts` reads the texts to translate and `translation.setTexts` sets many at once.
+
+[![Select an entry above and compare source and translation below.](assets/translation.png)](assets/translation.png)
+
+*Select an entry above and compare source and translation below.*

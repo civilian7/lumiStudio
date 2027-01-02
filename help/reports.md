@@ -1040,7 +1040,7 @@ lumi report check ledger.lumireport [--json]
 lumi report shot ledger.lumireport --out=shots
 ```
 
-`check`는 템플릿의 오류와 경고를 알립니다. `shot`은 쪽마다 PNG 그림을 만듭니다. 둘 다 프로그램을 짓지 않고, 데이터 모듈의 쿼리를 돌리지 않으며, 표에는 `sampleData`의 행을 씁니다. AI 에이전트는 `lumi mcp`의 `lumi_report_check`, `lumi_report_shot`으로 같은 일을 합니다.
+`check`는 템플릿의 오류와 경고를 표시합니다. `shot`은 각 페이지를 PNG 이미지로 저장합니다. 두 명령 모두 프로그램을 빌드하거나 데이터 모듈의 쿼리를 실행하지 않습니다. 표에는 `sampleData`의 데이터를 사용합니다. AI 에이전트는 `lumi mcp`의 `lumi_report_check`와 `lumi_report_shot`으로 같은 작업을 수행할 수 있습니다.
 
 ## 제약
 

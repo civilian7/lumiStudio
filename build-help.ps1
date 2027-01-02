@@ -2,8 +2,8 @@ param(
   # made again although nothing changed
   [switch]$Force
 )
-# The help documents (help\*.md, help\en\*.md) made into web pages with MkDocs: bin\help\ko and bin\help\en, what the IDE's
-# Help Documents window shows. MkDocs and its theme (tools\help\requirements.txt: exact versions, checked by their hashes)
+# The help documents (help\*.md, help\<language>\*.md) made into web pages with MkDocs: bin\help\<language>, what the IDE's
+# Help Documents window shows. A language is made when tools\help has its <language>.yml; documents it lacks are in English. MkDocs and its theme (tools\help\requirements.txt: exact versions, checked by their hashes)
 # go into out\help\venv the first time - that needs a connection, and uv or Python.
 # build-studio.ps1 runs it; it takes a few seconds, and nothing when the documents are the ones made before.
 $ErrorActionPreference = 'Stop'
@@ -14,7 +14,8 @@ $Site = Join-Path $Root 'bin\help'
 $Venv = Join-Path $Work 'venv'
 $Python = Join-Path $Venv 'Scripts\python.exe'
 
-$Inputs = @(Get-ChildItem (Join-Path $Root 'help') -Recurse -File) + @(Get-ChildItem $Tools -Recurse -File) + @(Get-Item $PSCommandPath)
+$Logo = Join-Path $Root 'source\ide\lumiStudio.ico'
+$Inputs = @((Get-Item $Logo)) + @(Get-ChildItem (Join-Path $Root 'help') -Recurse -File) + @(Get-ChildItem $Tools -Recurse -File) + @(Get-Item $PSCommandPath)
 $Key = ($Inputs | Sort-Object FullName | ForEach-Object { $_.FullName.Substring($Root.Length) + ' ' + (Get-FileHash $_.FullName).Hash }) -join "`n"
 $KeyFile = Join-Path $Work 'site.key'
 $Made = (Test-Path (Join-Path $Site 'ko\index.html')) -and (Test-Path (Join-Path $Site 'en\index.html'))
@@ -40,17 +41,27 @@ if (-not (Test-Path $Installed) -or ((Get-FileHash $Installed).Hash -ne (Get-Fil
 }
 
 $env:NO_MKDOCS_2_WARNING = '1'
-foreach ($Language in 'ko', 'en') {
-  # the documents of the language; one it does not have is the Korean one
+# a document in Korean with no English one would stand in Korean in every other language's help
+$Korean = @(Get-ChildItem (Join-Path $Root 'help\*.md') | Where-Object {
+  $Text = Get-Content $_.FullName -Raw -Encoding utf8
+  -not (Test-Path (Join-Path $Root "help\en\$($_.Name)")) -and ([regex]::Matches($Text, '[\uAC00-\uD7A3]').Count -gt $Text.Length / 50) })
+if ($Korean) { throw "no English in help\en: $($Korean.Name -join ', ')" }
+
+$Languages = @(Get-ChildItem (Join-Path $Tools '*.yml') | Where-Object { $_.BaseName -ne 'base' } | ForEach-Object BaseName)
+foreach ($Language in $Languages) {
+  # the documents of the language; one it does not have is the English one (help\*.md: Korean, and what is English only)
   $Source = Join-Path $Work "src\$Language"
   if (Test-Path $Source) { Remove-Item $Source -Recurse -Force }
   New-Item -ItemType Directory -Force (Join-Path $Source 'assets') | Out-Null
   Copy-Item (Join-Path $Root 'help\*.md') $Source
-  if ($Language -ne 'ko') { Copy-Item (Join-Path $Root "help\$Language\*.md") $Source -Force }
+  if ($Language -ne 'ko') {
+    foreach ($From in 'en', $Language) { Copy-Item (Join-Path $Root "help\$From\*.md") $Source -Force }
+  }
   Copy-Item (Join-Path $Tools 'assets\*') (Join-Path $Source 'assets')
+  Copy-Item $Logo (Join-Path $Source 'assets')
   foreach ($File in 'base.yml', "$Language.yml") { Copy-Item (Join-Path $Tools $File) $Work -Force }
   Add-Content (Join-Path $Work "$Language.yml") "docs_dir: src/$Language`nsite_dir: site/$Language"
-  $Log = @(& $Python -m mkdocs build --strict --quiet --clean -f (Join-Path $Work "$Language.yml") 2>&1 | ForEach-Object { "$_" })
+  $Log = @(& $Python -B -m mkdocs build --strict --quiet --clean -f (Join-Path $Work "$Language.yml") 2>&1 | ForEach-Object { "$_" })
   if ($LASTEXITCODE -ne 0) { $Log; throw "the $Language help was not made" }
   # not needed to read it: the scripts' debugging maps, the search's other languages, the site's map for search engines
   $Pages = Join-Path $Work "site\$Language"
