@@ -112,4 +112,55 @@ end.
 
 Interpolation handles both values without an explicit `VarToStr` call. Direct output also differs between compilers. When `X` holds `Null`, Delphi raises an exception for `WriteLn(X)`. In lumiPascal, `WriteLn(X)` writes only a line break.
 
+## Find a byte position with Pos
+
+When you search a `UTF8String`, `RawByteString` or `AnsiString` for Unicode text, lumiPascal counts bytes from 1 for both the result and the optional `Offset` argument. A missing match returns 0.
+
+```pascal
+program FindByte;
+var
+  Data: UTF8String;
+  Needle: UnicodeString;
+  P: Integer;
+begin
+  Data := '가한A가';
+  Needle := 'A';
+  P := Pos(Needle, Data);
+  WriteLn(P);
+  if P > 0 then
+    WriteLn(Copy(Data, P, 1));
+end.
+```
+
+**lumiPascal** prints `7` and then `A`. Each Korean character before `A` occupies three UTF-8 bytes. You can pass the result directly to `Copy` or `Delete` on the same byte string.
+
+**Delphi** converts the searched string to UTF-16 for this combination of types, so `Pos` returns `3`. Using 3 as a byte index would split the first character. For a UTF-16 index in lumiPascal, use `Pos(Needle, UnicodeString(Data))` and slice the converted string.
+
+## Read a UTF-8 line with ReadLn
+
+Save a line such as `Café 한글` in a UTF-8 file named `message.txt` in the working directory. Set the file's code page after `Assign` and before `Reset`.
+
+```pascal
+program ReadMessage;
+var
+  F: Text;
+  Line: string;
+begin
+  Assign(F, 'message.txt');
+  SetTextCodePage(F, CP_UTF8);
+  Reset(F);
+  try
+    if not Eof(F) then
+    begin
+      ReadLn(F, Line);
+      WriteLn(Line);
+    end;
+  finally
+    Close(F);
+  end;
+end.
+```
+
+`ReadLn(F, Line)` decodes the text using the file's code page. Characters outside the system code page survive in the Unicode string. For a different file encoding, specify its code page instead of `CP_UTF8`.
+
 **Related topics**　[Lists, dictionaries and slices](pascal-sequences.md) · [lumiPascal contents](lumipascal.md)

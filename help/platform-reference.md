@@ -520,6 +520,11 @@ Application.RunElevated('install-service', [Path]);       // UAC, then the task 
   The values themselves are read and written by `System.ObjectJson`, which
   does the same for any object's published properties (a control's options,
   a saved layout): `help\object-json.md`.
+- **Settings lifetime**. `Application.LoadSettings(Settings)` watches for changes without taking ownership
+  of the object. If you free it while the application is running, call `Application.ForgetSettings(Settings)`
+  before `Settings.Free` so a later reload cannot write to freed memory. This stops monitoring and releases
+  the settings store. To keep pending changes, call `Application.SaveSettings(Settings)` first.
+  A `TComponent` automatically unregisters when destroyed.
 - **Where the settings are** (`Application.SettingsLocations`): the user can
   choose, while the application runs. `slUser` (the default), `slExe` (beside
   the executable, as `Title.settings.json`; `settings.json` there stays the
