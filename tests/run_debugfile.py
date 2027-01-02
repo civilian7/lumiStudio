@@ -56,7 +56,7 @@ def build(name, source=SOURCE, **options):
     (folder / 'Crash.lumiproj').write_text(json.dumps({'main': 'Crash.fpr', 'reportExceptions': True, **options}), encoding='utf-8')
     code, text = lumi('build', folder)
     check(code == 0, name + ' builds', text)
-    return folder / 'out' / 'Crash.exe'
+    return folder / 'out' / 'debug' / 'Crash.exe'
 
 
 def sections(path):

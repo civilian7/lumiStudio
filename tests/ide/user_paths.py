@@ -1294,7 +1294,7 @@ def target_platform(ide):
         return next((r for r in ide.look() if r['name'].endswith((' · Win64', ' · Linux64')) and r['type'] != 'MenuItem'), None)
 
     def built(name, head):
-        path = os.path.join(project, 'out', name)
+        path = os.path.join(project, 'out', 'debug', name)
         return until(lambda: os.path.exists(path) and open(path, 'rb').read(len(head)) == head, 60)
 
     def messages():
@@ -1338,7 +1338,7 @@ end.
         return 'no Linux program is built: ' + messages()[:600]
     time.sleep(3)
     ide.press('F9')
-    said = lambda folder: os.path.join(project, 'out', folder, 'ran.txt')
+    said = lambda folder: os.path.join(project, 'out', 'debug', folder, 'ran.txt')
     if not until(lambda: os.path.exists(said('linux64')) and disk(said('linux64')) == 'Linux', 40):
         return 'the Linux program is not run: %s, %s' % (ide.question(), ide.call('debug.log'))
     until(lambda: not ide.call('debug.state').get('running'), 10)
@@ -1406,7 +1406,7 @@ begin
 end.
 '''
     main = os.path.join(project, 'Project1.fpr')
-    said = os.path.join(project, 'out', target, 'said.txt')
+    said = os.path.join(project, 'out', 'debug', target, 'said.txt')
     ide.call('ide.openFile', path=main)
     ide.call('editor.setText', path=main, text=program)
     ide.press('Ctrl+S')

@@ -400,7 +400,7 @@ check([(d['line'], d['message'].split(': ')[1]) for d in told if d['file'].endsw
 check(len([d for d in told if d['file'].endswith('other.md')]) == 1, "links: a document outside the manual's texts is not published with it", str(told))
 
 # the schema a build leaves says the same of the forms as their sources do
-check((folder / 'out' / 'formschema.json').exists(), 'build: leaves the schema')
+check((folder / 'out' / 'debug' / 'formschema.json').exists(), 'build: leaves the schema')
 code, out = lumi('manual', 'facts', folder)
 shutil.rmtree(folder / 'out')
 check(json.loads(out) == json.loads(lumi('manual', 'facts', folder)[1]), 'facts: the same with a build and without')
@@ -413,7 +413,7 @@ pictures.mkdir()
 start = folder / 'docs' / 'manual' / 'ko' / '10-start.md'
 start.write_bytes(start.read_bytes() + '[주문](TMainForm.md#savebutton) <b>x</b> [나쁜](javascript:alert)\n'.encode('utf-8'))
 code, result = manual(folder)
-html = folder / 'out' / 'data' / 'manual'
+html = folder / 'out' / 'debug' / 'data' / 'manual'
 names = sorted(file.relative_to(html).as_posix() for file in html.rglob('*') if file.is_file())
 check(code == 0 and names == ['_files.json', 'images/TMainForm.png', 'ko/10-start.html', 'ko/TBaseForm.html', 'ko/TMainForm.html',
                               'ko/_forms.json', 'ko/index.html', 'ko/shortcuts.html'], 'html: the files', str(names))
@@ -439,14 +439,14 @@ check(hashes(folder) == before and {file: file.stat().st_mtime_ns for file in fo
 
 # what is not ours stays: a file of the program's, a page made by hand under a page's name, what a changed list names
 (html / 'ko' / 'extra.html').write_text('by hand', encoding='utf-8')
-(folder / 'out' / 'data' / 'program.txt').write_text('program', encoding='utf-8')
+(folder / 'out' / 'debug' / 'data' / 'program.txt').write_text('program', encoding='utf-8')
 files = json.loads((html / '_files.json').read_text(encoding='utf-8'))
 files['files'] = [n for n in files['files'] if n != 'ko/shortcuts.html'] + ['../program.txt', 'ko/../../program.txt', '/x', 'C:/x', 'ko/TOld.html']
 (html / '_files.json').write_text(json.dumps(files), encoding='utf-8')
 (html / 'ko' / 'TOld.html').write_text('an old page', encoding='utf-8')
 (html / 'ko' / 'shortcuts.html').write_text('by hand', encoding='utf-8')
 code, result = manual(folder)
-check((html / 'ko' / 'extra.html').read_text() == 'by hand' and (folder / 'out' / 'data' / 'program.txt').exists(),
+check((html / 'ko' / 'extra.html').read_text() == 'by hand' and (folder / 'out' / 'debug' / 'data' / 'program.txt').exists(),
       "html: others' files stay")
 check(not (html / 'ko' / 'TOld.html').exists(), 'html: a page not made any more goes')
 check(code == 0 and [Path(d['file']).name for d in of_code(result, 'LUMI0067')] == ['shortcuts.html'] and
@@ -474,7 +474,7 @@ check(not (html / 'en').exists() and (html / 'ko' / 'index.html').exists(), 'htm
 
 folder = fresh('no-html')
 code, result = manual(folder, '--no-html')
-check(code == 0 and not (folder / 'out' / 'data').exists() and Path(result['manual']['index']) == folder / 'out' / 'manual' / 'ko' / 'index.md',
+check(code == 0 and not (folder / 'out' / 'debug' / 'data').exists() and Path(result['manual']['index']) == folder / 'out' / 'manual' / 'ko' / 'index.md',
       'html: not with --no-html', str(result['manual']))
 project = json.loads((folder / 'manual.lumiproj').read_text(encoding='utf-8'))
 project['outputDir'] = 'bin\\$(CONFIG)'
@@ -512,7 +512,7 @@ sources = hashes(folder, 'manual.lock.json')
 code, result = manual(folder, shots=True)
 check(code == 0 and not of_code(result, 'LUMI0066'), 'shots: made', str(result))
 made = folder / 'out' / 'manual' / 'images'
-html = folder / 'out' / 'data' / 'manual'
+html = folder / 'out' / 'debug' / 'data' / 'manual'
 check(sorted(file.name for file in made.iterdir()) == ['TBaseForm.png', 'TMainForm.png'] and
       hashes(made) == hashes(html / 'images'), 'shots: a picture of each form with a page', str(hashes(made)))
 check({name: value for name, value in hashes(folder, 'manual.lock.json').items() if not name.startswith('out')} == sources, 'shots: the sources stay')

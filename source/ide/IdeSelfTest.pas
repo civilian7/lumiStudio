@@ -2070,7 +2070,7 @@ begin
   { why not, in the check's line }
   var Why := '';
   if not Done then
-    Why := Shell.InstallDesignPackage(TPath.Combine(ExtractFileDir(PackageFile), 'out\Package1.fpl'));
+    Why := Shell.InstallDesignPackage(TPath.Combine(ExtractFileDir(PackageFile), 'out\debug\Package1.fpl'));
   var OnPalette := string.Join(',', Shell.Palette.VisibleNames).Contains('TMenuGrid');
   var Requires := TFile.ReadAllText(PackageFile);
   var Removed := True;
@@ -5177,12 +5177,12 @@ begin
   var ProjectOut := TPath.Combine(ExtractFilePath(MainFile), 'out');
   ForceDirectories(TPath.Combine(ProjectOut, 'dcu'));
   TFile.WriteAllText(TPath.Combine(ProjectOut, 'dcu\probe.ppu'), 'x');
-  ForceDirectories(TPath.Combine(ProjectOut, 'dcu-debug'));
-  TFile.WriteAllText(TPath.Combine(ProjectOut, 'dcu-debug\probe.ppu'), 'x');
+  ForceDirectories(TPath.Combine(ProjectOut, 'release\linux64\dcu-debug'));
+  TFile.WriteAllText(TPath.Combine(ProjectOut, 'release\linux64\dcu-debug\probe.ppu'), 'x');
   TFile.WriteAllText(TPath.Combine(ProjectOut, 'probe.exe'), 'x');
   ExecuteCommand('project.clearUnitCache');
   var UnitsGone := not DirectoryExists(TPath.Combine(ProjectOut, 'dcu')) and
-    not DirectoryExists(TPath.Combine(ProjectOut, 'dcu-debug')) and FileExists(TPath.Combine(ProjectOut, 'probe.exe'));
+    not DirectoryExists(TPath.Combine(ProjectOut, 'release\linux64\dcu-debug')) and FileExists(TPath.Combine(ProjectOut, 'probe.exe'));
   ExecuteCommand('project.clean');
   var CleanGone := not DirectoryExists(ProjectOut) and FileExists(MainFile);
   var Delphi132Ids := True;
@@ -5423,7 +5423,7 @@ begin
     var PackageLumi := LumiExePath;
     var PackageExit := RunToEnd(PackageLumi, ['build'], PackageBuild, PackageFolder, True);
     BuildReport := Copy(PackageBuild, Max(1, Length(PackageBuild) - 300), 300);
-    var PackageBuilt := FileExists(TPath.Combine(PackageFolder, 'out\' + ExtractFileName(PackageFolder) + '.fpl'));
+    var PackageBuilt := FileExists(TPath.Combine(PackageFolder, 'out\debug\' + ExtractFileName(PackageFolder) + '.fpl'));
     RunToEnd('cmd', ['/c', 'rmdir', '/s', '/q', PackageRoot], PackageBuild);
     Check('new package, new component, install component', ComponentAdded and not PackageAddedTwice and OtherAdded and
       PackageText.Contains('contains' + sLineBreak + '  MyLamp,' + sLineBreak + '  Helpers;') and

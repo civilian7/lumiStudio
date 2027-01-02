@@ -98,7 +98,7 @@ odd.mkdir()
 (odd / 'title.txt').write_text('$(Title)\n', encoding='utf-8')
 folder = made('Quoted', 'details with quotes', '--template=quoted', '--title=' + TITLE, '--company=C {a} \\n', '--lang=en')
 if folder:
-    run = subprocess.run([str(folder / 'out' / 'Quoted.exe')], capture_output=True, timeout=60,
+    run = subprocess.run([str(folder / 'out' / 'debug' / 'Quoted.exe')], capture_output=True, timeout=60,
                          env=dict(ENV, PATH=str(ROOT / 'bin') + ';' + ENV['PATH']))
     lines = run.stdout.decode('utf-8', errors='replace').splitlines()
     check(run.returncode == 0 and lines[:2] == [TITLE, 'TRUE'], 'quotes: a text of the program', str(lines))

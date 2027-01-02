@@ -275,7 +275,7 @@ begin
   Result := TPath.Combine(ExtractFilePath(Shell.LastOutput), 'openapi.json');
   if (Shell.LastOutput <> '') and Shell.LastOutput.StartsWith(Shell.FFolder, True) and FileExists(Result) then
     Exit;
-  Result := TPath.Combine(Shell.FFolder, 'out\openapi.json');
+  Result := LatestBuildFile(TPath.Combine(Shell.FFolder, 'out'), 'openapi.json');
   if not FileExists(Result) then
     Result := '';
 end;

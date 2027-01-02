@@ -1753,7 +1753,7 @@ check(re.findall(r'\w+', wanted.partition('requires')[2])[0] == 'rtl' and 'vcldb
 notes = json.loads((made / 'migrate-report.json').read_text('utf-8-sig'))['notes']
 check([note['grade'] for note in notes if note['subject'] == 'Gone'] == ['todo'], 'package: a unit that is not there is told', notes)
 built, build_output = lumi('build', made)
-check(built == 0 and (made / 'out' / 'Orders.fpl').exists(), "package: it builds, its form with its own controls loads", build_output)
+check(built == 0 and (made / 'out' / 'debug' / 'Orders.fpl').exists(), "package: it builds, its form with its own controls loads", build_output)
 order_form = (made / 'OrderMain.form').read_text('utf-8-sig')
 check('Edge = 5' in order_form and 'Letters.Charset = 129' in order_form and 'PasswordChar = 42' in order_form and
       not re.search('Marks|Values|OnTabChange|MultiLine', order_form),

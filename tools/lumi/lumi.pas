@@ -183,7 +183,12 @@ var
   { those of lumi lib add that are in the library; their sources, for lumi lib alone (an installation has none) }
   AddedNames: TArray<string>;
   AddedPackages: TArray<TAddedPackage>;
-  PlatformDir, ToolchainDir, ProjectDir, BuildDir, OutDir, DcuDir, LibDir, RedistDir, RuntimeDir: string;
+  PlatformDir, ToolchainDir, ProjectDir, OutDir, DcuDir, LibDir, RedistDir, RuntimeDir: string;
+  { BuildDir: the project's out\, where the commands beside build put what they make (dist, installer, manual, shots).
+    ConfigDir: the folder in it of the configuration being built, for the program, its checks and its units }
+  BuildDir, ConfigDir: string;
+  { a project of the platform's own tests, or an expert: one folder, whatever the configuration }
+  IsSingleFolder: Boolean;
   { PackageDiags: what the builds of the project's own packages said }
   Diags, PackageDiags: array of TDiag;
   Checks: TJsonArray;
@@ -4135,12 +4140,10 @@ begin
       raise Exception.Create('no target "' + Named + '": ' + string.Join(' or ', [TargetNames[btWin64], TargetNames[btLinux64]]));
     UseTarget(Asked);
   end;
-  if Target = btLinux64 then
-  begin
-    BuildDir := BuildDir + TargetNames[Target] + '\';
-    OutDir := BuildDir;
-    DcuDir := OutDir + 'dcu\';
-  end;
+  ConfigDir := BuildDir + (if IsSingleFolder then '' else BuildFolderOf(BuiltConfig)) +
+    (if Target = btLinux64 then TargetNames[Target] + '\' else '');
+  OutDir := ConfigDir;
+  DcuDir := ConfigDir + 'dcu\';
   UnitScopes := JStrings(Project, 'unitScopes');
   ProjectUses := JStrings(Project, 'uses');
   ProjectDefines := JStrings(Project, 'defines');
@@ -4174,8 +4177,8 @@ begin
   ProjectStackSize := JNumber(Project, 'stackSize', 0);
   ProjectRunFolder := JStr(Project, 'runFolder');
   ProjectRuntimePackages := JFlag(Project, 'runtimePackages', False);
-  { Delphi's output directory: where the program (and the files it reads beside it) goes - out\ when not set; the
-    units stay in out\dcu. $(CONFIG) is the build configuration (Delphi's .\$(Platform)\$(Config)) }
+  { Delphi's output directory: where the program (and the files it reads beside it) goes - out\<configuration> when not
+    set; the units stay in dcu there. $(CONFIG) is the build configuration (Delphi's .\$(Platform)\$(Config)) }
   var OutputSetting := JStr(Project, 'outputDir').Replace('$(CONFIG)', BuiltConfig, [rfReplaceAll, rfIgnoreCase])
     .Replace('$(Config)', BuiltConfig, [rfReplaceAll]);
   if Trim(OutputSetting) <> '' then
@@ -4848,9 +4851,9 @@ var
   O: TJsonObject;
   S: TStringList;
 begin
-  { in the project's out\ whatever its outputDir: the schema beside it is what lumilsp reads (out\formschema.json) }
-  ForceDirectories(BuildDir);
-  Report := BuildDir + 'formcheck.json';
+  { in the configuration's folder whatever the outputDir: the schema beside it is what lumilsp reads }
+  ForceDirectories(ConfigDir);
+  Report := ConfigDir + 'formcheck.json';
   DeleteFile(Report);
   { on a desktop nobody sees: whatever a unit's initialization shows is not on the user's screen, nor waits there for
     ever }
@@ -5997,6 +6000,7 @@ begin
     raise Exception.Create('the platform library is not built');
   DcuDir := PackageUnitsDir(ChangeFileExt(ExtractFileName(JStr(Project, 'main')), ''));
   BuildDir := DcuDir;
+  ConfigDir := DcuDir;
   OutDir := Output;
 end;
 
@@ -6031,6 +6035,41 @@ begin
         Exit;
     if Name <> '' then
       Exit('.' + Name);
+  end;
+end;
+
+{ What a build before configurations had folders of their own left in out\ itself: its units and its program. Only where
+  the units carry a build's stamp, and nothing else there: the folder may hold the user's files. A program still running
+  stays, with the units, for the next build }
+procedure RemoveOldLayout;
+begin
+  for var Folder in [BuildDir, BuildDir + TargetNames[btLinux64] + '\'] do
+  begin
+    var IsOld := False;
+    for var Units in ['dcu', 'dcu-debug'] do
+      IsOld := IsOld or FileExists(Folder + Units + '\build.stamp');
+    if not IsOld or SameText(Folder + 'dcu\', DcuDir) then
+      Continue;
+    var IsFree := True;
+    { the project's own "outputDir" may be this folder }
+    if not SameText(ExpandFileName(Folder), ExpandFileName(OutDir)) then
+    begin
+      var Name := ChangeFileExt(ExtractFileName(JStr(Project, 'main')), '');
+      for var FileName in [Name + '.exe', Name + '.dll', FplName(Name), Name + '.dbg', Name + '.map', Name, 'lib' + Name + '.so'] do
+        if (Name <> '') and FileExists(Folder + FileName) then
+          IsFree := DeleteFile(Folder + FileName) and IsFree;
+    end;
+    for var FileName in ['formcheck.json', 'formschema.json'] do
+      DeleteFile(Folder + FileName);
+    if IsFree then
+      for var Units in ['dcu', 'dcu-debug'] do
+        if DirectoryExists(Folder + Units) then
+        try
+          TDirectory.Delete(Folder + Units, True);
+        except
+          on E: Exception do
+            Say('  ' + Folder + Units + ': ' + E.Message);
+        end;
   end;
 end;
 
@@ -7510,13 +7549,19 @@ begin
   end;
 end;
 
+{ where what is delivered goes: out\, out\linux64 for Linux }
+function DeliveryDir: string;
+begin
+  Result := BuildDir + (if Target = btLinux64 then TargetNames[Target] + '\' else '');
+end;
+
 { the dist folder: the program with what it runs on, the project's more files, its exclusions gone. False: something
   it runs on is not to be found, or was built from other sources }
 function GatherDist: Boolean;
 begin
   Result := False;
   var Section := PackageSection;
-  PackageDist := BuildDir + 'dist\';
+  PackageDist := DeliveryDir + 'dist\';
   var Loads := if Assigned(Section) then TArray<string>(JStrings(Section, 'loads')) else nil;
   var Files := DeploymentFiles(OutputExe, RuntimeDir, Loads);
   if Length(Files) = 0 then
@@ -7620,7 +7665,7 @@ begin
     Exit(False);
   end;
 
-  PackageDist := BuildDir + 'dist\';
+  PackageDist := DeliveryDir + 'dist\';
   if DirectoryExists(PackageDist) then
     TDirectory.Delete(PackageDist, True);
   ARelease := PackageDist + 'releases\' + PackageVersion + '\';
@@ -7709,7 +7754,7 @@ begin
   Say('  release ' + Release + ' (' + IntToStr(Length(FilesUnder(Release))) + ' files)');
   if PackageDistOnly then
     Exit(True);
-  PackageInstaller := Format('%s%s-%s-%s.tar.gz', [BuildDir, ChangeFileExt(ExtractFileName(JStr(Project, 'main')), ''),
+  PackageInstaller := Format('%s%s-%s-%s.tar.gz', [DeliveryDir, ChangeFileExt(ExtractFileName(JStr(Project, 'main')), ''),
     PackageVersion, TargetNames[Target]]);
   WriteTarball(PackageDist, '', PackageInstaller);
   Say('  archive ' + PackageInstaller);
@@ -8047,7 +8092,7 @@ end;
 
 function ManualFacts: TManualFacts;
 begin
-  Result := LoadProjectFacts(ProjectDir, Project, BuildDir + 'formschema.json');
+  Result := LoadProjectFacts(ProjectDir, Project, LatestBuildFile(BuildDir, 'formschema.json'));
 end;
 
 procedure AddManualDiagnostics(const ADiagnostics: TManualDiagnostics);
@@ -10812,7 +10857,8 @@ function ServiceApi: TJsonObject;
 begin
   Result := nil;
   Say('  look at the service''s routes');
-  var ApiFile := BuildDir + PublishedApi;
+  var ApiFile := ConfigDir + PublishedApi;
+  ForceDirectories(ConfigDir);
   DeleteFile(ApiFile);
   var Output := '';
   RunTool(RuntimeDir + 'lumiserver.exe', ['describe', OutputExe, '--json', '--openapi', ApiFile], OutDir, Output);
@@ -12257,7 +12303,7 @@ begin
     for a distribution). bin first on the path of every program lumi starts }
   SetEnvironmentVariable('PATH', PChar(RuntimeDir + ';' + GetEnvironmentVariable('PATH')));
   ApplyEnvironmentOverrides;
-  { what a build makes: out\ in the project's folder. A project of the platform's own tests builds under the
+  { what a build makes: out\<configuration> in the project's folder (LoadProject). A project of the platform's own tests builds under the
     platform's out\tests\<its folder> instead, so that tests\ holds sources only; one of an added folder's likewise. An expert of
     the IDE (source\Experts\<name>): out\experts\<name> }
   BuildDir := ProjectDir + 'out\';
@@ -12265,11 +12311,18 @@ begin
   begin
     var TestsDir := Folder + 'tests\';
     if (Length(ProjectDir) > Length(TestsDir)) and SameText(Copy(ProjectDir, 1, Length(TestsDir)), TestsDir) then
+    begin
       BuildDir := Folder + 'out\tests\' + Copy(ProjectDir, Length(TestsDir) + 1, MaxInt);
+      IsSingleFolder := True;
+    end;
   end;
   var ExpertsDir := PlatformDir + 'source\Experts\';
   if SameText(Copy(ProjectDir, 1, Length(ExpertsDir)), ExpertsDir) then
+  begin
     BuildDir := PlatformDir + 'out\experts\' + Copy(ProjectDir, Length(ExpertsDir) + 1, MaxInt);
+    IsSingleFolder := True;
+  end;
+  ConfigDir := BuildDir;
   OutDir := BuildDir;
   DcuDir := OutDir + 'dcu\';
   if Command = 'doctor' then
@@ -12492,17 +12545,19 @@ begin
       if Ok and (ErrorCount = 0) then Halt(0) else Halt(1);
     end;
     ConvertSqlMappers;
+    { units with line information apart: a debug build (coverage, the debugger) never takes a release build's
+      units, which have none. A configuration that has it anyway needs no second folder }
+    if (if IsSingleFolder then ProjectDebugInfo or DebugBuild else DebugBuild and not ProjectDebugInfo) then
+      DcuDir := ConfigDir + 'dcu-debug\';
     if DebugBuild then
     begin
       ProjectDebugInfo := True;
       ProjectDebugFile := False;
     end;
-    { units with line information apart: a debug build (coverage, the debugger) never takes a release build's
-      units, which have none }
-    if ProjectDebugInfo then
-      DcuDir := BuildDir + 'dcu-debug\';
     if IsPartOfApplication then
-      UseApplicationPackages;
+      UseApplicationPackages
+    else if not IsSingleFolder then
+      RemoveOldLayout;
     if Rebuild then
       ClearDir(DcuDir);
 

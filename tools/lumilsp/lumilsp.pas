@@ -307,7 +307,7 @@ end;
 
 { ---- completion in form files ----
   What a form file can say comes from the program itself: the build's form
-  check writes out\formschema.json (Vcl.FormFile.FormSchemaJson) - the forms,
+  check writes formschema.json into the configuration's folder in out\ (Vcl.FormFile.FormSchemaJson) - the forms,
   their component fields, and every class with its published properties.
   The block the cursor is in is found by reading the text before it. }
 
@@ -359,7 +359,7 @@ begin
   var ProjectDir := IncludeTrailingPathDelimiter(ExpandFileName(Dir));
   if (Length(ProjectDir) > Length(TestsDir)) and SameText(Copy(ProjectDir, 1, Length(TestsDir)), TestsDir) then
     BuildDir := ExpandFileName(ExtractFilePath(ParamStr(0)) + '..\out\tests\') + Copy(ProjectDir, Length(TestsDir) + 1, MaxInt);
-  var SchemaFile := BuildDir + 'formschema.json';
+  var SchemaFile := LatestBuildFile(BuildDir, 'formschema.json');
   if not FileExists(SchemaFile) then
     Exit;
   var Lines := TStringList.Create;

@@ -82,7 +82,7 @@ check(built(answer) == PACKAGES, 'the first build makes every package', built(an
 check([item['linked'] for item in answer.get('packages', [])] == [True, True, False],
       'linked: the named one and what it requires', answer.get('packages'))
 check(not said(answer) and not said(answer, 'warning'), 'nothing to say', said(answer) + said(answer, 'warning'))
-out = app / 'app' / 'out'
+out = app / 'app' / 'out' / 'debug'
 check({path.name for path in out.glob('*.fpl')} == {name + '.fpl' for name in PACKAGES},
       'only its own .fpl are beside the program', [path.name for path in out.glob('*.fpl')])
 check(all(path.startswith('app\\out\\') for path in files_under(app) - sources), 'all output is in the output folder',
@@ -148,9 +148,9 @@ run_program('a loaded package registers its form')
 
 # ---- a distribution holds the packages
 code, answer = lumi('package', app / 'app', '--dist')
-dist = {path.name for path in out.rglob('dist*/**/*.fpl')} | {path.name for path in out.rglob('*dist*/*.fpl')}
+dist = {path.name for path in out.parent.rglob('dist*/**/*.fpl')} | {path.name for path in out.parent.rglob('*dist*/*.fpl')}
 check(code == 0 and {name + '.fpl' for name in PACKAGES} <= dist, 'lumi package --dist takes them', (code, sorted(dist), said(answer)))
-pictures = list(out.rglob('*dist*/**/logo.png'))
+pictures = list(out.parent.rglob('*dist*/**/logo.png'))
 check(len(pictures) == 1 and (pictures[0].parent / 'ReportsPkg.fpl').exists(),
       'a picture of a package\'s form is beside the package', pictures)
 
@@ -204,8 +204,8 @@ code, answer = lumi('package', required / 'app', '--dist')
 check(code != 0 and any(number == 'LUMI0040' and 'NoSuchPkg.fpl is not found' in message for number, message, file in said(answer)),
       'a package named in "loads" that is not there', said(answer))
 edit(required / 'app' / 'ShopApp.lumiproj', '\n\t"package": { "loads": ["NoSuchPkg.fpl"] },', '')
-vendor = required / 'app' / 'out' / 'Vendor.fpl'
-content = (required / 'app' / 'out' / 'CorePkg.fpl').read_bytes()
+vendor = required / 'app' / 'out' / 'debug' / 'Vendor.fpl'
+content = (required / 'app' / 'out' / 'debug' / 'CorePkg.fpl').read_bytes()
 text = b'abi=0\r\nrtl=0\r\nMissingPkg=0\r\n'
 vendor.write_bytes(content[:content.rfind(b'abi=')] + text + len(text).to_bytes(4, 'little') + b'LUMIABI1')
 code, answer = lumi('package', required / 'app', '--dist')

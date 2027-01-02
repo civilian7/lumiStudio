@@ -31,7 +31,7 @@ def build(folder):
                          creationflags=FLAGS)
     text = run.stdout.decode('utf-8', errors='replace')
     check(run.returncode == 0, 'build ' + folder, text[-1500:])
-    return WORK / 'source' / folder / 'out'
+    return WORK / 'source' / folder / 'out' / 'debug'
 
 
 def place(package, output, folder):

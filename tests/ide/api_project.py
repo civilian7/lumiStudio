@@ -126,7 +126,7 @@ try:
         result('project.setOption', {'key': 'target', 'value': '"linux64"'})
         target = result('project.info')['target']
         built = result('ide.build')
-        program = work / 'out' / 'linux64' / 'Sleeper'
+        program = work / 'out' / 'debug' / 'linux64' / 'Sleeper'
         output = result('project.info')['output']
         refused = [str(call(command).get('error')) for command in ('run.start', 'debug.start', 'run.capture')]
         (work / 'Sleeper.pas').write_text('program Sleeper;\n\nbegin\n  Missing;\nend.\n', encoding='utf-8')

@@ -192,7 +192,7 @@ code, answer = answers['hello']
 check(code == 0 and is_elf(hello) and Path(answer['output']) == hello, 'a console program', said(answer))
 on_linux('a console program', hello, ['linux 리눅스'])
 
-shop = WORK / 'shop' / 'out' / 'linux64'
+shop = WORK / 'shop' / 'out' / 'linux' / 'linux64'
 code, answer = answers['shop']
 check(code == 0 and all(is_elf(shop / name) for name in ('Shop', 'libcore.so', 'libextra.so')),
       'a program on its own packages, the target a configuration\'s', said(answer))
@@ -201,9 +201,9 @@ check(any(file.name.startswith('librtllinux') for file in shop.glob('*.so')) and
 on_linux('a program on its own packages', shop / 'Shop', ['linux 42'])
 
 code, answer = answers['adder']
-check(code == 0 and is_elf(WORK / 'adder' / 'out' / 'linux64' / 'libAdder.so'), 'a library', said(answer))
+check(code == 0 and is_elf(WORK / 'adder' / 'out' / 'debug' / 'linux64' / 'libAdder.so'), 'a library', said(answer))
 
-store = WORK / 'store' / 'out' / 'linux64'
+store = WORK / 'store' / 'out' / 'debug' / 'linux64'
 code, answer = answers['store']
 check(code == 0 and is_elf(store / 'Store'), 'a program with a database', said(answer))
 if HAS_DRIVERS:
@@ -213,7 +213,7 @@ if HAS_DRIVERS:
 else:
     print('skipped: the database drivers (third_party\\linux64 is empty)')
 
-papers = WORK / 'papers' / 'out' / 'linux64'
+papers = WORK / 'papers' / 'out' / 'debug' / 'linux64'
 code, answer = answers['papers']
 check(code == 0 and all(is_elf(papers / name) for name in ('Papers', 'libreport.so', 'libsheet.so', 'libdataexport.so', 'libai.so')),
       'a program with reports, workbooks and an AI service', said(answer))

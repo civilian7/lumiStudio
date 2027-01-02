@@ -53,6 +53,19 @@ function ReadProjectText(const AFileName: string): string;
   TJsonObject.S raises for those two }
 function PlainText(ADoc: TJsonObject; const AName: string): string;
 
+{ The folder below a project's out\ that a build in AConfiguration fills - the program and what it is made from - with its
+  trailing delimiter: 'debug\', 'release\', 'my config\'. A project without configurations ('') builds into 'debug\'.
+  Characters a folder's name cannot hold become '_' }
+function BuildFolderOf(const AConfiguration: string): string;
+
+{ The folders with compiled units in them below AOutput (a project's out\), whichever configuration or system they are
+  of: full paths, unsorted, empty when nothing is built }
+function UnitFoldersIn(const AOutput: string): TArray<string>;
+
+{ The file AName that the latest build left below AOutput (a project's out\), of any configuration: beside the program
+  by default. Where no build left one, the path it would have in out\debug; that file is not there }
+function LatestBuildFile(const AOutput, AName: string): string;
+
 implementation
 
 {$REGION 'uses'}
@@ -162,6 +175,62 @@ function IsPackageFileName(const AFileName: string): Boolean;
 begin
   var Extension := ExtractFileExt(AFileName);
   Result := SameText(Extension, PackageFileExtension) or SameText(Extension, '.dpk');
+end;
+
+function BuildFolderOf(const AConfiguration: string): string;
+begin
+  Result := LowerCase(Trim(AConfiguration));
+  for var I := 1 to Length(Result) do
+    if (Result[I] < ' ') or (Pos(Result[I], '\/:*?"<>|') > 0) then
+      Result[I] := '_';
+  { a name of dots is no folder, and a dot at the end is lost }
+  while Result.EndsWith('.') do
+    SetLength(Result, Length(Result) - 1);
+  if Result = '' then
+    Result := 'debug';
+  Result := Result + PathDelim;
+end;
+
+{ out\ itself (the platform's own tests and projects with that outputDir), each configuration's folder, and the folder of
+  a build for Linux in either }
+function BuildFoldersIn(const AOutput: string): TArray<string>;
+begin
+  Result := nil;
+  var Output := IncludeTrailingPathDelimiter(AOutput);
+  if not DirectoryExists(Output) then
+    Exit;
+  Result := [Output];
+  for var Folder in TDirectory.GetDirectories(Output) do
+  begin
+    Result := Result + [Folder + PathDelim];
+    if DirectoryExists(Folder + PathDelim + 'linux64') then
+      Result := Result + [Folder + PathDelim + 'linux64' + PathDelim];
+  end;
+end;
+
+function UnitFoldersIn(const AOutput: string): TArray<string>;
+begin
+  Result := nil;
+  for var Folder in BuildFoldersIn(AOutput) do
+    for var Name in ['dcu', 'dcu-debug'] do
+      if DirectoryExists(Folder + Name) then
+        Result := Result + [Folder + Name];
+end;
+
+function LatestBuildFile(const AOutput, AName: string): string;
+begin
+  Result := IncludeTrailingPathDelimiter(AOutput) + BuildFolderOf('') + AName;
+  var Latest: TDateTime := 0;
+  for var Folder in BuildFoldersIn(AOutput) do
+    if FileExists(Folder + AName) then
+    begin
+      var Written := TFile.GetLastWriteTime(Folder + AName);
+      if Written > Latest then
+      begin
+        Latest := Written;
+        Result := Folder + AName;
+      end;
+    end;
 end;
 
 end.

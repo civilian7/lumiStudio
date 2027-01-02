@@ -114,7 +114,7 @@ begin
   if Project = nil then
     raise EManualError.Create(ProjectFileOf(Folder) + ' is not a JSON object');
   AOptions := ManualOptionsOf(Project, ProjectNameOf(Folder));
-  AFacts := LoadProjectFacts(Folder, Project, TPath.Combine(Folder, 'out\formschema.json'), FOpenText);
+  AFacts := LoadProjectFacts(Folder, Project, LatestBuildFile(TPath.Combine(Folder, 'out'), 'formschema.json'), FOpenText);
   try
     ATexts := LoadManualTexts(Folder, FOpenText, FSaveText);
   except

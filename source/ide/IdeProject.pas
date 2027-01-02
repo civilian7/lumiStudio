@@ -180,7 +180,7 @@ type
     function ReadProjectApplication(const AFolder: string): TProjectApplication;
     procedure WriteProjectApplication(const AFolder: string; const AApplication: TProjectApplication);
     procedure WriteCompilerOptions(const AFolder, ADefines: string; AOptimize, ADebugInfo: Boolean);
-    { the last build that succeeded, from the record lumi build leaves (out\dcu\uptodate.json): its output, its
+    { the last build that succeeded, from the record lumi build leaves (dcu\uptodate.json of its configuration): its output, its
       warnings and hints - known after a restart too; False without one, or when its output is gone }
     function LastSuccessfulBuild(out AOutput: string; out AWarnings, AHints: Integer): Boolean;
     { the open project's program (library, package) on disk: the last successful build's, else what this session built;
@@ -1897,7 +1897,8 @@ begin
   AHints := 0;
   { a debug build keeps its units, and its record, apart: the later of the two. Each target has its own folder }
   var RecordFile := '';
-  var Below := if ProjectTarget(Shell.FFolder) = btLinux64 then 'out\' + TargetNames[btLinux64] + '\' else 'out\';
+  var Below := 'out\' + BuildFolderOf(ActiveConfiguration(Shell.FFolder)) +
+    (if ProjectTarget(Shell.FFolder) = btLinux64 then TargetNames[btLinux64] + '\' else '');
   for var Units in ['dcu', 'dcu-debug'] do
   begin
     var FileName := TPath.Combine(Shell.FFolder, Below + Units + '\uptodate.json');
@@ -2668,46 +2669,22 @@ begin
   { the units of a build with debug information are apart; the record of the last build is with them }
   if AUnitsOnly then
   begin
-    var IsCleaned := False;
-    for var Below in ['out\dcu-debug', 'out\linux64\dcu', 'out\linux64\dcu-debug'] do
-    begin
-      var OtherUnits := TPath.Combine(Shell.FFolder, Below);
-      if not DirectoryExists(OtherUnits) then
-        Continue;
-      IsCleaned := True;
+    var Output := TPath.Combine(Shell.FFolder, 'out');
+    var Folders := UnitFoldersIn(Output);
+    for var Folder in Folders do
       try
-        TDirectory.Delete(OtherUnits, True);
-        Shell.Log(SRes(@SProjectCleaned, [OtherUnits]));
+        TDirectory.Delete(Folder, True);
+        Shell.Log(SRes(@SProjectCleaned, [Folder]));
       except
+        { a locked file: said, not raised out of the menu }
         on E: Exception do
-          Shell.Log(SRes(@SProjectCleanFailed, [OtherUnits, E.Message]));
+          Shell.Log(SRes(@SProjectCleanFailed, [Folder, E.Message]));
       end;
-    end;
-    if IsCleaned and not DirectoryExists(TPath.Combine(Shell.FFolder, 'out\dcu')) then
-      Exit;
-  end;
-  if not AUnitsOnly then
-  begin
-    CleanBuildAndLeftovers;
+    if Length(Folders) = 0 then
+      Shell.Log(SRes(@SProjectNothingToClean, [Output]));
     Exit;
   end;
-  var Target := TPath.Combine(Shell.FFolder, 'out\dcu');
-  if not DirectoryExists(Target) then
-  begin
-    Shell.Log(SRes(@SProjectNothingToClean, [Target]));
-    Exit;
-  end;
-  try
-    TDirectory.Delete(Target, True);
-  except
-    on E: Exception do
-    begin
-      { a program still running or a locked file: said, not raised out of the menu }
-      Shell.Log(SRes(@SProjectCleanFailed, [Target, E.Message]));
-      Exit;
-    end;
-  end;
-  Shell.Log(SRes(@SProjectCleaned, [Target]));
+  CleanBuildAndLeftovers;
 end;
 
 { Clean: what lumi clean removes (LumiClean), the same rules in both }

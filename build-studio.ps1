@@ -333,7 +333,7 @@ if ($Studio) {
     $iconsLog | Select-String 'error|fatal' | ForEach-Object { "  $_" }
     throw 'lumiIcons did not compile'
   }
-  Copy-Item (Join-Path $Root 'tools\lumiicons\out\lumiIcons.exe') $Bin -Force
+  Copy-Item (Join-Path $Root 'tools\lumiicons\out\debug\lumiIcons.exe') $Bin -Force
   Install-RuntimeData $Bin
   # the experts (source\Experts\README.md): each folder there with a project of its own name, into bin\experts\<name>,
   # its texts beside it. One more folder is one more expert

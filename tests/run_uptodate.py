@@ -35,7 +35,7 @@ def said(folder, program):
     """what the program says after a build, and whether the build was skipped"""
     code, out = lumi('build', folder)
     check(code == 0, 'builds', out[-600:])
-    run = subprocess.run([str(folder / 'out' / (program + '.exe'))], capture_output=True, timeout=60)
+    run = subprocess.run([str(folder / 'out' / 'debug' / (program + '.exe'))], capture_output=True, timeout=60)
     return run.stdout.decode('utf-8', errors='replace').strip(), 'up to date' in out
 
 
