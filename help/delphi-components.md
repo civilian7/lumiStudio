@@ -614,8 +614,8 @@ A project that has a unit of one of these names itself keeps its own. New code d
 | Delphi | lumi | | |
 |---|---|---|---|
 | TDataSource | TDataSource | automatic |  |
-| TClientDataSet | TMemTable | automatic | its columns are FieldDefs; ApplyUpdates saves its changes through UpdateDataSet, a TQuery with TableName and KeyFields; a .cds file is not read here |
-| TDataSetProvider |  | none | no provider: UpdateDataSet of the TMemTable is the query; what its events did goes into the query's |
+| TClientDataSet | TMemoryTable | automatic | its columns are FieldDefs; ApplyUpdates saves its changes through UpdateDataSet, a TQuery with TableName and KeyFields; a .cds file is not read here |
+| TDataSetProvider |  | none | no provider: UpdateDataSet of the TMemoryTable is the query; what its events did goes into the query's |
 
 ## Data Controls
 
@@ -647,7 +647,7 @@ A project that has a unit of one of these names itself keeps its own. New code d
 | TFDTable | TTable | automatic |  |
 | TFDStoredProc | Data.Sql.Components.TQuery | by hand | a TQuery with the statement that calls it |
 | TFDCommand | Data.Sql.Components.TQuery | by hand | a TQuery with the statement that calls it |
-| TFDMemTable | TMemTable | automatic | its columns are FieldDefs; ApplyUpdates saves its changes through UpdateDataSet, a TQuery with TableName and KeyFields |
+| TFDMemTable | TMemoryTable | automatic | its columns are FieldDefs; ApplyUpdates saves its changes through UpdateDataSet, a TQuery with TableName and KeyFields |
 | TFDUpdateSQL | Data.Sql.Components.TQuery | by hand | the TQuery's own SQLInsert, SQLUpdate, SQLDelete |
 | TFDScript | Data.Sql.Components.TQuery | by hand | a TQuery with the statement that calls it |
 | TFDManager |  | not needed |  |

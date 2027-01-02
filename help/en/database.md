@@ -56,6 +56,18 @@ Click to display two rows. Check the open query, DataSet and DataSource in that 
 
 *The Load button displays Pen and Book in id order.*
 
+## Choose a driver by name
+
+`TDatabase.Driver` holds a registered name (`TDatabaseDriver = type string`). In Pascal, keep using `Db.Driver := dbPostgreSQL;` or `Db.Driver := dbSQLite;`. A form file stores the name in quotes.
+
+```text
+Driver = "PostgreSQL"
+```
+
+Assignments, equality tests and `case` still accept the constants. Replace enumeration operations such as `Ord(Driver)` and `Driver in [...]` with name comparisons. An unknown driver raises an error listing the registered names when assigned in code or when opening a connection loaded from a form.
+
+To add a driver, use `Data.Sql.Drivers`. Register its provider factory and call `RegisterDatabaseDriver` with a `TDatabaseDriverInfo` record in the driver's unit initialization. The record supplies the name, SQL dialect, mapper database ID and default port. Registration replaces any entry with the same name. Call `UnregisterDatabaseDriver` in finalization.
+
 ## Create a SQLite file and tables on first open
 
 To keep the products after the application exits, switch the form example from an in-memory database to a file. The DB app template (`DbApp`) uses the same initialization process.

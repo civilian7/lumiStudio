@@ -1,10 +1,14 @@
 # 메모리 테이블과 변경 저장
 
-`TMemTable`은 행을 메모리에 두고 무엇이 바뀌었는지 기억하는 데이터셋입니다. 팔레트의 **Data Access**에 있습니다. 조회한 행을 받아 화면에서 고치게 한 뒤, 바뀐 행만 한 번에 데이터베이스에 저장하거나 다른 프로그램에 보낼 때 씁니다. 델파이의 `TClientDataSet`을 쓰던 화면은 이것으로 옮깁니다. 공급자(`TDataSetProvider`)는 없고, 읽기와 저장은 `TQuery`가 맡습니다.
+`TMemoryTable`은 행을 메모리에 두고 무엇이 바뀌었는지 기억하는 데이터셋입니다. 팔레트의 **Data Access**에 있습니다. 조회한 행을 받아 화면에서 고치게 한 뒤, 바뀐 행만 한 번에 데이터베이스에 저장하거나 다른 프로그램에 보낼 때 씁니다. 델파이의 `TClientDataSet`을 쓰던 화면은 이것으로 옮깁니다. 공급자(`TDataSetProvider`)는 없고, 읽기와 저장은 `TQuery`가 맡습니다.
+
+`dbrtl` 패키지의 `Data.MemoryDataSet` 유닛을 사용합니다. 콘솔 프로젝트에서는 `vcldb` 없이도 `TMemoryTable`을 쓸 수 있습니다. 기존 코드와 폼에서 쓰던 `TMemTable`과 `TMemoryDataSet`은 별칭으로 남아 있습니다. 폼을 다시 저장하면 `TMemoryTable`로 기록됩니다.
+
+열은 `FieldDefs`에, 초기 데이터는 `Rows`에 지정합니다. `AddField`나 `DeleteField`로 열을 변경하면 `FieldDefs`에도 반영됩니다. 필드 정의가 그대로면 테이블을 닫았다가 다시 열어도 행이 유지됩니다. 기존 코드에서 `Schema`, `DesignRows`, `CaptureDesignData`를 사용했다면 해당 멤버가 없어졌으므로 필드 정의와 초기 행을 지정하는 부분을 수정하세요.
 
 ## 읽고, 고치고, 저장하기
 
-폼에 `TMemTable` 하나와 저장할 테이블을 아는 `TQuery` 하나를 놓습니다. `TQuery`는 열지 않아도 됩니다.
+폼에 `TMemoryTable` 하나와 저장할 테이블을 아는 `TQuery` 하나를 놓습니다. `TQuery`는 열지 않아도 됩니다.
 
 ```pascal
 GoodsQuery.Database := MainDatabase;
@@ -47,7 +51,7 @@ OrdersQuery.FieldByName('due').DefaultExpression := 'CURRENT_DATE + 7';
 - 사용자가 아무것도 고치지 않은 새 행은 처음 값이 있어도 저장하지 않고 버립니다.
 - 식이 틀렸거나 값이 필드에 맞지 않으면 `Append`에서 필드 이름이 든 예외가 나고, 새 행은 생기지 않습니다.
 
-`TQuery`, `TTable`, `TMemTable`, `TRestDataSet`에서 모두 같습니다. 계산 필드와 룩업 필드의 식은 쓰지 않습니다.
+`TQuery`, `TTable`, `TMemoryTable`, `TRestDataSet`에서 모두 같습니다. 계산 필드와 룩업 필드에는 `DefaultExpression`이 적용되지 않습니다.
 
 필드의 `OnValidate`에서는 새 값을 검사합니다. 값이 필드에 들어가기 전에 부르고, 예외를 내면 값은 바뀌지 않고 `OnChange`도 부르지 않습니다. 이벤트 안에서 읽는 필드 값은 새 값입니다.
 
@@ -79,6 +83,19 @@ Period.ErrorMessage := '끝나는 날이 시작하는 날보다 빠릅니다.';
 
 `Required`를 켠 필드가 비어 있으면 `Post`에서 예외가 납니다. `TRestDataSet`에서는 서버의 계약이 필수라고 한 필드라도 건드리지 않았으면 통과합니다. 번호나 기본값을 서버가 채우기 때문입니다. 값을 지웠으면 막습니다.
 
+## 식으로 필드 값 계산하기
+
+데이터셋을 닫은 상태에서 영구 필드의 `FieldKind`를 `fkCalculated` 또는 `fkInternalCalc`로 지정하고 `TField.CalcExpression`에 식을 입력합니다. 예를 들어 현재 행의 단가(`Price`)와 수량(`Qty`)을 곱한 금액으로 정렬하려면 다음과 같이 설정합니다. 이 경우 다음 절의 이벤트 핸들러는 생략할 수 있습니다.
+
+```pascal
+LinesTotal.FieldKind := fkInternalCalc;
+LinesTotal.CalcExpression := 'Price * Qty';
+```
+
+식은 `Filter`와 같은 문법과 함수를 사용합니다. 불리언 필드에는 `Qty > 0 AND Price IS NOT NULL`처럼 조건을 쓸 수 있습니다. 같은 행에 있는 다른 계산식 필드도 선언 순서와 관계없이 참조할 수 있습니다. 위 예제에서 단가나 수량이 `NULL`이면 결과도 `NULL`입니다. 숫자는 필드의 소수 자릿수에 맞춰 반올림하고 문자열은 `Size`까지 잘라냅니다.
+
+식이 잘못됐거나 순환 참조가 있거나 필드 종류가 맞지 않으면 데이터셋을 열 때 필드 이름이 포함된 `EDatabaseError`가 발생합니다. `OnCalcFields`도 지정했다면 식을 계산한 뒤에 실행되므로 결과를 변경할 수 있습니다.
+
 ## 저장하는 계산 필드
 
 `fkCalculated` 필드는 볼 때마다 셈하므로 정렬이나 합계에 쓸 수 없습니다. `FieldKind`를 `fkInternalCalc`로 하면 셈한 값을 행에 함께 둡니다. 정렬, 필터, `Aggregates`에 쓸 수 있습니다.
@@ -94,7 +111,7 @@ end;
 - `OnCalcFields`는 `State`가 `dsInternalCalc`일 때와 `dsCalcFields`일 때 따로 옵니다. 앞에서는 `fkInternalCalc` 필드만, 뒤에서는 `fkCalculated` 필드만 바꿀 수 있습니다.
 - 행의 필드가 바뀔 때, 행을 불러오거나 새로 고칠 때 다시 셈합니다.
 - 변경 사항이 아니므로 서버에 보내지 않습니다.
-- `TMemTable`, `TQuery`, `TTable`, `TJsonDataSet`, `TRestDataSet`에서 같습니다. 뒤의 둘에는 `Aggregates`가 없습니다.
+- `TMemoryTable`, `TQuery`, `TTable`, `TJsonDataSet`, `TRestDataSet`에서 같습니다. 뒤의 둘에는 `Aggregates`가 없습니다.
 - `TJsonDataSet`과 `TRestDataSet`은 셈한 값을 JSON 배열에 넣지 않습니다. 서버가 같은 이름의 값을 보내도 `OnCalcFields`가 셈한 값을 보이고, 그 값은 돌려보내지 않습니다.
 
 - 화면에서 고친 값과 프로그램에서 대입한 값, `Clear`를 모두 검사합니다. `DisableControls` 중에도 부르고, 메모와 BLOB 필드에서도 부릅니다.
@@ -136,11 +153,11 @@ Oracle과 PostgreSQL에서도 `TableName`과 필드 이름은 SQL에 쓰는 이�
 
 ## 다른 사람이 먼저 고친 행
 
-읽은 뒤에 다른 사람이 고친 행을 덮어쓰지 않도록, 저장하기 전에 데이터베이스의 지금 값을 읽어 원래 값과 견줍니다. 다르면 어느 필드가 어떤 값으로 바뀌었는지 `EUpdateConflict`로 알리고 저장하지 않습니다. `TMemTable`의 `UpdateMode`가 무엇을 견줄지 정합니다.
+읽은 뒤에 다른 사람이 고친 행을 덮어쓰지 않도록, 저장하기 전에 데이터베이스의 지금 값을 읽어 원래 값과 견줍니다. 다르면 어느 필드가 어떤 값으로 바뀌었는지 `EUpdateConflict`로 알리고 저장하지 않습니다. `TMemoryTable`의 `UpdateMode`가 무엇을 견줄지 정합니다.
 
 | `UpdateMode` | 견주는 것 |
 |---|---|
-| `upWhereChanged` | 내가 고친 필드. `TMemTable`의 기본입니다. 다른 사람이 다른 필드를 고쳤으면 둘 다 남습니다. |
+| `upWhereChanged` | 내가 고친 필드. `TMemoryTable`의 기본입니다. 다른 사람이 다른 필드를 고쳤으면 둘 다 남습니다. |
 | `upWhereAll` | BLOB이 아닌 모든 필드. 지우는 행도 봅니다. |
 | `upWhereKeyOnly` | 견주지 않습니다. 나중에 저장한 값이 남고, 다른 사람이 고친 것은 알 수 없습니다. `TQuery`와 `TTable`의 기본입니다. |
 
@@ -256,4 +273,4 @@ UnpaidTable.Filtered := True;
 
 ## 물려받은 클래스에서 `Data.DB`를 쓸 때
 
-`TMemTable`이나 `TQuery`를 물려받은 클래스의 메서드에서 `Data.DB.ftString`처럼 유닛 이름을 붙이면, 앞의 `Data`를 유닛이 아니라 `Data` 속성으로 읽습니다. `Data`는 `OleVariant`여서 컴파일은 되고, 실행할 때 `Invalid variant operation` 예외가 납니다. `uses`에 `Data.DB`를 두고 `ftString`이나 `TFieldType.ftString`으로 적으십시오.
+`TMemoryTable`이나 `TQuery`를 물려받은 클래스의 메서드에서 `Data.DB.ftString`처럼 유닛 이름을 붙이면, 앞의 `Data`를 유닛이 아니라 `Data` 속성으로 읽습니다. `Data`는 `OleVariant`여서 컴파일은 되고, 실행할 때 `Invalid variant operation` 예외가 납니다. `uses`에 `Data.DB`를 두고 `ftString`이나 `TFieldType.ftString`으로 적으십시오.

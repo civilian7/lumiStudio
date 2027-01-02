@@ -19,4 +19,6 @@ When the project explicitly references a unit outside its folder, the converter 
 
 For a recognized FireDAC driver, `TFDConnection.Params` entries `DriverID`, `Server`, `Port`, `Database` and `User_Name` map to `TDatabase` properties `Driver`, `Server`, `Port`, `DatabaseName` and `UserName`, respectively.
 
+For PostgreSQL, `lumi migrate` writes `Driver = "PostgreSQL"`. Existing forms with `Driver = dbPostgreSQL` still load. Saving the form writes the quoted name. Pascal code can keep using the [driver constants](database.md#choose-a-driver-by-name).
+
 **The converted form omits the password.** Review the `Password` todo in `migrate-report.md`. Retrieve the password from your application's secure storage and set it in code before opening the connection. [Form validation](form-syntax.md) leaves database connections closed, so test connectivity separately.

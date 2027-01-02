@@ -984,8 +984,17 @@ it:
 - The SQL editor of a `TQuery` takes the key from `KeyFields`, or else asks the database
   for it. When it finds none among the columns of the `SELECT`, it makes the `INSERT` only
   and says so: write the columns in `KeyFields`.
+- `TMemoryTable` (`Data.MemoryDataSet`, package `dbrtl`) combines `TMemTable` and `TMemoryDataSet`.
+  Both names remain aliases in code and form files. Saving a form writes `TMemoryTable`.
+  Use `FieldDefs` and `Rows` for initial data. Console programs need no `vcldb` for this table.
+- Set `TField.CalcExpression` while the data set is closed. Both `fkCalculated` and `fkInternalCalc`
+  accept expressions such as `Price * Qty` using the syntax of `Filter`. Expressions run before
+  `OnCalcFields`. See [memory tables](memory-tables.md).
+- `TDatabase.Driver` stores a registered string name. Pascal keeps constants such as `dbPostgreSQL`.
+  Form files use `Driver = "PostgreSQL"`. See [driver registration](database.md).
+
 - `ApplyUpdates(-1)` of a `TQuery` or a `TTable` is `ApplyUpdates`: the first error rolls
-  everything back and raises. `TMemTable.ApplyUpdates(-1)` saves every row it can, as in
+  everything back and raises. `TMemoryTable.ApplyUpdates(-1)` saves every row it can, as in
   Delphi (Memory tables).
 - A `TTable`, or a `TQuery` with a `TableName`, whose `KeyFields` is empty finds its rows by
   the primary key of the table. The database is asked for it at the first save and not at
