@@ -3,7 +3,8 @@
 Every project of run_tests.py is built, a matter of seconds each, and its program compared with the one that passed last
 time. A program is linked with the code it uses and nothing else, so one that came out the same does the same: it is not
 run again. What is compared is the code and the data, without the time of the build and the debug information (a line
-that moved is no change), and what the program reads: its folder's files and the libraries it names.
+that moved is no change), and what the program reads: its folder's files and the libraries it names. A library that was
+built again in part can have its code in another order: that counts as changed, a test too many rather than one too few.
 
 The scripts of run_tests.py try the tools. They run when a tool, the compiler, a file of theirs or, for those that run
 what they build, the library changed.
@@ -51,8 +52,8 @@ if not (ROOT / 'tools' / 'innosetup').exists() and 'LUMI_ISCC' not in os.environ
 
 # the time and the commit a program was built at: <hash>|<branch>|<date>T<time>Z in its resources, as UTF-16
 BUILT = re.compile(rb'(?:[^\0|]\0){0,64}\|\0(?:[^\0|]\0){0,128}\|\0(?:\d\0){4}-\0(?:\d\0){2}-\0(?:\d\0){2}T\0(?:[\d:.]\0){8,16}Z\0')
-# the class the compiler makes for an anonymous method is named after the line the method is at
-LINE_IN_NAME = re.compile(rb'(\$CapturerClass)[\d_]+')
+# the class and the interface the compiler makes for an anonymous method are named after the line the method is at
+LINE_IN_NAME = re.compile(rb'(\$(?:CapturerClass|funcrefintf))[\d_]+')
 # a test that reads its own lines, and so the debug information
 READS_LINES = {'rtl/callstack', 'testing/insight', 'testing/attributes', 'experts/taskboard'}
 # scripts that run what they build: the library is in it
