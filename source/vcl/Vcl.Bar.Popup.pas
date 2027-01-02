@@ -17,7 +17,6 @@ uses
   Winapi.Messages,
   Vcl.WinControls,
   Vcl.WinForms,
-  Vcl.AnimEngine,   // TPartTransition: this window is not a TCustomControl, so it holds the state itself
   Vcl.Themes,
   Vcl.Color;        // IDensityScope: passes density on to controls placed on the menu
 {$ENDREGION}
@@ -138,7 +137,7 @@ implementation
 uses
   Vcl.Bar,
   Vcl.BarBase,
-  Vcl.Controls,        // StateFadeMs — 전환 시간은 라이브러리 전체가 같은 값을 쓴다
+  Vcl.Controls,
   Vcl.Direct2D,
   System.Lang,
   Vcl.PopupControl,   // HasActivePopupControl — 호스팅한 컨트롤이 연 드롭다운을 알아본다
@@ -194,9 +193,6 @@ type
     FToolHotIndex: Integer;
     FOwnsItems: Boolean;
     FHotIndex: Integer;
-    { 항목 hover 전환 진행률. 주의: 이 창은 TCustomWinForm 파생이라 TCustomControl 의
-      부분 전환(ChangeHotPart/PartHoverAlpha)을 물려받지 못해 상태를 직접 든다. }
-    FHotTrans: TPartTransition;
     FOpeningSubmenu: Boolean;
     { a submenu: the left edge of the item that opened it (screen). It opens to the left of there when the monitor has no
       room at the right, as Windows' menus do }
@@ -206,7 +202,7 @@ type
     /// <summary>
     ///   하위 메뉴를 열 때(GetTickCount64). 0 이면 없음. 주의: <b>WM_TIMER 에 기대지 않는다</b> — 다른 창의
     ///   빠른 타이머(애니메이션 틱, 10~16ms)가 늘 먼저 만료돼 있으면 Windows 는 그것부터 WM_TIMER 로 만들고, 이
-    ///   400ms 타이머는 굶어서 끝내 오지 않았다(하위 메뉴가 저절로 펼쳐지지 않음). 메뉴 루프가 시각을 직접 본다.
+    ///   타이머는 굶어서 끝내 오지 않았다(하위 메뉴가 저절로 펼쳐지지 않음). 메뉴 루프가 시각을 직접 본다.
     /// </summary>
     FSubmenuDue: UInt64;
     FSubMenuTimer: NativeUInt;
@@ -603,7 +599,6 @@ begin
     end;
   end;
   FHotIndex := -1;
-  FHotTrans := TPartTransition.Create(Self);
   FSubWindow := nil;
   FClosing := False;
   FScrollOffset := 0;
@@ -661,12 +656,6 @@ begin
 
   FHotIndex := AValue;
 
-  { 항목 인덱스가 곧 부분 ID — "없음"인 -1 이 전환 클래스의 규약과 맞는다. }
-  if Assigned(FHotTrans) then
-  begin
-    FHotTrans.ChangeTo(AValue, StateFadeMs);
-  end;
-
   { 주의: <b>키보드 이동</b>을 위한 통지다 — 방향키에는 MouseMove 같은 짝이 없어 여기서
     쏘지 않으면 키로 옮길 때 설명이 따라오지 않는다. 대신 이 값은 <b>걸러진</b>
     인덱스(비활성이면 -1)라, 마우스 경로는 이 호출 <b>뒤에</b> 제 값으로 다시 쏜다. }
@@ -705,8 +694,6 @@ begin
     BarLongHintNotify('');
   end;
 
-  FreeAndNil(FHotTrans);
-
   // UIA 프로바이더 정리 — 무효화·연결 해제·SendMessage 컨텍스트 예외 처리까지
   // TUIAHost.Release 안에 있다.
   FUIAHost.Release;
@@ -736,7 +723,7 @@ begin
 
   { 주의: Style 을 통째로 대입(다른 borderless 팝업 창들의 관용구)하면 inherited 가 계산해 둔
     WS_CLIPCHILDREN 이 사라진다. 이 창은 AddControl 로 실제 windowed 자식(콤보 등)을 호스팅
-    하므로 반드시 WS_CLIPCHILDREN 이 있어야 한다 — 없으면 hover 전환 애니메이션(FHotTrans, 틱마다
+    하므로 반드시 WS_CLIPCHILDREN 이 있어야 한다 — 없으면 항목을 옮겨 갈 때의 다시 그리기(
     Invalidate)이 창 전체를 다시 그릴 때마다 자식 영역까지 덮어 그려, 자식이 뒤늦게 스스로
     다시 그릴 때까지 깜빡인다. }
   AParams.Style := WS_POPUP or WS_CLIPCHILDREN;
@@ -1709,11 +1696,11 @@ begin
     // 소유자를 연 창으로 — 메인 폼 소유로 두면 독립 창에서 연 메뉴가 메인 폼을 끌어올린다(AttachPopupOwner).
     AttachPopupOwner(Self, GetForegroundWindow);
 
-    { 등장 페이드 — 보이기 전에 투명하게 만들어 두어야 첫 프레임이 번쩍이지 않는다. }
-    FadeInPopupPrepare(Self);
+    { at once, without FadeInPopupRun: going along the menu bar opens a menu at every step, and each was faint at first }
     ShowWindow(Handle, SW_SHOWNOACTIVATE);
     Visible := True;
-    FadeInPopupRun(Self);
+    { its picture with the window, not a blank one first }
+    UpdateWindow(Handle);
   end;
 
   { the window the menu belongs to: closed or hidden by the program (a timer, a background job), it takes the menu with it }
@@ -2156,7 +2143,9 @@ begin
         TBarRenderer.DrawMenuItem(FD2D, LItem.Bounds, LItem.State,
           LItem.Caption, LItem.Shortcut,
           LItem.HasChildren, LItem.IsSeparator, FColumns[ColumnOf(I)].ShortcutWidth, CurrentPPI,
-          FHotTrans.AlphaOf(I), LItem.SubCaption);
+          { the item under the mouse is lit at once, as in Windows' menus: a transition began again at every item, so
+            none was fully lit while the mouse moved }
+          if I = FHotIndex then 1 else 0, LItem.SubCaption);
 
         { SVG 아이콘 / 색 견본 (D2D 세션 내부)
           주의: 체크된 항목은 그리지 않는다 — 같은 거터에 체크마크/라디오 점이 이미
@@ -2235,6 +2224,19 @@ begin
       FD2D.EndDraw;
     end;
   end;
+end;
+
+{ How long the mouse is on an item before its submenu opens (milliseconds). Shorter than Windows' usual 400: a mouse on
+  its way to the submenu is off the item's right edge before that, so the submenu seemed to wait for it to leave. Not 0:
+  a mouse passing over the items would open each one's. A shorter time set in Windows is kept. }
+function SubmenuDelay: Cardinal;
+const
+  SUBMENU_MILLISECONDS = 100;
+begin
+  Result := SUBMENU_MILLISECONDS;
+  var LSystem: DWORD := 0;
+  if SystemParametersInfo(SPI_GETMENUSHOWDELAY, 0, @LSystem, 0) and (LSystem < Result) then
+    Result := LSystem;
 end;
 
 procedure TPopupWindow.MouseMove(AShift: TShiftState; AX, AY: Integer);
@@ -2349,16 +2351,17 @@ begin
     end;
 
     { 새 항목으로 호버가 이동하면 기존 서브메뉴는 즉시 닫음.
-      새 항목도 서브메뉴를 가지고 있으면 400ms 후 열림. 두 서브메뉴가 동시에
+      새 항목도 서브메뉴를 가지고 있으면 SubmenuDelay 뒤에 열림. 두 서브메뉴가 동시에
       보이는 구간 제거. }
     CloseSubmenu;
 
-    { 서브메뉴 지연 열기 (400ms) — disabled 항목은 열지 않음 }
+    { the submenu a little later; a disabled item opens none }
     if (FHotIndex >= 0) and FItems[FHotIndex].HasChildren and FItems[FHotIndex].Enabled then
     begin
       FPendingSubmenuIndex := FHotIndex;
-      FSubMenuTimer := SetTimer(MessageHandle, 1, 400, nil);
-      FSubmenuDue := GetTickCount64 + 400;
+      var LDelay := SubmenuDelay;
+      FSubMenuTimer := SetTimer(MessageHandle, 1, LDelay, nil);
+      FSubmenuDue := GetTickCount64 + LDelay;
     end;
   end;
 

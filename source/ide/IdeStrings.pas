@@ -755,6 +755,7 @@ resourcestring
   SMenuCopyAll = '모두 복사(&A)';
   SMenuClearList = '지우기(&L)';
   SMenuOpenItem = '열기(&O)';
+  SMenuOpenInFolder = '폴더에서 열기(&O)';
   SMenuCopyPath = '경로 복사(&P)';
   SMenuArrange = '정렬(&A)';
   SMenuByCategory = '분류별(&C)';
@@ -1503,7 +1504,7 @@ uses
 {$ENDREGION}
 
 const
-  IdeStringItems: array[0..1474] of TResStringItem = (
+  IdeStringItems: array[0..1475] of TResStringItem = (
     (Res: @SOutsideReviewRevert; Name: 'SOutsideReviewRevert'),
     (Res: @SOutsideReviewBaseline; Name: 'SOutsideReviewBaseline'),
     (Res: @SRepositoryPlace; Name: 'SRepositoryPlace'),
@@ -2246,6 +2247,7 @@ const
     (Res: @SMenuCopyAll; Name: 'SMenuCopyAll'),
     (Res: @SMenuClearList; Name: 'SMenuClearList'),
     (Res: @SMenuOpenItem; Name: 'SMenuOpenItem'),
+    (Res: @SMenuOpenInFolder; Name: 'SMenuOpenInFolder'),
     (Res: @SMenuCopyPath; Name: 'SMenuCopyPath'),
     (Res: @SMenuArrange; Name: 'SMenuArrange'),
     (Res: @SMenuByCategory; Name: 'SMenuByCategory'),

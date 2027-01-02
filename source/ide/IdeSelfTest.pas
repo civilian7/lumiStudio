@@ -13431,7 +13431,8 @@ begin
         end;
         CloseAllBarPopups;
       end);
-    var TreeAt := Shell.Tree.PixelsToScreen(Point(40, 30));
+    { the first row: the project itself }
+    var TreeAt := Shell.Tree.PixelsToScreen(Point(40, 10));
     var TreeClient := TreeAt;
     Winapi.Windows.ScreenToClient(Shell.Handle, TreeClient);
     var TreeParam := LPARAM(Word(TreeClient.X) or (Cardinal(Word(TreeClient.Y)) shl 16));
@@ -13507,7 +13508,7 @@ begin
     Check('palette menu on the right button (on its release)', PaletteMenuFor = 'palette|' + SRes(@SMenuAddToForm),
       PaletteMenuFor);
     Check('project manager menu on the right button', (TreeMenuFor = 'project') and
-      (TreeMenuFirst = SRes(@SMenuOpenItem)), TreeMenuFor + ' ' + TreeMenuFirst + Format(' (menus open before: %d; %s; row %s; ' +
+      (TreeMenuFirst = SRes(@SMenuOpenInFolder)), TreeMenuFor + ' ' + TreeMenuFirst + Format(' (menus open before: %d; %s; row %s; ' +
       'tree shown %s)', [OpenBefore, TreeMenuSeen, TreeChosen, BoolToStr(TreeShown, True)]));
     { the tab menu's Pages >: one item per open file }
     Shell.TabMenuPopup(nil);

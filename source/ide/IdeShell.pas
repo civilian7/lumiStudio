@@ -12425,10 +12425,21 @@ begin
   var Open := AOpen;
   var Commands := ACommands;
   var FilesOnly := AFilesOnly;
+  var IsProjectTree := ATree = Self.Tree;
   SetPanelMenu(AId, procedure(APopup: TPopupMenu)
     begin
       var Node := Tree.SelectedNode;
-      if Assigned(Open) then
+      { a project: its folder in Explorer. The trailing backslash keeps ShellExecute from running a program of the
+        folder's name beside it }
+      if IsProjectTree and Assigned(Node) and DirectoryExists(Node.Hint) then
+      begin
+        var Folder := Node.Hint;
+        APopup.AddItem(SRes(@SMenuOpenInFolder), procedure(ASender: TObject)
+          begin
+            ShellExecuteW(0, 'open', PWideChar(UnicodeString(IncludeTrailingPathDelimiter(Folder))), nil, nil, SW_SHOWNORMAL);
+          end);
+      end
+      else if Assigned(Open) then
         APopup.AddItem(SRes(@SMenuOpenItem), procedure(ASender: TObject)
           begin
             if Assigned(Tree.SelectedNode) then

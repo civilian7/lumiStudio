@@ -690,6 +690,7 @@ IdeStrings.SStringsVisualizer=TStrings &Visualizer...
 IdeStrings.SMenuCopyAll=Copy &All
 IdeStrings.SMenuClearList=C&lear
 IdeStrings.SMenuOpenItem=&Open
+IdeStrings.SMenuOpenInFolder=&Open in Explorer
 IdeStrings.SMenuCopyPath=Copy &Path
 IdeStrings.SMenuArrange=&Arrange
 IdeStrings.SMenuByCategory=by &Category

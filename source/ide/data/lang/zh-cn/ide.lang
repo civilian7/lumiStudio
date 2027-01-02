@@ -690,6 +690,7 @@ IdeStrings.SStringsVisualizer=TStrings 可视化工具(&V)...
 IdeStrings.SMenuCopyAll=全部复制(&A)
 IdeStrings.SMenuClearList=清除(&L)
 IdeStrings.SMenuOpenItem=打开(&O)
+IdeStrings.SMenuOpenInFolder=在资源管理器中打开(&O)
 IdeStrings.SMenuCopyPath=复制路径(&P)
 IdeStrings.SMenuArrange=排列(&A)
 IdeStrings.SMenuByCategory=按类别(&C)

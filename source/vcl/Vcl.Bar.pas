@@ -8356,7 +8356,8 @@ begin
   end;
 
   FHotIndex := AValue;
-  ChangeHotPart(AValue);   { 항목 인덱스가 곧 부분 ID — "없음"인 -1 이 NO_PART 와 맞는다 }
+  { lit at once, as in Windows' menu bar: no ChangeHotPart }
+  Invalidate;
   NotifyLongHint;
 end;
 
@@ -8596,7 +8597,7 @@ begin
     else
     begin
       TBarRenderer.DrawMenuBarItem(D2D, FItems[I].Bounds, LState, FItems[I].Caption,
-        PartHoverAlpha(I));
+        if I = FHotIndex then 1 else 0);
     end;
 
     { 주의: 키보드 포커스 표시 — 마우스 호버(bisHot)와 <b>구분되어야 한다</b>. 호버는
