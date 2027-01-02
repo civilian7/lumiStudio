@@ -12,7 +12,7 @@ unit Insight.Outline;
 interface
 
 uses
-  SysUtils, Classes, Math, System.Generics.Collections, Insight.Lexer;
+  SysUtils, Classes, Math, StrUtils, System.Generics.Collections, Insight.Lexer;
 
 type
   TOutlineKind = (okFile, okUses, okUsedUnit, okTypeSection, okClass, okRecord, okInterface, okEnum, okTypeAlias,
@@ -35,7 +35,10 @@ type
     EndLine: Integer;
     Visibility: TVisibility;
     IsClassMember: Boolean;
-    { units: interface (False) or implementation (True) uses; routines: in the implementation }
+    { of a routine, in lower case: those of virtual, dynamic, abstract, override, reintroduce, final, overload, static and
+      message that it has, a space between }
+    Directives: string;
+    { units: interface (False) or implementation (True) uses; routines and types: in the implementation }
     InImplementation: Boolean;
     Parent: TOutlineNode;
     constructor Create(AKind: TOutlineKind; const AName: string; ALine, AColumn: Integer);
@@ -681,7 +684,10 @@ begin
   ParseDirectives;
   for var Index := Start to Position - 1 do
     if Tokens[Index].IsWord('external') or Tokens[Index].IsWord('forward') then
-      External := True;
+      External := True
+    else if IndexText(Tokens[Index].Text, ['virtual', 'dynamic', 'abstract', 'override', 'reintroduce', 'final', 'overload',
+      'static', 'message']) >= 0 then
+      Result.Directives := Trim(Result.Directives + ' ' + Tokens[Index].Lower);
   if AHasBody and not External then
   begin
     { a body: local declarations (nested routines are not in the outline), begin .. end; }
@@ -1011,7 +1017,11 @@ begin
     { a section word, a visibility word (nested types in a class) or a member: the section is over }
     if IsSectionWord or IsAnyWord(['private', 'protected', 'public', 'published', 'strict', 'property', 'class']) then
       Exit;
-    if not ParseTypeDeclaration(AParent) then
+    var Before := AParent.Count;
+    var IsRead := ParseTypeDeclaration(AParent);
+    for var Index := Before to AParent.Count - 1 do
+      AParent[Index].InImplementation := InImplementation;
+    if not IsRead then
     begin
       if AtEnd or IsSectionWord then
         Exit;

@@ -43,7 +43,7 @@ const
   Folder = '"folder":{"type":"string","description":"the project folder; default: where lumi mcp was started"}';
   Files = '"files":{"type":"array","items":{"type":"string"},"description":"form files, relative to the folder"}';
 
-  Tools: array[0..20] of TCliTool = (
+  Tools: array[0..21] of TCliTool = (
     (Name: 'lumi_build'; Description: 'Compile the project. fix: put the uses clauses right first.';
       Properties: Folder + ',"fix":{"type":"boolean"}'; Required: ''),
     (Name: 'lumi_lint'; Description: 'Code that compiles but is likely wrong.'; Properties: Folder; Required: ''),
@@ -98,7 +98,11 @@ const
       Properties: Folder + ',"files":{"type":"array","items":{"type":"string"}}'; Required: '"files"'),
     (Name: 'lumi_report_shot'; Description: 'Pictures of the pages of report templates, with their sampleData. ' +
       'Queries are not run.'; Properties: Folder + ',"files":{"type":"array","items":{"type":"string"}}';
-      Required: '"files"'));
+      Required: '"files"'),
+    (Name: 'lumi_hierarchy'; Description: 'The types that come from a class, or implement an interface, in the project and the ' +
+      'platform. Of a member (TControl.Paint): which of them override, hide or publish it, and whether they call ' +
+      'inherited. Ask before changing a class others come from. depth: levels below.';
+      Properties: Folder + ',"name":{"type":"string"},"depth":{"type":"integer"}'; Required: '"name"'));
 
 function IndexOfTool(const AName: string): Integer;
 begin
@@ -278,6 +282,12 @@ begin
       end;
       19: Line := ['report', 'check'] + List('files');
       20: Line := ['report', 'shot'] + List('files') + ['--out=' + Shots];
+      21:
+      begin
+        Line := ['hierarchy', Plain(Text('name'))];
+        if (Arguments <> nil) and (Arguments.Types['depth'] in [jdtInt, jdtLong]) then
+          Line := Line + ['--depth=' + IntToStr(Arguments.I['depth'])];
+      end;
     else
       raise Exception.Create('no tool ' + AName);
     end;

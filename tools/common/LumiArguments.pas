@@ -73,7 +73,7 @@ const
     'Build and run|build rebuild run debug clean lib',
     'Check and test|check selftest tests lint format uses terms phrases form report',
     'Ship|package setup imports client header ci',
-    'Look up|api manual doctor version completion',
+    'Look up|api hierarchy manual doctor version completion',
     'IDE and agents|ide mcp',
     'Other|sqlmapper dbg'];
 
@@ -100,6 +100,7 @@ const
     'report|check a report template and draw its pages',
     'ci|set up and run continuous integration',
     'api|what a type or routine of the platform declares',
+    'hierarchy|the types that come from a class or interface, or what they make of a member',
     'new|make a new project',
     'add|add a form, unit, test and so on to a project',
     'remove|take a unit or form out of a project',
@@ -196,6 +197,7 @@ const
     'api|examples|how many examples of use',
     'api|brief|names only',
     'api|search|the declarations with these words',
+    'hierarchy|depth|how many levels below to show',
     'new|kind|app, console, test, library, activex or package',
     'new|template|a template of the IDE (--list)',
     'new|with|what to add: tests, ci',
@@ -315,6 +317,8 @@ const
       Usage: '[folder] [--commit=name] [--fetch] [--only-new] [--sign] [--out=folder] [--keep=runs] [--timeout=minutes] [--json]'),
     (Command: 'api'; Action: ''; Options: 'json examples= brief search'; Least: 1; Most: -1;
       Usage: '<TType | TType.Member | Routine> [--examples=n] [--brief] | --search <word> ...'),
+    (Command: 'hierarchy'; Action: ''; Options: 'json depth='; Least: 1; Most: 1;
+      Usage: '<TType | TType.Member> [--depth=n] [--json]'),
     (Command: 'new'; Action: ''; Options: 'with= kind= template= style= list json title= description= company= version= lang='; Least: 0; Most: 2;
       Usage: '<Name> [folder] [--kind=app|console|test|library|activex|package | --template=id] [--with=tests,ci] [--style=id] [--title=text] [--description=text] [--company=name] [--version=n] [--lang=ko|en] | --list [--json]'),
     (Command: 'add'; Action: ''; Options: 'unit= tests= template= lang= create json'; Least: 2; Most: 3;
