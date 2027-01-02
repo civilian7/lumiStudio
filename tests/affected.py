@@ -26,6 +26,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import struct
 import subprocess
 import sys
@@ -212,6 +213,9 @@ class Test:
                     parts.append(sources_key(TESTS / quoted))
             self.key = digest(*parts)
             return self
+        # from nothing: with the units of the last build still there the same code comes out in another order
+        for units in (OUT / self.name).glob('dcu-*'):
+            shutil.rmtree(units, ignore_errors=True)
         code, output = run([LUMI, 'build', TESTS / self.name], 600)
         programs = [] if code else [p for p in (OUT / self.name).rglob('*.exe') if 'linux64' not in p.parts]
         if not programs:
