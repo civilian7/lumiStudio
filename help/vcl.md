@@ -39,6 +39,43 @@ end;
 - 다시 그릴 때 필요한 내용은 [Paint에서 Canvas로 그리기](canvas-painting.md)를 참고하세요.
 - 폼의 색과 창 제목 영역은 [스타일](platform-reference.md#styles-css) 및 [제목 표시줄](platform-reference.md#title-bar)에서 확인합니다.
 
+## 제목 표시줄에 문서 탭 배치하기
+
+폼에 `TTitleBar`를 배치한 뒤 **제목 표시줄 안에** `TTabControl`을 넣고 **Align**을 `alClient`로 설정합니다. 탭은 창 아이콘과 창 제어 버튼 사이에 표시됩니다. 탭이나 버튼이 없는 빈 곳을 드래그하면 창이 이동합니다.
+
+다음 [폼 파일](form-syntax.md) 예제는 탭 순서 변경과 스크롤, 추가 및 닫기 버튼을 켭니다. 예제에서 `true`로 설정한 속성의 기본값은 모두 `False`입니다.
+
+```text
+TitleBar: TTitleBar {
+  DocumentTabs: TTabControl {
+    Align = alClient
+    TabMinWidth = 90
+    TabMaxWidth = 220
+    AllowTabDrag = true
+    AllowTabScroll = true
+    ShowAddButton = true
+    ShowCloseButton = true
+    ShowContextMenu = true
+    CloseOnMiddleClick = true
+  }
+}
+```
+
+### 탭 너비와 스크롤
+
+- `TabMaxWidth`는 긴 탭의 최대 너비입니다. 제목이 길면 말줄임표가 표시되고 마우스를 올리면 전체 제목을 볼 수 있습니다. 기본값 0은 제한이 없습니다. `TabWidth`로 너비를 고정하면 `TabMaxWidth`는 적용되지 않습니다.
+- 공간이 부족하면 넓은 탭부터 `TabMinWidth`까지 줄어듭니다. 기본값 0이면 줄어들지 않습니다. 두 너비의 단위는 96 DPI 기준 픽셀입니다.
+- 그래도 탭이 다 보이지 않으면 `AllowTabScroll`을 켜세요. 화살표 버튼이나 마우스 휠로 스크롤할 수 있고, 탭을 선택하면 해당 탭이 보이는 위치로 이동합니다.
+
+### 탭과 문서 연결하기
+
+`TTabControl`은 탭만 표시합니다. `OnChange`에서 선택한 탭에 맞는 문서를 표시하고 다음 이벤트에서 문서 목록과 탭을 함께 관리하세요.
+
+- **추가**. `ShowAddButton`을 켜면 마지막 탭 뒤에 **+** 버튼이 나타납니다. `OnAddTabClick`에서 새 문서를 만들고 탭을 추가합니다.
+- **이동**. `AllowTabDrag`를 켜면 탭을 드래그해 순서를 바꿀 수 있습니다. 한 칸 옮길 때마다 `OnTabMoved`에서 `Documents.Move(AFromIndex, AToIndex)`로 문서 순서를 맞추세요. 드래그 중인 탭이 있으므로 이 이벤트에서 탭을 추가하거나 삭제하지 마세요.
+- **닫기**. `ShowCloseButton`으로 닫기 버튼을 표시합니다. `CloseOnMiddleClick`은 닫기 버튼이 있는 탭을 마우스 가운데 버튼으로 닫을 수 있게 합니다. `ShowContextMenu`를 켜고 탭을 우클릭하면 해당 탭, 다른 탭, 오른쪽 탭 또는 모든 탭을 닫을 수 있습니다.
+- **저장 확인**. 탭마다 `OnBeforeTabClose`에서 저장 여부를 확인합니다. 사용자가 취소하면 `AAllow := False`로 닫기를 막습니다. 허용하면 `OnCloseTab`에서 문서를 닫고 `DocumentTabs.Tabs.Delete(AIndex)`로 탭을 삭제합니다. 선택한 탭 앞의 탭을 삭제하면 같은 문서가 선택되도록 `TabIndex`도 1 줄이세요.
+
 ## 선택한 탭의 강조선 숨기기
 
 `TTabControl`과 `TPageControl`은 기본적으로 선택한 탭에 강조선을 표시합니다. 선만 숨기려면 폼 디자이너에서 탭 컨트롤을 선택하고 객체 인스펙터에서 **ShowActiveAccent**를 기본값 `True`에서 `False`로 바꾸세요.

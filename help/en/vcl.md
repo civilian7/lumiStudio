@@ -23,6 +23,43 @@ TButton.Create(Self) makes the form its owner when Self is a form. Parent determ
 
 See [event binding](button-event.md), [data-aware grids](database.md), [Canvas](canvas-painting.md) and [styles](platform-reference.md#styles-css).
 
+## Put document tabs in the title bar
+
+Place a `TTitleBar` on the form, put a `TTabControl` **inside the title bar** and set **Align** to `alClient`. Tabs fill the space between the window icon and the window buttons. Drag an empty area between controls to move the window.
+
+This [form file](form-syntax.md) example enables reordering, scrolling and buttons for adding and closing tabs. All switches set to `true` here default to `False`.
+
+```text
+TitleBar: TTitleBar {
+  DocumentTabs: TTabControl {
+    Align = alClient
+    TabMinWidth = 90
+    TabMaxWidth = 220
+    AllowTabDrag = true
+    AllowTabScroll = true
+    ShowAddButton = true
+    ShowCloseButton = true
+    ShowContextMenu = true
+    CloseOnMiddleClick = true
+  }
+}
+```
+
+### Tab widths and scrolling
+
+- `TabMaxWidth` caps the width of long tabs. Hover over a truncated caption to see it in full. The default of 0 sets no limit. A fixed `TabWidth` overrides this limit.
+- When space runs out, the widest tabs shrink first, down to `TabMinWidth`. The default of 0 prevents shrinking. Both widths use logical pixels at 96 DPI.
+- Enable `AllowTabScroll` if the tabs still do not fit. Scroll with the arrow buttons or mouse wheel. Selecting a tab brings it into view.
+
+### Keep tabs and documents in sync
+
+`TTabControl` displays the tabs. Show the selected document in `OnChange` and use the following events to maintain the document list.
+
+- **Add**. `ShowAddButton` displays a **+** button after the last tab. Create the document and add its tab in `OnAddTabClick`.
+- **Move**. Enable `AllowTabDrag` to reorder tabs. Each position crossed raises `OnTabMoved`. Call `Documents.Move(AFromIndex, AToIndex)` to keep the list in order. Avoid adding or deleting tabs in this handler while the drag is underway.
+- **Close**. `ShowCloseButton` displays a close button. `CloseOnMiddleClick` lets users middle-click tabs that have this button to close them. Enable `ShowContextMenu` to right-click a tab and close that tab, the others, those to its right or all tabs.
+- **Confirm changes**. Ask about saving in `OnBeforeTabClose` for each tab. Set `AAllow := False` to cancel. Otherwise, close the document and call `DocumentTabs.Tabs.Delete(AIndex)` in `OnCloseTab`. If you remove a tab before the selected one, decrement `TabIndex` to keep the same document selected.
+
 ## Hide the accent line on the selected tab
 
 Both `TTabControl` and `TPageControl` draw an accent line on the selected tab by default. To hide just the line, select the tab control in the Form Designer and change **ShowActiveAccent** from its default value of `True` to `False` in the Object Inspector.
