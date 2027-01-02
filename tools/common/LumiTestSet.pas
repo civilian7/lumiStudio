@@ -103,7 +103,10 @@ function ChangedFiles(const ARepository, ASince: string; out AProblem: string): 
     var Arguments: TArray<string> := ['--no-optional-locks', '-c', 'core.quotepath=false'] + AArguments;
     var Output: RawByteString;
     try
-      Result := RunCapture('git', Arguments, ARepository, True, nil, Output) = 0;
+      { its warnings (the line ends of a file) are no names: heard only when it fails }
+      Result := RunCapture('git', Arguments, ARepository, False, nil, Output) = 0;
+      if not Result then
+        RunCapture('git', Arguments, ARepository, True, nil, Output);
     except
       on E: EOSError do
       begin
