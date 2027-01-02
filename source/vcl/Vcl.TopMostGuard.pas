@@ -13,7 +13,7 @@
 ///       box can end up under an ownerless "stay on top" window).</item>
 ///   </list>
 ///   So instead of relying on events it looks at the state: every 300ms it looks among this app's windows for a
-///   "visible and enabled window whose owner is blocked" (= a modal), and if there is another "stay on top" window,
+///   "visible and enabled window whose owner is blocked" (= a modal), and if another "stay on top" window lies over it,
 ///   raises that modal to the "stay on top" layer. When it is no longer modal, it is restored. Windows the user set
 ///   to "stay on top" are not touched. In addition, if a modal is on no monitor (a detached monitor), it is moved
 ///   to the center of the owner window's monitor.
@@ -48,6 +48,9 @@ uses
 
 const
   CHECK_MS = 300;
+  { The owner stays where it is. Without SWP_NOOWNERZORDER Windows moves it along, and when it refuses the topmost
+    layer (this program is not the one in front) both go to the same place, the owner last: over its own dialog. }
+  LAYER_ONLY = SWP_NOMOVE or SWP_NOSIZE or SWP_NOACTIVATE or SWP_NOOWNERZORDER;
 
 type
   TGuardHost = class
@@ -142,6 +145,22 @@ begin
     SWP_NOSIZE or SWP_NOZORDER or SWP_NOACTIVATE);
 end;
 
+function IsCovered(AWnd: HWND; ATopMosts: TList<HWND>): Boolean;
+begin
+  var LMine, LOther, LBoth: TRect;
+  if GetWindowRect(AWnd, LMine) then
+  begin
+    for var W in ATopMosts do
+    begin
+      if GetWindowRect(W, LOther) and IntersectRect(LBoth, LMine, LOther) then
+      begin
+        Exit(True);
+      end;
+    end;
+  end;
+  Result := False;
+end;
+
 {$REGION 'TGuardHost'}
 constructor TGuardHost.Create;
 begin
@@ -190,7 +209,7 @@ begin
       else
       if not LScan.Modals.Contains(W) then
       begin
-        SetWindowPos(W, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE or SWP_NOSIZE or SWP_NOACTIVATE);
+        SetWindowPos(W, HWND_NOTOPMOST, 0, 0, 0, 0, LAYER_ONLY);
         FPromoted.Delete(I);
       end;
     end;
@@ -211,11 +230,15 @@ begin
         FMoved.Add(M);
       end;
 
-      { 가릴 수 있는 「항상 위」 창이 있을 때만 올린다 — 없으면 건드리지 않는다. }
-      if (LScan.TopMosts.Count > 0) and not IsTopMost(M) then
+      { only when a "stay on top" window lies over it: others, such as the input indicator Windows adds to the
+        program, cannot hide it }
+      if not IsTopMost(M) and IsCovered(M, LScan.TopMosts) then
       begin
-        SetWindowPos(M, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE or SWP_NOSIZE or SWP_NOACTIVATE);
-        FPromoted.Add(M);
+        SetWindowPos(M, HWND_TOPMOST, 0, 0, 0, 0, LAYER_ONLY);
+        if IsTopMost(M) then
+        begin
+          FPromoted.Add(M);
+        end;
       end;
     end;
   finally

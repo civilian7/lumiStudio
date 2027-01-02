@@ -74,6 +74,7 @@ type
     procedure Set_IsPainted;
     procedure Set_StaysWhenTheSchemeChanges;
     procedure Set_IsPaintedWhenDisabled;
+    procedure Disabled_IsDimmed;
     procedure Default_GivesItBack;
     procedure ButtonFace_IsTheThemes;
     procedure Window_IsWhatAFieldHas;
@@ -230,6 +231,24 @@ begin
     TControlAccess(FControl).Color := clYellow;
     FControl.Enabled := False;
     SameColor(clYellow, Shown, 'disabled');
+  end;
+end;
+
+procedure TControlColorTests.Disabled_IsDimmed;
+begin
+  for var ControlClass in TArray<TCustomControlClass>.Create(TEdit, TMemo) do
+  begin
+    NewControl(ControlClass);
+    FControl.Height := 60;
+    if FControl is TEdit then
+      TEdit(FControl).Text := 'MMMMMMMMMMMM'
+    else
+      TMemo(FControl).Text := 'MMMMMMMMMMMM';
+    Chk.IsFalse(HasInk(Theme('text.disabled')), ControlClass.ClassName + ' enabled');
+    FControl.Enabled := False;
+    SameColor(Theme('bg.disabled'), Shown, ControlClass.ClassName);
+    Chk.IsTrue(HasInk(Theme('text.disabled')), ControlClass.ClassName + ' letters');
+    FreeAndNil(FControl);
   end;
 end;
 

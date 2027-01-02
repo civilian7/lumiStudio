@@ -2773,7 +2773,7 @@ begin
 
   // 배경 — 미지정 시 기존 리터럴(회귀 0)
   var LBg: TColor;
-  ResolveStyleColor(LStyle.Bg, Theme('bg.input'), LBg);
+  ResolveStyleColor(LStyle.Bg, Theme(if Enabled then 'bg.input' else 'bg.disabled'), LBg);
   D2D.FillRect(ClientRect, LBg);
 
   // 테두리 — 전역 radius
@@ -2838,7 +2838,7 @@ begin
     { 본문 글자색 — 주의: <b>빈 줄 가드 밖</b>에서 해석한다. 캐럿도 이 색을 쓰는데, 캐럿은
       글자가 없을 때도 그려야 하기 때문이다(아래 참조). }
     var LFgColor: TColor;
-    ResolveStyleColor(LStyle.Fg, Theme('input.fg'), LFgColor);
+    ResolveStyleColor(LStyle.Fg, Theme(if Enabled then 'input.fg' else 'text.disabled'), LFgColor);
 
     // FLines.Count = 0 면 센티넬 행 스킵 — 빈 메모는 텍스트 없음
     if FLines.Count > 0 then
