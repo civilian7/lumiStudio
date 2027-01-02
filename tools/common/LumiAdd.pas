@@ -326,16 +326,13 @@ begin
     Result := Result + [TestProgram];
 end;
 
-{ the class of the form AName (OrderForm or TOrderForm) in AFolder's form files; '' none }
+{ the class of the form AName (OrderForm or TOrderForm) in the folders of AFolder's project; '' none }
 function FormClassIn(const AFolder, AName: string): string;
 begin
   Result := '';
-  for var FileName in TDirectory.GetFiles(AFolder, '*.form') do
-  begin
-    var Named := TRegEx.Match(TFile.ReadAllText(FileName, TEncoding.UTF8), '(?m)^\s*form\s+(\w+)\s*:\s*(\w+)');
-    if Named.Success and (SameText(Named.Groups[1].Value, AName) or SameText(Named.Groups[2].Value, AName)) then
-      Exit(Named.Groups[2].Value);
-  end;
+  for var Form in ScriptForms(AFolder) do
+    if SameText(Form.Name, AName) or SameText(Form.TypeName, AName) then
+      Exit(Form.TypeName);
 end;
 
 function AddTestScript(const AFolder, AName, ATests: string): TArray<string>;

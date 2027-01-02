@@ -68,6 +68,10 @@
                 },
                 "actual": {
                   "type": "string"
+                },
+                "script": {
+                  "type": "string",
+                  "description": "the *.test.js file it is in; empty: a unit's"
                 }
               }
             }
@@ -152,6 +156,10 @@
                 },
                 "actual": {
                   "type": "string"
+                },
+                "script": {
+                  "type": "string",
+                  "description": "the *.test.js file it is in; empty: a unit's"
                 }
               }
             }
@@ -227,6 +235,10 @@
                 },
                 "actual": {
                   "type": "string"
+                },
+                "script": {
+                  "type": "string",
+                  "description": "the *.test.js file it is in; empty: a unit's"
                 }
               }
             }
@@ -280,6 +292,119 @@
           }
         }
       }
+    },
+    "test.scripts": {
+      "description": "The form tests in JavaScript (*.test.js) of the test projects, and the forms one can be written for",
+      "result": {
+        "type": "object",
+        "properties": {
+          "projects": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "folder": {
+                  "type": "string"
+                },
+                "scripts": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          "forms": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "class": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "file": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "test.addScript": {
+      "description": "Make <form>.test.js for a form and list it in the test project (made when there is none)",
+      "args": {
+        "type": "object",
+        "properties": {
+          "form": {
+            "type": "string",
+            "description": "the form's name or class"
+          },
+          "project": {
+            "type": "string",
+            "description": "the test project's folder; none: the first"
+          }
+        },
+        "required": [
+          "form"
+        ]
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "written and changed"
+          }
+        }
+      }
+    },
+    "test.formParts": {
+      "description": "The components a script reaches by name on a form, read from its saved file",
+      "args": {
+        "type": "object",
+        "properties": {
+          "form": {
+            "type": "string",
+            "description": "the form's name or class"
+          }
+        },
+        "required": [
+          "form"
+        ]
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "class": {
+            "type": "string"
+          },
+          "parts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "class": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "events": {
@@ -330,6 +455,18 @@
       [
         "CreateTest",
         "test.create"
+      ],
+      [
+        "Scripts",
+        "test.scripts"
+      ],
+      [
+        "AddScript",
+        "test.addScript"
+      ],
+      [
+        "FormParts",
+        "test.formParts"
       ]
     ]
   }

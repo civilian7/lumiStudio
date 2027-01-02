@@ -33,6 +33,10 @@ function FindFormBases(const AFormFile, AText: string; const AOpenProject: strin
 { the folders a class of AFormFile may come from: its own, then its projects' (as above); each with its last \ }
 function FormFoldersOf(const AFormFile: string; const AOpenProject: string = ''): TArray<string>;
 
+{ the folders the project in AFolder takes its units and forms from: its own, its "paths", its packages'; each with its last \.
+  nil when there is no project }
+function ProjectFormFolders(const AFolder: string): TArray<string>;
+
 { True if AClass is declared by a unit of the project: AFormFile's own, or one that its unit uses and that is in one of
   FormFoldersOf. For who reads a form without its program: such a class (a frame, a control of the project's) is not
   registered there, and the program knows it }
@@ -101,6 +105,12 @@ begin
   for var Package in ReadProjectPackages(ProjectFolder, Project, PlatformFolder, Ignored) do
     for var Folder in Package.Folders do
       AddFolder(AFolders, Folder);
+end;
+
+function ProjectFormFolders(const AFolder: string): TArray<string>;
+begin
+  Result := nil;
+  AddProjectFolders(Result, ExcludeTrailingPathDelimiter(ExpandFileName(AFolder)));
 end;
 
 function FormFoldersOf(const AFormFile, AOpenProject: string): TArray<string>;

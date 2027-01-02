@@ -28,7 +28,7 @@ type
 
 const
   { sorted by id }
-  Methods: array[0..746] of TApiMethod = (
+  Methods: array[0..749] of TApiMethod = (
     (Id: 'action.setEnabled'; Schema: '{"type":"object","properties":{"command":{"type":"string"},"enabled":{"type":"boolean"}},"required":' +
       '["command","enabled"]}'),
     (Id: 'action.setShortcut'; Schema: '{"type":"object","properties":{"command":{"type":"string"},"shortcut":{"type":"string","description"' +
@@ -953,14 +953,20 @@ const
       'ng","description":"a file, in place of a text; none of both: the editor in front"}}}'),
     (Id: 'terms.find'; Schema: '{"type":"object","properties":{"word":{"type":"string","description":"type, 타입"}},"required":["word"' +
       ']}'),
+    (Id: 'test.addScript'; Schema: '{"type":"object","properties":{"form":{"type":"string","description":"the form''s name or class"},"pr' +
+      'oject":{"type":"string","description":"the test project''s folder; none: the first"}},"required":["fo' +
+      'rm"]}'),
     (Id: 'test.create'; Schema: '{"type":"object","properties":{"path":{"type":"string","description":"the source ('''' the one in fron' +
       't)"},"line":{"type":"integer","description":"the routine''s line (none: the caret''s)"},"data":{"type"' +
       ':"boolean","description":"true: a new one takes its values from rows, [TestData]"}}}'),
+    (Id: 'test.formParts'; Schema: '{"type":"object","properties":{"form":{"type":"string","description":"the form''s name or class"}},"r' +
+      'equired":["form"]}'),
     (Id: 'test.list'; Schema: '{"type":"object","properties":{"refresh":{"type":"boolean","description":"true: the test program bui' +
       'lt and asked again"}}}'),
     (Id: 'test.run'; Schema: '{"type":"object","properties":{"only":{"type":"string","description":"Class.Method, Class or Class.M' +
       'ethod[2] names, comma separated; none: all"}}}'),
     (Id: 'test.runFailed'; Schema: ''),
+    (Id: 'test.scripts'; Schema: ''),
     (Id: 'test.stop'; Schema: ''),
     (Id: 'theme.apply'; Schema: '{"type":"object","properties":{"name":{"type":"string","description":"''light'', ''dark'' or a user''s th' +
       'eme"}},"required":["name"]}'),

@@ -1,0 +1,5 @@
+{
+  "name": "TestScripts",
+  "main": "TestScripts.fpk",
+  "paths": ["."]
+}

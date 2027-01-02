@@ -495,6 +495,9 @@ type
     function RunFailed: WideString; safecall;
     procedure Stop; safecall;
     function CreateTest(const APath: WideString; ALine: Integer; AData: WordBool): WideString; safecall;
+    function Scripts: WideString; safecall;
+    function AddScript(const AForm, AProject: WideString): WideString; safecall;
+    function FormParts(const AForm: WideString): WideString; safecall;
   end;
 
   TThemeServices = class(TInterfacedObject, IThemeServices)
@@ -5897,6 +5900,46 @@ begin
       Args.I['line'] := ALine;
     Args.B['data'] := AData;
     Answer := ExecuteCommand('test.create', Args.ToJSON(True));
+  finally
+    Args.Free;
+  end;
+  Result := WideString(Answer);
+end;
+
+function TTestServices.Scripts: WideString;
+begin
+  var Args := TJsonObject.Create;
+  var Answer := '';
+  try
+    Answer := ExecuteCommand('test.scripts', Args.ToJSON(True));
+  finally
+    Args.Free;
+  end;
+  Result := WideString(Answer);
+end;
+
+function TTestServices.AddScript(const AForm, AProject: WideString): WideString;
+begin
+  var Args := TJsonObject.Create;
+  var Answer := '';
+  try
+    Args.S['form'] := string(AForm);
+    if AProject <> '' then
+      Args.S['project'] := string(AProject);
+    Answer := ExecuteCommand('test.addScript', Args.ToJSON(True));
+  finally
+    Args.Free;
+  end;
+  Result := WideString(Answer);
+end;
+
+function TTestServices.FormParts(const AForm: WideString): WideString;
+begin
+  var Args := TJsonObject.Create;
+  var Answer := '';
+  try
+    Args.S['form'] := string(AForm);
+    Answer := ExecuteCommand('test.formParts', Args.ToJSON(True));
   finally
     Args.Free;
   end;

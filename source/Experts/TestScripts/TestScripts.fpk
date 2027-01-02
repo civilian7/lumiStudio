@@ -1,0 +1,25 @@
+package TestScripts;
+
+{ The test script window (Run > Test Scripts): an expert of the IDE. }
+
+{$DESIGNONLY}
+{$R TestScripts.rc}
+
+requires
+  rtlwin,
+  rtl,
+  vcl,
+  vclctrls,
+  vcleditor,
+  vcleditorcode,
+  designide;
+
+contains
+  IdeScriptStrings,
+  IdeScriptCode,
+  IdeScriptSite,
+  IdeScriptView,
+  IdeScriptWindow,
+  IdeScriptExpert;
+
+end.

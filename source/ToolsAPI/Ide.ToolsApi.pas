@@ -906,6 +906,12 @@ type
     procedure Stop; safecall;
     { test.create: Go to the test of the routine at a line, made when there is none; from a test to what it tests }
     function CreateTest(const APath: WideString; ALine: Integer; AData: WordBool): WideString; safecall;
+    { test.scripts: The form tests in JavaScript (*.test.js) of the test projects, and the forms one can be written for }
+    function Scripts: WideString; safecall;
+    { test.addScript: Make <form>.test.js for a form and list it in the test project (made when there is none) }
+    function AddScript(const AForm, AProject: WideString): WideString; safecall;
+    { test.formParts: The components a script reaches by name on a form, read from its saved file }
+    function FormParts(const AForm: WideString): WideString; safecall;
   end;
 
   IThemeServices = interface

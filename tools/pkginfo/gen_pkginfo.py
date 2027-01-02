@@ -52,6 +52,7 @@ DESCRIPTIONS = {
     'vcllauncher': ('앱 업데이트: 런처, 새 버전 알림, 제목 표시줄의 프로그램 칩과 언어·테마 버튼', "An application's updates: the launcher, the notice of a new version, the title bar's program chip, language and theme buttons"),
     'designide': ('폼 디자이너', 'The form designer'),
     'TaskBoard': ('작업 보드: 프로젝트의 할 일 파일과 검증', "The task board: the project's task files, finished after a check"),
+    'TestScripts': ('테스트 스크립트: 폼 테스트를 자바스크립트로 쓰고 실행하기', 'Test scripts: form tests in JavaScript written and run'),
     'APIClient': ('API 클라이언트: HTTP 요청 보내기와 검사', 'The API client: HTTP requests sent and checked'),
     'idectrls': ('IDE 전용 컨트롤: 도구 팔레트, 폼 디자인 영역', 'The IDE\'s own controls: the tool palette, the form design area'),
 }

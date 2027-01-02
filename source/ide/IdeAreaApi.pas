@@ -26,7 +26,7 @@ implementation
 
 {$REGION 'uses'}
 uses
-  System.Json, Winapi.Windows, Vcl.TextEditor.CodeEditor, Vcl.TextEditor.StickyScroll, Vcl.TextEditor.Types, Vcl.TextEditor.Utils, Vcl.Base.Forms, Vcl.Base.Dialogs, Vcl.Commands, System.Lang, IdeTypes, IdeStrings, IdeShell;
+  System.Json, LumiAdd, LumiTestScripts, Winapi.Windows, Vcl.TextEditor.CodeEditor, Vcl.TextEditor.StickyScroll, Vcl.TextEditor.Types, Vcl.TextEditor.Utils, Vcl.Base.Forms, Vcl.Base.Dialogs, Vcl.Commands, System.Lang, IdeTypes, IdeStrings, IdeShell;
 {$ENDREGION}
 
 type
@@ -79,6 +79,72 @@ begin
     end, 'run', '', '', '', Shell);
   RegisterCommand('test.stop', function: string begin Result := 'Stop the tests'; end,
     procedure(ACall: TCommandCall) begin Shell.Testing.Stop; end, 'run', '', '', '', Shell);
+  { form tests in JavaScript: the scripts of the test projects, the forms of them and of the open project }
+  var FormsThere := function: TArray<TScriptForm>
+    begin
+      Result := nil;
+      var Seen: TArray<string> := nil;
+      for var Folder in Shell.Testing.TestProjects + [Shell.FFolder] do
+        if Folder <> '' then
+          for var Form in ScriptForms(Folder) do
+            if not IsListed(Form.FileName, Seen) then
+            begin
+              Seen := Seen + [Form.FileName];
+              Result := Result + [Form];
+            end;
+    end;
+  RegisterCommand('test.scripts', function: string begin Result := 'The form tests in JavaScript'; end,
+    procedure(ACall: TCommandCall)
+    begin
+      var Projects := TJsonArray.Create;
+      var Forms := TJsonArray.Create;
+      ACall.ResultDoc := JsonObjectOf(['projects', Projects, 'forms', Forms]);
+      for var Folder in Shell.Testing.TestProjects do
+      begin
+        var Scripts := TJsonArray.Create;
+        for var FileName in ProjectTestScripts(Folder) do
+          Scripts.Add(FileName);
+        Projects.Add(JsonObjectOf(['folder', Folder, 'scripts', Scripts]));
+      end;
+      for var Form in FormsThere() do
+        Forms.Add(JsonObjectOf(['class', Form.TypeName, 'name', Form.Name, 'file', Form.FileName]));
+    end, 'run', '', '', '', Shell);
+  RegisterCommand('test.addScript', function: string begin Result := 'Make a form test in JavaScript'; end,
+    procedure(ACall: TCommandCall)
+    begin
+      if Shell.FFolder = '' then
+        raise Exception.Create('no project open: ide.openFolder first');
+      var Tests := ACall.ArgText('project');
+      if Tests = '' then
+        Tests := Shell.Testing.TestProjectFolder;
+      { the forms a test project can reach are those of its own folders }
+      var Files := AddToProject(if Tests <> '' then Tests else Shell.FFolder, 'testscript', ACall.ArgText('form'), '', Tests, False);
+      Shell.Testing.ProjectsChanged;
+      var Written := TJsonArray.Create;
+      var Script := '';
+      for var FileName in Files do
+      begin
+        Written.Add(FileName);
+        if FileName.ToLower.EndsWith('.test.js') then
+          Script := FileName;
+      end;
+      ACall.ResultDoc := JsonObjectOf(['path', Script, 'files', Written]);
+    end, 'run', '', '', '', Shell);
+  RegisterCommand('test.formParts', function: string begin Result := 'The components of a form a script reaches'; end,
+    procedure(ACall: TCommandCall)
+    begin
+      var Wanted := ACall.ArgText('form');
+      for var Form in FormsThere() do
+        if SameText(Form.TypeName, Wanted) or SameText(Form.Name, Wanted) then
+        begin
+          var Parts := TJsonArray.Create;
+          for var Part in ScriptParts(Form.FileName) do
+            Parts.Add(JsonObjectOf(['name', Part.Name, 'class', Part.TypeName]));
+          ACall.ResultDoc := JsonObjectOf(['class', Form.TypeName, 'parts', Parts]);
+          Exit;
+        end;
+      raise Exception.Create('no form ' + Wanted + ' in the project');
+    end, 'run', '', '', '', Shell);
   { from a routine to its test, made when there is none; from a test to what it tests: the place it went to }
   RegisterCommand('test.create', function: string begin Result := 'Go to a routine''s test, make it'; end,
     procedure(ACall: TCommandCall)

@@ -1,0 +1,15 @@
+program TestScriptsTest;
+
+{ The IDE's test script window: what it reads from a script, its view, and the forms of a project. }
+
+{$APPTYPE CONSOLE}
+
+uses
+  LumiTests,
+  ScriptCodeTests,
+  ScriptFormsTests,
+  ScriptViewTests;
+
+begin
+  RunTests;
+end.

@@ -124,7 +124,8 @@ attributes (`[Test]`, `[TestData(...)]`, `[Setup]`, `[TearDown]`) and `Check.Equ
 `lumi tests . --only=TClass.Method` runs one.
 
 A form can be tested in JavaScript, which needs no build when the script changes: `OrderForm.test.js`, listed in the
-test project's `"testScripts"` (`lumi add testscript OrderForm` writes both).
+test project's `"testScripts"` (`lumi add testscript OrderForm` writes both). In the IDE `test.formParts` names the form's
+components, `test.addScript` makes the script and `test.run` runs it.
 
 ```javascript
 useForm('TOrderForm');

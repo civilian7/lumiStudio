@@ -170,6 +170,8 @@ type
     { ---- running ---- }
     { all of them, or those named (Class.Method, Class, Class.Method[2], comma separated); back at once }
     procedure RunTests(const AOnly: string = '');
+    { a project was made or has one file more: TestProjects looks again }
+    procedure ProjectsChanged;
     procedure RefreshTests;
     procedure RunFailed;
     procedure RunAgain;
@@ -225,7 +227,7 @@ implementation
 {$REGION 'uses'}
 uses
   System.IOUtils, System.RegularExpressions, System.Math, System.Generics.Defaults, System.Lang, Vcl.Themes, Vcl.Buttons, Vcl.Controls, Vcl.TextEditor.DiffViewer, Vcl.Commands, Win32.Storage.FileSystem,
-  Win32.System.Threading, Insight.Outline, LumiOrigin, LumiProjectFile, LumiProjectPackages, LumiTestRun, LumiTestSet, IdeShell, IdeStrings, IdeMenus,
+  Win32.System.Threading, Insight.Outline, LumiOrigin, LumiProjectFile, LumiProjectPackages, LumiTestRun, LumiTestScripts, LumiTestSet, IdeShell, IdeStrings, IdeMenus,
   IdeToolPaths, LumiNewProject;
 {$ENDREGION}
 
@@ -651,7 +653,31 @@ begin
   StartJobs(Requests, True, False);
 end;
 
+procedure TIdeTests.ProjectsChanged;
+begin
+  FProjectsKey := '';
+end;
+
 procedure TIdeTests.RunTests(const AOnly: string);
+
+  { the projects of a test nobody has told of yet: those that know its class, or have its script; else the first }
+  function ProjectsOfNew(const AName: string): TArray<string>;
+  begin
+    Result := nil;
+    var TestClass := AName.Split(['.'])[0];
+    for var Entry in FEntries do
+      if SameText(Entry.TestClass, TestClass) and not IsListed(Entry.Project, Result) then
+        Result := Result + [Entry.Project];
+    if Result <> nil then
+      Exit;
+    for var Project in TestProjects do
+      for var Script in ProjectTestScripts(Project) do
+        if SameText(ScriptTestClass(Script), TestClass) and not IsListed(Project, Result) then
+          Result := Result + [Project];
+    if (Result = nil) and (TestProjectFolder <> '') then
+      Result := [TestProjectFolder];
+  end;
+
 begin
   if AOnly = '' then
   begin
@@ -677,7 +703,12 @@ begin
         Order := Order + [AProject];
       end;
     end;
-  for var Name in AOnly.Split([',']) do
+  { a script's test may have commas in its name }
+  var Asked := AOnly.Split([',']);
+  for var Entry in FEntries do
+    if SameText(Entry.FullName, AOnly) then
+      Asked := [AOnly];
+  for var Name in Asked do
   begin
     var Projects: TArray<string> := nil;
     for var Entry in FEntries do
@@ -685,7 +716,7 @@ begin
         not IsListed(Entry.Project, Projects) then
         Projects := Projects + [Entry.Project];
     if Projects = nil then
-      Projects := if TestProjectFolder <> '' then [TestProjectFolder] else nil;
+      Projects := ProjectsOfNew(Name);
     for var Project in Projects do
       AddName(Project, Name);
   end;
@@ -1482,7 +1513,7 @@ begin
   begin
     var Item := JsonObjectOf(['project', Entry.Project, 'unit', Entry.UnitName, 'class', Entry.TestClass, 'method', Entry.Method,
       'title', Entry.Title, 'status', Entry.Status, 'ms', Entry.Milliseconds, 'message', Entry.Message, 'old', IsOld(Entry),
-      'notWritten', Entry.IsNotWritten]);
+      'notWritten', Entry.IsNotWritten, 'script', Entry.FileName]);
     if Length(Entry.Failures) > 0 then
     begin
       Item.S['file'] := if Entry.Failures[0].FileName <> '' then Entry.Failures[0].FileName else

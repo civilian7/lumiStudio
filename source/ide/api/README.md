@@ -827,10 +827,13 @@ Arguments: `name: type`, `?` when optional.
 
 | Method | Description | Arguments | Result |
 |---|---|---|---|
+| `test.addScript` | Make <form>.test.js for a form and list it in the test project (made when there is none) | form: string, project: string? | path: string?, files: array? |
 | `test.create` | Go to the test of the routine at a line, made when there is none; from a test to what it tests | path: string?, line: integer?, data: boolean? | path: string?, line: integer?, column: integer? |
+| `test.formParts` | The components a script reaches by name on a form, read from its saved file | form: string | class: string?, parts: array? |
 | `test.list` | Tests and their last results | refresh: boolean? | project: string?, tests: array?, running: boolean?, buildFailed: array? |
 | `test.run` | Run tests (the test program built first) | only: string? | project: string?, tests: array?, running: boolean?, buildFailed: array? |
 | `test.runFailed` | Run the tests that failed last |  | project: string?, tests: array?, running: boolean?, buildFailed: array? |
+| `test.scripts` | The form tests in JavaScript (*.test.js) of the test projects, and the forms one can be written for |  | projects: array?, forms: array? |
 | `test.stop` | Stop the tests that run |  |  |
 
 | Event | Data |
