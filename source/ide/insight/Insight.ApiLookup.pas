@@ -269,6 +269,18 @@ begin
   Result := JsonObjectOf(['name', ANode.Name]);
   if ANode.Detail <> '' then
     Result.S['declaration'] := (if ANode.IsClassMember then 'class ' else '') + Declared(ANode.Name, ANode.Detail);
+  { an event's parameters, a choice's values: what one needs to write it, and would look up next }
+  if AIsWhole and (ANode.Kind = okProperty) then
+  begin
+    var TypeName := Trim(Copy(ANode.Detail, ANode.Detail.LastIndexOf(':') + 2, MaxInt));
+    var Meant: TFoundType;
+    if IsValidIdent(TypeName.Replace('.', '')) and FindType(TypeName, AType.FileName, Meant) then
+      if Meant.Node.Kind = okRoutineType then
+        Result.S['handler'] := Meant.Node.Detail
+      else if Meant.Node.Kind = okEnum then
+        for var I := 0 to Meant.Node.Count - 1 do
+          Result.A['values'].Add(Meant.Node[I].Name);
+  end;
   var Comment := PlainComment(CommentAt(AType.FileName, ANode.Line));
   if not AIsWhole then
   begin
@@ -490,11 +502,15 @@ begin
 
     if Member <> '' then
     begin
-      { every place of the chain that has it: a published name alone (property Align;) says nothing without the one above }
+      { every place of the chain that declares it. A published name alone (property Align;) says nothing: only when there is
+        no more }
       var Members := Result.A['members'];
+      for var IsBareToo in [False, True] do
+      if Members.Count = 0 then
       for var Level in Chain do
         for var I := 0 to Level.Node.Count - 1 do
-          if SameText(Level.Node[I].Name, Member) and (Level.Node[I].Kind in [okField, okMethod, okProperty]) then
+          if SameText(Level.Node[I].Name, Member) and (Level.Node[I].Kind in [okField, okMethod, okProperty])
+            and (IsBareToo or (Level.Node[I].Kind <> okProperty) or (Level.Node[I].Detail <> '')) then
           begin
             var Doc := MemberDoc(Level, Level.Node[I], True);
             Doc.S['class'] := Level.Node.Name;

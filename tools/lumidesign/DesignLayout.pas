@@ -11,6 +11,7 @@ unit DesignLayout;
     LUMI1103  two components of one parent cover each other
     LUMI1104  two components of one parent are a few units off one line (left or right edges)
     LUMI1105  a component is shown larger than the file says (a button grows with its caption)
+    LUMI1106  a label's Alignment = taCenter does nothing: AutoSize makes the label as wide as its text, from the left
 
   The program's style sheets are found in its sources ($embedstr with RegisterAppStyle or RegisterFormStyle), applied,
   and checked as the build checks them (LUMI2001..2008; an unknown control type is a warning here, the program's own
@@ -63,6 +64,7 @@ const
   OverlapCode = 'LUMI1103';
   AlignCode = 'LUMI1104';
   SizeCode = 'LUMI1105';
+  AlignmentCode = 'LUMI1106';
   { edges this close and not equal were meant to be equal }
   NearEdge = 4;
 
@@ -351,6 +353,16 @@ begin
   end;
 end;
 
+procedure LookAtAlignment(ALabel: TCustomLabel);
+begin
+  var Label_ := TLabelAccess(ALabel);
+  var Width, Height: Integer;
+  if Label_.AutoSize and not Label_.WordWrap and (Label_.Alignment = taCenter) and (Label_.Align = alNone) and
+    WrittenSize(ALabel.Name, Width, Height) and (Width > ALabel.Width) then
+    Report(AlignmentCode, ALabel.Name, Format('Alignment = taCenter does nothing: AutoSize makes it as wide as its text, %d, not the %d of ' +
+      'the file', [ALabel.Width, Width]));
+end;
+
 procedure LookAtSize(AControl: TControl);
 begin
   var Width, Height: Integer;
@@ -412,7 +424,10 @@ begin
   begin
     LookAtSize(Child);
     if Child is TCustomLabel then
+    begin
       LookAtLabel(TCustomLabel(Child));
+      LookAtAlignment(TCustomLabel(Child));
+    end;
     if not (Child is TPageControl) then
       LookAtChildren(Child);
   end;

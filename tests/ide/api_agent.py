@@ -240,6 +240,10 @@ def lookups():
     click = result('api.lookup', {'name': 'TButton.OnClick', 'examples': 2})
     check('api.lookup TButton.OnClick: declared above, with examples',
           any('TNotifyEvent' in m.get('declaration', '') for m in click['members']) and click['examples'], click)
+    check('api.lookup: an event with its parameters, no bare redeclaration', all(m.get('declaration') for m in click['members']) and
+          'Sender: TObject' in click['members'][0].get('handler', ''), click)
+    view = result('api.lookup', {'name': 'TListView.ViewStyle', 'examples': 0})
+    check('api.lookup: the values of a choice', 'lvsReport' in view['members'][0].get('values', []), view)
     strings = result('api.lookup', {'name': 'TStringList', 'member': 'Sorted', 'examples': 1})
     check('api.lookup member', strings['unit'] == 'System.Classes' and 'Boolean' in strings['members'][0]['declaration'], strings)
     align = result('api.lookup', {'name': 'TAlign', 'examples': 0})
@@ -259,6 +263,11 @@ form NarrowForm: TNarrowForm {
     Bounds = (16, 16, 40, 17)
     AutoSize = false
     Caption = "A caption far too long for forty pixels"
+  }
+  SumLabel: TLabel {
+    Bounds = (16, 60, 200, 17)
+    Alignment = taCenter
+    Caption = "Sum"
   }
 }
 """
@@ -290,6 +299,7 @@ def verify():
           not narrow['ok'] and stages['forms'] == 'ok' and stages['layout'] == 'failed' and
           any(p['stage'] == 'layout' and p['code'] == 'LUMI1101' and p['file'].endswith('Narrow.form') and p.get('howToFix')
               for p in narrow['problems']), narrow)
+    check('verify.run: a centered label that AutoSize makes narrow', any(p['code'] == 'LUMI1106' and p.get('howToFix') for p in narrow['problems']), narrow)
     (broken / 'Narrow.form').unlink()
 
 

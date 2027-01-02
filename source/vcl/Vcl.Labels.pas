@@ -112,6 +112,7 @@ type
     function  AutoSizePadWidth: Integer; virtual;
     /// <summary>After the window is created, performs the auto size fitting deferred from the constructor.</summary>
     procedure CreateWnd; override;
+    procedure Loaded; override;
   public
     /// <summary>
     ///   During design, <see cref="AutoSize"/> is applied when changing bounds too — the size the designer shows must
@@ -878,9 +879,17 @@ begin
   end;
 end;
 
+{ where a label starts once AutoSize makes it AWidth wide: text at the right keeps the right edge (Delphi) }
+function FittedLeft(AControl: TSurfaceControl; AAlignment: TAlignment; AWidth: Integer): Integer;
+begin
+  var AtRight := if AControl.UseRightToLeftAlignment then taLeftJustify else taRightJustify;
+  Result := AControl.Left + (if AAlignment = AtRight then AControl.Width - AWidth else 0);
+end;
+
 procedure TCustomWindowedLabel.AdjustBounds;
 begin
-  if not FAutoSize or (Caption = '') then
+  { while a form file is read, AutoSize = false may still follow: Loaded measures, as in Delphi }
+  if (csLoading in ComponentState) or not FAutoSize or (Caption = '') then
   begin
     Exit;
   end;
@@ -911,7 +920,7 @@ begin
       LHeight := ScreenTextHeight(LFont, LText);
     end;
 
-    SetBounds(Left, Top, LWidth, LHeight);
+    SetBounds(FittedLeft(Self, FAlignment, LWidth), Top, LWidth, LHeight);
   finally
     LFont.Free;
   end;
@@ -928,6 +937,13 @@ begin
   inherited;
 
   { 생성자에서 미뤄 둔 자동 크기 맞춤 — 이제 창이 있어 측정할 수 있다. }
+  AdjustBounds;
+end;
+
+procedure TCustomWindowedLabel.Loaded;
+begin
+  inherited;
+
   AdjustBounds;
 end;
 
@@ -1088,7 +1104,7 @@ begin
       LHeight := ScreenTextHeight(LFont, LText);
     end;
 
-    SetBounds(Left, Top, LWidth, LHeight);
+    SetBounds(FittedLeft(Self, FAlignment, LWidth), Top, LWidth, LHeight);
   finally
     LFont.Free;
   end;
@@ -1613,13 +1629,14 @@ begin
     PrepareTextCanvas;
     DoDrawText(Box, DrawTextFlags or DT_CALCRECT);
     if not FWordWrap then
-      SetBounds(Left, Top, Box.Right, Box.Bottom)
+      SetBounds(FittedLeft(Self, FAlignment, Box.Right), Top, Box.Right, Box.Bottom)
     else if not (Align in [alClient, alLeft, alRight]) then
       SetBounds(Left, Top, Width, Box.Bottom);
     Exit;
   end;
 
-  if not FAutoSize or (GetLabelText = '') then
+  { while a form file is read, AutoSize = false may still follow: Loaded measures, as in Delphi }
+  if (csLoading in ComponentState) or not FAutoSize or (GetLabelText = '') then
   begin
     Exit;
   end;
@@ -1702,7 +1719,7 @@ begin
   var LSize := RichTextSize(GetLabelText, 0,
     RichTextStyle(Theme('text'), Font.Name, Font.Size, SLang('system.font.mono')),
     CurrentPPI);
-  SetBounds(Left, Top, LSize.cx + 2, LSize.cy);
+  SetBounds(FittedLeft(Self, FAlignment, LSize.cx + 2), Top, LSize.cx + 2, LSize.cy);
 end;
 
 function TCustomLabel.AutoSizePadWidth: Integer;
