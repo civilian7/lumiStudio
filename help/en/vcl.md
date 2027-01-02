@@ -23,6 +23,12 @@ TButton.Create(Self) makes the form its owner when Self is a form. Parent determ
 
 See [event binding](button-event.md), [data-aware grids](database.md), [Canvas](canvas-painting.md) and [styles](platform-reference.md#styles-css).
 
+## Hide the accent line on the selected tab
+
+Both `TTabControl` and `TPageControl` draw an accent line on the selected tab by default. To hide just the line, select the tab control in the Form Designer and change **ShowActiveAccent** from its default value of `True` to `False` in the Object Inspector.
+
+The selected tab keeps its background in both controls. It also keeps its text color in `TTabControl` and its font weight in `TPageControl`.
+
 ## TMenuItem check state and Click
 
 Hovering over an item opens its submenu after the menu delay set in Windows. Clicking the item opens it immediately.

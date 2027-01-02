@@ -204,6 +204,7 @@ Default bindings for the main menus. A dash means no default shortcut. Check the
 | Menu path | Default key | Context |
 |---|---|---|
 | Add to Project | Shift+F11 | a project open |
+| [Task Board](task-board.md) | — | a project open |
 | Find Missing Units | — | a project open |
 | Remove from Project | — | a project or a file of one chosen in the project tree, or nothing chosen there |
 | Remove Unused Units (W) | — | a project open |

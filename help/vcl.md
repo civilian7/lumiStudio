@@ -39,6 +39,12 @@ end;
 - 다시 그릴 때 필요한 내용은 [Paint에서 Canvas로 그리기](canvas-painting.md)를 참고하세요.
 - 폼의 색과 창 제목 영역은 [스타일](platform-reference.md#styles-css) 및 [제목 표시줄](platform-reference.md#title-bar)에서 확인합니다.
 
+## 선택한 탭의 강조선 숨기기
+
+`TTabControl`과 `TPageControl`은 기본적으로 선택한 탭에 강조선을 표시합니다. 선만 숨기려면 폼 디자이너에서 탭 컨트롤을 선택하고 객체 인스펙터에서 **ShowActiveAccent**를 기본값 `True`에서 `False`로 바꾸세요.
+
+선택한 탭의 배경은 그대로 유지됩니다. `TTabControl`은 글자색도 유지하고, `TPageControl`은 글자 굵기도 유지합니다.
+
 ## TMenuItem의 체크 상태와 Click
 
 하위 메뉴가 있는 항목에 마우스 포인터를 올리면 Windows에 설정된 메뉴 표시 지연 시간이 지난 뒤 하위 메뉴가 열립니다. 항목을 클릭하면 바로 열립니다.
