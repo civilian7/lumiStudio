@@ -11,7 +11,7 @@ uses
 {$ENDREGION}
 
 const
-  AddKinds: array[0..5] of string = ('form', 'frame', 'datamodule', 'dialog', 'unit', 'test');
+  AddKinds: array[0..6] of string = ('form', 'frame', 'datamodule', 'dialog', 'unit', 'test', 'testscript');
 
 { Adds AName of AKind (AddKinds) to the project in AFolder and returns the files written and changed.
   "form", "frame", "datamodule": AName is the form's name (OrderForm: class TOrderForm in OrderUnit.pas and .form; an
@@ -19,6 +19,8 @@ const
   "unit": AName is the unit's name.
   "test": AName is the unit to test (OrderUnit: OrderUnitTests.pas, its one test marked not written), added to the
   test program in ATests, else the folder's tests\ (made with a program when there is none).
+  "testscript": AName is the form to test (OrderForm: OrderForm.test.js, its one test marked not written), listed in the
+  "testScripts" of the same test project as "test" uses.
   "dialog": AName is the form's name (OrderDialog in OrderDialogUnit), made from the repository item ATemplate:
   ok (StandardDialog, the one when ''), login, about, duallist, or an item's own name; ARepositories are searched
   in turn; its texts are in ALanguage ('ko', 'en').
@@ -44,7 +46,7 @@ implementation
 
 {$REGION 'uses'}
 uses
-  System.Classes, System.IOUtils, System.Json, System.RegularExpressions, LumiProjectFile, LumiNewProject, LumiPackageText, LumiTemplates, LumiUses, LumiNewUnit, LumiNames;
+  System.Classes, System.IOUtils, System.Json, System.RegularExpressions, LumiProjectFile, LumiNewProject, LumiPackageText, LumiTemplates, LumiUses, LumiNewUnit, LumiNames, LumiTestScripts;
 {$ENDREGION}
 
 function MainOf(const AFolder: string): string;
@@ -324,6 +326,42 @@ begin
     Result := Result + [TestProgram];
 end;
 
+{ the class of the form AName (OrderForm or TOrderForm) in AFolder's form files; '' none }
+function FormClassIn(const AFolder, AName: string): string;
+begin
+  Result := '';
+  for var FileName in TDirectory.GetFiles(AFolder, '*.form') do
+  begin
+    var Named := TRegEx.Match(TFile.ReadAllText(FileName, TEncoding.UTF8), '(?m)^\s*form\s+(\w+)\s*:\s*(\w+)');
+    if Named.Success and (SameText(Named.Groups[1].Value, AName) or SameText(Named.Groups[2].Value, AName)) then
+      Exit(Named.Groups[2].Value);
+  end;
+end;
+
+function AddTestScript(const AFolder, AName, ATests: string): TArray<string>;
+begin
+  MainOf(AFolder);
+  var FormClass := FormClassIn(AFolder, AName);
+  if FormClass = '' then
+    raise Exception.Create('no form ' + AName + ' in ' + AFolder);
+  var Tests := if ATests <> '' then ExpandFileName(ATests) else TPath.Combine(AFolder, 'tests');
+  var ScriptName := (if FormClass.StartsWith('T') then Copy(FormClass, 2, MaxInt) else FormClass) + '.test.js';
+  var ScriptFile := TPath.Combine(Tests, ScriptName);
+  CheckNew(ScriptFile);
+  Result := nil;
+  if not HasProjectFile(Tests) then
+    Result := AddTestProject(AFolder, Tests, False);
+
+  var ProjectFile := ProjectFileOf(Tests);
+  var Change := autofree TFileChange.Create;
+  Change.WriteText(ScriptFile, 'useForm(''' + FormClass + ''');' + sLineBreak + sLineBreak + 'test(''not written yet'');' + sLineBreak);
+  Change.WriteText(ProjectFile, WithTestScript(TFile.ReadAllText(ProjectFile, TEncoding.UTF8), ScriptName));
+  Change.Apply;
+  Result := Result + [ScriptFile];
+  if Length(Result) < 3 then
+    Result := Result + [ProjectFile];
+end;
+
 function AddToProject(const AFolder, AKind, AName, AUnit, ATests: string; ACreate: Boolean): TArray<string>;
 begin
   var Kind := LowerCase(AKind);
@@ -346,8 +384,10 @@ begin
   end
   else if Kind = 'test' then
     Result := AddTest(Folder, AName, ATests)
+  else if Kind = 'testscript' then
+    Result := AddTestScript(Folder, AName, ATests)
   else
-    raise Exception.Create('add form, frame, datamodule, dialog, unit or test');
+    raise Exception.Create('add form, frame, datamodule, dialog, unit, test or testscript');
 end;
 
 end.

@@ -1432,6 +1432,7 @@ Vcl.Script.SFormScriptContextFailed=无法创建 JavaScript 上下文。
 Vcl.Script.SFormScriptNoFunction=脚本中没有函数 %s。
 Vcl.Script.SFormScriptRuntimeFailed=无法创建 JavaScript 运行时（请检查 lumiquickjs.dll）。
 Vcl.Script.SFormScriptUnknownError=运行脚本时发生未知错误。
+Vcl.Script.SFormScriptIsRunning=脚本正在运行，无法添加：%s
 Vcl.PaintBox.SPaintBoxOffscreenRenderFailed=PaintBox 离屏呈现失败（没有 D2D 呈现目标）
 Vcl.PaintBox.SPaintBoxPixelReadFailed=读取 PaintBox 像素失败（没有 ID2D1DeviceContext）
 Vcl.PinDialog.SPinDialogTitle=输入 PIN

@@ -69,7 +69,7 @@ def codes_at(result):
 # 1. sample (not in the default run: it starts a REST server and drives a window; LUMI_TEST_CUSTOMERS=1 runs it)
 RUN_CUSTOMERS = os.environ.get('LUMI_TEST_CUSTOMERS') == '1'
 if RUN_CUSTOMERS:
-    code, result = lumi('test', ROOT.parent / 'samples' / 'customers')
+    code, result = lumi('test', ROOT.parent / 'samples' / 'database' / 'customers')
     checks = result.get('checks', [])
     check(code == 0 and result.get('ok'), 'customers: lumi test', f'{sum(c["pass"] for c in checks)}/{len(checks)} self-test checks')
 
@@ -380,6 +380,7 @@ for script, name, marker in [('rtl/math/run_math.py', 'math', 'MATH SUITE OK'), 
                              ('run_format.py', 'format', 'FORMAT OK'), ('run_arguments.py', 'arguments', 'ARGUMENTS OK'),
                              ('run_testlimit.py', 'test limit', 'TEST LIMIT OK'),
                              ('run_unittests.py', 'unit tests', 'UNIT TESTS OK'),
+                             ('run_scripttests.py', 'script tests', 'SCRIPT TESTS OK'),
                              ('run_testset.py', 'test set', 'TEST SET OK'),
                              ('run_apppackages.py', 'app packages', 'APP PACKAGES OK'),
                              ('run_hinstance.py', 'hinstance', 'HINSTANCE OK'),
@@ -402,7 +403,7 @@ for script, name, marker in [('rtl/math/run_math.py', 'math', 'MATH SUITE OK'), 
                          creationflags=FLAGS)
     script_out = run.stdout.decode('utf-8', 'replace')
     check(run.returncode == 0 and marker in script_out, name + ': ' + marker, script_out[-600:])
-for project in ['ai', 'experts/apiclient', 'experts/taskboard', 'testing/attributes', 'testing/windows', 'testing/insight', 'net/adopt', 'net/bodybegin', 'net/pipe', 'net/params', 'net/serverunits', 'net/conformance', 'net/phonelink', 'system/objectjson', 'system/decimals', 'system/mathexpr', 'system/barcodereader', 'system/serialport', 'system/barcodechannel', 'system/monitoring', 'system/speech', 'system/urlprotocol', 'system/fileassoc', 'system/settinglists', 'system/virtualfiles', 'sheet', 'rtl/storedfloats', 'rtl/logrelay', 'rtl/imagefiles', 'db/jsondataset', 'db/decimalfields', 'db/memdataset', 'db/restdataset', 'win32/names', 'tools/places', 'rtl/global', 'rtl/callstack', 'rtl/maskutils', 'rtl/markdown', 'rtl/hangul', 'rtl/currency', 'rtl/zip', 'rtl/variantrange', 'rtl/rttiinvoke', 'rtl/nullable', 'rtl/utilities', 'rtl/dialogowner', 'script/quickjsbridge', 'script/quickjsengine', 'script/websocket', 'script/formscript',
+for project in ['ai', 'experts/apiclient', 'experts/taskboard', 'testing/attributes', 'testing/windows', 'testing/insight', 'testing/scripts', 'testing/modal', 'net/adopt', 'net/bodybegin', 'net/pipe', 'net/params', 'net/serverunits', 'net/conformance', 'net/phonelink', 'system/objectjson', 'system/decimals', 'system/mathexpr', 'system/barcodereader', 'system/serialport', 'system/barcodechannel', 'system/monitoring', 'system/speech', 'system/urlprotocol', 'system/fileassoc', 'system/settinglists', 'system/virtualfiles', 'sheet', 'rtl/storedfloats', 'rtl/logrelay', 'rtl/imagefiles', 'db/jsondataset', 'db/decimalfields', 'db/memdataset', 'db/restdataset', 'win32/names', 'tools/places', 'rtl/global', 'rtl/callstack', 'rtl/maskutils', 'rtl/markdown', 'rtl/hangul', 'rtl/currency', 'rtl/zip', 'rtl/variantrange', 'rtl/rttiinvoke', 'rtl/nullable', 'rtl/utilities', 'rtl/dialogowner', 'script/quickjsbridge', 'script/quickjsengine', 'script/websocket', 'script/formscript',
                 'vcl/cssbridge', 'vcl/hint', 'vcl/canvaspaint', 'vcl/toast', 'vcl/fontcombo', 'vcl/controls', 'vcl/stdactions', 'vcl/fluent', 'vcl/webviewfreed', 'vcl/pdfprint', 'vcl/mdi', 'vcl/htmltext', 'vcl/aichat',
                 'vcl/photos', 'vcl/imagebox', 'vcl/slideshow', 'vcl/systemicons', 'vcl/wizard', 'vcl/about', 'vcl/edits', 'vcl/drag', 'vcl/fields', 'vcl/formloaded', 'vcl/hotkeys', 'vcl/blobviewer', 'vcl/numberedit', 'vcl/ipedit', 'vcl/keyboard', 'vcl/dialogtimeout', 'vcl/memtable', 'vcl/svg', 'vcl/combomenu', 'vcl/barcodereader', 'vcl/barcodescanner', 'vcl/itemsjson', 'vcl/verticalgrid', 'vcl/dbgridevents', 'vcl/gridrows', 'chart/base', 'chart/render',
                 'report/screen']:

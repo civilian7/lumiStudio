@@ -1,0 +1,10 @@
+program ModalTest;
+
+{$APPTYPE CONSOLE}
+
+uses
+  LumiTests, ModalTests;
+
+begin
+  RunTests;
+end.

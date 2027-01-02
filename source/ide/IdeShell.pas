@@ -1523,7 +1523,7 @@ uses
   Vcl.Themes, Vcl.Color, Vcl.InputDialog, Vcl.Inspector.Dialogs, Vcl.ActionList, Vcl.ShortCuts, Insight.Format, LumiFormat,
   Vcl.MarkdownViewer, Vcl.LogViewer, System.Process, Vcl.Svg, Vcl.Glyphs, Vcl.FormFile.Design,
   System.Async, System.AtomicFile, System.Hash, Net.Http.Proxy, Net.Http.Client, Net.HttpRequest, Vcl.Shell.DragFiles, Vcl.TextEditor.KeyCommands, Insight.Syntax, Insight.Inspections, Vcl.TextEditor.CodeFolding.Ranges, IdeThemes, IdeStrings, IdeLanguageTexts,
-  IdeDesignArea, IdeFiles, LumiProjectFile, LumiTarget, LumiInstaller, LumiDocs, Vcl.Bevel, IdeToolPaths, System.Generics.Defaults, System.RipGrep, System.Hangul, IdeTermFix, Insight.TermFix, IdeStandardActions, LumiNewProject, LumiStyles, LumiNewUnit, LumiData, LumiTemplates, Vcl.Designer.Layout;
+  IdeDesignArea, IdeFiles, LumiProjectFile, LumiTarget, LumiInstaller, LumiDocs, LumiTestScripts, Vcl.Bevel, IdeToolPaths, System.Generics.Defaults, System.RipGrep, System.Hangul, IdeTermFix, Insight.TermFix, IdeStandardActions, LumiNewProject, LumiStyles, LumiNewUnit, LumiData, LumiTemplates, Vcl.Designer.Layout;
 {$ENDREGION}
 
 type
@@ -8066,43 +8066,50 @@ procedure TIdeShell.FillProjectTree;
     if Assigned(CodeNode) then
       CodeNode.Expanded := True;
 
-    { the project's documents (LumiDocs: .lumiproj "docs", else its *.md and docs\), under their folders }
-    var Documents := ProjectDocuments(AFolder, ProjectArea.ReadProjectSetting(AFolder, 'docs').Split([';'], TStringSplitOptions.ExcludeEmpty));
-    if Length(Documents) = 0 then
-      Exit;
-    var DocNode := ANode.AddChild(SRes(@SProjectDocumentsNode));
-    DocNode.IconName := 'project-documents';
-    DocNode.Tag := ProjectNodeDocFolder + Length(DocFolders);
-    DocFolders := DocFolders + [ExcludeTrailingPathDelimiter(AFolder)];
-    for var Document in Documents do
-    begin
-      if IsListed(ExpandFileName(Document), Excluded) then
-        Continue;
-      var Parent := DocNode;
-      var Relative := Document;
-      if SameText(Copy(Document, 1, Length(Root)), Root) then
-        Relative := Copy(Document, Length(Root) + 1, MaxInt);
-      var Parts := Relative.Split(['\']);
-      var Path := ExcludeTrailingPathDelimiter(Root);
-      for var I := 0 to High(Parts) - 1 do
+    { files the project lists, under a node of their own and their folders }
+    var AddListed := procedure(const ATitle: string; const AFiles: TArray<string>)
       begin
-        Path := Path + '\' + Parts[I];
-        var Found: TTreeNode := nil;
-        for var J := 0 to Parent.Children.Count - 1 do
-          if (Parent.Children[J].Tag >= ProjectNodeDocFolder) and SameText(Parent.Children[J].Text, Parts[I]) then
-            Found := Parent.Children[J];
-        if Found = nil then
+        if Length(AFiles) = 0 then
+          Exit;
+        var DocNode := ANode.AddChild(ATitle);
+        DocNode.IconName := 'project-documents';
+        DocNode.Tag := ProjectNodeDocFolder + Length(DocFolders);
+        DocFolders := DocFolders + [ExcludeTrailingPathDelimiter(AFolder)];
+        for var Document in AFiles do
         begin
-          Found := Parent.AddChild(Parts[I]);
-          Found.IconName := 'folder';
-          Found.Tag := ProjectNodeDocFolder + Length(DocFolders);
-          DocFolders := DocFolders + [Path];
-          Found.Expanded := False;
+          if IsListed(ExpandFileName(Document), Excluded) then
+            Continue;
+          var Parent := DocNode;
+          var Relative := Document;
+          if SameText(Copy(Document, 1, Length(Root)), Root) then
+            Relative := Copy(Document, Length(Root) + 1, MaxInt);
+          var Parts := Relative.Split(['\']);
+          var Path := ExcludeTrailingPathDelimiter(Root);
+          for var I := 0 to High(Parts) - 1 do
+          begin
+            Path := Path + '\' + Parts[I];
+            var Found: TTreeNode := nil;
+            for var J := 0 to Parent.Children.Count - 1 do
+              if (Parent.Children[J].Tag >= ProjectNodeDocFolder) and SameText(Parent.Children[J].Text, Parts[I]) then
+                Found := Parent.Children[J];
+            if Found = nil then
+            begin
+              Found := Parent.AddChild(Parts[I]);
+              Found.IconName := 'folder';
+              Found.Tag := ProjectNodeDocFolder + Length(DocFolders);
+              DocFolders := DocFolders + [Path];
+              Found.Expanded := False;
+            end;
+            Parent := Found;
+          end;
+          Add(Parent, Document);
         end;
-        Parent := Found;
       end;
-      Add(Parent, Document);
-    end;
+    { its tests in JavaScript (LumiTestScripts: .lumiproj "testScripts") }
+    AddListed(SRes(@SProjectTestScriptsNode), ProjectTestScripts(AFolder));
+    { its documents (LumiDocs: .lumiproj "docs", else its *.md and docs\) }
+    AddListed(SRes(@SProjectDocumentsNode), ProjectDocuments(AFolder,
+      ProjectArea.ReadProjectSetting(AFolder, 'docs').Split([';'], TStringSplitOptions.ExcludeEmpty)));
   end;
 
   { Delphi's first two nodes of a project: its build configurations (the active one bold, a double click makes one

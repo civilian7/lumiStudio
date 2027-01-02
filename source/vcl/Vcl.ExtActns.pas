@@ -612,6 +612,15 @@ end;
 { the system's dialog: the platform's own has no margins }
 function TFileAction.SetUpPage: Boolean;
 begin
+  var Tester := Vcl.Base.Forms.CurrentModalTester;
+  if Assigned(Tester) then
+  begin
+    var Request := Default(Vcl.Base.Forms.TModalRequest);
+    Request.Kind := 'PageSetup';
+    Request.Result := IDCANCEL;
+    Tester.Ask(Request);
+    Exit(Request.Result = IDOK);
+  end;
   var Info := Default(PAGESETUPDLGW_);
   Info.lStructSize := SizeOf(Info);
   Info.hwndOwner := GetActiveWindow;

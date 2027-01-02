@@ -1,0 +1,39 @@
+format 1
+
+form OrderForm: TOrderForm {
+  Width = 320
+  Height = 200
+  Caption = "Order"
+
+  edtQty: TEdit {
+    Bounds = (16, 16, 100, 28)
+  }
+
+  btnAdd: TButton {
+    Bounds = (128, 16, 80, 28)
+    Caption = "Add"
+    OnClick = btnAddClick
+  }
+
+  btnSave: TButton {
+    Bounds = (216, 16, 80, 28)
+    Caption = "Save"
+    OnClick = btnSaveClick
+  }
+
+  lblSum: TLabel {
+    Bounds = (16, 56, 200, 20)
+    Caption = "0"
+  }
+
+  lblState: TLabel {
+    Bounds = (16, 84, 200, 20)
+    Caption = ""
+  }
+
+  tmrSave: TTimer {
+    Enabled = false
+    Interval = 100
+    OnTimer = tmrSaveTimer
+  }
+}

@@ -360,6 +360,7 @@ IdeStrings.SNewProjectFolder=Папка: %s
 IdeStrings.SNewProjectBadName=Имя проекта должно быть идентификатором: %s
 IdeStrings.SNewProjectExists=Папка уже существует: %s
 IdeStrings.SProjectDocumentsNode=Документы
+IdeStrings.SProjectTestScriptsNode=Тестовые скрипты
 IdeStrings.SProjectCodeNode=Код
 IdeStrings.SNewItemsPlugins=Плагины
 IdeStrings.SNewAboutVclApp=Программа Windows с формами

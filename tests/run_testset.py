@@ -158,6 +158,23 @@ check(set(projects) == {'tests\\other'}, '--changed=branch: since the branch', r
 code, projects, result = lumi('--changed=nowhere')
 check(code == 1 and any('nowhere' in d['message'] for d in result['diagnostics']), 'no such commit: an error, not none', result)
 
+# git warns of the line ends it will change: a warning is no file
+test_project('tests/plain', '', {'Sum': 'Check.Equal(2, 1 + 1);'}, {'testScripts': ['Later.test.js']})
+write('tests/plain/Later.test.js', "test('later');\n")
+commit()
+git('config', 'core.autocrlf', 'true')
+with open(WORK / 'source' / 'Other.pas', 'w', encoding='utf-8', newline='\n') as source:
+    source.write(unit('Other') + '\n\n')
+code, projects, result = lumi('--changed')
+check(set(projects) == {'tests\\other'}, "git's warning of line ends is no file", result)
+git('checkout', '--', '.')
+with open(WORK / 'tests' / 'plain' / 'Later.test.js', 'w', encoding='utf-8', newline='\n') as source:
+    source.write("test('later');\ntest('and this');\n")
+code, projects, result = lumi('--changed')
+check(set(projects) == {'tests\\plain'} and projects['tests\\plain']['why'] == 'Later.test.js changed', "a project's script: that project", result)
+git('config', '--unset', 'core.autocrlf')
+commit()
+
 outside = ROOT / 'out' / 'tests' / 'testset-outside'
 outside.mkdir(parents=True, exist_ok=True)
 test_project('tests/plain', '', {'Sum': 'Check.Equal(2, 1 + 1);'}, {'paths': ['.', str(outside)]})

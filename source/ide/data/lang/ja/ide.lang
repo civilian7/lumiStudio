@@ -360,6 +360,7 @@ IdeStrings.SNewProjectFolder=フォルダー: %s
 IdeStrings.SNewProjectBadName=プロジェクト名は識別子でなければなりません: %s
 IdeStrings.SNewProjectExists=フォルダーはすでに存在します: %s
 IdeStrings.SProjectDocumentsNode=ドキュメント
+IdeStrings.SProjectTestScriptsNode=テストスクリプト
 IdeStrings.SProjectCodeNode=コード
 IdeStrings.SNewItemsPlugins=プラグイン
 IdeStrings.SNewAboutVclApp=フォームを持つWindowsプログラム

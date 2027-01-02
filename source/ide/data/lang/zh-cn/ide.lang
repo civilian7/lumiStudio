@@ -360,6 +360,7 @@ IdeStrings.SNewProjectFolder=文件夹：%s
 IdeStrings.SNewProjectBadName=项目名称必须是标识符：%s
 IdeStrings.SNewProjectExists=文件夹已存在：%s
 IdeStrings.SProjectDocumentsNode=文档
+IdeStrings.SProjectTestScriptsNode=测试脚本
 IdeStrings.SProjectCodeNode=代码
 IdeStrings.SNewItemsPlugins=插件
 IdeStrings.SNewAboutVclApp=带有窗体的 Windows 程序

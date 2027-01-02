@@ -111,6 +111,8 @@ type
     { where; '' and 0 when the program has no line information }
     UnitName: string;
     Line: Integer;
+    { the whole name of the file Line is in, when it is no unit: a script's (Testing.Scripts) }
+    FileName: string;
     { an exception raised in what the test calls: there, "Prices, line 42" }
     RaisedIn: string;
   end;
@@ -138,6 +140,9 @@ type
     class var NotWritten: TNotWritten;
     { the row of data the test runs with has ToDo for the value that is expected: the first check tells what it got }
     class var IsOpenRow: Boolean;
+    { what watches the tests (Testing.Modal): AEnds True when a test came to its end, and it may fail it then; False
+      before each test, whatever became of the last one }
+    class var Watch: procedure(AEnds: Boolean);
     class procedure Start(const ATestUnit: string); static;
     class procedure Add(const AFailure: TFailure); static;
     { an exception, where it was raised }
@@ -209,7 +214,7 @@ end;
 function IsOwnUnit(const AUnitName: string): Boolean;
 begin
   Result := False;
-  for var Name in ['Testing.Checks', 'Testing.Cases', 'LumiTests', 'fpcunit', 'TestChk', 'system', 'System.Rtti', 'invoke'] do
+  for var Name in ['Testing.Checks', 'Testing.Cases', 'LumiTests', 'fpcunit', 'TestChk', 'Testing.Modal', 'system', 'System.Rtti', 'invoke'] do
     if SameText(Name, AUnitName) then
       Exit(True);
 end;
@@ -271,6 +276,8 @@ begin
   TestUnit := ATestUnit;
   Step := '';
   Collecting := 0;
+  if Assigned(Watch) then
+    Watch(False);
   IsRunning := True;
 end;
 

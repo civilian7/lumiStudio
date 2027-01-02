@@ -2589,6 +2589,7 @@ Vcl.Script.SFormScriptContextFailed=Could not create the JavaScript context.
 Vcl.Script.SFormScriptNoFunction=The script has no function %s.
 Vcl.Script.SFormScriptRuntimeFailed=Could not create the JavaScript runtime (check lumiquickjs.dll).
 Vcl.Script.SFormScriptUnknownError=Unknown error while running the script.
+Vcl.Script.SFormScriptIsRunning=%s cannot be added: the script is running
 Vcl.PaintBox.SPaintBoxOffscreenRenderFailed=PaintBox offscreen render failed (no D2D render target)
 Vcl.PaintBox.SPaintBoxPixelReadFailed=Failed to read PaintBox pixels (no ID2D1DeviceContext)
 Vcl.PinDialog.SPinDialogTitle=Enter PIN
