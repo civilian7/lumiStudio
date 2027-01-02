@@ -11,6 +11,7 @@ uses
   Winapi.Windows,
   Winapi.Messages,
   fpcunit,
+  OwnDesktop,
   testregistry,
   Vcl.Forms,
   Vcl.ExtCtrls,
@@ -43,6 +44,7 @@ type
     function Run(const ASteps: array of string): string;
   protected
     procedure SetUp; override;
+    procedure RunBare; override;
     procedure TearDown; override;
   published
     procedure Submenu_OpensAfterTheDelay;
@@ -60,6 +62,27 @@ type
   end;
 
 implementation
+
+{ a menu closes when another program's window comes to the front }
+procedure TMenuMouseTests.RunBare;
+const
+  INPUT_TESTS =
+    'Submenu_OpensAfterTheDelay,' +
+    'OpenSubmenu_StaysForTheDelayThenTheNextOpens,' +
+    'OpenSubmenu_ClosesAfterTheDelayOnAPlainItem,' +
+    'WayToTheSubmenu_PassesOtherItems,' +
+    'OffTheMenu_ChoosesNothing,' +
+    'Press_OpensAtOnce,' +
+    'Press_OfAnotherWhileOneIsOpen,' +
+    'Bar_TheNextMenuOpensAtOnce,' +
+    'Bar_FromAnOpenSubmenu,' +
+    'Bar_MoveMadeWhileTheMenuOpened,' +
+    'Bar_PastAnItemWithoutAMenu,' +
+    'PressOutside_ClosesAll';
+begin
+  if not RanOnOwnDesktop(Self, INPUT_TESTS) then
+    inherited RunBare;
+end;
 
 procedure TMenuMouseTests.SetUp;
 begin

@@ -13,6 +13,7 @@ uses
   Winapi.Windows,
   Winapi.Messages,
   fpcunit,
+  OwnDesktop,
   testregistry,
   TestChk,
   Vcl.WinControls,
@@ -46,6 +47,7 @@ type
     function Shown: string;
   protected
     procedure SetUp; override;
+    procedure RunBare; override;
     procedure TearDown; override;
   published
     procedure Enter_SendsAndEmptiesTheInput;
@@ -65,6 +67,20 @@ type
   end;
 
 implementation
+
+{ Enter with a key held down is another key }
+procedure TAiChatTests.RunBare;
+const
+  INPUT_TESTS =
+    'Enter_SendsAndEmptiesTheInput,' +
+    'Enter_WhileAnsweringKeepsTheText,' +
+    'Enter_WithoutProviderKeepsTheText,' +
+    'OnSend_ChangesOrForbids,' +
+    'Files_GoWithTheQuestion';
+begin
+  if not RanOnOwnDesktop(Self, INPUT_TESTS) then
+    inherited RunBare;
+end;
 
 procedure TAiChatTests.SetUp;
 begin

@@ -18,7 +18,7 @@ and still fails the run. Before a release run_tests.py runs everything one by on
 
 Exit code 0 when all that ran passed."""
 
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import ast
 import hashlib
 import json
@@ -264,7 +264,9 @@ def main():
             bad.append(test.name)
             print(f'[FAIL] {test.name}: {test.problem}\n{test.failures()}', flush=True)
     with ThreadPoolExecutor(jobs) as pool:
-        for test in pool.map(Test.go, [test for test, _, _ in chosen if not test.problem]):
+        running = [pool.submit(test.go) for test, _, _ in chosen if not test.problem]
+        for done in as_completed(running):
+            test = done.result()
             if test.ok:
                 keep(test)
                 print(f'[OK]   {test.name}  {test.seconds:.0f} s', flush=True)
