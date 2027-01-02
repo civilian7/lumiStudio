@@ -622,6 +622,8 @@ type
     function HandleOne(var M: MSG): Boolean;
     function DispatchOne(var M: MSG): Boolean;
     procedure Idle;
+  protected
+    procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
     destructor Destroy; override;
     { Before Initialize: Title, Company, AppUserModelID, MaxInstances and the
@@ -718,10 +720,16 @@ type
       by RTTI ([Persistent('key')], [Transient], [Secret]; see System.Settings).
       LoadSettings reads the layers into ATarget (its current values are the
       defaults) and keeps watching the user's file; SaveSettings writes what
-      the user changed. The application does not own ATarget. }
+      the user changed. The application does not own ATarget.
+      Warning: call ForgetSettings before ATarget is freed while the application runs on, or the settings watched for
+      it are written into freed memory. A component is forgotten by itself. }
     function LoadSettings(ATarget: TObject; const AMigration: TSettingsMigration = nil): TSettingsStore;
     procedure SaveSettings(ATarget: TObject);
+    { The settings LoadSettings reads and watches for ATarget; nil for an object that was not loaded. }
     function SettingsOf(ATarget: TObject): TSettingsStore;
+    { Ends what LoadSettings began: the settings of ATarget are no longer watched, and its TSettingsStore is freed.
+      Saves nothing. Does nothing for an object that was not loaded, and never reads ATarget: it may be freed already. }
+    procedure ForgetSettings(ATarget: TObject);
     { a settings file another instance or an editor changed: read again
       (the forms call it when the application becomes active) }
     procedure CheckSettingsChanged;
@@ -4943,7 +4951,8 @@ end;
 
 destructor TApplication.Destroy;
 begin
-  FSettingsStores.Free;
+  { the components it owns go later, and each asks for its settings (Notification) }
+  FreeAndNil(FSettingsStores);
   FreeAndNil(FFieldKeys);
   FreeAndNil(FSecrets);
   FreeAndNil(FTasks);
@@ -5068,8 +5077,24 @@ begin
       FSettingsStores := TObjectList<TSettingsStore>.Create;
     Result := TSettingsStore.Create(ATarget, Paths, Secrets, UpperCase(Plain(Title, False)), AMigration);
     FSettingsStores.Add(Result);
+    if ATarget is TComponent then
+      TComponent(ATarget).FreeNotification(Self);
   end;
   Result.Reload;
+end;
+
+procedure TApplication.ForgetSettings(ATarget: TObject);
+begin
+  var Store := SettingsOf(ATarget);
+  if Assigned(Store) then
+    FSettingsStores.Remove(Store);
+end;
+
+procedure TApplication.Notification(AComponent: TComponent; AOperation: TOperation);
+begin
+  inherited;
+  if AOperation = opRemove then
+    ForgetSettings(AComponent);
 end;
 
 procedure TApplication.SaveSettings(ATarget: TObject);
@@ -5082,8 +5107,11 @@ end;
 
 procedure TApplication.CheckSettingsChanged;
 begin
-  if Assigned(FSettingsStores) then
-    for var Store in FSettingsStores do
+  if not Assigned(FSettingsStores) then
+    Exit;
+  { an OnChanged may load or forget settings }
+  for var Store in FSettingsStores.ToArray do
+    if FSettingsStores.Contains(Store) then
       Store.CheckForChanges;
 end;
 

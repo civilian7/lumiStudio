@@ -41,6 +41,7 @@ uses
   TextOutTests,
   TextContrastTests,
   ScrollBoxTests,
+  SettingsTargetTests,
   UnusedPartsTests;
 {$ENDREGION}
 
