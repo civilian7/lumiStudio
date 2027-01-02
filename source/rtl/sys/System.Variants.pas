@@ -3185,30 +3185,36 @@ begin
 end;
 
 
-{ import from system unit }
-Procedure fpc_Write_Text_AnsiStr (Len : LongInt; Var f : Text; S : RawByteString); external name 'FPC_WRITE_TEXT_ANSISTR';
+{ import from system unit: Write itself would end the line being written }
+Procedure fpc_Write_Text_UnicodeStr (Len : LongInt; Var f : Text; const S : UnicodeString); external name 'fpc_write_text_unicodestr';
+
+
+{ What Write, WriteStr and an interpolated string write for a variant: VarToStr's text. In Unicode, as an AnsiString
+  loses what the code page has no letter for. Unlike Delphi: Null is empty and raises nothing. }
+function WrittenVariant(const v : Variant) : UnicodeString;
+var
+  w : WideString;
+  variantmanager : tvariantmanager;
+begin
+  Result:='';
+  if VarIsNull(v) then
+    exit;
+  GetVariantManager(variantmanager);
+  variantmanager.vartowstr(w,v);
+  Result:=w;
+end;
 
 
 function syswritevariant(var t : text; const v : Variant;width : LongInt) : Pointer;
-var
-  s : AnsiString;
-  variantmanager : tvariantmanager;
 begin
-  GetVariantManager(variantmanager);
-  variantmanager.vartolstr(s,v);
-  fpc_write_text_ansistr(width,t,s);
+  fpc_write_text_unicodestr(width,t,WrittenVariant(v));
   Result:=nil; // Pointer to what should be returned?
 end;
 
 
 function syswrite0Variant(var t : text; const v : Variant) : Pointer;
-var
-  s : AnsiString;
-  variantmanager : tvariantmanager;
 begin
-  getVariantManager(variantmanager);
-  variantmanager.vartolstr(s,v);
-  fpc_write_text_ansistr(-1,t,s);
+  fpc_write_text_unicodestr(-1,t,WrittenVariant(v));
   Result:=nil; // Pointer to what should be returned?
 end;
 

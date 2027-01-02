@@ -8,7 +8,8 @@ program VariantRangeTest;
 {$REGION 'uses'}
 uses
   LumiTests,
-  VariantRangeTests;
+  VariantRangeTests,
+  VariantTextTests;
 {$ENDREGION}
 
 begin
