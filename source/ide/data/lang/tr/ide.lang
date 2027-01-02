@@ -690,6 +690,7 @@ IdeStrings.SStringsVisualizer=TStrings &Görselleştirici...
 IdeStrings.SMenuCopyAll=&Tümünü Kopyala
 IdeStrings.SMenuClearList=&Temizle
 IdeStrings.SMenuOpenItem=&Aç
+IdeStrings.SMenuOpenInFolder=Gezginde &Aç
 IdeStrings.SMenuCopyPath=&Yolu Kopyala
 IdeStrings.SMenuArrange=&Düzenle
 IdeStrings.SMenuByCategory=&Kategoriye Göre

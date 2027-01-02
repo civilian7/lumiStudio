@@ -690,6 +690,7 @@ IdeStrings.SStringsVisualizer=TStringsビジュアライザ(&V)...
 IdeStrings.SMenuCopyAll=すべてコピー(&A)
 IdeStrings.SMenuClearList=クリア(&L)
 IdeStrings.SMenuOpenItem=開く(&O)
+IdeStrings.SMenuOpenInFolder=エクスプローラーで開く(&O)
 IdeStrings.SMenuCopyPath=パスのコピー(&P)
 IdeStrings.SMenuArrange=並べ替え(&A)
 IdeStrings.SMenuByCategory=カテゴリ順(&C)
