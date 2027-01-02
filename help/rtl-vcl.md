@@ -19,7 +19,8 @@
 | `TCanvas` | `Vcl.Graphics` | [Paint에서 Canvas로 그리기](canvas-painting.md) |
 | `TDatabase, TQuery` | `Data.Sql.Components` | [SQLite 조회와 그리드 연결하기](database.md) |
 | `ExecSQL`, `ExecSQLScalar`, `Open` | `Data.Sql.Components` | [SQL 실행과 결과 읽기](database.md#sql-실행과-결과-읽기) |
-| `TMemoryDataSet` | `Data.MemoryDataSet` | [메모리 테이블과 변경 저장](memory-tables.md) |
+| `TField.CalcExpression` | `Data.DB` | [계산식 지정하기](memory-tables.md#식으로-필드-값-계산하기) |
+| `TMemoryTable` (별칭 `TMemTable`, `TMemoryDataSet`) | `Data.MemoryDataSet` (`dbrtl`) | [메모리 테이블과 변경 저장](memory-tables.md) |
 | `TDataSource` | `Data.DB` | [SQLite 조회와 그리드 연결하기](database.md) |
 | `TDBGrid` | `Vcl.DBGrids` | [SQLite 조회와 그리드 연결하기](database.md) |
 | `TDBGrid.SelectedField`, `ReadOnly` | `Vcl.DBGrids` | [그리드의 포커스와 편집 제한](database.md#그리드의-포커스와-편집-제한) |

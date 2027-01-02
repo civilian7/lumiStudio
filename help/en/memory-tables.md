@@ -1,10 +1,14 @@
 # Memory tables and saving changes
 
-`TMemTable` is a data set that keeps its rows in memory and remembers what has changed. It is on the **Data Access** page of the palette. Use it to take the rows of a query, let the user edit them, and then save only the changed rows to the database in one go, or send them to another program. Screens that used Delphi's `TClientDataSet` move to it. There is no provider (`TDataSetProvider`): `TQuery` does the reading and the saving.
+`TMemoryTable` is a data set that keeps its rows in memory and remembers what has changed. It is on the **Data Access** page of the palette. Use it to take the rows of a query, let the user edit them, and then save only the changed rows to the database in one go, or send them to another program. Screens that used Delphi's `TClientDataSet` move to it. There is no provider (`TDataSetProvider`): `TQuery` does the reading and the saving.
+
+Use `Data.MemoryDataSet` from the `dbrtl` package. Console projects can use `TMemoryTable` without `vcldb`. Existing code and forms can still use the aliases `TMemTable` and `TMemoryDataSet`. Saving a form writes `TMemoryTable`.
+
+Define columns and initial data with `FieldDefs` and `Rows`. Calling `AddField` or `DeleteField` also updates `FieldDefs`. Reopening the table keeps its rows unless the field definitions changed. When migrating code, replace uses of the removed `Schema`, `DesignRows` and `CaptureDesignData` members with field definitions and initial rows.
 
 ## Read, edit, save
 
-Put a `TMemTable` on the form, and a `TQuery` that knows the table to save to. The `TQuery` need not be open.
+Put a `TMemoryTable` on the form, and a `TQuery` that knows the table to save to. The `TQuery` need not be open.
 
 ```pascal
 GoodsQuery.Database := MainDatabase;
@@ -47,7 +51,7 @@ OrdersQuery.FieldByName('due').DefaultExpression := 'CURRENT_DATE + 7';
 - A new row in which the user changed nothing is still dropped, not saved.
 - When the expression is wrong, or the value does not fit the field, `Append` raises an exception with the name of the field, and there is no new row.
 
-It is the same in `TQuery`, `TTable`, `TMemTable` and `TRestDataSet`. The expression of a calculated or lookup field is not used.
+It is the same in `TQuery`, `TTable`, `TMemoryTable` and `TRestDataSet`. Calculated and lookup fields ignore `DefaultExpression`.
 
 `OnValidate` of a field checks a new value. It is called before the value goes into the field. When it raises an exception, the value stays as it was and `OnChange` is not called. The field gives the new value inside the event.
 
@@ -79,6 +83,19 @@ Period.ErrorMessage := 'It ends before it begins.';
 
 `Post` raises an exception when a field with `Required` is empty. In a `TRestDataSet`, a field that only the server's contract requires passes when it was not touched, because the server fills in numbers and defaults. A value that was cleared does not pass.
 
+## Calculate a field with an expression
+
+With the data set closed, set `TField.CalcExpression` on a persistent `fkCalculated` or `fkInternalCalc` field. For example, multiply the current row's `Price` and `Qty` fields to get a sortable total. This replaces the event handler in the next example.
+
+```pascal
+LinesTotal.FieldKind := fkInternalCalc;
+LinesTotal.CalcExpression := 'Price * Qty';
+```
+
+The expression uses the same syntax and functions as `Filter`. A Boolean field can use `Qty > 0 AND Price IS NOT NULL`. You can reference other expression fields in the same row in any declaration order. A missing operand in the multiplication yields `NULL`. Numeric results are rounded to the field's precision and text is truncated to `Size`.
+
+When the data set opens, an invalid expression, a circular dependency or an incompatible field kind raises `EDatabaseError` naming the field. If you also handle `OnCalcFields`, it runs after the expressions and can change their results.
+
 ## Calculated fields that are stored
 
 A `fkCalculated` field is worked out each time it is shown, so it cannot be used for sorting or totals. With `FieldKind` set to `fkInternalCalc` the value is kept in the row, and sorting, filters and `Aggregates` can use it.
@@ -94,7 +111,7 @@ end;
 - `OnCalcFields` comes separately with `State` at `dsInternalCalc` and at `dsCalcFields`. The first can change `fkInternalCalc` fields only, the second `fkCalculated` fields only.
 - It is worked out again when a field of the row changes, and when rows are loaded or refreshed.
 - It is not a change, and it is not sent to the server.
-- It is the same in `TMemTable`, `TQuery`, `TTable`, `TJsonDataSet` and `TRestDataSet`. The last two have no `Aggregates`.
+- It is the same in `TMemoryTable`, `TQuery`, `TTable`, `TJsonDataSet` and `TRestDataSet`. The last two have no `Aggregates`.
 - `TJsonDataSet` and `TRestDataSet` do not put the value into the JSON array. When the server sends a value of the same name, the one from `OnCalcFields` is shown, and the server's is not sent back.
 
 - It checks what the user edits, what the program assigns, and `Clear`. It is called under `DisableControls` too, and for memo and BLOB fields.
@@ -136,11 +153,11 @@ A table whose own name has the point in it (one named `sales.goods`) comes first
 
 ## Rows that somebody else changed first
 
-So that a row changed by somebody else since you read it is not overwritten, its values in the database are read before the save and compared with the old ones. If they differ, an `EUpdateConflict` names the field and both values, and nothing is saved. `UpdateMode` of the `TMemTable` says what is compared.
+So that a row changed by somebody else since you read it is not overwritten, its values in the database are read before the save and compared with the old ones. If they differ, an `EUpdateConflict` names the field and both values, and nothing is saved. `UpdateMode` of the `TMemoryTable` says what is compared.
 
 | `UpdateMode` | Compares |
 |---|---|
-| `upWhereChanged` | The fields you changed. The default of `TMemTable`. When somebody else changed another field, both changes stay. |
+| `upWhereChanged` | The fields you changed. The default of `TMemoryTable`. When somebody else changed another field, both changes stay. |
 | `upWhereAll` | Every field that is not a BLOB, for deleted rows too. |
 | `upWhereKeyOnly` | Nothing. The last save wins, and a change by somebody else is not noticed. The default of `TQuery` and `TTable`. |
 
@@ -256,4 +273,4 @@ UnpaidTable.Filtered := True;
 
 ## `Data.DB` in a class that descends from it
 
-In a method of a class that descends from `TMemTable` or `TQuery`, the `Data` in `Data.DB.ftString` is the property, not the unit. `Data` is an `OleVariant`, so it compiles and raises `Invalid variant operation` when it runs. Have `Data.DB` in `uses` and write `ftString` or `TFieldType.ftString`.
+In a method of a class that descends from `TMemoryTable` or `TQuery`, the `Data` in `Data.DB.ftString` is the property, not the unit. `Data` is an `OleVariant`, so it compiles and raises `Invalid variant operation` when it runs. Have `Data.DB` in `uses` and write `ftString` or `TFieldType.ftString`.

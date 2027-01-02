@@ -67,6 +67,18 @@ end.
 
 *Load 버튼으로 조회한 결과입니다. id 순서로 Pen과 Book이 한 행씩 표시됩니다.*
 
+## 드라이버 이름 지정하기
+
+`TDatabase.Driver`에는 등록된 드라이버 이름을 문자열로 지정합니다(`TDatabaseDriver = type string`). Pascal 코드에서는 기존처럼 `Db.Driver := dbPostgreSQL;` 또는 `Db.Driver := dbSQLite;`를 사용합니다. 폼 파일에서는 이름을 큰따옴표로 묶습니다.
+
+```text
+Driver = "PostgreSQL"
+```
+
+대입과 비교, `case`에는 기존 상수를 그대로 쓸 수 있습니다. 열거형을 전제로 한 `Ord(Driver)`나 `Driver in [...]`는 이름을 비교하는 코드로 바꾸세요. 등록하지 않은 이름은 코드에서 대입할 때, 폼에서 읽은 경우에는 연결을 열 때 오류가 발생합니다. 오류 메시지에서 등록된 이름을 확인할 수 있습니다.
+
+새 드라이버를 추가하려면 `Data.Sql.Drivers`를 사용합니다. 드라이버 유닛의 `initialization`에서 공급자 팩터리를 등록하고 `TDatabaseDriverInfo`에 이름, SQL 방언, 매퍼의 데이터베이스 ID, 기본 포트 등을 지정해 `RegisterDatabaseDriver`에 전달합니다. 같은 이름으로 등록하면 기존 항목을 대체합니다. `finalization`에서는 `UnregisterDatabaseDriver`를 호출합니다.
+
 ## 처음 열 때 SQLite 파일과 테이블 만들기
 
 프로그램을 종료한 뒤에도 상품을 보관하려면 앞의 폼 예제에서 메모리 데이터베이스를 파일로 바꿉니다. **DB 앱** 템플릿(`DbApp`)도 이 방식으로 데이터베이스를 초기화합니다.

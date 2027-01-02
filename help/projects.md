@@ -29,4 +29,6 @@ lumi migrate Orders.dproj --out=OrdersLumi
 
 지원하는 FireDAC 드라이버를 인식하면 `TFDConnection.Params`의 `DriverID`, `Server`, `Port`, `Database`, `User_Name`이 각각 `TDatabase`의 `Driver`, `Server`, `Port`, `DatabaseName`, `UserName`으로 변환됩니다.
 
+PostgreSQL 연결을 변환하면 `lumi migrate`는 폼에 `Driver = "PostgreSQL"`을 기록합니다. 기존 폼의 `Driver = dbPostgreSQL`도 읽을 수 있으며 다시 저장하면 이름을 큰따옴표로 묶습니다. Pascal 코드에서는 [드라이버 상수](database.md#드라이버-이름-지정하기)를 그대로 사용합니다.
+
 **비밀번호는 변환된 폼에 저장되지 않습니다.** `migrate-report.md`에서 `Password` 관련 `todo`를 확인하고, 연결을 열기 전에 앱의 보안 저장소에서 비밀번호를 읽어 코드로 설정하세요. [폼 검사](form-syntax.md)는 DB 연결을 열지 않으므로 변환 후 별도로 접속을 테스트하세요.
