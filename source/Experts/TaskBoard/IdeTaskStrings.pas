@@ -29,6 +29,10 @@ resourcestring
   SBoardFeatureNew = '새 기능';
   SBoardFeatureEdit = '기능 편집';
   SBoardFeatureArchive = '기능 보관';
+  SBoardMyTurn = '내 차례';
+  SBoardAnswer = '질문에 답하기';
+  SBoardQuestion = '질문: %s';
+  SBoardArchived = '%s: 보관했습니다.';
   SBoardGoal = '프로젝트 목표';
   SBoardGuide = 'AGENTS.md에 AI 작업 순서 넣기';
   SBoardGuidePut = 'AGENTS.md에 AI 작업 순서를 넣었습니다.';
@@ -43,6 +47,7 @@ resourcestring
   SProblemUnknownFeature = '%s 기능이 없습니다.';
   SProblemFeatureThere = '%s: 같은 이름의 기능이 있습니다.';
   SProblemFeatureInUse = '%s: 끝나지 않은 작업이 있어 보관할 수 없습니다: %s';
+  SProblemNeededByOthers = '%s: 이 작업을 기다리는 작업이 있어 보관할 수 없습니다: %s';
   STaskTitle = '제목';
   STaskStatus = '상태';
   STaskPriority = '우선순위';
@@ -54,6 +59,7 @@ resourcestring
   STaskDoneDefinition = '공통 완료 조건';
   STaskPlan = '계획';
   STaskNotes = '메모';
+  STaskQuestions = '질문과 답';
   STaskSummary = '결과';
   STaskCheckAdd = '조건 추가';
   STaskCheckEdit = '조건 편집';
@@ -67,7 +73,7 @@ uses
 {$ENDREGION}
 
 var
-  TaskStringItems: array[0..52] of TResStringItem = (
+  TaskStringItems: array[0..58] of TResStringItem = (
     (Res: @SBoardTitle; Name: 'SBoardTitle'),
     (Res: @SBoardNew; Name: 'SBoardNew'),
     (Res: @SBoardEdit; Name: 'SBoardEdit'),
@@ -92,6 +98,10 @@ var
     (Res: @SBoardFeatureNew; Name: 'SBoardFeatureNew'),
     (Res: @SBoardFeatureEdit; Name: 'SBoardFeatureEdit'),
     (Res: @SBoardFeatureArchive; Name: 'SBoardFeatureArchive'),
+    (Res: @SBoardMyTurn; Name: 'SBoardMyTurn'),
+    (Res: @SBoardAnswer; Name: 'SBoardAnswer'),
+    (Res: @SBoardQuestion; Name: 'SBoardQuestion'),
+    (Res: @SBoardArchived; Name: 'SBoardArchived'),
     (Res: @SBoardGoal; Name: 'SBoardGoal'),
     (Res: @SBoardGuide; Name: 'SBoardGuide'),
     (Res: @SBoardGuidePut; Name: 'SBoardGuidePut'),
@@ -106,6 +116,7 @@ var
     (Res: @SProblemUnknownFeature; Name: 'SProblemUnknownFeature'),
     (Res: @SProblemFeatureThere; Name: 'SProblemFeatureThere'),
     (Res: @SProblemFeatureInUse; Name: 'SProblemFeatureInUse'),
+    (Res: @SProblemNeededByOthers; Name: 'SProblemNeededByOthers'),
     (Res: @STaskTitle; Name: 'STaskTitle'),
     (Res: @STaskStatus; Name: 'STaskStatus'),
     (Res: @STaskPriority; Name: 'STaskPriority'),
@@ -117,6 +128,7 @@ var
     (Res: @STaskDoneDefinition; Name: 'STaskDoneDefinition'),
     (Res: @STaskPlan; Name: 'STaskPlan'),
     (Res: @STaskNotes; Name: 'STaskNotes'),
+    (Res: @STaskQuestions; Name: 'STaskQuestions'),
     (Res: @STaskSummary; Name: 'STaskSummary'),
     (Res: @STaskCheckAdd; Name: 'STaskCheckAdd'),
     (Res: @STaskCheckEdit; Name: 'STaskCheckEdit'),

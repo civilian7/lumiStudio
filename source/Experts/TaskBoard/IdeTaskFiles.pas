@@ -15,7 +15,7 @@ uses
 type
   { Why a task cannot be changed as asked. }
   TTaskProblem = (tpOther, tpNeedsTitle, tpNeedsSpec, tpWaits, tpOpenChecks, tpChangedOutside, tpUnknownTask, tpCircle,
-    tpUnknownFeature, tpFeatureThere, tpFeatureInUse);
+    tpUnknownFeature, tpFeatureThere, tpFeatureInUse, tpNeededByOthers);
 
   { The message is English, for an agent; a window says it in the user's language, from Problem, Id and Detail. }
   ETaskError = class(Exception)
@@ -40,6 +40,20 @@ type
     Done: Boolean;
   end;
 
+  { What was asked or answered, and by whom. Author is '' when the file does not say it. }
+  TTaskMessage = record
+    Text: string;
+    Date, Author: string;
+  end;
+
+  { A question of a task, Q1 and so on. }
+  TTaskQuestion = record
+    Number: Integer;
+    Asked: TTaskMessage;
+    Answers: TArray<TTaskMessage>;
+    function IsOpen: Boolean;
+  end;
+
   { A task: its file's text, changed in place. Setting a value that is already there changes nothing; fields, sections and
     text this class does not know stay as they are, and so do the line ends. Nothing is written before TTaskStore.Save. }
   TTask = class
@@ -60,6 +74,8 @@ type
     procedure PutSection(ASection: TTaskSection; const ABody: TArray<string>);
     procedure AddHistory(const AFrom, ATo: string; AFinished: Boolean);
     function CheckNumbers(ASection: TTaskSection): string;
+    { the lines between the markers of the questions; False: the file has none }
+    function FindQuestions(out AFirst, ALast: Integer): Boolean;
     function GetId: string;
     function GetTitle: string;
     procedure SetTitle(const AValue: string);
@@ -108,6 +124,13 @@ type
     procedure CountChecks(out ADone, AAll: Integer);
     { The checks of both lists that are open: 'AC #2 its text'. }
     function OpenChecks: TArray<string>;
+    { The questions in the order of the file. Lines that are not in the format are left out. }
+    function Questions: TArray<TTaskQuestion>;
+    function HasOpenQuestion: Boolean;
+    { Adds a question and returns its number. AAuthor may be ''. Raises ETaskError for an empty text. }
+    function Ask(const AText, AAuthor: string): Integer;
+    { Adds an answer to question ANumber. Raises ETaskError when there is no such question or the text is empty. }
+    procedure Answer(ANumber: Integer; const AText, AAuthor: string);
     function IsChanged: Boolean;
 
     property FileName: string read FFileName write FFileName;
@@ -213,6 +236,11 @@ type
       ETaskError with the reason. An agent does not pass its own work: a person lets a draft become work and approves what
       is in review. A project without those statuses has no such steps. AVerified: verify.run has just gone well. }
     procedure CheckMove(ATask: TTask; const AStatus: string; AActor: TTaskActor; AVerified: Boolean = False);
+    { Moves the task's file to archive\tasks and frees ATask. Raises ETaskError when another task depends on it. }
+    procedure Archive(ATask: TTask);
+    { Whether a person has to do something before ATask goes on: let the draft become work, approve what is in review, or
+      answer a question. Never for a finished one. }
+    function WaitsForAPerson(ATask: TTask): Boolean;
     { A person sends a reviewed task back to be worked on; AReason, which goes into the notes, is what to put right. }
     procedure Reject(ATask: TTask; const AReason: string);
     { 'Draft' of the configuration: proposals nobody works on yet. '' when the project has none. }
@@ -259,6 +287,8 @@ type
     property Features: TObjectList<TFeature> read FFeatures;
     property Problems: TStringList read FProblems;
     property Statuses: TArray<string> read FStatuses;
+    { the status of work nobody has begun }
+    property DefaultStatus: string read FDefaultStatus;
     { docs\goal.md: what the project is for, Markdown; '' when there is none. Setting it writes the file, and raises ETaskError
       when another program changed it since Load. }
     property Goal: string read GetGoal write SetGoal;
@@ -279,6 +309,9 @@ const
   SectionMarks: array[TTaskSection] of string = ('SECTION:DESCRIPTION', 'AC', 'DOD', 'SECTION:PLAN', 'SECTION:NOTES',
     'SECTION:FINAL_SUMMARY');
   OrdinalStep = 1000;
+  QuestionsTitle = '## Questions & answers';
+  QuestionsBegin = '<!-- SECTION:QUESTIONS:BEGIN -->';
+  QuestionsEnd = '<!-- SECTION:QUESTIONS:END -->';
 
 constructor ETaskError.CreateProblem(AProblem: TTaskProblem; const AId, ADetail, AMessage: string);
 begin
@@ -308,7 +341,7 @@ end;
 function IsMarkLine(const ALine: string): Boolean;
 begin
   var Line := Trim(ALine);
-  Result := False;
+  Result := (Line = QuestionsBegin) or (Line = QuestionsEnd);
   for var Section := Low(TTaskSection) to High(TTaskSection) do
     if (Line = BeginMark(Section)) or (Line = EndMark(Section)) then
       Exit(True);
@@ -636,6 +669,8 @@ begin
     for var Section := Low(TTaskSection) to High(TTaskSection) do
       if Line = BeginMark(Section) then
         EndOfMarked := EndMark(Section);
+    if Line = QuestionsBegin then
+      EndOfMarked := QuestionsEnd;
     if FLines[I].StartsWith('## ') then
       Result := Result + [I];
   end;
@@ -830,6 +865,163 @@ begin
     for var Check in Checks[Section] do
       if not Check.Done then
         Result := Result + [SectionMarks[Section] + ' #' + Check.Number.ToString + ' ' + Check.Text];
+end;
+
+function TTaskQuestion.IsOpen: Boolean;
+begin
+  Result := Answers = nil;
+end;
+
+function TTask.FindQuestions(out AFirst, ALast: Integer): Boolean;
+begin
+  for var Heading in Headings do
+  begin
+    if FLines[Heading].TrimRight <> QuestionsTitle then
+      Continue;
+    AFirst := Heading + 1;
+    while (AFirst < FLines.Count) and (Trim(FLines[AFirst]) = '') do
+      Inc(AFirst);
+    if (AFirst >= FLines.Count) or (FLines[AFirst].TrimRight <> QuestionsBegin) then
+      Continue;
+    Inc(AFirst);
+    for var I := AFirst to FLines.Count - 1 do
+      if FLines[I].TrimRight = QuestionsEnd then
+      begin
+        ALast := I - 1;
+        Exit(True);
+      end;
+  end;
+  AFirst := -1;
+  ALast := -1;
+  Result := False;
+end;
+
+{ the number of "### Q3", 0 for another line }
+function QuestionNumber(const ALine: string): Integer;
+begin
+  Result := if ALine.StartsWith('### Q') then StrToIntDef(Copy(ALine.TrimRight, 6, MaxInt), 0) else 0;
+end;
+
+{ "Asked 2027-01-02T08:00:00Z by @claude": its parts }
+function ReadMessageLine(const ALine, AWord: string; out AMessage: TTaskMessage): Boolean;
+begin
+  AMessage := Default(TTaskMessage);
+  Result := ALine.StartsWith(AWord + ' ');
+  if not Result then
+    Exit;
+  var Rest := Trim(Copy(ALine, Length(AWord) + 2, MaxInt));
+  var By := Pos(' by ', Rest);
+  AMessage.Date := if By > 0 then Copy(Rest, 1, By - 1) else Rest;
+  AMessage.Author := if By > 0 then Trim(Copy(Rest, By + 4, MaxInt)) else '';
+end;
+
+function TTask.Questions: TArray<TTaskQuestion>;
+begin
+  Result := nil;
+  var First, Last: Integer;
+  if not FindQuestions(First, Last) then
+    Exit;
+  for var I := First to Last do
+  begin
+    var Line := FLines[I].TrimRight;
+    var Message: TTaskMessage;
+    if QuestionNumber(Line) > 0 then
+    begin
+      var Question := Default(TTaskQuestion);
+      Question.Number := QuestionNumber(Line);
+      Result := Result + [Question];
+    end
+    else if Result = nil then
+      Continue
+    else if ReadMessageLine(Line, 'Asked', Message) then
+      Result[High(Result)].Asked := Message
+    else if ReadMessageLine(Line, 'Answered', Message) then
+      Result[High(Result)].Answers := Result[High(Result)].Answers + [Message]
+    else if Line.StartsWith('>') then
+    begin
+      var Text := Copy(Line, 2, MaxInt);
+      if Text.StartsWith(' ') then
+        Delete(Text, 1, 1);
+      var Answers := Result[High(Result)].Answers;
+      if Answers = nil then
+        Result[High(Result)].Asked.Text := Result[High(Result)].Asked.Text
+          + (if Result[High(Result)].Asked.Text = '' then '' else #10) + Text
+      else
+      begin
+        Answers[High(Answers)].Text := Answers[High(Answers)].Text + (if Answers[High(Answers)].Text = '' then '' else #10) + Text;
+        Result[High(Result)].Answers := Answers;
+      end;
+    end;
+  end;
+end;
+
+function TTask.HasOpenQuestion: Boolean;
+begin
+  Result := False;
+  for var Question in Questions do
+    Result := Result or Question.IsOpen;
+end;
+
+{ a message as the format has it: who and when, and the text as a quote }
+function MessageLines(const AWord, AText, AAuthor: string): TArray<string>;
+begin
+  var Text := Trim(AText.Replace(#13#10, #10).Replace(#13, #10));
+  if Text = '' then
+    raise ETaskError.Create('a question or an answer cannot be empty');
+  var Author := Trim(AAuthor.Replace(#13, ' ').Replace(#10, ' '));
+  Result := [AWord + ' ' + UtcText(False) + (if Author = '' then '' else ' by ' + Author), ''];
+  for var Line in Text.Split([#10]) do
+    Result := Result + [if Line = '' then '>' else '> ' + Line];
+end;
+
+function TTask.Ask(const AText, AAuthor: string): Integer;
+begin
+  var Lines := MessageLines('Asked', AText, AAuthor);
+  Result := 1;
+  for var Question in Questions do
+    Result := Max(Result, Question.Number + 1);
+  Lines := ['### Q' + Result.ToString, ''] + Lines;
+  var First, Last: Integer;
+  if FindQuestions(First, Last) then
+  begin
+    while (Last >= First) and (Trim(FLines[Last]) = '') do
+      Dec(Last);
+    if Last >= First then
+      Lines := [''] + Lines;
+    FLines.InsertRange(Last + 1, Lines);
+  end
+  else
+  begin
+    while (FLines.Count > 0) and (Trim(FLines.Last) = '') do
+      FLines.Delete(FLines.Count - 1);
+    FLines.AddRange(['', QuestionsTitle, '', QuestionsBegin] + Lines + [QuestionsEnd, '']);
+    { a code block nobody closed swallows what comes after it }
+    if not FindQuestions(First, Last) then
+      raise ETaskError.CreateFmt('%s has a code block that is not closed: close it first', [Id]);
+  end;
+  Touch('content');
+end;
+
+procedure TTask.Answer(ANumber: Integer; const AText, AAuthor: string);
+begin
+  var Lines := MessageLines('Answered', AText, AAuthor);
+  var First, Last: Integer;
+  if FindQuestions(First, Last) then
+    for var I := First to Last do
+      if QuestionNumber(FLines[I]) = ANumber then
+      begin
+        { behind the last quote of this question: a link to a decision stays below }
+        var At := I;
+        for var J := I + 1 to Last do
+          if QuestionNumber(FLines[J]) > 0 then
+            Break
+          else if FLines[J].StartsWith('>') then
+            At := J;
+        FLines.InsertRange(At + 1, [''] + Lines);
+        Touch('content');
+        Exit;
+      end;
+  raise ETaskError.CreateFmt('%s has no question Q%d', [Id, ANumber]);
 end;
 {$ENDREGION}
 
@@ -1298,6 +1490,31 @@ begin
       raise ETaskError.CreateProblem(tpOpenChecks, ATask.Id, string.Join('; ', Open),
         Format('%s has open checks: %s', [ATask.Id, string.Join('; ', Open)]));
   end;
+end;
+
+procedure TTaskStore.Archive(ATask: TTask);
+begin
+  var Needing: TArray<string> := nil;
+  for var Task in FTasks do
+    for var Id in Task.Dependencies do
+      if (Task <> ATask) and (Find(Id) = ATask) then
+        Needing := Needing + [Task.Id];
+  if Needing <> nil then
+    raise ETaskError.CreateProblem(tpNeededByOthers, ATask.Id, string.Join(', ', Needing),
+      Format('%s is needed by %s', [ATask.Id, string.Join(', ', Needing)]));
+  var WasStale := IsStale;
+  ForceDirectories(FFolder + '\archive\tasks');
+  TFile.Move(ATask.FileName, TPath.Combine(FFolder + '\archive\tasks', ExtractFileName(ATask.FileName)));
+  FTasks.Remove(ATask);
+  if not WasStale then
+    FSignature := ReadSignature;
+end;
+
+function TTaskStore.WaitsForAPerson(ATask: TTask): Boolean;
+begin
+  var Status := ATask.Status;
+  Result := (Status <> '') and not SameText(Status, FinishedStatus)
+    and (MatchText(Status, [DraftStatus, ReviewStatus]) or ATask.HasOpenQuestion);
 end;
 
 procedure TTaskStore.Reject(ATask: TTask; const AReason: string);

@@ -243,6 +243,13 @@ def work_through():
     said = refused('tasks.finish', {'id': '2'})
     check('tasks.finish: it waits for another', 'waits for TASK-1' in said, said)
 
+    asked = result('tasks.ask', {'id': '1', 'question': 'Negative numbers too?', 'author': '@agent'})
+    seen = result('tasks.overview')
+    check('tasks.ask: it waits for the user', asked['number'] == 1 and seen['inProgress'] == [{'id': 'TASK-1', 'title': 'Sum adds', 'openQuestion': True}]
+          and any(t['id'] == 'TASK-1' for t in seen['waitingForAPerson']), seen)
+    answered = result('tasks.answer', {'id': '1', 'number': 1, 'answer': 'Yes.'})
+    check('tasks.answer', answered['questions'] == [{'number': 1, 'question': 'Negative numbers too?', 'answers': ['Yes.']}] and
+          not answered['openQuestion'], answered)
     result('tasks.update', {'id': '1', 'check': [2]})
     bad = result('tasks.finish', {'id': '1', 'tests': 'all'})
     check('tasks.finish: a failed test keeps it open', not bad['ok'] and bad['task']['status'] == 'In Progress' and

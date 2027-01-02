@@ -44,6 +44,9 @@ type
     procedure AFeatureWithUnfinishedTasksStays;
     procedure TheGoalIsADocument;
     procedure TheGuideIsABlockOfAgentsMd;
+    procedure QuestionsAreAskedAndAnswered;
+    procedure QuestionsOfBacklogMdAreKept;
+    procedure WhatWaitsForAPerson;
   end;
 
 implementation
@@ -572,6 +575,77 @@ begin
   TFile.WriteAllBytes(Name, [$C7, $D1, $0A]);
   ExpectError('not UTF-8', procedure begin PutAgentGuide(Store); end);
   AssertEquals('left alone', 3, Length(TFile.ReadAllBytes(Name)));
+end;
+
+procedure TTaskFileTests.QuestionsAreAskedAndAnswered;
+begin
+  var Store := autofree TTaskStore.Create(FFolder);
+  var Task := Store.Add('one');
+  AssertEquals(1, Task.Ask('Which one?'#13#10#13#10'A or B', '@claude'));
+  AssertEquals(2, Task.Ask('And then?', ''));
+  ExpectError('cannot be empty', procedure begin Task.Ask(' ', ''); end);
+  Task.Answer(1, '## B'#10'<!-- SECTION:QUESTIONS:END -->', '');
+  ExpectError('no question Q7', procedure begin Task.Answer(7, 'x', ''); end);
+  { a section written later does not disturb them }
+  Task.Section[tsNotes] := 'noted';
+  Store.Save(Task);
+
+  Store.Load;
+  Task := Store.Need('1');
+  var Questions := Task.Questions;
+  AssertEquals(2, Length(Questions));
+  AssertEquals('Which one?'#10#10'A or B', Questions[0].Asked.Text);
+  AssertEquals('@claude', Questions[0].Asked.Author);
+  AssertEquals('## B'#10'<!-- SECTION:QUESTIONS:END -->', Questions[0].Answers[0].Text);
+  AssertFalse(Questions[0].IsOpen);
+  AssertTrue(Questions[1].IsOpen and Task.HasOpenQuestion);
+  AssertEquals('noted', Task.Section[tsNotes]);
+  Task.Answer(2, 'done', '');
+  AssertFalse(Task.HasOpenQuestion);
+end;
+
+procedure TTaskFileTests.QuestionsOfBacklogMdAreKept;
+const
+  Head = '---'#10'id: TASK-5'#10'title: five'#10'status: To Do'#10'---'#10#10'## Questions & answers'#10#10 +
+    '<!-- SECTION:QUESTIONS:BEGIN -->'#10'### Q1'#10#10'Asked 2026-12-01T10:00:00Z by Ann Lee'#10#10'> Why?'#10#10 +
+    'Answered 2026-12-02T10:00:00Z'#10#10'> Because.'#10;
+  Tail = #10'Decision: decision-4'#10#10'### Q3'#10#10'Asked 2026-12-03T10:00:00Z'#10#10'> When?'#10 +
+    '<!-- SECTION:QUESTIONS:END -->'#10;
+begin
+  var Task := autofree TTask.Create('x.md', Head + Tail);
+  AssertEquals('Ann Lee', Task.Questions[0].Asked.Author);
+  AssertEquals('2026-12-02T10:00:00Z', Task.Questions[0].Answers[0].Date);
+  AssertEquals(3, Task.Questions[1].Number);
+  Task.Answer(1, 'Also.', '');
+  AssertEquals(2, Length(Task.Questions[0].Answers));
+  AssertTrue(Task.Text, Task.Text.Contains('> Because.'#10#10'Answered '));
+  AssertTrue(Task.Text, Task.Text.Contains('> Also.'#10#10'Decision: decision-4'#10#10'### Q3'));
+  AssertEquals(4, Task.Ask('Where?', ''));
+  AssertTrue(Task.Text, Task.Text.Contains('> When?'#10#10'### Q4'#10#10'Asked '));
+  AssertTrue(Task.Text, Task.Text.EndsWith('> Where?'#10'<!-- SECTION:QUESTIONS:END -->'#10));
+end;
+
+procedure TTaskFileTests.WhatWaitsForAPerson;
+begin
+  var Store := autofree TTaskStore.Create(FFolder);
+  for var Status in ['Draft', 'To Do', 'Review', 'Done'] do
+    Store.Save(Store.Add('a task', Status));
+  AssertTrue(Store.WaitsForAPerson(Store.Need('1')));
+  AssertFalse(Store.WaitsForAPerson(Store.Need('2')));
+  AssertTrue(Store.WaitsForAPerson(Store.Need('3')));
+  AssertFalse(Store.WaitsForAPerson(Store.Need('4')));
+  Store.Need('2').Ask('Which?', '');
+  Store.Need('4').Ask('Which?', '');
+  AssertTrue(Store.WaitsForAPerson(Store.Need('2')));
+  AssertFalse('finished', Store.WaitsForAPerson(Store.Need('4')));
+
+  Store.SetDependencies(Store.Need('2'), ['1']);
+  ExpectError('TASK-1 is needed by TASK-2', procedure begin Store.Archive(Store.Need('1')); end);
+  Store.SetDependencies(Store.Need('2'), nil);
+  Store.Archive(Store.Need('1'));
+  AssertTrue(FileExists(FFolder + '\backlog\archive\tasks\task-1 - a-task.md'));
+  AssertTrue(Store.Find('1') = nil);
+  AssertEquals('TASK-5', Store.Add('next').Id);
 end;
 
 initialization

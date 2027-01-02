@@ -41,6 +41,8 @@ type
     FTexts: array[TTaskSection] of TMemo;
     FChecks: array[TTaskSection] of TTaskCheckList;
     procedure AddPage(ASection: TTaskSection; const ACaption: string);
+    { to read only: the board's answer button writes an answer }
+    procedure AddQuestions;
     procedure FooterClick(AButton: TDialogButton);
   public
     constructor Create(AOwner: TComponent; AStore: TTaskStore; ATask: TTask); reintroduce;
@@ -63,6 +65,17 @@ type
     property Goal: TMemo read FGoal;
   end;
 
+  { Shows a whole question above the answer to type. Ctrl+Enter is OK: Enter makes a line. }
+  TAnswerDialog = class(TForm)
+  strict private
+    FQuestion, FAnswer: TMemo;
+    procedure AnswerKey(ASender: TObject; var AKey: Word; AShift: TShiftState);
+  public
+    constructor Create(AOwner: TComponent; const ACaption, AQuestion: string); reintroduce;
+    property Question: TMemo read FQuestion;
+    property Answer: TMemo read FAnswer;
+  end;
+
   { Shows a feature of a store and writes it when OK is pressed; a refused one keeps the dialog open. }
   TFeatureEditDialog = class(TForm)
   strict private
@@ -83,6 +96,8 @@ type
 
 { Lets the user edit ATask (one of AStore's). True: written. }
 function EditTask(AStore: TTaskStore; ATask: TTask): Boolean;
+{ Asks the user for an answer; '' after Cancel, or when nothing was typed. }
+function AskAnswer(const ACaption, AQuestion: string): string;
 { Lets the user edit the project's goal. True: written. }
 function EditGoal(AStore: TTaskStore): Boolean;
 { Lets the user edit AFeature (one of AStore's) or, when it is nil, make one; the dialog suggests ATitle for it. The id of the written
@@ -124,6 +139,7 @@ begin
     tpCircle: Result := SRes(@SProblemCircle, [AError.Id, AError.Detail]);
     tpUnknownFeature: Result := SRes(@SProblemUnknownFeature, [AError.Detail]);
     tpFeatureThere: Result := SRes(@SProblemFeatureThere, [AError.Detail]);
+    tpNeededByOthers: Result := SRes(@SProblemNeededByOthers, [AError.Id, AError.Detail]);
     tpFeatureInUse: Result := SRes(@SProblemFeatureInUse, [AError.Id, AError.Detail]);
   else
     Result := AError.Message;
@@ -134,6 +150,12 @@ function EditTask(AStore: TTaskStore; ATask: TTask): Boolean;
 begin
   var Dialog := autofree TTaskEditDialog.Create(nil, AStore, ATask);
   Result := Dialog.ShowModal = mrOk;
+end;
+
+function AskAnswer(const ACaption, AQuestion: string): string;
+begin
+  var Dialog := autofree TAnswerDialog.Create(nil, ACaption, AQuestion);
+  Result := if Dialog.ShowModal = mrOk then Trim(Dialog.Answer.Text) else '';
 end;
 
 function EditGoal(AStore: TTaskStore): Boolean;
@@ -327,6 +349,8 @@ begin
   AddPage(tsPlan, SRes(@STaskPlan));
   AddPage(tsNotes, SRes(@STaskNotes));
   AddPage(tsSummary, SRes(@STaskSummary));
+  if ATask.Questions <> nil then
+    AddQuestions;
   FPages.TabIndex := 0;
   ActiveControl := FTitle;
 end;
@@ -348,6 +372,31 @@ begin
     FChecks[ASection] := TTaskCheckList.Create(Self, Page, if ASection = tsCriteria then 'CriteriaList' else 'DoneList');
     FChecks[ASection].Show(FTask.Checks[ASection]);
   end;
+end;
+
+procedure TTaskEditDialog.AddQuestions;
+
+  function Shown(const AName: string; const AMessage: TTaskMessage): string;
+  begin
+    Result := AName + '  ' + Copy(AMessage.Date, 1, 10) + (if AMessage.Author = '' then '' else '  ' + AMessage.Author) + #13#10
+      + AMessage.Text.Replace(#10, #13#10) + #13#10#13#10;
+  end;
+
+begin
+  var Text := '';
+  for var Question in FTask.Questions do
+  begin
+    Text := Text + Shown('Q' + Question.Number.ToString, Question.Asked);
+    for var Answer in Question.Answers do
+      Text := Text + Shown('A' + Question.Number.ToString, Answer);
+  end;
+  var Memo := TMemo.Create(Self);
+  Memo.Name := 'QuestionsMemo';
+  Memo.Parent := FPages.AddTab(SRes(@STaskQuestions));
+  Memo.Align := alClient;
+  Memo.WordWrap := True;
+  Memo.ReadOnly := True;
+  Memo.Text := Text.TrimRight;
 end;
 
 procedure TTaskEditDialog.Apply;
@@ -434,6 +483,48 @@ begin
     end
   else
     ModalResult := mrCancel;
+end;
+{$ENDREGION}
+
+{$REGION 'TAnswerDialog'}
+constructor TAnswerDialog.Create(AOwner: TComponent; const ACaption, AQuestion: string);
+begin
+  inherited CreateNew(AOwner);
+  BorderStyle := bsSizeable;
+  BorderIcons := [biSystemMenu];
+  Position := poOwnerFormCenter;
+  Caption := ACaption;
+  ClientWidth := ScaleValue(560);
+  ClientHeight := ScaleValue(380);
+  TDialogFooter.Create(Self, [dbOK, dbCancel]);
+
+  FQuestion := TMemo.Create(Self);
+  FQuestion.Name := 'QuestionMemo';
+  FQuestion.Parent := Self;
+  FQuestion.Align := alTop;
+  FQuestion.AlignWithMargins := True;
+  FQuestion.Height := ScaleValue(150);
+  FQuestion.WordWrap := True;
+  FQuestion.ReadOnly := True;
+  FQuestion.TabStop := False;
+  FQuestion.Text := AQuestion.Replace(#10, #13#10);
+
+  FAnswer := TMemo.Create(Self);
+  FAnswer.Name := 'AnswerMemo';
+  FAnswer.Parent := Self;
+  FAnswer.Align := alClient;
+  FAnswer.AlignWithMargins := True;
+  FAnswer.WordWrap := True;
+  FAnswer.OnKeyDown := AnswerKey;
+  ActiveControl := FAnswer;
+end;
+
+procedure TAnswerDialog.AnswerKey(ASender: TObject; var AKey: Word; AShift: TShiftState);
+begin
+  if (AKey <> VK_RETURN) or (AShift <> [ssCtrl]) then
+    Exit;
+  AKey := 0;
+  ModalResult := mrOk;
 end;
 {$ENDREGION}
 

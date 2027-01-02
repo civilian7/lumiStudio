@@ -41,6 +41,8 @@ begin
     '4. `tasks.update id=3 check=1 evidence="..."` - each criterion as it is met, with the test, the file or the picture that shows it.',
     '5. `tasks.finish id=3 summary="..."` - verifies the project and hands the task to a person, who approves it or sends it back with a note.',
     '',
+    '- What only the user can decide: `tasks.ask id=3 question="..."`, with the choices and what you would do. Go on with another',
+    '  task meanwhile; `inProgress` of `tasks.overview` shows when it is answered (`openQuestion` false), `tasks.get` the answer.',
     '- Work on what is ready, not on drafts: a person decides what is done. Propose work with `tasks.create` (`feature`,',
     '  `description`, `criteria` that can be checked); it becomes a draft.',
     '- A feature is what a user can do with the program, not a layer of the code. Add one with `tasks.addFeature`.',

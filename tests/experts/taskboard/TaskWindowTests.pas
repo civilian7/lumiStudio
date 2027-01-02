@@ -15,6 +15,7 @@ type
     FWindow: TTaskBoardView;
     procedure Pump;
     procedure CloseFeatureDialog(ASender: TObject);
+    procedure TypeAnswer(ASender: TObject);
   protected
     procedure SetUp; override;
     procedure TearDown; override;
@@ -36,6 +37,7 @@ type
     procedure TheFeatureDialogMakesOne;
     procedure AMilestoneWithoutAFileBecomesAFeature;
     procedure TheGoalIsShownAboveTheFeatures;
+    procedure MyTurnShowsWhatWaitsForMe;
   end;
 
 implementation
@@ -324,7 +326,7 @@ end;
 
 procedure TTaskWindowTests.AFeatureShowsItsTasks;
 begin
-  AssertEquals('the whole project, those without', 2, FWindow.Features.Items.Count);
+  AssertEquals('the whole project, my turn, those without', 3, FWindow.Features.Items.Count);
   var Store := autofree TTaskStore.Create(FFolder);
   Store.Save(Store.AddFeature('Sign in'));
   for var Id in ['1', '2'] do
@@ -334,21 +336,21 @@ begin
   end;
   FWindow.Reload;
   var List := FWindow.Features;
-  AssertEquals(3, List.Items.Count);
-  AssertEquals('Sign in', List.Items[1].Caption);
-  AssertEquals('0/2', List.Items[1].SubItems[0]);
+  AssertEquals(4, List.Items.Count);
+  AssertEquals('Sign in', List.Items[2].Caption);
+  AssertEquals('0/2', List.Items[2].SubItems[0]);
   AssertTrue('a card says its feature', FWindow.Board.FindCard('TASK-1').Text.Contains('Sign in'));
 
   { as a click does }
-  List.ItemIndex := 1;
+  List.ItemIndex := 2;
   Pump;
   AssertEquals(2, FWindow.Board.Columns[1].Cards.Count);
   AssertTrue(FWindow.Board.FindCard('TASK-3') = nil);
   FWindow.Board.MoveCard(FWindow.Board.FindCard('TASK-1'), FWindow.Board.Columns[4]);
   Pump;
-  AssertEquals('1/2', List.Items[1].SubItems[0]);
+  AssertEquals('1/2', List.Items[2].SubItems[0]);
   AssertEquals('1/3', List.Items[0].SubItems[0]);
-  AssertEquals('stays selected', 1, List.ItemIndex);
+  AssertEquals('stays selected', 2, List.ItemIndex);
 
   { a new task belongs to what is shown }
   TInDialog.CreateFor(FForm, 300, procedure(ADialog: TTaskEditDialog)
@@ -359,7 +361,7 @@ begin
   FWindow.NewTask;
   AssertEquals('m-1', FWindow.Store.Need('4').Milestone);
 
-  List.ItemIndex := 2;
+  List.ItemIndex := 3;
   Pump;
   AssertEquals(1, FWindow.Board.Columns[1].Cards.Count);
   AssertEquals('TASK-3', FWindow.Board.Columns[1].Cards[0].Key);
@@ -412,7 +414,7 @@ begin
   Timer.Enabled := False;
   AssertEquals('by hand', FWindow.Store.NeedFeature('m-1').Title);
   AssertEquals('m-1', FWindow.Store.Need('1').Milestone);
-  AssertEquals(1, FWindow.Features.ItemIndex);
+  AssertEquals(2, FWindow.Features.ItemIndex);
 end;
 
 procedure TTaskWindowTests.CloseFeatureDialog(ASender: TObject);
@@ -439,6 +441,57 @@ begin
   Dialog.Show;
   Pump;
   AssertEquals('# Shop'#13#10#13#10'Orders by phone.'#13#10#13#10'More.', Dialog.Goal.Text);
+end;
+
+{ what the user does in the answer's dialog }
+procedure TTaskWindowTests.TypeAnswer(ASender: TObject);
+begin
+  if not (InnermostModalForm is TAnswerDialog) then
+    Exit;
+  TTimer(ASender).Enabled := False;
+  var Dialog := TAnswerDialog(InnermostModalForm);
+  AssertEquals('Which color?'#13#10'I would take blue.', Dialog.Question.Text);
+  Dialog.Answer.Text := 'the blue one';
+  var Key: Word := VK_RETURN;
+  TControlKeys(Dialog.Answer).KeyDown(Key, [ssCtrl]);
+end;
+
+procedure TTaskWindowTests.MyTurnShowsWhatWaitsForMe;
+begin
+  var Store := autofree TTaskStore.Create(FFolder);
+  Store.Need('1').Ask('Which color?'#10'I would take blue.', '@claude');
+  Store.Save(Store.Need('1'));
+  var Draft := Store.Add('proposed', 'Draft');
+  Draft.Section[tsDescription] := 'why';
+  Draft.Checks[tsCriteria] := [TaskCheck('it is so')];
+  Store.Save(Draft);
+  Store.Save(Store.Add('unwanted', 'Draft'));
+  FWindow.Reload;
+  AssertEquals('3', FWindow.Features.Items[1].SubItems[0]);
+  FWindow.Features.ItemIndex := 1;
+  Pump;
+  AssertTrue(FWindow.Board.FindCard('TASK-2') = nil);
+  AssertTrue(FWindow.Board.FindCard('TASK-1').Text.Contains('Which color?'));
+
+  { approved: it becomes work, and waits no longer }
+  FWindow.Board.SelectKey('TASK-4');
+  FWindow.ApproveSelected;
+  AssertEquals('To Do', FWindow.Store.Need('4').Status);
+  AssertTrue(FWindow.Board.FindCard('TASK-4') = nil);
+  FWindow.Board.SelectKey('TASK-5');
+  FWindow.RejectSelected;
+  AssertTrue(FWindow.Store.Find('5') = nil);
+  AssertEquals('1', FWindow.Features.Items[1].SubItems[0]);
+
+  var Timer := TTimer.Create(FForm);
+  Timer.Interval := 200;
+  Timer.OnTimer := TypeAnswer;
+  FWindow.Board.SelectKey('TASK-1');
+  FWindow.AnswerSelected;
+  Timer.Enabled := False;
+  AssertEquals('the blue one', FWindow.Store.Need('1').Questions[0].Answers[0].Text);
+  AssertEquals('0', FWindow.Features.Items[1].SubItems[0]);
+  AssertEquals('stays there', 1, FWindow.Features.ItemIndex);
 end;
 
 initialization

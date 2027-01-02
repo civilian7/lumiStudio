@@ -76,10 +76,18 @@ begin
   ATask.CountChecks(Done, All);
   Result := JsonObjectOf(['id', ATask.Id, 'title', ATask.Title, 'status', ATask.Status, 'priority', ATask.Priority,
     'feature', AStore.FeatureKey(ATask), 'labels', JsonTexts(ATask.Labels), 'assignees', JsonTexts(ATask.Assignees), 'checksDone', Done, 'checks', All,
-    'waitsFor', JsonTexts(AStore.OpenDependencies(ATask)), 'file', ATask.FileName]);
+    'waitsFor', JsonTexts(AStore.OpenDependencies(ATask)), 'openQuestion', ATask.HasOpenQuestion, 'file', ATask.FileName]);
   if not AWhole then
     Exit;
   Result.A['dependencies'] := JsonTexts(ATask.Dependencies);
+  var Questions := Result.A['questions'];
+  for var Question in ATask.Questions do
+  begin
+    var Answers := TJsonArray.Create;
+    for var Answer in Question.Answers do
+      Answers.Add(Answer.Text);
+    Questions.Add(JsonObjectOf(['number', Question.Number, 'question', Question.Asked.Text, 'answers', Answers]));
+  end;
   for var Section := Low(TTaskSection) to High(TTaskSection) do
     if Section in [tsCriteria, tsDoneDefinition] then
     begin
@@ -348,9 +356,15 @@ begin
         end;
       end;
       Answer.O['whole'] := ProgressDoc(Whole);
+      var Going := TJsonArray.Create;
+      Answer.A['inProgress'] := Going;
       for var Task in Store.Tasks do
-        if (Task.Status <> '') and MatchText(Task.Status, [Store.DraftStatus, Store.ReviewStatus]) then
-          Waiting.Add(JsonObjectOf(['id', Task.Id, 'title', Task.Title, 'status', Task.Status]));
+      begin
+        if Store.WaitsForAPerson(Task) then
+          Waiting.Add(JsonObjectOf(['id', Task.Id, 'title', Task.Title, 'status', Task.Status, 'openQuestion', Task.HasOpenQuestion]));
+        if Task.Status = Store.WorkStatus then
+          Going.Add(JsonObjectOf(['id', Task.Id, 'title', Task.Title, 'openQuestion', Task.HasOpenQuestion]));
+      end;
     end, '{"type":"object","properties":{}}');
 
   AddCommand('tasks.setGoal', 'Tasks: Set Goal', '작업: 목표 쓰기', '',
@@ -409,7 +423,7 @@ begin
           for var Status in Store.Statuses do
             if not MatchStr(Status, [Store.DraftStatus, Store.WorkStatus, Store.ReviewStatus, Store.FinishedStatus]) then
               for var Task in Store.InStatus(Status) do
-                if SameText(Task.Priority, Priority) and (Store.OpenDependencies(Task) = nil)
+                if SameText(Task.Priority, Priority) and (Store.OpenDependencies(Task) = nil) and not Task.HasOpenQuestion
                   and ((Key = #0) or SameText(Store.FeatureKey(Task), Key)) then
                   Tasks.Add(TaskDoc(Store, Task, False));
         Exit;
@@ -485,6 +499,33 @@ begin
       '"uncheck":{"type":"array","items":{"type":"integer"}},' +
       '"checkDone":{"type":"array","items":{"type":"integer"},"description":"numbers of the definition of done"},' +
       '"uncheckDone":{"type":"array","items":{"type":"integer"}}},"required":["id"]}');
+
+  AddCommand('tasks.ask', 'Tasks: Ask', '작업: 질문', '',
+    procedure(ACall: TCommandCall)
+    begin
+      var Store := autofree OpenStore;
+      var Task := Store.Need(ACall.ArgText('id'));
+      var Number := Task.Ask(ACall.ArgText('question'), ACall.ArgText('author', if ACall.FromOutside then '@agent' else ''));
+      Store.Save(Task);
+      ACall.ResultDoc := JsonObjectOf(['id', Task.Id, 'number', Number]);
+      Written;
+    end, '{"type":"object","properties":{' + IdSchema + ',"question":{"type":"string","description":"what only the user can ' +
+      'decide, with the choices and what you would do; the user sees it on the board and answers there"},' +
+      '"author":{"type":"string","description":"your name with @, as @claude"}},"required":["id","question"]}');
+
+  AddCommand('tasks.answer', 'Tasks: Answer', '작업: 답', '',
+    procedure(ACall: TCommandCall)
+    begin
+      var Store := autofree OpenStore;
+      var Task := Store.Need(ACall.ArgText('id'));
+      Task.Answer(StrToIntDef(ACall.ArgText('number', '1'), 0), ACall.ArgText('answer'),
+        if ACall.FromOutside then 'the user, in a conversation' else '');
+      Store.Save(Task);
+      ACall.ResultDoc := TaskDoc(Store, Task, True);
+      Written;
+    end, '{"type":"object","properties":{' + IdSchema + ',"number":{"type":"integer","description":"of the question; 1 when not given"},' +
+      '"answer":{"type":"string","description":"what the user answered in the conversation, never an answer of your own"}},' +
+      '"required":["id","answer"]}');
 
   AddCommand('tasks.finish', 'Tasks: Verify and Finish', '작업: 검증하고 완료', '',
     procedure(ACall: TCommandCall)

@@ -40,7 +40,7 @@ type
     FFeatures: TListView;
     { the lines of FFeatures: the whole project first }
     FProgress: TArray<TFeatureProgress>;
-    { the TFeatureProgress.Key whose tasks are shown; AllTasks: everyone's }
+    { the TFeatureProgress.Key whose tasks are shown; AllTasks: everyone's; MyTurn: those that wait for a person }
     FFeatureKey: string;
     FStatus: TStatusBar;
     FFilling: Boolean;
@@ -64,10 +64,11 @@ type
     { AWork asks the user or takes long: the tasks it holds stay, and another project waits until it is over }
     procedure Hold(const AWork: TProc);
     procedure ReadAgain;
-    procedure ApproveSelected;
-    procedure RejectSelected;
+    procedure ArchiveDraft;
     procedure ShowCounts;
     function Matches(ATask: TTask): Boolean;
+    { a feature or a milestone text is shown, not one of the lines above them }
+    function IsFeatureShown: Boolean;
     function SelectedTask: TTask;
     procedure Edit(ATask: TTask);
     procedure CardMoving(ASender: TObject; const AInfo: TKanbanMoveInfo; var AAllow: Boolean);
@@ -107,12 +108,21 @@ type
     { Shows only the tasks of the feature with this key (TTaskStore.Progress); '' those without one. }
     procedure ShowFeature(const AKey: string);
     procedure ShowAllFeatures;
+    { Shows only the tasks that wait for a person (TTaskStore.WaitsForAPerson), of every feature. }
+    procedure ShowMyTurn;
+    { Asks the user for an answer to each open question of the selected task, until one is left without. }
+    procedure AnswerSelected;
+    { A draft becomes work, a reviewed task is finished. }
+    procedure ApproveSelected;
+    { A draft is archived; a reviewed task goes back to work with a reason, which the user is asked for. }
+    procedure RejectSelected;
     procedure Say(const AText: string);
     { A task is being edited or verified: the board must not be freed. }
     function IsBusy: Boolean;
     property Board: TTaskKanban read FBoard;
     property Search: TEdit read FSearch;
-    { The whole project, then the lines of TTaskStore.Progress; the second column says 'done/all'. }
+    { The whole project, what waits for a person, then the lines of TTaskStore.Progress. The second column says 'done/all', for
+      what waits only how many. }
     property Features: TListView read FFeatures;
     { Hidden while the project has no goal. }
     property Goal: TLabel read FGoal;
@@ -135,6 +145,7 @@ uses
 const
   { no milestone text: one cannot begin with a tab }
   AllTasks = #9;
+  MyTurn = #9'turn';
 
 type
   TTaskAlive = class(TInterfacedObject, ITaskAlive)
@@ -203,6 +214,7 @@ begin
   Tools.AddButton('check-outline', procedure begin FinishSelected; end).Hint := SRes(@SBoardFinish);
   Tools.AddButton('check', procedure begin ApproveSelected; end).Hint := SRes(@SBoardApprove);
   Tools.AddButton('undo', procedure begin RejectSelected; end).Hint := SRes(@SBoardReject);
+  Tools.AddButton('help', procedure begin AnswerSelected; end).Hint := SRes(@SBoardAnswer);
   Tools.AddSeparator;
   Tools.AddButton('bot', procedure begin PutGuide; end).Hint := SRes(@SBoardGuide);
   Tools.AddButton('refresh', procedure begin Reload; end).Hint := SRes(@SBoardRefresh) + ' (F5)';
@@ -344,9 +356,17 @@ begin
     Reload;
 end;
 
+function TTaskBoardView.IsFeatureShown: Boolean;
+begin
+  Result := not FFeatureKey.StartsWith(#9);
+end;
+
 function TTaskBoardView.Matches(ATask: TTask): Boolean;
 begin
-  Result := (FFeatureKey = AllTasks) or SameText(FStore.FeatureKey(ATask), FFeatureKey);
+  if FFeatureKey = MyTurn then
+    Result := FStore.WaitsForAPerson(ATask)
+  else
+    Result := (FFeatureKey = AllTasks) or SameText(FStore.FeatureKey(ATask), FFeatureKey);
   for var Word in Trim(FSearch.Text).Split([' ']) do
     Result := Result and ((Word = '') or ContainsText(ATask.Text, Word));
 end;
@@ -381,6 +401,9 @@ begin
         var Done, All: Integer;
         Task.CountChecks(Done, All);
         var Parts: TArray<string> := nil;
+        for var Question in Task.Questions do
+          if Question.IsOpen then
+            Parts := Parts + [SRes(@SBoardQuestion, [Question.Asked.Text.Split([#10])[0]])];
         if All > 0 then
           Parts := Parts + [Format('%d/%d', [Done, All])];
         if Task.Priority <> '' then
@@ -389,7 +412,7 @@ begin
           Parts := Parts + [string.Join(', ', Task.Assignees)];
         if Task.Labels <> nil then
           Parts := Parts + [string.Join(', ', Task.Labels)];
-        if (FFeatureKey = AllTasks) and (Task.Milestone <> '') then
+        if not IsFeatureShown and (Task.Milestone <> '') then
         begin
           var Feature := FStore.FindFeature(Task.Milestone);
           Parts := Parts + [if Feature <> nil then Feature.Title else Task.Milestone];
@@ -425,13 +448,20 @@ begin
       Inc(Whole.Done, Part.Done);
       Inc(Whole.All, Part.All);
     end;
-    FProgress := [Whole] + Parts;
+    var Mine := Default(TFeatureProgress);
+    Mine.Key := MyTurn;
+    Mine.Title := SRes(@SBoardMyTurn);
+    for var Task in FStore.Tasks do
+      if FStore.WaitsForAPerson(Task) then
+        Inc(Mine.All);
+    FProgress := [Whole, Mine] + Parts;
     var Selected := 0;
     for var I := 0 to High(FProgress) do
     begin
       var Item := FFeatures.Items.Add;
       Item.Caption := if FProgress[I].Key = '' then SRes(@SBoardNoFeature) else FProgress[I].Title;
-      Item.SubItems.Add(Format('%d/%d', [FProgress[I].Done, FProgress[I].All]));
+      Item.SubItems.Add(if FProgress[I].Key = MyTurn then FProgress[I].All.ToString
+        else Format('%d/%d', [FProgress[I].Done, FProgress[I].All]));
       if SameText(FProgress[I].Key, FFeatureKey) then
         Selected := I;
     end;
@@ -458,6 +488,11 @@ begin
   Fill;
 end;
 
+procedure TTaskBoardView.ShowMyTurn;
+begin
+  ShowFeature(MyTurn);
+end;
+
 procedure TTaskBoardView.ShowAllFeatures;
 begin
   ShowFeature(AllTasks);
@@ -470,6 +505,11 @@ begin
   if (AColumn <> 1) or (ARow < 0) or (ARow > High(FProgress)) then
     Exit;
   AHandled := True;
+  if FProgress[ARow].Key = MyTurn then
+  begin
+    AD2D.DrawTextRect(ARect, AText, taRightJustify, AColor);
+    Exit;
+  end;
   var Bar := ARect;
   Bar.Right := ARect.Right - ScaleValue(44);
   Bar.Top := (ARect.Top + ARect.Bottom) div 2 - ScaleValue(3);
@@ -551,7 +591,7 @@ begin
     EditProjectGoal;
     Exit;
   end;
-  if (FStore = nil) or (FFeatureKey = '') then
+  if (FStore = nil) or (FFeatureKey = '') or not IsFeatureShown then
     Exit;
   ReloadChanged;
   var Key := FFeatureKey;
@@ -585,7 +625,7 @@ begin
   if FStore = nil then
     Exit;
   ReloadChanged;
-  var Feature := if FFeatureKey = AllTasks then nil else FStore.FindFeature(FFeatureKey);
+  var Feature := if not IsFeatureShown then nil else FStore.FindFeature(FFeatureKey);
   if Feature = nil then
     Exit;
   try
@@ -665,7 +705,7 @@ begin
     begin
       var Task := FStore.Add(SRes(@SBoardNew), AStatus);
       var Id := Task.Id;
-      if (FFeatureKey <> AllTasks) and (FFeatureKey <> '') then
+      if IsFeatureShown then
         Task.Milestone := FFeatureKey;
       if not EditTask(FStore, Task) then
         FStore.Forget(Task);
@@ -705,8 +745,10 @@ begin
   if SelectedTask = nil then
     Exit;
   try
-    FStore.CheckMove(SelectedTask, FStore.FinishedStatus, taPerson);
-    FStore.Place(SelectedTask, FStore.FinishedStatus, -1);
+    { a draft becomes work }
+    var Target := if SelectedTask.Status = FStore.DraftStatus then FStore.DefaultStatus else FStore.FinishedStatus;
+    FStore.CheckMove(SelectedTask, Target, taPerson);
+    FStore.Place(SelectedTask, Target, -1);
     Reload;
   except
     on E: ETaskError do
@@ -717,8 +759,64 @@ begin
   end;
 end;
 
+procedure TTaskBoardView.AnswerSelected;
+begin
+  if (SelectedTask = nil) or not SelectedTask.HasOpenQuestion then
+    Exit;
+  ReloadChanged;
+  if SelectedTask = nil then
+    Exit;
+  var Id := SelectedTask.Id;
+  var Open: TArray<TTaskQuestion> := nil;
+  for var Question in SelectedTask.Questions do
+    if Question.IsOpen then
+      Open := Open + [Question];
+  Hold(procedure
+    begin
+      for var Question in Open do
+      begin
+        var Answer := AskAnswer(Id + ' Q' + Question.Number.ToString, Question.Asked.Text);
+        if Answer = '' then
+          Break;
+        try
+          { the files may have changed while it was asked }
+          FStore.Load;
+          FStore.Need(Id).Answer(Question.Number, Answer, '');
+          FStore.Save(FStore.Need(Id));
+        except
+          on E: ETaskError do
+          begin
+            Reload;
+            Say(ProblemText(E));
+            Exit;
+          end;
+        end;
+      end;
+      Reload;
+    end);
+end;
+
+{ a draft nobody wants: out of the way, in archive\ }
+procedure TTaskBoardView.ArchiveDraft;
+begin
+  var Id := SelectedTask.Id;
+  try
+    FStore.Archive(SelectedTask);
+    Reload;
+    Say(SRes(@SBoardArchived, [Id]));
+  except
+    on E: ETaskError do
+      Say(ProblemText(E));
+  end;
+end;
+
 procedure TTaskBoardView.RejectSelected;
 begin
+  if (SelectedTask <> nil) and (SelectedTask.Status <> '') and (SelectedTask.Status = FStore.DraftStatus) then
+  begin
+    ArchiveDraft;
+    Exit;
+  end;
   if (SelectedTask = nil) or (SelectedTask.Status <> FStore.ReviewStatus) then
     Exit;
   var Id := SelectedTask.Id;
