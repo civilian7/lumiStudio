@@ -85,7 +85,10 @@ def parents(unit, row, units, names):
             return
         parent = key(match[1])
         candidates = names.get(parent, set())
-        if unit not in candidates:
+        namespace, _, short_name = parent.rpartition(".")
+        if namespace in units and namespace in names.get(short_name, ()):
+            unit, parent = namespace, short_name
+        elif unit not in candidates:
             if len(candidates) != 1:
                 return
             unit = next(iter(candidates))
@@ -104,46 +107,54 @@ def link(unit, anchor, label):
     return f'<a href="u-{unit}.html#{anchor}">{esc(label)}</a>'
 
 
+def summary(row):
+    return row["comment"].split("\n", 1)[0].strip()[:240]
+
+
 def render(unit, units, names, index, bases):
     title, path, groups = units[unit]
-    body = [f'<p>{esc(path)}</p>']
-    def section(owner, level):
-        entries = groups.get(owner, {})
-        by_kind = defaultdict(list)
-        for anchor, rows in entries.items():
-            by_kind[rows[-1]["kind"]].append((anchor, rows))
-        for kind, items in sorted(by_kind.items()):
-            body.append(f'<h3>{LABELS[kind]}</h3><nav>')
-            for anchor, rows in sorted(items):
-                body.append(link(unit, anchor, rows[-1]["name"]))
-            body.append('</nav>')
-        for anchor, rows in sorted(entries.items()):
+    body = ['<article id="unit-page"><p>상위 문서　<a href="index.html">유닛 인덱스</a></p>',
+            f'<p>소스　<code>{esc(path)}</code></p>']
+    top = defaultdict(list)
+    for anchor, rows in groups.get("", {}).items():
+        top[rows[-1]["kind"]].append((anchor, rows[-1]))
+    for kind, items in sorted(top.items()):
+        body.append(f'<h2>{LABELS[kind]}</h2><table><tbody>')
+        for anchor, item in sorted(items):
+            body.append('<tr><td>' + link(unit, anchor, item["name"]) +
+                        '</td><td>' + esc(summary(item)) + '</td></tr>')
+        body.append('</tbody></table>')
+    body.append('</article>')
+
+    def section(owner):
+        for anchor, rows in sorted(groups.get(owner, {}).items()):
             item = rows[-1]
-            label = full(item)
-            index[owner].append((item["name"], anchor, item["kind"]))
-            tag = min(level, 6)
-            body.append(f'<h{tag} id="{anchor}">{esc(label)}</h{tag}>')
-            for row in rows:
-                meta = f'{LABELS[row["kind"]]} · {row["access"]} · {row["line"]}행'.replace(' ·  · ', ' · ')
-                body.append(f'<small>{meta}</small><pre>{esc(signature(row))}</pre>')
-                if row["comment"]:
-                    body.append(f'<p class="doc">{esc(row["comment"])}</p>')
+            index[owner].append((item["name"], anchor, item["kind"], item["access"], summary(item)))
+            parent = link(unit, owner or "top", item["owner"] or title)
+            body.append(f'<article hidden id="{anchor}" data-title="{esc(title + "." + full(item))}">'
+                        f'<nav>상위 문서 {parent}</nav>')
             if item["kind"] in TYPES:
                 inherited = list(parents(unit, item, units, names))
                 if inherited:
                     base_unit, base_id, base_row, _ = inherited[0]
                     bases[anchor] = (base_unit, base_id, base_row["name"])
-                    body.append('<p>상속 계층　' + ' → '.join(
+                    body.append('<div class="hierarchy">상속 계층　' + ' → '.join(
                         link(u, a, r["name"]) for u, a, r, _ in reversed(inherited))
-                        + ' → ' + esc(item["name"]) + '</p>')
-                    body.append('<details><summary>상속 멤버</summary>')
-                    for u, a, r, members in inherited:
-                        body.append('<h4>' + link(u, a, r["name"]) + '</h4><nav>')
-                        body.extend(link(u, k, v[-1]["name"]) for k, v in sorted(members.items()))
-                        body.append('</nav>')
-                    body.append('</details>')
-                section(anchor, level + 1)
-    section("", 2)
+                        + ' → ' + esc(item["name"]) + '</div>')
+            for row in rows:
+                body.append('<strong>lumiPascal</strong>'
+                            f'<pre>{esc(signature(row))}</pre>'
+                            '<table class="meta"><thead><tr><th>종류</th><th>접근 수준</th>'
+                            '<th>소스</th><th>유닛</th><th>상위 항목</th></tr></thead><tbody><tr>'
+                            f'<td>{LABELS[row["kind"]]}</td><td>{esc(row["access"] or ("public" if not owner else "—"))}</td>'
+                            f'<td>{esc(Path(path).name)} · {row["line"]}</td>'
+                            f'<td>{link(unit, "top", title)}</td><td>{parent}</td></tr></tbody></table>')
+                if row["comment"]:
+                    body.append(f'<h2>설명</h2><p class="doc">{esc(row["comment"])}</p>')
+            body.append('</article>')
+            if item["kind"] in TYPES:
+                section(anchor)
+    section("")
     return page(title, "".join(body))
 
 
