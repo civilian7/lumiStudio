@@ -3571,6 +3571,22 @@ function RemoveFolder(const AFolder: string): Boolean;
 begin
   Result := True;
   try
+    var Gone := IncludeTrailingPathDelimiter(ExpandFileName(AFolder));
+    if not FileExists(Gone + 'packages.json') then
+    begin
+      { moved or deleted: what it had is not known any more, and lumi lib would stop at it each time }
+      var Known := autofree TStringList.Create;
+      Known.AddStrings(KnownLines(AddedListFile));
+      var Place := Known.IndexOf(Gone);
+      if Place >= 0 then
+      begin
+        Known.Delete(Place);
+        WriteUtf8(AddedListFile, Known.Text);
+        Say('  forgotten: ' + Gone + ' is not there any more. What was built from it stays until the folder is added from ' +
+          'its new place or lumi lib --all');
+        Exit;
+      end;
+    end;
     var Added := ReadAddedFolder(AFolder, PlatformDir);
     var Names := autofree TStringList.Create;
     Names.AddStrings(KnownLines(LibDir + AddedNamesFile));
