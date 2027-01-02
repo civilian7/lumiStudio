@@ -838,6 +838,12 @@ packet it comes in). A million rows that keep coming may take minutes with a lim
 ten seconds; it ends the statement only when nothing comes for ten seconds. To end one
 after a total time, call `Interrupt` from another thread, or ask for fewer rows.
 
+`TDatabase.ExecSQL` and `TQuery.ExecSQL` accept a SQL statement and return the affected row count.
+Use `TQuery.Open(SQL)` for a result set or `TDatabase.ExecSQLScalar(SQL)` for its first value.
+The scalar result is `Unassigned` for no row and `Null` for a SQL NULL. All four calls accept an
+array of parameter values in order of first appearance, one value per distinct name.
+See the [SQLite example](database.md).
+
 `ExecSQL` and `Connection.Execute` want no rows, but a statement that has some is read to
 its end, for an error may come with a later row. Only with SQL Server does the limit hold for
 that whole statement, its rows included. With PostgreSQL, MySQL and Oracle it does not: as
@@ -1665,6 +1671,16 @@ committed gives a warning, `LUMI0043`.
 project: its forms, the text and the binary `.dfm`, to `.form` files, its units
 (`.pas`), and each program with a `.lumiproj`. For a single `.dfm` it converts
 that form alone.
+
+When a project explicitly references a unit outside its folder, the converter also processes
+that unit and its associated form. It preserves their relative paths under a common output
+root. Check the `folders` entry in the migration report to locate the converted project.
+
+For a recognized FireDAC driver, `lumi migrate` maps `TFDConnection.Params` entries
+`DriverID`, `Server`, `Port`, `Database` and `User_Name` to `Driver`, `Server`, `Port`,
+`DatabaseName` and `UserName` on `TDatabase`. It omits the password from the form and
+reports a `todo`. Set `Password` in code from secure storage before connecting.
+`lumi form check` does not open connections declared in the form. Test connectivity separately.
 
 - The source is never changed, and `--out` has to be new or empty. `--check`
   writes nothing and tells what would come out.

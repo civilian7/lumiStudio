@@ -66,3 +66,38 @@ end.
 [![Load 버튼으로 조회한 결과입니다. id 순서로 Pen과 Book이 한 행씩 표시됩니다.](assets/goods.png)](assets/goods.png)
 
 *Load 버튼으로 조회한 결과입니다. id 순서로 Pen과 Book이 한 행씩 표시됩니다.*
+
+## SQL 실행과 결과 읽기
+
+콘솔 예제에서 `Q.Database := Db;` 다음의 `Q.SQL.Text`와 `Q.Open;` 두 줄을 아래 코드로 교체하세요. 기존 `while` 루프는 그대로 둡니다.
+
+```pascal
+  var Changed := Db.ExecSQL(
+    'UPDATE goods SET name = :name WHERE id = :id', ['Pencil', 1]);
+  WriteLn(Changed);
+  var Total: Integer := Db.ExecSQLScalar('SELECT COUNT(*) FROM goods');
+  WriteLn(Total);
+  Q.ExecSQL('UPDATE goods SET name = :name WHERE id = :id', ['Notebook', 2]);
+  Q.Open('SELECT id, name FROM goods WHERE id >= :id ORDER BY id', [1]);
+```
+
+첫 줄에는 변경된 행 수 `1`, 둘째 줄에는 전체 행 수 `2`가 표시됩니다. 이어서 `Pencil`과 `Notebook`이 출력됩니다.
+
+- **TDatabase.ExecSQL**은 SQL을 실행하고 변경된 행 수를 반환합니다. **TDatabase.ExecSQLScalar**는 첫 행의 첫 열을 `Variant`로 반환합니다. 결과 행이 없으면 `Unassigned`(`VarIsEmpty`), 열 값이 SQL의 `NULL`이면 `Null`(`VarIsNull`)입니다.
+- **TQuery.ExecSQL(SQL)**은 쿼리의 SQL을 교체하고 실행한 뒤 `RowsAffected`를 반환합니다. **TQuery.Open(SQL)**은 기존 결과를 닫고 새 조회 결과를 엽니다.
+- 네 메서드 모두 SQL 뒤에 매개변수 값 배열을 전달할 수 있습니다. 이름이 처음 등장한 순서대로 값을 지정합니다. 같은 이름이 반복되면 값은 한 번만 전달합니다. 이름 수와 값 수가 다르면 `EDatabaseError`가 발생합니다.
+
+## 그리드의 포커스와 편집 제한
+
+폼 예제의 `Goods.Open;` 다음에 아래 코드를 추가하세요.
+
+```pascal
+GoodsGrid.ReadOnly := True;
+GoodsGrid.SelectedField := Goods.FieldByName('name');
+if GoodsGrid.SelectedField <> nil then
+  Caption := GoodsGrid.SelectedField.FieldName;
+```
+
+`TDBGrid.SelectedField`에 필드를 대입하면 현재 행에서 해당 열로 포커스가 이동합니다. 그 필드를 표시하는 열이 없으면 포커스가 유지됩니다. 포커스가 있는 셀이 없거나 열에 필드가 연결되지 않았다면 `nil`을 반환합니다.
+
+`TDBGrid.ReadOnly`를 `True`로 설정하면 그리드에서 셀을 편집할 수 없습니다. 폼 파일에는 `Options`의 `goReadOnly`로 저장됩니다.

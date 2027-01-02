@@ -2,6 +2,8 @@
 
 What `lumi migrate` makes of the components on a Delphi form.
 
+For [FireDAC connections](#firedac), review the converted connection properties and the password task in the [project migration guide](projects.md). The converter leaves passwords out of the generated form.
+
 - **automatic**: written to the form as the class in the second column, its properties by the rules.
 - **by hand**: left in the form as a comment and reported. The second column is the class to use.
 - **none**: left as a comment and reported. There is no counterpart.
@@ -141,6 +143,9 @@ others. The nodes a form keeps in `Items.NodeData` come along.
 A menu item is an item of its menu here, not a component of the form. Where your code names one, the form's class gets a
 function of that name, which finds the item in the menu: `Copy1.Enabled := False` works as before. An item made in code
 belongs to nobody until it is added, so `TMenuItem.Create(Self)` becomes `TMenuItem.Create(nil)`.
+
+`TMenuItem.Click` activates an enabled item. With `AutoCheck` enabled, the item updates `Checked`
+before calling `OnClick`. Remove any duplicate toggle in the handler. See the [menu example](vcl.md).
 
 `Vcl.Menus` has the functions that make items in code: `NewItem`, `NewLine`, `NewSubMenu`, `NewMenu` and `NewPopupMenu`, with
 Delphi's parameters. `Menu.Items.Add(NewItem('Open', TextToShortCut('Ctrl+O'), False, True, OpenClick, 0, 'OpenItem'))` works
@@ -301,6 +306,9 @@ A key goes through these in order, and ends at the first that uses it:
 - **Barcode scanner:** what `TBarcodeScanner` takes is not told to the form.
 
 ## Clicks and drawing of a TDBGrid, and OnScroll of a scroll bar
+
+`TDBGrid.SelectedField` reads or moves the focused column within the current row. Check for `nil`
+before using the field. `ReadOnly` maps to `goReadOnly` in `Options`. See the [grid example](database.md).
 
 `OnCellClick`, `OnTitleClick`, `OnDrawColumnCell`, `DefaultDrawColumnCell` and `DefaultDrawing` of `TDBGrid`, and `OnScroll` of
 `TScrollBar`, have Delphi's parameters, so handlers are taken over as they are. `Vcl.DBGrids` has `TColumn` and `TGridDrawState`,

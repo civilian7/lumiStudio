@@ -21,4 +21,15 @@ TButton.Create(Self) makes the form its owner when Self is a form. Parent determ
 
 See [event binding](button-event.md), [data-aware grids](database.md), [Canvas](canvas-painting.md) and [styles](platform-reference.md#styles-css).
 
+## TMenuItem check state and Click
+
+In `Vcl.Bar`, `TMenuItem.AutoCheck` defaults to `False`. To toggle an ordinary menu item named `ShowGrid` without a linked action or command, use the following code.
+
+```pascal
+ShowGrid.AutoCheck := True;
+ShowGrid.Click;
+```
+
+`Click` runs only when the item is enabled. With `GroupIndex` set to zero, `Checked` changes before `OnClick` runs. Avoid toggling it again in the handler. Items with the same positive `GroupIndex` are mutually exclusive. Clicking the selected item again keeps it selected. If an action or command is linked, manage the check state there.
+
 [RTL/VCL Reference](rtl-vcl.md)

@@ -4,6 +4,8 @@ A `.form` file declares a form. Each property is on a line of its own and blocks
 
 ## Tools (no need to build the program)
 
+`lumi form check` leaves database connections declared in the form closed, even if the form sets `Connected = true`. A successful check does not verify the server address, credentials or access permissions. Test the connection separately.
+
 | Command | What it does |
 |---|---|
 | `lumi form schema [TButton ...]` | The classes you can use and their properties (types, enumeration values, events) as JSON. When you name classes, their descriptions and those of their properties (`description`) too. Look here instead of guessing |
