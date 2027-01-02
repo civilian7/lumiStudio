@@ -28,6 +28,8 @@ Run them in this folder. Add `--json` to read a result.
 - `lumi doctor` - what is missing or old, when a build fails for no reason in the code.
 - `lumi api TButton.OnClick` - the declaration and comment of a type, a member or a routine. Look it up instead of guessing.
   `--brief` shortens a type's answer; `lumi api --search data folder` finds names by words.
+- `lumi hierarchy TOrderBase.Save` - before changing a class others come from: the types below it that override or hide the
+  member, and whether they call `inherited`. `lumi hierarchy TOrderBase` - all the types below; of an interface, the classes that implement it.
 <!-- only: app -->
 - `lumi form check *.form` - classes, properties and values of the form files.
 - `lumi form layout *.form` - texts that do not fit, controls outside their parent or over each other, and wrong CSS.
