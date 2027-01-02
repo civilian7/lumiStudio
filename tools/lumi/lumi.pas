@@ -11849,6 +11849,39 @@ begin
   end;
 end;
 
+{ lumi hierarchy <TType | TType.Member> [--depth=n] [--json]: what comes from a type, in the current folder's project and the
+  platform }
+procedure HierarchyCommand;
+begin
+  var Name := '';
+  var Depth := 0;
+  var AsJson := False;
+  for var I := 2 to ParamCount do
+    if ParamStr(I) = '--json' then
+      AsJson := True
+    else if ParamStr(I).StartsWith('--depth=') then
+    begin
+      if not TryStrToInt(Copy(ParamStr(I), 9, MaxInt), Depth) or (Depth < 1) then
+      begin
+        WriteLn('hierarchy: --depth needs a number from 1');
+        Halt(2);
+      end;
+    end
+    else
+      Name := ParamStr(I);
+  try
+    var Project := if ProjectFileOf(GetCurrentDir) <> '' then GetCurrentDir else '';
+    WriteLn(HierarchyOf(ExpandFileName(ExtractFilePath(ParamStr(0)) + '..\'), Project, GetCurrentDir, Name, Depth, AsJson));
+    Halt(0);
+  except
+    on E: Exception do
+    begin
+      WriteLn('hierarchy: ', E.Message);
+      Halt(1);
+    end;
+  end;
+end;
+
 { lumi form schema [Class ...] | check File.form ... [--json] | fmt File.form ... [--write | --check]:
   the form files without a program built or run - the design host (bin\lumidesign) loads the design packages
   and answers (help/form-syntax.md) }
@@ -12401,6 +12434,8 @@ begin
     NewCommand;
   if Command = 'api' then
     ApiCommand;
+  if Command = 'hierarchy' then
+    HierarchyCommand;
   if Command = 'add' then
     AddCommand;
   if Command = 'style' then

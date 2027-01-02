@@ -22,12 +22,10 @@ type
   private
     FPlatformUnits: TDictionary<string, string>;
     function UnitSource(const AUnit: string): string;
-    function FindType(const AName: string; const ANear: string; out AFound: TFoundType): Boolean;
     function MemberDoc(const AType: TFoundType; ANode: TOutlineNode; AIsWhole: Boolean): TJsonObject;
     function Examples(const AType, AMember: string; ACount: Integer): TJsonArray;
     function LookupRoutine(const AName: string; ACount: Integer): TJsonObject;
     function Declaring(const AName: string): TArray<string>;
-    function Namesakes(const AFound: TFoundType): TArray<string>;
     function HasMember(const AType: TFoundType; const AMember: string): Boolean;
   protected
     { the platform's folder, with its trailing delimiter (source\ is in it) }
@@ -44,6 +42,12 @@ type
     function ProjectFolder: string; virtual; abstract;
     { the unit being written, '' none: its own types are found too }
     function CurrentUnit: string; virtual;
+    function FindType(const AName: string; const ANear: string; out AFound: TFoundType): Boolean;
+    function Namesakes(const AFound: TFoundType): TArray<string>;
+    { the type another name for it (TFoo = TBar) stands for; any other type as it is }
+    function Meaning(const AFound: TFoundType): TFoundType;
+    { AName: a type or a type's member, whose name is AMember then, '' otherwise. Of namesakes the one with the member }
+    function FindNamed(const AName: string; out AFound: TFoundType; out AMember: string): Boolean;
   public
     constructor Create(const ARoot: string);
     destructor Destroy; override;
@@ -54,6 +58,10 @@ type
       names have them first: for when the name is not known. The caller frees the answer }
     function Search(const AWords: TArray<string>): TJsonObject;
   end;
+
+{ the last dot that is not between < and >: TList<System.Byte>.Add }
+function LastDot(const AName: string): Integer;
+function KindName(ANode: TOutlineNode): string;
 
 implementation
 
@@ -105,7 +113,6 @@ begin
   Result := '';
 end;
 
-{ the last dot that is not between < and >: TList<System.Byte>.Add }
 function LastDot(const AName: string): Integer;
 begin
   Result := 0;
@@ -425,6 +432,45 @@ begin
     Result.A['examples'] := Examples(AName, '', ACount);
 end;
 
+function TApiLookup.Meaning(const AFound: TFoundType): TFoundType;
+begin
+  Result := AFound;
+  for var I := 1 to 5 do
+  begin
+    if (Result.Node.Kind <> okTypeAlias) or not IsValidIdent(Result.Node.Detail.Replace('.', '')) then
+      Break;
+    var Meant: TFoundType;
+    if not FindType(Result.Node.Detail, Result.FileName, Meant) or (Meant.Node = Result.Node) then
+      Break;
+    Result := Meant;
+  end;
+end;
+
+function TApiLookup.FindNamed(const AName: string; out AFound: TFoundType; out AMember: string): Boolean;
+begin
+  var Name := Trim(AName);
+  AMember := '';
+  Result := FindType(Name, '', AFound);
+  if not Result and Name.Contains('.') then
+  begin
+    AMember := Copy(Name, LastDot(Name) + 1, MaxInt);
+    Result := FindType(Copy(Name, 1, LastDot(Name) - 1), '', AFound);
+  end;
+  if not Result then
+    Exit;
+  AFound := Meaning(AFound);
+  if (AMember <> '') and not HasMember(AFound, AMember) then
+    for var Other in Namesakes(AFound) do
+    begin
+      var Meant: TFoundType;
+      if FindType(Other, '', Meant) and HasMember(Meant, AMember) then
+      begin
+        AFound := Meant;
+        Break;
+      end;
+    end;
+end;
+
 function TApiLookup.Lookup(const AName, AMember: string; AExamples: Integer): TJsonObject;
 begin
   var Name := Trim(AName);
@@ -451,16 +497,7 @@ begin
     Exit;
   end;
 
-  { another name for a type: the type itself }
-  for var I := 1 to 5 do
-  begin
-    if (Found.Node.Kind <> okTypeAlias) or not IsValidIdent(Found.Node.Detail.Replace('.', '')) then
-      Break;
-    var Meant: TFoundType;
-    if not FindType(Found.Node.Detail, Found.FileName, Meant) or (Meant.Node = Found.Node) then
-      Break;
-    Found := Meant;
-  end;
+  Found := Meaning(Found);
 
   { a type of the same name elsewhere: said, and taken when it is the one with the member asked for }
   var Others := Namesakes(Found);
@@ -484,7 +521,7 @@ begin
     var Next: TFoundType;
     if (Above = '') or not FindType(Above, Chain[High(Chain)].FileName, Next) or (Next.Node = Chain[High(Chain)].Node) then
       Break;
-    Chain := Chain + [Next];
+    Chain := Chain + [Meaning(Next)];
   end;
 
   Result := JsonObjectOf(['name', Found.Node.Name, 'kind', KindName(Found.Node), 'unit', Found.UnitName, 'file', Found.FileName, 'line',
