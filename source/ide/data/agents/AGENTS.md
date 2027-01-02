@@ -10,6 +10,9 @@ Run them in this folder. Add `--json` to read a result.
 <!-- only: test -->
 - `lumi tests .` - build and run the tests.
 <!-- end -->
+<!-- not: test -->
+- `lumi tests tests --hidden` - build and run the tests in `tests\`, their windows not on the screen.
+<!-- end -->
 <!-- not: test library package -->
 - `lumi run` - build and start the program; `lumi run --shot` saves a picture of its windows and ends it.
 <!-- end -->
@@ -90,7 +93,7 @@ form MainForm: TMainForm {
   ClientSize = (720, 480)
   Grid: TListView {
     Align = alClient
-    ViewStyle = vsReport
+    ViewStyle = lvsReport
     Columns = [ { Caption = "Name"  Width = 200 } { Caption = "Phone" } ]
   }
   SaveButton: TButton {

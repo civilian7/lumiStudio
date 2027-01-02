@@ -32,7 +32,7 @@ begin
   Result := string.Join(#10, [
     '## Task board',
     '',
-    'The goal, the features and the tasks of this project are files in `backlog\`; commit them with the code. The user sees them in',
+    'The goal, the features and the tasks of this project are files in `backlog\`, part of the same commit as the code they belong to. The user sees them in',
     'lumiStudio (Project > Task Board). With the IDE open, work on them with `lumi ide call <command> name=value ...`, or the `call`',
     'tool of `lumi mcp`. A list needs JSON: `lumi ide call tasks.update ''{"id":"3","check":[1,2]}''`. `lumi ide commands tasks.`',
     'shows every command with its arguments.',
@@ -54,7 +54,7 @@ begin
     '2. `tasks.update id=3 status="' + AStore.WorkStatus + '" plan="..."` - before the code.',
     '3. `tasks.update id=3 check=1 evidence="..."` - each criterion as it is met, with the test, the file or the picture that shows it.',
     '4. `tasks.finish id=3 summary="..."` - verifies the project and hands the task to the user, who approves it or sends it back with',
-    '   a note. Then take the next one.',
+    '   a note. Then begin the next ready one; when none is ready, stop and tell the user what waits for them.',
     '',
     '- A question came up: `tasks.ask`, and go on with another task. `tasks.overview` has `openQuestion` false once it is answered;',
     '  `tasks.get` has the answer.',
