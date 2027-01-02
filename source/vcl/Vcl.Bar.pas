@@ -8860,7 +8860,9 @@ begin
     var LMsg: TMsg;
     if not PeekMessage(LMsg, 0, 0, 0, PM_NOREMOVE) then
     begin
-      Sleep(10);
+      { woken by any input, as the popup's loop: Sleep rests a whole timer tick }
+      var LNone: THandle := 0;
+      MsgWaitForMultipleObjects(0, @LNone, False, 10, QS_ALLINPUT);
       { 다른 스레드의 Synchronize 가 기다리지 않게(팝업 루프와 같다) }
       CheckSynchronize;
       Continue;

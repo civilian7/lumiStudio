@@ -6177,7 +6177,7 @@ begin
     HProps.hwnd := FHandle;
     HProps.pixelSize.width := R.Right - R.Left;
     HProps.pixelSize.height := R.Bottom - R.Top;
-    HProps.presentOptions := D2D1_PRESENT_OPTIONS_NONE;
+    HProps.presentOptions := D2D1_PRESENT_OPTIONS_IMMEDIATELY;
     FFramePainted := False;
     HR := D2DFactory.CreateHwndRenderTarget(Props, HProps, FTarget);
     if Failed(HR) then

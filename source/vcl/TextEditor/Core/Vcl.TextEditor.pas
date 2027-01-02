@@ -22422,8 +22422,10 @@ begin
                 아래에서 취소선처럼 구간마다 한 번 긋는다. }
               LChStyle := LChStyle - [fsUnderline];
 
-              FD2DRenderer.DrawGlyph(Copy(LText, LCi, LRun), LRowX0 + LOffsets[LCi - 1], LTextY, LChColor, LChStyle,
-                LRowScale); // SC: 줄 바꿈 · [SC] 가변 행 높이
+              { a space has no ink (its underline and strikeout are drawn below, by the run): a third of a source's characters }
+              if (LRun > 1) or (LText[LCi] <> TCharacters.Space) then
+                FD2DRenderer.DrawGlyph(Copy(LText, LCi, LRun), LRowX0 + LOffsets[LCi - 1], LTextY, LChColor, LChStyle,
+                  LRowScale); // SC: 줄 바꿈 · [SC] 가변 행 높이
 
               // 특수문자(기본형): 공백=가운데 점, 탭=가로선
               if FSpecialChars.Visible then

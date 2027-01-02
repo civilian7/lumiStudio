@@ -1802,7 +1802,10 @@ begin
       end
       else
       begin
-        Sleep(10);
+        { not Sleep: it rests a whole timer tick (about 15 ms) with the mouse already waiting. Woken by any input,
+          and after 10 ms at the latest, for the key polling above }
+        var LNone: THandle := 0;
+        MsgWaitForMultipleObjects(0, @LNone, False, 10, QS_ALLINPUT);
         { other threads' Synchronize calls (background jobs, the open API's command server) wait for the main
           thread - this loop is the main thread's while a menu is up, so it lets them run when it has nothing
           else to do (before: a build's progress and every API call stood still while a menu was open) }

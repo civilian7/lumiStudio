@@ -63,7 +63,8 @@ type
     MetricsOutsideOnly: Boolean;
     { names by kind for the editor's colours (upper case name=t type, r routine, f field or property): the
       editor and the text they were made for }
-    NameKinds: TStringList;
+    { upper case name -> 'f', 'r' or 't' }
+    NameKinds: TDictionary<string, Char>;
     NameKindsEditor: TObject;
     { the routines of that editor's unit: their lines (1-based) and their parameters and locals (upper case) }
     LocalStarts, LocalStops: TArray<Integer>;
@@ -231,6 +232,16 @@ begin
 end;
 
 function TIdeCodeInsight.NameKind(AEditor: TCodeEditor; const AName: string): Char;
+
+  { a name of several kinds is a field first, then a routine, then a type }
+  procedure AddName(const AKnown: string; AKind: Char);
+  begin
+    var Key := UpperCase(AKnown);
+    var Had: Char;
+    if not NameKinds.TryGetValue(Key, Had) or (AKind < Had) then
+      NameKinds.AddOrSetValue(Key, AKind);
+  end;
+
 begin
   Result := #0;
   if AEditor = nil then
@@ -239,11 +250,7 @@ begin
   if (NameKindsEditor <> AEditor) or (NameKinds = nil) then
   begin
     if NameKinds = nil then
-    begin
-      NameKinds := TStringList.Create;
-      NameKinds.Sorted := True;
-      NameKinds.Duplicates := dupIgnore;
-    end;
+      NameKinds := TDictionary<string, Char>.Create;
     NameKinds.Clear;
     for var Outline in KnownOutlines(AEditor) do
     begin
@@ -252,16 +259,16 @@ begin
       var IsLibrary := Assigned(UnitOutlines) and UnitOutlines.ContainsValue(Outline);
       for var TypeNode in Outline.Types do
       begin
-        NameKinds.Add(UpperCase(TypeNode.Name) + '=t');
+        AddName(TypeNode.Name, 't');
         if IsLibrary then
           Continue;
         for var Index := 0 to TypeNode.Count - 1 do
         begin
           var Member := TypeNode[Index];
           if Member.Kind = okMethod then
-            NameKinds.Add(UpperCase(Member.Name) + '=r')
+            AddName(Member.Name, 'r')
           else if Member.Kind in [okField, okProperty] then
-            NameKinds.Add(UpperCase(Member.Name) + '=f');
+            AddName(Member.Name, 'f');
         end;
       end;
       if IsLibrary then
@@ -270,7 +277,7 @@ begin
       begin
         var Node := Outline.Root[Index];
         if Node.Kind = okRoutine then
-          NameKinds.Add(UpperCase(Copy(Node.Name, LastDelimiter('.', Node.Name) + 1, MaxInt)) + '=r');
+          AddName(Copy(Node.Name, LastDelimiter('.', Node.Name) + 1, MaxInt), 'r');
       end;
     end;
     { the routines' own names: the parameters (in the heading's brackets), the var part, the inline vars }
@@ -301,9 +308,9 @@ begin
     end;
     NameKindsEditor := AEditor;
   end;
-  var At := NameKinds.IndexOfName(UpperCase(AName));
-  if At >= 0 then
-    Result := NameKinds.ValueFromIndex[At][1];
+  { asked for every word of every paint: looked up, not searched for }
+  if not NameKinds.TryGetValue(UpperCase(AName), Result) then
+    Result := #0;
 end;
 
 function TIdeCodeInsight.IsLocalName(AEditor: TCodeEditor; ALine: Integer; const AName: string): Boolean;
