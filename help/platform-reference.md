@@ -170,13 +170,25 @@ only, never the platform sources:
 lib\win64\        compiled platform units (.ppu/.o), package symbols (.fcp), import libraries
 redist\win64\     run-time packages (rtl_1.fpl, win32_1.fpl, ui_1.fpl, data_1.fpl), copied next to every
                   application; design-time packages (dclvcl_1.fpl), loaded by a design host only
-<project>\out\    the application, its packages, reports
-<project>\out\dcu compiled project units
+<project>\out\<configuration>\        application, packages and reports
+<project>\out\<configuration>\dcu\    compiled project units
+<project>\out\<configuration>\linux64\ Linux output, with its own dcu subfolder
 ```
+
+Configuration names are lowercase in the default output path, for example `out\debug` and
+`out\release`. A project without configurations uses `out\debug`. If set, `outputDir` takes
+precedence for the executable and its runtime files. Linux appends `linux64` to that path.
+Intermediate files stay under the configuration folder. A build that needs separate debug
+units uses `dcu-debug` there.
+
+On the first build with the new layout, lumi detects the previous build stamp and removes
+the old executable and intermediate folders such as `out\dcu`. User files outside those
+intermediate folders remain in place. Separate commands still produce `out\dist`,
+`out\installer`, `out\manual` and `out\sdk`. Linux distribution archives remain in `out\linux64`.
 
 A build compiles only what changed. Project units are compiled again when
 their source or form file changed; all of them when the compiler or the
-platform library changed (`out\dcu\build.stamp`). After changing platform
+platform library changed (for example, `out\debug\dcu\build.stamp`). After changing platform
 sources, run `lumi lib`; a build without the library stops with `LUMI0006`.
 
 The form check runs the built program for a moment, on a desktop of its own:
@@ -225,7 +237,8 @@ uses: it adds packages to the platform itself.
 ### Programs for Linux
 
 `"target": "linux64"` in a `.lumiproj` (or in one of its configurations), or `--target=linux64`, builds a console or server
-program, a library or a package for x86-64 Linux, into `out\linux64`: `Shop`, `libShop.so`. `lumi lib --target=linux64`
+program, a library or a package for x86-64 Linux. The default output folder is `out\<configuration>\linux64`,
+for example `out\release\linux64\Shop` or `out\release\linux64\libShop.so`. `lumi lib --target=linux64`
 builds the platform's packages for it first. There is no `Vcl.*` and no Windows API there: a unit that uses them stops the
 build with `LUMI0102`, which names the unit; leave the code out with `{$IFDEF MSWINDOWS}`. Reports (`report`, `reportdata`), Excel
 (`dataexport`, `dataexcel`, `sheet`) and `ai` are there; a report needs a TrueType font with Hangul on the server, or in
@@ -1551,13 +1564,21 @@ The script comes from the template `data\installer\installer.iss`; one at
 `%LOCALAPPDATA%\Lumi\lumiStudio\installer.iss` is used instead of it, for all
 your projects (a single project keeps its own with `lumi package --eject`).
 
-- **debug information**: a program has its routines and lines inside, compressed (about a tenth of its size), for the error
-  window and the exception report; `"debugInfo": true` (Debug) adds the variables for the debugger. `"debugFile": true`
-  puts all of it in `<name>.dbg` beside the program, which is not handed on: keep the one of each released version. An
-  exception report (`"reportExceptions": true`) of a program without its `.dbg` has addresses;
-  `lumi dbg lines <report.txt> <name.dbg>` writes it with the routines and lines, and refuses a `.dbg` of another build.
-  `"stripSymbols": true` leaves the information out altogether. The same on Linux, where
-  the lines are in the stack an unhandled exception prints.
+- **Method RTTI on Windows**. Under **Project Options > Linking > RTTI**, the default
+  **Automatic (only if the program uses it)** keeps RTTI for public methods only when the program
+  uses a lookup such as `TRttiType.GetMethods`, `TRttiType.GetMethod` or `TypInfo.GetMethodList`.
+  Omitting unused metadata can reduce executable size. **Published members only**
+  (`"publishedRttiOnly": true`) retains method RTTI only for `published` methods even when the
+  program uses those lookups. Leave the setting on Automatic if you discover public methods at runtime.
+- **Debug map**. **Project Options > Linking > Debug map** replaces the two checkboxes and keeps the
+  project keys `debugFile` and `stripSymbols`. **In the output file (compressed)** embeds routine names
+  and line numbers for the error window and exception reports. Both flags default to false.
+  `"debugInfo": true` (Debug) adds variables for the debugger. **In a separate file (.dbg)** (`"debugFile": true`)
+  writes `<name>.dbg` beside the executable. Keep this file for each release. If the program runs
+  without it, exception reports (`"reportExceptions": true`) contain addresses. Run
+  `lumi dbg lines <report.txt> <name.dbg>` to recover routine names and line numbers. The command
+  rejects a `.dbg` from another build. **None** (`"stripSymbols": true`) omits the debug map.
+  On Linux the same settings control line information in stack traces for unhandled exceptions.
 - **dist**: the program's folder (its forms and data, not `dcu\` or `.dbg`),
   the packages and libraries it imports from `bin`, theirs after them, every
   package those name in `requires` (imported or not: a server that loads a

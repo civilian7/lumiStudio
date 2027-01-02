@@ -10,6 +10,43 @@
 | 중단점에서 멈추며 실행 | 실행 > 실행 | F9 |
 | 일반 사용자처럼 실행 | 실행 > 디버깅 없이 실행 | Ctrl+Shift+F9 |
 
+## 빌드 결과 찾기
+
+0.7.0부터 빌드 결과는 프로젝트의 `out` 아래에 구성별로 저장됩니다. 예를 들어 `Shop`을 Debug와 Release로 각각 빌드하면 두 실행 파일이 모두 남습니다.
+
+| 대상 | Debug 또는 구성 없음 | Release |
+|---|---|---|
+| Windows | `out\debug\Shop.exe` | `out\release\Shop.exe` |
+| Linux | `out\debug\linux64\Shop` | `out\release\linux64\Shop` |
+
+프로젝트 파일에 `outputDir`을 지정하면 실행 파일과 런타임 파일은 그 경로에 저장됩니다. Linux는 그 아래에 `linux64`를 추가합니다. 중간 파일은 기본 구성별 경로 아래의 `dcu`에 저장됩니다. 디버그용 유닛을 따로 컴파일할 때는 `dcu-debug`를 사용합니다.
+
+이전 버전에서 빌드한 프로젝트는 첫 빌드 때 기존 빌드 기록을 확인하고 이전 실행 파일과 `out\dcu` 등의 중간 폴더를 정리합니다. 중간 폴더 밖에 있는 사용자 파일은 유지됩니다.
+
+별도 명령으로 생성하는 `out\dist`, `out\installer`, `out\manual`, `out\sdk`는 구성별로 나뉘지 않습니다. [Linux 배포용 압축 파일](linux-programs.md)도 기존 `out\linux64`에 저장됩니다.
+
+## 프로젝트 옵션에서 링커 설정하기
+
+**Ctrl+Shift+F11**로 **프로젝트 옵션**을 열고 **링커**를 선택합니다. 변경할 빌드 구성을 확인하세요.
+
+### 디버그 맵
+
+기존 체크박스 두 개가 **디버그 맵** 하나로 통합되었습니다. 프로젝트 파일의 키는 그대로입니다.
+
+| 설정 | debugFile | stripSymbols | 결과 |
+|---|---|---|---|
+| 결과 파일 안에 (압축) | `false` | `false` | 실행 파일에 루틴 이름과 줄 번호를 압축해 저장합니다. |
+| 별도 파일로 (.dbg) | `true` | `false` | 실행 파일 옆에 같은 이름의 `.dbg` 파일을 만듭니다. |
+| 넣지 않음 | `false` | `true` | 디버그 맵을 생성하지 않습니다. |
+
+별도 파일을 선택했다면 배포 버전별로 `.dbg`를 보관하세요. 예외 보고서에 주소만 표시될 때 같은 빌드의 `.dbg`가 있어야 루틴 이름과 줄 번호를 확인할 수 있습니다.
+
+### RTTI (Windows)
+
+기본값인 **자동 (프로그램이 쓸 때만)**은 프로그램이 `TRttiType.GetMethods`, `TRttiType.GetMethod`, `TypInfo.GetMethodList` 등으로 메서드를 조회할 때만 `public` 메서드의 RTTI를 포함합니다. 사용하지 않는 정보를 제외해 실행 파일 크기를 줄입니다.
+
+**published 멤버만**을 선택하면 프로젝트 파일에 `"publishedRttiOnly": true`가 설정됩니다. 메서드 조회 코드를 사용해도 `published` 메서드의 RTTI만 남습니다. 런타임에 `public` 메서드를 이름으로 찾아 호출하는 앱은 **자동 (프로그램이 쓸 때만)**을 유지하세요.
+
 ## 오류를 한 번 고쳐 보기
 
 1. [버튼 예제](button-event.md)의 연습용 사본에서 `Edit1.Text`를 `EditMissing.Text`로 바꿉니다. 구문 검사는 저장을 동반하므로 원본은 그대로 두세요.

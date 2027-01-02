@@ -28,7 +28,7 @@ It has the packages `rtl`, `dbrtl`, `dbsql`, `compress`, `net`, `nettls`, `netht
 
 ## What is built
 
-The result is in `out\linux64`, or in `linux64` below the project's `outputDir`, apart from what is built for Windows.
+Linux builds go to `out\<configuration>\linux64`. Debug uses `out\debug\linux64` and Release uses `out\release\linux64`. A project without configurations uses the Debug path. If the project sets `outputDir`, the executable and libraries go into its `linux64` subfolder.
 
 | Project | Windows | Linux |
 |---|---|---|
@@ -36,7 +36,7 @@ The result is in `out\linux64`, or in `linux64` below the project's `outputDir`,
 | Library | `Adder.dll` | `libAdder.so` |
 | Package | `core.fpl` | `libcore.so` |
 
-With `"runtimePackages": true` the platform's packages it needs (`.so`) are put beside the program. Copy the files of `out\linux64`, without its `dcu` folder, into one folder. Files copied from Windows may lack the right to be executed.
+With `"runtimePackages": true`, the required platform packages (`.so`) are placed beside the executable. Copy the executable, libraries and data files from the Linux build folder into one directory. Exclude the intermediate folders `dcu` and `dcu-debug`. Files copied from Windows may lack execute permission.
 
 ```sh
 chmod +x Shop
