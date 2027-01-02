@@ -200,6 +200,9 @@ end;
 
 procedure TTaskBoardExpert.ShowBoard;
 begin
+  { a call with arguments does not ask the command's ContextPredicate }
+  if ProjectFolder = '' then
+    raise ECommandError.Create('no project open: ide.openFolder first');
   if FWindow = nil then
   begin
     FWindow := TTaskBoardWindow.Create(nil);
@@ -282,11 +285,18 @@ end;
 
 procedure TTaskBoardExpert.AddCommands;
 begin
-  AddCommand('tasks.show', 'Task Board', '작업 보드(&X)', 'check-outline',
+  var Show := AddCommand('tasks.show', 'Task Board', '작업 보드(&X)', 'check-outline',
     procedure(ACall: TCommandCall)
     begin
       ShowBoard;
     end);
+  { as the IDE's own project commands. Not project.info: it goes through the project's files, and a menu asks this each time
+    it opens }
+  Show.ContextPredicate := function: Boolean
+    begin
+      var Information := FindCommand('project.information');
+      Result := (Information = nil) or Information.IsAvailable;
+    end;
 
   AddCommand('tasks.list', 'Tasks: List', '작업: 목록', '',
     procedure(ACall: TCommandCall)

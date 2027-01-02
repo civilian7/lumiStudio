@@ -199,10 +199,14 @@ def windows():
 
 
 def work_through():
-    check('the menu: in Project', in_menu('tools') is None and in_menu(), in_menu())
+    # the IDE may have opened the project of the last time
+    result('file.closeAll')
+    check('the menu: in Project, off without a project', in_menu('tools') is None and in_menu() and not in_menu()['enabled'], in_menu())
+    check('the board does not open without a project', refused('tasks.show') != '')
     said = refused('tasks.list')
     check('without a project', 'no project open' in said, said)
     result('ide.openFolder', {'path': str(sums)})
+    check('the menu: on with a project', in_menu()['enabled'], in_menu())
     check('no tasks yet, no folder made', tasks_of() == [] and not (sums / 'backlog').exists())
     made = result('tasks.create', {'title': 'Sum adds', 'description': 'It subtracts.', 'priority': 'high', 'labels': ['bug'],
                                    'criteria': ['1 + 2 is 3', 'its test passes']})
