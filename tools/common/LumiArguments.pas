@@ -348,8 +348,8 @@ const
       Usage: '<.dproj|.dfm|folder> --out=<new folder> [--check] [--adapters] [--codepage=n] [--json] | --list'),
     (Command: 'sqlmapper'; Action: ''; Options: ''; Least: 1; Most: 2;
       Usage: '<folder> [out.xml]'),
-    (Command: 'ide'; Action: 'commands'; Options: 'kind:'; Least: 0; Most: 0;
-      Usage: '[--kind K]'),
+    (Command: 'ide'; Action: 'commands'; Options: 'kind:'; Least: 0; Most: 1;
+      Usage: '[text] [--kind K]'),
     (Command: 'ide'; Action: 'call'; Options: 'kind:'; Least: 1; Most: -1;
       Usage: '<command> [args JSON | name=value ...] [--kind K]'),
     (Command: 'mcp'; Action: ''; Options: 'pid: kind:'; Least: 0; Most: 0;

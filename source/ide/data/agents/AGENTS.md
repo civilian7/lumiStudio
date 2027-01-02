@@ -108,8 +108,8 @@ One property a line, except in a collection item. `true` and `false` are written
 
 ## Tests
 
-Logic that needs no screen goes in its own unit, with a test project: `lumi new $(Name)Tests --kind=test`
-beside this folder, and add this folder to `paths` in its `.lumiproj`.
+Logic that needs no screen goes in its own unit, with a test project. If this folder has `tests\`, that is it.
+Otherwise: `lumi new $(Name)Tests --kind=test` beside this folder, and add this folder to `paths` in its `.lumiproj`.
 <!-- end -->
 <!-- only: test -->
 
