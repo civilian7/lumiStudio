@@ -90,7 +90,7 @@ function selectCurrent() {
   nodes.get(ns)();
   nodes.get(ns + "/" + letter(current))?.();
   nodes.get(href(current, "top"))?.();
-  const target = location.hash.slice(1);
+  const target = location.hash.slice(1).split(":")[0];
   let owner = "";
   let selected = "top";
   while (target && map[owner]) {
@@ -208,3 +208,107 @@ addEventListener("keydown", e => {
     query.focus();
   }
 });
+
+
+const pageTitle = document.querySelector("main h1");
+const unitPage = $("unit-page");
+let activePage = unitPage;
+function listings(id) {
+  const groups = new Map(), visited = new Set(), seen = new Set();
+  let u = current, owner = id;
+  while (owner && !visited.has(href(u, owner))) {
+    visited.add(href(u, owner));
+    for (const [name, anchor, kind, access, description] of units[u][2][owner] || []) {
+      const key = kind + ":" + name.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      if (!groups.has(kind)) groups.set(kind, []);
+      groups.get(kind).push({name, u, anchor, access, description, inherited: owner !== id || u !== current});
+    }
+    const base = units[u][3][owner];
+    if (!base) break;
+    [u, owner] = base;
+  }
+  return groups;
+}
+function memberList(article, id, kind, rows) {
+  const section = element("section", "");
+  section.id = "listing";
+  section.append(link(current, id, "↑ " + article.dataset.title));
+  const form = element("div", "");
+  form.className = "filters";
+  function checkbox(text) {
+    const label = element("label", text);
+    const check = document.createElement("input");
+    check.type = "checkbox";
+    check.checked = true;
+    label.prepend(check);
+    form.append(label);
+    return check;
+  }
+  const inherited = checkbox("상속 멤버"), protectedBox = checkbox("protected");
+  const table = document.createElement("table");
+  const head = table.createTHead().insertRow();
+  for (const label of ["이름", "접근 수준", "설명"]) head.append(element("th", label));
+  const body = table.createTBody();
+  for (const item of rows.sort((a,b) => a.name.localeCompare(b.name))) {
+    const tr = body.insertRow();
+    const name = tr.insertCell();
+    name.append(link(item.u, item.anchor, item.name));
+    if (item.inherited) {
+      tr.classList.add("inherited");
+      name.append(element("small", "상속"));
+    }
+    if (item.access.includes("protected")) tr.classList.add("protected");
+    tr.insertCell().textContent = item.access || "—";
+    tr.insertCell().textContent = item.description;
+  }
+  const empty = element("p", "표시할 멤버가 없습니다.");
+  function filter() {
+    for (const tr of body.rows) {
+      tr.hidden = (!inherited.checked && tr.classList.contains("inherited")) ||
+        (!protectedBox.checked && tr.classList.contains("protected"));
+    }
+    empty.hidden = !!body.querySelector("tr:not([hidden])");
+  }
+  form.onchange = filter;
+  filter();
+  section.append(form, table, empty);
+  pageTitle.after(section);
+}
+function showTopic() {
+  if (!unitPage) return;
+  $("listing")?.remove();
+  $("categories")?.remove();
+  activePage.hidden = true;
+  const [id, category] = location.hash.slice(1).split(":");
+  const target = $(id);
+  activePage = target?.matches("article[data-title]") ? target : unitPage;
+  const groups = activePage === unitPage ? new Map() : listings(id);
+  const title = activePage.dataset.title || units[current][0];
+  pageTitle.textContent = title;
+  if (groups.has(category)) {
+    pageTitle.textContent += " " + labels[category];
+    memberList(activePage, id, category, groups.get(category));
+  } else {
+    activePage.hidden = false;
+    for (const table of activePage.querySelectorAll(".meta")) {
+      const headers = table.querySelectorAll("th");
+      table.querySelectorAll("td").forEach((td, i) => td.dataset.label = headers[i].textContent);
+    }
+    if (groups.size) {
+      const bar = element("nav", "");
+      bar.id = "categories";
+      for (const k of new Set(["method","property","event","field",...groups.keys()])) {
+        if (groups.has(k)) bar.append(link(current, id + ":" + k, labels[k]));
+      }
+      activePage.querySelector("nav").after(bar);
+    }
+  }
+  document.title = pageTitle.textContent + " – RTL/VCL";
+  window.scrollTo(0, 0);
+}
+addEventListener("hashchange", showTopic);
+showTopic();
+const topLink = document.querySelector("header a:last-child");
+topLink.onclick = e => { e.preventDefault(); window.scrollTo(0, 0); };

@@ -1,5 +1,6 @@
 """Regression checks for the compiled extractor and the generated site."""
 from pathlib import Path
+import json
 from tempfile import TemporaryDirectory
 import re
 import unittest
@@ -65,6 +66,11 @@ end."""
             self.assertEqual(page.read_text(), "Local edits")
 
     def test_site(self):
+        buttons = (g.SITE / "u-vcl.buttons.html").read_text(encoding="utf-8")
+        overview = buttons.split('id="tbutton"', 1)[1].split("</article>", 1)[0]
+        self.assertIn('data-title="Vcl.Buttons.TButton"', overview)
+        self.assertIn('u-vcl.base.controls.html#tsurfacecontrol', overview)
+        self.assertNotIn('id="tbuttoncontrol.onclick"', overview)
         ids = {}
         links = set()
         for path in g.SITE.glob("*.html"):
@@ -73,9 +79,17 @@ end."""
             ids[path.name] = set(anchors)
             self.assertEqual(len(anchors), len(ids[path.name]), path)
             links.update(re.findall('href="([^"#]+)#([^"]+)"', html))
-        self.assertIn(("u-vcl.buttons.html", "tbuttoncontrol.onclick"), links)
-        self.assertIn(("u-system.classes.html", "tstrings.add"), links)
-        self.assertIn(("u-system.sysutils.html", "trystrtoint"), links)
+        # Member links are now built from the shared search and navigation index.
+        script = (g.SITE / "symbols.js").read_text(encoding="utf-8")
+        _, units, _ = json.loads(script.split(" = ", 1)[1].rstrip(";\n"))
+        for unit, (_, _, groups, bases) in units.items():
+            for rows in groups.values():
+                links.update((f"u-{unit}.html", row[1]) for row in rows)
+            links.update((f"u-{u}.html", anchor) for u, anchor, _ in bases.values())
+        self.assertEqual(units["vcl.buttons"][3]["tbutton"][1], "tcustombutton")
+        self.assertIn("tbuttoncontrol.onclick", ids["u-vcl.buttons.html"])
+        self.assertIn("tstrings.add", ids["u-system.classes.html"])
+        self.assertIn("trystrtoint", ids["u-system.sysutils.html"])
         for filename, anchor in links:
             self.assertIn(anchor, ids[filename], filename)
 
