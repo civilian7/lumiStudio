@@ -8,6 +8,7 @@ uses
   Winapi.Windows,
   Winapi.Messages,
   Winapi.UxTheme,
+  Win32.UI.HiDpi,
   System.SysUtils,
   System.Types,
   System.UITypes,
@@ -234,7 +235,14 @@ begin
   Chk.IsTrue(StyleServices.GetElementSize(FDrawn.Canvas.Handle, Details, esActual, Plain), 'a size');
   Chk.AreEqual(13, Plain.cx, 'the check box of Windows at 96');
   Chk.IsTrue(StyleServices.GetElementSize(FDrawn.Canvas.Handle, Details, esStretch, Double, 192), 'at 192');
-  Chk.IsTrue(Double.cx >= 24, 'larger: ' + IntToStr(Double.cx));
+  Chk.IsTrue(Double.cx > Plain.cx, 'larger: ' + IntToStr(Double.cx));
+  { how much larger is up to Windows: its theme has pictures of a few sizes (13, 20, 26...) and not always all of them }
+  var Theme := OpenThemeDataForDpi(0, 'Button', 192);
+  var Expected: TSize;
+  Chk.IsTrue(Succeeded(GetThemePartSize(Theme, FDrawn.Canvas.Handle, Details.Part, Details.State, nil, TS_DRAW, Expected)),
+    'asked of Windows');
+  CloseThemeData(Theme);
+  Chk.AreEqual(Expected.cx, Double.cx, 'what Windows says for 192');
   Chk.IsTrue(StyleServices.GetElementSize(FDrawn.Canvas.Handle, Details, Rect(0, 0, 100, 40), esActual, InRect),
     'in a rectangle');
   Chk.AreEqual(13, InRect.cx, 'the same');
