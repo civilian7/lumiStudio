@@ -33,6 +33,29 @@ Press **Ctrl+Shift+F11** to open **Project Options**. Select **Linking** and che
 
 Keep the separate `.dbg` file for each release. If an exception report contains only addresses, you need the file from that exact build to recover routine names and line numbers.
 
+### Compress executable (UPX)
+
+To reduce the size of a Win64 executable, select a build configuration under **Project Options > Linking** and set **Compress executable (UPX)**. For example, set `"compressProgram": "normal"` only in Release to leave other configurations at their defaults.
+
+| IDE setting | `compressProgram` value in .lumiproj |
+|---|---|
+| Off (default) | Omit the key |
+| Fast | `"fast"` |
+| Normal | `"normal"` |
+| Maximum (slower start) | `"best"` |
+
+After the build checks, `bin\lumiUPX.exe` packs the Win64 `.exe` immediately before `postBuild`. Packages, libraries, Linux targets, tests and builds using `--debug` skip this step. Selecting the **Debug configuration** alone does not pass the `--debug` flag.
+
+**Before deployment**, archive the matching `.dbg` beside the executable for each release. Packing moves debug information into this separate file regardless of `debugFile`. With `"stripSymbols": true`, no `.dbg` is generated. Recovering line numbers from an exception report requires the file from that exact build.
+
+In a Debug build of the customer management sample, **Normal** reduced the executable from 12.0 MB to 3.3 MB. Memory use increased by about 12 MB and the first window appeared about 20 ms later. **Maximum** increased startup time further. The LZMA-compressed installer barely changed in size. Results vary by application and environment. Test before deployment because antivirus software may flag packed executables.
+
+| Diagnostic | Action |
+|---|---|
+| `LUMI0013` error | Check the value against the table above. Omit the key to disable packing. |
+| `LUMI0023` error | Check for `bin\lumiUPX.exe`. A missing tool stops the build. |
+| `LUMI0023` warning | Read the message for the reason UPX could not pack the program. The executable remains uncompressed. |
+
 ### RTTI on Windows
 
 The default, **Automatic (only if the program uses it)**, keeps RTTI for public methods only when the program uses a lookup such as `TRttiType.GetMethods`, `TRttiType.GetMethod` or `TypInfo.GetMethodList`. Omitting unused metadata reduces executable size.

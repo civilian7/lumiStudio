@@ -1585,6 +1585,16 @@ your projects (a single project keeps its own with `lumi package --eject`).
   `lumi dbg lines <report.txt> <name.dbg>` to recover routine names and line numbers. The command
   rejects a `.dbg` from another build. **None** (`"stripSymbols": true`) omits the debug map.
   On Linux the same settings control line information in stack traces for unhandled exceptions.
+- **Executable compression**. Under **Project Options > Linking > Compress executable (UPX)**,
+  choose Fast, Normal or Maximum. In the `.lumiproj`, set `compressProgram` to `"fast"`, `"normal"`
+  or `"best"` per configuration. Omit the key for the default, Off. After all build checks and
+  immediately before `postBuild`, `bin\lumiUPX.exe` (unmodified UPX 5.3.1) packs Win64 executables.
+  Packages, libraries, Linux targets, tests and builds with `--debug` skip packing.
+  Packing overrides `debugFile` and writes a separate `.dbg` unless `stripSymbols` is true.
+  Keep the matching file for each release to recover line numbers. An invalid level raises
+  `LUMI0013`. A missing tool stops the build with `LUMI0023`. If UPX cannot pack the executable,
+  `LUMI0023` is a warning and the executable remains uncompressed. See [Build and run](build-run.md)
+  for sample measurements, startup and memory costs, installer size and antivirus considerations.
 - **dist**: the program's folder (its forms and data, not `dcu\` or `.dbg`),
   the packages and libraries it imports from `bin`, theirs after them, every
   package those name in `requires` (imported or not: a server that loads a
