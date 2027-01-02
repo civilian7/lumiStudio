@@ -95,7 +95,8 @@ type
 
     procedure StyleTextChanged; override;
     /// <summary>
-    ///   If <see cref="AutoSize"/> is on, resets the bounds to fit the caption size.
+    ///   If <see cref="AutoSize"/> is on, resets the bounds to fit the caption size. Does nothing while the form file
+    ///   is read: an <c>AutoSize = false</c> may still follow.
     /// </summary>
     /// <remarks>
     ///   Warning: measuring is done with the same engine as drawing (the shared D2D measuring canvas) —
@@ -112,6 +113,7 @@ type
     function  AutoSizePadWidth: Integer; virtual;
     /// <summary>After the window is created, performs the auto size fitting deferred from the constructor.</summary>
     procedure CreateWnd; override;
+    /// <summary>Fits the label now that its form file is read: <see cref="AdjustBounds"/> does nothing before.</summary>
     procedure Loaded; override;
   public
     /// <summary>
@@ -153,7 +155,8 @@ type
   published
     /// <summary>Horizontal caption alignment.</summary>
     property Alignment: TAlignment read FAlignment write SetAlignment default taLeftJustify;
-    /// <summary>Whether to fit the control bounds to the caption size automatically.</summary>
+    /// <summary>Whether to fit the control bounds to the caption size automatically. The left edge stays; the right one
+    ///   does when <c>Alignment</c> and the reading direction put the text there.</summary>
     property AutoSize: Boolean read FAutoSize write SetAutoSz default True;
     /// <summary>
     ///   Text to show. If <see cref="LangKey"/> is set, it is overwritten on language switch.
@@ -198,6 +201,8 @@ type
     function  AutoSizePadWidth: Integer; virtual;
     /// <summary>After the parent is attached, performs the auto size fitting deferred for lack of a parent.</summary>
     procedure SetParent(AParent: TWinControl); override;
+    /// <summary>Same as <see cref="TCustomWindowedLabel.Loaded"/>.</summary>
+    procedure Loaded; override;
   public
     /// <summary>
     ///   During design, <see cref="AutoSize"/> is applied when changing bounds too — the size the designer shows must
@@ -235,7 +240,8 @@ type
   published
     /// <summary>Horizontal caption alignment.</summary>
     property Alignment: TAlignment read FAlignment write SetAlignment default taLeftJustify;
-    /// <summary>Whether to fit the control bounds to the caption size automatically.</summary>
+    /// <summary>Whether to fit the control bounds to the caption size automatically. The left edge stays; the right one
+    ///   does when <c>Alignment</c> and the reading direction put the text there.</summary>
     property AutoSize: Boolean read FAutoSize write SetAutoSz default True;
     /// <summary>
     ///   Text to show. If <see cref="LangKey"/> is set, it is overwritten on language switch.
@@ -840,6 +846,16 @@ begin
   end;
 end;
 
+{ the Left that keeps a label's edge in place when it becomes AWidth wide: the right edge if the text is at the right
+  (right to left swaps the sides), else the left one - for centred text too }
+function FittedLeft(ALabel: TCustomWinControl; AAlignment: TAlignment; ARightToLeft: Boolean; AWidth: Integer): Integer;
+begin
+  Result := ALabel.Left;
+  var AtRight := if ARightToLeft then taLeftJustify else taRightJustify;
+  if AAlignment = AtRight then
+    Inc(Result, ALabel.Width - AWidth);
+end;
+
 {$REGION 'TCustomWindowedLabel'}
 
 constructor TCustomWindowedLabel.Create(AOwner: TComponent);
@@ -879,17 +895,9 @@ begin
   end;
 end;
 
-{ where a label starts once AutoSize makes it AWidth wide: text at the right keeps the right edge (Delphi) }
-function FittedLeft(AControl: TSurfaceControl; AAlignment: TAlignment; AWidth: Integer): Integer;
-begin
-  var AtRight := if AControl.UseRightToLeftAlignment then taLeftJustify else taRightJustify;
-  Result := AControl.Left + (if AAlignment = AtRight then AControl.Width - AWidth else 0);
-end;
-
 procedure TCustomWindowedLabel.AdjustBounds;
 begin
-  { while a form file is read, AutoSize = false may still follow: Loaded measures, as in Delphi }
-  if (csLoading in ComponentState) or not FAutoSize or (Caption = '') then
+  if not FAutoSize or (Caption = '') or (csLoading in ComponentState) then
   begin
     Exit;
   end;
@@ -920,7 +928,7 @@ begin
       LHeight := ScreenTextHeight(LFont, LText);
     end;
 
-    SetBounds(FittedLeft(Self, FAlignment, LWidth), Top, LWidth, LHeight);
+    SetBounds(FittedLeft(Self, FAlignment, UseRightToLeftAlignment, LWidth), Top, LWidth, LHeight);
   finally
     LFont.Free;
   end;
@@ -1066,7 +1074,7 @@ end;
 
 procedure TCustomGraphicLabel.AdjustBounds;
 begin
-  var LText := if FAutoSize then MeasureCaption else '';
+  var LText := if FAutoSize and not (csLoading in ComponentState) then MeasureCaption else '';
   if LText = '' then
   begin
     Exit;
@@ -1104,7 +1112,7 @@ begin
       LHeight := ScreenTextHeight(LFont, LText);
     end;
 
-    SetBounds(FittedLeft(Self, FAlignment, LWidth), Top, LWidth, LHeight);
+    SetBounds(FittedLeft(Self, FAlignment, UseRightToLeftAlignment, LWidth), Top, LWidth, LHeight);
   finally
     LFont.Free;
   end;
@@ -1125,6 +1133,13 @@ begin
   begin
     AdjustBounds;
   end;
+end;
+
+procedure TCustomGraphicLabel.Loaded;
+begin
+  inherited;
+
+  AdjustBounds;
 end;
 
 procedure TCustomGraphicLabel.CMFontChanged(var AMsg: TMessage);
@@ -1244,7 +1259,6 @@ procedure TCustomLabel.Loaded;
 begin
   inherited;
 
-  AdjustBounds;
   { the control's place is known now }
   PlaceByControl;
 end;
@@ -1620,23 +1634,25 @@ end;
 
 procedure TCustomLabel.AdjustBounds;
 begin
+  if not FAutoSize or (csLoading in ComponentState) then
+    Exit;
+
   { the text is a descendant's to draw: so is its size (Delphi) }
-  if FAutoSize and DrawsItsText then
+  if DrawsItsText then
   begin
-    if [csReading, csLoading, csDestroying] * ComponentState <> [] then
+    if [csReading, csDestroying] * ComponentState <> [] then
       Exit;
     var Box := ClientRect;
     PrepareTextCanvas;
     DoDrawText(Box, DrawTextFlags or DT_CALCRECT);
     if not FWordWrap then
-      SetBounds(FittedLeft(Self, FAlignment, Box.Right), Top, Box.Right, Box.Bottom)
+      SetBounds(FittedLeft(Self, FAlignment, UseRightToLeftAlignment, Box.Right), Top, Box.Right, Box.Bottom)
     else if not (Align in [alClient, alLeft, alRight]) then
       SetBounds(Left, Top, Width, Box.Bottom);
     Exit;
   end;
 
-  { while a form file is read, AutoSize = false may still follow: Loaded measures, as in Delphi }
-  if (csLoading in ComponentState) or not FAutoSize or (GetLabelText = '') then
+  if GetLabelText = '' then
   begin
     Exit;
   end;
@@ -1719,7 +1735,8 @@ begin
   var LSize := RichTextSize(GetLabelText, 0,
     RichTextStyle(Theme('text'), Font.Name, Font.Size, SLang('system.font.mono')),
     CurrentPPI);
-  SetBounds(FittedLeft(Self, FAlignment, LSize.cx + 2), Top, LSize.cx + 2, LSize.cy);
+  var LWidth := LSize.cx + 2;
+  SetBounds(FittedLeft(Self, FAlignment, UseRightToLeftAlignment, LWidth), Top, LWidth, LSize.cy);
 end;
 
 function TCustomLabel.AutoSizePadWidth: Integer;
