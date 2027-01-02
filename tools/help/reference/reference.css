@@ -1,0 +1,22 @@
+:root { font: 16px/1.65 "Segoe UI", "Malgun Gothic", sans-serif; color: #20364a; scroll-padding-top: 5rem; }
+body { margin: 0; }
+header { position: sticky; top: 0; background: #0a5a8a; padding: .8rem 5%; }
+header a { color: white; }
+main { max-width: 940px; margin: auto; padding: 1rem 5% 6rem; overflow-wrap: anywhere; }
+a, summary { color: #006199; text-underline-offset: .2rem; }
+summary { cursor: pointer; }
+nav { display: flex; flex-wrap: wrap; gap: .35rem 1rem; margin: .7rem 0; }
+h2 { margin-top: 3rem; border-top: 1px solid #bcd1dc; padding-top: .8rem; }
+h3, h4 { margin-bottom: .25rem; }
+small { color: #526578; }
+pre { background: #eef5fa; padding: .8rem; margin: .3rem 0; }
+.doc, pre { white-space: pre-wrap; }
+:target:not(main) { color: #006199; background: #e4f3ff; }
+input { padding: .6rem; font: inherit; width: 100%; }
+#results { display: grid; }
+@media (prefers-color-scheme: dark) {
+  :root { color: #edf4fc; background: #172331; }
+  pre { background: #25384b; }
+  small { color: #b6c4d5; }
+  a, summary { color: #96d7ff; }
+}

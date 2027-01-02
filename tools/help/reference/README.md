@@ -1,16 +1,28 @@
-# RTL/VCL API 레퍼런스 설계
+# RTL/VCL 레퍼런스 자동 생성
 
-이 폴더는 0.7.0 이후 소스 주석 기반 자동 생성을 준비하는 시안이다. 배포 도움말과 분리한다. 클래스별 문서를 수기로 관리하지 않는다.
-
-## 미리보기
-
-lumi 저장소 루트에서 도움말 빌드로 만든 Python 환경과 설치된 lumi CLI를 사용한다.
+저장소 루트에서 실행한다. Python 3.10 이상과 MoonCompiler Win64 툴체인이 필요하다. `out/tools/tools.cfg`가 없으면 먼저 `.\build-tools.ps1 -SkipLib`를 실행한다.
 
 ```powershell
-.\out\help\venv\Scripts\python.exe -B tools\help\reference\preview.py
+# Generate once
+pwsh -File tools/help/reference/build.ps1
+# Rebuild after source changes until Ctrl+C
+pwsh -File tools/help/reference/build.ps1 -Watch
+# Verify the generated site without writing pages
+pwsh -File tools/help/reference/build.ps1 -Check
+# Run after the first build
+python -B tools/help/reference/test_reference.py
 ```
 
-결과는 `out/scratch/rtl-vcl-reference/index.html`이다. 인터넷 연결 없이 열린다. 소스 주석과 시그니처는 실행 시점의 `lumi api --json --examples=0`에서 읽는다. 번역하지 않은 영문 주석을 그대로 표시한다. 시안은 선택한 클래스만 상속 목록에 포함하며 상세 링크는 세 가지 조회 사례에만 제공한다.
+결과는 `out/reference/site/index.html`이다. 상단 검색창에 유닛, 타입 또는 멤버 이름을 입력한다. 검색 결과는 정확히 일치하는 이름을 우선해 최대 100개까지 표시한다. 배포용 도움말과 수기로 작성한 가이드는 변경하지 않는다.
+
+## 생성과 갱신
+
+- `ExtractReference.pas`는 IDE의 Insight.Outline과 Insight.Docs로 소스의 interface 영역을 읽는다. private과 strict private 멤버는 제외한다. 선언 요약, 접근 수준, 주석, 소스 행 번호를 추출한다. 이벤트는 IDE와 같은 On 접두사 규칙으로 분류한다.
+- `generate.py`는 source 아래 rtl, system, data, vcl, report의 .pas 파일을 순회한다. linux와 tools 폴더는 제외한다. 본문은 소스 주석의 언어를 유지한다. 조건부 컴파일과 include를 완전히 해석하지 않으므로 설치 버전의 API와 다를 수 있다.
+- 유닛별 HTML에서 클래스와 멤버로 이동한다. 같은 이름의 오버로드는 한 위치에 모은다. 같은 유닛 또는 이름이 유일한 기본 클래스에서 상속 계층을 연결한다. 이름이 모호하거나 제네릭 타입을 해석할 수 없으면 연결을 중단한다.
+- 감시 모드는 3초마다 파일 목록과 수정 시각을 확인한다. 변경을 감지하면 상속 관계를 포함해 전체를 다시 분석하고, 결과가 바뀐 파일만 교체한다. 브라우저에서 새로 고침하면 변경을 확인할 수 있다.
+- generated.json에 직전 생성 파일의 해시를 기록한다. 사라진 유닛은 이전 생성본과 동일할 때만 정리한다. 직접 수정한 파일과 충돌하면 갱신을 중단한다. 수정 내용을 별도로 보관한 뒤 원문 주석이나 가이드에 반영한다. -Check는 결과가 오래되었거나 충돌하면 실패한다.
+- 기존 preview.py와 preview.html.j2는 개별 CLI 조회를 시험한 초기 시안이다. 자동 생성에는 사용하지 않는다.
 
 ## 제안 목차
 
@@ -39,11 +51,6 @@ Embarcadero RAD Studio Athens의 탐색 구조를 참고한다. 설명과 코드
 
 속성은 타입, 읽기·쓰기 가능 여부, 기본값과 저장 조건을 표시한다. 전역 루틴은 타입 대신 유닛으로 돌아간다. 빈 항목은 생략한다. Delphi와 다른 동작과 주의 사항은 본문에서 별도로 강조한다. 문법 비교가 필요하면 각 언어의 코드 블록을 세로로 배치한다.
 
-## 정식 생성 전 확인할 사항
+## 배포 도움말 통합 전 확인할 사항
 
-1. 전체 유닛과 공개 심벌을 일괄 추출한다. 현재 CLI의 개별 조회만으로 전체 목록을 확정할 수 없다. 접근 수준, 패키지, 필드, 선언 원문과 재공개 여부를 추출기에 추가한다. 축약 시그니처에서 누락된 정보를 추측하지 않는다.
-2. 정식 문서 키는 유닛을 포함한 전체 이름으로 만든다. Pascal 식별자는 대소문자를 구분하지 않는다. 제네릭 인수 개수와 멤버 종류를 구분하고 오버로드는 한 페이지 안에 시그니처별 앵커를 둔다. 소스 줄 번호는 문서 키에 넣지 않는다.
-3. 상속 멤버는 최초 선언과 재정의·재공개를 구분한다. TButton.OnClick 조회 결과에는 여러 클래스가 있다. 시안은 TButtonControl의 설명을 보여 준다. 정식 F1에서는 현재 타입과 선언 위치를 함께 표시한다.
-4. 한영 템플릿과 번역 데이터를 분리한다. 소스 주석 변경 시 번역 검토 대상을 표시한다. 검토된 예제만 연결한다. 번역 누락과 주석 누락은 빌드 보고서에서 구분한다.
-5. 생성 파일은 out/help 아래 언어별 스테이징 폴더에 넣고 기존 MkDocs 빌드에 연결한다. API 인덱스, 검색, F1에서 같은 문서 키를 사용한다. 생성 전후 일반 가이드 링크와 오프라인 검색을 검사한다.
-6. 최소 검증 사례는 TStrings.Add의 두 시그니처, TButton에서 상속 이벤트로 이동, System.SysUtils.TryStrToInt의 유닛 복귀다. 중복 ID, 깨진 링크, 절대 소스 경로 노출을 검사한다.
+빌드 프로필별 유닛·패키지 필터, 선언 원문, 재공개와 오버라이드 구분, 번역 검토, 예제 검증을 추가한다. F1과 도움말 검색에 같은 문서 키를 사용하고, 한국어 및 영어 가이드에서 생성된 문서로 연결한다. 기존 가이드의 이미지와 링크는 유지한다.
