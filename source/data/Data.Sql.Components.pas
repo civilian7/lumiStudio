@@ -42,6 +42,11 @@ resourcestring
   SDbConnectionProviderFactoryNotRegistered = 'TDatabase: dialect 에 등록된 provider factory 없음: %s';
   STransactionAlreadyActive = '이미 트랜잭션이 활성입니다(중첩 트랜잭션은 세이브포인트를 사용하십시오)';
   SNoActiveTransaction = '활성 트랜잭션이 없습니다';
+  SSchemaFailed = 'TDatabase.Schema 를 실행하지 못했습니다. %s';
+  SSchemaTransactionOpen = '새 데이터베이스를 만드는 트랜잭션이 COMMIT 없이 끝났습니다(Schema, OnCreateDatabase)';
+  SSchemaFileNotMade = '데이터베이스 파일 "%s" 을(를) 만들지 못했습니다. %s';
+  SSchemaFileInUse = '만들던 파일이 아직 열려 있습니다. OnCreateDatabase 에서 연 데이터셋은 그 안에서 닫으십시오';
+  SSchemaNotAtDesignTime = '데이터베이스 파일 "%s" 이(가) 없습니다. 이 파일은 프로그램을 실행할 때 Schema 로 만들어집니다';
   SMacroNotFound = '매크로 "%s" 없음';
   SMapperActiveXmlAndStatementIdBothEmpty = 'Mapper.Active=True 인데 Xml/StatementId 둘 다 비어 있습니다';
   SMapperDuplicateStatement = 'statement id "%s" 가 두 번 있습니다';
@@ -306,6 +311,11 @@ type
     FUserName: string;
     FPool: TDBPool;
     FPooling: TPoolingOptions;
+    FSchema: TStrings;
+    FOnCreateDatabase: TNotifyEvent;
+    { the file a new database is made in, under a name of its own until it is complete; '' otherwise }
+    FFileInMaking: string;
+    FIsSchemaRunning: Boolean;
     FRaiseOnDecimalLoss: Boolean;
     FIsDecimalLossSet: Boolean;    { set by the program or the form file — if True, also checked when reading }
     FEnableBCD: Boolean;
@@ -341,7 +351,12 @@ type
     procedure SetParams(AValue: TStrings);
     procedure SetPool(AValue: TDBPool);
     procedure SetPooling(AValue: TPoolingOptions);
+    procedure SetSchema(AValue: TStrings);
     procedure CheckTransactionFree;
+    procedure OpenOwnPool(const AURI, ADialect, APassword: string; const AConfig: TConnectionPoolConfig);
+    function  MakesDatabase: Boolean;
+    procedure RunSchema;
+    procedure MakeMissingFile(const AURI, APassword: string);
   private
     { used by the IRowBatch of TCustomQuery. While held, Commit and Rollback raise; closing the connection releases it. }
     property  TransactionHeld: Boolean read FTxHeld write FTxHeld;
@@ -503,7 +518,8 @@ type
     /// <summary>
     ///   Other settings passed to the driver, one <c>name=value</c> per line. E.g. PostgreSQL, MySQL
     ///   <c>sslmode=require</c>; SQL Server, ODBC <c>driver=ODBC Driver 18 for SQL Server</c>,
-    ///   <c>trusted_connection=yes</c>.
+    ///   <c>trusted_connection=yes</c>. SQLite <c>CreateDatabase=true</c> is for this component: a missing file is made
+    ///   with <c>Schema</c>.
     /// </summary>
     property Params: TStrings read FParams write SetParams;
     /// <summary>
@@ -575,6 +591,27 @@ type
     ///   Write <c>round(..., 0)</c> in the SQL.</para>
     /// </remarks>
     property RaiseOnDecimalLoss: Boolean read FRaiseOnDecimalLoss write SetRaiseOnDecimalLoss stored FIsDecimalLossSet nodefault;
+    /// <summary>
+    ///   SQL script that makes the tables of a new SQLite database. Opening runs it, and makes the file and its
+    ///   folder, when <c>Params</c> has <c>CreateDatabase=true</c> and the file is not there.
+    /// </summary>
+    /// <remarks>
+    ///   Without the option or the script a missing file is made without tables. Not for the other databases.
+    ///   Not run for a file that is there, even an empty one: changing the tables of an existing file is up to the
+    ///   program. Separate statements with <c>;</c>, triggers included. The file gets its name only after the script
+    ///   and <c>OnCreateDatabase</c> are done: when either raises, opening raises and no file is left.
+    ///   <c>:memory:</c> runs it at every open, on a database of its own. The form designer makes no file.
+    ///   <para>Many rows go in much faster between <c>begin;</c> and <c>commit;</c>.</para>
+    ///   Warning: a relative <c>DatabaseName</c> starts from the current folder, which a shortcut may change: another
+    ///   folder gets a new, empty database. Set the whole path before opening.
+    ///   <code>
+    ///     Database1.DatabaseName := TPath.Combine(TPath.GetHomePath, 'Shop\shop.db');
+    ///     Database1.Params.Values['CreateDatabase'] := 'true';
+    ///     Database1.Schema.Text := 'create table goods(id integer primary key, name text not null);';
+    ///     Database1.Open;
+    ///   </code>
+    /// </remarks>
+    property Schema: TStrings read FSchema write SetSchema;
     /// <summary>Server host name or address. Not used by SQLite.</summary>
     property Server: string read FServer write FServer;
     /// <summary>
@@ -584,6 +621,15 @@ type
     property URI: string read FURI write FURI;
     /// <summary>Connection user.</summary>
     property UserName: string read FUserName write FUserName;
+    /// <summary>
+    ///   Called once for a new SQLite database, after <c>Schema</c> has run: put the first rows in here. The sender is
+    ///   this TDatabase, connected to the new database.
+    /// </summary>
+    /// <remarks>
+    ///   Called only when <c>Schema</c> was run. An exception here makes opening raise it, and no file is left.
+    ///   Close the datasets opened here before returning, and end a transaction started here.
+    /// </remarks>
+    property OnCreateDatabase: TNotifyEvent read FOnCreateDatabase write FOnCreateDatabase;
   end;
 
   /// <summary>
@@ -1749,6 +1795,9 @@ implementation
 
 {$REGION 'uses'}
 uses
+{$IFDEF UNIX}
+  BaseUnix,
+{$ENDIF}
   System.IOUtils,
   System.StrUtils,
   System.RegularExpressions,
@@ -1762,6 +1811,9 @@ uses
   Data.Sql.BlobLazy,
   { the drivers: each one registers its factory, so TDatabase.Driver opens any of them }
   Data.Sql.SQLite.Provider,
+  Data.Sql.SQLite.Connection,
+  Data.Sql.SQLite.Types,
+  Data.Sql.SQLite.Api,
   Data.Sql.PostgreSQL.Provider,
   Data.Sql.MySQL.Provider,
   Data.Sql.Oracle.Provider,
@@ -2387,6 +2439,7 @@ begin
   FPooling := TPoolingOptions.Create;
   FPooling.OnChange := PoolingChanged;
   FParams := TStringList.Create;
+  FSchema := TStringList.Create;
 end;
 
 function TDatabase.RaisesOnReadLoss: Boolean;
@@ -2405,6 +2458,7 @@ begin
   DoClose;
   FPooling.Free;
   FParams.Free;
+  FSchema.Free;
 
   inherited;
 end;
@@ -2419,6 +2473,31 @@ end;
 procedure TDatabase.SetParams(AValue: TStrings);
 begin
   FParams.Assign(AValue);
+end;
+
+{ %XX of a URI as the UTF-8 bytes they are; a % that starts none stays }
+function UriPartDecoded(const AText: string): string;
+begin
+  var Bytes: TBytes := nil;
+  var I := 1;
+  while I <= Length(AText) do
+  begin
+    var Code: Integer;
+    if (AText[I] = '%') and (I + 2 <= Length(AText)) and TryStrToInt('$' + Copy(AText, I + 1, 2), Code) then
+    begin
+      Bytes := Bytes + [Byte(Code)];
+      Inc(I, 3);
+    end
+    else
+    begin
+      var Start := I;
+      repeat
+        Inc(I);
+      until (I > Length(AText)) or (AText[I] = '%');
+      Bytes := Bytes + TEncoding.UTF8.GetBytes(Copy(AText, Start, I - Start));
+    end;
+  end;
+  Result := TEncoding.UTF8.GetString(Bytes);
 end;
 
 { One part of a URI, percent-encoded as UTF-8 (RFC 3986): the drivers decode %XX only, so a space is %20, not +. }
@@ -2621,8 +2700,211 @@ begin
   end;
 end;
 
+procedure TDatabase.SetSchema(AValue: TStrings);
+begin
+  FSchema.Assign(AValue);
+end;
+
+{ the option is on and there is a script }
+function TDatabase.MakesDatabase: Boolean;
+begin
+  if Dialect <> TDialects.SQLite then
+    Exit(False);
+  var Value := Trim(FParams.Values['CreateDatabase']);
+  if MatchText(Value, ['', 'false', 'no', '0']) then
+    Exit(False);
+  if not MatchText(Value, ['true', 'yes', '1']) then
+    raise EArgumentException.Create('SQLite CreateDatabase: true or false');
+  Result := Trim(FSchema.Text) <> '';
+end;
+
+{ The file a SQLite address names; '' for one that names none (a database in memory). ACreates: whether SQLite would
+  make a file that is not there. }
+function FileOfSQLite(const AURI: string; out ACreates: Boolean): string;
+begin
+  ACreates := True;
+  Result := Trim(TDialects.ExtractPath(AURI));
+  if SameText(Result, ':memory:') then
+    Exit('');
+  if not Result.StartsWith('file:', True) then
+    Exit;
+
+  Result := Result.Substring(5);
+  var Fragment := Result.IndexOf('#');
+  if Fragment >= 0 then
+    Result := Result.Substring(0, Fragment);
+  var Query := Result.IndexOf('?');
+  if Query >= 0 then
+  begin
+    for var Part in Result.Substring(Query + 1).ToLower.Split(['&']) do
+    begin
+      if Part = 'mode=memory' then
+        Exit('');
+      if (Part = 'mode=ro') or (Part = 'mode=rw') or (Part = 'immutable=1') then
+        ACreates := False;
+    end;
+    Result := Result.Substring(0, Query);
+  end;
+
+  { the authority: none, or this machine }
+  if Result.StartsWith('//localhost/', True) then
+    Result := Result.Substring(11)
+  else if Result.StartsWith('//') then
+    Result := Result.Substring(2);
+  Result := UriPartDecoded(Result);
+  if Result = ':memory:' then
+    Exit('');
+  { /C:/folder/file.db }
+  if (Length(Result) > 2) and (Result[1] = '/') and (Result[3] = ':') then
+    Result := Result.Substring(1);
+end;
+
+{ one that the SQL text began counts too }
+function IsSQLiteInTransaction(const ALease: IDbLease): Boolean;
+begin
+  Result := LumiSqlite_IsAutoCommit((ALease.Connection as TSQLiteConnection).Database.Handle) = 0;
+end;
+
+{ runs the script and the event on the connection that is open; the caller undoes it when this raises }
+procedure TDatabase.RunSchema;
+begin
+  FIsSchemaRunning := True;
+  try
+    try
+      (FLease.Connection as TSQLiteConnection).Database.ExecuteScript(FSchema.Text);
+    except
+      on E: ESQLiteError do
+        raise EDatabaseError.Create(SRes(@SSchemaFailed, [E.Message]));
+    end;
+    if IsSQLiteInTransaction(FLease) then
+      raise EDatabaseError.Create(SRes(@SSchemaTransactionOpen));
+
+    if Assigned(FOnCreateDatabase) and not (csDesigning in ComponentState) then
+    begin
+      FOnCreateDatabase(Self);
+      if InTransaction or FActive and IsSQLiteInTransaction(FLease) then
+        raise EDatabaseError.Create(SRes(@SSchemaTransactionOpen));
+    end;
+  finally
+    FIsSchemaRunning := False;
+  end;
+end;
+
+{ gives the finished file its name. False: a file of that name is there, made by another program meanwhile }
+function NameNewFile(const AFrom, ATo: string): Boolean;
+begin
+{$IFDEF UNIX}
+  { rename would replace the other one }
+  if FpLink(AFrom, ATo) = 0 then
+  begin
+    DeleteFile(AFrom);
+    Exit(True);
+  end;
+  if FileExists(ATo) then
+    Exit(False);
+{$ENDIF}
+  Result := RenameFile(AFrom, ATo);
+  if not Result then
+  begin
+    var Code := GetLastOSError;
+    if not FileExists(ATo) then
+      raise EDatabaseError.Create(SRes(@SSchemaFileNotMade, [ATo, SysErrorMessage(Code)]));
+  end;
+end;
+
+{ ForceDirectories gives up when another program makes one of the folders at the same moment: the next try goes on below
+  that one }
+function MakeFolder(const AFolder: string): Boolean;
+begin
+  for var I := 1 to 20 do
+  begin
+    if ForceDirectories(AFolder) then
+      Exit(True);
+  end;
+  Result := DirectoryExists(AFolder);
+end;
+
+{ The database is made in a file of another name beside it, so that a failure leaves nothing and no other program sees a
+  database without its tables. }
+procedure TDatabase.MakeMissingFile(const AURI, APassword: string);
+begin
+  var Creates: Boolean;
+  var FileName := FileOfSQLite(AURI, Creates);
+  if (FileName = '') or not Creates or FileExists(FileName) then
+    Exit;
+  if csDesigning in ComponentState then
+    raise EDatabaseError.Create(SRes(@SSchemaNotAtDesignTime, [FileName]));
+
+  FileName := ExpandFileName(FileName);
+  if not MakeFolder(ExtractFilePath(FileName)) then
+    raise EDatabaseError.Create(SRes(@SSchemaFileNotMade, [FileName, SysErrorMessage(GetLastOSError)]));
+
+  var Id := TGUID.NewGuid.ToString;
+  var Making := FileName + '.' + Copy(Id, 2, 8) + '.new';
+  var IsNamed := False;
+  FFileInMaking := Making;
+  try
+    DoOpen;
+    try
+      RunSchema;
+    finally
+      DoClose;
+    end;
+    { still open: a dataset of the event holds the connection }
+    if FileExists(Making + '-wal') then
+      raise EDatabaseError.Create(SRes(@SSchemaFileNotMade, [FileName, SRes(@SSchemaFileInUse)]));
+    IsNamed := NameNewFile(Making, FileName);
+  finally
+    FFileInMaking := '';
+    if not IsNamed then
+    begin
+      for var Suffix in ['', '-wal', '-shm', '-journal'] do
+        DeleteFile(Making + Suffix);
+    end;
+  end;
+end;
+
+{ a pool of this component alone }
+procedure TDatabase.OpenOwnPool(const AURI, ADialect, APassword: string; const AConfig: TConnectionPoolConfig);
+begin
+  var LFactory := TDatabaseManager.Instance.GetFactory(ADialect);
+  if LFactory = nil then
+    raise Exception.Create(SRes(@SDbConnectionProviderFactoryNotRegistered, [ADialect]));
+
+  FDedicatedPool := TConnectionPool.Create(AURI, ADialect, APassword, LFactory, AConfig);
+  try
+    FLease := FDedicatedPool.Acquire;
+  except
+    { not kept: the next attempt would put another over it, one lost for every attempt while a server is down }
+    FreeAndNil(FDedicatedPool);
+    raise;
+  end;
+end;
+
 procedure TDatabase.DoOpen;
 begin
+  var LPassword := if FPool <> nil then FPool.Password else FPassword;
+  if FFileInMaking <> '' then
+  begin
+    var LConfig := PoolConfig;
+    LConfig.MinIdle := 0;
+    LConfig.InitialSize := 0;
+    OpenOwnPool(FFileInMaking, TDialects.SQLite, LPassword, LConfig);
+    FActive := True;
+    Exit;
+  end;
+
+  { a database in memory has nothing but what Schema makes: one of its own, not one the shared pool has used }
+  var LInMemory := False;
+  if not FIsSchemaRunning and MakesDatabase then
+  begin
+    var LPath := if FPool <> nil then FPool.URI else ConnectionURI;
+    var LCreates: Boolean;
+    LInMemory := (LPath <> '') and (FileOfSQLite(LPath, LCreates) = '');
+    if (LPath <> '') and not LInMemory then
+      MakeMissingFile(LPath, LPassword);
+  end;
+
   if FPool <> nil then
   begin
     FLease := FPool.Acquire;
@@ -2638,7 +2920,7 @@ begin
     if (FClientName <> '') and ((LDialect = TDialects.MSSQL) or (LDialect = TDialects.MySQL) or (LDialect = TDialects.ODBC)) then
       LURI := UriWithClientName(LURI, FClientName);
 
-    if FPooling.Enabled then
+    if FPooling.Enabled and not LInMemory then
     begin
       // 내장 Pooling 옵션으로 (URI, Dialect) 공유 풀을 구성해 lease 획득(UniDAC 스타일).
       FLease := TDatabaseManager.Instance.AcquireLease(LURI, LDialect, FPassword, PoolConfig);
@@ -2648,19 +2930,7 @@ begin
       // Pooling.Enabled=False = 전용 연결. 매니저 공유 풀(키=URI,Dialect)에 MaxTotal=1 을
       //   강제하면 같은 URI 를 여는 다른 연결들이 하나뿐인 lease 를 두고 굶는(starvation)
       //   문제가 생긴다. 그래서 공유 풀을 우회해 이 컴포넌트 전용 풀을 만들어 격리한다.
-      var LFactory := TDatabaseManager.Instance.GetFactory(LDialect);
-      if LFactory = nil then
-        raise Exception.Create(SRes(@SDbConnectionProviderFactoryNotRegistered, [LDialect]));
-
-      FDedicatedPool := TConnectionPool.Create(LURI, LDialect, FPassword, LFactory, PoolConfig);
-      try
-        FLease := FDedicatedPool.Acquire;
-      except
-        { 주의: 접속에 실패하면 방금 만든 풀을 여기서 해제한다. 남겨 두면 다음 시도가 새 풀로 덮어써
-          접속이 실패할 때마다 풀이 하나씩 샌다(서버가 내려가 있는 동안 재시도하는 앱에서 쌓인다). }
-        FreeAndNil(FDedicatedPool);
-        raise;
-      end;
+      OpenOwnPool(LURI, LDialect, FPassword, PoolConfig);
     end;
   end;
 
@@ -2677,6 +2947,18 @@ begin
   end;
 
   FActive := True;
+
+  if LInMemory then
+  begin
+    try
+      { one that several connections share may have its tables }
+      if VarToStr(ExecSQLScalar('select count(*) from sqlite_master')) = '0' then
+        RunSchema;
+    except
+      DoClose;
+      raise;
+    end;
+  end;
 end;
 
 function TDatabase.PoolConfig: TConnectionPoolConfig;

@@ -17,6 +17,7 @@ uses
   DeltaSaveTests,
   DeltaExchangeTests,
   QueryRowTests,
+  SchemaTests,
   MemDataSetSpeedTests;
 {$ENDREGION}
 

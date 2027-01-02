@@ -98,6 +98,11 @@ type
     ///   SQL statement
     /// </param>
     procedure Execute(const ASQL: string);
+    /// <summary>Runs every statement of a script in order and stops at the first that fails. SQLite itself finds where one
+    /// ends: a <c>;</c> in a string, a comment or the body of a trigger ends nothing.</summary>
+    /// <exception cref="ESQLiteError">A statement failed; the message has its number, from 1. Those before it stay done,
+    /// unless the script has a transaction of its own.</exception>
+    procedure ExecuteScript(const ASQL: string);
 
     /// <summary>
     ///   Number of rows changed by last DML
@@ -751,6 +756,41 @@ begin
     FHandle := nil;
     FFilePath := '';
   end;
+end;
+
+type
+  TScriptFailure = record
+    Statement: Integer;
+    Code: Integer;
+    Text: string;
+  end;
+  PScriptFailure = ^TScriptFailure;
+
+function GoOnWithScript(AUserData: Pointer; AStmtIndex: Integer; AStmt: HSQLiteStmt; AChanges: Integer): Integer; stdcall;
+begin
+  Result := 0;
+end;
+
+function StopScript(AUserData: Pointer; AStmtIndex: Integer; AErrorCode: Integer; AErrorMsg: PWideChar): Integer; stdcall;
+begin
+  PScriptFailure(AUserData).Statement := AStmtIndex + 1;
+  PScriptFailure(AUserData).Code := AErrorCode;
+  PScriptFailure(AUserData).Text := AErrorMsg;
+  Result := 0;
+end;
+
+procedure TSQLiteDatabase.ExecuteScript(const ASQL: string);
+begin
+  if FHandle = nil then
+    raise ESQLiteError.Create(LumiSqlite_MISUSE, 'Database not open');
+
+  var Failure := Default(TScriptFailure);
+  var Answer := LumiSqlite_ExecuteScript(FHandle, PWideChar(ASQL), GoOnWithScript, StopScript, @Failure);
+  InvalidateSchemaCache;
+  if Failure.Statement > 0 then
+    raise ESQLiteError.Create(Failure.Code, Format('statement %d: %s', [Failure.Statement, Failure.Text]));
+  if Answer < 0 then
+    raise ESQLiteError.Create(LumiSqlite_ERROR, LumiSqlite_GetErrorMessage(FHandle));
 end;
 
 procedure TSQLiteDatabase.Execute(const ASQL: string);

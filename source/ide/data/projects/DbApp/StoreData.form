@@ -4,6 +4,15 @@ form StoreModule: TStoreModule {
   Width = 320
   Height = 200
   Database: TDatabase {
+    Params = "CreateDatabase=true"
+    Schema = """
+      create table customers(
+        id integer primary key autoincrement,
+        name varchar(30) not null,
+        phone varchar(20),
+        memo varchar(40)
+      );
+      """
     DesignPosition = (32, 32)
   }
   Customers: TTable {

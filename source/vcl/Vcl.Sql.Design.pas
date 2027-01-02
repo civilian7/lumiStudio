@@ -1166,7 +1166,9 @@ begin
       if SameText(AName, 'mode') then
         Result := 'rwc'
       else if SameText(AName, 'cache') then
-        Result := 'private';
+        Result := 'private'
+      else if SameText(AName, 'CreateDatabase') then
+        Result := 'false';
     dbPostgreSQL:
       if SameText(AName, 'sslmode') then
         Result := if WrittenOption('ssl') = '1' then 'require' else 'prefer';
@@ -1253,6 +1255,7 @@ begin
       begin
         AddOption('mode', 'ro;rw;rwc');
         AddOption('cache', 'private;shared');
+        AddOption('CreateDatabase', 'true;false');
       end;
     dbPostgreSQL:
       begin

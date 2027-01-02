@@ -21,7 +21,7 @@ type
   private
     FSearchText: string;
   public
-    { opens the database in AFileName, made with its tables when it is not there }
+    { opens the database in AFileName; when it is not there, it is made with the tables of Database.Schema }
     procedure OpenStore(const AFileName: string);
     { shows the customers whose name holds AText; '' shows all }
     procedure Search(const AText: string);
@@ -39,11 +39,8 @@ uses
 
 procedure TStoreModule.OpenStore(const AFileName: string);
 begin
-  ForceDirectories(ExtractFilePath(AFileName));
   Database.DatabaseName := AFileName;
   Database.Connected := True;
-  Database.Connection.Execute('create table if not exists customers(' +
-    'id integer primary key autoincrement, name varchar(30) not null, phone varchar(20), memo varchar(40))');
   Customers.Open;
 end;
 
