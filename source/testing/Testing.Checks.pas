@@ -111,6 +111,8 @@ type
     { where; '' and 0 when the program has no line information }
     UnitName: string;
     Line: Integer;
+    { the whole name of the file Line is in, when it is no unit: a script's (Testing.Scripts) }
+    FileName: string;
     { an exception raised in what the test calls: there, "Prices, line 42" }
     RaisedIn: string;
   end;

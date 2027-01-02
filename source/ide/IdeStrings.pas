@@ -402,6 +402,7 @@ resourcestring
   SNewProjectBadName = '프로젝트 이름은 식별자여야 합니다: %s';
   SNewProjectExists = '이미 있는 폴더입니다: %s';
   SProjectDocumentsNode = '문서';
+  SProjectTestScriptsNode = '테스트 스크립트';
   SProjectCodeNode = '코드';
   { File > New > Other: the plugins' category, then what each item makes }
   SNewItemsPlugins = '플러그인';
@@ -1510,7 +1511,7 @@ uses
 {$ENDREGION}
 
 const
-  IdeStringItems: array[0..1481] of TResStringItem = (
+  IdeStringItems: array[0..1482] of TResStringItem = (
     (Res: @SOutsideReviewRevert; Name: 'SOutsideReviewRevert'),
     (Res: @SOutsideReviewBaseline; Name: 'SOutsideReviewBaseline'),
     (Res: @SRepositoryPlace; Name: 'SRepositoryPlace'),
@@ -1901,6 +1902,7 @@ const
     (Res: @SNewProjectBadName; Name: 'SNewProjectBadName'),
     (Res: @SNewProjectExists; Name: 'SNewProjectExists'),
     (Res: @SProjectDocumentsNode; Name: 'SProjectDocumentsNode'),
+    (Res: @SProjectTestScriptsNode; Name: 'SProjectTestScriptsNode'),
     (Res: @SProjectCodeNode; Name: 'SProjectCodeNode'),
     (Res: @SNewItemsPlugins; Name: 'SNewItemsPlugins'),
     (Res: @SNewAboutVclApp; Name: 'SNewAboutVclApp'),

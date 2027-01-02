@@ -191,6 +191,29 @@ type
     property Tests: TObjectList<TMethodTest> read FTests;
   end;
 
+  { a test that comes from no class: one a file describes (Testing.Scripts) }
+  TSourceTest = class(TTestCase)
+  public
+    { what the runner tells for its class and its unit }
+    ClassTitle, UnitTitle: string;
+    { where it is written }
+    SourceFile: string;
+    SourceLine: Integer;
+  end;
+
+  { the tests of a source; it keeps them, to its unit's finalization }
+  TTestSource = function: TArray<TTest>;
+
+const
+  { lumi build writes the project's "testScripts" beside the program, under its name with this extension: one whole
+    file name a line }
+  ScriptListExtension = '.testscripts';
+
+{ The runner asks ASource for its tests when it begins. For a unit's initialization }
+procedure AddTestSource(ASource: TTestSource);
+{ the tests of all the sources; each is asked once }
+function SourceTests: TArray<TTest>;
+
 { the classes registered, with their tests }
 function Fixtures: TObjectList<TFixture>;
 
@@ -954,6 +977,27 @@ begin
     if not IsKnown then
       Registered := Registered + [Item];
   end;
+end;
+
+var
+  Sources: TArray<TTestSource>;
+  FoundInSources: TArray<TTest>;
+  AreSourcesAsked: Boolean;
+
+procedure AddTestSource(ASource: TTestSource);
+begin
+  Sources := Sources + [ASource];
+end;
+
+function SourceTests: TArray<TTest>;
+begin
+  if not AreSourcesAsked then
+  begin
+    AreSourcesAsked := True;
+    for var Source in Sources do
+      FoundInSources := FoundInSources + Source();
+  end;
+  Result := FoundInSources;
 end;
 
 function Fixtures: TObjectList<TFixture>;

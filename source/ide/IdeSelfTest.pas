@@ -2128,6 +2128,18 @@ begin
       (AfterAdded = 'Tool(' + SRes(@SProjectCodeNode) + '(src(engine(Added.pas Core.pas ) MainUnit.pas(MainUnit.form ) ) ) ) ') and
       (Length(Shell.ProjectArea.ProjectUnits) = 3) and (Length(Shell.ProjectArea.ProjectForms) = 1), AsOpened + '| ' + AfterAdded);
 
+    { the scripts it lists, under a node of their own }
+    ForceDirectories(Folder + '\scripts');
+    TFile.WriteAllText(Folder + '\scripts\Main.test.js', 'useForm(''TMainForm'');'#10);
+    TFile.WriteAllText(Folder + '\Tool.lumiproj', '{ "main": "src/Tool.fpr", "paths": ["src", "src/engine"], "testScripts": ["scripts"] }');
+    Shell.FillProjectTree;
+    var ScriptsSeen := 'none';
+    var Project := Shell.Tree.RootNodes[0];
+    for var I := 0 to Project.Children.Count - 1 do
+      if Project.Children[I].Text = SRes(@SProjectTestScriptsNode) then
+        ScriptsSeen := Project.Children[I].Children[0].Text + '\' + Project.Children[I].Children[0].Children[0].Text;
+    Check('project folders: the scripts of its tests', ScriptsSeen = 'scripts\Main.test.js', ScriptsSeen);
+
     { units in folders that are not on the project's path: the chosen one in, the other of its folder left out }
     ForceDirectories(Folder + '\src\late');
     ForceDirectories(Folder + '\out\dcu');
@@ -6208,6 +6220,35 @@ begin
   var Listed := Shell.Testing.ResultsDoc;
   Check('test.list', (Listed.A['tests'].Count = Shell.Testing.Entries.Count) and Listed.ToJson.Contains('"expected"') and not Listed.B['running'], Listed.ToJson);
   Listed.Free;
+
+  { a test in a script of the project's: its failure at the script's line, and there when it is opened }
+  TFile.WriteAllText(TPath.Combine(Folder, 'MiniUnit.pas'), string.Join(sLineBreak, ['unit MiniUnit;', 'interface', 'uses', '  Vcl.Forms;', 'type',
+    '  TMiniForm = class(TForm)', '  end;', 'implementation', '{$R *.form}', 'end.', '']));
+  TFile.WriteAllText(TPath.Combine(Folder, 'MiniUnit.form'), string.Join(sLineBreak, ['format 1', '', 'form MiniForm: TMiniForm {', '  Width = 200',
+    '  Height = 100', '  Caption = "Mini"', '}', '']));
+  var ScriptFile := TPath.Combine(Folder, 'MiniForm.test.js');
+  TFile.WriteAllText(ScriptFile, string.Join(sLineBreak, ['useForm(''TMiniForm'');', '', 'test(''its title'', () => {',
+    '  Check.Equal(''Maxi'', form.Caption);', '});', '']));
+  var PlainProject := TFile.ReadAllText(ProjectFileFor(Folder));
+  TFile.WriteAllText(ProjectFileFor(Folder), '{ "main": "SumProject.fpr", "paths": ["."], "testScripts": ["*.test.js"] }');
+  Shell.Testing.RunTests;
+  Shell.Testing.Wait;
+  var Scripted := Shell.Testing.EntryNamed('MiniForm.its title');
+  var ScriptedText := 'no such test: ' + Copy(Shell.Output.MessageText, 1, 400);
+  if Assigned(Scripted) then
+  begin
+    ScriptedText := Scripted.Status + ' ' + Scripted.Message;
+    if Scripted.Failures <> nil then
+      ScriptedText := ScriptedText + Format(' %d %s', [Scripted.Failures[0].Line, Scripted.Failures[0].LineText]);
+    Shell.Testing.OpenTest(Scripted.Node);
+    Pump;
+    var ScriptEditor := Shell.EditorForFile(ScriptFile);
+    if Assigned(ScriptEditor) then
+      ScriptedText := ScriptedText + Format(' opened at %d', [ScriptEditor.TextPosition.Line + 1]);
+  end;
+  Check('tests: a script of the project', ScriptedText.StartsWith('fail ') and
+    ScriptedText.EndsWith(' 4 Check.Equal(''Maxi'', form.Caption); opened at 3'), ScriptedText);
+  TFile.WriteAllText(ProjectFileFor(Folder), PlainProject);
 
   { a unit of 20,000 lines with its tests: what a key costs with the marks and without }
   var Big := autofree TStringBuilder.Create;
@@ -10811,6 +10852,8 @@ begin
     TestPackages
   else if SameText(AName, 'testExplorer') then
     TestExplorer
+  else if SameText(AName, 'projectFolders') then
+    TestProjectFolders
   else if SameText(AName, 'unitTests') then
     TestUnitTests
   else if SameText(AName, 'userFlow') then

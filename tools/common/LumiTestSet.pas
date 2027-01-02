@@ -63,7 +63,7 @@ implementation
 
 {$REGION 'uses'}
 uses
-  System.SyncObjs, System.Json, Insight.Outline, LumiCi, LumiOrigin, LumiProjectFile, LumiProjectPackages, LumiRun;
+  System.SyncObjs, System.Json, Insight.Outline, LumiCi, LumiOrigin, LumiProjectFile, LumiTestScripts, LumiProjectPackages, LumiRun;
 {$ENDREGION}
 
 function ProjectJson(const AFolder: string): TJsonObject;
@@ -282,8 +282,23 @@ begin
   Result := nil;
   AEverything := '';
   var Changed := autofree TDictionary<string, Boolean>.Create;
+  { a project's script of tests is nobody else's }
+  var Scripts := autofree TDictionary<string, string>.Create;
+  for var Project in AProjects do
+    for var FileName in ProjectTestScripts(Project.Folder) do
+      for var ChangedFile in AChanged do
+        if SameText(FileName, ChangedFile) then
+          Scripts.AddOrSetValue(LowerCase(Project.Folder + '|' + FileName), ExtractFileName(FileName));
+  var IsScript := function(const AFileName: string): Boolean
+    begin
+      Result := False;
+      for var Key in Scripts.Keys do
+        Result := Result or Key.EndsWith('|' + LowerCase(AFileName));
+    end;
   for var FileName in AChanged do
   begin
+    if IsScript(FileName) then
+      Continue;
     var IsProgramFile := IsProgramFileName(FileName);
     if not IsUnitFile(FileName) and not IsProgramFile then
       AEverything := Format('%s changed: which tests it reaches is not known', [ExtractRelativePath(ARepository + '\', FileName)])
@@ -293,7 +308,7 @@ begin
       Exit(AProjects);
     Changed.AddOrSetValue(LowerCase(FileName), True);
   end;
-  if Changed.Count = 0 then
+  if Changed.Count + Scripts.Count = 0 then
     Exit;
 
   var Files := autofree StampsOf(ARepository);
@@ -302,6 +317,9 @@ begin
   begin
     var Json := autofree ProjectJson(Project.Folder);
     var Item := Project;
+    for var Script in Scripts do
+      if Script.Key.StartsWith(LowerCase(Project.Folder) + '|') then
+        Item.Why := Script.Value + ' changed';
 
     { sources the repository does not have: nobody told whether they changed }
     if Json.Types['paths'] = jdtArray then

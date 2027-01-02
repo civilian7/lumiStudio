@@ -1,0 +1,10 @@
+program ScriptTest;
+
+{$APPTYPE CONSOLE}
+
+uses
+  LumiTests, PlainTests;
+
+begin
+  RunTests;
+end.

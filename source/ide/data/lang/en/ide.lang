@@ -360,6 +360,7 @@ IdeStrings.SNewProjectFolder=Folder: %s
 IdeStrings.SNewProjectBadName=A project name must be an identifier: %s
 IdeStrings.SNewProjectExists=The folder already exists: %s
 IdeStrings.SProjectDocumentsNode=Documents
+IdeStrings.SProjectTestScriptsNode=Test Scripts
 IdeStrings.SProjectCodeNode=Code
 IdeStrings.SNewItemsPlugins=Plugins
 IdeStrings.SNewAboutVclApp=A Windows program with forms

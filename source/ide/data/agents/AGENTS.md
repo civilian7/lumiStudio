@@ -18,7 +18,7 @@ Run them in this folder. Add `--json` to read a result.
 <!-- end -->
 - `lumi lint` - code that compiles but is likely wrong.
 <!-- not: test -->
-- `lumi add form OrderForm` - a new form into the program (also `frame`, `datamodule`, `dialog`, `unit`, `test <Unit>`). Use it rather than writing the files and the `uses` by hand.
+- `lumi add form OrderForm` - a new form into the program (also `frame`, `datamodule`, `dialog`, `unit`, `test <Unit>`, `testscript <Form>`). Use it rather than writing the files and the `uses` by hand.
 - `lumi rename OrderForm SalesForm`, `lumi remove SalesForm [--delete]` - a unit or a form named anew or taken out, in all sources.
 <!-- end -->
 - `lumi info --json` - kind, main file, configurations, units and forms.
@@ -122,6 +122,20 @@ Otherwise: `lumi new $(Name)Tests --kind=test` beside this folder, and add this 
 `RegisterTests` in `initialization`, and the unit named in the program's `uses`. `uses LumiTests` alone gives the
 attributes (`[Test]`, `[TestData(...)]`, `[Setup]`, `[TearDown]`) and `Check.Equal`, `Check.IsTrue`, `Check.Raises<E>`.
 `lumi tests . --only=TClass.Method` runs one.
+
+A form can be tested in JavaScript, which needs no build when the script changes: `OrderForm.test.js`, listed in the
+test project's `"testScripts"` (`lumi add testscript OrderForm` writes both).
+
+```javascript
+useForm('TOrderForm');
+
+test('a line is added up', () => {
+  edtQty.Text = '3';
+  btnAdd.click();
+  Check.Equal('3,000', lblSum.Caption);       // expected first; also IsTrue, IsFalse, Near, Contains, Raises
+  Eventually(() => lblState.Caption === 'saved');
+});
+```
 
 ## Testing forms
 

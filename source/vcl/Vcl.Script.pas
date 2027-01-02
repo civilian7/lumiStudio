@@ -72,6 +72,10 @@ type
     FHost: TFormScriptHost;
     FDeadline: UInt64;
     FLastError: string;
+    FLastErrorLine: Integer;
+    FFileName: string;
+    FTarget: TComponent;
+    FObjects: TStringList;
     FOnError: TFormScriptMessageEvent;
     FOnLog: TFormScriptMessageEvent;
     function GetRunning: Boolean;
@@ -81,6 +85,9 @@ type
     function Evaluate(const ACode, AFileName: string): string;
     function Finish(AValue: JSValue): string;
     procedure Fail(const AMessage: string);
+    procedure SetTarget(AValue: TComponent);
+    { what an exception's stack says: the line of the script's own file it came from; 0 none }
+    function LineInStack(AThrown: JSValue): Integer;
   protected
     procedure Loaded; override;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
@@ -96,6 +103,15 @@ type
     function Call(const AFunction: string; const AArgs: array of TValue): string;
     /// <summary>Lets go of the script's globals: the events it set are given back as they were.</summary>
     procedure Reset;
+    { Puts AInstance into the script's globals as AName, its public methods and published properties there; the caller
+      frees it, after Reset. For a script that is not running yet: raises once its globals are there }
+    procedure AddObject(const AName: string; AInstance: TObject);
+    { The form (or frame, data module) the script runs over; the owner when none was set. Setting it resets the script }
+    property Target: TComponent read FTarget write SetTarget;
+    { The name the script's code has in its errors (an Error's stack); '' the component's name and .js }
+    property FileName: string read FFileName write FFileName;
+    { The line of FileName that LastError came from; 0 when it is not known }
+    property LastErrorLine: Integer read FLastErrorLine;
     /// <summary>The script's globals are there (Run, Eval or Call made them; Reset ends them).</summary>
     property Running: Boolean read GetRunning;
     /// <summary>The last failure's message; '' after one that succeeded.</summary>
@@ -132,9 +148,10 @@ resourcestring
   SFormScriptContextFailed = '자바스크립트 컨텍스트를 만들지 못했습니다';
   SFormScriptNoFunction = '스크립트에 함수 %s 가 없습니다';
   SFormScriptUnknownError = '스크립트 실행 중 알 수 없는 오류';
+  SFormScriptIsRunning = '스크립트가 실행 중일 때는 더할 수 없습니다: %s';
 
 var
-  GResStrings: array[0..3] of TResStringItem;
+  GResStrings: array[0..4] of TResStringItem;
 
 const
   { console over host.log: the arguments joined as console.log does }
@@ -188,6 +205,8 @@ constructor TFormScript.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
   FScript := TStringList.Create;
+  FObjects := TStringList.Create;
+  FTarget := AOwner;
   FTimeLimit := 5000;
   FMemoryLimit := 64;
   FHost := TFormScriptHost.Create(Self);
@@ -197,6 +216,7 @@ destructor TFormScript.Destroy;
 begin
   Reset;
   FHost.Free;
+  FObjects.Free;
   FScript.Free;
   inherited Destroy;
 end;
@@ -224,6 +244,27 @@ begin
   { a component of the form goes while the script lives: its wrapper refuses from now on }
   if (AOperation = opRemove) and (FContext <> nil) then
     TQuickJSBridge.InvalidateInstance(AComponent);
+  if (AOperation = opRemove) and (AComponent = FTarget) then
+    FTarget := nil;
+end;
+
+procedure TFormScript.SetTarget(AValue: TComponent);
+begin
+  if AValue = FTarget then
+    Exit;
+  Reset;
+  if Assigned(FTarget) and (FTarget <> Owner) then
+    FTarget.RemoveFreeNotification(Self);
+  FTarget := AValue;
+  if Assigned(FTarget) and (FTarget <> Owner) then
+    FTarget.FreeNotification(Self);
+end;
+
+procedure TFormScript.AddObject(const AName: string; AInstance: TObject);
+begin
+  if FContext <> nil then
+    raise EFormScriptError.Create(SRes(@SFormScriptIsRunning, [AName]));
+  FObjects.AddObject(AName, AInstance);
 end;
 
 procedure TFormScript.Expose(const AName: string; AInstance: TObject);
@@ -276,16 +317,22 @@ begin
     end);
 
   Expose('host', FHost);
-  if Owner <> nil then
+  for var I := 0 to FObjects.Count - 1 do
+    Expose(FObjects[I], FObjects.Objects[I]);
+  if FTarget <> nil then
   begin
-    Expose('form', Owner);
-    if Owner.Name <> '' then
-      Expose(Owner.Name, Owner);
-    for var I := 0 to Owner.ComponentCount - 1 do
+    Expose('form', FTarget);
+    if FTarget.Name <> '' then
+      Expose(FTarget.Name, FTarget);
+    for var I := 0 to FTarget.ComponentCount - 1 do
     begin
-      var Component := Owner.Components[I];
-      if (Component <> Self) and (Component.Name <> '') then
-        Expose(Component.Name, Component);
+      var Component := FTarget.Components[I];
+      if (Component = Self) or (Component.Name = '') then
+        Continue;
+      Expose(Component.Name, Component);
+      { the owner tells of its own }
+      if FTarget <> Owner then
+        Component.FreeNotification(Self);
     end;
   end;
   Evaluate(CPrelude, 'prelude.js');
@@ -313,6 +360,40 @@ begin
     raise EFormScriptError.Create(AMessage);
 end;
 
+function TFormScript.LineInStack(AThrown: JSValue): Integer;
+begin
+  Result := 0;
+  if not JS_IsObject_(AThrown) then
+    Exit;
+  var Value := JS_GetPropertyStr(FContext, AThrown, 'stack');
+  try
+    if not JS_IsString(Value) then
+      Exit;
+    var Text := JS_ToCString(FContext, Value);
+    if Text = nil then
+      Exit;
+    var Stack := '';
+    try
+      Stack := string(UTF8String(Text));
+    finally
+      JS_FreeCString(FContext, Text);
+    end;
+    { "    at add (order.js:12:7)", the innermost first }
+    var Mark := (if FFileName <> '' then FFileName else Name + '.js') + ':';
+    var At := Pos(Mark, Stack);
+    if At = 0 then
+      Exit;
+    Inc(At, Length(Mark));
+    while (At <= Length(Stack)) and CharInSet(Stack[At], ['0'..'9']) do
+    begin
+      Result := Result * 10 + Ord(Stack[At]) - Ord('0');
+      Inc(At);
+    end;
+  finally
+    JS_FreeValue(FContext, Value);
+  end;
+end;
+
 { AValue's text, freed; an exception's message raised as EFormScriptError. Promise jobs the run queued run here. }
 function TFormScript.Finish(AValue: JSValue): string;
 begin
@@ -329,6 +410,7 @@ begin
         finally
           JS_FreeCString(FContext, Text);
         end;
+        FLastErrorLine := LineInStack(Thrown);
         raise EFormScriptError.Create(MessageText);
       finally
         JS_FreeValue(FContext, Thrown);
@@ -375,9 +457,10 @@ end;
 function TFormScript.Eval(const ACode: string): string;
 begin
   Result := '';
+  FLastErrorLine := 0;
   try
     Open;
-    Result := Evaluate(ACode, Name + '.js');
+    Result := Evaluate(ACode, if FFileName <> '' then FFileName else Name + '.js');
     FLastError := '';
   except
     on E: EFormScriptError do
@@ -388,6 +471,7 @@ end;
 function TFormScript.Call(const AFunction: string; const AArgs: array of TValue): string;
 begin
   Result := '';
+  FLastErrorLine := 0;
   try
     Open;
     var Global := JS_GetGlobalObject(FContext);
@@ -434,6 +518,7 @@ initialization
   GResStrings[1].Res := @SFormScriptContextFailed; GResStrings[1].Name := 'SFormScriptContextFailed';
   GResStrings[2].Res := @SFormScriptNoFunction; GResStrings[2].Name := 'SFormScriptNoFunction';
   GResStrings[3].Res := @SFormScriptUnknownError; GResStrings[3].Name := 'SFormScriptUnknownError';
+  GResStrings[4].Res := @SFormScriptIsRunning; GResStrings[4].Name := 'SFormScriptIsRunning';
   RegisterLangStrings('Vcl.Script', GResStrings);
 
 finalization

@@ -1,0 +1,20 @@
+package scripttesting;
+
+{ Tests of forms written in JavaScript (Testing.Scripts), over testing and vclscript: a test program without them does
+  not load the visual library. }
+{$RUNONLY}
+{$I package.inc}
+
+requires
+  rtlwin,
+  rtl,
+  script,
+  vcl,
+  vclctrls,
+  vclscript,
+  testing;
+
+contains
+  Testing.Scripts;
+
+end.

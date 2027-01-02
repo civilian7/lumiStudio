@@ -360,6 +360,7 @@ IdeStrings.SNewProjectFolder=Klasör: %s
 IdeStrings.SNewProjectBadName=Proje adı geçerli bir tanımlayıcı olmalı: %s
 IdeStrings.SNewProjectExists=Klasör zaten var: %s
 IdeStrings.SProjectDocumentsNode=Belgeler
+IdeStrings.SProjectTestScriptsNode=Test betikleri
 IdeStrings.SProjectCodeNode=Kod
 IdeStrings.SNewItemsPlugins=Eklentiler
 IdeStrings.SNewAboutVclApp=Formları olan bir Windows programı

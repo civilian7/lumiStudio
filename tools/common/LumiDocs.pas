@@ -28,6 +28,10 @@ type
   makes (out, .git, node_modules) are not looked into. }
 function ProjectDocuments(const AFolder: string; const ASpecs: TArray<string>): TArray<string>;
 
+{ the files ASpecs name relative to AFolder, sorted: a file, a folder (its files that match APattern, its subfolders'
+  too) or a pattern in a folder; the same folders are not looked into }
+function FilesOfSpecs(const AFolder: string; const ASpecs: TArray<string>; const APattern: string): TArray<string>;
+
 { the file a link in ADocument names ('' a web address, a mail address, a heading of the same document): a relative
   path from the document's folder, '/...' from AFolder (the project's), a wiki link [[Name]] Name.md beside the
   document }
@@ -83,39 +87,44 @@ begin
     Result := Result + AFrom - 1;
 end;
 
-procedure AddUnder(const AFolder: string; AList: TStringList);
+procedure AddUnder(const AFolder, APattern: string; AList: TStringList);
 begin
   if not DirectoryExists(AFolder) then
     Exit;
-  for var FileName in Entries(AFolder, '*.md', True) do
+  for var FileName in Entries(AFolder, APattern, True) do
     AList.Add(ExpandFileName(FileName));
   for var Folder in Entries(AFolder, '*', False) do
     if not Skipped(ExtractFileName(Folder)) then
-      AddUnder(Folder, AList);
+      AddUnder(Folder, APattern, AList);
 end;
 
 function ProjectDocuments(const AFolder: string; const ASpecs: TArray<string>): TArray<string>;
 begin
-  Result := nil;
-  if (AFolder = '') or not DirectoryExists(AFolder) then
-    Exit;
   var Specs := ASpecs;
   if Length(Specs) = 0 then
     for var Default_ in DefaultDocuments do
       Specs := Specs + [Default_];
+  Result := FilesOfSpecs(AFolder, Specs, '*.md');
+end;
+
+function FilesOfSpecs(const AFolder: string; const ASpecs: TArray<string>; const APattern: string): TArray<string>;
+begin
+  Result := nil;
+  if (AFolder = '') or not DirectoryExists(AFolder) then
+    Exit;
   var List := TStringList.Create;
   try
     List.Sorted := True;
     List.Duplicates := dupIgnore;
     List.CaseSensitive := False;
-    for var Spec in Specs do
+    for var Spec in ASpecs do
     begin
       var Trimmed := Trim(Spec).Replace('/', '\');
       if Trimmed = '' then
         Continue;
       var Path := ExpandFileName(Joined(AFolder, Trimmed));
       if DirectoryExists(Path) then
-        AddUnder(Path, List)
+        AddUnder(Path, APattern, List)
       else if (Pos('*', Trimmed) > 0) or (Pos('?', Trimmed) > 0) then
       begin
         if DirectoryExists(ExtractFileDir(Path)) then
