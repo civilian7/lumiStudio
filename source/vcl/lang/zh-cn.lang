@@ -506,6 +506,7 @@ Data.Sql.Components.SSetParamListMapperModeOnly=SetParamList 仅用于 Mapper �
 Data.Sql.Components.STransactionAlreadyActive=已有活动事务（嵌套事务请使用保存点）
 Data.Sql.Components.SMapperDuplicateStatement=语句 ID“%s”重复出现
 Data.Sql.Components.SMapperStatementFault=语句“%s”：%s
+Data.Sql.Components.SDriverUnknown=TDatabase：没有驱动“%s”。可用的驱动：%s。要使用其他驱动，请将其单元加入 uses
 Data.Sql.Components.SMapperStatementIdNotInXml=Xml 中没有 StatementId“%s”
 Data.Sql.Components.SQueryNoResultSet=TQuery：语句已运行，但未返回结果集（更改了 %d 行）— 对于 insert 或 update 等没有结果的语句，请使用 ExecSQL 而不是 Open 来运行
 Data.Sql.Components.SDatabaseNothingToOpen=TDatabase：DatabaseName 和 URI 均为空

@@ -1376,9 +1376,9 @@ def connection_checks():
     base, _, rest = written[written.index('Base: TDatabase'):].partition('Ado: TDatabase')
     ado, _, rest = rest.partition('Other: TDatabase')
     other = rest.partition('Mem: TDatabase')[0]
-    check(all(line in base for line in ("Driver = dbPostgreSQL", 'Server = "db1"', 'DatabaseName = "shop"', 'UserName = "sales"', 'Port = 5433')), 'a connection: its values are properties', written)
+    check(all(line in base for line in ('Driver = "PostgreSQL"', 'Server = "db1"', 'DatabaseName = "shop"', 'UserName = "sales"', 'Port = 5433')), 'a connection: its values are properties', written)
     check('s3cret' not in written and 's3cret' not in json.dumps(result), 'a connection: the password is in no file and not told', written)
-    check(all(line in ado for line in ('Driver = dbSQLServer', '"a;b"', '"pc\\\\one"', 'trusted_connection=yes')), 'an ADO text: its values are properties', ado)
+    check(all(line in ado for line in ('Driver = "SQLServer"', '"a;b"', '"pc\\\\one"', 'trusted_connection=yes')), 'an ADO text: its values are properties', ado)
     check('Driver' not in other and 'a.gdb' not in other, 'a driver there is none of: nothing is written', other)
     told = {(note['component'], note['subject']) for note in result['migrate']['notes'] if note['grade'] == 'todo'}
     check(told == {('Base', 'TFDConnection.Password'), ('Other', 'TFDConnection.Params'), ('Named', 'TFDConnection.Params'), ('Detail', 'TFDQuery.MasterFields'), ('Rows', 'TFDQuery.ParamData[].Value')}, 'a connection: what is left to do', (told, unit))

@@ -506,6 +506,7 @@ Data.Sql.Components.SSetParamListMapperModeOnly=SetParamList é somente do modo 
 Data.Sql.Components.STransactionAlreadyActive=Já existe uma transação ativa (use savepoints para transações aninhadas)
 Data.Sql.Components.SMapperDuplicateStatement=O id de comando "%s" aparece duas vezes
 Data.Sql.Components.SMapperStatementFault=Comando "%s": %s
+Data.Sql.Components.SDriverUnknown=TDatabase: o driver "%s" não existe. Drivers disponíveis: %s. Para usar outro, adicione a unit dele a uses
 Data.Sql.Components.SMapperStatementIdNotInXml=StatementId "%s" não está no Xml
 Data.Sql.Components.SQueryNoResultSet=TQuery: o comando foi executado, mas não retorna um conjunto de resultados (%d linhas alteradas) — execute um comando sem resultado, como insert ou update, com ExecSQL em vez de Open
 Data.Sql.Components.SDatabaseNothingToOpen=TDatabase: DatabaseName e URI estão vazios

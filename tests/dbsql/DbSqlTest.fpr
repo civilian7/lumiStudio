@@ -24,6 +24,9 @@ uses
   Data.Sql.ActualNames,
   Data.Sql.BlobLazy,
   Data.Sql.Components,
+  Data.Sql.Drivers,
+  Data.Sql.Manager,
+  System.TypInfo,
   Data.Sql.ModifySql,
   Data.Sql.MyBatis,
   Data.Sql.Provider,
@@ -861,6 +864,73 @@ begin
   finally
     LQuery.Free;
   end;
+end;
+
+{ a driver is a name that any unit may add; the one here opens a SQLite database in memory }
+type
+  TNotesDriverFactory = class(TInterfacedObject, IDatabaseProviderFactory)
+    function CreateProvider(const AFilePath: string; const APassword: string = ''): IDatabaseProvider;
+  end;
+
+var
+  NotesAddress, NotesPassword: string;
+
+function TNotesDriverFactory.CreateProvider(const AFilePath, APassword: string): IDatabaseProvider;
+begin
+  NotesAddress := AFilePath;
+  NotesPassword := APassword;
+  Result := TDatabaseManager.Instance.GetFactory(TDialects.SQLite).CreateProvider(':memory:');
+end;
+
+procedure CheckDrivers;
+begin
+  var Names := '';
+  for var Info in DatabaseDrivers do
+    Names := Names + Info.Name + ' ';
+  Check(Names = 'SQLite PostgreSQL MySQL Oracle SQLServer ODBC ', 'drivers: the six of the platform (' + Names + ')');
+
+  var Database := autofree TDatabase.Create(nil);
+  Check(Database.Driver = dbSQLite, 'driver: SQLite when nothing was set');
+  Check(not IsStoredProp(Database, 'Driver'), 'driver: the default is not written to a form');
+  Database.Driver := 'postgresql';
+  Check(Database.Driver = dbPostgreSQL, 'driver: a name in any case is the registered one');
+  Check(IsStoredProp(Database, 'Driver'), 'driver: another than the default is written');
+  var Told := '';
+  try
+    Database.Driver := 'Notes';
+  except
+    on E: EDatabaseError do
+      Told := E.Message;
+  end;
+  Check(Told.Contains('"Notes"') and Told.Contains('SQLServer'), 'driver: a name nobody registered is refused (' + Told + ')');
+  Check(Database.Driver = dbPostgreSQL, 'driver: and the one before stays');
+  Check(DriverDatabaseId('Notes') = '', 'mapper databaseId: none for an unknown driver');
+
+  TDatabaseManager.Instance.RegisterFactory('notes', TNotesDriverFactory.Create);
+  RegisterDatabaseDriver(TDatabaseDriverInfo.Make('Notes', 'My notes', 'notes', 'notesdb', 4711));
+  try
+    Database.Driver := 'Notes';
+    Database.Server := 'desk';
+    Database.DatabaseName := 'all';
+    Database.Password := 'pw';
+    Database.Pooling.Enabled := False;
+    Database.Open;
+    Check((NotesAddress = 'notes://desk/all') and (NotesPassword = 'pw'), 'driver: one added here is opened (' + NotesAddress + ')');
+    Check(DriverDatabaseId(Database.Driver) = 'notesdb', 'mapper databaseId: of an added driver');
+    Database.Close;
+    Database.Driver := dbSQLite;
+    Database.URI := 'notes://desk/other';
+    Check((Database.Dialect = 'notes') and (Database.Driver = 'Notes'), 'driver: and named by a URI');
+    Database.URI := '';
+  finally
+    UnregisterDatabaseDriver('Notes');
+    TDatabaseManager.Instance.UnregisterFactory('notes');
+  end;
+
+  var Value: string;
+  var NameOf := FindIdentToString(TypeInfo(TDatabaseDriver));
+  Check(Assigned(NameOf) and NameOf('dbSQLServer', Value) and (Value = 'SQLServer'), 'driver: the identifier of an old form file');
+  Check(Assigned(NameOf) and not NameOf('dbNotes', Value), 'driver: an identifier nobody registered');
 end;
 
 procedure CheckUri;
@@ -3420,6 +3490,7 @@ end;
 begin
   try
     CheckMoneyBinding;
+    CheckDrivers;
     CheckUri;
     CheckParamCount;
 

@@ -110,6 +110,7 @@ implementation
 {$REGION 'uses'}
 uses
   Data.Sql.Connection.Common,
+  Data.Sql.Drivers,
   Data.Sql.Manager,
   System.Lang,
   System.Log,
@@ -558,8 +559,10 @@ end;
 
 initialization
   Data.Sql.Manager.TDatabaseManager.Instance.RegisterFactory(TDialects.Oracle, TOracleProviderFactory.Create);
+  RegisterDatabaseDriver(TDatabaseDriverInfo.Make(dbOracle, 'Oracle', TDialects.Oracle, 'oracle', 1521));
 
 finalization
+  UnregisterDatabaseDriver(dbOracle);
   Data.Sql.Manager.TDatabaseManager.Instance.UnregisterFactory(TDialects.Oracle);
 
 end.

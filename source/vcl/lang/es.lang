@@ -506,6 +506,7 @@ Data.Sql.Components.SSetParamListMapperModeOnly=SetParamList es solo para el mod
 Data.Sql.Components.STransactionAlreadyActive=Ya hay una transacción activa (use savepoints para transacciones anidadas)
 Data.Sql.Components.SMapperDuplicateStatement=El id de instrucción "%s" aparece dos veces
 Data.Sql.Components.SMapperStatementFault=Instrucción "%s": %s
+Data.Sql.Components.SDriverUnknown=TDatabase: no existe el controlador "%s". Controladores disponibles: %s. Para usar otro, añada su unidad a uses
 Data.Sql.Components.SMapperStatementIdNotInXml=StatementId "%s" no está en Xml
 Data.Sql.Components.SQueryNoResultSet=TQuery: la instrucción se ejecutó, pero no devuelve un conjunto de resultados (%d filas modificadas); ejecute con ExecSQL, no con Open, las instrucciones sin resultado, como insert o update
 Data.Sql.Components.SDatabaseNothingToOpen=TDatabase: DatabaseName y URI están vacíos

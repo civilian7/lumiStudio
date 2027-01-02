@@ -3012,6 +3012,7 @@ type
 
   TIdentToInt = function(const Ident: string; var Int: Longint): Boolean;
   TIntToIdent = function(Int: Longint; var Ident: string): Boolean;
+  TIdentToString = function(const Ident: string; var Text: string): Boolean;
   TFindGlobalComponent = function(const Name: string): TComponent;
   TInitComponentHandler = function(Instance: TComponent; RootAncestor : TClass): boolean;
 
@@ -3027,6 +3028,13 @@ function IdentToInt(const Ident: string; out Int: Longint; const Map: array of T
 function IntToIdent(Int: Longint; var Ident: string; const Map: array of TIdentMapEntry): Boolean;
 function FindIntToIdent(AIntegerType: Pointer): TIntToIdent;
 function FindIdentToInt(AIntegerType: Pointer): TIdentToInt;
+{ Names a form file may have, unquoted, for a property of a string type of its own (type string): IdentToStringFn gives
+  the text of one, False for a name it does not know. Not in Delphi. StringType: the TypeInfo of the type. }
+procedure RegisterStringConsts(StringType: Pointer; IdentToStringFn: TIdentToString);
+{ the registration of RegisterStringConsts taken back }
+procedure UnregisterStringConsts(StringType: Pointer);
+{ the function registered for the type, nil none }
+function FindIdentToString(AStringType: Pointer): TIdentToString;
 
 procedure RegisterFindGlobalComponentProc(AFindGlobalComponent: TFindGlobalComponent);
 procedure UnregisterFindGlobalComponentProc(AFindGlobalComponent: TFindGlobalComponent);
@@ -16212,6 +16220,60 @@ begin
         if TIntConst(Items[I]).IntegerType = AIntegerType then
           exit(IdentToIntFn);
     Result := nil;
+  finally
+    IntConstList.UnlockList;
+  end;
+end;
+
+type
+  TStringConst = record
+    StringType: Pointer;
+    IdentToStringFn: TIdentToString;
+  end;
+
+var
+  { guarded by the lock of IntConstList }
+  StringConsts: array of TStringConst;
+
+procedure RegisterStringConsts(StringType: Pointer; IdentToStringFn: TIdentToString);
+var
+  Entry: TStringConst;
+begin
+  Entry.StringType := StringType;
+  Entry.IdentToStringFn := IdentToStringFn;
+  IntConstList.LockList;
+  try
+    SetLength(StringConsts, Length(StringConsts) + 1);
+    StringConsts[High(StringConsts)] := Entry;
+  finally
+    IntConstList.UnlockList;
+  end;
+end;
+
+procedure UnregisterStringConsts(StringType: Pointer);
+var
+  i: Integer;
+begin
+  IntConstList.LockList;
+  try
+    for i := High(StringConsts) downto 0 do
+      if StringConsts[i].StringType = StringType then
+        Delete(StringConsts, i, 1);
+  finally
+    IntConstList.UnlockList;
+  end;
+end;
+
+function FindIdentToString(AStringType: Pointer): TIdentToString;
+var
+  i: Integer;
+begin
+  Result := nil;
+  IntConstList.LockList;
+  try
+    for i := 0 to High(StringConsts) do
+      if StringConsts[i].StringType = AStringType then
+        Exit(StringConsts[i].IdentToStringFn);
   finally
     IntConstList.UnlockList;
   end;

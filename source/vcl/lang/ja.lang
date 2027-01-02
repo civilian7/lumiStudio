@@ -506,6 +506,7 @@ Data.Sql.Components.SSetParamListMapperModeOnly=SetParamListはマッパーモ�
 Data.Sql.Components.STransactionAlreadyActive=トランザクションはすでにアクティブです(入れ子のトランザクションにはセーブポイントを使用してください)
 Data.Sql.Components.SMapperDuplicateStatement=statement id "%s"が重複しています
 Data.Sql.Components.SMapperStatementFault=statement "%s": %s
+Data.Sql.Components.SDriverUnknown=TDatabase: ドライバー "%s" がありません。使用できるドライバー: %s。ほかのドライバーはそのユニットを uses に追加してください
 Data.Sql.Components.SMapperStatementIdNotInXml=StatementId "%s"がXmlにありません
 Data.Sql.Components.SQueryNoResultSet=TQuery: 文は実行されましたが、結果セットを返しません(変更された行: %d) — insertやupdateなど結果を返さない文は、OpenではなくExecSQLで実行してください
 Data.Sql.Components.SDatabaseNothingToOpen=TDatabase: DatabaseNameとURIがどちらも空です

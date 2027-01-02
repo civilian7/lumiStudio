@@ -135,6 +135,7 @@ implementation
 {$REGION 'uses'}
 uses
   Data.Sql.Connection.Common,
+  Data.Sql.Drivers,
   Data.Sql.Manager,
   System.Lang,
   System.Log,
@@ -611,10 +612,12 @@ end;
 initialization
   Data.Sql.Manager.TDatabaseManager.Instance.RegisterFactory(TDialects.PostgreSQL,
     TPgProviderFactory.Create);
+  RegisterDatabaseDriver(TDatabaseDriverInfo.Make(dbPostgreSQL, 'PostgreSQL', TDialects.PostgreSQL, 'postgresql', 5432));
 
 {$ENDREGION}
 
 finalization
+  UnregisterDatabaseDriver(dbPostgreSQL);
   Data.Sql.Manager.TDatabaseManager.Instance.UnregisterFactory(TDialects.PostgreSQL);
 
 end.

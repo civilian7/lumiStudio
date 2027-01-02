@@ -935,9 +935,10 @@ HIDDEN = {
 }
 
 # a package's property editors (Delphi's RegisterPropertyEditor), for string properties by class and name:
-# {package: [(design unit, editor class, unit, class, property)]}
+# {package: [(design unit, editor class, unit, class, property[, its type: string when left out])]}
 PROPERTY_EDITORS = {
-    'dbsql': [('Vcl.Sql.Design', 'TStatementIdEditor', 'Data.Sql.Components', 'TMapper', 'StatementId')],
+    'dbsql': [('Vcl.Sql.Design', 'TStatementIdEditor', 'Data.Sql.Components', 'TMapper', 'StatementId'),
+              ('Vcl.Sql.Design', 'TDatabaseDriverEditor', 'Data.Sql.Components', 'TDatabase', 'Driver', 'Data.Sql.Components.TDatabaseDriver')],
     'vclgrid': [('Vcl.Grid.Design', 'TEditorNameEditor', 'Vcl.Grid', 'TGridColumn', 'EditorName')],
 }
 
@@ -1054,7 +1055,7 @@ for package, dpk, unit, pages in PACKAGES:
         lines += [f'  RegisterComponentEditor({u}.{cls}, {du}.{ed});' for du, ed, u, cls in editors]
     if property_editors:
         lines.append('')
-        lines += [f"  RegisterPropertyEditor(TypeInfo(string), {u}.{cls}, '{prop}', {du}.{ed});" for du, ed, u, cls, prop in property_editors]
+        lines += [f"  RegisterPropertyEditor(TypeInfo({kind[0] if kind else 'string'}), {u}.{cls}, '{prop}', {du}.{ed});" for du, ed, u, cls, prop, *kind in property_editors]
     if hidden:
         lines.append('')
         for u, cls, names in hidden:

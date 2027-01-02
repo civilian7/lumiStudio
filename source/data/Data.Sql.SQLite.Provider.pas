@@ -126,6 +126,7 @@ implementation
 
 {$REGION 'uses'}
 uses
+  Data.Sql.Drivers,
   Data.Sql.Manager,
   System.Lang,
   System.Log,
@@ -726,8 +727,10 @@ end;
 
 initialization
   Data.Sql.Manager.TDatabaseManager.Instance.RegisterFactory(TDialects.SQLite, TSQLiteProviderFactory.Create);
+  RegisterDatabaseDriver(TDatabaseDriverInfo.Make(dbSQLite, 'SQLite', TDialects.SQLite, 'sqlite'));
 
 finalization
+  UnregisterDatabaseDriver(dbSQLite);
   Data.Sql.Manager.TDatabaseManager.Instance.UnregisterFactory(TDialects.SQLite);
 
 end.

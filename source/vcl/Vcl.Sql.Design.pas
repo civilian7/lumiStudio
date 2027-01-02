@@ -14,6 +14,7 @@ interface
 uses
   System.Classes,
   Data.Sql.Components,
+  Data.Sql.Drivers,
   Vcl.Designer, Vcl.Designer.Editors, Vcl.Inspector.Types, Vcl.Inspector.Editors;
 {$ENDREGION}
 
@@ -41,6 +42,14 @@ type
   public
     function GetAttributes: TInspectorEditorAttributes; override;
     function Edit: Boolean; override;
+  end;
+
+{ TDatabase.Driver: the registered drivers as a list }
+type
+  TDatabaseDriverEditor = class(TTextInspectorEditor)
+  public
+    function GetEditKind: TInspectorEditKind; override;
+    procedure GetValues(AList: TStrings); override;
   end;
 
 { Mapper.StatementId: the statement ids of the mapper's XML as a list; a global id (the registry's) may still be typed }
@@ -340,7 +349,7 @@ begin
     raise EDatabaseError.Create(SRes(@SPreviewPooled));
   var Driver := Query.Database.Driver;
   { one row more than shown tells whether there are more; the others have no common way to say it in SQL }
-  if Driver in [dbSQLite, dbPostgreSQL, dbMySQL] then
+  if (Driver = dbSQLite) or (Driver = dbPostgreSQL) or (Driver = dbMySQL) then
     Sql := 'SELECT * FROM (' + sLineBreak + Sql + sLineBreak + ') AS preview_rows LIMIT ' + IntToStr(AMaxRows + 1);
 
   var Database: TDatabase := nil;
@@ -892,9 +901,11 @@ type
     FDriver, FPool: TComboBox;
     FParams: TValueListEditor;
     FImplicitOptions: TArray<string>;
-    FDriverOptions: array[TDatabaseDriver] of TArray<string>;
-    FDriverPorts: array[TDatabaseDriver] of string;
-    FEditedDriver: TDatabaseDriver;
+    { the drivers of the list; the two after it go by the same index }
+    FDrivers: TArray<TDatabaseDriverInfo>;
+    FDriverOptions: TArray<TArray<string>>;
+    FDriverPorts: TArray<string>;
+    FEditedIndex: Integer;
     FUsePooling, FValidate, FDisconnect: TCheckBox;
     FPages: TPageControl;
     FOptionsPage: TPageTabSheet;
@@ -909,6 +920,7 @@ type
     procedure Build;
     procedure BrowseClick(Sender: TObject);
     procedure DriverChanged(Sender: TObject);
+    function EditedDriver: string;
     procedure LoadOptions;
     procedure RefreshDefaults;
     procedure OptionChanged(ASender: TObject; AIndex: Integer; const AKey, AValue: string);
@@ -930,7 +942,6 @@ type
 const
   DatabaseFieldNames: array[TDatabaseField] of string = ('URI', 'Server', 'Port', 'DatabaseName',
     'UserName', 'Password', 'MinPoolSize', 'MaxPoolSize', 'IdleTimeoutMs', 'AcquireTimeoutMs');
-  DatabaseDefaultPorts: array[TDatabaseDriver] of Integer = (0, 5432, 3306, 1521, 1433, 0);
   { how much taller the window is while it shows a failure }
   FailureHeight = 84;
 
@@ -1000,9 +1011,20 @@ begin
   AddLabel(Connection, 'Driver', 16, 12, 190);
   FDriver := TComboBox.Create(Self);
   FDriver.Parent := Connection;
-  for var Name in ['SQLite', 'PostgreSQL', 'MySQL', 'Oracle', 'SQL Server', 'ODBC'] do
-    FDriver.Items.Add(Name);
-  FDriver.ItemIndex := Ord(FDatabase.Driver);
+  FDrivers := DatabaseDrivers;
+  { one the form names and no package here has: shown as it is }
+  var Known: TDatabaseDriverInfo;
+  if not FindDatabaseDriver(FDatabase.Driver, Known) then
+    FDrivers := FDrivers + [TDatabaseDriverInfo.Make(FDatabase.Driver, FDatabase.Driver, '', '')];
+  SetLength(FDriverOptions, Length(FDrivers));
+  SetLength(FDriverPorts, Length(FDrivers));
+  for var I := 0 to High(FDrivers) do
+  begin
+    FDriver.Items.Add(FDrivers[I].DisplayName);
+    if FDrivers[I].Name = FDatabase.Driver then
+      FEditedIndex := I;
+  end;
+  FDriver.ItemIndex := FEditedIndex;
   FDriver.SetBounds(ScaleValue(16), ScaleValue(31), ScaleValue(190), ScaleValue(26));
   AddField(Connection, dfServer, FDatabase.Server, 218, 12, 270);
   AddField(Connection, dfPort, IntToStr(FDatabase.Port), 500, 12, 104);
@@ -1031,8 +1053,7 @@ begin
   FParams.KeyWidth := 195;
   FParams.ShowClearButton := True;
   FParams.SetBounds(ScaleValue(16), ScaleValue(36), ScaleValue(588), ScaleValue(235));
-  FEditedDriver := FDatabase.Driver;
-  FDriverOptions[FEditedDriver] := FDatabase.Params.ToStringArray;
+  FDriverOptions[FEditedIndex] := FDatabase.Params.ToStringArray;
   LoadOptions;
   FParams.OnValueChanged := OptionChanged;
   FDriver.OnChange := DriverChanged;
@@ -1102,21 +1123,26 @@ begin
   CancelButton.Anchors := [akLeft, akBottom];
 end;
 
+function TDatabaseConnectionDialog.EditedDriver: string;
+begin
+  Result := FDrivers[FEditedIndex].Name;
+end;
+
 procedure TDatabaseConnectionDialog.DriverChanged(Sender: TObject);
 begin
   if FDriver.ItemIndex < 0 then
     Exit;
-  var Driver := TDatabaseDriver(FDriver.ItemIndex);
-  if FEditedDriver <> Driver then
+  var Index := FDriver.ItemIndex;
+  if FEditedIndex <> Index then
   begin
-    FDriverOptions[FEditedDriver] := OptionLines;
-    FDriverPorts[FEditedDriver] := FFields[dfPort].Text;
-    var Port := FDriverPorts[Driver];
-    FFields[dfPort].Text := if Port <> '' then Port else IntToStr(DatabaseDefaultPorts[Driver]);
-    FEditedDriver := Driver;
+    FDriverOptions[FEditedIndex] := OptionLines;
+    FDriverPorts[FEditedIndex] := FFields[dfPort].Text;
+    var Port := FDriverPorts[Index];
+    FFields[dfPort].Text := if Port <> '' then Port else IntToStr(FDrivers[Index].DefaultPort);
+    FEditedIndex := Index;
     LoadOptions;
   end;
-  FBrowse.Enabled := (FDriver.ItemIndex = Ord(dbSQLite)) and (FFields[dfUri].Text.Trim = '');
+  FBrowse.Enabled := (EditedDriver = dbSQLite) and (FFields[dfUri].Text.Trim = '');
 end;
 
 function TDatabaseConnectionDialog.OptionIndex(const AName: string): Integer;
@@ -1151,7 +1177,7 @@ begin
   var Item := FParams.Items[AIndex];
   var Line := Item.Key + '=' + Item.Value;
   Result := (IndexStr(Line, FImplicitOptions) < 0) and
-    ((Item.Value <> '') or (IndexStr(Line, FDriverOptions[FEditedDriver]) >= 0));
+    ((Item.Value <> '') or (IndexStr(Line, FDriverOptions[FEditedIndex]) >= 0));
 end;
 
 { what the driver does without the option, beside the options that are written }
@@ -1161,7 +1187,7 @@ begin
   if SameText(AName, 'dual') then
     Exit('0');
 
-  case FEditedDriver of
+  case EditedDriver of
     dbSQLite:
       if SameText(AName, 'mode') then
         Result := 'rwc'
@@ -1244,13 +1270,13 @@ procedure TDatabaseConnectionDialog.LoadOptions;
 begin
   FParams.Clear;
   FImplicitOptions := nil;
-  for var Line in FDriverOptions[FEditedDriver] do
+  for var Line in FDriverOptions[FEditedIndex] do
   begin
     var At := Pos('=', Line);
     if At > 1 then
       FParams.AddItem(Trim(Copy(Line, 1, At - 1)), Copy(Line, At + 1, MaxInt));
   end;
-  case FEditedDriver of
+  case EditedDriver of
     dbSQLite:
       begin
         AddOption('mode', 'ro;rw;rwc');
@@ -1283,7 +1309,7 @@ begin
       begin
         var Drivers := '';
         for var Name in TOdbcDrivers.Installed do
-          if (FEditedDriver = dbODBC) or IsSqlServerDriver(Name) then
+          if (EditedDriver = dbODBC) or IsSqlServerDriver(Name) then
             Drivers := Drivers + (if Drivers = '' then '' else ';') + Name;
         AddOption('encrypt', 'yes;no');
         AddOption('trustservercertificate', 'yes;no');
@@ -1319,7 +1345,7 @@ function TDatabaseConnectionDialog.ReadDraft: TDatabase;
 begin
   Result := TDatabase.Create(nil);
   try
-    Result.Driver := TDatabaseDriver(FDriver.ItemIndex);
+    Result.Driver := FDrivers[FDriver.ItemIndex].Name;
     Result.URI := FFields[dfUri].Text.Trim;
     Result.Server := FFields[dfServer].Text;
     Result.Port := ReadNumber(dfPort, 0, 65535);
@@ -1939,6 +1965,17 @@ end;
 {$ENDREGION}
 
 {$REGION 'TQuerySqlEditor'}
+function TDatabaseDriverEditor.GetEditKind: TInspectorEditKind;
+begin
+  Result := iekComboText;
+end;
+
+procedure TDatabaseDriverEditor.GetValues(AList: TStrings);
+begin
+  for var Info in DatabaseDrivers do
+    AList.Add(Info.Name);
+end;
+
 function TStatementIdEditor.GetEditKind: TInspectorEditKind;
 begin
   Result := iekComboText;

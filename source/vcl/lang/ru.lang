@@ -506,6 +506,7 @@ Data.Sql.Components.SSetParamListMapperModeOnly=SetParamList доступен т
 Data.Sql.Components.STransactionAlreadyActive=Транзакция уже активна (для вложенных транзакций используйте точки сохранения)
 Data.Sql.Components.SMapperDuplicateStatement=Идентификатор оператора "%s" встречается дважды
 Data.Sql.Components.SMapperStatementFault=Оператор "%s": %s
+Data.Sql.Components.SDriverUnknown=TDatabase: драйвер "%s" не найден. Доступные драйверы: %s. Чтобы использовать другой, добавьте его модуль в uses
 Data.Sql.Components.SMapperStatementIdNotInXml=StatementId "%s" отсутствует в Xml
 Data.Sql.Components.SQueryNoResultSet=TQuery: оператор выполнен, но не возвращает набор результатов (изменено строк: %d) — операторы без результата, такие как insert или update, выполняйте с помощью ExecSQL, а не Open
 Data.Sql.Components.SDatabaseNothingToOpen=TDatabase: и DatabaseName, и URI пусты

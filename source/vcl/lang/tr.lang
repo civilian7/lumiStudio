@@ -510,6 +510,7 @@ Data.Sql.Components.SSetParamListMapperModeOnly=SetParamList yalnızca eşleyici
 Data.Sql.Components.STransactionAlreadyActive=Zaten etkin bir işlem var (iç içe işlemler için kayıt noktaları kullanın)
 Data.Sql.Components.SMapperDuplicateStatement="%s" ifade kimliği iki kez var
 Data.Sql.Components.SMapperStatementFault=İfade "%s": %s
+Data.Sql.Components.SDriverUnknown=TDatabase: "%s" sürücüsü yok. Kullanılabilir sürücüler: %s. Başka bir sürücü için birimini uses bölümüne ekleyin
 Data.Sql.Components.SMapperStatementIdNotInXml=StatementId "%s" Xml içinde değil
 Data.Sql.Components.SQueryNoResultSet=TQuery: ifade çalıştı ancak sonuç kümesi döndürmüyor (%d satır değişti) — insert veya update gibi sonuçsuz bir ifadeyi Open yerine ExecSQL ile çalıştırın
 Data.Sql.Components.SDatabaseNothingToOpen=TDatabase: DatabaseName ve URI ikisi de boş

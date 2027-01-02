@@ -506,6 +506,7 @@ Data.Sql.Components.SSetParamListMapperModeOnly=SetParamList działa tylko w try
 Data.Sql.Components.STransactionAlreadyActive=Transakcja jest już aktywna (dla transakcji zagnieżdżonych użyj punktów zapisu)
 Data.Sql.Components.SMapperDuplicateStatement=Identyfikator instrukcji „%s” występuje dwa razy
 Data.Sql.Components.SMapperStatementFault=Instrukcja „%s”: %s
+Data.Sql.Components.SDriverUnknown=TDatabase: brak sterownika „%s”. Dostępne sterowniki: %s. Aby użyć innego, dodaj jego moduł do uses
 Data.Sql.Components.SMapperStatementIdNotInXml=StatementId „%s” nie występuje w Xml
 Data.Sql.Components.SQueryNoResultSet=TQuery: instrukcję wykonano, ale nie zwraca ona zestawu wyników (zmienione wiersze: %d) — instrukcje bez wyniku, takie jak insert lub update, uruchamiaj za pomocą ExecSQL zamiast Open
 Data.Sql.Components.SDatabaseNothingToOpen=TDatabase: DatabaseName i URI są puste

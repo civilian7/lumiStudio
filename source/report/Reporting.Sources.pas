@@ -238,6 +238,9 @@ begin
   end;
 end;
 
+const
+  DriverNames: array[TReportDriver] of string = (dbSQLite, dbPostgreSQL, dbMySQL, dbOracle, dbSQLServer, dbODBC);
+
 function TReportSources.DatabaseOf(AConnection: TReportConnection): TDatabase;
 begin
   var Key := LowerCase(AConnection.Name);
@@ -255,7 +258,7 @@ begin
 
   Result := TDatabase.Create(nil);
   try
-    Result.Driver := TDatabaseDriver(Ord(AConnection.Driver));
+    Result.Driver := DriverNames[AConnection.Driver];
     Result.Server := Resolve(AConnection.Server);
     Result.Port := AConnection.Port;
     Result.UserName := Resolve(AConnection.UserName);

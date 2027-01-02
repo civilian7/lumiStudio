@@ -118,6 +118,7 @@ implementation
 {$REGION 'uses'}
 uses
   Data.Sql.Connection.Common,
+  Data.Sql.Drivers,
   Data.Sql.Manager,
   System.Lang,
   System.Log,
@@ -554,8 +555,10 @@ end;
 
 initialization
   Data.Sql.Manager.TDatabaseManager.Instance.RegisterFactory(TDialects.MSSQL, TMssqlProviderFactory.Create);
+  RegisterDatabaseDriver(TDatabaseDriverInfo.Make(dbSQLServer, 'SQL Server', TDialects.MSSQL, 'sqlserver', 1433, False, True));
 
 finalization
+  UnregisterDatabaseDriver(dbSQLServer);
   Data.Sql.Manager.TDatabaseManager.Instance.UnregisterFactory(TDialects.MSSQL);
 
 end.

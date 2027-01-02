@@ -942,6 +942,7 @@ Data.Sql.Components.SSetParamListMapperModeOnly=SetParamList 는 매퍼 모드 �
 Data.Sql.Components.STransactionAlreadyActive=이미 트랜잭션이 활성입니다(중첩 트랜잭션은 세이브포인트를 사용하십시오)
 Data.Sql.Components.SMapperDuplicateStatement=statement id "%s" 가 두 번 있습니다
 Data.Sql.Components.SMapperStatementFault=statement "%s": %s
+Data.Sql.Components.SDriverUnknown=TDatabase: 드라이버 "%s" 이(가) 없습니다. 쓸 수 있는 드라이버: %s. 다른 드라이버는 그 유닛을 uses 에 넣으십시오
 Data.Sql.Components.SMapperStatementIdNotInXml=StatementId "%s" 는 Xml 에 없습니다
 Data.Sql.Components.SQueryNoResultSet=TQuery: 문장은 실행되었지만 돌려주는 결과 집합이 없습니다(바뀐 행 %d) — insert·update 처럼 결과가 없는 문장은 Open 대신 ExecSQL 로 실행하세요
 Data.Sql.Components.SDatabaseNothingToOpen=TDatabase: DatabaseName 과 URI 가 모두 비어 있습니다

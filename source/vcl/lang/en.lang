@@ -942,6 +942,7 @@ Data.Sql.Components.SSetParamListMapperModeOnly=SetParamList is mapper-mode only
 Data.Sql.Components.STransactionAlreadyActive=A transaction is already active (use savepoints for nested transactions)
 Data.Sql.Components.SMapperDuplicateStatement=Statement id "%s" is there twice
 Data.Sql.Components.SMapperStatementFault=Statement "%s": %s
+Data.Sql.Components.SDriverUnknown=TDatabase: there is no driver "%s". Drivers available: %s. For another one, add its unit to uses
 Data.Sql.Components.SMapperStatementIdNotInXml=StatementId "%s" is not in the Xml
 Data.Sql.Components.SQueryNoResultSet=TQuery: the statement ran but returns no result set (%d rows changed) — run a statement without a result, such as insert or update, with ExecSQL instead of Open
 Data.Sql.Components.SDatabaseNothingToOpen=TDatabase: DatabaseName and URI are both empty
