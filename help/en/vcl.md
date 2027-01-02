@@ -1,0 +1,24 @@
+# VCL components and events
+
+## Controls
+
+TForm.Caption sets the window title. TEdit.Text holds the current input. TButton.OnClick points to an event handler. TLabel.Caption displays instructions or a result. Use the Name in the Object Inspector to identify each instance.
+
+```pascal
+procedure TForm1.Button1Click(Sender: TObject);
+begin
+  Self.Caption := 'Hello ' + Edit1.Text;
+end;
+```
+
+[![The window title is Hello Mina](assets/hello.png)](assets/hello.png)
+
+*The handler changes the window title while the button caption remains Hello.*
+
+## Ownership and layout
+
+TButton.Create(Self) makes the form its owner when Self is a form. Parent determines its visual container. Do not free the button at the end of a handler if it should remain visible.
+
+See [event binding](button-event.md), [data-aware grids](database.md), [Canvas](canvas-painting.md) and [styles](platform-reference.md#styles-css).
+
+[RTL/VCL Reference](rtl-vcl.md)

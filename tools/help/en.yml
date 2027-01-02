@@ -7,41 +7,113 @@ plugins:
       lang: en
 nav:
   - Home: index.md
-  - "lumiStudio":
-      - "What is new": release-notes.md
-      - "Known issues": known-issues.md
-      - "Delphi components and lumi components": delphi-components.md
-      - "Platform reference": platform-reference.md
-  - "Using the IDE":
-      - "Changing the start page": welcome-page.md
-      - "AI Assistant": ai-assistant.md
-      - "Theme Editor": theme-editor.md
-      - "Language Editor": language-editor.md
-      - "Correct Terms": terms.md
-      - "Review Changes": review-changes.md
-      - "Unit tests": unit-testing.md
-      - "Shorter syntax": language.md
-  - "Forms and screens":
-      - "Form file (.form) syntax": form-syntax.md
-      - "Entry screens": data-entry.md
-      - "Laying out the fields of a form": fields.md
-      - "Dialogs that close by themselves": dialogs.md
-      - "MDI": mdi.md
-      - "Ribbon": ribbon.md
-      - "Drawing on Canvas in Paint": canvas-painting.md
-      - "SVG pictures": svg.md
-  - "Data, charts and reports":
-      - "Memory tables and saving changes": memory-tables.md
-      - "Objects as JSON": object-json.md
-      - "Reports": reports.md
-      - "Charts: user's guide": charts-user.md
-      - "Charts: programmer's guide": charts.md
-  - "Devices and system":
-      - "Barcode scanners": barcode-scanning.md
-      - "Reading barcodes": barcode-reading.md
-      - "Phone link": phone-link.md
-      - "Scheduled tasks and system monitors": system-monitoring.md
-  - "Packages and deployment":
-      - "An application in packages": app-packages.md
-      - "Making a DLL and an ActiveX control": libraries.md
-      - "Build with GitHub Actions": github-actions.md
+  - Using lumiStudio:
+      - Contents: ide.md
+      - Getting started:
+          - "Install and start lumiStudio": install.md
+          - "Create and run your first project": first-project.md
+          - "Find panels and restore the layout": workspace.md
+          - "Set fonts, completion and keyboard mapping": preferences.md
+          - "Changing the start page": welcome-page.md
+      - Projects and editing:
+          - "Save, reopen and group projects": projects.md
+          - "Configure builds and unit paths": project-settings.md
+          - "Complete, find and refactor code": editing.md
+          - "AI Assistant": ai-assistant.md
+          - "Review Changes": review-changes.md
+      - Forms and events:
+          - "Handle a button click": button-event.md
+          - "Choose and arrange components": palette.md
+          - "Arrange controls in the designer": form-designer.md
+          - "Form file (.form) syntax": form-syntax.md
+          - "Connect a program, unit and form": unit-layout.md
+          - "Build an order calculator": order-form.md
+      - Build, debug and test:
+          - "Check, compile, build and run": build-run.md
+          - "Pause at a breakpoint and inspect variables": debugging.md
+          - "Evaluate and modify a paused value": evaluate.md
+          - "Unit tests": unit-testing.md
+          - "Resolve errors and unexpected behavior": troubleshooting.md
+      - Tools and localization:
+          - "Theme Editor": theme-editor.md
+          - "Language Editor": language-editor.md
+          - "Correct Terms": terms.md
+          - "Applications in several languages": app-languages.md
+      - Deployment:
+          - "An application in packages": app-packages.md
+          - "Making a DLL and an ActiveX control": libraries.md
+          - "Building programs for Linux": linux-programs.md
+          - "Build with GitHub Actions": github-actions.md
+      - Reference and releases:
+          - "Main menus and default shortcuts": commands.md
+          - "What is new": release-notes.md
+          - "Known issues": known-issues.md
+  - lumiPascal Reference:
+      - Contents: lumipascal.md
+      - Start here:
+          - "Program structure and first run": pascal-basics.md
+          - "Traditional and extended Pascal compared": syntax-comparison.md
+          - "Code tokens and execution time": pascal-measurements.md
+          - "lumiPascal syntax quick reference": language.md
+          - "lumiPascal workshop • Orders and delivery": language-guide.md
+      - Language structure and types:
+          - "Units, uses, interface and implementation": pascal-units.md
+          - "Variables, inference and lifetime": pascal-variables.md
+          - "Numeric types, conversions and division": pascal-numbers.md
+          - "Operator precedence and Boolean expressions": pascal-operators.md
+          - "String literals, interpolation and multiline text": pascal-strings.md
+          - "Enumerations and set operations": pascal-sets.md
+      - Decisions and loops:
+          - "Conditions, match and loop steps": pascal-choices.md
+          - "Loops, Break and Continue": pascal-loops.md
+          - "Missing values and safe navigation": pascal-missing.md
+          - "Type patterns, member patterns and when guards": pascal-patterns.md
+      - Arrays and collections:
+          - "Static arrays, dynamic arrays and copying": pascal-arrays.md
+          - "Lists, dictionaries and slices": pascal-sequences.md
+      - Functions and parameters:
+          - "Value, const, var and out parameters": pascal-params.md
+          - "Overloads, defaults and named arguments": pascal-overloads.md
+          - "Tuples, named arguments and lambdas": pascal-routines.md
+      - Object-oriented programming and generics:
+          - "Records, object initializers and properties": pascal-records.md
+          - "Class inheritance and virtual methods": pascal-classes.md
+          - "Implementing interfaces and reference counting": pascal-interfaces.md
+          - "Generic types and functions": pascal-generics.md
+      - Resource management and exceptions:
+          - "Resource cleanup with autofree and defer": pascal-cleanup.md
+          - "Raising, handling and reraising exceptions": pascal-exceptions.md
+          - "Exception filters and caller details": pascal-failures.md
+      - Iterators and concurrency:
+          - "Read rows on demand with yield": pascal-lazyrows.md
+          - "Start a task and await its result": pascal-tasks.md
+          - "Parallel loops and shared state": pascal-workers.md
+  - RTL/VCL Reference:
+      - Contents: rtl-vcl.md
+      - RTL essentials:
+          - "RTL types and functions": rtl.md
+          - "Objects as JSON": object-json.md
+      - VCL forms and controls:
+          - "VCL components and events": vcl.md
+      - UI programming:
+          - "Entry screens": data-entry.md
+          - "Laying out the fields of a form": fields.md
+          - "Dialogs that close by themselves": dialogs.md
+          - "MDI": mdi.md
+          - "Ribbon": ribbon.md
+          - "Drawing on Canvas in Paint": canvas-painting.md
+          - "SVG pictures": svg.md
+      - Data, charts and reports:
+          - "Query SQLite and bind a grid": database.md
+          - "Memory tables and saving changes": memory-tables.md
+          - "Charts: user's guide": charts-user.md
+          - "Charts: programmer's guide": charts.md
+          - "Reports": reports.md
+      - Devices and system:
+          - "Barcode scanners": barcode-scanning.md
+          - "Reading barcodes": barcode-reading.md
+          - "Phone link": phone-link.md
+          - "Scheduled tasks and system monitors": system-monitoring.md
+      - Compatibility and reference:
+          - "Delphi components and lumi components": delphi-components.md
+          - "Platform reference": platform-reference.md

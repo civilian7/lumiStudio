@@ -79,7 +79,7 @@ The API client on the Tools menu has tabs, environment variables, checks on the 
 - A set of open files is a "workspace", an arrangement of windows a "layout".
 - Version information in the project options can raise the build number at every build.
 - Locked controls show a padlock on their handles, and labels and empty images have a dotted border in the designer.
-- Help opens as pages you can search. F1 is help on the word at the cursor.
+- Help opens as pages you can search. F1 shows help for the name at the caret or opens the help window elsewhere.
 - **Report Bug** in an error window lets you read and edit the report in the browser before you post it on GitHub. Nothing is sent before you click it.
 - The installer is new. An update that fails or is cut off puts the version you had back, and files the new version no longer has are removed. Files in the samples folder are not removed.
 

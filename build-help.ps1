@@ -14,7 +14,8 @@ $Site = Join-Path $Root 'bin\help'
 $Venv = Join-Path $Work 'venv'
 $Python = Join-Path $Venv 'Scripts\python.exe'
 
-$Inputs = @(Get-ChildItem (Join-Path $Root 'help') -Recurse -File) + @(Get-ChildItem $Tools -Recurse -File) + @(Get-Item $PSCommandPath)
+$Logo = Join-Path $Root 'source\ide\lumiStudio.ico'
+$Inputs = @((Get-Item $Logo)) + @(Get-ChildItem (Join-Path $Root 'help') -Recurse -File) + @(Get-ChildItem $Tools -Recurse -File) + @(Get-Item $PSCommandPath)
 $Key = ($Inputs | Sort-Object FullName | ForEach-Object { $_.FullName.Substring($Root.Length) + ' ' + (Get-FileHash $_.FullName).Hash }) -join "`n"
 $KeyFile = Join-Path $Work 'site.key'
 $Made = (Test-Path (Join-Path $Site 'ko\index.html')) -and (Test-Path (Join-Path $Site 'en\index.html'))
@@ -57,9 +58,10 @@ foreach ($Language in $Languages) {
     foreach ($From in 'en', $Language) { Copy-Item (Join-Path $Root "help\$From\*.md") $Source -Force }
   }
   Copy-Item (Join-Path $Tools 'assets\*') (Join-Path $Source 'assets')
+  Copy-Item $Logo (Join-Path $Source 'assets')
   foreach ($File in 'base.yml', "$Language.yml") { Copy-Item (Join-Path $Tools $File) $Work -Force }
   Add-Content (Join-Path $Work "$Language.yml") "docs_dir: src/$Language`nsite_dir: site/$Language"
-  $Log = @(& $Python -m mkdocs build --strict --quiet --clean -f (Join-Path $Work "$Language.yml") 2>&1 | ForEach-Object { "$_" })
+  $Log = @(& $Python -B -m mkdocs build --strict --quiet --clean -f (Join-Path $Work "$Language.yml") 2>&1 | ForEach-Object { "$_" })
   if ($LASTEXITCODE -ne 0) { $Log; throw "the $Language help was not made" }
   # not needed to read it: the scripts' debugging maps, the search's other languages, the site's map for search engines
   $Pages = Join-Path $Work "site\$Language"

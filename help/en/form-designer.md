@@ -2,6 +2,10 @@
 
 Select controls in the form designer and right-click for the layout commands. Alignment, size and scale are in the **Position** menu. This page describes the others.
 
+[![Select left alignment and leave the vertical setting unchanged to align only the left edges.](assets/alignment.png)](assets/alignment.png)
+
+*Select left alignment and leave the vertical setting unchanged to align only the left edges.*
+
 ## Spacing
 
 Increases (by the grid size), decreases or removes the horizontal or vertical space between the selected controls of one parent. The first control stays where it is.
@@ -61,3 +65,8 @@ After changing the exported design in Figma, press **Export changes** in the plu
 | Controls inside a frame | Not applied. Change them in the frame's own form |
 
 Events, data bindings and comments stay. Moving a label that has a `LabelPosition` removes that setting. Layers are found by information kept in them at the import, not by their names (`edtName : TDBEdit`), so you may rename them.
+
+
+[![Use the form designer options to set grid visibility and snapping independently.](assets/design-settings.png)](assets/design-settings.png)
+
+*Use the form designer options to set grid visibility and snapping independently.*
