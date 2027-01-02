@@ -69,6 +69,11 @@ resourcestring
   SFilterExprTotalInTotal = '집계 함수 안에 집계 함수를 넣을 수 없습니다';
   SFilterExprTotalExpected = 'SUM, AVG, MIN, MAX, COUNT 가운데 하나는 있어야 합니다';
   SDefaultExpressionError = '필드 "%s" 의 DefaultExpression "%s" 오류: %s';
+  SCalcExpressionError = '필드 "%s" 의 CalcExpression "%s" 오류: %s';
+  SCalcExprFieldKind = 'FieldKind 가 fkCalculated 나 fkInternalCalc 인 필드에만 쓸 수 있습니다';
+  SCalcExprCircle = '필드 "%s" 은(는) 이 필드의 값으로 계산됩니다';
+  SCalcExprNotStored = '필드 "%s" 은(는) 행에 저장되지 않아 fkInternalCalc 필드의 식에 쓸 수 없습니다';
+  SCalcExprNoValueYet = '필드 "%s" 은(는) CalcExpression 이 없어 식을 계산할 때 아직 값이 없습니다';
   SConstraintExpressionError = '%s 의 조건 "%s" 오류: %s';
   SConstraintFieldFailed = '필드 "%s" 의 값이 조건에 맞지 않습니다: %s';
   SConstraintRowFailed = '레코드가 조건에 맞지 않습니다: %s';
@@ -1069,6 +1074,7 @@ type
     function  RowOfRecNo(ARecNo: Integer): Int64; override;
     function  ShowsNoRow: Boolean; override;
     function  EditsRow: Boolean; override;
+    function  MakeCalcExpressions: TCalcExpressions; override;
     function  InternalCalcCount: Integer; override;
     function  InternalCalcField(AIndex: Integer): TField; override;
     function  EditedInternalCalc: TArray<Variant>; override;
@@ -2412,6 +2418,11 @@ procedure ApplyFieldLabels(ADataSet: TDataSet; ALabels: TStrings);
 /// <exception cref="EDatabaseError">When the expression is wrong or the value does not fit the field. It includes the field name.</exception>
 procedure AssignDefaultExpressions(ADataSet: TDataSet);
 
+/// <summary>Reads <c>TField.CalcExpression</c> of the fields and returns what works them out, or nil when no field has one. The caller frees it.</summary>
+/// <remarks>For a data set over <c>TCalcRowsDataSet</c>, which calls it when it opens: <c>MakeCalcExpressions</c>.</remarks>
+/// <exception cref="EDatabaseError">When an expression is wrong, refers to itself or uses a field that has no value yet. It includes the field name.</exception>
+function CalcExpressionsOf(ADataSet: TDataSet): TCalcExpressions;
+
 /// <summary>Checks that the field value satisfies <c>CustomConstraint</c>. Raises if not. Does nothing if there is no condition.</summary>
 /// <remarks>
 ///   <c>TQuery</c>, <c>TTable</c>, <c>TMemTable</c>, <c>TRestDataSet</c> etc. call it themselves when a value is put into
@@ -2742,9 +2753,19 @@ type
     { 레코드가 지켜야 할 조건. 주의: Evaluate 는 조건을 어긴 것이 분명할 때 True 다 — NULL 이라 알 수 없으면 False }
     constructor CreateCheck(const AText: string; const AResolveField: TFunc<string, Integer>;
       const AFieldTypeOf: TFunc<Integer, TFieldType>);
+    { CalcExpression: a value made from the fields of a record. For a Boolean field it may be a condition (IsCondition),
+      which AssignTo does not take }
+    constructor CreateValue(const AText: string; const AResolveField: TFunc<string, Integer>;
+      const AFieldTypeOf: TFunc<Integer, TFieldType>);
     destructor Destroy; override;
-    { 새 행의 필드에 값을 넣는다 }
-    procedure AssignTo(AField: TField);
+    function  IsCondition: Boolean;
+    { Raises when the value is of a type the field cannot take; a text literal is read as one of the field's type }
+    procedure FitTo(AField: TField);
+    { Puts the value into the field. ARounds: to the decimals the field keeps, and a text is cut; else what does not fit
+      raises }
+    procedure AssignTo(AField: TField; AStore: TColumnStore = nil; ARowIdx: Integer = -1; ARounds: Boolean = False);
+    { what NOW is from here on }
+    procedure SetMoment(const AMoment: TDateTime);
     { 한 행에서 셀 값. 셀 것이 아니면 fvNull }
     function  TotalArgument(APlace: Integer; AStore: TColumnStore; ARowIdx: Integer): TFilterValue;
     { 행들을 다 센 값으로 식을 마저 계산한다 }
@@ -4211,6 +4232,37 @@ begin
   FEvalFn := CompileEval(FRoot);
 end;
 
+constructor TFilterExpr.CreateValue(const AText: string; const AResolveField: TFunc<string, Integer>;
+  const AFieldTypeOf: TFunc<Integer, TFieldType>);
+begin
+  inherited Create;
+  FText := AText;
+  FPos := 1;
+  FOptions := [foNoPartialCompare];
+  FResolveField := AResolveField;
+  FFieldTypeOf := AFieldTypeOf;
+  FNodes := TObjectList<TDataSetFilterNode>.Create(True);
+  FNow := Now;
+  FIsCheck := True;
+
+  NextToken;
+  FRoot := ParseOr;
+  if FTokKind <> ftkEnd then
+  begin
+    Fail(SRes(@SFilterExprSurplusToken));
+  end;
+end;
+
+function TFilterExpr.IsCondition: Boolean;
+begin
+  Result := FRoot.ValueClass = vcCondition;
+end;
+
+procedure TFilterExpr.SetMoment(const AMoment: TDateTime);
+begin
+  FNow := AMoment;
+end;
+
 function TFilterExpr.PushNot(ANode: TDataSetFilterNode; AIsNegated: Boolean): TDataSetFilterNode;
 const
   COpposite: array[TFilterCompareOp] of TFilterCompareOp = (fcNe, fcEq, fcGe, fcGt, fcLe, fcLt);
@@ -4238,22 +4290,21 @@ begin
   end;
 end;
 
-procedure TFilterExpr.AssignTo(AField: TField);
-
-  function TextOf(const AValue: TFilterValue): string;
-  begin
-    case AValue.Kind of
-      fvWhole:
-        Result := AValue.Whole.ToString;
-      fvExact:
-        Result := BcdToStr(AValue.Exact, TFormatSettings.Invariant);
-      fvFloat:
-        Result := FloatToStoredStr(AValue.Float, TFormatSettings.Invariant);
-    else
-      Result := AValue.Text;
-    end;
+function TextOfValue(const AValue: TFilterValue): string;
+begin
+  case AValue.Kind of
+    fvWhole:
+      Result := AValue.Whole.ToString;
+    fvExact:
+      Result := BcdToStr(AValue.Exact, TFormatSettings.Invariant);
+    fvFloat:
+      Result := FloatToStoredStr(AValue.Float, TFormatSettings.Invariant);
+  else
+    Result := AValue.Text;
   end;
+end;
 
+procedure TFilterExpr.FitTo(AField: TField);
 begin
   FTokPos := 1;
   var LClass := SchemaTypeClass(AField.DataType);
@@ -4263,7 +4314,6 @@ begin
   end;
 
   // 글자 리터럴은 필드의 타입으로 읽는다. 수는 글자 필드에 그대로 적을 수 있고, 0 과 1 은 논리값이 된다.
-  var LIsNumber := FRoot.ValueClass = vcNumber;
   if FRoot.ValueClass <> vcNull then
   begin
     case LClass of
@@ -4272,19 +4322,28 @@ begin
       tcDateTime:
         MatchClass(FRoot, vcTime);
       tcBoolean:
-        if (FRoot.Kind = fnLiteral) and MatchText(TextOf(FRoot.Value), ['0', '1', 'true', 'false']) then
-          FRoot.Value := TFilterValue.OfBool(MatchText(TextOf(FRoot.Value), ['1', 'true']))
+        if (FRoot.Kind = fnLiteral) and (FRoot.ValueClass <> vcBool) and
+           MatchText(TextOfValue(FRoot.Value), ['0', '1', 'true', 'false']) then
+        begin
+          FRoot.Value := TFilterValue.OfBool(MatchText(TextOfValue(FRoot.Value), ['1', 'true']));
+          FRoot.ValueClass := vcBool;
+        end
         else
           MatchClass(FRoot, vcBool);
     else
-      if not LIsNumber then
+      if FRoot.ValueClass <> vcNumber then
       begin
         MatchClass(FRoot, vcText);
       end;
     end;
   end;
+end;
 
-  var LValue := EvalValue(FRoot, nil, -1);
+procedure TFilterExpr.AssignTo(AField: TField; AStore: TColumnStore; ARowIdx: Integer; ARounds: Boolean);
+begin
+  FitTo(AField);
+  var LClass := SchemaTypeClass(AField.DataType);
+  var LValue := EvalValue(FRoot, AStore, ARowIdx);
   if LValue.Kind = fvNull then
   begin
     AField.Clear;
@@ -4296,8 +4355,15 @@ begin
       if LValue.Kind = fvFloat then
         AField.AsFloat := LValue.Float
       else
+      if ARounds and (LClass = tcFloat) then
+        AField.AsFloat := TDecimal.Parse(TextOfValue(LValue)).ToDouble
+      else
+      if ARounds then
+        AField.AsDecimal := TDecimal.Parse(TextOfValue(LValue)).Round(
+          if LClass = tcInteger then 0 else if AField.DataType = ftCurrency then 4 else AField.Size)
+      else
         // 필드에 다 담기지 않는 수는 반올림하지 않고 예외가 된다
-        AField.AsDecimal := TDecimal.Parse(TextOf(LValue));
+        AField.AsDecimal := TDecimal.Parse(TextOfValue(LValue));
     tcDateTime:
       case AField.DataType of
         ftDate:
@@ -4311,9 +4377,9 @@ begin
       AField.AsBoolean := LValue.Whole <> 0;
   else
     begin
-      var LText := if (FRoot.Kind = fnLiteral) and LIsNumber then FRoot.LiteralText else TextOf(LValue);
+      var LText := if (FRoot.Kind = fnLiteral) and (FRoot.ValueClass = vcNumber) then FRoot.LiteralText else TextOfValue(LValue);
       AField.AsString := LText;
-      if Length(AField.AsString.TrimRight) < Length(LText.TrimRight) then
+      if not ARounds and (Length(AField.AsString.TrimRight) < Length(LText.TrimRight)) then
       begin
         Fail(SRes(@SDefaultExprTooLong, [LText]));
       end;
@@ -6654,6 +6720,235 @@ begin
   end;
 end;
 
+type
+  { One field with a CalcExpression. The values it is made from go into the one row of Store }
+  TCalcStep = class
+  public
+    Field: TField;
+    Used: TArray<TField>;
+    Expr: TFilterExpr;
+    { a condition: what is surely true, and what is surely not. Neither: a value in it is NULL }
+    Holds: TFilterExpr;
+    Fails: TFilterExpr;
+    Store: TColumnStore;
+    destructor Destroy; override;
+    procedure Calculate(const AMoment: TDateTime);
+  end;
+
+  TFieldExpressions = class(TCalcExpressions)
+  private
+    FSteps: TObjectList<TCalcStep>;    // in the order they are worked out
+    FOpen: TArray<TField>;             // being read: a field met again here goes in a circle
+    procedure Read(AField: TField);
+    function  IsRead(AField: TField): Boolean;
+    procedure CheckUse(AField, AUsed: TField);
+  public
+    constructor Create(ADataSet: TDataSet);
+    destructor Destroy; override;
+    procedure Calculate(AStored: Boolean); override;
+  end;
+
+destructor TCalcStep.Destroy;
+begin
+  Store.Free;
+  Fails.Free;
+  Holds.Free;
+  Expr.Free;
+  inherited;
+end;
+
+procedure TCalcStep.Calculate(const AMoment: TDateTime);
+begin
+  for var I := 0 to High(Used) do
+  begin
+    Store.SetCellVariant(0, I, CellOfField(Used[I]));
+  end;
+
+  if Holds = nil then
+  begin
+    Expr.SetMoment(AMoment);
+    Expr.AssignTo(Field, Store, 0, True);
+    Exit;
+  end;
+
+  Holds.SetMoment(AMoment);
+  Fails.SetMoment(AMoment);
+  if Holds.Evaluate(Store, 0) then
+    Field.AsBoolean := True
+  else
+  if Fails.Evaluate(Store, 0) then
+    Field.AsBoolean := False
+  else
+    Field.Clear;
+end;
+
+constructor TFieldExpressions.Create(ADataSet: TDataSet);
+begin
+  inherited Create;
+  FSteps := TObjectList<TCalcStep>.Create(True);
+  for var I := 0 to ADataSet.FieldCount - 1 do
+  begin
+    if ADataSet.Fields[I].CalcExpression.Trim <> '' then
+    begin
+      Read(ADataSet.Fields[I]);
+    end;
+  end;
+end;
+
+destructor TFieldExpressions.Destroy;
+begin
+  FreeAndNil(FSteps);
+  inherited;
+end;
+
+function TFieldExpressions.IsRead(AField: TField): Boolean;
+begin
+  Result := False;
+  for var LStep in FSteps do
+  begin
+    Result := Result or (LStep.Field = AField);
+  end;
+end;
+
+procedure TFieldExpressions.CheckUse(AField, AUsed: TField);
+begin
+  // the stored ones are worked out first, when those that are not stored have nothing yet
+  if (AField.FieldKind = fkInternalCalc) and (AUsed.FieldKind in [fkCalculated, fkLookup]) then
+  begin
+    raise EDatabaseError.Create(SRes(@SCalcExprNotStored, [AUsed.FieldName]));
+  end;
+
+  // what only OnCalcFields fills comes after the expressions. A fkInternalCalc field without either is an ordinary one
+  if (AUsed.FieldKind = AField.FieldKind) and (AUsed.CalcExpression.Trim = '') and
+     ((AUsed.FieldKind = fkCalculated) or Assigned(TDataSetAccess(AField.DataSet).OnCalcFields)) then
+  begin
+    raise EDatabaseError.Create(SRes(@SCalcExprNoValueYet, [AUsed.FieldName]));
+  end;
+end;
+
+procedure TFieldExpressions.Read(AField: TField);
+begin
+  if IsRead(AField) then
+  begin
+    Exit;
+  end;
+
+  var LStep := TCalcStep.Create;
+  try
+    try
+      if not (AField.FieldKind in [fkCalculated, fkInternalCalc]) then
+      begin
+        raise EDatabaseError.Create(SRes(@SCalcExprFieldKind));
+      end;
+
+      LStep.Field := AField;
+      var LFieldOf: TFunc<string, Integer> :=
+        function(AName: string): Integer
+        begin
+          var LUsed := AField.DataSet.FindField(AName);
+          if LUsed = nil then
+          begin
+            Exit(-1);
+          end;
+
+          for var I := 0 to High(LStep.Used) do
+          begin
+            if LStep.Used[I] = LUsed then
+            begin
+              Exit(I);
+            end;
+          end;
+
+          CheckUse(AField, LUsed);
+          LStep.Used := LStep.Used + [LUsed];
+          Result := High(LStep.Used);
+        end;
+      var LTypeOf: TFunc<Integer, TFieldType> :=
+        function(AIndex: Integer): TFieldType
+        begin
+          Result := LStep.Used[AIndex].DataType;
+        end;
+
+      LStep.Expr := TFilterExpr.CreateValue(AField.CalcExpression, LFieldOf, LTypeOf);
+      if LStep.Expr.IsCondition and (AField.DataType = ftBoolean) then
+      begin
+        // CreateCheck answers True for what is surely not so
+        LStep.Fails := TFilterExpr.CreateCheck(AField.CalcExpression, LFieldOf, LTypeOf);
+        LStep.Holds := TFilterExpr.CreateCheck('NOT (' + AField.CalcExpression + ')', LFieldOf, LTypeOf);
+      end
+      else
+      begin
+        LStep.Expr.FitTo(AField);
+      end;
+    except
+      on E: Exception do
+      begin
+        raise EDatabaseError.Create(SRes(@SCalcExpressionError, [AField.FieldName, AField.CalcExpression, E.Message]));
+      end;
+    end;
+
+    var LSchema: TArray<TMemoryFieldDef> := nil;
+    for var LUsed in LStep.Used do
+    begin
+      var LIsText := not (SchemaTypeClass(LUsed.DataType) in [tcBlob, tcDataSet, tcUnsupported]);
+      LSchema := LSchema + [TMemoryFieldDef.Make('F' + Length(LSchema).ToString, if LIsText then LUsed.DataType else ftWideString, 0)];
+    end;
+    LStep.Store := TColumnStore.Create;
+    LStep.Store.Rebuild(LSchema);
+    LStep.Store.AppendBlankRow;
+
+    // those it is made from come first
+    FOpen := FOpen + [AField];
+    for var LUsed in LStep.Used do
+    begin
+      for var LEach in FOpen do
+      begin
+        if LEach = LUsed then
+        begin
+          raise EDatabaseError.Create(SRes(@SCalcExpressionError, [AField.FieldName, AField.CalcExpression,
+            SRes(@SCalcExprCircle, [LUsed.FieldName])]));
+        end;
+      end;
+
+      if LUsed.CalcExpression.Trim <> '' then
+      begin
+        Read(LUsed);
+      end;
+    end;
+    SetLength(FOpen, Length(FOpen) - 1);
+  except
+    LStep.Free;
+    raise;
+  end;
+
+  FSteps.Add(LStep);
+end;
+
+procedure TFieldExpressions.Calculate(AStored: Boolean);
+begin
+  var LMoment := Now;
+  for var LStep in FSteps do
+  begin
+    if (LStep.Field.FieldKind = fkInternalCalc) = AStored then
+    begin
+      LStep.Calculate(LMoment);
+    end;
+  end;
+end;
+
+function CalcExpressionsOf(ADataSet: TDataSet): TCalcExpressions;
+begin
+  for var I := 0 to ADataSet.FieldCount - 1 do
+  begin
+    if ADataSet.Fields[I].CalcExpression.Trim <> '' then
+    begin
+      Exit(TFieldExpressions.Create(ADataSet));
+    end;
+  end;
+
+  Result := nil;
+end;
+
 procedure CheckFieldConstraint(AField: TField);
 begin
   if (AField.CustomConstraint.Trim <> '') and (TDataSetAccess(AField.DataSet).ConstraintsOff = 0) then
@@ -7620,7 +7915,7 @@ begin
       Inc(LStoredCount);
 
       // 서버가 준 열의 타입이 필드와 다르면 값은 버리고 필드의 타입으로 — 처리기가 다시 셈한다
-      if Assigned(OnCalcFields) and (SchemaTypeClass(FSchema[LPlace].DataType) <> SchemaTypeClass(LField.DataType)) then
+      if IsWorkedOut(LField) and (SchemaTypeClass(FSchema[LPlace].DataType) <> SchemaTypeClass(LField.DataType)) then
       begin
         LTypes[LPlace] := SchemaOfField(LField);
         LMoved := True;
@@ -7785,6 +8080,11 @@ begin
   end;
 end;
 
+function TCustomMemoryDataSet.MakeCalcExpressions: TCalcExpressions;
+begin
+  Result := CalcExpressionsOf(Self);
+end;
+
 function TCustomMemoryDataSet.InternalCalcCount: Integer;
 begin
   Result := FInternalCalcCount;
@@ -7810,9 +8110,9 @@ begin
   Result := FRowStatus[ARow] <> susDeleted;
   if Result and AOnlyBlank then
   begin
-    for var F := SentFieldCount to High(FSchema) do
+    for var I := 0 to FInternalCalcCount - 1 do
     begin
-      Result := Result and FStore.IsNull(ARow, F);
+      Result := Result and (FStore.IsNull(ARow, SentFieldCount + I) or not IsWorkedOut(InternalCalcField(I)));
     end;
   end;
 end;
@@ -7839,15 +8139,18 @@ end;
 
 procedure TCustomMemoryDataSet.RecalcInternalRow(ARawRowIdx: Integer);
 begin
-  if FCursorOpen or not Assigned(OnCalcFields) then
+  if FCursorOpen then
   begin
     CalcInternalRows(ARawRowIdx, ARawRowIdx, False);
     Exit;
   end;
 
-  for var F := SentFieldCount to High(FSchema) do
+  for var I := 0 to FInternalCalcCount - 1 do
   begin
-    FStore.SetCellVariant(ARawRowIdx, F, Null);
+    if IsWorkedOut(InternalCalcField(I)) then
+    begin
+      FStore.SetCellVariant(ARawRowIdx, SentFieldCount + I, Null);
+    end;
   end;
 end;
 
@@ -8107,6 +8410,7 @@ begin
   //   직접 검사하는 것으로 교정.
   if not (lcPersistent in Fields.LifeCycles) then
     CreateFields;
+  ReadyCalcExpressions;
   BindFields(True);
   FCurrentRecord := -1;
   FCursorOpen := True;
@@ -8131,6 +8435,7 @@ end;
 
 procedure TCustomMemoryDataSet.InternalClose;
 begin
+  DropCalcExpressions;
   BindFields(False);
   // DefaultFields(deprecated) 대체: 필드가 런타임 자동 생성(lcAutomatic)되었는지 검사
   if lcAutomatic in Fields.LifeCycles then

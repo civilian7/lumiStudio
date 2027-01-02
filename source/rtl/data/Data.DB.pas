@@ -295,6 +295,7 @@ type
   private
     FAlignment : TAlignment;
     FAttributeSet : String;
+    FCalcExpression : String;
     FCalculated : Boolean;
     FConstraintErrorMessage : String;
     FCustomConstraint : String;
@@ -370,6 +371,7 @@ type
     { SetAsDecimal or SetAsFloat for a variant of a type with decimals, when it is checked. False: nothing was written }
     function SetCheckedValue(const AValue: Variant): Boolean;
     procedure CheckInactive;
+    procedure SetCalcExpression(const AValue: string);
     class procedure CheckTypeSize(AValue: Longint); virtual;
     procedure Change; virtual;
     procedure Bind(Binding: Boolean); virtual;
@@ -510,6 +512,17 @@ type
     Property FieldDef : TFieldDef Read FFieldDef;
   published
     property Alignment : TAlignment read FAlignment write SetAlignment default taLeftJustify;
+    { What a fkCalculated or fkInternalCalc field is worked out from: Price * Quantity, LastName + ', ' + FirstName; a
+      Boolean field takes a condition (Quantity > 0 AND Price IS NOT NULL). Names are fields of the same record, other
+      fields with a CalcExpression too, in any order; the functions are those of TDataSet.Filter. NULL in a calculation
+      gives NULL. The result is rounded to the decimals the field keeps, and a text is cut to Size. OnCalcFields comes
+      after it and may still change the value. Unlike Delphi: there is no such property there. It works in TQuery,
+      TTable, TMemTable, TMemoryDataSet, TJsonDataSet and TRestDataSet; a descendant of TDataSet itself ignores it. A
+      wrong expression, a circle, or a field of another FieldKind raises EDatabaseError when the data set opens. It
+      can only be set while the data set is closed.
+        Total.FieldKind := fkInternalCalc;   // kept with the row: it can be sorted, filtered and summed
+        Total.CalcExpression := 'Price * Quantity'; }
+    property CalcExpression: string read FCalcExpression write SetCalcExpression;
     property CustomConstraint: string read FCustomConstraint write FCustomConstraint;
     property ConstraintErrorMessage: string read FConstraintErrorMessage write FConstraintErrorMessage;
     property DefaultExpression: string read FDefaultExpression write FDefaultExpression;
@@ -6720,6 +6733,14 @@ procedure TField.CheckInactive;
 begin
   If Assigned(FDataSet) then
     FDataset.CheckInactive;
+end;
+
+procedure TField.SetCalcExpression(const AValue: string);
+begin
+  if FCalcExpression = AValue then
+    Exit;
+  CheckInactive;
+  FCalcExpression := AValue;
 end;
 
 procedure TField.Clear;

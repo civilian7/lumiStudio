@@ -4619,7 +4619,7 @@ begin
   var IsCalculatedHere: TFunc<TField, Boolean> :=
     function(AField: TField): Boolean
     begin
-      Result := (AField <> nil) and (AField.FieldKind = fkInternalCalc) and Assigned(OnCalcFields);
+      Result := (AField <> nil) and (AField.FieldKind = fkInternalCalc) and IsWorkedOut(AField);
     end;
   var LChecks: TArray<TCellCheck> := nil;
   SetLength(LChecks, Length(AQR.Columns));

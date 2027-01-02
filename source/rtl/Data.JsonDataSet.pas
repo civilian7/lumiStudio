@@ -255,6 +255,7 @@ type
     function  RowOfRecNo(ARecNo: Integer): Int64; override;
     function  ShowsNoRow: Boolean; override;
     function  EditsRow: Boolean; override;
+    function  MakeCalcExpressions: TCalcExpressions; override;
     function  InternalCalcCount: Integer; override;
     function  InternalCalcField(AIndex: Integer): TField; override;
     function  EditedInternalCalc: TArray<Variant>; override;
@@ -1478,6 +1479,7 @@ begin
     CreateFields;
   end;
 
+  ReadyCalcExpressions;
   ReadyInternalCalcFields;
   BindFields(True);
   FCurrentRecord := -1;
@@ -1492,6 +1494,7 @@ end;
 
 procedure TJsonDataSet.InternalClose;
 begin
+  DropCalcExpressions;
   BindFields(False);
   if lcAutomatic in Fields.LifeCycles then
   begin
@@ -2835,6 +2838,11 @@ begin
   Result := FEditActive;
 end;
 
+function TJsonDataSet.MakeCalcExpressions: TCalcExpressions;
+begin
+  Result := CalcExpressionsOf(Self);
+end;
+
 function TJsonDataSet.InternalCalcCount: Integer;
 begin
   Result := Length(FInternalCalc);
@@ -2875,7 +2883,7 @@ begin
     var LCalc := CalcRowOf(LObj);
     for var LField in FInternalCalc do
     begin
-      if not LCalc.Contains(LField.FieldName) then
+      if IsWorkedOut(LField) and not LCalc.Contains(LField.FieldName) then
       begin
         LCalc.Values[LField.FieldName] := Null;
       end;
