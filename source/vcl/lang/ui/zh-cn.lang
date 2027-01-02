@@ -640,6 +640,7 @@ tree.expand_all=全部展开
 tree.collapse_all=全部折叠
 settings.editor.keymap.press=请按组合键...
 statusbar.idle=就绪...
+tab.add=新建选项卡
 tab.close=关闭
 tab.close_all=全部关闭
 tab.close_others=关闭其他选项卡

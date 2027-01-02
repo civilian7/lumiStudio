@@ -680,6 +680,7 @@ settings.editor.keymap.press=Pressione uma combinação de teclas...
 
 statusbar.idle=Pronto...
 
+tab.add=Nova Guia
 tab.close=Fechar
 tab.close_all=Fechar tudo
 tab.close_others=Fechar Outras Guias

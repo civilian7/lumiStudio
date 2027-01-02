@@ -640,6 +640,7 @@ tree.expand_all=Развернуть все
 tree.collapse_all=Свернуть все
 settings.editor.keymap.press=Нажмите сочетание клавиш...
 statusbar.idle=Готово...
+tab.add=Новая вкладка
 tab.close=Закрыть
 tab.close_all=Закрыть все
 tab.close_others=Закрыть другие вкладки

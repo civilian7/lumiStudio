@@ -732,6 +732,7 @@ settings.editor.keymap.press=Press a key combination...
 statusbar.idle=Ready...
 
 # Tab context menu(Vcl.PageControl)
+tab.add=New Tab
 tab.close=Close
 tab.close_all=Close All
 tab.close_others=Close Other Tabs

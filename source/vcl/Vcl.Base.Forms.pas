@@ -403,8 +403,13 @@ type
     the form's client area takes the whole window. Controls placed in it sit
     in the caption area (a search box, tabs); where there is none, the bar
     drags the window, a double click maximizes, a right click opens the system
-    menu. CSS: TitleBar (height, background), TitleBar::caption (the form's
-    caption), CaptionButton. }
+    menu. A control with an Align takes the room between the icon and the side
+    controls or window buttons, and nothing under them: a TTabControl with
+    Align alClient needs no width. The caption is drawn in what the aligned
+    controls leave, not at all beside one that fills the room (alClient, alTop,
+    alBottom); Form.Caption stays the window's name on the taskbar. CSS:
+    TitleBar (height, background), TitleBar::caption (the form's caption),
+    CaptionButton. }
   TTitleBar = class(TControl)
   private
     FButtons: array[TCaptionButtonKind] of TCaptionButton;
@@ -417,7 +422,14 @@ type
     FSideOrders: TList<Integer>;
     { where they begin: the caption ends before it. The left of the window's buttons without any }
     FContentRight: Single;
+    procedure SetShowIcon(AValue: Boolean);
+    { the icon read at the window's DPI, again when that changed }
+    procedure LoadIcon;
+    { narrows the caption's room to what the aligned controls leave; False when one fills it }
+    function CaptionRoom(var ALeft, ARight: Single): Boolean;
   protected
+    { the room of the aligned controls: after the icon, before the side controls and the window's buttons }
+    function AlignRect: TRectF; override;
     { at the window's edge: the form's EdgeWidth is below it }
     function AlignMargins: TRectF; override;
     procedure Paint(ACanvas: TCanvas); override;
@@ -429,7 +441,7 @@ type
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
     { the program's icon before the caption (default True; none when the program has no MAINICON) }
-    property ShowIcon: Boolean read FShowIcon write FShowIcon;
+    property ShowIcon: Boolean read FShowIcon write SetShowIcon;
     { the icon's place (DIP, bar coordinates): a click there opens the window's menu, as on Windows' own }
     function IconRect: TRectF;
     function AutomationKind: TAutomationKind; override;
@@ -3369,11 +3381,28 @@ var
   K: TCaptionButtonKind;
   X: Single;
 begin
-  inherited LayoutChildren;
-  { the window buttons on the right, full height (not yet made while the
-    constructor sets the bar's size) }
+  { not yet made while the constructor sets the bar's size }
   if FButtons[cbClose] = nil then
+  begin
+    inherited LayoutChildren;
     Exit;
+  end;
+
+  { what stands at the right first, without moving it: the aligned controls have the room before it }
+  X := Width;
+  for K := Low(K) to High(K) do
+    if FButtons[K].Visible then
+      X := X - FButtons[K].Width;
+  var Room: Single := 0;
+  if Assigned(FSideControls) then
+    for var I := 0 to FSideControls.Count - 1 do
+      if FSideControls[I].Visible then
+        Room := Room + FSideControls[I].Width + SideControlGap;
+  var Fits := X - Room >= SideControlMinLeft;
+  FContentRight := if Fits then X - Room else X;
+  inherited LayoutChildren;
+
+  { the window buttons on the right, full height }
   X := Width;
   for K := High(K) downto Low(K) do
   begin
@@ -3383,16 +3412,10 @@ begin
     X := X - FButtons[K].Width;
     FButtons[K].SetBounds(X, 0, FButtons[K].Width, Height);
   end;
-  FContentRight := X;
-  if (FSideControls = nil) or (FSideControls.Count = 0) then
+  if FSideControls = nil then
     Exit;
 
   { the application's controls before them, the last nearest }
-  var Room: Single := 0;
-  for var I := 0 to FSideControls.Count - 1 do
-    if FSideControls[I].Visible then
-      Room := Room + FSideControls[I].Width + SideControlGap;
-  var Fits := X - Room >= SideControlMinLeft;
   for var I := FSideControls.Count - 1 downto 0 do
   begin
     var Side := FSideControls[I];
@@ -3407,8 +3430,56 @@ begin
       { no room: outside, at its size (for when it comes back) }
       Side.SetBounds(-Side.Width - 1, (Height - Side.Height) / 2, Side.Width, Side.Height);
   end;
-  if Fits then
-    FContentRight := X;
+end;
+
+const
+  TitleIconSize = 16;
+  { between the icon and what follows it: the caption, an aligned control }
+  TitleIconGap = 8;
+
+function TTitleBar.AlignRect: TRectF;
+begin
+  Result := inherited AlignRect;
+  { the icon is not read for a bar that aligns nothing }
+  var Aligned := False;
+  for var I := 0 to ChildCount - 1 do
+    if Children[I].Visible and (Children[I].Align <> alNone) then
+      Aligned := True;
+  if not Aligned then
+    Exit;
+
+  LoadIcon;
+  var Icon := IconRect;
+  if Icon.Right > 0 then
+    Result.Left := Max(Result.Left, Icon.Right + TitleIconGap);
+  Result.Right := Max(Result.Left, Min(Result.Right, FContentRight));
+end;
+
+function TTitleBar.CaptionRoom(var ALeft, ARight: Single): Boolean;
+begin
+  for var I := 0 to ChildCount - 1 do
+  begin
+    var Child := Children[I];
+    if not Child.Visible then
+      Continue;
+    case Child.Align of
+      alNone: ;
+      alLeft: ALeft := Max(ALeft, Child.Left + Child.Width + TitleIconGap);
+      alRight: ARight := Min(ARight, Child.Left);
+    else
+      Exit(False);
+    end;
+  end;
+  Result := True;
+end;
+
+procedure TTitleBar.SetShowIcon(AValue: Boolean);
+begin
+  if FShowIcon = AValue then
+    Exit;
+  FShowIcon := AValue;
+  LayoutChildren;
+  Invalidate;
 end;
 
 procedure TTitleBar.AddSideControl(AControl: TControl; AOrder: Integer);
@@ -3461,9 +3532,6 @@ begin
   FSideOrders.Delete(Place);
 end;
 
-const
-  TitleIconSize = 16;
-
 function TTitleBar.AlignMargins: TRectF;
 begin
   Result := inherited AlignMargins;
@@ -3488,9 +3556,8 @@ begin
   Result := TRectF.Create(Left, Top, Left + TitleIconSize, Top + TitleIconSize);
 end;
 
-function TTitleBar.PaintIcon(ACanvas: TCanvas): Single;
+procedure TTitleBar.LoadIcon;
 begin
-  Result := ComputedStyle('caption').Padding;
   if not FShowIcon then
     Exit;
   { loaded at the window's DPI (16 DIP sharp at 125 %, 150 % ...), again when it moves to another }
@@ -3511,11 +3578,17 @@ begin
     if Icon <> 0 then
       DestroyIcon(Icon);
   end;
-  if FIcon.Empty then
-    Exit;
+end;
+
+function TTitleBar.PaintIcon(ACanvas: TCanvas): Single;
+begin
+  Result := ComputedStyle('caption').Padding;
+  LoadIcon;
   var Place := IconRect;
+  if Place.Right <= Place.Left then
+    Exit;
   ACanvas.DrawPicture(FIcon, Place.Left, Place.Top, TitleIconSize, TitleIconSize);
-  Result := Place.Right + 8;
+  Result := Place.Right + TitleIconGap;
 end;
 
 procedure TTitleBar.Paint(ACanvas: TCanvas);
@@ -3532,7 +3605,10 @@ begin
   var CaptionLeft := PaintIcon(ACanvas);
   C := ComputedStyle('caption');
   { before the window's buttons that are there, and what the application put before them }
-  W := ContentRight - CaptionLeft - C.Padding;
+  var CaptionRight := ContentRight;
+  if not CaptionRoom(CaptionLeft, CaptionRight) then
+    Exit;
+  W := CaptionRight - CaptionLeft - C.Padding;
   if W > 0 then
     ACanvas.DrawText(F.Caption, CaptionLeft, 0, W, Height, C);
 end;
@@ -3554,11 +3630,17 @@ begin
       Exit(HTCLOSE);
     end;
   { a control that takes input (an edit, a button) gets the mouse; the bar
-    itself and labels drag the window }
-  if (C <> Self) and Assigned(C) and C.Enabled and C.TabStop then
-    Result := HTCLIENT
-  else
-    Result := HTCAPTION;
+    itself, labels and the empty part of a tab row drag the window }
+  if C = Self then
+    Exit(HTCAPTION);
+  var Above := C;
+  while Assigned(Above) and (Above <> Self) do
+  begin
+    X := X - Above.Left;
+    Y := Y - Above.Top;
+    Above := Above.Parent;
+  end;
+  Result := if C.CaptionAt(X, Y) then HTCAPTION else HTCLIENT;
 end;
 
 function TTitleBar.AutomationKind: TAutomationKind; begin Result := akTitleBar; end;

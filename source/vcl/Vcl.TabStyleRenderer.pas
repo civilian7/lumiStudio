@@ -78,6 +78,21 @@ type
     tcsHover
   );
 
+  /// <summary>When the scroll buttons (‹ ›) of a tab row are shown. Shared by <c>TPageControl</c> and
+  ///   <c>TTabControl</c>.</summary>
+  TTabScrollButtonMode = (
+    /// <summary>Always takes its place; the direction that cannot scroll is dimmed (existing behavior).</summary>
+    tsbAlways,
+    /// <summary>Draws only the buttons for directions that can scroll (others are not drawn).</summary>
+    tsbAuto,
+    /// <summary>Draws no scroll buttons at all.</summary>
+    tsbNever
+  );
+
+  /// <summary>Asks before a tab closes. Set <c>AAllow</c> to <c>False</c> to keep it. Shared by <c>TPageControl</c> and
+  ///   <c>TTabControl</c>.</summary>
+  TBeforeTabCloseEvent = procedure(ASender: TObject; ATabIndex: Integer; var AAllow: Boolean) of object;
+
   /// <summary>Just before the user moves to another tab. Set <c>AAllowChange</c> to <c>False</c> to stay.</summary>
   TTabChangingEvent = procedure(ASender: TObject; var AAllowChange: Boolean) of object;
 

@@ -64,6 +64,10 @@ const
   tpLeft      = Vcl.TabStyleRenderer.tpLeft;
   tpRight     = Vcl.TabStyleRenderer.tpRight;
 
+  tsbAlways   = Vcl.TabStyleRenderer.tsbAlways;
+  tsbAuto     = Vcl.TabStyleRenderer.tsbAuto;
+  tsbNever    = Vcl.TabStyleRenderer.tsbNever;
+
 type
   TPageControl = class;
 
@@ -96,14 +100,7 @@ type
   /// <summary>
   ///   How tab scroll arrow buttons are displayed (dimmed or hidden).
   /// </summary>
-  TTabScrollButtonMode = (
-    /// <summary>Always takes its place; the direction that cannot scroll is dimmed (existing behavior).</summary>
-    tsbAlways,
-    /// <summary>Draws only the buttons for directions that can scroll (others are not drawn).</summary>
-    tsbAuto,
-    /// <summary>Draws no scroll buttons at all.</summary>
-    tsbNever
-  );
+  TTabScrollButtonMode = Vcl.TabStyleRenderer.TTabScrollButtonMode;
 
   /// <summary>On which side of the caption the tab icon is drawn.</summary>
   TTabIconPos = (
@@ -573,7 +570,7 @@ type
   ///   Tab change event
   /// </summary>
   TPageTabChangeEvent = procedure(ASender: TObject; ATabIndex: Integer) of object;
-  TBeforeTabCloseEvent = procedure(ASender: TObject; ATabIndex: Integer; var AAllow: Boolean) of object;
+  TBeforeTabCloseEvent = Vcl.TabStyleRenderer.TBeforeTabCloseEvent;
 
   /// <summary>
   ///   Tab owner-draw event. Called just before drawing each tab. You can draw directly on the tab area (ARect) with

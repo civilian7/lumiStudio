@@ -862,6 +862,11 @@ type
     { The mouse is meant for it: False for a mark over others (a drag line, a progress spinner) - the press goes
       to what is under it, as a window that answers WM_NCHITTEST with HTTRANSPARENT had it. }
     function HitTestVisible: Boolean; virtual;
+    { In a title bar (TTitleBar): whether the point (X, Y in its units) is the window's caption - it drags the window, a
+      double click maximizes it, a right click opens the system menu - and not the control's own. By default True for
+      what takes no input (a label, a disabled control), False for an enabled one with TabStop. A control with empty
+      room of its own (the place beside the tabs of a TTabControl) answers by the point. }
+    function CaptionAt(X, Y: Single): Boolean; virtual;
     { The control's own flag: drawn, takes the focus. Visible is the same but for a form, whose Visible is whether
       it is shown - and in a designer only a value. }
     function OwnVisible: Boolean;
@@ -2506,6 +2511,11 @@ end;
 function TControl.HitTestVisible: Boolean;
 begin
   Result := True;
+end;
+
+function TControl.CaptionAt(X, Y: Single): Boolean;
+begin
+  Result := not (Enabled and TabStop);
 end;
 
 { the magnification a control's content is drawn at on its parent: a window inside another (a designed form)

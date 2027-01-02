@@ -741,6 +741,7 @@ settings.editor.keymap.press=키 조합을 입력하세요...
 statusbar.idle=준비...
 
 # 탭 컨텍스트 메뉴(Vcl.PageControl)
+tab.add=새 탭
 tab.close=닫기
 tab.close_all=모두 닫기
 tab.close_others=다른 탭 닫기

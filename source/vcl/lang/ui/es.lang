@@ -680,6 +680,7 @@ settings.editor.keymap.press=Presione una combinación de teclas...
 
 statusbar.idle=Listo...
 
+tab.add=Nueva pestaña
 tab.close=Cerrar
 tab.close_all=Cerrar todo
 tab.close_others=Cerrar las demás pestañas

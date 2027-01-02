@@ -14,6 +14,7 @@ uses
   Winapi.Messages,
   Vcl.WinControls,
   Vcl.Controls,
+  Vcl.Bar,
   Vcl.Direct2D,
   Vcl.Items,
   Vcl.TabMessages,      { TCM_HITTEST }
@@ -28,6 +29,10 @@ type
   /// <remarks>Warning: the control does not delete tabs itself: what to close and whether it may be closed is
   ///   known by the user (rules like the first tab cannot be closed). The handler calls <c>Tabs.Delete</c>.</remarks>
   TTabCloseEvent = procedure(ASender: TObject; AIndex: Integer) of object;
+  /// <summary>A tab went to another place. <c>AFromIndex</c>: where it was, <c>AToIndex</c>: where it is now; the tabs
+  ///   between moved by one, so a list of the application's follows with <c>Documents.Move(AFromIndex,
+  ///   AToIndex)</c>.</summary>
+  TTabMovedEvent = procedure(ASender: TObject; AFromIndex, AToIndex: Integer) of object;
   /// <summary>Delphi <c>Vcl.ComCtrls.TTabGetImageEvent</c>: ported code uses it by name (<c>OnGetImageIndex</c>,
 /// value only stored).</summary>
   TTabGetImageEvent = procedure(Sender: TObject; TabIndex: Integer; var ImageIndex: Integer) of object;
@@ -42,7 +47,8 @@ type
   /// <remarks>
   ///   Warning: the tab list is an item collection, not <c>TStrings</c>, so that icon, disabled state and
   ///   closability can be given per tab, and the workaround of using <c>TStrings.Objects[]</c> as tag storage
-  ///   (<c>Tabs.AddObject</c>) is unnecessary.
+  ///   (<c>Tabs.AddObject</c>) is unnecessary. An object of the application (its document) goes in <c>Tag</c>
+  ///   (<c>Tab.Tag := NativeInt(Document)</c>): it stays with the tab when the tab is moved. The tab does not free it.
   /// </remarks>
   TTabItem = class(TItem)
   private
@@ -86,6 +92,22 @@ type
     property  Items[AIndex: Integer]: TTabItem read GetItem; default;
   end;
 
+  { The buttons of the tab row beside the tabs: scroll back, scroll on, add }
+  TTabRowButton = (trbNone, trbBack, trbNext, trbAdd);
+
+  { Where everything of the tab row is, in tab row coordinates. An empty rectangle: not there }
+  TTabRow = record
+    { by index; a hidden tab is empty, one scrolled away lies outside Area }
+    Tabs: TArray<TRect>;
+    { where the tabs are seen and pressed }
+    Area: TRect;
+    { the tabs need more room than Area: only Area is painted }
+    Clipped: Boolean;
+    Back, Next, Add: TRect;
+    { how far the tabs can be scrolled }
+    MaxScroll: Integer;
+  end;
+
   /// <summary>
   ///   D2D tab control. Tab header + single client area (replaces TTabControl).
   /// </summary>
@@ -125,6 +147,96 @@ type
     FOnChange: TNotifyEvent;
     FOnChanging: TTabChangingEvent;
     FOnCloseTab: TTabCloseEvent;
+
+    { what TTabControl publishes, off unless asked for. TPageControl has its own }
+    FAddButtonEnabled: Boolean;
+    FAllowTabDrag: Boolean;
+    FAllowTabScroll: Boolean;
+    FCloseOnMiddleClick: Boolean;
+    FScrollAutoRepeat: Boolean;
+    FScrollButtonMode: TTabScrollButtonMode;
+    FShowAddButton: Boolean;
+    FShowContextMenu: Boolean;
+    FTabMaxWidth: Integer;
+    FTabMinWidth: Integer;
+    FOnAddTabClick: TNotifyEvent;
+    FOnBeforeTabClose: TBeforeTabCloseEvent;
+    FOnTabMoved: TTabMovedEvent;
+
+    { how far the tabs are scrolled, and the room, width of all tabs and selected tab it was last set right for }
+    FScroll: Integer;
+    FScrolledRoom: Integer;
+    FScrolledTotal: Integer;
+    FScrolledIndex: Integer;
+    FHotButton: TTabRowButton;
+    FPressedButton: TTabRowButton;
+    { the mouse was last seen outside the tab row, over the body: the wheel is not for the tabs }
+    FPointerInBody: Boolean;
+    { the running timer: a scroll button held down, or a tab held at an end of the row. -1 back, 1 on, 0 none }
+    FRepeatDir: Integer;
+    FRepeatBegun: Boolean;
+    { the pressed tab (TCollectionItem.ID, -1 none), where it was taken and where the mouse is (tab row x) }
+    FDragId: Integer;
+    FDragging: Boolean;
+    FDragStart: Integer;
+    FDragGrab: Integer;
+    FDragAt: Integer;
+    FMovingTab: Boolean;
+    FTabMenu: TPopupMenu;
+    FMenuClose: TMenuItem;
+    FMenuCloseOthers: TMenuItem;
+    FMenuCloseRight: TMenuItem;
+    FMenuCloseAll: TMenuItem;
+    FMenuTabId: Integer;
+    procedure SetAddButtonEnabled(AValue: Boolean);
+    procedure SetAllowTabScroll(AValue: Boolean);
+    procedure SetScrollButtonMode(AValue: TTabScrollButtonMode);
+    procedure SetShowAddButton(AValue: Boolean);
+    procedure SetTabMaxWidth(AValue: Integer);
+    procedure SetTabMinWidth(AValue: Integer);
+
+    { the width a tab needs for its whole caption and close glyph }
+    function  FullTabWidth(AIndex: Integer): Integer;
+    { the caption does not fit a tab this wide because of TabMinWidth or TabMaxWidth }
+    function  CaptionCut(AIndex, AWidth: Integer): Boolean;
+    { Lays the row out: the one source of every position. Brings the selected tab into view when the selection or the
+      widths changed since the last time }
+    function  TabRow: TTabRow;
+    { AWidths (0: hidden) cut down evenly from the widest until they are ARoom together, none below TabMinWidth }
+    procedure ShrinkTabs(var AWidths: TArray<Integer>; ARoom: Integer);
+    function  RowButtonAt(const ABar: TPoint): TTabRowButton;
+    procedure PaintRowButtons(ACanvas: TD2DCanvas; const ARow: TTabRow);
+    { False when it was at that end }
+    function  ScrollRow(ADelta: Integer): Boolean;
+    procedure StartRepeat(ADirection: Integer);
+    procedure StopRepeat;
+    procedure ClearHover;
+    procedure RowChanged;
+
+    { -1 when the tab is gone }
+    function  IndexOfTabId(AId: Integer): Integer;
+    { the next visible tab in that direction, -1 none }
+    function  VisibleNeighbour(AIndex, ADelta: Integer): Integer;
+    procedure MoveItem(AFrom, ATo: Integer);
+    { the place of the dragged tab: under the mouse, inside the row }
+    function  DraggedRect(const ARow: TTabRow; AIndex: Integer): TRect;
+    { the dragged tab changes places with the neighbours its middle has passed }
+    procedure FollowDrag;
+    procedure EndDrag;
+
+    { asks OnBeforeTabClose, then tells OnCloseTab: every way to close a tab }
+    procedure AskClose(AIndex: Integer);
+    { from the last to the first, found again each time: the handler deletes tabs, or refuses }
+    procedure AskCloseFrom(AFirst, AKeep: Integer);
+    procedure AddPressed;
+
+    function  GetTabMenu: TPopupMenu;
+    function  GetContextTabIndex: Integer;
+    procedure ShowTabMenu(AIndex: Integer; const AAt: TPoint);
+    procedure TabMenuClick(ASender: TObject);
+    { an item of the tab menu, when the menu has closed }
+    procedure WMTabMenuAction(var AMessage: TMessage); message WM_USER + 210;
+    procedure WMTimer(var AMessage: TWMTimer); message WM_TIMER;
     procedure SetShowCloseButton(AValue: Boolean);
     procedure SetShowActiveAccent(AValue: Boolean);
     procedure SetShowFocusRect(AValue: Boolean);
@@ -146,14 +258,14 @@ type
     function  NextSelectable(AFrom, ADelta: Integer): Integer;
     /// <summary>Side of the close glyph (device px).</summary>
     function  CloseBoxSize: Integer;
-    /// <summary>Width of one tab (device px), counting text, margins and the close area.</summary>
-    /// <remarks>Warning: the single source of width. <c>TabRect</c>, <c>TabAtX</c> and <c>Paint</c> all use
-    ///   it: copying the computation would, when only one is changed, misalign the drawn and pressed
-    ///   positions.</remarks>
+    /// <summary>Width of one tab (device px), counting text, margins and the close area, before <see cref="TabRow"/>
+    ///   shrinks the tabs to the room.</summary>
     function  TabItemWidth(AIndex: Integer): Integer;
     /// <summary>Rectangle where the close glyph is drawn (tab row coordinates). Empty if closing is
 /// off.</summary>
     function  CloseRect(AIndex: Integer): TRect;
+    { the same for a tab that stands at ATab }
+    function  CloseRectIn(AIndex: Integer; const ATab: TRect): TRect;
     /// <summary>Rectangle where the close glyph is pressed (tab row coordinates). Differs from
 /// <see cref="CloseRect"/> only on a left band.</summary>
     /// <remarks>Warning: a left band draws each tab flipped in place (see TTabStyleRenderer.BarMatrix): the glyph at
@@ -270,6 +382,10 @@ type
     function  EffectiveTabHeight: Integer; virtual;
     procedure MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     procedure MouseMove(AShift: TShiftState; AX, AY: Integer); override;
+    procedure MouseUp(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
+    function  DoMouseWheel(AShift: TShiftState; AWheelDelta: Integer; AMousePos: TPoint): Boolean; override;
+    procedure DoContextPopup(AMousePos: TPoint; var AHandled: Boolean); override;
+    procedure CancelPointerTracking; override;
     /// <summary>Tooltip: hooks the <see cref="TTabItem.Hint"/> of the tab under the mouse to that tab's rectangle.
 /// The control's own if none.</summary>
     procedure CMHintShow(var AMsg: TCMHintShow); message CM_HINTSHOW;
@@ -350,6 +466,40 @@ type
 
   end;
 
+  /// <summary>A row of tabs; the pages are the application's (<c>OnChange</c>).</summary>
+  /// <remarks>
+  ///   In a <c>TTitleBar</c> it takes the room between the icon and the window buttons with <c>Align = alClient</c>, and
+  ///   where there is no tab or button the window is dragged:
+  ///   <code>
+  ///   TitleBar: TTitleBar {
+  ///     Tabs: TTabControl {
+  ///       Align = alClient
+  ///       AlignWithMargins = true
+  ///       Margins.Left = 0
+  ///       Margins.Top = 6
+  ///       Margins.Right = 0
+  ///       Margins.Bottom = 0
+  ///       TabStyle = tsRounded
+  ///       TabHeight = 34
+  ///       TabMinWidth = 90
+  ///       TabMaxWidth = 220
+  ///       AllowTabScroll = true
+  ///       AllowTabDrag = true
+  ///       ShowAddButton = true
+  ///       ShowCloseButton = true
+  ///       ShowContextMenu = true
+  ///       ShowActiveAccent = false
+  ///     }
+  ///   }
+  ///   </code>
+  ///   CSS that joins the selected tab with what is below (the line under the row has the row's color). The bar's height
+  ///   is CSS too; the tabs stand at its bottom when <c>TabHeight</c> and the top margin make it up:
+  ///   <code>
+  ///   TitleBar { height: 40px; background-color: var(--control-hover); }
+  ///   TabControl::bar, TabControl::tab { background-color: var(--control-hover); border-color: var(--control-hover); }
+  ///   TabControl::tab:selected { background-color: var(--face); border-color: var(--face); }
+  ///   </code>
+  /// </remarks>
   [ComponentPlatforms(pfidWindows)]
   TTabControl = class(TCustomTabControl)
   public
@@ -365,6 +515,35 @@ type
     ///   mix the two.
     /// </remarks>
     property VisibleTabs[AIndex: Integer]: TTabItem read GetVisibleTab;
+    { the room beside the tabs and the buttons of the row }
+    function  CaptionAt(X, Y: Single): Boolean; override;
+    /// <summary>Moves a tab to another place and raises <see cref="OnTabMoved"/>. Does nothing when an index is out of
+    ///   range. The selected tab stays selected (<see cref="TabIndex"/> follows it, without <see cref="OnChange"/>).
+    /// </summary>
+    procedure MoveTab(AFromIndex, AToIndex: Integer);
+    /// <summary>Asks <see cref="OnBeforeTabClose"/>, then raises <see cref="OnCloseTab"/>, as the close glyph does.
+    ///   Nothing for a tab whose <c>CanClose</c> is False.</summary>
+    /// <remarks>Unlike TPageControl.CloseTab: the control does not delete the tab, the handler does.</remarks>
+    procedure CloseTab(AIndex: Integer);
+    /// <summary><see cref="CloseTab"/> for every tab but one, from the last. A refused tab stays, the others go on.</summary>
+    procedure CloseOtherTabs(AKeepIndex: Integer);
+    /// <summary><see cref="CloseTab"/> for the tabs after one, from the last.</summary>
+    procedure CloseTabsToRight(AFromIndex: Integer);
+    /// <summary><see cref="CloseTab"/> for every tab, from the last.</summary>
+    procedure CloseAllTabs;
+    /// <summary>Whether tabs are hidden at the left (<see cref="AllowTabScroll"/>).</summary>
+    function  CanScrollLeft: Boolean;
+    /// <summary>Whether tabs are hidden at the right (<see cref="AllowTabScroll"/>).</summary>
+    function  CanScrollRight: Boolean;
+    /// <summary>Scrolls the tabs one step, as the ‹ button. Nothing at the end.</summary>
+    procedure ScrollTabsLeft;
+    /// <summary>Scrolls the tabs one step, as the › button. Nothing at the end.</summary>
+    procedure ScrollTabsRight;
+    /// <summary>The menu of <see cref="ShowContextMenu"/>, made on first use. The application adds items of its own here
+    ///   once; the tab it was opened for is <see cref="ContextTabIndex"/>. The control frees it.</summary>
+    property TabMenu: TPopupMenu read GetTabMenu;
+    /// <summary>The tab <see cref="TabMenu"/> was last opened for. -1 when there is none or it is gone.</summary>
+    property ContextTabIndex: Integer read GetContextTabIndex;
   published
     { Order matters: Tabs comes before TabIndex (see the comment of TCustomTabControl). }
     property Tabs;
@@ -388,8 +567,53 @@ type
     property ShowFocusRect;
     property OnChange;
     property OnChanging;
-    /// <summary>Occurs when the close glyph is pressed (only when <see cref="ShowCloseButton"/> is on).</summary>
+    /// <summary>Occurs when a tab is to be closed: by its close glyph, the tab menu, a middle click or
+    ///   <see cref="CloseTab"/>. The handler deletes the tab (<c>Tabs.Delete(AIndex)</c>).</summary>
+    /// <remarks>Warning: after a delete <see cref="TabIndex"/> keeps its number, not its tab. Deleting a tab before the
+    ///   selected one, set <c>TabIndex</c> one lower.</remarks>
     property OnCloseTab: TTabCloseEvent read FOnCloseTab write FOnCloseTab;
+    /// <summary>Asks before each <see cref="OnCloseTab"/>, whichever way the tab is closed. <c>AAllow := False</c> keeps
+    ///   the tab.</summary>
+    property OnBeforeTabClose: TBeforeTabCloseEvent read FOnBeforeTabClose write FOnBeforeTabClose;
+    /// <summary>The middle mouse button closes a tab that shows a close glyph (off by default).</summary>
+    property CloseOnMiddleClick: Boolean read FCloseOnMiddleClick write FCloseOnMiddleClick default False;
+    /// <summary>A tab can be dragged to another place in the row (off by default). Each place it passes raises
+    ///   <see cref="OnTabMoved"/>.</summary>
+    property AllowTabDrag: Boolean read FAllowTabDrag write FAllowTabDrag default False;
+    /// <summary>Occurs after a tab was moved, by the mouse or <see cref="MoveTab"/>; <see cref="TabIndex"/> already
+    ///   follows. A drag over several tabs raises it once for each.</summary>
+    /// <remarks>Warning: do not add or delete tabs here, a drag may be going on.</remarks>
+    property OnTabMoved: TTabMovedEvent read FOnTabMoved write FOnTabMoved;
+    /// <summary>Scrolls the tabs when they need more room than there is: with the ‹ › buttons
+    ///   (<see cref="ScrollButtonMode"/>) and the mouse wheel. A newly selected tab is brought into view. Off by default:
+    ///   what does not fit is cut off.</summary>
+    property AllowTabScroll: Boolean read FAllowTabScroll write SetAllowTabScroll default False;
+    /// <summary>When the ‹ › buttons of <see cref="AllowTabScroll"/> are shown: <c>tsbAuto</c> (default) in the directions
+    ///   that can be scrolled, <c>tsbAlways</c> both with the other dimmed, <c>tsbNever</c> none (the wheel
+    ///   scrolls).</summary>
+    /// <remarks>Unlike TPageControl.ScrollButtonMode: with <c>tsbAuto</c> each button keeps its place when the other goes,
+    ///   so that repeated clicks stay on the same button.</remarks>
+    property ScrollButtonMode: TTabScrollButtonMode read FScrollButtonMode write SetScrollButtonMode default tsbAuto;
+    /// <summary>A scroll button held down goes on scrolling (on by default).</summary>
+    property ScrollAutoRepeat: Boolean read FScrollAutoRepeat write FScrollAutoRepeat default True;
+    /// <summary>The least width of a tab (96DPI logical px). Tabs that need more room than there is shrink down to it, the
+    ///   widest first; then <see cref="AllowTabScroll"/> scrolls. 0 (default): tabs do not shrink.</summary>
+    /// <remarks>Unlike TPageControl.TabMinWidth, which only widens short tabs, it also lets tabs shrink. With
+    ///   <see cref="TabWidth"/> set all tabs have that width until they shrink together.</remarks>
+    property TabMinWidth: Integer read FTabMinWidth write SetTabMinWidth default 0;
+    /// <summary>The most a tab takes for a long caption (96DPI logical px); the caption then ends in an ellipsis and is
+    ///   shown whole as the tab's hint. 0 (default): no limit. Not used with <see cref="TabWidth"/>.</summary>
+    property TabMaxWidth: Integer read FTabMaxWidth write SetTabMaxWidth default 0;
+    /// <summary>Shows a + button after the last tab, which raises <see cref="OnAddTabClick"/> (off by default).</summary>
+    property ShowAddButton: Boolean read FShowAddButton write SetShowAddButton default False;
+    /// <summary>Whether the + button can be pressed; otherwise it is dimmed.</summary>
+    property AddButtonEnabled: Boolean read FAddButtonEnabled write SetAddButtonEnabled default True;
+    /// <summary>Occurs when the + button is pressed. The handler adds the tab.</summary>
+    property OnAddTabClick: TNotifyEvent read FOnAddTabClick write FOnAddTabClick;
+    /// <summary>A right click on a tab, or the menu key, opens a menu: close, close others, close those to the right, close
+    ///   all (off by default). Each asks <see cref="OnBeforeTabClose"/> and raises <see cref="OnCloseTab"/>.</summary>
+    /// <remarks>Beside the tabs <c>PopupMenu</c> opens as before. More items: <see cref="TabMenu"/>.</remarks>
+    property ShowContextMenu: Boolean read FShowContextMenu write FShowContextMenu default False;
     property OwnerDraw;
     property OnDrawTab;
   end;
@@ -399,8 +623,11 @@ implementation
 {$REGION 'uses'}
 uses
   System.Generics.Collections,
+  System.Lang,
+  System.Math,
   Winapi.Windows,   { MulDiv — DPI 환산 }
   Vcl.Style,
+  Vcl.Svg,
   Vcl.Themes,
   Vcl.Color;
 {$ENDREGION}
@@ -412,6 +639,25 @@ const
   TC_CLOSE_BOX = 14;
   /// <summary>글자와 닫기 글리프 사이 간격(96DPI 논리 px).</summary>
   TC_CLOSE_GAP = 4;
+  { the buttons of the row, as TPageControl's (96DPI) }
+  TC_BTN_DIAM = 20;
+  TC_BTN_GAP = 6;
+  TC_ADD_GAP = 4;
+  TC_ADD_ROOM = TC_BTN_DIAM + TC_ADD_GAP;
+  TC_SCROLL_ROOM = 2 * (TC_BTN_DIAM + TC_BTN_GAP);
+  TC_SCROLL_STEP = 80;
+  TC_DRAG_THRESHOLD = 5;
+  { ms: a scroll button held down }
+  TC_REPEAT_DELAY = 350;
+  TC_REPEAT_INTERVAL = 70;
+  TC_REPEAT_TIMER = 4201;
+  { the add button among the UIA elements; the tabs have their index }
+  TC_UIA_ADD = 200000;
+  { WMTabMenuAction }
+  TC_MENU_CLOSE = 0;
+  TC_MENU_OTHERS = 1;
+  TC_MENU_RIGHT = 2;
+  TC_MENU_ALL = 3;
 
 {$REGION 'TTabItem'}
 
@@ -499,11 +745,560 @@ begin
     Exit(MulDiv(FTabWidth, CurrentPPI, 96));
   end;
 
+  Result := FullTabWidth(AIndex);
+  if FTabMaxWidth > 0 then
+    Result := Min(Result, Sc(FTabMaxWidth));
+  if FTabMinWidth > 0 then
+    Result := Max(Result, Sc(FTabMinWidth));
+end;
+
+function TCustomTabControl.FullTabWidth(AIndex: Integer): Integer;
+begin
   Result := MeasureTextWidth(FTabs[AIndex].Caption) + MulDiv(TC_TAB_PAD, CurrentPPI, 96) * 2;
 
   if TabHasClose(AIndex) then
   begin
     Inc(Result, MulDiv(TC_CLOSE_GAP, CurrentPPI, 96) + CloseBoxSize);
+  end;
+end;
+
+function TCustomTabControl.CaptionCut(AIndex, AWidth: Integer): Boolean;
+begin
+  Result := ((FTabMinWidth > 0) or (FTabMaxWidth > 0)) and (FullTabWidth(AIndex) > AWidth);
+end;
+
+procedure TCustomTabControl.ShrinkTabs(var AWidths: TArray<Integer>; ARoom: Integer);
+
+  function CutTo(ACap: Integer): Integer;
+  begin
+    Result := 0;
+    for var I := 0 to High(AWidths) do
+      Inc(Result, Min(AWidths[I], ACap));
+  end;
+
+begin
+  { the largest cap with which they fit, or the least width }
+  var Low := Sc(FTabMinWidth);
+  var High := Low;
+  for var I := 0 to System.High(AWidths) do
+    High := Max(High, AWidths[I]);
+  while Low < High do
+  begin
+    var Cap := (Low + High + 1) div 2;
+    if CutTo(Cap) <= ARoom then
+      Low := Cap
+    else
+      High := Cap - 1;
+  end;
+
+  { the pixels that do not divide go to the first ones }
+  var Spare := Max(0, ARoom - CutTo(Low));
+  for var I := 0 to System.High(AWidths) do
+    if AWidths[I] > Low then
+    begin
+      AWidths[I] := Low + Min(Spare, 1);
+      Spare := Max(0, Spare - 1);
+    end;
+end;
+
+function TCustomTabControl.TabRow: TTabRow;
+begin
+  Result := Default(TTabRow);
+  var Top := BarTop;
+  var Bottom := Top + EffectiveTabHeight;
+  var Gap := MulDiv(TC_TAB_GAP, CurrentPPI, 96);
+
+  { a hidden tab takes neither width nor gap }
+  var Widths: TArray<Integer>;
+  SetLength(Widths, FTabs.Count);
+  var Gaps := -Gap;
+  var Total := 0;
+  for var I := 0 to FTabs.Count - 1 do
+    if FTabs[I].Visible then
+    begin
+      Widths[I] := TabItemWidth(I);
+      Inc(Total, Widths[I]);
+      Inc(Gaps, Gap);
+    end;
+  Gaps := Max(0, Gaps);
+
+  var Room := BarLength;
+  if FShowAddButton then
+    Dec(Room, Sc(TC_ADD_ROOM));
+  var Buttons := FAllowTabScroll and (FScrollButtonMode = tsbAlways);
+  if Buttons then
+    Dec(Room, Sc(TC_SCROLL_ROOM));
+  if (FTabMinWidth > 0) and (Total + Gaps > Room) then
+  begin
+    ShrinkTabs(Widths, Room - Gaps);
+    Total := 0;
+    for var I := 0 to High(Widths) do
+      Inc(Total, Widths[I]);
+  end;
+  Inc(Total, Gaps);
+  if FAllowTabScroll and not Buttons and (FScrollButtonMode = tsbAuto) and (Total > Room) then
+  begin
+    Buttons := True;
+    Dec(Room, Sc(TC_SCROLL_ROOM));
+  end;
+  Room := Max(0, Room);
+  if FAllowTabScroll then
+    Result.MaxScroll := Max(0, Total - Room);
+
+  Result.Clipped := (FAllowTabScroll or FShowAddButton) and (Total > Room);
+  Result.Area := Rect(0, Top, if Result.Clipped then Room else Max(BarLength, Total), Bottom);
+
+  { the selected tab is brought into view when it or the widths changed, not when the user scrolled away from it }
+  if (FScrolledRoom <> Room) or (FScrolledTotal <> Total) or (FScrolledIndex <> FTabIndex) then
+  begin
+    FScrolledRoom := Room;
+    FScrolledTotal := Total;
+    FScrolledIndex := FTabIndex;
+    if (FTabIndex >= 0) and (FTabIndex < FTabs.Count) and FTabs[FTabIndex].Visible then
+    begin
+      var Left := 0;
+      for var I := 0 to FTabIndex - 1 do
+        if FTabs[I].Visible then
+          Inc(Left, Widths[I] + Gap);
+      FScroll := Min(Left, Max(FScroll, Left + Widths[FTabIndex] - Room));
+    end;
+  end;
+  FScroll := EnsureRange(FScroll, 0, Result.MaxScroll);
+
+  SetLength(Result.Tabs, FTabs.Count);
+  var X := -FScroll;
+  for var I := 0 to FTabs.Count - 1 do
+    if FTabs[I].Visible then
+    begin
+      Result.Tabs[I] := Rect(X, Top, X + Widths[I], Bottom);
+      Inc(X, Widths[I] + Gap);
+    end;
+
+  var ButtonTop := Top + (Bottom - Top - Sc(TC_BTN_DIAM)) div 2;
+  if FShowAddButton then
+  begin
+    Result.Add := Bounds(Min(Total - FScroll + Sc(TC_ADD_GAP), Room + Sc(TC_ADD_GAP) div 2), ButtonTop,
+      Sc(TC_BTN_DIAM), Sc(TC_BTN_DIAM));
+  end;
+  if Buttons then
+  begin
+    var Left := BarLength - Sc(TC_SCROLL_ROOM) + Sc(TC_BTN_GAP) div 2;
+    Result.Back := Bounds(Left, ButtonTop, Sc(TC_BTN_DIAM), Sc(TC_BTN_DIAM));
+    Result.Next := Bounds(Left + Sc(TC_BTN_DIAM + TC_BTN_GAP), ButtonTop, Sc(TC_BTN_DIAM), Sc(TC_BTN_DIAM));
+    if FScrollButtonMode = tsbAuto then
+    begin
+      if FScroll = 0 then
+        Result.Back := TRect.Empty;
+      if FScroll = Result.MaxScroll then
+        Result.Next := TRect.Empty;
+    end;
+  end;
+end;
+
+function TCustomTabControl.RowButtonAt(const ABar: TPoint): TTabRowButton;
+
+  { pressed a little beside it too, up to halfway to its neighbour }
+  function Hit(ARect: TRect): Boolean;
+  begin
+    if ARect.IsEmpty then
+      Exit(False);
+    ARect.Inflate(Sc(TC_BTN_GAP) div 2, Sc(TC_BTN_GAP) div 2);
+    Result := ARect.Contains(ABar);
+  end;
+
+begin
+  Result := trbNone;
+  if not (FShowAddButton or FAllowTabScroll) then
+    Exit;
+  var Row := TabRow;
+  if Hit(Row.Add) then
+    Result := trbAdd
+  else if Hit(Row.Back) then
+    Result := trbBack
+  else if Hit(Row.Next) then
+    Result := trbNext;
+end;
+
+function TCustomTabControl.ScrollRow(ADelta: Integer): Boolean;
+begin
+  var Row := TabRow;
+  var Before := FScroll;
+  FScroll := EnsureRange(FScroll + ADelta, 0, Row.MaxScroll);
+
+  { the selected tab may be scrolled away, but not left half in view: on in the same direction (as TPageControl) }
+  if (FTabIndex >= 0) and (FTabIndex <= High(Row.Tabs)) and not Row.Tabs[FTabIndex].IsEmpty then
+  begin
+    var Left := Row.Tabs[FTabIndex].Left + Before;
+    var Right := Row.Tabs[FTabIndex].Right + Before;
+    var Room := Row.Area.Width;
+    var CutLeft := (Left < FScroll) and (Right > FScroll);
+    var CutRight := (Left < FScroll + Room) and (Right > FScroll + Room);
+    if CutLeft and (ADelta > 0) then
+      FScroll := Right
+    else if CutRight and (ADelta > 0) then
+      FScroll := Right - Room
+    else if CutRight then
+      FScroll := Left - Room
+    else if CutLeft then
+      FScroll := Left;
+    FScroll := EnsureRange(FScroll, 0, Row.MaxScroll);
+  end;
+
+  Result := FScroll <> Before;
+  if Result then
+  begin
+    { the tab under the mouse is another one now: known with its next move }
+    ClearHover;
+    Invalidate;
+  end;
+end;
+
+procedure TCustomTabControl.StartRepeat(ADirection: Integer);
+begin
+  if FRepeatDir = ADirection then
+    Exit;
+  FRepeatDir := ADirection;
+  FRepeatBegun := False;
+  SetTimer(Handle, TC_REPEAT_TIMER, TC_REPEAT_DELAY, nil);
+end;
+
+procedure TCustomTabControl.StopRepeat;
+begin
+  if FRepeatDir = 0 then
+    Exit;
+  KillTimer(Handle, TC_REPEAT_TIMER);
+  FRepeatDir := 0;
+end;
+
+procedure TCustomTabControl.WMTimer(var AMessage: TWMTimer);
+begin
+  if AMessage.TimerID <> TC_REPEAT_TIMER then
+  begin
+    inherited;
+    Exit;
+  end;
+
+  { one that was already in the queue }
+  if FRepeatDir = 0 then
+    Exit;
+  if not FRepeatBegun then
+  begin
+    FRepeatBegun := True;
+    SetTimer(Handle, TC_REPEAT_TIMER, TC_REPEAT_INTERVAL, nil);
+  end;
+
+  if FDragging then
+  begin
+    HoldForEvent;
+    try
+      FollowDrag;
+    finally
+      EventDone;
+    end;
+  end
+  else if not ScrollRow(FRepeatDir * Sc(TC_SCROLL_STEP)) then
+    StopRepeat;
+end;
+
+procedure TCustomTabControl.ClearHover;
+begin
+  FCloseHoverIndex := -1;
+  if FHoverIndex >= 0 then
+  begin
+    FHoverIndex := -1;
+    ChangeHotPart(NO_PART);
+  end;
+end;
+
+procedure TCustomTabControl.RowChanged;
+begin
+  ClearHover;
+  Invalidate;
+end;
+
+procedure TCustomTabControl.SetAddButtonEnabled(AValue: Boolean);
+begin
+  if FAddButtonEnabled = AValue then
+    Exit;
+  FAddButtonEnabled := AValue;
+  Invalidate;
+end;
+
+procedure TCustomTabControl.SetAllowTabScroll(AValue: Boolean);
+begin
+  if FAllowTabScroll = AValue then
+    Exit;
+  FAllowTabScroll := AValue;
+  { the selected tab is looked for again }
+  FScrolledIndex := -2;
+  RowChanged;
+end;
+
+procedure TCustomTabControl.SetScrollButtonMode(AValue: TTabScrollButtonMode);
+begin
+  if FScrollButtonMode = AValue then
+    Exit;
+  FScrollButtonMode := AValue;
+  RowChanged;
+end;
+
+procedure TCustomTabControl.SetShowAddButton(AValue: Boolean);
+begin
+  if FShowAddButton = AValue then
+    Exit;
+  FShowAddButton := AValue;
+  RowChanged;
+end;
+
+procedure TCustomTabControl.SetTabMaxWidth(AValue: Integer);
+begin
+  AValue := Max(0, AValue);
+  if FTabMaxWidth = AValue then
+    Exit;
+  FTabMaxWidth := AValue;
+  RowChanged;
+end;
+
+procedure TCustomTabControl.SetTabMinWidth(AValue: Integer);
+begin
+  AValue := Max(0, AValue);
+  if FTabMinWidth = AValue then
+    Exit;
+  FTabMinWidth := AValue;
+  RowChanged;
+end;
+
+function TCustomTabControl.IndexOfTabId(AId: Integer): Integer;
+begin
+  for var I := 0 to FTabs.Count - 1 do
+    if FTabs[I].ID = AId then
+      Exit(I);
+  Result := -1;
+end;
+
+function TCustomTabControl.VisibleNeighbour(AIndex, ADelta: Integer): Integer;
+begin
+  Result := AIndex + ADelta;
+  while (Result >= 0) and (Result < FTabs.Count) do
+  begin
+    if FTabs[Result].Visible then
+      Exit;
+    Inc(Result, ADelta);
+  end;
+  Result := -1;
+end;
+
+procedure TCustomTabControl.MoveItem(AFrom, ATo: Integer);
+begin
+  if (AFrom < 0) or (AFrom >= FTabs.Count) or (ATo < 0) or (ATo >= FTabs.Count) or (AFrom = ATo) then
+    Exit;
+
+  var Selected: TTabItem := nil;
+  if (FTabIndex >= 0) and (FTabIndex < FTabs.Count) then
+    Selected := FTabs[FTabIndex];
+  { TabsChanged would take the tab that is at TabIndex meanwhile for the selected one }
+  FMovingTab := True;
+  try
+    FTabs[AFrom].Index := ATo;
+    if Assigned(Selected) then
+      FTabIndex := Selected.Index;
+  finally
+    FMovingTab := False;
+  end;
+  RowChanged;
+  if Assigned(FOnTabMoved) then
+    FOnTabMoved(Self, AFrom, ATo);
+end;
+
+function TCustomTabControl.DraggedRect(const ARow: TTabRow; AIndex: Integer): TRect;
+begin
+  Result := ARow.Tabs[AIndex];
+  var Last := Min(ARow.Area.Right, BarLength) - Result.Width;
+  Result.Offset(Max(ARow.Area.Left, Min(FDragAt - FDragGrab, Last)) - Result.Left, 0);
+end;
+
+procedure TCustomTabControl.FollowDrag;
+begin
+  while FDragging do
+  begin
+    var Index := IndexOfTabId(FDragId);
+    if Index < 0 then
+    begin
+      EndDrag;
+      Exit;
+    end;
+
+    { the middle of the tab as the mouse holds it, also beyond the end of the row }
+    var Row := TabRow;
+    var Middle := FDragAt - FDragGrab + Row.Tabs[Index].Width div 2;
+    var Before := VisibleNeighbour(Index, -1);
+    var After := VisibleNeighbour(Index, 1);
+    var Scrolled := FScroll;
+    if (Before >= 0) and (Middle < Row.Tabs[Before].CenterPoint.X) then
+      MoveItem(Index, Before)
+    else if (After >= 0) and (Middle > Row.Tabs[After].CenterPoint.X) then
+      MoveItem(Index, After)
+    else
+      Exit;
+
+    if FreedInEvent then
+      Exit;
+    { the row scrolled to keep it in view: the next place comes with the timer, not all at once }
+    TabRow;
+    if FScroll <> Scrolled then
+      Exit;
+  end;
+end;
+
+procedure TCustomTabControl.EndDrag;
+begin
+  StopRepeat;
+  FDragId := -1;
+  if FDragging then
+  begin
+    FDragging := False;
+    { all of it in view where it was let go }
+    FScrolledIndex := -2;
+    Invalidate;
+  end;
+end;
+
+procedure TCustomTabControl.CancelPointerTracking;
+begin
+  inherited;
+  EndDrag;
+  if FPressedButton <> trbNone then
+  begin
+    FPressedButton := trbNone;
+    Invalidate;
+  end;
+end;
+
+procedure TCustomTabControl.AskClose(AIndex: Integer);
+begin
+  if (AIndex < 0) or (AIndex >= FTabs.Count) or not FTabs[AIndex].CanClose then
+    Exit;
+
+  { a handler may free the control }
+  HoldForEvent;
+  try
+    if Assigned(FOnBeforeTabClose) then
+    begin
+      var Id := FTabs[AIndex].ID;
+      var Allow := True;
+      FOnBeforeTabClose(Self, AIndex, Allow);
+      if not Allow or FreedInEvent then
+        Exit;
+      { a question shown there may have let other tabs come and go }
+      AIndex := IndexOfTabId(Id);
+      if AIndex < 0 then
+        Exit;
+    end;
+    if Assigned(FOnCloseTab) then
+      FOnCloseTab(Self, AIndex);
+  finally
+    EventDone;
+  end;
+end;
+
+procedure TCustomTabControl.AskCloseFrom(AFirst, AKeep: Integer);
+begin
+  var Ids: TArray<Integer>;
+  for var I := FTabs.Count - 1 downto AFirst do
+    if I <> AKeep then
+      Ids := Ids + [FTabs[I].ID];
+
+  HoldForEvent;
+  try
+    for var I := 0 to High(Ids) do
+    begin
+      AskClose(IndexOfTabId(Ids[I]));
+      if FreedInEvent then
+        Exit;
+    end;
+  finally
+    EventDone;
+  end;
+end;
+
+procedure TCustomTabControl.AddPressed;
+begin
+  if FAddButtonEnabled and Assigned(FOnAddTabClick) then
+    FOnAddTabClick(Self);
+end;
+
+function TCustomTabControl.GetTabMenu: TPopupMenu;
+begin
+  if FTabMenu = nil then
+  begin
+    FTabMenu := TPopupMenu.Create(nil);
+    FMenuClose := FTabMenu.AddItem('', TabMenuClick, '', 'close');
+    FMenuCloseOthers := FTabMenu.AddItem('', TabMenuClick, '', 'tab-close-others');
+    FMenuCloseRight := FTabMenu.AddItem('', TabMenuClick, '', 'tab-close-right');
+    FTabMenu.AddSeparator;
+    FMenuCloseAll := FTabMenu.AddItem('', TabMenuClick, '', 'close-all');
+  end;
+  { the language may have changed since }
+  FMenuClose.Caption := SLangDef('tab.close', '닫기');
+  FMenuCloseOthers.Caption := SLangDef('tab.close_others', '다른 탭 닫기');
+  FMenuCloseRight.Caption := SLangDef('tab.close_right', '오른쪽 탭 닫기');
+  FMenuCloseAll.Caption := SLangDef('tab.close_all', '모두 닫기');
+  Result := FTabMenu;
+end;
+
+function TCustomTabControl.GetContextTabIndex: Integer;
+begin
+  Result := IndexOfTabId(FMenuTabId);
+end;
+
+procedure TCustomTabControl.ShowTabMenu(AIndex: Integer; const AAt: TPoint);
+begin
+  var Menu := GetTabMenu;
+  FMenuTabId := FTabs[AIndex].ID;
+  FMenuClose.Enabled := FTabs[AIndex].CanClose;
+  FMenuCloseOthers.Enabled := False;
+  FMenuCloseRight.Enabled := False;
+  for var I := 0 to FTabs.Count - 1 do
+    if (I <> AIndex) and FTabs[I].CanClose then
+    begin
+      FMenuCloseOthers.Enabled := True;
+      if I > AIndex then
+        FMenuCloseRight.Enabled := True;
+    end;
+  FMenuCloseAll.Enabled := FMenuClose.Enabled or FMenuCloseOthers.Enabled;
+
+  var Place := ClientToScreen(AAt);
+  Menu.Popup(Place.X, Place.Y);
+end;
+
+procedure TCustomTabControl.TabMenuClick(ASender: TObject);
+begin
+  var Action := TC_MENU_CLOSE;
+  if ASender = FMenuCloseOthers then
+    Action := TC_MENU_OTHERS
+  else if ASender = FMenuCloseRight then
+    Action := TC_MENU_RIGHT
+  else if ASender = FMenuCloseAll then
+    Action := TC_MENU_ALL;
+  { a question of OnBeforeTabClose comes when the menu is gone }
+  PostMessage(Handle, WM_USER + 210, Action, FMenuTabId);
+end;
+
+procedure TCustomTabControl.WMTabMenuAction(var AMessage: TMessage);
+begin
+  if AMessage.WParam = TC_MENU_ALL then
+  begin
+    AskCloseFrom(0, -1);
+    Exit;
+  end;
+
+  var Index := IndexOfTabId(AMessage.LParam);
+  if Index < 0 then
+    Exit;
+  case AMessage.WParam of
+    TC_MENU_CLOSE: AskClose(Index);
+    TC_MENU_OTHERS: AskCloseFrom(0, Index);
+    TC_MENU_RIGHT: AskCloseFrom(Index + 1, -1);
   end;
 end;
 
@@ -525,14 +1320,18 @@ end;
 
 function TCustomTabControl.CloseRect(AIndex: Integer): TRect;
 begin
+  Result := CloseRectIn(AIndex, BarTabRect(AIndex));
+end;
+
+function TCustomTabControl.CloseRectIn(AIndex: Integer; const ATab: TRect): TRect;
+begin
   Result := TRect.Empty;
   if not TabHasClose(AIndex) then
   begin
     Exit;
   end;
 
-  var LTab := BarTabRect(AIndex);
-  if LTab.IsEmpty then
+  if ATab.IsEmpty then
   begin
     Exit;
   end;
@@ -540,8 +1339,8 @@ begin
   { 탭 오른쪽 안쪽에 정사각으로 세로 가운데. 주의: 그리기도 판정도 <b>이 한 함수</b>를 본다 —
     자리를 두 번 계산하면 눌러도 안 닫히거나 엉뚱한 곳에서 닫힌다. }
   var LBox := CloseBoxSize;
-  var LRight := LTab.Right - MulDiv(TC_TAB_PAD, CurrentPPI, 96) div 2;
-  var LTop := LTab.Top + (LTab.Height - LBox) div 2;
+  var LRight := ATab.Right - MulDiv(TC_TAB_PAD, CurrentPPI, 96) div 2;
+  var LTop := ATab.Top + (ATab.Height - LBox) div 2;
 
   Result := Rect(LRight - LBox, LTop, LRight, LTop + LBox);
 end;
@@ -713,12 +1512,19 @@ begin
   FTabStyle := tsLine;   { Vcl.PageControl 기본과 동일 — 리뷰 236 }
   FHoverIndex := -1;
   FCloseHoverIndex := -1;
+  FAddButtonEnabled := True;
+  FScrollAutoRepeat := True;
+  FScrollButtonMode := tsbAuto;
+  FScrolledIndex := -2;
+  FDragId := -1;
+  FMenuTabId := -1;
   Width := 300;
   Height := 200;
 end;
 
 destructor TCustomTabControl.Destroy;
 begin
+  FTabMenu.Free;
   FTabs.Free;
 
   inherited;
@@ -831,6 +1637,9 @@ end;
 
 procedure TCustomTabControl.TabsChanged(Sender: TObject; AItem: TCollectionItem);
 begin
+  if FMovingTab then
+    Exit;
+
   if FTabIndex >= FTabs.Count then
   begin
     FTabIndex := FTabs.Count - 1;
@@ -957,9 +1766,13 @@ begin
 
   { 주의: 자리 계산은 TabRect 하나만 한다 — 여기와 Paint 가 각자 누적하면 숨김·닫기버튼처럼
     폭에 영향을 주는 것이 생길 때마다 어긋난다. }
+  var LRow := TabRow;
+  if (AX < LRow.Area.Left) or (AX >= LRow.Area.Right) then
+    Exit;
+
   for var I := 0 to FTabs.Count - 1 do
   begin
-    var LRect := BarTabRect(I);
+    var LRect := LRow.Tabs[I];
     if LRect.IsEmpty then
     begin
       Continue;
@@ -1018,8 +1831,18 @@ end;
 
 procedure TCustomTabControl.PaintOwnerTabs;
 begin
-  for var I := 0 to FTabs.Count - 1 do
-    DrawOwnerTab(I, TabRect(I), I = FTabIndex, FTabs[I].Enabled);
+  var Row := TabRow;
+  if Row.Clipped then
+    D2D.PushClip(TTabStyleRenderer.BarRectToClient(FTabPosition, Width, Row.Area));
+  try
+    for var I := 0 to FTabs.Count - 1 do
+      if Row.Tabs[I].IntersectsWith(Row.Area) then
+        DrawOwnerTab(I, TTabStyleRenderer.BarRectToClient(FTabPosition, Width, Row.Tabs[I]), I = FTabIndex,
+          FTabs[I].Enabled);
+  finally
+    if Row.Clipped then
+      D2D.PopClip;
+  end;
 end;
 
 procedure TCustomTabControl.DrawOwnerTab(AIndex: Integer; const ARect: TRect; AActive, AEnabled: Boolean);
@@ -1099,13 +1922,34 @@ begin
     LShapePos := tbpBottom;
   end;
 
-  { 탭 그리기 — 자리는 BarTabRect 가 정한다(누적을 여기서 다시 하지 않는다). }
-  for var I := 0 to FTabs.Count - 1 do
+  { the tabs, where TabRow has them; a dragged one last, over the others, where the mouse holds it }
+  var LRow := TabRow;
+  var LDragged := if FDragging then IndexOfTabId(FDragId) else -1;
+  if LRow.Clipped then
   begin
-    LTabRect := BarTabRect(I);
-    if LTabRect.IsEmpty then
+    ACanvas.PushClip(LRow.Area);
+  end;
+
+  for var Place := 0 to FTabs.Count - 1 do
+  begin
+    var I := Place;
+    if LDragged >= 0 then
     begin
-      { 숨은 탭. }
+      if Place = FTabs.Count - 1 then
+        I := LDragged
+      else if Place >= LDragged then
+        I := Place + 1;
+    end;
+
+    LTabRect := LRow.Tabs[I];
+    if I = LDragged then
+    begin
+      LTabRect := DraggedRect(LRow, I);
+    end;
+
+    if not LTabRect.IntersectsWith(LRow.Area) then
+    begin
+      { a hidden tab, or one scrolled away }
       Continue;
     end;
 
@@ -1172,6 +2016,11 @@ begin
     begin
       Dec(LTextRect.Right, CloseBoxSize + MulDiv(TC_CLOSE_GAP, CurrentPPI, 96));
     end;
+    { a caption that fills the tab keeps off its rounded side }
+    if CaptionCut(I, LTabRect.Width) then
+    begin
+      Inc(LTextRect.Left, MulDiv(TC_TAB_PAD, CurrentPPI, 96) div 2);
+    end;
 
     { 꺼진 탭은 흐리게 — 누를 수 없다는 것을 색으로 알린다. }
     var LTextAlpha := 1.0;
@@ -1184,7 +2033,7 @@ begin
 
     if TabHasClose(I) then
     begin
-      var LClose := CloseRect(I);
+      var LClose := CloseRectIn(I, LTabRect);
       { 마우스가 글리프 위면 또렷하게, 아니면 흐리게 — 누를 수 있다는 것을 보이되
         읽는 데 방해하지 않는다. }
       var LCloseFg := LTabFg;
@@ -1228,6 +2077,69 @@ begin
       ACanvas.PopTransform;
     end;
   end;
+
+  if LRow.Clipped then
+  begin
+    ACanvas.PopClip;
+  end;
+
+  PaintRowButtons(ACanvas, LRow);
+end;
+
+procedure TCustomTabControl.PaintRowButtons(ACanvas: TD2DCanvas; const ARow: TTabRow);
+
+  procedure Back(const ARect: TRect; AButton: TTabRowButton; const AHover: TResolvedStyle);
+  begin
+    if (FHotButton <> AButton) and (FPressedButton <> AButton) then
+      Exit;
+    var Color: TColor;
+    ResolveStyleColor(AHover.Bg, Theme('accent'), Color);
+    ACanvas.FillCircle(ARect.CenterPoint.X, ARect.CenterPoint.Y, ARect.Width div 2, Color,
+      if FPressedButton = AButton then 0.4 else 0.22);
+  end;
+
+  procedure Chevron(const ARect: TRect; AButton: TTabRowButton; const AIcon: string; ACan: Boolean;
+    const ANormal, AHover: TResolvedStyle);
+  begin
+    if ARect.IsEmpty then
+      Exit;
+    if ACan then
+      Back(ARect, AButton, AHover);
+    var Color: TColor;
+    ResolveStyleColor(ANormal.Fg, Theme('text'), Color);
+    var Size := Sc(16);
+    SvgIcons.Draw(AIcon, ACanvas, ARect.Left + (ARect.Width - Size) div 2, ARect.Top + (ARect.Height - Size) div 2, Size,
+      Color, if ACan then 0.9 else 0.25);
+  end;
+
+begin
+  if not (FShowAddButton or FAllowTabScroll) then
+    Exit;
+
+  { the part and the shades of TPageControl's buttons }
+  var Normal := ResolvedPartStyle('button', ssNormal);
+  var Hover := ResolvedPartStyle('button', ssHover);
+  Chevron(ARow.Back, trbBack, 'chevron-left', FScroll > 0, Normal, Hover);
+  Chevron(ARow.Next, trbNext, 'chevron-right', FScroll < ARow.MaxScroll, Normal, Hover);
+
+  if ARow.Add.IsEmpty then
+    Exit;
+  var Color: TColor;
+  var Alpha := 0.6;
+  if not FAddButtonEnabled then
+  begin
+    ResolveStyleColor(ResolvedPartStyle('button', ssDisabled).Fg, Theme('text.secondary'), Color);
+    Alpha := 0.2;
+  end
+  else if FHotButton = trbAdd then
+  begin
+    Back(ARow.Add, trbAdd, Hover);
+    ResolveStyleColor(Hover.Fg, Theme('text'), Color);
+    Alpha := 1;
+  end
+  else
+    ResolveStyleColor(Normal.Fg, Theme('text.secondary'), Color);
+  ACanvas.DrawPlus(ARow.Add.CenterPoint.X, ARow.Add.CenterPoint.Y, Sc(10), Color, Alpha, 1.5);
 end;
 
 function TCustomTabControl.WantKeyDlgCode: Word;
@@ -1323,25 +2235,120 @@ var
   LBar: TPoint;
 begin
   { 주의: 판정은 탭 줄 좌표로 한다 — 그리기와 같은 좌표라 세로 띠에서도 보이는 곳과 눌리는 곳이 같다. }
+  if (AButton = mbMiddle) and FCloseOnMiddleClick and not (csDesigning in ComponentState) and HitBar(AX, AY, LBar) then
+  begin
+    LIdx := TabAtX(LBar.X);
+    if TabHasClose(LIdx) then
+    begin
+      AskClose(LIdx);
+      Exit;
+    end;
+  end;
+
   if (AButton = mbLeft) and HitBar(AX, AY, LBar) then
   begin
+    EndDrag;
+    var LButton := RowButtonAt(LBar);
+    if LButton <> trbNone then
+    begin
+      if csDesigning in ComponentState then
+        Exit;
+      if LButton = trbAdd then
+      begin
+        AddPressed;
+        Exit;
+      end;
+
+      FPressedButton := LButton;
+      Invalidate;
+      var LDirection := if LButton = trbBack then -1 else 1;
+      if ScrollRow(LDirection * Sc(TC_SCROLL_STEP)) and FScrollAutoRepeat then
+        StartRepeat(LDirection);
+      Exit;
+    end;
+
     { 주의: 닫기 글리프가 먼저다 — 아니면 닫으려 누른 것이 <b>탭 선택</b>으로 먹힌다. }
     LIdx := CloseAt(LBar.X, LBar.Y);
     if LIdx >= 0 then
     begin
-      if Assigned(FOnCloseTab) then
-      begin
-        FOnCloseTab(Self, LIdx);
-      end;
-
-      inherited;
+      AskClose(LIdx);
+      if not FreedInEvent then
+        inherited;
 
       Exit;
     end;
 
     LIdx := TabAtX(LBar.X);
     if LIdx >= 0 then
+    begin
       ChooseTab(LIdx);
+      if FreedInEvent then
+        Exit;
+      { a tab that OnChanging did not let be selected is not taken either; selecting may have scrolled the row }
+      if FAllowTabDrag and (FTabIndex = LIdx) and not (csDesigning in ComponentState) then
+      begin
+        FDragId := FTabs[LIdx].ID;
+        FDragStart := LBar.X;
+        FDragGrab := LBar.X - TabRow.Tabs[LIdx].Left;
+      end;
+    end;
+  end;
+  inherited;
+end;
+
+procedure TCustomTabControl.MouseUp(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer);
+begin
+  if AButton = mbLeft then
+  begin
+    EndDrag;
+    if FPressedButton <> trbNone then
+    begin
+      FPressedButton := trbNone;
+      Invalidate;
+    end;
+  end;
+  inherited;
+end;
+
+function TCustomTabControl.DoMouseWheel(AShift: TShiftState; AWheelDelta: Integer; AMousePos: TPoint): Boolean;
+begin
+  if FAllowTabScroll and not FPointerInBody and (TabRow.MaxScroll > 0) then
+  begin
+    { at the end too: the page around it does not start to move }
+    if not FDragging then
+      ScrollRow(-Round(Sc(TC_SCROLL_STEP) * AWheelDelta / WHEEL_DELTA));
+    Exit(True);
+  end;
+  Result := inherited DoMouseWheel(AShift, AWheelDelta, AMousePos);
+end;
+
+procedure TCustomTabControl.DoContextPopup(AMousePos: TPoint; var AHandled: Boolean);
+begin
+  if FShowContextMenu and not (csDesigning in ComponentState) then
+  begin
+    { the menu key and Shift+F10: the selected tab's, below it }
+    var Index: Integer;
+    var At := AMousePos;
+    if (AMousePos.X = -1) and (AMousePos.Y = -1) then
+    begin
+      FScrolledIndex := -2;
+      Index := FTabIndex;
+      var Place := TabRect(Index);
+      At := Point(Place.Left, Place.Bottom);
+    end
+    else
+      Index := TabAtPos(AMousePos.X, AMousePos.Y);
+
+    if (Index >= 0) and (Index < FTabs.Count) then
+    begin
+      if Assigned(OnContextPopup) then
+        OnContextPopup(Self, AMousePos, AHandled);
+      if AHandled or FreedInEvent then
+        Exit;
+      AHandled := True;
+      ShowTabMenu(Index, At);
+      Exit;
+    end;
   end;
   inherited;
 end;
@@ -1358,6 +2365,42 @@ begin
   end;
 
   var LInBar := HitBar(AX, AY, LBar);
+  if FDragId >= 0 then
+  begin
+    if not (ssLeft in AShift) then
+    begin
+      EndDrag;
+    end
+    else if FDragging or not LInBar or (Abs(LBar.X - FDragStart) >= Sc(TC_DRAG_THRESHOLD)) then
+    begin
+      FDragging := True;
+      ClearHover;
+      FDragAt := LBar.X;
+      FollowDrag;
+      if FreedInEvent or not FDragging then
+        Exit;
+      { held at an end of a row that goes on there }
+      var LRow := TabRow;
+      if (LRow.MaxScroll > 0) and (FDragAt <= LRow.Area.Left) then
+        StartRepeat(-1)
+      else if (LRow.MaxScroll > 0) and (FDragAt >= LRow.Area.Right) then
+        StartRepeat(1)
+      else
+        StopRepeat;
+      Invalidate;
+      Exit;
+    end;
+  end;
+
+  FPointerInBody := not LInBar;
+  var LButton := if LInBar then RowButtonAt(LBar) else trbNone;
+  if LButton <> FHotButton then
+  begin
+    FHotButton := LButton;
+    Invalidate;
+  end;
+  LInBar := LInBar and (LButton = trbNone);
+
   if LInBar then
     LNew := TabAtX(LBar.X)
   else
@@ -1387,6 +2430,13 @@ end;
 procedure TCustomTabControl.CMMouseLeave(var AMsg: TMessage);
 begin
   inherited;
+
+  FPointerInBody := False;
+  if FHotButton <> trbNone then
+  begin
+    FHotButton := trbNone;
+    Invalidate;
+  end;
 
   if FCloseHoverIndex >= 0 then
   begin
@@ -1418,6 +2468,10 @@ begin
   if (LIndex >= 0) and (LIndex < FTabs.Count) then
   begin
     LHint := GetShortHint(FTabs[LIndex].Hint);
+    if (LHint = '') and CaptionCut(LIndex, BarTabRect(LIndex).Width) then
+    begin
+      LHint := FTabs[LIndex].Caption;
+    end;
   end;
 
   if LHint = '' then
@@ -1467,26 +2521,8 @@ begin
     Exit;
   end;
 
-  { 숨은 탭은 자리가 없다 — 빈 사각형을 돌려주면 그리기·판정이 저절로 건너뛴다. }
-  if not FTabs[AIndex].Visible then
-  begin
-    Exit;
-  end;
-
-  var LX := 0;
-  for var I := 0 to AIndex - 1 do
-  begin
-    { 주의: 숨은 탭은 폭도 간격도 차지하지 않는다 — 건너뛰지 않으면 빈 칸이 남는다. }
-    if not FTabs[I].Visible then
-    begin
-      Continue;
-    end;
-
-    LX := LX + TabItemWidth(I) + MulDiv(TC_TAB_GAP, CurrentPPI, 96);
-  end;
-
-  var LW := TabItemWidth(AIndex);
-  Result := Rect(LX, BarTop, LX + LW, BarTop + EffectiveTabHeight);
+  { empty for a hidden tab: painting and hit testing pass over it }
+  Result := TabRow.Tabs[AIndex];
 end;
 
 function TCustomTabControl.UIARole: TUIARole;
@@ -1554,13 +2590,14 @@ var
   LList: TList<TUIAElement>;
 begin
   Result := nil;
-  if FTabs.Count = 0 then
+  if (FTabs.Count = 0) and not FShowAddButton then
   begin
     Exit;
   end;
 
   LList := TList<TUIAElement>.Create;
   try
+    var LRow := TabRow;
     for var I := 0 to FTabs.Count - 1 do
     begin
       { 주의: 숨은 탭은 보조기술에도 내보내지 않는다 — 화면에 없는 것을 읽어 주면
@@ -1570,7 +2607,8 @@ begin
         Continue;
       end;
 
-      var LClientRect := TabRect(I);
+      { the part in view: a tab scrolled away has an empty place, and selecting it brings it into view }
+      var LClientRect := TTabStyleRenderer.BarRectToClient(FTabPosition, Width, TRect.Intersect(LRow.Tabs[I], LRow.Area));
       var LTopLeft := ClientToScreen(LClientRect.TopLeft);
       var LBotRight := ClientToScreen(LClientRect.BottomRight);
 
@@ -1591,6 +2629,23 @@ begin
       LList.Add(LElement);
     end;
 
+    if FShowAddButton then
+    begin
+      var LPlace := TTabStyleRenderer.BarRectToClient(FTabPosition, Width, LRow.Add);
+      var LAdd := Default(TUIAElement);
+      LAdd.Id := TC_UIA_ADD;
+      LAdd.Role := urButton;
+      LAdd.Name := SLangDef('tab.add', '새 탭');
+      LAdd.Bounds := TRect.Create(ClientToScreen(LPlace.TopLeft), ClientToScreen(LPlace.BottomRight));
+      LAdd.Patterns := [upInvoke];
+      LAdd.Row := -1;
+      LAdd.Col := -1;
+      LAdd.Enabled := FAddButtonEnabled;
+      LAdd.Level := -1;
+      LAdd.ParentId := -1;
+      LList.Add(LAdd);
+    end;
+
     Result := LList.ToArray;
   finally
     LList.Free;
@@ -1599,6 +2654,12 @@ end;
 
 procedure TCustomTabControl.UIAElementInvoke(const AId: Integer);
 begin
+  if (AId = TC_UIA_ADD) and FShowAddButton then
+  begin
+    AddPressed;
+    Exit;
+  end;
+
   // 탭 활성화: 선택과 동일(탭은 클릭 즉시 전환).
   if (AId < 0) or (AId >= FTabs.Count) then
   begin
@@ -1659,6 +2720,67 @@ end;
 procedure TCustomTabControl.UIAExpandSelf(const AExpand: Boolean);
 begin
   // no-op.
+end;
+
+{ ---- TTabControl: what TPageControl has under the same names ---- }
+
+function TTabControl.CaptionAt(X, Y: Single): Boolean;
+begin
+  Result := inherited CaptionAt(X, Y);
+  if Result then
+    Exit;
+  var Bar: TPoint;
+  Result := not HitBar(Trunc(X), Trunc(Y), Bar) or ((TabAtX(Bar.X) < 0) and (RowButtonAt(Bar) = trbNone));
+end;
+
+procedure TTabControl.MoveTab(AFromIndex, AToIndex: Integer);
+begin
+  MoveItem(AFromIndex, AToIndex);
+end;
+
+procedure TTabControl.CloseTab(AIndex: Integer);
+begin
+  AskClose(AIndex);
+end;
+
+procedure TTabControl.CloseOtherTabs(AKeepIndex: Integer);
+begin
+  if (AKeepIndex >= 0) and (AKeepIndex < Tabs.Count) then
+    AskCloseFrom(0, AKeepIndex);
+end;
+
+procedure TTabControl.CloseTabsToRight(AFromIndex: Integer);
+begin
+  if (AFromIndex >= 0) and (AFromIndex < Tabs.Count) then
+    AskCloseFrom(AFromIndex + 1, -1);
+end;
+
+procedure TTabControl.CloseAllTabs;
+begin
+  AskCloseFrom(0, -1);
+end;
+
+function TTabControl.CanScrollLeft: Boolean;
+begin
+  TabRow;
+  Result := FScroll > 0;
+end;
+
+function TTabControl.CanScrollRight: Boolean;
+begin
+  { TabRow may set FScroll right }
+  var Row := TabRow;
+  Result := FScroll < Row.MaxScroll;
+end;
+
+procedure TTabControl.ScrollTabsLeft;
+begin
+  ScrollRow(-Sc(TC_SCROLL_STEP));
+end;
+
+procedure TTabControl.ScrollTabsRight;
+begin
+  ScrollRow(Sc(TC_SCROLL_STEP));
 end;
 
 {$ENDREGION}

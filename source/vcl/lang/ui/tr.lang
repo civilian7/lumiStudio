@@ -680,6 +680,7 @@ settings.editor.keymap.press=Bir tuş bileşimine basın...
 
 statusbar.idle=Hazır...
 
+tab.add=Yeni Sekme
 tab.close=Kapat
 tab.close_all=Tümünü Kapat
 tab.close_others=Diğer Sekmeleri Kapat

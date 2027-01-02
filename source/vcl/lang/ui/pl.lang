@@ -640,6 +640,7 @@ tree.expand_all=Rozwiń wszystko
 tree.collapse_all=Zwiń wszystko
 settings.editor.keymap.press=Naciśnij kombinację klawiszy...
 statusbar.idle=Gotowe...
+tab.add=Nowa karta
 tab.close=Zamknij
 tab.close_all=Zamknij wszystkie
 tab.close_others=Zamknij inne karty

@@ -640,6 +640,7 @@ tree.expand_all=すべて展開
 tree.collapse_all=すべて折りたたむ
 settings.editor.keymap.press=キーの組み合わせを押してください...
 statusbar.idle=準備完了...
+tab.add=新しいタブ
 tab.close=閉じる
 tab.close_all=すべて閉じる
 tab.close_others=他のタブを閉じる
