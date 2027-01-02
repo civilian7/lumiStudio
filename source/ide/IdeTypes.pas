@@ -68,6 +68,9 @@ type
     MapFile, StripSymbols, RuntimePackages: Boolean;
     { the debug information in <program>.dbg beside the program (.lumiproj "debugFile") }
     DebugFile: Boolean;
+    { the program packed by lumiUPX.exe after the build (.lumiproj "compressProgram"): '' not (the default), fast, normal,
+      best }
+    Compression: string;
     { RTTI of published members only (.lumiproj "publishedRttiOnly") }
     NoRtti: Boolean;
     { d7studio's exception report: <program>.crash.txt on an unhandled exception (System.ExceptionReport) }

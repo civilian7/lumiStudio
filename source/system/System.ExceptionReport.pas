@@ -107,6 +107,19 @@ begin
       Result := Result + [ExtractFileName(FileName)];
 end;
 
+{ "Name.dbg 1A2B3C4D" of what a .gnu_debuglink section holds: a name, zeros to a multiple of 4, the check; '' of others }
+function DebugLinkText(const AData: TBytes): string;
+begin
+  Result := '';
+  var Count := 0;
+  while (Count < Length(AData)) and (AData[Count] <> 0) do
+    Inc(Count);
+  var CheckAt := (Count + 4) and not 3;
+  var Name := TEncoding.UTF8.GetString(AData, 0, Count);
+  if Name.EndsWith('.dbg', True) and (CheckAt + 4 <= Length(AData)) then
+    Result := Format('%s %.8x', [Name, PCardinal(@AData[CheckAt])^]);
+end;
+
 { "Name.dbg 1A2B3C4D": the program's debug file and its check (.gnu_debuglink), '' when it has none }
 function DebugFileOf(const AProgram: string): string;
 begin
@@ -119,11 +132,14 @@ begin
     var Image := Default(IMAGE_NT_HEADERS64);
     Stream.ReadBuffer(Image, SizeOf(Image));
     Stream.Position := Header.e_lfanew + 24 + Image.FileHeader.SizeOfOptionalHeader;
+    var AfterSections: Int64 := 0;
     for var I := 1 to Image.FileHeader.NumberOfSections do
     begin
       var Section := Default(IMAGE_SECTION_HEADER);
       Stream.ReadBuffer(Section, SizeOf(Section));
       var Next := Stream.Position;
+      if Section.SizeOfRawData > 0 then
+        AfterSections := Max(AfterSections, Int64(Section.PointerToRawData) + Section.SizeOfRawData);
       { a small one: its name, zeros to a multiple of 4, the check. Its own name is in the string table ("/123") }
       if (Section.Name[0] = Ord('/')) and (Section.SizeOfRawData > 0) and (Section.SizeOfRawData <= 4096) then
       begin
@@ -131,15 +147,23 @@ begin
         SetLength(Data, Section.SizeOfRawData);
         Stream.Position := Section.PointerToRawData;
         Stream.ReadBuffer(Data[0], Length(Data));
-        var Count := 0;
-        while (Count < Length(Data)) and (Data[Count] <> 0) do
-          Inc(Count);
-        var CheckAt := (Count + 4) and not 3;
-        var Name := TEncoding.UTF8.GetString(Data, 0, Count);
-        if Name.EndsWith('.dbg', True) and (CheckAt + 4 <= Length(Data)) then
-          Exit(Format('%s %.8x', [Name, PCardinal(@Data[CheckAt])^]));
+        Result := DebugLinkText(Data);
+        if Result <> '' then
+          Exit;
       end;
       Stream.Position := Next;
+    end;
+    { a packed program ("compressProgram") keeps it after its sections (LumiUpx, System.Internal.ExeInfo) }
+    if (AfterSections > 0) and (AfterSections < Stream.Size) then
+    begin
+      var Rest: TBytes;
+      SetLength(Rest, Min(4096, Stream.Size - AfterSections));
+      Stream.Position := AfterSections;
+      Stream.ReadBuffer(Rest[0], Length(Rest));
+      var Mark := TEncoding.ASCII.GetBytes('LUMIDBGLINK:');
+      for var I := 0 to Length(Rest) - Length(Mark) - 1 do
+        if CompareMem(@Rest[I], @Mark[0], Length(Mark)) then
+          Exit(DebugLinkText(Copy(Rest, I + Length(Mark), MaxInt)));
     end;
   except
     { the report is written without it }

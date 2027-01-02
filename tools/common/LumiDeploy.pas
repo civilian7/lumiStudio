@@ -82,7 +82,7 @@ function FilesUnder(const AFolder: string): TArray<string>;
 implementation
 
 uses
-  LumiAbi, LumiPe;
+  LumiAbi, LumiPe, LumiUpx;
 
 const
 {$I WindowsLibraries.inc}
@@ -349,43 +349,51 @@ begin
       var FileName := Queue[0];
       Delete(Queue, 0, 1);
       var By := ExtractFileName(FileName);
-      var Delayed: TStringArray;
-      for var Name in ReadImportModules(FileName, Delayed) do
-        Need(Name, By, False);
-      for var Name in Delayed do
-        Need(Name, By, True);
-      var Abi: TPackageAbi;
-      if SameText(ExtractFileExt(FileName), '.fpl') and ReadPackageAbi(FileName, Abi) then
-        for var Required in Abi.Names do
-          Need(Required + '.fpl', By, True);
+      { a packed program's imports and names are in its unpacked copy }
+      var IsCopy := False;
+      var Readable := if SameText(FileName, ExpandFileName(AProgram)) then ReadableProgram(FileName, Bin, IsCopy) else FileName;
+      try
+        var Delayed: TStringArray;
+        for var Name in ReadImportModules(Readable, Delayed) do
+          Need(Name, By, False);
+        for var Name in Delayed do
+          Need(Name, By, True);
+        var Abi: TPackageAbi;
+        if SameText(ExtractFileExt(FileName), '.fpl') and ReadPackageAbi(FileName, Abi) then
+          for var Required in Abi.Names do
+            Need(Required + '.fpl', By, True);
 
-      { what it wants of each package, against what the package has }
-      for var Import in ReadImports(FileName) do
-      begin
-        if not SameText(ExtractFileExt(Import.Module), '.fpl') then
-          Continue;
-        var Index := 0;
-        while not SameText(Modules[Index].Name, Import.Module) do
-          Inc(Index);
-        if not Modules[Index].Found then
-          Continue;
-        var At := Exported.IndexOf(LowerCase(Import.Module));
-        if At < 0 then
+        { what it wants of each package, against what the package has }
+        for var Import in ReadImports(Readable) do
         begin
-          var Names := ReadExports(Modules[Index].FileName);
-          Names.CaseSensitive := True;
-          Names.Sorted := True;
-          At := Exported.AddObject(LowerCase(Import.Module), Names);
+          if not SameText(ExtractFileExt(Import.Module), '.fpl') then
+            Continue;
+          var Index := 0;
+          while not SameText(Modules[Index].Name, Import.Module) do
+            Inc(Index);
+          if not Modules[Index].Found then
+            Continue;
+          var At := Exported.IndexOf(LowerCase(Import.Module));
+          if At < 0 then
+          begin
+            var Names := ReadExports(Modules[Index].FileName);
+            Names.CaseSensitive := True;
+            Names.Sorted := True;
+            At := Exported.AddObject(LowerCase(Import.Module), Names);
+          end;
+          if TStringList(Exported.Objects[At]).IndexOf(Import.Name) < 0 then
+            Inc(Modules[Index].MissingNames);
         end;
-        if TStringList(Exported.Objects[At]).IndexOf(Import.Name) < 0 then
-          Inc(Modules[Index].MissingNames);
-      end;
 
-      { a library named in its code: loaded when needed }
-      var Content := FileBytesText(FileName);
-      for var Native in Natives do
-        if not SameText(ExtractFileName(Native), By) and (Pos(LowerCase(ExtractFileName(Native)), Content) > 0) then
-          Need(ExtractFileName(Native), By, True);
+        { a library named in its code: loaded when needed }
+        var Content := FileBytesText(Readable);
+        for var Native in Natives do
+          if not SameText(ExtractFileName(Native), By) and (Pos(LowerCase(ExtractFileName(Native)), Content) > 0) then
+            Need(ExtractFileName(Native), By, True);
+      finally
+        if IsCopy then
+          DeleteFile(Readable);
+      end;
     end;
   finally
     Exported.Free;

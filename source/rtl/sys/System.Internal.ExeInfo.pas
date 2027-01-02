@@ -580,8 +580,9 @@ begin
   e.sechdrofs:=filepos(e.f);
   e.nsects:=peheader.NumberOfSections;
   e.secstrofs:=peheader.PointerToSymbolTable+peheader.NumberOfSymbols*sizeof(coffsymbol);
+  { a packed program's header still tells where its symbol table was: no long section names then }
   if e.secstrofs>e.size then
-    exit;
+    e.secstrofs:=e.size;
   e.processaddress:=peheader.ImageBase;
   OpenPePlusCoff:=true;
 end;
@@ -1293,6 +1294,53 @@ begin
   CheckDbgFile:=(dbgcrc=c);
 end;
 
+{$if defined(PE32) or defined(PE32PLUS)}
+{ A program packed after the link (lumi's "compressProgram") has no .gnu_debuglink section: what it held follows
+  the sections, after a mark (LumiUpx.PackedDebugLinkMark) }
+function FindPackedDebugLink(var e:TExeFile;var linkofs,linklen:longint):boolean;
+const
+  mark : array[0..11] of ansichar = 'LUMIDBGLINK:';
+var
+  sechdr : tcoffsechdr;
+  buf    : array[0..4095] of ansichar;
+  i,k,
+  start,
+  count  : longint;
+begin
+  FindPackedDebugLink:=false;
+  start:=0;
+  seek(e.f,e.sechdrofs);
+  for i:=1 to e.nsects do
+    begin
+      blockread(e.f,sechdr,sizeof(sechdr),count);
+      if count<>sizeof(sechdr) then
+        exit;
+      if (sechdr.datalen>0) and (sechdr.datapos>0) and (int64(sechdr.datapos)+sechdr.datalen<=e.size) and
+         (sechdr.datapos+sechdr.datalen>start) then
+        start:=sechdr.datapos+sechdr.datalen;
+    end;
+  if (start=0) or (start>=e.size) then
+    exit;
+  seek(e.f,start);
+  blockread(e.f,buf,sizeof(buf),count);
+  for i:=0 to count-sizeof(mark)-1 do
+    begin
+      k:=0;
+      while (k<sizeof(mark)) and (buf[i+k]=mark[k]) do
+        inc(k);
+      if k=sizeof(mark) then
+        begin
+          linkofs:=start+i+k;
+          linklen:=count-i-k;
+          if linklen>255 then
+            linklen:=255;
+          FindPackedDebugLink:=true;
+          exit;
+        end;
+    end;
+end;
+{$endif PE32 or PE32PLUS}
+
 function ReadDebugLink(var e:TExeFile;var dbgfn:ansistring):boolean;
 var
   dbglink : array[0..255] of AnsiChar;
@@ -1303,7 +1351,10 @@ var
 begin
   ReadDebugLink:=false;
   if not FindExeSection(e,'.gnu_debuglink',dbglinkofs,dbglinklen) then
-    exit;
+{$if defined(PE32) or defined(PE32PLUS)}
+    if not FindPackedDebugLink(e,dbglinkofs,dbglinklen) then
+{$endif PE32 or PE32PLUS}
+      exit;
   if dbglinklen>sizeof(dbglink)-1 then
     exit;
   fillchar(dbglink,sizeof(dbglink),0);

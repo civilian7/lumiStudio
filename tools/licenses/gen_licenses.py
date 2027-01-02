@@ -116,6 +116,9 @@ FIXED = [
     ('lunr-languages', 'Material for MkDocs 9.8.3', 'MPL-1.1', 'bin\\help\\* (도움말 페이지)', 'lunr-languages.txt',
      'https://github.com/MihaiValentin/lunr-languages', ROOT / 'tools' / 'licenses' / 'upstream' / 'lunr-languages-LICENSE.txt'),
     # --- the database drivers (third_party\src\db, built by its build.ps1) and the client libraries beside them ---
+    # a program of its own (third_party\src\upx): nothing of it is linked into lumi
+    ('UPX', '5.3.1 (19d7042, unmodified; source: github.com/upx/upx, tag v5.3.1)', 'GPL-2.0-or-later WITH UPX-exception', 'lumiUPX.exe', 'upx.txt',
+     'https://upx.github.io', ROOT / 'third_party' / 'src' / 'upx' / 'LICENSE-upx.txt'),
     ('SQLite', '3.53.4', 'Public domain', 'lumisqlite.dll', 'sqlite.txt', 'https://sqlite.org',
      (DB / 'sqlite3' / 'sqlite3.h', r'^\*\* 2001-09-15$', r'^\*{20,}$')),
     # --- Setup (source\setup): lumiStudio's own installer and uninstaller ---

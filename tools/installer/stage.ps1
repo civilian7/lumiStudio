@@ -32,7 +32,7 @@ if (-not $Out) { $Out = Join-Path $Root 'out\installer\stage' }
 if (-not $Toolchain) {
   $Toolchain = if ($env:LUMI_TOOLCHAIN) { $env:LUMI_TOOLCHAIN } else { Join-Path (Split-Path $Root) 'MoonCompiler\toolchain' }
 }
-foreach ($Needed in @('bin\lumiStudio.exe', 'bin\lumi.exe', 'lib\win64', 'redist\win64')) {
+foreach ($Needed in @('bin\lumiStudio.exe', 'bin\lumi.exe', 'bin\lumiUPX.exe', 'lib\win64', 'redist\win64')) {
   if (-not (Test-Path (Join-Path $Root $Needed))) { throw "missing ${Needed}: build first (build-tools.ps1, build-studio.ps1)" }
 }
 foreach ($Needed in @('lib\linux64\lib.key', 'bin\linux64\lumidbg', 'redist\linux64\liblumisqlite.so', 'redist\linux64\liblumipgsql.so')) {
@@ -48,7 +48,7 @@ foreach ($Added in 'lib\added.txt', 'lib\linux64\added.packages') {
   }
 }
 # and what another repository puts into bin by itself: only the programs, the folders and the data this one makes (a new one is added here)
-$Programs = 'lumi.exe', 'lumiStudio.exe', 'lumidbg.exe', 'lumidesign.exe', 'lumilsp.exe', 'lumires.exe', 'lumiIcons.exe'
+$Programs = 'lumi.exe', 'lumiStudio.exe', 'lumidbg.exe', 'lumidesign.exe', 'lumilsp.exe', 'lumires.exe', 'lumiIcons.exe', 'lumiUPX.exe'
 # lumi's own Setup (build-tools.ps1): the installer is made of it, it is not in it
 $NotStaged = 'lumisetup.exe'
 $Folders = 'Highlighters', 'axpkg', 'data', 'experts', 'help', 'licenses', 'linux64'

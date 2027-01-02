@@ -69,7 +69,7 @@ uses
   Windows, Winsock2, SysUtils, System.StrUtils, Classes, System.Math, System.Generics.Collections, System.IOUtils, System.ZLib, System.AtomicFile,
   System.RegularExpressions, System.SyncObjs, Win32.UI.Shell, Win32.Foundation, System.Json, LumiUses, LumiPe,
   LumiDproj, LumiRun, LumiAbi, LumiArguments, LumiReportLines, LumiProjectFile, LumiProjectPackages, LumiTarget, LumiWsl,
-  System.SqlMapper, LumiDeploy, LumiInstaller, LumiSetupPack, LumiAdded, LumiPlaces, Server.Releases, LumiDocs,
+  System.SqlMapper, LumiDeploy, LumiUpx, LumiInstaller, LumiSetupPack, LumiAdded, LumiPlaces, Server.Releases, LumiDocs,
   LumiManual, LumiManualShot, LumiLint, LumiTerms, LumiOrigin, LumiUnitGraph, LumiFormat, LumiTestRun, LumiTestSet,
   LumiApiChanges, LumiApiClient, LumiLibraryApi, LumiTarball, LumiCi, LumiCiRun, LumiDfm, LumiMigrate,
   LumiMigrateUnit, LumiMigrateExtension, LumiAdapters, LumiNewProject, LumiClean, LumiApi, LumiMcpTools,
@@ -266,6 +266,9 @@ var
   { "debugFile": the program's debug information in <program>.dbg beside it, not in the program: what is handed on
     tells nothing, and lumi dbg lines finds a report's lines in the .dbg }
   ProjectDebugFile: Boolean;
+  { "compressProgram": the program packed by lumiUPX.exe after the link (fast, normal, best), '' not - the default. Its
+    debug information goes into the .dbg then: nothing reads it in a packed program }
+  ProjectCompression: string;
   ProjectStackSize: Integer;
   { "runFolder" of the project: where lumi run starts the program; '' the output folder }
   ProjectRunFolder: string;
@@ -4179,6 +4182,9 @@ begin
   { a package's units come without the platform's, and the IDE loads it as it is }
   ProjectDebugFile := not ProjectStripSymbols and not IsPackageFileName(JStr(Project, 'main')) and
     JFlag(Project, 'debugFile', False);
+  ProjectCompression := LowerCase(Trim(JStr(Project, 'compressProgram')));
+  if (Target <> btWin64) or IsPackageFileName(JStr(Project, 'main')) then
+    ProjectCompression := '';
   ProjectStackSize := JNumber(Project, 'stackSize', 0);
   ProjectRunFolder := JStr(Project, 'runFolder');
   ProjectRuntimePackages := JFlag(Project, 'runtimePackages', False);
@@ -5438,7 +5444,8 @@ begin
     Lines.Add(FileStamp(PlatformDir + 'platform.cfg'));
     Lines.Add('target=' + TargetNames[Target]);
     Lines.Add(FileStamp(IncludeTrailingPathDelimiter(GetEnvironmentVariable('LOCALAPPDATA')) + 'Lumi\lumiStudio\options.json'));
-    Lines.Add('config=' + ConfigName + ' debug=' + BoolToStr(ProjectDebugInfo, True) + ' file=' + BoolToStr(ProjectDebugFile, True));
+    Lines.Add('config=' + ConfigName + ' debug=' + BoolToStr(ProjectDebugInfo, True) + ' file=' + BoolToStr(ProjectDebugFile, True) +
+      ' compress=' + ProjectCompression);
     { the packages of its own: as they are now (they are built before) }
     for var Package in if IsPackageFileName(AMain) then UsedPackages else OwnPackages do
       Lines.Add(Format('%s linked=%s %s', [FileStamp(OutDir + FplName(Package.Name)), BoolToStr(Package.Linked, True),
@@ -5550,7 +5557,8 @@ end;
 { the .dbg beside the program this build makes; '' when it makes none }
 function DebugFileStamp(const AProgram: string): string;
 begin
-  Result := if ProjectDebugFile then FileStamp(ChangeFileExt(AProgram, '.dbg')) else '';
+  var DebugFile := ChangeFileExt(AProgram, '.dbg');
+  Result := if ProjectDebugFile or (ProjectCompression <> '') and FileExists(DebugFile) then FileStamp(DebugFile) else '';
 end;
 
 procedure SaveUpToDate(const AInputs: string);
@@ -6126,6 +6134,30 @@ begin
   BuildMark := 0;
 end;
 
+{ "compressProgram" can be done: a level there is, and lumiUPX.exe. False: told why }
+function CanCompress: Boolean;
+begin
+  Result := False;
+  if UpxOptions(ProjectCompression) = nil then
+    AddDiag(ProjectFileFor(ProjectDir), 0, 0, 'error', 'LUMI0013', 'compressProgram is none of fast, normal, best: ' + ProjectCompression)
+  else if not FileExists(RuntimeDir + UpxFileName) then
+    AddDiag(ProjectFileFor(ProjectDir), 0, 0, 'error', 'LUMI0023', 'compressProgram needs ' + RuntimeDir + UpxFileName +
+      ', which is not there (third_party\src\upx\build.ps1 builds it)')
+  else
+    Result := True;
+end;
+
+{ the program this build made, packed; one UPX does not pack stays as it is, with a warning }
+procedure CompressBuilt;
+begin
+  var Before, After: Int64;
+  var Problem: string;
+  if PackProgram(OutputExe, RuntimeDir, ProjectCompression, DcuDir, DebugLinkOf(OutputExe), Before, After, Problem) then
+    Say(Format('  compress %s: %.1n -> %.1n MB', [ExtractFileName(OutputExe), Before / 1048576, After / 1048576]))
+  else
+    AddDiag(OutputExe, 0, 0, 'warning', 'LUMI0023', 'not compressed: ' + Problem);
+end;
+
 function Build: Boolean;
 var
   Main, P: string;
@@ -6174,6 +6206,12 @@ begin
     run-time library of a program that is on them a second time, and end it }
   if IsLibrary and (Length(OwnPackages) = 0) then
     ProjectRuntimePackages := False;
+  if IsLibrary then
+    ProjectCompression := '';
+  if (ProjectCompression <> '') and not CanCompress then
+    Exit(False);
+  if (ProjectCompression <> '') and not ProjectStripSymbols then
+    ProjectDebugFile := True;
   Phase('read main source');
   CheckModes(SourcePaths);
   Phase('check modes');
@@ -6399,6 +6437,12 @@ begin
   end
   else
     Result := ErrorCount = 0;
+  { after everything that reads the program, before the events that may sign or copy it }
+  if Result and (ProjectCompression <> '') then
+  begin
+    CompressBuilt;
+    Phase('compress');
+  end;
   { the post-build events, after a build that succeeded }
   if Result then
     Result := RunBuildEvents('postBuild', Main);
@@ -12626,6 +12670,9 @@ begin
       ProjectDebugInfo := True;
       ProjectDebugFile := False;
     end;
+    { a test program is run here, not given to anyone }
+    if DebugBuild or (Command = 'test') or (Command = 'tests') then
+      ProjectCompression := '';
     if IsPartOfApplication then
       UseApplicationPackages
     else if not IsSingleFolder then

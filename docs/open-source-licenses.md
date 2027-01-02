@@ -33,6 +33,7 @@ lumiStudio 에 들어 있는 오픈소스와 그 라이선스입니다. 라이�
 | [Material for MkDocs](https://github.com/squidfunk/mkdocs-material) | 9.8.3 | MIT | bin\help\* (도움말 페이지) | mkdocs-material.txt |
 | [Lunr.js](https://github.com/olivernn/lunr.js) | 2.3.9 | MIT | bin\help\* (도움말 페이지) | lunr.txt |
 | [lunr-languages](https://github.com/MihaiValentin/lunr-languages) | Material for MkDocs 9.8.3 | MPL-1.1 | bin\help\* (도움말 페이지) | lunr-languages.txt |
+| [UPX](https://upx.github.io) | 5.3.1 (19d7042, unmodified; source: github.com/upx/upx, tag v5.3.1) | GPL-2.0-or-later WITH UPX-exception | lumiUPX.exe | upx.txt |
 | [SQLite](https://sqlite.org) | 3.53.4 | Public domain | lumisqlite.dll | sqlite.txt |
 | [Inno Setup (parts of its source, changed)](https://jrsoftware.org/isinfo.php) | 7.2.0-dev (52df957) | Inno Setup License | lumisetup.exe, unins000.exe | innosetup-source.txt |
 | [LZMA SDK (decoder)](https://www.7-zip.org/sdk.html) | 26.06 | public domain | lumisetup.exe, unins000.exe | lzma-sdk.txt |

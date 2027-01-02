@@ -316,7 +316,8 @@ if ($Studio) {
   }
   # a library that is the same is left alone: a program running on bin (a sample open while the IDE is built) holds it,
   # and the copy stopped the build before the runtime data
-  foreach ($native in Get-ChildItem (Join-Path $Root 'third_party\win64\*.dll')) {
+  # with lumiUPX.exe (third_party\src\upx), which lumi build packs programs with
+  foreach ($native in Get-ChildItem (Join-Path $Root 'third_party\win64\*') -Include '*.dll', 'lumiUPX.exe') {
     $placed = Join-Path $Bin $native.Name
     if ((Test-Path $placed) -and ((Get-FileHash $placed).Hash -eq (Get-FileHash $native.FullName).Hash)) { continue }
     Copy-Item $native.FullName $placed -Force

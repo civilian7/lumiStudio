@@ -1074,6 +1074,11 @@ resourcestring
   SProjectDebugMapInside = '결과 파일 안에 (압축)';
   SProjectDebugFile = '별도 파일로 (.dbg)';
   SProjectDebugMapNone = '넣지 않음';
+  SProjectCompression = '실행 파일 압축 (UPX)';
+  SProjectCompressionNone = '사용 안 함';
+  SProjectCompressionFast = '빠르게';
+  SProjectCompressionNormal = '보통';
+  SProjectCompressionBest = '최대 (시작이 느려짐)';
   SProjectRtti = 'RTTI';
   SProjectRttiUsed = '자동 (프로그램이 쓸 때만)';
   SProjectRttiNone = 'published 멤버만';
@@ -1504,7 +1509,7 @@ uses
 {$ENDREGION}
 
 const
-  IdeStringItems: array[0..1475] of TResStringItem = (
+  IdeStringItems: array[0..1480] of TResStringItem = (
     (Res: @SOutsideReviewRevert; Name: 'SOutsideReviewRevert'),
     (Res: @SOutsideReviewBaseline; Name: 'SOutsideReviewBaseline'),
     (Res: @SRepositoryPlace; Name: 'SRepositoryPlace'),
@@ -2577,6 +2582,11 @@ const
     (Res: @SProjectDebugMapInside; Name: 'SProjectDebugMapInside'),
     (Res: @SProjectDebugFile; Name: 'SProjectDebugFile'),
     (Res: @SProjectDebugMapNone; Name: 'SProjectDebugMapNone'),
+    (Res: @SProjectCompression; Name: 'SProjectCompression'),
+    (Res: @SProjectCompressionNone; Name: 'SProjectCompressionNone'),
+    (Res: @SProjectCompressionFast; Name: 'SProjectCompressionFast'),
+    (Res: @SProjectCompressionNormal; Name: 'SProjectCompressionNormal'),
+    (Res: @SProjectCompressionBest; Name: 'SProjectCompressionBest'),
     (Res: @SProjectRtti; Name: 'SProjectRtti'),
     (Res: @SProjectRttiUsed; Name: 'SProjectRttiUsed'),
     (Res: @SProjectRttiNone; Name: 'SProjectRttiNone'),

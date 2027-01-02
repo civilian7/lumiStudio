@@ -7,7 +7,7 @@ interface
 {$REGION 'uses'}
 uses
   System.SysUtils, System.Classes, System.Json, Winapi.Windows, Vcl.WinForms, Vcl.WinControls, Vcl.Base.Forms, Vcl.TreeView, Vcl.Bar,
-  Vcl.TextEditor.CodeEditor, Vcl.TextEditor.StickyScroll, Vcl.TextEditor.Types, Vcl.TextEditor.Utils, LumiPe, LumiDeploy, LumiTarget,
+  Vcl.TextEditor.CodeEditor, Vcl.TextEditor.StickyScroll, Vcl.TextEditor.Types, Vcl.TextEditor.Utils, LumiPe, LumiDeploy, LumiUpx, LumiTarget,
   IdeTypes;
 {$ENDREGION}
 
@@ -1543,6 +1543,8 @@ begin
     Result.MapFile := Flag('mapFile');
     Result.StripSymbols := Flag('stripSymbols');
     Result.DebugFile := Flag('debugFile');
+    if Has('compressProgram') then
+      Result.Compression := LowerCase(Trim(Doc('compressProgram').S['compressProgram']));
     Result.NoRtti := Flag('publishedRttiOnly');
     Result.ReportExceptions := Flag('reportExceptions');
     Result.RuntimePackages := Flag('runtimePackages');
@@ -1874,6 +1876,7 @@ begin
     SetFlag('mapFile', ADetails.MapFile, ADetails.MapFile = Base.MapFile);
     SetFlag('stripSymbols', ADetails.StripSymbols, ADetails.StripSymbols = Base.StripSymbols);
     SetFlag('debugFile', ADetails.DebugFile, ADetails.DebugFile = Base.DebugFile);
+    SetText('compressProgram', ADetails.Compression, SameText(ADetails.Compression, Base.Compression));
     SetFlag('publishedRttiOnly', ADetails.NoRtti, ADetails.NoRtti = Base.NoRtti);
     SetFlag('reportExceptions', ADetails.ReportExceptions, ADetails.ReportExceptions = Base.ReportExceptions);
     SetFlag('runtimePackages', ADetails.RuntimePackages, ADetails.RuntimePackages = Base.RuntimePackages);
@@ -2071,20 +2074,28 @@ begin
     Add(SRes(@SInfoOutput), if Output.StartsWith(Folder + '\', True) then Copy(Output, Length(Folder) + 2, MaxInt) else Output);
     Add(SRes(@SInfoFileSize), Bytes(TFile.GetSize(Output)));
     var Sizes: TPeSizes;
-    if ReadPeSizes(Output, Sizes) then
-    begin
-      Add(SRes(@SInfoCodeSize), Bytes(Sizes.Code));
-      Add(SRes(@SInfoDataSize), Bytes(Sizes.Data));
-      if Sizes.Debug > 0 then
-        Add(SRes(@SInfoDebugSize), Bytes(Sizes.Debug));
-      { a library runs on its program's stack }
-      if SameText(ExtractFileExt(Output), '.exe') then
-        Add(SRes(@SInfoStackSize), Bytes(Sizes.Stack));
-      var Packages: TArray<string> := nil;
-      for var Import in ReadImports(Output) do
-        if SameText(ExtractFileExt(Import.Module), '.fpl') and not IsListed(Import.Module, Packages) then
-          Packages := Packages + [Import.Module];
-      Add(SRes(@SInfoPackages), if Packages = nil then SRes(@SInfoNoPackages) else string.Join(', ', Packages));
+    { of a packed program ("compressProgram") what it is unpacked }
+    var IsCopy := False;
+    var Readable := ReadableProgram(Output, ExtractFilePath(LumiExePath), IsCopy);
+    try
+      if ReadPeSizes(Readable, Sizes) then
+      begin
+        Add(SRes(@SInfoCodeSize), Bytes(Sizes.Code));
+        Add(SRes(@SInfoDataSize), Bytes(Sizes.Data));
+        if Sizes.Debug > 0 then
+          Add(SRes(@SInfoDebugSize), Bytes(Sizes.Debug));
+        { a library runs on its program's stack }
+        if SameText(ExtractFileExt(Output), '.exe') then
+          Add(SRes(@SInfoStackSize), Bytes(Sizes.Stack));
+        var Packages: TArray<string> := nil;
+        for var Import in ReadImports(Readable) do
+          if SameText(ExtractFileExt(Import.Module), '.fpl') and not IsListed(Import.Module, Packages) then
+            Packages := Packages + [Import.Module];
+        Add(SRes(@SInfoPackages), if Packages = nil then SRes(@SInfoNoPackages) else string.Join(', ', Packages));
+      end;
+    finally
+      if IsCopy then
+        System.SysUtils.DeleteFile(Readable);
     end;
   end;
   Result := Lines;

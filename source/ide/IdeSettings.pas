@@ -178,7 +178,7 @@ type
     Shown: Integer;
     Grids: TArray<TObjectInspector>;
     Defines, Level, DebugInfo, Assertions, Writable, RangeChecks, OverflowChecks, IOChecks, StackChecks, ShowHints,
-      ShowWarnings, MapFile, DebugMap, Rtti, StackSize, RuntimePackages, ReportExceptions, ImageBase, AppType: TInspectorItem;
+      ShowWarnings, MapFile, DebugMap, Compression, Rtti, StackSize, RuntimePackages, ReportExceptions, ImageBase, AppType: TInspectorItem;
     { the compiler's messages (data\compiler-messages.json beside the IDE), each one's row: 0 default, 1 off, 2 an
       error (Delphi's True, False, Error) }
     MessageIds: TArray<Integer>;
@@ -265,6 +265,7 @@ begin
   SetRowChecked(ShowWarnings, not ADetails.HideWarnings);
   SetRowChecked(MapFile, ADetails.MapFile);
   SetRowText(DebugMap, if ADetails.StripSymbols then 'none' else if ADetails.DebugFile then 'file' else 'inside');
+  SetRowText(Compression, if ADetails.Compression = '' then 'none' else ADetails.Compression);
   SetRowText(Rtti, if ADetails.NoRtti then 'none' else 'used');
   SetRowText(StackSize, IntToStr(ADetails.StackSize div 1024));
   SetRowChecked(RuntimePackages, ADetails.RuntimePackages);
@@ -299,6 +300,7 @@ begin
   Result.MapFile := RowChecked(MapFile);
   Result.StripSymbols := RowText(DebugMap) = 'none';
   Result.DebugFile := RowText(DebugMap) = 'file';
+  Result.Compression := if RowText(Compression) = 'none' then '' else RowText(Compression);
   Result.NoRtti := RowText(Rtti) = 'none';
   Result.StackSize := Max(0, StrToIntDef(Trim(RowText(StackSize)), 0)) * 1024;
   Result.RuntimePackages := RowChecked(RuntimePackages);
@@ -378,6 +380,8 @@ begin
     Result.StripSymbols := Now.StripSymbols;
   if Typed.DebugFile = Synced_.DebugFile then
     Result.DebugFile := Now.DebugFile;
+  if Typed.Compression = Synced_.Compression then
+    Result.Compression := Now.Compression;
   if Typed.NoRtti = Synced_.NoRtti then
     Result.NoRtti := Now.NoRtti;
   if Typed.RuntimePackages = Synced_.RuntimePackages then
@@ -414,6 +418,7 @@ begin
   Mark(ShowWarnings, Own.HideWarnings <> Base.HideWarnings);
   Mark(MapFile, Own.MapFile <> Base.MapFile);
   Mark(DebugMap, (Own.StripSymbols <> Base.StripSymbols) or (Own.DebugFile <> Base.DebugFile));
+  Mark(Compression, Own.Compression <> Base.Compression);
   Mark(Rtti, Own.NoRtti <> Base.NoRtti);
   Mark(StackSize, Own.StackSize <> Base.StackSize);
   Mark(RuntimePackages, Own.RuntimePackages <> Base.RuntimePackages);
@@ -3288,6 +3293,9 @@ begin
     State.DebugMap := LinkerRows.AddProperty(Group, PlainCaption(SRes(@SProjectDebugMap)), mpkEnum);
     LinkerRows.SetEnumOptions(State.DebugMap, ['inside', 'file', 'none'], [SRes(@SProjectDebugMapInside),
       SRes(@SProjectDebugFile), SRes(@SProjectDebugMapNone)]);
+    State.Compression := LinkerRows.AddProperty(Group, PlainCaption(SRes(@SProjectCompression)), mpkEnum);
+    LinkerRows.SetEnumOptions(State.Compression, ['none', 'fast', 'normal', 'best'], [SRes(@SProjectCompressionNone),
+      SRes(@SProjectCompressionFast), SRes(@SProjectCompressionNormal), SRes(@SProjectCompressionBest)]);
     State.Rtti := LinkerRows.AddProperty(Group, PlainCaption(SRes(@SProjectRtti)), mpkEnum);
     LinkerRows.SetEnumOptions(State.Rtti, ['used', 'none'], [SRes(@SProjectRttiUsed), SRes(@SProjectRttiNone)]);
     State.StackSize := LinkerRows.AddProperty(Group, PlainCaption(SRes(@SProjectStackSize)), mpkInteger);

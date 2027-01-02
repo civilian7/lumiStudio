@@ -28,7 +28,7 @@ implementation
 
 {$REGION 'uses'}
 uses
-  System.IOUtils, System.Json, Winapi.Windows, Vcl.Commands, System.Lang, LumiPe, LumiDeploy, IdeTypes, IdeStrings, IdeFiles, IdeShell, LumiProjectFile, LumiTarget;
+  System.IOUtils, System.Json, Winapi.Windows, Vcl.Commands, System.Lang, LumiPe, LumiDeploy, LumiUpx, IdeTypes, IdeStrings, IdeFiles, IdeToolPaths, IdeShell, LumiProjectFile, LumiTarget;
 {$ENDREGION}
 
 type
@@ -264,7 +264,17 @@ begin
       var ExportNames := ReadExports(FileName);
       try
         Modules.CaseSensitive := False;
-        for var Import in ReadImports(FileName) do
+        { a packed program's own imports are in its unpacked copy }
+        var IsCopy := False;
+        var Readable := ReadableProgram(FileName, ExtractFilePath(LumiExePath), IsCopy);
+        var Imported: TPeImports := nil;
+        try
+          Imported := ReadImports(Readable);
+        finally
+          if IsCopy then
+            System.SysUtils.DeleteFile(Readable);
+        end;
+        for var Import in Imported do
         begin
           var At := Modules.IndexOf(Import.Module);
           if At < 0 then
