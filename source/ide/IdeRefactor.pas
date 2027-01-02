@@ -457,7 +457,7 @@ begin
   begin
     var Token := ATokens[Result];
     if Token.IsWord('begin') or Token.IsWord('try') or Token.IsWord('repeat') or Token.IsWord('asm') or Token.IsWord('(') or
-      Token.IsWord('[') or (Token.IsWord('case') and not IsCaseExpression(ATokens, Result)) then
+      Token.IsWord('[') or ChoiceHasEnd(ATokens, Result) then
       Inc(Blocks)
     else if Token.IsWord('end') or Token.IsWord('until') or Token.IsWord(')') or Token.IsWord(']') then
     begin
@@ -534,7 +534,7 @@ begin
   var Last := 0;
   for var Index := 0 to High(Tokens) do
   begin
-    if not Tokens[Index].IsWord('with') or (Tokens[Index].Line > CaretLine) then
+    if not Tokens[Index].IsWord('with') or (Tokens[Index].Line > CaretLine) or IsWithBracket(Tokens, Index + 1) then
       Continue;
     var Start := Index + 1;
     while (Start < High(Tokens)) and not Tokens[Start].IsWord('do') and not Tokens[Start].IsWord(';') do
@@ -786,7 +786,7 @@ begin
     for var Token in Tokenize(string.Join(#10, Copy(ALines, Body.Line - 1, HeadingEnd - Body.Line + 2))) do
       if Token.Kind = tkIdentifier then
         Hidden := Hidden + LowerCase(Token.Text) + ' ';
-    var Tokens := Tokenize(string.Join(#10, Copy(ALines, HeadingEnd + 1, Body.EndLine - HeadingEnd - 1)));
+    var Tokens := Tokenize(string.Join(#10, Copy(ALines, HeadingEnd + 1, Body.EndLine - HeadingEnd - 1)), True);
     for var At := 0 to High(Tokens) - 1 do
       if (Tokens[At].Kind = tkIdentifier) and ((Tokens[At + 1].Text = ':') or ((At > 0) and Tokens[At - 1].IsWord('var'))) then
         Hidden := Hidden + LowerCase(Tokens[At].Text) + ' ';
@@ -857,7 +857,7 @@ begin
   Result := nil;
   for var Index := 0 to High(ATokens) do
   begin
-    if not ATokens[Index].IsWord('with') then
+    if not ATokens[Index].IsWord('with') or IsWithBracket(ATokens, Index + 1) then
       Continue;
     { its subjects: X, Y.Z do }
     var Subjects: TArray<string> := [''];
@@ -883,7 +883,7 @@ begin
     Inc(At);
     while At < High(ATokens) do
     begin
-      if ATokens[At].IsWord('begin') or ATokens[At].IsWord('case') or ATokens[At].IsWord('try') or ATokens[At].IsWord('repeat') then
+      if ATokens[At].IsWord('begin') or ChoiceHasEnd(ATokens, At) or TryHasEnd(ATokens, At) or ATokens[At].IsWord('repeat') then
         Inc(Blocks)
       else if ATokens[At].IsWord('end') or ATokens[At].IsWord('until') then
         Dec(Blocks);
@@ -913,7 +913,7 @@ type
 
 function ScopedText(const AContext: TCodeContext): TScopedText;
 begin
-  Result.Tokens := Tokenize(string.Join(#10, AContext.Lines));
+  Result.Tokens := Tokenize(string.Join(#10, AContext.Lines), True);
   Result.Scopes := NameScopes(Result.Tokens, AContext.Known[0]);
 end;
 
@@ -954,8 +954,13 @@ function QualifierBefore(const ATokens: TArray<TToken>; AIndex: Integer): string
 begin
   Result := '';
   var At := AIndex - 2;
-  while (At >= 0) and ATokens[At + 1].IsWord('.') and (ATokens[At].Kind = tkIdentifier) do
+  while (At >= 0) and ATokens[At + 1].IsWord('.') do
   begin
+    { "Order?.Total" }
+    if (At > 0) and ATokens[At].IsWord('?') then
+      Dec(At);
+    if ATokens[At].Kind <> tkIdentifier then
+      Break;
     Result := ATokens[At].Text + (if Result = '' then '' else '.' + Result);
     Dec(At, 2);
   end;
@@ -1042,7 +1047,8 @@ begin
         if (Hiding >= 0) and (Text.Scopes[Hiding].First > Own.First) then
           Exit(Told(Text.Scopes[Hiding].NameAt));
       end
-      else if Text.Tokens[At].IsWord(ANewName) and not Text.Tokens[At - 1].IsWord('.') then
+      else if Text.Tokens[At].IsWord(ANewName) and not Text.Tokens[At - 1].IsWord('.') and not IsArgumentName(Text.Tokens, At) and
+        not IsMemberName(Text.Tokens, At) then
       begin
         var Used := ScopeAt(Text.Scopes, Text.Tokens, At);
         if (Used < 0) or (Text.Scopes[Used].First < Own.First) then
@@ -1159,7 +1165,7 @@ begin
   begin
     var Context := Shell.ContextOfFile(FileName);
     var Own := Context.Known[0];
-    var Tokens := Tokenize(string.Join(#10, Context.Lines));
+    var Tokens := Tokenize(string.Join(#10, Context.Lines), True);
     var InOwnedDeclaration := function(AOutline: TOutline; ALine: Integer): Boolean
       begin
         Result := False;
@@ -1197,8 +1203,23 @@ begin
         Locals := NameScopes(Tokens, Own);
         ScopesKnown := True;
       end;
-      { a routine's own name hides it }
-      if not AfterDot and (ScopeAt(Locals, Tokens, Index) >= 0) then
+      { a member set or tested in brackets: "X with (Name := 1)", "X is TFoo (Name: 1)" }
+      var OfBracket := Shell.MemberQualifierIn(Context, Tokens, Index);
+      if OfBracket <> '' then
+      begin
+        if Assigned(Owner) and OwnedBy(Context, Shell.ChainTypeIn(Context, OfBracket, Token.Line)) then
+        begin
+          var Member: TRenameSpot;
+          Member.FileName := FileName;
+          Member.Line := Token.Line;
+          Member.Column := Token.Column;
+          Member.Text := Trim(Context.Lines[Token.Line - 1]);
+          Result := Result + [Member];
+        end;
+        Continue;
+      end;
+      { a routine's own name hides it; a named argument is a parameter }
+      if not AfterDot and ((ScopeAt(Locals, Tokens, Index) >= 0) or IsArgumentName(Tokens, Index)) then
         Continue;
       var Take := False;
       if Owner = nil then
@@ -1351,7 +1372,7 @@ begin
   for var Spot in ASpots do
   begin
     var Text := Shell.UnitText(Spot.FileName);
-    var Tokens := Tokenize(Text);
+    var Tokens := Tokenize(Text, True);
     var At := TokenIndexAt(Tokens, Spot.Line, Spot.Column);
     if (At < 0) or not IsHeadingName(Tokens, At) then
       Continue;
@@ -1720,7 +1741,7 @@ begin
       var Selected := '';
       for var LineIndex := First to Last do
         Selected := Selected + Lines[LineIndex] + #10;
-      var Used := Tokenize(Selected);
+      var Used := Tokenize(Selected, True);
       var Parameters := TStringList.Create;
       var Assigned_ := TStringList.Create;
       try
@@ -2273,7 +2294,7 @@ begin
     var Body := '';
     for var LineIndex := Declaration + 1 to Min(Routine.EndLine - 1, High(Lines)) do
       Body := Body + Lines[LineIndex] + #10;
-    var Tokens := Tokenize(Body);
+    var Tokens := Tokenize(Body, True);
     var Complex := Length(Tokenize(Expression)) > 2;
     { replaced from the last use back, so the earlier columns hold }
     for var Index := High(Tokens) downto 0 do
@@ -2728,7 +2749,7 @@ begin
       var Spot := Spots[Index];
       if not SameText(Spot.FileName, FileName) then
         Continue;
-      var Tokens := Tokenize(Text);
+      var Tokens := Tokenize(Text, True);
       var At := TokenIndexAt(Tokens, Spot.Line, Spot.Column);
       if At < 0 then
         Exit;
@@ -2821,16 +2842,8 @@ begin
     Exit;
   { where it goes: the declaration before the target's implementation, the body before its initialization or end }
   var TargetText := Shell.UnitText(ATargetFile).Replace(#13#10, #10).Split([#10]);
-  var ImplementationAt := -1;
-  var EndAt := -1;
-  for var Index := 0 to High(TargetText) do
-  begin
-    var Code := LowerCase(Trim(TargetText[Index]));
-    if (Code = 'implementation') and (ImplementationAt < 0) then
-      ImplementationAt := Index
-    else if ((Code = 'initialization') or (Code = 'finalization') or (Code = 'end.')) and (EndAt < 0) and (ImplementationAt >= 0) then
-      EndAt := Index;
-  end;
+  var ImplementationAt: Integer;
+  var EndAt := BodiesEnd(string.Join(#10, TargetText), ImplementationAt);
   if (ImplementationAt < 0) or (EndAt < 0) then
     Exit;
   var Lines := AEditor.Text.Replace(#13#10, #10).Split([#10]);

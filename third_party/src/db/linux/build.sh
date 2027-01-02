@@ -25,7 +25,7 @@ link() {
   { echo '{ global:'; tr -d '\r' < "$def" | sed -n '/^EXPORTS/,$p' | sed '1d; s/;.*//; s/^ *//; s/[ =].*//' | grep . | sed 's/$/;/'; echo 'local: *; };'; } > "$work/$name.map"
   # -z defs: a function neither the sources nor the libraries have is an error here, not at the first call
   g++ -shared -Wl,-z,defs -Wl,-z,relro,-z,now -Wl,-soname,lib$name.so -Wl,--version-script="$work/$name.map" -o "$out/lib$name.so" "$@"
-  if nm -D -u "$out/lib$name.so" | grep -E 'char_traitsIw|\bw(mem|cs)'; then echo "lib$name.so: takes functions for texts of 32 bits (above)"; rm "$out/lib$name.so"; exit 1; fi
+  if nm -D -u "$out/lib$name.so" | grep -E 'char_traitsIw|\bw(mem|cs)|\bv?[fs]?w(printf|scanf)|\b(f?(put|get)|unget)w(c|s|char)'; then echo "lib$name.so: takes functions for texts of 32 bits (above)"; rm "$out/lib$name.so"; exit 1; fi
   # a newer glibc or libstdc++ than the platform asks for: older.cpp has what is asked of it
   local newer; newer=$(objdump -T "$out/lib$name.so" | awk '/\*UND\*/ { print $(NF-1), $NF }' | tr -d '()' | awk '
     { split($1, v, /[_.]/) }

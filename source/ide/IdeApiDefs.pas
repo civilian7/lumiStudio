@@ -28,7 +28,7 @@ type
 
 const
   { sorted by id }
-  Methods: array[0..725] of TApiMethod = (
+  Methods: array[0..746] of TApiMethod = (
     (Id: 'action.setEnabled'; Schema: '{"type":"object","properties":{"command":{"type":"string"},"enabled":{"type":"boolean"}},"required":' +
       '["command","enabled"]}'),
     (Id: 'action.setShortcut'; Schema: '{"type":"object","properties":{"command":{"type":"string"},"shortcut":{"type":"string","description"' +
@@ -120,13 +120,27 @@ const
     (Id: 'designer.align.spaceAcross'; Schema: ''),
     (Id: 'designer.align.spaceDown'; Schema: ''),
     (Id: 'designer.align.tops'; Schema: ''),
+    (Id: 'designer.anchor.followBottom'; Schema: ''),
+    (Id: 'designer.anchor.followRight'; Schema: ''),
+    (Id: 'designer.anchor.reset'; Schema: ''),
+    (Id: 'designer.anchor.stretchAcross'; Schema: ''),
+    (Id: 'designer.anchor.stretchBoth'; Schema: ''),
     (Id: 'designer.arrangeModule'; Schema: ''),
+    (Id: 'designer.attachLabels'; Schema: ''),
+    (Id: 'designer.bounds.copy'; Schema: ''),
+    (Id: 'designer.bounds.pastePosition'; Schema: ''),
+    (Id: 'designer.bounds.pasteSize'; Schema: ''),
     (Id: 'designer.copyAsCode'; Schema: ''),
     (Id: 'designer.copyNames'; Schema: ''),
+    (Id: 'designer.exportFigma'; Schema: '{"type":"object","properties":{"file":{"type":"string","description":"the file to write (none: a dia' +
+      'log asks)"}}}'),
     (Id: 'designer.find'; Schema: '{"type":"object","properties":{"text":{"type":"string"}},"required":["text"]}'),
     (Id: 'designer.findReferences'; Schema: ''),
+    (Id: 'designer.fitToContents'; Schema: ''),
     (Id: 'designer.formText'; Schema: ''),
     (Id: 'designer.hideNonVisual'; Schema: ''),
+    (Id: 'designer.importFigma'; Schema: '{"type":"object","properties":{"file":{"type":"string","description":"the changes file (none: a dial' +
+      'og asks)"}}}'),
     (Id: 'designer.previewData'; Schema: '{"type":"object","properties":{"component":{"type":"string"},"params":{"type":"string","description"' +
       ':"name=value lines"},"rows":{"type":"integer"}},"required":["component"]}'),
     (Id: 'designer.replaceClass'; Schema: ''),
@@ -135,12 +149,26 @@ const
       's unit ('''' or none: the one in front)"},"component":{"type":"string","description":"'''' the form"},"v' +
       'erb":{"type":"string"}},"required":["verb"]}'),
     (Id: 'designer.select'; Schema: '{"type":"object","properties":{"name":{"type":"string"}},"required":["name"]}'),
+    (Id: 'designer.select.children'; Schema: ''),
+    (Id: 'designer.select.sameClass'; Schema: ''),
+    (Id: 'designer.select.siblings'; Schema: ''),
     (Id: 'designer.setProperty'; Schema: '{"type":"object","properties":{"component":{"type":"string"},"property":{"type":"string"},"value":{"' +
       'type":"string"}},"required":["property","value"]}'),
+    (Id: 'designer.size.sameHeight'; Schema: ''),
+    (Id: 'designer.size.sameWidth'; Schema: ''),
+    (Id: 'designer.space.acrossLess'; Schema: ''),
+    (Id: 'designer.space.acrossMore'; Schema: ''),
+    (Id: 'designer.space.acrossNone'; Schema: ''),
+    (Id: 'designer.space.downLess'; Schema: ''),
+    (Id: 'designer.space.downMore'; Schema: ''),
+    (Id: 'designer.space.downNone'; Schema: ''),
     (Id: 'designer.state'; Schema: ''),
+    (Id: 'designer.tabOrderByPlace'; Schema: ''),
     (Id: 'designer.verbs'; Schema: '{"type":"object","properties":{"path":{"type":"string","description":"the form: its .form file or it' +
       's unit ('''' or none: the one in front)"},"component":{"type":"string","description":"'''' the form"}}}'),
     (Id: 'designer.viewAsText'; Schema: ''),
+    (Id: 'designer.wrapGroupBox'; Schema: ''),
+    (Id: 'designer.wrapPanel'; Schema: ''),
     (Id: 'desktop.delete'; Schema: '{"type":"object","properties":{"name":{"type":"string"}},"required":["name"]}'),
     (Id: 'desktop.list'; Schema: ''),
     (Id: 'desktop.load'; Schema: '{"type":"object","properties":{"name":{"type":"string"}},"required":["name"]}'),
@@ -436,6 +464,7 @@ const
     (Id: 'file.new.activeX'; Schema: ''),
     (Id: 'file.new.consoleApp'; Schema: ''),
     (Id: 'file.new.dataModule'; Schema: ''),
+    (Id: 'file.new.dialog'; Schema: ''),
     (Id: 'file.new.dialog.about'; Schema: ''),
     (Id: 'file.new.dialog.dualList'; Schema: ''),
     (Id: 'file.new.dialog.login'; Schema: ''),
@@ -789,6 +818,7 @@ const
     (Id: 'project.setOption'; Schema: '{"type":"object","properties":{"key":{"type":"string"},"value":{"type":"string","description":"the v' +
       'alue as JSON text; null takes the key away"},"configuration":{"type":"string","description":"a build' +
       ' configuration (Debug, Release)"}},"required":["key","value"]}'),
+    (Id: 'project.style'; Schema: ''),
     (Id: 'project.syntaxCheck'; Schema: ''),
     (Id: 'project.viewSource'; Schema: ''),
     (Id: 'refactor.changeParams'; Schema: ''),
@@ -960,13 +990,6 @@ const
     (Id: 'toolbar.addButton'; Schema: '{"type":"object","properties":{"command":{"type":"string"},"icon":{"type":"string","description":"an' +
       ' icon name; none: the command''s"}},"required":["command"]}'),
     (Id: 'toolbar.buttons'; Schema: ''),
-    (Id: 'tools.apiClient.environments'; Schema: ''),
-    (Id: 'tools.apiClient.importCurl'; Schema: ''),
-    (Id: 'tools.apiClient.importFile'; Schema: ''),
-    (Id: 'tools.apiClient.new'; Schema: ''),
-    (Id: 'tools.apiClient.open'; Schema: ''),
-    (Id: 'tools.apiClient.run'; Schema: ''),
-    (Id: 'tools.apiClient.show'; Schema: ''),
     (Id: 'tools.configureTools'; Schema: ''),
     (Id: 'tools.debuggerOptions'; Schema: ''),
     (Id: 'tools.dictionary'; Schema: ''),

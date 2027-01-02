@@ -549,11 +549,16 @@ begin
           'highlighter', Language.HighlighterFile, 'registered', True]));
       var Builtin := TDictionary<string, string>.Create;
       try
-        for var Kind in HighlighterKinds do
-          if Builtin.ContainsKey(Kind[1]) then
-            Builtin[Kind[1]] := Builtin[Kind[1]] + ',' + Kind[0]
+        var Kinds := HighlighterKinds;
+        for var I := 0 to Kinds.Count - 1 do
+        begin
+          var Extension := Kinds.Names[I];
+          var Highlighter := Kinds.ValueFromIndex[I];
+          if Builtin.ContainsKey(Highlighter) then
+            Builtin[Highlighter] := Builtin[Highlighter] + ',' + Extension
           else
-            Builtin.Add(Kind[1], Kind[0]);
+            Builtin.Add(Highlighter, Extension);
+        end;
         for var Pair in Builtin do
           Languages.Add(JsonObjectOf(['name', Pair.Key, 'extensions', Pair.Value, 'highlighter',
             FindHighlighterFile(Pair.Key), 'registered', False]));

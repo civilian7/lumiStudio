@@ -1,0 +1,17 @@
+/* Compact: smaller text and tighter boxes, for entry screens and long lists. */
+
+:root {
+  --accent: light-dark(#2b579a, #6c9bd9);
+  font-size: 12px;
+  --sc-radius-sm: 2px;
+  --sc-radius-md: 3px;
+  --sc-radius-lg: 4px;
+}
+
+Button { border-radius: 3px; }
+Edit { border-radius: 3px; padding: 3px; }
+CheckBox::box { border-radius: 2px; }
+GroupBox { border-radius: 3px; }
+GroupBox::caption { padding: 2px; }
+Panel { border-radius: 0; padding: 2px; }
+Grid::header { font-weight: 600; }

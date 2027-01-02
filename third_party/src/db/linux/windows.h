@@ -40,6 +40,17 @@ typedef intptr_t HANDLE;
 #define DLL_PROCESS_ATTACH 1
 #define DLL_PROCESS_DETACH 0
 
+/* std::to_wstring: libstdc++ before 14 writes the digits with the C library's vswprintf, which takes 32 bits for one */
+namespace std
+{
+template <class TNumber> inline wstring lumi_to_wstring(TNumber AValue)
+{
+    string LText = to_string(AValue);
+    return wstring(LText.begin(), LText.end());
+}
+}
+#define to_wstring lumi_to_wstring
+
 /* ---- UTF-8 and UTF-16 ---- */
 
 #define CP_ACP 0

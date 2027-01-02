@@ -10,7 +10,7 @@ user reports gets a path here first, seen failing, then the fix.
 The keys are posted to the IDE's window with the keyboard state of its thread, so nothing is typed on the user's screen. Run
 it on a desktop of its own (no path uses the clipboard: the desktops share it).
   python -I user_paths.py <bin folder> [path name ...]"""
-import ctypes, json, os, re, shutil, subprocess, sys, threading, time, urllib.request
+import contextlib, ctypes, json, os, re, shutil, subprocess, sys, threading, time, urllib.request
 from ctypes import wintypes as w
 
 user32, kernel32 = ctypes.WinDLL('user32'), ctypes.WinDLL('kernel32')
@@ -68,7 +68,7 @@ form Form1: TForm1 {
 SHIFT, CTRL, ALT = 0x10, 0x11, 0x12
 KEYS = {'F2': 0x71, 'F3': 0x72, 'F4': 0x73, 'F9': 0x78, 'F12': 0x7B, 'Del': 0x2E, 'Enter': 13, 'Esc': 27, 'Home': 0x24,
         'End': 0x23, 'Down': 0x28, 'Right': 0x27, 'Up': 0x26,
-        'Back': 8, 'F5': 0x74, 'F7': 0x76, 'F8': 0x77, 'F11': 0x7A}
+        'Back': 8, 'Tab': 9, 'Space': 32, 'F5': 0x74, 'F7': 0x76, 'F8': 0x77, 'F11': 0x7A}
 
 
 def write_files(name):
@@ -447,6 +447,30 @@ def keys_with_nothing_to_do(ide):
     return None
 
 
+def new_dialog_with_a_name(ide):
+    """File > New > Dialog: the template chosen with the keyboard, the name and the title typed"""
+    ide.menu('파일', '새로 만들기', '대화상자')
+    if not until(ide.question):
+        return 'no window for the new dialog'
+    ide.click('예/아니요 대화상자')
+    ide.press('Tab')
+    ide.press('Ctrl+A')
+    ide.type('AskDialog')
+    ide.press('Tab')
+    ide.press('Tab')
+    ide.type('Sure')
+    ide.press('Enter')
+    unit, form = os.path.join(project, 'AskDialogUnit.pas'), os.path.join(project, 'AskDialogUnit.form')
+    if not until(lambda: os.path.exists(form) and not ide.question()):
+        return 'the dialog is not made: %s' % ide.question()
+    if not until(lambda: ide.front() == 'form'):
+        return 'its form is not in front'
+    made = disk(form)
+    if 'Caption = "Sure"' not in made or 'YesButton' not in made or 'NoButton' not in made:
+        return 'not what was chosen: ' + made[:300]
+    return wrong('AskDialogUnit' in disk(os.path.join(project, 'Project1.fpr')) and 'function Execute' in disk(unit), 'the unit is not in the program')
+
+
 def first_program(ide):
     """from File > New to the running program, with the mouse and the keyboard only"""
     ide.menu('파일', '새로 만들기', 'VCL 폼 애플리케이션')
@@ -706,6 +730,49 @@ def go_to(ide, line, right=0):
         ide.press('Right')
 
 
+def enter_after_a_closed_begin(ide):
+    """Enter after a begin that has its end: a line, and no second end, whatever else the unit declares"""
+    text = ('unit Form1;\n\ninterface\n\nuses\n  SysUtils;\n\ntype\n  EMine = class(Exception);\n  TBox<T: record> = class\n  end;\n\n'
+            'implementation\n\nprocedure Work(ACount: Integer);\nbegin\n  var Kind := case ACount of 1: 2; else 3;\n'
+            '  if Kind > 1 then\n  begin\n    WriteLn(ACount);\n  end;\nend;\n\nend.\n')
+    ide.call('editor.setText', text=text)
+    go_to(ide, line_of(text, 'if Kind') + 1)
+    ide.press('End')
+    ide.press('Enter')
+    if not until(lambda: ide.text() != text):
+        return 'Enter does nothing'
+    return wrong(ide.text().count('end;') == text.count('end;'), 'an end more: ' + ide.text())
+
+
+def clean_uses(ide):
+    """Refactor > Clean Uses from the code's menu: what a type or an interpolated string needs is not listed, what
+    nothing needs goes, and the unit still compiles"""
+    text = ('unit Form1;\n\ninterface\n\nuses\n  System.Classes, System.Math, Other, Vcl.Forms, Vcl.Panel;\n\ntype\n  TForm1 = class(TForm)\n'
+            '    Panel1: TPanel;\n  private\n    FNames: TStringList;\n  end;\n\nvar\n  Form1Instance: TForm1;\n\nimplementation\n\n{$R *.form}\n\n'
+            "procedure Show(A: Integer);\nbegin\n  OutputDebugString(PChar($'most {Max(A, 2)}'));\nend;\n\nend.\n")
+    text = text.replace('System.Math, ', 'System.Math, Winapi.Windows, ')
+    ide.call('editor.setText', text=text)
+    ide.click(ide.editor(), at=(160, 200), right=True)
+    ide.click('리팩터링', 'MenuItem')
+    ide.click('uses 정리', 'MenuItem')
+    window = until(lambda: next((h for h, name in ide.windows() if name == 'uses 정리'), None))
+    if not window:
+        return 'no dialog: %s' % ide.question()
+    listed = [row['name'] for row in ide.look(window) if row['type'] in ('ListItem', 'CheckBox')]
+    if listed != ['Other']:
+        ide.press('Esc')
+        return 'to take out: %s' % listed
+    ide.press('Enter')
+    # the preview of what changes
+    until(lambda: any(name == '리팩터링 미리 보기' for _, name in ide.windows()))
+    ide.press('Enter')
+    if not until(lambda: 'Other' not in ide.text()):
+        return 'Other is still used'
+    ide.press('Ctrl+F9')
+    errors = until(lambda: ide.call('messages.list'), 25)
+    return wrong('"error"' not in json.dumps(errors), 'it does not compile: %s' % json.dumps(errors)[:400])
+
+
 def rename_to(ide, name):
     ide.press('Shift+Ctrl+E')
     if not until(ide.question):
@@ -754,6 +821,23 @@ def rename_in_the_code(ide):
     if 'form Form1: TMain {' not in form or 'Side: TPanel' not in form or 'Panel1:' in form:
         return 'the form file has the old names: ' + form[:200]
     return wrong('TMain = class' in unit and unit.count('Side') == 1 and 'Panel1' not in unit, 'the unit: ' + unit)
+
+
+def property_words(ide):
+    """Ctrl+Space in a property: stored and default, and what each can be given"""
+    ide.show('code')
+    go_to(ide, line_of(ide.text(), 'Panel1: TPanel'))
+    ide.press('End')
+    ide.press('Enter')
+    for typed, expected in (('property Checked: Boolean sto', 'Checked: Boolean stored'), (' Fa', 'stored False'),
+                            (' def', 'False default'), (' ', 'default True')):
+        ide.type(typed)
+        ide.press('Ctrl+Space')
+        if not until(lambda: expected in ide.text(), 1):
+            ide.press('Enter')
+        if not until(lambda: expected in ide.text()):
+            return 'no "%s": %s' % (expected, ide.text())
+    return ''
 
 
 def sql_id_by_key(ide):
@@ -1000,6 +1084,77 @@ def review_added_and_deleted(ide):
     return wrong(until(lambda: os.path.exists(OTHER) and disk(OTHER) == FILES['Other.pas']), 'the deleted file is not back')
 
 
+def review_brings_line_breaks_back(ide):
+    """a program rewrote units (one of them not open) and a form with other line breaks, the text the same: Revert File
+    writes the old ones"""
+    open_review(ide)
+    before = {name: open(name, 'rb').read() for name in (OTHER, UNIT, FORM)}
+    for name, content in before.items():
+        with open(name, 'wb') as f:
+            f.write(content.replace(b'\r\n', b'\n'))
+    for name, content in before.items():
+        short = os.path.basename(name)
+        if listed(ide).get(short) != 'modified':
+            return short + ' is not listed'
+        answer_revert(ide, short, '예')
+        if not until(lambda: open(name, 'rb').read() == content):
+            return short + ' is not as at the baseline'
+    return wrong(not listed(ide), 'still listed: %s' % listed(ide))
+
+
+def page_control_keeps_its_look(ide):
+    """the IDE gives its own tab groups their look: a page control on a form being designed keeps what the form says"""
+    write(UNIT, FILES['Form1.pas'].replace('Vcl.Panel;', 'Vcl.Panel, Vcl.PageControl;').replace(
+        'Panel1: TPanel;', 'Panel1: TPanel;\n    Pages: TPageControl;\n    Plain: TPageControl;'))
+    write(FORM, FILES['Form1.form'][:-2] + '''  Pages: TPageControl {
+    Bounds = (40, 390, 200, 60)
+    TabStyle = tsPill
+    TabBarHeight = 36
+  }
+  Plain: TPageControl {
+    Bounds = (260, 390, 200, 60)
+  }
+}
+''')
+    ide.call('ide.openFile', path=FORM)
+    ide.show('form')
+    time.sleep(1.5)
+    ide.move_panel()
+    ide.press('Ctrl+S')
+    if not until(moved):
+        return 'the form is not written'
+    text = disk(FORM)
+    if 'TabStyle = tsPill' not in text or 'TabBarHeight = 36' not in text:
+        return 'the look of the page control is not the form\'s: ' + text
+    return wrong(text.count('TabBarHeight') == 1, 'the page control without a look of its own is given one')
+
+
+def unit_of_a_new_component(ide):
+    """a component from another unit: its unit goes to the end of the uses clause, past a comment with a semicolon, once"""
+    write(UNIT, FILES['Form1.pas'].replace('Classes, ', 'Classes { not; this }, '))
+    if not until(lambda: 'not; this' in ide.call('editor.text', path=UNIT)['text']):
+        return 'the unit written outside is not read'
+    ide.call('form.add', path=FORM, name='Clock', x=300, y=20, **{'class': 'TTimer'})
+    ide.move_panel()
+    clause = ide.call('editor.text', path=UNIT)['text'].replace('\r\n', '\n').split('uses\n')[1].split('\n\ntype')[0]
+    return wrong(clause == '  Classes { not; this }, Vcl.Forms, Vcl.Panel, Vcl.Timers;', 'the clause: ' + clause)
+
+
+def close_a_changed_form(ide):
+    """module.close, the form changed and its code not: an error, or with discard closed without a question"""
+    ide.move_panel()
+    listed_as = next(m for m in ide.call('module.list')['modules'] if m['path'].lower() == UNIT.lower())
+    if not listed_as['modified']:
+        return 'module.list does not say that the form has changes'
+    refused = ide.rpc('module.close', {'path': UNIT})
+    if 'error' not in refused:
+        return 'closed without discard'
+    ide.call('module.close', path=UNIT, discard=True)
+    if any(m['path'].lower() == UNIT.lower() for m in ide.call('module.list')['modules']):
+        return 'still open'
+    return wrong(not moved(), 'the change given up is written')
+
+
 def assistant_again(ide):
     """View > Tool Windows > AI Assistant with a command of the test's (no agent, nothing is sent anywhere): it starts
     again after it has ended, and the selection goes into its input without Enter"""
@@ -1057,9 +1212,79 @@ def status_of_what_is_in_front(ide):
         return '150%% chosen, the status bar says "%s"' % bar('zoom')
 
 
+def api_client_expert(ide):
+    """Tools > API Client, an expert in a window of its own: a click in its list opens what is clicked, its Ctrl+S is its
+    own, what is not saved is asked about; turned off and on again in the packages' list it goes and comes back"""
+    def window():
+        return next((h for h, text in ide.windows() if 'API 클라이언트' in text and h != ide.window), None)
+
+    def tabs():
+        return {r['name'] for r in ide.look(window()) if r['type'] == 'TabItem'}
+
+    def in_menu():
+        return sum(i.get('command') == 'tools.apiClient.show' for i in ide.call('menu.items', menu='tools')['items'] if isinstance(i, dict))
+
+    def in_window(name, type=None):
+        return next((r for r in ide.look(window()) if r['name'] == name and type in (None, r['type'])), None)
+
+    ide.type('x')
+    ide.menu('도구', 'API 클라이언트')
+    if not until(window, 10):
+        return 'its window does not open'
+    if user32.GetWindow(window(), 4):
+        return 'its window belongs to the IDE\'s: it always stays over it'
+    ide.click(in_window('새 컬렉션', 'TreeItem'))
+    if not until(lambda: '새 컬렉션' in tabs(), 2):
+        return 'a click on the collection does not open it: %s' % tabs()
+    ide.click(in_window('새 요청 추가') or in_window('새 요청', 'Button'))
+    ide.press('Enter')
+    ide.press('Ctrl+S')
+    asked = until(lambda: next((h for h, _ in ide.windows() if user32.GetWindow(h, 4) == window()), None))
+    if not asked:
+        return 'Ctrl+S there does not ask for a file'
+    user32.PostMessageW(asked, 0x111, 2, 0)
+    until(lambda: not user32.IsWindow(asked))
+    if 'x' in disk(UNIT).split('\n')[0]:
+        return 'Ctrl+S there saves the unit of the IDE'
+    first = window()
+    user32.PostMessageW(first, 0x10, 0, 0)
+    if not until(lambda: ide.find('취소', 'Button')):
+        return 'closed with a changed collection, nothing is asked'
+    ide.click('취소', 'Button')
+    if until(lambda: not user32.IsWindow(first), 1):
+        return 'Cancel closes it'
+    user32.PostMessageW(first, 0x10, 0, 0)
+    ide.click('아니요', 'Button')
+    if not until(lambda: not user32.IsWindow(first)):
+        return 'No does not close it'
+    if in_menu() != 1:
+        return 'the menu has it %d times' % in_menu()
+
+    def switch():
+        """its check box in Component > Install Packages"""
+        ide.menu('컴포넌트', '패키지 설치')
+        row = ide.see('API 클라이언트: HTTP 요청 보내기와 검사')
+        ide.click(row, at=(12, row['height'] // 2))
+        ide.click('확인', 'Button')
+        until(lambda: not ide.question(), 2)
+
+    ide.call('tools.apiClient.show')
+    first = window()
+    for _ in range(2):
+        switch()
+        if user32.IsWindow(first) or in_menu() or 'error' not in ide.rpc('tools.apiClient.show', {}):
+            return 'turned off, it is still there'
+        switch()
+        ide.call('tools.apiClient.show')
+        first = window()
+        if not first or in_menu() != 1:
+            return 'turned on again, it is not there once: %d' % in_menu()
+    user32.PostMessageW(first, 0x10, 0, 0)
+
+
 def target_platform(ide):
     """Linux chosen in the status bar, the program built and run there; Windows again from the project tree. Then a
-    program with windows, which Linux refuses. Without a toolchain for Linux or WSL: the choice alone"""
+    program with windows: Linux is not offered, and refused where it was chosen before. Without a toolchain for Linux or WSL: the choice alone"""
     def chosen():
         with open(os.path.join(project, 'Project1.lumiproj'), encoding='utf-8-sig') as f:
             return json.load(f).get('target', '')
@@ -1135,8 +1360,17 @@ end.
     until(lambda: not ide.call('debug.state').get('running'), 10)
     put(forms)
     ide.click(cell())
+    offered = lambda: [r['name'] for r in ide.look() if r['type'] == 'MenuItem' and r['name'].endswith('64비트')]
+    if not until(offered) or 'Linux 64비트' in offered():
+        return 'the platforms offered for a program with windows: %s' % offered()
+    ide.press('Esc')
+    until(lambda: not offered())
+    # chosen while the program had none
+    put(program)
+    ide.click(cell())
     ide.click('Linux 64비트', 'MenuItem')
     until(lambda: chosen() == 'linux64')
+    put(forms)
     ide.press('Ctrl+F9')
     return wrong(until(lambda: 'is not built for Linux' in messages(), 40), 'a program with windows is not refused: ' + messages()[:600])
 
@@ -1249,8 +1483,47 @@ end.
     return wrong(until(lambda: os.path.exists(said) and disk(said) == 'park', 10), 'let go by the debugger, it gets no answer')
 
 
+def program_of_another_project(ide):
+    """a program runs on while another project is opened and built: it keeps its name until it ends"""
+    def project_of(name, text):
+        folder = os.path.join(project, name)
+        os.makedirs(folder)
+        write(os.path.join(folder, name + '.lumiproj'), '{ "main": "%s.fpr", "paths": ["."] }\n' % name)
+        write(os.path.join(folder, name + '.fpr'), "program %s;\n\n{$APPTYPE CONSOLE}\n\nbegin\n  %s;\nend.\n" % (name, text))
+        return folder
+
+    def running():
+        state = ide.call('run.state')
+        return os.path.basename(state['program']) if state['running'] else ''
+
+    ide.call('ide.openFolder', path=project_of('First', 'ReadLn'))
+    ide.call('run.withoutDebugging')
+    if not until(lambda: running() == 'First.exe', 60):
+        return 'it does not start: %s' % json.dumps(ide.call('messages.list'), ensure_ascii=False)[:400]
+    time.sleep(1.5)
+    ide.type('a')
+    ide.call('ide.openFolder', path=project_of('Second', "WriteLn('b')"))
+    ide.call('ide.build')
+    if running() != 'First.exe':
+        return 'the program that runs is said to be ' + running()
+    ide.press('Ctrl+F2')
+    if not until(lambda: not running(), 10):
+        return 'Ctrl+F2 does not end it'
+    return wrong(until(lambda: any('First.exe 끝남' in r['name'] for r in ide.look())), 'its end is not told under its name')
+
+
 def talk_in_the_run_panel_linux(ide):
     return talk_in_the_run_panel(ide, 'linux64')
+
+
+def rename_the_open_project_folder(ide):
+    """the folder of the project that is open is renamed in the Explorer, and back: the IDE does not hold it"""
+    other = project + ' (2)'
+    try:
+        os.rename(project, other)
+    except OSError as error:
+        return 'the open project\'s folder cannot be renamed: %s' % error
+    os.rename(other, project)
 
 
 def project_file_being_written(ide):
@@ -1267,8 +1540,126 @@ def project_file_being_written(ide):
             return 'the IDE does not wait for it: %s %s' % (ide.question(), str(info)[:200])
 
 
-PATHS = [project_file_being_written, first_program, status_of_what_is_in_front, target_platform, talk_in_the_run_panel, talk_in_the_run_panel_linux, review_reverts_a_file, review_reverts_one_change, review_keeps_unsaved_text,
-         review_added_and_deleted, assistant_again, windows_by_key, rename_in_the_code, sql_id_by_key, debugging, menu_designer, keys_with_nothing_to_do, leave_a_property_with_f12, save_typed_code, save_after_undo, save_form_from_its_code, save_code_from_its_form, save_all_files,
+def own_style_sheet_after_two_looks(ide):
+    """Project > Style twice: the project's own sheet is still in app.css.bak"""
+    sheet, own = os.path.join(project, 'app.css'), '/* the project\'s own */\n.a { color: red }\n'
+    write(sheet, own)
+    for steps in 1, 2:
+        threading.Thread(target=lambda: ide.rpc('project.style', {}), daemon=True).start()
+        if not until(ide.question):
+            return 'no list of looks'
+        before = disk(sheet)
+        for _ in range(steps):
+            ide.press('Down')
+        ide.press('Enter')
+        if not until(lambda: disk(sheet) != before):
+            return 'look %d is not applied' % steps
+        until(lambda: not ide.question())
+    return wrong(disk(sheet + '.bak') == own, 'app.css.bak is not the sheet of the project')
+
+
+def screen_of_a_query(ide):
+    """A data source's Make Screen: the fields of the query's statement as it is now, one step to undo, and a statement
+    that deletes is not run"""
+    import sqlite3
+    data = os.path.join(project, 'shop.db')
+    with contextlib.closing(sqlite3.connect(data)) as db:
+        db.executescript('create table goods(id integer primary key, "R&D" varchar(20)); insert into goods(id) values(1), (2);'
+                         'create table people(no integer primary key, "u\u017cyj \u00e9" boolean);')
+    ide.call('ide.openFile', path=FORM)
+    for kind in 'TDatabase', 'TQuery', 'TDataSource':
+        ide.call('form.add', path=FORM, x=620, y=20, **{'class': kind})
+    put = lambda component, name, value: ide.call('designer.setProperty', component=component, property=name, value=value)
+    put('Database1', 'DatabaseName', 'shop.db')
+    put('Query1', 'Database', 'Database1')
+    put('DataSource1', 'DataSet', 'Query1')
+
+    def wizard(sql):
+        put('Query1', 'SQL', sql)
+        threading.Thread(target=lambda: ide.rpc('designer.runVerb', {'component': 'DataSource1', 'verb': '화면 만들기...'}),
+                         daemon=True).start()
+        until(ide.question)
+        return ide.question() or ''
+
+    def make():
+        ide.click('입력 폼', 'RadioButton')
+        ide.click('만들기', 'Button')
+        until(lambda: not ide.question())
+        return ide.call('designer.formText')
+
+    if 'R&D' not in wizard('select * from goods'):
+        return 'the fields of goods are not offered: ' + ide.question()
+    text = make()
+    if 'Caption = "R&&D"' not in text:
+        return 'the & of a field name is an access key'
+    ide.call('edit.undo')
+    if 'fldId' in ide.call('designer.formText'):
+        return 'one undo does not take the screen away'
+    wizard('with x as (select 1 as id) delete from goods where id in (select id from x) returning id')
+    with contextlib.closing(sqlite3.connect(data)) as db:
+        left = db.execute('select count(*) from goods').fetchone()[0]
+    if left != 2:
+        return 'the statement that deletes was run'
+    ide.press('Esc')
+    until(lambda: not ide.question())
+    if 'R&D' in wizard('select * from people'):
+        return 'the fields of the statement before are offered'
+    return wrong('Caption = "u\u017cyj \u00e9"' in make(), 'the check box lost letters of its caption')
+
+
+def working_folder_that_is_no_path(ide):
+    """A project whose working folder is not a path opens, and its form too; running it says why it does not start"""
+    file = os.path.join(project, 'Project1.lumiproj')
+    settings = json.loads(disk(file))
+    settings['runFolder'] = 'x|y*'
+    write(file, json.dumps(settings))
+    for command, path in ('ide.openFolder', project), ('ide.openFile', FORM):
+        answer = ide.rpc(command, {'path': path})
+        if 'error' in answer:
+            return '%s: %s' % (command, answer['error']['message'])
+    return wrong('x|y*' in ide.rpc('run.run', {}).get('error', {}).get('message', ''), 'running it does not name the folder')
+
+
+def package_file_that_is_damaged(ide):
+    """A package file cut off or not one: why it does not load is told (the same is read at each start of the IDE)"""
+    whole = open(os.path.join(bindir, 'vcl.fpl'), 'rb').read()
+    for name, data in ('empty.fpl', b''), ('other.fpl', b'MZ' + b'y' * 900), ('cut.fpl', whole[:len(whole) // 2]):
+        path = os.path.join(work, name)
+        with open(path, 'wb') as file:
+            file.write(data)
+        answers = []
+        asked = threading.Thread(target=lambda: answers.append(ide.rpc('packages.install', {'path': path})), daemon=True)
+        asked.start()
+        if not until(lambda: name in (ide.question() or '')):
+            return 'the user is not asked before %s is installed' % name
+        ide.click('예(Y)', 'Button')
+        asked.join(10)
+        said = answers[0].get('error', {}).get('message', '') if answers else 'no answer'
+        if 'Could not load package' not in said:
+            return '%s: %r' % (name, said)
+
+
+def project_file_with_wrong_values(ide):
+    """a project file written by hand with a list or an object where a text belongs: it opens without that value, and
+    the IDE goes on (an exception at every look at the state ended it)"""
+    for number, text in enumerate(('{ "main": ["Project1.fpr"], "paths": ["."] }', '{ "main": {}, "paths": [{}, "."] }',
+                                   '{ "main": "Project1.fpr", "target": ["linux64"] }',
+                                   '{ "main": "Project1.fpr", "configurations": [1], "configuration": [2] }')):
+        folder = os.path.join(project, 'Wrong%d' % number)
+        os.makedirs(folder)
+        write(os.path.join(folder, 'Wrong.lumiproj'), text)
+        ide.rpc('ide.openFolder', {'path': folder})
+        time.sleep(1.5)
+        if ide.process.poll() is not None:
+            return 'the IDE ended (%d) with %s' % (ide.process.poll(), text)
+        if ide.question():
+            return 'an error window for %s: %s' % (text, ide.question()[:200])
+    ide.call('ide.openFolder', path=project)
+
+
+PATHS = [new_dialog_with_a_name, project_file_being_written, project_file_with_wrong_values, own_style_sheet_after_two_looks, screen_of_a_query, working_folder_that_is_no_path, package_file_that_is_damaged, rename_the_open_project_folder, first_program, status_of_what_is_in_front, api_client_expert, target_platform, talk_in_the_run_panel, program_of_another_project, talk_in_the_run_panel_linux, review_reverts_a_file, review_reverts_one_change, review_keeps_unsaved_text,
+         review_added_and_deleted, review_brings_line_breaks_back,
+         page_control_keeps_its_look, unit_of_a_new_component, close_a_changed_form, assistant_again, windows_by_key, rename_in_the_code, enter_after_a_closed_begin, clean_uses, property_words, sql_id_by_key, debugging, menu_designer, keys_with_nothing_to_do, leave_a_property_with_f12, save_typed_code, save_after_undo, save_form_from_its_code, save_code_from_its_form, save_all_files,
          save_leaves_other_files, save_in_second_window, typing_on_the_form, typing_after_a_tab_change,
          save_while_typing_a_property, delete_key_while_typing_a_property, save_from_the_project_tree, find_and_find_again,
          undo_and_redo_on_the_form, palette_back_to_selecting, palette_clicks,

@@ -17,9 +17,9 @@ uses
   IdeFormSearch, IdeStructSearch, IdeSpell, IdeDiagTools, IdeHeapSnapshots, IdeToolPalette, IdeSplash, IdeFormPositioner, IdeMenus, IdeDelphiSettings, IdeTypes, IdeOptions,
   IdeCommands, IdeDebugger, IdeProgramLog, IdeElevation, IdeTests, IdeNewProject, IdeLanguageEditor, IdeManual,
   IdeGit, IdeFileSync, IdeReviewView, IdeOutsideGuard, IdeDesktops, IdeMessages, IdeAssistant, IdeHelp, IdeRefactor, IdeCodeInsight, IdeXmlDoc,
-  IdeDiagnostics, IdeSettings, IdeProject, IdeRun, IdeFormDesigner, IdeStartPage, IdeApiClient, IdeServiceRoutes, IdeMacros, IdePackageEditor, LumiPackageText, IdeComponentWizards, IdeMinimapPreview,
+  IdeDiagnostics, IdeSettings, IdeProject, IdeRun, IdeFormDesigner, IdeStartPage, IdeServiceRoutes, IdeMacros, IdePackageEditor, LumiPackageText, IdeComponentWizards, IdeMinimapPreview,
   IdeModuleApi, IdeProjectApi, IdeDebugApi, IdeAreaApi, IdeAgentApi, IdeUiApi, IdeInsightApi, IdeExtensionApi, IdeDesignApi, IdeThemeEditor, IdeStatusLine,
-  IdeRepository, IdePhrases, IdeMarkdown;
+  IdeRepository, IdeNewDialog, IdePhrases, IdeMarkdown, Insight.Lexer;
 {$ENDREGION}
 
 function MenuTemplateToJson(AItems: TMenuItems): string;
@@ -157,7 +157,7 @@ type
 const
   { the IDE's version (SemVer, from 0.1.0 - the user's decision 2026-12-02): About shows it, Check for Updates
     compares it with the latest GitHub release's tag (vX.Y.Z) }
-  IdeVersion = '0.6.0';
+  IdeVersion = '0.7.0';
   { the project's home (About links it) }
   IdeHomeUrl = 'https://lumistudio.dev';
   { where its releases are }
@@ -292,7 +292,6 @@ type
     { the welcome page: its tab shown, its items filled from the specification and the user's own file, customized }
     StartPage: TIdeStartPage;
     { Tools > API Client: its tab, its collection opened and saved }
-    ApiClient: TIdeApiClient;
     ServiceRoutes: TIdeServiceRoutes;
     { View > Tool Windows > Macro Library }
     MacroLibrary: TIdeMacros;
@@ -648,6 +647,14 @@ type
     { the resolver on a context: an editor's (its text and the outlines it sees), a file's (open or not) }
     function ContextOf(AEditor: TCodeEditor): TCodeContext;
     function ContextOfFile(const AFileName: string): TCodeContext;
+    function LambdaParameterType(const AContext: TCodeContext; const ALocal: TLocalDeclaration): string;
+    { what stands before the member at token AAt in "Value with (Font.Size := 1)" or "X is TFoo (Size: 1)", as a chain that
+      begins with the type: TFoo.Font for Size. '' when the token is no such member, or the type is not known }
+    function MemberQualifierIn(const AContext: TCodeContext; const ATokens: TArray<TToken>; AAt: Integer): string;
+    { the type of the value whose members the bracket at AOpen has }
+    function BracketTypeIn(const AContext: TCodeContext; const ATokens: TArray<TToken>; AOpen: Integer): string;
+    { MemberQualifierIn for the word that begins at ALine, AColumn (from 1) of AEditor, written already or not }
+    function MemberQualifierAt(AEditor: TCodeEditor; ALine, AColumn: Integer): string;
     function TypeNameIn(const AContext: TCodeContext; const AName: string; ALine: Integer): string;
     { an expression's type, as far as its first name, a literal or a comparison tells it; '' not known }
     function ValueTypeIn(const AContext: TCodeContext; const AValue: string; ALine: Integer): string;
@@ -774,6 +781,8 @@ type
     { a form's, a data module's or a frame's name (Delphi: Form2 in Unit3.pas): the first APrefix<n> no form file
       in the folder names and no unit is called }
     function FreeFormName(const APrefix: string): string;
+    { whether the project has a form, or a unit beside new files, of the name }
+    function FormNameTaken(const AName: string): Boolean;
     { Delphi adds a new form to the project: the program's uses }
     { ACreate: "TDataModule1, DataModule1" - made by the program too, before Application.Run }
     procedure AddToProgram(const AUnitName: string; const ACreate: string = '');
@@ -841,8 +850,10 @@ type
     procedure RegisterLineEndingCommand(AIndex: Integer);
     { a file the IDE makes (a new unit, form, program): its text with Options' line ending }
     procedure WriteSourceFile(const AFileName, AText: string);
-    { plugins: <exe>\plugins\*.dll (Ide.ToolsApi), and their menu items in the menus }
+    { what adds to the IDE: the experts, then the plugins of <exe>\plugins\*.dll (Ide.ToolsApi) }
     procedure LoadPlugins;
+    { the IDE's experts on disk: each <exe>\experts\<name>\*.fpl, loaded or not. A folder put there is one more }
+    function ExpertFiles: TArray<string>;
     procedure BuildMenu;
     procedure BuildToolBar;
     procedure FillCodeTools(AMode: Integer);
@@ -1099,6 +1110,7 @@ type
     { a package taken out again: its components off the palette, the package unloaded; False while an open
       form uses one of them (Delphi refuses then too) }
     function UninstallDesignPackage(const AFileName: string): Boolean;
+    procedure UnloadWithExperts(const APackage: TInstalledPackage);
     { the open designs with a component of the package loaded at AHandle }
     function DesignsUsingPackage(AHandle: HMODULE): TArray<TDesign>;
     { a build of the active project: the installed packages it makes (under its folder) unloaded before - the
@@ -1145,8 +1157,12 @@ type
     function NewEditWindow(AEditor: TCodeEditor): TEditWindow;
     function EditWindowsOf(AEditor: TCodeEditor): TArray<TEditWindow>;
     { a repository item copied into the project under a free name (its unit, class and form renamed), added
-      to the program and opened in the designer; nil when there is no such item or no project }
-    function UseRepositoryItem(const ATitle: string): TDesign;
+      to the program and opened in the designer; nil when there is no such item or no project. AName, AUnitName: the
+      form's and the unit's names ('' free ones); ACaption: the form's title ('' the item's) }
+    function UseRepositoryItem(const ATitle: string; const AName: string = ''; const AUnitName: string = '';
+      const ACaption: string = ''): TDesign;
+    { a new unit with its form, in the project's folder and the program, the form opened in the designer }
+    function AddFormFiles(const AUnitName, AUnitText, AFormText: string): TDesign;
     { Delphi's Configure Palette: every component with a box, the unchecked ones off the palette; AShow False
       (a test) returns the dialog without showing it }
     function ConfigurePalette(AShow: Boolean = True): Vcl.WinForms.TWinForm;
@@ -1329,6 +1345,15 @@ type
     { the screen text in the current language (and again on each change) }
     procedure ApplyLanguage;
     procedure SetLanguage(const ACode: string);
+    { Tools > Options' working folder for the open project, when it is there; else '' }
+    function DefaultWorkingFolder: string;
+    { the open project's own ("runFolder"), else DefaultWorkingFolder; '' when neither says }
+    function WorkingFolder: string;
+    { the open designs' base folder follows WorkingFolder, else the project's: a relative path of a component at design
+      time is found there }
+    procedure ApplyWorkingFolder;
+    { Project > Style: a shipped look chosen in a list takes the place of the project's app.css }
+    procedure ChooseProjectStyle;
     { the design windows go first: they call back into the shell }
     destructor Destroy; override;
   end;
@@ -1441,19 +1466,12 @@ function WithoutEmptyHandlers(const AText, AFormClass: string; const AHandlers: 
   out ARemoved: TArray<string>): string;
 function EncodingName(AEncoding: TEncoding): string;
 
-const
-  { the editor's highlighters by extension (a name in Highlighters, without .json) }
-  HighlighterKinds: array[0..27] of array[0..1] of string = (
-    ('.pas', 'Object Pascal'), ('.fpr', 'Object Pascal'), ('.fpk', 'Object Pascal'), ('.dpr', 'Object Pascal'),
-    ('.dpk', 'Object Pascal'), ('.inc', 'Object Pascal'),
-    ('.lpr', 'Object Pascal'), ('.pp', 'Object Pascal'), ('.dfm', 'Delphi Form Module'), ('.css', 'CSS'), ('.iss', 'Inno Setup'),
-    ('.json', 'JSON'), ('.md', 'Markdown'), ('.diff', 'Diff'), ('.patch', 'Diff'), ('.xml', 'XML'),
-    ('.dproj', 'XML'), ('.html', 'HTML with Scripts'), ('.htm', 'HTML with Scripts'), ('.ini', 'INI'),
-    ('.bat', 'Batch'), ('.cmd', 'Batch'), ('.ps1', 'PowerShell'), ('.py', 'Python'), ('.js', 'JavaScript'),
-    ('.sql', 'SQL - Standard'), ('.yaml', 'YAML'),
-    ('.form', 'Lumi Form'));
-
 function HighlighterFor(const AFileName: string): string;
+{ The editor's highlighters by extension ("ext=name", a name in Highlighters without .json): data\filetypes.json's
+  "highlighters", the ones of the user's Lumi\lumiStudio\filetypes.json over them ('' takes an extension's away) }
+function HighlighterKinds: TStrings;
+{ the name a form file gives its form ("form Form1: TForm1 {"); '' without one }
+function NameInFormFile(const AFileName: string): string;
 procedure InsertText(AEditor: TCodeEditor; const APosition: TTextEditorTextPosition; const AText: string);
 function LanguageTabsOf(const AList, ALanguage: string; out AWidth: Integer; out AUseTabs: Boolean): Boolean;
 function LineEndText(ABreak: TTextEditorLineBreak): string;
@@ -1501,11 +1519,11 @@ uses
   Vcl.Divider,
   System.IOUtils, System.Math, System.TypInfo, System.Masks, System.Generics.Collections, Win32.System.Threading, Win32.System.Memory,
   Win32.UI.Shell, Win32.System.Ole, Vcl.Base.Dialogs, Vcl.Commands, Vcl.Styles, Vcl.IdeServices, Vcl.Clipbrd, Vcl.FormFile, Vcl.CommandServer, Vcl.Events,
-  Vcl.TabStyleRenderer, Vcl.TextEditor.Diff, Vcl.Controls, Vcl.Dock.Types, Vcl.Samples.Spin, Insight.Lexer, Vcl.Inspector.Rtti, System.Lang,
+  Vcl.TabStyleRenderer, Vcl.TextEditor.Diff, Vcl.Controls, Vcl.Dock.Types, Vcl.Samples.Spin, Insight.Scopes, Vcl.Inspector.Rtti, System.Lang,
   Vcl.Themes, Vcl.Color, Vcl.InputDialog, Vcl.Inspector.Dialogs, Vcl.ActionList, Vcl.ShortCuts, Insight.Format, LumiFormat,
   Vcl.MarkdownViewer, Vcl.LogViewer, System.Process, Vcl.Svg, Vcl.Glyphs, Vcl.FormFile.Design,
   System.Async, System.AtomicFile, System.Hash, Net.Http.Proxy, Net.Http.Client, Net.HttpRequest, Vcl.Shell.DragFiles, Vcl.TextEditor.KeyCommands, Insight.Syntax, Insight.Inspections, Vcl.TextEditor.CodeFolding.Ranges, IdeThemes, IdeStrings, IdeLanguageTexts,
-  IdeDesignArea, IdeFiles, LumiProjectFile, LumiTarget, LumiInstaller, LumiDocs, Vcl.Bevel, IdeToolPaths, System.Generics.Defaults, System.RipGrep, System.Hangul, IdeTermFix, Insight.TermFix, IdeStandardActions, LumiNewProject;
+  IdeDesignArea, IdeFiles, LumiProjectFile, LumiTarget, LumiInstaller, LumiDocs, Vcl.Bevel, IdeToolPaths, System.Generics.Defaults, System.RipGrep, System.Hangul, IdeTermFix, Insight.TermFix, IdeStandardActions, LumiNewProject, LumiStyles, LumiNewUnit, LumiData, LumiTemplates, Vcl.Designer.Layout;
 {$ENDREGION}
 
 type
@@ -1894,7 +1912,6 @@ begin
       TObjectInspector(AInspector).OnGetEditorClass := DesignShell.InspectorEditorClass;
     end;
   StartPage := TIdeStartPage.Create(Self);
-  ApiClient := TIdeApiClient.Create(Self);
   ServiceRoutes := TIdeServiceRoutes.Create(Self);
   ModelViewer := TIdeModelViewer.Create(Self);
   { files dropped from Explorer open }
@@ -2641,9 +2658,50 @@ begin
   Result := procedure(ASender: TObject) begin RunCommandFromScreen(AId); end;
 end;
 
+{ a file in a ';' list of files (Options.DisabledPackages) }
+function PackageListed(const AList, AFileName: string): Boolean;
+begin
+  Result := False;
+  for var Listed in AList.Split([';']) do
+    if SameText(Listed, AFileName) then
+      Exit(True);
+end;
+
+function ExpertsFolder: string;
+begin
+  Result := ExtractFilePath(ParamStr(0)) + 'experts\';
+end;
+
+{ one of the IDE's experts: on the packages' list always, turned off but not removed }
+function IsExpertFile(const AFileName: string): Boolean;
+begin
+  Result := AFileName.StartsWith(ExpertsFolder, True);
+end;
+
+function TIdeShell.ExpertFiles: TArray<string>;
+begin
+  Result := nil;
+  if not DirectoryExists(ExpertsFolder) then
+    Exit;
+  for var Folder in TDirectory.GetDirectories(ExpertsFolder) do
+    Result := Result + TDirectory.GetFiles(Folder, '*.fpl');
+  TArray.Sort<string>(Result);
+end;
+
 procedure TIdeShell.LoadPlugins;
 begin
   IdeLanguage := function: string begin Result := CurrentLangCode; end;
+  for var Expert in ExpertFiles do
+    if not PackageListed(Options.DisabledPackages, Expert) then
+    begin
+      var Failure := InstallDesignPackage(Expert);
+      if Failure <> '' then
+      begin
+        Log(ExtractFileName(Expert) + ': ' + Failure, okError);
+        { in Component > Install Packages, with the reason }
+        KeepWaiting(Expert, Failure);
+      end;
+    end;
   var Folder := ExtractFilePath(ParamStr(0)) + 'plugins';
   if not DirectoryExists(Folder) then
     Exit;
@@ -3612,6 +3670,86 @@ begin
     procedure(ACall: TCommandCall) begin StartPage.FillWelcome; end, 'view', '', '', '', Self);
   RegisterCommand('designer.replaceClass', function: string begin Result := SRes(@SReplaceClassMenu); end,
     procedure(ACall: TCommandCall) begin FormDesigner.ReplaceClassDialog; end, 'designer', '', '', '', Self);
+  { CnPack's and GExperts' arranging (Vcl.Designer.Layout) }
+  RegisterCommand('designer.space.acrossMore', function: string begin Result := SRes(@SLayoutAcrossMore); end,
+    procedure(ACall: TCommandCall) begin if Assigned(FormDesigner.ActiveDesign) then SpaceSelection(FormDesigner.ActiveDesign.Designer, True, dgMore, Options.GridSize); end,
+    'designer', '', '', '', Self);
+  RegisterCommand('designer.space.acrossLess', function: string begin Result := SRes(@SLayoutAcrossLess); end,
+    procedure(ACall: TCommandCall) begin if Assigned(FormDesigner.ActiveDesign) then SpaceSelection(FormDesigner.ActiveDesign.Designer, True, dgLess, Options.GridSize); end,
+    'designer', '', '', '', Self);
+  RegisterCommand('designer.space.acrossNone', function: string begin Result := SRes(@SLayoutAcrossNone); end,
+    procedure(ACall: TCommandCall) begin if Assigned(FormDesigner.ActiveDesign) then SpaceSelection(FormDesigner.ActiveDesign.Designer, True, dgNone, 0); end,
+    'designer', '', '', '', Self);
+  RegisterCommand('designer.space.downMore', function: string begin Result := SRes(@SLayoutDownMore); end,
+    procedure(ACall: TCommandCall) begin if Assigned(FormDesigner.ActiveDesign) then SpaceSelection(FormDesigner.ActiveDesign.Designer, False, dgMore, Options.GridSize); end,
+    'designer', '', '', '', Self);
+  RegisterCommand('designer.space.downLess', function: string begin Result := SRes(@SLayoutDownLess); end,
+    procedure(ACall: TCommandCall) begin if Assigned(FormDesigner.ActiveDesign) then SpaceSelection(FormDesigner.ActiveDesign.Designer, False, dgLess, Options.GridSize); end,
+    'designer', '', '', '', Self);
+  RegisterCommand('designer.space.downNone', function: string begin Result := SRes(@SLayoutDownNone); end,
+    procedure(ACall: TCommandCall) begin if Assigned(FormDesigner.ActiveDesign) then SpaceSelection(FormDesigner.ActiveDesign.Designer, False, dgNone, 0); end,
+    'designer', '', '', '', Self);
+  RegisterCommand('designer.size.sameWidth', function: string begin Result := SRes(@SLayoutSameWidth); end,
+    procedure(ACall: TCommandCall) begin if Assigned(FormDesigner.ActiveDesign) then SameSizeAsFirst(FormDesigner.ActiveDesign.Designer, True); end,
+    'designer', '', '', '', Self);
+  RegisterCommand('designer.size.sameHeight', function: string begin Result := SRes(@SLayoutSameHeight); end,
+    procedure(ACall: TCommandCall) begin if Assigned(FormDesigner.ActiveDesign) then SameSizeAsFirst(FormDesigner.ActiveDesign.Designer, False); end,
+    'designer', '', '', '', Self);
+  RegisterCommand('designer.select.sameClass', function: string begin Result := SRes(@SLayoutSameClass); end,
+    procedure(ACall: TCommandCall) begin if Assigned(FormDesigner.ActiveDesign) then PickControls(FormDesigner.ActiveDesign.Designer, dpSameClass); end,
+    'designer', '', '', '', Self);
+  RegisterCommand('designer.select.siblings', function: string begin Result := SRes(@SLayoutSiblings); end,
+    procedure(ACall: TCommandCall) begin if Assigned(FormDesigner.ActiveDesign) then PickControls(FormDesigner.ActiveDesign.Designer, dpSiblings); end,
+    'designer', '', '', '', Self);
+  RegisterCommand('designer.select.children', function: string begin Result := SRes(@SLayoutChildren); end,
+    procedure(ACall: TCommandCall) begin if Assigned(FormDesigner.ActiveDesign) then PickControls(FormDesigner.ActiveDesign.Designer, dpChildren); end,
+    'designer', '', '', '', Self);
+  RegisterCommand('designer.attachLabels', function: string begin Result := SRes(@SLayoutAttachLabels); end,
+    procedure(ACall: TCommandCall) begin if Assigned(FormDesigner.ActiveDesign) then AttachLabels(FormDesigner.ActiveDesign.Designer); end,
+    'designer', '', '', '', Self);
+  RegisterCommand('designer.tabOrderByPlace', function: string begin Result := SRes(@SLayoutTabOrder); end,
+    procedure(ACall: TCommandCall) begin if Assigned(FormDesigner.ActiveDesign) then TabOrderByPlace(FormDesigner.ActiveDesign.Designer); end,
+    'designer', '', '', '', Self);
+  RegisterCommand('designer.wrapPanel', function: string begin Result := SRes(@SLayoutWrapPanel); end,
+    procedure(ACall: TCommandCall) begin if Assigned(FormDesigner.ActiveDesign) then WrapSelection(FormDesigner.ActiveDesign.Designer, 'TPanel'); end,
+    'designer', '', '', '', Self);
+  RegisterCommand('designer.wrapGroupBox', function: string begin Result := SRes(@SLayoutWrapGroupBox); end,
+    procedure(ACall: TCommandCall) begin if Assigned(FormDesigner.ActiveDesign) then WrapSelection(FormDesigner.ActiveDesign.Designer, 'TGroupBox'); end,
+    'designer', '', '', '', Self);
+  RegisterCommand('designer.fitToContents', function: string begin Result := SRes(@SLayoutFit); end,
+    procedure(ACall: TCommandCall) begin if Assigned(FormDesigner.ActiveDesign) then FitToContents(FormDesigner.ActiveDesign.Designer); end,
+    'designer', '', '', '', Self);
+  RegisterCommand('designer.bounds.copy', function: string begin Result := SRes(@SLayoutCopyBounds); end,
+    procedure(ACall: TCommandCall) begin if Assigned(FormDesigner.ActiveDesign) then CopyControlBounds(FormDesigner.ActiveDesign.Designer); end,
+    'designer', '', '', '', Self);
+  RegisterCommand('designer.bounds.pasteSize', function: string begin Result := SRes(@SLayoutPasteSize); end,
+    procedure(ACall: TCommandCall) begin if Assigned(FormDesigner.ActiveDesign) then PasteControlSize(FormDesigner.ActiveDesign.Designer); end,
+    'designer', '', '', '', Self);
+  RegisterCommand('designer.bounds.pastePosition', function: string begin Result := SRes(@SLayoutPastePosition); end,
+    procedure(ACall: TCommandCall) begin if Assigned(FormDesigner.ActiveDesign) then PasteControlPosition(FormDesigner.ActiveDesign.Designer); end,
+    'designer', '', '', '', Self);
+  RegisterCommand('designer.anchor.stretchAcross', function: string begin Result := SRes(@SLayoutAnchorAcross); end,
+    procedure(ACall: TCommandCall) begin if Assigned(FormDesigner.ActiveDesign) then AnchorSelection(FormDesigner.ActiveDesign.Designer, daStretchAcross); end,
+    'designer', '', '', '', Self);
+  RegisterCommand('designer.anchor.stretchBoth', function: string begin Result := SRes(@SLayoutAnchorBoth); end,
+    procedure(ACall: TCommandCall) begin if Assigned(FormDesigner.ActiveDesign) then AnchorSelection(FormDesigner.ActiveDesign.Designer, daStretchBoth); end,
+    'designer', '', '', '', Self);
+  RegisterCommand('designer.anchor.followRight', function: string begin Result := SRes(@SLayoutAnchorRight); end,
+    procedure(ACall: TCommandCall) begin if Assigned(FormDesigner.ActiveDesign) then AnchorSelection(FormDesigner.ActiveDesign.Designer, daFollowRight); end,
+    'designer', '', '', '', Self);
+  RegisterCommand('designer.anchor.followBottom', function: string begin Result := SRes(@SLayoutAnchorBottom); end,
+    procedure(ACall: TCommandCall) begin if Assigned(FormDesigner.ActiveDesign) then AnchorSelection(FormDesigner.ActiveDesign.Designer, daFollowBottom); end,
+    'designer', '', '', '', Self);
+  RegisterCommand('designer.anchor.reset', function: string begin Result := SRes(@SLayoutAnchorReset); end,
+    procedure(ACall: TCommandCall) begin if Assigned(FormDesigner.ActiveDesign) then AnchorSelection(FormDesigner.ActiveDesign.Designer, daTopLeft); end,
+    'designer', '', '', '', Self);
+  { the form as JSON for the Figma plugin in data\figma (Vcl.Designer.Figma) }
+  RegisterCommand('designer.exportFigma', function: string begin Result := SRes(@SExportFigma); end,
+    procedure(ACall: TCommandCall) begin FormDesigner.ExportFigma(ACall.ArgText('file')); ACall.Result := FormDesigner.ExportedFigma; end,
+    'designer', '', '', '', Self);
+  RegisterCommand('designer.importFigma', function: string begin Result := SRes(@SImportFigma); end,
+    procedure(ACall: TCommandCall) begin ACall.Result := FormDesigner.ImportFigma(ACall.ArgText('file')); end,
+    'designer', '', '', '', Self);
   { GExperts' Copy Component Names, CnPack's Find Component References, GExperts' Components to Code }
   RegisterCommand('designer.copyNames', function: string begin Result := SRes(@SDesignerCopyNames); end,
     procedure(ACall: TCommandCall)
@@ -3851,6 +3989,9 @@ begin
   for var Index := 0 to AParent.ControlCount - 1 do
   begin
     var Child := AParent.Controls[Index];
+    { what is on a form being designed is the user's: its values go into the form file }
+    if csDesigning in Child.ComponentState then
+      Continue;
     if Child is TPageControl then
     begin
       var Pages := TPageControl(Child);
@@ -3929,7 +4070,7 @@ begin
   else if AWhen = 'folder' then
     Result := FFolder <> ''
   else if AWhen = 'saveable' then
-    Result := Assigned(Design) or Assigned(Code) or ApiClient.Owns(Tabs.ActivePage)
+    Result := Assigned(Design) or Assigned(Code)
   else if AWhen = 'file' then
     Result := Assigned(Design) or Assigned(Code)
   else if AWhen = 'modified' then
@@ -3938,7 +4079,7 @@ begin
     var PageDesign := FormDesigner.DesignOnPage(Tabs.ActivePage);
     var PageCode := ActiveEditor;
     Result := (Assigned(PageDesign) and PageDesign.Modified) or (Assigned(PageCode) and PageCode.Modified) or
-      (ApiClient.Owns(Tabs.ActivePage) and ApiClient.Modified) or (Assigned(PageDesign) and Inspector.EditChanged);
+      (Assigned(PageDesign) and Inspector.EditChanged);
   end
   else if AWhen = 'code' then
     Result := Assigned(Code)
@@ -4218,6 +4359,8 @@ begin
     StructureSignature := '';
     RefreshCodeStructure;
   end;
+  if Assigned(HelpArea) then
+    HelpArea.FollowLanguage;
 end;
 
 { Delphi 13's main menu (IdeMenus), in the current language, the language
@@ -4621,6 +4764,8 @@ begin
     Result := SRes(@SNewAboutTestProject)
   else if AId = 'file.new.form' then
     Result := SRes(@SNewAboutForm)
+  else if AId = 'file.new.dialog' then
+    Result := SRes(@SNewAboutDialog)
   else if AId = 'file.new.unit' then
     Result := SRes(@SNewAboutUnit)
   else if AId = 'file.new.frame' then
@@ -5113,13 +5258,6 @@ begin
 
   Router.Route('tools.templateLibraries', procedure begin ShowTemplateLibraries(Self); end);
   Router.Route('tools.repository', procedure begin ShowRepository(Self); end);
-  Router.Route('tools.apiClient.show', procedure begin ApiClient.Show; end);
-  Router.Route('tools.apiClient.new', procedure begin ApiClient.NewCollection; end);
-  Router.Route('tools.apiClient.open', procedure begin ApiClient.OpenCollection; end);
-  Router.Route('tools.apiClient.importFile', procedure begin ApiClient.ImportFile; end);
-  Router.Route('tools.apiClient.environments', procedure begin ApiClient.EditEnvironments; end);
-  Router.Route('tools.apiClient.run', procedure begin ApiClient.Run; end);
-  Router.Route('tools.apiClient.importCurl', procedure begin ApiClient.ImportCurl; end);
   Router.Route('tools.serviceRoutes', procedure begin ServiceRoutes.Show; end);
   Router.Route('view.dataExplorer', procedure begin RefreshDataExplorer; ViewPanel('dataExplorer'); end);
   Router.Route('view.testExplorer', procedure begin ViewPanel('tests'); if (Testing.Entries.Count = 0) and not Testing.IsBusy then Testing.RefreshTests; end);
@@ -5474,6 +5612,7 @@ begin
   Router.Route('file.openFavorite.properties', procedure begin FavoritesDialog; end);
   Router.Route('file.new.frame', procedure begin NewFrame; end);
   Router.Route('file.new.dataModule', procedure begin NewDataModule; end);
+  Router.Route('file.new.dialog', procedure begin AskNewDialog(Self); end);
   Router.Route('file.new.dialog.ok', procedure begin UseRepositoryItem('StandardDialog'); end);
   Router.Route('file.new.dialog.login', procedure begin UseRepositoryItem('LoginDialog'); end);
   Router.Route('file.new.dialog.about', procedure begin UseRepositoryItem('AboutBox'); end);
@@ -5661,6 +5800,7 @@ begin
 
   Router.Route('view.toggleFormUnit', procedure begin FormDesigner.ToggleFormUnit; end);
   Router.Route('project.options', procedure begin Settings.ProjectOptionsDialog; end);
+  Router.Route('project.style', procedure begin ChooseProjectStyle; end);
 
   { the build configurations (Delphi's Configuration Manager) and the new projects' defaults are in the Project
     Options window (its target and configuration boxes); these two stay commands without a menu item (IDE Insight,
@@ -6051,7 +6191,9 @@ procedure TIdeShell.ChooseFile;
 begin
   var FileDialog := Vcl.Base.Dialogs.TFileOpenDialog.Create(nil);
   try
-    FileDialog.InitialDir := FFolder;
+    FileDialog.InitialDir := WorkingFolder;
+    if FileDialog.InitialDir = '' then
+      FileDialog.InitialDir := FFolder;
     { several at once; a project's file opens the project, as in Delphi }
     FileDialog.Options := FileDialog.Options + [fdoAllowMultiSelect];
     var Projects := '*' + ProjectFileExtension + ';*.lumigroup';
@@ -6193,8 +6335,6 @@ begin
   for var Open in FormDesigner.Designs do
     if Open.Modified then
       FormDesigner.SaveDesign(Open);
-  if ApiClient.Modified then
-    ApiClient.Save;
   Git.GitRefresh;
 end;
 
@@ -6265,6 +6405,16 @@ begin
   begin
     AForegroundColor := System.UITypes.TColor($1E1EB4);
     AStyles := AStyles + [TFontStyle.fsBold];
+    Exit;
+  end;
+  { a word that may also be a name, where it is a keyword: as the other keywords }
+  var Editor := TCodeEditor(ASender);
+  if IsContextWord(AText) and (ALine >= 0) and (ALine < Editor.Lines.Count) and
+    not (Editor.Highlighter.TokenType in [ttBlockComment, ttLineComment, ttString]) and
+    IsContextKeyword(Editor.Lines[ALine], AChar) then
+  begin
+    AForegroundColor := Editor.Colors.EditorReservedWordForeground;
+    AStyles := Editor.FontStyles.ReservedWord;
     Exit;
   end;
   { a routine's own parameter or local: purple (over a field of the same name) }
@@ -6365,14 +6515,18 @@ begin
     end;
   end;
   try
+    if Root.Contains('tools') and (Root.Types['tools'] <> jdtArray) then
+      Exit;
     var List := Root.A['tools'];
     for var Index := 0 to List.Count - 1 do
     begin
+      if List.Types[Index] <> jdtObject then
+        Continue;
       var Tool: TExternalTool;
-      Tool.Title := List.O[Index].S['title'];
-      Tool.Program_ := List.O[Index].S['program'];
-      Tool.Folder := List.O[Index].S['folder'];
-      Tool.Parameters := List.O[Index].S['parameters'];
+      Tool.Title := PlainText(List.O[Index], 'title');
+      Tool.Program_ := PlainText(List.O[Index], 'program');
+      Tool.Folder := PlainText(List.O[Index], 'folder');
+      Tool.Parameters := PlainText(List.O[Index], 'parameters');
       if (Tool.Title <> '') and (Tool.Program_ <> '') then
         ExternalTools := ExternalTools + [Tool];
     end;
@@ -7325,6 +7479,72 @@ begin
   end;
 end;
 
+{ AFolder, from AProject when it is relative; '' when it is not there, or is no path at all (typed by hand) }
+function FolderThere(const AProject, AFolder: string): string;
+begin
+  if (AFolder = '') or not TPath.HasValidPathChars(AFolder) then
+    Exit('');
+  if (AProject = '') and not TPath.IsPathRooted(AFolder) then
+    Exit('');
+  Result := ExpandFileName(TPath.Combine(AProject, AFolder));
+  if not DirectoryExists(Result) then
+    Result := '';
+end;
+
+function TIdeShell.DefaultWorkingFolder: string;
+begin
+  Result := FolderThere(FFolder, Trim(Options.WorkingFolder));
+end;
+
+function TIdeShell.WorkingFolder: string;
+begin
+  var Own := if FFolder <> '' then Runner.ReadRunSettings(FFolder).Folder else '';
+  if Own = '' then
+    Exit(DefaultWorkingFolder);
+  Result := FolderThere(FFolder, Own);
+end;
+
+procedure TIdeShell.ApplyWorkingFolder;
+begin
+  var Folder := WorkingFolder;
+  if Folder = '' then
+    Folder := FFolder;
+  if Folder = '' then
+    Exit;
+  { not the process's current folder: Windows would not let the project's folder be renamed or deleted while it is open }
+  for var Design in FormDesigner.Designs do
+    Design.Designer.BaseFolder := Folder;
+end;
+
+procedure TIdeShell.ChooseProjectStyle;
+begin
+  if FFolder = '' then
+    Exit;
+  var Styles := AppStyles(ExtractFilePath(ParamStr(0)), CurrentLangCode);
+  var Titles, Icons, Details: TArray<string>;
+  for var Style in Styles do
+  begin
+    Titles := Titles + [Style.Title];
+    Icons := Icons + ['file'];
+    Details := Details + [Style.Description];
+  end;
+  if Styles = nil then
+    Exit;
+  var Chosen: Integer := ChooseOfFew(PlainCaption(SRes(@SCmdProjectStyle)), Titles, Icons, Details);
+  if Chosen < 0 then
+    Exit;
+  { what is typed in an open app.css goes into app.css.bak, not lost }
+  SaveAll;
+  try
+    var Kept: string;
+    var Sheet := ApplyAppStyle(ExcludeTrailingPathDelimiter(FFolder), Styles[Chosen], True, Kept);
+    Log(Format(if Kept <> '' then SRes(@SStyleApplied) else SRes(@SStyleAppliedOnly), [Styles[Chosen].Title, Sheet]));
+  except
+    on E: Exception do
+      ShowMessageBox(E.Message, mkError);
+  end;
+end;
+
 procedure TIdeShell.SetLanguage(const ACode: string);
 begin
   ChangeLanguage(ACode);
@@ -7652,6 +7872,7 @@ begin
     Desktops.SaveProjectDesktop;
   FFolder := Folder;
   AddRecent(FFolder);
+  ApplyWorkingFolder;
   Desktops.LoadProjectDesktop;
   FillProjectTree;
   Git.GitRefresh;
@@ -7756,7 +7977,7 @@ begin
   if Doc = nil then
     Exit;
   try
-    if IsPackageFileName(Doc.S['main']) or Doc.Contains('package') then
+    if IsPackageFileName(PlainText(Doc, 'main')) or Doc.Contains('package') then
       Result := 'project-package';
   finally
     Doc.Free;
@@ -7911,7 +8132,7 @@ procedure TIdeShell.FillProjectTree;
     var Platforms := ANode.AddChild(SRes(@SProjectPlatformsNode) + ' (' + TargetCaption(ActiveTarget) + ')');
     Platforms.Tag := ProjectNodePlatforms;
     Platforms.IconName := 'project-platforms';
-    for var Target := Low(TBuildTarget) to High(TBuildTarget) do
+    for var Target in ProjectArea.ProjectTargets(AFolder) do
     begin
       var PlatformNode := Platforms.AddChild(TargetCaption(Target));
       PlatformNode.Tag := ProjectNodePlatform;
@@ -7980,7 +8201,7 @@ begin
   for var Open in FormDesigner.Designs do
     if Open.Modified then
       Exit(True);
-  Result := ApiClient.Modified;
+  Result := False;
 end;
 
 function TIdeShell.CanActivateNode(ANode: TTreeNode): Boolean;
@@ -8047,6 +8268,8 @@ end;
 
 destructor TIdeShell.Destroy;
 begin
+  { while the IDE's services are all there }
+  ReleaseExpertsOf;
   SetOutsideGuard(nil);
   SetCommandRunObserver(nil);
   SetCommandContext(nil);
@@ -8078,7 +8301,6 @@ begin
   FormDesigner.Free;
   StartPage.Free;
   FreeAndNil(StatusLine);
-  ApiClient.Free;
   ServiceRoutes.Free;
   FreeAndNil(ModelViewer);
   MacroLibrary.Free;
@@ -9174,7 +9396,7 @@ begin
   if IsPascal and (Word <> '') and (Length(Text) < 2000000) then
   begin
     var Lower := LowerCase(Word);
-    for var Token in Tokenize(Text) do
+    for var Token in Tokenize(Text, True) do
     begin
       if Token.Kind = tkEnd then
         Break;
@@ -9877,6 +10099,30 @@ begin
     end;
 end;
 
+var
+  GHighlighterKinds: TStringList;
+
+function HighlighterKinds: TStrings;
+begin
+  if GHighlighterKinds = nil then
+  begin
+    GHighlighterKinds := TStringList.Create;
+    GHighlighterKinds.CaseSensitive := False;
+    for var FileName in [LumiDataFile('filetypes.json'), ExtractFilePath(UserTemplatesFolder) + 'filetypes.json'] do
+    begin
+      if (FileName = '') or not FileExists(FileName) then
+        Continue;
+      var Doc := autofree ParseJsonObject(TFile.ReadAllText(FileName, TEncoding.UTF8));
+      if (Doc = nil) or (Doc.Types['highlighters'] <> jdtObject) then
+        Continue;
+      var Map := Doc.O['highlighters'];
+      for var I := 0 to Map.Count - 1 do
+        GHighlighterKinds.Values[LowerCase(Map.Names[I])] := Map.S[Map.Names[I]];
+    end;
+  end;
+  Result := GHighlighterKinds;
+end;
+
 { the editor's syntax highlighter for a file (a name in Highlighters, without .json), '' for plain text }
 function HighlighterFor(const AFileName: string): string;
 begin
@@ -9884,10 +10130,7 @@ begin
   Result := RegisteredLanguageFor(AFileName);
   if Result <> '' then
     Exit;
-  var Extension := LowerCase(ExtractFileExt(AFileName));
-  for var Kind in HighlighterKinds do
-    if Kind[0] = Extension then
-      Exit(Kind[1]);
+  Result := HighlighterKinds.Values[LowerCase(ExtractFileExt(AFileName))];
 end;
 
 { where AText (a pattern when ARegex) is in ALine: 1-based, 0 when it is not }
@@ -10316,7 +10559,7 @@ begin
       Continue;
     end;
 
-    if (Ch = '{') and not ((Index < Count) and (AText[Index + 1] = '$')) then
+    if (Ch = '{') and not ((Index < Count) and (AText[Index + 1] = '$')) and not IsBodyBrace(AText, Index) then
     begin
       var Stop := Pos('}', AText, Index + 1);
       if Stop = 0 then
@@ -11683,7 +11926,7 @@ begin
     (A.HideWarnings = B.HideWarnings) and (A.DisabledMessages = B.DisabledMessages) and
     (A.WarningsAsErrors = B.WarningsAsErrors) and (A.ConstantsReadOnly = B.ConstantsReadOnly) and
     (A.ImageBase = B.ImageBase) and (A.AppType = B.AppType) and (A.MapFile = B.MapFile) and (A.ReportExceptions = B.ReportExceptions) and
-    (A.StripSymbols = B.StripSymbols) and (A.StackSize = B.StackSize) and
+    (A.StripSymbols = B.StripSymbols) and (A.DebugFile = B.DebugFile) and (A.StackSize = B.StackSize) and
     (A.RuntimePackages = B.RuntimePackages) and (A.PreBuild = B.PreBuild) and (A.PostBuild = B.PostBuild);
 end;
 
@@ -11705,6 +11948,21 @@ begin
     Outline.Free;
   end;
   Result := AFirst >= 0;
+end;
+
+{ the line (from 0) of the heading over the body of AFormClass's method AMethod, -1: none (a line of a string that reads
+  like one is not it) }
+function MethodBodyLine(ALines: TStrings; const AFormClass, AMethod: string): Integer;
+begin
+  Result := -1;
+  var Outline := ParseOutline(ALines.Text);
+  try
+    for var Index := 0 to Outline.Root.Count - 1 do
+      if (Outline.Root[Index].Kind = okRoutine) and SameText(Outline.Root[Index].Name, AFormClass + '.' + AMethod) then
+        Result := Outline.Root[Index].Line - 1;
+  finally
+    Outline.Free;
+  end;
 end;
 
 { the line (from 0) that declares AFormClass's method AMethod, -1: another class's of that name is not it }
@@ -11729,11 +11987,7 @@ begin
     Lines.Text := AText;
     for var Handler in AHandlers do
     begin
-      var Head := LowerCase('procedure ' + AFormClass + '.' + Handler + '(');
-      var BodyAt := -1;
-      for var Index := 0 to Lines.Count - 1 do
-        if LowerCase(Trim(Lines[Index])).StartsWith(Head) then
-          BodyAt := Index;
+      var BodyAt := MethodBodyLine(Lines, AFormClass, Handler);
       { procedure ...; begin; (blank lines); end; }
       if (BodyAt < 0) or (BodyAt + 2 >= Lines.Count) or not SameText(Trim(Lines[BodyAt + 1]), 'begin') then
         Continue;
@@ -13244,14 +13498,8 @@ function FormClassSlots(ALines: TStrings; const AFormClass: string; out AFieldAt
 begin
   AFieldAt := -1;
   AMethodAt := -1;
-  var ClassLine := -1;
-  for var Index := 0 to ALines.Count - 1 do
-    if LowerCase(StringReplace(Trim(ALines[Index]), ' ', '', [rfReplaceAll])).StartsWith(LowerCase(AFormClass) + '=class(') then
-    begin
-      ClassLine := Index;
-      Break;
-    end;
-  if ClassLine < 0 then
+  var ClassLine, LastLine: Integer;
+  if not FormClassLines(ALines, AFormClass, ClassLine, LastLine) then
     Exit(False);
   { the section: after "published" (or the class line) to the next visibility word or the end }
   var SectionStart := ClassLine + 1;
@@ -13419,7 +13667,20 @@ begin
   if (Trim(ATitle) = '') or not FileExists(AFormFile) or not FileExists(UnitFile) then
     Exit;
   var Target := TPath.Combine(RepositoryFolder, Trim(ATitle));
+  { the item's own file, opened from there }
+  if SameText(ExpandFileName(Target), ExtractFileDir(ExpandFileName(AFormFile))) then
+    Exit(True);
+  { an item this one replaces: how it is listed stays, in the user's repository as in the IDE's or a library's }
+  var Info := TPath.Combine(Target, 'item.json');
+  var Replaced := RepositoryItemFolder(Trim(ATitle));
   ForceDirectories(Target);
+  if (Replaced <> '') and not FileExists(Info) and FileExists(TPath.Combine(Replaced, 'item.json')) then
+    TFile.Copy(TPath.Combine(Replaced, 'item.json'), Info);
+  for var Old in TDirectory.GetFiles(Target, '*.form') do
+  begin
+    DeleteFile(Old);
+    DeleteFile(ChangeFileExt(Old, '.pas'));
+  end;
   TFile.Copy(UnitFile, TPath.Combine(Target, ExtractFileName(UnitFile)), True);
   TFile.Copy(AFormFile, TPath.Combine(Target, ExtractFileName(AFormFile)), True);
   Result := True;
@@ -13576,7 +13837,29 @@ begin
       Result := Result + [TEditWindow(AEditor.Components[I])];
 end;
 
-function TIdeShell.UseRepositoryItem(const ATitle: string): TDesign;
+function NameInFormFile(const AFileName: string): string;
+begin
+  Result := '';
+  for var Line in TFile.ReadAllLines(AFileName, TEncoding.UTF8) do
+  begin
+    var Head := Trim(Line);
+    if Head.StartsWith('form ') and (Pos(':', Head) > 0) then
+      Exit(Trim(Copy(Head, 6, Pos(':', Head) - 6)));
+  end;
+end;
+
+function TIdeShell.AddFormFiles(const AUnitName, AUnitText, AFormText: string): TDesign;
+begin
+  var Folder := ProjectArea.NewFileFolder;
+  TFile.WriteAllText(Folder + AUnitName + '.pas', AUnitText, TEncoding.UTF8);
+  TFile.WriteAllText(Folder + AUnitName + '.form', AFormText, TEncoding.UTF8);
+  AddToProgram(AUnitName);
+  OpenFolder(FFolder);
+  OpenToType(Folder + AUnitName + '.pas');
+  Result := FormDesigner.OpenDesign(Folder + AUnitName + '.form');
+end;
+
+function TIdeShell.UseRepositoryItem(const ATitle, AName, AUnitName, ACaption: string): TDesign;
 begin
   Result := nil;
   var Source := RepositoryItemFolder(ATitle);
@@ -13590,21 +13873,14 @@ begin
   if not FileExists(OldUnit) then
     Exit;
   { the form's name in its file ("form Form1: TForm1 {"); the unit's own (Unit1, Delphi's) may be another }
-  var OldName := OldUnitName;
-  for var Line in TFile.ReadAllLines(Forms[0], TEncoding.UTF8) do
-    if Trim(Line).StartsWith('form ') and (Pos(':', Line) > 0) then
-    begin
-      OldName := Trim(Copy(Trim(Line), 6, Pos(':', Trim(Line)) - 6));
-      Break;
-    end;
-  { the form's name without the number ("Form1" -> "Form"), the project's next free one; the unit the next UnitN }
-  var Prefix := OldName;
-  while (Prefix <> '') and CharInSet(Prefix[Length(Prefix)], ['0'..'9']) do
-    Delete(Prefix, Length(Prefix), 1);
-  if Prefix = '' then
-    Prefix := 'Form';
-  var NewName := FreeFormName(Prefix);
-  var NewUnitName := FreeName('Unit', '.pas', '.form');
+  var OldName := NameInFormFile(Forms[0]);
+  if OldName = '' then
+    OldName := OldUnitName;
+  { the name the item asks for, the project's next free one; the unit the next UnitN }
+  var Item: TRepositoryItem;
+  ReadRepositoryItem(Source, Item);
+  var NewName := if AName <> '' then AName else FreeFormName(Item.FormPrefix);
+  var NewUnitName := if AUnitName <> '' then AUnitName else FreeName('Unit', '.pas', '.form');
   { the class, the form and what is named after them (Form1Def): renamed as a word and as the start of one; then
     the unit's name (unit Unit1; 'Unit1.form') }
   var Renamer := TRegEx.Create('\b(T?)' + OldName + '([^0-9]|$)');
@@ -13617,13 +13893,15 @@ begin
   if SameText(OldUnitName, OldName) then
     UnitText := UnitText.Replace('''' + NewName + '.form''', '''' + NewUnitName + '.form''').Replace('unit ' + NewName + ';',
       'unit ' + NewUnitName + ';');
-  var Folder := ProjectArea.NewFileFolder;
-  TFile.WriteAllText(Folder + NewUnitName + '.pas', UnitText, TEncoding.UTF8);
-  TFile.WriteAllText(Folder + NewUnitName + '.form', FormText, TEncoding.UTF8);
-  AddToProgram(NewUnitName);
-  OpenFolder(FFolder);
-  OpenToType(Folder + NewUnitName + '.pas');
-  Result := FormDesigner.OpenDesign(Folder + NewUnitName + '.form');
+  if ACaption <> '' then
+  begin
+    { the form's own Caption: two spaces in, before its controls }
+    var Found := TRegEx.Match(FormText, '(?m)^  Caption = .*$');
+    if Found.Success then
+      FormText := Copy(FormText, 1, Found.Index - 1) + '  Caption = ' + JsonQuote(ACaption) +
+        (if Found.Value.EndsWith(#13) then #13 else '') + Copy(FormText, Found.Index + Found.Length, MaxInt);
+  end;
+  Result := AddFormFiles(NewUnitName, UnitText, FormText);
 end;
 
 { a Register procedure's RegisterComponents: onto the palette's list, on that page }
@@ -13641,6 +13919,23 @@ begin
   end;
 end;
 
+{ the texts beside a package (lang\<code>.lang), read now and with every change of the language }
+function PackageTexts(const AFileName: string): string;
+begin
+  Result := ExtractFilePath(AFileName) + 'lang';
+end;
+
+procedure AddPackageTexts(const AFileName: string);
+begin
+  var Folder := PackageTexts(AFileName);
+  if not DirectoryExists(Folder) then
+    Exit;
+  TLang.Instance.AddFolder(Folder);
+  var Current := TPath.Combine(Folder, CurrentLangCode + '.lang');
+  if FileExists(Current) then
+    LoadLangFile(Current);
+end;
+
 { a design package's Register procedures (its REGPROCS table), RegisterComponents onto the palette; the classes they
   registered }
 function RunRegisterProcs(AHandle: HMODULE): TArray<TClass>;
@@ -13653,9 +13948,13 @@ begin
   Classes.RegisterComponentsProc := IdeRegisterComponents;
   GRegistered := nil;
   try
-    for var Index := 1 to Table^.Count do
-      if Assigned(Table^.Procs[Index].Proc) then
-        Table^.Procs[Index].Proc();
+    { what they add to the IDE itself (RegisterIdeExpert) is the package's }
+    RegisterExpertsOf(AHandle, procedure
+      begin
+        for var Index := 1 to Table^.Count do
+          if Assigned(Table^.Procs[Index].Proc) then
+            Table^.Procs[Index].Proc();
+      end);
   finally
     Classes.RegisterComponentsProc := Before;
     Result := GRegistered;
@@ -13729,7 +14028,16 @@ begin
   if Mismatch <> '' then
     Exit(Format(SRes(@SPackageAbiMismatch), [ChangeFileExt(ExtractFileName(AFileName), ''), Mismatch]));
   { the IDE's core packages are protected: no second copy of one of their units }
-  var Conflict := CorePackageConflicts(AFileName);
+  { (the IDE's own experts are made with it: not looked through at each start) }
+  var Conflict := '';
+  if not IsExpertFile(AFileName) then
+    try
+      Conflict := CorePackageConflicts(AFileName);
+    except
+      { a damaged file: LoadPackage says what Windows says of it }
+      on E: EStreamError do
+        Conflict := '';
+    end;
   if Conflict <> '' then
     Exit(Format(SRes(@SPackageCoreConflict), [ChangeFileExt(ExtractFileName(AFileName), ''), Conflict]));
   var Package := Default(TInstalledPackage);
@@ -13741,7 +14049,23 @@ begin
     on E: Exception do
       Exit(E.Message);
   end;
-  Package.Components := RunRegisterProcs(Package.Handle);
+  AddPackageTexts(AFileName);
+  try
+    Package.Components := RunRegisterProcs(Package.Handle);
+  except
+    { half an expert is none }
+    on E: Exception do
+    begin
+      Result := E.Message;
+      ReleaseExpertsOf(Package.Handle);
+      TLang.Instance.RemoveFolder(PackageTexts(AFileName));
+    end;
+  end;
+  if Result <> '' then
+  begin
+    UnloadPackage(Package.Handle);
+    Exit;
+  end;
   InstalledPackages := InstalledPackages + [Package];
   KeepWaiting(AFileName, '');
   FormDesigner.FillPalette;
@@ -13797,15 +14121,6 @@ begin
     Exit;
   for var Source in Sources do
     BuildAndInstallPackage(Source);
-end;
-
-{ a file in a ';' list of files (Options.DisabledPackages) }
-function PackageListed(const AList, AFileName: string): Boolean;
-begin
-  Result := False;
-  for var Listed in AList.Split([';']) do
-    if SameText(Listed, AFileName) then
-      Exit(True);
 end;
 
 function TIdeShell.PlatformDesignFiles: TArray<string>;
@@ -13873,6 +14188,20 @@ begin
       end;
 end;
 
+{ the package unloaded, what its experts added to the IDE before it }
+procedure TIdeShell.UnloadWithExperts(const APackage: TInstalledPackage);
+begin
+  var HadExperts := HasExperts(APackage.Handle);
+  ReleaseExpertsOf(APackage.Handle);
+  TLang.Instance.RemoveFolder(PackageTexts(APackage.FileName));
+  UnloadPackage(APackage.Handle);
+  if HadExperts then
+  begin
+    BuildMenu;
+    BuildToolBar;
+  end;
+end;
+
 function TIdeShell.TakeOutProjectPackages: TArray<TTakenPackage>;
 begin
   Result := nil;
@@ -13891,7 +14220,7 @@ begin
     Palette.SetClasses(nil, nil, nil);
     if Inspector.Component <> nil then
       Inspector.Component := nil;
-    UnloadPackage(Installed.Handle);
+    UnloadWithExperts(Installed);
     Delete(InstalledPackages, Index, 1);
     Result := Result + [Taken];
   end;
@@ -13941,10 +14270,13 @@ begin
     if Length(DesignsUsingPackage(PackageHandle)) > 0 then
       Exit;
   end;
+  { unsaved work in an expert's window }
+  if not ExpertsCanClose(PackageHandle) then
+    Exit;
   Palette.SetClasses(nil, nil, nil);
   if Inspector.Component <> nil then
     Inspector.Component := nil;
-  UnloadPackage(PackageHandle);
+  UnloadWithExperts(InstalledPackages[At]);
   Delete(InstalledPackages, At, 1);
   FormDesigner.FillPalette;
   Result := True;
@@ -14044,7 +14376,7 @@ begin
           PathLabel.Caption := WaitingReason(Rows[At].FileName);
         if Assigned(Remove) then
         begin
-          Remove.Enabled := (At >= 0) and not Rows[At].Platform_;
+          Remove.Enabled := (At >= 0) and not Rows[At].Platform_ and not IsExpertFile(Rows[At].FileName);
           Tools.Invalidate;
         end;
       end;
@@ -14091,7 +14423,7 @@ begin
     Remove := AddListTool(Tools, 'trash', SRes(@SPackagesRemove), procedure
       begin
         var At := Chosen();
-        if (At < 0) or Rows[At].Platform_ then
+        if (At < 0) or Rows[At].Platform_ or IsExpertFile(Rows[At].FileName) then
           Exit;
         Delete(Rows, At, 1);
         List.DeleteAndSelectNext;
@@ -14135,7 +14467,7 @@ begin
       List.SelectedIndex := 0;
       ShowChosen();
     end;
-    Remove.Enabled := (Rows <> nil) and not Rows[0].Platform_;
+    ShowChosen();
     if Dialog.ShowModal <> mrOk then
       Exit;
     var Paths: TArray<string> := nil;
@@ -14318,10 +14650,13 @@ end;
 procedure TIdeShell.SaveInstalledPackages;
 begin
   var Files: TArray<string> := nil;
+  { the experts are found where they are }
   for var Installed in InstalledPackages do
-    Files := Files + [Installed.FileName];
+    if not IsExpertFile(Installed.FileName) then
+      Files := Files + [Installed.FileName];
   for var Waiting in WaitingPackages do
-    Files := Files + [Waiting.FileName];
+    if not IsExpertFile(Waiting.FileName) then
+      Files := Files + [Waiting.FileName];
   Options.Packages := string.Join(';', Files);
   Settings.SaveOptions;
 end;
@@ -14450,20 +14785,13 @@ begin
     if (MethodDeclarationLine(Lines, FormClass, MethodName) < 0) and FormClassSlots(Lines, FormClass, FieldAt, MethodAt) then
       Lines.Insert(MethodAt, '    procedure ' + MethodName + Params + ';');
     { the body: there already, or new before initialization (or the unit's end) }
-    for var Index := 0 to Lines.Count - 1 do
-      if LowerCase(Trim(Lines[Index])).StartsWith(LowerCase('procedure ' + FormClass + '.' + MethodName + '(')) then
-        BodyLine := Index;
+    BodyLine := MethodBodyLine(Lines, FormClass, MethodName);
     if BodyLine < 0 then
     begin
-      var InsertAt := Lines.Count - 1;
-      for var Index := Lines.Count - 1 downto 0 do
-      begin
-        var Trimmed := LowerCase(Trim(Lines[Index]));
-        if (Trimmed = 'initialization') or (Trimmed = 'end.') then
-          InsertAt := Index;
-        if Trimmed = 'initialization' then
-          Break;
-      end;
+      var ImplementationAt: Integer;
+      var InsertAt := BodiesEnd(Lines.Text, ImplementationAt);
+      if InsertAt < 0 then
+        InsertAt := Lines.Count - 1;
       Lines.Insert(InsertAt, 'procedure ' + FormClass + '.' + MethodName + Params + ';');
       Lines.Insert(InsertAt + 1, 'begin');
       { the body's indent: the caret goes there (an empty line put it at the first column) }
@@ -14656,11 +14984,6 @@ end;
 
 procedure TIdeShell.SavePage(APage: TPageTabSheet);
 begin
-  if ApiClient.Owns(APage) then
-  begin
-    ApiClient.Save;
-    Exit;
-  end;
   { the unit and its form together, as Delphi saves them }
   var Design := FormDesigner.DesignOnPage(APage);
   var Editor := EditorOnPage(APage);
@@ -14776,8 +15099,6 @@ begin
   if SavesAsked then
     Exit;
   FinishInspectorEdit;
-  if ApiClient.Owns(APage) then
-    Exit(ApiClient.ConfirmSave);
   if Vcl.Base.Forms.Application.Unattended then
     Exit;
   var Design := FormDesigner.DesignOnPage(APage);
@@ -14801,6 +15122,8 @@ begin
     if not ConfirmSavePage(Tabs.Pages[Index]) then
       Exit;
   if not LanguageEditor.ConfirmSave then
+    Exit;
+  if not ExpertsCanClose then
     Exit;
   ACanClose := True;
 end;
@@ -14840,8 +15163,6 @@ begin
     StartPage.WelcomeTab := nil;
     StartPage.Welcome := nil;
   end;
-  if ApiClient.Owns(Page) then
-    ApiClient.Closed;
   if ServiceRoutes.Owns(Page) then
     ServiceRoutes.Closed;
   var BackPage: TPageTabSheet := nil;
@@ -14910,11 +15231,6 @@ end;
 
 procedure TIdeShell.SaveActiveAs;
 begin
-  if ApiClient.Owns(Tabs.ActivePage) then
-  begin
-    ApiClient.SaveAs;
-    Exit;
-  end;
   var Page := Tabs.ActivePage;
   var Editor := EditorOnPage(Page);
   if (Editor = nil) and (FormDesigner.DesignOnPage(Page) = nil) then
@@ -15059,32 +15375,23 @@ begin
     ((APairedExtension = '') or not FileExists(Folder + Result + APairedExtension));
 end;
 
+function TIdeShell.FormNameTaken(const AName: string): Boolean;
+begin
+  { a unit of the name too (Form1.pas, made before): its name and the variable's would clash }
+  var Folder := ProjectArea.NewFileFolder;
+  Result := FileExists(Folder + AName + '.pas');
+  if not Result and DirectoryExists(Folder) then
+    for var FormFile in TDirectory.GetFiles(Folder, '*.form') do
+      if SameText(NameInFormFile(FormFile), AName) then
+        Exit(True);
+end;
+
 function TIdeShell.FreeFormName(const APrefix: string): string;
 begin
-  var Folder := ProjectArea.NewFileFolder;
-  { the names the folder's form files give their forms ("form Form1: TForm1 {") }
-  var Taken := TStringList.Create;
-  try
-    Taken.CaseSensitive := False;
-    if DirectoryExists(Folder) then
-      for var FormFile in TDirectory.GetFiles(Folder, '*.form') do
-        for var Line in TFile.ReadAllLines(FormFile, TEncoding.UTF8) do
-        begin
-          var Trimmed := Trim(Line);
-          if Trimmed.StartsWith('form ') and (Pos(':', Trimmed) > 0) then
-          begin
-            Taken.Add(Trim(Copy(Trimmed, 6, Pos(':', Trimmed) - 6)));
-            Break;
-          end;
-        end;
-    var Number := 1;
-    { a unit of the name too (Form1.pas, made before): its name and the variable's would clash }
-    while (Taken.IndexOf(APrefix + IntToStr(Number)) >= 0) or FileExists(Folder + APrefix + IntToStr(Number) + '.pas') do
-      Inc(Number);
-    Result := APrefix + IntToStr(Number);
-  finally
-    Taken.Free;
-  end;
+  var Number := 1;
+  while FormNameTaken(APrefix + IntToStr(Number)) do
+    Inc(Number);
+  Result := APrefix + IntToStr(Number);
 end;
 
 procedure TIdeShell.NewUnit;
@@ -15092,8 +15399,7 @@ begin
   NeedFolder;
   var Name := FreeName('Unit', '.pas');
   var Path := ProjectArea.NewFileFolder + Name + '.pas';
-  WriteSourceFile(Path, 'unit ' + Name + ';' + sLineBreak + sLineBreak + 'interface' + sLineBreak + sLineBreak +
-    'implementation' + sLineBreak + sLineBreak + 'end.' + sLineBreak);
+  WriteSourceFile(Path, NewPlainUnitText(Name));
   OpenFolder(FFolder);
   OpenFile(Path);
 end;
@@ -15103,7 +15409,7 @@ begin
   Result := nil;
   { the projects, then the files }
   for var Id in ['file.new.vclApp', 'file.new.consoleApp', 'file.new.library', 'file.new.activeX', 'file.new.package',
-    'file.new.testProject', 'file.new.form', 'file.new.unit', 'file.new.frame', 'file.new.dataModule', 'file.new.testCase'] do
+    'file.new.testProject', 'file.new.form', 'file.new.dialog', 'file.new.unit', 'file.new.frame', 'file.new.dataModule', 'file.new.testCase'] do
     if Assigned(FindCommand(Id)) then
       Result := Result + [Id];
 end;
@@ -15153,7 +15459,7 @@ begin
   var Project := ReadJsonFile(ProjectFile);
   var MainFile := '';
   try
-    MainFile := IncludeTrailingPathDelimiter(FFolder) + Project.S['main'];
+    MainFile := IncludeTrailingPathDelimiter(FFolder) + PlainText(Project, 'main');
   finally
     Project.Free;
   end;
@@ -15296,20 +15602,10 @@ begin
   var Name := FreeFormName('DataModule');
   var UnitName := FreeName('Unit', '.pas', '.form');
   var Folder := ProjectArea.NewFileFolder;
-  WriteSourceFile(Folder + UnitName + '.pas',
-    'unit ' + UnitName + ';' + sLineBreak + sLineBreak +
-    'interface' + sLineBreak + sLineBreak +
-    UsesClause(['Classes', 'Vcl.Base.ExtCtrls']) + sLineBreak + sLineBreak +
-    'type' + sLineBreak + '  T' + Name + ' = class(TDataModule)' + sLineBreak + '  published' + sLineBreak + '  end;' + sLineBreak + sLineBreak +
-    'var' + sLineBreak + '  ' + Name + ': T' + Name + ';' + sLineBreak + sLineBreak +
-    'implementation' + sLineBreak + sLineBreak +
-    '{$R *.form}' + sLineBreak + sLineBreak +
-    'end.' + sLineBreak);
-  TFile.WriteAllText(Folder + UnitName + '.form',
-    'format 1' + #10#10 + 'form ' + Name + ': T' + Name + ' {' + #10 +
-    '  Width = 320' + #10 + '  Height = 240' + #10 + '}' + #10, TEncoding.UTF8);
+  WriteSourceFile(Folder + UnitName + '.pas', NewModuleUnitText(nmDataModule, UnitName, Name));
+  TFile.WriteAllText(Folder + UnitName + '.form', NewModuleFormText(nmDataModule, Name), TEncoding.UTF8);
   { made as the program starts, as Delphi's auto-created one: a form's DataModule1.DataSource1 needs it }
-  AddToProgram(UnitName, 'T' + Name + ', ' + Name);
+  AddToProgram(UnitName, NewModuleCreateArguments(Name));
   OpenFolder(FFolder);
   OpenFile(Folder + UnitName + '.pas');
   FormDesigner.OpenDesign(Folder + UnitName + '.form');
@@ -15322,17 +15618,8 @@ begin
   var Name := FreeFormName('Frame');
   var UnitName := FreeName('Unit', '.pas', '.form');
   var Folder := ProjectArea.NewFileFolder;
-  WriteSourceFile(Folder + UnitName + '.pas',
-    'unit ' + UnitName + ';' + sLineBreak + sLineBreak +
-    'interface' + sLineBreak + sLineBreak +
-    UsesClause(['Classes', 'Vcl.Base.ExtCtrls', 'Vcl.Labels', 'Vcl.Edit', 'Vcl.Buttons']) + sLineBreak + sLineBreak +
-    'type' + sLineBreak + '  T' + Name + ' = class(TFrame)' + sLineBreak + '  published' + sLineBreak + '  end;' + sLineBreak + sLineBreak +
-    'implementation' + sLineBreak + sLineBreak +
-    '{$R *.form}' + sLineBreak + sLineBreak +
-    'end.' + sLineBreak);
-  TFile.WriteAllText(Folder + UnitName + '.form',
-    'format 1' + #10#10 + 'form ' + Name + ': T' + Name + ' {' + #10 +
-    '  Width = 320' + #10 + '  Height = 240' + #10 + '}' + #10, TEncoding.UTF8);
+  WriteSourceFile(Folder + UnitName + '.pas', NewModuleUnitText(nmFrame, UnitName, Name));
+  TFile.WriteAllText(Folder + UnitName + '.form', NewModuleFormText(nmFrame, Name), TEncoding.UTF8);
   AddToProgram(UnitName);
   OpenFolder(FFolder);
   OpenFile(Folder + UnitName + '.pas');
@@ -15340,6 +15627,198 @@ begin
 end;
 
 function MemberType(AMember: TOutlineNode): string; forward;
+
+{ the type of the parameter numbered ANumber (from 0) in "(A, B: T; const C: U = 1)..."; '' when there is none }
+function ParameterTypeAt(const ADetail: string; ANumber: Integer): string;
+begin
+  Result := '';
+  var Open := Pos('(', ADetail);
+  if Open = 0 then
+    Exit;
+  var Locals := RoutineLocals(['procedure X' + Copy(ADetail, Open, MaxInt) + ';'], 1, 1);
+  if ANumber < Length(Locals) then
+    Result := Locals[ANumber].TypeText;
+end;
+
+{ the arguments of "TFunc<A, TList<B>, C>" }
+function TypeArguments(const AType: string): TArray<string>;
+begin
+  Result := nil;
+  var Depth := 0;
+  var Argument := '';
+  for var I := Pos('<', AType) + 1 to Length(AType) do
+  begin
+    var Ch := AType[I];
+    if (Depth = 0) and CharInSet(Ch, [',', '>']) then
+    begin
+      Result := Result + [Trim(Argument)];
+      Argument := '';
+      if Ch = '>' then
+        Exit;
+      Continue;
+    end;
+    if Ch = '<' then
+      Inc(Depth)
+    else if Ch = '>' then
+      Dec(Depth);
+    Argument := Argument + Ch;
+  end;
+end;
+
+{ the type of a lambda's parameter, from what the lambda goes to: an event or a variable it is assigned to, or the
+  parameter of the routine it is an argument of. '' when that is not known (the type parameters of a generic class) }
+function TIdeShell.LambdaParameterType(const AContext: TCodeContext; const ALocal: TLocalDeclaration): string;
+begin
+  Result := '';
+  var Text := string.Join(#10, AContext.Lines);
+  var Tokens := Tokenize(Text, True);
+  var Name := TokenIndexAt(Tokens, ALocal.Line, ALocal.Column);
+  if Name < 1 then
+    Exit;
+  { the lambda's first token, and which of its names this is }
+  var Start := Name;
+  var Number := 0;
+  while (Start > 1) and (LambdaArrow(Tokens, Start) < 0) do
+  begin
+    Dec(Start);
+    if Tokens[Start].IsWord(',') then
+      Inc(Number);
+  end;
+  var Target := '';
+  if Tokens[Start - 1].IsWord(':=') and not IsArgumentName(Tokens, Start - 2) and (MemberQualifierIn(AContext, Tokens, Start - 2) = '') then
+    Target := ChainTypeIn(AContext, ChainBefore(Text.Substring(0, Tokens[Start - 1].Offset).TrimRight + ' ', Text.Substring(0, Tokens[Start - 1].Offset).TrimRight.Length + 1), ALocal.Line - 1)
+  else
+  begin
+    { the call around it, the argument's number or name }
+    var Argument := 0;
+    var Named := if Tokens[Start - 1].IsWord(':=') then Tokens[Start - 2].Text else '';
+    var Depth := 0;
+    var Open := Start - 1;
+    while Open > 0 do
+    begin
+      if Tokens[Open].IsWord(')') or Tokens[Open].IsWord(']') then
+        Inc(Depth)
+      else if Tokens[Open].IsWord('(') or Tokens[Open].IsWord('[') then
+      begin
+        if Depth = 0 then
+          Break;
+        Dec(Depth);
+      end
+      else if (Depth = 0) and Tokens[Open].IsWord(',') then
+        Inc(Argument)
+      else if (Depth = 0) and Tokens[Open].IsWord(';') then
+        Exit;
+      Dec(Open);
+    end;
+    if (Open < 1) or not Tokens[Open].IsWord('(') then
+      Exit;
+    var Chain := ChainBefore(Text, Tokens[Open].Offset + 1);
+    var Dot := Chain.LastIndexOf('.');
+    var Member: TOutlineNode := nil;
+    if Dot > 0 then
+      Member := MemberOfIn(AContext, ChainTypeIn(AContext, Copy(Chain, 1, Dot), ALocal.Line - 1), Copy(Chain, Dot + 2, MaxInt))
+    else
+      for var Outline in AContext.Known do
+        for var I := 0 to Outline.Root.Count - 1 do
+          if (Member = nil) and (Outline.Root[I].Kind = okRoutine) and SameText(Outline.Root[I].Name, Chain) then
+            Member := Outline.Root[I];
+    if (Member = nil) and not IsWithBracket(Tokens, Open) then
+      Exit;
+    if IsWithBracket(Tokens, Open) then
+      Target := ChainTypeIn(AContext, MemberQualifierIn(AContext, Tokens, Start - 2) + '.' + Named, ALocal.Line - 1)
+    else if Named <> '' then
+      for var Parameter in RoutineLocals(['procedure X' + Member.Detail + ';'], 1, 1) do
+        if SameText(Parameter.Name, Named) then
+          Target := Parameter.TypeText;
+    if (Target = '') and Assigned(Member) then
+      Target := ParameterTypeAt(Member.Detail, Argument);
+  end;
+  Target := Trim(Target);
+  { TFunc<A, B, TResult>, TProc<A>, TPredicate<A>, TComparison<A>: the arguments in their order }
+  var Less := Pos('<', Target);
+  if Less > 0 then
+  begin
+    var Arguments := TypeArguments(Target);
+    if Arguments = nil then
+      Exit;
+    if SameText(Copy(Target, 1, Less - 1), 'TComparison') then
+      Number := 0;
+    Exit(if Number < Length(Arguments) then Arguments[Number] else '');
+  end;
+  { the heading of a procedural type, here or by its name }
+  if Target.ToLower.Contains('procedure') or Target.ToLower.Contains('function') then
+    Exit(ParameterTypeAt(Target, Number));
+  for var Outline in AContext.Known do
+  begin
+    var Found := Outline.FindType(Target);
+    if Assigned(Found) then
+      Exit(ParameterTypeAt(Found.Detail, Number));
+  end;
+  { TNotifyEvent is in a unit that is not read for every project }
+  if SameText(Target, 'TNotifyEvent') and (Number = 0) then
+    Result := 'TObject';
+end;
+
+function TIdeShell.BracketTypeIn(const AContext: TCodeContext; const ATokens: TArray<TToken>; AOpen: Integer): string;
+begin
+  Result := '';
+  if AOpen < 1 then
+    Exit;
+  var Line := ATokens[AOpen].Line;
+  if IsWithBracket(ATokens, AOpen) then
+  begin
+    var Text := string.Join(#10, AContext.Lines).Substring(0, ATokens[AOpen - 1].Offset).TrimRight;
+    Exit(ValueTypeIn(AContext, ChainBefore(Text, Length(Text) + 1), Line));
+  end;
+  if not IsPatternBracket(ATokens, AOpen) then
+    Exit;
+  Result := PatternBracketType(ATokens, AOpen);
+  if Result <> '' then
+    Exit;
+  { "Owner: (Name: 'a')": the type of Owner }
+  if ATokens[AOpen - 1].IsWord(':') and (AOpen > 1) then
+  begin
+    var Owner := MemberQualifierIn(AContext, ATokens, AOpen - 2);
+    Exit(if Owner = '' then '' else ChainTypeIn(AContext, Owner + '.' + ATokens[AOpen - 2].Text, Line));
+  end;
+  { "match Point of (X: 0): ..." }
+  var Last: Integer;
+  var First := MatchSubject(ATokens, AOpen, Last);
+  if First < 0 then
+    Exit;
+  var Subject := '';
+  for var I := First to Last do
+    Subject := Subject + ATokens[I].Text;
+  Result := ValueTypeIn(AContext, Subject, Line);
+end;
+
+function TIdeShell.MemberQualifierIn(const AContext: TCodeContext; const ATokens: TArray<TToken>; AAt: Integer): string;
+begin
+  Result := '';
+  var First := AAt;
+  while (First > 2) and ATokens[First - 1].IsWord('.') and (ATokens[First - 2].Kind = tkIdentifier) do
+    Dec(First, 2);
+  if (First < 1) or not IsMemberName(ATokens, First) then
+    Exit;
+  Result := BracketTypeIn(AContext, ATokens, OpenBracket(ATokens, First));
+  if Result <> '' then
+    while First < AAt do
+    begin
+      Result := Result + '.' + ATokens[First].Text;
+      Inc(First, 2);
+    end;
+end;
+
+function TIdeShell.MemberQualifierAt(AEditor: TCodeEditor; ALine, AColumn: Integer): string;
+begin
+  var Context := ContextOf(AEditor);
+  if (ALine < 1) or (ALine > Length(Context.Lines)) then
+    Exit('');
+  { the text up to the word, and a name there }
+  var Before := string.Join(#10, Copy(Context.Lines, 0, ALine - 1) + [Copy(Context.Lines[ALine - 1], 1, AColumn - 1)]);
+  var Tokens := Tokenize(Before + 'X: 0');
+  Result := if Length(Tokens) < 5 then '' else MemberQualifierIn(Context, Tokens, High(Tokens) - 3);
+end;
 
 function TIdeShell.TypeNameIn(const AContext: TCodeContext; const AName: string; ALine: Integer): string;
 begin
@@ -15382,12 +15861,29 @@ begin
       Continue;
     if Local.TypeText <> '' then
       Exit(Local.TypeText);
+    if Local.Kind = lkLambda then
+      Exit(LambdaParameterType(AContext, Local));
+    { "X is TFoo (Size: var Size)": the member's type }
+    if (Local.Kind = lkInlineVar) and not Trim(Copy(AContext.Lines[Local.Line - 1], Local.Column + Length(Local.Name), MaxInt)).StartsWith(':=') then
+    begin
+      var Tokens := Tokenize(string.Join(#10, AContext.Lines), True);
+      var At := TokenIndexAt(Tokens, Local.Line, Local.Column);
+      if (At > 3) and IsPatternVar(Tokens, At - 1) and Tokens[At - 2].IsWord(':') and (Tokens[At - 3].Kind = tkIdentifier) then
+      begin
+        var Owner := MemberQualifierIn(AContext, Tokens, At - 3);
+        if Owner <> '' then
+          Result := ChainTypeIn(AContext, Owner + '.' + Tokens[At - 3].Text, ALine);
+      end;
+      Exit;
+    end;
     var Rest := Trim(Copy(AContext.Lines[Local.Line - 1], Local.Column + Length(Local.Name), MaxInt));
     { its own declaration's line: nothing before it tells more }
     if not Rest.StartsWith(':=') then
       Exit;
     { the value's: a chain's (the lines before this one), a literal's; := T.Create(...) / := T(...) of a type not known }
     var Value := Trim(Copy(Rest, 3, MaxInt)).TrimRight([';', ' ']);
+    if Value.StartsWith('autofree ', True) then
+      Value := TrimLeft(Copy(Value, Length('autofree ') + 1, MaxInt));
     Result := ValueTypeIn(AContext, Value, Local.Line - 1);
     if Result <> '' then
       Exit;
@@ -15423,7 +15919,8 @@ function TIdeShell.MemberOfIn(const AContext: TCodeContext; const ATypeName, ANa
 begin
   Result := nil;
   var Known := AContext.Known;
-  var TypeName := ATypeName;
+  { TPoint?: the members of its value }
+  var TypeName := ATypeName.TrimRight(['?']);
   var Steps := 0;
   while (TypeName <> '') and (Steps < 20) do
   begin
@@ -15473,7 +15970,7 @@ begin
       Inc(Depth)
     else if CharInSet(Ch, [')', ']']) then
       Dec(Depth)
-    else if Depth = 0 then
+    else if (Depth = 0) and (Ch <> '?') then
       Plain := Plain + Ch;
   var Names := Plain.Split(['.'], TStringSplitOptions.ExcludeEmpty);
   if Length(Names) = 0 then
@@ -15483,7 +15980,14 @@ begin
   begin
     if Result = '' then
       Exit;
-    Result := MemberType(MemberOfIn(AContext, Result, Trim(Names[Index])));
+    var Name := Trim(Names[Index]);
+    { Integer?: its own members, then those of its value (after "?.") }
+    if Result.EndsWith('?') and SameText(Name, 'HasValue') then
+      Result := 'Boolean'
+    else if Result.EndsWith('?') and (SameText(Name, 'Value') or SameText(Name, 'GetValueOrDefault')) then
+      Result := Result.TrimRight(['?'])
+    else
+      Result := MemberType(MemberOfIn(AContext, Result, Name));
   end;
 end;
 
@@ -15495,6 +15999,8 @@ begin
   begin
     var Ch := ALine[At];
     if CharInSet(Ch, ['A'..'Z', 'a'..'z', '0'..'9', '_', '.']) then
+      Dec(At)
+    else if (Ch = '?') and CharInSet(ALine[At + 1], ['.', '[']) then
       Dec(At)
     else if CharInSet(Ch, [')', ']']) then
     begin
@@ -15691,7 +16197,7 @@ begin
           Name := Name + '.' + Tokens[At + 2].Text;
           Inc(At, 2);
         end;
-        if (At + 2 < High(Tokens)) and Tokens[At + 1].IsWord('in') and (Tokens[At + 2].Kind = tkString) then
+        if (At + 2 < High(Tokens)) and Tokens[At + 1].IsWord('in') and (Tokens[At + 2].Kind = Insight.Lexer.tkString) then
           Inc(At, 2);
         Lasts := Lasts + [At];
         if SameText(Name, AUnit) then
@@ -16029,6 +16535,35 @@ begin
   var Depth := 0;
   var Divided := False;
   var Tokens := Tokenize(AValue);
+  { A ? B : C is the type of B, or of C beside nil }
+  for var Index := 0 to High(Tokens) do
+  begin
+    if Tokens[Index].IsWord('(') or Tokens[Index].IsWord('[') then
+      Inc(Depth)
+    else if Tokens[Index].IsWord(')') or Tokens[Index].IsWord(']') then
+      Dec(Depth)
+    else if (Depth = 0) and IsQuestion(Tokens, Index) then
+    begin
+      var Waiting := 1;
+      var Colon := Index + 1;
+      while (Colon < High(Tokens)) and (Waiting > 0) do
+      begin
+        if IsQuestion(Tokens, Colon) then
+          Inc(Waiting)
+        else if Tokens[Colon].IsWord(':') then
+          Dec(Waiting);
+        Inc(Colon);
+      end;
+      if Waiting > 0 then
+        Exit;
+      var First := Trim(Copy(AValue, Tokens[Index].Offset + 2, Tokens[Colon - 1].Offset - Tokens[Index].Offset - 1));
+      if not SameText(First, 'nil') then
+        Result := ValueTypeIn(AContext, First, ALine);
+      if Result = '' then
+        Result := ValueTypeIn(AContext, Trim(Copy(AValue, Tokens[Colon - 1].Offset + 2, MaxInt)), ALine);
+      Exit;
+    end;
+  end;
   for var Token in Tokens do
     if Token.IsWord('(') or Token.IsWord('[') then
       Inc(Depth)
@@ -16056,10 +16591,14 @@ begin
     Exit(Copy(AValue, 1, Dot - 1));
   { a name or a chain: its type }
   var Stop := 1;
-  while (Stop <= Length(AValue)) and CharInSet(AValue[Stop], ['A'..'Z', 'a'..'z', '0'..'9', '_', '.', '(', ')', '[', ']']) do
+  while (Stop <= Length(AValue)) and (CharInSet(AValue[Stop], ['A'..'Z', 'a'..'z', '0'..'9', '_', '.', '(', ')', '[', ']']) or
+    ((AValue[Stop] = '?') and (Stop < Length(AValue)) and CharInSet(AValue[Stop + 1], ['.', '[']))) do
     Inc(Stop);
   if Stop > 1 then
     Result := ChainTypeIn(AContext, Copy(AValue, 1, Stop - 1), ALine);
+  { A ?? B is the value }
+  if Copy(AValue, Stop, MaxInt).TrimLeft.StartsWith('??') then
+    Result := Result.TrimRight(['?']);
 end;
 
 function TIdeShell.SurroundWith(AEditor: TCodeEditor; const AKind: string): Boolean;
@@ -16190,7 +16729,7 @@ end;
 function RenameUnitInText(const AText, AOld, ANew: string): string;
 begin
   Result := AText;
-  var Tokens := Tokenize(AText);
+  var Tokens := Tokenize(AText, True);
   { the old name's tokens (a dotted one's parts and the dots), the end's not counted }
   var OldTokens := Tokenize(AOld);
   var OldCount := High(OldTokens);
@@ -16220,7 +16759,7 @@ begin
     begin
       if Token.IsWord(';') then
         InUses := False
-      else if (Token.Kind = tkString) and Tokens[Index - 1].IsWord('in') then
+      else if (Token.Kind = Insight.Lexer.tkString) and Tokens[Index - 1].IsWord('in') then
       begin
         { in '..\AOld.pas' }
         var Path := Copy(Token.Text, 2, Length(Token.Text) - 2);
@@ -16730,9 +17269,10 @@ end;
 function TIdeShell.WritePackage(const AFolder, AName: string): string;
 begin
   ForceDirectories(AFolder);
-  TFile.WriteAllText(NewProjectFileOf(AFolder, AName), '{ "main": "' + AName + '.fpk" }' + sLineBreak, TEncoding.UTF8);
+  TFile.WriteAllText(NewProjectFileOf(AFolder, AName), ProjectArea.NewProjectSettings(AName + PackageFileExtension) + sLineBreak,
+    TEncoding.UTF8);
   Result := TPath.Combine(AFolder, AName + PackageFileExtension);
-  TFile.WriteAllText(Result, PackageSource(AName), TEncoding.UTF8);
+  WriteSourceFile(Result, PackageSource(AName));
 end;
 
 function TIdeShell.ActivePackageFile: string;
@@ -19233,10 +19773,7 @@ begin
     if Token.Kind = tkIdentifier then
     begin
       var Word := Token.Lower;
-      var Opens := (Word = 'begin') or (Word = 'try') or (Word = 'case') or (Word = 'asm') or (Word = 'record') or
-        (Word = 'repeat') or ((Word = 'class') and (Index > 0) and (Tokens[Index - 1].Text = '=') and
-        (Tokens[Index + 1].Text <> ';') and not SameText(Tokens[Index + 1].Text, 'of'));
-      if Opens then
+      if BlockAt(Tokens, Index, (Blocks <> nil) and RecordHasBody(Tokens, Blocks[High(Blocks)])) <> bkNone then
         Blocks := Blocks + [Index]
       else if ((Word = 'end') or (Word = 'until')) and (Blocks <> nil) then
       begin
@@ -19428,8 +19965,8 @@ begin
     if Preview is TMarkdownViewer then
       TMarkdownViewer(Preview).Markdown := TCodeEditor(Sender).Text;
   end;
-  { the names' kinds are made again at the next paint }
-  CodeInsight.NameKindsEditor := nil;
+  { the names' kinds are made again when the typing pauses }
+  CodeInsight.NamesChanged;
   { typing: the check waits until it stops }
   if Assigned(Diagnostics.InsightTimer) and (Sender is TCodeEditor) then
   begin
@@ -19839,6 +20376,16 @@ begin
     Exit;
   end;
 
+  { the key of Help > Help (F1): help on the name at the caret first, the help documents without one. The menu item
+    itself always opens the documents }
+  var HelpCommand := CommandForShortcut(Text);
+  if Assigned(HelpCommand) and SameText(HelpCommand.Name, 'help.documents') then
+  begin
+    ExecuteCommand('help.contents');
+    Handled := True;
+    Exit;
+  end;
+
   { an Alt+ key is no key down the window previews (ShellKeyDown): its command here, whatever is focused (user:
     Alt+F12 in a form's text did not go back to the form - the code editor had it). The form designer runs its
     own Alt+ keys }
@@ -19853,50 +20400,16 @@ begin
 end;
 { the project manager's node kinds (Delphi's: a group, a project, a package, a unit, a form, an include file, a
   style sheet), drawn with lines like the platform's other icons }
+{ the IDE's own icons (the project tree's): data\icons.json, each a name and the path of a 24x24 line drawing }
 procedure RegisterProjectIcons;
 begin
-  TSvgIconRegistry.Add('project-group',
-    'M8 3h13v11h-2 M8 7h13 M3 8h13v13H3z M3 12h13', 24, 24, SVG_ICON_STROKE);
-  TSvgIconRegistry.Add('project-app',
-    'M3 4h18v16H3z M3 8h18 M6 6h1 M9 6h1', 24, 24, SVG_ICON_STROKE);
-  TSvgIconRegistry.Add('project-package',
-    'M12 2.5l8.5 4.75v9.5L12 21.5l-8.5-4.75v-9.5z M3.5 7.25L12 12l8.5-4.75 M12 12v9.5 M7.75 4.9l8.5 4.75',
-    24, 24, SVG_ICON_STROKE);
-  TSvgIconRegistry.Add('project-unit',
-    'M14 3H5v18h14V8z M14 3v5h5 M10 11.5l-2.5 2.75 2.5 2.75 M14 11.5l2.5 2.75-2.5 2.75', 24, 24,
-    SVG_ICON_STROKE);
-  TSvgIconRegistry.Add('project-form',
-    'M3 4h18v16H3z M3 8h18 M6 11h5v3H6z M13 11.5h5 M13 13.5h5 M6 17h12', 24, 24, SVG_ICON_STROKE);
-  TSvgIconRegistry.Add('project-include',
-    'M14 3H5v18h14V8z M14 3v5h5 M12 11v7 M9 13h6', 24, 24, SVG_ICON_STROKE);
-  TSvgIconRegistry.Add('project-configurations',
-    'M4 6h16 M4 12h16 M4 18h16 M8 4v4 M15 10v4 M10 16v4', 24, 24, SVG_ICON_STROKE);
-  TSvgIconRegistry.Add('project-configuration',
-    'M4 12h16 M10 9v6', 24, 24, SVG_ICON_STROKE);
-  TSvgIconRegistry.Add('project-platforms',
-    'M3 4h18v12H3z M8 20h8 M12 16v4', 24, 24, SVG_ICON_STROKE);
-  TSvgIconRegistry.Add('project-platform',
-    'M4 5.5l7-1v7H4z M13 4.2l7-1.2v8.5h-7z M4 13h7v7l-7-1z M13 13h7v8l-7-1.2z', 24, 24, SVG_ICON_STROKE);
-  TSvgIconRegistry.Add('project-style',
-    'M14 3H5v18h14V8z M14 3v5h5 M10 11c-1.5 0-1.5 1-1.5 2s-.5 1.25-1.25 1.25c.75 0 1.25.25 1.25 1.25s0 2 1.5 2'
-    + ' M14 11c1.5 0 1.5 1 1.5 2s.5 1.25 1.25 1.25c-.75 0-1.25.25-1.25 1.25s0 2-1.5 2', 24, 24, SVG_ICON_STROKE);
-  { an installer script: a box and the arrow into it }
-  TSvgIconRegistry.Add('project-installer',
-    'M4 10l8-4 8 4v9l-8 3-8-3z M4 10l8 3 8-3 M12 13v9 M12 2v6 M9.5 5.5L12 8l2.5-2.5', 24, 24, SVG_ICON_STROKE);
-  { a Markdown document (a page with M), the Documents node and its folders (a book) }
-  TSvgIconRegistry.Add('project-document',
-    'M6 3h8l4 4v14H6z M14 3v4h4 M8.5 17v-6l2 3 2-3v6 M15.5 11v6 M14 15.5l1.5 1.5 1.5-1.5', 24, 24, SVG_ICON_STROKE);
-  { a DLL (a block), an ActiveX control (a control in a window), tests (a list ticked off) }
-  TSvgIconRegistry.Add('project-library',
-    'M12 3l8 4.5v9L12 21l-8-4.5v-9z M4 7.5l8 4.5 8-4.5 M12 12v9', 24, 24, SVG_ICON_STROKE);
-  TSvgIconRegistry.Add('project-activex',
-    'M3 5h18v14H3z M3 9h18 M8 12h8v4H8z', 24, 24, SVG_ICON_STROKE);
-  TSvgIconRegistry.Add('project-tests',
-    'M4 6l1.5 1.5L8 5 M4 12l1.5 1.5L8 11 M4 18l1.5 1.5L8 17 M11 6h9 M11 12h9 M11 18h9', 24, 24, SVG_ICON_STROKE);
-  TSvgIconRegistry.Add('project-code',
-    'M8 6l-6 6 6 6 M16 6l6 6-6 6 M14 4l-4 16', 24, 24, SVG_ICON_STROKE);
-  TSvgIconRegistry.Add('project-documents',
-    'M4 5a2 2 0 0 1 2-2h13v15H6a2 2 0 0 0-2 2z M4 20a2 2 0 0 0 2 2h13v-4 M8 7h7 M8 10h5', 24, 24, SVG_ICON_STROKE);
+  var FileName := LumiDataFile('icons.json');
+  if FileName = '' then
+    Exit;
+  var Doc := autofree ParseJsonObject(TFile.ReadAllText(FileName, TEncoding.UTF8));
+  if Assigned(Doc) then
+    for var I := 0 to Doc.Count - 1 do
+      TSvgIconRegistry.Add(Doc.Names[I], Doc.S[Doc.Names[I]], 24, 24, SVG_ICON_STROKE);
 end;
 
 initialization
@@ -19905,6 +20418,7 @@ initialization
 
 finalization
   FreeAndNil(GCommandWhen);
+  FreeAndNil(GHighlighterKinds);
   FreeAndNil(CoreUnits);
 
 end.

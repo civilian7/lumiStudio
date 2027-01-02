@@ -1731,6 +1731,12 @@ begin
   FEditRow := -1;
   FEditRecord := -1;
 
+  { a syllable still composed is a part of the value; given up, it must not show in the next edit }
+  if (LEditor as TObject) is TCustomWinControl then
+  begin
+    TCustomWinControl(LEditor as TObject).EndComposition(AAccept);
+  end;
+
   { 편집기가 까닭을 대며 값을 내놓지 않으면 열어 둔다 — 닫으면 친 것이 말없이 사라지고 옛 값이 남는다 }
   var LAccepted := False;
   var LText := '';

@@ -188,6 +188,10 @@ type
 
     // Task 5: string being composed by the IME (GCS_COMPSTR)
     FImeComp: string;
+    { in FImeComp: the input method's cursor, and the part being converted }
+    FImeCursor: Integer;
+    FImeTarget: Integer;
+    FImeTargetLength: Integer;
 
     function  GetLines: TStrings;
     function  GetText: string;
@@ -358,6 +362,9 @@ type
     procedure WMImeComposition(var AMsg: TMessage); message WM_IME_COMPOSITION;
     procedure WMImeEndComposition(var AMsg: TMessage); message WM_IME_ENDCOMPOSITION;
     procedure WMImeChar(var AMsg: TMessage); message WM_IME_CHAR;
+    procedure WMImeRequest(var AMsg: TMessage); message WM_IME_REQUEST;
+    { what is being composed goes into the text now; the input method is told to forget it }
+    procedure CommitVisibleComposition;
     procedure WMContextMenu(var AMsg: TWMContextMenu); message WM_CONTEXTMENU;
 
     /// <summary>Commands to enable now in the standard edit menu.</summary>
@@ -444,6 +451,8 @@ type
 /// deletes the selection.</summary>
     procedure DeleteWord(AForward: Boolean);
   public
+    function TakesComposedText: Boolean; override;
+    procedure EndComposition(AKeeps: Boolean); override;
     procedure DefaultHandler(var AMessage); override;
     /// <summary>Reverts what was edited since arriving at this field to how it was before. See
 /// <see cref="TControl.UndoEdit"/>.</summary>
@@ -2672,10 +2681,7 @@ end;
 function TCustomMemo.FinishEdit: Boolean;
 begin
   { 조합 중인 글자는 아직 본문에 없다 }
-  if HandleAllocated and (FImeComp <> '') then
-  begin
-    ImeComplete(Handle);
-  end;
+  CommitVisibleComposition;
 
   Result := inherited FinishEdit;
 end;
@@ -2684,12 +2690,8 @@ procedure TCustomMemo.DoExit;
 begin
   inherited;
 
-  { 주의: <b>떠나기 전에 조합을 확정한다</b> — 안 그러면 조합 중이던 글자가 사라진다
-    (Vcl.Edit.DoExit 의 주의: 참조). 컨텍스트를 돌려주기 <b>전</b>이어야 한다. }
-  if HandleAllocated and (FImeComp <> '') then
-  begin
-    ImeComplete(Handle);
-  end;
+  { the focus has moved already: an input method asked to complete would send the text to the next control }
+  CommitVisibleComposition;
 
   { 떼어낸 입력 컨텍스트를 반드시 돌려준다(Vcl.Edit 와 같은 사정). }
   ImeRestore(WindowHandle, FImeSavedContext);
@@ -2966,6 +2968,11 @@ begin
     if (FRows.Count > 0) and Focused and FCaretOn then
     begin
       var LPix := CaretToPixel(FCaret);
+      if FImeComp <> '' then
+      begin
+        Inc(LPix.X, Round(D2D.TextPrefixWidth(FImeComp, FImeCursor)));
+      end;
+
       var LCaretW := MulDiv(1, CurrentPPI, 96) + 1;
       D2D.FillRect(Rect(LPix.X, LPix.Y, LPix.X + LCaretW, LPix.Y + LLineH), LFgColor);
     end;
@@ -2999,7 +3006,13 @@ begin
   // 조합 중 배경 강조
   D2D.FillRect(
     Rect(LCaretPix.X, ALineTop, LCaretPix.X + LCompW, ALineTop + ALineH),
-    AHighlight, 0.30);
+    AHighlight, if FImeTargetLength > 0 then 0.12 else 0.30);
+  if FImeTargetLength > 0 then
+  begin
+    var LTarget := LCaretPix.X + Round(D2D.TextPrefixWidth(FImeComp, FImeTarget));
+    var LTargetEnd := LCaretPix.X + Round(D2D.TextPrefixWidth(FImeComp, FImeTarget + FImeTargetLength));
+    D2D.FillRect(Rect(LTarget, ALineTop, LTargetEnd, ALineTop + ALineH), AHighlight, 0.30);
+  end;
 
   { 배경·밑줄은 행 전체에, 글자는 본문과 <b>같은 줄</b>에 }
   D2D.DrawText(FImeComp, LCaretPix.X, ATextY, AFg);
@@ -3453,7 +3466,7 @@ begin
     // 주의: 코드 유닛 하나가 아니라 <b>글자 묶음</b>을 지운다. 이모지는 UTF-16 2유닛이라
     //   하나만 지우면 반쪽이 남아 깨진 문자가 된다.
     LLo.Line := FCaret.Line;
-    LLo.Col := PrevTextPos(LineStr(FCaret.Line), FCaret.Col);
+    LLo.Col := BackspaceTextPos(LineStr(FCaret.Line), FCaret.Col);
     LHi := FCaret;
     LDelText := Copy(LineStr(FCaret.Line), LLo.Col + 1, FCaret.Col - LLo.Col);
   end
@@ -3937,7 +3950,13 @@ end;
 procedure TCustomMemo.UpdateImePosition;
 begin
   var LPix := CaretToPixel(FCaret);
-  ImeSetCompositionPos(Handle, Point(LPix.X, LPix.Y), LineHeight, ClientRect);
+  var LTarget := LPix;
+  if FImeComp <> '' then
+  begin
+    Inc(LTarget.X, Round(D2D.TextPrefixWidth(FImeComp, FImeTarget)));
+  end;
+
+  ImeSetCompositionPos(Handle, LPix, LTarget, LineHeight, ClientRect);
 end;
 
 procedure TCustomMemo.ApplyImeMode;
@@ -4012,13 +4031,25 @@ begin
     FImeComp := '';
     if LS <> '' then
     begin
-      InsertText(LS);
+      LS := AskedText(LS);
+      if FreedInEvent then
+      begin
+        Exit;
+      end;
+
+      if LS <> '' then
+      begin
+        InsertText(LS);
+      end;
     end;
   end;
 
   if (AMsg.LParam and GCS_COMPSTR) <> 0 then      // 조합 중 문자열 갱신
   begin
-    FImeComp := GetImeStr(GCS_COMPSTR);
+    { nothing is put in a text that only shows }
+    FImeComp := if IsLocked then '' else GetImeStr(GCS_COMPSTR);
+    FImeCursor := ImeCursor(Handle, Length(FImeComp));
+    ImeTarget(Handle, FImeTarget, FImeTargetLength);
     EnsureCaretVisible;
     UpdateImePosition;
   end;
@@ -4039,6 +4070,74 @@ begin
   FImeComp := '';
   Invalidate;
   AMsg.Result := 0;
+end;
+
+function TCustomMemo.TakesComposedText: Boolean;
+begin
+  Result := FImeMode <> imDisable;
+end;
+
+procedure TCustomMemo.EndComposition(AKeeps: Boolean);
+begin
+  if AKeeps then
+  begin
+    CommitVisibleComposition;
+  end;
+
+  if FImeComp <> '' then
+  begin
+    FImeComp := '';
+    if HandleAllocated then
+    begin
+      ImeCancel(Handle);
+    end;
+
+    Invalidate;
+  end;
+end;
+
+procedure TCustomMemo.CommitVisibleComposition;
+begin
+  if FImeComp = '' then
+  begin
+    Exit;
+  end;
+
+  var LText := FImeComp;
+  FImeComp := '';
+  if HandleAllocated then
+  begin
+    ImeCancel(Handle);
+  end;
+
+  LText := AskedText(LText);
+  if LText <> '' then
+  begin
+    InsertText(LText);
+  end;
+
+  Invalidate;
+end;
+
+procedure TCustomMemo.WMImeRequest(var AMsg: TMessage);
+begin
+  if IsLocked then
+  begin
+    AMsg.Result := 0;
+    Exit;
+  end;
+
+  var LFrom := if HasSel then NormSelLo else FCaret;
+  var LTo := if HasSel then NormSelHi else FCaret;
+  var LStart := LFrom.Col;
+  var LLength := if LTo.Line = LFrom.Line then LTo.Col - LFrom.Col else MaxInt;
+  if ImeReconverts(AMsg, LineStr(LFrom.Line), LStart, LLength) then
+  begin
+    LFrom.Col := LStart;
+    LTo.Line := LFrom.Line;
+    LTo.Col := LStart + LLength;
+    SelectRange(PosToTextOffset(LFrom), PosToTextOffset(LTo));
+  end;
 end;
 
 procedure TCustomMemo.WMImeChar(var AMsg: TMessage);

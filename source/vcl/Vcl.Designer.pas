@@ -104,6 +104,9 @@ type
     { the component was just put on the form (from the palette, by a command, by a design tool): the values a new one
       starts with. It has its name and its place. Not called for one read from a form file, pasted, or made in code }
     procedure InitNewComponent; virtual;
+    { Adds to AUnits the units the program needs for what this component holds, beside its class's own: the IDE puts
+      them into the form unit's uses (Delphi: ISelectionEditor.RequiresUnits) }
+    procedure RequiresUnits(AUnits: TStrings); virtual;
     property Component: TComponent read FComponent;
     property Designer: TFormDesigner read FDesigner;
   end;
@@ -187,6 +190,8 @@ type
     FOnContextMenu: TDesignContextEvent;
     FStartLeft, FStartTop, FStartWidth, FStartHeight: Single;
     FInherited: TStringList;
+    FBatch: Integer;
+    FBatchChanged: Boolean;
     FGrid: Single;
     FOnChange: TNotifyEvent;
     FDesigned: TDesignedForm;
@@ -282,6 +287,11 @@ type
     { a dotted frame }
     procedure PaintDesignFrame(AControl: TControl; ACanvas: TCanvas); override;
     procedure Modified; override;
+    { Holds back the change notice until the matching EndChange, so that a command made of several edits is one step
+      of Undo. Calls may be nested }
+    procedure BeginChange;
+    { ends BeginChange; the last one gives the notice if anything changed }
+    procedure EndChange;
     function GetRoot: TComponent; override;
     function IsInheritedComponent(AComponent: TComponent): Boolean; override;
     function Dragging: Boolean; override;
@@ -425,8 +435,13 @@ procedure RegisterComponentEditor(AClass: TComponentClass; AEditor: TComponentEd
 { the editor of the closest registered class, or nil; the caller frees it }
 function GetComponentEditor(AComponent: TComponent; ADesigner: TFormDesigner): TComponentEditor;
 
-{ where the files of the design AComponent is on are (the designer it belongs to): '' when it is on none }
+{ where the files of the design AComponent is on are (the designer it belongs to); DesignLoadingFolder when it is on
+  none }
 function DesignBaseFolderOf(AComponent: TComponent): string;
+
+var
+  { set by the IDE while a design is being read: its components have no designer yet }
+  DesignLoadingFolder: string;
 
 type
   { a window for one property of a class, the editor verb's "edit this property" (EditProperty) opens: True when it
@@ -443,6 +458,10 @@ var
   { who previews data (a design package, while it is loaded) and for which components }
   DataPreviewProvider: TDataPreviewProc;
   DataPreviewClass: TComponentClass;
+  { A report template checked, and drawn with its sample rows, for "lumi report" (dclvclreport sets it while it is
+    loaded). Adds to AFindings a line "error: place: text", "warning: place: text" or "page: file" each.
+    APicturesFolder '': no pictures. False: the template has errors }
+  DesignReportTool: function(const AFileName, APicturesFolder: string; AFindings: TStrings): Boolean;
 
 implementation
 
@@ -503,7 +522,7 @@ end;
 
 function DesignBaseFolderOf(AComponent: TComponent): string;
 begin
-  Result := '';
+  Result := DesignLoadingFolder;
   if GDesigners = nil then
     Exit;
   for var I := 0 to GDesigners.Count - 1 do
@@ -1810,8 +1829,28 @@ begin
   Result := FOnItemRect(Self, FItemOwner, FSelectedItem, ItemLeft, ItemTop, ItemWidth, ItemHeight);
 end;
 
+procedure TFormDesigner.BeginChange;
+begin
+  Inc(FBatch);
+end;
+
+procedure TFormDesigner.EndChange;
+begin
+  Dec(FBatch);
+  if (FBatch = 0) and FBatchChanged then
+  begin
+    FBatchChanged := False;
+    NotifyChange;
+  end;
+end;
+
 procedure TFormDesigner.NotifyChange;
 begin
+  if FBatch > 0 then
+  begin
+    FBatchChanged := True;
+    Exit;
+  end;
   FollowRenames;
   KeepInCells;
   if Assigned(FSelectedItem) and not ItemSelectedStillThere then
@@ -3174,6 +3213,10 @@ begin
 end;
 
 procedure TComponentEditor.InitNewComponent;
+begin
+end;
+
+procedure TComponentEditor.RequiresUnits(AUnits: TStrings);
 begin
 end;
 

@@ -12,6 +12,7 @@ type
   strict private
     FAlternativeCloseToken: string;
     FAlternativeCloseTokenLength: Integer;
+    FAfter: string;
     FBeginWithBreakChar: Boolean;
     FBreakCharFollows: Boolean;
     FBreakIfNotFoundBeforeNextRegion: string;
@@ -25,6 +26,7 @@ type
     FOpenToken: string;
     FOpenTokenBeginningOfLine: Boolean;
     FOpenTokenBreaksLine: Boolean;
+    FNextCharIsNot: string;
     FOpenTokenCanBeFollowedBy: string;
     FOpenTokenEnd: string;
     FOpenTokenLength: Integer;
@@ -42,6 +44,8 @@ type
     constructor Create(ACollection: TCollection); override;
     property AlternativeCloseToken: string read FAlternativeCloseToken write FAlternativeCloseToken;
     property AlternativeCloseTokenLength: Integer read FAlternativeCloseTokenLength write FAlternativeCloseTokenLength;
+    { the opening token opens the fold only behind this text, blanks between them apart }
+    property After: string read FAfter write FAfter;
     property BeginWithBreakChar: Boolean read FBeginWithBreakChar write FBeginWithBreakChar;
     property BreakCharFollows: Boolean read FBreakCharFollows write FBreakCharFollows default True;
     property BreakIfNotFoundBeforeNextRegion: string read FBreakIfNotFoundBeforeNextRegion write FBreakIfNotFoundBeforeNextRegion;
@@ -55,6 +59,8 @@ type
     property OpenToken: string read FOpenToken write FOpenToken;
     property OpenTokenBeginningOfLine: Boolean read FOpenTokenBeginningOfLine write FOpenTokenBeginningOfLine default False;
     property OpenTokenBreaksLine: Boolean read FOpenTokenBreaksLine write FOpenTokenBreaksLine default False;
+    { the opening token does not open the fold before this character }
+    property NextCharIsNot: string read FNextCharIsNot write FNextCharIsNot;
     property OpenTokenCanBeFollowedBy: string read FOpenTokenCanBeFollowedBy write FOpenTokenCanBeFollowedBy;
     property OpenTokenEnd: string read FOpenTokenEnd write FOpenTokenEnd;
     property OpenTokenLength: Integer read FOpenTokenLength write FOpenTokenLength;

@@ -9,7 +9,6 @@ package idectrls;
 requires
   rtl,
   rtlwin,
-  netapiclient,
   vcl,
   vclctrls,
   vcleditorcode,
@@ -20,10 +19,6 @@ contains
   IdeToolPalette,
   IdeDesignArea,
   IdeWelcomePage,
-  IdeApiClientStrings,
-  IdeApiClientGrids,
-  IdeApiClientPages,
-  IdeApiClientView,
   IdeSplash,
   IdeFormPositioner;
 

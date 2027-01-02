@@ -193,6 +193,13 @@ type
     class function Empty: TValue; static;
     class procedure Make(ABuffer: pointer; ATypeInfo: PTypeInfo; out result: TValue); static;
     class procedure Make(AValue: NativeInt; ATypeInfo: PTypeInfo; out Result: TValue); static; inline;
+    { Returns AValue as a value of the nullable type ATypeInfo (Integer?); an empty AValue gives nil. AValue must have
+      the value's own type, or EInvalidCast is raised. }
+    class function MakeNullable(ATypeInfo: PTypeInfo; const AValue: TValue): TValue; static;
+    { True if the type is a nullable one (Integer?), with a value or without. }
+    function IsNullable: Boolean;
+    { Returns the value of a nullable type as a value of its own type, empty for nil. Any other value is returned as it is. }
+    function NullableValue: TValue;
     { Note: a TValue based on an open array is only valid until the routine having the open array parameter is left! }
     class procedure MakeOpenArray(AArray: Pointer; ALength: SizeInt; ATypeInfo: PTypeInfo; out Result: TValue); static;
     generic class procedure Make<T>(const AValue: T; out Result: TValue); static; inline;
@@ -2649,6 +2656,45 @@ begin
              (aTypeInfo^.Kind in [tkSString, tkAString, tkWString, tkUString]));
 end;
 
+class function TValue.MakeNullable(ATypeInfo: PTypeInfo; const AValue: TValue): TValue;
+var
+  ValueType: PTypeInfo;
+  Offset: SizeInt;
+  P: PByte;
+begin
+  if not GetNullableInfo(ATypeInfo, ValueType, Offset) then
+    raise EInvalidCast.Create(SErrInvalidTypecast);
+  TValue.Make(nil, ATypeInfo, Result);
+  if AValue.IsEmpty then
+    Exit;
+  P := Result.GetReferenceToRawData;
+  AValue.Cast(ValueType).ExtractRawData(P + Offset);
+  PBoolean(P)^ := True;
+end;
+
+function TValue.IsNullable: Boolean;
+var
+  ValueType: PTypeInfo;
+  Offset: SizeInt;
+begin
+  Result := GetNullableInfo(TypeInfo, ValueType, Offset);
+end;
+
+function TValue.NullableValue: TValue;
+var
+  ValueType: PTypeInfo;
+  Offset: SizeInt;
+  P: PByte;
+begin
+  if not GetNullableInfo(TypeInfo, ValueType, Offset) then
+    Exit(Self);
+  P := GetReferenceToRawData;
+  if (P = nil) or not PBoolean(P)^ then
+    Result := TValue.Empty
+  else
+    TValue.Make(P + Offset, ValueType, Result);
+end;
+
 function TValue.GetIsEmpty: boolean;
 begin
   result := (FData.FTypeInfo=nil) or
@@ -4751,7 +4797,13 @@ begin
       else
         Result:='<Nil>';
       end;
-    tkRecord: Result := '(' + TypeInfo^.Name + ' record)';
+    tkRecord:
+      if not IsNullable then
+        Result := '(' + TypeInfo^.Name + ' record)'
+      else if NullableValue.IsEmpty then
+        Result := '<Nil>'
+      else
+        Result := NullableValue.ToString(aSettings);
     tkClassRef:
       begin
       Cls:=AsClass;

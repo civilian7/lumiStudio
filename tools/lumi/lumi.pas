@@ -66,15 +66,15 @@
 {$R lumi.res}
 
 uses
-  Windows, Winsock2, SysUtils, System.StrUtils, Classes, System.Math, System.Generics.Collections, System.IOUtils, System.AtomicFile,
+  Windows, Winsock2, SysUtils, System.StrUtils, Classes, System.Math, System.Generics.Collections, System.IOUtils, System.ZLib, System.AtomicFile,
   System.RegularExpressions, System.SyncObjs, Win32.UI.Shell, Win32.Foundation, System.Json, LumiUses, LumiPe,
-  LumiDproj, LumiRun, LumiAbi, LumiArguments, LumiProjectFile, LumiProjectPackages, LumiTarget, LumiWsl,
+  LumiDproj, LumiRun, LumiAbi, LumiArguments, LumiReportLines, LumiProjectFile, LumiProjectPackages, LumiTarget, LumiWsl,
   System.SqlMapper, LumiDeploy, LumiInstaller, LumiSetupPack, LumiAdded, LumiPlaces, Server.Releases, LumiDocs,
   LumiManual, LumiManualShot, LumiLint, LumiTerms, LumiOrigin, LumiUnitGraph, LumiFormat, LumiTestRun, LumiTestSet,
   LumiApiChanges, LumiApiClient, LumiLibraryApi, LumiTarball, LumiCi, LumiCiRun, LumiDfm, LumiMigrate,
   LumiMigrateUnit, LumiMigrateExtension, LumiAdapters, LumiNewProject, LumiClean, LumiApi, LumiMcpTools,
-  LumiCommentLint, Migrate.Cases, {$IFDEF LUMI_MIGRATE_EXTENSION}MigrateExtensionUnit, {$ENDIF} Insight.Inspections,
-  Insight.UnitGraph, Insight.Terms, Insight.TermFix, Insight.Format, LumiTemplates, LumiAdd, LumiProjectEdit, LumiDebug, LumiDoctor;
+  LumiCommentLint, System.Process, Migrate.Cases, {$IFDEF LUMI_MIGRATE_EXTENSION}MigrateExtensionUnit, {$ENDIF} Insight.Inspections,
+  Insight.UnitGraph, Insight.Terms, Insight.TermFix, Insight.Format, LumiTemplates, LumiFigma, LumiStyles, LumiAdvice, LumiAdd, LumiProjectEdit, LumiDebug, LumiDoctor, LumiSourceFiles;
 
 type
   TDiag = record
@@ -208,6 +208,8 @@ var
   StreamCompiler: Boolean;
   { lumi check: Delphi's Syntax Check - the program compiled, not linked }
   SyntaxOnly: Boolean;
+  { --stop-running: the program being built is ended when it runs }
+  StopRunning: Boolean;
   OutputExe: string;
   { "NAME<TAB>Unit" lines, sorted: which unit declares a name }
   Symbols: TStringList;
@@ -254,7 +256,12 @@ var
     one message, so lumi makes such a warning or hint an error as it takes it, and the build fails) }
   ProjectWarningsAsErrors: TStringArray;
   ProjectMapFile, ProjectStripSymbols: Boolean;
+  { "debugFile": the program's debug information in <program>.dbg beside it, not in the program: what is handed on
+    tells nothing, and lumi dbg lines finds a report's lines in the .dbg }
+  ProjectDebugFile: Boolean;
   ProjectStackSize: Integer;
+  { "runFolder" of the project: where lumi run starts the program; '' the output folder }
+  ProjectRunFolder: string;
   { Delphi's Compiling > Writable typed constants off ("constantsReadOnly": -Sj-); Linking > Image base ("imageBase",
     hexadecimal: -WB) and the application's type ("appType": console -WC, gui -WG; none: the program's own $APPTYPE,
     a console one without it - the compiler's, not Delphi's GUI) }
@@ -300,7 +307,7 @@ end;
 
 const
   { this lumi's release (IdeVersion in source\ide\IdeShell.pas) }
-  LumiVersion = '0.6.0';
+  LumiVersion = '0.7.0';
 
 procedure AddDiag(const AFile: string; ALine, ACol: Integer; const ASeverity, ACode, AMessage: string);
 var
@@ -796,6 +803,10 @@ function SourcePaths: TStringArray; forward;
 function IsPassedOver(const AFolder, AFileName: string): Boolean; forward;
 function SourceFileOf(const AFileName: string): string; forward;
 function ProjectSources: TArray<string>; forward;
+procedure CheckStatically; forward;
+function FormsToFormat(const AForms: TStringArray; AWrite: Boolean): TStringArray; forward;
+function RunningFrom(const AFile: string): TArray<Cardinal>; forward;
+procedure WaitForProcess(AId: Cardinal); forward;
 function JsonList(const AWords: TArray<string>): TJsonArray; forward;
 function ReadJsonFile(const AFileName: string): TJsonObject; forward;
 procedure Report(const ACommand: string; AOk: Boolean); forward;
@@ -1134,9 +1145,19 @@ begin
       { --progress: "Compiling <unit>" and the closing "N lines compiled" }
       if ProgressMode then
         Args.Add('-vi');
-      if ProjectDebugInfo or ProjectReportExceptions then
+      { for Linux it is taken out after the link (SlimElf) }
+      if ProjectDebugFile and (Target = btWin64) then
+        Args.Add('-Xg');
+      if not ProjectStripSymbols or ProjectReportExceptions then
       begin
-        Args.Add('-gw');
+        { "debugInfo" off (Release): the routines and lines alone, for the error window and the exception report }
+        if ProjectDebugInfo then
+          Args.Add('-gw')
+        else
+        begin
+          Args.Add('-gw3');
+          Args.Add('-goDWARFLINETABLESONLY');
+        end;
         { line information: a stack's addresses as file and line (the error window and the exception report show them) }
         Args.Add('-gl');
       end;
@@ -1182,7 +1203,11 @@ begin
   end;
 end;
 
-{ ---- lumi dbg slim: a debug file (-Xg's .dbg) without what nothing reads ----
+{ ---- lumi dbg slim: a debug file (-Xg's .dbg), or a program or package with its debug information inside, without what
+  nothing reads and the rest compressed ----
+
+  .debug_line becomes .zdebug_line: 'ZLIB', the size in 8 bytes, the highest first, and a zlib stream (GNU's form). A
+  quarter of the size; the readers (lnfodwrf, lumidbg) take it out when a line is asked for.
 
   The COFF symbol table (more than half of a .dbg: lumidbg, the error window's lines (lnfodwrf) and the call
   stack read DWARF - the routines' names are DW_TAG_subprogram's) and .debug_frame (the stack is unwound with
@@ -1190,6 +1215,24 @@ end;
   is a name of more than 8 characters: '/<offset>' into it). The file is rewritten in place. }
 
 procedure RelinkDebugFile(const AFile: string); forward;
+
+var
+  { zlib's level; 1 for a build that is made again and again }
+  PackLevel: Integer = 6;
+
+{ ASize bytes of ABytes as the contents of a .zdebug_ section }
+function PackedSection(const ABytes: TBytes; AFrom, ASize: Int64): TBytes;
+begin
+  var Packed_: LongWord := compressBound(ASize);
+  SetLength(Result, 12 + Packed_);
+  if compress2(@Result[12], Packed_, @ABytes[AFrom], ASize, PackLevel) <> Z_OK then
+    raise Exception.Create('the debug information was not compressed');
+  SetLength(Result, 12 + Packed_);
+  for var I := 0 to 3 do
+    Result[I] := Ord('ZLIB'[I + 1]);
+  for var I := 0 to 7 do
+    Result[4 + I] := (ASize shr ((7 - I) * 8)) and $FF;
+end;
 
 function SlimDebugFile(const AFile: string; out ABefore, AAfter: Int64): Boolean;
 var
@@ -1287,13 +1330,25 @@ begin
     if (U32(Entry + 16) > 0) and (U32(Entry + 20) > 0) and (U32(Entry + 20) < FirstData) then
       FirstData := U32(Entry + 20);
   end;
+  { the debug information after everything else: it can move and shrink. Windows loads a program only when its sections
+    follow each other without a gap; elsewhere .debug_frame stays, empty, and nothing is compressed }
+  var FirstDebug := Count;
+  while (FirstDebug > 0) and (Names[FirstDebug - 1].StartsWith('.debug_') or Names[FirstDebug - 1].StartsWith('.zdebug_')) do
+    Dec(FirstDebug);
+  var CanMove := True;
+  for var Index := 0 to FirstDebug - 1 do
+    if Names[Index].StartsWith('.debug_') then
+      CanMove := False;
   { already slim: nothing to do }
-  var HasFrame := False;
-  for var Name in Names do
-    if Name = '.debug_frame' then
-      HasFrame := True;
-  if (SymbolCount = 0) and not HasFrame then
+  var IsFat := SymbolCount > 0;
+  for var Index := 0 to Count - 1 do
+    if (U32(Table + Index * 40 + 16) > 0) and
+      ((Names[Index] = '.debug_frame') or CanMove and Names[Index].StartsWith('.debug_')) then
+      IsFat := True;
+  if not IsFat then
     Exit(True);
+  var SectionAlign: Int64 := U32(PE + 24 + 32);
+  var NextAddress: Int64 := 0;
   { the header and the section table, as they are; the sections' data after them, aligned }
   Output := nil;
   Append(Output, Image, 0, if FirstData < Length(Image) then FirstData else Length(Image));
@@ -1302,12 +1357,25 @@ begin
   var Kept := 0;
   for var Index := 0 to Count - 1 do
   begin
-    if Names[Index] = '.debug_frame' then
+    var IsFrame := Names[Index] = '.debug_frame';
+    if IsFrame and CanMove then
       Continue;
     var Entry := Table + Index * 40;
     var NewEntry := Table + Kept * 40;
     Move(Image[Entry], Output[NewEntry], 40);
-    if Length(Names[Index]) > 8 then
+    var Size: Int64 := U32(Entry + 16);
+    var Data: Int64 := U32(Entry + 20);
+    var Packed_: TBytes := nil;
+    if CanMove and Names[Index].StartsWith('.debug_') and (Size > 0) and (Data + Size <= Length(Image)) then
+    begin
+      Packed_ := PackedSection(Image, Data, Min(Size, Int64(U32(Entry + 8))));
+      Names[Index] := '.z' + Copy(Names[Index], 2, MaxInt);
+      Put32(Output, NewEntry + 8, Length(Packed_));
+      Put32(Output, NewEntry + 16, ((Length(Packed_) + Align - 1) div Align) * Align);
+    end;
+    if CanMove and (Index >= FirstDebug) and (NextAddress > 0) then
+      Put32(Output, NewEntry + 12, NextAddress);
+    if (Length(Names[Index]) > 8) or Names[Index].StartsWith('.zdebug_') then
     begin
       var Short := '/' + IntToStr(Length(Strings));
       for var At := 0 to 7 do
@@ -1320,8 +1388,15 @@ begin
       SetLength(Strings, Length(Strings) + 1);
       Strings[High(Strings)] := 0;
     end;
-    var Size: Int64 := U32(Entry + 16);
-    var Data: Int64 := U32(Entry + 20);
+    if IsFrame then
+    begin
+      Put32(Output, NewEntry + 16, 0);
+      Put32(Output, NewEntry + 20, 0);
+      Inc(Kept);
+      Continue;
+    end;
+    NextAddress := Int64(PCardinal(@Output[NewEntry + 12])^) +
+      ((Int64(PCardinal(@Output[NewEntry + 8])^) + SectionAlign - 1) div SectionAlign) * SectionAlign;
     if (Size > 0) and (Data > 0) and (Data + Size <= Length(Image)) then
     begin
       while Length(Output) mod Align <> 0 do
@@ -1330,7 +1405,10 @@ begin
         Output[High(Output)] := 0;
       end;
       Put32(Output, NewEntry + 20, Length(Output));
-      Append(Output, Image, Data, Size);
+      if Packed_ <> nil then
+        Append(Output, Packed_, 0, Length(Packed_))
+      else
+        Append(Output, Image, Data, Size);
     end;
     Inc(Kept);
   end;
@@ -1338,6 +1416,13 @@ begin
   for var Index := Kept to Count - 1 do
     FillChar(Output[Table + Index * 40], 40, 0);
   Put16(Output, PE + 6, Kept);
+  if CanMove then
+    Put32(Output, PE + 24 + 56, NextAddress);
+  while Length(Output) mod Align <> 0 do
+  begin
+    SetLength(Output, Length(Output) + 1);
+    Output[High(Output)] := 0;
+  end;
   { no symbols: the string table where the symbols were }
   Put32(Strings, 0, Length(Strings));
   Put32(Output, PE + 12, Length(Output));
@@ -1356,7 +1441,8 @@ begin
     Exit;
   end;
   AAfter := Length(Output);
-  RelinkDebugFile(AFile);
+  if SameText(ExtractFileExt(AFile), '.dbg') then
+    RelinkDebugFile(AFile);
   Result := True;
 end;
 
@@ -1495,19 +1581,114 @@ begin
   end;
 end;
 
+{ the toolchain's folder: LUMI_TOOLCHAIN, else the one of an installation, else the MoonCompiler checkout beside the
+  platform's folder }
+function FindToolchain: string;
+begin
+  Result := GetEnvironmentVariable('LUMI_TOOLCHAIN');
+  if Result <> '' then
+    Exit;
+  var Platform_ := IncludeTrailingPathDelimiter(ExpandFileName(ExtractFileDir(ParamStr(0)) + '\..'));
+  Result := ExpandFileName(Platform_ + 'toolchain');
+  if not DirectoryExists(Result) then
+    Result := ExpandFileName(Platform_ + '..\MoonCompiler\toolchain');
+end;
+
+{ the same for a program or a package of Linux, by the toolchain's objcopy: the debug sections compressed (SHF_COMPRESSED,
+  zlib), of the symbols those alone the linker and lumidbg look up. ADebugFile <> '': the debug information goes into that
+  file, and the program gets its name and CRC (.gnu_debuglink). False when objcopy fails; the file is then as it was }
+function SlimElf(const AFile: string; const ADebugFile: string = ''): Boolean;
+begin
+  var ObjCopy := IncludeTrailingPathDelimiter(FindToolchain) + 'bin\x86_64-win64\x86_64-linux-objcopy.exe';
+  if not FileExists(ObjCopy) then
+    Exit(False);
+  { lumidbg's LinuxTarget.pas: a raise, and the variables of a thread }
+  var Symbols: TArray<string> := ['--wildcard', '--strip-unneeded', '--keep-symbol=fpc_raiseexception',
+    '--keep-symbol=*THREADVARLIST_*', '--keep-symbol=FPC_THREADVAR_RELOCATE', '--keep-symbol=U_$CTHREADS_$$_TLSKEY'];
+  var Temp := AFile + '.slim';
+  var Output := '';
+  if ADebugFile = '' then
+    Result := RunTool(ObjCopy, Symbols + ['--keep-section=.debug_*', '--compress-debug-sections=zlib', AFile, Temp],
+      ExtractFileDir(AFile), Output) = 0
+  else
+  begin
+    Result := (RunTool(ObjCopy, ['--only-keep-debug', '--compress-debug-sections=zlib', AFile, ADebugFile],
+      ExtractFileDir(AFile), Output) = 0) and
+      (RunTool(ObjCopy, Symbols + ['--add-gnu-debuglink=' + ADebugFile, AFile, Temp], ExtractFileDir(AFile), Output) = 0);
+    if not Result then
+      DeleteFile(ADebugFile);
+  end;
+  Result := Result and MoveFileEx(PChar(Temp), PChar(AFile), MOVEFILE_REPLACE_EXISTING);
+  if not Result then
+    DeleteFile(Temp);
+end;
+
+{ what the linker made, smaller: its .dbg, or the debug information inside of it, without what nothing reads. A .dbg of an
+  earlier build goes when this one makes none: it would be another program's }
+procedure SlimBuilt(const AProgram: string);
+begin
+  if not ProjectDebugFile then
+    DeleteFile(ChangeFileExt(AProgram, '.dbg'));
+  if Target = btLinux64 then
+  begin
+    if not SlimElf(AProgram, if ProjectDebugFile then ChangeFileExt(AProgram, '.dbg') else '') then
+      AddDiag(AProgram, 0, 0, 'warning', 'LUMI0007', 'its debug information was not made smaller');
+    Exit;
+  end;
+  var Before, After: Int64;
+  PackLevel := if ProjectDebugInfo then 1 else 6;
+  var Name := if ProjectDebugFile then ChangeFileExt(AProgram, '.dbg') else AProgram;
+  if FileExists(Name) then
+    SlimDebugFile(Name, Before, After);
+end;
+
+{ lumi dbg lines <report> <file.dbg> ...: the report with its routines and lines }
+procedure WriteReportLines;
+begin
+  var Files: TArray<string> := nil;
+  for var Index := 3 to ParamCount do
+    if not FileExists(ParamStr(Index)) then
+    begin
+      WriteLn(ErrOutput, ParamStr(Index), ': no such file');
+      Halt(2);
+    end
+    else if Index > 3 then
+      Files := Files + [ParamStr(Index)];
+  var Found: Integer;
+  var Problems: TArray<string>;
+  Write(ReportWithLines(TFile.ReadAllText(ParamStr(3), TEncoding.UTF8), Files, Found, Problems));
+  Flush(Output);
+  for var Problem in Problems do
+    WriteLn(ErrOutput, Problem);
+  if Found = 0 then
+    WriteLn(ErrOutput, 'no line found');
+  Halt(if (Found = 0) or (Problems <> nil) then 1 else 0);
+end;
+
 { lumi dbg slim <file> ...: each debug file slimmed, its size before and after }
 procedure DbgCommand;
 begin
+  if (LowerCase(ParamStr(2)) = 'lines') and (ParamCount > 3) then
+    WriteReportLines;
   if (LowerCase(ParamStr(2)) <> 'slim') or (ParamCount < 3) then
   begin
-    WriteLn('usage: lumi dbg slim <file.dbg> ...');
+    WriteLn('usage: lumi dbg slim <file.dbg|program> ... | lumi dbg lines <report.txt> <file.dbg> ...');
     Halt(2);
   end;
   var Failed := False;
   for var Index := 3 to ParamCount do
   begin
     var Before, After: Int64;
-    if SlimDebugFile(ParamStr(Index), Before, After) then
+    var IsSlim := False;
+    if IsElfFile(ParamStr(Index)) then
+    begin
+      Before := TFile.GetSize(ParamStr(Index));
+      IsSlim := SlimElf(ExpandFileName(ParamStr(Index)));
+      After := TFile.GetSize(ParamStr(Index));
+    end
+    else
+      IsSlim := SlimDebugFile(ParamStr(Index), Before, After);
+    if IsSlim then
       WriteLn(Format('%s: %d -> %d', [ParamStr(Index), Before, After]))
     else
     begin
@@ -1716,8 +1897,8 @@ end;
   platform's code writes }
 procedure IndexRtl(AOut: TStrings);
 const
-  Names: array[0..26] of string = ('SysUtils', 'Classes', 'Types', 'TypInfo', 'Rtti', 'Generics.Defaults',
-    'Generics.Collections', 'Math', 'SyncObjs', 'System.Threading', 'Contnrs', 'Variants',
+  Names: array[0..27] of string = ('SysUtils', 'Classes', 'Types', 'TypInfo', 'Rtti', 'Generics.Defaults',
+    'Generics.Collections', 'System.Generics.Concurrent', 'Math', 'SyncObjs', 'System.Threading', 'Contnrs', 'Variants',
     'System.IniFiles', 'System.DateUtils', 'System.StrUtils', 'System.IOUtils', 'System.Diagnostics', 'System.TimeSpan',
     'System.RegularExpressions', 'System.Masks', 'System.MaskUtils', 'System.Zip', 'System.ZLib', 'System.Character', 'System.AnsiStrings',
     'System.Win.Registry', 'System.Win.ComObj');
@@ -2024,7 +2205,7 @@ function BuildControls: Boolean;
 begin
   { line tables only, in a file of its own (as rtl.cfg for the RTL): the error window's file and line. Full DWARF
     does not link a package holding a threadvar (docs\compiler-backlog.md, FPC_THREADVAR_RELOCATE) }
-  var Profile: TStringArray := ['@' + PlatformDir + 'source\net\net.cfg', '-gw3', '-goDWARFLINETABLESONLY', '-Xg'];
+  var Profile: TStringArray := ['@' + PlatformDir + 'source\net\net.cfg', '-gw3', '-goDWARFLINETABLESONLY'];
   var Lines := TStringList.Create;
   try
     Lines.LoadFromFile(PlatformDir + 'source\vcl\vcl.cfg');
@@ -2088,7 +2269,7 @@ end;
   knows by their interfaces), and a package is linked again when a unit of its own was compiled or a package it
   requires was linked. Another key, or lumi lib --all: everything from nothing, as before. }
 const
-  LibBuildVersion = '1';   { raise when lumi lib builds another way }
+  LibBuildVersion = '2';   { raise when lumi lib builds another way }
   LibKeyFile = 'lib.key';
 
 var
@@ -2281,7 +2462,7 @@ begin
   end;
   Result := Compile(Driver, AOptions, LibDir, LibDir, APaths, False);
   if Result and PackageStale(AFpk) then
-    Result := Compile(AFpk, ['-WB' + ABase, '-Xg'] + AOptions, LibDir, LibDir, APaths, False);
+    Result := Compile(AFpk, ['-WB' + ABase] + AOptions, LibDir, LibDir, APaths, False);
   DeleteFile(Driver);
 end;
 
@@ -2335,7 +2516,7 @@ begin
     Delphi-named wrapper (Winapi.Windows, source\rtl\win) }
   { Winapi.Windows (and the other Winapi.* units FPC's units use in place of its windows unit) were built with
     the RTL above, in lib\win64\rtl: built again here they would be a second unit of the same name }
-  Result := Compile(RtlDir + '\rtlwin.fpk', ['-WB' + PackageBase('rtlwin'), '-Xg'], LibDir, LibDir, [LibDir, RtlDir], False);
+  Result := Compile(RtlDir + '\rtlwin.fpk', ['-WB' + PackageBase('rtlwin')], LibDir, LibDir, [LibDir, RtlDir], False);
   if not Result then
     Exit;
   { order: contained units without -FP, then the package, then the next one }
@@ -2358,7 +2539,7 @@ begin
           Break;
         end;
   if Result then
-    Result := Compile(RtlDir + '\rtl.fpk', ['-WB' + PackageBase('rtl'), '-Xg', '@' + NetDir + '\net.cfg'],
+    Result := Compile(RtlDir + '\rtl.fpk', ['-WB' + PackageBase('rtl'), '@' + NetDir + '\net.cfg'],
       LibDir, LibDir, [LibDir, NetDir, PlatformDir + 'source\system', RtlDir], False);
   { the Windows-only units over rtl (registry, COM, the shell's interfaces): built with the RTL above, but for the
     platform's own beside them (source\system), first, as rtl.fpk's }
@@ -2368,7 +2549,7 @@ begin
         Result := Compile(PlatformDir + 'source\system\' + U + '.pas', ['@' + NetDir + '\net.cfg'], LibDir, LibDir,
           [NetDir, PlatformDir + 'source\system', RtlDir, LibDir], False);
   if Result then
-    Result := Compile(RtlDir + '\rtlwinx.fpk', ['-WB' + PackageBase('rtlwinx'), '-Xg'], LibDir, LibDir, [LibDir, RtlDir], False);
+    Result := Compile(RtlDir + '\rtlwinx.fpk', ['-WB' + PackageBase('rtlwinx')], LibDir, LibDir, [LibDir, RtlDir], False);
   { the database runtime (Delphi's dbrtl): the Data.* units of source\rtl\data, built with the RTL above }
   { (the platform's own units beside dbrtl.fpk, Data.JsonDataSet: built first as the rtl.fpk's are, with SC's
     naming of the RTL - net.cfg - a unit first built inside the package's compile ends in an internal error) }
@@ -2385,7 +2566,7 @@ begin
         Result := Compile(RtlDir + '\' + U + '.pas', ['@' + NetDir + '\net.cfg'], LibDir, LibDir,
           [NetDir, PlatformDir + 'source\system', RtlDir, RtlDir + '\data', LibDir], False);
   if Result then
-    Result := Compile(RtlDir + '\dbrtl.fpk', ['-WB' + PackageBase('dbrtl'), '-Xg'], LibDir, LibDir, [LibDir, RtlDir, RtlDir + '\data'],
+    Result := Compile(RtlDir + '\dbrtl.fpk', ['-WB' + PackageBase('dbrtl')], LibDir, LibDir, [LibDir, RtlDir, RtlDir + '\data'],
       False);
   end;   { not LibIncremental: the RTL, rtlwin, rtl, rtlwinx, dbrtl }
   { the database components (source\data's Data.Sql.*, SC's) }
@@ -2417,7 +2598,7 @@ begin
     Result := Compile(PlatformDir + 'source\system\System.RipGrep.pas', [], LibDir, LibDir,
       [LibDir, PlatformDir + 'source\system', RtlDir], False);
   if Result then
-    Result := Compile(RtlDir + '\ripgrep.fpk', ['-WB' + PackageBase('ripgrep'), '-Xg'], LibDir, LibDir,
+    Result := Compile(RtlDir + '\ripgrep.fpk', ['-WB' + PackageBase('ripgrep')], LibDir, LibDir,
       [LibDir, PlatformDir + 'source\system', RtlDir], False);
   end;   { not LibIncremental: compress, ripgrep }
   { recording and playing speech (System.Audio over lumiaudio.dll) }
@@ -2469,7 +2650,7 @@ begin
       Result := Compile(TestingDir + '\' + U + IfThen(FileExists(TestingDir + '\' + U + '.pp'), '.pp', '.pas'), [],
         LibDir, LibDir, [TestingDir, LibDir], False);
   if Result then
-    Result := Compile(TestingDir + '\testing.fpk', ['-WB' + PackageBase('testing'), '-Xg'], LibDir, LibDir, [TestingDir, LibDir], False);
+    Result := Compile(TestingDir + '\testing.fpk', ['-WB' + PackageBase('testing')], LibDir, LibDir, [TestingDir, LibDir], False);
   end;
   { design time: each run-time package's registration for a design host's palette, its units then the package
     (image bases from 180000000 up, 16 MB apart) }
@@ -2486,8 +2667,7 @@ begin
         Result := Compile(DesignDir + '\' + U + '.pas', ['-gw3', '-goDWARFLINETABLESONLY'], LibDir, LibDir,
           [LibDir, DesignDir], False);
     if Result then
-      Result := Compile(DesignDir + '\' + P + '.fpk', ['-WB' + IntToHex(DesignBase, 9), '-gw3', '-goDWARFLINETABLESONLY',
-        '-Xg'], LibDir, LibDir, [LibDir, DesignDir], False);
+      Result := Compile(DesignDir + '\' + P + '.fpk', ['-WB' + IntToHex(DesignBase, 9), '-gw3', '-goDWARFLINETABLESONLY'], LibDir, LibDir, [LibDir, DesignDir], False);
     Inc(DesignBase, PLACE_STEP);
   end;
   if not Result then
@@ -2571,14 +2751,12 @@ begin
       AddDiag(LibDir + FplName(P), 0, 0, 'error', 'LUMI0007', 'cannot move the package to ' + RedistDir);
       Exit(False);
     end;
-    { its debug information (-Xg: a file of its own, linked from the package - the error window's file and
-      line); beside it, and in bin (the installer takes bin's) }
-    if FileExists(LibDir + ChangeFileExt(FplName(P), '.dbg')) then
+    { its debug information is in it, compressed: the error window's file and line (lumi dbg slim) }
+    var Before, After: Int64;
+    if not SlimDebugFile(RedistDir + FplName(P), Before, After) then
     begin
-      RenameFile(LibDir + ChangeFileExt(FplName(P), '.dbg'), RedistDir + ChangeFileExt(FplName(P), '.dbg'));
-      { without the symbol table and .debug_frame nothing reads (lumi dbg slim) }
-      var Before, After: Int64;
-      SlimDebugFile(RedistDir + ChangeFileExt(FplName(P), '.dbg'), Before, After);
+      AddDiag(RedistDir + FplName(P), 0, 0, 'error', 'LUMI0007', 'its debug information was not made smaller');
+      Exit(False);
     end;
   end;
   if LibIncremental then
@@ -2615,8 +2793,8 @@ begin
       WriteLn(ErrOutput, 'lib: ', RuntimeDir + FplName(P), ' not replaced (in use - close the program running on bin)');
       Result := False;
     end;
-    if FileExists(RedistDir + ChangeFileExt(FplName(P), '.dbg')) then
-      CopyFile(PChar(RedistDir + ChangeFileExt(FplName(P), '.dbg')), PChar(RuntimeDir + ChangeFileExt(FplName(P), '.dbg')), False);
+    { one of an earlier library, whose packages had theirs apart: lumidbg would read it instead of the package }
+    DeleteFile(RuntimeDir + ChangeFileExt(FplName(P), '.dbg'));
   end;
   CopyNativeLibraries(RuntimeDir);
   if Result and not LibIncremental then
@@ -2877,6 +3055,12 @@ begin
     if not RenameFile(LibDir + FplName(Package), RedistDir + FplName(Package)) then
     begin
       AddDiag(LibDir + FplName(Package), 0, 0, 'error', 'LUMI0007', 'cannot move the package to ' + RedistDir);
+      Exit(False);
+    end
+    { before its stamp: objcopy leaves that out }
+    else if not SlimElf(RedistDir + FplName(Package)) then
+    begin
+      AddDiag(RedistDir + FplName(Package), 0, 0, 'error', 'LUMI0007', 'its debug information was not made smaller');
       Exit(False);
     end;
   if not StampPlatformPackages(TargetPackages, TargetPackages) or not CheckDuplicateUnits(TargetPackages) or not CheckNoWindowsUnits(TargetPackages) then
@@ -3179,6 +3363,8 @@ begin
       Result := False;
     end;
   end;
+  for var Name in Names do
+    Result := Result and SlimElf(RedistDir + FplName(Name));
   var All := TargetPackages;
   for var Package in AddedPackages do
     All := All + [Package.Name];
@@ -3236,7 +3422,7 @@ begin
     if not BuildPackage(Package.Source, Package.ImageBase, ['@' + PlatformDir + 'source\net\net.cfg'],
       TStringArray([LibDir, ExcludeTrailingPathDelimiter(ExtractFilePath(Package.Source))]) + TStringArray(Added.Paths)) then
       Exit(False);
-    for var Extension in ['.fpl', '.dbg'] do
+    for var Extension in ['.fpl'] do
     begin
       var FileName := ChangeFileExt(FplName(Package.Name), Extension);
       if FileExists(LibDir + FileName) and not RenameFile(LibDir + FileName, RedistDir + FileName) then
@@ -3246,9 +3432,7 @@ begin
       end;
     end;
     var Before, After: Int64;
-    var DebugFile := RedistDir + ChangeFileExt(FplName(Package.Name), '.dbg');
-    if FileExists(DebugFile) then
-      SlimDebugFile(DebugFile, Before, After);
+    SlimDebugFile(RedistDir + FplName(Package.Name), Before, After);
     Names := Names + [Package.Name];
   end;
   for var Package in AddedPackages do
@@ -3267,7 +3451,7 @@ begin
   for var Package in Added.Packages do
   begin
     Result := CheckPackageImports(RedistDir + FplName(Package.Name), [RedistDir]) and Result;
-    for var Extension in ['.fpl', '.dbg'] do
+    for var Extension in ['.fpl'] do
     begin
       var FileName := ChangeFileExt(FplName(Package.Name), Extension);
       if FileExists(RedistDir + FileName) and
@@ -3568,7 +3752,7 @@ begin
     ' scopes=' + string.Join(',', UnitScopes) + ' O=' + IntToStr(ProjectOptimization) +
     ' checks=' + BoolToStr(ProjectRangeChecks, True) + BoolToStr(ProjectOverflowChecks, True) +
     BoolToStr(ProjectIOChecks, True) + BoolToStr(ProjectStackChecks, True) + BoolToStr(ProjectAssertions, True) +
-    ' debug=' + BoolToStr(ProjectDebugInfo or ProjectReportExceptions, True) +
+    ' debug=' + BoolToStr(ProjectDebugInfo, True) + BoolToStr(ProjectStripSymbols and not ProjectReportExceptions, True) +
     ' packages=' + BoolToStr(ProjectRuntimePackages, True);
   { the interface of the packages of its own }
   for var Package in UsedPackages do
@@ -3657,6 +3841,22 @@ begin
   end;
 end;
 
+var
+  TakenFiles: TSourceFiles;
+  TakenFilesCache: string;
+
+{ what the project's sources take in beside units, remembered with the compiled units }
+function SourceFiles: TSourceFiles;
+begin
+  if TakenFilesCache <> DcuDir then
+  begin
+    TakenFiles.Free;
+    TakenFiles := TSourceFiles.Create(DcuDir + 'sources.txt');
+    TakenFilesCache := DcuDir;
+  end;
+  Result := TakenFiles;
+end;
+
 procedure PrepareDcu(const ASourceDirs: array of string);
 var
   StampFile, Old, D, F, Embedded, Ppu: string;
@@ -3706,6 +3906,9 @@ begin
       finally
         FindClose(SR);
       end;
+    var Folders: TArray<string> := nil;
+    for D in ASourceDirs do
+      Folders := Folders + [D];
     for D in ASourceDirs do
       if FindFirst(IncludeTrailingPathDelimiter(D) + '*.pas', faAnyFile, SR) = 0 then
       try
@@ -3719,14 +3922,14 @@ begin
             DeleteFile(Ppu);
             Continue;
           end;
-          L.LoadFromFile(F, TEncoding.UTF8);
-          for Embedded in UnitFiles(F, L) do
+          for Embedded in SourceFiles.FilesOf(F, Folders) do
             if FileExists(Embedded) and (FileTime(Embedded) > FileTime(Ppu)) then
               DeleteFile(Ppu);
         until FindNext(SR) <> 0;
       finally
         FindClose(SR);
       end;
+    SourceFiles.Save;
   finally
     L.Free;
   end;
@@ -3965,7 +4168,11 @@ begin
   ProjectImageBase := Trim(JStr(Project, 'imageBase')).Replace('$', '').Replace('0x', '', [rfIgnoreCase]);
   ProjectMapFile := JFlag(Project, 'mapFile', False);
   ProjectStripSymbols := JFlag(Project, 'stripSymbols', False);
+  { a package's units come without the platform's, and the IDE loads it as it is }
+  ProjectDebugFile := not ProjectStripSymbols and not IsPackageFileName(JStr(Project, 'main')) and
+    JFlag(Project, 'debugFile', False);
   ProjectStackSize := JNumber(Project, 'stackSize', 0);
+  ProjectRunFolder := JStr(Project, 'runFolder');
   ProjectRuntimePackages := JFlag(Project, 'runtimePackages', False);
   { Delphi's output directory: where the program (and the files it reads beside it) goes - out\ when not set; the
     units stay in out\dcu. $(CONFIG) is the build configuration (Delphi's .\$(Platform)\$(Config)) }
@@ -4145,6 +4352,21 @@ begin
   end;
 end;
 
+{ a source with a fix in it written; False, said why, when its encoding cannot hold the new text or it cannot be written }
+function WriteFixed(const AFile, AText: string; ABom: Boolean): Boolean;
+begin
+  try
+    WriteSource(AFile, AText, ABom);
+    Result := True;
+  except
+    on E: Exception do
+    begin
+      Say('  not fixed: ' + E.Message);
+      Result := False;
+    end;
+  end;
+end;
+
 { Apply the fixes the last build reported (add or remove a uses entry).  Returns how many were applied. }
 function ApplyFixes: Integer;
 var
@@ -4175,7 +4397,8 @@ begin
           Text := ApplyEdit(Text, E);
           What := What + ', ' + D.FixUnit + ' to uses';
         end;
-        WriteSource(UnitPath, Text, Bom);
+        if not WriteFixed(UnitPath, Text, Bom) then
+          Continue;
         { compiled again for sure: within the same second as its .ppu the compiler would keep it }
         DeleteFile(DcuDir + ChangeFileExt(ExtractFileName(UnitPath), '.ppu'));
         Applied.Add(ExtractFileName(UnitPath) + ': ' + What);
@@ -4204,7 +4427,8 @@ begin
         end;
         if not Ok then
           Continue;
-        WriteSource(Target, ApplyEdit(Text, E), Bom);
+        if not WriteFixed(Target, ApplyEdit(Text, E), Bom) then
+          Continue;
         DeleteFile(DcuDir + ChangeFileExt(ExtractFileName(Target), '.ppu'));
         Applied.Add(ExtractFileName(Target) + ': ' + What);
         Say('  fix ' + ExtractFileName(Target) + ': ' + What);
@@ -5119,23 +5343,13 @@ end;
 { A build whose inputs have not changed since the last one that succeeded is not run again (Delphi's Compile: the
   compiler would still compile the program and link it - 2 s on a 200-unit project, docs\bench-delphi-2026-12-07.md).
   The inputs: lumi, the compiler and the platform library (LibStamp), the configuration files, the project's options
-  and configuration, every file in the project's folders, the folders of the main file and of the units named with a file among them. The output
+  and configuration, every file in the project's folders, the folders of the main file and of the units named with a file among them,
+  and the files the sources there include, embed or link from any other folder (LumiSourceFiles). The output
   too: another configuration's build (debug, release) writes the same file. "lumi rebuild" builds everything again.
   Recorded in the units' folder (uptodate.json) with the build's diagnostics, which a skipped build reports again. }
 
 const
   UpToDateFile = 'uptodate.json';
-
-function FileStamp(const AFile: string): string;
-begin
-  var Attributes: TWin32FileAttributeData;
-  if not GetFileAttributesExW(PWideChar(UnicodeString(AFile)), GetFileExInfoStandard, @Attributes) then
-    Exit(AFile + '|-');
-
-  var Size := Int64(Attributes.nFileSizeHigh) shl 32 or Attributes.nFileSizeLow;
-  var Written := Int64(Attributes.ftLastWriteTime.dwHighDateTime) shl 32 or Attributes.ftLastWriteTime.dwLowDateTime;
-  Result := AFile + '|' + IntToStr(Size) + '|' + IntToStr(Written);
-end;
 
 { "versionInfo" as this build has it: its configuration's, else the project's; nil there is none }
 function VersionInfoIn(ARoot: TJsonObject): TJsonObject;
@@ -5216,7 +5430,7 @@ begin
     Lines.Add(FileStamp(PlatformDir + 'platform.cfg'));
     Lines.Add('target=' + TargetNames[Target]);
     Lines.Add(FileStamp(IncludeTrailingPathDelimiter(GetEnvironmentVariable('LOCALAPPDATA')) + 'Lumi\lumiStudio\options.json'));
-    Lines.Add('config=' + ConfigName + ' debug=' + BoolToStr(ProjectDebugInfo, True));
+    Lines.Add('config=' + ConfigName + ' debug=' + BoolToStr(ProjectDebugInfo, True) + ' file=' + BoolToStr(ProjectDebugFile, True));
     { the packages of its own: as they are now (they are built before) }
     for var Package in if IsPackageFileName(AMain) then UsedPackages else OwnPackages do
       Lines.Add(Format('%s linked=%s %s', [FileStamp(OutDir + FplName(Package.Name)), BoolToStr(Package.Linked, True),
@@ -5258,6 +5472,12 @@ begin
       if Folders.IndexOf(MainFolder) < 0 then
         Folders.Add(MainFolder);
 
+      { what the sources take in from elsewhere, each once }
+      var Taken := autofree TStringList.Create;
+      Taken.CaseSensitive := False;
+      Taken.Sorted := True;
+      Taken.Duplicates := dupIgnore;
+      var Paths: TArray<string> := Folders.ToStringArray;
       for var Folder in Folders do
       begin
         var Found: TSearchRec;
@@ -5266,12 +5486,22 @@ begin
           repeat
             if ((Found.Attr and faDirectory) = 0) and ((CountedFile = '') or
               not SameText(ExpandFileName(IncludeTrailingPathDelimiter(Folder) + Found.Name), CountedFile)) then
-              Files.Add(FileStamp(IncludeTrailingPathDelimiter(Folder) + Found.Name));
+            begin
+              var FileName := IncludeTrailingPathDelimiter(Folder) + Found.Name;
+              Files.Add(FileStamp(FileName));
+              if IsPascalSource(FileName) then
+                for var Named in SourceFiles.FilesOf(FileName, Paths) do
+                  if Folders.IndexOf(ExtractFileDir(Named)) < 0 then
+                    Taken.Add(Named);
+            end;
           until FindNext(Found) <> 0;
         finally
           FindClose(Found);
         end;
       end;
+
+      for var Named in Taken do
+        Files.Add(FileStamp(Named));
 
       { "resources" may be from any folder }
       if Project.Types['resources'] = jdtArray then
@@ -5309,9 +5539,15 @@ begin
       'fixFile', Diagnostic.FixFile, 'candidates', string.Join(',', Diagnostic.Candidates)]));
 end;
 
+{ the .dbg beside the program this build makes; '' when it makes none }
+function DebugFileStamp(const AProgram: string): string;
+begin
+  Result := if ProjectDebugFile then FileStamp(ChangeFileExt(AProgram, '.dbg')) else '';
+end;
+
 procedure SaveUpToDate(const AInputs: string);
 begin
-  var Record_ := JsonObjectOf(['inputs', AInputs, 'output', FileStamp(OutputExe)]);
+  var Record_ := JsonObjectOf(['inputs', AInputs, 'output', FileStamp(OutputExe), 'debugFile', DebugFileStamp(OutputExe)]);
   try
     Record_.A['diagnostics'] := DiagnosticsJson;
     ForceDirectories(DcuDir);
@@ -5349,7 +5585,7 @@ begin
     if Bar = 0 then
       Exit;
     var SavedExe := Copy(Output, 1, Bar - 1);
-    if FileStamp(SavedExe) <> Output then
+    if (FileStamp(SavedExe) <> Output) or (Saved.S['debugFile'] <> DebugFileStamp(SavedExe)) then
       Exit;
 
     OutputExe := SavedExe;
@@ -5798,10 +6034,59 @@ begin
   end;
 end;
 
+var
+  { the file that says this process builds into BuildDir; 0 when it does not }
+  BuildMark: THandle = 0;
+
+{ Waits until no other lumi builds into BuildDir, and keeps others out until LeaveBuild or the end of this process: two at
+  once would take each other's half-written files. Nothing when this process is in already. Where the folder cannot hold
+  the mark the build goes on, and says what is wrong. Raises when the other does not end }
+procedure EnterBuild;
+const
+  LongestWait = 30 * 60 * 1000;
+begin
+  if BuildMark <> 0 then
+    Exit;
+  ForceDirectories(BuildDir);
+  var Started: UInt64 := 0;
+  repeat
+    { not inherited by what is started, and gone with this process however it ends }
+    var Mark := CreateFileW(PWideChar(UnicodeString(BuildDir + 'build.lock')), GENERIC_WRITE, 0, nil, CREATE_ALWAYS,
+      FILE_ATTRIBUTE_TEMPORARY or FILE_FLAG_DELETE_ON_CLOSE, 0);
+    if Mark <> INVALID_HANDLE_VALUE then
+    begin
+      BuildMark := Mark;
+      Exit;
+    end;
+    var Reason := GetLastError;
+    { a mark that is just going is refused as "access denied" }
+    if (Reason <> ERROR_SHARING_VIOLATION) and ((Reason <> ERROR_ACCESS_DENIED) or ((Started <> 0) and
+      (GetTickCount64 - Started > 5000))) then
+      Exit;
+    if Started = 0 then
+    begin
+      Started := GetTickCount64;
+      if Reason = ERROR_SHARING_VIOLATION then
+        Say('  another build of this project runs: waiting for it');
+    end
+    else if GetTickCount64 - Started > LongestWait then
+      raise Exception.Create('another build of this project runs and does not end: ' + BuildDir);
+    Sleep(50);
+  until False;
+end;
+
+procedure LeaveBuild;
+begin
+  if BuildMark <> 0 then
+    CloseHandle(BuildMark);
+  BuildMark := 0;
+end;
+
 function Build: Boolean;
 var
   Main, P: string;
 begin
+  EnterBuild;
   Main := ProjectDir + JStr(Project, 'main');
   OutputExe := OutDir + ChangeFileExt(ExtractFileName(Main), if Target = btLinux64 then '' else '.exe');
   { a library (an IDE plugin, say) makes a .dll; a package (a .fpk: components for the IDE) a .fpl }
@@ -5943,6 +6228,13 @@ begin
         Exit(False);
     end;
   end;
+  if StopRunning and not SyntaxOnly then
+    for var Id in RunningFrom(OutputExe) do
+      if TProcess.Kill(Id) then
+      begin
+        Say('  stopped ' + ExtractFileName(OutputExe) + ' (process ' + IntToStr(Id) + ')');
+        WaitForProcess(Id);
+      end;
   Say('  compile ' + ExtractFileName(Main));
   var Compiled: Boolean;
   StreamCompiler := ProgressMode;
@@ -5972,6 +6264,8 @@ begin
           AddDiag(Main, 0, 0, 'error', 'LUMI0002', if FileExists(OutputExe) then OutputExe +
             ' is not replaced: a running program has it open' else 'no ' + DcuDir + ExtractFileName(OutputExe));
       end;
+      if Compiled then
+        SlimBuilt(OutputExe);
       { its binary interface and the one of each package it was built against (bin's): the IDE loads it only on
         the same ones (LumiAbi) }
       if Compiled then
@@ -5996,6 +6290,8 @@ begin
       if OwnExtension <> '' then
         FormsArgs := FormsArgs + ['-vm2042'];
       Compiled := Compile(Main, (if FileExists(DcuDir + 'LumiResources.pas') then ['-Fu' + DcuDir] else []) + FormsArgs, OutDir, DcuDir, SourcePaths, True) and CheckLoadedUnits(Main);
+      if Compiled then
+        SlimBuilt(CompiledFile);
     end;
     if Compiled and not SyntaxOnly and not SameText(CompiledFile, OutputExe) then
     begin
@@ -6010,7 +6306,11 @@ begin
   end;
   Phase('compile');
   if not Compiled then
+  begin
+    if not SyntaxOnly and (RunningFrom(OutputExe) <> nil) then
+      AddDiag(Main, 0, 0, 'error', 'LUMI0002', OutputExe + ' is not replaced: it is running (lumi build --stop-running ends it first)');
     Exit(False);
+  end;
   { a warning the project makes an error (warningsAsErrors): the compiler built, the build fails }
   if ErrorCount > 0 then
     Exit(False);
@@ -6122,6 +6422,8 @@ var
   O: TJsonObject;
 begin
   Result := Build;
+  { a test may take long, and may build this project itself }
+  LeaveBuild;
   if not Result then
     Exit;
   ServerSrc := JStr(Project, 'testServer');
@@ -6389,6 +6691,8 @@ begin
   var RanNames: TArray<string> := nil;
 
   Result := Build;
+  { a test may take long, and may build this project itself }
+  LeaveBuild;
   if not Result then
     Exit;
   var Timeout := if TestTimeout >= 0 then TestTimeout else TestTimeoutOf(ProjectDir);
@@ -7569,6 +7873,8 @@ begin
           E.O['fix'] := JsonObjectOf(['addField', D.FixField, 'type', D.FixType, 'unit', D.FixUnit, 'class', D.FixClass])
         else if D.FixRenameKey <> '' then
           E.O['fix'] := JsonObjectOf(['renameKey', D.FixRenameKey, 'key', D.FixOldKey]);
+        if not E.Contains('fix') and (AdviceFor(D.Code) <> '') then
+          E.S['advice'] := AdviceFor(D.Code);
         if Length(D.Candidates) > 0 then
           for var Candidate in D.Candidates do
             E.A['candidates'].Add(Candidate);
@@ -9998,6 +10304,140 @@ end;
 
 { ---- lumi format: the sources' white space (Insight.Format, .formatter.json) ---- }
 
+{ the processes whose program is AFile }
+function RunningFrom(const AFile: string): TArray<Cardinal>;
+begin
+  Result := nil;
+  for var Found in TProcess.ListByName(ExtractFileName(AFile)) do
+  begin
+    var Info: TProcInfo;
+    if TProcess.Find(Found.Pid, Info) and SameText(Info.Path, ExpandFileName(AFile)) then
+      Result := Result + [Found.Pid];
+  end;
+end;
+
+{ until the process is gone and its file free, ten seconds at most }
+procedure WaitForProcess(AId: Cardinal);
+begin
+  var Started := GetTickCount64;
+  var Info: TProcInfo;
+  while TProcess.Find(AId, Info) and (GetTickCount64 - Started < 10000) do
+    Sleep(50);
+end;
+
+{ what the design host says of the files AArguments name, as diagnostics }
+procedure DesignHostCheck(const ACommand: string; const AFiles: TStringArray);
+begin
+  if AFiles = nil then
+    Exit;
+  var Args: array of string := [ACommand];
+  for var Name in AFiles do
+    Args := Args + [Name];
+  Args := Args + ['--json'];
+  var Said: string;
+  RunTool(ExtractFilePath(ParamStr(0)) + 'lumidesign.exe', Args, ProjectDir, Said);
+  var IsRead := False;
+  for var Line in Said.Split([#10]) do
+    if Line.TrimLeft.StartsWith('{') then
+    begin
+      var Doc := autofree ParseJsonObject(Line.Trim);
+      if Doc = nil then
+        Continue;
+      IsRead := True;
+      var List := Doc.A['diagnostics'];
+      for var I := 0 to List.Count - 1 do
+      begin
+        var Item := List.O[I];
+        AddDiag(ExpandFileName(Item.S['file']), Item.I['line'], Item.I['column'], Item.S['severity'], Item.S['code'],
+          Item.S['message']);
+      end;
+    end;
+  if not IsRead then
+    AddDiag(ProjectDir, 0, 0, 'warning', 'LUMI0000', 'the ' + ACommand + ' of the design host gave no answer: ' + Said.Trim);
+end;
+
+{ lumi check: what lumi format --check (of the Pascal sources), uses --check, terms check, form check and report check
+  say of the project, beside the compiler and the inspections. The layout of .form files is not looked at: the designer's
+  way depends on measured sizes, and a form written by hand is rarely it. What is a matter of form is a warning here: the check fails for
+  what is wrong, not for how it is written }
+procedure CheckStatically;
+begin
+  var Top := ExcludeTrailingPathDelimiter(ProjectDir);
+  var Sources := ProjectSources;
+
+  for var Name in Sources do
+  begin
+    var Options := TFormatOptions.Default;
+    var Settings := FormatterFileFor(Name, Top);
+    var Line: Integer;
+    if ((Settings = '') or FormatOptionsFromFile(Settings, Options)) and
+      (FormatSourceFile(Name, Options, False, Line) = foFormatted) then
+      AddDiag(Name, Line, 1, 'warning', 'LUMI0070', 'not formatted: lumi format does it');
+  end;
+
+  var Graph := UnitGraphOfFiles(Sources);
+  for var I := 0 to High(Graph.Groups) do
+  begin
+    var Cycle := Graph.ShortestCycle(I);
+    var Use: TUnitUse;
+    Graph.FindUse(Cycle[0], Cycle[1], Use);
+    AddDiag(Graph.Units[Cycle[0]].FileName, Use.Line, Use.Column, 'warning', 'LUMI0051',
+      'units use each other in a circle: ' + CycleText(Graph, Cycle));
+  end;
+
+  var Files := autofree TStringList.Create;
+  FindSources(Top, True, Files);
+  FindFilesBelow(Top, '*.lang', Files);
+  FindFilesBelow(Top, '*.form', Files);
+  Files.Sort;
+  LumiGlossaryFile := ShippedGlossary;
+  var Texts := 0;
+  var Glossaries: TArray<TGlossary>;
+  for var Hit in CheckTerms(Files.ToStringArray, Top, ShippedGlossary, False, nil, Texts, Glossaries) do
+    AddDiag(Hit.FileName, Hit.Line, Hit.Column, 'warning', 'LUMI4100',
+      Hit.Finding.Message + (if Hit.Place <> '' then ' [' + Hit.Place + ']' else ''));
+
+  var Forms := autofree TStringList.Create;
+  FindFilesBelow(Top, '*.form', Forms);
+  if (Forms.Count > 0) and (Target = btWin64) then
+  begin
+    DesignHostCheck('formcheck', Forms.ToStringArray);
+  end;
+  var Reports := autofree TStringList.Create;
+  FindFilesBelow(Top, '*.lumireport', Reports);
+  if Target = btWin64 then
+    DesignHostCheck('reportcheck', Reports.ToStringArray);
+end;
+
+{ the .form files among AForms that are not in the way the designer writes them; AWrite: written so. A form with errors
+  is left as it is (lumi form check says what is wrong) }
+function FormsToFormat(const AForms: TStringArray; AWrite: Boolean): TStringArray;
+const
+  Marker = ': not in the one way';
+begin
+  Result := nil;
+  if AForms = nil then
+    Exit;
+  var Host := ExtractFilePath(ParamStr(0)) + 'lumidesign.exe';
+  var Args: array of string := ['fmt'];
+  for var Name in AForms do
+    Args := Args + [Name];
+  Args := Args + ['--check'];
+  var Said: string;
+  RunTool(Host, Args, GetCurrentDir, Said);
+  for var Line in Said.Split([#10]) do
+    if Pos(Marker, Line) > 0 then
+      Result := Result + [Copy(Line, 1, Pos(Marker, Line) - 1).Trim];
+  if AWrite and (Result <> nil) then
+  begin
+    Args := ['fmt'];
+    for var Name in Result do
+      Args := Args + [Name];
+    Args := Args + ['--write'];
+    RunTool(Host, Args, GetCurrentDir, Said);
+  end;
+end;
+
 { lumi format [project folder | folder | file]: the IDE's Format Project Sources; --check writes nothing, a source not
   formatted is an error }
 function FormatCommand: Boolean;
@@ -10037,7 +10477,36 @@ begin
     end;
   end;
 
+  var Forms: TStringArray := nil;
+  if FileExists(Target) then
+  begin
+    if SameText(ExtractFileExt(Target), '.form') then
+    begin
+      Forms := [Target];
+      Sources := nil;
+    end;
+  end
+  else
+  begin
+    var Found := autofree TStringList.Create;
+    FindFilesBelow(Target, '*.form', Found);
+    Found.Sort;
+    Forms := Found.ToStringArray;
+  end;
+
   var Counts: array[TFormatOutcome] of Integer := [0, 0, 0, 0];
+  for var Name in FormsToFormat(Forms, not PackageCheck) do
+  begin
+    Inc(Counts[foFormatted]);
+    { a warning: the designer's way depends on measured sizes, and a form written by hand is rarely it - a CI's
+      format --check does not fail for it }
+    if PackageCheck then
+      AddDiag(Name, 1, 1, 'warning', 'LUMI0070', 'not as the designer writes it: lumi format does it')
+    else if JsonOut then
+      Applied.Add(Name)
+    else
+      WriteLn('  formatted ', Name);
+  end;
   for var Name in Sources do
   begin
     var Options := TFormatOptions.Default;
@@ -10543,6 +11012,18 @@ end;
 
 { lumi new <Name> [folder] [--kind=app|console|test | --template=id]: the project in folder\Name (folder: the current
   one) }
+{ the forms lumi new and add have made, written as the designer writes them: a template's label sizes are of its
+  placeholders, not of the texts put in. Left as made where there is no design host }
+procedure TidyNewForms(const AForms: TStringArray);
+begin
+  try
+    FormsToFormat(AForms, True);
+  except
+    on E: Exception do
+      ;
+  end;
+end;
+
 { lumi new --with=ci: the workflow of the repository the new project is in; one there is the user's and stays }
 procedure WriteCiWorkflow(const AFolder: string);
 begin
@@ -10558,12 +11039,26 @@ begin
   WriteLn('new: ', Workflow);
 end;
 
+{ ends a command that could not do what it was asked: exit 1 and why, with --json as a diagnostic }
+procedure FailCommand(const ACommand, AProblem: string);
+begin
+  if JsonOut then
+  begin
+    AddDiag('', 0, 0, 'error', 'LUMI0014', AProblem);
+    Report(ACommand, False);
+  end
+  else
+    WriteLn(ACommand, ': ', AProblem);
+  Halt(1);
+end;
+
 procedure NewCommand;
 begin
   var Name := '';
   var Parent := '';
   var Kind := '';
   var TemplateId := '';
+  var StyleId := '';
   var WithParts := '';
   var List := False;
   var Json := False;
@@ -10579,6 +11074,8 @@ begin
       Kind := Value
     else if Argument.StartsWith('--template=') then
       TemplateId := Value
+    else if Argument.StartsWith('--style=') then
+      StyleId := Value
     else if Argument.StartsWith('--with=') then
       WithParts := WithParts + ',' + LowerCase(Value)
     else if Argument.StartsWith('--title=') then
@@ -10594,7 +11091,10 @@ begin
     else if Argument = '--list' then
       List := True
     else if Argument = '--json' then
-      Json := True
+    begin
+      Json := True;
+      JsonOut := True;
+    end
     else if Name = '' then
       Name := Argument
     else
@@ -10617,6 +11117,12 @@ begin
     var Bin := ExtractFilePath(ParamStr(0));
     var LanguageId := if Language = 'ko' then 1042 else 1033;
     Details.Name := Name;
+    { looked up before anything is made }
+    var Style := Default(TAppStyle);
+    if StyleId <> '' then
+      Style := FindAppStyle(Bin, Language, StyleId);
+    if (StyleId <> '') and (Kind <> '') and (Kind <> 'app') then
+      raise Exception.Create('--style is for a program with forms, not for --kind=' + Kind);
     { a kind's name given as the template's is that kind }
     for var Known in NewProjectKinds do
       if SameText(Known, TemplateId) then
@@ -10643,10 +11149,15 @@ begin
     end
     else
     begin
-      CreateNewProject(Folder, Name, if Kind = '' then 'app' else Kind, Bin);
+      CreateNewProject(Folder, Name, if Kind = '' then 'app' else Kind, Bin, Details.Title, Details.Description);
       if (Details.Title <> '') or (Details.Description <> '') or (Details.Company <> '') or (Details.Version <> '') then
         WriteProjectDetails(Folder, Details, LanguageId);
     end;
+    if StyleId <> '' then
+      ApplyAppStyle(Folder, Style, False, var Kept);
+    var Made := autofree TStringList.Create;
+    FindFilesBelow(Folder, '*.form', Made);
+    TidyNewForms(Made.ToStringArray);
     WriteLn('new: ', Folder);
     var Parts := WithParts.Split([','], TStringSplitOptions.ExcludeEmpty);
     { a test project has its tests already }
@@ -10661,10 +11172,7 @@ begin
     Halt(0);
   except
     on E: Exception do
-    begin
-      WriteLn('new: ', E.Message);
-      Halt(1);
-    end;
+      FailCommand('new', E.Message);
   end;
 end;
 
@@ -10695,7 +11203,10 @@ begin
     else if Argument = '--create' then
       Create := True
     else if Argument = '--json' then
-      Json := True
+    begin
+      Json := True;
+      JsonOut := True;
+    end
     else if Kind = '' then
       Kind := Argument
     else if Name = '' then
@@ -10714,6 +11225,11 @@ begin
     var Files := if SameText(Kind, 'dialog') then AddDialog(Folder, Name, UnitName, Template, Language,
         [TPath.Combine(ExtractFileDir(UserTemplatesFolder), 'repository'), ExtractFilePath(ParamStr(0)) + 'data\repository'])
       else AddToProject(Folder, Kind, Name, UnitName, Tests, Create);
+    var Forms: TStringArray := nil;
+    for var FileName in Files do
+      if SameText(ExtractFileExt(FileName), '.form') then
+        Forms := Forms + [ExpandFileName(TPath.Combine(Folder, FileName))];
+    TidyNewForms(Forms);
     if Json then
     begin
       var Doc := autofree TJsonObject.Create;
@@ -10728,10 +11244,65 @@ begin
     Halt(0);
   except
     on E: Exception do
+      FailCommand('add', E.Message);
+  end;
+end;
+
+{ lumi style list | apply <id> [project]: the looks an application can take (LumiStyles) }
+procedure StyleCommand;
+begin
+  var Language := if (GetUserDefaultUILanguage and $3FF) = $12 then 'ko' else 'en';
+  var Words: TArray<string> := nil;
+  var Json := False;
+  for var I := 2 to ParamCount do
+  begin
+    var Argument := ParamStr(I);
+    if Argument = '--json' then
     begin
-      WriteLn('add: ', E.Message);
-      Halt(1);
+      Json := True;
+      JsonOut := True;
+    end
+    else if Argument.StartsWith('--lang=') then
+      Language := LowerCase(Copy(Argument, Length('--lang=') + 1, MaxInt))
+    else
+      Words := Words + [Argument];
+  end;
+  var Bin := ExtractFilePath(ParamStr(0));
+  try
+    if SameText(Words[0], 'list') then
+    begin
+      var Doc := autofree TJsonObject.Create;
+      Doc.B['ok'] := True;
+      for var Style in AppStyles(Bin, Language) do
+        if Json then
+          Doc.A['styles'].Add(JsonObjectOf(['id', Style.Id, 'title', Style.Title, 'description', Style.Description,
+            'file', Style.FileName]))
+        else
+          WriteLn(Style.Id.PadRight(12), Style.Title, ' - ', Style.Description);
+      if Json then
+        WriteLn(Doc.ToJSON(True));
+    end
+    else
+    begin
+      var Style := FindAppStyle(Bin, Language, Words[1]);
+      var Word := if Length(Words) > 2 then Words[2] else '';
+      var Folder := ExpandFileName(if Word = '' then GetCurrentDir else Word);
+      if IsProjectFileName(Folder) and FileExists(Folder) then
+        Folder := ExtractFileDir(Folder);
+      var Kept: string;
+      var Sheet := ApplyAppStyle(Folder, Style, True, Kept);
+      if Json then
+      begin
+        var Doc := autofree JsonObjectOf(['ok', True, 'style', Style.Id, 'file', Sheet]);
+        WriteLn(Doc.ToJSON(True));
+      end
+      else
+        WriteLn('style: ', Style.Id, ' -> ', Sheet, if Kept <> '' then ' (what was there: app.css.bak)' else '');
     end;
+    Halt(0);
+  except
+    on E: Exception do
+      FailCommand('style', E.Message);
   end;
 end;
 
@@ -10798,10 +11369,7 @@ begin
     Halt(0);
   except
     on E: Exception do
-    begin
-      WriteLn(ACommand, ': ', E.Message);
-      Halt(1);
-    end;
+      FailCommand(ACommand, E.Message);
   end;
 end;
 
@@ -10837,10 +11405,7 @@ begin
     Halt(0);
   except
     on E: Exception do
-    begin
-      WriteLn('info: ', E.Message);
-      Halt(1);
-    end;
+      FailCommand('info', E.Message);
   end;
 end;
 
@@ -11019,20 +11584,101 @@ end;
 { lumi form schema [Class ...] | check File.form ... [--json] | fmt File.form ... [--write | --check]:
   the form files without a program built or run - the design host (bin\lumidesign) loads the design packages
   and answers (help/form-syntax.md) }
+{ lumi form apply changes.json: what was changed in Figma (the plugin's Export changes) put into the form file,
+  which is then checked; --check only says what would change }
+procedure ApplyFormChanges;
+begin
+  var ChangesFile := '';
+  var FormFile := '';
+  var Check := False;
+  for var I := 3 to ParamCount do
+    if ParamStr(I).StartsWith('--form=') then
+      FormFile := ExpandFileName(Copy(ParamStr(I), Length('--form=') + 1, MaxInt))
+    else if ParamStr(I) = '--check' then
+      Check := True
+    else if not ParamStr(I).StartsWith('--') then
+      ChangesFile := ExpandFileName(ParamStr(I));
+  if ChangesFile = '' then
+  begin
+    WriteLn('usage: lumi form apply <changes.lumifigma-changes.json> [--form=File.form] [--check]');
+    Halt(2);
+  end;
+  var Changes := TFile.ReadAllText(ChangesFile, TEncoding.UTF8);
+  var Name := FigmaChangesForm(Changes);
+  if FormFile = '' then
+  begin
+    var Found: TArray<string> := nil;
+    for var Candidate in TDirectory.GetFiles(GetCurrentDir, '*.form', TSearchOption.soAllDirectories) do
+      { what is built, under this folder's own out, is not a source }
+      if not (PathDelim + ExtractRelativePath(IncludeTrailingPathDelimiter(GetCurrentDir), Candidate).ToLower)
+        .Contains(PathDelim + 'out' + PathDelim) and
+        TRegEx.IsMatch(TFile.ReadAllText(Candidate, TEncoding.UTF8), '(?m)^form\s+' + Name + '\s*:') then
+        Found := Found + [Candidate];
+    if Length(Found) <> 1 then
+    begin
+      WriteLn(if Found = nil then 'no form file here declares the form ' + Name + ': name it with --form=File.form'
+        else 'several form files declare the form ' + Name + ', name one with --form=: ' + string.Join(', ', Found));
+      Halt(1);
+    end;
+    FormFile := Found[0];
+  end;
+  var Before := TFile.ReadAllText(FormFile, TEncoding.UTF8);
+  var Report: TArray<string>;
+  var After := ApplyFigmaChanges(Before, Changes, Report);
+  WriteLn(FormFile);
+  for var Line in Report do
+    WriteLn('  ', Line);
+  if After = Before then
+  begin
+    WriteLn('nothing to change');
+    Halt(0);
+  end;
+  if Check then
+    Halt(0);
+  TFile.WriteAllText(FormFile, After, TEncoding.UTF8);
+  var Output: string;
+  var Code := RunTool(ExtractFilePath(ParamStr(0)) + 'lumidesign.exe', ['formcheck', FormFile], GetCurrentDir, Output);
+  Write(Output);
+  Halt(Code);
+end;
+
 procedure FormCommand;
 var
   Output: string;
 begin
   var Sub := LowerCase(ParamStr(2));
+  if Sub = 'apply' then
+    ApplyFormChanges;
   var HostCommand := if Sub = 'check' then 'formcheck' else if Sub = 'layout' then 'formlayout' else if Sub = 'shot' then 'formshot' else Sub;
   if (HostCommand <> 'schema') and (HostCommand <> 'formcheck') and (HostCommand <> 'formlayout') and
     (HostCommand <> 'formshot') and (HostCommand <> 'fmt') then
   begin
     WriteLn('usage: lumi form schema [Class[.Property] ...] [--brief] | lumi form check File.form ... [--json] | ' +
-      'lumi form layout File.form|File.css ... [--json] | lumi form shot File.form ... [--out=folder] | lumi form fmt File.form ... [--write | --check]');
+      'lumi form layout File.form|File.css ... [--json] | lumi form shot File.form ... [--out=folder] | lumi form fmt File.form ... [--write | --check] | ' +
+      'lumi form apply <changes.json> [--form=File.form] [--check]');
     Halt(2);
   end;
   var Args: array of string := [HostCommand];
+  for var I := 3 to ParamCount do
+    Args := Args + [ParamStr(I)];
+  var Code := RunTool(ExtractFilePath(ParamStr(0)) + 'lumidesign.exe', Args, GetCurrentDir, Output);
+  Write(Output);
+  Halt(Code);
+end;
+
+{ lumi report check|shot File.lumireport ...: a report template checked, and its pages as pictures, by the design
+  host as "lumi form" is }
+procedure ReportCommand;
+var
+  Output: string;
+begin
+  var Sub := LowerCase(ParamStr(2));
+  if (Sub <> 'check') and (Sub <> 'shot') then
+  begin
+    WriteLn('usage: lumi report check File.lumireport ... [--json] | lumi report shot File.lumireport ... [--out=folder]');
+    Halt(2);
+  end;
+  var Args: array of string := ['report' + Sub];
   for var I := 3 to ParamCount do
     Args := Args + [ParamStr(I)];
   var Code := RunTool(ExtractFilePath(ParamStr(0)) + 'lumidesign.exe', Args, GetCurrentDir, Output);
@@ -11297,13 +11943,21 @@ end;
 { what is behind "--": the program's that lumi run starts }
 function ProgramArguments: TArray<string>; forward;
 
+{ where lumi run starts the program }
+function RunDirectory(const AOutput: string): string;
+begin
+  Result := if ProjectRunFolder <> '' then ProjectPath(ProjectRunFolder) else AOutput;
+end;
+
 { lumi run --shot[=folder] [--shot-delay=ms]: the built program started off the screen, its open forms saved as
-  pictures (the runtime's --lumi-shot), and it ends. False: not asked for }
-function ShotFolderAsked(out AFolder: string; out ADelay: Integer): Boolean;
+  pictures (the runtime's --lumi-shot), and it ends; --figma[=folder] instead: as files for the Figma plugin in
+  data\figma. False: not asked for }
+function ShotFolderAsked(out AFolder: string; out ADelay: Integer; out AFigma: Boolean): Boolean;
 begin
   Result := False;
   AFolder := '';
   ADelay := 1500;
+  AFigma := False;
   for var I := 2 to ParamCount do
   begin
     var Arg := ParamStr(I);
@@ -11314,27 +11968,37 @@ begin
       Result := True;
       AFolder := Copy(Arg, Length('--shot=') + 1, MaxInt);
     end
+    else if (Arg = '--figma') or Arg.StartsWith('--figma=') then
+    begin
+      Result := True;
+      AFigma := True;
+      AFolder := Copy(Arg, Length('--figma=') + 1, MaxInt);
+    end
     else if Arg.StartsWith('--shot-delay=') then
       ADelay := StrToIntDef(Copy(Arg, Length('--shot-delay=') + 1, MaxInt), ADelay);
   end;
 end;
 
-procedure TakeRunShots(const AExe, ADir, AFolder: string; ADelay: Integer);
+procedure TakeRunShots(const AExe, ADir, AFolder: string; ADelay: Integer; AFigma: Boolean);
 begin
-  var Folder := ExpandFileName(if AFolder <> '' then AFolder else BuildDir + 'shots');
+  var Folder := ExpandFileName(if AFolder <> '' then AFolder else BuildDir + (if AFigma then 'figma' else 'shots'));
   ForceDirectories(Folder);
   { only the pictures of the run before: the folder may hold the user's own }
   var List := IncludeTrailingPathDelimiter(Folder) + 'shot-list.txt';
   if FileExists(List) then
     for var Old in TFile.ReadAllLines(List) do
-      if (Old <> '') and (ExtractFileName(Old) = Old) and SameText(ExtractFileExt(Old), '.png') then
+      if (Old <> '') and (ExtractFileName(Old) = Old) and
+        (SameText(ExtractFileExt(Old), '.png') or Old.ToLower.EndsWith('.lumifigma.json')) then
         DeleteFile(IncludeTrailingPathDelimiter(Folder) + Old);
   DeleteFile(List);
   DeleteFile(IncludeTrailingPathDelimiter(Folder) + 'shot-error.txt');
   var Output: RawByteString;
   var Stopped := False;
   { the program says nothing: the silence allowed is the whole run }
-  RunCapture(AExe, ['--lumi-shot=' + Folder, '--lumi-shot-delay=' + IntToStr(ADelay)] + ProgramArguments, ADir, True, nil,
+  var Arguments: TArray<string> := ['--lumi-shot=' + Folder, '--lumi-shot-delay=' + IntToStr(ADelay)];
+  if AFigma then
+    Arguments := Arguments + ['--lumi-figma'];
+  RunCapture(AExe, Arguments + ProgramArguments, ADir, True, nil,
     Output, ADelay + 30000, @Stopped);
   if Stopped then
     raise Exception.Create('no picture: the program did not come to its message loop');
@@ -11345,7 +12009,10 @@ begin
     raise Exception.Create('no picture: the program ended without a form shown');
   for var Picture in TFile.ReadAllLines(List) do
     if Picture <> '' then
-      Say('  picture: ' + IncludeTrailingPathDelimiter(Folder) + Picture);
+      Say((if AFigma then '  figma: ' else '  picture: ') + IncludeTrailingPathDelimiter(Folder) + Picture);
+  if AFigma then
+    Say('  in Figma desktop: Plugins > Development > Import plugin from manifest, ' +
+      ExtractFilePath(ParamStr(0)) + 'data\figma\manifest.json');
 end;
 
 { lumi version [--json]: this lumi, where it is, and the compiler it builds with }
@@ -11398,6 +12065,9 @@ begin
   Command := LowerCase(ParamStr(1));
   if Command = '--version' then
     Command := 'version';
+  { the name it had }
+  if Command = 'selftest' then
+    Command := 'test';
   { rebuild: a build of everything again, the units thrown away (Delphi's Build; build is its Compile) }
   Rebuild := Command = 'rebuild';
   if Rebuild then
@@ -11413,12 +12083,16 @@ begin
     DbgCommand;
   if Command = 'form' then
     FormCommand;
+  if Command = 'report' then
+    ReportCommand;
   if Command = 'new' then
     NewCommand;
   if Command = 'api' then
     ApiCommand;
   if Command = 'add' then
     AddCommand;
+  if Command = 'style' then
+    StyleCommand;
   if (Command = 'remove') or (Command = 'rename') then
     ChangeCommand(Command);
   if Command = 'info' then
@@ -11533,9 +12207,11 @@ begin
       IsPartOfApplication := True;
     end
     { read by LintFile }
+    else if Arg = '--stop-running' then StopRunning := True
     else if (Command = 'lint') and (Arg = '--comments') then
     { read by ShotFolderAsked }
-    else if (Command = 'run') and ((Arg = '--shot') or Arg.StartsWith('--shot=') or Arg.StartsWith('--shot-delay=')) then
+    else if (Command = 'run') and ((Arg = '--shot') or Arg.StartsWith('--shot=') or Arg.StartsWith('--shot-delay=') or
+      (Arg = '--figma') or Arg.StartsWith('--figma=')) then
     else if Arg = '--eject' then PackageEject := True
     else if (Command = 'ci') and (Arg = '--force') then CiForce := True
     else if (Command = 'ci') and Arg.StartsWith('--commit=') then CiOptions.Commit := Copy(Arg, Length('--commit=') + 1, MaxInt)
@@ -11572,14 +12248,7 @@ begin
   if ProjectDir = '' then ProjectDir := GetCurrentDir;
   ProjectDir := IncludeTrailingPathDelimiter(ExpandFileName(ProjectDir));
   PlatformDir := IncludeTrailingPathDelimiter(ExpandFileName(ExtractFileDir(ParamStr(0)) + '\..'));
-  ToolchainDir := GetEnvironmentVariable('LUMI_TOOLCHAIN');
-  { else the toolchain folder of an installation, else the MoonCompiler checkout beside the platform's folder }
-  if ToolchainDir = '' then
-  begin
-    ToolchainDir := ExpandFileName(PlatformDir + 'toolchain');
-    if not DirectoryExists(ToolchainDir) then
-      ToolchainDir := ExpandFileName(PlatformDir + '..\MoonCompiler\toolchain');
-  end;
+  ToolchainDir := FindToolchain;
   RuntimeDir := PlatformDir + 'bin\';
   if Command = 'version' then
     VersionCommand;
@@ -11589,7 +12258,8 @@ begin
   SetEnvironmentVariable('PATH', PChar(RuntimeDir + ';' + GetEnvironmentVariable('PATH')));
   ApplyEnvironmentOverrides;
   { what a build makes: out\ in the project's folder. A project of the platform's own tests builds under the
-    platform's out\tests\<its folder> instead, so that tests\ holds sources only; one of an added folder's likewise }
+    platform's out\tests\<its folder> instead, so that tests\ holds sources only; one of an added folder's likewise. An expert of
+    the IDE (source\Experts\<name>): out\experts\<name> }
   BuildDir := ProjectDir + 'out\';
   for var Folder in [PlatformDir] + KnownLines(AddedListFile) do
   begin
@@ -11597,6 +12267,9 @@ begin
     if (Length(ProjectDir) > Length(TestsDir)) and SameText(Copy(ProjectDir, 1, Length(TestsDir)), TestsDir) then
       BuildDir := Folder + 'out\tests\' + Copy(ProjectDir, Length(TestsDir) + 1, MaxInt);
   end;
+  var ExpertsDir := PlatformDir + 'source\Experts\';
+  if SameText(Copy(ProjectDir, 1, Length(ExpertsDir)), ExpertsDir) then
+    BuildDir := PlatformDir + 'out\experts\' + Copy(ProjectDir, Length(ExpertsDir) + 1, MaxInt);
   OutDir := BuildDir;
   DcuDir := OutDir + 'dcu\';
   if Command = 'doctor' then
@@ -11798,10 +12471,11 @@ begin
     begin
       var ShotFolder: string;
       var ShotDelay: Integer;
+      var ShotFigma: Boolean;
       if (Command <> 'build') and (Command <> 'check') and (Command <> 'run') and
         not ((Command = 'package') and IsServiceProject) then
         raise ENotForTarget.Create('a project for Linux is for lumi build, check and run, not for lumi ' + Command);
-      if (Command = 'run') and ShotFolderAsked(ShotFolder, ShotDelay) then
+      if (Command = 'run') and ShotFolderAsked(ShotFolder, ShotDelay, ShotFigma) then
         raise ENotForTarget.Create('a program for Linux has no screen to take a picture of: lumi run without --shot');
       if (Command = 'run') and (WslDistribution('') = '') then
         raise ENotForTarget.Create('a program for Linux runs in WSL here, and there is no Linux distribution: wsl --install');
@@ -11819,7 +12493,10 @@ begin
     end;
     ConvertSqlMappers;
     if DebugBuild then
+    begin
       ProjectDebugInfo := True;
+      ProjectDebugFile := False;
+    end;
     { units with line information apart: a debug build (coverage, the debugger) never takes a release build's
       units, which have none }
     if ProjectDebugInfo then
@@ -11851,6 +12528,7 @@ begin
     end;
 
     { nothing changed since the last build that succeeded: not built again }
+    EnterBuild;
     Phase('');
     FindOrigin(Command);
     Phase('origin');
@@ -11922,9 +12600,13 @@ begin
         end;
 
       if MaySkip and Ok and (ErrorCount = 0) then
+      begin
+        EnterBuild;
         SaveUpToDate(Inputs);
+      end;
       Phase('done');
     end;
+    LeaveBuild;
 
     { after the build: its rounds start with no diagnostics }
     Diags := PackageDiags + Diags;
@@ -11932,7 +12614,11 @@ begin
     { code that does not compile is not looked at: half a statement looks like many things }
     { (that its tests fail is no reason to be silent about the ones that do not run) }
     if Ok and ((ErrorCount = 0) or TestsFailed) then
-      LintProject(False);
+    begin
+      LintProject(Command = 'check');
+      if Command = 'check' then
+        CheckStatically;
+    end;
     if Ok and (ErrorCount = 0) and not Skipped and IsServiceProject and (Target = btLinux64) then
       Say('  the service''s routes are looked at when it is built for Windows');
     if Ok and (ErrorCount = 0) and not Skipped and IsServiceProject and (Target = btWin64) then
@@ -11944,12 +12630,13 @@ begin
       begin
         var ShotFolder: string;
         var ShotDelay: Integer;
-        if ShotFolderAsked(ShotFolder, ShotDelay) then
-          TakeRunShots(OutputExe, OutDir, ShotFolder, ShotDelay)
+        var ShotFigma: Boolean;
+        if ShotFolderAsked(ShotFolder, ShotDelay, ShotFigma) then
+          TakeRunShots(OutputExe, OutDir, ShotFolder, ShotDelay, ShotFigma)
         else if Target = btLinux64 then
         begin
           { a console program: what it says is what it was run for }
-          var Arguments := WslArguments(LinuxDistribution, OutDir, OutputExe, ProgramArguments);
+          var Arguments := WslArguments(LinuxDistribution, RunDirectory(OutDir), OutputExe, ProgramArguments);
           Flush(Output);
           var Code := if JsonOut then Cardinal(RunTool(WslExe, Arguments, OutDir, ProgramSaid))
             else RunAttached(WslExe, Arguments, OutDir);
@@ -11962,11 +12649,11 @@ begin
           { a console program has lumi's own input and output; what is read instead (JSON, a windowed program) is
             passed on afterwards }
           if not JsonOut and IsConsoleProgram(OutputExe) then
-            ProgramExitCode := RunAttached(OutputExe, ProgramArguments, OutDir)
+            ProgramExitCode := RunAttached(OutputExe, ProgramArguments, RunDirectory(OutDir))
           else
           begin
             var Raw: RawByteString;
-            ProgramExitCode := RunCapture(OutputExe, ProgramArguments, OutDir, True, nil, Raw);
+            ProgramExitCode := RunCapture(OutputExe, ProgramArguments, RunDirectory(OutDir), True, nil, Raw);
             ProgramSaid := ProgramText(Raw);
             if not JsonOut then
               Write(ProgramSaid);

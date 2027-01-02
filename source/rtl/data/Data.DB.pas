@@ -365,7 +365,9 @@ type
     function ChecksDecimals: Boolean;
     { An EDecimalLoss when it is checked and AValue has more decimals than the column }
     procedure CheckDecimals(const AValue: TDecimal);
-    { SetAsDecimal for a variant of a type with decimals, when it is checked. False: nothing was written }
+    { What to store for a Double: FloatToColumn of it when it is checked, else AValue. Raises as CheckDecimals }
+    function CheckedFloat(const AValue: Double): Double;
+    { SetAsDecimal or SetAsFloat for a variant of a type with decimals, when it is checked. False: nothing was written }
     function SetCheckedValue(const AValue: Variant): Boolean;
     procedure CheckInactive;
     class procedure CheckTypeSize(AValue: Longint); virtual;
@@ -2699,9 +2701,13 @@ operator Enumerator(ADataSet: TDataSet): TDataSetEnumerator;
 function BcdToDecimal(const AValue: TBCD): TDecimal;
 { A TDecimal as a BCD number, exactly; an ERangeError when it has more than 64 digits }
 function DecimalToBcd(const AValue: TDecimal): TBCD;
-{ A Double as the number it stands for: the amount when it is the Double of one (922337203685.4775), a whole number to its
-  last digit, else 15 digits, so that 0.1 + 0.2 is 0.3 }
+{ A Double as the number it stands for: the amount when it is the Double of one (922337203685.4775; FloatToAmount), a whole
+  number to its last digit, else 15 digits, so that 0.1 + 0.2 is 0.3 }
 function FloatToDecimal(const AValue: Double): TDecimal;
+{ AValue as a column with ALimit decimals keeps it. A Double that misses such a number only by the error of its own
+  arithmetic becomes that number: 100 for a sum of 99.9999999999986. Any other gives FloatToDecimal(AValue), with more
+  decimals than ALimit: CheckDecimalLoss tells. AIsSingle: AValue was a Single, with 7 digits }
+function FloatToColumn(const AValue: Double; ALimit: Integer; AIsSingle: Boolean = False): TDecimal;
 { A number of any type, or a text that is one }
 function VarToDecimal(const AValue: Variant): TDecimal;
 { An EDecimalLoss with AName, when AValue has more decimals than ALimit; a limit below 0 is none. ARoundedDigits is the
@@ -2779,7 +2785,7 @@ begin
   if (Abs(AValue) <= LastWhole) and (Frac(AValue) = 0) then
     Result := Trunc(AValue)
   else if TryFloatToCurr(AValue, Amount) and (CurrToFloat(Amount) = AValue) then
-    Result := Amount
+    Result := FloatToAmount(AValue)
   else
     Result := TDecimal.FromDouble(AValue);
 end;
@@ -2793,6 +2799,48 @@ begin
     Result := Trunc(AValue)
   else
     Result := TDecimal.FromDouble(AValue, 7);
+end;
+
+function FloatToColumn(const AValue: Double; ALimit: Integer; AIsSingle: Boolean): TDecimal;
+const
+  { of the last place of the column: what may be left of a sum or a difference }
+  Trace = 1e-6;
+  { a real digit in the next place is twice as much }
+  MostError = 0.05;
+  { steps of the type at the size of the value }
+  Steps = 16;
+  DoubleStep = 2.220446049250313e-16;
+  SingleStep = 1.1920928955078125e-7;
+var
+  Near: Double;
+begin
+  Result := if AIsSingle then SingleToDecimal(AValue) else FloatToDecimal(AValue);
+  if ALimit < 0 then
+    Exit;
+
+  var Fits := Result.Decimals <= ALimit;
+  if Fits and Result.TryToDouble(Near) and ((Near = AValue) or AIsSingle and (Single(Near) = Single(AValue))) then
+    Exit;
+
+  var Rounded := TDecimal.FromDouble(AValue, if AIsSingle then 9 else 17).Round(ALimit);
+  if not Rounded.TryToDouble(Near) then
+    Exit;
+
+  if not Fits then
+  begin
+    var Place: Double := 1;
+    for var I := 1 to ALimit do
+      Place := Place / 10;
+    var Error: Double := Abs(AValue) * Steps * (if AIsSingle then SingleStep else DoubleStep);
+    if Error > Place * MostError then
+      Error := Place * MostError;
+    if Error < Place * Trace then
+      Error := Place * Trace;
+    Fits := Abs(AValue - Near) <= Error;
+  end;
+
+  if Fits then
+    Result := Rounded;
 end;
 
 function TryTextToDecimal(const AText: string; out AValue: TDecimal): Boolean;
@@ -6733,11 +6781,37 @@ begin
     CheckDecimalLoss(DisplayName, AValue, DecimalLimit, FColumnRoundedDigits);
 end;
 
+function TField.CheckedFloat(const AValue: Double): Double;
+begin
+  Result := AValue;
+  if ChecksDecimals then
+  begin
+    var Number := FloatToColumn(AValue, DecimalLimit);
+    CheckDecimals(Number);
+    if not Number.TryToDouble(Result) then
+      Result := AValue;
+  end;
+end;
+
 function TField.SetCheckedValue(const AValue: Variant): Boolean;
+var
+  Number: Double;
 begin
   Result := ((VarType(AValue) in [varCurrency, varDouble, varSingle]) or VarIsFmtBCD(AValue)) and ChecksDecimals;
-  if Result then
+  if not Result then
+    Exit;
+
+  case VarType(AValue) of
+    varDouble:
+      SetAsFloat(TVarData(AValue).VDouble);
+    varSingle:
+      if FloatToColumn(TVarData(AValue).VSingle, DecimalLimit, True).TryToDouble(Number) then
+        SetAsFloat(Number)
+      else
+        SetAsFloat(TVarData(AValue).VSingle);
+  else
     SetAsDecimal(VarToDecimal(AValue));
+  end;
 end;
 
 procedure TField.DecimalError(const AValue: TDecimal);
@@ -6761,7 +6835,7 @@ end;
 
 function TField.GetAsCurrency: Currency;
 begin
-  Result := FloatToCurr(GetAsFloat);
+  Result := FloatToAmount(GetAsFloat);
 end;
 
 function TField.GetAsDateTime: TDateTime;
@@ -8078,9 +8152,7 @@ end;
 procedure TLongintField.SetAsFloat(AValue: Double);
 
 begin
-  if ChecksDecimals then
-    CheckDecimals(FloatToDecimal(AValue));
-  SetAsInteger(Round(AValue));
+  SetAsInteger(Round(CheckedFloat(AValue)));
 end;
 
 procedure TLongintField.SetAsInteger(AValue: Longint);
@@ -8352,9 +8424,7 @@ end;
 
 procedure TLongWordField.SetAsFloat(AValue: Double);
 begin
-  if ChecksDecimals then
-    CheckDecimals(FloatToDecimal(AValue));
-  SetAsLargeInt(Round(AValue));
+  SetAsLargeInt(Round(CheckedFloat(AValue)));
 end;
 
 procedure TLongWordField.SetAsInteger(AValue: Longint);
@@ -8508,9 +8578,7 @@ end;
 procedure TLargeintField.SetAsFloat(AValue: Double);
 
 begin
-  if ChecksDecimals then
-    CheckDecimals(FloatToDecimal(AValue));
-  SetAsLargeInt(Round(AValue));
+  SetAsLargeInt(Round(CheckedFloat(AValue)));
 end;
 
 procedure TLargeintField.SetAsLargeInt(AValue: Largeint);
@@ -8619,7 +8687,7 @@ function TFloatField.GetAsCurrency: System.Currency;
 
 begin
   if FValidating or not Assigned(DataSet) or not DataSet.GetFieldCurrency(Self, Result) then
-    Result := FloatToCurr(GetAsFloat);
+    Result := FloatToAmount(GetAsFloat);
 end;
 
 function TFloatField.GetAsDecimal: TDecimal;
@@ -8771,8 +8839,7 @@ end;
 procedure TFloatField.SetAsFloat(AValue: Double);
 
 begin
-  if ChecksDecimals then
-    CheckDecimals(FloatToDecimal(AValue));
+  AValue := CheckedFloat(AValue);
   If CheckRange(AValue) then
     SetData(@AValue)
   else
@@ -8987,8 +9054,7 @@ end;
 
 procedure TExtendedField.SetAsExtended(AValue: Extended);
 begin
-  if ChecksDecimals then
-    CheckDecimals(FloatToDecimal(AValue));
+  AValue := CheckedFloat(AValue);
   if CheckRange(AValue) then
     SetData(@AValue)
   else
@@ -9172,9 +9238,16 @@ begin
 end;
 
 procedure TSingleField.SetAsSingle(AValue: Single);
+var
+  Near: Double;
 begin
   if ChecksDecimals then
-    CheckDecimals(SingleToDecimal(AValue));
+  begin
+    var Number := FloatToColumn(AValue, DecimalLimit, True);
+    CheckDecimals(Number);
+    if Number.TryToDouble(Near) then
+      AValue := Near;
+  end;
   if CheckRange(AValue) then
     SetData(@AValue)
   else
@@ -9898,8 +9971,9 @@ procedure TBCDField.SetAsFloat(AValue: Double);
 
 begin
   if ChecksDecimals then
-    CheckDecimals(FloatToDecimal(AValue));
-  SetAsCurrency(FloatToCurr(AValue));
+    SetAsDecimal(FloatToColumn(AValue, DecimalLimit))
+  else
+    SetAsCurrency(FloatToAmount(AValue));
 end;
 
 
@@ -10131,7 +10205,7 @@ end;
 procedure TFMTBCDField.SetAsFloat(AValue: Double);
 begin
   if ChecksDecimals then
-    SetAsDecimal(FloatToDecimal(AValue))
+    SetAsDecimal(FloatToColumn(AValue, DecimalLimit))
   else
     SetAsBCD(DoubleToBCD(AValue));
 end;
@@ -12845,6 +12919,8 @@ Function TParam.GetAsCurrency: Currency;
 begin
   If IsNull then
     Result:=0.0
+  else if VarType(FValue) = varDouble then
+    Result := FloatToAmount(TVarData(FValue).VDouble)
   else
     Result:=FValue;
 end;
@@ -13702,7 +13778,7 @@ begin
     ftAutoInc  : AsInteger:=PInteger(Buffer)^;
     ftLargeInt : AsLargeInt:=PInt64(Buffer)^;
     ftLongWord : AsLongWord:=PLongWord(Buffer)^;
-    ftCurrency : AsCurrency:= FloatToCurr(PDouble(Buffer)^);
+    ftCurrency : AsCurrency:= FloatToAmount(PDouble(Buffer)^);
     ftFloat    : AsFloat:=PDouble(Buffer)^;
     ftBoolean  : AsBoolean:=PWordBool(Buffer)^;
     ftString,

@@ -35,18 +35,21 @@ if build.returncode != 0 or not plugin.exists():
 target = work / 'objects.txt'
 target.write_text('first line\n', encoding='utf-8')
 for name in ('Unit1.pas', 'Unit1.form'):
-    shutil.copy(root.parent / 'samples' / 'Project1-platform' / name, work / name)
+    shutil.copy(Path(os.environ.get('LUMI_SAMPLES') or root.parent / 'samples') / 'Project1-platform' / name, work / name)
 form = work / 'Unit1.pas'
 hello = work / 'greeting.hello'
 hello.write_text('hello there\nthis is bad\n', encoding='utf-8')
 
 env = dict(os.environ)
 env['PATH'] = str(bindir) + ';' + env['PATH']
+# its own settings, and plugin.load without the question
+env['LOCALAPPDATA'] = str(work / 'appdata')
+env['LUMI_ALLOW_OUTSIDE'] = '1'
 proc = subprocess.Popen([str(bindir / 'lumiStudio.exe')], cwd=str(root), env=env)
 
 
 def instance():
-    info = Path(os.environ['LOCALAPPDATA']) / 'Lumi' / 'ide' / ('%d.json' % proc.pid)
+    info = Path(env['LOCALAPPDATA']) / 'Lumi' / 'ide' / ('%d.json' % proc.pid)
     return json.loads(info.read_text(encoding='utf-8')) if info.exists() else None
 
 

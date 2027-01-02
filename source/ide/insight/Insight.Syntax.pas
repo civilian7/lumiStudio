@@ -18,12 +18,11 @@ type
 
 { AText's sure mistakes, in text order (the first of each kind is enough to show where) }
 function QuickSyntaxErrors(const AText: string): TArray<TSyntaxError>;
+{ True if no block of AText (begin, case, record, class ...) is left without its end, as QuickSyntaxErrors finds it }
+function BlocksClosed(const AText: string): Boolean;
 
 { the tokens one build compiles: the branches of $IFDEF and the like it takes (no directives) }
 function ActiveBranches(const ATokens: TArray<TToken>): TArray<TToken>;
-
-{ "(case X of ... end)": a case expression in brackets written with its end }
-function BracketedCaseHasEnd(const ATokens: TArray<TToken>; AAt: Integer): Boolean;
 
 var
   { what ActiveBranches reads a text for: a program for Linux, else one for Windows. The IDE sets it as a project opens or
@@ -37,152 +36,6 @@ begin
   Result.Line := ALine;
   Result.Column := AColumn;
   Result.Message := AMessage;
-end;
-
-{ a string token whose last quote is not closed (a single-line string cut by the line's end) }
-function StringOpen(const AText: string): Boolean;
-begin
-  Result := False;
-  var Text := AText;
-  if Text.StartsWith('$') then
-    Delete(Text, 1, 1);
-  { a ''' multi-line string has its own end }
-  if Text.StartsWith('''''''') and (Length(Text) > 3) and CharInSet(Text[4], [#10, #13]) then
-    Exit;
-  var Quoted := False;
-  for var Ch in Text do
-    if Ch = '''' then
-      Quoted := not Quoted;
-  Result := Quoted;
-end;
-
-{ a comment opened and not closed by the end of the text: its place; Line 0 when none }
-function OpenComment(const AText: string): TSyntaxError;
-begin
-  Result := SyntaxError(0, 0, '');
-  var At := 1;
-  var Line := 1;
-  var LineStart := 1;
-  while At <= Length(AText) do
-  begin
-    var Ch := AText[At];
-    if Ch = #10 then
-    begin
-      Inc(Line);
-      LineStart := At + 1;
-      Inc(At);
-      Continue;
-    end;
-    if (Ch = '/') and (At < Length(AText)) and (AText[At + 1] = '/') then
-    begin
-      while (At <= Length(AText)) and (AText[At] <> #10) do
-        Inc(At);
-      Continue;
-    end;
-    if Ch = '''' then
-    begin
-      { ''' to the next ''' (a multi-line string); else to the closing quote on this line }
-      if (Copy(AText, At, 3) = '''''''') and (At + 3 <= Length(AText)) and CharInSet(AText[At + 3], [#10, #13]) then
-      begin
-        var Close := Pos('''''''', AText, At + 3);
-        if Close = 0 then
-          Exit;
-        for var Inner := At to Close do
-          if AText[Inner] = #10 then
-          begin
-            Inc(Line);
-            LineStart := Inner + 1;
-          end;
-        At := Close + 3;
-        Continue;
-      end;
-      Inc(At);
-      while (At <= Length(AText)) and not CharInSet(AText[At], ['''', #10]) do
-        Inc(At);
-      if (At <= Length(AText)) and (AText[At] = '''') then
-        Inc(At);
-      Continue;
-    end;
-    if (Ch = '{') or ((Ch = '(') and (At < Length(AText)) and (AText[At + 1] = '*')) then
-    begin
-      var Opened := SyntaxError(Line, At - LineStart + 1, if Ch = '{' then 'comment not closed (})' else 'comment not closed (*))');
-      var Close := if Ch = '{' then Pos('}', AText, At + 1) else Pos('*)', AText, At + 2);
-      if Close = 0 then
-        Exit(Opened);
-      for var Inner := At to Close do
-        if AText[Inner] = #10 then
-        begin
-          Inc(Line);
-          LineStart := Inner + 1;
-        end;
-      At := Close + (if Ch = '{' then 1 else 2);
-      Continue;
-    end;
-    Inc(At);
-  end;
-end;
-
-{ a type with a body from the class, object or interface token at AAt: not "class of", not a forward
-  "class;" or "class(TBase);" }
-function TypeHasBody(const ATokens: TArray<TToken>; AAt: Integer): Boolean;
-begin
-  var Ahead := AAt + 1;
-  if (Ahead <= High(ATokens)) and (ATokens[Ahead].IsWord('abstract') or ATokens[Ahead].IsWord('sealed')) then
-    Inc(Ahead);
-  if (Ahead <= High(ATokens)) and ATokens[Ahead].IsWord('(') then
-  begin
-    var Depth := 0;
-    while Ahead <= High(ATokens) do
-    begin
-      if ATokens[Ahead].IsWord('(') then
-        Inc(Depth)
-      else if ATokens[Ahead].IsWord(')') then
-      begin
-        Dec(Depth);
-        if Depth = 0 then
-          Break;
-      end;
-      Inc(Ahead);
-    end;
-    Inc(Ahead);
-  end;
-  Result := (Ahead <= High(ATokens)) and (ATokens[Ahead].Kind <> tkEnd) and not ATokens[Ahead].IsWord(';') and
-    not ATokens[Ahead].IsWord('of');
-end;
-
-{ a case expression in brackets, "(case X of ... end)": the end is allowed there - True when it is written
-  (the token before the closing bracket) }
-{ "match X of" and not a name called Match (for var Match in ..., Match.Groups, a function's call) }
-function IsMatchBlock(const ATokens: TArray<TToken>; AAt: Integer): Boolean;
-begin
-  Result := False;
-  for var Ahead := AAt + 1 to High(ATokens) do
-    if ATokens[Ahead].IsWord('of') then
-      { the subject between them: "for var Match in A do case B of" is none }
-      Exit(Ahead > AAt + 1)
-    else if (ATokens[Ahead].Kind = tkEnd) or ATokens[Ahead].IsWord(';') or ATokens[Ahead].IsWord('do') or
-      ATokens[Ahead].IsWord('then') or ATokens[Ahead].IsWord('begin') or ATokens[Ahead].IsWord('case') or
-      ATokens[Ahead].IsWord('else') or ATokens[Ahead].IsWord('until') then
-      Exit;
-end;
-
-function BracketedCaseHasEnd(const ATokens: TArray<TToken>; AAt: Integer): Boolean;
-begin
-  var Depth := 1;
-  var Ahead := AAt;
-  while (Ahead <= High(ATokens)) and (ATokens[Ahead].Kind <> tkEnd) do
-  begin
-    if ATokens[Ahead].IsWord('(') then
-      Inc(Depth)
-    else if ATokens[Ahead].IsWord(')') then
-    begin
-      Dec(Depth);
-      if Depth = 0 then
-        Exit(ATokens[Ahead - 1].IsWord('end'));
-    end;
-    Inc(Ahead);
-  end;
-  Result := False;
 end;
 
 { a directive's name, lower case: $IFDEF X -> ifdef }
@@ -356,23 +209,94 @@ begin
   end;
 end;
 
-function QuickSyntaxErrors(const AText: string): TArray<TSyntaxError>;
+{ the first block of ATokens (one build's, ActiveBranches of AText's) without its end, or the first end or until without a
+  block: False when there is none. AIsOpen: it is a block without its end }
+function FindBlockError(const AText: string; const ATokens: TArray<TToken>; out AError: TSyntaxError; out AIsOpen: Boolean): Boolean;
 type
   TOpen = record
     Token: TToken;
-    IsRecord: Boolean;
+    Kind: TBlockKind;
     { the token before it (its index) }
     Before: Integer;
   end;
 begin
+  AIsOpen := False;
+  { a program, which may have no heading: no "unit" as the first word or, below what is typed above it, "unit X;" or "unit X." }
+  var First := 0;
+  while (First < High(ATokens)) and (ATokens[First].Kind = tkDirective) do
+    Inc(First);
+  var IsProgram := not ATokens[First].IsWord('unit');
+  for var Index := 0 to High(ATokens) - 2 do
+    IsProgram := IsProgram and not (ATokens[Index].IsWord('unit') and (ATokens[Index + 1].Kind = tkIdentifier) and
+      (ATokens[Index + 2].IsWord(';') or ATokens[Index + 2].IsWord('.')));
+  var Opens: TArray<TOpen> := nil;
+  for var Index := 0 to High(ATokens) do
+  begin
+    var Token := ATokens[Index];
+    if Token.Kind = tkEnd then
+      Break;
+    var Before := if Index > 0 then ATokens[Index - 1] else Default(TToken);
+    { a keyword as a name: &End, or after a dot (TRegEx.&Match) }
+    if (Token.Kind = tkIdentifier) and (((Token.Offset > 1) and (AText[Token.Offset - 1] = '&')) or (AText[Token.Offset] = '&') or Before.IsWord('.')) then
+      Continue;
+    { a name being declared or given a value (Match: Integer; Match := ...), a method's (function Match) -
+      not "procedure begin", an anonymous one's body }
+    var After := if Index < High(ATokens) then ATokens[Index + 1] else Default(TToken);
+    if (Token.Kind = tkIdentifier) and not Token.IsWord('end') and not Token.IsWord('begin') and
+      (After.IsWord(':') or After.IsWord(',') or After.IsWord(':=') or Before.IsWord('function') or
+      Before.IsWord('procedure') or Before.IsWord('property')) then
+      Continue;
+    if Token.IsWord('end') or Token.IsWord('until') then
+    begin
+      if Token.IsWord('end') and After.IsWord('.') then
+      begin
+        { the last end: a program's main begin is the one block it may close - or a unit's begin after the
+          last routine's "end;" (its initialization, Delphi's old form) }
+        if (Length(Opens) = 1) and Opens[0].Token.IsWord('begin') and (IsProgram or (Opens[0].Before > 1) and
+          ATokens[Opens[0].Before].IsWord(';') and ATokens[Opens[0].Before - 1].IsWord('end')) then
+          Opens := nil;
+        Break;
+      end;
+      if Opens = nil then
+      begin
+        AError := SyntaxError(Token.Line, Token.Column, Format('"%s" without a block', [Token.Lower]));
+        Exit(True);
+      end;
+      SetLength(Opens, Length(Opens) - 1);
+      Continue;
+    end;
+    var Opened: TOpen;
+    Opened.Token := Token;
+    Opened.Before := Index - 1;
+    Opened.Kind := BlockAt(ATokens, Index, (Opens <> nil) and (Opens[High(Opens)].Kind = bkRecord));
+    if Opened.Kind <> bkNone then
+      Opens := Opens + [Opened];
+  end;
+  AIsOpen := Opens <> nil;
+  Result := AIsOpen;
+  if AIsOpen then
+    AError := SyntaxError(Opens[High(Opens)].Token.Line, Opens[High(Opens)].Token.Column,
+      Format('"%s" without its end', [Opens[High(Opens)].Token.Lower]));
+end;
+
+function BlocksClosed(const AText: string): Boolean;
+begin
+  var Error: TSyntaxError;
+  var IsOpen: Boolean;
+  FindBlockError(AText, ActiveBranches(Tokenize(AText)), Error, IsOpen);
+  Result := not IsOpen;
+end;
+
+function QuickSyntaxErrors(const AText: string): TArray<TSyntaxError>;
+begin
   Result := nil;
-  var Comment := OpenComment(AText);
-  if Comment.Line > 0 then
-    Result := Result + [Comment];
+  var Comment: TToken;
+  if FindOpenComment(AText, Comment) then
+    Result := Result + [SyntaxError(Comment.Line, Comment.Column, if Comment.Text = '{' then 'comment not closed (})' else 'comment not closed (*))')];
   var Tokens := ActiveBranches(Tokenize(AText));
   { strings cut by their line's end }
   for var Token in Tokens do
-    if (Token.Kind = tkString) and StringOpen(Token.Text) then
+    if (Token.Kind = tkString) and not IsStringClosed(Token.Text) then
     begin
       Result := Result + [SyntaxError(Token.Line, Token.Column, 'string not closed ('')')];
       Break;
@@ -401,76 +325,10 @@ begin
   if not BracketDone and (Length(Brackets) > 0) then
     Result := Result + [SyntaxError(Brackets[High(Brackets)].Line, Brackets[High(Brackets)].Column,
       Format('"%s" not closed', [Brackets[High(Brackets)].Text]))];
-  var IsProgram := (Length(Tokens) > 0) and (Tokens[0].IsWord('program') or Tokens[0].IsWord('library'));
-  var Opens: TArray<TOpen> := nil;
-  for var Index := 0 to High(Tokens) do
-  begin
-    var Token := Tokens[Index];
-    if Token.Kind = tkEnd then
-      Break;
-    var Before := if Index > 0 then Tokens[Index - 1] else Default(TToken);
-    var Opened := Default(TOpen);
-    Opened.Token := Token;
-    Opened.Before := Index - 1;
-    var IsOpen := False;
-    { a keyword as a name: &End, or after a dot (TRegEx.&Match) }
-    if (Token.Kind = tkIdentifier) and (((Token.Offset > 1) and (AText[Token.Offset - 1] = '&')) or (AText[Token.Offset] = '&') or Before.IsWord('.')) then
-      Continue;
-    { a name being declared or given a value (Match: Integer; Match := ...), a method's (function Match) -
-      not "procedure begin", an anonymous one's body }
-    var After := if Index < High(Tokens) then Tokens[Index + 1] else Default(TToken);
-    if (Token.Kind = tkIdentifier) and not Token.IsWord('end') and not Token.IsWord('begin') and
-      (After.IsWord(':') or After.IsWord(',') or After.IsWord(':=') or Before.IsWord('function') or
-      Before.IsWord('procedure') or Before.IsWord('property')) then
-      Continue;
-    { where an expression starts: a case, match or try there is an expression (no end) }
-    var InExpression := Before.IsOperator or Before.IsWord('(') or Before.IsWord(',') or Before.IsWord('exit') or
-      Before.IsWord('then') or Before.IsWord('else');
-    if Token.IsWord('begin') or Token.IsWord('repeat') or Token.IsWord('asm') then
-      IsOpen := True
-    else if Token.IsWord('try') then
-      IsOpen := not InExpression or Before.IsWord('then') or Before.IsWord('else')
-    else if Token.IsWord('case') or Token.IsWord('match') and IsMatchBlock(Tokens, Index) then
-      { not a record's variant part, not a case expression }
-      IsOpen := not ((Length(Opens) > 0) and Opens[High(Opens)].IsRecord) and
-        (not InExpression or Before.IsWord('then') or Before.IsWord('else') or
-        (Before.IsWord('(') and BracketedCaseHasEnd(Tokens, Index)))
-    else if Token.IsWord('record') then
-    begin
-      IsOpen := True;
-      Opened.IsRecord := True;
-    end
-    else if (Token.IsWord('class') or Token.IsWord('object') or Token.IsWord('interface') or
-      Token.IsWord('dispinterface')) and (Before.IsWord('=') or Before.IsWord('packed')) then
-      IsOpen := TypeHasBody(Tokens, Index)
-    { "type helper for T" (class and record helpers open at class and record) }
-    else if Token.IsWord('helper') and Before.IsWord('type') then
-      IsOpen := True
-    else if Token.IsWord('end') or Token.IsWord('until') then
-    begin
-      var Final := Token.IsWord('end') and (Index < High(Tokens)) and Tokens[Index + 1].IsWord('.');
-      if Final then
-      begin
-        { the last end: a program's main begin is the one block it may close - or a unit's begin after the
-          last routine's "end;" (its initialization, Delphi's old form) }
-        if (Length(Opens) = 1) and Opens[0].Token.IsWord('begin') and (IsProgram or (Opens[0].Before > 1) and
-          Tokens[Opens[0].Before].IsWord(';') and Tokens[Opens[0].Before - 1].IsWord('end')) then
-          SetLength(Opens, 0);
-        if Length(Opens) > 0 then
-          Result := Result + [SyntaxError(Opens[High(Opens)].Token.Line, Opens[High(Opens)].Token.Column,
-            Format('"%s" without its end', [Opens[High(Opens)].Token.Lower]))];
-        Exit;
-      end;
-      if Length(Opens) = 0 then
-        Exit(Result + [SyntaxError(Token.Line, Token.Column, Format('"%s" without a block', [Token.Lower]))]);
-      SetLength(Opens, Length(Opens) - 1);
-    end;
-    if IsOpen then
-      Opens := Opens + [Opened];
-  end;
-  if Length(Opens) > 0 then
-    Result := Result + [SyntaxError(Opens[High(Opens)].Token.Line, Opens[High(Opens)].Token.Column,
-      Format('"%s" without its end', [Opens[High(Opens)].Token.Lower]))];
+  var Error: TSyntaxError;
+  var IsOpen: Boolean;
+  if FindBlockError(AText, Tokens, Error, IsOpen) then
+    Result := Result + [Error];
 end;
 
 end.

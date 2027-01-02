@@ -57,6 +57,7 @@ type
     procedure TakeGridKey(var Key: Word; Shift: TShiftState); override;
     { If the editor opens in a grid with dgEditing off, what is typed goes nowhere }
     function CanEdit: Boolean; override;
+    function ColumnEditable(ACol: Integer): Boolean; override;
     procedure MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     procedure MouseUp(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
@@ -225,6 +226,7 @@ type
     procedure TakeGridKey(var Key: Word; Shift: TShiftState); override;
     { If the editor opens in a grid with dgEditing off, what is typed goes nowhere }
     function CanEdit: Boolean; override;
+    function ColumnEditable(ACol: Integer): Boolean; override;
     function  ColumnClass: TGridColumnClass; override;
     procedure CellPressed(ACol, ADataRow: Integer; AOnColumn: Boolean); override;
     procedure HeaderPressed(ACol: Integer); override;
@@ -297,6 +299,9 @@ type
     ///   rendering options.)</summary>
     property DbOptions: TDBGridOptions read GetDbOptions write SetDbOptions
       default [dgEditing, dgConfirmDelete];
+    /// <summary>The input method's state in the cells of columns that do not say their own
+    /// (<see cref="TGridColumn.ImeMode"/>).</summary>
+    property ImeMode;
     /// <summary>Rows are read from the dataset, so virtual mode is the default.</summary>
     property DataMode default gdmVirtual;
     /// <summary>
@@ -645,6 +650,13 @@ begin
   Result := (dgEditing in FBinder.Options) and inherited CanEdit;
 end;
 
+function TDBBandGrid.ColumnEditable(ACol: Integer): Boolean;
+begin
+  { asked before the constructor made the binder }
+  Result := inherited ColumnEditable(ACol) and Assigned(FBinder) and (dgEditing in FBinder.Options) and
+    FBinder.IsFieldWritable(ACol);
+end;
+
 procedure TDBBandGrid.TakeGridKey(var Key: Word; Shift: TShiftState);
 begin
   if FBinder.HandleKeyDown(Key, Shift) then
@@ -917,6 +929,13 @@ end;
 function TCustomDBGrid.CanEdit: Boolean;
 begin
   Result := (dgEditing in FBinder.Options) and inherited CanEdit;
+end;
+
+function TCustomDBGrid.ColumnEditable(ACol: Integer): Boolean;
+begin
+  { asked before the constructor made the binder }
+  Result := inherited ColumnEditable(ACol) and Assigned(FBinder) and (dgEditing in FBinder.Options) and
+    FBinder.IsFieldWritable(ACol);
 end;
 
 procedure TCustomDBGrid.TakeGridKey(var Key: Word; Shift: TShiftState);

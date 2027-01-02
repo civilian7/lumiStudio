@@ -6,13 +6,16 @@ unit Vcl.IdeServices;
 
   The host (the IDE) sets what only it knows - how to add a menu item, its language - and calls LoadIdePlugin for
   each plugin. A plugin built for another IdeApiVersion is not loaded. A plugin's commands and notifiers are owned
-  by its module: UnloadIdePlugin takes them away with it. *)
+  by its module: UnloadIdePlugin takes them away with it.
+
+  A design package adds to the IDE too: its Register procedure hands RegisterIdeExpert an object of its TIdeExpert.
+  (A package has no exports of its own: IdePluginRegister is a library's.) *)
 
 interface
 
 {$REGION 'uses'}
 uses
-  System.SysUtils, System.Classes, Ide.ToolsApi;
+  System.SysUtils, System.Classes, Ide.ToolsApi, Vcl.Commands;
 {$ENDREGION}
 
 type
@@ -38,6 +41,45 @@ type
 
 { The plugins loaded, in the order they came. }
 function LoadedIdePlugins: TArray<TLoadedIdePlugin>;
+
+type
+  { What a design package adds to the IDE: a tool with its commands, menu items and windows. Create one in the package's
+    Register procedure and hand it to RegisterIdeExpert; the IDE frees it before the package is unloaded.
+
+      procedure Register;
+      begin
+        RegisterIdeExpert(TClockExpert.Create);
+      end;
+
+    Its texts in other languages: <the package's folder>\lang\<code>.lang, read with the package. A command's title is the
+    key command.<id> there. }
+  TIdeExpert = class
+  strict private
+    FOwner: Pointer;
+  public
+    { Raises outside a design package's Register procedure: what it registers belongs to that package. }
+    constructor Create; virtual;
+    { Registers a command of the IDE and returns it. ATitleEn and ATitleKo may have an access key (&). AIcon: a name of the
+      IDE's icons, '' none. ASchema: the JSON schema of its arguments, '' none. It goes with the package. }
+    function AddCommand(const AId, ATitleEn, ATitleKo, AIcon: string; const AHandler: TCommandHandler;
+      const ASchema: string = ''; const AShortcut: string = ''): TCommand;
+    { The IDE's services (menus, editor, options ...). }
+    function Services: IIdeServices;
+    { Asked before the IDE closes and before the package is unloaded: False keeps both from happening. Ask about unsaved
+      work here. True unless overridden. }
+    function CanClose: Boolean; virtual;
+  end;
+
+{ Takes over AExpert: freed with its package. Raises outside a design package's Register procedure. }
+procedure RegisterIdeExpert(AExpert: TIdeExpert);
+
+{ the host's: ARegister (a package's Register procedures) run, what it registers owned by AModule }
+procedure RegisterExpertsOf(AModule: THandle; const ARegister: TProc);
+{ the host's: each expert's CanClose - AModule's, or every one's (0) - until one says no }
+function ExpertsCanClose(AModule: THandle = 0): Boolean;
+{ the host's: AModule's experts freed - every one's with 0 - and what the module registered taken away }
+procedure ReleaseExpertsOf(AModule: THandle = 0);
+function HasExperts(AModule: THandle): Boolean;
 
 { for Vcl.IdeServices.Api: the core services, the language, notifiers as event listeners }
 function CoreCommandServices: ICommandServices;
@@ -74,11 +116,18 @@ implementation
 
 {$REGION 'uses'}
 uses
-  Win32.Foundation, Win32.System.LibraryLoader, Variants, System.Json, Vcl.Commands, Vcl.Events, Vcl.IdeServices.Api;
+  Win32.Foundation, Win32.System.LibraryLoader, Variants, System.Json, System.Lang, Vcl.Events, Vcl.IdeServices.Api;
 {$ENDREGION}
+
+type
+  TExpertEntry = record
+    Expert: TIdeExpert;
+    Owner: Pointer;
+  end;
 
 var
   GLoadingOwner: Pointer;
+  GExperts: TArray<TExpertEntry>;
 
 type
   TCommandServices = class(TInterfacedObject, ICommandServices)
@@ -144,11 +193,12 @@ end;
 
 { the closures are made in functions of their own (a closure made in a loop
   or a method shares that frame's variables) }
-function TitleOf(const AEnglish, AKorean: string): TCommandText;
+function TitleOf(const AId, AEnglish, AKorean: string): TCommandText;
 begin
   Result := function: string
     begin
-      Result := if (CurrentLanguage = 'ko') and (AKorean <> '') then AKorean else AEnglish;
+      { another language's: command.<id> of a language file }
+      Result := if (CurrentLanguage = 'ko') and (AKorean <> '') then AKorean else SLangDef('command.' + AId, AEnglish);
     end;
 end;
 
@@ -186,7 +236,7 @@ procedure TCommandServices.RegisterCommand(const AId, ATitleEn, ATitleKo, ACateg
 begin
   if AHandler = nil then
     raise ECommandError.Create('a command needs a handler');
-  Vcl.Commands.RegisterCommand(string(AId), TitleOf(string(ATitleEn), string(ATitleKo)), HandlerOf(AHandler),
+  Vcl.Commands.RegisterCommand(string(AId), TitleOf(string(AId), string(ATitleEn), string(ATitleKo)), HandlerOf(AHandler),
     string(ACategory), string(AShortcut), '', string(ASchema), GLoadingOwner);
 end;
 
@@ -503,6 +553,101 @@ begin
   GLoadedPlugins := GLoadedPlugins + [Loaded];
 end;
 
+{ what the module registered: its commands, listeners and providers }
+procedure ReleaseOwned(AOwner: Pointer);
+begin
+  UnregisterCommands(AOwner);
+  RemoveEventListeners(AOwner);
+  for var Index := High(GVisualizers) downto 0 do
+    if GVisualizers[Index].Owner = AOwner then
+      Delete(GVisualizers, Index, 1);
+  for var Index := High(GInsightProviders) downto 0 do
+    if GInsightProviders[Index].Owner = AOwner then
+      Delete(GInsightProviders, Index, 1);
+  for var Index := High(GVerbProviders) downto 0 do
+    if GVerbProviders[Index].Owner = AOwner then
+      Delete(GVerbProviders, Index, 1);
+end;
+
+constructor TIdeExpert.Create;
+begin
+  inherited Create;
+  if GLoadingOwner = nil then
+    raise ECommandError.Create(ClassName + ': an expert is made in its design package''s Register procedure');
+  FOwner := GLoadingOwner;
+end;
+
+function TIdeExpert.AddCommand(const AId, ATitleEn, ATitleKo, AIcon: string; const AHandler: TCommandHandler;
+  const ASchema, AShortcut: string): TCommand;
+begin
+  Result := Vcl.Commands.RegisterCommand(AId, TitleOf(AId, ATitleEn, ATitleKo), AHandler, 'plugin', AShortcut, AIcon, ASchema,
+    FOwner);
+end;
+
+function TIdeExpert.Services: IIdeServices;
+begin
+  Result := IdeServices;
+end;
+
+function TIdeExpert.CanClose: Boolean;
+begin
+  Result := True;
+end;
+
+procedure RegisterIdeExpert(AExpert: TIdeExpert);
+begin
+  if AExpert = nil then
+    raise ECommandError.Create('an expert is needed');
+  if GLoadingOwner = nil then
+    raise ECommandError.Create('RegisterIdeExpert: outside a design package''s Register procedure');
+  var Entry: TExpertEntry;
+  Entry.Expert := AExpert;
+  Entry.Owner := GLoadingOwner;
+  GExperts := GExperts + [Entry];
+end;
+
+procedure RegisterExpertsOf(AModule: THandle; const ARegister: TProc);
+begin
+  var Before := GLoadingOwner;
+  GLoadingOwner := Pointer(AModule);
+  try
+    ARegister();
+  finally
+    GLoadingOwner := Before;
+  end;
+end;
+
+function ExpertsCanClose(AModule: THandle): Boolean;
+begin
+  for var Entry in Copy(GExperts) do
+    if ((AModule = 0) or (Entry.Owner = Pointer(AModule))) and not Entry.Expert.CanClose then
+      Exit(False);
+  Result := True;
+end;
+
+function HasExperts(AModule: THandle): Boolean;
+begin
+  Result := False;
+  for var Entry in GExperts do
+    if Entry.Owner = Pointer(AModule) then
+      Exit(True);
+end;
+
+procedure ReleaseExpertsOf(AModule: THandle);
+begin
+  for var Index := High(GExperts) downto 0 do
+  begin
+    var Entry := GExperts[Index];
+    if (AModule <> 0) and (Entry.Owner <> Pointer(AModule)) then
+      Continue;
+    Delete(GExperts, Index, 1);
+    Entry.Expert.Free;
+    ReleaseOwned(Entry.Owner);
+  end;
+  if AModule <> 0 then
+    ReleaseOwned(Pointer(AModule));
+end;
+
 function LoadedIdePlugins: TArray<TLoadedIdePlugin>;
 begin
   Result := Copy(GLoadedPlugins);
@@ -514,17 +659,7 @@ begin
   if Assigned(Unregister) then
     Unregister();
   { its commands and notifiers (their code lives in the library) go first }
-  UnregisterCommands(Pointer(AModule));
-  RemoveEventListeners(Pointer(AModule));
-  for var Index := High(GVisualizers) downto 0 do
-    if GVisualizers[Index].Owner = Pointer(AModule) then
-      Delete(GVisualizers, Index, 1);
-  for var Index := High(GInsightProviders) downto 0 do
-    if GInsightProviders[Index].Owner = Pointer(AModule) then
-      Delete(GInsightProviders, Index, 1);
-  for var Index := High(GVerbProviders) downto 0 do
-    if GVerbProviders[Index].Owner = Pointer(AModule) then
-      Delete(GVerbProviders, Index, 1);
+  ReleaseOwned(Pointer(AModule));
   for var Index := High(GLoadedPlugins) downto 0 do
     if GLoadedPlugins[Index].Module = AModule then
       Delete(GLoadedPlugins, Index, 1);

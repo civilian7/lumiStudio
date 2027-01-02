@@ -7,6 +7,7 @@
     "ko": "사용자 이름과 암호를 입력받는다. AskLogin 함수로 띄운다",
     "en": "Asks for a user name and a password; shown by its AskLogin function"
   },
+  "order": 50,
   "texts": {
     "caption": {
       "ko": "로그인",

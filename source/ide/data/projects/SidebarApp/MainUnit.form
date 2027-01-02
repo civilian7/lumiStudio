@@ -1,0 +1,40 @@
+format 1
+
+form MainForm: TMainForm {
+  Width = 1000
+  Height = 640
+  Caption = "$(Title)"
+  OnCreate = FormCreate
+  Navigation: TNavView {
+    Width = 200
+    Align = alLeft
+    ShowHeader = false
+    OnItemClick = NavigationItemClick
+  }
+  HomePage: TPanel {
+    Align = alClient
+    BevelOuter = bvNone
+    HomeTitle: TLabel {
+      Bounds = (24, 20, 40, 15)
+      Caption = "$(home)"
+    }
+  }
+  CustomersPage: TPanel {
+    Align = alClient
+    BevelOuter = bvNone
+    Visible = false
+    CustomersTitle: TLabel {
+      Bounds = (24, 20, 40, 15)
+      Caption = "$(customers)"
+    }
+  }
+  SettingsPage: TPanel {
+    Align = alClient
+    BevelOuter = bvNone
+    Visible = false
+    SettingsTitle: TLabel {
+      Bounds = (24, 20, 40, 15)
+      Caption = "$(settings)"
+    }
+  }
+}

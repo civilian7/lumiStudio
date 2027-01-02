@@ -9,6 +9,7 @@ uses
   System.Classes,
   System.DateUtils,
   Winapi.Windows,
+  Winapi.Messages,
   fpcunit,
   testregistry,
   TestChk,
@@ -21,6 +22,7 @@ uses
   Vcl.DateTimePicker,
   Vcl.NumberEdit,
   Vcl.Edit,
+  Vcl.Timers,
   Vcl.Labels,
   Vcl.Forms;
 {$ENDREGION}
@@ -34,6 +36,8 @@ type
     FDate: TDateTimePicker;
     FOpen, FInside: Boolean;
     FSeen: string;
+    FTick: TProc;
+    procedure Ticked(Sender: TObject);
     { one field over and one under what is tested; ASmall: a form too small to show anything open inside it }
     procedure Around(AControl: TCustomControl; ASmall: Boolean = False);
     procedure UseCombo(AStyle: TComboStyle = cbsDropDown; ASmall: Boolean = False);
@@ -42,6 +46,8 @@ type
     procedure GoAfter(Sender: TObject);
     procedure Changed(Sender: TObject);
     procedure Look;
+    { opens what has the focus by F4 and, while it is open, does AWhat }
+    procedure WhileOpen(const AWhat: TProc; const AName: string);
     procedure CheckClosed;
     procedure CheckFocus(AControl: TCustomControl; const AWhat: string);
   published
@@ -70,6 +76,11 @@ type
     procedure OwnWindow_Calendar_AltLetter;
     procedure Combo_OpenedFromElsewhere_HasTheKeys;
     procedure Combo_PickMovesTheFocus_ItStaysThere;
+    procedure Combo_Freed_ListGoes;
+    procedure Combo_FormClosed_ListGoes;
+    procedure Combo_FormFreed_ListGoes;
+    procedure Calculator_FormFreed_Goes;
+    procedure Combo_PageHidden_ListGoes;
     procedure AltF4_ClosesTheWindow;
     procedure AltF4_ClosesTheWindow_Combo;
     procedure AltF4_ClosesTheWindow_OwnWindowCombo;
@@ -162,6 +173,104 @@ begin
   var Focused := Form.FocusedControl;
   Chk.IsTrue(AControl.Focused, AWhat + '; the focus is in ' + (if Assigned(Focused) then Focused.ClassName +
     ' at ' + IntToStr(Focused.Top) else 'nothing'));
+end;
+
+procedure TPopupKeyTests.WhileOpen(const AWhat: TProc; const AName: string);
+begin
+  var Turns := 0;
+  var Stayed := False;
+  var Timer := TTimer.Create(nil);
+  try
+    Timer.Interval := 30;
+    FTick :=
+      procedure
+      begin
+        Inc(Turns);
+        case Turns of
+          1: PostMessage(Form.Handle, WM_KEYDOWN, VK_F4, 1);
+          5:
+            begin
+              Look;
+              AWhat();
+            end;
+          12:
+            begin
+              Stayed := HasActivePopupControl;
+              CloseUnrelatedPopups(nil);
+            end;
+          16: Timer.Enabled := False;
+        end;
+      end;
+    Timer.OnTimer := Ticked;
+    Timer.Enabled := True;
+    while Timer.Enabled do
+    begin
+      Application.ProcessMessages;
+      Sleep(5);
+    end;
+  finally
+    Timer.Free;
+    FTick := nil;
+  end;
+  Chk.IsTrue(FOpen, AName + ': it was open');
+  Chk.IsFalse(Stayed, AName + ': it is closed by itself');
+end;
+
+procedure TPopupKeyTests.Ticked(Sender: TObject);
+begin
+  if Assigned(FTick) then
+    FTick();
+end;
+
+{ a list in a window of its own stayed on the screen, its loop running, when the program freed the box or closed the form }
+procedure TPopupKeyTests.Combo_Freed_ListGoes;
+begin
+  for var Small in [False, True] do
+  begin
+    UseCombo(cbsDropDownList, Small);
+    WhileOpen(procedure begin FreeAndNil(FCombo); end, if Small then 'own window' else 'inside');
+    TearDown;
+    SetUp;
+  end;
+end;
+
+procedure TPopupKeyTests.Combo_FormClosed_ListGoes;
+begin
+  for var Small in [False, True] do
+  begin
+    UseCombo(cbsDropDownList, Small);
+    WhileOpen(procedure begin Form.Close; end, if Small then 'own window' else 'inside');
+    Chk.IsFalse(Form.Visible);
+    TearDown;
+    SetUp;
+  end;
+end;
+
+procedure TPopupKeyTests.Combo_FormFreed_ListGoes;
+begin
+  for var Small in [False, True] do
+  begin
+    UseCombo(cbsDropDownList, Small);
+    WhileOpen(procedure begin FreeAndNil(Form); end, if Small then 'own window' else 'inside');
+    SetUp;
+  end;
+end;
+
+{ the calculator is told that its field is gone, and is freed with the field }
+procedure TPopupKeyTests.Calculator_FormFreed_Goes;
+begin
+  for var Small in [False, True] do
+  begin
+    UseNumber(Small);
+    WhileOpen(procedure begin FreeAndNil(Form); end, if Small then 'own window' else 'inside');
+    SetUp;
+  end;
+end;
+
+procedure TPopupKeyTests.Combo_PageHidden_ListGoes;
+begin
+  UseCombo(cbsDropDownList, True);
+  WhileOpen(procedure begin FCombo.Visible := False; end, 'hidden');
 end;
 
 procedure TPopupKeyTests.AltF4_ClosesTheWindow;

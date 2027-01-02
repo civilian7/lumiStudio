@@ -548,7 +548,7 @@ type
     procedure FormKey(AStage: TKeyStage; var AKey: Word; AShift: TShiftState; APreview: Boolean); virtual;
     { Esc that neither the program nor any control used: a modal form ends }
     procedure UnusedEscape; virtual;
-    { an input method message (WM_IME_STARTCOMPOSITION, _COMPOSITION, _ENDCOMPOSITION) for a control
+    { an input method message (WM_IME_STARTCOMPOSITION, _COMPOSITION, _ENDCOMPOSITION, _REQUEST) for a control
       that composes in place itself: True when it took it (AResult its answer); the base takes none - the
       window's default composition window shows it }
     function ImeMessage(AMsg: Cardinal; AWParam: WPARAM; ALParam: LPARAM; out AResult: LRESULT): Boolean; virtual;
@@ -607,6 +607,8 @@ type
     procedure SizeAsked(var AWidth, AHeight: Single); virtual;
     { SetBounds changed the place or the size: a form moves or sizes its window }
     procedure BoundsChanged(AMoved, AResized: Boolean); virtual;
+    { a control this one follows (AddFollower) moved, was resized, shown, hidden, enabled or disabled }
+    procedure FollowedChanged(ASource: TControl); virtual;
     { Delphi's: a control overrides it to follow Enabled (EnabledChanged comes after the change) }
     procedure SetEnabled(AValue: Boolean); virtual;
     { After Enabled / Visible changed. }
@@ -629,12 +631,23 @@ type
     { it was hidden with the focus in it: that goes to the control around it that is a tab stop, else to none (Delphi's
       RemoveFocus) - a hidden control took what was typed }
     procedure FocusLeavesHidden;
+    { It was taken out of its window with the focus in it, and is put into a window now: that is its own again, where
+      nothing else has taken the focus meanwhile - without OnEnter, as it had no OnExit. }
+    procedure FocusComesBack;
     { a window: shown }
     function WindowShown: Boolean; virtual;
     { After something it depends on changed: it and what is inside it are told. ASilent: only noted }
     procedure UpdateShown(ASilent: Boolean = False);
     { Tell automation clients that the value (AutomationValue) changed. }
     procedure AutomationValueChanged;
+  private
+    FFollowers: TArray<TControl>;
+    procedure TellFollowers;
+  public
+    { AFollower is told (FollowedChanged) when this control's place, size, visibility or enabling changes: a label
+      that places itself by it. RemoveFollower before AFollower is freed }
+    procedure AddFollower(AFollower: TControl);
+    procedure RemoveFollower(AFollower: TControl);
   public
     { a key the focused control edits its text with (characters, Del, Ctrl+C ...): it goes to the control before the
       shortcuts of the form's actions and menu bar }
@@ -1122,6 +1135,8 @@ type
     procedure SetIme(AWindow: HWND); overload; virtual;
     procedure ResetIme; overload;
     procedure ResetIme(AWindow: HWND); overload; virtual;
+    { the one SetIme makes: ImeMode, or imDisable where a control takes no composed text }
+    function WantedImeMode: TImeMode; virtual;
     { the input method's state while this control has the focus (imDontCare: as the user left it), and its name
       (data: the input method stays the user's) }
     property ImeMode: TImeMode read FImeMode write SetImeMode default imDontCare;
@@ -1381,6 +1396,18 @@ type
     function CanFocus: Boolean; virtual;
     { VCL: the character message to OnKeyPress; True when it took the key (#0) }
     function DoKeyPress(var Message: TWMKey): Boolean;
+    { a character an input method has finished, before it goes into the text: OnKeyPress is asked. #0: not taken }
+    procedure AskCharacter(var AKey: Char); virtual;
+    { a text an input method has finished: each of its characters asked of the forms with KeyPreview and of this control,
+      as one typed. Returns what is left of it; '' also when a handler freed this control }
+    function AskedText(const AText: string): string;
+  public
+    { Whether an input method may compose text in this control now: False for a control without text, a password, a
+      number. }
+    function TakesComposedText: Boolean; virtual;
+    { Ends what an input method is composing in this control: put into the text when AKeeps, else dropped. Call it before
+      the text is read for good; a composed syllable is not in Text yet. Nothing composed: does nothing. }
+    procedure EndComposition(AKeeps: Boolean); virtual;
   end;
 
   { A control with a window: paints its windowless children with Direct2D and
@@ -1932,14 +1959,16 @@ begin
           OldWindow.FHover := nil;
         if Inside(OldWindow.FCapture) then
           OldWindow.FCapture := nil;
-        { focus only when it goes to another window: taken out for a moment (a relayout: Parent := nil, then back)
-          it keeps the focus - clearing it there left the code editor without its caret (2026-12-07) }
-        if Assigned(NewWindow) then
-        begin
-          if Inside(OldWindow.FFocused) then
-            OldWindow.FFocused := nil;
-          OldWindow.ForgetEntered(Self, FParent);
-        end;
+        { What is out of its window has no focus: keys went to a control nobody sees. It hears no OnExit. FKeyTold still
+          names it when it goes nowhere else: taken out only for a moment (a relayout: Parent := nil, then back) it has
+          the focus again with its place (FocusComesBack), and the code editor its caret. }
+        if Inside(OldWindow.FFocused) then
+          OldWindow.FFocused := nil;
+        var Told := OldWindow.FKeyTold;
+        OldWindow.ForgetEntered(Self, FParent);
+        OldWindow.FKeyTold := if not Inside(Told) then Told
+          else if Assigned(NewWindow) or (csDestroying in ComponentState) then nil
+          else Told;
       end;
     end;
     { an overlay leaves the layer (it was never a child) }
@@ -1955,6 +1984,8 @@ begin
       Left_ := FParent;
     end;
     FParent := AValue;
+    if Placed then
+      FocusComesBack;
     if Assigned(FParent) then
     begin
       FParent.FChildren.Add(Self);
@@ -2023,6 +2054,31 @@ begin
   SetBounds(Left, Top, Width, AValue);
 end;
 
+procedure TControl.AddFollower(AFollower: TControl);
+begin
+  for var Control in FFollowers do
+    if Control = AFollower then
+      Exit;
+  FFollowers := FFollowers + [AFollower];
+end;
+
+procedure TControl.RemoveFollower(AFollower: TControl);
+begin
+  for var I := High(FFollowers) downto 0 do
+    if FFollowers[I] = AFollower then
+      Delete(FFollowers, I, 1);
+end;
+
+procedure TControl.FollowedChanged(ASource: TControl);
+begin
+end;
+
+procedure TControl.TellFollowers;
+begin
+  for var I := High(FFollowers) downto 0 do
+    FFollowers[I].FollowedChanged(Self);
+end;
+
 procedure TControl.SetBounds(ALeft, ATop, AWidth, AHeight: Single);
 begin
   var Resized := (AWidth <> FWidth) or (AHeight <> FHeight);
@@ -2064,6 +2120,7 @@ begin
       FParent.FContentScroll.ChildMoved(FParent, Self);
     { only then: a parent that places its children while it paints would be asked to paint again for ever }
     Changed;
+    TellFollowers;
   end;
 end;
 
@@ -2119,6 +2176,27 @@ begin
   UpdateShown;
   if not AValue then
     FocusLeavesHidden;
+  TellFollowers;
+end;
+
+procedure TControl.FocusComesBack;
+begin
+  if not Assigned(GWinControls) then
+    Exit;
+  var Window := WindowControl;
+  for var I := 0 to GWinControls.Count - 1 do
+  begin
+    var Other := TWinControl(GWinControls[I]);
+    if (Other = Self) or not Assigned(Other.FKeyTold) or not HoldsControl(Other.FKeyTold) or Assigned(Other.FFocused) then
+      Continue;
+    if Other = Window then
+    begin
+      Other.FFocused := Other.FKeyTold;
+      Other.FEntered := Other.FKeyTold;
+    end
+    else if Assigned(Window) then
+      Other.FKeyTold := nil;
+  end;
 end;
 
 procedure TControl.FocusLeavesHidden;
@@ -2150,6 +2228,7 @@ begin
   UILock; try FEnabled := AValue; finally UIUnlock; end;
   EnabledChanged;
   Changed;
+  TellFollowers;
 end;
 
 procedure TControl.SetAlign(AValue: TAlign);
@@ -3776,6 +3855,44 @@ begin
   Result := Key = #0;
 end;
 
+function TSurfaceControl.TakesComposedText: Boolean;
+begin
+  Result := False;
+end;
+
+procedure TSurfaceControl.EndComposition(AKeeps: Boolean);
+begin
+end;
+
+procedure TSurfaceControl.AskCharacter(var AKey: Char);
+begin
+  if Assigned(FOnKeyPress) then
+    FOnKeyPress(Self, AKey);
+end;
+
+function TSurfaceControl.AskedText(const AText: string): string;
+begin
+  Result := '';
+  HoldForEvent;
+  try
+    var Window := WindowControl;
+    for var Typed in AText do
+    begin
+      var Character := Word(Typed);
+      if Assigned(Window) and (Window.FFocused = Self) and not Window.KeyPreviewed(Self, ksPress, Character, []) then
+        Continue;
+      var Key := Char(Character);
+      AskCharacter(Key);
+      if FreedInEvent then
+        Exit('');
+      if Key <> #0 then
+        Result := Result + Key;
+    end;
+  finally
+    EventDone;
+  end;
+end;
+
 procedure TSurfaceControl.DragCanceled;
 begin
 end;
@@ -4129,9 +4246,15 @@ begin
     Result := PointFromScreen(CursorPlace);
 end;
 
+function TSurfaceControl.WantedImeMode: TImeMode;
+begin
+  Result := FImeMode;
+end;
+
 procedure TSurfaceControl.SetIme(AWindow: HWND);
 begin
-  if FImeMode = imDontCare then
+  var Mode := WantedImeMode;
+  if Mode = imDontCare then
     Exit;
   var Unused := Point(0, 0);
   var KeyWindow := KeyWindowOf(AWindow, Unused);
@@ -4139,7 +4262,7 @@ begin
     RestoreIme;
   FImeWindow := KeyWindow;
   var Context := HIMC(FImeContext);
-  ImeApply(KeyWindow, FImeMode, Context);
+  ImeApply(KeyWindow, Mode, Context);
   FImeContext := THandle(Context);
 end;
 
@@ -6054,7 +6177,7 @@ begin
     HProps.hwnd := FHandle;
     HProps.pixelSize.width := R.Right - R.Left;
     HProps.pixelSize.height := R.Bottom - R.Top;
-    HProps.presentOptions := D2D1_PRESENT_OPTIONS_NONE;
+    HProps.presentOptions := D2D1_PRESENT_OPTIONS_IMMEDIATELY;
     FFramePainted := False;
     HR := D2DFactory.CreateHwndRenderTarget(Props, HProps, FTarget);
     if Failed(HR) then
@@ -6231,7 +6354,8 @@ begin
     TControl(GGivenUp[Place]).KeepBackTyped(True);
   { a move inside another's handler keeps the first one's }
   var Outermost := FLeaving = nil;
-  if Outermost then
+  { not one that was taken out of the window: an exception in an exit would give it the focus }
+  if Outermost and Assigned(FKeyTold) and (FKeyTold.WindowControl = Self) then
     FLeaving := FKeyTold;
   try
     TellFocusSteps;
@@ -7022,7 +7146,7 @@ begin
     end;
     WM_SYSKEYDOWN, WM_SYSKEYUP, WM_KEYUP, WM_CHAR:
       KeyCame;
-    WM_IME_STARTCOMPOSITION, WM_IME_COMPOSITION, WM_IME_ENDCOMPOSITION:
+    WM_IME_STARTCOMPOSITION, WM_IME_COMPOSITION, WM_IME_ENDCOMPOSITION, WM_IME_REQUEST:
       { the focused control without a window of its own composes in place (SC's edits, the code editor):
         else Windows' composition window at the window's corner. Not WM_IME_CHAR: a control that composes
         takes the result itself (no WM_IME_CHAR follows); one sent alone (an on-screen keyboard) becomes

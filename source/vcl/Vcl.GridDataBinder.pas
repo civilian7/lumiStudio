@@ -231,6 +231,9 @@ type
     function  HandleKeyDown(var AKey: Word; AShift: TShiftState): Boolean;
     /// <summary>Processing right before a row move - cancels an empty inserted row with <c>dgCancelOnExit</c>.</summary>
     procedure BeforeRowChange;
+    { the column's field takes values: False when it is read-only, calculated or looked up, or the data set cannot be
+      changed. True without a field or an open data set }
+    function  IsFieldWritable(ACol: Integer): Boolean;
     /// <summary>Whether this cell can actually be written through UIA (added on top of the grid common judgment).</summary>
     /// <param name="ARow">Target visible row.</param>
     /// <param name="ACol">Target column.</param>
@@ -1407,6 +1410,16 @@ begin
   begin
     RefreshRowCount;
   end;
+end;
+
+function TGridDataBinder.IsFieldWritable(ACol: Integer): Boolean;
+begin
+  Result := True;
+  var Data := FDataLink.DataSet;
+  if (Data = nil) or not FDataLink.Active or (ACol < 0) or (ACol >= FGrid.Columns.Count) then
+    Exit;
+  var Field := Data.FindField(FGrid.Columns.Items[ACol].DataField);
+  Result := (Field = nil) or (not Field.ReadOnly and (Field.FieldKind = fkData) and Data.CanModify);
 end;
 
 function TGridDataBinder.IsCellEditable(ARow, ACol: Integer): Boolean;

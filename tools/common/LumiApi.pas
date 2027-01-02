@@ -72,7 +72,7 @@ begin
       var Outline := FileOutline(FileName);
       if (Outline = nil) or (Outline.UnitName = '') then
         Continue;
-      var Declares := Assigned(Outline.FindType(AName));
+      var Declares := Assigned(Outline.FindDeclared(AName));
       for var I := 0 to Outline.Root.Count - 1 do
         Declares := Declares or (Outline.Root[I].Kind in [okRoutine, okVar, okConst]) and
           not Outline.Root[I].InImplementation and SameText(Outline.Root[I].Name, AName);

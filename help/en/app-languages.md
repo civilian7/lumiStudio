@@ -65,6 +65,19 @@ MainUnit.SGreeting=안녕하세요, %s
 
 `ResolveLanguage('auto')` returns `ko` when the Windows display language is Korean and `en` otherwise. For another language pass its code, as in `ChangeLanguage('ja')`; `AvailableLanguages` lists the languages that have files.
 
+## Following lumiStudio's language
+
+A tool that goes with lumiStudio (a designer, a viewer) shows in the language chosen in the IDE. Call this once before the forms are made.
+
+```pascal
+FollowStudioLanguage(GetEnvironmentVariable('MYTOOL_LANG'));
+```
+
+- The language is the first there is of: the value passed, the environment variable `LUMI_LANG`, the language chosen in lumiStudio, the Windows display language.
+- A language the tool has no texts of shows as English.
+- A change in lumiStudio is taken at the tool's next start.
+- `StudioLanguage` returns the code of the language chosen in lumiStudio, or an empty string when none was chosen.
+
 ## Watch out for
 
 - Texts written in a form file (`.form`), such as `Caption`, are not translated by themselves. Set them in code, as `ApplyTexts` does.

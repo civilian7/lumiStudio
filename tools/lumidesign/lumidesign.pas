@@ -57,7 +57,7 @@ uses
   System.Json,
   Windows, SysUtils, Classes, TypInfo,
   Win32.Foundation, Win32.UI.WindowsAndMessaging, Win32.Macros,
-  Vcl.Styles, Vcl.Base.Graphics, Vcl.Base.Controls, Vcl.Base.Forms, Vcl.Base.StdCtrls, Vcl.FormFile, Vcl.FormFile.Design, Vcl.FormFile.Surface, Vcl.FormFile.Check,
+  Vcl.Styles, Vcl.Base.Graphics, Vcl.Base.Controls, Vcl.Base.Forms, Vcl.Base.StdCtrls, Vcl.FormFile, Vcl.FormFile.Design, Vcl.Designer, Vcl.FormFile.Surface, Vcl.FormFile.Check,
   Vcl.Buttons, DesignShot, DesignDocs, DesignLayout, LumiFormBases;
 
 type
@@ -516,6 +516,10 @@ begin
           try
             for var Diagnostic in Bases.Problems + Designed.Diagnostics + Designed.Warnings do
             begin
+              { a frame or a control of the project's own: the build, which has the class, checks it }
+              if (Diagnostic.Code = 'LUMI1001') and (Pos('"', Diagnostic.Message) > 0) and
+                IsClassOfProject(FileName, string(Diagnostic.Message).Split(['"'])[1]) then
+                Continue;
               Result := Result and Diagnostic.Warning;
               if JsonOut then
                 Items.Add(ParseJsonObject(Diagnostic.ToJson))
@@ -824,6 +828,44 @@ begin
   end;
 end;
 
+{ reportcheck | reportshot File.lumireport ... [--out=folder] [--json]: DesignReportTool, which dclvclreport sets }
+function ReportFiles(AShots: Boolean): Boolean;
+begin
+  PrepareForPictures;
+  var Folder := '';
+  if AShots then
+  begin
+    Folder := ExpandFileName(if OptionValue('out') <> '' then OptionValue('out') else '.');
+    if not ForceDirectories(Folder) then
+      raise Exception.Create('cannot make ' + Folder);
+  end;
+  var Loaded := InstallAll;
+  var Findings := TStringList.Create;
+  try
+    if not Assigned(DesignReportTool) then
+      raise Exception.Create('the report design package (dclvclreport) is not there: lumi lib');
+    Result := True;
+    for var FileName in FileArguments do
+      Result := DesignReportTool(ExpandFileName(FileName), Folder, Findings) and Result;
+    if JsonOut then
+    begin
+      var List := TJsonArray.Create;
+      for var Line in Findings do
+        List.Add(Line);
+      WriteLn(JsonText(JsonObjectOf(['ok', Result, 'command', (if AShots then 'reportshot' else 'reportcheck'), 'findings', List])));
+    end
+    else
+    begin
+      for var Line in Findings do
+        WriteLn(Line);
+      WriteLn(Pick(Result, 'ok', 'FAILED'));
+    end;
+  finally
+    Findings.Free;
+    UninstallAll(Loaded);
+  end;
+end;
+
 var
   Command: string;
   I: Integer;
@@ -848,6 +890,8 @@ begin
       Ok := FormLayout(Command = 'formshot')
     else if Command = 'fmt' then
       Ok := Fmt
+    else if (Command = 'reportcheck') or (Command = 'reportshot') then
+      Ok := ReportFiles(Command = 'reportshot')
     else if Command = 'packagecheck' then
       Ok := PackageCheck
     else if Command = 'shot' then

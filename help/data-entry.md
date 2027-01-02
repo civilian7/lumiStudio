@@ -232,9 +232,42 @@ end;
 
 없는 날짜면 소리를 내고 앞의 값으로 되돌립니다.
 
+### 한글이나 영문으로 시작하는 칸
+
+`ImeMode`를 정해 두면 칸이 포커스를 받을 때 입력 상태가 바뀝니다. 이름 칸은 한글로, 코드 칸은 영문으로 시작하게 할 수 있습니다. `TEdit`, `TMemo`, `TComboBox`, `TTextEditor`처럼 글자를 치는 컨트롤에 모두 있습니다.
+
+| 값 | 포커스를 받았을 때 |
+|---|---|
+| `imDontCare` | 그대로 둡니다(기본값) |
+| `imHanguel` | 한글 |
+| `imAlpha` | 영문 |
+| `imDisable` | 입력기를 끕니다. 한/영 키도 듣지 않습니다 |
+
+```pascal
+EditName.ImeMode := imHanguel;
+EditCode.ImeMode := imAlpha;
+```
+
+사용자는 그 칸에서 한/영 키로 언제든 바꿀 수 있습니다. 영문만 받아야 하는 칸은 `imDisable`로 둡니다. 칸을 떠날 때 앞의 상태로 되돌리지는 않습니다. 암호 칸(`PasswordChar`)과 `NumbersOnly`를 켠 칸, 숫자 필드에 이은 칸은 정하지 않아도 입력기가 꺼집니다.
+
+일본어 입력기에서는 `imHira`, `imKata`, `imSKata`, `imAlpha`가 각각 히라가나, 전각과 반각 가타카나, 전각 영문이고 `imClose`가 입력기를 끕니다.
+
+편집할 수 있는 그리드에서는 칸에 맞춰 바뀝니다. 글자 칸에서는 한글이나 일본어, 중국어를 치면 첫 글자부터 편집이 시작되고, 숫자와 날짜, 체크 칸으로 옮기면 입력기가 꺼져 숫자와 Space가 그대로 들어갑니다. 글자 칸으로 돌아오면 앞의 입력 상태로 돌아갑니다.
+
+그리드에서는 열마다 정합니다. 이름 열은 한글로, 코드 열은 영문으로 시작하게 하려면 이렇게 둡니다.
+
+```pascal
+Grid1.Columns[0].ImeMode := imHanguel;
+Grid1.Columns[1].ImeMode := imSAlpha;
+```
+
+열에 정하지 않으면(`imDontCare`) `TDBGrid`는 그리드의 `ImeMode`를 따릅니다. 고칠 수 없는 열에서는 입력 상태를 바꾸지 않습니다. 칸에서 한/영 키로 바꾼 상태는 그 칸을 편집하는 동안 그대로입니다.
+
+입력기로 친 글자도 확정될 때 한 글자씩 `OnKeyPress`와 폼의 `KeyPreview`를 거칩니다. `Key`를 `#0`으로 바꾸면 들어가지 않습니다.
+
 ### 콤보에서 찾기
 
-직접 입력하는 콤보의 목록은 초성으로도 걸러집니다(`ㅂㅌ`은 보통예금). 고르기만 하는 콤보도 친 글자와 초성으로 항목을 찾아갑니다. `FindByValue`를 켜면 저장값(코드)으로도 찾습니다. 코드를 다 치고 Enter나 Tab으로 떠나면 그 항목이 골라집니다. 같은 이름이 있으면 이름이 먼저이고, 코드가 같은 항목이 둘이면 친 글이 그대로 남습니다.
+직접 입력하는 콤보의 목록은 초성으로도 걸러집니다(`ㅂㅌ`은 보통예금). 고르기만 하는 콤보도 친 글자와 초성으로 항목을 찾아갑니다. 잘못 친 글자는 Backspace로 지우고 이어 칩니다. `FindByValue`를 켜면 저장값(코드)으로도 찾습니다. 코드를 다 치고 Enter나 Tab으로 떠나면 그 항목이 골라집니다. 같은 이름이 있으면 이름이 먼저이고, 코드가 같은 항목이 둘이면 친 글이 그대로 남습니다.
 
 ### 다 차면 다음 칸
 
@@ -283,6 +316,44 @@ Application.FieldKeys.Add(ShortCut(VK_F8, []), '윗줄 복사',
 
 라벨의 `&` 글자는 빌드가 검사합니다. 함께 보이는 두 캡션의 글자가 같으면 `LUMI1023`, 라벨에 `FocusControl`이 없으면 `LUMI1024`로 경고합니다. 함께 보이는 것이 확실할 때만입니다. 메뉴는 같은 목록 안에서 견주고, 액션은 놓인 버튼이나 메뉴 항목의 글자로 견줍니다. 다른 탭에 있거나, 같은 자리에 겹쳐 두고 번갈아 보이는 컨트롤이거나, `Visible = False`인 것은 견주지 않습니다.
 
+## 라벨을 입력 칸에 붙여 두기
+
+`TLabel` 에 `FocusControl` 을 지정하고 `LabelPosition` 을 고르면 라벨이 그 컨트롤 곁에 자리를 잡는다.
+
+| `LabelPosition` | 자리 |
+|---|---|
+| `lpNone` (기본) | 놓은 자리 그대로 |
+| `lpLeft`, `lpRight` | 왼쪽·오른쪽, 세로는 가운데(높은 컨트롤은 위쪽) |
+| `lpAbove`, `lpBelow` | 위·아래, 가로는 `Alignment` 가 가리키는 쪽에 맞춤 |
+
+- 컨트롤을 옮기거나 크기를 바꾸면 라벨이 따라간다. 숨기거나 끄면 라벨도 숨거나 꺼진다.
+- 간격은 `LabelSpacing`(96 DPI 픽셀, 기본 6)이다.
+- `Alt+글자` 단축키는 그대로다. 캡션을 `이름(&N)` 으로 적으면 `Alt+N` 이 그 컨트롤로 포커스를 옮긴다.
+- 왼쪽에 둔 라벨들의 시작 자리를 맞추려면 `AutoSize` 를 끄고 폭을 같게 둔다.
+
+```pascal
+lblName.FocusControl := edtName;
+lblName.LabelPosition := lpLeft;
+```
+
+## 데이터소스에서 화면 만들기
+
+폼 디자이너에서 `TDataSource` 를 오른쪽 클릭하고 **화면 만들기...** 를 고른다. 데이터셋은 폼에 있어도 되고 데이터모듈에 있어도
+된다(`DataSet = ShopModule.qryCustomer`).
+
+| 화면 틀 | 놓이는 것 |
+|---|---|
+| 목록 | 폼을 채우는 그리드 |
+| 입력 폼 | 필드마다 라벨과 입력 칸 |
+| 목록 위, 입력 아래 | 그리드, 스플리터, 입력 칸 |
+| 목록 왼쪽, 입력 오른쪽 | 위와 같고 좌우로 |
+| 탭(목록 / 상세) | `TPageControl` 의 두 페이지 |
+
+- 대화상자에서 넣을 필드를 고르고, 순서를 바꾸고, 이름을 적는다. 이름은 라벨과 그리드의 열 제목이 된다.
+- 입력 칸은 1~3열로 놓는다. 틀에 필요하면 폼이 넓어지고 높아진다.
+- 닫혀 있고 필드가 정의되지 않은 쿼리는 필드를 읽는 동안만 연다. `select` 나 `with` 로 시작하는 SQL 만 연다.
+- 만든 것은 보통 컨트롤이다. 디자이너에서 옮기고 고치면 된다.
+
 ## 필드에 이은 목록, 라디오, 체크 묶음
 
 `TDBListBox`, `TDBRadioGroup`, `TDBComboBox`는 필드의 값을 항목의 저장값(`Value`)과 견주어 고른 항목을 보입니다. 저장값을 주지 않은 항목은 글이 곧 값입니다.
@@ -322,12 +393,37 @@ Grid1.Columns[2].CommitOnPick := True;
 
 목록이 닫힌 채 방향키로 값을 넘기는 것은 확정이 아닙니다.
 
-## 그리드의 숫자 칸
+## 열을 편집하는 컨트롤
 
-컬럼의 `EditorName`을 `'number'`로 두고 `Vcl.GridEditorAdapters`를 `uses`에 넣으면 그 열을 `TNumberEdit`로 고칩니다. 치는 동안 쉼표가 붙고 `=1200*3` 같은 식을 받으며 F4가 계산기를 엽니다. Enter, Tab, Esc, 화살표는 글자 칸과 같습니다.
+컬럼의 `EditorName`에 컨트롤의 클래스 이름을 적으면 그 컨트롤로 고칩니다. 디자이너에서는 속성 창의 목록에서 고릅니다.
 
 ```pascal
-Grid1.Columns[3].EditorName := 'number';
+Grid1.Columns[0].EditorName := 'TComboBox';     // 목록은 PickList
+Grid1.Columns[1].EditorName := 'TCheckBox';
+Grid1.Columns[2].EditorName := 'TFileEdit';
+Grid1.Columns[3].ReadOnly := True;              // 고칠 수 없는 열
+```
+
+- 바로 쓸 수 있는 이름: `TEdit`, `TMaskEdit`, `TMemo`, `TComboBox`, `TCheckBox`, `TSpinEdit`, `TNumberEdit`, `TDateTimePicker`, `TButtonEdit`, `TFileEdit`, `TDirectoryEdit`, `TIPEdit`, `TColorButton`, `TFontComboBox`, `TFontSizeComboBox`. 코드에서는 `GridEditorNames`가 목록을 줍니다.
+- 직접 만든 컨트롤은 `RegisterClass`로 등록하면 쓸 수 있습니다. 모르는 이름이면 `EditorKind`를 따릅니다.
+- 컨트롤을 꾸미는 것은 그리드의 `OnPrepareEditor`에서 합니다. 편집기가 열릴 때마다 불립니다. 같은 컨트롤을 쓰는 열들은 컨트롤 하나를 같이 씁니다.
+
+```pascal
+procedure TForm1.Grid1PrepareEditor(Sender: TObject; ACol, ARow: Integer; AEditor: TControl);
+begin
+  if AEditor is TFileEdit then
+    TFileEdit(AEditor).Filter := 'PDF|*.pdf';
+end;
+```
+
+열을 지금 고칠 수 있는지는 `Columns[I].Editable`로 봅니다. 그리드나 열이 읽기 전용이면 False입니다. `TDBGrid`에서는 필드가 읽기 전용이거나 계산, 조회 필드일 때도 False이고, 그런 칸에는 편집기가 열리지 않습니다.
+
+## 그리드의 숫자 칸
+
+컬럼의 `EditorName`을 `'TNumberEdit'`로 두면 그 열을 `TNumberEdit`로 고칩니다. 치는 동안 쉼표가 붙고 `=1200*3` 같은 식을 받으며 F4가 계산기를 엽니다. Enter, Tab, Esc, 화살표는 글자 칸과 같습니다.
+
+```pascal
+Grid1.Columns[3].EditorName := 'TNumberEdit';
 Grid1.Columns[3].DisplayFormat := '#,##0.00';   // 소수는 두 자리까지
 ```
 
@@ -536,6 +632,8 @@ Query.FieldByName('tax').AsDecimal := (Amount * Rate).Round(2);   // 반올림�
 
 - 필드에 넣을 때와 `ApplyUpdates` 가 저장할 때 본다. 정수 열에 소수를 넣어도 예외다.
 - 12.500 처럼 끝이 0 인 자리는 세지 않는다. `Double` 은 유효 숫자 15자리로 본다. `0.1 + 0.2` 는 0.3 이다.
+- `Double`·`Single` 셈의 오차는 예외가 아니다. 0.1 을 천 번 더한 99.9999999999986 은 `numeric(12,2)` 열에 100 으로 들어간다. 오차보다 큰
+  소수 셋째 자리는 예외다. `TDecimal`, `Currency`, 글자로 준 값은 적힌 그대로 본다.
 - 소수 자리를 알 수 없는 열은 보지 않는다. 실수 열, 자릿수 없는 `NUMERIC`, `amount * 1.1` 같은 식의 결과가 그렇다. 열이 지키는
   자리는 `Field.ColumnDecimals` 로 본다(-1 은 모름). Oracle 의 `cast(amount as number(12,3))` 는 식이어도 서버가 자릿수를 알려 주어
   3 이다.

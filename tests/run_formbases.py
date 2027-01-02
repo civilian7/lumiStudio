@@ -95,6 +95,21 @@ for name, *wanted in [('NoBase', 'TNowhere', 'shared', 'common'), ('UsesNeither'
     first = answer['diagnostics'][0] if answer['diagnostics'] else {}
     check(code == 1 and first.get('code') == 'LUMI1014' and first.get('line') == 3 and all(w in first['message'] for w in wanted),
           name + ': what is missing is said', out)
+# a frame and a control of the project's own: the program knows the class, the design host does not
+form(app / 'shared/CityFrame', 'CityFrame', ('TFrame', ['Vcl.Frame']))
+write(app / 'shared/Gauges.pas', 'unit Gauges;\n\ninterface\n\nuses\n  Vcl.Controls;\n\ntype\n  TGauge = class(TCustomControl)\n  end;\n'
+      '  { TGhost = class }\n  TGaugeClass = class of TGauge;\n\nimplementation\n\nend.\n')
+PARTS = '  City: TCityFrame {\n    Width = 90\n  }\n  Gauge: TGauge {\n  }\n'
+form(app / 'UsesParts', 'UsesParts', ('TForm', ['Vcl.Forms', 'CityFrame', 'Gauges']), PARTS)
+form(app / 'NoParts', 'NoParts', ('TForm', ['Vcl.Forms', 'Gauges']), PARTS + '  Ghost: TGhost {\n  }\n  Kind: TGaugeClass {\n  }\n')
+for name in ('UsesParts', 'NoParts'):   # no base form
+    write(app / (name + '.form'), (app / (name + '.form')).read_text(encoding='utf-8').replace(' extends TForm', ''))
+code, out, err = host('formcheck', app / 'UsesParts.form')
+check(code == 0 and 'LUMI1001' not in out, 'classes the units of the project declare are no errors', out + err)
+code, out, err = host('formcheck', '--json', app / 'NoParts.form')
+unknown = [d['message'].split('"')[1] for d in json.loads(out.strip().splitlines()[-1])['diagnostics'] if d['code'] == 'LUMI1001']
+check(code == 1 and unknown == ['TCityFrame', 'TGhost', 'TGaugeClass'], 'a class that no used unit declares is an error', out + err)
+
 before = (app / 'NoBase.form').read_bytes()
 code, out, err = host('fmt', '--write', app / 'NoBase.form')
 check(code == 1 and (app / 'NoBase.form').read_bytes() == before, 'fmt: a form without its base is not rewritten', out + err)

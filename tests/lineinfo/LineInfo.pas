@@ -3,7 +3,7 @@ program LineInfo;
 {$APPTYPE CONSOLE}
 
 { the error window's file and line: an exception raised in the RTL package (StrToInt) - its frames as text.
-  The package's line information is in rtl.dbg beside it (-Xg); the program's own in itself. }
+  The package's line information is in the package, compressed (lumi dbg slim), the program's own in itself. }
 
 uses
   SysUtils;

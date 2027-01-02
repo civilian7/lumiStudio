@@ -398,7 +398,11 @@ begin
   Check((Table.FieldDefs.Find('FullName') <> nil) and (Table.FieldDefs.Find('FullName').Description = 'Full legal name') and
     (Table.FieldByName('FullName').Description = 'Full legal name') and (Table.FieldByName('Active').Description = ''),
     'field def: the description is kept', Table.FieldByName('FullName').Description);
-  Vcl.Db.Design.MakeScreen(Designer, Source, stMasterDetail, ['FullName', 'Active'], True, 1);
+  var Shown: TFieldSpecs := nil;
+  for var Spec in FieldSpecsOf(Table) do
+    if (Spec.Name = 'FullName') or (Spec.Name = 'Active') then
+      Shown := Shown + [Spec];
+  Vcl.Db.Design.MakeScreen(Designer, Source, stListAbove, 'Customers', Shown, True, 1);
   var WizardGrid := Designer.Form.FindComponent('grdCustomers') as TDBGrid;
   var WizardNavigator := Designer.Form.FindComponent('navCustomers') as TDBNavigator;
   var NameInput := Designer.Form.FindComponent('fldFullName') as TControl;

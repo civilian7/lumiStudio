@@ -22,7 +22,8 @@ procedure SaveClientBitmapAsPng(AWindow: HWND; const ABitmapFile, APngFile: stri
 { lumi run --shot: with --lumi-shot=folder on its command line the program goes off the screen (Unattended), saves
   each form and dialog that is shown, whoever owns it, as <name>.png (without a name: its class; a name used twice gets
   2, 3) after a moment and ends - nothing of its own ending runs, so taking a picture
-  changes no settings. Application.Initialize calls it }
+  changes no settings. With --lumi-figma too (lumi run --figma) each is written as <name>.lumifigma.json
+  (Vcl.FormFigma) in the picture's place. Application.Initialize calls it }
 procedure StartRunShot;
 
 implementation
@@ -30,11 +31,12 @@ implementation
 {$REGION 'uses'}
 uses
   System.SysUtils, System.Classes, System.Math, System.IOUtils, System.CommandLine, Win32.Graphics.Gdi, Win32.Graphics.Dwm,
-  Win32.Storage.Xps, Win32.UI.HiDpi, Win32.UI.WindowsAndMessaging, Win32.System.Threading, Vcl.Direct2D, Vcl.Base.Forms;
+  Win32.Storage.Xps, Win32.UI.HiDpi, Win32.UI.WindowsAndMessaging, Win32.System.Threading, Vcl.Direct2D, Vcl.Base.Forms, Vcl.FormFigma;
 {$ENDREGION}
 
 var
   ShotFolder: string;
+  ShotFigma: Boolean;
 
 { the radius, in pixels, Windows rounds this window's corners with: 0 none (maximized, Windows 10, told not to) }
 function CornerRadius(AWindow: HWND): Integer;
@@ -281,7 +283,9 @@ begin
     var Forms := autofree TList.Create;
     { the application's own first, in the order they were made: a form shown inside another has no window to find }
     for var I := 0 to Application.ComponentCount - 1 do
-      if (Application.Components[I] is TForm) and TForm(Application.Components[I]).Visible then
+      { an MDI child has no window of its own: it is in the picture of the main window }
+      if (Application.Components[I] is TForm) and TForm(Application.Components[I]).Visible and
+        (TForm(Application.Components[I]).FormStyle <> fsMDIChild) then
         Forms.Add(Application.Components[I]);
     var Windows := autofree TList.Create;
     EnumThreadWindows(GetCurrentThreadId, @AddShownForm, LPARAM(Pointer(Windows)));
@@ -302,9 +306,13 @@ begin
         Name := Base + IntToStr(Number);
       end;
       Names.Add(Name);
-      Form.SaveScreenshot(IncludeTrailingPathDelimiter(ShotFolder) + Name + '.png');
+      var FileName := Name + (if ShotFigma then '.lumifigma.json' else '.png');
+      if ShotFigma then
+        TFile.WriteAllText(IncludeTrailingPathDelimiter(ShotFolder) + FileName, FormAsFigmaJson(Form), TEncoding.UTF8)
+      else
+        Form.SaveScreenshot(IncludeTrailingPathDelimiter(ShotFolder) + FileName);
       { what was written, for lumi run to name and, the next time, to remove: nothing else of the folder is its own }
-      TFile.AppendAllText(IncludeTrailingPathDelimiter(ShotFolder) + 'shot-list.txt', Name + '.png' + sLineBreak);
+      TFile.AppendAllText(IncludeTrailingPathDelimiter(ShotFolder) + 'shot-list.txt', FileName + sLineBreak);
     end;
   except
     on E: Exception do
@@ -322,7 +330,9 @@ begin
     if Arg.StartsWith('--lumi-shot=') then
       ShotFolder := Copy(Arg, Length('--lumi-shot=') + 1, MaxInt)
     else if Arg.StartsWith('--lumi-shot-delay=') then
-      Delay := StrToIntDef(Copy(Arg, Length('--lumi-shot-delay=') + 1, MaxInt), Delay);
+      Delay := StrToIntDef(Copy(Arg, Length('--lumi-shot-delay=') + 1, MaxInt), Delay)
+    else if Arg = '--lumi-figma' then
+      ShotFigma := True;
   if ShotFolder = '' then
     Exit;
   { off the screen, no focus taken, no input of the user's }

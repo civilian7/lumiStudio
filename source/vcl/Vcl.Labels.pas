@@ -37,6 +37,16 @@ type
     rpRightTop
   );
 
+  /// <summary>Where a label stands by its <c>FocusControl</c> (<c>TCustomLabel.LabelPosition</c>); lpNone: where it
+  ///   is put.</summary>
+  TLabelPosition = (
+    lpNone,
+    lpAbove,
+    lpBelow,
+    lpLeft,
+    lpRight
+  );
+
   /// <summary>How to shorten when the caption exceeds the width.</summary>
   /// <remarks>
   ///   Warning: if <c>WordWrap</c> is on, wrapping wins and this setting is not used.
@@ -245,6 +255,8 @@ type
   /// </summary>
   TCustomLabel = class(TCustomGraphicLabel, IAccessibleControl, IBlinkable, IUIALabelFor)
   private
+    FLabelPosition: TLabelPosition;
+    FLabelSpacing: Integer;
     FBlink: Boolean;
     FBlinkHidden: Boolean;
     FEllipsis: TLabelEllipsis;
@@ -297,6 +309,11 @@ type
     ///   If there is no separator or even the last segment does not fit, returns an empty string so the caller
     ///   falls back to trailing ellipsis (DWrite).
     /// </remarks>
+    procedure SetLabelPosition(AValue: TLabelPosition);
+    procedure SetLabelSpacing(AValue: Integer);
+    { where LabelPosition puts a label of this size; False: it stays where it is told }
+    function  PlaceByFocusControl(var ALeft, ATop: Integer; AWidth, AHeight: Integer): Boolean;
+    procedure PlaceByControl;
     function  PathEllipsisText(const AText: string; AMaxWidth: Integer): string;
     procedure SetFocusControl(AValue: TWinControl);
     procedure SetColor(AValue: TColor);
@@ -356,6 +373,7 @@ type
     ///   the time the caption was put in, and only one line shows.
     ///   Warning: there is no loop — <see cref="AdjustBounds"/> acts only when the height differs.</remarks>
     procedure Resize; override;
+    procedure FollowedChanged(ASource: Vcl.Base.Controls.TControl); override;
     /// <summary>Adds the space of the required (*) mark too — otherwise the text is cut by that width.</summary>
     function  AutoSizePadWidth: Integer; override;
     /// <summary>Measuring uses only the text actually left on screen (the '&amp;' mark excluded).</summary>
@@ -379,6 +397,8 @@ type
     ///   an AV.
     /// </summary>
     destructor Destroy; override;
+    { with a LabelPosition the place asked for gives way to the one by FocusControl }
+    procedure SetBounds(ALeft, ATop, AWidth, AHeight: Integer); override;
 
     { IUIALabelFor: becomes the name of the cell pointed to with <c>FocusControl</c>.
       Warning: nothing new to set in the designer — it is a value already connected for the Alt accelerator. }
@@ -452,6 +472,24 @@ type
     ///   </code>
     /// </remarks>
     property FocusControl: TWinControl read FFocusControl write SetFocusControl;
+    /// <summary>
+    ///   Places the label by <see cref="FocusControl"/> and keeps it there: <c>lpLeft</c>, <c>lpRight</c>,
+    ///   <c>lpAbove</c> or <c>lpBelow</c> of it. <c>lpNone</c> (default): it stays where it is put.
+    /// </summary>
+    /// <remarks>
+    ///   <para>Unlike Delphi: <c>TLabel</c> has this (Delphi's is on <c>TLabeledEdit</c>'s own label). The label
+    ///   follows when the control moves or changes size, and is shown, hidden, enabled and disabled with it; moving
+    ///   the label itself does nothing. Left and right of a control it is centred on it (at its top when the control
+    ///   is tall); above and below it keeps to the edge <c>Alignment</c> names.</para>
+    ///   <code>
+    ///   lblName.FocusControl := edtName;
+    ///   lblName.LabelPosition := lpLeft;
+    ///   </code>
+    /// </remarks>
+    property LabelPosition: TLabelPosition read FLabelPosition write SetLabelPosition default lpNone;
+    /// <summary>The gap between the label and <see cref="FocusControl"/> when <c>LabelPosition</c> places it, in
+    ///   pixels at 96 DPI.</summary>
+    property LabelSpacing: Integer read FLabelSpacing write SetLabelSpacing default 6;
     property Font;
     /// <summary>Vertical caption alignment (default middle).</summary>
     property Layout: TVertAlign read FLayout write SetLayout default svaCenter;
@@ -1160,6 +1198,7 @@ begin
   FLayout := svaCenter;
   FRequiredPosition := rpRightTop;
   FShowAccelChar := True;
+  FLabelSpacing := 6;
   FColor := clNone;
   FTextColor := clNone;
   FLastFontColor := Font.Color;
@@ -1179,6 +1218,9 @@ begin
     TBlinkManager.Instance.Unregister(Self);
   end;
 
+  if Assigned(FFocusControl) then
+    FFocusControl.RemoveFollower(Self);
+
   inherited;
 end;
 
@@ -1187,6 +1229,8 @@ begin
   inherited;
 
   AdjustBounds;
+  { the control's place is known now }
+  PlaceByControl;
 end;
 
 procedure TCustomLabel.Notification(AComponent: TComponent; AOperation: TOperation);
@@ -1323,12 +1367,84 @@ begin
 
   { 대상이 먼저 파괴될 때 Notification 을 받도록 등록한다(허상 포인터 방지). }
   if Assigned(FFocusControl) then
+  begin
     FFocusControl.RemoveFreeNotification(Self);
+    FFocusControl.RemoveFollower(Self);
+  end;
 
   FFocusControl := AValue;
 
   if Assigned(FFocusControl) then
+  begin
     FFocusControl.FreeNotification(Self);
+    FFocusControl.AddFollower(Self);
+  end;
+  PlaceByControl;
+end;
+
+function TCustomLabel.PlaceByFocusControl(var ALeft, ATop: Integer; AWidth, AHeight: Integer): Boolean;
+begin
+  Result := (FLabelPosition <> lpNone) and Assigned(FFocusControl) and (Align = alNone) and Assigned(Parent) and
+    (FFocusControl.Parent = Parent) and not (csLoading in ComponentState);
+  if not Result then
+    Exit;
+  var Target := FFocusControl;
+  var Gap := Sc(FLabelSpacing);
+  case FLabelPosition of
+    lpLeft, lpRight:
+      begin
+        ALeft := if FLabelPosition = lpLeft then Target.Left - Gap - AWidth else Target.Left + Target.Width + Gap;
+        { a tall one (a memo, a list): by its first line }
+        ATop := if Target.Height > AHeight * 2 + Sc(8) then Target.Top + Sc(4)
+          else Target.Top + (Target.Height - AHeight) div 2;
+      end;
+  else
+    ALeft := case Alignment of
+      taRightJustify: Target.Left + Target.Width - AWidth;
+      taCenter: Target.Left + (Target.Width - AWidth) div 2;
+      else Target.Left;
+    ATop := if FLabelPosition = lpAbove then Target.Top - Gap - AHeight else Target.Top + Target.Height + Gap;
+  end;
+end;
+
+procedure TCustomLabel.SetBounds(ALeft, ATop, AWidth, AHeight: Integer);
+begin
+  PlaceByFocusControl(ALeft, ATop, AWidth, AHeight);
+  inherited SetBounds(ALeft, ATop, AWidth, AHeight);
+end;
+
+{ to its place by FocusControl, after what decides that changed }
+procedure TCustomLabel.PlaceByControl;
+begin
+  var NewLeft := Left;
+  var NewTop := Top;
+  if PlaceByFocusControl(NewLeft, NewTop, Width, Height) then
+    SetBounds(NewLeft, NewTop, Width, Height);
+end;
+
+procedure TCustomLabel.FollowedChanged(ASource: Vcl.Base.Controls.TControl);
+begin
+  if (ASource <> FFocusControl) or (FLabelPosition = lpNone) or (csDestroying in ComponentState) then
+    Exit;
+  Visible := FFocusControl.Visible;
+  Enabled := FFocusControl.Enabled;
+  PlaceByControl;
+end;
+
+procedure TCustomLabel.SetLabelPosition(AValue: TLabelPosition);
+begin
+  if FLabelPosition = AValue then
+    Exit;
+  FLabelPosition := AValue;
+  PlaceByControl;
+end;
+
+procedure TCustomLabel.SetLabelSpacing(AValue: Integer);
+begin
+  if FLabelSpacing = AValue then
+    Exit;
+  FLabelSpacing := AValue;
+  PlaceByControl;
 end;
 
 procedure TCustomLabel.SetColor(AValue: TColor);

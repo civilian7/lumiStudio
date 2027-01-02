@@ -41,7 +41,14 @@ function ProjectKindOf(const AFolder: string): string;
 { lumi new: the project of AKind in AFolder (made; it must not hold files). ABin: the platform's bin, with its
   separator: a new project's default.css and default.ico are there (the IDE's), else in source\ide\res.
   Raises with what is wrong }
-procedure CreateNewProject(const AFolder, AName, AKind, ABin: string);
+procedure CreateNewProject(const AFolder, AName, AKind, ABin: string; const ATitle: string = '';
+  const ADescription: string = '');
+{ What a new project holds beside its sources, for the IDE and lumi new alike: README.md (ATitle, then
+  ADescription when there is one), .gitignore for the build's out\ and an empty docs\. Files there are replaced }
+procedure WriteProjectLayout(const AFolder, ATitle, ADescription: string);
+{ ASettings (a test project's .lumiproj text) with the tested project added to "paths": ATestedFolder and the folders
+  its own project file lists, each relative to ATestFolder }
+function WithTestedPaths(const ASettings, ATestFolder, ATestedFolder: string): string;
 
 { The templates lumi new can use, in ALanguage: the shipped ones (ABin's data\projects, else source\ide\data\projects)
   and the user's, which take the place of a shipped one with the same id }
@@ -55,7 +62,7 @@ implementation
 
 {$REGION 'uses'}
 uses
-  System.Classes, System.IOUtils, System.Json, LumiProjectFile;
+  System.Classes, System.IOUtils, System.Json, LumiProjectFile, LumiNewUnit, LumiData, LumiNames;
 {$ENDREGION}
 
 const
@@ -161,107 +168,35 @@ begin
     'end.' + sLineBreak;
 end;
 
+{ AGENTS.md's template: the user's own (%LOCALAPPDATA%\Lumi\lumiStudio\AGENTS.md), else the shipped
+  data\agents\AGENTS.md beside the program, else the one of the sources }
+function AgentsTemplate: string;
+begin
+  Result := ExtractFilePath(UserTemplatesFolder) + 'AGENTS.md';
+  if not FileExists(Result) then
+    Result := LumiDataFile('agents\AGENTS.md');
+  if Result = '' then
+    raise Exception.Create('no AGENTS.md template: data\agents\AGENTS.md beside the program');
+end;
+
+{ The template for a project of AKind: $(Name) is the project's name; the lines between "<!-- only: app -->" (or
+  "<!-- not: test library -->") and "<!-- end -->" are for those kinds (for the others) }
 function AgentsText(const AName, AKind: string): string;
 begin
   var Lines := autofree TStringList.Create;
-  Lines.Add('# ' + AName);
-  Lines.Add('');
-  Lines.Add('A lumiStudio project: Delphi''s Object Pascal and VCL names, built with the `lumi` command.');
-  Lines.Add('');
-  Lines.Add('## Commands');
-  Lines.Add('');
-  Lines.Add('Run them in this folder. Add `--json` to read a result.');
-  Lines.Add('');
-  Lines.Add('- `lumi build` - compile; `lumi build --fix` also puts the `uses` clauses right.');
-  if AKind = 'test' then
-    Lines.Add('- `lumi tests .` - build and run the tests.')
-  else if (AKind <> 'library') and (AKind <> 'package') then
-    Lines.Add('- `lumi run` - build and start the program; `lumi run --shot` saves a picture of its windows and ends it.');
-  Lines.Add('- `lumi lint` - code that compiles but is likely wrong.');
-  if AKind <> 'test' then
-    Lines.Add('- `lumi add form OrderForm` - a new form into the program (also `frame`, `datamodule`, `dialog`, `unit`, `test <Unit>`). Use it rather than writing the files and the `uses` by hand.');
-  if AKind <> 'test' then
-    Lines.Add('- `lumi rename OrderForm SalesForm`, `lumi remove SalesForm [--delete]` - a unit or a form named anew or taken out, in all sources.');
-  Lines.Add('- `lumi info --json` - kind, main file, configurations, units and forms.');
-  if (AKind <> 'library') and (AKind <> 'package') then
-    Lines.Add('- `lumi debug --break=MainUnit.pas:20 --eval=Total` - run under the debugger: call stack, locals and values at each stop; an exception''s class, message and place.');
-  Lines.Add('- `lumi doctor` - what is missing or old, when a build fails for no reason in the code.');
-  Lines.Add('- `lumi api TButton.OnClick` - the declaration and comment of a type, a member or a routine. Look it up instead of guessing.');
-  Lines.Add('  `--brief` shortens a type''s answer; `lumi api --search data folder` finds names by words.');
-  if AKind = 'app' then
-  begin
-    Lines.Add('- `lumi form check *.form` - classes, properties and values of the form files.');
-    Lines.Add('- `lumi form layout *.form` - texts that do not fit, controls outside their parent or over each other, and wrong CSS.');
-    Lines.Add('- `lumi form shot MainUnit.form --out=out\shots` - pictures of a form, every page, without running the program.');
-    Lines.Add('- `lumi form schema TButton` - the properties and events a form file may set (`--brief`, `TButton.Default`).');
-  end;
-  Lines.Add('');
-  Lines.Add('`lumi mcp` offers these as tools (`lumi_build`, `lumi_run_shot`, ...); with the IDE open, also `verify.run`, `run.capture` and `app.*`.');
-  Lines.Add('');
-  Lines.Add('## Rules');
-  Lines.Add('');
-  Lines.Add('- Sources are UTF-8. No `{$MODE}` directive.');
-  if AKind = 'app' then
-  begin
-    Lines.Add('- A form is a `.form` file beside its unit (`{$R *.form}`), not a `.dfm`. Its controls are published fields of the form class.');
-    Lines.Add('- Looks come from `app.css` and form style sheets, not from color properties in code.');
-    Lines.Add('- A form is one window: a control has no window handle to send messages to.');
-    Lines.Add('- After changing a form or a style sheet, run `lumi form layout` and look at the pictures.');
-  end;
-  Lines.Add('- After a change, `lumi build` and `lumi lint` must pass.');
-  if AKind = 'app' then
-  begin
-    Lines.Add('- `Application.KeyEntry` is on: in a form Enter goes to the next field, not to the default button.');
-    Lines.Add('');
-    Lines.Add('## Form files');
-    Lines.Add('');
-    Lines.Add('```');
-    Lines.Add('format 1');
-    Lines.Add('');
-    Lines.Add('form MainForm: TMainForm {');
-    Lines.Add('  Caption = "Orders"');
-    Lines.Add('  ClientSize = (720, 480)');
-    Lines.Add('  Grid: TListView {');
-    Lines.Add('    Align = alClient');
-    Lines.Add('    ViewStyle = vsReport');
-    Lines.Add('    Columns = [ { Caption = "Name"  Width = 200 } { Caption = "Phone" } ]');
-    Lines.Add('  }');
-    Lines.Add('  SaveButton: TButton {');
-    Lines.Add('    Bounds = (8, 8, 90, 28)');
-    Lines.Add('    Anchors = [akLeft, akTop]');
-    Lines.Add('    Caption = "Save"');
-    Lines.Add('    Default = true');
-    Lines.Add('    OnClick = SaveButtonClick');
-    Lines.Add('  }');
-    Lines.Add('}');
-    Lines.Add('```');
-    Lines.Add('');
-    Lines.Add('One property a line, except in a collection item. `true` and `false` are written in lower case.');
-    Lines.Add('`lumi form fmt File.form --write` puts a file in order.');
-    Lines.Add('');
-    Lines.Add('## Tests');
-    Lines.Add('');
-    Lines.Add('Logic that needs no screen goes in its own unit, with a test project: `lumi new ' + AName + 'Tests --kind=test`');
-    Lines.Add('beside this folder, and add this folder to `paths` in its `.lumiproj`.');
-  end;
-  if AKind = 'test' then
-  begin
-    Lines.Add('');
-    Lines.Add('## Writing tests');
-    Lines.Add('');
-    Lines.Add('`SampleTests.pas` shows the form: a class marked `[Tests]`, its public methods marked `[Test]`, registered with');
-    Lines.Add('`RegisterTests` in `initialization`, and the unit named in the program''s `uses`. `uses LumiTests` alone gives the');
-    Lines.Add('attributes (`[Test]`, `[TestData(...)]`, `[Setup]`, `[TearDown]`) and `Check.Equal`, `Check.IsTrue`, `Check.Raises<E>`.');
-    Lines.Add('`lumi tests . --only=TClass.Method` runs one.');
-    Lines.Add('');
-    Lines.Add('## Testing forms');
-    Lines.Add('');
-    Lines.Add('A test can drive the real forms of an application (its folder in `paths`): set `Application.Unattended := True`,');
-    Lines.Add('create the form, `Show` it, call `Button.Click` and read the controls. A click that opens a modal dialog does');
-    Lines.Add('not return until the dialog closes: before it, start a `TTimer` (`Vcl.ExtCtrls`) whose `OnTimer` finds the open');
-    Lines.Add('dialog, fills it and clicks its OK or Cancel button. A test that hangs is stopped after `testTimeout` seconds');
-    Lines.Add('(`.lumiproj`, or `--timeout=`), and the message names the windows that were open.');
-  end;
+  var Source := autofree TStringList.Create;
+  Source.LoadFromFile(AgentsTemplate, TEncoding.UTF8);
+  var Skipping := False;
+  for var Line in Source do
+    if Line.StartsWith('<!-- only:') or Line.StartsWith('<!-- not:') then
+    begin
+      var Words := Line.Substring(Line.IndexOf(':') + 1).Replace('-->', '').Trim.Split([' ']);
+      Skipping := MatchText(AKind, Words) <> Line.StartsWith('<!-- only:');
+    end
+    else if Line = '<!-- end -->' then
+      Skipping := False
+    else if not Skipping then
+      Lines.Add(Line.Replace('$(Name)', AName));
   Result := Lines.Text;
 end;
 
@@ -347,11 +282,12 @@ begin
     Result := '';
 end;
 
-{ AFolder made for a new project called AName; raises when it can not be one }
-procedure MakeProjectFolder(const AFolder, AName: string);
+{ AFolder made for a new project called AName, whose units and forms will be ATaken; raises when it can not be one }
+procedure MakeProjectFolder(const AFolder, AName: string; const ATaken: TArray<string>);
 begin
-  if not IsValidIdent(AName) then
-    raise Exception.Create(AName + ' is not a name a program can have');
+  CheckNewName(AName);
+  if MatchText(AName, ATaken) then
+    raise Exception.Create('the program cannot be called ' + AName + ': the new project has a unit or a form of that name');
   if FileExists(AFolder) or (DirectoryExists(AFolder) and
     (Length(TDirectory.GetFileSystemEntries(AFolder)) > 0)) then
     raise Exception.Create(AFolder + ' is there already and is not empty');
@@ -365,6 +301,15 @@ begin
   if not DirectoryExists(Shipped) then
     Shipped := ExpandFileName(ABin + '..\source\ide\data\projects');
   Result := FindTemplates([Shipped, UserTemplatesFolder], ALanguage);
+end;
+
+{ the names of the units ATemplate brings }
+function TemplateNames(const ATemplate: TProjectTemplate; const ADetails: TNewProjectDetails): TArray<string>;
+begin
+  Result := nil;
+  for var Target in ATemplate.FileTargets do
+    if SameText(ExtractFileExt(Target), '.pas') then
+      Result := Result + [ChangeFileExt(ExtractFileName(PlaceheldName(Target, ADetails).Replace('/', '\')), '')];
 end;
 
 procedure CreateFromTemplate(const AFolder: string; const ATemplate: TProjectTemplate; const ADetails: TNewProjectDetails;
@@ -383,17 +328,19 @@ begin
   else if Generator <> '' then
     raise Exception.Create('the template ' + ATemplate.Id + ' has an unknown generator: ' + ATemplate.Generator);
 
+  if (Kind <> '') and MatchText(ADetails.Name, TemplateNames(ATemplate, ADetails)) then
+    raise Exception.Create('the program cannot be called ' + ADetails.Name + ': the template has a unit of that name');
   if Kind <> '' then
-    CreateNewProject(AFolder, ADetails.Name, Kind, ABin)
+    CreateNewProject(AFolder, ADetails.Name, Kind, ABin, ADetails.Title, ADetails.Description)
   else
-    MakeProjectFolder(AFolder, ADetails.Name);
+    MakeProjectFolder(AFolder, ADetails.Name, TemplateNames(ATemplate, ADetails));
   CopyTemplateFiles(ATemplate, AFolder, ADetails);
 
   if not HasProjectFile(AFolder) then
   begin
     if ATemplate.Main = '' then
       raise Exception.Create('the template ' + ATemplate.Id + ' has no "main" and no project file');
-    var Main := ExtractFileName(Placeheld(ATemplate.Main, ADetails).Replace('/', '\'));
+    var Main := ExtractFileName(PlaceheldName(ATemplate.Main, ADetails).Replace('/', '\'));
     TFile.WriteAllText(NewProjectFileOf(AFolder, ADetails.Name), NewProjectSettingsText(Main, '') + sLineBreak, TEncoding.UTF8);
   end;
 
@@ -420,12 +367,53 @@ begin
   WriteAgentsFile(AFolder, ADetails.Name, TemplateProjectKind(AFolder, ATemplate.Generator));
 end;
 
-procedure CreateNewProject(const AFolder, AName, AKind, ABin: string);
+procedure WriteProjectLayout(const AFolder, ATitle, ADescription: string);
+begin
+  TFile.WriteAllText(TPath.Combine(AFolder, 'README.md'), '# ' + ATitle + sLineBreak +
+    (if ADescription <> '' then sLineBreak + ADescription + sLineBreak else ''), TEncoding.UTF8);
+  TFile.WriteAllText(TPath.Combine(AFolder, '.gitignore'), '# the build (lumi build, lumi package)' + sLineBreak + 'out/' +
+    sLineBreak, TEncoding.UTF8);
+  ForceDirectories(TPath.Combine(AFolder, 'docs'));
+end;
+
+function WithTestedPaths(const ASettings, ATestFolder, ATestedFolder: string): string;
+begin
+  var Tested := ExcludeTrailingPathDelimiter(ExpandFileName(ATestedFolder));
+  var Folders: TArray<string> := [Tested];
+  if HasProjectFile(Tested) then
+  begin
+    var Config := autofree ParseJsonObject(ReadProjectText(ProjectFileFor(Tested)));
+    if Assigned(Config) and (Config.Types['paths'] = jdtArray) then
+      for var I := 0 to Config.A['paths'].Count - 1 do
+      begin
+        var Path := ExcludeTrailingPathDelimiter(ExpandFileName(TPath.Combine(Tested, Config.A['paths'].S[I].Replace('/', '\'))));
+        if DirectoryExists(Path) and not MatchText(Path, Folders) then
+          Folders := Folders + [Path];
+      end;
+  end;
+  var Doc := autofree ParseJsonObject(ASettings);
+  var From := IncludeTrailingPathDelimiter(ExpandFileName(ATestFolder));
+  for var Folder in Folders do
+  begin
+    var Path := ExcludeTrailingPathDelimiter(ExtractRelativePath(From, IncludeTrailingPathDelimiter(Folder))).Replace('\', '/');
+    Doc.A['paths'].Add(if Path = '' then '.' else Path);
+  end;
+  Result := Doc.ToJSON(False);
+end;
+
+procedure CreateNewProject(const AFolder, AName, AKind, ABin, ATitle, ADescription: string);
 begin
   var Kind := LowerCase(AKind);
   if not MatchStr(Kind, NewProjectKinds) then
     raise Exception.Create('kind: ' + string.Join(', ', NewProjectKinds));
-  MakeProjectFolder(AFolder, AName);
+  var Taken: TArray<string> := nil;
+  match Kind of
+    'app': Taken := ['MainUnit', 'MainForm'];
+    'activex': Taken := ['Unit1', 'Form1'];
+    'test': Taken := ['SampleTests'];
+    _: ;
+  end;
+  MakeProjectFolder(AFolder, AName, Taken);
 
   var Main := AName + (if Kind = 'package' then PackageFileExtension else ProgramFileExtension);
   var Settings := NewProjectSettingsText(Main, '');
@@ -435,15 +423,10 @@ begin
     Source := ApplicationSource(AName)
       .Replace('  Vcl.Styles, Vcl.Forms;', '  Vcl.Styles, Vcl.Forms,' + sLineBreak + '  MainUnit;')
       .Replace('  Application.Run;', '  Application.CreateForm(TMainForm, MainForm);' + sLineBreak + '  Application.Run;');
-    TFile.WriteAllText(TPath.Combine(AFolder, 'MainUnit.pas'),
-      'unit MainUnit;' + sLineBreak + sLineBreak + 'interface' + sLineBreak + sLineBreak +
-      'uses' + sLineBreak + '  Classes,' + sLineBreak + '  Vcl.Forms,' + sLineBreak + '  Vcl.Labels,' + sLineBreak +
-      '  Vcl.Edit,' + sLineBreak + '  Vcl.Buttons;' + sLineBreak + sLineBreak +
-      'type' + sLineBreak + '  TMainForm = class(TForm)' + sLineBreak + '  published' + sLineBreak + '  end;' + sLineBreak +
-      sLineBreak + 'var' + sLineBreak + '  MainForm: TMainForm;' + sLineBreak + sLineBreak + 'implementation' + sLineBreak +
-      sLineBreak + '{$R *.form}' + sLineBreak + sLineBreak + 'end.' + sLineBreak, TEncoding.UTF8);
+    TFile.WriteAllText(TPath.Combine(AFolder, 'MainUnit.pas'), NewModuleUnitText(nmForm, 'MainUnit', 'MainForm'), TEncoding.UTF8);
     TFile.WriteAllText(TPath.Combine(AFolder, 'MainUnit.form'),
-      'format 1'#10#10'form MainForm: TMainForm {'#10'  Caption = "' + AName + '"'#10'  Width = 640'#10'  Height = 480'#10'}'#10,
+      { as the designer writes it (a width of 640 is the default), so that lumi check has nothing to say of it }
+      'format 1'#10#10'form MainForm: TMainForm {'#10'  Height = 480'#10'  Caption = "' + AName + '"'#10'}'#10,
       TEncoding.UTF8);
     var Style := DefaultFile(ABin, '.css');
     if Style <> '' then
@@ -479,9 +462,7 @@ begin
     Settings := Doc.ToJSON(False);
   end;
   TFile.WriteAllText(NewProjectFileOf(AFolder, AName), Settings + sLineBreak, TEncoding.UTF8);
-  TFile.WriteAllText(TPath.Combine(AFolder, '.gitignore'), '# the build (lumi build, lumi package)' + sLineBreak + 'out/' +
-    sLineBreak, TEncoding.UTF8);
-  TFile.WriteAllText(TPath.Combine(AFolder, 'README.md'), '# ' + AName + sLineBreak, TEncoding.UTF8);
+  WriteProjectLayout(AFolder, if ATitle <> '' then ATitle else AName, ADescription);
   WriteAgentsFile(AFolder, AName, Kind);
 end;
 

@@ -7,6 +7,7 @@ interface
 
 {$REGION 'uses'}
 uses
+  Vcl.TypeAhead,
   Vcl.EditTarget,
   System.UITypes,
   System.Math,
@@ -466,8 +467,7 @@ type
       someone else's item on a missed path. }
     FCurrent: TFollowedRow;
     FAnchor: TFollowedRow;     // start row of the Shift range in multi-selection (-1 if none yet)
-    FTypeAhead: string;         // prefix being typed to search
-    FTypeAheadTick: Cardinal;   // time the last character was typed (ms)
+    FTypeAhead: TTypeAhead;     // prefix being typed to search
     FOnDblClickItem: TListBoxItemEvent;
     FConfirmDelete: Boolean;
     FConfirmDeleteText: string;
@@ -5594,8 +5594,6 @@ begin
 end;
 
 procedure TCustomListBox.KeyPress(var AKey: Char);
-const
-  TYPEAHEAD_RESET_MS = 1000;
 begin
   inherited;
 
@@ -5604,28 +5602,28 @@ begin
     Exit;
   end;
 
+  if (AKey = #8) and FTypeAhead.TakeBack then
+  begin
+    AKey := #0;
+    Exit;
+  end;
+
   if (AKey < ' ') or (ItemCount = 0) then
   begin
     Exit;
   end;
 
-  var LNow := Winapi.Windows.GetTickCount;
-  if (FTypeAhead <> '') and (LNow - FTypeAheadTick > TYPEAHEAD_RESET_MS) then
-  begin
-    FTypeAhead := '';
-  end;
-
-  FTypeAheadTick := LNow;
+  var LKept := FTypeAhead.Current;
 
   { 같은 글자를 거듭 치면 그 글자로 시작하는 항목을 차례로 돈다(윈도우 목록과 같다) }
-  var LPrefix := FTypeAhead + AKey;
+  var LPrefix := LKept + AKey;
   var LStart := CurrentRow + 1;
-  if (Length(FTypeAhead) = 1) and SameText(FTypeAhead, string(AKey)) then
+  if (Length(LKept) = 1) and SameText(LKept, string(AKey)) then
   begin
     LPrefix := string(AKey);
   end
   else
-  if FTypeAhead <> '' then
+  if LKept <> '' then
   begin
     { 접두어를 늘려 가는 중이면 지금 고른 행부터 본다 }
     LStart := System.Math.Max(CurrentRow, 0);
@@ -5655,14 +5653,13 @@ begin
 
   if LFound >= 0 then
   begin
-    FTypeAhead := LPrefix;
+    FTypeAhead.Typed(LPrefix);
     PickByKey(LFound, []);
     AKey := #0;
   end
   else
-  if Length(LPrefix) > 1 then
   begin
-    FTypeAhead := '';
+    FTypeAhead.Typed('');
   end;
 end;
 

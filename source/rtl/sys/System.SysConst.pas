@@ -106,6 +106,7 @@ const
   SSafecallException     = 'Exception in safecall method';
   SiconvError            = 'iconv error';
   SThreadError           = 'Thread error';
+  SNullableHasNoValue    = 'The nullable value is nil: it has no Value';
   SSeekFailed            = 'Seek operation failed';
 
   STooManyOpenFiles      = 'Too many open files';

@@ -60,7 +60,7 @@ type
 implementation
 
 uses
-  ElfFile;
+  ElfFile, System.ZLib;
 
 function TReader.U8: Byte;
 begin
@@ -171,27 +171,45 @@ begin
   Result := FRows.Count > 0;
 end;
 
+function BytesAt(AStream: TStream; APosition, ASize: Int64): TBytes;
+begin
+  SetLength(Result, ASize);
+  AStream.Position := APosition;
+  if ASize > 0 then
+    AStream.ReadBuffer(Result[0], ASize);
+end;
+
+{ what a .zdebug_ section holds (lumi dbg slim): 'ZLIB', the size with the highest byte first, a zlib stream }
+function Unpacked(const ABytes: TBytes): TBytes;
+begin
+  Result := nil;
+  if (Length(ABytes) <= 12) or (TEncoding.ASCII.GetString(ABytes, 0, 4) <> 'ZLIB') then
+    Exit;
+  var Size: UInt64 := 0;
+  for var I := 4 to 11 do
+    Size := (Size shl 8) or ABytes[I];
+  if Size > UInt64(Length(ABytes)) * 1032 then
+    Exit;
+  SetLength(Result, Size);
+  var Written: LongWord := Size;
+  if (uncompress(@Result[0], Written, @ABytes[12], Length(ABytes) - 12) <> Z_OK) or (Written <> Size) then
+    Result := nil;
+end;
+
 function TLineTable.LoadFromFile(const AFileName: string): Boolean;
 begin
   Result := False;
   FRows.Clear;
   FFiles.Clear;
   FSections.Clear;
-  var Image: TBytes;
-  var Stream := TFileStream.Create(AFileName, fmOpenRead or fmShareDenyNone);
-  try
-    var Mark: Cardinal := 0;
-    if (Stream.Read(Mark, 4) = 4) and (Mark = $464C457F) then
-      Exit(LoadElf(AFileName));
-    Stream.Position := 0;
-    SetLength(Image, Stream.Size);
-    if Length(Image) > 0 then
-      Stream.ReadBuffer(Image[0], Length(Image));
-  finally
-    Stream.Free;
-  end;
-  if Length(Image) < $100 then
+  var Stream := autofree TFileStream.Create(AFileName, fmOpenRead or fmShareDenyNone);
+  var Mark: Cardinal := 0;
+  if (Stream.Read(Mark, 4) = 4) and (Mark = $464C457F) then
+    Exit(LoadElf(AFileName));
+  if Stream.Size < $100 then
     Exit;
+  { the headers, and then the sections wanted: the code of a package is the larger part of it }
+  var Image := BytesAt(Stream, 0, Min(Stream.Size, 4096));
   var Reader: TReader;
   Reader.Data := Image;
   Reader.Position := $3C;
@@ -208,6 +226,14 @@ begin
   Reader.Position := PE + 24 + (if Magic = $20B then 24 else 28);
   FImageBase := if Magic = $20B then Reader.U64 else Reader.U32;
   var Strings := SymbolTable + SymbolCount * 18;
+  var LongNames: TBytes := nil;
+  if (SymbolTable > 0) and (Int64(Strings) + 4 <= Stream.Size) then
+  begin
+    var Size: Cardinal := 0;
+    Stream.Position := Strings;
+    Stream.ReadBuffer(Size, 4);
+    LongNames := BytesAt(Stream, Strings, Min(Int64(Size), Stream.Size - Strings));
+  end;
   var LineData, LineStrings: TBytes;
   for var Section := 0 to SectionCount - 1 do
   begin
@@ -217,12 +243,12 @@ begin
     if Name.StartsWith('/') then
     begin
       var Offset := StrToIntDef(Copy(Name, 2, MaxInt), -1);
-      if (Offset >= 0) and (Strings + Cardinal(Offset) < Cardinal(Length(Image))) then
+      if (Offset >= 0) and (Offset < Length(LongNames)) then
       begin
-        var Stop := Strings + Cardinal(Offset);
-        while (Stop < Cardinal(Length(Image))) and (Image[Stop] <> 0) do
+        var Stop := Offset;
+        while (Stop < Length(LongNames)) and (LongNames[Stop] <> 0) do
           Inc(Stop);
-        Name := TEncoding.ASCII.GetString(Image, Strings + Cardinal(Offset), Stop - Strings - Cardinal(Offset));
+        Name := TEncoding.ASCII.GetString(LongNames, Offset, Stop - Offset);
       end;
     end;
     Reader.Position := Header + 8;
@@ -233,11 +259,15 @@ begin
     var Size := Min(VirtualSize, RawSize);
     if Size = 0 then
       Size := RawSize;
-    if Name.StartsWith('.debug_') and (Size > 0) then
+    var IsPacked := Name.StartsWith('.zdebug_');
+    if (IsPacked or Name.StartsWith('.debug_')) and (Size > 0) and (Int64(RawOffset) + Size <= Stream.Size) then
     begin
-      var Bytes: TBytes;
-      SetLength(Bytes, Size);
-      Move(Image[RawOffset], Bytes[0], Size);
+      var Bytes := BytesAt(Stream, RawOffset, Size);
+      if IsPacked then
+      begin
+        Bytes := Unpacked(Bytes);
+        Name := '.' + Copy(Name, 3, MaxInt);
+      end;
       FSections.AddOrSetValue(Name, Bytes);
       if Name = '.debug_line' then
         LineData := Bytes

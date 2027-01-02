@@ -59,7 +59,7 @@ implementation
 
 {$REGION 'uses'}
 uses
-  System.StrUtils, Win32.Foundation, Win32.Core.Shell, Win32.System.Com, Win32.Macros;
+  Insight.Lexer, System.StrUtils, Win32.Foundation, Win32.Core.Shell, Win32.System.Com, Win32.Macros;
 {$ENDREGION}
 
 const
@@ -255,7 +255,7 @@ begin
               AddWordsOf(WithoutLinks(Copy(Text, Index + 2, MaxInt)), Line0, Index + 1, Result);
               Break;
             end
-            else if Current = '{' then
+            else if (Current = '{') and not IsBodyBrace(Text, Index) then
             begin
               { a compiler directive (a brace and a dollar sign) is no comment }
               if Next = '$' then

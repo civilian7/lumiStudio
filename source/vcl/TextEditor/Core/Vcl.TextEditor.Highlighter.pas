@@ -839,7 +839,8 @@ begin
         (<c>OpenBeginningOfLine</c> 과 같은 되돌림 경로다). }
       if FRange.OpenBeginningOfLine and not FBeginningOfLine or
         FRange.OpenEndOfLine and (FLine[FRunPosition] <> TControlCharacters.Null) or
-        FRange.CloseRequired and not IsCloseTokenOnLine(FRange) then
+        FRange.CloseRequired and not IsCloseTokenOnLine(FRange) or
+        (FRange.NotAfter <> '') and FollowsText(FLine, FLine + FTokenPosition, FRange.NotAfter) then
       begin
         FRange := FRange.Parent;
         FToken := FRange.DefaultToken;

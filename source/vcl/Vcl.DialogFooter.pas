@@ -1236,19 +1236,35 @@ end;
 
 procedure TDialogFooter.HandleClick(Sender: TObject);
 begin
+  var LForm := GetParentForm(Self, False);
+  var LCloses: Cardinal := if Assigned(LForm) then LForm.CloseCount else 0;
   if Assigned(FOnClick) then
   begin
-    FOnClick(TDialogButton(TButton(Sender).Tag));
+    { the handler may free the form, and this footer with it }
+    HoldForEvent;
+    try
+      FOnClick(TDialogButton(TButton(Sender).Tag));
+      if FreedInEvent then
+      begin
+        Exit;
+      end;
+    finally
+      EventDone;
+    end;
   end;
 
   { a window shown with Show does not end by its ModalResult: Cancel and Close close it, and so does the one button that is
-    the cancel button too (an about box's OK). Not when the handler has set mrNone again or has closed it already. }
-  var LForm := GetParentForm(Self, False);
+    the cancel button too (an about box's OK). Not when the handler has set mrNone again, or has told it to close already:
+    a form that OnCloseQuery keeps open, or that is freed a little later, would be asked twice. }
+  LForm := GetParentForm(Self, False);
   if Assigned(LForm) and LForm.Visible and not (fsModal in LForm.FormState) and (LForm.ModalResult <> mrNone) and
     (TButton(Sender).Cancel or ((LForm.ModalResult = mrCancel) and (TDialogButton(TButton(Sender).Tag) in [dbCancel, dbClose]))) then
   begin
     LForm.ModalResult := mrNone;
-    LForm.Close;
+    if LForm.CloseCount = LCloses then
+    begin
+      LForm.Close;
+    end;
   end;
 end;
 

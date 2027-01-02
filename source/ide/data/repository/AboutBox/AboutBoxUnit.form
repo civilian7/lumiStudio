@@ -25,6 +25,7 @@ form AboutBox: TAboutBox {
   }
   OkButton: TButton {
     Bounds = (276, 146, 84, 28)
+    Anchors = [akRight, akBottom]
     Caption = "$(ok)"
     Default = true
     Cancel = true

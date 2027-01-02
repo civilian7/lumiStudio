@@ -938,14 +938,16 @@ HIDDEN = {
 # {package: [(design unit, editor class, unit, class, property)]}
 PROPERTY_EDITORS = {
     'dbsql': [('Vcl.Sql.Design', 'TStatementIdEditor', 'Data.Sql.Components', 'TMapper', 'StatementId')],
+    'vclgrid': [('Vcl.Grid.Design', 'TEditorNameEditor', 'Vcl.Grid', 'TGridColumn', 'EditorName')],
 }
 
 # what a design package's own editors need beside their component's runtime package
 # Vcl.Db.Design (the screen wizard and field list verbs of every data set) is dclvcldb's
 EDITOR_REQUIRES = {'vcldb': ['dclvclgrid'],
+                   'vclgrid': ['vclx', 'vclinspector'],
                    'vclboards': ['vclctrls', 'dclvclctrls'],
-                   # the designer's preview runs a template's script
-                   'vclreport': ['script', 'reportscript'],
+                   # the designer's preview runs a template's script and its queries
+                   'vclreport': ['script', 'reportscript', 'reportdata'],
                    'dbrest': ['vclx', 'vcldb', 'dclvcldb'],
                    'dbsql': ['vclctrls', 'vclgrid', 'vcleditorsql', 'vclx', 'vclinspector', 'vcldb', 'dclvcldb']}
 

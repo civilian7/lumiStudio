@@ -15,7 +15,9 @@ requires
   vclctrls,
   dataexport,
   vclgrid,
-  designide;
+  designide,
+  vclx,
+  vclinspector;
 
 contains
   Vcl.Grid.Design,

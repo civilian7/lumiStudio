@@ -1,0 +1,14 @@
+format 1
+
+form MainForm: TMainForm {
+  Width = 1100
+  Height = 720
+  Caption = "$(Title)"
+  FormStyle = fsMDIForm
+  OnCreate = FormCreate
+  OnShow = FormShow
+  MainMenuBar: TMenuBar {
+    Align = alTop
+    Height = 28
+  }
+}

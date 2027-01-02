@@ -239,6 +239,19 @@ begin
   end;
 end;
 
+{ a number set as a Double is read as the amount that was meant, and one whose digits a Double does not give back keeps them }
+procedure CheckLargeAmounts;
+begin
+  var Json := autofree TJsonObject.Create;
+  var Number: Double := 8069863259336.4;
+  Json.F['set'] := Number;
+  Check('a large amount of a Double', Json.C['set'] = 8069863259336.4, CurrToStr(Json.C['set']));
+  Json.C['exact'] := 8069863259336.4004;
+  var Back := autofree ParseObject(Json.ToJSON);
+  Check('large amounts written and read', (Back.C['set'] = 8069863259336.4) and (Back.C['exact'] = 8069863259336.4004),
+    Json.ToJSON);
+end;
+
 procedure CheckDateTime;
 begin
   var Json := TJsonObject.Create;
@@ -461,6 +474,7 @@ begin
   CheckErrors;
   CheckOperations;
   CheckDateTime;
+  CheckLargeAmounts;
   CheckDateParsing;
   CheckDateRoundTrips;
   CheckLarge;

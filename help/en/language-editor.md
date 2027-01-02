@@ -29,10 +29,14 @@ Translations are kept in `%LOCALAPPDATA%\Lumi\lumiStudio\lang\<code>\<code>.lang
 
 ## Switch languages
 
-The IDE comes in Korean, English, Japanese, Spanish, Portuguese (Brazil), Turkish, Polish and Russian. Except for Korean and English most of it is machine translation, so some texts may read oddly: the language editor corrects them on the spot.
+The IDE comes in Korean, English, Japanese, Chinese (Simplified), Spanish, Portuguese (Brazil), Turkish, Polish and Russian. Except for Korean and English most of it is machine translation, so some texts may read oddly: the language editor corrects them on the spot.
 
 At the first start the IDE takes the Windows display language, or English when it has no such language. Choose another in Tools > Options, or use the language button in the title bar.
 
 ## Command line and plugins
 
 The `translation.*` methods do the same things. `translation.texts` reads the texts to translate and `translation.setTexts` sets many at once.
+
+[![Select an entry above and compare source and translation below.](assets/translation.png)](assets/translation.png)
+
+*Select an entry above and compare source and translation below.*

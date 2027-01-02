@@ -22,12 +22,15 @@ uses
   FocusScrollTests,
   KeyHintTests,
   KeyPreviewTests,
+  ImeTests,
+  ColumnEditorTests,
   DialogKeyTests,
   UnreadInputTests,
   InnerEditorFinishTests,
   GridKeyTests,
   DataFieldKeyTests,
   PopupKeyTests,
+  MenuShortcutTests,
   FormEventTests;
 {$ENDREGION}
 

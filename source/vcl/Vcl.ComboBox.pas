@@ -15,6 +15,7 @@ interface
 
 {$REGION 'uses'}
 uses
+  Vcl.TypeAhead,
   System.SysUtils,
   System.Classes,
   System.Generics.Collections,
@@ -256,10 +257,9 @@ type
     FFindByValue: Boolean;
     { cbsDropDownList type-ahead: buffer that collects typed characters and the time of the last input.
       After a certain time the buffer is discarded so that the next typing starts a new search. }
-    FTypeAhead: string;
+    FTypeAhead: TTypeAhead;
     { Row number of the open list → original item number. The two differ in a list filtered by the automatic filter. }
     FDropSource: TArray<Integer>;
-    FTypeAheadTick: Cardinal;
     { Multi-column drop-down: holds the width of each column (96 DPI logical px) as strings. One column if empty. }
     FDropDownColumns: TStringList;
     FColumnSeparator: Char;
@@ -2076,6 +2076,12 @@ end;
 
 procedure TCustomComboBox.KeyPress(var Key: Char);
 begin
+  if PicksOnly and (Key = #8) and FTypeAhead.TakeBack then
+  begin
+    Key := #0;
+    Exit;
+  end;
+
   { 편집 가능한 스타일은 타이핑이 곧 입력이다 — 건드리지 않는다. }
   if (not PicksOnly) or (Key < ' ') or (Count = 0) then
   begin
@@ -2128,30 +2134,20 @@ begin
 end;
 
 procedure TCustomComboBox.TypeAhead(const ATyped: string; ADone: Boolean);
-const
-  { 이 시간(ms) 이 지나면 모아 둔 글자를 버린다 — 윈도우 탐색기·콤보의 관용값. }
-  TYPEAHEAD_RESET_MS = 1000;
 begin
   if ReadOnly or (Count = 0) or (ATyped = '') then
   begin
     Exit;
   end;
 
-  var LNow := Winapi.Windows.GetTickCount;
-  if (FTypeAhead <> '') and (LNow - FTypeAheadTick > TYPEAHEAD_RESET_MS) then
-  begin
-    FTypeAhead := '';
-  end;
-
-  FTypeAheadTick := LNow;
-
-  var LPrefix := FTypeAhead + ATyped;
+  var LKept := FTypeAhead.Current;
+  var LPrefix := LKept + ATyped;
   var LStart := 0;
 
   { 주의: 같은 글자를 거듭 누르면 그 글자로 시작하는 항목을 <b>차례로 돈다</b> — 'ㅅ' 로 시작하는
     항목이 여럿일 때 첫 항목에만 머물면 나머지에 닿을 방법이 없다(윈도우 콤보와 같은 동작).
     코드로 찾는 콤보의 숫자는 돌지 않는다 — 11 은 1 이 둘이 아니라 코드 11 이다. }
-  if ADone and (Length(FTypeAhead) = 1) and SameText(FTypeAhead, ATyped) and
+  if ADone and (Length(LKept) = 1) and SameText(LKept, ATyped) and
     not (FFindByValue and CharInSet(ATyped[1], ['0'..'9'])) then
   begin
     LPrefix := ATyped;
@@ -2172,14 +2168,14 @@ begin
 
   { 맞는 항목이 없으면 버퍼를 늘리지 않는다 — 오타 한 글자 때문에 이후 타이핑이 전부
     빗나가지 않게 한다. }
+  if ADone then
+  begin
+    FTypeAhead.Typed(if LFound < 0 then LKept else LPrefix);
+  end;
+
   if LFound < 0 then
   begin
     Exit;
-  end;
-
-  if ADone then
-  begin
-    FTypeAhead := LPrefix;
   end;
 
   { 글자 키로 옮긴 것도 값이 바뀐 것이다 — StepItem 과 같은 규칙으로 알린다(그 주의 참조).

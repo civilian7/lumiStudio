@@ -1,0 +1,65 @@
+{
+  "title": {
+    "ko": "리본 앱",
+    "en": "Ribbon Application"
+  },
+  "description": {
+    "ko": "Office 처럼 위쪽 리본에 명령을 모은 문서 편집형 앱",
+    "en": "An application with its commands in an Office-like ribbon over a document"
+  },
+  "icon": "project-app",
+  "order": 17,
+  "main": "$(Name).fpr",
+  "files": {
+    "$(Name).fpr": "Program.fpr",
+    "MainUnit.pas": "MainUnit.pas",
+    "MainUnit.form": "MainUnit.form",
+    "app.css": "app.css"
+  },
+  "texts": {
+    "home": {
+      "ko": "홈",
+      "en": "Home"
+    },
+    "view": {
+      "ko": "보기",
+      "en": "View"
+    },
+    "fileGroup": {
+      "ko": "파일",
+      "en": "File"
+    },
+    "editGroup": {
+      "ko": "편집",
+      "en": "Edit"
+    },
+    "windowGroup": {
+      "ko": "창",
+      "en": "Window"
+    },
+    "new": {
+      "ko": "새로 만들기",
+      "en": "New"
+    },
+    "save": {
+      "ko": "저장",
+      "en": "Save"
+    },
+    "cut": {
+      "ko": "잘라내기",
+      "en": "Cut"
+    },
+    "copy": {
+      "ko": "복사",
+      "en": "Copy"
+    },
+    "paste": {
+      "ko": "붙여넣기",
+      "en": "Paste"
+    },
+    "wrap": {
+      "ko": "자동 줄 바꿈",
+      "en": "Word wrap"
+    }
+  }
+}

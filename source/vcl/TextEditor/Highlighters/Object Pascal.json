@@ -34,6 +34,9 @@
             "Attributes": {
               "Element": "Comment"
             },
+            "Properties": {
+              "NotAfter": "=>"
+            },
             "TokenRange": {
               "Open": "{",
               "Close": "}"
@@ -899,7 +902,8 @@
             "OpenToken": "{",
             "CloseToken": "}",
             "RegionType": "MultiLine",
-            "NextCharIsNot": "$"
+            "NextCharIsNot": "$",
+            "NotAfter": "=>"
           },
           {
             "OpenToken": "(*",
@@ -911,6 +915,15 @@
           {
             "OpenToken": "BEGIN",
             "CloseToken": "END"
+          },
+          {
+            "OpenToken": "{",
+            "CloseToken": "}",
+            "Properties": {
+              "After": "=>",
+              "NextCharIsNot": "$",
+              "BreakCharFollows": false
+            }
           },
           {
             "OpenToken": "REPEAT",
@@ -1089,7 +1102,8 @@
       {
         "OpenToken": "{",
         "CloseToken": "}",
-        "RegionType": "MultiLine"
+        "RegionType": "MultiLine",
+        "NotAfter": "=>"
       },
       {
         "OpenToken": "(*",

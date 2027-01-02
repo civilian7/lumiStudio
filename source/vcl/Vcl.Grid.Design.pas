@@ -1,11 +1,14 @@
 unit Vcl.Grid.Design;
 
-{ TGrid's component editor, in the design package dclvclgrid: the columns editor, and the columns cleared. }
+{ In the design package dclvclgrid: TGrid's component editor (the columns editor, and the columns cleared) and the list of
+  a column's EditorName. }
 
 interface
 
 {$REGION 'uses'}
 uses
+  System.Classes,
+  Vcl.Inspector.Editors,
   Vcl.Designer.Editors;
 {$ENDREGION}
 
@@ -16,6 +19,13 @@ type
     function GetVerb(AIndex: Integer): string; override;
     function GetVerbIcon(AIndex: Integer): string; override;
     procedure ExecuteVerb(AIndex: Integer); override;
+  end;
+
+  { EditorName of a column: the names picked from a list, one of the program's own typed }
+  TEditorNameEditor = class(TTextInspectorEditor)
+  public
+    function GetEditKind: TInspectorEditKind; override;
+    procedure GetValues(AList: TStrings); override;
   end;
 
 implementation
@@ -29,6 +39,17 @@ uses
 
 resourcestring
   SVerbClearColumns = '열 모두 지우기';
+
+function TEditorNameEditor.GetEditKind: TInspectorEditKind;
+begin
+  Result := iekComboText;
+end;
+
+procedure TEditorNameEditor.GetValues(AList: TStrings);
+begin
+  for var One in GridEditorNames do
+    AList.Add(One);
+end;
 
 function TGridEditor.GetVerbCount: Integer;
 begin

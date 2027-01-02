@@ -31,6 +31,8 @@ type
     Lines: TArray<string>;
     TrailingBreak: Boolean;
     Encoding: TEncoding;
+    { what each line ends with (#13#10, #10, #13); nil: not known }
+    Breaks: TArray<string>;
     { the lines with line breaks between (no break after the last) }
     function Joined: string;
   end;
@@ -49,8 +51,13 @@ type
     function ModifiedFiles: TArray<string>;
     procedure Recycle(const APath: string);
     procedure WriteNew(const APath: string; const ABytes: TBytes);
-    procedure Apply(const APath: string; const ALines: TArray<string>; const AWhole: TReviewText; AIsWhole: Boolean);
-    procedure ApplyForm(const APath: string; const ALines: TArray<string>);
+    procedure Apply(const APath: string; const ALines: TArray<string>; const AWhole: TReviewText; AIsWhole: Boolean;
+      const ABytes: TBytes = nil);
+    { ABytes: what the file is to hold when its design had no changes of its own; nil: ALines in the file's own encoding
+      and line breaks }
+    procedure ApplyForm(const APath: string; const ALines: TArray<string>; const ABytes: TBytes);
+    { a checkout writes the baseline's file as it is stored: its line breaks are the file's own, not git's }
+    function KeepsBreaks(const APath: string; const ABytes: TBytes): Boolean;
     procedure Reverted(const APath: string; ASaved: Boolean);
   public
     { the IDE's main window (a TIdeShell) }
@@ -94,8 +101,8 @@ implementation
 
 {$REGION 'uses'}
 uses
-  System.IOUtils, System.Process, System.Lang, Winapi.Windows, Winapi.ShellAPI, Vcl.TextEditor.Lines,
-  Vcl.TextEditor.CodeEditor, Vcl.TextEditor.Diff, IdeGit, IdeFileSync, IdeFormDesigner, IdeTypes, IdeStrings, IdeShell;
+  System.IOUtils, System.Process, System.AtomicFile, System.Lang, Winapi.Windows, Winapi.ShellAPI, Vcl.TextEditor.Lines,
+  Vcl.TextEditor.Types, Vcl.TextEditor.CodeEditor, Vcl.TextEditor.Diff, IdeGit, IdeFileSync, IdeFormDesigner, IdeTypes, IdeStrings, IdeShell;
 {$ENDREGION}
 
 type
@@ -121,8 +128,12 @@ end;
 function LinesText(ALines: TTextEditorLines): TReviewText;
 begin
   SetLength(Result.Lines, ALines.Count);
+  SetLength(Result.Breaks, ALines.Count);
   for var Index := 0 to ALines.Count - 1 do
+  begin
     Result.Lines[Index] := ALines[Index];
+    Result.Breaks[Index] := ALines.GetLineBreak(Index);
+  end;
   Result.TrailingBreak := ALines.TrailingLineBreak;
   Result.Encoding := ALines.Encoding;
 end;
@@ -294,6 +305,16 @@ begin
   Result := not Ran.SpawnFailed and (Ran.ExitCode = 0);
   if Result then
     ABytes := Ran.StdOut;
+end;
+
+function TIdeReview.KeepsBreaks(const APath: string; const ABytes: TBytes): Boolean;
+begin
+  if not UsesGit then
+    Exit(True);
+  var Ran := GitWithIndex(FRoot, '', ['cat-file', 'blob', FTree + ':' + Copy(ExpandFileName(APath), Length(FRoot) + 1, MaxInt).
+    Replace('\', '/')]);
+  Result := not Ran.SpawnFailed and (Ran.ExitCode = 0) and (Length(Ran.StdOut) = Length(ABytes)) and
+    ((Length(ABytes) = 0) or CompareMem(@Ran.StdOut[0], @ABytes[0], Length(ABytes)));
 end;
 
 function TIdeReview.BaselineText(const AFile: TReviewFile): TReviewText;
@@ -488,13 +509,31 @@ begin
   end;
 end;
 
+{ each line of ALines ending as ABreaks says: a file whose line breaks alone were changed is the same text }
+procedure TakeBreaks(ALines: TTextEditorLines; const ABreaks: TArray<string>);
+begin
+  for var Index := 0 to High(ABreaks) do
+  begin
+    if ALines.GetLineBreak(Index) = ABreaks[Index] then
+      Continue;
+    if ABreaks[Index].Contains(#13) then
+      ALines.IncludeFlag(Index, sfLineBreakCR)
+    else
+      ALines.ExcludeFlag(Index, sfLineBreakCR);
+    if ABreaks[Index].Contains(#10) then
+      ALines.IncludeFlag(Index, sfLineBreakLF)
+    else
+      ALines.ExcludeFlag(Index, sfLineBreakLF);
+  end;
+end;
+
 { the lines put into the file's editor as one step to undo (the file opened for it when it is not) }
 procedure TIdeReview.Apply(const APath: string; const ALines: TArray<string>; const AWhole: TReviewText;
-  AIsWhole: Boolean);
+  AIsWhole: Boolean; const ABytes: TBytes);
 begin
   if IsFormFile(APath) then
   begin
-    ApplyForm(APath, ALines);
+    ApplyForm(APath, ALines, ABytes);
     Exit;
   end;
   var Editor := Shell.EditorForFile(APath);
@@ -514,6 +553,8 @@ begin
   if Editor.Lines.TrailingLineBreak and (Length(ALines) > 0) then
     Text := Text + sLineBreak;
   ReplaceEditorText(Editor, Text);
+  if AIsWhole and (Length(AWhole.Breaks) = Editor.Lines.Count) then
+    TakeBreaks(Editor.Lines, AWhole.Breaks);
   Editor.Modified := True;
   Shell.EditorChanged(Editor);
   if Clean then
@@ -522,7 +563,7 @@ begin
 end;
 
 { a form's text view is the editor the change goes into: the design is made from it again (Alt+F12) }
-procedure TIdeReview.ApplyForm(const APath: string; const ALines: TArray<string>);
+procedure TIdeReview.ApplyForm(const APath: string; const ALines: TArray<string>; const ABytes: TBytes);
 begin
   var Design := Shell.FormDesigner.OpenDesign(APath);
   var Clean := not Design.Modified;
@@ -537,7 +578,15 @@ begin
   ReplaceEditorText(Design.TextEditor, string.Join(sLineBreak, ALines));
   Design.Modified := True;
   if Clean then
+  begin
     Shell.FormDesigner.SaveDesign(Design);
+    { saving keeps the encoding and the line breaks the file has now }
+    if Length(ABytes) > 0 then
+    begin
+      TAtomicFile.WriteAllBytes(APath, ABytes);
+      Design.Stamp := StampOf(APath);
+    end;
+  end;
   Reverted(APath, Clean);
 end;
 
@@ -599,7 +648,13 @@ begin
     else
     begin
       var Old := ReviewTextOf(Bytes);
-      Apply(AFile.Path, Old.Lines, Old, True);
+      var Kept := Bytes;
+      if not KeepsBreaks(AFile.Path, Bytes) then
+      begin
+        Old.Breaks := nil;
+        Kept := nil;
+      end;
+      Apply(AFile.Path, Old.Lines, Old, True, Kept);
     end;
     Exit;
   end;

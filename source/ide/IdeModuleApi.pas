@@ -241,8 +241,10 @@ begin
           Continue;
         var Editor := if (Page.ControlCount > 0) and (Page.Controls[0] is TCodeEditor) then
           TCodeEditor(Page.Controls[0]) else nil;
+        var Design := Shell.FormDesigner.DesignOnPage(Page);
         Modules.Add(JsonObjectOf(['path', Page.Hint, 'kind', if Assigned(Editor) then 'text' else 'other',
-          'modified', Assigned(Editor) and Editor.Modified, 'active', SameText(Page.Hint, Active)]));
+          'modified', (Assigned(Editor) and Editor.Modified) or (Assigned(Design) and Design.Modified),
+          'active', SameText(Page.Hint, Active)]));
       end;
       ACall.ResultDoc := JsonObjectOf(['modules', Modules]);
     end, 'file', '', '', '', Shell);
@@ -264,12 +266,16 @@ begin
     procedure(ACall: TCommandCall)
     begin
       var Editor := Api.EditorOf(ACall.ArgText('path'));
-      { no question asked: changes kept unless discard }
-      if Editor.Modified then
+      { no question asked: changes kept unless discard; the form on the unit's tab closes with it }
+      Shell.FinishInspectorEdit;
+      var Design := Shell.FormDesigner.DesignOnPage(Editor.Parent as TPageTabSheet);
+      if Editor.Modified or (Assigned(Design) and Design.Modified) then
       begin
         if not SameText(ACall.ArgText('discard', 'false'), 'true') then
           raise Exception.Create('the file has changes: save it first, or pass discard');
         Editor.Modified := False;
+        if Assigned(Design) then
+          Design.Modified := False;
       end;
       Shell.Tabs.ActivePage := Editor.Parent as TPageTabSheet;
       ACall.Result := Shell.CloseActive;
@@ -518,7 +524,7 @@ begin
     if (Ch = '/') and (Copy(ALine, Index, 2) = '//') then
       Exit;
 
-    if Ch = '{' then
+    if (Ch = '{') and not IsBodyBrace(ALine, Index) then
     begin
       while (Index <= Length(ALine)) and (ALine[Index] <> '}') do
         Inc(Index);
@@ -652,7 +658,7 @@ begin
       while (Index <= Length(ALine)) and (ALine[Index] <> '''') do
         Inc(Index);
     end
-    else if ((Ch = '/') and (Copy(ALine, Index, 2) = '//')) or ((Ch = '{') and (Copy(ALine, Index, 2) <> '{$')) then
+    else if ((Ch = '/') and (Copy(ALine, Index, 2) = '//')) or ((Ch = '{') and (Copy(ALine, Index, 2) <> '{$') and not IsBodyBrace(ALine, Index)) then
       Break;
     Inc(Index);
   end;
@@ -850,20 +856,7 @@ begin
     else
     begin
       { record ... end; = class ... end, but not class of T, class; or class(TBase); }
-      var OpensType := Token.IsWord('record');
-      if (Token.IsWord('class') or Token.IsWord('interface')) and ATokens[Index - 1].IsWord('=') and
-        not ATokens[Index + 1].IsWord('of') and not ATokens[Index + 1].IsWord(';') then
-      begin
-        OpensType := True;
-        if ATokens[Index + 1].IsWord('(') then
-        begin
-          var Close := Index + 1;
-          while (ATokens[Close].Kind <> tkEnd) and not ATokens[Close].IsWord(')') do
-            Inc(Close);
-          if ATokens[Close + 1].IsWord(';') then
-            OpensType := False;
-        end;
-      end;
+      var OpensType := RecordHasBody(ATokens, Index) or ATokens[Index - 1].IsWord('=') and TypeHasBody(ATokens, Index);
 
       if OpensType then
         Inc(TypeDepth)
@@ -884,8 +877,7 @@ begin
   while ATokens[Index].Kind <> tkEnd do
   begin
     var Token := ATokens[Index];
-    if Token.IsWord('begin') or Token.IsWord('case') or Token.IsWord('try') or Token.IsWord('asm') or
-      Token.IsWord('record') then
+    if BlockAt(ATokens, Index, False) in [bkStatement, bkChoice, bkRecord] then
       Inc(Depth)
     else
     if Token.IsWord('end') then
@@ -1129,7 +1121,7 @@ begin
         Inc(Index);
       Continue;
     end;
-    if Ch = '{' then
+    if (Ch = '{') and not IsBodyBrace(ACode, Index) then
     begin
       while (Index <= Count) and (ACode[Index] <> '}') do
         Inc(Index);

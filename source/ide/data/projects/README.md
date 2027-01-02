@@ -22,6 +22,7 @@ writes one there from the open project.
   `activeX`, `package`, `testProject`); none: the files only, `main` naming the program's file.
 - `files`: target in the project's folder, source in the template's folder. Names
   and text take `$(Name)` `$(LowerName)` `$(Title)` `$(Description)` `$(Company)` `$(Version)`
-  `$(Year)` `$(Date)`.
+  `$(Year)` `$(Date)`. In a text each is written as its place needs it: a quote in the title is doubled in a
+  string of a `.pas` and escaped in a `.form` or `.json`. In a name, `:` and the like become `_`.
 - `texts`: the template's own placeholders, each in the languages of the IDE:
-  `"texts": { "exit": { "ko": "끝내기", "en": "Exit" } }` fills `$(exit)` in the files' text.
+  `"texts": { "exit": { "ko": "끝내기", "en": "Exit" } }` fills `$(exit)` in the files' text, as it is written here.

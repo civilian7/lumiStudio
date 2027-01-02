@@ -16,7 +16,8 @@ unit LumiTemplates;
     "files"                 an object of "target": "source" - a file copied from the template's folder ("../common/x"
                             too), the placeholders replaced in its name and text
     "texts"                 the template's own placeholders, each a text or one per language
-  The placeholders: $(Name) $(LowerName) $(Title) $(Description) $(Company) $(Version) $(Year) $(Date). }
+  The placeholders: $(Name) $(LowerName) $(Title) $(Description) $(Company) $(Version) $(Year) $(Date). Each is written
+  as the file it goes in needs it (PlaceheldIn); the template's own texts go in as they are. }
 
 interface
 
@@ -56,6 +57,8 @@ type
     { the folder the project's folder goes in (the IDE's dialog) }
     Location: string;
     AddToGroup: Boolean;
+    { the id of the look the program takes (LumiStyles); '' the template's own }
+    Style: string;
   end;
 
 { The text AName of ADoc: the string itself, or ALanguage's of an object of languages (English, then the first, when it
@@ -70,8 +73,12 @@ function FindTemplates(const ALibraries: TArray<string>; const ALanguage: string
 function UserTemplatesFolder: string;
 { Whether the file is text (no zero byte at its start): placeholders go in it }
 function IsTemplateText(const AFileName: string): Boolean;
-{ AText with the $(...) placeholders replaced by ADetails and today's date }
-function Placeheld(const AText: string; const ADetails: TNewProjectDetails): string;
+{ AName, a file's or a folder's with its path, with the $(...) placeholders replaced by ADetails and today's date; what a
+  file's name cannot have (a colon in the title) is an underscore }
+function PlaceheldName(const AName: string; const ADetails: TNewProjectDetails): string;
+{ AText, a file called AFileName, with the placeholders replaced. A detail is quoted for the place it goes in: in a
+  string of a Pascal source, a text of a form or a JSON file, in HTML or XML; it cannot end a comment it is in }
+function PlaceheldIn(const AText, AFileName: string; const ADetails: TNewProjectDetails): string;
 { Makes the template's folders and copies its files into AFolder, the placeholders replaced in their names and in the
   text files. A file that is there is kept; a source that is not there is passed over }
 procedure CopyTemplateFiles(const ATemplate: TProjectTemplate; const AFolder: string; const ADetails: TNewProjectDetails);
@@ -85,7 +92,7 @@ implementation
 
 {$REGION 'uses'}
 uses
-  System.Classes, System.IOUtils, System.Math, LumiProjectFile;
+  System.Classes, System.IOUtils, System.Math, System.StrUtils, LumiProjectFile;
 {$ENDREGION}
 
 function LocalText(ADoc: TJsonObject; const AName, ALanguage: string): string;
@@ -182,12 +189,156 @@ begin
   end;
 end;
 
-function Placeheld(const AText: string; const ADetails: TNewProjectDetails): string;
+{ a placeholder's name, its value in ADetails; False when it is none }
+function DetailOf(const AName: string; const ADetails: TNewProjectDetails; out AValue: string): Boolean;
 begin
-  Result := AText.Replace('$(Name)', ADetails.Name).Replace('$(Title)', ADetails.Title)
-    .Replace('$(Description)', ADetails.Description).Replace('$(Company)', ADetails.Company)
-    .Replace('$(LowerName)', LowerCase(ADetails.Name)).Replace('$(Version)', ADetails.Version).Replace('$(Year)', FormatDateTime('yyyy', Now))
-    .Replace('$(Date)', FormatDateTime('yyyy-mm-dd', Now));
+  Result := True;
+  match AName of
+    'Name': AValue := ADetails.Name;
+    'LowerName': AValue := LowerCase(ADetails.Name);
+    'Title': AValue := ADetails.Title;
+    'Description': AValue := ADetails.Description;
+    'Company': AValue := ADetails.Company;
+    'Version': AValue := ADetails.Version;
+    'Year': AValue := FormatDateTime('yyyy', Now);
+    'Date': AValue := FormatDateTime('yyyy-mm-dd', Now);
+    _: Result := False;
+  end;
+end;
+
+function PlaceheldName(const AName: string; const ADetails: TNewProjectDetails): string;
+begin
+  Result := AName;
+  for var Key in ['Name', 'LowerName', 'Title', 'Description', 'Company', 'Version', 'Year', 'Date'] do
+  begin
+    var Value: string;
+    DetailOf(Key, ADetails, Value);
+    for var I := 1 to Length(Value) do
+      if (Value[I] < ' ') or CharInSet(Value[I], ['\', '/', ':', '*', '?', '"', '<', '>', '|']) then
+        Value[I] := '_';
+    Result := Result.Replace('$(' + Key + ')', Value);
+  end;
+end;
+
+type
+  { what the text at a place of a file is }
+  TTextPlace = (tpPlain, tpString, tpBraceComment, tpStarComment, tpLineComment, tpBlock);
+
+{ one line of AValue: a string or a comment to the line's end cannot go on in the next }
+function OneLine(const AValue: string): string;
+begin
+  Result := AValue.Replace(#13#10, ' ').Replace(#13, ' ').Replace(#10, ' ');
+end;
+
+function PascalText(const AValue: string; APlace: TTextPlace): string;
+begin
+  match APlace of
+    tpString: Result := OneLine(AValue).Replace('''', '''''');
+    tpBraceComment: Result := AValue.Replace('}', ')');
+    tpStarComment: Result := AValue.Replace('*)', '* )');
+    tpLineComment: Result := OneLine(AValue);
+    _: Result := AValue;
+  end;
+end;
+
+{ in a text of a form file or a JSON document, which quote alike }
+function QuotedText(const AValue: string; APlace: TTextPlace): string;
+begin
+  Result := AValue;
+  if APlace = tpString then
+    Result := AValue.Replace('\', '\\').Replace('"', '\"').Replace(#13, '').Replace(#10, '\n').Replace(#9, '\t');
+end;
+
+function MarkupText(const AValue: string): string;
+begin
+  Result := AValue.Replace('&', '&amp;').Replace('<', '&lt;').Replace('>', '&gt;').Replace('"', '&quot;');
+end;
+
+function PlaceheldIn(const AText, AFileName: string; const ADetails: TNewProjectDetails): string;
+begin
+  var Extension := LowerCase(ExtractFileExt(AFileName));
+  var IsPascal := MatchStr(Extension, ['.pas', '.inc', '.pp', ProgramFileExtension, '.fpk', '.dpr', '.dpk']);
+  var IsQuoted := MatchStr(Extension, ['.form', '.json', ProjectFileExtension]);
+  var IsMarkup := MatchStr(Extension, ['.html', '.htm', '.xml', '.svg', '.manifest']);
+  var Made := autofree TStringBuilder.Create;
+  var Place := tpPlain;
+  var I := 1;
+  while I <= Length(AText) do
+  begin
+    var Two := Copy(AText, I, 2);
+    if Two = '$(' then
+    begin
+      var Close := Pos(')', AText, I);
+      var Value: string;
+      if (Close > 0) and DetailOf(Copy(AText, I + 2, Close - I - 2), ADetails, Value) then
+      begin
+        Made.Append(if IsPascal then PascalText(Value, Place) else if IsQuoted then QuotedText(Value, Place)
+          else if IsMarkup then MarkupText(Value) else Value);
+        I := Close + 1;
+        Continue;
+      end;
+    end;
+
+    var Taken := 1;
+    var Ch := AText[I];
+    if IsPascal then
+      match Place of
+        tpPlain:
+          if Ch = '''' then
+            Place := tpString
+          else if Ch = '{' then
+            Place := tpBraceComment
+          else if Two = '(*' then
+          begin
+            Place := tpStarComment;
+            Taken := 2;
+          end
+          else if Two = '//' then
+            Place := tpLineComment;
+        tpString:
+          if CharInSet(Ch, ['''', #10]) then
+            Place := tpPlain;
+        tpBraceComment:
+          if Ch = '}' then
+            Place := tpPlain;
+        tpStarComment:
+          if Two = '*)' then
+          begin
+            Place := tpPlain;
+            Taken := 2;
+          end;
+        tpLineComment:
+          if Ch = #10 then
+            Place := tpPlain;
+        _: ;
+      end
+    else if IsQuoted then
+      match Place of
+        tpPlain:
+          if (Extension = '.form') and (Copy(AText, I, 3) = '"""') then
+          begin
+            Place := tpBlock;
+            Taken := 3;
+          end
+          else if Ch = '"' then
+            Place := tpString;
+        tpString:
+          if Ch = '\' then
+            Taken := 2
+          else if Ch = '"' then
+            Place := tpPlain;
+        tpBlock:
+          if Copy(AText, I, 3) = '"""' then
+          begin
+            Place := tpPlain;
+            Taken := 3;
+          end;
+        _: ;
+      end;
+    Made.Append(Copy(AText, I, Taken));
+    Inc(I, Taken);
+  end;
+  Result := Made.ToString;
 end;
 
 function UserTemplatesFolder: string;
@@ -220,13 +371,13 @@ end;
 procedure CopyTemplateFiles(const ATemplate: TProjectTemplate; const AFolder: string; const ADetails: TNewProjectDetails);
 begin
   for var Folder in ATemplate.Folders do
-    ForceDirectories(TPath.Combine(AFolder, Placeheld(Folder, ADetails)));
+    ForceDirectories(TPath.Combine(AFolder, PlaceheldName(Folder, ADetails)));
   for var I := 0 to High(ATemplate.FileTargets) do
   begin
     var Source := ExpandFileName(TPath.Combine(ATemplate.Folder, ATemplate.FileSources[I].Replace('/', '\')));
     if not FileExists(Source) then
       Continue;
-    var Target := TPath.Combine(AFolder, Placeheld(ATemplate.FileTargets[I], ADetails).Replace('/', '\'));
+    var Target := TPath.Combine(AFolder, PlaceheldName(ATemplate.FileTargets[I], ADetails).Replace('/', '\'));
     if FileExists(Target) then
       Continue;
     ForceDirectories(ExtractFileDir(Target));
@@ -235,7 +386,7 @@ begin
       var Text := TemplateText(Source);
       for var J := 0 to High(ATemplate.TextNames) do
         Text := Text.Replace('$(' + ATemplate.TextNames[J] + ')', ATemplate.TextValues[J]);
-      TFile.WriteAllText(Target, Placeheld(Text, ADetails), TEncoding.UTF8);
+      TFile.WriteAllText(Target, PlaceheldIn(Text, Target, ADetails), TEncoding.UTF8);
     end
     else
       TFile.Copy(Source, Target, False);

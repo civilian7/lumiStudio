@@ -1744,6 +1744,20 @@ begin
   end;
 end;
 
+{ Compares only: AControl may be freed already. }
+function IsStillIn(APopup, AControl: TWinControl): Boolean;
+begin
+  for var I := 0 to APopup.ControlCount - 1 do
+  begin
+    if APopup.Controls[I] = AControl then
+    begin
+      Exit(True);
+    end;
+  end;
+
+  Result := False;
+end;
+
 procedure TDropdownEdit.ShowDropdown;
 begin
   if FDropdownControl = nil then
@@ -1803,6 +1817,7 @@ begin
   var LNode: TAliveNode;
   var LAlive := True;
   BeginAliveGuard(LNode);
+  var LShown := FDropdownControl;
   try
     LPopup.Width := LPopupW;
     LPopup.Height := LHeight;
@@ -1822,19 +1837,18 @@ begin
     end;
     LPopup.ShowAt(LPt.X, LPt.Y);
   finally
+    { The content lets go of its host, or it could call an edit that is gone. Not when the content itself was freed
+      meanwhile, with this edit or by the program: then it is no longer in the popup, and LContent leads to freed memory. }
+    if (LContent <> nil) and IsStillIn(LPopup, LShown) then
+    begin
+      LContent.SetDropdownHost(nil);
+    end;
+
     LAlive := EndAliveGuard(LNode);
-    if LAlive then
+    if LAlive and Assigned(FDropdownControl) then
     begin
       FDropdownControl.Parent := nil;
       FDropdownControl.Align := alNone;
-    end;
-
-    { 주의: 호스트 참조를 놓아 준다 — 참조 카운팅이 없어 수명에 관여하지는 않지만, 닫힌 뒤에도
-      들고 있으면 파괴된 에디트를 부르는 길이 남는다. Self 가 파괴됐어도 내용은 앱이
-      소유하므로 여기서 부르는 것은 안전하다. }
-    if LContent <> nil then
-    begin
-      LContent.SetDropdownHost(nil);
     end;
 
     { Self 가 파괴됐어도 LPopup(Owner=nil)은 살아 있고, 콘텐츠는 Self 와 함께

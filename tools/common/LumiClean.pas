@@ -141,7 +141,7 @@ end;
   configuration's name }
 procedure PlanProgram(const AFolder: string; AProject: TJsonObject; var AItems: TArray<TCleanItem>);
 begin
-  var Name := ChangeFileExt(ExtractFileName(AProject.S['main']), '');
+  var Name := ChangeFileExt(ExtractFileName(PlainText(AProject, 'main')), '');
   if Name = '' then
     Exit;
   var Configs: TArray<string> := ['Debug', 'Release'];

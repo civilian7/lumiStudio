@@ -36,6 +36,7 @@ uses
   DownscaleTests,
   FontNameTests,
   TabSetCloseTests,
+  TimerErrorTests,
   TextOutTests,
   TextContrastTests,
   ScrollBoxTests,

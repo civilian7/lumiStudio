@@ -231,9 +231,42 @@ A date box on a form with `KeyEntry` on takes these, when its format starts with
 
 A date that does not exist beeps and the value before comes back.
 
+### Boxes that start in Korean or in English
+
+`ImeMode` sets the input method's state when a box gets the focus: a name can start in Korean and a code in English. Every control that takes text has it, such as `TEdit`, `TMemo`, `TComboBox` and `TTextEditor`.
+
+| Value | On getting the focus |
+|---|---|
+| `imDontCare` | left as it is (the default) |
+| `imHanguel` | Korean |
+| `imAlpha` | English letters |
+| `imDisable` | the input method is off, its language key too |
+
+```pascal
+EditName.ImeMode := imHanguel;
+EditCode.ImeMode := imAlpha;
+```
+
+The user can still switch with the language key. Use `imDisable` for a box that must take English only. The state is not put back when the box is left. A password box (`PasswordChar`), one with `NumbersOnly` and one on a field of numbers have the input method off without being told.
+
+With a Japanese input method `imHira`, `imKata`, `imSKata` and `imAlpha` are hiragana, full and half width katakana and full width letters, and `imClose` turns it off.
+
+In a grid that can be edited it follows the cell. In a text cell Korean, Japanese and Chinese start the edit from their first letter. On a cell of numbers, a date or a check the input method is off, so that the digits and Space come as they are, and it is back as it was on the next text cell.
+
+A grid sets it for each column. To start names in Korean and codes in English:
+
+```pascal
+Grid1.Columns[0].ImeMode := imHanguel;
+Grid1.Columns[1].ImeMode := imSAlpha;
+```
+
+A column that does not say (`imDontCare`) follows the `ImeMode` of a `TDBGrid`. A column that cannot be edited leaves the state alone. What the user switches to with the language key stays while that cell is edited.
+
+Text typed with an input method goes through `OnKeyPress` and the form's `KeyPreview` a character at a time when it is finished. Set `Key` to `#0` to refuse one.
+
 ### Finding in a combo box
 
-The list of a combo box you type into is also filtered by Korean initials. One that only picks goes to an item by the letters typed and by the initials. `FindByValue` finds by the stored value (the code) too: type the whole code, leave with Enter or Tab, and the item is picked. An item with that very name comes first, and when two items have the code, the text stays as typed.
+The list of a combo box you type into is also filtered by Korean initials. One that only picks goes to an item by the letters typed and by the initials. Backspace takes back a letter typed wrong. `FindByValue` finds by the stored value (the code) too: type the whole code, leave with Enter or Tab, and the item is picked. An item with that very name comes first, and when two items have the code, the text stays as typed.
 
 ### On when full
 
@@ -321,12 +354,37 @@ Grid1.Columns[2].CommitOnPick := True;
 
 Stepping through the values with the arrow keys while the list is closed does not commit.
 
-## Number cells of a grid
+## The control that edits a column
 
-With `EditorName` of a column set to `'number'` and `Vcl.GridEditorAdapters` in the `uses` clause, the column is edited with a `TNumberEdit`: separators appear while you type, an expression such as `=1200*3` is accepted, and F4 opens the calculator. Enter, Tab, Esc and the arrows do what they do in a text cell.
+Put the class name of a control in `EditorName` of a column and the cells are edited with it. In the designer pick it from the list in the property window.
 
 ```pascal
-Grid1.Columns[3].EditorName := 'number';
+Grid1.Columns[0].EditorName := 'TComboBox';     // its list is PickList
+Grid1.Columns[1].EditorName := 'TCheckBox';
+Grid1.Columns[2].EditorName := 'TFileEdit';
+Grid1.Columns[3].ReadOnly := True;              // a column that cannot be edited
+```
+
+- Names that work as they are: `TEdit`, `TMaskEdit`, `TMemo`, `TComboBox`, `TCheckBox`, `TSpinEdit`, `TNumberEdit`, `TDateTimePicker`, `TButtonEdit`, `TFileEdit`, `TDirectoryEdit`, `TIPEdit`, `TColorButton`, `TFontComboBox`, `TFontSizeComboBox`. `GridEditorNames` gives the list in code.
+- A control of your own works after `RegisterClass`. For an unknown name `EditorKind` is used.
+- Set the control up in the grid's `OnPrepareEditor`, called each time an editor opens. Columns with the same control share one.
+
+```pascal
+procedure TForm1.Grid1PrepareEditor(Sender: TObject; ACol, ARow: Integer; AEditor: TControl);
+begin
+  if AEditor is TFileEdit then
+    TFileEdit(AEditor).Filter := 'PDF|*.pdf';
+end;
+```
+
+`Columns[I].Editable` tells whether the column can be edited now. It is False when the grid or the column is read-only. In a `TDBGrid` it is False for a read-only, a calculated and a lookup field too, and no editor opens in such a cell.
+
+## Number cells of a grid
+
+With `EditorName` of a column set to `'TNumberEdit'` the column is edited with a `TNumberEdit`: separators appear while you type, an expression such as `=1200*3` is accepted, and F4 opens the calculator. Enter, Tab, Esc and the arrows do what they do in a text cell.
+
+```pascal
+Grid1.Columns[3].EditorName := 'TNumberEdit';
 Grid1.Columns[3].DisplayFormat := '#,##0.00';   // up to two decimals
 ```
 
@@ -539,6 +597,9 @@ Query.FieldByName('tax').AsDecimal := (Amount * Rate).Round(2);   // the code sa
 
 - Checked are writes to a field and what `ApplyUpdates` stores. A fraction in a whole number column raises too.
 - Zeros at the end do not count: 12.500 has one decimal. A `Double` counts with 15 digits: `0.1 + 0.2` is 0.3.
+- The error of computing with a `Double` or `Single` does not raise: 0.1 added a thousand times, 99.9999999999986, goes into a
+  `numeric(12,2)` column as 100. A third decimal larger than that error raises. A `TDecimal`, a `Currency` and a text are taken as
+  written.
 - A column whose decimals are not known is not checked: a real number, a `NUMERIC` without a size, an expression such as
   `amount * 1.1`. `Field.ColumnDecimals` tells what the column keeps (-1: not known). It is 3 for `cast(amount as number(12,3))`
   of Oracle: an expression, but the server tells its decimals.

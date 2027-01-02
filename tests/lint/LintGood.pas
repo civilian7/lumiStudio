@@ -18,6 +18,7 @@ type
   private
     FActions: TArray<TProc>;
     FLock: TCriticalSection;
+    FKey: TProc<Integer>;
     procedure Add(const AAction: TProc);
     procedure Run(const AAction: TProc);
     function Handler(AValue: Integer): TProc;
@@ -107,6 +108,8 @@ begin
 end;
 
 procedure TGood.Loops;
+var
+  K: Integer;
 begin
   var Total := 0;
   for var I := 1 to 3 do
@@ -121,16 +124,29 @@ begin
     var Show: TProc := procedure begin WriteLn(I); end;
     Show();
     TThread.Synchronize(nil, procedure begin WriteLn(I); end);
-    { meant }
-    Add(procedure begin WriteLn(I); end); // lumi:ignore LUMI4012 the last one is wanted
-    // lumi:ignore loopCapture the last one is wanted
+    { an inline variable is another in each pass }
     Add(procedure begin WriteLn(I); end);
+    var Name := IntToStr(I);
+    Add(() => WriteLn(Name));
+    Add(() => {
+      var Length := Name.Length; { as in begin and end }
+      WriteLn(Length > 3 ? 'long' : 'short');
+    });
   end;
-  for var J := 1 to 3 do
-    if J = 2 then
+  for K := 1 to 3 do
+  begin
+    { its own name }
+    FKey := K => WriteLn(K);
+    { meant }
+    Add(procedure begin WriteLn(K); end); // lumi:ignore LUMI4012 the last one is wanted
+    // lumi:ignore loopCapture the last one is wanted
+    Add(() => WriteLn(K));
+  end;
+  for K := 1 to 3 do
+    if K = 2 then
     begin
       { the loop ends here }
-      Add(procedure begin WriteLn(J); end);
+      Add(procedure begin WriteLn(K); end);
       Break;
     end;
 end;
@@ -402,8 +418,66 @@ begin
   inherited;
 end;
 
+{ nullable types: a start value of their own, True is not any value of a Boolean? }
+function Nullables(const ACount: Integer?; AFlag: Boolean?): Integer?;
+var
+  Total: Integer?;
+begin
+  for var I := 1 to 2 do
+    Total := (Total ?? 0) + I;
+  if AFlag = True then
+    Exit(Total);
+  if ((AFlag and (ACount > 1)) = False) or (False <> (not AFlag)) then
+    Exit(0);
+  if ACount.HasValue then
+    Result := ACount.Value > 9 ? 9 : ACount.Value + 1;
+end;
+
+type
+  TSpot = record
+    X, Y: Integer;
+    function Sum: Integer;
+    procedure Grow(ABy: Integer);
+  end;
+
+{ a body without begin and end sets its result }
+function TSpot.Sum: Integer => X + Y;
+procedure TSpot.Grow(ABy: Integer) => Inc(X, ABy);
+function Parsed(const AText: string): Integer => try StrToInt(AText) except on EConvertError, ERangeError do 0; else -1;
+
+{ so does yield }
+function Spots(ACount: Integer): IEnumerable<TSpot>;
+begin
+  for var I := 1 to ACount do
+  begin
+    var Spot: TSpot;
+    Spot.X := I;
+    Spot.Y := 1;
+    yield Spot with (Y := 2);
+  end;
+end;
+
+{ "with" behind a value is no with statement; what it creates is freed }
+procedure Shortened(AObject: TObject);
+begin
+  var Names := TStringList.Create with (Sorted := True, CommaText := 'b,a');
+  try
+    var Kept: TList<Integer> := autofree [1, 2, 3];
+    for var Spot in Spots(Kept[^1]) do
+      Names.Add(Spot.Sum.ToString);
+    if AObject is TStringList (Count: > 1, Sorted: True) var List then
+      WriteLn(List[List.Count - 1]);
+    Names.AddStrings(['c', 'd']);
+  finally
+    Names.Free;
+  end;
+  WriteLn(Parsed('x'));
+end;
+
 procedure RunGood;
 begin
+  Shortened(nil);
+  Nullables(nil, True);
   Particles('a');
   Conditions(1, 'b');
   Exceptions;

@@ -65,6 +65,7 @@ type
     procedure FloatToCurr_OutOfRange;
     procedure CurrToFloat_NearestDouble;
     procedure CurrBeyondFloat_OnlyLostAmounts;
+    procedure FloatToAmount_TheShortest;
     procedure Value_FloatAndInteger;
     procedure Property_FromDouble;
   end;
@@ -229,6 +230,35 @@ begin
   AssertFalse('five decimals are no amount', Beyond('922337203685477.12345'));
   AssertFalse('out of range', Beyond('922337203685477.5808'));
   AssertFalse('an exponent', Beyond('1e14'));
+end;
+
+procedure TCurrencyConversionTests.FloatToAmount_TheShortest;
+begin
+  for var Text in ['8069863259336.4', '-8069863259336.4', '549755813888.1', '12345678901234.56', '123456789012345.67', '0.0001',
+    '1234.5678', '900000000000001', '-922337203685477', '0'] do
+    AssertEquals(Text, RawOf(MoneyOf(Text)), Scaled(FloatToAmount(StrToFloat(Text, Invariant))));
+  AssertEquals('no amount: the nearest', 3333, Scaled(FloatToAmount(1 / 3)));
+  AssertFalse('a longer amount of the same Double', CurrFitsFloat(MoneyOf('8069863259336.4004')));
+  AssertTrue(CurrFitsFloat(MoneyOf('8069863259336.4')));
+
+  { every amount that fits comes back, and no Double gives one it does not have }
+  for var I := 1 to 100000 do
+  begin
+    var Amount: Currency;
+    PInt64(@Amount)^ := Int64(I) * 92233720368547 - I * 7919;
+    var Real := CurrToFloat(Amount);
+    AssertTrue('the same Double', CurrToFloat(FloatToAmount(Real)) = Real);
+    AssertEquals('fits', CurrFitsFloat(Amount), Scaled(FloatToAmount(Real)) = Scaled(Amount));
+  end;
+
+  var IsRefused := False;
+  try
+    FloatToAmount(1e16);
+  except
+    on E: EConvertError do
+      IsRefused := True;
+  end;
+  AssertTrue('out of range', IsRefused);
 end;
 
 procedure TCurrencyConversionTests.Value_FloatAndInteger;

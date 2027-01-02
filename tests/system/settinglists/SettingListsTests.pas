@@ -83,6 +83,11 @@ type
     procedure Overrides;
     procedure WrongValueIsTold;
     procedure ConfigKeepsLists;
+    procedure Config_TwoCopies_KeepEachOthersValues;
+    procedure Config_TwoCopies_SavedLater;
+    procedure Config_DamagedMeanwhile_KeepsWhatItHas;
+    procedure Config_ValueAndGroup_IsRaised;
+    procedure Settings_TwoCopies_KeepEachOthersValues;
     procedure MachineFile_OfWhom;
     procedure MachineFile_HeldWhileRead;
     procedure MachineFile_NotThroughALink;
@@ -277,6 +282,118 @@ begin
       Chk.AreEqual('kept', ASettings.Title);
       Chk.AreEqual('default:1;', ASettings.Names, 'the list as it was');
     end, True);
+end;
+
+{ two running copies of an application: each has read the file, and both write }
+procedure TSettingListsTests.Config_TwoCopies_KeepEachOthersValues;
+begin
+  var FileName := TPath.Combine(FFolder, 'two.json');
+  TDirectory.CreateDirectory(FFolder);
+  var First := autofree TAppConfig.Create(FileName);
+  var Second := autofree TAppConfig.Create(FileName);
+  First.WriteInteger('x1', 1);
+  Second.WriteInteger('x2', 2);
+  First.WriteInteger('x3', 3);
+  Second.WriteInteger('x1', 9);
+  First.Delete('x2');
+  { the same length, one right after the other }
+  for var I := 1 to 20 do
+  begin
+    First.WriteInteger('a', 10 + I);
+    Second.WriteInteger('b', 10 + I);
+  end;
+  var Read := autofree TAppConfig.Create(FileName);
+  Chk.AreEqual('9 0 3 30 30', $'{Read.ReadInteger('x1', 0)} {Read.ReadInteger('x2', 0)} {Read.ReadInteger('x3', 0)} ' +
+    $'{Read.ReadInteger('a', 0)} {Read.ReadInteger('b', 0)}');
+  Chk.AreEqual(9, First.ReadInteger('x1', 0), 'the other''s value came in with the write');
+end;
+
+{ AutoSave off: only what was changed here goes over what the other wrote }
+procedure TSettingListsTests.Config_TwoCopies_SavedLater;
+begin
+  var FileName := TPath.Combine(FFolder, 'two.json');
+  TDirectory.CreateDirectory(FFolder);
+  var First := autofree TAppConfig.Create(FileName);
+  First.WriteInteger('same', 1);
+  First.WriteInteger('mine', 1);
+  First.WriteInteger('gone', 1);
+  var Second := autofree TAppConfig.Create(FileName);
+  Second.AutoSave := False;
+  Second.WriteInteger('mine', 2);
+  Second.Delete('gone');
+  First.WriteInteger('same', 5);
+  First.WriteInteger('more', 6);
+  Second.Save;
+  var Read := autofree TAppConfig.Create(FileName);
+  Chk.AreEqual('5 2 0 6', $'{Read.ReadInteger('same', 0)} {Read.ReadInteger('mine', 0)} {Read.ReadInteger('gone', 0)} ' +
+    $'{Read.ReadInteger('more', 0)}');
+end;
+
+procedure TSettingListsTests.Config_DamagedMeanwhile_KeepsWhatItHas;
+begin
+  var FileName := TPath.Combine(FFolder, 'two.json');
+  TDirectory.CreateDirectory(FFolder);
+  var Config := autofree TAppConfig.Create(FileName);
+  Config.WriteInteger('a', 1);
+  TFile.WriteAllText(FileName, '{ "a": 1, "b');
+  Config.WriteInteger('c', 3);
+  Chk.IsTrue(FileExists(FileName + '.bad'), 'the damaged file is kept');
+  DeleteFile(PChar(FileName));
+  Config.WriteInteger('d', 4);
+  var Read := autofree TAppConfig.Create(FileName);
+  Chk.AreEqual('1 3 4', $'{Read.ReadInteger('a', 0)} {Read.ReadInteger('c', 0)} {Read.ReadInteger('d', 0)}');
+end;
+
+{ JSON has one place for a name: as a value and as a group, one of the two was gone at the next start }
+procedure TSettingListsTests.Config_ValueAndGroup_IsRaised;
+begin
+  var FileName := TPath.Combine(FFolder, 'two.json');
+  TDirectory.CreateDirectory(FFolder);
+  var Config := autofree TAppConfig.Create(FileName);
+  Config.WriteString('a', 'plain');
+  Config.WriteString('g.b', 'in');
+  for var Name in TArray<string>(['a.b', 'A.b.c', 'g']) do
+  begin
+    var Raised := '';
+    try
+      Config.WriteString(Name, 'x');
+    except
+      on E: EArgumentException do
+        Raised := E.Message;
+    end;
+    Chk.IsTrue(Raised <> '', Name);
+  end;
+  Chk.AreEqual('plain in', Config.ReadString('a', '') + ' ' + Config.ReadString('g.b', ''));
+  { an object's group takes the place of a value of that name, as it does of the group }
+  var Source := autofree THostSettings.Create;
+  Source.Title := 't';
+  Config.WriteObject('a', Source);
+  Chk.AreEqual('t', Config.ReadString('a.Title', ''));
+end;
+
+{ an unchanged setting is no reason to write over what the other copy saved }
+procedure TSettingListsTests.Settings_TwoCopies_KeepEachOthersValues;
+begin
+  Restart(procedure(AFirst: THostSettings; AFirstStore: TSettingsStore)
+    begin
+      AFirst.Title := 'start';
+      AFirstStore.Save;
+      Restart(procedure(ASecond: THostSettings; ASecondStore: TSettingsStore)
+        begin
+          ASecond.Title := 'second';
+          ASecondStore.Save;
+          AFirst.Add('a', 1);
+          AFirstStore.Save;
+          Chk.AreEqual('second', AFirst.Title, 'it came in with the save');
+          ASecond.Title := 'third';
+          ASecondStore.Save;
+          Chk.AreEqual('a:1;', ASecond.Names);
+        end);
+    end);
+  Restart(procedure(ASettings: THostSettings; AStore: TSettingsStore)
+    begin
+      Chk.AreEqual('third a:1;', ASettings.Title + ' ' + ASettings.Names);
+    end);
 end;
 
 procedure TSettingListsTests.ConfigKeepsLists;

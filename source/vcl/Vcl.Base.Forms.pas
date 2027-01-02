@@ -73,6 +73,7 @@ type
     FOnDestroy, FOnHide, FOnActivate, FOnDeactivate: TNotifyEvent;
     FOnDropFiles: TDropFilesEvent;
     FClosed: Boolean;
+    FCloseCount: Cardinal;
     { shown inside another window (ShowInside): on its overlay layer, no window of its own }
     FInsideHost: TWinControl;
     FModalInside: TModalInside;
@@ -322,6 +323,9 @@ type
     procedure SaveState;
     function RestoreState: Boolean;
     property Closed: Boolean read FClosed;
+    { How many times this form was told to close, whether it did or not. What closes a form after a handler compares it
+      with the number from before, so that OnCloseQuery is not asked a second time. }
+    property CloseCount: Cardinal read FCloseCount;
     { a designer's area (the IDE's form designer) draws the form at ALeft, ATop of it: its Left and Top (the
       published ones: the inspector's, the form file's) stay what they were - a scrolled area changes nothing }
     procedure PlaceInDesign(ALeft, ATop: Single);
@@ -2867,6 +2871,7 @@ end;
 
 procedure TForm.Close;
 begin
+  Inc(FCloseCount);
   { modal inside a window: its loop asks and ends }
   if FModal and (FHandle = 0) then
   begin
@@ -3120,6 +3125,7 @@ begin
       end;
     WM_CLOSE:
       begin
+        Inc(FCloseCount);
         { OnCloseQuery may keep it open }
         if FModal and (FModalResult = 0) then
           FModalResult := IDCANCEL;

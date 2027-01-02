@@ -320,6 +320,15 @@ begin
     for var Index := AFrom to ATo do
     begin
       var Token := ATokens[Index];
+      { the values in an interpolated string are read }
+      if (Token.Kind = tkString) and Token.Text.StartsWith('$') then
+      begin
+        var Parts := Tokenize(Token.Text, True);
+        for var Part := 1 to High(Parts) do
+          if (Parts[Part].Kind = tkIdentifier) and not Parts[Part - 1].IsWord('.') then
+            Note(Reads, Parts[Part].Text);
+        Continue;
+      end;
       if (Token.Kind <> tkIdentifier) or QualifiedAfter(Index) then
         Continue;
       if (Assign >= 0) and (Index < Assign) then
@@ -371,8 +380,8 @@ begin
     var Token := Peek;
     if Token.Kind = tkIdentifier then
     begin
-      if Token.IsWord('begin') or Token.IsWord('try') or Token.IsWord('asm') or Token.IsWord('record') or
-        (Token.IsWord('case') and (Depth > 0)) then
+      if (Token.IsWord('begin') or TryHasEnd(FTokens, FPos) or Token.IsWord('asm') or RecordHasBody(FTokens, FPos)) or
+        (Depth > 0) and ChoiceHasEnd(FTokens, FPos) then
         Inc(Depth)
       else if Token.IsWord('end') then
       begin
@@ -407,7 +416,10 @@ begin
     begin
       Inc(FPos);
       Break;
-    end;
+    end
+    { "function F: T => Value;" }
+    else if (Depth = 0) and Token.IsWord('=>') then
+      Exit(FPos);
     Inc(FPos);
   end;
   while not AtEnd do
@@ -419,9 +431,12 @@ begin
       Token.IsWord('destructor') or Token.IsWord('operator') then
     begin
       { a nested routine: its heading, its declarations, its body }
-      while not AtEnd and not AtWord('begin') do
+      while not AtEnd and not AtWord('begin') and not (AtWord('=>') and IsBodyArrow(FTokens, FPos)) do
         Inc(FPos);
-      SkipBlock;
+      if AtWord('=>') then
+        FPos := LambdaEnd(FTokens, FPos) + 1
+      else
+        SkipBlock;
       Continue;
     end;
     Inc(FPos);
@@ -441,6 +456,8 @@ begin
   var StartAt := FPos;
   var Depth := 0;
   var Nest := 0;
+  { the try expressions whose except follows }
+  var Tries := 0;
   while not AtEnd do
   begin
     var Token := Peek;
@@ -450,7 +467,7 @@ begin
       Dec(Depth)
     else if Token.Kind = tkIdentifier then
     begin
-      if Token.IsWord('begin') or Token.IsWord('try') or Token.IsWord('asm') or (Token.IsWord('case') and (Nest > 0)) then
+      if Token.IsWord('begin') or TryHasEnd(FTokens, FPos) or Token.IsWord('asm') or ChoiceHasEnd(FTokens, FPos) then
         Inc(Nest)
       else if Token.IsWord('end') then
       begin
@@ -458,6 +475,10 @@ begin
           Break;
         Dec(Nest);
       end
+      else if Token.IsWord('try') then
+        Inc(Tries)
+      else if Token.IsWord('except') and (Nest = 0) and (Tries > 0) then
+        Dec(Tries)
       else if (Nest = 0) and (Depth <= 0) and (Token.IsWord('else') or Token.IsWord('until') or Token.IsWord('except') or
         Token.IsWord('finally')) then
         Break;

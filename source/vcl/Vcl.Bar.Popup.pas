@@ -110,6 +110,10 @@ function OpenPopupItems(ALevel: Integer): TObject;
 ///   diagnosis).</summary>
 function OpenPopupWindow(ALevel: Integer): HWND;
 
+/// <summary>Whether a window of another program lies over the whole screen, as a screen capture tool's does while the
+///   user picks the area. An open menu stays open under it: it may be what the user captures.</summary>
+function CoversTheScreen(AWindow: HWND): Boolean;
+
 /// <summary>Whether the window is the popup window of a menu or dropdown menu.</summary>
 function IsBarPopup(AForm: TObject): Boolean;
 
@@ -1453,6 +1457,31 @@ begin
   Result := -1;
 end;
 
+function CoversTheScreen(AWindow: HWND): Boolean;
+begin
+  var Style := GetWindowLong(AWindow, GWL_STYLE);
+  if (GetWindowLong(AWindow, GWL_EXSTYLE) and WS_EX_TOPMOST = 0) or (Style and WS_CAPTION = WS_CAPTION) then
+    Exit(False);
+  var Covered: TRect;
+  var Info: TMonitorInfo;
+  Info.cbSize := SizeOf(Info);
+  Result := GetWindowRect(AWindow, Covered) and
+    GetMonitorInfo(MonitorFromWindow(AWindow, MONITOR_DEFAULTTONEAREST), @Info) and
+    (Covered.Left <= Info.rcMonitor.Left) and (Covered.Top <= Info.rcMonitor.Top) and
+    (Covered.Right >= Info.rcMonitor.Right) and (Covered.Bottom >= Info.rcMonitor.Bottom);
+end;
+
+{ Whether the key, pressed now, is for the menu. With Win it is Windows' or another program's shortcut (Win+Shift+S
+  captures the screen), and a letter or digit with Ctrl is a shortcut too, not an item's access key. }
+function IsMenuKeyPress(AVk: Word): Boolean;
+begin
+  if (GetKeyState(VK_LWIN) < 0) or (GetKeyState(VK_RWIN) < 0) or (GetAsyncKeyState(VK_LWIN) < 0) or
+    (GetAsyncKeyState(VK_RWIN) < 0) then
+    Exit(False);
+  var Letter := (AVk >= Ord('0')) and (AVk <= Ord('9')) or (AVk >= Ord('A')) and (AVk <= Ord('Z'));
+  Result := not Letter or (GetKeyState(VK_CONTROL) >= 0) and (GetAsyncKeyState(VK_CONTROL) >= 0);
+end;
+
 { 키보드가 이 프로그램의 것인가 — 포그라운드 창이 이 프로세스의 것 }
 function MenuKeysAreOurs: Boolean;
 begin
@@ -1465,6 +1494,9 @@ begin
 end;
 
 procedure TPopupWindow.ShowAt(AX, AY: Integer);
+const
+  { how long another program may be in front before the menu closes }
+  AWAY_MILLISECONDS = 400;
 var
   LMonitor: TMonitor;
 
@@ -1492,11 +1524,14 @@ var
         { 막 눌림 — 즉시 1회 + 초기 지연 예약 }
         GMenuPolledKeyDown[AVK] := True;
         GMenuKeyNextRepeat[AVK] := GetTickCount + CRepeatDelay;
+        { (marked as down above: it does not count as pressed when Ctrl or Win is let go first) }
+        if not IsMenuKeyPress(AVK) then
+          Exit;
         var LK: Word := AVK;
         KeyDown(LK, []);
       end
       else
-      if AAllowRepeat and (GetTickCount >= GMenuKeyNextRepeat[AVK]) then
+      if AAllowRepeat and (GetTickCount >= GMenuKeyNextRepeat[AVK]) and IsMenuKeyPress(AVK) then
       begin
         { 자동반복 — 다음 박자 예약 후 발동 }
         GMenuKeyNextRepeat[AVK] := GetTickCount + CRepeatRate;
@@ -1552,6 +1587,8 @@ var
       Exit;
     if LVk < Length(GMenuPolledKeyDown) then
       GMenuPolledKeyDown[LVk] := True;
+    if not IsMenuKeyPress(LVk) then
+      Exit;
 
     if LVk = VK_ESCAPE then
     begin
@@ -1679,10 +1716,20 @@ begin
     FadeInPopupRun(Self);
   end;
 
+  { the window the menu belongs to: closed or hidden by the program (a timer, a background job), it takes the menu with it }
+  var LOwnerForm := Vcl.Base.Forms.FormOfWindow(GetForegroundWindow);
+  var LOwnerWindow: HWND := if ShownInside then WindowControl.Handle
+    else if Assigned(LOwnerForm) then LOwnerForm.Handle
+    else GetActiveWindow;
+  if not IsWindowVisible(LOwnerWindow) then
+    LOwnerWindow := 0;
+
   var LMouseReleased := False;
   { 우리가 앞일 때만 '다른 프로그램이 앞으로 왔다'를 본다 — 처음부터 뒤인 프로세스(무인 실행·API 로 연 메뉴)는
     열자마자 닫혔다 }
   var LWasForeground := MenuKeysAreOurs;
+  { when another program's window came to the front; 0 while ours is there }
+  var LAwaySince: UInt64 := 0;
   try
     while Visible and not FClosing do
     begin
@@ -1755,7 +1802,10 @@ begin
       end
       else
       begin
-        Sleep(10);
+        { not Sleep: it rests a whole timer tick (about 15 ms) with the mouse already waiting. Woken by any input,
+          and after 10 ms at the latest, for the key polling above }
+        var LNone: THandle := 0;
+        MsgWaitForMultipleObjects(0, @LNone, False, 10, QS_ALLINPUT);
         { other threads' Synchronize calls (background jobs, the open API's command server) wait for the main
           thread - this loop is the main thread's while a menu is up, so it lets them run when it has nothing
           else to do (before: a build's progress and every API call stood still while a menu was open) }
@@ -1767,15 +1817,35 @@ begin
       if Application.Terminated then
         Break;
 
-      { 다른 프로그램이 앞으로 오면 닫는다(윈도우 메뉴와 같다). 주의: 팝업이 활성 창이 아니므로 WA_INACTIVE 로는
-        알 수 없다 — 전경 창의 프로세스를 본다. 같은 프로세스의 창(얹은 컨트롤의 드롭다운 등)은 둔다. }
-      if MenuKeysAreOurs then
-        LWasForeground := True
-      else if LWasForeground and (GetForegroundWindow <> 0) then
+      if (LOwnerWindow <> 0) and not IsWindowVisible(LOwnerWindow) then
       begin
         CloseAllBarPopups;
         Break;
       end;
+
+      { 다른 프로그램이 앞으로 오면 닫는다(윈도우 메뉴와 같다). 주의: 팝업이 활성 창이 아니므로 WA_INACTIVE 로는
+        알 수 없다 — 전경 창의 프로세스를 본다. 같은 프로세스의 창(얹은 컨트롤의 드롭다운 등)은 둔다. }
+      { Not at once: a screen capture tool first has a window of its own in front and only then covers the screen. Under
+        that cover the menu stays, and the mouse there picks an area: no press outside the menu. }
+      var LCovered := False;
+      if MenuKeysAreOurs then
+      begin
+        LWasForeground := True;
+        LAwaySince := 0;
+      end
+      else if LWasForeground and (GetForegroundWindow <> 0) then
+      begin
+        LCovered := CoversTheScreen(GetForegroundWindow);
+        if LCovered or (LAwaySince = 0) then
+          LAwaySince := GetTickCount64
+        else if GetTickCount64 - LAwaySince > AWAY_MILLISECONDS then
+        begin
+          CloseAllBarPopups;
+          Break;
+        end;
+      end;
+      if LCovered then
+        LMouseReleased := False;
 
       { 하위 메뉴 지연 — 위 FSubmenuDue 의 주의 }
       OpenSubmenuWhenDue;
@@ -1812,6 +1882,9 @@ begin
         GMenuPolledKeyDown[VK_ESCAPE] := False;
 
       { 마우스 버튼 릴리스 감지 후부터 밖 클릭 체크 — 왼쪽·오른쪽 모두(윈도우 메뉴처럼 밖을 오른쪽 클릭해도 닫힌다) }
+      if LCovered then
+        { the press is the other program's }
+      else
       if not LMouseReleased then
       begin
         if (GetAsyncKeyState(VK_LBUTTON) >= 0) and (GetAsyncKeyState(VK_RBUTTON) >= 0) then

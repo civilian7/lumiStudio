@@ -1,0 +1,23 @@
+{
+  "title": "Visual Studio",
+  "shortcuts": {
+    "run.run": "F5",
+    "run.withoutDebugging": "Ctrl+F5",
+    "run.reset": "Shift+F5",
+    "run.stepOver": "F10",
+    "run.traceInto": "F11",
+    "run.untilReturn": "Shift+F11",
+    "run.toggleBreakpoint": "F9",
+    "run.toCursor": "Ctrl+F10",
+    "project.build": "Shift+Ctrl+B",
+    "editor.findDeclaration": "F12",
+    "search.findReferences": "Shift+F12",
+    "view.toggleFormUnit": "Shift+F7",
+    "project.add": "Shift+Alt+A",
+    "run.addWatch": "",
+    "view.objectInspector": "F4",
+    "view.forms": "",
+    "run.traceToNextLine": "",
+    "run.addBreakpoint.source": ""
+  }
+}

@@ -309,9 +309,9 @@ begin
   if (AFolder = '') or not FileExists(ProjectFileFor(AFolder)) then
     Exit;
   var Config := autofree ParseJsonObject(ReadProjectText(ProjectFileFor(AFolder)));
-  if (Config = nil) or (Config.S['main'] = '') then
+  if (Config = nil) or (PlainText(Config, 'main') = '') then
     Exit;
-  var Main := TPath.Combine(AFolder, Config.S['main']);
+  var Main := TPath.Combine(AFolder, PlainText(Config, 'main'));
   Result := FileExists(Main) and TFile.ReadAllText(Main).ToLower.Contains('lumitests');
 end;
 
@@ -365,29 +365,18 @@ procedure TIdeTests.WriteTestProject(const AFolder, AName, ATested: string);
 begin
   ForceDirectories(AFolder);
   FProjectsKey := '';
-  { the tested project's folder and the paths it has itself }
-  var Paths := '"."';
+  var Settings := Shell.ProjectArea.NewProjectSettings(AName + ProgramFileExtension);
+  var Source := TestProgramSource(AName);
   if ATested <> '' then
+    Settings := WithTestedPaths(Settings, AFolder, ATested)
+  else
   begin
-    var Tested: TArray<string> := [ExcludeTrailingPathDelimiter(ATested)];
-    if FileExists(ProjectFileFor(ATested)) then
-    begin
-      var Config := autofree ParseJsonObject(ReadProjectText(ProjectFileFor(ATested)));
-      if Assigned(Config) and Config.Contains('paths') then
-        for var I := 0 to Config.A['paths'].Count - 1 do
-        begin
-          var Path := ExcludeTrailingPathDelimiter(ExpandFileName(TPath.Combine(ATested, Config.A['paths'].S[I].Replace('/', '\'))));
-          if DirectoryExists(Path) and not IsListed(Path, Tested) then
-            Tested := Tested + [Path];
-        end;
-    end;
-    for var Path in Tested do
-      Paths := Paths + ', ' + JsonQuote(ExcludeTrailingPathDelimiter(ExtractRelativePath(IncludeTrailingPathDelimiter(AFolder),
-        IncludeTrailingPathDelimiter(Path))));
+    { a test project of its own starts with a sample test, as lumi new --kind=test }
+    Source := Source.Replace('  LumiTests;', '  LumiTests,' + sLineBreak + '  SampleTests;');
+    Shell.WriteSourceFile(TPath.Combine(AFolder, 'SampleTests.pas'), SampleTestSource);
   end;
-  TFile.WriteAllText(NewProjectFileOf(AFolder, AName), '{ "main": "' + AName + ProgramFileExtension + '", "paths": [' + Paths + '] }' + sLineBreak,
-    TEncoding.UTF8);
-  TFile.WriteAllText(TPath.Combine(AFolder, AName + ProgramFileExtension), TestProgramSource(AName), TEncoding.UTF8);
+  TFile.WriteAllText(NewProjectFileOf(AFolder, AName), Settings + sLineBreak, TEncoding.UTF8);
+  Shell.WriteSourceFile(TPath.Combine(AFolder, AName + ProgramFileExtension), Source);
 end;
 
 procedure TIdeTests.AddToTestProgram(const ATestFolder, ATestUnit: string);
@@ -395,7 +384,7 @@ begin
   var Config := autofree ParseJsonObject(ReadProjectText(ProjectFileFor(ATestFolder)));
   if Config = nil then
     Exit;
-  var Main := TPath.Combine(ATestFolder, Config.S['main']);
+  var Main := TPath.Combine(ATestFolder, PlainText(Config, 'main'));
   if not FileExists(Main) then
     Exit;
   var MainEditor := Shell.OpenFile(Main);

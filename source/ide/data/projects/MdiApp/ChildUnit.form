@@ -1,0 +1,12 @@
+format 1
+
+form ChildForm: TChildForm {
+  Width = 480
+  Height = 320
+  Caption = "$(document)"
+  FormStyle = fsMDIChild
+  OnClose = FormClose
+  Editor: TMemo {
+    Align = alClient
+  }
+}

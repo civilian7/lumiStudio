@@ -7,40 +7,113 @@ plugins:
       lang: [en, ko]
 nav:
   - 처음: index.md
-  - "lumiStudio":
-      - "새 버전에서 달라진 것": release-notes.md
-      - "알려진 문제": known-issues.md
-      - "델파이 컴포넌트와 lumi 컴포넌트": delphi-components.md
-      - "플랫폼 참고서 (영어)": platform-reference.md
-  - "IDE 사용":
-      - "lumiStudio 시작 페이지 바꾸기": welcome-page.md
-      - "AI 도우미": ai-assistant.md
-      - "테마 편집기": theme-editor.md
-      - "언어 편집기": language-editor.md
-      - "용어 교정": terms.md
-      - "변경 검토": review-changes.md
-      - "단위 테스트": unit-testing.md
-  - "폼과 화면":
-      - "폼 파일(.form) 문법 요약": form-syntax.md
-      - "입력 화면": data-entry.md
-      - "입력 폼의 칸 배치": fields.md
-      - "저절로 닫히는 대화상자": dialogs.md
-      - "MDI": mdi.md
-      - "리본": ribbon.md
-      - "Paint에서 Canvas로 그리기": canvas-painting.md
-      - "SVG 그림": svg.md
-  - "데이터, 차트, 리포트":
-      - "메모리 테이블과 변경 저장": memory-tables.md
-      - "객체를 JSON으로": object-json.md
-      - "리포트": reports.md
-      - "차트: 사용자 안내서": charts-user.md
-      - "차트: 프로그래머 안내서": charts.md
-  - "장치와 시스템":
-      - "바코드 스캐너": barcode-scanning.md
-      - "바코드 읽기": barcode-reading.md
-      - "휴대폰과 주고받기": phone-link.md
-      - "예약 작업과 시스템 감시": system-monitoring.md
-  - "패키지와 배포":
-      - "앱을 패키지로 나누기": app-packages.md
-      - "DLL과 ActiveX 컨트롤 만들기": libraries.md
-      - "GitHub Actions로 자동 빌드하기": github-actions.md
+  - lumiStudio 사용법:
+      - 전체 목차: ide.md
+      - 시작과 화면 구성:
+          - "설치하고 첫 실행 확인하기": install.md
+          - "첫 프로젝트를 만들고 실행하기": first-project.md
+          - "화면 구성과 도구 창 익히기": workspace.md
+          - "글꼴, 자동 완성과 키 매핑 설정하기": preferences.md
+          - "lumiStudio 시작 페이지 바꾸기": welcome-page.md
+      - 프로젝트와 코드 편집:
+          - "프로젝트 저장, 다시 열기와 그룹 관리": projects.md
+          - "빌드 구성과 유닛 경로 설정하기": project-settings.md
+          - "코드 완성, 검색, 바꾸기와 리팩터링": editing.md
+          - "AI 도우미": ai-assistant.md
+          - "변경 검토": review-changes.md
+      - 폼 디자인과 이벤트:
+          - "입력 칸과 버튼으로 첫 이벤트 만들기": button-event.md
+          - "컴포넌트 고르고 배치하기": palette.md
+          - "폼 디자이너에서 배치하기": form-designer.md
+          - "폼 파일(.form) 문법 요약": form-syntax.md
+          - "프로그램, 유닛과 폼 파일 연결하기": unit-layout.md
+          - "실전 예제 • 주문 금액 계산기 만들기": order-form.md
+      - 빌드, 디버깅과 테스트:
+          - "구문 검사부터 빌드와 실행까지": build-run.md
+          - "중단점에서 멈추고 변수 확인하기": debugging.md
+          - "멈춘 코드에서 식 평가와 값 변경하기": evaluate.md
+          - "단위 테스트": unit-testing.md
+          - "오류 메시지와 증상별 해결 순서": troubleshooting.md
+      - 도구와 언어 설정:
+          - "테마 편집기": theme-editor.md
+          - "언어 편집기": language-editor.md
+          - "용어 교정": terms.md
+          - "앱을 여러 언어로 만들기": app-languages.md
+      - 배포와 자동화:
+          - "앱을 패키지로 나누기": app-packages.md
+          - "DLL과 ActiveX 컨트롤 만들기": libraries.md
+          - "Linux 프로그램 빌드하기": linux-programs.md
+          - "GitHub Actions로 자동 빌드하기": github-actions.md
+      - 명령과 버전 정보:
+          - "전체 메뉴와 기본 단축키": commands.md
+          - "새 버전에서 달라진 것": release-notes.md
+          - "알려진 문제": known-issues.md
+  - lumiPascal 레퍼런스:
+      - 전체 목차: lumipascal.md
+      - 시작하기:
+          - "프로그램 구조와 첫 실행": pascal-basics.md
+          - "기존 Pascal과 확장 문법 비교": syntax-comparison.md
+          - "코드 토큰 수와 실행 시간 비교": pascal-measurements.md
+          - "lumiPascal 확장 문법 빠른 찾기": language.md
+          - "lumiPascal 종합 실습 • 주문과 배송비": language-guide.md
+      - 언어 기본 구조와 타입:
+          - "유닛 구조와 uses, interface, implementation": pascal-units.md
+          - "변수 선언, 타입 추론과 수명": pascal-variables.md
+          - "숫자 타입, 타입 변환과 나눗셈": pascal-numbers.md
+          - "연산자 우선순위와 논리식": pascal-operators.md
+          - "문자열 리터럴, 문자열 보간과 여러 줄 문자열": pascal-strings.md
+          - "열거형과 집합 연산": pascal-sets.md
+      - 조건과 반복:
+          - "조건식, match와 반복 간격": pascal-choices.md
+          - "반복문, Break와 Continue": pascal-loops.md
+          - "값 없음, nil과 안전한 멤버 접근": pascal-missing.md
+          - "타입 패턴, 멤버 패턴과 when 조건": pascal-patterns.md
+      - 배열과 컬렉션:
+          - "정적 배열, 동적 배열과 복사": pascal-arrays.md
+          - "목록, 사전, 배열과 문자열 자르기": pascal-sequences.md
+      - 함수와 매개변수:
+          - "값 매개변수와 const, var, out": pascal-params.md
+          - "오버로드, 기본값과 이름 있는 인수": pascal-overloads.md
+          - "튜플, 이름 있는 인수와 람다": pascal-routines.md
+      - 객체 지향 프로그래밍과 제네릭:
+          - "레코드 복사, 객체 초기화와 자동 속성": pascal-records.md
+          - "클래스 상속과 가상 메서드": pascal-classes.md
+          - "인터페이스 구현과 참조 카운팅": pascal-interfaces.md
+          - "제네릭 타입과 제네릭 함수": pascal-generics.md
+      - 리소스 관리와 예외 처리:
+          - "autofree와 defer로 자원 정리하기": pascal-cleanup.md
+          - "예외 발생, 처리와 다시 전달하기": pascal-exceptions.md
+          - "예외 필터와 호출 위치 기록하기": pascal-failures.md
+      - 이터레이터와 동시성:
+          - "yield로 필요한 행만 읽기": pascal-lazyrows.md
+          - "async와 await로 작업 결과 받기": pascal-tasks.md
+          - "병렬 반복과 공유 상태 보호하기": pascal-workers.md
+  - RTL/VCL 레퍼런스:
+      - 전체 목차: rtl-vcl.md
+      - RTL 기본 라이브러리:
+          - "RTL 주요 타입과 함수": rtl.md
+          - "객체를 JSON으로": object-json.md
+      - VCL 폼과 컨트롤:
+          - "VCL 주요 컴포넌트와 이벤트": vcl.md
+      - 화면 프로그래밍:
+          - "입력 화면": data-entry.md
+          - "입력 폼의 칸 배치": fields.md
+          - "저절로 닫히는 대화상자": dialogs.md
+          - "MDI": mdi.md
+          - "리본": ribbon.md
+          - "Paint에서 Canvas로 그리기": canvas-painting.md
+          - "SVG 그림": svg.md
+      - 데이터, 차트와 리포트:
+          - "SQLite 조회와 그리드 연결하기": database.md
+          - "메모리 테이블과 변경 저장": memory-tables.md
+          - "차트: 사용자 안내서": charts-user.md
+          - "차트: 프로그래머 안내서": charts.md
+          - "리포트": reports.md
+      - 장치와 시스템:
+          - "바코드 스캐너": barcode-scanning.md
+          - "바코드 읽기": barcode-reading.md
+          - "휴대폰과 주고받기": phone-link.md
+          - "예약 작업과 시스템 감시": system-monitoring.md
+      - 호환성과 참고서:
+          - "델파이 컴포넌트와 lumi 컴포넌트": delphi-components.md
+          - "플랫폼 참고서 (영어)": platform-reference.md

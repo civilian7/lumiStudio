@@ -8,6 +8,16 @@
 2. `DataSets`에 항목을 더하고 `DataSet`과 `TableName`을 정합니다. `TableName`은 템플릿에서 쓰는 표 이름이며, 비우면 데이터셋의 이름을 씁니다.
 3. 템플릿 파일을 `FileName`에 적습니다. 컴포넌트를 두 번 누르면 미리보기가 열립니다.
 
+### IDE에서 템플릿 가져오기
+
+디자이너에서 만든 템플릿은 폼의 `TReport`를 오른쪽 클릭하고 **템플릿 가져오기**를 골라 넣습니다. 템플릿이 아직 없는 `TReport`는 두 번 눌러도 됩니다.
+
+- 템플릿은 폼 파일의 `Template`에 담깁니다. 디자이너에서 고친 뒤에는 다시 가져옵니다.
+- 밴드가 읽는 표마다 `DataSets` 항목이 생깁니다. 폼에 같은 이름의 데이터셋이 있으면 바로 이어집니다. 템플릿의 쿼리가 주는 표는 항목을 만들지 않습니다.
+- 템플릿에 스크립트가 있으면 폼 유닛의 uses에 `Reporting.Script`가, 쿼리가 있으면 `Reporting.Sources`가 더해집니다.
+- 디자인타임 미리보기는 데이터셋이 없는 표를 템플릿의 샘플 데이터(`sampleData`)로 보여 줍니다. 실행 중에는 샘플 데이터를 쓰지 않습니다.
+- 템플릿이 그림이나 공통 템플릿 파일을 읽으면 가져올 때 알려 줍니다. 그 파일은 실행 파일 폴더에 두어야 합니다.
+
 ```pascal
 Report1.Parameters['from'] := EncodeDate(2026, 12, 1);
 Report1.Preview;
@@ -94,6 +104,28 @@ end;
 | `background` | 쪽마다, 다른 내용의 뒤 |
 
 머리글, 바닥글, 그룹, 하위 `data`는 `data` 밴드의 `bands`에 넣습니다. 하위 `data`는 `link`(`"OrderNo=No"`)로 위쪽 행과 잇습니다.
+
+### 여러 열
+
+`data` 밴드의 `columnCount`를 2 이상으로 하면 행을 여러 열에 놓습니다. `columnGap`은 열 사이의 간격(mm)이고, 항목의 자리는 한 열 안에서 잽니다. 채우는 차례는 `columnOrder`로 정합니다.
+
+| `columnOrder` | 채우는 차례 |
+|---|---|
+| `across` (기본값) | 왼쪽에서 오른쪽으로 놓고 다음 줄로. 라벨처럼 행만 되풀이하는 서식에 맞습니다 |
+| `down` | 한 열을 쪽의 끝까지 채우고 다음 열로, 마지막 열 다음에 다음 쪽으로. 주소록, 가격표처럼 위에서 아래로 읽는 목록에 맞습니다 |
+
+```xml
+<band type="data" table="members" height="7" columnCount="3" columnGap="5" columnOrder="down">
+```
+
+`down`은 맨 위의 `data` 밴드에만 씁니다. 그 밴드의 `bands`에 넣은 것(`dataHeader`, `dataFooter`, 그룹 머리글과 바닥글, 하위 `data`)도 모두 열 안에서 열 너비로 나옵니다.
+
+- `repeatOnPage`를 켠 머리글은 열마다 처음에 다시 나옵니다. 열 제목은 이 속성을 켠 `dataHeader`로 만듭니다.
+- [쪽을 나누는 규칙](#쪽을-나누는-규칙)이 열의 끝에도 적용됩니다. 머리글만 열의 끝에 남지 않고, 바닥글은 마지막 행과 같은 열에 나옵니다.
+- 그룹 머리글의 `newPage`는 다음 열이 아니라 다음 쪽에서 시작합니다.
+- 마지막 쪽의 열 높이는 맞추지 않습니다. 첫 열부터 차례로 채웁니다.
+- `summary`와 뒤따르는 밴드는 가장 긴 열 아래에 쪽 너비로 나옵니다. `summary`가 들어갈 자리가 없으면 마지막 행과 함께 다음 쪽으로 넘어갑니다.
+- `fillPage`는 남은 열까지 빈 행으로 채웁니다.
 
 ### 마스터와 디테일
 
@@ -1000,6 +1032,15 @@ if AskReportParameters(Questions, nil, Server.Values) then
 - 줄의 처음에 닫는 괄호나 마침표가, 줄의 끝에 여는 괄호나 `₩`이 오지 않습니다. 숫자는 한 줄에 들어가면 나누지 않습니다.
 
 함께 두려는 것이 한 쪽보다 높으면 들어가는 데까지만 함께 둡니다. 그룹 전체를 한 쪽에 두려면 그룹 머리글의 `keepTogether`를 켭니다. 쪽을 새로 시작하게 하는 `newPage`는 이 규칙보다 앞섭니다.
+
+## 템플릿 확인하기
+
+```
+lumi report check ledger.lumireport [--json]
+lumi report shot ledger.lumireport --out=shots
+```
+
+`check`는 템플릿의 오류와 경고를 표시합니다. `shot`은 각 페이지를 PNG 이미지로 저장합니다. 두 명령 모두 프로그램을 빌드하거나 데이터 모듈의 쿼리를 실행하지 않습니다. 표에는 `sampleData`의 데이터를 사용합니다. AI 에이전트는 `lumi mcp`의 `lumi_report_check`와 `lumi_report_shot`으로 같은 작업을 수행할 수 있습니다.
 
 ## 제약
 

@@ -357,6 +357,7 @@ for native_dir, native_exe, native_name in [('rtl/hash', 'HashCheck.exe', 'hash'
                                             ('rtl/audio', 'AudioCheck.exe', 'audio'),
                                             ('rtl/json', 'JsonCheck.exe', 'json'),
                                             ('rtl/threading', 'ThreadingCheck.exe', 'threading'),
+                                            ('rtl/concurrent', 'ConcurrentCheck.exe', 'concurrent collections'),
                                             ('rtl/inifiles', 'IniCheck.exe', 'inifiles'),
                                             ('rtl/timezones', 'TimeZoneCheck.exe', 'timezones'),
                                             ('rtl/xlsx/engine', 'XlsxEngineCheck.exe', 'xlsx engine'),
@@ -385,7 +386,7 @@ for script, name, marker in [('rtl/math/run_math.py', 'math', 'MATH SUITE OK'), 
                              ('rtl/semantic/run.py', 'rtl semantic', 'RTL SEMANTIC OK'),
                              ('rtl/poolexit/run_poolexit.py', 'pool exit', 'POOL EXIT OK'),
                              ('run_manual.py', 'manual', 'MANUAL OK'), ('run_lint.py', 'lint', 'LINT OK'),
-                             ('run_uses.py', 'uses', 'USES OK'), ('run_terms.py', 'terms', 'TERMS OK'), ('run_phrases.py', 'phrases', 'PHRASES OK'), ('run_origin.py', 'origin', 'ORIGIN OK'), ('run_ci_run.py', 'ci run', 'CI RUN OK'), ('run_templates.py', 'templates', 'TEMPLATES OK'), ('run_add.py', 'add', 'ADD OK'), ('run_project_tools.py', 'project tools', 'PROJECT TOOLS OK'),
+                             ('run_uses.py', 'uses', 'USES OK'), ('run_terms.py', 'terms', 'TERMS OK'), ('run_phrases.py', 'phrases', 'PHRASES OK'), ('run_origin.py', 'origin', 'ORIGIN OK'), ('run_ci_run.py', 'ci run', 'CI RUN OK'), ('run_templates.py', 'templates', 'TEMPLATES OK'), ('run_add.py', 'add', 'ADD OK'), ('run_project_tools.py', 'project tools', 'PROJECT TOOLS OK'), ('run_project_edits.py', 'project edits', 'PROJECT EDITS OK'), ('run_uptodate.py', 'up to date', 'UP TO DATE OK'),
                              ('run_format.py', 'format', 'FORMAT OK'), ('run_arguments.py', 'arguments', 'ARGUMENTS OK'),
                              ('run_testlimit.py', 'test limit', 'TEST LIMIT OK'),
                              ('run_unittests.py', 'unit tests', 'UNIT TESTS OK'),
@@ -410,7 +411,7 @@ for script, name, marker in [('rtl/math/run_math.py', 'math', 'MATH SUITE OK'), 
                          creationflags=FLAGS)
     script_out = run.stdout.decode('utf-8', 'replace')
     check(run.returncode == 0 and marker in script_out, name + ': ' + marker, script_out[-600:])
-for project in ['ai', 'testing/attributes', 'testing/windows', 'testing/insight', 'net/adopt', 'net/bodybegin', 'net/pipe', 'net/params', 'net/serverunits', 'net/conformance', 'net/phonelink', 'system/objectjson', 'system/decimals', 'system/mathexpr', 'system/barcodereader', 'system/serialport', 'system/barcodechannel', 'system/monitoring', 'system/speech', 'system/urlprotocol', 'system/fileassoc', 'system/settinglists', 'system/virtualfiles', 'sheet', 'rtl/storedfloats', 'rtl/logrelay', 'rtl/imagefiles', 'db/jsondataset', 'db/decimalfields', 'db/memdataset', 'db/restdataset', 'win32/names', 'tools/places', 'rtl/global', 'rtl/callstack', 'rtl/maskutils', 'rtl/markdown', 'rtl/hangul', 'rtl/currency', 'rtl/zip', 'rtl/variantrange', 'rtl/rttiinvoke', 'rtl/utilities', 'rtl/dialogowner', 'script/quickjsbridge', 'script/quickjsengine', 'script/websocket', 'script/formscript',
+for project in ['ai', 'experts/apiclient', 'testing/attributes', 'testing/windows', 'testing/insight', 'net/adopt', 'net/bodybegin', 'net/pipe', 'net/params', 'net/serverunits', 'net/conformance', 'net/phonelink', 'system/objectjson', 'system/decimals', 'system/mathexpr', 'system/barcodereader', 'system/serialport', 'system/barcodechannel', 'system/monitoring', 'system/speech', 'system/urlprotocol', 'system/fileassoc', 'system/settinglists', 'system/virtualfiles', 'sheet', 'rtl/storedfloats', 'rtl/logrelay', 'rtl/imagefiles', 'db/jsondataset', 'db/decimalfields', 'db/memdataset', 'db/restdataset', 'win32/names', 'tools/places', 'rtl/global', 'rtl/callstack', 'rtl/maskutils', 'rtl/markdown', 'rtl/hangul', 'rtl/currency', 'rtl/zip', 'rtl/variantrange', 'rtl/rttiinvoke', 'rtl/nullable', 'rtl/utilities', 'rtl/dialogowner', 'script/quickjsbridge', 'script/quickjsengine', 'script/websocket', 'script/formscript',
                 'vcl/cssbridge', 'vcl/hint', 'vcl/canvaspaint', 'vcl/toast', 'vcl/fontcombo', 'vcl/controls', 'vcl/stdactions', 'vcl/fluent', 'vcl/webviewfreed', 'vcl/pdfprint', 'vcl/mdi', 'vcl/htmltext', 'vcl/aichat',
                 'vcl/photos', 'vcl/imagebox', 'vcl/slideshow', 'vcl/systemicons', 'vcl/wizard', 'vcl/about', 'vcl/edits', 'vcl/drag', 'vcl/fields', 'vcl/formloaded', 'vcl/hotkeys', 'vcl/blobviewer', 'vcl/numberedit', 'vcl/ipedit', 'vcl/keyboard', 'vcl/dialogtimeout', 'vcl/memtable', 'vcl/svg', 'vcl/combomenu', 'vcl/barcodereader', 'vcl/barcodescanner', 'vcl/itemsjson', 'vcl/verticalgrid', 'vcl/dbgridevents', 'vcl/gridrows', 'chart/base', 'chart/render',
                 'report/screen']:
@@ -876,9 +877,7 @@ if code == 0:
     bad = [line for line in run.stdout.splitlines() if line.startswith('FAIL')]
     check(run.returncode == 0 and not bad, 'debugger: threads', '; '.join(bad) or run.stdout[-300:] + run.stderr[-300:])
 
-# line information through the packages' separate debug files (-Xg): an RTL frame (StrToInt) with its file and
-# line from rtl.dbg beside rtl.fpl (bin, where programs run while developed); without the .dbg, the package's
-# frame has none (the shipped size)
+# line information compressed inside the packages (lumi dbg slim): an RTL frame (StrToInt) with its file and line
 # the leak report's walk up the frames ends at the stack's end (an access violation in a sound program, 2026-12-22)
 code, result = lumi('build', ROOT / 'tests' / 'leaks')
 check(code == 0, 'leak report: builds', str(result)[:200])
@@ -920,15 +919,8 @@ check(code == 0, 'line info: builds', str(result)[:200])
 if code == 0:
     exe = TEST_OUT / 'lineinfo' / 'LineInfo.exe'
     with_dbg = subprocess.run([str(exe)], capture_output=True, text=True, timeout=60, creationflags=FLAGS).stdout
-    dbg = ROOT / 'bin' / 'rtl.dbg'
-    aside = dbg.with_suffix('.dbg.off')
-    dbg.replace(aside)
-    try:
-        without = subprocess.run([str(exe)], capture_output=True, text=True, timeout=60, creationflags=FLAGS).stdout
-    finally:
-        aside.replace(dbg)
-    check('StrToInt,  line' in with_dbg and 'LineInfo.pas' in with_dbg and 'sysstr.inc' not in without and 'LineInfo.pas' in without,
-          'line info: the RTL package from its .dbg, the program from itself', with_dbg[:300] + ' // ' + without[:200])
+    check('StrToInt,  line' in with_dbg and 'LineInfo.pas' in with_dbg and not (ROOT / 'bin' / 'rtl.dbg').exists(),
+          'line info: the RTL package and the program, each from itself', with_dbg[:300])
     source = (ROOT / 'tests' / 'lineinfo' / 'LineInfo.pas').read_text(encoding='utf-8').splitlines()
     for kind in ('raise', 'fault'):
         line = next(i for i, text in enumerate(source, 1) if kind.upper() + ' LINE' in text)

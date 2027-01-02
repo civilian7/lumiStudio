@@ -56,9 +56,11 @@ type
   protected
     procedure DoChange; override;
     procedure KeyPress(var Key: Char); override;
+    procedure AskCharacter(var AKey: Char); override;
     procedure DoExit; override;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
+    function TakesComposedText: Boolean; override;
     /// <summary>Commits what was being typed as a value (without OnExit). See
 /// <see cref="TControl.FinishEdit"/>.</summary>
     function FinishEdit: Boolean; override;
@@ -171,9 +173,11 @@ type
   protected
     procedure DoChange; override;
     procedure KeyPress(var Key: Char); override;
+    procedure AskCharacter(var AKey: Char); override;
     procedure DoExit; override;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
+    function TakesComposedText: Boolean; override;
     /// <summary>Commits what was being typed as a value (without OnExit). See
 /// <see cref="TControl.FinishEdit"/>.</summary>
     function FinishEdit: Boolean; override;
@@ -1033,6 +1037,24 @@ begin
   UpdateEffectiveReadOnly;
 end;
 
+{ a field of numbers: a composition would take the place of the value, and then be refused }
+function TDBEdit.TakesComposedText: Boolean;
+begin
+  Result := inherited TakesComposedText and FLink.TakesChar(#$AC00);
+end;
+
+procedure TDBEdit.AskCharacter(var AKey: Char);
+begin
+  if not FLink.TakesChar(AKey) then
+  begin
+    MessageBeep(0);
+    AKey := #0;
+    Exit;
+  end;
+
+  inherited;
+end;
+
 procedure TDBEdit.KeyPress(var Key: Char);
 begin
   if not FLink.TakesChar(Key) then
@@ -1356,6 +1378,24 @@ begin
   end;
 
   UpdateEffectiveReadOnly;
+end;
+
+{ a field of numbers: a composition would take the place of the value, and then be refused }
+function TDBButtonEdit.TakesComposedText: Boolean;
+begin
+  Result := inherited TakesComposedText and FLink.TakesChar(#$AC00);
+end;
+
+procedure TDBButtonEdit.AskCharacter(var AKey: Char);
+begin
+  if not FLink.TakesChar(AKey) then
+  begin
+    MessageBeep(0);
+    AKey := #0;
+    Exit;
+  end;
+
+  inherited;
 end;
 
 procedure TDBButtonEdit.KeyPress(var Key: Char);
@@ -1829,7 +1869,9 @@ begin
     end
     else
     begin
-      DateTime := FLink.Binding.GetAsDateTime;
+      { a date outside MinDate and MaxDate is the record's all the same: shown as another one, the user would take that
+        for it, and editing would save it }
+      ShowStored(FLink.Binding.GetAsDateTime);
     end;
   end;
 

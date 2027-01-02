@@ -14,7 +14,8 @@ unit System.JsonMapper;
     - By field (TRttiField) (common to records and classes, accessible with default RTTI visibility).
     - Key name = field name; rename with [JsonName('x')], exclude with [JsonIgnore], [JsonRequired] raises if missing.
     - Supported types: Integer/Cardinal/enum/Boolean, Int64, Double, string/Char, TDateTime (ISO8601),
-      nested records/classes, dynamic arrays (TArray<T>). Others are ignored.
+      nested records/classes, dynamic arrays (TArray<T>), nullable types (Integer?: nil is null, and a missing key leaves
+      the field as it is, nil). Others are ignored.
 
   Usage:
     type TUser = record Id: Integer; Name: string; Tags: TArray<string>; end;
@@ -214,7 +215,12 @@ begin
     if (AValue.AsObject <> nil) then
       SerializeInto(AObj.O[AKey], AValue);
   tkRecord:
-    SerializeInto(AObj.O[AKey], AValue);
+    if not AValue.IsNullable then
+      SerializeInto(AObj.O[AKey], AValue)
+    else if AValue.NullableValue.IsEmpty then
+      AObj.O[AKey] := nil
+    else
+      PutToObject(AObj, AKey, AValue.NullableValue);
   tkDynArray:
     begin
       var LArr := AObj.A[AKey];
@@ -249,7 +255,12 @@ begin
     if (AValue.AsObject <> nil) then
       SerializeInto(AArr.AddObject, AValue);
   tkRecord:
-    SerializeInto(AArr.AddObject, AValue);
+    if not AValue.IsNullable then
+      SerializeInto(AArr.AddObject, AValue)
+    else if AValue.NullableValue.IsEmpty then
+      AArr.Add(TJsonObject(nil))
+    else
+      PutToArray(AArr, AValue.NullableValue);
   tkDynArray:
     begin
       var LInner := AArr.AddArray;
@@ -303,11 +314,23 @@ end;
 class function TJsonMapper.ReadValue(const ATypeInfo: PTypeInfo; const AVal: TJsonDataValueHelper): TValue;
 var
   LOrd: Integer;
+  LValueType: PTypeInfo;
+  LOffset: SizeInt;
 begin
   // null 은 「값 없음」이다 — 타입의 빈 값(0, '', False, nil). 그냥 두면 단순 타입은 변환 예외, 레코드·클래스는 nil 접근이다.
   if AVal.IsNull then
   begin
     TValue.Make(nil, ATypeInfo, Result);
+    Exit;
+  end;
+
+  { Integer?: null is nil (above), an empty text for a date as well }
+  if GetNullableInfo(ATypeInfo, LValueType, LOffset) then
+  begin
+    if IsDateTimeType(LValueType) and ((AVal.Typ = jdtNone) or ((AVal.Typ = jdtString) and (AVal.Value = ''))) then
+      TValue.Make(nil, ATypeInfo, Result)
+    else
+      Result := TValue.MakeNullable(ATypeInfo, ReadValue(LValueType, AVal));
     Exit;
   end;
 
@@ -325,7 +348,12 @@ begin
       else
         { a date alone is that day wherever it is read, as in TJsonObject: taken for midnight UTC and moved to local
           time it would be the day before west of Greenwich, and carry hours east of it }
-        Result := TValue.From<TDateTime>(ISO8601ToDate(AVal.Value, Pos('T', AVal.Value) = 0));
+      begin
+        var LText := AVal.Value;
+        { "2026-01-02 10:00:00" has a time too }
+        var LIsDateAlone := (Pos('T', LText) = 0) and (Pos(':', LText) = 0);
+        Result := TValue.From<TDateTime>(ISO8601ToDate(LText, LIsDateAlone));
+      end;
     end
     else if GetTypeData(ATypeInfo).FloatType = ftCurr then
       Result := TValue.From<Currency>(AVal.CurrencyValue)

@@ -228,6 +228,17 @@ function AvailableLanguages: TArray<TPair<string, string>>;
 /// <returns>For <c>auto</c>, <c>ko</c> if the Windows display language is Korean, else <c>en</c>. Other values as is, in
 /// lowercase.</returns>
 function ResolveLanguage(const ASetting: string): string;
+/// <summary>Returns the language code lumiStudio is set to on this PC ('en', 'ko', 'ja' ...), '' when it was never
+/// chosen or lumiStudio was never run.</summary>
+/// <remarks>Read from lumiStudio's options.json each time it is called.</remarks>
+function StudioLanguage: string;
+/// <summary>Shows a tool in the developer's language: the first of AOverride, the environment variable LUMI_LANG,
+/// lumiStudio's language and the Windows display language. Returns nothing; see CurrentLangCode.</summary>
+/// <remarks>For a tool that goes with lumiStudio, called once before its forms are made and after its texts are
+/// registered. A language the tool has no texts of shows as 'en', and 'en' fills in for texts one language lacks
+/// (unless Fallbacks was set). Warning: a change in lumiStudio is taken at the tool's next start.
+/// <code>FollowStudioLanguage(GetEnvironmentVariable('MYTOOL_LANG'));</code></remarks>
+procedure FollowStudioLanguage(const AOverride: string = '');
 /// <summary>Reads the .lang of a language, replaces the dictionary and, on success, notifies observers.</summary>
 /// <remarks>Warning: if there is no such file or the dictionary read is empty, the previous language is kept.</remarks>
 procedure ChangeLanguage(const ALangCode: string);
@@ -317,7 +328,8 @@ implementation
 {$REGION 'uses'}
 uses
   System.AppInfo,
-  System.EncodingDetect;
+  System.EncodingDetect,
+  System.Json;
 {$ENDREGION}
 
 { 언어 파일 폴더(<c>data\lang</c>).
@@ -1323,6 +1335,62 @@ begin
   begin
     Result := 'en';
   end;
+end;
+
+function StudioLanguage: string;
+begin
+  Result := '';
+  var Folder := GetEnvironmentVariable('LOCALAPPDATA');
+  if Folder = '' then
+    Exit;
+  var FileName := Folder + '\Lumi\lumiStudio\options.json';
+  if not FileExists(FileName) then
+    Exit;
+
+  try
+    var Options := TJsonBaseObject.ParseFromFile(FileName);
+    try
+      if (Options is TJsonObject) and TJsonObject(Options).Contains('language') then
+        Result := LowerCase(Trim(TJsonObject(Options).S['language']));
+    finally
+      Options.Free;
+    end;
+  except
+    { a file lumiStudio is writing, or one damaged: the tool starts in the next language in line }
+    on Exception do
+      Result := '';
+  end;
+end;
+
+{ 'ja-JP' is 'ja'; the platform's only Portuguese is Brazil's, its only Chinese the simplified }
+function DisplayLanguageCode: string;
+begin
+  var Name := LowerCase(OsDisplayLanguage) + '-';
+  Result := Copy(Name, 1, Pos('-', Name) - 1);
+  if Result = 'pt' then
+    Result := 'pt-br'
+  else if Result = 'zh' then
+    Result := 'zh-cn'
+  else if Result = '' then
+    Result := 'en';
+end;
+
+procedure FollowStudioLanguage(const AOverride: string);
+begin
+  var Code := LowerCase(Trim(AOverride));
+  if (Code = '') or (Code = 'auto') then
+    Code := LowerCase(Trim(GetEnvironmentVariable('LUMI_LANG')));
+  if Code = '' then
+    Code := StudioLanguage;
+  if Code = '' then
+    Code := DisplayLanguageCode;
+
+  if (Code <> 'ko') and (Length(TLang.Instance.Fallbacks) = 0) then
+    TLang.Instance.Fallbacks := ['en'];
+  ChangeLanguage(Code);
+  { nothing of that language here: Change kept what was there }
+  if not SameText(CurrentLangCode, Code) and (Code <> 'ko') then
+    ChangeLanguage('en');
 end;
 
 procedure ChangeLanguage(const ALangCode: string);

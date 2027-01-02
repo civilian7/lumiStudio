@@ -11,6 +11,9 @@
     collection change under it;
   - Read and Write blocks for a group of operations under one lock.
 
+  A queue and a stack have no size limit. TConcurrentQueue also waits for an item (Take); TThreadedQueue in
+  System.Generics.Collections is the one that makes producers wait when it is full.
+
   Code passed to GetOrAdd, AddOrUpdate, Read and Write runs under the lock: it must not use the same collection
   (the lock is not re-entrant - a deadlock) and should be short. Owning objects (doOwnsValues) is left out on
   purpose: a value one thread removes and frees may still be in another thread's hands. }
@@ -25,6 +28,7 @@ interface
 {$REGION 'uses'}
 uses
   System.SysUtils,
+  System.Classes,
   System.SyncObjs,
   System.Generics.Defaults,
   System.Generics.Collections;
@@ -43,6 +47,7 @@ type
     property Current: T read GetCurrent;
   end;
 
+  { a dictionary many threads use at once; "add when missing" is one call (GetOrAdd) }
   TConcurrentDictionary<TKey, TValue> = class
   public type
     TMapProc = reference to procedure(const AMap: TDictionary<TKey, TValue>);
@@ -91,6 +96,7 @@ type
     property Items[const AKey: TKey]: TValue read GetItem write SetItem; default;
   end;
 
+  { a list many threads use at once; for-in goes over a copy }
   TConcurrentList<T> = class
   public type
     TListProc = reference to procedure(const AList: TList<T>);
@@ -125,6 +131,7 @@ type
     property Items[AIndex: SizeInt]: T read GetItem write SetItem; default;
   end;
 
+  { a set many threads use at once; Add says whether the value is new }
   TConcurrentSet<T> = class
   public type
     TSetProc = reference to procedure(const ASet: THashSet<T>);
@@ -148,6 +155,71 @@ type
 
     procedure Read(const ASetProc: TSetProc);
     procedure Write(const ASetProc: TSetProc);
+
+    property Count: SizeInt read GetCount;
+  end;
+
+  { A queue without a size limit: any number of threads put items in and take them, the first in first.
+
+    Example, a worker: while Jobs.Take(Job) do Run(Job);
+    The producer calls Jobs.Close after the last one: the workers finish what is left and their loops end.
+
+    Warning: nothing slows the producers down. Where they may be faster than the workers for long, use
+    TThreadedQueue<T> (System.Generics.Collections), which has a depth. }
+  TConcurrentQueue<T> = class
+  private
+    FItems: TQueue<T>;
+    FGuard: TRTLCriticalSection;
+    FFilled: PEventState;
+    FWaiting: SizeInt;
+    FIsClosed: Boolean;
+    function GetCount: SizeInt;
+    function GetIsClosed: Boolean;
+  public
+    constructor Create;
+    { no thread may still be in a call: Close, wait for the workers, then free. Items left are not freed }
+    destructor Destroy; override;
+
+    { raises EInvalidOperation once the queue is closed }
+    procedure Enqueue(const AValue: T);
+    { the first item, without waiting; False when there is none }
+    function TryDequeue(out AValue: T): Boolean;
+    { the first item, left in the queue; another thread may take it at any moment }
+    function TryPeek(out AValue: T): Boolean;
+    { waits for an item, ATimeout milliseconds at most. False: none came in time, or the queue is closed and empty }
+    function Take(out AValue: T; ATimeout: Cardinal = INFINITE): Boolean;
+    { no more items come: threads waiting in Take return False when the queue is empty }
+    procedure Close;
+    procedure Clear;
+
+    { a copy, the first item first }
+    function ToArray: TArray<T>;
+    function GetEnumerator: TSnapshotEnumerator<T>;
+
+    property Count: SizeInt read GetCount;
+    property IsClosed: Boolean read GetIsClosed;
+  end;
+
+  { A stack without a size limit that many threads use at once: the last in comes out first. }
+  TConcurrentStack<T> = class
+  private
+    FItems: TList<T>;
+    FLock: TLightweightMREW;
+    function GetCount: SizeInt;
+  public
+    constructor Create;
+    destructor Destroy; override;
+
+    procedure Push(const AValue: T);
+    { the last item; False when there is none }
+    function TryPop(out AValue: T): Boolean;
+    { the last item, left on the stack; another thread may take it at any moment }
+    function TryPeek(out AValue: T): Boolean;
+    procedure Clear;
+
+    { a copy in the order of popping: the last item first }
+    function ToArray: TArray<T>;
+    function GetEnumerator: TSnapshotEnumerator<T>;
 
     property Count: SizeInt read GetCount;
   end;
@@ -687,6 +759,262 @@ begin
   finally
     FLock.EndWrite;
   end;
+end;
+
+{ TConcurrentQueue<T> }
+
+constructor TConcurrentQueue<T>.Create;
+begin
+  inherited Create;
+  InitCriticalSection(FGuard);
+  FItems := TQueue<T>.Create;
+  FFilled := BasicEventCreate(nil, False, False, '');
+  if FFilled = nil then
+    raise EInvalidOperation.Create('Cannot create the queue''s event');
+end;
+
+destructor TConcurrentQueue<T>.Destroy;
+begin
+  if FFilled <> nil then
+    BasicEventDestroy(FFilled);
+  FItems.Free;
+  DoneCriticalSection(FGuard);
+  inherited;
+end;
+
+function TConcurrentQueue<T>.GetCount: SizeInt;
+begin
+  EnterCriticalSection(FGuard);
+  try
+    Result := FItems.Count;
+  finally
+    LeaveCriticalSection(FGuard);
+  end;
+end;
+
+function TConcurrentQueue<T>.GetIsClosed: Boolean;
+begin
+  EnterCriticalSection(FGuard);
+  try
+    Result := FIsClosed;
+  finally
+    LeaveCriticalSection(FGuard);
+  end;
+end;
+
+procedure TConcurrentQueue<T>.Enqueue(const AValue: T);
+begin
+  EnterCriticalSection(FGuard);
+  try
+    if FIsClosed then
+      raise EInvalidOperation.Create('The queue is closed');
+    FItems.Enqueue(AValue);
+    if FWaiting > 0 then
+      BasicEventSetEvent(FFilled);
+  finally
+    LeaveCriticalSection(FGuard);
+  end;
+end;
+
+function TConcurrentQueue<T>.TryDequeue(out AValue: T): Boolean;
+begin
+  EnterCriticalSection(FGuard);
+  try
+    Result := FItems.Count > 0;
+    if Result then
+      AValue := FItems.Dequeue
+    else
+      AValue := Default(T);
+  finally
+    LeaveCriticalSection(FGuard);
+  end;
+end;
+
+function TConcurrentQueue<T>.TryPeek(out AValue: T): Boolean;
+begin
+  EnterCriticalSection(FGuard);
+  try
+    Result := FItems.Count > 0;
+    if Result then
+      AValue := FItems.Peek
+    else
+      AValue := Default(T);
+  finally
+    LeaveCriticalSection(FGuard);
+  end;
+end;
+
+function TConcurrentQueue<T>.Take(out AValue: T; ATimeout: Cardinal): Boolean;
+var
+  Started, Passed: QWord;
+  Left: Cardinal;
+begin
+  AValue := Default(T);
+  Result := False;
+  Started := GetTickCount64;
+  EnterCriticalSection(FGuard);
+  try
+    while FItems.Count = 0 do
+    begin
+      if FIsClosed then
+        Exit;
+      Left := ATimeout;
+      if ATimeout <> INFINITE then
+      begin
+        Passed := GetTickCount64 - Started;
+        if Passed >= ATimeout then
+          Exit;
+        Dec(Left, Passed);
+      end;
+      Inc(FWaiting);
+      LeaveCriticalSection(FGuard);
+      try
+        BasicEventWaitFor(Left, FFilled);
+      finally
+        EnterCriticalSection(FGuard);
+        Dec(FWaiting);
+      end;
+    end;
+    AValue := FItems.Dequeue;
+    Result := True;
+  finally
+    { several items may have come on one signal: the next waiting thread is woken by the one that was }
+    if (FWaiting > 0) and (FIsClosed or (FItems.Count > 0)) then
+      BasicEventSetEvent(FFilled);
+    LeaveCriticalSection(FGuard);
+  end;
+end;
+
+procedure TConcurrentQueue<T>.Close;
+begin
+  EnterCriticalSection(FGuard);
+  try
+    FIsClosed := True;
+    if FWaiting > 0 then
+      BasicEventSetEvent(FFilled);
+  finally
+    LeaveCriticalSection(FGuard);
+  end;
+end;
+
+procedure TConcurrentQueue<T>.Clear;
+begin
+  EnterCriticalSection(FGuard);
+  try
+    FItems.Clear;
+  finally
+    LeaveCriticalSection(FGuard);
+  end;
+end;
+
+function TConcurrentQueue<T>.ToArray: TArray<T>;
+begin
+  EnterCriticalSection(FGuard);
+  try
+    Result := FItems.ToArray;
+  finally
+    LeaveCriticalSection(FGuard);
+  end;
+end;
+
+function TConcurrentQueue<T>.GetEnumerator: TSnapshotEnumerator<T>;
+begin
+  Result := TSnapshotEnumerator<T>.Create(ToArray);
+end;
+
+{ TConcurrentStack<T> }
+
+constructor TConcurrentStack<T>.Create;
+begin
+  inherited Create;
+  FItems := TList<T>.Create;
+end;
+
+destructor TConcurrentStack<T>.Destroy;
+begin
+  FItems.Free;
+  inherited;
+end;
+
+function TConcurrentStack<T>.GetCount: SizeInt;
+begin
+  FLock.BeginRead;
+  try
+    Result := FItems.Count;
+  finally
+    FLock.EndRead;
+  end;
+end;
+
+procedure TConcurrentStack<T>.Push(const AValue: T);
+begin
+  FLock.BeginWrite;
+  try
+    FItems.Add(AValue);
+  finally
+    FLock.EndWrite;
+  end;
+end;
+
+function TConcurrentStack<T>.TryPop(out AValue: T): Boolean;
+begin
+  FLock.BeginWrite;
+  try
+    Result := FItems.Count > 0;
+    if Result then
+    begin
+      AValue := FItems[FItems.Count - 1];
+      FItems.Delete(FItems.Count - 1);
+    end
+    else
+      AValue := Default(T);
+  finally
+    FLock.EndWrite;
+  end;
+end;
+
+function TConcurrentStack<T>.TryPeek(out AValue: T): Boolean;
+begin
+  FLock.BeginRead;
+  try
+    Result := FItems.Count > 0;
+    if Result then
+      AValue := FItems[FItems.Count - 1]
+    else
+      AValue := Default(T);
+  finally
+    FLock.EndRead;
+  end;
+end;
+
+procedure TConcurrentStack<T>.Clear;
+begin
+  FLock.BeginWrite;
+  try
+    FItems.Clear;
+  finally
+    FLock.EndWrite;
+  end;
+end;
+
+function TConcurrentStack<T>.ToArray: TArray<T>;
+var
+  I: SizeInt;
+begin
+  FLock.BeginRead;
+  try
+    Result := nil;
+    SetLength(Result, FItems.Count);
+    for I := 0 to High(Result) do
+      Result[I] := FItems[High(Result) - I];
+  finally
+    FLock.EndRead;
+  end;
+end;
+
+function TConcurrentStack<T>.GetEnumerator: TSnapshotEnumerator<T>;
+begin
+  Result := TSnapshotEnumerator<T>.Create(ToArray);
 end;
 
 end.

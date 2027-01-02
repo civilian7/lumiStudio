@@ -15,7 +15,7 @@ unit Insight.Inspections;
     format        Format's arguments not those of its format (a literal one): how many, and of another type (%d of a text)
     result        a function that never sets its Result
     inherited     a destructor Destroy or a Loaded without inherited
-    loopCapture   an anonymous method kept from a loop uses a variable of the loop: all of them see its last value
+    loopCapture   an anonymous method kept from a loop uses the loop's variable, declared before it: all of them see its last value
     sameCondition a condition of an else if that an if before it had
     sameBranches  then and else are the same
     notRaised     an exception created, not raised
@@ -40,7 +40,7 @@ unit Insight.Inspections;
 interface
 
 uses
-  SysUtils, System.Generics.Collections, System.Hangul, Insight.Lexer, Insight.Syntax;
+  SysUtils, System.Generics.Collections, System.Hangul, Insight.Lexer, Insight.Syntax, Insight.Format;
 
 type
   TInspection = record
@@ -123,6 +123,7 @@ type
     procedure ReadLocals;
     function LocalAt(const AName: string): Integer;
     function LocalType(const AName: string): string;
+    function IsNullableFlag(AIndex: Integer): Boolean;
     function ValueKind(AFirst, ALast: Integer): Char;
     function LeavesAfter(AIndex, ALast: Integer): Boolean;
     function IsDeferred(AFirst, AIndex: Integer): Boolean;
@@ -199,7 +200,9 @@ end;
 function TInspector.IsTypeStart(AIndex: Integer): Boolean;
 begin
   var Token := At(AIndex);
-  if Token.IsWord('record') or Token.IsWord('object') then
+  if Token.IsWord('record') then
+    Exit(RecordHasBody(FTokens, AIndex));
+  if Token.IsWord('object') then
     Exit(True);
   if Token.IsWord('class') or Token.IsWord('interface') or Token.IsWord('dispinterface') then
   begin
@@ -252,7 +255,10 @@ begin
     else if Word(Index, ')') or Word(Index, ']') then
       Dec(Parens)
     else if (Parens = 0) and Word(Index, ';') then
-      Break;
+      Break
+    { "function F: T => Value;" }
+    else if (Parens = 0) and Word(Index, '=>') and IsBodyArrow(FTokens, Index) then
+      Exit(Index);
     Inc(Index);
   end;
   Inc(Index);
@@ -277,14 +283,11 @@ begin
   var Before := At(AIndex - 1);
   if Before.IsWord('.') then
     Exit(False);
-  if Token.IsWord('begin') or Token.IsWord('asm') or Token.IsWord('record') then
+  if Token.IsWord('begin') or Token.IsWord('asm') or RecordHasBody(FTokens, AIndex) then
     Exit(True);
-  if not (Token.IsWord('try') or Token.IsWord('case') or Token.IsWord('match')) then
-    Exit(False);
-  var InExpression := Before.IsOperator or Before.IsWord('(') or Before.IsWord(',') or Before.IsWord('exit') or
-    Before.IsWord('then') or Before.IsWord('else');
-  Result := not InExpression or Before.IsWord('then') or Before.IsWord('else') or
-    (Before.IsWord('(') and not Token.IsWord('try') and BracketedCaseHasEnd(FTokens, AIndex));
+  if Token.IsWord('case') or Token.IsWord('match') then
+    Exit(ChoiceHasEnd(FTokens, AIndex));
+  Result := TryHasEnd(FTokens, AIndex);
 end;
 
 { the end of the block that begins at AIndex (begin, try, case, asm, record) }
@@ -331,6 +334,28 @@ begin
       External := True;
   if External then
     Exit(Header);
+  { "function F: T => Value;" sets its result; its body is checked as a statement }
+  if Word(Header, '=>') then
+  begin
+    var Last := LambdaEnd(FTokens, Header);
+    FRoutine := AIndex;
+    FHeader := Header;
+    FLast := Last;
+    var First := if Word(Header + 1, 'begin') then Header + 2 else Header + 1;
+    var Stop := if Word(Header + 1, 'begin') then Last - 1 else Last;
+    Body(First, Stop);
+    CheckNotFreed(First, Stop);
+    FRoutine := -1;
+    if (Kind = 'destructor') and SameText(Name, 'Destroy') then
+    begin
+      var Inherits := False;
+      for var Scan := First to Stop do
+        Inherits := Inherits or Word(Scan, 'inherited');
+      if not Inherits then
+        Add(AIndex, 'inherited', Format('%s without inherited', [Name]));
+    end;
+    Exit(Last + 1);
+  end;
   { its declarations: nested routines, types with an end; then the body }
   Index := Header;
   while Index < Length(FTokens) do
@@ -367,7 +392,7 @@ begin
           Sets := Sets or Word(Scan, 'result');
         for var Scan := Index + 1 to Last - 1 do
         begin
-          if Word(Scan, 'result') or Word(Scan, 'raise') or (Word(Scan, 'exit') and Word(Scan + 1, '(')) or
+          if Word(Scan, 'result') or Word(Scan, 'raise') or Word(Scan, 'yield') or (Word(Scan, 'exit') and Word(Scan + 1, '(')) or
             (Word(Scan, Name) and (Word(Scan + 1, ':=') or Word(Scan + 1, '.') or Word(Scan + 1, '['))) or
             Word(Scan, 'asm') then
             Sets := True;
@@ -600,7 +625,7 @@ begin
       if (Length(Opens) > 0) and (Opens[High(Opens)].Word = 'try') then
         Opens[High(Opens)].InFinally := True;
     end
-    else if Token.IsWord('with') then
+    else if Token.IsWord('with') and not IsWithBracket(FTokens, Index + 1) then
       Add(Index, 'with', 'with statement: what its names qualify is not plain')
     else if Token.IsWord('except') and Word(Index + 1, 'end') then
     begin
@@ -620,10 +645,11 @@ begin
     end
     else if Token.IsWord('.') and Word(Index + 1, 'destroy') and (Word(Index + 2, ';') or Word(Index + 2, 'end')) then
       Add(Index + 1, 'destroy', 'Destroy called: Free it')
-    else if (Token.IsWord('=') or Token.IsWord('<>')) and (Word(Index + 1, 'true') or Word(Index + 1, 'false')) then
+    else if (Token.IsWord('=') or Token.IsWord('<>')) and (Word(Index + 1, 'true') or Word(Index + 1, 'false')) and
+      not IsNullableFlag(Index - 1) then
       Add(Index, 'boolean', Format('a Boolean compared with %s', [At(Index + 1).Text]))
     else if (Token.IsWord('true') or Token.IsWord('false')) and (Word(Index + 1, '=') or Word(Index + 1, '<>')) and
-      not Word(Index - 1, ':') then
+      not Word(Index - 1, ':') and not IsNullableFlag(Index + 2) then
       Add(Index, 'boolean', Format('a Boolean compared with %s', [Token.Text]))
     else if (Token.IsWord('then') or Token.IsWord('do') or Token.IsWord('else')) and Word(Index + 1, ';') and
       not WaitsAt(Index) then
@@ -779,9 +805,11 @@ begin
   end;
 end;
 
-{ the begin of the anonymous method at AIndex (procedure, function), -1 when it is none }
+{ the begin of the anonymous method at AIndex (procedure, function, the => of a lambda with a block), -1 when it is none }
 function TInspector.AnonymousBegin(AIndex, ALast: Integer): Integer;
 begin
+  if Word(AIndex, '=>') and Word(AIndex + 1, 'begin') then
+    Exit(AIndex + 1);
   if not (Word(AIndex, 'procedure') or Word(AIndex, 'function')) or Word(AIndex - 1, ':') or Word(AIndex - 1, '=') or
     Word(AIndex - 1, 'to') or Word(AIndex - 1, '.') then
     Exit(-1);
@@ -1079,6 +1107,9 @@ begin
     begin
       if Depth = 0 then
       begin
+        { "X with (OnClick := ...)": the object keeps it }
+        if IsWithBracket(FTokens, Index) then
+          Exit(True);
         var Callee := '|' + At(Index - 1).Lower + '|';
         if At(Index - 1).Kind <> tkIdentifier then
           Exit(False);
@@ -1091,7 +1122,7 @@ begin
       end;
       Dec(Depth);
     end
-    else if (Depth = 0) and Token.IsWord(':=') then
+    else if (Depth = 0) and Token.IsWord(':=') and not IsArgumentName(FTokens, Index - 1) then
     begin
       { what it is assigned to: a variable of the loop's own ends with the pass }
       var Target := Index - 1;
@@ -1114,42 +1145,32 @@ begin
   Result := False;
 end;
 
-{ a loop (at ALoop: for, while, repeat) and its body: anonymous methods kept from it that use its variables. An inline
-  variable is one for the whole routine, not one for each pass (Delphi's too) }
+{ a loop (at ALoop: for, while, repeat) and its body: anonymous methods and lambdas kept from it that use the variable of
+  a for declared before it. The inline variables of a loop are others in each pass (not in Delphi) }
 procedure TInspector.CheckLoop(ALoop, AFirst, ALast: Integer);
 begin
-  var Locals := '|';
-  if Word(ALoop, 'for') then
-    Locals := Locals + (if Word(ALoop + 1, 'var') then At(ALoop + 2).Lower else At(ALoop + 1).Lower) + '|';
+  if not Word(ALoop, 'for') or Word(ALoop + 1, 'var') then
+    Exit;
+  var Locals := '|' + At(ALoop + 1).Lower + '|';
   var Index := AFirst;
   while Index <= ALast do
   begin
-    var Start := AnonymousBegin(Index, ALast);
+    var Arrow := LambdaArrow(FTokens, Index);
+    var Start := if Arrow > 0 then Arrow else AnonymousBegin(Index, ALast);
     if Start < 0 then
     begin
-      if Word(Index, 'var') and (At(Index + 1).Kind = tkIdentifier) then
-      begin
-        Inc(Index);
-        while At(Index).Kind = tkIdentifier do
-        begin
-          Locals := Locals + At(Index).Lower + '|';
-          if not Word(Index + 1, ',') then
-            Break;
-          Inc(Index, 2);
-        end;
-      end;
       Inc(Index);
       Continue;
     end;
-    var Last := MatchingEnd(Start);
+    var Last := if Arrow > 0 then LambdaEnd(FTokens, Arrow) else MatchingEnd(Start);
     { its own names hide the loop's }
     var Own := '|';
-    for var Scan := Index + 1 to Last do
-      if (At(Scan).Kind = tkIdentifier) and (Word(Scan + 1, ':') or Word(Scan + 1, ',') or Word(Scan - 1, 'var')) and
+    for var Scan := (if Arrow > 0 then Index else Index + 1) to Last do
+      if (At(Scan).Kind = tkIdentifier) and ((Arrow > Scan) or Word(Scan + 1, ':') or Word(Scan + 1, ',') or Word(Scan - 1, 'var')) and
         ((Scan < Start) or Word(Scan - 1, 'var')) then
         Own := Own + At(Scan).Lower + '|';
     var Used := '';
-    for var Scan := Start + 1 to Last - 1 do
+    for var Scan := Start + 1 to Last do
       if (At(Scan).Kind = tkIdentifier) and not Word(Scan - 1, '.') and Locals.Contains('|' + At(Scan).Lower + '|') and
         not Own.Contains('|' + At(Scan).Lower + '|') then
       begin
@@ -1176,7 +1197,7 @@ begin
           Known := True;
       if not Known and not Ends then
         Add(Index, 'loopCapture', Format('kept from a loop, it uses %s, one variable for all passes: every one sees the last value ' +
-          '(make it in a routine that takes the value)', [Used]));
+          '(for var %0:s: another in each pass)', [Used]));
     end;
     Index := Last + 1;
   end;
@@ -1282,11 +1303,16 @@ begin
   FLocalsOf := FRoutine;
   for var I := FRoutine to FLast do
   begin
+    { a lambda's names: their types are not known here }
+    if Word(I, '=>') and not IsBodyArrow(FTokens, I) then
+      for var Name := LambdaStart(FTokens, I) to I - 1 do
+        if At(Name).Kind = tkIdentifier then
+          FLocals.AddOrSetValue(At(Name).Lower, -1);
     { "A, B: T" and "var A :=": from the sign back to the names }
     if (FTokens[I].Kind <> tkSymbol) or not (Word(I, ':') or (Word(I, ':=') and Word(I - 2, 'var'))) then
       Continue;
     var First := I - 1;
-    if At(First).Kind <> tkIdentifier then
+    if (At(First).Kind <> tkIdentifier) or IsMemberName(FTokens, First) then
       Continue;
     while Word(First - 1, ',') and (At(First - 2).Kind = tkIdentifier) do
       Dec(First, 2);
@@ -1325,6 +1351,69 @@ begin
   if Word(Place, ':') and (Word(Place + 2, ';') or Word(Place + 2, ')') or Word(Place + 2, '=') or Word(Place + 2, ':=') or
     Word(Place + 1, 'array') or Word(Place + 1, 'tarray')) then
     Result := At(Place + 1).Lower;
+end;
+
+{ the value that ends or starts at AIndex is a name this file declares as a Boolean?, or an expression in brackets with
+  one, "(F and True)": "= True" is no more than it says there }
+function TInspector.IsNullableFlag(AIndex: Integer): Boolean;
+begin
+  Result := False;
+  var Open := -1;
+  if Word(AIndex, '(') then
+    Open := AIndex
+  else if Word(AIndex, ')') then
+    Open := OpenBracket(FTokens, AIndex);
+  { behind a name it is a call's: its result's type counts, not its arguments' }
+  if (Open >= 0) and ((At(Open - 1).Kind <> tkIdentifier) or At(Open - 1).IsOperator or IsReservedWord(At(Open - 1).Text)) then
+  begin
+    var Inside := Open + 1;
+    while (Inside < High(FTokens)) and not Word(Inside, ')') do
+    begin
+      if IsNullableFlag(Inside) then
+        Exit(True);
+      if Word(Inside, '(') or Word(Inside, '[') then
+        Inside := CloseBracket(FTokens, Inside);
+      Inc(Inside);
+    end;
+    Exit;
+  end;
+  { a call's or an element's name }
+  if Word(AIndex, ')') or Word(AIndex, ']') then
+  begin
+    var Depth := 0;
+    repeat
+      if Word(AIndex, ')') or Word(AIndex, ']') then
+        Inc(Depth)
+      else if Word(AIndex, '(') or Word(AIndex, '[') then
+        Dec(Depth);
+      Dec(AIndex);
+    until (Depth = 0) or (AIndex < 0);
+  end;
+  while Word(AIndex + 1, '.') and (At(AIndex + 2).Kind = tkIdentifier) do
+    Inc(AIndex, 2);
+  if At(AIndex).Kind <> tkIdentifier then
+    Exit;
+  var Name := At(AIndex).Text;
+  for var I := 3 to High(FTokens) do
+  begin
+    if not (Word(I, '?') and Word(I - 1, 'boolean') and Word(I - 2, ':')) then
+      Continue;
+    { the names before the ":", or the routine's before its parameters }
+    var Place := I - 3;
+    if Word(Place, ')') then
+      while (Place > 0) and not Word(Place, '(') do
+        Dec(Place);
+    if Word(Place, '(') then
+      Dec(Place);
+    while At(Place).Kind = tkIdentifier do
+    begin
+      if SameText(At(Place).Text, Name) then
+        Exit(True);
+      if not Word(Place - 1, ',') then
+        Break;
+      Dec(Place, 2);
+    end;
+  end;
 end;
 
 { a value as Format sees it: i an integer, f a floating-point number, s a text, b a Boolean, ? not known }
@@ -1394,7 +1483,7 @@ end;
 function TInspector.IsDeferred(AFirst, AIndex: Integer): Boolean;
 begin
   for var I := AFirst to AIndex - 1 do
-    if Word(I, 'procedure') or Word(I, 'function') then
+    if Word(I, 'procedure') or Word(I, 'function') or Word(I, '=>') then
       Exit(True);
   Result := False;
 end;
@@ -1545,11 +1634,21 @@ const
 begin
   for var I := AFirst to ALast do
   begin
-    if not IsVariable(I) or not Word(I + 1, ':=') then
+    if not IsVariable(I) or not (Word(I + 1, ':=') or Word(I + 1, ':') and Word(I - 1, 'var')) then
       Continue;
-    { TName.Create, TName<..>.Create, with nothing or nil: no owner }
-    var Index := I + 2;
-    var TypeName := At(Index).Text;
+    { where its type is declared, and its value }
+    var Declared := LocalAt(At(I).Text);
+    while (Declared >= 0) and (Declared < ALast) and not Word(Declared, ':') and not Word(Declared, ':=') do
+      Inc(Declared);
+    var Index := I + 1;
+    while (Index < ALast) and not Word(Index, ':=') and not Word(Index, ';') and not Word(Index, 'in') do
+      Inc(Index);
+    if not Word(Index, ':=') then
+      Continue;
+    Inc(Index);
+    { TName.Create, TName<..>.Create, with nothing or nil: no owner; [1, 2] for a TList<Integer> creates one too }
+    var IsCollection := Word(Index, '[') and (Declared >= 0) and Word(Declared, ':');
+    var TypeName := At(if IsCollection then Declared + 1 else Index).Text;
     if (Length(TypeName) < 2) or (TypeName[1] <> 'T') or not CharInSet(TypeName[2], ['A'..'Z']) then
       Continue;
     if not Classes.Contains('|' + LowerCase(TypeName) + '|') then
@@ -1561,17 +1660,24 @@ begin
       if not IsClass then
         Continue;
     end;
-    Inc(Index);
-    if Word(Index, '<') then
+    if IsCollection then
+      Index := CloseBracket(FTokens, Index) + 1
+    else
     begin
-      while (Index < ALast) and not Word(Index, ';') and not Word(Index, '.') do
-        Inc(Index);
+      Inc(Index);
+      if Word(Index, '<') then
+      begin
+        while (Index < ALast) and not Word(Index, ';') and not Word(Index, '.') do
+          Inc(Index);
+      end;
+      if not Word(Index, '.') or not Word(Index + 1, 'create') then
+        Continue;
+      Inc(Index, 2);
+      if Word(Index, '(') then
+        Index := if Word(Index + 1, ')') then Index + 2 else if Word(Index + 1, 'nil') and Word(Index + 2, ')') then Index + 3 else -1;
+      if (Index > 0) and Word(Index, 'with') and IsWithBracket(FTokens, Index + 1) then
+        Index := CloseBracket(FTokens, Index + 1) + 1;
     end;
-    if not Word(Index, '.') or not Word(Index + 1, 'create') then
-      Continue;
-    Inc(Index, 2);
-    if Word(Index, '(') then
-      Index := if Word(Index + 1, ')') then Index + 2 else if Word(Index + 1, 'nil') and Word(Index + 2, ')') then Index + 3 else -1;
     if (Index < 0) or not Word(Index, ';') then
       Continue;
     var Name := At(I).Text;
@@ -1587,7 +1693,7 @@ begin
       if not At(Colon + 1).Text.StartsWith('T') then
         Continue;
     end
-    else if Word(I + 1, ':') then
+    else if Word(I + 1, ':') and not At(I + 2).Text.StartsWith('T') then
       Continue;
     var IsKept := True;
     for var Scan := FRoutine to FLast do

@@ -13,6 +13,7 @@ names the menu, not a command. Captions mark their access key with & -
 Korean ones as (&F) after the word, as Windows' Korean menus do.
 '''
 
+import json
 import re
 from pathlib import Path
 
@@ -30,11 +31,7 @@ file|파일(&F)|&File|
     file.new.form|폼(&F)|&Form||folder
     file.new.frame|프레임(&R)|F&rame||folder
     file.new.dataModule|데이터 모듈(&D)|&Data Module||folder
-    file.new.dialog|대화상자(&G)|Dialo&g|
-      file.new.dialog.ok|확인/취소 대화상자(&O)|&OK/Cancel Dialog||folder
-      file.new.dialog.login|로그인 대화상자(&L)|&Login Dialog||folder
-      file.new.dialog.about|정보 상자(&A)|&About Box||folder
-      file.new.dialog.dualList|이중 목록 대화상자(&D)|&Dual List Dialog||folder
+    file.new.dialog|대화상자(&G)...|Dialo&g...||folder
     file.new.document|문서(&M)...|Docu&ment...||project
     -
     file.new.other|기타(&O)...|&Other...|
@@ -308,6 +305,7 @@ project|프로젝트(&P)|&Project|
   project.addToRepository|저장소에 추가(&E)...|Add to R&epository...||formShown
   project.saveAsTemplate|프로젝트 템플릿 만들기(&K)...|Ma&ke Project Template...||project
   -
+  project.style|스타일(&Q)...|Style (&Q)...||project
   project.options|옵션(&O)...|&Options...|Shift+Ctrl+F11|project
 run|실행(&R)|&Run|
   run.run|실행(&R)|&Run|F9|runnable
@@ -374,16 +372,6 @@ tools|도구(&T)|&Tools|
   tools.compareFiles|파일 비교(&F)|Compare &Files|
     file.compare|디스크 파일과 비교(&K)|Compare with Dis&k||code
     file.compareWith|다른 파일과 비교(&W)...|Compare &With...||file
-  tools.apiClient|API 클라이언트(&I)|AP&I Client|
-    tools.apiClient.show|열기(&S)|&Show|
-    -
-    tools.apiClient.new|새 컬렉션(&N)|&New Collection|
-    tools.apiClient.open|컬렉션 열기(&O)...|&Open Collection...|
-    tools.apiClient.importFile|Postman·OpenAPI 파일 가져오기(&P)...|Import &Postman or OpenAPI File...|
-    tools.apiClient.importCurl|클립보드의 curl 가져오기(&C)|Import &curl from Clipboard|
-    -
-    tools.apiClient.environments|환경 편집(&E)|Edit &Environments|
-    tools.apiClient.run|선택한 폴더 실행(&R)|&Run Selected Folder|
   tools.serviceRoutes|서비스 경로(&V)|Ser&vice Routes||folder
   -
   tools.settings|설정 옮기기(&S)|&Settings Transfer|
@@ -401,7 +389,7 @@ window|창(&W)|&Window|
   window.next|다음 창(&N)|&Next Window|Alt+End|windows
   window.list|창 목록(&L)...|Window &List...|Alt+0|pages
 help|도움말(&H)|&Help|
-  help.documents|도움말(&H)|lumiStudio &Help|
+  help.documents|도움말(&H)|lumiStudio &Help|F1
   -
   help.whatsNew|새 기능(&W)|&What's New|
   -
@@ -413,6 +401,10 @@ help|도움말(&H)|&Help|
 # They stay commands - a key can run them, the open API reaches them; the Options pages take their captions. Same
 # line format, no indent.
 COMMANDS = r"""
+file.new.dialog.ok|확인/취소 대화상자(&O)|&OK/Cancel Dialog||folder
+file.new.dialog.login|로그인 대화상자(&L)|&Login Dialog||folder
+file.new.dialog.about|정보 상자(&A)|&About Box||folder
+file.new.dialog.dualList|이중 목록 대화상자(&D)|&Dual List Dialog||folder
 tools.editorOptions|편집기 옵션...|Editor Options...|
 tools.debuggerOptions|디버거 옵션...|Debugger Options...|
 tools.formatterOptions|포맷터 옵션...|Formatter Options...|
@@ -426,7 +418,7 @@ view.minimapLarge|큰 미니맵|Large Minimap|
 view.stickyScroll|고정 스크롤|Sticky Scroll|
 view.codeLens|코드 렌즈|Code Lens|
 view.parameterNames|매개변수 이름 힌트|Parameter Name Hints|
-help.contents|커서 위치 도움말|Help at the Caret|F1
+help.contents|커서 위치 도움말|Help at the Caret|
 help.bugReport|버그 보고서 만들기|Create Bug Report|
 view.markdownPreview|Markdown 미리 보기|Markdown Preview||markdown
 markdown.bold|굵게|Bold|Ctrl+B|markdownSource
@@ -455,7 +447,7 @@ CONDITIONS = {
     'fileSets': 'the project has file sets saved',
     'pagesOrProject': 'a tab or a project open',
     'file': 'a unit or a form in front',
-    'saveable': 'a unit, a form or the API client in front',
+    'saveable': 'a unit or a form in front',
     'folder': 'a project (or a folder) open',
     'modified': 'the file in front changed',
     'code': 'a code editor in front (not its form)',
@@ -507,7 +499,7 @@ align|designer.align.lefts:align-left|designer.align.centers:align-center-h|desi
 # the icons beside the menu items (a name of Vcl.Svg's registry; main() checks each): the tool bars' own buttons keep theirs
 MENU_ICONS = {
     'file.new.project': 'folder-new', 'file.new.document': 'file-new', 'file.new.vclApp': 'layout', 'file.new.consoleApp': 'terminal', 'file.new.library': 'project-library', 'file.new.activeX': 'project-activex', 'file.new.package': 'plugin', 'file.new.unit': 'file-new',
-    'file.new.form': 'file-template', 'file.new.frame': 'rect', 'file.new.dataModule': 'database', 'file.new.other': 'file-new',
+    'file.new.form': 'file-template', 'file.new.dialog': 'message', 'file.new.frame': 'rect', 'file.new.dataModule': 'database', 'file.new.other': 'file-new',
     'file.openFromVersionControl': 'commit', 'file.openFavorite.properties': 'settings',
     'file.save': 'file-save', 'file.saveAs': 'file-saveas', 'file.saveProjectAs': 'file-saveas', 'file.saveAll': 'save-all',
     'file.close': 'close', 'file.closeAll': 'close-all', 'file.compare': 'diff', 'file.compareWith': 'diff',
@@ -568,7 +560,7 @@ MENU_ICONS = {
     'component.installPackages': 'plugin', 'component.packageEditor': 'plugin',
     'tools.options': 'settings', 'tools.repository': 'database', 'tools.templateLibraries': 'file-template', 'tools.themeEditor': 'theme-dark', 'tools.iconExplorer': 'grid',
     'tools.importDelphiSettings': 'file-open', 'options.export': 'export', 'options.import': 'file-open',
-    'tools.configureTools': 'settings', 'tools.apiClient.show': 'globe', 'tools.apiClient.new': 'file-new', 'tools.apiClient.open': 'file-open', 'tools.apiClient.importCurl': 'terminal', 'tools.apiClient.importFile': 'file-open', 'tools.apiClient.environments': 'settings', 'tools.apiClient.run': 'play', 'tools.serviceRoutes': 'list-bullet', 'tools.restartElevated': 'shield', 'tools.languageEditor': 'globe-outline', 'tools.dictionary': 'list-bullet', 'tools.terms.file': 'check', 'tools.terms.project': 'check', 'tools.terms.group': 'check',
+    'tools.configureTools': 'settings', 'tools.serviceRoutes': 'list-bullet', 'tools.restartElevated': 'shield', 'tools.languageEditor': 'globe-outline', 'tools.dictionary': 'list-bullet', 'tools.terms.file': 'check', 'tools.terms.project': 'check', 'tools.terms.group': 'check',
     'view.newEditWindow': 'file-new', 'window.next': 'tab-next', 'window.list': 'list-bullet', 'window.saveFileSet': 'file-save',
     'window.openFileSet': 'folder-open', 'window.deleteFileSet': 'trash',
     'help.contents': 'help', 'help.documents': 'book', 'help.whatsNew': 'sparkles', 'help.bugReport': 'bug',
@@ -728,6 +720,9 @@ begin
   for var Menu in MenuIcons do
     if Menu.Id = AId then
       Exit(Menu.Icon);
+  { a plugin's or an expert's command has its own }
+  if Assigned(FindCommand(AId)) then
+    Result := FindCommand(AId).IconName;
 end;
 
 procedure BuildIdeMenu(AMenu: TMenuBar);
@@ -971,9 +966,10 @@ def main():
     out.append(',\n'.join(f"    (Bar: {pascal_string(bar)}; Id: {pascal_string(command_id)}; Icon: {pascal_string(icon)})"
                           for bar, command_id, icon in tools) + ');')
     svg = (here.parent / 'vcl' / 'Vcl.Svg.pas').read_text(encoding='utf-8-sig')
-    # the IDE's own icons too (RegisterProjectIcons)
+    # the IDE's own icons too (data\icons.json, and the ones IdeShell adds itself)
     svg += (here / 'IdeShell.pas').read_text(encoding='utf-8-sig')
     known = set(re.findall(r"TSvgIconRegistry\.Add\('([a-z0-9-]+)'", svg))
+    known |= set(json.loads((here / 'data' / 'icons.json').read_text(encoding='utf-8-sig')))
     tooled = {c for _b, c, _i in tools}
     for command_id, icon in MENU_ICONS.items():
         assert command_id in commands, f'MENU_ICONS {command_id}: not a menu command'

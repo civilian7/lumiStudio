@@ -163,6 +163,10 @@ resourcestring
   SLogManualFailed = '매뉴얼을 만들지 못했습니다';
   SLogManualChecked = '매뉴얼 검사: 메시지 %d개';
   SOptionsProjectsFolder = '기본 프로젝트 폴더';
+  SNewProjectStyle = '스타일';
+  SStyleApplied = '스타일을 적용했습니다: %s (%s, 전에 있던 것은 app.css.bak)';
+  SStyleAppliedOnly = '스타일을 적용했습니다: %s (%s)';
+  SOptionsWorkingFolder = '기본 작업 폴더 (프로젝트의 작업 폴더가 있으면 그 값, 상대 경로는 프로젝트 폴더 기준)';
   SNewProjectCaption = '새 프로젝트';
   SRepositoryPlace = '위치';
   SRepositoryShipped = '기본 제공';
@@ -196,6 +200,14 @@ resourcestring
   SToolIncomplete = '%s 의 제목과 프로그램을 입력하세요.';
   SToolFailed = '%s 을(를) 실행하지 못했습니다: %s';
   SRepositoryNameInvalid = '저장소 항목의 이름으로 쓸 수 없습니다: %s';
+  SNewAboutDialog = '템플릿을 골라 만드는 대화상자';
+  SNewDialogCaption = '새 대화상자';
+  SNewDialogUnit = '유닛(&U)';
+  SNewDialogTitle = '제목(&T)';
+  SNewDialogNameInvalid = '폼 이름이 올바르지 않습니다: %s';
+  SNewDialogNameUsed = '이미 있는 이름입니다: %s';
+  SNewDialogSameNames = '폼과 유닛의 이름이 같습니다.';
+  SRepositoryReplace = '저장소에 같은 이름의 항목이 있습니다: %s. 이 폼으로 바꾸시겠습니까?';
   SRepositoryNameUsed = '저장소에 같은 이름의 항목이 있습니다: %s';
   SOptionsImportFailed = 'lumiStudio 설정 파일이 아닙니다: %s';
   SImportNoneChosen = '가져올 타입 라이브러리를 고르세요.';
@@ -667,6 +679,38 @@ resourcestring
   SAlignBarCenters = '가로 가운데 맞춤';
   SAlignBarCenterAcross = '창에서 가로 가운데';
   SAlignBarSpaceAcross = '가로 같은 간격';
+  SImportFigma = 'Figma에서 가져오기...';
+  SImportFigmaNothing = '바꿀 것이 없습니다.';
+  SExportFigma = 'Figma로 내보내기...';
+  SExportFigmaDone = 'Figma용 파일을 저장했습니다: %s. Figma 데스크톱에서 Plugins > Development > Import plugin from manifest 로 %s 를 한 번 등록한 뒤, 플러그인에서 이 파일을 여세요.';
+  SLayoutAcrossMore = '가로 간격 늘리기';
+  SLayoutAcrossLess = '가로 간격 줄이기';
+  SLayoutAcrossNone = '가로 간격 없애기';
+  SLayoutDownMore = '세로 간격 늘리기';
+  SLayoutDownLess = '세로 간격 줄이기';
+  SLayoutDownNone = '세로 간격 없애기';
+  SLayoutSameWidth = '첫 선택과 같은 폭';
+  SLayoutSameHeight = '첫 선택과 같은 높이';
+  SLayoutSameClass = '같은 클래스 모두 선택';
+  SLayoutSiblings = '형제 모두 선택';
+  SLayoutChildren = '자식 모두 선택';
+  SLayoutAttachLabels = '라벨을 입력 칸에 연결';
+  SLayoutTabOrder = '위치순으로 탭 순서';
+  SLayoutWrapPanel = 'Panel로 감싸기';
+  SLayoutWrapGroupBox = 'GroupBox로 감싸기';
+  SLayoutFit = '내용에 맞춰 크기 조절';
+  SLayoutCopyBounds = '위치·크기 복사';
+  SLayoutPasteSize = '크기 붙여넣기';
+  SLayoutPastePosition = '위치 붙여넣기';
+  SLayoutAnchorAcross = '폭 따라 늘이기';
+  SLayoutAnchorBoth = '사방 따라 늘이기';
+  SLayoutAnchorRight = '오른쪽 따라가기';
+  SLayoutAnchorBottom = '아래 따라가기';
+  SLayoutAnchorReset = '앵커 기본값';
+  SLayoutMenuSpacing = '간격';
+  SLayoutMenuSelect = '선택';
+  SLayoutMenuAnchor = '앵커';
+  SLayoutMenuArrange = '정리';
   SAlignBarRights = '오른쪽 가장자리 맞춤';
   SAlignBarTops = '위쪽 가장자리 맞춤';
   SAlignBarMiddles = '세로 가운데 맞춤';
@@ -1026,6 +1070,7 @@ resourcestring
   SProjectDisabledMessages = '끌 메시지 번호';
   SProjectMapFile = '맵 파일';
   SProjectStripSymbols = '기호 제거';
+  SProjectDebugFile = '디버그 정보를 별도 파일(.dbg)로';
   SProjectRuntimePackages = '런타임 패키지로 링크';
   SPackageAbiMismatch = '%s 패키지는 지금과 다른 %s 패키지에 맞춰 빌드되었습니다. 다시 빌드하세요.';
   SPackageNotLoaded = '%s 패키지를 불러오지 못했습니다: %s';
@@ -1331,11 +1376,6 @@ resourcestring
   SLogNoMessageToGo = '이동할 메시지가 없습니다';
   SLogNoTargetHere = '갈 곳을 찾지 못했습니다';
   SLogXmlDocNoDeclaration = '설명을 달 선언 위에서 실행하세요';
-  SApiClientTab = 'API 클라이언트';
-  SApiClientFilter = 'API 컬렉션 (*.lumiapi)|*.lumiapi';
-  SApiClientImportFilter = 'Postman, OpenAPI (*.json;*.yaml;*.yml)|*.json;*.yaml;*.yml';
-  SApiClientNotImported = 'Postman 이나 OpenAPI 3 파일로 읽지 못했습니다: %s';
-  SApiClientNoCurl = '클립보드에 curl 명령이 없습니다';
   SServiceRoutesTab = '서비스 경로';
   SServiceRoutesSource = '소스로 이동';
   SServiceRoutesClient = 'API 클라이언트로 열기';
@@ -1346,6 +1386,7 @@ resourcestring
   SServiceRoutesRoles = '역할';
   SServiceRoutesDescription = '설명';
   SServiceRoutesAnyone = '누구나';
+  SServiceRoutesNoClient = 'API 클라이언트가 꺼져 있습니다. 컴포넌트 > 패키지 설치에서 켤 수 있습니다';
   SServiceRoutesNotFound = '%s 을(를) 등록한 곳을 찾지 못했습니다';
   SServiceRoutesNoService = '서비스 프로젝트가 아닙니다(프로젝트 파일에 "server" 가 없습니다)';
   SProjectCleanFailed = '%s 을(를) 지우지 못했습니다: %s';
@@ -1457,7 +1498,7 @@ uses
 {$ENDREGION}
 
 const
-  IdeStringItems: array[0..1428] of TResStringItem = (
+  IdeStringItems: array[0..1469] of TResStringItem = (
     (Res: @SOutsideReviewRevert; Name: 'SOutsideReviewRevert'),
     (Res: @SOutsideReviewBaseline; Name: 'SOutsideReviewBaseline'),
     (Res: @SRepositoryPlace; Name: 'SRepositoryPlace'),
@@ -1519,6 +1560,14 @@ const
     (Res: @SToolFailed; Name: 'SToolFailed'),
     (Res: @SRepositoryNameInvalid; Name: 'SRepositoryNameInvalid'),
     (Res: @SRepositoryNameUsed; Name: 'SRepositoryNameUsed'),
+    (Res: @SRepositoryReplace; Name: 'SRepositoryReplace'),
+    (Res: @SNewAboutDialog; Name: 'SNewAboutDialog'),
+    (Res: @SNewDialogCaption; Name: 'SNewDialogCaption'),
+    (Res: @SNewDialogUnit; Name: 'SNewDialogUnit'),
+    (Res: @SNewDialogTitle; Name: 'SNewDialogTitle'),
+    (Res: @SNewDialogNameInvalid; Name: 'SNewDialogNameInvalid'),
+    (Res: @SNewDialogNameUsed; Name: 'SNewDialogNameUsed'),
+    (Res: @SNewDialogSameNames; Name: 'SNewDialogSameNames'),
     (Res: @SOptionsImportFailed; Name: 'SOptionsImportFailed'),
     (Res: @SImportNoneChosen; Name: 'SImportNoneChosen'),
     (Res: @SUnitNameInvalid; Name: 'SUnitNameInvalid'),
@@ -1779,6 +1828,10 @@ const
     (Res: @SLogManualFailed; Name: 'SLogManualFailed'),
     (Res: @SLogManualChecked; Name: 'SLogManualChecked'),
     (Res: @SOptionsProjectsFolder; Name: 'SOptionsProjectsFolder'),
+    (Res: @SOptionsWorkingFolder; Name: 'SOptionsWorkingFolder'),
+    (Res: @SNewProjectStyle; Name: 'SNewProjectStyle'),
+    (Res: @SStyleApplied; Name: 'SStyleApplied'),
+    (Res: @SStyleAppliedOnly; Name: 'SStyleAppliedOnly'),
     (Res: @SNewProjectCaption; Name: 'SNewProjectCaption'),
     (Res: @SOptionsDefaultFolders; Name: 'SOptionsDefaultFolders'),
     (Res: @SOptionsFileAssociationPage; Name: 'SOptionsFileAssociationPage'),
@@ -2112,6 +2165,38 @@ const
     (Res: @SAlignBarCenters; Name: 'SAlignBarCenters'),
     (Res: @SAlignBarCenterAcross; Name: 'SAlignBarCenterAcross'),
     (Res: @SAlignBarSpaceAcross; Name: 'SAlignBarSpaceAcross'),
+    (Res: @SImportFigma; Name: 'SImportFigma'),
+    (Res: @SImportFigmaNothing; Name: 'SImportFigmaNothing'),
+    (Res: @SExportFigma; Name: 'SExportFigma'),
+    (Res: @SExportFigmaDone; Name: 'SExportFigmaDone'),
+    (Res: @SLayoutAcrossMore; Name: 'SLayoutAcrossMore'),
+    (Res: @SLayoutAcrossLess; Name: 'SLayoutAcrossLess'),
+    (Res: @SLayoutAcrossNone; Name: 'SLayoutAcrossNone'),
+    (Res: @SLayoutDownMore; Name: 'SLayoutDownMore'),
+    (Res: @SLayoutDownLess; Name: 'SLayoutDownLess'),
+    (Res: @SLayoutDownNone; Name: 'SLayoutDownNone'),
+    (Res: @SLayoutSameWidth; Name: 'SLayoutSameWidth'),
+    (Res: @SLayoutSameHeight; Name: 'SLayoutSameHeight'),
+    (Res: @SLayoutSameClass; Name: 'SLayoutSameClass'),
+    (Res: @SLayoutSiblings; Name: 'SLayoutSiblings'),
+    (Res: @SLayoutChildren; Name: 'SLayoutChildren'),
+    (Res: @SLayoutAttachLabels; Name: 'SLayoutAttachLabels'),
+    (Res: @SLayoutTabOrder; Name: 'SLayoutTabOrder'),
+    (Res: @SLayoutWrapPanel; Name: 'SLayoutWrapPanel'),
+    (Res: @SLayoutWrapGroupBox; Name: 'SLayoutWrapGroupBox'),
+    (Res: @SLayoutFit; Name: 'SLayoutFit'),
+    (Res: @SLayoutCopyBounds; Name: 'SLayoutCopyBounds'),
+    (Res: @SLayoutPasteSize; Name: 'SLayoutPasteSize'),
+    (Res: @SLayoutPastePosition; Name: 'SLayoutPastePosition'),
+    (Res: @SLayoutAnchorAcross; Name: 'SLayoutAnchorAcross'),
+    (Res: @SLayoutAnchorBoth; Name: 'SLayoutAnchorBoth'),
+    (Res: @SLayoutAnchorRight; Name: 'SLayoutAnchorRight'),
+    (Res: @SLayoutAnchorBottom; Name: 'SLayoutAnchorBottom'),
+    (Res: @SLayoutAnchorReset; Name: 'SLayoutAnchorReset'),
+    (Res: @SLayoutMenuSpacing; Name: 'SLayoutMenuSpacing'),
+    (Res: @SLayoutMenuSelect; Name: 'SLayoutMenuSelect'),
+    (Res: @SLayoutMenuAnchor; Name: 'SLayoutMenuAnchor'),
+    (Res: @SLayoutMenuArrange; Name: 'SLayoutMenuArrange'),
     (Res: @SAlignBarRights; Name: 'SAlignBarRights'),
     (Res: @SAlignBarTops; Name: 'SAlignBarTops'),
     (Res: @SAlignBarMiddles; Name: 'SAlignBarMiddles'),
@@ -2482,6 +2567,7 @@ const
     (Res: @SProjectDisabledMessages; Name: 'SProjectDisabledMessages'),
     (Res: @SProjectMapFile; Name: 'SProjectMapFile'),
     (Res: @SProjectStripSymbols; Name: 'SProjectStripSymbols'),
+    (Res: @SProjectDebugFile; Name: 'SProjectDebugFile'),
     (Res: @SProjectRuntimePackages; Name: 'SProjectRuntimePackages'),
     (Res: @SPackageAbiMismatch; Name: 'SPackageAbiMismatch'),
     (Res: @SPackageNotLoaded; Name: 'SPackageNotLoaded'),
@@ -2781,11 +2867,6 @@ const
     (Res: @SLogNoMessageToGo; Name: 'SLogNoMessageToGo'),
     (Res: @SLogNoTargetHere; Name: 'SLogNoTargetHere'),
     (Res: @SLogXmlDocNoDeclaration; Name: 'SLogXmlDocNoDeclaration'),
-    (Res: @SApiClientTab; Name: 'SApiClientTab'),
-    (Res: @SApiClientFilter; Name: 'SApiClientFilter'),
-    (Res: @SApiClientImportFilter; Name: 'SApiClientImportFilter'),
-    (Res: @SApiClientNotImported; Name: 'SApiClientNotImported'),
-    (Res: @SApiClientNoCurl; Name: 'SApiClientNoCurl'),
     (Res: @SServiceRoutesTab; Name: 'SServiceRoutesTab'),
     (Res: @SServiceRoutesSource; Name: 'SServiceRoutesSource'),
     (Res: @SServiceRoutesClient; Name: 'SServiceRoutesClient'),
@@ -2796,6 +2877,7 @@ const
     (Res: @SServiceRoutesRoles; Name: 'SServiceRoutesRoles'),
     (Res: @SServiceRoutesDescription; Name: 'SServiceRoutesDescription'),
     (Res: @SServiceRoutesAnyone; Name: 'SServiceRoutesAnyone'),
+    (Res: @SServiceRoutesNoClient; Name: 'SServiceRoutesNoClient'),
     (Res: @SServiceRoutesNotFound; Name: 'SServiceRoutesNotFound'),
     (Res: @SServiceRoutesNoService; Name: 'SServiceRoutesNoService'),
     (Res: @SProjectCleanFailed; Name: 'SProjectCleanFailed'),

@@ -14,6 +14,7 @@ uses
   fpcunit,
   testregistry,
   TestChk,
+  OwnDesktop,
   Vcl.Controls,
   Vcl.WinControls,
   Vcl.WinForms,
@@ -43,6 +44,7 @@ type
   protected
     procedure SetUp; override;
     procedure TearDown; override;
+    procedure RunBare; override;
   published
     procedure Hook_SeesTheWindowsMessages;
     procedure Hook_KeepsAMessageFromTheForm;
@@ -54,6 +56,8 @@ type
     procedure Tray_AClickCountsOnce;
     procedure Tray_MenuOpensOnce;
     procedure Tray_MenuIsNotFilledTwice;
+    { without a task bar (its own desktop has none) the window would be gone for good }
+    procedure Tray_WithoutAnIcon_TheFormIsNotHidden;
   end;
 
 implementation
@@ -79,6 +83,12 @@ procedure TWindowProcTests.CloseQueried(ASender: TObject; var ACanClose: Boolean
 begin
   Inc(FCloseAsked);
   ACanClose := False;
+end;
+
+procedure TWindowProcTests.RunBare;
+begin
+  if not RanOnOwnDesktop(Self, 'Tray_WithoutAnIcon_TheFormIsNotHidden') then
+    inherited RunBare;
 end;
 
 procedure TWindowProcTests.SetUp;
@@ -240,6 +250,23 @@ begin
   TrayEvent(WM_CONTEXTMENU);
   Chk.AreEqual(1, FFilled, 'a click inside OnPopup');
   Chk.AreEqual(3, FMostItems, 'items');
+end;
+
+procedure TWindowProcTests.Tray_WithoutAnIcon_TheFormIsNotHidden;
+begin
+  var Tray := TTrayIcon.Create(FForm);
+  Tray.Visible := True;
+  Chk.IsFalse(Tray.Visible, 'no icon there');
+  Tray.HideApp;
+  Chk.IsTrue(IsWindowVisible(FForm.Handle), 'HideApp');
+  Tray.CloseToTray := True;
+  SendMessage(FForm.Handle, WM_CLOSE, 0, 0);
+  Chk.AreEqual(1, FCloseAsked, 'closes as without CloseToTray');
+  Chk.IsTrue(IsWindowVisible(FForm.Handle), 'the form refused to close');
+  Tray.MinimizeToTray := True;
+  SendMessage(FForm.Handle, WM_SYSCOMMAND, SC_MINIMIZE, 0);
+  Chk.IsTrue(IsIconic(FForm.Handle), 'minimized');
+  Chk.IsTrue(IsWindowVisible(FForm.Handle), 'not hidden');
 end;
 
 initialization

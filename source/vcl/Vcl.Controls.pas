@@ -2411,6 +2411,12 @@ function GetFramelessBand(AForm: TCustomWinForm): Integer;
 /// </remarks>
 function PrevTextPos(const AText: string; APos: Integer): Integer;
 
+/// <summary>
+///   Where Backspace deletes from: one combining mark (a Vietnamese tone, a Thai vowel) by itself, leaving its letter,
+///   as in Windows' own edit boxes. Anything else whole, as <see cref="PrevTextPos"/>.
+/// </summary>
+function BackspaceTextPos(const AText: string; APos: Integer): Integer;
+
 /// <summary>Position after moving the caret one character right (the opposite of <see cref="PrevTextPos"/>).</summary>
 /// <param name="AText">Target string.</param>
 /// <param name="APos">Current position (0-based).</param>
@@ -2702,14 +2708,15 @@ begin
 
   { AText 는 1-based — Result 위치의 캐럿에서 <b>왼쪽</b> 글자는 AText[Result],
     <b>오른쪽</b> 글자는 AText[Result + 1] 이다. 서로게이트 페어 한가운데면 하나 더 물러선다. }
-  if (Result < Length(AText)) and AText[Result].IsHighSurrogate and
-    AText[Result + 1].IsLowSurrogate then
+  { 결합 문자 앞이면 그 묶음의 시작까지 물러선다. }
+  while (Result > 0) and (Result < Length(AText)) and IsCombiningMark(AText[Result + 1]) do
   begin
     Dec(Result);
   end;
 
-  { 결합 문자 앞이면 그 묶음의 시작까지 물러선다. }
-  while (Result > 0) and (Result < Length(AText)) and IsCombiningMark(AText[Result + 1]) do
+  { after the marks: an emoji followed by a variation selector is a pair under a mark }
+  if (Result > 0) and (Result < Length(AText)) and AText[Result].IsHighSurrogate and
+    AText[Result + 1].IsLowSurrogate then
   begin
     Dec(Result);
   end;
@@ -2718,6 +2725,15 @@ begin
   begin
     Result := 0;
   end;
+end;
+
+function BackspaceTextPos(const AText: string; APos: Integer): Integer;
+begin
+  { a variation selector and a keycap are no marks a person typed; the vowels of Hangul in parts are letters to Unicode }
+  if (APos > 1) and (APos <= Length(AText)) and not ((AText[APos] >= #$FE00) and (AText[APos] <= #$FE0F)) and
+    (AText[APos].GetUnicodeCategory in [TUnicodeCategory.ucNonSpacingMark, TUnicodeCategory.ucCombiningMark]) then
+    Exit(APos - 1);
+  Result := PrevTextPos(AText, APos);
 end;
 
 { 글자의 종류: 0 공백, 1 낱말 글자(글자·숫자·밑줄, 한글 같은 비ASCII 글자), 2 그 밖의 기호 }

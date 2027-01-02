@@ -1,27 +1,6 @@
 {
   "service": "tools",
   "methods": {
-    "tools.apiClient.environments": {
-      "description": "Edit the environments of the API collection"
-    },
-    "tools.apiClient.importFile": {
-      "description": "Import a Postman collection or environment, or an OpenAPI 3 file, into the API client"
-    },
-    "tools.apiClient.run": {
-      "description": "Send the requests of the selected API collection folder in order and check them"
-    },
-    "tools.apiClient.importCurl": {
-      "description": "Import curl from Clipboard"
-    },
-    "tools.apiClient.new": {
-      "description": "New API Collection"
-    },
-    "tools.apiClient.open": {
-      "description": "Open API Collection"
-    },
-    "tools.apiClient.show": {
-      "description": "Show API Client"
-    },
     "tools.serviceRoutes": {"description": "Show the routes of the open service project"},
     "tools.configureTools": {
       "description": "Configure Tools"

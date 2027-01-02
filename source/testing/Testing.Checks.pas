@@ -462,6 +462,8 @@ begin
       end;
     tkRecord:
       begin
+        if AValue.IsNullable then
+          Exit(if AValue.NullableValue.IsEmpty then 'nil' else ValueText(AValue.NullableValue));
         var Context := TRttiContext.Create;
         var Fields := Context.GetType(AValue.TypeInfo).GetFields;
         if Length(Fields) = 0 then
@@ -512,6 +514,8 @@ begin
       end;
     tkRecord:
       begin
+        if A.IsNullable then
+          Exit(SameValue(A.NullableValue, B.NullableValue));
         var Context := TRttiContext.Create;
         var Fields := Context.GetType(A.TypeInfo).GetFields;
         if Length(Fields) = 0 then

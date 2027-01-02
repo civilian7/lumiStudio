@@ -1183,6 +1183,11 @@ var
   count,hs,i: LongInt;
   kind: LongWord;
   gnu: Boolean;
+{$else}
+var
+  usize: QWord;
+  hdr: array[0..11] of Byte;
+  count,i: LongInt;
 {$endif}
 begin
   FindDebugSection:=false;
@@ -1232,7 +1237,20 @@ begin
       unpacked:=usize;
     end;
 {$else}
-  if not FindExeSection(e,secname,secofs,seclen) then exit;
+  if not FindExeSection(e,secname,secofs,seclen) then
+    begin
+      { lumi dbg slim: .zdebug_line, 'ZLIB', the size with the highest byte first, a zlib stream }
+      if not FindExeSection(e,'.z'+Copy(secname,2,255),secofs,seclen) or (seclen<=12) then exit;
+      seek(e.f,secofs);
+      blockread(e.f,hdr,12,count);
+      if (count<>12) or (hdr[0]<>Ord('Z')) or (hdr[1]<>Ord('L')) or (hdr[2]<>Ord('I')) or (hdr[3]<>Ord('B')) then exit;
+      usize:=0;
+      for i:=4 to 11 do usize:=(usize shl 8) or hdr[i];
+      Inc(secofs,12);
+      Dec(seclen,12);
+      if (usize=0) or (usize>High(LongInt)) or (usize>QWord(seclen)*1032) then exit;
+      unpacked:=usize;
+    end;
 {$endif}
   FindDebugSection:=(secofs>=0) and (seclen>0) and (Int64(secofs)+seclen<=e.size);
 end;

@@ -9,7 +9,7 @@ interface
 
 {$REGION 'uses'}
 uses
-  System.SysUtils, System.Classes;
+  System.SysUtils, System.Classes, System.Json;
 {$ENDREGION}
 
 const
@@ -49,6 +49,10 @@ function IsPackageFileName(const AFileName: string): Boolean;
   at most; then EFOpenError }
 function ReadProjectText(const AFileName: string): string;
 
+{ The text of AName in a file people write by hand; '' when it is not there, or a list or an object is in its place.
+  TJsonObject.S raises for those two }
+function PlainText(ADoc: TJsonObject; const AName: string): string;
+
 implementation
 
 {$REGION 'uses'}
@@ -71,6 +75,11 @@ begin
         Sleep(20);
       end;
     end;
+end;
+
+function PlainText(ADoc: TJsonObject; const AName: string): string;
+begin
+  Result := if ADoc.Contains(AName) and not (ADoc.Types[AName] in [jdtArray, jdtObject]) then ADoc.S[AName] else '';
 end;
 
 function ProjectFilesIn(const AFolder: string): TArray<string>;

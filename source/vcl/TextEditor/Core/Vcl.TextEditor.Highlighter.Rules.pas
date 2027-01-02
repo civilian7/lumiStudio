@@ -144,6 +144,7 @@ type
     FEmbeddedRanges: TArray<TTextEditorRange>;
     FHereDocument: Boolean;
     FKeyList: TList;
+    FNotAfter: string;
     FOpenBeginningOfLine: Boolean;
     FOpenEndOfLine: Boolean;
     FOpenToken: TTextEditorMultiToken;
@@ -251,6 +252,8 @@ type
     property HereDocument: Boolean read FHereDocument write FHereDocument;
     property KeyListCount: Integer read GetKeyListCount;
     property KeyList[const AIndex: Integer]: TTextEditorKeyList read GetKeyList;
+    { text the opening token does not open the range behind, blanks between them apart }
+    property NotAfter: string read FNotAfter write FNotAfter;
     property OpenBeginningOfLine: Boolean read FOpenBeginningOfLine write FOpenBeginningOfLine;
     property OpenEndOfLine: Boolean read FOpenEndOfLine write FOpenEndOfLine;
     property OpenToken: TTextEditorMultiToken read FOpenToken write FOpenToken;

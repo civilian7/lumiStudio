@@ -1,0 +1,70 @@
+format 1
+
+form MainForm: TMainForm {
+  Width = 1000
+  Height = 640
+  Caption = "$(Title)"
+  OnCreate = FormCreate
+  SalesCard: TPanel {
+    Bounds = (16, 16, 230, 88)
+    SalesName: TLabel {
+      Bounds = (16, 14, 60, 15)
+      Caption = "$(sales)"
+    }
+    SalesValue: TLabel {
+      Bounds = (16, 42, 90, 30)
+      Caption = "12,480,000"
+      Font.Size = 18
+      ParentFont = false
+    }
+  }
+  OrdersCard: TPanel {
+    Bounds = (258, 16, 230, 88)
+    OrdersName: TLabel {
+      Bounds = (16, 14, 60, 15)
+      Caption = "$(orders)"
+    }
+    OrdersValue: TLabel {
+      Bounds = (16, 42, 90, 30)
+      Caption = "138"
+      Font.Size = 18
+      ParentFont = false
+    }
+  }
+  CustomersCard: TPanel {
+    Bounds = (500, 16, 230, 88)
+    CustomersName: TLabel {
+      Bounds = (16, 14, 60, 15)
+      Caption = "$(customers)"
+    }
+    CustomersValue: TLabel {
+      Bounds = (16, 42, 90, 30)
+      Caption = "57"
+      Font.Size = 18
+      ParentFont = false
+    }
+  }
+  StockCard: TPanel {
+    Bounds = (742, 16, 230, 88)
+    StockName: TLabel {
+      Bounds = (16, 14, 60, 15)
+      Caption = "$(stock)"
+    }
+    StockValue: TLabel {
+      Bounds = (16, 42, 90, 30)
+      Caption = "4"
+      Font.Size = 18
+      ParentFont = false
+    }
+  }
+  SalesChart: TChart {
+    Bounds = (16, 120, 600, 472)
+    Anchors = [akTop, akLeft, akRight, akBottom]
+  }
+  RecentList: TListView {
+    Bounds = (632, 120, 336, 472)
+    Anchors = [akTop, akRight, akBottom]
+    ViewStyle = lvsReport
+    Columns = [ { Caption = "$(date)"  Width = 90 } { Caption = "$(customer)"  Width = 130 } { Caption = "$(amount)"  Width = 100 } ]
+  }
+}

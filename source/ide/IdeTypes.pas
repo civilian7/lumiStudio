@@ -66,6 +66,8 @@ type
       console, gui) }
     ImageBase, AppType: string;
     MapFile, StripSymbols, RuntimePackages: Boolean;
+    { the debug information in <program>.dbg beside the program (.lumiproj "debugFile") }
+    DebugFile: Boolean;
     { d7studio's exception report: <program>.crash.txt on an unhandled exception (System.ExceptionReport) }
     ReportExceptions: Boolean;
     StackSize: Integer;

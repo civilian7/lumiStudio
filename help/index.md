@@ -1,54 +1,21 @@
 # lumiStudio 도움말
 
-왼쪽 목록에서 주제를 고르거나 위의 검색 칸에 찾을 말을 입력하십시오.
+도구 사용법, 언어 문법, 라이브러리 API 중 필요한 주제를 고르세요.
 
-## lumiStudio
+## [lumiStudio 사용법](ide.md)
 
-- [새 버전에서 달라진 것](release-notes.md)
-- [알려진 문제](known-issues.md)
-- [델파이 컴포넌트와 lumi 컴포넌트](delphi-components.md)
-- [플랫폼 참고서 (영어)](platform-reference.md)
+lumiStudio IDE에서 프로젝트를 만들고 폼을 디자인하며 실행 중인 코드를 디버깅합니다.
 
-## IDE 사용
+[첫 프로젝트](first-project.md) · [화면 구성](workspace.md) · [중단점과 변수](debugging.md) · [전체 메뉴와 기본 단축키](commands.md)
 
-- [lumiStudio 시작 페이지 바꾸기](welcome-page.md)
-- [AI 도우미](ai-assistant.md)
-- [테마 편집기](theme-editor.md)
-- [언어 편집기](language-editor.md)
-- [용어 교정](terms.md)
-- [변경 검토](review-changes.md)
-- [단위 테스트](unit-testing.md)
+## [lumiPascal 레퍼런스](lumipascal.md)
 
-## 폼과 화면
+[유닛 구조](pascal-units.md)와 [타입](pascal-numbers.md)부터 [클래스 상속](pascal-classes.md), [제네릭](pascal-generics.md), [패턴 매칭](pascal-patterns.md)까지 실행 예제로 익힙니다.
 
-- [폼 파일(.form) 문법 요약](form-syntax.md)
-- [앱을 여러 언어로 만들기](app-languages.md)
-- [입력 화면](data-entry.md)
-- [입력 폼의 칸 배치](fields.md)
-- [저절로 닫히는 대화상자](dialogs.md)
-- [MDI](mdi.md)
-- [리본](ribbon.md)
-- [Paint에서 Canvas로 그리기](canvas-painting.md)
-- [SVG 그림](svg.md)
+[첫 프로그램](pascal-basics.md) · [기존 문법과 비교](syntax-comparison.md) · [주문과 배송비 실습](language-guide.md)
 
-## 데이터, 차트, 리포트
+## [RTL/VCL 레퍼런스](rtl-vcl.md)
 
-- [메모리 테이블과 변경 저장](memory-tables.md)
-- [객체를 JSON으로](object-json.md)
-- [리포트](reports.md)
-- [차트: 사용자 안내서](charts-user.md)
-- [차트: 프로그래머 안내서](charts.md)
+함수와 클래스가 속한 유닛, 자주 쓰는 속성과 메서드, 응용 예제를 찾습니다.
 
-## 장치와 시스템
-
-- [바코드 스캐너](barcode-scanning.md)
-- [바코드 읽기](barcode-reading.md)
-- [휴대폰과 주고받기](phone-link.md)
-- [예약 작업과 시스템 감시](system-monitoring.md)
-
-## 패키지와 배포
-
-- [앱을 패키지로 나누기](app-packages.md)
-- [DLL과 ActiveX 컨트롤 만들기](libraries.md)
-- [Linux 프로그램 빌드하기](linux-programs.md)
-- [GitHub Actions로 자동 빌드하기](github-actions.md)
+[RTL 타입과 함수](rtl.md) · [VCL 컴포넌트](vcl.md) · [SQLite와 그리드](database.md) · [플랫폼 참고서 (영어)](platform-reference.md)

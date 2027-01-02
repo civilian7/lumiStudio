@@ -1,7 +1,7 @@
 program proctest;
 { System.Process on Linux: what it starts, how it ends it, what a process gets of ours }
 uses
-  cthreads, cwstring, BaseUnix, System.SysUtils, System.Classes, System.CommandLine, System.Process;
+  cthreads, cwstring, BaseUnix, System.SysUtils, System.Math, System.Classes, System.CommandLine, System.Process;
 var
   Failures: Integer;
 procedure Check(ACondition: Boolean; const AName: string);
@@ -84,6 +84,17 @@ begin
   O.ReplaceEnv := True;
   R := TProcess.Exec('/usr/bin/env', [], O); Check(R.StdOut.Trim.Replace(#10, ',') = 'LUMI_A=값,lumi_a=b', 'environment alone: ' + R.StdOut.Trim.Replace(#10, ','));
 end;
+{ The open files of this program: the fewest of several looks, because those of a program that has just ended are closed
+  a moment later. }
+function Descriptors: Integer;
+begin
+  Result := MaxInt;
+  for var I := 1 to 15 do
+  begin
+    Result := Min(Result, Sh('ls /proc/' + fpGetPid.ToString + '/fd | wc -l').StdOut.Trim.ToInteger);
+    Sleep(30);
+  end;
+end;
 procedure Large;
 begin
   var Data: TBytes; SetLength(Data, 5000000);
@@ -107,12 +118,12 @@ begin
   { this one must not come along }
   var Ours := fpOpen(PAnsiChar('/dev/zero'), O_RDONLY); fpFcntl(Ours, F_SETFD, 0);
   var Files := Default(TChildFiles); Files.StdOut := Ends[1]; Files.StdErr := Ends[1]; Files.Extra := Ends[1];
-  var P := TChildProcess.Create('/bin/sh -c "echo a; echo b >&3; ls /proc/$$/fd | tr -d ''\n''; grep -c ^NoNewPrivs.*1 /proc/$$/status; sleep 7715 & exit 7"',
+  var P := TChildProcess.Create('/bin/sh -c "echo a; echo b >&3; ls -m /proc/$$/fd; grep -c ^NoNewPrivs.*1 /proc/$$/status; sleep 7715 & exit 7"',
     TProcOptions.Create, Files);
   var Wait: TPollFd; Wait.fd := P.Handle; Wait.events := POLLIN;
   Check((fpPoll(@Wait, 1, 5000) = 1) and P.HasEnded and (P.ExitCode = 7), 'child: its handle, its code');
   var Got := fpRead(Ends[0], @Text, 255);
-  Check(Copy(string(AnsiString(Text)), 1, Got) = 'a'#10'b'#10'01231'#10, 'child: 0 to 3 and nothing else, no new rights: ' + Copy(string(AnsiString(Text)), 1, Got));
+  Check(Copy(string(AnsiString(Text)), 1, Got) = 'a'#10'b'#10'0, 1, 2, 3'#10'1'#10, 'child: 0 to 3 and nothing else, no new rights: ' + Copy(string(AnsiString(Text)), 1, Got));
   P.Free; WaitGone('child: what it left behind ends with it', '7715');
   Check(fpFStat(Ends[1], Info) = 0, 'child: the files stay the caller''s');
   Files := Default(TChildFiles);
@@ -158,9 +169,10 @@ begin
   Sleep(500);
   TProcess.Run('/bin/true', []); Sleep(300);
   Check(Sh('ps -o stat= --ppid ' + fpGetPid.ToString + ' | grep -c Z').StdOut.Trim.ToInteger <= 1, 'no dead processes left behind');
-  var Before := Sh('ls /proc/' + fpGetPid.ToString + '/fd | wc -l').StdOut.Trim;
+  var Before := Descriptors;
   for var I := 1 to 50 do Sh('true');
-  Check(Before = Sh('ls /proc/' + fpGetPid.ToString + '/fd | wc -l').StdOut.Trim, 'no descriptors left behind');
+  var After := Descriptors;
+  Check(Before = After, 'no descriptors left behind: ' + Before.ToString + ', ' + After.ToString);
   Child;
   Sh(ParamStr(0) + ' killed; true'); WaitGone('killed parent: its child ends', '7717');
   Sh(ParamStr(0) + ' exit'); WaitGone('parent ends: the tree ends', '7718');

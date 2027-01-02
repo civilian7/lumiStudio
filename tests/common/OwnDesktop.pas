@@ -64,6 +64,8 @@ function PutInJob(AJob, AProcess: THandle): BOOL; stdcall; external 'kernel32.dl
 var
   { by class: what its tests on the other desktop wrote, a line for each }
   Reports: TStringList;
+  { on the other desktop: a window that stays }
+  Keeper: HWND;
 
 { the program's output with --only=AOnly on a desktop of its own; '' when there is none to be had (a service) }
 function RunThere(const AOnly: string): string;
@@ -145,6 +147,14 @@ begin
   SetKeyboardState(State);
 end;
 
+{ The first window of a thread starts the text services, and the last one that goes ends them. This desktop has no input
+  service: each start waits two seconds for it, before every test. With a window that stays there is one start. }
+procedure KeepAWindow;
+begin
+  if Keeper = 0 then
+    Keeper := CreateWindowEx(WS_EX_TOOLWINDOW or WS_EX_NOACTIVATE, 'STATIC', nil, WS_POPUP, 0, 0, 0, 0, 0, 0, HInstance, nil);
+end;
+
 function RanOnOwnDesktop(ATest: TTestCase; const ATests: string): Boolean;
 begin
   var Names := ATests.Split([',']);
@@ -157,6 +167,7 @@ begin
   if GetEnvironmentVariable(MARK) <> '' then
   begin
     LetGoOfTheKeys;
+    KeepAWindow;
     Exit(False);
   end;
 

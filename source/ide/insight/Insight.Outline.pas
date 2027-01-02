@@ -53,10 +53,18 @@ type
     Root: TOutlineNode;
     UnitName: string;
     UnitKind: string;
+    { the initialization of a unit does more than set the unit's own variables (it registers something, calls something): a
+      program may use the unit for that alone, without one of its names }
+    ActsAtStart: Boolean;
+    { the operators declared outside a type, as written: "+", "mod" }
+    Operators: TArray<string>;
     constructor Create;
     destructor Destroy; override;
     { the type declared in this outline named AName (class, record, interface, enum, alias), or nil }
     function FindType(const AName: string): TOutlineNode;
+    { as FindType, and a generic type by its name alone or with other names for its parameters: TList finds TList<T>
+      when there is no TList, TPair<K, V> finds TPair<TKey,TValue> }
+    function FindDeclared(const AName: string): TOutlineNode;
     { every type in the outline, nested ones too }
     function Types: TArray<TOutlineNode>;
     { the used units, interface then implementation }
@@ -68,14 +76,19 @@ type
 { AText's outline (the caller frees it) }
 function ParseOutline(const AText: string): TOutline;
 
+{ the line (from 0) that starts with the word after a unit's last routine: initialization, finalization or the final
+  "end."; -1 when there is none. AImplementation: the line of the word implementation, -1 likewise. Words in a string or a
+  comment are none }
+function BodiesEnd(const AText: string; out AImplementation: Integer): Integer;
+
 { the "case" at AAt is an expression ("X := case A of 1: B; else C;"): it has no end of its own }
 function IsCaseExpression(const ATokens: TArray<TToken>; AAt: Integer): Boolean;
 
 type
-  TLocalKind = (lkParameter, lkVar, lkConst, lkInlineVar);
+  TLocalKind = (lkParameter, lkVar, lkConst, lkInlineVar, lkLambda);
 
   { a parameter or local of a routine: its name, where it is declared (line and column from 1), its kind and its
-    type as written ('' when an inline var takes it from its value) }
+    type as written ('' when an inline var takes it from its value, and for a lambda's parameter) }
   TLocalDeclaration = record
     Name: string;
     Line, Column: Integer;
@@ -85,7 +98,7 @@ type
 
 { the parameters and locals of the routine whose text is lines AFirst..ALast of ALines (from 1): its heading's
   parameters, the var and const sections before its begin (a nested routine's too), the inline vars and consts of
-  its body; in the order they are declared }
+  its body, the parameters of its lambdas; in the order they are declared }
 function RoutineLocals(const ALines: TArray<string>; AFirst, ALast: Integer): TArray<TLocalDeclaration>;
 
 type
@@ -112,19 +125,16 @@ type
     var Parses: Integer;
   end;
 
+{ the name of a generic type without its parameters: TList of TList<T>; any other name as it is }
+function GenericBase(const AName: string): string;
+{ how many parameters it has: 2 of TPair<K, V>, 0 when it is not generic }
+function GenericCount(const AName: string): Integer;
+
 implementation
 
 function IsCaseExpression(const ATokens: TArray<TToken>; AAt: Integer): Boolean;
 begin
-  Result := False;
-  if (AAt < 1) or not ATokens[AAt].IsWord('case') then
-    Exit;
-  var Before := ATokens[AAt - 1];
-  if Before.Kind = tkSymbol then
-    Exit((Before.Text <> ';') and (Before.Text <> ':'));
-  for var Word in ['and', 'or', 'xor', 'not', 'div', 'mod', 'shl', 'shr', 'in', 'to', 'downto', 'if', 'while', 'until', 'case'] do
-    if Before.IsWord(Word) then
-      Exit(True);
+  Result := (AAt > 0) and ATokens[AAt].IsWord('case') and not ChoiceHasEnd(ATokens, AAt);
 end;
 
 { ---- TOutlineNode ---- }
@@ -212,12 +222,47 @@ begin
   Result := Found;
 end;
 
+function GenericBase(const AName: string): string;
+begin
+  var Open := Pos('<', AName);
+  Result := if Open = 0 then Trim(AName) else Trim(Copy(AName, 1, Open - 1));
+end;
+
+function GenericCount(const AName: string): Integer;
+begin
+  Result := 0;
+  var Depth := 0;
+  for var Letter in AName do
+    case Letter of
+      '<':
+        begin
+          Inc(Depth);
+          if Depth = 1 then
+            Inc(Result);
+        end;
+      '>': Dec(Depth);
+      ',', ';': if Depth = 1 then Inc(Result);
+    end;
+end;
+
 function TOutline.FindType(const AName: string): TOutlineNode;
 begin
   for var Node in Types do
     if SameText(Node.Name, AName) then
       Exit(Node);
   Result := nil;
+end;
+
+function TOutline.FindDeclared(const AName: string): TOutlineNode;
+begin
+  Result := FindType(AName.Replace(' ', ''));
+  if Assigned(Result) then
+    Exit;
+  var Count := GenericCount(AName);
+  for var Node in Types do
+    if Node.Name.Contains('<') and SameText(GenericBase(Node.Name), GenericBase(AName)) and
+      ((Count = 0) or (Count = GenericCount(Node.Name))) then
+      Exit(Node);
 end;
 
 function TOutline.UsedUnits: TArray<string>;
@@ -257,7 +302,7 @@ type
     { the text of the tokens from AFrom to before Position, spaced as words }
     function TextFrom(AFrom: Integer): string;
     { to the ';' at depth 0 (parentheses, brackets, angle brackets of generics), past it }
-    procedure SkipToSemicolon;
+    procedure SkipToSemicolon(AInBody: Boolean = False);
     { [attributes] }
     procedure SkipAttributes;
     { a dotted name: A.B.C }
@@ -273,6 +318,7 @@ type
     procedure ParseDirectives;
     procedure SkipBody;
     procedure ParseVarSection(AParent: TOutlineNode; AKind: TOutlineKind);
+    function StartActs: Boolean;
     procedure ParseDeclarations(AParent: TOutlineNode; AHasBodies: Boolean);
   public
     function Parse(const AText: string): TOutline;
@@ -327,7 +373,7 @@ begin
     var Token := Tokens[Index];
     if Token.Kind = tkDirective then
       Continue;
-    var Glue := (Result = '') or (Token.Kind = tkSymbol) and CharInSet(Token.Text[1], [')', ']', ';', ',', ':', '.', '>', '<', '(', '[']) or
+    var Glue := (Result = '') or (Token.Kind = tkSymbol) and CharInSet(Token.Text[1], [')', ']', ';', ',', ':', '.', '>', '<', '(', '[', '?']) or
       (Result <> '') and CharInSet(Result[Length(Result)], ['(', '[', '.', '<', '^', '@']);
     { ( and [ after an operator or a keyword's space stay apart: "of (", "= (" }
     if (Token.Kind = tkSymbol) and CharInSet(Token.Text[1], ['(', '[']) and (Result <> '') and
@@ -340,7 +386,7 @@ begin
   Result := Result.Replace(':', ': ').Replace(':  ', ': ').Replace(',', ', ').Replace(',  ', ', ').Replace(': =', ':=');
 end;
 
-procedure TOutlineParser.SkipToSemicolon;
+procedure TOutlineParser.SkipToSemicolon(AInBody: Boolean);
 begin
   var Depth := 0;
   while not AtEnd do
@@ -358,6 +404,9 @@ begin
         Exit;
       end;
     end
+    { AInBody: a member of a class or record, whose end comes first when the last one has no semicolon }
+    else if AInBody and (Depth = 0) and IsWord('end') then
+      Exit
     else if (Depth = 0) and (Token.Kind = tkIdentifier) and IsWord('record') then
     begin
       { an inline record type (var X: record .. end;): its end - a variant's case has none of its own }
@@ -365,7 +414,7 @@ begin
       Advance;
       while not AtEnd and (Nest > 0) do
       begin
-        if IsWord('record') then
+        if RecordHasBody(Tokens, Position) or IsUnion(Tokens, Position) then
           Inc(Nest)
         else if IsWord('end') then
           Dec(Nest);
@@ -507,7 +556,7 @@ begin
         var Depth := 0;
         while not AtEnd do
         begin
-          if IsAnyWord(['begin', 'case', 'try', 'asm']) and not IsCaseExpression(Tokens, Position) then
+          if IsAnyWord(['begin', 'asm']) or TryHasEnd(Tokens, Position) or ChoiceHasEnd(Tokens, Position) then
             Inc(Depth)
           else if IsWord('end') then
           begin
@@ -605,7 +654,7 @@ begin
   begin
     if IsWord('(') then Inc(Depth)
     else if IsWord(')') then Dec(Depth)
-    else if IsWord(';') and (Depth <= 0) then
+    else if (IsWord(';') or IsWord('=>')) and (Depth <= 0) then
       Break
     else if (Depth <= 0) and IsSectionWord and not IsAnyWord(['const', 'var']) then
       Break
@@ -616,6 +665,15 @@ begin
     Advance;
   end;
   Result.Detail := TextFrom(Signature);
+  { "function F: T => Value;": the body is there }
+  if IsWord('=>') then
+  begin
+    Position := Min(LambdaEnd(Tokens, Position) + 1, High(Tokens));
+    if IsWord(';') then
+      Advance;
+    Result.EndLine := Tokens[Position - 1].Line;
+    Exit;
+  end;
   if IsWord(';') then
     Advance;
   var External := False;
@@ -632,11 +690,23 @@ begin
   Result.EndLine := Tokens[Max(0, Position - 1)].Line;
 end;
 
+{ a field's or a property's type without the value it starts with: Integer := 0, String = 'x' }
+function WithoutInitialValue(const AType: string): string;
+begin
+  var Equals := Pos('=', AType);
+  Result := AType;
+  if Equals > 0 then
+    Result := Copy(AType, 1, Equals - 1).TrimRight([':', ' ', #9, #13, #10]);
+  Result := Trim(Result);
+end;
+
 procedure TOutlineParser.ParseStructureBody(ANode: TOutlineNode; AIsInterface: Boolean);
 begin
   { members until the end that closes ANode }
   var Visibility := if AIsInterface then vPublic else vPublic;
   var Strict := False;
+  { the "union ... end" and "record ... end" without a name that are open: their fields are ANode's }
+  var Parts := 0;
   while not AtEnd do
   begin
     if Current.Kind = tkDirective then
@@ -650,6 +720,23 @@ begin
     begin
       ANode.EndLine := Current.Line;
       Exit;
+    end;
+    if IsWord('end') and (Parts > 0) then
+    begin
+      Dec(Parts);
+      Advance;
+      Continue;
+    end;
+    if (ANode.Kind = okRecord) and (IsUnion(Tokens, Position) or RecordHasBody(Tokens, Position) and not Peek.IsWord(':') and
+      not Tokens[Position - 1].IsWord('=')) then
+    begin
+      Inc(Parts);
+      Advance;
+      { union size 4 }
+      if IsWord('size') and not Peek.IsWord(':') and not Peek.IsWord(',') then
+        while not AtEnd and (Current.Line = Tokens[Position - 1].Line) do
+          Advance;
+      Continue;
     end;
     if IsWord('end') then
     begin
@@ -700,7 +787,7 @@ begin
       Prop.IsClassMember := IsClassMember;
       Advance;
       var Start := Position;
-      SkipToSemicolon;
+      SkipToSemicolon(True);
       { the type: after the ':' at depth 0, to read / write / ;  }
       var Head := TextFrom(Start);
       var Colon := Pos(':', Head);
@@ -710,8 +797,13 @@ begin
         for var Stop in [' read', ' write', ' index', ' default', ' stored', ' implements', ' nodefault', ';'] do
           if Pos(Stop, TypeText) > 0 then
             TypeText := Trim(Copy(TypeText, 1, Pos(Stop, TypeText) - 1));
-        Prop.Detail := TypeText;
-      end;
+        Prop.Detail := WithoutInitialValue(TypeText);
+      end
+      { property Age; the one of the field FAge, when the type has it; with override; the inherited one }
+      else if not Head.StartsWith('[') and not IsWord('override') then
+        for var I := 0 to ANode.Count - 1 do
+          if (ANode[I].Kind = okField) and SameText(ANode[I].Name, 'F' + Prop.Name) then
+            Prop.Detail := ANode[I].Detail;
       { default; after an array property }
       if IsWord('default') and Peek.IsWord(';') then
       begin
@@ -740,7 +832,7 @@ begin
         Constant.Visibility := Visibility;
         Constant.IsClassMember := True;
         Advance;
-        SkipToSemicolon;
+        SkipToSemicolon(True);
       end;
       Continue;
     end;
@@ -768,14 +860,14 @@ begin
       begin
         Advance;
         var Start := Position;
-        SkipToSemicolon;
+        SkipToSemicolon(True);
         var TypeText := TextFrom(Start);
         if TypeText.EndsWith(';') then
           TypeText := Copy(TypeText, 1, Length(TypeText) - 1);
         for var Field in Names do
         begin
           var Node := ANode.Add(okField, Field.Text, Field.Line, Field.Column);
-          Node.Detail := Trim(TypeText);
+          Node.Detail := WithoutInitialValue(TypeText);
           Node.Visibility := Visibility;
           Node.IsClassMember := IsClassMember;
         end;
@@ -977,6 +1069,33 @@ begin
   end;
 end;
 
+{ at the initialization: one of its statements is no assignment to a variable of the unit. The registration of the unit's
+  own texts for translation does not count }
+function TOutlineParser.StartActs: Boolean;
+begin
+  Result := False;
+  var At := Position + 1;
+  while (At < High(Tokens)) and not Tokens[At].IsWord('finalization') and not Tokens[At].IsWord('end') do
+  begin
+    if Tokens[At].IsWord(';') or (Tokens[At].Kind = tkDirective) then
+    begin
+      Inc(At);
+      Continue;
+    end;
+    var IsOwn := Tokens[At].IsWord('RegisterLangStrings');
+    var First := Tokens[At];
+    while (At < High(Tokens)) and not Tokens[At].IsWord(';') and not Tokens[At].IsWord('end') do
+    begin
+      if Tokens[At].IsWord(':=') then
+        for var Index := 0 to Outline.Root.Count - 1 do
+          IsOwn := IsOwn or (Outline.Root[Index].Kind = okVar) and First.IsWord(Outline.Root[Index].Name);
+      Inc(At);
+    end;
+    if not IsOwn then
+      Exit(True);
+  end;
+end;
+
 procedure TOutlineParser.ParseDeclarations(AParent: TOutlineNode; AHasBodies: Boolean);
 begin
   while not AtEnd do
@@ -1019,6 +1138,8 @@ begin
       Advance
     else if IsAnyWord(['procedure', 'function', 'constructor', 'destructor', 'operator']) then
     begin
+      if IsWord('operator') and not InImplementation then
+        Outline.Operators := Outline.Operators + [Peek.Lower];
       Advance;
       ParseRoutine(AParent, okRoutine, AHasBodies);
     end
@@ -1032,6 +1153,8 @@ begin
       Advance
     else if IsAnyWord(['initialization', 'finalization', 'begin']) then
     begin
+      if (Outline.UnitKind = 'unit') and not IsWord('finalization') then
+        Outline.ActsAtStart := StartActs;
       { the unit's (program's) statements: to the final end. }
       while not AtEnd do
       begin
@@ -1084,6 +1207,23 @@ begin
   end;
 end;
 
+function BodiesEnd(const AText: string; out AImplementation: Integer): Integer;
+begin
+  AImplementation := -1;
+  Result := -1;
+  var Tokens := Tokenize(AText);
+  for var Index := 0 to High(Tokens) do
+  begin
+    var Token := Tokens[Index];
+    if (Index > 0) and Tokens[Index - 1].IsWord('.') then
+      Continue;
+    if Token.IsWord('implementation') and (AImplementation < 0) then
+      AImplementation := Token.Line - 1
+    else if Token.IsWord('initialization') or Token.IsWord('finalization') or Token.IsWord('end') and Tokens[Index + 1].IsWord('.') then
+      Exit(Token.Line - 1);
+  end;
+end;
+
 { ---- a routine's locals ---- }
 
 { the token that ends the type after the ':' at AColon: the ';', ')', '=' or ':=' outside its brackets and records }
@@ -1107,7 +1247,7 @@ begin
 
       Dec(Depth);
     end
-    else if (Depth = 0) and ((Token.Text = ';') or (Token.Text = '=') or (Token.Text = ':=')) then
+    else if (Depth = 0) and ((Token.Text = ';') or (Token.Text = '=') or (Token.Text = ':=') or Token.IsWord('in')) then
     begin
       Exit;
     end;
@@ -1148,7 +1288,13 @@ begin
 
   var After := ATokens[Result];
   var TypeText := '';
-  if After.Text = ':' then
+  if (AAt > 0) and IsPatternVar(ATokens, AAt - 1) then
+  begin
+    SetLength(Names, 1);
+    TypeText := PatternType(ATokens, AAt - 1);
+    Result := AAt + 1;
+  end
+  else if After.Text = ':' then
   begin
     var Stop := TypeEnd(ATokens, Result);
     TypeText := TextBetween(AText, After, ATokens[Stop]);
@@ -1186,7 +1332,7 @@ begin
 
   { the heading's parameters: (A: T; const B, C: U = 1; var D) }
   var At := 0;
-  while (At < Last) and (Tokens[At].Text <> '(') and (Tokens[At].Text <> ';') do
+  while (At < Last) and (Tokens[At].Text <> '(') and (Tokens[At].Text <> ';') and (Tokens[At].Text <> '=>') do
   begin
     Inc(At);
   end;
@@ -1218,12 +1364,21 @@ begin
   var Depth := 0;
   var InSection := False;
   var SectionKind := lkVar;
+  { the last token of a body without a begin: "function F: T => Value;" }
+  var ShortEnd := -1;
   while At < Last do
   begin
     var Token := Tokens[At];
+    var InBody := (Depth > 0) or (At <= ShortEnd);
     var Previous := if At > 0 then Tokens[At - 1] else Token;
-    if Token.IsWord('begin') or Token.IsWord('try') or Token.IsWord('asm') or Token.IsWord('record') or
-      (Token.IsWord('case') and not IsCaseExpression(Tokens, At)) then
+    if not InBody and Token.IsWord('=>') and IsBodyArrow(Tokens, At) then
+    begin
+      ShortEnd := LambdaEnd(Tokens, At);
+      InSection := False;
+      Inc(At);
+    end
+    else if Token.IsWord('begin') or TryHasEnd(Tokens, At) or Token.IsWord('asm') or RecordHasBody(Tokens, At) or
+      ChoiceHasEnd(Tokens, At) then
     begin
       Inc(Depth);
       InSection := False;
@@ -1238,7 +1393,22 @@ begin
 
       Inc(At);
     end
-    else if (Depth > 0) and (Token.IsWord('var') or Token.IsWord('const')) and (Tokens[At + 1].Kind = tkIdentifier) then
+    else if InBody and (LambdaArrow(Tokens, At) > 0) then
+    begin
+      { a lambda's names: their types are those of what it goes to }
+      for var Name := At to LambdaArrow(Tokens, At) do
+        if Tokens[Name].Kind = tkIdentifier then
+        begin
+          var Local := Default(TLocalDeclaration);
+          Local.Name := Tokens[Name].Text;
+          Local.Line := FirstLine + Tokens[Name].Line - 1;
+          Local.Column := Tokens[Name].Column;
+          Local.Kind := lkLambda;
+          Result := Result + [Local];
+        end;
+      At := LambdaArrow(Tokens, At) + 1;
+    end
+    else if InBody and (Token.IsWord('var') or Token.IsWord('const')) and (Tokens[At + 1].Kind = tkIdentifier) then
     begin
       At := ReadLocalNames(Text, Tokens, At + 1, if Token.IsWord('var') then lkInlineVar else lkConst, FirstLine, Result);
     end

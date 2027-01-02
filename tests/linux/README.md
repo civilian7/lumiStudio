@@ -16,6 +16,23 @@ From Windows, in Git Bash (it would change the path without the variable) or Pow
 MSYS_NO_PATHCONV=1 wsl -d <distribution> -u root -- bash /mnt/<drive>/<checkout>/tests/linux/run.sh verify
 ```
 
+## On a machine of its own
+
+`machine.sh` does the same on a Rocky Linux 9 machine or container reached through `ssh`, from Git Bash. HOST is a name of
+`~/.ssh/config` whose user is root. What is built there asks for no newer glibc than 2.34, so it runs on Rocky Linux 9 and later:
+
+```sh
+bash tests/linux/machine.sh HOST setup            # once: the packages and the folders under /srv/lumi
+bash tests/linux/machine.sh HOST send             # the commits of MoonCompiler (toolchain.lock), lumi and lumiServer
+bash tests/linux/machine.sh HOST compiler         # MoonCompiler (10 min); the first time from /srv/lumi/boot/boot.tar.xz, or FPC 3.2.2
+bash tests/linux/machine.sh HOST target FOLDER    # what Add-LinuxTarget.ps1 puts into a toolchain on Windows
+bash tests/linux/machine.sh HOST native FOLDER    # the database drivers, for third_party/linux64
+bash tests/linux/machine.sh HOST run verify       # run.sh there
+bash tests/linux/machine.sh HOST server all       # lumiServer's tests/linux/run.sh there
+```
+
+Only commits are sent, never the changes that are not committed yet.
+
 ## One thing at a time
 
 | Command | What it does |
@@ -33,13 +50,13 @@ MSYS_NO_PATHCONV=1 wsl -d <distribution> -u root -- bash /mnt/<drive>/<checkout>
 
 ## What it expects
 
-Rocky Linux 10 (or another distribution with glibc 2.34 or later), run as root, with `gcc`, `gcc-c++`, `binutils`, `make`,
+Rocky Linux 9 or 10 (or another distribution with glibc 2.34 or later), run as root, with Python 3.10 or later, `gcc`, `gcc-c++`, `binutils`, `make`,
 `git`, `python3`, `openssl-libs` and `libidn2`. A few packages are unpacked and not installed, so that the distribution stays as
 an ordinary server has it:
 
 ```sh
 get() { mkdir -p "$1/rpm" "$1/root"; cd "$1/rpm"; shift; dnf download --arch x86_64 "$@"; rpm -K *.rpm
-        cd ../root; for r in ../rpm/*.rpm; do rpm2archive -n "$r" | tar x; done; }
+        cd ../root; for r in ../rpm/*.rpm; do rpm2cpio "$r" | cpio -idm --quiet; done; }
 (get /root/linuxpkg/portcheck-gconv glibc-gconv-extra)      # codepages
 (get /root/linuxpkg/portcheck-pg libpq libpq-devel libicu postgresql postgresql-server postgresql-private-libs)
 ```
@@ -61,6 +78,8 @@ removes it at the end; no other server is asked for anything.
 ## What is known to fail
 
 - `rtl/zipcrypto`: 2, the native library `lumicompress` is not built for Linux.
+- `dbsql`: 1 where the project was not built on Windows before, whose build makes `sql/shop.mapper.xml`.
+- `report/engine` and one of `sheet` without Windows' fonts.
 - `semantic`: 12 of 117 (units that are not part of the port, among them `ffi.manager`).
 
 In a test's own source `{$IFDEF MSWINDOWS}` leaves out what has no counterpart yet: MySQL, SQL Server and ODBC, the visual

@@ -84,6 +84,8 @@ begin
         raise Exception.Create('loaded already: ' + Path);
       if not FileExists(Path) then
         raise Exception.Create('no such file: ' + Path);
+      if SameText(ExtractFileExt(Path), '.fpl') then
+        raise Exception.Create('a design package: packages.install loads it');
       LoadIdePlugin(Path);
       { its menu items and buttons (made only for commands there are) }
       Shell.BuildMenu;

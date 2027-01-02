@@ -431,6 +431,7 @@ Reporting.Model.SReportBadCondition=Not of the form "condition => property:value
 Reporting.Model.SReportBadLink=Not of the form "column=column of the row above": %s
 Reporting.Model.SReportBadValue=Not a valid value: %s
 Reporting.Model.SReportBandPlace=A %s band cannot be here
+Reporting.Model.SReportColumnsDown=Only a top-level data band can have columnOrder down
 Reporting.Model.SReportDuplicate=The name is used twice: %s
 Reporting.Model.SReportFormBadValue=Not in the form "name=expression": %s
 Reporting.Model.SReportFormNoBand=The form %s has no band named %s
@@ -2551,6 +2552,12 @@ Data.Sql.Oracle.Connection.SOracleCommitFailedNoConnection=Oracle commit failed:
 Data.Sql.Oracle.Connection.SOracleRollbackFailedNoConnection=Oracle rollback failed: no connection.
 Data.Sql.Oracle.Connection.SOracleTransactionStartFailedNoConnection=Oracle transaction start failed: no connection.
 Vcl.Report.Design.SReportPreviewVerb=&Preview...
+Vcl.Report.Design.SReportImportVerb=&Import template...
+Vcl.Report.Design.SReportTemplateFilter=Report template (*.lumireport)|*.lumireport|All files (*.*)|*.*
+Vcl.Report.Design.SReportImportDone=The template was imported.
+Vcl.Report.Design.SReportNoDataSet=%s: there is no dataset of this name. Set it in DataSets.
+Vcl.Report.Design.SReportSampleShown=%s: there is no dataset of this name. The preview uses the sample data.
+Vcl.Report.Design.SReportFileBeside=%s: a file the template reads. Put it beside the program when you deploy.
 Vcl.Report.SReportExcelCaption=Excel workbook
 Vcl.Report.SReportExcelFilter=Excel workbooks (*.xlsx)|*.xlsx
 Reporting.Pdf.SPdfArchiveNoPassword=A PDF/A document cannot have a password or restrictions
@@ -3777,11 +3784,20 @@ Vcl.Db.Design.SCancel=Cancel
 Vcl.Db.Design.STemplate=Screen layout
 Vcl.Db.Design.STplGrid=List
 Vcl.Db.Design.STplForm=Input form
-Vcl.Db.Design.STplMasterDetail=Master-detail
+Vcl.Db.Design.STplListAbove=List above, inputs below
 Vcl.Db.Design.SNavigator=Data navigator on top
-Vcl.Db.Design.STwoColumns=Two columns of inputs
+Vcl.Db.Design.SInputColumns=Input columns
 Vcl.Db.Design.SNoCaptionStore=This data set has nowhere to keep names (no FieldLabels, no defined fields).
 Vcl.Db.Design.SPlaced=Placed %d fields on the form.
+Vcl.Db.Design.STplListBeside=List left, inputs right
+Vcl.Db.Design.STplTabs=Tabs (list / detail)
+Vcl.Db.Design.SUp=Move Up
+Vcl.Db.Design.SDown=Move Down
+Vcl.Db.Design.STabList=List
+Vcl.Db.Design.STabDetail=Detail
+Vcl.Db.Design.SPartInput=Inputs
+Vcl.Db.Design.SPartNavigator=Navigator
+Vcl.Db.Design.SModuleCaptions=The data set is in a data module, so the names are not kept there. The controls put on the form use them.
 
 Vcl.OleControl.Design.SOleProperties=Property pages...
 

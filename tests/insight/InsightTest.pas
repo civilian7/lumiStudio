@@ -4,8 +4,8 @@ program InsightTest;
   "ok   <name>" or "FAIL <name>: <detail>"; the exit code is the number of failures. }
 
 uses
-  SysUtils, Classes, System.IOUtils, System.Generics.Collections, Insight.Lexer, Insight.Outline, Insight.Scopes, Insight.Syntax,
-  System.JsonMapper, Insight.JsonTypes, Insight.SqlId, JsonSample;
+  SysUtils, Classes, System.IOUtils, System.Generics.Collections, Insight.Format, Insight.Lexer, Insight.Outline, Insight.Scopes, Insight.Syntax,
+  System.JsonMapper, Insight.JsonTypes, Insight.SqlId, Insight.PropertyWords, JsonSample;
 
 var
   Failures: Integer = 0;
@@ -173,6 +173,195 @@ begin
   end;
 end;
 
+{ the words of the null operators, the types of pattern variables, and which match closes with an end }
+procedure CheckNewSyntax;
+begin
+  var Words := '';
+  for var Token in Tokenize('A?.B ?? C?[1]; D ??= E') do
+    Words := Words + Token.Text + ' ';
+  { | marks the word; the lines before the empty one use it as a keyword }
+  var IsKeyword := True;
+  for var Marked in ['  |yield X;', '|yield (A + B) * 2;', '|yield [1, 2];', 'X := |match A of', 'return |match Shape of', 'var L := |autofree [1];',
+    'var L := |autofree TFoo.Create;', '|defer Close;', 'on E: EFoo |when E.Code = 1 do', '|lock Foo do', 'X := |match ''a'' of', '',
+    'Regex.|Match(S);', '|Match := 1;', 'if |Match then', '|Yield;', 'A := |Match + 1;', 'var |When: TDateTime;', 'X := |Match(A);', 'while |Lock and B do',
+    '// |match the name', 'S := ''|yield 1'';', 'FList.|Lock;', 'procedure |Yield;'] do
+    if Marked = '' then
+      IsKeyword := False
+    else
+      Check('keyword or name: ' + Marked, IsContextKeyword(Marked.Replace('|', ''), Pos('|', Marked)) = IsKeyword);
+  Check('null operators', Trim(Words) = 'A ? . B ?? C ? [ 1 ] ; D ??= E', Words);
+  var Lines: TArray<string> := ['procedure Q(A: TObject);', 'begin', '  if A is Vcl.Buttons.TButton var B then', '    B.Click;',
+    '  match A of', '    TList<Integer> var L: L.Clear;', '  end;', '  var N := 1;', '  Read(var M);', 'end;'];
+  var Found := '';
+  for var Local in RoutineLocals(Lines, 1, Length(Lines)) do
+    Found := Found + Local.Name + ':' + Local.TypeText + ' ';
+  Check('locals of type patterns', Trim(Found) = 'A:TObject B:Vcl.Buttons.TButton L:TList<Integer> N:', Found);
+  var Body := function(const AText: string): string
+    begin
+      Result := '';
+      for var Each in QuickSyntaxErrors('program A;'#10'begin'#10 + AText + #10'end.') do
+        Result := Result + Each.Message + ' ';
+    end;
+  for var Text in ['X := match A of 1: 2; _: 3; end;', 'X := match A of 1: 2; else 3;', 'X := Y + match A of clRed: 1; clBlue: if B then 1 else 2; end;',
+    'match A > 1: B; _: begin end; end;', 'match A of >= 1: B; TFoo var F when F.Ok: begin end; else C; end;', 'Match(1); if Match(A) then B;',
+    'for var Match in A do case B of 1: C; end;', 'F(match A of 1: 2; _: 3; end, 4);', 'F((case A of 1: 2; else 3; end));',
+    'X := A?.B ?? match C of 1: 2; _: D?[1]; end;'] do
+    Check('blocks: ' + Text, Body(Text) = '', Body(Text));
+  for var Text in ['F(X => X + 1);', 'F((A, B) => begin A := B; end, 1);', 'F := X => case X of 1: 2; else 3;', 'F(X => match X of 1: 2; _: 3; end);',
+    'F(() => try A except B);', 'try A; except on E: TA when E.Code in [1, 2] do B; on E: TB do begin end; end;', 'F(B := 1, A := X => X);'] do
+    Check('blocks: ' + Text, Body(Text) = '', Body(Text));
+  { where a lambda ends }
+  for var Text in ['X := A > 1 ? B : C;', 'case A of 1: B := C ? 1 : 2; 3: D; end;', 'match A of 1: B ? C : D; _: E; end;',
+    'F(X => X > 1 ? case X of 2: 1; else 3 : 4, 5);', 'X := A ? 1 : case X of 1: 2; else 3;', 'case A of 1: case B of 2: C; end; end;', 'if A is TFoo ? B : C then D;',
+    'F(() => { A; });', 'F(X => { if X then begin A; end; { } note } B; }, 1);'.Replace('{ } note }', '{ note }'), 'F := () => {};',
+    'F(X => { case X of 1: A; end; G(() => { B; }); });', 'F(X => begin G(() => { B; }); end);'] do
+    Check('blocks: ' + Text, Body(Text) = '', Body(Text));
+  for var Text in ['X => X > 1 ? A : B|, 1', 'X => X + 1|, 2', '(A, B) => F(A, B)|) + 1', 'X => begin if A then B; end|, 1', 'X => if A then B else C|; D', '() => X|',
+    'X => case X of 1: 2; else 3|) + 1', 'X => match X of 1: 2; _: 3; end|; A', 'X => Y => X + Y|; Z', 'X => X > 1| then', 'X => A[X, 1]|]',
+    'X => { A; B }|, 1', '() => { if A then begin B; end; F(Y => { C; }); }|) + 1', 'X => { case X of 1: A; end; }|; D'] do
+  begin
+    var Bar := Pos('|', Text);
+    var Tokens := Tokenize(Text.Replace('|', ' '));
+    var Arrow := LambdaArrow(Tokens, 0);
+    var Last := if Arrow > 0 then LambdaEnd(Tokens, Arrow) else 0;
+    Check('lambda: ' + Text, (Arrow > 0) and (LambdaStart(Tokens, Arrow) = 0) and (Tokens[Last].Offset + Length(Tokens[Last].Text) = Bar - 1),
+      Format('%d %d', [Arrow, Last]));
+  end;
+  { a brace is the body on the line of its arrow only, and never a directive }
+  Check('body brace', (Length(Tokenize('X => { A }')) = 6) and (Length(Tokenize('X =>'#10'{ A } B')) = 4) and
+    (Length(Tokenize('X => {$R+} B')) = 5) and (Length(Tokenize('{ A } B')) = 2), '');
+  Check('unclosed body', Body('F(() => { A; );') <> '', '');
+  { the braces are spaced and set in as begin and end are, the comments between them stay }
+  var Braces := FormatPascal('procedure Q;'#10'begin'#10'F(() => {'#10'A:=1; { a,b }'#10'if A then'#10'begin'#10'B(1,2);'#10'end;'#10'});'#10'C;'#10'end;');
+  Check('format braces', Trim(Braces.Replace(#13, '')) = 'procedure Q;'#10'begin'#10'  F(() => {'#10'    A := 1; { a,b }'#10'    if A then'#10'    begin'#10'      B(1, 2);'#10'    end;'#10'  });'#10'  C;'#10'end;', Braces);
+  Lines := ['procedure Q;', 'begin', '  F((A, B) => {', '    var C := A;', '  });', '  var D := 1;', 'end;'];
+  Found := '';
+  for var Local in RoutineLocals(Lines, 1, Length(Lines)) do
+    Found := Found + Local.Name + ' ';
+  Check('locals of braces', Found.Contains('A ') and Found.Contains('C ') and Found.Contains('D '), Found);
+  Lines := ['procedure Q;', 'begin', '  var F := 1;', '  A.Where(P => P.B).Map((X, _) => X);', '  F(P, (1));', 'end;'];
+  Found := '';
+  for var Local in RoutineLocals(Lines, 1, Length(Lines)) do
+    Found := Found + Format('%s:%d,%d ', [Local.Name, Local.Line, Local.Column]);
+  Check('locals of lambdas', Found = 'F:3,7 P:4,11 X:4,26 _:4,29 ', Found);
+  { nullable types }
+  Lines := ['function Q(const A: Integer?; B: TList<string?> = nil; C: Integer? = 5): TPoint?;', 'var', '  D, E: System.Integer?;',
+    'begin', '  var F: TArray<Integer?> := nil;', '  var G: string?;', '  for var H: Integer? in F do;', 'end;'];
+  Found := '';
+  for var Local in RoutineLocals(Lines, 1, Length(Lines)) do
+    Found := Found + Local.Name + ':' + Local.TypeText + ' ';
+  Check('locals of nullable types', Trim(Found) =
+    'A:Integer? B:TList<string?> C:Integer? D:System.Integer? E:System.Integer? F:TArray<Integer?> G:string? H:Integer?', Found);
+  for var Text in ['var A: Integer? := nil; A := Integer?(5);', 'var A: TArray<Integer?> := [1, nil];', 'if A.Value > B ?? 0 then C;',
+    'F(A => A ?? 0);', 'X := if A then nil else 5;'] do
+    Check('blocks: ' + Text, Body(Text) = '', Body(Text));
+  var Nullables := ParseOutline('unit U;'#10'interface'#10'type'#10'  TA = record'#10'    X: Integer?;'#10'    function G(A: Integer?): TPoint?;'#10 +
+      '    property Y: Integer? read X;'#10'  end;'#10'  TB = string?;'#10'var'#10'  V: TA?;'#10'implementation'#10'end.');
+  try
+    var Node := Nullables.FindType('TA');
+    Check('outline of nullable types', Assigned(Node) and (Node.Count = 3) and (Node[0].Detail = 'Integer?') and
+      (Node[1].Detail = '(A: Integer?): TPoint?') and (Node[2].Detail = 'Integer?') and Assigned(Nullables.FindType('TB')),
+      if Assigned(Node) and (Node.Count = 3) then Node[0].Detail + ' / ' + Node[1].Detail + ' / ' + Node[2].Detail else '');
+  finally
+    Nullables.Free;
+  end;
+  Check('blocks: a match without its end', Body('match A of 1: B;') <> '');
+
+  { members of a value, members of a pattern, expression bodies, iterators }
+  for var Text in ['A := TFoo.Create(Self) with (B := 1, C.D := 2, E(3), F := () => { G; });', 'X := if A is TFoo (B: > 1, C: var D) var E then D else 0;',
+    'match A of TFoo (B: 1..3): C; (D: 1, E: 2) when F: G; else H; end;', 'try A; except on B, C do D; on E: F, G do H; end;',
+    'X := try A except on B, C do 1; on E: F do 2; else 3; Y;', 'X := try A except B; Y;', 'L := [0, ..A, 9]; M := A[1..^2] + A[^1];', 'D := [''a'': 1];',
+    'yield match A of 1: B; else C; D;', 'yield case A of 1: B; else C; D;'] do
+    Check('blocks: ' + Text, Body(Text) = '', Body(Text));
+  for var Text in ['X => try A except 0|, 1', 'X => A with (B := X, C := 2)|, 1', 'X => X is TFoo (B: 1, C: 2)|) + 1'] do
+  begin
+    var Bar := Pos('|', Text);
+    var Tokens := Tokenize(Text.Replace('|', ' '));
+    var Last := LambdaEnd(Tokens, LambdaArrow(Tokens, 0));
+    Check('lambda: ' + Text, Tokens[Last].Offset + Length(Tokens[Last].Text) = Bar - 1, IntToStr(Last));
+  end;
+  var Source := 'unit U;'#10'interface'#10'function A: Integer;'#10'implementation'#10'function A: Integer => 1;'#10 +
+    'function TFoo.B(X: Integer): TFunc<Integer, Integer> => Y => X + Y;'#10'procedure C(const S: string) => try D(S); finally E; end;'#10 +
+    'constructor TFoo.Create => FItems := TList.Create;'#10'procedure F(X: Integer) => case X of 1: D; else E; end;'#10 +
+    'function G: Integer => try D except on E1, E2 do 1; on E: E3 do 2; else 3;'#10'operator =(const A, B: TFoo): Boolean => A.X = B.X;'#10 +
+    'function H: Integer;'#10'  function I: Integer => 2;'#10'begin'#10'  Result := try I except 0;'#10'end;'#10'procedure J => { D; E; };'#10'function K: Integer => 5;'#10'end.';
+  Check('blocks: expression bodies', Length(QuickSyntaxErrors(Source)) = 0, if Length(QuickSyntaxErrors(Source)) > 0 then QuickSyntaxErrors(Source)[0].Message else '');
+  var Bodies := ParseOutline(Source);
+  try
+    Found := '';
+    for var I := 0 to Bodies.Root.Count - 1 do
+      if Bodies.Root[I].Kind = okRoutine then
+        Found := Found + Format('%s%s:%d-%d ', [Bodies.Root[I].Name, Bodies.Root[I].Detail, Bodies.Root[I].Line, Bodies.Root[I].EndLine]);
+    Check('outline of expression bodies', Trim(Found) = 'A: Integer:3-3 A: Integer:5-5 TFoo.B(X: Integer): TFunc<Integer, Integer>:6-6 ' +
+      'C(const S: string):7-7 TFoo.Create:8-8 F(X: Integer):9-9 G: Integer:10-10 (const A, B: TFoo): Boolean:11-11 H: Integer:12-16 J:17-17 K: Integer:18-18', Found);
+  finally
+    Bodies.Free;
+  end;
+  Lines := ['function Q(A: TObject): Integer => match A of', '  TFoo (N: var X, M: 1) var F: X;', '  (L: var Z) when Z > 1: Z;', '  else B(Y => Y + 1);'];
+  Found := '';
+  for var Local in RoutineLocals(Lines, 1, Length(Lines)) do
+    Found := Found + Local.Name + ':' + Local.TypeText + ' ';
+  Check('locals of patterns', Trim(Found) = 'A:TObject X: F:TFoo Z: Y:', Found);
+  var Plain := 'function A: Integer => try B except C;'#13#10#13#10'procedure D =>'#13#10'  try'#13#10'    E;'#13#10'  finally'#13#10'    F;'#13#10'  end;'#13#10#13#10 +
+    'procedure G;'#13#10'begin'#13#10'  X := try B except C;'#13#10'  P with (Q := 1, R := 2);'#13#10'  L := [0, ..A];'#13#10'  yield A[^1];'#13#10'end;'#13#10;
+  Check('format of expression bodies', FormatPascal(Plain) = Plain, FormatPascal(Plain));
+
+  { fields with an initial value and the properties named after them }
+  var ClassText := 'unit A;'#10'interface'#10'type'#10'  TA = class'#10'  private'#10'    FAge: Integer := 0;'#10'    FA, FB: string = ''x = y'';'#10 +
+    '    FList: TList<Integer>;'#10'  public'#10'    property Age;'#10'    property B write SetB;'#10'    property List; readonly;'#10 +
+    '    property Align;'#10'    property A; override;'#10'    property Port: Integer = 80;'#10'  end;'#10'implementation'#10'end.';
+  var Members := '';
+  var Outline := ParseOutline(ClassText);
+  try
+    for var Node in Outline.Types do
+      for var I := 0 to Node.Count - 1 do
+        Members := Members + Node[I].Name + ':' + Node[I].Detail + ' ';
+  finally
+    Outline.Free;
+  end;
+  Check('short properties', Members =
+    'FAge:Integer FA:string FB:string FList:TList<Integer> Age:Integer B:string List:TList<Integer> Align: A: Port:Integer ', Members);
+  var Errors := '';
+  for var Each in QuickSyntaxErrors(ClassText) do
+    Errors := Errors + Each.Message + ' ';
+  Check('short properties: no syntax errors', Errors = '', Errors);
+end;
+
+{ the words offered inside a property's declaration, the caret at the | }
+procedure CheckPropertyWords;
+const
+  Head = 'unit A;'#10'interface'#10'type'#10'  TA = class'#10'  private'#10'    FAge: Integer := 0;'#10'    FOpen: Boolean;'#10 +
+    '    function IsAgeStored: Boolean;'#10'    function Has(A: Integer): Boolean;'#10'  public'#10'    property Other: Integer;'#10;
+  Tail = #10'    procedure P;'#10'  end;'#10'implementation'#10'end.';
+
+  function Offered(const ALine: string): string;
+  begin
+    var Place: TPropertyWordsPlace;
+    var TypeName: string;
+    Result := '';
+    for var Each in PropertyWords(Head + ALine.Replace('|', '') + Tail, 11, Pos('|', ALine) - 1, Place, TypeName) do
+      Result := Result + Each.Split(['|'])[0] + ' ';
+    if Place = pwValues then
+      Result := Result + '<' + TypeName + '>';
+  end;
+
+begin
+  for var Each in [
+    'property Age |=read write stored default nodefault ', 'property Age d|=read write stored default nodefault ',
+    'property Age: Integer |=read write stored default nodefault ', 'property Age: TList<Integer> |=read write stored default nodefault ',
+    'property Age: Integer read FAge |=write stored default nodefault ', 'property Age: Integer read FAge write FAge st|=stored default nodefault ',
+    'property Age stored IsAgeStored |=default nodefault ', 'property Age default 5 |=',
+    'property Age stored |=IsAgeStored FOpen False True ', 'property Open stored I|=FOpen IsAgeStored False True ',
+    'property Age default |=<Integer>', 'property Open default |=True False <Boolean>', 'property Kind: TKind default k|=<TKind>',
+    'property Age; |=readonly writeonly override ', 'property Age: Integer; |=readonly writeonly ', 'property Age read GetAge; o|=override ', 'property Age: Integer read FAge; |=', 'property Items[I: Integer]: T read Get; |=default ',
+    'property Items[I: Integer]: T |=read write stored ', 'property |=', 'property A|=', 'property Age: |=', 'property Age: Integer read |=',
+    'property Items[I: Integer; |=', 'property Age: Sys.|=', 'procedure Q; |=', '|='] do
+  begin
+    var Parts := Each.Split(['=']);
+    Check('property words: ' + Parts[0], Offered('    ' + Parts[0]) = Parts[1], Offered('    ' + Parts[0]));
+  end;
+end;
+
 procedure CheckScopes;
 const
   Head = 'unit S;'#10'interface'#10'var X: Integer;'#10'procedure P(X: Integer);'#10'implementation'#10;
@@ -189,6 +378,9 @@ begin
     '  begin'#10'    var X := 2;'#10'    B(X);'#10'  end;'#10'  B(X);'#10'end;', '10>10 11>10 15>15 16>15 18>0');
   Expect('for', 'procedure Q;'#10'begin'#10'  for var X := 0 to 3 do'#10'    if A then B(X) else C(X);'#10'  B(X);'#10 +
     '  if A then'#10'    for var X in L do B(X)'#10'  else'#10'    B(X);'#10'end;', '8>8 9>8 9>8 10>0 12>12 12>12 14>0');
+  Expect('expression body', 'procedure P(X: Integer) => B(X);'#10'function Q: T => X;'#10'procedure R(X: T) => C(X, Y => X);', '6>6 6>6 7>0 8>8 8>8 8>8');
+  Expect('members', 'procedure Q;'#10'var'#10'  X: Integer;'#10'begin'#10'  P with (X := X, X.Y := 1, X(2));'#10'  if A is TFoo (X: 1, B: var X) then'#10 +
+    '    C(X);'#10'  C(X);'#10'end;', '8>8 10>0 10>8 10>0 10>0 11>0 11>11 12>11 13>8');
   Expect('nested routine', 'procedure Q;'#10'var X: Integer;'#10'  procedure N(X: string);'#10'  begin'#10'    B(X);'#10'  end;'#10 +
     '  function M: Integer;'#10'  begin'#10'    Result := X;'#10'  end;'#10'begin'#10'  B(X);'#10'end;', '7>7 8>8 10>8 14>7 17>7');
   Expect('anonymous method', 'procedure Q;'#10'begin'#10'  var X := 1;'#10'  Run(procedure(X: Integer)'#10'    begin'#10'      B(X);'#10 +
@@ -205,6 +397,16 @@ begin
     'var'#10'  R: record case Integer of 0: (L: X); end;'#10'begin'#10'  B(X(R));'#10'end;', '8>8 10>8 12>8 14>8');
   Expect('initialization', 'procedure Q; forward;'#10'procedure Q;'#10'begin'#10'end;'#10'initialization'#10'  var X := 1;'#10'  B(X);'#10 +
     'finalization'#10'  B(X);', '11>11 12>11 14>0');
+  Expect('type patterns', 'procedure Q;'#10'begin'#10'  if A is TB var X then'#10'    B(X)'#10'  else if A is TC var X then'#10'    B(X)'#10 +
+    '  else'#10'    B(X);'#10'  B(X);'#10'  match A of'#10'    TB var X when X.Ok: B(X);'#10'    TC var X: B(X);'#10'    _: B(X);'#10'  end;'#10 +
+    '  B(X);'#10'end;', '8>8 9>8 10>10 11>10 13>10 14>0 16>16 16>16 16>16 17>17 17>17 18>0 20>0');
+  Expect('lambdas', 'procedure Q;'#10'begin'#10'  var X := 1;'#10'  F(X => X + 1, X);'#10'  F((A, X) =>'#10'    begin'#10'      B(X);'#10 +
+    '    end, X);'#10'  F(A => X,'#10'    X => G(X => X,'#10'      X));'#10'end;', '8>8 9>9 9>9 9>8 10>10 12>10 13>8 14>8 15>15 15>15 15>15 16>15');
+  Expect('named arguments, when', 'procedure Q(X: Integer);'#10'begin'#10'  F(X := 1, Y := X);'#10'  X := 2;'#10'  try'#10'  except'#10 +
+    '    on X: TA when X.Code = 1 do B(X);'#10'    on E: TB do B(X);'#10'  end;'#10'end;',
+    '6>6 8>0 8>6 9>6 12>12 12>12 12>12 13>6');
+  Expect('match with an end', 'procedure Q;'#10'begin'#10'  var X := match A of'#10'    1: 2;'#10'    _: 3;'#10'  end;'#10'  B(X);'#10 +
+    '  Y := match A of 1: X; else X;'#10'  B(X);'#10'end;', '8>8 12>8 13>8 13>8 14>8');
 
   var Tokens := Tokenize(Head + 'procedure P(X: Integer);'#10'begin'#10'  B(X);'#10'end;'#10'end.');
   var Outline := ParseOutline(Head + 'procedure P(X: Integer);'#10'begin'#10'  B(X);'#10'end;'#10'end.');
@@ -466,6 +668,143 @@ begin
   Check('one within a branch not taken', Taken('{$IFDEF LINUX}{$IF DEFINED(WINDOWS)} a {$ELSE} b {$ENDIF} c {$ELSE} d {$ENDIF}') = 'd');
 end;
 
+{ the strings with values in braces: where they end, what is in them, and that the formatter leaves them as they are }
+procedure TestInterpolated;
+const
+  { each is one string of a program that compiles }
+  Strings: array[0..23] of string = ('$''a {B} c''', '$''{F(''a,b'')}''', '$''{F(''k:=v'',A,B)}''', '$''{F(''{'')}''',
+    '$''{Url.Replace(''http://'','''')}''', '$''It''''s {''it''''s''} {{ }} ''''{A}''''''', '$''in {$''in {A:000} {''q}''} }}''} out''',
+    '$''{Now:yyyy''-''mm}''', '$''{Now:"it''s" yyyy}''', '$''{A > 3 ? ''x:y'' : ''z}''}''', '$''{A > 3 ? A : B:000}''',
+    '$''{case A of 5: ''five''; else ''other''}''', '$''{(case A of 5: 7; else 8):000}''', '$''{Run(() => { Result := 3; })}''',
+    '$''{if A > 3 then ''p'' else ''q''}''', '$''{match A of 5: ''m''; else ''n''}''', '$''{A { a comment with '' } + B (* '' *)}''',
+    '$''{A // '' }'#10'    + B} b''', '$''{A'#10'    + F(1,2)}''', '$''{A}{B}''', '$''''', '$''{F(Name:=''a,b'')}''',
+    '$''{try F except on E: Exception do ''x,y''}''', '$''{A?.B}, {C ?? D:000}''');
+begin
+  for var Text in Strings do
+  begin
+    var Name := Text.Replace(#10, '|');
+    var Tokens := Tokenize('X := ' + Text + '; // '' }');
+    Check('interpolated: one token ' + Name, (Length(Tokens) = 5) and (Tokens[2].Text = Text) and (Tokens[2].Kind = tkString),
+      if Length(Tokens) > 2 then Tokens[2].Text else '');
+    var Source := 'program P;'#10#10'begin'#10'  X := ' + Text + ';'#10'  Y(1, 2);'#10'end.'#10;
+    var Errors := QuickSyntaxErrors(Source);
+    Check('interpolated: no syntax error ' + Name, Errors = nil, if Errors <> nil then Errors[0].Message else '');
+    var Formatted := FormatPascal(Source.Replace('Y(1, 2)', 'Y(1,2)')).Replace(#13#10, #10);
+    Check('interpolated: formatted ' + Name, Formatted = Source, Formatted);
+  end;
+  Check('a changed string is changed code', not SameTokens('X := $''{F(''a,b'')}'';', 'X := $''{F(''a, b'')}'';'));
+
+  { one being typed takes no more than another string without its end }
+  var Typed := ParseOutline('unit U;'#10'interface'#10'implementation'#10'procedure A;'#10'begin'#10'  X := $''a {'#10'end;'#10 +
+    'procedure B;'#10'begin'#10'  Y := $''b {C}''; { } }'#10'end;'#10'end.');
+  try
+    Check('interpolated: without its end', KindsOf(Typed.Root) = 'A B', KindsOf(Typed.Root));
+  finally
+    Typed.Free;
+  end;
+  var Errors := QuickSyntaxErrors('program P;'#10'begin'#10'  X := $''a {B'';'#10'end.');
+  Check('interpolated: not closed', (Length(Errors) = 1) and (Errors[0].Line = 3) and Errors[0].Message.StartsWith('string'),
+    Length(Errors).ToString);
+  { endless nesting ends }
+  var Deep := '';
+  for var I := 1 to 20000 do
+    Deep := Deep + '$''{';
+  Check('interpolated: nested without an end', Tokenize(Deep) <> nil);
+{$IFNDEF OLDREADER}
+  { the parts, each at its place }
+  const Whole = 'X := $''a {Name} {{ {F(''}'', $''{Inner:0.0}'')}''; Y';
+  var Parts := '';
+  var InPlace := True;
+  for var Token in Tokenize(Whole, True) do
+  begin
+    if Token.Kind = tkEnd then
+      Break;
+    Parts := Parts + Token.Text + '|';
+    var There := Copy(Whole, Token.Offset + 1, Length(Token.Text));
+    InPlace := InPlace and (Token.Column = Token.Offset + 1) and ((There = Token.Text) or (There = '{') and (Token.Text = '(') or
+      (There = '}') and (Token.Text = ')'));
+  end;
+  Check('interpolated: its parts', Parts = 'X|:=|$''a |(|Name|)| {{ |(|F|(|''}''|,|$''|(|Inner|:0.0|)|''|)|)|''|;|Y|', Parts);
+  Check('interpolated: the places of its parts', InPlace);
+  var Lines := Tokenize('X := $''{A'#10'  + B} c'' + D', True);
+  Check('interpolated: parts over lines', (Lines[6].Text = 'B') and (Lines[6].Line = 2) and (Lines[6].Column = 5) and
+    (Lines[10].Text = 'D') and (Lines[10].Line = 2) and (Lines[10].Column = 13), Lines[6].Text + Lines[10].Text);
+
+  Check('blocks closed', BlocksClosed('unit U;'#10'interface'#10'type'#10'  EOne = class(Exception);'#10'  TBox<T: record> = class'#10 +
+    '  end;'#10'implementation'#10'function F: Integer;'#10'begin'#10'  Result := if A then B else try C except 1;'#10 +
+    '  Result := case A of 1: 2; else 3;'#10'end;'#10'end.'));
+  Check('blocks closed: one is not', not BlocksClosed('unit U;'#10'interface'#10'implementation'#10'procedure P;'#10'begin'#10 +
+    '  if A then'#10'  begin'#10'end;'#10'end.'));
+  Check('blocks closed: an end too many leaves none open', BlocksClosed('program P;'#10'begin'#10'end;'#10'end;'#10'end.'));
+{$ENDIF}
+end;
+
+{ sources that compile and were once told as mistakes: expressions with no end in a branch, types }
+procedure TestBlocks;
+begin
+  var InBody := procedure(const AStatements: string)
+    begin
+      var Source := 'program P;'#10'begin'#10'  ' + AStatements + #10'end.';
+      var Errors := QuickSyntaxErrors(Source);
+      Check('blocks: ' + AStatements, Errors = nil, if Errors <> nil then Format('%d %s', [Errors[0].Line, Errors[0].Message]) else '');
+    end;
+  InBody('X := if A then B else case C of 1: 2; else 3;');
+  InBody('X := if A then case C of 1: 2; else 3 else 4;');
+  InBody('X := if A then B else if D then 1 else case C of 1: 2; else 3;');
+  InBody('X := if A then B else try C except D;');
+  InBody('X := if A then try C except D else 1;');
+  InBody('X := case A of 1: case B of 1: 2; else 3; else 4;');
+  InBody('X := case A of 1: 2; else case B of 1: 2; else 3;');
+  InBody('X := try A except case B of 1: 2; else 3;');
+  InBody('F(if A then B else case C of 1: 2; else 3);');
+  { statements with their own end, in the same places }
+  InBody('if A then B else case C of 1: D; else E; end;');
+  InBody('if A then case C of 1: D; end else if B then case C of 1: D; end else case C of 1: D; else E; end;');
+  InBody('if A then X := 1 else try B; finally C; end;');
+  InBody('case A of 1: case B of 1: C; end; 2: try D; except E; end; else case B of 1: C; end; end;');
+  InBody('if A then X := case C of 1: 2; else 3 else case C of 1: D; end;');
+  InBody('try case A of 1: B; end; finally C; end;');
+  InBody('X := 1; Union := 2; if Union = 3 then Union.Go;');
+  for var Heading in ['program $(Name);', 'program A.B;', 'program P(Input, Output);', '{$APPTYPE GUI}'#10'program A.B;', 'Typed program P;', 'type'#10'  TA = class'#10'  end;'#10'var'#10'  A: TA;'] do
+  begin
+    var Errors := QuickSyntaxErrors(Heading + #10'begin'#10'  Go;'#10'end.');
+    Check('blocks: ' + Heading, Errors = nil, if Errors <> nil then Errors[0].Message else '');
+  end;
+
+  const Types = 'unit U;'#10#10'interface'#10#10'type'#10'  TBox<T: record> = class'#10'    Value: T;'#10'  end;'#10#10 +
+    '  TTwo<T: record; U: class> = class'#10'  end;'#10#10'  TPair<A>=class'#10'    Left: A;'#10'  end;'#10#10 +
+    '  TSealed = class sealed(TObject)'#10'  end;'#10#10'  TMixed = record'#10'    Kind: Integer;'#10'    union'#10 +
+    '      Whole: Cardinal;'#10'      record'#10'        Low, High: Word;'#10'      end;'#10'    end;'#10'    Last: Byte;'#10'  end;'#10#10 +
+    'implementation'#10#10'procedure Go;'#10'begin'#10'  A;'#10'end;'#10#10'end.'#10;
+  var Errors := QuickSyntaxErrors(Types);
+  Check('blocks: types', Errors = nil, if Errors <> nil then Format('%d %s', [Errors[0].Line, Errors[0].Message]) else '');
+  var Formatted := FormatPascal(Types).Replace(#13#10, #10);
+  Check('blocks: types formatted', Formatted = Types, Formatted);
+  var Outline := ParseOutline(Types);
+  try
+    var Found := '';
+    for var Node in Outline.Types do
+      Found := Found + Node.Name + '(' + KindsOf(Node) + ')';
+    Check('outline: type parameters, union', Found = 'TBox<T:record>(Value)TTwo<T:record;U:class>()TPair<A>(Left)TSealed()TMixed(Kind Whole Low High Last)', Found);
+  finally
+    Outline.Free;
+  end;
+  { the last field without its semicolon }
+  Outline := ParseOutline('unit U; interface type TOne = record A: Integer; B: Integer end; TTwo = record C: Integer; end; ' +
+    'TThree = record case Integer of 0: (D: Byte) end; TFour = class E: Byte end; implementation end.');
+  try
+    var Found := '';
+    for var Node in Outline.Types do
+      Found := Found + Node.Name + '(' + KindsOf(Node) + ')';
+    Check('outline: a last field without a semicolon', Found = 'TOne(A B)TTwo(C)TThree(D)TFour(E)', Found);
+  finally
+    Outline.Free;
+  end;
+  { a comparison stays one }
+  var Tokens := Tokenize('if A>=B then');
+  Check('lexer: >=', Tokens[2].Text = '>=', Tokens[2].Text);
+end;
+
 begin
   TestActiveBranches;
   if (ParamCount = 2) and (ParamStr(1) = '--scopes') then
@@ -543,6 +882,8 @@ begin
     var Store := Outline.FindType('IStore');
     Check('interface', Assigned(Store) and (Store.Kind = okInterface) and (KindsOf(Store) = 'Count'), '');
     var List := Outline.FindType('TList<T>');
+    Check('generic by its name', (Outline.FindDeclared('TList') = List) and (Outline.FindDeclared('tlist<Integer>') = List) and
+      (Outline.FindDeclared('TList<K, V>') = nil) and (Outline.FindType('TList') = nil), 'FindDeclared');
     Check('generic class', Assigned(List) and (KindsOf(List) = 'Add'), '');
     var Declarations := '';
     var Routines := '';
@@ -618,6 +959,10 @@ begin
   finally
     Big.Free;
   end;
+  CheckNewSyntax;
+  TestInterpolated;
+  TestBlocks;
+  CheckPropertyWords;
   CheckScopes;
   CheckJsonTypes;
   CheckSqlId;

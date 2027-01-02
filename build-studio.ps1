@@ -221,6 +221,22 @@ function Install-RuntimeData([string]$Dir) {
   Copy-Changed (Join-Path $Root 'source\ide\data\projects') (Join-Path $Dir 'data\projects')
   # the object repository's items (a folder each, its item.json)
   Copy-Changed (Join-Path $Root 'source\ide\data\repository') (Join-Path $Dir 'data\repository')
+  # what AGENTS.md of a new project says, and what to do about each diagnostic
+  Copy-Changed (Join-Path $Root 'source\ide\data\agents') (Join-Path $Dir 'data\agents')
+  Copy-Item (Join-Path $Root 'source\ide\data\advice.json') (Join-Path $Dir 'data\advice.json') -Force
+  # the project tree's icons and the component name prefixes
+  Copy-Item (Join-Path $Root 'source\ide\data\icons.json') (Join-Path $Dir 'data\icons.json') -Force
+  Copy-Item (Join-Path $Root 'source\ide\data\naming.json') (Join-Path $Dir 'data\naming.json') -Force
+  # which highlighter a file's extension gets
+  Copy-Item (Join-Path $Root 'source\ide\data\filetypes.json') (Join-Path $Dir 'data\filetypes.json') -Force
+  # the Figma plugin that reads what Export to Figma writes
+  Copy-Changed (Join-Path $Root 'source\ide\data\figma') (Join-Path $Dir 'data\figma')
+  # the installer script lumi package fills in
+  Copy-Changed (Join-Path $Root 'source\ide\data\installer') (Join-Path $Dir 'data\installer')
+  # the keymaps Tools > Options offers beside Delphi's
+  Copy-Changed (Join-Path $Root 'source\ide\data\keymaps') (Join-Path $Dir 'data\keymaps')
+  # the looks an application can take (lumi style, File > New)
+  Copy-Changed (Join-Path $Root 'source\ide\data\styles') (Join-Path $Dir 'data\styles')
   # lumi migrate's rules
   Copy-Changed (Join-Path $Root 'source\ide\data\migrate') (Join-Path $Dir 'data\migrate')
   # the words of the Korean screens (lumi terms, the language editor)
@@ -319,6 +335,26 @@ if ($Studio) {
   }
   Copy-Item (Join-Path $Root 'tools\lumiicons\out\lumiIcons.exe') $Bin -Force
   Install-RuntimeData $Bin
+  # the experts (source\Experts\README.md): each folder there with a project of its own name, into bin\experts\<name>,
+  # its texts beside it. One more folder is one more expert
+  if ($Packages) {
+    $expertsOut = Join-Path $Bin 'experts'
+    $experts = @(Get-ChildItem (Join-Path $Root 'source\Experts') -Directory | Where-Object { Test-Path (Join-Path $_.FullName "$($_.Name).lumiproj") })
+    $failed = @($experts | ForEach-Object -ThrottleLimit 4 -Parallel {
+      $log = & (Join-Path $using:Root 'bin\lumi.exe') build (Join-Path $_.FullName "$($_.Name).lumiproj") 2>&1 | ForEach-Object { "$_" }
+      if ($LASTEXITCODE -ne 0) { "$($_.Name):"; $log | Select-String 'error|fatal' | Select-Object -First 10 | ForEach-Object { "  $_" } }
+    })
+    if ($failed) { $failed; throw 'an expert did not build' }
+    foreach ($expert in $experts) {
+      $to = Join-Path $expertsOut $expert.Name
+      New-Item -ItemType Directory -Force $to | Out-Null
+      Copy-Item (Join-Path $Root "out\experts\$($expert.Name)\$($expert.Name).fpl") $to -Force
+      if (Test-Path (Join-Path $expert.FullName 'lang')) { Copy-Changed (Join-Path $expert.FullName 'lang') (Join-Path $to 'lang') }
+    }
+    # one that is not made here: someone's own, or its source is gone. The IDE loads it all the same
+    Get-ChildItem $expertsOut -Directory -ErrorAction Ignore | Where-Object { $experts.Name -notcontains $_.Name } |
+      ForEach-Object { "experts: bin\experts\$($_.Name) is not made by this build" }
+  }
   # the help's pages (Help Documents). They need a connection the first time: without one the IDE is built all the same
   try { & (Join-Path $Root 'build-help.ps1') } catch { "help: not made - $_" }
   "built: $StudioExe"

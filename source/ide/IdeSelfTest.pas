@@ -22,7 +22,7 @@ uses
   System.SysUtils, System.Classes, System.IOUtils, System.Math, System.TypInfo, System.StrUtils, System.UITypes, System.Async,
   Winapi.Windows, Winapi.Imm, Winapi.ActiveX, Winapi.ShellAPI, Win32.System.Threading, Win32.UI.WindowsAndMessaging, Winapi.Messages, Vcl.WinForms, Vcl.WinControls,
   Vcl.Graphics, Vcl.Direct2D, Vcl.Commands, Vcl.Jobs, Vcl.Styles, Vcl.Base.Graphics, Vcl.Base.Forms, Vcl.Base.StdCtrls, Vcl.Base.ExtCtrls, Vcl.FormFile, Vcl.FormFile.Design, Vcl.Designer, Vcl.Timers, Vcl.CommandServer,
-  System.Json, Net.Http.Proxy, Net.Http.Server, Net.Http.Exchange, Net.HttpRequest, Net.ApiClient.Model, IdeApiClientPages, Vcl.Shell.DragFiles, Vcl.MarkdownViewer, Vcl.TreeView, Vcl.ListBox, Vcl.PageControl, Vcl.Dock.TabControl, Vcl.Dock.Panel, Vcl.Dock.Splitter, Vcl.Dock.Host, Vcl.Dock.Types, Vcl.Dock.AutoHide, Vcl.GridPanel, Vcl.Edit, Vcl.Buttons, Vcl.Labels, Vcl.HintWindow,
+  System.Json, Net.Http.Proxy, Net.Http.Server, Net.Http.Exchange, Net.HttpRequest, Vcl.Shell.DragFiles, Vcl.MarkdownViewer, Vcl.TreeView, Vcl.ListBox, Vcl.PageControl, Vcl.Dock.TabControl, Vcl.Dock.Panel, Vcl.Dock.Splitter, Vcl.Dock.Host, Vcl.Dock.Types, Vcl.Dock.AutoHide, Vcl.GridPanel, Vcl.Edit, Vcl.Buttons, Vcl.Labels, Vcl.HintWindow,
   IdeLanguageTexts, IdeModelViewer, Insight.Format, LumiFormat, Insight.Metrics, Insight.Outline, Insight.Flow, Vcl.Inspector, Vcl.Inspector.Types, Vcl.Inspector.Editors, Vcl.Inspector.Dialogs, System.Lang, Vcl.Themes, Vcl.Bar, Vcl.ToolButton, Vcl.ActionList, Vcl.DataControls, Vcl.MemTable, Vcl.TextEditor.CodeEditor, Vcl.TextEditor.DiffViewer,
   Vcl.TextEditor.StickyScroll, Vcl.TextEditor.Types, Vcl.TextEditor.Utils, Vcl.TextEditor.KeyCommands,
   Vcl.TextEditor.SQL, Vcl.TextEditor.SQL.Editor, Vcl.InputDialog, Vcl.Bar.Popup,
@@ -31,7 +31,7 @@ uses
   Vcl.Panel, Vcl.ListView, Vcl.RadioGroup, Vcl.TabControl, Vcl.CheckControls, System.RipGrep,
   IdeToolPalette, IdeDesignArea, IdeStrings, IdeDebugger, IdeMenus, IdeDelphiSettings, IdeTypes, IdeOptions, IdeRun,
   Vcl.Events, IdePackageEditor, LumiPackageText, IdeApiDefs, IdeFormSearch, IdeStructSearch, IdeSpell, IdeHeapSnapshots, IdeFormDesigner, System.Log, System.Log.Relay, System.ExceptionReport, System.Process,
-  System.Inspector.Attributes, Vcl.Inspector.Rtti, IdeElevation, IdeHelp, LumiProjectFile, System.FileAssoc, IdeSettings, IdeToolPaths, Vcl.Color, IdeThemes, IdeThemeEditor, IdeThemeStrings, IdeStatusLine, IdeRepository, IdePhrases, Insight.Terms, IdeTermFix, Insight.TermFix, IdeNewProject, System.Diagnostics, Insight.Tests, IdeTests, IdeStandardActions;
+  System.Inspector.Attributes, Vcl.Inspector.Rtti, IdeElevation, IdeHelp, LumiProjectFile, System.FileAssoc, IdeSettings, IdeToolPaths, Vcl.Color, IdeThemes, IdeThemeEditor, IdeThemeStrings, IdeStatusLine, IdeRepository, IdeNewDialog, IdePhrases, Insight.Terms, IdeTermFix, Insight.TermFix, IdeNewProject, System.Diagnostics, Insight.Tests, IdeTests, IdeStandardActions;
 {$ENDREGION}
 
 type
@@ -142,6 +142,24 @@ begin
     'type' + #10 + '  TShape = class' + #10 + '    procedure Draw;' + #10 + '  end;' + #10#10 + 'function Area: Integer;' + #10#10 +
     'implementation' + #10#10 + 'procedure TShape.Draw;' + #10 + 'begin' + #10 + 'end;' + #10#10 + 'function Area: Integer;' + #10 +
     'begin' + #10 + '  Result := 1;' + #10 + 'end;' + #10#10 + 'end.' + #10;
+end;
+
+{ AEditor colors the character AChar (1-based) of the line ALine (0-based) as a block comment }
+function IsCommentAt(AEditor: TCodeEditor; ALine, AChar: Integer): Boolean;
+begin
+  Result := False;
+  var Highlighter := AEditor.Highlighter;
+  Highlighter.ResetRange;
+  for var I := 0 to ALine do
+  begin
+    Highlighter.SetLine(AEditor.Lines[I]);
+    while not Highlighter.EndOfLine do
+    begin
+      if (I = ALine) and (Highlighter.TokenPosition < AChar) then
+        Result := Highlighter.TokenType = ttBlockComment;
+      Highlighter.Next;
+    end;
+  end;
 end;
 
 { the messages waiting, and a paint: some places are only known once a control is painted (a bar's buttons, a table's
@@ -1181,7 +1199,7 @@ begin
     for var Item in Shipped do
       if Item.Own or (Item.Description = '') then
         Problems := Problems + ' ' + Item.Name;
-    Check('repository: the IDE''s items', (Length(Shipped) = 4) and (Problems = ''), IntToStr(Length(Shipped)) + Problems);
+    Check('repository: the IDE''s items', (Length(Shipped) = 7) and (Problems = ''), IntToStr(Length(Shipped)) + Problems);
 
     { every one of them in a project of its own, which builds }
     var Template: TProjectTemplate;
@@ -1212,6 +1230,41 @@ begin
     Shell.ProjectArea.BuildProject;
     Check('repository: File > New > Dialog', (Added = 4) and Shell.LastBuildOk,
       IntToStr(Added) + ' ' + BoolToStr(Shell.LastBuildOk, True));
+
+    { the new dialog window's: a template under the names and the title given }
+    var Login: TNewDialogDetails;
+    Login.Item := 'LoginDialog';
+    Login.Name := 'SignIn';
+    Login.UnitName := 'SignInUnit';
+    Login.Title := 'The "one"';
+    Problems := NewDialogProblem(Shell, Login);
+    var LoginMade := Shell.UseRepositoryItem(Login.Item, Login.Name, Login.UnitName, Login.Title);
+    if (LoginMade = nil) or not LoginMade.Designer.Save.Contains('Caption = "The \"one\""') then
+      Problems := Problems + ' title';
+    if NewDialogProblem(Shell, Login) = '' then
+      Problems := Problems + ' twice';
+    Login.Name := 'begin';
+    if NewDialogProblem(Shell, Login) = '' then
+      Problems := Problems + ' reserved';
+
+    { a template of the user's in place of the IDE's: the same command makes the other dialog, listed as before }
+    Shell.AddToRepository(TPath.Combine(Project, 'SignInUnit.form'), 'StandardDialog');
+    var Replaced: TRepositoryItem;
+    ReadRepositoryItem(Shell.RepositoryItemFolder('StandardDialog'), Replaced);
+    Replaced.Description := 'ours';
+    WriteRepositoryItem(Replaced);
+    ReadRepositoryItem(Shell.RepositoryItemFolder('StandardDialog'), Replaced);
+    if (Replaced.Order <> 10) or (Replaced.FormPrefix <> 'Dialog') or (Replaced.Description <> 'ours') or
+      (Replaced.Title = 'StandardDialog') then
+      Problems := Problems + ' listed';
+    ExecuteCommand('file.new.dialog.ok');
+    var Newest := Shell.FormDesigner.ActiveDesign;
+    if (Newest = nil) or not Newest.Designer.Save.Contains('PasswordEdit') then
+      Problems := Problems + ' replaced';
+    Shell.ApplyRepositoryChanges(['StandardDialog'], ['']);
+    Shell.ProjectArea.BuildProject;
+    Check('new dialog: names, title and a template of the user''s own', (Problems = '') and Shell.LastBuildOk,
+      Problems + ' ' + BoolToStr(Shell.LastBuildOk, True));
 
     { a template of the IDE's with its own texts: made, its form designed with no complaint, built }
     if Shell.NewProjects.FindTemplate('ShellApp', Template) then
@@ -1253,7 +1306,7 @@ begin
     WriteRepositoryItem(Own);
     Shell.ApplyRepositoryChanges(['Mine'], ['Ours']);
     var Listed := AllRepositoryItems(Shell);
-    Check('repository: the user''s item', (Length(Listed) = 5) and Listed[0].Own and (Listed[0].Name = 'Ours') and
+    Check('repository: the user''s item', (Length(Listed) = 8) and Listed[0].Own and (Listed[0].Name = 'Ours') and
       (Listed[0].Description = 'described'), Listed[0].Name + ' ' + Listed[0].Description);
 
     Shell.TemplateLibraries := [TPath.Combine(Work, 'no-such-folder')];
@@ -1271,7 +1324,7 @@ begin
             Report := Report + IntToStr(TListView(AForm.Components[I]).Items.Count) + ' ';
       end);
     { five items; three libraries (the user's, the team's, the IDE's) }
-    Check('repository: the windows', Report = '5 3 ', Report);
+    Check('repository: the windows', Report = '8 3 ', Report);
     Shell.CloseAll;
     Shell.OpenFolder(Folder);
   finally
@@ -1388,6 +1441,27 @@ begin
     Menu.Free;
     Check('status bar: another configuration', Listed.Contains(Before + '*') and (Chosen <> '') and (After = Chosen),
       Listed + '-> ' + After);
+
+    { what can be chosen: no Linux for a program or package with a screen, unless the project file says it already }
+    var TargetsFolder := TPath.Combine(ExtractFilePath(ExpandFileName(ParamStr(1))), 'targets');
+    var TargetsOf := function(const AMain, AText, ATarget: string): string
+      begin
+        TDirectory.CreateDirectory(TargetsFolder);
+        TFile.WriteAllText(TPath.Combine(TargetsFolder, AMain), AText);
+        TFile.WriteAllText(TPath.Combine(TargetsFolder, 'targets.lumiproj'), '{"main":"' + AMain + '"' + ATarget + '}');
+        Result := '';
+        for var Target in Shell.ProjectArea.ProjectTargets(TargetsFolder) do
+          Result := Result + TargetNames[Target] + ' ';
+      end;
+    var Choices := [TargetsOf('a.fpr', 'program a; uses System.SysUtils, Vcl.Forms; begin end.', ''),
+      TargetsOf('a.fpr', 'program a; uses Forms, Unit1; begin end.', ''),
+      TargetsOf('a.fpk', 'package a; requires rtl, vclgrid; contains Unit1; end.', ''),
+      TargetsOf('a.fpr', 'program a; uses System.SysUtils, Net.Http; begin { Vcl.Forms } end.', ''),
+      TargetsOf('a.fpr', 'program a; uses {$IFDEF MSWINDOWS} Vcl.Forms, {$ENDIF} System.SysUtils; begin end.', ''),
+      TargetsOf('a.fpr', 'program a; uses Vcl.Forms; begin end.', ',"target":"linux64"')];
+    TDirectory.Delete(TargetsFolder, True);
+    Check('target platforms to choose', string.Join('|', Choices) =
+      'win64 |win64 |win64 |win64 linux64 |win64 linux64 |win64 linux64 ', string.Join('|', Choices));
 
     { the target platform: Linux from the menu - kept in the project file, bold in the tree, run in WSL when there is one, its branches
       of $IFDEF read -, and Windows again by a double click in the tree }
@@ -1683,8 +1757,9 @@ begin
     Check('language editor: create', Refused and FileExists(LanguageFileOf('eo')) and Listed.Contains('Esperanto') and
       Listed.Contains('"ko"') and Listed.Contains('"en"') and Assigned(FindCommand('tools.language.eo')), Listed);
     var Chosen := string.Join(' ', [LanguageForLocale('ko-KR'), LanguageForLocale('tr-TR'), LanguageForLocale('pt-PT'),
-      LanguageForLocale('es-MX'), LanguageForLocale('ja-JP'), LanguageForLocale('pl-PL'), LanguageForLocale('ru-RU'), LanguageForLocale('kok-IN'), LanguageForLocale('')]);
-    Check('language: for the Windows language', Chosen = 'ko tr pt-br es ja pl ru en en', Chosen);
+      LanguageForLocale('es-MX'), LanguageForLocale('ja-JP'), LanguageForLocale('pl-PL'), LanguageForLocale('ru-RU'), LanguageForLocale('zh-CN'),
+      LanguageForLocale('zh-TW'), LanguageForLocale('kok-IN'), LanguageForLocale('')]);
+    Check('language: for the Windows language', Chosen = 'ko tr pt-br es ja pl ru zh-cn zh-cn en en', Chosen);
 
     { the untranslated texts in batches, with their originals }
     var Batch := ParseJsonObject(Answer('translation.texts', '{"language":"eo","part":"menus","limit":5}'));
@@ -1844,6 +1919,18 @@ begin
       (SRes(@SAskSave, ['X']) = 'Save changes to X?') and (SRes(@SOptionsLanguage) = 'Language'),
       Shell.Menu.Items[0].Caption + ' | ' + SRes(@SAskSave, ['X']) + ' | ' + SRes(@SOptionsLanguage));
 
+    { the help: in the IDE's language, in English when it has none of it }
+    var HelpFolder := TPath.Combine(Work, 'site') + '\';
+    ForceDirectories(HelpFolder + 'en');
+    ForceDirectories(HelpFolder + 'eo');
+    var HelpWithout := HelpLanguage(HelpFolder);
+    TFile.WriteAllText(HelpFolder + 'eo\index.html', '');
+    Check('help: the language', (HelpWithout = 'en') and (HelpLanguage(HelpFolder) = 'eo'), HelpWithout + ' ' + HelpLanguage(HelpFolder));
+
+    var HelpCommand := CommandForShortcut('F1');
+    Check('help: F1 on the menu item', Assigned(HelpCommand) and (HelpCommand.Name = 'help.documents'),
+      if Assigned(HelpCommand) then HelpCommand.Name else '');
+
     { the window: the same texts, a translation typed in the box, saved }
     ExecuteCommand('tools.languageEditor');
     Pump;
@@ -1904,7 +1991,7 @@ begin
       Answer('translation.check', '{"language":"eo-xx"}').Contains('"unknownKey"'), Taken);
 
     { the languages the IDE comes with: every text there, none with a problem }
-    for var Shipped in ['ja', 'es', 'pt-br', 'tr', 'pl', 'ru'] do
+    for var Shipped in ['ja', 'zh-cn', 'es', 'pt-br', 'tr', 'pl', 'ru'] do
     begin
       var Found := Answer('translation.check', '{"language":"' + Shipped + '"}');
       var Left := Answer('translation.texts', '{"language":"' + Shipped + '","limit":9999}');
@@ -1920,7 +2007,7 @@ begin
     end;
 
     { its look, in both themes and languages }
-    for var Look in ['ja light', 'pl light', 'ru dark', 'ko light', 'en dark'] do
+    for var Look in ['ja light', 'zh-cn light', 'pl light', 'ru dark', 'ko light', 'en dark'] do
     begin
       Shell.Options.Theme := Look.Split([' '])[1];
       Shell.ApplyColorScheme;
@@ -2112,227 +2199,13 @@ begin
           AForm.SaveScreenshot(ExtractFilePath(ExpandFileName(ParamStr(1))) + 'newitems-' + IntToStr(Index) + '.bmp');
         end;
       end);
-    Check('new items: categories, icons and descriptions, OK and Cancel', (Seen = Format('%s 6, %s 5, %s 4, ',
+    Check('new items: categories, icons and descriptions, OK and Cancel', (Seen = Format('%s 6, %s 6, %s 7, ',
       [SRes(@SPanelProject), SRes(@SInsightFile), SRes(@SNewProjectUserTemplates)])) and (Bare = '') and (Buttons = 2), Seen + Bare);
   finally
     Shell.CloseProject;
     if FolderBefore <> '' then
       Shell.OpenFolder(FolderBefore);
   end;
-end;
-
-{ Tools > API Client: its tab (one new request), the same command again keeping that tab, a saved collection read back,
-  the tab closed (unattended: no question). AFolder takes the files it makes }
-{ the API client against a server inside this process: a folder with everything a request can have, sent, run and
-  changed by the view's own commands }
-procedure TestApiClient(const AFolder: string);
-
-  procedure Picture(const AName: string);
-  begin
-    Pump;
-    Shell.SaveScreenshot(ExtractFilePath(ExpandFileName(ParamStr(1))) + 'apiclient' + AName + '.bmp');
-  end;
-
-  { the page's request came back, or five seconds went by }
-  function Answered(APage: TApiPage): Boolean;
-  begin
-    var Watch := TStopwatch.StartNew;
-    while APage.IsSending and (Watch.ElapsedMilliseconds < 5000) do
-    begin
-      CheckSynchronize(10);
-      Application.ProcessMessages;
-    end;
-    Pump;
-    Result := not APage.IsSending;
-  end;
-
-begin
-  ExecuteCommand('tools.apiClient.show');
-  Pump;
-  var Tab := Shell.ApiClient.Tab;
-  var Shown := Assigned(Tab) and (Shell.Tabs.ActivePage = Tab) and Assigned(Shell.ApiClient.View) and
-    (Shell.ApiClient.View.Collection.Items.Count = 1);
-  ExecuteCommand('tools.apiClient.show');
-  Pump;
-  var View := Shell.ApiClient.View;
-  Check('api client', Shown and (Shell.ApiClient.Tab = Tab) and (View.PageCount = 1), 'shown=' + BoolToStr(Shown, True));
-  if not Shown then
-    Exit;
-  Picture('');
-
-  { not the user's history }
-  View.History.FileName := TPath.Combine(AFolder, 'api-history.jsonl');
-  var Server := autofree THttpServer.Create;
-  Server.Router.Add('*', '/items', procedure(AContext: THttpContext)
-    begin
-      AContext.Reply.Headers['Set-Cookie'] := 'sid=s1; Path=/';
-      AContext.Reply.Json('{"id":42,"token":"t-1","items":[{"name":"first","price":1.10},{"name":"second","price":20}]}');
-    end);
-  Server.Router.Get('/items/42', procedure(AContext: THttpContext)
-    begin
-      AContext.Reply.Json('{"name":"first","auth":"' + AContext.Request.Header('Authorization') + '"}');
-    end);
-  Server.Router.Get('/slow', procedure(AContext: THttpContext)
-    begin
-      Sleep(1500);
-      AContext.Reply.Json('{}');
-    end);
-  if not Server.Start('127.0.0.1', 0).Ok then
-  begin
-    Check('api client: the test server', False, '');
-    Exit;
-  end;
-
-  var Items := TApiCollection.Create;
-  Items.Name := 'Shop';
-  Items.Variables := [TApiKeyValue.Create('base', 'http://127.0.0.1:' + IntToStr(Server.Port))];
-  Items.Auth.Kind := aakBearer;
-  Items.Auth.Token := 'literal-token';
-  var Orders := Items.Root.AddFolder('Orders');
-  var First := Orders.AddRequest('Create', 'POST', '{{base}}/items');
-  First.Headers := [TApiKeyValue.Create('Accept', 'application/json'), TApiKeyValue.Create('X-Off', '1', False)];
-  First.Body.Kind := abkJson;
-  First.Body.Text := '{"name":"first","price":{{price}}}';
-  First.Checks := [TApiCheck.Create(acsStatus, '', actEqual, '200'), TApiCheck.Create(acsJson, 'items[0].name', actEqual, 'first'),
-    TApiCheck.Create(acsJson, 'items[1].price', actAtMost, '10')];
-  var Capture := Default(TApiCapture);
-  Capture.Enabled := True;
-  Capture.Name := 'id';
-  Capture.Path := 'id';
-  First.Captures := [Capture];
-  var Second := Orders.AddRequest('Read', 'GET', '{{base}}/items/{{id}}');
-  View.TakeCollection(Items);
-  Pump;
-
-  View.SelectItem(First, True);
-  var Page := View.ActivePage as TApiRequestPage;
-  View.SendOrCancel;
-  var Came := Answered(Page) and (View.LastResponse <> nil) and (View.LastResponse.StatusCode = 200) and
-    (Page.Outcome.FailureCount = 1) and Page.Response.Body.Text.Contains('"price": 1.10');
-  Check('api client: a request sent', Came, Page.Response.StatusLabel.Caption);
-  Picture('-response');
-  Page.Response.Tabs.TabIndex := 4;
-  Page.RequestTabs.TabIndex := 2;
-  Picture('-checks');
-  Page.RequestTabs.TabIndex := 4;
-  Picture('-checktable');
-  Page.RequestTabs.TabIndex := 6;
-  Picture('-variables');
-
-  { the selection takes the tab over until it is put to use; the answer of the first stays }
-  View.SelectItem(Second);
-  View.SelectItem(Items.Root);
-  View.SelectItem(Second);
-  View.SendOrCancel;
-  Answered(View.ActivePage);
-  Check('api client: a value taken out of an answer', (View.LastResponse <> nil) and
-    (View.LastResponse.BodyText = '{"name":"first","auth":"Bearer literal-token"}') and (Page.Outcome <> nil),
-    'tabs=' + IntToStr(View.PageCount));
-
-  View.SelectItem(Orders);
-  View.RunSelected;
-  var RunPage := View.ActivePage as TApiRunPage;
-  Answered(RunPage);
-  Check('api client: a folder run', (RunPage.Outcomes.Count = 2) and not RunPage.Outcomes[0].Passed and
-    RunPage.Outcomes[1].Passed, IntToStr(RunPage.Outcomes.Count));
-  Picture('-run');
-
-  { the tree: copied, moved, renamed by its editor's event, deleted }
-  View.SelectItem(First);
-  View.DuplicateSelected;
-  var Copied := (Orders.Items.Count = 3) and (Orders.Items[1].Method = 'POST') and (Orders.Items[1] <> First);
-  View.MoveSelected(True);
-  var Moved := Orders.Items[1] = Second;
-  View.Tree.SelectedNode.Text := 'Renamed';
-  View.Tree.OnNodeEdited(View.Tree.SelectedNode);
-  var Renamed := Orders.Items[2].Name = 'Renamed';
-  View.DeleteSelected;
-  Check('api client: the tree', Copied and Moved and Renamed and (Orders.Items.Count = 2) and (First.Parent = Orders),
-    Format('copied=%s moved=%s renamed=%s', [BoolToStr(Copied, True), BoolToStr(Moved, True), BoolToStr(Renamed, True)]));
-
-  { by the keys: a row typed into the table, Enter in the address, Esc while it is sent }
-  View.SelectItem(Second);
-  Page := View.ActivePage as TApiRequestPage;
-  Page.RequestTabs.TabIndex := 0;
-  Page.Query.Grid.SetFocus;
-  Page.Query.Grid.Col := 1;
-  Pump;
-  { the letter that opens the cell's editor is posted to it: the next one waits for it, as at a keyboard }
-  TypeKeys('p');
-  Pump;
-  TypeKeys('age');
-  SendMessage(Shell.Handle, WM_KEYDOWN, VK_TAB, 1);
-  TypeKeys('2');
-  Pump;
-  var Typed := Page.Query.Pairs;
-  var RowTyped := (Length(Typed) = 1) and (Typed[0].Name = 'page') and (Typed[0].Value = '2') and Typed[0].Enabled and
-    (Page.Query.Grid.RowCount = 2);
-  Page.UrlEdit.SetFocus;
-  Page.UrlEdit.Text := '{{base}}/slow?from=a%20b';
-  SendMessage(Shell.Handle, WM_KEYDOWN, VK_RETURN, 1);
-  var Entered := Page.IsSending and (Page.UrlEdit.Text = '{{base}}/slow') and (Length(Second.Query) = 2) and
-    (Second.Query[1].Value = 'a b');
-  SendMessage(Shell.Handle, WM_KEYDOWN, VK_ESCAPE, 1);
-  Answered(Page);
-  Check('api client: the keys', RowTyped and Entered and (Page.Outcome <> nil) and (Page.Outcome.Response.Error <> '') and
-    (Page.Outcome.Response.ElapsedMs < 1400), Format('row=%s (%d) entered=%s %s', [BoolToStr(RowTyped, True), Length(Typed),
-    BoolToStr(Entered, True), Page.Response.StatusLabel.Caption]));
-  Picture('-cancelled');
-
-  View.SelectItem(Items.Root, True);
-  Picture('-collection');
-  (View.ActivePage as TApiCollectionPage).Tabs.TabIndex := 1;
-  Picture('-auth');
-  (View.ActivePage as TApiCollectionPage).Tabs.TabIndex := 2;
-  Picture('-options');
-  View.Envs.Add('dev');
-  View.Envs.SetVariables('dev', [TApiKeyValue.Create('price', '5'), TApiKeyValue.Create('pw', 'env-secret')]);
-  View.EnvironmentsChanged('dev');
-  ExecuteCommand('tools.apiClient.environments');
-  Picture('-environments');
-
-  View.ImportCurl('curl -X PUT "' + Items.Variables[0].Value + '/items?a=1" -H "Accept: text/plain" -d x=1');
-  Check('api client: curl', (View.ActivePage.Item.Method = 'PUT') and (Length(View.ActivePage.Item.Query) = 1) and
-    (View.ActivePage.Item.Parent = Items.Root), View.ActivePage.Item.Url);
-
-  var FileName := TPath.Combine(AFolder, 'api-check' + API_EXT);
-  View.SaveFile(FileName);
-  var Saved := TFile.Exists(FileName) and not View.Modified and not TFile.ReadAllText(FileName).Contains('literal-token');
-  View.OpenFile(FileName);
-  Check('api client: saved and opened', Saved and (View.Collection.Auth.Token = 'literal-token') and
-    (Length(View.Collection.AllRequests) = 3) and View.Envs.Has('dev') and not View.Modified, FileName);
-
-  View.LeftTabs.TabIndex := 1;
-  Picture('-history');
-  var Kept := View.HistoryTree.RootNodes.Count;
-  var Hidden := not TFile.ReadAllText(View.History.FileName).Contains('literal-token');
-  if Kept > 0 then
-    View.HistoryTree.OnNodeDblClick(View.HistoryTree.RootNodes[0]);
-  { a run is not kept, the three sent alone are }
-  Check('api client: the history', (Kept = 3) and Hidden and (Length(View.Collection.AllRequests) = 4),
-    Format('%d entries, hidden=%s', [Kept, BoolToStr(Hidden, True)]));
-  View.LeftTabs.TabIndex := 0;
-
-  var Postman := TPath.Combine(AFolder, 'postman.json');
-  TFile.WriteAllText(Postman, '{"info":{"name":"Imported","schema":"https://schema.getpostman.com/json/collection/v2.1.0/collection.json"},' +
-    '"item":[{"name":"F","item":[{"name":"R","request":{"method":"DELETE","url":{"raw":"{{base}}/x?y=1"}}}]}]}');
-  var Imported := View.ImportFile(Postman) and (View.Collection.Name = 'Imported') and (View.PageCount = 1) and
-    (View.ActivePage.Item.Method = 'DELETE') and View.Modified and (View.FileName = '');
-  TFile.WriteAllText(Postman, '{"some":"thing"}');
-  Check('api client: a file imported', Imported and not View.ImportFile(Postman) and (View.Collection.Name = 'Imported'),
-    View.Collection.Name);
-
-  { closed while a request is under way: its thread ends with the view }
-  View.ImportCurl('curl http://127.0.0.1:' + IntToStr(Server.Port) + '/slow');
-  View.SendOrCancel;
-  var Sending := View.ActivePage.IsSending;
-  var Watch := TStopwatch.StartNew;
-  ExecuteCommand('file.close');
-  Check('api client closed', Sending and (Shell.ApiClient.Tab = nil) and (Shell.ApiClient.View = nil) and
-    (Watch.ElapsedMilliseconds < 1400), IntToStr(Watch.ElapsedMilliseconds) + ' ms');
-  CheckSynchronize;
-  Pump;
-  Server.Stop;
 end;
 
 procedure TestProjectMenu;
@@ -2459,7 +2332,21 @@ begin
   var ExitBold := TFontStyle.fsBold in FlowStyles;
   FlowStyles := [];
   Shell.EditorTokenColor(AEditor, 'Exited', 0, 1, FlowColor, FlowBack, FlowStyles, FlowUnderline, FlowUnderlineColor);
-  Check('editor: flow control words marked', ExitBold and not (TFontStyle.fsBold in FlowStyles), '');
+  var ExitedBold := TFontStyle.fsBold in FlowStyles;
+  { yield as a keyword and as a name }
+  var WordsBefore := AEditor.Text;
+  var KeywordSeen := '';
+  for var Line in ['yield 1;', 'Regex.Match(S);'] do
+  begin
+    AEditor.Text := Line;
+    FlowColor := System.UITypes.TColor($123456);
+    var Word := if Line.StartsWith('yield') then 'yield' else 'Match';
+    Shell.EditorTokenColor(AEditor, Word, 0, Pos(Word, Line), FlowColor, FlowBack, FlowStyles, FlowUnderline, FlowUnderlineColor);
+    KeywordSeen := KeywordSeen + Ord(FlowColor = AEditor.Colors.EditorReservedWordForeground).ToString;
+  end;
+  AEditor.Text := WordsBefore;
+  Check('editor: yield and match in the color of keywords', KeywordSeen = '10', KeywordSeen);
+  Check('editor: flow control words marked', ExitBold and not ExitedBold, '');
   { a keystroke macro: "ab" recorded, played once more at the line's start - "abab" }
   var MacroBefore := AEditor.Text;
   AEditor.TextPosition := GetPosition(1, 0);
@@ -3434,7 +3321,7 @@ begin
         if not Button.IsEmpty then
         begin
           var Shot := ExtractFilePath(ExpandFileName(ParamStr(1))) + 'propedit-' + ProbeProperty + '.bmp';
-          Vcl.Base.Forms.Queue(procedure // lumi:ignore LUMI4012 it runs before the loop goes on
+          Vcl.Base.Forms.Queue(procedure
             begin
               var Window: Vcl.Base.Controls.TControl := Vcl.Base.Controls.TWinControl(Shell).FocusedControl;
               if DesignWindowOf(CollectionTarget) is TInspectorCollectionDialog then
@@ -5140,6 +5027,7 @@ begin
   WantedDetails.DisabledMessages := '5025;5027';
   WantedDetails.MapFile := True;
   WantedDetails.ReportExceptions := True;
+  WantedDetails.DebugFile := True;
   WantedDetails.StackSize := 2097152;
   Shell.ProjectArea.WriteProjectDetails(DetailsFolder, WantedDetails);
   var DetailsText := TFile.ReadAllText(ProjectFileFor(DetailsFolder), TEncoding.UTF8).Replace(' ', '')
@@ -5154,6 +5042,7 @@ begin
     DetailsText.Contains('"optimization":3') and DetailsText.Contains('"rangeChecks":true') and
     DetailsText.Contains('"disabledMessages":["5025","5027"]') and DetailsText.Contains('"stackSize":2097152') and
     DetailsText.Contains('"reportExceptions":true') and DetailsBack.ReportExceptions and
+    DetailsText.Contains('"debugFile":true') and DetailsBack.DebugFile and OldStyle.DebugInfo and not OldStyle.DebugFile and
     not DetailsText.Contains('overflowChecks') and (DetailsBack.Optimization = 3) and DetailsBack.IOChecks and
     DetailsBack.HideHints and (DetailsBack.DisabledMessages = '5025;5027') and DetailsBack.MapFile and
     not Cleared.Contains('optimization') and not Cleared.Contains('"optimize"') and not Cleared.Contains('rangeChecks'),
@@ -6956,6 +6845,97 @@ begin
     var OfCall := string.Join(',', Shell.CodeInsight.MemberCompletions(CompletionEditor, 'Main.Parent(1).Owner', 3));
     Check('member completion: chains', OfChain.Contains('Draw|') and not OfChain.Contains('Radius|') and
       OfCall.Contains('Color|'), OfChain + ' / ' + OfCall);
+    { null operators: what is before the last dot, and its members }
+    var NullChain := '  Name := Main?.Parent(1)?[2]?.Owner?.';
+    var OfNull := string.Join(',', Shell.CodeInsight.MemberCompletions(CompletionEditor, 'Main?.Owner?', 3));
+    Check('member completion: null operators', (ChainBefore(NullChain, Length(NullChain)) = 'Main?.Parent(1)?[2]?.Owner?') and
+      (OfNull = OfChain), ChainBefore(NullChain, Length(NullChain)) + ' / ' + OfNull);
+    { a lambda's parameter: its type from the event or the parameter it goes to }
+    var BeforeLambda := CompletionEditor.Text;
+    { another unit's private members are not offered (TStringList.ExchangeItemsInt); what autofree holds has its type }
+    CompletionEditor.Text := BeforeLambda.Replace('  Main: TCircle;', '  Main: TCircle;' + sLineBreak + '  Names: TStringList;').Replace(
+      'implementation', 'implementation' + sLineBreak + 'uses System.Classes;').Replace('  Ring.Radius;',
+      '  Ring.Radius;' + sLineBreak + '  var Held := autofree TCircle.Create;' + sLineBreak + '  Held.Draw;');
+    var OfNames := string.Join(',', Shell.CodeInsight.MemberCompletions(CompletionEditor, 'Names', 3));
+    var HeldType := '';
+    for var Index := 0 to CompletionEditor.Lines.Count - 1 do
+      if CompletionEditor.Lines[Index] = '  Held.Draw;' then
+        HeldType := Shell.TypeNameOf(CompletionEditor, 'Held', Index + 1);
+    Check('member completion: private members, autofree', OfNames.Contains('AddObject|') and
+      not OfNames.Contains('ExchangeItemsInt|') and (HeldType = 'TCircle'), HeldType + ' / ' + OfNames);
+    { nullable types: their own members after ".", those of the value after "?." and after Value }
+    CompletionEditor.Text := BeforeLambda.Replace('  Main: TCircle;', '  Main: TCircle;' + sLineBreak + '  Spot: TShape?;').Replace(
+      '  Ring.Radius;', '  Ring.Radius;' + sLineBreak + '  var Size := Spot ?? Ring;');
+    var OfNullable := string.Join(',', Shell.CodeInsight.MemberCompletions(CompletionEditor, 'Spot', 3));
+    var OfValue := string.Join(',', Shell.CodeInsight.MemberCompletions(CompletionEditor, 'Spot.Value', 3));
+    var OfChained := string.Join(',', Shell.CodeInsight.MemberCompletions(CompletionEditor, 'Spot?', 3));
+    Check('member completion: nullable types', OfNullable.Contains('HasValue|') and OfNullable.Contains('GetValueOrDefault|') and
+      not OfNullable.Contains('Draw|') and OfValue.Contains('Draw|') and not OfValue.Contains('HasValue|') and (OfChained = OfValue),
+      OfNullable + ' / ' + OfValue + ' / ' + OfChained);
+    var SizeLine := 0;
+    for var Index := 0 to CompletionEditor.Lines.Count - 1 do
+      if CompletionEditor.Lines[Index].Contains('var Size :=') then
+        SizeLine := Index + 2;
+    var SizeType := Shell.TypeNameOf(CompletionEditor, 'Size', SizeLine);
+    Check('the type of a value or another', SizeType = 'TShape', Format('%s, %d', [SizeType, SizeLine]));
+    CompletionEditor.Text := CompletionEditor.Text.Replace('Spot ?? Ring;', 'Spot = nil ? Ring : Main;');
+    SizeType := Shell.TypeNameOf(CompletionEditor, 'Size', SizeLine);
+    Check('the type of A ? B : C', SizeType = 'TCircle', SizeType);
+    { the braces of a lambda's body fold, and a directive's brace in it closes nothing; its text has no color of a comment }
+    var BraceText := 'unit Folds;' + sLineBreak + 'interface' + sLineBreak + 'implementation' + sLineBreak + 'procedure A;' + sLineBreak +
+      'begin' + sLineBreak + '  Run(() => {' + sLineBreak + '    {$R+} { note }' + sLineBreak + '    Save;' + sLineBreak + '  });' + sLineBreak +
+      'end;' + sLineBreak + 'end.';
+    CompletionEditor.Text := BraceText.Replace('=> {', '=> begin').Replace('  });', '  end);');
+    Pump;
+    var WordFolds := '';
+    for var Index := 0 to CompletionEditor.AllCodeFoldingRanges.AllCount - 1 do
+      WordFolds += Format('%d-%d ', [CompletionEditor.AllCodeFoldingRanges[Index].FromLine, CompletionEditor.AllCodeFoldingRanges[Index].ToLine]);
+    CompletionEditor.Text := BraceText;
+    Pump;
+    var BraceFolds := '';
+    for var Index := 0 to CompletionEditor.AllCodeFoldingRanges.AllCount - 1 do
+      BraceFolds += Format('%d-%d ', [CompletionEditor.AllCodeFoldingRanges[Index].FromLine, CompletionEditor.AllCodeFoldingRanges[Index].ToLine]);
+    Check('folding: the braces of a lambda', (BraceFolds = WordFolds) and BraceFolds.Contains('6-9 '), WordFolds + '/ ' + BraceFolds);
+    Check('coloring: the braces of a lambda', not IsCommentAt(CompletionEditor, 7, 5) and not IsCommentAt(CompletionEditor, 8, 3) and
+      IsCommentAt(CompletionEditor, 6, 13), '');
+    CompletionEditor.Text := BeforeLambda;
+    CompletionEditor.Text := BeforeLambda.Replace('    function Parent(AIndex: Integer): TCircle;', '    function Parent(AIndex: Integer): TCircle;' +
+      sLineBreak + '    OnShape: procedure(AName: string; AShape: TShape) of object;' + sLineBreak +
+      '    procedure Each(ACount: Integer; const ADone: TFunc<TCircle, TShape, Boolean>);').Replace('  Ring.Radius;',
+      '  Main.OnShape := (N, S) =>' + sLineBreak + '    S.Draw;' + sLineBreak + '  Ring.Each(1, (C, D) =>' + sLineBreak +
+      '    C.Radius > D.Color);' + sLineBreak + '  Ring.Each(ADone := (E, _) => E.Radius > 1, ACount := 2);' + sLineBreak + '  Ring.Radius;');
+    var LambdaTypes := '';
+    for var Name in ['N', 'S', 'C', 'D', 'E'] do
+      LambdaTypes := LambdaTypes + Name + ':' + Shell.TypeNameOf(CompletionEditor, Name, 26) + ' ';
+    Check('member completion: lambdas', LambdaTypes = 'N:string S:TShape C:TCircle D:TShape E:TCircle ', LambdaTypes);
+    { the members of a value set in brackets and those a pattern tests }
+    CompletionEditor.Text := BeforeLambda.Replace('    function Parent(AIndex: Integer): TCircle;', '    function Parent(AIndex: Integer): TCircle;' +
+      sLineBreak + '    OnShape: procedure(AName: string; AShape: TShape) of object;').Replace('  Ring.Radius;',
+      '  TCircle.Create with (Radius := 1, Owner.Color := 2, OnShape := (N, S) => S.Draw);' + sLineBreak +
+      '  if AShape is TCircle (Radius: > 1, Owner: var O) var Whole then' + sLineBreak + '    Whole.Radius;' + sLineBreak +
+      '  match Ring of' + sLineBreak + '    (Owner: (Color: var K)): K;' + sLineBreak + '  end;' + sLineBreak + '  Ring.Radius;');
+    var Places := '';
+    for var Index := 0 to CompletionEditor.Lines.Count - 1 do
+      for var Word in ['Radius := 1', 'Owner.Color', 'Color := 2', 'Radius: >', 'Owner: var', 'Color: var'] do
+        if CompletionEditor.Lines[Index].Contains(Word) then
+          Places := Places + Shell.MemberQualifierAt(CompletionEditor, Index + 1, Pos(Word, CompletionEditor.Lines[Index])) + ' ';
+    Check('members in brackets', Places = 'TCircle TCircle TCircle.Owner TCircle TCircle TShape ', Places);
+    Places := Shell.MemberQualifierAt(CompletionEditor, CompletionEditor.Lines.Count, 1);
+    for var Call in ['  Ring.Radius; Show(', '  Show(1, Draw(', '  match Ring of nil: Show('] do
+    begin
+      var Lines := CompletionEditor.Text;
+      CompletionEditor.Text := Lines.Replace('  match Ring of', Call + sLineBreak + '  match Ring of');
+      for var Index := 0 to CompletionEditor.Lines.Count - 1 do
+        if CompletionEditor.Lines[Index] = Call then
+          Places := Places + Shell.MemberQualifierAt(CompletionEditor, Index + 1, Length(Call) + 1);
+      CompletionEditor.Text := Lines;
+    end;
+    Check('no members in the brackets of a call', Places = '', Places);
+    Places := '';
+    for var Name in ['S', 'O', 'Whole', 'K'] do
+      Places := Places + Name + ':' + Shell.TypeNameOf(CompletionEditor, Name, 26) + ' ';
+    Check('types of names in patterns', Places = 'S:TShape O:TShape Whole:TCircle K:Integer ', Places);
+    CompletionEditor.Text := BeforeLambda;
     Check('member completion', OfVar.Contains('Radius|property: Integer') and OfVar.Contains('Draw|procedure') and
       OfVar.Contains('Color|var: Integer') and OfParam.Contains('Draw|') and not OfParam.Contains('Radius') and
       OfInline.Contains('Radius|'), OfVar + ' / ' + OfParam + ' / ' + OfInline);
@@ -7523,6 +7503,19 @@ begin
     Check('clean uses', Cleaned and (Length(Unused) = 1) and SameText(Unused[0], 'Math') and
       RenameEditor.Text.Contains('uses' + sLineBreak + '  SysUtils;' + sLineBreak + 'implementation'),
       string.Join(',', Unused) + ' / ' + RenameEditor.Text.Replace(sLineBreak, ' | '));
+    { used by a type alone, by a name in an interpolated string, or by an operator: none
+      can go }
+    RenameEditor.Text := string.Join(sLineBreak, ['unit Shapes;', 'interface', 'uses',
+      '  System.Classes, System.Math, System.Types, System.Generics.Collections;', 'type', '  TNames = class',
+      '    List: TStringList;', '    Spots: TList<TPoint>;', '  end;', 'implementation',
+      'function Largest(A: Integer): string;', 'begin', '  Result := $''most {Max(A, 2)}'';', 'end;', 'end.']);
+    var UnusedOfTypes := string.Join(',', Shell.CodeInsight.UnusedUnits(RenameEditor));
+    RenameEditor.Text := RenameEditor.Text.Replace('{Max(A, 2)}', '{A}');
+    var UnusedWithoutMax := string.Join(',', Shell.CodeInsight.UnusedUnits(RenameEditor));
+    RenameEditor.Text := RenameEditor.Text.Replace('{A}', '{2.0 ** A}');
+    var UnusedWithPower := string.Join(',', Shell.CodeInsight.UnusedUnits(RenameEditor));
+    Check('clean uses: types, interpolated strings, operators', (UnusedOfTypes = '') and (UnusedWithoutMax = 'System.Math') and
+      (UnusedWithPower = ''), Format('[%s] [%s] [%s]', [UnusedOfTypes, UnusedWithoutMax, UnusedWithPower]));
     { units out of a uses clause: the directives and the other comments stay, a conditional one's comma moves }
     var Clause := 'uses'#10'  {$IFDEF X} A, {$ENDIF} B, // b'#10'  C {FormC}, D in ''D.pas'';'#10;
     var Cut := Shell.WithoutUsesUnits(Clause, ['C']) + '|' + Shell.WithoutUsesUnits(Clause, ['D', 'C']) + '|' +
@@ -7608,6 +7601,25 @@ begin
     Check('introduce and inline variable', Introduced and IntroducedText.Contains('  var Twice := Width * 2;' + sLineBreak +
       '  Show(Twice + 1);') and Inlined and InlinedText.Contains('begin' + sLineBreak + '  Show((Width * 2) + 1);'),
       IntroducedText.Replace(sLineBreak, ' | ') + ' // ' + InlinedText.Replace(sLineBreak, ' | '));
+    { a value of an interpolated string is a use like any other: renamed, inlined, and what it calls is not deleted }
+    RenameEditor.Text := string.Join(sLineBreak, ['unit Shapes;', 'interface', 'implementation', 'function Size: Integer;',
+      'begin', '  Result := 1;', 'end;', 'procedure Draw(Width: Integer);', 'begin',
+      '  var Twice := Width * 2;', '  Show($''{Twice:0} of {Size}, Twice'');', 'end;', 'end.']);
+    var NamedText := RenameEditor.Text;
+    RenameEditor.TextPosition := GetPosition(11, 3);
+    var KeptCalled := not Shell.Refactoring.SafeDelete(RenameEditor) and (RenameEditor.Text = NamedText);
+    var TwiceName: string;
+    var TwiceIsHandler: Boolean;
+    var TwiceSpots := Shell.Refactoring.RenameSpots(RenameEditor, GetPosition(8, 9), TwiceName, TwiceIsHandler);
+    Shell.ApplyRename(TwiceSpots, TwiceName, 'Doubled', TwiceIsHandler);
+    var RenamedValue := RenameEditor.Lines[10];
+    RenameEditor.Text := NamedText;
+    RenameEditor.TextPosition := GetPosition(8, 9);
+    Shell.Refactoring.InlineVariable(RenameEditor);
+    Check('interpolated strings: rename, inline, safe delete', KeptCalled and
+      (RenamedValue = '  Show($''{Doubled:0} of {Size}, Twice'');') and
+      RenameEditor.Text.Contains('  Show($''{Width * 2:0} of {Size}, Twice'');') and not RenameEditor.Text.Contains('var Twice'),
+      Format('%s [%s] %s', [BoolToStr(KeptCalled, True), RenamedValue, RenameEditor.Text.Replace(sLineBreak, ' | ')]));
     { introduce field: Radius * 2 into FDiameter (Integer), declared in TCircle's private part }
     RenameEditor.Text := 'unit Shapes;' + sLineBreak + 'interface' + sLineBreak + 'type' + sLineBreak +
       '  TCircle = class' + sLineBreak + '  private' + sLineBreak + '    Radius: Integer;' + sLineBreak + '  public' + sLineBreak +
@@ -7986,6 +7998,21 @@ begin
       not RecordCompleted and InnerCompleted and (Trim(TemplateEditor.Lines[7]) = 'end;'),
       Format('class %s record %s inner %s [%s]', [BoolToStr(ClassCompleted, True), BoolToStr(RecordCompleted, True),
       BoolToStr(InnerCompleted, True), TemplateEditor.Lines[7]]));
+    { the blocks of the unit that have no end of their own do not count as open }
+    var ClosedOnes: TArray<string> := ['type'#10'  EMine = class(Exception);', 'type'#10'  TBox<T: record> = class'#10'  end;',
+      'function F(A: Integer): Integer;'#10'begin'#10'  Result := if A > 1 then case A of 2: 3; else 4; else 5;'#10'end;',
+      'function G: Integer;'#10'begin'#10'  Result := try StrToInt(''1'') except 3;'#10'end;',
+      'type'#10'  TBits = record'#10'    union'#10'      A: Integer;'#10'      B: Single;'#10'    end;'#10'  end;'];
+    var WronglyOpen := '';
+    for var ClosedOne in ClosedOnes do
+    begin
+      TemplateEditor.Text := ('unit Calc;'#10'interface'#10'implementation'#10 + ClosedOne +
+        #10'procedure P;'#10'begin'#10'  if True then'#10'  begin'#10'    '#10'    Run;'#10'  end;'#10'end;'#10'end.').Replace(#10, sLineBreak);
+      TemplateEditor.TextPosition := GetPosition(5, TemplateEditor.Lines.Count - 5);
+      if Shell.CodeInsight.CompleteBlockEnd(TemplateEditor) then
+        WronglyOpen := WronglyOpen + ClosedOne.Replace(#10, ' | ') + ' // ';
+    end;
+    Check('block completion: no end for what has none', WronglyOpen = '', WronglyOpen);
     { a caret on a later line: begin ... end, the caret indented in the middle }
     TemplateEditor.Text := 'begin' + sLineBreak + TextBefore;
     TemplateEditor.TextPosition := GetPosition(6, 0);
@@ -10293,6 +10320,16 @@ begin
       'DataCol: Integer; Column: TColumn; State: TGridDrawState);') and
     HandlersText.Contains('procedure TForm1.' + Bar.Name + 'Scroll(Sender: TObject; ScrollCode: TScrollCode; ' +
       'var ScrollPos: Integer);'), HandlersText);
+  { lines of a string that read like the unit's end or the handler itself: the body goes before the real end }
+  Shell.SetUnitText(HandlerFile, BeforeHandlers.Replace('implementation', 'implementation' + sLineBreak + sLineBreak + 'const' +
+    sLineBreak + '  Sample = ''''''' + sLineBreak + '    initialization' + sLineBreak + '    procedure TForm1.' + Bar.Name +
+    'Change(Sender: TObject);' + sLineBreak + '    end.' + sLineBreak + '    '''''';'), False);
+  Shell.CreateEventHandler(NewDesign, Bar, 'OnChange');
+  var InStringText := Shell.UnitText(HandlerFile).Replace(#13, '');
+  Check('events: a handler beside a string of code lines', InStringText.Contains('  Sample = '''''''#10'    initialization'#10 +
+    '    procedure TForm1.' + Bar.Name + 'Change(Sender: TObject);'#10'    end.'#10'    '''''';'#10) and
+    (InStringText.IndexOf(#10'procedure TForm1.' + Bar.Name + 'Change(Sender: TObject);'#10'begin'#10) > InStringText.IndexOf('    '''''';')),
+    InStringText);
   for var Made in [DataGrid, Bar] do
   begin
     NewDesign.Designer.Select(Made as Vcl.Base.Controls.TControl);
@@ -10581,13 +10618,14 @@ begin
     Check('service: where a route is registered', Places.Contains('ARoutes.Table<TItem>') and Places.Contains('''/find'''), Places);
 
     ExecuteCommand('tools.serviceRoutes');
+    { the API client is an expert of its own: what it is handed }
+    var Handed: string := '';
+    RegisterCommand('tools.apiClient.new', function: string begin Result := 'New'; end,
+      procedure(ACall: TCommandCall) begin Handed := ACall.Args.ToJSON(True); end);
     Shell.ServiceRoutes.OpenInApiClient;
-    var Requests := Shell.ApiClient.View.Collection.AllRequests;
-    var Added := '';
-    for var Request in Requests do
-      Added := Added + Request.Name + ' ' + Request.Url + ' ' + Request.Body.Text + '; ';
-    Check('service: its requests', (Length(Requests) = 6) and Added.Contains('{{base}}/stock/{{id}}') and
-      Added.Contains('"Quantity": 0'), Added);
+    UnregisterCommand('tools.apiClient.new');
+    Check('service: its requests', Handed.StartsWith('{"collection":{') and Handed.Contains('{{base}}/stock/{{id}}') and
+      Handed.Contains('Quantity'), Handed);
 
     { any free port: the server says which }
     var Config := TPath.Combine(Project, 'config\server.json');
@@ -10824,8 +10862,6 @@ begin
     TestRefactorings(AEditor)
   else if SameText(AName, 'projectFolders') then
     TestProjectFolders
-  else if SameText(AName, 'apiClient') then
-    TestApiClient(Shell.FFolder)
   else if SameText(AName, 'projectMenu') then
     TestProjectMenu
   else if SameText(AName, 'componentMenu') then
@@ -11106,7 +11142,6 @@ begin
       (Pos('file.new.form', WelcomeLinks) > 0) and (Pos('file.openProject', WelcomeLinks) > 0) and
       (Shell.StartPage.Welcome.Title = 'lumiStudio'), WelcomeLinks);
     ExecuteCommand('file.close');
-    TestApiClient(Project);
     Check('korean', (Shell.Panels[0].Title = '프로젝트') and (Pos('언어: ko', Shell.Output.MessageText) > 0),
       'project panel="' + Shell.Panels[0].Title + '"');
     Shell.SetLanguage('en');
@@ -11570,11 +11605,14 @@ begin
         'function Twice(AValue: Integer): Integer;' + sLineBreak + 'var' + sLineBreak + '  Half: Integer;' + sLineBreak + 'begin' + sLineBreak +
         '  var Total := AValue;' + sLineBreak + '  Result := Total * 2;' + sLineBreak + 'end;' + sLineBreak + 'end.';
       Shell.EditorChanged(KindEditor);
+      { as if the typing had paused }
+      Shell.CodeInsight.NamesTick(nil);
       var LocalsOk := Shell.CodeInsight.IsLocalName(KindEditor, 8, 'AValue') and Shell.CodeInsight.IsLocalName(KindEditor, 8, 'Half') and
         Shell.CodeInsight.IsLocalName(KindEditor, 8, 'Total') and not Shell.CodeInsight.IsLocalName(KindEditor, 1, 'AValue') and
         not Shell.CodeInsight.IsLocalName(KindEditor, 8, 'Integer');
       KindEditor.Text := KindBefore;
       Shell.EditorChanged(KindEditor);
+      Shell.CodeInsight.NamesTick(nil);
       Check('locals by kind', LocalsOk, '');
     end;
     TestMarkdownTools;

@@ -130,6 +130,8 @@ type
   end;
 
   TIdeFormDesigner = class
+  strict private
+    FExportedFigma: string;
   public
     { the IDE's main window (a TIdeShell: Shell, in this unit's implementation) }
     ShellForm: Vcl.WinForms.TWinForm;
@@ -172,6 +174,13 @@ type
     function IsNonVisualTemplate(const AName: string): Boolean;
     { the components of the data modules beside AEdited's form (an open one as its design is now): what its
       properties may name as DataModule1.DataSource1 }
+    { the active design as a file for the Figma plugin: AFile, '' asks; ExportedFigma: the file written ('' none) }
+    procedure ExportFigma(const AFile: string);
+    function ExportedFigma: string;
+    { the changes the Figma plugin wrote put into the active design, as one step to undo: AFile, '' asks. Returns what
+      was changed and what was not taken, a line each ('' cancelled) }
+    function ImportFigma(const AFile: string): string;
+    procedure UseModule(AEdited: TComponent; const AModuleName: string; AUse: TProc<TComponent>);
     function ModuleMembers(AEdited: TComponent): TArray<TFormModuleMember>;
     { a form file's design from its text (OpenDesign: the file's); AStamp: the file's before the text was read }
     function OpenDesignText(const AFileName, AText: string; const AStamp: TFileStamp): TDesign;
@@ -323,7 +332,7 @@ implementation
 uses
   System.IOUtils, System.StrUtils, System.UITypes, System.TypInfo, System.Async, Vcl.Base.ExtCtrls, Vcl.IdeServices, Vcl.Buttons, System.Lang,
   Vcl.Commands, Vcl.ComboBox, System.RegularExpressions, System.Json, System.AtomicFile, IdeRefactor, IdeShell, IdeStrings, IdeFiles,
-  IdeMenus, IdeDesignApi, IdeFormSearch, Vcl.Controls, Vcl.BarBase, System.Math, Insight.Lexer, LumiFormBases, IdeTermFix;
+  IdeMenus, IdeDesignApi, IdeFormSearch, Vcl.Controls, Vcl.BarBase, System.Math, Insight.Lexer, LumiFormBases, IdeTermFix, LumiNewUnit, Vcl.FormFigma, Vcl.Base.Dialogs, LumiFigma, LumiUses;
 {$ENDREGION}
 
 procedure SortByPosition(var AControls: TArray<Vcl.Base.Controls.TControl>);
@@ -498,6 +507,114 @@ begin
     LowerCase(TFile.ReadAllText(AUnitFile, TEncoding.UTF8)).Replace(' ', '').Contains('=class(tdatamodule)');
 end;
 
+procedure DesignModuleUse(AEdited: TComponent; const AModuleName: string; AUse: TProc<TComponent>);
+begin
+  if Assigned(ModulesDesigner) then
+    ModulesDesigner.UseModule(AEdited, AModuleName, AUse);
+end;
+
+procedure TIdeFormDesigner.UseModule(AEdited: TComponent; const AModuleName: string; AUse: TProc<TComponent>);
+begin
+  var Design := ActiveDesign;
+  if (Design = nil) or ((AEdited <> Design.Surface) and (AEdited.Owner <> Design.Surface)) then
+    Exit;
+  for var FileName in TDirectory.GetFiles(ExtractFilePath(Design.FileName), '*.form') do
+  begin
+    if SameText(FileName, Design.FileName) or not IsDataModuleUnit(ChangeFileExt(FileName, '.pas')) then
+      Continue;
+    { as open, with what is not yet saved }
+    var Text := '';
+    for var Open in Designs do
+      if SameText(Open.FileName, FileName) then
+        Text := FormText(Open);
+    if Text = '' then
+      Text := TFile.ReadAllText(FileName, TEncoding.UTF8);
+    var Members := autofree TStringList.Create;
+    var ModuleName := '';
+    ParseFormMembers(Text, ModuleName, Members);
+    if not SameText(ModuleName, AModuleName) then
+      Continue;
+
+    var Root: TComponent := Vcl.Base.ExtCtrls.TDataModule.CreateNew(nil);
+    var Folder := Shell.WorkingFolder;
+    if Folder = '' then
+      Folder := if Shell.FFolder <> '' then Shell.FFolder else ExtractFilePath(FileName);
+    DesignLoadingFolder := Folder;
+    try
+      TDesigningComponent(Root).SetDesigning(True);
+      var Designed := autofree TDesignedForm.Create(Root, Text, FileName, []);
+      AUse(Root);
+    finally
+      Root.Free;
+      DesignLoadingFolder := '';
+    end;
+    Exit;
+  end;
+end;
+
+procedure TIdeFormDesigner.ExportFigma(const AFile: string);
+begin
+  FExportedFigma := '';
+  var Design := ActiveDesign;
+  if Design = nil then
+    Exit;
+  var FileName := AFile;
+  if FileName = '' then
+  begin
+    var Dialog := autofree Vcl.Base.Dialogs.TFileSaveDialog.Create(nil);
+    Dialog.Filter := 'Figma (*.lumifigma.json)|*.lumifigma.json';
+    Dialog.DefaultExt := 'json';
+    Dialog.FileName := ChangeFileExt(Design.FileName, '.lumifigma.json');
+    if not Dialog.Execute(Shell.Handle) then
+      Exit;
+    FileName := Dialog.FileName;
+  end;
+  TFile.WriteAllText(FileName, FormAsFigmaJson(Design.Designer.Form), TEncoding.UTF8);
+  FExportedFigma := FileName;
+  Shell.Log(SRes(@SExportFigmaDone, [FileName, ExtractFilePath(ParamStr(0)) + 'data\figma\manifest.json']));
+end;
+
+function TIdeFormDesigner.ExportedFigma: string;
+begin
+  Result := FExportedFigma;
+end;
+
+function TIdeFormDesigner.ImportFigma(const AFile: string): string;
+begin
+  Result := '';
+  var Design := ActiveDesign;
+  if Design = nil then
+    Exit;
+  var FileName := AFile;
+  if FileName = '' then
+  begin
+    var Dialog := autofree Vcl.Base.Dialogs.TFileOpenDialog.Create(nil);
+    Dialog.Filter := 'Figma (*.lumifigma-changes.json)|*.json';
+    if not Dialog.Execute(Shell.Handle) then
+      Exit;
+    FileName := Dialog.FileName;
+  end;
+  var Before := FormText(Design);
+  var Report: TArray<string>;
+  var After := ApplyFigmaChanges(Before, TFile.ReadAllText(FileName, TEncoding.UTF8), Report);
+  Result := string.Join(sLineBreak, Report);
+  for var Line in Report do
+    Shell.Log(Line);
+  if After = Before then
+  begin
+    Shell.Log(SRes(@SImportFigmaNothing));
+    Exit;
+  end;
+  if Assigned(Design.TextEditor) then
+    Design.TextEditor.Text := After
+  else
+  begin
+    Design.UndoTexts.Add(Before);
+    Design.RedoTexts.Clear;
+    RemakeDesign(Design, After).Modified := True;
+  end;
+end;
+
 destructor TIdeFormDesigner.Destroy;
 begin
   if ModulesDesigner = Self then
@@ -545,6 +662,7 @@ begin
   ShellForm := AShell;
   ModulesDesigner := Self;
   FormModuleMembers := DesignModuleMembers;
+  FormModuleUse := DesignModuleUse;
 end;
 
 procedure TIdeFormDesigner.KeepPaletteUsage;
@@ -1433,11 +1551,18 @@ begin
     Result := Result + ['>' + SRes(@SMenuControl), 'edit.bringToFront', 'edit.sendToBack', '-', 'designer.replaceClass', '<'];
   if Assigned(Design) and Assigned(Design.Designer.Selected) and (Design.Designer.Selected <> Design.Surface) then
     Result := Result + ['designer.copyNames', 'designer.copyAsCode', 'designer.findReferences'];
+  { arranging what is selected }
+  if Assigned(Design) and Assigned(Design.Designer.Selected) then
+    Result := Result + ['-',
+      '>' + SRes(@SLayoutMenuSpacing), 'designer.space.acrossMore', 'designer.space.acrossLess', 'designer.space.acrossNone', 'designer.space.downMore', 'designer.space.downLess', 'designer.space.downNone', '<',
+      '>' + SRes(@SLayoutMenuSelect), 'designer.select.sameClass', 'designer.select.siblings', 'designer.select.children', '<',
+      '>' + SRes(@SLayoutMenuAnchor), 'designer.anchor.stretchAcross', 'designer.anchor.stretchBoth', 'designer.anchor.followRight', 'designer.anchor.followBottom', 'designer.anchor.reset', '<',
+      '>' + SRes(@SLayoutMenuArrange), 'designer.attachLabels', 'designer.tabOrderByPlace', '-', 'designer.wrapPanel', 'designer.wrapGroupBox', 'designer.fitToContents', '-', 'designer.size.sameWidth', 'designer.size.sameHeight', '-', 'designer.bounds.copy', 'designer.bounds.pasteSize', 'designer.bounds.pastePosition', '<'];
   Result := Result + ['-',
     '>' + SRes(@SMenuPosition), 'edit.alignToGrid', '-', 'edit.align', 'edit.size', 'edit.scale', '<',
     '>' + SRes(@SCmdEditFlipChildren), 'edit.flipChildren.all', 'edit.flipChildren.selected', '<', '-',
     'edit.tabOrder', 'edit.creationOrder', '-', 'edit.lockControls', 'designer.hideNonVisual', '-',
-    'designer.revertToInherited', '-', 'designer.viewAsText'];
+    'designer.revertToInherited', '-', 'designer.viewAsText', 'designer.exportFigma', 'designer.importFigma'];
 end;
 
 function TIdeFormDesigner.DesignVerbs(ADesign: TDesign): TArray<string>;
@@ -1597,7 +1722,17 @@ begin
   { the sheet before the form's controls are made: they are drawn with it from the start }
   ApplyDesignStyles(Result);
   { its full name: file("...") values are read beside it }
-  Result.Designed := TDesignedForm.Create(Result.Surface, Text, AFileName, Bases.Texts, Bases.Files);
+  { relative file names of the design (a database's): the working folder, else the project, else the form's folder;
+    known while the form is read, as its components may open them then }
+  var BaseFolder := Shell.WorkingFolder;
+  if BaseFolder = '' then
+    BaseFolder := if Shell.FFolder <> '' then Shell.FFolder else ExtractFilePath(AFileName);
+  DesignLoadingFolder := BaseFolder;
+  try
+    Result.Designed := TDesignedForm.Create(Result.Surface, Text, AFileName, Bases.Texts, Bases.Files);
+  finally
+    DesignLoadingFolder := '';
+  end;
   Result.IsDataModule := IsDataModuleUnit(UnitFile);
   { it is no window: no title bar, no caption buttons }
   Result.Backdrop.NoCaption := Result.IsDataModule;
@@ -1628,8 +1763,7 @@ begin
   Result.Designer.OnPlaced := DesignPlaced;
   Result.Designer.OnItemAt := DesignItemAt;
   Result.Designer.OnItemRect := DesignItemRect;
-  { relative file names of the design (a database's): from the project, else the form's folder }
-  Result.Designer.BaseFolder := if Shell.FFolder <> '' then Shell.FFolder else ExtractFilePath(AFileName);
+  Result.Designer.BaseFolder := BaseFolder;
   Result.Backdrop.Designer := Result.Designer;
   Result.UndoTexts := TStringList.Create;
   Result.RedoTexts := TStringList.Create;
@@ -2802,25 +2936,30 @@ begin
           Inc(InsertAt);
           Changed := True;
         end;
-        if (UsesNeeded.IndexOf(Component.UnitName) < 0) and not HasUnit(Lines.Text, Component.UnitName) then
-          UsesNeeded.Add(Component.UnitName);
+        var Units := TStringList.Create;
+        var Editor := GetComponentEditor(Component, ADesign.Designer);
+        try
+          Units.Add(Component.UnitName);
+          if Editor <> nil then
+            Editor.RequiresUnits(Units);
+          for var UnitName in Units do
+            if (UsesNeeded.IndexOf(UnitName) < 0) and not HasUnit(Lines.Text, UnitName) then
+              UsesNeeded.Add(UnitName);
+        finally
+          Editor.Free;
+          Units.Free;
+        end;
       end;
       { the units of those classes: into the first uses clause }
       if UsesNeeded.Count > 0 then
-        for var Index := 0 to Lines.Count - 1 do
-          if LowerCase(Trim(Lines[Index])).StartsWith('uses') then
-          begin
-            for var Inner := Index to Lines.Count - 1 do
-              if Pos(';', Lines[Inner]) > 0 then
-              begin
-                var At := Pos(';', Lines[Inner]);
-                Lines[Inner] := Copy(Lines[Inner], 1, At - 1) + ', ' + string.Join(', ', UsesNeeded.ToStringArray) +
-                  Copy(Lines[Inner], At, MaxInt);
-                Changed := True;
-                Break;
-              end;
-            Break;
-          end;
+      begin
+        var Edit: TTextEdit;
+        if AddUsesEdit(Lines.Text, string.Join(', ', UsesNeeded.ToStringArray), Edit) then
+        begin
+          Lines.Text := ApplyEdit(Lines.Text, Edit);
+          Changed := True;
+        end;
+      end;
     finally
       UsesNeeded.Free;
       FieldTypes.Free;
@@ -3146,18 +3285,8 @@ begin
   Result := Name;
   var UnitFile := Shell.ProjectArea.NewFileFolder + UnitName + '.pas';
   var FormFile := ChangeFileExt(UnitFile, '.form');
-  Shell.WriteSourceFile(UnitFile,
-    'unit ' + UnitName + ';' + sLineBreak + sLineBreak +
-    'interface' + sLineBreak + sLineBreak +
-    UsesClause(['Classes', 'Vcl.Forms', 'Vcl.Labels', 'Vcl.Edit', 'Vcl.Buttons']) + sLineBreak + sLineBreak +
-    'type' + sLineBreak + '  T' + Name + ' = class(TForm)' + sLineBreak + '  published' + sLineBreak + '  end;' + sLineBreak + sLineBreak +
-    'var' + sLineBreak + '  ' + Name + ': T' + Name + ';' + sLineBreak + sLineBreak +
-    'implementation' + sLineBreak + sLineBreak +
-    '{$R *.form}' + sLineBreak + sLineBreak +
-    'end.' + sLineBreak);
-  TFile.WriteAllText(FormFile,
-    'format 1' + #10#10 + 'form ' + Name + ': T' + Name + ' {' + #10 + '  Caption = "' + Name + '"' + #10 +
-    '  Width = 640' + #10 + '  Height = 480' + #10 + '}' + #10, TEncoding.UTF8);
+  Shell.WriteSourceFile(UnitFile, NewModuleUnitText(nmForm, UnitName, Name));
+  TFile.WriteAllText(FormFile, NewModuleFormText(nmForm, Name), TEncoding.UTF8);
   Shell.AddToProgram(UnitName);
   if Shell.ProjectArea.AddFilesToProject([UnitFile]) = 0 then
     Shell.OpenFolder(Shell.FFolder);

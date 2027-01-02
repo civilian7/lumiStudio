@@ -38,6 +38,11 @@ type
     procedure On_ByDefaultAndMayBeOff;
     procedure QueryField_EveryWayIn;
     procedure QueryField_Takes;
+    procedure Arithmetic_OfDoublesIsRounded;
+    procedure Arithmetic_RealDigitsRaise;
+    procedure Arithmetic_OfSingles;
+    procedure Arithmetic_InDeltasAndParams;
+    procedure LargeDouble_IsSaved;
     procedure Message_SaysWhatToDo;
     procedure WholeNumberField;
     procedure ColumnDecimals_FromTheTable;
@@ -182,6 +187,97 @@ begin
   FQuery.FieldByName('rate').AsFloat := 0.12345;
   FQuery.Post;
   Chk.AreEqual('1234.5', Ask('select amount from pay'));
+end;
+
+{ 0.1 added a thousand times: 99.9999999999986 }
+function SumOfTenths: Double;
+begin
+  Result := 0;
+  for var I := 1 to 1000 do
+    Result := Result + 0.1;
+end;
+
+procedure TDecimalLossTests.Arithmetic_OfDoublesIsRounded;
+begin
+  OpenPay;
+  var Amount := FQuery.FieldByName('amount');
+  Amount.AsFloat := SumOfTenths;
+  Chk.IsTrue(Amount.AsFloat = 100, 'AsFloat');
+  Amount.Value := SumOfTenths;
+  Chk.IsTrue(Amount.AsFloat = 100, 'Value');
+  var Large: Double := 1000000.1;
+  Amount.AsFloat := Large - 1000000;
+  Chk.IsTrue(Amount.AsFloat = 0.1, 'a difference');
+  Amount.AsFloat := 0.1 + 0.2;
+  Chk.IsTrue(Amount.AsFloat = 0.3, 'the last digit of a Double');
+  FQuery.FieldByName('days').AsFloat := SumOfTenths;
+  Chk.AreEqual(100, FQuery.FieldByName('days').AsInteger, 'a whole number');
+  FQuery.Post;
+  Chk.AreEqual('0.3', Ask('select amount from pay'));
+end;
+
+procedure TDecimalLossTests.Arithmetic_RealDigitsRaise;
+begin
+  OpenPay;
+  var Amount := FQuery.FieldByName('amount');
+  for var Value in [1.234, 0.001, 1.2301, 1.23001, 99999999.999, 123456789.011, 12345678901.231] do
+  begin
+    var Number: Double := Value;
+    Chk.IsTrue(Loss(procedure begin Amount.AsFloat := Number; end) <> '', FloatToStr(Number));
+  end;
+  { the same digits written as a decimal are meant }
+  Chk.IsTrue(Loss(procedure begin Amount.AsDecimal := Dec('99.9999999999986'); end) <> '', 'AsDecimal');
+  Chk.IsTrue(Loss(procedure begin Amount.AsString := '99.9999999999986'; end) <> '', 'AsString');
+  Chk.IsTrue(Loss(procedure begin Amount.AsCurrency := 99.9999; end) <> '', 'AsCurrency');
+  Chk.IsTrue(Loss(procedure begin FQuery.FieldByName('days').AsFloat := 99.999; end) <> '', 'a whole number');
+end;
+
+procedure TDecimalLossTests.Arithmetic_OfSingles;
+begin
+  OpenPay;
+  var Amount := FQuery.FieldByName('amount');
+  var Sum: Single := 0;
+  for var I := 1 to 10 do
+    Sum := Sum + 0.1;
+  Amount.Value := VarAsType(Sum, varSingle);
+  Chk.IsTrue(Amount.AsFloat = 1, 'a sum');
+  Amount.Value := VarAsType(0.1, varSingle);
+  Chk.IsTrue(Amount.AsFloat = 0.1, 'the number, not 0.100000001490116');
+  Chk.IsTrue(Loss(procedure begin Amount.Value := VarAsType(1.234, varSingle); end) <> '');
+end;
+
+procedure TDecimalLossTests.Arithmetic_InDeltasAndParams;
+begin
+  FDatabase.RaiseOnDecimalLoss := False;
+  FQuery.CachedUpdates := True;
+  FQuery.OnReconcileError := SkipFailed;
+  OpenPay;
+  FQuery.FieldByName('amount').AsFloat := SumOfTenths;
+  FQuery.Post;
+  FDatabase.RaiseOnDecimalLoss := True;
+  FQuery.ApplyUpdates;
+  Chk.AreEqual('', FErrors);
+  Chk.IsTrue(FDatabase.Connection.QueryInt('select count(*) from pay where amount = 100') = 1, 'a delta');
+
+  FQuery.Close;
+  FQuery.SQL.Text := 'update pay set amount = :a';
+  FQuery.ParamByName('a').NumericScale := 2;
+  var Large: Double := 1000000.1;
+  FQuery.ParamByName('a').AsFloat := Large - 1000000;
+  FQuery.ExecSQL;
+  Chk.IsTrue(FDatabase.Connection.QueryInt('select count(*) from pay where amount = 0.1') = 1, 'a parameter');
+end;
+
+procedure TDecimalLossTests.LargeDouble_IsSaved;
+begin
+  OpenPay;
+  var Amount := FQuery.FieldByName('amount');
+  var Number: Double := 8069863259336.4;
+  Amount.AsFloat := Number;
+  Amount.Value := Number;
+  Chk.AreEqual('8069863259336.4', Amount.AsDecimal.ToString);
+  FQuery.Post;
+  Chk.AreEqual('8069863259336.4', Ask('select amount from pay'));
 end;
 
 procedure TDecimalLossTests.Message_SaysWhatToDo;

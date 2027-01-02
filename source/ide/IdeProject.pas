@@ -60,6 +60,9 @@ type
     { the system lumi build builds the project for: "target" of the active configuration, else the project's; Windows when
       neither says one }
     function ProjectTarget(const AFolder: string): TBuildTarget;
+    { the systems the project can be built for, to choose from: Windows alone for one with a screen (its main file uses the
+      visual library). A target the project file has all the same is among them, so that it can be seen and left }
+    function ProjectTargets(const AFolder: string): TArray<TBuildTarget>;
     { written where it is read from: the active configuration when that has a target of its own, else the project }
     procedure SetProjectTarget(const AFolder: string; ATarget: TBuildTarget);
     { Delphi's Debug and Release made from the project's own when it has no build configuration }
@@ -230,7 +233,7 @@ implementation
 {$REGION 'uses'}
 uses
   System.IOUtils, System.Math, System.UITypes, System.Generics.Collections, Vcl.Base.Dialogs, Vcl.Timers, Vcl.Buttons, Vcl.Labels,
-  System.Lang, Vcl.ListBox, Vcl.InputDialog, Vcl.Commands, Vcl.PageControl, Vcl.Panel, Vcl.CheckControls, Vcl.RangeControls, Vcl.Jobs, Vcl.Divider, System.Process, Insight.Outline, Insight.Lexer, Insight.UnitGraph, IdeShell, IdeStrings,
+  System.Lang, Vcl.ListBox, Vcl.InputDialog, Vcl.Commands, Vcl.PageControl, Vcl.Panel, Vcl.CheckControls, Vcl.RangeControls, Vcl.Jobs, Vcl.Divider, System.Process, Insight.Outline, Insight.Lexer, Insight.Syntax, Insight.UnitGraph, IdeShell, IdeStrings,
   IdeMenus, IdeFiles, IdePackageEditor, LumiPackageText, LumiLibraryApi, LumiProjectFile, LumiProjectPackages, IdeToolPaths, Vcl.ListView, LumiInstaller, IdeBuildView, IdeStatusLine, LumiNewProject, LumiClean;
 {$ENDREGION}
 
@@ -951,10 +954,11 @@ begin
     begin
       var Items := Doc.A[AName];
       for var Index := 0 to Items.Count - 1 do
-        Result := Result + (if Index > 0 then ';' else '') + Items.S[Index];
+        if not (Items.Types[Index] in [jdtArray, jdtObject]) then
+          Result := Result + (if Result <> '' then ';' else '') + Items.S[Index];
     end
     else
-      Result := Doc.S[AName];
+      Result := PlainText(Doc, AName);
   finally
     Doc.Free;
   end;
@@ -1280,7 +1284,7 @@ begin
     { the defaults are left out }
     if AOptimize then Doc.B['optimize'] := True else if Doc.Contains('optimize') then Doc.Remove('optimize');
     var StripSymbols := Doc.Contains('stripSymbols') and Doc.B['stripSymbols'];
-    if ADebugInfo <> DefaultDebugInfo(Doc.S['main'], StripSymbols) then
+    if ADebugInfo <> DefaultDebugInfo(PlainText(Doc, 'main'), StripSymbols) then
       Doc.B['debugInfo'] := ADebugInfo
     else if Doc.Contains('debugInfo') then
       Doc.Remove('debugInfo');
@@ -1486,7 +1490,7 @@ begin
   try
     { a configuration's keys over the project's: the lookups go to it first }
     var Config: TJsonObject := nil;
-    if (AConfig <> '') and Root.Contains('configurations') and Root.O['configurations'].Contains(AConfig) then
+    if (AConfig <> '') and (Root.Types['configurations'] = jdtObject) and Root.O['configurations'].Contains(AConfig) then
       Config := Root.O['configurations'].O[AConfig];
     var Has := function(const AName: string): Boolean
       begin
@@ -1509,7 +1513,7 @@ begin
         Result.Defines := Result.Defines + (if Index > 0 then ';' else '') + Items.S[Index];
     end;
     Result.DebugInfo := if Has('debugInfo') then Flag('debugInfo') else
-      DefaultDebugInfo(Root.S['main'], Flag('stripSymbols'));
+      DefaultDebugInfo(PlainText(Root, 'main'), Flag('stripSymbols'));
     Result.Optimization := if Has('optimization') then EnsureRange(Doc('optimization').I['optimization'], 0, 4)
       else if Flag('optimize') then 2 else 0;
     Result.RangeChecks := Flag('rangeChecks');
@@ -1538,6 +1542,7 @@ begin
       Result.AppType := LowerCase(Doc('appType').S['appType']);
     Result.MapFile := Flag('mapFile');
     Result.StripSymbols := Flag('stripSymbols');
+    Result.DebugFile := Flag('debugFile');
     Result.ReportExceptions := Flag('reportExceptions');
     Result.RuntimePackages := Flag('runtimePackages');
     Result.StackSize := if Has('stackSize') then Max(0, Doc('stackSize').I['stackSize']) else 0;
@@ -1567,7 +1572,7 @@ begin
   if Root = nil then
     Exit;
   try
-    if Root.Contains('configurations') then
+    if Root.Types['configurations'] = jdtObject then
       for var Index := 0 to Root.O['configurations'].Count - 1 do
         Result := Result + [Root.O['configurations'].Names[Index]];
   finally
@@ -1614,7 +1619,7 @@ end;
 function TargetHolder(ARoot: TJsonObject): TJsonObject;
 begin
   Result := ARoot;
-  var Active := ARoot.S['configuration'];
+  var Active := PlainText(ARoot, 'configuration');
   if (Active = '') or (ARoot.Types['configurations'] <> jdtObject) then
     Exit;
   var All := ARoot.O['configurations'];
@@ -1632,10 +1637,76 @@ begin
   if Root = nil then
     Exit;
   try
-    TryTarget(TargetHolder(Root).S[TargetKey], Result);
+    TryTarget(PlainText(TargetHolder(Root), TargetKey), Result);
   finally
     Root.Free;
   end;
+end;
+
+{ whether a program, library or package needs the visual library, which is for Windows: a unit Vcl.* (or Forms, Controls
+  ... by its short name) in uses or contains, a package vcl... or appshell in requires - as a build for Linux reads the text }
+function NeedsScreen(const AText: string): Boolean;
+const
+  ShortNames = '|forms|controls|dialogs|stdctrls|extctrls|comctrls|';
+begin
+  Result := False;
+  var WasForLinux := Insight.Syntax.IsForLinux;
+  Insight.Syntax.IsForLinux := True;
+  var Tokens: TArray<TToken>;
+  try
+    Tokens := ActiveBranches(Tokenize(AText));
+  finally
+    Insight.Syntax.IsForLinux := WasForLinux;
+  end;
+  var InUnits := False;
+  var InPackages := False;
+  for var I := 0 to High(Tokens) do
+  begin
+    var Token := Tokens[I];
+    if Token.IsWord('begin') then
+      Exit;
+    if Token.IsWord(';') then
+    begin
+      InUnits := False;
+      InPackages := False;
+    end
+    else if Token.IsWord('uses') or Token.IsWord('contains') then
+      InUnits := True
+    else if Token.IsWord('requires') then
+      InPackages := True
+    else if (Token.Kind = tkIdentifier) and (I > 0) and not Tokens[I - 1].IsWord('.') then
+    begin
+      var IsDotted := (I < High(Tokens)) and Tokens[I + 1].IsWord('.');
+      if InUnits and (if IsDotted then Token.IsWord('vcl') else ShortNames.Contains('|' + Token.Lower + '|')) then
+        Exit(True);
+      if InPackages and (Token.Lower.StartsWith('vcl') or Token.IsWord('appshell')) then
+        Exit(True);
+    end;
+  end;
+end;
+
+function TIdeProject.ProjectTargets(const AFolder: string): TArray<TBuildTarget>;
+begin
+  var HasScreen := False;
+  var Main := ReadProjectSetting(AFolder, 'main');
+  if Main <> '' then
+  begin
+    Main := TPath.Combine(AFolder, Main);
+    try
+      HasScreen := FileExists(Main) and NeedsScreen(TFile.ReadAllText(Main));
+    except
+      { a file another program holds: every target stays }
+      on EInOutError do
+        HasScreen := False;
+      on EStreamError do
+        HasScreen := False;
+    end;
+  end;
+  Result := nil;
+  var Chosen := ProjectTarget(AFolder);
+  for var Target := Low(TBuildTarget) to High(TBuildTarget) do
+    if (Target = btWin64) or (Target = Chosen) or not HasScreen then
+      Result := Result + [Target];
 end;
 
 procedure TIdeProject.SetProjectTarget(const AFolder: string; ATarget: TBuildTarget);
@@ -1777,7 +1848,7 @@ begin
     SetItems('defines', ListOf(ADetails.Defines), Explicit and (Trim(ADetails.Defines) = ''));
     { on unless the file says otherwise: the project's false is written, a configuration's differing value too }
     var DebugInfoIsKnown := if Explicit then ADetails.DebugInfo = Base.DebugInfo else
-      ADetails.DebugInfo = DefaultDebugInfo(Root.S['main'], ADetails.StripSymbols);
+      ADetails.DebugInfo = DefaultDebugInfo(PlainText(Root, 'main'), ADetails.StripSymbols);
     if not DebugInfoIsKnown then
       Doc.B['debugInfo'] := ADetails.DebugInfo
     else if Doc.Contains('debugInfo') then
@@ -1801,6 +1872,7 @@ begin
     SetText('appType', ADetails.AppType, SameText(ADetails.AppType, Base.AppType));
     SetFlag('mapFile', ADetails.MapFile, ADetails.MapFile = Base.MapFile);
     SetFlag('stripSymbols', ADetails.StripSymbols, ADetails.StripSymbols = Base.StripSymbols);
+    SetFlag('debugFile', ADetails.DebugFile, ADetails.DebugFile = Base.DebugFile);
     SetFlag('reportExceptions', ADetails.ReportExceptions, ADetails.ReportExceptions = Base.ReportExceptions);
     SetFlag('runtimePackages', ADetails.RuntimePackages, ADetails.RuntimePackages = Base.RuntimePackages);
     SetNumber('stackSize', ADetails.StackSize, ADetails.StackSize = Base.StackSize);
@@ -2558,7 +2630,7 @@ begin
   if Project = nil then
     Exit('');
   try
-    Result := IncludeTrailingPathDelimiter(Shell.FFolder) + Project.S['main'];
+    Result := IncludeTrailingPathDelimiter(Shell.FFolder) + PlainText(Project, 'main');
   finally
     Project.Free;
   end;
@@ -3220,11 +3292,11 @@ begin
   { the words of the program, and of the files it takes in as text: a unit named there is used }
   var Words := autofree TDictionary<string, Boolean>.Create;
   var ProgramWords := autofree TDictionary<string, Boolean>.Create;
-  for var Token in Tokenize(Shell.UnitText(Main)) do
+  for var Token in Tokenize(Shell.UnitText(Main), True) do
     if Token.Kind = tkIdentifier then
       ProgramWords.AddOrSetValue(Token.Lower, True);
   for var FileName in Shell.SearchFiles('*.inc', Shell.FFolder) do
-    for var Token in Tokenize(Shell.UnitText(FileName)) do
+    for var Token in Tokenize(Shell.UnitText(FileName), True) do
       if Token.Kind = tkIdentifier then
         Words.AddOrSetValue(Token.Lower, True);
 

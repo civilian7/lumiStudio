@@ -4,6 +4,7 @@ interface
 
 {$REGION 'uses'}
 uses
+  Vcl.TypeAhead,
   Vcl.Bar,
   Vcl.ControlCommands,
   Vcl.ActionTargets,
@@ -781,6 +782,9 @@ type
   TNextCellEvent = procedure(Sender: TObject; AFromCol, AFromRow: Integer; ABackwards: Boolean;
     var ACol, ARow: Integer) of object;
   TCanEditEvent = procedure(Sender: TObject; ACol, ARow: Integer; var ACanEdit: Boolean) of object;
+  /// <param name="ARow">Data row index.</param>
+  /// <param name="AEditor">The control over the cell: a <c>TComboBox</c>, a <c>TButtonEdit</c> … A text cell's is a <c>TMaskEdit</c>, for <c>TEdit</c> too.</param>
+  TPrepareEditorEvent = procedure(Sender: TObject; ACol, ARow: Integer; AEditor: TControl) of object;
   /// <summary>Asks whether a check cell can be changed in this row. If False it is drawn faint and left out of clicks
 /// and header select all.</summary>
   /// <param name="ADataRow">Data row index.</param>
@@ -962,6 +966,7 @@ type
     FDisplayFormat: string;
     FEditorKind: TEditorKind;
     FEditorName: string;
+    FImeMode: TImeMode;
     FEditMask: string;
     FEditTrigger: TGridEditTrigger;
     FFilterable: Boolean;
@@ -1025,6 +1030,8 @@ type
     procedure SetLookupKeyField(const AValue: string);
     procedure SetPickList(AValue: TStrings);
     function  GetGrid: TCustomGrid;
+    function  GetEditable: Boolean;
+    procedure SetImeMode(AValue: TImeMode);
     procedure SetAlignment(AValue: TAlignment);
     procedure SetAutoMerge(AValue: TGridAutoMerge);
     procedure SetColumnType(AValue: TColumnType);
@@ -1089,6 +1096,12 @@ type
     /// <summary>Whether the row of that key is checked. Writing changes the check of that key (remembered even if the row
 /// is not there now).</summary>
     property KeyChecked[const AKey: string]: Boolean read GetKeyChecked write SetKeyChecked;
+    /// <summary>
+    ///   Whether the column's cells can be edited now: neither the grid nor the column is read-only and, in a data
+    ///   grid, the field can be written (not read-only, calculated or looked up). False without a grid.
+    /// </summary>
+    /// <remarks>To forbid editing set <see cref="ReadOnly"/>. One cell can still be refused in <c>OnCanEdit</c>.</remarks>
+    property Editable: Boolean read GetEditable;
 
     /// <summary>The grid this column belongs to. nil if the collection is not attached yet.</summary>
     property Grid: TCustomGrid read GetGrid;
@@ -1241,15 +1254,26 @@ type
     /// <remarks>Warning: if <see cref="EditorName"/> is not empty, that one wins.</remarks>
     property EditorKind: TEditorKind read FEditorKind write FEditorKind default ekText;
     /// <summary>
-    ///   Name of a custom editor registered in <see cref="TGridEditors"/>.
-    ///   If empty (default) <see cref="EditorKind"/> is used.
+    ///   The control that edits this column's cells, by class name: <c>TEdit</c>, <c>TComboBox</c>, <c>TCheckBox</c>,
+    ///   <c>TNumberEdit</c>, <c>TFileEdit</c> … If empty (default) <see cref="EditorKind"/> is used.
     /// </summary>
     /// <remarks>
-    ///   Case insensitive. An unregistered name is silently ignored and it falls back to <c>EditorKind</c> - check
-    ///   that the unit registering the editor is in the app's <c>uses</c> (registration usually happens in that unit's
-    ///   <c>initialization</c>).
+    ///   <para><c>GridEditorNames</c> lists the names that work as they are. A control class of the program works after
+    ///   <c>RegisterClass</c>, and a name given to <see cref="TGridEditors"/> works too. Case insensitive.</para>
+    ///   <para>Set the control up (a button's click, a filter) in the grid's <c>OnPrepareEditor</c>.</para>
+    ///   <para>Warning: an unknown name is ignored and <c>EditorKind</c> is used.</para>
     /// </remarks>
+    /// <example><code>Grid.Columns[3].EditorName := 'TNumberEdit';</code></example>
     property EditorName: string read FEditorName write FEditorName;
+    /// <summary>
+    ///   The input method's state when a cell of this column gets the focus: <c>imHanguel</c> starts in Korean,
+    ///   <c>imSAlpha</c> in English. <c>imDontCare</c> (default) leaves it, or takes the grid's <c>ImeMode</c>.
+    /// </summary>
+    /// <remarks>
+    ///   The user can still switch. It has no effect where nothing is typed with an input method: a column that is not
+    ///   <see cref="Editable"/>, and cells of numbers, dates and checks, where the input method is off.
+    /// </remarks>
+    property ImeMode: TImeMode read FImeMode write SetImeMode default imDontCare;
     /// <summary>
     ///   Whether this column's header has a filter button (default True).
     /// </summary>
@@ -1488,6 +1512,13 @@ type
     procedure SetEditorHost(const AHost: IGridEditorHost);
   end;
 
+  /// <summary>An editor that is not a control itself but holds the control that edits (optional).</summary>
+  IGridEditorControl = interface
+    ['{4D0B6A72-93E1-4C5F-8A27-6E1F90C3B58D}']
+    /// <summary>The control shown in the cell. Never nil; the editor or the grid frees it.</summary>
+    function  EditorControl: TControl;
+  end;
+
   /// <summary>
   ///   Factory that creates a custom cell editor.
   /// </summary>
@@ -1525,6 +1556,7 @@ type
   TGridEditors = class
   strict private
     class var FItems: TDictionary<string, TGridEditorFactory>;
+    class var FNames: TArray<string>;
     class constructor Create;
     class destructor Destroy;
   public
@@ -1892,6 +1924,12 @@ type
     FEditStartedByTyping: Boolean;
     { OnKeyPress already saw the character that started the edit. Not reported again when it reaches the editor }
     FToldChar: Char;
+    { the text of the cell that what is being typed replaces; '' once a letter was taken }
+    FTypedOver: string;
+    { the input method's state made for the cell with the focus }
+    FImeOfCell: TImeMode;
+    { the control of a class in EditorName whose input method the grid turned off while it is open: it takes text itself }
+    FImeOffEditor: TObject;
     FEditSession: Cardinal;  { Increases at every edit start - HideEditor uses it to detect that a new edit began during commit }
     FInplaceEditors: array[TEditorKind] of IGridInplaceEditor;
     { Instances of user editors registered by name, for this grid only. Created with the factory at first use and cached
@@ -1899,8 +1937,7 @@ type
     FNamedEditors: TDictionary<string, IGridInplaceEditor>;
     { goIncrementalSearch - the collected characters and the time of the last input. The buffer is discarded after the
       time passes. }
-    FIncSearch: string;
-    FIncSearchTick: Cardinal;
+    FIncSearch: TTypeAhead;
     FRowPreviewHeight: Integer;               // preview band height (96 DPI logical px). 0=off
     FOnGetRowPreview: TGetRowPreviewEvent;  // the app supplies the text for the band
     { Touch pan (drag to scroll) - the previous contact point and the remaining pixels of vertical movement.
@@ -2130,6 +2167,7 @@ type
     FOnCanCheck: TCanCheckEvent;
     FOnCheckChange: TGridCheckChangeEvent;
     FOnCanEdit: TCanEditEvent;
+    FOnPrepareEditor: TPrepareEditorEvent;
     FOnNextCell: TNextCellEvent;
     FOnCellButtonClick: TCellButtonEvent;
     FOnCellClick: TCellClickEvent;
@@ -2519,6 +2557,10 @@ type
     procedure EditorKeyPress(Sender: TObject; var Key: Char);
     { Characters typed into the editor are also seen by the grid's OnKeyPress }
     procedure TellEditorChar(Sender: TObject; var Key: Char);
+    procedure WireControl(AControl: TControl);
+    procedure SetImeOfEditor(AEditor: TObject);
+    procedure PutBackImeOfEditor;
+    procedure ControlEditorKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
     procedure NamedEditorKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
     procedure MemoEditorKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
     function  GetEffectiveEditorKind(ACol: Integer): TEditorKind;
@@ -2725,6 +2767,13 @@ type
     procedure WMIMEEndComposition(var Message: TMessage); message WM_IME_ENDCOMPOSITION;
     procedure WMIMEChar(var Message: TMessage); message WM_IME_CHAR;
     function  CompositionEditor: TWinControl;
+    procedure TypeOverEditor;
+    { an input method would take the digits and the space for a composition, which these cells have no use for }
+    function  CellTakesComposedText: Boolean;
+    { after another cell got the focus, or its column changed }
+    procedure FollowImeOfCell;
+    { its column's ImeMode, or the grid's; imDisable for a check, a date, a number }
+    function  ImeModeOfCell: TImeMode;
     function  ForwardImeToEditor(var AMessage: TMessage): Boolean;
     procedure SettleEditorComposition(const AEditor: IGridInplaceEditor; AAccept: Boolean);
   protected
@@ -3253,6 +3302,9 @@ type
     function ShownFormat(ACol: Integer): string; virtual;
     /// <summary>Whether the cell's text can be changed now. If False the editor is not opened.</summary>
     function CanEdit: Boolean; virtual;
+    { whether the cells of the column can be edited: TGridColumn.Editable. A data grid asks the field too }
+    function ColumnEditable(ACol: Integer): Boolean; virtual;
+    function NamedEditor(ACol: Integer): string;
     procedure MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
     procedure MouseMove(Shift: TShiftState; X, Y: Integer); override;
     procedure MouseUp(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
@@ -3277,6 +3329,7 @@ type
     ///   <para>Gathering the firing in one place also makes missed spots easy to find.</para>
     /// </remarks>
     procedure DoSelectionChanged; virtual;
+    function WantedImeMode: TImeMode; override;
     /// <summary>
     ///   Called after the top row changes (after vertical scrolling). By default does nothing - descendants override
     ///   it (the Delphi grid's <c>TopLeftChanged</c> hooks here).
@@ -4676,6 +4729,15 @@ type
     /// </summary>
     property OnCanEdit: TCanEditEvent read FOnCanEdit write FOnCanEdit;
     /// <summary>
+    ///   Raised each time a cell's editor opens, when the cell's text is in it: set up the control here, such as
+    ///   the <c>Buttons</c> of a <c>TButtonEdit</c> or the filter of a <c>TFileEdit</c>.
+    /// </summary>
+    /// <remarks>
+    ///   Not raised for cells without an editor, such as a check. Warning: columns with the same editor share one
+    ///   control, so what is set for one column must be set back for the others.
+    /// </remarks>
+    property OnPrepareEditor: TPrepareEditorEvent read FOnPrepareEditor write FOnPrepareEditor;
+    /// <summary>
     ///   Right before going to the next cell by Tab or Enter after editing. <c>ACol</c> and <c>ARow</c> hold the cell
     ///   to go to and can be changed - to skip automatically calculated cells or send from the last column to the code
     ///   cell of the next line.
@@ -5071,6 +5133,7 @@ type
     property OnCanCheck;
     property OnCheckChange;
     property OnCanEdit;
+    property OnPrepareEditor;
     property OnEditCommitted;
     property OnValidateEdit;
     property OnCellButtonClick;
@@ -5111,6 +5174,10 @@ type
 /// </remarks>
 function GridIsChecked(const AText: string): Boolean;
 
+/// <summary>The names <see cref="TGridColumn.EditorName"/> takes as they are: control classes, and what
+/// <see cref="TGridEditors"/> was given. Sorted.</summary>
+function GridEditorNames: TArray<string>;
+
 implementation
 
 {$REGION 'uses'}
@@ -5120,6 +5187,8 @@ uses
   System.Json,
   System.JsonHelpers,
   Vcl.GridActions,
+  Vcl.CellEditClasses,
+  Vcl.GridEditorAdapters,   { the editors by class name that are not the grid's own }
   Vcl.Color,
   System.CrashReport,
   System.Csv,         { 붙여넣기 — 따옴표로 감싼 탭 구분 값 }
@@ -5146,7 +5215,11 @@ uses
   Data.Excel.Import.Xlsx;
 {$ENDREGION}
 
+function KindOfEditor(const AName: string; AKind: TEditorKind): TEditorKind; forward;
+
 type
+  TEditorPeek = class(TCustomControl);
+
   { TGridColors 를 배열처럼 훑기 위한 뷰. 멤버가 전부 TColor 라 메모리 배치가
     TColor 배열과 같다 — 22개 멤버를 손으로 나열하지 않으려는 것이고, 멤버가
     바뀌면 아래 initialization 의 Assert 가 잡는다. }
@@ -5768,6 +5841,22 @@ begin
   AContext.MinValue := FMin;
 end;
 
+function TGridColumn.GetEditable: Boolean;
+begin
+  var Owning := GetGrid;
+  Result := Assigned(Owning) and Owning.ColumnEditable(Index);
+end;
+
+procedure TGridColumn.SetImeMode(AValue: TImeMode);
+begin
+  if FImeMode = AValue then
+    Exit;
+  FImeMode := AValue;
+  var Owning := GetGrid;
+  if Assigned(Owning) then
+    Owning.FollowImeOfCell;
+end;
+
 constructor TGridColumn.Create(ACollection: TCollection);
 begin
   inherited Create(ACollection);
@@ -5779,6 +5868,7 @@ begin
   FCanGroup := True;
   FColumnType := ctText;
   FEditorKind := ekText;
+  FImeMode := imDontCare;
   FEditTrigger := etDefault;
   FFilterable := True;
   FSearchable := True;
@@ -5915,6 +6005,7 @@ begin
     FDisplayFormat := LSrc.FDisplayFormat;
     FEditorKind := LSrc.FEditorKind;
     FEditorName := LSrc.FEditorName;
+    FImeMode := LSrc.FImeMode;
     FEditMask := LSrc.FEditMask;
     FEditTrigger := LSrc.FEditTrigger;
     FFilterable := LSrc.FFilterable;
@@ -5961,7 +6052,7 @@ begin
   Result.ColumnType := FColumnType;
   Result.DisplayFormat := FDisplayFormat;
   Result.EditMask := FEditMask;
-  Result.EditorKind := FEditorKind;
+  Result.EditorKind := KindOfEditor(FEditorName, FEditorKind);
   Result.EditorName := FEditorName;
   Result.CommitOnPick := FCommitOnPick;
   Result.Increment := FIncrement;
@@ -6732,12 +6823,14 @@ end;
 
 class constructor TGridEditors.Create;
 begin
-  FItems := TDictionary<string, TGridEditorFactory>.Create;
+  { a unit that registers may be initialized before this one }
+  if FItems = nil then
+    FItems := TDictionary<string, TGridEditorFactory>.Create;
 end;
 
 class destructor TGridEditors.Destroy;
 begin
-  FItems.Free;
+  FreeAndNil(FItems);
 end;
 
 class procedure TGridEditors.Register(const AName: string; const AFactory: TGridEditorFactory);
@@ -6747,44 +6840,165 @@ begin
     Exit;
   end;
 
+  if FItems = nil then
+    FItems := TDictionary<string, TGridEditorFactory>.Create;
+  if not FItems.ContainsKey(LowerCase(Trim(AName))) then
+    FNames := FNames + [Trim(AName)];
   FItems.AddOrSetValue(LowerCase(Trim(AName)), AFactory);
 end;
 
 class procedure TGridEditors.Unregister(const AName: string);
 begin
+  if FItems = nil then
+    Exit;
   FItems.Remove(LowerCase(Trim(AName)));
+  var Left: TArray<string> := nil;
+  for var One in FNames do
+    if not SameText(One, Trim(AName)) then
+      Left := Left + [One];
+  FNames := Left;
 end;
 
 class function TGridEditors.Find(const AName: string; out AFactory: TGridEditorFactory): Boolean;
 begin
-  Result := FItems.TryGetValue(LowerCase(Trim(AName)), AFactory);
+  AFactory := nil;
+  Result := Assigned(FItems) and FItems.TryGetValue(LowerCase(Trim(AName)), AFactory);
 end;
 
 class function TGridEditors.Names: TArray<string>;
 begin
-  Result := FItems.Keys.ToArray;
+  Result := Copy(FNames);
+end;
+
+const
+  { the controls the grid's own editors are }
+  OWN_EDITORS: array[0..6] of record
+    Name: string;
+    Kind: TEditorKind;
+  end = ((Name: 'TEdit'; Kind: ekText), (Name: 'TMaskEdit'; Kind: ekText), (Name: 'TMemo'; Kind: ekMemo),
+    (Name: 'TComboBox'; Kind: ekCombo), (Name: 'TCheckBox'; Kind: ekCheckBox), (Name: 'TSpinEdit'; Kind: ekSpin),
+    (Name: 'TDateTimePicker'; Kind: ekDate));
+
+{ The grid's own editor a class name stands for; False: another control, or no name. }
+function FindOwnEditor(const AName: string; out AKind: TEditorKind): Boolean;
+begin
+  for var I := Low(OWN_EDITORS) to High(OWN_EDITORS) do
+    if SameText(OWN_EDITORS[I].Name, Trim(AName)) then
+    begin
+      AKind := OWN_EDITORS[I].Kind;
+      Exit(True);
+    end;
+  Result := False;
+end;
+
+function KindOfEditor(const AName: string; AKind: TEditorKind): TEditorKind;
+begin
+  { a combo box that only picks is a TComboBox too }
+  if not FindOwnEditor(AName, Result) or ((Result = ekCombo) and (AKind = ekDropDown)) then
+    Result := AKind;
+end;
+
+function GridEditorNames: TArray<string>;
+begin
+  var Found := autofree TStringList.Create;
+  Found.Sorted := True;
+  Found.Duplicates := dupIgnore;
+  for var I := Low(OWN_EDITORS) to High(OWN_EDITORS) do
+    Found.Add(OWN_EDITORS[I].Name);
+  for var One in CellEditClassNames do
+    Found.Add(One);
+  for var One in TGridEditors.Names do
+    { the short names from before class names worked }
+    if not MatchText(One, ['color', 'font', 'fontsize', 'number']) then
+      Found.Add(One);
+  Result := Found.ToStringArray;
+end;
+
+{ The control that edits: the editor itself, or the one it holds. nil for nil. }
+function ControlOfEditor(const AEditor: IGridInplaceEditor): TObject;
+begin
+  var Holder: IGridEditorControl;
+  if Supports(AEditor, IGridEditorControl, Holder) then
+    Result := Holder.EditorControl
+  else
+    Result := AEditor as TObject;
 end;
 
 {$ENDREGION}
 
-procedure TCustomGrid.CreateInplaceEditors;
-
-  procedure Wire(AEditor: TCustomEdit);
+{ Puts a cell editor's control in the grid, hidden, to be left by the keys and with the focus }
+procedure TCustomGrid.WireControl(AControl: TControl);
+begin
+  if AControl is TCustomEdit then
   begin
-    AEditor.Parent := Self;
-    AEditor.Visible := False;
-    AEditor.Standalone := False;      // 테두리 없음 + 사각 + 좁은 패딩(embedded)
-    AEditor.ShowClearButton := False; // 셀에서 X 버튼 숨김
-    AEditor.OnExit := EditorExit;
-    AEditor.OnKeyDown := EditorKeyDown;
-    AEditor.OnKeyPress := TellEditorChar;
+    var LEdit := TCustomEdit(AControl);
+    LEdit.Parent := Self;
+    LEdit.Visible := False;
+    LEdit.Standalone := False;      // 테두리 없음 + 사각 + 좁은 패딩(embedded)
+    LEdit.ShowClearButton := False; // 셀에서 X 버튼 숨김
+    LEdit.OnExit := EditorExit;
+    LEdit.OnKeyDown := EditorKeyDown;
+    LEdit.OnKeyPress := TellEditorChar;
 
     { 주의: Enter·Esc 를 편집기가 직접 받게 한다. 맡겨 두지 않으면 폼의 대화상자 키 처리가 먼저 가져가 편집기의
       키 처리(EditorKeyDown)에 닿지 않는다 — Enter 는 그리드의 CM_DIALOGKEY 가 삼켜 편집이 확정되지 않고,
       Esc 는 대화상자를 닫는다. Tab 은 편집을 열 때 그리드의 설정에 맞춰 정한다(ShowEditor). }
-    AEditor.SpecialKeys := [eskReturn, eskEscape];
+    LEdit.SpecialKeys := [eskReturn, eskEscape];
+  end
+  else
+  begin
+    AControl.Visible := False;
+    AControl.Parent := Self;
+    TEditorPeek(AControl).OnExit := EditorExit;
+    TEditorPeek(AControl).OnKeyDown := ControlEditorKeyDown;
   end;
+  AControl.ControlStyle := AControl.ControlStyle + [csNoDesignVisible];
+end;
 
+{ An edit box and a memo have an ImeMode of their own, over the inherited one }
+procedure MakeImeMode(AControl: TObject; AMode: TImeMode);
+begin
+  if AControl is TCustomEdit then
+    TCustomEdit(AControl).ImeMode := AMode
+  else if AControl is TCustomMemo then
+    TCustomMemo(AControl).ImeMode := AMode
+  else if AControl is TCustomWinControl then
+    TEditorPeek(AControl).ImeMode := AMode;
+end;
+
+{ One editor serves all its columns. The state the grid made for the cell stays: made again, it would undo the switch the
+  user made before the first letter. }
+procedure TCustomGrid.SetImeOfEditor(AEditor: TObject);
+begin
+  PutBackImeOfEditor;
+  var IsOwn := NamedEditor(FCol) = '';
+  if not (AEditor is TCustomWinControl) or not (IsOwn or TCustomWinControl(AEditor).TakesComposedText) then
+    Exit;
+  var Mode := ImeModeOfCell;
+  MakeImeMode(AEditor, if (Mode <> imDisable) and (Mode = FImeOfCell) then imDontCare else Mode);
+  if not IsOwn and (Mode = imDisable) then
+    FImeOffEditor := AEditor;
+end;
+
+{ Left off, the control would say it takes no text, for its other columns too }
+procedure TCustomGrid.PutBackImeOfEditor;
+begin
+  var Editor := FImeOffEditor;
+  FImeOffEditor := nil;
+  if Assigned(Editor) then
+    MakeImeMode(Editor, imDontCare);
+end;
+
+{ The arrows, and Enter in a memo, are the control's own. }
+procedure TCustomGrid.ControlEditorKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
+begin
+  if Sender is TCustomMemo then
+    MemoEditorKeyDown(Sender, Key, Shift)
+  else if not (Key in [VK_UP, VK_DOWN]) then
+    EditorKeyDown(Sender, Key, Shift);
+end;
+
+procedure TCustomGrid.CreateInplaceEditors;
 begin
   for var LKind := Low(TEditorKind) to High(TEditorKind) do
   begin
@@ -6802,18 +7016,18 @@ begin
 
   { 텍스트 }
   var LText := TGridTextEdit.Create(Self);
-  Wire(LText);
+  WireControl(LText);
   LText.OnKeyPress := EditorKeyPress;   // ctNumber 숫자 필터
   FInplaceEditors[ekText] := LText;
 
   { 스핀 }
   var LSpin := TGridSpinInplaceEdit.Create(Self);
-  Wire(LSpin);
+  WireControl(LSpin);
   FInplaceEditors[ekSpin] := LSpin;
 
   { 콤보(자유입력) }
   var LCombo := TGridComboInplaceEdit.Create(Self);
-  Wire(LCombo);
+  WireControl(LCombo);
   LCombo.SelectionOnly := False;
   { 거르기는 <b>직접 친 글자</b>에만 걸린다(콤보의 DoChange) — 펼쳐서 열 때는 기존 값이 있어도 전체 목록이다. }
   LCombo.AutoFilter := True;
@@ -6821,7 +7035,7 @@ begin
 
   { 드롭다운(선택 전용) }
   var LDrop := TGridComboInplaceEdit.Create(Self);
-  Wire(LDrop);
+  WireControl(LDrop);
   LDrop.SelectionOnly := True;
   LDrop.AutoFilter := False;    // 선택 전용에서 기존값 일치 시 그 항목만 남아 변경 불가 → 필터 비활성
   FInplaceEditors[ekDropDown] := LDrop;
@@ -7352,16 +7566,7 @@ begin
     Exit;
   end;
 
-  if goReadOnly in FOptions then
-    Exit;
-
-  if (FCol < 0) or (FCol >= FColumns.Count) then
-    Exit;
-
-  if FColumns[FCol].ReadOnly then
-    Exit;
-
-  if FColumns[FCol].ColumnType = ctBlob then
+  if not ColumnEditable(FCol) then
     Exit;
 
   if (FRow < 0) or (FRow >= GetRowCount) then
@@ -8351,7 +8556,7 @@ begin
     Exit;
   end;
 
-  var LObj := FActiveEditor as TObject;
+  var LObj := ControlOfEditor(FActiveEditor);
   if (LObj is TWinControl) and TWinControl(LObj).CanFocus then
   begin
     FRefocusingEditor := True;
@@ -12201,7 +12406,7 @@ begin
     VK_DOWN:
     begin
       if (FEditCol >= 0) and (FEditCol < FColumns.Count)
-        and (FColumns[FEditCol].EditorKind in [ekSpin, ekDate]) then
+        and (NamedEditor(FEditCol) = '') and (GetEffectiveEditorKind(FEditCol) in [ekSpin, ekDate]) then
       begin
         Exit;
       end;
@@ -12285,8 +12490,18 @@ begin
   TellEditorChar(Sender, Key);
   if Key = #0 then
   begin
+    { the letter that opened the editor is refused: the cell keeps what it had }
+    if (FTypedOver <> '') and (Sender is TCustomEdit) and (TCustomEdit(Sender).Text = '') then
+    begin
+      TCustomEdit(Sender).Text := FTypedOver;
+      TCustomEdit(Sender).SelectAll;
+    end;
+
+    FTypedOver := '';
     Exit;
   end;
+
+  FTypedOver := '';
 
   { 숫자 컬럼: 숫자/부호/소수점만 허용 }
   if (FEditCol >= 0) and (FEditCol < FColumns.Count) then
@@ -12344,7 +12559,7 @@ begin
     Exit;
   end;
 
-  var LName := Trim(FColumns[ACol].EditorName);
+  var LName := NamedEditor(ACol);
   if LName <> '' then
   begin
     var LKey := LowerCase(LName);
@@ -12373,6 +12588,16 @@ begin
         begin
           TEdit(LEditorObject).OnKeyDown := NamedEditorKeyDown;
         end;
+      end
+      else
+      begin
+        { any other control, by its class }
+        var ControlClass := CellEditClass(LName);
+        if Assigned(ControlClass) then
+        begin
+          Result := TGridControlInplaceEdit.CreateFor(Self, ControlClass);
+          WireControl(ControlOfEditor(Result) as TControl);
+        end;
       end;
 
       { 주의: nil 도 캐시한다 — 등록되지 않은 이름이면 편집을 시도할 때마다 등록소를 다시
@@ -12391,10 +12616,28 @@ begin
   Result := FInplaceEditors[GetEffectiveEditorKind(ACol)];
 end;
 
+{ The column's editor that is not one of the grid's own: '' when it is }
+function TCustomGrid.NamedEditor(ACol: Integer): string;
+begin
+  var Kind: TEditorKind;
+  Result := Trim(FColumns[ACol].EditorName);
+  if FindOwnEditor(Result, Kind) then
+    Result := '';
+end;
+
+function TCustomGrid.ColumnEditable(ACol: Integer): Boolean;
+begin
+  Result := (ACol >= 0) and (ACol < FColumns.Count) and not (goReadOnly in FOptions) and not FColumns[ACol].ReadOnly and
+    (FColumns[ACol].ColumnType <> ctBlob);
+end;
+
 function TCustomGrid.GetEffectiveEditorKind(ACol: Integer): TEditorKind;
 begin
   if (ACol < 0) or (ACol >= FColumns.Count) then
     Result := ekText
+  else
+  if FindOwnEditor(FColumns[ACol].EditorName, Result) then
+    Result := KindOfEditor(FColumns[ACol].EditorName, FColumns[ACol].EditorKind)
   else
   if FColumns[ACol].EditorKind <> ekText then
     Result := FColumns[ACol].EditorKind
@@ -14040,9 +14283,9 @@ begin
     var LPickedOther := False;
     if LAccepted and FEditInitialKnown and (LNewValue = FEditInitialValue) and
       (LCol < FColumns.Count) and (FColumns[LCol].LookupList.Count > 0) and
-      ((LEditor as TObject) is TGridComboInplaceEdit) then
+      ((ControlOfEditor(LEditor)) is TGridComboInplaceEdit) then
     begin
-      var LIndex := TGridComboInplaceEdit(LEditor as TObject).ItemIndex;
+      var LIndex := TGridComboInplaceEdit(ControlOfEditor(LEditor)).ItemIndex;
       LPickedOther := (LIndex >= 0) and (LIndex < FColumns[LCol].LookupList.Count) and
         (FColumns[LCol].LookupList.Names[LIndex] <> GetCell(LCol, MapRow(LViewRow)));
     end;
@@ -14063,7 +14306,7 @@ begin
       { 주의: 명칭이 같은 코드가 둘 있을 수 있다(「영업부」 가 두 지점에). 명칭으로 앞에서부터 찾으면 언제나 첫 코드가
         저장된다 — 목록에서 고른 <b>자리</b>를 먼저 본다. 목록은 대응표의 차례 그대로 채워진다. }
       var LPicked := -1;
-      var LEditorObject := LEditor as TObject;
+      var LEditorObject := ControlOfEditor(LEditor);
       if LEditorObject is TGridComboInplaceEdit then
       begin
         LPicked := TGridComboInplaceEdit(LEditorObject).ItemIndex;
@@ -14217,6 +14460,7 @@ begin
   if FActiveEditor <> nil then
   begin
     FActiveEditor.Deactivate;
+    PutBackImeOfEditor;
   end;
   FActiveEditor := nil;
   FEditCol := -1;
@@ -18442,6 +18686,8 @@ end;
 
 procedure TCustomGrid.DoSelectionChanged;
 begin
+  FollowImeOfCell;
+
   { 주의: 선택이 바뀐 것을 보조기술에 알린다 — 올리지 않으면 이전 항목을 계속 읽는다. }
   NotifyUIAEvent(UIA_SelectionItem_ElementSelectedEventId);
 
@@ -19348,10 +19594,10 @@ begin
     Exit;
   end;
 
-  if FColumns[FCol].EditorName <> '' then
+  if NamedEditor(FCol) <> '' then
   begin
     { 칸에서 누른 F4 는 편집기를 열어 그 편집기에 전해진다 }
-    var LEditor := ResolveInplaceEditor(FCol) as TObject;
+    var LEditor := ControlOfEditor(ResolveInplaceEditor(FCol));
     if LEditor is Vcl.Base.Controls.TControl then
     begin
       Vcl.Base.Controls.TControl(LEditor).KeyHints(AAdd);
@@ -19369,7 +19615,7 @@ end;
 function TCustomGrid.OpensByKey: Boolean;
 begin
   Result := not FEditing and (FCol >= 0) and (FCol < FColumns.Count) and
-    ((FColumns[FCol].EditorName <> '') or (GetEffectiveEditorKind(FCol) in [ekCombo, ekDropDown, ekDate, ekMemo])) and
+    ((NamedEditor(FCol) <> '') or (GetEffectiveEditorKind(FCol) in [ekCombo, ekDropDown, ekDate, ekMemo])) and
     CanEdit;
 end;
 
@@ -19382,12 +19628,12 @@ begin
   end;
 
   { 주의: 콤보는 여기서 스스로 목록을 펼치고, 닫힐 때까지 돌아오지 않는다 — 돌아왔을 때 이 그리드가 없을 수도 있다 }
-  var LOpensItself := (FColumns[FCol].EditorName = '') and
+  var LOpensItself := (NamedEditor(FCol) = '') and
     (GetEffectiveEditorKind(FCol) in [ekCombo, ekDropDown, ekMemo]);
   ShowEditor;
-  if not LOpensItself and FEditing and ((FActiveEditor as TObject) is TWinControl) and not EditorHasPopup then
+  if not LOpensItself and FEditing and ((ControlOfEditor(FActiveEditor)) is TWinControl) and not EditorHasPopup then
   begin
-    TWinControl(FActiveEditor as TObject).Perform(WM_KEYDOWN, VK_F4, 1);
+    TWinControl(ControlOfEditor(FActiveEditor)).Perform(WM_KEYDOWN, VK_F4, 1);
   end;
 end;
 
@@ -20041,7 +20287,7 @@ begin
 
     { 헤더 마스터 체크박스 — ShowHeaderCheckBox 컬럼 헤더 클릭 시 전체 토글 }
     if (Button = mbLeft) and (LHdrCol >= 0) and
-       (FColumns[LHdrCol].EditorKind = ekCheckBox) and FColumns[LHdrCol].ShowHeaderCheckBox and
+       (GetEffectiveEditorKind(LHdrCol) = ekCheckBox) and FColumns[LHdrCol].ShowHeaderCheckBox and
        not FColumns[LHdrCol].CheckExclusive then
     begin
       ToggleHeaderCheck(LHdrCol);
@@ -22696,7 +22942,7 @@ begin
 
   { ekCheckBox + ShowHeaderCheckBox: 헤더 마스터 체크박스(전체/일부/없음).
     텍스트·정렬·필터 표시를 생략하고 체크박스만 그린다. }
-  if (FColumns[AColIndex].EditorKind = ekCheckBox) and
+  if (GetEffectiveEditorKind(AColIndex) = ekCheckBox) and
      FColumns[AColIndex].ShowHeaderCheckBox and not FColumns[AColIndex].CheckExclusive then
   begin
     LD.FillRect(Rect(AX, ATop, AX + AW, ABot), FColors.HeaderBg);
@@ -24624,6 +24870,7 @@ begin
 
     FCol := AValue;
     SyncSelectionToCurrent;
+    FollowImeOfCell;
 
     // 옮겨 간 칸이 보이게 가로로 굴린다(키보드 이동과 같다).
     if (FSelectionMode <> smRow) and (FCol >= 0) and (FCol < FColumns.Count) and IsColumnDisplayed(FCol) then
@@ -24707,6 +24954,7 @@ begin
   if FOptions <> AValue then
   begin
     FOptions := AValue;
+    FollowImeOfCell;
     UpdateMetrics;
     { Handle 가 아직 없는 경우 (Parent 설정 전 생성자 단계 등) ClientWidth
       접근 시 'has no parent window' 발생 — 핸들 가용 시에만 갱신 }
@@ -25223,6 +25471,7 @@ begin
 
   FEditing := True;
   Inc(FEditSession);
+  FTypedOver := '';
   FEditCol := FCol;
   FEditRow := FRow;
   FEditDataRow := LDataRow;   { 편집 대상 데이터 행을 고정 — 커밋 시 라이브 매핑 재조회로 오행에 쓰지 않게 }
@@ -25244,7 +25493,18 @@ begin
   end;
 
   FActiveEditor := LEditor;
+  var EditingControl := ControlOfEditor(LEditor);
+  SetImeOfEditor(EditingControl);
+
   FActiveEditor.Activate(LRect, EditContext(FCol), LEditorText);
+  if Assigned(FOnPrepareEditor) and (EditingControl is TControl) then
+  begin
+    var Session := FEditSession;
+    FOnPrepareEditor(Self, FEditCol, FEditDataRow, TControl(EditingControl));
+    { the handler closed it, or opened another }
+    if not FEditing or (FEditSession <> Session) then
+      Exit;
+  end;
 
   var LInitialAccepted := False;
   FEditInitialValue := FActiveEditor.GetValue(LInitialAccepted);
@@ -25252,7 +25512,7 @@ begin
 
   { 편집기의 Tab 은 언제나 그리드가 다룬다(EditorKeyDown). 폼에 맡기면 Shift+Tab 이 앞 칸이 아니라 편집기를 담은 이
     그리드로 가서, 나가려면 두 번 눌러야 한다. }
-  var LEditorObject := FActiveEditor as TObject;
+  var LEditorObject := ControlOfEditor(FActiveEditor);
   if LEditorObject is TCustomEdit then
   begin
     TCustomEdit(LEditorObject).SpecialKeys := TCustomEdit(LEditorObject).SpecialKeys + [eskTab];
@@ -25426,9 +25686,6 @@ begin
 end;
 
 procedure TCustomGrid.IncrementalSearchChar(AChar: Char);
-const
-  { 이 시간(ms) 이 지나면 모아 둔 글자를 버린다 — 윈도우 목록·탐색기의 관용값. }
-  INCSEARCH_RESET_MS = 1000;
 begin
   var LRowCount := GetRowCount;
   if (LRowCount = 0) or (FCol < 0) or (FCol >= FColumns.Count) then
@@ -25436,20 +25693,13 @@ begin
     Exit;
   end;
 
-  var LNow := Winapi.Windows.GetTickCount;
-  if (FIncSearch <> '') and (LNow - FIncSearchTick > INCSEARCH_RESET_MS) then
-  begin
-    FIncSearch := '';
-  end;
-
-  FIncSearchTick := LNow;
-
-  var LPrefix := FIncSearch + AChar;
+  var LKept := FIncSearch.Current;
+  var LPrefix := LKept + AChar;
   var LStart := FRow;
 
   { 주의: 같은 글자를 거듭 누르면 다음 후보로 넘어간다 — 그러지 않으면 첫 후보에 갇혀
     나머지에 닿을 방법이 없다. 글자가 늘어나는 경우에는 현재 행부터 다시 본다. }
-  if (Length(FIncSearch) = 1) and SameText(FIncSearch, string(AChar)) then
+  if (Length(LKept) = 1) and SameText(LKept, string(AChar)) then
   begin
     LPrefix := string(AChar);
     LStart := FRow + 1;
@@ -25475,12 +25725,12 @@ begin
   end;
 
   { 맞는 행이 없으면 버퍼를 늘리지 않는다 — 오타 한 글자로 이후 타이핑이 전부 빗나가지 않게. }
+  FIncSearch.Typed(if LFound < 0 then LKept else LPrefix);
   if LFound < 0 then
   begin
     Exit;
   end;
 
-  FIncSearch := LPrefix;
   Row := LFound;
 end;
 
@@ -25518,7 +25768,8 @@ begin
   end;
 
   { 다른 열에 있어도 Space 로 그 행을 고르는 체크 열(TGridColumn.CheckOnSpace) — 앞의 것이 받는다. }
-  if (LCh = ' ') and not FEditing then
+  { a Japanese input method types the wide one }
+  if ((LCh = ' ') or (LCh = #$3000)) and not FEditing then
   begin
     for var I := 0 to FColumns.Count - 1 do
     begin
@@ -25535,6 +25786,11 @@ begin
   end;
 
   { 증분 검색이 켜져 있으면 타이핑은 <b>행 이동</b>이다 — 편집 시작보다 먼저 본다. }
+  if (goIncrementalSearch in FOptions) and not FEditing and (LCh = #8) and FIncSearch.TakeBack then
+  begin
+    Exit;
+  end;
+
   if (goIncrementalSearch in FOptions) and not FEditing and (LCh >= #32) then
   begin
     IncrementalSearchChar(LCh);
@@ -25561,19 +25817,22 @@ begin
 
     { 첫 입력 문자로 기존 값을 대체하도록 지우고 그대로 전달. 고르기 전용 콤보는 그 글자로 시작하는 항목을 고르므로
       지금 값을 지우지 않는다. }
-    if FEditing and (FActiveEditor <> nil) and
-       (GetEffectiveEditorKind(FEditCol) in [ekText, ekSpin, ekCombo, ekDropDown]) and
-       ((FActiveEditor as TObject) is TCustomEdit) then
+    var LObject: TObject := if FEditing and (FActiveEditor <> nil) then ControlOfEditor(FActiveEditor) else nil;
+    if (LObject is TCustomEdit) or (LObject is TCustomMemo) then
     begin
-      var LActiveCtrl := FActiveEditor as TCustomEdit;
       if GetEffectiveEditorKind(FEditCol) <> ekDropDown then
       begin
-        LActiveCtrl.Text := '';
-        LActiveCtrl.SelStart := 0;
+        TypeOverEditor;
       end;
 
       FToldChar := LCh;
-      PostMessage(LActiveCtrl.Handle, WM_CHAR, Message.CharCode, Message.KeyData);
+      PostMessage(TWinControl(LObject).Handle, WM_CHAR, Message.CharCode, Message.KeyData);
+    end
+    else
+    { a date: its first digit }
+    if (LObject is TDateTimePicker) and CharInSet(LCh, ['0'..'9']) then
+    begin
+      PostMessage(TWinControl(LObject).Handle, WM_CHAR, Message.CharCode, Message.KeyData);
     end;
   end
   else
@@ -25590,14 +25849,14 @@ end;
 
 function TCustomGrid.EditorHolds(AControl: Vcl.Base.Controls.TControl): Boolean;
 begin
-  var LEditor := FActiveEditor as TObject;
+  var LEditor := ControlOfEditor(FActiveEditor);
   Result := FEditing and (LEditor is Vcl.Base.Controls.TControl) and
     Vcl.Base.Controls.TControl(LEditor).HoldsControl(AControl);
 end;
 
 function TCustomGrid.FinishEditor: Boolean;
 begin
-  var LEditor := FActiveEditor as TObject;
+  var LEditor := ControlOfEditor(FActiveEditor);
   Result := not (LEditor is Vcl.Base.Controls.TControl) or Vcl.Base.Controls.TControl(LEditor).FinishEdit;
 end;
 
@@ -26266,33 +26525,86 @@ end;
 function TCustomGrid.CompositionEditor: TWinControl;
 begin
   Result := nil;
+  if FEditing and (FActiveEditor <> nil) and ((ControlOfEditor(FActiveEditor)) is TCustomWinControl) and
+    TCustomWinControl(ControlOfEditor(FActiveEditor)).TakesComposedText then
+  begin
+    Result := TWinControl(ControlOfEditor(FActiveEditor));
+  end;
+end;
 
-  if (not FEditing) or (FActiveEditor = nil) then
+{ Empties the editor for the text whose first letter opened it. What it held comes back when that is refused
+  (EditorKeyPress). }
+procedure TCustomGrid.TypeOverEditor;
+begin
+  var LObject := ControlOfEditor(FActiveEditor);
+  if LObject is TCustomEdit then
+  begin
+    FTypedOver := TCustomEdit(LObject).Text;
+    TCustomEdit(LObject).Text := '';
+    TCustomEdit(LObject).SelStart := 0;
+  end
+  else
+  if LObject is TCustomMemo then
+  begin
+    FTypedOver := TCustomMemo(LObject).Text;
+    TCustomMemo(LObject).Text := '';
+  end;
+end;
+
+function TCustomGrid.CellTakesComposedText: Boolean;
+begin
+  Result := True;
+  if (goIncrementalSearch in FOptions) or (FCol < 0) or (FCol >= FColumns.Count) then
   begin
     Exit;
   end;
 
-  var LObject := FActiveEditor as TObject;
-  if not (LObject is TCustomEdit) then
+  if GetEffectiveEditorKind(FCol) = ekCheckBox then
+  begin
+    Exit(False);
+  end;
+
+  { not edited here: the letters are the program's (OnKeyPress) }
+  if not ColumnEditable(FCol) then
   begin
     Exit;
   end;
 
-  var LEdit := TCustomEdit(LObject);
-  if not LEdit.HandleAllocated then
+  if NamedEditor(FCol) <> '' then
   begin
-    Exit;
+    var LEditor := ResolveInplaceEditor(FCol);
+    if (LEditor <> nil) and ((ControlOfEditor(LEditor)) is TCustomWinControl) then
+    begin
+      Exit(TCustomWinControl(ControlOfEditor(LEditor)).TakesComposedText);
+    end;
   end;
 
-  // 입력기를 뗀 편집기(숫자 전용 칸)는 조합 글자를 읽지 못한다 — 받을 수 없는 것으로 친다.
-  var LContext := ImmGetContext(LEdit.Handle);
-  if LContext = 0 then
-  begin
-    Exit;
-  end;
+  Result := not (GetEffectiveEditorKind(FCol) in [ekSpin, ekDate, ekProgress, ekButton, ekImage]) and
+    (FColumns[FCol].ColumnType <> ctNumber);
+end;
 
-  ImmReleaseContext(LEdit.Handle, LContext);
-  Result := LEdit;
+function TCustomGrid.ImeModeOfCell: TImeMode;
+begin
+  if not CellTakesComposedText then
+    Exit(imDisable);
+  Result := inherited WantedImeMode;
+  if ColumnEditable(FCol) and not (goIncrementalSearch in FOptions) and (FColumns[FCol].ImeMode <> imDontCare) then
+    Result := FColumns[FCol].ImeMode;
+end;
+
+function TCustomGrid.WantedImeMode: TImeMode;
+begin
+  FImeOfCell := ImeModeOfCell;
+  Result := FImeOfCell;
+end;
+
+procedure TCustomGrid.FollowImeOfCell;
+begin
+  if HandleAllocated and Focused and not (csDestroying in ComponentState) and (FImeOfCell <> ImeModeOfCell) then
+  begin
+    ResetIme;
+    SetIme;
+  end;
 end;
 
 function TCustomGrid.ForwardImeToEditor(var AMessage: TMessage): Boolean;
@@ -26350,10 +26662,9 @@ begin
   end;
 
   { IME 조합 시작 시 기존 값을 지워 대체 입력 준비 }
-  if GetEffectiveEditorKind(FEditCol) in [ekText, ekSpin, ekCombo] then
+  if GetEffectiveEditorKind(FEditCol) in [ekText, ekSpin, ekCombo, ekMemo] then
   begin
-    TCustomEdit(LEdit).Text := '';
-    TCustomEdit(LEdit).SelStart := 0;
+    TypeOverEditor;
   end;
 
   Message.Result := SendMessage(LEdit.Handle, Message.Msg, Message.WParam, Message.LParam);
@@ -26385,33 +26696,10 @@ end;
 
 procedure TCustomGrid.SettleEditorComposition(const AEditor: IGridInplaceEditor; AAccept: Boolean);
 begin
-  if AEditor = nil then
+  if (AEditor <> nil) and ((ControlOfEditor(AEditor)) is TCustomWinControl) then
   begin
-    Exit;
+    TCustomWinControl(ControlOfEditor(AEditor)).EndComposition(AAccept);
   end;
-
-  var LObject := AEditor as TObject;
-  if not (LObject is TCustomEdit) then
-  begin
-    Exit;
-  end;
-
-  var LEdit := TCustomEdit(LObject);
-  if (not LEdit.HandleAllocated) or (not LEdit.ImeComposing) then
-  begin
-    Exit;
-  end;
-
-  { 주의: 조합 중인 글자는 아직 편집기의 Text 에 없다. 받아들이는 길에서는 먼저 확정시켜 본문에 넣는다 —
-    그러지 않으면 마지막 글자를 조합하던 채로 다른 칸을 누를 때 그 글자가 빠진 값이 저장된다.
-    확정 문자열은 동기로 돌아온다. 버리는 길에서는 조합만 거둔다.
-    어느 쪽이든 조합 문자열을 비운다 — 편집기는 재사용되므로 남기면 다음 편집에 잔상으로 그려진다. }
-  if AAccept then
-  begin
-    ImeComplete(LEdit.Handle);
-  end;
-
-  LEdit.CancelComposition;
 end;
 
 { Protected scroll state accessors }

@@ -23,11 +23,16 @@ bin\lumi lib add <folder>           the packages of another repository into the 
 bin\lumi lib list [--json]          the added folders, their packages and image bases (nothing is built)
 bin\lumi lib places                 where each package is loaded (its image base), and a free place for a new one
 bin\lumi build <project> [--json] [--fix]   mode check, compile, form check (--fix: apply uses fixes)
-bin\lumi check <project> [--json]   the same as build (diagnostics only)
+                                   --stop-running: the program being built is ended first when it runs (build,
+                                   rebuild, run, debug); lumi help and lumi help <command> say what there is
+bin\lumi check <project> [--json]   looks without building: the compiler, the inspections, the layout of the sources,
+                                   units that use each other in a circle, terms, form and report files (what is a
+                                   matter of writing is a warning: the check fails for what is wrong)
 bin\lumi lib --target=linux64       the library for Linux programs -> lib\linux64 and redist\linux64
 bin\lumi lib add <folder> --target=linux64   the packages of another repository into it (packages.json: "targets")
 bin\lumi build <project> --target=linux64   a program for Linux, built here (Programs for Linux below)
 bin\lumi lint <project|folder|file> [--json]   code that compiles but is likely wrong (nothing is built)
+bin\lumi format <project|folder|file> [--check]   the layout of .pas and .form files
 bin\lumi uses <project|folder> [--why=Unit] [--check] [--dot [--out=file]] [--json]
                                    what the units use of each other, and which do so in a circle (Unit dependencies below)
 bin\lumi format <project|folder|file> [--check] [--json]   the sources' white space put in order
@@ -48,6 +53,8 @@ bin\lumi run   <project> [-- args]  build and start the application;
                                    is shown and lumi ends with its exit code (--json: both in "program")
                                    --shot[=folder] [--shot-delay=ms]: the program runs off the screen, each form
                                    and dialog shown is saved as <name>.png (default out\...\shots) and it ends
+                                   --figma[=folder]: the same, each form as <name>.lumifigma.json for the Figma
+                                   plugin in bin\data\figma (default out\...\figma)
 bin\lumi client <service project | openapi.json> [--out=file] [--json]
                                    the unit that calls a service (Service projects below)
 bin\lumi header <library project> [--lang=pascal,c,csharp] [--out=dir] [--json]
@@ -66,21 +73,34 @@ bin\lumi manual <project> [--lang=ko] [--form=TForm]
                                    out\manual (The user's manual below; --no-html: the Markdown alone;
                                    --no-shots: no pictures of the forms);
                                    also manual facts|check|set|accept|rename|page
-bin\lumi test  <project> [--json]   build the app and its test server, run the self-test
-bin\lumi new <Name> [folder] [--kind=app|console|test|library|activex|package | --template=id] [--with=tests,ci]
+bin\lumi selftest <project> [--json]  build the app and its test server, run the self-test (also: lumi test)
+bin\lumi new <Name> [folder] [--kind=app|console|test|library|activex|package | --template=id] [--style=id] [--with=tests,ci]
                                    a new project in folder\Name, with AGENTS.md for an AI agent; --title,
-                                   --description, --company, --version and --lang=ko|en fill in its details
+                                   --description, --company, --version and --lang=ko|en fill in its details. Screen layouts are
+                                   templates: ShellApp (menu, tool bar, navigation, screen tabs), SidebarApp,
+                                   RibbonApp, MdiApp, DashboardApp, DbApp (new --list). --style: the look
+                                   AGENTS.md comes from data\agents\AGENTS.md; one at
+                                   %LOCALAPPDATA%\Lumi\lumiStudio\AGENTS.md is used instead of it
+bin\lumi style list [--json]        the looks a program can take (default, rounded, flat, compact, contrast, ocean)
+bin\lumi style apply <id> [project]
+                                   the project's app.css replaced with the look's; a sheet of your own that was there:
+                                   app.css.bak (an older one of those: app.css.bak1, ...)
 bin\lumi add form|frame|datamodule|dialog|unit|test <Name> [project]
                                    into the project: the files and the program's uses clause (a data module is
                                    made as the program starts, a form with --create); into a package's contains. dialog:
                                    --template=ok|login|about|duallist, the object repository's forms. test <Unit>: <Unit>Tests in
-                                   tests\ (--tests=folder), its test marked not written
+                                   tests\ (--tests=folder), its test marked not written. A name that cannot be one is
+                                   refused (new and rename too): a reserved word, the program's own, a unit of the
+                                   platform (SysUtils)
 bin\lumi remove <Unit|Form> [project] [--delete]
                                    out of the project: the uses clause, CreateForm, a package's contains; the files
-                                   stay unless --delete. Units that still use it are named
+                                   stay unless --delete, which takes the project's own files only and refuses while a
+                                   test uses the unit. Units that still use it are named
 bin\lumi rename <Old> <New> [project] [--unit=name]
                                    a unit, or a form with its class, variable and the unit named after it, in every
-                                   source of the project and its tests; comments and texts (a Caption) stay
+                                   source of the project, its tests and its packages; comments and texts (a Caption)
+                                   stay, and so does a member of a class called the same. add, remove and rename do
+                                   all of it or nothing, and keep a source in the encoding it is in
 bin\lumi info [project] [--json]     name, kind, main file, configurations, version, output folder, units and forms
 bin\lumi debug [project] [--break=File.pas:line ...] [--eval=expr ...] [--hits=n] [--timeout=seconds] [-- arguments]
                                    a debug build run under lumidbg: at each breakpoint and exception the call stack,
@@ -134,6 +154,12 @@ nearest it knows and how the command is used, and ends with exit code 2 (with `-
 code 1: the command did its work and found errors.
 
 `--json` prints one object: `{"ok", "command", "output", "diagnostics":[{file,line,column,severity,code,message}], "checks":[...]}`.
+
+### The working folder
+
+A project's own working folder is `"runFolder"` of its `.lumiproj` (Run > Parameters), relative to the project folder. `lumi run` starts the program there; without it, in the output folder.
+
+In the IDE a default for every project is set in Tools > Options (the page with the default project folder); a project's `runFolder` wins over it. The folder is where the program starts under the IDE (without either: the program's own folder, a service project's configuration folder), where File > Open begins, and where relative paths of components are found at design time.
 
 ## Build layout
 
@@ -211,7 +237,12 @@ default one) and shows its output; lumiStudio runs and debugs it there as well (
 
 ## Styles (CSS)
 
-How controls look is CSS, not properties. The cascade, later winning:
+How controls look is CSS, not properties. A program made by `lumi new` or File > New has its sheet in
+`app.css`. Ready-made ones are chosen in the New Project window or with `--style=id`, and put on an existing
+project with Project > Style or `lumi style apply` (a sheet of your own that was there is kept as `app.css.bak`).
+They are in `data/styles`.
+
+The cascade, later winning:
 
 1. the platform's default sheet (in `Vcl.Styles`)
 2. the application's sheets: `{$embedstr AppStyle 'app.css'}` + `RegisterAppStyle(AppStyle, 'app.css')`
@@ -468,7 +499,11 @@ Application.RunElevated('install-service', [Path]);       // UAC, then the task 
   user's changes, atomically, with `$version`; older files go through the
   migration given to `LoadSettings`. Wrong keys and values are listed in
   `Problems`. A file changed outside is read again when the application is
-  activated (`OnChanged`). `ObjectToJson` / `JsonToObject` use the same rules.
+  activated (`OnChanged`). Several running copies may save the same file: a
+  save keeps what another copy wrote, and changes only the settings changed
+  here. `Application.Config` does the same, name by name; a name there is a
+  value or a group of values, so writing `A.B` while `A` has a value raises
+  `EArgumentException`. `ObjectToJson` / `JsonToObject` use the same rules.
   The values themselves are read and written by `System.ObjectJson`, which
   does the same for any object's published properties (a control's options,
   a saved layout): `help\object-json.md`.
@@ -1403,7 +1438,7 @@ ones marked *style*.
 | `Format` with more or fewer arguments than its text has places, or one of another type: `%d` of a text, `%f` of an integer (`EConvertError` when it runs) | `format` | `LUMI4009` |
 | A function that never sets its `Result` | `result` | `LUMI4010` |
 | `Destroy` or `Loaded` without `inherited` | `inherited` | `LUMI4011` |
-| An anonymous method kept from a loop (`Add`, `Queue`, assigned) that uses a variable of the loop: there is one for all passes, inline ones too, so each sees the last value | `loopCapture` | `LUMI4012` |
+| An anonymous method or lambda kept from a loop (`Add`, `Queue`, assigned) that uses the variable of a `for` declared before it: there is one for all passes, so each sees the last value. The inline variables of a loop (`for var I`, `var` in its body) are others in each pass | `loopCapture` | `LUMI4012` |
 | An `else if` with a condition an `if` before it had | `sameCondition` | `LUMI4013` |
 | The same code in `then` and `else` | `sameBranches` | `LUMI4014` |
 | An exception created and not raised | `notRaised` | `LUMI4015` |
@@ -1554,7 +1589,17 @@ name goes. `TSystemIcons.Names` (`Vcl.SystemIcons`) has them all.
 `lumi package` (the IDE's Project > Deployment) builds the program, gathers
 what it runs on into `out\dist`, signs it when the project says how, and
 makes its installer with Inno Setup: `out\installer\<name>-setup-<version>.exe`.
+The script comes from the template `data\installer\installer.iss`; one at
+`%LOCALAPPDATA%\Lumi\lumiStudio\installer.iss` is used instead of it, for all
+your projects (a single project keeps its own with `lumi package --eject`).
 
+- **debug information**: a program has its routines and lines inside, compressed (about a tenth of its size), for the error
+  window and the exception report; `"debugInfo": true` (Debug) adds the variables for the debugger. `"debugFile": true`
+  puts all of it in `<name>.dbg` beside the program, which is not handed on: keep the one of each released version. An
+  exception report (`"reportExceptions": true`) of a program without its `.dbg` has addresses;
+  `lumi dbg lines <report.txt> <name.dbg>` writes it with the routines and lines, and refuses a `.dbg` of another build.
+  `"stripSymbols": true` leaves the information out altogether. The same on Linux, where
+  the lines are in the stack an unhandled exception prints.
 - **dist**: the program's folder (its forms and data, not `dcu\` or `.dbg`),
   the packages and libraries it imports from `bin`, theirs after them, every
   package those name in `requires` (imported or not: a server that loads a

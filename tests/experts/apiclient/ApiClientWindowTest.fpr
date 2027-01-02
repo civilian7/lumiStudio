@@ -1,0 +1,13 @@
+program ApiClientWindowTest;
+
+{ The IDE's API client expert: its window. }
+
+{$APPTYPE CONSOLE}
+
+uses
+  LumiTests,
+  ApiClientWindowTests;
+
+begin
+  RunTests;
+end.

@@ -37,6 +37,8 @@ type
     { the help documents in a window of their own: the pages build-help.ps1 made of help\*.md with MkDocs (bin\help);
       False when they were not made }
     function ShowDocuments: Boolean;
+    { the IDE's language was changed: the help documents' window, when it shows, has its page in that language }
+    procedure FollowLanguage;
     { Help > About (Delphi's): the program's icon with the licenses and Version Info at the left; the name, version and
       build, the packages loaded, Windows' version and memory at the right }
     procedure AboutDialog;
@@ -86,6 +88,9 @@ function HelpTopicFor(const AWord: string): THelpTopic;
 { the Microsoft documentation page of a Windows API name (data\win32-docs.txt, from win32gen: the metadata's
   DocumentationAttribute); none in the table: a search for it on Microsoft Learn }
 function Win32HelpUrl(const AName: string): string;
+
+{ the folder of the help's site ASite (with its last backslash) for the IDE's language: 'en' when it has none of it }
+function HelpLanguage(const ASite: string): string;
 
 { a package's file name, its version and what it is, from its version resource (tools\pkginfo\gen_pkginfo.py) in
   the IDE's language (else the first it has); empty when it has none }
@@ -714,10 +719,13 @@ end;
 type
   THelpWindow = class(Vcl.WinForms.TWinForm)
   strict private
-    FBack, FForward: TToolItem;
+    FBack, FForward, FHome, FPrint: TToolItem;
     FView: TWebView;
     { the language's folder in the site: 'ko', 'en' }
     FLanguage: string;
+    { the page shown, without the site, the language and .html }
+    FPage: string;
+    procedure ShowTexts;
     procedure PageChanged(ASender: TObject; const AUri: string);
     procedure PageShown(ASender: TObject; ASuccess: Boolean; AStatusCode: Integer);
     procedure TitleChanged(ASender: TObject; const ATitle: string);
@@ -727,7 +735,7 @@ type
   public
     procedure Build(const AFolder: string);
     procedure ShowPage(const AName: string);
-    { the first page, or the one shown while the language is the same }
+    { the page shown before, the first time the first one; in the IDE's language, English when the help has not got that }
     procedure Open;
   end;
 
@@ -740,7 +748,7 @@ const
 function HelpSite: string;
 begin
   Result := ExtractFilePath(ParamStr(0)) + 'help\';
-  if not FileExists(Result + 'ko\index.html') then
+  if not FileExists(Result + 'en\index.html') then
     Result := '';
 end;
 
@@ -755,7 +763,6 @@ begin
   Position := poOwnerFormCenter;
   { from 1220 on the page shows its list of subjects at the left; narrower it is behind a button }
   SetBounds(0, 0, 1360, 860);
-  Caption := PlainCaption(SRes(@SCmdHelpDocuments));
   OnShortCut := WindowKeys;
 
   var Tools := TToolBar.Create(Self);
@@ -764,12 +771,10 @@ begin
   Tools.Align := alTop;
   Tools.Height := 34;
   FBack := Tools.AddButton('chevron-left', procedure begin FView.GoBack; end);
-  FBack.Hint := SRes(@SHelpBack);
   FForward := Tools.AddButton('chevron-right', procedure begin FView.GoForward; end);
-  FForward.Hint := SRes(@SHelpForward);
-  Tools.AddButton('home', procedure begin ShowPage('index'); end).Hint := SRes(@SHelpHome);
+  FHome := Tools.AddButton('home', procedure begin ShowPage('index'); end);
   Tools.AddSeparator;
-  Tools.AddButton('printer', procedure begin FView.ExecuteScript('window.print()'); end).Hint := SRes(@SHelpPrint);
+  FPrint := Tools.AddButton('printer', procedure begin FView.ExecuteScript('window.print()'); end);
   FBack.Enabled := False;
   FForward.Enabled := False;
 
@@ -784,6 +789,16 @@ begin
   FView.OnWebMessage := PageMessage;
   FView.AddVirtualHost(HelpHostName, ExcludeTrailingPathDelimiter(AFolder));
   FLanguage := '';
+  FPage := 'index';
+end;
+
+procedure THelpWindow.ShowTexts;
+begin
+  Caption := PlainCaption(SRes(@SCmdHelpDocuments));
+  FBack.Hint := SRes(@SHelpBack);
+  FForward.Hint := SRes(@SHelpForward);
+  FHome.Hint := SRes(@SHelpHome);
+  FPrint.Hint := SRes(@SHelpPrint);
 end;
 
 procedure THelpWindow.ShowPage(const AName: string);
@@ -796,8 +811,9 @@ begin
   var Language := HelpLanguage(HelpSite);
   if FLanguage <> Language then
   begin
+    ShowTexts;
     FLanguage := Language;
-    ShowPage('index');
+    ShowPage(if FileExists(HelpSite + Language + '\' + FPage + '.html') then FPage else 'index');
   end;
 end;
 
@@ -805,6 +821,17 @@ procedure THelpWindow.PageChanged(ASender: TObject; const AUri: string);
 begin
   FBack.Enabled := FView.CanGoBack;
   FForward.Enabled := FView.CanGoForward;
+  { 'https://<the site>/en/language-editor.html#part'; Back may lead to a page of the language before }
+  var Start := 'https://' + HelpHostName + '/';
+  if AUri.StartsWith(Start) then
+  begin
+    var Parts := AUri.Substring(Length(Start)).Split(['#', '?'])[0].Split(['/']);
+    if (Length(Parts) = 2) and Parts[1].EndsWith('.html') then
+    begin
+      FLanguage := Parts[0];
+      FPage := Parts[1].Substring(0, Length(Parts[1]) - Length('.html'));
+    end;
+  end;
 end;
 
 { the history has the page only now: at PageChanged Back is still what it was }
@@ -882,6 +909,13 @@ begin
   THelpWindow(DocumentsWindow).Open;
   DocumentsWindow.Show;
   DocumentsWindow.BringToFront;
+end;
+
+procedure TIdeHelp.FollowLanguage;
+begin
+  { a hidden one follows when it is opened again }
+  if Assigned(DocumentsWindow) and DocumentsWindow.Visible then
+    THelpWindow(DocumentsWindow).Open;
 end;
 
 end.

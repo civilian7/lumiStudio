@@ -179,6 +179,9 @@
     "project.languages.update": {
       "description": "Update Language Files"
     },
+    "project.style": {
+      "description": "Style: the project's app.css replaced with one of the shipped looks, chosen in a list; what was there is kept as app.css.bak"
+    },
     "project.options": {
       "description": "Options"
     },

@@ -40,6 +40,8 @@ uses
   Vcl.Timers,
   Vcl.Bar,
   Vcl.Bar.Popup,
+  Vcl.Styles,
+  Vcl.Themes,
   Vcl.Workbench;
 {$ENDREGION}
 
@@ -48,6 +50,8 @@ type
   private
     FCanRun: Boolean;
     FClicks: Integer;
+    FAsks, FTurns: Integer;
+    FOpened: TCustomForm;
     FPopupsSeen: Integer;
     FPopupPreviewsKeys: Boolean;
     FSearch: TEdit;
@@ -60,12 +64,20 @@ type
   private
     procedure RunUpdate(ASender: TObject);
     procedure Clicked(ASender: TObject);
+    procedure AskedToClose(ASender: TObject; var ACanClose: Boolean);
+    procedure CloseTheForm(ASender: TObject);
+    procedure FooterCloses(AButton: TDialogButton);
+    procedure FooterFrees(AButton: TDialogButton);
     function  NewWorkbench(AHost: TForm): TWorkbench;
     procedure LookAtThePopup(ASender: TObject);
     procedure CheckBackdrop(AOverAPanel: Boolean);
   published
     procedure Footer_CaptionWidenedKeepsTheMarginAndOneWidth;
     procedure Footer_CloseEndsAWindowShown;
+    procedure Footer_HandlerThatCloses_AsksOnce;
+    procedure Footer_HandlerThatFreesTheForm;
+    procedure Styles_NoSheetGivesTheCornersBack;
+    procedure MenuPopup_ClosesWithItsForm;
     procedure InlineDialog_MadeInCodeStartsHiddenWithoutItsName;
     procedure InlineDialog_BackdropIsTheDimmedHost;
     procedure InlineDialog_LeavesTheCaptionBar;
@@ -112,6 +124,7 @@ end;
 procedure TControlDefectsTests.RunBare;
 const
   INPUT_TESTS =
+    'MenuPopup_ClosesWithItsForm,' +
     'MenuPopup_TypingInAHostedInput,' +
     'MenuPopup_KeysAreTheMenusUntilTheInputIsPressed,' +
     'MenuPopup_InputMethodKeysOfAHostedInput,' +
@@ -165,6 +178,115 @@ begin
     Chk.IsFalse(Host.Visible, 'Esc');
   finally
     Host.Free;
+  end;
+end;
+
+procedure TControlDefectsTests.AskedToClose(ASender: TObject; var ACanClose: Boolean);
+begin
+  Inc(FAsks);
+  ACanClose := FCanRun;
+end;
+
+{ OnClick closes the window itself, as programs did before the footer learned to: whether OnCloseQuery refuses, or
+  OnClose frees the form a little later, it is asked once }
+procedure TControlDefectsTests.Footer_HandlerThatCloses_AsksOnce;
+begin
+  for FCanRun in [False, True] do
+  begin
+    FAsks := 0;
+    var Host := TDialog.CreateNew(nil);
+    Host.SetBounds(-4000, 100, 540, 200);
+    Host.OnCloseQuery := AskedToClose;
+    var Footer := TDialogFooter.Create(Host, [dbOK, dbCancel]);
+    FOpened := Host;
+    Footer.OnClick := FooterCloses;
+    Host.Show;
+    Pump;
+    Footer.BtnCancel.Click;
+    Pump;
+    Chk.AreEqual(1, FAsks, if FCanRun then 'it closes' else 'it is refused');
+    if not FCanRun then
+    begin
+      Host.DialogKey(VK_ESCAPE);
+      Pump;
+      Chk.AreEqual(2, FAsks, 'Esc, asked again');
+    end;
+    Host.Free;
+  end;
+end;
+
+procedure TControlDefectsTests.Footer_HandlerThatFreesTheForm;
+begin
+  var Host := TDialog.CreateNew(nil);
+  Host.SetBounds(-4000, 100, 540, 200);
+  var Footer := TDialogFooter.Create(Host, [dbCancel]);
+  FOpened := Host;
+  Footer.OnClick := FooterFrees;
+  Host.Show;
+  Pump;
+  Host.DialogKey(VK_ESCAPE);
+  Pump;
+  Chk.IsNull(FOpened, 'the handler ran');
+end;
+
+procedure TControlDefectsTests.FooterCloses(AButton: TDialogButton);
+begin
+  FOpened.Close;
+end;
+
+procedure TControlDefectsTests.FooterFrees(AButton: TDialogButton);
+begin
+  FreeAndNil(FOpened);
+end;
+
+{ a sheet's --sc-radius-* stayed in the theme after the sheet was gone }
+procedure TControlDefectsTests.Styles_NoSheetGivesTheCornersBack;
+begin
+  var Before := ThemeMetric('radius.md', 0);
+  SetAppStyleText(':root { --sc-radius-md: 11px; --sc-radius-lg: 13px; }', 'test.css');
+  try
+    Chk.AreEqual(11, ThemeMetric('radius.md', 0), 'the sheet''s');
+  finally
+    SetAppStyleText('', 'test.css');
+  end;
+  Chk.AreEqual(Before, ThemeMetric('radius.md', 0), 'the theme''s own again');
+end;
+
+procedure TControlDefectsTests.CloseTheForm(ASender: TObject);
+begin
+  Inc(FTurns);
+  if FTurns = 2 then
+    FOpened.Close
+  else if (FTurns = 15) and HasActivePopup then
+  begin
+    FPopupsSeen := -1;
+    CloseAllBarPopups;
+  end;
+end;
+
+{ a menu stayed on the screen, and its loop went on, when a timer closed the form it belongs to }
+procedure TControlDefectsTests.MenuPopup_ClosesWithItsForm;
+begin
+  FOpened := TForm.CreateNew(nil);
+  var Steps := TTimer.Create(nil);
+  try
+    var Menu := TPopupMenu.Create(FOpened);
+    (Menu.Items.Add as TMenuItem).Caption := 'Item';
+    FOpened.SetBounds(-4000, 40, 300, 200);
+    FOpened.Show;
+    SetActiveWindow(FOpened.Handle);
+    Pump;
+    FPopupsSeen := 0;
+    FTurns := 0;
+    Steps.Interval := 50;
+    Steps.OnTimer := CloseTheForm;
+    Steps.Enabled := True;
+    Menu.Popup(60, 60);
+    Chk.IsFalse(FOpened.Visible, 'the form is closed');
+    Chk.AreEqual(0, FPopupsSeen, 'the menu went with it');
+  finally
+    Steps.Free;
+    FreeAndNil(FOpened);
   end;
 end;
 

@@ -3858,6 +3858,8 @@ begin
     Exit;
   if AIsKept then
   begin
+    { a syllable still being composed is a part of it }
+    ActiveInput.FinishEdit;
     var Text := StringReplace(ActiveInput.Text, #13#10, #10, [rfReplaceAll]);
     if Text <> StringReplace(FBook.EditText(FEditSheet, FActiveRow, FActiveCol), #13#10, #10, [rfReplaceAll]) then
     begin

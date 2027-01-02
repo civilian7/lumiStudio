@@ -1,13 +1,17 @@
 program $(Name);
 
 uses
+  Vcl.Styles,
   Vcl.Forms,
   Vcl.Themes,
   MainUnit;
 
+{$embedstr AppStyle 'app.css'}
+
 begin
   Application.Initialize;
   Application.KeyEntry := True;
+  RegisterAppStyle(AppStyle, 'app.css');
   InitTheme;
   Application.CreateForm(TMainWindow, MainWindow);
   Application.Run;

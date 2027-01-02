@@ -42,6 +42,7 @@ type
     procedure Param_OfOtherTypes;
     procedure Param_ToAField;
     procedure Conversions;
+    procedure LargeAmounts_AreWhatWasWritten;
   end;
 
 implementation
@@ -318,6 +319,63 @@ begin
   Chk.AreEqual('-12.5', BcdToDecimal(DecimalToBcd(TDecimal.Parse('-12.5'))).ToString);
   Chk.AreEqual('1.5', VarToDecimal('1.5').ToString);
   Chk.AreEqual('1.5', VarToDecimal(1.5).ToString);
+end;
+
+{ above 2^39 several amounts are one Double: it stands for the shortest }
+procedure TAsDecimalTests.LargeAmounts_AreWhatWasWritten;
+
+  function NumberOf(const AText: string): Double;
+  begin
+    Result := StrToFloat(AText, TFormatSettings.Invariant);
+  end;
+
+begin
+  for var Text in ['8069863259336.4', '-8069863259336.4', '549755813888.1', '12345678901234.56', '123456789012345.67',
+    '70000000000000.99', '922337203685.4775'] do
+  begin
+    Chk.AreEqual(Text, FloatToDecimal(NumberOf(Text)).ToString);
+    Chk.AreEqual(Text, BcdToStr(DoubleToBCD(NumberOf(Text)), TFormatSettings.Invariant), 'a BCD');
+    var Product: Variant := VarFMTBcdCreate(StrToBCD('1', TFormatSettings.Invariant)) * NumberOf(Text);
+    Chk.AreEqual(Text, BcdToStr(VarToBCD(Product), TFormatSettings.Invariant), 'a factor of a BCD');
+
+    for var Kind in [ftFloat, ftCurrency, ftBCD, ftFMTBcd] do
+    begin
+      var Table := OneField(Kind, 4);
+      try
+        Table.Append;
+        var Field := Table.Fields[0];
+        Field.AsFloat := NumberOf(Text);
+        Chk.AreEqual(Text, CurrToStr(Field.AsCurrency, TFormatSettings.Invariant), FieldTypeNames[Kind] + ' AsCurrency');
+        Chk.AreEqual(Text, Field.AsDecimal.ToString, FieldTypeNames[Kind] + ' AsDecimal');
+        { an amount that is not the shortest keeps its digits }
+        Field.AsCurrency := 8069863259336.4004;
+        Table.Post;
+        Chk.AreEqual('8069863259336.4004', CurrToStr(Field.AsCurrency, TFormatSettings.Invariant), FieldTypeNames[Kind] + ' posted');
+      finally
+        Table.Free;
+      end;
+    end;
+
+    var Params := TParams.Create(nil);
+    try
+      var Param := Params.CreateParam(ftFloat, 'Amount', ptInput);
+      Param.AsFloat := NumberOf(Text);
+      Chk.AreEqual(Text, CurrToStr(Param.AsCurrency, TFormatSettings.Invariant), 'a parameter');
+    finally
+      Params.Free;
+    end;
+  end;
+
+  { two decimals never become four }
+  var Wrong := 0;
+  for var I := 1 to 20000 do
+  begin
+    var Cents: Int64 := 10000000000000 + Int64(I) * 4503599627;
+    var Text := (TDecimal(Cents) / 100).ToString;
+    if FloatToDecimal(NumberOf(Text)).ToString <> Text then
+      Inc(Wrong);
+  end;
+  Chk.AreEqual(0, Wrong);
 end;
 
 initialization

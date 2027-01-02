@@ -1059,9 +1059,8 @@ begin
       begin
         var Money := GetCurrencyProp(AObject, Info);
         var Float := CurrToFloat(Money);
-        var Back: Currency;
         { a number while a Double holds every digit of it, else its text }
-        if TryFloatToCurr(Float, Back) and (Back = Money) then
+        if CurrFitsFloat(Money) then
           AJson.F[AKey] := Float
         else
           AJson.S[AKey] := CurrToStr(Money, State.Invariant);

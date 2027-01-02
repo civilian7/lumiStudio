@@ -6,8 +6,8 @@ interface
 
 {$REGION 'uses'}
 uses
-  System.SysUtils, System.Classes, System.Generics.Collections, Winapi.Windows, Vcl.WinForms, Vcl.WinControls, Vcl.Base.Forms, Vcl.TreeView, Vcl.ListBox, Vcl.Direct2D, Vcl.HintWindow, System.Types, System.UITypes,
-  Insight.Outline, Insight.Interfaces, Vcl.TextEditor.CodeEditor, Vcl.TextEditor.StickyScroll, Vcl.TextEditor.Types, Vcl.TextEditor.Utils, LumiPe,
+  System.SysUtils, System.Classes, System.Generics.Collections, Winapi.Windows, Vcl.WinForms, Vcl.WinControls, Vcl.Base.Forms, Vcl.Timers, Vcl.TreeView, Vcl.ListBox, Vcl.Direct2D, Vcl.HintWindow, System.Types, System.UITypes,
+  Insight.Outline, Insight.PropertyWords, Insight.Interfaces, Vcl.TextEditor.CodeEditor, Vcl.TextEditor.StickyScroll, Vcl.TextEditor.Types, Vcl.TextEditor.Utils, LumiPe,
   IdeTypes;
 {$ENDREGION}
 
@@ -63,8 +63,13 @@ type
     MetricsOutsideOnly: Boolean;
     { names by kind for the editor's colours (upper case name=t type, r routine, f field or property): the
       editor and the text they were made for }
-    NameKinds: TStringList;
+    { upper case name -> 'f', 'r' or 't' }
+    NameKinds: TDictionary<string, Char>;
     NameKindsEditor: TObject;
+    { the editor's lines when they were gathered: what was typed since has moved the routines below the caret }
+    NameKindsLines: Integer;
+    { runs while an editor is typed in: at its end the names are gathered again }
+    NamesTimer: Vcl.Timers.TTimer;
     { the routines of that editor's unit: their lines (1-based) and their parameters and locals (upper case) }
     LocalStarts, LocalStops: TArray<Integer>;
     LocalNames: TArray<TStringList>;
@@ -199,6 +204,10 @@ type
     function CodeRuns(AEditor: TCodeEditor; const ACode: string): TArray<TCodeRun>;
     { a parameter or local of the routine around this line (0-based) }
     function IsLocalName(AEditor: TCodeEditor; ALine: Integer; const AName: string): Boolean;
+    { An editor's text changed: NameKind and IsLocalName answer from the names known until the typing pauses, then the
+      active editor is painted with the new ones. Gathering them at each key held the typing up. }
+    procedure NamesChanged;
+    procedure NamesTick(ASender: TObject);
     { the routines that call AName and those that call them, or (ACallees) the ones it calls and they call }
     procedure ShowCallHierarchy(const AName: string; ACallees: Boolean = False);
     { AName's ancestors down to it, then the types derived from it (the project's classes and interfaces) }
@@ -209,7 +218,7 @@ implementation
 
 {$REGION 'uses'}
 uses
-  System.Math, System.IOUtils, System.RegularExpressions, Vcl.Color, Vcl.Themes, Insight.Format, Vcl.Base.Dialogs, Insight.XmlDoc, Insight.Docs, Vcl.FormFile, Insight.Lexer, Insight.Scopes, Insight.Metrics, System.Lang, Vcl.Bar, IdeShell,
+  System.Math, System.StrUtils, System.IOUtils, System.RegularExpressions, Vcl.Color, Vcl.Themes, Insight.Format, Vcl.Base.Dialogs, Insight.XmlDoc, Insight.Docs, Vcl.FormFile, Insight.Lexer, Insight.Scopes, Insight.Syntax, Insight.UnitGraph, Insight.Metrics, System.Lang, Vcl.Bar, IdeShell,
   IdeStrings, IdeMenus, IdeInsightApi, IdeFiles, LumiProjectFile, IdeToolPaths, LumiUses;
 {$ENDREGION}
 
@@ -231,19 +240,25 @@ begin
 end;
 
 function TIdeCodeInsight.NameKind(AEditor: TCodeEditor; const AName: string): Char;
+
+  { a name of several kinds is a field first, then a routine, then a type }
+  procedure AddName(const AKnown: string; AKind: Char);
+  begin
+    var Key := UpperCase(AKnown);
+    var Had: Char;
+    if not NameKinds.TryGetValue(Key, Had) or (AKind < Had) then
+      NameKinds.AddOrSetValue(Key, AKind);
+  end;
+
 begin
   Result := #0;
   if AEditor = nil then
     Exit;
-  { made again for another editor, or after a change (EditorChanged lets it go) }
+  { made again for another editor, or once the typing pauses (NamesTick lets it go) }
   if (NameKindsEditor <> AEditor) or (NameKinds = nil) then
   begin
     if NameKinds = nil then
-    begin
-      NameKinds := TStringList.Create;
-      NameKinds.Sorted := True;
-      NameKinds.Duplicates := dupIgnore;
-    end;
+      NameKinds := TDictionary<string, Char>.Create;
     NameKinds.Clear;
     for var Outline in KnownOutlines(AEditor) do
     begin
@@ -252,16 +267,16 @@ begin
       var IsLibrary := Assigned(UnitOutlines) and UnitOutlines.ContainsValue(Outline);
       for var TypeNode in Outline.Types do
       begin
-        NameKinds.Add(UpperCase(TypeNode.Name) + '=t');
+        AddName(TypeNode.Name, 't');
         if IsLibrary then
           Continue;
         for var Index := 0 to TypeNode.Count - 1 do
         begin
           var Member := TypeNode[Index];
           if Member.Kind = okMethod then
-            NameKinds.Add(UpperCase(Member.Name) + '=r')
+            AddName(Member.Name, 'r')
           else if Member.Kind in [okField, okProperty] then
-            NameKinds.Add(UpperCase(Member.Name) + '=f');
+            AddName(Member.Name, 'f');
         end;
       end;
       if IsLibrary then
@@ -270,7 +285,7 @@ begin
       begin
         var Node := Outline.Root[Index];
         if Node.Kind = okRoutine then
-          NameKinds.Add(UpperCase(Copy(Node.Name, LastDelimiter('.', Node.Name) + 1, MaxInt)) + '=r');
+          AddName(Copy(Node.Name, LastDelimiter('.', Node.Name) + 1, MaxInt), 'r');
       end;
     end;
     { the routines' own names: the parameters (in the heading's brackets), the var part, the inline vars }
@@ -300,23 +315,52 @@ begin
       Own.Free;
     end;
     NameKindsEditor := AEditor;
+    NameKindsLines := AEditor.Lines.Count;
   end;
-  var At := NameKinds.IndexOfName(UpperCase(AName));
-  if At >= 0 then
-    Result := NameKinds.ValueFromIndex[At][1];
+  { asked for every word of every paint: looked up, not searched for }
+  if not NameKinds.TryGetValue(UpperCase(AName), Result) then
+    Result := #0;
 end;
 
 function TIdeCodeInsight.IsLocalName(AEditor: TCodeEditor; ALine: Integer; const AName: string): Boolean;
 begin
   Result := False;
   NameKind(AEditor, AName);
+  { where the line was when the names were gathered }
+  var Line := ALine + 1;
+  if ALine > AEditor.TextPosition.Line then
+    Line := Line - (AEditor.Lines.Count - NameKindsLines);
   { the innermost routine around the line }
   var Best := -1;
   for var Index := 0 to High(LocalStarts) do
-    if (LocalStarts[Index] <= ALine + 1) and (LocalStops[Index] >= ALine + 1) and
+    if (LocalStarts[Index] <= Line) and (LocalStops[Index] >= Line) and
       ((Best < 0) or (LocalStops[Index] - LocalStarts[Index] < LocalStops[Best] - LocalStarts[Best])) then
       Best := Index;
   Result := (Best >= 0) and (LocalNames[Best].IndexOf(UpperCase(AName)) >= 0);
+end;
+
+procedure TIdeCodeInsight.NamesChanged;
+const
+  TypingPause = 400; { ms }
+begin
+  if NamesTimer = nil then
+  begin
+    NamesTimer := Vcl.Timers.TTimer.Create(ShellForm);
+    NamesTimer.Enabled := False;
+    NamesTimer.Interval := TypingPause;
+    NamesTimer.OnTimer := NamesTick;
+  end;
+  NamesTimer.Enabled := False;
+  NamesTimer.Enabled := True;
+end;
+
+procedure TIdeCodeInsight.NamesTick(ASender: TObject);
+begin
+  NamesTimer.Enabled := False;
+  NameKindsEditor := nil;
+  var Editor := Shell.ActiveEditor;
+  if Assigned(Editor) then
+    Editor.Invalidate;
 end;
 
 procedure TIdeCodeInsight.RefreshMetrics;
@@ -698,9 +742,18 @@ begin
         Head.StartsWith('destructor ') or Head.StartsWith('class procedure ') or Head.StartsWith('class function ') then
         Continue;
       { not in a // comment or a string (enough for a count) }
+      var At := Pos(Lower, Code);
+      { the values in an interpolated string do count }
+      if (At > 0) and Code.Contains('$''') then
+      begin
+        for var Token in Tokenize(Line, True) do
+          if (Token.Kind = tkIdentifier) and (Token.Lower = Lower) then
+            Inc(Result);
+        Continue;
+      end;
       if Pos('//', Code) > 0 then
         Code := Copy(Code, 1, Pos('//', Code) - 1);
-      var At := Pos(Lower, Code);
+      At := Pos(Lower, Code);
       while At > 0 do
       begin
         var Before := if At > 1 then Code[At - 1] else ' ';
@@ -1284,6 +1337,16 @@ begin
   if TypeName = '' then
     Exit;
   var Known := KnownOutlines(AEditor);
+  var Own := if Known <> nil then Known[0] else nil;
+  { Integer?: its own members after ".", those of its value after "?." }
+  if TypeName.EndsWith('?') then
+  begin
+    TypeName := TypeName.TrimRight(['?']);
+    if not AQualifier.EndsWith('?') then
+      Exit(['HasValue|property: Boolean|True if it is not nil.',
+        'Value|property: ' + TypeName + '|The value. Raises EInvalidOpException if it is nil.',
+        'GetValueOrDefault|function(' + TypeName + '): ' + TypeName + '|The value, or the argument (without one: the zero value) if it is nil.']);
+  end;
   var Seen := TStringList.Create;
   try
     Seen.CaseSensitive := False;
@@ -1302,6 +1365,9 @@ begin
       begin
         var Member := Found[Index];
         if not (Member.Kind in [okField, okMethod, okProperty, okEnumValue, okConst]) or (Seen.IndexOf(Member.Name) >= 0) then
+          Continue;
+        { another unit's private ones are not seen }
+        if (FoundIn <> Own) and (Member.Visibility in [vPrivate, vStrictPrivate]) then
           Continue;
         Seen.Add(Member.Name);
         { as Delphi's list: what it is and its signature, then what its comment says }
@@ -1393,7 +1459,7 @@ begin
   Result.FileName := AFileName;
   Result.Line := ALocal.Line;
   case ALocal.Kind of
-    lkParameter:
+    lkParameter, lkLambda:
       Result.Head := ALocal.Name;
     lkConst:
       Result.Head := 'const ' + ALocal.Name;
@@ -1404,6 +1470,8 @@ begin
   if ALocal.TypeText <> '' then
     Result.Head := Result.Head + ': ' + ALocal.TypeText;
 
+  if ALocal.Kind = lkLambda then
+    Exit;
   if ALocal.Kind <> lkParameter then
   begin
     Result.Comment := AInsight.Shell.CommentAt(AFileName, ALocal.Line);
@@ -1898,11 +1966,15 @@ begin
   var Qualifier := '';
   if (WordStart > 2) and (LineText[WordStart - 1] = '.') then
     Qualifier := ChainBefore(LineText, WordStart - 1);
+  { a member set or tested in brackets: "X with (Name := 1)" }
+  var OfBracket := Shell.MemberQualifierAt(AEditor, Caret.Line + 1, WordStart);
+  if OfBracket <> '' then
+    Qualifier := OfBracket;
   var Known := KnownOutlines(AEditor);
   { X.Member: in X's type, then its ancestors }
   if Qualifier <> '' then
   begin
-    var TypeName := Shell.ChainTypeOf(AEditor, Qualifier, Caret.Line + 1);
+    var TypeName := Shell.ChainTypeOf(AEditor, Qualifier, Caret.Line + 1).TrimRight(['?']);
     var Search := Known;
     var Steps := 0;
     while (TypeName <> '') and (Steps < 20) do
@@ -1931,7 +2003,7 @@ begin
 
   { a parameter or local of the routine around the caret: the innermost that holds there }
   var Lines := AEditor.Text.Replace(#13#10, #10).Split([#10]);
-  var Tokens := Tokenize(string.Join(#10, Lines));
+  var Tokens := Tokenize(string.Join(#10, Lines), True);
   var Scopes := NameScopes(Tokens, Own);
   var Scope := if Qualifier = '' then ScopeAt(Scopes, Tokens, TokenIndexAt(Tokens, CaretLine, WordStart)) else -1;
   if Scope >= 0 then
@@ -1952,6 +2024,8 @@ begin
         if (Local.Line = Declared.Line) and (Local.Column = Declared.Column) then
           ALocal := Local;
     end;
+    if ALocal.Kind = lkLambda then
+      ALocal.TypeText := Shell.TypeNameOf(AEditor, ALocal.Name, CaretLine);
 
     ATargetFile := FileOf(Own);
     ALine := ALocal.Line;
@@ -2097,11 +2171,15 @@ begin
   var Qualifier := '';
   if (NameStart > 1) and (Text[NameStart] = '.') then
     Qualifier := ChainBefore(Text, NameStart);
+  { a method called in brackets: "X with (SetBounds(" }
+  var OfBracket := Shell.MemberQualifierAt(AEditor, OpenLine + 1, NameStart + 1);
+  if OfBracket <> '' then
+    Qualifier := OfBracket;
   var Known := KnownOutlines(AEditor);
   var Detail := '';
   if Qualifier <> '' then
   begin
-    var TypeName := Shell.ChainTypeOf(AEditor, Qualifier, Caret.Line + 1);
+    var TypeName := Shell.ChainTypeOf(AEditor, Qualifier, Caret.Line + 1).TrimRight(['?']);
     var Steps := 0;
     while (Detail = '') and (TypeName <> '') and (Steps < 20) do
     begin
@@ -2216,7 +2294,7 @@ begin
     var Outline := Known[Index];
     if (Outline.UnitKind <> 'unit') or (Outline.UnitName = '') then
       Continue;
-    var Declares := Assigned(Outline.FindType(AName));
+    var Declares := Assigned(Outline.FindDeclared(AName));
     for var Node := 0 to Outline.Root.Count - 1 do
       if not Declares and (Outline.Root[Node].Kind in [okRoutine, okVar, okConst, okResourceString]) and
         not Outline.Root[Node].InImplementation and SameText(Outline.Root[Node].Name, AName) then
@@ -2250,135 +2328,134 @@ begin
         Add(Each);
 end;
 
+{ the units of AEditor's uses clauses that can go: none of their names is in the text, its strings' values or its form. What
+  that does not decide is not in the list: a unit whose source is not found, one that hands on another's names, has an
+  operator, or does something as the program starts; none at all when the text takes in an $I file }
 function TIdeCodeInsight.UnusedUnits(AEditor: TCodeEditor): TArray<string>;
+var
+  Words: TStringList;
+
+  { a word is one of the values a type without a name has: "set of (fsBold, fsItalic)" }
+  function NamesValue(const AType: string): Boolean;
+  begin
+    Result := False;
+    var Parts := Tokenize(AType);
+    var InValues := False;
+    for var Index := 0 to High(Parts) do
+      if Parts[Index].IsWord('(') then
+        InValues := (Index = 0) or Parts[Index - 1].IsWord('of') or Parts[Index - 1].IsWord('[') or Parts[Index - 1].IsWord(':')
+      else if Parts[Index].IsWord(')') then
+        InValues := False
+      else if InValues and (Parts[Index].Kind = tkIdentifier) and (Words.IndexOf(Parts[Index].Text) >= 0) then
+        Exit(True);
+  end;
+
+  function IsUsed(AOutline: TOutline): Boolean;
+  const
+    AttributeSuffix = 'attribute';
+  begin
+    Result := True;
+    if (AOutline.ExportedUnits <> nil) or AOutline.ActsAtStart then
+      Exit;
+    { an operator is used without a name: one that is always written as itself is looked for, any other (":=" converts,
+      "=" also gives "<>") may be }
+    for var Sign in AOutline.Operators do
+      if not MatchText(Sign, ['**', 'mod', 'div', 'shl', 'shr']) or (Words.IndexOf(Sign) >= 0) then
+        Exit;
+    for var Index := 0 to AOutline.Root.Count - 1 do
+    begin
+      var Node := AOutline.Root[Index];
+      if (Node.Kind in [okRoutine, okVar, okConst, okResourceString]) and not Node.InImplementation and
+        ((Words.IndexOf(Node.Name) >= 0) or (Node.Kind = okVar) and NamesValue(Node.Detail)) then
+        Exit;
+    end;
+    for var Node in AOutline.Types do
+    begin
+      { a generic one without its <T>; [Table] is TableAttribute }
+      var Name := LowerCase(Node.Name.Split(['<'])[0]);
+      if (Words.IndexOf(Name) >= 0) or Name.EndsWith(AttributeSuffix) and
+        (Words.IndexOf(Copy(Name, 1, Length(Name) - Length(AttributeSuffix))) >= 0) then
+        Exit;
+      if (Node.Kind = okTypeAlias) and NamesValue(Node.Detail) then
+        Exit;
+      { a helper's members are named, not the helper }
+      var IsHelper := (' ' + Node.Detail.ToLower + ' ').Contains(' helper ') or Node.Detail.ToLower.Contains(' helper(');
+      if (Node.Kind = okTypeAlias) and IsHelper then
+        Exit;
+      for var Index := 0 to Node.Count - 1 do
+        if ((Node.Kind = okEnum) or IsHelper) and (Words.IndexOf(Node[Index].Name) >= 0) or
+          (Node[Index].Kind = okField) and NamesValue(Node[Index].Detail) or
+          (Node[Index].Kind = okMethod) and Node[Index].IsClassMember and SameText(Node[Index].Name, 'Create') then
+          Exit;
+    end;
+    Result := False;
+  end;
+
 begin
   Result := nil;
   if AEditor = nil then
     Exit;
-  UnitsDeclaring(AEditor, 'Load');   { the library's symbols loaded }
-  var Outline := ParseOutline(AEditor.Text);
+  var Tokens := Tokenize(AEditor.Text, True);
+  Words := TStringList.Create;
   try
-    var Lines := AEditor.Text.Replace(#13#10, #10).Split([#10]);
-    { the uses clauses' lines: not part of what the text uses }
-    var InClause: TArray<Boolean>;
-    SetLength(InClause, Length(Lines));
-    var Listed: TArray<string> := nil;
-    for var Index := 0 to Outline.Root.Count - 1 do
-      if Outline.Root[Index].Kind = okUses then
+    Words.Sorted := True;
+    Words.Duplicates := dupIgnore;
+    Words.CaseSensitive := False;
+    { the words outside the uses clauses; a dotted name also as far as each of its dots: a unit's }
+    var InClause := False;
+    var Dotted := '';
+    for var Index := 0 to High(Tokens) do
+    begin
+      var Token := Tokens[Index];
+      if Token.Kind = tkDirective then
       begin
-        var Clause := Outline.Root[Index];
-        var Last := Clause.Line - 1;
-        if Clause.Count > 0 then
-          Last := Clause[Clause.Count - 1].Line - 1;
-        while (Last < High(Lines)) and not Lines[Last].Contains(';') do
-          Inc(Last);
-        for var LineIndex := Clause.Line - 1 to Min(Last, High(Lines)) do
-          InClause[LineIndex] := True;
-        for var Child := 0 to Clause.Count - 1 do
-          Listed := Listed + [Clause[Child].Name];
+        var Directive := Token.Text.ToLower.TrimLeft(['{', '(', '*', '$']);
+        // not {$I %DATE%}, which is a value
+        if (Directive.StartsWith('i ') or Directive.StartsWith('include ')) and not Directive.Contains('%') then
+          Exit;
       end;
-    { the words the rest has (outside strings and comments) }
-    var Words := TStringList.Create;
-    try
-      Words.Sorted := True;
-      Words.Duplicates := dupIgnore;
-      Words.CaseSensitive := False;
-      var InBrace := False;
-      var InParen := False;
-      for var LineIndex := 0 to High(Lines) do
-      begin
-        if InClause[LineIndex] then
-          Continue;
-        var Code := Lines[LineIndex];
-        var At := 1;
-        while At <= Length(Code) do
-        begin
-          if InBrace then
-          begin
-            if Code[At] = '}' then InBrace := False;
-            Inc(At);
-          end
-          else if InParen then
-          begin
-            if Copy(Code, At, 2) = '*)' then begin InParen := False; Inc(At); end;
-            Inc(At);
-          end
-          else if Code[At] = '{' then
-          begin
-            InBrace := True;
-            Inc(At);
-          end
-          else if Copy(Code, At, 2) = '(*' then
-          begin
-            InParen := True;
-            Inc(At, 2);
-          end
-          else if Copy(Code, At, 2) = '//' then
-            Break
-          else if Code[At] = '''' then
-          begin
-            var Close := Pos('''', Code, At + 1);
-            At := if Close = 0 then Length(Code) + 1 else Close + 1;
-          end
-          else if CharInSet(Code[At], ['A'..'Z', 'a'..'z', '_']) then
-          begin
-            var Start := At;
-            while (At <= Length(Code)) and CharInSet(Code[At], ['A'..'Z', 'a'..'z', '0'..'9', '_']) do
-              Inc(At);
-            Words.Add(Copy(Code, Start, At - Start));
-          end
-          else
-            Inc(At);
-        end;
-      end;
-      { what each known unit declares that the text has }
-      var Known := KnownOutlines(AEditor);
-      for var UnitName in Listed do
-      begin
-        var KnowsIt := False;
-        var Used := Words.IndexOf(UnitName) >= 0;
-        { a project unit }
-        for var Index := 1 to High(Known) do
-          if SameText(Known[Index].UnitName, UnitName) then
-          begin
-            KnowsIt := True;
-            { the names it hands on are another unit's }
-            Used := Used or (Known[Index].ExportedUnits <> nil);
-            for var Node := 0 to Known[Index].Root.Count - 1 do
-            begin
-              var Declared := Known[Index].Root[Node];
-              if Used or Declared.InImplementation or
-                not (Declared.Kind in [okRoutine, okVar, okConst, okResourceString, okClass, okRecord, okInterface, okEnum, okTypeAlias, okRoutineType]) then
-                Continue;
-              { a generic one without its <T>; a helper's members are named, not the helper }
-              var Head := LowerCase(Declared.Detail);
-              Used := (Words.IndexOf(Declared.Name.Split(['<'])[0]) >= 0) or
-                ((Declared.Kind in [okClass, okRecord]) and (Head.StartsWith('class helper') or Head.StartsWith('record helper')));
-              if Declared.Kind = okEnum then
-                for var Value := 0 to Declared.Count - 1 do
-                  Used := Used or (Words.IndexOf(Declared[Value].Name) >= 0);
-            end;
-          end;
-        { a library unit: NAME<tab>Unit lines }
-        if not KnowsIt and Assigned(LibrarySymbols) then
-          for var Line in LibrarySymbols do
-            if Line.EndsWith(#9 + UnitName, True) then
-            begin
-              KnowsIt := True;
-              if not Used and (Words.IndexOf(Copy(Line, 1, Pos(#9, Line) - 1)) >= 0) then
-              begin
-                Used := True;
-                Break;
-              end;
-            end;
-        if KnowsIt and not Used then
-          Result := Result + [UnitName];
-      end;
-    finally
-      Words.Free;
+      if Token.IsWord('uses') then
+        InClause := True
+      else if Token.IsWord(';') then
+        InClause := False;
+      if Token.IsWord('**') then
+        Words.Add(Token.Text);
+      if InClause or (Token.Kind <> tkIdentifier) then
+        Continue;
+      Dotted := if (Index > 0) and Tokens[Index - 1].IsWord('.') then Dotted + '.' + Token.Text else Token.Text;
+      Words.Add(Token.Text);
+      Words.Add(Dotted);
+    end;
+    { the form's: the classes it makes }
+    var FormFile := '';
+    for var Index := 0 to Shell.Tabs.PageCount - 1 do
+      if (Shell.Tabs.Pages[Index].ControlCount > 0) and (Shell.Tabs.Pages[Index].Controls[0] = AEditor) and
+        (Shell.Tabs.Pages[Index].Hint <> '') then
+        FormFile := ChangeFileExt(Shell.Tabs.Pages[Index].Hint, '.form');
+    if (FormFile <> '') and FileExists(FormFile) then
+      for var Token in Tokenize(Shell.UnitText(FormFile)) do
+        if Token.Kind = tkIdentifier then
+          Words.Add(Token.Text);
+
+    var Known := KnownOutlines(AEditor);
+    for var UnitName in Outlines.Outline('', AEditor.Text).UsedUnits do
+    begin
+      if Words.IndexOf(UnitName) >= 0 then
+        Continue;
+      var Declaring: TOutline := nil;
+      for var Index := 1 to High(Known) do
+        if SameText(Known[Index].UnitName, UnitName) then
+          Declaring := Known[Index];
+      if Declaring = nil then
+        Declaring := UnitOutline(UnitName);
+      for var Scope in UnitScopes do
+        if Declaring = nil then
+          Declaring := UnitOutline(Scope + UnitName);
+      if Assigned(Declaring) and not IsUsed(Declaring) then
+        Result := Result + [UnitName];
     end;
   finally
-    Outline.Free;
+    Words.Free;
   end;
 end;
 
@@ -2607,15 +2684,10 @@ begin
     if Result = 0 then
       Exit;
     { the bodies first (lower in the text): before initialization / finalization / the final end. }
-    var InsertAt := Length(Lines) - 1;
-    for var Index := High(Lines) downto 0 do
-    begin
-      var Code := LowerCase(Trim(Lines[Index]));
-      if (Code = 'end.') or (Code = 'initialization') or (Code = 'finalization') then
-        InsertAt := Index;
-      if Code = 'initialization' then
-        Break;
-    end;
+    var ImplementationAt: Integer;
+    var InsertAt := BodiesEnd(string.Join(#10, Lines), ImplementationAt);
+    if InsertAt < 0 then
+      InsertAt := High(Lines);
     if Length(NewBodies) > 0 then
       InsertLines(AEditor, InsertAt, NewBodies);
     { then the class's new members: private, after its line }
@@ -2903,6 +2975,34 @@ begin
       AddItem(Name, '');
     Exit;
   end;
+  { inside a property's declaration: read, stored, default ..., and what those two can be given }
+  if Assigned(Editor) then
+  begin
+    var Place: TPropertyWordsPlace;
+    var PropertyType: string;
+    var Words := PropertyWords(Editor.Text, Editor.TextPosition.Line, Editor.TextPosition.Char - 1, Place, PropertyType);
+    if (Place = pwValues) and (Words = nil) then
+      for var Outline in KnownOutlines(Editor) do
+      begin
+        var TypeNode := Outline.FindType(PropertyType);
+        if (TypeNode = nil) or (TypeNode.Kind <> okEnum) then
+          Continue;
+        for var I := 0 to TypeNode.Count - 1 do
+          Words := Words + [TypeNode[I].Name + '|' + TypeNode.Name];
+        Break;
+      end;
+    if Words <> nil then
+    begin
+      AParams.Options.ParseItemsFromText := False;
+      AParams.Options.AddHighlighterKeywords := False;
+      AParams.Options.AddSnippets := False;
+      AParams.Options.SortByKeyword := False;
+      AParams.Items.Clear;
+      for var Each in Words do
+        AddItem(Each.Split(['|'])[0], Each.Split(['|'])[1]);
+      Exit;
+    end;
+  end;
   { after "X." (and the start of a name): X's members only }
   if Assigned(Editor) then
   begin
@@ -2912,10 +3012,13 @@ begin
     var At := Length(Before);
     while (At > 0) and CharInSet(Before[At], ['A'..'Z', 'a'..'z', '0'..'9', '_']) do
       Dec(At);
-    if (At > 0) and (Before[At] = '.') then
+    { a member to set or to test: "X with (|", "X is TFoo (|" }
+    var Qualifier := Shell.MemberQualifierAt(Editor, Caret.Line + 1, At + 1);
+    if (Qualifier <> '') or (At > 0) and (Before[At] = '.') then
     begin
       { the whole chain before the dot: A.B[1].C. }
-      var Qualifier := ChainBefore(Before, At);
+      if Qualifier = '' then
+        Qualifier := ChainBefore(Before, At);
       if Qualifier <> '' then
       begin
         var Members := MemberCompletions(Editor, Qualifier, Caret.Line + 1);
@@ -2967,99 +3070,6 @@ begin
       if Caret.Line < Editor.Lines.Count then Editor.Lines[Caret.Line] else '') do
       AddItem(Provided.Split(['|'])[0], Copy(Provided, Pos('|', Provided) + 1, MaxInt));
   end;
-end;
-
-{ every block of a Pascal text closed by its end: begin, try, case, asm, record, class, object, interface - the
-  comments and strings skipped. A class's sections (published, private ...) do not close it; a case of a record's
-  variant part has no end of its own; "class of", "of object", a forward "= class;" and "class function" open
-  nothing. A program's or a library's end. closes its main begin (its heading anywhere in the text). }
-function BlocksClosed(const AText: string): Boolean;
-var
-  Words: TArray<string>;
-
-  procedure AddWord(const AWord: string);
-  begin
-    Words := Words + [LowerCase(AWord)];
-  end;
-
-begin
-  Words := nil;
-  var Index := 1;
-  var TextLength := Length(AText);
-  while Index <= TextLength do
-  begin
-    var Ch := AText[Index];
-    if Ch = '{' then
-    begin
-      while (Index <= TextLength) and (AText[Index] <> '}') do
-        Inc(Index);
-      Inc(Index);
-    end
-    else if (Ch = '(') and (Index < TextLength) and (AText[Index + 1] = '*') then
-    begin
-      Inc(Index, 2);
-      while (Index < TextLength) and not ((AText[Index] = '*') and (AText[Index + 1] = ')')) do
-        Inc(Index);
-      Inc(Index, 2);
-    end
-    else if (Ch = '/') and (Index < TextLength) and (AText[Index + 1] = '/') then
-    begin
-      while (Index <= TextLength) and (AText[Index] <> #10) do
-        Inc(Index);
-    end
-    else if Ch = '''' then
-    begin
-      Inc(Index);
-      while (Index <= TextLength) and (AText[Index] <> '''') and (AText[Index] <> #10) do
-        Inc(Index);
-      Inc(Index);
-    end
-    else if CharInSet(Ch, ['A'..'Z', 'a'..'z', '_']) then
-    begin
-      var Start := Index;
-      while (Index <= TextLength) and CharInSet(AText[Index], ['A'..'Z', 'a'..'z', '0'..'9', '_']) do
-        Inc(Index);
-      AddWord(Copy(AText, Start, Index - Start));
-    end
-    else
-    begin
-      if CharInSet(Ch, ['=', ';', '(', ':', '.']) then
-        AddWord(Ch);
-      Inc(Index);
-    end;
-  end;
-
-  { a program's or a library's heading (program Name;): its end. closes the main begin }
-  var MainHasEnd := False;
-  for var At := 0 to High(Words) - 2 do
-    if ((Words[At] = 'program') or (Words[At] = 'library')) and (Words[At + 2] = ';') then
-      MainHasEnd := True;
-  var Open: TArray<string> := nil;
-  for var At := 0 to High(Words) do
-  begin
-    var Word := Words[At];
-    var Before := if At > 0 then Words[At - 1] else '';
-    var After := if At < High(Words) then Words[At + 1] else '';
-    var Opens := False;
-    if (Word = 'begin') or (Word = 'try') or (Word = 'asm') or (Word = 'record') then
-      Opens := True
-    else if Word = 'case' then
-      Opens := (Length(Open) = 0) or (Open[High(Open)] <> 'record')
-    else if (Word = 'class') or (Word = 'object') or (Word = 'interface') or (Word = 'dispinterface') then
-      Opens := (Before = '=') and (After <> ';') and (After <> 'of');
-    if Opens then
-      Open := Open + [Word]
-    else if Word = 'end' then
-    begin
-      { the unit's own end. closes nothing (a program's closes its main begin) }
-      if (After = '.') and not MainHasEnd then
-        Continue;
-      if Length(Open) = 0 then
-        Continue;
-      SetLength(Open, Length(Open) - 1);
-    end;
-  end;
-  Result := Length(Open) = 0;
 end;
 
 function TIdeCodeInsight.CompleteBlockEnd(AEditor: TCodeEditor): Boolean;

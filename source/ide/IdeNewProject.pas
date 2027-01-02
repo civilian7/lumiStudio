@@ -60,7 +60,8 @@ implementation
 uses
   System.Classes, System.IOUtils, System.Lang, System.UITypes, Winapi.Windows, Win32.UI.Shell,
   Vcl.Base.Controls, Vcl.Base.Forms, Vcl.Base.Dialogs, Vcl.Labels, Vcl.Edit, Vcl.ButtonEdit, Vcl.ListBox, Vcl.CheckControls,
-  Vcl.InputDialog, System.Math, Insight.Format, IdeShell, IdeStrings, IdeFiles, IdeMenus, LumiProjectFile, LumiNewProject;
+  Vcl.InputDialog, System.Math, Insight.Format, IdeShell, IdeStrings, IdeFiles, IdeMenus, LumiProjectFile, LumiNewProject,
+  LumiStyles, Vcl.ComboBox;
 {$ENDREGION}
 
 type
@@ -203,17 +204,14 @@ begin
 
   { the standard layout: what the project is (README), what git leaves out (the build's out\), its documents }
   if ATemplate.BuiltIn then
-  begin
-    TFile.WriteAllText(TPath.Combine(Result, 'README.md'), '# ' + ADetails.Title + sLineBreak +
-      (if ADetails.Description <> '' then sLineBreak + ADetails.Description + sLineBreak else ''), TEncoding.UTF8);
-    TFile.WriteAllText(TPath.Combine(Result, '.gitignore'), '# the build (lumi build, lumi package)' + sLineBreak + 'out/' +
-      sLineBreak, TEncoding.UTF8);
-    ForceDirectories(TPath.Combine(Result, 'docs'));
-  end;
+    WriteProjectLayout(Result, ADetails.Title, ADetails.Description);
 
   CopyTemplateFiles(ATemplate, Result, ADetails);
+  { the look chosen in the dialog, where the program has a sheet of its own }
+  if (ADetails.Style <> '') and FileExists(TPath.Combine(Result, 'app.css')) then
+    ApplyAppStyle(Result, FindAppStyle(ExtractFilePath(ParamStr(0)), CurrentLangCode, ADetails.Style), False, var Kept);
   if (Main = '') and (ATemplate.Main <> '') then
-    Main := TPath.Combine(Result, Placeheld(ATemplate.Main, ADetails));
+    Main := TPath.Combine(Result, PlaceheldName(ATemplate.Main, ADetails));
   if not FileExists(ProjectFileFor(Result)) and (Main <> '') then
     TFile.WriteAllText(NewProjectFileOf(Result, ADetails.Name), Shell.ProjectArea.NewProjectSettings(ExtractFileName(Main)) +
       sLineBreak, TEncoding.UTF8);
@@ -305,6 +303,17 @@ begin
         end;
       end);
     LocationLabel.FocusControl := LocationBox;
+    var Styles := AppStyles(ExtractFilePath(ParamStr(0)), CurrentLangCode);
+    var StyleLabel := TLabel.Create(Dialog);
+    StyleLabel.Parent := Dialog;
+    StyleLabel.Caption := SRes(@SNewProjectStyle);
+    var StyleBox := TComboBox.Create(Dialog);
+    StyleBox.Parent := Dialog;
+    for var Style in Styles do
+      StyleBox.Items.Add(Style.Title + ' - ' + Style.Description);
+    if Styles <> nil then
+      StyleBox.ItemIndex := 0;
+    StyleLabel.FocusControl := StyleBox;
     var GroupBox := TCheckBox.Create(Dialog);
     GroupBox.Parent := Dialog;
     GroupBox.Caption := SRes(@SNewProjectAddToGroup);
@@ -364,6 +373,8 @@ begin
       Details.Company := Trim(Fields[3].Text);
       Details.Version := Trim(Fields[4].Text);
       Details.Location := Trim(LocationBox.Text);
+      { the first is what a new program gets anyway; a template keeps its own then }
+      Details.Style := if StyleBox.ItemIndex > 0 then Styles[StyleBox.ItemIndex].Id else '';
       Details.AddToGroup := GroupBox.Checked;
       if Details.Title = '' then
         Details.Title := Details.Name;
