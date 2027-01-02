@@ -469,7 +469,8 @@ function TElevatedLink.ReadLine(out ALine: string; ATimeoutMs: Cardinal): Boolea
 begin
   ALine := '';
   repeat
-    var Ending := Pos(#10, FPending);
+    { AnsiChar: with a plain #10 the answer of Pos may count the characters of the converted text, not bytes }
+    var Ending := Pos(AnsiChar(#10), FPending);
     if Ending > 0 then
     begin
       var Bytes: TBytes;

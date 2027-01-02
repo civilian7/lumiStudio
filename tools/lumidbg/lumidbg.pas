@@ -398,14 +398,15 @@ begin
       var Chunk: RawByteString;
       SetString(Chunk, PAnsiChar(@Buffer[0]), Done);
       Pending := Pending + Chunk;
-      var Ending := Pos(#10, Pending);
+      { AnsiChar: with a plain #10 the answer of Pos may count the characters of the converted text, not bytes }
+      var Ending := Pos(AnsiChar(#10), Pending);
       while Ending > 0 do
       begin
         var Line: RawByteString := Copy(Pending, 1, Ending - 1);
         SetCodePage(Line, CP_UTF8, False);
         Delete(Pending, 1, Ending);
         Take(string(UTF8String(Line)));
-        Ending := Pos(#10, Pending);
+        Ending := Pos(AnsiChar(#10), Pending);
       end;
     end;
   end
