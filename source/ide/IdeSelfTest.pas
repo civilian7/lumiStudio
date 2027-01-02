@@ -823,7 +823,7 @@ begin
   { a group of two projects: the classes of both, and the units view with the projects and what they need }
   Shell.OpenFolder(SamplesFolder + 'modelflow');
   Shell.ProjectArea.GroupProjects := [ExcludeTrailingPathDelimiter(SamplesFolder + 'modelflow'),
-    ExcludeTrailingPathDelimiter(SamplesFolder + 'notepad')];
+    ExcludeTrailingPathDelimiter(SamplesFolder + 'desktop\notepad')];
   Viewer.Scope := msGroup;
   Viewer.Units := False;
   var GroupClasses := Viewer.BuildModel;
