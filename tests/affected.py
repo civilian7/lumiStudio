@@ -51,6 +51,8 @@ if not (ROOT / 'tools' / 'innosetup').exists() and 'LUMI_ISCC' not in os.environ
 
 # the time and the commit a program was built at: <hash>|<branch>|<date>T<time>Z in its resources, as UTF-16
 BUILT = re.compile(rb'(?:[^\0|]\0){0,64}\|\0(?:[^\0|]\0){0,128}\|\0(?:\d\0){4}-\0(?:\d\0){2}-\0(?:\d\0){2}T\0(?:[\d:.]\0){8,16}Z\0')
+# the class the compiler makes for an anonymous method is named after the line the method is at
+LINE_IN_NAME = re.compile(rb'(\$CapturerClass)[\d_]+')
 # a test that reads its own lines, and so the debug information
 READS_LINES = {'rtl/callstack', 'testing/insight', 'testing/attributes', 'experts/taskboard'}
 # scripts that run what they build: the library is in it
@@ -117,7 +119,8 @@ def code_of(data, lines=False):
         if lines or not (name.startswith((b'/', b'.debug', b'.zdebug', b'.reloc'))):
             section = data[start:start + size]
             kept.append(name + (resources_of(section, address) if name.startswith(b'.rsrc') else section))
-    return b''.join(kept)
+    whole = b''.join(kept)
+    return whole if lines else LINE_IN_NAME.sub(rb'\1', whole)
 
 
 _files = {}
