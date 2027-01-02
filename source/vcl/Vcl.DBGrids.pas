@@ -809,7 +809,7 @@ end;
 
 
 { ---- SCDbGrid ---- }
-   // TMemoryDataSet - registered with the grid (the form file's Data Access)
+   // TMemoryTable - registered with the grid (the form file's Data Access)
 {$ENDREGION}
 
 {$REGION 'TDBGrid'}
@@ -3138,7 +3138,7 @@ initialization
 
   { the form file finds them by name (the palette's Data Controls page; the data source and the in-memory dataset
     they are bound to: Data Access) }
-  RegisterClasses([TDataSource, TMemoryDataSet, TDBGrid]);
+  RegisterClasses([TDataSource, TMemoryTable, TDBGrid]);
 
 
 end.

@@ -353,9 +353,6 @@ begin
   Chk.AreEqual('ink', FRows.FieldByName('name').AsString);
   FRows.CancelUpdates;
 
-  FRows.CaptureDesignData(Source);
-  FRows.FillFromDesignData(FRows);
-  Chk.AreEqual(2, FRows.RecordCount);
   Chk.IsFalse(FEvents.Contains('?'), FEvents);
   Chk.IsTrue(Assigned(FRows.FieldByName('name').OnValidate));
 

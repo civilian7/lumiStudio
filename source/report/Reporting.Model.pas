@@ -203,7 +203,7 @@ type
 
   { where a query's rows come from }
   TReportConnectionKind = (rcDatabase, rcRest);
-  { as Data.Sql's TDatabaseDriver, in its order }
+  { the names a template has for the drivers; Reporting.Sources gives TDatabase's for each }
   TReportDriver = (rdSqlite, rdPostgresql, rdMysql, rdOracle, rdSqlserver, rdOdbc);
   TReportRestAuth = (rhNone, rhBearer, rhApiKey, rhBasic);
 

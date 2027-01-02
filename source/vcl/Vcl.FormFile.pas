@@ -1086,7 +1086,18 @@ begin
           SetOrdProp(AInstance, Info, Mask);
       end;
     tkSString, tkLString, tkAString, tkUString, tkWString:
-      if AProp.Kind <> vkString then
+      if (AProp.Kind = vkIdent) and Assigned(FindIdentToString(TypeData)) then
+      begin
+        { Driver = dbPostgreSQL: a name registered for the type (RegisterStringConsts) }
+        var TextOfName := FindIdentToString(TypeData);
+        var Named := '';
+        if not TextOfName(AProp.Value, Named) then
+          Error(AProp.Line, AProp.Col, 'LUMI1004', Format('%s.%s: "%s" is not a name of %s, and not a quoted text',
+            [Owner, AName, AProp.Value, string(TypeData^.Name)]))
+        else if Apply and Assigned(AInstance) then
+          SetUnicodeStrProp(AInstance, Info, Named);
+      end
+      else if AProp.Kind <> vkString then
         Error(AProp.Line, AProp.Col, 'LUMI1003', Format('%s.%s expects a quoted text, got %s %s',
           [Owner, AName, ValueKindNames[AProp.Kind], AProp.Value]))
       else if Apply and Assigned(AInstance) then

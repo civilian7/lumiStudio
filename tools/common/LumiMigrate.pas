@@ -1505,7 +1505,7 @@ begin
       if (Target = 'Port') and not TryStrToInt(Value, Number) then
         Continue;
       Names.Add(Target);
-      Values.Add(if Target = 'Driver' then TDfmValue.Create(dvName, Driver) else TDfmValue.Create(if Target = 'Port' then dvNumber else dvText, Value));
+      Values.Add(if Target = 'Driver' then TDfmValue.Create(dvText, Driver.Substring(2)) else TDfmValue.Create(if Target = 'Port' then dvNumber else dvText, Value));
     end;
   end;
   var Line := Taken[0].Line;

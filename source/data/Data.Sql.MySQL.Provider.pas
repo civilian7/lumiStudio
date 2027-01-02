@@ -110,6 +110,7 @@ implementation
 uses
   System.Generics.Collections,
   Data.Sql.Connection.Common,
+  Data.Sql.Drivers,
   Data.Sql.Manager,
   System.Lang,
   System.Log,
@@ -565,8 +566,10 @@ end;
 
 initialization
   Data.Sql.Manager.TDatabaseManager.Instance.RegisterFactory(TDialects.MySQL, TMySQLProviderFactory.Create);
+  RegisterDatabaseDriver(TDatabaseDriverInfo.Make(dbMySQL, 'MySQL', TDialects.MySQL, 'mysql', 3306, False, True));
 
 finalization
+  UnregisterDatabaseDriver(dbMySQL);
   Data.Sql.Manager.TDatabaseManager.Instance.UnregisterFactory(TDialects.MySQL);
 
 end.

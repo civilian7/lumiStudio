@@ -295,6 +295,7 @@ type
   private
     FAlignment : TAlignment;
     FAttributeSet : String;
+    FCalcExpression : String;
     FCalculated : Boolean;
     FConstraintErrorMessage : String;
     FCustomConstraint : String;
@@ -370,6 +371,7 @@ type
     { SetAsDecimal or SetAsFloat for a variant of a type with decimals, when it is checked. False: nothing was written }
     function SetCheckedValue(const AValue: Variant): Boolean;
     procedure CheckInactive;
+    procedure SetCalcExpression(const AValue: string);
     class procedure CheckTypeSize(AValue: Longint); virtual;
     procedure Change; virtual;
     procedure Bind(Binding: Boolean); virtual;
@@ -510,6 +512,17 @@ type
     Property FieldDef : TFieldDef Read FFieldDef;
   published
     property Alignment : TAlignment read FAlignment write SetAlignment default taLeftJustify;
+    { What a fkCalculated or fkInternalCalc field is worked out from: Price * Quantity, LastName + ', ' + FirstName; a
+      Boolean field takes a condition (Quantity > 0 AND Price IS NOT NULL). Names are fields of the same record, other
+      fields with a CalcExpression too, in any order; the functions are those of TDataSet.Filter. NULL in a calculation
+      gives NULL. The result is rounded to the decimals the field keeps, and a text is cut to Size. OnCalcFields comes
+      after it and may still change the value. Unlike Delphi: there is no such property there. It works in TQuery,
+      TTable, TMemoryTable, TJsonDataSet and TRestDataSet; a descendant of TDataSet itself ignores it. A
+      wrong expression, a circle, or a field of another FieldKind raises EDatabaseError when the data set opens. It
+      can only be set while the data set is closed.
+        Total.FieldKind := fkInternalCalc;   // kept with the row: it can be sorted, filtered and summed
+        Total.CalcExpression := 'Price * Quantity'; }
+    property CalcExpression: string read FCalcExpression write SetCalcExpression;
     property CustomConstraint: string read FCustomConstraint write FCustomConstraint;
     property ConstraintErrorMessage: string read FConstraintErrorMessage write FConstraintErrorMessage;
     property DefaultExpression: string read FDefaultExpression write FDefaultExpression;
@@ -546,7 +559,7 @@ type
 
   /// The field of ftString and ftFixedChar (Size: the longest text). Its text is stored as bytes in a code page
   /// (CodePage: by default the ANSI one, so a character outside it is lost): for text of any language in a new
-  /// schema use ftWideString (TWideStringField). TMemoryDataSet makes ftString ftWideString by itself.
+  /// schema use ftWideString (TWideStringField). TMemoryTable makes ftString ftWideString by itself.
   TStringField = class(TField)
   private
     FCodePage      : TSystemCodePage;
@@ -2372,7 +2385,7 @@ type
     Property Params : TParams Read FParams Write SetParams;
   end;
 
-{ a data set that gathers changes and saves them together (TQuery with CachedUpdates, TMemTable with an UpdateDataSet,
+{ a data set that gathers changes and saves them together (TQuery with CachedUpdates, TMemoryTable with an UpdateDataSet,
   TRestDataSet): what an action or a tool needs of it, whatever its class }
 
   IPendingUpdates = interface
@@ -2445,63 +2458,6 @@ type
     property OnDataChange: TDataChangeEvent read FOnDataChange write FOnDataChange;
     property OnUpdateData: TNotifyEvent read FOnUpdateData write FOnUpdateData;
   end;
-
-  { TCustomConnection }
-
-  TLoginEvent = procedure(Sender: TObject; Username, Password: string) of object;
-  TCloseErrorEvent = procedure(Sender : TObject; aError : Exception) of object;
-
-  TCustomConnection = class(TComponent)
-  private
-    FAfterConnect: TNotifyEvent;
-    FAfterDisconnect: TNotifyEvent;
-    FBeforeConnect: TNotifyEvent;
-    FBeforeDisconnect: TNotifyEvent;
-    FForcedClose: Boolean;
-    FLoginPrompt: Boolean;
-    FOnCloseError: TCloseErrorEvent;
-    FOnLogin: TLoginEvent;
-    FStreamedConnected: Boolean;
-    procedure SetAfterConnect(const AValue: TNotifyEvent);
-    procedure SetAfterDisconnect(const AValue: TNotifyEvent);
-    procedure SetBeforeConnect(const AValue: TNotifyEvent);
-    procedure SetBeforeDisconnect(const AValue: TNotifyEvent);
-  protected
-    Procedure DoCloseError(aError : Exception); virtual;
-    procedure SetForcedClose(AValue: Boolean); virtual;
-    procedure CloseForDestroy;
-    procedure DoLoginPrompt; virtual;
-    procedure DoConnect; virtual;
-    procedure DoDisconnect; virtual;
-    function GetConnected : boolean; virtual;
-    Function GetDataset(Index : longint) : TDataset; virtual;
-    Function GetDataSetCount : Longint; virtual;
-    procedure GetLoginParams(out ADatabaseName, AUserName, APassword: string); virtual;
-    procedure InternalHandleException; virtual;
-    procedure Loaded; override;
-    procedure SetConnected (Value : boolean); virtual;
-    procedure SetLoginParams(const ADatabaseName, AUserName, APassword: string); virtual;
-    property ForcedClose : Boolean read FForcedClose write SetForcedClose;
-    property StreamedConnected: Boolean read FStreamedConnected write FStreamedConnected;
-  public
-    procedure Close(ForceClose: Boolean=False);
-    destructor Destroy; override;
-    procedure Open;
-    property DataSetCount: Longint read GetDataSetCount;
-    property DataSets[Index: Longint]: TDataSet read GetDataSet;
-  published
-    property Connected: Boolean read GetConnected write SetConnected;
-    property LoginPrompt: Boolean read FLoginPrompt write FLoginPrompt;
-
-    property AfterConnect : TNotifyEvent read FAfterConnect write SetAfterConnect;
-    property AfterDisconnect : TNotifyEvent read FAfterDisconnect write SetAfterDisconnect;
-    property BeforeConnect : TNotifyEvent read FBeforeConnect write SetBeforeConnect;
-    property BeforeDisconnect : TNotifyEvent read FBeforeDisconnect write SetBeforeDisconnect;
-    property OnLogin: TLoginEvent read FOnLogin write FOnLogin;
-    Property OnCloseError : TCloseErrorEvent Read FOnCloseError Write FOnCloseError;
-  end;
-
-
 
 const
   FieldTypetoVariantMap : array[TFieldType] of Integer =
@@ -2675,10 +2631,6 @@ const
   ftBinaryBlobTypes = ftBlobTypes - [ftMemo, ftFmtMemo, ftOraClob, ftWideMemo];
 
   ObjectFieldTypes = [ftADT, ftArray, ftReference, ftDataSet];
-
-var
-  LoginDialogExProc: function(const ADatabaseName: string; var AUserName, APassword: string; UserNameReadOnly: Boolean): Boolean = nil;
-
 
 { Auxiliary functions }
 
@@ -6720,6 +6672,14 @@ procedure TField.CheckInactive;
 begin
   If Assigned(FDataSet) then
     FDataset.CheckInactive;
+end;
+
+procedure TField.SetCalcExpression(const AValue: string);
+begin
+  if FCalcExpression = AValue then
+    Exit;
+  CheckInactive;
+  FCalcExpression := AValue;
 end;
 
 procedure TField.Clear;
@@ -12075,209 +12035,6 @@ begin
       DoUpdateData;
     end;
  end;
-{ ---------------------------------------------------------------------
-    TCustomConnection
-  ---------------------------------------------------------------------}
-
-function TCustomConnection.GetDataSet(Index: Longint): TDataSet;
-begin
-  Result := nil;
-end;
-
-function TCustomConnection.GetDataSetCount: Longint;
-begin
-  Result := 0;
-end;
-
-procedure TCustomConnection.InternalHandleException;
-begin
-  if assigned(classes.ApplicationHandleException) then
-classes.ApplicationHandleException(self)
-  else
-    ShowException(ExceptObject,ExceptAddr);
-end;
-
-procedure TCustomConnection.SetAfterConnect(const AValue: TNotifyEvent);
-begin
-  FAfterConnect:=AValue;
-end;
-
-procedure TCustomConnection.SetAfterDisconnect(const AValue: TNotifyEvent);
-begin
-  FAfterDisconnect:=AValue;
-end;
-
-procedure TCustomConnection.SetBeforeConnect(const AValue: TNotifyEvent);
-begin
-  FBeforeConnect:=AValue;
-end;
-
-procedure TCustomConnection.SetBeforeDisconnect(const AValue: TNotifyEvent);
-begin
-  FBeforeDisconnect:=AValue;
-end;
-
-procedure TCustomConnection.SetForcedClose(AValue: Boolean);
-begin
-  if FForcedClose=AValue then Exit;
-  FForcedClose:=AValue;
-end;
-
-procedure TCustomConnection.DoCloseError(aError: Exception);
-begin
-  if Assigned(FOnCloseError) then
-    FOnCloseError(Self,aError);
-end;
-
-procedure TCustomConnection.DoLoginPrompt;
-
-var
-  ADatabaseName, AUserName, APassword: string;
-
-begin
-  if FLoginPrompt then
-    begin
-    GetLoginParams(ADatabaseName, AUserName, APassword);
-    if Assigned(FOnLogin) then
-      FOnLogin(Self, AUserName, APassword) // by value
-    else if Assigned(LoginDialogExProc) then
-      begin
-      LoginDialogExProc(ADatabaseName, AUserName, APassword, False); // by reference
-      SetLoginParams(ADatabaseName, AUserName, APassword);
-      end;
-    end;
-end;
-
-procedure TCustomConnection.SetConnected(Value: boolean);
-
-begin
-  If Value<>Connected then
-    begin
-    If Value then
-      begin
-      if csReading in ComponentState then
-        begin
-        FStreamedConnected := true;
-        exit;
-        end
-      else
-        begin
-        if Assigned(BeforeConnect) then
-          BeforeConnect(self);
-        DoLoginPrompt;
-        DoConnect;
-        if Assigned(AfterConnect) then
-          AfterConnect(self);
-        end;
-      end
-    else
-      begin
-      if Assigned(BeforeDisconnect) then
-        BeforeDisconnect(self);
-      DoDisconnect;
-      if Assigned(AfterDisconnect) then
-        AfterDisconnect(self);
-      end;
-    end;
-end;
-
-procedure TCustomConnection.GetLoginParams(out ADatabaseName, AUserName, APassword: string);
-begin
-  if IsPublishedProp(Self,'DatabaseName') then
-    ADatabaseName := GetStrProp(Self,'DatabaseName');
-  if IsPublishedProp(Self,'UserName') then
-    AUserName := GetStrProp(Self,'UserName');
-  if IsPublishedProp(Self,'Password') then
-    APassword := GetStrProp(Self,'Password');
-end;
-
-procedure TCustomConnection.SetLoginParams(const ADatabaseName, AUserName, APassword: string);
-begin
-  if IsPublishedProp(Self,'DatabaseName') then
-    SetStrProp(Self,'DatabaseName',ADatabaseName);
-  if IsPublishedProp(Self,'UserName') then
-    SetStrProp(Self,'UserName',AUserName);
-  if IsPublishedProp(Self,'Password') then
-    SetStrProp(Self,'Password',APassword);
-end;
-
-procedure TCustomConnection.DoConnect;
-
-begin
-  // Do nothing yet
-end;
-
-procedure TCustomConnection.DoDisconnect;
-
-begin
-  // Do nothing yet
-end;
-
-function TCustomConnection.GetConnected: boolean;
-
-begin
-  Result := False;
-end;
-
-procedure TCustomConnection.Loaded;
-begin
-  inherited Loaded;
-  try
-    if FStreamedConnected then
-      SetConnected(true);
-  except
-    if csDesigning in Componentstate then
-      InternalHandleException
-    else
-      raise;
-  end;
-end;
-
-procedure TCustomConnection.Close(ForceClose : Boolean = False);
-begin
-  try
-    ForcedClose:=ForceClose;
-    Connected := False;
-  finally
-    ForcedClose:=false;
-  end;
-end;
-
-procedure TCustomConnection.CloseForDestroy;
-
-Const
-  MaxCount = 2;
-
-var
-  Force : Boolean;
-  aCount : Integer;
-begin
-  Force:=False;
-  aCount:=0;
-  While Connected and (aCount<MaxCount) do
-    try
-      Inc(aCount);
-      // Will set connected to false
-      Close(Force);
-    except
-      On E : Exception do
-        begin
-        Force:=True;
-        DoCloseError(E);
-        end;
-    end;
-end;
-
-destructor TCustomConnection.Destroy;
-begin
-  CloseForDestroy;
-  Inherited Destroy;
-end;
-
-procedure TCustomConnection.Open;
-begin
-  Connected := True;
-end;
 {
     This file is part of the Free Pascal run time library.
     Copyright (c) 1999-2022 by Michael van Canneyt and other members of the

@@ -12,6 +12,8 @@ uses
   ValidateTests,
   ConstraintTests,
   InternalCalcTests,
+  CalcExpressionTests,
+  MemoryTableTests,
   MemKeyTests,
   ClientDataSetTests,
   DeltaSaveTests,

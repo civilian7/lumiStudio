@@ -144,7 +144,7 @@ PACKAGES = [
     ]),
     ('vcldb', 'source/vcl/vcldb.fpk', 'Vcl.DBReg', [
         # a dataset (Data.DB): with the data controls, not in vclctrls
-        ('Data Access', [('Vcl.MemTable', 'TMemTable', 'MemDataSet')]),
+        ('Data Access', [('Data.MemoryDataSet', 'TMemoryTable', 'MemDataSet')]),
         # Delphi's order (DBGrid, DBNavigator, DBText, DBEdit, DBMemo, DBImage, DBListBox, DBComboBox, DBCheckBox,
         # DBRadioGroup, DBLookupComboBox), then the platform's own
         ('Data Controls', [('Vcl.DBGrids', 'TDBGrid', 'Grid'), ('Vcl.DbNavigator', 'TDBNavigator', 'DbNavigator'),
@@ -336,7 +336,7 @@ TToolBar TControlToolBar TToolButton TImageList TTitleBar
 TTimer
 TSwitch TSearchBox
 TPrintDialog TTaskDialog
-TDataSource TMemTable'''.split()
+TDataSource TMemoryTable'''.split()
 
 # what each component is for, one sentence (Delphi's registration has none): Korean (compiled in, ko.lang) and
 # English (en.lang). The palette's tooltip, lumidesign palette, the IDE's API.
@@ -437,7 +437,7 @@ DESCRIPTIONS = {
     'TSearchBox': ('검색어 입력 칸입니다.', 'A search box.'),
     'TPrintDialog': ('인쇄 대화상자입니다.', 'The print dialog.'),
     'TTaskDialog': ('제목, 설명, 버튼, 확인란을 갖춘 작업 대화상자입니다.', 'A task dialog: heading, text, buttons, a check box.'),
-    'TMemTable': ('메모리 안의 표입니다. 필드 정의와 행을 폼 파일에 글자로 담습니다.',
+    'TMemoryTable': ('메모리 안의 표입니다. 필드 정의와 행을 폼 파일에 글자로 담습니다.',
                   'An in-memory table; its field definitions and rows are kept in the form file as text.'),
     # vclgrid
     'TGrid': ('행과 열의 표입니다. 편집, 정렬, 필터를 지원합니다.', 'A grid of rows and columns: editing, sorting, filtering.'),
@@ -905,7 +905,7 @@ EDITORS = {
     # TDBGrid is a TGrid: it takes the grid's
     'vclgrid': [('Vcl.Grid.Design', 'TGridEditor', 'Vcl.Grid', 'TGrid')],
     'vcldb': [('Vcl.Db.Design', 'TDataSourceEditor', 'Data.DB', 'TDataSource'),
-             ('Vcl.MemTable.Design', 'TMemTableEditor', 'Vcl.MemTable', 'TMemTable'),
+             ('Vcl.MemTable.Design', 'TMemTableEditor', 'Data.MemoryDataSet', 'TMemoryTable'),
              ('Vcl.DbGrid.Design', 'TDBGridEditor', 'Vcl.DBGrids', 'TCustomDBGrid')],
     'dbsql': [('Vcl.Sql.Design', 'TQueryPreviewEditor', 'Data.Sql.Components', 'TQuery'),
               ('Vcl.Sql.Design', 'TDatabaseSetupEditor', 'Data.Sql.Components', 'TDatabase')],
@@ -935,9 +935,10 @@ HIDDEN = {
 }
 
 # a package's property editors (Delphi's RegisterPropertyEditor), for string properties by class and name:
-# {package: [(design unit, editor class, unit, class, property)]}
+# {package: [(design unit, editor class, unit, class, property[, its type: string when left out])]}
 PROPERTY_EDITORS = {
-    'dbsql': [('Vcl.Sql.Design', 'TStatementIdEditor', 'Data.Sql.Components', 'TMapper', 'StatementId')],
+    'dbsql': [('Vcl.Sql.Design', 'TStatementIdEditor', 'Data.Sql.Components', 'TMapper', 'StatementId'),
+              ('Vcl.Sql.Design', 'TDatabaseDriverEditor', 'Data.Sql.Components', 'TDatabase', 'Driver', 'Data.Sql.Components.TDatabaseDriver')],
     'vclgrid': [('Vcl.Grid.Design', 'TEditorNameEditor', 'Vcl.Grid', 'TGridColumn', 'EditorName')],
 }
 
@@ -1054,7 +1055,7 @@ for package, dpk, unit, pages in PACKAGES:
         lines += [f'  RegisterComponentEditor({u}.{cls}, {du}.{ed});' for du, ed, u, cls in editors]
     if property_editors:
         lines.append('')
-        lines += [f"  RegisterPropertyEditor(TypeInfo(string), {u}.{cls}, '{prop}', {du}.{ed});" for du, ed, u, cls, prop in property_editors]
+        lines += [f"  RegisterPropertyEditor(TypeInfo({kind[0] if kind else 'string'}), {u}.{cls}, '{prop}', {du}.{ed});" for du, ed, u, cls, prop, *kind in property_editors]
     if hidden:
         lines.append('')
         for u, cls, names in hidden:

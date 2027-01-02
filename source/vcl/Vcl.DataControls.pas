@@ -996,7 +996,7 @@ implementation
 
 {$REGION 'uses'}
 uses
-  Data.MemoryDataSet;   // TMemoryDataSet - registered with the controls (the form file's Data Access)
+  Data.MemoryDataSet;   // TMemoryTable - registered with the controls (the form file's Data Access)
 {$ENDREGION}
 
 {$REGION 'TDBEdit'}
@@ -3585,6 +3585,6 @@ end;
 initialization
   { the form file finds them by name (the palette's Data Controls page; the data source and the in-memory dataset
     they are bound to: Data Access) }
-  RegisterClasses([TDataSource, TMemoryDataSet, TDBEdit, TDBCheckBox, TDBButtonEdit, TDBSpinEdit, TDBText, TDBDateTimePicker, TDBMemo, TDBComboBox, TDBRadioGroup, TDBListBox, TDBImage, TDBSwitch, TDBMonthCalendar, TDBRating, TDBMaskEdit, TDBComboEdit, TDBSlider, TDBColorButton]);
+  RegisterClasses([TDataSource, TMemoryTable, TDBEdit, TDBCheckBox, TDBButtonEdit, TDBSpinEdit, TDBText, TDBDateTimePicker, TDBMemo, TDBComboBox, TDBRadioGroup, TDBListBox, TDBImage, TDBSwitch, TDBMonthCalendar, TDBRating, TDBMaskEdit, TDBComboEdit, TDBSlider, TDBColorButton]);
 
 end.

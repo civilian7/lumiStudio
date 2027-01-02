@@ -14,6 +14,7 @@ requires
   dbrtl;
 
 contains
+  Data.Sql.Drivers,
   Data.Sql.Numbers,
   Data.Sql.NumberParams,
   Data.Sql.ActualNames,

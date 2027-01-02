@@ -1011,7 +1011,8 @@ type
     ///   Connection URI or file path
     /// </param>
     /// <returns>
-    ///   Dialect string (sqlite/mysql/postgresql/mssql/oracle)
+    ///   Dialect string (sqlite/mysql/postgresql/mssql/oracle/odbc, or that of a driver registered with
+    ///   RegisterDatabaseDriver); sqlite for a file path and for a scheme nobody registered
     /// </returns>
     class function FromURI(const AURI: string): string; static;
 
@@ -1143,6 +1144,7 @@ implementation
 
 {$REGION 'uses'}
 uses
+  Data.Sql.Drivers,
   System.DateUtils,
   System.Lang,
   System.Settings,
@@ -1464,7 +1466,13 @@ begin
   if AURI.StartsWith('sqlite://', True) then
     Result := SQLite
   else
-    Result := SQLite; { 파일 경로 → SQLite }
+  begin
+    Result := SQLite; { a file path }
+    var At := Pos('://', AURI);
+    var Info: TDatabaseDriverInfo;
+    if (At > 1) and FindDriverOfDialect(Copy(AURI, 1, At - 1), Info) then
+      Result := Info.Dialect;
+  end;
 end;
 
 class function TDialects.ExtractPath(const AURI: string): string;
@@ -1496,7 +1504,10 @@ begin
   if ADialect = SQLite then
     Result := 'sqlite://'
   else
-    Result := '';
+  begin
+    var Info: TDatabaseDriverInfo;
+    Result := if FindDriverOfDialect(ADialect, Info) then Info.Dialect + '://' else '';
+  end;
 end;
 
 function BuildSelectAliasSQL(ADialect: ISQLDialect; const ATable: string; const AColumnNames: TArray<string>; AAliasResolver: TFunc<string, string>): string;

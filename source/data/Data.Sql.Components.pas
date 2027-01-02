@@ -2,7 +2,7 @@
 ///   Design-time DB components that support the standard Delphi TDataSource/TDataSet pattern.
 ///     TDBPool       — design-time DSN/configuration settings + delegation to Manager.GetOrCreatePool
 ///     TDBConnection — acquires a lease of a TDBPool automatically (or a direct URI)
-///     TQuery      — TMemoryDataSet descendant. Runs with SQL + Connection by Active:=True.
+///     TQuery      — TMemoryTable descendant. Runs with SQL + Connection by Active:=True.
 ///                       The Mapper (TMapper) subproperty supports the 3 modes of the MyBatis mapper (classic SQL /
 ///                       inline Xml / global StatementId) in one
 ///   Workflow with 0 lines of user code:
@@ -29,6 +29,7 @@ uses
   System.Decimals,
   System.PropertyChecks,
   Data.DB,
+  Data.Sql.Drivers,
   Data.Sql.Provider,
   Data.Sql.Manager,
   Data.Sql.Connection.Pool,
@@ -51,6 +52,7 @@ resourcestring
   SMapperActiveXmlAndStatementIdBothEmpty = 'Mapper.Active=True 인데 Xml/StatementId 둘 다 비어 있습니다';
   SMapperDuplicateStatement = 'statement id "%s" 가 두 번 있습니다';
   SMapperStatementFault = 'statement "%s": %s';
+  SDriverUnknown = 'TDatabase: 드라이버 "%s" 이(가) 없습니다. 쓸 수 있는 드라이버: %s. 다른 드라이버는 그 유닛을 uses 에 넣으십시오';
   SMapperStatementIdNotInXml = 'StatementId "%s" 는 Xml 에 없습니다';
   SMacroValueNotSet = '매크로 "%s" 값 미설정';
   SParamNotFound = '파라미터 "%s" 없음';
@@ -267,17 +269,19 @@ type
     property ValidateOnAcquire: Boolean read FValidateOnAcquire write SetValidateOnAcquire default False;
   end;
 
-  /// <summary>DBMS that TDatabase opens. Each driver loads one DLL of the platform.</summary>
-  TDatabaseDriver = (
-    dbSQLite,
-    dbPostgreSQL,
-    dbMySQL,
-    dbOracle,
-    dbSQLServer,
-    dbODBC
-  );
+  /// <summary>The name of a driver TDatabase opens, a text: see Data.Sql.Drivers, where a unit adds one.</summary>
+  TDatabaseDriver = Data.Sql.Drivers.TDatabaseDriver;
 
-/// <summary>The databaseId of a driver in a mapper's <c>databaseId=".."</c> (sqlite, postgresql, mysql, oracle, sqlserver, odbc).</summary>
+const
+  dbSQLite = Data.Sql.Drivers.dbSQLite;
+  dbPostgreSQL = Data.Sql.Drivers.dbPostgreSQL;
+  dbMySQL = Data.Sql.Drivers.dbMySQL;
+  dbOracle = Data.Sql.Drivers.dbOracle;
+  dbSQLServer = Data.Sql.Drivers.dbSQLServer;
+  dbODBC = Data.Sql.Drivers.dbODBC;
+
+/// <summary>The databaseId of a driver in a mapper's <c>databaseId=".."</c> (sqlite, postgresql, mysql, oracle, sqlserver, odbc);
+/// '' for a driver that is not registered.</summary>
 function DriverDatabaseId(ADriver: TDatabaseDriver): string;
 
 type
@@ -341,6 +345,8 @@ type
     procedure ApplyPendingClientName;
     function  GetCommandTimeoutMs: Integer;
     function  GetDriver: TDatabaseDriver;
+    function  IsDriverStored: Boolean;
+    procedure SetDriver(const AValue: TDatabaseDriver);
     function  LeaseBroken: Boolean;
     function  PoolConfig: TConnectionPoolConfig;
     procedure ReplaceBrokenLease;
@@ -512,9 +518,11 @@ type
     ///   Database. A file path for SQLite, a service name for Oracle, a database name for the rest.
     /// </summary>
     property DatabaseName: string read FDatabaseName write FDatabaseName;
-    /// <summary>The DBMS to open. With a <see cref="Pool"/> or a <see cref="URI"/> it reads as the DBMS that one names,
-    /// whatever was set here.</summary>
-    property Driver: TDatabaseDriver read GetDriver write FDriver default dbSQLite;
+    /// <summary>The driver to open with, by name: dbSQLite (the default), dbPostgreSQL, dbMySQL, dbOracle, dbSQLServer,
+    /// dbODBC or one another unit registered. With a <see cref="Pool"/> or a <see cref="URI"/> it reads as the driver
+    /// that one names, whatever was set here. EDatabaseError for a name that is not registered; in a form file, when the
+    /// database is opened.</summary>
+    property Driver: TDatabaseDriver read GetDriver write SetDriver stored IsDriverStored;
     /// <summary>
     ///   Other settings passed to the driver, one <c>name=value</c> per line. E.g. PostgreSQL, MySQL
     ///   <c>sslmode=require</c>; SQL Server, ODBC <c>driver=ODBC Driver 18 for SQL Server</c>,
@@ -844,7 +852,7 @@ type
   end;
 
   /// <summary>
-  ///   TMemoryDataSet descendant. Runs with SQL + Connection when Active:=True.
+  ///   TMemoryTable descendant. Runs with SQL + Connection when Active:=True.
   ///     Master/Detail support: when a master TDataSource is set in the MasterSource property, the
   ///     <c>:fieldName</c> placeholders are bound automatically to the fields of the master's current row.
   ///     Editable (CanModify=True): TClientDataSet-style Delta tracking + applied to the DB with ApplyUpdates.
@@ -1257,7 +1265,7 @@ type
     /// </summary>
     /// <param name="AMaxErrors">
     ///   Allowed error limit. -1=stop at the first error, 0 or more=handle up to that many with OnReconcileError.
-    ///   Warning: -1 means something different in <c>TMemTable.ApplyUpdates(-1)</c> and Delphi (save only the rows
+    ///   Warning: -1 means something different in <c>TMemoryTable.ApplyUpdates(-1)</c> and Delphi (save only the rows
     ///   that work, without limit).
     /// </param>
     /// <returns>Number of errors that occurred (0 means all succeeded).</returns>
@@ -1823,15 +1831,9 @@ uses
 
 function DriverDatabaseId(ADriver: TDatabaseDriver): string;
 begin
-  case ADriver of
-    dbSQLite: Result := 'sqlite';
-    dbPostgreSQL: Result := 'postgresql';
-    dbMySQL: Result := 'mysql';
-    dbOracle: Result := 'oracle';
-    dbSQLServer: Result := 'sqlserver';
-  else
-    Result := 'odbc';
-  end;
+  var Info: TDatabaseDriverInfo;
+  FindDatabaseDriver(ADriver, Info);
+  Result := Info.DatabaseId;
 end;
 
 type
@@ -2435,6 +2437,7 @@ constructor TDatabase.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
 
+  FDriver := dbSQLite;
   FRaiseOnDecimalLoss := True;
   FPooling := TPoolingOptions.Create;
   FPooling.OnChange := PoolingChanged;
@@ -2519,18 +2522,41 @@ begin
   end;
 end;
 
-const
-  DriverDialects: array[TDatabaseDriver] of string = (TDialects.SQLite, TDialects.PostgreSQL, TDialects.MySQL,
-    TDialects.Oracle, TDialects.MSSQL, TDialects.ODBC);
+{ what is registered of a driver; EDatabaseError for one that is not }
+function DriverInfo(const ADriver: string): TDatabaseDriverInfo;
+begin
+  if FindDatabaseDriver(ADriver, Result) then
+    Exit;
+  var Names: TArray<string> := nil;
+  for var Info in DatabaseDrivers do
+    Names := Names + [Info.Name];
+  raise EDatabaseError.Create(SRes(@SDriverUnknown, [ADriver, string.Join(', ', Names)]));
+end;
+
+procedure TDatabase.SetDriver(const AValue: TDatabaseDriver);
+begin
+  var Info: TDatabaseDriverInfo;
+  if FindDatabaseDriver(AValue, Info) then
+    FDriver := Info.Name
+  else if csLoading in ComponentState then
+    { kept as the form has it: told when it is opened }
+    FDriver := AValue
+  else
+    DriverInfo(AValue);
+end;
+
+function TDatabase.IsDriverStored: Boolean;
+begin
+  Result := Driver <> dbSQLite;
+end;
 
 function TDatabase.GetDriver: TDatabaseDriver;
 begin
   if (FPool <> nil) or (FURI <> '') then
   begin
-    var LDialect := Dialect;
-    for var I := Low(TDatabaseDriver) to High(TDatabaseDriver) do
-      if SameText(DriverDialects[I], LDialect) then
-        Exit(I);
+    var Info: TDatabaseDriverInfo;
+    if FindDriverOfDialect(Dialect, Info) then
+      Exit(Info.Name);
   end;
   Result := FDriver;
 end;
@@ -2542,7 +2568,7 @@ begin
   else if FURI <> '' then
     Result := TDialects.FromURI(FURI)
   else
-    Result := DriverDialects[FDriver];
+    Result := DriverInfo(FDriver).Dialect;
 end;
 
 function TDatabase.ConnectionURI: string;
@@ -2566,17 +2592,15 @@ begin
   if (FServer = '') and (FDatabaseName = '') then
     Exit('');
 
+  var Info := DriverInfo(FDriver);
   { scheme://user@host:port/database?name=value&... — the form every server driver parses }
   var LUser := EncodeUriPart(FUserName);
-  if (FDriver = dbODBC) and (FPassword <> '') then
-  begin
-    { ODBC's factory ignores the password argument: it rides in the URI }
+  if Info.HasPasswordInUri and (FPassword <> '') then
     LUser := LUser + ':' + EncodeUriPart(FPassword);
-  end;
 
   var LBuilder := TStringBuilder.Create;
   try
-    LBuilder.Append(DriverDialects[FDriver]).Append('://');
+    LBuilder.Append(Info.Dialect).Append('://');
     if LUser <> '' then
     begin
       LBuilder.Append(LUser).Append('@');
@@ -2917,7 +2941,8 @@ begin
 
     var LDialect := Dialect;
     { these take the name at the login only }
-    if (FClientName <> '') and ((LDialect = TDialects.MSSQL) or (LDialect = TDialects.MySQL) or (LDialect = TDialects.ODBC)) then
+    var Info: TDatabaseDriverInfo;
+    if (FClientName <> '') and FindDriverOfDialect(LDialect, Info) and Info.TakesNameAtLogin then
       LURI := UriWithClientName(LURI, FClientName);
 
     if FPooling.Enabled and not LInMemory then
@@ -3978,7 +4003,7 @@ begin
   FMapper.OnChange := MapperChanged;
 
   // 즉시(write-through) 모드가 기본 — 엔진 기본 LogChanges=True 를 TQuery 만 꺼서
-  //   추적 오버헤드 없이 Post/Delete 마다 DB 로 직접 반영한다. (단독 TMemoryDataSet 은 무영향)
+  //   추적 오버헤드 없이 Post/Delete 마다 DB 로 직접 반영한다. (단독 TMemoryTable 은 무영향)
   FCachedUpdates := False;
   LogChanges := False;
   UpdateMode := upWhereKeyOnly;
@@ -4619,7 +4644,7 @@ begin
   var IsCalculatedHere: TFunc<TField, Boolean> :=
     function(AField: TField): Boolean
     begin
-      Result := (AField <> nil) and (AField.FieldKind = fkInternalCalc) and Assigned(OnCalcFields);
+      Result := (AField <> nil) and (AField.FieldKind = fkInternalCalc) and IsWorkedOut(AField);
     end;
   var LChecks: TArray<TCellCheck> := nil;
   SetLength(LChecks, Length(AQR.Columns));
@@ -8331,7 +8356,7 @@ end;
 {$ENDREGION}
 
 var
-  ComponentsTexts: array[0..57] of TResStringItem;
+  ComponentsTexts: array[0..58] of TResStringItem;
 
 initialization
   ComponentsTexts[0].Res := @SDbConnectionProviderFactoryNotRegistered; ComponentsTexts[0].Name := 'SDbConnectionProviderFactoryNotRegistered';
@@ -8392,6 +8417,7 @@ initialization
   ComponentsTexts[55].Res := @SRowBatchConnectionClosed; ComponentsTexts[55].Name := 'SRowBatchConnectionClosed';
   ComponentsTexts[56].Res := @SRowBatchReloadFailed; ComponentsTexts[56].Name := 'SRowBatchReloadFailed';
   ComponentsTexts[57].Res := @SParamCountDiffers; ComponentsTexts[57].Name := 'SParamCountDiffers';
+  ComponentsTexts[58].Res := @SDriverUnknown; ComponentsTexts[58].Name := 'SDriverUnknown';
   RegisterLangStrings('Data.Sql.Components', ComponentsTexts);
   RegisterObjectPropertyCheck(TMapper, CheckMapperValues);
 

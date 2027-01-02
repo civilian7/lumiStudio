@@ -103,6 +103,7 @@ implementation
 
 {$REGION 'uses'}
 uses
+  Data.Sql.Drivers,
   Data.Sql.Manager,
   Data.Sql.Dialect.Generic,   // dialect-중립 폴백 — ANSI 표준 SQL(식별자 인용/OFFSET-FETCH 등)
   Data.Sql.Odbc.Api,
@@ -361,8 +362,10 @@ end;
 
 initialization
   Data.Sql.Manager.TDatabaseManager.Instance.RegisterFactory(TDialects.ODBC, TOdbcProviderFactory.Create);
+  RegisterDatabaseDriver(TDatabaseDriverInfo.Make(dbODBC, 'ODBC', TDialects.ODBC, 'odbc', 0, True, True));
 
 finalization
+  UnregisterDatabaseDriver(dbODBC);
   Data.Sql.Manager.TDatabaseManager.Instance.UnregisterFactory(TDialects.ODBC);
 
 end.

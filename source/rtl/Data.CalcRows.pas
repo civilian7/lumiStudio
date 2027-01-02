@@ -1,6 +1,6 @@
 { What a data set that keeps its rows itself needs for fields that are calculated, whatever it keeps the rows in: the
   record buffer with a place for the calculated and lookup fields, and the turns OnCalcFields is called in for the ones
-  that are stored (fkInternalCalc). TMemoryDataSet and TJsonDataSet are descendants. }
+  that are stored (fkInternalCalc). TMemoryTable and TJsonDataSet are descendants. }
 unit Data.CalcRows;
 
 interface
@@ -21,8 +21,17 @@ type
     Bookmark: Int64;
   end;
 
+  { The fields of a data set that have a CalcExpression, ready to be worked out }
+  TCalcExpressions = class abstract
+  public
+    { puts the values of the record being calculated into its fields: AStored: the fkInternalCalc ones, else the
+      fkCalculated ones }
+    procedure Calculate(AStored: Boolean); virtual; abstract;
+  end;
+
   TCalcRowsDataSet = class(TDataSet)
   private
+    FExpressions: TCalcExpressions;
     FFilterBuffer: TRecordBuffer;
     FFilterBufferRow: Int64;
     { LookAt: the record shown (0: none), and what the active buffer had and the state was }
@@ -48,6 +57,17 @@ type
     { this row is to be calculated; AOnlyBlank: only when it has nothing in these fields yet }
     function  WantsInternalCalc(ARow: Int64; AOnlyBlank: Boolean): Boolean; virtual; abstract;
 
+    { ---- TField.CalcExpression ---- }
+    { reads the expressions of the fields; nil: there are none. Raises for one that is wrong }
+    function  MakeCalcExpressions: TCalcExpressions; virtual; abstract;
+    { for InternalOpen, once the fields are there and before they are bound; and for InternalClose }
+    procedure ReadyCalcExpressions;
+    procedure DropCalcExpressions;
+    { the value of this calculated field is made here, by its expression or by OnCalcFields. Without either a
+      fkInternalCalc field is a field like others }
+    function  IsWorkedOut(AField: TField): Boolean;
+    procedure DoOnCalcFields; override;
+
     { ---- fkCalculated, fkLookup ---- }
     function  AllocRecordBuffer: TRecordBuffer; override;
     procedure FreeRecordBuffer(var Buffer: TRecordBuffer); override;
@@ -64,7 +84,7 @@ type
     { ---- fkInternalCalc ---- }
     { the row being calculated is the one being edited }
     function  CalculatesEdit: Boolean;
-    { there are such fields and a handler for them. Without one they are fields like others }
+    { there are such fields, and a handler or an expression for one. Without it they are fields like others }
     function  CalculatesInternal: Boolean;
     { these rows, with State = dsInternalCalc }
     procedure CalcInternalRows(AFirst, ALast: Integer; AOnlyBlank: Boolean);
@@ -96,6 +116,7 @@ destructor TCalcRowsDataSet.Destroy;
 begin
   inherited Destroy;
   ForgetFilterBuffer;
+  DropCalcExpressions;
 end;
 
 function TCalcRowsDataSet.SameInternalCalc(AIndex: Integer; const ALeft, ARight: Variant): Boolean;
@@ -149,6 +170,32 @@ begin
      (Length(FBeforeLook) = SizeOf(TRowBuffer) + CalcFieldsSize) then
     Move(FBeforeLook[0], Pointer(Buffer)^, Length(FBeforeLook));
 end;
+
+{$REGION 'TField.CalcExpression'}
+procedure TCalcRowsDataSet.ReadyCalcExpressions;
+begin
+  DropCalcExpressions;
+  FExpressions := MakeCalcExpressions;
+end;
+
+procedure TCalcRowsDataSet.DropCalcExpressions;
+begin
+  FreeAndNil(FExpressions);
+end;
+
+function TCalcRowsDataSet.IsWorkedOut(AField: TField): Boolean;
+begin
+  Result := (AField <> nil) and (AField.FieldKind in [fkCalculated, fkInternalCalc]) and
+    (Assigned(OnCalcFields) or (AField.CalcExpression.Trim <> ''));
+end;
+
+procedure TCalcRowsDataSet.DoOnCalcFields;
+begin
+  if FExpressions <> nil then
+    FExpressions.Calculate(State = dsInternalCalc);
+  inherited DoOnCalcFields;
+end;
+{$ENDREGION}
 
 {$REGION 'fkCalculated, fkLookup'}
 function TCalcRowsDataSet.AllocRecordBuffer: TRecordBuffer;
@@ -252,7 +299,14 @@ end;
 
 function TCalcRowsDataSet.CalculatesInternal: Boolean;
 begin
-  Result := (InternalCalcCount > 0) and InternalCalcFields and Assigned(OnCalcFields);
+  if (InternalCalcCount = 0) or not InternalCalcFields then
+    Exit(False);
+
+  Result := Assigned(OnCalcFields);
+  if not Result and (FExpressions <> nil) then
+    for var I := 0 to InternalCalcCount - 1 do
+      if IsWorkedOut(InternalCalcField(I)) then
+        Exit(True);
 end;
 
 procedure TCalcRowsDataSet.CalcInternalRows(AFirst, ALast: Integer; AOnlyBlank: Boolean);
