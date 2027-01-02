@@ -250,6 +250,7 @@ Default bindings for the main menus. A dash means no default shortcut. Check the
 |---|---|---|
 | Run | F9 | a project open and nothing running, or the debugger paused (continue) |
 | Run Without Debugging | Shift+Ctrl+F9 | a project open, nothing running (no debugging, no program) |
+| Tests > [Test Scripts](unit-testing.md#write-and-run-tests-in-the-test-scripts-window) | — | F9 runs the current file in the script window |
 | Tests > Run Tests | Ctrl+Alt+F9 | a project open, nothing running (no debugging, no program) |
 | Tests > Run Test at Cursor | Ctrl+Alt+F10 | a project open, nothing running (no debugging, no program) |
 | Tests > Run Failed Tests | Ctrl+Alt+F7 | a project open, nothing running (no debugging, no program) |

@@ -169,8 +169,24 @@ To make the warnings errors, name the codes in the project file: `"warningsAsErr
 
 Use a `*.test.js` file to enter a quantity, click a button and check the total. When only a script changes, the next run reuses the compiled test program.
 
-1. In the LumiTests project's `.lumiproj` file, include the folder containing the form unit in `paths`.
-2. Run `lumi add testscript OrderForm` in the test project folder. This creates and registers `OrderForm.test.js`.
+### Write and run tests in the Test Scripts window
+
+Open a project and choose **Run > Tests > Test Scripts**. Browse the tree for scripts and their individual tests. Check the component list for the names and classes of controls on the form, then use code completion in the editor to enter their names.
+
+| Shortcut in this window | Action |
+|---|---|
+| Ctrl+N | Choose a form and create a script. |
+| Ctrl+S | Save the current script. |
+| F9 | Run all tests in the current script. |
+| Ctrl+Alt+F10 | Run only the test at the cursor. |
+| F5 | Refresh the project's script list. |
+
+In the example below, place the cursor inside `save order` and press **Ctrl+Alt+F10** to check saving alone. After editing, press **F9** to check the other tests in the same file too.
+
+### Create a script from the command line
+
+1. If the form unit is in another folder, include that folder in `paths` in the LumiTests project's `.lumiproj` file.
+2. Run `lumi add testscript OrderForm` in the test project folder. The command also searches the folders in `paths` for the form, then creates and registers `OrderForm.test.js`.
 3. Open the file under **Test Scripts** in the IDE project tree. You can also open a test's script from the Test Explorer.
 4. Adapt the form class and component names below to your form. Save the file and run `lumi tests .` in the test project folder.
 
@@ -196,6 +212,17 @@ Pass the form class name to `useForm`. Each test gets a newly created, visible f
 - `Check.Equal` takes the expected value first and the actual value second. The number `3` differs from the string `'3'`.
 - If the save status takes time to appear, use `Eventually`. It processes messages while checking the condition for up to five seconds by default. The second argument sets the timeout in milliseconds. Tests declared with `async` are unsupported.
 - A declaration without a body such as `test('cancel order')` marks a test as unwritten. The runner reports it as ignored.
+
+### Automate form tests with IDE commands
+
+With the project open, use these IDE commands. The argument examples use JSON.
+
+| Command | Example arguments and results |
+|---|---|
+| `test.scripts` | With no arguments, returns scripts grouped by test project in `projects` and available forms in `forms`. |
+| `test.addScript` | `{"form":"OrderForm"}` creates and registers a script, creating a test project if needed. Use `project` to choose a test project folder when several exist. |
+| `test.formParts` | `{"form":"TOrderForm"}` reads the saved form file and returns component names and classes in `parts`. |
+| `test.run` | `{"only":"OrderForm"}` runs the whole file. `{"only":"OrderForm.save order"}` runs one test. To locate a failure, read `script` and `line` on the corresponding entry in the `tests` array. |
 
 ### Register existing scripts
 

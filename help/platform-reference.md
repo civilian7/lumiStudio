@@ -86,6 +86,7 @@ bin\lumi style apply <id> [project]
                                    the project's app.css replaced with the look's; a sheet of your own that was there:
                                    app.css.bak (an older one of those: app.css.bak1, ...)
 bin\lumi add testscript OrderForm   create OrderForm.test.js and register it in the test project
+                                   also search the project's paths for the form
 bin\lumi add form|frame|datamodule|dialog|unit|test <Name> [project]
                                    into the project: the files and the program's uses clause (a data module is
                                    made as the program starts, a form with --create); into a package's contains. dialog:
@@ -1900,6 +1901,11 @@ such as `"testScripts": ["*.test.js"]`. Include the form units' folders in `path
 from the test project folder. Script-only changes require no rebuild. Each test gets a fresh form and
 script variables. Use `Eventually` for delayed results. An empty declaration such as `test('save')`
 is ignored, and async tests are unsupported.
+
+In **Run > Tests > Test Scripts**, press **F9** for the current file or **Ctrl+Alt+F10** for the test
+at the cursor. For automation, use `test.scripts` to list scripts and forms, `test.addScript` to create
+and register a script, and `test.formParts` to inspect the saved form's components. Each script test
+in the `tests` array returned by `test.run` identifies its file in `script`.
 
 Register `Modal.Answer` or `Modal.AnswerFile` before opening a dialog. Pascal tests use `Testing.Modal`.
 An unexpected window, an unused answer in a `[Tests]` fixture or a window still open five seconds after
