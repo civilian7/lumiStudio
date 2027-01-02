@@ -1329,7 +1329,6 @@ Data.MemoryDataSet.SSaveToCsvNestedFieldNotExportable=SaveToCSV: iç içe veri k
 Data.MemoryDataSet.SSaveToJsonUnsupportedFieldType=SaveToJSON: "%s" alanı desteklenmeyen bir türe sahip
 Data.MemoryDataSet.SSchemaChangeBlockedByPendingChanges=Bekleyen değişiklikler varken şema değiştirilemez — önce MergeChangeLog/CancelUpdates çağırın
 Data.MemoryDataSet.SSchemaChangeNotAllowedWhileEditing=Düzenleme sırasında şema değiştirilemez
-Data.MemoryDataSet.SSchemaEmpty=Şema boş
 Data.MemoryDataSet.SScmd2InvalidFileSignature=SCMD2: geçersiz dosya imzası
 Data.MemoryDataSet.SScmd2VersionMismatch=SCMD2: sürüm uyuşmazlığı %d (desteklenen %d..%d)
 Data.MemoryDataSet.SSetRowValuesCountMismatch=SetRowValues: değer sayısı (%d) şema alan sayısıyla (%d) eşleşmiyor

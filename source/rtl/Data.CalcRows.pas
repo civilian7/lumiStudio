@@ -1,6 +1,6 @@
 { What a data set that keeps its rows itself needs for fields that are calculated, whatever it keeps the rows in: the
   record buffer with a place for the calculated and lookup fields, and the turns OnCalcFields is called in for the ones
-  that are stored (fkInternalCalc). TMemoryDataSet and TJsonDataSet are descendants. }
+  that are stored (fkInternalCalc). TMemoryTable and TJsonDataSet are descendants. }
 unit Data.CalcRows;
 
 interface

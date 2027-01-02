@@ -67,7 +67,7 @@ BY_HAND = {
     'TSCUpdateStatusSet': 'TRowUpdateStatusSet',
     # the memory dataset under its own name (Data.DB's TDataSet is the base)
     'TSCCustomDataSet': 'TCustomMemoryDataSet',
-    'TSCDataSet': 'TMemoryDataSet',
+    'TSCDataSet': 'TMemoryTable',
     # names other units of the platform have
     'TSCChangeKind': 'TRowChangeKind',
     'TSCSortKey': 'TDataSetSortKey',

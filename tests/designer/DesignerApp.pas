@@ -452,7 +452,7 @@ begin
   Odd.Free;
   { an open data set is not an "Active = True" in the form file }
   var FormText := Designer.Save;
-  Check(Table.Active and (Pos('Customers: TMemTable', FormText) > 0) and (Pos('Active = ', FormText) = 0),
+  Check(Table.Active and (Pos('Customers: TMemoryTable', FormText) > 0) and (Pos('Active = ', FormText) = 0),
     'data set: Active is not kept in the form file', BoolToStr(Table.Active, True));
   var TableEditor := TMemTableEditor.Create(Table, Designer);
   Check((TableEditor.GetVerbCount = 3) and (TableEditor.GetVerbIcon(0) = 'field-text') and

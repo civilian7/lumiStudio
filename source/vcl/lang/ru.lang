@@ -1315,7 +1315,6 @@ Data.MemoryDataSet.SSaveToCsvNestedFieldNotExportable=SaveToCSV: поля вло
 Data.MemoryDataSet.SSaveToJsonUnsupportedFieldType=SaveToJSON: тип поля "%s" не поддерживается
 Data.MemoryDataSet.SSchemaChangeBlockedByPendingChanges=Нельзя изменить схему при наличии непринятых изменений — сначала вызовите MergeChangeLog/CancelUpdates
 Data.MemoryDataSet.SSchemaChangeNotAllowedWhileEditing=Нельзя изменить схему во время редактирования
-Data.MemoryDataSet.SSchemaEmpty=Схема пуста
 Data.MemoryDataSet.SScmd2InvalidFileSignature=SCMD2: недопустимая сигнатура файла
 Data.MemoryDataSet.SScmd2VersionMismatch=SCMD2: несоответствие версии %d (поддерживаются %d..%d)
 Data.MemoryDataSet.SSetRowValuesCountMismatch=SetRowValues: число значений (%d) не совпадает с числом полей схемы (%d)

@@ -2,7 +2,7 @@
 ///   Design-time DB components that support the standard Delphi TDataSource/TDataSet pattern.
 ///     TDBPool       — design-time DSN/configuration settings + delegation to Manager.GetOrCreatePool
 ///     TDBConnection — acquires a lease of a TDBPool automatically (or a direct URI)
-///     TQuery      — TMemoryDataSet descendant. Runs with SQL + Connection by Active:=True.
+///     TQuery      — TMemoryTable descendant. Runs with SQL + Connection by Active:=True.
 ///                       The Mapper (TMapper) subproperty supports the 3 modes of the MyBatis mapper (classic SQL /
 ///                       inline Xml / global StatementId) in one
 ///   Workflow with 0 lines of user code:
@@ -844,7 +844,7 @@ type
   end;
 
   /// <summary>
-  ///   TMemoryDataSet descendant. Runs with SQL + Connection when Active:=True.
+  ///   TMemoryTable descendant. Runs with SQL + Connection when Active:=True.
   ///     Master/Detail support: when a master TDataSource is set in the MasterSource property, the
   ///     <c>:fieldName</c> placeholders are bound automatically to the fields of the master's current row.
   ///     Editable (CanModify=True): TClientDataSet-style Delta tracking + applied to the DB with ApplyUpdates.
@@ -1257,7 +1257,7 @@ type
     /// </summary>
     /// <param name="AMaxErrors">
     ///   Allowed error limit. -1=stop at the first error, 0 or more=handle up to that many with OnReconcileError.
-    ///   Warning: -1 means something different in <c>TMemTable.ApplyUpdates(-1)</c> and Delphi (save only the rows
+    ///   Warning: -1 means something different in <c>TMemoryTable.ApplyUpdates(-1)</c> and Delphi (save only the rows
     ///   that work, without limit).
     /// </param>
     /// <returns>Number of errors that occurred (0 means all succeeded).</returns>
@@ -3978,7 +3978,7 @@ begin
   FMapper.OnChange := MapperChanged;
 
   // 즉시(write-through) 모드가 기본 — 엔진 기본 LogChanges=True 를 TQuery 만 꺼서
-  //   추적 오버헤드 없이 Post/Delete 마다 DB 로 직접 반영한다. (단독 TMemoryDataSet 은 무영향)
+  //   추적 오버헤드 없이 Post/Delete 마다 DB 로 직접 반영한다. (단독 TMemoryTable 은 무영향)
   FCachedUpdates := False;
   LogChanges := False;
   UpdateMode := upWhereKeyOnly;

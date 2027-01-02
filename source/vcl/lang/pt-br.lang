@@ -1315,7 +1315,6 @@ Data.MemoryDataSet.SSaveToCsvNestedFieldNotExportable=SaveToCSV: campos de datas
 Data.MemoryDataSet.SSaveToJsonUnsupportedFieldType=SaveToJSON: o campo "%s" tem um tipo não suportado
 Data.MemoryDataSet.SSchemaChangeBlockedByPendingChanges=Não é possível alterar o schema enquanto houver alterações pendentes — chame MergeChangeLog/CancelUpdates primeiro
 Data.MemoryDataSet.SSchemaChangeNotAllowedWhileEditing=Não é possível alterar o schema durante a edição
-Data.MemoryDataSet.SSchemaEmpty=O schema está vazio
 Data.MemoryDataSet.SScmd2InvalidFileSignature=SCMD2: assinatura de arquivo inválida
 Data.MemoryDataSet.SScmd2VersionMismatch=SCMD2: versão incompatível %d (suportadas %d..%d)
 Data.MemoryDataSet.SSetRowValuesCountMismatch=SetRowValues: a quantidade de valores (%d) não corresponde à quantidade de campos do schema (%d)

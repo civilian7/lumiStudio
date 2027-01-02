@@ -1,9 +1,9 @@
 ﻿{*******************************************************************************
-  Data.MemoryDataSet — TCustomMemoryDataSet / TMemoryDataSet
+  Data.MemoryDataSet — TCustomMemoryDataSet / TMemoryTable
 
   Hierarchy:
     TCustomMemoryDataSet (bidirectional base on variant rows)
-      ├─ TMemoryDataSet     (in-memory DataSet, on the palette: descendant class = base)
+      ├─ TMemoryTable       (rows in memory, on the palette)
       └─ TQuery       (Data.Sql.Components, Connection+SQL+ApplyUpdates)
 
   Design points
@@ -175,7 +175,6 @@ resourcestring
   SKeyNeedsAnIndex = '키로 찾으려면 IndexFieldNames 나 IndexName 을 먼저 정하십시오';
   SKeyFieldNotInIndex = '필드 "%s"은(는) 지금 인덱스에 없어 찾을 값을 넣을 수 없습니다';
   SKeyValueCount = '찾을 값은 1개에서 %d개까지입니다(받은 수: %d)';
-  SSchemaEmpty = 'Schema 가 비어 있습니다';
   SDataNotPacket = '메모리 데이터셋의 Data 가 아닙니다';
   SDataDamaged = '메모리 데이터셋 자료가 깨졌습니다(%s)';
   SCloneSourceNotMemory = '메모리 데이터셋만 CloneCursor 로 함께 볼 수 있습니다';
@@ -669,9 +668,9 @@ type
     property Items[AIndex: Integer]: TAggregateItem read GetItem write SetItem; default;
   end;
 
-  // Forward declaration (Phase 3 T2): the return type TMemoryDataSet of NestedDataSet (fully declared below) must be
+  // Forward declaration (Phase 3 T2): the return type TMemoryTable of NestedDataSet (fully declared below) must be
   //   referred to before the TCustomMemoryDataSet declaration.
-  TMemoryDataSet = class;
+  TMemoryTable = class;
 
   { Values received by SetKey and SetRangeStart/SetRangeEnd }
   TKeyBufferKind = (kbFind, kbRangeStart, kbRangeEnd);
@@ -697,7 +696,7 @@ type
   ///   DAY HOUR MINUTE SECOND DATE TIME GETDATE</c>. E.g. <c>Qty * UnitPrice &gt; CreditLimit AND YEAR(OrderDate) =
   ///   2026</c>. Amounts and decimals are computed without going through real numbers, and a comparison containing NULL
   ///   does not match. An expression with mismatched types raises.</para>
-  ///   <para>What goes on the palette is the derived <c>TMemoryDataSet</c>.</para>
+  ///   <para>What goes on the palette is the derived <c>TMemoryTable</c>.</para>
   /// </remarks>
   TCustomMemoryDataSet = class(TCalcRowsDataSet, IRowBatch, IPendingUpdates, IRecordUpdates)
   strict private
@@ -1101,7 +1100,7 @@ type
     procedure InternalAddRecord(Buffer: TRecBuf; Append: Boolean); override;
     /// <summary>
     ///   Fits the schema type and size into the shape to put in TFieldDef (ftString→ftWideString etc.). Used by both
-    ///   InternalInitFieldDefs and the design-time definition (Schema collection) of TMemoryDataSet.
+    ///   InternalInitFieldDefs and the definitions (FieldDefs) of TMemoryTable.
     /// </summary>
     class procedure NormalizeFieldDefType(var AType: TFieldType; var ASize: Integer); static;
     procedure InternalFirst; override;
@@ -1234,7 +1233,7 @@ type
     procedure SetBlobFieldBytes(AField: TField; AFieldIdx: Integer; const ABytes: TBytes);
 
     // Adding/removing individual columns: forbidden with an unapplied delta. If Active: Close→schema change→reopen
-    //   (row data is kept on Close too, so it is preserved). TMemoryDataSet promotes it to public to expose it.
+    //   (row data is kept on Close too, so it is preserved). TMemoryTable promotes it to public to expose it.
     //   Forbidden for a clone (FOwnsData=False) or with live clones (FClones.Count>0): prevents the schema and row shape
     //   of the shared data core from disagreeing with clones (clones share FSchema/FStore by reference).
     procedure InternalAddField(const AName: string; ADataType: TFieldType; ASize: Integer);
@@ -1247,7 +1246,7 @@ type
     //   If AReset=False, AOrigin's sort/filter/Range are also copied by value. At the end RebuildView builds the new
     //   view for the first time (safe whether open or not).
     procedure AttachSharedData(AOrigin, AView: TCustomMemoryDataSet; AReset: Boolean);
-    { After the field setup is decided: a dataset that keeps its own definitions (TMemTable) aligns them. Not called when the setup is emptied }
+    { After the field setup is decided: a dataset that keeps its own definitions (TMemoryTable) aligns them. Not called when the setup is emptied }
     procedure SchemaChanged; virtual;
     { Whether it owns the data: False for a cursor that shares another dataset's }
     property OwnsData: Boolean read FOwnsData;
@@ -1287,7 +1286,7 @@ type
 
     // Appends the <dataset> body (schema+rows) to ASb (without the <?xml?> prologue): single source recursively shared by
     //   SaveToXMLStream (top level) and the (nested) tcDataSet arm of AppendXmlCell (a method of the same class, but
-    //   LHolder.DataSet has the static type TMemoryDataSet, so strict private gives E2361: kept protected).
+    //   LHolder.DataSet has the static type TMemoryTable, so strict private gives E2361: kept protected).
     procedure AppendXmlDatasetBody(ASb: TStringBuilder; ARows: TSaveRows = srAll);
     // Loads schema+rows from an already parsed <dataset> node into this instance (Self) (starting with Close+Clear):
     //   single source shared by LoadFromXMLStream (top level) and tcDataSet cell parsing (nested, recursive).
@@ -1402,7 +1401,7 @@ type
     /// <exception cref="EDatabaseError">
     ///   Raised if the field does not exist or is not of type <c>ftDataSet</c>, or there is no current active row (BOF/EOF).
     /// </exception>
-    function NestedDataSet(const AFieldName: string): TMemoryDataSet;
+    function NestedDataSet(const AFieldName: string): TMemoryTable;
 
     /// <summary>
     ///   Sorts by a specific field. Descending if AAscending=False.
@@ -1722,7 +1721,7 @@ type
     procedure LoadFromCSV(const AFileName: string);
 
     /// <summary>
-    ///   Loads structure and data into the target from any <c>TDataSet</c> (other TMemoryDataSet/TQuery, datasets on a
+    ///   Loads structure and data into the target from any <c>TDataSet</c> (other TMemoryTable/TQuery, datasets on a
     ///   DB connection, any polymorphic source). If ASource is not open yet it is <c>Open</c>ed first.
     ///
     ///   With <c>loStructure</c> on (default) the target schema is created anew from the source field setup
@@ -1916,7 +1915,7 @@ type
     /// <summary>Where <c>ApplyUpdates</c> saves changed rows: a TQuery or TTable with <c>TableName</c> and <c>KeyFields</c> set. It need not be open.</summary>
     property UpdateDataSet: TCustomMemoryDataSet read FUpdateDataSet write SetUpdateDataSet;
     /// <summary>
-    ///   How to detect a row someone else modified first when saving. <c>upWhereChanged</c> (default of TMemTable) checks
+    ///   How to detect a row someone else modified first when saving. <c>upWhereChanged</c> (default of TMemoryTable) checks
     ///   that the modified fields are as when read. <c>upWhereAll</c> checks all non-BLOB fields, deleted rows too.
     ///   <c>upWhereKeyOnly</c> (default of TQuery) does not look at values, so the value saved later remains.
     /// </summary>
@@ -2205,201 +2204,188 @@ type
   TCustomDataSetClass = class of TCustomMemoryDataSet;
 
   /// <summary>
-  ///   One item of the <see cref="TMemoryDataSet.Schema"/> collection: one design-time (.dfm) field definition
-  ///   (kbmMemTable FieldDefs convention). It is named <c>FieldName</c> rather than <c>Name</c> to avoid confusion with
-  ///   <c>TCollectionItem</c>, and the Object Inspector display is handled by the <see cref="GetDisplayName"/> override.
-  ///   The item itself only holds values and does not materialize at once: materialization happens only on the
-  ///   <see cref="TMemoryDataSet.CreateTable"/> (run time)/<see cref="TMemoryDataSet.Loaded"/> (automatic after
-  ///   streaming) paths, via <see cref="TCustomMemoryDataSet.SetSchema"/>.
+  ///   Table in memory: rows with no database behind them, on a form or in a program without a screen. Fields come from
+  ///   FieldDefs, from AddField, or from data loaded into it; Rows are the rows it starts with.
   /// </summary>
-  TSchemaItem = class(TCollectionItem)
-  strict private
-    FDataType: TFieldType;
-    FDescription: string;
-    FFieldName: string;
-    FSize: Integer;
-    FKey: Boolean;
-  protected
-    function GetDisplayName: string; override;
-  public
-    constructor Create(ACollection: TCollection); override;
-    procedure Assign(ASource: TPersistent); override;
-  published
-    /// <summary>Field name. Named <c>FieldName</c> to avoid a clash with <c>TCollectionItem.DisplayName</c>.</summary>
-    property FieldName: string read FFieldName write FFieldName;
-    /// <summary>Field data type (default <c>ftWideString</c>).</summary>
-    property DataType: TFieldType read FDataType write FDataType default ftWideString;
-    /// <summary>Description of what the field is: goes to the <c>Description</c> of <c>FieldDefs</c>.</summary>
-    property Description: string read FDescription write FDescription;
-    /// <summary>Length of string-like fields (default 0: may be ignored depending on type).</summary>
-    property Size: Integer read FSize write FSize default 0;
-    /// <summary>Key field: 'Create persistent fields' turns on pfInKey in ProviderFlags (identifies the row when saving).</summary>
-    property Key: Boolean read FKey write FKey default False;
-  end;
-
-  /// <summary>
-  ///   Collection of <see cref="TSchemaItem"/>: type of the <see cref="TMemoryDataSet.Schema"/> property (.dfm persistent).
-  /// </summary>
-  TSchemaCollection = class(TOwnedCollection)
-  strict private
-    function  GetItem(AIndex: Integer): TSchemaItem;
-    procedure SetItem(AIndex: Integer; AValue: TSchemaItem);
-  public
-    constructor Create(AOwner: TPersistent);
-
-    /// <summary>Adds an empty field definition.</summary>
-    /// <returns>The added item.</returns>
-    function Add: TSchemaItem;
-    /// <summary>Convenience method adding one field (shorthand for <see cref="Add"/> + setting 3 properties).</summary>
-    function AddDef(const AName: string; ADataType: TFieldType; ASize: Integer = 0): TSchemaItem;
-
-    /// <summary>Accesses a field definition by index.</summary>
-    property Items[AIndex: Integer]: TSchemaItem read GetItem write SetItem; default;
-  end;
-
-  /// <summary>
-  ///   Memory-based DataSet: TCustomMemoryDataSet as is (the name for the palette).
-  /// </summary>
+  /// <remarks>
+  ///   Unlike Delphi: this is the one memory table (in place of TClientDataSet and TFDMemTable). FieldDefs and Rows are
+  ///   text in the form file, Rows as CSV: one record per line, in field definition order (<c>"Kim, C",30</c>), an empty
+  ///   cell is NULL. TMemoryDataSet and TMemTable are older names of this class.
+  ///   <code>
+  ///   var Table := autofree TMemoryTable.Create(nil);
+  ///   Table.AddField('Name', ftString, 30);
+  ///   Table.Open;
+  ///   Table.AppendRecord(['Kim']);
+  ///   </code>
+  /// </remarks>
   [ComponentPlatforms(pfidWindows)]
-  TMemoryDataSet = class(TCustomMemoryDataSet)
-  strict private
-    FSchemaCollection: TSchemaCollection;
-    /// <summary>
-    ///   Data put in at design time: the first line is the field names (JSON array), then one line per row (JSON array of
-    ///   values). None if empty.
-    ///   Warning: kept in the DFM as text, so that git diff shows it row by row (no compression or binary).
-    /// </summary>
-    FDesignRows: TStringList;
-    // TWriter/TReader write a tkClass property into the form file only if the property has a setter (SetProc)
-    // (a read-only property is skipped as a whole: see the GetProc/SetProc gate of
-    //   System.Classes.TWriter.WriteProperty). Assign delegates to TCollection.Assign (clear, then recreate per item).
-    procedure SetSchemaCollection(const AValue: TSchemaCollection);
-    function  SchemaOfDefs: TArray<TMemoryFieldDef>;
+  TMemoryTable = class(TCustomMemoryDataSet)
+  private
+    FRows: TStrings;
+    FFilling: Boolean;
+    FMaking: Boolean;
+    { what FieldDefs said when they were last written from the schema: while they still say it nobody changed them, and
+      the table stays as it is even where a definition cannot say all the schema does }
+    FFollowed: TArray<TMemoryFieldDef>;
+    procedure SetRows(AValue: TStrings);
+    procedure RowsChanged(ASender: TObject);
+    procedure FillFromRows;
+    { the schema FieldDefs give (definitions of no usable type left out), and whether it is the one there }
+    function SchemaOfFieldDefs: TArray<TMemoryFieldDef>;
+    function SameDefs(const ALeft, ARight: TArray<TMemoryFieldDef>): Boolean;
+    function SchemaIsCurrent(const ADefs: TArray<TMemoryFieldDef>): Boolean;
+    { makes the table with these fields; the index the form file or the program chose stays }
+    procedure MakeTable(const ADefs: TArray<TMemoryFieldDef>);
+    function GetReadOnly: Boolean;
+    procedure SetReadOnly(AValue: Boolean);
   protected
-    // Right after the form file streaming completes (standard TComponent hook): must run before the inherited (TDataSet.Loaded)
-    //   that actually opens Active (if Active=True was saved, TDataSet.Loaded performs the Open deferred in
-    //   FStreamedActive right after this point, so the schema must be materialized before it to prevent InternalOpen
-    //   from opening with an empty schema). At design time (csDesigning) it is not materialized automatically
-    //   (only editing Schema in the Object Inspector is possible, no preview).
-    procedure Loaded; override;
-    /// <summary>
-    ///   Warning: compact DFM saving: Schema as 'SchemaJson' (one field per line), design-time data as 'DesignRows' (one
-    ///   row per line). Using the collection block as is makes the DFM large, and compressing it breaks git diff (see
-    ///   System.CompactStore). A DFM saved with a Schema collection block is still read as is (published).
-    /// </summary>
-    procedure DefineProperties(Filer: TFiler); override;
-    /// <summary>
-    ///   If there is no table yet (design time: Schema is not materialized), builds FieldDefs from the Schema collection.
-    ///   Warning: this is what lets the IDE Fields Editor's 'Add all fields', field picking and 'Create columns from
-    ///   fields' work at design time. Data is not expanded (definitions only).
-    /// </summary>
+    { closed, the fields may still change: an index is looked up when the table opens }
+    function CanResolveIndex: Boolean; override;
+    procedure DoAfterOpen; override;
+    { FieldDefs are the definitions (the form file's, the field definitions editor's, code's): never rebuilt from
+      the schema while they have any; the table opens on them, made again when they changed (Delphi's and FPC's
+      memory tables: Active makes the table from the definitions) }
     procedure InternalInitFieldDefs; override;
-    procedure InternalOpen; override;
+    { rows came with fields of their own (a file, Data, another table's cursor): FieldDefs follow, or opening would
+      make an empty table from the old ones }
+    procedure SchemaChanged; override;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
-
     /// <summary>
-    ///   Takes all rows of the open ASource as design-time data (DFM 'DesignRows', one row per line). Filled at Loaded at
-    ///   run time. Warning: not expanded at design time (no preview).
-    ///   Values: null, numbers, true/false and text as is, date and time in ISO 8601, binary in base64, currency and BCD
-    ///   as text (precision).
+    ///   Adds one column; rows already there get NULL in it, and FieldDefs follow. An open table is closed and opened
+    ///   again, so it is on its first row afterwards.
     /// </summary>
-    procedure CaptureDesignData(ASource: TDataSet);
-    /// <summary>Appends the stored rows to ATarget (an open dataset): fields are matched by name. Missing fields are skipped.</summary>
-    procedure FillFromDesignData(ATarget: TDataSet);
-    /// <summary>Deletes the design-time data.</summary>
-    procedure ClearDesignData;
-    /// <summary>Whether there is design-time data.</summary>
-    function  HasDesignData: Boolean;
-    /// <summary>Design-time data lines (the first is the field names). Read only: not published, stored in the DFM via DefineProperties.</summary>
-    property DesignRows: TStringList read FDesignRows;
-
-    /// <summary>
-    ///   Adds one column. Existing rows are backfilled with Null. Called while Active, it internally Closes, changes the
-    ///   schema and Opens again: row data is preserved across Close, but Open resets the cursor position (RecNo) to BOF, so
-    ///   after the call you must navigate again from the first row.
-    /// </summary>
-    /// <param name="AName">Name of the field to add. Raises if it already exists.</param>
-    /// <param name="ADataType">Field type (only types SchemaTypeClass supports).</param>
-    /// <param name="ASize">Length of string-like fields (default 0: may be ignored depending on type).</param>
+    /// <param name="ASize">Length of a text or binary field; 0 where the type has none.</param>
     /// <exception cref="EDatabaseError">
-    ///   Raised while editing (dsEdit/dsInsert), with unapplied changes (UpdatesPending), if a field of the same name
-    ///   exists, or for an unsupported type.
+    ///   Raised while editing, with unsaved changes, if there is a field of that name, or for a type it cannot keep.
     /// </exception>
     procedure AddField(const AName: string; ADataType: TFieldType; ASize: Integer = 0);
-
     /// <summary>
-    ///   Converts the <see cref="Schema"/> collection (design-time definition) to a <see cref="TMemoryFieldDef"/> array
-    ///   and calls <see cref="TCustomMemoryDataSet.SetSchema"/>: validation and <c>Store</c> rebuild stay with
-    ///   <c>SetSchema</c> (single source), so here only the collection→array conversion and the empty collection guard are
-    ///   done. Fully compatible with the existing path of calling <c>SetSchema</c>/<c>AddField</c> directly from run-time
-    ///   code (this method is just another entry point that materializes the <c>Schema</c> collection). Calling it again
-    ///   with a schema already present (<c>Active</c> or not) replaces the schema per the <c>SetSchema</c> contract (if
-    ///   <c>Active</c> at call time, <c>SetSchema</c> Closes first).
+    ///   Deletes one column; the other columns keep their rows, and FieldDefs follow. A sort by it is reset. An open
+    ///   table is closed and opened again, so it is on its first row afterwards.
     /// </summary>
-    /// <exception cref="EDatabaseError">Raised if the <see cref="Schema"/> collection is empty.</exception>
-    procedure CreateTable;
-    /// <summary>
-    ///   Creates and opens an empty dataset (Delphi's name). Fields are decided by FieldDefs, else the fields placed on the
-    ///   form (TField), else Schema.
-    /// </summary>
-    procedure CreateDataSet;
-    /// <summary>Empties all rows (Delphi's name). Same as EmptyTable.</summary>
-    procedure EmptyDataSet;
-    /// <summary>Empties all rows, including those hidden by filter, range or master link. Stays open; fields, indexes, sort and filter are unchanged.</summary>
-    /// <remarks>The change log is emptied too: deleted rows are not left as changes and cannot be reverted. To revert, or to
-    ///   record them as deleted, <c>Delete</c> row by row. Auto-increment numbers continue.</remarks>
-    procedure EmptyTable;
-    /// <summary>Closes and removes the table: rows and field setup. The row being edited is discarded.</summary>
-    /// <remarks>Warning: the definitions remain: with <see cref="Schema"/> and index definitions, reopening or calling
-    ///   <see cref="CreateTable"/> makes an empty table. To make it with other fields, do <c>Schema.Clear</c> first.
-    ///   Auto-increment numbers are counted from the start again.</remarks>
-    procedure DeleteTable;
-
-    /// <summary>
-    ///   Deletes one column. A sort (IndexFieldNames) referring to the deleted column is reset. Called while Active, it
-    ///   internally Closes, changes the schema and Opens again: row data is preserved, but Open resets the cursor position
-    ///   (RecNo) to BOF, so after the call you must navigate again from the first row.
-    /// </summary>
-    /// <param name="AName">Name of the field to delete.</param>
-    /// <exception cref="EDatabaseError">Raised while editing, with unapplied changes, or if the field does not exist.</exception>
+    /// <exception cref="EDatabaseError">Raised while editing, with unsaved changes, or if there is no such field.</exception>
     procedure DeleteField(const AName: string);
-
+    /// <summary>Creates the table from FieldDefs (empty rows). If the definitions changed on open it is recreated
+/// automatically, so calling it is not necessary.</summary>
+    procedure CreateTable;
+    /// <summary>Creates an empty table and opens it (Delphi's name). If FieldDefs is empty, creates from the fields
+/// (TField) placed on the form.</summary>
+    procedure CreateDataSet;
+    /// <summary>Empties all rows (Delphi's name). Same as <see cref="EmptyTable"/>.</summary>
+    procedure EmptyDataSet;
+    /// <summary>Empties all rows, including rows hidden by a filter, range or master link. Stays open, and fields,
+/// indexes, sort and filter are unchanged.</summary>
+    /// <remarks>Also empties the change log: deleted rows do not remain as changes and cannot be reverted. To revert or
+    ///   record them as deletions, call <c>Delete</c> per row. Auto-increment numbers continue. <see cref="Rows"/>
+    ///   remains, so closing and reopening while empty fills it again.</remarks>
+    procedure EmptyTable;
+    /// <summary>Closes and removes the table: rows and field structure. A row being edited is discarded.</summary>
+    /// <remarks>
+    ///   Warning: the definitions remain. From FieldDefs, index definitions and <see cref="Rows"/>, reopening creates
+    ///   it with those definitions and fills it from Rows. To redefine fields, call <c>FieldDefs.Clear</c> first:
+    ///   adding the same name as a remaining definition raises <c>EDatabaseError</c>. Auto-increment numbers start
+    ///   over.
+    ///   <code>
+    ///   Table.DeleteTable;
+    ///   Table.FieldDefs.Clear;
+    ///   Table.FieldDefs.Add('Id', ftInteger);
+    ///   Table.CreateTable;
+    ///   Table.Open;
+    ///   </code>
+    /// </remarks>
+    procedure DeleteTable;
+    /// <summary>Writes the current data back to Rows (CSV lines in field definition order).</summary>
+    procedure StoreRows;
     /// <summary>
-    ///   Saves changed rows to the table of <see cref="TCustomMemoryDataSet.UpdateDataSet"/>. The rules are the same as <c>TMemTable.ApplyUpdates</c>.
+    ///   Saves changed rows to the table of <see cref="TCustomMemoryDataSet.UpdateDataSet"/> in one transaction. If
+    ///   even one cannot be saved, everything is rolled back and an exception is raised.
     /// </summary>
+    /// <returns>Always 0.</returns>
+    /// <remarks>
+    ///   On failure all changes remain, so you can fix them and call again. Rows someone else changed first are
+    ///   detected according to <see cref="TCustomMemoryDataSet.UpdateMode"/>.
+    /// </remarks>
     function ApplyUpdates: Integer; overload;
+    /// <summary>Saves changed rows in one transaction, skipping up to a given number of rows that cannot be
+/// saved.</summary>
+    /// <param name="AMaxErrors">
+    ///   Same as Delphi's MaxErrors. -1 saves all rows that can be saved without limit. 0 or more rolls everything back
+    ///   when errors exceed that number.
+    /// </param>
+    /// <returns>Number of rows that could not be saved. 0 means all were saved.</returns>
+    /// <remarks>
+    ///   Only saved rows leave the change log; unsaved rows remain as changes. The reasons come through
+    ///   <c>OnReconcileError</c> of UpdateDataSet.
+    ///   Warning: ApplyUpdates(-1) of TQuery and TTable means something different: on the first error it rolls
+    ///   everything back and raises an exception.
+    /// </remarks>
     function ApplyUpdates(AMaxErrors: Integer): Integer; overload;
 
     property AutoIncStart;
     property AutoIncStep;
   published
-    /// <summary>Field display names (in Korean) — <c>field name=Korean name</c>. Moved to DisplayLabel on
-/// open.</summary>
-    property FieldLabels;
+    /// <summary>Rows: CSV, one record per line, in field definition order. Changing it while open refills the
+/// data.</summary>
+    property Rows: TStrings read FRows write SetRows;
+    { what the form file and the inspector had on it before (FPC's TMemDataset published them) }
+    property Active;
     /// <summary>Conditions a record must satisfy. Checked at Post.</summary>
     property Constraints;
-    // TDataSet.Active is public (not published) by default, so it is not saved in the form file as is
-    //   (same precedent as TQuery redeclaring it for the same reason: see SCDb.Components.pas). The automatic open
-    //   (Loaded) with the combination of the Schema collection (.dfm persistent) and Active=True relies on this published
-    //   redeclaration.
-    property Active default False;
+    property FieldDefs;
+    /// <summary>Field display names, one <c>field name=label</c> a line: each becomes DisplayLabel on open.</summary>
+    property FieldLabels;
+    /// <summary>Named index. Selected with IndexName.</summary>
+    property IndexDefs;
+    /// <summary>Fields to sort by (semicolon separated). <c>DESC</c> (descending) and <c>CIS</c> (case-insensitive) may
+/// follow a field.</summary>
+    property IndexFieldNames;
+    property IndexName;
+    property Filter;
+    property FilterOptions default [];
+    property Filtered;
+    property MasterSource;
+    property MasterFields;
+    property DetailFields;
     property Aggregates;
-    property AggregatesActive;
-
-    /// <summary>
-    ///   Design-time (.dfm) schema definition collection (kbmMemTable <c>FieldDefs</c> convention): configuring fields
-    ///   in the Object Inspector's collection editor persists them in the form file. Editing the collection does not take
-    ///   effect at once on an already open dataset: materialization happens only at <see cref="CreateTable"/> (explicit
-    ///   call) or <see cref="Loaded"/> (right after streaming, automatically only for an empty schema).
-    /// </summary>
-    property Schema: TSchemaCollection read FSchemaCollection write SetSchemaCollection stored False;
+    property AggregatesActive default False;
+    property AutoCalcFields default True;
+    /// <summary>If True, cannot be changed from the screen or with Edit, Insert or Delete. AppendRow and the LoadFrom
+/// family work.</summary>
+    property ReadOnly: Boolean read GetReadOnly write SetReadOnly default False;
     property StringStorage default ssUnicode;
     property ThreadSafe default False;
     property UpdateDataSet;
     property UpdateMode default upWhereChanged;
+    property BeforeOpen;
+    property AfterOpen;
+    property BeforeClose;
+    property AfterClose;
+    property BeforeInsert;
+    property AfterInsert;
+    property BeforeEdit;
+    property AfterEdit;
+    property BeforePost;
+    property AfterPost;
+    property BeforeCancel;
+    property AfterCancel;
+    property BeforeDelete;
+    property AfterDelete;
+    property BeforeRefresh;
+    property AfterRefresh;
+    property BeforeScroll;
+    property AfterScroll;
+    property OnDeleteError;
+    property OnEditError;
+    property OnNewRecord;
+    property OnPostError;
+    property OnFilterRecord;
+    property OnCalcFields;
   end;
+
+  { the class's name before TMemoryTable: programs and form files that say it still work }
+  TMemoryDataSet = TMemoryTable;
 
 /// <summary>Moves the display name list (<c>field name=Korean name</c>) to the dataset's field DisplayLabel. Usable on any TDataSet.</summary>
 /// <remarks>Fields not in the list and empty values are not touched. Field names are not case sensitive.</remarks>
@@ -2409,7 +2395,7 @@ procedure ApplyFieldLabels(ADataSet: TDataSet; ALabels: TStrings);
 
 /// <summary>Puts the value of <c>TField.DefaultExpression</c> into the empty fields of a new row.</summary>
 /// <remarks>
-///   <c>TQuery</c>, <c>TTable</c>, <c>TMemTable</c>, <c>TRestDataSet</c> etc. call it themselves before <c>OnNewRecord</c>
+///   <c>TQuery</c>, <c>TTable</c>, <c>TMemoryTable</c>, <c>TRestDataSet</c> etc. call it themselves before <c>OnNewRecord</c>
 ///   when creating a new row. A dataset that inherits directly from <c>TDataSet</c> calls it in <c>DoOnNewRecord</c>.
 ///   Being an initial value, <c>OnValidate</c> and <c>OnChange</c> are not called. Calculated and lookup fields are passed over.
 ///   The expression is numbers, <c>'text'</c>, <c>TRUE</c>, <c>FALSE</c>, <c>NULL</c>, <c>NOW</c>, <c>CURRENT_DATE</c>,
@@ -2425,7 +2411,7 @@ function CalcExpressionsOf(ADataSet: TDataSet): TCalcExpressions;
 
 /// <summary>Checks that the field value satisfies <c>CustomConstraint</c>. Raises if not. Does nothing if there is no condition.</summary>
 /// <remarks>
-///   <c>TQuery</c>, <c>TTable</c>, <c>TMemTable</c>, <c>TRestDataSet</c> etc. call it themselves when a value is put into
+///   <c>TQuery</c>, <c>TTable</c>, <c>TMemoryTable</c>, <c>TRestDataSet</c> etc. call it themselves when a value is put into
 ///   the field being edited and at <c>Post</c>. The expression is like a filter condition (<c>x &gt; 0 AND x &lt; 100</c>).
 ///   A name that is not a field is this field's value, and names of other fields can also be used.
 ///   Like SQL CHECK, if a compared value is NULL so it cannot be known, it counts as satisfied. To forbid emptying, use <c>Required</c>.
@@ -2447,7 +2433,7 @@ implementation
 
 {$REGION 'uses'}
 uses
-  System.CompactStore,
+  System.Csv,
   System.NetEncoding,
   System.TypInfo,
   System.Decimals,
@@ -2519,9 +2505,9 @@ type
   /// </summary>
   INestedHolder = interface
     ['{8F5B2E1A-6C3D-4A9E-9B7F-2D4E6A8C1F3B}']
-    function GetDataSet: TMemoryDataSet;
+    function GetDataSet: TMemoryTable;
     /// <summary>홀더가 소유한 자식 데이터셋(항상 non-nil — 홀더가 존재하면 자식도 존재).</summary>
-    property DataSet: TMemoryDataSet read GetDataSet;
+    property DataSet: TMemoryTable read GetDataSet;
   end;
 
   /// <summary>
@@ -2532,10 +2518,10 @@ type
   /// </summary>
   TNestedHolder = class(TInterfacedObject, INestedHolder)
   strict private
-    FDataSet: TMemoryDataSet;
-    function GetDataSet: TMemoryDataSet;
+    FDataSet: TMemoryTable;
+    function GetDataSet: TMemoryTable;
   public
-    constructor Create(ADataSet: TMemoryDataSet);
+    constructor Create(ADataSet: TMemoryTable);
     destructor Destroy; override;
   end;
 
@@ -2956,7 +2942,7 @@ begin
 end;
 
 {$REGION 'TNestedHolder'}
-constructor TNestedHolder.Create(ADataSet: TMemoryDataSet);
+constructor TNestedHolder.Create(ADataSet: TMemoryTable);
 begin
   inherited Create;
 
@@ -2970,7 +2956,7 @@ begin
   inherited;
 end;
 
-function TNestedHolder.GetDataSet: TMemoryDataSet;
+function TNestedHolder.GetDataSet: TMemoryTable;
 begin
   Result := FDataSet;
 end;
@@ -2978,7 +2964,7 @@ end;
 // ADataSet(소유권 이전) 을 INestedHolder 홀더로 감싸 varUnknown Variant 로 반환한다.
 //   실패(예외) 시 ADataSet 은 호출측이 해제해야 한다(홀더 생성 자체가 실패하는 경우는 사실상
 //   없지만 계약을 명확히 하기 위해 호출측에서 try/except 로 감싸는 것을 권장).
-function WrapNestedHolder(ADataSet: TMemoryDataSet): Variant;
+function WrapNestedHolder(ADataSet: TMemoryTable): Variant;
 var
   LHolder: INestedHolder;
 begin
@@ -10678,7 +10664,7 @@ begin
   end;
 end;
 
-function TCustomMemoryDataSet.NestedDataSet(const AFieldName: string): TMemoryDataSet;
+function TCustomMemoryDataSet.NestedDataSet(const AFieldName: string): TMemoryTable;
 var
   LFieldIdx: Integer;
   LHolder: INestedHolder;
@@ -10711,7 +10697,7 @@ begin
       Exit(LHolder.DataSet);
     end;
 
-    Result := TMemoryDataSet.Create(nil);
+    Result := TMemoryTable.Create(nil);
     FEditRow[LFieldIdx] := WrapNestedHolder(Result);
     if LFieldIdx <= High(FEditUnset) then
     begin
@@ -10734,7 +10720,7 @@ begin
     Exit(LHolder.DataSet);
   end;
 
-  Result := TMemoryDataSet.Create(nil);
+  Result := TMemoryTable.Create(nil);
   FStore.SetCellVariant(LRawIdx, LFieldIdx, WrapNestedHolder(Result));
 end;
 
@@ -12067,7 +12053,7 @@ begin
     CheckBrowseMode;
   end;
 
-  var LMore := TMemoryDataSet.Create(nil);
+  var LMore := TMemoryTable.Create(nil);
   try
     LMore.SetData(AData);
     var LFrom: TArray<Integer> := nil;
@@ -15638,7 +15624,7 @@ begin
     tcDataSet:
       begin
         // v6 — WriteCell 이 재귀 기록한 완전한 서브 SCMD2 블록을 새 자식 인스턴스로 복원한다.
-        var LChild := TMemoryDataSet.Create(nil);
+        var LChild := TMemoryTable.Create(nil);
         try
           LChild.LoadFromStream(AStream);
         except
@@ -15826,7 +15812,7 @@ begin
     tcDataSet:
       begin
         // v6 — WriteCell 이 재귀 기록한 완전한 서브 SCMD2 블록을 새 자식 인스턴스로 복원한다.
-        var LChild := TMemoryDataSet.Create(nil);
+        var LChild := TMemoryTable.Create(nil);
         var LHolder: INestedHolder;
         try
           LChild.LoadFromStream(AStream);
@@ -16048,7 +16034,7 @@ begin
                     [XmlAttr(LFNode, 'name')]));
                 end;
 
-                var LChild := TMemoryDataSet.Create(nil);
+                var LChild := TMemoryTable.Create(nil);
                 try
                   LChild.LoadXmlDatasetNode(LChildDatasetNode);
                 except
@@ -16235,7 +16221,7 @@ begin
       begin
         // 중첩 — {"schema":...,"rows":...} 오브젝트를 새 자식 인스턴스로 재귀 복원.
         var LChildObj: TJsonObject := ARowObj.O[AName];
-        var LChild := TMemoryDataSet.Create(nil);
+        var LChild := TMemoryTable.Create(nil);
         try
           LChild.ApplyJsonDatasetBody(LChildObj);
         except
@@ -17617,480 +17603,320 @@ end;
 
 {$ENDREGION}
 
-{$REGION 'TSchemaItem'}
+{$REGION 'TMemoryTable'}
 
-constructor TSchemaItem.Create(ACollection: TCollection);
+{ outside the class: in its methods Data is the property, not the unit's name }
+const
+  DefinedTypes = [ftString, ftWideString, ftFixedChar, ftFixedWideChar, ftMemo, ftWideMemo, ftSmallint, ftInteger, ftWord,
+    ftLargeint, ftLongWord, ftShortint, ftByte, ftBoolean, ftFloat, Data.DB.ftSingle, Data.DB.ftExtended,
+    ftCurrency, ftBCD, ftFMTBcd, ftDate, ftTime, ftDateTime, ftTimeStamp, ftBlob, ftGraphic, ftBytes,
+    ftVarBytes, ftGuid, ftAutoInc];
+
+constructor TMemoryTable.Create(AOwner: TComponent);
 begin
   inherited;
-  FDataType := ftWideString;
-  FSize := 0;
+  var List := TStringList.Create;
+  List.OnChange := RowsChanged;
+  FRows := List;
 end;
 
-function TSchemaItem.GetDisplayName: string;
-begin
-  if FFieldName <> '' then
-  begin
-    Result := FFieldName;
-  end
-  else
-  begin
-    Result := inherited GetDisplayName;
-  end;
-end;
-
-procedure TSchemaItem.Assign(ASource: TPersistent);
-begin
-  if ASource is TSchemaItem then
-  begin
-    var LSrc := TSchemaItem(ASource);
-    FFieldName := LSrc.FFieldName;
-    FDataType := LSrc.FDataType;
-    FDescription := LSrc.FDescription;
-    FSize := LSrc.FSize;
-    FKey := LSrc.FKey;
-  end
-  else
-  begin
-    inherited Assign(ASource);
-  end;
-end;
-
-{$ENDREGION}
-
-{$REGION 'TSchemaCollection'}
-
-constructor TSchemaCollection.Create(AOwner: TPersistent);
-begin
-  inherited Create(AOwner, TSchemaItem);
-end;
-
-function TSchemaCollection.Add: TSchemaItem;
-begin
-  Result := TSchemaItem(inherited Add);
-end;
-
-function TSchemaCollection.AddDef(const AName: string; ADataType: TFieldType; ASize: Integer): TSchemaItem;
-begin
-  Result := Add;
-  Result.FieldName := AName;
-  Result.DataType := ADataType;
-  Result.Size := ASize;
-end;
-
-function TSchemaCollection.GetItem(AIndex: Integer): TSchemaItem;
-begin
-  Result := TSchemaItem(inherited Items[AIndex]);
-end;
-
-procedure TSchemaCollection.SetItem(AIndex: Integer; AValue: TSchemaItem);
-begin
-  inherited Items[AIndex] := AValue;
-end;
-
-{$ENDREGION}
-
-{$REGION 'TMemoryDataSet'}
-
-constructor TMemoryDataSet.Create(AOwner: TComponent);
+destructor TMemoryTable.Destroy;
 begin
   inherited;
-  FSchemaCollection := TSchemaCollection.Create(Self);
-  FDesignRows := TStringList.Create;
+  FRows.Free;
 end;
 
-destructor TMemoryDataSet.Destroy;
+procedure TMemoryTable.SetRows(AValue: TStrings);
 begin
-  FreeAndNil(FDesignRows);
-  FreeAndNil(FSchemaCollection);
+  FRows.Assign(AValue);
+end;
+
+procedure TMemoryTable.RowsChanged(ASender: TObject);
+begin
+  { 열린 채 고쳤으면(인스펙터의 문자열 편집기) 데이터를 다시 채운다. 읽는 중(csLoading)에는 열 때 채운다. }
+  if FFilling or (csLoading in ComponentState) or not Active then
+  begin
+    Exit;
+  end;
+  EmptyTable;
+  FillFromRows;
+  First;
+end;
+
+procedure TMemoryTable.DoAfterOpen;
+begin
+  { 처음 열 때 비어 있으면 Rows 로 채운다(폼 파일에서 읽은 행). 이미 데이터가 있으면(코드로 넣은 것) 그대로. }
+  if OwnsData and (StoredRowCount = 0) and (FRows.Count > 0) then
+  begin
+    FillFromRows;
+    First;
+  end;
   inherited;
 end;
 
-procedure TMemoryDataSet.AddField(const AName: string; ADataType: TFieldType; ASize: Integer);
-begin
-  InternalAddField(AName, ADataType, ASize);
-end;
-
-procedure TMemoryDataSet.CreateTable;
-begin
-  if FSchemaCollection.Count = 0 then
-  begin
-    raise EDatabaseError.Create(SRes(@SSchemaEmpty));
-  end;
-
-  var LDefs: TArray<TMemoryFieldDef>;
-  SetLength(LDefs, FSchemaCollection.Count);
-  for var I := 0 to FSchemaCollection.Count - 1 do
-  begin
-    var LItem := FSchemaCollection.Items[I];
-    LDefs[I] := TMemoryFieldDef.Make(LItem.FieldName, LItem.DataType, LItem.Size);
-    LDefs[I].Description := LItem.Description;
-  end;
-
-  SetSchema(LDefs);
-end;
-
-procedure TMemoryDataSet.InternalOpen;
-begin
-  // 테이블이 없으면 정의로 만든다 — 필드만 있고 담을 곳이 없는 데이터셋이 열리지 않게.
-  if not (csDesigning in ComponentState) and (Length(SchemaDefs) = 0) and (FSchemaCollection.Count > 0) then
-  begin
-    CreateTable;
-  end
-  else
-  if (Length(SchemaDefs) = 0) and (lcPersistent in Fields.LifeCycles) then
-  begin
-    SetSchema(if FieldDefs.Count > 0 then SchemaOfDefs else SchemaOfFields);
-  end;
-
-  inherited;
-end;
-
-{ 코드가 FieldDefs 에 더한 정의 }
-function TMemoryDataSet.SchemaOfDefs: TArray<TMemoryFieldDef>;
+function TMemoryTable.SchemaOfFieldDefs: TArray<TMemoryFieldDef>;
 begin
   Result := nil;
   for var I := 0 to FieldDefs.Count - 1 do
   begin
-    var LMade := TMemoryFieldDef.Make(FieldDefs[I].Name, FieldDefs[I].DataType, FieldDefs[I].Size);
-    LMade.Description := FieldDefs[I].Description;
-    Result := Result + [LMade];
+    var Def := FieldDefs[I];
+    if (Def.Name = '') or not (Def.DataType in DefinedTypes) then
+      Continue;
+    var DataType := Def.DataType;
+    var Size := Def.Size;
+    NormalizeFieldDefType(DataType, Size);
+    { a string of no length: Delphi's default for a string field }
+    if (DataType in [ftWideString, ftFixedWideChar]) and (Size <= 0) then
+      Size := 20;
+    var Made := TMemoryFieldDef.Make(Def.Name, DataType, Size);
+    Made.Description := Def.Description;
+    if Def.Precision > 0 then
+      Made.Precision := Def.Precision;
+    Result := Result + [Made];
   end;
 end;
 
-procedure TMemoryDataSet.CreateDataSet;
+function TMemoryTable.SameDefs(const ALeft, ARight: TArray<TMemoryFieldDef>): Boolean;
+begin
+  if Length(ALeft) <> Length(ARight) then
+    Exit(False);
+
+  for var I := 0 to High(ALeft) do
+  begin
+    var LeftType := ALeft[I].DataType;
+    var LeftSize := ALeft[I].Size;
+    NormalizeFieldDefType(LeftType, LeftSize);
+    var RightType := ARight[I].DataType;
+    var RightSize := ARight[I].Size;
+    NormalizeFieldDefType(RightType, RightSize);
+    if not SameText(ALeft[I].Name, ARight[I].Name) or (LeftType <> RightType) or (LeftSize <> RightSize) then
+      Exit(False);
+  end;
+  Result := True;
+end;
+
+function TMemoryTable.SchemaIsCurrent(const ADefs: TArray<TMemoryFieldDef>): Boolean;
+begin
+  var Current := SchemaDefs;
+  Result := SameDefs(Current, ADefs) or ((Length(Current) > 0) and SameDefs(FFollowed, ADefs));
+end;
+
+procedure TMemoryTable.MakeTable(const ADefs: TArray<TMemoryFieldDef>);
+begin
+  var KeptIndex := IndexName;
+  var KeptFields := IndexFieldNames;
+  FMaking := True;
+  try
+    SetSchema(ADefs);
+  finally
+    FMaking := False;
+  end;
+
+  if KeptIndex <> '' then
+    IndexName := KeptIndex
+  else
+    IndexFieldNames := KeptFields;
+end;
+
+procedure TMemoryTable.CreateTable;
+begin
+  MakeTable(SchemaOfFieldDefs);
+end;
+
+function TMemoryTable.CanResolveIndex: Boolean;
+begin
+  Result := Active and inherited;
+end;
+
+function TMemoryTable.GetReadOnly: Boolean;
+begin
+  Result := not CanModify;
+end;
+
+procedure TMemoryTable.SetReadOnly(AValue: Boolean);
+begin
+  if AValue = ReadOnly then
+  begin
+    Exit;
+  end;
+
+  if AValue and Active then
+  begin
+    CheckBrowseMode;
+  end;
+
+  CanModify := not AValue;
+end;
+
+procedure TMemoryTable.EmptyTable;
+begin
+  InternalEmptyTable;
+end;
+
+procedure TMemoryTable.DeleteTable;
+begin
+  var KeptIndex := IndexName;
+  var KeptFields := IndexFieldNames;
+  InternalDeleteTable;
+  if KeptIndex <> '' then
+    IndexName := KeptIndex
+  else
+    IndexFieldNames := KeptFields;
+end;
+
+procedure TMemoryTable.InternalInitFieldDefs;
+begin
+  { FieldDefs first: the schema follows them (the same definitions keep the rows, changed ones make the table
+    again); then FieldDefs are the schema's, the field types the table keeps (a string is a wide string) }
+  if FieldDefs.Count > 0 then
+  begin
+    var Defs := SchemaOfFieldDefs;
+    if not SchemaIsCurrent(Defs) then
+      MakeTable(Defs);
+  end
+  else if Length(SchemaDefs) = 0 then
+    { no definitions: the fields on the form say what the table is }
+    MakeTable(SchemaOfFields);
+  inherited;
+  FFollowed := SchemaOfFieldDefs;
+end;
+
+procedure TMemoryTable.SchemaChanged;
+begin
+  if not FMaking then
+  begin
+    inherited InternalInitFieldDefs;
+    FFollowed := SchemaOfFieldDefs;
+  end;
+end;
+
+procedure TMemoryTable.AddField(const AName: string; ADataType: TFieldType; ASize: Integer);
+begin
+  InternalAddField(AName, ADataType, ASize);
+  SchemaChanged;
+end;
+
+procedure TMemoryTable.DeleteField(const AName: string);
+begin
+  InternalDeleteField(AName);
+  SchemaChanged;
+end;
+
+procedure TMemoryTable.CreateDataSet;
 begin
   CheckInactive;
   if FieldDefs.Count > 0 then
-  begin
-    SetSchema(SchemaOfDefs);
-  end
+    CreateTable
   else
-  if lcPersistent in Fields.LifeCycles then
-  begin
-    SetSchema(SchemaOfFields);
-  end
-  else
-  begin
-    CreateTable;
-  end;
-
+    MakeTable(SchemaOfFields);
   Open;
 end;
 
-procedure TMemoryDataSet.EmptyDataSet;
+procedure TMemoryTable.EmptyDataSet;
 begin
   InternalEmptyTable;
 end;
 
-procedure TMemoryDataSet.EmptyTable;
+procedure TMemoryTable.FillFromRows;
 begin
-  InternalEmptyTable;
+  if FRows.Count = 0 then
+  begin
+    Exit;
+  end;
+
+  var Records := TCsv.ReadAll(FRows.Text, TCsvOptions.Default);
+  var Kept := ReadOnly;
+  CanModify := True;
+  FFilling := True;
+  DisableControls;
+  try
+    FillWithoutValidation(Self,
+      procedure
+      begin
+        for var Values in Records do
+        begin
+          { 빈 줄(필드 하나에 빈 값)은 건너뛴다 }
+          if (Length(Values) = 0) or ((Length(Values) = 1) and (Values[0] = '')) then
+          begin
+            Continue;
+          end;
+          Append;
+          { the values follow the definitions; the fields may be in another order, and calculated ones between them }
+          for var I := 0 to FieldDefs.Count - 1 do
+          begin
+            var Field := FindField(FieldDefs[I].Name);
+            if Field = nil then
+              Continue;
+
+            var Value := if I < Length(Values) then Values[I] else '';
+            if Value <> '' then
+              Field.AsString := Value
+            else if (I < Length(Values)) or Assigned(MasterSource) or (Field.DefaultExpression <> '') then
+              Field.Clear;   { a master's key and a DefaultExpression too: the row says it has none }
+          end;
+          Post;
+        end;
+      end);
+
+    MergeChangeLog;   { the form's rows are what there is, not changes to it }
+  finally
+    EnableControls;
+    FFilling := False;
+    CanModify := not Kept;
+  end;
 end;
 
-procedure TMemoryDataSet.DeleteTable;
-begin
-  InternalDeleteTable;
-end;
-
-function TMemoryDataSet.ApplyUpdates: Integer;
+function TMemoryTable.ApplyUpdates: Integer;
 begin
   Result := SaveDelta(-1);
 end;
 
-function TMemoryDataSet.ApplyUpdates(AMaxErrors: Integer): Integer;
+function TMemoryTable.ApplyUpdates(AMaxErrors: Integer): Integer;
 begin
   // UpdateDataSet 의 -1 은 "첫 오류에서 멈춤"이다
   Result := SaveDelta(if AMaxErrors < 0 then MaxInt else AMaxErrors);
 end;
 
-procedure TMemoryDataSet.DeleteField(const AName: string);
+procedure TMemoryTable.StoreRows;
 begin
-  InternalDeleteField(AName);
-end;
-
-procedure TMemoryDataSet.DefineProperties(Filer: TFiler);
-begin
-  inherited;
-  TCompactStore.DefineCollection(Filer, 'SchemaJson', FSchemaCollection, 'Schema');
-  TCompactStore.DefineLines(Filer, 'DesignRows', FDesignRows);
-end;
-
-procedure TMemoryDataSet.InternalInitFieldDefs;
-begin
-  if (Length(SchemaDefs) > 0) or (FSchemaCollection.Count = 0) then
+  if not Active then
   begin
-    inherited;
     Exit;
   end;
 
-  FieldDefs.Clear;
-  for var I := 0 to FSchemaCollection.Count - 1 do
-  begin
-    var LItem := FSchemaCollection.Items[I];
-    if LItem.FieldName = '' then
-    begin
-      Continue;
-    end;
-
-    var LType := LItem.DataType;
-    var LSize := LItem.Size;
-    NormalizeFieldDefType(LType, LSize);
-    FieldDefs.Add(LItem.FieldName, LType, LSize);
-    FieldDefs[FieldDefs.Count - 1].Description := LItem.Description;
-  end;
-end;
-
-{ 디자인타임 데이터 한 칸 — System.Json 배열에 덧붙인다(주의: System.JSON 은 이 유닛의 SCJson.TJsonObject 와 이름이 겹친다). }
-procedure DesignCellAdd(AField: TField; ARow: TJsonArray);
-begin
-  if AField.IsNull then
-  begin
-    ARow.AddObject(nil);
-    Exit;
-  end;
-
-  case AField.DataType of
-    ftBoolean:
-      begin
-        ARow.Add(AField.AsBoolean);
-      end;
-    ftSmallint, ftInteger, ftWord, ftLargeint, ftAutoInc, ftShortint, ftByte, ftLongWord:
-      begin
-        ARow.Add(AField.AsLargeInt);
-      end;
-    ftFloat, Data.DB.ftSingle, Data.DB.ftExtended:
-      begin
-        ARow.Add(Double(AField.AsFloat));
-      end;
-    ftCurrency, ftBCD, ftFMTBcd:
-      begin
-        { 글자로 — 실수로 바꾸면 자릿수가 틀어진다. }
-        ARow.Add(BcdToStr(AField.AsBCD, TFormatSettings.Invariant));
-      end;
-    ftDate, ftTime, ftDateTime, ftTimeStamp, ftOraTimeStamp:
-      begin
-        { 시간대 없이 — 다른 시간대 PC 에서 읽어도 같은 벽시계 값(디자인 데이터는 고정 값이다). }
-        ARow.Add(FormatDateTime('yyyy"-"mm"-"dd"T"hh":"nn":"ss"."zzz', AField.AsDateTime, TFormatSettings.Invariant));
-      end;
-    ftBlob, ftGraphic, ftBytes, ftVarBytes, ftTypedBinary, ftOraBlob:
-      begin
-        ARow.Add(TNetEncoding.Base64String.EncodeBytesToString(AField.AsBytes));
-      end;
-  else
-    ARow.Add(AField.AsString);
-  end;
-end;
-
-procedure DesignCellRead(AField: TField; ARow: TJsonArray; AIndex: Integer);
-begin
-  if ARow.IsNull(AIndex) then
-  begin
-    AField.Clear;
-    Exit;
-  end;
-
-  case AField.DataType of
-    ftBoolean:
-      begin
-        AField.AsBoolean := ARow.B[AIndex];
-      end;
-    ftSmallint, ftInteger, ftWord, ftLargeint, ftAutoInc, ftShortint, ftByte, ftLongWord:
-      begin
-        AField.AsLargeInt := ARow.L[AIndex];
-      end;
-    ftFloat, Data.DB.ftSingle, Data.DB.ftExtended:
-      begin
-        AField.AsFloat := ARow.F[AIndex];
-      end;
-    ftCurrency, ftBCD, ftFMTBcd:
-      begin
-        AField.AsBCD := StrToBcd(ARow.S[AIndex], TFormatSettings.Invariant);
-      end;
-    ftDate, ftTime, ftDateTime, ftTimeStamp, ftOraTimeStamp:
-      begin
-        AField.AsDateTime := ISO8601ToDate(ARow.S[AIndex], True);
-      end;
-    ftBlob, ftGraphic, ftBytes, ftVarBytes, ftTypedBinary, ftOraBlob:
-      begin
-        AField.AsBytes := TNetEncoding.Base64String.DecodeStringToBytes(ARow.S[AIndex]);
-      end;
-  else
-    AField.AsString := ARow.S[AIndex];
-  end;
-end;
-
-function ParseDesignLine(const ALine: string): TJsonArray;
-begin
-  Result := nil;
-  var V := TJsonBaseObject.Parse(ALine);
-  if V is TJsonArray then
-  begin
-    Result := TJsonArray(V);
-  end
-  else
-  begin
-    V.Free;
-  end;
-end;
-
-procedure TMemoryDataSet.CaptureDesignData(ASource: TDataSet);
-begin
-  FDesignRows.BeginUpdate;
+  var Records: TArray<TArray<string>> := nil;
+  { another cursor, on all rows: what a filter, a range or a master hides here belongs to the form too }
+  CheckBrowseMode;
+  var AllRows := CloneCursor;
   try
-    FDesignRows.Clear;
-    var LHead := TJsonArray.Create;
-    try
-      for var I := 0 to ASource.FieldCount - 1 do
+    while not AllRows.Eof do
+    begin
+      var Values: TArray<string> := nil;
+      SetLength(Values, FieldDefs.Count);
+      for var I := 0 to FieldDefs.Count - 1 do
       begin
-        if ASource.Fields[I].FieldKind = fkData then
-        begin
-          LHead.Add(ASource.Fields[I].FieldName);
-        end;
+        Values[I] := AllRows.FieldByName(FieldDefs[I].Name).AsString;
       end;
-
-      FDesignRows.Add(LHead.ToJSON);
-    finally
-      LHead.Free;
-    end;
-
-    ASource.DisableControls;
-    try
-      ASource.First;
-      while not ASource.Eof do
-      begin
-        var LRow := TJsonArray.Create;
-        try
-          for var I := 0 to ASource.FieldCount - 1 do
-          begin
-            if ASource.Fields[I].FieldKind = fkData then
-            begin
-              DesignCellAdd(ASource.Fields[I], LRow);
-            end;
-          end;
-
-          FDesignRows.Add(LRow.ToJSON);
-        finally
-          LRow.Free;
-        end;
-
-        ASource.Next;
-      end;
-    finally
-      ASource.EnableControls;
+      Records := Records + [Values];
+      AllRows.Next;
     end;
   finally
-    FDesignRows.EndUpdate;
-  end;
-end;
-
-procedure TMemoryDataSet.FillFromDesignData(ATarget: TDataSet);
-begin
-  if FDesignRows.Count < 2 then
-  begin
-    Exit;
+    AllRows.Free;
   end;
 
-  { 첫 줄 — 필드 이름. 대상에 없는 필드는 nil(건너뜀). }
-  var LFields: TArray<TField> := nil;
-  var LHead := ParseDesignLine(FDesignRows[0]);
+  FFilling := True;
   try
-    if Assigned(LHead) then
-    begin
-      for var I := 0 to LHead.Count - 1 do
-      begin
-        LFields := LFields + [ATarget.FindField(LHead.S[I])];
-      end;
-    end;
+    FRows.Text := TCsv.WriteAll(Records, TCsvOptions.Default);
   finally
-    LHead.Free;
+    FFilling := False;
   end;
-
-  ATarget.DisableControls;
-  try
-    for var R := 1 to FDesignRows.Count - 1 do
-    begin
-      var LRow := ParseDesignLine(FDesignRows[R]);
-      if not Assigned(LRow) then
-      begin
-        Continue;
-      end;
-
-      try
-        FillWithoutValidation(ATarget,
-          procedure
-          begin
-            ATarget.Append;
-            for var C := 0 to LRow.Count - 1 do
-            begin
-              if (C <= High(LFields)) and Assigned(LFields[C]) then
-              begin
-                DesignCellRead(LFields[C], LRow, C);
-              end;
-            end;
-
-            ATarget.Post;
-          end);
-      finally
-        LRow.Free;
-      end;
-    end;
-  finally
-    ATarget.EnableControls;
-  end;
-end;
-
-procedure TMemoryDataSet.ClearDesignData;
-begin
-  FDesignRows.Clear;
-end;
-
-function TMemoryDataSet.HasDesignData: Boolean;
-begin
-  Result := FDesignRows.Count > 1;
-end;
-
-procedure TMemoryDataSet.Loaded;
-begin
-  // 주의: 순서: CreateTable 은 반드시 inherited(TDataSet.Loaded) 호출 전에 완료돼야 한다.
-  //   TDataSet.Loaded 는 "inherited Loaded(TComponent — csLoading 해제)" 후 FStreamedActive 가
-  //   True 면 그 자리에서 Active:=True(=Open)를 즉시 수행한다 — 즉 .dfm 에 Active=True 가 저장돼
-  //   있으면 이 메서드가 반환하는 순간 이미 Open 이 끝나 있어야 한다. 디자인타임(csDesigning)에는
-  //   자동 실체화하지 않는다(IDE 에서 Schema 편집만, 프리뷰 없음).
-  if not (csDesigning in ComponentState) and (Schema.Count > 0) and (Length(SchemaDefs) = 0) then
-  begin
-    CreateTable;
-  end;
-
-  inherited;
-
-  { 디자인타임에 넣은 데이터 — 열어 채우고 변경 이력은 남기지 않는다. 폼이 닫힌 채 저장했으면 다시 닫는다
-    (메모리 데이터셋은 닫아도 행이 남는다). }
-  if not (csDesigning in ComponentState) and HasDesignData and (Length(SchemaDefs) > 0) then
-  begin
-    var LWasActive := Active;
-    if not LWasActive then
-    begin
-      Open;
-    end;
-
-    FillFromDesignData(Self);
-    MergeChangeLog;
-    First;
-    if not LWasActive then
-    begin
-      Close;
-    end;
-  end;
-end;
-
-procedure TMemoryDataSet.SetSchemaCollection(const AValue: TSchemaCollection);
-begin
-  FSchemaCollection.Assign(AValue);
 end;
 
 {$ENDREGION}
 
 initialization
+  RegisterClassAlias(TMemoryTable, 'TMemoryDataSet');
+  RegisterClassAlias(TMemoryTable, 'TMemTable');
   // TDataSet.GetChildren 은 자동 생성 필드(Owner=데이터셋 자신)도 소유 컴포넌트로 취급해 .dfm 에
   //   함께 기록한다(영속 필드로 명시 추가한 것과 구분하지 않음 — RTL 표준 동작, Data.DB.pas
   //   TDataSet.GetChildren 참조) — 즉 Active=True 로 저장된 TMemoryDataSet(자동 필드 보유)을

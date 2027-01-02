@@ -528,8 +528,8 @@ procedure TMemEmptyTests.Delete_LeavesTheDefinitions;
 begin
   var Table := TMemoryDataSet.Create(nil);
   try
-    Table.Schema.AddDef('No', ftAutoInc);
-    Table.Schema.AddDef('Name', ftWideString, 20);
+    Table.FieldDefs.Add('No', ftAutoInc);
+    Table.FieldDefs.Add('Name', ftWideString, 20);
     Table.CreateTable;
     Table.Open;
     Table.AppendRow([Null, 'a']);

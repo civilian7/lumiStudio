@@ -1315,7 +1315,6 @@ Data.MemoryDataSet.SSaveToCsvNestedFieldNotExportable=SaveToCSV: 入れ子のデ
 Data.MemoryDataSet.SSaveToJsonUnsupportedFieldType=SaveToJSON: フィールド"%s"の型はサポートされていません
 Data.MemoryDataSet.SSchemaChangeBlockedByPendingChanges=保留中の変更があるため、スキーマを変更できません — 先にMergeChangeLog/CancelUpdatesを呼び出してください
 Data.MemoryDataSet.SSchemaChangeNotAllowedWhileEditing=編集中はスキーマを変更できません
-Data.MemoryDataSet.SSchemaEmpty=スキーマが空です
 Data.MemoryDataSet.SScmd2InvalidFileSignature=SCMD2: 無効なファイルシグネチャです
 Data.MemoryDataSet.SScmd2VersionMismatch=SCMD2: バージョン%dが一致しません(サポート対象 %d..%d)
 Data.MemoryDataSet.SSetRowValuesCountMismatch=SetRowValues: 値の数(%d)がスキーマのフィールド数(%d)と一致しません

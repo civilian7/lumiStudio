@@ -23,7 +23,7 @@ uses
   Winapi.Windows, Winapi.Imm, Winapi.ActiveX, Winapi.ShellAPI, Win32.System.Threading, Win32.UI.WindowsAndMessaging, Winapi.Messages, Vcl.WinForms, Vcl.WinControls,
   Vcl.Graphics, Vcl.Direct2D, Vcl.Commands, Vcl.Jobs, Vcl.Styles, Vcl.Base.Graphics, Vcl.Base.Forms, Vcl.Base.StdCtrls, Vcl.Base.ExtCtrls, Vcl.FormFile, Vcl.FormFile.Design, Vcl.Designer, Vcl.Timers, Vcl.CommandServer,
   System.Json, Net.Http.Proxy, Net.Http.Server, Net.Http.Exchange, Net.HttpRequest, Vcl.Shell.DragFiles, Vcl.MarkdownViewer, Vcl.TreeView, Vcl.ListBox, Vcl.PageControl, Vcl.Dock.TabControl, Vcl.Dock.Panel, Vcl.Dock.Splitter, Vcl.Dock.Host, Vcl.Dock.Types, Vcl.Dock.AutoHide, Vcl.GridPanel, Vcl.Edit, Vcl.Buttons, Vcl.Labels, Vcl.HintWindow,
-  IdeLanguageTexts, IdeModelViewer, Insight.Format, LumiFormat, Insight.Metrics, Insight.Outline, Insight.Flow, Vcl.Inspector, Vcl.Inspector.Types, Vcl.Inspector.Editors, Vcl.Inspector.Dialogs, System.Lang, Vcl.Themes, Vcl.Bar, Vcl.ToolButton, Vcl.ActionList, Vcl.DataControls, Vcl.MemTable, Vcl.TextEditor.CodeEditor, Vcl.TextEditor.DiffViewer,
+  IdeLanguageTexts, IdeModelViewer, Insight.Format, LumiFormat, Insight.Metrics, Insight.Outline, Insight.Flow, Vcl.Inspector, Vcl.Inspector.Types, Vcl.Inspector.Editors, Vcl.Inspector.Dialogs, System.Lang, Vcl.Themes, Vcl.Bar, Vcl.ToolButton, Vcl.ActionList, Vcl.DataControls, Data.MemoryDataSet, Vcl.TextEditor.CodeEditor, Vcl.TextEditor.DiffViewer,
   Vcl.TextEditor.StickyScroll, Vcl.TextEditor.Types, Vcl.TextEditor.Utils, Vcl.TextEditor.KeyCommands,
   Vcl.TextEditor.SQL, Vcl.TextEditor.SQL.Editor, Vcl.InputDialog, Vcl.Bar.Popup,
   Vcl.PopupControl, Vcl.ButtonEdit, Insight.Syntax, Insight.Inspections, Insight.Docs, Insight.XmlDoc, LumiPe, LumiAbi, LumiTarget, LumiWsl, IdeProject, Vcl.Mermaid, Insight.Diagram,
@@ -4417,7 +4417,7 @@ begin
   try
     var VerbsSeen := '';
     for var EditedClass in ['TPageControl', 'TToolBar', 'TStatusBar', 'TTreeView', 'TListView', 'TGrid', 'TDBGrid',
-      'TMemTable', 'TQuery', 'TDatabase'] do
+      'TMemoryTable', 'TQuery', 'TDatabase'] do
     begin
       EditorStage := EditedClass;
       ExecuteCommand('designer.add', '{"class":"' + EditedClass + '","x":8,"y":8}');
@@ -4454,7 +4454,7 @@ begin
       Pump;
     end;
     Check('component editors: the standard components', VerbsSeen = 'TPageControl 3; TToolBar 9; items 0 controls 2 divider True; ' +
-      'TStatusBar 1; window True; TTreeView 1; TListView 2; TGrid 2; TDBGrid 5; TMemTable 3; TQuery 5; TDatabase 1; ',
+      'TStatusBar 1; window True; TTreeView 1; TListView 2; TGrid 2; TDBGrid 5; TMemoryTable 3; TQuery 5; TDatabase 1; ',
       VerbsSeen);
 
     EditorStage := 'pages';
@@ -4846,9 +4846,9 @@ begin
     Check('calendar: the Korean holidays verb', False, 'not added');
   { the in-memory table: its field definitions and rows text in the form file, open again with those rows
     (by RTTI: the IDE program does not use Data.DB, see above) }
-  ExecuteCommand('designer.add', '{"class":"TMemTable","x":420,"y":16}');
+  ExecuteCommand('designer.add', '{"class":"TMemoryTable","x":420,"y":16}');
   var TableComponent := NewDesign.Designer.ComponentOf(NewDesign.Designer.Selected);
-  if TableComponent is TMemTable then
+  if TableComponent is TMemoryTable then
   begin
     var TableName := TableComponent.Name;
     var Defs := TCollection(GetObjectProp(TableComponent, 'FieldDefs'));
@@ -4859,8 +4859,8 @@ begin
     var AgeDef := Defs.Add;
     SetStrProp(AgeDef, 'Name', 'Age');
     SetEnumProp(AgeDef, 'DataType', 'ftInteger');
-    TMemTable(TableComponent).Rows.Text := '"Kim, Chulsoo",30' + sLineBreak + 'Lee,41';
-    TMemTable(TableComponent).Active := True;
+    TMemoryTable(TableComponent).Rows.Text := '"Kim, Chulsoo",30' + sLineBreak + 'Lee,41';
+    TMemoryTable(TableComponent).Active := True;
     NewDesign.Designer.Modified;
     var TableFormText := NewDesign.Designer.Save;
     var TableDesignFile := NewDesign.FileName;
@@ -4870,17 +4870,17 @@ begin
     for var Open in Shell.FormDesigner.Designs do if SameText(Open.FileName, TableDesignFile) then NewDesign := Open;
     var ReadTable := NewDesign.Surface.FindComponent(TableName);
     { Active is not in the form file: the table read back is closed, and opens from its definitions and rows }
-    var ReadClosed := (ReadTable is TMemTable) and not TMemTable(ReadTable).Active;
-    if ReadTable is TMemTable then
-      TMemTable(ReadTable).Active := True;
-    var ReadCount := if ReadTable is TMemTable then TMemTable(ReadTable).RecordCount else -1;
+    var ReadClosed := (ReadTable is TMemoryTable) and not TMemoryTable(ReadTable).Active;
+    if ReadTable is TMemoryTable then
+      TMemoryTable(ReadTable).Active := True;
+    var ReadCount := if ReadTable is TMemoryTable then TMemoryTable(ReadTable).RecordCount else -1;
     var ReadFields := '';
-    if ReadTable is TMemTable then
-      for var FieldIndex := 0 to TMemTable(ReadTable).FieldCount - 1 do
-        ReadFields := ReadFields + TMemTable(ReadTable).Fields[FieldIndex].FieldName + ';';
+    if ReadTable is TMemoryTable then
+      for var FieldIndex := 0 to TMemoryTable(ReadTable).FieldCount - 1 do
+        ReadFields := ReadFields + TMemoryTable(ReadTable).Fields[FieldIndex].FieldName + ';';
     Check('memory table: its rows in the form file', TableFormText.Contains('Kim, Chulsoo') and
-      TableFormText.Contains('ftInteger') and TableFormText.Contains('Name = "Age"') and (ReadTable is TMemTable) and
-      ReadClosed and not TableFormText.Contains('Active =') and TMemTable(ReadTable).Active and (ReadCount = 2) and (TMemTable(ReadTable).FindField('Age') <> nil),
+      TableFormText.Contains('ftInteger') and TableFormText.Contains('Name = "Age"') and (ReadTable is TMemoryTable) and
+      ReadClosed and not TableFormText.Contains('Active =') and TMemoryTable(ReadTable).Active and (ReadCount = 2) and (TMemoryTable(ReadTable).FindField('Age') <> nil),
       Format('count %d, fields %s / %s', [ReadCount,
       ReadFields, TableFormText.Replace(#10, ' / ')]));
     for var Step := 1 to 2 do

@@ -1315,7 +1315,6 @@ Data.MemoryDataSet.SSaveToCsvNestedFieldNotExportable=SaveToCSV: pól zagnieżd�
 Data.MemoryDataSet.SSaveToJsonUnsupportedFieldType=SaveToJSON: pole "%s" ma nieobsługiwany typ
 Data.MemoryDataSet.SSchemaChangeBlockedByPendingChanges=Nie można zmienić schematu, gdy istnieją oczekujące zmiany — najpierw wywołaj MergeChangeLog/CancelUpdates
 Data.MemoryDataSet.SSchemaChangeNotAllowedWhileEditing=Nie można zmienić schematu podczas edycji
-Data.MemoryDataSet.SSchemaEmpty=Schemat jest pusty
 Data.MemoryDataSet.SScmd2InvalidFileSignature=SCMD2: nieprawidłowa sygnatura pliku
 Data.MemoryDataSet.SScmd2VersionMismatch=SCMD2: niezgodność wersji %d (obsługiwane %d..%d)
 Data.MemoryDataSet.SSetRowValuesCountMismatch=SetRowValues: liczba wartości (%d) nie zgadza się z liczbą pól schematu (%d)

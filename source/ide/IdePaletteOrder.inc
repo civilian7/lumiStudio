@@ -9,7 +9,7 @@ const
     'TPaintBox', 'TGrid', 'TTabControl', 'TPageControl', 'TSlider', 'TProgressBar', 'TUpDown', 'TDateTimePicker',
     'TMonthCalendar', 'TTreeView', 'TListView', 'TStatusBar', 'TToolBar', 'TControlToolBar', 'TToolButton',
     'TImageList', 'TTitleBar', 'TTimer', 'TSwitch', 'TSearchBox', 'TPrintDialog', 'TTaskDialog', 'TDataSource',
-    'TMemTable', 'TApplicationEvents', 'THelpLabel', 'TFolderMonitor', 'TServiceMonitor', 'TSpeech',
+    'TMemoryTable', 'TApplicationEvents', 'THelpLabel', 'TFolderMonitor', 'TServiceMonitor', 'TSpeech',
     'TNetworkMonitor', 'TDeviceMonitor', 'TProcessMonitor', 'TPerfCounters', 'TEventLogMonitor', 'TTable', 'TQuery',
     'TDatabase', 'TRestDataSet', 'TRestConnection', 'TNumberEdit', 'TOtpInput', 'TGlobalHotKeys', 'TTrayIcon',
     'TOpenDialog', 'TSaveDialog', 'TFileOpenDialog', 'TFileSaveDialog', 'TShellTreeView', 'TShellListView',

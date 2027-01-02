@@ -517,7 +517,7 @@ type
       fields with a CalcExpression too, in any order; the functions are those of TDataSet.Filter. NULL in a calculation
       gives NULL. The result is rounded to the decimals the field keeps, and a text is cut to Size. OnCalcFields comes
       after it and may still change the value. Unlike Delphi: there is no such property there. It works in TQuery,
-      TTable, TMemTable, TMemoryDataSet, TJsonDataSet and TRestDataSet; a descendant of TDataSet itself ignores it. A
+      TTable, TMemoryTable, TJsonDataSet and TRestDataSet; a descendant of TDataSet itself ignores it. A
       wrong expression, a circle, or a field of another FieldKind raises EDatabaseError when the data set opens. It
       can only be set while the data set is closed.
         Total.FieldKind := fkInternalCalc;   // kept with the row: it can be sorted, filtered and summed
@@ -559,7 +559,7 @@ type
 
   /// The field of ftString and ftFixedChar (Size: the longest text). Its text is stored as bytes in a code page
   /// (CodePage: by default the ANSI one, so a character outside it is lost): for text of any language in a new
-  /// schema use ftWideString (TWideStringField). TMemoryDataSet makes ftString ftWideString by itself.
+  /// schema use ftWideString (TWideStringField). TMemoryTable makes ftString ftWideString by itself.
   TStringField = class(TField)
   private
     FCodePage      : TSystemCodePage;
@@ -2385,7 +2385,7 @@ type
     Property Params : TParams Read FParams Write SetParams;
   end;
 
-{ a data set that gathers changes and saves them together (TQuery with CachedUpdates, TMemTable with an UpdateDataSet,
+{ a data set that gathers changes and saves them together (TQuery with CachedUpdates, TMemoryTable with an UpdateDataSet,
   TRestDataSet): what an action or a tool needs of it, whatever its class }
 
   IPendingUpdates = interface

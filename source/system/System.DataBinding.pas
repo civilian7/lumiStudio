@@ -250,7 +250,7 @@ type
   ///   <para>The calls come on the main thread, never while the dataset is in an edit or insert state.</para>
   ///   <code>
   ///   type
-  ///     TOrderDataSet = class(TMemTable, IRowFetcher)
+  ///     TOrderDataSet = class(TMemoryTable, IRowFetcher)
   ///       function SourceEOF: Boolean;
   ///       procedure FetchNext;
   ///       procedure FetchAll;

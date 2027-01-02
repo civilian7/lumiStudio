@@ -1315,7 +1315,6 @@ Data.MemoryDataSet.SSaveToCsvNestedFieldNotExportable=SaveToCSV：无法将嵌�
 Data.MemoryDataSet.SSaveToJsonUnsupportedFieldType=SaveToJSON：字段“%s”的类型不受支持
 Data.MemoryDataSet.SSchemaChangeBlockedByPendingChanges=存在未应用的更改，无法更改架构 — 请先调用 MergeChangeLog/CancelUpdates
 Data.MemoryDataSet.SSchemaChangeNotAllowedWhileEditing=编辑时无法更改架构
-Data.MemoryDataSet.SSchemaEmpty=Schema 为空
 Data.MemoryDataSet.SScmd2InvalidFileSignature=SCMD2：文件签名无效
 Data.MemoryDataSet.SScmd2VersionMismatch=SCMD2：版本不匹配 %d（支持 %d..%d）
 Data.MemoryDataSet.SSetRowValuesCountMismatch=SetRowValues：值的个数（%d）与架构字段数（%d）不符

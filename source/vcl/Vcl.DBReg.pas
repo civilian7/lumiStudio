@@ -18,7 +18,7 @@ uses
   Vcl.FormFile,
   Vcl.FormFile.Design,
   Vcl.Designer,
-  Vcl.MemTable,
+  Data.MemoryDataSet,
   Vcl.DBGrids,
   Vcl.DbNavigator,
   Vcl.DataControls,
@@ -36,7 +36,7 @@ uses
 {$ENDREGION}
 
 resourcestring
-  SMemTableDescription = '메모리 안의 표입니다. 필드 정의와 행을 폼 파일에 글자로 담습니다.';
+  SMemoryTableDescription = '메모리 안의 표입니다. 필드 정의와 행을 폼 파일에 글자로 담습니다.';
   SDBGridDescription = '데이터셋의 행을 표로 보여 주고 편집합니다.';
   SDBNavigatorDescription = '데이터셋을 옮겨 다니고 편집하는 버튼 줄입니다.';
   SDBTextDescription = '필드 값을 글자로 보여 줍니다.';
@@ -169,10 +169,10 @@ var
 
 procedure Register;
 begin
-  RegisterComponents('Data Access', [Vcl.MemTable.TMemTable]);
+  RegisterComponents('Data Access', [Data.MemoryDataSet.TMemoryTable]);
   RegisterComponents('Data Controls', [Vcl.DBGrids.TDBGrid, Vcl.DbNavigator.TDBNavigator, Vcl.DataControls.TDBText, Vcl.DataControls.TDBEdit, Vcl.DataControls.TDBMemo, Vcl.DataControls.TDBImage, Vcl.DataControls.TDBListBox, Vcl.DataControls.TDBComboBox, Vcl.DataControls.TDBCheckBox, Vcl.DataControls.TDBRadioGroup, Vcl.DbLookupCombo.TDBLookupCombo, Vcl.DataControls.TDBMaskEdit, Vcl.DataControls.TDBButtonEdit, Vcl.DataControls.TDBComboEdit, Vcl.DataControls.TDBSpinEdit, Vcl.DbNumberEdit.TDBNumberEdit, Vcl.DataControls.TDBDateTimePicker, Vcl.DataControls.TDBMonthCalendar, Vcl.DataControls.TDBSwitch, Vcl.DataControls.TDBSlider, Vcl.DataControls.TDBRating, Vcl.DataControls.TDBColorButton, Vcl.DBGrids.TDBVerticalGrid, Vcl.DBGrids.TDBBandGrid, Vcl.DBGrids.TDBTreeList, Vcl.DbExtraCtrls.TDBPasswordEdit, Vcl.DbExtraCtrls.TDBFileEdit, Vcl.DbExtraCtrls.TDBDirectoryEdit, Vcl.DbExtraCtrls.TDBCalcEdit, Vcl.DbExtraCtrls.TDBDateRangePicker, Vcl.DbExtraCtrls.TDBSignaturePad, Vcl.DbExtraCtrls.TDBBadge, Vcl.DbExtraCtrls.TDBLinkLabel, Vcl.DbExtraCtrls.TDBFlapDisplay, Vcl.DbExtraCtrls.TDBTextViewer, Vcl.DbExtraCtrls.TDBHtmlViewer, Vcl.DbExtraCtrls.TDBHexViewer, Vcl.DbListCtrls.TDBListView, Vcl.DbListCtrls.TDBCardView, Vcl.DbListCtrls.TDBThumbView, Vcl.DbListCtrls.TDBTimeLine, Vcl.DbListCtrls.TDBMiniChart, Vcl.DbMoreCtrls.TDBUpDown, Vcl.DbMoreCtrls.TDBScrollBar, Vcl.DbMoreCtrls.TDBFontComboBox, Vcl.DbMoreCtrls.TDBFontSizeComboBox, Vcl.DbMoreCtrls.TDBLineStyleComboBox, Vcl.DbMoreCtrls.TDBLineWidthComboBox, Vcl.DbMoreCtrls.TDBBrushComboBox, Vcl.DbMoreCtrls.TDBColorPalette, Vcl.DbMoreCtrls.TDBFontStyleGroup, Vcl.DbMoreCtrls.TDBRadioButton, Vcl.DbMoreCtrls.TDBCheckGroup, Vcl.DbMoreCtrls.TDBDropDownCheckBoxButton, Vcl.DbMoreCtrls.TDBDualListBox, Vcl.DbMoreCtrls.TDBSearchBox, Vcl.DbMoreCtrls.TDBShellTreeComboBox, Vcl.DbMoreCtrls.TDBListButton, Vcl.DbMoreCtrls.TDBDropDownTreeViewButton, Vcl.DbMoreCtrls.TDBValueListEditor, Vcl.DbMoreCtrls.TDBGauge, Vcl.DbMoreCtrls.TDBScrollText, Vcl.DbValueCtrls.TDBToggleButton, Vcl.DbValueCtrls.TDBSegmentedButton, Vcl.DbValueCtrls.TDBKnob, Vcl.DbValueCtrls.TDBStepper, Vcl.DbValueCtrls.TDBVolumeControl, Vcl.DbValueCtrls.TDBOtpInput, Vcl.DbValueCtrls.TDBKeyCaptureEdit, Vcl.DbValueCtrls.TDBProgressBar, Vcl.DbValueCtrls.TDBWaveProgressBar, Vcl.DbValueCtrls.TDBTagEdit, Vcl.DbValueCtrls.TDBRangeSlider]);
 
-  RegisterFormClassIcon(Vcl.MemTable.TMemTable, DecodeEmbedded(MemDataSetIcon));
+  RegisterFormClassIcon(Data.MemoryDataSet.TMemoryTable, DecodeEmbedded(MemDataSetIcon));
   RegisterFormClassIcon(Vcl.DBGrids.TDBGrid, DecodeEmbedded(GridIcon));
   RegisterFormClassIcon(Vcl.DbNavigator.TDBNavigator, DecodeEmbedded(DbNavigatorIcon));
   RegisterFormClassIcon(Vcl.DataControls.TDBText, DecodeEmbedded(LabelIcon));
@@ -250,10 +250,10 @@ begin
   RegisterClasses([Vcl.DBActns.TDataSetAction]);
 
   RegisterComponentEditor(Data.DB.TDataSource, Vcl.Db.Design.TDataSourceEditor);
-  RegisterComponentEditor(Vcl.MemTable.TMemTable, Vcl.MemTable.Design.TMemTableEditor);
+  RegisterComponentEditor(Data.MemoryDataSet.TMemoryTable, Vcl.MemTable.Design.TMemTableEditor);
   RegisterComponentEditor(Vcl.DBGrids.TCustomDBGrid, Vcl.DbGrid.Design.TDBGridEditor);
 
-  RegisterComponentDescription(Vcl.MemTable.TMemTable, @SMemTableDescription);
+  RegisterComponentDescription(Data.MemoryDataSet.TMemoryTable, @SMemoryTableDescription);
   RegisterComponentDescription(Vcl.DBGrids.TDBGrid, @SDBGridDescription);
   RegisterComponentDescription(Vcl.DbNavigator.TDBNavigator, @SDBNavigatorDescription);
   RegisterComponentDescription(Vcl.DataControls.TDBText, @SDBTextDescription);
@@ -330,7 +330,7 @@ begin
 end;
 
 initialization
-  Descriptions[0].Res := @SMemTableDescription; Descriptions[0].Name := 'SMemTableDescription';
+  Descriptions[0].Res := @SMemoryTableDescription; Descriptions[0].Name := 'SMemoryTableDescription';
   Descriptions[1].Res := @SDBGridDescription; Descriptions[1].Name := 'SDBGridDescription';
   Descriptions[2].Res := @SDBNavigatorDescription; Descriptions[2].Name := 'SDBNavigatorDescription';
   Descriptions[3].Res := @SDBTextDescription; Descriptions[3].Name := 'SDBTextDescription';
@@ -408,7 +408,7 @@ initialization
 
 finalization
   { the strings live in this package: off the registries before it is unloaded }
-  UnregisterComponentDescription(Vcl.MemTable.TMemTable);
+  UnregisterComponentDescription(Data.MemoryDataSet.TMemoryTable);
   UnregisterComponentDescription(Vcl.DBGrids.TDBGrid);
   UnregisterComponentDescription(Vcl.DbNavigator.TDBNavigator);
   UnregisterComponentDescription(Vcl.DataControls.TDBText);

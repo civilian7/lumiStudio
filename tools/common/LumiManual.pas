@@ -832,7 +832,7 @@ const
     (Kind: ckActionList; Classes: 'TActionList TCustomActionList'),
     (Kind: ckDecoration; Classes: 'TImage TImageBox TShape TBevel TDivider TProgressBar TStatusBar TCustomStatusBar ' +
       'TEditorStatusBar TScrollBar TPaintBox TDBText TDBImage TBarcode TDBBarcode'),
-    (Kind: ckNonVisual; Classes: 'TTimer TDataSource TImageList TDataSet TMemTable TQuery TTable TDatabase TMapper ' +
+    (Kind: ckNonVisual; Classes: 'TTimer TDataSource TImageList TDataSet TMemoryTable TMemTable TQuery TTable TDatabase TMapper ' +
       'TRestConnection TRestDataSet TPrintDialog TTaskDialog TDialog TFormScript TDBPivotLink TTrayIcon ' +
       'TTextEditorMacroRecorder THighlighterLibrary TField'));
 

@@ -1,6 +1,6 @@
 unit Vcl.MemTable.Design;
 
-{ TMemTable's component editor, in the design package dclvcldb: the field definitions' one, then the screen wizard's
+{ TMemoryTable's component editor, in the design package dclvcldb: the field definitions' one, then the screen wizard's
   and the field list's verbs (Vcl.Db.Design). A unit of its own: the helpers of Vcl.Designer.Editors' uses are not
   Vcl.Db.Design's. }
 

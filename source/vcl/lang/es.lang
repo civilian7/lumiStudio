@@ -1315,7 +1315,6 @@ Data.MemoryDataSet.SSaveToCsvNestedFieldNotExportable=SaveToCSV: los campos de d
 Data.MemoryDataSet.SSaveToJsonUnsupportedFieldType=SaveToJSON: el campo "%s" tiene un tipo no compatible
 Data.MemoryDataSet.SSchemaChangeBlockedByPendingChanges=No se puede cambiar el esquema mientras haya cambios pendientes: primero llame a MergeChangeLog/CancelUpdates
 Data.MemoryDataSet.SSchemaChangeNotAllowedWhileEditing=No se puede cambiar el esquema durante la edición
-Data.MemoryDataSet.SSchemaEmpty=El esquema está vacío
 Data.MemoryDataSet.SScmd2InvalidFileSignature=SCMD2: firma de archivo no válida
 Data.MemoryDataSet.SScmd2VersionMismatch=SCMD2: la versión %d no coincide (compatibles %d..%d)
 Data.MemoryDataSet.SSetRowValuesCountMismatch=SetRowValues: el número de valores (%d) no coincide con el número de campos del esquema (%d)
