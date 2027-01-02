@@ -29,6 +29,10 @@ resourcestring
   SBoardFeatureNew = '새 기능';
   SBoardFeatureEdit = '기능 편집';
   SBoardFeatureArchive = '기능 보관';
+  SBoardGoal = '프로젝트 목표';
+  SBoardGuide = 'AGENTS.md에 AI 작업 순서 넣기';
+  SBoardGuidePut = 'AGENTS.md에 AI 작업 순서를 넣었습니다.';
+  SBoardGuideThere = 'AGENTS.md에 AI 작업 순서가 이미 있습니다.';
   SProblemNeedsTitle = '제목을 적으십시오.';
   SProblemNeedsSpec = '%s: 설명과 완료 조건을 먼저 적으십시오.';
   SProblemWaits = '%s: 먼저 끝나야 하는 작업이 있습니다: %s';
@@ -63,7 +67,7 @@ uses
 {$ENDREGION}
 
 var
-  TaskStringItems: array[0..48] of TResStringItem = (
+  TaskStringItems: array[0..52] of TResStringItem = (
     (Res: @SBoardTitle; Name: 'SBoardTitle'),
     (Res: @SBoardNew; Name: 'SBoardNew'),
     (Res: @SBoardEdit; Name: 'SBoardEdit'),
@@ -88,6 +92,10 @@ var
     (Res: @SBoardFeatureNew; Name: 'SBoardFeatureNew'),
     (Res: @SBoardFeatureEdit; Name: 'SBoardFeatureEdit'),
     (Res: @SBoardFeatureArchive; Name: 'SBoardFeatureArchive'),
+    (Res: @SBoardGoal; Name: 'SBoardGoal'),
+    (Res: @SBoardGuide; Name: 'SBoardGuide'),
+    (Res: @SBoardGuidePut; Name: 'SBoardGuidePut'),
+    (Res: @SBoardGuideThere; Name: 'SBoardGuideThere'),
     (Res: @SProblemNeedsTitle; Name: 'SProblemNeedsTitle'),
     (Res: @SProblemNeedsSpec; Name: 'SProblemNeedsSpec'),
     (Res: @SProblemWaits; Name: 'SProblemWaits'),

@@ -169,6 +169,12 @@ type
     FPrefix, FDefaultStatus: string;
     FIdDigits: Integer;
     FSignature: string;
+    { goal.md as it was read }
+    FGoalText: string;
+    function GetGoal: string;
+    procedure SetGoal(const AValue: string);
+    { The folder with tasks\ and, when the project has none, a configuration. }
+    procedure MakeFolder;
     function ConfigFile: string;
     procedure ReadConfig;
     { the Markdown files of a folder in Folder, none when it is not there }
@@ -217,6 +223,7 @@ type
     function WorkStatus: string;
     { The last status: work there is finished. }
     function FinishedStatus: string;
+    function GoalFile: string;
     { The feature with this id ('m-2' or '2') or title, nil when there is none. }
     function FindFeature(const AName: string): TFeature;
     { As FindFeature, but raises ETaskError. }
@@ -252,6 +259,9 @@ type
     property Features: TObjectList<TFeature> read FFeatures;
     property Problems: TStringList read FProblems;
     property Statuses: TArray<string> read FStatuses;
+    { docs\goal.md: what the project is for, Markdown; '' when there is none. Setting it writes the file, and raises ETaskError
+      when another program changed it since Load. }
+    property Goal: string read GetGoal write SetGoal;
   end;
 
 function TaskCheck(const AText: string; ADone: Boolean = False; ANumber: Integer = 0): TTaskCheck;
@@ -943,7 +953,7 @@ end;
 function TTaskStore.ReadSignature: string;
 begin
   Result := '';
-  var Files := [ConfigFile];
+  var Files := [ConfigFile, GoalFile];
   for var Sub in ['tasks', 'milestones', 'completed'] do
     Files := Files + FilesIn(Sub);
   for var Name in Files do
@@ -959,6 +969,7 @@ begin
   { before the files: one written while they are read makes the store stale }
   FSignature := ReadSignature;
   ReadConfig;
+  FGoalText := if FileExists(GoalFile) then TEncoding.UTF8.GetString(TFile.ReadAllBytes(GoalFile)) else '';
 
   FFeatures.Clear;
   for var Name in FilesIn('milestones') do
@@ -1124,6 +1135,48 @@ begin
     FTasks.Remove(ATask);
 end;
 
+procedure TTaskStore.MakeFolder;
+begin
+  ForceDirectories(FFolder + '\tasks');
+  if FileExists(ConfigFile) then
+    Exit;
+  var Names := '';
+  for var Status in FStatuses do
+    Names := Names + (if Names = '' then '' else ', ') + '"' + Status + '"';
+  TAtomicFile.WriteAllText(ConfigFile, string.Join(#10, ['project_name: ' + YamlText(ExtractFileName(FRoot)),
+    'default_status: "' + FDefaultStatus + '"', 'statuses: [' + Names + ']', 'labels: []', 'definition_of_done: []',
+    'task_prefix: "' + FPrefix + '"', 'auto_commit: false', '']));
+end;
+
+function TTaskStore.GoalFile: string;
+begin
+  Result := FFolder + '\docs\goal.md';
+end;
+
+function TTaskStore.GetGoal: string;
+begin
+  Result := FGoalText.TrimLeft([#$FEFF]).Replace(#13#10, #10).Trim;
+end;
+
+procedure TTaskStore.SetGoal(const AValue: string);
+begin
+  var Value := AValue.Replace(#13#10, #10).Trim;
+  if Value = Goal then
+    Exit;
+  var WasStale := IsStale;
+  var Now := if FileExists(GoalFile) then TEncoding.UTF8.GetString(TFile.ReadAllBytes(GoalFile)) else '';
+  if Now <> FGoalText then
+    raise ETaskError.CreateProblem(tpChangedOutside, ExtractFileName(GoalFile), '',
+      'goal.md was changed by another program since it was read: read it again and repeat the change');
+  MakeFolder;
+  ForceDirectories(ExtractFilePath(GoalFile));
+  var LineEnd := if Now.Contains(#13#10) then #13#10 else #10;
+  FGoalText := (Value + #10).Replace(#10, LineEnd);
+  TAtomicFile.WriteAllText(GoalFile, FGoalText);
+  if not WasStale then
+    FSignature := ReadSignature;
+end;
+
 procedure TTaskStore.Save(ATask: TTask);
 begin
   if not ATask.IsChanged then
@@ -1135,17 +1188,7 @@ begin
     if FileExists(ATask.FileName) then
       raise ETaskError.CreateFmt('%s is there already', [ATask.FileName]);
     ForceDirectories(ExtractFilePath(ATask.FileName));
-    { what makes the folder one of tasks }
-    ForceDirectories(FFolder + '\tasks');
-    if not FileExists(ConfigFile) then
-    begin
-      var Names := '';
-      for var Status in FStatuses do
-        Names := Names + (if Names = '' then '' else ', ') + '"' + Status + '"';
-      TAtomicFile.WriteAllText(ConfigFile, string.Join(#10, ['project_name: ' + YamlText(ExtractFileName(FRoot)),
-        'default_status: "' + FDefaultStatus + '"', 'statuses: [' + Names + ']', 'labels: []', 'definition_of_done: []',
-        'task_prefix: "' + FPrefix + '"', 'auto_commit: false', '']));
-    end;
+    MakeFolder;
   end
   else if not FileExists(ATask.FileName)
     or (TEncoding.UTF8.GetString(TFile.ReadAllBytes(ATask.FileName)) <> ATask.LoadedText) then

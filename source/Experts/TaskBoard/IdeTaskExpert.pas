@@ -324,7 +324,7 @@ begin
       var Store := autofree OpenStore;
       var Features := TJsonArray.Create;
       var Waiting := TJsonArray.Create;
-      var Answer := JsonObjectOf(['folder', Store.Folder, 'features', Features, 'waitingForAPerson', Waiting,
+      var Answer := JsonObjectOf(['folder', Store.Folder, 'goal', Store.Goal, 'features', Features, 'waitingForAPerson', Waiting,
         'problems', JsonTexts(Store.Problems.ToStringArray)]);
       ACall.ResultDoc := Answer;
       var Whole := Default(TFeatureProgress);
@@ -352,6 +352,16 @@ begin
         if (Task.Status <> '') and MatchText(Task.Status, [Store.DraftStatus, Store.ReviewStatus]) then
           Waiting.Add(JsonObjectOf(['id', Task.Id, 'title', Task.Title, 'status', Task.Status]));
     end, '{"type":"object","properties":{}}');
+
+  AddCommand('tasks.setGoal', 'Tasks: Set Goal', '작업: 목표 쓰기', '',
+    procedure(ACall: TCommandCall)
+    begin
+      var Store := autofree OpenStore;
+      Store.Goal := ACall.ArgText('text');
+      ACall.ResultDoc := JsonObjectOf(['goal', Store.Goal, 'file', Store.GoalFile]);
+      Written;
+    end, '{"type":"object","properties":{"text":{"type":"string","description":"the whole goal, Markdown: what the program is for, ' +
+      'who uses it, what it will not do. Only from what the user said"}},"required":["text"]}');
 
   AddCommand('tasks.addFeature', 'Tasks: Add Feature', '작업: 기능 추가', '',
     procedure(ACall: TCommandCall)

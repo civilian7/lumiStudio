@@ -35,6 +35,7 @@ type
     procedure AFeatureShowsItsTasks;
     procedure TheFeatureDialogMakesOne;
     procedure AMilestoneWithoutAFileBecomesAFeature;
+    procedure TheGoalIsShownAboveTheFeatures;
   end;
 
 implementation
@@ -420,6 +421,24 @@ begin
     Exit;
   TTimer(ASender).Enabled := False;
   PostMessage(InnermostModalForm.Handle, WM_KEYDOWN, VK_RETURN, 1);
+end;
+
+procedure TTaskWindowTests.TheGoalIsShownAboveTheFeatures;
+begin
+  AssertFalse('no goal, no room', FWindow.Goal.Visible);
+  var Store := autofree TTaskStore.Create(FFolder);
+  Store.Goal := '# Shop'#10#10'Orders by phone.'#10#10'More.';
+  FWindow.ReloadChanged;
+  Pump;
+  AssertTrue(FWindow.Goal.Visible);
+  AssertEquals('Orders by phone.', FWindow.Goal.Caption);
+  AssertTrue('above', FWindow.Goal.Top + FWindow.Goal.Height <= FWindow.Features.Top);
+  FWindow.PutGuide;
+  AssertTrue(FileExists(FFolder + '\AGENTS.md'));
+  var Dialog := autofree TGoalEditDialog.Create(nil, FWindow.Store);
+  Dialog.Show;
+  Pump;
+  AssertEquals('# Shop'#13#10#13#10'Orders by phone.'#13#10#13#10'More.', Dialog.Goal.Text);
 end;
 
 initialization

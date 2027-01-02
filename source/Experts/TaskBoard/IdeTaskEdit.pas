@@ -52,6 +52,17 @@ type
     property Pages: TPageControl read FPages;
   end;
 
+  { Shows the project's goal and writes it when OK is pressed. }
+  TGoalEditDialog = class(TForm)
+  strict private
+    FStore: TTaskStore;
+    FGoal: TMemo;
+    procedure FooterClick(AButton: TDialogButton);
+  public
+    constructor Create(AOwner: TComponent; AStore: TTaskStore); reintroduce;
+    property Goal: TMemo read FGoal;
+  end;
+
   { Shows a feature of a store and writes it when OK is pressed; a refused one keeps the dialog open. }
   TFeatureEditDialog = class(TForm)
   strict private
@@ -72,6 +83,8 @@ type
 
 { Lets the user edit ATask (one of AStore's). True: written. }
 function EditTask(AStore: TTaskStore; ATask: TTask): Boolean;
+{ Lets the user edit the project's goal. True: written. }
+function EditGoal(AStore: TTaskStore): Boolean;
 { Lets the user edit AFeature (one of AStore's) or, when it is nil, make one; the dialog suggests ATitle for it. The id of the written
   one, '' after Cancel. }
 function EditFeature(AStore: TTaskStore; AFeature: TFeature; const ATitle: string = ''): string;
@@ -120,6 +133,12 @@ end;
 function EditTask(AStore: TTaskStore; ATask: TTask): Boolean;
 begin
   var Dialog := autofree TTaskEditDialog.Create(nil, AStore, ATask);
+  Result := Dialog.ShowModal = mrOk;
+end;
+
+function EditGoal(AStore: TTaskStore): Boolean;
+begin
+  var Dialog := autofree TGoalEditDialog.Create(nil, AStore);
   Result := Dialog.ShowModal = mrOk;
 end;
 
@@ -364,6 +383,49 @@ begin
       ModalResult := mrOk;
     except
       { refused: the dialog stays with what was typed, the button has set mrOk already }
+      on E: ETaskError do
+      begin
+        ModalResult := mrNone;
+        ShowMessage(ProblemText(E));
+      end;
+    end
+  else
+    ModalResult := mrCancel;
+end;
+{$ENDREGION}
+
+{$REGION 'TGoalEditDialog'}
+constructor TGoalEditDialog.Create(AOwner: TComponent; AStore: TTaskStore);
+begin
+  inherited CreateNew(AOwner);
+  FStore := AStore;
+  BorderStyle := bsSizeable;
+  BorderIcons := [biSystemMenu];
+  Position := poOwnerFormCenter;
+  Caption := SRes(@SBoardGoal);
+  ClientWidth := ScaleValue(640);
+  ClientHeight := ScaleValue(440);
+
+  { Enter makes a line here, so OK is not the default }
+  var Footer := TDialogFooter.Create(Self, [dbOK, dbCancel]);
+  Footer.OnClick := FooterClick;
+  FGoal := TMemo.Create(Self);
+  FGoal.Name := 'GoalMemo';
+  FGoal.Parent := Self;
+  FGoal.Align := alClient;
+  FGoal.AlignWithMargins := True;
+  FGoal.WordWrap := True;
+  FGoal.Text := AStore.Goal.Replace(#10, #13#10);
+  ActiveControl := FGoal;
+end;
+
+procedure TGoalEditDialog.FooterClick(AButton: TDialogButton);
+begin
+  if AButton = dbOK then
+    try
+      FStore.Goal := FGoal.Text;
+      ModalResult := mrOk;
+    except
       on E: ETaskError do
       begin
         ModalResult := mrNone;

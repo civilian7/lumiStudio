@@ -16,6 +16,7 @@ requires
 contains
   IdeTaskStrings,
   IdeTaskFiles,
+  IdeTaskGuide,
   IdeTaskEdit,
   IdeTaskView,
   IdeTaskWindow,

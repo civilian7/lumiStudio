@@ -8,7 +8,7 @@ interface
 {$REGION 'uses'}
 uses
   System.SysUtils, System.Classes, Vcl.Controls, Vcl.Forms, Vcl.Panel, Vcl.StatusBar, Vcl.Edit, Vcl.Kanban, Vcl.ListView,
-  Vcl.Direct2D, Vcl.Graphics, Vcl.AppEvnts,
+  Vcl.Direct2D, Vcl.Graphics, Vcl.Labels, Vcl.AppEvnts,
   IdeTaskFiles;
 {$ENDREGION}
 
@@ -36,6 +36,7 @@ type
     FFolder: string;
     FBoard: TTaskKanban;
     FSearch: TEdit;
+    FGoal: TLabel;
     FFeatures: TListView;
     { the lines of FFeatures: the whole project first }
     FProgress: TArray<TFeatureProgress>;
@@ -51,6 +52,9 @@ type
     { the features as the store has them, the one that was shown selected, else the whole project }
     procedure FillFeatures;
     procedure FeatureSelected(ASender: TObject);
+    { the beginning of the goal above the features }
+    procedure ShowGoal;
+    procedure GoalClick(ASender: TObject);
     procedure DrawProgress(ASender: TObject; AD2D: TD2DCanvas; ARow, AColumn: Integer; const ARect: TRect; const AText: string;
       AAlignment: TAlignment; AColor: TColor; var AHandled: Boolean);
     procedure FeatureKeyDown(ASender: TObject; var AKey: Word; AShift: TShiftState);
@@ -92,8 +96,11 @@ type
     procedure EditSelected;
     { Verifies the project and finishes the selected task (OnFinish). }
     procedure FinishSelected;
+    procedure EditProjectGoal;
+    { Puts the working order into the project's AGENTS.md (PutAgentGuide). }
+    procedure PutGuide;
     procedure NewFeature;
-    { Edits the selected feature; a milestone that only tasks name becomes one. Nothing on the other lines. }
+    { Edits the selected feature; a milestone that only tasks name becomes one. On the line of the whole project: the goal. }
     procedure EditSelectedFeature;
     { Puts the selected feature away to archive\; refused while it has unfinished tasks. }
     procedure ArchiveSelectedFeature;
@@ -107,6 +114,8 @@ type
     property Search: TEdit read FSearch;
     { The whole project, then the lines of TTaskStore.Progress; the second column says 'done/all'. }
     property Features: TListView read FFeatures;
+    { Hidden while the project has no goal. }
+    property Goal: TLabel read FGoal;
     property Store: TTaskStore read FStore;
     { opens a file in the IDE's editor }
     property OnOpenFile: TProc<string> read FOnOpenFile write FOnOpenFile;
@@ -120,7 +129,7 @@ implementation
 
 {$REGION 'uses'}
 uses
-  Winapi.Windows, System.Types, System.StrUtils, System.Math, System.Lang, Vcl.Themes, Vcl.InputDialog, Vcl.Bar, Vcl.Splitter, IdeTaskStrings, IdeTaskEdit;
+  Winapi.Windows, System.Types, System.StrUtils, System.Math, System.Lang, Vcl.Themes, Vcl.InputDialog, Vcl.Bar, Vcl.Splitter, IdeTaskStrings, IdeTaskEdit, IdeTaskGuide;
 {$ENDREGION}
 
 const
@@ -195,6 +204,7 @@ begin
   Tools.AddButton('check', procedure begin ApproveSelected; end).Hint := SRes(@SBoardApprove);
   Tools.AddButton('undo', procedure begin RejectSelected; end).Hint := SRes(@SBoardReject);
   Tools.AddSeparator;
+  Tools.AddButton('bot', procedure begin PutGuide; end).Hint := SRes(@SBoardGuide);
   Tools.AddButton('refresh', procedure begin Reload; end).Hint := SRes(@SBoardRefresh) + ' (F5)';
 
   FStatus := TStatusBar.Create(Self);
@@ -238,6 +248,19 @@ begin
   Tools.AddButton('add', procedure begin NewFeature; end).Hint := SRes(@SBoardFeatureNew) + ' (Ins)';
   Tools.AddButton('pen', procedure begin EditSelectedFeature; end).Hint := SRes(@SBoardFeatureEdit) + ' (Enter)';
   Tools.AddButton('trash', procedure begin ArchiveSelectedFeature; end).Hint := SRes(@SBoardFeatureArchive) + ' (Del)';
+
+  Tools.AddSeparator;
+  Tools.AddButton('star', procedure begin EditProjectGoal; end).Hint := SRes(@SBoardGoal);
+
+  FGoal := TLabel.Create(Self);
+  FGoal.Name := 'GoalLabel';
+  FGoal.Parent := Side;
+  FGoal.Top := Tools.Height + 1;
+  FGoal.Align := alTop;
+  FGoal.AlignWithMargins := True;
+  FGoal.WordWrap := True;
+  FGoal.Cursor := crHandPoint;
+  FGoal.OnClick := GoalClick;
 
   FFeatures := TListView.Create(Self);
   FFeatures.Name := 'FeatureList';
@@ -335,6 +358,7 @@ begin
   try
     FBoard.Columns.Clear;
     FillFeatures;
+    ShowGoal;
     if FStore = nil then
     begin
       Say(SRes(@SBoardNoProject));
@@ -459,6 +483,53 @@ begin
   AD2D.DrawTextRect(Rect(ARect.Right - ScaleValue(42), ARect.Top, ARect.Right, ARect.Bottom), AText, taRightJustify, AColor);
 end;
 
+procedure TTaskBoardView.ShowGoal;
+const
+  MostShown = 140;
+begin
+  var Text := '';
+  if FStore <> nil then
+    for var Line in FStore.Goal.Split([#10]) do
+      if (Trim(Line) <> '') and not Line.StartsWith('#') then
+      begin
+        Text := Trim(Line);
+        Break;
+      end;
+  if Length(Text) > MostShown then
+    Text := TrimRight(Copy(Text, 1, MostShown)) + '…';
+  FGoal.Caption := Text;
+  FGoal.Visible := Text <> '';
+end;
+
+procedure TTaskBoardView.GoalClick(ASender: TObject);
+begin
+  Later(EditProjectGoal);
+end;
+
+procedure TTaskBoardView.EditProjectGoal;
+begin
+  if FStore = nil then
+    Exit;
+  ReloadChanged;
+  Hold(procedure
+    begin
+      EditGoal(FStore);
+      Reload;
+    end);
+end;
+
+procedure TTaskBoardView.PutGuide;
+begin
+  if FStore = nil then
+    Exit;
+  try
+    Say(if PutAgentGuide(FStore) then SRes(@SBoardGuidePut) else SRes(@SBoardGuideThere));
+  except
+    on E: Exception do
+      Say(E.Message);
+  end;
+end;
+
 procedure TTaskBoardView.NewFeature;
 begin
   if FStore = nil then
@@ -475,7 +546,12 @@ end;
 
 procedure TTaskBoardView.EditSelectedFeature;
 begin
-  if (FStore = nil) or (FFeatureKey = AllTasks) or (FFeatureKey = '') then
+  if FFeatureKey = AllTasks then
+  begin
+    EditProjectGoal;
+    Exit;
+  end;
+  if (FStore = nil) or (FFeatureKey = '') then
     Exit;
   ReloadChanged;
   var Key := FFeatureKey;

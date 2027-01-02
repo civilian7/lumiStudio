@@ -219,6 +219,9 @@ def work_through():
     release('1', '2')
     check('tasks.list: what can be started', tasks_of() == ['TASK-1', 'TASK-2'] and tasks_of(ready=True) == ['TASK-1'], tasks_of(ready=True))
 
+    goal = result('tasks.setGoal', {'text': '# Sums\n\nAdds two numbers.'})
+    check('tasks.setGoal', Path(goal['file']) == sums / 'backlog' / 'docs' / 'goal.md' and
+          result('tasks.overview')['goal'] == '# Sums\n\nAdds two numbers.', goal)
     feature = result('tasks.addFeature', {'title': 'Adding', 'description': 'Sums of two.'})
     check('tasks.addFeature', feature['id'] == 'm-1' and Path(feature['file']).parent == sums / 'backlog' / 'milestones', feature)
     said = refused('tasks.update', {'id': '1', 'feature': 'Nothing'})

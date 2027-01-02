@@ -42,12 +42,14 @@ type
     procedure FeaturesAreFoundByIdAndTitle;
     procedure ProgressCountsTheTasksOfEachFeature;
     procedure AFeatureWithUnfinishedTasksStays;
+    procedure TheGoalIsADocument;
+    procedure TheGuideIsABlockOfAgentsMd;
   end;
 
 implementation
 
 uses
-  System.IOUtils;
+  System.IOUtils, IdeTaskGuide;
 
 const
   Sample =
@@ -528,6 +530,48 @@ begin
   Store.Load;
   AssertEquals('its tasks are history', 0, Length(Store.Progress));
   AssertEquals('no id twice', 'm-2', Store.AddFeature('Sign in').Id);
+end;
+
+procedure TTaskFileTests.TheGoalIsADocument;
+begin
+  var Store := autofree TTaskStore.Create(FFolder);
+  AssertEquals('', Store.Goal);
+  Store.Goal := '# Shop'#13#10#13#10'Orders by phone.'#13#10;
+  AssertFalse('our own writing', Store.IsStale);
+  AssertEquals('# Shop'#10#10'Orders by phone.'#10, TFile.ReadAllText(FFolder + '\backlog\docs\goal.md'));
+  var Other := autofree TTaskStore.Create(FFolder);
+  AssertEquals('# Shop'#10#10'Orders by phone.', Other.Goal);
+  Other.Goal := 'Another.';
+  AssertTrue(Store.IsStale);
+  ExpectError('changed by another program', procedure begin Store.Goal := 'Mine.'; end);
+  AssertEquals('Another.'#10, TFile.ReadAllText(Store.GoalFile));
+end;
+
+procedure TTaskFileTests.TheGuideIsABlockOfAgentsMd;
+begin
+  var Store := autofree TTaskStore.Create(FFolder);
+  var Name := FFolder + '\AGENTS.md';
+  AssertTrue('made', PutAgentGuide(Store));
+  AssertFalse('once', PutAgentGuide(Store));
+  AssertTrue(TFile.ReadAllText(Name).Contains('status="In Progress"'));
+
+  { the user's own text around an older block stays, with its line ends }
+  TFile.WriteAllText(Name, '# Mine'#10#10'<!-- LUMI TASK BOARD BEGIN -->'#10'old'#10'<!-- LUMI TASK BOARD END -->'#10'한글 뒤'#10);
+  AssertTrue(PutAgentGuide(Store));
+  var Text := TFile.ReadAllText(Name);
+  AssertTrue(Text, Text.StartsWith('# Mine'#10#10'<!-- LUMI TASK BOARD BEGIN -->'#10'## Task board'));
+  AssertTrue(Text, Text.EndsWith('<!-- LUMI TASK BOARD END -->'#10'한글 뒤'#10));
+  AssertFalse(Text.Contains(#13) or Text.Contains(#10'old'#10));
+
+  TFile.WriteAllText(Name, '# Mine'#13#10);
+  AssertTrue(PutAgentGuide(Store));
+  AssertTrue(TFile.ReadAllText(Name).StartsWith('# Mine'#13#10#13#10'<!-- LUMI TASK BOARD BEGIN -->'#13#10));
+
+  TFile.WriteAllText(Name, 'x'#10'<!-- LUMI TASK BOARD BEGIN -->'#10'y');
+  ExpectError('only one of the lines', procedure begin PutAgentGuide(Store); end);
+  TFile.WriteAllBytes(Name, [$C7, $D1, $0A]);
+  ExpectError('not UTF-8', procedure begin PutAgentGuide(Store); end);
+  AssertEquals('left alone', 3, Length(TFile.ReadAllBytes(Name)));
 end;
 
 initialization
